@@ -156,7 +156,43 @@ module atg_cp #(
 	parameter [31:0] BOOT_DISP_HEIGHT = 32'd0,
 	parameter [31:0] BOOT_DISP_STRIDE = 32'd0,
 	parameter [31:0] BOOT_DISP_FB_OFFSET_LO = 32'd0,
-	parameter [31:0] BOOT_DISP_FB_OFFSET_HI = 32'd0
+	parameter [31:0] BOOT_DISP_FB_OFFSET_HI = 32'd0,
+	parameter GHCI_MINOR = 0,
+	parameter VK13_PROFILE = 0,
+	parameter MAX_VIEWPORTS = 1,
+	parameter MAX_FB_LAYERS = 1,
+	parameter ENABLE_EDS = 0,
+	parameter ENABLE_DISPATCH_BASE = 0,
+	parameter ENABLE_TEXEL_BUFFER = 0,
+	parameter ENABLE_DS_RESOLVE = 0,
+	parameter ENABLE_OPT_STORAGE_IMAGE = 0,
+	parameter ENABLE_SYNC2 = 0,
+	parameter ENABLE_DEPTH_BOUNDS = 0,
+	parameter ENABLE_DYNAMIC_RENDERING = 0,
+	parameter ENABLE_BDA = 0,
+	parameter ENABLE_DRAW_INDIRECT_COUNT = 0,
+	parameter ENABLE_SEPARATE_DS_LAYOUTS = 0,
+	parameter ENABLE_NON_UNIFORM_TEX_IDX = 0,
+	parameter ENABLE_ZERO_INIT_WG_MEM = 0,
+	parameter ENABLE_STORAGE_8BIT = 0,
+	parameter ENABLE_STORAGE_16BIT = 0,
+	parameter ENABLE_SHADER_INT8 = 0,
+	parameter ENABLE_INT64_ATOMIC = 0,
+	parameter ENABLE_INT_DOT_PRODUCT = 0,
+	parameter ENABLE_ASTC = 0,
+	parameter ENABLE_ASTC_HDR = 0,
+	parameter ENABLE_SAMPLER_MINMAX = 0,
+	parameter ENABLE_SAMPLER_YCBCR = 0,
+	parameter ENABLE_INLINE_UNIFORM_BLOCK = 0,
+	parameter ENABLE_MULTIVIEW = 0,
+	parameter ENABLE_PROTECTED_MEMORY = 0,
+	parameter ENABLE_VULKAN_MEMORY_MODEL = 0,
+	parameter ENABLE_DISP_PROTECTED = 0,
+	parameter HAS_L2 = 0,
+	parameter L2_WAYS = 16,
+	parameter L2_SET_W = 8,
+	parameter TU_L1_CACHE_KB = 8,
+	parameter VF_CACHE_LINES = 8
 ) (
 input wire clk,
 input wire rst_n,
@@ -178,6 +214,7 @@ output wire irq,
 input wire mem_ready,
 
 output wire core_rst_n,
+	output wire sess_abort,
 output wire win_en,	/* MEM WINDOW_CTRL.ENABLE: the local window is open (rst_n only) */
 
 output wire mc_quiesce,
@@ -186,6 +223,7 @@ output wire [3:0] mc_flush_rep,
 output wire l2_flush,
 input wire l2_flush_done,
 input wire l2_idle,
+	input wire mc_bus_stall,
 output wire [ADDR_W-1:0] aperture_base,
 output wire [ADDR_W-1:0] aperture_limit,
 input wire mc_idle,
@@ -222,6 +260,8 @@ output wire [LINE_BYTES*8-1:0] req_wdata,
 output wire [7:0] req_tag,
 output wire req_chk,
 output wire [5:0] req_slot,
+	output wire req_nocache,
+	output wire req_prot,
 input wire rsp_valid,
 input wire rsp_write,
 input wire [7:0] rsp_tag,
@@ -288,6 +328,9 @@ input wire prot_sess_open,
 input wire cpu_fault,
 input wire [31:0] cpu_fault_addr,
 input wire cpu_stall,
+	input wire wdt_hold_fw,
+	input wire fw_prot_zero_done,
+	input wire [15:0] sess_protected,
 input wire cpu_result,
 input wire [39:0] occ_count,	/* the occlusion counter (atg_rop, QUERY) */
 output wire occ_clear,
@@ -299,8 +342,8 @@ output wire [63:0] desc_bind_va,
 output wire [15:0] desc_bind_size,
 output wire desc_inval,
 
-	/* The DISP2 display controller (atg_dc; HAS_DISP), through atg_cp_disp. */
-output wire [NUM_DC-1:0] d_we,
+	/* The DISP2 display controller (atg_dc[0..NUM_DC-1]; HAS_DISP), through atg_cp_disp. */
+	output wire [NUM_DC-1:0] d_we,
 output wire [5:0] d_idx,
 output wire [31:0] d_wdata,
 output wire [31:0] d_wmask,
@@ -309,14 +352,18 @@ input wire [NUM_DC*32-1:0] d_rdata,
 output wire [NUM_DC-1:0] flip_valid,
 output wire flip_plane,
 output wire [31:0] flip_base,
-input wire [NUM_DC*2-1:0] taken,
-input wire [NUM_DC*2-1:0] taken_cancel,
-input wire [NUM_DC*2-1:0] dc_pending,
-input wire [NUM_DC-1:0] dc_idle,
-input wire [NUM_DC*32-1:0] frame_count,
-output wire [NUM_DC*2-1:0] dc_err,
-input wire [NUM_DC*3-1:0] dc_ev,	/* one-cycle pulses: [0] VBLANK, [1] DISP_ERROR, [2] HOTPLUG */
-input wire dc_irq_display,
+	input wire [NUM_DC*2-1:0] taken,
+	input wire [NUM_DC*2-1:0] taken_cancel,
+	input wire [NUM_DC*2-1:0] dc_pending,
+	input wire [NUM_DC-1:0] dc_idle,
+	input wire [NUM_DC*32-1:0] frame_count,
+	output wire [NUM_DC*2-1:0] dc_err,
+	input wire [NUM_DC*3-1:0] dc_ev,	/* one-cycle pulses: [0] VBLANK, [1] DISP_ERROR, [2] HOTPLUG */
+	input wire [NUM_DC-1:0] dc_irq_display,
+	output wire disp_prot_chk_valid,
+	output wire [ADDR_W-1:0] disp_prot_chk_pa,
+	input wire disp_prot_chk_ready,
+	input wire disp_prot_chk_hit,
 	/* Firmware sub-bus (for CAPS read interface) */
 input wire sb_we,
 input wire sb_re,
@@ -349,6 +396,16 @@ localparam [10:0] XCAP_BLOCK = 11'h004 | 11'h008 | (HAS_CPU != 0 ? 11'h020 : 11'
 		(HAS_DBG != 0 ? 11'h002 : 11'h000) |
 		((LOCAL_BYTES != 32'd0 || HOST_LIMIT != 32'd0) ? 11'h080 : 11'h000) | 11'h200 |
 		(HAS_PROT != 0 ? 11'h100 : 11'h000);
+
+	localparam HAS_ASTC_EFF = (GHCI_MINOR != 0) && (ENABLE_ASTC != 0) && (HAS_TU != 0) && (HAS_FFILT != 0);
+	localparam HAS_ASTC_HDR_EFF = HAS_ASTC_EFF && (ENABLE_ASTC_HDR != 0);
+	localparam HAS_YCBCR_EFF = (GHCI_MINOR != 0) && (ENABLE_SAMPLER_YCBCR != 0) && (HAS_TU != 0);
+	localparam integer FMT_COUNT = (GHCI_MINOR == 0) ? 160 :
+		(HAS_YCBCR_EFF ? 214 : (HAS_ASTC_HDR_EFF ? 206 : (HAS_ASTC_EFF ? 188 : 160)));
+	localparam integer FMT2_FIRST_REG = (GHCI_MINOR != 0) ? (32 + ((FMT_COUNT + 1) & ~1)) : 0;
+	localparam integer CAP_DWORDS = (GHCI_MINOR != 0) ? (FMT2_FIRST_REG + 2 * FMT_COUNT) : (32 + FMT_COUNT);
+	localparam HAS_PMEM_EFF = (GHCI_MINOR != 0) && (ENABLE_PROTECTED_MEMORY != 0) && (HAS_HW_WALKER != 0) && (LOCAL_BYTES != 32'd0);
+	localparam CAP_DISP_PROT_EFF = (ENABLE_DISP_PROTECTED != 0) && (HAS_DISP != 0) && (HAS_PMEM_EFF != 0);
 
 	/*
 	 * The STATE broadcast to the blocks, one register stage after
@@ -537,16 +594,16 @@ wire [31:0] s_cap_dev_caps;
 wire [31:0] s_boot_caps;
 
 	/* CAPS internal read arbitration (Firmware sub-bus vs Sequencer CMD_QUERY_CAPS) */
-reg [8:0] caps_index;
+	reg [9:0] caps_index;
 reg [31:0] caps_data;
 	reg caps_fw_stall;
 	reg caps_fw_stall_d0, caps_fw_stall_d1, caps_fw_stall_idx_lo, caps_fw_stall_idx_hi, caps_fw_stall_seq;
-wire [8:0] s_seq_caps_r_idx;
+	wire [9:0] s_seq_caps_r_idx;
 wire [31:0] s_caps_r_data;
 
 	always @(posedge clk or posedge cp_rst_high) begin
 		if (cp_rst_high) begin
-			caps_index <= 9'd0;
+			caps_index <= 10'd0;
 			caps_data <= 32'd0;
 			caps_fw_stall <= 1'b0;
 			caps_fw_stall_d0 <= 1'b0;
@@ -562,7 +619,7 @@ wire [31:0] s_caps_r_data;
 			caps_fw_stall_idx_hi <= 1'b0;
 			caps_fw_stall_seq <= 1'b0;
 			if (sb_we && (sb_idx == 6'h34)) begin
-				caps_index <= sb_wdata[8:0];
+				caps_index <= sb_wdata[9:0];
 				caps_fw_stall <= 1'b1;
 				caps_fw_stall_d0 <= 1'b1;
 				caps_fw_stall_d1 <= 1'b1;
@@ -579,10 +636,10 @@ wire [31:0] s_caps_r_data;
 		end
 	end
 
-wire [8:0] s_caps_r_idx;
+	wire [9:0] s_caps_r_idx;
 	genvar gi_cr;
 	generate
-		for (gi_cr = 0; gi_cr < 9; gi_cr = gi_cr + 1) begin : g_caps_ridx_mux
+		for (gi_cr = 0; gi_cr < 10; gi_cr = gi_cr + 1) begin : g_caps_ridx_mux
 			LUT3 #(.INIT(8'hCA)) u_crim (
 				.I0(s_seq_caps_r_idx[gi_cr]), .I1(caps_index[gi_cr]),
 				.I2(gi_cr < 5 ? caps_fw_stall_idx_lo : caps_fw_stall_idx_hi),
@@ -592,7 +649,7 @@ wire [8:0] s_caps_r_idx;
 	endgenerate
 
 reg fault_log_en_r, fault_log_irq_pulse_r, cli_fault_clr_r, fw_fault_addr_ovr_v_r;
-reg fw_async_fault_r;
+	reg fw_async_fault_r, mmu_cli_fault_pend_r;
 reg [3:0] fw_async_fault_kind_r;
 reg [15:0] fw_fault_syndrome_r;
 reg [63:0] fw_fault_addr_ovr_r;
@@ -607,6 +664,7 @@ wire s_ev_halted, s_ev_fault;
 			fault_log_irq_pulse_r <= 1'b0;
 			cli_fault_clr_r <= 1'b0;
 			fw_async_fault_r <= 1'b0;
+			mmu_cli_fault_pend_r <= 1'b0;
 			fw_async_fault_kind_r <= 4'd0;
 			fw_fault_syndrome_r <= 16'd0;
 			fw_fault_addr_ovr_v_r <= 1'b0;
@@ -615,6 +673,10 @@ wire s_ev_halted, s_ev_fault;
 			fault_log_irq_pulse_r <= 1'b0;
 			cli_fault_clr_r <= 1'b0;
 			fw_async_fault_r <= 1'b0;
+			if (sb_we && (sb_idx == 6'h3C) && sb_wdata[0])
+				mmu_cli_fault_pend_r <= 1'b0;
+			else if (mmu_fault && (mmu_fault_session != 4'd0))
+				mmu_cli_fault_pend_r <= 1'b1;
 			if (sb_we && (sb_idx == 6'h15)) begin
 				fault_log_en_r <= sb_wdata[0];
 				fault_log_irq_pulse_r <= sb_wdata[1];
@@ -656,7 +718,7 @@ wire [31:0] s_ts_lo, s_ts_hi;
 			6'h1D: sb_rdata = cli_fault_sess;
 			6'h26: sb_rdata = {8'd0, NREGS, RESIDENT_WARPS};
 			6'h27: sb_rdata = s_ts_lo;
-			6'h34: sb_rdata = {23'd0, caps_index};
+			6'h34: sb_rdata = {22'd0, caps_index};
 			6'h35: sb_rdata = caps_data;
 			6'h36: sb_rdata = s_boot_caps;
 			6'h3E: sb_rdata = s_cap_dev_caps;
@@ -746,12 +808,50 @@ wire [31:0] s_ts_lo, s_ts_hi;
 		.RX_COARSE_SCAN(RX_COARSE_SCAN),
 		.ROP_FAST_CLEAR(ROP_FAST_CLEAR),
 		.ROP_ENABLE_LOGICOP(ROP_ENABLE_LOGICOP),
-		.ROP_DUAL_SOURCE(ROP_DUAL_SOURCE)
+		.ROP_DUAL_SOURCE(ROP_DUAL_SOURCE),
+		.GHCI_MINOR(GHCI_MINOR),
+		.VK13_PROFILE(VK13_PROFILE),
+		.MAX_VIEWPORTS(MAX_VIEWPORTS),
+		.MAX_FB_LAYERS(MAX_FB_LAYERS),
+		.ENABLE_EDS(ENABLE_EDS),
+		.ENABLE_DISPATCH_BASE(ENABLE_DISPATCH_BASE),
+		.ENABLE_TEXEL_BUFFER(ENABLE_TEXEL_BUFFER),
+		.ENABLE_DS_RESOLVE(ENABLE_DS_RESOLVE),
+		.ENABLE_OPT_STORAGE_IMAGE(ENABLE_OPT_STORAGE_IMAGE),
+		.ENABLE_SYNC2(ENABLE_SYNC2),
+		.ENABLE_DEPTH_BOUNDS(ENABLE_DEPTH_BOUNDS),
+		.ENABLE_DYNAMIC_RENDERING(ENABLE_DYNAMIC_RENDERING),
+		.ENABLE_BDA(ENABLE_BDA),
+		.ENABLE_DRAW_INDIRECT_COUNT(ENABLE_DRAW_INDIRECT_COUNT),
+		.ENABLE_SEPARATE_DS_LAYOUTS(ENABLE_SEPARATE_DS_LAYOUTS),
+		.ENABLE_NON_UNIFORM_TEX_IDX(ENABLE_NON_UNIFORM_TEX_IDX),
+		.ENABLE_ZERO_INIT_WG_MEM(ENABLE_ZERO_INIT_WG_MEM),
+		.ENABLE_STORAGE_8BIT(ENABLE_STORAGE_8BIT),
+		.ENABLE_STORAGE_16BIT(ENABLE_STORAGE_16BIT),
+		.ENABLE_SHADER_INT8(ENABLE_SHADER_INT8),
+		.ENABLE_INT64_ATOMIC(ENABLE_INT64_ATOMIC),
+		.ENABLE_INT_DOT_PRODUCT(ENABLE_INT_DOT_PRODUCT),
+		.ENABLE_ASTC(ENABLE_ASTC),
+		.ENABLE_ASTC_HDR(ENABLE_ASTC_HDR),
+		.ENABLE_SAMPLER_MINMAX(ENABLE_SAMPLER_MINMAX),
+		.ENABLE_SAMPLER_YCBCR(ENABLE_SAMPLER_YCBCR),
+		.ENABLE_INLINE_UNIFORM_BLOCK(ENABLE_INLINE_UNIFORM_BLOCK),
+		.ENABLE_MULTIVIEW(ENABLE_MULTIVIEW),
+		.ENABLE_PROTECTED_MEMORY(ENABLE_PROTECTED_MEMORY),
+		.ENABLE_VULKAN_MEMORY_MODEL(ENABLE_VULKAN_MEMORY_MODEL),
+		.ENABLE_DISP_PROTECTED(ENABLE_DISP_PROTECTED),
+		.HAS_L2(HAS_L2),
+		.L2_WAYS(L2_WAYS),
+		.L2_SET_W(L2_SET_W),
+		.TU_L1_CACHE_KB(TU_L1_CACHE_KB),
+		.VF_CACHE_LINES(VF_CACHE_LINES),
+		.LINE_BYTES(LINE_BYTES)
 	) u_caps (
 		.clk(clk),
 		.rst_n(rst_n),
 		.r_idx(s_caps_r_idx),
 		.r_data(s_caps_r_data),
+		.cap_dwords_out(),
 		.boot_caps(s_boot_caps),
 		.device_caps(s_cap_dev_caps),
 		.ext_cap_feature(),
@@ -827,7 +927,8 @@ wire s_ev_wdt;
 		.HAS_STENCIL(HAS_STENCIL),
 		.HAS_FBLEND(HAS_FBLEND),
 		.TIMESTAMP_INIT(TIMESTAMP_INIT),
-		.MRT_COUNT(MRT_COUNT)
+		.MRT_COUNT(MRT_COUNT),
+		.GHCI_MINOR(GHCI_MINOR)
 	) u_regs (
 		.clk(clk), .rst_n(rst_n),
 		.reg_wr(reg_wr), .reg_waddr(reg_waddr_regs), .reg_wdata(reg_wdata_regs), .reg_wstrb(reg_wstrb_regs),
@@ -1013,8 +1114,23 @@ wire [30:1] sess_cam_match;
 			end
 		end
 	end
-wire [4:0] active_slot_5 = (|eff_bound_sess_16 && sess_cam_found) ? sess_slot_hit : 5'd0;
-wire bound_sess_closed_w = ((HAS_HW_WALKER != 0) || (HAS_PROT != 0)) && (|eff_bound_sess_16) && (!sess_cam_found || sess_faulted[sess_slot_hit] || ((HAS_HW_WALKER != 0) && sess_slot_hit[4]));
+wire [30:1] sess_cam_ok_mask = (HAS_HW_WALKER != 0) ? 30'h0000_7FFF : 30'h3FFF_FFFF;
+wire bound_sess_ok_c = |(sess_cam_match & ~sess_faulted & sess_cam_ok_mask);
+wire [4:0] active_slot_5_c = (|eff_bound_sess_16 && sess_cam_found) ? sess_slot_hit : 5'd0;
+wire bound_sess_closed_c = ((HAS_HW_WALKER != 0) || (HAS_PROT != 0)) && (|eff_bound_sess_16) && !bound_sess_ok_c;
+reg [4:0] active_slot_5_r;
+reg bound_sess_closed_r;
+always @(posedge clk or negedge s_core_rst_n) begin
+	if (!s_core_rst_n) begin
+		active_slot_5_r     <= 5'd0;
+		bound_sess_closed_r <= 1'b0;
+	end else begin
+		active_slot_5_r     <= active_slot_5_c;
+		bound_sess_closed_r <= bound_sess_closed_c;
+	end
+end
+wire [4:0] active_slot_5 = active_slot_5_r;
+wire bound_sess_closed_w = bound_sess_closed_r;
 assign active_session = active_slot_5[3:0];
 assign active_sess_id = eff_bound_sess_16;
 
@@ -1052,10 +1168,10 @@ wire [7:0] seq_fault_slot_tag = (|s_seq_fault_tag) ?
 		.hcr_wmask(hcr_wmask_ctl), .hcr_ridx(hcr_ridx_ctl),
 		.hcr_ridx_rep(30'd0),
 		.hcr_rdata(s_ctl_rdata),
-		.mc_idle(mc_idle), .mem_ready(mem_ready),
+		.mc_idle(mc_idle), .l2_idle(l2_idle), .units_busy(|{busy_ext[7:2], blt_busy}), .mc_bus_stall(mc_bus_stall), .mem_ready(mem_ready),
 		.busy_in({busy_ext[7:2], blt_busy, cp_busy0_ctl}),
 		.ring_empty(s_ring_empty), .ring_busy(ring_busy_ctl), .cmd_active(s_cmd_active || v_valid),
-		.wdt_hold((!s_cmd_active && cpu_stall) || s_disp_wait),
+		.wdt_hold((!s_cmd_active && cpu_stall) || s_disp_wait || wdt_hold_fw),
 		.replay_busy(s_replay_busy),
 		.seq_st(s_seq_st), .f_busy(s_f_busy),
 		.mc_fault(mc_fault), .mc_fault_client(mc_fault_client), .mc_fault_addr(mc_fault_addr),
@@ -1107,7 +1223,8 @@ wire [7:0] seq_fault_slot_tag = (|s_seq_fault_tag) ?
 		.disp_reset_wait(s_disp_reset_wait),
 		.disp_reset_pulse(s_disp_reset_pulse),
 		.cp_halted(s_cp_halted),
-		.cp_faulted(s_cp_faulted)
+		.cp_faulted(s_cp_faulted),
+		.sess_abort(sess_abort)
 	);
 
 assign core_rst_n = s_core_rst_n;
@@ -1258,6 +1375,8 @@ wire [5:0] s_f_req_slot;
 wire s_pick_f = req_tag[7:6] == 2'd1;
 assign req_chk = s_pick_f && s_f_req_chk;
 assign req_slot = s_pick_f ? s_f_req_slot : 6'd0;
+	assign req_nocache = 1'b1;
+	assign req_prot = 1'b0;
 
 	/* The MC holds the blocks' new requests; its client 0 (this) is exempt. */
 assign mc_quiesce = s_quiesce;
@@ -1282,9 +1401,12 @@ assign v_tag = (v_hdr[7:0] != 8'd0) ? {3'd0, active_slot_5} : s_ring_v_tag;
 		.CLASS_V(HAS_CPU != 0),
 		.GHCI_ONLY(1),
 		.HAS_SECONDARY_RING(HAS_SECONDARY_RING),
+		.GHCI_MINOR(GHCI_MINOR),
+		.HAS_PMEM(HAS_PMEM_EFF),
 		.HAS_HCR_REP(0)
 	) u_ring (
 		.clk(clk), .rst_n(rst_n), .core_rst_n(s_core_rst_n),
+		.fw_prot_zero_done(fw_prot_zero_done),
 		.hcr_we(hcr_we_ring), .hcr_widx(hcr_widx_ring), .hcr_wdata(reg_wdata_ring),
 		.hcr_wmask(hcr_wmask_ring), .hcr_ridx(hcr_ridx_ring),
 		.hcr_ridx_rep(60'd0),
@@ -1475,6 +1597,8 @@ wire s_disp_pkt_clr, s_disp_pay_we, s_disp_enq_valid, s_disp_enq_ready;
 wire s_disp_pkt_invalid, s_disp_pkt_absent;
 wire [3:0] s_disp_pay_idx;
 wire [31:0] s_disp_pay_data, s_disp_hdr;
+	wire s_cli_fault_pending = (HAS_CPU != 0) && (cli_fault_sess[0] || fault_session_clear ||
+		(mmu_fault && (mmu_fault_session != 4'd0)) || mmu_cli_fault_pend_r);
 	atg_cp_seq #(
 		.UNITS(UNITS),
 		.HAS_VSYNC(HAS_VSYNC),
@@ -1487,7 +1611,12 @@ wire [31:0] s_disp_pay_data, s_disp_hdr;
 		.HAS_SECONDARY_RING(HAS_SECONDARY_RING),
 		.HAS_CPU(HAS_CPU),
 		.HAS_INDIRECT_DRAW(HAS_INDIRECT_DRAW),
-		.GHCI_ONLY(1)
+		.GHCI_ONLY(1),
+		.GHCI_MINOR(GHCI_MINOR),
+		.ENABLE_SYNC2(ENABLE_SYNC2),
+		.ENABLE_INLINE_UNIFORM_BLOCK(ENABLE_INLINE_UNIFORM_BLOCK),
+		.MAX_VIEWPORTS(MAX_VIEWPORTS),
+		.CAP_DWORDS(CAP_DWORDS)
 	) u_seq (
 		.clk(clk), .rst_n(s_core_rst_n),
 		.n_valid(s_n_valid), .n_ready(s_n_ready), .n_data(s_n_data),
@@ -1529,7 +1658,8 @@ wire [31:0] s_disp_pay_data, s_disp_hdr;
 		.desc_bind_set(desc_bind_set),
 		.desc_bind_va(desc_bind_va),
 		.desc_bind_size(desc_bind_size),
-		.desc_inval(desc_inval)
+		.desc_inval(desc_inval),
+		.cli_fault_pending(s_cli_fault_pending)
 	);
 assign u_tag = (|eff_bound_sess_16) ? {3'd0, active_slot_5} : s_seq_fault_tag;
 
@@ -1671,7 +1801,9 @@ wire s_disp_irq;
 			.MAX_HACTIVE(DC_MAX_HACTIVE), .MAX_HTOTAL(DC_MAX_HTOTAL),
 			.MAX_VACTIVE(DC_MAX_VACTIVE), .MAX_VTOTAL(DC_MAX_VTOTAL),
 			.LOCAL_BASE(LOCAL_BASE), .LOCAL_BYTES(LOCAL_BYTES),
-			.HOST_LIMIT(HOST_LIMIT)
+		.HOST_LIMIT(HOST_LIMIT),
+			.HAS_PMEM(HAS_PMEM_EFF),
+			.CAP_DISP_PROTECTED(CAP_DISP_PROT_EFF)
 		) u_disp (
 			.clk(clk), .rst_n(rst_n),
 			.lc_state(s_lc_state),
@@ -1703,6 +1835,10 @@ wire s_disp_irq;
 			.flip_base(flip_base), .taken(taken), .taken_cancel(taken_cancel),
 			.dc_pending(dc_pending), .dc_idle(dc_idle), .frame_count(frame_count),
 			.dc_err(dc_err), .dc_ev(dc_ev),
+			.prot_chk_valid(disp_prot_chk_valid),
+			.prot_chk_pa(disp_prot_chk_pa),
+			.prot_chk_ready(disp_prot_chk_ready),
+			.prot_chk_hit(disp_prot_chk_hit),
 			.req_valid(s_i_req_valid[3]), .req_ready(s_i_req_ready[3]),
 			.req_write(s_i_req_write[3]), .req_line(s_i_req_line[3*SLA_W +: SLA_W]),
 			.req_be(s_i_req_be[3*LINE_BYTES +: LINE_BYTES]),
@@ -1728,7 +1864,9 @@ wire s_disp_irq;
 	assign flip_valid = {NUM_DC{1'b0}};
 	assign flip_plane = 1'b0;
 	assign flip_base = 32'd0;
-	assign dc_err = {(NUM_DC*2){1'b0}};
+		assign dc_err = {(NUM_DC*2){1'b0}};
+		assign disp_prot_chk_valid = 1'b0;
+		assign disp_prot_chk_pa = {ADDR_W{1'b0}};
 	assign s_i_req_valid[3] = 1'b0;
 	assign s_i_req_write[3] = 1'b0;
 	assign s_i_req_line[3*SLA_W +: SLA_W] = {SLA_W{1'b0}};
@@ -1739,7 +1877,7 @@ wire s_disp_irq;
 			taken_cancel, dc_pending, dc_idle, frame_count, dc_ev, s_kick_flip, s_kick_idle,
 			s_disp_pkt_clr, s_disp_pay_we, s_disp_pay_idx, s_disp_pay_data, s_disp_hdr,
 			s_disp_enq_valid, s_disp_reset_wait, s_disp_reset_pulse, s_cp_halted, s_cp_faulted,
-			s_ts_lo, s_ts_hi};
+			s_ts_lo, s_ts_hi, disp_prot_chk_ready, disp_prot_chk_hit};
 	end
 	endgenerate
 
@@ -1793,7 +1931,7 @@ wire unused_indirect = &{1'b0, ind_cmd_ready, ind_dma_req_valid, ind_dma_req_lin
 		ind_first_instance, ind_first_index, ind_vertex_offset};
 
 wire unused_ok = &{1'b0, busy_ext[1], s_i_rsp_tag, s_n_last, fw_last, s_queue_id, s_preempt_ev, unused_indirect,
-		dc_ev, dc_irq_display, cpu_result, s_retire, s_dbg_done, s_ev_flip, s_kick_flip, s_kick_idle,
+		dc_ev, dc_irq_display, cpu_result, sess_protected, s_retire, s_dbg_done, s_ev_flip, s_kick_flip, s_kick_idle,
 		hcr_we_disp, hcr_widx_disp, hcr_wmask_disp, reg_wdata_disp, hcr_ridx_disp,
 		s_f_addr[63:32], sb_re,
 		s_dma_req_valid, s_dma_empty, s_dma_busy,

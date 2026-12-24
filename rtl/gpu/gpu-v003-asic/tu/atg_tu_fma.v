@@ -20,6 +20,7 @@ module atg_tu_fma #(
 ) (
 	input wire clk,
 	input wire rst_n,
+	input wire sess_abort,
 	input wire i_vld,
 	input wire [TW-1:0] i_tag,
 	input wire [31:0] i_a,
@@ -1014,16 +1015,42 @@ module atg_tu_fma #(
 		~busy_v_r[19], busy_v_r[18], ~busy_v_r[17], busy_v_r[16]
 	};
 
+	(* keep = "true", dont_touch = "true" *)
+	reg [3:0] sab_q;
+	always @(posedge clk or posedge rst_inv) begin
+		if (rst_inv)
+			sab_q <= 4'd0;
+		else
+			sab_q <= {4{sess_abort}};
+	end
+
+	wire fma_any_nxt = i_vld || (|{v1, v2, v3, v4, v5, v6, v7, v8, v9});
 	always @(posedge clk or posedge rst_inv) begin
 		if (rst_inv) begin
 			{v1, v2, v3, v4, v5, v6, v7, v8, v9, v10} <= 10'd0;
 			busy_q <= 1'b0;
 			busy_v_r <= 24'hAAAAAA;
 		end else begin
-			{v1, v2, v3, v4, v5, v6, v7, v8, v9, v10} <=
-				{i_vld, v1, v2, v3, v4, v5, v6, v7, v8, v9};
-			busy_q <= i_vld || (|{v1, v2, v3, v4, v5, v6, v7, v8, v9});
-			busy_v_r <= {12{!(i_vld || (|{v1, v2, v3, v4, v5, v6, v7, v8, v9})), i_vld || (|{v1, v2, v3, v4, v5, v6, v7, v8, v9})}};
+			if (sab_q[0])
+				{v1, v2, v3, v4, v5, v6, v7, v8, v9, v10} <= 10'd0;
+			else
+				{v1, v2, v3, v4, v5, v6, v7, v8, v9, v10} <=
+					{i_vld, v1, v2, v3, v4, v5, v6, v7, v8, v9};
+			if (sab_q[1]) begin
+				busy_q <= 1'b0;
+				busy_v_r[7:0] <= 8'hAA;
+			end else begin
+				busy_q <= fma_any_nxt;
+				busy_v_r[7:0] <= {4{!fma_any_nxt, fma_any_nxt}};
+			end
+			if (sab_q[2])
+				busy_v_r[15:8] <= 8'hAA;
+			else
+				busy_v_r[15:8] <= {4{!fma_any_nxt, fma_any_nxt}};
+			if (sab_q[3])
+				busy_v_r[23:16] <= 8'hAA;
+			else
+				busy_v_r[23:16] <= {4{!fma_any_nxt, fma_any_nxt}};
 		end
 	end
 

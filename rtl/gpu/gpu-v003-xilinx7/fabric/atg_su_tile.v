@@ -43,12 +43,23 @@ module atg_su_tile #(
 	parameter HAS_GFX = 1,
 	parameter HAS_TU = 1,
 	parameter SKIP_EMPTY = 1,
+	parameter ENABLE_STORAGE_8BIT = 0,
+	parameter ENABLE_STORAGE_16BIT = 0,
+	parameter ENABLE_SHADER_INT8 = 0,
+	parameter ENABLE_INT64_ATOMIC = 0,
+	parameter ENABLE_INT_DOT_PRODUCT = 0,
+	parameter ENABLE_VULKAN_MEMORY_MODEL = 0,
+	parameter ENABLE_ZERO_INIT_WG_MEM = 0,
+	parameter ENABLE_MULTIVIEW = 0,
+	parameter ENABLE_DISPATCH_BASE = 0,
+	parameter ENABLE_NON_UNIFORM_TEX_IDX = 0,
+	parameter GHCI_MINOR = 0,
 	parameter SU_RW = 1,
 	parameter [SU_RW-1:0] ROUTE_D = {SU_RW{1'b0}},
 	parameter [SU_RW-1:0] ROUTE_I = {SU_RW{1'b0}},
 	parameter RBIT_SU = 10,
 	parameter FW = LINE_BYTES * 8,
-	parameter RFW = LINE_BYTES * 8 + 10 + SU_RW,
+	parameter RFW = LINE_BYTES * 8 + 10 + SU_RW + 1,
 	parameter PT_W = 1 + 3 + GRP_W + 7 + NPHYS + NPHYS * 32
 ) (
 input wire clk,
@@ -64,6 +75,7 @@ input wire cs_mesh,
 input wire lc_kick,
 input wire [3:0] inv,
 input wire scrub,
+	input wire sess_abort,
 input wire [3:0] session_id,
 
 	/* Vertex warps */
@@ -92,7 +104,7 @@ input wire [11:0] fl_pw_addr,
 input wire [31:0] fl_pw_data,
 input wire fl_go,
 input wire [31:0] fl_mask,
-input wire [63:0] fl_info,
+	input wire [95:0] fl_info,
 
 	/* Local PT (SHARED_PT == 0) */
 input wire pt_rd,
@@ -139,7 +151,7 @@ output wire ex_has_src1,
 output wire [127:0] ex_depth,
 output wire ex_last,
 input wire [15:0] ex_next,
-output wire [154:0] ex_aux,
+	output wire [166:0] ex_aux,
 
 	/* Meshlet Primitive Export */
 output wire mesh_valid,
@@ -213,7 +225,7 @@ wire [LA_W-1:0] d_req_line;
 wire [LINE_BYTES-1:0] d_req_be;
 wire [LINE_BITS-1:0] d_req_wdata;
 wire [7:0] d_req_tag;
-wire d_rsp_valid, d_rsp_write, d_rsp_error;
+	wire d_rsp_valid, d_rsp_write, d_rsp_error, d_rsp_nocache;
 wire [7:0] d_rsp_tag;
 wire [LINE_BITS-1:0] d_rsp_rdata;
 
@@ -222,12 +234,12 @@ wire [LA_W-1:0] i_req_line;
 wire [LINE_BYTES-1:0] i_req_be;
 wire [LINE_BITS-1:0] i_req_wdata;
 wire [7:0] i_req_tag;
-wire i_rsp_valid, i_rsp_write, i_rsp_error;
+	wire i_rsp_valid, i_rsp_write, i_rsp_error, i_rsp_nocache;
 wire [7:0] i_rsp_tag;
 wire [LINE_BITS-1:0] i_rsp_rdata;
 
 	/* Local tile input isolation buffers so multi-SU broadcasts keep FO <= 16 */
-wire        t_st_we, t_cs_kick, t_cs_mesh, t_lc_kick, t_scrub;
+	wire        t_st_we, t_cs_kick, t_cs_mesh, t_lc_kick, t_scrub, t_sess_abort;
 wire [8:0]  t_st_idx;
 wire [31:0] t_st_wdata;
 wire [3:0]  t_inv;
@@ -237,13 +249,14 @@ wire [4:0]  t_vl_lane, t_fl_lane;
 wire [31:0] t_vl_data, t_vl_mask, t_fl_data, t_fl_pw_data, t_fl_mask, t_at_old;
 wire [7:0]  t_vl_go_ptbase;
 wire [11:0] t_fl_pw_addr;
-wire [63:0] t_fl_info;
+	wire [95:0] t_fl_info;
 wire [15:0] t_ex_next;
 	assign t_st_we = st_we;
 	assign t_cs_kick = cs_kick;
 	assign t_cs_mesh = cs_mesh;
 	assign t_lc_kick = lc_kick;
 	assign t_scrub = scrub;
+	assign t_sess_abort = sess_abort;
 	assign t_vl_we = vl_we;
 	assign t_vl_go = vl_go;
 	assign t_fl_we = fl_we;
@@ -284,7 +297,7 @@ wire [15:0] t_ex_next;
 			assign t_fl_mask[gtb] = fl_mask[gtb];
 			assign t_at_old[gtb] = at_old[gtb];
 		end
-		for (gtb = 0; gtb < 64; gtb = gtb + 1) begin : g_tb64
+		for (gtb = 0; gtb < 96; gtb = gtb + 1) begin : g_tb96
 			assign t_fl_info[gtb] = fl_info[gtb];
 		end
 	endgenerate
@@ -298,7 +311,18 @@ wire [15:0] t_ex_next;
 		.VARY_WORDS(VARY_WORDS), .ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES),
 		.LINE_SHIFT(LINE_SHIFT), .MRT_COUNT(MRT_COUNT), .DUAL_SOURCE(DUAL_SOURCE),
 		.SHARED_PT(SHARED_PT), .HAS_GFX(HAS_GFX), .HAS_TU(HAS_TU),
-		.SKIP_EMPTY(SKIP_EMPTY)
+		.SKIP_EMPTY(SKIP_EMPTY),
+		.ENABLE_STORAGE_8BIT(ENABLE_STORAGE_8BIT),
+		.ENABLE_STORAGE_16BIT(ENABLE_STORAGE_16BIT),
+		.ENABLE_SHADER_INT8(ENABLE_SHADER_INT8),
+		.ENABLE_INT64_ATOMIC(ENABLE_INT64_ATOMIC),
+		.ENABLE_INT_DOT_PRODUCT(ENABLE_INT_DOT_PRODUCT),
+		.ENABLE_VULKAN_MEMORY_MODEL(ENABLE_VULKAN_MEMORY_MODEL),
+		.ENABLE_ZERO_INIT_WG_MEM(ENABLE_ZERO_INIT_WG_MEM),
+		.ENABLE_MULTIVIEW(ENABLE_MULTIVIEW),
+		.ENABLE_DISPATCH_BASE(ENABLE_DISPATCH_BASE),
+		.ENABLE_NON_UNIFORM_TEX_IDX(ENABLE_NON_UNIFORM_TEX_IDX),
+		.GHCI_MINOR(GHCI_MINOR)
 	) u_su (
 		.clk(clk), .rst_n(rst_n),
 		.st_we(t_st_we), .st_idx(t_st_idx), .st_wdata(t_st_wdata),
@@ -334,7 +358,7 @@ wire [15:0] t_ex_next;
 		.d_req_line(d_req_line), .d_req_be(d_req_be), .d_req_wdata(d_req_wdata),
 		.d_req_tag(d_req_tag),
 		.d_rsp_valid(d_rsp_valid), .d_rsp_write(d_rsp_write), .d_rsp_tag(d_rsp_tag),
-		.d_rsp_rdata(d_rsp_rdata), .d_rsp_error(d_rsp_error),
+		.d_rsp_rdata(d_rsp_rdata), .d_rsp_error(d_rsp_error), .d_rsp_nocache(d_rsp_nocache),
 		.i_req_valid(i_req_valid), .i_req_ready(i_req_ready), .i_req_write(i_req_write),
 		.i_req_line(i_req_line), .i_req_be(i_req_be), .i_req_wdata(i_req_wdata),
 		.i_req_tag(i_req_tag),
@@ -350,7 +374,7 @@ wire [15:0] t_ex_next;
 		.sa_ctl_valid(sa_ctl_valid), .sa_ctl_data(sa_ctl_data),
 		.sa_qstat(sa_qstat), .sa_stat(sa_stat), .sa_qtag(sa_qtag),
 		.busy(busy), .fsm(fsm),
-		.scrub(t_scrub), .scrub_busy(scrub_busy),
+		.scrub(t_scrub), .sess_abort(t_sess_abort), .scrub_busy(scrub_busy),
 		.fault(fault), .fault_kind(fault_kind), .fault_addr(fault_addr), .fault_stage(fault_stage), .fault_wr(fault_wr)
 	);
 
@@ -362,7 +386,7 @@ wire i_t_req_v, i_t_req_r, i_t_req_l, i_t_rsp_v, i_t_rsp_r;
 wire [FW-1:0] i_t_req_d;
 wire [RFW-1:0] i_t_rsp_d;
 
-	am_amb_to_rt #(
+	atg_amb_to_rt #(
 		.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
 		.VRAM_AW(ADDR_W), .VRAM_BASE({ADDR_W{1'b0}}),
 		.RW(SU_RW), .ROUTE(ROUTE_D), .CLIENT(SU_ID_LO), .CLIENT_HI(SU_ID_HI),
@@ -374,13 +398,13 @@ wire [RFW-1:0] i_t_rsp_d;
 		.req_tag(d_req_tag), .req_chk(1'b0), .req_tbl(1'b0), .req_slot(6'd0),
 		.req_session(session_id), .req_exec_type(d_req_write ? 2'b01 : 2'b00),
 		.rsp_valid(d_rsp_valid), .rsp_write(d_rsp_write), .rsp_tag(d_rsp_tag),
-		.rsp_rdata(d_rsp_rdata), .rsp_error(d_rsp_error),
+		.rsp_rdata(d_rsp_rdata), .rsp_error(d_rsp_error), .rsp_nocache(d_rsp_nocache),
 		.t_req_valid(d_t_req_v), .t_req_ready(d_t_req_r),
 		.t_req_data(d_t_req_d), .t_req_last(d_t_req_l),
 		.t_rsp_valid(d_t_rsp_v), .t_rsp_ready(d_t_rsp_r), .t_rsp_data(d_t_rsp_d)
 	);
 
-	am_amb_to_rt #(
+	atg_amb_to_rt #(
 		.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
 		.VRAM_AW(ADDR_W), .VRAM_BASE({ADDR_W{1'b0}}),
 		.RW(SU_RW), .ROUTE(ROUTE_I), .CLIENT(SU_ID_LO), .CLIENT_HI(SU_ID_HI),
@@ -392,7 +416,7 @@ wire [RFW-1:0] i_t_rsp_d;
 		.req_tag(i_req_tag), .req_chk(1'b0), .req_tbl(1'b0), .req_slot(6'd0),
 		.req_session(session_id), .req_exec_type(2'b10),
 		.rsp_valid(i_rsp_valid), .rsp_write(i_rsp_write), .rsp_tag(i_rsp_tag),
-		.rsp_rdata(i_rsp_rdata), .rsp_error(i_rsp_error),
+		.rsp_rdata(i_rsp_rdata), .rsp_error(i_rsp_error), .rsp_nocache(i_rsp_nocache),
 		.t_req_valid(i_t_req_v), .t_req_ready(i_t_req_r),
 		.t_req_data(i_t_req_d), .t_req_last(i_t_req_l),
 		.t_rsp_valid(i_t_rsp_v), .t_rsp_ready(i_t_rsp_r), .t_rsp_data(i_t_rsp_d)
@@ -414,7 +438,7 @@ wire unused_rt2_idle;
 	);
 
 wire unused_ok = &{1'b0, unused_vl_slot, unused_fl_slot, unused_rt2_idle,
-		d_t_rsp_r, i_t_rsp_r};
+		d_t_rsp_r, i_t_rsp_r, i_rsp_nocache};
 endmodule
 
 `default_nettype wire

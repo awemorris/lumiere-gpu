@@ -19,7 +19,8 @@
 
 module am_bram_sdp #(
 	parameter W = 32,
-	parameter ADDR_W = 8
+	parameter ADDR_W = 8,
+	parameter INIT_ZERO = 0
 ) (
 	input wire clk,
 	/* Port A (Write) */
@@ -34,6 +35,17 @@ module am_bram_sdp #(
 	localparam DEPTH = 1 << ADDR_W;
 
 	(* ram_style = "block" *) reg [W-1:0] mem [0:DEPTH-1];
+
+	generate
+	if (INIT_ZERO != 0) begin : g_init
+		integer init_i;
+		initial begin
+			for (init_i = 0; init_i < DEPTH; init_i = init_i + 1)
+				mem[init_i] = {W{1'b0}};
+			rdata = {W{1'b0}};
+		end
+	end
+	endgenerate
 
 	always @(posedge clk) begin
 		if (we)

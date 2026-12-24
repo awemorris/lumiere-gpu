@@ -40,9 +40,17 @@
 `timescale 1ns / 1ps
 `default_nettype none
 
-module atg_tu_ffilt (
+module atg_tu_ffilt #(
+	parameter ENABLE_BC = 1,
+	parameter ENABLE_ETC2 = 1,
+	parameter ENABLE_ASTC = 0,
+	parameter ENABLE_ASTC_HDR = 0,
+	parameter ENABLE_SAMPLER_MINMAX = 0,
+	parameter ENABLE_SAMPLER_YCBCR = 0
+) (
 input wire clk,
 input wire rst_n,
+	input wire sess_abort,
 	/* From atg_tu_cache */
 input wire tc_valid,
 output wire tc_ready,
@@ -53,6 +61,9 @@ input wire [127:0] tc_wts,
 input wire [15:0] tc_tag,
 input wire [3:0] tc_mask,
 input wire [49:0] tc_ctl,
+	input wire [1:0] i_red_mode,
+	input wire i_ycbcr_en,
+	input wire [3:0] i_ycbcr_cfg,
 input wire [127:0] i_bcol_custom,
 input wire tc_last,
 output wire idle,
@@ -65,6 +76,7 @@ input wire tr_ready,
 );
 	`include "ghci_regs.vh"
 	`include "atg_fmt_info.vh"
+	`include "atg_fmt_v003.vh"
 localparam [2:0] IDLE = 3'd0, OUT = 3'd1, LOAD2 = 3'd2, RUN = 3'd3,
 		LOAD1 = 3'd4, DRAIN = 3'd5, FIN = 3'd6, LOAD = 3'd7;
 	/* A step's kind */
@@ -132,7 +144,11 @@ reg        rem_empty_dr_r, rol_dr_r;
 
 reg [3:0] mask_wk_0, mask_wk_1, mask_wk_2, mask_wk_3, mask_fin_a_r, mask_fin_b_r;
 	reg [49:0] ctl;
+	reg [1:0]  r_red_mode;
+	reg        r_ycbcr_en;
+	reg [3:0]  r_ycbcr_cfg;
 	reg [511:0] acc;	/* lane-major, 4 components a lane */
+	wire tc_vld_eff = tc_valid && !sess_abort;
 
 	/* ---- The pass (from ctl) ---- */
 wire bil = ctl[0], more = ctl[4], gath = ctl[13], split = ctl[21], row = ctl[22];
@@ -141,7 +157,7 @@ wire [1:0] comp = ctl[15:14];
 wire [7:0] vkf = ctl[34:27];
 wire sten = ctl[35];
 wire [11:0] swz = ctl[47:36];
-wire [67:0] inf = atg_fmt_info(vkf);
+	wire [67:0] inf = atg_fmt_info_v3(vkf);
 wire [2:0] ncomp_l = sten ? 3'd1 : inf[0] ? inf[8:6] : 3'd0;
 wire isint_l = sten || inf[11:9] == ATG_FMT_UINT || inf[11:9] == ATG_FMT_SINT;
 	/* Gather: the swizzle of component comp, the component it takes and
@@ -203,7 +219,7 @@ reg [15:0] wg_r, b8_r, b16_r;
 reg [31:0] gwi_r;
 	reg [11:0] swzq;
 	reg [3:0] ifmt;
-
+	reg [7:0] vkfq;
 reg [3:0] byp_q, byp_q_b_r, byp_q_c_r, byp_q_d_r, byp_q_e_r;
 	reg [15:0] pr_q, nz_q;
 
@@ -496,13 +512,19 @@ wire [31:0] upv, wfv;
 	endgenerate
 
 
-	atg_tu_ffront front (
-		.clk(clk), .rst_n(rst_n), .i_vld(issue), .i_op(iop), .i_cs(gathq_cs_r ? gsrc : c),
+	atg_tu_ffront #(
+		.ENABLE_BC(ENABLE_BC),
+		.ENABLE_ETC2(ENABLE_ETC2),
+		.ENABLE_ASTC(ENABLE_ASTC),
+		.ENABLE_ASTC_HDR(ENABLE_ASTC_HDR),
+		.ENABLE_SAMPLER_YCBCR(ENABLE_SAMPLER_YCBCR)
+	) front (
+		.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort), .i_vld(issue), .i_op(iop), .i_cs(gathq_cs_r ? gsrc : c),
 		.i_aid(aid), .i_t_slw(cur_it_slw_r), .i_t_aux0(cur_it_aux0_r), .i_t_aux(cur_it_aux),
 		.i_sl(front_sl), .i_bd(bd[cur_ik_bd_r*4 +: 4]),
 		.i_lo({lo[{cur_ik_lo1_r, 3'd4} +: 4], lo[{cur_ik_lo0_r, 3'd0} +: 4]}), .i_ft(ift), .i_wl(front_wl), .i_bil(bil),
 		.i_p17(ctl[17]), .i_p18(ctl[18]), .i_wg(wg_r), .i_gwi(gwi_r), .i_b8(b8_r), .i_b16(b16_r),
-		.i_ifmt(ifmt), .i_blk(blk), .i_inf(inf_q), .i_sten(stq),
+		.i_vkf(vkfq), .i_ifmt(ifmt), .i_blk(blk), .i_inf(inf_q), .i_sten(stq),
 		.o_vld_pre(vldv_pre), .o_wrv_pre(wrv_pre_w), .o_vld(vldv), .o_meta_pre(meta_pre), .o_meta(metav),
 		.o_up(upv), .o_wf(wfv), .o_busy(f_busy0), .o_busy_v(f_busy0_v), .o_busy_v2(f_busy0_v2)
 	);
@@ -530,8 +552,8 @@ wire [3:0] bval_pre_use_v;
 		val_bval_q[31:16]  <= (bcls_bv_r[1] == 2'd3) ? r_bcol_custom_q[csv_pre * 32 + 16 +: 16] : (bval_pre_use_v[1] ? one[31:16] : 16'd0);
 		wval_bval_q[15:0]  <= (bcls_bv_r[2] == 2'd3) ? r_bcol_custom_q[csv_pre * 32 +: 16] : (bval_pre_use_v[2] ? one[15:0]  : 16'd0);
 		wval_bval_q[31:16] <= (bcls_bv_r[3] == 2'd3) ? r_bcol_custom_q[csv_pre * 32 + 16 +: 16] : (bval_pre_use_v[3] ? one[31:16] : 16'd0);
-		val_ev_sgn_en_q  <= blk && !tbv_pre && (csv_pre == 2'd0 || csv_pre == 2'd1);
-		wval_ev_sgn_en_q <= blk && !tbv_pre && (csv_pre == 2'd0 || csv_pre == 2'd1);
+		val_ev_sgn_en_q  <= blk && !tbv_pre && esv_pre && (csv_pre == 2'd0 || csv_pre == 2'd1);
+		wval_ev_sgn_en_q <= blk && !tbv_pre && esv_pre && (csv_pre == 2'd0 || csv_pre == 2'd1);
 		val_ev_sgn_q     <= (csv_pre == 2'd0) ? (esv_pre && ersv_pre) : (esv_pre && egsv_pre);
 		wval_ev_sgn_q    <= (csv_pre == 2'd0) ? (esv_pre && ersv_pre) : (esv_pre && egsv_pre);
 	end
@@ -588,6 +610,10 @@ wire fma_in_vld = vldv && (opv == OP_FMA);
 			fma_vld_pipe  <= 8'd0;
 			fma_vld_8_pre <= 4'b1010;
 			fma_vld_8r    <= 16'hF0F0;
+		end else if (sess_abort) begin
+			fma_vld_pipe  <= 8'd0;
+			fma_vld_8_pre <= 4'b1010;
+			fma_vld_8r    <= 16'hF0F0;
 		end else begin
 			fma_vld_pipe  <= {fma_vld_pipe[7:1], fma_in_vld};
 			fma_vld_8_pre <= {!fma_vld_pipe[7], fma_vld_pipe[7], !fma_vld_pipe[7], fma_vld_pipe[7]};
@@ -619,11 +645,70 @@ wire [31:0] fma_c_val;
 
 
 	atg_tu_fma #(.TW(4)) fma (
-		.clk(clk), .rst_n(rst_n), .i_vld(fma_in_vld), .i_tag(aidv),
+		.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort), .i_vld(fma_in_vld), .i_tag(aidv),
 		.i_a(wfv), .i_b(val), .c_vld(f_cvld), .c_tag(f_ctag), .c_val(fma_c_val),
 		.rm(3'd0), .noc(1'b0),
 		.r_vld(f_rvld), .r_tag(f_rtag), .r_val(f_r), .o_busy(f_busy), .o_busy_v(f_busy_v), .o_busy_v2(f_busy_v2)
 	);
+
+	/* Parameter-gated 10-cycle IEEE-754 FP32 MIN/MAX reduction matching FMA latency */
+	wire [31:0] f_r_eff;
+	generate
+	if (ENABLE_SAMPLER_MINMAX != 0) begin : g_fp_minmax
+		reg [15:0] mm_init;
+		reg [31:0] mm_val_d1, mm_val_d2, mm_val_d3;
+		reg        mm_wnz_d1, mm_wnz_d2, mm_wnz_d3;
+		reg [31:0] mm_res_d [4:10];
+		reg [10:4] mm_wnz_d;
+		integer mmi;
+	always @(posedge clk or posedge rst_inv) begin
+		if (rst_inv) begin
+				mm_init <= 16'd0;
+			end else if (sess_abort) begin
+				mm_init <= 16'd0;
+		end else begin
+				for (mmi = 0; mmi < 16; mmi = mmi + 1) begin
+					if (acc_clr_p0[mmi])
+						mm_init[mmi] <= 1'b0;
+					else if (acc_wrv_p0[mmi] || (acc_fma_p0l[mmi] && mm_wnz_d[10]))
+						mm_init[mmi] <= 1'b1;
+		end
+	end
+	end
+		wire [3:0]  mm_tag_d3  = fma_tag_d3[0];
+		wire        mm_inited  = mm_init[mm_tag_d3];
+		wire [31:0] mm_x       = mm_val_d3;
+		wire [31:0] mm_c       = fma_c_val;
+		wire        mm_x_nan   = (mm_x[30:23] == 8'hFF) && (mm_x[22:0] != 23'd0);
+		wire        mm_c_nan   = (mm_c[30:23] == 8'hFF) && (mm_c[22:0] != 23'd0);
+		wire [31:0] mm_xk      = mm_x[31] ? ~mm_x : {1'b1, mm_x[30:0]};
+		wire [31:0] mm_ck      = mm_c[31] ? ~mm_c : {1'b1, mm_c[30:0]};
+		wire        mm_is_min  = (r_red_mode == 2'd1);
+		wire [31:0] mm_sel_w   = !mm_wnz_d3 ? mm_c :
+		                         !mm_inited ? mm_x :
+		                         mm_x_nan   ? mm_c :
+		                         mm_c_nan   ? mm_x :
+		                         mm_is_min  ? ((mm_xk < mm_ck) ? mm_x : mm_c) :
+		                                      ((mm_xk > mm_ck) ? mm_x : mm_c);
+	always @(posedge clk) begin
+			mm_val_d1 <= val;
+			mm_val_d2 <= mm_val_d1;
+			mm_val_d3 <= mm_val_d2;
+			mm_wnz_d1 <= (wfv[30:0] != 31'd0);
+			mm_wnz_d2 <= mm_wnz_d1;
+			mm_wnz_d3 <= mm_wnz_d2;
+			mm_res_d[4] <= mm_sel_w;
+			mm_wnz_d[4] <= mm_wnz_d3;
+			for (mmi = 5; mmi <= 10; mmi = mmi + 1) begin
+				mm_res_d[mmi] <= mm_res_d[mmi - 1];
+				mm_wnz_d[mmi] <= mm_wnz_d[mmi - 1];
+		end
+	end
+		assign f_r_eff = (r_red_mode == 2'd1 || r_red_mode == 2'd2) ? mm_res_d[10] : f_r;
+	end else begin : g_no_fp_minmax
+		assign f_r_eff = f_r;
+		end
+	endgenerate
 
 	/* busy: a step in the pipeline (replicated). */
 wire [15:0] busy_v  = f_busy0_v  | f_busy_v;
@@ -640,7 +725,78 @@ reg [127:0] fin_raw;
 			fin_raw[m*32 + 24 +: 8]  = (m[2:0] < ncomp_fin_r[(m*4 + 3)*3 +: 3]) ? acc_kf_q[m*32 + 24 +: 8] : (m == 3 ? one[31:24] : 8'd0);
 		end
 	end
-	wire [127:0] fin = fin_raw;
+	reg [7:0] fin_we_p0, fin_we_n1, fin_we_p2, fin_we_n3;
+	wire [127:0] fin;
+	wire [127:0] acc_kf_fin;
+	wire [31:0]  kf_fin_eff;
+	wire [7:0]   fin_we_p0_eff, fin_we_n1_eff, fin_we_p2_eff, fin_we_n3_eff;
+	wire         ycc_out_ready;
+	generate
+	if (ENABLE_SAMPLER_YCBCR != 0) begin : g_ycbcr
+		atg_tu_ycbcr u_ycbcr (
+			.clk(clk),
+			.rst_n(rst_n),
+			.i_en(r_ycbcr_en),
+			.i_model(r_ycbcr_cfg[2:0]),
+			.i_range(r_ycbcr_cfg[3]),
+			.i_rgba(fin_raw),
+			.o_rgba(fin)
+		);
+		(* shreg_extract = "no" *) reg [3:0]   ycc_we_p0_d, ycc_we_n1_d, ycc_we_p2_d, ycc_we_n3_d;
+		(* shreg_extract = "no" *) reg [1:0]   ycc_kf_d  [0:3];
+		(* shreg_extract = "no" *) reg [127:0] ycc_acc_d [0:3];
+		reg ycc_out_rdy_r;
+		integer gy;
+		always @(posedge clk or posedge rst_inv) begin
+			if (rst_inv) begin
+				ycc_we_p0_d   <= 4'd0;
+				ycc_we_n1_d   <= 4'd0;
+				ycc_we_p2_d   <= 4'd0;
+				ycc_we_n3_d   <= 4'd0;
+				ycc_out_rdy_r <= 1'b0;
+			end else if (sess_abort) begin
+				ycc_we_p0_d   <= 4'd0;
+				ycc_we_n1_d   <= 4'd0;
+				ycc_we_p2_d   <= 4'd0;
+				ycc_we_n3_d   <= 4'd0;
+				ycc_out_rdy_r <= 1'b0;
+			end else begin
+				ycc_we_p0_d <= {ycc_we_p0_d[2:0], fin_we_p0[0]};
+				ycc_we_n1_d <= {ycc_we_n1_d[2:0], !fin_we_n1[0]};
+				ycc_we_p2_d <= {ycc_we_p2_d[2:0], fin_we_p2[0]};
+				ycc_we_n3_d <= {ycc_we_n3_d[2:0], !fin_we_n3[0]};
+				if (ycc_we_n3_d[3])
+					ycc_out_rdy_r <= 1'b1;
+				else if (st_out_r == OUT && ycc_out_rdy_r && tr_ready)
+					ycc_out_rdy_r <= 1'b0;
+			end
+		end
+		always @(posedge clk) begin
+			ycc_kf_d[0]  <= kf_fin_r[1:0];
+			ycc_acc_d[0] <= acc_kf_q;
+			for (gy = 1; gy < 4; gy = gy + 1) begin
+				ycc_kf_d[gy]  <= ycc_kf_d[gy-1];
+				ycc_acc_d[gy] <= ycc_acc_d[gy-1];
+			end
+		end
+		assign fin_we_p0_eff = {8{ycc_we_p0_d[3]}};
+		assign fin_we_n1_eff = {8{~ycc_we_n1_d[3]}};
+		assign fin_we_p2_eff = {8{ycc_we_p2_d[3]}};
+		assign fin_we_n3_eff = {8{~ycc_we_n3_d[3]}};
+		assign acc_kf_fin    = ycc_acc_d[3];
+		assign kf_fin_eff    = {16{ycc_kf_d[3]}};
+		assign ycc_out_ready = ycc_out_rdy_r;
+	end else begin : g_no_ycbcr
+		assign fin           = fin_raw;
+		assign fin_we_p0_eff = fin_we_p0;
+		assign fin_we_n1_eff = fin_we_n1;
+		assign fin_we_p2_eff = fin_we_p2;
+		assign fin_we_n3_eff = fin_we_n3;
+		assign acc_kf_fin    = acc_kf_q;
+		assign kf_fin_eff    = kf_fin_r;
+		assign ycc_out_ready = 1'b1;
+	end
+	endgenerate
 
 reg [127:0] fin_swz_raw;
 reg [127:0] fin_q_raw;
@@ -664,8 +820,8 @@ reg [2:0] sc_0l, sc_0h, sc_1l, sc_1h, sc_2l, sc_2h, sc_3l, sc_3h;
 	wire [127:0] fin_swz = fin_swz_raw;
 	always @(*) begin
 		for (i = 0; i < 16; i = i + 1) begin
-			fin_q_raw[i*8 +: 8] = !mask_fin_r[{i[3:0], kf_fin_r[i*2 +: 2]}] ? 8'd0 :
-				gathq_fin_r[i] ? acc_kf_q[i*8 +: 8] : fin_swz[i*8 +: 8];
+			fin_q_raw[i*8 +: 8] = !mask_fin_r[{i[3:0], kf_fin_eff[i*2 +: 2]}] ? 8'd0 :
+				gathq_fin_r[i] ? acc_kf_fin[i*8 +: 8] : fin_swz[i*8 +: 8];
 		end
 	end
 	wire [127:0] fin_q = fin_q_raw;
@@ -683,15 +839,15 @@ wire [7:0] ld_n_g;
 	wire [2:0] st_ld_s = st_ld_r[(gld / 2)*3 +: 3];
 	wire lastc_ld_s = gathq_lastc_e_r || (c_f == ncm1_f);
 	wire pre_ld_done = (st_ld_s == RUN) && !rem_empty_ld_r[gld] && rol_ld_r[gld] && lastc_ld_s;
-	assign ld_n_g[gld] = (st_ld_s == IDLE) ? (ld && !tc_valid) :
+		assign ld_n_g[gld] = (st_ld_s == IDLE) ? (ld && !tc_vld_eff) :
 			(st_ld_s == RUN && (rem_empty_ld_r[gld] || (pre_ld_done && !haz_fma_4))) ? more_ld_r :
-			(st_ld_s == OUT) ? tr_ready : ld;
+			(st_ld_s == OUT) ? (tr_ready && ycc_out_ready) : ld;
 	end
 	endgenerate
 wire ld_n = ld_n_g[0];
 
-assign tc_ready = ld;
-assign tr_valid = st_out_r == OUT;
+	assign tc_ready = ld && !sess_abort;
+	assign tr_valid = (st_out_r == OUT) && ycc_out_ready && !sess_abort;
 assign idle = ld && !mid;
 
 	/* The pass's fields, taken in every cycle of IDLE (the enables do not
@@ -712,6 +868,9 @@ assign idle = ld && !mid;
 		if (ld_s[44]) begin
 			ctl_clr_p <= !tc_ctl[5];
 			ctl_clr_n <= tc_ctl[5];
+			r_red_mode  <= (ENABLE_SAMPLER_MINMAX != 0) ? i_red_mode  : 2'd0;
+			r_ycbcr_en  <= (ENABLE_SAMPLER_YCBCR != 0)  ? i_ycbcr_en  : 1'b0;
+			r_ycbcr_cfg <= (ENABLE_SAMPLER_YCBCR != 0)  ? i_ycbcr_cfg : 4'd0;
 		end
 		if (ld_s[47])
 			gath_b_r <= tc_ctl[13];
@@ -760,7 +919,6 @@ reg [15:0] acc_fma_p0l, acc_fma_p0h, acc_fma_n0l, acc_fma_n0h;
 
 reg [15:0] acc_fma_p1l, acc_fma_p1h, acc_fma_n1l, acc_fma_n1h;
 
-reg [7:0] fin_we_p0, fin_we_n1, fin_we_p2, fin_we_n3;
 
 reg [17:0] load_ce_r;
 
@@ -795,9 +953,20 @@ wire [15:0] drain_ce_g;
 			fin_ce_r    <= 16'd0;
 			fin_ce_kf_r <= 16'd0;
 			kfl_ce_r    <= 16'd0;
+		end else if (sess_abort) begin
+			acc_clr_p0 <= 16'd0; acc_clr_n0 <= 16'hFFFF; acc_clr_p1 <= 16'd0; acc_clr_n1 <= 16'hFFFF;
+			acc_wrv_p0 <= 16'd0; acc_wrv_n0 <= 16'hFFFF; acc_wrv_p1 <= 16'd0; acc_wrv_n1 <= 16'hFFFF;
+			acc_fma_p0l <= 16'd0; acc_fma_p0h <= 16'd0; acc_fma_n0l <= 16'hFFFF; acc_fma_n0h <= 16'hFFFF;
+			acc_fma_p1l <= 16'd0; acc_fma_p1h <= 16'd0; acc_fma_n1l <= 16'hFFFF; acc_fma_n1h <= 16'hFFFF;
+			fin_we_p0 <= 8'd0; fin_we_n1 <= 8'hFF; fin_we_p2 <= 8'd0; fin_we_n3 <= 8'hFF;
+			load_ce_r   <= 18'h3FFC0;
+			load1_ce_r  <= {41{2'b10}};
+			fin_ce_r    <= 16'd0;
+			fin_ce_kf_r <= 16'd0;
+			kfl_ce_r    <= 16'd0;
 		end else begin
-			load_ce_r[5:0]  <= (st == IDLE && tc_valid) ? 6'h3F : 6'd0;
-			load_ce_r[17:6] <= (st == IDLE && tc_valid) ? 12'd0 : 12'hFFF;
+			load_ce_r[5:0]  <= (st == IDLE && tc_vld_eff) ? 6'h3F : 6'd0;
+			load_ce_r[17:6] <= (st == IDLE && tc_vld_eff) ? 12'd0 : 12'hFFF;
 			for (ia = 0; ia < 82; ia = ia + 1)
 				load1_ce_r[ia] <= (ia[0] ? load_ce_r[7 + (ia / 10)] : ~load_ce_r[7 + (ia / 10)]);
 			for (ia = 0; ia < 16; ia = ia + 1)
@@ -921,7 +1090,7 @@ wire        rol_nxt_d   = (st_cur_r[13*3 +: 3] == LOAD2) ? is_one_left16(rem_d_c
 			if (rst_inv) begin
 				kf_1h_r[gkf*2 + 0] <= 4'b0001;
 				kf_1h_r[gkf*2 + 1] <= 4'b0001;
-			end else if (l_hit) begin
+			end else if (sess_abort || l_hit) begin
 				kf_1h_r[gkf*2 + 0] <= 4'b0001;
 				kf_1h_r[gkf*2 + 1] <= 4'b0001;
 			end else if (kf1h_ce[gkf]) begin
@@ -934,6 +1103,49 @@ wire        rol_nxt_d   = (st_cur_r[13*3 +: 3] == LOAD2) ? is_one_left16(rem_d_c
 
 	always @(posedge clk or posedge rst_inv) begin
 		if (rst_inv) begin
+			st <= IDLE;
+			st_c_r <= IDLE;
+			st_c_cfg_r <= IDLE;
+			st_c_b_r <= IDLE;
+			st_rem_r <= IDLE;
+			st_kf_r <= IDLE;
+			st_kf_b_r <= IDLE;
+			st_finp_r <= IDLE;
+			st_kfr_r <= {4{IDLE}};
+			st_fwe_r <= IDLE;
+			st_out_r <= IDLE;
+			st_iss_r <= {12{IDLE}};
+			st_cur_r <= {27{IDLE}};
+			st_ld_r  <= {4{IDLE}};
+			st_drain_r <= {16{IDLE}};
+			st_fin_p_r <= 11'd0;
+			ld <= 1'b1;
+			ld_s <= {64{1'b1}};
+			mid <= 1'b0;
+			hist <= 30'd0;
+			hist_b_r <= 6'd0;
+			haz_0to6_q <= 16'd0;
+			haz_0to6_b_q <= 16'd0;
+			haz_0to6_fb_q <= 16'd0;
+			rem_empty <= 1'b1;
+			rem_empty_kfr_r <= 1'b1;
+			rem_empty_iss_r <= 12'hFFF;
+			rem_empty_cur_r <= 16'hFFFF;
+			rem_empty_ld_r  <= 8'hFF;
+			rem_empty_dr_r  <= 1'b1;
+			rol_cur_r <= 16'd0;
+			rol_ld_r  <= 8'd0;
+			rol_dr_r  <= 1'b0;
+			c <= 2'd0; c_haz_r <= 2'd0; c_haz2_r <= 2'd0; c_b <= 2'd0; c_c <= 2'd0; c_d <= 2'd0; c_e <= 2'd0; c_f <= 2'd0; c_g <= 2'd0; c_h <= 2'd0;
+			kf <= 2'd0;
+			kf_fin_c <= 2'd0;
+			kf_fin_d <= 2'd0;
+			kf_fin_e <= 2'd0;
+			kf_fin_f <= 2'd0;
+			kf_fin_g <= 2'd0;
+			kf_fin_h <= 2'd0;
+			kf_fin_r <= 32'd0;
+		end else if (sess_abort) begin
 			st <= IDLE;
 			st_c_r <= IDLE;
 			st_c_cfg_r <= IDLE;
@@ -1035,14 +1247,14 @@ wire        rol_nxt_d   = (st_cur_r[13*3 +: 3] == LOAD2) ? is_one_left16(rem_d_c
 			if (cur_ce_s[13]) rol_ld_r        <= {8{rol_nxt_d}};
 			if (cur_ce_s[12]) rol_dr_r        <= rol_nxt_c;
 			case (st)
-			IDLE: if (tc_valid) st <= LOAD;
+			IDLE: if (tc_vld_eff) st <= LOAD;
 			LOAD:  st <= LOAD1;
 			LOAD1: st <= LOAD2;
 			LOAD2: st <= RUN;
 			RUN:   if (rem_empty || (issue_v[1] && rem_one_left && lastc)) st <= more_main_r ? IDLE : DRAIN;
 			DRAIN: if (!busy_v[0]) st <= FIN;
 			FIN:   if (kf == 2'd3) st <= OUT;
-			default: if (tr_ready) st <= IDLE;
+			default: if (tr_ready && ycc_out_ready) st <= IDLE;
 			endcase
 			case (st_c_r)
 			IDLE:  if (load1_ce_r[58]) st_c_r <= LOAD2;
@@ -1128,7 +1340,7 @@ wire        rol_nxt_d   = (st_cur_r[13*3 +: 3] == LOAD2) ? is_one_left16(rem_d_c
 			RUN:   if (rem_empty || (issue_v[2] && rem_one_left && lastc)) st_out_r <= more_main_r ? IDLE : DRAIN;
 			DRAIN: if (!busy_v[0]) st_out_r <= FIN;
 			FIN:   if (kf == 2'd3) st_out_r <= OUT;
-			default: if (tr_ready) st_out_r <= IDLE;
+			default: if (tr_ready && ycc_out_ready) st_out_r <= IDLE;
 			endcase
 			for (i = 0; i < 12; i = i + 1) begin
 				case (st_iss_r[i*3 +: 3])
@@ -1167,7 +1379,7 @@ wire        rol_nxt_d   = (st_cur_r[13*3 +: 3] == LOAD2) ? is_one_left16(rem_d_c
 				RUN:   if (rem_empty_ld_r[i*2] || (issue_v[7] && rol_ld_r[i*2] && lastc_c)) st_ld_r[i*3 +: 3] <= more_ld_r ? IDLE : DRAIN;
 				DRAIN: if (!busy_v[3]) st_ld_r[i*3 +: 3] <= FIN;
 				FIN:   if ((i < 2 ? kf : kf_fin_c) == 2'd3) st_ld_r[i*3 +: 3] <= OUT;
-				default: if (tr_ready) st_ld_r[i*3 +: 3] <= IDLE;
+				default: if (tr_ready && ycc_out_ready) st_ld_r[i*3 +: 3] <= IDLE;
 				endcase
 			end
 			for (i = 0; i < 8; i = i + 1) begin
@@ -1277,10 +1489,10 @@ wire        rol_nxt_d   = (st_cur_r[13*3 +: 3] == LOAD2) ? is_one_left16(rem_d_c
 				};
 		end
 		for (m = 0; m < 8; m = m + 1) begin
-			if (fin_we_p0[m])  tr_data[0*128 + m*16 +: 16] <= fin_q[m*16 +: 16];
-			if (!fin_we_n1[m]) tr_data[1*128 + m*16 +: 16] <= fin_q[m*16 +: 16];
-			if (fin_we_p2[m])  tr_data[2*128 + m*16 +: 16] <= fin_q[m*16 +: 16];
-			if (!fin_we_n3[m]) tr_data[3*128 + m*16 +: 16] <= fin_q[m*16 +: 16];
+			if (fin_we_p0_eff[m])  tr_data[0*128 + m*16 +: 16] <= fin_q[m*16 +: 16];
+			if (!fin_we_n1_eff[m]) tr_data[1*128 + m*16 +: 16] <= fin_q[m*16 +: 16];
+			if (fin_we_p2_eff[m])  tr_data[2*128 + m*16 +: 16] <= fin_q[m*16 +: 16];
+			if (!fin_we_n3_eff[m]) tr_data[3*128 + m*16 +: 16] <= fin_q[m*16 +: 16];
 		end
 		/* the accumulators: clear in LOAD1, bypass or gather (PV), term (am_fp_fma), 4b-nibble for FMA (FO<=8) */
 		for (i = 0; i < 8; i = i + 1) begin
@@ -1304,14 +1516,14 @@ wire        rol_nxt_d   = (st_cur_r[13*3 +: 3] == LOAD2) ? is_one_left16(rem_d_c
 			if (!acc_wrv_n1[i])  acc[i*32 + 24 +: 8] <= wrv_val_hi[31:24];
 		end
 		for (i = 0; i < 16; i = i + 1) begin
-			if (acc_fma_p0l[i])  acc[i*32 + 0  +: 4] <= f_r[3:0];
-			if (acc_fma_p0h[i])  acc[i*32 + 4  +: 4] <= f_r[7:4];
-			if (!acc_fma_n0l[i]) acc[i*32 + 8  +: 4] <= f_r[11:8];
-			if (!acc_fma_n0h[i]) acc[i*32 + 12 +: 4] <= f_r[15:12];
-			if (acc_fma_p1l[i])  acc[i*32 + 16 +: 4] <= f_r[19:16];
-			if (acc_fma_p1h[i])  acc[i*32 + 20 +: 4] <= f_r[23:20];
-			if (!acc_fma_n1l[i]) acc[i*32 + 24 +: 4] <= f_r[27:24];
-			if (!acc_fma_n1h[i]) acc[i*32 + 28 +: 4] <= f_r[31:28];
+			if (acc_fma_p0l[i])  acc[i*32 + 0  +: 4] <= f_r_eff[3:0];
+			if (acc_fma_p0h[i])  acc[i*32 + 4  +: 4] <= f_r_eff[7:4];
+			if (!acc_fma_n0l[i]) acc[i*32 + 8  +: 4] <= f_r_eff[11:8];
+			if (!acc_fma_n0h[i]) acc[i*32 + 12 +: 4] <= f_r_eff[15:12];
+			if (acc_fma_p1l[i])  acc[i*32 + 16 +: 4] <= f_r_eff[19:16];
+			if (acc_fma_p1h[i])  acc[i*32 + 20 +: 4] <= f_r_eff[23:20];
+			if (!acc_fma_n1l[i]) acc[i*32 + 24 +: 4] <= f_r_eff[27:24];
+			if (!acc_fma_n1h[i]) acc[i*32 + 28 +: 4] <= f_r_eff[31:28];
 		end
 	end
 
@@ -1380,7 +1592,7 @@ wire        rol_nxt_d   = (st_cur_r[13*3 +: 3] == LOAD2) ? is_one_left16(rem_d_c
 
 		if (load1_ce_r[0])  begin inf_q[0] <= inf[0]; inf_q[13:9] <= inf[13:9]; inf_q[15] <= inf[15]; inf_q[28:23] <= inf[28:23]; end
 		if (!load1_ce_r[1]) begin inf_q[41:36] <= inf[41:36]; inf_q[54:49] <= inf[54:49]; end
-		if (load1_ce_r[2])  begin inf_q[67:62] <= inf[67:62]; blk <= inf[14]; stq <= sten; bcls <= ctl[7:6]; ifmt <= ifmt_l; end
+		if (load1_ce_r[2])  begin inf_q[67:62] <= inf[67:62]; blk <= inf[14]; stq <= sten; bcls <= ctl[7:6]; ifmt <= ifmt_l; vkfq <= vkf; end
 		if (!load1_ce_r[75]) begin bcls_bv_r[0] <= ctl[7:6]; bcls_bv_r[1] <= ctl[7:6]; bcls_bv_r[2] <= ctl[7:6]; bcls_bv_r[3] <= ctl[7:6]; r_bcol_custom_q <= r_bcol_custom; end
 		if (!load1_ce_r[3]) begin one[15:0] <= isint_l ? 16'd1 : 16'h0000; end
 		if (load1_ce_r[4])  begin one[31:16] <= isint_l ? 16'd0 : 16'h3F80; end

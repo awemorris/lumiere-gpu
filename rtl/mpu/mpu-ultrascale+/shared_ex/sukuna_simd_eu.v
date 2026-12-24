@@ -1,10 +1,10 @@
 // ============================================================================
 // Sukuna-RISC: Shared SIMD / Vector Execution Unit (SIMD-EU) (Verilog 2005)
 // Complies with design-rule.md:
-//   - Array registers (> 128-bit) instantiate sk_ram_ff
+//   - Array registers (> 128-bit) instantiate am_regfile_ff
 //   - All scalar registers <= 128-bit use syn_ramstyle / syn_srlstyle directives
-//   - Instantiates sk_mul for vector multiplication (NO bare * allowed)
-//   - Instantiates sk_addsub for vector add/sub
+//   - Instantiates am_mul for vector multiplication (NO bare * allowed)
+//   - Instantiates am_addsub for vector add/sub
 // ============================================================================
 
 `include "sukuna_defines.vh"
@@ -36,37 +36,36 @@ module sukuna_simd_eu #(
   wire [VLEN-1:0] vrdata_a;
   wire [VLEN-1:0] vrdata_b;
 
-  sk_ram_ff #(
-    .DATA_WIDTH(VLEN),
-    .ADDR_WIDTH(5),
-    .DEPTH     (NUM_VREGS),
-    .ZERO_REG0 (0)
+  am_regfile_ff #(
+    .W        (VLEN),
+    .AW       (5),
+    .DEPTH    (NUM_VREGS),
+    .ZERO_REG0(0)
   ) u_vreg_file (
-    .clk_i    (clk_i),
-    .rst_ni   (rst_ni),
-    .wen_i    (1'b0),
-    .waddr_i  (5'd0),
-    .wdata_i  ({VLEN{1'b0}}),
-    .wen1_i   (1'b0),
-    .waddr1_i (5'd0),
-    .wdata1_i ({VLEN{1'b0}}),
-    .wen2_i   (1'b0),
-    .waddr2_i (5'd0),
-    .wdata2_i ({VLEN{1'b0}}),
-    .raddr_a_i(req_src1_i[4:0]),
-    .rdata_a_o(vrdata_a),
-    .raddr_b_i(req_src2_i[4:0]),
-    .rdata_b_o(vrdata_b)
+    .clk    (clk_i),
+    .rst_n  (rst_ni),
+    .we0    (1'b0),
+    .waddr0 (5'd0),
+    .wdata0 ({VLEN{1'b0}}),
+    .we1    (1'b0),
+    .waddr1 (5'd0),
+    .wdata1 ({VLEN{1'b0}}),
+    .we2    (1'b0),
+    .waddr2 (5'd0),
+    .wdata2 ({VLEN{1'b0}}),
+    .raddr_a(req_src1_i[4:0]),
+    .rdata_a(vrdata_a),
+    .raddr_b(req_src2_i[4:0]),
+    .rdata_b(vrdata_b)
   );
 
-  // 1. Shared SIMD Multiplier (sk_mul, NO bare *)
+  // 1. Shared SIMD Multiplier (am_mul, NO bare *)
   wire [63:0] vec_mul_prod;
-  sk_mul #(
+  am_mul #(
     .AW    (32),
     .BW    (32),
     .SIGNED(0),
-    .LAT   (1),
-    .IMPL  ("DSP")
+    .LAT   (1)
   ) u_simd_mul (
     .clk(clk_i),
     .en (1'b1),
@@ -77,18 +76,15 @@ module sukuna_simd_eu #(
 
   // 2. Shared SIMD Element Adder/Subtractor
   wire [63:0] vec_addsub_res;
-  sk_addsub #(
-    .WIDTH   (64),
-    .PIPELINE(0),
-    .IMPL    ("CARRY")
+  am_addsub #(
+    .W      (64),
+    .USE_DSP(0)
   ) u_simd_addsub (
-    .clk_i         (clk_i),
-    .rst_ni        (rst_ni),
-    .sub_i         (1'b0),
-    .a_i           (vrdata_a[63:0]),
-    .b_i           (vrdata_b[63:0]),
-    .result_o      (vec_addsub_res),
-    .carry_borrow_o()
+    .a  (vrdata_a[63:0]),
+    .b  (vrdata_b[63:0]),
+    .sub(1'b0),
+    .s  (vec_addsub_res),
+    .co ()
   );
 
   // --------------------------------------------------------------------------

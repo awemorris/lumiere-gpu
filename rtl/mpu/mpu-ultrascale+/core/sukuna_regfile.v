@@ -1,7 +1,7 @@
 // ============================================================================
 // Multi-Port Integer Register File (GPR) (Verilog 2005)
 // Complies with design-rule.md:
-//   - Array registers strictly instantiated using sk_ram_ff
+//   - Array registers strictly instantiated using am_regfile_ff
 //   - Dual-bank replication for 4 concurrent asynchronous read ports
 //   - Multi-write-port support (Port 0: Lane 0 INT, Port 1: Lane 1 MA, Port 2: Shared EU)
 // ============================================================================
@@ -43,51 +43,51 @@ module sukuna_regfile #(
 );
 
   // Bank 0: Serves Slot 0 reads (rs1, rs2)
-  sk_ram_ff #(
-    .DATA_WIDTH(XLEN),
-    .ADDR_WIDTH(5),
-    .DEPTH     (32),
-    .ZERO_REG0 (1)
+  am_regfile_ff #(
+    .W        (XLEN),
+    .AW       (5),
+    .DEPTH    (32),
+    .ZERO_REG0(1)
   ) u_bank0 (
-    .clk_i    (clk_i),
-    .rst_ni   (rst_ni),
-    .wen_i    (wen_p0_i),
-    .waddr_i  (waddr_p0_i),
-    .wdata_i  (wdata_p0_i),
-    .wen1_i   (wen_p1_i),
-    .waddr1_i (waddr_p1_i),
-    .wdata1_i (wdata_p1_i),
-    .wen2_i   (wen_p2_i),
-    .waddr2_i (waddr_p2_i),
-    .wdata2_i (wdata_p2_i),
-    .raddr_a_i(raddr_s0_rs1_i),
-    .rdata_a_o(rdata_s0_rs1_o),
-    .raddr_b_i(raddr_s0_rs2_i),
-    .rdata_b_o(rdata_s0_rs2_o)
+    .clk    (clk_i),
+    .rst_n  (rst_ni),
+    .we0    (wen_p0_i),
+    .waddr0 (waddr_p0_i),
+    .wdata0 (wdata_p0_i),
+    .we1    (wen_p1_i),
+    .waddr1 (waddr_p1_i),
+    .wdata1 (wdata_p1_i),
+    .we2    (wen_p2_i),
+    .waddr2 (waddr_p2_i),
+    .wdata2 (wdata_p2_i),
+    .raddr_a(raddr_s0_rs1_i),
+    .rdata_a(rdata_s0_rs1_o),
+    .raddr_b(raddr_s0_rs2_i),
+    .rdata_b(rdata_s0_rs2_o)
   );
 
   // Bank 1: Serves Slot 1 reads (rs1, rs2)
-  sk_ram_ff #(
-    .DATA_WIDTH(XLEN),
-    .ADDR_WIDTH(5),
-    .DEPTH     (32),
-    .ZERO_REG0 (1)
+  am_regfile_ff #(
+    .W        (XLEN),
+    .AW       (5),
+    .DEPTH    (32),
+    .ZERO_REG0(1)
   ) u_bank1 (
-    .clk_i    (clk_i),
-    .rst_ni   (rst_ni),
-    .wen_i    (wen_p0_i),
-    .waddr_i  (waddr_p0_i),
-    .wdata_i  (wdata_p0_i),
-    .wen1_i   (wen_p1_i),
-    .waddr1_i (waddr_p1_i),
-    .wdata1_i (wdata_p1_i),
-    .wen2_i   (wen_p2_i),
-    .waddr2_i (waddr_p2_i),
-    .wdata2_i (wdata_p2_i),
-    .raddr_a_i(raddr_s1_rs1_i),
-    .rdata_a_o(rdata_s1_rs1_o),
-    .raddr_b_i(raddr_s1_rs2_i),
-    .rdata_b_o(rdata_s1_rs2_o)
+    .clk    (clk_i),
+    .rst_n  (rst_ni),
+    .we0    (wen_p0_i),
+    .waddr0 (waddr_p0_i),
+    .wdata0 (wdata_p0_i),
+    .we1    (wen_p1_i),
+    .waddr1 (waddr_p1_i),
+    .wdata1 (wdata_p1_i),
+    .we2    (wen_p2_i),
+    .waddr2 (waddr_p2_i),
+    .wdata2 (wdata_p2_i),
+    .raddr_a(raddr_s1_rs1_i),
+    .rdata_a(rdata_s1_rs1_o),
+    .raddr_b(raddr_s1_rs2_i),
+    .rdata_b(rdata_s1_rs2_o)
   );
 
 endmodule

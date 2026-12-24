@@ -191,10 +191,10 @@ module atg_su_exp_drain #(
 	reg [WARP_W-1:0] d_warp_seq;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [WARP_W-1:0] d_warp_seq0, d_warp_seq1, d_warp_seq2, d_warp_seq3;
 	assign ex_seq = {
-		seq[d_warp_seq3*16 + 12 +: 4],
-		seq[d_warp_seq2*16 + 8  +: 4],
-		seq[d_warp_seq1*16 + 4  +: 4],
-		seq[d_warp_seq0*16 + 0  +: 4]
+		seq[{d_warp_seq3, 4'd12} +: 4],
+		seq[{d_warp_seq2, 4'd8}  +: 4],
+		seq[{d_warp_seq1, 4'd4}  +: 4],
+		seq[{d_warp_seq0, 4'd0}  +: 4]
 	};
 	assign ex_last = d_lastb_w && qlast;
 	assign xr_valid = !sess_abort_xr_r && (vx_v || st == S_RET);
@@ -337,6 +337,20 @@ module atg_su_exp_drain #(
 		end
 	endgenerate
 
+	wire sa_ed_a = sess_abort && en_post_ed1[12];
+	wire sa_ed_b = sess_abort && en_post_ed1[13];
+	wire sa_ed_c = sess_abort && en_post_ed1[14];
+
+	always @(posedge clk or posedge rst_s1_p[68]) begin
+		if (rst_s1_p[68]) begin
+			sess_abort_ex_r <= 1'b0;
+			sess_abort_xr_r <= 1'b0;
+		end else begin
+			sess_abort_ex_r <= sess_abort;
+			sess_abort_xr_r <= sess_abort;
+		end
+	end
+
 	always @(posedge clk or posedge rst_s1_p[63]) begin
 		if (rst_s1_p[63]) begin
 			frag            <= {NWARPS{1'b0}};
@@ -344,31 +358,30 @@ module atg_su_exp_drain #(
 			seq_eq_r        <= {NWARPS{1'b0}};
 			vx_v            <= 1'b0;
 			vx_w            <= {WARP_W{1'b0}};
-			sess_abort_ex_r <= 1'b0;
-			sess_abort_xr_r <= 1'b0;
-		end else if (sess_abort) begin
-			frag            <= {NWARPS{1'b0}};
-			ended           <= {NWARPS{1'b0}};
-			seq_eq_r        <= {NWARPS{1'b0}};
-			vx_v            <= 1'b0;
-			sess_abort_ex_r <= 1'b1;
-			sess_abort_xr_r <= 1'b1;
 		end else begin
-			sess_abort_ex_r <= 1'b0;
-			sess_abort_xr_r <= 1'b0;
-			for (sqi = 0; sqi < NWARPS; sqi = sqi + 1)
-				seq_eq_r[sqi] <= (st == S_IDLE || st == S_RET) && (seq[sqi*16 +: 16] == ex_next);
-			vx_v <= wc_end && !frag[wc_warp];
-			vx_w <= wc_warp;
-			if (wc_end && frag[wc_warp])
-				ended[wc_warp] <= 1'b1;
-			if (fl_go_ctl) begin
-				frag[fl_slot_c] <= 1'b1;
-				ended[fl_slot_c] <= 1'b0;
+			if (sa_ed_a) begin
+				frag  <= {NWARPS{1'b0}};
+				ended <= {NWARPS{1'b0}};
+			end else begin
+				if (wc_end && frag[wc_warp])
+					ended[wc_warp] <= 1'b1;
+				if (fl_go_ctl) begin
+					frag[fl_slot_c]  <= 1'b1;
+					ended[fl_slot_c] <= 1'b0;
+				end
+				if (st == S_RET && !vx_v) begin
+					frag[d_warp]  <= 1'b0;
+					ended[d_warp] <= 1'b0;
+				end
 			end
-			if (st == S_RET && !vx_v) begin
-				frag[d_warp] <= 1'b0;
-				ended[d_warp] <= 1'b0;
+			if (sa_ed_b) begin
+				seq_eq_r <= {NWARPS{1'b0}};
+				vx_v     <= 1'b0;
+			end else begin
+				for (sqi = 0; sqi < NWARPS; sqi = sqi + 1)
+					seq_eq_r[sqi] <= (st == S_IDLE || st == S_RET) && (seq[sqi*16 +: 16] == ex_next);
+				vx_v <= wc_end && !frag[wc_warp];
+				vx_w <= wc_warp;
 			end
 		end
 	end
@@ -381,7 +394,7 @@ module atg_su_exp_drain #(
 			d_q   <= 3'd0;
 			d_q_ql<= 3'd0;
 			qlast_r <= 1'b1;
-		end else if (sess_abort) begin
+		end else if (sa_ed_c) begin
 			st    <= S_IDLE;
 			st_fa <= S_IDLE;
 			st_fb <= S_IDLE;
@@ -482,7 +495,7 @@ module atg_su_exp_drain #(
 		end
 	end
 
-	wire unused_ok = &{1'b0, d_cov[3:0], rst_s1_p[127:68], en_post_ed1[15:12], d_q_ql, d_warp_seq};
+	wire unused_ok = &{1'b0, d_cov[3:0], rst_s1_p[127:69], en_post_ed1[15], d_q_ql, d_warp_seq};
 endmodule
 
 `default_nettype wire

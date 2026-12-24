@@ -135,24 +135,29 @@ module atg_mc_tree #(
 	wire [NX*RFW-1:0] leaf_rsp_data;
 
 	/* ASIC flush distribution tree (PORT_IN flush FO <= 8 even at NCLIENT=16) */
-	(* keep = "true", dont_touch = "true" *) reg [4:0] flush_q0;
+	localparam integer N_LSK = 4;
+	localparam integer N_RSK = 4;
+	localparam integer N_FL_HALF = (N_LSK * NX) / 2;
+	(* keep = "true", dont_touch = "true" *) reg [5:0] flush_q0;
 	(* keep = "true", dont_touch = "true" *) reg [NCLIENT-1:0] flush_cross_q;
-	(* keep = "true", dont_touch = "true" *) reg [4*NX-1:0]    flush_leaf_q;
-	(* keep = "true", dont_touch = "true" *) reg [3:0]         flush_mid_q, flush_mid_leaf_q, flush_req_sk_q;
+	(* keep = "true", dont_touch = "true" *) reg [N_LSK*NX-1:0] flush_leaf_q;
+	(* keep = "true", dont_touch = "true" *) reg [3:0]         flush_mid_q, flush_mid_leaf_q;
+	(* keep = "true", dont_touch = "true" *) reg [N_RSK-1:0]   flush_req_sk_q;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
-			flush_q0         <= 5'd0;
+			flush_q0         <= 6'd0;
 			flush_cross_q    <= {NCLIENT{1'b0}};
-			flush_leaf_q     <= {(4*NX){1'b0}};
+			flush_leaf_q     <= {(N_LSK*NX){1'b0}};
 			flush_mid_q      <= 4'd0;
 			flush_mid_leaf_q <= 4'd0;
-			flush_req_sk_q   <= 4'd0;
+			flush_req_sk_q   <= {N_RSK{1'b0}};
 		end else begin
-			flush_q0         <= {5{flush}};
+			flush_q0         <= {6{flush}};
 			flush_cross_q    <= {NCLIENT{flush_q0[0]}};
-			flush_leaf_q     <= {(4*NX){flush_q0[1]}};
+			flush_leaf_q[N_FL_HALF-1:0] <= {N_FL_HALF{flush_q0[1]}};
+			flush_leaf_q[N_LSK*NX-1:N_FL_HALF] <= {(N_LSK*NX - N_FL_HALF){flush_q0[5]}};
 			flush_mid_q      <= {4{flush_q0[2]}};
-			flush_req_sk_q   <= {4{flush_q0[3]}};
+			flush_req_sk_q   <= {N_RSK{flush_q0[3]}};
 			flush_mid_leaf_q <= {4{flush_q0[4]}};
 		end
 	end
@@ -217,8 +222,7 @@ module atg_mc_tree #(
 				.t_rsp_valid(leaf_rsp_valid[J]), .t_rsp_ready(leaf_rsp_ready[J]),
 				.t_rsp_data(leaf_rsp_data[J*RFW +: RFW])
 			);
-			/* 4-lane leaf skid (WIDTH <= 65 -> N_GRP <= 6, zero FO > 16) */
-			localparam integer N_LSK = 4;
+			/* Multi-lane leaf skid (WIDTH <= 65 -> N_GRP <= 6, zero FO > 16) */
 			localparam integer LSK_W = (FW + 1 + N_LSK - 1) / N_LSK;
 			wire [FW:0] pre_req_vec = {pre_req_last, pre_req_data};
 			wire [FW:0] leaf_req_vec;
@@ -234,14 +238,14 @@ module atg_mc_tree #(
 				localparam integer LB0 = gls * LSK_W;
 				localparam integer LBW = (LB0 + LSK_W <= FW + 1) ? LSK_W : (FW + 1 - LB0);
 				atg_mc_skid #(.WIDTH(LBW), .RST_DATA(0)) u_leaf_skid (
-					.clk(clk), .rst_n(rst_n), .flush(flush_leaf_q[4*J + gls]),
+					.clk(clk), .rst_n(rst_n), .flush(flush_leaf_q[N_LSK*J + gls]),
 					.in_valid(pre_req_valid), .in_ready(pre_sk_r[gls]), .in_ready_b(), .in_ready_c(),
 					.in_data(pre_req_vec[LB0 +: LBW]),
 					.out_valid(leaf_sk_v[gls]), .out_valid_b(), .out_ready(leaf_req_ready[J]),
 					.out_data(leaf_req_vec[LB0 +: LBW])
 				);
 			end
-			wire unused_lsk = &{1'b0, leaf_sk_v[N_LSK-1], pre_sk_r[N_LSK-1:1]};
+			wire unused_lsk = &{1'b0, leaf_sk_v[N_LSK-1:3], pre_sk_r[N_LSK-1:1]};
 		end
 	end
 	endgenerate
@@ -327,7 +331,7 @@ module atg_mc_tree #(
 			wire has_norm_lo_m = |norm_req;
 
 			wire sel_prio_m = has_prio_m;
-			wire sel_hi_m   = !has_prio_m && has_norm_hi_m;
+			wire sel_hi_m   = !has_prio_m;
 			wire sel_lo_m   = !has_prio_m && !has_norm_hi_m;
 			wire [NX-1:0] new_oh_m    = ({NX{sel_prio_m}} & prio_1h_m) |
 			                            ({NX{sel_hi_m}}   & norm_hi_1h_m) |
@@ -406,7 +410,7 @@ module atg_mc_tree #(
 					(* keep = "true", dont_touch = "true" *) reg locked_l;
 					(* keep = "true", dont_touch = "true" *) reg [NX-1:0] locked_oh_l;
 					wire [NX-1:0] src_oh_l = (glf < 4) ? grant_oh_m : grant_oh_mb;
-					wire [NX-1:0] pick_oh_l = locked_l ? locked_oh_l : src_oh_l;
+					wire [NX-1:0] pick_oh_l = locked_l ? locked_oh_l : new_oh_m;
 					wire gl_l     = (glf < 4) ? grant_last_m : grant_last_b;
 					wire sf_l     = (glf < 4) ? skid_fire_l0 : skid_fire_l1;
 					wire upd_oh_l = (glf < 2) ? upd_oh_l0 : ((glf < 4) ? upd_oh_l1 : ((glf < 6) ? upd_oh_l2 : upd_oh_l3));
@@ -425,14 +429,22 @@ module atg_mc_tree #(
 								locked_oh_l <= src_oh_l;
 						end
 					end
-					reg [BW-1:0] slice_mux;
-					integer mx_s;
-					always @(*) begin
-						slice_mux = {BW{1'b0}};
-						for (mx_s = 0; mx_s < NX; mx_s = mx_s + 1)
-							slice_mux = slice_mux | ({BW{pick_oh_l[mx_s]}} & leaf_req_data[mx_s*FW + B0 +: BW]);
+					if (NX == 4) begin : g_mux4
+						wire [BW-1:0] m01 = ({BW{pick_oh_l[0]}} & leaf_req_data[0*FW + B0 +: BW]) |
+						                    ({BW{pick_oh_l[1]}} & leaf_req_data[1*FW + B0 +: BW]);
+						wire [BW-1:0] m23 = ({BW{pick_oh_l[2]}} & leaf_req_data[2*FW + B0 +: BW]) |
+						                    ({BW{pick_oh_l[3]}} & leaf_req_data[3*FW + B0 +: BW]);
+						assign grant_data[B0 +: BW] = m01 | m23;
+					end else begin : g_muxn
+						reg [BW-1:0] slice_mux;
+						integer mx_s;
+						always @(*) begin
+							slice_mux = {BW{1'b0}};
+							for (mx_s = 0; mx_s < NX; mx_s = mx_s + 1)
+								slice_mux = slice_mux | ({BW{pick_oh_l[mx_s]}} & leaf_req_data[mx_s*FW + B0 +: BW]);
+						end
+						assign grant_data[B0 +: BW] = slice_mux;
 					end
-					assign grant_data[B0 +: BW] = slice_mux;
 				end
 			end
 		end
@@ -443,14 +455,13 @@ module atg_mc_tree #(
 	endgenerate
 
 	/* Flat crossbar request path with skid buffer */
-	/* 4-lane root request skid (WIDTH <= 65 -> N_GRP <= 6, zero FO > 16) */
-	localparam integer N_RSK = 4;
+	/* Multi-lane root request skid (WIDTH <= 65 -> N_GRP <= 6, zero FO > 16) */
 	localparam integer RSK_W = (FW + 1 + N_RSK - 1) / N_RSK;
 	wire [FW:0] req_sk_in = {grant_last, grant_data};
 	wire [FW:0] req_sk_out;
 	wire [N_RSK-1:0] req_sk_ir, req_sk_ov;
 	assign skid_in_ready   = req_sk_ir[0];
-	assign skid_in_ready_g = req_sk_ir;
+	assign skid_in_ready_g = req_sk_ir[3:0];
 	assign r_req_valid   = req_sk_ov[0];
 	assign r_req_last    = req_sk_out[FW];
 	assign r_req_data    = req_sk_out[FW-1:0];

@@ -425,7 +425,9 @@ module atg_su_pt #(
 	 * Data live in u_pt_ram at WPV_H0..H2; clearing 1 valid bit/vertex on pt_take guarantees 0 on unexported headers. */
 	wire [PT_ENTRIES-1:0] hdr_v_layer, hdr_v_vp, hdr_v_prim;
 	reg [1:0] rd_hdr_sel_r1, rd_hdr_sel_r2;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] rd_hdr_idx_lo_r1 [0:N_HSL-1];
+	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] rd_hdr_idx_l_r1 [0:N_HSL-1];
+	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] rd_hdr_idx_v_r1 [0:N_HSL-1];
+	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] rd_hdr_idx_p_r1 [0:N_HSL-1];
 	reg [HSL_W-1:0] rd_hdr_idx_hi_r1, rd_hdr_idx_hi_r2;
 	reg [N_HSL-1:0] rd_hdr_v_sl_r2;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] rd_hdr_en_r3;
@@ -446,8 +448,11 @@ module atg_su_pt #(
 			rd_hdr_idx_hi_r2 <= {HSL_W{1'b0}};
 			rd_hdr_v_sl_r2   <= {N_HSL{1'b0}};
 			rd_hdr_en_r3     <= 4'hF;
-			for (ghs = 0; ghs < N_HSL; ghs = ghs + 1)
-				rd_hdr_idx_lo_r1[ghs] <= 4'd0;
+			for (ghs = 0; ghs < N_HSL; ghs = ghs + 1) begin
+				rd_hdr_idx_l_r1[ghs] <= 4'd0;
+				rd_hdr_idx_v_r1[ghs] <= 4'd0;
+				rd_hdr_idx_p_r1[ghs] <= 4'd0;
+			end
 			for (grs = 0; grs < 16; grs = grs + 1) begin
 				rb_r2_sl[grs] <= {$clog2(NPHYS){1'b0}};
 				rb_r3_sl[grs] <= {$clog2(NPHYS){1'b0}};
@@ -459,8 +464,11 @@ module atg_su_pt #(
 			if (pt_rd_3) begin
 				rd_hdr_sel_r1    <= rd_hdr_sel_c;
 				rd_hdr_idx_hi_r1 <= (N_HSL > 1) ? pt_idx[PT_IW-1:4] : {HSL_W{1'b0}};
-				for (ghs = 0; ghs < N_HSL; ghs = ghs + 1)
-					rd_hdr_idx_lo_r1[ghs] <= pt_idx[3:0];
+				for (ghs = 0; ghs < N_HSL; ghs = ghs + 1) begin
+					rd_hdr_idx_l_r1[ghs] <= pt_idx[3:0];
+					rd_hdr_idx_v_r1[ghs] <= pt_idx[3:0];
+					rd_hdr_idx_p_r1[ghs] <= pt_idx[3:0];
+				end
 			end
 			if (pt_rd_r1_a) begin
 				rd_hdr_sel_r2    <= rd_hdr_sel_r1;
@@ -470,9 +478,9 @@ module atg_su_pt #(
 					sl_l = hdr_v_layer[ghs*16 +: 16];
 					sl_v = hdr_v_vp[ghs*16 +: 16];
 					sl_p = hdr_v_prim[ghs*16 +: 16];
-					rd_hdr_v_sl_r2[ghs] <= (rd_hdr_sel_r1 == 2'd1) ? sl_l[rd_hdr_idx_lo_r1[ghs]] :
-					                       (rd_hdr_sel_r1 == 2'd2) ? sl_v[rd_hdr_idx_lo_r1[ghs]] :
-					                       (rd_hdr_sel_r1 == 2'd3) ? sl_p[rd_hdr_idx_lo_r1[ghs]] : 1'b1;
+					rd_hdr_v_sl_r2[ghs] <= (rd_hdr_sel_r1 == 2'd1) ? sl_l[rd_hdr_idx_l_r1[ghs]] :
+					                       (rd_hdr_sel_r1 == 2'd2) ? sl_v[rd_hdr_idx_v_r1[ghs]] :
+					                       (rd_hdr_sel_r1 == 2'd3) ? sl_p[rd_hdr_idx_p_r1[ghs]] : 1'b1;
 				end
 				for (grs = 0; grs < 4; grs = grs + 1)
 					rb_r2_sl[grs] <= rb_r1;

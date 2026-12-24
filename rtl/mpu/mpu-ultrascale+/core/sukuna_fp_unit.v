@@ -15,7 +15,7 @@
 //                (64-bit 2's complement negations split into 32-bit halves)
 //     * 4-cycle: FADD.S/D, FSUB.S/D
 //                (56-bit mantissa add/sub split into 28-bit halves across stages)
-//     * (MUL_LAT+1)-cycle: FMUL.S/D using configurable-latency sk_mul
+//     * (MUL_LAT+1)-cycle: FMUL.S/D using configurable-latency am_mul
 //     * Multi-cycle: FDIV.S/D (26 cycles SP / 55 cycles DP iterative restoring)
 // ============================================================================
 
@@ -666,15 +666,14 @@ module sukuna_fp_unit #(
   end
 
   // ==========================================================================
-  // 5. Configurable-Latency Multiplication: FMUL.S/D (sk_mul, LAT = MUL_LAT)
+  // 5. Configurable-Latency Multiplication: FMUL.S/D (am_mul, LAT = MUL_LAT)
   // ==========================================================================
   wire [105:0] mul_mant_prod;
-  sk_mul #(
+  am_mul #(
     .AW    (53),
     .BW    (53),
     .SIGNED(0),
-    .LAT   (MUL_LAT),
-    .IMPL  ("DSP")
+    .LAT   (MUL_LAT)
   ) u_fp_mul (
     .clk(clk_i),
     .en (!stall_i),

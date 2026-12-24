@@ -112,6 +112,16 @@ module atg_tu_cache #(
 	(* extract_reset = "no" *) reg [LB-1:0] q1_reg;
 	(* extract_reset = "no" *) reg [LB-1:0] q2_reg;
 	(* extract_reset = "no" *) reg [LB-1:0] q3_reg;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	/* Pre-folded byte 0..3 border/use controls registered in LANE_FETCH so every byte finishes in 1 LUT directly into tc_texels */
+	(* extract_reset = "no" *) reg        f_pass_b0_q  [0:3];
+	(* extract_reset = "no" *) reg        f_pass_b1_q  [0:3];
+	(* extract_reset = "no" *) reg        f_pass_b23_q [0:3];
+	(* extract_reset = "no" *) reg [7:0]  f_bval_b0_q  [0:3];
+	(* extract_reset = "no" *) reg [7:0]  f_bval_b1_q  [0:3];
+	(* extract_reset = "no" *) reg [7:0]  f_bval_b2_q  [0:3];
+	(* extract_reset = "no" *) reg [7:0]  f_bval_b3_q  [0:3];
+`endif
 
 	(* extract_reset = "no" *) reg [RAW_AW-1:0] b0_raddr_q, b1_raddr_q, b2_raddr_q, b3_raddr_q;
 	reg [NS-1:0] b0_we_q, b1_we_q, b2_we_q, b3_we_q;
@@ -221,10 +231,14 @@ module atg_tu_cache #(
 	(* extract_reset = "no" *) reg [WW-1:0] f_pw_b1_q [0:3];
 	(* extract_reset = "no" *) reg [WW-1:0] f_pw_b2_q [0:3];
 	(* extract_reset = "no" *) reg [WW-1:0] f_pw_b3_q [0:3];
-	(* extract_reset = "no" *) reg [1:0]    f_b0_sel_lo_q [0:3], f_b0_sel_hi_q [0:3];
-	(* extract_reset = "no" *) reg          f_b1_sel_q [0:3], f_b1_zero_q [0:3], f_b23_zero_q [0:3];
+	(* extract_reset = "no" *) reg [1:0]    f_b0_sel_lo_q [0:3];
+	(* extract_reset = "no" *) reg          f_b1_sel_q [0:3];
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	(* extract_reset = "no" *) reg [1:0]    f_b0_sel_hi_q [0:3];
+	(* extract_reset = "no" *) reg          f_b1_zero_q [0:3], f_b23_zero_q [0:3];
 	(* extract_reset = "no" *) reg [1:0]    f_pb_q    [0:3];
 	(* extract_reset = "no" *) reg [7:0]    f_use_q   [0:3];
+`endif
 	(* extract_reset = "no" *) reg [31:0]   f_braw_q  [0:3];
 
 	/* Quad controls */
@@ -349,29 +363,37 @@ module atg_tu_cache #(
 	wire [RAW_AW-1:0] b2_raddr = {b2_set, b2_way};
 	wire [RAW_AW-1:0] b3_raddr = {b3_set, b3_way};
 
-	/* Crossbar output to slots (directly from clean registered BRAM output) */
+	/* Crossbar output to slots (directly from clean registered BRAM DOB_REG output) */
 	wire [LB-1:0] slot_line_arr [0:3];
 	assign slot_line_arr[0] = q0_reg;
 	assign slot_line_arr[1] = q1_reg;
 	assign slot_line_arr[2] = q2_reg;
 	assign slot_line_arr[3] = q3_reg;
 
-	/* Per-slot fanout-isolated texel extraction (<= 4 LUTs, <= 16 loads per FF) */
+	/* Per-slot fanout-isolated texel extraction (all 4 bytes pre-folded into 1 final LUT into tc_texels) */
 `ifdef SYNTH_KINTEX_ULTRASCALE
-	wire [31:0] tex_masked_ln [0:3][0:3];
-	genvar gt, gb, gl;
+	wire [7:0]  tx_b0_lo32 [0:3];
+	wire [7:0]  tx_b0_hi32 [0:3];
+	wire [7:0]  wd_b1_arr  [0:3];
+	wire [7:0]  wd_b2_arr  [0:3];
+	wire [7:0]  wd_b3_arr  [0:3];
+	genvar gt, gb;
 	generate
 	for (gt = 0; gt < 4; gt = gt + 1) begin : g_tex_slot
-		wire [7:0] wd_b0, wd_b1, wd_b2, wd_b3;
+		wire [7:0] wd_b1, wd_b2, wd_b3;
 		if (WW == 4) begin : g_ww4_lut
 			for (gb = 0; gb < 8; gb = gb + 1) begin : g_bit
 				localparam [2:0] B3 = gb[2:0];
-				wire [3:0] b0_grp = {
-					slot_line_arr[gt][{2'd3, f_pw_b0_q[gt][1:0], 2'd0, B3}],
-					slot_line_arr[gt][{2'd2, f_pw_b0_q[gt][1:0], 2'd0, B3}],
-					slot_line_arr[gt][{2'd1, f_pw_b0_q[gt][1:0], 2'd0, B3}],
-					slot_line_arr[gt][{2'd0, f_pw_b0_q[gt][1:0], 2'd0, B3}]
-				};
+				wire [31:0] b0_lo32_vec, b0_hi32_vec;
+				genvar g32;
+				for (g32 = 0; g32 < 32; g32 = g32 + 1) begin : g_b0_32
+					localparam [4:0] IDX5 = g32[4:0];
+					assign b0_lo32_vec[g32] = slot_line_arr[gt][{1'b0, IDX5, B3}];
+					assign b0_hi32_vec[g32] = slot_line_arr[gt][{1'b1, IDX5, B3}];
+				end
+				assign tx_b0_lo32[gt][gb] = b0_lo32_vec[{f_pw_b0_q[gt][2:0], f_b0_sel_lo_q[gt][1:0]}];
+				assign tx_b0_hi32[gt][gb] = b0_hi32_vec[{f_pw_b0_q[gt][2:0], f_b0_sel_lo_q[gt][1:0]}];
+
 				wire [3:0] b1_grp = {
 					slot_line_arr[gt][{2'd3, f_pw_b1_q[gt][1:0], 2'd1, B3}],
 					slot_line_arr[gt][{2'd2, f_pw_b1_q[gt][1:0], 2'd1, B3}],
@@ -390,37 +412,23 @@ module atg_tu_cache #(
 					slot_line_arr[gt][{2'd1, f_pw_b3_q[gt][1:0], 2'd3, B3}],
 					slot_line_arr[gt][{2'd0, f_pw_b3_q[gt][1:0], 2'd3, B3}]
 				};
-				assign wd_b0[gb] = b0_grp[f_pw_b0_q[gt][3:2]];
 				assign wd_b1[gb] = b1_grp[f_pw_b1_q[gt][3:2]];
 				assign wd_b2[gb] = b2_grp[f_pw_b2_q[gt][3:2]];
 				assign wd_b3[gb] = b3_grp[f_pw_b3_q[gt][3:2]];
 			end
 		end else begin : g_ww_gen
-			assign wd_b0 = slot_line_arr[gt][{f_pw_b0_q[gt], 5'd0}  +: 8];
+			wire [7:0] wd_b0 = slot_line_arr[gt][{f_pw_b0_q[gt], 5'd0}  +: 8];
 			assign wd_b1 = slot_line_arr[gt][{f_pw_b1_q[gt], 5'd8}  +: 8];
 			assign wd_b2 = slot_line_arr[gt][{f_pw_b2_q[gt], 5'd16} +: 8];
 			assign wd_b3 = slot_line_arr[gt][{f_pw_b3_q[gt], 5'd24} +: 8];
+			assign tx_b0_lo32[gt] = (f_b0_sel_lo_q[gt] == 2'd0) ? wd_b0 :
+			                        (f_b0_sel_lo_q[gt] == 2'd1) ? wd_b1 :
+			                        (f_b0_sel_lo_q[gt] == 2'd2) ? wd_b2 : wd_b3;
+			assign tx_b0_hi32[gt] = tx_b0_lo32[gt];
 		end
-		for (gl = 0; gl < 4; gl = gl + 1) begin : g_ln_rep
-			wire [3:0] tx_b0_lo = (f_b0_sel_lo_q[gt] == 2'd0) ? wd_b0[3:0] :
-			                                         (f_b0_sel_lo_q[gt] == 2'd1) ? wd_b1[3:0] :
-			                                         (f_b0_sel_lo_q[gt] == 2'd2) ? wd_b2[3:0] : wd_b3[3:0];
-			wire [3:0] tx_b0_hi = (f_b0_sel_hi_q[gt] == 2'd0) ? wd_b0[7:4] :
-			                                         (f_b0_sel_hi_q[gt] == 2'd1) ? wd_b1[7:4] :
-			                                         (f_b0_sel_hi_q[gt] == 2'd2) ? wd_b2[7:4] : wd_b3[7:4];
-			wire [7:0] tx_b0 = {tx_b0_hi, tx_b0_lo};
-			wire [7:0] tx_b1 = f_b1_sel_q[gt] ? wd_b3 : wd_b1;
-			wire [31:0] tm_w;
-			assign tm_w[3:0]   = !f_use_q[gt][0] ? 4'd0 : f_pb_q[gt][0] ? f_braw_q[gt][3:0]   : tx_b0[3:0];
-			assign tm_w[7:4]   = !f_use_q[gt][1] ? 4'd0 : f_pb_q[gt][0] ? f_braw_q[gt][7:4]   : tx_b0[7:4];
-			assign tm_w[11:8]  = f_pb_q[gt][0] ? (f_use_q[gt][2] ? f_braw_q[gt][11:8]  : 4'd0) : f_b1_zero_q[gt]  ? 4'd0 : tx_b1[3:0];
-			assign tm_w[15:12] = f_pb_q[gt][0] ? (f_use_q[gt][3] ? f_braw_q[gt][15:12] : 4'd0) : f_b1_zero_q[gt]  ? 4'd0 : tx_b1[7:4];
-			assign tm_w[19:16] = f_pb_q[gt][1] ? (f_use_q[gt][4] ? f_braw_q[gt][19:16] : 4'd0) : f_b23_zero_q[gt] ? 4'd0 : wd_b2[3:0];
-			assign tm_w[23:20] = f_pb_q[gt][1] ? (f_use_q[gt][5] ? f_braw_q[gt][23:20] : 4'd0) : f_b23_zero_q[gt] ? 4'd0 : wd_b2[7:4];
-			assign tm_w[27:24] = f_pb_q[gt][1] ? (f_use_q[gt][6] ? f_braw_q[gt][27:24] : 4'd0) : f_b23_zero_q[gt] ? 4'd0 : wd_b3[3:0];
-			assign tm_w[31:28] = f_pb_q[gt][1] ? (f_use_q[gt][7] ? f_braw_q[gt][31:28] : 4'd0) : f_b23_zero_q[gt] ? 4'd0 : wd_b3[7:4];
-			assign tex_masked_ln[gl][gt] = tm_w;
-		end
+		assign wd_b1_arr[gt] = wd_b1;
+		assign wd_b2_arr[gt] = wd_b2;
+		assign wd_b3_arr[gt] = wd_b3;
 	end
 	endgenerate
 `else
@@ -859,12 +867,27 @@ module atg_tu_cache #(
 				tc_value[j*16 + 8 +: 8] <= ta_value[j*16 + 8 +: 8];
 		end
 		for (j = 0; j < 64; j = j + 1) begin
+`ifdef SYNTH_KINTEX_ULTRASCALE
+			if (st_cap_clr_r[j] || tex_we_r[j]) begin
+				case (j[1:0])
+				2'd0: tc_texels[j*8 +: 8] <= {8{!st_cap_clr_r[j]}} &
+					(f_pass_b0_q[j[3:2]] ?
+						((WW == 4 && f_pw_b0_q[j[3:2]][WW-1]) ? tx_b0_hi32[j[3:2]] : tx_b0_lo32[j[3:2]]) :
+						f_bval_b0_q[j[3:2]]);
+				2'd1: tc_texels[j*8 +: 8] <= {8{!st_cap_clr_r[j]}} &
+					(f_pass_b1_q[j[3:2]] ?
+						(f_b1_sel_q[j[3:2]] ? wd_b3_arr[j[3:2]] : wd_b1_arr[j[3:2]]) :
+						f_bval_b1_q[j[3:2]]);
+				2'd2: tc_texels[j*8 +: 8] <= {8{!st_cap_clr_r[j]}} &
+					(f_pass_b23_q[j[3:2]] ? wd_b2_arr[j[3:2]] : f_bval_b2_q[j[3:2]]);
+				default: tc_texels[j*8 +: 8] <= {8{!st_cap_clr_r[j]}} &
+					(f_pass_b23_q[j[3:2]] ? wd_b3_arr[j[3:2]] : f_bval_b3_q[j[3:2]]);
+				endcase
+			end
+`else
 			if (st_cap_clr_r[j])
 				tc_texels[j*8 +: 8] <= 8'd0;
 			else if (tex_we_r[j])
-`ifdef SYNTH_KINTEX_ULTRASCALE
-				tc_texels[j*8 +: 8] <= tex_masked_ln[j[5:4]][j[3:2]][{j[1:0], 3'b000} +: 8];
-`else
 				tc_texels[j*8 +: 8] <= tex_masked[j[3:2]][{j[1:0], 3'b000} +: 8];
 `endif
 		end
@@ -1094,68 +1117,116 @@ module atg_tu_cache #(
 			f_pw_b2_q[0] <= rd_pw0_hi; f_pw_b3_q[0] <= rd_pw0_hi;
 		end
 		if (lfetch_ce_f[1]) begin
+`ifdef SYNTH_KINTEX_ULTRASCALE
+			f_pass_b0_q[0]  <= rd_use0 && !rd_border0;
+			f_pass_b1_q[0]  <= rd_use0 && !rd_border0 && (tc_ctl[24:23] != 2'd2);
+			f_pass_b23_q[0] <= rd_use0 && !rd_border0 && !((tc_ctl[24:23] == 2'd2) || tc_ctl[19] || (tc_ctl[24:23] == 2'd1));
+			f_bval_b0_q[0]  <= (rd_use0 && rd_border0) ? f_braw_q[0][7:0]   : 8'd0;
+			f_bval_b1_q[0]  <= (rd_use0 && rd_border0) ? f_braw_q[0][15:8]  : 8'd0;
+			f_bval_b2_q[0]  <= (rd_use0 && rd_border0) ? f_braw_q[0][23:16] : 8'd0;
+			f_bval_b3_q[0]  <= (rd_use0 && rd_border0) ? f_braw_q[0][31:24] : 8'd0;
+`else
 			f_pb_q[0]  <= {2{rd_border0}};
 			f_use_q[0] <= {8{rd_use0}};
+`endif
 		end
 		if (lfetch_ce_f[2]) begin
 			f_b0_sel_lo_q[0] <= (tc_ctl[24:23] == 2'd2) ? rd_pby0 :
 			                    ((tc_ctl[19] || (tc_ctl[24:23] == 2'd1)) && rd_pby0[1]) ? 2'd2 : 2'd0;
+			f_b1_sel_q[0]    <= (tc_ctl[19] || (tc_ctl[24:23] == 2'd1)) && rd_pby0[1];
+`ifndef SYNTH_KINTEX_ULTRASCALE
 			f_b0_sel_hi_q[0] <= (tc_ctl[24:23] == 2'd2) ? rd_pby0 :
 			                    ((tc_ctl[19] || (tc_ctl[24:23] == 2'd1)) && rd_pby0[1]) ? 2'd2 : 2'd0;
-			f_b1_sel_q[0]    <= (tc_ctl[19] || (tc_ctl[24:23] == 2'd1)) && rd_pby0[1];
 			f_b1_zero_q[0]   <= !rd_use0 || (tc_ctl[24:23] == 2'd2);
 			f_b23_zero_q[0]  <= !rd_use0 || (tc_ctl[24:23] == 2'd2) || tc_ctl[19] || (tc_ctl[24:23] == 2'd1);
+`endif
 		end
 		if (lfetch_ce_f[3]) begin
 			f_pw_b0_q[1] <= rd_pw1_lo; f_pw_b1_q[1] <= rd_pw1_lo;
 			f_pw_b2_q[1] <= rd_pw1_hi; f_pw_b3_q[1] <= rd_pw1_hi;
 		end
 		if (lfetch_ce_f[4]) begin
+`ifdef SYNTH_KINTEX_ULTRASCALE
+			f_pass_b0_q[1]  <= rd_use1 && !rd_border1;
+			f_pass_b1_q[1]  <= rd_use1 && !rd_border1 && (tc_ctl[24:23] != 2'd2);
+			f_pass_b23_q[1] <= rd_use1 && !rd_border1 && !((tc_ctl[24:23] == 2'd2) || tc_ctl[19] || (tc_ctl[24:23] == 2'd1));
+			f_bval_b0_q[1]  <= (rd_use1 && rd_border1) ? f_braw_q[1][7:0]   : 8'd0;
+			f_bval_b1_q[1]  <= (rd_use1 && rd_border1) ? f_braw_q[1][15:8]  : 8'd0;
+			f_bval_b2_q[1]  <= (rd_use1 && rd_border1) ? f_braw_q[1][23:16] : 8'd0;
+			f_bval_b3_q[1]  <= (rd_use1 && rd_border1) ? f_braw_q[1][31:24] : 8'd0;
+`else
 			f_pb_q[1]  <= {2{rd_border1}};
 			f_use_q[1] <= {8{rd_use1}};
+`endif
 		end
 		if (lfetch_ce_f[5]) begin
 			f_b0_sel_lo_q[1] <= (tc_ctl[24:23] == 2'd2) ? rd_pby1 :
 			                    ((tc_ctl[19] || (tc_ctl[24:23] == 2'd1)) && rd_pby1[1]) ? 2'd2 : 2'd0;
+			f_b1_sel_q[1]    <= (tc_ctl[19] || (tc_ctl[24:23] == 2'd1)) && rd_pby1[1];
+`ifndef SYNTH_KINTEX_ULTRASCALE
 			f_b0_sel_hi_q[1] <= (tc_ctl[24:23] == 2'd2) ? rd_pby1 :
 			                    ((tc_ctl[19] || (tc_ctl[24:23] == 2'd1)) && rd_pby1[1]) ? 2'd2 : 2'd0;
-			f_b1_sel_q[1]    <= (tc_ctl[19] || (tc_ctl[24:23] == 2'd1)) && rd_pby1[1];
 			f_b1_zero_q[1]   <= !rd_use1 || (tc_ctl[24:23] == 2'd2);
 			f_b23_zero_q[1]  <= !rd_use1 || (tc_ctl[24:23] == 2'd2) || tc_ctl[19] || (tc_ctl[24:23] == 2'd1);
+`endif
 		end
 		if (lfetch_ce_f[6]) begin
 			f_pw_b0_q[2] <= rd_pw2_lo; f_pw_b1_q[2] <= rd_pw2_lo;
 			f_pw_b2_q[2] <= rd_pw2_hi; f_pw_b3_q[2] <= rd_pw2_hi;
 		end
 		if (lfetch_ce_f[7]) begin
+`ifdef SYNTH_KINTEX_ULTRASCALE
+			f_pass_b0_q[2]  <= rd_use2 && !rd_border2;
+			f_pass_b1_q[2]  <= rd_use2 && !rd_border2 && (tc_ctl[24:23] != 2'd2);
+			f_pass_b23_q[2] <= rd_use2 && !rd_border2 && !((tc_ctl[24:23] == 2'd2) || tc_ctl[19] || (tc_ctl[24:23] == 2'd1));
+			f_bval_b0_q[2]  <= (rd_use2 && rd_border2) ? f_braw_q[2][7:0]   : 8'd0;
+			f_bval_b1_q[2]  <= (rd_use2 && rd_border2) ? f_braw_q[2][15:8]  : 8'd0;
+			f_bval_b2_q[2]  <= (rd_use2 && rd_border2) ? f_braw_q[2][23:16] : 8'd0;
+			f_bval_b3_q[2]  <= (rd_use2 && rd_border2) ? f_braw_q[2][31:24] : 8'd0;
+`else
 			f_pb_q[2]  <= {2{rd_border2}};
 			f_use_q[2] <= {8{rd_use2}};
+`endif
 		end
 		if (lfetch_ce_f[8]) begin
 			f_b0_sel_lo_q[2] <= (tc_ctl[24:23] == 2'd2) ? rd_pby2 :
 			                    ((tc_ctl[19] || (tc_ctl[24:23] == 2'd1)) && rd_pby2[1]) ? 2'd2 : 2'd0;
+			f_b1_sel_q[2]    <= (tc_ctl[19] || (tc_ctl[24:23] == 2'd1)) && rd_pby2[1];
+`ifndef SYNTH_KINTEX_ULTRASCALE
 			f_b0_sel_hi_q[2] <= (tc_ctl[24:23] == 2'd2) ? rd_pby2 :
 			                    ((tc_ctl[19] || (tc_ctl[24:23] == 2'd1)) && rd_pby2[1]) ? 2'd2 : 2'd0;
-			f_b1_sel_q[2]    <= (tc_ctl[19] || (tc_ctl[24:23] == 2'd1)) && rd_pby2[1];
 			f_b1_zero_q[2]   <= !rd_use2 || (tc_ctl[24:23] == 2'd2);
 			f_b23_zero_q[2]  <= !rd_use2 || (tc_ctl[24:23] == 2'd2) || tc_ctl[19] || (tc_ctl[24:23] == 2'd1);
+`endif
 		end
 		if (lfetch_ce_f[9]) begin
 			f_pw_b0_q[3] <= rd_pw3_lo; f_pw_b1_q[3] <= rd_pw3_lo;
 			f_pw_b2_q[3] <= rd_pw3_hi; f_pw_b3_q[3] <= rd_pw3_hi;
 		end
 		if (lfetch_ce_f[10]) begin
+`ifdef SYNTH_KINTEX_ULTRASCALE
+			f_pass_b0_q[3]  <= rd_use3 && !rd_border3;
+			f_pass_b1_q[3]  <= rd_use3 && !rd_border3 && (tc_ctl[24:23] != 2'd2);
+			f_pass_b23_q[3] <= rd_use3 && !rd_border3 && !((tc_ctl[24:23] == 2'd2) || tc_ctl[19] || (tc_ctl[24:23] == 2'd1));
+			f_bval_b0_q[3]  <= (rd_use3 && rd_border3) ? f_braw_q[3][7:0]   : 8'd0;
+			f_bval_b1_q[3]  <= (rd_use3 && rd_border3) ? f_braw_q[3][15:8]  : 8'd0;
+			f_bval_b2_q[3]  <= (rd_use3 && rd_border3) ? f_braw_q[3][23:16] : 8'd0;
+			f_bval_b3_q[3]  <= (rd_use3 && rd_border3) ? f_braw_q[3][31:24] : 8'd0;
+`else
 			f_pb_q[3]  <= {2{rd_border3}};
 			f_use_q[3] <= {8{rd_use3}};
+`endif
 		end
 		if (lfetch_ce_f[11]) begin
 			f_b0_sel_lo_q[3] <= (tc_ctl[24:23] == 2'd2) ? rd_pby3 :
 			                    ((tc_ctl[19] || (tc_ctl[24:23] == 2'd1)) && rd_pby3[1]) ? 2'd2 : 2'd0;
+			f_b1_sel_q[3]    <= (tc_ctl[19] || (tc_ctl[24:23] == 2'd1)) && rd_pby3[1];
+`ifndef SYNTH_KINTEX_ULTRASCALE
 			f_b0_sel_hi_q[3] <= (tc_ctl[24:23] == 2'd2) ? rd_pby3 :
 			                    ((tc_ctl[19] || (tc_ctl[24:23] == 2'd1)) && rd_pby3[1]) ? 2'd2 : 2'd0;
-			f_b1_sel_q[3]    <= (tc_ctl[19] || (tc_ctl[24:23] == 2'd1)) && rd_pby3[1];
 			f_b1_zero_q[3]   <= !rd_use3 || (tc_ctl[24:23] == 2'd2);
 			f_b23_zero_q[3]  <= !rd_use3 || (tc_ctl[24:23] == 2'd2) || tc_ctl[19] || (tc_ctl[24:23] == 2'd1);
+`endif
 		end
 		for (j = 1; j < 4; j = j + 1) begin
 			if (lchk_ce[17 + 2*j]) f_braw_q[j][15:0]  <= f_braw_q[0][15:0];

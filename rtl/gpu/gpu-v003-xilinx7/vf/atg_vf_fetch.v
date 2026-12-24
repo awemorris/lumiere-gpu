@@ -26,6 +26,7 @@ input wire rst_n,
 input wire st_we,
 input wire [8:0] st_idx,
 input wire [31:0] st_wdata,
+	input wire sess_abort,
 	/* Vertices of a warp (atg_vf_asm → atg_vf_fetch) */
 input wire vb_valid,
 output wire vb_ready,
@@ -76,10 +77,11 @@ localparam integer NP2L1 = LINE_BYTES / 16;
 reg [31:0] s_finst;
 (* ram_style = "distributed" *) reg [31:0] a_base [0:15];
 (* ram_style = "distributed" *) reg [31:0] a_base_hi [0:15];
-(* ram_style = "distributed" *) reg [20:0] a_desc [0:15];	/* DESC[20:0]: stride, format, per-instance */
-(* ram_style = "distributed" *) reg [7:0]  a_div  [0:15];	/* DESC[31:24] */
+(* ram_style = "distributed" *) reg [15:0] a_stride  [0:15];	/* DESC[15:0]: stride (or S_VERTEX_STRIDE_DYN) */
+(* ram_style = "distributed" *) reg [4:0]  a_desc_hi [0:15];	/* DESC[20:16]: format, per-instance */
+(* ram_style = "distributed" *) reg [7:0]  a_div     [0:15];	/* DESC[31:24] */
 reg [15:0] en;
-reg [15:0] a_base_vld, a_base_hi_vld, a_desc_vld, a_vk_vld, a_lim_vld;
+reg [15:0] a_base_vld, a_base_hi_vld, a_desc_vld, a_stride_vld, a_vk_vld, a_lim_vld;
 (* ram_style = "distributed" *) reg [7:0]  a_vk   [0:15];	/* ATTR_DST[31:24]: the VkFormat, 0 = DESC[19:16] */
 (* ram_style = "distributed" *) reg [31:0] a_lim  [0:15];
 
@@ -161,24 +163,29 @@ assign we_finst_b[1] = we_finst;
 		end
 	endgenerate
 
-	wire s_attr_any = (st_idx[8:4] == 5'h03) || (st_idx[8:4] == 5'h04);
+	localparam [8:0] S_VERTEX_STRIDE_DYN = 9'h02E;
+	wire s_attr_any     = (st_idx[8:4] == 5'h03) || (st_idx[8:4] == 5'h04);
 	wire [3:0] attr_k_wr = {!st_idx[4], st_idx[3:1]};
 	wire we_base_any    = st_we && s_attr_any && !st_idx[0];
 	wire we_desc_any    = st_we && s_attr_any &&  st_idx[0];
+	wire we_stride_dyn  = st_we && (st_idx == S_VERTEX_STRIDE_DYN) && st_wdata[31];
+	wire we_stride_any  = we_desc_any || we_stride_dyn;
+	wire [3:0] stride_k_wr = we_desc_any ? attr_k_wr : st_wdata[19:16];
 	wire we_dst_any     = st_we && (st_idx[8:4] == GHCI_S_ATTR_DST[8:4]);
 	wire we_lim_any     = st_we && (st_idx[8:4] == GHCI_S_ATTR_LIMIT[8:4]);
 	wire we_base_hi_any = st_we && (st_idx[8:4] == GHCI_S_ATTR_BASE_HI[8:4]);
 
 	/* Resetless distributed RAM writes (RAM32M on 7-Series) */
 	always @(posedge clk) begin
-		if (we_base_any)    a_base[attr_k_wr]    <= st_wdata;
+		if (we_base_any)    a_base[attr_k_wr]      <= st_wdata;
 		if (we_base_hi_any) a_base_hi[st_idx[3:0]] <= st_wdata;
 		if (we_desc_any) begin
-			a_desc[attr_k_wr] <= st_wdata[20:0];
-			a_div[attr_k_wr]  <= st_wdata[31:24];
+			a_desc_hi[attr_k_wr] <= st_wdata[20:16];
+			a_div[attr_k_wr]     <= st_wdata[31:24];
 		end
-		if (we_dst_any)     a_vk[st_idx[3:0]]    <= st_wdata[31:24];
-		if (we_lim_any)     a_lim[st_idx[3:0]]   <= st_wdata;
+		if (we_stride_any)  a_stride[stride_k_wr]  <= st_wdata[15:0];
+		if (we_dst_any)     a_vk[st_idx[3:0]]      <= st_wdata[31:24];
+		if (we_lim_any)     a_lim[st_idx[3:0]]     <= st_wdata;
 	end
 
 	always @(posedge clk or posedge rst_sync) begin
@@ -188,6 +195,7 @@ assign we_finst_b[1] = we_finst;
 			a_base_vld    <= 16'd0;
 			a_base_hi_vld <= 16'd0;
 			a_desc_vld    <= 16'd0;
+			a_stride_vld  <= 16'd0;
 			a_vk_vld      <= 16'd0;
 			a_lim_vld     <= 16'd0;
 		end else begin
@@ -195,6 +203,7 @@ assign we_finst_b[1] = we_finst;
 			if (we_base_any)    a_base_vld[attr_k_wr]      <= 1'b1;
 			if (we_base_hi_any) a_base_hi_vld[st_idx[3:0]] <= 1'b1;
 			if (we_desc_any)    a_desc_vld[attr_k_wr]      <= 1'b1;
+			if (we_stride_any)  a_stride_vld[stride_k_wr]  <= 1'b1;
 			if (we_dst_any) begin
 				en[st_idx[3:0]]       <= wdata_nz;
 				a_vk_vld[st_idx[3:0]] <= 1'b1;
@@ -288,6 +297,7 @@ reg st_is_sh2;
 reg st_is_sh3;
 reg st_is_emit;
 reg st_is_none;
+	reg st_is_abort;
 
 	/* The vertex */
 reg [31:0] v_idx, v_inst;
@@ -693,6 +703,7 @@ reg            rq_pend;
 reg [7:0]      rq_tag;
 reg [LA_W-1:0] rq_line;
 	reg rq_pend_ext;
+	reg [2:0]      amb_inflight;
 assign req_valid = rq_pend_ext;
 assign req_write = 1'b0;
 assign req_line  = rq_line;
@@ -701,6 +712,8 @@ assign req_wdata = {LB{1'b0}};
 assign req_tag   = rq_tag;
 
 wire rd_rsp = rsp_valid && !rsp_write;
+	wire amb_req_fire = rq_pend && req_ready;
+	wire abort_done = st_is_abort && !rq_pend && (amb_inflight == 3'd0) && !rd_rsp && !rsp_done_r;
 wire [4:0] rsp_idx = rsp_tag[4:0];
 reg        rsp_done_r;
 reg [4:0]  rsp_done_idx_r;
@@ -851,17 +864,17 @@ reg [4:0]   af_lane_r;
 reg         af_oob_r;
 reg         af_last_r;
 
-assign vb_ready = st_is_idle_rdy;
+	assign vb_ready = st_is_idle_rdy && !sess_abort;
 assign af_valid = af_valid_r;
 assign af_attr  = af_attr_r;
 assign af_lane  = af_lane_r;
 assign af_raw   = af_raw_r;
 assign af_oob   = af_oob_r;
 assign af_last  = af_last_r;
-assign busy     = !st_is_idle;
+	assign busy     = !st_is_idle || rq_pend || (amb_inflight != 3'd0) || af_valid_r;
 
 	/* Buffered CEs for wide registers */
-wire ce_v_in = st_is_idle && vb_valid;
+	wire ce_v_in = st_is_idle && vb_valid && !sess_abort;
 wire [6:0] ce_vin_b;
 wire [1:0] ce_num_b, ce_elm_b, ce_remn_b;
 wire [2:0] ce_attr2_b;
@@ -947,7 +960,7 @@ wire sel_af_zero = !st_is_sh3;
 wire [4:0] e_sel1 = {k_lo_b[32], sel1};
 wire [4:0] e_sel2 = {k_lo_b[33], sel2};
 	wire [4:0] miss_idx = {k_lo_b[34], miss1 ? sel1 : sel2};
-	wire req_issue = st_is_req && !rq_pend && (miss1 || miss2);
+	wire req_issue = st_is_req && !rq_pend && (miss1 || miss2) && !sess_abort;
 wire [1:0] miss1_line_b;
 	assign miss1_line_b[0] = miss1;
 	assign miss1_line_b[1] = miss1;
@@ -967,7 +980,8 @@ wire [4:0]      rsp_didx_b [0:3];
 		else
 			clr_cache_warp_r <= emit_take && rem_next_z_r && v_last;
 	end
-	wire clr_cache_raw = clr_cache_warp_r;
+	wire clr_cache_abort = abort_done || (st_is_idle && sess_abort && !rq_pend && (amb_inflight == 3'd0) && !rd_rsp && !rsp_done_r);
+	wire clr_cache_raw = clr_cache_warp_r || clr_cache_abort;
 wire [3:0]      clr_cache_b;
 	wire [31:0] req_hit_dec;
 	wire [31:0] rsp_hit_dec;
@@ -1028,7 +1042,8 @@ wire div_bypass_next = !next_per_inst || (next_cur_div == 8'd0) || (next_cur_div
 	always @(posedge clk) begin
 		grp_base_q    <= a_base_vld[k_r]    ? a_base[k_r]    : 32'd0;
 		grp_base_hi_q <= a_base_hi_vld[k_r] ? a_base_hi[k_r] : 32'd0;
-		grp_desc_q    <= a_desc_vld[k_r]    ? a_desc[k_r]    : 21'd0;
+		grp_desc_q    <= {a_desc_vld[k_r] ? a_desc_hi[k_r] : 5'd0,
+		                  a_stride_vld[k_r] ? a_stride[k_r] : 16'd0};
 		grp_div_q     <= a_desc_vld[k_r]    ? a_div[k_r]     : 8'd0;
 		grp_vk_q      <= a_vk_vld[k_r]      ? a_vk[k_r]      : 8'd0;
 		grp_lim_q     <= a_lim_vld[k_r]     ? a_lim[k_r]     : 32'd0;
@@ -1113,6 +1128,8 @@ wire div_bypass_next = !next_per_inst || (next_cur_div == 8'd0) || (next_cur_div
 			st_is_sh3      <= 1'b0;
 			st_is_emit     <= 1'b0;
 			st_is_none     <= 1'b0;
+			st_is_abort    <= 1'b0;
+			amb_inflight   <= 3'd0;
 			v_idx <= 32'd0;
 			v_inst <= 32'd0;
 			v_lane <= 5'd0;
@@ -1203,6 +1220,10 @@ wire div_bypass_next = !next_per_inst || (next_cur_div == 8'd0) || (next_cur_div
 			/* Delayed s_val / s_pnd update aligned with Distributed RAM write */
 			rsp_done_r     <= rd_rsp;
 			rsp_done_idx_r <= rsp_idx;
+			if (amb_req_fire && !rd_rsp)
+				amb_inflight <= amb_inflight + 3'd1;
+			else if (!amb_req_fire && rd_rsp)
+				amb_inflight <= amb_inflight - 3'd1;
 
 			/* Wide datapath updates with buffered CEs (<= 16 loads per buffer) */
 			if (ce_vin_b[0])   v_idx[15:0]   <= vb_index[15:0];
@@ -1348,7 +1369,7 @@ wire div_bypass_next = !next_per_inst || (next_cur_div == 8'd0) || (next_cur_div
 			end
 
 			/* One-hot FSM transitions */
-			if (st_is_idle && vb_valid) begin
+			if (st_is_idle && vb_valid && !sess_abort) begin
 				if (en_nz_w) begin
 					st_is_idle     <= 1'b0;
 					st_is_idle_rdy <= 1'b0;
@@ -1508,11 +1529,14 @@ wire div_bypass_next = !next_per_inst || (next_cur_div == 8'd0) || (next_cur_div
 			if (ce_rqline_b[1]) rq_line[LA_W-1:14] <= miss_line_b0[LA_W-1:14];
 			if (ce_rqtag_b)     rq_tag             <= {3'd0, miss_idx};
 
+			if (rq_pend && req_ready) begin
+				rq_pend     <= 1'b0;
+			rq_pend_ext <= 1'b0;
+		end
+
 			if (st_is_req) begin
 				if (rq_pend) begin
 					if (req_ready) begin
-						rq_pend <= 1'b0;
-						rq_pend_ext <= 1'b0;
 						if (miss1)
 							miss1 <= 1'b0;
 						else
@@ -1585,6 +1609,53 @@ wire div_bypass_next = !next_per_inst || (next_cur_div == 8'd0) || (next_cur_div
 			end
 			if (emit_take_b[3]) begin
 				k_r_stag_vec[31:16] <= {8{next_k_r[1:0]}};
+		end
+
+			if (abort_done) begin
+				st_is_abort    <= 1'b0;
+			st_is_idle     <= 1'b1;
+			st_is_idle_rdy <= 1'b1;
+				m_v            <= 1'b0;
+				miss1          <= 1'b0;
+				miss2          <= 1'b0;
+			end
+
+			if (sess_abort) begin
+			st_is_attr1    <= 1'b0;
+			st_is_attr2    <= 1'b0;
+			st_is_elem     <= 1'b0;
+			st_is_div      <= 1'b0;
+			st_is_div_add  <= 1'b0;
+			st_is_mul1     <= 1'b0;
+			st_is_mul2     <= 1'b0;
+			st_is_mul3     <= 1'b0;
+			st_is_mul4     <= 1'b0;
+			st_is_addr     <= 1'b0;
+			st_is_oob      <= 1'b0;
+			st_is_tag      <= 1'b0;
+			st_is_plan1    <= 1'b0;
+			st_is_plan2    <= 1'b0;
+			st_is_req      <= 1'b0;
+			st_is_data     <= 1'b0;
+			st_is_rd       <= 1'b0;
+			st_is_sh1      <= 1'b0;
+			st_is_sh1_b    <= 1'b0;
+			st_is_sh2      <= 1'b0;
+			st_is_sh3      <= 1'b0;
+			st_is_emit     <= 1'b0;
+			st_is_none     <= 1'b0;
+				af_valid_r     <= 1'b0;
+				miss1          <= 1'b0;
+				miss2          <= 1'b0;
+				if (!st_is_idle && !st_is_abort) begin
+					st_is_idle     <= 1'b0;
+					st_is_idle_rdy <= 1'b0;
+					st_is_abort    <= 1'b1;
+				end else if (st_is_idle) begin
+					st_is_idle     <= 1'b1;
+					st_is_idle_rdy <= 1'b1;
+					m_v            <= 1'b0;
+		end
 			end
 		end
 	end

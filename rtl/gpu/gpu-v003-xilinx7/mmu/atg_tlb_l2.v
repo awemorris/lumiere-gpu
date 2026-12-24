@@ -73,7 +73,7 @@ input  wire [5:0]          lookup_set_w3_flg,
 input  wire [5:0]          lookup_set_w3_sl,
 output reg                 hit,
 output reg  [PPN_BITS-1:0] hit_pfn,
-output reg  [5:0]          hit_flags,
+	output reg  [6:0]          hit_flags,
 
 	/* Refill Interface (from Hardware Page Table Walker) */
 input wire                refill_we_w0,
@@ -129,7 +129,7 @@ input wire [5:0]          refill_set_w3_flg_a,
 input wire [5:0]          refill_set_w3_flg_b,
 
 input wire [PPN_BITS-1:0] refill_pfn,
-input wire [5:0]          refill_flags,
+	input wire [6:0]          refill_flags,
 
 	/* Invalidation Interface */
 input wire        flush_trigger,
@@ -153,7 +153,7 @@ wire [31:0] sl_cur_ptr_out;
 	reg [3:0]          r_ref_sess_ram, r_ref_sess_ram_b;
 	reg [REM_VPN-1:0]  r_ref_vpn;
 	reg [PPN_BITS-1:0] r_ref_pfn;
-	reg [5:0]          r_ref_flags;
+	reg [6:0]          r_ref_flags;
 
 wire [1:0] cur_ptr_w0, cur_ptr_w1, cur_ptr_w2, cur_ptr_w3, cur_ptr_g;
 
@@ -174,7 +174,7 @@ wire [1:0] cur_ptr_w0, cur_ptr_w1, cur_ptr_w2, cur_ptr_w3, cur_ptr_g;
 			r_ref_sess_ram_b <= 4'd0;
 			r_ref_vpn      <= {REM_VPN{1'b0}};
 			r_ref_pfn      <= {PPN_BITS{1'b0}};
-			r_ref_flags    <= 6'd0;
+			r_ref_flags    <= 7'd0;
 		end else begin
 			r_cur_ptr_g0   <= cur_ptr_g;
 			r_cur_ptr_g1   <= cur_ptr_g;
@@ -341,10 +341,14 @@ localparam N_PFN_SL = (PPN_BITS + 4) / 5;
 wire [REM_VPN-1:0]  dout0_vpn, dout1_vpn, dout2_vpn, dout3_vpn;
 wire [PPN_BITS-1:0] dout0_pfn, dout1_pfn, dout2_pfn, dout3_pfn;
 
-wire [2:0] dout0_flg_a, dout0_flg_b;
-wire [2:0] dout1_flg_a, dout1_flg_b;
-wire [2:0] dout2_flg_a, dout2_flg_b;
-wire [2:0] dout3_flg_a, dout3_flg_b;
+	wire [2:0] dout0_flg_a;
+	wire [3:0] dout0_flg_b;
+	wire [2:0] dout1_flg_a;
+	wire [3:0] dout1_flg_b;
+	wire [2:0] dout2_flg_a;
+	wire [3:0] dout2_flg_b;
+	wire [2:0] dout3_flg_a;
+	wire [3:0] dout3_flg_b;
 
 	genvar gvsl, gpsl;
 	generate
@@ -389,16 +393,16 @@ wire [2:0] dout3_flg_a, dout3_flg_b;
 	endgenerate
 
 	atg_ram64x1d_array #(.WIDTH(3)) u_ram_w0_flg_a (.clk(clk_l2), .we(we0_flg_a), .waddr(refill_set_w0_flg_a), .din(r_ref_flags[2:0]), .raddr(lookup_set_w0_flg),    .dout(dout0_flg_a));
-	atg_ram64x1d_array #(.WIDTH(3)) u_ram_w0_flg_b (.clk(clk_l2), .we(we0_flg_b), .waddr(refill_set_w0_flg_b), .din(r_ref_flags[5:3]), .raddr(lookup_set_w0_flg),    .dout(dout0_flg_b));
+	atg_ram64x1d_array #(.WIDTH(4)) u_ram_w0_flg_b (.clk(clk_l2), .we(we0_flg_b), .waddr(refill_set_w0_flg_b), .din(r_ref_flags[6:3]), .raddr(lookup_set_w0_flg),    .dout(dout0_flg_b));
 
 	atg_ram64x1d_array #(.WIDTH(3)) u_ram_w1_flg_a (.clk(clk_l2), .we(we1_flg_a), .waddr(refill_set_w1_flg_a), .din(r_ref_flags[2:0]), .raddr(lookup_set_w1_flg),    .dout(dout1_flg_a));
-	atg_ram64x1d_array #(.WIDTH(3)) u_ram_w1_flg_b (.clk(clk_l2), .we(we1_flg_b), .waddr(refill_set_w1_flg_b), .din(r_ref_flags[5:3]), .raddr(lookup_set_w1_flg),    .dout(dout1_flg_b));
+	atg_ram64x1d_array #(.WIDTH(4)) u_ram_w1_flg_b (.clk(clk_l2), .we(we1_flg_b), .waddr(refill_set_w1_flg_b), .din(r_ref_flags[6:3]), .raddr(lookup_set_w1_flg),    .dout(dout1_flg_b));
 
 	atg_ram64x1d_array #(.WIDTH(3)) u_ram_w2_flg_a (.clk(clk_l2), .we(we2_flg_a), .waddr(refill_set_w2_flg_a), .din(r_ref_flags[2:0]), .raddr(lookup_set_w2_flg),    .dout(dout2_flg_a));
-	atg_ram64x1d_array #(.WIDTH(3)) u_ram_w2_flg_b (.clk(clk_l2), .we(we2_flg_b), .waddr(refill_set_w2_flg_b), .din(r_ref_flags[5:3]), .raddr(lookup_set_w2_flg),    .dout(dout2_flg_b));
+	atg_ram64x1d_array #(.WIDTH(4)) u_ram_w2_flg_b (.clk(clk_l2), .we(we2_flg_b), .waddr(refill_set_w2_flg_b), .din(r_ref_flags[6:3]), .raddr(lookup_set_w2_flg),    .dout(dout2_flg_b));
 
 	atg_ram64x1d_array #(.WIDTH(3)) u_ram_w3_flg_a (.clk(clk_l2), .we(we3_flg_a), .waddr(refill_set_w3_flg_a), .din(r_ref_flags[2:0]), .raddr(lookup_set_w3_flg),    .dout(dout3_flg_a));
-	atg_ram64x1d_array #(.WIDTH(3)) u_ram_w3_flg_b (.clk(clk_l2), .we(we3_flg_b), .waddr(refill_set_w3_flg_b), .din(r_ref_flags[5:3]), .raddr(lookup_set_w3_flg),    .dout(dout3_flg_b));
+	atg_ram64x1d_array #(.WIDTH(4)) u_ram_w3_flg_b (.clk(clk_l2), .we(we3_flg_b), .waddr(refill_set_w3_flg_b), .din(r_ref_flags[6:3]), .raddr(lookup_set_w3_flg),    .dout(dout3_flg_b));
 
 	/* Distributed session RAMs (read path for Stage 1 tag compare, eliminates 256-bit muxes) */
 wire [3:0] dout0_sess, dout1_sess, dout2_sess, dout3_sess;
@@ -647,10 +651,10 @@ wire [3:0] read_sess2 = dout2_sess;
 wire [3:0] read_sess3 = dout3_sess;
 
 	/* Combined flag outputs from RAM slices */
-wire [5:0] dout0_flags = {dout0_flg_b, dout0_flg_a};
-wire [5:0] dout1_flags = {dout1_flg_b, dout1_flg_a};
-wire [5:0] dout2_flags = {dout2_flg_b, dout2_flg_a};
-wire [5:0] dout3_flags = {dout3_flg_b, dout3_flg_a};
+	wire [6:0] dout0_flags = {dout0_flg_b, dout0_flg_a};
+	wire [6:0] dout1_flags = {dout1_flg_b, dout1_flg_a};
+	wire [6:0] dout2_flags = {dout2_flg_b, dout2_flg_a};
+	wire [6:0] dout3_flags = {dout3_flg_b, dout3_flg_a};
 
 	/* Stage 1: Pipeline registers for Set Read (Clean 1-cycle boundary) */
 localparam integer N_L2_OUT_SL = (PPN_BITS + 5) / 6;
@@ -663,7 +667,7 @@ localparam integer N_L2_OUT_SL = (PPN_BITS + 5) / 6;
 	reg [TAG_W-1:0]    r1_tag0, r1_tag1, r1_tag2, r1_tag3;
 	reg [TAG_W-1:0]    r1_tag0_n, r1_tag1_n, r1_tag2_n, r1_tag3_n;
 	reg [PPN_BITS-1:0] r1_pfn0, r1_pfn1, r1_pfn2, r1_pfn3;
-	reg [5:0]          r1_flags0, r1_flags1, r1_flags2, r1_flags3;
+	reg [6:0]          r1_flags0, r1_flags1, r1_flags2, r1_flags3;
 
 	always @(posedge clk_l2 or posedge rst_l2_int) begin
 		if (rst_l2_int) begin
@@ -776,7 +780,7 @@ wire m3_hi = (&eq3_c[N_TEQ-1:N_TEQ_LO]) & r1_v3;
 
 wire m0_hit, m1_hit, m2_hit, m3_hit;
 wire [PPN_BITS-1:0] next_pfn;
-wire [5:0] next_flags;
+	wire [6:0] next_flags;
 
 wire m0_lo_a, m0_lo_b, m0_hi_a, m0_hi_b;
 wire m1_lo_a, m1_lo_b, m1_hi_a, m1_hi_b;
@@ -842,7 +846,7 @@ wire next_hit = r1_valid & (m0_hit | m1_hit | m2_hit | m3_hit);
 			);
 			LUT2 #(.INIT(4'hE)) u_por (.I0(p01), .I1(p23), .O(next_pfn[gpb]));
 		end
-		for (gfb = 0; gfb < 6; gfb = gfb + 1) begin : g_l2_flg_mux
+		for (gfb = 0; gfb < 7; gfb = gfb + 1) begin : g_l2_flg_mux
 		wire f01, f23;
 			LUT6 #(.INIT(64'hFF80808080808080)) u_f01 (
 				.I0(m0_lo_b), .I1(m0_hi_b), .I2(r1_flags0[gfb]),
@@ -863,7 +867,7 @@ wire next_hit = r1_valid & (m0_hit | m1_hit | m2_hit | m3_hit);
 		if (rst_l2_int) begin
 			hit       <= 1'b0;
 			hit_pfn   <= {PPN_BITS{1'b0}};
-			hit_flags <= 6'd0;
+			hit_flags <= 7'd0;
 		end else begin
 			hit       <= next_hit;
 			hit_pfn   <= next_pfn;

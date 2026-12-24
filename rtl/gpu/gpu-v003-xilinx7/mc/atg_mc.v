@@ -98,6 +98,7 @@ module atg_mc #(
 	parameter [ADDR_W-1:0] LOCAL_BYTES = {ADDR_W{1'b0}},	/* 0: none, one AXI ID */
 	parameter [NCLIENT-1:0] UNIT_MASK = {NCLIENT{1'b0}},	/* clients counted by unit_idle */
 	parameter HAS_PROT = 0,	/* session protection */
+	parameter HAS_PMEM = 0,	/* PA-level protected memory bitmap */
 	parameter [NCLIENT-1:0] RMW_MASK = {NCLIENT{1'b0}},	/* reads judged as writes (atomics) */
 	parameter PROT_PLB = 4,	/* PLB lines */
 	parameter PROT_PLB_W = 2,	/* clog2(PROT_PLB) */
@@ -128,12 +129,15 @@ input wire [NCLIENT-1:0] c_req_tbl,
 input wire [NCLIENT*6-1:0] c_req_slot,
 input wire [NCLIENT*4-1:0] c_req_session,
 input wire [NCLIENT*2-1:0] c_req_exec_type,
+	input wire [NCLIENT-1:0] c_req_nocache,
+	input wire [NCLIENT-1:0] c_req_prot,
 
 output wire [NCLIENT-1:0] rsp_valid,
 output wire [NCLIENT-1:0] rsp_write,
 output wire [NCLIENT*8-1:0] rsp_tag,
 output wire [NCLIENT*LINE_BYTES*8-1:0] rsp_rdata,
 output wire [NCLIENT-1:0] rsp_error,
+	output wire [NCLIENT-1:0] rsp_nocache,
 
 input wire quiesce,
 input wire flush,
@@ -168,6 +172,14 @@ output wire prot_inv_pending,
 input wire prot_gw_valid,
 input wire [PROT_GIDX_W-1:0] prot_gw_idx,
 input wire [73:0] prot_gw_data,
+
+	/* PA-level protected memory & CP-disp flip check (HAS_PMEM=1) */
+	input wire dc_prot_allow,
+	input wire disp_prot_chk_valid,
+	input wire [ADDR_W-1:0] disp_prot_chk_pa,
+	output wire disp_prot_chk_ready,
+	output wire disp_prot_chk_hit,
+	output wire mc_bus_stall,
 
 	/* Hardware MMU page-table walker read-only interface (HAS_MMU_WALK=1) */
 input wire mmu_walk_req_valid,
@@ -219,11 +231,12 @@ localparam TREE_L = NT > 1 ? $clog2(NT) : 0;
 localparam RW = (USE_NOC_FABRIC != 0) ? (HAS_ROOT + 6) : ((TREE_L + HAS_ROOT > 0) ? (TREE_L + HAS_ROOT) : 1);
 localparam LAW = VRAM_AW - LINE_SHIFT;
 localparam HW = 20 + RW + LAW + LINE_BYTES;	/* header bits used */
-localparam RFW = LINE_BITS + 10 + RW;
-localparam UW = 16 + RW;
+	localparam RFW = LINE_BITS + 10 + RW + 1;
+	localparam UW = 16 + RW + 1;
+	localparam AX_UW = UW + 1;
 localparam RC = HAS_ROOT != 0 ? ROOT_CLIENT : 0;
 localparam HAS_KEEP = ROOT_KEEP != 0 && HAS_ROOT != 0 ? 1 : 0;
-localparam HAS_DC = (HAS_PROT != 0 || HAS_KEEP != 0) && HAS_ROOT != 0 ? 1 : 0;
+	localparam HAS_DC = (HAS_PROT != 0 || HAS_PMEM != 0 || HAS_KEEP != 0) && HAS_ROOT != 0 ? 1 : 0;
 localparam [NCLIENT-1:0] KEEP_MASK = HAS_KEEP != 0 ?
 		{{(NCLIENT-1){1'b0}}, 1'b1} << RC : {NCLIENT{1'b0}};
 localparam HPW = HW + 7;
@@ -264,7 +277,7 @@ wire m_bready_raw;
 assign c_req_ready = c_req_ready_raw;
 assign m_bready = m_bready_raw;
 
-	/* Split flush fanout across independent replicated CP registers or LUT1 buffers */
+	/* Split flush fanout across independent replicated CP registers */
 wire flush_tree_raw, flush_asm_raw, flush_cnt_raw, flush_l2_raw, flush_prot;
 	generate
 		if (USE_FLUSH_REP) begin : g_frep
@@ -298,10 +311,12 @@ wire flush_l2   = flush_l2_raw;
 			.c_req_line(c_req_line), .c_req_be(c_req_be), .c_req_wdata(c_req_wdata),
 			.c_req_tag(c_req_tag),
 			.c_req_chk(HAS_PROT != 0 ? c_req_chk : {NCLIENT{1'b0}}),
-			.c_req_tbl(HAS_PROT != 0 ? c_req_tbl : {NCLIENT{1'b0}}),
+			.c_req_tbl((HAS_PROT != 0 || HAS_PMEM != 0) ? c_req_tbl : {NCLIENT{1'b0}}),
 			.c_req_slot(HAS_PROT != 0 ? c_req_slot : {6*NCLIENT{1'b0}}),
+			.c_req_nocache(c_req_nocache),
+			.c_req_prot(c_req_prot),
 			.c_rsp_valid(rsp_valid), .c_rsp_write(rsp_write), .c_rsp_tag(rsp_tag),
-			.c_rsp_rdata(rsp_rdata), .c_rsp_error(rsp_error),
+			.c_rsp_rdata(rsp_rdata), .c_rsp_error(rsp_error), .rsp_nocache(rsp_nocache),
 			.r_req_valid(t_req_valid), .r_req_ready(t_req_ready), .r_req_data(t_req_data),
 			.r_req_last(t_req_last),
 			.r_rsp_valid(t_rsp_valid), .r_rsp_ready(t_rsp_ready), .r_rsp_data(t_rsp_data),
@@ -322,12 +337,14 @@ wire flush_l2   = flush_l2_raw;
 			.c_req_line(c_req_line), .c_req_be(c_req_be), .c_req_wdata(c_req_wdata),
 			.c_req_tag(c_req_tag),
 			.c_req_chk(HAS_PROT != 0 ? c_req_chk : {NCLIENT{1'b0}}),
-			.c_req_tbl(HAS_PROT != 0 ? c_req_tbl : {NCLIENT{1'b0}}),
+			.c_req_tbl((HAS_PROT != 0 || HAS_PMEM != 0) ? c_req_tbl : {NCLIENT{1'b0}}),
 			.c_req_slot(HAS_PROT != 0 ? c_req_slot : {6*NCLIENT{1'b0}}),
 			.c_req_session(c_req_session),
 			.c_req_exec_type(c_req_exec_type),
+			.c_req_nocache(c_req_nocache),
+			.c_req_prot(c_req_prot),
 			.c_rsp_valid(rsp_valid), .c_rsp_write(rsp_write), .c_rsp_tag(rsp_tag),
-			.c_rsp_rdata(rsp_rdata), .c_rsp_error(rsp_error),
+			.c_rsp_rdata(rsp_rdata), .c_rsp_error(rsp_error), .rsp_nocache(rsp_nocache),
 			.r_req_valid(t_req_valid), .r_req_ready(t_req_ready), .r_req_data(t_req_data),
 			.r_req_last(t_req_last),
 			.r_rsp_valid(t_rsp_valid), .r_rsp_ready(t_rsp_ready), .r_rsp_data(t_rsp_data),
@@ -387,17 +404,17 @@ reg [RW-1:0] err_route;
 reg [7:0] err_tag;
 reg err_write;
 
-wire pg_valid, pg_ready, pg_write;
+	wire pg_valid, pg_ready, pg_write, pg_nc, pg_is_dc;
 wire [LA_W-1:0] pg_line;
 wire [LINE_BYTES-1:0] pg_be;
 wire [LINE_BITS-1:0] pg_wdata;
-wire [UW-1:0] pg_user;
-wire g_valid, g_ready, g_write;
+	wire [16+RW-1:0] pg_user;
+	wire g_valid, g_ready, g_write, g_nc;
 wire [LA_W-1:0] g_line;
 wire [LINE_BYTES-1:0] g_be;
 wire [LINE_BITS-1:0] g_wdata;
 wire [UW-1:0] g_user;
-wire bad, bad_prot, bad_mem, done, done_chk;
+	wire bad, bad_prot, bad_mem, bad_nofault, done, done_chk;
 wire [HPW-1:0] bad_head;
 wire [LA_W-1:0] bad_line;
 
@@ -407,11 +424,13 @@ wire l2_rsp_raw_write;
 wire [UW-1:0] l2_rsp_raw_user;
 wire [LINE_BITS-1:0] l2_rsp_raw_rdata;
 wire l2_rsp_raw_error;
+wire l2_rsp_raw_walk;
 wire l2_rsp_valid;
 wire l2_rsp_write;
 wire [UW-1:0] l2_rsp_user;
 wire [LINE_BITS-1:0] l2_rsp_rdata;
 wire l2_rsp_error;
+wire l2_rsp_walk_v;
 wire [LA_W-1:0] l2_rsp_line;	/* the response's line (AXI errors; 0 with HAS_L2) */
 wire [LA_W-1:0] ax_rsp_line;
 wire l2_idle;
@@ -426,15 +445,17 @@ assign l2_rsp_write = l2_rsp_raw_write;
 assign l2_rsp_user  = l2_rsp_raw_user;
 assign l2_rsp_rdata = l2_rsp_raw_rdata;
 assign l2_rsp_error = l2_rsp_raw_error;
+assign l2_rsp_walk_v = l2_rsp_raw_walk;
 assign l2_rsp_line = (HAS_L2 != 0) ? {LA_W{1'b0}} : ax_rsp_line;
 assign axi_pipe_idle = 1'b1;
 wire err_busy_w = err_v || bad_r;
 wire m_idle_fsm = m_idle;
 
 	atg_mc_prot #(
-		.HAS_PROT(HAS_PROT), .HAS_DC(HAS_DC), .NCLIENT(NCLIENT), .RMW_MASK(RMW_MASK),
+		.HAS_PROT(HAS_PROT), .HAS_PMEM(HAS_PMEM), .HAS_DC(HAS_DC), .NCLIENT(NCLIENT), .RMW_MASK(RMW_MASK),
 		.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT), .VRAM_AW(VRAM_AW),
-		.VRAM_BASE(VRAM_BASE), .RW(RW), .PLB(PROT_PLB), .PLB_W(PROT_PLB_W),
+		.VRAM_BASE(VRAM_BASE), .LOCAL_BASE(LOCAL_BASE), .LOCAL_BYTES(LOCAL_BYTES),
+		.RW(RW), .PLB(PROT_PLB), .PLB_W(PROT_PLB_W),
 		.NGRANT(PROT_GRANTS), .GIDX_W(PROT_GIDX_W), .ROOT_KEEP(HAS_KEEP)
 	) grant (
 		.clk(clk), .rst_n(rst_n), .flush(flush_prot),
@@ -443,13 +464,16 @@ wire m_idle_fsm = m_idle;
 		.d_valid(d_full), .d_head(d_head), .d_data(d_data), .d_ap(d_ap), .d_take(d_take),
 		.aperture_base(aperture_base), .aperture_limit(aperture_limit),
 		.g_valid(pg_valid), .g_ready(pg_ready), .g_write(pg_write), .g_line(pg_line), .g_be(pg_be),
-		.g_wdata(pg_wdata), .g_user(pg_user),
+		.g_wdata(pg_wdata), .g_user(pg_user), .g_nc(pg_nc), .g_is_dc(pg_is_dc),
 		.err_busy(err_busy_w), .bad(bad), .bad_head(bad_head), .bad_line(bad_line),
-		.bad_prot(bad_prot), .bad_mem(bad_mem), .done(done), .done_chk(done_chk),
-		.w_valid(l2_rsp_valid && l2_walk), .w_error(l2_rsp_error), .w_rdata(l2_rsp_rdata),
+		.bad_prot(bad_prot), .bad_mem(bad_mem), .bad_nofault(bad_nofault), .done(done), .done_chk(done_chk),
+		.w_valid(l2_rsp_walk_v), .w_error(l2_rsp_error), .w_rdata(l2_rsp_rdata),
 		.tbase(prot_tbase), .inv_valid(prot_inv_valid), .inv_g(prot_inv_g),
 		.inv_n(prot_inv_n), .inv_pending(prot_inv_pending),
-		.gw_valid(prot_gw_valid), .gw_idx(prot_gw_idx), .gw_data(prot_gw_data)
+		.gw_valid(prot_gw_valid), .gw_idx(prot_gw_idx), .gw_data(prot_gw_data),
+		.dc_prot_allow(dc_prot_allow), .disp_prot_chk_valid(disp_prot_chk_valid),
+		.disp_prot_chk_pa(disp_prot_chk_pa), .disp_prot_chk_ready(disp_prot_chk_ready),
+		.disp_prot_chk_hit(disp_prot_chk_hit)
 	);
 
 	/* Hardware MMU walker read-only bypass mux into L2/AXI */
@@ -459,7 +483,7 @@ reg mmu_walk_busy_r;
 reg [LINE_SHIFT-4:0] mmu_walk_off_r;
 wire mmu_walk_busy_c = (HAS_MMU_WALK != 0) ? mmu_walk_busy_r : 1'b0;
 wire mmu_walk_sel = (HAS_MMU_WALK != 0) && mmu_walk_req_valid && !mmu_walk_busy_c;
-wire [UW-1:0] mmu_walk_user = { {(RW){1'b0}}, MMU_WALK_KEY, 8'd0 } | ( {{(UW-1){1'b0}}, 1'b1} << 16 );
+	wire [UW-1:0] mmu_walk_user = { 1'b0, {(RW){1'b0}}, MMU_WALK_KEY, 8'd0 } | ( {{(UW-1){1'b0}}, 1'b1} << 16 );
 assign mmu_walk_req_ready = (HAS_MMU_WALK != 0) && !mmu_walk_busy_c && g_ready;
 
 	always @(posedge clk or negedge rst_n) begin
@@ -495,10 +519,11 @@ assign g_write = mmu_walk_sel ? 1'b0 : pg_write;
 assign g_line  = mmu_walk_sel ? mmu_walk_req_addr[ADDR_W-1:LINE_SHIFT] : pg_line;
 assign g_be    = mmu_walk_sel ? MMU_ZERO_BE : pg_be;
 assign g_wdata = mmu_walk_sel ? MMU_ZERO_LINE : pg_wdata;
-assign g_user  = mmu_walk_sel ? mmu_walk_user : pg_user;
+	assign g_nc    = mmu_walk_sel ? 1'b0 : pg_nc;
+	assign g_user  = mmu_walk_sel ? mmu_walk_user : {pg_nc, pg_user};
 
 	generate
-		if (HAS_PROT == 0 && HAS_DC == 0 && HAS_MMU_WALK == 0) begin : g_fast_atake
+		if (HAS_PROT == 0 && HAS_PMEM == 0 && HAS_DC == 0 && HAS_MMU_WALK == 0) begin : g_fast_atake
 			LUT5 #(.INIT(32'h44444404)) u_atake (
 				.I0(err_v), .I1(a_full), .I2(a_ap), .I3(a_head[2]), .I4(g_ready),
 				.O(a_take)
@@ -524,7 +549,8 @@ wire [RW-1:0] rsp_route = m_out ? l2_rsp_user[16 +: RW] : err_route;
 wire rsp_dc = HAS_DC != 0 && !rsp_route[0];
 `ifdef MUT_PROT_DATA
 wire [LINE_BITS-1:0] rsp_line = l2_rsp_rdata;
-wire [RFW-1:0] rsp_flit = {rsp_line, rsp_route, m_out ? l2_rsp_user[7:0] : err_tag,
+	wire [RFW-1:0] rsp_flit = {m_out ? l2_rsp_user[16+RW] : 1'b0, rsp_line, rsp_route,
+		m_out ? l2_rsp_user[7:0] : err_tag,
 		m_out ? l2_rsp_error : 1'b1, m_out ? l2_rsp_write : err_write};
 `else
 localparam RSP_NSLICE = LINE_BITS / 16;
@@ -539,7 +565,8 @@ wire [LINE_BITS-1:0] rsp_line;
 	endgenerate
 	assign m_out_b[RSP_NSLICE] = m_out;
 wire [RW-1:0] rsp_route_b = m_out_b[RSP_NSLICE] ? l2_rsp_user[16 +: RW] : err_route;
-wire [RFW-1:0] rsp_flit = {rsp_line, rsp_route_b, m_out_b[RSP_NSLICE] ? l2_rsp_user[7:0] : err_tag,
+	wire [RFW-1:0] rsp_flit = {m_out_b[RSP_NSLICE] ? l2_rsp_user[16+RW] : 1'b0, rsp_line, rsp_route_b,
+		m_out_b[RSP_NSLICE] ? l2_rsp_user[7:0] : err_tag,
 		m_out_b[RSP_NSLICE] ? l2_rsp_error : 1'b1, m_out_b[RSP_NSLICE] ? l2_rsp_write : err_write};
 `endif
 
@@ -555,9 +582,10 @@ wire pend_zero;
 	 * ROOT_KEEP: the root client's grants (route bit 0 = 0, not a walk),
 	 * responses and refusals, left out of axi_idle.
 	 */
-wire g_keep = HAS_KEEP != 0 && g_user[15:8] != 8'hFF && !(HAS_MMU_WALK != 0 && g_user[15:8] == MMU_WALK_KEY) && !g_user[16];
-wire pg_keep = HAS_KEEP != 0 && pg_user[15:8] != 8'hFF && !pg_user[16];
-wire l2_keep = HAS_KEEP != 0 && !l2_walk && !l2_mmu_walk && !l2_rsp_user[16];
+	wire l2_dc_walk = HAS_KEEP != 0 && l2_walk && l2_rsp_user[0];
+	wire g_keep = (HAS_KEEP != 0) && !mmu_walk_sel && pg_is_dc;
+	wire pg_keep = (HAS_KEEP != 0) && pg_is_dc;
+	wire l2_keep = (HAS_KEEP != 0 && !l2_walk && !l2_mmu_walk && !l2_rsp_user[16]) || l2_dc_walk;
 wire bad_keep = HAS_KEEP != 0 && !bad_head[20];
 wire err_keep = HAS_KEEP != 0 && !err_route[0];
 wire ax_zero;
@@ -573,7 +601,7 @@ wire ax_zero;
 wire err_any_active = (HAS_KEEP != 0) ?
 		((err_v && !err_keep) || (bad_r && !bad_keep_r)) :
 		(err_v || bad_r);
-assign axi_idle = (HAS_KEEP != 0 ? ax_zero : (m_idle_fsm && l2_idle)) &&
+assign axi_idle = (HAS_KEEP != 0 ? (ax_zero && l2_idle) : (m_idle_fsm && l2_idle)) &&
 		!err_any_active && !a_full && axi_pipe_idle && t_rsp_idle && pend_zero;
 
 	/*
@@ -589,7 +617,8 @@ wire axe_hit = l2_rsp_valid && l2_rsp_error && !l2_walk && !l2_mmu_walk && !axe_
 reg axe_v, axe_write;
 reg [7:0] axe_client, axe_tag;
 reg [LA_W-1:0] axe_line;
-wire axe_go = axe_v && !bad_r;
+	reg bad_nofault_r;
+	wire axe_go = axe_v && !(bad_r && !bad_nofault_r);
 wire axe_ld = axe_hit && (!axe_v || axe_go);
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n)
@@ -622,6 +651,7 @@ reg bad_prot_r, bad_mem_r;
 			bad_line_r <= {LA_W{1'b0}};
 			bad_prot_r <= 1'b0;
 			bad_mem_r <= 1'b0;
+			bad_nofault_r <= 1'b0;
 		end else begin
 			bad_r  <= bad && (!flush_cnt || bad_keep);
 			bad_keep_r <= bad_keep;
@@ -630,6 +660,7 @@ reg bad_prot_r, bad_mem_r;
 			bad_line_r <= bad_line;
 			bad_prot_r <= bad_prot;
 			bad_mem_r <= bad_mem;
+			bad_nofault_r <= bad_nofault;
 		end
 	end
 
@@ -648,6 +679,7 @@ wire [3:0] err_load_b;
 			fault <= 1'b0;
 			if (err_load_raw) begin
 				err_v <= 1'b1;
+				if (!bad_nofault_r || axe_go)
 				fault <= 1'b1;
 			end else begin
 				if (axe_go)
@@ -675,7 +707,7 @@ wire [3:0] err_load_b;
 				err_tag <= bad_head_r[11:4];
 				err_write <= bad_head_r[1];
 			end
-			if (err_load_b[1]) begin
+			if (err_load_b[1] && !bad_nofault_r) begin
 				fault_client <= bad_head_r[19:12];
 				fault_write <= bad_head_r[1];
 				fault_prot <= bad_prot_r;
@@ -690,12 +722,12 @@ wire [3:0] err_load_b;
 				fault_mem <= 1'b0;
 				fault_tag <= axe_tag;
 			end
-			if (err_load_b[2]) begin
+			if (err_load_b[2] && !bad_nofault_r) begin
 				fault_addr[15:0] <= {bad_line_r[15-LINE_SHIFT:0], {LINE_SHIFT{1'b0}}};
 			end else if (axe_go) begin
 				fault_addr[15:0] <= {axe_line[15-LINE_SHIFT:0], {LINE_SHIFT{1'b0}}};
 			end
-			if (err_load_b[3]) begin
+			if (err_load_b[3] && !bad_nofault_r) begin
 				fault_addr[ADDR_W-1:16] <= bad_line_r[LA_W-1:16-LINE_SHIFT];
 			end else if (axe_go) begin
 				fault_addr[ADDR_W-1:16] <= axe_line[LA_W-1:16-LINE_SHIFT];
@@ -705,33 +737,37 @@ wire [3:0] err_load_b;
 
 	/* The destination: local (ID 0) or host (ID 1). */
 wire [ADDR_W:0] g_addr = {1'b0, g_line, {LINE_SHIFT{1'b0}}};
+/* verilator lint_off UNSIGNED */
 wire g_host = HAS_LOCAL != 0 && !(g_addr >= {1'b0, LOCAL_BASE} && g_addr < LOCAL_END);
+/* verilator lint_on UNSIGNED */
 
 	/* Downstream AXI request/response wires */
 wire axi_req_valid, axi_req_ready, axi_req_write, axi_req_id;
 wire [LA_W-1:0] axi_req_line;
 wire [LINE_BYTES-1:0] axi_req_be;
 wire [LINE_BITS-1:0] axi_req_wdata;
-wire [UW-1:0] axi_req_user;
+	wire [AX_UW-1:0] axi_req_user;
 wire [7:0] axi_req_key;
 
 wire ax_rsp_valid, ax_rsp_write, ax_rsp_error;
-wire [UW-1:0] ax_rsp_user;
+	wire [AX_UW-1:0] ax_rsp_user;
 wire [LINE_BITS-1:0] ax_rsp_rdata;
 
 	generate
 	if (HAS_L2 != 0) begin : g_l2
-	wire s_high = HAS_DC != 0 && !g_user[16];
+		/* DC bypasses atg_mc_l2 completely so active scanout never stalls l2_idle or drops on flush */
+		wire s_high = (HAS_DC != 0) && !mmu_walk_sel && pg_is_dc;
+		wire g_l2_nc = g_host || g_nc || s_high;
 	wire l2_ctrl_inv_done;
 	wire [3:0] l2_fsm;
 
 	localparam SKID_W = 1 + LA_W + LINE_BYTES + LINE_BITS + UW + 3;
-	wire l2_s_req_valid, l2_s_req_ready;
+		wire l2_s_in_ready, l2_s_req_valid, l2_s_req_ready;
 	wire [SKID_W-1:0] l2_s_req_data;
-	wire [SKID_W-1:0] l2_s_in_vec = {g_write, g_line, g_be, g_wdata, g_user, g_host, g_host, s_high};
-		atg_mc_skid #(.WIDTH(SKID_W)) u_l2_skid (
+		wire [SKID_W-1:0] l2_s_in_vec = {g_write, g_line, g_be, g_wdata, g_user, g_host, g_l2_nc, 1'b0};
+		atg_mc_skid #(.WIDTH(SKID_W), .RST_DATA(0)) u_l2_skid (
 			.clk(clk), .rst_n(rst_n), .flush(flush_l2),
-			.in_valid(g_valid), .in_ready(g_ready), .in_ready_b(), .in_ready_c(),
+			.in_valid(g_valid && !s_high), .in_ready(l2_s_in_ready), .in_ready_b(), .in_ready_c(),
 			.in_data(l2_s_in_vec),
 			.out_valid(l2_s_req_valid), .out_valid_b(), .out_ready(l2_s_req_ready),
 			.out_data(l2_s_req_data)
@@ -746,7 +782,62 @@ wire [LINE_BITS-1:0] ax_rsp_rdata;
 	wire l2_req_nc = l2_s_req_data[1];
 	wire l2_req_high = l2_s_req_data[0];
 
-	localparam M_SKID_W = 1 + LA_W + LINE_BYTES + LINE_BITS + UW + 1 + 8;
+		/* Dedicated DC bypass skid (immune to flush when HAS_KEEP != 0) */
+		localparam DC_SKID_W = 1 + LA_W + LINE_BYTES + LINE_BITS + UW + 1;
+		wire dc_byp_in_ready, dc_byp_out_valid, dc_byp_out_ready;
+		wire [DC_SKID_W-1:0] dc_byp_out_data;
+		wire [DC_SKID_W-1:0] dc_byp_in_vec = {g_write, g_line, g_be, g_wdata, g_user, g_host};
+		atg_mc_skid #(.WIDTH(DC_SKID_W), .RST_DATA(0)) u_dc_byp_skid (
+			.clk(clk), .rst_n(rst_n), .flush(flush_l2 && HAS_KEEP == 0),
+			.in_valid(g_valid && s_high), .in_ready(dc_byp_in_ready), .in_ready_b(), .in_ready_c(),
+			.in_data(dc_byp_in_vec),
+			.out_valid(dc_byp_out_valid), .out_valid_b(), .out_ready(dc_byp_out_ready),
+			.out_data(dc_byp_out_data)
+);
+		assign g_ready = s_high ? dc_byp_in_ready : l2_s_in_ready;
+
+		wire dc_req_write = dc_byp_out_data[DC_SKID_W-1];
+		wire [LA_W-1:0] dc_req_line = dc_byp_out_data[DC_SKID_W-2 -: LA_W];
+		wire [LINE_BYTES-1:0] dc_req_be = dc_byp_out_data[DC_SKID_W-2-LA_W -: LINE_BYTES];
+		wire [LINE_BITS-1:0] dc_req_wdata = dc_byp_out_data[UW+1 +: LINE_BITS];
+		wire [UW-1:0] dc_req_user = dc_byp_out_data[1 +: UW];
+		wire dc_req_id = dc_byp_out_data[0];
+
+		/* Lossless DC bypass response FIFO (sized 2^(OUTSTANDING_LOG2+1) with credit bound) */
+		localparam DC_RFIFO_LOG2 = OUTSTANDING_LOG2 + 1;
+		localparam DC_RFIFO_W = 1 + 1 + UW + LINE_BITS;
+		wire ax_rsp_is_dc = ax_rsp_user[UW];
+		wire l2_s_rsp_valid, l2_s_rsp_write, l2_s_rsp_error;
+		wire [UW-1:0] l2_s_rsp_user;
+		wire [LINE_BITS-1:0] l2_s_rsp_rdata;
+
+		wire dc_rf_in_rdy_unused, dc_rf_out_v;
+		wire [DC_RFIFO_W-1:0] dc_rf_out_d;
+		wire [DC_RFIFO_LOG2:0] dc_rf_cnt_unused;
+		wire dc_rf_pop = dc_rf_out_v && !l2_s_rsp_valid;
+
+		am_fifo #(.W(DC_RFIFO_W), .DEPTH_LOG2(DC_RFIFO_LOG2)) u_dc_rsp_fifo (
+			.clk(clk), .rst_n(rst_n),
+			.in_valid(ax_rsp_valid && ax_rsp_is_dc), .in_ready(dc_rf_in_rdy_unused),
+			.in_data({ax_rsp_write, ax_rsp_error, ax_rsp_user[UW-1:0], ax_rsp_rdata}),
+			.out_valid(dc_rf_out_v), .out_ready(dc_rf_pop), .out_data(dc_rf_out_d),
+			.count(dc_rf_cnt_unused)
+		);
+
+		reg [DC_RFIFO_LOG2:0] dc_out_cnt;
+		wire dc_out_full = dc_out_cnt[DC_RFIFO_LOG2];
+		wire dc_byp_go = dc_byp_out_valid && !dc_out_full;
+		wire dc_byp_fire = dc_byp_go && dc_byp_out_ready;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
+				dc_out_cnt <= {(DC_RFIFO_LOG2+1){1'b0}};
+			else if (dc_byp_fire && !dc_rf_pop)
+				dc_out_cnt <= dc_out_cnt + {{DC_RFIFO_LOG2{1'b0}}, 1'b1};
+			else if (!dc_byp_fire && dc_rf_pop)
+				dc_out_cnt <= dc_out_cnt - {{DC_RFIFO_LOG2{1'b0}}, 1'b1};
+	end
+
+		localparam M_SKID_W = 1 + LA_W + LINE_BYTES + LINE_BITS + AX_UW + 1 + 8;
 	wire l2_m_req_valid, l2_m_req_ready, l2_m_req_write;
 	wire [LA_W-1:0] l2_m_req_line;
 	wire [LINE_BYTES-1:0] l2_m_req_be;
@@ -766,12 +857,12 @@ wire [LINE_BITS-1:0] ax_rsp_rdata;
 			.s_req_line(l2_req_line), .s_req_be(l2_req_be), .s_req_wdata(l2_req_wdata),
 			.s_req_user(l2_req_user), .s_req_id(l2_req_id), .s_req_nc(l2_req_nc),
 			.s_req_high(l2_req_high),
-			.s_rsp_valid(l2_rsp_raw_valid), .s_rsp_write(l2_rsp_raw_write), .s_rsp_user(l2_rsp_raw_user),
-			.s_rsp_rdata(l2_rsp_raw_rdata), .s_rsp_error(l2_rsp_raw_error),
+			.s_rsp_valid(l2_s_rsp_valid), .s_rsp_write(l2_s_rsp_write), .s_rsp_user(l2_s_rsp_user),
+			.s_rsp_rdata(l2_s_rsp_rdata), .s_rsp_error(l2_s_rsp_error),
 			.m_req_valid(l2_m_req_valid), .m_req_ready(l2_m_req_ready), .m_req_write(l2_m_req_write),
 			.m_req_line(l2_m_req_line), .m_req_be(l2_m_req_be), .m_req_wdata(l2_m_req_wdata),
 			.m_req_user(l2_m_req_user), .m_req_id(l2_m_req_id), .m_req_key(l2_m_req_key),
-			.m_rsp_valid(ax_rsp_valid), .m_rsp_write(ax_rsp_write), .m_rsp_user(ax_rsp_user),
+			.m_rsp_valid(ax_rsp_valid && !ax_rsp_is_dc), .m_rsp_write(ax_rsp_write), .m_rsp_user(ax_rsp_user[UW-1:0]),
 			.m_rsp_rdata(ax_rsp_rdata), .m_rsp_error(ax_rsp_error),
 			.ctrl_inv_valid(l2_flush), .ctrl_inv_clean(1'b1), .ctrl_inv_range(1'b0),
 			.ctrl_inv_base({LA_W{1'b0}}), .ctrl_inv_limit({LA_W{1'b0}}),
@@ -779,28 +870,71 @@ wire [LINE_BITS-1:0] ax_rsp_rdata;
 			.idle(l2_idle_raw), .fsm(l2_fsm)
 		);
 
-	wire [M_SKID_W-1:0] l2_m_in_vec = {l2_m_req_write, l2_m_req_line, l2_m_req_be, l2_m_req_wdata, l2_m_req_user, l2_m_req_id, l2_m_req_key};
-	wire l2_m_out_vb;
-		atg_mc_skid #(.WIDTH(M_SKID_W)) u_l2_m_skid (
+		wire [M_SKID_W-1:0] l2_m_in_vec = {l2_m_req_write, l2_m_req_line, l2_m_req_be, l2_m_req_wdata,
+			{1'b0, l2_m_req_user}, l2_m_req_id, l2_m_req_key};
+		wire [M_SKID_W-1:0] dc_m_in_vec = {dc_req_write, dc_req_line, dc_req_be, dc_req_wdata,
+			{1'b1, dc_req_user}, dc_req_id, dc_req_user[15:8]};
+		wire l2_m_skid_in_ready, l2_m_out_vb;
+		assign dc_byp_out_ready = !dc_out_full && l2_m_skid_in_ready;
+		assign l2_m_req_ready   = !dc_byp_go && l2_m_skid_in_ready;
+
+		atg_mc_skid #(.WIDTH(M_SKID_W), .RST_DATA(0)) u_l2_m_skid (
 			.clk(clk), .rst_n(rst_n), .flush(1'b0),
-			.in_valid(l2_m_req_valid), .in_ready(l2_m_req_ready), .in_ready_b(), .in_ready_c(),
-			.in_data(l2_m_in_vec),
+			.in_valid(dc_byp_go || l2_m_req_valid), .in_ready(l2_m_skid_in_ready), .in_ready_b(), .in_ready_c(),
+			.in_data(dc_byp_go ? dc_m_in_vec : l2_m_in_vec),
 			.out_valid(axi_req_valid), .out_valid_b(l2_m_out_vb), .out_ready(axi_req_ready),
 			.out_data(l2_m_req_data)
 		);
 	assign axi_req_write = l2_m_req_data[M_SKID_W-1];
 	assign axi_req_line = l2_m_req_data[M_SKID_W-2 -: LA_W];
 	assign axi_req_be = l2_m_req_data[M_SKID_W-2-LA_W -: LINE_BYTES];
-	assign axi_req_wdata = l2_m_req_data[UW+9 +: LINE_BITS];
-	assign axi_req_user = l2_m_req_data[9 +: UW];
+		assign axi_req_wdata = l2_m_req_data[AX_UW+9 +: LINE_BITS];
+		assign axi_req_user = l2_m_req_data[9 +: AX_UW];
 	assign axi_req_id = l2_m_req_data[8];
 	assign axi_req_key = l2_m_req_data[7:0];
-	assign l2_idle = l2_idle_raw && !l2_m_out_vb;
+		/* Registered L2 + DC bypass response merge (breaks u_dc_rsp_fifo RAMD32 -> grant/atg_mc_prot path) */
+		reg l2_rsp_reg_valid, l2_rsp_reg_write, l2_rsp_reg_error, l2_rsp_reg_is_dc, l2_rsp_reg_walk;
+		reg [UW-1:0] l2_rsp_reg_user;
+		(* extract_reset = "no" *) reg [LINE_BITS-1:0] l2_rsp_reg_rdata;
+		wire l2_rsp_comb_v = l2_s_rsp_valid || dc_rf_out_v;
+		wire [UW-1:0] l2_rsp_comb_user = l2_s_rsp_valid ? l2_s_rsp_user : dc_rf_out_d[LINE_BITS +: UW];
+		always @(posedge clk or negedge rst_n) begin
+			if (!rst_n) begin
+				l2_rsp_reg_valid <= 1'b0;
+				l2_rsp_reg_write <= 1'b0;
+				l2_rsp_reg_error <= 1'b0;
+				l2_rsp_reg_is_dc <= 1'b0;
+				l2_rsp_reg_walk  <= 1'b0;
+				l2_rsp_reg_user  <= {UW{1'b0}};
+			end else begin
+				l2_rsp_reg_valid <= l2_rsp_comb_v;
+				l2_rsp_reg_write <= l2_s_rsp_valid ? l2_s_rsp_write : dc_rf_out_d[DC_RFIFO_W-1];
+				l2_rsp_reg_error <= l2_s_rsp_valid ? l2_s_rsp_error : dc_rf_out_d[DC_RFIFO_W-2];
+				l2_rsp_reg_is_dc <= !l2_s_rsp_valid;
+				l2_rsp_reg_walk  <= l2_rsp_comb_v && (l2_rsp_comb_user[15:8] == 8'hFF);
+				l2_rsp_reg_user  <= l2_rsp_comb_user;
+			end
+		end
+		always @(posedge clk) begin
+			if (l2_rsp_comb_v)
+				l2_rsp_reg_rdata <= l2_s_rsp_valid ? l2_s_rsp_rdata : dc_rf_out_d[LINE_BITS-1:0];
+		end
+		assign l2_rsp_raw_valid = l2_rsp_reg_valid;
+		assign l2_rsp_raw_write = l2_rsp_reg_write;
+		assign l2_rsp_raw_error = l2_rsp_reg_error;
+		assign l2_rsp_raw_user  = l2_rsp_reg_user;
+		assign l2_rsp_raw_rdata = l2_rsp_reg_rdata;
+		assign l2_rsp_raw_walk  = l2_rsp_reg_walk;
+
+		wire l2_m_non_dc = l2_m_out_vb && !axi_req_user[UW];
+		assign l2_idle = l2_idle_raw && !l2_s_req_valid && !l2_m_non_dc &&
+			!(l2_rsp_reg_valid && (HAS_KEEP != 0 ? !l2_rsp_reg_is_dc : 1'b1)) &&
+			(HAS_KEEP != 0 ? 1'b1 : (!dc_byp_out_valid && !dc_rf_out_v));
 	assign l2_flush_done = l2_ctrl_inv_done;
-	wire unused_l2 = &{1'b0, l2_fsm};
+		wire unused_l2 = &{1'b0, l2_fsm, dc_rf_in_rdy_unused, dc_rf_cnt_unused};
 	end else begin : g_no_l2
-	localparam integer NL2_SKID_W = 1 + LA_W + LINE_BYTES + LINE_BITS + UW + 1 + 8;
-	wire [NL2_SKID_W-1:0] nl2_in_vec = {g_write, g_line, g_be, g_wdata, g_user, g_host, g_user[15:8]};
+	localparam integer NL2_SKID_W = 1 + LA_W + LINE_BYTES + LINE_BITS + AX_UW + 1 + 8;
+	wire [NL2_SKID_W-1:0] nl2_in_vec = {g_write, g_line, g_be, g_wdata, {g_keep, g_user}, g_host, g_user[15:8]};
 	wire [NL2_SKID_W-1:0] nl2_out_vec;
 		am_skid #(.W(NL2_SKID_W), .RST_DATA(0)) u_nol2_skid (
 			.clk(clk), .rst_n(rst_n),
@@ -808,14 +942,16 @@ wire [LINE_BITS-1:0] ax_rsp_rdata;
 			.out_valid(axi_req_valid), .out_ready(axi_req_ready), .out_data(nl2_out_vec)
 		);
 	assign {axi_req_write, axi_req_line, axi_req_be, axi_req_wdata, axi_req_user, axi_req_id, axi_req_key} = nl2_out_vec;
-	assign l2_idle = !axi_req_valid;
+	assign l2_idle = !(axi_req_valid && !axi_req_user[UW]);
 
 	assign l2_rsp_raw_valid = ax_rsp_valid;
 	assign l2_rsp_raw_write = ax_rsp_write;
-	assign l2_rsp_raw_user = ax_rsp_user;
+		assign l2_rsp_raw_user = ax_rsp_user[UW-1:0];
 	assign l2_rsp_raw_rdata = ax_rsp_rdata;
 	assign l2_rsp_raw_error = ax_rsp_error;
+	assign l2_rsp_raw_walk  = ax_rsp_valid && (ax_rsp_user[15:8] == 8'hFF);
 	assign l2_flush_done = 1'b1;
+		wire unused_nol2_dc = &{1'b0, ax_rsp_user[UW], g_nc};
 	end
 	endgenerate
 
@@ -848,7 +984,7 @@ wire ax_b_id = AX_NID > 1 ? m_bid : 1'b0;
 wire ax_r_id = AX_NID > 1 ? m_rid : 1'b0;
 
 wire [AX_NID-1:0] ax_wq_rdy, ax_wq_has, ax_wq_any, ax_rq_rdy, ax_rq_has, ax_rq_any;
-wire [AX_NID*UW-1:0] ax_wq_user, ax_rq_user;
+	wire [AX_NID*AX_UW-1:0] ax_wq_user, ax_rq_user;
 wire [AX_NID*LA_W-1:0] ax_wq_line, ax_rq_line;
 
 reg ax_w_busy;
@@ -1045,7 +1181,7 @@ wire [AX_SKS-1:0] ar_lo_b, ar_ls_b, ar_ss_b;
 	endgenerate
 
 reg ax_rsp_valid_r, ax_rsp_write_r, ax_rsp_error_r;
-reg [UW-1:0] ax_rsp_user_r;
+	reg [AX_UW-1:0] ax_rsp_user_r;
 reg [LINE_BITS-1:0] ax_rsp_rdata_r;
 assign ax_rsp_valid = ax_rsp_valid_r;
 assign ax_rsp_write = ax_rsp_write_r;
@@ -1086,7 +1222,7 @@ wire [AX_NID-1:0] ax_r_errs;
 		localparam GID = g_id[0];
 
 			/* WQ FIFO (register-based, buffered per-entry enables -> fanout <= 16) */
-			(* ram_style = "registers" *) reg [UW-1:0] wq_mem [0:AX_D-1];
+			(* ram_style = "registers" *) reg [AX_UW-1:0] wq_mem [0:AX_D-1];
 			(* ram_style = "registers" *) reg [LA_W-1:0] wq_line_mem [0:AX_D-1];
 		reg [AX_D*8-1:0] wq_keys;
 		reg [AX_D-1:0] wq_full;
@@ -1104,7 +1240,7 @@ wire [AX_NID-1:0] ax_r_errs;
 			for (g_fe = 0; g_fe < AX_O; g_fe = g_fe + 1) begin : g_wq_rpb
 				assign wq_rp_b[g_fe] = wq_rp[g_fe];
 			end
-		assign ax_wq_user[g_id*UW +: UW] = wq_mem[wq_rp_b];
+			assign ax_wq_user[g_id*AX_UW +: AX_UW] = wq_mem[wq_rp_b];
 		assign ax_wq_line[g_id*LA_W +: LA_W] = wq_line_mem[wq_rp_b];
 		wire [AX_D-1:0] wq_entry_match;
 			for (g_fe = 0; g_fe < AX_D; g_fe = g_fe + 1) begin : g_wq_m
@@ -1168,7 +1304,7 @@ wire [AX_NID-1:0] ax_r_errs;
 				always @(posedge clk) begin
 					if (wq_we_k) begin
 						wq_keys[g_fe*8 +: 8] <= axi_req_key;
-						wq_mem[g_fe][UW-1:16] <= axi_req_user[UW-1:16];
+						wq_mem[g_fe][AX_UW-1:16] <= axi_req_user[AX_UW-1:16];
 					end
 					if (wq_we_m) begin
 						wq_mem[g_fe][15:0] <= axi_req_user[15:0];
@@ -1178,7 +1314,7 @@ wire [AX_NID-1:0] ax_r_errs;
 			end
 
 			/* RQ FIFO (register-based, buffered per-entry enables -> fanout <= 16) */
-			(* ram_style = "registers" *) reg [UW-1:0] rq_mem [0:AX_D-1];
+			(* ram_style = "registers" *) reg [AX_UW-1:0] rq_mem [0:AX_D-1];
 			(* ram_style = "registers" *) reg [LA_W-1:0] rq_line_mem [0:AX_D-1];
 		reg [AX_D*8-1:0] rq_keys;
 		reg [AX_D-1:0] rq_full;
@@ -1196,7 +1332,7 @@ wire [AX_NID-1:0] ax_r_errs;
 			for (g_fe = 0; g_fe < AX_O; g_fe = g_fe + 1) begin : g_rq_rpb
 				assign rq_rp_b[g_fe] = rq_rp[g_fe];
 			end
-		assign ax_rq_user[g_id*UW +: UW] = rq_mem[rq_rp_b];
+			assign ax_rq_user[g_id*AX_UW +: AX_UW] = rq_mem[rq_rp_b];
 		assign ax_rq_line[g_id*LA_W +: LA_W] = rq_line_mem[rq_rp_b];
 		wire [AX_D-1:0] rq_entry_match;
 			for (g_fe = 0; g_fe < AX_D; g_fe = g_fe + 1) begin : g_rq_m
@@ -1260,7 +1396,7 @@ wire [AX_NID-1:0] ax_r_errs;
 				always @(posedge clk) begin
 					if (rq_we_k) begin
 						rq_keys[g_fe*8 +: 8] <= axi_req_key;
-						rq_mem[g_fe][UW-1:16] <= axi_req_user[UW-1:16];
+						rq_mem[g_fe][AX_UW-1:16] <= axi_req_user[AX_UW-1:16];
 					end
 					if (rq_we_m) begin
 						rq_mem[g_fe][15:0] <= axi_req_user[15:0];
@@ -1404,12 +1540,12 @@ wire [LINE_BITS-1:0] r_line_sel = ax_r_lines[ax_r_id*LINE_BITS +: LINE_BITS];
 		if (mc_rst_sync) begin
 			ax_rsp_valid_r <= 1'b0;
 			ax_rsp_write_r <= 1'b0;
-			ax_rsp_user_r <= {UW{1'b0}};
+			ax_rsp_user_r <= {AX_UW{1'b0}};
 			ax_rsp_error_r <= 1'b0;
 		end else begin
 			ax_rsp_valid_r <= ax_r_done || ax_b_fire;
 			ax_rsp_write_r <= !ax_r_done;
-			ax_rsp_user_r <= ax_r_done_u ? ax_rq_user[ax_r_id*UW +: UW] : ax_wq_user[ax_b_id*UW +: UW];
+			ax_rsp_user_r <= ax_r_done_u ? ax_rq_user[ax_r_id*AX_UW +: AX_UW] : ax_wq_user[ax_b_id*AX_UW +: AX_UW];
 			ax_rsp_error_r <= ax_r_done ? (ax_r_errs[ax_r_id] | m_rresp[1]) : m_bresp[1];
 		end
 	end
@@ -1420,6 +1556,7 @@ assign ax_rsp_line = ax_rsp_line_r;
 wire unused_ax_ok = &{1'b0, unused_ax_wb_co, m_bresp[0], m_rresp[0]};
 
 assign l2_idle_out = l2_idle;
+	assign mc_bus_stall = (m_awvalid && !m_awready) || (m_wvalid && !m_wready) || (m_arvalid && !m_arready);
 assign fsm = {!(m_idle_fsm && l2_idle), !axi_idle, !chk_idle, !unit_idle};
 wire unused_ok = &{1'b0, bad_head, s_req_valid, mmu_walk_req_addr[2:0]};
 endmodule

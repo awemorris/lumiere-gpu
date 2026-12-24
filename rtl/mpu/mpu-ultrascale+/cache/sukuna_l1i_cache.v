@@ -306,24 +306,19 @@ module sukuna_l1i_cache #(
         end
       end
 
-      // Tag Array in Block RAM (1 RAMB18E1 per way, ren_i = 1'b1 prevents Single-Port address muxing!)
-      sk_ram_bram #(
-        .DATA_WIDTH     (TAG_WIDTH),
-        .ADDR_WIDTH     (INDEX_BITS),
-        .DEPTH          (SETS),
-        .PIPELINE_STAGES(1),
-        .BYTE_WRITE_EN  (0),
-        .COLLISION_FWD  (0)
+      // Tag Array in Block RAM (1 RAMB18E2 per way, re = 1'b1 prevents Single-Port address muxing!)
+      am_bram_sdp #(
+        .W        (TAG_WIDTH),
+        .ADDR_W   (INDEX_BITS),
+        .INIT_ZERO(1)
       ) u_tag_ram (
-        .clk_i  (clk_i),
-        .rst_ni (rst_ni),
-        .wen_i  (way_ref_vld),
-        .wstrb_i(1'b1),
-        .waddr_i(way_waddr_q),
-        .wdata_i(miss_tag_shared),
-        .ren_i  (1'b1),
-        .raddr_i(way_raddr_ram),
-        .rdata_o(tag_rdata[w])
+        .clk  (clk_i),
+        .we   (way_ref_vld),
+        .waddr(way_waddr_q),
+        .wdata(miss_tag_shared),
+        .re   (1'b1),
+        .raddr(way_raddr_ram),
+        .rdata(tag_rdata[w])
       );
 
       // 8 x 64-bit Doubleword Data BRAM Banks per way (1 RAMB36E1 per bank -> dw_wen fanout == 9 <= 16!)
@@ -340,23 +335,18 @@ module sukuna_l1i_cache #(
 
         (* dont_touch = "true" *) wire dw_wen = way_ref_dw && dw_vic_q;
 
-        sk_ram_bram #(
-          .DATA_WIDTH     (64),
-          .ADDR_WIDTH     (INDEX_BITS),
-          .DEPTH          (SETS),
-          .PIPELINE_STAGES(1),
-          .BYTE_WRITE_EN  (0),
-          .COLLISION_FWD  (0)
+        am_bram_sdp #(
+          .W        (64),
+          .ADDR_W   (INDEX_BITS),
+          .INIT_ZERO(1)
         ) u_dw_ram (
-          .clk_i  (clk_i),
-          .rst_ni (rst_ni),
-          .wen_i  (dw_wen),
-          .wstrb_i(1'b1),
-          .waddr_i(way_waddr_q),
-          .wdata_i(refill_line_data_i[db*64 +: 64]),
-          .ren_i  (1'b1),
-          .raddr_i(way_raddr_ram),
-          .rdata_o(data_rdata_line[db*64 +: 64])
+          .clk  (clk_i),
+          .we   (dw_wen),
+          .waddr(way_waddr_q),
+          .wdata(refill_line_data_i[db*64 +: 64]),
+          .re   (1'b1),
+          .raddr(way_raddr_ram),
+          .rdata(data_rdata_line[db*64 +: 64])
         );
       end
 

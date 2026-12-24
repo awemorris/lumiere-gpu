@@ -502,10 +502,12 @@ module atg_cpu_dma #(
 	genvar gb2;
 	generate
 		for (gb2 = 0; gb2 < 16; gb2 = gb2 + 1) begin : g_lbuf_mux
-			assign lw0[gb2*2 +: 2] = lbuf0[{st_w_l0[gb2], 5'd0} + gb2*2 +: 2];
-			assign lw1[gb2*2 +: 2] = lbuf1[{st_w_l1[gb2], 5'd0} + gb2*2 +: 2];
-			assign lw2[gb2*2 +: 2] = lbuf2[{st_w_l2[gb2], 5'd0} + gb2*2 +: 2];
-			assign lw3[gb2*2 +: 2] = lbuf3[{st_w_l3[gb2], 5'd0} + gb2*2 +: 2];
+			localparam integer GB2_OFF_I = gb2 * 2;
+			localparam [4:0] GB2_OFF = GB2_OFF_I[4:0];
+			assign lw0[gb2*2 +: 2] = lbuf0[{st_w_l0[gb2], GB2_OFF} +: 2];
+			assign lw1[gb2*2 +: 2] = lbuf1[{st_w_l1[gb2], GB2_OFF} +: 2];
+			assign lw2[gb2*2 +: 2] = lbuf2[{st_w_l2[gb2], GB2_OFF} +: 2];
+			assign lw3[gb2*2 +: 2] = lbuf3[{st_w_l3[gb2], GB2_OFF} +: 2];
 			assign st_word[gb2*2 +: 2] =
 				(st_slot_b[gb2 >> 2] == 2'd0) ? lw0[gb2*2 +: 2] :
 				(st_slot_b[gb2 >> 2] == 2'd1) ? lw1[gb2*2 +: 2] :

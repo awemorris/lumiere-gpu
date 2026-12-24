@@ -22,6 +22,7 @@ module atg_tu_plane (
 	input wire blk,
 	input wire [2:0] psl,
 	input wire [1:0] ra,
+	input wire row_align_64b,
 	input wire [3:0] l,
 	output wire [31:0] plane
 );
@@ -34,8 +35,27 @@ module atg_tu_plane (
 	am_shift #(.W(16), .SW(4)) u_hs (.a(h0), .amt(l), .left(1'b0), .arith(1'b0), .y(hs));
 	wire [15:0] w = ws == 16'd0 ? 16'd1 : ws;
 	wire [15:0] h = hs == 16'd0 ? 16'd1 : hs;
-	/* the row: w rounded up to a multiple of 2^ra (m = 2^ra - 1) */
-	wire [16:0] m = ra == 2'd0 ? 17'd0 : ra == 2'd1 ? 17'd1 : ra == 2'd2 ? 17'd3 : 17'd7;
+	/* the row: w rounded up to a multiple of 2^ra_eff (m = 2^ra_eff - 1);
+	 * when row_align_64b=1, row bytes are rounded up to 64B => ra_eff = 6 - psl */
+	reg [2:0] ra_64b;
+	always @(*) begin
+		case (psl)
+		3'd0:    ra_64b = 3'd6;
+		3'd1:    ra_64b = 3'd5;
+		3'd2:    ra_64b = 3'd4;
+		3'd3:    ra_64b = 3'd3;
+		3'd4:    ra_64b = 3'd2;
+		3'd5:    ra_64b = 3'd1;
+		default: ra_64b = 3'd0;
+		endcase
+	end
+	wire [2:0] ra_eff = row_align_64b ? ra_64b : {1'b0, ra};
+	wire [16:0] m = ra_eff == 3'd0 ? 17'd0 :
+	                ra_eff == 3'd1 ? 17'd1 :
+	                ra_eff == 3'd2 ? 17'd3 :
+	                ra_eff == 3'd3 ? 17'd7 :
+	                ra_eff == 3'd4 ? 17'd15 :
+	                ra_eff == 3'd5 ? 17'd31 : 17'd63;
 	wire [16:0] wm;
 	am_add #(.W(17)) u_wm (.a({1'b0, w}), .b(m), .ci(1'b0), .s(wm), .co(carry_unused[0]));
 `ifdef MUT_TU_PITCHOFF

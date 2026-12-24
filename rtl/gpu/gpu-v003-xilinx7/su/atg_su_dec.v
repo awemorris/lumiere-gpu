@@ -31,7 +31,14 @@ module atg_su_dec #(
 	parameter HAS_SA = 0,	/* rq/sactl/qstat/sastat/qtag usable (always 0 in v1) */
 	parameter MS4 = 0,	/* texsz.s present (CAPS[29]) */
 	parameter PIPE_TAB = 0,	/* 1: 2-stage decode pipeline for high-frequency synthesis */
-	parameter ADDR_W = 32	/* GPU virtual address width (VA_BITS; .a64 requires > 32) */
+	parameter ADDR_W = 32,	/* GPU virtual address width (VA_BITS; .a64 requires > 32) */
+	parameter GHCI_MINOR = 0,
+	parameter ENABLE_STORAGE_8BIT = 0,
+	parameter ENABLE_STORAGE_16BIT = 0,
+	parameter ENABLE_SHADER_INT8 = 0,
+	parameter ENABLE_INT64_ATOMIC = 0,
+	parameter ENABLE_INT_DOT_PRODUCT = 0,
+	parameter ENABLE_VULKAN_MEMORY_MODEL = 0
 ) (
 input wire clk,
 input wire rst_n,
@@ -52,6 +59,13 @@ output wire [UOP_W-1:0] u_uop
 	/* Formats: which immediate the instruction has. */
 localparam [2:0] FM_I = 3'd1, FM_S = 3'd2, FM_B = 3'd3, FM_U = 3'd4;
 	wire [5:0] en_post_dec = {6{1'b1}};
+	localparam [7:0]
+		ATG_LSU_ATOMD64     = 8'd8,
+		ATG_LSU_ATOMD64_A64 = 8'd9,
+		ATG_LDS_ATOMD64     = 8'd3,
+		ATG_PK_SEXTB        = 8'd29,
+		ATG_PK_ZEXTB        = 8'd30,
+		ATG_PK_DOT          = 8'd32;
 wire [31:0] d_w0 = d_instr[31:0];
 wire [31:0] d_w1 = d_instr[63:32];
 wire [6:0] d_opc = d_w0[6:0];
@@ -246,19 +260,34 @@ wire [UOP_W-1:0] uop;
 
 	wire [28:0] tr_op_w, tr_oi_w, tr_fp_w, tr_ot0_w, tr_ot1_w;
 	wire [28:0] tc_0_w, tc_1_w, tc_2_w, tc_3_w;
-		atg_su_dec_tab tab_op (
+		atg_su_dec_tab #(
+			.OTHER_ONLY(0),
+			.ENABLE_STORAGE_8BIT(ENABLE_STORAGE_8BIT),
+			.ENABLE_STORAGE_16BIT(ENABLE_STORAGE_16BIT),
+			.ENABLE_VULKAN_MEMORY_MODEL(ENABLE_VULKAN_MEMORY_MODEL)
+		) tab_op (
 			.opc(7'b0110011), .f3(p0_op_f3), .f7(p0_op_f7), .rs2f(p0_op_rs2f), .sub(p0_op_sub), .fmt2(p0_op_f7[1:0]),
 			.def(tr_op_w[0]), .fmt(tr_op_w[3:1]), .unit(tr_op_w[7:4]), .op(tr_op_w[15:8]), .cls(tr_op_w[18:16]),
 			.use1(tr_op_w[19]), .use2(tr_op_w[20]), .use3(tr_op_w[21]), .wrd(tr_op_w[22]), .pair(tr_op_w[23]),
 			.side(tr_op_w[24]), .need_pk(tr_op_w[25]), .need_sg(tr_op_w[26]), .need_sa(tr_op_w[27]), .tex(tr_op_w[28])
 		);
-		atg_su_dec_tab tab_opimm (
+		atg_su_dec_tab #(
+			.OTHER_ONLY(0),
+			.ENABLE_STORAGE_8BIT(ENABLE_STORAGE_8BIT),
+			.ENABLE_STORAGE_16BIT(ENABLE_STORAGE_16BIT),
+			.ENABLE_VULKAN_MEMORY_MODEL(ENABLE_VULKAN_MEMORY_MODEL)
+		) tab_opimm (
 			.opc(7'b0010011), .f3(p0_oi_f3), .f7(p0_oi_f7), .rs2f(p0_oi_rs2f), .sub(p0_oi_sub), .fmt2(p0_oi_f7[1:0]),
 			.def(tr_oi_w[0]), .fmt(tr_oi_w[3:1]), .unit(tr_oi_w[7:4]), .op(tr_oi_w[15:8]), .cls(tr_oi_w[18:16]),
 			.use1(tr_oi_w[19]), .use2(tr_oi_w[20]), .use3(tr_oi_w[21]), .wrd(tr_oi_w[22]), .pair(tr_oi_w[23]),
 			.side(tr_oi_w[24]), .need_pk(tr_oi_w[25]), .need_sg(tr_oi_w[26]), .need_sa(tr_oi_w[27]), .tex(tr_oi_w[28])
 		);
-		atg_su_dec_tab tab_fp (
+		atg_su_dec_tab #(
+			.OTHER_ONLY(0),
+			.ENABLE_STORAGE_8BIT(ENABLE_STORAGE_8BIT),
+			.ENABLE_STORAGE_16BIT(ENABLE_STORAGE_16BIT),
+			.ENABLE_VULKAN_MEMORY_MODEL(ENABLE_VULKAN_MEMORY_MODEL)
+		) tab_fp (
 			.opc(7'b1010011), .f3(p0_fp_f3), .f7(p0_fp_f7), .rs2f(p0_fp_rs2f), .sub(p0_fp_sub), .fmt2(p0_fp_f7[1:0]),
 			.def(tr_fp_w[0]), .fmt(tr_fp_w[3:1]), .unit(tr_fp_w[7:4]), .op(tr_fp_w[15:8]), .cls(tr_fp_w[18:16]),
 			.use1(tr_fp_w[19]), .use2(tr_fp_w[20]), .use3(tr_fp_w[21]), .wrd(tr_fp_w[22]), .pair(tr_fp_w[23]),
@@ -266,44 +295,91 @@ wire [UOP_W-1:0] uop;
 		);
 	wire [13:0] tr_ot0_lo_un;
 	wire [15:0] tr_ot0_hi_un;
-		atg_su_dec_tab #(.OTHER_ONLY(1)) tab_oth0 (
+		atg_su_dec_tab #(
+			.OTHER_ONLY(1),
+			.ENABLE_STORAGE_8BIT(ENABLE_STORAGE_8BIT),
+			.ENABLE_STORAGE_16BIT(ENABLE_STORAGE_16BIT),
+			.ENABLE_VULKAN_MEMORY_MODEL(ENABLE_VULKAN_MEMORY_MODEL)
+		) tab_oth0 (
 			.opc({1'b0, p0_ot0_opc[5:0]}), .f3(p0_ot0_f3), .f7(p0_ot0_f7), .rs2f(p0_ot0_rs2f), .sub(p0_ot0_sub), .fmt2(p0_ot0_f7[1:0]),
 			.def(tr_ot0_w[0]), .fmt(tr_ot0_w[3:1]), .unit(tr_ot0_w[7:4]), .op(tr_ot0_w[15:8]), .cls(tr_ot0_lo_un[2:0]),
 			.use1(tr_ot0_lo_un[3]), .use2(tr_ot0_lo_un[4]), .use3(tr_ot0_lo_un[5]), .wrd(tr_ot0_lo_un[6]), .pair(tr_ot0_lo_un[7]),
 			.side(tr_ot0_lo_un[8]), .need_pk(tr_ot0_lo_un[9]), .need_sg(tr_ot0_lo_un[10]), .need_sa(tr_ot0_lo_un[11]), .tex(tr_ot0_lo_un[12])
 		);
 	assign tr_ot0_lo_un[13] = 1'b0;
-		atg_su_dec_tab #(.OTHER_ONLY(1)) tab_oth0_hi (
+		atg_su_dec_tab #(
+			.OTHER_ONLY(1),
+			.ENABLE_STORAGE_8BIT(ENABLE_STORAGE_8BIT),
+			.ENABLE_STORAGE_16BIT(ENABLE_STORAGE_16BIT),
+			.ENABLE_VULKAN_MEMORY_MODEL(ENABLE_VULKAN_MEMORY_MODEL)
+		) tab_oth0_hi (
 			.opc({1'b0, p0_ot0b_opc[5:0]}), .f3(p0_ot0b_f3), .f7(p0_ot0b_f7), .rs2f(p0_ot0b_rs2f), .sub(p0_ot0b_sub), .fmt2(p0_ot0b_f7[1:0]),
 			.def(tr_ot0_hi_un[0]), .fmt(tr_ot0_hi_un[3:1]), .unit(tr_ot0_hi_un[7:4]), .op(tr_ot0_hi_un[15:8]), .cls(tr_ot0_w[18:16]),
 			.use1(tr_ot0_w[19]), .use2(tr_ot0_w[20]), .use3(tr_ot0_w[21]), .wrd(tr_ot0_w[22]), .pair(tr_ot0_w[23]),
 			.side(tr_ot0_w[24]), .need_pk(tr_ot0_w[25]), .need_sg(tr_ot0_w[26]), .need_sa(tr_ot0_w[27]), .tex(tr_ot0_w[28])
 		);
-		atg_su_dec_tab #(.OTHER_ONLY(1)) tab_oth1 (
+		atg_su_dec_tab #(
+			.OTHER_ONLY(1),
+			.ENABLE_STORAGE_8BIT(ENABLE_STORAGE_8BIT),
+			.ENABLE_STORAGE_16BIT(ENABLE_STORAGE_16BIT),
+			.ENABLE_VULKAN_MEMORY_MODEL(ENABLE_VULKAN_MEMORY_MODEL)
+		) tab_oth1 (
 			.opc({1'b1, p0_ot1_opc[5:0]}), .f3(p0_ot1_f3), .f7(p0_ot1_f7), .rs2f(p0_ot1_rs2f), .sub(p0_ot1_sub), .fmt2(p0_ot1_f7[1:0]),
 			.def(tr_ot1_w[0]), .fmt(tr_ot1_w[3:1]), .unit(tr_ot1_w[7:4]), .op(tr_ot1_w[15:8]), .cls(tr_ot1_w[18:16]),
 			.use1(tr_ot1_w[19]), .use2(tr_ot1_w[20]), .use3(tr_ot1_w[21]), .wrd(tr_ot1_w[22]), .pair(tr_ot1_w[23]),
 			.side(tr_ot1_w[24]), .need_pk(tr_ot1_w[25]), .need_sg(tr_ot1_w[26]), .need_sa(tr_ot1_w[27]), .tex(tr_ot1_w[28])
 		);
-		atg_su_dec_tabc tab_c0 (
+		atg_su_dec_tabc #(
+			.GHCI_MINOR(GHCI_MINOR),
+			.ENABLE_STORAGE_8BIT(ENABLE_STORAGE_8BIT),
+			.ENABLE_STORAGE_16BIT(ENABLE_STORAGE_16BIT),
+			.ENABLE_SHADER_INT8(ENABLE_SHADER_INT8),
+			.ENABLE_INT64_ATOMIC(ENABLE_INT64_ATOMIC),
+			.ENABLE_INT_DOT_PRODUCT(ENABLE_INT_DOT_PRODUCT),
+			.ENABLE_VULKAN_MEMORY_MODEL(ENABLE_VULKAN_MEMORY_MODEL)
+		) tab_c0 (
 			.opc(7'b0001011), .f3(p0_c0_f3), .f7(p0_c0_f7), .rs2f(p0_c0_rs2f), .sub(p0_c0_sub), .fmt2(p0_c0_f7[1:0]),
 			.def(tc_0_w[0]), .fmt(tc_0_w[3:1]), .unit(tc_0_w[7:4]), .op(tc_0_w[15:8]), .cls(tc_0_w[18:16]),
 			.use1(tc_0_w[19]), .use2(tc_0_w[20]), .use3(tc_0_w[21]), .wrd(tc_0_w[22]), .pair(tc_0_w[23]),
 			.side(tc_0_w[24]), .need_pk(tc_0_w[25]), .need_sg(tc_0_w[26]), .need_sa(tc_0_w[27]), .tex(tc_0_w[28])
 		);
-		atg_su_dec_tabc tab_c1 (
+		atg_su_dec_tabc #(
+			.GHCI_MINOR(GHCI_MINOR),
+			.ENABLE_STORAGE_8BIT(ENABLE_STORAGE_8BIT),
+			.ENABLE_STORAGE_16BIT(ENABLE_STORAGE_16BIT),
+			.ENABLE_SHADER_INT8(ENABLE_SHADER_INT8),
+			.ENABLE_INT64_ATOMIC(ENABLE_INT64_ATOMIC),
+			.ENABLE_INT_DOT_PRODUCT(ENABLE_INT_DOT_PRODUCT),
+			.ENABLE_VULKAN_MEMORY_MODEL(ENABLE_VULKAN_MEMORY_MODEL)
+		) tab_c1 (
 			.opc(7'b0101011), .f3(p0_c1_f3), .f7(p0_c1_f7), .rs2f(p0_c1_rs2f), .sub(p0_c1_sub), .fmt2(p0_c1_f7[1:0]),
 			.def(tc_1_w[0]), .fmt(tc_1_w[3:1]), .unit(tc_1_w[7:4]), .op(tc_1_w[15:8]), .cls(tc_1_w[18:16]),
 			.use1(tc_1_w[19]), .use2(tc_1_w[20]), .use3(tc_1_w[21]), .wrd(tc_1_w[22]), .pair(tc_1_w[23]),
 			.side(tc_1_w[24]), .need_pk(tc_1_w[25]), .need_sg(tc_1_w[26]), .need_sa(tc_1_w[27]), .tex(tc_1_w[28])
 		);
-		atg_su_dec_tabc tab_c2 (
+		atg_su_dec_tabc #(
+			.GHCI_MINOR(GHCI_MINOR),
+			.ENABLE_STORAGE_8BIT(ENABLE_STORAGE_8BIT),
+			.ENABLE_STORAGE_16BIT(ENABLE_STORAGE_16BIT),
+			.ENABLE_SHADER_INT8(ENABLE_SHADER_INT8),
+			.ENABLE_INT64_ATOMIC(ENABLE_INT64_ATOMIC),
+			.ENABLE_INT_DOT_PRODUCT(ENABLE_INT_DOT_PRODUCT),
+			.ENABLE_VULKAN_MEMORY_MODEL(ENABLE_VULKAN_MEMORY_MODEL)
+		) tab_c2 (
 			.opc(7'b1011011), .f3(p0_c2_f3), .f7(p0_c2_f7), .rs2f(p0_c2_rs2f), .sub(p0_c2_sub), .fmt2(p0_c2_f7[1:0]),
 			.def(tc_2_w[0]), .fmt(tc_2_w[3:1]), .unit(tc_2_w[7:4]), .op(tc_2_w[15:8]), .cls(tc_2_w[18:16]),
 			.use1(tc_2_w[19]), .use2(tc_2_w[20]), .use3(tc_2_w[21]), .wrd(tc_2_w[22]), .pair(tc_2_w[23]),
 			.side(tc_2_w[24]), .need_pk(tc_2_w[25]), .need_sg(tc_2_w[26]), .need_sa(tc_2_w[27]), .tex(tc_2_w[28])
 		);
-		atg_su_dec_tabc tab_c3 (
+		atg_su_dec_tabc #(
+			.GHCI_MINOR(GHCI_MINOR),
+			.ENABLE_STORAGE_8BIT(ENABLE_STORAGE_8BIT),
+			.ENABLE_STORAGE_16BIT(ENABLE_STORAGE_16BIT),
+			.ENABLE_SHADER_INT8(ENABLE_SHADER_INT8),
+			.ENABLE_INT64_ATOMIC(ENABLE_INT64_ATOMIC),
+			.ENABLE_INT_DOT_PRODUCT(ENABLE_INT_DOT_PRODUCT),
+			.ENABLE_VULKAN_MEMORY_MODEL(ENABLE_VULKAN_MEMORY_MODEL)
+		) tab_c3 (
 			.opc(7'b1111011), .f3(p0_c3_f3), .f7(p0_c3_f7), .rs2f(p0_c3_rs2f), .sub(p0_c3_sub), .fmt2(p0_c3_f7[1:0]),
 			.def(tc_3_w[0]), .fmt(tc_3_w[3:1]), .unit(tc_3_w[7:4]), .op(tc_3_w[15:8]), .cls(tc_3_w[18:16]),
 			.use1(tc_3_w[19]), .use2(tc_3_w[20]), .use3(tc_3_w[21]), .wrd(tc_3_w[22]), .pair(tc_3_w[23]),
@@ -340,6 +416,7 @@ wire [UOP_W-1:0] uop;
 	wire p0_dst_bad_ge = (p0_rd >= p0_nregs);
 	wire p0_dst_bad_pair  = p0_nr_m1_bo || (p0_rd >= p0_nr_m1_s) || (p0_rd >= 7'd62);
 	wire p0_src2_bad_pair = p0_rs2[6] || p0_nr_m1_bo || (p0_rs2 >= p0_nr_m1_s) || (p0_rs2 >= 7'd62);
+		wire p0_src3_bad_pair = p0_rs3f[6] || p0_nr_m1_bo || (p0_rs3f >= p0_nr_m1_s) || (p0_rs3f >= 7'd62);
 	wire p0_rqs1 = (p0_rs1 == 7'd63);
 	wire p0_rqs2 = (p0_rs2 == 7'd63);
 	wire p0_rqs3 = (p0_rs3f == 7'd63);
@@ -386,12 +463,12 @@ wire [UOP_W-1:0] uop;
 		reg [8:0] p1_oh_a, p1_oh_b, p1_oh_c;
 	reg        p1_is_u, p1_rs1_bad_t4, p1_rs1_bad_t3, p1_pair_bad;
 	reg        p1_src1_bad, p1_src2_bad, p1_src3_bad;
-	reg        p1_dst_bad_64, p1_dst_bad_63, p1_dst_bad_tex, p1_dst_bad_ge, p1_dst_bad_pair, p1_src2_bad_pair;
+		reg        p1_dst_bad_64, p1_dst_bad_63, p1_dst_bad_tex, p1_dst_bad_ge, p1_dst_bad_pair, p1_src2_bad_pair, p1_src3_bad_pair;
 	reg        p1_rqs1, p1_rqs2, p1_rqs3, p1_rqs1_2, p1_w0_11_bad;
 	reg        p1_tex_w1_bad, p1_samp_idx_bad, p1_samp_nz, p1_texsz_w1_bad;
 	reg        p2_is_u, p2_rs1_bad_t4, p2_rs1_bad_t3, p2_pair_bad;
 	reg        p2_src1_bad, p2_src2_bad, p2_src3_bad;
-	reg        p2_dst_bad_64, p2_dst_bad_63, p2_dst_bad_tex, p2_dst_bad_ge, p2_dst_bad_pair, p2_src2_bad_pair;
+		reg        p2_dst_bad_64, p2_dst_bad_63, p2_dst_bad_tex, p2_dst_bad_ge, p2_dst_bad_pair, p2_src2_bad_pair, p2_src3_bad_pair;
 	reg        p2_rqs1, p2_rqs2, p2_rqs3, p2_rqs1_2, p2_w0_11_bad;
 	reg        p2_tex_w1_bad, p2_samp_idx_bad, p2_samp_nz, p2_texsz_w1_bad;
 		reg [28:0] p2_tab, p2_tab_ill;
@@ -519,17 +596,36 @@ wire [UOP_W-1:0] uop;
 	wire p2_tex_bad  = (p2_tab_ill[28] && (p2_tex_w1_bad || (p2_is_texf ? p2_samp_nz : p2_samp_idx_bad))) ||
 			(p2_is_texsz && p2_texsz_w1_bad);
 	wire p2_is_lsu = (p2_tab_ill[7:4] == ATG_UNIT_LSU);
+		wire p2_is_lds = (p2_tab_ill[7:4] == ATG_UNIT_LDS);
 	wire [7:0] p2_lsu_op = p2_tab_ill[15:8];
-	wire p2_is_a64 = p2_is_lsu && ((p2_lsu_op == ATG_LSU_ATOM64) ||
-			((p2_lsu_op == ATG_LSU_LW || p2_lsu_op == ATG_LSU_LD64 || p2_lsu_op == ATG_LSU_SW || p2_lsu_op == ATG_LSU_SD64) && (p2_w1[21:17] == 5'd2)));
+		wire p2_is_atomd64 = (p2_is_lsu && (p2_lsu_op == ATG_LSU_ATOMD64 || p2_lsu_op == ATG_LSU_ATOMD64_A64)) ||
+			(p2_is_lds && (p2_lsu_op == ATG_LDS_ATOMD64));
+		wire p2_is_a64 = p2_is_lsu && ((p2_lsu_op == ATG_LSU_ATOM64 || p2_lsu_op == ATG_LSU_ATOMD64_A64) ||
+			((p2_lsu_op == ATG_LSU_LW || p2_lsu_op == ATG_LSU_LD64 || p2_lsu_op == ATG_LSU_SW || p2_lsu_op == ATG_LSU_SD64) && (p2_w1[18:17] == 2'd2)));
+		wire p2_is_fence = p2_is_lsu && (p2_lsu_op == ATG_LSU_FENCE);
 	wire p2_lsu_bad = (p2_is_a64 && ((ADDR_W <= 32) || p2_src1_bad || p2_w1[3])) ||
 			(p2_is_lsu && (p2_lsu_op == ATG_LSU_LD64) && p2_dst_bad_pair) ||
-			(p2_is_lsu && (p2_lsu_op == ATG_LSU_SD64) && p2_src2_bad_pair);
+			(p2_is_lsu && (p2_lsu_op == ATG_LSU_SD64) && p2_src2_bad_pair) ||
+			(p2_is_atomd64 && (p2_dst_bad_pair || p2_src2_bad_pair || (p2_tab_ill[21] && p2_src3_bad_pair))) ||
+			(p2_is_fence && (p2_w1[31:22] != 10'd0));
+		wire p2_is_pk_int8 = (p2_tab_ill[7:4] == ATG_UNIT_PK) && (p2_lsu_op >= 8'd16) && (p2_lsu_op <= 8'd31);
+		wire p2_is_pk_dot  = (p2_tab_ill[7:4] == ATG_UNIT_PK) && (p2_lsu_op == ATG_PK_DOT);
+		wire p2_is_pk_extb = (p2_tab_ill[7:4] == ATG_UNIT_PK) && (p2_lsu_op == ATG_PK_SEXTB || p2_lsu_op == ATG_PK_ZEXTB);
+		wire p2_pk_ext_bad = (p2_is_pk_int8 && (p2_w1[16:8] != 9'd0)) ||
+			(p2_is_pk_extb && (p2_w1[5:4] != 2'd0)) ||
+			(p2_is_pk_dot && ((p2_w1[16:15] != 2'd0) || (p2_w1[13:8] != 6'd0)));
+		wire p2_vmm_atom = (ENABLE_VULKAN_MEMORY_MODEL != 0) &&
+			((p2_is_lsu && (p2_lsu_op == ATG_LSU_ATOM || p2_lsu_op == ATG_LSU_ATOM64 || p2_lsu_op == ATG_LSU_ATOMD64 || p2_lsu_op == ATG_LSU_ATOMD64_A64)) ||
+			 (p2_is_lds && (p2_lsu_op == ATG_LDS_ATOM || p2_lsu_op == ATG_LDS_ATOMD64)));
+		wire p2_vmm_lds_ok = (ENABLE_VULKAN_MEMORY_MODEL != 0) && p2_is_lds && (p2_lsu_op == ATG_LDS_LDS) && (p2_w1[16:15] == 2'd1);
+		wire p2_vmm_sts_ok = (ENABLE_VULKAN_MEMORY_MODEL != 0) && p2_is_lds && (p2_lsu_op == ATG_LDS_STS) && (p2_w1[16:15] == 2'd2);
+		wire p2_hsel_bad = (p2_tab_ill[7:4] != ATG_UNIT_PK) && (p2_w1[16:15] != 2'd0) &&
+			!p2_vmm_atom && !p2_vmm_lds_ok && !p2_vmm_sts_ok;
 	wire p2_is_flt = (p2_tab_ill[7:4] == ATG_UNIT_FPU) || (p2_tab_ill[7:4] == ATG_UNIT_XU) || (p2_tab_ill[7:4] == ATG_UNIT_PK);
 	wire p2_fmu_bad  = ((p2_tab_ill[3:1] == FM_U) && (p2_w1[31:14] != 18'd0)) ||
 			(!p2_tab_ill[28] && (p2_tab_ill[3:1] == 3'd0) && (p2_w1[31:22] != 10'd0)) ||
 			(!p2_tab_ill[28] && !p2_is_texsz && (p2_tab_ill[3:1] != FM_U) && (
-				((p2_tab_ill[7:4] != ATG_UNIT_PK) && (p2_w1[16:15] != 2'd0)) ||
+				p2_hsel_bad || p2_pk_ext_bad ||
 				(!p2_is_flt && (p2_w1[14:8] != 7'd0)) ||
 				(!p2_tab_ill[21] && (p2_w1[7:6] != 2'd0))));
 	wire p2_ill_nxt = p2_w0_11_bad || !p2_tab_ill[0] || (p2_tab_ill[25] && PACKED == 0) ||
@@ -586,6 +682,7 @@ wire [UOP_W-1:0] uop;
 				p1_dst_bad_ge   <= 1'b0;
 				p1_dst_bad_pair <= 1'b0;
 				p1_src2_bad_pair <= 1'b0;
+				p1_src3_bad_pair <= 1'b0;
 				p1_rqs1         <= 1'b0;
 				p1_rqs2         <= 1'b0;
 				p1_rqs3         <= 1'b0;
@@ -617,6 +714,7 @@ wire [UOP_W-1:0] uop;
 				p2_dst_bad_ge   <= 1'b0;
 				p2_dst_bad_pair <= 1'b0;
 				p2_src2_bad_pair <= 1'b0;
+				p2_src3_bad_pair <= 1'b0;
 				p2_rqs1         <= 1'b0;
 				p2_rqs2         <= 1'b0;
 				p2_rqs3         <= 1'b0;
@@ -717,6 +815,7 @@ wire [UOP_W-1:0] uop;
 					p1_dst_bad_ge  <= p0_dst_bad_ge;
 					p1_dst_bad_pair <= p0_dst_bad_pair;
 					p1_src2_bad_pair <= p0_src2_bad_pair;
+					p1_src3_bad_pair <= p0_src3_bad_pair;
 					p1_w0_11_bad    <= p0_w0_11_bad;
 					p1_tex_w1_bad   <= p0_tex_w1_bad;
 					p1_samp_idx_bad <= p0_samp_idx_bad;
@@ -777,6 +876,7 @@ wire [UOP_W-1:0] uop;
 					p2_dst_bad_ge  <= p1_dst_bad_ge;
 					p2_dst_bad_pair <= p1_dst_bad_pair;
 					p2_src2_bad_pair <= p1_src2_bad_pair;
+					p2_src3_bad_pair <= p1_src3_bad_pair;
 					p2_w0_11_bad    <= p1_w0_11_bad;
 					p2_tex_w1_bad   <= p1_tex_w1_bad;
 					p2_samp_idx_bad <= p1_samp_idx_bad;
@@ -852,13 +952,26 @@ wire [UOP_W-1:0] uop;
 			d_opc_ctl == 7'b1111011;
 	wire custom_hi = d_opc_ctl == 7'b0001011 || d_opc_ctl == 7'b0101011 || d_opc_ctl == 7'b1011011 ||
 			d_opc_ctl == 7'b1111011;
-		atg_su_dec_tab tab (
+		atg_su_dec_tab #(
+			.OTHER_ONLY(0),
+			.ENABLE_STORAGE_8BIT(ENABLE_STORAGE_8BIT),
+			.ENABLE_STORAGE_16BIT(ENABLE_STORAGE_16BIT),
+			.ENABLE_VULKAN_MEMORY_MODEL(ENABLE_VULKAN_MEMORY_MODEL)
+		) tab (
 			.opc(d_opc_tab_r), .f3(d_f3), .f7(d_f7), .rs2f(d_rs2f), .sub(d_sub), .fmt2(d_w0[26:25]),
 			.def(tr[0]), .fmt(tr[3:1]), .unit(tr[7:4]), .op(tr[15:8]), .cls(tr[18:16]),
 			.use1(tr[19]), .use2(tr[20]), .use3(tr[21]), .wrd(tr[22]), .pair(tr[23]),
 			.side(tr[24]), .need_pk(tr[25]), .need_sg(tr[26]), .need_sa(tr[27]), .tex(tr[28])
 		);
-		atg_su_dec_tabc tabc (
+		atg_su_dec_tabc #(
+			.GHCI_MINOR(GHCI_MINOR),
+			.ENABLE_STORAGE_8BIT(ENABLE_STORAGE_8BIT),
+			.ENABLE_STORAGE_16BIT(ENABLE_STORAGE_16BIT),
+			.ENABLE_SHADER_INT8(ENABLE_SHADER_INT8),
+			.ENABLE_INT64_ATOMIC(ENABLE_INT64_ATOMIC),
+			.ENABLE_INT_DOT_PRODUCT(ENABLE_INT_DOT_PRODUCT),
+			.ENABLE_VULKAN_MEMORY_MODEL(ENABLE_VULKAN_MEMORY_MODEL)
+		) tabc (
 			.opc(d_opc_tab_c), .f3(d_f3), .f7(d_f7), .rs2f(d_rs2f), .sub(d_sub), .fmt2(d_w0[26:25]),
 			.def(tc[0]), .fmt(tc[3:1]), .unit(tc[7:4]), .op(tc[15:8]), .cls(tc[18:16]),
 			.use1(tc[19]), .use2(tc[20]), .use3(tc[21]), .wrd(tc[22]), .pair(tc[23]),
@@ -932,23 +1045,32 @@ wire tcmp = tex_ctl && (op[ATG_TEX_CFORM] || tthree);
 wire [6:0] rs3 = tcmp ? rs1_2 : rs3f;
 	/* A texture R form's texel offsets: word1 [25:22], [29:26], [13:10]. */
 wire [31:0] imm_t = {20'd0, w1[13:10], w1[29:26], w1[25:22]};
-wire [2:0] ndst = !wrd ? 3'd0 : tex_ctl ? 3'd4 : ((unit == ATG_UNIT_LSU) && (op == ATG_LSU_LD64)) ? 3'd2 : 3'd1;
+	wire is_d64_rd = ((unit == ATG_UNIT_LSU) && (op == ATG_LSU_LD64 || op == ATG_LSU_ATOMD64 || op == ATG_LSU_ATOMD64_A64)) ||
+		((unit == ATG_UNIT_LDS) && (op == ATG_LDS_ATOMD64));
+	wire [2:0] ndst = !wrd ? 3'd0 : tex_ctl ? 3'd4 : is_d64_rd ? 3'd2 : 3'd1;
 wire ill;
 	if (PIPE_TAB == 0) begin : g_ill_comb
 	wire t4 = tthree && op[ATG_TEX_CFORM];
 	wire cmp_bad = tcmp && (t4 ? d_rs1_bad_t4 : d_rs1_bad_t3);
 	wire pair_bad = pair && d_pair_bad;
 	wire is_lsu = (unit == ATG_UNIT_LSU);
+		wire is_lds = (unit == ATG_UNIT_LDS);
 	wire is_ld64 = is_lsu && (op == ATG_LSU_LD64);
 	wire is_sd64 = is_lsu && (op == ATG_LSU_SD64);
-	wire is_a64 = is_lsu && ((op == ATG_LSU_ATOM64) ||
-			((op == ATG_LSU_LW || is_ld64 || op == ATG_LSU_SW || is_sd64) && (sub == 5'd2)));
-	wire d_dst_bad_pair  = ({25'd0, d_rd}  >= NREGS - 1) || (d_rd  >= 7'd62);
-	wire d_src2_bad_pair = d_rs2[6] || ({25'd0, d_rs2} >= NREGS - 1) || (d_rs2 >= 7'd62);
-	wire lsu_bad = (is_a64 && ((ADDR_W <= 32) || d_rs1[6])) || (is_sd64 && d_src2_bad_pair);
+		wire is_atomd64 = (is_lsu && (op == ATG_LSU_ATOMD64 || op == ATG_LSU_ATOMD64_A64)) ||
+			(is_lds && (op == ATG_LDS_ATOMD64));
+		wire is_a64 = is_lsu && ((op == ATG_LSU_ATOM64 || op == ATG_LSU_ATOMD64_A64) ||
+			((op == ATG_LSU_LW || is_ld64 || op == ATG_LSU_SW || is_sd64) && (sub[1:0] == 2'd2)));
+		wire is_fence = is_lsu && (op == ATG_LSU_FENCE);
+		wire d_dst_bad_pair  = d_nr_m1_bo || (d_rd >= d_nr_m1_s) || (d_rd >= 7'd62);
+		wire d_src2_bad_pair = d_rs2[6] || d_nr_m1_bo || (d_rs2 >= d_nr_m1_s) || (d_rs2 >= 7'd62);
+		wire d_src3_bad_pair = d_rs3f[6] || d_nr_m1_bo || (d_rs3f >= d_nr_m1_s) || (d_rs3f >= 7'd62);
+		wire lsu_bad = (is_a64 && ((ADDR_W <= 32) || d_rs1[6])) || (is_sd64 && d_src2_bad_pair) ||
+			(is_atomd64 && (d_dst_bad_pair || d_src2_bad_pair || (use3 && d_src3_bad_pair))) ||
+			(is_fence && (w1[31:22] != 10'd0));
 	wire dst_bad = wrd && (d_dst_bad_64 ||
-			(d_dst_bad_63 ? (HAS_SA == 0 || cls != ATG_CLS_A || tex || is_ld64) :
-			(tex ? d_dst_bad_tex : (is_ld64 ? d_dst_bad_pair : d_dst_bad_ge))));
+			(d_dst_bad_63 ? (HAS_SA == 0 || cls != ATG_CLS_A || tex || is_ld64 || is_atomd64) :
+			(tex ? d_dst_bad_tex : ((is_ld64 || is_atomd64) ? d_dst_bad_pair : d_dst_bad_ge))));
 	wire need_ms = unit == ATG_UNIT_TEX && op[1:0] == 2'd3 && op[6] && op[3];
 	wire [5:0] tex_field  = {w1[15:14], w1[20:17]};
 	wire [5:0] samp_field = {w1[30], w1[16], w1[9:6]};
@@ -959,6 +1081,18 @@ wire ill;
 	wire is_texsz     = (unit == ATG_UNIT_TEX) && (op[1:0] == 2'd3);
 	wire tex_bad      = (tex && (w1[31] || tex_idx_bad || (is_texf ? (samp_field != 6'd0) : samp_idx_bad))) ||
 			(is_texsz && ((w1[31:22] != 10'd0) || w1[16] || (w1[9:6] != 4'd0) || tex_idx_bad));
+		wire is_pk_int8 = (unit == ATG_UNIT_PK) && (op >= 8'd16) && (op <= 8'd31);
+		wire is_pk_dot  = (unit == ATG_UNIT_PK) && (op == ATG_PK_DOT);
+		wire is_pk_extb = (unit == ATG_UNIT_PK) && (op == ATG_PK_SEXTB || op == ATG_PK_ZEXTB);
+		wire pk_ext_bad = (is_pk_int8 && (w1[16:8] != 9'd0)) ||
+			(is_pk_extb && (w1[5:4] != 2'd0)) ||
+			(is_pk_dot && ((w1[16:15] != 2'd0) || (w1[13:8] != 6'd0)));
+		wire vmm_atom = (ENABLE_VULKAN_MEMORY_MODEL != 0) &&
+			((is_lsu && (op == ATG_LSU_ATOM || op == ATG_LSU_ATOM64 || op == ATG_LSU_ATOMD64 || op == ATG_LSU_ATOMD64_A64)) ||
+			 (is_lds && (op == ATG_LDS_ATOM || op == ATG_LDS_ATOMD64)));
+		wire vmm_lds_ok = (ENABLE_VULKAN_MEMORY_MODEL != 0) && is_lds && (op == ATG_LDS_LDS) && (w1[16:15] == 2'd1);
+		wire vmm_sts_ok = (ENABLE_VULKAN_MEMORY_MODEL != 0) && is_lds && (op == ATG_LDS_STS) && (w1[16:15] == 2'd2);
+		wire hsel_bad = (unit != ATG_UNIT_PK) && (w1[16:15] != 2'd0) && !vmm_atom && !vmm_lds_ok && !vmm_sts_ok;
 	wire d_is_flt = (unit == ATG_UNIT_FPU) || (unit == ATG_UNIT_XU) || (unit == ATG_UNIT_PK);
 	assign ill = d_w0_11_bad || !def || (need_pk && PACKED == 0) || (need_ms && MS4 == 0) ||
 			(need_sg && SUBGROUP == 0) || (need_sa && HAS_SA == 0) ||
@@ -966,7 +1100,7 @@ wire ill;
 			pair_bad || cmp_bad || dst_bad || tex_bad || lsu_bad || ((fmt == FM_U) && (w1[31:14] != 18'd0)) ||
 			(!tex && (fmt == 3'd0) && (w1[31:22] != 10'd0)) ||
 			(!tex && !is_texsz && (fmt != FM_U) && (
-				((unit != ATG_UNIT_PK) && (w1[16:15] != 2'd0)) ||
+				hsel_bad || pk_ext_bad ||
 				(!d_is_flt && (w1[14:8] != 7'd0)) ||
 				(!use3 && (w1[7:6] != 2'd0))));
 	end else begin : g_ill_pipe

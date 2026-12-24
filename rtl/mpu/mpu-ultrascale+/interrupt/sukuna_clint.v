@@ -35,7 +35,7 @@ module sukuna_clint #(
   // 64-bit global real-time counter
   reg [63:0] mtime_q;                           /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
 
-  // Per-Hart 64-bit mtimecmp registers (instantiated via sk_ram_ff)
+  // Per-Hart 64-bit mtimecmp registers (instantiated via am_reg_wide)
   wire [63:0] mtimecmp_q [0:NUM_HARTS-1];
   wire [NUM_HARTS-1:0] mtimecmp_wen;
   genvar gh;
@@ -44,24 +44,16 @@ module sukuna_clint #(
       assign mtimecmp_wen[gh] = req_valid_i && req_write_i &&
                                 (offset >= 16'h4000 && offset < 16'h4000 + (NUM_HARTS * 8)) &&
                                 (offset[5:3] == gh[2:0]);
-      sk_ram_ff #(
-        .DATA_WIDTH (64),
-        .ADDR_WIDTH (1),
-        .DEPTH      (1),
-        .ZERO_REG0  (0),
-        .RESET_VAL  (64'hFFFF_FFFF_FFFF_FFFF)
+      am_reg_wide #(
+        .W        (64),
+        .RESET_VAL(64'hFFFF_FFFF_FFFF_FFFF),
+        .RST_DATA (1)
       ) u_mtimecmp_ram (
-        .clk_i    (clk_i),
-        .rst_ni   (rst_ni),
-        .wen_i    (mtimecmp_wen[gh]),
-        .waddr_i  (1'b0),
-        .wdata_i  (req_wdata_i),
-        .wen1_i   (1'b0), .waddr1_i(1'b0), .wdata1_i(64'd0),
-        .wen2_i   (1'b0), .waddr2_i(1'b0), .wdata2_i(64'd0),
-        .raddr_a_i(1'b0),
-        .rdata_a_o(mtimecmp_q[gh]),
-        .raddr_b_i(1'b0),
-        .rdata_b_o()
+        .clk  (clk_i),
+        .rst_n(rst_ni),
+        .en   (mtimecmp_wen[gh]),
+        .d    (req_wdata_i),
+        .q    (mtimecmp_q[gh])
       );
     end
   endgenerate

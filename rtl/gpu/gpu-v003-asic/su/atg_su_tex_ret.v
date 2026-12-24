@@ -32,6 +32,7 @@ module atg_su_tex_fifo #(
 ) (
 	input wire clk,
 	input wire rst_n,
+	input wire flush,
 	input wire in_valid,
 	output wire in_ready,
 	input wire [W-1:0] in_data,
@@ -99,15 +100,25 @@ module atg_su_tex_fifo #(
 
 	wire rst_p = !rst_n;
 	always @(posedge clk or posedge rst_p) begin
-		if (rst_p) begin
+		if (rst_p)
 			en_post_tf <= 32'd0;
+		else
+			en_post_tf <= 32'hFFFFFFFF;
+	end
+	always @(posedge clk or posedge rst_p) begin
+		if (rst_p) begin
+			wp <= {(DEPTH_LOG2 + 1){1'b0}};
+			rp <= {(DEPTH_LOG2 + 1){1'b0}};
+			r_valid <= 1'b0;
+			r_in_ready <= 1'b1;
+			r_in_ready_ext <= 1'b1;
+		end else if (flush) begin
 			wp <= {(DEPTH_LOG2 + 1){1'b0}};
 			rp <= {(DEPTH_LOG2 + 1){1'b0}};
 			r_valid <= 1'b0;
 			r_in_ready <= 1'b1;
 			r_in_ready_ext <= 1'b1;
 		end else begin
-			en_post_tf <= 32'hFFFFFFFF;
 			if (push)
 				wp <= wp_next;
 			if (pop)
@@ -133,10 +144,13 @@ module atg_su_tex_ret #(
 	parameter NPHYS = 8,	/* Physical lanes: 4, 8, 16 or 32 */
 	parameter WARP_W = 2,	/* log2(NWARPS) */
 	parameter GRP_W = 2,	/* log2(32/NPHYS) */
-	parameter SBE_W = 2	/* log2(SB_ENTRIES) */
+	parameter SBE_W = 2,	/* log2(SB_ENTRIES) */
+	parameter ENABLE_NON_UNIFORM_TEX_IDX = 0
 ) (
 	input wire clk,
 	input wire rst_n,
+	input wire sess_abort,
+	output wire ret_busy,
 	/* Records from the send half (one per lane group) */
 	input wire rq_valid,
 	output wire rq_ready,
@@ -147,7 +161,13 @@ module atg_su_tex_ret #(
 	input wire rq_last,
 	input wire rq_sz,
 	input wire [NPHYS/4-1:0] rq_qmask,
+	input wire [NPHYS-1:0] rq_vlanes,
 	input wire [NPHYS-1:0] rq_lanes,
+	/* Sub-beat mask stream for non-uniform texture indexing (one per TU tx) */
+	input wire sb_valid,
+	output wire sb_ready,
+	input wire [3:0] sb_mask,
+	input wire sb_last,
 	/* Returned quads from the TU */
 	input wire tr_valid,
 	output wire tr_ready,
@@ -169,7 +189,7 @@ module atg_su_tex_ret #(
 
 	localparam NQ = NPHYS / 4;
 	localparam QW = NQ > 1 ? $clog2(NQ) : 1;
-	localparam RW = WARP_W + GRP_W + 7 + SBE_W + 1 + 2 + NQ + NPHYS;
+	localparam RW = WARP_W + GRP_W + 7 + SBE_W + 1 + 2 + NQ + 2*NPHYS;
 	localparam [1:0] HEAD = 2'd0, GATHER = 2'd1, BEAT = 2'd2;
 
 	(* max_fanout = 12 *) wire f_valid;
@@ -184,18 +204,69 @@ module atg_su_tex_ret #(
 	(* max_fanout = 12 *) reg [SBE_W:0] sbe;
 	(* max_fanout = 12 *) reg last, sz;
 	(* max_fanout = 12 *) reg [NQ-1:0] qm;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [NPHYS-1:0] vlanes_b0, vlanes_b1, vlanes_b2, vlanes_b3;
 	(* max_fanout = 12 *) reg [NPHYS-1:0] lanes;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] en_post_tret_sa;
+	(* keep = "true", equivalent_register_removal = "no" *) reg sess_abort_tr_r, sess_abort_l_r;
+	wire rst_p = !rst_n;
+	always @(posedge clk or posedge rst_p) begin
+		if (rst_p) begin
+			en_post_tret_sa <= 16'd0;
+			sess_abort_tr_r <= 1'b0;
+			sess_abort_l_r  <= 1'b0;
+		end else begin
+			en_post_tret_sa <= 16'hFFFF;
+			sess_abort_tr_r <= sess_abort;
+			sess_abort_l_r  <= sess_abort;
+		end
+	end
+	wire sa_tr_fifo = sess_abort && en_post_tret_sa[0];
+	wire sa_tr_sbf  = sess_abort && en_post_tret_sa[1];
+	wire sa_tr_ctl  = sess_abort && en_post_tret_sa[2];
+	wire sa_tr_st   = sess_abort && en_post_tret_sa[3];
+	wire sa_tr_vl0  = sess_abort && en_post_tret_sa[4];
+	wire sa_tr_vl1  = sess_abort && en_post_tret_sa[5];
+	wire sa_tr_crep = sess_abort && en_post_tret_sa[6];
 
 	atg_su_tex_fifo #(.W(RW), .DEPTH_LOG2(2)) fifo (
-		.clk(clk), .rst_n(rst_n),
-		.in_valid(rq_valid), .in_ready(rq_ready),
-		.in_data({rq_warp, rq_grp, rq_rd, rq_sbe, rq_last, rq_sz, rq_qmask, rq_lanes}),
-		.out_valid(f_valid), .out_ready(st == HEAD), .out_data(f_data), .count(f_count)
+		.clk(clk), .rst_n(rst_n), .flush(sa_tr_fifo),
+		.in_valid(rq_valid && !sa_tr_fifo), .in_ready(rq_ready),
+		.in_data({rq_warp, rq_grp, rq_rd, rq_sbe, rq_last, rq_sz, rq_qmask, rq_vlanes, rq_lanes}),
+		.out_valid(f_valid), .out_ready(!sa_tr_fifo && (st == HEAD)), .out_data(f_data), .count(f_count)
 	);
 
+	wire sb_out_valid;
+	wire [3:0] sb_out_mask;
+	wire sb_out_last;
+	wire sb_pop = !sa_tr_ctl && (st == GATHER) && qm[q] && tr_valid && sb_out_valid;
+	generate
+		if (ENABLE_NON_UNIFORM_TEX_IDX != 0) begin : g_sb_fifo
+			wire [5:0] sb_cnt_unused;
+			wire [4:0] sb_out_data;
+			atg_su_tex_fifo #(.W(5), .DEPTH_LOG2(5)) sb_fifo (
+				.clk(clk), .rst_n(rst_n), .flush(sa_tr_sbf),
+				.in_valid(sb_valid && !sa_tr_sbf), .in_ready(sb_ready),
+				.in_data({sb_mask, sb_last}),
+				.out_valid(sb_out_valid), .out_ready(sb_pop),
+				.out_data(sb_out_data), .count(sb_cnt_unused)
+			);
+			assign sb_out_mask = sb_out_data[4:1];
+			assign sb_out_last = sb_out_data[0];
+			wire unused_sb_cnt = &{1'b0, sb_cnt_unused};
+		end else begin : g_no_sb_fifo
+			assign sb_ready     = 1'b1;
+			assign sb_out_valid = 1'b1;
+			assign sb_out_mask  = 4'hF;
+			assign sb_out_last  = 1'b1;
+			wire unused_sb_in = &{1'b0, sb_valid, sb_mask, sb_last, sb_pop};
+		end
+	endgenerate
+
 	wire q_end = {{(32 - QW){1'b0}}, q} == NQ - 1;
-	assign tr_ready = st == GATHER && qm[q];
-	(* keep = "true", max_fanout = 12 *) wire gather_we = (st == GATHER) && qm[q] && tr_valid;
+	assign tr_ready = sess_abort_tr_r ? 1'b1 : ((st == GATHER) && qm[q] && sb_out_valid);
+	(* keep = "true", max_fanout = 12 *) wire gather_we = !sa_tr_ctl && (st == GATHER) && qm[q] && tr_valid && sb_out_valid;
+	wire gather_q_adv = !qm[q] || (tr_valid && sb_out_valid && sb_out_last);
+	assign ret_busy = (st != HEAD) || f_valid;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] en_post_tret0;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [31:0] en_post_tret1;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] c_rep [0:NPHYS-1];
@@ -211,7 +282,7 @@ module atg_su_tex_ret #(
 		wire [3:0] bufq_we_lane;
 		genvar glb;
 		for (glb = 0; glb < 4; glb = glb + 1) begin : g_bwe_l
-			assign bufq_we_lane[glb] = bufq_we_raw && en_post_tret0[(gq * 4 + glb) % 16];
+			assign bufq_we_lane[glb] = bufq_we_raw && sb_out_mask[glb] && en_post_tret0[(gq * 4 + glb) % 16];
 		end
 		for (glq = 0; glq < 4; glq = glq + 1) begin : g_bufq_lane
 			for (gh = 0; gh < 2; gh = gh + 1) begin : g_bufq_half
@@ -236,10 +307,12 @@ module atg_su_tex_ret #(
 				for (gnib = 0; gnib < 4; gnib = gnib + 1) begin : g_c_nib
 					localparam integer N_OFF = gnib * 4;
 					wire [1:0] c_nib = c_rep[L_IDX] & {2{gh ? en_post_tret_c1[(L_IDX * 4 + gnib) % 32] : en_post_tret_c0[(L_IDX * 4 + gnib) % 32]}};
-					assign l_data_w[L_IDX*32 + gh*16 + N_OFF +: 4] =
+					wire vl_nib = gh ? ((gnib < 2) ? vlanes_b2[L_IDX] : vlanes_b3[L_IDX])
+					                 : ((gnib < 2) ? vlanes_b0[L_IDX] : vlanes_b1[L_IDX]);
+					assign l_data_w[L_IDX*32 + gh*16 + N_OFF +: 4] = vl_nib ? (
 						(c_nib == 2'd0) ? b_c0[N_OFF +: 4] :
 						(c_nib == 2'd1) ? b_c1[N_OFF +: 4] :
-						(c_nib == 2'd2) ? b_c2[N_OFF +: 4] : b_c3[N_OFF +: 4];
+						(c_nib == 2'd2) ? b_c2[N_OFF +: 4] : b_c3[N_OFF +: 4]) : 4'd0;
 				end
 			end
 		end
@@ -256,7 +329,7 @@ module atg_su_tex_ret #(
 	am_add #(.W(2)) u_c (.a(c), .b(2'd0), .ci(1'b1), .s(c_next), .co(cn_co_unused));
 	am_add #(.W(QW)) u_q (.a(q), .b({QW{1'b0}}), .ci(1'b1), .s(q_next), .co(qn_co_unused));
 
-	assign l_valid = st == BEAT;
+	assign l_valid = !sess_abort_l_r && (st == BEAT);
 	assign l_warp = warp;
 	assign l_grp = grp;
 	assign l_rd = rd_c;
@@ -266,11 +339,12 @@ module atg_su_tex_ret #(
 	assign l_sbe = sbe;
 	assign l_cls = ATG_CLS_T;
 
-	wire rst_p = !rst_n;
 	(* dont_touch = "true" *)
 	wire head_take_a = (st == HEAD) && f_valid && en_post_tret0[14];
 	(* dont_touch = "true" *)
 	wire head_take_b = (st == HEAD) && f_valid && en_post_tret0[15];
+	wire head_take_v0 = (st == HEAD) && f_valid && en_post_tret_sa[7];
+	wire head_take_v1 = (st == HEAD) && f_valid && en_post_tret_sa[8];
 	integer kcr;
 	wire beat_adv_raw = (st == BEAT) && l_ready;
 	wire beat_adv_g0  = beat_adv_raw && en_post_tret0[13];
@@ -282,12 +356,59 @@ module atg_su_tex_ret #(
 	wire head_go_g2   = head_go_raw && en_post_tret_c1[27];
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
-			en_post_tret0 <= 16'd0;
-			en_post_tret1 <= 32'd0;
+			en_post_tret0   <= 16'd0;
+			en_post_tret1   <= 32'd0;
 			en_post_tret_c0 <= 32'd0;
 			en_post_tret_c1 <= 32'd0;
+		end else begin
+			en_post_tret0   <= 16'hFFFF;
+			en_post_tret1   <= 32'hFFFFFFFF;
+			en_post_tret_c0 <= 32'hFFFFFFFF;
+			en_post_tret_c1 <= 32'hFFFFFFFF;
+		end
+	end
+	always @(posedge clk or posedge rst_p) begin
+		if (rst_p) begin
+			vlanes_b0 <= {NPHYS{1'b0}};
+			vlanes_b1 <= {NPHYS{1'b0}};
+		end else if (sa_tr_vl0) begin
+			vlanes_b0 <= {NPHYS{1'b0}};
+			vlanes_b1 <= {NPHYS{1'b0}};
+		end else if (head_take_v0) begin
+			vlanes_b0 <= f_data[NPHYS +: NPHYS];
+			vlanes_b1 <= f_data[NPHYS +: NPHYS];
+		end
+	end
+	always @(posedge clk or posedge rst_p) begin
+		if (rst_p) begin
+			vlanes_b2 <= {NPHYS{1'b0}};
+			vlanes_b3 <= {NPHYS{1'b0}};
+		end else if (sa_tr_vl1) begin
+			vlanes_b2 <= {NPHYS{1'b0}};
+			vlanes_b3 <= {NPHYS{1'b0}};
+		end else if (head_take_v1) begin
+			vlanes_b2 <= f_data[NPHYS +: NPHYS];
+			vlanes_b3 <= f_data[NPHYS +: NPHYS];
+		end
+	end
+	always @(posedge clk or posedge rst_p) begin
+		if (rst_p) begin
 			for (kcr = 0; kcr < NPHYS; kcr = kcr + 1)
 				c_rep[kcr] <= 2'd0;
+		end else if (sa_tr_crep) begin
+			for (kcr = 0; kcr < NPHYS; kcr = kcr + 1)
+				c_rep[kcr] <= 2'd0;
+		end else begin
+			for (kcr = 0; kcr < NPHYS; kcr = kcr + 1) begin
+				if ((kcr < 4 ? head_go_g1 : head_go_g2) && en_post_tret0[(14 + (kcr / 4)) % 16])
+					c_rep[kcr] <= 2'd0;
+				else if ((kcr < 4 ? beat_adv_g1 : beat_adv_g2) && en_post_tret_c0[(24 + kcr) % 32])
+					c_rep[kcr] <= c_next;
+			end
+		end
+	end
+	always @(posedge clk or posedge rst_p) begin
+		if (rst_p) begin
 			st <= HEAD;
 			q <= {QW{1'b0}};
 			c <= 2'd0;
@@ -299,23 +420,26 @@ module atg_su_tex_ret #(
 			sz <= 1'b0;
 			qm <= {NQ{1'b0}};
 			lanes <= {NPHYS{1'b0}};
+		end else if (sa_tr_st) begin
+			st <= HEAD;
+			q <= {QW{1'b0}};
+			c <= 2'd0;
+			qm <= {NQ{1'b0}};
+			lanes <= {NPHYS{1'b0}};
 		end else begin
-			en_post_tret0 <= 16'hFFFF;
-			en_post_tret1 <= 32'hFFFFFFFF;
-			en_post_tret_c0 <= 32'hFFFFFFFF;
-			en_post_tret_c1 <= 32'hFFFFFFFF;
 			if (head_take_a) begin
-				{warp, grp, rd, sbe} <= f_data[RW-1 : 2 + NQ + NPHYS];
+				{warp, grp, rd, sbe} <= f_data[RW-1 : 2 + NQ + 2*NPHYS];
 			end
 			if (head_take_b) begin
-				{last, sz, qm, lanes} <= f_data[2 + NQ + NPHYS - 1 : 0];
+				{last, sz, qm} <= f_data[2 + NQ + 2*NPHYS - 1 : 2*NPHYS];
+				lanes <= f_data[NPHYS-1:0];
 			end
 			case (st)
 			HEAD: if (f_valid) begin
 				q <= {QW{1'b0}};
-				st <= f_data[NPHYS +: NQ] == {NQ{1'b0}} ? BEAT : GATHER;
+				st <= f_data[2*NPHYS +: NQ] == {NQ{1'b0}} ? BEAT : GATHER;
 			end
-			GATHER: if (!qm[q] || tr_valid) begin
+			GATHER: if (gather_q_adv) begin
 				q <= q_next;
 				if (q_end)
 					st <= BEAT;
@@ -330,16 +454,10 @@ module atg_su_tex_ret #(
 				c <= 2'd0;
 			else if (beat_adv_g0)
 				c <= c_next;
-			for (kcr = 0; kcr < NPHYS; kcr = kcr + 1) begin
-				if ((kcr < 4 ? head_go_g1 : head_go_g2) && en_post_tret0[(14 + (kcr / 4)) % 16])
-					c_rep[kcr] <= 2'd0;
-				else if ((kcr < 4 ? beat_adv_g1 : beat_adv_g2) && en_post_tret_c0[(24 + kcr) % 32])
-					c_rep[kcr] <= c_next;
-			end
 		end
 	end
 
-	wire unused_ok = &{1'b0, f_count};
+	wire unused_ok = &{1'b0, f_count, en_post_tret_sa[15:9]};
 endmodule
 
 `default_nettype wire

@@ -43,10 +43,13 @@ module atg_su_tex #(
 	parameter WARP_W = 2,	/* log2(NWARPS) */
 	parameter GRP_W = 2,	/* log2(32/NPHYS): the lane-group number of a warp (0 for NPHYS 32 is given as 1 bit) */
 	parameter SBE_W = 2,	/* log2(SB_ENTRIES); the value of all ones above the entries is "no entry" (an entry index is SBE_W+1 bits) */
-	parameter UOP_W = 113	/* Width of the decoded instruction (= ATG_UOP_W of include/atg_su_uop.vh) */
+	parameter UOP_W = 113,	/* Width of the decoded instruction (= ATG_UOP_W of include/atg_su_uop.vh) */
+	parameter ENABLE_NON_UNIFORM_TEX_IDX = 0	/* 1: iterate divergent per-lane .idx (tex_slot, samp_slot) per quad */
 ) (
 input wire clk,
 input wire rst_n,
+	input wire sess_abort,
+	output wire tex_busy,
 	/* Issued instruction, one lane group per cycle (from atg_su_opd, shared by all units) */
 input wire x_valid,
 input wire [WARP_W-1:0] x_warp,
@@ -77,8 +80,8 @@ output wire [2:0] l_cls,
 output wire tx_valid,
 input wire tx_ready,
 output reg [7:0] tx_op,
-output reg [15:0] tx_slot,
-output reg [15:0] tx_samp_slot,
+output wire [15:0] tx_slot,
+output wire [15:0] tx_samp_slot,
 output reg tx_vs,	/* a vertex warp's request (the vertex stage's slots) */
 output reg tx_cs,	/* a compute warp's request (compute bind point) */
 output wire [3:0] tx_mask,
@@ -124,18 +127,29 @@ reg [WARP_W-1:0] warp;
 reg [GRP_W-1:0] grp;
 reg [6:0] rd;
 reg last;
+	reg [15:0] tx_slot_r, tx_samp_slot_r;
+	reg [5:0] inflight_q_cnt;
+	reg nu_mode;
+	reg nu_nosamp;
+	reg [3:0] nu_done;
+	reg [NPHYS*16-1:0] nu_slot_r;
+	reg [NPHYS*16-1:0] nu_samp_r;
 
-wire mine = x_valid && x_uop[ATG_UOP_UNIT +: 4] == ATG_UNIT_TEX;
+	wire mine = !sess_abort && x_valid && x_uop[ATG_UOP_UNIT +: 4] == ATG_UNIT_TEX;
 wire cform = x_uop[ATG_UOP_OP + ATG_TEX_CFORM];
 wire three = x_uop[ATG_UOP_THREE];	/* a .3 form (atg_su_dec) */
 wire wide = cform || three;	/* two operand passes */
+	wire is_texf = x_uop[ATG_UOP_OP +: 2] == 2'd2;
 wire is_texsz = x_uop[ATG_UOP_OP +: 2] == 2'd3;
 wire rmode = x_uop[ATG_UOP_SUB + 4];	/* w1[21] Register mode (.idx) */
 wire rmode_pass = rmode && !is_texsz;
 wire [NPHYS-1:0] exec = x_mask[NPHYS-1:0];
+	wire [NPHYS-1:0] side = x_mask[2*NPHYS-1:NPHYS];
 wire rq_ready;
+	wire sb_ready;
+	wire ret_busy;
 
-	/* First active EXEC lane's low 16 bits for uniform Register-mode .idx */
+	/* First active live (side) lane's low 16 bits for uniform Register-mode .idx */
 reg [15:0] rm_xa, rm_xb;
 	integer rli;
 	always @(*) begin
@@ -147,18 +161,31 @@ reg [15:0] rm_xa, rm_xb;
 				rm_xb = x_b[rli*32 +: 16];
 			end
 		end
+		for (rli = NPHYS - 1; rli >= 0; rli = rli - 1) begin
+			if (side[rli]) begin
+				rm_xa = x_a[rli*32 +: 16];
+				rm_xb = x_b[rli*32 +: 16];
+			end
+		end
 	end
 
-	/* Which quads of the group have EXEC lanes, and the last of them. */
+	/* Helper & killed lane fault suppression (§5.12):
+	 * - Skip any quad with no live (side = EXEC & COV & ~KILL) lanes.
+	 * - For texf/texsz (no derivatives), mask tx_mask to side so helper/killed lanes never fetch/fault.
+	 * - For texl/texb/texg/texqlod, keep EXEC lanes in live quads for quad derivatives. */
 reg [NQ-1:0] qm;
 reg [QW-1:0] ql;
+	reg [NPHYS-1:0] send_lanes;
 	integer i;
 	always @(*) begin
 		ql = {QW{1'b0}};
+		send_lanes = {NPHYS{1'b0}};
 		for (i = 0; i < NQ; i = i + 1) begin
-			qm[i] = exec[4*i +: 4] != 4'd0;
-			if (qm[i])
+			qm[i] = side[4*i +: 4] != 4'd0;
+			if (qm[i]) begin
 				ql = i[QW-1:0];
+				send_lanes[4*i +: 4] = (is_texf || is_texsz) ? side[4*i +: 4] : exec[4*i +: 4];
+			end
 		end
 	end
 wire take = mine && x_ready;
@@ -177,12 +204,47 @@ wire take_dref_b, take_dref_c;
 	assign take_dref_b = take_dref;
 	assign take_dref_c = take_dref;
 	/* The record goes to the return half with the group's last pass. */
-wire push = take && (rmode_pass ? (st_c == RMODE) : (st_c == DREF || !wide));
+	wire push = !sess_abort && take && (rmode_pass ? (st_c == RMODE) : (st_c == DREF || !wide));
 
 assign x_ready = (st_c == IDLE || st_c == DREF || st_c == RMODE) && rq_ready;
 wire [3:0] qmask = lanes[q*4 +: 4];
-assign tx_valid = st_d == SEND && qmask != 4'd0;
-assign tx_mask = qmask;
+
+	/* Non-uniform texture/sampler indexing per quad (when ENABLE_NON_UNIFORM_TEX_IDX != 0). */
+	wire [3:0] nu_rem = qmask & ~nu_done;
+	wire [1:0] nu_fl = nu_rem[0] ? 2'd0 : nu_rem[1] ? 2'd1 : nu_rem[2] ? 2'd2 : 2'd3;
+	reg [15:0] nu_q_slot [0:3];
+	reg [15:0] nu_q_samp [0:3];
+	integer nqi, nql;
+	always @(*) begin
+		for (nql = 0; nql < 4; nql = nql + 1) begin
+			nu_q_slot[nql] = nu_slot_r[nql*16 +: 16];
+			nu_q_samp[nql] = nu_samp_r[nql*16 +: 16];
+			for (nqi = 1; nqi < NQ; nqi = nqi + 1) begin
+				if (q == nqi[QW-1:0]) begin
+					nu_q_slot[nql] = nu_slot_r[(nqi*4 + nql)*16 +: 16];
+					nu_q_samp[nql] = nu_samp_r[(nqi*4 + nql)*16 +: 16];
+		end
+	end
+			end
+		end
+	wire [15:0] nu_cur_slot = nu_q_slot[nu_fl];
+	wire [15:0] nu_cur_samp = nu_q_samp[nu_fl];
+	wire [3:0] nu_sub_mask;
+	genvar gnl;
+	generate
+		for (gnl = 0; gnl < 4; gnl = gnl + 1) begin : g_nu_sm
+			assign nu_sub_mask[gnl] = nu_rem[gnl] && (nu_q_slot[gnl] == nu_cur_slot) &&
+				(nu_nosamp || (nu_q_samp[gnl] == nu_cur_samp));
+	end
+	endgenerate
+	wire nu_active   = (ENABLE_NON_UNIFORM_TEX_IDX != 0) && nu_mode;
+	wire [3:0] eff_tx_mask = nu_active ? nu_sub_mask : qmask;
+	wire eff_sub_last = nu_active ? ((nu_rem & ~nu_sub_mask) == 4'd0) : 1'b1;
+	wire q_empty = (qmask == 4'd0);
+	assign tx_valid = !sess_abort && (st_d == SEND) && !q_empty && sb_ready;
+	assign tx_mask = eff_tx_mask;
+	assign tx_slot = nu_active ? nu_cur_slot : tx_slot_r;
+	assign tx_samp_slot = nu_active ? (nu_nosamp ? 16'd0 : nu_cur_samp) : tx_samp_slot_r;
 
 	/* Quad q's coordinates (640 bits = 4 lanes in quad × 10 16-bit half-words per lane),
 	 * stored in per-slice registers so each CE/mux net drives at most 16 bits. */
@@ -272,7 +334,20 @@ wire qn_co_unused;
 wire [2:0] qnum = qn[2:0];
 wire [5:0] wpad = {{(6 - WARP_W){1'b0}}, warp};
 assign tx_tag = {3'd0, wpad[2:0], qnum, rd};
-assign tx_last = last && q == lastq;
+	assign tx_last = last && (q == lastq) && eff_sub_last;
+
+	/* Track outstanding TU quad transactions for clean sess_abort drain. */
+	wire tx_fire = tx_valid && tx_ready;
+	wire tr_fire = tr_valid && tr_ready;
+	always @(posedge clk or posedge rst_p) begin
+		if (rst_p)
+			inflight_q_cnt <= 6'd0;
+		else if (tx_fire && !tr_fire)
+			inflight_q_cnt <= inflight_q_cnt + 6'd1;
+		else if (!tx_fire && tr_fire && (inflight_q_cnt != 6'd0))
+			inflight_q_cnt <= inflight_q_cnt - 6'd1;
+		end
+	assign tex_busy = (inflight_q_cnt != 6'd0) || (!sess_abort && ((st != IDLE) || ret_busy));
 
 
 wire take_idle_a = !rst_p && take_idle;
@@ -289,12 +364,12 @@ wire take_idle_c1b = take_idle;
 wire take_dref_c0 = take_dref_c;
 wire take_dref_c1a = take_dref_c;
 wire take_dref_c1b = take_dref_c;
-wire send_last_clr_a = (st_c == SEND) && (!tx_valid || tx_ready) && (q == lastq);
-wire send_last_clr_b = (st_c == SEND) && (!tx_valid || tx_ready) && (q == lastq);
-wire send_adv_0 = (st_b == SEND) && (!tx_valid || tx_ready);
-wire send_adv_1 = (st_b == SEND) && (!tx_valid || tx_ready);
+	wire send_last_clr_a = (st_c == SEND) && (q_empty || (tx_valid && tx_ready && eff_sub_last)) && (q == lastq);
+	wire send_last_clr_b = (st_c == SEND) && (q_empty || (tx_valid && tx_ready && eff_sub_last)) && (q == lastq);
+	wire send_adv_0 = (st_b == SEND) && (q_empty || (tx_valid && tx_ready && eff_sub_last));
+	wire send_adv_1 = (st_b == SEND) && (q_empty || (tx_valid && tx_ready && eff_sub_last));
 
-	integer kqr;
+	integer kqr, knu;
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
 			for (kqr = 0; kqr < 8; kqr = kqr + 1)
@@ -316,9 +391,31 @@ wire send_adv_1 = (st_b == SEND) && (!tx_valid || tx_ready);
 			tx_vs <= 1'b0;
 			tx_cs <= 1'b0;
 			tx_op <= 8'd0;
-			tx_slot <= 16'd0;
-			tx_samp_slot <= 16'd0;
+			tx_slot_r <= 16'd0;
+			tx_samp_slot_r <= 16'd0;
 			tx_off <= 12'd0;
+			nu_mode <= 1'b0;
+			nu_nosamp <= 1'b0;
+			nu_done <= 4'd0;
+			nu_slot_r <= {(NPHYS*16){1'b0}};
+			nu_samp_r <= {(NPHYS*16){1'b0}};
+		end else if (sess_abort) begin
+			for (kqr = 0; kqr < 8; kqr = kqr + 1)
+				q_rep_grp[kqr] <= {QW{1'b0}};
+			st <= IDLE;
+			st_b <= IDLE;
+			st_c <= IDLE;
+			st_d <= IDLE;
+			st_idle_ql <= {(4*NQ){1'b1}};
+			st_dref_ql <= {(4*NQ){1'b0}};
+			lanes <= {NPHYS{1'b0}};
+			last <= 1'b0;
+			q <= {QW{1'b0}};
+			q_ctrl <= {QW{1'b0}};
+			lastq <= {QW{1'b0}};
+			nu_mode <= 1'b0;
+			nu_nosamp <= 1'b0;
+			nu_done <= 4'd0;
 		end else begin
 			if (take_idle_a) begin
 				warp <= x_warp;
@@ -329,12 +426,21 @@ wire send_adv_1 = (st_b == SEND) && (!tx_valid || tx_ready);
 			end
 			if (take_idle_b) begin
 				tx_op <= {1'b0, x_uop[ATG_UOP_OP +: 7]};
+				nu_mode <= (ENABLE_NON_UNIFORM_TEX_IDX != 0) && rmode;
+				nu_nosamp <= is_texf || is_texsz;
+				nu_done <= 4'd0;
 				if (!rmode) begin
-					tx_slot <= {10'd0, x_uop[ATG_UOP_TEX_HI +: 2], x_uop[ATG_UOP_SUB +: 4]};
-					tx_samp_slot <= {10'd0, x_uop[ATG_UOP_SAMP_SLOT +: 6]};
+					tx_slot_r <= {10'd0, x_uop[ATG_UOP_TEX_HI +: 2], x_uop[ATG_UOP_SUB +: 4]};
+					tx_samp_slot_r <= {10'd0, x_uop[ATG_UOP_SAMP_SLOT +: 6]};
 				end else if (is_texsz) begin
-					tx_slot <= rm_xb;
-					tx_samp_slot <= 16'd0;
+					tx_slot_r <= rm_xb;
+					tx_samp_slot_r <= 16'd0;
+					if (ENABLE_NON_UNIFORM_TEX_IDX != 0) begin
+						for (knu = 0; knu < NPHYS; knu = knu + 1) begin
+							nu_slot_r[knu*16 +: 16] <= x_b[knu*32 +: 16];
+							nu_samp_r[knu*16 +: 16] <= 16'd0;
+				end
+			end
 				end
 			end
 			if (take_idle_c) begin
@@ -355,8 +461,11 @@ wire send_adv_1 = (st_b == SEND) && (!tx_valid || tx_ready);
 			if (send_adv_0) begin
 				q <= q_next;
 				q_ctrl <= q_next;
+				nu_done <= 4'd0;
 				for (kqr = 0; kqr < 4; kqr = kqr + 1)
 					q_rep_grp[kqr] <= q_next;
+			end else if ((st_b == SEND) && tx_valid && tx_ready && nu_active) begin
+				nu_done <= nu_done | nu_sub_mask;
 			end
 			if (send_adv_1) begin
 				for (kqr = 4; kqr < 8; kqr = kqr + 1)
@@ -402,8 +511,15 @@ wire send_adv_1 = (st_b == SEND) && (!tx_valid || tx_ready);
 				end
 			end
 			RMODE: if (take_rmode) begin
-				tx_slot <= rm_xa;
-				tx_samp_slot <= rm_xb;
+				tx_slot_r <= rm_xa;
+				tx_samp_slot_r <= rm_xb;
+				if (ENABLE_NON_UNIFORM_TEX_IDX != 0) begin
+					for (knu = 0; knu < NPHYS; knu = knu + 1) begin
+						nu_slot_r[knu*16 +: 16] <= x_a[knu*32 +: 16];
+						nu_samp_r[knu*16 +: 16] <= x_b[knu*32 +: 16];
+		end
+	end
+				nu_done <= 4'd0;
 				last <= x_last;
 				lastq <= ql;
 				if (qm != {NQ{1'b0}}) begin
@@ -418,7 +534,7 @@ wire send_adv_1 = (st_b == SEND) && (!tx_valid || tx_ready);
 					st_d <= IDLE;
 				end
 			end
-			SEND: if (!tx_valid || tx_ready) begin
+			SEND: if (q_empty || (tx_valid && tx_ready && eff_sub_last)) begin
 				if (q == lastq) begin
 					st <= IDLE;
 					st_b <= IDLE;
@@ -434,7 +550,7 @@ wire send_adv_1 = (st_b == SEND) && (!tx_valid || tx_ready);
 			end
 			endcase
 			if (take_idle_c0)
-				lanes <= exec;
+				lanes <= send_lanes;
 			if (take_idle_c1a) begin
 				if (wide) begin
 					st_idle_ql[2*NQ-1:0] <= {(2*NQ){1'b0}};
@@ -452,7 +568,7 @@ wire send_adv_1 = (st_b == SEND) && (!tx_valid || tx_ready);
 				end
 			end
 			if (take_dref_c0)
-				lanes <= exec;
+				lanes <= send_lanes;
 			if (take_dref_c1a) begin
 				st_dref_ql[2*NQ-1:0] <= {(2*NQ){1'b0}};
 				if (!rmode_pass && qm == {NQ{1'b0}})
@@ -464,7 +580,7 @@ wire send_adv_1 = (st_b == SEND) && (!tx_valid || tx_ready);
 					st_idle_ql[4*NQ-1:2*NQ] <= {(2*NQ){1'b1}};
 			end
 			if (take_rmode) begin
-				lanes <= exec;
+				lanes <= send_lanes;
 				if (qm == {NQ{1'b0}})
 					st_idle_ql <= {(4*NQ){1'b1}};
 			end
@@ -475,19 +591,23 @@ wire send_adv_1 = (st_b == SEND) && (!tx_valid || tx_ready);
 		end
 	end
 
-	atg_su_tex_ret #(.NPHYS(NPHYS), .WARP_W(WARP_W), .GRP_W(GRP_W), .SBE_W(SBE_W)) ret (
-		.clk(clk), .rst_n(rst_n),
+	atg_su_tex_ret #(
+		.NPHYS(NPHYS), .WARP_W(WARP_W), .GRP_W(GRP_W), .SBE_W(SBE_W),
+		.ENABLE_NON_UNIFORM_TEX_IDX(ENABLE_NON_UNIFORM_TEX_IDX)
+	) ret (
+		.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort), .ret_busy(ret_busy),
 		.rq_valid(push), .rq_ready(rq_ready), .rq_warp(x_warp), .rq_grp(x_grp),
 		.rq_rd(x_uop[ATG_UOP_RD +: 7]), .rq_sbe(x_sbe), .rq_last(x_last),
-		.rq_sz(x_uop[ATG_UOP_OP +: 2] == 2'd3), .rq_qmask(qm), .rq_lanes(exec),
+		.rq_sz(x_uop[ATG_UOP_OP +: 2] == 2'd3), .rq_qmask(qm), .rq_vlanes(send_lanes), .rq_lanes(exec),
+		.sb_valid(tx_fire), .sb_ready(sb_ready), .sb_mask(eff_tx_mask), .sb_last(eff_sub_last),
 		.tr_valid(tr_valid), .tr_ready(tr_ready), .tr_data(tr_data),
 		.l_valid(l_valid), .l_ready(l_ready), .l_warp(l_warp), .l_grp(l_grp), .l_rd(l_rd),
 		.l_data(l_data), .l_lanes(l_lanes), .l_wr(l_wr), .l_last(l_last), .l_sbe(l_sbe),
 		.l_cls(l_cls)
 	);
 
-wire unused_ok = &{1'b0, x_pc, x_mask[2*NPHYS-1:NPHYS], x_info[31:18], x_info[15:0], x_uop, tr_tag, tr_last, wpad[5:3], qn[31:3],
-		(NWARPS != 0)};
+	wire unused_ok = &{1'b0, x_pc, x_info[31:18], x_info[15:0], x_uop, tr_tag, tr_last, wpad[5:3], qn[31:3],
+		(NWARPS != 0), nu_cur_slot, nu_cur_samp, nu_sub_mask, nu_done};
 endmodule
 
 `default_nettype wire

@@ -291,24 +291,19 @@ module sukuna_l2_cache #(
       (* dont_touch = "true" *) wire tag_wen = way_refill_wen || way_write_hit;
       (* dont_touch = "true" *) wire way_ren = (way_state0_q == S_READ);
 
-      // Tag Array ({dirty, valid, tag}) in Block RAM (1 RAMB18E1 per way, COLLISION_FWD=0)
-      sk_ram_bram #(
-        .DATA_WIDTH     (TAG_WIDTH + 2),
-        .ADDR_WIDTH     (INDEX_BITS),
-        .DEPTH          (SETS),
-        .PIPELINE_STAGES(1),
-        .BYTE_WRITE_EN  (0),
-        .COLLISION_FWD  (0)
+      // Tag Array ({dirty, valid, tag}) in Block RAM (1 RAMB18E2 per way, INIT_ZERO=1)
+      am_bram_sdp #(
+        .W        (TAG_WIDTH + 2),
+        .ADDR_W   (INDEX_BITS),
+        .INIT_ZERO(1)
       ) u_l2_tag_ram (
-        .clk_i  (clk_i),
-        .rst_ni (rst_ni),
-        .wen_i  (tag_wen),
-        .wstrb_i(1'b1),
-        .waddr_i(way_waddr_q),
-        .wdata_i({(!way_is_refill_q || way_req_write_q), 1'b1, way_wr_tag}),
-        .ren_i  (way_ren),
-        .raddr_i(way_raddr_q),
-        .rdata_o(tag_rdata[w])
+        .clk  (clk_i),
+        .we   (tag_wen),
+        .waddr(way_waddr_q),
+        .wdata({(!way_is_refill_q || way_req_write_q), 1'b1, way_wr_tag}),
+        .re   (way_ren),
+        .raddr(way_raddr_q),
+        .rdata(tag_rdata[w])
       );
 
       // Per-way 64-bit write data assembled from the 4 banks (each bit drives 8 LUT3s in way w)
@@ -404,24 +399,22 @@ module sukuna_l2_cache #(
             bank_merge_strb_q[bb] ? way_wdata64[DW_B*8 +: 8] : mem_resp_rdata_i[(gb*16 + bb)*8 +: 8];
         end
 
-        sk_ram_bram #(
-          .DATA_WIDTH     (128),
-          .ADDR_WIDTH     (INDEX_BITS),
-          .DEPTH          (SETS),
-          .PIPELINE_STAGES(1),
-          .BYTE_WRITE_EN  (1),
-          .WE_WIDTH       (16),
-          .COLLISION_FWD  (0)
+        am_bram_sdp_be #(
+          .W        (128),
+          .AW       (INDEX_BITS),
+          .DEPTH    (SETS),
+          .WE_W     (16),
+          .PIPE     (1),
+          .INIT_ZERO(1)
         ) u_l2_data_bank (
-          .clk_i  (clk_i),
-          .rst_ni (rst_ni),
-          .wen_i  (bank_wen),
-          .wstrb_i(bank_ram_wstrb_q),
-          .waddr_i(way_waddr_q),
-          .wdata_i(bank_wdata),
-          .ren_i  (way_ren),
-          .raddr_i(way_raddr_q),
-          .rdata_o(data_rdata[w][gb*128 +: 128])
+          .clk  (clk_i),
+          .we   (bank_wen),
+          .wstrb(bank_ram_wstrb_q),
+          .waddr(way_waddr_q),
+          .wdata(bank_wdata),
+          .re   (way_ren),
+          .raddr(way_raddr_q),
+          .rdata(data_rdata[w][gb*128 +: 128])
         );
       end
 

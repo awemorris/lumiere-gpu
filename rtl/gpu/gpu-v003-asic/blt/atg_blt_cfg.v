@@ -84,7 +84,7 @@ module atg_blt_cfg #(
 	/* verilator lint_on MULTIDRIVEN */
 
 	wire [7:0] rst_s0_n;
-	wire [64:0] rst_s1_q;
+	wire [66:0] rst_s1_q;
 	genvar gr_c0, gr_c;
 	generate
 		for (gr_c0 = 0; gr_c0 < 8; gr_c0 = gr_c0 + 1) begin : g_rst_s0
@@ -94,6 +94,8 @@ module atg_blt_cfg #(
 			atg_blt_inv u_rst_s1 (.a(rst_s0_n[gr_c / 8]), .y(rst_s1_q[gr_c]));
 		end
 		atg_blt_inv u_rst_s1_64 (.a(rst_s0_n[7]), .y(rst_s1_q[64]));
+		atg_blt_inv u_rst_s1_65 (.a(rst_s0_n[6]), .y(rst_s1_q[65]));
+		atg_blt_inv u_rst_s1_66 (.a(rst_s0_n[5]), .y(rst_s1_q[66]));
 	endgenerate
 
 	(* keep = "true", dont_touch = "true" *) reg r_st_we_d0, r_st_we_d1, r_st_we_d2, r_st_we_d3, r_st_we_d4, r_st_we_d5, r_st_we_d6, r_st_we_d7;
@@ -101,6 +103,18 @@ module atg_blt_cfg #(
 	(* keep = "true", dont_touch = "true" *) reg [15:0] r_c_lo_buf0, r_c_lo_buf1, r_c_lo_buf2, r_c_lo_buf3;
 	(* keep = "true", dont_touch = "true" *) reg [15:0] r_c_hi_buf0, r_c_hi_buf1, r_c_hi_buf2, r_c_hi_buf3;
 	(* keep = "true", dont_touch = "true" *) reg r_op_we_d;
+	(* keep = "true", dont_touch = "true" *) reg [7:0] r_size_we_d, r_dxy_we_d;
+	wire st_we_size_w = st_we && (st_idx[8:5] == 4'd0) && (st_idx[4:0] == GHCI_S_BLT_SIZE[4:0]);
+	wire st_we_dxy_w  = st_we && (st_idx[8:5] == 4'd0) && (st_idx[4:0] == GHCI_S_BLT_DST_XY[4:0]);
+	always @(posedge clk or negedge rst_s1_q[66]) begin
+		if (!rst_s1_q[66]) begin
+			r_size_we_d <= 8'd0;
+			r_dxy_we_d  <= 8'd0;
+		end else begin
+			r_size_we_d <= {8{st_we_size_w}};
+			r_dxy_we_d  <= {8{st_we_dxy_w}};
+		end
+	end
 	always @(posedge clk or negedge rst_s1_q[0]) begin
 		if (!rst_s1_q[0]) begin
 			r_st_we_d0  <= 1'b0;
@@ -244,6 +258,7 @@ module atg_blt_cfg #(
 	wire we_clip_min_lo1_d   = r_st_we_d6 && (r_st_idx_d6[8:5] == 4'd0) && (r_st_idx_d6[4:0] == GHCI_S_BLT_CLIP_MIN[4:0]);
 	wire we_clip_max_lo0_d   = r_st_we_d5 && (r_st_idx_d5[8:5] == 4'd0) && (r_st_idx_d5[4:0] == GHCI_S_BLT_CLIP_MAX[4:0]);
 	wire we_clip_max_lo1_d   = r_st_we_d6 && (r_st_idx_d6[8:5] == 4'd0) && (r_st_idx_d6[4:0] == GHCI_S_BLT_CLIP_MAX[4:0]);
+	wire we_clip_en_d        = r_st_we_d0 && (r_st_idx_d0[8:5] == 4'd0) && (r_st_idx_d0[4:0] == GHCI_S_BLT_CLIP_MAX[4:0]);
 
 	wire we_dst_base_hi0_lo_d  = r_st_we_d4 && (r_st_idx_d4 == GHCI_S_BLT_DST_BASE_HI);
 	wire we_dst_base_hi1_lo_d  = r_st_we_d5 && (r_st_idx_d5 == GHCI_S_BLT_DST_BASE_HI);
@@ -505,7 +520,7 @@ module atg_blt_cfg #(
 	wire [1:0] op_in = s_op[1:0];
 	wire blend_in = s_op[GHCI_BLT_OP_BLEND];
 	wire rev_in = s_op[GHCI_BLT_OP_REVERSE];
-	wire [3:0] keep_in = s_op[GHCI_BLT_OP_KEEP +: 4];
+	wire [3:0] keep_in = r_c_hi_buf3[3:0];
 	wire p128_in = !p128_n;
 	wire [1:0] bpp_in = s_op[9:8];
 	wire [2:0] psl_in = p128_in ? 3'd4 : bpp_in == 2'd0 ? 3'd2 : bpp_in == 2'd1 ? 3'd1 : bpp_in == 2'd2 ? 3'd3 : 3'd0;
@@ -530,20 +545,44 @@ module atg_blt_cfg #(
 
 	/* The clipped rectangle. */
 	(* keep = "true", dont_touch = "true" *) reg [8:0] r_clip_en;
-	always @(posedge clk or negedge rst_s1_q[50]) begin
-		if (!rst_s1_q[50]) begin
+	always @(posedge clk or negedge rst_s1_q[65]) begin
+		if (!rst_s1_q[65]) begin
 			r_clip_en <= 9'd0;
-		end else if (we_clip_max_lo0_d) begin
+		end else if (we_clip_en_d) begin
 			r_clip_en <= {9{(r_c_lo_buf1 != 16'd0) || (r_c_hi_buf1 != 16'd0)}};
 		end
 	end
 	assign dx = {1'b0, s_dst_xy[15:0]};
 	assign dy = {1'b0, s_dst_xy[31:16]};
+	wire [15:0] dx_end_a = {
+		r_dxy_we_d[3] ? r_c_lo_buf2[15:12] : s_dst_xy[15:12],
+		r_dxy_we_d[2] ? r_c_lo_buf2[11:8]  : s_dst_xy[11:8],
+		r_dxy_we_d[1] ? r_c_lo_buf0[7:4]   : s_dst_xy[7:4],
+		r_dxy_we_d[0] ? r_c_lo_buf0[3:0]   : s_dst_xy[3:0]
+	};
+	wire [15:0] dy_end_a = {
+		r_dxy_we_d[7] ? r_c_hi_buf2[15:12] : s_dst_xy[31:28],
+		r_dxy_we_d[6] ? r_c_hi_buf2[11:8]  : s_dst_xy[27:24],
+		r_dxy_we_d[5] ? r_c_hi_buf0[7:4]   : s_dst_xy[23:20],
+		r_dxy_we_d[4] ? r_c_hi_buf0[3:0]   : s_dst_xy[19:16]
+	};
+	wire [15:0] szx_end_b = {
+		r_size_we_d[3] ? r_c_lo_buf3[15:12] : s_size[15:12],
+		r_size_we_d[2] ? r_c_lo_buf3[11:8]  : s_size[11:8],
+		r_size_we_d[1] ? r_c_lo_buf1[7:4]   : s_size[7:4],
+		r_size_we_d[0] ? r_c_lo_buf1[3:0]   : s_size[3:0]
+	};
+	wire [15:0] szy_end_b = {
+		r_size_we_d[7] ? r_c_hi_buf3[15:12] : s_size[31:28],
+		r_size_we_d[6] ? r_c_hi_buf3[11:8]  : s_size[27:24],
+		r_size_we_d[5] ? r_c_hi_buf1[7:4]   : s_size[23:20],
+		r_size_we_d[4] ? r_c_hi_buf1[3:0]   : s_size[19:16]
+	};
 	wire [16:0] dx_end, dy_end;
 	wire [1:0] end_co_unused;
 
-	am_add #(.W(17)) a_dxe (.a(dx), .b({1'b0, s_size[15:0]}), .ci(1'b0), .s(dx_end), .co(end_co_unused[0]));
-	am_add #(.W(17)) a_dye (.a(dy), .b({1'b0, s_size[31:16]}), .ci(1'b0), .s(dy_end), .co(end_co_unused[1]));
+	am_add #(.W(17)) a_dxe (.a({1'b0, dx_end_a}), .b({1'b0, szx_end_b}), .ci(1'b0), .s(dx_end), .co(end_co_unused[0]));
+	am_add #(.W(17)) a_dye (.a({1'b0, dy_end_a}), .b({1'b0, szy_end_b}), .ci(1'b0), .s(dy_end), .co(end_co_unused[1]));
 
 	(* max_fanout = 16 *) reg [16:0] r_dx_end, r_dy_end;
 	always @(posedge clk or negedge rst_s1_q[52]) begin

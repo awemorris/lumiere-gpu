@@ -40,9 +40,17 @@
 `timescale 1ns / 1ps
 `default_nettype none
 
-module atg_tu_ffilt (
+module atg_tu_ffilt #(
+	parameter ENABLE_BC = 1,
+	parameter ENABLE_ETC2 = 1,
+	parameter ENABLE_ASTC = 0,
+	parameter ENABLE_ASTC_HDR = 0,
+	parameter ENABLE_SAMPLER_MINMAX = 0,
+	parameter ENABLE_SAMPLER_YCBCR = 0
+) (
 	input wire clk,
 	input wire rst_n,
+	input wire sess_abort,
 	/* From atg_tu_cache */
 	input wire tc_valid,
 	output wire tc_ready,
@@ -53,6 +61,9 @@ module atg_tu_ffilt (
 	input wire [15:0] tc_tag,
 	input wire [3:0] tc_mask,
 	input wire [49:0] tc_ctl,
+	input wire [1:0] i_red_mode,
+	input wire i_ycbcr_en,
+	input wire [3:0] i_ycbcr_cfg,
 	input wire [127:0] i_bcol_custom,
 	input wire tc_last,
 	output wire idle,
@@ -65,6 +76,7 @@ module atg_tu_ffilt (
 );
 	`include "ghci_regs.vh"
 	`include "atg_fmt_info.vh"
+	`include "atg_fmt_v003.vh"
 	localparam [2:0] IDLE = 3'd0, OUT = 3'd1, LOAD2 = 3'd2, RUN = 3'd3,
 		LOAD1 = 3'd4, DRAIN = 3'd5, FIN = 3'd6, LOAD = 3'd7;
 	/* A step's kind */
@@ -74,6 +86,27 @@ module atg_tu_ffilt (
 	wire u_inc_d_nc, u_inc_e_nc, u_kf_inc_d_nc;
 	(* dont_touch = "true" *)
 	wire rst_inv = !rst_n;
+	(* keep = "true", dont_touch = "true" *)
+	wire [2:0] rst_n_sub = ~{3{rst_inv}};
+	/* 2-level registered sess_abort fanout tree (FT == 0, FO <= 16 on sab_l1, FO <= 12 on sab_q) */
+	(* keep = "true", dont_touch = "true" *) reg [7:0]   sab_l1;
+	(* keep = "true", dont_touch = "true" *) reg [127:0] sab_q;
+	always @(posedge clk or posedge rst_inv) begin
+		if (rst_inv) begin
+			sab_l1 <= 8'd0;
+			sab_q  <= 128'd0;
+		end else begin
+			sab_l1         <= {8{sess_abort}};
+			sab_q[15:0]    <= {16{sab_l1[0]}};
+			sab_q[31:16]   <= {16{sab_l1[1]}};
+			sab_q[47:32]   <= {16{sab_l1[2]}};
+			sab_q[63:48]   <= {16{sab_l1[3]}};
+			sab_q[79:64]   <= {16{sab_l1[4]}};
+			sab_q[95:80]   <= {16{sab_l1[5]}};
+			sab_q[111:96]  <= {16{sab_l1[6]}};
+			sab_q[127:112] <= {16{sab_l1[7]}};
+		end
+	end
 	integer i, m, ia;
 
 	/* The bit of rem_empty_cur_r / rol_cur_r that the issue state machine k
@@ -132,7 +165,14 @@ module atg_tu_ffilt (
 	(* keep = "true", dont_touch = "true", extract_reset = "no" *)
 	reg [3:0] mask_wk_0, mask_wk_1, mask_wk_2, mask_wk_3, mask_fin_a_r, mask_fin_b_r;
 	(* extract_reset = "no", max_fanout = 16 *) reg [49:0] ctl;
+	(* extract_reset = "no" *) reg [1:0]  r_red_mode;
+	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [3:0]  r_red_act;
+	(* extract_reset = "no" *) reg        r_ycbcr_en;
+	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [3:0]  r_ycc_act;
+	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [15:0] r_ycc_fin_r;
+	(* extract_reset = "no" *) reg [3:0]  r_ycbcr_cfg;
 	(* extract_reset = "no", max_fanout = 16 *) reg [511:0] acc;	/* lane-major, 4 components a lane */
+	wire tc_vld_eff = tc_valid && !sab_q[125];
 
 	/* ---- The pass (from ctl) ---- */
 	wire bil = ctl[0], more = ctl[4], gath = ctl[13], split = ctl[21], row = ctl[22];
@@ -141,7 +181,7 @@ module atg_tu_ffilt (
 	wire [7:0] vkf = ctl[34:27];
 	wire sten = ctl[35];
 	wire [11:0] swz = ctl[47:36];
-	wire [67:0] inf = atg_fmt_info(vkf);
+	wire [67:0] inf = atg_fmt_info_v3(vkf);
 	wire [2:0] ncomp_l = sten ? 3'd1 : inf[0] ? inf[8:6] : 3'd0;
 	wire isint_l = sten || inf[11:9] == ATG_FMT_UINT || inf[11:9] == ATG_FMT_SINT;
 	/* Gather: the swizzle of component comp, the component it takes and
@@ -203,6 +243,7 @@ module atg_tu_ffilt (
 	reg [31:0] gwi_r;
 	(* extract_reset = "no", max_fanout = 16 *) reg [11:0] swzq;
 	(* extract_reset = "no", max_fanout = 16 *) reg [3:0] ifmt;
+	(* extract_reset = "no" *) reg [7:0] vkfq;
 	(* keep = "true", dont_touch = "true", extract_reset = "no" *)
 	reg [3:0] byp_q, byp_q_b_r, byp_q_c_r, byp_q_d_r, byp_q_e_r;
 	(* extract_reset = "no", max_fanout = 16 *) reg [15:0] pr_q, nz_q;
@@ -495,13 +536,19 @@ module atg_tu_ffilt (
 	end
 	endgenerate
 
-	atg_tu_ffront front (
-		.clk(clk), .rst_n(rst_n), .i_vld(issue), .i_op(iop), .i_cs(gathq_cs_r ? gsrc : c),
+	atg_tu_ffront #(
+		.ENABLE_BC(ENABLE_BC),
+		.ENABLE_ETC2(ENABLE_ETC2),
+		.ENABLE_ASTC(ENABLE_ASTC),
+		.ENABLE_ASTC_HDR(ENABLE_ASTC_HDR),
+		.ENABLE_SAMPLER_YCBCR(ENABLE_SAMPLER_YCBCR)
+	) front (
+		.clk(clk), .rst_n(rst_n_sub[0]), .sess_abort(sab_q[126]), .i_vld(issue), .i_op(iop), .i_cs(gathq_cs_r ? gsrc : c),
 		.i_aid(aid), .i_t_slw(cur_it_slw_r), .i_t_aux0(cur_it_aux0_r), .i_t_aux(cur_it_aux),
 		.i_sl(front_sl), .i_bd(bd[cur_ik_bd_r*4 +: 4]),
 		.i_lo({lo[{cur_ik_lo1_r, 3'd4} +: 4], lo[{cur_ik_lo0_r, 3'd0} +: 4]}), .i_ft(ift), .i_wl(front_wl), .i_bil(bil),
 		.i_p17(ctl[17]), .i_p18(ctl[18]), .i_wg(wg_r), .i_gwi(gwi_r), .i_b8(b8_r), .i_b16(b16_r),
-		.i_ifmt(ifmt), .i_blk(blk), .i_inf(inf_q), .i_sten(stq),
+		.i_vkf(vkfq), .i_ifmt(ifmt), .i_blk(blk), .i_inf(inf_q), .i_sten(stq),
 		.o_vld_pre(vldv_pre), .o_wrv_pre(wrv_pre_w), .o_vld(vldv), .o_meta_pre(meta_pre), .o_meta(metav),
 		.o_up(upv), .o_wf(wfv), .o_busy(f_busy0), .o_busy_v(f_busy0_v), .o_busy_v2(f_busy0_v2)
 	);
@@ -529,8 +576,8 @@ module atg_tu_ffilt (
 		val_bval_q[31:16]  <= (bcls_bv_r[1] == 2'd3) ? r_bcol_custom_q[csv_pre * 32 + 16 +: 16] : (bval_pre_use_v[1] ? one[31:16] : 16'd0);
 		wval_bval_q[15:0]  <= (bcls_bv_r[2] == 2'd3) ? r_bcol_custom_q[csv_pre * 32 +: 16] : (bval_pre_use_v[2] ? one[15:0]  : 16'd0);
 		wval_bval_q[31:16] <= (bcls_bv_r[3] == 2'd3) ? r_bcol_custom_q[csv_pre * 32 + 16 +: 16] : (bval_pre_use_v[3] ? one[31:16] : 16'd0);
-		val_ev_sgn_en_q  <= blk && !tbv_pre && (csv_pre == 2'd0 || csv_pre == 2'd1);
-		wval_ev_sgn_en_q <= blk && !tbv_pre && (csv_pre == 2'd0 || csv_pre == 2'd1);
+		val_ev_sgn_en_q  <= blk && !tbv_pre && esv_pre && (csv_pre == 2'd0 || csv_pre == 2'd1);
+		wval_ev_sgn_en_q <= blk && !tbv_pre && esv_pre && (csv_pre == 2'd0 || csv_pre == 2'd1);
 		val_ev_sgn_q     <= (csv_pre == 2'd0) ? (esv_pre && ersv_pre) : (esv_pre && egsv_pre);
 		wval_ev_sgn_q    <= (csv_pre == 2'd0) ? (esv_pre && ersv_pre) : (esv_pre && egsv_pre);
 	end
@@ -588,9 +635,10 @@ module atg_tu_ffilt (
 			fma_vld_8_pre <= 4'b1010;
 			fma_vld_8r    <= 16'hF0F0;
 		end else begin
-			fma_vld_pipe  <= {fma_vld_pipe[7:1], fma_in_vld};
-			fma_vld_8_pre <= {!fma_vld_pipe[7], fma_vld_pipe[7], !fma_vld_pipe[7], fma_vld_pipe[7]};
-			fma_vld_8r    <= {{4{fma_vld_8_pre[3]}}, {4{fma_vld_8_pre[2]}}, {4{fma_vld_8_pre[1]}}, {4{fma_vld_8_pre[0]}}};
+			fma_vld_pipe    <= sab_q[0] ? 8'd0    : {fma_vld_pipe[7:1], fma_in_vld};
+			fma_vld_8_pre   <= sab_q[0] ? 4'b1010 : {!fma_vld_pipe[7], fma_vld_pipe[7], !fma_vld_pipe[7], fma_vld_pipe[7]};
+			fma_vld_8r[7:0] <= sab_q[1] ? 8'hF0   : {{4{fma_vld_8_pre[1]}}, {4{fma_vld_8_pre[0]}}};
+			fma_vld_8r[15:8]<= sab_q[2] ? 8'hF0   : {{4{fma_vld_8_pre[3]}}, {4{fma_vld_8_pre[2]}}};
 		end
 	end
 	always @(posedge clk) begin
@@ -617,11 +665,131 @@ module atg_tu_ffilt (
 	endgenerate
 
 	atg_tu_fma #(.TW(4)) fma (
-		.clk(clk), .rst_n(rst_n), .i_vld(fma_in_vld), .i_tag(aidv),
+		.clk(clk), .rst_n(rst_n_sub[1]), .sess_abort(sab_q[127]), .i_vld(fma_in_vld), .i_tag(aidv),
 		.i_a(wfv), .i_b(val), .c_vld(f_cvld), .c_tag(f_ctag), .c_val(fma_c_val),
 		.rm(3'd0), .noc(1'b0),
 		.r_vld(f_rvld), .r_tag(f_rtag), .r_val(f_r), .o_busy(f_busy), .o_busy_v(f_busy_v), .o_busy_v2(f_busy_v2)
 	);
+
+	/* Parameter-gated 10-cycle ASIC-pipelined IEEE-754 FP32 MIN/MAX matching FMA latency
+	 * Split cleanly across d4..d10 (<= 10 cmos3 per stage, FO <= 10, zero bare arithmetic). */
+	wire [31:0] f_r_eff;
+	generate
+	if (ENABLE_SAMPLER_MINMAX != 0) begin : g_fp_minmax
+		reg [15:0] mm_init;
+		(* extract_reset = "no" *) reg [31:0] mm_val_d1, mm_val_d2, mm_val_d3;
+		(* extract_reset = "no" *) reg        mm_wnz_d1, mm_wnz_d2, mm_wnz_d3;
+		(* extract_reset = "no" *) reg [31:0] mm_x4, mm_c4, mm_x5, mm_c5, mm_x6, mm_c6, mm_x7, mm_c7;
+		(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [3:0] mm_x4_sgn, mm_c4_sgn;
+		(* extract_reset = "no" *) reg        mm_x_nan4, mm_c_nan4, mm_inited4;
+		(* extract_reset = "no" *) reg [31:0] mm_xk5, mm_ck5;
+		(* extract_reset = "no" *) reg        mm_x_nan5, mm_c_nan5, mm_inited5;
+		(* extract_reset = "no" *) reg        mm_hi_lt6, mm_lo_lt6, mm_hi_eq6, mm_lo_eq6, mm_x_nan6, mm_c_nan6, mm_inited6;
+		(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [3:0] mm_takex7;
+		(* extract_reset = "no" *) reg [31:0] mm_res_d [8:10];
+		(* extract_reset = "no" *) reg [9:4]  mm_wnz_d;
+		(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg mm_wnz_d10_lo, mm_wnz_d10_hi;
+		integer mmi;
+		always @(posedge clk or posedge rst_inv) begin
+			if (rst_inv) begin
+				mm_init <= 16'd0;
+			end else begin
+				for (mmi = 0; mmi < 8; mmi = mmi + 1) begin
+					if (sab_q[3] || acc_clr_p0[mmi])
+						mm_init[mmi] <= 1'b0;
+					else if (acc_wrv_p0[mmi] || (acc_fma_p0l[mmi] && mm_wnz_d10_lo))
+						mm_init[mmi] <= 1'b1;
+				end
+				for (mmi = 8; mmi < 16; mmi = mmi + 1) begin
+					if (sab_q[4] || acc_clr_p0[mmi])
+						mm_init[mmi] <= 1'b0;
+					else if (acc_wrv_p0[mmi] || (acc_fma_p0l[mmi] && mm_wnz_d10_hi))
+						mm_init[mmi] <= 1'b1;
+				end
+			end
+		end
+		/* Split 16-bit unsigned compare via am_sub (LG=4 -> depth <= 10!) */
+		wire [15:0] mm_lo_d_u, mm_hi_d_u;
+		wire        mm_lo_lt_w, mm_hi_lt_w;
+		am_sub #(.W(16)) u_mm_lo (.a(mm_xk5[15:0]),  .b(mm_ck5[15:0]),  .bi(1'b0), .d(mm_lo_d_u), .bo(mm_lo_lt_w));
+		am_sub #(.W(16)) u_mm_hi (.a(mm_xk5[31:16]), .b(mm_ck5[31:16]), .bi(1'b0), .d(mm_hi_d_u), .bo(mm_hi_lt_w));
+		wire mm_lt6 = mm_hi_lt6 || (mm_hi_eq6 && mm_lo_lt6);
+		wire mm_gt6 = !mm_lt6 && !(mm_hi_eq6 && mm_lo_eq6);
+		wire mm_takex6_w = !mm_wnz_d[6] ? 1'b0 :
+		                   !mm_inited6  ? 1'b1 :
+		                   mm_x_nan6    ? 1'b0 :
+		                   mm_c_nan6    ? 1'b1 :
+		                   (r_red_mode == 2'd1) ? mm_lt6 : mm_gt6;
+		always @(posedge clk) begin
+			/* d1..d3: match FMA c-read delay */
+			mm_val_d1 <= val;
+			mm_val_d2 <= mm_val_d1;
+			mm_val_d3 <= mm_val_d2;
+			mm_wnz_d1 <= (wfv[30:0] != 31'd0);
+			mm_wnz_d2 <= mm_wnz_d1;
+			mm_wnz_d3 <= mm_wnz_d2;
+			/* d4: capture inputs + NaN check + replicated sign bits (depth <= 6) */
+			mm_x4      <= mm_val_d3;
+			mm_c4      <= fma_c_val;
+			mm_x4_sgn  <= {4{mm_val_d3[31]}};
+			mm_c4_sgn  <= {4{fma_c_val[31]}};
+			mm_x_nan4  <= (mm_val_d3[30:23] == 8'hFF) && (mm_val_d3[22:0] != 23'd0);
+			mm_c_nan4  <= (fma_c_val[30:23] == 8'hFF) && (fma_c_val[22:0] != 23'd0);
+			mm_inited4 <= mm_init[fma_tag_d3[0]];
+			mm_wnz_d[4]<= mm_wnz_d3;
+			/* d5: IEEE-754 order-preserving key transform (depth 2, FO=8) */
+			mm_x5      <= mm_x4;
+			mm_c5      <= mm_c4;
+			mm_xk5[7:0]   <= mm_x4_sgn[0] ? ~mm_x4[7:0]   : mm_x4[7:0];
+			mm_xk5[15:8]  <= mm_x4_sgn[1] ? ~mm_x4[15:8]  : mm_x4[15:8];
+			mm_xk5[23:16] <= mm_x4_sgn[2] ? ~mm_x4[23:16] : mm_x4[23:16];
+			mm_xk5[31:24] <= mm_x4_sgn[3] ? ~mm_x4[31:24] : {1'b1, mm_x4[30:24]};
+			mm_ck5[7:0]   <= mm_c4_sgn[0] ? ~mm_c4[7:0]   : mm_c4[7:0];
+			mm_ck5[15:8]  <= mm_c4_sgn[1] ? ~mm_c4[15:8]  : mm_c4[15:8];
+			mm_ck5[23:16] <= mm_c4_sgn[2] ? ~mm_c4[23:16] : mm_c4[23:16];
+			mm_ck5[31:24] <= mm_c4_sgn[3] ? ~mm_c4[31:24] : {1'b1, mm_c4[30:24]};
+			mm_x_nan5  <= mm_x_nan4;
+			mm_c_nan5  <= mm_c_nan4;
+			mm_inited5 <= mm_inited4;
+			mm_wnz_d[5]<= mm_wnz_d[4];
+			/* d6: split 16-bit unsigned compare via am_sub (depth <= 10) */
+			mm_x6      <= mm_x5;
+			mm_c6      <= mm_c5;
+			mm_hi_lt6  <= mm_hi_lt_w;
+			mm_lo_lt6  <= mm_lo_lt_w;
+			mm_hi_eq6  <= (mm_xk5[31:16] == mm_ck5[31:16]);
+			mm_lo_eq6  <= (mm_xk5[15:0]  == mm_ck5[15:0]);
+			mm_x_nan6  <= mm_x_nan5;
+			mm_c_nan6  <= mm_c_nan5;
+			mm_inited6 <= mm_inited5;
+			mm_wnz_d[6]<= mm_wnz_d[5];
+			/* d7: select decision + 4x byte replication (depth <= 6, FO=8) */
+			mm_x7      <= mm_x6;
+			mm_c7      <= mm_c6;
+			mm_takex7  <= {4{mm_takex6_w}};
+			mm_wnz_d[7]<= mm_wnz_d[6];
+			/* d8: byte-sliced 2:1 mux (depth 2, FO=8) */
+			mm_res_d[8][7:0]   <= mm_takex7[0] ? mm_x7[7:0]   : mm_c7[7:0];
+			mm_res_d[8][15:8]  <= mm_takex7[1] ? mm_x7[15:8]  : mm_c7[15:8];
+			mm_res_d[8][23:16] <= mm_takex7[2] ? mm_x7[23:16] : mm_c7[23:16];
+			mm_res_d[8][31:24] <= mm_takex7[3] ? mm_x7[31:24] : mm_c7[31:24];
+			mm_wnz_d[8]        <= mm_wnz_d[7];
+			/* d9..d10: shift to exact 10-cycle FMA alignment */
+			mm_res_d[9]   <= mm_res_d[8];
+			mm_res_d[10]  <= mm_res_d[9];
+			mm_wnz_d[9]   <= mm_wnz_d[8];
+			mm_wnz_d10_lo <= mm_wnz_d[9];
+			mm_wnz_d10_hi <= mm_wnz_d[9];
+		end
+		assign f_r_eff[7:0]   = r_red_act[0] ? mm_res_d[10][7:0]   : f_r[7:0];
+		assign f_r_eff[15:8]  = r_red_act[1] ? mm_res_d[10][15:8]  : f_r[15:8];
+		assign f_r_eff[23:16] = r_red_act[2] ? mm_res_d[10][23:16] : f_r[23:16];
+		assign f_r_eff[31:24] = r_red_act[3] ? mm_res_d[10][31:24] : f_r[31:24];
+		wire unused_mm_d = &{1'b0, mm_lo_d_u, mm_hi_d_u};
+	end else begin : g_no_fp_minmax
+		assign f_r_eff = f_r;
+	end
+	endgenerate
 
 	/* busy: a step in the pipeline (replicated). */
 	wire [15:0] busy_v  = f_busy0_v  | f_busy_v;
@@ -638,7 +806,71 @@ module atg_tu_ffilt (
 			fin_raw[m*32 + 24 +: 8]  = (m[2:0] < ncomp_fin_r[(m*4 + 3)*3 +: 3]) ? acc_kf_q[m*32 + 24 +: 8] : (m == 3 ? one[31:24] : 8'd0);
 		end
 	end
-	(* keep = "true" *) wire [127:0] fin = fin_raw;
+	/* Parameter-gated 16-cycle pipelined ASIC Y'CbCr converter aligned in FIN
+	 * (0 extra cycles when !r_ycbcr_en; +16 cycles in FIN when r_ycbcr_en). */
+	wire [127:0] fin;
+	wire         ycc_we0, ycc_we1, ycc_we2, ycc_we3, ycc_done;
+	wire [3:0]   ycc_kfe15;
+	wire [1:0]   ycc_kf15_w [0:3];
+	generate
+	if (ENABLE_SAMPLER_YCBCR != 0) begin : g_ycbcr
+		wire [127:0] ycc_o_rgba;
+		atg_tu_ycbcr u_ycbcr (
+			.clk(clk),
+			.i_en(r_ycbcr_en),
+			.i_model(r_ycbcr_cfg[2:0]),
+			.i_range(r_ycbcr_cfg[3]),
+			.i_rgba(fin_raw),
+			.o_rgba(ycc_o_rgba)
+		);
+		genvar gyb;
+		for (gyb = 0; gyb < 16; gyb = gyb + 1) begin : g_fin_ycc_mux
+			assign fin[gyb*8 +: 8] = r_ycc_fin_r[gyb] ? ycc_o_rgba[gyb*8 +: 8] : fin_raw[gyb*8 +: 8];
+		end
+		/* 20-cycle shift register aligning 16-cycle u_ycbcr output to FIN tr_data writes */
+		reg [19:0] ycc_sh;
+		(* keep = "true", dont_touch = "true" *) reg [3:0] ycc_kfe15_r;
+		(* keep = "true", dont_touch = "true" *) reg [1:0] ycc_kf15_r [0:3];
+		always @(posedge clk or posedge rst_inv) begin
+			if (rst_inv) begin
+				ycc_sh      <= 20'd0;
+				ycc_kfe15_r <= 4'd0;
+				ycc_kf15_r[0] <= 2'd0; ycc_kf15_r[1] <= 2'd0;
+				ycc_kf15_r[2] <= 2'd0; ycc_kf15_r[3] <= 2'd0;
+			end else begin
+				ycc_sh[9:0]   <= sab_q[120] ? 10'd0 : {ycc_sh[8:0], r_ycc_act[0] && (st_fwe_r == DRAIN) && !busy_v2[0]};
+				ycc_sh[19:10] <= sab_q[121] ? 10'd0 : ycc_sh[18:9];
+				ycc_kfe15_r   <= sab_q[122] ? 4'd0  : {4{ycc_sh[14] || ycc_sh[15] || ycc_sh[16] || ycc_sh[17]}};
+				ycc_kf15_r[0] <= sab_q[122] ? 2'd0  : {ycc_sh[16] || ycc_sh[17], ycc_sh[15] || ycc_sh[17]};
+				ycc_kf15_r[1] <= sab_q[122] ? 2'd0  : {ycc_sh[16] || ycc_sh[17], ycc_sh[15] || ycc_sh[17]};
+				ycc_kf15_r[2] <= sab_q[122] ? 2'd0  : {ycc_sh[16] || ycc_sh[17], ycc_sh[15] || ycc_sh[17]};
+				ycc_kf15_r[3] <= sab_q[122] ? 2'd0  : {ycc_sh[16] || ycc_sh[17], ycc_sh[15] || ycc_sh[17]};
+			end
+		end
+		assign ycc_we0   = ycc_sh[15];
+		assign ycc_we1   = ycc_sh[16];
+		assign ycc_we2   = ycc_sh[17];
+		assign ycc_we3   = ycc_sh[18];
+		assign ycc_done  = ycc_sh[19];
+		assign ycc_kfe15 = ycc_kfe15_r;
+		assign ycc_kf15_w[0] = ycc_kf15_r[0];
+		assign ycc_kf15_w[1] = ycc_kf15_r[1];
+		assign ycc_kf15_w[2] = ycc_kf15_r[2];
+		assign ycc_kf15_w[3] = ycc_kf15_r[3];
+	end else begin : g_no_ycbcr
+		assign fin       = fin_raw;
+		assign ycc_we0   = 1'b0;
+		assign ycc_we1   = 1'b0;
+		assign ycc_we2   = 1'b0;
+		assign ycc_we3   = 1'b0;
+		assign ycc_done  = 1'b0;
+		assign ycc_kfe15 = 4'd0;
+		assign ycc_kf15_w[0] = 2'd0;
+		assign ycc_kf15_w[1] = 2'd0;
+		assign ycc_kf15_w[2] = 2'd0;
+		assign ycc_kf15_w[3] = 2'd0;
+	end
+	endgenerate
 
 	reg [127:0] fin_swz_raw;
 	reg [127:0] fin_q_raw;
@@ -681,15 +913,15 @@ module atg_tu_ffilt (
 		wire [2:0] st_ld_s = st_ld_r[(gld / 2)*3 +: 3];
 		wire lastc_ld_s = gathq_lastc_e_r || (c_f == ncm1_f);
 		wire pre_ld_done = (st_ld_s == RUN) && !rem_empty_ld_r[gld] && rol_ld_r[gld] && lastc_ld_s;
-		assign ld_n_g[gld] = (st_ld_s == IDLE) ? (ld && !tc_valid) :
+		assign ld_n_g[gld] = (st_ld_s == IDLE) ? (ld && !tc_vld_eff) :
 			(st_ld_s == RUN && (rem_empty_ld_r[gld] || (pre_ld_done && !haz_fma_4))) ? more_ld_r :
 			(st_ld_s == OUT) ? tr_ready : ld;
 	end
 	endgenerate
 	wire ld_n = ld_n_g[0];
 
-	assign tc_ready = ld;
-	assign tr_valid = st_out_r == OUT;
+	assign tc_ready = ld && !sab_q[123];
+	assign tr_valid = (st_out_r == OUT) && !sab_q[124];
 	assign idle = ld && !mid;
 
 	/* The pass's fields, taken in every cycle of IDLE (the enables do not
@@ -708,9 +940,18 @@ module atg_tu_ffilt (
 		if (ld_s[42])
 			lo[31:16] <= tc_lo[31:16];
 		if (ld_s[44]) begin
-			ctl_clr_p <= !tc_ctl[5];
-			ctl_clr_n <= tc_ctl[5];
+			ctl_clr_p   <= !tc_ctl[5];
+			ctl_clr_n   <= tc_ctl[5];
+			r_red_mode  <= (ENABLE_SAMPLER_MINMAX != 0) ? i_red_mode  : 2'd0;
+			r_red_act   <= {4{(ENABLE_SAMPLER_MINMAX != 0) && (i_red_mode == 2'd1 || i_red_mode == 2'd2)}};
+			r_ycbcr_en  <= (ENABLE_SAMPLER_YCBCR != 0)  ? i_ycbcr_en  : 1'b0;
+			r_ycc_act   <= {4{(ENABLE_SAMPLER_YCBCR != 0) && i_ycbcr_en}};
+			r_ycbcr_cfg <= (ENABLE_SAMPLER_YCBCR != 0)  ? i_ycbcr_cfg : 4'd0;
 		end
+		if (ld_s[45])
+			r_ycc_fin_r[7:0]  <= {8{(ENABLE_SAMPLER_YCBCR != 0) && i_ycbcr_en}};
+		if (ld_s[46])
+			r_ycc_fin_r[15:8] <= {8{(ENABLE_SAMPLER_YCBCR != 0) && i_ycbcr_en}};
 		if (ld_s[47])
 			gath_b_r <= tc_ctl[13];
 		for (i = 0; i < 16; i = i + 1)
@@ -794,51 +1035,60 @@ module atg_tu_ffilt (
 			fin_ce_kf_r <= 16'd0;
 			kfl_ce_r    <= 16'd0;
 		end else begin
-			load_ce_r[5:0]  <= (st == IDLE && tc_valid) ? 6'h3F : 6'd0;
-			load_ce_r[17:6] <= (st == IDLE && tc_valid) ? 12'd0 : 12'hFFF;
+			load_ce_r[5:0]   <= sab_q[5]  ? 6'd0   : ((st == IDLE && tc_vld_eff) ? 6'h3F : 6'd0);
+			load_ce_r[11:6]  <= sab_q[5]  ? 6'h3F  : ((st == IDLE && tc_vld_eff) ? 6'd0  : 6'h3F);
+			load_ce_r[17:12] <= sab_q[6]  ? 6'h3F  : ((st == IDLE && tc_vld_eff) ? 6'd0  : 6'h3F);
 			for (ia = 0; ia < 82; ia = ia + 1)
-				load1_ce_r[ia] <= (ia[0] ? load_ce_r[7 + (ia / 10)] : ~load_ce_r[7 + (ia / 10)]);
+				load1_ce_r[ia] <= sab_q[7 + (ia / 10)] ? (ia[0] ? 1'b1 : 1'b0) : (ia[0] ? load_ce_r[7 + (ia / 10)] : ~load_ce_r[7 + (ia / 10)]);
 			for (ia = 0; ia < 16; ia = ia + 1)
-				kfl_ce_r[ia] <= ((30 + ia / 2) % 2) != 0 ? !load1_ce_r[30 + (ia / 2)] : load1_ce_r[30 + (ia / 2)];
-			acc_clr_p0[7:0]   <= {8{load1_ce_r[30]  && ctl_clr_p}};
-			acc_clr_p0[15:8]  <= {8{!load1_ce_r[31] && ctl_clr_p}};
-			acc_clr_n0[7:0]   <= {8{!load1_ce_r[32] || ctl_clr_n}};
-			acc_clr_n0[15:8]  <= {8{load1_ce_r[33]  || ctl_clr_n}};
-			acc_clr_p1[7:0]   <= {8{load1_ce_r[34]  && !ctl[5]}};
-			acc_clr_p1[15:8]  <= {8{!load1_ce_r[35] && !ctl[5]}};
-			acc_clr_n1[7:0]   <= {8{!load1_ce_r[36] || ctl[5]}};
-			acc_clr_n1[15:8]  <= {8{load1_ce_r[37]  || ctl[5]}};
+				kfl_ce_r[ia] <= sab_q[16 + (ia / 8)] ? 1'b0 : (((30 + ia / 2) % 2) != 0 ? !load1_ce_r[30 + (ia / 2)] : load1_ce_r[30 + (ia / 2)]);
+			acc_clr_p0[7:0]   <= sab_q[18] ? 8'd0  : {8{load1_ce_r[30]  && ctl_clr_p}};
+			acc_clr_p0[15:8]  <= sab_q[19] ? 8'd0  : {8{!load1_ce_r[31] && ctl_clr_p}};
+			acc_clr_n0[7:0]   <= sab_q[20] ? 8'hFF : {8{!load1_ce_r[32] || ctl_clr_n}};
+			acc_clr_n0[15:8]  <= sab_q[21] ? 8'hFF : {8{load1_ce_r[33]  || ctl_clr_n}};
+			acc_clr_p1[7:0]   <= sab_q[22] ? 8'd0  : {8{load1_ce_r[34]  && !ctl[5]}};
+			acc_clr_p1[15:8]  <= sab_q[23] ? 8'd0  : {8{!load1_ce_r[35] && !ctl[5]}};
+			acc_clr_n1[7:0]   <= sab_q[24] ? 8'hFF : {8{!load1_ce_r[36] || ctl[5]}};
+			acc_clr_n1[15:8]  <= sab_q[25] ? 8'hFF : {8{load1_ce_r[37]  || ctl[5]}};
 			for (ia = 0; ia < 16; ia = ia + 1) begin
-				acc_wrv_p0[ia] <= wrv_pre_w[0] && aid_dec_hi[ia / 4] && aid_dec_lo[ia % 4];
-				acc_wrv_n0[ia] <= wrv_pre_w[1] || !(aid_dec_hi[ia / 4] && aid_dec_lo[ia % 4]);
-				acc_wrv_p1[ia] <= wrv_pre_w[2] && aid_dec_hi[ia / 4] && aid_dec_lo[ia % 4];
-				acc_wrv_n1[ia] <= wrv_pre_w[3] || !(aid_dec_hi[ia / 4] && aid_dec_lo[ia % 4]);
-				acc_fma_p0l[ia] <= fma_vld_8r[0 + (ia / 8)]  && (fma_tag_8r[(0 + (ia / 4))*4 +: 4]   == ia[3:0]);
-				acc_fma_p0h[ia] <= fma_vld_8r[2 + (ia / 8)]  && (fma_tag_8r[(4 + (ia / 4))*4 +: 4]   == ia[3:0]);
-				acc_fma_n0l[ia] <= fma_vld_8r[4 + (ia / 8)]  || (fma_tag_8r_n[(0 + (ia / 4))*4 +: 4] != (~ia[3:0]));
-				acc_fma_n0h[ia] <= fma_vld_8r[6 + (ia / 8)]  || (fma_tag_8r_n[(4 + (ia / 4))*4 +: 4] != (~ia[3:0]));
-				acc_fma_p1l[ia] <= fma_vld_8r[8 + (ia / 8)]  && (fma_tag_8r[(8 + (ia / 4))*4 +: 4]   == ia[3:0]);
-				acc_fma_p1h[ia] <= fma_vld_8r[10 + (ia / 8)] && (fma_tag_8r[(12 + (ia / 4))*4 +: 4]  == ia[3:0]);
-				acc_fma_n1l[ia] <= fma_vld_8r[12 + (ia / 8)] || (fma_tag_8r_n[(8 + (ia / 4))*4 +: 4] != (~ia[3:0]));
-				acc_fma_n1h[ia] <= fma_vld_8r[14 + (ia / 8)] || (fma_tag_8r_n[(12 + (ia / 4))*4 +: 4] != (~ia[3:0]));
+				acc_wrv_p0[ia]  <= sab_q[26 + (ia / 8)] ? 1'b0 : (wrv_pre_w[0] && aid_dec_hi[ia / 4] && aid_dec_lo[ia % 4]);
+				acc_wrv_n0[ia]  <= sab_q[28 + (ia / 8)] ? 1'b1 : (wrv_pre_w[1] || !(aid_dec_hi[ia / 4] && aid_dec_lo[ia % 4]));
+				acc_wrv_p1[ia]  <= sab_q[30 + (ia / 8)] ? 1'b0 : (wrv_pre_w[2] && aid_dec_hi[ia / 4] && aid_dec_lo[ia % 4]);
+				acc_wrv_n1[ia]  <= sab_q[32 + (ia / 8)] ? 1'b1 : (wrv_pre_w[3] || !(aid_dec_hi[ia / 4] && aid_dec_lo[ia % 4]));
+				acc_fma_p0l[ia] <= sab_q[34 + (ia / 8)] ? 1'b0 : (fma_vld_8r[0 + (ia / 8)]  && (fma_tag_8r[(0 + (ia / 4))*4 +: 4]   == ia[3:0]));
+				acc_fma_p0h[ia] <= sab_q[36 + (ia / 8)] ? 1'b0 : (fma_vld_8r[2 + (ia / 8)]  && (fma_tag_8r[(4 + (ia / 4))*4 +: 4]   == ia[3:0]));
+				acc_fma_n0l[ia] <= sab_q[38 + (ia / 8)] ? 1'b1 : (fma_vld_8r[4 + (ia / 8)]  || (fma_tag_8r_n[(0 + (ia / 4))*4 +: 4] != (~ia[3:0])));
+				acc_fma_n0h[ia] <= sab_q[40 + (ia / 8)] ? 1'b1 : (fma_vld_8r[6 + (ia / 8)]  || (fma_tag_8r_n[(4 + (ia / 4))*4 +: 4] != (~ia[3:0])));
+				acc_fma_p1l[ia] <= sab_q[42 + (ia / 8)] ? 1'b0 : (fma_vld_8r[8 + (ia / 8)]  && (fma_tag_8r[(8 + (ia / 4))*4 +: 4]   == ia[3:0]));
+				acc_fma_p1h[ia] <= sab_q[44 + (ia / 8)] ? 1'b0 : (fma_vld_8r[10 + (ia / 8)] && (fma_tag_8r[(12 + (ia / 4))*4 +: 4]  == ia[3:0]));
+				acc_fma_n1l[ia] <= sab_q[46 + (ia / 8)] ? 1'b1 : (fma_vld_8r[12 + (ia / 8)] || (fma_tag_8r_n[(8 + (ia / 4))*4 +: 4] != (~ia[3:0])));
+				acc_fma_n1h[ia] <= sab_q[48 + (ia / 8)] ? 1'b1 : (fma_vld_8r[14 + (ia / 8)] || (fma_tag_8r_n[(12 + (ia / 4))*4 +: 4] != (~ia[3:0])));
 			end
-			fin_we_p0 <= (st_fwe_r == DRAIN && !busy_v2[0])      ? 8'hFF : 8'h00;
-			fin_we_n1 <= (st_fin_p_r[8] && kf == 2'd0)           ? 8'h00 : 8'hFF;
-			fin_we_p2 <= (st_fin_p_r[9] && kf_fin_c == 2'd1)     ? 8'hFF : 8'h00;
-			fin_we_n3 <= (st_fin_p_r[10] && kf_fin_d == 2'd2)    ? 8'h00 : 8'hFF;
-			if (st_drain_r[0*3 +: 3] == DRAIN && !busy_v2[1])
+			fin_we_p0 <= sab_q[50] ? 8'h00 : ((r_ycc_act[1] ? ycc_we0 : (st_fwe_r == DRAIN && !busy_v2[0]))      ? 8'hFF : 8'h00);
+			fin_we_n1 <= sab_q[51] ? 8'hFF : ((r_ycc_act[1] ? ycc_we1 : (st_fin_p_r[8] && kf == 2'd0))           ? 8'h00 : 8'hFF);
+			fin_we_p2 <= sab_q[52] ? 8'h00 : ((r_ycc_act[2] ? ycc_we2 : (st_fin_p_r[9] && kf_fin_c == 2'd1))     ? 8'hFF : 8'h00);
+			fin_we_n3 <= sab_q[53] ? 8'hFF : ((r_ycc_act[2] ? ycc_we3 : (st_fin_p_r[10] && kf_fin_d == 2'd2))    ? 8'h00 : 8'hFF);
+			if (sab_q[54])
+				fin_ce_r[7:0] <= 8'd0;
+			else if (st_drain_r[0*3 +: 3] == DRAIN && !busy_v2[1])
 				fin_ce_r[7:0] <= 8'hFF;
 			else if (!st_fin_p_r[0] || (st_fin_p_r[0] && kf == 2'd3))
 				fin_ce_r[7:0] <= 8'd0;
-			if (st_drain_r[1*3 +: 3] == DRAIN && !busy_v2[2])
+			if (sab_q[55])
+				fin_ce_r[15:8] <= 8'd0;
+			else if (st_drain_r[1*3 +: 3] == DRAIN && !busy_v2[2])
 				fin_ce_r[15:8] <= 8'hFF;
 			else if (!st_fin_p_r[1] || (st_fin_p_r[1] && kf_fin_c == 2'd3))
 				fin_ce_r[15:8] <= 8'd0;
-			if (st_drain_r[2*3 +: 3] == DRAIN && !busy_v[14])
+			if (sab_q[56])
+				fin_ce_kf_r[7:0] <= 8'd0;
+			else if (st_drain_r[2*3 +: 3] == DRAIN && !busy_v[14])
 				fin_ce_kf_r[7:0] <= 8'hFF;
 			else if (!st_fin_p_r[2] || (st_fin_p_r[2] && kf_fin_e == 2'd3))
 				fin_ce_kf_r[7:0] <= 8'd0;
-			if (st_drain_r[3*3 +: 3] == DRAIN && !busy_v[15])
+			if (sab_q[57])
+				fin_ce_kf_r[15:8] <= 8'd0;
+			else if (st_drain_r[3*3 +: 3] == DRAIN && !busy_v[15])
 				fin_ce_kf_r[15:8] <= 8'hFF;
 			else if (!st_fin_p_r[3] || (st_fin_p_r[3] && kf_fin_f == 2'd3))
 				fin_ce_kf_r[15:8] <= 8'd0;
@@ -919,7 +1169,7 @@ module atg_tu_ffilt (
 			if (rst_inv) begin
 				kf_1h_r[gkf*2 + 0] <= 4'b0001;
 				kf_1h_r[gkf*2 + 1] <= 4'b0001;
-			end else if (l_hit) begin
+			end else if (sab_q[58 + (gkf / 2)] || l_hit) begin
 				kf_1h_r[gkf*2 + 0] <= 4'b0001;
 				kf_1h_r[gkf*2 + 1] <= 4'b0001;
 			end else if (kf1h_ce[gkf]) begin
@@ -975,74 +1225,89 @@ module atg_tu_ffilt (
 			kf_fin_h <= 2'd0;
 			kf_fin_r <= 32'd0;
 		end else begin
-			ld <= ld_n;
+			ld <= sab_q[66] ? 1'b1 : ld_n;
 			for (i = 0; i < 64; i = i + 1)
-				ld_s[i] <= ld_n_g[i / 8];
-			if (load_ce_r[0])
+				ld_s[i] <= sab_q[67 + (i / 8)] ? 1'b1 : ld_n_g[i / 8];
+			if (sab_q[66])
+				mid <= 1'b0;
+			else if (load_ce_r[0])
 				mid <= ctl[4];
-			hist <= {hist[24:0], haz_push_hist, aid_hist};
-			hist_b_r <= {hist_b_r[4:0], haz_push_hist};
+			hist[9:0]   <= sab_q[75] ? 10'd0 : {hist[4:0], haz_push_hist, aid_hist};
+			hist[19:10] <= sab_q[76] ? 10'd0 : hist[14:5];
+			hist[29:20] <= sab_q[77] ? 10'd0 : hist[24:15];
+			hist_b_r    <= sab_q[78] ? 6'd0  : {hist_b_r[4:0], haz_push_hist};
 			for (i = 0; i < 8; i = i + 1) begin
-				haz_0to6_q[i] <= (hist_go_a0 && (cur_haz_q_lo_r == i[3:2]) && (c_b == i[1:0]) && !haz_0to6_q[i]) ||
+				haz_0to6_q[i] <= sab_q[79] ? 1'b0 : (
+				                 (hist_go_a0 && (cur_haz_q_lo_r == i[3:2]) && (c_b == i[1:0]) && !haz_0to6_q[i]) ||
 				                 (hist_b_r[0] && hist[3:0]   == i[3:0]) ||
 				                 (hist_b_r[1] && hist[8:5]   == i[3:0]) ||
 				                 (hist_b_r[2] && hist[13:10] == i[3:0]) ||
 				                 (hist_b_r[3] && hist[18:15] == i[3:0]) ||
 				                 (hist_b_r[4] && hist[23:20] == i[3:0]) ||
-				                 (hist_b_r[5] && hist[28:25] == i[3:0]);
-				haz_0to6_b_q[i] <= (hist_go_b0 && (cur_haz_qb_lo_r == i[3:2]) && (c_f == i[1:0]) && !haz_0to6_b_q[i]) ||
+				                 (hist_b_r[5] && hist[28:25] == i[3:0]));
+				haz_0to6_b_q[i] <= sab_q[80] ? 1'b0 : (
+				                   (hist_go_b0 && (cur_haz_qb_lo_r == i[3:2]) && (c_f == i[1:0]) && !haz_0to6_b_q[i]) ||
 				                   (hist_b_r[0] && hist[3:0]   == i[3:0]) ||
 				                   (hist_b_r[1] && hist[8:5]   == i[3:0]) ||
 				                   (hist_b_r[2] && hist[13:10] == i[3:0]) ||
 				                   (hist_b_r[3] && hist[18:15] == i[3:0]) ||
 				                   (hist_b_r[4] && hist[23:20] == i[3:0]) ||
-				                   (hist_b_r[5] && hist[28:25] == i[3:0]);
-				haz_0to6_fb_q[i] <= (hist_go_fb0 && (cur_haz_qfb_lo_r == i[3:2]) && (c_g == i[1:0]) && !haz_0to6_fb_q[i]) ||
+				                   (hist_b_r[5] && hist[28:25] == i[3:0]));
+				haz_0to6_fb_q[i] <= sab_q[81] ? 1'b0 : (
+				                    (hist_go_fb0 && (cur_haz_qfb_lo_r == i[3:2]) && (c_g == i[1:0]) && !haz_0to6_fb_q[i]) ||
 				                    (hist_b_r[0] && hist[3:0]   == i[3:0]) ||
 				                    (hist_b_r[1] && hist[8:5]   == i[3:0]) ||
 				                    (hist_b_r[2] && hist[13:10] == i[3:0]) ||
 				                    (hist_b_r[3] && hist[18:15] == i[3:0]) ||
 				                    (hist_b_r[4] && hist[23:20] == i[3:0]) ||
-				                    (hist_b_r[5] && hist[28:25] == i[3:0]);
+				                    (hist_b_r[5] && hist[28:25] == i[3:0]));
 			end
 			for (i = 8; i < 16; i = i + 1) begin
-				haz_0to6_q[i] <= (hist_go_a1 && (cur_haz_q_hi_r == i[3:2]) && (c_b == i[1:0]) && !haz_0to6_q[i]) ||
+				haz_0to6_q[i] <= sab_q[82] ? 1'b0 : (
+				                 (hist_go_a1 && (cur_haz_q_hi_r == i[3:2]) && (c_b == i[1:0]) && !haz_0to6_q[i]) ||
 				                 (hist[4]  && hist[3:0]   == i[3:0]) ||
 				                 (hist[9]  && hist[8:5]   == i[3:0]) ||
 				                 (hist[14] && hist[13:10] == i[3:0]) ||
 				                 (hist[19] && hist[18:15] == i[3:0]) ||
 				                 (hist[24] && hist[23:20] == i[3:0]) ||
-				                 (hist[29] && hist[28:25] == i[3:0]);
-				haz_0to6_b_q[i] <= (hist_go_b1 && (cur_haz_qb_hi_r == i[3:2]) && (c_f == i[1:0]) && !haz_0to6_b_q[i]) ||
+				                 (hist[29] && hist[28:25] == i[3:0]));
+				haz_0to6_b_q[i] <= sab_q[83] ? 1'b0 : (
+				                   (hist_go_b1 && (cur_haz_qb_hi_r == i[3:2]) && (c_f == i[1:0]) && !haz_0to6_b_q[i]) ||
 				                   (hist[4]  && hist[3:0]   == i[3:0]) ||
 				                   (hist[9]  && hist[8:5]   == i[3:0]) ||
 				                   (hist[14] && hist[13:10] == i[3:0]) ||
 				                   (hist[19] && hist[18:15] == i[3:0]) ||
 				                   (hist[24] && hist[23:20] == i[3:0]) ||
-				                   (hist[29] && hist[28:25] == i[3:0]);
-				haz_0to6_fb_q[i] <= (hist_go_fb1 && (cur_haz_qfb_hi_r == i[3:2]) && (c_g == i[1:0]) && !haz_0to6_fb_q[i]) ||
+				                   (hist[29] && hist[28:25] == i[3:0]));
+				haz_0to6_fb_q[i] <= sab_q[87] ? 1'b0 : (
+				                    (hist_go_fb1 && (cur_haz_qfb_hi_r == i[3:2]) && (c_g == i[1:0]) && !haz_0to6_fb_q[i]) ||
 				                    (hist[4]  && hist[3:0]   == i[3:0]) ||
 				                    (hist[9]  && hist[8:5]   == i[3:0]) ||
 				                    (hist[14] && hist[13:10] == i[3:0]) ||
 				                    (hist[19] && hist[18:15] == i[3:0]) ||
 				                    (hist[24] && hist[23:20] == i[3:0]) ||
-				                    (hist[29] && hist[28:25] == i[3:0]);
+				                    (hist[29] && hist[28:25] == i[3:0]));
 			end
-			if (cur_ce_s[14]) rol_cur_r[7:0]  <= {8{rol_nxt_b}};
-			if (cur_ce_s[15]) rol_cur_r[15:8] <= {8{rol_nxt_c}};
-			if (cur_ce_s[13]) rol_ld_r        <= {8{rol_nxt_d}};
-			if (cur_ce_s[12]) rol_dr_r        <= rol_nxt_c;
-			case (st)
-			IDLE: if (tc_valid) st <= LOAD;
+			if (sab_q[84]) rol_cur_r[7:0]  <= 8'd0; else if (cur_ce_s[14]) rol_cur_r[7:0]  <= {8{rol_nxt_b}};
+			if (sab_q[85]) rol_cur_r[15:8] <= 8'd0; else if (cur_ce_s[15]) rol_cur_r[15:8] <= {8{rol_nxt_c}};
+			if (sab_q[86]) begin rol_ld_r <= 8'd0; rol_dr_r <= 1'b0; end
+			else begin
+				if (cur_ce_s[13]) rol_ld_r <= {8{rol_nxt_d}};
+				if (cur_ce_s[12]) rol_dr_r <= rol_nxt_c;
+			end
+			if (sab_q[66]) st <= IDLE;
+			else case (st)
+			IDLE: if (tc_vld_eff) st <= LOAD;
 			LOAD:  st <= LOAD1;
 			LOAD1: st <= LOAD2;
 			LOAD2: st <= RUN;
 			RUN:   if (rem_empty || (issue_v[1] && rem_one_left && lastc)) st <= more_main_r ? IDLE : DRAIN;
 			DRAIN: if (!busy_v[0]) st <= FIN;
-			FIN:   if (kf == 2'd3) st <= OUT;
+			FIN:   if (r_ycc_act[3] ? ycc_done : (kf == 2'd3)) st <= OUT;
 			default: if (tr_ready) st <= IDLE;
 			endcase
-			case (st_c_r)
+			if (sab_q[88]) begin st_c_r <= IDLE; c <= 2'd0; c_haz_r <= 2'd0; c_haz2_r <= 2'd0; c_b <= 2'd0; end
+			else case (st_c_r)
 			IDLE:  if (load1_ce_r[58]) st_c_r <= LOAD2;
 			LOAD2: begin c <= 2'd0; c_haz_r <= 2'd0; c_haz2_r <= 2'd0; c_b <= 2'd0; st_c_r <= RUN; end
 			RUN:   if (rem_empty || (issue_v[2] && rem_one_left && lastc)) st_c_r <= more_main_r ? IDLE : DRAIN;
@@ -1051,7 +1316,8 @@ module atg_tu_ffilt (
 			FIN:   if (kf_fin_c == 2'd3) st_c_r <= IDLE;
 			default: st_c_r <= IDLE;
 			endcase
-			case (st_c_cfg_r)
+			if (sab_q[89]) begin st_c_cfg_r <= IDLE; c_c <= 2'd0; c_f <= 2'd0; c_g <= 2'd0; end
+			else case (st_c_cfg_r)
 			IDLE:  if (load1_ce_r[58]) st_c_cfg_r <= LOAD2;
 			LOAD2: begin c_c <= 2'd0; c_f <= 2'd0; c_g <= 2'd0; st_c_cfg_r <= RUN; end
 			RUN:   if (rem_empty || (issue_v[2] && rem_one_left && lastc)) st_c_cfg_r <= more_main_r ? IDLE : DRAIN;
@@ -1060,7 +1326,8 @@ module atg_tu_ffilt (
 			FIN:   if (kf_fin_c == 2'd3) st_c_cfg_r <= IDLE;
 			default: st_c_cfg_r <= IDLE;
 			endcase
-			case (st_c_b_r)
+			if (sab_q[90]) begin st_c_b_r <= IDLE; c_d <= 2'd0; c_e <= 2'd0; c_h <= 2'd0; end
+			else case (st_c_b_r)
 			IDLE:  if (!load1_ce_r[77]) st_c_b_r <= LOAD2;
 			LOAD2: begin c_d <= 2'd0; c_e <= 2'd0; c_h <= 2'd0; st_c_b_r <= RUN; end
 			RUN:   if (rem_empty || (issue_v[12] && rem_one_left_b && lastc_cur_lo)) st_c_b_r <= more_cur_b_r ? IDLE : DRAIN;
@@ -1069,7 +1336,8 @@ module atg_tu_ffilt (
 			FIN:   if (kf_fin_d == 2'd3) st_c_b_r <= IDLE;
 			default: st_c_b_r <= IDLE;
 			endcase
-			case (st_rem_r)
+			if (sab_q[91]) begin st_rem_r <= IDLE; rem_empty <= 1'b1; rem_empty_kfr_r <= 1'b1; end
+			else case (st_rem_r)
 			IDLE:  if (load1_ce_r[58]) begin rem_empty <= (wk == 16'd0); rem_empty_kfr_r <= (wk == 16'd0); st_rem_r <= LOAD2; end
 			LOAD2: st_rem_r <= RUN;
 			RUN:   if (rem_empty || (issue_v[1] && rem_one_left && lastc)) st_rem_r <= more_main_r ? IDLE : DRAIN;
@@ -1078,7 +1346,8 @@ module atg_tu_ffilt (
 			FIN:   if (kf_fin_d == 2'd3) st_rem_r <= IDLE;
 			default: st_rem_r <= IDLE;
 			endcase
-			case (st_kf_r)
+			if (sab_q[92]) begin st_kf_r <= IDLE; kf <= 2'd0; kf_fin_c <= 2'd0; kf_fin_d <= 2'd0; end
+			else case (st_kf_r)
 			IDLE:  if (load1_ce_r[58]) st_kf_r <= LOAD2;
 			LOAD2: st_kf_r <= RUN;
 			RUN:   if (rem_empty || (issue_v[2] && rem_one_left && lastc)) st_kf_r <= more_main_r ? IDLE : DRAIN;
@@ -1086,7 +1355,8 @@ module atg_tu_ffilt (
 			FIN:   begin kf <= kf_inc; kf_fin_c <= kf_inc_c; kf_fin_d <= kf_inc_b; if (kf == 2'd3) st_kf_r <= IDLE; end
 			default: st_kf_r <= IDLE;
 			endcase
-			case (st_kf_b_r)
+			if (sab_q[93]) begin st_kf_b_r <= IDLE; kf_fin_e <= 2'd0; kf_fin_f <= 2'd0; kf_fin_g <= 2'd0; kf_fin_h <= 2'd0; end
+			else case (st_kf_b_r)
 			IDLE:  if (!load1_ce_r[77]) st_kf_b_r <= LOAD2;
 			LOAD2: st_kf_b_r <= RUN;
 			RUN:   if (rem_empty || (issue_v[12] && rem_one_left_b && lastc_cur_hi)) st_kf_b_r <= more_cur_b_r ? IDLE : DRAIN;
@@ -1094,16 +1364,21 @@ module atg_tu_ffilt (
 			FIN:   begin kf_fin_e <= kf_inc_b; kf_fin_f <= kf_inc_c; kf_fin_g <= kf_inc_d; kf_fin_h <= kf_inc_d; if (kf_fin_e == 2'd3) st_kf_b_r <= IDLE; end
 			default: st_kf_b_r <= IDLE;
 			endcase
-			case (st_finp_r)
+			if (sab_q[94]) begin st_finp_r <= IDLE; st_fin_p_r[5:0] <= 6'd0; end
+			else case (st_finp_r)
 			IDLE:  if (!load1_ce_r[59]) st_finp_r <= LOAD2;
 			LOAD2: st_finp_r <= RUN;
 			RUN:   if (rem_empty || (issue_v[2] && rem_one_left && lastc)) st_finp_r <= more_main_r ? IDLE : DRAIN;
-			DRAIN: if (!busy_v[0]) begin st_finp_r <= FIN; st_fin_p_r <= 11'h7FF; end
-			FIN:   if (kf == 2'd3) begin st_finp_r <= IDLE; st_fin_p_r <= 11'd0; end
+			DRAIN: if (!busy_v[0]) begin st_finp_r <= FIN; st_fin_p_r[5:0] <= 6'h3F; end
+			FIN:   if (kf == 2'd3) begin st_finp_r <= IDLE; st_fin_p_r[5:0] <= 6'd0; end
 			default: st_finp_r <= IDLE;
 			endcase
+			if (sab_q[95]) st_fin_p_r[10:6] <= 5'd0;
+			else if (st_finp_r == DRAIN && !busy_v[0]) st_fin_p_r[10:6] <= 5'h1F;
+			else if (st_finp_r == FIN && kf == 2'd3) st_fin_p_r[10:6] <= 5'd0;
 			for (i = 0; i < 4; i = i + 1) begin
-				case (st_kfr_r[i*3 +: 3])
+				if (sab_q[96 + (i / 2)]) st_kfr_r[i*3 +: 3] <= IDLE;
+				else case (st_kfr_r[i*3 +: 3])
 				IDLE:  if ((i < 2) ? !load1_ce_r[59] : load1_ce_r[74]) st_kfr_r[i*3 +: 3] <= LOAD2;
 				LOAD2: st_kfr_r[i*3 +: 3] <= RUN;
 				RUN:   if (rem_empty_kfr_r || (issue_v[2] && rem_one_left_c && lastc_g)) st_kfr_r[i*3 +: 3] <= more_main_r ? IDLE : DRAIN;
@@ -1112,24 +1387,28 @@ module atg_tu_ffilt (
 				default: st_kfr_r[i*3 +: 3] <= IDLE;
 				endcase
 			end
-			case (st_fwe_r)
-			IDLE:  if (!load1_ce_r[59]) st_fwe_r <= LOAD2;
-			LOAD2: st_fwe_r <= RUN;
-			RUN:   if (rem_empty || (issue_v[2] && rem_one_left && lastc)) st_fwe_r <= more_main_r ? IDLE : DRAIN;
-			DRAIN: if (!busy_v[2]) st_fwe_r <= FIN;
-			FIN:   if (kf_fin_d == 2'd3) st_fwe_r <= IDLE;
-			default: st_fwe_r <= IDLE;
-			endcase
-			case (st_out_r)
-			IDLE:  if (load1_ce_r[58]) st_out_r <= LOAD2;
-			LOAD2: st_out_r <= RUN;
-			RUN:   if (rem_empty || (issue_v[2] && rem_one_left && lastc)) st_out_r <= more_main_r ? IDLE : DRAIN;
-			DRAIN: if (!busy_v[0]) st_out_r <= FIN;
-			FIN:   if (kf == 2'd3) st_out_r <= OUT;
-			default: if (tr_ready) st_out_r <= IDLE;
-			endcase
+			if (sab_q[98]) begin st_fwe_r <= IDLE; st_out_r <= IDLE; end
+			else begin
+				case (st_fwe_r)
+				IDLE:  if (!load1_ce_r[59]) st_fwe_r <= LOAD2;
+				LOAD2: st_fwe_r <= RUN;
+				RUN:   if (rem_empty || (issue_v[2] && rem_one_left && lastc)) st_fwe_r <= more_main_r ? IDLE : DRAIN;
+				DRAIN: if (!busy_v[2]) st_fwe_r <= FIN;
+				FIN:   if (kf_fin_d == 2'd3) st_fwe_r <= IDLE;
+				default: st_fwe_r <= IDLE;
+				endcase
+				case (st_out_r)
+				IDLE:  if (load1_ce_r[58]) st_out_r <= LOAD2;
+				LOAD2: st_out_r <= RUN;
+				RUN:   if (rem_empty || (issue_v[2] && rem_one_left && lastc)) st_out_r <= more_main_r ? IDLE : DRAIN;
+				DRAIN: if (!busy_v[0]) st_out_r <= FIN;
+				FIN:   if (r_ycc_act[3] ? ycc_done : (kf == 2'd3)) st_out_r <= OUT;
+				default: if (tr_ready) st_out_r <= IDLE;
+				endcase
+			end
 			for (i = 0; i < 12; i = i + 1) begin
-				case (st_iss_r[i*3 +: 3])
+				if (sab_q[99 + (i / 3)]) begin st_iss_r[i*3 +: 3] <= IDLE; rem_empty_iss_r[i] <= 1'b1; end
+				else case (st_iss_r[i*3 +: 3])
 				IDLE:  if (((60 + i / 4) % 2) != 0 ? !load1_ce_r[60 + (i / 4)] : load1_ce_r[60 + (i / 4)]) begin rem_empty_iss_r[i] <= (wk_1 == 16'd0); st_iss_r[i*3 +: 3] <= LOAD2; end
 				LOAD2: st_iss_r[i*3 +: 3] <= RUN;
 				RUN:   if (rem_empty_iss_r[i] || ((st_iss_r[(3 + (i / 4))*3 +: 3] == RUN) && !rem_empty_iss_r[3 + (i / 4)] && rem_one_left_b && lastc_b && !(i < 6 ? haz_fma_0 : haz_fma_1))) st_iss_r[i*3 +: 3] <= more_main_r ? IDLE : DRAIN;
@@ -1139,17 +1418,26 @@ module atg_tu_ffilt (
 				default: st_iss_r[i*3 +: 3] <= IDLE;
 				endcase
 			end
-			if (st_kfr_r[0*3 +: 3] == DRAIN && !busy_v2[3]) kf_fin_r[7:0]   <= 8'd0;
-			else if (st_fin_p_r[4]) kf_fin_r[7:0]   <= {4{kf_inc_b}};
-			if (st_kfr_r[1*3 +: 3] == DRAIN && !busy_v2[4]) kf_fin_r[15:8]  <= 8'd0;
-			else if (st_fin_p_r[5]) kf_fin_r[15:8]  <= {4{kf_inc_b}};
-			if (st_kfr_r[2*3 +: 3] == DRAIN && !busy_v2[5]) kf_fin_r[23:16] <= 8'd0;
+			if (sab_q[103]) kf_fin_r[7:0] <= 8'd0;
+			else if (ycc_kfe15[0]) kf_fin_r[7:0] <= {4{ycc_kf15_w[0]}};
+			else if (st_kfr_r[0*3 +: 3] == DRAIN && !busy_v2[3]) kf_fin_r[7:0] <= 8'd0;
+			else if (st_fin_p_r[4]) kf_fin_r[7:0] <= {4{kf_inc_b}};
+			if (sab_q[104]) kf_fin_r[15:8] <= 8'd0;
+			else if (ycc_kfe15[1]) kf_fin_r[15:8] <= {4{ycc_kf15_w[1]}};
+			else if (st_kfr_r[1*3 +: 3] == DRAIN && !busy_v2[4]) kf_fin_r[15:8] <= 8'd0;
+			else if (st_fin_p_r[5]) kf_fin_r[15:8] <= {4{kf_inc_b}};
+			if (sab_q[105]) kf_fin_r[23:16] <= 8'd0;
+			else if (ycc_kfe15[2]) kf_fin_r[23:16] <= {4{ycc_kf15_w[2]}};
+			else if (st_kfr_r[2*3 +: 3] == DRAIN && !busy_v2[5]) kf_fin_r[23:16] <= 8'd0;
 			else if (st_fin_p_r[6]) kf_fin_r[23:16] <= {4{kf_inc_c}};
-			if (st_kfr_r[3*3 +: 3] == DRAIN && !busy_v2[6]) kf_fin_r[31:24] <= 8'd0;
+			if (sab_q[106]) kf_fin_r[31:24] <= 8'd0;
+			else if (ycc_kfe15[3]) kf_fin_r[31:24] <= {4{ycc_kf15_w[3]}};
+			else if (st_kfr_r[3*3 +: 3] == DRAIN && !busy_v2[6]) kf_fin_r[31:24] <= 8'd0;
 			else if (st_fin_p_r[7]) kf_fin_r[31:24] <= {4{kf_inc_c}};
 
 			for (i = 0; i < 27; i = i + 1) begin
-				case (st_cur_r[i*3 +: 3])
+				if (sab_q[107 + (i / 4)]) begin st_cur_r[i*3 +: 3] <= IDLE; if (i < 16) rem_empty_cur_r[cur_idx(i)] <= 1'b1; end
+				else case (st_cur_r[i*3 +: 3])
 				IDLE:  if ((i == 26) ? !load1_ce_r[65] : (i >= 22) ? load1_ce_r[78] : (i >= 20) ? load1_ce_r[74] : (((63 + i / 4) % 2) != 0 ? !load1_ce_r[63 + (i / 4)] : load1_ce_r[63 + (i / 4)])) begin if (i < 16) rem_empty_cur_r[cur_idx(i)] <= (wk_2 == 16'd0); st_cur_r[i*3 +: 3] <= LOAD2; end
 				LOAD2: st_cur_r[i*3 +: 3] <= RUN;
 				RUN:   if (rem_empty_cur_r[cur_idx(i)] || ((st_iss_r[(i < 10 ? 8 : 9)*3 +: 3] == RUN) && !rem_empty_iss_r[i < 10 ? 8 : 9] && rol_cur_r[cur_idx(i)] && ((i < 10) ? lastc_cur_lo : lastc_cur_hi_b) && !(i < 10 ? haz_fma_5 : haz_fma_6))) st_cur_r[i*3 +: 3] <= ((i < 10) ? more_cur_r : more_cur_b_r) ? IDLE : DRAIN; else if (i < 16 && (st_iss_r[(i < 10 ? 8 : 9)*3 +: 3] == RUN) && !rem_empty_iss_r[i < 10 ? 8 : 9] && ((i < 10) ? lastc_cur_lo : lastc_cur_hi_b) && !(i < 10 ? haz_fma_5 : haz_fma_6)) rem_empty_cur_r[cur_idx(i)] <= 1'b0;
@@ -1159,23 +1447,27 @@ module atg_tu_ffilt (
 				endcase
 			end
 			for (i = 0; i < 4; i = i + 1) begin
-				case (st_ld_r[i*3 +: 3])
+				if (sab_q[114]) st_ld_r[i*3 +: 3] <= IDLE;
+				else case (st_ld_r[i*3 +: 3])
 				IDLE:  if (!load1_ce_r[69]) st_ld_r[i*3 +: 3] <= LOAD2;
 				LOAD2: st_ld_r[i*3 +: 3] <= RUN;
 				RUN:   if (rem_empty_ld_r[i*2] || (issue_v[7] && rol_ld_r[i*2] && lastc_c)) st_ld_r[i*3 +: 3] <= more_ld_r ? IDLE : DRAIN;
 				DRAIN: if (!busy_v[3]) st_ld_r[i*3 +: 3] <= FIN;
-				FIN:   if ((i < 2 ? kf : kf_fin_c) == 2'd3) st_ld_r[i*3 +: 3] <= OUT;
+				FIN:   if (r_ycc_act[3] ? ycc_done : ((i < 2 ? kf : kf_fin_c) == 2'd3)) st_ld_r[i*3 +: 3] <= OUT;
 				default: if (tr_ready) st_ld_r[i*3 +: 3] <= IDLE;
 				endcase
 			end
 			for (i = 0; i < 8; i = i + 1) begin
-				if (((68 + i / 4) % 2) != 0 ? !load1_ce_r[68 + (i / 4)] : load1_ce_r[68 + (i / 4)])
+				if (sab_q[115])
+					rem_empty_ld_r[i] <= 1'b1;
+				else if (((68 + i / 4) % 2) != 0 ? !load1_ce_r[68 + (i / 4)] : load1_ce_r[68 + (i / 4)])
 					rem_empty_ld_r[i] <= (wk_3 == 16'd0);
 				else if ((st_ld_r[(i / 2)*3 +: 3] == RUN) && !rem_empty_ld_r[i] && issue_v[7] && lastc_c)
 					rem_empty_ld_r[i] <= 1'b0;
 			end
 			for (i = 0; i < 16; i = i + 1) begin
-				case (st_drain_r[i*3 +: 3])
+				if (sab_q[116 + (i / 4)]) begin st_drain_r[i*3 +: 3] <= IDLE; if (i == 0) rem_empty_dr_r <= 1'b1; end
+				else case (st_drain_r[i*3 +: 3])
 				IDLE:  if (((70 + i / 4) % 2) != 0 ? !load1_ce_r[70 + (i / 4)] : load1_ce_r[70 + (i / 4)]) begin if (i == 0) rem_empty_dr_r <= (wk == 16'd0); st_drain_r[i*3 +: 3] <= LOAD2; end
 				LOAD2: st_drain_r[i*3 +: 3] <= RUN;
 				RUN:   if (rem_empty_dr_r || (issue_v[10 + (i / 8)] && rol_dr_r && ((i < 8) ? lastc_cur_lo : lastc_cur_hi))) st_drain_r[i*3 +: 3] <= more_dr_r ? IDLE : DRAIN; else if (i == 0 && issue_v[11] && lastc_cur_lo) rem_empty_dr_r <= 1'b0;
@@ -1302,14 +1594,14 @@ module atg_tu_ffilt (
 			if (!acc_wrv_n1[i])  acc[i*32 + 24 +: 8] <= wrv_val_hi[31:24];
 		end
 		for (i = 0; i < 16; i = i + 1) begin
-			if (acc_fma_p0l[i])  acc[i*32 + 0  +: 4] <= f_r[3:0];
-			if (acc_fma_p0h[i])  acc[i*32 + 4  +: 4] <= f_r[7:4];
-			if (!acc_fma_n0l[i]) acc[i*32 + 8  +: 4] <= f_r[11:8];
-			if (!acc_fma_n0h[i]) acc[i*32 + 12 +: 4] <= f_r[15:12];
-			if (acc_fma_p1l[i])  acc[i*32 + 16 +: 4] <= f_r[19:16];
-			if (acc_fma_p1h[i])  acc[i*32 + 20 +: 4] <= f_r[23:20];
-			if (!acc_fma_n1l[i]) acc[i*32 + 24 +: 4] <= f_r[27:24];
-			if (!acc_fma_n1h[i]) acc[i*32 + 28 +: 4] <= f_r[31:28];
+			if (acc_fma_p0l[i])  acc[i*32 + 0  +: 4] <= f_r_eff[3:0];
+			if (acc_fma_p0h[i])  acc[i*32 + 4  +: 4] <= f_r_eff[7:4];
+			if (!acc_fma_n0l[i]) acc[i*32 + 8  +: 4] <= f_r_eff[11:8];
+			if (!acc_fma_n0h[i]) acc[i*32 + 12 +: 4] <= f_r_eff[15:12];
+			if (acc_fma_p1l[i])  acc[i*32 + 16 +: 4] <= f_r_eff[19:16];
+			if (acc_fma_p1h[i])  acc[i*32 + 20 +: 4] <= f_r_eff[23:20];
+			if (!acc_fma_n1l[i]) acc[i*32 + 24 +: 4] <= f_r_eff[27:24];
+			if (!acc_fma_n1h[i]) acc[i*32 + 28 +: 4] <= f_r_eff[31:28];
 		end
 	end
 
@@ -1378,7 +1670,7 @@ module atg_tu_ffilt (
 
 		if (load1_ce_r[0])  begin inf_q[0] <= inf[0]; inf_q[13:9] <= inf[13:9]; inf_q[15] <= inf[15]; inf_q[28:23] <= inf[28:23]; end
 		if (!load1_ce_r[1]) begin inf_q[41:36] <= inf[41:36]; inf_q[54:49] <= inf[54:49]; end
-		if (load1_ce_r[2])  begin inf_q[67:62] <= inf[67:62]; blk <= inf[14]; stq <= sten; bcls <= ctl[7:6]; ifmt <= ifmt_l; end
+		if (load1_ce_r[2])  begin inf_q[67:62] <= inf[67:62]; blk <= inf[14]; stq <= sten; bcls <= ctl[7:6]; ifmt <= ifmt_l; vkfq <= vkf; end
 		if (!load1_ce_r[75]) begin bcls_bv_r[0] <= ctl[7:6]; bcls_bv_r[1] <= ctl[7:6]; bcls_bv_r[2] <= ctl[7:6]; bcls_bv_r[3] <= ctl[7:6]; r_bcol_custom_q <= r_bcol_custom; end
 		if (!load1_ce_r[3]) begin one[15:0] <= isint_l ? 16'd1 : 16'h0000; end
 		if (load1_ce_r[4])  begin one[31:16] <= isint_l ? 16'd0 : 16'h3F80; end
@@ -1415,7 +1707,11 @@ module atg_tu_ffilt (
 		ctl[20:19], ctl[12:8], ctl[3:1], vkf[7:4], f_cvld, f_ctag, f_rvld, f_rtag,
 		fma_vld_9, fma_tag_9, wrv, wrv_pre, aid_pre, load_ce_r[6],
 		cur_nxt_b[3], cur_nxt_c[3], cur_nxt_d[3:2], cur_nxt_e[3:2],
-		meta_pre[9:8], meta_pre[3:0], metav[9:8], metav[3:0], swzq};
+		meta_pre[9:8], meta_pre[3:0], metav[9:8], metav[3:0], swzq,
+		r_red_mode, r_red_act, r_ycbcr_en, r_ycc_act, r_ycc_fin_r, r_ycbcr_cfg,
+		i_red_mode, i_ycbcr_en, i_ycbcr_cfg, rst_n_sub[2],
+		ycc_we0, ycc_we1, ycc_we2, ycc_we3, ycc_done, ycc_kfe15,
+		ycc_kf15_w[0], ycc_kf15_w[1], ycc_kf15_w[2], ycc_kf15_w[3]};
 endmodule
 
 `default_nettype wire

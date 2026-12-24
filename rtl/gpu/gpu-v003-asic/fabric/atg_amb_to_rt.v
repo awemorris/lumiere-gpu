@@ -139,7 +139,7 @@ module atg_amb_to_rt #(
 	localparam integer DP_GSZ    = 10;
 	localparam integer DP_NGRP   = (DP_NSL + DP_GSZ - 1) / DP_GSZ;
 
-	wire [FW-1:0] hdr_padded = {{(FW - EXTHW){1'b0}}, header};
+	wire [DP_LO_END-1:0] hdr_padded = {{(DP_LO_END - EXTHW){1'b0}}, header};
 	(* keep = "true", dont_touch = "true" *) reg [DP_NGRP-1:0] data_phase_g;
 	(* keep = "true", dont_touch = "true" *) reg [DP_NSL-1:0]  data_phase_sl;
 	(* keep = "true", dont_touch = "true" *) reg [DP_NGRP-1:0] flush_g;

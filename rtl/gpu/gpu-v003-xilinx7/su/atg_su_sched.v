@@ -29,10 +29,16 @@ module atg_su_sched #(
 	parameter GTO = 1,	/* Scheduling policy: 1 = Greedy-Then-Oldest, 0 = Round-Robin */
 	parameter USE_QW_REP = 0,	/* 1: use 4-slice replicated q_warp_rep */
 	parameter HAS_GFX = 1,	/* 1: vertex/fragment scheduling enabled; 0: compute-only */
-	parameter SHARED_PT = 0	/* 1: shared Spine PT; ignore local pt_ok */
+	parameter SHARED_PT = 0,	/* 1: shared Spine PT; ignore local pt_ok */
+	parameter ENABLE_DISPATCH_BASE = 0,	/* 1: add base_group_{x,y,z} into ATG_WI_WG{X,Y,Z} */
+	parameter ENABLE_ZERO_INIT_WG_MEM = 0	/* 1: scrub LDS before compute WG launch when S_ZERO_INIT_WG[0] is set */
 ) (
 input wire clk,
 input wire rst_n,
+	input wire sess_abort,
+	input wire abort_drain_busy,
+	output wire lds_zero_scrub,
+	input wire lds_scrub_busy,
 	/* STATE broadcast (from atg_cp_state) */
 input wire st_we,
 input wire [8:0] st_idx,
@@ -57,7 +63,7 @@ output wire [WARP_W-1:0] fl_slot,
 output wire fl_avail,
 input wire fl_go,
 input wire [31:0] fl_mask,
-input wire [63:0] fl_info,
+	input wire [95:0] fl_info,
 	/* Fetch (to atg_su_fetch) */
 output wire f_valid,
 input wire f_ready,
@@ -79,7 +85,7 @@ input wire [15:0] wc_pc,
 input wire [WARP_W-1:0] q_warp,
 input wire [WARP_W*4-1:0] q_warp_rep,
 output wire [159:0] q_info,
-output wire [31:0] q_ext,
+	output wire [47:0] q_ext,
 output wire init_valid,
 output wire [WARP_W-1:0] init_warp,
 output wire [31:0] init_mask,
@@ -97,14 +103,22 @@ localparam GAP_W = 3;
 localparam [2:0] S_FREE = 3'd0, S_ALLOC = 3'd1, S_READY = 3'd2, S_FETCH = 3'd3,
 		S_WC = 3'd4, S_REPLAY = 3'd5, S_BAR = 3'd6, S_ENDED = 3'd7;
 localparam [1:0] K_VERT = 2'd0, K_FRAG = 2'd1, K_COMP = 2'd2;
+	localparam [8:0] S_BASE_GROUP_X = 9'h02F;
+	localparam [8:0] S_BASE_GROUP_Y = 9'h1F4;
+	localparam [8:0] S_BASE_GROUP_Z = 9'h1F5;
+	localparam [8:0] S_ZERO_INIT_WG = 9'h1F8;
+	localparam [1:0] Z_IDLE = 2'd0, Z_PULSE = 2'd1, Z_WAIT = 2'd2, Z_DONE = 2'd3;
 
 wire rst_p = !rst_n;
 
-	/* STATE: program bases, WG_SIZE, the DISPATCH grid. */
+	/* STATE: program bases, WG_SIZE, the DISPATCH grid, base_group, zero_init_wg. */
 reg [31:0] vs_base, fs_base, cs_base;
 reg [7:0] wg_x, wg_y, wg_z;
 reg [15:0] grid_x, grid_y, grid_z;
 reg [15:0] grid_x_m1, grid_y_m1, grid_z_m1;
+	reg [15:0] base_gx_r, base_gy_r, base_gz_r;
+	reg zero_init_wg_r;
+	reg [1:0] zero_st;
 wire [15:0] st_wdata_m1;
 wire wdata_m1_bo_unused;
 	am_sub #(.W(16)) u_wdata_m1 (.a(st_wdata[15:0]), .b(16'd0), .bi(1'b1), .d(st_wdata_m1), .bo(wdata_m1_bo_unused));
@@ -130,6 +144,8 @@ wire wdata_m1_bo_unused;
 			{wg_x, wg_y, wg_z} <= {8'd1, 8'd1, 8'd1};
 			{grid_x, grid_y, grid_z} <= {16'd1, 16'd1, 16'd1};
 			{grid_x_m1, grid_y_m1, grid_z_m1} <= {16'd0, 16'd0, 16'd0};
+			{base_gx_r, base_gy_r, base_gz_r} <= 48'd0;
+			zero_init_wg_r <= 1'b0;
 		end else begin
 			if (we_vs_lo) vs_base[15:0]  <= st_wdata[15:0];
 			if (we_vs_hi) vs_base[31:16] <= st_wdata[31:16];
@@ -149,6 +165,14 @@ wire wdata_m1_bo_unused;
 			if (we_gy_m1) grid_y_m1 <= st_wdata_m1;
 			if (we_gz)    grid_z    <= st_wdata[15:0];
 			if (we_gz_m1) grid_z_m1 <= st_wdata_m1;
+			if (ENABLE_DISPATCH_BASE != 0) begin
+				if (st_we && (st_idx == S_BASE_GROUP_X)) base_gx_r <= st_wdata[15:0];
+				if (st_we && (st_idx == S_BASE_GROUP_Y)) base_gy_r <= st_wdata[15:0];
+				if (st_we && (st_idx == S_BASE_GROUP_Z)) base_gz_r <= st_wdata[15:0];
+			end
+			if (ENABLE_ZERO_INIT_WG_MEM != 0) begin
+				if (st_we && (st_idx == S_ZERO_INIT_WG)) zero_init_wg_r <= st_wdata[0];
+			end
 		end
 	end
 
@@ -412,14 +436,17 @@ reg vl_wait, fl_wait;
 reg vl_gnt_r, fl_gnt_r;
 	reg [WARP_W-1:0] vl_s, fl_s;
 	reg [10*WARP_W-1:0] vl_s_info, fl_s_info;
-	wire cs_try  = cs_act && !launching && mine_wg && !alloc_cool_r && n_free_ge_nw_r;
-	wire cs_skip_raw = cs_act && !launching && !mine_wg;
+	wire need_zero_lds = (ENABLE_ZERO_INIT_WG_MEM != 0) && zero_init_wg_r;
+	wire zero_lds_ok   = !need_zero_lds || (zero_st == Z_DONE);
+	wire cs_try_raw    = !sess_abort && cs_act && !launching && mine_wg && !alloc_cool_r && n_free_ge_nw_r;
+	wire cs_try        = cs_try_raw && zero_lds_ok;
+	wire cs_skip_raw   = !sess_abort && cs_act && !launching && !mine_wg;
 wire cs_skip, cs_skip_ctl;
 	assign cs_skip = cs_skip_raw;
 	assign cs_skip_ctl = cs_skip_raw;
-wire cs_busy_blk = cs_act && mine_wg && !alloc_cool_r && n_free_ge_nw_r;
-wire fl_req_can = (HAS_GFX != 0) && fl_req && !fl_wait && !alloc_cool_r && any_free_r;
-wire vl_req_can = (HAS_GFX != 0) && vl_req && !vl_wait && (SHARED_PT != 0 ? 1'b1 : pt_ok) && !alloc_cool_r && n_free_gt_frag_r;
+	wire cs_busy_blk = !sess_abort && cs_act && mine_wg && !alloc_cool_r && n_free_ge_nw_r;
+	wire fl_req_can = !sess_abort && (HAS_GFX != 0) && fl_req && !fl_wait && !alloc_cool_r && any_free_r;
+	wire vl_req_can = !sess_abort && (HAS_GFX != 0) && vl_req && !vl_wait && (SHARED_PT != 0 ? 1'b1 : pt_ok) && !alloc_cool_r && n_free_gt_frag_r;
 wire fl_g = fl_req_can && !launching_vg && !cs_busy_blk;
 wire vl_g = vl_req_can && !fl_req_can && !launching_vg && !cs_busy_blk;
 
@@ -430,15 +457,15 @@ wire [9:0] fl_g_fa, vl_g_fa, any_fl_vl_fa, cs_launch_fa, cs_try_fa, cs_skip_fa, 
 	genvar gfa_r;
 	generate
 		for (gfa_r = 0; gfa_r < 10; gfa_r = gfa_r + 1) begin : g_fa_ctl
-		wire cs_b_f  = cs_act_fa[gfa_r] && mine_wg_fa[gfa_r] && !alloc_cool_fa[gfa_r] && n_free_ge_nw_fa[gfa_r];
-		wire fl_r_f  = (HAS_GFX != 0) && fl_req && !fl_wait_fa[gfa_r] && !alloc_cool_fa[gfa_r] && any_free_fa[gfa_r];
-		wire vl_r_f  = (HAS_GFX != 0) && vl_req && !vl_wait_fa[gfa_r] && (SHARED_PT != 0 ? 1'b1 : pt_ok) && !alloc_cool_fa[gfa_r] && n_free_gt_frag_fa[gfa_r];
+			wire cs_b_f  = !sess_abort && cs_act_fa[gfa_r] && mine_wg_fa[gfa_r] && !alloc_cool_fa[gfa_r] && n_free_ge_nw_fa[gfa_r];
+			wire fl_r_f  = !sess_abort && (HAS_GFX != 0) && fl_req && !fl_wait_fa[gfa_r] && !alloc_cool_fa[gfa_r] && any_free_fa[gfa_r];
+			wire vl_r_f  = !sess_abort && (HAS_GFX != 0) && vl_req && !vl_wait_fa[gfa_r] && (SHARED_PT != 0 ? 1'b1 : pt_ok) && !alloc_cool_fa[gfa_r] && n_free_gt_frag_fa[gfa_r];
 		assign fl_g_fa[gfa_r]      = fl_r_f && !launching_vg_fa[gfa_r] && !cs_b_f;
 		assign vl_g_fa[gfa_r]      = vl_r_f && !fl_r_f && !launching_vg_fa[gfa_r] && !cs_b_f;
 		assign any_fl_vl_fa[gfa_r] = (fl_r_f || vl_r_f) && !launching_vg_fa[gfa_r] && !cs_b_f;
-		assign cs_launch_fa[gfa_r] = launching_fa_r[gfa_r] && !vl_go_info_10[gfa_r] && !fl_go_info[gfa_r] && !alloc_cool_fa[gfa_r] && any_free_fa[gfa_r];
-		assign cs_try_fa[gfa_r]    = cs_act_fa[gfa_r] && !launching_fa_r[gfa_r] && mine_wg_fa[gfa_r] && !alloc_cool_fa[gfa_r] && n_free_ge_nw_fa[gfa_r];
-		assign cs_skip_fa[gfa_r]   = cs_act_fa[gfa_r] && !launching_fa_r[gfa_r] && !mine_wg_fa[gfa_r];
+			assign cs_launch_fa[gfa_r] = !sess_abort && launching_fa_r[gfa_r] && !vl_go_info_10[gfa_r] && !fl_go_info[gfa_r] && !alloc_cool_fa[gfa_r] && any_free_fa[gfa_r];
+			assign cs_try_fa[gfa_r]    = !sess_abort && cs_act_fa[gfa_r] && !launching_fa_r[gfa_r] && mine_wg_fa[gfa_r] && !alloc_cool_fa[gfa_r] && n_free_ge_nw_fa[gfa_r] && zero_lds_ok;
+			assign cs_skip_fa[gfa_r]   = !sess_abort && cs_act_fa[gfa_r] && !launching_fa_r[gfa_r] && !mine_wg_fa[gfa_r];
 		assign alloc_cool_fa_nxt[gfa_r] = cs_launch_fa[gfa_r] || fl_g_fa[gfa_r] || vl_g_fa[gfa_r];
 		end
 	endgenerate
@@ -453,13 +480,31 @@ reg vl_avail_r, fl_avail_r;
 			vl_avail_r <= 1'b0;
 			fl_avail_r <= 1'b0;
 		end else begin
-			vl_avail_r <= (HAS_GFX != 0) && !vl_wait && (SHARED_PT != 0 ? 1'b1 : pt_ok) &&
-				!alloc_cool_r && n_free_gt_frag_r && !vl_g && !launching_vg && !cs_try;
-			fl_avail_r <= (HAS_GFX != 0) && !fl_wait && !alloc_cool_r && any_free_r && !fl_g && !launching_vg && !cs_try;
+			vl_avail_r <= !sess_abort && (HAS_GFX != 0) && !vl_wait && (SHARED_PT != 0 ? 1'b1 : pt_ok) &&
+				!alloc_cool_r && n_free_gt_frag_r && !vl_g && !launching_vg && !cs_try_raw;
+			fl_avail_r <= !sess_abort && (HAS_GFX != 0) && !fl_wait && !alloc_cool_r && any_free_r && !fl_g && !launching_vg && !cs_try_raw;
 		end
 	end
 assign vl_avail = vl_avail_r;
 assign fl_avail = fl_avail_r;
+
+	/* Zero-init workgroup shared memory scrub FSM (before launching first warp of WG). */
+	always @(posedge clk or posedge rst_p) begin
+		if (rst_p) begin
+			zero_st <= Z_IDLE;
+		end else if (sess_abort || !need_zero_lds) begin
+			zero_st <= Z_IDLE;
+		end else begin
+			case (zero_st)
+			Z_IDLE:  if (cs_try_raw) zero_st <= Z_PULSE;
+			Z_PULSE: zero_st <= Z_WAIT;
+			Z_WAIT:  if (!lds_scrub_busy) zero_st <= Z_DONE;
+			Z_DONE:  if (cs_try || !cs_act) zero_st <= Z_IDLE;
+			default: zero_st <= Z_IDLE;
+			endcase
+		end
+	end
+	assign lds_zero_scrub = (ENABLE_ZERO_INIT_WG_MEM != 0) && (zero_st == Z_PULSE) && !sess_abort;
 
 	/* Initial EXEC: vertex/fragment go, else the next compute warp (0 CARRY4s, fanout <= 16). */
 reg [31:0] lmask;	/* (1 << lanes_r[4:0]) - 1 */
@@ -497,27 +542,27 @@ wire [4:0] use_cm_m;
 				({IM_W{use_cm_m[gim]}}  & cmask[IM_LO +: IM_W]);
 		end
 	endgenerate
-wire cs_launch     = launching_st && !vl_go_l && !fl_go_l && !alloc_cool_r && any_free_r;
-wire cs_launch_st  = launching_st && !vl_go_l && !fl_go_l && !alloc_cool_r && any_free_r && en_post_r4[8];
-wire cs_launch_ctl = launching_st && !vl_go_l && !fl_go_l && !alloc_cool_r && any_free_r && en_post_r4[9];
-wire cs_launch_wka = launching_st && !vl_go_l && !fl_go_l && !alloc_cool_r && any_free_r && en_post_r6[10];
-wire cs_launch_wkb = launching_st && !vl_go_l && !fl_go_l && !alloc_cool_r && any_free_r && en_post_r6[11];
-wire cs_launch_wkc = launching_st && !vl_go_l && !fl_go_l && !alloc_cool_r && any_free_r && en_post_r6[12];
+	wire cs_launch     = !sess_abort && launching_st && !vl_go_l && !fl_go_l && !alloc_cool_r && any_free_r;
+	wire cs_launch_st  = !sess_abort && launching_st && !vl_go_l && !fl_go_l && !alloc_cool_r && any_free_r && en_post_r4[8];
+	wire cs_launch_ctl = !sess_abort && launching_st && !vl_go_l && !fl_go_l && !alloc_cool_r && any_free_r && en_post_r4[9];
+	wire cs_launch_wka = !sess_abort && launching_st && !vl_go_l && !fl_go_l && !alloc_cool_r && any_free_r && en_post_r6[10];
+	wire cs_launch_wkb = !sess_abort && launching_st && !vl_go_l && !fl_go_l && !alloc_cool_r && any_free_r && en_post_r6[11];
+	wire cs_launch_wkc = !sess_abort && launching_st && !vl_go_l && !fl_go_l && !alloc_cool_r && any_free_r && en_post_r6[12];
 wire [9:0] cs_launch_info;
 	genvar gci;
 	generate
 		for (gci = 0; gci < 10; gci = gci + 1) begin : g_csl_info
-		assign cs_launch_info[gci] = launching_info_r[gci] && !vl_go_info_10[gci] && !fl_go_info[gci] && !alloc_cool_fa[gci] && any_free_fa[gci];
+			assign cs_launch_info[gci] = !sess_abort && launching_info_r[gci] && !vl_go_info_10[gci] && !fl_go_info[gci] && !alloc_cool_fa[gci] && any_free_fa[gci];
 		end
 	endgenerate
-assign init_valid = vl_go_l || fl_go_l || cs_launch_ctl;
+	assign init_valid = !sess_abort && (vl_go_l || fl_go_l || cs_launch_ctl);
 assign init_warp = vl_go_l ? vl_s : fl_go_l ? fl_s : free_slot_r_st;
 
 wire any_free_nxt = any_free;
 	/*
 	 * The LDS is one RAM of the SU that every workgroup addresses from 0:
-	 * with shared memory (GHCI_S_LDS_BYTES != 0) a compute workgroup starts
-	 * only when every warp slot is free, one workgroup in flight at a time.
+	 * with shared memory (GHCI_S_LDS_BYTES != 0) or zero-init enabled, a compute
+	 * workgroup starts only when every warp slot is free, one workgroup in flight at a time.
 	 * Reset as nonzero (the CP writes the state before each dispatch).
 	 */
 reg lds_nz_r;
@@ -527,7 +572,7 @@ reg lds_nz_r;
 		else if (st_we && (st_idx == GHCI_S_LDS_BYTES))
 			lds_nz_r <= (st_wdata != 32'd0);
 	end
-wire n_free_ge_nw_nxt = n_free_ge_nw && (!lds_nz_r || (&slot_free));
+	wire n_free_ge_nw_nxt = n_free_ge_nw && (!(lds_nz_r || need_zero_lds) || (&slot_free));
 wire n_free_gt_frag_nxt = n_free_gt_frag;
 wire alloc_cool_nxt = cs_launch_ctl || fl_g || vl_g;
 	integer kfa;
@@ -731,8 +776,8 @@ assign next_rr_ge[0] = fsel_oh[NWARPS - 1];
 		end
 	endgenerate
 wire [159:0] q_info_out;
-reg [14:0] prim_id_slot [0:NWARPS-1];
-assign q_ext = {1'b0, prim_id_slot[q_warp], wg_y, wg_x};
+	reg [31:0] prim_id_slot [0:NWARPS-1];
+	assign q_ext = {prim_id_slot[q_warp], wg_y, wg_x};
 	genvar gqi;
 	generate
 		for (gqi = 0; gqi < 14; gqi = gqi + 1) begin : g_qinfo_sl
@@ -894,6 +939,12 @@ wire [NWARPS-1:0]   w_fa_co_unused;
 					w_faddr_clean_pc[g_fa]        <= 1'b1;
 					w_faddr_clean_f0[g_fa]        <= 1'b1;
 					w_faddr_clean_f1[g_fa]        <= 1'b1;
+				end else if (sess_abort) begin
+					w_faddr_dirty_r[g_fa*2 +: 2]  <= 2'd0;
+					w_faddr_clean_r[g_fa]         <= 1'b1;
+					w_faddr_clean_pc[g_fa]        <= 1'b1;
+					w_faddr_clean_f0[g_fa]        <= 1'b1;
+					w_faddr_clean_f1[g_fa]        <= 1'b1;
 				end else begin
 					w_f_addr_p8_r[g_fa*32 +: 32] <= w_f_addr_p8;
 					w_faddr_p8_cy_r[g_fa]        <= w_faddr_hi_cy_r[g_fa] ^ p8_co_hi;
@@ -966,7 +1017,7 @@ assign fsel_st    = fsel;
 assign fsel_v_out = fsel_v;
 assign fsel_v_st  = fsel_v;
 
-assign f_valid = fsel_v_out;
+	assign f_valid = !sess_abort && fsel_v_out;
 assign f_warp = fsel_out;
 wire [NWARPS-1:0] cand_pc_lo  = cand_sel_pc  & {NWARPS{en_post_r6[13]}};
 wire [NWARPS-1:0] cand_pc_hi  = cand_sel_pc  & {NWARPS{en_post_r6[14]}};
@@ -1069,12 +1120,21 @@ reg [NWARPS-1:0] bar_go;
 		end
 	end
 
-assign busy = cs_act || launching || (!(&slot_free));
+	assign busy = cs_act || launching || (!(&slot_free)) || (zero_st != Z_IDLE);
 assign cs_is_mesh_act = cs_is_mesh;
+
+	wire [15:0] wg_id_x_sum, wg_id_y_sum, wg_id_z_sum;
+	wire wg_bx_co_unused, wg_by_co_unused, wg_bz_co_unused;
+	am_add #(.W(16)) u_wg_bx (.a(id_x), .b(base_gx_r), .ci(1'b0), .s(wg_id_x_sum), .co(wg_bx_co_unused));
+	am_add #(.W(16)) u_wg_by (.a(id_y), .b(base_gy_r), .ci(1'b0), .s(wg_id_y_sum), .co(wg_by_co_unused));
+	am_add #(.W(16)) u_wg_bz (.a(id_z), .b(base_gz_r), .ci(1'b0), .s(wg_id_z_sum), .co(wg_bz_co_unused));
+	wire [15:0] wg_id_x = (ENABLE_DISPATCH_BASE != 0) ? wg_id_x_sum : id_x;
+	wire [15:0] wg_id_y = (ENABLE_DISPATCH_BASE != 0) ? wg_id_y_sum : id_y;
+	wire [15:0] wg_id_z = (ENABLE_DISPATCH_BASE != 0) ? wg_id_z_sum : id_z;
 
 wire [159:0] wi_vl = wi(48'd0, 48'd0, 8'd0, K_VERT, 1'b0, 16'd0, vl_mask);
 wire [159:0] wi_fl = wi(48'd0, 48'd0, 8'd0, K_FRAG, fl_info[48], fl_info[47:32], fl_info[31:0]);
-wire [159:0] wi_cs = wi({id_z, id_y, id_x}, {grid_z, grid_y, grid_x}, {wk[2:0], 5'd0}, K_COMP, 1'b0, 16'd0, cmask);
+	wire [159:0] wi_cs = wi({wg_id_z, wg_id_y, wg_id_x}, {grid_z, grid_y, grid_x}, {wk[2:0], 5'd0}, K_COMP, 1'b0, 16'd0, cmask);
 	genvar gwi, gws;
 	generate
 	for (gwi = 0; gwi < NWARPS; gwi = gwi + 1) begin : g_info_w
@@ -1270,6 +1330,62 @@ reg nxt_free_w, nxt_rdy_w, nxt_gz_w, nxt_fetch_w, nxt_wc_w;
 			wg_tag <= 4'd0;
 			wk <= 4'd0;
 			wk_is_last_r <= 13'h1FFF;
+		end else if (sess_abort) begin
+			for (w = 0; w < NWARPS; w = w + 1) begin
+				gap[w*GAP_W +: GAP_W] <= {GAP_W{1'b0}};
+				gap_z_r[w]    <= 1'b1;
+				gap_z_r_pc[w] <= 1'b1;
+				gap_z_r_f0[w] <= 1'b1;
+				gap_z_r_f1[w] <= 1'b1;
+				st_fetch_fa_r[w] <= 1'b0;
+				st_wc_fa_r[w]    <= 1'b0;
+				st_fetch_pc_r[w] <= 1'b0;
+				st_wc_pc_r[w]    <= 1'b0;
+				st_rdy_r[w]      <= 1'b0;
+				st_rdy_r_pc[w]   <= 1'b0;
+				st_rdy_r_f0[w]   <= 1'b0;
+				st_rdy_r_f1[w]   <= 1'b0;
+				st_rof_r[w]      <= 1'b0;
+				if (st_free_r[w] || !abort_drain_busy) begin
+					st[(w)*3 +: 3]   <= S_FREE;
+					st_free_r[w]     <= 1'b1;
+					st_free_r_out[w] <= 1'b1;
+					st_free_r_pc[w]  <= 1'b1;
+					st_free_r_bar[w] <= 1'b1;
+		end else begin
+					st[(w)*3 +: 3]   <= S_ENDED;
+					st_free_r[w]     <= 1'b0;
+					st_free_r_out[w] <= 1'b0;
+					st_free_r_pc[w]  <= 1'b0;
+					st_free_r_bar[w] <= 1'b0;
+		end
+	end
+			hold_v    <= 1'b0;
+			hold_v_pc <= 1'b0;
+			hold_v_f0 <= 1'b0;
+			hold_v_f1 <= 1'b0;
+			hold_v_pc_b <= 1'b0;
+			hold_v_f0_b <= 1'b0;
+			hold_v_f1_b <= 1'b0;
+			active_valid    <= 1'b0;
+			active_valid_pc <= 1'b0;
+			active_valid_f0 <= 1'b0;
+			active_valid_f1 <= 1'b0;
+			vl_wait    <= 1'b0;
+			fl_wait    <= 1'b0;
+			vl_wait_fa <= 10'd0;
+			fl_wait_fa <= 10'd0;
+			vl_gnt_r   <= 1'b0;
+			fl_gnt_r   <= 1'b0;
+			cs_act     <= 1'b0;
+			cs_is_mesh <= 1'b0;
+			launching    <= 1'b0;
+			launching_vg <= 1'b0;
+			launching_st <= 1'b0;
+			launching_fa_r   <= 10'd0;
+			launching_info_r <= 10'd0;
+			cs_act_fa        <= 10'd0;
+			launching_vg_fa  <= 10'd0;
 		end else begin
 			for (w = 0; w < NWARPS; w = w + 1) begin
 				if (fsel_v_st && f_ready_gap && fsel_oh[w]) begin
@@ -1498,13 +1614,16 @@ wire [WARP_W-1:0] wc_w_pc1 = wc_warp & {WARP_W{en_post_r1[13]}};
 		if (rst_p) begin : g_prim_rst
 			integer gp_i;
 			for (gp_i = 0; gp_i < NWARPS; gp_i = gp_i + 1)
-				prim_id_slot[gp_i] <= 15'd0;
+				prim_id_slot[gp_i] <= 32'd0;
 		end else if (fl_go) begin
-			prim_id_slot[fl_s] <= fl_info[63:49];
+			prim_id_slot[fl_s] <= fl_info[92:61];
 		end
 	end
 
-wire unused_ok = &{1'b0, wk[3], lanes_r[23:9], rot1[8], slot_rdy_nogap,
+	wire unused_ok = &{1'b0, fl_info[95:93], fl_info[60:49], lds_scrub_busy,
+		wg_bx_co_unused, wg_by_co_unused, wg_bz_co_unused,
+		base_gx_r, base_gy_r, base_gz_r, zero_init_wg_r,
+		wk[3], lanes_r[23:9], rot1[8], slot_rdy_nogap,
 		w_fa_co_unused, wdata_m1_bo_unused, ix_lo_co_unused, iy_lo_co_unused, iz_lo_co_unused,
 		ix_hi_co_unused, iy_hi_co_unused, iz_hi_co_unused,
 		rot_co_unused, unused_fsel_mux, unused_sel_ctl, rr, pt_ok, (NSU != 0),

@@ -110,16 +110,20 @@ module atg_rt_to_amb #(
 				q_any[0]
 			};
 			assign bank_any[gb] = |q_any;
+			wire [7:0] q_bsel;
 			for (gbi = 0; gbi < 4; gbi = gbi + 1) begin : g_sq
 				wire [3:0] qb = b[gbi*4 +: 4];
 				assign bank_oh[gb*16 + gbi*4 + 0] = q_win[gbi] && qb[0];
 				assign bank_oh[gb*16 + gbi*4 + 1] = q_win[gbi] && qb[1] && !qb[0];
 				assign bank_oh[gb*16 + gbi*4 + 2] = q_win[gbi] && qb[2] && !(|qb[1:0]);
 				assign bank_oh[gb*16 + gbi*4 + 3] = q_win[gbi] && qb[3] && !(|qb[2:0]);
+				assign q_bsel[gbi*2 + 0] = (!qb[0] && qb[1]) || (!qb[0] && !qb[1] && !qb[2]);
+				assign q_bsel[gbi*2 + 1] = !qb[0] && !qb[1];
 			end
-			wire [1:0] q_sel = q_any[0] ? 2'd0 : q_any[1] ? 2'd1 : q_any[2] ? 2'd2 : 2'd3;
-			wire [3:0] q_bits = q_any[0] ? b[3:0] : q_any[1] ? b[7:4] : q_any[2] ? b[11:8] : b[15:12];
-			wire [1:0] b_sel = q_bits[0] ? 2'd0 : q_bits[1] ? 2'd1 : q_bits[2] ? 2'd2 : 2'd3;
+			wire [1:0] q_sel = {!q_any[0] && !q_any[1], (!q_any[0] && q_any[1]) || (!q_any[0] && !q_any[1] && !q_any[2])};
+			wire [1:0] b_lo  = q_any[0] ? q_bsel[1:0] : q_bsel[3:2];
+			wire [1:0] b_hi  = q_any[2] ? q_bsel[5:4] : q_bsel[7:6];
+			wire [1:0] b_sel = (q_any[0] || q_any[1]) ? b_lo : b_hi;
 			assign bank_idx[gb*4 +: 4] = {q_sel, b_sel};
 		end
 	endgenerate
@@ -138,10 +142,10 @@ module atg_rt_to_amb #(
 	am_sub #(.W(7)) u_fc_dec (.a(free_cnt), .b(7'd0), .bi(1'b1), .d(free_cnt_dec), .bo(unused_fc_bo));
 
 	wire alloc_avail = has_free_r;
-	wire [1:0] alloc_bank = bank_any[0] ? 2'd0 : bank_any[1] ? 2'd1 : bank_any[2] ? 2'd2 : 2'd3;
-	wire [3:0] alloc_low = bank_any[0] ? bank_idx[3:0] :
-	                       bank_any[1] ? bank_idx[7:4] :
-	                       bank_any[2] ? bank_idx[11:8] : bank_idx[15:12];
+	wire [1:0] alloc_bank = {!bank_any[0] && !bank_any[1], (!bank_any[0] && bank_any[1]) || (!bank_any[0] && !bank_any[1] && !bank_any[2])};
+	wire [3:0] al_lo = bank_any[0] ? bank_idx[3:0]  : bank_idx[7:4];
+	wire [3:0] al_hi = bank_any[2] ? bank_idx[11:8] : bank_idx[15:12];
+	wire [3:0] alloc_low = (bank_any[0] || bank_any[1]) ? al_lo : al_hi;
 	wire [5:0] alloc_sid = {alloc_bank, alloc_low};
 
 	/* Registered response input (breaks m_rsp_* feedthrough & keeps SRAM MemIn == 0) */
@@ -190,58 +194,45 @@ module atg_rt_to_amb #(
 	/* Replicated hdr_seen / flush / enable tree to cap FO <= 16 */
 	localparam integer HS_SLW = 5;
 	localparam integer HS_NSL = (EXTHW + HS_SLW - 1) / HS_SLW;
-	localparam integer WD_SLW = 16;
-	localparam integer WD_NSL = (LINE_BITS + WD_SLW - 1) / WD_SLW;
 	localparam integer HS_GSZ = 7;
 	localparam integer HS_NGRP = (HS_NSL + HS_GSZ - 1) / HS_GSZ;
-	localparam integer WD_GSZ = 8;
-	localparam integer WD_NGRP = (WD_NSL + WD_GSZ - 1) / WD_GSZ;
 
 	(* keep = "true", dont_touch = "true" *) reg hdr_seen_ctl;
-	(* keep = "true", dont_touch = "true" *) reg [1:0] hs_ov_sh, hs_sv_sh, hs_rdy_sh;
+	(* keep = "true", dont_touch = "true" *) reg [1:0] hs_ov_sh, hs_sv_sh;
 	(* keep = "true", dont_touch = "true" *) reg [HS_NGRP-1:0] hs_g, hs_fl_g;
 	(* keep = "true", dont_touch = "true" *) reg [HS_NSL-1:0]  hdr_seen_hsl;
-	(* keep = "true", dont_touch = "true" *) reg [WD_NGRP-1:0] wd_g, wd_fl_g;
-	(* keep = "true", dont_touch = "true" *) reg [WD_NSL-1:0]  hdr_seen_wsl;
 
 	assign alloc_fire = !fl_q[1] && sk_v && !hdr_seen_ctl && alloc_avail && m_sk_in_r;
 	assign sk_r       = m_sk_in_r && (hdr_seen_ctl || alloc_avail);
 	assign m_sk_in_v  = sk_v && (hdr_seen_ctl || (sk_last && alloc_avail));
 
-	wire do_hdr_set = !fl_q[1] && sk_v && alloc_avail && !sk_last && m_sk_in_r;
-	wire do_hdr_clr = !fl_q[1] && sk_v && m_sk_in_r;
-
 	wire [HS_NGRP-1:0] hs_set_g, hs_clr_g;
-	wire [WD_NGRP-1:0] wd_set_g, wd_clr_g;
 	wire [EXTHW-1:0]     hdr_sel;
-	wire [LINE_BITS-1:0] wdata_sel;
+	wire [LINE_BITS-1:0] wdata_sel = sk_data;
 
-	genvar gmsh, gh, gw, gg;
+	genvar gmsh, gh, gg;
 	generate
 		for (gmsh = 0; gmsh < 2; gmsh = gmsh + 1) begin : g_msh
 			always @(posedge clk or negedge rst_n) begin
 				if (!rst_n) begin
-					hs_ov_sh[gmsh]  <= 1'b0;
-					hs_sv_sh[gmsh]  <= 1'b0;
-					hs_rdy_sh[gmsh] <= 1'b1;
+					hs_ov_sh[gmsh] <= 1'b0;
+					hs_sv_sh[gmsh] <= 1'b0;
 				end else if (hs_sv_sh[gmsh]) begin
 					if (m_req_ready) begin
-						hs_ov_sh[gmsh]  <= 1'b1;
-						hs_sv_sh[gmsh]  <= 1'b0;
-						hs_rdy_sh[gmsh] <= 1'b1;
+						hs_ov_sh[gmsh] <= 1'b1;
+						hs_sv_sh[gmsh] <= 1'b0;
 					end
 				end else begin
 					if (m_req_ready || !hs_ov_sh[gmsh]) begin
 						hs_ov_sh[gmsh] <= m_sk_in_v;
-					end else if (m_sk_in_v && hs_rdy_sh[gmsh]) begin
-						hs_sv_sh[gmsh]  <= 1'b1;
-						hs_rdy_sh[gmsh] <= 1'b0;
+					end else if (m_sk_in_v) begin
+						hs_sv_sh[gmsh] <= 1'b1;
 					end
 				end
 			end
 		end
 		for (gg = 0; gg < HS_NGRP; gg = gg + 1) begin : g_hsg
-			wire rdy_sel_h = (gg < 2) ? hs_rdy_sh[0] : (gg < 4) ? hs_rdy_sh[1] : m_sk_in_r;
+			wire rdy_sel_h = (gg < 2) ? !hs_sv_sh[0] : (gg < 4) ? !hs_sv_sh[1] : m_sk_in_r;
 			wire hs_clr_local = !hs_fl_g[gg] && sk_v && rdy_sel_h;
 			assign hs_set_g[gg] = !hs_fl_g[gg] && sk_v && alloc_avail && !sk_last && rdy_sel_h && !hs_g[gg];
 			assign hs_clr_g[gg] = hs_clr_local && hs_g[gg];
@@ -277,38 +268,6 @@ module atg_rt_to_amb #(
 					hdr_r[LO +: SW] <= sk_data[LO +: SW];
 			end
 			assign hdr_sel[LO +: SW] = hdr_seen_hsl[gh] ? hdr_r[LO +: SW] : sk_data[LO +: SW];
-		end
-		for (gg = 0; gg < WD_NGRP; gg = gg + 1) begin : g_wdg
-			assign wd_set_g[gg] = do_hdr_set && !wd_g[gg];
-			assign wd_clr_g[gg] = do_hdr_clr &&  wd_g[gg];
-			always @(posedge clk or negedge rst_n) begin
-				if (!rst_n) begin
-					wd_g[gg]    <= 1'b0;
-					wd_fl_g[gg] <= 1'b0;
-				end else begin
-					wd_fl_g[gg] <= fl_s0[2];
-					if (wd_fl_g[gg])       wd_g[gg] <= 1'b0;
-					else if (wd_set_g[gg]) wd_g[gg] <= 1'b1;
-					else if (wd_clr_g[gg]) wd_g[gg] <= 1'b0;
-				end
-			end
-		end
-		for (gw = 0; gw < WD_NSL; gw = gw + 1) begin : g_w_sl
-			localparam integer GIDX = gw / WD_GSZ;
-			localparam integer LO = gw * WD_SLW;
-			localparam integer HI = ((gw + 1) * WD_SLW > LINE_BITS) ? (LINE_BITS - 1) : ((gw + 1) * WD_SLW - 1);
-			localparam integer SW = HI - LO + 1;
-			always @(posedge clk or negedge rst_n) begin
-				if (!rst_n)
-					hdr_seen_wsl[gw] <= 1'b0;
-				else if (wd_fl_g[GIDX])
-					hdr_seen_wsl[gw] <= 1'b0;
-				else if (wd_set_g[GIDX])
-					hdr_seen_wsl[gw] <= 1'b1;
-				else if (wd_clr_g[GIDX])
-					hdr_seen_wsl[gw] <= 1'b0;
-			end
-			assign wdata_sel[LO +: SW] = hdr_seen_wsl[gw] ? sk_data[LO +: SW] : {SW{1'b0}};
 		end
 	endgenerate
 

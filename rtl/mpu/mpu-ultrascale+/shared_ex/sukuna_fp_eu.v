@@ -5,8 +5,8 @@
 // Features:
 //   - Variable-cycle latency execution (configurable multicycle state machine)
 //   - Resource sharing:
-//     * Single sk_mul instantiated for FP multiplication (NO bare * allowed)
-//     * Single sk_addsub instantiated for FP addition / subtraction
+//     * Single am_mul instantiated for FP multiplication (NO bare * allowed)
+//     * Single am_addsub instantiated for FP addition / subtraction
 //   - Busy handshake backpressure to shared arbiter
 // ============================================================================
 
@@ -39,12 +39,11 @@ module sukuna_fp_eu #(
   // --------------------------------------------------------------------------
   // 1. Shared Mantissa Multiplier (53-bit for FP64 DP mantissa)
   wire [105:0] fp_mant_prod;
-  sk_mul #(
+  am_mul #(
     .AW    (53),
     .BW    (53),
     .SIGNED(0),
-    .LAT   (1),
-    .IMPL  ("DSP")
+    .LAT   (1)
   ) u_fp_mul (
     .clk(clk_i),
     .en (1'b1),
@@ -56,18 +55,15 @@ module sukuna_fp_eu #(
   // 2. Shared Mantissa Adder/Subtractor
   wire [XLEN-1:0] fp_addsub_res;
   wire            fp_addsub_cb;
-  sk_addsub #(
-    .WIDTH   (XLEN),
-    .PIPELINE(0),
-    .IMPL    ("CARRY")
+  am_addsub #(
+    .W      (XLEN),
+    .USE_DSP(0)
   ) u_fp_addsub (
-    .clk_i         (clk_i),
-    .rst_ni        (rst_ni),
-    .sub_i         (req_is_sub_i),
-    .a_i           (req_src1_i),
-    .b_i           (req_src2_i),
-    .result_o      (fp_addsub_res),
-    .carry_borrow_o(fp_addsub_cb)
+    .a  (req_src1_i),
+    .b  (req_src2_i),
+    .sub(req_is_sub_i),
+    .s  (fp_addsub_res),
+    .co (fp_addsub_cb)
   );
 
   // --------------------------------------------------------------------------

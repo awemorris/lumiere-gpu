@@ -50,10 +50,16 @@ module atg_su_lsu #(
 	parameter UOP_W = 113,	/* Width of the decoded instruction (= ATG_UOP_W of include/atg_su_uop.vh) */
 	parameter ADDR_W = 32,	/* GPU address width */
 	parameter LINE_BYTES = 32,	/* AMB line size: 32 or 64 (KC705) */
-	parameter LINE_SHIFT = 5	/* log2(LINE_BYTES) */
+	parameter LINE_SHIFT = 5,	/* log2(LINE_BYTES) */
+	parameter ENABLE_STORAGE_8BIT = 0,	/* 1: lb/lbu/sb byte accesses */
+	parameter ENABLE_STORAGE_16BIT = 0,	/* 1: lh/lhu/sh halfword accesses */
+	parameter ENABLE_INT64_ATOMIC = 0,	/* 1: 64-bit global atomics (atom64) */
+	parameter ENABLE_VULKAN_MEMORY_MODEL = 0	/* 1: VMM fence vis / .acq L1D invalidate */
 ) (
 input wire clk,
 input wire rst_n,
+	input wire sess_abort,
+	output wire lsu_busy,
 	/* Issued instruction, one lane group per cycle (from atg_su_opd, shared by all units) */
 input wire x_valid,
 input wire [WARP_W-1:0] x_warp,
@@ -124,12 +130,14 @@ localparam LW = NPHYS > 1 ? $clog2(NPHYS) : 1;
 localparam [3:0] IDLE = 4'd0, LINE = 4'd1, WAIT = 4'd2, AREQ = 4'd3, AWAIT = 4'd4,
 		BEAT = 4'd5, LINE_HIT = 4'd6, LINE_DAT = 4'd7, PREP = 4'd8, WAIT_MUX = 4'd9, LINE_DAT2 = 4'd10,
 		LINE_DAT1 = 4'd11, PASS2 = 4'd12, BEAT2 = 4'd13, PREP2 = 4'd14;
+	localparam [7:0] ATG_LSU_ATOMD64 = 8'd8;
+	localparam [7:0] ATG_LSU_ATOMD64_A64 = 8'd9;
 
 wire rst_p = !rst_n;
 	reg [3:0] st;
 wire [3:0] unit;
 	wire [7:0] op;
-wire take_lsu_raw = x_valid && (unit == ATG_UNIT_LSU) && (st == IDLE) && (op != ATG_LSU_FENCE);
+	wire take_lsu_raw = !sess_abort && x_valid && (unit == ATG_UNIT_LSU) && (st == IDLE) && (op != ATG_LSU_FENCE);
 wire [3:0] take_lsu_q;
 wire prep_lsu_raw = (st == PREP);
 wire prep_lsu_h0, prep_lsu_h1;
@@ -157,7 +165,9 @@ wire [ADDR_W-3:0] at_ad_w;
 wire [31:0] at_a_w, at_b_w;
 	reg [31:0] rimm;
 wire [DW-1:0] radr, rdat, rcmp, res, radr_hi, rdat_hi, x_adr_hi;
-reg rld64, rsd64, ra64, ratom64;
+	reg rld64, rsd64, ra64, ratom64, ratomd64;
+	reg [2:0] rm_r;
+	reg [NPHYS-1:0] side_r;
 reg lsu_fault_r, lsu_fault_pulse_r, lsu_fault_wr_r;
 reg [7:0] lsu_fault_kind_r;
 reg [63:0] lsu_fault_addr_r;
@@ -220,7 +230,16 @@ reg inv_q;
 
 assign unit = x_uop[ATG_UOP_UNIT +: 4];
 assign op = x_uop[ATG_UOP_OP +: 8];
-wire mine = x_valid && unit == ATG_UNIT_LSU;
+	wire mine = !sess_abort && x_valid && unit == ATG_UNIT_LSU;
+	wire is_lw_op     = (op == ATG_LSU_LW) || (op == ATG_LSU_LD64);
+	wire is_sw_op     = (op == ATG_LSU_SW) || (op == ATG_LSU_SD64);
+	wire is_atomd64_op = (ENABLE_INT64_ATOMIC != 0) && ((op == ATG_LSU_ATOMD64) || (op == ATG_LSU_ATOMD64_A64));
+	wire is_atom_op   = (op == ATG_LSU_ATOM) || (op == ATG_LSU_ATOM64) || is_atomd64_op;
+	wire is_a64_op    = (ADDR_W > 32) && ((op == ATG_LSU_ATOM64) || (op == ATG_LSU_ATOMD64_A64) || ((is_lw_op || is_sw_op) && (x_uop[ATG_UOP_SUB +: 2] == 2'd2)));
+	wire needs_pass2  = ((op == ATG_LSU_SD64) && is_a64_op) || (((op == ATG_LSU_ATOM64) || (op == ATG_LSU_ATOMD64_A64)) && (x_uop[ATG_UOP_SUB +: 4] == 4'd10));
+	wire is_b_op      = (ENABLE_STORAGE_8BIT != 0) && !rld64 && !rsd64 && !ratom && (rm_r[1:0] == 2'd0);
+	wire is_h_op      = (ENABLE_STORAGE_16BIT != 0) && !rld64 && !rsd64 && !ratom && (rm_r[1:0] == 2'd1);
+	wire is_uns_op    = rm_r[2];
 wire take;
 wire [3:0] st_ldat_g, st_ldat1_g, st_ldat2_g;
 wire dc_rsp_valid_pend, dc_rsp_valid_pend_0, dc_rsp_valid_pend_1, dc_rsp_valid_pend_2, dc_rsp_valid_pend_3, dc_rsp_valid_pend_4, dc_rsp_valid_pend_5, dc_rsp_valid_pend_6, dc_rsp_valid_pend_7;
@@ -255,18 +274,18 @@ wire idle_is_atom_0, idle_is_atom_1;
 	assign areq_clr_3 = st == AREQ && at_valid_r && at_ready;
 	assign areq_clr_4 = st == AREQ && at_valid_r && at_ready;
 	assign areq_clr_5 = st == AREQ && at_valid_r && at_ready;
-	assign idle_is_atom_0 = op == ATG_LSU_ATOM;
-	assign idle_is_atom_1 = op == ATG_LSU_ATOM;
-wire is_lw_op   = (op == ATG_LSU_LW) || (op == ATG_LSU_LD64);
-wire is_sw_op   = (op == ATG_LSU_SW) || (op == ATG_LSU_SD64);
-wire is_atom_op = (op == ATG_LSU_ATOM) || (op == ATG_LSU_ATOM64);
-wire is_a64_op  = (ADDR_W > 32) && ((op == ATG_LSU_ATOM64) || ((is_lw_op || is_sw_op) && (x_uop[ATG_UOP_SUB +: 5] == 5'd2)));
-wire needs_pass2 = ((op == ATG_LSU_SD64) && is_a64_op) || ((op == ATG_LSU_ATOM64) && (x_uop[ATG_UOP_SUB +: 4] == 4'd10));
+	assign idle_is_atom_0 = is_atom_op;
+	assign idle_is_atom_1 = is_atom_op;
 	wire [31:0] imm = x_uop[ATG_UOP_IMM +: 32];
-	/* The lanes' access mask: EXEC for lw/ld.64 and sw.x, side-effect lanes otherwise. */
-wire use_exec_raw = (({op_ctl_b, op[3:0]} == ATG_LSU_LW) || ({op_ctl_b, op[3:0]} == ATG_LSU_LD64)) ||
+	/* Helper & killed lane suppression (§5.12):
+	 * - wb_mask (lanes): EXEC for lw/ld.64 and sw.x, side_mask otherwise (helper/killed load lanes receive 0).
+	 * - amask (MC/D$ pending requests): EXEC for sw.x (warp scratch), side_mask for ALL other loads/stores/atomics
+	 *   so helper/killed lanes NEVER issue MC requests and can NEVER raise PAGE_FAULT/PERM_FAULT! */
+	wire use_exec_wb_raw  = (({op_ctl_b, op[3:0]} == ATG_LSU_LW) || ({op_ctl_b, op[3:0]} == ATG_LSU_LD64)) ||
 	                    (({op_ctl_b, op[3:0]} == ATG_LSU_SW) && x_uop[ATG_UOP_SUB]);
-wire use_exec = use_exec_raw;
+	wire use_exec_req_raw = (({op_ctl_b, op[3:0]} == ATG_LSU_SW) && x_uop[ATG_UOP_SUB]);
+	wire [NPHYS-1:0] wb_mask = use_exec_wb_raw ? x_mask[NPHYS-1:0] : x_mask[2*NPHYS-1:NPHYS];
+	wire use_exec = use_exec_req_raw;
 wire [NPHYS-1:0] amask = use_exec ? x_mask[NPHYS-1:0] : x_mask[2*NPHYS-1:NPHYS];
 assign x_ready = (st == IDLE) || (st == PASS2);
 
@@ -334,6 +353,7 @@ wire [DW-1:0] x_adr;
 wire [63:0] va_hi_mask = (ADDR_W >= 64) ? 64'd0 : ({64{1'b1}} << ADDR_W);
 wire [NPHYS-1:0] x_range_bad;
 wire [NPHYS*WW-1:0] rwo_wr_a_bus, rwo_wr_b_bus, rwo_wr_be_bus;
+	wire [NPHYS*2-1:0] rbo_wr_bus;
 
 wire at_err_l [0:NPHYS-1];
 	genvar gop_l;
@@ -380,6 +400,7 @@ wire at_err_l [0:NPHYS-1];
 			assign prep_adr_h = prep_lsu_h;
 
 		reg [WW-1:0] rwo_rd_0, rwo_rd_1, rwo_rd_2, rwo_rd_3, rwo_wr_a, rwo_wr_b, rwo_wr_be;
+			reg [1:0] rbo_rd, rbo_wr;
 		wire prep_wo_0 = prep_wo;
 		wire prep_wo_1 = prep_wo;
 			always @(posedge clk) begin
@@ -388,16 +409,29 @@ wire at_err_l [0:NPHYS-1];
 					rwo_rd_1  <= x_adr[la*32 + 2 +: WW];
 					rwo_rd_2  <= x_adr[la*32 + 2 +: WW];
 					rwo_rd_3  <= x_adr[la*32 + 2 +: WW];
+					rbo_rd    <= x_adr[la*32 +: 2];
 				end
 				if (prep_wo_1) begin
 					rwo_wr_a  <= x_adr[la*32 + 2 +: WW];
 					rwo_wr_b  <= x_adr[la*32 + 2 +: WW];
 					rwo_wr_be <= x_adr[la*32 + 2 +: WW];
+					rbo_wr    <= x_adr[la*32 +: 2];
 				end
 			end
 		assign rwo_wr_a_bus[la*WW +: WW]  = rwo_wr_a;
 		assign rwo_wr_b_bus[la*WW +: WW]  = rwo_wr_b;
 		assign rwo_wr_be_bus[la*WW +: WW] = rwo_wr_be;
+			assign rbo_wr_bus[la*2 +: 2]      = rbo_wr;
+
+			wire [31:0] rsel_word;
+			wire [7:0] rsel_b8 = (rbo_rd == 2'd0) ? rsel_word[7:0] :
+			                     (rbo_rd == 2'd1) ? rsel_word[15:8] :
+			                     (rbo_rd == 2'd2) ? rsel_word[23:16] : rsel_word[31:24];
+			wire [15:0] rsel_h16 = rbo_rd[1] ? rsel_word[31:16] : rsel_word[15:0];
+			wire [31:0] rsel_ext =
+				is_b_op ? (is_uns_op ? {24'd0, rsel_b8}  : {{24{rsel_b8[7]}},   rsel_b8}) :
+				is_h_op ? (is_uns_op ? {16'd0, rsel_h16} : {{16{rsel_h16[15]}}, rsel_h16}) :
+				rsel_word;
 
 		wire at_err_la0, at_err_la1;
 			assign at_err_la0 = at_err_l[la];
@@ -418,6 +452,8 @@ wire at_err_l [0:NPHYS-1];
 							rsel_hi_h = dc_rdata_r[(rwi | 1)*32 + gh*8 +: 8];
 						end
 				end
+				assign rsel_word[gh*8 +: 8] = rsel_h;
+				wire [7:0] rsel_h_ext = rsel_ext[gh*8 +: 8];
 				reg [7:0] radr_h, rdat_h, rcmp_h, res_h, radr_hi_h, rdat_hi_h;
 			wire dc_we_h_raw = (st == WAIT_MUX) && cur[la];
 			wire dc_we_h, dc_err_h;
@@ -457,7 +493,7 @@ wire at_err_l [0:NPHYS-1];
 					if (take_res_h) begin
 						res_h <= 8'd0;
 					end else if (dc_we_h) begin
-						res_h <= dc_err_h ? 8'd0 : rsel_h;
+						res_h <= dc_err_h ? 8'd0 : rsel_h_ext;
 					end else if (at_we_h) begin
 						res_h <= at_err_h ? 8'd0 : at_old[gh*8 +: 8];
 					end
@@ -473,13 +509,18 @@ wire at_err_l [0:NPHYS-1];
 		for (la = 0; la < LB / 16; la = la + 1) begin : g_cwd_sl
 		localparam W_IDX = la / 2;
 		localparam H_IDX = la % 2;
+			localparam [1:0] B0_IDX = (H_IDX == 0) ? 2'd0 : 2'd2;
+			localparam [1:0] B1_IDX = (H_IDX == 0) ? 2'd1 : 2'd3;
 		wire [DW-1:0] wdat_w = (rsd64 && ((W_IDX % 2) != 0)) ? rdat_hi : rdat;
-		wire [NPHYS-1:0] hit_raw;
+			wire [NPHYS-1:0] hit_raw_0, hit_raw_1;
 			for (gl = 0; gl < NPHYS; gl = gl + 1) begin : g_sl_hit
 			wire [WW-1:0] wo_g = (H_IDX == 0) ? rwo_wr_a_bus[gl*WW +: WW] : rwo_wr_b_bus[gl*WW +: WW];
+				wire [1:0] bo_g = rbo_wr_bus[gl*2 +: 2];
 			wire lh_g = (H_IDX == 0) ? lhit_a[gl] : lhit_b[gl];
 			wire pd_g = (H_IDX == 0) ? pend_a[gl] : pend_b[gl];
-			assign hit_raw[gl] = pd_g && lh_g && (rsd64 ? (wo_g[WW-1:1] == W_IDX[WW-1:1]) : (wo_g == W_IDX[WW-1:0]));
+				wire w_hit_g = pd_g && lh_g && (rsd64 ? (wo_g[WW-1:1] == W_IDX[WW-1:1]) : (wo_g == W_IDX[WW-1:0]));
+				assign hit_raw_0[gl] = w_hit_g && (is_b_op ? (bo_g == B0_IDX) : is_h_op ? (bo_g[1] == B0_IDX[1]) : 1'b1);
+				assign hit_raw_1[gl] = w_hit_g && (is_b_op ? (bo_g == B1_IDX) : is_h_op ? (bo_g[1] == B1_IDX[1]) : 1'b1);
 			end
 
 		reg [NPHYS-1:0] sl_hit_0_r, sl_hit_1_r;
@@ -488,9 +529,9 @@ wire at_err_l [0:NPHYS-1];
 			assign sl_hit_we_1 = st_ldat_g[la / 8];
 			always @(posedge clk) begin
 				if (sl_hit_we_0)
-					sl_hit_0_r <= hit_raw;
+					sl_hit_0_r <= hit_raw_0;
 				if (sl_hit_we_1)
-					sl_hit_1_r <= hit_raw;
+					sl_hit_1_r <= hit_raw_1;
 			end
 		localparam integer NG_CWD = (NPHYS >= 4) ? (NPHYS / 4) : 1;
 		wire [NG_CWD-1:0] grp_any_0, grp_any_1;
@@ -514,18 +555,26 @@ wire at_err_l [0:NPHYS-1];
 						!h_vec1[3] && !h_vec1[2] && h_vec1[1],
 						!h_vec1[3] && !h_vec1[2] && !h_vec1[1]
 					};
+					wire [7:0] wd0_l3 = (is_b_op || is_h_op) ? rdat[(B+3)*32 +: 8] : wdat_w[(B+3)*32 + H_IDX*16 +: 8];
+					wire [7:0] wd0_l2 = (is_b_op || is_h_op) ? rdat[(B+2)*32 +: 8] : wdat_w[(B+2)*32 + H_IDX*16 +: 8];
+					wire [7:0] wd0_l1 = (is_b_op || is_h_op) ? rdat[(B+1)*32 +: 8] : wdat_w[(B+1)*32 + H_IDX*16 +: 8];
+					wire [7:0] wd0_l0 = (is_b_op || is_h_op) ? rdat[(B+0)*32 +: 8] : wdat_w[(B+0)*32 + H_IDX*16 +: 8];
+					wire [7:0] wd1_l3 = is_b_op ? rdat[(B+3)*32 +: 8] : is_h_op ? rdat[(B+3)*32 + 8 +: 8] : wdat_w[(B+3)*32 + H_IDX*16 + 8 +: 8];
+					wire [7:0] wd1_l2 = is_b_op ? rdat[(B+2)*32 +: 8] : is_h_op ? rdat[(B+2)*32 + 8 +: 8] : wdat_w[(B+2)*32 + H_IDX*16 + 8 +: 8];
+					wire [7:0] wd1_l1 = is_b_op ? rdat[(B+1)*32 +: 8] : is_h_op ? rdat[(B+1)*32 + 8 +: 8] : wdat_w[(B+1)*32 + H_IDX*16 + 8 +: 8];
+					wire [7:0] wd1_l0 = is_b_op ? rdat[(B+0)*32 +: 8] : is_h_op ? rdat[(B+0)*32 + 8 +: 8] : wdat_w[(B+0)*32 + H_IDX*16 + 8 +: 8];
 				assign grp_any_0[ggc] = |h_vec0;
 				assign grp_any_1[ggc] = |h_vec1;
 				assign grp_dat_0[ggc*8 +: 8] =
-						(oh_0[3] ? wdat_w[(B+3)*32 + H_IDX*16 +: 8] : 8'd0) |
-						(oh_0[2] ? wdat_w[(B+2)*32 + H_IDX*16 +: 8] : 8'd0) |
-						(oh_0[1] ? wdat_w[(B+1)*32 + H_IDX*16 +: 8] : 8'd0) |
-						(oh_0[0] ? wdat_w[(B+0)*32 + H_IDX*16 +: 8] : 8'd0);
+						(oh_0[3] ? wd0_l3 : 8'd0) |
+						(oh_0[2] ? wd0_l2 : 8'd0) |
+						(oh_0[1] ? wd0_l1 : 8'd0) |
+						(oh_0[0] ? wd0_l0 : 8'd0);
 				assign grp_dat_1[ggc*8 +: 8] =
-						(oh_1[3] ? wdat_w[(B+3)*32 + H_IDX*16 + 8 +: 8] : 8'd0) |
-						(oh_1[2] ? wdat_w[(B+2)*32 + H_IDX*16 + 8 +: 8] : 8'd0) |
-						(oh_1[1] ? wdat_w[(B+1)*32 + H_IDX*16 + 8 +: 8] : 8'd0) |
-						(oh_1[0] ? wdat_w[(B+0)*32 + H_IDX*16 + 8 +: 8] : 8'd0);
+						(oh_1[3] ? wd1_l3 : 8'd0) |
+						(oh_1[2] ? wd1_l2 : 8'd0) |
+						(oh_1[1] ? wd1_l1 : 8'd0) |
+						(oh_1[0] ? wd1_l0 : 8'd0);
 				end else begin : g_lt4
 				reg [7:0] d0, d1;
 					integer il;
@@ -533,8 +582,8 @@ wire at_err_l [0:NPHYS-1];
 						d0 = 8'd0;
 						d1 = 8'd0;
 						for (il = 0; il < NPHYS; il = il + 1) begin
-							if (sl_hit_0_r[il]) d0 = wdat_w[il*32 + H_IDX*16 +: 8];
-							if (sl_hit_1_r[il]) d1 = wdat_w[il*32 + H_IDX*16 + 8 +: 8];
+							if (sl_hit_0_r[il]) d0 = (is_b_op || is_h_op) ? rdat[il*32 +: 8] : wdat_w[il*32 + H_IDX*16 +: 8];
+							if (sl_hit_1_r[il]) d1 = is_b_op ? rdat[il*32 +: 8] : is_h_op ? rdat[il*32 + 8 +: 8] : wdat_w[il*32 + H_IDX*16 + 8 +: 8];
 						end
 					end
 				assign grp_any_0[0] = |sl_hit_0_r;
@@ -604,12 +653,17 @@ wire at_err_l [0:NPHYS-1];
 			localparam W_IDX = la * 4 + gh;
 
 			wire [NPHYS-1:0] be_hit;
+				wire [NPHYS-1:0] be_hit_b0, be_hit_b1, be_hit_b2, be_hit_b3;
 				for (gl = 0; gl < NPHYS; gl = gl + 1) begin : g_be_l
+					wire [1:0] bo_be = rbo_wr_bus[gl*2 +: 2];
 				assign be_hit[gl] = pend_be[gl] && lhit_be[gl] && (rsd64 ? (rwo_wr_be_bus[gl*WW + 1 +: (WW > 1 ? WW-1 : 1)] == W_IDX[WW-1:1]) : (rwo_wr_be_bus[gl*WW +: WW] == W_IDX[WW-1:0]));
+					assign be_hit_b0[gl] = be_hit[gl] && (is_b_op ? (bo_be == 2'd0) : is_h_op ? !bo_be[1] : 1'b1);
+					assign be_hit_b1[gl] = be_hit[gl] && (is_b_op ? (bo_be == 2'd1) : is_h_op ? !bo_be[1] : 1'b1);
+					assign be_hit_b2[gl] = be_hit[gl] && (is_b_op ? (bo_be == 2'd2) : is_h_op ?  bo_be[1] : 1'b1);
+					assign be_hit_b3[gl] = be_hit[gl] && (is_b_op ? (bo_be == 2'd3) : is_h_op ?  bo_be[1] : 1'b1);
 				end
 
-			wire w_any_hit = |be_hit;
-			assign lbe_sl[gh*4 +: 4] = {4{w_any_hit}};
+				assign lbe_sl[gh*4 +: 4] = {|be_hit_b3, |be_hit_b2, |be_hit_b1, |be_hit_b0};
 			end
 
 		reg [15:0] lbe_sl_r;
@@ -676,6 +730,9 @@ wire line_hit_ce_0, line_hit_ce_1;
 		if (rst_p) begin
 			pend       <= {NPHYS{1'b0}};
 			pend_a     <= {NPHYS{1'b0}};
+		end else if (sess_abort) begin
+			pend       <= {NPHYS{1'b0}};
+			pend_a     <= {NPHYS{1'b0}};
 		end else if (st_idle_take_0) begin
 			pend       <= amask;
 			pend_a     <= amask;
@@ -690,6 +747,9 @@ wire line_hit_ce_0, line_hit_ce_1;
 
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
+			pend_b     <= {NPHYS{1'b0}};
+			pend_be    <= {NPHYS{1'b0}};
+		end else if (sess_abort) begin
 			pend_b     <= {NPHYS{1'b0}};
 			pend_be    <= {NPHYS{1'b0}};
 		end else if (st_idle_take_4) begin
@@ -708,6 +768,9 @@ wire line_hit_ce_0, line_hit_ce_1;
 		if (rst_p) begin
 			pend_clr   <= {NPHYS{1'b0}};
 			pend_at_ad <= {NPHYS{1'b0}};
+		end else if (sess_abort) begin
+			pend_clr   <= {NPHYS{1'b0}};
+			pend_at_ad <= {NPHYS{1'b0}};
 		end else if (st_idle_take_1) begin
 			pend_clr   <= amask;
 			pend_at_ad <= amask;
@@ -722,6 +785,9 @@ wire line_hit_ce_0, line_hit_ce_1;
 
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
+			pend_at_a  <= {NPHYS{1'b0}};
+			pend_at_b  <= {NPHYS{1'b0}};
+		end else if (sess_abort) begin
 			pend_at_a  <= {NPHYS{1'b0}};
 			pend_at_b  <= {NPHYS{1'b0}};
 		end else if (st_idle_take_5) begin
@@ -740,6 +806,9 @@ wire line_hit_ce_0, line_hit_ce_1;
 		if (rst_p) begin
 			pend_ll0 <= {NPHYS{1'b0}};
 			pend_ll1 <= {NPHYS{1'b0}};
+		end else if (sess_abort) begin
+			pend_ll0 <= {NPHYS{1'b0}};
+			pend_ll1 <= {NPHYS{1'b0}};
 		end else if (st_idle_take_2) begin
 			pend_ll0 <= amask;
 			pend_ll1 <= amask;
@@ -756,6 +825,9 @@ wire line_hit_ce_0, line_hit_ce_1;
 		if (rst_p) begin
 			pend_ll2 <= {NPHYS{1'b0}};
 			pend_ll3 <= {NPHYS{1'b0}};
+		end else if (sess_abort) begin
+			pend_ll2 <= {NPHYS{1'b0}};
+			pend_ll3 <= {NPHYS{1'b0}};
 		end else if (st_idle_take_3) begin
 			pend_ll2 <= amask;
 			pend_ll3 <= amask;
@@ -768,7 +840,7 @@ wire line_hit_ce_0, line_hit_ce_1;
 		end
 	end
 
-	/* Alignment & VA range fault check in PREP */
+	/* Alignment & VA range fault check in PREP (suppressed on helper/killed lanes outside side_r!). */
 reg [NPHYS-1:0] prep_align_bad, prep_range_bad;
 reg prep_any_fault;
 reg [7:0] prep_fault_kind;
@@ -783,8 +855,12 @@ wire [DW-1:0] chk_adr_hi = x_adr_hi;
 		prep_fault_kind = 8'd0;
 		prep_fault_addr = 64'd0;
 		for (fl_i = NPHYS - 1; fl_i >= 0; fl_i = fl_i - 1) begin
-			if (lanes[fl_i]) begin
-				prep_align_bad[fl_i] = (rld64 || rsd64) ? (chk_adr_lo[fl_i*32 +: 3] != 3'd0) : (chk_adr_lo[fl_i*32 +: 2] != 2'd0);
+			if (lanes[fl_i] && side_r[fl_i]) begin
+				prep_align_bad[fl_i] =
+					is_b_op ? 1'b0 :
+					is_h_op ? chk_adr_lo[fl_i*32] :
+					(rld64 || rsd64 || ratomd64) ? (chk_adr_lo[fl_i*32 +: 3] != 3'd0) :
+					(chk_adr_lo[fl_i*32 +: 2] != 2'd0);
 				prep_range_bad[fl_i] = ra64 && x_range_bad[fl_i];
 				if (prep_align_bad[fl_i] || prep_range_bad[fl_i]) begin
 					prep_any_fault = 1'b1;
@@ -795,12 +871,18 @@ wire [DW-1:0] chk_adr_hi = x_adr_hi;
 		end
 	end
 
+	/* Forward declaration of req_taken for sess_abort WAIT drain. */
+	reg req_taken;
+
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
 			rld64 <= 1'b0;
 			rsd64 <= 1'b0;
 			ra64 <= 1'b0;
 			ratom64 <= 1'b0;
+			ratomd64 <= 1'b0;
+			rm_r <= 3'd2;
+			side_r <= {NPHYS{1'b0}};
 			lsu_fault_r <= 1'b0;
 			lsu_fault_pulse_r <= 1'b0;
 			lsu_fault_wr_r <= 1'b0;
@@ -847,6 +929,34 @@ wire [DW-1:0] chk_adr_hi = x_adr_hi;
 			cur_ll2 <= {NPHYS{1'b0}};
 			cur_ll3 <= {NPHYS{1'b0}};
 			dc_err_r <= 1'b0;
+		end else if (sess_abort) begin
+			lsu_fault_pulse_r <= 1'b0;
+			inv_q <= 1'b0;
+			at_valid_r <= 1'b0;
+			prep_r <= {NPHYS{1'b0}};
+			if ((st == WAIT) && req_taken) begin
+				if (dc_rsp_valid) begin
+					st          <= IDLE;
+			st_idle_rep <= 4'hF;
+			st_wait_rep <= 4'd0;
+			st_areq_rep <= 4'd0;
+					idle_r      <= {NPHYS{1'b1}};
+		end
+			end else if (st == AWAIT) begin
+				if (at_rsp_valid) begin
+					st          <= IDLE;
+					st_idle_rep <= 4'hF;
+					st_wait_rep <= 4'd0;
+					st_areq_rep <= 4'd0;
+					idle_r      <= {NPHYS{1'b1}};
+	end
+			end else begin
+				st          <= IDLE;
+					st_idle_rep <= 4'hF;
+					st_wait_rep <= 4'd0;
+					st_areq_rep <= 4'd0;
+				idle_r      <= {NPHYS{1'b1}};
+		end
 		end else begin
 			if (lsu_idle_ce_imm0a)
 				rimm[7:0] <= idle_is_atom_0 ? 8'd0 : imm[7:0];
@@ -859,14 +969,17 @@ wire [DW-1:0] chk_adr_hi = x_adr_hi;
 			if (lsu_idle_ce_a) begin
 				rwr <= is_sw_op;
 				ratom <= is_atom_op;
-				ratom64 <= (op == ATG_LSU_ATOM64);
+				ratom64 <= (op == ATG_LSU_ATOM64) || (op == ATG_LSU_ATOMD64_A64);
+				ratomd64 <= is_atomd64_op;
+				rm_r <= x_uop[ATG_UOP_RM +: 3];
+				side_r <= x_mask[2*NPHYS-1:NPHYS];
 				rld64 <= (op == ATG_LSU_LD64);
 				rsd64 <= (op == ATG_LSU_SD64);
 				ra64 <= is_a64_op;
 				lsu_fault_r <= 1'b0;
 				rst_w <= is_lw_op || (is_atom_op && x_uop[ATG_UOP_WRD]);
 				rsub <= x_uop[ATG_UOP_SUB +: 4];
-				lanes <= amask;
+				lanes <= wb_mask;
 			end
 			if (lsu_idle_ce_b) begin
 				rrd <= x_uop[ATG_UOP_RD +: 7];
@@ -888,8 +1001,8 @@ wire [DW-1:0] chk_adr_hi = x_adr_hi;
 				lhit_be <= line_eq;
 			end
 
-			inv_q <= (mine && st == IDLE && op == ATG_LSU_FENCE && imm[2]) ||
-			         (take && (amask != {NPHYS{1'b0}}) && is_atom_op);
+			inv_q <= (mine && st == IDLE && op == ATG_LSU_FENCE && (imm[2] || ((ENABLE_VULKAN_MEMORY_MODEL != 0) && imm[6]))) ||
+			         (take && (amask != {NPHYS{1'b0}}) && (is_atom_op || ((ENABLE_VULKAN_MEMORY_MODEL != 0) && is_lw_op && (x_uop[ATG_UOP_SUB + 2 +: 2] == 2'd1))));
 			if (at_ad_ce_lo) at_addr_r[14:0]        <= at_ad_w[14:0];
 			if (at_ad_ce_hi) at_addr_r[ADDR_W-3:15] <= at_ad_w[ADDR_W-3:15];
 			if (at_a_ce_lo)  at_a_r[15:0]     <= at_a_w[15:0];
@@ -987,7 +1100,7 @@ wire [DW-1:0] chk_adr_hi = x_adr_hi;
 				end
 			end
 			BEAT: if (l_ready) begin
-				if (rld64 && !lsu_fault_r) begin
+				if ((rld64 || (ratomd64 && rst_w)) && !lsu_fault_r) begin
 					st <= BEAT2;
 				end else begin
 					st          <= IDLE;
@@ -1010,7 +1123,6 @@ wire [DW-1:0] chk_adr_hi = x_adr_hi;
 	end
 
 	/* The D$ request is valid in WAIT until taken (cline holds). */
-reg req_taken;
 	always @(posedge clk or posedge rst_p)
 		if (rst_p)
 			req_taken <= 1'b0;
@@ -1019,7 +1131,8 @@ reg req_taken;
 		else if (dc_req_valid && dc_req_ready)
 			req_taken <= 1'b1;
 wire [1:0] cur_stage = warp_stage[rwarp * 2 +: 2];
-assign dc_req_valid = st == WAIT && !req_taken;
+	assign dc_req_valid = !sess_abort && (st == WAIT) && !req_taken;
+	assign lsu_busy = (st != IDLE);
 assign dc_req_write = rwr;
 assign dc_req_line = dc_line_r;
 assign dc_req_wdata = cwd;
@@ -1141,7 +1254,7 @@ reg [31:0] at_a_comb, at_b_comb;
 assign at_ad_w = at_ad_comb;
 assign at_a_w  = at_a_comb;
 assign at_b_w  = at_b_comb;
-assign at_valid = at_valid_r;
+	assign at_valid = !sess_abort && at_valid_r;
 assign at_op = rsub;
 assign at_addr = at_addr_r;
 assign at_a = at_a_r;
@@ -1151,25 +1264,25 @@ wire [6:0] rrd_p1;
 wire rrd_co_unused;
 	am_add #(.W(7)) u_rrd_p1 (.a(rrd), .b(7'd1), .ci(1'b0), .s(rrd_p1), .co(rrd_co_unused));
 
-assign l_valid = (st == BEAT) || (st == BEAT2);
+	assign l_valid = !sess_abort && ((st == BEAT) || (st == BEAT2));
 assign l_warp = rwarp;
 assign l_grp = rgrp;
 assign l_rd = (st == BEAT2) ? rrd_p1 : rrd;
 assign l_data = (st == BEAT2) ? rdat_hi : res;
 assign l_lanes = lanes;
 assign l_wr = rst_w && !lsu_fault_r;
-assign l_last = (st == BEAT2) ? rlast : ((rld64 && !lsu_fault_r) ? 1'b0 : rlast);
+	assign l_last = (st == BEAT2) ? rlast : (((rld64 || (ratomd64 && rst_w)) && !lsu_fault_r) ? 1'b0 : rlast);
 assign l_sbe = rsbe;
 assign l_cls = ATG_CLS_M;
 
-assign lsu_fault = lsu_fault_pulse_r;
+	assign lsu_fault = !sess_abort && lsu_fault_pulse_r;
 assign lsu_fault_kind = lsu_fault_kind_r;
 assign lsu_fault_addr = lsu_fault_addr_r;
 assign lsu_fault_wr = lsu_fault_wr_r;
 assign lsu_fault_warp = lsu_fault_warp_r;
 
 wire unused_ok = &{1'b0, x_pc, x_info, x_uop, imm, dc_rsp_write, dc_rsp_tag, ratom,
-		unused_ll_nz, lead_clr[LW], (NWARPS != 0)};
+		unused_ll_nz, lead_clr[LW], (NWARPS != 0), rm_r, ratomd64};
 endmodule
 
 `default_nettype wire

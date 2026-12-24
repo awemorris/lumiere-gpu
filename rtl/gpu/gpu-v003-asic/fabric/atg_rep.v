@@ -130,8 +130,6 @@ module atg_rep #(
 
 		wire [CTRL_W-1:0] ctrl_w [0:STAGES];
 		wire [STAT_W-1:0] stat_w [0:STAGES];
-		reg  [CTRL_W-1:0] ctrl_r [0:STAGES-1];
-		reg  [STAT_W-1:0] stat_r [0:STAGES-1];
 
 		assign ctrl_w[0] = {in_st_we, in_st_idx, in_st_wdata, in_cs_kick, in_cs_mesh, in_lc_kick, in_inv, in_scrub, in_sess_abort, in_session_id};
 		assign stat_w[0] = {in_busy, in_scrub_busy, in_fault, in_fault_kind, in_fault_addr, in_fault_stage, in_fault_wr};
@@ -187,8 +185,19 @@ module atg_rep #(
 			);
 			assign st_rsp_idle[gs] = !rsp_v[gs+1];
 
-			assign ctrl_w[gs+1] = ctrl_r[gs];
-			assign stat_w[gs+1] = stat_r[gs];
+			reg [13:0]        ctrl_r0;
+			reg [13:0]        ctrl_r1;
+			reg [13:0]        ctrl_r2;
+			reg [CTRL_W-43:0] ctrl_r3;
+			reg [13:0]        stat_r0;
+			reg [13:0]        stat_r1;
+			reg [13:0]        stat_r2;
+			reg [13:0]        stat_r3;
+			reg [13:0]        stat_r4;
+			reg [STAT_W-71:0] stat_r5;
+
+			assign ctrl_w[gs+1] = {ctrl_r3, ctrl_r2, ctrl_r1, ctrl_r0};
+			assign stat_w[gs+1] = {stat_r5, stat_r4, stat_r3, stat_r2, stat_r1, stat_r0};
 
 			(* keep = "true", equivalent_register_removal = "no" *) reg [9:0] core_rst_b;
 			always @(posedge clk or negedge core_rst_s1[gs]) begin
@@ -198,52 +207,52 @@ module atg_rep #(
 					core_rst_b <= 10'b1111111111;
 			end
 
-			/* Split ctrl_r (54b) and stat_r (80b) across <= 14-FF reset groups */
+			/* Split ctrl_r (55b) and stat_r (80b) across <= 14-FF reset groups */
 			always @(posedge clk or negedge core_rst_b[0]) begin
-				if (!core_rst_b[0]) ctrl_r[gs][13:0] <= 14'd0;
-				else                ctrl_r[gs][13:0] <= ctrl_w[gs][13:0];
+				if (!core_rst_b[0]) ctrl_r0 <= 14'd0;
+				else                ctrl_r0 <= ctrl_w[gs][13:0];
 			end
 			always @(posedge clk or negedge core_rst_b[1]) begin
-				if (!core_rst_b[1]) ctrl_r[gs][27:14] <= 14'd0;
-				else                ctrl_r[gs][27:14] <= ctrl_w[gs][27:14];
+				if (!core_rst_b[1]) ctrl_r1 <= 14'd0;
+				else                ctrl_r1 <= ctrl_w[gs][27:14];
 			end
 			always @(posedge clk or negedge core_rst_b[2]) begin
-				if (!core_rst_b[2]) ctrl_r[gs][41:28] <= 14'd0;
-				else                ctrl_r[gs][41:28] <= ctrl_w[gs][41:28];
+				if (!core_rst_b[2]) ctrl_r2 <= 14'd0;
+				else                ctrl_r2 <= ctrl_w[gs][41:28];
 			end
 			always @(posedge clk or negedge core_rst_b[3]) begin
-				if (!core_rst_b[3]) ctrl_r[gs][CTRL_W-1:42] <= {(CTRL_W-42){1'b0}};
-				else                ctrl_r[gs][CTRL_W-1:42] <= ctrl_w[gs][CTRL_W-1:42];
+				if (!core_rst_b[3]) ctrl_r3 <= {(CTRL_W-42){1'b0}};
+				else                ctrl_r3 <= ctrl_w[gs][CTRL_W-1:42];
 			end
 			always @(posedge clk or negedge core_rst_b[4]) begin
-				if (!core_rst_b[4]) stat_r[gs][13:0] <= 14'd0;
-				else                stat_r[gs][13:0] <= stat_w[gs][13:0];
+				if (!core_rst_b[4]) stat_r0 <= 14'd0;
+				else                stat_r0 <= stat_w[gs][13:0];
 			end
 			always @(posedge clk or negedge core_rst_b[5]) begin
-				if (!core_rst_b[5]) stat_r[gs][27:14] <= 14'd0;
-				else                stat_r[gs][27:14] <= stat_w[gs][27:14];
+				if (!core_rst_b[5]) stat_r1 <= 14'd0;
+				else                stat_r1 <= stat_w[gs][27:14];
 			end
 			always @(posedge clk or negedge core_rst_b[6]) begin
-				if (!core_rst_b[6]) stat_r[gs][41:28] <= 14'd0;
-				else                stat_r[gs][41:28] <= stat_w[gs][41:28];
+				if (!core_rst_b[6]) stat_r2 <= 14'd0;
+				else                stat_r2 <= stat_w[gs][41:28];
 			end
 			always @(posedge clk or negedge core_rst_b[7]) begin
-				if (!core_rst_b[7]) stat_r[gs][55:42] <= 14'd0;
-				else                stat_r[gs][55:42] <= stat_w[gs][55:42];
+				if (!core_rst_b[7]) stat_r3 <= 14'd0;
+				else                stat_r3 <= stat_w[gs][55:42];
 			end
 			always @(posedge clk or negedge core_rst_b[8]) begin
-				if (!core_rst_b[8]) stat_r[gs][69:56] <= 14'd0;
-				else                stat_r[gs][69:56] <= stat_w[gs][69:56];
+				if (!core_rst_b[8]) stat_r4 <= 14'd0;
+				else                stat_r4 <= stat_w[gs][69:56];
 			end
 			always @(posedge clk or negedge core_rst_b[9]) begin
-				if (!core_rst_b[9]) stat_r[gs][STAT_W-1:70] <= {(STAT_W-70){1'b0}};
-				else                stat_r[gs][STAT_W-1:70] <= stat_w[gs][STAT_W-1:70];
+				if (!core_rst_b[9]) stat_r5 <= {(STAT_W-70){1'b0}};
+				else                stat_r5 <= stat_w[gs][STAT_W-1:70];
 			end
 		end
 
 		assign {out_st_we, out_st_idx, out_st_wdata, out_cs_kick, out_cs_mesh,
-		        out_lc_kick, out_inv, out_scrub, out_sess_abort, out_session_id} = ctrl_r[STAGES-1];
-		assign {out_busy, out_scrub_busy, out_fault, out_fault_kind, out_fault_addr, out_fault_stage, out_fault_wr} = stat_r[STAGES-1];
+		        out_lc_kick, out_inv, out_scrub, out_sess_abort, out_session_id} = ctrl_w[STAGES];
+		assign {out_busy, out_scrub_busy, out_fault, out_fault_kind, out_fault_addr, out_fault_stage, out_fault_wr} = stat_w[STAGES];
 	end
 	endgenerate
 endmodule

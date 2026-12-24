@@ -108,15 +108,17 @@ module atg_tu_blkdiv #(
 			default: b_m1 = 4'd3;
 			endcase
 		end
-		/* Split 4b low add (v[3:0] + b_m1) in parallel with 12b +1 on v[15:4] -> depth <= 9 */
-		wire [3:0]  vp_lo;
-		wire        vp_c4;
-		wire [11:0] vp_hi1;
-		wire        vp_hi_co_u;
-		am_add #(.W(4))  u_vp_lo  (.a(v[3:0]),  .b(b_m1),  .ci(1'b0), .s(vp_lo),  .co(vp_c4));
-		am_add #(.W(12)) u_vp_hi1 (.a(v[15:4]), .b(12'd1), .ci(1'b0), .s(vp_hi1), .co(vp_hi_co_u));
-		assign vp_in = {vp_c4 ? vp_hi1 : v[15:4], vp_lo};
-		wire unused_vp_co = vp_hi_co_u;
+		/* Split 4b low add (v[3:0] + b_m1) -> mid 6b & top 6b parallel +1 muxes (depth <= 10, FO <= 13) */
+		wire [3:0] vp_lo;
+		wire       vp_c4;
+		wire [5:0] vp_mid1, vp_top1;
+		wire       vp_m_co_u, vp_t_co_u;
+		am_add #(.W(4)) u_vp_lo  (.a(v[3:0]),   .b(b_m1), .ci(1'b0), .s(vp_lo),   .co(vp_c4));
+		am_add #(.W(6)) u_vp_mid (.a(v[9:4]),   .b(6'd1), .ci(1'b0), .s(vp_mid1), .co(vp_m_co_u));
+		am_add #(.W(6)) u_vp_top (.a(v[15:10]), .b(6'd1), .ci(1'b0), .s(vp_top1), .co(vp_t_co_u));
+		wire vp_c10 = vp_c4 && (&v[9:4]);
+		assign vp_in = {vp_c10 ? vp_top1 : v[15:10], vp_c4 ? vp_mid1 : v[9:4], vp_lo};
+		wire unused_vp_co = &{1'b0, vp_m_co_u, vp_t_co_u};
 	end else begin : g_no_ceil
 		assign vp_in = v;
 	end
@@ -137,114 +139,196 @@ module atg_tu_blkdiv #(
 	};
 	wire nonpow2_in = (b == 4'd5) || (b == 4'd6) || (b == 4'd10) || (b == 4'd12);
 
-	wire [15:0] s0_v_a, s0_v_b, s0_v_c, s0_v_d;
-	wire [3:0]  s0_oh_np2 [0:3];
+	/* Stage 0 nibble mod-3 and mod-5 LUTs for BOTH b[3]=0 and b[3]=1 (0 loads on PI b[3]!) */
+	wire [1:0] s0_n3a_0_w, s0_n3a_1_w, s0_n3a_2_w, s0_n3a_3_w;
+	wire [1:0] s0_n3b_0_w, s0_n3b_1_w, s0_n3b_2_w, s0_n3b_3_w;
+	wire [2:0] s0_n5a_0_w, s0_n5a_1_w, s0_n5a_2_w, s0_n5a_3_w;
+	wire [2:0] s0_n5b_0_w, s0_n5b_1_w, s0_n5b_2_w, s0_n5b_3_w;
+	generate
+	if (CEIL == 0) begin : g_mod_s0
+		assign s0_n3a_0_w = nib_mod3(v[4:1]);
+		assign s0_n3a_1_w = nib_mod3(v[8:5]);
+		assign s0_n3a_2_w = nib_mod3(v[12:9]);
+		assign s0_n3a_3_w = nib_mod3({1'b0, v[15:13]});
+		assign s0_n3b_0_w = nib_mod3(v[5:2]);
+		assign s0_n3b_1_w = nib_mod3(v[9:6]);
+		assign s0_n3b_2_w = nib_mod3(v[13:10]);
+		assign s0_n3b_3_w = nib_mod3({2'd0, v[15:14]});
+		assign s0_n5a_0_w = nib_mod5(v[3:0]);
+		assign s0_n5a_1_w = nib_mod5(v[7:4]);
+		assign s0_n5a_2_w = nib_mod5(v[11:8]);
+		assign s0_n5a_3_w = nib_mod5(v[15:12]);
+		assign s0_n5b_0_w = nib_mod5(v[4:1]);
+		assign s0_n5b_1_w = nib_mod5(v[8:5]);
+		assign s0_n5b_2_w = nib_mod5(v[12:9]);
+		assign s0_n5b_3_w = nib_mod5({1'b0, v[15:13]});
+	end else begin : g_no_mod_s0
+		assign s0_n3a_0_w = 2'd0; assign s0_n3a_1_w = 2'd0; assign s0_n3a_2_w = 2'd0; assign s0_n3a_3_w = 2'd0;
+		assign s0_n3b_0_w = 2'd0; assign s0_n3b_1_w = 2'd0; assign s0_n3b_2_w = 2'd0; assign s0_n3b_3_w = 2'd0;
+		assign s0_n5a_0_w = 3'd0; assign s0_n5a_1_w = 3'd0; assign s0_n5a_2_w = 3'd0; assign s0_n5a_3_w = 3'd0;
+		assign s0_n5b_0_w = 3'd0; assign s0_n5b_1_w = 3'd0; assign s0_n5b_2_w = 3'd0; assign s0_n5b_3_w = 3'd0;
+	end
+	endgenerate
+
+	wire [15:0] s0_v_a, s0_v_b, s0_v_c;
+	wire [2:0]  s0_v_lo;
+	wire [3:0]  s0_oh_np2 [0:4];
 	wire [3:0]  s0_oh_p2  [0:3];
 	wire [3:0]  s0_b_rem;
+	wire [3:0]  s0_b3_mod;
+	wire [3:0]  s0_b3_xa;
 	wire        s0_nonpow2;
-	wire [7:0]  s0_b3_mod;
+	wire [1:0]  s0_n3a_0, s0_n3a_1, s0_n3a_2, s0_n3a_3;
+	wire [1:0]  s0_n3b_0, s0_n3b_1, s0_n3b_2, s0_n3b_3;
+	wire [2:0]  s0_n5a_0, s0_n5a_1, s0_n5a_2, s0_n5a_3;
+	wire [2:0]  s0_n5b_0, s0_n5b_1, s0_n5b_2, s0_n5b_3;
 	generate
 	if (PIPELINED != 0) begin : g_s0_reg
 		(* extract_reset = "no", keep = "true", dont_touch = "true" *)
-		reg [15:0] r0_v_a, r0_v_b, r0_v_c, r0_v_d;
+		reg [15:0] r0_v_a, r0_v_b, r0_v_c;
 		(* extract_reset = "no", keep = "true", dont_touch = "true" *)
-		reg [3:0] r0_oh_np2 [0:3];
+		reg [3:0] r0_oh_np2 [0:4];
 		(* extract_reset = "no", keep = "true", dont_touch = "true" *)
 		reg [3:0] r0_oh_p2  [0:3];
-		(* extract_reset = "no" *) reg [3:0] r0_b_rem;
-		(* extract_reset = "no" *) reg       r0_nonpow2;
 		(* extract_reset = "no", keep = "true", dont_touch = "true" *)
-		reg [7:0] r0_b3_mod;
+		reg [3:0] r0_b3_xa;
+		(* extract_reset = "no" *) reg       r0_nonpow2;
 		integer ri;
 		always @(posedge clk) begin
 			if (en_eff) begin
 				r0_v_a     <= vp_in;
 				r0_v_b     <= vp_in;
 				r0_v_c     <= vp_in;
-				r0_v_d     <= vp_in;
-				for (ri = 0; ri < 4; ri = ri + 1) begin
+				for (ri = 0; ri < 5; ri = ri + 1)
 					r0_oh_np2[ri] <= oh_np2_in;
+				for (ri = 0; ri < 4; ri = ri + 1)
 					r0_oh_p2[ri]  <= oh_p2_in;
-				end
-				r0_b_rem   <= b;
+				r0_b3_xa   <= {4{b[3]}};
 				r0_nonpow2 <= nonpow2_in;
-				r0_b3_mod  <= {8{b[3]}};
 			end
 		end
 		assign s0_v_a     = r0_v_a;
 		assign s0_v_b     = r0_v_b;
 		assign s0_v_c     = r0_v_c;
-		assign s0_v_d     = r0_v_d;
 		assign s0_oh_np2[0] = r0_oh_np2[0]; assign s0_oh_np2[1] = r0_oh_np2[1];
 		assign s0_oh_np2[2] = r0_oh_np2[2]; assign s0_oh_np2[3] = r0_oh_np2[3];
+		assign s0_oh_np2[4] = r0_oh_np2[4];
 		assign s0_oh_p2[0]  = r0_oh_p2[0];  assign s0_oh_p2[1]  = r0_oh_p2[1];
 		assign s0_oh_p2[2]  = r0_oh_p2[2];  assign s0_oh_p2[3]  = r0_oh_p2[3];
-		assign s0_b_rem   = r0_b_rem;
+		assign s0_b3_xa   = r0_b3_xa;
 		assign s0_nonpow2 = r0_nonpow2;
-		assign s0_b3_mod  = r0_b3_mod;
+		if (CEIL == 0) begin : g_s0_rem_reg
+			(* extract_reset = "no" *) reg [3:0] r0_b_rem;
+			(* extract_reset = "no", keep = "true", dont_touch = "true" *) reg [3:0] r0_b3_mod;
+			(* extract_reset = "no" *) reg [2:0] r0_v_lo;
+			(* extract_reset = "no" *) reg [1:0] r0_n3a_0, r0_n3a_1, r0_n3a_2, r0_n3a_3;
+			(* extract_reset = "no" *) reg [1:0] r0_n3b_0, r0_n3b_1, r0_n3b_2, r0_n3b_3;
+			(* extract_reset = "no" *) reg [2:0] r0_n5a_0, r0_n5a_1, r0_n5a_2, r0_n5a_3;
+			(* extract_reset = "no" *) reg [2:0] r0_n5b_0, r0_n5b_1, r0_n5b_2, r0_n5b_3;
+			always @(posedge clk) begin
+				if (en_eff) begin
+					r0_b_rem  <= b;
+					r0_b3_mod <= {4{b[3]}};
+					r0_v_lo   <= v[2:0];
+					r0_n3a_0  <= s0_n3a_0_w; r0_n3a_1 <= s0_n3a_1_w;
+					r0_n3a_2  <= s0_n3a_2_w; r0_n3a_3 <= s0_n3a_3_w;
+					r0_n3b_0  <= s0_n3b_0_w; r0_n3b_1 <= s0_n3b_1_w;
+					r0_n3b_2  <= s0_n3b_2_w; r0_n3b_3 <= s0_n3b_3_w;
+					r0_n5a_0  <= s0_n5a_0_w; r0_n5a_1 <= s0_n5a_1_w;
+					r0_n5a_2  <= s0_n5a_2_w; r0_n5a_3 <= s0_n5a_3_w;
+					r0_n5b_0  <= s0_n5b_0_w; r0_n5b_1 <= s0_n5b_1_w;
+					r0_n5b_2  <= s0_n5b_2_w; r0_n5b_3 <= s0_n5b_3_w;
+				end
+			end
+			assign s0_b_rem  = r0_b_rem;
+			assign s0_b3_mod = r0_b3_mod;
+			assign s0_v_lo   = r0_v_lo;
+			assign s0_n3a_0 = r0_n3a_0; assign s0_n3a_1 = r0_n3a_1;
+			assign s0_n3a_2 = r0_n3a_2; assign s0_n3a_3 = r0_n3a_3;
+			assign s0_n3b_0 = r0_n3b_0; assign s0_n3b_1 = r0_n3b_1;
+			assign s0_n3b_2 = r0_n3b_2; assign s0_n3b_3 = r0_n3b_3;
+			assign s0_n5a_0 = r0_n5a_0; assign s0_n5a_1 = r0_n5a_1;
+			assign s0_n5a_2 = r0_n5a_2; assign s0_n5a_3 = r0_n5a_3;
+			assign s0_n5b_0 = r0_n5b_0; assign s0_n5b_1 = r0_n5b_1;
+			assign s0_n5b_2 = r0_n5b_2; assign s0_n5b_3 = r0_n5b_3;
+		end else begin : g_s0_rem_zero
+			assign s0_b_rem  = 4'd0;
+			assign s0_b3_mod = 4'd0;
+			assign s0_v_lo   = 3'd0;
+			assign s0_n3a_0 = 2'd0; assign s0_n3a_1 = 2'd0; assign s0_n3a_2 = 2'd0; assign s0_n3a_3 = 2'd0;
+			assign s0_n3b_0 = 2'd0; assign s0_n3b_1 = 2'd0; assign s0_n3b_2 = 2'd0; assign s0_n3b_3 = 2'd0;
+			assign s0_n5a_0 = 3'd0; assign s0_n5a_1 = 3'd0; assign s0_n5a_2 = 3'd0; assign s0_n5a_3 = 3'd0;
+			assign s0_n5b_0 = 3'd0; assign s0_n5b_1 = 3'd0; assign s0_n5b_2 = 3'd0; assign s0_n5b_3 = 3'd0;
+		end
 	end else begin : g_s0_comb
 		assign s0_v_a     = vp_in;
 		assign s0_v_b     = vp_in;
 		assign s0_v_c     = vp_in;
-		assign s0_v_d     = vp_in;
+		assign s0_v_lo    = v[2:0];
 		assign s0_oh_np2[0] = oh_np2_in; assign s0_oh_np2[1] = oh_np2_in;
 		assign s0_oh_np2[2] = oh_np2_in; assign s0_oh_np2[3] = oh_np2_in;
+		assign s0_oh_np2[4] = oh_np2_in;
 		assign s0_oh_p2[0]  = oh_p2_in;  assign s0_oh_p2[1]  = oh_p2_in;
 		assign s0_oh_p2[2]  = oh_p2_in;  assign s0_oh_p2[3]  = oh_p2_in;
 		assign s0_b_rem   = b;
+		assign s0_b3_mod  = {4{b[3]}};
+		assign s0_b3_xa   = {4{b[3]}};
 		assign s0_nonpow2 = nonpow2_in;
-		assign s0_b3_mod  = {8{b[3]}};
+		assign s0_n3a_0 = s0_n3a_0_w; assign s0_n3a_1 = s0_n3a_1_w;
+		assign s0_n3a_2 = s0_n3a_2_w; assign s0_n3a_3 = s0_n3a_3_w;
+		assign s0_n3b_0 = s0_n3b_0_w; assign s0_n3b_1 = s0_n3b_1_w;
+		assign s0_n3b_2 = s0_n3b_2_w; assign s0_n3b_3 = s0_n3b_3_w;
+		assign s0_n5a_0 = s0_n5a_0_w; assign s0_n5a_1 = s0_n5a_1_w;
+		assign s0_n5a_2 = s0_n5a_2_w; assign s0_n5a_3 = s0_n5a_3_w;
+		assign s0_n5b_0 = s0_n5b_0_w; assign s0_n5b_1 = s0_n5b_1_w;
+		assign s0_n5b_2 = s0_n5b_2_w; assign s0_n5b_3 = s0_n5b_3_w;
 	end
 	endgenerate
 
 	/* --------------------------------------------------------------------- */
-	/* Stage 1: Four parallel constant-shifted adds (0 pre-mux) + 1-hot OR   */
+	/* Stage 1: Four parallel constant-shifted adds (full 16-bit exact!)     */
 	/* --------------------------------------------------------------------- */
-	wire [15:0] t0_5, t0_6;
-	wire [14:0] t0_10, t0_12;
-	wire [3:0]  t0_co_u;
-	am_add #(.W(16)) u_t0_5  (.a({1'b0, s0_v_a[14:0]}), .b({s0_v_a[14:0], 1'b0}),  .ci(1'b0), .s(t0_5),  .co(t0_co_u[0]));
-	am_add #(.W(16)) u_t0_6  (.a({2'd0, s0_v_a[14:1]}), .b({s0_v_a[14:1], 2'b00}), .ci(1'b0), .s(t0_6),  .co(t0_co_u[1]));
-	am_add #(.W(15)) u_t0_10 (.a({1'b0, s0_v_b[14:1]}), .b({s0_v_b[14:1], 1'b0}),  .ci(1'b0), .s(t0_10), .co(t0_co_u[2]));
-	am_add #(.W(15)) u_t0_12 (.a({2'd0, s0_v_b[14:2]}), .b({s0_v_b[14:2], 2'b00}), .ci(1'b0), .s(t0_12), .co(t0_co_u[3]));
+	wire [15:0] t0_5_hi;
+	wire [14:0] t0_6_hi, t0_10_hi;
+	wire [13:0] t0_12_hi;
+	wire [3:0]  t0_co;
+	am_add #(.W(16)) u_t0_5  (.a({1'b0, s0_v_a[15:1]}),  .b(s0_v_a[15:0]), .ci(1'b0), .s(t0_5_hi),  .co(t0_co[0]));
+	am_add #(.W(15)) u_t0_6  (.a({2'b00, s0_v_a[15:3]}), .b(s0_v_a[15:1]), .ci(1'b0), .s(t0_6_hi),  .co(t0_co[1]));
+	am_add #(.W(15)) u_t0_10 (.a({1'b0, s0_v_b[15:2]}),  .b(s0_v_b[15:1]), .ci(1'b0), .s(t0_10_hi), .co(t0_co[2]));
+	am_add #(.W(14)) u_t0_12 (.a({2'b00, s0_v_b[15:4]}), .b(s0_v_b[15:2]), .ci(1'b0), .s(t0_12_hi), .co(t0_co[3]));
 
-	wire [15:0] s0_t0_w;
+	wire [17:0] t0_5  = {t0_co[0], t0_5_hi,  s0_v_a[0]};
+	wire [17:0] t0_6  = {t0_co[1], t0_6_hi,  s0_v_a[2:1]};
+	wire [17:0] t10_e = {1'b0, t0_co[2], t0_10_hi, s0_v_b[1]};
+	wire [17:0] t12_e = {1'b0, t0_co[3], t0_12_hi, s0_v_b[3:2]};
+
+	wire [17:0] s0_t0_w;
 	wire [13:0] s0_x_adj;
 	wire [15:0] s0_q_pow2;
+	wire [13:0] xa_lo = s0_v_c[15:2];         /* v>>2 for b=5, b=6  */
+	wire [13:0] xa_hi = {1'b0, s0_v_c[15:3]}; /* v>>3 for b=10, b=12 */
+	wire [15:0] v1 = s0_v_c;
+	wire [15:0] v2 = {1'b0,   s0_v_c[15:1]};
+	wire [15:0] v4 = {2'b00,  s0_v_c[15:2]};
+	wire [15:0] v8 = {3'b000, s0_v_c[15:3]};
 	genvar gn;
 	generate
 	for (gn = 0; gn < 4; gn = gn + 1) begin : g_s1_mux
 		localparam integer LO = gn * 4;
 		wire [3:0] oh_n = s0_oh_np2[gn];
 		wire [3:0] oh_p = s0_oh_p2[gn];
-		wire [15:0] t10_e = {1'b0, t0_10};
-		wire [15:0] t12_e = {1'b0, t0_12};
 		assign s0_t0_w[LO +: 4] =
 			({4{oh_n[0]}} & t0_5[LO +: 4])  |
 			({4{oh_n[1]}} & t0_6[LO +: 4])  |
 			({4{oh_n[2]}} & t12_e[LO +: 4]) |
 			({4{oh_n[3]}} & t10_e[LO +: 4]);
 
-		wire [15:0] xa_5  = {3'd0,  s0_v_c[14:2]};
-		wire [15:0] xa_6  = {2'd0,  s0_v_c[14:1]};
-		wire [15:0] xa_10 = {4'd0,  s0_v_c[14:3]};
-		wire [15:0] xa_12 = {3'd0,  s0_v_c[14:2]};
-		wire [3:0] xa_sl =
-			({4{oh_n[0]}} & xa_5[LO +: 4])  |
-			({4{oh_n[1]}} & xa_6[LO +: 4])  |
-			({4{oh_n[2]}} & xa_12[LO +: 4]) |
-			({4{oh_n[3]}} & xa_10[LO +: 4]);
 		if (gn < 3) begin : g_xa_lo
-			assign s0_x_adj[LO +: 4] = xa_sl;
+			assign s0_x_adj[LO +: 4] = s0_b3_xa[gn] ? xa_hi[LO +: 4] : xa_lo[LO +: 4];
 		end else begin : g_xa_hi
-			assign s0_x_adj[13:12] = xa_sl[1:0];
-			wire unused_xa = &{1'b0, xa_sl[3:2]};
+			assign s0_x_adj[13:12] = s0_b3_xa[3] ? xa_hi[13:12] : xa_lo[13:12];
 		end
 
-		wire [15:0] v1 = s0_v_c;
-		wire [15:0] v2 = {1'b0,   s0_v_c[15:1]};
-		wire [15:0] v4 = {2'b00,  s0_v_c[15:2]};
-		wire [15:0] v8 = {3'b000, s0_v_c[15:3]};
 		assign s0_q_pow2[LO +: 4] =
 			({4{oh_p[0]}} & v1[LO +: 4]) |
 			({4{oh_p[1]}} & v2[LO +: 4]) |
@@ -252,31 +336,36 @@ module atg_tu_blkdiv #(
 			({4{oh_p[3]}} & v8[LO +: 4]);
 	end
 	endgenerate
+	assign s0_t0_w[17:16] =
+		({2{s0_oh_np2[4][0]}} & t0_5[17:16])  |
+		({2{s0_oh_np2[4][1]}} & t0_6[17:16])  |
+		({2{s0_oh_np2[4][2]}} & t12_e[17:16]) |
+		({2{s0_oh_np2[4][3]}} & t10_e[17:16]);
 
-	/* Nibble mod stage 1 (CEIL == 0 only, 1 b3 replica per 4-bit nibble -> FO <= 12) */
+	/* Nibble mod stage 1 (CEIL == 0 only, 2:1 mux by replicated r0_b3_mod + add_mod3/5 -> depth <= 8, FO <= 6) */
 	wire [1:0] m3_lo_w, m3_hi_w;
 	wire [2:0] m5_lo_w, m5_hi_w;
 	generate
 	if (CEIL == 0) begin : g_mod_s1
-		wire [3:0] m3_n0 = s0_b3_mod[0] ? s0_v_d[5:2]           : s0_v_d[4:1];
-		wire [3:0] m3_n1 = s0_b3_mod[1] ? s0_v_d[9:6]           : s0_v_d[8:5];
-		wire [3:0] m3_n2 = s0_b3_mod[2] ? s0_v_d[13:10]         : s0_v_d[12:9];
-		wire [3:0] m3_n3 = s0_b3_mod[3] ? {3'd0, s0_v_d[14]}    : {2'd0, s0_v_d[14:13]};
-		wire [3:0] m5_n0 = s0_b3_mod[4] ? s0_v_d[4:1]           : s0_v_d[3:0];
-		wire [3:0] m5_n1 = s0_b3_mod[5] ? s0_v_d[8:5]           : s0_v_d[7:4];
-		wire [3:0] m5_n2 = s0_b3_mod[6] ? s0_v_d[12:9]          : s0_v_d[11:8];
-		wire [3:0] m5_n3 = s0_b3_mod[7] ? {2'd0, s0_v_d[14:13]} : {1'b0, s0_v_d[14:12]};
-		assign m3_lo_w = add_mod3(nib_mod3(m3_n0), nib_mod3(m3_n1));
-		assign m3_hi_w = add_mod3(nib_mod3(m3_n2), nib_mod3(m3_n3));
-		assign m5_lo_w = add_mod5(nib_mod5(m5_n0), nib_mod5(m5_n1));
-		assign m5_hi_w = add_mod5(nib_mod5(m5_n2), nib_mod5(m5_n3));
+		wire [1:0] n3_0 = s0_b3_mod[0] ? s0_n3b_0 : s0_n3a_0;
+		wire [1:0] n3_1 = s0_b3_mod[0] ? s0_n3b_1 : s0_n3a_1;
+		wire [1:0] n3_2 = s0_b3_mod[1] ? s0_n3b_2 : s0_n3a_2;
+		wire [1:0] n3_3 = s0_b3_mod[1] ? s0_n3b_3 : s0_n3a_3;
+		wire [2:0] n5_0 = s0_b3_mod[2] ? s0_n5b_0 : s0_n5a_0;
+		wire [2:0] n5_1 = s0_b3_mod[2] ? s0_n5b_1 : s0_n5a_1;
+		wire [2:0] n5_2 = s0_b3_mod[3] ? s0_n5b_2 : s0_n5a_2;
+		wire [2:0] n5_3 = s0_b3_mod[3] ? s0_n5b_3 : s0_n5a_3;
+		assign m3_lo_w = add_mod3(n3_0, n3_1);
+		assign m3_hi_w = add_mod3(n3_2, n3_3);
+		assign m5_lo_w = add_mod5(n5_0, n5_1);
+		assign m5_hi_w = add_mod5(n5_2, n5_3);
 	end else begin : g_no_mod_s1
 		assign m3_lo_w = 2'd0; assign m3_hi_w = 2'd0;
 		assign m5_lo_w = 3'd0; assign m5_hi_w = 3'd0;
 	end
 	endgenerate
 
-	wire [15:0] s1_t0;
+	wire [17:0] s1_t0;
 	wire [13:0] s1_x_adj;
 	wire [15:0] s1_q_pow2;
 	wire [7:0]  s1_nonpow2;
@@ -286,7 +375,7 @@ module atg_tu_blkdiv #(
 	wire [2:0]  s1_m5_lo, s1_m5_hi;
 	generate
 	if (PIPELINED != 0) begin : g_s1_reg
-		(* extract_reset = "no" *) reg [15:0] r1_t0;
+		(* extract_reset = "no" *) reg [17:0] r1_t0;
 		(* extract_reset = "no" *) reg [13:0] r1_x_adj;
 		(* extract_reset = "no" *) reg [15:0] r1_q_pow2;
 		(* extract_reset = "no", keep = "true", dont_touch = "true" *) reg [7:0] r1_nonpow2;
@@ -300,7 +389,7 @@ module atg_tu_blkdiv #(
 				r1_x_adj   <= s0_x_adj;
 				r1_q_pow2  <= s0_q_pow2;
 				r1_nonpow2 <= {8{s0_nonpow2}};
-				r1_v_lo    <= s0_v_d[2:0];
+				r1_v_lo    <= s0_v_lo;
 				r1_b       <= s0_b_rem;
 				r1_m3_lo   <= m3_lo_w;
 				r1_m3_hi   <= m3_hi_w;
@@ -323,7 +412,7 @@ module atg_tu_blkdiv #(
 		assign s1_x_adj   = s0_x_adj;
 		assign s1_q_pow2  = s0_q_pow2;
 		assign s1_nonpow2 = {8{s0_nonpow2}};
-		assign s1_v_lo    = s0_v_d[2:0];
+		assign s1_v_lo    = s0_v_lo;
 		assign s1_b       = s0_b_rem;
 		assign s1_m3_lo   = m3_lo_w;
 		assign s1_m3_hi   = m3_hi_w;
@@ -333,29 +422,29 @@ module atg_tu_blkdiv #(
 	endgenerate
 
 	/* --------------------------------------------------------------------- */
-	/* Stage 2: Pure 5-row CSA for 257*17*t0 + x_adj                         */
+	/* Stage 2: Pure 5-row CSA for 257*17*t0 + x_adj (30-bit full exact!)    */
 	/*          = (t0<<12) + (t0<<8) + (t0<<4) + t0 + x_adj (depth <= 7!)    */
 	/* --------------------------------------------------------------------- */
-	wire [27:0] r_a = {s1_t0, 12'd0};
-	wire [27:0] r_b = {4'd0,  s1_t0, 8'd0};
-	wire [27:0] r_c = {8'd0,  s1_t0, 4'd0};
-	wire [27:0] r_d = {12'd0, s1_t0};
-	wire [27:0] r_e = {14'd0, s1_x_adj};
+	wire [29:0] r_a = {s1_t0, 12'd0};
+	wire [29:0] r_b = {4'd0,  s1_t0, 8'd0};
+	wire [29:0] r_c = {8'd0,  s1_t0, 4'd0};
+	wire [29:0] r_d = {12'd0, s1_t0};
+	wire [29:0] r_e = {16'd0, s1_x_adj};
 
 	/* 4:2 compressor on (r_a, r_b, r_c, r_d) -> (s4, c4) */
-	wire [27:0] t_ab  = r_a ^ r_b;
-	wire [27:0] u_cd  = r_c ^ r_d;
-	wire [27:0] co_42 = (r_a & r_b) | (t_ab & r_c);
-	wire [27:0] ci_42 = {co_42[26:0], 1'b0};
-	wire [27:0] sp_42 = t_ab ^ u_cd;
-	wire [27:0] c4_r  = (sp_42 & ci_42) | (~sp_42 & r_d);
-	wire [27:0] s4    = sp_42 ^ ci_42;
-	wire [27:0] c4    = {c4_r[26:0], 1'b0};
+	wire [29:0] t_ab  = r_a ^ r_b;
+	wire [29:0] u_cd  = r_c ^ r_d;
+	wire [29:0] co_42 = (r_a & r_b) | (t_ab & r_c);
+	wire [29:0] ci_42 = {co_42[28:0], 1'b0};
+	wire [29:0] sp_42 = t_ab ^ u_cd;
+	wire [29:0] c4_r  = (sp_42 & ci_42) | (~sp_42 & r_d);
+	wire [29:0] s4    = sp_42 ^ ci_42;
+	wire [29:0] c4    = {c4_r[28:0], 1'b0};
 
 	/* 3:2 CSA on (s4, c4, r_e) -> (csa_s_raw, csa_c_sh) */
-	wire [27:0] csa_s_raw = s4 ^ c4 ^ r_e;
-	wire [27:0] csa_c_raw = (s4 & c4) | (s4 & r_e) | (c4 & r_e);
-	wire [27:0] csa_c_sh  = {csa_c_raw[26:0], 1'b0};
+	wire [29:0] csa_s_raw = s4 ^ c4 ^ r_e;
+	wire [29:0] csa_c_raw = (s4 & c4) | (s4 & r_e) | (c4 & r_e);
+	wire [29:0] csa_c_sh  = {csa_c_raw[28:0], 1'b0};
 
 	wire [3:0] s1_rem_w;
 	generate
@@ -382,9 +471,9 @@ module atg_tu_blkdiv #(
 	end
 	endgenerate
 
-	/* Pre-mux nonpow2 vs pow2 into Stage 2 FFs so Stage 3 is pure am_add(28) (0 post-mux!) */
-	wire [27:0] s1_add_a_w, s1_add_b_w;
-	wire [27:0] s1_p2_pad = {s1_q_pow2[11:0], 16'd0};
+	/* Pre-mux nonpow2 vs pow2 into Stage 2 FFs so Stage 3 is pure am_add(30) (0 post-mux!) */
+	wire [29:0] s1_add_a_w, s1_add_b_w;
+	wire [29:0] s1_p2_pad = {s1_q_pow2[13:0], 16'd0};
 	genvar gm;
 	generate
 	for (gm = 0; gm < 7; gm = gm + 1) begin : g_np2_mux
@@ -392,44 +481,46 @@ module atg_tu_blkdiv #(
 		assign s1_add_b_w[gm*4 +: 4] = s1_nonpow2[gm] ? csa_c_sh[gm*4 +: 4]  : 4'd0;
 	end
 	endgenerate
-	wire [3:0] s1_q_hi4_w = s1_nonpow2[7] ? 4'd0 : s1_q_pow2[15:12];
+	assign s1_add_a_w[29:28] = s1_nonpow2[7] ? csa_s_raw[29:28] : s1_p2_pad[29:28];
+	assign s1_add_b_w[29:28] = s1_nonpow2[7] ? csa_c_sh[29:28]  : 2'd0;
+	wire [1:0] s1_q_hi2_w    = s1_nonpow2[7] ? 2'd0 : s1_q_pow2[15:14];
 
-	wire [27:0] s2_add_a, s2_add_b;
-	wire [3:0]  s2_q_hi4;
+	wire [29:0] s2_add_a, s2_add_b;
+	wire [1:0]  s2_q_hi2;
 	wire [3:0]  s2_rem;
 	generate
 	if (PIPELINED != 0) begin : g_s2_reg
-		(* extract_reset = "no" *) reg [27:0] r2_add_a, r2_add_b;
-		(* extract_reset = "no" *) reg [3:0]  r2_q_hi4;
+		(* extract_reset = "no" *) reg [29:0] r2_add_a, r2_add_b;
+		(* extract_reset = "no" *) reg [1:0]  r2_q_hi2;
 		(* extract_reset = "no" *) reg [3:0]  r2_rem;
 		always @(posedge clk) begin
 			if (en_eff) begin
 				r2_add_a <= s1_add_a_w;
 				r2_add_b <= s1_add_b_w;
-				r2_q_hi4 <= s1_q_hi4_w;
+				r2_q_hi2 <= s1_q_hi2_w;
 				r2_rem   <= s1_rem_w;
 			end
 		end
 		assign s2_add_a = r2_add_a;
 		assign s2_add_b = r2_add_b;
-		assign s2_q_hi4 = r2_q_hi4;
+		assign s2_q_hi2 = r2_q_hi2;
 		assign s2_rem   = r2_rem;
 	end else begin : g_s2_comb
 		assign s2_add_a = s1_add_a_w;
 		assign s2_add_b = s1_add_b_w;
-		assign s2_q_hi4 = s1_q_hi4_w;
+		assign s2_q_hi2 = s1_q_hi2_w;
 		assign s2_rem   = s1_rem_w;
 	end
 	endgenerate
 
 	/* --------------------------------------------------------------------- */
-	/* Stage 3: Pure 28-bit Kogge-Stone am_add -> registered q, r            */
+	/* Stage 3: Pure 30-bit Kogge-Stone am_add -> registered q, r            */
 	/* --------------------------------------------------------------------- */
-	wire [27:0] p_hi;
+	wire [29:0] p_hi;
 	wire p_hi_co_u;
-	am_add #(.W(28)) u_phi (.a(s2_add_a), .b(s2_add_b), .ci(1'b0), .s(p_hi), .co(p_hi_co_u));
+	am_add #(.W(30)) u_phi (.a(s2_add_a), .b(s2_add_b), .ci(1'b0), .s(p_hi), .co(p_hi_co_u));
 
-	wire [15:0] q_final_w = {s2_q_hi4, p_hi[27:16]};
+	wire [15:0] q_final_w = {s2_q_hi2, p_hi[29:16]};
 
 	generate
 	if (PIPELINED != 0) begin : g_s3_reg
@@ -449,9 +540,17 @@ module atg_tu_blkdiv #(
 	end
 	endgenerate
 
-	wire unused_ok = &{1'b0, clk, rst_n, en, t0_co_u, p_hi_co_u,
-		co_42[27], c4_r[27], csa_c_raw[27], p_hi[15:0], s2_rem,
-		s0_v_a[15], s0_v_b[15], s0_v_d[15], s1_v_lo, s1_b,
+	wire unused_ok = &{1'b0, clk, rst_n, en, p_hi_co_u,
+		co_42[29], c4_r[29], csa_c_raw[29], p_hi[15:0], s2_rem,
+		s0_v_b[0], s0_v_lo, s0_b3_mod, s1_v_lo, s1_b,
+		s0_n3a_0, s0_n3a_1, s0_n3a_2, s0_n3a_3,
+		s0_n3b_0, s0_n3b_1, s0_n3b_2, s0_n3b_3,
+		s0_n5a_0, s0_n5a_1, s0_n5a_2, s0_n5a_3,
+		s0_n5b_0, s0_n5b_1, s0_n5b_2, s0_n5b_3,
+		s0_n3a_0_w, s0_n3a_1_w, s0_n3a_2_w, s0_n3a_3_w,
+		s0_n3b_0_w, s0_n3b_1_w, s0_n3b_2_w, s0_n3b_3_w,
+		s0_n5a_0_w, s0_n5a_1_w, s0_n5a_2_w, s0_n5a_3_w,
+		s0_n5b_0_w, s0_n5b_1_w, s0_n5b_2_w, s0_n5b_3_w,
 		s1_m3_lo, s1_m3_hi, s1_m5_lo, s1_m5_hi};
 endmodule
 

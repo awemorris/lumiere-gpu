@@ -109,13 +109,16 @@ module atg_vf_index #(
 	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] st_wd_r3_lo, st_wd_r3_hi;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] st_wd_r4_lo, st_wd_r4_hi;
 	(* keep = "true", equivalent_register_removal = "no" *) reg we_ibase_r0, we_ibase_r1, we_ibase_r2, we_ibase_r3;
+	(* keep = "true", equivalent_register_removal = "no" *) reg we_ibhi_r0, we_ibhi_r1, we_ibhi_r2, we_ibhi_r3;
 	(* keep = "true", equivalent_register_removal = "no" *) reg we_first_r0, we_first_r1, we_first_r2, we_first_r3;
+	(* keep = "true", equivalent_register_removal = "no" *) reg we_first_d2_r0, we_first_d2_r1, we_first_d2_r2, we_first_d2_r3;
 	(* keep = "true", equivalent_register_removal = "no" *) reg we_count_r0, we_count_r1, we_count_r2, we_count_r3, we_count_r4;
 	(* keep = "true", equivalent_register_removal = "no" *) reg we_icount_r0, we_icount_r1, we_icount_r2, we_icount_r3, we_icount_r4;
 	(* keep = "true", equivalent_register_removal = "no" *) reg we_finst_r0, we_finst_r1, we_finst_r2, we_finst_r3;
 	(* keep = "true", equivalent_register_removal = "no" *) reg we_rst_r;
 	(* keep = "true", equivalent_register_removal = "no" *) reg st_wd0_r, st_wdata_is1_r, st_wdata_loz_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg we_ifmt_r0, we_ifmt_r1, we_ifmt_r2;
+	(* keep = "true", equivalent_register_removal = "no" *) reg we_ifmt_r0, we_ifmt_r1, we_ifmt_r2, we_ifmt_r3, we_ifmt_r4, we_ifmt_r5;
+	(* keep = "true", equivalent_register_removal = "no" *) reg we_ifmt_sh0, we_ifmt_sh1, we_ifmt_sh2, we_ifmt_sh3;
 	(* keep = "true", equivalent_register_removal = "no" *) reg s_ind_r0, s_ind_r1;
 	(* keep = "true", equivalent_register_removal = "no" *) reg s_ifmt_u32_sel0, s_ifmt_u32_sel1, s_ifmt_u32_sel2, s_ifmt_u32_sel3;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [23:0] s_ifmt_u32_r, s_ifmt_u16_r;
@@ -132,16 +135,28 @@ module atg_vf_index #(
 		st_wdata_loz_r <= (st_wdata[15:0] == 16'd0);
 	end
 
+	(* keep = "true" *) wire we_ibase_w  = st_we && (st_idx == GHCI_S_INDEX_BASE);
+	(* keep = "true" *) wire we_ibhi_w   = st_we && (st_idx == GHCI_S_INDEX_BASE_HI);
+	(* keep = "true" *) wire we_first_w  = st_we && (st_idx == GHCI_S_FIRST);
+	(* keep = "true" *) wire we_count_w  = st_we && (st_idx == GHCI_S_COUNT);
+	(* keep = "true" *) wire we_icount_w = st_we && (st_idx == GHCI_S_INSTANCE_COUNT);
+	(* keep = "true" *) wire we_finst_w  = st_we && (st_idx == GHCI_S_FIRST_INSTANCE);
+	(* keep = "true" *) wire we_rst_w    = st_we && (st_idx == GHCI_S_PRIM_RESTART);
+
 	reg s_count_lo_z;
 	always @(posedge clk or posedge rst_sync) begin
 		if (rst_sync) begin
 			we_ibase_r0 <= 1'b0; we_ibase_r1 <= 1'b0; we_ibase_r2 <= 1'b0; we_ibase_r3 <= 1'b0;
+			we_ibhi_r0 <= 1'b0; we_ibhi_r1 <= 1'b0; we_ibhi_r2 <= 1'b0; we_ibhi_r3 <= 1'b0;
 			we_first_r0 <= 1'b0; we_first_r1 <= 1'b0; we_first_r2 <= 1'b0; we_first_r3 <= 1'b0;
+			we_first_d2_r0 <= 1'b0; we_first_d2_r1 <= 1'b0; we_first_d2_r2 <= 1'b0; we_first_d2_r3 <= 1'b0;
 			we_count_r0 <= 1'b0; we_count_r1 <= 1'b0; we_count_r2 <= 1'b0; we_count_r3 <= 1'b0; we_count_r4 <= 1'b0;
 			we_icount_r0 <= 1'b0; we_icount_r1 <= 1'b0; we_icount_r2 <= 1'b0; we_icount_r3 <= 1'b0; we_icount_r4 <= 1'b0;
 			we_finst_r0 <= 1'b0; we_finst_r1 <= 1'b0; we_finst_r2 <= 1'b0; we_finst_r3 <= 1'b0;
 			we_rst_r <= 1'b0;
 			we_ifmt_r0 <= 1'b0; we_ifmt_r1 <= 1'b0; we_ifmt_r2 <= 1'b0;
+			we_ifmt_r3 <= 1'b0; we_ifmt_r4 <= 1'b0; we_ifmt_r5 <= 1'b0;
+			we_ifmt_sh0 <= 1'b0; we_ifmt_sh1 <= 1'b0; we_ifmt_sh2 <= 1'b0; we_ifmt_sh3 <= 1'b0;
 			s_ibase <= 32'd0;
 			s_ibase_hi <= 32'd0;
 			s_ifmt <= 2'd0;
@@ -163,32 +178,47 @@ module atg_vf_index #(
 			s_icount_nz_r <= 4'd0;
 			s_icount_is1 <= 1'b0;
 		end else begin
-			we_ibase_r0  <= st_we && (st_idx == GHCI_S_INDEX_BASE);
-			we_ibase_r1  <= st_we && (st_idx == GHCI_S_INDEX_BASE);
-			we_ibase_r2  <= st_we && (st_idx == GHCI_S_INDEX_BASE);
-			we_ibase_r3  <= st_we && (st_idx == GHCI_S_INDEX_BASE);
-			we_first_r0  <= st_we && (st_idx == GHCI_S_FIRST);
-			we_first_r1  <= st_we && (st_idx == GHCI_S_FIRST);
-			we_first_r2  <= st_we && (st_idx == GHCI_S_FIRST);
-			we_first_r3  <= st_we && (st_idx == GHCI_S_FIRST);
-			we_count_r0  <= st_we && (st_idx == GHCI_S_COUNT);
-			we_count_r1  <= st_we && (st_idx == GHCI_S_COUNT);
-			we_count_r2  <= st_we && (st_idx == GHCI_S_COUNT);
-			we_count_r3  <= st_we && (st_idx == GHCI_S_COUNT);
-			we_count_r4  <= st_we && (st_idx == GHCI_S_COUNT);
-			we_icount_r0 <= st_we && (st_idx == GHCI_S_INSTANCE_COUNT);
-			we_icount_r1 <= st_we && (st_idx == GHCI_S_INSTANCE_COUNT);
-			we_icount_r2 <= st_we && (st_idx == GHCI_S_INSTANCE_COUNT);
-			we_icount_r3 <= st_we && (st_idx == GHCI_S_INSTANCE_COUNT);
-			we_icount_r4 <= st_we && (st_idx == GHCI_S_INSTANCE_COUNT);
-			we_finst_r0  <= st_we && (st_idx == GHCI_S_FIRST_INSTANCE);
-			we_finst_r1  <= st_we && (st_idx == GHCI_S_FIRST_INSTANCE);
-			we_finst_r2  <= st_we && (st_idx == GHCI_S_FIRST_INSTANCE);
-			we_finst_r3  <= st_we && (st_idx == GHCI_S_FIRST_INSTANCE);
-			we_rst_r     <= st_we && (st_idx == GHCI_S_PRIM_RESTART);
+			we_ibase_r0  <= we_ibase_w;
+			we_ibase_r1  <= we_ibase_w;
+			we_ibase_r2  <= we_ibase_w;
+			we_ibase_r3  <= we_ibase_w;
+			we_ibhi_r0   <= we_ibhi_w;
+			we_ibhi_r1   <= we_ibhi_w;
+			we_ibhi_r2   <= we_ibhi_w;
+			we_ibhi_r3   <= we_ibhi_w;
+			we_first_r0  <= we_first_w;
+			we_first_r1  <= we_first_w;
+			we_first_r2  <= we_first_w;
+			we_first_r3  <= we_first_w;
+			we_first_d2_r0 <= we_first_r0;
+			we_first_d2_r1 <= we_first_r1;
+			we_first_d2_r2 <= we_first_r2;
+			we_first_d2_r3 <= we_first_r3;
+			we_count_r0  <= we_count_w;
+			we_count_r1  <= we_count_w;
+			we_count_r2  <= we_count_w;
+			we_count_r3  <= we_count_w;
+			we_count_r4  <= we_count_w;
+			we_icount_r0 <= we_icount_w;
+			we_icount_r1 <= we_icount_w;
+			we_icount_r2 <= we_icount_w;
+			we_icount_r3 <= we_icount_w;
+			we_icount_r4 <= we_icount_w;
+			we_finst_r0  <= we_finst_w;
+			we_finst_r1  <= we_finst_w;
+			we_finst_r2  <= we_finst_w;
+			we_finst_r3  <= we_finst_w;
+			we_rst_r     <= we_rst_w;
 			we_ifmt_r0   <= we_ifmt;
 			we_ifmt_r1   <= we_ifmt;
 			we_ifmt_r2   <= we_ifmt;
+			we_ifmt_r3   <= we_ifmt;
+			we_ifmt_r4   <= we_ifmt;
+			we_ifmt_r5   <= we_ifmt;
+			we_ifmt_sh0  <= we_ifmt;
+			we_ifmt_sh1  <= we_ifmt;
+			we_ifmt_sh2  <= we_ifmt;
+			we_ifmt_sh3  <= we_ifmt;
 
 			if (we_ifmt) begin
 				s_ifmt          <= st_wdata[1:0];
@@ -199,18 +229,12 @@ module atg_vf_index #(
 				s_ind_r0        <= (st_wdata[1:0] != 2'd0);
 				s_ind_r1        <= (st_wdata[1:0] != 2'd0);
 			end
-			if (we_ifmt_r0) begin
-				s_ifmt_u32_r[7:0]   <= {8{s_ifmt_u32_sel0}};
-				s_ifmt_u16_r[7:0]   <= {8{!s_ifmt_u32_sel0}};
-			end
-			if (we_ifmt_r1) begin
-				s_ifmt_u32_r[15:8]  <= {8{s_ifmt_u32_sel1}};
-				s_ifmt_u16_r[15:8]  <= {8{!s_ifmt_u32_sel1}};
-			end
-			if (we_ifmt_r2) begin
-				s_ifmt_u32_r[23:16] <= {8{s_ifmt_u32_sel2}};
-				s_ifmt_u16_r[23:16] <= {8{!s_ifmt_u32_sel2}};
-			end
+			if (we_ifmt_r0) s_ifmt_u32_r[7:0]   <= {8{s_ifmt_u32_sel0}};
+			if (we_ifmt_r3) s_ifmt_u16_r[7:0]   <= {8{!s_ifmt_u32_sel0}};
+			if (we_ifmt_r1) s_ifmt_u32_r[15:8]  <= {8{s_ifmt_u32_sel1}};
+			if (we_ifmt_r4) s_ifmt_u16_r[15:8]  <= {8{!s_ifmt_u32_sel1}};
+			if (we_ifmt_r2) s_ifmt_u32_r[23:16] <= {8{s_ifmt_u32_sel2}};
+			if (we_ifmt_r5) s_ifmt_u16_r[23:16] <= {8{!s_ifmt_u32_sel2}};
 			if (we_count) begin
 				s_count_nz   <= !wdata_is0;
 				s_count_nz_r <= {4{!wdata_is0}};
@@ -224,12 +248,18 @@ module atg_vf_index #(
 			if (we_ibase_r1)  s_ibase[15:8]   <= st_wd_r0_lo[15:8];
 			if (we_ibase_r2)  s_ibase[23:16]  <= st_wd_r0_hi[7:0];
 			if (we_ibase_r3)  s_ibase[31:24]  <= st_wd_r0_hi[15:8];
-			if (st_we && (st_idx == GHCI_S_INDEX_BASE_HI)) s_ibase_hi <= st_wdata;
-			if (st_we && (st_idx == GHCI_S_FIRST)) s_first <= st_wdata;
-			if (we_first_r0 || we_ifmt_r0) first_sh_r[7:0]   <= first_sh[7:0];
-			if (we_first_r1 || we_ifmt_r1) first_sh_r[15:8]  <= first_sh[15:8];
-			if (we_first_r2 || we_ifmt_r2) first_sh_r[23:16] <= first_sh[23:16];
-			if (we_first_r3 || we_ifmt_r2) first_sh_r[31:24] <= first_sh[31:24];
+			if (we_ibhi_r0)   s_ibase_hi[7:0]   <= st_wd_r0_lo[7:0];
+			if (we_ibhi_r1)   s_ibase_hi[15:8]  <= st_wd_r0_lo[15:8];
+			if (we_ibhi_r2)   s_ibase_hi[23:16] <= st_wd_r0_hi[7:0];
+			if (we_ibhi_r3)   s_ibase_hi[31:24] <= st_wd_r0_hi[15:8];
+			if (we_first_r0)  s_first[7:0]    <= st_wd_r1_lo[7:0];
+			if (we_first_r1)  s_first[15:8]   <= st_wd_r1_lo[15:8];
+			if (we_first_r2)  s_first[23:16]  <= st_wd_r1_hi[7:0];
+			if (we_first_r3)  s_first[31:24]  <= st_wd_r1_hi[15:8];
+			if (we_first_d2_r0 || we_ifmt_sh0) first_sh_r[7:0]   <= first_sh[7:0];
+			if (we_first_d2_r1 || we_ifmt_sh1) first_sh_r[15:8]  <= first_sh[15:8];
+			if (we_first_d2_r2 || we_ifmt_sh2) first_sh_r[23:16] <= first_sh[23:16];
+			if (we_first_d2_r3 || we_ifmt_sh3) first_sh_r[31:24] <= first_sh[31:24];
 			if (we_count_r0)  s_count[7:0]    <= st_wd_r2_lo[7:0];
 			if (we_count_r1)  s_count[15:8]   <= st_wd_r2_lo[15:8];
 			if (we_count_r2)  s_count[23:16]  <= st_wd_r2_hi[7:0];
@@ -267,25 +297,9 @@ module atg_vf_index #(
 	endgenerate
 	wire [31:0] k_a0;
 	wire [31:0] k_cm1;
-	wire        a0_b0_co, a0_b1_co0, a0_b1_co1, a0_lo_co, cm1_bo_unused;
-	wire        a0_b2_co0, a0_b2_co1, a0_b3_co0, a0_b3_co1;
-	wire [7:0]  k_a0_b1_0, k_a0_b1_1, k_a0_b2_0, k_a0_b2_1, k_a0_b3_0, k_a0_b3_1;
+	wire        k_a0_co, cm1_bo_unused;
 	assign k_a0[0] = s_ibase[0];
-	am_add #(.W(7)) u_a0_b0  (.a(s_ibase[7:1]),   .b(first_sh_r[7:1]),   .ci(1'b0), .s(k_a0[7:1]), .co(a0_b0_co));
-	am_add #(.W(8)) u_a0_b10 (.a(s_ibase[15:8]),  .b(first_sh_r[15:8]),  .ci(1'b0), .s(k_a0_b1_0), .co(a0_b1_co0));
-	am_add #(.W(8)) u_a0_b11 (.a(s_ibase[15:8]),  .b(first_sh_r[15:8]),  .ci(1'b1), .s(k_a0_b1_1), .co(a0_b1_co1));
-	am_add #(.W(8)) u_a0_b20 (.a(s_ibase[23:16]), .b(first_sh_r[23:16]), .ci(1'b0), .s(k_a0_b2_0), .co(a0_b2_co0));
-	am_add #(.W(8)) u_a0_b21 (.a(s_ibase[23:16]), .b(first_sh_r[23:16]), .ci(1'b1), .s(k_a0_b2_1), .co(a0_b2_co1));
-	am_add #(.W(8)) u_a0_b30 (.a(s_ibase[31:24]), .b(first_sh_r[31:24]), .ci(1'b0), .s(k_a0_b3_0), .co(a0_b3_co0));
-	am_add #(.W(8)) u_a0_b31 (.a(s_ibase[31:24]), .b(first_sh_r[31:24]), .ci(1'b1), .s(k_a0_b3_1), .co(a0_b3_co1));
-	assign k_a0[15:8]  = a0_b0_co ? k_a0_b1_1 : k_a0_b1_0;
-	assign a0_lo_co    = a0_b0_co ? a0_b1_co1 : a0_b1_co0;
-	assign k_a0[23:16] = a0_lo_co ? k_a0_b2_1 : k_a0_b2_0;
-	wire [7:0] k_a0_b3_lo0 = a0_b2_co0 ? k_a0_b3_1 : k_a0_b3_0;
-	wire [7:0] k_a0_b3_lo1 = a0_b2_co1 ? k_a0_b3_1 : k_a0_b3_0;
-	assign k_a0[31:24] = a0_lo_co ? k_a0_b3_lo1 : k_a0_b3_lo0;
-	wire a0_b2_co = a0_lo_co ? a0_b2_co1 : a0_b2_co0;
-	wire k_a0_co  = a0_b2_co ? a0_b3_co1 : a0_b3_co0;
+	am_add #(.W(31)) u_a0 (.a(s_ibase[31:1]), .b(first_sh_r[31:1]), .ci(1'b0), .s(k_a0[31:1]), .co(k_a0_co));
 	/* Fast 32b nibble-prefix decrementer for k_cm1 = s_count - 1 using pre-registered s_count_lo_z (<= 9 cmos3) */
 	wire [7:0] cm1_nib_z;
 	wire [7:0] cm1_bin;
@@ -315,7 +329,8 @@ module atg_vf_index #(
 
 	/* Explicit one-hot state flags (replicated FFs so enable/mux fanouts stay <= 16) */
 	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] st_is_idle_r;
-	(* keep = "true", dont_touch = "true" *) reg [14:0] ab_r;
+	(* keep = "true", dont_touch = "true" *) reg [1:0]  ab_g;
+	(* keep = "true", dont_touch = "true" *) reg [17:0] ab_r;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] st_is_init1_r;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [23:0] st_is_init2_r;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] st_is_init3_r;
@@ -719,9 +734,10 @@ module atg_vf_index #(
 	wire [3:0] ce_ea_b, ce_ev_b, ce_en_b, ce_einst_b, ce_eil_b;
 	wire [1:0] ce_rql_b, ce_rqi_b;
 	wire [3:0] ce_ivi_b, ce_ivinst_b;
-	wire [5:0] ce_ea_rep_b;
-	wire [3:0] sel_ea_b, sel_ea_rep_b, sel_ev_b, sel_en_b, sel_ei_b, sel_rqi_b;
-	wire [7:0] sel_eil_b;
+	wire [6:0] ce_ea_rep_b;
+	wire [3:0] sel_ea_rep_b, sel_rqi_b;
+	(* keep = "true" *) wire [7:0] sel_ea_b, sel_ev_b, sel_en_b;
+	wire [7:0] sel_ei_b, sel_eil_b;
 
 	assign ce_a0_b[0]   = st_is_init2_r[1];
 	assign ce_a0_b[1]   = st_is_init2_r[2];
@@ -744,19 +760,19 @@ module atg_vf_index #(
 	wire e_have_walk_2  = st_is_walk_r[5]  && !ab_r[13] && (!ind_b[2] || (e_slot_b[2] ? bv[1] : bv[0])) && (!iv_valid_b[2] || iv_ready);
 	wire e_have_walk_3  = st_is_walk_r[6]  && !ab_r[13] && (!ind_b[3] || (e_slot_b[3] ? bv[1] : bv[0])) && (!iv_valid_b[3] || iv_ready);
 	wire e_have_walk_4  = st_is_walk_r[7]  && !ab_r[13] && (!ind_b[4] || (e_slot_b[4] ? bv[1] : bv[0])) && (!iv_valid_b[4] || iv_ready);
-	wire e_have_walk_5  = st_is_walk_r[8]  && !ab_r[13] && (!ind_b[5] || (e_slot_b[5] ? bv[1] : bv[0])) && (!iv_valid_b[5] || iv_ready);
-	wire e_have_walk_6  = st_is_walk_r[9]  && !ab_r[13] && (!ind_b[6] || (e_slot_b[6] ? bv[1] : bv[0])) && (!iv_valid_b[6] || iv_ready);
+	wire e_have_walk_5  = st_is_walk_r[8]  && !ab_r[14] && (!ind_b[5] || (e_slot_b[5] ? bv[1] : bv[0])) && (!iv_valid_b[5] || iv_ready);
+	wire e_have_walk_6  = st_is_walk_r[9]  && !ab_r[14] && (!ind_b[6] || (e_slot_b[6] ? bv[1] : bv[0])) && (!iv_valid_b[6] || iv_ready);
 	wire e_have_walk_7  = st_is_walk_r[10] && !ab_r[14] && (!ind_b[7] || (e_slot_b[7] ? bv[1] : bv[0])) && (!iv_valid_b[7] || iv_ready);
 	wire e_have_walk_8  = st_is_walk_r[11] && !ab_r[14] && (!ind_b[0] || (e_slot_b[1] ? bv[1] : bv[0])) && (!iv_valid_b[2] || iv_ready);
-	wire e_have_walk_9  = st_is_walk_r[12] && !ab_r[14] && (!ind_b[1] || (e_slot_b[2] ? bv[1] : bv[0])) && (!iv_valid_b[3] || iv_ready);
-	wire e_have_walk_10 = st_is_walk_r[13] && !ab_r[14] && (!ind_b[2] || (e_slot_b[3] ? bv[1] : bv[0])) && (!iv_valid_b[4] || iv_ready);
-	wire e_have_walk_11 = st_is_walk_r[16] && !ab_r[14] && (!ind_b[3] || (e_slot_b[4] ? bv[1] : bv[0])) && (!iv_valid_b[5] || iv_ready);
-	wire e_have_walk_12 = st_is_walk_r[17] && !ab_r[14] && (!ind_b[4] || (e_slot_b[5] ? bv[1] : bv[0])) && (!iv_valid_b[6] || iv_ready);
-	wire e_have_walk_13 = st_is_walk_r[18] && !ab_r[14] && (!ind_b[5] || (e_slot_b[6] ? bv[1] : bv[0])) && (!iv_valid_b[7] || iv_ready);
-	wire e_have_inst_0 = st_is_walk_r[6]  && !ab_r[14] && e_n_is1_b[1] && (!ind_b[7] || (e_slot_b[4] ? bv[1] : bv[0])) && (!iv_valid_b[4] || iv_ready);
-	wire e_have_inst_1 = st_is_walk_r[7]  && !ab_r[14] && e_n_is1_b[2] && (!ind_b[7] || (e_slot_b[5] ? bv[1] : bv[0])) && (!iv_valid_b[5] || iv_ready);
-	wire e_have_inst_2 = st_is_walk_r[11] && !ab_r[14] && e_n_is1_b[3] && (!ind_b[6] || (e_slot_b[6] ? bv[1] : bv[0])) && (!iv_valid_b[6] || iv_ready);
-	wire e_have_inst_3 = st_is_walk_r[12] && !ab_r[14] && e_n_is1_b[1] && (!ind_b[5] || (e_slot_b[7] ? bv[1] : bv[0])) && (!iv_valid_b[7] || iv_ready);
+	wire e_have_walk_9  = st_is_walk_r[12] && !ab_r[15] && (!ind_b[1] || (e_slot_b[2] ? bv[1] : bv[0])) && (!iv_valid_b[3] || iv_ready);
+	wire e_have_walk_10 = st_is_walk_r[13] && !ab_r[15] && (!ind_b[2] || (e_slot_b[3] ? bv[1] : bv[0])) && (!iv_valid_b[4] || iv_ready);
+	wire e_have_walk_11 = st_is_walk_r[16] && !ab_r[15] && (!ind_b[3] || (e_slot_b[4] ? bv[1] : bv[0])) && (!iv_valid_b[5] || iv_ready);
+	wire e_have_walk_12 = st_is_walk_r[17] && !ab_r[15] && (!ind_b[4] || (e_slot_b[5] ? bv[1] : bv[0])) && (!iv_valid_b[6] || iv_ready);
+	wire e_have_walk_13 = st_is_walk_r[18] && !ab_r[16] && (!ind_b[5] || (e_slot_b[6] ? bv[1] : bv[0])) && (!iv_valid_b[7] || iv_ready);
+	wire e_have_inst_0 = st_is_walk_r[6]  && !ab_r[16] && e_n_is1_b[1] && (!ind_b[7] || (e_slot_b[4] ? bv[1] : bv[0])) && (!iv_valid_b[4] || iv_ready);
+	wire e_have_inst_1 = st_is_walk_r[7]  && !ab_r[16] && e_n_is1_b[2] && (!ind_b[7] || (e_slot_b[5] ? bv[1] : bv[0])) && (!iv_valid_b[5] || iv_ready);
+	wire e_have_inst_2 = st_is_walk_r[11] && !ab_r[17] && e_n_is1_b[3] && (!ind_b[6] || (e_slot_b[6] ? bv[1] : bv[0])) && (!iv_valid_b[6] || iv_ready);
+	wire e_have_inst_3 = st_is_walk_r[12] && !ab_r[17] && e_n_is1_b[1] && (!ind_b[5] || (e_slot_b[7] ? bv[1] : bv[0])) && (!iv_valid_b[7] || iv_ready);
 
 	assign ce_ea_b[0]     = st_is_init4_r[1]  || e_have_walk_8;
 	assign ce_ea_b[1]     = st_is_init4_r[2]  || e_have_walk_9;
@@ -768,6 +784,7 @@ module atg_vf_index #(
 	assign ce_ea_rep_b[3] = st_is_init4_r[6]  || e_have_walk_5;
 	assign ce_ea_rep_b[4] = st_is_init4_r[7]  || e_have_walk_6;
 	assign ce_ea_rep_b[5] = st_is_init4_r[8]  || e_have_walk_7;
+	assign ce_ea_rep_b[6] = st_is_init4_r[28] || e_have_walk_6;
 	assign ce_ev_b[0]     = st_is_init4_r[9]  || e_have_walk_8;
 	assign ce_ev_b[1]     = st_is_init4_r[10] || e_have_walk_9;
 	assign ce_ev_b[2]     = st_is_init4_r[20] || e_have_walk_10;
@@ -800,26 +817,42 @@ module atg_vf_index #(
 	assign ce_ivinst_b[2] = e_have_walk_6;
 	assign ce_ivinst_b[3] = e_have_walk_7;
 
-	assign sel_ea_b[0]     = st_is_init4_r[17] || e_n_is1_b[1];
-	assign sel_ea_b[1]     = st_is_init4_r[18] || e_n_is1_b[2];
-	assign sel_ea_b[2]     = st_is_init4_r[19] || e_n_is1_b[3];
-	assign sel_ea_b[3]     = st_is_init4_r[20] || e_n_is1_b[1];
+	assign sel_ea_b[0] = st_is_init4_r[17] || e_n_is1_b[1];
+	assign sel_ea_b[1] = st_is_init4_r[18] || e_n_is1_b[2];
+	assign sel_ea_b[2] = st_is_init4_r[19] || e_n_is1_b[3];
+	assign sel_ea_b[3] = st_is_init4_r[20] || e_n_is1_b[1];
+	assign sel_ea_b[4] = st_is_init4_r[24] || e_n_is1_b[2];
+	assign sel_ea_b[5] = st_is_init4_r[25] || e_n_is1_b[3];
+	assign sel_ea_b[6] = st_is_init4_r[26] || e_n_is1_b[1];
+	assign sel_ea_b[7] = st_is_init4_r[27] || e_n_is1_b[2];
 	assign sel_ea_rep_b[0] = st_is_init4_r[21] || e_n_is1_b[2];
 	assign sel_ea_rep_b[1] = st_is_init4_r[22] || e_n_is1_b[3];
 	assign sel_ea_rep_b[2] = st_is_init4_r[23] || e_n_is1_b[1];
 	assign sel_ea_rep_b[3] = st_is_init4_r[1]  || e_n_is1_b[2];
-	assign sel_ev_b[0]     = st_is_init4_r[2]  || e_n_is1_b[3];
-	assign sel_ev_b[1]     = st_is_init4_r[3]  || e_n_is1_b[1];
-	assign sel_ev_b[2]     = st_is_init4_r[4]  || e_n_is1_b[2];
-	assign sel_ev_b[3]     = st_is_init4_r[5]  || e_n_is1_b[3];
-	assign sel_en_b[0]     = st_is_init4_r[6]  || e_n_is1_b[1];
-	assign sel_en_b[1]     = st_is_init4_r[7]  || e_n_is1_b[2];
-	assign sel_en_b[2]     = st_is_init4_r[8]  || e_n_is1_b[3];
-	assign sel_en_b[3]     = st_is_init4_r[9]  || e_n_is1_b[1];
+	assign sel_ev_b[0] = st_is_init4_r[2]  || e_n_is1_b[3];
+	assign sel_ev_b[1] = st_is_init4_r[3]  || e_n_is1_b[1];
+	assign sel_ev_b[2] = st_is_init4_r[4]  || e_n_is1_b[2];
+	assign sel_ev_b[3] = st_is_init4_r[5]  || e_n_is1_b[3];
+	assign sel_ev_b[4] = st_is_init4_r[10] || e_n_is1_b[1];
+	assign sel_ev_b[5] = st_is_init4_r[11] || e_n_is1_b[2];
+	assign sel_ev_b[6] = st_is_init4_r[12] || e_n_is1_b[3];
+	assign sel_ev_b[7] = st_is_init4_r[13] || e_n_is1_b[1];
+	assign sel_en_b[0] = st_is_init4_r[6]  || e_n_is1_b[1];
+	assign sel_en_b[1] = st_is_init4_r[7]  || e_n_is1_b[2];
+	assign sel_en_b[2] = st_is_init4_r[8]  || e_n_is1_b[3];
+	assign sel_en_b[3] = st_is_init4_r[9]  || e_n_is1_b[1];
+	assign sel_en_b[4] = st_is_init4_r[14] || e_n_is1_b[2];
+	assign sel_en_b[5] = st_is_init4_r[15] || e_n_is1_b[3];
+	assign sel_en_b[6] = st_is_init4_r[16] || e_n_is1_b[1];
+	assign sel_en_b[7] = st_is_init4_r[29] || e_n_is1_b[2];
 	assign sel_ei_b[0]     = st_is_init4_r[10];
 	assign sel_ei_b[1]     = st_is_init4_r[11];
 	assign sel_ei_b[2]     = st_is_init4_r[12];
 	assign sel_ei_b[3]     = st_is_init4_r[13];
+	assign sel_ei_b[4]     = st_is_init4_r[28];
+	assign sel_ei_b[5]     = st_is_init4_r[29];
+	assign sel_ei_b[6]     = st_is_init4_r[30];
+	assign sel_ei_b[7]     = st_is_init4_r[31];
 	assign sel_eil_b[0]    = st_is_init4_r[14];
 	assign sel_eil_b[1]    = st_is_init4_r[15];
 	assign sel_eil_b[2]    = st_is_init4_r[16];
@@ -840,28 +873,44 @@ module atg_vf_index #(
 	assign sel_rqi_b[3]    = st_is_init2_r[20];
 
 	wire [31:0] next_ea_val = {
-		sel_ea_b[3] ? a0[31:24] : e_anext[31:24],
-		sel_ea_b[2] ? a0[23:16] : e_anext[23:16],
-		sel_ea_b[1] ? a0[15:8]  : e_anext[15:8],
-		sel_ea_b[0] ? a0[7:0]   : e_anext[7:0]
+		sel_ea_b[7] ? a0[31:28] : e_anext[31:28],
+		sel_ea_b[6] ? a0[27:24] : e_anext[27:24],
+		sel_ea_b[5] ? a0[23:20] : e_anext[23:20],
+		sel_ea_b[4] ? a0[19:16] : e_anext[19:16],
+		sel_ea_b[3] ? a0[15:12] : e_anext[15:12],
+		sel_ea_b[2] ? a0[11:8]  : e_anext[11:8],
+		sel_ea_b[1] ? a0[7:4]   : e_anext[7:4],
+		sel_ea_b[0] ? a0[3:0]   : e_anext[3:0]
 	};
 	wire [31:0] next_ev_val = {
-		sel_ev_b[3] ? s_first[31:24] : ev_next[31:24],
-		sel_ev_b[2] ? s_first[23:16] : ev_next[23:16],
-		sel_ev_b[1] ? s_first[15:8]  : ev_next[15:8],
-		sel_ev_b[0] ? s_first[7:0]   : ev_next[7:0]
+		sel_ev_b[7] ? s_first[31:28] : ev_next[31:28],
+		sel_ev_b[6] ? s_first[27:24] : ev_next[27:24],
+		sel_ev_b[5] ? s_first[23:20] : ev_next[23:20],
+		sel_ev_b[4] ? s_first[19:16] : ev_next[19:16],
+		sel_ev_b[3] ? s_first[15:12] : ev_next[15:12],
+		sel_ev_b[2] ? s_first[11:8]  : ev_next[11:8],
+		sel_ev_b[1] ? s_first[7:4]   : ev_next[7:4],
+		sel_ev_b[0] ? s_first[3:0]   : ev_next[3:0]
 	};
 	wire [31:0] next_en_val = {
-		sel_en_b[3] ? s_count[31:24] : en_next[31:24],
-		sel_en_b[2] ? s_count[23:16] : en_next[23:16],
-		sel_en_b[1] ? s_count[15:8]  : en_next[15:8],
-		sel_en_b[0] ? s_count[7:0]   : en_next[7:0]
+		sel_en_b[7] ? s_count[31:28] : en_next[31:28],
+		sel_en_b[6] ? s_count[27:24] : en_next[27:24],
+		sel_en_b[5] ? s_count[23:20] : en_next[23:20],
+		sel_en_b[4] ? s_count[19:16] : en_next[19:16],
+		sel_en_b[3] ? s_count[15:12] : en_next[15:12],
+		sel_en_b[2] ? s_count[11:8]  : en_next[11:8],
+		sel_en_b[1] ? s_count[7:4]   : en_next[7:4],
+		sel_en_b[0] ? s_count[3:0]   : en_next[3:0]
 	};
 	wire [31:0] next_ei_val = {
-		sel_ei_b[3] ? s_finst[31:24] : einst_next[31:24],
-		sel_ei_b[2] ? s_finst[23:16] : einst_next[23:16],
-		sel_ei_b[1] ? s_finst[15:8]  : einst_next[15:8],
-		sel_ei_b[0] ? s_finst[7:0]   : einst_next[7:0]
+		sel_ei_b[7] ? s_finst[31:28] : einst_next[31:28],
+		sel_ei_b[6] ? s_finst[27:24] : einst_next[27:24],
+		sel_ei_b[5] ? s_finst[23:20] : einst_next[23:20],
+		sel_ei_b[4] ? s_finst[19:16] : einst_next[19:16],
+		sel_ei_b[3] ? s_finst[15:12] : einst_next[15:12],
+		sel_ei_b[2] ? s_finst[11:8]  : einst_next[11:8],
+		sel_ei_b[1] ? s_finst[7:4]   : einst_next[7:4],
+		sel_ei_b[0] ? s_finst[3:0]   : einst_next[3:0]
 	};
 	wire [31:0] next_eil_val = {
 		sel_eil_b[7] ? s_icount[31:28] : eileft_next[31:28],
@@ -965,7 +1014,8 @@ module atg_vf_index #(
 
 	always @(posedge clk or posedge rst_sync) begin
 		if (rst_sync) begin
-			ab_r       <= 15'd0;
+			ab_g       <= 2'd0;
+			ab_r       <= 18'd0;
 			rsp_v_r    <= 16'd0;
 			rsp_tag0_r <= 16'd0;
 			st_is_idle_r  <= 4'hF;
@@ -1104,8 +1154,10 @@ module atg_vf_index #(
 			end
 			if (ce_ea_rep_b[4]) begin
 				e_a4_rep  <= {8{next_ea_val[4]}};
-				e_a5_rep  <= {8{next_ea_val[5]}};
 				e_a_widx0 <= next_ea_val[LINE_SHIFT-1:2];
+			end
+			if (ce_ea_rep_b[6]) begin
+				e_a5_rep  <= {8{next_ea_val[5]}};
 				e_a_widx1 <= next_ea_val[LINE_SHIFT-1:2];
 			end
 			if (ce_ea_rep_b[5]) begin
@@ -1234,7 +1286,9 @@ module atg_vf_index #(
 				e_n_is1_b <= {4{e_n_is1_b[0] ? s_count_is1 : en_is2}};
 			end
 
-			ab_r <= {15{sess_abort}};
+			ab_g <= {2{sess_abort}};
+			ab_r[8:0]  <= {9{ab_g[0]}};
+			ab_r[17:9] <= {9{ab_g[1]}};
 			if (ab_r[0])  st_is_init1_r[7:0]   <= 8'd0;
 			if (ab_r[1])  st_is_init1_r[15:8]  <= 8'd0;
 			if (ab_r[2])  st_is_init2_r[11:0]  <= 12'd0;

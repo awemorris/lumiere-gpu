@@ -444,7 +444,8 @@ module atg_su_lda #(
 				.co(ry_co_unused)
 			);
 			/* verilator lint_off WIDTHTRUNC */
-			wire [AW-1:0] raddr_a = (ry_n << VL) | {{(AW > 7 ? AW - 7 : 0){1'b0}}, p1_rvary};
+			wire [AW-1:0] ry_ext = {{(AW > RY_W ? AW - RY_W : 0){1'b0}}, ry_n};
+			wire [AW-1:0] raddr_a = (ry_ext << VL) | {{(AW > 7 ? AW - 7 : 0){1'b0}}, p1_rvary};
 			/* verilator lint_on WIDTHTRUNC */
 			assign raddr = {{(32-AW){1'b0}}, raddr_a};
 			assign raddr_next = raddr[AW-1:0];
@@ -482,7 +483,10 @@ module atg_su_lda #(
 			(side_sel_next == 2'd3) ? 4'd13 : {pos_vtx_next, pos_comp_next}
 		};
 		reg [SIDE_AW-1:0] side_raddr_r;
+		(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] side_raddr_lo_r;
+		reg [15:0] side_v_w_r;
 		reg side_ok_r;
+		wire [15:0] side_v_w_next = side_v[{pos_warp_next, 4'd0} +: 16];
 		am_ram_block #(.W(32), .ADDR_W(AW), .DEPTH(DEPTH)) u_lda_ram (
 			.clk(clk),
 			.ena(1'b1),
@@ -504,24 +508,28 @@ module atg_su_lda #(
 			.doutb(rq_pos_mem[32 * q +: 32])
 		);
 		always @(posedge clk) begin
-			rq_pos_v[q]  <= side_v[side_raddr_r];
+			rq_pos_v[q]  <= side_v_w_r[side_raddr_lo_r];
 			rq_is_pos[q] <= side_ok_r;
 		end
 		always @(posedge clk or posedge rst_p) begin
 			if (rst_p) begin
-				raddr_r      <= {AW{1'b0}};
-				rok_r        <= 1'b0;
-				side_raddr_r <= {SIDE_AW{1'b0}};
-				side_ok_r    <= 1'b0;
-				rq_ok_lo[q]  <= 1'b0;
-				rq_ok_hi[q]  <= 1'b0;
+				raddr_r         <= {AW{1'b0}};
+				rok_r           <= 1'b0;
+				side_raddr_r    <= {SIDE_AW{1'b0}};
+				side_raddr_lo_r <= 4'd0;
+				side_v_w_r      <= 16'd0;
+				side_ok_r       <= 1'b0;
+				rq_ok_lo[q]     <= 1'b0;
+				rq_ok_hi[q]     <= 1'b0;
 			end else begin
-				raddr_r      <= raddr_next;
-				rok_r        <= rok_next;
-				side_raddr_r <= side_raddr_next;
-				side_ok_r    <= (side_sel_next != 2'd0);
-				rq_ok_lo[q]  <= rok_r;
-				rq_ok_hi[q]  <= rok_r;
+				raddr_r         <= raddr_next;
+				rok_r           <= rok_next;
+				side_raddr_r    <= side_raddr_next;
+				side_raddr_lo_r <= side_raddr_next[3:0];
+				side_v_w_r      <= side_v_w_next;
+				side_ok_r       <= (side_sel_next != 2'd0);
+				rq_ok_lo[q]     <= rok_r;
+				rq_ok_hi[q]     <= rok_r;
 			end
 		end
 		for (qpb = 0; qpb < 4; qpb = qpb + 1) begin : g_rq_mux

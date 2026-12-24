@@ -592,9 +592,11 @@ module atg_cp_disp #(
 	wire enq_is_ctl = !enq_is_pri && !enq_is_cur;
 `endif
 
-	reg [2:0]  cq_head, cq_tail;
+	reg [2:0]  cq_head, cq_tail, cq_head_op;
 	reg [3:0]  cq_count;
 	(* ram_style = "distributed" *) reg [286:0] cq_ram [0:DSQ_HI];
+	reg [DSQ_HI:0] cq_is_mode_q, cq_is_i2c_q, cq_is_ev_q;
+	reg            ctrl_act_is_mode, ctrl_act_is_i2c, ctrl_act_is_ev;
 
 	reg [2:0]  pq_head, pq_tail;
 	reg [3:0]  pq_count;
@@ -1148,7 +1150,13 @@ module atg_cp_disp #(
 			disp_irq <= 1'b0;
 			disp_takeover <= 1'b0;
 
-			cq_head <= 3'd0; cq_tail <= 3'd0; cq_count <= 4'd0;
+			cq_head <= 3'd0; cq_head_op <= 3'd0; cq_tail <= 3'd0; cq_count <= 4'd0;
+			cq_is_mode_q <= {(DSQ_HI+1){1'b0}};
+			cq_is_i2c_q  <= {(DSQ_HI+1){1'b0}};
+			cq_is_ev_q   <= {(DSQ_HI+1){1'b0}};
+			ctrl_act_is_mode <= 1'b0;
+			ctrl_act_is_i2c  <= 1'b0;
+			ctrl_act_is_ev   <= 1'b0;
 			pq_head <= 3'd0; pq_tail <= 3'd0; pq_count <= 4'd0;
 			rq_head <= 3'd0; rq_tail <= 3'd0; rq_count <= 4'd0;
 			enq_seq <= 7'd0;
@@ -1440,6 +1448,9 @@ module atg_cp_disp #(
 						ctrl_busy <= 1'b1;
 						ctrl_i2c_started <= 1'b0;
 						ctrl_act_op <= cq_op_h;
+						ctrl_act_is_mode <= cq_is_mode_q[cq_head_op];
+						ctrl_act_is_i2c  <= cq_is_i2c_q[cq_head_op];
+						ctrl_act_is_ev   <= cq_is_ev_q[cq_head_op];
 						ctrl_act_gseq <= cq_gseq_h;
 						ctrl_act_hflags <= cq_hflags_h;
 						ctrl_act_pa0 <= cq_pa0_h;
@@ -1714,7 +1725,22 @@ module atg_cp_disp #(
 			/* ------------------------------------ 0x50 CMD_DISP_SET */
 			ST_CTRL_DISPATCH: begin
 				amb_cur_addr <= ctrl_act_pa0[ADDR_W-1:0];
-				case (ctrl_act_op)
+				if (ctrl_act_is_ev) begin
+					if (ctrl_act_hflags[0]) begin
+						ev_ring_en <= 1'b1;
+						ev_ring_pa <= ctrl_act_pa0[ADDR_W-1:0];
+						ev_cap_mask <= ctrl_cap_mask_w;
+					end else begin
+						ev_ring_en <= 1'b0;
+						ev_cap_mask <= 16'd0;
+					end
+					ev_enable_mask <= ctrl_act_arg0[19:16];
+					ev_irq_en <= ctrl_act_arg0[20];
+					ev_wptr <= 16'd0;
+					ev_ring_dma_err <= 1'b0;
+					comp_lat_val <= ev_seq_next;
+					st <= ST_COMP_STEP;
+				end else case (ctrl_act_op)
 				OP_DISP_SET: begin
 					set_next_flags <= ctrl_act_hflags[7:0];
 					sub_step <= 4'd0;
@@ -1738,22 +1764,6 @@ module atg_cp_disp #(
 					sub_step <= 4'd0;
 					amb_err_acc <= 1'b0;
 					st <= ST_QMODES_WR;
-				end
-				OP_DISP_EVENT_SETUP: begin
-					if (ctrl_act_hflags[0]) begin
-						ev_ring_en <= 1'b1;
-						ev_ring_pa <= ctrl_act_pa0[ADDR_W-1:0];
-						ev_cap_mask <= ctrl_cap_mask_w;
-					end else begin
-						ev_ring_en <= 1'b0;
-						ev_cap_mask <= 16'd0;
-					end
-					ev_enable_mask <= ctrl_act_arg0[19:16];
-					ev_irq_en <= ctrl_act_arg0[20];
-					ev_wptr <= 16'd0;
-					ev_ring_dma_err <= 1'b0;
-					comp_lat_val <= ev_seq_next;
-					st <= ST_COMP_STEP;
 				end
 				OP_DISP_I2C_XFER: begin
 					if (HAS_I2C != 0) begin
@@ -2584,16 +2594,16 @@ module atg_cp_disp #(
 					comp_lat_pa <= ctrl_act_comp_pa;
 					comp_lat_en <= ctrl_act_hflags[8];
 					comp_lat_irq <= ctrl_act_hflags[9];
-					comp_lat_val <= (ctrl_act_op == OP_DISP_EVENT_SETUP) ?
+					comp_lat_val <= ctrl_act_is_ev ?
 						64'h8000_0000_0000_0000 : (ctrl_act_comp_v | 64'h8000_0000_0000_0000);
-					if (ctrl_act_op == OP_DISP_SET_MODE) begin
+					if (ctrl_act_is_mode) begin
 						if (!ctrl_act_hflags[0])
 							mode_valid <= 1'b0;
 						rst_aux_pa <= ctrl_act_pa0;
 						rst_from_active_ctrl <= 1'b1;
 						sub_step <= 4'd0;
 						st <= ST_RST_MODE_WR;
-					end else if (ctrl_act_op == OP_DISP_I2C_XFER) begin
+					end else if (ctrl_act_is_i2c) begin
 						rst_aux_pa <= ctrl_act_pa0;
 						rst_from_active_ctrl <= 1'b1;
 						sub_step <= 4'd0;
@@ -2607,14 +2617,14 @@ module atg_cp_disp #(
 					comp_lat_pa <= cq_comp_pa_h;
 					comp_lat_en <= cq_hflags_h[8];
 					comp_lat_irq <= cq_hflags_h[9];
-					comp_lat_val <= (cq_op_h == OP_DISP_EVENT_SETUP) ?
+					comp_lat_val <= cq_is_ev_q[cq_head_op] ?
 						64'h8000_0000_0000_0000 : (cq_comp_v_h | 64'h8000_0000_0000_0000);
-					if (cq_op_h == OP_DISP_SET_MODE) begin
+					if (cq_is_mode_q[cq_head_op]) begin
 						rst_aux_pa <= cq_pa0_h;
 						rst_from_active_ctrl <= 1'b0;
 						sub_step <= 4'd0;
 						st <= ST_RST_MODE_WR;
-					end else if (cq_op_h == OP_DISP_I2C_XFER) begin
+					end else if (cq_is_i2c_q[cq_head_op]) begin
 						rst_aux_pa <= cq_pa0_h;
 						rst_from_active_ctrl <= 1'b0;
 						sub_step <= 4'd0;
@@ -2747,10 +2757,16 @@ module atg_cp_disp #(
 				enq_seq <= enq_seq_inc;
 
 			/* Control queue */
-			if (do_enq && enq_is_ctl)
+			if (do_enq && enq_is_ctl) begin
 				cq_tail <= fn_inc_dsq(cq_tail);
-			if (pop_cq)
-				cq_head <= fn_inc_dsq(cq_head);
+				cq_is_mode_q[cq_tail] <= (dec_op == OP_DISP_SET_MODE);
+				cq_is_i2c_q[cq_tail]  <= (dec_op == OP_DISP_I2C_XFER);
+				cq_is_ev_q[cq_tail]   <= (dec_op == OP_DISP_EVENT_SETUP);
+			end
+			if (pop_cq) begin
+				cq_head    <= fn_inc_dsq(cq_head);
+				cq_head_op <= fn_inc_dsq(cq_head_op);
+			end
 			if ((do_enq && enq_is_ctl) && !pop_cq)
 				cq_count <= fn_inc4(cq_count);
 			else if (!(do_enq && enq_is_ctl) && pop_cq)

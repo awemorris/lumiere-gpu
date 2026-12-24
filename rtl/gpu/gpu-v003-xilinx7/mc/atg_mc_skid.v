@@ -42,8 +42,8 @@ assign out_valid   = out_valid_r;
 assign out_valid_b = out_valid_r;
 assign out_data    = out_data_r;
 
-wire load_out  = skid_valid_r ? out_ready : (in_valid && (out_ready || !out_valid_r));
-wire load_skid = in_valid && in_ready_r;
+wire load_out  = skid_valid_r ? out_ready : (out_ready || !out_valid_r);
+wire load_skid = in_ready_r;
 wire [WIDTH-1:0] next_out = skid_valid_r ? skid_data_r : in_data;
 
 	always @(posedge clk or negedge rst_n) begin

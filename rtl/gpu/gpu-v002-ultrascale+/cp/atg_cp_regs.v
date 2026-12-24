@@ -583,7 +583,11 @@ module atg_cp_regs #(
 `else
 	reg [9:0] ridx_q;
 `endif
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* max_fanout = 16 *) reg [9:0] ridx_q_ext;
+`else
 	reg [9:0] ridx_q_ext;
+`endif
 `ifdef SYNTH_KINTEX7
 	reg [9:0] ridx_q_ctl;
 	reg [9:0] ridx_q_ring;
@@ -1150,7 +1154,7 @@ module atg_cp_regs #(
 		if (regs_rst_high) begin
 			own_abc_q <= 32'd0;
 		end else if (reg_rd_b[3]) begin
-			own_abc_q <= own_a_pre | own_b_pre | own_c_pre | own_d_pre;
+			own_abc_q <= (rd_hcr_next || rd_dg_next) ? (own_a_pre | own_b_pre | own_c_pre | own_d_pre) : 32'd0;
 		end
 	end
 
@@ -1166,17 +1170,17 @@ module atg_cp_regs #(
 		end
 	endgenerate
 
-	wire [31:0] hcr_hi_x_own;
+	wire [31:0] non_x_rdata;
 	wire [31:0] lo_sub_rdata = 32'd0;
 	genvar g_rd;
 	generate
 		for (g_rd = 0; g_rd < 32; g_rd = g_rd + 1) begin : g_rdata_mux
-			assign hcr_hi_x_own[g_rd] = ((rd_hcr_b[g_rd >> 3] | rd_dg_b[g_rd >> 3]) & own_abc_q[g_rd]) | (rd_hcr_hi_b[g_rd >> 3] & x_rdata[g_rd]);
-			assign reg_rdata[g_rd] = |(((64'hFFFFFFFFFFFFFFFE) >> ({hcr_hi_x_own[g_rd], ctl_rdata[g_rd], ring_rdata[g_rd], irq_rdata[g_rd], dbg_rdata[g_rd], fence_rdata[g_rd]})) & 1'b1);
+			assign non_x_rdata[g_rd] = own_abc_q[g_rd] | ctl_rdata[g_rd] | ring_rdata[g_rd] | irq_rdata[g_rd] | dbg_rdata[g_rd] | fence_rdata[g_rd];
+			assign reg_rdata[g_rd] = non_x_rdata[g_rd] | (rd_hcr_hi_b[g_rd >> 3] & x_rdata[g_rd]);
 		end
 	endgenerate
 	wire [31:0] unused_lo_sub = lo_sub_rdata;
-	wire [3:0] unused_rd_b = rd_st_b | rd_hcr_lo_b;
+	wire [3:0] unused_rd_b = rd_st_b | rd_hcr_lo_b | rd_hcr_b | rd_dg_b;
 `else
 	function [31:0] calc_own_reg;
 		input [11:0] roff_in;

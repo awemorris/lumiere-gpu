@@ -56,12 +56,12 @@ module atg_ex_rt #(
 	localparam EX_W = 16 + 32 + 4 + 512 + 512 + 1 + 128 + 167 + 1; /* 1373 bits */
 
 	/* Reset fanout tree (FO <= 16) */
-	(* keep = "true", equivalent_register_removal = "no" *) reg [K+3:0] rst_n_b;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [K+4:0] rst_n_b;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n)
-			rst_n_b <= {(K+4){1'b0}};
+			rst_n_b <= {(K+5){1'b0}};
 		else
-			rst_n_b <= {(K+4){1'b1}};
+			rst_n_b <= {(K+5){1'b1}};
 	end
 
 	wire [K-1:0] sk_v, sk_r;
@@ -113,25 +113,52 @@ module atg_ex_rt #(
 	 * (<= 12 sinks per g1 copy, <= 12 mux bits per grant_oh_rep slice). */
 	wire [K-1:0] cand = sk_match_next;
 	reg          g1_v_r;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] g1_v_rep;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [5:0] g1_v_rep_lo;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [5:0] g1_v_rep_hi;
+	wire [11:0]  g1_v_rep = {g1_v_rep_hi, g1_v_rep_lo};
 	reg          grant_v_r;
 	reg [K-1:0]  grant_oh_r;
 	reg [K-1:0]  rr_ge_r;
 
 	wire [K-1:0] cand_hi = cand & rr_ge_r;
-	wire [K-1:0] cand_hi_n = ~cand_hi;
 	wire [K-1:0] next_grant_oh;
 	wire         any_cand = |cand;
 	generate
 		if (K == 4) begin : g_ex_rr4
-			wire no_hi_123 = &cand_hi_n[3:1];
-			wire no_hi_023 = cand_hi_n[0] && cand_hi_n[2] && cand_hi_n[3];
-			wire no_hi_013 = cand_hi_n[0] && cand_hi_n[1] && cand_hi_n[3];
-			wire no_hi_012 = &cand_hi_n[2:0];
-			assign next_grant_oh[0] = cand[0] && (rr_ge_r[0] || no_hi_123);
-			assign next_grant_oh[1] = cand[1] && ((rr_ge_r[1] && cand_hi_n[0]) || (!cand[0] && no_hi_023));
-			assign next_grant_oh[2] = cand[2] && ((rr_ge_r[2] && cand_hi_n[0] && cand_hi_n[1]) || (!cand[0] && !cand[1] && no_hi_013));
-			assign next_grant_oh[3] = cand[3] && (rr_ge_r[3] ? no_hi_012 : (!cand[0] && !cand[1] && !cand[2]));
+			/* Precompute pairwise priority purely from registered rr_ge_r (early),
+			 * then evaluate each winner in 3 cmos3 levels past cand. */
+			wire p10 = rr_ge_r[1] && !rr_ge_r[0];
+			wire p20 = rr_ge_r[2] && !rr_ge_r[0];
+			wire p30 = rr_ge_r[3] && !rr_ge_r[0];
+			wire nb10 = !(cand[1] && p10);
+			wire nb20 = !(cand[2] && p20);
+			wire nb30 = !(cand[3] && p30);
+			assign next_grant_oh[0] = !(!(cand[0] && nb10) || !(nb20 && nb30));
+
+			wire p01 = rr_ge_r[0] || !rr_ge_r[1];
+			wire p21 = rr_ge_r[2] && !rr_ge_r[1];
+			wire p31 = rr_ge_r[3] && !rr_ge_r[1];
+			wire nb01 = !(cand[0] && p01);
+			wire nb21 = !(cand[2] && p21);
+			wire nb31 = !(cand[3] && p31);
+			assign next_grant_oh[1] = !(!(cand[1] && nb01) || !(nb21 && nb31));
+
+			wire p02 = rr_ge_r[0] || !rr_ge_r[2];
+			wire p12 = rr_ge_r[1] || !rr_ge_r[2];
+			wire p32 = rr_ge_r[3] && !rr_ge_r[2];
+			wire nb02 = !(cand[0] && p02);
+			wire nb12 = !(cand[1] && p12);
+			wire nb32 = !(cand[3] && p32);
+			assign next_grant_oh[2] = !(!(cand[2] && nb02) || !(nb12 && nb32));
+
+			wire p03 = rr_ge_r[0] || !rr_ge_r[3];
+			wire p13 = rr_ge_r[1] || !rr_ge_r[3];
+			wire p23 = rr_ge_r[2] || !rr_ge_r[3];
+			wire nb03 = !(cand[0] && p03);
+			wire nb13 = !(cand[1] && p13);
+			wire nb23 = !(cand[2] && p23);
+			assign next_grant_oh[3] = !(!(cand[3] && nb03) || !(nb13 && nb23));
+			wire unused_cand_hi = &{1'b0, cand_hi};
 		end else begin : g_ex_rrk
 			wire [K-1:0] win_lo_1h, win_hi_1h;
 			assign win_lo_1h[0] = cand[0];
@@ -165,9 +192,9 @@ module atg_ex_rt #(
 		end
 	endgenerate
 
-	localparam integer SL_W = 12;
+	localparam integer SL_W = 11;
 	localparam integer N_SL = (EX_W + SL_W - 1) / SL_W;
-	localparam integer N_TOP = (N_SL + 11) / 12;
+	localparam integer N_TOP = (N_SL + 10) / 11;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [N_TOP*K-1:0] g1_oh_top;
 	reg [K-1:0] g1_oh_r;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [N_SL*K-1:0] grant_oh_rep;
@@ -193,9 +220,9 @@ module atg_ex_rt #(
 	integer gm_r, gs_r;
 	always @(posedge clk) begin
 		for (gs_r = 0; gs_r < N_SL; gs_r = gs_r + 1)
-			grant_oh_rep[gs_r*K +: K] <= g1_oh_top[(gs_r / 12)*K +: K];
+			grant_oh_rep[gs_r*K +: K] <= g1_oh_top[(gs_r / 11)*K +: K];
 		for (gm_r = 0; gm_r < N_TOP; gm_r = gm_r + 1)
-			if (!g1_v_rep[gm_r % 8])
+			if (!g1_v_rep[gm_r])
 				g1_oh_top[gm_r*K +: K] <= next_grant_oh;
 	end
 
@@ -213,8 +240,7 @@ module atg_ex_rt #(
 			g1_v_r          <= 1'b0;
 			g1_v_r_b        <= 1'b0;
 			g1_v_rep_ctl_lo <= 1'b0;
-			g1_v_rep_ctl_hi <= 1'b0;
-			g1_v_rep        <= 8'd0;
+			g1_v_rep_lo     <= 6'd0;
 			g1_oh_r         <= {K{1'b0}};
 		end else begin
 			if (!g1_v_r) begin
@@ -227,17 +253,25 @@ module atg_ex_rt #(
 			end
 			if (!g1_v_rep_ctl_lo) begin
 				g1_v_rep_ctl_lo <= any_cand;
-				g1_v_rep[3:0]   <= {4{any_cand}};
+				g1_v_rep_lo     <= {6{any_cand}};
 			end else if (grant_v_r && fire && pick_last) begin
 				g1_v_rep_ctl_lo <= 1'b0;
-				g1_v_rep[3:0]   <= 4'd0;
+				g1_v_rep_lo     <= 6'd0;
 			end
+		end
+	end
+
+	always @(posedge clk or negedge rst_n_b[K+4]) begin
+		if (!rst_n_b[K+4]) begin
+			g1_v_rep_ctl_hi <= 1'b0;
+			g1_v_rep_hi     <= 6'd0;
+		end else begin
 			if (!g1_v_rep_ctl_hi) begin
 				g1_v_rep_ctl_hi <= any_cand;
-				g1_v_rep[7:4]   <= {4{any_cand}};
+				g1_v_rep_hi     <= {6{any_cand}};
 			end else if (grant_v_r && fire && pick_last) begin
 				g1_v_rep_ctl_hi <= 1'b0;
-				g1_v_rep[7:4]   <= 4'd0;
+				g1_v_rep_hi     <= 6'd0;
 			end
 		end
 	end
@@ -320,10 +354,11 @@ module atg_ex_rt_skid #(
 		/* verilator lint_on MULTIDRIVEN */
 		(* shreg_extract = "no" *) reg [WIDTH-1:0] out_d_r, skid_d_r;
 
-		wire [N_TOP-1:0]  t_skid_rdy, t_pass_ok, t_in_rdy;
-		wire [N_QUAD-1:0] q_skid_rdy, q_pass_ok, q_in_rdy;
-		wire [N_GRP-1:0]  g_skid_rdy, g_pass_ok, g_in_rdy, g_set_skid, g_clr_skid;
-		wire [SKID_SL-1:0] load_out_v, load_skid_v;
+		(* keep = "true" *) wire [N_TOP-1:0]  t_skid_rdy, t_pass_ok, t_in_rdy;
+		(* keep = "true" *) wire [N_QUAD-1:0] q_skid_rdy, q_pass_ok, q_in_rdy;
+		(* keep = "true" *) wire [N_GRP-1:0]  g_skid_rdy, g_pass_ok, g_in_rdy;
+		wire [N_GRP-1:0]  g_set_skid, g_clr_skid;
+		(* keep = "true" *) wire [SKID_SL-1:0] load_out_v, load_skid_v;
 
 		genvar gt, gq, gg, gs;
 		for (gt = 0; gt < N_TOP; gt = gt + 1) begin : g_top

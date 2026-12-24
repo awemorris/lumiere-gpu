@@ -40,7 +40,7 @@ module sukuna_l1_tlb #(
 );
 
   // --------------------------------------------------------------------------
-  // CAM Entry Storage (8 Entries, instantiated via sk_ram_ff macro)
+  // CAM Entry Storage (8 Entries, instantiated via am_reg_wide macro)
   // --------------------------------------------------------------------------
   reg [NUM_ENTRIES-1:0]      entry_valid_q;     /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
   reg [NUM_ENTRIES-1:0]      entry_fault_q;     /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
@@ -59,23 +59,15 @@ module sukuna_l1_tlb #(
   generate
     for (ge = 0; ge < NUM_ENTRIES; ge = ge + 1) begin : gen_cam_entries
       assign cam_entry_wen[ge] = refill_resp_valid_i && refill_busy_q && (repl_ptr_q == ge[2:0]);
-      sk_ram_ff #(
-        .DATA_WIDTH (CAM_ENTRY_WIDTH),
-        .ADDR_WIDTH (1),
-        .DEPTH      (1),
-        .ZERO_REG0  (0)
+      am_reg_wide #(
+        .W       (CAM_ENTRY_WIDTH),
+        .RST_DATA(1)
       ) u_cam_entry_ram (
-        .clk_i    (clk_i),
-        .rst_ni   (rst_ni),
-        .wen_i    (cam_entry_wen[ge]),
-        .waddr_i  (1'b0),
-        .wdata_i  (cam_entry_wdata),
-        .wen1_i   (1'b0), .waddr1_i(1'b0), .wdata1_i({CAM_ENTRY_WIDTH{1'b0}}),
-        .wen2_i   (1'b0), .waddr2_i(1'b0), .wdata2_i({CAM_ENTRY_WIDTH{1'b0}}),
-        .raddr_a_i(1'b0),
-        .rdata_a_o(cam_entry_rdata[ge]),
-        .raddr_b_i(1'b0),
-        .rdata_b_o()
+        .clk  (clk_i),
+        .rst_n(rst_ni),
+        .en   (cam_entry_wen[ge]),
+        .d    (cam_entry_wdata),
+        .q    (cam_entry_rdata[ge])
       );
 
       assign entry_vpn_q[ge]   = cam_entry_rdata[ge][CAM_ENTRY_WIDTH-1 : CAM_ENTRY_WIDTH-27];

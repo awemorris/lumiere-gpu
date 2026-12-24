@@ -6,12 +6,13 @@
  */
 
 /*
- * atg_tu_ycbcr: Parameter-gated Y'CbCr -> RGB color space conversion hook
+ * atg_tu_ycbcr: 4-stage pipelined Y'CbCr -> RGB color space conversion
  * (GHCI 1.1 CAP_SAMPLER_YCBCR, BT.709 / BT.601 / BT.2020, ITU_FULL / ITU_NARROW).
  *
- * Combinational: accepts {A, Cb(B), Y'(G), Cr(R)} as 4x IEEE-754 FP32 in
- * [0.0, 1.0], converts using Q2.12 fixed-point ITU-R matrices, clamps RGB
- * to [0.0, 1.0], and returns {A, B, G, R} as 4x IEEE-754 FP32.
+ * Accepts {A, Cb(B), Y'(G), Cr(R)} as 4x IEEE-754 FP32 in [0.0, 1.0],
+ * converts using folded Q2.12 ITU-R matrices (1 DSP48E1 stage with AREG/BREG/PREG),
+ * clamps RGB to [0.0, 1.0], and returns {A, B, G, R} as 4x IEEE-754 FP32
+ * exactly 4 cycles later.
  *
  * i_model: 0=RGB_IDENTITY, 1=YCBCR_IDENTITY, 2=BT709, 3=BT601, 4=BT2020.
  * i_range: 0=ITU_FULL, 1=ITU_NARROW.
@@ -21,11 +22,13 @@
 `default_nettype none
 
 module atg_tu_ycbcr (
+	input  wire         clk,
+	input  wire         rst_n,
 	input  wire         i_en,
 	input  wire [2:0]   i_model,
 	input  wire         i_range,
 	input  wire [127:0] i_rgba,     /* {A, Cb, Y, Cr} FP32 */
-	output wire [127:0] o_rgba      /* {A, B,  G, R}  FP32 */
+	output reg  [127:0] o_rgba      /* {A, B,  G, R}  FP32 (4 cycles latency) */
 );
 	/* Convert FP32 in [0.0, 1.0] to unsigned Q1.12 (0..4096) */
 	function [12:0] fp32_to_q12;
@@ -93,61 +96,104 @@ module atg_tu_ycbcr (
 		end
 	endfunction
 
-	wire [12:0] cr_q = fp32_to_q12(i_rgba[31:0]);
-	wire [12:0] y_q  = fp32_to_q12(i_rgba[63:32]);
-	wire [12:0] cb_q = fp32_to_q12(i_rgba[95:64]);
+	/* Stage 0 -> 1: FP32 -> Q1.12, offset subtraction, folded Q2.12 coefficient select */
+	wire [12:0] cr_q0 = fp32_to_q12(i_rgba[31:0]);
+	wire [12:0] y_q0  = fp32_to_q12(i_rgba[63:32]);
+	wire [12:0] cb_q0 = fp32_to_q12(i_rgba[95:64]);
 
-	/* Range expansion: ITU_NARROW (16/255, 255/219, 128/255, 255/224) vs ITU_FULL */
-	wire signed [15:0] y_sub  = i_range ? ($signed({3'd0, y_q})  - 16'sd257)  : $signed({3'd0, y_q});
-	wire signed [15:0] cb_sub = $signed({3'd0, cb_q}) - 16'sd2056;
-	wire signed [15:0] cr_sub = $signed({3'd0, cr_q}) - 16'sd2056;
+	wire signed [15:0] y_sub0  = i_range ? ($signed({3'd0, y_q0}) - 16'sd257) : $signed({3'd0, y_q0});
+	wire signed [15:0] cb_sub0 = $signed({3'd0, cb_q0}) - 16'sd2056;
+	wire signed [15:0] cr_sub0 = $signed({3'd0, cr_q0}) - 16'sd2056;
+	wire               do_conv0 = i_en && (i_model >= 3'd2) && (i_model <= 3'd4);
 
-	wire signed [29:0] y_sc_p  = y_sub  * 14'sd4769;
-	wire signed [29:0] cb_sc_p = cb_sub * 14'sd4663;
-	wire signed [29:0] cr_sc_p = cr_sub * 14'sd4663;
-
-	wire signed [15:0] y_n  = i_range ? y_sc_p[27:12]  : y_sub;
-	wire signed [15:0] cb_n = i_range ? cb_sc_p[27:12] : cb_sub;
-	wire signed [15:0] cr_n = i_range ? cr_sc_p[27:12] : cr_sub;
-
-	/* Matrix coefficients in Q2.12 (1.0 = 4096) */
-	reg signed [14:0] k_rr, k_gb, k_gr, k_bb;
+	/* Folded range-expansion + matrix coefficients in Q2.12 (1.0 = 4096) */
+	wire signed [14:0] k_yy0 = i_range ? 15'sd4769 : 15'sd4096;
+	reg  signed [14:0] k_rr0, k_gb0, k_gr0, k_bb0;
 	always @(*) begin
-		case (i_model)
-		3'd2: begin /* BT.709 */
-			k_rr = 15'sd6450; k_gb = 15'sd767;  k_gr = 15'sd1917; k_bb = 15'sd7601;
+		case ({i_range, i_model})
+		4'b0_010: begin /* BT.709 FULL */
+			k_rr0 = 15'sd6450; k_gb0 = 15'sd767;  k_gr0 = 15'sd1917; k_bb0 = 15'sd7601;
 		end
-		3'd3: begin /* BT.601 */
-			k_rr = 15'sd5743; k_gb = 15'sd1410; k_gr = 15'sd2925; k_bb = 15'sd7258;
+		4'b1_010: begin /* BT.709 NARROW (* 4663 / 4096) */
+			k_rr0 = 15'sd7343; k_gb0 = 15'sd873;  k_gr0 = 15'sd2182; k_bb0 = 15'sd8653;
 		end
-		3'd4: begin /* BT.2020 */
-			k_rr = 15'sd6040; k_gb = 15'sd674;  k_gr = 15'sd2340; k_bb = 15'sd7706;
+		4'b0_011: begin /* BT.601 FULL */
+			k_rr0 = 15'sd5743; k_gb0 = 15'sd1410; k_gr0 = 15'sd2925; k_bb0 = 15'sd7258;
+		end
+		4'b1_011: begin /* BT.601 NARROW (* 4663 / 4096) */
+			k_rr0 = 15'sd6538; k_gb0 = 15'sd1605; k_gr0 = 15'sd3330; k_bb0 = 15'sd8263;
+		end
+		4'b0_100: begin /* BT.2020 FULL */
+			k_rr0 = 15'sd6040; k_gb0 = 15'sd674;  k_gr0 = 15'sd2340; k_bb0 = 15'sd7706;
+		end
+		4'b1_100: begin /* BT.2020 NARROW (* 4663 / 4096) */
+			k_rr0 = 15'sd6876; k_gb0 = 15'sd767;  k_gr0 = 15'sd2664; k_bb0 = 15'sd8773;
 		end
 		default: begin
-			k_rr = 15'sd0;    k_gb = 15'sd0;    k_gr = 15'sd0;    k_bb = 15'sd0;
+			k_rr0 = 15'sd0;    k_gb0 = 15'sd0;    k_gr0 = 15'sd0;    k_bb0 = 15'sd0;
 		end
 		endcase
 	end
 
-	wire signed [30:0] p_rr = cr_n * k_rr;
-	wire signed [30:0] p_gb = cb_n * k_gb;
-	wire signed [30:0] p_gr = cr_n * k_gr;
-	wire signed [30:0] p_bb = cb_n * k_bb;
+	/* Stage 1 registers (absorb into DSP48E1 AREG/BREG) */
+	reg               s1_do_conv;
+	reg [127:0]       s1_rgba;
+	reg signed [15:0] s1_y, s1_cb, s1_cr;
+	reg signed [14:0] s1_kyy, s1_krr, s1_kgb, s1_kgr, s1_kbb;
+	always @(posedge clk) begin
+		s1_do_conv <= do_conv0;
+		s1_rgba    <= i_rgba;
+		s1_y       <= y_sub0;
+		s1_cb      <= cb_sub0;
+		s1_cr      <= cr_sub0;
+		s1_kyy     <= k_yy0;
+		s1_krr     <= k_rr0;
+		s1_kgb     <= k_gb0;
+		s1_kgr     <= k_gr0;
+		s1_kbb     <= k_bb0;
+	end
 
-	wire signed [17:0] r_fix = {{2{y_n[15]}}, y_n} + p_rr[29:12];
-	wire signed [17:0] g_fix = {{2{y_n[15]}}, y_n} - p_gb[29:12] - p_gr[29:12];
-	wire signed [17:0] b_fix = {{2{y_n[15]}}, y_n} + p_bb[29:12];
+	/* Stage 2 registers: 5 parallel single-cycle DSP48E1 products (PREG=1) */
+	reg               s2_do_conv;
+	reg [127:0]       s2_rgba;
+	reg signed [30:0] s2_py, s2_prr, s2_pgb, s2_pgr, s2_pbb;
+	always @(posedge clk) begin
+		s2_do_conv <= s1_do_conv;
+		s2_rgba    <= s1_rgba;
+		s2_py      <= s1_y  * s1_kyy;
+		s2_prr     <= s1_cr * s1_krr;
+		s2_pgb     <= s1_cb * s1_kgb;
+		s2_pgr     <= s1_cr * s1_kgr;
+		s2_pbb     <= s1_cb * s1_kbb;
+	end
 
-	wire [31:0] r_fp = q12_to_fp32(clamp_q12(r_fix));
-	wire [31:0] g_fp = q12_to_fp32(clamp_q12(g_fix));
-	wire [31:0] b_fp = q12_to_fp32(clamp_q12(b_fix));
+	/* Stage 3 registers: RGB sums + clamp to Q1.12 */
+	wire signed [17:0] r_fix2 = s2_py[29:12] + s2_prr[29:12];
+	wire signed [17:0] g_fix2 = s2_py[29:12] - s2_pgb[29:12] - s2_pgr[29:12];
+	wire signed [17:0] b_fix2 = s2_py[29:12] + s2_pbb[29:12];
 
-	wire do_conv = i_en && (i_model >= 3'd2) && (i_model <= 3'd4);
-	assign o_rgba = do_conv ? {i_rgba[127:96], b_fp, g_fp, r_fp} : i_rgba;
+	reg         s3_do_conv;
+	reg [127:0] s3_rgba;
+	reg [12:0]  s3_rq, s3_gq, s3_bq;
+	always @(posedge clk) begin
+		s3_do_conv <= s2_do_conv;
+		s3_rgba    <= s2_rgba;
+		s3_rq      <= clamp_q12(r_fix2);
+		s3_gq      <= clamp_q12(g_fix2);
+		s3_bq      <= clamp_q12(b_fix2);
+	end
 
-	wire unused_ycc_ok = &{1'b0, y_sc_p[29:28], y_sc_p[11:0], cb_sc_p[29:28], cb_sc_p[11:0],
-		cr_sc_p[29:28], cr_sc_p[11:0], p_rr[30], p_rr[11:0], p_gb[30], p_gb[11:0],
-		p_gr[30], p_gr[11:0], p_bb[30], p_bb[11:0]};
+	/* Stage 4 registers: Q1.12 -> FP32 + bypass mux */
+	wire [31:0] r_fp3 = q12_to_fp32(s3_rq);
+	wire [31:0] g_fp3 = q12_to_fp32(s3_gq);
+	wire [31:0] b_fp3 = q12_to_fp32(s3_bq);
+
+	always @(posedge clk) begin
+		o_rgba <= s3_do_conv ? {s3_rgba[127:96], b_fp3, g_fp3, r_fp3} : s3_rgba;
+	end
+
+	wire unused_ycc_ok = &{1'b0, rst_n, s2_py[30], s2_py[11:0], s2_prr[30], s2_prr[11:0],
+		s2_pgb[30], s2_pgb[11:0], s2_pgr[30], s2_pgr[11:0], s2_pbb[30], s2_pbb[11:0]};
 endmodule
 
 `default_nettype wire

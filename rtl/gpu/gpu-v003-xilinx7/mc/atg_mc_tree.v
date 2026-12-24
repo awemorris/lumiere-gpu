@@ -66,11 +66,14 @@ input wire [NCLIENT*8-1:0] c_req_tag,
 input wire [NCLIENT-1:0] c_req_chk,
 input wire [NCLIENT-1:0] c_req_tbl,
 input wire [NCLIENT*6-1:0] c_req_slot,
+	input wire [NCLIENT-1:0] c_req_nocache,
+	input wire [NCLIENT-1:0] c_req_prot,
 output wire [NCLIENT-1:0] c_rsp_valid,
 output wire [NCLIENT-1:0] c_rsp_write,
 output wire [NCLIENT*8-1:0] c_rsp_tag,
 output wire [NCLIENT*LINE_BYTES*8-1:0] c_rsp_rdata,
 output wire [NCLIENT-1:0] c_rsp_error,
+	output wire [NCLIENT-1:0] rsp_nocache,
 
 	/* The root. */
 output wire r_req_valid,
@@ -79,7 +82,7 @@ output wire [LINE_BYTES*8-1:0] r_req_data,
 output wire r_req_last,
 input wire r_rsp_valid,
 output wire r_rsp_ready,
-input wire [LINE_BYTES*8+10+RW-1:0] r_rsp_data,
+	input wire [LINE_BYTES*8+10+RW:0] r_rsp_data,
 
 	/* ROOT_CLIENT's own channel (ROOT_SPLIT; its responses always taken). */
 output wire s_req_valid,
@@ -87,14 +90,14 @@ input wire s_req_ready,
 output wire [LINE_BYTES*8-1:0] s_req_data,
 output wire s_req_last,
 input wire s_rsp_valid,
-input wire [LINE_BYTES*8+10+RW-1:0] s_rsp_data,
+	input wire [LINE_BYTES*8+10+RW:0] s_rsp_data,
 
 output wire rsp_idle	/* no response flit in crossbar */
 );
 localparam LA_W = ADDR_W - LINE_SHIFT;
 localparam LB = LINE_BYTES * 8;
 localparam FW = LB;
-localparam RFW = LB + 10 + RW;
+	localparam RFW = LB + 10 + RW + 1;
 localparam SPLIT_ROOT = (HAS_ROOT != 0 && ROOT_SPLIT != 0) ? 1 : 0;
 localparam NX = SPLIT_ROOT ? (NCLIENT - 1) : NCLIENT;
 localparam CW = (NX > 1) ? $clog2(NX) : 1;
@@ -136,7 +139,7 @@ wire [NCLIENT-1:0] dp_active;
 	localparam [7:0] C8 = c[7:0];
 		if (SPLIT_ROOT && c == ROOT_CLIENT) begin : g_split_leaf
 		wire rc_rsp_ready_unused;
-			am_amb_to_rt #(
+			atg_mc_amb2rt #(
 				.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
 				.VRAM_AW(VRAM_AW), .VRAM_BASE(VRAM_BASE), .RW(RW), .ROUTE(client_route(c)),
 				.CLIENT(C8), .CLIENT_HI(4'd0), .PRIO(HIGH_MASK[c] ? 1 : 0)
@@ -154,9 +157,10 @@ wire [NCLIENT-1:0] dp_active;
 				.req_chk(c_req_chk[c]), .req_tbl(c_req_tbl[c]),
 				.req_slot(c_req_slot[c*6 +: 6]),
 				.req_session(4'd0), .req_exec_type(2'd0),
+				.req_nocache(c_req_nocache[c]), .req_prot(c_req_prot[c]),
 				.rsp_valid(c_rsp_valid[c]), .rsp_write(c_rsp_write[c]),
 				.rsp_tag(c_rsp_tag[c*8 +: 8]), .rsp_rdata(c_rsp_rdata[c*LB +: LB]),
-				.rsp_error(c_rsp_error[c]),
+				.rsp_error(c_rsp_error[c]), .rsp_nocache(rsp_nocache[c]),
 				.t_req_valid(s_req_valid), .t_req_ready(s_req_ready),
 				.t_req_data(s_req_data), .t_req_last(s_req_last),
 				.t_rsp_valid(s_rsp_valid), .t_rsp_ready(rc_rsp_ready_unused),
@@ -168,6 +172,8 @@ wire [NCLIENT-1:0] dp_active;
 		localparam J = (SPLIT_ROOT && c > ROOT_CLIENT) ? (c - 1) : c;
 		localparam LAW_C = VRAM_AW - LINE_SHIFT;
 		localparam HW_C = 20 + RW + LAW_C + LINE_BYTES + 7;
+			localparam EXTHW_C = HW_C + 10;
+			localparam EXTHW2_C = EXTHW_C + 2;
 		localparam [RW-1:0] CRT_C = client_route(c);
 		localparam PRIO_C = HIGH_MASK[c] ? 1 : 0;
 
@@ -181,12 +187,13 @@ wire [NCLIENT-1:0] dp_active;
 		end else begin : g_no_outside_c
 			assign outside_c = 1'b0;
 		end
-		wire [HW_C-1:0] header_c = {
+		wire [EXTHW2_C-1:0] header_c = {
+				c_req_prot[c], c_req_nocache[c], 10'd0,
 				c_req_slot[c*6 +: 6], c_req_tbl[c], c_req_be[c*LINE_BYTES +: LINE_BYTES],
 				c_req_line[c*LA_W +: LAW_C], CRT_C, C8, c_req_tag[c*8 +: 8],
 				c_req_chk[c], outside_c, c_req_write[c], PRIO_C != 0
 			};
-		wire [FW-1:0] header_pad = {{(FW - HW_C){1'b0}}, header_c};
+			wire [FW-1:0] header_pad = {{(FW - EXTHW2_C){1'b0}}, header_c};
 		wire go_c = data_phase || !hold[c];
 
 		assign leaf_req_valid[J] = c_req_valid[c] && go_c;
@@ -225,6 +232,7 @@ wire [NCLIENT-1:0] dp_active;
 		assign c_rsp_error[c] = leaf_rsp_data[J*RFW + 1];
 		assign c_rsp_tag[c*8 +: 8] = leaf_rsp_data[J*RFW + 2 +: 8];
 		assign c_rsp_rdata[c*LB +: LB] = leaf_rsp_data[J*RFW + 10 + RW +: LB];
+			assign rsp_nocache[c] = leaf_rsp_data[J*RFW + 10 + RW + LB];
 		end
 	end
 	endgenerate

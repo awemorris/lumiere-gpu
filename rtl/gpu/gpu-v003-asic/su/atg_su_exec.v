@@ -700,7 +700,13 @@ module atg_su_exec #(
 		end
 	endgenerate
 
-	wire [NWARPS-1:0] init_warp_1h = ({{(NWARPS-1){1'b0}}, 1'b1} << init_warp);
+	wire [NWARPS-1:0] init_warp_1h;
+	genvar giw1h;
+	generate
+		for (giw1h = 0; giw1h < NWARPS; giw1h = giw1h + 1) begin : g_iw1h
+			assign init_warp_1h[giw1h] = (init_warp == giw1h[WARP_W-1:0]);
+		end
+	endgenerate
 	wire [NWARPS-1:0] exec_pend_s1_raw = (s1_valid && (s1_is_exec_op || s1_kill_term)) ? s1_warp_1h : {NWARPS{1'b0}};
 	wire [NWARPS-1:0] exec_pend_s1 = !sa_pend ? exec_pend_s1_raw : {NWARPS{1'b0}};
 	reg [NWARPS-1:0] exec_pend_s2_r, exec_pend_s3_r;

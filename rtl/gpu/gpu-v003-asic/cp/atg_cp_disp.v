@@ -655,29 +655,139 @@ module atg_cp_disp #(
 	reg [NUM_DC-1:0] pending_err_ev;
 	reg [31:0] pending_err_code [0:NUM_DC-1];
 
-	/* Combinational per-DC selectors (constant-fold to index 0 when NUM_DC == 1) */
+	/* Combinational per-DC selectors (constant-fold to index 0 when NUM_DC == 1;
+	 * continuous assignments avoid iverilog -Wall @* unpacked-array warnings). */
 	integer di_c;
+	wire [2:0] cur_did_safe = (cur_did_eff < NUM_DC[2:0]) ? cur_did_eff : 3'd0;
 	reg        cur_r_enable, cur_r_test, cur_mode_valid, cur_has_image, cur_has_cursor_image, cur_cursor_visible;
 	reg        cur_underflow_sticky, cur_flip_rec_wr_err;
-	reg [7:0]  cur_active_scanout_fmt;
-	reg [1:0]  cur_active_dc_fmt;
-	reg [63:0] cur_active_fb_base, cur_active_cursor_base;
-	reg [31:0] cur_active_fb_stride, cur_active_cursor_pos, cur_last_flip_cookie_pri, cur_last_flip_cookie_cur;
-	reg [31:0] cur_act_pclk_khz_q, cur_act_mode_flags_q, cur_act_mode_id_q;
-	reg [15:0] cur_act_hactive_q, cur_act_hsync_start_q, cur_act_hsync_end_q, cur_act_htotal_q;
-	reg [15:0] cur_act_vactive_q, cur_act_vsync_start_q, cur_act_vsync_end_q, cur_act_vtotal_q;
+	wire [7:0]  cur_active_scanout_fmt;
+	wire [1:0]  cur_active_dc_fmt;
+	wire [63:0] cur_active_fb_base, cur_active_cursor_base;
+	wire [31:0] cur_active_fb_stride, cur_active_cursor_pos, cur_last_flip_cookie_pri, cur_last_flip_cookie_cur;
+	wire [31:0] cur_act_pclk_khz_q, cur_act_mode_flags_q, cur_act_mode_id_q;
+	wire [15:0] cur_act_hactive_q, cur_act_hsync_start_q, cur_act_hsync_end_q, cur_act_htotal_q;
+	wire [15:0] cur_act_vactive_q, cur_act_vsync_start_q, cur_act_vsync_end_q, cur_act_vtotal_q;
 	reg        cur_ev_ring_en, cur_ev_irq_en, cur_ev_ring_dma_err;
-	reg [ADDR_W-1:0] cur_ev_ring_pa;
-	reg [15:0] cur_ev_cap_mask, cur_ev_wptr;
-	reg [63:0] cur_ev_seq_next, cur_last_event_seq;
+	wire [ADDR_W-1:0] cur_ev_ring_pa;
+	wire [15:0] cur_ev_cap_mask, cur_ev_wptr;
+	wire [63:0] cur_ev_seq_next, cur_last_event_seq;
 	reg        cur_ev_latch_hotplug, cur_ev_pend_dc_err_chk;
 	reg        cur_dc_idle, pri_taken, pri_taken_cancel, curp_taken, curp_taken_cancel;
 	reg [31:0] cur_d_rdata, cur_frame_count, pri_frame_count, curp_frame_count, pq_frame_count, rq_frame_count;
 	reg        rq_r_enable;
 	reg        any_evchk, any_evwr, any_blank_clr;
 	reg [2:0]  evchk_did, evwr_did, blank_clr_did;
-	reg [2:0]  evwr_kind;
-	reg [31:0] evwr_fc, evwr_ts_lo, evwr_ts_hi, evwr_payload;
+	wire [NUM_DC-1:0] ev_dc_err_rdy, ev_dc_hp_rdy, ev_dc_uf_rdy, ev_dc_vs_rdy, ev_dc_any_rdy;
+	wire [2:0]  evwr_kind;
+	wire [31:0] evwr_fc, evwr_ts_lo, evwr_ts_hi, evwr_payload;
+	wire [31:0] evwr_er_fc_w, evwr_er_ts_lo_w, evwr_er_ts_hi_w, evwr_er_pay_w;
+	wire [31:0] evwr_hp_fc_w, evwr_hp_ts_lo_w, evwr_hp_ts_hi_w;
+	wire [31:0] evwr_uf_fc_w, evwr_uf_ts_lo_w, evwr_uf_ts_hi_w;
+	wire [31:0] evwr_vs_fc_w, evwr_vs_ts_lo_w, evwr_vs_ts_hi_w;
+	wire        evwr_hp_conn_w, evwr_is_err_w, evwr_is_hp_w, evwr_is_uf_w;
+
+	genvar gd_ev;
+	generate
+		for (gd_ev = 0; gd_ev < NUM_DC; gd_ev = gd_ev + 1) begin : g_ev_rdy
+			assign ev_dc_err_rdy[gd_ev] = ev_ring_en[gd_ev] && ev_pend_err[gd_ev]       && ev_enable_mask[gd_ev][3];
+			assign ev_dc_hp_rdy[gd_ev]  = ev_ring_en[gd_ev] && ev_pend_hotplug[gd_ev]   && ev_enable_mask[gd_ev][1];
+			assign ev_dc_uf_rdy[gd_ev]  = ev_ring_en[gd_ev] && ev_pend_underflow[gd_ev] && ev_enable_mask[gd_ev][2];
+			assign ev_dc_vs_rdy[gd_ev]  = ev_ring_en[gd_ev] && ev_pend_vsync[gd_ev]     && ev_enable_mask[gd_ev][0];
+			assign ev_dc_any_rdy[gd_ev] = ev_dc_err_rdy[gd_ev] || ev_dc_hp_rdy[gd_ev] || ev_dc_uf_rdy[gd_ev] || ev_dc_vs_rdy[gd_ev];
+		end
+		if (NUM_DC == 1) begin : g_cur_dc1
+			assign cur_active_scanout_fmt   = active_scanout_fmt[0];
+			assign cur_active_dc_fmt        = active_dc_fmt[0];
+			assign cur_active_fb_base       = active_fb_base[0];
+			assign cur_active_fb_stride     = active_fb_stride[0];
+			assign cur_active_cursor_base   = active_cursor_base[0];
+			assign cur_active_cursor_pos    = active_cursor_pos[0];
+			assign cur_last_flip_cookie_pri = last_flip_cookie_pri[0];
+			assign cur_last_flip_cookie_cur = last_flip_cookie_cur[0];
+			assign cur_act_pclk_khz_q       = act_pclk_khz_q[0];
+			assign cur_act_mode_flags_q     = act_mode_flags_q[0];
+			assign cur_act_mode_id_q        = act_mode_id_q[0];
+			assign cur_act_hactive_q        = act_hactive_q[0];
+			assign cur_act_hsync_start_q    = act_hsync_start_q[0];
+			assign cur_act_hsync_end_q      = act_hsync_end_q[0];
+			assign cur_act_htotal_q         = act_htotal_q[0];
+			assign cur_act_vactive_q        = act_vactive_q[0];
+			assign cur_act_vsync_start_q    = act_vsync_start_q[0];
+			assign cur_act_vsync_end_q      = act_vsync_end_q[0];
+			assign cur_act_vtotal_q         = act_vtotal_q[0];
+			assign cur_ev_ring_pa           = ev_ring_pa[0];
+			assign cur_ev_cap_mask          = ev_cap_mask[0];
+			assign cur_ev_wptr              = ev_wptr[0];
+			assign cur_ev_seq_next          = ev_seq_next[0];
+			assign cur_last_event_seq       = last_event_seq[0];
+			assign evwr_er_fc_w             = ev_er_fc[0];
+			assign evwr_er_ts_lo_w          = ev_er_ts_lo[0];
+			assign evwr_er_ts_hi_w          = ev_er_ts_hi[0];
+			assign evwr_er_pay_w            = ev_er_payload[0];
+			assign evwr_hp_fc_w             = ev_hp_fc[0];
+			assign evwr_hp_ts_lo_w          = ev_hp_ts_lo[0];
+			assign evwr_hp_ts_hi_w          = ev_hp_ts_hi[0];
+			assign evwr_uf_fc_w             = ev_uf_fc[0];
+			assign evwr_uf_ts_lo_w          = ev_uf_ts_lo[0];
+			assign evwr_uf_ts_hi_w          = ev_uf_ts_hi[0];
+			assign evwr_vs_fc_w             = ev_vs_fc[0];
+			assign evwr_vs_ts_lo_w          = ev_vs_ts_lo[0];
+			assign evwr_vs_ts_hi_w          = ev_vs_ts_hi[0];
+			assign evwr_hp_conn_w           = qstate_snap_conn[0];
+			assign evwr_is_err_w            = ev_dc_err_rdy[0];
+			assign evwr_is_hp_w             = ev_dc_hp_rdy[0];
+			assign evwr_is_uf_w             = ev_dc_uf_rdy[0];
+		end else begin : g_cur_dcm
+			assign cur_active_scanout_fmt   = active_scanout_fmt[cur_did_safe];
+			assign cur_active_dc_fmt        = active_dc_fmt[cur_did_safe];
+			assign cur_active_fb_base       = active_fb_base[cur_did_safe];
+			assign cur_active_fb_stride     = active_fb_stride[cur_did_safe];
+			assign cur_active_cursor_base   = active_cursor_base[cur_did_safe];
+			assign cur_active_cursor_pos    = active_cursor_pos[cur_did_safe];
+			assign cur_last_flip_cookie_pri = last_flip_cookie_pri[cur_did_safe];
+			assign cur_last_flip_cookie_cur = last_flip_cookie_cur[cur_did_safe];
+			assign cur_act_pclk_khz_q       = act_pclk_khz_q[cur_did_safe];
+			assign cur_act_mode_flags_q     = act_mode_flags_q[cur_did_safe];
+			assign cur_act_mode_id_q        = act_mode_id_q[cur_did_safe];
+			assign cur_act_hactive_q        = act_hactive_q[cur_did_safe];
+			assign cur_act_hsync_start_q    = act_hsync_start_q[cur_did_safe];
+			assign cur_act_hsync_end_q      = act_hsync_end_q[cur_did_safe];
+			assign cur_act_htotal_q         = act_htotal_q[cur_did_safe];
+			assign cur_act_vactive_q        = act_vactive_q[cur_did_safe];
+			assign cur_act_vsync_start_q    = act_vsync_start_q[cur_did_safe];
+			assign cur_act_vsync_end_q      = act_vsync_end_q[cur_did_safe];
+			assign cur_act_vtotal_q         = act_vtotal_q[cur_did_safe];
+			assign cur_ev_ring_pa           = ev_ring_pa[cur_did_safe];
+			assign cur_ev_cap_mask          = ev_cap_mask[cur_did_safe];
+			assign cur_ev_wptr              = ev_wptr[cur_did_safe];
+			assign cur_ev_seq_next          = ev_seq_next[cur_did_safe];
+			assign cur_last_event_seq       = last_event_seq[cur_did_safe];
+			assign evwr_er_fc_w             = ev_er_fc[evwr_did];
+			assign evwr_er_ts_lo_w          = ev_er_ts_lo[evwr_did];
+			assign evwr_er_ts_hi_w          = ev_er_ts_hi[evwr_did];
+			assign evwr_er_pay_w            = ev_er_payload[evwr_did];
+			assign evwr_hp_fc_w             = ev_hp_fc[evwr_did];
+			assign evwr_hp_ts_lo_w          = ev_hp_ts_lo[evwr_did];
+			assign evwr_hp_ts_hi_w          = ev_hp_ts_hi[evwr_did];
+			assign evwr_uf_fc_w             = ev_uf_fc[evwr_did];
+			assign evwr_uf_ts_lo_w          = ev_uf_ts_lo[evwr_did];
+			assign evwr_uf_ts_hi_w          = ev_uf_ts_hi[evwr_did];
+			assign evwr_vs_fc_w             = ev_vs_fc[evwr_did];
+			assign evwr_vs_ts_lo_w          = ev_vs_ts_lo[evwr_did];
+			assign evwr_vs_ts_hi_w          = ev_vs_ts_hi[evwr_did];
+			assign evwr_hp_conn_w           = qstate_snap_conn[evwr_did];
+			assign evwr_is_err_w            = ev_dc_err_rdy[evwr_did];
+			assign evwr_is_hp_w             = ev_dc_hp_rdy[evwr_did];
+			assign evwr_is_uf_w             = ev_dc_uf_rdy[evwr_did];
+		end
+	endgenerate
+
+	assign evwr_kind    = !any_evwr ? 3'd0 : (evwr_is_err_w ? 3'd4 : (evwr_is_hp_w ? 3'd2 : (evwr_is_uf_w ? 3'd3 : 3'd1)));
+	assign evwr_fc      = !any_evwr ? 32'd0 : (evwr_is_err_w ? evwr_er_fc_w : (evwr_is_hp_w ? evwr_hp_fc_w : (evwr_is_uf_w ? evwr_uf_fc_w : evwr_vs_fc_w)));
+	assign evwr_ts_lo   = !any_evwr ? 32'd0 : (evwr_is_err_w ? evwr_er_ts_lo_w : (evwr_is_hp_w ? evwr_hp_ts_lo_w : (evwr_is_uf_w ? evwr_uf_ts_lo_w : evwr_vs_ts_lo_w)));
+	assign evwr_ts_hi   = !any_evwr ? 32'd0 : (evwr_is_err_w ? evwr_er_ts_hi_w : (evwr_is_hp_w ? evwr_hp_ts_hi_w : (evwr_is_uf_w ? evwr_uf_ts_hi_w : evwr_vs_ts_hi_w)));
+	assign evwr_payload = !any_evwr ? 32'd0 : (evwr_is_err_w ? evwr_er_pay_w : (evwr_is_hp_w ? {31'd0, evwr_hp_conn_w} : 32'd0));
 
 	always @(*) begin
 		cur_r_enable             = r_enable[0];
@@ -688,33 +798,9 @@ module atg_cp_disp #(
 		cur_cursor_visible       = cursor_visible[0];
 		cur_underflow_sticky     = underflow_sticky[0];
 		cur_flip_rec_wr_err      = flip_rec_wr_err[0];
-		cur_active_scanout_fmt   = active_scanout_fmt[0];
-		cur_active_dc_fmt        = active_dc_fmt[0];
-		cur_active_fb_base       = active_fb_base[0];
-		cur_active_fb_stride     = active_fb_stride[0];
-		cur_active_cursor_base   = active_cursor_base[0];
-		cur_active_cursor_pos    = active_cursor_pos[0];
-		cur_last_flip_cookie_pri = last_flip_cookie_pri[0];
-		cur_last_flip_cookie_cur = last_flip_cookie_cur[0];
-		cur_act_pclk_khz_q       = act_pclk_khz_q[0];
-		cur_act_mode_flags_q     = act_mode_flags_q[0];
-		cur_act_mode_id_q        = act_mode_id_q[0];
-		cur_act_hactive_q        = act_hactive_q[0];
-		cur_act_hsync_start_q    = act_hsync_start_q[0];
-		cur_act_hsync_end_q      = act_hsync_end_q[0];
-		cur_act_htotal_q         = act_htotal_q[0];
-		cur_act_vactive_q        = act_vactive_q[0];
-		cur_act_vsync_start_q    = act_vsync_start_q[0];
-		cur_act_vsync_end_q      = act_vsync_end_q[0];
-		cur_act_vtotal_q         = act_vtotal_q[0];
 		cur_ev_ring_en           = ev_ring_en[0];
 		cur_ev_irq_en            = ev_irq_en[0];
 		cur_ev_ring_dma_err      = ev_ring_dma_err[0];
-		cur_ev_ring_pa           = ev_ring_pa[0];
-		cur_ev_cap_mask          = ev_cap_mask[0];
-		cur_ev_wptr              = ev_wptr[0];
-		cur_ev_seq_next          = ev_seq_next[0];
-		cur_last_event_seq       = last_event_seq[0];
 		cur_ev_latch_hotplug     = ev_latch_hotplug[0];
 		cur_ev_pend_dc_err_chk   = ev_pend_dc_err_chk[0];
 		cur_d_rdata              = d_rdata[31:0];
@@ -733,11 +819,6 @@ module atg_cp_disp #(
 		evchk_did                = 3'd0;
 		any_evwr                 = 1'b0;
 		evwr_did                 = 3'd0;
-		evwr_kind                = 3'd0;
-		evwr_fc                  = 32'd0;
-		evwr_ts_lo               = 32'd0;
-		evwr_ts_hi               = 32'd0;
-		evwr_payload             = 32'd0;
 		any_blank_clr            = 1'b0;
 		blank_clr_did            = 3'd0;
 
@@ -751,33 +832,9 @@ module atg_cp_disp #(
 				cur_cursor_visible       = cursor_visible[di_c];
 				cur_underflow_sticky     = underflow_sticky[di_c];
 				cur_flip_rec_wr_err      = flip_rec_wr_err[di_c];
-				cur_active_scanout_fmt   = active_scanout_fmt[di_c];
-				cur_active_dc_fmt        = active_dc_fmt[di_c];
-				cur_active_fb_base       = active_fb_base[di_c];
-				cur_active_fb_stride     = active_fb_stride[di_c];
-				cur_active_cursor_base   = active_cursor_base[di_c];
-				cur_active_cursor_pos    = active_cursor_pos[di_c];
-				cur_last_flip_cookie_pri = last_flip_cookie_pri[di_c];
-				cur_last_flip_cookie_cur = last_flip_cookie_cur[di_c];
-				cur_act_pclk_khz_q       = act_pclk_khz_q[di_c];
-				cur_act_mode_flags_q     = act_mode_flags_q[di_c];
-				cur_act_mode_id_q        = act_mode_id_q[di_c];
-				cur_act_hactive_q        = act_hactive_q[di_c];
-				cur_act_hsync_start_q    = act_hsync_start_q[di_c];
-				cur_act_hsync_end_q      = act_hsync_end_q[di_c];
-				cur_act_htotal_q         = act_htotal_q[di_c];
-				cur_act_vactive_q        = act_vactive_q[di_c];
-				cur_act_vsync_start_q    = act_vsync_start_q[di_c];
-				cur_act_vsync_end_q      = act_vsync_end_q[di_c];
-				cur_act_vtotal_q         = act_vtotal_q[di_c];
 				cur_ev_ring_en           = ev_ring_en[di_c];
 				cur_ev_irq_en            = ev_irq_en[di_c];
 				cur_ev_ring_dma_err      = ev_ring_dma_err[di_c];
-				cur_ev_ring_pa           = ev_ring_pa[di_c];
-				cur_ev_cap_mask          = ev_cap_mask[di_c];
-				cur_ev_wptr              = ev_wptr[di_c];
-				cur_ev_seq_next          = ev_seq_next[di_c];
-				cur_last_event_seq       = last_event_seq[di_c];
 				cur_ev_latch_hotplug     = ev_latch_hotplug[di_c];
 				cur_ev_pend_dc_err_chk   = ev_pend_dc_err_chk[di_c];
 				cur_d_rdata              = d_rdata[di_c*32 +: 32];
@@ -804,38 +861,9 @@ module atg_cp_disp #(
 				any_evchk = 1'b1;
 				evchk_did = di_c[2:0];
 			end
-			if (ev_ring_en[di_c] && (
-				(ev_pend_err[di_c] && ev_enable_mask[di_c][3]) ||
-				(ev_pend_hotplug[di_c] && ev_enable_mask[di_c][1]) ||
-				(ev_pend_underflow[di_c] && ev_enable_mask[di_c][2]) ||
-				(ev_pend_vsync[di_c] && ev_enable_mask[di_c][0]))) begin
+			if (ev_dc_any_rdy[di_c]) begin
 				any_evwr = 1'b1;
 				evwr_did = di_c[2:0];
-				if (ev_pend_err[di_c] && ev_enable_mask[di_c][3]) begin
-					evwr_kind    = 3'd4;
-					evwr_fc      = ev_er_fc[di_c];
-					evwr_ts_lo   = ev_er_ts_lo[di_c];
-					evwr_ts_hi   = ev_er_ts_hi[di_c];
-					evwr_payload = ev_er_payload[di_c];
-				end else if (ev_pend_hotplug[di_c] && ev_enable_mask[di_c][1]) begin
-					evwr_kind    = 3'd2;
-					evwr_fc      = ev_hp_fc[di_c];
-					evwr_ts_lo   = ev_hp_ts_lo[di_c];
-					evwr_ts_hi   = ev_hp_ts_hi[di_c];
-					evwr_payload = {31'd0, qstate_snap_conn[di_c]};
-				end else if (ev_pend_underflow[di_c] && ev_enable_mask[di_c][2]) begin
-					evwr_kind    = 3'd3;
-					evwr_fc      = ev_uf_fc[di_c];
-					evwr_ts_lo   = ev_uf_ts_lo[di_c];
-					evwr_ts_hi   = ev_uf_ts_hi[di_c];
-					evwr_payload = 32'd0;
-				end else begin
-					evwr_kind    = 3'd1;
-					evwr_fc      = ev_vs_fc[di_c];
-					evwr_ts_lo   = ev_vs_ts_lo[di_c];
-					evwr_ts_hi   = ev_vs_ts_hi[di_c];
-					evwr_payload = 32'd0;
-				end
 			end
 			if (blank_clr_pend[di_c]) begin
 				any_blank_clr = 1'b1;
@@ -3214,7 +3242,7 @@ module atg_cp_disp #(
 		wire [31:0] rd1_w;
 		genvar gbl;
 		for (gbl = 0; gbl < 4; gbl = gbl + 1) begin : g_lane
-			(* ram_style = "distributed" *) reg [7:0] lane [0:63];
+			reg [7:0] lane [0:63];
 			integer k;
 			initial begin
 				for (k = 0; k < 64; k = k + 1)

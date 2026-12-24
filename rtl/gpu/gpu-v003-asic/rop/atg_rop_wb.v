@@ -33,12 +33,14 @@ module atg_rop_wb #(
 	parameter LINE_BYTES = 32,	/* AMB line size: 32 or 64 (KC705) */
 	parameter LINE_SHIFT = 5,	/* log2(LINE_BYTES) */
 	parameter MRT_COUNT = 8,
+	parameter MAX_FB_LAYERS = 1,
 	parameter ENABLE_MSAA = 1,
 	parameter ENABLE_FBLEND = 1,
 	parameter ENABLE_PACK = 1
 ) (
 	input wire clk,
 	input wire rst_n,
+	input wire sess_abort,
 	/* STATE broadcast (from atg_cp_state) */
 	input wire st_we,
 	input wire [8:0] st_idx,
@@ -54,6 +56,7 @@ module atg_rop_wb #(
 	input wire [511:0] d_src1,
 	input wire [2:0] d_rt,	/* the beat's attachment (Phase 003: MRT 8) */
 	input wire d_nocol,	/* a beat without colour */
+	input wire [11:0] d_layer,
 	/* atg_rop_blend */
 	output wire b_valid,
 	output wire [511:0] b_src,
@@ -79,29 +82,85 @@ module atg_rop_wb #(
 );
 	localparam LA_W = ADDR_W - LINE_SHIFT;
 
+	/* 2-level registered sess_abort fanout tree (0 feedthrough, FO <= 16 everywhere) */
+	(* keep = "true", dont_touch = "true" *) reg [2:0] r_sa_l1;
+	(* keep = "true", dont_touch = "true" *) reg r_sa_in, r_sa_skid_rdy, r_sa_skid_out, r_sa_s1;
+	(* keep = "true", dont_touch = "true" *) reg [3:0] r_sa_skid_v;
+	(* keep = "true", dont_touch = "true" *) reg r_sa_haz, r_sa_bv, r_sa_ed, r_sa_ni;
+	(* keep = "true", dont_touch = "true" *) reg [1:0] r_sa_nxt;
+	(* keep = "true", dont_touch = "true" *) reg r_sa_str, r_sa_lce, r_sa_p0, r_sa_p1;
+	(* keep = "true", dont_touch = "true" *) reg r_sa_b2a, r_sa_b2b, r_sa_b2c, r_sa_req, r_sa_rel;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			r_sa_l1       <= 3'd0;
+			r_sa_in       <= 1'b0;
+			r_sa_skid_rdy <= 1'b0;
+			r_sa_skid_out <= 1'b0;
+			r_sa_s1       <= 1'b0;
+			r_sa_skid_v   <= 4'd0;
+			r_sa_haz      <= 1'b0;
+			r_sa_bv       <= 1'b0;
+			r_sa_ed       <= 1'b0;
+			r_sa_ni       <= 1'b0;
+			r_sa_nxt      <= 2'd0;
+			r_sa_str      <= 1'b0;
+			r_sa_lce      <= 1'b0;
+			r_sa_p0       <= 1'b0;
+			r_sa_p1       <= 1'b0;
+			r_sa_b2a      <= 1'b0;
+			r_sa_b2b      <= 1'b0;
+			r_sa_b2c      <= 1'b0;
+			r_sa_req      <= 1'b0;
+			r_sa_rel      <= 1'b0;
+		end else begin
+			r_sa_l1       <= {3{sess_abort}};
+			r_sa_in       <= r_sa_l1[0];
+			r_sa_skid_rdy <= r_sa_l1[0];
+			r_sa_skid_out <= r_sa_l1[0];
+			r_sa_s1       <= r_sa_l1[0];
+			r_sa_skid_v   <= {4{r_sa_l1[0]}};
+			r_sa_haz      <= r_sa_l1[1];
+			r_sa_bv       <= r_sa_l1[1];
+			r_sa_ed       <= r_sa_l1[1];
+			r_sa_ni       <= r_sa_l1[1];
+			r_sa_nxt      <= {2{r_sa_l1[1]}};
+			r_sa_str      <= r_sa_l1[1];
+			r_sa_lce      <= r_sa_l1[2];
+			r_sa_p0       <= r_sa_l1[2];
+			r_sa_p1       <= r_sa_l1[2];
+			r_sa_b2a      <= r_sa_l1[2];
+			r_sa_b2b      <= r_sa_l1[2];
+			r_sa_b2c      <= r_sa_l1[2];
+			r_sa_req      <= r_sa_l1[2];
+			r_sa_rel      <= r_sa_l1[2];
+		end
+	end
+
 	/* Registered input skid buffer to keep module boundary flop-to-flop (Rule 3) */
 	wire di_valid, di_nocol;
 	wire [31:0] di_xy;
 	wire [15:0] di_smask;
 	wire [511:0] di_color;
 	wire [2:0] di_rt;
+	wire [11:0] di_layer;
 	wire di_ready;
-	localparam integer D_SKID_W = 32 + 16 + 512 + 3 + 1;
+	localparam integer D_SKID_W = 32 + 16 + 512 + 3 + 1 + 12;
 	localparam integer N_DREP = 10;
-	localparam integer N_DRDY = 164;
+	localparam integer N_DRDY = 165;
 	wire [N_DRDY-1:0] di_ready_rep;
-	localparam integer D_SKID_W_A = D_SKID_W + 35;
+	localparam integer D_SKID_W_A = D_SKID_W + 47;
 	wire [31:0] di_xy_h;
 	wire [2:0]  di_rt_h;
+	wire [11:0] di_layer_h;
 	atg_rop_skid_rep #(.W(D_SKID_W_A), .R_W(16)) u_d_skid (
 		.clk(clk),
 		.rst_n(rst_n),
-		.in_valid(d_valid),
+		.in_valid(d_valid && !r_sa_in),
 		.in_ready(d_ready),
-		.in_data({d_xy, d_smask, d_color, d_rt, d_nocol, d_xy, d_rt}),
+		.in_data({d_layer, d_xy, d_smask, d_color, d_rt, d_nocol, d_layer, d_xy, d_rt}),
 		.out_valid(di_valid),
-		.out_ready_vec(di_ready_rep[158:143]),
-		.out_data({di_xy, di_smask, di_color, di_rt, di_nocol, di_xy_h, di_rt_h})
+		.out_ready_vec(di_ready_rep[158:143] | {16{r_sa_skid_rdy}}),
+		.out_data({di_layer, di_xy, di_smask, di_color, di_rt, di_nocol, di_layer_h, di_xy_h, di_rt_h})
 	);
 
 	/* Stage S1: Decouples u_d_skid / u_d1_skid from CAM hazard, streaming gather, and blend dst */
@@ -111,6 +170,7 @@ module atg_rop_wb #(
 	reg [15:0] s1_smask;
 	reg [511:0] s1_color;
 	reg [2:0] s1_rt;
+	reg [11:0] s1_layer;
 	localparam integer N_IA   = 17;
 	(* keep = "true", dont_touch = "true" *)
 	reg [N_DREP-1:0] s1_v_drep, s1_nocol_drep, s1_sm_zero_drep;
@@ -129,6 +189,8 @@ module atg_rop_wb #(
 	(* keep = "true", dont_touch = "true" *)
 	reg [2:0]        s1_rt_t, s1_rt_h;
 	(* keep = "true", dont_touch = "true" *)
+	reg [11:0]       s1_layer_t, s1_layer_h;
+	(* keep = "true", dont_touch = "true" *)
 	reg [2:0] rt_blend, s1_rt_blend, rt_wpix_b, rt_wpix_s;
 	(* keep = "true", dont_touch = "true" *)
 	reg is_idle_rt;
@@ -136,6 +198,9 @@ module atg_rop_wb #(
 	reg di_valid_b, di_skid_b;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
+			di_valid_b <= 1'b0;
+			di_skid_b  <= 1'b0;
+		end else if (r_sa_in) begin
 			di_valid_b <= 1'b0;
 			di_skid_b  <= 1'b0;
 		end else if (di_skid_b) begin
@@ -171,7 +236,7 @@ module atg_rop_wb #(
 	wire stream_hit_free;
 	wire di_ready_fast_w = !s1_v || idle_or_drop;
 	assign di_ready = di_ready_fast_w || stream_hit_free;
-	wire unused_haz_clr_rep = &{1'b0, haz_clear_rep[6:5], is_idle_drep, s1_sh0_drep, s1_sh1_drep, di_ready_rep[142], di_ready_rep[163:162]};
+	wire unused_haz_clr_rep = &{1'b0, haz_clear_rep[6:5], is_idle_drep, s1_sh0_drep, s1_sh1_drep};
 
 	wire [48:0] s1_ce_leaf;
 	assign s1_ce_leaf = di_ready_rep[48:0];
@@ -180,6 +245,10 @@ module atg_rop_wb #(
 	wire di_smz_w = (di_smask == 16'd0);
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
+			s1_v <= 1'b0;
+			s1_v_drep <= {N_DREP{1'b0}};
+			s1_v_eid  <= 4'd0;
+		end else if (r_sa_s1) begin
 			s1_v <= 1'b0;
 			s1_v_drep <= {N_DREP{1'b0}};
 			s1_v_eid  <= 4'd0;
@@ -227,6 +296,9 @@ module atg_rop_wb #(
 			s1_nocol    <= di_nocol;
 			s1_sm_zero  <= di_smz_w;
 		end
+		if (di_ready_rep[142]) s1_layer   <= di_layer;
+		if (di_ready_rep[162]) s1_layer_t <= di_layer_h;
+		if (di_ready_rep[163]) s1_layer_h <= di_layer_h;
 		if (s1_ce_leaf[43]) s1_xy_t[11:0]  <= di_xy_h[11:0];
 		if (s1_ce_leaf[44]) s1_xy_t[22:12] <= di_xy_h[22:12];
 		if (s1_ce_leaf[45]) begin
@@ -305,6 +377,7 @@ module atg_rop_wb #(
 	reg [15:0] mask;
 	reg [511:0] color;
 	reg [2:0] rt;
+	reg [11:0] cur_layer;
 	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [31:0] addr;
 	reg [LINE_SHIFT-1:0] off [0:1];
 	reg [LINE_SHIFT-1:0] off_p1 [0:1];
@@ -361,6 +434,7 @@ module atg_rop_wb #(
 	reg line_match_valid;
 	reg stream_cfg_ok;
 	reg [2:0] line_rt;
+	reg [11:0] line_layer;
 	reg [15:0] line_y;
 	reg [LA_W-1:0] cached_tag_x0;
 	reg [LA_W-1:0] cached_tag_x1;
@@ -525,12 +599,13 @@ module atg_rop_wb #(
 		.LINE_BYTES(LINE_BYTES),
 		.LINE_SHIFT(LINE_SHIFT),
 		.MRT_COUNT(MRT_COUNT),
+		.MAX_FB_LAYERS(MAX_FB_LAYERS),
 		.ENABLE_MSAA(ENABLE_MSAA),
 		.ENABLE_FBLEND(ENABLE_FBLEND),
 		.ENABLE_PACK(ENABLE_PACK)
 	) wpix (
 		.clk(clk), .rst_n(rst_n), .st_we(st_we), .st_idx(st_idx), .st_wdata(st_wdata),
-		.i_xy(xy), .i_rt(rt), .i_rt_b(rt_wpix_b), .i_rt_s(rt_wpix_s), .i_smask(mask), .i_color(color), .i_src1(d_src1),
+		.i_xy(xy), .i_rt(rt), .i_rt_b(rt_wpix_b), .i_rt_s(rt_wpix_s), .i_layer(cur_layer), .i_smask(mask), .i_color(color), .i_src1(d_src1),
 		.i_r(r_wpix_r), .i_j(j_wpix), .i_g(g),
 		.i_line0(edat0), .i_line1(edat1),
 		.i_off0(off[0]), .i_off1(off[1]),
@@ -557,6 +632,7 @@ module atg_rop_wb #(
 	assign sh_xy_cand[23:16] = idle_grp_r[2] ? di_xy[23:16] : s1_xy[23:16];
 	assign sh_xy_cand[31:24] = idle_grp_r[3] ? di_xy[31:24] : s1_xy[31:24];
 	wire [2:0] sh_rt_cand    = idle_grp_r[4] ? di_rt        : s1_rt;
+	wire [11:0] sh_layer_cand = (MAX_FB_LAYERS <= 1) ? 12'd0 : (idle_grp_r[4] ? di_layer : s1_layer);
 	(* keep = "true" *) wire [7:0] t01_eq;
 	assign t01_eq[0] = ((!xsh_t0[1]) || ((sh_xy_cand[LINE_SHIFT - 2] == cached_tag_x0[0]) && (sh_xy_cand[LINE_SHIFT - 2] == cached_tag_x1[0]))) &&
 	                   (sh_xy_cand[31] == line_y[15]);
@@ -587,10 +663,16 @@ module atg_rop_wb #(
 	assign y_eq3[4] = (sh_xy_cand[30:28] == line_y[14:12]);
 
 	(* keep = "true" *) wire hit_rt = (sh_rt_cand == line_rt);
+	wire [3:0] ly_eq3;
+	assign ly_eq3[0] = (sh_layer_cand[2:0]  == line_layer[2:0]);
+	assign ly_eq3[1] = (sh_layer_cand[5:3]  == line_layer[5:3]);
+	assign ly_eq3[2] = (sh_layer_cand[8:6]  == line_layer[8:6]);
+	assign ly_eq3[3] = (sh_layer_cand[11:9] == line_layer[11:9]);
+	(* keep = "true" *) wire hit_layer = (MAX_FB_LAYERS <= 1) || (&ly_eq3);
 	(* keep = "true" *) wire dval_col = s1_v && !s1_nocol;
 	reg s1_sh0, s1_sh1, s1_sh;
 	wire s1_sh0_nxt = &t01_eq[5:0];
-	wire s1_sh1_nxt = (&{t01_eq[7:6], y_eq3[4:0]}) && hit_rt;
+	wire s1_sh1_nxt = (&{t01_eq[7:6], y_eq3[4:0]}) && hit_rt && hit_layer;
 	wire s1_sh_nxt  = s1_sh0_nxt && s1_sh1_nxt;
 
 	/* Pipeline shift register (11 stages for atg_rop_blend LAT=11 + 1 commit stage) */
@@ -641,9 +723,9 @@ module atg_rop_wb #(
 	(* keep = "true" *) wire sh_grp2_cand   = dval_col && !s1_sm_zero;
 	assign stream_hit_free = stream_gate_sh && haz_clear_rep[6];
 	(* keep = "true" *) wire stream_cand_haz = stream_gate_sh && sh_grp2_cand;
-	wire do_stream = idle_grp_r[6] && r_line_stream_ok && s1_sh && dval_col && !s1_sm_zero && haz_clear_rep[5];
-	wire do_stream_b = idle_grp_r[13] && r_line_stream_ok && s1_sh && dval_col && !s1_sm_zero && haz_clear_rep[5];
-	wire do_stream_c = idle_grp_r[15] && r_line_stream_ok && s1_sh && dval_col && !s1_sm_zero && haz_clear_rep[5];
+	wire do_stream   = !r_sa_str && idle_grp_r[6]  && r_line_stream_ok && s1_sh && dval_col && !s1_sm_zero && haz_clear_rep[5];
+	wire do_stream_b = !r_sa_str && idle_grp_r[13] && r_line_stream_ok && s1_sh && dval_col && !s1_sm_zero && haz_clear_rep[5];
+	wire do_stream_c = !r_sa_str && idle_grp_r[15] && r_line_stream_ok && s1_sh && dval_col && !s1_sm_zero && haz_clear_rep[5];
 	wire stream_ok = stream_hit_free;
 	wire stream_hit_w = stream_hit_free;
 	wire unused_haz_clr_w = haz_clear_w;
@@ -659,36 +741,43 @@ module atg_rop_wb #(
 
 	wire di_rdy_haz_w = di_ready_rep[52];
 	wire [42:0] pre_load_vec_w = di_ready_rep[95:53];
-	reg [32:0] r_skid_tag;
+	reg [44:0] r_skid_tag;
+	wire [11:0] d_layer_tag    = (MAX_FB_LAYERS <= 1) ? 12'd0 : d_layer;
+	wire [11:0] di_layer_tag   = (MAX_FB_LAYERS <= 1) ? 12'd0 : di_layer;
+	wire [11:0] di_layer_h_tag = (MAX_FB_LAYERS <= 1) ? 12'd0 : di_layer_h;
+	wire [11:0] s1_layer_t_tag = (MAX_FB_LAYERS <= 1) ? 12'd0 : s1_layer_t;
+	wire [11:0] s1_layer_h_tag = (MAX_FB_LAYERS <= 1) ? 12'd0 : s1_layer_h;
 	wire skid_cap_base = d_valid && d_ready && di_valid_b;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n)
-			r_skid_tag <= 33'd0;
+			r_skid_tag <= 45'd0;
 		else begin
-			if (skid_cap_base && !di_ready_rep[49]) r_skid_tag[10:0]  <= d_xy[11:1];
-			if (skid_cap_base && !di_ready_rep[50]) r_skid_tag[21:11] <= {d_xy[23:17], d_xy[15:12]};
-			if (skid_cap_base && !di_ready_rep[51]) r_skid_tag[32:22] <= {d_rt, d_xy[31:24]};
+			if (skid_cap_base && !di_ready_rep[49])  r_skid_tag[10:0]  <= d_xy[11:1];
+			if (skid_cap_base && !di_ready_rep[50])  r_skid_tag[21:11] <= {d_xy[23:17], d_xy[15:12]};
+			if (skid_cap_base && !di_ready_rep[51])  r_skid_tag[32:22] <= {d_rt, d_xy[31:24]};
+			if (skid_cap_base && !di_ready_rep[164]) r_skid_tag[44:33] <= d_layer_tag;
 		end
 	end
 	wire di_haz_load_w = !d_ready ? di_rdy_haz_w : (d_valid && (di_rdy_haz_w || !di_valid_b));
-	wire [32:0] di_haz_tag_w = !d_ready ? r_skid_tag : {d_rt, d_xy[31:17], d_xy[15:1]};
+	wire [44:0] di_haz_tag_w = !d_ready ? r_skid_tag : {d_layer_tag, d_rt, d_xy[31:17], d_xy[15:1]};
 
 	atg_rop_hazard_pipe #(
 		.NUM_ENTRIES(16),
-		.TAG_W(33)
+		.TAG_W(45)
 	) u_hazard (
 		.clk(clk),
 		.rst_n(rst_n),
+		.clear(r_sa_haz),
 		.pre_load(di_rdy_haz_w),
 		.pre_load_vec(pre_load_vec_w),
-		.pre_tag({di_rt, di_xy[31:17], di_xy[15:1]}),
-		.pre_tag_b({di_rt_h, di_xy_h[31:17], di_xy_h[15:1]}),
+		.pre_tag({di_layer_tag, di_rt, di_xy[31:17], di_xy[15:1]}),
+		.pre_tag_b({di_layer_h_tag, di_rt_h, di_xy_h[31:17], di_xy_h[15:1]}),
 		.di_load_vec({2{di_haz_load_w}}),
 		.di_pre_tag(di_haz_tag_w),
-		.alloc_valid(stream_cand_haz),
+		.alloc_valid(stream_cand_haz && !r_sa_haz),
 		.alloc_ready(alloc_ready),
-		.alloc_tag({s1_rt_t, s1_xy_t[31:17], s1_xy_t[15:1]}),
-		.alloc_tag_self({s1_rt_h, s1_xy_h[31:17], s1_xy_h[15:1]}),
+		.alloc_tag({s1_layer_t_tag, s1_rt_t, s1_xy_t[31:17], s1_xy_t[15:1]}),
+		.alloc_tag_self({s1_layer_h_tag, s1_rt_h, s1_xy_h[31:17], s1_xy_h[15:1]}),
 		.alloc_id(alloc_id),
 		.o_grp_hit(haz_grp_hit),
 		.release_valid(release_valid),
@@ -714,7 +803,7 @@ module atg_rop_wb #(
 
 	wire [3:0] s0_mask = {s1_smask[12], s1_smask[8], s1_smask[4], s1_smask[0]};
 	(* keep = "true" *) wire b_valid_w = idle_grp_r[7] ? do_stream : fsm_b_valid;
-	assign b_valid = b_valid_w;
+	assign b_valid = b_valid_w && !r_sa_bv;
 	assign b_mask = idle_grp_r[8] ? s0_mask : r_bmask;
 	wire [2:0] eff_rt = is_idle_rt ? s1_rt_blend : rt_blend;
 	assign b_rt = eff_rt;
@@ -771,10 +860,16 @@ module atg_rop_wb #(
 
 	/* Flat di_ready: parallel pre-qualified stream check + hazard clear (<= 11 cmos3 into skid) */
 	assign s1_d_ready_w = idle_or_drop || stream_hit_free;
-	assign d_skid_ready = di_ready_rep[139];
-	assign d_skid_ready_vec = {di_ready_rep[138:107], 9'd0, di_ready_rep[106]};
+	assign d_skid_ready = di_ready_rep[139] || r_sa_skid_out;
+	assign d_skid_ready_vec = {
+		di_ready_rep[138:129] | {10{r_sa_skid_v[3]}},
+		di_ready_rep[128:118] | {11{r_sa_skid_v[2]}},
+		di_ready_rep[117:107] | {11{r_sa_skid_v[1]}},
+		{9{r_sa_skid_v[0]}},
+		di_ready_rep[106] | r_sa_skid_v[0]
+	};
 	wire s1_or_di_v = di_valid_b || s1_v;
-	assign busy = !idle_grp_r[12] || ev[0] || ev[1] || pipe_busy || s1_or_di_v;
+	assign busy = !idle_grp_r[12] || ev[0] || ev[1] || pipe_busy || s1_or_di_v || req_valid || wait_rsp;
 	assign req_tag = 8'd0;
 
 	/* ---------------------------------------------------------------------
@@ -1023,8 +1118,8 @@ module atg_rop_wb #(
 	wire en_cur_rb_w = r_st_rw6 || r_st_rp2;
 	wire en_bprep2_w = r_st_bp2 && !r_bl_multi && (g_fsm == 2'd0);
 	wire ed_clr_evw_flw = (r_st_evw || r_st_flw) && !req_valid && !wait_rsp;
-	wire ed0_clr_w = fill_we0_w || (ed_clr_evw_flw && !r);
-	wire ed1_clr_w = fill_we1_w || (ed_clr_evw_flw && r);
+	wire ed0_clr_w = r_sa_ed || fill_we0_w || (ed_clr_evw_flw && !r);
+	wire ed1_clr_w = r_sa_ed || fill_we1_w || (ed_clr_evw_flw && r);
 
 	localparam integer N_BE16  = LINE_BYTES / 16;
 	localparam integer N_SEL16 = LINE_BYTES / 8;
@@ -1077,14 +1172,14 @@ module atg_rop_wb #(
 	wire [N_NIB-1:0] r_wdata_leaf = r_wdata_r;
 	wire [N_BE16-1:0] ed0_clr_leaf, ed1_clr_leaf;
 	wire [70:0] ebl_leaf;
-	wire [48:0] eid_leaf;
+	wire [49:0] eid_leaf;
 	wire [N_LPE_A-1:0] lpe_leaf;
 	wire [N_CW_A-1:0] cw_leaf;
 	wire [6:0] req_go_a, req_wr_a;
 	wire [N_RGO-1:0] req_go_leaf = {N_RGO{1'b0}};
 	wire [N_RWR-1:0] req_wr_leaf = {N_RWR{1'b0}};
 	wire [LINE_BYTES-1:0] cw0_en_w, cw1_en_w;
-	wire [7:0] en_bp2_leaf_a;
+	wire [8:0] en_bp2_leaf_a;
 
 	assign en_s_row_buf = {2{en_s_row_w}};
 	assign en_crb_buf = {2{en_cur_rb_w}};
@@ -1108,6 +1203,7 @@ module atg_rop_wb #(
 	for (gb = 0; gb < 8; gb = gb + 1) begin : g_bp2l_a
 		assign en_bp2_leaf_a[gb] = r_st_bp2_bp[gb / 2] && !r_bl_multi_bp[gb / 2] && (g_fsm_bp[gb / 2] == 2'd0);
 	end
+	assign en_bp2_leaf_a[8] = r_st_bp2_bp[3] && !r_bl_multi_bp[3] && (g_fsm_bp[3] == 2'd0);
 	for (gb = 0; gb < N_FW; gb = gb + 1) begin : g_fdfw
 		assign fill_done_fw[gb] = r_st_fill_fw[gb] && (!r_row_read_fw[gb] || (!req_valid_fw[gb % 4] && wait_rsp_fw[gb % 4] && rsp_valid));
 	end
@@ -1116,8 +1212,8 @@ module atg_rop_wb #(
 		assign fill_we1_leaf[gb] = fill_done_fw[gb / 8] &&  r_fill_fw1[gb];
 	end
 	for (gb = 0; gb < N_BE16; gb = gb + 1) begin : g_edclrl
-		assign ed0_clr_leaf[gb] = (fill_done_fw[N_FW - 1] && !r_fill_edclr[gb])          || (ed_clr_evw_flw && !r_edclr_r[gb]);
-		assign ed1_clr_leaf[gb] = (fill_done_fw[N_FW - 1] &&  r_fill_edclr[N_BE16 + gb]) || (ed_clr_evw_flw &&  r_edclr_r[N_BE16 + gb]);
+		assign ed0_clr_leaf[gb] = r_sa_ed || (fill_done_fw[N_FW - 1] && !r_fill_edclr[gb])          || (ed_clr_evw_flw && !r_edclr_r[gb]);
+		assign ed1_clr_leaf[gb] = r_sa_ed || (fill_done_fw[N_FW - 1] &&  r_fill_edclr[N_BE16 + gb]) || (ed_clr_evw_flw &&  r_edclr_r[N_BE16 + gb]);
 	end
 	for (gb = 0; gb < 71; gb = gb + 1) begin : g_ebll_a
 		assign ebl_leaf[gb] = r_st_blend_ebl[gb / 10] && !r_pmask_z_ebl[gb % 10];
@@ -1125,6 +1221,7 @@ module atg_rop_wb #(
 	for (gb = 0; gb < 49; gb = gb + 1) begin : g_eidl_a
 		assign eid_leaf[gb] = idle_eid_r[gb % 16] && s1_v_eid[gb / 16];
 	end
+	assign eid_leaf[49] = idle_eid_r[1] && s1_v_eid[3];
 	for (gb = 0; gb < N_LPE_A; gb = gb + 1) begin : g_lpel_a
 		assign lpe_leaf[gb] = pv9_lpe[gb / 10] || (r_st_bwait_lpe[gb % 10] && !bwait_d1_lpe[gb % 10]);
 	end
@@ -1212,6 +1309,8 @@ module atg_rop_wb #(
 			rt_wpix_b <= s1_rt_blend;
 			rt_wpix_s <= s1_rt_blend;
 		end
+		if (eid_leaf[49])
+			cur_layer <= (MAX_FB_LAYERS > 1) ? s1_layer : 12'd0;
 
 		r_q64_0 <= q64_0;
 		r_q64_1 <= q64_1;
@@ -1327,6 +1426,7 @@ module atg_rop_wb #(
 			cached_lm <= {p_ps[4], |p_ps[4:3], |p_ps[4:2], |p_ps[4:1]};
 			cached_xsh <= p_xsh;
 		end
+		if (en_bp2_leaf_a[8]) line_layer <= cur_layer;
 		if (en_bp2_leaf_a[1]) line_y[7:0]  <= xy[23:16];
 		if (en_bp2_leaf_a[2]) line_y[15:8] <= xy[31:24];
 		if (en_bp2_leaf_a[3]) cached_tag_x0 <= {tag_x0_r[LA_W-1:13], tag_x0_prep};
@@ -1408,43 +1508,43 @@ module atg_rop_wb #(
 	wire nxt_idle_other = (blend_fin_go && bl_done_idle) || (r_st_flush && !r_edirty_nz && r_fsm);
 	generate
 	for (gh = 0; gh < 9; gh = gh + 1) begin : g_ni
-		assign nxt_idle_m[gh] = idle_grp_r[14] ? (!idle_flush_go && !st0_miss) :
-			((r_st_row_ni[gh] && row_go_idle) || nxt_idle_other);
+		assign nxt_idle_m[gh] = r_sa_ni || (idle_grp_r[14] ? (!idle_flush_go && !st0_miss) :
+			((r_st_row_ni[gh] && row_go_idle) || nxt_idle_other));
 	end
 	endgenerate
 	wire nxt_idle = nxt_idle_m[0];
-	wire nxt_fill_fw = (r_st_look_rw[6] && !r_look_hit_rw[6] && !r_edirty_nz_rw[6]) ||
-	                   (r_st_evw && evw_done) || (r_st_fill_fw[N_FW-1] && !fill_done_fw[N_FW-1]);
-	wire nxt_rw1        = st0_miss;
-	wire nxt_rw2        = r_st_rw1;
-	wire nxt_rw3        = r_st_rw2;
-	wire nxt_rw4        = r_st_rw3;
-	wire nxt_rw5        = r_st_rw4;
-	wire nxt_rw6        = r_st_rw5;
-	wire nxt_row        = r_st_rw6 || r_st_rp2;
-	wire nxt_rp         = (r_st_row && row_go_prep) || (blend_fin_go && !bl_to_bp1 && bl_next_row) || (lf_st_wait && !lf_to_bp1);
-	wire nxt_rp2        = r_st_rp;
-	wire nxt_lp         = r_st_row && row_to_lp;
-	wire nxt_look       = r_st_lp;
-	wire nxt_evw        = (r_st_look && !r_look_hit && r_edirty_nz) || (r_st_evw && !evw_done);
-	wire nxt_fill       = (r_st_look && !r_look_hit && !r_edirty_nz) || (r_st_evw && evw_done) || (r_st_fill && !fill_done);
-	wire nxt_bp1        = (r_st_row && row_to_bp1) || (blend_fin_go && bl_to_bp1) || (lf_st_wait && lf_to_bp1);
-	wire nxt_bp2        = r_st_bp1;
-	wire nxt_blend      = r_st_bp2;
+	wire nxt_fill_fw = !r_sa_nxt[0] && ((r_st_look_rw[6] && !r_look_hit_rw[6] && !r_edirty_nz_rw[6]) ||
+	                   (r_st_evw && evw_done) || (r_st_fill_fw[N_FW-1] && !fill_done_fw[N_FW-1]));
+	wire nxt_rw1        = !r_sa_nxt[0] && st0_miss;
+	wire nxt_rw2        = !r_sa_nxt[0] && r_st_rw1;
+	wire nxt_rw3        = !r_sa_nxt[0] && r_st_rw2;
+	wire nxt_rw4        = !r_sa_nxt[0] && r_st_rw3;
+	wire nxt_rw5        = !r_sa_nxt[0] && r_st_rw4;
+	wire nxt_rw6        = !r_sa_nxt[0] && r_st_rw5;
+	wire nxt_row        = !r_sa_nxt[0] && (r_st_rw6 || r_st_rp2);
+	wire nxt_rp         = !r_sa_nxt[0] && ((r_st_row && row_go_prep) || (blend_fin_go && !bl_to_bp1 && bl_next_row) || (lf_st_wait && !lf_to_bp1));
+	wire nxt_rp2        = !r_sa_nxt[0] && r_st_rp;
+	wire nxt_lp         = !r_sa_nxt[0] && r_st_row && row_to_lp;
+	wire nxt_look       = !r_sa_nxt[0] && r_st_lp;
+	wire nxt_evw        = !r_sa_nxt[1] && ((r_st_look && !r_look_hit && r_edirty_nz) || (r_st_evw && !evw_done));
+	wire nxt_fill       = !r_sa_nxt[1] && ((r_st_look && !r_look_hit && !r_edirty_nz) || (r_st_evw && evw_done) || (r_st_fill && !fill_done));
+	wire nxt_bp1        = !r_sa_nxt[1] && ((r_st_row && row_to_bp1) || (blend_fin_go && bl_to_bp1) || (lf_st_wait && lf_to_bp1));
+	wire nxt_bp2        = !r_sa_nxt[1] && r_st_bp1;
+	wire nxt_blend      = !r_sa_nxt[1] && r_st_bp2;
 	(* keep = "true", dont_touch = "true" *) reg r_st_bwait_fsm, bwait_d1_fsm;
 	(* keep = "true", dont_touch = "true" *) reg [1:0] r_bl_path_fsm;
 	(* keep = "true", dont_touch = "true" *) reg r_st_bwait_lce, bwait_d1_lce;
 	(* keep = "true", dont_touch = "true" *) reg [1:0] r_bl_path_lce;
 	wire p_ready_fsm = (r_bl_path_fsm == 2'd2 && bwait_d1_fsm) || (r_bl_path_fsm == 2'd0 && b_rvalid) || f_done;
 	wire p_ready_lce = (r_bl_path_lce == 2'd2 && bwait_d1_lce) || (r_bl_path_lce == 2'd0 && b_rvalid) || f_done;
-	wire nxt_bwait      = (r_st_blend && !r_pmask_z) || (r_st_bwait_fsm && !p_ready_fsm);
-	wire nxt_bwait_cw   = (r_st_blend && !r_pmask_z) || (r_st_bwait     && !p_ready);
-	wire nxt_bcommit    = r_st_bwait_fsm && p_ready_fsm;
-	wire nxt_flush_prep = (idle_grp_r[12] && idle_flush_go) || (r_st_flush && !r_edirty_nz && !r_fsm) || (r_st_flw && evw_done);
-	wire nxt_flush      = r_st_flush_prep;
-	wire nxt_flw        = (r_st_flush && r_edirty_nz) || (r_st_flw && !evw_done);
+	wire nxt_bwait      = !r_sa_nxt[1] && ((r_st_blend && !r_pmask_z) || (r_st_bwait_fsm && !p_ready_fsm));
+	wire nxt_bwait_cw   = !r_sa_nxt[1] && ((r_st_blend && !r_pmask_z) || (r_st_bwait     && !p_ready));
+	wire nxt_bcommit    = !r_sa_nxt[1] && r_st_bwait_fsm && p_ready_fsm;
+	wire nxt_flush_prep = !r_sa_nxt[1] && ((idle_grp_r[12] && idle_flush_go) || (r_st_flush && !r_edirty_nz && !r_fsm) || (r_st_flw && evw_done));
+	wire nxt_flush      = !r_sa_nxt[1] && r_st_flush_prep;
+	wire nxt_flw        = !r_sa_nxt[1] && ((r_st_flush && r_edirty_nz) || (r_st_flw && !evw_done));
 
-	wire nxt_bw_or_bc = (r_st_blend && !r_pmask_z) || r_st_bwait;
+	wire nxt_bw_or_bc = !r_sa_nxt[1] && ((r_st_blend && !r_pmask_z) || r_st_bwait);
 	wire st_nf0_rest = ((nxt_rw3 | nxt_rw5 | nxt_row) | (nxt_evw | nxt_bp1 | nxt_blend | nxt_bcommit)) | (nxt_flw | nxt_flush_prep | nxt_rp2);
 	wire [4:0] st_next_full = {
 		(nxt_flush | nxt_flw) | (nxt_lp | nxt_flush_prep) | (nxt_rw6 | nxt_rp2),
@@ -1647,101 +1747,26 @@ module atg_rop_wb #(
 	(* keep = "true", dont_touch = "true" *) reg pipe_v7_a, pipe_v7_b;
 	(* keep = "true", dont_touch = "true" *) reg [8:0] pv8_g;
 	(* keep = "true", dont_touch = "true" *) reg pv9_he;
-	wire latch_commit_en_a = (pipe_v[10] && b_rvalid) || (r_st_bwait_lce && p_ready_lce);
+	wire latch_commit_en_a = !r_sa_lce && ((pipe_v[10] && b_rvalid) || (r_st_bwait_lce && p_ready_lce));
 	wire pipe_v_nz04_w = (pipe_v[4:0] != 5'd0);
 	wire pipe_v_nz59_w = (pipe_v[9:5] != 5'd0);
 	wire pipe_v_z_9_0_w = !pipe_v_nz04_w && !pipe_v_nz59_w && !pv9_he;
 	wire req_go_fw = req_wr_go_w || req_rd_go_w;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
-			fsm_b_valid <= 1'b0;
-			f_go <= 1'b0;
-			r <= 1'b0; r_fsm <= 1'b0; r_fill <= 1'b0; r_tag <= 1'b0;
-			r_req_ln <= 1'b0; r_dty_lo <= 1'b0; r_dty_hi <= 1'b0;
-			r_wpix_r <= 1'b0; r_crb_r <= 2'd0; r_req_ln_rep <= 4'd0;
-			r_fsm_rn <= {N_RN{1'b0}}; r_tag_cmp <= 3'd0;
-			r_dty_cd_r <= 8'd0; r_dty_be_r <= 8'd0;
-			r_edclr_r <= {(2*N_BE16){1'b0}}; r_fill_edclr <= {(2*N_BE16){1'b0}};
-			r_fill_fw0 <= {N_NIB{1'b0}}; r_fill_fw1 <= {N_NIB{1'b0}}; r_wdata_r <= {N_NIB{1'b0}};
-			r_look_hit_rw <= 7'd0; r_edirty_nz_rw <= 7'd0; r_fill_et <= 4'd0;
-			j <= 2'd0;
-			j_wpix <= 2'd0;
-			g <= 2'd0;
-			g_fsm <= 2'd0;
 			req_valid <= 1'b0; req_valid_fw <= 4'd0;
 			wait_rsp <= 1'b0;  wait_rsp_fw <= 4'd0;
-			ev[0] <= 1'b0;
-			ev[1] <= 1'b0;
-			erd[0] <= 1'b0;
-			erd[1] <= 1'b0;
-			line_match_valid <= 1'b0;
-			stream_cfg_ok <= 1'b0;
-			r_line_stream_ok <= 1'b0;
-			line_stream_ok_drep <= {N_DREP{1'b0}};
-			off[0] <= {LINE_SHIFT{1'b0}};
-			off[1] <= {LINE_SHIFT{1'b0}};
-			off_p1[0] <= {LINE_SHIFT{1'b0}};
-			off_p1[1] <= {LINE_SHIFT{1'b0}};
-			cached_row_base0 <= 32'd0;
-			cached_row_base1 <= 32'd0;
-			cached_multi <= 1'b0;
-			cached_np <= 2'd0;
-			cached_path <= 2'd0;
-			cached_read <= 1'b0;
-			idle <= 5'd0;
-			pipe_v <= 11'd0;
-			pipe_v7_a <= 1'b0; pipe_v7_b <= 1'b0;
-			pv8_g <= 9'd0;
-			pv9_he <= 1'b0;
-			pv9_pre_r <= {(5*N_BGRP){1'b0}};
-			pv9_u8_r <= 12'd0;
-			pv9_lpe <= {N_LPE_P{1'b0}};
-			pv10_cw <= {N_CW_P{1'b0}};
-			pipe_v0_drep <= {N_DREP{1'b0}};
-			r_pipe_nz_0 <= 1'b0;
-			r_pipe_v_04_nz <= 1'b0;
-			r_pipe_hi_empty <= 1'b1;
-			pipe_hi_empty_drep <= {N_DREP{1'b1}};
-			r_idle_is16 <= 1'b0;
-			pipe_v0_bdst <= 8'd0;
-			pipe_v0_bdst_a <= 16'd0;
-			pipe_nz_1_r <= 1'b0;
-			commit_v <= 1'b0;
-			commit_v_rep <= {N_CREP{1'b0}};
-			commit_v_rep_a <= {(2*N_BE16){1'b0}};
-			commit_is_stream <= 1'b0;
-			commit_id <= 4'd0;
-			commit_wr0_en <= {LINE_BYTES{1'b0}};
-			commit_wr1_en <= {LINE_BYTES{1'b0}};
-			bwait_d1 <= 1'b0; bwait_d1_fsm <= 1'b0; bwait_d1_lce <= 1'b0; bwait_d1_lpe <= 10'd0;
-			r_look_hit <= 1'b0;
-			r_edirty_nz <= 1'b0;
-			r_wdata_ce_r <= {N_NIB{1'b0}};
-			r_pmask <= 4'd0;
-			r_pmask_z <= 1'b0;
-			s1_sh <= 1'b0; s1_sh_drep <= {N_DREP{1'b0}};
-			s1_sh0 <= 1'b0; s1_sh1 <= 1'b0;
-			s1_sh0_drep <= {N_DREP{1'b0}}; s1_sh1_drep <= {N_DREP{1'b0}};
-			release_valid <= 1'b0;
-			release_id <= 4'd0;
-			release_oh <= 16'd0;
+		end else if (r_sa_req) begin
+			if (req_valid && req_ready) begin
+				req_valid <= 1'b0;
+				wait_rsp <= 1'b1;
+				req_valid_fw <= 4'd0;
+				wait_rsp_fw <= 4'hF;
+			end else if (rsp_valid) begin
+				wait_rsp <= 1'b0;
+				wait_rsp_fw <= 4'd0;
+			end
 		end else begin
-			if (!idle_grp_r[12] || s1_ce_leaf[42]) begin
-				s1_sh <= s1_sh_nxt;
-				s1_sh0 <= s1_sh0_nxt;
-				s1_sh1 <= s1_sh1_nxt;
-			end
-			for (i_dr = 0; i_dr < N_DREP; i_dr = i_dr + 1) begin
-				if (!idle_grp_r[12] || di_ready_rep[96 + i_dr]) begin
-					s1_sh_drep[i_dr] <= s1_sh_nxt;
-					s1_sh0_drep[i_dr] <= s1_sh0_nxt;
-					s1_sh1_drep[i_dr] <= s1_sh1_nxt;
-				end
-			end
-			fsm_b_valid <= r_st_blend && !r_pmask_z && (r_bl_path == 2'd0);
-			f_go        <= r_st_blend && !r_pmask_z && (r_bl_path == 2'd1);
-			for (l = 0; l < N_NIB; l = l + 1)
-				r_wdata_ce_r[l] <= r_st_lp_wd[l / ((N_NIB + 7) / 8)] || r_st_fp_wd[l / ((N_NIB + 7) / 8)];
 			if (req_valid && req_ready) begin
 				req_valid <= 1'b0;
 				wait_rsp <= 1'b1;
@@ -1760,8 +1785,202 @@ module atg_rop_wb #(
 				wait_rsp <= 1'b0;
 				wait_rsp_fw <= 4'd0;
 			end
+		end
+	end
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			pipe_v <= 11'd0;
+		end else if (r_sa_p0) begin
+			pipe_v <= 11'd0;
+		end else begin
+			pipe_v[0] <= do_stream;
+			for (ps_i = 1; ps_i <= 10; ps_i = ps_i + 1)
+				pipe_v[ps_i] <= (ps_i == 9) ? pv8_g[7] : pipe_v[ps_i - 1];
+		end
+	end
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			pipe_v7_a <= 1'b0; pipe_v7_b <= 1'b0;
+			pv8_g <= 9'd0;
+		end else if (r_sa_p1) begin
+			pipe_v7_a <= 1'b0; pipe_v7_b <= 1'b0;
+			pv8_g <= 9'd0;
+		end else begin
+			pipe_v7_a <= pipe_v[6];
+			pipe_v7_b <= pipe_v[6];
+			pv8_g[4:0] <= {5{pipe_v7_a}};
+			pv8_g[8:5] <= {4{pipe_v7_b}};
+		end
+	end
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			fsm_b_valid <= 1'b0;
+			f_go <= 1'b0;
+			ev[0] <= 1'b0;
+			ev[1] <= 1'b0;
+			erd[0] <= 1'b0;
+			erd[1] <= 1'b0;
+			line_match_valid <= 1'b0;
+			stream_cfg_ok <= 1'b0;
+			r_line_stream_ok <= 1'b0;
+			idle <= 5'd0;
+			r_idle_is16 <= 1'b0;
+			commit_v <= 1'b0;
+		end else if (r_sa_b2a) begin
+			fsm_b_valid <= 1'b0;
+			f_go <= 1'b0;
+			ev[0] <= 1'b0;
+			ev[1] <= 1'b0;
+			erd[0] <= 1'b0;
+			erd[1] <= 1'b0;
+			line_match_valid <= 1'b0;
+			stream_cfg_ok <= 1'b0;
+			r_line_stream_ok <= 1'b0;
+			idle <= 5'd0;
+			r_idle_is16 <= 1'b0;
+			commit_v <= 1'b0;
+		end else begin
+			fsm_b_valid <= r_st_blend && !r_pmask_z && (r_bl_path == 2'd0);
+			f_go        <= r_st_blend && !r_pmask_z && (r_bl_path == 2'd1);
+			commit_v    <= latch_commit_en_a;
+			if (st_we || r_st_rw1 || r_st_evw || r_st_flush_prep) begin
+				line_match_valid <= 1'b0;
+				stream_cfg_ok <= 1'b0;
+				r_line_stream_ok <= 1'b0;
+			end else if (r_st_bp2 && !r_bl_multi && g_fsm == 2'd0) begin
+				line_match_valid <= 1'b1;
+				stream_cfg_ok <= bp2_stream_ok;
+				r_line_stream_ok <= bp2_stream_ok;
+			end
+			if ((idle_grp_r[12] && s1_or_di_v) || (r_st_flush && !r_edirty_nz && r_fsm)) begin
+				idle <= 5'd0;
+				r_idle_is16 <= 1'b0;
+			end else if (idle_grp_r[12] && !pipe_busy && (idle != 5'd16)) begin
+				idle <= idle1;
+				r_idle_is16 <= (idle == 5'd15);
+			end
+			if (r_st_fill && fill_done) begin
+				ev[r_fill] <= 1'b1;
+				erd[r_fill] <= r_row_read;
+			end else if (r_st_flush && !r_edirty_nz) begin
+				ev[r_fill] <= 1'b0;
+			end
+		end
+	end
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			line_stream_ok_drep <= {N_DREP{1'b0}};
+			bwait_d1 <= 1'b0; bwait_d1_fsm <= 1'b0; bwait_d1_lce <= 1'b0;
 			release_valid <= 1'b0;
+		end else if (r_sa_b2b) begin
+			line_stream_ok_drep <= {N_DREP{1'b0}};
+			bwait_d1 <= 1'b0; bwait_d1_fsm <= 1'b0; bwait_d1_lce <= 1'b0;
+			release_valid <= 1'b0;
+		end else begin
+			release_valid <= commit_v && commit_is_stream;
+			if (st_we || r_st_rw1 || r_st_evw || r_st_flush_prep)
+				line_stream_ok_drep <= {N_DREP{1'b0}};
+			else if (r_st_bp2 && !r_bl_multi && g_fsm == 2'd0)
+				line_stream_ok_drep <= {N_DREP{bp2_stream_ok}};
+			if (r_st_blend && !r_pmask_z) begin
+				bwait_d1 <= 1'b0; bwait_d1_fsm <= 1'b0; bwait_d1_lce <= 1'b0;
+			end else if (r_st_bwait) begin
+				bwait_d1 <= 1'b1; bwait_d1_fsm <= 1'b1; bwait_d1_lce <= 1'b1;
+			end
+		end
+	end
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
+			bwait_d1_lpe <= 10'd0;
+		else if (r_sa_b2c)
+			bwait_d1_lpe <= 10'd0;
+		else if (r_st_blend && !r_pmask_z)
+			bwait_d1_lpe <= 10'd0;
+		else if (r_st_bwait)
+			bwait_d1_lpe <= 10'h3FF;
+	end
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
 			release_oh <= 16'd0;
+		else if (r_sa_rel)
+			release_oh <= 16'd0;
+		else if (commit_v && commit_is_stream)
+			release_oh <= {
+				(commit_id == 4'd15), (commit_id == 4'd14), (commit_id == 4'd13), (commit_id == 4'd12),
+				(commit_id == 4'd11), (commit_id == 4'd10), (commit_id == 4'd9),  (commit_id == 4'd8),
+				(commit_id == 4'd7),  (commit_id == 4'd6),  (commit_id == 4'd5),  (commit_id == 4'd4),
+				(commit_id == 4'd3),  (commit_id == 4'd2),  (commit_id == 4'd1),  (commit_id == 4'd0)
+			};
+		else
+			release_oh <= 16'd0;
+	end
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			r <= 1'b0; r_fsm <= 1'b0; r_fill <= 1'b0; r_tag <= 1'b0;
+			r_req_ln <= 1'b0; r_dty_lo <= 1'b0; r_dty_hi <= 1'b0;
+			r_wpix_r <= 1'b0; r_crb_r <= 2'd0; r_req_ln_rep <= 4'd0;
+			r_fsm_rn <= {N_RN{1'b0}}; r_tag_cmp <= 3'd0;
+			r_dty_cd_r <= 8'd0; r_dty_be_r <= 8'd0;
+			r_edclr_r <= {(2*N_BE16){1'b0}}; r_fill_edclr <= {(2*N_BE16){1'b0}};
+			r_fill_fw0 <= {N_NIB{1'b0}}; r_fill_fw1 <= {N_NIB{1'b0}}; r_wdata_r <= {N_NIB{1'b0}};
+			r_look_hit_rw <= 7'd0; r_edirty_nz_rw <= 7'd0; r_fill_et <= 4'd0;
+			j <= 2'd0;
+			j_wpix <= 2'd0;
+			g <= 2'd0;
+			g_fsm <= 2'd0;
+			off[0] <= {LINE_SHIFT{1'b0}};
+			off[1] <= {LINE_SHIFT{1'b0}};
+			off_p1[0] <= {LINE_SHIFT{1'b0}};
+			off_p1[1] <= {LINE_SHIFT{1'b0}};
+			cached_row_base0 <= 32'd0;
+			cached_row_base1 <= 32'd0;
+			cached_multi <= 1'b0;
+			cached_np <= 2'd0;
+			cached_path <= 2'd0;
+			cached_read <= 1'b0;
+			pv9_he <= 1'b0;
+			pv9_pre_r <= {(5*N_BGRP){1'b0}};
+			pv9_u8_r <= 12'd0;
+			pv9_lpe <= {N_LPE_P{1'b0}};
+			pv10_cw <= {N_CW_P{1'b0}};
+			pipe_v0_drep <= {N_DREP{1'b0}};
+			r_pipe_nz_0 <= 1'b0;
+			r_pipe_v_04_nz <= 1'b0;
+			r_pipe_hi_empty <= 1'b1;
+			pipe_hi_empty_drep <= {N_DREP{1'b1}};
+			pipe_v0_bdst <= 8'd0;
+			pipe_v0_bdst_a <= 16'd0;
+			pipe_nz_1_r <= 1'b0;
+			commit_v_rep <= {N_CREP{1'b0}};
+			commit_v_rep_a <= {(2*N_BE16){1'b0}};
+			commit_is_stream <= 1'b0;
+			commit_id <= 4'd0;
+			commit_wr0_en <= {LINE_BYTES{1'b0}};
+			commit_wr1_en <= {LINE_BYTES{1'b0}};
+			r_look_hit <= 1'b0;
+			r_edirty_nz <= 1'b0;
+			r_wdata_ce_r <= {N_NIB{1'b0}};
+			r_pmask <= 4'd0;
+			r_pmask_z <= 1'b0;
+			s1_sh <= 1'b0; s1_sh_drep <= {N_DREP{1'b0}};
+			s1_sh0 <= 1'b0; s1_sh1 <= 1'b0;
+			s1_sh0_drep <= {N_DREP{1'b0}}; s1_sh1_drep <= {N_DREP{1'b0}};
+			release_id <= 4'd0;
+		end else begin
+			if (!idle_grp_r[12] || s1_ce_leaf[42]) begin
+				s1_sh <= s1_sh_nxt;
+				s1_sh0 <= s1_sh0_nxt;
+				s1_sh1 <= s1_sh1_nxt;
+			end
+			for (i_dr = 0; i_dr < N_DREP; i_dr = i_dr + 1) begin
+				if (!idle_grp_r[12] || di_ready_rep[96 + i_dr]) begin
+					s1_sh_drep[i_dr] <= s1_sh_nxt;
+					s1_sh0_drep[i_dr] <= s1_sh0_nxt;
+					s1_sh1_drep[i_dr] <= s1_sh1_nxt;
+				end
+			end
+			for (l = 0; l < N_NIB; l = l + 1)
+				r_wdata_ce_r[l] <= r_st_lp_wd[l / ((N_NIB + 7) / 8)] || r_st_fp_wd[l / ((N_NIB + 7) / 8)];
 
 			/* Advance 11-stage streaming shift register */
 			pipe_nz_1_r <= pipe_v_nz59_w || latch_commit_en_a;
@@ -1773,13 +1992,6 @@ module atg_rop_wb #(
 			pipe_v0_bdst <= {8{do_stream}};
 			pipe_v0_bdst_a[5:0]   <= {6{do_stream_b}};
 			pipe_v0_bdst_a[15:6]  <= {10{do_stream_c}};
-			pipe_v[0] <= do_stream;
-			for (ps_i = 1; ps_i <= 10; ps_i = ps_i + 1)
-				pipe_v[ps_i] <= (ps_i == 9) ? pv8_g[7] : pipe_v[ps_i - 1];
-			pipe_v7_a <= pipe_v[6];
-			pipe_v7_b <= pipe_v[6];
-			pv8_g[4:0] <= {5{pipe_v7_a}};
-			pv8_g[8:5] <= {4{pipe_v7_b}};
 			pv9_he <= pv8_g[7];
 			for (ps_i = 0; ps_i < 5 * N_BGRP; ps_i = ps_i + 1)
 				pv9_pre_r[ps_i] <= pv8_g[ps_i / 12];
@@ -1788,22 +2000,13 @@ module atg_rop_wb #(
 			pv9_lpe  <= {N_LPE_P{pv8_g[7]}};
 			pv10_cw  <= {N_CW_P{pipe_v[9]}};
 
-			commit_v <= latch_commit_en_a;
 			commit_v_rep_a <= {(2*N_BE16){latch_commit_en_a}};
 			if (latch_commit_en_a) begin
 				commit_is_stream <= pipe_v[10] && b_rvalid;
 				commit_id <= pipe_id[10];
 			end
-			if (commit_v && commit_is_stream) begin
-				release_valid <= 1'b1;
+			if (commit_v && commit_is_stream)
 				release_id <= commit_id;
-				release_oh <= {
-					(commit_id == 4'd15), (commit_id == 4'd14), (commit_id == 4'd13), (commit_id == 4'd12),
-					(commit_id == 4'd11), (commit_id == 4'd10), (commit_id == 4'd9),  (commit_id == 4'd8),
-					(commit_id == 4'd7),  (commit_id == 4'd6),  (commit_id == 4'd5),  (commit_id == 4'd4),
-					(commit_id == 4'd3),  (commit_id == 4'd2),  (commit_id == 4'd1),  (commit_id == 4'd0)
-				};
-			end
 
 			r <= r_nxt_g[0]; r_fsm <= r_nxt_g[0]; r_fill <= r_nxt_g[0]; r_tag <= r_nxt_g[0];
 			r_req_ln <= r_nxt_g[0]; r_dty_lo <= r_nxt_g[0]; r_dty_hi <= r_nxt_g[0];
@@ -1823,33 +2026,6 @@ module atg_rop_wb #(
 			g <= g_nxt;
 			g_fsm <= g_nxt;
 
-			if (st_we || r_st_rw1 || r_st_evw || r_st_flush_prep) begin
-				line_match_valid <= 1'b0;
-				stream_cfg_ok <= 1'b0;
-				r_line_stream_ok <= 1'b0;
-				line_stream_ok_drep <= {N_DREP{1'b0}};
-			end else if (r_st_bp2 && !r_bl_multi && g_fsm == 2'd0) begin
-				line_match_valid <= 1'b1;
-				stream_cfg_ok <= bp2_stream_ok;
-				r_line_stream_ok <= bp2_stream_ok;
-				line_stream_ok_drep <= {N_DREP{bp2_stream_ok}};
-			end
-
-			if ((idle_grp_r[12] && s1_or_di_v) || (r_st_flush && !r_edirty_nz && r_fsm)) begin
-				idle <= 5'd0;
-				r_idle_is16 <= 1'b0;
-			end else if (idle_grp_r[12] && !pipe_busy && (idle != 5'd16)) begin
-				idle <= idle1;
-				r_idle_is16 <= (idle == 5'd15);
-			end
-
-			if (r_st_fill && fill_done) begin
-				ev[r_fill] <= 1'b1;
-				erd[r_fill] <= r_row_read;
-			end else if (r_st_flush && !r_edirty_nz) begin
-				ev[r_fill] <= 1'b0;
-			end
-
 			if (r_st_lp) begin
 				off[r] <= addr[LINE_SHIFT-1:0];
 				off_p1[r] <= off_p1_comb;
@@ -1866,11 +2042,6 @@ module atg_rop_wb #(
 			if (r_st_bp2_pz) begin
 				r_pmask <= p_mask;
 				r_pmask_z <= (p_mask == 4'd0);
-			end
-			if (r_st_blend && !r_pmask_z) begin
-				bwait_d1 <= 1'b0; bwait_d1_fsm <= 1'b0; bwait_d1_lce <= 1'b0; bwait_d1_lpe <= 10'd0;
-			end else if (r_st_bwait) begin
-				bwait_d1 <= 1'b1; bwait_d1_fsm <= 1'b1; bwait_d1_lce <= 1'b1; bwait_d1_lpe <= 10'h3FF;
 			end
 		end
 	end

@@ -43,10 +43,12 @@ module atg_tu_filter #(
 `endif
 	/* Nearest, one pass only (no bilinear, no mip or 3D linear passes):
 	 * the sums are texel 0's bytes (atg_tu_fsum's and atg_tu_fpre's NEAREST). */
-	parameter NEAREST_ONLY = 0
+	parameter NEAREST_ONLY = 0,
+	parameter ENABLE_SAMPLER_MINMAX = 0
 ) (
 input wire clk,
 input wire rst_n,
+	input wire sess_abort,
 	/* From atg_tu_cache */
 input wire tc_valid,
 output wire tc_ready,
@@ -55,6 +57,7 @@ input wire [127:0] tc_wts,
 input wire [15:0] tc_tag,
 input wire [3:0] tc_mask,
 input wire [49:0] tc_ctl,
+	input wire [1:0] tc_red_mode,
 input wire [127:0] tc_value,
 input wire tc_last,
 output wire idle,
@@ -101,6 +104,7 @@ wire rst_inv = !rst_n;
 	reg [127:0] wts;
 	reg [3:0] mask;
 	reg [49:0] ctl;
+	reg [1:0]  red_mode_q;
 	reg [127:0] val;
 	reg [15:0] tag;
 	reg last;
@@ -136,6 +140,12 @@ assign idle = st == IDLE && !mid && nq == 3'd0;
 			nq <= 3'd0;
 			rdy <= 1'b1;
 			rdy_s <= {53{1'b1}};
+		end else if (sess_abort) begin
+			st <= IDLE;
+			mid <= 1'b0;
+			nq <= 3'd0;
+			rdy <= 1'b0;
+			rdy_s <= 53'd0;
 		end else begin
 			nq <= nq_n;
 			rdy <= rdy_d;
@@ -151,6 +161,8 @@ assign idle = st == IDLE && !mid && nq == 3'd0;
 
 	always @(posedge clk or posedge rst_inv) begin
 		if (rst_inv)
+			k <= 2'd0;
+		else if (sess_abort)
 			k <= 2'd0;
 		else if (take)
 			k <= 2'd0;
@@ -178,6 +190,7 @@ assign idle = st == IDLE && !mid && nq == 3'd0;
 			ctl[47:32] <= tc_ctl[47:32];
 		if (rdy_s[51]) begin
 			ctl[49:48] <= tc_ctl[49:48];
+			red_mode_q <= (ENABLE_SAMPLER_MINMAX != 0) ? tc_red_mode : 2'd0;
 			mask <= tc_mask;
 			last <= tc_last;
 		end
@@ -256,6 +269,9 @@ wire [DW-1:0] d1 = {lt1, r565_1, vw1, ctl1, mk1, fin1, last1, k1, tag1};
 		if (rst_inv) begin
 			v1 <= 1'b0;
 			vd <= 19'd0;
+		end else if (sess_abort) begin
+			v1 <= 1'b0;
+			vd <= 19'd0;
 		end else begin
 			v1 <= issue;
 			vd <= {vd[19:2], v1};
@@ -310,6 +326,8 @@ reg [3:0] ok5;
 
 	/* ---- P5 → P13: the sums (atg_tu_fsum a channel), written in P13 ---- */
 wire [39:0] rr [0:3];
+	wire [39:0] rr_acc [0:3];
+	wire [39:0] rr_rnd [0:3];
 	/* lane k's sums, read in P12 (the lane's previous pass wrote them 4 or
 	 * more cycles before) */
 reg [159:0] al;
@@ -319,16 +337,67 @@ reg [159:0] al;
 reg [39:0] rr14 [0:3];
 	genvar gc;
 	generate
+	if (ENABLE_SAMPLER_MINMAX != 0) begin : g_mm_pipe
+		reg [1:0] rm_p [1:13];
+		integer rm_i;
+	always @(posedge clk) begin
+			rm_p[1] <= red_mode_q;
+			for (rm_i = 2; rm_i <= 13; rm_i = rm_i + 1)
+				rm_p[rm_i] <= rm_p[rm_i - 1];
+		end
+		for (gc = 0; gc < 4; gc = gc + 1) begin : g_mm_ch
+			wire [3:0] mm_act = (NEAREST_ONLY != 0) ? 4'b0001 : {
+				(w5[67:51] != 17'd0) && (wp5 != 17'd0),
+				(w5[50:34] != 17'd0) && (wp5 != 17'd0),
+				(w5[33:17] != 17'd0) && (wp5 != 17'd0),
+				(w5[16:0]  != 17'd0) && (wp5 != 17'd0)
+			};
+			wire mm_is_min5 = (rm_p[5] == 2'd1);
+			wire [7:0] mb0 = mm_act[0] ? by5[gc*32 + 0  +: 8] : (mm_is_min5 ? 8'hFF : 8'h00);
+			wire [7:0] mb1 = mm_act[1] ? by5[gc*32 + 8  +: 8] : (mm_is_min5 ? 8'hFF : 8'h00);
+			wire [7:0] mb2 = mm_act[2] ? by5[gc*32 + 16 +: 8] : (mm_is_min5 ? 8'hFF : 8'h00);
+			wire [7:0] mb3 = mm_act[3] ? by5[gc*32 + 24 +: 8] : (mm_is_min5 ? 8'hFF : 8'h00);
+			wire [7:0] m01 = mm_is_min5 ? ((mb0 < mb1) ? mb0 : mb1) : ((mb0 > mb1) ? mb0 : mb1);
+			wire [7:0] m23 = mm_is_min5 ? ((mb2 < mb3) ? mb2 : mb3) : ((mb2 > mb3) ? mb2 : mb3);
+			wire [7:0] m03 = mm_is_min5 ? ((m01 < m23) ? m01 : m23) : ((m01 > m23) ? m01 : m23);
+			wire       ma5 = |mm_act;
+			reg [8:0] mm_d [6:13];
+			integer mi;
+	always @(posedge clk) begin
+				mm_d[6] <= {ma5, m03};
+				for (mi = 7; mi <= 13; mi = mi + 1)
+					mm_d[mi] <= mm_d[mi - 1];
+	end
+			wire       p_any13   = mm_d[13][8];
+			wire [7:0] p_val13   = mm_d[13][7:0];
+			wire       prev_any  = ctl13[5] && al[gc*40];
+			wire [7:0] prev_val  = al[gc*40 + 32 +: 8];
+			wire       is_min13  = (rm_p[13] == 2'd1);
+			wire [7:0] comb_val  = (p_any13 && prev_any) ?
+				(is_min13 ? ((p_val13 < prev_val) ? p_val13 : prev_val) :
+				            ((p_val13 > prev_val) ? p_val13 : prev_val)) :
+				p_any13 ? p_val13 : prev_val;
+			wire       comb_any  = p_any13 || prev_any;
+			wire       use_mm13  = (rm_p[13] == 2'd1) || (rm_p[13] == 2'd2);
+			assign rr_acc[gc] = use_mm13 ? {comb_val, 31'd0, comb_any} : rr[gc];
+			assign rr_rnd[gc] = use_mm13 ? {comb_any ? comb_val : 8'd0, 32'd0} : rr[gc];
+	end
+	end else begin : g_no_mm_pipe
+		for (gc = 0; gc < 4; gc = gc + 1) begin : g_no_mm_ch
+			assign rr_acc[gc] = rr[gc];
+			assign rr_rnd[gc] = rr[gc];
+		end
+	end
 	for (gc = 0; gc < 4; gc = gc + 1) begin : g_acc
 		atg_tu_fsum #(.NEAREST(NEAREST_ONLY)) sum (
 			.clk(clk), .rst_n(rst_n), .i_by(by5[gc*32 +: 32]), .i_w(w5), .i_wp(wp5), .i_al(al[gc*40 +: 40]), .i_by_hi(by5[gc*32 +: 32]),
 			.i_acc({4{ctl13[5]}}), .o_rr(rr[gc])
 		);
 		always @(posedge clk)
-			rr14[gc] <= rr[gc];
+			rr14[gc] <= rr_rnd[gc];
 	end
 	endgenerate
-wire [159:0] rr_all = {rr[3], rr[2], rr[1], rr[0]};
+	wire [159:0] rr_all = {rr_acc[3], rr_acc[2], rr_acc[1], rr_acc[0]};
 	wire [3:0] acc_lwe12 = {
 		v12 && (k12 == 2'd3),
 		v12 && (k12 == 2'd2),
@@ -338,6 +407,11 @@ wire [159:0] rr_all = {rr[3], rr[2], rr[1], rr[0]};
 	reg [9:0] acc_we0_r, acc_we1_r, acc_we2_r, acc_we3_r;
 	always @(posedge clk or posedge rst_inv) begin
 		if (rst_inv) begin
+			acc_we0_r <= 10'd0;
+			acc_we1_r <= 10'd0;
+			acc_we2_r <= 10'd0;
+			acc_we3_r <= 10'd0;
+		end else if (sess_abort) begin
 			acc_we0_r <= 10'd0;
 			acc_we1_r <= 10'd0;
 			acc_we2_r <= 10'd0;
@@ -460,6 +534,12 @@ reg outq_vld19;
 			asmb_we0_r <= 8'd0;
 			asmb_we1_r <= 8'd0;
 			asmb_we2_r <= 8'd0;
+		end else if (sess_abort) begin
+			v19 <= 1'b0;
+			outq_vld19 <= 1'b0;
+			asmb_we0_r <= 8'd0;
+			asmb_we1_r <= 8'd0;
+			asmb_we2_r <= 8'd0;
 		end else begin
 			v19 <= vd[20];
 			outq_vld19 <= vd[20] && fin20_d && (k20_d == 2'd3);
@@ -489,7 +569,7 @@ wire f_in_ready;
 wire [2:0] f_count;
 
 	atg_tu_outq #(.W(529)) outq (
-		.clk(clk), .rst_n(rst_n), .in_valid(outq_vld19),
+		.clk(clk), .rst_n(rst_n), .flush(sess_abort), .in_valid(outq_vld19),
 		.in_ready(f_in_ready), .in_data({last19, tag19, res19, asmb}), .out_valid(tr_valid),
 		.out_ready(tr_ready), .out_data(fo), .count(f_count)
 	);

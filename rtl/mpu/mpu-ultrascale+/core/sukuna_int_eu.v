@@ -4,10 +4,10 @@
 // ============================================================================
 // Features:
 //   - Resource sharing:
-//     * Single sk_addsub for ADD, SUB, SLT, SLTU, Branch Compares
-//     * Single sk_shift for SLL, SRL, SRA (both 64-bit and 32-bit Word shifts)
-//     * Single sk_mul (parameterizable LAT) for all MUL instructions
-//     * Single sk_div for DIV, REM
+//     * Single am_addsub for ADD, SUB, SLT, SLTU, Branch Compares
+//     * Single am_shift for SLL, SRL, SRA (both 64-bit and 32-bit Word shifts)
+//     * Single am_mul (parameterizable LAT) for all MUL instructions
+//     * Single am_div_signed for DIV, REM
 //   - 32-bit Word operations (RV64I OP-32/OP-IMM-32): 64-bit sign-extension
 //   - Multi-cycle busy generation for Hazard Unit backpressure (stall_o)
 // ============================================================================
@@ -58,18 +58,15 @@ module sukuna_int_eu #(
   wire [XLEN-1:0] addsub_res;
   wire            addsub_cb;
 
-  sk_addsub #(
-    .WIDTH   (XLEN),
-    .PIPELINE(0),
-    .IMPL    ("CARRY")
+  am_addsub #(
+    .W      (XLEN),
+    .USE_DSP(0)
   ) u_shared_addsub (
-    .clk_i         (clk_i),
-    .rst_ni        (rst_ni),
-    .sub_i         (is_sub),
-    .a_i           (src1_i),
-    .b_i           (src2_i),
-    .result_o      (addsub_res),
-    .carry_borrow_o(addsub_cb)
+    .a  (src1_i),
+    .b  (src2_i),
+    .sub(is_sub),
+    .s  (addsub_res),
+    .co (addsub_cb)
   );
 
   // Signed & unsigned comparison evaluation
@@ -85,8 +82,8 @@ module sukuna_int_eu #(
   // --------------------------------------------------------------------------
   // 2. Unified Shared Barrel Shifter (SLL, SRL, SRA)
   // --------------------------------------------------------------------------
-  wire [1:0] shift_mode = (alu_op_i == `ALU_SLL) ? 2'b00 :
-                          (alu_op_i == `ALU_SRL) ? 2'b01 : 2'b10;
+  wire shift_left  = (alu_op_i == `ALU_SLL);
+  wire shift_arith = (alu_op_i == `ALU_SRA);
 
   wire [5:0] effective_shamt = is_word_i ? {1'b0, src2_i[4:0]} : src2_i[5:0];
   wire [XLEN-1:0] shift_operand = is_word_i ?
@@ -94,21 +91,21 @@ module sukuna_int_eu #(
                                                             {32'd0, src1_i[31:0]}) : src1_i;
   wire [XLEN-1:0] shift_res;
 
-  sk_shift #(
-    .WIDTH     (XLEN),
-    .SHIFT_BITS(6),
-    .PIPELINE  (0)
+  am_shift #(
+    .W      (XLEN),
+    .SW     (6),
+    .DIR    (0),
+    .USE_DSP(0)
   ) u_shared_shifter (
-    .clk_i   (clk_i),
-    .rst_ni  (rst_ni),
-    .op_i    (shift_mode),
-    .data_i  (shift_operand),
-    .shamt_i (effective_shamt),
-    .result_o(shift_res)
+    .a    (shift_operand),
+    .amt  (effective_shamt),
+    .left (shift_left),
+    .arith(shift_arith),
+    .y    (shift_res)
   );
 
   // --------------------------------------------------------------------------
-  // 3. Unified Shared Multiplier (sk_mul, Parameterizable LAT, DSP Target)
+  // 3. Unified Shared Multiplier (am_mul, Parameterizable LAT, DSP Target)
   // --------------------------------------------------------------------------
   wire is_mul_any = (alu_op_i == `ALU_MUL) ||
                     (alu_op_i == `ALU_MULH) ||
@@ -124,12 +121,11 @@ module sukuna_int_eu #(
   wire [64:0] mul_b = mul_b_signed ? (is_word_i ? {{33{src2_i[31]}}, src2_i[31:0]} : {src2_i[XLEN-1], src2_i})
                                    : (is_word_i ? {{33{1'b0}}, src2_i[31:0]} : {1'b0, src2_i});
 
-  sk_mul #(
+  am_mul #(
     .AW    (65),
     .BW    (65),
     .SIGNED(1),
-    .LAT   (MUL_LAT),
-    .IMPL  ("DSP")
+    .LAT   (MUL_LAT)
   ) u_shared_mul (
     .clk(clk_i),
     .en (!stall_i),
@@ -181,7 +177,7 @@ module sukuna_int_eu #(
   wire is_div_op     = (alu_op_i == `ALU_DIV)  || (alu_op_i == `ALU_REM) ||
                        (alu_op_i == `ALU_DIVU) || (alu_op_i == `ALU_REMU);
   wire div_start = accept_new && is_div_op && !stall_i;
-  wire div_ready;
+  wire div_busy;
   wire div_done;
   wire [XLEN-1:0] div_quotient;
   wire [XLEN-1:0] div_remainder;
@@ -192,22 +188,21 @@ module sukuna_int_eu #(
   wire [XLEN-1:0] div_src1 = is_word_i ? (is_div_signed ? {{32{src1_i[31]}}, src1_i[31:0]} : {{32{1'b0}}, src1_i[31:0]}) : src1_i;
   wire [XLEN-1:0] div_src2 = is_word_i ? (is_div_signed ? {{32{src2_i[31]}}, src2_i[31:0]} : {{32{1'b0}}, src2_i[31:0]}) : src2_i;
 
-  sk_div #(
-    .WIDTH(XLEN),
-    .IMPL ("CARRY")
+  am_div_signed #(
+    .W(XLEN)
   ) u_shared_div (
-    .clk_i        (clk_i),
-    .rst_ni       (rst_ni),
-    .flush_i      (flush_i),
-    .start_i      (div_start),
-    .signed_mode_i(is_div_signed),
-    .dividend_i   (div_src1),
-    .divisor_i    (div_src2),
-    .ready_o      (div_ready),
-    .done_o       (div_done),
-    .quotient_o   (div_quotient),
-    .remainder_o  (div_remainder),
-    .div_by_zero_o()
+    .clk        (clk_i),
+    .rst_n      (rst_ni),
+    .flush      (flush_i),
+    .start      (div_start),
+    .signed_mode(is_div_signed),
+    .a          (div_src1),
+    .b          (div_src2),
+    .busy       (div_busy),
+    .done       (div_done),
+    .q          (div_quotient),
+    .r          (div_remainder),
+    .div_by_zero()
   );
 
   always @(posedge clk_i or negedge rst_ni) begin
@@ -298,6 +293,6 @@ module sukuna_int_eu #(
   end
 
   // Avoid unused variable warnings
-  wire _unused = &{1'b0, div_ready, 1'b0};
+  wire _unused = &{1'b0, div_busy, 1'b0};
 
 endmodule

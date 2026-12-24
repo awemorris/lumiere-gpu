@@ -579,24 +579,19 @@ module sukuna_l1d_cache #(
       wire way_ref_en = (w < 2) ? refill_wen_w01 : refill_wen_w23;
       (* dont_touch = "true" *) wire way_refill_wen = way_ref_en && way_vic_match_q;
 
-      // Tag Array in Block RAM (1 RAMB18E1 per way, ren_i = 1'b1 prevents Single-Port address muxing!)
-      sk_ram_bram #(
-        .DATA_WIDTH     (TAG_WIDTH),
-        .ADDR_WIDTH     (INDEX_BITS),
-        .DEPTH          (SETS),
-        .PIPELINE_STAGES(1),
-        .BYTE_WRITE_EN  (0),
-        .COLLISION_FWD  (0)
+      // Tag Array in Block RAM (1 RAMB18E2 per way, re = 1'b1 prevents Single-Port address muxing!)
+      am_bram_sdp #(
+        .W        (TAG_WIDTH),
+        .ADDR_W   (INDEX_BITS),
+        .INIT_ZERO(1)
       ) u_dtag_ram (
-        .clk_i  (clk_i),
-        .rst_ni (rst_ni),
-        .wen_i  (way_refill_wen),
-        .wstrb_i(1'b1),
-        .waddr_i(way_waddr_q),
-        .wdata_i(refill_tag),
-        .ren_i  (1'b1),
-        .raddr_i(way_raddr_ram),
-        .rdata_o(tag_rdata[w])
+        .clk  (clk_i),
+        .we   (way_refill_wen),
+        .waddr(way_waddr_q),
+        .wdata(refill_tag),
+        .re   (1'b1),
+        .raddr(way_raddr_ram),
+        .rdata(tag_rdata[w])
       );
 
       // 4 x 128-bit Data Banks per way (each bank uses 2 RAMB36E1s, WE_WIDTH=16 -> fanout <= 16!)
@@ -659,24 +654,22 @@ module sukuna_l1d_cache #(
             bank_ref_sel_q[bb] ? l2_rline_data_i[(gb*16 + bb)*8 +: 8] : bank_store_wdata[bb*8 +: 8];
         end
 
-        sk_ram_bram #(
-          .DATA_WIDTH     (128),
-          .ADDR_WIDTH     (INDEX_BITS),
-          .DEPTH          (SETS),
-          .PIPELINE_STAGES(1),
-          .BYTE_WRITE_EN  (1),
-          .WE_WIDTH       (16),
-          .COLLISION_FWD  (0)
+        am_bram_sdp_be #(
+          .W        (128),
+          .AW       (INDEX_BITS),
+          .DEPTH    (SETS),
+          .WE_W     (16),
+          .PIPE     (1),
+          .INIT_ZERO(1)
         ) u_ddata_bank (
-          .clk_i  (clk_i),
-          .rst_ni (rst_ni),
-          .wen_i  (bank_wen),
-          .wstrb_i(bank_wstrb_q),
-          .waddr_i(way_waddr_q),
-          .wdata_i(bank_wdata),
-          .ren_i  (1'b1),
-          .raddr_i(way_raddr_ram),
-          .rdata_o(data_rdata_line[gb*128 +: 128])
+          .clk  (clk_i),
+          .we   (bank_wen),
+          .wstrb(bank_wstrb_q),
+          .waddr(way_waddr_q),
+          .wdata(bank_wdata),
+          .re   (1'b1),
+          .raddr(way_raddr_ram),
+          .rdata(data_rdata_line[gb*128 +: 128])
         );
       end
 

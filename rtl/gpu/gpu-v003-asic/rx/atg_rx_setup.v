@@ -364,14 +364,12 @@ module atg_rx_setup_asic #(
 			(* keep = "true", dont_touch = "true" *) reg [1:0] r_sc_hmax_d [0:7];
 			(* extract_reset = "no" *) reg [31:0] r_smin_l1 [0:3];
 			(* extract_reset = "no" *) reg [31:0] r_smax_l1 [0:3];
-			(* keep = "true", dont_touch = "true" *) reg [3:0] r_sc_raw_ld;
 			reg r_sc_rd_s1, r_sc_rd_s2, r_sc_rd_s3;
 			(* keep = "true", dont_touch = "true" *) reg [3:0] r_sc_rd_s4;
 			reg [31:0] r_cur_smin, r_cur_smax;
 
 			wire in_mesh_mvp_vp = mesh_valid_v[94] && !cl_valid_v[94];
 			wire in_mesh_mvp_sc = mesh_valid_v[95] && !cl_valid_v[95];
-			wire in_raw_mvp     = in_mesh_mvp_sc ? mesh_tri[699] : cl_tri[699];
 			wire [3:0] in_sel_vp_w = in_mesh_mvp_vp ? 4'd0 : cl_sel_vp;
 			wire [3:0] in_sel_sc_w = in_mesh_mvp_sc ? 4'd0 : cl_sel_sc;
 
@@ -384,7 +382,6 @@ module atg_rx_setup_asic #(
 					r_vp_rd_s4_lo <= 6'd0;
 					r_vp_rd_s4_hi <= 6'd0;
 					r_sel_sc_s0   <= 4'd0;
-					r_sc_raw_ld   <= 4'd0;
 					r_sc_rd_s1    <= 1'b0;
 					r_sc_rd_s2    <= 1'b0;
 					r_sc_rd_s3    <= 1'b0;
@@ -393,17 +390,13 @@ module atg_rx_setup_asic #(
 					if (we_meta[6]) begin
 						r_sel_vp_out <= in_sel_vp_w;
 						r_sel_sc_s0  <= in_sel_sc_w;
-						r_sc_raw_ld  <= {4{in_raw_mvp}};
-						r_sc_rd_s1   <= !in_raw_mvp;
-					end else begin
-						r_sc_raw_ld  <= 4'd0;
-						r_sc_rd_s1   <= 1'b0;
 					end
 					r_vp_rd_s1    <= we_meta[6];
 					r_vp_rd_s2    <= r_vp_rd_s1;
 					r_vp_rd_s3    <= r_vp_rd_s2;
 					r_vp_rd_s4_lo <= {6{r_vp_rd_s3}};
 					r_vp_rd_s4_hi <= {6{r_vp_rd_s3}};
+					r_sc_rd_s1    <= we_meta[6];
 					r_sc_rd_s2    <= r_sc_rd_s1;
 					r_sc_rd_s3    <= r_sc_rd_s2;
 					r_sc_rd_s4    <= {4{r_sc_rd_s3}};
@@ -478,14 +471,10 @@ module atg_rx_setup_asic #(
 					r_cur_smin <= 32'd0;
 					r_cur_smax <= 32'h7FFF7FFF;
 				end else begin
-					if (r_sc_raw_ld[0]) r_cur_smin[15:0]  <= smin_array_lo[0];
-					else if (r_sc_rd_s4[0]) r_cur_smin[15:0]  <= smin_s2_w[15:0];
-					if (r_sc_raw_ld[1]) r_cur_smin[31:16] <= smin_array_hi[0];
-					else if (r_sc_rd_s4[1]) r_cur_smin[31:16] <= smin_s2_w[31:16];
-					if (r_sc_raw_ld[2]) r_cur_smax[15:0]  <= smax_array_lo[0];
-					else if (r_sc_rd_s4[2]) r_cur_smax[15:0]  <= smax_s2_w[15:0];
-					if (r_sc_raw_ld[3]) r_cur_smax[31:16] <= smax_array_hi[0];
-					else if (r_sc_rd_s4[3]) r_cur_smax[31:16] <= smax_s2_w[31:16];
+					if (r_sc_rd_s4[0]) r_cur_smin[15:0]  <= smin_s2_w[15:0];
+					if (r_sc_rd_s4[1]) r_cur_smin[31:16] <= smin_s2_w[31:16];
+					if (r_sc_rd_s4[2]) r_cur_smax[15:0]  <= smax_s2_w[15:0];
+					if (r_sc_rd_s4[3]) r_cur_smax[31:16] <= smax_s2_w[31:16];
 				end
 			end
 

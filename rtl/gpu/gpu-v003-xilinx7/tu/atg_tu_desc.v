@@ -38,7 +38,11 @@
 `timescale 1ns / 1ps
 `default_nettype none
 
-module atg_tu_desc (
+module atg_tu_desc #(
+	parameter ENABLE_ASTC = 0,
+	parameter ENABLE_ASTC_HDR = 0,
+	parameter ENABLE_SAMPLER_YCBCR = 0
+) (
 input wire clk,
 input wire rst_n,
 	/* STATE broadcast (from atg_cp_state) */
@@ -65,6 +69,9 @@ output wire [31:0] rd_samp,
 output wire [31:0] rd_lod,
 output wire [20:0] rd_fmt,
 output wire [1:0] rd_row,	/* log2 of a row's texel multiple (0: packed) */
+	output wire rd_row64,		/* ROW_ALIGN_64B (TEX_ROW[2]) */
+	output wire rd_tbuf,		/* TEXEL_BUFFER (TEX_ROW[3]) */
+	output wire rd_is1d,		/* 1D dimension flag (TEX_ROW[4]) */
 output wire [31:0] rd_loff,
 output wire [31:0] rd_plane,
 output wire [31:0] rd_loff1,
@@ -77,25 +84,40 @@ output wire [31:0] rd_plane3
 	`include "ghci_regs.vh"
 	`include "atg1_regs.vh"
 	`include "atg_fmt_info.vh"
+	`include "atg_fmt_v003.vh"
 	`include "atg_tu_fmt.vh"
+	`include "atg_tu_fmt_v003.vh"
 localparam IDLE = 1'b0, RUN = 1'b1;
 
 	/* The slot's texel size and whether it is tiled (only 4-byte texels and
-	 * the earlier RGB565); [6:5] the row rule that applies (0 for tiled,
-	 * compressed and multisampled images). */
-	function [6:0] layout;
+	 * the earlier RGB565); [7:5] the effective row alignment log2 (0..6; 0 for
+	 * tiled, compressed, multisampled, texel-buffer, or Y'CbCr images; 6-psl
+	 * for ROW_ALIGN_64B). */
+	function [7:0] layout;
 	input [31:0] img;
 	input [20:0] tf;
-	input [1:0] ra;
+		input [4:0] ra;
 		/* verilator lint_off UNUSEDSIGNAL */
 	reg [12:0] c;	/* the size, legacy and block bits */
 		/* verilator lint_on UNUSEDSIGNAL */
 	reg tl;
+		reg is_ms;
+		reg is_ycbcr;
+		reg [2:0] ra_eff;
 		begin
-			c = tu_fcls(tf, img[GHCI_IMG_FMT +: 4]);
+			c = tu_fcls_v3(tf, img[GHCI_IMG_FMT +: 4], 1'b1, 1'b1,
+			               (ENABLE_ASTC != 0), (ENABLE_ASTC_HDR != 0), (ENABLE_SAMPLER_YCBCR != 0));
 			tl = img[GHCI_IMG_TILED] && (c[3] || c[2:0] == 3'd1 || c[2:0] == 3'd2);
-			layout = {tl || c[12] || ((img[GHCI_IMG_SAMPLES +: 4] == 4'd1 || img[GHCI_IMG_SAMPLES +: 4] == 4'd2) &&
-				!img[GHCI_IMG_TILED]) ? 2'd0 : ra, c[12], tl, c[2:0]};
+			is_ms = (img[GHCI_IMG_SAMPLES +: 4] == 4'd1 || img[GHCI_IMG_SAMPLES +: 4] == 4'd2) &&
+			        !img[GHCI_IMG_TILED];
+			is_ycbcr = (ENABLE_SAMPLER_YCBCR != 0) && (tf[7:0] >= 8'hD0) && (tf[7:0] <= 8'hD5);
+			if (tl || c[12] || is_ms || ra[3] || is_ycbcr)
+				ra_eff = 3'd0;
+			else if (ra[2])
+				ra_eff = (c[2:0] >= 3'd6) ? 3'd0 : (3'd6 - c[2:0]);
+			else
+				ra_eff = {1'b0, ra[1:0]};
+			layout = {ra_eff, c[12], tl, c[2:0]};
 		end
 	endfunction
 
@@ -123,10 +145,10 @@ reg [31:0] base_vld, size_vld, img_vld, str_vld, samp_vld, lod_vld, fmt_vld, row
 
 wire [31:0] bram_base_rdata, bram_size_rdata, bram_img_rdata, bram_str_rdata, bram_samp_rdata, bram_lod_rdata;
 wire [20:0] bram_fmt_rdata;
-wire [1:0]  bram_row_rdata;
+wire [4:0]  bram_row_rdata;
 wire [31:0] cs_size_rdata, cs_img_rdata;
 wire [20:0] cs_fmt_rdata;
-wire [1:0]  cs_row_rdata;
+wire [4:0]  cs_row_rdata;
 
 	reg [31:0] rd_base_q, rd_size_q, rd_img_q, rd_str_q, rd_samp_q, rd_lod_q;
 	(* ram_style = "distributed" *) reg [31:0] base_hi_mem [0:31];
@@ -135,7 +157,7 @@ reg [31:0] rd_base_hi_q;
 	reg [4:0] rd_slot_d1_bhi;
 reg rd_base_hi_vld_d1, rd_base_hi_vld_d2;
 	reg [20:0] rd_fmt_q;
-	reg [1:0]  rd_row_q;
+	reg [4:0]  rd_row_q;
 	reg [4:0] rd_slot_d1_base_lo, rd_slot_d1_base_hi, rd_slot_d1_size_lo, rd_slot_d1_size_hi;
 	reg [4:0] rd_slot_d1_img_lo,  rd_slot_d1_img_hi,  rd_slot_d1_str_lo,  rd_slot_d1_str_hi;
 	reg [4:0] rd_slot_d1_samp_lo, rd_slot_d1_samp_hi, rd_slot_d1_lod_lo,  rd_slot_d1_lod_hi;
@@ -173,7 +195,7 @@ reg rd_off_vld_d2;
 	am_bram_sdp #(.W(10), .ADDR_W(5)) u_bram_lod_2  (.clk(clk), .we(we_lod_q[2]),  .waddr(wslot_b_lod),  .wdata(wdata_q_b[31:22]), .re(1'b1), .raddr(rd_slot_bram1), .rdata(bram_lod_rdata[31:22]));
 	am_bram_sdp #(.W(11), .ADDR_W(5)) u_bram_fmt_0  (.clk(clk), .we(we_fmt_q[0]),  .waddr(wslot_b_fmt),  .wdata(wdata_q_b[10:0]),  .re(1'b1), .raddr(rd_slot_bram1), .rdata(bram_fmt_rdata[10:0]));
 	am_bram_sdp #(.W(10), .ADDR_W(5)) u_bram_fmt_1  (.clk(clk), .we(we_fmt_q[1]),  .waddr(wslot_b_fmt),  .wdata(wdata_q_b[20:11]), .re(1'b1), .raddr(rd_slot_bram1), .rdata(bram_fmt_rdata[20:11]));
-	am_bram_sdp #(.W(2),  .ADDR_W(5)) u_bram_row    (.clk(clk), .we(we_row_q),     .waddr(wslot_b_row),  .wdata(wdata_q_b[GHCI_TROW_ALIGN +: 2]), .re(1'b1), .raddr(rd_slot_bram1), .rdata(bram_row_rdata));
+	am_bram_sdp #(.W(5),  .ADDR_W(5)) u_bram_row    (.clk(clk), .we(we_row_q),     .waddr(wslot_b_row),  .wdata(wdata_q_b[4:0]), .re(1'b1), .raddr(rd_slot_bram1), .rdata(bram_row_rdata));
 
 	/* Second read port for cs (used by level offset calculation in S_LOAD) */
 	am_bram_sdp #(.W(11), .ADDR_W(5)) u_bram_cs_size_0 (.clk(clk), .we(we_size_cs_q[0]), .waddr(wslot_b_cs_size), .wdata(wdata_q_b[10:0]),  .re(1'b1), .raddr(cs_bram_0), .rdata(cs_size_rdata[10:0]));
@@ -184,7 +206,7 @@ reg rd_off_vld_d2;
 	am_bram_sdp #(.W(10), .ADDR_W(5)) u_bram_cs_img_2  (.clk(clk), .we(we_img_cs_q[2]),  .waddr(wslot_b_cs_img),  .wdata(wdata_q_b[31:22]), .re(1'b1), .raddr(cs_bram_1), .rdata(cs_img_rdata[31:22]));
 	am_bram_sdp #(.W(11), .ADDR_W(5)) u_bram_cs_fmt_0  (.clk(clk), .we(we_fmt_cs_q[0]),  .waddr(wslot_b_cs_fmt),  .wdata(wdata_q_b[10:0]),  .re(1'b1), .raddr(cs_bram_1), .rdata(cs_fmt_rdata[10:0]));
 	am_bram_sdp #(.W(10), .ADDR_W(5)) u_bram_cs_fmt_1  (.clk(clk), .we(we_fmt_cs_q[1]),  .waddr(wslot_b_cs_fmt),  .wdata(wdata_q_b[20:11]), .re(1'b1), .raddr(cs_bram_1), .rdata(cs_fmt_rdata[20:11]));
-	am_bram_sdp #(.W(2),  .ADDR_W(5)) u_bram_cs_row    (.clk(clk), .we(we_row_cs_q),     .waddr(wslot_b_cs_row),  .wdata(wdata_q_b[GHCI_TROW_ALIGN +: 2]), .re(1'b1), .raddr(cs_bram_1), .rdata(cs_row_rdata));
+	am_bram_sdp #(.W(5),  .ADDR_W(5)) u_bram_cs_row    (.clk(clk), .we(we_row_cs_q),     .waddr(wslot_b_cs_row),  .wdata(wdata_q_b[4:0]), .re(1'b1), .raddr(cs_bram_1), .rdata(cs_row_rdata));
 
 	/* Clean single-cycle BRAMs for d_off and d_plane (4 parallel read ports), sliced W+ADDR_W <= 15 */
 	reg [4:0] b_we_off0_q, b_we_off1_q, b_we_off2_q, b_we_off3_q;
@@ -299,7 +321,7 @@ reg [3:0] cl_dsh_r [0:1];
 	reg [31:0] r_sz_raw;
 	reg [31:0] r_img_raw;
 	reg [20:0] r_fmt_raw;
-	reg [1:0]  r_row_raw;
+	reg [4:0]  r_row_raw;
 	reg cs_size_vld_lo, cs_size_vld_hi;
 	reg cs_img_vld_lo,  cs_img_vld_hi;
 	reg cs_fmt_vld_lo,  cs_fmt_vld_hi;
@@ -307,13 +329,15 @@ reg [3:0] cl_dsh_r [0:1];
 	reg [31:0] r_sz;
 	reg [31:0] r_img;
 	(* rom_style = "distributed" *) reg [20:0] r_fmt;
-	reg [1:0]  r_row;
-	(* rom_style = "distributed" *) reg [6:0] r_clay_a, r_clay_b0, r_clay_c;
+	reg [4:0]  r_row;
+	(* rom_style = "distributed" *) reg [7:0] r_clay_a, r_clay_b0, r_clay_c;
+	reg [3:0] r_bw, r_bh;
+	reg       r_ycbcr422;
 	reg [5:0] r_clay_b0_4;
 	(* rom_style = "distributed" *) reg [3:0] r_clay_c_3, r_clay_c_is1;
 	(* rom_style = "distributed" *)
 reg [2:0] r_clay_b1_r [0:6];
-	(* rom_style = "distributed" *) reg [3:0] r_clay_b1_hi;
+	(* rom_style = "distributed" *) reg [4:0] r_clay_b1_hi;
 
 reg [14:0] v_p;
 
@@ -393,19 +417,29 @@ wire [10:0] dsh_lo_full;
 assign dsh[7:0] = dsh_lo_full[7:0];
 wire [15:0] w = ws == 16'd0 ? 16'd1 : ws;
 wire [15:0] h = hs == 16'd0 ? 16'd1 : hs;
-wire [6:0] clay = layout(r_img, r_fmt, r_row);
-wire [16:0] m = r_clay_a[6:5] == 2'd0 ? 17'd0 : r_clay_a[6:5] == 2'd1 ? 17'd1 : r_clay_a[6:5] == 2'd2 ? 17'd3 : 17'd7;
+	wire [7:0] clay = layout(r_img, r_fmt, r_row);
+	wire [7:0] blk_wh_w = atg_fmt_blk_wh_v3(r_fmt[7:0]);
+	wire [16:0] m = (r_clay_a[7:5] == 3'd0) ? 17'd0 :
+	                (r_clay_a[7:5] == 3'd1) ? 17'd1 :
+	                (r_clay_a[7:5] == 3'd2) ? 17'd3 :
+	                (r_clay_a[7:5] == 3'd3) ? 17'd7 :
+	                (r_clay_a[7:5] == 3'd4) ? 17'd15 :
+	                (r_clay_a[7:5] == 3'd5) ? 17'd31 : 17'd63;
+	wire [15:0] r_w_lin = (ENABLE_SAMPLER_YCBCR != 0 && r_ycbcr422) ?
+	                      ({1'b0, r_w[15:1]} + {15'd0, r_w[0]}) : r_w;
 wire [16:0] wm;
-	am_add #(.W(17)) u_wm (.a({1'b0, r_w}), .b(m), .ci(1'b0), .s(wm), .co(carry_unused[1]));
+	am_add #(.W(17)) u_wm (.a({1'b0, r_w_lin}), .b(m), .ci(1'b0), .s(wm), .co(carry_unused[1]));
 `ifdef MUT_TU_PITCHOFF
-wire [16:0] wr = {1'b0, r_w} | (m & 17'd0);
+	wire [16:0] wr = {1'b0, r_w_lin} | (m & 17'd0);
 wire unused_wm = &{1'b0, wm};
 `else
 wire [16:0] wr = wm & ~m;
 `endif
-wire [15:0] tw, th;
-	am_add #(.W(16)) u_tw (.a({2'b00, r_w[15:2]}), .b(16'd0), .ci(r_w[1:0] != 2'd0), .s(tw), .co(carry_unused[2]));
-	am_add #(.W(16)) u_th (.a({2'b00, r_h[15:2]}), .b(16'd0), .ci(r_h[1:0] != 2'd0), .s(th), .co(carry_unused[3]));
+	wire [15:0] tw_4, th_4;
+	am_add #(.W(16)) u_tw (.a({2'b00, r_w[15:2]}), .b(16'd0), .ci(r_w[1:0] != 2'd0), .s(tw_4), .co(carry_unused[2]));
+	am_add #(.W(16)) u_th (.a({2'b00, r_h[15:2]}), .b(16'd0), .ci(r_h[1:0] != 2'd0), .s(th_4), .co(carry_unused[3]));
+	wire [15:0] tw = (ENABLE_ASTC != 0 && r_clay_a[4]) ? tu_ceil_div_blk(r_w, r_bw) : tw_4;
+	wire [15:0] th = (ENABLE_ASTC != 0 && r_clay_a[4]) ? tu_ceil_div_blk(r_h, r_bh) : th_4;
 wire [15:0] dl = !r_is3d || dsh == 16'd0 ? 16'd1 : dsh;
 
 	/* Stage 2..6: DSP48E1 multipliers (16x16 = 1 DSP48E1, 17x16 = 1 DSP48E1, LAT=5 matches pipeline) */
@@ -474,7 +508,7 @@ reg [3:0] acc_clr_q;
 
 reg done_lo0, done_lo1, done_hi0, done_hi1;
 wire idle_load_w = (st == S_IDLE) && dirty_nz && !mark && !mark_q_lo;
-wire done_next_w = (st == S_DRAIN) && v_p9_drain && (cl_p[16] == 4'd12);
+	wire done_next_w = (st == S_DRAIN) && v_p9_drain && (cl_p[16] == 4'd14);
 	reg [6:0] ce_lw;
 
 reg [5:0] ce_lf;
@@ -718,7 +752,7 @@ reg [31:0] clr, set;
 				cl_ws_r[0] <= cl1; cl_ws_r[1] <= cl1;
 				cl_hs_r[0] <= cl1; cl_hs_r[1] <= cl1;
 				cl_dsh_r[0] <= cl1; cl_dsh_r[1] <= cl1;
-				if (cl == 4'd12)
+				if (cl == 4'd14)
 					st <= S_DRAIN;
 			end
 			S_DRAIN: begin
@@ -885,7 +919,7 @@ reg [31:0] clr, set;
 		if (ce_lf[2]) r_img[15:8]  <= cs_img_vld_lo  ? r_img_raw[15:8]  : 8'd0;
 		if (ce_lf[3]) r_img[23:16] <= cs_img_vld_hi  ? r_img_raw[23:16] : 8'd0;
 		if (ce_lf[3]) r_img[31:24] <= cs_img_vld_hi  ? r_img_raw[31:24] : 8'd0;
-		if (ce_lf[5]) r_row        <= cs_row_vld_q   ? r_row_raw        : 2'd0;
+		if (ce_lf[5]) r_row        <= cs_row_vld_q   ? r_row_raw        : 5'd0;
 
 		r_w0  <= r_sz[15:0] == 16'd0 ? 16'd1 : r_sz[15:0];
 		r_h0  <= r_sz[31:16] == 16'd0 ? 16'd1 : r_sz[31:16];
@@ -899,8 +933,11 @@ reg [31:0] clr, set;
 		r_clay_b1_r[4] <= clay[2:0];
 		r_clay_b1_r[5] <= clay[2:0];
 		r_clay_b1_r[6] <= clay[2:0];
-		r_clay_b1_hi   <= clay[6:3];
+		r_clay_b1_hi   <= clay[7:3];
 		r_clay_c       <= clay;
+		r_bw           <= blk_wh_w[3:0];
+		r_bh           <= blk_wh_w[7:4];
+		r_ycbcr422     <= (ENABLE_SAMPLER_YCBCR != 0) && (r_fmt[7:0] == 8'hD0 || r_fmt[7:0] == 8'hD1);
 		r_clay_b0_4  <= {6{clay[4]}};
 		r_clay_c_3   <= {4{clay[3]}};
 		r_clay_c_is1 <= {4{clay[2:0] == 3'd1}};
@@ -924,7 +961,10 @@ assign rd_plane1 = {rd_pl_en_hi[1]   ? rd_pl1_q[25:13]  : 13'd0, rd_pl_en_lo[1] 
 assign rd_plane2 = {rd_pl_en_hi[2]   ? rd_pl2_q[25:13]  : 13'd0, rd_pl_en_lo[2]   ? rd_pl2_q[12:0]  : 13'd0, 6'd0};
 assign rd_plane3 = {rd_pl_en_hi[3]   ? rd_pl3_q[25:13]  : 13'd0, rd_pl_en_lo[3]   ? rd_pl3_q[12:0]  : 13'd0, 6'd0};
 assign rd_fmt    = {rd_fmt_vld_d2_2 ? rd_fmt_q[20:14] : 7'd0, rd_fmt_vld_d2_1 ? rd_fmt_q[13:7] : 7'd0, rd_fmt_vld_d2_0 ? rd_fmt_q[6:0] : 7'd0};
-assign rd_row    = rd_row_vld_d2 ? rd_row_q : 2'd0;
+	assign rd_row    = rd_row_vld_d2 ? rd_row_q[1:0] : 2'd0;
+	assign rd_row64  = rd_row_vld_d2 ? rd_row_q[2]   : 1'b0;
+	assign rd_tbuf   = rd_row_vld_d2 ? rd_row_q[3]   : 1'b0;
+	assign rd_is1d   = rd_row_vld_d2 ? rd_row_q[4]   : 1'b0;
 
 wire unused_ok = &{1'b0, s_fs_hi[4], s_fs_hi_1[4], s_fs_hi_2[4],
 		pd_prod_w[41:26],

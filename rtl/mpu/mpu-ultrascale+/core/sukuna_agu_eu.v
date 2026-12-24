@@ -3,7 +3,7 @@
 // Complies with style.md (ASIC 5nm 1.5GHz & Kintex-7)
 // ============================================================================
 // Pipeline Stages:
-//   Stage 1 (ADDR): Dedicated 64-bit address calculation (sk_add) & byte enables
+//   Stage 1 (ADDR): Dedicated 64-bit address calculation (am_add) & byte enables
 //   Stage 2 (MA1) : DTLB translation & L1D cache read/write request dispatch
 //   Stage 3 (MA2) : L1D BRAM read latency; registers raw data into holding buffer
 //   WB Stage (WB) : Direct alignment rotator and sign-extension driving WB stage
@@ -86,18 +86,15 @@ module sukuna_agu_eu #(
   // --------------------------------------------------------------------------
   wire [VADDR_WIDTH-1:0] calc_vaddr;
 
-  sk_add #(
-    .WIDTH   (VADDR_WIDTH),
-    .PIPELINE(0),
-    .IMPL    ("CARRY")
+  am_add #(
+    .W      (VADDR_WIDTH),
+    .USE_DSP(0)
   ) u_addr_add (
-    .clk_i   (clk_i),
-    .rst_ni  (rst_ni),
-    .cin_i   (1'b0),
-    .a_i     (req_base_i[VADDR_WIDTH-1:0]),
-    .b_i     (req_offset_i[VADDR_WIDTH-1:0]),
-    .sum_o   (calc_vaddr),
-    .cout_o  ()
+    .a (req_base_i[VADDR_WIDTH-1:0]),
+    .b (req_offset_i[VADDR_WIDTH-1:0]),
+    .ci(1'b0),
+    .s (calc_vaddr),
+    .co()
   );
 
   wire [2:0] addr_lsb = calc_vaddr[2:0];

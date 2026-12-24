@@ -30,13 +30,16 @@ module atg_tu_cache #(
 ) (
 	input wire clk,
 	input wire rst_n,
+	input wire sess_abort,
 	input wire inv,
+	output wire cache_busy,
 	/* From atg_tu_addr */
 	input wire ta_valid,
 	output wire ta_ready,
 	input wire [511:0] ta_addr,
 	input wire [31:0] ta_base_hi,
 	input wire [15:0] ta_addr_cy,
+	input wire [15:0] ta_tbuf_hi,
 	input wire [15:0] ta_bord,
 	input wire [127:0] ta_wts,
 	input wire [15:0] ta_tag,
@@ -490,6 +493,7 @@ module atg_tu_cache #(
 
 	assign ta_ready = ta_ready_r;
 	assign tc_valid = tc_valid_r;
+	assign cache_busy = !st[IDLE] || st_idle_prep_r || tc_valid_r;
 	assign req_valid = req_valid_r;
 	assign req_write = 1'b0;
 	assign req_line = mline;
@@ -712,25 +716,41 @@ module atg_tu_cache #(
 	end
 	generate
 	if (ADDR_W > 32) begin : g_cur_hi
+		localparam integer HI_W = ADDR_W - 32;
+		reg [15:0] ta_tbuf_hi_q;
+		always @(posedge clk) begin
+			if (st_cap_meta_r[12])
+				ta_tbuf_hi_q <= ta_tbuf_hi;
+		end
 		wire [31:0] ta_bhi_0 = st_cap_cur_r[4]  ? ta_base_hi : ta_base_hi_q;
 		wire [31:0] ta_bhi_1 = st_cap_cur_r[9]  ? ta_base_hi : ta_base_hi_q;
 		wire [31:0] ta_bhi_2 = st_cap_cur_r[14] ? ta_base_hi : ta_base_hi_q;
 		wire [31:0] ta_bhi_3 = st_cap_cur_r[19] ? ta_base_hi : ta_base_hi_q;
-		wire [31:0] ta_bhi_0_p1, ta_bhi_1_p1, ta_bhi_2_p1, ta_bhi_3_p1;
-		am_add #(.W(32)) u_bhi0 (.a(ta_bhi_0), .b(32'd0), .ci(1'b1), .s(ta_bhi_0_p1), .co());
-		am_add #(.W(32)) u_bhi1 (.a(ta_bhi_1), .b(32'd0), .ci(1'b1), .s(ta_bhi_1_p1), .co());
-		am_add #(.W(32)) u_bhi2 (.a(ta_bhi_2), .b(32'd0), .ci(1'b1), .s(ta_bhi_2_p1), .co());
-		am_add #(.W(32)) u_bhi3 (.a(ta_bhi_3), .b(32'd0), .ci(1'b1), .s(ta_bhi_3_p1), .co());
+		wire [3:0]  tbhi_0   = st_cap_cur_r[4]  ? ta_tbuf_hi[3:0] : ta_tbuf_hi_q[{nxt_lane_r[4],  2'b00} +: 4];
+		wire [3:0]  tbhi_1   = st_cap_cur_r[9]  ? ta_tbuf_hi[3:0] : ta_tbuf_hi_q[{nxt_lane_r[9],  2'b00} +: 4];
+		wire [3:0]  tbhi_2   = st_cap_cur_r[14] ? ta_tbuf_hi[3:0] : ta_tbuf_hi_q[{nxt_lane_r[14], 2'b00} +: 4];
+		wire [3:0]  tbhi_3   = st_cap_cur_r[19] ? ta_tbuf_hi[3:0] : ta_tbuf_hi_q[{nxt_lane_r[19], 2'b00} +: 4];
+		wire [31:0] tbhi_0_e = {28'd0, tbhi_0};
+		wire [31:0] tbhi_1_e = {28'd0, tbhi_1};
+		wire [31:0] tbhi_2_e = {28'd0, tbhi_2};
+		wire [31:0] tbhi_3_e = {28'd0, tbhi_3};
 		wire cy_0 = st_cap_cur_r[4]  ? ta_addr_cy[0] : ta_addr_cy_q[{nxt_lane_r[4],  2'b00}];
 		wire cy_1 = st_cap_cur_r[9]  ? ta_addr_cy[1] : ta_addr_cy_q[{nxt_lane_r[9],  2'b01}];
 		wire cy_2 = st_cap_cur_r[14] ? ta_addr_cy[2] : ta_addr_cy_q[{nxt_lane_r[14], 2'b10}];
 		wire cy_3 = st_cap_cur_r[19] ? ta_addr_cy[3] : ta_addr_cy_q[{nxt_lane_r[19], 2'b11}];
+		wire [HI_W-1:0] ta_bhi_0_p1, ta_bhi_1_p1, ta_bhi_2_p1, ta_bhi_3_p1;
+		wire [3:0] bhi_co_u;
+		am_add #(.W(HI_W)) u_bhi0 (.a(ta_bhi_0[HI_W-1:0]), .b(tbhi_0_e[HI_W-1:0]), .ci(cy_0), .s(ta_bhi_0_p1), .co(bhi_co_u[0]));
+		am_add #(.W(HI_W)) u_bhi1 (.a(ta_bhi_1[HI_W-1:0]), .b(tbhi_1_e[HI_W-1:0]), .ci(cy_1), .s(ta_bhi_1_p1), .co(bhi_co_u[1]));
+		am_add #(.W(HI_W)) u_bhi2 (.a(ta_bhi_2[HI_W-1:0]), .b(tbhi_2_e[HI_W-1:0]), .ci(cy_2), .s(ta_bhi_2_p1), .co(bhi_co_u[2]));
+		am_add #(.W(HI_W)) u_bhi3 (.a(ta_bhi_3[HI_W-1:0]), .b(tbhi_3_e[HI_W-1:0]), .ci(cy_3), .s(ta_bhi_3_p1), .co(bhi_co_u[3]));
 		always @(posedge clk) begin
-			if (cur_ce_s[4])  cur_a0[ADDR_W-1:32] <= cy_0 ? ta_bhi_0_p1[ADDR_W-33:0] : ta_bhi_0[ADDR_W-33:0];
-			if (cur_ce_s[9])  cur_a1[ADDR_W-1:32] <= cy_1 ? ta_bhi_1_p1[ADDR_W-33:0] : ta_bhi_1[ADDR_W-33:0];
-			if (cur_ce_s[14]) cur_a2[ADDR_W-1:32] <= cy_2 ? ta_bhi_2_p1[ADDR_W-33:0] : ta_bhi_2[ADDR_W-33:0];
-			if (cur_ce_s[19]) cur_a3[ADDR_W-1:32] <= cy_3 ? ta_bhi_3_p1[ADDR_W-33:0] : ta_bhi_3[ADDR_W-33:0];
+			if (cur_ce_s[4])  cur_a0[ADDR_W-1:32] <= ta_bhi_0_p1;
+			if (cur_ce_s[9])  cur_a1[ADDR_W-1:32] <= ta_bhi_1_p1;
+			if (cur_ce_s[14]) cur_a2[ADDR_W-1:32] <= ta_bhi_2_p1;
+			if (cur_ce_s[19]) cur_a3[ADDR_W-1:32] <= ta_bhi_3_p1;
 		end
+		wire unused_bhi = &{1'b0, bhi_co_u, ta_bhi_0, ta_bhi_1, ta_bhi_2, ta_bhi_3, tbhi_0_e, tbhi_1_e, tbhi_2_e, tbhi_3_e};
 	end
 	endgenerate
 	integer j, g_idx, k_idx, w_idx;
@@ -1148,9 +1168,44 @@ module atg_tu_cache #(
 		end
 	endgenerate
 
+	/* 2-level registered sess_abort fanout tree (FT == 0, FO <= 16 everywhere) */
+	(* keep = "true", dont_touch = "true" *) reg [3:0]  sab_l1;
+	(* keep = "true", dont_touch = "true" *) reg [15:0] sab_c0;
+	(* keep = "true", dont_touch = "true" *) reg [15:0] sab_c1;
+	(* keep = "true", dont_touch = "true" *) reg [13:0] sab_c2;
+	(* keep = "true", dont_touch = "true" *) reg [11:0] sab_c3;
+	always @(posedge clk or posedge r_rst_c4[0]) begin
+		if (r_rst_c4[0]) sab_l1 <= 4'd0;
+		else             sab_l1 <= {4{sess_abort}};
+	end
+	always @(posedge clk or posedge r_rst_c4[1]) begin
+		if (r_rst_c4[1]) sab_c0 <= 16'd0;
+		else             sab_c0 <= {16{sab_l1[0]}};
+	end
+	always @(posedge clk or posedge r_rst_c4[2]) begin
+		if (r_rst_c4[2]) sab_c1 <= 16'd0;
+		else             sab_c1 <= {16{sab_l1[1]}};
+	end
+	always @(posedge clk or posedge r_rst_c4[3]) begin
+		if (r_rst_c4[3]) sab_c2 <= 14'd0;
+		else             sab_c2 <= {14{sab_l1[2]}};
+	end
+	always @(posedge clk or posedge r_rst_c4[4]) begin
+		if (r_rst_c4[4]) sab_c3 <= 12'd0;
+		else             sab_c3 <= {12{sab_l1[3]}};
+	end
+
+	(* keep = "true" *) wire abort_drain_st = (st[MWAIT] && !rsp_valid) || (st[MREQ] && req_valid_r && req_ready);
+	(* keep = "true" *) wire abort_drain_mw = (st[MWAIT] && !rsp_valid) || (st[MREQ] && req_valid_r && req_ready);
+
 	always @(posedge clk or posedge r_rst_c0[0]) begin
 		if (r_rst_c0[0]) begin
 			st <= 13'd1 << IDLE;
+			st_idle_prep_r <= 1'b0;
+			ta_ready_r <= 1'b0;
+			tc_valid_r <= 1'b0;
+		end else if (sab_c0[0]) begin
+			st <= abort_drain_st ? (13'd1 << MWAIT) : (13'd1 << IDLE);
 			st_idle_prep_r <= 1'b0;
 			ta_ready_r <= 1'b0;
 			tc_valid_r <= 1'b0;
@@ -1189,7 +1244,7 @@ module atg_tu_cache #(
 		end else begin
 			inv_l1_r  <= {4{inv}};
 			inv_ctl_r <= {8{inv}};
-			lchk_en   <= {3{st[LANE_TAG_WAIT]}};
+			lchk_en   <= sab_c0[1] ? 3'd0 : {3{st[LANE_TAG_WAIT]}};
 		end
 	end
 	always @(posedge clk or posedge r_rst_c0[2]) begin
@@ -1202,115 +1257,118 @@ module atg_tu_cache #(
 	end
 	always @(posedge clk or posedge r_rst_c0[3]) begin
 		if (r_rst_c0[3]) idle_prep_l1_r <= 14'd0;
-		else             idle_prep_l1_r <= {14{st[IDLE] && ta_valid}};
+		else             idle_prep_l1_r <= {14{!sab_c0[3] && st[IDLE] && ta_valid}};
 	end
 	always @(posedge clk or posedge r_rst_c0[4]) begin
 		if (r_rst_c0[4]) st_cap_a_r[15:0] <= 16'd0;
-		else             st_cap_a_r[15:0] <= {16{idle_prep_l1_r[0]}};
+		else             st_cap_a_r[15:0] <= {16{!sab_c0[4] && idle_prep_l1_r[0]}};
 	end
 	always @(posedge clk or posedge r_rst_c0[5]) begin
 		if (r_rst_c0[5]) st_cap_a_r[31:16] <= 16'd0;
-		else             st_cap_a_r[31:16] <= {16{idle_prep_l1_r[1]}};
+		else             st_cap_a_r[31:16] <= {16{!sab_c0[5] && idle_prep_l1_r[1]}};
 	end
 	always @(posedge clk or posedge r_rst_c0[6]) begin
 		if (r_rst_c0[6]) st_cap_a_r[47:32] <= 16'd0;
-		else             st_cap_a_r[47:32] <= {16{idle_prep_l1_r[2]}};
+		else             st_cap_a_r[47:32] <= {16{!sab_c0[6] && idle_prep_l1_r[2]}};
 	end
 	always @(posedge clk or posedge r_rst_c0[7]) begin
 		if (r_rst_c0[7]) st_cap_a_r[63:48] <= 16'd0;
-		else             st_cap_a_r[63:48] <= {16{idle_prep_l1_r[3]}};
+		else             st_cap_a_r[63:48] <= {16{!sab_c0[7] && idle_prep_l1_r[3]}};
 	end
 	always @(posedge clk or posedge r_rst_c0[8]) begin
 		if (r_rst_c0[8]) st_cap_clr_r[15:0] <= 16'd0;
-		else             st_cap_clr_r[15:0] <= {16{idle_prep_l1_r[4]}};
+		else             st_cap_clr_r[15:0] <= {16{!sab_c0[8] && idle_prep_l1_r[4]}};
 	end
 	always @(posedge clk or posedge r_rst_c0[9]) begin
 		if (r_rst_c0[9]) st_cap_clr_r[31:16] <= 16'd0;
-		else             st_cap_clr_r[31:16] <= {16{idle_prep_l1_r[5]}};
+		else             st_cap_clr_r[31:16] <= {16{!sab_c0[9] && idle_prep_l1_r[5]}};
 	end
 	always @(posedge clk or posedge r_rst_c0[10]) begin
 		if (r_rst_c0[10]) st_cap_clr_r[47:32] <= 16'd0;
-		else              st_cap_clr_r[47:32] <= {16{idle_prep_l1_r[6]}};
+		else              st_cap_clr_r[47:32] <= {16{!sab_c0[10] && idle_prep_l1_r[6]}};
 	end
 	always @(posedge clk or posedge r_rst_c0[11]) begin
 		if (r_rst_c0[11]) st_cap_clr_r[63:48] <= 16'd0;
-		else              st_cap_clr_r[63:48] <= {16{idle_prep_l1_r[7]}};
+		else              st_cap_clr_r[63:48] <= {16{!sab_c0[11] && idle_prep_l1_r[7]}};
 	end
 	always @(posedge clk or posedge r_rst_c0[12]) begin
 		if (r_rst_c0[12]) tex_we_r[15:0] <= 16'd0;
-		else              tex_we_r[15:0] <= {16{st_lfetch_r[0] && (rd_lane_lfetch_r[1:0] == 2'd0)}};
+		else              tex_we_r[15:0] <= {16{!sab_c0[12] && st_lfetch_r[0] && (rd_lane_lfetch_r[1:0] == 2'd0)}};
 	end
 	always @(posedge clk or posedge r_rst_c0[13]) begin
 		if (r_rst_c0[13]) tex_we_r[31:16] <= 16'd0;
-		else              tex_we_r[31:16] <= {16{st_lfetch_r[1] && (rd_lane_lfetch_r[1:0] == 2'd1)}};
+		else              tex_we_r[31:16] <= {16{!sab_c0[13] && st_lfetch_r[1] && (rd_lane_lfetch_r[1:0] == 2'd1)}};
 	end
 	always @(posedge clk or posedge r_rst_c0[14]) begin
 		if (r_rst_c0[14]) tex_we_r[47:32] <= 16'd0;
-		else              tex_we_r[47:32] <= {16{st_lfetch_r[2] && (rd_lane_lfetch_r[3:2] == 2'd2)}};
+		else              tex_we_r[47:32] <= {16{!sab_c0[14] && st_lfetch_r[2] && (rd_lane_lfetch_r[3:2] == 2'd2)}};
 	end
 	always @(posedge clk or posedge r_rst_c0[15]) begin
 		if (r_rst_c0[15]) tex_we_r[63:48] <= 16'd0;
-		else              tex_we_r[63:48] <= {16{st_lfetch_r[3] && (rd_lane_lfetch_r[3:2] == 2'd3)}};
+		else              tex_we_r[63:48] <= {16{!sab_c0[15] && st_lfetch_r[3] && (rd_lane_lfetch_r[3:2] == 2'd3)}};
 	end
 
 	always @(posedge clk or posedge r_rst_c1[0]) begin
 		if (r_rst_c1[0]) st_cap_wts_r <= 8'd0;
-		else             st_cap_wts_r <= {8{idle_prep_l1_r[8]}};
+		else             st_cap_wts_r <= {8{!sab_c1[0] && idle_prep_l1_r[8]}};
 	end
 	always @(posedge clk or posedge r_rst_c1[1]) begin
 		if (r_rst_c1[1]) st_cap_val_r <= 16'd0;
-		else             st_cap_val_r <= {16{idle_prep_l1_r[9]}};
+		else             st_cap_val_r <= {16{!sab_c1[1] && idle_prep_l1_r[9]}};
 	end
 	always @(posedge clk or posedge r_rst_c1[2]) begin
 		if (r_rst_c1[2]) st_cap_meta_r[13:0] <= 14'd0;
-		else             st_cap_meta_r[13:0] <= {14{idle_prep_l1_r[10]}};
+		else             st_cap_meta_r[13:0] <= {14{!sab_c1[2] && idle_prep_l1_r[10]}};
 	end
 	always @(posedge clk or posedge r_rst_c1[3]) begin
 		if (r_rst_c1[3]) st_cap_meta_r[21:14] <= 8'd0;
-		else             st_cap_meta_r[21:14] <= {8{idle_prep_l1_r[13]}};
+		else             st_cap_meta_r[21:14] <= {8{!sab_c1[3] && idle_prep_l1_r[13]}};
 	end
 	always @(posedge clk or posedge r_rst_c1[4]) begin
 		if (r_rst_c1[4]) st_cap_cur_r[15:0] <= 16'd0;
-		else             st_cap_cur_r[15:0] <= {16{idle_prep_l1_r[11]}};
+		else             st_cap_cur_r[15:0] <= {16{!sab_c1[4] && idle_prep_l1_r[11]}};
 	end
 	always @(posedge clk or posedge r_rst_c1[5]) begin
 		if (r_rst_c1[5]) st_cap_cur_r[19:16] <= 4'd0;
-		else             st_cap_cur_r[19:16] <= {4{idle_prep_l1_r[12]}};
+		else             st_cap_cur_r[19:16] <= {4{!sab_c1[5] && idle_prep_l1_r[12]}};
 	end
 	always @(posedge clk or posedge r_rst_c1[6]) begin
 		if (r_rst_c1[6]) st_mwait_r <= 14'd0;
+		else if (sab_c1[6]) st_mwait_r <= {14{abort_drain_mw}};
 		else             st_mwait_r <= {14{(st[MREQ] && req_ready) || (st[MWAIT] && !mwait_err_b && !mwait_ok_st)}};
 	end
 	always @(posedge clk or posedge r_rst_c1[7]) begin
 		if (r_rst_c1[7]) cur_step_rd_r[9:0] <= 10'd0;
-		else             cur_step_rd_r[9:0] <= {10{(st[IDLE_CAP] && !ta_ctl2_b[0]) || (st[LANE_TAG_RD] && !cur_mask && !no_more_lanes_q[2]) || (st[LANE_EXTRACT] && !no_more_lanes_q[2]) || mwait_err_b || st[MW_WRITE]}};
+		else             cur_step_rd_r[9:0] <= {10{!sab_c1[7] && ((st[IDLE_CAP] && !ta_ctl2_b[0]) || (st[LANE_TAG_RD] && !cur_mask && !no_more_lanes_q[2]) || (st[LANE_EXTRACT] && !no_more_lanes_q[2]) || mwait_err_b || st[MW_WRITE])}};
 	end
 	always @(posedge clk or posedge r_rst_c1[8]) begin
 		if (r_rst_c1[8]) cur_step_rd_r[19:10] <= 10'd0;
-		else             cur_step_rd_r[19:10] <= {10{(st[IDLE_CAP] && !ta_ctl2_b[0]) || (st[LANE_TAG_RD] && !cur_mask && !no_more_lanes_q[2]) || (st[LANE_EXTRACT] && !no_more_lanes_q[2]) || mwait_err_b || st[MW_WRITE]}};
+		else             cur_step_rd_r[19:10] <= {10{!sab_c1[8] && ((st[IDLE_CAP] && !ta_ctl2_b[0]) || (st[LANE_TAG_RD] && !cur_mask && !no_more_lanes_q[2]) || (st[LANE_EXTRACT] && !no_more_lanes_q[2]) || mwait_err_b || st[MW_WRITE])}};
 	end
 	always @(posedge clk or posedge r_rst_c1[9]) begin
 		if (r_rst_c1[9]) cur_step_ex_r[9:0] <= 10'd0;
-		else             cur_step_ex_r[9:0] <= {10{st[LANE_FETCH]}};
+		else             cur_step_ex_r[9:0] <= {10{!sab_c1[9] && st[LANE_FETCH]}};
 	end
 	always @(posedge clk or posedge r_rst_c1[10]) begin
 		if (r_rst_c1[10]) cur_step_ex_r[19:10] <= 10'd0;
-		else              cur_step_ex_r[19:10] <= {10{st[LANE_FETCH]}};
+		else              cur_step_ex_r[19:10] <= {10{!sab_c1[10] && st[LANE_FETCH]}};
 	end
 	always @(posedge clk or posedge r_rst_c1[11]) begin
 		if (r_rst_c1[11]) cur_step_msk_r[9:0] <= 10'd0;
-		else              cur_step_msk_r[9:0] <= {10{st[IDLE_CAP] ? ta_mask[0] : ((st[LANE_TAG_RD] && !cur_mask && !no_more_lanes_q[2]) || (st[LANE_EXTRACT] && !no_more_lanes_q[2])) ? tc_mask[nxt_lane] : cur_mask}};
+		else              cur_step_msk_r[9:0] <= {10{!sab_c1[11] && (st[IDLE_CAP] ? ta_mask[0] : ((st[LANE_TAG_RD] && !cur_mask && !no_more_lanes_q[2]) || (st[LANE_EXTRACT] && !no_more_lanes_q[2])) ? tc_mask[nxt_lane] : cur_mask)}};
 	end
 	always @(posedge clk or posedge r_rst_c1[12]) begin
 		if (r_rst_c1[12]) cur_step_msk_r[19:10] <= 10'd0;
-		else              cur_step_msk_r[19:10] <= {10{st[IDLE_CAP] ? ta_mask[0] : ((st[LANE_TAG_RD] && !cur_mask && !no_more_lanes_q[2]) || (st[LANE_EXTRACT] && !no_more_lanes_q[2])) ? tc_mask[nxt_lane] : cur_mask}};
+		else              cur_step_msk_r[19:10] <= {10{!sab_c1[12] && (st[IDLE_CAP] ? ta_mask[0] : ((st[LANE_TAG_RD] && !cur_mask && !no_more_lanes_q[2]) || (st[LANE_EXTRACT] && !no_more_lanes_q[2])) ? tc_mask[nxt_lane] : cur_mask)}};
 	end
 	always @(posedge clk or posedge r_rst_c1[13]) begin
 		if (r_rst_c1[13]) mreq_ce_r <= 12'd0;
-		else              mreq_ce_r <= {12{(st[LANE_CHECK] && any_miss) || (st[MREQ] && !req_ready)}};
+		else              mreq_ce_r <= {12{!sab_c1[13] && ((st[LANE_CHECK] && any_miss) || (st[MREQ] && !req_ready))}};
 	end
 	always @(posedge clk or posedge r_rst_c1[14]) begin
 		if (r_rst_c1[14]) begin
+			rd_lane_lfetch_r <= 4'd0; st_lfetch_r <= 4'd0; lwait_ce <= 4'd0;
+		end else if (sab_c1[14]) begin
 			rd_lane_lfetch_r <= 4'd0; st_lfetch_r <= 4'd0; lwait_ce <= 4'd0;
 		end else begin
 			rd_lane_lfetch_r <= {2{rd_lane}};
@@ -1322,16 +1380,16 @@ module atg_tu_cache #(
 		if (r_rst_c1[15]) begin
 			lchk_ce[15:0] <= 16'd0;
 		end else begin
-			lchk_ce[9:0]   <= {10{lchk_en[0]}};
-			lchk_ce[15:10] <= {6{lchk_en[1]}};
+			lchk_ce[9:0]   <= {10{!sab_c1[15] && lchk_en[0]}};
+			lchk_ce[15:10] <= {6{!sab_c1[15] && lchk_en[1]}};
 		end
 	end
 
 	always @(posedge clk or posedge r_rst_c2[0]) begin
 		if (r_rst_c2[0]) lchk_ce[28:16] <= 13'd0;
 		else begin
-			lchk_ce[19:16] <= {4{lchk_en[1]}};
-			lchk_ce[28:20] <= {9{lchk_en[2]}};
+			lchk_ce[19:16] <= {4{!sab_c2[0] && lchk_en[1]}};
+			lchk_ce[28:20] <= {9{!sab_c2[0] && lchk_en[2]}};
 		end
 	end
 	always @(posedge clk or posedge r_rst_c2[1]) begin
@@ -1339,21 +1397,23 @@ module atg_tu_cache #(
 			lfetch_ce_rd <= {(2*REPS){1'b0}};
 			lfetch_ce_grp <= {REPS{1'b0}};
 		end else begin
-			lfetch_ce_rd  <= {(2*REPS){lfetch_en[0]}};
-			lfetch_ce_grp <= {REPS{lfetch_en[1]}};
+			lfetch_ce_rd  <= {(2*REPS){!sab_c2[1] && lfetch_en[0]}};
+			lfetch_ce_grp <= {REPS{!sab_c2[1] && lfetch_en[1]}};
 		end
 	end
 	always @(posedge clk or posedge r_rst_c2[2]) begin
 		if (r_rst_c2[2]) lfetch_ce_f <= 12'd0;
-		else             lfetch_ce_f <= {{3{lfetch_en[3]}}, {3{lfetch_en[2]}}, {3{lfetch_en[1]}}, {3{lfetch_en[0]}}};
+		else             lfetch_ce_f <= {{3{!sab_c2[2] && lfetch_en[3]}}, {3{!sab_c2[2] && lfetch_en[2]}}, {3{!sab_c2[2] && lfetch_en[1]}}, {3{!sab_c2[2] && lfetch_en[0]}}};
 	end
 	always @(posedge clk or posedge r_rst_c2[3]) begin
 		if (r_rst_c2[3]) no_more_lanes_q[11:0] <= 12'd0;
+		else if (sab_c2[3]) no_more_lanes_q[11:0] <= 12'd0;
 		else if (st_cap_meta_r[19]) no_more_lanes_q[11:0] <= {12{ta_mask[3:1] == 3'b000}};
 		else if ((st[LANE_TAG_RD] && !cur_mask && !no_more_lanes_q[0]) || (st[LANE_EXTRACT] && !no_more_lanes_q[0])) no_more_lanes_q[11:0] <= {12{no_more_next}};
 	end
 	always @(posedge clk or posedge r_rst_c2[4]) begin
 		if (r_rst_c2[4]) no_more_lanes_q[23:12] <= 12'd0;
+		else if (sab_c2[4]) no_more_lanes_q[23:12] <= 12'd0;
 		else if (st_cap_meta_r[20]) no_more_lanes_q[23:12] <= {12{ta_mask[3:1] == 3'b000}};
 		else if ((st[LANE_TAG_RD] && !cur_mask && !no_more_lanes_q[0]) || (st[LANE_EXTRACT] && !no_more_lanes_q[0])) no_more_lanes_q[23:12] <= {12{no_more_next}};
 	end
@@ -1396,6 +1456,8 @@ module atg_tu_cache #(
 	always @(posedge clk or posedge r_rst_c2[9]) begin
 		if (r_rst_c2[9]) begin
 			lane <= 2'd0; cur_mask <= 1'b0; slot_err <= 4'd0; req_valid_r <= 1'b0; drop <= 1'b0;
+		end else if (sab_c2[9]) begin
+			lane <= 2'd0; cur_mask <= 1'b0; slot_err <= 4'd0; req_valid_r <= 1'b0; drop <= abort_drain_st;
 		end else begin
 			if (st_cap_meta_r[14]) slot_err <= 4'd0;
 			else if (st[LANE_EXTRACT] || (st[LANE_TAG_RD] && !cur_mask && !no_more_lanes_q[3])) slot_err <= 4'd0;
@@ -1474,6 +1536,10 @@ module atg_tu_cache #(
 			b0_we_q <= {NS{1'b0}}; b1_we_q <= {NS{1'b0}};
 			b2_we_q <= {NS{1'b0}}; b3_we_q <= {NS{1'b0}};
 			tag_we_s01_q <= {WAYS{1'b0}}; tag_we_s23_q <= {WAYS{1'b0}};
+		end else if (sab_c2[13]) begin
+			b0_we_q <= {NS{1'b0}}; b1_we_q <= {NS{1'b0}};
+			b2_we_q <= {NS{1'b0}}; b3_we_q <= {NS{1'b0}};
+			tag_we_s01_q <= {WAYS{1'b0}}; tag_we_s23_q <= {WAYS{1'b0}};
 		end else if (st[MWAIT]) begin
 			if (mwait_ok_we0) begin b0_we_q <= {NS{1'b1}}; b1_we_q <= {NS{1'b1}}; end
 			if (mwait_ok_we1) begin b2_we_q <= {NS{1'b1}}; b3_we_q <= {NS{1'b1}}; end
@@ -1495,8 +1561,8 @@ module atg_tu_cache #(
 			lex_plru_grp_en1 <= {NGRPS{1'b0}};
 		end else begin
 			for (g_idx = 0; g_idx < NGRPS; g_idx = g_idx + 1) begin
-				lex_plru_grp_en0[g_idx] <= lfetch_ce_grp[g_idx >> 2] && rd_plru_en0_w && (rd_set0_grp == g_idx[GRP_W-1:0]);
-				lex_plru_grp_en1[g_idx] <= lfetch_ce_grp[g_idx >> 2] && rd_plru_en1_w && (rd_set1_grp == g_idx[GRP_W-1:0]);
+				lex_plru_grp_en0[g_idx] <= !((g_idx < (NGRPS/2)) ? sab_c3[0] : sab_c3[1]) && lfetch_ce_grp[g_idx >> 2] && rd_plru_en0_w && (rd_set0_grp == g_idx[GRP_W-1:0]);
+				lex_plru_grp_en1[g_idx] <= !((g_idx < (NGRPS/2)) ? sab_c3[2] : sab_c3[3]) && lfetch_ce_grp[g_idx >> 2] && rd_plru_en1_w && (rd_set1_grp == g_idx[GRP_W-1:0]);
 			end
 		end
 	end
@@ -1506,8 +1572,8 @@ module atg_tu_cache #(
 			lex_plru_grp_en3 <= {NGRPS{1'b0}};
 		end else begin
 			for (g_idx = 0; g_idx < NGRPS; g_idx = g_idx + 1) begin
-				lex_plru_grp_en2[g_idx] <= lfetch_ce_grp[g_idx >> 2] && rd_plru_en2_w && (rd_set2_grp == g_idx[GRP_W-1:0]);
-				lex_plru_grp_en3[g_idx] <= lfetch_ce_grp[g_idx >> 2] && rd_plru_en3_w && (rd_set3_grp == g_idx[GRP_W-1:0]);
+				lex_plru_grp_en2[g_idx] <= !((g_idx < (NGRPS/2)) ? sab_c3[4] : sab_c3[5]) && lfetch_ce_grp[g_idx >> 2] && rd_plru_en2_w && (rd_set2_grp == g_idx[GRP_W-1:0]);
+				lex_plru_grp_en3[g_idx] <= !((g_idx < (NGRPS/2)) ? sab_c3[6] : sab_c3[7]) && lfetch_ce_grp[g_idx >> 2] && rd_plru_en3_w && (rd_set3_grp == g_idx[GRP_W-1:0]);
 			end
 		end
 	end
@@ -1517,8 +1583,8 @@ module atg_tu_cache #(
 			mw_plru_grp_en <= {NGRPS{1'b0}};
 		end else begin
 			for (g_idx = 0; g_idx < NGRPS; g_idx = g_idx + 1) begin
-				mw_vld_grp_en[g_idx]  <= mwait_ok_g[g_idx >> 2] && (mline_set_q[IW-1:2] == g_idx[GRP_W-1:0]);
-				mw_plru_grp_en[g_idx] <= mwait_ok_g[g_idx >> 2] && (mline_set_q[IW-1:2] == g_idx[GRP_W-1:0]);
+				mw_vld_grp_en[g_idx]  <= !((g_idx < (NGRPS/2)) ? sab_c3[8]  : sab_c3[9])  && mwait_ok_g[g_idx >> 2] && (mline_set_q[IW-1:2] == g_idx[GRP_W-1:0]);
+				mw_plru_grp_en[g_idx] <= !((g_idx < (NGRPS/2)) ? sab_c3[10] : sab_c3[11]) && mwait_ok_g[g_idx >> 2] && (mline_set_q[IW-1:2] == g_idx[GRP_W-1:0]);
 			end
 		end
 	end
@@ -1635,7 +1701,8 @@ module atg_tu_cache #(
 		end
 	end
 
-	wire unused_ok = &{1'b0, rsp_write, rsp_tag, st_cap_meta_r[12],
+	wire unused_ok = &{1'b0, rsp_write, rsp_tag, st_cap_meta_r[12], ta_tbuf_hi,
+	                   sab_c0[2], sab_c2[8:5], sab_c2[12:10],
 	                   miss_slot, a0[ADDR_W-1:LINE_SHIFT], lsl, (NBANKS != 0)};
 endmodule
 

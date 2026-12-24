@@ -95,8 +95,11 @@ module atg_cpu_fw (
 	reg core_run_no_hreq_r, park_and_run_r;
 	reg [4:0] core_run_no_hreq_rep, park_and_run_rep;
 	reg [7:0] fw_state;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	reg [31:0] ibase = 32'd0, iwords = 32'd0, dbase = 32'd0, dwords = 32'd0;
+	reg [31:0] version, mbox0, mbox1, mbox2, mbox3;
+`else
 	reg [3:0] tog_b, tog_cfg_b;
-	reg [9:0] st_idle_c, st_load_i_c, ld_start_c;
 	reg [3:0] ib_use_b, iw_use_b, db_use_b, dw_use_b;
 	reg [3:0] m0_use_b, m1_use_b, m2_use_b, m3_use_b, ver_use_b;
 	reg [31:0] ib_a = 32'd0, ib_b = 32'd0, iw_a = 32'd0, iw_b = 32'd0;
@@ -156,6 +159,8 @@ module atg_cpu_fw (
 		m3_use_b[1] ? m3_b[15:8]  : m3_a[15:8],
 		m3_use_b[0] ? m3_b[7:0]   : m3_a[7:0]
 	};
+`endif
+	reg [9:0] st_idle_c, st_load_i_c, ld_start_c;
 
 	wire halting = halt || halt_req;
 	reg [1:0] state_a, state_b, state_c, state_d, state_e, state_fa0, state_fa1;
@@ -237,14 +242,33 @@ module atg_cpu_fw (
 
 	always @(posedge clk or negedge por_n) begin
 		if (!por_n) begin
+`ifdef SYNTH_KINTEX_ULTRASCALE
+			ibase <= 32'd0;
+			iwords <= 32'd0;
+			dbase <= 32'd0;
+			dwords <= 32'd0;
+`else
 			tog_cfg_b <= 4'd0;
 			ib_use_b <= 4'd0; iw_use_b <= 4'd0; db_use_b <= 4'd0; dw_use_b <= 4'd0;
 			ib_a <= 32'd0; ib_b <= 32'd0;
 			iw_a <= 32'd0; iw_b <= 32'd0;
 			db_a <= 32'd0; db_b <= 32'd0;
 			dw_a <= 32'd0; dw_b <= 32'd0;
+`endif
 			ready <= 1'b1;
 		end else begin
+`ifdef SYNTH_KINTEX_ULTRASCALE
+			for (fb = 0; fb < 4; fb = fb + 1) begin
+				if (hw_ibase_w && hw_mask_b[fb])
+					ibase[fb*8 +: 8] <= ((ibase[fb*8 +: 8] & hw_keep[fb*8 +: 8]) | hw_new[fb*8 +: 8]);
+				if (hw_iwords_w && hw_mask_b[fb])
+					iwords[fb*8 +: 8] <= ((iwords[fb*8 +: 8] & hw_keep[fb*8 +: 8]) | hw_new[fb*8 +: 8]);
+				if (hw_dbase_w && hw_mask_b[fb])
+					dbase[fb*8 +: 8] <= ((dbase[fb*8 +: 8] & hw_keep[fb*8 +: 8]) | hw_new[fb*8 +: 8]);
+				if (hw_dwords_w && hw_mask_b[fb])
+					dwords[fb*8 +: 8] <= ((dwords[fb*8 +: 8] & hw_keep[fb*8 +: 8]) | hw_new[fb*8 +: 8]);
+			end
+`else
 			tog_cfg_b <= ~tog_cfg_b;
 			for (fb = 0; fb < 4; fb = fb + 1) begin
 				if (hw_ibase_w && hw_mask_b[fb])
@@ -275,6 +299,7 @@ module atg_cpu_fw (
 				if (hw_dwords_w && hw_mask_b[fb] && tog_cfg_b[fb])
 					dw_b[fb*8 +: 8] <= ((dwords[fb*8 +: 8] & hw_keep[fb*8 +: 8]) | hw_new[fb*8 +: 8]);
 			end
+`endif
 			if (load_go)
 				ready <= 1'b0;
 			else if (state_b == S_LOAD_D && ld_done && !ld_error)
@@ -297,6 +322,13 @@ module atg_cpu_fw (
 			ld_start_c <= 10'd0;
 			loading_fa_r <= 2'b00;
 			held_fa_r <= 2'b00;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+			version <= 32'd0;
+			mbox0 <= 32'd0;
+			mbox1 <= 32'd0;
+			mbox2 <= 32'd0;
+			mbox3 <= 32'd0;
+`else
 			tog_b <= 4'd0;
 			m0_use_b <= 4'd0; m1_use_b <= 4'd0; m2_use_b <= 4'd0; m3_use_b <= 4'd0; ver_use_b <= 4'd0;
 			ver_a <= 32'd0; ver_b <= 32'd0;
@@ -304,6 +336,7 @@ module atg_cpu_fw (
 			m1_a <= 32'd0; m1_b <= 32'd0;
 			m2_a <= 32'd0; m2_b <= 32'd0;
 			m3_a <= 32'd0; m3_b <= 32'd0;
+`endif
 			run <= 1'b0;
 			halt <= 1'b0;
 			park <= 1'b0;
@@ -323,7 +356,9 @@ module atg_cpu_fw (
 			fault <= 1'b0;
 			fault_addr <= 32'd0;
 		end else begin
+`ifndef SYNTH_KINTEX_ULTRASCALE
 			tog_b <= ~tog_b;
+`endif
 			core_stopped_r <= core_stopped;
 			ld_start <= 1'b0;
 			ld_start_c <= 10'd0;
@@ -334,6 +369,31 @@ module atg_cpu_fw (
 				if (hcr_wmask[GHCI_CPFW_CTRL_HALT])
 					halt <= hcr_wdata[GHCI_CPFW_CTRL_HALT];
 			end
+`ifdef SYNTH_KINTEX_ULTRASCALE
+			for (fb_b = 0; fb_b < 4; fb_b = fb_b + 1) begin
+				if (sw_mbox0)
+					mbox0[fb_b*8 +: 8] <= sb_wdata[fb_b*8 +: 8];
+				else if (hw_mbox && hcr_widx[1:0] == 2'd0 && hw_mask_b[fb_b])
+					mbox0[fb_b*8 +: 8] <= ((mbox0[fb_b*8 +: 8] & hw_keep[fb_b*8 +: 8]) | hw_new[fb_b*8 +: 8]);
+
+				if (sw_mbox1)
+					mbox1[fb_b*8 +: 8] <= sb_wdata[fb_b*8 +: 8];
+				else if (hw_mbox && hcr_widx[1:0] == 2'd1 && hw_mask_b[fb_b])
+					mbox1[fb_b*8 +: 8] <= ((mbox1[fb_b*8 +: 8] & hw_keep[fb_b*8 +: 8]) | hw_new[fb_b*8 +: 8]);
+
+				if (sw_mbox2)
+					mbox2[fb_b*8 +: 8] <= sb_wdata[fb_b*8 +: 8];
+				else if (hw_mbox && hcr_widx[1:0] == 2'd2 && hw_mask_b[fb_b])
+					mbox2[fb_b*8 +: 8] <= ((mbox2[fb_b*8 +: 8] & hw_keep[fb_b*8 +: 8]) | hw_new[fb_b*8 +: 8]);
+
+				if (sw_mbox3)
+					mbox3[fb_b*8 +: 8] <= sb_wdata[fb_b*8 +: 8];
+				else if (hw_mbox && hcr_widx[1:0] == 2'd3 && hw_mask_b[fb_b])
+					mbox3[fb_b*8 +: 8] <= ((mbox3[fb_b*8 +: 8] & hw_keep[fb_b*8 +: 8]) | hw_new[fb_b*8 +: 8]);
+			end
+			if (sb_we && sb_idx == W_FW_VERSION)
+				version <= sb_wdata;
+`else
 			/* Mailboxes & version: alternating byte banks keep gate/FF fanout <= 16. */
 			for (fb_b = 0; fb_b < 4; fb_b = fb_b + 1) begin
 				if (sw_mbox0 || (hw_mbox && hcr_widx[1:0] == 2'd0 && hw_mask_b[fb_b]))
@@ -387,6 +447,7 @@ module atg_cpu_fw (
 				if (sb_we && sb_idx == W_FW_VERSION && tog_b[fb_b])
 					ver_b[fb_b*8 +: 8] <= sb_wdata[fb_b*8 +: 8];
 			end
+`endif
 			if (sb_we && sb_idx == W_FW_STATUS) begin
 				fw_state <= sb_wdata[15:8];
 				park <= sb_wdata[16];

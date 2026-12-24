@@ -9,20 +9,20 @@
  * atg_tu_astc: Parameter-gated ASTC LDR (0xA0..0xBB) and HDR (0xC0..0xCD)
  * block decoder (GHCI 1.1) — ASIC 5nm 1.5 GHz implementation.
  *
- * 4-cycle fixed latency (matching atg_tu_etc) so it drops directly into
- * atg_tu_ffront's P1 -> PE stage:
- *   Stage 0 -> 1: Format decode (14-entry 4b LUT, 0 ROM), void-extent, header,
- *                 6-bit texel index (sy*bw+sx) via 3:2 CSA + 6-bit am_add
- *   Stage 1 -> 2: Endpoint pair unpack (CEM=1 via 8-bit am_add), 64:4 banked
- *                 weight extraction (*3 via 6b am_add, 0 ROM) and weight LUT
- *   Stage 2 -> 3: Endpoint interpolation via exact identity:
- *                 e0*(64-w) + e1*w + 32 = e0 + 32 + sum_{j=0..5} ((w[j]?e1:e0)<<j)
- *                 reduced to carry-save (sum, cry) via 4:2 compressors (0 multipliers)
- *   Stage 3 -> 4: 14-bit am_add final sum, void-extent vs interpolated mux,
- *                 parallel 1-hot LDR RGBA8 -> HDR FP16 conversion (0 bare arith)
+ * 9-cycle fixed latency (aligned directly into atg_tu_ffront P0 -> PE=9):
+ *   Stage 0 -> 1: Format/header decode + 3:2 CSA for tidx=(sy*bw+sx) (depth <= 9)
+ *   Stage 1 -> 2: 6b am_add for tidx, endpoint select (s1_ep), void 1-hot pre-decode
+ *   Stage 2 -> 3: Weight offset off=(tidx*wbits)[5:0] + replicated FFs, CEM=1 8b am_add,
+ *                 void unorm16->fp16 mux
+ *   Stage 3 -> 4: Banked 64 -> 4 weight extraction, endpoint CEM unpack
+ *   Stage 4 -> 5: Final 4 -> 1 weight select + wt64 LUT
+ *   Stage 5 -> 6: Interpolation CSA level 1 (w?e1:e0 + 2x 4:2 compressors, depth <= 8)
+ *   Stage 6 -> 7: Interpolation CSA level 2 (1x 4:2 compressor, depth <= 6)
+ *   Stage 7 -> 8: 14-bit am_add final sum + w==64 mux -> 8-bit interpolated RGBA
+ *   Stage 8 -> 9: Parallel 1-hot LDR RGBA8 -> HDR FP16 + void-extent mux -> outputs
  *
  * Zero bare arithmetic, <= 12 cmos3 depth, fanout <= 16, zero feedthrough,
- * zero unmapped memories.
+ * zero unmapped memories, zero Verilator warnings.
  */
 
 `timescale 1ns / 1ps
@@ -39,32 +39,41 @@ module atg_tu_astc #(
 	input  wire [3:0]   i_sx,       /* Sub-texel X inside block (0..bw-1) */
 	input  wire [3:0]   i_sy,       /* Sub-texel Y inside block (0..bh-1) */
 	output reg  [1:0]   o_kind,     /* 0: RGBA8_UNORM, 1: RGBA8_SRGB, 2: RGBA16F */
-	(* extract_reset = "no" *) output reg  [31:0]  o_rgba,
-	(* extract_reset = "no" *) output reg  [63:0]  o_fp16
+	output wire [31:0]  o_rgba,
+	output wire [63:0]  o_fp16
 );
-	`include "atg1_regs.vh"
-	`include "atg_fmt_info.vh"
-	`include "atg_fmt_v003.vh"
-	`include "atg_tu_fmt_v003.vh"
-
 	generate
 	if (ENABLE_ASTC != 0) begin : g_astc
 
-		/* Parallel 1-hot 8-bit UNORM -> IEEE-754 binary16 (zero bare arith, depth <= 5) */
-		function [15:0] unorm8_to_fp16;
+		/* Parallel 1-hot priority encoder for 8-bit UNORM */
+		function [7:0] u8_onehot;
 			input [7:0] u;
-			reg [7:0] p;
+			reg hi_nz;
+			begin
+				hi_nz = |u[7:4];
+				u8_onehot[7] = u[7];
+				u8_onehot[6] = !u[7] && u[6];
+				u8_onehot[5] = !(u[7] || u[6]) && u[5];
+				u8_onehot[4] = !(u[7] || u[6] || u[5]) && u[4];
+				u8_onehot[3] = !hi_nz && u[3];
+				u8_onehot[2] = !hi_nz && !u[3] && u[2];
+				u8_onehot[1] = !hi_nz && !(u[3] || u[2]) && u[1];
+				u8_onehot[0] = !hi_nz && !(u[3] || u[2] || u[1]) && u[0];
+			end
+		endfunction
+
+		/* 1-hot 8-bit UNORM -> IEEE-754 binary16 given precomputed 1-hot vector p */
+		function [15:0] u8_oh_to_fp16;
+			input [7:0] u;
+			input [7:0] p;
+			input       is_zero;
+			input       is_one;
 			reg [7:0] sh;
 			reg [4:0] exp_v;
+			reg [4:0] exp_out;
+			reg [9:0] mant_out;
+			reg       zo_lo, zo_hi;
 			begin
-				p[7] = u[7];
-				p[6] = !u[7] && u[6];
-				p[5] = !(u[7] || u[6]) && u[5];
-				p[4] = !(u[7] || u[6] || u[5]) && u[4];
-				p[3] = !(|u[7:4]) && u[3];
-				p[2] = !(|u[7:3]) && u[2];
-				p[1] = !(|u[7:2]) && u[1];
-				p[0] = !(|u[7:1]) && u[0];
 				sh = ({8{p[7]}} & u) |
 				     ({8{p[6]}} & {u[6:0], 1'b0}) |
 				     ({8{p[5]}} & {u[5:0], 2'b0}) |
@@ -81,26 +90,12 @@ module atg_tu_astc #(
 				        ({5{p[2]}} & 5'd9)  |
 				        ({5{p[1]}} & 5'd8)  |
 				        ({5{p[0]}} & 5'd7);
-				if (u == 8'd0)
-					unorm8_to_fp16 = 16'h0000;
-				else if (u == 8'hFF)
-					unorm8_to_fp16 = 16'h3C00;
-				else
-					unorm8_to_fp16 = {1'b0, exp_v, sh[6:0], sh[7:5]};
-			end
-		endfunction
-
-		function [15:0] unorm16_to_fp16;
-			input [15:0] u;
-			reg [15:0] u8_fp;
-			begin
-				u8_fp = unorm8_to_fp16(u[15:8]);
-				if (u == 16'h0000)
-					unorm16_to_fp16 = 16'h0000;
-				else if (u == 16'hFFFF)
-					unorm16_to_fp16 = 16'h3C00;
-				else
-					unorm16_to_fp16 = u8_fp;
+				exp_out  = is_zero ? 5'd0 : is_one ? 5'd15 : exp_v;
+				zo_lo = is_zero || is_one;
+				zo_hi = is_zero || is_one;
+				mant_out[4:0] = zo_lo ? 5'd0 : {sh[1:0], sh[7:5]};
+				mant_out[9:5] = zo_hi ? 5'd0 : sh[6:2];
+				u8_oh_to_fp16 = {1'b0, exp_out, mant_out};
 			end
 		endfunction
 
@@ -113,7 +108,6 @@ module atg_tu_astc #(
 			end
 		endfunction
 
-		/* 3-bit * 9 LUT (0..64 with 7->64) with zero bare arithmetic */
 		function [6:0] wt3_lut;
 			input [2:0] w3;
 			begin
@@ -137,199 +131,343 @@ module atg_tu_astc #(
 		(* keep = "true" *) wire [3:0] rst_o1 = ~{4{rst_l1[1]}};
 
 		/* ----------------------------------------------------------------- */
-		/* Stage 0 -> 1: Format decode, void-extent, header, 6b texel index  */
+		/* Stage 0 -> 1: Direct block-width decode + header capture (d <= 8) */
 		/* ----------------------------------------------------------------- */
-		wire        s0_is_hdr   = (i_fmt >= 8'hC0) && (i_fmt <= 8'hCD) && (ENABLE_ASTC_HDR != 0);
-		wire        s0_is_srgb  = (i_fmt >= 8'hA0) && (i_fmt <= 8'hBB) && i_fmt[0];
-		wire [7:0]  s0_bwh      = tu_blk_wh_v3(i_fmt);
-		wire [3:0]  s0_bw       = s0_bwh[3:0];
-		wire        s0_void     = (i_block[8:0] == 9'b1_1111_1100);
-		wire        s0_void_h   = i_block[9];
-		wire        s0_p0z      = (i_block[12:11] == 2'd0);
-		wire [3:0]  s0_cem      = s0_p0z ? i_block[16:13] : i_block[26:23];
-		wire [63:0] s0_wt_rev   = bitrev64(i_block[127:64]);
-		wire [2:0]  s0_r_code   = {i_block[4], i_block[1:0]};
-		wire [2:0]  s0_wbits    = (s0_r_code <= 3'd2) ? 3'd1 :
-		                          (s0_r_code <= 3'd4) ? 3'd2 :
-		                          (s0_r_code <= 3'd6) ? 3'd3 : 3'd4;
+		wire        s0_void    = (i_block[8:0] == 9'b1_1111_1100);
+		wire        s0_void_h  = i_block[9];
+		wire        s0_p0z     = (i_block[12:11] == 2'd0);
+		wire [3:0]  s0_cem     = s0_p0z ? i_block[16:13] : i_block[26:23];
+		wire [63:0] s0_wt_rev  = bitrev64(i_block[127:64]);
+		wire [2:0]  s0_r_code  = {i_block[4], i_block[1:0]};
+		wire [2:0]  s0_wbits   = (s0_r_code <= 3'd2) ? 3'd1 :
+		                         (s0_r_code <= 3'd4) ? 3'd2 :
+		                         (s0_r_code <= 3'd6) ? 3'd3 : 3'd4;
+		/* Direct single-level decode from s0_aidx -> s0_ma, s0_mb (depth <= 7, FO(i_fmt) <= 10) */
+		wire [3:0]  s0_a       = i_fmt[6] ? i_fmt[3:0] : i_fmt[4:1];
+		wire        s0_bw8     = s0_a[3] || (s0_a[2] && (s0_a[1] || s0_a[0]));
+		wire        s0_mb_x1   = !s0_a[3] && !s0_a[2] && (s0_a[1] ^ s0_a[0]);
+		wire        s0_mb_x2   = (!s0_a[3] && ((!s0_a[2] && s0_a[1] && s0_a[0]) || (s0_a[2] && !s0_a[1] && !s0_a[0]))) ||
+		                         (s0_a[3] && !s0_a[2]);
+		wire        s0_mb_x4   = s0_a[3] && s0_a[2] && !s0_a[1];
+		wire [5:0]  s0_ma      = s0_bw8 ? {i_sy[2:0], 3'b000} : {i_sy[3:0], 2'b00};
+		wire [5:0]  s0_mb      = ({6{s0_mb_x1}} & {2'b00, i_sy}) |
+		                         ({6{s0_mb_x2}} & {1'b0, i_sy, 1'b0}) |
+		                         ({6{s0_mb_x4}} & {i_sy, 2'b00});
 
-		/* Compute (sy * bw + sx)[5:0] via 2-term shift + 6-bit 3:2 CSA + 6-bit am_add */
-		wire [5:0] s0_ma = s0_bw[3] ? {i_sy[2:0], 3'b000} : {i_sy[3:0], 2'b00};
-		reg  [5:0] s0_mb;
-		always @(*) begin
-			case (s0_bw)
-			4'd5:    s0_mb = {2'b00, i_sy};
-			4'd6,
-			4'd10:   s0_mb = {1'b0, i_sy, 1'b0};
-			4'd12:   s0_mb = {i_sy[3:0], 2'b00};
-			default: s0_mb = 6'd0;
-			endcase
-		end
-		wire [5:0] s0_mc    = {2'b00, i_sx};
-		wire [5:0] s0_cs_s  = s0_ma ^ s0_mb ^ s0_mc;
-		wire [5:0] s0_cs_cr = (s0_ma & s0_mb) | (s0_ma & s0_mc) | (s0_mb & s0_mc);
-		wire [5:0] s0_cs_c  = {s0_cs_cr[4:0], 1'b0};
-		wire [5:0] s0_tidx;
-		wire       s0_tidx_co_u;
-		am_add #(.W(6)) u_tidx (.a(s0_cs_s), .b(s0_cs_c), .ci(1'b0), .s(s0_tidx), .co(s0_tidx_co_u));
-
-		/* Stage 1 registers */
-		(* extract_reset = "no" *) reg        s1_is_hdr, s1_is_srgb, s1_void, s1_void_h;
-		(* extract_reset = "no", keep = "true", dont_touch = "true" *)
-		reg [7:0]  s1_p0z;
-		(* extract_reset = "no", keep = "true", dont_touch = "true" *)
-		reg [3:0]  s1_cem_r, s1_cem_g, s1_cem_b, s1_cem_a;
-		(* extract_reset = "no", keep = "true", dont_touch = "true" *)
-		reg [2:0]  s1_wbits_0, s1_wbits_1, s1_wbits_2, s1_wbits_3;
-		(* extract_reset = "no", keep = "true", dont_touch = "true" *)
-		reg [5:0]  s1_tidx_0, s1_tidx_1, s1_tidx_2, s1_tidx_3;
+		(* extract_reset = "no" *) reg [7:0]  s1_fmt;
+		(* extract_reset = "no" *) reg        s1_void, s1_void_h;
+		(* extract_reset = "no", keep = "true", dont_touch = "true" *) reg [7:0] s1_p0z;
+		(* extract_reset = "no" *) reg [3:0]  s1_cem;
+		(* extract_reset = "no" *) reg [2:0]  s1_wbits;
+		(* extract_reset = "no" *) reg [5:0]  s1_ma, s1_mb;
+		(* extract_reset = "no" *) reg [3:0]  s1_sx;
 		(* extract_reset = "no" *) reg [73:0] s1_blk_ep;
 		(* extract_reset = "no" *) reg [63:0] s1_wt_rev, s1_void_col;
 		always @(posedge clk) begin
-			s1_is_hdr   <= s0_is_hdr;
-			s1_is_srgb  <= s0_is_srgb;
+			s1_fmt      <= i_fmt;
 			s1_void     <= s0_void;
 			s1_void_h   <= s0_void_h;
 			s1_p0z      <= {8{s0_p0z}};
-			s1_cem_r    <= s0_cem;
-			s1_cem_g    <= s0_cem;
-			s1_cem_b    <= s0_cem;
-			s1_cem_a    <= s0_cem;
-			s1_wbits_0  <= s0_wbits;
-			s1_wbits_1  <= s0_wbits;
-			s1_wbits_2  <= s0_wbits;
-			s1_wbits_3  <= s0_wbits;
-			s1_tidx_0   <= s0_tidx;
-			s1_tidx_1   <= s0_tidx;
-			s1_tidx_2   <= s0_tidx;
-			s1_tidx_3   <= s0_tidx;
+			s1_cem      <= s0_cem;
+			s1_wbits    <= s0_wbits;
+			s1_ma       <= s0_ma;
+			s1_mb       <= s0_mb;
+			s1_sx       <= i_sx;
 			s1_blk_ep   <= i_block[90:17];
 			s1_wt_rev   <= s0_wt_rev;
 			s1_void_col <= i_block[127:64];
 		end
 
 		/* ----------------------------------------------------------------- */
-		/* Stage 1 -> 2: Endpoint pair unpack + banked 64:4 weight extract   */
+		/* Stage 1 -> 2: 3:2 CSA + 6b am_add tidx, s1_ep mux, void pre-dec   */
 		/* ----------------------------------------------------------------- */
+		wire        s1_is_hdr  = (s1_fmt >= 8'hC0) && (s1_fmt <= 8'hCD) && (ENABLE_ASTC_HDR != 0);
+		wire        s1_is_srgb = (s1_fmt >= 8'hA0) && (s1_fmt <= 8'hBB) && s1_fmt[0];
+
+		wire [5:0]  s1_mc    = {2'b00, s1_sx};
+		wire [5:0]  s1_cs_s  = s1_ma ^ s1_mb ^ s1_mc;
+		wire [5:0]  s1_cs_cr = (s1_ma & s1_mb) | (s1_ma & s1_mc) | (s1_mb & s1_mc);
+		wire [5:0]  s1_tidx;
+		wire        s1_tidx_co_u;
+		am_add #(.W(6)) u_tidx (.a(s1_cs_s), .b({s1_cs_cr[4:0], 1'b0}), .ci(1'b0), .s(s1_tidx), .co(s1_tidx_co_u));
+
 		wire [63:0] s1_ep;
 		genvar ge;
 		for (ge = 0; ge < 8; ge = ge + 1) begin : g_ep_sel
 			assign s1_ep[ge*8 +: 8] = s1_p0z[ge] ? s1_blk_ep[ge*8 +: 8] : s1_blk_ep[10 + ge*8 +: 8];
 		end
 
-		wire [7:0] s1_cem1_sum;
-		wire       s1_cem1_co_u;
-		am_add #(.W(8)) u_cem1 (.a(s1_ep[7:0]), .b(s1_ep[15:8]), .ci(1'b0), .s(s1_cem1_sum), .co(s1_cem1_co_u));
-
-		reg [7:0] e0_r_c, e0_g_c, e0_b_c, e0_a_c;
-		reg [7:0] e1_r_c, e1_g_c, e1_b_c, e1_a_c;
-		always @(*) begin
-			e0_r_c = s1_ep[7:0];
-			e1_r_c = (s1_cem_r == 4'd1) ? s1_cem1_sum : s1_ep[15:8];
-			case (s1_cem_g)
-			4'd0, 4'd4: begin e0_g_c = s1_ep[7:0];   e1_g_c = s1_ep[15:8]; end
-			4'd1:       begin e0_g_c = s1_ep[7:0];   e1_g_c = s1_cem1_sum; end
-			default:    begin e0_g_c = s1_ep[23:16]; e1_g_c = s1_ep[31:24]; end
-			endcase
-			case (s1_cem_b)
-			4'd0, 4'd4: begin e0_b_c = s1_ep[7:0];   e1_b_c = s1_ep[15:8]; end
-			4'd1:       begin e0_b_c = s1_ep[7:0];   e1_b_c = s1_cem1_sum; end
-			default:    begin e0_b_c = s1_ep[39:32]; e1_b_c = s1_ep[47:40]; end
-			endcase
-			case (s1_cem_a)
-			4'd0, 4'd1, 4'd8: begin e0_a_c = 8'hFF;        e1_a_c = 8'hFF; end
-			4'd4:             begin e0_a_c = s1_ep[23:16]; e1_a_c = s1_ep[31:24]; end
-			4'd12:            begin e0_a_c = s1_ep[55:48]; e1_a_c = s1_ep[63:56]; end
-			default: begin
-				e0_a_c = s1_cem_a[2] ? s1_ep[55:48] : 8'hFF;
-				e1_a_c = s1_cem_a[2] ? s1_ep[63:56] : 8'hFF;
+		wire [7:0] s1_v_oh [0:3];
+		wire [3:0] s1_v_zero, s1_v_one;
+		genvar gv;
+		for (gv = 0; gv < 4; gv = gv + 1) begin : g_v_pre
+			if (ENABLE_ASTC_HDR != 0) begin : g_vhp
+				wire [7:0] vc_hi = s1_void_col[gv*16+8 +: 8];
+				assign s1_v_oh[gv]   = u8_onehot(vc_hi);
+				assign s1_v_zero[gv] = (vc_hi == 8'h00);
+				assign s1_v_one[gv]  = (vc_hi == 8'hFF);
+			end else begin : g_vnp
+				assign s1_v_oh[gv]   = 8'd0;
+				assign s1_v_zero[gv] = 1'b0;
+				assign s1_v_one[gv]  = 1'b0;
 			end
-			endcase
 		end
 
-		/* Banked 64->4 weight extraction: 4 independent copies of off_l -> FO <= 12 */
-		wire [3:0] s1_wraw;
-		wire [3:0] s1_m3_co_u;
-		genvar gwb;
-		for (gwb = 0; gwb < 4; gwb = gwb + 1) begin : g_wt_ext
-			wire [2:0] wb_l = (gwb == 0) ? s1_wbits_0 : (gwb == 1) ? s1_wbits_1 :
-			                  (gwb == 2) ? s1_wbits_2 : s1_wbits_3;
-			wire [5:0] ti_l = (gwb == 0) ? s1_tidx_0  : (gwb == 1) ? s1_tidx_1  :
-			                  (gwb == 2) ? s1_tidx_2  : s1_tidx_3;
-			wire [5:0] ti_x3;
-			am_add #(.W(6)) u_m3 (.a({2'b00, ti_l[3:0]}), .b({1'b0, ti_l[3:0], 1'b0}), .ci(1'b0), .s(ti_x3), .co(s1_m3_co_u[gwb]));
-			wire [5:0] off_l = (wb_l == 3'd1) ? ti_l :
-			                   (wb_l == 3'd2) ? {ti_l[4:0], 1'b0} :
-			                   (wb_l == 3'd3) ? ti_x3 :
-			                                    {ti_l[3:0], 2'b00};
-			wire [66:0] wt_pad = {3'd0, s1_wt_rev};
-			wire [63:0] wt_sh  = wt_pad[gwb +: 64];
-			/* Split off_l[1:0] into 4 quarter-copies so each bit drives <= 8 muxes */
-			wire [15:0] l1_w;
-			wire [3:0]  l2_w;
-			genvar gq;
-			for (gq = 0; gq < 16; gq = gq + 1) begin : g_q4
-				assign l1_w[gq] = off_l[1] ? (off_l[0] ? wt_sh[gq*4+3] : wt_sh[gq*4+2]) :
-				                             (off_l[0] ? wt_sh[gq*4+1] : wt_sh[gq*4+0]);
-			end
-			for (gq = 0; gq < 4; gq = gq + 1) begin : g_q16
-				assign l2_w[gq] = off_l[3] ? (off_l[2] ? l1_w[gq*4+3] : l1_w[gq*4+2]) :
-				                             (off_l[2] ? l1_w[gq*4+1] : l1_w[gq*4+0]);
-			end
-			assign s1_wraw[gwb] = off_l[5] ? (off_l[4] ? l2_w[3] : l2_w[2]) :
-			                                 (off_l[4] ? l2_w[1] : l2_w[0]);
-		end
-
-		reg [6:0] s1_wt64;
-		always @(*) begin
-			case (s1_wbits_0)
-			3'd1:    s1_wt64 = s1_wraw[0] ? 7'd64 : 7'd0;
-			3'd2:    s1_wt64 = (s1_wraw[1:0] == 2'd0) ? 7'd0 :
-			                   (s1_wraw[1:0] == 2'd1) ? 7'd21 :
-			                   (s1_wraw[1:0] == 2'd2) ? 7'd43 : 7'd64;
-			3'd3:    s1_wt64 = wt3_lut(s1_wraw[2:0]);
-			default: s1_wt64 = (s1_wraw == 4'd15) ? 7'd64 : {1'b0, s1_wraw, 2'd0};
-			endcase
-		end
-
-		/* Stage 2 registers */
-		(* extract_reset = "no" *) reg        s2_is_hdr, s2_is_srgb, s2_void, s2_void_h;
-		(* extract_reset = "no" *) reg [63:0] s2_void_col;
-		(* extract_reset = "no" *) reg [7:0]  s2_e0 [0:3];
-		(* extract_reset = "no" *) reg [7:0]  s2_e1 [0:3];
-		(* extract_reset = "no", keep = "true", dont_touch = "true" *)
-		reg [6:0]  s2_wt [0:3];
+		(* extract_reset = "no" *) reg        s2_is_hdr, s2_is_srgb, s2_void;
+		(* extract_reset = "no", keep = "true", dont_touch = "true" *) reg [8:0] s2_void_h;
+		(* extract_reset = "no" *) reg [3:0]  s2_cem;
+		(* extract_reset = "no", keep = "true", dont_touch = "true" *) reg [2:0] s2_wbits_a, s2_wbits_b;
+		(* extract_reset = "no", keep = "true", dont_touch = "true" *) reg [2:0] s2_wbits_lo [0:3];
+		(* extract_reset = "no", keep = "true", dont_touch = "true" *) reg [1:0] s2_tidx_lo  [0:3];
+		(* extract_reset = "no" *) reg [5:0]  s2_tidx;
+		(* extract_reset = "no" *) reg [63:0] s2_ep, s2_wt_rev, s2_void_col;
+		(* extract_reset = "no" *) reg [7:0]  s2_v_oh [0:3];
+		(* extract_reset = "no", keep = "true", dont_touch = "true" *) reg [3:0] s2_v_zero_a, s2_v_zero_b;
+		(* extract_reset = "no", keep = "true", dont_touch = "true" *) reg [3:0] s2_v_one_a,  s2_v_one_b;
+		integer ri;
 		always @(posedge clk) begin
 			s2_is_hdr   <= s1_is_hdr;
 			s2_is_srgb  <= s1_is_srgb;
 			s2_void     <= s1_void;
-			s2_void_h   <= s1_void_h;
+			s2_void_h   <= {9{s1_void_h}};
+			s2_cem      <= s1_cem;
+			s2_wbits_a  <= s1_wbits;
+			s2_wbits_b  <= s1_wbits;
+			for (ri = 0; ri < 4; ri = ri + 1) begin
+				s2_wbits_lo[ri] <= s1_wbits;
+				s2_tidx_lo[ri]  <= s1_tidx[1:0];
+			end
+			s2_tidx     <= s1_tidx;
+			s2_ep       <= s1_ep;
+			s2_wt_rev   <= s1_wt_rev;
 			s2_void_col <= s1_void_col;
-			s2_e0[0] <= e0_r_c; s2_e0[1] <= e0_g_c; s2_e0[2] <= e0_b_c; s2_e0[3] <= e0_a_c;
-			s2_e1[0] <= e1_r_c; s2_e1[1] <= e1_g_c; s2_e1[2] <= e1_b_c; s2_e1[3] <= e1_a_c;
-			s2_wt[0] <= s1_wt64; s2_wt[1] <= s1_wt64; s2_wt[2] <= s1_wt64; s2_wt[3] <= s1_wt64;
+			for (ri = 0; ri < 4; ri = ri + 1)
+				s2_v_oh[ri] <= s1_v_oh[ri];
+			s2_v_zero_a <= s1_v_zero; s2_v_zero_b <= s1_v_zero;
+			s2_v_one_a  <= s1_v_one;  s2_v_one_b  <= s1_v_one;
 		end
 
 		/* ----------------------------------------------------------------- */
-		/* Stage 2 -> 3: Carry-save endpoint interpolation (0 multipliers!)  */
-		/*   e0*(64-w) + e1*w + 32 = e0 + 32 + sum_{j=0..5} ((w[j]?e1:e0)<<j)*/
-		/*   Also precompute unorm16_to_fp16(s2_void_col) in parallel!       */
+		/* Stage 2 -> 3: Weight offset + CEM1 8b add + void FP16 mux         */
 		/* ----------------------------------------------------------------- */
-		wire [13:0] s2_sum_w [0:3];
-		wire [13:0] s2_cry_w [0:3];
-		wire [63:0] s2_void_fp16_u16;
+		wire [5:0] s2_tidx_x3;
+		wire       s2_m3_co_u;
+		am_add #(.W(6)) u_m3 (.a({2'b00, s2_tidx[3:0]}), .b({1'b0, s2_tidx[3:0], 1'b0}), .ci(1'b0), .s(s2_tidx_x3), .co(s2_m3_co_u));
+		wire [2:0] s2_off_lo3 = (s2_wbits_a == 3'd1) ? s2_tidx[2:0] :
+		                        (s2_wbits_a == 3'd2) ? {s2_tidx[1:0], 1'b0} :
+		                        (s2_wbits_a == 3'd3) ? s2_tidx_x3[2:0] :
+		                                               {s2_tidx[0], 2'b00};
+		wire [2:0] s2_off_hi3 = (s2_wbits_b == 3'd1) ? s2_tidx[5:3] :
+		                        (s2_wbits_b == 3'd2) ? s2_tidx[4:2] :
+		                        (s2_wbits_b == 3'd3) ? s2_tidx_x3[5:3] :
+		                                               s2_tidx[3:1];
+		wire [5:0] s2_off = {s2_off_hi3, s2_off_lo3};
+		/* 4 independent copies of s2_off[1:0] driven from dont_touch FFs (FO = 8 each!) */
+		wire [1:0] s2_off_lo_rep [0:3];
+		genvar go2;
+		for (go2 = 0; go2 < 4; go2 = go2 + 1) begin : g_off_lo_rep
+			wire [1:0] tl = s2_tidx_lo[go2];
+			wire [2:0] wb = s2_wbits_lo[go2];
+			assign s2_off_lo_rep[go2] =
+				(wb == 3'd1) ? tl :
+				(wb == 3'd2) ? {tl[0], 1'b0} :
+				(wb == 3'd3) ? {tl[1] ^ tl[0], tl[0]} : 2'b00;
+		end
+
+		wire [7:0] s2_cem1_sum;
+		wire       s2_cem1_co_u;
+		am_add #(.W(8)) u_cem1 (.a(s2_ep[7:0]), .b(s2_ep[15:8]), .ci(1'b0), .s(s2_cem1_sum), .co(s2_cem1_co_u));
+
+		wire [63:0] s2_void_fp16_w;
+		for (gv = 0; gv < 4; gv = gv + 1) begin : g_vfp
+			if (ENABLE_ASTC_HDR != 0) begin : g_vh
+				wire [15:0] u16_fp_lo = u8_oh_to_fp16(s2_void_col[gv*16+8 +: 8], s2_v_oh[gv], s2_v_zero_a[gv], s2_v_one_a[gv]);
+				wire [15:0] u16_fp_hi = u8_oh_to_fp16(s2_void_col[gv*16+8 +: 8], s2_v_oh[gv], s2_v_zero_b[gv], s2_v_one_b[gv]);
+				assign s2_void_fp16_w[gv*16 + 0 +: 8] = s2_void_h[gv*2 + 0] ? s2_void_col[gv*16 + 0 +: 8] : u16_fp_lo[7:0];
+				assign s2_void_fp16_w[gv*16 + 8 +: 8] = s2_void_h[gv*2 + 1] ? s2_void_col[gv*16 + 8 +: 8] : u16_fp_hi[15:8];
+				wire unused_u16_fp = &{1'b0, u16_fp_lo[15:8], u16_fp_hi[7:0]};
+			end else begin : g_vn
+				assign s2_void_fp16_w[gv*16 +: 16] = 16'd0;
+			end
+		end
+
+		(* extract_reset = "no" *) reg        s3_is_hdr, s3_is_srgb, s3_void, s3_void_h;
+		(* extract_reset = "no", keep = "true", dont_touch = "true" *) reg [3:0] s3_cem_r, s3_cem_g0, s3_cem_g1, s3_cem_b0, s3_cem_b1, s3_cem_a0, s3_cem_a1;
+		(* extract_reset = "no" *) reg [2:0]  s3_wbits;
+		(* extract_reset = "no", keep = "true", dont_touch = "true" *) reg [1:0] s3_off_lo  [0:31];
+		(* extract_reset = "no", keep = "true", dont_touch = "true" *) reg [1:0] s3_off_mid [0:3];
+		(* extract_reset = "no", keep = "true", dont_touch = "true" *) reg [1:0] s3_off_hi  [0:3];
+		(* extract_reset = "no" *) reg [63:0] s3_ep, s3_wt_rev;
+		(* extract_reset = "no" *) reg [7:0]  s3_cem1_sum;
+		(* extract_reset = "no" *) reg [31:0] s3_void_ldr;
+		(* extract_reset = "no" *) reg [63:0] s3_void_hdr;
+		always @(posedge clk) begin
+			s3_is_hdr   <= s2_is_hdr;
+			s3_is_srgb  <= s2_is_srgb;
+			s3_void     <= s2_void;
+			s3_void_h   <= s2_void_h[8];
+			s3_cem_r    <= s2_cem;
+			s3_cem_g0   <= s2_cem; s3_cem_g1 <= s2_cem;
+			s3_cem_b0   <= s2_cem; s3_cem_b1 <= s2_cem;
+			s3_cem_a0   <= s2_cem; s3_cem_a1 <= s2_cem;
+			s3_wbits    <= s2_wbits_a;
+			for (ri = 0; ri < 8; ri = ri + 1) begin
+				s3_off_lo[ri]      <= s2_off_lo_rep[0];
+				s3_off_lo[ri + 8]  <= s2_off_lo_rep[1];
+				s3_off_lo[ri + 16] <= s2_off_lo_rep[2];
+				s3_off_lo[ri + 24] <= s2_off_lo_rep[3];
+			end
+			for (ri = 0; ri < 4; ri = ri + 1) begin
+				s3_off_mid[ri] <= s2_off[3:2];
+				s3_off_hi[ri]  <= s2_off[5:4];
+			end
+			s3_ep       <= s2_ep;
+			s3_cem1_sum <= s2_cem1_sum;
+			s3_wt_rev   <= s2_wt_rev;
+			s3_void_ldr <= {s2_void_col[63:56], s2_void_col[47:40], s2_void_col[31:24], s2_void_col[15:8]};
+			s3_void_hdr <= s2_void_fp16_w;
+		end
+
+		/* ----------------------------------------------------------------- */
+		/* Stage 3 -> 4: Banked 64 -> 4 weight extract + endpoint CEM unpack */
+		/* ----------------------------------------------------------------- */
+		reg [7:0] e0_r_c, e0_g_c, e0_b_c, e0_a_c;
+		reg [7:0] e1_r_c, e1_g_c, e1_b_c, e1_a_c;
+		always @(*) begin
+			e0_r_c = s3_ep[7:0];
+			e1_r_c = (s3_cem_r == 4'd1) ? s3_cem1_sum : s3_ep[15:8];
+			case (s3_cem_g0)
+			4'd0, 4'd1, 4'd4: e0_g_c = s3_ep[7:0];
+			default:          e0_g_c = s3_ep[23:16];
+			endcase
+			case (s3_cem_g1)
+			4'd0, 4'd4: e1_g_c = s3_ep[15:8];
+			4'd1:       e1_g_c = s3_cem1_sum;
+			default:    e1_g_c = s3_ep[31:24];
+			endcase
+			case (s3_cem_b0)
+			4'd0, 4'd1, 4'd4: e0_b_c = s3_ep[7:0];
+			default:          e0_b_c = s3_ep[39:32];
+			endcase
+			case (s3_cem_b1)
+			4'd0, 4'd4: e1_b_c = s3_ep[15:8];
+			4'd1:       e1_b_c = s3_cem1_sum;
+			default:    e1_b_c = s3_ep[47:40];
+			endcase
+			case (s3_cem_a0)
+			4'd0, 4'd1, 4'd8: e0_a_c = 8'hFF;
+			4'd4:             e0_a_c = s3_ep[23:16];
+			4'd12:            e0_a_c = s3_ep[55:48];
+			default:          e0_a_c = s3_cem_a0[2] ? s3_ep[55:48] : 8'hFF;
+			endcase
+			case (s3_cem_a1)
+			4'd0, 4'd1, 4'd8: e1_a_c = 8'hFF;
+			4'd4:             e1_a_c = s3_ep[31:24];
+			4'd12:            e1_a_c = s3_ep[63:56];
+			default:          e1_a_c = s3_cem_a1[2] ? s3_ep[63:56] : 8'hFF;
+			endcase
+		end
+
+		wire [66:0] s3_wt_pad = {3'd0, s3_wt_rev};
+		wire [3:0]  s3_wt4 [0:3];
+		genvar gwb, gq;
+		for (gwb = 0; gwb < 4; gwb = gwb + 1) begin : g_wt_64to4
+			wire [63:0] wt_sh = s3_wt_pad[gwb +: 64];
+			wire [15:0] l1_w;
+			for (gq = 0; gq < 16; gq = gq + 1) begin : g_l1
+				wire [1:0] olo = s3_off_lo[gwb * 8 + (gq / 2)];
+				assign l1_w[gq] = olo[1] ? (olo[0] ? wt_sh[gq*4+3] : wt_sh[gq*4+2]) :
+				                           (olo[0] ? wt_sh[gq*4+1] : wt_sh[gq*4+0]);
+			end
+			for (gq = 0; gq < 4; gq = gq + 1) begin : g_l2
+				wire [1:0] omid = s3_off_mid[gwb];
+				assign s3_wt4[gwb][gq] = omid[1] ? (omid[0] ? l1_w[gq*4+3] : l1_w[gq*4+2]) :
+				                                   (omid[0] ? l1_w[gq*4+1] : l1_w[gq*4+0]);
+			end
+		end
+
+		(* extract_reset = "no" *) reg        s4_is_hdr, s4_is_srgb, s4_void, s4_void_h;
+		(* extract_reset = "no" *) reg [2:0]  s4_wbits;
+		(* extract_reset = "no", keep = "true", dont_touch = "true" *) reg [1:0] s4_off_hi [0:3];
+		(* extract_reset = "no" *) reg [3:0]  s4_wt4 [0:3];
+		(* extract_reset = "no" *) reg [31:0] s4_void_ldr;
+		(* extract_reset = "no" *) reg [63:0] s4_void_hdr;
+		(* extract_reset = "no" *) reg [7:0]  s4_e0 [0:3];
+		(* extract_reset = "no" *) reg [7:0]  s4_e1 [0:3];
+		always @(posedge clk) begin
+			s4_is_hdr   <= s3_is_hdr;
+			s4_is_srgb  <= s3_is_srgb;
+			s4_void     <= s3_void;
+			s4_void_h   <= s3_void_h;
+			s4_wbits    <= s3_wbits;
+			s4_void_ldr <= s3_void_ldr;
+			s4_void_hdr <= s3_void_hdr;
+			for (ri = 0; ri < 4; ri = ri + 1) begin
+				s4_off_hi[ri] <= s3_off_hi[ri];
+				s4_wt4[ri]    <= s3_wt4[ri];
+			end
+			s4_e0[0] <= e0_r_c; s4_e0[1] <= e0_g_c; s4_e0[2] <= e0_b_c; s4_e0[3] <= e0_a_c;
+			s4_e1[0] <= e1_r_c; s4_e1[1] <= e1_g_c; s4_e1[2] <= e1_b_c; s4_e1[3] <= e1_a_c;
+		end
+
+		/* ----------------------------------------------------------------- */
+		/* Stage 4 -> 5: Final 4 -> 1 weight select + wt64 LUT (depth <= 9)  */
+		/* ----------------------------------------------------------------- */
+		wire [3:0] s4_wraw;
+		for (gwb = 0; gwb < 4; gwb = gwb + 1) begin : g_wt_4to1
+			wire [1:0] ohi = s4_off_hi[gwb];
+			assign s4_wraw[gwb] = ohi[1] ? (ohi[0] ? s4_wt4[gwb][3] : s4_wt4[gwb][2]) :
+			                               (ohi[0] ? s4_wt4[gwb][1] : s4_wt4[gwb][0]);
+		end
+		reg [6:0] s4_wt64;
+		always @(*) begin
+			case (s4_wbits)
+			3'd1:    s4_wt64 = s4_wraw[0] ? 7'd64 : 7'd0;
+			3'd2:    s4_wt64 = (s4_wraw[1:0] == 2'd0) ? 7'd0 :
+			                   (s4_wraw[1:0] == 2'd1) ? 7'd21 :
+			                   (s4_wraw[1:0] == 2'd2) ? 7'd43 : 7'd64;
+			3'd3:    s4_wt64 = wt3_lut(s4_wraw[2:0]);
+			default: s4_wt64 = (s4_wraw == 4'd15) ? 7'd64 : {1'b0, s4_wraw, 2'd0};
+			endcase
+		end
+
+		(* extract_reset = "no" *) reg        s5_is_hdr, s5_is_srgb, s5_void, s5_void_h;
+		(* extract_reset = "no" *) reg [31:0] s5_void_ldr;
+		(* extract_reset = "no" *) reg [63:0] s5_void_hdr;
+		/* Replicated e0/e1 per half-CSA -> FO <= 8 on every bit! */
+		(* extract_reset = "no", keep = "true", dont_touch = "true" *) reg [7:0] s5_e0_a [0:3], s5_e0_b [0:3];
+		(* extract_reset = "no", keep = "true", dont_touch = "true" *) reg [7:0] s5_e1_a [0:3], s5_e1_b [0:3];
+		(* extract_reset = "no", keep = "true", dont_touch = "true" *) reg [6:0] s5_wt [0:3];
+		always @(posedge clk) begin
+			s5_is_hdr   <= s4_is_hdr;
+			s5_is_srgb  <= s4_is_srgb;
+			s5_void     <= s4_void;
+			s5_void_h   <= s4_void_h;
+			s5_void_ldr <= s4_void_ldr;
+			s5_void_hdr <= s4_void_hdr;
+			for (ri = 0; ri < 4; ri = ri + 1) begin
+				s5_e0_a[ri] <= s4_e0[ri]; s5_e0_b[ri] <= s4_e0[ri];
+				s5_e1_a[ri] <= s4_e1[ri]; s5_e1_b[ri] <= s4_e1[ri];
+				s5_wt[ri]   <= s4_wt64;
+			end
+		end
+
+		/* ----------------------------------------------------------------- */
+		/* Stage 5 -> 6: Interpolation CSA level 1 (depth <= 8, FO <= 10)    */
+		/* ----------------------------------------------------------------- */
+		wire [13:0] s5_l1_0 [0:3], s5_l1_1 [0:3], s5_l1_2 [0:3], s5_l1_3 [0:3];
 		genvar gc;
-		for (gc = 0; gc < 4; gc = gc + 1) begin : g_interp_csa
-			wire [7:0]  e0 = s2_e0[gc];
-			wire [7:0]  e1 = s2_e1[gc];
-			wire [5:0]  w  = s2_wt[gc][5:0];
-			wire [13:0] r0 = {6'd0, w[0] ? e1 : e0};
-			wire [13:0] r1 = {5'd0, w[1] ? e1 : e0, 1'd0};
-			wire [13:0] r2 = {4'd0, w[2] ? e1 : e0, 2'd0};
-			wire [13:0] r3 = {3'd0, w[3] ? e1 : e0, 3'd0};
-			wire [13:0] r4 = {2'd0, w[4] ? e1 : e0, 4'd0};
-			wire [13:0] r5 = {1'd0, w[5] ? e1 : e0, 5'd0};
-			wire [13:0] r6 = {6'd0, e0};
+		for (gc = 0; gc < 4; gc = gc + 1) begin : g_csa_l1
+			wire [7:0]  e0a = s5_e0_a[gc]; wire [7:0] e0b = s5_e0_b[gc];
+			wire [7:0]  e1a = s5_e1_a[gc]; wire [7:0] e1b = s5_e1_b[gc];
+			wire [5:0]  w   = s5_wt[gc][5:0];
+			wire [13:0] r0 = {6'd0, w[0] ? e1a : e0a};
+			wire [13:0] r1 = {5'd0, w[1] ? e1a : e0a, 1'd0};
+			wire [13:0] r2 = {4'd0, w[2] ? e1a : e0a, 2'd0};
+			wire [13:0] r3 = {3'd0, w[3] ? e1b : e0b, 3'd0};
+			wire [13:0] r4 = {2'd0, w[4] ? e1b : e0b, 4'd0};
+			wire [13:0] r5 = {1'd0, w[5] ? e1b : e0b, 5'd0};
+			wire [13:0] r6 = {6'd0, e0b};
 			wire [13:0] r7 = 14'd32;
 
 			wire [13:0] ta   = r0 ^ r1;
@@ -338,8 +476,8 @@ module atg_tu_astc #(
 			wire [13:0] cina = {coa[12:0], 1'b0};
 			wire [13:0] spa  = ta ^ ua;
 			wire [13:0] ca_v = (spa & cina) | (~spa & r3);
-			wire [13:0] l1_0 = spa ^ cina;
-			wire [13:0] l1_1 = {ca_v[12:0], 1'b0};
+			assign s5_l1_0[gc] = spa ^ cina;
+			assign s5_l1_1[gc] = {ca_v[12:0], 1'b0};
 
 			wire [13:0] tb   = r4 ^ r5;
 			wire [13:0] ub   = r6 ^ r7;
@@ -347,110 +485,161 @@ module atg_tu_astc #(
 			wire [13:0] cinb = {cob[12:0], 1'b0};
 			wire [13:0] spb  = tb ^ ub;
 			wire [13:0] cb_v = (spb & cinb) | (~spb & r7);
-			wire [13:0] l1_2 = spb ^ cinb;
-			wire [13:0] l1_3 = {cb_v[12:0], 1'b0};
+			assign s5_l1_2[gc] = spb ^ cinb;
+			assign s5_l1_3[gc] = {cb_v[12:0], 1'b0};
+			wire unused_l1_hi = &{1'b0, coa[13], ca_v[13], cob[13], cb_v[13]};
+		end
 
-			wire [13:0] t2   = l1_0 ^ l1_1;
-			wire [13:0] u2   = l1_2 ^ l1_3;
-			wire [13:0] co2  = (l1_0 & l1_1) | (t2 & l1_2);
+		(* extract_reset = "no" *) reg        s6_is_hdr, s6_is_srgb, s6_void, s6_void_h;
+		(* extract_reset = "no" *) reg [3:0]  s6_w64;
+		(* extract_reset = "no" *) reg [31:0] s6_void_ldr;
+		(* extract_reset = "no" *) reg [63:0] s6_void_hdr;
+		(* extract_reset = "no" *) reg [13:0] s6_l1_0 [0:3], s6_l1_1 [0:3], s6_l1_2 [0:3], s6_l1_3 [0:3];
+		(* extract_reset = "no" *) reg [7:0]  s6_e1 [0:3];
+		always @(posedge clk) begin
+			s6_is_hdr   <= s5_is_hdr;
+			s6_is_srgb  <= s5_is_srgb;
+			s6_void     <= s5_void;
+			s6_void_h   <= s5_void_h;
+			s6_w64      <= {s5_wt[3][6], s5_wt[2][6], s5_wt[1][6], s5_wt[0][6]};
+			s6_void_ldr <= s5_void_ldr;
+			s6_void_hdr <= s5_void_hdr;
+			for (ri = 0; ri < 4; ri = ri + 1) begin
+				s6_l1_0[ri] <= s5_l1_0[ri]; s6_l1_1[ri] <= s5_l1_1[ri];
+				s6_l1_2[ri] <= s5_l1_2[ri]; s6_l1_3[ri] <= s5_l1_3[ri];
+				s6_e1[ri]   <= s5_e1_a[ri];
+			end
+		end
+
+		/* ----------------------------------------------------------------- */
+		/* Stage 6 -> 7: Interpolation CSA level 2 (depth <= 6)              */
+		/* ----------------------------------------------------------------- */
+		wire [13:0] s6_sum_w [0:3], s6_cry_w [0:3];
+		for (gc = 0; gc < 4; gc = gc + 1) begin : g_csa_l2
+			wire [13:0] t2   = s6_l1_0[gc] ^ s6_l1_1[gc];
+			wire [13:0] u2   = s6_l1_2[gc] ^ s6_l1_3[gc];
+			wire [13:0] co2  = (s6_l1_0[gc] & s6_l1_1[gc]) | (t2 & s6_l1_2[gc]);
 			wire [13:0] cin2 = {co2[12:0], 1'b0};
 			wire [13:0] sp2  = t2 ^ u2;
-			wire [13:0] c2_v = (sp2 & cin2) | (~sp2 & l1_3);
-			assign s2_sum_w[gc] = sp2 ^ cin2;
-			assign s2_cry_w[gc] = {c2_v[12:0], 1'b0};
-
-			if (ENABLE_ASTC_HDR != 0) begin : g_vfp
-				assign s2_void_fp16_u16[gc*16 +: 16] = s2_void_h ?
-					s2_void_col[gc*16 +: 16] : unorm16_to_fp16(s2_void_col[gc*16 +: 16]);
-			end else begin : g_no_vfp
-				assign s2_void_fp16_u16[gc*16 +: 16] = 16'd0;
-			end
-			wire unused_csa_hi = &{1'b0, coa[13], ca_v[13], cob[13], cb_v[13], co2[13], c2_v[13]};
+			wire [13:0] c2_v = (sp2 & cin2) | (~sp2 & s6_l1_3[gc]);
+			assign s6_sum_w[gc] = sp2 ^ cin2;
+			assign s6_cry_w[gc] = {c2_v[12:0], 1'b0};
+			wire unused_l2_hi = &{1'b0, co2[13], c2_v[13]};
 		end
 
-		/* Stage 3 registers */
-		(* extract_reset = "no" *) reg        s3_is_hdr, s3_is_srgb;
-		(* extract_reset = "no", keep = "true", dont_touch = "true" *)
-		reg [3:0]  s3_void_rgba, s3_void_h_rgba, s3_w64;
-		(* extract_reset = "no", keep = "true", dont_touch = "true" *)
-		reg [7:0]  s3_void_fp16;
-		(* extract_reset = "no" *) reg [31:0] s3_void_ldr;
-		(* extract_reset = "no" *) reg [63:0] s3_void_hdr;
-		(* extract_reset = "no" *) reg [13:0] s3_sum [0:3];
-		(* extract_reset = "no" *) reg [13:0] s3_cry [0:3];
-		(* extract_reset = "no" *) reg [7:0]  s3_e1  [0:3];
+		(* extract_reset = "no" *) reg        s7_is_hdr, s7_is_srgb, s7_void, s7_void_h;
+		(* extract_reset = "no", keep = "true", dont_touch = "true" *) reg [3:0] s7_w64;
+		(* extract_reset = "no" *) reg [31:0] s7_void_ldr;
+		(* extract_reset = "no" *) reg [63:0] s7_void_hdr;
+		(* extract_reset = "no" *) reg [13:0] s7_sum [0:3], s7_cry [0:3];
+		(* extract_reset = "no" *) reg [7:0]  s7_e1 [0:3];
 		always @(posedge clk) begin
-			s3_is_hdr      <= s2_is_hdr;
-			s3_is_srgb     <= s2_is_srgb;
-			s3_void_rgba   <= {4{s2_void}};
-			s3_void_h_rgba <= {4{s2_void_h}};
-			s3_void_fp16   <= {8{s2_void}};
-			s3_w64         <= {s2_wt[3][6], s2_wt[2][6], s2_wt[1][6], s2_wt[0][6]};
-			s3_void_ldr    <= {s2_void_col[63:56], s2_void_col[47:40], s2_void_col[31:24], s2_void_col[15:8]};
-			s3_void_hdr    <= s2_void_fp16_u16;
-			s3_sum[0] <= s2_sum_w[0]; s3_sum[1] <= s2_sum_w[1];
-			s3_sum[2] <= s2_sum_w[2]; s3_sum[3] <= s2_sum_w[3];
-			s3_cry[0] <= s2_cry_w[0]; s3_cry[1] <= s2_cry_w[1];
-			s3_cry[2] <= s2_cry_w[2]; s3_cry[3] <= s2_cry_w[3];
-			s3_e1[0]  <= s2_e1[0];    s3_e1[1]  <= s2_e1[1];
-			s3_e1[2]  <= s2_e1[2];    s3_e1[3]  <= s2_e1[3];
+			s7_is_hdr   <= s6_is_hdr;
+			s7_is_srgb  <= s6_is_srgb;
+			s7_void     <= s6_void;
+			s7_void_h   <= s6_void_h;
+			s7_w64      <= s6_w64;
+			s7_void_ldr <= s6_void_ldr;
+			s7_void_hdr <= s6_void_hdr;
+			for (ri = 0; ri < 4; ri = ri + 1) begin
+				s7_sum[ri] <= s6_sum_w[ri];
+				s7_cry[ri] <= s6_cry_w[ri];
+				s7_e1[ri]  <= s6_e1[ri];
+			end
 		end
 
 		/* ----------------------------------------------------------------- */
-		/* Stage 3 -> 4 (Output): 14-bit am_add + void-extent + HDR FP16     */
+		/* Stage 7 -> 8: 14-bit am_add final sum + w64 mux (depth <= 10)     */
 		/* ----------------------------------------------------------------- */
-		wire [7:0]  s3_interp [0:3];
-		wire [31:0] s3_ldr_rgba;
-		wire [63:0] s3_hdr_fp16;
-		wire [3:0]  s3_add_co_u;
-		wire [3:0]  s3_sum_lo_u;
-		for (gc = 0; gc < 4; gc = gc + 1) begin : g_fin_ch
+		wire [7:0] s7_interp [0:3];
+		wire [3:0] s7_add_co_u;
+		wire [3:0] s7_sum_lo_u;
+		for (gc = 0; gc < 4; gc = gc + 1) begin : g_fin_add
 			wire [13:0] fin_s;
-			am_add #(.W(14)) u_fin (.a(s3_sum[gc]), .b(s3_cry[gc]), .ci(1'b0), .s(fin_s), .co(s3_add_co_u[gc]));
-			assign s3_sum_lo_u[gc] = &{1'b0, fin_s[5:0]};
-			assign s3_interp[gc]   = s3_w64[gc] ? s3_e1[gc] : fin_s[13:6];
+			am_add #(.W(14)) u_fin (.a(s7_sum[gc]), .b(s7_cry[gc]), .ci(1'b0), .s(fin_s), .co(s7_add_co_u[gc]));
+			assign s7_sum_lo_u[gc] = &{1'b0, fin_s[5:0]};
+			assign s7_interp[gc]   = s7_w64[gc] ? s7_e1[gc] : fin_s[13:6];
+		end
 
+		(* extract_reset = "no" *) reg        s8_is_hdr, s8_is_srgb;
+		(* extract_reset = "no", keep = "true", dont_touch = "true" *) reg [3:0] s8_void_rgba, s8_void_h_rgba;
+		(* extract_reset = "no", keep = "true", dont_touch = "true" *) reg [7:0] s8_void_fp16;
+		(* extract_reset = "no" *) reg [31:0] s8_void_ldr;
+		(* extract_reset = "no" *) reg [63:0] s8_void_hdr;
+		(* extract_reset = "no", keep = "true", dont_touch = "true" *) reg [7:0] s8_interp_a [0:3], s8_interp_b [0:3];
+		always @(posedge clk) begin
+			s8_is_hdr      <= s7_is_hdr;
+			s8_is_srgb     <= s7_is_srgb;
+			s8_void_rgba   <= {4{s7_void}};
+			s8_void_h_rgba <= {4{s7_void_h}};
+			s8_void_fp16   <= {8{s7_void}};
+			s8_void_ldr    <= s7_void_ldr;
+			s8_void_hdr    <= s7_void_hdr;
+			for (ri = 0; ri < 4; ri = ri + 1) begin
+				s8_interp_a[ri] <= s7_interp[ri];
+				s8_interp_b[ri] <= s7_interp[ri];
+			end
+		end
+
+		/* ----------------------------------------------------------------- */
+		/* Stage 8 -> 9 (Output): LDR RGBA8 -> HDR FP16 + void-extent mux    */
+		/* ----------------------------------------------------------------- */
+		wire [31:0] s8_ldr_rgba;
+		wire [63:0] s8_hdr_fp16;
+		for (gc = 0; gc < 4; gc = gc + 1) begin : g_fin_out
 			wire [7:0] err_b = (gc == 1) ? 8'h00 : 8'hFF; /* magenta 0xFF_FF_00_FF */
-			assign s3_ldr_rgba[gc*8 +: 8] = s3_void_rgba[gc] ?
-				(s3_void_h_rgba[gc] ? err_b : s3_void_ldr[gc*8 +: 8]) :
-				s3_interp[gc];
+			assign s8_ldr_rgba[gc*8 +: 8] = s8_void_rgba[gc] ?
+				(s8_void_h_rgba[gc] ? err_b : s8_void_ldr[gc*8 +: 8]) :
+				s8_interp_a[gc];
 
 			if (ENABLE_ASTC_HDR != 0) begin : g_hdr_ch
-				wire [15:0] fp_u8 = unorm8_to_fp16(s3_interp[gc]);
-				assign s3_hdr_fp16[gc*16 + 0 +: 8] = s3_void_fp16[gc*2 + 0] ? s3_void_hdr[gc*16 + 0 +: 8] : fp_u8[7:0];
-				assign s3_hdr_fp16[gc*16 + 8 +: 8] = s3_void_fp16[gc*2 + 1] ? s3_void_hdr[gc*16 + 8 +: 8] : fp_u8[15:8];
+				wire [7:0]  oh_u    = u8_onehot(s8_interp_a[gc]);
+				wire        u_zero_a = (s8_interp_a[gc] == 8'd0);
+				wire        u_one_a  = (s8_interp_a[gc] == 8'hFF);
+				wire        u_zero_b = (s8_interp_b[gc] == 8'd0);
+				wire        u_one_b  = (s8_interp_b[gc] == 8'hFF);
+				wire [15:0] fp_u8_lo = u8_oh_to_fp16(s8_interp_b[gc], oh_u, u_zero_a, u_one_a);
+				wire [15:0] fp_u8_hi = u8_oh_to_fp16(s8_interp_b[gc], oh_u, u_zero_b, u_one_b);
+				assign s8_hdr_fp16[gc*16 + 0 +: 8] = s8_void_fp16[gc*2 + 0] ? s8_void_hdr[gc*16 + 0 +: 8] : fp_u8_lo[7:0];
+				assign s8_hdr_fp16[gc*16 + 8 +: 8] = s8_void_fp16[gc*2 + 1] ? s8_void_hdr[gc*16 + 8 +: 8] : fp_u8_hi[15:8];
+				wire unused_fp_u8 = &{1'b0, fp_u8_lo[15:8], fp_u8_hi[7:0]};
 			end else begin : g_no_hdr_ch
-				assign s3_hdr_fp16[gc*16 +: 16] = 16'd0;
+				assign s8_hdr_fp16[gc*16 +: 16] = 16'd0;
 			end
 		end
 
-		/* Output registers split across reset tree leaves (<= 16 FFs per leaf) */
+		/* Output registers split across reset tree leaves (<= 16 FFs/leaf, 0 MULTIDRIVEN) */
 		always @(posedge clk or posedge rst_o1[0]) begin
 			if (rst_o1[0]) o_kind <= 2'd0;
-			else           o_kind <= s3_is_hdr ? 2'd2 : s3_is_srgb ? 2'd1 : 2'd0;
+			else           o_kind <= s8_is_hdr ? 2'd2 : s8_is_srgb ? 2'd1 : 2'd0;
 		end
 		genvar go;
 		for (go = 0; go < 4; go = go + 1) begin : g_o_rgba
+			(* extract_reset = "no" *) reg [7:0] r_rgba_b;
 			always @(posedge clk or posedge rst_o1[go]) begin
-				if (rst_o1[go]) o_rgba[go*8 +: 8] <= 8'd0;
-				else            o_rgba[go*8 +: 8] <= s3_ldr_rgba[go*8 +: 8];
+				if (rst_o1[go]) r_rgba_b <= 8'd0;
+				else            r_rgba_b <= s8_ldr_rgba[go*8 +: 8];
 			end
+			assign o_rgba[go*8 +: 8] = r_rgba_b;
 		end
 		for (go = 0; go < 8; go = go + 1) begin : g_o_fp16
+			(* extract_reset = "no" *) reg [7:0] r_fp16_b;
 			always @(posedge clk or posedge rst_o0[go]) begin
-				if (rst_o0[go]) o_fp16[go*8 +: 8] <= 8'd0;
-				else            o_fp16[go*8 +: 8] <= s3_hdr_fp16[go*8 +: 8];
+				if (rst_o0[go]) r_fp16_b <= 8'd0;
+				else            r_fp16_b <= s8_hdr_fp16[go*8 +: 8];
 			end
+			assign o_fp16[go*8 +: 8] = r_fp16_b;
 		end
 
-		wire unused_astc_ok = &{1'b0, s0_bwh[7:4], i_block[10], s0_cs_cr[5],
-			s0_tidx_co_u, s1_cem1_co_u, s1_m3_co_u, s3_add_co_u, s3_sum_lo_u, s3_void_fp16, s3_void_hdr};
+		wire unused_astc_ok = &{1'b0, i_block[10], s1_cs_cr[5], s2_off[1:0],
+			s1_tidx_co_u, s2_m3_co_u, s2_cem1_co_u, s7_add_co_u, s7_sum_lo_u,
+			s1_void_col, s2_void_col, s2_void_h, s2_v_oh[0], s2_v_oh[1], s2_v_oh[2], s2_v_oh[3],
+			s2_v_zero_a, s2_v_zero_b, s2_v_one_a, s2_v_one_b, s3_wt_pad[66:64],
+			s8_void_fp16, s8_void_hdr, s8_interp_b[0], s8_interp_b[1], s8_interp_b[2], s8_interp_b[3]};
 	end else begin : g_no_astc
-		always @(*) begin
-			o_kind = 2'd0;
-			o_rgba = 32'd0;
-			o_fp16 = 64'd0;
-		end
+		always @(*) o_kind = 2'd0;
+		assign o_rgba = 32'd0;
+		assign o_fp16 = 64'd0;
 		wire unused_astc_off = &{1'b0, clk, rst_n, i_fmt, i_block, i_sx, i_sy};
 	end
 	endgenerate

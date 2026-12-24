@@ -989,42 +989,38 @@ reg [LA_W-1:0] p0_line;
 reg [2:0] p0_psl;
 	reg [7:0] p0_is_s0_rep;
 
-	/* GHCI 1.1 Depth/Stencil Resolve 2-stage reduction tree (Stage P -> P0 -> P1). */
-	function [31:0] ds_f32_minmax;
+	/* GHCI 1.1 Depth/Stencil Resolve 2-stage reduction tree (Stage P -> P0 -> P1).
+	 * Unified 31-bit magnitude comparator for both unsigned integer (D16/D24: bit 31 = 0)
+	 * and IEEE-754 FP32 (D32F/D32F_S8), with per-pixel registered format/mode decode. */
+	function [31:0] ds_depth_minmax;
 		input [31:0] a;
 		input [31:0] b;
+		input        is_fp;
 		input        is_max;
-		reg a_nan, b_nan, a_zero, b_zero, a_lt_b;
+		input        pick_a_only;
+		reg a_nan, b_nan, both_z, u_lt, fp_a_lt_b, pick_b;
 		begin
-			a_nan  = (&a[30:23]) && (|a[22:0]);
-			b_nan  = (&b[30:23]) && (|b[22:0]);
-			a_zero = (a[30:0] == 31'd0);
-			b_zero = (b[30:0] == 31'd0);
-			if (a_nan)
-				ds_f32_minmax = b;
-			else if (b_nan)
-				ds_f32_minmax = a;
-			else if (a_zero && b_zero)
-				ds_f32_minmax = is_max ? (a[31] ? b : a) : (a[31] ? a : b);
-			else begin
-				if (a[31] != b[31])
-					a_lt_b = a[31];
-				else if (a[31])
-					a_lt_b = (a[30:0] > b[30:0]);
-		else
-					a_lt_b = (a[30:0] < b[30:0]);
-				ds_f32_minmax = is_max ? (a_lt_b ? b : a) : (a_lt_b ? a : b);
-						end
-					end
-	endfunction
-
-	function [31:0] ds_u32_minmax;
-		input [31:0] a;
-		input [31:0] b;
-		input        is_max;
-		begin
-			ds_u32_minmax = is_max ? ((a >= b) ? a : b) : ((a <= b) ? a : b);
-				end
+			u_lt = (a[30:0] < b[30:0]);
+			if (pick_a_only) begin
+				pick_b = 1'b0;
+			end else if (!is_fp) begin
+				pick_b = is_max ? u_lt : !u_lt;
+			end else begin
+				a_nan  = (&a[30:23]) && (|a[22:0]);
+				b_nan  = (&b[30:23]) && (|b[22:0]);
+				both_z = (a[30:0] == 31'd0) && (b[30:0] == 31'd0);
+				fp_a_lt_b = (a[31] != b[31]) ? a[31] : (a[31] ? !u_lt : u_lt);
+				if (a_nan)
+					pick_b = 1'b1;
+				else if (b_nan)
+					pick_b = 1'b0;
+				else if (both_z)
+					pick_b = is_max ? a[31] : !a[31];
+				else
+					pick_b = is_max ? fp_a_lt_b : !fp_a_lt_b;
+			end
+			ds_depth_minmax = pick_b ? b : a;
+		end
 	endfunction
 
 	function [7:0] ds_u8_minmax;
@@ -1033,12 +1029,9 @@ reg [2:0] p0_psl;
 		input       is_max;
 		begin
 			ds_u8_minmax = is_max ? ((a >= b) ? a : b) : ((a <= b) ? a : b);
-			end
+		end
 	endfunction
 
-	wire        ds_is_fp    = (ds_fmt == 8'h72) || (ds_fmt == 8'h75);
-	wire        ds_d_is_max = (ds_d_mode == 3'd4);
-	wire        ds_s_is_max = (ds_s_mode == 3'd4);
 	wire [127:0] ds_s1_d01, ds_s1_d23;
 	wire [31:0]  ds_s1_s01, ds_s1_s23;
 	wire [31:0]  ds_fin_d [0:3];
@@ -1047,6 +1040,25 @@ reg [2:0] p0_psl;
 	genvar gdp, gdk;
 	generate
 		for (gdp = 0; gdp < 4; gdp = gdp + 1) begin : g_ds_px
+			/* Per-pixel registered pre-decode of quasi-static DS format/mode (breaks m_ds_fmt fanout) */
+			(* equivalent_register_removal = "no" *) reg ds_sel_d16_r, ds_sel_d24_r, ds_sel_d32_r, ds_sel_d64_r;
+			(* equivalent_register_removal = "no" *) reg ds_sel_s8_r, ds_sel_s24_r, ds_sel_s64_r;
+			(* equivalent_register_removal = "no" *) reg ds_is_fp_r, ds_d_is_max_r, ds_d_is_s0_r, ds_s_is_max_r, ds_s_is_s0_r;
+			always @(posedge clk) begin
+				ds_sel_d16_r  <= (ds_fmt == 8'h70);
+				ds_sel_d24_r  <= (ds_fmt == 8'h71) || (ds_fmt == 8'h74);
+				ds_sel_d32_r  <= (ds_fmt == 8'h72);
+				ds_sel_d64_r  <= (ds_fmt == 8'h75);
+				ds_sel_s8_r   <= (ds_fmt == 8'h73);
+				ds_sel_s24_r  <= (ds_fmt == 8'h74);
+				ds_sel_s64_r  <= (ds_fmt == 8'h75);
+				ds_is_fp_r    <= (ds_fmt == 8'h72) || (ds_fmt == 8'h75);
+				ds_d_is_max_r <= (ds_d_mode == 3'd4);
+				ds_d_is_s0_r  <= (ds_d_mode == 3'd1);
+				ds_s_is_max_r <= (ds_s_mode == 3'd4);
+				ds_s_is_s0_r  <= (ds_s_mode == 3'd1);
+			end
+
 			wire [31:0] d_in [0:3];
 			wire [7:0]  s_in [0:3];
 			for (gdk = 0; gdk < 4; gdk = gdk + 1) begin : g_ds_s
@@ -1057,34 +1069,30 @@ reg [2:0] p0_psl;
 				if (gdp < 2) begin : g_ds64
 					wire [31:0] d64_d = p_win[64*DS_SL +: 32];
 					wire [7:0]  d64_s = p_win[64*DS_SL + 32 +: 8];
-					assign d_in[gdk] = (ds_fmt == 8'h70) ? {16'd0, d16_v} :
-					                   (ds_fmt == 8'h71 || ds_fmt == 8'h74) ? {8'd0, d32_v[23:0]} :
-					                   (ds_fmt == 8'h72) ? d32_v :
-					                   (ds_fmt == 8'h75) ? d64_d : 32'd0;
-					assign s_in[gdk] = (ds_fmt == 8'h73) ? s8_v :
-					                   (ds_fmt == 8'h74) ? d32_v[31:24] :
-					                   (ds_fmt == 8'h75) ? d64_s : 8'd0;
+					assign d_in[gdk] = ds_sel_d16_r ? {16'd0, d16_v} :
+					                   ds_sel_d24_r ? {8'd0, d32_v[23:0]} :
+					                   ds_sel_d32_r ? d32_v :
+					                   ds_sel_d64_r ? d64_d : 32'd0;
+					assign s_in[gdk] = ds_sel_s8_r  ? s8_v :
+					                   ds_sel_s24_r ? d32_v[31:24] :
+					                   ds_sel_s64_r ? d64_s : 8'd0;
 				end else begin : g_ds32
-					assign d_in[gdk] = (ds_fmt == 8'h70) ? {16'd0, d16_v} :
-					                   (ds_fmt == 8'h71 || ds_fmt == 8'h74) ? {8'd0, d32_v[23:0]} :
-					                   (ds_fmt == 8'h72) ? d32_v : 32'd0;
-					assign s_in[gdk] = (ds_fmt == 8'h73) ? s8_v :
-					                   (ds_fmt == 8'h74) ? d32_v[31:24] : 8'd0;
+					assign d_in[gdk] = ds_sel_d16_r ? {16'd0, d16_v} :
+					                   ds_sel_d24_r ? {8'd0, d32_v[23:0]} :
+					                   ds_sel_d32_r ? d32_v : 32'd0;
+					assign s_in[gdk] = ds_sel_s8_r  ? s8_v :
+					                   ds_sel_s24_r ? d32_v[31:24] : 8'd0;
+				end
 			end
-		end
-			assign ds_s1_d01[gdp*32 +: 32] = (ds_d_mode == 3'd1) ? d_in[0] :
-				(ds_is_fp ? ds_f32_minmax(d_in[0], d_in[1], ds_d_is_max) : ds_u32_minmax(d_in[0], d_in[1], ds_d_is_max));
-			assign ds_s1_d23[gdp*32 +: 32] = (ds_d_mode == 3'd1) ? d_in[0] :
-				(ds_is_fp ? ds_f32_minmax(d_in[2], d_in[3], ds_d_is_max) : ds_u32_minmax(d_in[2], d_in[3], ds_d_is_max));
-			assign ds_s1_s01[gdp*8 +: 8]   = (ds_s_mode == 3'd1) ? s_in[0] : ds_u8_minmax(s_in[0], s_in[1], ds_s_is_max);
-			assign ds_s1_s23[gdp*8 +: 8]   = (ds_s_mode == 3'd1) ? s_in[0] : ds_u8_minmax(s_in[2], s_in[3], ds_s_is_max);
+			assign ds_s1_d01[gdp*32 +: 32] = ds_depth_minmax(d_in[0], d_in[1], ds_is_fp_r, ds_d_is_max_r, ds_d_is_s0_r);
+			assign ds_s1_d23[gdp*32 +: 32] = ds_depth_minmax(d_in[2], d_in[3], ds_is_fp_r, ds_d_is_max_r, 1'b0);
+			assign ds_s1_s01[gdp*8 +: 8]   = ds_s_is_s0_r ? s_in[0] : ds_u8_minmax(s_in[0], s_in[1], ds_s_is_max_r);
+			assign ds_s1_s23[gdp*8 +: 8]   = ds_u8_minmax(s_in[2], s_in[3], ds_s_is_max_r);
 
-			assign ds_fin_d[gdp] = (ds_d_mode == 3'd1) ? p0_ds_d01[gdp*32 +: 32] :
-				(ds_is_fp ? ds_f32_minmax(p0_ds_d01[gdp*32 +: 32], p0_ds_d23[gdp*32 +: 32], ds_d_is_max) :
-				            ds_u32_minmax(p0_ds_d01[gdp*32 +: 32], p0_ds_d23[gdp*32 +: 32], ds_d_is_max));
-			assign ds_fin_s[gdp] = (ds_s_mode == 3'd1) ? p0_ds_s01[gdp*8 +: 8] :
-				ds_u8_minmax(p0_ds_s01[gdp*8 +: 8], p0_ds_s23[gdp*8 +: 8], ds_s_is_max);
-			end
+			assign ds_fin_d[gdp] = ds_depth_minmax(p0_ds_d01[gdp*32 +: 32], p0_ds_d23[gdp*32 +: 32], ds_is_fp_r, ds_d_is_max_r, ds_d_is_s0_r);
+			assign ds_fin_s[gdp] = ds_s_is_s0_r ? p0_ds_s01[gdp*8 +: 8] :
+				ds_u8_minmax(p0_ds_s01[gdp*8 +: 8], p0_ds_s23[gdp*8 +: 8], ds_s_is_max_r);
+		end
 	endgenerate
 
 	reg [127:0] ds_fin_128;

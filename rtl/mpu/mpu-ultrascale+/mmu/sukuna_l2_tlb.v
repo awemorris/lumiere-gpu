@@ -2,7 +2,7 @@
 // Shared L2-TLB (256 Entries, 4-Way Set Associative) (Verilog 2005)
 // Complies with design-rule.md
 // Multi-cycle shared TLB servicing misses from all threads' L1-TLBs
-// Target: Distributed RAM (sk_ram_dist) for 4 ways x 64 sets
+// Target: Distributed RAM (am_ram_dist) for 4 ways x 64 sets
 // ============================================================================
 
 `include "sukuna_defines.vh"
@@ -64,7 +64,7 @@ module sukuna_l2_tlb #(
   reg [5:0]             set_idx_q;   /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
   reg [TAG_WIDTH-1:0]   vaddr_tag_q; /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
 
-  // Flush tracking & replacement policy via library RAM macros (sk_ram_ff & sk_ram_dist)
+  // Flush tracking & replacement policy via library macros (am_reg_wide & am_ram_dist)
   wire [NUM_SETS-1:0] way_valid_out [0:NUM_WAYS-1];
   wire [NUM_WAYS-1:0] way_valid_wen;
   wire [NUM_SETS-1:0] way_valid_wdata [0:NUM_WAYS-1];
@@ -75,46 +75,41 @@ module sukuna_l2_tlb #(
     for (gw = 0; gw < NUM_WAYS; gw = gw + 1) begin : gen_l2_way_valid
       assign way_valid_wen[gw] = flush_i || ((state_q == S_PTW_WAIT) && ptw_resp_valid_i && (repl_way_rdata == gw[1:0]));
       assign way_valid_wdata[gw] = flush_i ? {NUM_SETS{1'b0}} : (way_valid_out[gw] | (64'd1 << set_idx_q));
-      sk_ram_ff #(
-        .DATA_WIDTH (NUM_SETS),
-        .ADDR_WIDTH (1),
-        .DEPTH      (1),
-        .ZERO_REG0  (0)
+      am_reg_wide #(
+        .W       (NUM_SETS),
+        .RST_DATA(1)
       ) u_way_valid_ram (
-        .clk_i    (clk_i),
-        .rst_ni   (rst_ni),
-        .wen_i    (way_valid_wen[gw]),
-        .waddr_i  (1'b0),
-        .wdata_i  (way_valid_wdata[gw]),
-        .wen1_i   (1'b0), .waddr1_i(1'b0), .wdata1_i({NUM_SETS{1'b0}}),
-        .wen2_i   (1'b0), .waddr2_i(1'b0), .wdata2_i({NUM_SETS{1'b0}}),
-        .raddr_a_i(1'b0),
-        .rdata_a_o(way_valid_out[gw]),
-        .raddr_b_i(1'b0),
-        .rdata_b_o()
+        .clk  (clk_i),
+        .rst_n(rst_ni),
+        .en   (way_valid_wen[gw]),
+        .d    (way_valid_wdata[gw]),
+        .q    (way_valid_out[gw])
       );
     end
   endgenerate
 
-  sk_ram_dist #(
-    .DATA_WIDTH (2),
-    .ADDR_WIDTH (6),
-    .DEPTH      (NUM_SETS)
+  am_ram_dist #(
+    .W        (2),
+    .ADDR_W   (6),
+    .DEPTH    (NUM_SETS),
+    .PIPE     (1),
+    .FWD_WRITE(1),
+    .INIT_ZERO(1)
   ) u_repl_way_ram (
-    .clk_i      (clk_i),
-    .rst_ni     (rst_ni),
-    .wen_i      ((state_q == S_PTW_WAIT) && ptw_resp_valid_i),
-    .waddr_i    (set_idx_q),
-    .wdata_i    (repl_way_rdata + 1'b1),
-    .ren_i      (1'b1),
-    .raddr_i    (set_idx_q),
-    .rdata_o    (repl_way_rdata)
+    .clk  (clk_i),
+    .rst_n(rst_ni),
+    .we   ((state_q == S_PTW_WAIT) && ptw_resp_valid_i),
+    .waddr(set_idx_q),
+    .wdata(repl_way_rdata + 2'd1),
+    .re   (1'b1),
+    .raddr(set_idx_q),
+    .rdata(repl_way_rdata)
   );
 
   assign req_ready_o = (state_q == S_IDLE);
 
   // --------------------------------------------------------------------------
-  // 4 Ways of sk_ram_dist
+  // 4 Ways of am_ram_dist
   // --------------------------------------------------------------------------
   reg  [NUM_WAYS-1:0]       ram_wen;   /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
   reg  [5:0]                ram_waddr; /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
@@ -126,19 +121,22 @@ module sukuna_l2_tlb #(
   genvar w;
   generate
     for (w = 0; w < NUM_WAYS; w = w + 1) begin : gen_way_ram
-      sk_ram_dist #(
-        .DATA_WIDTH (ENTRY_WIDTH),
-        .ADDR_WIDTH (6),
-        .DEPTH      (NUM_SETS)
+      am_ram_dist #(
+        .W        (ENTRY_WIDTH),
+        .ADDR_W   (6),
+        .DEPTH    (NUM_SETS),
+        .PIPE     (1),
+        .FWD_WRITE(1),
+        .INIT_ZERO(1)
       ) u_way_ram (
-        .clk_i      (clk_i),
-        .rst_ni     (rst_ni),
-        .wen_i      (ram_wen[w]),
-        .waddr_i    (ram_waddr),
-        .wdata_i    (ram_wdata),
-        .ren_i      (ram_ren),
-        .raddr_i    (ram_raddr),
-        .rdata_o    (ram_rdata[w])
+        .clk  (clk_i),
+        .rst_n(rst_ni),
+        .we   (ram_wen[w]),
+        .waddr(ram_waddr),
+        .wdata(ram_wdata),
+        .re   (ram_ren),
+        .raddr(ram_raddr),
+        .rdata(ram_rdata[w])
       );
     end
   endgenerate

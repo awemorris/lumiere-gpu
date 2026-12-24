@@ -1179,6 +1179,24 @@ module atg_cp_ctl #(
 		wr_wdt_b[1] ? ((wdt_cycles[15:8]  & ~hcr_wmask[15:8])  | (hcr_wdata[15:8]  & hcr_wmask[15:8]))  : wdt_cycles[15:8],
 		wr_wdt_b[0] ? ((wdt_cycles[7:0]   & ~hcr_wmask[7:0])   | (hcr_wdata[7:0]   & hcr_wmask[7:0]))   : wdt_cycles[7:0]
 	};
+	/* Balanced 3-input NOR3/NAND3 tree for |wdt_cycles_nx (<= 6 cmos3). */
+	wire [10:0] wcn_z3;
+	assign wcn_z3[0]  = !(wdt_cycles_nx[0]  | wdt_cycles_nx[1]  | wdt_cycles_nx[2]);
+	assign wcn_z3[1]  = !(wdt_cycles_nx[3]  | wdt_cycles_nx[4]  | wdt_cycles_nx[5]);
+	assign wcn_z3[2]  = !(wdt_cycles_nx[6]  | wdt_cycles_nx[7]  | wdt_cycles_nx[8]);
+	assign wcn_z3[3]  = !(wdt_cycles_nx[9]  | wdt_cycles_nx[10] | wdt_cycles_nx[11]);
+	assign wcn_z3[4]  = !(wdt_cycles_nx[12] | wdt_cycles_nx[13] | wdt_cycles_nx[14]);
+	assign wcn_z3[5]  = !(wdt_cycles_nx[15] | wdt_cycles_nx[16] | wdt_cycles_nx[17]);
+	assign wcn_z3[6]  = !(wdt_cycles_nx[18] | wdt_cycles_nx[19] | wdt_cycles_nx[20]);
+	assign wcn_z3[7]  = !(wdt_cycles_nx[21] | wdt_cycles_nx[22] | wdt_cycles_nx[23]);
+	assign wcn_z3[8]  = !(wdt_cycles_nx[24] | wdt_cycles_nx[25] | wdt_cycles_nx[26]);
+	assign wcn_z3[9]  = !(wdt_cycles_nx[27] | wdt_cycles_nx[28] | wdt_cycles_nx[29]);
+	assign wcn_z3[10] = !(wdt_cycles_nx[30] | wdt_cycles_nx[31]);
+	wire wcn_g0 = ~(wcn_z3[0] & wcn_z3[1] & wcn_z3[2]);
+	wire wcn_g1 = ~(wcn_z3[3] & wcn_z3[4] & wcn_z3[5]);
+	wire wcn_g2 = ~(wcn_z3[6] & wcn_z3[7] & wcn_z3[8]);
+	wire wcn_g3 = ~(wcn_z3[9] & wcn_z3[10]);
+	wire wdt_cycles_nz_nx = (wcn_g0 | wcn_g1) | (wcn_g2 | wcn_g3);
 
 	always @(posedge clk or posedge rst_ctl_int) begin
 		if (rst_ctl_int) begin
@@ -1203,7 +1221,7 @@ module atg_cp_ctl #(
 			if (wr_wdt_b[1]) wdt_cycles[15:8]  <= wdt_cycles_nx[15:8];
 			if (wr_wdt_b[2]) wdt_cycles[23:16] <= wdt_cycles_nx[23:16];
 			if (wr_wdt_b[3]) wdt_cycles[31:24] <= wdt_cycles_nx[31:24];
-			if (wr_wdt)      wdt_cycles_nz_r   <= |wdt_cycles_nx;
+			if (wr_wdt)      wdt_cycles_nz_r   <= wdt_cycles_nz_nx;
 
 			/* The state (wr_reset_go sits at the final 2:1 mux). */
 			st           <= wr_reset_go_b[0] ? S_RS_WAIT : st_nr;

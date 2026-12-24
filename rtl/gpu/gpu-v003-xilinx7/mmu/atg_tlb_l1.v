@@ -41,19 +41,19 @@ input  wire [SET_W-1:0]    req_set_hit,
 	output wire                 hit,
 	output wire                 miss,
 output wire [PPN_BITS-1:0] hit_pfn,
-output wire [5:0]          hit_flags,	/* [0]=V, [1]=LOCAL, [2]=W, [3]=X, [4]=D, [5]=A */
+	output wire [6:0]          hit_flags,	/* [0]=V, [1]=R, [2]=W, [3]=X, [4]=C, [5]=WC, [6]=P */
 output wire                hit_w1,
 output wire [PPN_BITS-1:0] pfn_w0,
 output wire [PPN_BITS-1:0] pfn_w1,
-output wire [5:0]          flags_w0,
-output wire [5:0]          flags_w1,
+	output wire [6:0]          flags_w0,
+	output wire [6:0]          flags_w1,
 
 	/* Refill Interface (from L2 or Walker) */
 input wire                refill_we,
 input wire [3:0]          refill_session,
 input wire [VPN_BITS-1:0] refill_vpn,
 input wire [PPN_BITS-1:0] refill_pfn,
-input wire [5:0]          refill_flags,
+	input wire [6:0]          refill_flags,
 
 	/* Invalidation Interface */
 input wire        flush_trigger,
@@ -122,13 +122,13 @@ wire [SETS-1:0]      set_hit_w0_pc;
 wire [SETS-1:0]      set_hit_w1_flg;
 wire [9:0]           set_w0_pfn_lo [0:SETS-1];
 wire [PPN_BITS-11:0] set_w0_pfn_hi [0:SETS-1];
-wire [5:0]           set_w0_flags  [0:SETS-1];
+	wire [6:0]           set_w0_flags  [0:SETS-1];
 wire [9:0]           set_w1_pfn_lo [0:SETS-1];
 wire [PPN_BITS-11:0] set_w1_pfn_hi [0:SETS-1];
-wire [5:0]           set_w1_flags  [0:SETS-1];
+	wire [6:0]           set_w1_flags  [0:SETS-1];
 
 localparam integer N_TAG_SL = (TAG_W + 6) / 7;
-localparam integer DATA_BITS = PPN_BITS + 6;
+	localparam integer DATA_BITS = PPN_BITS + 7;
 localparam integer N_DATA_SL = (DATA_BITS + 12) / 13;
 
 	genvar gs;
@@ -158,8 +158,8 @@ localparam integer N_DATA_SL = (DATA_BITS + 12) / 13;
 		reg [PPN_BITS-11:0] w0_pfn_hi;
 		reg [9:0]           w1_pfn_lo;
 		reg [PPN_BITS-11:0] w1_pfn_hi;
-		reg [5:0]           w0_flags;
-		reg [5:0]           w1_flags;
+		reg [6:0]           w0_flags;
+		reg [6:0]           w1_flags;
 
 		reg [DATA_BITS-1:0] r_w0_data;
 		reg [DATA_BITS-1:0] r_w1_data;
@@ -274,10 +274,10 @@ localparam integer N_DATA_SL = (DATA_BITS + 12) / 13;
 		always @(*) begin
 			w0_pfn_lo = r_w0_data[9:0];
 			w0_pfn_hi = r_w0_data[PPN_BITS-1:10];
-			w0_flags  = r_w0_data[PPN_BITS +: 6];
+			w0_flags  = r_w0_data[PPN_BITS +: 7];
 			w1_pfn_lo = r_w1_data[9:0];
 			w1_pfn_hi = r_w1_data[PPN_BITS-1:10];
-			w1_flags  = r_w1_data[PPN_BITS +: 6];
+			w1_flags  = r_w1_data[PPN_BITS +: 7];
 		end
 
 		/* Level 1: ceil(TAG_W/3) groups of <=3-bit equality checks per way (1 LUT each) */
@@ -346,10 +346,10 @@ wire [PPN_BITS-11:0] w1_pfn_hi_sel;
 		assign w1_pfn_hi_sel[gwh] = set_w1_pfn_hi[s_wh][gwh];
 		end
 	endgenerate
-wire [5:0]           w0_flags_sel  = set_w0_flags[sel_flg_a];
-wire [5:0]           w1_flags_sel;
+	wire [6:0]           w0_flags_sel  = set_w0_flags[sel_flg_a];
+	wire [6:0]           w1_flags_sel;
 assign w1_flags_sel[3:0] = set_w1_flags[sel_flg_a][3:0];
-assign w1_flags_sel[5:4] = set_w1_flags[sel_flg_b][5:4];
+	assign w1_flags_sel[6:4] = set_w1_flags[sel_flg_b][6:4];
 
 assign pfn_w0   = {w0_pfn_hi_sel, w0_pfn_lo_sel};
 assign pfn_w1   = {w1_pfn_hi_sel, w1_pfn_lo_sel};

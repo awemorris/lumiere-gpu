@@ -36,6 +36,7 @@ input wire rst_n,
 input wire st_we,
 input wire [8:0] st_idx,
 input wire [31:0] st_wdata,
+	input wire sess_abort,
 
 	/* Input attribute stream from atg_vf_fetch */
 input wire af_valid,
@@ -227,6 +228,15 @@ reg [7:0] s_used_regs_vs;
 			b1_wr_i1 <= 1'b0;
 			b1_wr_s0 <= 1'b0;
 			b1_wr_s1 <= 1'b0;
+		end else if (sess_abort) begin
+			b0_wr_i0 <= 1'b0;
+			b0_wr_i1 <= 1'b0;
+			b0_wr_s0 <= 1'b0;
+			b0_wr_s1 <= 1'b0;
+			b1_wr_i0 <= 1'b0;
+			b1_wr_i1 <= 1'b0;
+			b1_wr_s0 <= 1'b0;
+			b1_wr_s1 <= 1'b0;
 		end else begin
 			b0_wr_i0 <= vb_valid && vb_ready && !vb_lane[4];
 			b0_wr_i1 <= vb_valid && vb_ready && !vb_lane[4];
@@ -378,6 +388,10 @@ reg sys_active_d, sys_active_pipe, sys_active_prev;
 
 	always @(posedge clk or posedge rst_sys) begin
 		if (rst_sys) begin
+			sys_active_d    <= 1'b0;
+			sys_active_pipe <= 1'b0;
+			sys_active_prev <= 1'b0;
+		end else if (sess_abort) begin
 			sys_active_d    <= 1'b0;
 			sys_active_pipe <= 1'b0;
 			sys_active_prev <= 1'b0;
@@ -543,6 +557,8 @@ reg s0_last;
 	always @(posedge clk or posedge rst_sys) begin
 		if (rst_sys) begin
 			s0_v_g <= 12'd0;
+		end else if (sess_abort) begin
+			s0_v_g <= 12'd0;
 		end else begin
 			if (s0_take_v0)
 				s0_v_g[5:0]  <= 6'h3F;
@@ -628,6 +644,8 @@ reg [3:0] s1_fmt;
 
 	always @(posedge clk or posedge rst_sys) begin
 		if (rst_sys) begin
+			s1_v_g <= 34'd0;
+		end else if (sess_abort) begin
 			s1_v_g <= 34'd0;
 		end else begin
 			if (s1_take_v0)
@@ -879,6 +897,10 @@ wire rc_co_unused, cn_co_unused;
 			c_i_g22 <= 2'd0; c_i_g23 <= 2'd0; c_i_g24 <= 2'd0; c_i_g25 <= 2'd0; c_i_g26 <= 2'd0;
 			c_i_g27 <= 2'd0; c_i_g28 <= 2'd0; c_i_g29 <= 2'd0; c_i_g30 <= 2'd0; c_i_g31 <= 2'd0;
 			c_i_g32 <= 2'd0; c_i_g33 <= 2'd0;
+		end else if (sess_abort) begin
+			c_v <= 1'b0;
+			c_v_pipe <= 1'b0;
+			c_v_g <= 34'd0;
 		end else begin
 			if (c_v_g[0]) begin
 				c_i <= c_i_next;
@@ -1075,6 +1097,10 @@ reg [15:0] p1_legacy_hi;
 			p_fin_act <= 7'd0; p_fin_c0 <= 7'd0; p_fin_c1 <= 7'd0; p_fin_c2 <= 7'd0;
 			p_is_cvt_b0 <= 7'd0; p_is_cvt_b1 <= 7'd0;
 			p_is_cvt_b2 <= 7'd0; p_is_cvt_b3 <= 7'd0;
+		end else if (sess_abort) begin
+			p_v <= 7'd0;
+			p_fin <= 7'd0;
+			p_fin_act <= 7'd0; p_fin_c0 <= 7'd0; p_fin_c1 <= 7'd0; p_fin_c2 <= 7'd0;
 		end else begin
 			p_v <= {p_v[5:0], in_v};
 			p_fin <= {p_fin[5:0], in_fin};
@@ -1126,6 +1152,8 @@ reg vb_seen;
 	always @(posedge clk or posedge rst_sys) begin
 		if (rst_sys)
 			vb_seen <= 1'b0;
+		else if (sess_abort)
+			vb_seen <= 1'b0;
 		else if (vb_valid && vb_ready)
 			vb_seen <= 1'b1;
 		else if (conv_done)
@@ -1142,6 +1170,18 @@ wire sys_start_cnt2 = p_fin_c2[6] & vb_seen;
 	/* System input & output control logic with reset */
 	always @(posedge clk or posedge rst_sys) begin
 		if (rst_sys) begin
+			vl_we <= 1'b0;
+			conv_done <= 1'b0;
+			sys_active <= 1'b0;
+			sys_active_c0 <= 1'b0;
+			sys_active_c1 <= 1'b0;
+			sys_active_c2 <= 1'b0;
+			sys_active_b <= 4'd0;
+			sys_active_ctrl <= 1'b0;
+			sys_cnt_idx  <= 6'd0;
+			sys_cnt_inst <= 6'd0;
+			sys_cnt_ctrl <= 6'd0;
+		end else if (sess_abort) begin
 			vl_we <= 1'b0;
 			conv_done <= 1'b0;
 			sys_active <= 1'b0;

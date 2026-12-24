@@ -48,6 +48,7 @@ module atg_rop_ms #(
 ) (
 	input wire clk,
 	input wire rst_n,
+	input wire sess_abort,
 	/* STATE broadcast (from atg_cp_state) */
 	input wire st_we,
 	input wire [8:0] st_idx,
@@ -61,7 +62,7 @@ module atg_rop_ms #(
 	input wire [511:0] i_color1,
 	input wire [127:0] i_depth,
 	input wire i_dbg,
-	input wire [154:0] i_aux,	/* {rt[2:0], qlast, qfirst, nocol, front, d_s, zexp, smask} */
+	input wire [166:0] i_aux,	/* {layer[11:0], rt[2:0], qlast, qfirst, nocol, front, d_s, zexp, smask} */
 	/* To atg_rop_ds */
 	output reg o_valid,
 	input wire o_ready,
@@ -73,26 +74,46 @@ module atg_rop_ms #(
 	output reg o_dbg,
 	output reg o_front,
 	output reg [4:0] o_beat,	/* {rt[2:0], nocol, first} */
+	output reg [11:0] o_layer,
 	output wire busy
 );
 
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] ms_rst_n_l1;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [31:0] ms_rst_n_l2;
+	/* 2-level registered sess_abort fanout tree (0 feedthrough, FO <= 10) */
+	(* keep = "true", dont_touch = "true" *) reg [1:0] r_sa_l1;
+	(* keep = "true", dont_touch = "true" *) reg r_sa_rdy, r_sa_sr_idle, r_sa_sr_prep, r_sa_sr_z;
+	(* keep = "true", dont_touch = "true" *) reg r_sa_sr2, r_sa_d1p, r_sa_fsm;
+	(* keep = "true", dont_touch = "true" *) reg r_sa_ms_ctl0, r_sa_ms_ctl1;
+	(* keep = "true", dont_touch = "true" *) reg [7:0] r_sa_ms_rep;
 	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) ms_rst_n_l1 <= 4'd0;
-		else        ms_rst_n_l1 <= {4{1'b1}};
-	end
-	genvar gr_ms;
-	generate
-		for (gr_ms = 0; gr_ms < 4; gr_ms = gr_ms + 1) begin : g_ms_rst_l2
-			always @(posedge clk or negedge ms_rst_n_l1[gr_ms]) begin
-				if (!ms_rst_n_l1[gr_ms]) ms_rst_n_l2[8*gr_ms +: 8] <= 8'd0;
-				else                                  ms_rst_n_l2[8*gr_ms +: 8] <= {8{1'b1}};
-			end
+		if (!rst_n) begin
+			r_sa_l1      <= 2'd0;
+			r_sa_rdy     <= 1'b0;
+			r_sa_sr_idle <= 1'b0;
+			r_sa_sr_prep <= 1'b0;
+			r_sa_sr_z    <= 1'b0;
+			r_sa_sr2     <= 1'b0;
+			r_sa_d1p     <= 1'b0;
+			r_sa_fsm     <= 1'b0;
+			r_sa_ms_ctl0 <= 1'b0;
+			r_sa_ms_ctl1 <= 1'b0;
+			r_sa_ms_rep  <= 8'd0;
+		end else begin
+			r_sa_l1      <= {2{sess_abort}};
+			r_sa_rdy     <= sess_abort || r_sa_l1[0];
+			r_sa_sr_idle <= r_sa_l1[0];
+			r_sa_sr_prep <= r_sa_l1[0];
+			r_sa_sr_z    <= r_sa_l1[0];
+			r_sa_sr2     <= r_sa_l1[0];
+			r_sa_d1p     <= r_sa_l1[0];
+			r_sa_fsm     <= r_sa_l1[0];
+			r_sa_ms_ctl0 <= r_sa_l1[0];
+			r_sa_ms_ctl1 <= r_sa_l1[0];
+			r_sa_ms_rep  <= {8{r_sa_l1[1]}};
 		end
-	endgenerate
+	end
 	`include "ghci_regs.vh"
 	`include "atg1_regs.vh"
+	localparam [8:0] S_VIEW_IDX = 9'h02B;
 	localparam [31:0] ONE = 32'h3F800000;
 
 	(* keep = "true", dont_touch = "true" *)
@@ -125,8 +146,8 @@ module atg_rop_ms #(
 	(* keep = "true", dont_touch = "true" *) reg [3:0] vzs_we_r, vzo_we_r;
 	reg vz_we_r_a, vz_we_r_b;
 	reg [31:0] vz_st_wdata_r;
-	always @(posedge clk or negedge ms_rst_n_l2[0]) begin
-		if (!ms_rst_n_l2[0]) begin
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
 			vzs_we_r  <= 4'd0;
 			vzo_we_r  <= 4'd0;
 			vz_we_r_a <= 1'b0;
@@ -152,8 +173,8 @@ module atg_rop_ms #(
 			if (zt3_rep[g_zt])
 				vzf[8 * g_zt +: 8] <= fa_r[8 * g_zt +: 8];
 		end
-		always @(posedge clk or negedge ms_rst_n_l2[1]) begin
-			if (!ms_rst_n_l2[1]) begin
+		always @(posedge clk or negedge rst_n) begin
+			if (!rst_n) begin
 				zmin[8 * g_zt +: 8]   <= 8'd0;
 				zmax[8 * g_zt +: 8]   <= ONE[8 * g_zt +: 8];
 				zmin_d[8 * g_zt +: 8] <= 8'd0;
@@ -173,8 +194,10 @@ module atg_rop_ms #(
 	endgenerate
 
 	reg zf_go;
-	always @(posedge clk or negedge ms_rst_n_l2[2])
-		if (!ms_rst_n_l2[2]) begin
+	reg [4:0] view_idx;
+	(* keep = "true", dont_touch = "true" *) reg [1:0] multiview_en;
+	always @(posedge clk or negedge rst_n)
+		if (!rst_n) begin
 			ms4_rep <= 6'd0;
 			ms2_rep <= 6'd0;
 			a2c <= 1'b0;
@@ -184,6 +207,8 @@ module atg_rop_ms #(
 			dc1_rep <= 4'd0;
 			zt <= 5'd0;
 			zf_le_r <= 1'b0;
+			view_idx <= 5'd0;
+			multiview_en <= 2'd0;
 			zt3_rep <= 4'd0;
 			zt3_d_rep <= 6'd0;
 			zt4_rep <= 16'd0;
@@ -211,11 +236,15 @@ module atg_rop_ms #(
 				dc <= st_wdata[1:0];
 				dc1_rep <= {4{st_wdata[1]}};
 			end
+			if (st_we && st_idx == S_VIEW_IDX) begin
+				view_idx <= st_wdata[4:0];
+				multiview_en <= {2{st_wdata[8]}};
+			end
 		end
 	/* f is added the cycle after a write of either word */
 	reg zf_prep;
-	always @(posedge clk or negedge ms_rst_n_l2[3]) begin
-		if (!ms_rst_n_l2[3]) begin
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
 			zf_prep <= 1'b0;
 			zf_go <= 1'b0;
 		end else begin
@@ -303,7 +332,7 @@ module atg_rop_ms #(
 	wire sz_done;
 
 	wire fa_o;
-	atg_rop_fadd #(.LAT(4)) fadd (.clk(clk), .rst_n(ms_rst_n_l2[4]), .en(1'b1), .i_valid(fa_sz_ival),
+	atg_rop_fadd #(.LAT(4)) fadd (.clk(clk), .rst_n(rst_n), .en(1'b1), .i_valid(fa_sz_ival),
 		.i_a(fa_in_a_w), .i_b(fa_in_b_w),
 		.i_sub(1'b0), .o_valid(fa_o), .o_r(fa_r));
 
@@ -332,10 +361,14 @@ module atg_rop_ms #(
 	endgenerate
 
 	wire first = i_aux[150];
+	wire [11:0] eff_layer_in = {
+		multiview_en[1] ? 6'd0               : i_aux[166:161],
+		multiview_en[0] ? {1'b0, view_idx}   : i_aux[160:155]
+	};
 	reg drop;	/* the quad's first beat had no sample */
 
-	assign i_ready = st == S_IDLE;
-	assign busy = st != S_IDLE;
+	assign i_ready = (st == S_IDLE) && !r_sa_rdy;
+	assign busy = (st != S_IDLE) || o_valid;
 
 	(* keep = "true", dont_touch = "true" *) reg [192:0] is_idle_g;
 	(* keep = "true", dont_touch = "true" *) reg [19:0]  is_prep_g;
@@ -358,35 +391,35 @@ module atg_rop_ms #(
 	generate
 	for (gi_r = 0; gi_r < 13; gi_r = gi_r + 1) begin : g_st_rep_asic
 		(* keep = "true", dont_touch = "true" *) reg sr_idle;
-		wire ni_w = (sr_idle && !(i_valid && (first || !drop))) || (sr_prep[gi_r / 2] && zero_sm_w) || (sr_out[gi_r % 2] && o_ready);
+		wire ni_w = r_sa_sr_idle || (sr_idle && !(i_valid && (first || !drop))) || (sr_prep[gi_r / 2] && zero_sm_w) || (sr_out[gi_r % 2] && o_ready);
 		assign next_idle_w[gi_r] = ni_w;
-		always @(posedge clk or negedge ms_rst_n_l2[5]) begin
-			if (!ms_rst_n_l2[5]) sr_idle <= 1'b1;
+		always @(posedge clk or negedge rst_n) begin
+			if (!rst_n) sr_idle <= 1'b1;
 			else        sr_idle <= ni_w;
 		end
 	end
 	for (gi_r = 0; gi_r < 8; gi_r = gi_r + 1) begin : g_st_prep_asic
-		wire np_w = g_st_rep_asic[gi_r].sr_idle && i_valid && first;
+		wire np_w = !r_sa_sr_prep && g_st_rep_asic[gi_r].sr_idle && i_valid && first;
 		assign next_prep_w[gi_r] = np_w;
-		always @(posedge clk or negedge ms_rst_n_l2[6]) begin
-			if (!ms_rst_n_l2[6]) sr_prep[gi_r] <= 1'b0;
+		always @(posedge clk or negedge rst_n) begin
+			if (!rst_n) sr_prep[gi_r] <= 1'b0;
 			else        sr_prep[gi_r] <= np_w;
 		end
 	end
 	for (gi_r = 0; gi_r < 4; gi_r = gi_r + 1) begin : g_st_z_asic
-		wire nz_w = (sr_prep[gi_r] && !zero_sm_w && (ENABLE_MSAA != 0) && ms4_rep[3 + (gi_r % 3)]) || (sr_z[gi_r] && !sz_done);
+		wire nz_w = !r_sa_sr_z && ((sr_prep[gi_r] && !zero_sm_w && (ENABLE_MSAA != 0) && ms4_rep[3 + (gi_r % 3)]) || (sr_z[gi_r] && !sz_done));
 		assign next_z_w[gi_r] = nz_w;
-		always @(posedge clk or negedge ms_rst_n_l2[7]) begin
-			if (!ms_rst_n_l2[7]) sr_z[gi_r] <= 1'b0;
+		always @(posedge clk or negedge rst_n) begin
+			if (!rst_n) sr_z[gi_r] <= 1'b0;
 			else        sr_z[gi_r] <= nz_w;
 		end
 	end
 	for (gi_r = 0; gi_r < 2; gi_r = gi_r + 1) begin : g_st_rep2_asic
-		wire nd1p_w = sr_prep[gi_r] && !zero_sm_w && !(ENABLE_MSAA != 0 && ms4_rep[3 + gi_r]);
-		wire nd1_w  = sr_d1p[gi_r];
-		wire nout_w = (g_st_rep_asic[gi_r].sr_idle && i_valid && !first && !drop) || sr_d1[gi_r] || (sr_z[gi_r] && sz_done) || (sr_out[gi_r] && !o_ready);
-		always @(posedge clk or negedge ms_rst_n_l2[8]) begin
-			if (!ms_rst_n_l2[8]) begin
+		wire nd1p_w = !r_sa_sr2 && sr_prep[gi_r] && !zero_sm_w && !(ENABLE_MSAA != 0 && ms4_rep[3 + gi_r]);
+		wire nd1_w  = !r_sa_sr2 && sr_d1p[gi_r];
+		wire nout_w = !r_sa_sr2 && ((g_st_rep_asic[gi_r].sr_idle && i_valid && !first && !drop) || sr_d1[gi_r] || (sr_z[gi_r] && sz_done) || (sr_out[gi_r] && !o_ready));
+		always @(posedge clk or negedge rst_n) begin
+			if (!rst_n) begin
 				sr_d1p[gi_r] <= 1'b0;
 				sr_d1[gi_r]  <= 1'b0;
 				sr_out[gi_r] <= 1'b0;
@@ -398,26 +431,26 @@ module atg_rop_ms #(
 		end
 	end
 	for (gi_r = 0; gi_r < 193; gi_r = gi_r + 1) begin : g_idle_ff_asic
-		always @(posedge clk or negedge ms_rst_n_l2[9]) begin
-			if (!ms_rst_n_l2[9]) is_idle_g[gi_r] <= 1'b1;
+		always @(posedge clk or negedge rst_n) begin
+			if (!rst_n) is_idle_g[gi_r] <= 1'b1;
 			else        is_idle_g[gi_r] <= next_idle_w[gi_r / 15];
 		end
 	end
 	for (gi_r = 0; gi_r < 20; gi_r = gi_r + 1) begin : g_prep_ff_asic
-		always @(posedge clk or negedge ms_rst_n_l2[10]) begin
-			if (!ms_rst_n_l2[10]) is_prep_g[gi_r] <= 1'b0;
+		always @(posedge clk or negedge rst_n) begin
+			if (!rst_n) is_prep_g[gi_r] <= 1'b0;
 			else        is_prep_g[gi_r] <= next_prep_w[(gi_r * 8) / 20];
 		end
 	end
 	for (gi_r = 0; gi_r < 64; gi_r = gi_r + 1) begin : g_prep_ms_ff_asic
-		always @(posedge clk or negedge ms_rst_n_l2[11]) begin
-			if (!ms_rst_n_l2[11]) is_prep_ms_g[gi_r] <= 1'b0;
+		always @(posedge clk or negedge rst_n) begin
+			if (!rst_n) is_prep_ms_g[gi_r] <= 1'b0;
 			else        is_prep_ms_g[gi_r] <= next_prep_w[gi_r / 8];
 		end
 	end
 	for (gi_r = 0; gi_r < 16; gi_r = gi_r + 1) begin : g_d1z_ff_asic
-		always @(posedge clk or negedge ms_rst_n_l2[12]) begin
-			if (!ms_rst_n_l2[12]) begin
+		always @(posedge clk or negedge rst_n) begin
+			if (!rst_n) begin
 				is_d1_g[gi_r]   <= 1'b0;
 				is_z_g[gi_r]    <= 1'b0;
 				dp_prep_g[gi_r] <= 1'b0;
@@ -431,8 +464,8 @@ module atg_rop_ms #(
 		end
 	end
 	for (gi_r = 0; gi_r < 8; gi_r = gi_r + 1) begin : g_zfa_ff_asic
-		always @(posedge clk or negedge ms_rst_n_l2[13]) begin
-			if (!ms_rst_n_l2[13]) begin
+		always @(posedge clk or negedge rst_n) begin
+			if (!rst_n) begin
 				is_z_fa_a_g[gi_r] <= 1'b0;
 				is_z_fa_b_g[gi_r] <= 1'b0;
 			end else begin
@@ -441,9 +474,10 @@ module atg_rop_ms #(
 			end
 		end
 	end
-	always @(posedge clk or negedge ms_rst_n_l2[14]) begin
-		if (!ms_rst_n_l2[14]) is_d1_pre_g <= 6'd0;
-		else        is_d1_pre_g <= {6{(st == S_PREP) && !zero_sm_w && !(ENABLE_MSAA != 0 && ms4_rep[2])}};
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)       is_d1_pre_g <= 6'd0;
+		else if (r_sa_d1p) is_d1_pre_g <= 6'd0;
+		else              is_d1_pre_g <= {6{(st == S_PREP) && !zero_sm_w && !(ENABLE_MSAA != 0 && ms4_rep[2])}};
 	end
 
 	/* Partitioned datapath flops (<= 8 bits per enable FF, no async reset!) */
@@ -520,14 +554,29 @@ module atg_rop_ms #(
 	end
 	endgenerate
 
-	always @(posedge clk or negedge ms_rst_n_l2[15]) begin
-		if (!ms_rst_n_l2[15]) begin
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			o_layer <= 12'd0;
+		end else begin
+			if (g_st_rep_asic[10].sr_idle && i_valid)
+				o_layer[5:0] <= eff_layer_in[5:0];
+			if (g_st_rep_asic[11].sr_idle && i_valid)
+				o_layer[11:6] <= eff_layer_in[11:6];
+		end
+	end
+
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
 			st <= S_IDLE;
 			o_valid <= 1'b0;
 			o_beat <= 5'd0;
 			drop <= 1'b0;
 			o_dbg <= 1'b0;
 			o_front <= 1'b0;
+		end else if (r_sa_fsm) begin
+			st <= S_IDLE;
+			o_valid <= 1'b0;
+			drop <= 1'b0;
 		end else begin
 			if (g_st_rep_asic[2].sr_idle && i_valid) begin
 				o_dbg <= i_dbg;
@@ -656,8 +705,9 @@ module atg_rop_ms #(
 				end
 				for (gz_k = 0; gz_k < 4; gz_k = gz_k + 1) begin : g_zs4_2b
 					localparam integer ZS_I = 4 * gz_c + gz_k;
+					localparam [4:0] ZS_OFF = {gz_c[1:0], gz_k[1:0], 1'b0};
 					wire [1:0] rco_s = r_co_z[ZS_I];
-					assign zs4[2 * ZS_I +: 2] = zexp_rep[ZS_I][rco_s] ? z[{rco_s, 5'd0} + 2 * ZS_I +: 2] : zcl_b[2 * gz_k +: 2];
+					assign zs4[2 * ZS_I +: 2] = zexp_rep[ZS_I][rco_s] ? z[{rco_s, ZS_OFF} +: 2] : zcl_b[2 * gz_k +: 2];
 				end
 			end
 			/* 2-stage zclamp: Stage 1 -> r_zs_lo_s1/hi_s1 -> Stage 2 -> zs_pipe2_ulo/uhi -> Stage 3 r_zs_final */
@@ -676,8 +726,8 @@ module atg_rop_ms #(
 
 			genvar g_ms, g_mb;
 			(* keep = "true", dont_touch = "true" *) reg [7:0] zf_prep_a_rep, zf_prep_b_rep;
-			always @(posedge clk or negedge ms_rst_n_l2[16]) begin
-				if (!ms_rst_n_l2[16]) begin
+			always @(posedge clk or negedge rst_n) begin
+				if (!rst_n) begin
 					zf_prep_a_rep <= 8'd0;
 					zf_prep_b_rep <= 8'd0;
 				end else begin
@@ -705,8 +755,9 @@ module atg_rop_ms #(
 			end
 			wire [31:0] fa_sz_a, fa_sz_b;
 			for (g_ms = 0; g_ms < 16; g_ms = g_ms + 1) begin : g_fa_sz_mux
-				assign fa_sz_a[2 * g_ms +: 2] = z[{c_next_a[g_ms], 5'd0} + 2 * g_ms +: 2];
-				assign fa_sz_b[2 * g_ms +: 2] = ds[{c_next_b[g_ms], 5'd0} + 2 * g_ms +: 2];
+				localparam [4:0] FA_SZ_OFF = {g_ms[3:0], 1'b0};
+				assign fa_sz_a[2 * g_ms +: 2] = z[{c_next_a[g_ms], FA_SZ_OFF} +: 2];
+				assign fa_sz_b[2 * g_ms +: 2] = ds[{c_next_b[g_ms], FA_SZ_OFF} +: 2];
 			end
 			for (g_ms = 0; g_ms < 8; g_ms = g_ms + 1) begin : g_reg_fa_asic
 				always @(posedge clk) begin
@@ -775,8 +826,8 @@ module atg_rop_ms #(
 				am_add #(.W(4)) u_add_rco_g (.a(r_co_grp[g_ms]), .b(4'd1), .ci(1'b0), .s(rco_g_p1), .co(rco_g_co_u));
 				am_add #(.W(5)) u_add_cn_g  (.a(c_next_grp[g_ms]), .b(5'd1), .ci(1'b0), .s(cn_g_p1), .co(cn_g_co_u));
 				wire unused_cg = &{1'b0, rco_g_co_u, cn_g_co_u};
-				always @(posedge clk or negedge ms_rst_n_l2[17]) begin
-					if (!ms_rst_n_l2[17]) begin
+				always @(posedge clk or negedge rst_n) begin
+					if (!rst_n) begin
 						r_co_grp[g_ms]   <= 4'd12;
 						c_next_grp[g_ms] <= 5'd1;
 					end else if (dp_prep_g[g_ms]) begin
@@ -789,8 +840,8 @@ module atg_rop_ms #(
 				end
 			end
 			for (g_ms = 0; g_ms < 16; g_ms = g_ms + 1) begin : g_dp_c_rep
-				always @(posedge clk or negedge ms_rst_n_l2[18]) begin
-					if (!ms_rst_n_l2[18]) begin
+				always @(posedge clk or negedge rst_n) begin
+					if (!rst_n) begin
 						r_co_z[g_ms]   <= 2'd3;
 						c_next_a[g_ms] <= 2'd0;
 						c_next_b[g_ms] <= 2'd1;
@@ -807,27 +858,18 @@ module atg_rop_ms #(
 			end
 
 			integer ml;
-			always @(posedge clk or negedge ms_rst_n_l2[19]) begin
-				if (!ms_rst_n_l2[19]) begin
+			always @(posedge clk or negedge rst_n) begin
+				if (!rst_n) begin
 					c <= 5'd0;
 					c_next <= 5'd1;
 					r_co <= 4'd12;
 					fa_sz_ival_r <= 1'b0;
-					zs_pipe_en <= 1'b0;
-					zs_pipe1b_en <= 1'b0;
-					zs_pipe2_en <= 1'b0;
-					zs_pipe2_en_rep <= 4'd0;
-					r_zs_en_final <= 1'b0;
-					r_zs_en_final_rep <= 64'd0;
+				end else if (r_sa_ms_ctl0) begin
+					c <= 5'd0;
+					c_next <= 5'd1;
+					r_co <= 4'd12;
+					fa_sz_ival_r <= zf_prep;
 				end else begin
-					zs_pipe_en <= is_z_g[0] && (c >= 5'd4 && c < 5'd20);
-					zs_pipe1b_en <= zs_pipe_en;
-					zs_pipe2_en <= zs_pipe1b_en;
-					zs_pipe2_en_rep <= {4{zs_pipe1b_en}};
-					r_zs_en_final <= zs_pipe2_en;
-					for (ml = 0; ml < 64; ml = ml + 1)
-						r_zs_en_final_rep[ml] <= zs_pipe2_en_rep[ml / 16];
-
 					if (dp_prep_g[10]) begin
 						c <= 5'd0;
 						r_co <= 4'd12;
@@ -845,6 +887,35 @@ module atg_rop_ms #(
 					end else begin
 						fa_sz_ival_r <= zf_prep;
 					end
+				end
+			end
+			always @(posedge clk or negedge rst_n) begin
+				if (!rst_n) begin
+					zs_pipe_en <= 1'b0;
+					zs_pipe1b_en <= 1'b0;
+					zs_pipe2_en <= 1'b0;
+					zs_pipe2_en_rep <= 4'd0;
+					r_zs_en_final <= 1'b0;
+				end else if (r_sa_ms_ctl1) begin
+					zs_pipe_en <= 1'b0;
+					zs_pipe1b_en <= 1'b0;
+					zs_pipe2_en <= 1'b0;
+					zs_pipe2_en_rep <= 4'd0;
+					r_zs_en_final <= 1'b0;
+				end else begin
+					zs_pipe_en <= is_z_g[0] && (c >= 5'd4 && c < 5'd20);
+					zs_pipe1b_en <= zs_pipe_en;
+					zs_pipe2_en <= zs_pipe1b_en;
+					zs_pipe2_en_rep <= {4{zs_pipe1b_en}};
+					r_zs_en_final <= zs_pipe2_en;
+				end
+			end
+			always @(posedge clk or negedge rst_n) begin
+				if (!rst_n) begin
+					r_zs_en_final_rep <= 64'd0;
+				end else begin
+					for (ml = 0; ml < 64; ml = ml + 1)
+						r_zs_en_final_rep[ml] <= !r_sa_ms_rep[ml / 8] && zs_pipe2_en_rep[ml / 16];
 				end
 			end
 
@@ -886,7 +957,7 @@ module atg_rop_ms #(
 		end
 	endgenerate
 
-	wire unused_ok = &{1'b0, st_wdata[31:10], st_wdata[7:4], fa_o};
+	wire unused_ok = &{1'b0, st_wdata[31:10], st_wdata[7:4], fa_o, r_sa_ms_ctl0, r_sa_ms_ctl1, r_sa_ms_rep};
 endmodule
 
 /* Stage 1 of Pure-LUT fp32 <= comparator (4-bit leaves -> 2-level tree, <= 5 cmos3) */

@@ -5,8 +5,8 @@
 // Features:
 //   - Fused Multiply-Add: (src1 * src2) + src3
 //   - Resource sharing:
-//     * sk_mul for multiplication (NO bare *)
-//     * sk_addsub for accumulation (+ src3)
+//     * am_mul for multiplication (NO bare *)
+//     * am_addsub for accumulation (+ src3)
 //   - Variable-cycle multicycle execution with busy handshake
 // ============================================================================
 
@@ -33,14 +33,13 @@ module sukuna_fma_eu #(
   output reg  [XLEN-1:0] resp_data_o     /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
 );
 
-  // 1. Shared Multiplier Instance (sk_mul)
+  // 1. Shared Multiplier Instance (am_mul)
   wire [105:0] fma_prod;
-  sk_mul #(
+  am_mul #(
     .AW    (53),
     .BW    (53),
     .SIGNED(0),
-    .LAT   (1),
-    .IMPL  ("DSP")
+    .LAT   (1)
   ) u_fma_mul (
     .clk(clk_i),
     .en (1'b1),
@@ -49,23 +48,20 @@ module sukuna_fma_eu #(
     .p  (fma_prod)
   );
 
-  // 2. Shared Accumulator Instance (sk_addsub)
+  // 2. Shared Accumulator Instance (am_addsub)
   reg [XLEN-1:0] add_operand_a_q; /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
   reg [XLEN-1:0] add_operand_b_q; /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
   wire [XLEN-1:0] fma_accum_res;
 
-  sk_addsub #(
-    .WIDTH   (XLEN),
-    .PIPELINE(0),
-    .IMPL    ("CARRY")
+  am_addsub #(
+    .W      (XLEN),
+    .USE_DSP(0)
   ) u_fma_add (
-    .clk_i         (clk_i),
-    .rst_ni        (rst_ni),
-    .sub_i         (1'b0),
-    .a_i           (add_operand_a_q),
-    .b_i           (add_operand_b_q),
-    .result_o      (fma_accum_res),
-    .carry_borrow_o()
+    .a  (add_operand_a_q),
+    .b  (add_operand_b_q),
+    .sub(1'b0),
+    .s  (fma_accum_res),
+    .co ()
   );
 
   // --------------------------------------------------------------------------

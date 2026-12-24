@@ -98,7 +98,7 @@ module atg_rop_wb #(
 `ifdef SYNTH_KINTEX7
 	wire [N_DRDY-1:0] di_ready_rep;
 `elsif SYNTH_KINTEX_ULTRASCALE
-	wire di_ready_w;
+	(* max_fanout = 64 *) wire di_ready_w;
 `else
 	wire [N_DRDY-1:0] di_ready_rep;
 `endif
@@ -207,7 +207,7 @@ module atg_rop_wb #(
 `elsif SYNTH_KINTEX_ULTRASCALE
 	wire sgs_nf_w = is_idle_reg && r_line_stream_ok && s1_sh0 && s1_sh1 && !haz_cam_full_rep[0];
 	wire no_bypass_w = s1_v && !(is_idle_reg && (s1_nocol || s1_sm_zero || (!pipe_v[0] && r_pipe_hi_empty)));
-	assign di_ready_w = !no_bypass_w || (sgs_nf_w && (haz_vrel_or0_rep[0] || (haz_vhit_a_rep[0] && haz_arel_or0_rep[0]) || (!haz_v16_rep[0] && !haz_vhit_a_rep[0])));
+	assign di_ready_w = !no_bypass_w || (sgs_nf_w && (haz_hv_clear_rep[0] || haz_vrel_or0_rep[0] || (haz_vhit_a_rep[0] && haz_arel_or0_rep[0])));
 `else
 	genvar gdr;
 	generate
@@ -1007,7 +1007,7 @@ module atg_rop_wb #(
 `elsif SYNTH_KINTEX_ULTRASCALE
 	wire unused_wb_haz_wires = &{1'b0, haz_vhit_any, haz_cam_full, haz_vhit_id,
 		haz_cam_full_rep[11:7], haz_cam_full_rep[4:1],
-		haz_v16_rep[11:1], haz_hv_clear_rep[11:7], haz_hv_clear_rep[4:0],
+		haz_v16_rep, haz_hv_clear_rep[11:7], haz_hv_clear_rep[4:1],
 		haz_vrel_or0_rep[11:7], haz_vrel_or0_rep[4:1],
 		haz_vrel_or1_rep,
 		haz_arel_or0_rep[11:7], haz_arel_or0_rep[4:1],

@@ -32,6 +32,7 @@ module atg_su_tex_fifo #(
 ) (
 input wire clk,
 input wire rst_n,
+	input wire flush,
 input wire in_valid,
 output wire in_ready,
 input wire [W-1:0] in_data,
@@ -107,6 +108,12 @@ wire rst_p = !rst_n;
 			r_valid <= 1'b0;
 			r_in_ready <= 1'b1;
 			r_in_ready_ext <= 1'b1;
+		end else if (flush) begin
+			wp <= {(DEPTH_LOG2 + 1){1'b0}};
+			rp <= {(DEPTH_LOG2 + 1){1'b0}};
+			r_valid <= 1'b0;
+			r_in_ready <= 1'b1;
+			r_in_ready_ext <= 1'b1;
 		end else begin
 			if (push)
 				wp <= wp_next;
@@ -133,10 +140,13 @@ module atg_su_tex_ret #(
 	parameter NPHYS = 8,	/* Physical lanes: 4, 8, 16 or 32 */
 	parameter WARP_W = 2,	/* log2(NWARPS) */
 	parameter GRP_W = 2,	/* log2(32/NPHYS) */
-	parameter SBE_W = 2	/* log2(SB_ENTRIES) */
+	parameter SBE_W = 2,	/* log2(SB_ENTRIES) */
+	parameter ENABLE_NON_UNIFORM_TEX_IDX = 0
 ) (
 input wire clk,
 input wire rst_n,
+	input wire sess_abort,
+	output wire ret_busy,
 	/* Records from the send half (one per lane group) */
 input wire rq_valid,
 output wire rq_ready,
@@ -147,7 +157,13 @@ input wire [SBE_W:0] rq_sbe,
 input wire rq_last,
 input wire rq_sz,
 input wire [NPHYS/4-1:0] rq_qmask,
+	input wire [NPHYS-1:0] rq_vlanes,
 input wire [NPHYS-1:0] rq_lanes,
+	/* Sub-beat mask stream for non-uniform texture indexing (one per TU tx) */
+	input wire sb_valid,
+	output wire sb_ready,
+	input wire [3:0] sb_mask,
+	input wire sb_last,
 	/* Returned quads from the TU */
 input wire tr_valid,
 output wire tr_ready,
@@ -169,7 +185,7 @@ output wire [2:0] l_cls
 
 localparam NQ = NPHYS / 4;
 localparam QW = NQ > 1 ? $clog2(NQ) : 1;
-localparam RW = WARP_W + GRP_W + 7 + SBE_W + 1 + 2 + NQ + NPHYS;
+	localparam RW = WARP_W + GRP_W + 7 + SBE_W + 1 + 2 + NQ + 2*NPHYS;
 localparam [1:0] HEAD = 2'd0, GATHER = 2'd1, BEAT = 2'd2;
 
 	wire f_valid;
@@ -184,23 +200,53 @@ wire [2:0] f_count;
 	reg [SBE_W:0] sbe;
 	reg last, sz;
 	reg [NQ-1:0] qm;
+	reg [NPHYS-1:0] vlanes;
 	reg [NPHYS-1:0] lanes;
 
 	atg_su_tex_fifo #(.W(RW), .DEPTH_LOG2(2)) fifo (
-		.clk(clk), .rst_n(rst_n),
-		.in_valid(rq_valid), .in_ready(rq_ready),
-		.in_data({rq_warp, rq_grp, rq_rd, rq_sbe, rq_last, rq_sz, rq_qmask, rq_lanes}),
-		.out_valid(f_valid), .out_ready(st == HEAD), .out_data(f_data), .count(f_count)
+		.clk(clk), .rst_n(rst_n), .flush(sess_abort),
+		.in_valid(rq_valid && !sess_abort), .in_ready(rq_ready),
+		.in_data({rq_warp, rq_grp, rq_rd, rq_sbe, rq_last, rq_sz, rq_qmask, rq_vlanes, rq_lanes}),
+		.out_valid(f_valid), .out_ready(!sess_abort && (st == HEAD)), .out_data(f_data), .count(f_count)
 	);
 
+	wire sb_out_valid;
+	wire [3:0] sb_out_mask;
+	wire sb_out_last;
+	wire sb_pop = !sess_abort && (st == GATHER) && qm[q] && tr_valid && sb_out_valid;
+	generate
+		if (ENABLE_NON_UNIFORM_TEX_IDX != 0) begin : g_sb_fifo
+			wire [5:0] sb_cnt_unused;
+			wire [4:0] sb_out_data;
+			atg_su_tex_fifo #(.W(5), .DEPTH_LOG2(5)) sb_fifo (
+				.clk(clk), .rst_n(rst_n), .flush(sess_abort),
+				.in_valid(sb_valid && !sess_abort), .in_ready(sb_ready),
+				.in_data({sb_mask, sb_last}),
+				.out_valid(sb_out_valid), .out_ready(sb_pop),
+				.out_data(sb_out_data), .count(sb_cnt_unused)
+);
+			assign sb_out_mask = sb_out_data[4:1];
+			assign sb_out_last = sb_out_data[0];
+			wire unused_sb_cnt = &{1'b0, sb_cnt_unused};
+		end else begin : g_no_sb_fifo
+			assign sb_ready     = 1'b1;
+			assign sb_out_valid = 1'b1;
+			assign sb_out_mask  = 4'hF;
+			assign sb_out_last  = 1'b1;
+			wire unused_sb_in = &{1'b0, sb_valid, sb_mask, sb_last, sb_pop};
+		end
+	endgenerate
+
 wire q_end = {{(32 - QW){1'b0}}, q} == NQ - 1;
-assign tr_ready = st == GATHER && qm[q];
-	wire gather_we = (st == GATHER) && qm[q] && tr_valid;
+	assign tr_ready = sess_abort ? 1'b1 : ((st == GATHER) && qm[q] && sb_out_valid);
+	wire gather_we = !sess_abort && (st == GATHER) && qm[q] && tr_valid && sb_out_valid;
+	wire gather_q_adv = !qm[q] || (tr_valid && sb_out_valid && sb_out_last);
 	wire [15:0] en_post_tret0 = {16{1'b1}};
 	wire [31:0] en_post_tret1 = {32{1'b1}};
 	reg [1:0] c_rep [0:NPHYS-1];
 	wire [31:0] en_post_tret_c0 = {32{1'b1}};
 	wire [31:0] en_post_tret_c1 = {32{1'b1}};
+	assign ret_busy = (st != HEAD) || f_valid;
 
 	/* Beat c: channel c of each lane (lane 4*gq + glq: quad gq, lane glq),
 	 * stored in per-lane/half registers so each CE/mux net drives <= 16 bits. */
@@ -212,7 +258,7 @@ wire [NPHYS*32-1:0] l_data_w;
 	wire [3:0] bufq_we_lane;
 		genvar glb;
 		for (glb = 0; glb < 4; glb = glb + 1) begin : g_bwe_l
-			assign bufq_we_lane[glb] = bufq_we_raw;
+			assign bufq_we_lane[glb] = bufq_we_raw && sb_out_mask[glb];
 		end
 		for (glq = 0; glq < 4; glq = glq + 1) begin : g_bufq_lane
 			for (gh = 0; gh < 2; gh = gh + 1) begin : g_bufq_half
@@ -232,10 +278,10 @@ wire [NPHYS*32-1:0] l_data_w;
 					if (bufq_we_2) b_c2 <= tr_data[TR_BASE + 2*32 +: 16];
 					if (bufq_we_3) b_c3 <= tr_data[TR_BASE + 3*32 +: 16];
 				end
-			assign l_data_w[L_IDX*32 + gh*16 +: 16] =
+				assign l_data_w[L_IDX*32 + gh*16 +: 16] = vlanes[L_IDX] ? (
 					(c_sl == 2'd0) ? b_c0 :
 					(c_sl == 2'd1) ? b_c1 :
-					(c_sl == 2'd2) ? b_c2 : b_c3;
+					(c_sl == 2'd2) ? b_c2 : b_c3) : 16'd0;
 			end
 		end
 	end
@@ -251,7 +297,7 @@ wire rc_co_unused, cn_co_unused, qn_co_unused;
 	am_add #(.W(2)) u_c (.a(c), .b(2'd0), .ci(1'b1), .s(c_next), .co(cn_co_unused));
 	am_add #(.W(QW)) u_q (.a(q), .b({QW{1'b0}}), .ci(1'b1), .s(q_next), .co(qn_co_unused));
 
-assign l_valid = st == BEAT;
+	assign l_valid = !sess_abort && (st == BEAT);
 assign l_warp = warp;
 assign l_grp = grp;
 assign l_rd = rd_c;
@@ -289,13 +335,23 @@ wire head_go_g2   = head_go_raw && en_post_tret_c1[27];
 			last <= 1'b0;
 			sz <= 1'b0;
 			qm <= {NQ{1'b0}};
+			vlanes <= {NPHYS{1'b0}};
+			lanes <= {NPHYS{1'b0}};
+		end else if (sess_abort) begin
+			for (kcr = 0; kcr < NPHYS; kcr = kcr + 1)
+				c_rep[kcr] <= 2'd0;
+			st <= HEAD;
+			q <= {QW{1'b0}};
+			c <= 2'd0;
+			qm <= {NQ{1'b0}};
+			vlanes <= {NPHYS{1'b0}};
 			lanes <= {NPHYS{1'b0}};
 		end else begin
 			if (head_take_a) begin
-				{warp, grp, rd, sbe} <= f_data[RW-1 : 2 + NQ + NPHYS];
+				{warp, grp, rd, sbe} <= f_data[RW-1 : 2 + NQ + 2*NPHYS];
 			end
 			if (head_take_b) begin
-				{last, sz, qm, lanes} <= f_data[2 + NQ + NPHYS - 1 : 0];
+				{last, sz, qm, vlanes, lanes} <= f_data[2 + NQ + 2*NPHYS - 1 : 0];
 			end
 			case (st)
 			HEAD: if (f_valid) begin
@@ -303,9 +359,9 @@ wire head_go_g2   = head_go_raw && en_post_tret_c1[27];
 				c <= 2'd0;
 				for (kcr = 0; kcr < NPHYS; kcr = kcr + 1)
 					c_rep[kcr] <= 2'd0;
-				st <= f_data[NPHYS +: NQ] == {NQ{1'b0}} ? BEAT : GATHER;
+				st <= f_data[2*NPHYS +: NQ] == {NQ{1'b0}} ? BEAT : GATHER;
 			end
-			GATHER: if (!qm[q] || tr_valid) begin
+			GATHER: if (gather_q_adv) begin
 				q <= q_next;
 				if (q_end)
 					st <= BEAT;

@@ -2146,33 +2146,18 @@ module atg_rx_fadd_ku_core #(
 	am_sub #(.W(8)) u_eab (.a(ea), .b(eb), .bi(1'b0), .d(dab_ab), .bo(eb_gt_ea));
 	am_sub #(.W(8)) u_eba (.a(eb), .b(ea), .bi(1'b0), .d(dab_ba), .bo(ea_gt_eb));
 
-	wire [7:0] mg_g, mg_e;
-	wire [31:0] mag_a = {1'b0, ea, i_a[22:0]};
-	wire [31:0] mag_b = {1'b0, eb, b_in[22:0]};
-	genvar gmg;
-	generate
-		for (gmg = 0; gmg < 8; gmg = gmg + 1) begin : g_mge
-			wire [3:0] ma4 = mag_a[4*gmg +: 4];
-			wire [3:0] mb4 = mag_b[4*gmg +: 4];
-			assign mg_g[gmg] = (ma4 > mb4);
-			assign mg_e[gmg] = (ma4 == mb4);
-		end
-	endgenerate
-	wire [3:0] mg_g2, mg_e2;
-	assign mg_g2[0] = mg_g[1] || (mg_e[1] && (mg_g[0] || mg_e[0]));
-	assign mg_e2[0] = mg_e[1] && mg_e[0];
-	assign mg_g2[1] = mg_g[3] || (mg_e[3] && mg_g[2]);
-	assign mg_e2[1] = mg_e[3] && mg_e[2];
-	assign mg_g2[2] = mg_g[5] || (mg_e[5] && mg_g[4]);
-	assign mg_e2[2] = mg_e[5] && mg_e[4];
-	assign mg_g2[3] = mg_g[7] || (mg_e[7] && mg_g[6]);
-	assign mg_e2[3] = mg_e[7] && mg_e[6];
-	wire m_ge_lo = mg_g2[1] || (mg_e2[1] && mg_g2[0]);
-	wire m_ge_hi = mg_g2[3] || (mg_e2[3] && mg_g2[2]);
-	wire m_e_hi  = mg_e2[3] && mg_e2[2];
-	wire a_big   = m_ge_hi || (m_e_hi && m_ge_lo);
+	wire [30:0] mag_diff_unused;
+	wire b_gt_a;
+	am_sub #(.W(31)) u_mag_cmp (
+		.a({ea, i_a[22:0]}),
+		.b({eb, b_in[22:0]}),
+		.bi(1'b0),
+		.d(mag_diff_unused),
+		.bo(b_gt_a)
+	);
+	wire a_big = !b_gt_a;
 	wire [7:0] dab = eb_gt_ea ? dab_ba : dab_ab;
-	wire unused_ea_gt_eb = ea_gt_eb ^ mg_e2[0];
+	wire unused_ea_gt_eb = ea_gt_eb ^ (^mag_diff_unused);
 
 	wire a_zero = (ea == 8'd0);
 	wire b_zero = (eb == 8'd0);
@@ -2230,7 +2215,7 @@ module atg_rx_fadd_ku_core #(
 	wire [7:0] ex2;
 	wire [26:0] px2, py2;
 
-	/* Stage 3: add or subtract, parallel LZA + zero detect, normalise shift & exponent. */
+	/* Stage 3: add or subtract, parallel coarse-nibble LZA + 2-level coarse left shift (5 LUT levels), zero detect. */
 	wire [27:0] sum;
 	wire sum_co_unused;
 	am_addsub #(.W(28)) u_sum (.a({1'b0, px2}), .b({1'b0, py2}), .sub(sub2), .s(sum), .co(sum_co_unused));
@@ -2250,88 +2235,47 @@ module atg_rx_fadd_ku_core #(
 	endgenerate
 	assign lza_f[0] = lza_p[1] ? lza_g[0] : lza_z[0];
 
+	/* Level 2: coarse nibble non-zero; !sub2 forces nib_nz_sub[6]=1 -> lz_c=0 */
 	wire [27:0] lza_v28 = {lza_f, 1'b0};
-	wire [6:0]  lza_nib_nz, lza_nib_b1, lza_nib_b0;
-	wire [27:0] lza_nib_1h;
-	genvar gi_lzn;
-	generate
-		for (gi_lzn = 0; gi_lzn < 7; gi_lzn = gi_lzn + 1) begin : g_lza_nib
-			wire [3:0] nb = lza_v28[gi_lzn*4 +: 4];
-			assign lza_nib_nz[gi_lzn] = |nb;
-			assign lza_nib_b1[gi_lzn] = ~(nb[3] | nb[2]);
-			assign lza_nib_b0[gi_lzn] = (~nb[3]) & (nb[2] | (~nb[1] & nb[0]));
-			assign lza_nib_1h[gi_lzn*4 +: 4] = {
-				nb[3],
-				~nb[3] & nb[2],
-				~nb[3] & ~nb[2] & nb[1],
-				~(|nb[3:1]) & nb[0]
-			};
-		end
-	endgenerate
-	wire lza_hi_nz = |lza_nib_nz[6:4];
-	wire [2:0] lza_hw = {
-		lza_nib_nz[6],
-		~lza_nib_nz[6] & lza_nib_nz[5],
-		~lza_nib_nz[6] & ~lza_nib_nz[5] & lza_nib_nz[4]
-	};
-	wire [3:0] lza_lw = {
-		lza_nib_nz[3],
-		~lza_nib_nz[3] & lza_nib_nz[2],
-		~lza_nib_nz[3] & ~lza_nib_nz[2] & lza_nib_nz[1],
-		~(|lza_nib_nz[3:1]) & lza_nib_nz[0]
-	};
-	wire [6:0] lza_nw = {lza_hw, {4{~lza_hi_nz}} & lza_lw};
-	wire lza_any = lza_hi_nz | (|lza_nib_nz[3:0]);
-	wire [27:0] lza_1h_28;
-	generate
-		for (gi_lzn = 0; gi_lzn < 7; gi_lzn = gi_lzn + 1) begin : g_lza_1h
-			assign lza_1h_28[gi_lzn*4 +: 4] = {4{lza_nw[gi_lzn]}} & lza_nib_1h[gi_lzn*4 +: 4];
-		end
-	endgenerate
-	wire [26:0] lza_1h = lza_1h_28[27:1];
+	wire [6:1]  nib_nz_sub;
+	assign nib_nz_sub[6] = !sub2 || (|lza_v28[27:24]);
+	assign nib_nz_sub[5] = |lza_v28[23:20];
+	assign nib_nz_sub[4] = |lza_v28[19:16];
+	assign nib_nz_sub[3] = |lza_v28[15:12];
+	assign nib_nz_sub[2] = |lza_v28[11:8];
+	assign nib_nz_sub[1] = |lza_v28[7:4];
+	wire unused_lza_lo = |lza_v28[3:0];
 
-	wire lza_hi_b1 = lza_nib_nz[6] ? lza_nib_b1[6] : lza_nib_nz[5] ? lza_nib_b1[5] : lza_nib_b1[4];
-	wire lza_hi_b0 = lza_nib_nz[6] ? lza_nib_b0[6] : lza_nib_nz[5] ? lza_nib_b0[5] : lza_nib_b0[4];
-	wire lza_lo_b1 = lza_nib_nz[3] ? lza_nib_b1[3] : lza_nib_nz[2] ? lza_nib_b1[2] : lza_nib_nz[1] ? lza_nib_b1[1] : (lza_nib_nz[0] ? lza_nib_b1[0] : 1'b1);
-	wire lza_lo_b0 = lza_nib_nz[3] ? lza_nib_b0[3] : lza_nib_nz[2] ? lza_nib_b0[2] : lza_nib_nz[1] ? lza_nib_b0[1] : (lza_nib_nz[0] ? lza_nib_b0[0] : 1'b1);
-	wire [4:0] lz_est = {
-		lza_nw[2] | lza_nw[1] | lza_nw[0] | ~lza_any,
-		lza_nw[4] | lza_nw[3] | lza_nw[0] | ~lza_any,
-		lza_nw[5] | lza_nw[3] | lza_nw[1],
-		lza_hi_nz ? lza_hi_b1 : lza_lo_b1,
-		lza_hi_nz ? lza_hi_b0 : lza_lo_b0
-	};
-	wire [4:0] lz_in = sub2 ? lz_est : 5'd0;
-	wire [26:0] lza_1h_m0 = lza_1h;
-	wire [4:0] lz_est_p1_e = {
-		lza_1h_m0[11] | lza_1h_m0[10] | lza_1h_m0[9]  | lza_1h_m0[8]  |
-		lza_1h_m0[7]  | lza_1h_m0[6]  | lza_1h_m0[5]  | lza_1h_m0[4]  |
-		lza_1h_m0[3]  | lza_1h_m0[2]  | lza_1h_m0[1]  | lza_1h_m0[0]  | ~lza_any,
+	/* Level 3: single LUT6 coarse shift count (0..6, shift = 4*lz_c) */
+	wire [2:0] lz_c =
+		nib_nz_sub[6] ? 3'd0 :
+		nib_nz_sub[5] ? 3'd1 :
+		nib_nz_sub[4] ? 3'd2 :
+		nib_nz_sub[3] ? 3'd3 :
+		nib_nz_sub[2] ? 3'd4 :
+		nib_nz_sub[1] ? 3'd5 : 3'd6;
+	wire [2:0] lzc_p1_w = {lz_c[2] ^ (lz_c[1] & lz_c[0]), lz_c[1] ^ lz_c[0], ~lz_c[0]};
 
-		lza_1h_m0[19] | lza_1h_m0[18] | lza_1h_m0[17] | lza_1h_m0[16] |
-		lza_1h_m0[15] | lza_1h_m0[14] | lza_1h_m0[13] | lza_1h_m0[12] |
-		lza_1h_m0[3]  | lza_1h_m0[2]  | lza_1h_m0[1]  | lza_1h_m0[0]  | ~lza_any,
-
-		lza_1h_m0[23] | lza_1h_m0[22] | lza_1h_m0[21] | lza_1h_m0[20] |
-		lza_1h_m0[15] | lza_1h_m0[14] | lza_1h_m0[13] | lza_1h_m0[12] |
-		lza_1h_m0[7]  | lza_1h_m0[6]  | lza_1h_m0[5]  | lza_1h_m0[4],
-
-		lza_1h_m0[25] | lza_1h_m0[24] | lza_1h_m0[21] | lza_1h_m0[20] |
-		lza_1h_m0[17] | lza_1h_m0[16] | lza_1h_m0[13] | lza_1h_m0[12] |
-		lza_1h_m0[9]  | lza_1h_m0[8]  | lza_1h_m0[5]  | lza_1h_m0[4]  |
-		lza_1h_m0[1]  | lza_1h_m0[0]  | ~lza_any,
-
-		lza_1h_m0[26] | lza_1h_m0[24] | lza_1h_m0[22] | lza_1h_m0[20] |
-		lza_1h_m0[18] | lza_1h_m0[16] | lza_1h_m0[14] | lza_1h_m0[12] |
-		lza_1h_m0[10] | lza_1h_m0[8]  | lza_1h_m0[6]  | lza_1h_m0[4]  |
-		lza_1h_m0[2]  | lza_1h_m0[0]  | ~lza_any
-	};
-	wire [26:0] nl_est;
-	am_shift #(.W(27), .SW(5), .DIR(2)) u_nl (.a(sum[26:0]), .amt(lz_in), .left(1'b1), .arith(1'b0), .y(nl_est));
-	wire [26:0] nl = (sub2 && !nl_est[26]) ? {nl_est[25:0], 1'b0} : nl_est;
-	wire [4:0] lz = (!sub2 || sum[27]) ? 5'd0 : (nl_est[26] ? lz_est : lz_est_p1_e);
-	wire [26:0] n_comb = sum[27] ? {sum[27:2], sum[1] | sum[0]} : nl;
+	/* Level 4-5: 2-level coarse left shift (by 0,4,8,12,16,20,24) + sum[27] mux */
+	wire [26:0] sh_lo =
+		(lz_c[1:0] == 2'd0) ? sum[26:0] :
+		(lz_c[1:0] == 2'd1) ? {sum[22:0], 4'd0} :
+		(lz_c[1:0] == 2'd2) ? {sum[18:0], 8'd0} :
+		                      {sum[14:0], 12'd0};
+	wire [26:0] sh_hi =
+		(lz_c[1:0] == 2'd0) ? {sum[10:0], 16'd0} :
+		(lz_c[1:0] == 2'd1) ? {sum[6:0],  20'd0} :
+		                      {sum[2:0],  24'd0};
+	wire [26:0] sum_ovf_n = {sum[27:2], sum[1] | sum[0]};
+	wire [26:0] n_comb = sum[27] ? sum_ovf_n : (lz_c[2] ? sh_hi : sh_lo);
 	wire sz_comb = sub2 && (px2 == py2);
+
+	wire [7:0] ex2_p1_w, ex2_p2_w;
+	wire [1:0] ex2_co_unused;
+	am_add #(.W(8)) u_ex2_p1 (.a(ex2), .b(8'd1), .ci(1'b0), .s(ex2_p1_w), .co(ex2_co_unused[0]));
+	am_add #(.W(8)) u_ex2_p2 (.a(ex2), .b(8'd2), .ci(1'b0), .s(ex2_p2_w), .co(ex2_co_unused[1]));
+	wire ex2_ge254_w = (ex2 >= 8'd254);
+	wire ex2_ge253_w = (ex2 >= 8'd253);
 
 	wire v3_w = rst_n && v2;
 	wire sp3_w = sp2;
@@ -2339,39 +2283,85 @@ module atg_rx_fadd_ku_core #(
 	wire sx3_w = sx2;
 	wire [26:0] n3_w = n_comb;
 	wire [7:0] ex3_w = ex2;
+	wire [7:0] ex3_p1_w = ex2_p1_w;
+	wire [7:0] ex3_p2_w = ex2_p2_w;
+	wire ex3_ge254_w = ex2_ge254_w;
+	wire ex3_ge253_w = ex2_ge253_w;
 	wire sum27_3_w = sum[27];
-	wire [4:0] lz3_w = lz;
+	wire [2:0] lzc3_w = lz_c;
+	wire [2:0] lzc3_p1_w = lzc_p1_w;
 	wire sz3_w = sz_comb;
 
 	wire v3;
-	wire sp3, sx3, sz3, sum27_3;
+	wire sp3, sx3, sz3, sum27_3, ex3_ge254, ex3_ge253;
 	wire [31:0] spv3;
 	wire [26:0] n3;
 	wire [7:0] ex3;
-	wire [4:0] lz3;
+	wire [7:0] ex3_p1, ex3_p2;
+	wire [2:0] lzc3, lzc3_p1;
 
-	/* Stage 4: round to nearest even, pack. */
-	wire inc = n3[2] && (n3[1] || n3[0] || n3[3]);
-	wire m0_ovf = (&n3[26:3]) && inc;
-	wire [24:0] m0;
+	/* Stage 4: fine left shift (0..4 bits), parallel RNE round, parallel algebraic m0_ovf & 8-bit exp adjust, pack. */
+	wire fs0 = n3[26];
+	wire fs1 = !n3[26] && n3[25];
+	wire fs2 = !n3[26] && !n3[25] && n3[24];
+	wire fs3 = !n3[26] && !n3[25] && !n3[24] && n3[23];
+	wire fs4 = !n3[26] && !n3[25] && !n3[24] && !n3[23];
+	wire [1:0] fs_lo = fs0 ? 2'd0 : fs1 ? 2'd1 : fs2 ? 2'd2 : fs3 ? 2'd3 : 2'd0;
+	wire [4:0] lz4   = fs4 ? {lzc3_p1, 2'b00} : {lzc3, fs_lo};
+
+	wire [30:0] nc_pad = {n3, 4'd0};
+	wire fs_01 = n3[26] | n3[25];
+	wire [26:0] n4;
+	genvar gfs;
+	generate
+		for (gfs = 0; gfs < 27; gfs = gfs + 1) begin : g_fsh
+			wire b01  = n3[26] ? nc_pad[gfs + 4] : nc_pad[gfs + 3];
+			wire b234 = n3[24] ? nc_pad[gfs + 2] : (n3[23] ? nc_pad[gfs + 1] : nc_pad[gfs]);
+			assign n4[gfs] = fs_01 ? b01 : b234;
+		end
+	endgenerate
+
+	wire inc0 = n3[2] && (n3[1] || n3[0] || n3[3]);
+	wire inc1 = n3[1] && (n3[0] || n3[2]);
+	wire inc2 = n3[0] && n3[1];
+	wire inc  = n3[26] ? inc0 : n3[25] ? inc1 : n3[24] ? inc2 : 1'b0;
+
+	/* Algebraic mantissa rounding overflow directly from n3 (2 LUT levels, parallel with u_m0) */
+	wire m0_ovf_hi = &n3[24:2];
+	wire m0_ovf_tail = n3[26] ? n3[25] : (n3[25] ? n3[1] : (n3[1] && n3[0]));
+	wire m0_ovf = m0_ovf_hi && m0_ovf_tail;
+
+	/* 23-bit mantissa increment: when m0_ovf=1, (23'h7FFFFF + 1)[22:0] == 23'd0 identically */
+	wire [22:0] m0;
 	wire m_co_unused;
-	am_add #(.W(25)) u_m0 (.a({1'b0, n3[26:3]}), .b(25'd0), .ci(inc), .s(m0), .co(m_co_unused));
-	wire [24:0] m = m0[24] ? {1'b0, m0[24:1]} : m0;
-	wire [9:0] e0_4;
-	wire e0_co_unused;
-	am_addsub #(.W(10)) u_e0 (.a({2'b00, ex3}), .b(sum27_3 ? 10'd1 : {5'd0, lz3}), .sub(!sum27_3),
-		.s(e0_4), .co(e0_co_unused));
-	wire [9:0] e;
-	wire e_co_unused;
-	am_add #(.W(10)) u_e (.a(e0_4), .b(10'd0), .ci(m0_ovf), .s(e), .co(e_co_unused));
-	wire unused_m = &{1'b0, m[24:23], e0_co_unused, e_co_unused, m_co_unused, sum_co_unused, unused_ea_gt_eb, lza_1h_28[0]};
+	am_add #(.W(23)) u_m0 (.a(n4[25:3]), .b(23'd0), .ci(inc), .s(m0), .co(m_co_unused));
+
+	/* 8-bit parallel exponent subtractors (1 CARRY8 each) with direct borrow-out underflow detect */
+	wire [7:0] e_sub0, e_sub0_m1_unused, e_sub1;
+	wire e_lt_lz4, e_le_lz4, e_sub1_bo_unused;
+	am_sub #(.W(8)) u_e_sub0    (.a(ex3),    .b({3'd0, lz4}), .bi(1'b0), .d(e_sub0),           .bo(e_lt_lz4));
+	am_sub #(.W(8)) u_e_sub0_m1 (.a(ex3),    .b({3'd0, lz4}), .bi(1'b1), .d(e_sub0_m1_unused), .bo(e_le_lz4));
+	am_sub #(.W(8)) u_e_sub1    (.a(ex3_p1), .b({3'd0, lz4}), .bi(1'b0), .d(e_sub1),           .bo(e_sub1_bo_unused));
+
+	wire ovf_c0 = sum27_3 && ex3_ge254;
+	wire ovf_c1 = (sum27_3 && ex3_ge253) || (!sum27_3 && ex3_ge254 && (lzc3 == 3'd0) && n3[26]);
+	wire udf_c0 = !sum27_3 && e_le_lz4;
+	wire udf_c1 = !sum27_3 && e_lt_lz4;
+	wire ovf_w  = m0_ovf ? ovf_c1 : ovf_c0;
+	wire udf_w  = m0_ovf ? udf_c1 : udf_c0;
+	wire [7:0] e_c0  = sum27_3 ? ex3_p1 : e_sub0;
+	wire [7:0] e_c1  = sum27_3 ? ex3_p2 : e_sub1;
+	wire [7:0] e_fin = m0_ovf ? e_c1 : e_c0;
+	wire mant_zero   = sz3 || ovf_w || udf_w;
+
+	wire unused_m = &{1'b0, n4[26], n4[2:0], lza_z[26], lza_p[0], e_sub0_m1_unused, e_sub1_bo_unused, ex2_co_unused, m_co_unused, sum_co_unused, unused_ea_gt_eb, unused_lza_lo};
 
 	wire o_valid_comb = rst_n && v3;
-	wire [31:0] o_r_comb = sp3 ? spv3 :
-		sz3 ? 32'd0 :
-		(!e[9] && e >= 10'd255) ? {sx3, 8'hFF, 23'd0} :
-		(e[9] || e == 10'd0) ? {sx3, 31'd0} :
-		{sx3, e[7:0], m[22:0]};
+	wire [31:0] o_r_comb = {
+		sp3 ? spv3[31]    : (sz3 ? 1'b0 : sx3),
+		sp3 ? spv3[30:23] : (sz3 || udf_w) ? 8'd0 : ovf_w ? 8'hFF : e_fin,
+		sp3 ? spv3[22:0]  : (mant_zero ? 23'd0 : m0)
+	};
 
 	generate
 		if (LAT == 0) begin : g_lat0
@@ -2400,8 +2390,13 @@ module atg_rx_fadd_ku_core #(
 			assign sx3 = sx3_w;
 			assign n3 = n3_w;
 			assign ex3 = ex3_w;
+			assign ex3_p1 = ex3_p1_w;
+			assign ex3_p2 = ex3_p2_w;
+			assign ex3_ge254 = ex3_ge254_w;
+			assign ex3_ge253 = ex3_ge253_w;
 			assign sum27_3 = sum27_3_w;
-			assign lz3 = lz3_w;
+			assign lzc3 = lzc3_w;
+			assign lzc3_p1 = lzc3_p1_w;
 			assign sz3 = sz3_w;
 
 			assign o_valid = o_valid_comb;
@@ -2476,11 +2471,12 @@ module atg_rx_fadd_ku_core #(
 			assign py2  = r_py2;
 
 			reg r_v3;
-			reg r_sp3, r_sx3, r_sz3, r_sum27_3;
+			reg r_sp3, r_sx3, r_sz3, r_sum27_3, r_ex3_ge254, r_ex3_ge253;
 			reg [31:0] r_spv3;
 			reg [26:0] r_n3;
 			reg [7:0] r_ex3;
-			reg [4:0] r_lz3;
+			reg [7:0] r_ex3_p1, r_ex3_p2;
+			reg [2:0] r_lzc3, r_lzc3_p1;
 
 			always @(posedge clk or negedge rst_n) begin
 				if (!rst_n)
@@ -2490,28 +2486,38 @@ module atg_rx_fadd_ku_core #(
 			end
 
 			always @(posedge clk) begin
-				r_sp3     <= sp3_w;
-				r_spv3    <= spv3_w;
-				r_sx3     <= sx3_w;
-				r_n3      <= n3_w;
-				r_ex3     <= ex3_w;
-				r_sum27_3 <= sum27_3_w;
-				r_lz3     <= lz3_w;
-				r_sz3     <= sz3_w;
+				r_sp3       <= sp3_w;
+				r_spv3      <= spv3_w;
+				r_sx3       <= sx3_w;
+				r_n3        <= n3_w;
+				r_ex3       <= ex3_w;
+				r_ex3_p1    <= ex3_p1_w;
+				r_ex3_p2    <= ex3_p2_w;
+				r_ex3_ge254 <= ex3_ge254_w;
+				r_ex3_ge253 <= ex3_ge253_w;
+				r_sum27_3   <= sum27_3_w;
+				r_lzc3      <= lzc3_w;
+				r_lzc3_p1   <= lzc3_p1_w;
+				r_sz3       <= sz3_w;
 			end
 
-			assign v3      = r_v3;
-			assign sp3     = r_sp3;
-			assign spv3    = r_spv3;
-			assign sx3     = r_sx3;
-			assign n3      = r_n3;
-			assign ex3     = r_ex3;
-			assign sum27_3 = r_sum27_3;
-			assign lz3     = r_lz3;
-			assign sz3     = r_sz3;
+			assign v3        = r_v3;
+			assign sp3       = r_sp3;
+			assign spv3      = r_spv3;
+			assign sx3       = r_sx3;
+			assign n3        = r_n3;
+			assign ex3       = r_ex3;
+			assign ex3_p1    = r_ex3_p1;
+			assign ex3_p2    = r_ex3_p2;
+			assign ex3_ge254 = r_ex3_ge254;
+			assign ex3_ge253 = r_ex3_ge253;
+			assign sum27_3   = r_sum27_3;
+			assign lzc3      = r_lzc3;
+			assign lzc3_p1   = r_lzc3_p1;
+			assign sz3       = r_sz3;
 
 			reg r_ovalid;
-			reg [31:0] r_or;
+			(* extract_reset = "no" *) reg [31:0] r_or;
 
 			always @(posedge clk or negedge rst_n) begin
 				if (!rst_n)

@@ -43,7 +43,8 @@
 
 
 module atg_rx_frag #(
-	parameter ENABLE_MSAA = `ATG_RX_DEFAULT_ENABLE_MSAA
+	parameter ENABLE_MSAA = `ATG_RX_DEFAULT_ENABLE_MSAA,
+	parameter ENABLE_EARLY_DS = 1
 ) (
 input wire clk,
 input wire rst_n,
@@ -51,10 +52,13 @@ input wire rst_n,
 input wire st_we,
 input wire [8:0] st_idx,
 input wire [31:0] st_wdata,
+	input wire sess_abort,
 	/* The set-up triangle (atg_rx_setup's sp_tri, taken with the scan) */
 input wire t_load,
 input wire [767:0] t_tri,
-input wire [14:0] t_prim_id,
+	input wire [31:0] t_prim_id,
+	input wire [31:0] t_layer,
+	input wire [31:0] t_vp_idx,
 	/* Covered quads from atg_rx_scan */
 input wire fq_valid,
 output wire fq_ready,
@@ -82,19 +86,31 @@ output wire [11:0] fl_pw_addr,
 output wire [31:0] fl_pw_data,
 output wire fl_go,
 output wire [31:0] fl_mask,
-output wire [63:0] fl_info,
+	output wire [95:0] fl_info,
+	/* Early-DS handshake (atg_rx_frag <-> atg_rop_ds) */
+	output wire eds_req_valid,
+	input wire eds_req_ready,
+	output wire [31:0] eds_req_xy,
+	output wire [15:0] eds_req_smask,
+	output wire [511:0] eds_req_sdepth,
+	output wire eds_req_front,
+	output wire [11:0] eds_req_layer,
+	input wire eds_rsp_valid,
+	input wire [15:0] eds_rsp_smask,
 	/* Sequence numbers (atg_rx_order) */
 output wire sq_req,
 input wire [15:0] sq_seq
 );
 	`include "ghci_regs.vh"
 	`include "atg1_regs.vh"
-localparam [2:0] S_COL = 3'd0, S_ALLOC = 3'd1, S_COPY = 3'd2, S_DZ = 3'd3, S_BARYC = 3'd4,
-		S_BARY = 3'd5, S_WR = 3'd6, S_GO = 3'd7;
+	localparam [8:0] S_EARLY_Z_CTRL = 9'h02C;
+	localparam [3:0] S_COL = 4'd0, S_ALLOC = 4'd1, S_COPY = 4'd2, S_DZ = 4'd3, S_BARYC = 4'd4,
+		S_BARY = 4'd5, S_WR = 4'd6, S_GO = 4'd7,
+		S_EDS_DZ = 4'd8, S_EDS_BARY = 4'd9, S_EDS_Z = 4'd10, S_EDS_REQ = 4'd11, S_EDS_WAIT = 4'd12;
 localparam [31:0] ONE = 32'h3F800000;
 
 wire rst_sync = !rst_n;
-	reg [2:0] st;
+	reg [3:0] st;
 
 reg [6:0] vc;	/* VARYING_COUNT, 0-64 */
 reg [6:0] vc_m1;
@@ -103,6 +119,10 @@ reg ms2;	/* MS_CTRL[3:0] = 1 (2x) */
 reg cent;	/* MS_CTRL[4] */
 reg sample_sh;	/* MS_CTRL[5] */
 reg dclip;	/* DEPTH_CLAMP[1] (CAPS[30]): r3 not clamped when depth clip and not clamp */
+	reg [1:0] dc;	/* DEPTH_CLAMP[1:0] */
+	reg fs_force_early_tests;
+	reg r_raw;
+	wire eds_active = (ENABLE_EARLY_DS != 0) && fs_force_early_tests && !r_raw;
 
 wire [6:0] st_vc_m1;
 wire st_vc_m1_bo_unused;
@@ -117,10 +137,16 @@ wire st_vc_m1_bo_unused;
 wire vc_gt_64 = vc_hi0 || vc_hi1 || vc_hi2 || vc_hi3 || (st_wdata[6] && vc_lo_nz);
 
 	always @(posedge clk or posedge rst_sync)
-		if (rst_sync)
+		if (rst_sync) begin
 			dclip <= 1'b0;
-		else if (st_we && st_idx == GHCI_S_DEPTH_CLAMP)
+			dc <= 2'd0;
+			fs_force_early_tests <= 1'b0;
+		end else if (st_we && st_idx == GHCI_S_DEPTH_CLAMP) begin
 			dclip <= st_wdata[1] && !st_wdata[0];
+			dc <= st_wdata[1:0];
+		end else if (st_we && st_idx == S_EARLY_Z_CTRL) begin
+			fs_force_early_tests <= st_wdata[0];
+		end
 	always @(posedge clk or posedge rst_sync)
 		if (rst_sync) begin
 			vc <= 7'd0;
@@ -143,7 +169,9 @@ wire vc_gt_64 = vc_hi0 || vc_hi1 || vc_hi2 || vc_hi3 || (st_wdata[6] && vc_lo_nz
 	reg [383:0] pl;
 	reg [15:0] bx0, by0;
 	reg [23:0] ent;
-reg [14:0] r_prim_id;
+	reg [31:0] r_prim_id;
+	reg [31:0] r_layer32;
+	reg [31:0] r_vp_idx32;
 reg front;
 reg dz_done;	/* the samples' depth slopes of this triangle are made */
 
@@ -180,11 +208,19 @@ wire [27:0] t_load_b;
 		if (t_load_b[27]) begin
 			ent[23:16] <= t_tri[759:752];
 			front <= t_tri[763];
+			r_raw <= t_tri[764];
 		end
 	end
 	always @(posedge clk or posedge rst_sync)
-		if (rst_sync) r_prim_id <= 15'd0;
-		else if (t_load_b[24]) r_prim_id <= t_prim_id;
+		if (rst_sync) begin
+			r_prim_id  <= 32'd0;
+			r_layer32  <= 32'd0;
+			r_vp_idx32 <= 32'd0;
+		end else if (t_load_b[24]) begin
+			r_prim_id  <= t_prim_id;
+			r_layer32  <= t_layer;
+			r_vp_idx32 <= t_vp_idx;
+		end
 
 	/* The warp's quads: position, samples, centres, and pre-decoded centroid offsets. */
 	reg [15:0] qbx_arr [0:7];
@@ -218,16 +254,99 @@ wire fq_ready_int;
 	always @(posedge clk or posedge rst_sync) begin
 		if (rst_sync)
 			ss_s <= 2'd0;
-		else if (!ss_en)
+		else if (sess_abort || !ss_en)
 			ss_s <= 2'd0;
 		else if (fq_valid && fq_end && fq_ready_int)
 			ss_s <= 2'd0;
 		else if (fq_valid && !fq_end && ((ss_cov == 4'd0) || fq_ready_int))
 			ss_s <= (ss_s == ss_max) ? 2'd0 : {ss_s[1] ^ ss_s[0], ~ss_s[0]};
 	end
-assign fq_ready_int = (st == S_COL) && !n[3];
+	assign fq_ready_int = (st == S_COL) && !n[3] && !sess_abort;
 assign fq_ready = ss_en ? (!fq_valid ? fq_ready_int : fq_end ? fq_ready_int : ((ss_cov == 4'd0) ? (ss_s == ss_max) : (fq_ready_int && (ss_s == ss_max)))) : fq_ready_int;
 wire fq_take = fq_valid_eff && fq_ready_int;
+
+	/* Early-DS holding registers & depth clamping */
+	reg [15:0] eds_qx, eds_qy, eds_scov;
+	reg [3:0]  eds_ccov;
+	reg [11:0] eds_osel_hold;
+	reg [511:0] r_eds_sdepth;
+	reg [4:0] eds_z_cnt;
+	reg [3:0] eds_wr_idx;
+	wire eds_cap_q = (st == S_COL) && eds_active && fq_take && !fq_end_eff;
+	wire eds_accept_q = (st == S_EDS_WAIT) && eds_rsp_valid && (eds_rsp_smask != 16'd0);
+
+	reg [11:0] eds_osel_out;
+	integer k_eds;
+	always @(*) begin
+		for (k_eds = 0; k_eds < 4; k_eds = k_eds + 1) begin
+			eds_osel_out[3 * k_eds +: 3] = ss_en ?
+				eds_osel_hold[3 * k_eds +: 3] :
+				((eds_ccov[k_eds] || (eds_rsp_smask[4 * k_eds +: 4] == 4'd0)) ? 3'd0 :
+				ms2 ? (eds_rsp_smask[4 * k_eds + 0] ? 3'd5 : 3'd6) :
+				eds_rsp_smask[4 * k_eds + 0] ? 3'd1 : eds_rsp_smask[4 * k_eds + 1] ? 3'd2 :
+				eds_rsp_smask[4 * k_eds + 2] ? 3'd3 : 3'd4);
+	end
+	end
+	wire eds_needc_out =
+		(!eds_ccov[0] && (eds_rsp_smask[3:0]   != 4'd0)) ||
+		(!eds_ccov[1] && (eds_rsp_smask[7:4]   != 4'd0)) ||
+		(!eds_ccov[2] && (eds_rsp_smask[11:8]  != 4'd0)) ||
+		(!eds_ccov[3] && (eds_rsp_smask[15:12] != 4'd0));
+
+	function fp32_le_fn;
+		input [31:0] a;
+		input [31:0] b;
+		input nan_true;
+		reg a_nan, b_nan, both_zero;
+		begin
+			a_nan = (&a[30:23]) && (|a[22:0]);
+			b_nan = (&b[30:23]) && (|b[22:0]);
+			both_zero = (a[30:0] == 31'd0) && (b[30:0] == 31'd0);
+			if (a_nan || b_nan)
+				fp32_le_fn = nan_true;
+			else if (both_zero)
+				fp32_le_fn = 1'b1;
+			else if (a[31] != b[31])
+				fp32_le_fn = a[31];
+			else if (a[31])
+				fp32_le_fn = (a[30:0] >= b[30:0]);
+			else
+				fp32_le_fn = (a[30:0] <= b[30:0]);
+		end
+	endfunction
+
+	function [31:0] clamp_eds_z1;
+		input [31:0] zin;
+		input        dc_no_unit;
+		reg z_nan, z_gt1;
+		begin
+			z_nan = (&zin[30:23]) && (|zin[22:0]);
+			z_gt1 = zin[30] || ((&zin[29:23]) && (|zin[22:0]));
+			if (!dc_no_unit) begin
+				if (zin[31] || z_nan) clamp_eds_z1 = 32'd0;
+				else if (z_gt1)       clamp_eds_z1 = ONE;
+				else                  clamp_eds_z1 = zin;
+			end else begin
+				clamp_eds_z1 = zin;
+			end
+		end
+	endfunction
+
+	function [31:0] clamp_eds_z2;
+		input [31:0] z1;
+		input        dc_clamp;
+		input [31:0] zmin_in;
+		input [31:0] zmax_in;
+		begin
+			if (dc_clamp) begin
+				if (fp32_le_fn(z1, zmin_in, 1'b1))      clamp_eds_z2 = zmin_in;
+				else if (fp32_le_fn(zmax_in, z1, 1'b0)) clamp_eds_z2 = zmax_in;
+				else                                     clamp_eds_z2 = z1;
+			end else begin
+				clamp_eds_z2 = z1;
+			end
+		end
+	endfunction
 
 	/* Buffered fq_xy for 8 quad array entries (fanout 8) */
 wire [31:0] fq_xy_b;
@@ -256,17 +375,17 @@ wire fq_needc_in =
 
 	for (gi_t = 0; gi_t < 8; gi_t = gi_t + 1) begin : g_quad_arr
 
-	wire q_we_x  = (st == S_COL) && fq_valid_eff && !n[3] && !fq_end_eff && (n[2:0] == gi_t[2:0]);
-
-	wire q_we_y  = (st == S_COL) && fq_valid_eff && !n[3] && !fq_end_eff && (n[2:0] == gi_t[2:0]);
-
-	wire q_we_s  = (st == S_COL) && fq_valid_eff && !n[3] && !fq_end_eff && (n[2:0] == gi_t[2:0]);
+		wire q_we_col = (st == S_COL) && !eds_active && fq_valid_eff && !n[3] && !fq_end_eff && (n[2:0] == gi_t[2:0]);
+		wire q_we_eds = eds_accept_q && !n[3] && (n[2:0] == gi_t[2:0]);
+		wire q_we_x  = q_we_col || q_we_eds;
+		wire q_we_y  = q_we_col || q_we_eds;
+		wire q_we_s  = q_we_col || q_we_eds;
 	wire q_we_s0 = q_we_s;
 	wire q_we_s1 = q_we_s;
 
-	wire q_clr_sync_lo = (st == S_GO && !r_fl_we_int);
+		wire q_clr_sync_lo = (st == S_GO && !r_fl_we_int) || sess_abort;
 
-	wire q_clr_sync_hi = (st == S_GO && !r_fl_we_int);
+		wire q_clr_sync_hi = (st == S_GO && !r_fl_we_int) || sess_abort;
 
 	always @(posedge clk or posedge rst_sync) begin
 			if (rst_sync) begin
@@ -277,23 +396,23 @@ wire fq_needc_in =
 				if (q_clr_sync_lo)
 					qbs_arr[gi_t][7:0] <= 8'd0;
 				else if (q_we_s0)
-					qbs_arr[gi_t][7:0] <= fq_scov_eff[7:0];
+					qbs_arr[gi_t][7:0] <= q_we_eds ? eds_rsp_smask[7:0] : fq_scov_eff[7:0];
 				if (q_clr_sync_hi) begin
 					qbs_arr[gi_t][15:8] <= 8'd0;
 					qneedc_arr[gi_t] <= 1'b0;
 				end else if (q_we_s1) begin
-					qbs_arr[gi_t][15:8] <= fq_scov_eff[15:8];
-					qneedc_arr[gi_t] <= fq_needc_in;
+					qbs_arr[gi_t][15:8] <= q_we_eds ? eds_rsp_smask[15:8] : fq_scov_eff[15:8];
+					qneedc_arr[gi_t] <= q_we_eds ? eds_needc_out : fq_needc_in;
 				end
 			end
 		end
 		always @(posedge clk) begin
 			if (q_we_x)
-				qbx_arr[gi_t] <= fq_xy_b[15:0];
+				qbx_arr[gi_t] <= q_we_eds ? eds_qx : fq_xy_b[15:0];
 			if (q_we_y)
-				qby_arr[gi_t] <= fq_xy_b[31:16];
+				qby_arr[gi_t] <= q_we_eds ? eds_qy : fq_xy_b[31:16];
 			if (q_we_s1)
-				qosel_arr[gi_t] <= fq_osel_in;
+				qosel_arr[gi_t] <= q_we_eds ? eds_osel_out : fq_osel_in;
 		end
 	end
 	endgenerate
@@ -327,18 +446,148 @@ wire [3:0] ccq_unused = ccq;
 wire is_baryc_lo, is_baryc_hi;
 	assign is_baryc_lo = st == S_BARYC;
 	assign is_baryc_hi = st == S_BARYC;
-wire [11:0] bary_osel_in = {(is_baryc_hi || ss_en) ? osel[11:6] : 6'd0, (is_baryc_lo || ss_en) ? osel[5:0] : 6'd0};
+	wire [11:0] bary_osel_in = (st == S_EDS_BARY) ? 12'd0 :
+		{(is_baryc_hi || ss_en) ? osel[11:6] : 6'd0, (is_baryc_lo || ss_en) ? osel[5:0] : 6'd0};
 
 	/* The lane arithmetic. */
 reg bgo;
 wire b_busy, b_done;
 wire [127:0] ob0, ob1, ob2, oz, ods;
-	atg_rx_bary bary (.clk(clk), .rst_n(rst_n), .i_start(bgo && st != S_DZ),
-		.i_dz(bgo && st == S_DZ), .i_ms2(ms2), .i_pl(pl), .i_qx(qx), .i_qy(qy), .i_bx0(bx0), .i_by0(by0),
+	atg_rx_bary bary (.clk(clk), .rst_n(rst_n && !sess_abort),
+		.i_start(bgo && (st != S_DZ) && (st != S_EDS_DZ)),
+		.i_dz(bgo && ((st == S_DZ) || (st == S_EDS_DZ))),
+		.i_ms2(ms2), .i_pl(pl), .i_qx(qx), .i_qy(qy), .i_bx0(bx0), .i_by0(by0),
 		.i_osel(bary_osel_in), .busy(b_busy), .o_done(b_done), .o_b0(ob0),
 		.o_b1(ob1), .o_b2(ob2), .o_z(oz), .o_ds(ods));
 	reg [127:0] cb0, cb1, cb2;	/* the centroid's barycentrics */
 	reg [127:0] dsv;		/* the triangle's d_s */
+
+	/* Early-DS depth adder & viewport zmin/zmax tracker */
+	reg [31:0] vzs, vzo, zmin, zmax;
+	reg eds_fa_v;
+	reg [31:0] eds_fa_a, eds_fa_b;
+	wire eds_fa_o;
+	wire [31:0] eds_fa_r;
+	reg eds_vz_pend;
+
+	generate
+	if (ENABLE_EARLY_DS != 0) begin : g_eds_dp
+		atg_rx_fadd #(.LAT(4)) u_eds_fadd (
+			.clk(clk), .rst_n(rst_n),
+			.i_valid(eds_fa_v), .i_a(eds_fa_a), .i_b(eds_fa_b), .i_sub(1'b0),
+			.o_valid(eds_fa_o), .o_r(eds_fa_r)
+);
+		assign eds_req_valid  = (st == S_EDS_REQ) && !sess_abort;
+		assign eds_req_xy     = {eds_qy, eds_qx};
+		assign eds_req_smask  = eds_scov;
+		assign eds_req_sdepth = r_eds_sdepth;
+		assign eds_req_front  = front;
+		assign eds_req_layer  = r_layer32[11:0];
+	end else begin : g_no_eds_dp
+		assign eds_fa_o       = 1'b0;
+		assign eds_fa_r       = 32'd0;
+		assign eds_req_valid  = 1'b0;
+		assign eds_req_xy     = 32'd0;
+		assign eds_req_smask  = 16'd0;
+		assign eds_req_sdepth = 512'd0;
+		assign eds_req_front  = 1'b0;
+		assign eds_req_layer  = 12'd0;
+		end
+	endgenerate
+
+	wire eds_vz_we = (ENABLE_EARLY_DS != 0) && st_we &&
+		((st_idx == GHCI_S_VIEWPORT + 9'd4) || (st_idx == GHCI_S_VIEWPORT + 9'd5));
+	reg        eds_z1_v;
+	reg        eds_z1_ms4;
+	reg [3:0]  eds_z1_idx;
+	reg [31:0] eds_z1_val;
+	wire [31:0] eds_z1_in_1x = clamp_eds_z1(oz[32 * eds_z_cnt[1:0] +: 32], dc[1]);
+	wire [31:0] eds_z1_in_ms = clamp_eds_z1(eds_fa_r, dc[1]);
+	wire [31:0] eds_z2_clamped = clamp_eds_z2(eds_z1_val, dc[0], zmin, zmax);
+	wire eds_vzo_le_far = fp32_le_fn(vzo, eds_fa_r, 1'b1);
+	reg eds_vz_trig;
+	always @(posedge clk or posedge rst_sync) begin
+		if (rst_sync) begin
+			vzs         <= ONE;
+			vzo         <= 32'd0;
+			zmin        <= 32'd0;
+			zmax        <= ONE;
+			eds_vz_trig <= 1'b0;
+			eds_vz_pend <= 1'b0;
+			eds_fa_v    <= 1'b0;
+			eds_fa_a    <= 32'd0;
+			eds_fa_b    <= 32'd0;
+			eds_z_cnt   <= 5'd0;
+			eds_wr_idx  <= 4'd0;
+			eds_z1_v    <= 1'b0;
+			eds_z1_ms4  <= 1'b0;
+			eds_z1_idx  <= 4'd0;
+			eds_z1_val  <= 32'd0;
+			r_eds_sdepth <= 512'd0;
+		end else begin
+			eds_vz_trig <= eds_vz_we;
+			if (st_we && st_idx == GHCI_S_VIEWPORT + 9'd4) vzs <= st_wdata;
+			if (st_we && st_idx == GHCI_S_VIEWPORT + 9'd5) vzo <= st_wdata;
+			eds_fa_v <= 1'b0;
+			eds_z1_v <= 1'b0;
+			if (sess_abort) begin
+				eds_z_cnt  <= 5'd0;
+				eds_wr_idx <= 4'd0;
+			end else if (st == S_EDS_Z) begin
+				if (eds_z1_v) begin
+					if (!eds_z1_ms4) begin
+						r_eds_sdepth[32 * {eds_z1_idx[3:2], 2'b00} +: 32] <= eds_z2_clamped;
+						r_eds_sdepth[32 * {eds_z1_idx[3:2], 2'b01} +: 32] <= 32'd0;
+						r_eds_sdepth[32 * {eds_z1_idx[3:2], 2'b10} +: 32] <= 32'd0;
+						r_eds_sdepth[32 * {eds_z1_idx[3:2], 2'b11} +: 32] <= 32'd0;
+					end else begin
+						r_eds_sdepth[32 * eds_z1_idx +: 32] <= eds_z2_clamped;
+					end
+				end
+				if (!ms4) begin
+					if (eds_z_cnt < 5'd4) begin
+						eds_z1_v   <= 1'b1;
+						eds_z1_ms4 <= 1'b0;
+						eds_z1_idx <= {eds_z_cnt[1:0], 2'b00};
+						eds_z1_val <= eds_z1_in_1x;
+						eds_z_cnt  <= eds_z_cnt + 5'd1;
+					end
+				end else begin
+					if (eds_z_cnt < 5'd16) begin
+						eds_fa_v  <= 1'b1;
+						eds_fa_a  <= oz[32 * eds_z_cnt[3:2] +: 32];
+						eds_fa_b  <= dsv[32 * eds_z_cnt[1:0] +: 32];
+						eds_z_cnt <= eds_z_cnt + 5'd1;
+					end
+					if (eds_fa_o && !eds_vz_pend) begin
+						eds_z1_v   <= 1'b1;
+						eds_z1_ms4 <= 1'b1;
+						eds_z1_idx <= eds_wr_idx;
+						eds_z1_val <= eds_z1_in_ms;
+						eds_wr_idx <= eds_wr_idx + 4'd1;
+					end
+				end
+			end else begin
+				eds_z_cnt  <= 5'd0;
+				eds_wr_idx <= 4'd0;
+				if (eds_vz_trig) begin
+					eds_fa_v    <= 1'b1;
+					eds_fa_a    <= vzo;
+					eds_fa_b    <= vzs;
+					eds_vz_pend <= 1'b1;
+				end else if (eds_fa_o && eds_vz_pend) begin
+					eds_vz_pend <= 1'b0;
+					if (eds_vzo_le_far) begin
+						zmin <= vzo;
+						zmax <= eds_fa_r;
+			end else begin
+						zmin <= eds_fa_r;
+						zmax <= vzo;
+			end
+			end
+		end
+	end
+		end
 
 	/* Pre-computed lane coordinates x + 0.5, y + 0.5 during S_BARY (LAT = 5 + 1 = 6 cycles, BARY takes > 40 cycles) */
 wire [31:0] x2_p [0:1];
@@ -435,7 +684,7 @@ wire rv_q3 = r_rv_q[2];
 wire [1:0] rv_v3 = r_rv_v3;
 wire [6:0] rv_w3 = r_rv_w3;
 	reg [2:0] dsn;	/* d_s words written */
-
+	reg [1:0] meta_wr;	/* 0: layer (12'hF44), 1: vp_idx (12'hF45), 2: done */
 reg [1:0] r_dsn_sel [0:1];
 reg r_pt_rd, r_copy_armed;
 reg [7:0] r_pt_idx;
@@ -468,16 +717,19 @@ wire ds_we_ad  = st == S_COPY && map_done && ms4 && dsn != 3'd4;
 wire ds_we_lo  = st == S_COPY && map_done && ms4 && dsn != 3'd4;
 
 wire ds_we_hi  = st == S_COPY && map_done && ms4 && dsn != 3'd4;
-wire pw_we_nxt = rv_q3 || map_we || ds_we;
+	wire meta_we   = st == S_COPY && map_done && (!ms4 || dsn == 3'd4) && (meta_wr != 2'd2);
+	wire pw_we_nxt = rv_q3 || map_we || ds_we || meta_we;
 wire [11:0] pw_addr_nxt = map_we_ad ? 12'hFFF : ds_we_ad ? {10'h3FE, dsn[1:0]} :
+		meta_we ? (meta_wr[0] ? 12'hF45 : 12'hF44) :
 		(rv_w3[6] ? {4'hF, 4'd0, rv_v3, rv_w3[1:0]} : {1'b0, 3'd0, rv_v3, rv_w3[5:0]});
 wire [31:0] dsv_mux = {dsv[{r_dsn_sel[1], 1'b1, 4'd0} +: 16], dsv[{r_dsn_sel[0], 5'd0} +: 16]};
-wire [15:0] pw_data_nxt_lo = map_we_lo ? 16'd0 : ds_we_lo ? dsv_mux[15:0]  : pt_rdata[15:0];
-wire [15:0] pw_data_nxt_hi = map_we_hi ? 16'd0 : ds_we_hi ? dsv_mux[31:16] : pt_rdata[31:16];
+	wire [31:0] meta_data_w = meta_wr[0] ? r_vp_idx32 : r_layer32;
+	wire [15:0] pw_data_nxt_lo = map_we_lo ? 16'd0 : ds_we_lo ? dsv_mux[15:0]  : meta_we ? meta_data_w[15:0]  : pt_rdata[15:0];
+	wire [15:0] pw_data_nxt_hi = map_we_hi ? 16'd0 : ds_we_hi ? dsv_mux[31:16] : meta_we ? meta_data_w[31:16] : pt_rdata[31:16];
 assign fl_pw_we = r_fl_pw_we;
 assign fl_pw_addr = r_fl_pw_addr;
 assign fl_pw_data = r_fl_pw_data;
-wire copy_end = map_done && (!ms4 || dsn == 3'd4) && !r_fl_pw_we;
+	wire copy_end = map_done && (!ms4 || dsn == 3'd4) && (meta_wr == 2'd2) && !r_fl_pw_we;
 
 	/* The register writes: lane wl of the quad, register wr (pipelined 1 cycle for 0-LUT outputs) */
 	reg [1:0] wl;
@@ -559,6 +811,9 @@ reg [4:0] r_fl_lane;
 			r_fl_we_int <= 1'b0;
 			r_fl_reg    <= 6'd0;
 			r_fl_lane   <= 5'd0;
+		end else if (sess_abort) begin
+			r_fl_we     <= 1'b0;
+			r_fl_we_int <= 1'b0;
 		end else begin
 			r_fl_we     <= (st == S_WR);
 			r_fl_we_int <= (st == S_WR);
@@ -580,15 +835,15 @@ reg r_fl_go, go_seq_done;
 reg [15:0] r_sq_seq;
 reg r_front;
 reg [31:0] r_qbc;
-assign fl_req = st == S_ALLOC;
-assign fl_go = r_fl_go;
-assign sq_req = r_fl_go;
+	assign fl_req = (st == S_ALLOC) && !sess_abort;
+	assign fl_go = r_fl_go && !sess_abort;
+	assign sq_req = r_fl_go && !sess_abort;
 reg [31:0] qmask;
 	always @(*)
 		for (k = 0; k < 8; k = k + 1)
 			qmask[4 * k +: 4] = {4{k < n}};
 assign fl_mask = qmask;
-assign fl_info = {r_prim_id, r_front, r_sq_seq, r_qbc};
+	assign fl_info = {3'd0, r_prim_id[31:0], r_layer32[11:0], r_front, r_sq_seq[15:0], r_qbc[31:0]};
 assign busy = st != S_COL || n != 4'd0;
 
 wire fl_gnt_ctrl, fl_gnt_fsm;
@@ -643,10 +898,10 @@ wire [2:0] qi1_qx_lo, qi1_qx_hi, qi1_qy_lo, qi1_qy_hi, qi1_s4_lo, qi1_s4_hi, qi1
 		r_ccq_q1   <= qcc[4 * qi1_cc +: 4];
 		r_needc_q1 <= qneedc_arr[qi1_nc];
 		r_needc_fsm <= sel_q0_b[4] ? qneedc_arr[0] : (sel_qnxt_b[4] ? r_needc_q1 : r_needc_fsm);
-		r_qx        <= sel_q0_b[0] ? qbx_arr[0]    : (sel_qnxt_b[0] ? r_qx_q1    : r_qx);
-		r_qy        <= sel_q0_b[1] ? qby_arr[0]    : (sel_qnxt_b[1] ? r_qy_q1    : r_qy);
+		r_qx        <= eds_cap_q ? fq_xy_b[15:0]  : (sel_q0_b[0] ? qbx_arr[0]    : (sel_qnxt_b[0] ? r_qx_q1    : r_qx));
+		r_qy        <= eds_cap_q ? fq_xy_b[31:16] : (sel_q0_b[1] ? qby_arr[0]    : (sel_qnxt_b[1] ? r_qy_q1    : r_qy));
 		r_s4q       <= sel_q0_b[2] ? qbs_arr[0]    : (sel_qnxt_b[2] ? r_s4q_q1   : r_s4q);
-		r_osel      <= sel_q0_b[3] ? qosel_arr[0]  : (sel_qnxt_b[3] ? r_osel_q1  : r_osel);
+		r_osel      <= eds_cap_q ? 12'd0          : (sel_q0_b[3] ? qosel_arr[0]  : (sel_qnxt_b[3] ? r_osel_q1  : r_osel));
 		r_ccq       <= sel_q0_b[4] ? qcc[3:0]      : (sel_qnxt_b[4] ? r_ccq_q1   : r_ccq);
 		r_dsn_sel[0] <= dsn_nxt_sel;
 		r_dsn_sel[1] <= dsn_nxt_sel;
@@ -665,7 +920,7 @@ wire [1:0] cb_we_mid;
 	generate
 	for (gi_t = 0; gi_t < 8; gi_t = gi_t + 1) begin : g_cbdsv_slice
 	wire cb_we_raw = cb_we_mid[gi_t / 4];
-	wire ds_we_raw = (st == S_DZ) && b_done;
+		wire ds_we_raw = ((st == S_DZ) || (st == S_EDS_DZ)) && b_done;
 	wire cb0_we_s, cb1_we_s, cb2_we_s, dsv_we_s;
 		assign cb0_we_s = cb_we_raw;
 		assign cb1_we_s = cb_we_raw;
@@ -712,6 +967,12 @@ wire go_cap_raw = (st == S_GO) && !go_seq_done && !r_fl_we_int;
 			pos_phase <= 1'b0;
 			map_done <= 1'b0;
 			dsn <= 3'd0;
+			meta_wr <= 2'd0;
+			eds_qx <= 16'd0;
+			eds_qy <= 16'd0;
+			eds_scov <= 16'd0;
+			eds_ccov <= 4'd0;
+			eds_osel_hold <= 12'd0;
 			qi <= 3'd0;
 			n_m1 <= 3'd0;
 			r_nreg_m1_cent <= 1'b0;
@@ -719,6 +980,21 @@ wire go_cap_raw = (st == S_GO) && !go_seq_done && !r_fl_we_int;
 			cw <= 7'd0;
 			wl <= 2'd0;
 			wr <= 4'd0;
+		end else if (sess_abort) begin
+			st <= S_COL;
+			n <= 4'd0;
+			qcc_lo <= 16'd0; qcc_hi <= 16'd0;
+			r_rv_q <= 3'd0;
+			r_pt_rd <= 1'b0; r_copy_armed <= 1'b0;
+			r_fl_pw_we <= 1'b0;
+			r_fl_go <= 1'b0; go_seq_done <= 1'b0;
+			bgo <= 1'b0;
+			dz_done <= 1'b0;
+			rd_done <= 1'b0;
+			map_done <= 1'b0;
+			dsn <= 3'd0;
+			meta_wr <= 2'd0;
+			qi <= 3'd0;
 		end else begin
 			r_rv_q  <= {r_rv_q[1:0], r_pt_rd};
 			r_rv_v1 <= r_pt_v;
@@ -741,6 +1017,17 @@ wire go_cap_raw = (st == S_GO) && !go_seq_done && !r_fl_we_int;
 					if (fq_end_eff) begin
 						if (n != 4'd0)
 							st <= S_ALLOC;
+					end else if (eds_active) begin
+						eds_qx        <= fq_xy_b[15:0];
+						eds_qy        <= fq_xy_b[31:16];
+						eds_scov      <= fq_scov_eff;
+						eds_ccov      <= fq_ccov_eff;
+						eds_osel_hold <= fq_osel_in;
+						bgo <= 1'b1;
+						if (ms4 && !dz_done)
+							st <= S_EDS_DZ;
+						else
+							st <= S_EDS_BARY;
 					end else begin
 						if (!n[2]) qcc_lo[{n[1:0], 2'b00} +: 4] <= fq_ccov_eff;
 						else       qcc_hi[{n[1:0], 2'b00} +: 4] <= fq_ccov_eff;
@@ -750,6 +1037,40 @@ wire go_cap_raw = (st == S_GO) && !go_seq_done && !r_fl_we_int;
 							st <= S_ALLOC;
 					end
 				end
+			S_EDS_DZ:
+				if (b_done) begin
+					dz_done <= 1'b1;
+					bgo <= 1'b1;
+					st <= S_EDS_BARY;
+			end
+			S_EDS_BARY:
+				if (b_done) begin
+					st <= S_EDS_Z;
+		end
+			S_EDS_Z:
+				if (eds_z1_v && ((!eds_z1_ms4 && (eds_z1_idx[3:2] == 2'd3)) || (eds_z1_ms4 && (eds_z1_idx == 4'd15)))) begin
+					st <= S_EDS_REQ;
+				end
+			S_EDS_REQ:
+				if (eds_req_ready) begin
+					st <= S_EDS_WAIT;
+	end
+			S_EDS_WAIT:
+				if (eds_rsp_valid) begin
+					if (eds_rsp_smask == 16'd0) begin
+			st <= S_COL;
+					end else begin
+						if (!n[2]) qcc_lo[{n[1:0], 2'b00} +: 4] <= eds_ccov;
+						else       qcc_hi[{n[1:0], 2'b00} +: 4] <= eds_ccov;
+						n <= n1;
+						n_m1 <= n[2:0];
+						if (n == 4'd7) begin
+							st <= S_ALLOC;
+						end else begin
+							st <= S_COL;
+						end
+	end
+	end
 			S_ALLOC:
 				if (fl_gnt_fsm) begin
 					cv <= 2'd0;
@@ -758,6 +1079,7 @@ wire go_cap_raw = (st == S_GO) && !go_seq_done && !r_fl_we_int;
 					rd_done <= 1'b0;
 					map_done <= 1'b0;
 					dsn <= 3'd0;
+					meta_wr <= 2'd0;
 					qi <= 3'd0;
 					r_copy_armed <= 1'b0;
 					if (ms4 && !dz_done) begin
@@ -798,6 +1120,8 @@ wire go_cap_raw = (st == S_GO) && !go_seq_done && !r_fl_we_int;
 					map_done <= 1'b1;
 				if (ds_we)
 					dsn <= dsn1;
+				if (meta_we)
+					meta_wr <= meta_wr + 2'd1;
 				if (copy_end) begin
 					bgo <= 1'b1;
 					st <= (!ss_en && cent && ms4 && r_needc_fsm) ? S_BARYC : S_BARY;

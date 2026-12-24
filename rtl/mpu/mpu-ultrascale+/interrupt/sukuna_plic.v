@@ -36,7 +36,7 @@ module sukuna_plic #(
   localparam NUM_CONTEXTS = NUM_HARTS * 2; // Context 0..2 = M-mode, Context 3..5 = S-mode
 
   // --------------------------------------------------------------------------
-  // PLIC Storage Registers (instantiated via sk_ram_ff macros)
+  // PLIC Storage Registers (instantiated via am_reg_wide macros)
   // --------------------------------------------------------------------------
   reg [NUM_SOURCES-1:0] pending_q;                    /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
   reg [NUM_CONTEXTS-1:0] context_irq_q;               /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
@@ -54,23 +54,15 @@ module sukuna_plic #(
     assign priority_out[0] = 3'd0;
     for (gpr = 1; gpr < NUM_SOURCES; gpr = gpr + 1) begin : gen_priority_ram
       assign priority_wen[gpr] = req_valid_i && req_write_i && (offset < 24'h001000) && (offset[6:2] == gpr[4:0]);
-      sk_ram_ff #(
-        .DATA_WIDTH (3),
-        .ADDR_WIDTH (1),
-        .DEPTH      (1),
-        .ZERO_REG0  (0)
+      am_reg_wide #(
+        .W       (3),
+        .RST_DATA(1)
       ) u_prio_ram (
-        .clk_i    (clk_i),
-        .rst_ni   (rst_ni),
-        .wen_i    (priority_wen[gpr]),
-        .waddr_i  (1'b0),
-        .wdata_i  (req_wdata_i[2:0]),
-        .wen1_i   (1'b0), .waddr1_i(1'b0), .wdata1_i(3'd0),
-        .wen2_i   (1'b0), .waddr2_i(1'b0), .wdata2_i(3'd0),
-        .raddr_a_i(1'b0),
-        .rdata_a_o(priority_out[gpr]),
-        .raddr_b_i(1'b0),
-        .rdata_b_o()
+        .clk  (clk_i),
+        .rst_n(rst_ni),
+        .en   (priority_wen[gpr]),
+        .d    (req_wdata_i[2:0]),
+        .q    (priority_out[gpr])
       );
     end
   endgenerate
@@ -84,23 +76,15 @@ module sukuna_plic #(
       assign enable_wen[gen_en] = req_valid_i && req_write_i &&
                                   (offset >= 24'h002000 && offset < 24'h002000 + (NUM_CONTEXTS * 32)) &&
                                   (offset[9:7] == gen_en[2:0]);
-      sk_ram_ff #(
-        .DATA_WIDTH (NUM_SOURCES),
-        .ADDR_WIDTH (1),
-        .DEPTH      (1),
-        .ZERO_REG0  (0)
+      am_reg_wide #(
+        .W       (NUM_SOURCES),
+        .RST_DATA(1)
       ) u_enable_ram (
-        .clk_i    (clk_i),
-        .rst_ni   (rst_ni),
-        .wen_i    (enable_wen[gen_en]),
-        .waddr_i  (1'b0),
-        .wdata_i  ({req_wdata_i[NUM_SOURCES-1:1], 1'b0}),
-        .wen1_i   (1'b0), .waddr1_i(1'b0), .wdata1_i({NUM_SOURCES{1'b0}}),
-        .wen2_i   (1'b0), .waddr2_i(1'b0), .wdata2_i({NUM_SOURCES{1'b0}}),
-        .raddr_a_i(1'b0),
-        .rdata_a_o(enable_out[gen_en]),
-        .raddr_b_i(1'b0),
-        .rdata_b_o()
+        .clk  (clk_i),
+        .rst_n(rst_ni),
+        .en   (enable_wen[gen_en]),
+        .d    ({req_wdata_i[NUM_SOURCES-1:1], 1'b0}),
+        .q    (enable_out[gen_en])
       );
     end
   endgenerate
@@ -112,23 +96,15 @@ module sukuna_plic #(
   generate
     for (gth = 0; gth < NUM_CONTEXTS; gth = gth + 1) begin : gen_threshold_ram
       assign threshold_wen[gth] = req_valid_i && req_write_i && (offset >= 24'h200000) && !offset[2] && (ctx_idx == gth[2:0]);
-      sk_ram_ff #(
-        .DATA_WIDTH (3),
-        .ADDR_WIDTH (1),
-        .DEPTH      (1),
-        .ZERO_REG0  (0)
+      am_reg_wide #(
+        .W       (3),
+        .RST_DATA(1)
       ) u_thresh_ram (
-        .clk_i    (clk_i),
-        .rst_ni   (rst_ni),
-        .wen_i    (threshold_wen[gth]),
-        .waddr_i  (1'b0),
-        .wdata_i  (req_wdata_i[2:0]),
-        .wen1_i   (1'b0), .waddr1_i(1'b0), .wdata1_i(3'd0),
-        .wen2_i   (1'b0), .waddr2_i(1'b0), .wdata2_i(3'd0),
-        .raddr_a_i(1'b0),
-        .rdata_a_o(threshold_out[gth]),
-        .raddr_b_i(1'b0),
-        .rdata_b_o()
+        .clk  (clk_i),
+        .rst_n(rst_ni),
+        .en   (threshold_wen[gth]),
+        .d    (req_wdata_i[2:0]),
+        .q    (threshold_out[gth])
       );
     end
   endgenerate

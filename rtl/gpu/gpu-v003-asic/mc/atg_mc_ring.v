@@ -118,6 +118,25 @@ module atg_mc_ring #(
 	wire [NX-1:0] leaf_rsp_ready;
 	wire [NX*RFW-1:0] leaf_rsp_data;
 
+	/* Registered flush fanout tree (FO <= 12 everywhere) */
+	(* keep = "true", dont_touch = "true" *) reg [2:0] fl_q0;
+	(* keep = "true", dont_touch = "true" *) reg [NCLIENT-1:0] fl_leaf_q;
+	(* keep = "true", dont_touch = "true" *) reg [NX-1:0] fl_req_q;
+	(* keep = "true", dont_touch = "true" *) reg [NX-1:0] fl_rsp_q;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			fl_q0     <= 3'd0;
+			fl_leaf_q <= {NCLIENT{1'b0}};
+			fl_req_q  <= {NX{1'b0}};
+			fl_rsp_q  <= {NX{1'b0}};
+		end else begin
+			fl_q0     <= {3{flush}};
+			fl_leaf_q <= {NCLIENT{fl_q0[0]}};
+			fl_req_q  <= {NX{fl_q0[1]}};
+			fl_rsp_q  <= {NX{fl_q0[2]}};
+		end
+	end
+
 	genvar c;
 	generate
 	for (c = 0; c < NCLIENT; c = c + 1) begin : g_client
@@ -131,9 +150,9 @@ module atg_mc_ring #(
 				.CLIENT(C8), .CLIENT_HI(C4_HI), .PRIO(HIGH_MASK[c] ? 1 : 0)
 			) leaf_split (
 `ifdef MUT_MC_NOKEEP
-				.clk(clk), .rst_n(rst_n), .flush(flush), .hold(hold[c]),
+				.clk(clk), .rst_n(rst_n), .flush(fl_leaf_q[c]), .hold(hold[c]),
 `else
-				.clk(clk), .rst_n(rst_n), .flush(flush && !(ROOT_KEEP != 0)), .hold(hold[c]),
+				.clk(clk), .rst_n(rst_n), .flush(fl_leaf_q[c] && !(ROOT_KEEP != 0)), .hold(hold[c]),
 `endif
 				.req_valid(c_req_valid[c]), .req_ready(c_req_ready[c]),
 				.req_write(c_req_write[c]), .req_line(c_req_line[c*LA_W +: LA_W]),
@@ -174,7 +193,7 @@ module atg_mc_ring #(
 				.VRAM_AW(VRAM_AW), .VRAM_BASE(VRAM_BASE), .RW(RW), .ROUTE(client_route(c)),
 				.CLIENT(C8), .CLIENT_HI(C4_HI), .PRIO(HIGH_MASK[c] ? 1 : 0)
 			) leaf_ring (
-				.clk(clk), .rst_n(rst_n), .flush(flush), .hold(hold[c]),
+				.clk(clk), .rst_n(rst_n), .flush(fl_leaf_q[c]), .hold(hold[c]),
 				.req_valid(c_req_valid[c]), .req_ready(c_req_ready[c]),
 				.req_write(c_req_write[c]), .req_line(c_req_line[c*LA_W +: LA_W]),
 				.req_be(c_req_be[c*LINE_BYTES +: LINE_BYTES]),
@@ -250,9 +269,12 @@ module atg_mc_ring #(
 			wire loc_l = leaf_req_last[s];
 			wire dn_rdy = st_req_rdy[s];
 
-			reg out_v_r, out_l_r;
+			reg out_v_r, out_v_up_r, out_l_r;
 			reg [FW-1:0] out_d_r;
 			reg lock_up_r, lock_loc_r, turn_r;
+			(* keep = "true", dont_touch = "true" *) reg [4:0] fl_st_q;
+			(* keep = "true", dont_touch = "true" *) reg [9:0] out_v_n_g;
+			(* keep = "true", dont_touch = "true" *) reg [9:0] lock_up_g, lock_loc_g, turn_g;
 
 			wire can_take = !out_v_r;
 			wire up_rdy   = can_take && !lock_loc_r && !(loc_v && !lock_up_r && turn_r);
@@ -265,25 +287,33 @@ module atg_mc_ring #(
 			end
 			assign leaf_req_ready[s] = loc_rdy;
 
+			wire next_out_v = out_v_r ? !dn_rdy : (take_up || take_loc);
+			always @(posedge clk or negedge rst_n) begin
+				if (!rst_n)
+					fl_st_q <= 5'd0;
+				else
+					fl_st_q <= {5{fl_req_q[s]}};
+			end
+
 			always @(posedge clk or negedge rst_n) begin
 				if (!rst_n) begin
 					out_v_r    <= 1'b0;
+					out_v_up_r <= 1'b0;
 					out_l_r    <= 1'b0;
 					lock_up_r  <= 1'b0;
 					lock_loc_r <= 1'b0;
 					turn_r     <= 1'b0;
-				end else if (flush) begin
+				end else if (fl_st_q[0]) begin
 					out_v_r    <= 1'b0;
+					out_v_up_r <= 1'b0;
 					out_l_r    <= 1'b0;
 					lock_up_r  <= 1'b0;
 					lock_loc_r <= 1'b0;
 					turn_r     <= 1'b0;
 				end else begin
-					if (out_v_r) begin
-						if (dn_rdy)
-							out_v_r <= 1'b0;
-					end else if (take_up || take_loc) begin
-						out_v_r <= 1'b1;
+					out_v_r    <= next_out_v;
+					out_v_up_r <= next_out_v;
+					if (!out_v_r && (take_up || take_loc)) begin
 						out_l_r <= take_up ? up_l : loc_l;
 						if (take_up) begin
 							lock_up_r <= !up_l;
@@ -298,12 +328,100 @@ module atg_mc_ring #(
 				end
 			end
 
-			always @(posedge clk) begin
-				if (!out_v_r && (take_up || take_loc))
-					out_d_r <= take_up ? up_d : loc_d;
+			always @(posedge clk or negedge rst_n) begin
+				if (!rst_n)
+					out_v_n_g <= 10'h3FF;
+				else if (fl_st_q[1])
+					out_v_n_g <= 10'h3FF;
+				else
+					out_v_n_g <= {10{!next_out_v}};
 			end
 
-			assign st_req_v[s] = out_v_r;
+			always @(posedge clk or negedge rst_n) begin
+				if (!rst_n)
+					lock_up_g <= 10'd0;
+				else if (fl_st_q[2])
+					lock_up_g <= 10'd0;
+				else if (!out_v_r && take_up)
+					lock_up_g <= {10{!up_l}};
+			end
+
+			always @(posedge clk or negedge rst_n) begin
+				if (!rst_n)
+					lock_loc_g <= 10'd0;
+				else if (fl_st_q[3])
+					lock_loc_g <= 10'd0;
+				else if (!out_v_r && take_loc)
+					lock_loc_g <= {10{!loc_l}};
+			end
+
+			always @(posedge clk or negedge rst_n) begin
+				if (!rst_n)
+					turn_g <= 10'd0;
+				else if (fl_st_q[4])
+					turn_g <= 10'd0;
+				else if (!out_v_r && take_up && up_l && loc_v)
+					turn_g <= 10'h3FF;
+				else if (!out_v_r && take_loc && loc_l && up_v)
+					turn_g <= 10'd0;
+			end
+
+			/* C(5,2) x C(5,2) = 100 distinct 4-subsets of out_v_n_g[9:0] for FO <= 14 */
+			wire [9:0] ov_lp, ov_rp;
+			assign ov_lp[0] = out_v_n_g[0] && out_v_n_g[1];
+			assign ov_lp[1] = out_v_n_g[0] && out_v_n_g[2];
+			assign ov_lp[2] = out_v_n_g[0] && out_v_n_g[3];
+			assign ov_lp[3] = out_v_n_g[0] && out_v_n_g[4];
+			assign ov_lp[4] = out_v_n_g[1] && out_v_n_g[2];
+			assign ov_lp[5] = out_v_n_g[1] && out_v_n_g[3];
+			assign ov_lp[6] = out_v_n_g[1] && out_v_n_g[4];
+			assign ov_lp[7] = out_v_n_g[2] && out_v_n_g[3];
+			assign ov_lp[8] = out_v_n_g[2] && out_v_n_g[4];
+			assign ov_lp[9] = out_v_n_g[3] && out_v_n_g[4];
+			assign ov_rp[0] = out_v_n_g[5] && out_v_n_g[6];
+			assign ov_rp[1] = out_v_n_g[5] && out_v_n_g[7];
+			assign ov_rp[2] = out_v_n_g[5] && out_v_n_g[8];
+			assign ov_rp[3] = out_v_n_g[5] && out_v_n_g[9];
+			assign ov_rp[4] = out_v_n_g[6] && out_v_n_g[7];
+			assign ov_rp[5] = out_v_n_g[6] && out_v_n_g[8];
+			assign ov_rp[6] = out_v_n_g[6] && out_v_n_g[9];
+			assign ov_rp[7] = out_v_n_g[7] && out_v_n_g[8];
+			assign ov_rp[8] = out_v_n_g[7] && out_v_n_g[9];
+			assign ov_rp[9] = out_v_n_g[8] && out_v_n_g[9];
+			wire [99:0] ov_q4;
+			genvar g_oli, g_olj, g_dsl;
+			for (g_oli = 0; g_oli < 10; g_oli = g_oli + 1) begin : g_ovl
+				for (g_olj = 0; g_olj < 10; g_olj = g_olj + 1) begin : g_ovr
+					assign ov_q4[g_oli*10 + g_olj] = ov_lp[g_oli] && ov_rp[g_olj];
+				end
+			end
+
+			wire [9:0] tu_g;
+			for (g_oli = 0; g_oli < 10; g_oli = g_oli + 1) begin : g_tug
+				assign tu_g[g_oli] = up_v && !lock_loc_g[g_oli] && !(loc_v && !lock_up_g[g_oli] && turn_g[g_oli]);
+			end
+
+			localparam integer D_SLW = 6;
+			localparam integer N_DSL = (FW + D_SLW - 1) / D_SLW;
+			for (g_dsl = 0; g_dsl < N_DSL; g_dsl = g_dsl + 1) begin : g_od_sl
+				localparam integer B0 = g_dsl * D_SLW;
+				localparam integer BW = (B0 + D_SLW <= FW) ? D_SLW : (FW - B0);
+				if (s == 0) begin : g_s0_d
+					always @(posedge clk) begin
+						if (ov_q4[g_dsl])
+							out_d_r[B0 +: BW] <= loc_d[B0 +: BW];
+					end
+				end else begin : g_sn_d
+					wire tu_sl = ov_q4[g_dsl] && tu_g[g_dsl / 9];
+					always @(posedge clk) begin
+						if (ov_q4[g_dsl])
+							out_d_r[B0 +: BW] <= tu_sl ? up_d[B0 +: BW] : loc_d[B0 +: BW];
+					end
+				end
+			end
+			wire unused_node = &{1'b0, ov_q4, tu_g, up_d};
+
+			assign st_req_v[s] = out_v_up_r;
 			assign st_req_d[s] = out_d_r;
 			assign st_req_l[s] = out_l_r;
 		end
@@ -358,7 +476,7 @@ module atg_mc_ring #(
 				if (!rst_n) begin
 					rv_r  <= 1'b0;
 					hit_r <= 1'b0;
-				end else if (flush) begin
+				end else if (fl_rsp_q[s]) begin
 					rv_r  <= 1'b0;
 					hit_r <= 1'b0;
 				end else begin
@@ -368,8 +486,7 @@ module atg_mc_ring #(
 			end
 
 			always @(posedge clk) begin
-				if (in_v)
-					rd_r <= in_d;
+				rd_r <= in_d;
 			end
 
 			assign leaf_rsp_valid[s] = hit_r;

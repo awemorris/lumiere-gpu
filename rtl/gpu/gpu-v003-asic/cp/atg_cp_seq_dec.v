@@ -285,16 +285,14 @@ module atg_cp_seq_dec #(
 	wire vp_ne4   = (vp_l[4] ^ vp_c[3]) ^ ((vp_c[1] & (!vp_c[2] | vp_c[0])) | (vp_c[2] & !vp_c[1] & !vp_c[0]));
 	wire vp_ne5   = vp_l[5] ^ vp_v5;
 	wire vp_ne6   = vp_l[6] ^ vp_v6;
-	wire vp_dw_neq_v1 = (vp_ne_e | vp_ne6) | ((vp_ne3 | vp_ne4) | vp_ne5);
-	wire vp_dw_neq    = (GHCI_MINOR != 0) ? vp_dw_neq_v1 : (ghci_hi_nz || (gl != 4'd7));
+	wire vp_ne_fast = vp_ne_e | vp_ne3 | vp_ne6;
 
 	wire sc_ne_e  = vp_l[7] | vp_l[1] | !vp_l[0] | !(vp_l[2] ^ vp_c[0]);
 	wire sc_ne3   = (vp_l[3] ^ vp_c[1]) ^ vp_c[0];
 	wire sc_ne4   = (vp_l[4] ^ vp_c[2]) ^ (vp_c[1] & vp_c[0]);
 	wire sc_ne5   = (vp_l[5] ^ vp_c[3]) ^ (vp_c[2] & vp_c[1] & vp_c[0]);
 	wire sc_ne6   = vp_l[6] ^ (vp_c[3] & vp_c[2] & vp_c[1] & vp_c[0]);
-	wire sc_dw_neq_v1 = (sc_ne_e | sc_ne6) | ((sc_ne3 | sc_ne4) | sc_ne5);
-	wire sc_dw_neq    = (GHCI_MINOR != 0) ? sc_dw_neq_v1 : (ghci_hi_nz || (gl != 4'd5));
+	wire sc_ne_fast = (sc_ne_e | sc_ne6) | (sc_ne3 | sc_ne4);
 
 	wire g1_short_w = !ghci_hi_nz && (
 		(gh0 && ((gl0 && g_le_9) || (gl1 && g_le_7) || (gl2 && g_le_3) || (gl3 && g_le_1))) ||
@@ -329,8 +327,15 @@ module atg_cp_seq_dec #(
 		(({4{g_hi3}} & g3_need_w) | ({4{g_hi4}} & g4_need_w) | ({4{g_hi5}} & g5_need_w));
 	wire g_short_fast = ((g_hi1 && g1_short_w) || (g_hi2_lo && g2_short_lo_fast) || (g_hi2_hi && g2_short_hi)) ||
 	                    ((g_hi3 && g3_short_w) || (g_hi4 && g4_short_w) || (g_hi5 && g5_short_w));
-	wire g_short_vp = g_hi2 && gh1 && gl0 && vp_dw_neq;
-	wire g_short_sc = g_hi2 && gh1 && gl1 && sc_dw_neq;
+	wire sel_vp_g = is_ghci && g_hi2 && gh1 && gl0;
+	wire sel_sc_g = is_ghci && g_hi2 && gh1 && gl1;
+	wire vp_hit_a_n = (GHCI_MINOR != 0) ? !(sel_vp_g & vp_ne4) : 1'b1;
+	wire vp_hit_b_n = (GHCI_MINOR != 0) ? !(sel_vp_g & vp_ne5) : 1'b1;
+	wire vp_hit_c_n = !(sel_vp_g & ((GHCI_MINOR != 0) ? vp_ne_fast : (ghci_hi_nz || (gl != 4'd7))));
+	wire sc_hit_a_n = (GHCI_MINOR != 0) ? !(sel_sc_g & sc_ne5) : 1'b1;
+	wire sc_hit_b_n = !(sel_sc_g & ((GHCI_MINOR != 0) ? sc_ne_fast : (ghci_hi_nz || (gl != 4'd5))));
+	wire vpsc_hi    = !(vp_hit_a_n & vp_hit_b_n & sc_hit_a_n);
+	wire vpsc_lo    = !(vp_hit_c_n & sc_hit_b_n);
 
 	/* Parallel flat legacy/vendor decode via direct hdr[31:24] bit checks (<= 8 cmos3). */
 	wire [5:0] sop = hdr[29:24];
@@ -400,11 +405,13 @@ module atg_cp_seq_dec #(
 	);
 	wire s_short_w = vop_en ? (sop[0] && s_lt_1) : (std_en && (s_short_g0 || s_short_g1 || s_short_g2));
 
-	wire g_fault_fast = !g_known_w || g_absent_w || g_short_fast;
 	wire s_fault      = !s_known_w || s_absent_w || s_short_w;
-	wire g_short_vpsc = is_ghci && (g_short_vp || g_short_sc);
-	wire h_short_fast = is_ghci ? g_short_fast : s_short_w;
-	wire h_fault_fast = is_ghci ? g_fault_fast : s_fault;
+	wire h_short_fast = (is_ghci && g_short_fast) || (!is_ghci && s_short_w);
+	wire g_flt_a_n    = !(is_ghci && !g_known_w);
+	wire g_flt_b_n    = !(is_ghci && g_absent_w);
+	wire g_flt_c_n    = !(is_ghci && g_short_fast);
+	wire s_flt_n      = !(!is_ghci && s_fault);
+	wire h_fault_fast = !(g_flt_a_n & g_flt_b_n & g_flt_c_n) || !s_flt_n;
 
 	wire [3:0] h_need_hi = ({4{is_ghci && g_need_var}} & ghci_n[7:4]) | ({4{!is_ghci && s_even_var}} & h_n_even[7:4]);
 	wire [3:0] h_need_lo = is_ghci ? (g_need_var ? ghci_n[3:0] : g_need_const4) : s_need_w[3:0];
@@ -413,22 +420,35 @@ module atg_cp_seq_dec #(
 		h_known  = is_ghci ? g_known_w  : s_known_w;
 		h_absent = is_ghci ? g_absent_w : s_absent_w;
 		h_need   = {h_need_hi, h_need_lo};
-		h_short  = h_short_fast || g_short_vpsc;
+		h_short  = h_short_fast || vpsc_hi || vpsc_lo;
 	end
 
-	assign hdr_fault = h_fault_fast || g_short_vpsc;
+	assign hdr_fault = h_fault_fast || vpsc_hi || vpsc_lo;
 	assign hdr_short = h_short;
 
-	/* The payload's index or offset dwords. */
+	/* The payload's index or offset dwords (flat balanced 3-input tree, <= 10 cmos3). */
 	wire is_set = !vendor && op == OP_SET_REG;
 	wire is_dset = !vendor && op == OP_DISP_SET;
-	wire [7:0] off = in_data[7:0];
-	wire off_ok = in_data[31:8] == 24'd0 && off[1:0] == 2'd0 &&
-		(off == 8'h10 || off == 8'h28 || off == 8'h2C || (off >= 8'h30 && off <= 8'h50) ||
-		off == 8'h58 || off == 8'hA4 || off == 8'hA8);
-
-	assign pay_bad = !p[0] && (is_set && (in_data[31:10] != 22'd0 || in_data[9:8] == 2'b11) ||
-		is_dset && !off_ok);
+	wire pb_z0 = !(in_data[10] | in_data[11] | in_data[12]);
+	wire pb_z1 = !(in_data[13] | in_data[14] | in_data[15]);
+	wire pb_z2 = !(in_data[16] | in_data[17] | in_data[18]);
+	wire pb_z3 = !(in_data[19] | in_data[20] | in_data[21]);
+	wire pb_z4 = !(in_data[22] | in_data[23] | in_data[24]);
+	wire pb_z5 = !(in_data[25] | in_data[26] | in_data[27]);
+	wire pb_z6 = !(in_data[28] | in_data[29] | in_data[30]);
+	wire pb_nz_a = ~(pb_z0 & pb_z1 & pb_z2);
+	wire pb_nz_b = ~(pb_z3 & pb_z4 & pb_z5);
+	wire pb_nz_c = ~(pb_z6 & !in_data[31]);
+	wire in_hi22_nz = pb_nz_a | pb_nz_b | pb_nz_c;
+	wire [5:0] o = in_data[7:2];
+	wire o_ok_00 = !o[5] && !o[4] && ((o[3] && (o[2] || o[1])) || (!o[3] && o[2] && !o[1] && !o[0]));
+	wire o_ok_01 = !o[5] &&  o[4] && !o[3] && (!o[2] || !o[0]);
+	wire o_ok_10 =  o[5] && !o[4] &&  o[3] && !o[2] && (o[1] ^ o[0]);
+	wire o_bad   = !(o_ok_00 || o_ok_01 || o_ok_10);
+	wire dset_lo_bad = in_data[9] || in_data[8] || in_data[1] || in_data[0] || o_bad;
+	wire set_bad  = is_set  && (in_hi22_nz || (in_data[9] && in_data[8]));
+	wire dset_bad = is_dset && (in_hi22_nz || dset_lo_bad);
+	assign pay_bad = !p[0] && (set_bad || dset_bad);
 
 	assign pay_absent = 1'b0;
 

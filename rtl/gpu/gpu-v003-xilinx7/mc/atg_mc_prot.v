@@ -103,6 +103,7 @@ output wire [LINE_BYTES-1:0] g_be,
 output wire [LINE_BYTES*8-1:0] g_wdata,
 output wire [16+RW-1:0] g_user,
 	output wire g_nc,
+	output wire g_is_dc,
 
 	/* Refusals and the requests that left the root. */
 input wire err_busy,
@@ -334,18 +335,32 @@ wire d_inside = d_ap && !d_head[2];
 		reg pm_w_hld_v, pm_w_hld_err;
 		reg [LB-1:0] pm_w_hld_data;
 
-		wire pm_tb_on = (LOCAL_BYTES != {ADDR_W{1'b0}}) && (tbase_r != {ADDR_W{1'b0}});
-		wire [ADDR_W:0] pm_tend;
+		wire [ADDR_W:0] pm_tend_next;
 		wire pm_tend_co;
 		am_add #(.W(ADDR_W+1)) u_pm_tend (
-			.a({1'b0, tbase_r}), .b(PM_TBYTES), .ci(1'b0), .s(pm_tend), .co(pm_tend_co)
-);
+			.a({1'b0, tbase_s1}), .b(PM_TBYTES), .ci(1'b0), .s(pm_tend_next), .co(pm_tend_co)
+		);
+		reg [ADDR_W:0] pm_tend_r;
+		reg            pm_tb_on_r;
+		always @(posedge clk or negedge rst_n) begin
+			if (!rst_n) begin
+				pm_tend_r  <= {(ADDR_W+1){1'b0}};
+				pm_tb_on_r <= 1'b0;
+			end else begin
+				pm_tend_r  <= pm_tend_next;
+				pm_tb_on_r <= (LOCAL_BYTES != {ADDR_W{1'b0}}) && (tbase_s1 != {ADDR_W{1'b0}});
+			end
+		end
+		wire pm_tb_on = pm_tb_on_r;
+		wire [ADDR_W:0] pm_tend = pm_tend_r;
 
 		wire pm_d_on = d_on;
 		wire pm_d_inside = d_inside;
 		wire [ADDR_W:0] pm_d_addr = {1'b0, d_line, {LINE_SHIFT{1'b0}}};
+		/* verilator lint_off UNSIGNED */
 		wire pm_d_in_local = (LOCAL_BYTES != {ADDR_W{1'b0}}) &&
 			(pm_d_addr >= {1'b0, LOCAL_BASE}) && (pm_d_addr < PM_LOCAL_END);
+		/* verilator lint_on UNSIGNED */
 		wire pm_d_need_chk = pm_tb_on && !dc_prot_allow && pm_d_inside && pm_d_in_local;
 		wire pm_d_dir_ok   = pm_d_inside && !pm_d_need_chk;
 		wire pm_d_dir_bad  = !pm_d_inside;
@@ -356,8 +371,10 @@ wire d_inside = d_ap && !d_head[2];
 		wire pm_a_tbl      = a_head[HW];
 		wire pm_a_wr_rmw   = a_head[1] || rmw_of(a_head[19:12]);
 		wire [ADDR_W:0] pm_a_addr = {1'b0, a_line, {LINE_SHIFT{1'b0}}};
+		/* verilator lint_off UNSIGNED */
 		wire pm_a_in_local = (LOCAL_BYTES != {ADDR_W{1'b0}}) &&
 			(pm_a_addr >= {1'b0, LOCAL_BASE}) && (pm_a_addr < PM_LOCAL_END);
+		/* verilator lint_on UNSIGNED */
 		wire pm_a_in_tbl   = pm_tb_on &&
 			(pm_a_addr >= {1'b0, tbase_r}) && (pm_a_addr < pm_tend);
 		wire pm_a_tw_bad   = pm_a_in_tbl && a_head[1] && !pm_a_tbl;
@@ -368,8 +385,10 @@ wire d_inside = d_ap && !d_head[2];
 		wire pm_a_dir_ok   = !pm_a_dir_bad && !pm_a_need_chk;
 
 		wire [ADDR_W:0] pm_dc_addr = {1'b0, disp_prot_chk_pa};
+		/* verilator lint_off UNSIGNED */
 		wire pm_dc_in_local = (LOCAL_BYTES != {ADDR_W{1'b0}}) &&
 			(pm_dc_addr >= {1'b0, LOCAL_BASE}) && (pm_dc_addr < PM_LOCAL_END);
+		/* verilator lint_on UNSIGNED */
 		wire pm_dc_need_chk = disp_prot_chk_valid && pm_tb_on && pm_dc_in_local;
 		wire pm_dc_dir_nohit = (pm_st == PM_IDLE || pm_src != PM_SRC_DISP) &&
 			disp_prot_chk_valid && (!pm_tb_on || !pm_dc_in_local);
@@ -452,6 +471,7 @@ wire d_inside = d_ap && !d_head[2];
 		assign g_user  = pm_sel_w ? {{RW{1'b0}}, 8'hFF, 7'd0, pm_keep_d} :
 			(pm_sel_d ? {d_head[20 +: RW], d_head[19:4]} : {a_head[20 +: RW], a_head[19:4]});
 		assign g_nc    = pm_sel_w ? 1'b1 : (pm_sel_d ? (d_head[EXTHW] || d_head[HW]) : pm_a_nc);
+		assign g_is_dc = pm_sel_d || (pm_sel_w && pm_keep_d);
 
 		wire pm_b_idle_d = (pm_st == PM_IDLE) && pm_d_on && pm_d_dir_bad && (!flush || ROOT_KEEP != 0);
 		wire pm_b_idle_a = (pm_st == PM_IDLE) && !pm_d_on && !pm_dc_need_chk && a_valid && pm_a_dir_bad && !flush;
@@ -773,6 +793,7 @@ assign g_be = g_head[20+RW+LAW +: LINE_BYTES];
 assign g_wdata = sel_d ? d_data : sel_x ? j2_data : a_data;
 assign g_user = sel_w ? {{RW{1'b0}}, 8'hFF, 8'h00} : {g_head[20 +: RW], g_head[19:4]};
 	assign g_nc = sel_w ? 1'b1 : (sel_d ? (d_head[EXTHW] || d_head[HW]) : (sel_x ? j2_nc : (a_head[EXTHW] || a_head[HW])));
+	assign g_is_dc = sel_d;
 
 	/* The refusal: D, J or P, A; only when no AXI grant is made. */
 wire bd_d = d_on && !d_inside;

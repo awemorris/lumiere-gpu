@@ -92,37 +92,55 @@ module atg_blt #(
 	localparam LA_W = ADDR_W - LINE_SHIFT;
 	localparam LBITS = LINE_BYTES * 8;
 	localparam HAS_RSV = (MS4 != 0) || (ENABLE_DS_RESOLVE != 0);
+	localparam integer OWN_WD_N = LBITS / 4;
+	localparam integer OWN_BE_N = LINE_BYTES / 4;
 
-	/* BLT_OP[2] as written, and the owner taken at the kick. */
+	/* BLT_OP[2] as written, and the owner taken at the kick (3-level FO <= 12 tree). */
 	reg op2;
 	(* keep = "true", dont_touch = "true" *) reg own;
-	(* keep = "true", dont_touch = "true" *) reg [3:0] own_wd_r;
-	(* keep = "true", dont_touch = "true" *) reg own_be_r, own_ctl_r;
+	(* keep = "true", dont_touch = "true" *) reg [7:0] own_l1;
+	(* keep = "true", dont_touch = "true" *) reg [OWN_WD_N-1:0] own_wd_r;
+	(* keep = "true", dont_touch = "true" *) reg [OWN_BE_N-1:0] own_be_r;
+	(* keep = "true", dont_touch = "true" *) reg [7:0] own_ctl_r;
 	(* keep = "true", dont_touch = "true" *) reg [1:0] sess_abort_r;
 	(* keep = "true", dont_touch = "true" *) wire rst_blt_high = !rst_n;
 
+	integer oi;
 	always @(posedge clk or posedge rst_blt_high) begin
 		if (rst_blt_high) begin
 			op2 <= 1'b0;
 			own <= 1'b0;
-			own_wd_r <= 4'd0;
-			own_be_r <= 1'b0;
-			own_ctl_r <= 1'b0;
+			own_l1 <= 8'd0;
+			own_wd_r <= {OWN_WD_N{1'b0}};
+			own_be_r <= {OWN_BE_N{1'b0}};
+			own_ctl_r <= 8'd0;
 			sess_abort_r <= 2'd0;
 		end else begin
 			sess_abort_r <= {2{sess_abort}};
 			if (st_we && st_idx == GHCI_S_BLT_OP)
 				op2 <= st_wdata[2];
-			if (kick && !busy && !sess_abort) begin
+			if (kick && !busy && !sess_abort)
 				own <= op2 && (HAS_RSV != 0);
-				own_wd_r <= {4{op2 && (HAS_RSV != 0)}};
-				own_be_r <= op2 && (HAS_RSV != 0);
-				own_ctl_r <= op2 && (HAS_RSV != 0);
-			end
+			own_l1 <= {8{own}};
+			for (oi = 0; oi < OWN_WD_N; oi = oi + 1)
+				own_wd_r[oi] <= own_l1[oi / (OWN_WD_N / 8)];
+			for (oi = 0; oi < OWN_BE_N; oi = oi + 1)
+				own_be_r[oi] <= own_l1[oi % 8];
+			own_ctl_r <= own_l1;
 		end
 	end
 
-	reg req_valid_r;
+	(* keep = "true", dont_touch = "true" *) reg req_valid_r;
+	(* keep = "true", dont_touch = "true" *) reg [7:0]  rv_l0;
+	(* keep = "true", dont_touch = "true" *) reg [55:0] rv_l1;
+	wire [7:0]  rdy_l0 = ~rv_l0 | {8{req_ready}};
+	wire [55:0] rdy_l1;
+	genvar gri;
+	generate
+		for (gri = 0; gri < 56; gri = gri + 1) begin : g_rdy_l1
+			assign rdy_l1[gri] = rdy_l0[gri / 7] || !rv_l1[gri];
+		end
+	endgenerate
 	wire blt_int_req_ready = !req_valid_r || req_ready;
 	wire d_busy;
 	wire [3:0] d_fsm;
@@ -258,36 +276,77 @@ module atg_blt #(
 	(* extract_reset = "no" *) reg [7:0] req_tag_r;
 
 	wire [LBITS-1:0] blt_req_wdata_a;
+	wire [LINE_BYTES-1:0] blt_req_be_a;
+	wire [LA_W-1:0] blt_req_line_a;
+	wire [7:0] blt_req_tag_a;
+	wire blt_req_write_a = own_ctl_r[0] ? r_req_write : d_req_write;
 	genvar owia;
 	generate
-		for (owia = 0; owia < 4; owia = owia + 1) begin : g_own_wd_a
-			assign blt_req_wdata_a[owia*(LBITS/4) +: (LBITS/4)] = own_wd_r[owia] ?
-				r_req_wdata[owia*(LBITS/4) +: (LBITS/4)] :
-				d_req_wdata[owia*(LBITS/4) +: (LBITS/4)];
+		for (owia = 0; owia < OWN_WD_N; owia = owia + 1) begin : g_own_wd_a
+			assign blt_req_wdata_a[owia*4 +: 4] = own_wd_r[owia] ?
+				r_req_wdata[owia*4 +: 4] : d_req_wdata[owia*4 +: 4];
+		end
+		for (owia = 0; owia < OWN_BE_N; owia = owia + 1) begin : g_own_be_a
+			assign blt_req_be_a[owia*4 +: 4] = own_be_r[owia] ?
+				r_req_be[owia*4 +: 4] : d_req_be[owia*4 +: 4];
+		end
+		for (owia = 0; owia < LA_W; owia = owia + 1) begin : g_own_ln_a
+			assign blt_req_line_a[owia] = own_ctl_r[1 + (owia / 6)] ? r_req_line[owia] : d_req_line[owia];
+		end
+		for (owia = 0; owia < 8; owia = owia + 1) begin : g_own_tg_a
+			assign blt_req_tag_a[owia] = own_ctl_r[6 + (owia / 4)] ? r_req_tag[owia] : d_req_tag[owia];
 		end
 	endgenerate
-	wire [LINE_BYTES-1:0] blt_req_be_a = own_be_r ? r_req_be : d_req_be;
-	wire blt_req_write_a = own_ctl_r ? r_req_write : d_req_write;
-	wire [LA_W-1:0] blt_req_line_a = own_ctl_r ? r_req_line : d_req_line;
-	wire [7:0] blt_req_tag_a = own_ctl_r ? r_req_tag : d_req_tag;
 
+	wire [7:0] req_v_g;
+	generate
+		for (owia = 0; owia < 8; owia = owia + 1) begin : g_req_vg
+			assign req_v_g[owia] = own_ctl_r[owia] ? r_req_valid : d_req_valid;
+		end
+	endgenerate
+	wire req_v_in = d_req_valid || r_req_valid;
 	always @(posedge clk or posedge rst_blt_high) begin
 		if (rst_blt_high) begin
 			req_valid_r <= 1'b0;
-		end else if (blt_int_req_ready) begin
-			req_valid_r <= d_req_valid || r_req_valid;
+			rv_l0       <= 8'd0;
+			rv_l1       <= 56'd0;
+		end else begin
+			if (blt_int_req_ready) req_valid_r <= req_v_in;
+			for (oi = 0; oi < 8; oi = oi + 1)
+				if (rdy_l0[oi]) rv_l0[oi] <= req_v_g[oi];
+			for (oi = 0; oi < 56; oi = oi + 1)
+				if (rdy_l1[oi]) rv_l1[oi] <= req_v_g[oi / 7];
 		end
 	end
 
+	localparam integer WD_SLICES = (LBITS + 11) / 12;
+	localparam integer BE_SLICES = (LINE_BYTES + 11) / 12;
+	genvar gdr;
+	generate
+		for (gdr = 0; gdr < WD_SLICES; gdr = gdr + 1) begin : g_rwd_r
+			localparam integer SW = ((gdr + 1) * 12 <= LBITS) ? 12 : (LBITS - gdr * 12);
+			always @(posedge clk) begin
+				if (rdy_l1[gdr])
+					req_wdata_r[gdr*12 +: SW] <= blt_req_wdata_a[gdr*12 +: SW];
+			end
+		end
+		for (gdr = 0; gdr < BE_SLICES; gdr = gdr + 1) begin : g_rbe_r
+			localparam integer SW = ((gdr + 1) * 12 <= LINE_BYTES) ? 12 : (LINE_BYTES - gdr * 12);
+			always @(posedge clk) begin
+				if (rdy_l1[44 + gdr])
+					req_be_r[gdr*12 +: SW] <= blt_req_be_a[gdr*12 +: SW];
+			end
+		end
+	endgenerate
 	always @(posedge clk) begin
-		if (blt_int_req_ready) begin
+		if (rdy_l1[52]) begin
 			req_write_r <= blt_req_write_a;
-			req_line_r  <= blt_req_line_a;
-			req_be_r    <= blt_req_be_a;
-			req_wdata_r <= blt_req_wdata_a;
 			req_tag_r   <= blt_req_tag_a;
 		end
+		if (rdy_l1[53]) req_line_r[13:0]      <= blt_req_line_a[13:0];
+		if (rdy_l1[54]) req_line_r[LA_W-1:14] <= blt_req_line_a[LA_W-1:14];
 	end
+	wire unused_rdy_hi = &{1'b0, rdy_l1};
 
 	assign req_valid = req_valid_r;
 	assign req_write = req_write_r;

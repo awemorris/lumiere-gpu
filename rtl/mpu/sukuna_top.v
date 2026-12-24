@@ -86,15 +86,29 @@ module sukuna_top #(
   // --------------------------------------------------------------------------
   // Reset Synchronizer (Asynchronous Assert, Synchronous Deassert)
   // --------------------------------------------------------------------------
+  wire core_rst_raw_n = rst_ni & enable_i;
   wire sync_rst_n;
-  sk_rst_sync u_rst_sync (
-    .clk_i        (clk_i),
-    .async_rst_ni (rst_ni),
-    .sync_rst_no  (sync_rst_n)
+  am_sync #(
+    .W          (1),
+    .RESET_VALUE(1'b0)
+  ) u_rst_sync (
+    .clk  (clk_i),
+    .rst_n(core_rst_raw_n),
+    .d    (1'b1),
+    .q    (sync_rst_n)
   );
 
-  // Gated synchronized reset with enable
-  wire core_rst_n = sync_rst_n & enable_i;
+  // Replicable reset root FF; ASYNC_REG on am_sync prevents Vivado from
+  // duplicating u_rst_sync/s2 directly.
+  (* max_fanout = 64 *) reg core_rst_pipe_q;
+  always @(posedge clk_i or negedge core_rst_raw_n) begin
+    if (!core_rst_raw_n)
+      core_rst_pipe_q <= 1'b0;
+    else
+      core_rst_pipe_q <= sync_rst_n;
+  end
+
+  wire core_rst_n = core_rst_pipe_q;
 
   // Interrupt routing wires
   wire [NUM_HARTS-1:0] meip;

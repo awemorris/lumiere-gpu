@@ -148,6 +148,73 @@ module atg_mc_l2 #(
 	localparam UW_CH = 7;
 	localparam N_UCH = (UW + UW_CH - 1) / UW_CH;
 
+	/* 4-stage registered reset-flush fanout tree (FO <= 12 everywhere, zero AXI writeback) */
+	(* keep = "true", dont_touch = "true" *) reg [3:0]        fl_busy_sr;
+	(* keep = "true", dont_touch = "true" *) reg              fl_busy_a, fl_busy_b, fl_busy_c, fl_busy_d;
+	(* keep = "true", dont_touch = "true" *) reg [1:0]        fl_s0_w;
+	(* keep = "true", dont_touch = "true" *) reg [6:0]        fl_s0_c;
+	(* keep = "true", dont_touch = "true" *) reg [WAYS-1:0]   fl_s1_w;
+	(* keep = "true", dont_touch = "true" *) reg [N_VBG-1:0]  fl_s2_bg_lo [0:WAYS-1];
+	(* keep = "true", dont_touch = "true" *) reg [N_VBG-1:0]  fl_s2_bg_hi [0:WAYS-1];
+	(* keep = "true", dont_touch = "true" *) reg [N_VB-1:0]   fl_s3_vb_lo [0:WAYS-1];
+	(* keep = "true", dont_touch = "true" *) reg [N_VB-1:0]   fl_s3_vb_hi [0:WAYS-1];
+	(* keep = "true", dont_touch = "true" *) reg [14:0]       fl_c1_fsm;
+	(* keep = "true", dont_touch = "true" *) reg [3:0]        fl_c1_dat;
+	(* keep = "true", dont_touch = "true" *) reg [53:0]       fl_c1_ctl;
+	wire fl_blk_a = flush || fl_busy_a;
+	wire fl_blk_b = flush || fl_busy_b;
+	wire fl_blk_c = flush || fl_busy_c;
+	wire fl_busy_nxt = flush || (|fl_busy_sr[2:0]);
+
+	always @(posedge clk or negedge rst_n) begin : p_flush_tree
+		integer fi, fj;
+		if (!rst_n) begin
+			fl_busy_sr <= 4'd0;
+			fl_busy_a  <= 1'b0;
+			fl_busy_b  <= 1'b0;
+			fl_busy_c  <= 1'b0;
+			fl_busy_d  <= 1'b0;
+			fl_s0_w    <= 2'd0;
+			fl_s0_c    <= 7'd0;
+			fl_s1_w    <= {WAYS{1'b0}};
+			fl_c1_fsm  <= 15'd0;
+			fl_c1_dat  <= 4'd0;
+			fl_c1_ctl  <= 54'd0;
+			for (fi = 0; fi < WAYS; fi = fi + 1) begin
+				fl_s2_bg_lo[fi] <= {N_VBG{1'b0}};
+				fl_s2_bg_hi[fi] <= {N_VBG{1'b0}};
+				fl_s3_vb_lo[fi] <= {N_VB{1'b0}};
+				fl_s3_vb_hi[fi] <= {N_VB{1'b0}};
+			end
+		end else begin
+			fl_busy_sr <= {fl_busy_sr[2:0], flush};
+			fl_busy_a  <= fl_busy_nxt;
+			fl_busy_b  <= fl_busy_nxt;
+			fl_busy_c  <= fl_busy_nxt;
+			fl_busy_d  <= fl_busy_nxt;
+			fl_s0_w    <= {2{flush}};
+			fl_s0_c    <= {7{flush}};
+			fl_s1_w[(WAYS/2)-1:0]    <= {(WAYS/2){fl_s0_w[0]}};
+			fl_s1_w[WAYS-1:(WAYS/2)] <= {(WAYS - WAYS/2){fl_s0_w[1]}};
+			fl_c1_fsm[7:0]   <= {8{fl_s0_c[0]}};
+			fl_c1_fsm[14:8]  <= {7{fl_s0_c[6]}};
+			fl_c1_dat        <= {4{fl_s0_c[6]}};
+			fl_c1_ctl[10:0]  <= {11{fl_s0_c[1]}};
+			fl_c1_ctl[21:11] <= {11{fl_s0_c[2]}};
+			fl_c1_ctl[32:22] <= {11{fl_s0_c[3]}};
+			fl_c1_ctl[43:33] <= {11{fl_s0_c[4]}};
+			fl_c1_ctl[53:44] <= {10{fl_s0_c[5]}};
+			for (fi = 0; fi < WAYS; fi = fi + 1) begin
+				fl_s2_bg_lo[fi] <= {N_VBG{fl_s1_w[fi]}};
+				fl_s2_bg_hi[fi] <= {N_VBG{fl_s1_w[fi]}};
+				for (fj = 0; fj < N_VB; fj = fj + 1) begin
+					fl_s3_vb_lo[fi][fj] <= fl_s2_bg_lo[fi][fj >> 3];
+					fl_s3_vb_hi[fi][fj] <= fl_s2_bg_hi[fi][fj >> 3];
+				end
+			end
+		end
+	end
+
 	/* Replicated control / address staging FFs (fanout <= 12 everywhere) */
 	(* keep = "true", dont_touch = "true" *) reg [N_GRP-1:0] st_idle_c, st_flush_c, st_by_ret_g;
 	(* keep = "true", dont_touch = "true" *) reg [7:0]       st_fl_mux_g;
@@ -346,6 +413,50 @@ module atg_mc_l2 #(
 	endgenerate
 
 	/* 2-stage registered 16:1 victim tag mux (depth <= 6 cmos3) */
+	function [WAY_W-1:0] widx_of;
+		input [1:0] grp;
+		input [1:0] sub;
+		reg [3:0] full;
+		begin
+			full = {grp, sub};
+			widx_of = full[WAY_W-1:0];
+		end
+	endfunction
+
+	/* Sliced tag read pipelines for flush and eviction */
+	wire [WAY_W-1:0] fl_wi0 = widx_of(2'd0, avw_q[0]);
+	wire [WAY_W-1:0] fl_wi1 = widx_of(2'd0, avw_q[1]);
+	wire [WAY_W-1:0] fl_wi2 = widx_of(2'd1, avw_q[2]);
+	wire [WAY_W-1:0] fl_wi3 = widx_of(2'd1, avw_q[3]);
+	wire [WAY_W-1:0] fl_wi4 = widx_of(2'd2, avw_q[4]);
+	wire [WAY_W-1:0] fl_wi5 = widx_of(2'd2, avw_q[5]);
+	wire [WAY_W-1:0] fl_wi6 = widx_of(2'd3, avw_q[6]);
+	wire [WAY_W-1:0] fl_wi7 = widx_of(2'd3, avw_q[7]);
+	wire [WAY_W-1:0] lk_wi0 = widx_of(2'd0, vway_tq[0]);
+	wire [WAY_W-1:0] lk_wi1 = widx_of(2'd0, vway_tq[1]);
+	wire [WAY_W-1:0] lk_wi2 = widx_of(2'd1, vway_tq[2]);
+	wire [WAY_W-1:0] lk_wi3 = widx_of(2'd1, vway_tq[3]);
+	wire [WAY_W-1:0] lk_wi4 = widx_of(2'd2, vway_tq[4]);
+	wire [WAY_W-1:0] lk_wi5 = widx_of(2'd2, vway_tq[5]);
+	wire [WAY_W-1:0] lk_wi6 = widx_of(2'd3, vway_tq[6]);
+	wire [WAY_W-1:0] lk_wi7 = widx_of(2'd3, vway_tq[7]);
+	wire [TAG_W-1:0] fl_wtag_w0 = way_tag_r[fl_wi0];
+	wire [TAG_W-1:0] fl_wtag_w1 = way_tag_r[fl_wi1];
+	wire [TAG_W-1:0] fl_wtag_w2 = way_tag_r[fl_wi2];
+	wire [TAG_W-1:0] fl_wtag_w3 = way_tag_r[fl_wi3];
+	wire [TAG_W-1:0] fl_wtag_w4 = way_tag_r[fl_wi4];
+	wire [TAG_W-1:0] fl_wtag_w5 = way_tag_r[fl_wi5];
+	wire [TAG_W-1:0] fl_wtag_w6 = way_tag_r[fl_wi6];
+	wire [TAG_W-1:0] fl_wtag_w7 = way_tag_r[fl_wi7];
+	wire [TAG_W-1:0] lk_wtag_w0 = way_tag_r[lk_wi0];
+	wire [TAG_W-1:0] lk_wtag_w1 = way_tag_r[lk_wi1];
+	wire [TAG_W-1:0] lk_wtag_w2 = way_tag_r[lk_wi2];
+	wire [TAG_W-1:0] lk_wtag_w3 = way_tag_r[lk_wi3];
+	wire [TAG_W-1:0] lk_wtag_w4 = way_tag_r[lk_wi4];
+	wire [TAG_W-1:0] lk_wtag_w5 = way_tag_r[lk_wi5];
+	wire [TAG_W-1:0] lk_wtag_w6 = way_tag_r[lk_wi6];
+	wire [TAG_W-1:0] lk_wtag_w7 = way_tag_r[lk_wi7];
+
 	reg [TAG_W-1:0] way_tag_q4 [0:3];
 	reg [TAG_W-1:0] victim_tag_r;
 
@@ -420,9 +531,12 @@ module atg_mc_l2 #(
 				wire vb_clr_en = way_v_clr_g[gw][BG] && vb_match;
 				wire [BW-1:0] lo_1h;
 				for (gvbs = 0; gvbs < BW; gvbs = gvbs + 1) begin : g_vbit
+					wire fl_vb_bit = (gvbs < 4) ? fl_s3_vb_lo[gw][gvb] : fl_s3_vb_hi[gw][gvb];
 					assign lo_1h[gvbs] = (m_addr[2:0] == gvbs[2:0]);
 					always @(posedge clk or negedge rst_n) begin
 						if (!rst_n)
+							valid_bank[gvbs] <= 1'b0;
+						else if (fl_vb_bit)
 							valid_bank[gvbs] <= 1'b0;
 						else if (vb_set_en && lo_1h[gvbs])
 							valid_bank[gvbs] <= 1'b1;
@@ -879,14 +993,14 @@ module atg_mc_l2 #(
 			if (gq < 6) begin : g_q6
 				localparam integer ST_IDX = ((gq < 4) ? (gq * 2) : ((gq == 4) ? 5 : 7)) % N_GRP;
 				assign accept_idle_fl_g[gq] =
-					s_req_valid && ((st_idle_c[ST_IDX] && (s_req_high || (!ctrl_inv_valid && !flush))) ||
-					                (st_flush_c[ST_IDX] && s_req_high));
+					!fl_blk_a && s_req_valid && ((st_idle_c[ST_IDX] && (s_req_high || !ctrl_inv_valid)) ||
+					                             (st_flush_c[ST_IDX] && s_req_high));
 			end
 			if (gq < 4) begin : g_q4
 				assign fr_m_go_q[gq] = st_fr_q[gq]      && !inv_clean_r && flush_in_range_r;
-				assign start_fl_g[gq] = st_idle_c[gq] &&
-				                        !(s_req_valid && (s_req_high || (!ctrl_inv_valid && !flush))) &&
-				                        ((ctrl_inv_valid && !inv_active_c) || flush);
+				assign start_fl_g[gq] = !fl_blk_b && st_idle_c[gq] &&
+				                        !(s_req_valid && (s_req_high || !ctrl_inv_valid)) &&
+				                        (ctrl_inv_valid && !inv_active_c);
 			end
 			if (gq < 2) begin : g_half_ctl
 				assign rf_m_go_q[gq] = st_rf_wait_q[gq] && m_rsp_rg_q[0];
@@ -894,16 +1008,16 @@ module atg_mc_l2 #(
 			end
 		end
 	endgenerate
-	wire accept_idle_w = s_req_valid && st_idle_main_g && (s_req_high || (!ctrl_inv_valid && !flush));
-	wire accept_fla_w  = s_req_valid && st_fl_main_g[0] && s_req_high;
-	wire accept_flb0_w = s_req_valid && st_fl_main_g[1] && s_req_high;
-	wire accept_flb1_w = s_req_valid && st_fl_main_g[2] && s_req_high;
-	wire accept_fls_w  = s_req_valid && st_fl_main_g[3] && s_req_high;
+	wire accept_idle_w = !fl_blk_b && s_req_valid && st_idle_main_g && (s_req_high || !ctrl_inv_valid);
+	wire accept_fla_w  = !fl_blk_b && s_req_valid && st_fl_main_g[0] && s_req_high;
+	wire accept_flb0_w = !fl_blk_b && s_req_valid && st_fl_main_g[1] && s_req_high;
+	wire accept_flb1_w = !fl_blk_b && s_req_valid && st_fl_main_g[2] && s_req_high;
+	wire accept_fls_w  = !fl_blk_b && s_req_valid && st_fl_main_g[3] && s_req_high;
 	assign accept_main_w = accept_idle_w || accept_fls_w;
 
-	assign s_req_ready = (state_c == S_IDLE && ((!ctrl_inv_valid && !flush) || s_req_high)) ||
-	                     (state_c == S_FLUSH_STEP && s_req_high);
-	assign idle = (state_c == S_IDLE);
+	assign s_req_ready = !fl_blk_a && ((state_c == S_IDLE && (!ctrl_inv_valid || s_req_high)) ||
+	                                   (state_c == S_FLUSH_STEP && s_req_high));
+	assign idle = (state_c == S_IDLE) && !fl_busy_d;
 
 	/* Pipelined capture of incoming request metadata (port_fo <= 3, FF FO <= 15) */
 	always @(posedge clk or negedge rst_n) begin : p_req_cap
@@ -970,9 +1084,9 @@ module atg_mc_l2 #(
 			inv_limit_r  <= {LA_W{1'b0}};
 		end else begin
 			if (start_fl_g[2]) begin
-				inv_clean_r  <= ctrl_inv_valid ? ctrl_inv_clean : 1'b1;
-				inv_clean_rb <= ctrl_inv_valid ? ctrl_inv_clean : 1'b1;
-				inv_range_r  <= ctrl_inv_valid ? ctrl_inv_range : 1'b0;
+				inv_clean_r  <= ctrl_inv_clean;
+				inv_clean_rb <= ctrl_inv_clean;
+				inv_range_r  <= ctrl_inv_range;
 			end
 			if (st_idle_inv_c[0]) inv_base_r[8:0]        <= ctrl_inv_base[8:0];
 			if (st_idle_inv_c[1]) inv_base_r[17:9]       <= ctrl_inv_base[17:9];
@@ -1135,7 +1249,7 @@ module atg_mc_l2 #(
 			st_idle_inv_c <= 6'b111111;
 			cap_wdata_g   <= {N_GRP{1'b0}};
 			cap_wdata_s   <= {NSL{1'b0}};
-			fl_is_max_g   <= 2'b00;
+			fl_is_max_g   <= 3'b000;
 			st_lookup_gr  <= {N_GRP{1'b0}};
 			st_lookup_gm  <= {N_GRP{1'b0}};
 			st_lookup_gb1 <= {N_GRP{1'b0}};
@@ -1647,7 +1761,7 @@ module atg_mc_l2 #(
 			if (fs_p4_c[0]) st_fl_sd_q[0] <= 1'b1;
 			if (fs_p4_c[1]) st_fl_sd_q[1] <= 1'b1;
 			if (fs_p6_c)    set_has_dirty_ctl <= {8{set_has_dirty}};
-			if (fs_p7_c[2]) fl_is_max_g <= {2{(flush_set == MAX_SET)}};
+			if (fs_p7_c[2]) fl_is_max_g <= {3{(flush_set == MAX_SET)}};
 			if (fs_p7_c[0] && set_has_dirty_ctl[2]) begin
 				for (gi = 0; gi < 3; gi = gi + 1) vway_c[gi] <= first_dirty_way_r;
 			end
@@ -1869,6 +1983,134 @@ module atg_mc_l2 #(
 				end
 				if (saved_fl_c[6]) st_fl_mux_g[7:4] <= 4'hF;
 			end
+
+			/* Pipelined reset-flush synchronous clear (<= 8 FFs per fl_c1_ctl leaf) */
+			if (fl_c1_ctl[0]) begin
+				for (gi = 0; gi < N_GRP; gi = gi + 1)
+					if (gi < 4) st_idle_c[gi] <= 1'b1;
+			end
+			if (fl_c1_ctl[48]) begin
+				for (gi = 0; gi < N_GRP; gi = gi + 1)
+					if (gi >= 4) st_idle_c[gi] <= 1'b1;
+			end
+			if (fl_c1_ctl[1]) begin
+				for (gi = 0; gi < N_GRP; gi = gi + 1)
+					if (gi < 4) st_flush_c[gi] <= 1'b0;
+			end
+			if (fl_c1_ctl[49]) begin
+				for (gi = 0; gi < N_GRP; gi = gi + 1)
+					if (gi >= 4) st_flush_c[gi] <= 1'b0;
+			end
+			if (fl_c1_ctl[2])  st_fl_mux_g[3:0] <= 4'd0;
+			if (fl_c1_ctl[50]) st_fl_mux_g[7:4] <= 4'd0;
+			if (fl_c1_ctl[3])  st_by_ret_g <= {N_GRP{1'b0}};
+			if (fl_c1_ctl[4]) begin
+				st_idle_fl_c <= 3'h7;
+				fl_is_max_g  <= 3'd0;
+			end
+			if (fl_c1_ctl[5])  cap_wdata_g   <= {N_GRP{1'b0}};
+			if (fl_c1_ctl[6])  st_lookup_gr  <= {N_GRP{1'b0}};
+			if (fl_c1_ctl[7])  st_lookup_gm  <= {N_GRP{1'b0}};
+			if (fl_c1_ctl[8])  st_lookup_gb1 <= {N_GRP{1'b0}};
+			if (fl_c1_ctl[9])  st_lookup_gb2 <= {N_GRP{1'b0}};
+			if (fl_c1_ctl[10]) st_lookup_gp  <= {N_GRP{1'b0}};
+			if (fl_c1_ctl[11]) st_wcommit_g  <= {N_GRP{1'b0}};
+			if (fl_c1_ctl[12]) st_fread_g    <= {N_GRP{1'b0}};
+			if (fl_c1_ctl[13]) begin
+				for (gi = 0; gi < N_GRP; gi = gi + 1)
+					if (gi < 4) st_req_hold_g[gi] <= 1'b0;
+			end
+			if (fl_c1_ctl[51]) begin
+				for (gi = 0; gi < N_GRP; gi = gi + 1)
+					if (gi >= 4) st_req_hold_g[gi] <= 1'b0;
+			end
+			if (fl_c1_ctl[14]) begin
+				for (gi = 0; gi < N_GRP; gi = gi + 1)
+					if (gi < 4) st_rf_wait_g[gi] <= 1'b0;
+			end
+			if (fl_c1_ctl[52]) begin
+				for (gi = 0; gi < N_GRP; gi = gi + 1)
+					if (gi >= 4) st_rf_wait_g[gi] <= 1'b0;
+			end
+			if (fl_c1_ctl[15]) begin
+				st_rf_wait_q <= 4'd0;
+				st_fr_q      <= 4'd0;
+			end
+			if (fl_c1_ctl[16]) st_lk_w[(WAYS/2)-1:0]      <= {(WAYS/2){1'b0}};
+			if (fl_c1_ctl[17]) st_lk_w[WAYS-1:(WAYS/2)]   <= {(WAYS - WAYS/2){1'b0}};
+			if (fl_c1_ctl[18]) rf_m_go_r[(WAYS/2)-1:0]    <= {(WAYS/2){1'b0}};
+			if (fl_c1_ctl[19]) rf_m_go_r[WAYS-1:(WAYS/2)] <= {(WAYS - WAYS/2){1'b0}};
+			if (fl_c1_ctl[20]) begin
+				st_ev_q[4:0] <= 5'd0;
+				st_fw_q      <= 2'd0;
+				st_by_q      <= 1'b0;
+			end
+			if (fl_c1_ctl[21]) begin
+				st_ev_q[8:5]    <= 4'd0;
+				rf_err_r        <= 2'b00;
+				st_lk_plru      <= 1'b0;
+				rf_m_go_plru_lo <= 1'b0;
+			end
+			if (fl_c1_ctl[22]) st_lk_m[7:0] <= 8'd0;
+			if (fl_c1_ctl[23]) begin
+				st_lk_m[9:8] <= 2'd0;
+				st_fr_m[5:0] <= 6'd0;
+			end
+			if (fl_c1_ctl[24]) begin
+				st_fr_m[9:6]  <= 4'd0;
+				st_evw_m[3:0] <= 4'd0;
+			end
+			if (fl_c1_ctl[25]) saved_fl_c[3:0] <= 4'd0;
+			if (fl_c1_ctl[53]) saved_fl_c[7:4] <= 4'd0;
+			if (fl_c1_ctl[26]) begin
+				st_lk_rsp_u <= {N_UCH{1'b0}};
+				st_wc_p1_u  <= {N_UCH{1'b0}};
+			end
+			if (fl_c1_ctl[27]) begin
+				st_by_u         <= {N_UCH{1'b0}};
+				rf_m_go_plru_hi <= 1'b0;
+				st_fl_sd_q      <= 2'd0;
+				st_frw_p0_c     <= 2'd0;
+			end
+			if (fl_c1_ctl[28]) begin
+				st_lk_meta_c <= 4'd0;
+				st_lk_vtag_c <= 3'd0;
+				rw_p3_c      <= 1'b0;
+			end
+			if (fl_c1_ctl[29]) begin
+				st_frw_p4_c <= 4'd0;
+				rw_p4_c     <= 4'd0;
+			end
+			if (fl_c1_ctl[30]) meta_wr_all_g <= 8'd0;
+			if (fl_c1_ctl[31]) begin
+				st_idle_inv_c <= 6'b111111;
+				inv_active_c  <= 1'b0;
+			end
+			if (fl_c1_ctl[32]) m_be_lk_g[N_GRP-1:0]         <= {N_GRP{1'b0}};
+			if (fl_c1_ctl[33]) m_be_lk_g[2*N_GRP-1:N_GRP]   <= {N_GRP{1'b0}};
+			if (fl_c1_ctl[34]) m_be_fr_g[N_GRP-1:0]         <= {N_GRP{1'b0}};
+			if (fl_c1_ctl[35]) m_be_fr_g[2*N_GRP-1:N_GRP]   <= {N_GRP{1'b0}};
+			if (fl_c1_ctl[36]) rw_p1_c[7:0] <= 8'd0;
+			if (fl_c1_ctl[37]) begin
+				rw_p1_c[10:8] <= 3'd0;
+				rw_p5_c       <= 4'd0;
+			end
+			if (fl_c1_ctl[38]) rw_p2_c      <= 8'd0;
+			if (fl_c1_ctl[39]) rw_p6_c[7:0] <= 8'd0;
+			if (fl_c1_ctl[40]) begin
+				rw_p6_c[8]   <= 1'b0;
+				rw_p7_c[6:0] <= 7'd0;
+			end
+			if (fl_c1_ctl[41]) rw_p7_c[13:7] <= 7'd0;
+			if (fl_c1_ctl[42]) rw_p8_c       <= 7'd0;
+			if (fl_c1_ctl[43]) begin
+				rw_p9_c     <= 4'd0;
+				state_wc1_q <= 3'd0;
+			end
+			if (fl_c1_ctl[44]) st_lk_tq_c   <= 8'd0;
+			if (fl_c1_ctl[45]) fs_p8_c      <= 8'd0;
+			if (fl_c1_ctl[46]) state_lk_q   <= 8'd0;
+			if (fl_c1_ctl[47]) state_flrd_q <= 3'd0;
 		end
 	end
 
@@ -1895,28 +2137,28 @@ module atg_mc_l2 #(
 					set_dirty_r[mi] <= way_dirty_r[mi] && way_valid_r[mi];
 			end
 
-			if (st_frw_p3_c[0] && (0*4 + avw_q[0]) < WAYS) flush_tag_q4[0][8:0]       <= way_tag_r[0*4 + avw_q[0]][8:0];
-			if (st_frw_p3_c[1] && (0*4 + avw_q[1]) < WAYS) flush_tag_q4[0][TAG_W-1:9] <= way_tag_r[0*4 + avw_q[1]][TAG_W-1:9];
-			if (st_frw_p3_c[2] && (1*4 + avw_q[2]) < WAYS) flush_tag_q4[1][8:0]       <= way_tag_r[1*4 + avw_q[2]][8:0];
-			if (st_frw_p3_c[3] && (1*4 + avw_q[3]) < WAYS) flush_tag_q4[1][TAG_W-1:9] <= way_tag_r[1*4 + avw_q[3]][TAG_W-1:9];
-			if (st_frw_p3_c[4] && (2*4 + avw_q[4]) < WAYS) flush_tag_q4[2][8:0]       <= way_tag_r[2*4 + avw_q[4]][8:0];
-			if (st_frw_p3_c[5] && (2*4 + avw_q[5]) < WAYS) flush_tag_q4[2][TAG_W-1:9] <= way_tag_r[2*4 + avw_q[5]][TAG_W-1:9];
-			if (st_frw_p3_c[6] && (3*4 + avw_q[6]) < WAYS) flush_tag_q4[3][8:0]       <= way_tag_r[3*4 + avw_q[6]][8:0];
-			if (st_frw_p3_c[7] && (3*4 + avw_q[7]) < WAYS) flush_tag_q4[3][TAG_W-1:9] <= way_tag_r[3*4 + avw_q[7]][TAG_W-1:9];
+			if (st_frw_p3_c[0]) flush_tag_q4[0][8:0]       <= fl_wtag_w0[8:0];
+			if (st_frw_p3_c[1]) flush_tag_q4[0][TAG_W-1:9] <= fl_wtag_w1[TAG_W-1:9];
+			if (st_frw_p3_c[2] && WAYS > 4)  flush_tag_q4[1][8:0]       <= fl_wtag_w2[8:0];
+			if (st_frw_p3_c[3] && WAYS > 4)  flush_tag_q4[1][TAG_W-1:9] <= fl_wtag_w3[TAG_W-1:9];
+			if (st_frw_p3_c[4] && WAYS > 8)  flush_tag_q4[2][8:0]       <= fl_wtag_w4[8:0];
+			if (st_frw_p3_c[5] && WAYS > 8)  flush_tag_q4[2][TAG_W-1:9] <= fl_wtag_w5[TAG_W-1:9];
+			if (st_frw_p3_c[6] && WAYS > 12) flush_tag_q4[3][8:0]       <= fl_wtag_w6[8:0];
+			if (st_frw_p3_c[7] && WAYS > 12) flush_tag_q4[3][TAG_W-1:9] <= fl_wtag_w7[TAG_W-1:9];
 
 			if (st_frw_p4_c[0]) flush_line_addr_r[SET_W-1:0]               <= flush_set;
 			if (st_frw_p4_c[1]) flush_line_addr_r[SET_W +: 8]              <= flush_tag_q4[act_vic_grp][7:0];
 			if (st_frw_p4_c[2]) flush_line_addr_r[SET_W + 8 +: 8]          <= flush_tag_q4[act_vic_grp_b][15:8];
 			if (st_frw_p4_c[3] && TAG_W > 16) flush_line_addr_r[LA_W-1:SET_W+16] <= flush_tag_q4[act_vic_grp_b][TAG_W-1:16];
 
-			if (st_lk_tq_c[0] && (0*4 + vway_tq[0]) < WAYS) way_tag_q4[0][8:0]       <= way_tag_r[0*4 + vway_tq[0]][8:0];
-			if (st_lk_tq_c[1] && (0*4 + vway_tq[1]) < WAYS) way_tag_q4[0][TAG_W-1:9] <= way_tag_r[0*4 + vway_tq[1]][TAG_W-1:9];
-			if (st_lk_tq_c[2] && (1*4 + vway_tq[2]) < WAYS) way_tag_q4[1][8:0]       <= way_tag_r[1*4 + vway_tq[2]][8:0];
-			if (st_lk_tq_c[3] && (1*4 + vway_tq[3]) < WAYS) way_tag_q4[1][TAG_W-1:9] <= way_tag_r[1*4 + vway_tq[3]][TAG_W-1:9];
-			if (st_lk_tq_c[4] && (2*4 + vway_tq[4]) < WAYS) way_tag_q4[2][8:0]       <= way_tag_r[2*4 + vway_tq[4]][8:0];
-			if (st_lk_tq_c[5] && (2*4 + vway_tq[5]) < WAYS) way_tag_q4[2][TAG_W-1:9] <= way_tag_r[2*4 + vway_tq[5]][TAG_W-1:9];
-			if (st_lk_tq_c[6] && (3*4 + vway_tq[6]) < WAYS) way_tag_q4[3][8:0]       <= way_tag_r[3*4 + vway_tq[6]][8:0];
-			if (st_lk_tq_c[7] && (3*4 + vway_tq[7]) < WAYS) way_tag_q4[3][TAG_W-1:9] <= way_tag_r[3*4 + vway_tq[7]][TAG_W-1:9];
+			if (st_lk_tq_c[0]) way_tag_q4[0][8:0]       <= lk_wtag_w0[8:0];
+			if (st_lk_tq_c[1]) way_tag_q4[0][TAG_W-1:9] <= lk_wtag_w1[TAG_W-1:9];
+			if (st_lk_tq_c[2] && WAYS > 4)  way_tag_q4[1][8:0]       <= lk_wtag_w2[8:0];
+			if (st_lk_tq_c[3] && WAYS > 4)  way_tag_q4[1][TAG_W-1:9] <= lk_wtag_w3[TAG_W-1:9];
+			if (st_lk_tq_c[4] && WAYS > 8)  way_tag_q4[2][8:0]       <= lk_wtag_w4[8:0];
+			if (st_lk_tq_c[5] && WAYS > 8)  way_tag_q4[2][TAG_W-1:9] <= lk_wtag_w5[TAG_W-1:9];
+			if (st_lk_tq_c[6] && WAYS > 12) way_tag_q4[3][8:0]       <= lk_wtag_w6[8:0];
+			if (st_lk_tq_c[7] && WAYS > 12) way_tag_q4[3][TAG_W-1:9] <= lk_wtag_w7[TAG_W-1:9];
 
 			if (st_lk_vtag_c[0])
 				victim_tag_r[5:0] <= (WAYS <= 4) ? way_tag_q4[0][5:0] : way_tag_q4[vway_grp0][5:0];
@@ -2400,6 +2642,44 @@ module atg_mc_l2 #(
 					state_g <= S_IDLE;
 				end
 			endcase
+
+			/* Pipelined reset-flush synchronous clear of main FSM (<= 5 FFs/leaf -> FO <= 12) */
+			if (fl_c1_fsm[0])  state   <= S_IDLE;
+			if (fl_c1_fsm[1])  state_b <= S_IDLE;
+			if (fl_c1_fsm[2])  state_c <= S_IDLE;
+			if (fl_c1_fsm[3])  state_d <= S_IDLE;
+			if (fl_c1_fsm[4])  state_e <= S_IDLE;
+			if (fl_c1_fsm[5])  state_f <= S_IDLE;
+			if (fl_c1_fsm[6])  state_g <= S_IDLE;
+			if (fl_c1_fsm[7]) begin
+				state_is_fl_a  <= 1'b0;
+				state_is_fl_a2 <= 1'b0;
+				state_is_fl_a3 <= 1'b0;
+				state_is_fl_b  <= 1'b0;
+			end
+			if (fl_c1_fsm[8]) begin
+				st_fl_main_g   <= 4'd0;
+				st_idle_main_g <= 1'b1;
+			end
+			if (fl_c1_fsm[9]) begin
+				state_frw_q <= 3'd0;
+				fl_is_max_m <= 3'd0;
+			end
+			if (fl_c1_fsm[10]) wait_phase      <= 4'd0;
+			if (fl_c1_fsm[11]) wait_phase_p1_r <= 4'd1;
+			if (fl_c1_fsm[12]) begin
+				wait_phase_p2_r <= 4'd2;
+				inv_active_r    <= 1'b0;
+			end
+			if (fl_c1_fsm[13]) begin
+				rw_p0_c <= 3'd0;
+				fs_p4_c <= 2'd0;
+				fs_p6_c <= 1'b0;
+			end
+			if (fl_c1_fsm[14])
+				fs_p7_c <= 4'd0;
+			if (fl_blk_c || fl_c1_fsm[14])
+				ctrl_inv_done <= 1'b0;
 		end
 	end
 
@@ -2424,10 +2704,10 @@ module atg_mc_l2 #(
 			active_victim_way_c <= {WAY_W{1'b0}};
 			active_victim_way_d <= {WAY_W{1'b0}};
 			flush_in_range_r <= 1'b0;
-			base_lt_r <= 3'd0;
-			base_eq_r <= 3'd0;
-			lim_lt_r <= 3'd0;
-			lim_eq_r <= 3'd0;
+			base_lt_r <= 4'd0;
+			base_eq_r <= 4'd0;
+			lim_lt_r <= 4'd0;
+			lim_eq_r <= 4'd0;
 			pending_rsp_write <= 1'b0;
 			pending_rsp_error <= 1'b0;
 			vway_tq_m <= 2'd0;
@@ -2550,10 +2830,27 @@ module atg_mc_l2 #(
 					active_victim_way_d <= victim_way_r;
 				end
 			end
+
+			/* Reset-flush clear of outputs and flush-read pulse chains */
+			if (fl_blk_c) begin
+				s_rsp_valid <= 1'b0;
+				m_req_valid <= 1'b0;
+			end
+			if (fl_c1_dat[0]) flush_set <= {SET_W{1'b0}};
+			if (fl_c1_dat[1]) begin
+				frw_p0_c <= 4'd0;
+				frw_p4_c <= 4'd0;
+			end
+			if (fl_c1_dat[2]) begin
+				frw_p5_c <= 1'b0;
+				frw_p6_c <= 1'b0;
+			end
+			if (fl_c1_dat[3]) st_frw_p3_c <= 8'd0;
 		end
 	end
 
 	wire unused_co = &{1'b0, flush_set_co, quiesce, req_high, req_tag, unused_hit_nz, unused_lim_eq0,
+		fl_busy_sr[3],
 		hit_r, way_tag_q4[1], way_tag_q4[2], way_tag_q4[3], flush_tag_q4[1], flush_tag_q4[2], flush_tag_q4[3],
 		set_has_dirty_r, st_evw_m[9:2], st_lk_m[9],
 		req_write_m[23], req_write_m[19], req_write_m[17:9], req_write_m[7:0],

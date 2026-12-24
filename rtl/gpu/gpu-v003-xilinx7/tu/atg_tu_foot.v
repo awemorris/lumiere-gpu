@@ -729,6 +729,7 @@ reg [1:0]  rB2_gwi;
 	reg        rB2_tbuf, rB2_texf_oob;
 	reg [3:0]  rB2_bw, rB2_bh;
 	reg [35:0] rB2_tbuf_off;
+	reg [15:0] rB2_tw_vp;
 
 reg [2:0]  rB2_texf_s0;
 
@@ -796,6 +797,7 @@ reg [3:0]  rB2_ft0_ti [0:3];
 			rB2_bw     <= 4'd1;
 			rB2_bh     <= 4'd1;
 			rB2_tbuf_off <= 36'd0;
+			rB2_tw_vp    <= 16'd0;
 			for (kb2 = 0; kb2 < NT; kb2 = kb2 + 1) begin
 				rB2_texf_i[kb2]      <= 2'd0;
 				rB2_texf_j[kb2]      <= 2'd0;
@@ -864,6 +866,7 @@ reg [3:0]  rB2_ft0_ti [0:3];
 			rB2_bw     <= b1_bw;
 			rB2_bh     <= b1_bh;
 			rB2_tbuf_off <= b1_tbuf_off;
+			rB2_tw_vp    <= (b1_msf_s[1] ? b1_wms : b1_wr[15:0]) + {12'd0, b1_bw} - 16'd1;
 			for (kb2 = 0; kb2 < NT; kb2 = kb2 + 1) begin
 				rB2_texf_i[kb2]      <= {2{(kb2 < 2) ? b1_texf_s[0] : b1_texf_s[1]}};
 				rB2_texf_j[kb2]      <= {2{(kb2 < 2) ? b1_texf_s[0] : b1_texf_s[1]}};
@@ -996,7 +999,7 @@ wire [3:0]  s0_tb_s = (LAT >= 5) ? rB2_tb_bm_s : {4{sB_tiled || sB_blk}};
 	assign tj_s0[gt0][15:8] = texf_j[1] ? sB_fj[15:8] : cube_j[1] ? ct0_j_hi : (ft0_ti_hi[1] ? sB_wj1[15:8] : sB_wj0[15:8]);
 		wire [15:0] tj_m_blk4 = {s0_tb_tj_hi ? {2'b00, tj_s0[gt0][15:10]} : tj_s0[gt0][15:8],
 		                         s0_tb_tj_lo ? tj_s0[gt0][9:2]            : tj_s0[gt0][7:0]};
-		assign tj_m_s0[gt0] = (ENABLE_ASTC != 0 && sB_blk) ? tu_div_blk(tj_s0[gt0], sB_bh) : tj_m_blk4;
+		assign tj_m_s0[gt0] = (ENABLE_ASTC != 0 && LAT < 5 && sB_blk) ? tu_div_blk(tj_s0[gt0], sB_bh) : tj_m_blk4;
 	assign tf_s0[gt0]   = (texf_f || !cube_f) ? 3'd0 : ct0_f;
 	assign part_s0[gt0] = pt0;
 		assign tb_s0[gt0]   = texf_f ? sB_texf_oob : cube_f ? 1'b0 : ((ft0_f[0] ? sB_wi1[16] : sB_wi0[16]) | (ft0_f[1] ? sB_wj1[16] : sB_wj0[16]) | s0_bk);
@@ -1022,7 +1025,8 @@ wire [15:0] s0_wr_tw = {sB_msf_tw_s[1] ? sB_wms[15:8] : sB_wr[15:8], sB_msf_tw_s
 wire carry_tw_unused;
 	am_add #(.W(16)) u_tw (.a({2'b00, s0_wr_tw[15:2]}), .b(16'd0), .ci(s0_wr_tw[1:0] != 2'd0), .s(s0_tw_4),
 		.co(carry_tw_unused));
-	wire [15:0] s0_tw = (ENABLE_ASTC != 0 && sB_blk) ? tu_ceil_div_blk(s0_wr_tw, sB_bw) : s0_tw_4;
+	wire [15:0] s0_tw = (ENABLE_ASTC != 0 && LAT < 5 && sB_blk) ? tu_ceil_div_blk(s0_wr_tw, sB_bw) : s0_tw_4;
+	wire [22:0] s0_tw_s1 = (ENABLE_ASTC != 0 && LAT >= 5) ? tu_div_s1(rB2_tw_vp, sB_bw) : 23'd0;
 	wire [16:0] s0_wr_lin = (ENABLE_SAMPLER_YCBCR != 0 && sB_ycbcr422) ?
 	                        ({1'b0, s0_wr[16:1]} + {16'd0, s0_wr[0]}) : s0_wr;
 wire [16:0] s0_bm = {
@@ -1031,6 +1035,8 @@ wire [16:0] s0_bm = {
 		s0_tb_s[1] ? s0_tw[7:4]           : s0_wr_lin[7:4],
 		s0_tb_s[0] ? s0_tw[3:0]           : s0_wr_lin[3:0]
 	};
+
+	localparam M_ASTC_PIPE = (ENABLE_ASTC != 0 && LAT >= 5) ? 1 : 0;
 
 	/* ========================================================================= */
 	/* Stage 0B -> Stage 1 Pipeline Registers (LAT >= 1)                         */
@@ -1042,6 +1048,10 @@ reg [15:0] r0_k;
 reg [16:0] r0_wr;
 reg [15:0] r0_tw;
 reg [16:0] r0_bm;
+	reg [22:0] r0_tw_s1;
+	reg [16:0] r0_wr_lin;
+	reg [15:0] r0_tw_4;
+	reg        r0_tb_bm;
 reg [15:0] r0_fuv;
 reg [7:0]  r0_fw;
 reg        r0_tiled;
@@ -1070,6 +1080,10 @@ reg        r0_tb [0:3];
 			r0_wr     <= 17'd0;
 			r0_tw     <= 16'd0;
 			r0_bm     <= 17'd0;
+			r0_tw_s1  <= 23'd0;
+			r0_wr_lin <= 17'd0;
+			r0_tw_4   <= 16'd0;
+			r0_tb_bm  <= 1'b0;
 			r0_fuv    <= 16'd0;
 			r0_fw     <= 8'd0;
 			r0_tiled  <= 1'b0;
@@ -1097,6 +1111,10 @@ reg        r0_tb [0:3];
 			r0_wr     <= s0_wr;
 			r0_tw     <= s0_tw;
 			r0_bm     <= s0_bm;
+			r0_tw_s1  <= s0_tw_s1;
+			r0_wr_lin <= s0_wr_lin;
+			r0_tw_4   <= s0_tw_4;
+			r0_tb_bm  <= s0_tb_s[0];
 			r0_fuv    <= sB_fuv;
 			r0_fw     <= sB_fw;
 			r0_tiled  <= sB_tiled;
@@ -1156,16 +1174,59 @@ wire kp_clk = (LAT >= 3) ? clk : 1'b0;
 wire [34:0] fs_comb [0:3];
 wire [32:0] m_comb [0:3];
 localparam M_LAT = (LAT >= 5) ? 3 : (LAT >= 3) ? 2 : 0;
+localparam M_LAT_EFF = (M_ASTC_PIPE != 0) ? 2 : M_LAT;
 wire m_clk = (LAT >= 3) ? clk : 1'b0;
+
+	/* Stage 1 (M_ASTC_PIPE=1): 2-stage zero-DSP ASTC block divide aligned with LAT=2 DSP48E1 u_m */
+	reg [16:0] r1_bm_astc;
+	reg [22:0] r1_tj_s1 [0:3];
+	reg [15:0] r1_tj_m_blk4 [0:3];
+	reg        r1_blk_m;
+	wire [15:0] r0_tw_astc = (M_ASTC_PIPE != 0) ? tu_div_s2(r0_tw_s1) : 16'd0;
+	wire [16:0] r0_bm_astc_nxt = r0_tb_bm ? {1'b0, (r0_blk ? r0_tw_astc : r0_tw_4)} : r0_wr_lin;
+	wire [22:0] r0_tj_s1_w [0:3];
+	wire [15:0] r1_tj_m_eff [0:3];
+	genvar gm_p;
+	generate
+		for (gm_p = 0; gm_p < NT; gm_p = gm_p + 1) begin : g_tj_div_p
+			assign r0_tj_s1_w[gm_p]  = (M_ASTC_PIPE != 0) ? tu_div_s1(r0_tj[gm_p], r0_bh) : 23'd0;
+			assign r1_tj_m_eff[gm_p] = (M_ASTC_PIPE != 0) ? (r1_blk_m ? tu_div_s2(r1_tj_s1[gm_p]) : r1_tj_m_blk4[gm_p]) :
+			                           ((LAT >= 1) ? r0_tj_m[gm_p] : tj_m_s0[gm_p]);
+		end
+		for (gm_p = NT; gm_p < 4; gm_p = gm_p + 1) begin : g_tj_div_pz
+			assign r0_tj_s1_w[gm_p]  = 23'd0;
+			assign r1_tj_m_eff[gm_p] = 16'd0;
+		end
+	endgenerate
+	integer km_p;
+	always @(posedge clk or posedge rst_inv) begin
+		if (rst_inv) begin
+			r1_bm_astc <= 17'd0;
+			r1_blk_m   <= 1'b0;
+			for (km_p = 0; km_p < NT; km_p = km_p + 1) begin
+				r1_tj_s1[km_p]     <= 23'd0;
+				r1_tj_m_blk4[km_p] <= 16'd0;
+			end
+		end else if (en) begin
+			r1_bm_astc <= r0_bm_astc_nxt;
+			r1_blk_m   <= r0_blk;
+			for (km_p = 0; km_p < NT; km_p = km_p + 1) begin
+				r1_tj_s1[km_p]     <= r0_tj_s1_w[km_p];
+				r1_tj_m_blk4[km_p] <= r0_tj_m[km_p];
+			end
+		end
+	end
+	wire [16:0] m_bm_in = (M_ASTC_PIPE != 0) ? r1_bm_astc : s1_bm;
+
 	genvar gt1;
 	generate
 	if (ENABLE_3D_CUBE) begin : g_s1a_cube
 		for (gt1 = 0; gt1 < NT; gt1 = gt1 + 1) begin : g_s1a
-		wire [15:0] s1_tj_mw = (LAT >= 1) ? r0_tj_m[gt1] : tj_m_s0[gt1];
+		wire [15:0] s1_tj_mw = r1_tj_m_eff[gt1];
 		wire [2:0]  s1_tf_w  = (LAT >= 1) ? r0_tf[gt1]   : tf_s0[gt1];
 			am_mul #(.AW(32), .BW(3), .LAT(M_LAT)) u_fs (.clk(m_clk), .en(en), .a(s1_stride), .b(s1_tf_w), .p(fs_comb[gt1]));
-			am_mul #(.AW(16), .BW(17), .LAT(M_LAT)) u_m (.clk(m_clk), .en(en), .a(s1_tj_mw),
-				.b(s1_bm), .p(m_comb[gt1]));
+			am_mul #(.AW(16), .BW(17), .LAT(M_LAT_EFF)) u_m (.clk(m_clk), .en(en), .a(s1_tj_mw),
+				.b(m_bm_in), .p(m_comb[gt1]));
 		end
 		for (gt1 = NT; gt1 < 4; gt1 = gt1 + 1) begin : g_s1a_off
 		assign fs_comb[gt1] = 35'd0;
@@ -1177,9 +1238,9 @@ wire m_clk = (LAT >= 3) ? clk : 1'b0;
 	assign fs_comb[1] = 35'd0;
 	assign fs_comb[2] = 35'd0;
 	assign fs_comb[3] = 35'd0;
-	wire [15:0] s1_tj_mrow0 = (LAT >= 1) ? r0_tj_m[0] : tj_m_s0[0];
-		am_mul #(.AW(16), .BW(17), .LAT(M_LAT)) u_m0 (.clk(m_clk), .en(en), .a(s1_tj_mrow0),
-			.b(s1_bm), .p(m_comb[0]));
+	wire [15:0] s1_tj_mrow0 = r1_tj_m_eff[0];
+		am_mul #(.AW(16), .BW(17), .LAT(M_LAT_EFF)) u_m0 (.clk(m_clk), .en(en), .a(s1_tj_mrow0),
+			.b(m_bm_in), .p(m_comb[0]));
 	assign m_comb[1] = 33'd0;
 	assign m_comb[2] = 33'd0;
 	assign m_comb[3] = 33'd0;
@@ -1188,13 +1249,13 @@ wire m_clk = (LAT >= 3) ? clk : 1'b0;
 	assign fs_comb[1] = 35'd0;
 	assign fs_comb[2] = 35'd0;
 	assign fs_comb[3] = 35'd0;
-	wire [15:0] s1_tj_mrow0 = (LAT >= 1) ? r0_tj_m[0] : tj_m_s0[0];
-	wire [15:0] s1_tj_mrow1 = (LAT >= 1) ? r0_tj_m[2] : tj_m_s0[2];
+	wire [15:0] s1_tj_mrow0 = r1_tj_m_eff[0];
+	wire [15:0] s1_tj_mrow1 = r1_tj_m_eff[2];
 	wire [32:0] m_comb_row0, m_comb_row1;
-		am_mul #(.AW(16), .BW(17), .LAT(M_LAT)) u_m0 (.clk(m_clk), .en(en), .a(s1_tj_mrow0),
-			.b(s1_bm), .p(m_comb_row0));
-		am_mul #(.AW(16), .BW(17), .LAT(M_LAT)) u_m1 (.clk(m_clk), .en(en), .a(s1_tj_mrow1),
-			.b(s1_bm), .p(m_comb_row1));
+		am_mul #(.AW(16), .BW(17), .LAT(M_LAT_EFF)) u_m0 (.clk(m_clk), .en(en), .a(s1_tj_mrow0),
+			.b(m_bm_in), .p(m_comb_row0));
+		am_mul #(.AW(16), .BW(17), .LAT(M_LAT_EFF)) u_m1 (.clk(m_clk), .en(en), .a(s1_tj_mrow1),
+			.b(m_bm_in), .p(m_comb_row1));
 	assign m_comb[0] = m_comb_row0;
 	assign m_comb[1] = m_comb_row0;
 	assign m_comb[2] = m_comb_row1;
@@ -1232,23 +1293,27 @@ reg [2:0]  r1_psl, r1b_psl, r1c_psl;
 	reg [15:0] r1_fuv, r1b_fuv, r1c_fuv;
 reg [7:0]  r1_fw, r1b_fw, r1c_fw;
 
+	reg [22:0] r1b_ti_s1 [0:3];
+	wire [22:0] r1_ti_s1_next [0:3];
 	wire [15:0] r1c_ti_off_next [0:3];
 	genvar g_r1c;
 	generate
 	for (g_r1c = 0; g_r1c < NT; g_r1c = g_r1c + 1) begin : g_r1c_ti_off
-		wire [15:0] ti_div_astc = (ENABLE_ASTC != 0) ? tu_div_blk(r1b_ti[g_r1c], r1b_bw) : 16'd0;
+		assign r1_ti_s1_next[g_r1c] = (ENABLE_ASTC != 0) ? tu_div_s1(r1_ti[g_r1c], r1_bw) : 23'd0;
+		wire [15:0] ti_div_astc = (ENABLE_ASTC != 0) ? tu_div_s2(r1b_ti_s1[g_r1c]) : 16'd0;
 		wire [15:0] ti_def_off = {
 			r1b_tb_s0[4 + g_r1c] ? {2'b00, r1b_ti[g_r1c][15:10]} : r1b_ti[g_r1c][15:8],
 			r1b_tb_s0[g_r1c]     ? r1b_ti[g_r1c][9:2]           : r1b_ti[g_r1c][7:0]
-	};
+		};
 		assign r1c_ti_off_next[g_r1c] =
 			(ENABLE_ASTC != 0 && r1b_blk[0]) ? ti_div_astc :
 			(ENABLE_SAMPLER_YCBCR != 0 && !r1b_blk[0] && (r1b_bw == 4'd2)) ? {1'b0, r1b_ti[g_r1c][15:1]} :
 			ti_def_off;
 	end
 	for (g_r1c = NT; g_r1c < 4; g_r1c = g_r1c + 1) begin : g_r1c_ti_off_z
+		assign r1_ti_s1_next[g_r1c] = 23'd0;
 		assign r1c_ti_off_next[g_r1c] = 16'd0;
-		end
+	end
 	endgenerate
 
 	integer ki1;
@@ -1269,6 +1334,7 @@ reg [7:0]  r1_fw, r1b_fw, r1c_fw;
 			r1_fw     <= 8'd0;  r1b_fw    <= 8'd0;  r1c_fw    <= 8'd0;
 			for (ki1 = 0; ki1 < NT; ki1 = ki1 + 1) begin
 				r1_ti[ki1]    <= 16'd0; r1b_ti[ki1]   <= 16'd0; r1c_ti[ki1]   <= 16'd0; r1c_ti_off[ki1] <= 16'd0;
+				r1b_ti_s1[ki1] <= 23'd0;
 				r1_tj[ki1]    <= 16'd0; r1b_tj[ki1]   <= 16'd0; r1c_tj[ki1]   <= 16'd0;
 				r1_part[ki1]  <= 2'd0;  r1b_part[ki1] <= 2'd0;  r1c_part[ki1] <= 2'd0;
 				r1_tb[ki1]    <= 1'b0;  r1b_tb[ki1]   <= 1'b0;  r1c_tb[ki1]   <= 1'b0;
@@ -1290,6 +1356,7 @@ reg [7:0]  r1_fw, r1b_fw, r1c_fw;
 			for (ki1 = 0; ki1 < NT; ki1 = ki1 + 1) begin
 				r1_ti[ki1]    <= (LAT >= 1) ? r0_ti[ki1]   : ti_s0[ki1];
 				r1b_ti[ki1]   <= r1_ti[ki1];
+				r1b_ti_s1[ki1] <= r1_ti_s1_next[ki1];
 				r1c_ti[ki1]   <= r1b_ti[ki1];
 				r1c_ti_off[ki1] <= r1c_ti_off_next[ki1];
 				r1_tj[ki1]    <= (LAT >= 1) ? r0_tj[ki1]   : tj_s0[ki1];

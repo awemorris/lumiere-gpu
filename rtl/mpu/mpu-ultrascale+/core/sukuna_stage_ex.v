@@ -5,7 +5,7 @@
 // Responsibilities:
 //   - Receives dual-lane buses (Lane 0: older, Lane 1: younger)
 //   - Routes to INT-EU and MA-EU based on 1-bit enable bits (int_en_l0/l1, ma_en_l0/l1)
-//   - Instantiates dedicated INT-EU (1/multi-cycle with sk_mul) and MA-EU (2-cycle)
+//   - Instantiates dedicated INT-EU (1/multi-cycle with am_mul) and MA-EU (2-cycle)
 //   - Full Branch condition evaluation (BEQ/BNE/BLT/BGE/BLTU/BGEU) and JAL/JALR
 //   - Branch mispredict & Jump redirection to IF1 and Hazard Unit
 //   - Evaluates CSR and Privileged instructions on Lane 0 (single-issue)
@@ -392,18 +392,15 @@ module sukuna_stage_ex #(
   wire [XLEN-1:0] branch_imm  = l0_imm_i;
   wire [XLEN-1:0] calc_target_pc;
 
-  sk_add #(
-    .WIDTH   (XLEN),
-    .PIPELINE(0),
-    .IMPL    ("CARRY")
+  am_add #(
+    .W      (XLEN),
+    .USE_DSP(0)
   ) u_branch_adder (
-    .clk_i   (clk_i),
-    .rst_ni  (rst_ni),
-    .cin_i   (1'b0),
-    .a_i     (branch_base),
-    .b_i     (branch_imm),
-    .sum_o   (calc_target_pc),
-    .cout_o  ()
+    .a (branch_base),
+    .b (branch_imm),
+    .ci(1'b0),
+    .s (calc_target_pc),
+    .co()
   );
 
   wire redirect_active = l0_redirect_taken && !ex_freeze;

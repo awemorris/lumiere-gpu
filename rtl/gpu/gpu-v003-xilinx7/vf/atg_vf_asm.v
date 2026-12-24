@@ -22,6 +22,7 @@ input wire rst_n,
 input wire st_we,
 input wire [8:0] st_idx,
 input wire [31:0] st_wdata,
+	input wire sess_abort,
 	/* Index stream (atg_vf_index → atg_vf_asm) */
 input wire iv_valid,
 output wire iv_ready,
@@ -49,6 +50,7 @@ input wire prim_ready,
 output wire [25:0] prim_vtx,	/* [25:24] kind: 0 point, 1 line, 2 triangle */
 output wire [2:0] prim_free,
 output wire prim_last,
+	output wire [31:0] prim_id,
 output wire busy
 );
 	`include "ghci_regs.vh"
@@ -142,7 +144,7 @@ reg [31:0] in_vidx, in_inst;
 reg in_rst, in_last;
 reg in_inst_ne;
 
-assign iv_ready = !sk1_v;
+	assign iv_ready = !sk1_v && !sess_abort;
 
 wire sk_pop = sk0_v && !in_v;
 wire ce_sk0 = (!sk0_v && iv_valid) || (sk_pop && (sk1_v || iv_valid));
@@ -248,9 +250,12 @@ reg [14:0] p_l_1;
 
 reg [14:0] p_l_2;
 reg [2:0] p_fa, p_fl;
+	reg p_rst_pid;
+	reg new_inst_pend;
+	reg [31:0] prim_id_cnt;
 reg [8:0] f_mem_lo [0:31];
-reg [12:0] f_mem_hi [0:31];
-reg [21:0] f_head_q;
+	reg [13:0] f_mem_hi [0:31];
+	reg [22:0] f_head_q;
 
 reg g_emit_r;
 
@@ -381,18 +386,25 @@ wire g_emit_put = (s_topo_2 == T_LINES) ? (cnt_0 == 2'd0) :
 		(s_topo_2 == T_STRIP || s_topo_2 == T_FAN) ? (cnt_0 != 2'd0) :
 		1'b1;
 
-assign vl_req = st_is_alloc;
-assign busy = !st_is_idle || sk0_v || sk1_v || in_v;
-assign prim_valid = h_v && st_is_prims_1 && (f_n != 6'd0 || fin);
+	assign vl_req = st_is_alloc && !sess_abort;
+	assign busy = !st_is_idle || sk0_v || sk1_v || in_v || vb_valid;
+	assign prim_valid = h_v && st_is_prims_1 && (f_n != 6'd0 || fin) && !sess_abort;
 	/* The kind from TOPOLOGY (its SET_REG waits while the VF is busy). */
 wire [1:0] p_kind = s_topo_3 == T_LINES || s_topo_3 == T_LSTRIP ? 2'd1 :
 		s_topo_3 == T_TRIS || s_topo_3 == T_STRIP || s_topo_3 == T_FAN ? 2'd2 : 2'd0;
 assign prim_vtx = {p_kind, h_vtx};
 assign prim_free = h_free;
 assign prim_last = fin && f_n == 6'd0;
+	assign prim_id = prim_id_cnt;
 assign h_take = prim_valid && prim_ready;
 wire [17:0] f_top_ram = {f_head_q[21] ? (f_head_q[17:15] | f_head_q[20:18]) : f_head_q[17:15], f_head_q[14:0]};
 wire [17:0] f_top = f_top_ram;
+	wire f_top_rst_pid = f_head_q[22];
+
+	wire [31:0] prim_id_next;
+	wire pid_co_unused;
+	am_add #(.W(32)) u_pid_inc (.a(prim_id_cnt), .b(32'd0), .ci(1'b1),
+		.s(prim_id_next), .co(pid_co_unused));
 
 	/* Push the open primitive: superseded (fa) or final (fa | fl). */
 	wire send_push_cond = in_rst || inst_chg || (!early && g_emit_w);
@@ -413,7 +425,7 @@ wire fhd_ld_lo, fhd_ld_hi, fhd_ld_rp;
 	assign fhd_ld_lo = fhd_ld;
 	assign fhd_ld_hi = fhd_ld;
 	assign fhd_ld_rp = fhd_ld;
-wire [21:0] f_mem_rdata = {f_mem_hi[f_rp_1], f_mem_lo[f_rp_0]};
+	wire [22:0] f_mem_rdata = {f_mem_hi[f_rp_1], f_mem_lo[f_rp_0]};
 wire [4:0] f_wp_next;
 wire [4:0] f_rp_next;
 wire [5:0] f_n_inc;
@@ -528,7 +540,7 @@ wire [2:0] ce_pl_b;
 	endgenerate
 
 wire p_final_fast = st_is_close || in_rst || inst_chg;
-wire [21:0] f_wdata_ord = {p_final_fast, p_fl, p_fa, p_l_2};
+	wire [22:0] f_wdata_ord = {p_rst_pid, p_final_fast, p_fl, p_fa, p_l_2};
 	wire f_mem_we_lo = p_v && !f_n[5] && (st_is_send || st_is_close);
 	wire f_mem_we_hi = p_v && !f_n[5] && (st_is_send || st_is_close);
 wire [23:0] h_vtx_next = {pt2, pt1, pt0};
@@ -537,7 +549,7 @@ wire [23:0] h_vtx_next = {pt2, pt1, pt0};
 		if (f_mem_we_lo)
 			f_mem_lo[f_wp_0] <= f_wdata_ord[8:0];
 		if (f_mem_we_hi)
-			f_mem_hi[f_wp_1] <= f_wdata_ord[21:9];
+			f_mem_hi[f_wp_1] <= f_wdata_ord[22:9];
 	end
 
 	always @(posedge clk or posedge rst_sync) begin
@@ -578,7 +590,7 @@ wire [23:0] h_vtx_next = {pt2, pt1, pt0};
 			cnt_2 <= 2'd0;
 			g_emit_r <= 1'b1;
 			par <= 1'b0;
-			f_head_q <= 22'd0;
+			f_head_q <= 23'd0;
 			fin <= 1'b0;
 			a_idx <= 32'd0;
 			a_inst <= 32'd0;
@@ -605,6 +617,9 @@ wire [23:0] h_vtx_next = {pt2, pt1, pt0};
 			p_l_2 <= 15'd0;
 			p_fa <= 3'd0;
 			p_fl <= 3'd0;
+			p_rst_pid <= 1'b1;
+			new_inst_pend <= 1'b1;
+			prim_id_cnt <= 32'd0;
 			h_v <= 1'b0;
 			h_vtx <= 24'd0;
 			h_free <= 3'd0;
@@ -710,6 +725,15 @@ wire [23:0] h_vtx_next = {pt2, pt1, pt0};
 			if (ce_p_emit) begin
 				p_fa <= g_fa_w;
 				p_fl <= g_fl_w;
+				p_rst_pid <= new_inst_pend || in_inst_ne;
+		end
+			if (st_is_idle) begin
+				new_inst_pend <= 1'b1;
+			end else if (s_put_ctrl) begin
+				if (ce_p_emit)
+					new_inst_pend <= 1'b0;
+				else if (in_inst_ne)
+					new_inst_pend <= 1'b1;
 			end
 
 			if (ce_a_lane)       a_lane        <= st_is_close ? 5'd0 : (g_wa_w ? L : b_lane);
@@ -831,7 +855,7 @@ wire [23:0] h_vtx_next = {pt2, pt1, pt0};
 				st_is_go   <= 1'b1;
 			end
 			if (fhd_ld_lo) f_head_q[10:0]  <= f_mem_rdata[10:0];
-			if (fhd_ld_hi) f_head_q[21:11] <= f_mem_rdata[21:11];
+			if (fhd_ld_hi) f_head_q[22:11] <= f_mem_rdata[22:11];
 			if (fhd_ld_rp) begin
 				f_rp_0 <= f_rp_next;
 				f_rp_1 <= f_rp_next;
@@ -847,6 +871,7 @@ wire [23:0] h_vtx_next = {pt2, pt1, pt0};
 				if (f_n != 6'd0 && (!h_v || h_take)) begin
 					h_v <= 1'b1;
 					h_free <= f_top[17:15];
+					prim_id_cnt <= f_top_rst_pid ? 32'd0 : prim_id_next;
 				end else if (h_take) begin
 					h_v <= 1'b0;
 				end
@@ -862,10 +887,49 @@ wire [23:0] h_vtx_next = {pt2, pt1, pt0};
 					end
 				end
 			end
+
+			if (sess_abort) begin
+				vl_go         <= 1'b0;
+				sk0_v         <= 1'b0;
+				sk1_v         <= 1'b0;
+				in_v          <= 1'b0;
+						st_is_idle    <= 1'b1;
+						st_is_next    <= 1'b0;
+				st_is_alloc   <= 1'b0;
+				st_is_send    <= 1'b0;
+				st_is_close   <= 1'b0;
+				st_is_wait    <= 1'b0;
+				st_is_go      <= 1'b0;
+						st_is_prims   <= 1'b0;
+			st_is_prims_1 <= 1'b0;
+				vb_valid      <= 1'b0;
+				cnt_0         <= 2'd0;
+				cnt_1         <= 2'd0;
+				cnt_2         <= 2'd0;
+				g_emit_r      <= emit_of(s_topo_2, 2'd0);
+				par           <= 1'b0;
+				fin           <= 1'b0;
+				u_add_v       <= 1'b0;
+				carry         <= 2'd0;
+				carry_z       <= 1'b1;
+				sg_v          <= 1'b0;
+				p_v           <= 1'b0;
+				p_rst_pid     <= 1'b1;
+				new_inst_pend <= 1'b1;
+				prim_id_cnt   <= 32'd0;
+				h_v           <= 1'b0;
+				f_wp_0        <= 5'd0;
+				f_wp_1        <= 5'd0;
+				f_wp_c        <= 5'd0;
+				f_rp_0        <= 5'd0;
+				f_rp_1        <= 5'd0;
+				f_rp_c        <= 5'd0;
+				f_n           <= 6'd0;
+			end
 		end
 	end
 
-wire unused_ok = &{1'b0, lane[5], vo_co_unused,
+	wire unused_ok = &{1'b0, lane[5], vo_co_unused, pid_co_unused,
 		fni_co_unused, fnd_bo_unused, ln_co_unused, cy_bo_unused,
 		p0_co_unused, p1_co_unused, p2_co_unused};
 endmodule

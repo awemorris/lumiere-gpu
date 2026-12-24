@@ -121,25 +121,37 @@ module atg_mc_atom #(
 	wire rst_rsp0  = rst_s1_q[9];
 	wire rst_old0  = rst_s1_q[10];
 	wire rst_old1  = rst_s1_q[11];
+	wire rst_abort = rst_s1_q[12];
 
-	reg rst_rel_q;
+	(* keep = "true", equivalent_register_removal = "no" *)
+	reg [2:0] rst_rel_q;
 	always @(posedge clk or negedge rst_fsm) begin
 		if (!rst_fsm)
-			rst_rel_q <= 1'b0;
+			rst_rel_q <= 3'd0;
 		else
-			rst_rel_q <= 1'b1;
+			rst_rel_q <= 3'b111;
 	end
 
 	reg [2:0] st;
 	(* keep = "true", equivalent_register_removal = "no" *)
-	reg abort_r, abort_r_id0, abort_r_id1, abort_r_c1, abort_r_c2, abort_r_wr, abort_r_rsp;
-	wire abort_eff     = sess_abort || abort_r;
-	wire abort_eff_id0 = sess_abort || abort_r_id0;
-	wire abort_eff_id1 = sess_abort || abort_r_id1;
-	wire abort_eff_c1  = sess_abort || abort_r_c1;
-	wire abort_eff_c2  = sess_abort || abort_r_c2;
-	wire abort_eff_wr  = sess_abort || abort_r_wr;
-	wire abort_eff_rsp = sess_abort || abort_r_rsp;
+	reg abort_r, abort_r_id0a, abort_r_id0b, abort_r_id1a, abort_r_id1b;
+	(* keep = "true", equivalent_register_removal = "no" *)
+	reg abort_r_c1, abort_r_c2a, abort_r_c2b, abort_r_wra, abort_r_wrb, abort_r_rsp;
+	(* keep = "true" *) wire sa_n0 = ~sess_abort;
+	(* keep = "true" *) wire sa_n1 = ~sess_abort;
+	(* keep = "true" *) wire sa_0  = ~sa_n0;
+	(* keep = "true" *) wire sa_1  = ~sa_n1;
+	wire abort_eff      = sa_0 || abort_r;
+	wire abort_eff_id0a = sa_0 || abort_r_id0a;
+	wire abort_eff_id0b = sa_0 || abort_r_id0b;
+	wire abort_eff_id1a = sa_0 || abort_r_id1a;
+	wire abort_eff_id1b = sa_0 || abort_r_id1b;
+	wire abort_eff_c1   = sa_1 || abort_r_c1;
+	wire abort_eff_c2a  = sa_1 || abort_r_c2a;
+	wire abort_eff_c2b  = sa_1 || abort_r_c2b;
+	wire abort_eff_wra  = sa_1 || abort_r_wra;
+	wire abort_eff_wrb  = sa_1 || abort_r_wrb;
+	wire abort_eff_rsp  = sa_1 || abort_r_rsp;
 	(* keep = "true", equivalent_register_removal = "no" *)
 	reg [21:0] st_idle_g;
 	(* keep = "true", equivalent_register_removal = "no" *)
@@ -157,7 +169,9 @@ module atg_mc_atom #(
 	(* keep = "true", equivalent_register_removal = "no" *)
 	reg [3:0] rreq_clr_r;
 	(* keep = "true", equivalent_register_removal = "no" *)
-	reg [2:0] st_calc_en_r, st_calc2_en_r;
+	reg [3:0] st_calc_en_r;
+	(* keep = "true", equivalent_register_removal = "no" *)
+	reg [2:0] st_calc2_en_r;
 	(* keep = "true", equivalent_register_removal = "no" *)
 	reg out_busy_r, out_req_valid_r, out_req_write_r;
 
@@ -193,7 +207,7 @@ module atg_mc_atom #(
 	 * the lowest valid index above rr, else the lowest valid index.
 	 * Replicated across 16 groups so rr, pick, and take stay <= 16 fanout.
 	 */
-	wire any = (|at_valid) && !sess_abort;
+	wire any = (|at_valid) && !sa_0;
 	wire [15:0] take_g;
 	wire [16*AW-1:0] pick_g;
 	genvar gp;
@@ -247,9 +261,9 @@ module atg_mc_atom #(
 	wire [AW-1:0] pg10 = pick_g[10*AW +: AW];
 	wire [AW-1:0] pg11 = pick_g[11*AW +: AW];
 	wire [AW-1:0] pg12 = pick_g[12*AW +: AW];
-	wire take_clr_idle = st_idle_g[19] && any && rst_rel_q;
-	wire take_commit   = st_idle_g[0] && any && rst_rel_q;
-	wire take_rk       = st_idle_g[18] && any && rst_rel_q;
+	wire take_clr_idle = st_idle_g[19] && any && rst_rel_q[1];
+	wire take_commit   = st_idle_g[0] && any && rst_rel_q[2];
+	wire take_rk       = st_idle_g[18] && any && rst_rel_q[2];
 	localparam integer ATOM_AW = ADDR_W - 2;
 	reg [ATOM_AW-1:0] pick_addr_rline_hi, pick_addr_rline_lo;
 	reg [WW-1:0] pick_rwi;
@@ -307,25 +321,35 @@ module atg_mc_atom #(
 	genvar g;
 	generate
 		for (g = 0; g < NATOM; g = g + 1) begin : g_ready
-			assign at_ready[g] = rst_rel_q && take_g[10] && (pg10 == g[AW-1:0]);
+			assign at_ready[g] = rst_rel_q[2] && take_g[10] && (pg10 == g[AW-1:0]);
 		end
 	endgenerate
 
-	/* The old word in the read's line, extracted per-bit via replicated rwi_sl. */
+	/* The old word in the read's line, extracted per-bit via replicated rwi_sl (balanced mux tree <= 8 cmos3). */
 	wire [31:0] rword;
-	genvar gb_w;
+	genvar gb_w, gwi;
 	generate
 		for (gb_w = 0; gb_w < 32; gb_w = gb_w + 1) begin : g_rword
 			wire [WW-1:0] rwi_b = rwi_sl[gb_w*WW +: WW];
-			reg rw_bit;
-			integer wi;
-			always @(*) begin
-				rw_bit = 1'b0;
-				for (wi = 0; wi < WPL; wi = wi + 1)
-					if (rwi_b == wi[WW-1:0])
-						rw_bit = rsp_rdata[wi*32 + gb_w];
+			wire [WPL-1:0] w_bits;
+			for (gwi = 0; gwi < WPL; gwi = gwi + 1) begin : g_wbit
+				assign w_bits[gwi] = rsp_rdata[gwi*32 + gb_w];
 			end
-			assign rword[gb_w] = rw_bit;
+			if (WPL == 16) begin : g_mux16
+				wire [3:0] m4;
+				assign m4[0] = rwi_b[1] ? (rwi_b[0] ? w_bits[3]  : w_bits[2])  : (rwi_b[0] ? w_bits[1]  : w_bits[0]);
+				assign m4[1] = rwi_b[1] ? (rwi_b[0] ? w_bits[7]  : w_bits[6])  : (rwi_b[0] ? w_bits[5]  : w_bits[4]);
+				assign m4[2] = rwi_b[1] ? (rwi_b[0] ? w_bits[11] : w_bits[10]) : (rwi_b[0] ? w_bits[9]  : w_bits[8]);
+				assign m4[3] = rwi_b[1] ? (rwi_b[0] ? w_bits[15] : w_bits[14]) : (rwi_b[0] ? w_bits[13] : w_bits[12]);
+				assign rword[gb_w] = rwi_b[3] ? (rwi_b[2] ? m4[3] : m4[2]) : (rwi_b[2] ? m4[1] : m4[0]);
+			end else if (WPL == 8) begin : g_mux8
+				wire [1:0] m4;
+				assign m4[0] = rwi_b[1] ? (rwi_b[0] ? w_bits[3] : w_bits[2]) : (rwi_b[0] ? w_bits[1] : w_bits[0]);
+				assign m4[1] = rwi_b[1] ? (rwi_b[0] ? w_bits[7] : w_bits[6]) : (rwi_b[0] ? w_bits[5] : w_bits[4]);
+				assign rword[gb_w] = rwi_b[2] ? m4[1] : m4[0];
+			end else begin : g_mux_gen
+				assign rword[gb_w] = w_bits[rwi_b];
+			end
 		end
 	endgenerate
 
@@ -423,22 +447,48 @@ module atg_mc_atom #(
 	wire abort_clr_fsm = (st == RWAIT && rsp_valid && !rsp_write && abort_eff) ||
 	                     ((st == CALC || st == CALC2) && abort_eff) ||
 	                     (st_wwait_g[0] && rsp_valid && rsp_write);
-	wire abort_set_fsm = sess_abort && !st_idle_g[0];
+	wire abort_set_fsm = sa_0 && !st_idle_g[0];
 	wire next_abort_w  = abort_clr_fsm ? 1'b0 : (abort_set_fsm ? 1'b1 : abort_r);
+
+	always @(posedge clk or negedge rst_abort) begin
+		if (!rst_abort) begin
+			abort_r      <= 1'b0;
+			abort_r_id0a <= 1'b0;
+			abort_r_id0b <= 1'b0;
+			abort_r_id1a <= 1'b0;
+			abort_r_id1b <= 1'b0;
+			abort_r_c1   <= 1'b0;
+			abort_r_c2a  <= 1'b0;
+			abort_r_c2b  <= 1'b0;
+			abort_r_wra  <= 1'b0;
+			abort_r_wrb  <= 1'b0;
+			abort_r_rsp  <= 1'b0;
+		end else begin
+			abort_r      <= next_abort_w;
+			abort_r_id0a <= next_abort_w;
+			abort_r_id0b <= next_abort_w;
+			abort_r_id1a <= next_abort_w;
+			abort_r_id1b <= next_abort_w;
+			abort_r_c1   <= next_abort_w;
+			abort_r_c2a  <= next_abort_w;
+			abort_r_c2b  <= next_abort_w;
+			abort_r_wra  <= next_abort_w;
+			abort_r_wrb  <= next_abort_w;
+			abort_r_rsp  <= next_abort_w;
+		end
+	end
 
 	reg [1:0] rstage;
 	integer ir;
 	always @(posedge clk or negedge rst_fsm) begin
 		if (!rst_fsm) begin
 			st <= IDLE;
-			abort_r <= 1'b0;
 			st_wreq_fsm_r <= 1'b0;
 			out_busy_r <= 1'b0;
 			out_req_valid_r <= 1'b0;
 			out_req_write_r <= 1'b0;
 			at_error <= 1'b0;
 		end else begin
-			abort_r <= next_abort_w;
 			if (take_commit) begin
 				st <= RREQ;
 				out_busy_r <= 1'b1;
@@ -494,7 +544,6 @@ module atg_mc_atom #(
 				out_busy_r <= 1'b0;
 				out_req_valid_r <= 1'b0;
 				out_req_write_r <= 1'b0;
-				abort_r <= 1'b0;
 			end
 			endcase
 			if (st_wwait_g[0] && rsp_valid && rsp_write) begin
@@ -513,30 +562,38 @@ module atg_mc_atom #(
 	always @(posedge clk or negedge rst_idle0) begin
 		if (!rst_idle0) begin
 			st_idle_g[9:0] <= 10'h3FF;
-			abort_r_id0    <= 1'b0;
 		end else begin
-			abort_r_id0 <= next_abort_w;
-			if (take_clr_idle)
-				st_idle_g[9:0] <= 10'd0;
-			else if ((st_rwait_g[13] && rsp_valid && !rsp_write && (rsp_error || abort_eff_id0)) ||
-			         (abort_eff_id0 && (st == CALC || st == CALC2)) ||
+			if (st_idle_g[0] && any && rst_rel_q[0])
+				st_idle_g[4:0] <= 5'd0;
+			else if ((st_rwait_g[13] && rsp_valid && !rsp_write && (rsp_error || abort_eff_id0a)) ||
+			         (abort_eff_id0a && (st_calc_en_r[0] || st_calc2_en_r[0])) ||
 			         (st_wwait_g[4] && rsp_valid && rsp_write))
-				st_idle_g[9:0] <= 10'h3FF;
+				st_idle_g[4:0] <= 5'h1F;
+			if (st_idle_g[5] && any && rst_rel_q[0])
+				st_idle_g[9:5] <= 5'd0;
+			else if ((st_rwait_g[13] && rsp_valid && !rsp_write && (rsp_error || abort_eff_id0b)) ||
+			         (abort_eff_id0b && (st_calc_en_r[0] || st_calc2_en_r[0])) ||
+			         (st_wwait_g[4] && rsp_valid && rsp_write))
+				st_idle_g[9:5] <= 5'h1F;
 		end
 	end
 
 	always @(posedge clk or negedge rst_idle1) begin
 		if (!rst_idle1) begin
 			st_idle_g[21:10] <= 12'hFFF;
-			abort_r_id1      <= 1'b0;
 		end else begin
-			abort_r_id1 <= next_abort_w;
-			if (take_clr_idle)
-				st_idle_g[21:10] <= 12'd0;
-			else if ((st_rwait_g[13] && rsp_valid && !rsp_write && (rsp_error || abort_eff_id1)) ||
-			         (abort_eff_id1 && (st == CALC || st == CALC2)) ||
+			if (st_idle_g[18] && any && rst_rel_q[1])
+				st_idle_g[15:10] <= 6'd0;
+			else if ((st_rwait_g[14] && rsp_valid && !rsp_write && (rsp_error || abort_eff_id1a)) ||
+			         (abort_eff_id1a && (st_calc_en_r[1] || st_calc2_en_r[1])) ||
 			         (st_wwait_g[5] && rsp_valid && rsp_write))
-				st_idle_g[21:10] <= 12'hFFF;
+				st_idle_g[15:10] <= 6'h3F;
+			if (take_clr_idle)
+				st_idle_g[21:16] <= 6'd0;
+			else if ((st_rwait_g[14] && rsp_valid && !rsp_write && (rsp_error || abort_eff_id1b)) ||
+			         (abort_eff_id1b && (st_calc_en_r[1] || st_calc2_en_r[1])) ||
+			         (st_wwait_g[5] && rsp_valid && rsp_write))
+				st_idle_g[21:16] <= 6'h3F;
 		end
 	end
 
@@ -559,18 +616,16 @@ module atg_mc_atom #(
 	always @(posedge clk or negedge rst_c1) begin
 		if (!rst_c1) begin
 			st_calc_g    <= 2'd0;
-			st_calc_en_r <= 3'd0;
-			abort_r_c1   <= 1'b0;
+			st_calc_en_r <= 4'd0;
 		end else begin
-			abort_r_c1 <= next_abort_w;
 			if (st_rwait_g[12] && rsp_valid && !rsp_write && !rsp_error && !abort_eff_c1)
-				st_calc_en_r <= 3'b111;
+				st_calc_en_r <= 4'hF;
 			else
-				st_calc_en_r <= 3'd0;
+				st_calc_en_r <= 4'd0;
 
 			if (st_rwait_g[8])
 				st_calc_g <= 2'b11;
-			else if (st_calc_en_r[0] || st_idle_g[1])
+			else if (st_calc_en_r[0] || st_idle_g[18])
 				st_calc_g <= 2'd0;
 		end
 	end
@@ -579,47 +634,53 @@ module atg_mc_atom #(
 		if (!rst_c2) begin
 			st_calc2_g    <= 12'd0;
 			st_calc2_en_r <= 3'd0;
-			abort_r_c2    <= 1'b0;
 		end else begin
-			abort_r_c2 <= next_abort_w;
 			if (st_calc_en_r[0]) begin
-				st_calc2_g[5:0] <= abort_eff_c2 ? 6'd0 : 6'h3F;
-				st_calc2_en_r[0] <= !abort_eff_c2;
+				st_calc2_g[5:0] <= abort_eff_c2a ? 6'd0 : 6'h3F;
+				st_calc2_en_r[0] <= !abort_eff_c2a;
 			end else begin
 				if (st_calc2_en_r[0]) st_calc2_g[5:0] <= 6'd0;
 				st_calc2_en_r[0] <= 1'b0;
 			end
 			if (st_calc_en_r[1]) begin
-				st_calc2_g[11:6] <= abort_eff_c2 ? 6'd0 : 6'h3F;
-				st_calc2_en_r[1] <= !abort_eff_c2;
+				st_calc2_g[11:6] <= abort_eff_c2b ? 6'd0 : 6'h3F;
+				st_calc2_en_r[1] <= !abort_eff_c2b;
 			end else begin
 				if (st_calc2_en_r[1]) st_calc2_g[11:6] <= 6'd0;
 				st_calc2_en_r[1] <= 1'b0;
 			end
-			st_calc2_en_r[2] <= st_calc_en_r[2] && !abort_eff_c2;
+			st_calc2_en_r[2] <= st_calc_en_r[2] && !abort_eff_c2b;
 		end
 	end
 
 	always @(posedge clk or negedge rst_be) begin
 		if (!rst_be)
 			st_calc_be_g <= {N_BE_SL{1'b0}};
-		else if (st_rwait_g[9])
-			st_calc_be_g <= {N_BE_SL{1'b1}};
-		else if (st_calc_en_r[2] || st_idle_g[1])
-			st_calc_be_g <= {N_BE_SL{1'b0}};
+		else begin
+			if (st_rwait_g[9])
+				st_calc_be_g[N_BE_SL/2-1:0] <= {(N_BE_SL/2){1'b1}};
+			else if (st_calc_en_r[3] || st_idle_g[16])
+				st_calc_be_g[N_BE_SL/2-1:0] <= {(N_BE_SL/2){1'b0}};
+			if (st_rwait_g[10])
+				st_calc_be_g[N_BE_SL-1:N_BE_SL/2] <= {(N_BE_SL - N_BE_SL/2){1'b1}};
+			else if (st_calc_en_r[1] || st_idle_g[17])
+				st_calc_be_g[N_BE_SL-1:N_BE_SL/2] <= {(N_BE_SL - N_BE_SL/2){1'b0}};
+		end
 	end
 
 	always @(posedge clk or negedge rst_wr) begin
 		if (!rst_wr) begin
 			st_wreq_g  <= {N_BE_SL{1'b0}};
 			rreq_clr_r <= 4'd0;
-			abort_r_wr <= 1'b0;
 		end else begin
-			abort_r_wr <= next_abort_w;
+			if (st_calc2_en_r[1])
+				st_wreq_g[N_BE_SL/2-1:0] <= abort_eff_wra ? {(N_BE_SL/2){1'b0}} : {(N_BE_SL/2){1'b1}};
+			else if (st_wwait_g[2])
+				st_wreq_g[N_BE_SL/2-1:0] <= {(N_BE_SL/2){1'b0}};
 			if (st_calc2_en_r[2])
-				st_wreq_g <= abort_eff_wr ? {N_BE_SL{1'b0}} : {N_BE_SL{1'b1}};
+				st_wreq_g[N_BE_SL-1:N_BE_SL/2] <= abort_eff_wrb ? {(N_BE_SL - N_BE_SL/2){1'b0}} : {(N_BE_SL - N_BE_SL/2){1'b1}};
 			else if (st_wwait_g[3])
-				st_wreq_g <= {N_BE_SL{1'b0}};
+				st_wreq_g[N_BE_SL-1:N_BE_SL/2] <= {(N_BE_SL - N_BE_SL/2){1'b0}};
 
 			if (st_idle_g[19] && any)
 				rreq_clr_r <= 4'hF;
@@ -660,10 +721,7 @@ module atg_mc_atom #(
 	end
 
 	always @(posedge clk) begin
-		/* Unconditional 2-level rwi and rr replication (fanout <= 8 per FF) */
-		rwi_g[WW +: WW]   <= rwi_g[0 +: WW];
-		rwi_g[2*WW +: WW] <= rwi_be_copy;
-		rwi_g[3*WW +: WW] <= rwi_be_copy;
+		/* Unconditional 1-level rwi and 2-level rr replication (fanout <= 8 per FF) */
 		for (ir = 0; ir < 32; ir = ir + 1)
 			rwi_sl[ir*WW +: WW] <= rwi_g[(ir / 8)*WW +: WW];
 		rr_m <= {2{rr}};
@@ -673,13 +731,17 @@ module atg_mc_atom #(
 		if (take_commit)
 			rr <= pg0;
 
-		/* Sliced IDLE capture (<= 8 FFs per st_idle_g bit -> FO <= 16) */
-		if (st_idle_g[0]) begin
+		/* Sliced IDLE capture (<= 12 FFs per st_idle_g bit -> FO <= 16) */
+		if (st_idle_g[18]) begin
 			rop_q[15:8] <= {2{pick_op_q}};
 		end
 		if (st_idle_g[1]) begin
-			rwi_g[WW-1:0] <= badr_rwi[WW-1:0];
-			rwi_be_copy   <= badr_rwi[WW-1:0];
+			rwi_g[0*WW +: WW] <= badr_rwi[WW-1:0];
+			rwi_g[1*WW +: WW] <= badr_rwi[WW-1:0];
+		end
+		if (st_idle_g[16]) begin
+			rwi_g[2*WW +: WW] <= badr_rwi[WW-1:0];
+			rwi_g[3*WW +: WW] <= badr_rwi[WW-1:0];
 		end
 		if (st_idle_g[2])
 			rline[LA_W-1:LA_W-7] <= badr_ext_hi[ADDR_W-1:LINE_SHIFT+LA_W-7];
@@ -713,12 +775,14 @@ module atg_mc_atom #(
 			rb[23:16] <= pick_b_hi[23:16];
 		if (st_idle_g[15])
 			rb[31:24] <= pick_b_hi[31:24];
-		if (st_idle_g[16]) begin
+		if (st_idle_g[19]) begin
 			rstage <= pick_stage;
 			rop <= pick_op;
 		end
-		if (st_idle_g[17])
-			rop_q[7:0] <= {2{pick_op_q}};
+		if (st_idle_g[17]) begin
+			rop_q[7:0]  <= {2{pick_op_q}};
+			rwi_be_copy <= badr_rwi[WW-1:0];
+		end
 		if (take_rk)
 			rk <= pg12;
 
@@ -763,9 +827,7 @@ module atg_mc_atom #(
 	always @(posedge clk or negedge rst_rsp0) begin
 		if (!rst_rsp0) begin
 			at_rsp_valid <= {NATOM{1'b0}};
-			abort_r_rsp  <= 1'b0;
 		end else begin
-			abort_r_rsp  <= next_abort_w;
 			at_rsp_valid <= {NATOM{1'b0}};
 			for (ir = 0; ir < NATOM; ir = ir + 1) begin
 				if (ir < 8) begin

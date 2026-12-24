@@ -595,66 +595,92 @@ module atg_cp_caps #(
 		((HAS_TU != 0) && (NSU != 0) && (HAS_TEX_3D_CUBE != 0)) ? 16'd2048 : 16'd0  /* [15:0] MAX_TEX_DEPTH_3D */
 	};
 
-	/* Unified parameter-constant ROM for all dwords (0..CAP_DWORDS-1, zero elsewhere). */
-	reg [31:0] caps_rom [0:1023];
-	integer ci;
-	reg [31:0] ci_fmt_lo;
-	initial begin
-		for (ci = 0; ci < 1024; ci = ci + 1)
-			caps_rom[ci] = 32'd0;
-		caps_rom[0]  = 32'h50414347;	/* BLOCK_ID ("GCAP") */
-		caps_rom[1]  = {CAP_DWORDS[15:0], (GHCI_MINOR != 0) ? 16'd2 : 16'd1};
-		caps_rom[2]  = calc_device_caps;
-		caps_rom[3]  = calc_ext_cap_feature;
-		caps_rom[4]  = calc_ext_cap_fmt0;
-		caps_rom[5]  = {(GHCI_MINOR != 0) ? 8'd16 : 8'd0, NREGS[7:0], RESIDENT_WARPS[15:0]};
-		caps_rom[6]  = NATIVE_ISA_ID;
-		caps_rom[7]  = GCLK_HZ;
-		caps_rom[8]  = {16'd0, VENDOR_ID[15:0]};
-		caps_rom[9]  = {16'd0, DEVICE_ID[15:0]};
-		caps_rom[10] = {SUBSYSTEM_DEVICE[15:0], SUBSYSTEM_VENDOR[15:0]};
-		caps_rom[11] = DEVICE_VERSION;
-		caps_rom[12] = calc_mem_cache_cfg;
-		caps_rom[13] = calc_prot_caps;
-		caps_rom[14] = {16'd0, EFF_MAX_SESSIONS};
-		caps_rom[15] = {FMT2_FIRST_REG[15:0], 8'd0, MAX_VP_M1, MRT_COUNT[3:0]};
-		caps_rom[16] = 32'd32;	/* FMT_FIRST */
-		caps_rom[17] = FMT_COUNT;	/* FMT_COUNT */
-		caps_rom[18] = calc_ext_cap_feature2;	/* EXT_CAP_FEATURE2 */
-		caps_rom[19] = calc_shader_stages;
-		caps_rom[20] = 32'd0;	/* STAGE_LIMITS (GS/Tess unsupported) */
-		caps_rom[21] = (HAS_DISP != 0 && EFF_ARB_PCLK) ? DC_PCLK_MIN_KHZ : 32'd0;	/* DISP_PCLK_MIN_KHZ */
-		caps_rom[22] = (HAS_DISP != 0 && EFF_ARB_PCLK) ? DC_PCLK_MAX_KHZ : 32'd0;	/* DISP_PCLK_MAX_KHZ */
-		caps_rom[23] = calc_disp_pclk_info;
-		caps_rom[24] = calc_disp_limits_h;
-		caps_rom[25] = calc_disp_limits_v;
-		caps_rom[26] = calc_desc_limits;
-		caps_rom[27] = calc_tex_limits;
-		caps_rom[28] = calc_disp_min_h_blank;
-		caps_rom[29] = calc_disp_min_v_blank;
-		caps_rom[30] = calc_timestamp_hz;
-		caps_rom[31] = calc_tex_limits_3d;
-		for (ci = 0; ci < 256; ci = ci + 1) begin
-			if (ci < FMT_COUNT) begin
-				ci_fmt_lo = calc_fmt_word(ci[7:0]);
-				caps_rom[32 + ci] = ci_fmt_lo;
-				if (GHCI_MINOR != 0) begin
-					caps_rom[FMT2_FIRST_REG + 2 * ci]     = ci_fmt_lo;
-					caps_rom[FMT2_FIRST_REG + 2 * ci + 1] = atg_fmt_feat2_hi_v3(
-						ci[7:0],
-						ci_fmt_lo,
-						(HAS_BLT != 0),
-						((HAS_TU != 0) && (ENABLE_SAMPLER_MINMAX != 0)),
-						HAS_YCBCR_EFF
-					);
-				end
-			end
-		end
+	/* Direct parameter-constant combinational capability lookup (0..CAP_DWORDS-1, zero elsewhere).
+	 * Replaces an unsynthesizable 1024x32 initial ROM with a single shared format decoder
+	 * (zero UnmapMem, pure ASIC combinational, 0 bare arithmetic). */
+	localparam integer FMT1_END_I = 32 + FMT_COUNT;
+	localparam [9:0] FMT1_END_10  = FMT1_END_I[9:0];
+	localparam [9:0] FMT2_FIRST_10 = FMT2_FIRST_REG[9:0];
+	localparam [9:0] CAP_DWORDS_10 = CAP_DWORDS[9:0];
+
+	reg [31:0] hdr_word;
+	always @(*) begin
+		case (r_idx[4:0])
+		5'd0:  hdr_word = 32'h50414347;	/* BLOCK_ID ("GCAP") */
+		5'd1:  hdr_word = {CAP_DWORDS[15:0], (GHCI_MINOR != 0) ? 16'd2 : 16'd1};
+		5'd2:  hdr_word = calc_device_caps;
+		5'd3:  hdr_word = calc_ext_cap_feature;
+		5'd4:  hdr_word = calc_ext_cap_fmt0;
+		5'd5:  hdr_word = {(GHCI_MINOR != 0) ? 8'd16 : 8'd0, NREGS[7:0], RESIDENT_WARPS[15:0]};
+		5'd6:  hdr_word = NATIVE_ISA_ID;
+		5'd7:  hdr_word = GCLK_HZ;
+		5'd8:  hdr_word = {16'd0, VENDOR_ID[15:0]};
+		5'd9:  hdr_word = {16'd0, DEVICE_ID[15:0]};
+		5'd10: hdr_word = {SUBSYSTEM_DEVICE[15:0], SUBSYSTEM_VENDOR[15:0]};
+		5'd11: hdr_word = DEVICE_VERSION;
+		5'd12: hdr_word = calc_mem_cache_cfg;
+		5'd13: hdr_word = calc_prot_caps;
+		5'd14: hdr_word = {16'd0, EFF_MAX_SESSIONS};
+		5'd15: hdr_word = {FMT2_FIRST_REG[15:0], 8'd0, MAX_VP_M1, MRT_COUNT[3:0]};
+		5'd16: hdr_word = 32'd32;	/* FMT_FIRST */
+		5'd17: hdr_word = FMT_COUNT[31:0];	/* FMT_COUNT */
+		5'd18: hdr_word = calc_ext_cap_feature2;	/* EXT_CAP_FEATURE2 */
+		5'd19: hdr_word = calc_shader_stages;
+		5'd20: hdr_word = 32'd0;	/* STAGE_LIMITS (GS/Tess unsupported) */
+		5'd21: hdr_word = (HAS_DISP != 0 && EFF_ARB_PCLK) ? DC_PCLK_MIN_KHZ : 32'd0;	/* DISP_PCLK_MIN_KHZ */
+		5'd22: hdr_word = (HAS_DISP != 0 && EFF_ARB_PCLK) ? DC_PCLK_MAX_KHZ : 32'd0;	/* DISP_PCLK_MAX_KHZ */
+		5'd23: hdr_word = calc_disp_pclk_info;
+		5'd24: hdr_word = calc_disp_limits_h;
+		5'd25: hdr_word = calc_disp_limits_v;
+		5'd26: hdr_word = calc_desc_limits;
+		5'd27: hdr_word = calc_tex_limits;
+		5'd28: hdr_word = calc_disp_min_h_blank;
+		5'd29: hdr_word = calc_disp_min_v_blank;
+		5'd30: hdr_word = calc_timestamp_hz;
+		default: hdr_word = calc_tex_limits_3d;
+		endcase
 	end
 
-	assign r_data = caps_rom[r_idx];
+	/* Region 1: FMT[id] at r_idx in [32, 32 + FMT_COUNT) -> fmt_id = r_idx - 32. */
+	wire [4:0] r_hi = r_idx[9:5];
+	wire r_hi_z10 = !(r_hi[1] | r_hi[0]);
+	wire r_hi_z20 = !(r_hi[2] | r_hi[1] | r_hi[0]);
+	wire r_hi_z32 = !(r_hi[3] | r_hi[2]);
+	wire [4:0] fmt1_hi = {
+		r_hi[4] ^ (r_hi_z32 & r_hi_z10),
+		r_hi[3] ^ r_hi_z20,
+		r_hi[2] ^ r_hi_z10,
+		r_hi[1] ^ !r_hi[0],
+		!r_hi[0]
+	};
+	wire [9:0] fmt1_off = {fmt1_hi, r_idx[4:0]};
+	wire in_hdr  = (r_idx[9:5] == 5'd0);
+	wire in_fmt1 = !in_hdr && (r_idx < FMT1_END_10);
 
-	wire unused_ok = &{1'b0, clk, rst_n, ENABLE_EDS[0], ENABLE_DISPATCH_BASE[0], ENABLE_DS_RESOLVE[0], ENABLE_BDA[0], ENABLE_DRAW_INDIRECT_COUNT[0]};
+	/* Region 2: FMT2[id] at r_idx in [FMT2_FIRST_REG, CAP_DWORDS), 2 dwords/format (GHCI 1.1). */
+	wire [9:0] f2_off;
+	wire f2_bo;
+	am_sub #(.W(10)) u_f2_sub (
+		.a(r_idx), .b(FMT2_FIRST_10), .bi(1'b0), .d(f2_off), .bo(f2_bo)
+	);
+	wire in_fmt2 = (GHCI_MINOR != 0) && !f2_bo && (r_idx < CAP_DWORDS_10);
+
+	wire [7:0] fmt_sel_id = in_fmt2 ? f2_off[8:1] : fmt1_off[7:0];
+	wire [31:0] fmt_lo_w = calc_fmt_word(fmt_sel_id);
+	wire [31:0] fmt_hi_w = (GHCI_MINOR != 0) ? atg_fmt_feat2_hi_v3(
+		fmt_sel_id,
+		fmt_lo_w,
+		(HAS_BLT != 0),
+		((HAS_TU != 0) && (ENABLE_SAMPLER_MINMAX != 0)),
+		HAS_YCBCR_EFF
+	) : 32'd0;
+
+	assign r_data = in_hdr  ? hdr_word :
+	                in_fmt1 ? fmt_lo_w :
+	                in_fmt2 ? (r_idx[0] ? fmt_hi_w : fmt_lo_w) : 32'd0;
+
+	wire unused_ok = &{1'b0, clk, rst_n, fmt1_off[9:8], f2_off[9], f2_off[0],
+		ENABLE_EDS[0], ENABLE_DISPATCH_BASE[0], ENABLE_DS_RESOLVE[0], ENABLE_BDA[0], ENABLE_DRAW_INDIRECT_COUNT[0]};
 endmodule
 
 `default_nettype wire

@@ -238,13 +238,25 @@ module atg_su #(
 	parameter HAS_GFX = 1,		/* 1: VF/RX/ROP support; 0: compute-only SU */
 	parameter HAS_TU = 1,		/* 1: atg_su_tex present; 0: stubbed */
 `ifdef CFG_SU_SKIP_EMPTY
-	parameter SKIP_EMPTY = `CFG_SU_SKIP_EMPTY	/* 1: skip empty upper EXEC lane groups in opd */
+	parameter SKIP_EMPTY = `CFG_SU_SKIP_EMPTY,	/* 1: skip empty upper EXEC lane groups in opd */
 `else
-	parameter SKIP_EMPTY = 1
+	parameter SKIP_EMPTY = 1,
 `endif
+	parameter GHCI_MINOR = 0,
+	parameter ENABLE_DISPATCH_BASE = 0,
+	parameter ENABLE_MULTIVIEW = 0,
+	parameter ENABLE_NON_UNIFORM_TEX_IDX = 0,
+	parameter ENABLE_ZERO_INIT_WG_MEM = 0,
+	parameter ENABLE_STORAGE_8BIT = 0,
+	parameter ENABLE_STORAGE_16BIT = 0,
+	parameter ENABLE_SHADER_INT8 = 0,
+	parameter ENABLE_INT64_ATOMIC = 0,
+	parameter ENABLE_INT_DOT_PRODUCT = 0,
+	parameter ENABLE_VULKAN_MEMORY_MODEL = 0
 ) (
 	input wire clk,
 	(* keep = "true" *) input wire rst_n,
+	input wire sess_abort,
 	/* STATE broadcast (from atg_cp_state) */
 	input wire st_we,
 	input wire [8:0] st_idx,
@@ -281,7 +293,7 @@ module atg_su #(
 	input wire [31:0] fl_pw_data,
 	input wire fl_go,
 	input wire [31:0] fl_mask,
-	input wire [63:0] fl_info,
+	input wire [95:0] fl_info,
 	/* PT read for the RX (used when SHARED_PT == 0 && HAS_GFX != 0) */
 	input wire pt_rd,
 	input wire [7:0] pt_idx,
@@ -329,7 +341,7 @@ module atg_su #(
 	output wire [127:0] ex_depth,
 	output wire ex_last,
 	input wire [15:0] ex_next,
-	output wire [154:0] ex_aux,	/* {rt[2:0], qlast, qfirst, nocol, front, d_s, zexp, smask} (atg_su_exp) */
+	output wire [166:0] ex_aux,	/* {layer[11:0], rt[2:0], qlast, qfirst, nocol, front, d_s, zexp, smask} (atg_su_exp) */
 	/* Meshlet Primitive Export to RX (atg_rx_setup) */
 	output wire mesh_valid,
 	input wire mesh_ready,
@@ -349,6 +361,7 @@ module atg_su #(
 	input wire [7:0] d_rsp_tag,
 	input wire [LINE_BYTES*8-1:0] d_rsp_rdata,
 	input wire d_rsp_error,
+	input wire d_rsp_nocache,
 	/* AMB client port (design §4.1) */
 	output wire i_req_valid,
 	input wire i_req_ready,
@@ -399,6 +412,23 @@ module atg_su #(
 );
 	/* The memories' scrubs (session protection). */
 	wire rst_p = !rst_n;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [7:0] en_post_su;
+	(* keep = "true", equivalent_register_removal = "no" *) reg sess_abort_flt_r;
+	always @(posedge clk or posedge rst_p) begin
+		if (rst_p) begin
+			en_post_su <= 8'd0;
+			sess_abort_flt_r <= 1'b0;
+		end else begin
+			en_post_su <= 8'hFF;
+			sess_abort_flt_r <= sess_abort;
+		end
+	end
+	wire sa_su_fb  = sess_abort && en_post_su[0];
+	wire sa_su_xr  = sess_abort && en_post_su[1];
+	wire sa_su_fr0 = sess_abort && en_post_su[2];
+	wire sa_su_fr1 = sess_abort && en_post_su[3];
+	wire sa_su_fr2 = sess_abort && en_post_su[4];
+	wire sa_su_pt  = sess_abort && en_post_su[5];
 	wire scrub_rf, scrub_lda, scrub_lds, scrub_cbank, scrub_exp, scrub_pt;
 	wire fl_go_sch, fl_go_ws, fl_go_exp, vl_go_sch, vl_go_ws, vl_go_pt;
 	wire [4:0] fl_lane_exp, fl_lane_exp_w, fl_lane_wb;
@@ -466,6 +496,9 @@ module atg_su #(
 			r_fb_warp <= {WARP_W{1'b0}};
 			r_fb_kind <= 2'd0;
 			r_wake <= {NWARPS{1'b0}};
+		end else if (sa_su_fb) begin
+			r_fb_valid <= 1'b0;
+			r_wake <= {NWARPS{1'b0}};
 		end else begin
 			r_fb_valid <= sb_fb_valid;
 			r_fb_warp <= sb_fb_warp;
@@ -481,7 +514,7 @@ module atg_su #(
 	wire [WARP_W-1:0] a_q_warp;
 	wire [WARP_W*4-1:0] a_q_warp_rep;
 	wire [159:0] q_info;
-	wire [31:0] q_ext;
+	wire [47:0] q_ext;
 	wire [31:0] q_exec, q_killed;
 	wire init_valid;
 	wire [WARP_W-1:0] init_warp;
@@ -494,12 +527,24 @@ module atg_su #(
 		if (rst_p) begin
 			r_xr_valid <= 1'b0;
 			r_xr_warp  <= {WARP_W{1'b0}};
+		end else if (sa_su_xr) begin
+			r_xr_valid <= 1'b0;
 		end else begin
 			r_xr_valid <= xr_valid;
 			r_xr_warp  <= xr_warp;
 		end
 	end
-	wire sched_busy, sb_busy, cbank_busy;
+	wire sched_busy, sb_busy, cbank_busy, lsu_busy, lds_busy, tex_busy, exp_busy;
+	wire lds_zero_scrub;
+	wire abort_drain_busy = lsu_busy || tex_busy || exp_busy || lds_busy || cbank_busy;
+	/* Multiview S_VIEW_IDX (9'h02B): [4:0] view_idx */
+	reg [4:0] view_idx_r;
+	always @(posedge clk or posedge rst_p) begin
+		if (rst_p)
+			view_idx_r <= 5'd0;
+		else if ((ENABLE_MULTIVIEW != 0) && st_we && (st_idx == 9'h02B))
+			view_idx_r <= st_wdata[4:0];
+	end
 	wire sb_fault;
 	wire [15:0] sb_fault_pc;
 	wire [WARP_W-1:0] sb_fault_warp;
@@ -527,9 +572,11 @@ module atg_su #(
 	end
 	reg [1:0] warp_stage [0:NWARPS-1];
 	wire [UOP_W-1:0] x_uop_lds;
+	wire [NPHYS*2-1:0] x_mask_lds;
 	wire x_valid_lds, x_last_lds;
 	wire [WARP_W-1:0] x_warp_lds;
-	wire lds_fault = x_valid_lds && (x_uop_lds[3:0] == 4'd7) && warp_stage[x_warp_lds][1] && !lds_bytes_nonzero_r; /* ATG_UNIT_LDS */
+	wire lds_fault = !sess_abort_flt_r && x_valid_lds && (x_uop_lds[3:0] == 4'd7) &&
+		(|x_mask_lds[2*NPHYS-1:NPHYS]) && warp_stage[x_warp_lds][1] && !lds_bytes_nonzero_r; /* ATG_UNIT_LDS */
 
 	wire lsu_fault;
 	wire [WARP_W-1:0] lsu_fault_warp;
@@ -542,18 +589,30 @@ module atg_su #(
 			fault_rel_ready_r <= 1'b0;
 			fault_rel_warp_r  <= {WARP_W{1'b0}};
 		end else begin
-			fault_rel_sr <= (sb_fault || lsu_fault || lds_fault || exp_fault) ? 16'h0001 : {fault_rel_sr[14:0], 1'b0};
-			if (sb_fault)
-				fault_rel_pend[sb_fault_warp] <= 1'b1;
-			if (lsu_fault)
-				fault_rel_pend[lsu_fault_warp] <= 1'b1;
-			if (lds_fault)
-				fault_rel_pend[x_warp_lds] <= 1'b1;
-			if (exp_fault)
-				fault_rel_pend[exp_fault_warp] <= 1'b1;
-			if (fault_rel_fire && (!sb_fault || (fault_rel_warp_r != sb_fault_warp)) && (!lsu_fault || (fault_rel_warp_r != lsu_fault_warp)) && (!lds_fault || (fault_rel_warp_r != x_warp_lds)) && (!exp_fault || (fault_rel_warp_r != exp_fault_warp)))
-				fault_rel_pend[fault_rel_warp_r] <= 1'b0;
-			fault_rel_ready_r <= !sb_fault && !lsu_fault && !lds_fault && !exp_fault && !fault_rel_fire && (|fault_rel_pend) && (fault_rel_sr[14:0] == 15'd0);
+			if (sa_su_fr0)
+				fault_rel_sr[7:0] <= 8'd0;
+			else
+				fault_rel_sr[7:0] <= (sb_fault || lsu_fault || lds_fault || exp_fault) ? 8'h01 : {fault_rel_sr[6:0], 1'b0};
+			if (sa_su_fr1)
+				fault_rel_sr[15:8] <= 8'd0;
+			else
+				fault_rel_sr[15:8] <= (sb_fault || lsu_fault || lds_fault || exp_fault) ? 8'h00 : fault_rel_sr[14:7];
+			if (sa_su_fr2) begin
+				fault_rel_pend    <= {NWARPS{1'b0}};
+				fault_rel_ready_r <= 1'b0;
+			end else begin
+				if (sb_fault)
+					fault_rel_pend[sb_fault_warp] <= 1'b1;
+				if (lsu_fault)
+					fault_rel_pend[lsu_fault_warp] <= 1'b1;
+				if (lds_fault)
+					fault_rel_pend[x_warp_lds] <= 1'b1;
+				if (exp_fault)
+					fault_rel_pend[exp_fault_warp] <= 1'b1;
+				if (fault_rel_fire && (!sb_fault || (fault_rel_warp_r != sb_fault_warp)) && (!lsu_fault || (fault_rel_warp_r != lsu_fault_warp)) && (!lds_fault || (fault_rel_warp_r != x_warp_lds)) && (!exp_fault || (fault_rel_warp_r != exp_fault_warp)))
+					fault_rel_pend[fault_rel_warp_r] <= 1'b0;
+				fault_rel_ready_r <= !sb_fault && !lsu_fault && !lds_fault && !exp_fault && !fault_rel_fire && (|fault_rel_pend) && (fault_rel_sr[14:0] == 15'd0);
+			end
 			fault_rel_warp_r  <= fault_rel_warp;
 		end
 	end
@@ -755,9 +814,13 @@ module atg_su #(
 	atg_su_sched #(
 		.NPHYS(NPHYS), .NWARPS(NWARPS), .WARP_W(WARP_W), .NSU(NSU), .SU_INDEX(SU_INDEX),
 		.FRAG_RESERVE(FRAG_RESERVE), .GTO(1), .USE_QW_REP(1),
-		.HAS_GFX(HAS_GFX), .SHARED_PT(SHARED_PT)
+		.HAS_GFX(HAS_GFX), .SHARED_PT(SHARED_PT),
+		.ENABLE_DISPATCH_BASE(ENABLE_DISPATCH_BASE),
+		.ENABLE_ZERO_INIT_WG_MEM(ENABLE_ZERO_INIT_WG_MEM)
 	) sched (
-		.clk(clk), .rst_n(rst_n), .st_we(st_we), .st_idx(st_idx), .st_wdata(st_wdata),
+		.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort), .abort_drain_busy(abort_drain_busy),
+		.lds_zero_scrub(lds_zero_scrub), .lds_scrub_busy(scb_lds),
+		.st_we(st_we), .st_idx(st_idx), .st_wdata(st_wdata),
 		.vs_base_hi(sch_vs_base_hi), .fs_base_hi(sch_fs_base_hi), .cs_base_hi(sch_cs_base_hi),
 		.cs_kick(cs_kick), .cs_mesh(cs_mesh), .cs_is_mesh_act(cs_is_mesh_act),
 		.vl_req(vl_req), .vl_gnt(vl_gnt), .vl_slot(vl_slot), .vl_avail(vl_avail),
@@ -888,7 +951,11 @@ module atg_su #(
 
 	atg_su_dec #(
 		.WARP_W(WARP_W), .UOP_W(UOP_W), .NREGS(NREGS), .PACKED(PACKED), .SUBGROUP(SUBGROUP),
-		.HAS_SA(HAS_SA), .MS4(MS4), .PIPE_TAB(1), .ADDR_W(ADDR_W)
+		.HAS_SA(HAS_SA), .MS4(MS4), .PIPE_TAB(1), .ADDR_W(ADDR_W),
+		.GHCI_MINOR(GHCI_MINOR), .ENABLE_STORAGE_8BIT(ENABLE_STORAGE_8BIT),
+		.ENABLE_STORAGE_16BIT(ENABLE_STORAGE_16BIT), .ENABLE_SHADER_INT8(ENABLE_SHADER_INT8),
+		.ENABLE_INT64_ATOMIC(ENABLE_INT64_ATOMIC), .ENABLE_INT_DOT_PRODUCT(ENABLE_INT_DOT_PRODUCT),
+		.ENABLE_VULKAN_MEMORY_MODEL(ENABLE_VULKAN_MEMORY_MODEL)
 	) dec (
 		.clk(clk), .rst_n(rst_n),
 		.d_valid(skid_d_valid), .d_ready(skid_d_ready), .d_warp(skid_d_warp), .d_pc(skid_d_pc), .d_instr(skid_d_instr),
@@ -908,7 +975,7 @@ module atg_su #(
 	atg_su_sb #(
 		.NPHYS(NPHYS), .SHORT_LAT(SHORT_LAT + (32 / NPHYS) + 1), .BYPASS(0), .NWARPS(NWARPS), .WARP_W(WARP_W), .SB_ENTRIES(SB_ENTRIES), .SBE_W(SBE_W), .UOP_W(UOP_W), .FAST_REL(0)
 	) sb (
-		.clk(clk), .rst_n(rst_n),
+		.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort),
 		.u_valid(u_valid), .u_ready(u_ready), .u_warp(u_warp), .u_pc(u_pc), .u_uop(u_uop),
 		.i_valid(i_valid), .i_ready(i_ready), .i_warp(i_warp), .i_pc(i_pc), .i_uop(i_uop),
 		.i_sbe(i_sbe), .x_end(x_end),
@@ -968,9 +1035,10 @@ module atg_su #(
 
 	atg_su_opd #(
 		.NPHYS(NPHYS), .WARP_W(WARP_W), .NWARPS(NWARPS), .GRP_W(GRP_W), .SBE_W(SBE_W), .UOP_W(UOP_W),
-		.WARP_BASE(SU_INDEX * NWARPS), .REG_IO(1), .SKIP_EMPTY(SKIP_EMPTY)
+		.WARP_BASE(SU_INDEX * NWARPS), .REG_IO(1), .SKIP_EMPTY(SKIP_EMPTY),
+		.ENABLE_MULTIVIEW(ENABLE_MULTIVIEW)
 	) opd (
-		.clk(clk), .rst_n(rst_n),
+		.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort), .view_idx(view_idx_r),
 		.i_valid(i_valid), .i_ready(i_ready), .i_warp(i_warp), .i_pc(i_pc), .i_uop(i_uop),
 		.i_sbe(i_sbe),
 		.r_en(r_en), .r_en_rep(r_en_rep), .r_warp(r_warp), .r_grp(r_grp), .r_regs(r_regs),
@@ -1111,7 +1179,7 @@ module atg_su #(
 	wire [SBE_W:0] x_sbe_lsu = x_sbe_grp[6*(SBE_W+1) +: SBE_W+1];
 
 	wire [DW-1:0] x_a_lds = x_a_grp[7*DW +: DW], x_b_lds = x_b_grp[7*DW +: DW], x_c_lds = x_c_grp[7*DW +: DW];
-	wire [NPHYS*2-1:0] x_mask_lds = x_mask_grp[7*NPHYS*2 +: NPHYS*2];
+	assign x_mask_lds = x_mask_grp[7*NPHYS*2 +: NPHYS*2];
 	assign x_uop_lds = x_uop_grp[7*UOP_W +: UOP_W];
 	assign x_valid_lds = x_valid_grp[7];
 	assign x_last_lds = x_last_grp[7];
@@ -1195,8 +1263,11 @@ module atg_su #(
 		.fwd_ex5_rd(fpu_fwd_ex5_rd), .fwd_ex5_data(fpu_fwd_ex5_data), .fwd_ex5_lanes(fpu_fwd_ex5_lanes)
 	);
 
-	atg_su_pk #(.NPHYS(NPHYS), .NWARPS(NWARPS), .WARP_W(WARP_W), .GRP_W(GRP_W), .SBE_W(SBE_W), .UOP_W(UOP_W), .SHORT_LAT(SHORT_LAT), .PACKED(PACKED),
-		.PK_SHARED(PK_SHARED)) pk (
+	atg_su_pk #(
+		.NPHYS(NPHYS), .NWARPS(NWARPS), .WARP_W(WARP_W), .GRP_W(GRP_W), .SBE_W(SBE_W), .UOP_W(UOP_W),
+		.SHORT_LAT(SHORT_LAT), .PACKED(PACKED), .PK_SHARED(PK_SHARED),
+		.ENABLE_SHADER_INT8(ENABLE_SHADER_INT8), .ENABLE_INT_DOT_PRODUCT(ENABLE_INT_DOT_PRODUCT)
+	) pk (
 		.clk(clk), .rst_n(rst_n),
 		.x_valid(x_valid_pk), .x_warp(x_warp_pk), .x_grp(x_grp_pk), .x_last(x_last_pk), .x_sbe(x_sbe_pk),
 		.x_pc(x_pc), .x_uop(x_uop_pk), .x_a(x_a_pk), .x_b(x_b_pk), .x_c(x_c_pk), .x_mask(x_mask_pk),
@@ -1225,8 +1296,11 @@ module atg_su #(
 		.pw_we(fl_pw_we), .pw_warp(fl_slot_rf), .pw_addr(fl_pw_addr), .pw_data(fl_pw_data)
 	);
 
-	atg_su_exec #(.NPHYS(NPHYS), .NWARPS(NWARPS), .WARP_W(WARP_W), .GRP_W(GRP_W), .SBE_W(SBE_W), .UOP_W(UOP_W), .SHORT_LAT(SHORT_LAT)) exec (
-		.clk(clk), .rst_n(rst_n),
+	atg_su_exec #(
+		.NPHYS(NPHYS), .NWARPS(NWARPS), .WARP_W(WARP_W), .GRP_W(GRP_W), .SBE_W(SBE_W), .UOP_W(UOP_W),
+		.SHORT_LAT(SHORT_LAT), .GHCI_MINOR(GHCI_MINOR)
+	) exec (
+		.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort),
 		.x_valid(x_valid_exec), .x_warp(x_warp_exec), .x_grp(x_grp_exec), .x_last(x_last_exec), .x_sbe(x_sbe_exec),
 		.x_pc(x_pc), .x_uop(x_uop_exec), .x_a(x_a_exec), .x_b(x_b_exec), .x_c(x_c_exec), .x_mask(x_mask_exec),
 		.x_info(x_info), .x_ready(exec_ready),
@@ -1247,8 +1321,13 @@ module atg_su #(
 			lsu_pc_r[x_warp_lsu] <= x_pc;
 	end
 
-	atg_su_lsu #(.NPHYS(NPHYS), .NWARPS(NWARPS), .WARP_W(WARP_W), .GRP_W(GRP_W), .SBE_W(SBE_W), .UOP_W(UOP_W), .ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT)) lsu (
-		.clk(clk), .rst_n(rst_n),
+	atg_su_lsu #(
+		.NPHYS(NPHYS), .NWARPS(NWARPS), .WARP_W(WARP_W), .GRP_W(GRP_W), .SBE_W(SBE_W), .UOP_W(UOP_W),
+		.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
+		.ENABLE_STORAGE_8BIT(ENABLE_STORAGE_8BIT), .ENABLE_STORAGE_16BIT(ENABLE_STORAGE_16BIT),
+		.ENABLE_INT64_ATOMIC(ENABLE_INT64_ATOMIC), .ENABLE_VULKAN_MEMORY_MODEL(ENABLE_VULKAN_MEMORY_MODEL)
+	) lsu (
+		.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort), .lsu_busy(lsu_busy),
 		.x_valid(x_valid_lsu), .x_warp(x_warp_lsu), .warp_stage(warp_stage_packed), .x_grp(x_grp_lsu), .x_last(x_last_lsu), .x_sbe(x_sbe_lsu),
 		.x_pc(x_pc), .x_uop(x_uop_lsu), .x_a(x_a_lsu), .x_b(x_b_lsu), .x_c(x_c_lsu), .x_mask(x_mask_lsu),
 		.x_info(x_info), .x_ready(lsu_ready),
@@ -1268,9 +1347,13 @@ module atg_su #(
 	wire [LDS_AW-1:0] mesh_lds_rd_addr;
 	wire [31:0] mesh_lds_rd_data;
 
-	atg_su_lds #(.NPHYS(NPHYS), .NWARPS(NWARPS), .WARP_W(WARP_W), .GRP_W(GRP_W), .SBE_W(SBE_W), .UOP_W(UOP_W), .LDS_BYTES(LDS_BYTES)) lds (
-		.scrub(scrub_lds), .scrub_busy(scb_lds),
-		.clk(clk), .rst_n(rst_n),
+	atg_su_lds #(
+		.NPHYS(NPHYS), .NWARPS(NWARPS), .WARP_W(WARP_W), .GRP_W(GRP_W), .SBE_W(SBE_W), .UOP_W(UOP_W),
+		.LDS_BYTES(LDS_BYTES), .ENABLE_STORAGE_8BIT(ENABLE_STORAGE_8BIT),
+		.ENABLE_STORAGE_16BIT(ENABLE_STORAGE_16BIT), .ENABLE_INT64_ATOMIC(ENABLE_INT64_ATOMIC)
+	) lds (
+		.scrub(scrub_lds || lds_zero_scrub), .scrub_busy(scb_lds),
+		.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort), .lds_busy(lds_busy),
 		.x_valid(x_valid_lds), .x_warp(x_warp_lds), .x_grp(x_grp_lds), .x_last(x_last_lds), .x_sbe(x_sbe_lds),
 		.x_pc(x_pc), .x_uop(x_uop_lds), .x_a(x_a_lds), .x_b(x_b_lds), .x_c(x_c_lds), .x_mask(x_mask_lds),
 		.x_info(x_info), .x_ready(lds_ready),
@@ -1297,8 +1380,11 @@ module atg_su #(
 
 	generate
 		if (HAS_TU != 0) begin : g_tex
-			atg_su_tex #(.NPHYS(NPHYS), .NWARPS(NWARPS), .WARP_W(WARP_W), .GRP_W(GRP_W), .SBE_W(SBE_W), .UOP_W(UOP_W)) tex (
-				.clk(clk), .rst_n(rst_n),
+			atg_su_tex #(
+				.NPHYS(NPHYS), .NWARPS(NWARPS), .WARP_W(WARP_W), .GRP_W(GRP_W), .SBE_W(SBE_W), .UOP_W(UOP_W),
+				.ENABLE_NON_UNIFORM_TEX_IDX(ENABLE_NON_UNIFORM_TEX_IDX)
+			) tex (
+				.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort), .tex_busy(tex_busy),
 				.x_valid(x_valid_tex), .x_warp(x_warp_tex), .x_grp(x_grp_tex), .x_last(x_last_tex), .x_sbe(x_sbe_tex),
 				.x_pc(x_pc), .x_uop(x_uop_tex), .x_a(x_a_tex), .x_b(x_b_tex), .x_c(x_c_tex), .x_mask(x_mask_tex),
 				.x_info(x_info), .x_ready(tex_ready),
@@ -1315,6 +1401,7 @@ module atg_su #(
 				.tr_last(tr_last)
 			);
 		end else begin : g_no_tex
+			assign tex_busy = 1'b0;
 			assign tex_ready = 1'b0;
 			assign tex_l_valid = 1'b0;
 			assign tex_l_warp = {WARP_W{1'b0}};
@@ -1384,7 +1471,7 @@ module atg_su #(
 	atg_su_dcache #(.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT)) dcache (
 		.clk(clk), .rst_n(rst_n), .inv(inv[0] || dc_inv),
 		.u_req_valid(dc_req_valid), .u_req_ready(dc_req_ready), .u_req_write(dc_req_write), .u_req_line(dc_req_line), .u_req_be(dc_req_be), .u_req_wdata(dc_req_wdata), .u_req_tag(dc_req_tag), .u_rsp_valid(dc_rsp_valid), .u_rsp_write(dc_rsp_write), .u_rsp_tag(dc_rsp_tag), .u_rsp_rdata(dc_rsp_rdata), .u_rsp_error(dc_rsp_error),
-		.m_req_valid(d_req_valid), .m_req_ready(d_req_ready), .m_req_write(d_req_write), .m_req_line(d_req_line), .m_req_be(d_req_be), .m_req_wdata(d_req_wdata), .m_req_tag(d_req_tag), .m_rsp_valid(d_rsp_valid), .m_rsp_write(d_rsp_write), .m_rsp_tag(d_rsp_tag), .m_rsp_rdata(d_rsp_rdata), .m_rsp_error(d_rsp_error)
+		.m_req_valid(d_req_valid), .m_req_ready(d_req_ready), .m_req_write(d_req_write), .m_req_line(d_req_line), .m_req_be(d_req_be), .m_req_wdata(d_req_wdata), .m_req_tag(d_req_tag), .m_rsp_valid(d_rsp_valid), .m_rsp_write(d_rsp_write), .m_rsp_tag(d_rsp_tag), .m_rsp_rdata(d_rsp_rdata), .m_rsp_error(d_rsp_error), .m_rsp_nocache(d_rsp_nocache)
 	);
 
 	wire mesh_busy_unused;
@@ -1406,7 +1493,7 @@ module atg_su #(
 				.MRT_COUNT(MRT_COUNT), .DUAL_SOURCE(DUAL_SOURCE)
 			) exp (
 				.scrub(scrub_exp), .scrub_busy(scb_exp),
-				.clk(clk), .rst_n(rst_n),
+				.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort), .exp_busy(exp_busy),
 				.x_valid(x_valid_exp && ((SHARED_PT == 0) || exp_ready)),
 				.x_is_mesh(warp_stage[x_warp_exp] == 2'd3),
 				.x_warp(x_warp_exp), .x_grp(x_grp_exp), .x_last(x_last_exp), .x_sbe(x_sbe_exp),
@@ -1479,9 +1566,12 @@ module atg_su #(
 					.a(pt_tgt[6:0]), .b(7'd12), .bi(1'b0), .d(pt_tgt_v7), .bo(pt_tv_bo_unused)
 				);
 				wire pt_is_pos_lo = (pt_tgt[6:2] == 5'd0);
-				wire [6:0] pt_wword7 = pt_is_pos_lo ? pt_tgt[6:0] : pt_tgt_v7;
-				wire pt_lo_ok = pt_is_pos_lo || ((pt_tgt[6:0] >= 7'h10) && ({1'b0, pt_tgt[6:0]} < VARY_LIM));
-				wire pt_cmd_ok = x_valid_pt && (x_uop_pt_ded[3:0] == 4'd10) && (x_info[17:16] == 2'd0);
+				wire pt_is_hdr_lo = (pt_tgt[6:0] == 7'd5) || (pt_tgt[6:0] == 7'd6) || (pt_tgt[6:0] == 7'd7);
+				wire [6:0] pt_hdr_w7 = (pt_tgt[6:0] == 7'd5) ? 7'd68 :
+				                       (pt_tgt[6:0] == 7'd6) ? 7'd69 : 7'd70;
+				wire [6:0] pt_wword7 = pt_is_pos_lo ? pt_tgt[6:0] : (pt_is_hdr_lo ? pt_hdr_w7 : pt_tgt_v7);
+				wire pt_lo_ok = pt_is_pos_lo || pt_is_hdr_lo || ((pt_tgt[6:0] >= 7'h10) && ({1'b0, pt_tgt[6:0]} < VARY_LIM));
+				wire pt_cmd_ok = !sa_su_pt && x_valid_pt && (x_uop_pt_ded[3:0] == 4'd10) && (x_info[17:16] == 2'd0);
 				wire pt_wr_want = pt_cmd_ok && pt_tgt_hi0 && pt_tgt_lo0 && pt_lo_ok;
 
 				wire pt_q_in_ready;
@@ -1502,8 +1592,8 @@ module atg_su #(
 				reg [PT_PKT_W-1:0] pt_p1_data;
 				wire pt_p1_ready = !pt_p1_valid || !pt_q_full_r;
 				wire pt_wr_fire = pt_wr_want && pt_p1_ready;
-				wire end_push = pend_has && !pt_wr_want && pt_p1_ready && !exp_xr_valid;
-				wire wc_vtx_end = wc_valid && (wc_op == 2'd1) && (warp_stage[wc_warp] == 2'd0);
+				wire end_push = !sa_su_pt && pend_has && !pt_wr_want && pt_p1_ready && !exp_xr_valid;
+				wire wc_vtx_end = !sa_su_pt && wc_valid && (wc_op == 2'd1) && (warp_stage[wc_warp] == 2'd0);
 				wire pt_q_full_nxt = (pt_q_cnt == 4'd8 && !pt_exp_ready) ||
 					(pt_q_cnt == 4'd7 && pt_p1_valid && !pt_exp_ready);
 
@@ -1516,6 +1606,9 @@ module atg_su #(
 						pt_p1_valid <= 1'b0;
 						pt_p1_data  <= {PT_PKT_W{1'b0}};
 						pt_q_full_r <= 1'b0;
+					end else if (sa_su_pt) begin
+						pt_p1_valid <= 1'b0;
+						pt_q_full_r <= pt_q_full_nxt;
 					end else begin
 						pt_q_full_r <= pt_q_full_nxt;
 						if (pt_p1_ready) begin
@@ -1546,6 +1639,8 @@ module atg_su #(
 					if (rst_p) begin
 						pt_wblk <= {(NWARPS*3){1'b0}};
 						wc_pend <= {NWARPS{1'b0}};
+					end else if (sa_su_pt) begin
+						wc_pend <= {NWARPS{1'b0}};
 					end else begin
 						if (vl_go_pt)
 							pt_wblk[vl_slot_rf*3 +: 3] <= vl_go_ptbase[7:5];
@@ -1559,6 +1654,7 @@ module atg_su #(
 					pt_tv_bo_unused, pt_q_cnt};
 			end
 		end else begin : g_no_gfx
+			assign exp_busy = 1'b0;
 			assign exp_fault = 1'b0;
 			assign exp_fault_warp = {WARP_W{1'b0}};
 			assign exp_fault_pc = 16'd0;
@@ -1568,6 +1664,8 @@ module atg_su #(
 				if (rst_p) begin
 					xr_c_v <= 1'b0;
 					xr_c_w <= {WARP_W{1'b0}};
+				end else if (sa_su_pt) begin
+					xr_c_v <= 1'b0;
 				end else begin
 					xr_c_v <= wc_valid && (wc_op == 2'd1);
 					xr_c_w <= wc_warp;
@@ -1599,7 +1697,7 @@ module atg_su #(
 			assign ex_has_src1 = 1'b0;
 			assign ex_depth = 128'd0;
 			assign ex_last = 1'b0;
-			assign ex_aux = 155'd0;
+			assign ex_aux = 167'd0;
 			assign mesh_valid = 1'b0;
 			assign mesh_tri = 702'd0;
 			assign mesh_last = 1'b0;
@@ -1691,15 +1789,16 @@ module atg_su #(
 		if (rst_p)
 			r_busy <= 1'b0;
 		else
-			r_busy <= lc_kick || cs_kick || vl_req || fl_req || vl_go || fl_go ||
-				sched_busy || sb_busy || cbank_busy || pt_q_busy;
+			r_busy <= (!sa_su_xr && (lc_kick || cs_kick || vl_req || fl_req || vl_go || fl_go)) ||
+				sched_busy || sb_busy || cbank_busy || pt_q_busy ||
+				lsu_busy || tex_busy || exp_busy || lds_busy;
 	end
 	assign busy = r_busy;
 	assign fsm = {scrub_busy, cbank_busy, sb_busy, sched_busy};
 	assign scrub_busy = scb_rf || scb_lda || scb_lds || scb_cbank || scb_exp || scb_pt;
 
 	wire lsu_is_mem_flt = (lsu_fault_kind == 8'd9) || (lsu_fault_kind == 8'd10);
-	assign fault = sb_fault || lsu_fault || lds_fault || exp_fault;
+	assign fault = !sess_abort_flt_r && (sb_fault || lsu_fault || lds_fault || exp_fault);
 	assign fault_kind = sb_fault ? 8'h01 : lds_fault ? 8'h01 : exp_fault ? 8'h01 : lsu_fault_kind;
 	assign fault_addr = sb_fault ? {48'd0, sb_fault_pc} :
 		lds_fault ? {48'd0, x_pc} :
@@ -1708,7 +1807,7 @@ module atg_su #(
 	assign fault_stage = {2'd0, warp_stage[sb_fault ? sb_fault_warp : lds_fault ? x_warp_lds : exp_fault ? exp_fault_warp : lsu_fault_warp]};
 	assign fault_wr = sb_fault ? 1'b0 : lds_fault ? 1'b0 : exp_fault ? 1'b0 : lsu_fault_wr;
 
-	wire unused_ok = &{1'b0, inv[1], mesh_busy_unused};	/* T$: the TU's */
+	wire unused_ok = &{1'b0, inv[1], mesh_busy_unused, en_post_su[7:6], sa_su_pt};	/* T$: the TU's */
 endmodule
 
 `default_nettype wire

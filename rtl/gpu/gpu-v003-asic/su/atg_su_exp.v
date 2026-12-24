@@ -401,11 +401,11 @@ module atg_su_exp #(
 					assign dw_sm_s[gb]  = dwarp_rep[(16 + gwm*5 + 3)*WARP_W + gb] && en_post_exp7[gwm*8 + 4 + gwn];
 					assign dw_r6_s[gb]  = dwarp_rep[(16 + gwm*5 + 4)*WARP_W + gb] && en_post_exp8[gwm*8 + gwn];
 				end
-				assign dcov[gwm*16 + gwn*4 +: 4]    = cov[dw_cov_s*32 + gwm*16 + gwn*4 +: 4];
-				assign dxp_raw[gwm*16 + gwn*4 +: 4] = xp[dw_xp_s*32 + gwm*16 + gwn*4 +: 4];
-				assign ddw[gwm*16 + gwn*4 +: 4]     = dw[dw_dw_s*32 + gwm*16 + gwn*4 +: 4];
-				assign dsm[gwm*16 + gwn*4 +: 4]     = smw[dw_sm_s*32 + gwm*16 + gwn*4 +: 4];
-				assign dr6[gwm*16 + gwn*4 +: 4]     = r6w[dw_r6_s*32 + gwm*16 + gwn*4 +: 4];
+				assign dcov[gwm*16 + gwn*4 +: 4]    = cov[{dw_cov_s, gwm[0], gwn[1:0], 2'b00} +: 4];
+				assign dxp_raw[gwm*16 + gwn*4 +: 4] = xp[{dw_xp_s, gwm[0], gwn[1:0], 2'b00} +: 4];
+				assign ddw[gwm*16 + gwn*4 +: 4]     = dw[{dw_dw_s, gwm[0], gwn[1:0], 2'b00} +: 4];
+				assign dsm[gwm*16 + gwn*4 +: 4]     = smw[{dw_sm_s, gwm[0], gwn[1:0], 2'b00} +: 4];
+				assign dr6[gwm*16 + gwn*4 +: 4]     = r6w[{dw_r6_s, gwm[0], gwn[1:0], 2'b00} +: 4];
 			end
 		end
 	endgenerate
@@ -444,14 +444,25 @@ module atg_su_exp #(
 	wire [4:0] dl0_rsm   = {dq_dl_rsm, 2'b00};
 	wire [4:0] dl0_zsm_0 = {dq_dl_zsm_0, 2'b00};
 	wire [4:0] dl0_zsm_1 = {dq_dl_zsm_1, 2'b00};
-	wire [31:0] drow = {{(32-WARP_W){1'b0}}, dwarp_rep[64*WARP_W +: WARP_W]} * G + {27'd0, dl0} / NPHYS;
+	wire [RW-1:0] drow_rw;
+	generate
+		if (G == 8) begin : g_drow8
+			assign drow_rw = {dwarp_rep[64*WARP_W +: WARP_W], dq_dl[2:0]};
+		end else if (G == 4) begin : g_drow4
+			assign drow_rw = {dwarp_rep[64*WARP_W +: WARP_W], dq_dl[2:1]};
+		end else if (G == 2) begin : g_drow2
+			assign drow_rw = {dwarp_rep[64*WARP_W +: WARP_W], dq_dl[2]};
+		end else begin : g_drow1
+			assign drow_rw = dwarp_rep[64*WARP_W +: WARP_W];
+		end
+	endgenerate
 	wire [CAW-1:0] dcrow, xcrow;
 	generate
 		if (RT_AW == 0) begin : g_crow_single
-			assign dcrow = drow[RW-1:0];
+			assign dcrow = drow_rw;
 			assign xcrow = xrow[RW-1:0];
 		end else begin : g_crow_mrt
-			assign dcrow = {drow[RW-1:0], drt[RT_AW-1:0]};
+			assign dcrow = {drow_rw, drt[RT_AW-1:0]};
 			assign xcrow = {xrow[RW-1:0], tk_xcrow[RT_AW-1:0]};
 		end
 	endgenerate
@@ -1034,24 +1045,36 @@ module atg_su_exp #(
 		end
 	endgenerate
 	wire unused_dl0_rsm_ab = &{1'b0, dl0_rsm_a, dl0_rsm_b};
-	always @(*) begin
-		ls = 8'd0;
-		for (i = 0; i < 4; i = i + 1) begin
-			ls[1:0] = rsm[8 * (({27'd0, dl0_rsm_s[(i*4 + 0)*5 +: 5]} + i) % NPHYS) + 0 +: 2];
-			ls[3:2] = rsm[8 * (({27'd0, dl0_rsm_s[(i*4 + 1)*5 +: 5]} + i) % NPHYS) + 2 +: 2];
-			ls[5:4] = rsm[8 * (({27'd0, dl0_rsm_s[(i*4 + 2)*5 +: 5]} + i) % NPHYS) + 4 +: 2];
-			ls[7:6] = rsm[8 * (({27'd0, dl0_rsm_s[(i*4 + 3)*5 +: 5]} + i) % NPHYS) + 6 +: 2];
-			zexp[i] = ddw[dl0_zsm_ddw[i*5 +: 5] + i[4:0]];
+	localparam integer LN_W = $clog2(NPHYS);
+	genvar gi_sm;
+	generate
+		for (gi_sm = 0; gi_sm < 4; gi_sm = gi_sm + 1) begin : g_sm_lane
+			wire [4:0] idx_r0 = {dl0_rsm_s[(gi_sm*4 + 0)*5 + 2 +: 3], gi_sm[1:0]};
+			wire [4:0] idx_r1 = {dl0_rsm_s[(gi_sm*4 + 1)*5 + 2 +: 3], gi_sm[1:0]};
+			wire [4:0] idx_r2 = {dl0_rsm_s[(gi_sm*4 + 2)*5 + 2 +: 3], gi_sm[1:0]};
+			wire [4:0] idx_r3 = {dl0_rsm_s[(gi_sm*4 + 3)*5 + 2 +: 3], gi_sm[1:0]};
+			wire [7:0] ls_w = {
+				rsm[{idx_r3[LN_W-1:0], 3'd6} +: 2],
+				rsm[{idx_r2[LN_W-1:0], 3'd4} +: 2],
+				rsm[{idx_r1[LN_W-1:0], 3'd2} +: 2],
+				rsm[{idx_r0[LN_W-1:0], 3'd0} +: 2]
+			};
+			wire zexp_w = ddw[{dl0_zsm_ddw[gi_sm*5 + 2 +: 3], gi_sm[1:0]}];
 `ifdef MUT_SMASK_AND
-			smask[4 * i +: 4] = (dr6[dl0_zsm_dr6[i*5 +: 5] + i[4:0]] ? ls[3:0] : 4'hF) &
-				(dsm[dl0_zsm_dsm[i*5 +: 5] + i[4:0]] ? ls[7:4] & ls[3:0] : 4'hF);
+			wire [3:0] smask_w = (dr6[{dl0_zsm_dr6[gi_sm*5 + 2 +: 3], gi_sm[1:0]}] ? ls_w[3:0] : 4'hF) &
+				(dsm[{dl0_zsm_dsm[gi_sm*5 + 2 +: 3], gi_sm[1:0]}] ? ls_w[7:4] & ls_w[3:0] : 4'hF);
 `else
-			smask[4 * i +: 4] = (dr6[dl0_zsm_dr6[i*5 +: 5] + i[4:0]] ? ls[3:0] : 4'hF) &
-				(dsm[dl0_zsm_dsm[i*5 +: 5] + i[4:0]] ? ls[7:4] : 4'hF);
+			wire [3:0] smask_w = (dr6[{dl0_zsm_dr6[gi_sm*5 + 2 +: 3], gi_sm[1:0]}] ? ls_w[3:0] : 4'hF) &
+				(dsm[{dl0_zsm_dsm[gi_sm*5 + 2 +: 3], gi_sm[1:0]}] ? ls_w[7:4] : 4'hF);
 `endif
-			smok[i] = smask[4 * i +: 4] != 4'd0;
+			always @(*) begin
+				zexp[gi_sm]          = zexp_w;
+				smask[4*gi_sm +: 4]  = smask_w;
+				smok[gi_sm]          = (smask_w != 4'd0);
+			end
 		end
-	end
+	endgenerate
+	always @(*) ls = 8'd0;
 
 	wire [127:0] dsv_mux;
 	genvar gds;
@@ -1489,7 +1512,7 @@ module atg_su_exp #(
 
 	wire unused_exp_asic = &{1'b0, en_post_exp7, en_post_exp20[15:12], dl0_zsm_0, dl0_zsm_1, dq_dl_zsm_0, dq_dl_zsm_1};
 	wire unused_ok = &{1'b0, x_last, x_sbe, x_pc, x_a, x_c, x_mask[NPHYS-1:0], x_info[31:18],
-		x_uop, fl_info[95:61], fl_data[7:0], tgt, xrow, lane0, zrow, drow, fq, dqs, mesh_done_unused,
+		x_uop, fl_info[95:61], fl_data[7:0], tgt, xrow, lane0, zrow, drow_rw, fq, dqs, mesh_done_unused,
 		mesh_pb_10, mesh_vb_10, dwarp, dq, dcrow, dq_rep[7*3 +: 3],
 		dwarp_rep[16*WARP_W +: WARP_W], dwarp_rep[18*WARP_W +: WARP_W],
 		dwarp_rep[21*WARP_W +: WARP_W], dwarp_rep[23*WARP_W +: WARP_W],

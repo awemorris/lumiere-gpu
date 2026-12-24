@@ -103,17 +103,13 @@ module atg_su_fpu #(
 
 	wire rst_p = !rst_n;
 
+	(* keep = "true", equivalent_register_removal = "no" *) reg en_post_l1;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [6:0] en_post_l2;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [15:0] en_post_fp0, en_post_fp1, en_post_fp2, en_post_fp3, en_post_fp4, en_post_fp5, en_post_fp6;
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
-			en_post_fp0 <= 16'd0;
-			en_post_fp1 <= 16'd0;
-			en_post_fp2 <= 16'd0;
-			en_post_fp3 <= 16'd0;
-			en_post_fp4 <= 16'd0;
-			en_post_fp5 <= 16'd0;
-			en_post_fp6 <= 16'd0;
-		end else begin
+			en_post_l1  <= 1'b1;
+			en_post_l2  <= 7'h7F;
 			en_post_fp0 <= 16'hFFFF;
 			en_post_fp1 <= 16'hFFFF;
 			en_post_fp2 <= 16'hFFFF;
@@ -121,6 +117,16 @@ module atg_su_fpu #(
 			en_post_fp4 <= 16'hFFFF;
 			en_post_fp5 <= 16'hFFFF;
 			en_post_fp6 <= 16'hFFFF;
+		end else begin
+			en_post_l1  <= en;
+			en_post_l2  <= {7{en_post_l1}};
+			en_post_fp0 <= {16{en_post_l2[0]}};
+			en_post_fp1 <= {16{en_post_l2[1]}};
+			en_post_fp2 <= {16{en_post_l2[2]}};
+			en_post_fp3 <= {16{en_post_l2[3]}};
+			en_post_fp4 <= {16{en_post_l2[4]}};
+			en_post_fp5 <= {16{en_post_l2[5]}};
+			en_post_fp6 <= {16{en_post_l2[6]}};
 		end
 	end
 

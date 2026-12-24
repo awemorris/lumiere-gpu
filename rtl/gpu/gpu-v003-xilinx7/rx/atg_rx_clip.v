@@ -37,7 +37,8 @@
 
 module atg_rx_clip #(
 	parameter ENABLE_CPOLY = 1,
-	parameter ENABLE_MULTIVIEWPORT = 0
+	parameter ENABLE_MULTIVIEWPORT = 0,
+	parameter MAX_FB_LAYERS = 1
 ) (
 input wire clk,
 input wire rst_n,
@@ -46,12 +47,14 @@ input wire st_we,
 input wire [8:0] st_idx,
 input wire [31:0] st_wdata,
 input wire raw_kick,
+	input wire sess_abort,
 	/* Primitives to the RX */
 input wire prim_valid,
 output wire prim_ready,
 input wire [25:0] prim_vtx,
 input wire [2:0] prim_free,
 input wire prim_last,
+	input wire [31:0] prim_id,
 	/* PT read (shared with atg_rx_scan in atg_rx: scan has priority) */
 output wire pt_rd,
 output wire [7:0] pt_idx,
@@ -63,12 +66,19 @@ output wire pt_active,
 output reg cl_valid,
 input wire cl_ready,
 output wire [701:0] cl_tri,
-output wire [14:0] cl_prim_id,
+	output wire [31:0] cl_prim_id,
+	output wire [31:0] cl_layer,
+	output wire [31:0] cl_vp_idx,
+	output wire [3:0] cl_sel_vp,
+	output wire [3:0] cl_sel_sc,
 output reg cl_last,
 output wire busy
 );
 	`include "ghci_regs.vh"
 	`include "atg1_regs.vh"
+	localparam [8:0] S_VIEW_IDX         = 9'h02B;
+	localparam [8:0] S_VP_SC_CNT        = 9'h02D;
+	localparam [8:0] S_RX_VTX_EXP_FLAGS = 9'h1FA;
 localparam [31:0] ONE = 32'h3F800000;
 localparam [31:0] EPS = 32'h37800000;	/* 2^-16 */
 localparam [223:0] EMPTY = {96'd0, ONE, 96'd0};	/* (0, 0, 0, 1), weights 0 */
@@ -76,15 +86,34 @@ localparam [223:0] EMPTY = {96'd0, ONE, 96'd0};	/* (0, 0, 0, 1), weights 0 */
 wire rst_sync = !rst_n;
 
 	/* STATE: VIEWPORT 0x050-0x053 (16-entry array when ENABLE_MULTIVIEWPORT != 0),
-	 * DEPTH_CLAMP 0x059, RAST_MODE[6], VIEWPORT_IDX 0x065, and DRAW_RAW's words
-	 * 0x1E0-0x1E8 (x, y, z of each vertex). */
+	 * DEPTH_CLAMP 0x059, RAST_MODE[6], VIEWPORT_IDX 0x065, S_VIEW_IDX 0x02B,
+	 * S_VP_SC_CNT 0x02D, S_RX_VTX_EXP_FLAGS 0x1FA, and DRAW_RAW's words 0x1E0-0x1E8. */
 	reg [31:0] rw [0:8];
 wire [127:0] r_vp;
 wire [127:0] vp = r_vp;
 
 reg [1:0] dc;
 reg discard;
+	reg [4:0] view_idx;
+	reg multiview_en;
+	reg [11:0] fb_layers;
+	reg [4:0] active_vp_cnt;
+	reg [4:0] active_sc_cnt;
+	reg exp_layer, exp_vp_idx, exp_prim_id;
+	reg [3:0] r_sel_vp, r_sel_sc;
+	reg [31:0] r_v0_pt68, r_v0_pt69, r_v0_pt70;
+	reg [31:0] cur_draw_prim_id;
+	reg [31:0] r_out_pid_cur, r_out_layer_cur, r_out_vp_cur;
+	reg [31:0] r_out_prim_id, r_out_layer, r_out_vp_idx;
+	reg [3:0] r_out_sel_vp, r_out_sel_sc;
+	reg r_layer_drop;
 	integer s_idx;
+
+	localparam [2:0] S_IDLE = 3'd0, S_READ = 3'd1, S_TRIV = 3'd2, S_LOAD = 3'd3,
+		S_CMD = 3'd4, S_CWAIT = 3'd5, S_EMIT = 3'd6, S_OUT = 3'd7;
+	reg [2:0] st;
+	reg raw;
+	wire [3:0] vp_rd_idx_eff = (st == S_IDLE || raw) ? 4'd0 : r_sel_vp;
 
 wire [31:0] st_wdata_rw = st_wdata;
 wire [15:0] st_wdata_vp [0:7];
@@ -112,6 +141,7 @@ wire [15:0] st_wdata_vp [0:7];
 		reg [3:0] vp_idx;
 		reg [3:0] r_vp_idx_w [0:7];
 		reg [1:0] r_vp_idx_r [0:7][0:3];
+		reg [1:0] r_vp_rd_hi_d [0:7];
 		reg [1:0] r_vp_idx_hi [0:7];
 		reg [127:0] r_vp_mvp;
 	assign r_vp = r_vp_mvp;
@@ -145,15 +175,16 @@ wire [15:0] st_wdata_vp [0:7];
 
 	wire [3:0] vp_idx_nxt_lo = (st_we && st_idx == GHCI_S_VIEWPORT_IDX) ? st_wdata[3:0] : vp_idx;
 	wire [3:0] vp_idx_nxt_hi = (st_we && st_idx == GHCI_S_VIEWPORT_IDX) ? st_wdata[3:0] : vp_idx;
-	wire [1:0] vp_idx_r_lo0  = (st_we && st_idx == GHCI_S_VIEWPORT_IDX) ? st_wdata[1:0] : vp_idx[1:0];
-	wire [1:0] vp_idx_r_lo1  = (st_we && st_idx == GHCI_S_VIEWPORT_IDX) ? st_wdata[1:0] : vp_idx[1:0];
-	wire [1:0] vp_idx_r_hi0  = (st_we && st_idx == GHCI_S_VIEWPORT_IDX) ? st_wdata[1:0] : vp_idx[1:0];
-	wire [1:0] vp_idx_r_hi1  = (st_we && st_idx == GHCI_S_VIEWPORT_IDX) ? st_wdata[1:0] : vp_idx[1:0];
+		wire [1:0] vp_idx_r_lo0  = vp_rd_idx_eff[1:0];
+		wire [1:0] vp_idx_r_lo1  = vp_rd_idx_eff[1:0];
+		wire [1:0] vp_idx_r_hi0  = vp_rd_idx_eff[1:0];
+		wire [1:0] vp_idx_r_hi1  = vp_rd_idx_eff[1:0];
 		always @(posedge clk or posedge rst_sync) begin
 			if (rst_sync) begin
 				vp_idx <= 4'd0;
 				for (s_idx = 0; s_idx < 8; s_idx = s_idx + 1) begin
 					r_vp_idx_w[s_idx]    <= 4'd0;
+					r_vp_rd_hi_d[s_idx]  <= 2'd0;
 					r_vp_idx_hi[s_idx]   <= 2'd0;
 					r_vp_idx_r[s_idx][0] <= 2'd0;
 					r_vp_idx_r[s_idx][1] <= 2'd0;
@@ -162,16 +193,18 @@ wire [15:0] st_wdata_vp [0:7];
 				end
 			end else begin
 				for (s_idx = 0; s_idx < 4; s_idx = s_idx + 1) begin
-					r_vp_idx_w[s_idx]  <= vp_idx_nxt_lo;
-					r_vp_idx_hi[s_idx] <= r_vp_idx_w[s_idx][3:2];
+					r_vp_idx_w[s_idx]    <= vp_idx_nxt_lo;
+					r_vp_rd_hi_d[s_idx]  <= vp_rd_idx_eff[3:2];
+					r_vp_idx_hi[s_idx]   <= r_vp_rd_hi_d[s_idx];
 					r_vp_idx_r[s_idx][0] <= vp_idx_r_lo0;
 					r_vp_idx_r[s_idx][1] <= vp_idx_r_lo0;
 					r_vp_idx_r[s_idx][2] <= vp_idx_r_lo1;
 					r_vp_idx_r[s_idx][3] <= vp_idx_r_lo1;
 				end
 				for (s_idx = 4; s_idx < 8; s_idx = s_idx + 1) begin
-					r_vp_idx_w[s_idx]  <= vp_idx_nxt_hi;
-					r_vp_idx_hi[s_idx] <= r_vp_idx_w[s_idx][3:2];
+					r_vp_idx_w[s_idx]    <= vp_idx_nxt_hi;
+					r_vp_rd_hi_d[s_idx]  <= vp_rd_idx_eff[3:2];
+					r_vp_idx_hi[s_idx]   <= r_vp_rd_hi_d[s_idx];
 					r_vp_idx_r[s_idx][0] <= vp_idx_r_hi0;
 					r_vp_idx_r[s_idx][1] <= vp_idx_r_hi0;
 					r_vp_idx_r[s_idx][2] <= vp_idx_r_hi1;
@@ -202,14 +235,36 @@ wire [15:0] st_wdata_vp [0:7];
 
 	always @(posedge clk or posedge rst_sync) begin
 		if (rst_sync) begin
-			dc      <= 2'd0;
-			discard <= 1'b0;
+			dc            <= 2'd0;
+			discard       <= 1'b0;
+			view_idx      <= 5'd0;
+			multiview_en  <= 1'b0;
+			fb_layers     <= 12'd1;
+			active_vp_cnt <= 5'd1;
+			active_sc_cnt <= 5'd1;
+			exp_layer     <= 1'b0;
+			exp_vp_idx    <= 1'b0;
+			exp_prim_id   <= 1'b0;
 		end else begin
 			if (st_we) begin
 				if (st_idx == GHCI_S_DEPTH_CLAMP)
 					dc <= st_wdata[1:0];
 				if (st_idx == GHCI_S_RAST_MODE)
 					discard <= st_wdata[6];
+				if (st_idx == S_VIEW_IDX) begin
+					view_idx     <= st_wdata[4:0];
+					multiview_en <= st_wdata[8];
+					fb_layers    <= (st_wdata[20:9] == 12'd0) ? 12'd1 : st_wdata[20:9];
+		end
+				if (st_idx == S_VP_SC_CNT) begin
+					active_vp_cnt <= (st_wdata[4:0] == 5'd0) ? 5'd1 : st_wdata[4:0];
+					active_sc_cnt <= (st_wdata[12:8] == 5'd0) ? 5'd1 : st_wdata[12:8];
+	end
+				if (st_idx == S_RX_VTX_EXP_FLAGS) begin
+					exp_layer   <= st_wdata[0];
+					exp_vp_idx  <= st_wdata[1];
+					exp_prim_id <= st_wdata[2];
+				end
 			end
 		end
 	end
@@ -224,13 +279,10 @@ localparam [6:0] PL_MUT = 7'b1111111;
 `endif
 wire p_far = dc[1] && !dc[0];
 
-localparam [2:0] S_IDLE = 3'd0, S_READ = 3'd1, S_TRIV = 3'd2, S_LOAD = 3'd3,
-		S_CMD = 3'd4, S_CWAIT = 3'd5, S_EMIT = 3'd6, S_OUT = 3'd7;
-	reg [2:0] st;
 reg [23:0] ent;
 	reg [2:0] fl;
 	reg [1:0] kind;	/* 0 point, 1 line, 2 triangle */
-reg last, raw;
+	reg last;
 
 	/* Vertex positions from PT (3 vertices x 128 bits); weights [223:128] are constant */
 	reg [127:0] vv_pos [0:2];
@@ -246,11 +298,11 @@ wire [3:0] rd_k3 = r_rd_k3;
 assign pt_active = (st == S_READ) && (|r_rd_v);
 	reg [223:0] o0, o1, o2;	/* the output primitive */
 reg [29:0] r_out_hdr;
-reg [14:0] prim_cnt_r, cur_prim_id_r, r_out_prim_id;
-wire [14:0] prim_cnt_nxt;
-wire prim_cnt_co_unused;
-	am_add #(.W(15)) u_prim_cnt (.a(prim_cnt_r), .b(15'd1), .ci(1'b0), .s(prim_cnt_nxt), .co(prim_cnt_co_unused));
 assign cl_prim_id = r_out_prim_id;
+	assign cl_layer   = r_out_layer;
+	assign cl_vp_idx  = r_out_vp_idx;
+	assign cl_sel_vp  = r_out_sel_vp;
+	assign cl_sel_sc  = r_out_sel_sc;
 reg ofl;	/* it is the primitive's last output (it carries the flags) */
 	reg [6:0] pl;	/* planes still to cut */
 reg first;
@@ -284,6 +336,19 @@ wire [31:0] pt_rdata_b = pt_rdata;
 
 wire [3:0] rd_lim = kind == 2'd0 ? 4'd4 : kind == 2'd1 ? 4'd8 : 4'd12;
 wire [3:0] rd_lim_m1 = kind == 2'd0 ? 4'd3 : kind == 2'd1 ? 4'd7 : 4'd11;
+	wire exp_any = exp_layer || exp_vp_idx || exp_prim_id;
+	wire [3:0] rd_last_k = exp_any ? 4'd14 : rd_lim_m1;
+	wire rd_end = exp_any ? (rd_n == 4'd15) : (rd_n == rd_lim);
+
+	wire [31:0] v0_layer_32  = exp_layer   ? r_v0_pt68 : 32'd0;
+	wire [31:0] v0_vp_32     = exp_vp_idx  ? r_v0_pt69 : 32'd0;
+	wire [31:0] v0_prim_32   = exp_prim_id ? r_v0_pt70 : cur_draw_prim_id;
+	wire [31:0] eff_layer_32 = multiview_en ? {27'd0, view_idx} : v0_layer_32;
+	wire layer_drop_w        = !multiview_en && (eff_layer_32 >= {20'd0, fb_layers});
+	wire [3:0] sel_vp_w      = (ENABLE_MULTIVIEWPORT != 0) ?
+		((v0_vp_32 < {27'd0, active_vp_cnt}) ? v0_vp_32[3:0] : 4'd0) : 4'd0;
+	wire [3:0] sel_sc_w      = (ENABLE_MULTIVIEWPORT != 0) ?
+		((v0_vp_32 < {27'd0, active_sc_cnt}) ? v0_vp_32[3:0] : 4'd0) : 4'd0;
 wire [3:0] ld_idx;
 	/* rd_n + 1, ld_idx + 1, es + 1, ti + 1, ti + 2 (pure-LUT +1/+2 on small counters) */
 wire [3:0] rd_n1 = {rd_n[3] ^ (&rd_n[2:0]), rd_n[2] ^ (&rd_n[1:0]), rd_n[1] ^ rd_n[0], ~rd_n[0]};
@@ -450,7 +515,7 @@ reg r_ld_line;
 
 	generate
 	if (ENABLE_CPOLY != 0) begin : gen_cpoly
-		atg_rx_cpoly cpoly (.clk(clk), .rst_n(rst_n), .vp(vp), .ld_we(ld_we), .ld_idx(ld_idx),
+		atg_rx_cpoly cpoly (.clk(clk), .rst_n(rst_n && !sess_abort), .vp(vp), .ld_we(ld_we), .ld_idx(ld_idx),
 			.ld_data(ld_data), .ld_n({2'd0, nv}), .ld_line(r_ld_line),
 			.cmd_valid(cmd_valid), .cmd_ready(cmd_ready), .cmd_plane(cmd_plane),
 			.cmd_first(first), .done(cp_done), .n_out(n_out), .rd_idx(rd_idx),
@@ -537,15 +602,18 @@ wire [223:0] raw_o2 = {ONE, 64'd0, ONE, rw[8], rw[7], rw[6]};
 	endgenerate
 assign cl_tri[701:672] = r_out_hdr;
 
-	/* PT reads: vertex rd_n / 4, word rd_n % 4, data the next cycle. */
-assign pt_rd = st == S_READ && rd_n < rd_lim && !pt_busy;
-assign pt_idx = rd_n[3:2] == 2'd0 ? ent[7:0] : rd_n[3:2] == 2'd1 ? ent[15:8] : ent[23:16];
-assign pt_word = {5'd0, rd_n[1:0]};
-assign prim_ready = (st == S_IDLE);
+	/* PT reads: vertex rd_n / 4, word rd_n % 4 (plus v0 words 68..70 for rd_n=12..14). */
+	assign pt_rd = (st == S_READ) && !rd_end && !pt_busy && !sess_abort;
+	assign pt_idx = (rd_n >= 4'd12) ? ent[7:0] :
+		(rd_n[3:2] == 2'd0 ? ent[7:0] : rd_n[3:2] == 2'd1 ? ent[15:8] : ent[23:16]);
+	assign pt_word = (rd_n == 4'd12) ? 7'd68 :
+		(rd_n == 4'd13) ? 7'd69 :
+		(rd_n == 4'd14) ? 7'd70 : {5'd0, rd_n[1:0]};
+	assign prim_ready = (st == S_IDLE) && !sess_abort;
 assign busy = (st != S_IDLE);
 
 	/* Pre-computed next control signals for ld_data and o0/o1/o2 slices */
-wire ld_trig_triv = (st == S_TRIV) && (triv_step == 3'd3);
+	wire ld_trig_triv = (st == S_TRIV) && (triv_step == 3'd5);
 wire ld_trig_load = (st == S_LOAD) && !ld_we && !r_ld_we_s[0] && (ld1 < {2'd0, nv});
 wire ld_we_nxt = ld_trig_triv || ld_trig_load;
 wire [1:0] ld_sel_nxt = (st == S_TRIV) ? 2'd0 : ((r_ld_idx == 4'd0) ? 2'd1 : 2'd2);
@@ -560,14 +628,15 @@ wire cr_st, cr_pl, cr_val;
 	assign cr_pl = cmd_ready;
 	assign cr_val = cmd_ready;
 
-wire out_raw_trig   = (st == S_IDLE) && rk_trig;
-wire out_disc_trig  = (st == S_IDLE) && !rk_trig && prim_valid && discard;
-wire out_pt_ok      = (st == S_TRIV) && (triv_step == 3'd4) && (kind == 2'd0) && (r_t0[1:0] == 2'b11);
-wire out_pt_drop    = (st == S_TRIV) && (triv_step == 3'd4) && (kind == 2'd0) && (r_t0[1:0] != 2'b11);
-wire out_triv_acc   = (st == S_TRIV) && (triv_step == 3'd4) && (kind != 2'd0) && r_accept;
-wire out_poly_drop  = !ENABLE_CPOLY && (st == S_TRIV) && (triv_step == 3'd4) && (kind != 2'd0) && !r_accept;
+	wire out_raw_trig   = (st == S_IDLE) && rk_trig && !sess_abort;
+	wire out_disc_trig  = (st == S_IDLE) && !rk_trig && prim_valid && discard && !sess_abort;
+	wire out_layer_drop = (st == S_TRIV) && (triv_step == 3'd6) && r_layer_drop;
+	wire out_pt_ok      = (st == S_TRIV) && (triv_step == 3'd6) && !r_layer_drop && (kind == 2'd0) && (r_t0[1:0] == 2'b11);
+	wire out_pt_drop    = (st == S_TRIV) && (triv_step == 3'd6) && !r_layer_drop && (kind == 2'd0) && (r_t0[1:0] != 2'b11);
+	wire out_triv_acc   = (st == S_TRIV) && (triv_step == 3'd6) && !r_layer_drop && (kind != 2'd0) && r_accept;
+	wire out_poly_drop  = !ENABLE_CPOLY && (st == S_TRIV) && (triv_step == 3'd6) && !r_layer_drop && (kind != 2'd0) && !r_accept;
 wire out_cwait_drop = (st == S_CWAIT) && cp_done && (n_out == 4'd0);
-wire out_all_trig   = out_raw_trig || out_disc_trig || out_pt_ok || out_pt_drop || out_triv_acc || out_poly_drop || out_cwait_drop;
+	wire out_all_trig   = out_raw_trig || out_disc_trig || out_layer_drop || out_pt_ok || out_pt_drop || out_triv_acc || out_poly_drop || out_cwait_drop;
 
 wire [1:0] osel_nxt_0 = (st == S_EMIT) ? 2'd3 :
 		(out_raw_trig ? 2'd1 : ((out_pt_ok || out_triv_acc) ? 2'd2 : 2'd0));
@@ -609,6 +678,11 @@ wire owe2_nxt = out_all_trig || (st == S_EMIT && es == 3'd3);
 				r_ovv1_s[s_idx]   <= 2'd0;
 				r_ovv2_s[s_idx]   <= 2'd0;
 			end
+		end else if (sess_abort) begin
+			r_ld_we_s <= 14'd0;
+			r_owe0_s  <= 14'd0;
+			r_owe1_s  <= 14'd0;
+			r_owe2_s  <= 14'd0;
 		end else begin
 			r_ld_we_s <= {14{ld_we_nxt}};
 			r_owe0_s  <= {14{owe0_nxt}};
@@ -644,15 +718,63 @@ wire hdr_we_hi = (st == S_OUT)  && !(cl_valid && cl_ready);
 
 	always @(posedge clk or posedge rst_sync) begin
 		if (rst_sync) begin
-			ent           <= 24'd0;
-			r_out_hdr     <= 30'd0;
-			prim_cnt_r    <= 15'd0;
-			cur_prim_id_r <= 15'd0;
-			r_out_prim_id <= 15'd0;
+			ent              <= 24'd0;
+			r_out_hdr        <= 30'd0;
+			cur_draw_prim_id <= 32'd0;
+			r_v0_pt68        <= 32'd0;
+			r_v0_pt69        <= 32'd0;
+			r_v0_pt70        <= 32'd0;
+			r_sel_vp         <= 4'd0;
+			r_sel_sc         <= 4'd0;
+			r_layer_drop     <= 1'b0;
+			r_out_pid_cur    <= 32'd0;
+			r_out_layer_cur  <= 32'd0;
+			r_out_vp_cur     <= 32'd0;
+			r_out_prim_id    <= 32'd0;
+			r_out_layer      <= 32'd0;
+			r_out_vp_idx     <= 32'd0;
+			r_out_sel_vp     <= 4'd0;
+			r_out_sel_sc     <= 4'd0;
+		end else if (sess_abort) begin
+			r_sel_vp         <= 4'd0;
+			r_sel_sc         <= 4'd0;
+			r_layer_drop     <= 1'b0;
 		end else begin
-			if (st == S_IDLE && prim_valid) begin
-				cur_prim_id_r <= prim_cnt_r;
-				prim_cnt_r    <= prim_last ? 15'd0 : prim_cnt_nxt;
+			if (st == S_IDLE && rk_fsm) begin
+				r_sel_vp        <= 4'd0;
+				r_sel_sc        <= 4'd0;
+				r_layer_drop    <= 1'b0;
+				r_out_pid_cur   <= 32'd0;
+				r_out_layer_cur <= multiview_en ? {27'd0, view_idx} : 32'd0;
+				r_out_vp_cur    <= 32'd0;
+			end else if (st == S_IDLE && prim_valid) begin
+				cur_draw_prim_id <= prim_id;
+				r_v0_pt68        <= 32'd0;
+				r_v0_pt69        <= 32'd0;
+				r_v0_pt70        <= 32'd0;
+				r_sel_vp         <= 4'd0;
+				r_sel_sc         <= 4'd0;
+				r_layer_drop     <= 1'b0;
+				if (discard) begin
+					r_out_pid_cur   <= prim_id;
+					r_out_layer_cur <= 32'd0;
+					r_out_vp_cur    <= 32'd0;
+			end
+				end
+			if (st == S_READ && rd_v3) begin
+				if (rd_k3 == 4'd12) r_v0_pt68 <= pt_rdata_b;
+				if (rd_k3 == 4'd13) r_v0_pt69 <= pt_rdata_b;
+				if (rd_k3 == 4'd14) r_v0_pt70 <= pt_rdata_b;
+			end
+			if (st == S_READ && rd_v3 && rd_k3 == rd_last_k) begin
+				r_sel_vp <= sel_vp_w;
+				r_sel_sc <= sel_sc_w;
+			end
+			if (st == S_TRIV && triv_step == 3'd0) begin
+				r_out_pid_cur   <= v0_prim_32;
+				r_out_layer_cur <= eff_layer_32;
+				r_out_vp_cur    <= v0_vp_32;
+				r_layer_drop    <= layer_drop_w;
 			end
 			if (ent_we_lo)
 				ent[11:0]  <= rk_ent_lo ? 12'd0 : prim_vtx[11:0];
@@ -660,7 +782,11 @@ wire hdr_we_hi = (st == S_OUT)  && !(cl_valid && cl_ready);
 				ent[23:12] <= rk_ent_hi ? 12'd0 : prim_vtx[23:12];
 			if (hdr_we_lo) begin
 				r_out_hdr[15:0]  <= ent[15:0];
-				r_out_prim_id    <= cur_prim_id_r;
+				r_out_prim_id    <= r_out_pid_cur;
+				r_out_layer      <= r_out_layer_cur;
+				r_out_vp_idx     <= r_out_vp_cur;
+				r_out_sel_vp     <= r_sel_vp;
+				r_out_sel_sc     <= r_sel_sc;
 			end
 			if (hdr_we_hi)
 				r_out_hdr[29:16] <= {kind, raw, ofl ? fl : 3'd0, ent[23:16]};
@@ -696,6 +822,15 @@ wire hdr_we_hi = (st == S_OUT)  && !(cl_valid && cl_ready);
 			ti        <= 4'd0;
 			es        <= 3'd0;
 			rd_idx    <= 4'd0;
+		end else if (sess_abort) begin
+			r_rd_v    <= 3'b000;
+			ld_we     <= 1'b0;
+			st        <= S_IDLE;
+			cl_valid  <= 1'b0;
+			cl_last   <= 1'b0;
+			cmd_valid <= 1'b0;
+			triv_step <= 3'd0;
+			rd_n      <= 4'd0;
 		end else begin
 			r_rd_v  <= {r_rd_v[1:0], pt_rd};
 			r_rd_k1 <= rd_n;
@@ -726,25 +861,29 @@ wire hdr_we_hi = (st == S_OUT)  && !(cl_valid && cl_ready);
 			end
 		S_READ: begin
 			if (pt_rd)
-				rd_n <= rd_n1;
-			if (rd_v3 && rd_k3 == rd_lim_m1) begin
+				rd_n <= (exp_any && (rd_n == rd_lim_m1)) ? 4'd12 : rd_n1;
+			if (rd_v3 && rd_k3 == rd_last_k) begin
 				triv_step <= 3'd0;
 				st <= S_TRIV;
 			end
 		end
 		S_TRIV: begin
-			if (triv_step != 3'd4) begin
+			if (triv_step != 3'd6) begin
 				triv_step <= {triv_step[2] ^ (triv_step[1] & triv_step[0]),
 				              triv_step[1] ^ triv_step[0],
 				              ~triv_step[0]};
-				if (triv_step == 3'd3) begin
+				if (triv_step == 3'd5) begin
 					r_t0 <= t0;
 					r_accept <= accept;
 					r_guard <= guard;
 				end
 			end else begin
 				triv_step <= 3'd0;
-				if (kind == 2'd0) begin
+				if (r_layer_drop) begin
+				kind <= 2'd2;
+				ofl <= 1'b1;
+				st <= S_OUT;
+				end else if (kind == 2'd0) begin
 					/* a point: planes 0-2 only */
 					if (r_t0[1:0] != 2'b11)
 						kind <= 2'd2;

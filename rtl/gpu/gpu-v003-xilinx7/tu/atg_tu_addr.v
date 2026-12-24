@@ -32,10 +32,16 @@ module atg_tu_addr #(
 	parameter ENABLE_ARRAY = 1,
 	parameter ENABLE_MSAA = 1,
 	parameter ENABLE_FFILT = 1,
-	parameter ONE_TAP = 0	/* atg_tu_foot's: one texel a lane (no bilinear, no gather) */
+	parameter ONE_TAP = 0,	/* atg_tu_foot's: one texel a lane (no bilinear, no gather) */
+	parameter ENABLE_TEXEL_BUFFER = 0,
+	parameter ENABLE_ASTC = 0,
+	parameter ENABLE_ASTC_HDR = 0,
+	parameter ENABLE_SAMPLER_MINMAX = 0,
+	parameter ENABLE_SAMPLER_YCBCR = 0
 ) (
 input wire clk,
 input wire rst_n,
+	input wire sess_abort,
 	/* STATE broadcast (from atg_cp_state) */
 input wire st_we,
 input wire [9:0] st_idx,
@@ -59,12 +65,16 @@ input wire ta_ready,
 	output reg [511:0] ta_addr,
 output reg [31:0] ta_base_hi,
 output reg [15:0] ta_addr_cy,
+	output reg [15:0] ta_tbuf_hi,
 output reg [15:0] ta_bord,
 	output reg [127:0] ta_wts,
 output reg [15:0] ta_tag,
 output reg [3:0] ta_mask,
 output wire [49:0] ta_ctl,
 output wire [3:0] ta_bcol_idx,
+	output wire [1:0] ta_red_mode,
+	output wire ta_ycbcr_en,
+	output wire [3:0] ta_ycbcr_idx,
 	output reg [127:0] ta_value,
 output reg ta_last
 );
@@ -72,7 +82,9 @@ output reg ta_last
 	`include "ghci_regs.vh"
 	`include "atg1_regs.vh"
 	`include "atg_fmt_info.vh"
+	`include "atg_fmt_v003.vh"
 	`include "atg_tu_fmt.vh"
+	`include "atg_tu_fmt_v003.vh"
 	`include "atg_tu_fn.vh"
 localparam [1:0] OP_TEXL = 2'd0, OP_TEXB = 2'd1, OP_TEXF = 2'd2, OP_TEXSZ = 2'd3;
 localparam [5:0] IDLE         = 6'd0,
@@ -251,10 +263,14 @@ wire [31:0] base_hi;
 	reg [2:0]  r_cmp_op;
 	reg [1:0]  r_bcls;
 	reg [1:0]  r_rowa;
+	reg        r_row64, r_tbuf, r_is1d;
+	reg [3:0]  r_bw, r_bh;
+	reg [3:0]  r_texf_lod_oob, r_texf_tbuf_oob;
 	reg [20:0] r_tfmt;
 	reg [1:0]  r_gwi;
 	reg [31:0] r_dsize_raw, r_image_raw, r_samp_raw, r_dlod_raw;
 	reg [1:0]  r_row_raw;
+	reg        r_row64_raw, r_tbuf_raw, r_is1d_raw;
 
 	/* The descriptor of the quad's slot (4 parallel level read ports). */
 wire [3:0] lvl_l [0:3];
@@ -263,9 +279,14 @@ wire [31:0] plane_l [0:3];
 wire [31:0] base, dsize, image, stride, samp, dlod;
 wire [20:0] tfmt;
 wire [1:0] rowa;	/* the slot's raw TEX_ROW */
+	wire       row64_w, tbuf_w, is1d_w;
 
 
-	atg_tu_desc desc (
+	atg_tu_desc #(
+		.ENABLE_ASTC(ENABLE_ASTC),
+		.ENABLE_ASTC_HDR(ENABLE_ASTC_HDR),
+		.ENABLE_SAMPLER_YCBCR(ENABLE_SAMPLER_YCBCR)
+	) desc (
 		.clk(clk), .rst_n(rst_n), .st_we(st_we), .st_idx(st_idx), .st_wdata(st_wdata),
 		.busy(desc_busy), .rd_slot(slot),
 		.rd_slot_bram0(slot_bram0),
@@ -274,7 +295,7 @@ wire [1:0] rowa;	/* the slot's raw TEX_ROW */
 		.rd_samp_slot_bram(samp_slot_bram),
 		.rd_level(r_lvl[0]), .rd_level1(r_lvl[1]), .rd_level2(r_lvl[2]), .rd_level3(r_lvl[3]),
 		.rd_base(base), .rd_base_hi(base_hi), .rd_size(dsize), .rd_image(image), .rd_stride(stride), .rd_samp(samp),
-		.rd_lod(dlod), .rd_fmt(tfmt), .rd_row(rowa),
+		.rd_lod(dlod), .rd_fmt(tfmt), .rd_row(rowa), .rd_row64(row64_w), .rd_tbuf(tbuf_w), .rd_is1d(is1d_w),
 		.rd_loff(loff_l[0]), .rd_plane(plane_l[0]),
 		.rd_loff1(loff_l[1]), .rd_plane1(plane_l[1]),
 		.rd_loff2(loff_l[2]), .rd_plane2(plane_l[2]),
@@ -317,7 +338,8 @@ wire [3:0] maxl;
 wire maxl_bo_unused;
 	am_sub #(.W(4)) u_maxl (.a(nlev), .b(4'd1), .bi(1'b0), .d(maxl), .bo(maxl_bo_unused));
 
-wire [12:0] fc = tu_fcls(r_tfmt, r_image_raw[GHCI_IMG_FMT +: 4]);
+	wire [12:0] fc = tu_fcls_v3(r_tfmt, r_image_raw[GHCI_IMG_FMT +: 4],
+		(ENABLE_ETC2 != 0), (ENABLE_BC != 0), (ENABLE_ASTC != 0), (ENABLE_ASTC_HDR != 0), (ENABLE_SAMPLER_YCBCR != 0));
 wire tiled0 = r_image_raw[GHCI_IMG_TILED];
 wire [1:0] ms_samples_log2 = (ENABLE_MSAA && !tiled0) ?
 		((r_image_raw[GHCI_IMG_SAMPLES +: 4] == 4'd2) ? 2'd2 :
@@ -344,7 +366,7 @@ wire [2:0] mw = (unn && (mw0 != 3'd2 && mw0 != 3'd3)) ? 3'd2 : mw0;
 
 wire [2:0] cmp_op = r_samp_raw[GHCI_SAMP_COMPARE_OP +: 3];
 wire [2:0] bcol = r_samp_raw[GHCI_SAMP_BORDER +: 3];
-wire [1:0] bcls = bcol[2:1];
+	wire [1:0] bcls = (opr[1:0] == OP_TEXF) ? 2'd1 : bcol[2:1];
 wire mag_lin = r_samp_raw[GHCI_SAMP_MAG_LINEAR];
 wire min_lin = r_samp_raw[GHCI_SAMP_MIN_LINEAR];
 wire samp_cmp = r_samp_raw[GHCI_SAMP_COMPARE];
@@ -352,11 +374,14 @@ wire samp_miplin = r_samp_raw[GHCI_SAMP_MIP_LINEAR];
 
 	/* Stage DECODE_DESC2 wires (from registered r_fc, r_image_raw, r_row_raw, r_ms) */
 wire legacy_d2 = r_fc[3], depth_d2 = r_fc[7];
-wire blk_d2 = (ENABLE_BC || ENABLE_ETC2) ? r_fc[12] : 1'b0;
+	wire blk_d2 = ((ENABLE_BC != 0) || (ENABLE_ETC2 != 0) || (ENABLE_ASTC != 0)) ? r_fc[12] : 1'b0;
 wire [2:0] psl_d2 = r_fc[2:0];
 wire f565_d2 = legacy_d2 && (r_image_raw[GHCI_IMG_FMT +: 4] == 4'd4);
 wire tiled_d2 = r_image_raw[GHCI_IMG_TILED] && (legacy_d2 || psl_d2 == 3'd1 || psl_d2 == 3'd2);
-wire [1:0] rowa_d2 = (tiled_d2 || blk_d2 || r_ms_ctl) ? 2'd0 : r_row_raw;
+	wire tbuf_d2 = (ENABLE_TEXEL_BUFFER != 0) && r_tbuf_raw;
+	wire [1:0] rowa_d2 = (tiled_d2 || blk_d2 || r_ms_ctl || tbuf_d2) ? 2'd0 : r_row_raw;
+	wire row64_d2 = !(tiled_d2 || blk_d2 || r_ms_ctl || tbuf_d2) && r_row64_raw;
+	wire [7:0] blk_wh_d2 = atg_fmt_blk_wh_v3(r_tfmt[7:0]);
 wire [2:0] tg_s_w = (opr[5:4] == 2'd0) ? r_tfmt[GHCI_TFMT_SWIZZLE +: 3] :
 	                    (opr[5:4] == 2'd1) ? r_tfmt[GHCI_TFMT_SWIZZLE + 3 +: 3] :
 	                    (opr[5:4] == 2'd2) ? r_tfmt[GHCI_TFMT_SWIZZLE + 6 +: 3] :
@@ -367,7 +392,7 @@ wire [1:0] tg_src_w = (tg_s_w == 3'd0 || tg_s_w == 3'd7) ? opr[5:4] :
 	                      (tg_s_w == 3'd1) ? 2'd2 : 2'd3;
 wire tg_const_w = (tg_s_w == 3'd1 || tg_s_w == 3'd2);
 	/* verilator lint_off UNUSEDSIGNAL */
-wire [67:0] tg_i_w = atg_fmt_info(r_tfmt[7:0]);
+	wire [67:0] tg_i_w = atg_fmt_info_v3(r_tfmt[7:0]);
 	/* verilator lint_on UNUSEDSIGNAL */
 wire [6:0] tg_pos_w = (r_gwi_src == 2'd0) ? tg_i_w[16 +: 7] :
 	                      (r_gwi_src == 2'd1) ? tg_i_w[29 +: 7] :
@@ -392,7 +417,7 @@ wire nofetch_bord, nofetch_a_lo, nofetch_a_hi;
 	assign nofetch_a_hi = r_nofetch;
 wire cmp_d2    = depth_d2 && r_samp_cmp && !r_op_b1[4] && !r_qlod[4];
 wire filt_d2   = legacy_d2 ? (!depth_d2 || cmp_d2) : (r_fc[6] || cmp_d2);
-wire f32_d2    = (ENABLE_FFILT != 0) && !legacy_d2 && !r_nofetch && !((r_fc[5] && (bcol[2:1] != 2'd3)) || cmp_d2);
+	wire f32_d2    = (ENABLE_FFILT != 0) && !legacy_d2 && !r_nofetch && !((r_fc[5] && (r_bcls != 2'd3)) || cmp_d2);
 wire miplin_d2 = ENABLE_TRILINEAR ? (filt_d2 && !r_gather_ctl && !r_unn_tcrd[0] && r_samp_miplin) : 1'b0;
 wire cmp = r_cmp;
 wire filt = r_filt;
@@ -544,6 +569,8 @@ wire [3:0]   f_bord_l [0:3];
 wire [15:0]  f_fuv_l [0:3];
 wire [15:0]  wts_lo_l [0:3];
 wire [7:0]   f_fw_l [0:3];
+	wire [3:0]   f_tbuf_hi_l [0:3];
+	wire [3:0]   f_tbuf_cy_l;
 
 wire [3:0] cnt1_bo_unused;
 wire [3:0] lb1_co_unused;
@@ -718,7 +745,7 @@ wire [47:0] lstr_l [0:3];
 		wire lay_texf_cube = r_op_texf[4 + gl] && !r_arr_b[gl] && r_cube_lay[gl];
 		wire lay_norm_arr  = !r_op_texf[4 + gl] && r_arr_b[gl];
 		wire [15:0] lay = lay_texf_arr  ? (r_sfl_ge_cnt[gl] ? r_cnt1[gl] : sfl[15:0]) :
-			                  lay_texf_cube ? (r_sfl_gt5[gl]    ? 16'd5      : sfl[15:0]) :
+			                  lay_texf_cube ? (r_sfl_ge_cnt[gl] ? r_cnt1[gl] : sfl[15:0]) :
 			                  lay_norm_arr  ? lyr : 16'd0;
 		assign lay_w[gl] = lay;
 		wire [39:0] lstr_lo_w, lstr_hi_w;
@@ -769,7 +796,14 @@ wire [47:0] lstr_l [0:3];
 	wire [15:0] val_hi = r_val_texsz_hi[gl] ? r_hl1[gl] :
 		                     r_val_qlod_hi[gl]  ? r_lamp[gl][15:0] :
 		                     r_val_cmp_hi[gl]   ? cw3[31:16] : 16'd0;
-	assign val_l[gl] = {val_hi, val_lo};
+		wire        tbuf_sz_nz = (cw0 != 32'd0);
+		wire [31:0] val_tbuf   = (smpq || nlevq) ? 32'd1 :
+		                         tbuf_sz_nz ? 32'd0 :
+		                         dszq ? 32'd1 : r_dsize_raw;
+		assign val_l[gl] = (ENABLE_TEXEL_BUFFER != 0 && r_tbuf && r_op_texsz[gl]) ? val_tbuf : {val_hi, val_lo};
+
+		wire texf_lay_oob = (r_arr_b[gl] || r_cube_lay[gl]) && (r_cw4_neg_lo[gl] || r_sfl_ge_cnt[gl]);
+		wire texf_ext_oob = r_tbuf ? r_texf_tbuf_oob[gl] : (r_texf_lod_oob[gl] || texf_lay_oob);
 
 		/* Stage B: Footprint and address expansion (LAT=5) */
 
@@ -780,11 +814,16 @@ wire [47:0] lstr_l [0:3];
 			.ENABLE_BC(ENABLE_BC),
 			.ENABLE_ETC2(ENABLE_ETC2),
 			.ENABLE_MSAA(ENABLE_MSAA),
-			.ONE_TAP(ONE_TAP)
+			.ONE_TAP(ONE_TAP),
+			.ENABLE_TEXEL_BUFFER(ENABLE_TEXEL_BUFFER),
+			.ENABLE_ASTC(ENABLE_ASTC),
+			.ENABLE_SAMPLER_YCBCR(ENABLE_SAMPLER_YCBCR)
 		) u_foot (
 			.clk(clk), .rst_n(rst_n), .en(1'b1),
 			.op({r_op_texf[gl], 1'b0}), .gather(gather_foot[gl]), .cube(r_cube_foot[gl]), .is3d(r_is3d_foot[gl]), .tiled(r_tiled), .lin(r_lin[gl]),
-			.ms(r_ms_b[gl]), .ms2(r_ms2_b[gl]), .smp(r_foot_smp[gl]), .psl(r_psl), .ra(r_rowa), .blk(r_blk),
+			.ms(r_ms_b[gl]), .ms2(r_ms2_b[gl]), .smp(r_foot_smp[gl]), .psl(r_psl), .ra(r_rowa),
+			.row64(r_row64), .tbuf(r_tbuf), .is1d(r_is1d), .texf_ext_oob(texf_ext_oob),
+			.bw(r_bw), .bh(r_bh), .blk(r_blk),
 			.row(pas[2]), .col(pas[3]), .gwi(gwi), .p0(pas[0]),
 			.mu(r_mu), .mv(r_mv), .mw(r_mw), .off(r_foot_off[gl]),
 			.x(r_foot_x[gl]), .y(r_foot_y[gl]), .z(r_foot_z[gl]),
@@ -792,7 +831,8 @@ wire [47:0] lstr_l [0:3];
 			.wl(r_wl[gl]), .hl(r_hl[gl]), .dl(r_dl[gl]), .face(cf[gl]),
 			.lbase(r_lbase[gl]), .plane(r_plane[gl]),
 			.stride(r_stride), .addr(f_addr_l[gl]), .bord(f_bord_l[gl]),
-			.fuv(f_fuv_l[gl]), .fw(f_fw_l[gl])
+			.fuv(f_fuv_l[gl]), .fw(f_fw_l[gl]),
+			.tbuf_off_hi(f_tbuf_hi_l[gl]), .tbuf_cy(f_tbuf_cy_l[gl])
 		);
 	wire [15:0] wts_lo_w = r_lin_wts[gl] ? f_fuv_l[gl] : 16'd0;
 	assign wts_lo_l[gl] = wts_lo_w;
@@ -804,7 +844,7 @@ wire split = f32 && r_psl == 3'd3 && linq && (r_blk || !gather_ctl);
 wire quad = f32 && r_psl == 3'd4 && r_blk && linq;	/* 16-byte blocks: 4 passes */
 
 wire [7:0] desc_busy_b = {8{desc_busy}};
-assign tx_ready = st[IDLE] && !desc_busy_b[0];
+	assign tx_ready = st[IDLE] && !desc_busy_b[0] && !sess_abort;
 assign ta_valid = ta_valid_r;
 
 wire [1:0] tsz = r_legacy ? 2'd0 : r_psl == 3'd0 ? 2'd2 : r_psl == 3'd1 ? 2'd1 : 2'd0;
@@ -819,23 +859,21 @@ wire [49:0] ta_ctl_w = {quad, pas[3], r_tfmt[20:9], r_fc[8], vkf, nsl, tsz, pas[
 		r_op_texf[8], r_nofetch_ctl, r_fc[9], linq};
 assign ta_ctl = ta_ctl_w;
 assign ta_bcol_idx = r_dlod_raw[GHCI_TEX_BORDER_IDX +: 4];
+	assign ta_red_mode  = (ENABLE_SAMPLER_MINMAX != 0 && !r_op_texf[8] && !r_nofetch_ctl && !r_gather_ctl) ? r_samp_raw[18:17] : 2'd0;
+	assign ta_ycbcr_en  = (ENABLE_SAMPLER_YCBCR != 0 && !r_nofetch_ctl) ? r_dlod_raw[3] : 1'b0;
+	assign ta_ycbcr_idx = (ENABLE_SAMPLER_YCBCR != 0 && !r_nofetch_ctl) ? r_dlod_raw[31:28] : 4'd0;
 
 	/* Fanout-decoupled slice enables for wide registers crd (640b) and ta_addr/ta_wts/ta_value */
 
 wire [7:0]  idle_ce_g;
-
 wire [79:0] idle_ce_s;
-
-wire [8:0]  idle_meta_ce = {9{st[IDLE] && tx_valid && !desc_busy_b[5]}};
-
+wire [8:0]  idle_meta_ce = {9{st[IDLE] && tx_valid && !desc_busy_b[5] && !sess_abort}};
 wire [3:0]  wdesc1_en;
-assign wdesc1_en[0] = st_is_idle_wd1[0] && tx_valid && !desc_busy_b[6];
-assign wdesc1_en[1] = st_is_idle_wd1[1] && tx_valid && !desc_busy_b[6];
-assign wdesc1_en[2] = st_is_idle_wd1[2] && tx_valid && !desc_busy_b[6];
-assign wdesc1_en[3] = st_is_idle_wd1[3] && tx_valid && !desc_busy_b[7];
-
+assign wdesc1_en[0] = st_is_idle_wd1[0] && tx_valid && !desc_busy_b[6] && !sess_abort;
+assign wdesc1_en[1] = st_is_idle_wd1[1] && tx_valid && !desc_busy_b[6] && !sess_abort;
+assign wdesc1_en[2] = st_is_idle_wd1[2] && tx_valid && !desc_busy_b[6] && !sess_abort;
+assign wdesc1_en[3] = st_is_idle_wd1[3] && tx_valid && !desc_busy_b[7] && !sess_abort;
 wire [6:0]  wdesc2_en = {7{st[WAIT_DESC1]}};
-
 wire [1:0]  ld_desc_en = {2{st[WAIT_DESC2]}};
 
 wire [1:0]  dec_desc_en = {2{st[LOAD_DESC]}};
@@ -1016,6 +1054,47 @@ reg [23:0] la2d_ce;
 			lb3_ce_wts   <= 8'd0;
 			lb3_ce_val   <= 8'd0;
 			lb3_ce_bord  <= 1'b0;
+		end else if (sess_abort) begin
+			st <= 51'd1 << IDLE;
+			st_is_idle_crd <= 8'hFF;
+			st_is_idle_wd1 <= 4'hF;
+			wdesc1_ce    <= 33'd0;
+			wdesc2_ce    <= 53'd0;
+			ld_desc_ce   <= 16'd0;
+			dec_desc_ce  <= 29'd0;
+			dec_desc2_ce <= 16'd0;
+			la0_ce       <= 5'd0;
+			la0bf_ce     <= 8'd0;
+			la0bg_ce     <= 8'd0;
+			la0bh_ce     <= 6'd0;
+			la0bi_ce     <= 2'd0;
+			la0bj_ce     <= 2'd0;
+			la0bk_ce     <= 1'b0;
+			la0c_ce      <= 8'd0;
+			la0c2_ce     <= 12'd0;
+			la0d_ce      <= 8'd0;
+			la0e_ce      <= 12'd0;
+			la0e2_ce     <= 8'd0;
+			la0f_ce      <= 1'b0;
+			la0g_ce      <= 8'd0;
+			la0b_hi_ce   <= 8'd0;
+			la0bb_ce     <= 16'd0;
+			la0bc_ce     <= 12'd0;
+			la1a_ce      <= 12'd0;
+			la1_ce       <= 16'd0;
+			la1b_ce      <= 18'd0;
+			la2d_ce      <= 24'd0;
+			lb3_ce_a     <= 32'd0;
+			lb3_ce_wts   <= 8'd0;
+			lb3_ce_val   <= 8'd0;
+			lb3_ce_bord  <= 1'b0;
+			ta_valid_r <= 1'b0;
+			r_nxt <= 5'h14;
+			pas <= 4'd0;
+			linq <= 1'b0;
+			depf <= 1'b0;
+			mipf <= 1'b0;
+			job <= 3'd0;
 		end else begin
 			if (idle_meta_ce[0]) opr[2:0]  <= tx_op[2:0];
 			if (idle_meta_ce[1]) opr[5:3]  <= tx_op[5:3];
@@ -1056,7 +1135,7 @@ reg [23:0] la2d_ce;
 			if (ld_desc_ce[15]) r_tfmt[7:4]        <= tfmt[7:4];
 			if (ld_desc_ce[13]) r_tfmt[15:8]       <= tfmt[15:8];
 			if (ld_desc_ce[14]) r_tfmt[20:16]      <= tfmt[20:16];
-			if (ld_desc_ce[6])  r_nlev_pre         <= (image[3:0] == 4'd0) ? 4'd1 : (image[3:0] > 4'd13) ? 4'd13 : image[3:0];
+			if (ld_desc_ce[6])  r_nlev_pre         <= (image[3:0] == 4'd0) ? 4'd1 : image[3:0];
 			if (ld_desc_ce[7])  r_cnt_zero         <= (image[31:16] == 16'd0);
 
 			if (wdesc2_en[5]) begin
@@ -1094,12 +1173,12 @@ reg [23:0] la2d_ce;
 				r_miplin <= {5{miplin_d2}};
 			end
 			if (dec_desc2_ce[14]) begin
-				r_lfetch_const[0] <= r_cw2_neg[0] ? 4'd0 : (r_cw2_gt0[0] || (crd[64 +: 4]  > r_maxl)) ? r_maxl : crd[64 +: 4];
-				r_lfetch_const[1] <= r_cw2_neg[1] ? 4'd0 : (r_cw2_gt0[1] || (crd[224 +: 4] > r_maxl)) ? r_maxl : crd[224 +: 4];
+				r_lfetch_const[0] <= tbuf_d2 ? 4'd0 : r_cw2_neg[0] ? 4'd0 : (r_cw2_gt0[0] || (crd[64 +: 4]  > r_maxl)) ? r_maxl : crd[64 +: 4];
+				r_lfetch_const[1] <= tbuf_d2 ? 4'd0 : r_cw2_neg[1] ? 4'd0 : (r_cw2_gt0[1] || (crd[224 +: 4] > r_maxl)) ? r_maxl : crd[224 +: 4];
 			end
 			if (dec_desc2_ce[15]) begin
-				r_lfetch_const[2] <= r_cw2_neg[2] ? 4'd0 : (r_cw2_gt0[2] || (crd[384 +: 4] > r_maxl)) ? r_maxl : crd[384 +: 4];
-				r_lfetch_const[3] <= r_cw2_neg[3] ? 4'd0 : (r_cw2_gt0[3] || (crd[544 +: 4] > r_maxl)) ? r_maxl : crd[544 +: 4];
+				r_lfetch_const[2] <= tbuf_d2 ? 4'd0 : r_cw2_neg[2] ? 4'd0 : (r_cw2_gt0[2] || (crd[384 +: 4] > r_maxl)) ? r_maxl : crd[384 +: 4];
+				r_lfetch_const[3] <= tbuf_d2 ? 4'd0 : r_cw2_neg[3] ? 4'd0 : (r_cw2_gt0[3] || (crd[544 +: 4] > r_maxl)) ? r_maxl : crd[544 +: 4];
 			end
 
 			if (st[CUBE]) begin
@@ -1298,9 +1377,12 @@ reg [23:0] la2d_ce;
 		end
 
 		for (k = 0; k < 4; k = k + 1) begin
+			if (lb3_ce_a[k*8])
+				ta_tbuf_hi[k*4 +: 4] <= (ENABLE_TEXEL_BUFFER != 0 && r_tbuf && !r_nofetch_a[k*8]) ? f_tbuf_hi_l[k] : 4'd0;
 			for (si = 0; si < 4; si = si + 1) begin
 				if (lb3_ce_a[k*8 + si*2])
-					ta_addr_cy[k*4 + si] <= !r_nofetch_a[k*8 + si*2] && (f_addr_l[k][si*32 +: 32] < r_base);
+					ta_addr_cy[k*4 + si] <= !r_nofetch_a[k*8 + si*2] &&
+						((ENABLE_TEXEL_BUFFER != 0 && r_tbuf) ? f_tbuf_cy_l[k] : (f_addr_l[k][si*32 +: 32] < r_base));
 			end
 		end
 		if (ld_desc_ce[0]) begin
@@ -1320,7 +1402,12 @@ reg [23:0] la2d_ce;
 		if (ld_desc_ce[9])  r_samp_raw[31:16]  <= samp[31:16];
 		if (ld_desc_ce[10]) r_dlod_raw[15:0]   <= dlod[15:0];
 		if (ld_desc_ce[11]) r_dlod_raw[31:16]  <= dlod[31:16];
-		if (ld_desc_ce[14]) r_row_raw          <= rowa;
+		if (ld_desc_ce[14]) begin
+			r_row_raw   <= rowa;
+			r_row64_raw <= row64_w;
+			r_tbuf_raw  <= tbuf_w;
+			r_is1d_raw  <= is1d_w;
+	end
 
 		if (dec_desc_ce[0])  r_w0_a <= w0_a;
 		if (dec_desc_ce[23]) r_w0_u <= w0_u;
@@ -1399,8 +1486,29 @@ reg [23:0] la2d_ce;
 			r_f565          <= f565_d2;
 			r_tiled         <= tiled_d2;
 			r_rowa          <= rowa_d2;
+			r_row64         <= row64_d2;
+			r_tbuf          <= tbuf_d2;
+			r_is1d          <= r_is1d_raw;
+			r_bw            <= blk_wh_d2[3:0];
+			r_bh            <= blk_wh_d2[7:4];
 			r_gwi           <= gwi_d2;
 			r_max_lt_min    <= max_lt_min_bo;
+	end
+			if (dec_desc2_ce[14]) begin
+			r_texf_lod_oob[0]  <= r_ms_ctl ? (r_cw2_neg[0] || r_cw2_gt0[0] || (r_ms_log2 == 2'd1 ? (crd[64 +: 4]  >= 4'd2) : (crd[64 +: 4]  >= 4'd4)))
+			                               : (r_cw2_neg[0] || r_cw2_gt0[0] || (crd[64 +: 4]  > r_maxl));
+			r_texf_lod_oob[1]  <= r_ms_ctl ? (r_cw2_neg[1] || r_cw2_gt0[1] || (r_ms_log2 == 2'd1 ? (crd[224 +: 4] >= 4'd2) : (crd[224 +: 4] >= 4'd4)))
+			                               : (r_cw2_neg[1] || r_cw2_gt0[1] || (crd[224 +: 4] > r_maxl));
+			r_texf_tbuf_oob[0] <= (r_foot_x[0] >= r_dsize_raw);
+			r_texf_tbuf_oob[1] <= (r_foot_x[1] >= r_dsize_raw);
+	end
+			if (dec_desc2_ce[15]) begin
+			r_texf_lod_oob[2]  <= r_ms_ctl ? (r_cw2_neg[2] || r_cw2_gt0[2] || (r_ms_log2 == 2'd1 ? (crd[384 +: 4] >= 4'd2) : (crd[384 +: 4] >= 4'd4)))
+			                               : (r_cw2_neg[2] || r_cw2_gt0[2] || (crd[384 +: 4] > r_maxl));
+			r_texf_lod_oob[3]  <= r_ms_ctl ? (r_cw2_neg[3] || r_cw2_gt0[3] || (r_ms_log2 == 2'd1 ? (crd[544 +: 4] >= 4'd2) : (crd[544 +: 4] >= 4'd4)))
+			                               : (r_cw2_neg[3] || r_cw2_gt0[3] || (crd[544 +: 4] > r_maxl));
+			r_texf_tbuf_oob[2] <= (r_foot_x[2] >= r_dsize_raw);
+			r_texf_tbuf_oob[3] <= (r_foot_x[3] >= r_dsize_raw);
 		end
 		if (dec_desc2_ce[1]) begin
 			r_qlod_lraw     <= r_qlod[3:0];

@@ -42,6 +42,7 @@ module atg_blt_2d #(
 ) (
 input wire clk,
 input wire rst_n,
+	input wire sess_abort,
 input wire st_we,
 input wire [8:0] st_idx,
 input wire [31:0] st_wdata,
@@ -88,6 +89,7 @@ wire [15:0] depth_u;
 wire [LINE_BITS-1:0] fill_line;
 wire c_op2;
 wire [8:0] c_resolve;
+	wire [31:0] c_ds_resolve;
 
 	atg_blt_cfg #(
 		.LINE_BYTES(LINE_BYTES),
@@ -95,7 +97,7 @@ wire [8:0] c_resolve;
 		.ENABLE_TILE(ENABLE_TILE)
 	) cfg (
 		.clk(clk), .rst_n(rst_n), .st_we(st_we), .st_idx(st_idx), .st_wdata(st_wdata),
-		.op(o_op), .op2(c_op2), .resolve(c_resolve), .blend(o_blend), .rev(o_rev), .psl(o_psl), .keep(o_keep), .op_ok(op_ok),
+		.op(o_op), .op2(c_op2), .resolve(c_resolve), .ds_resolve(c_ds_resolve), .blend(o_blend), .rev(o_rev), .psl(o_psl), .keep(o_keep), .op_ok(op_ok),
 		.x0(clip_x0), .y0(clip_y0), .x1(clip_x1), .y1(clip_y1), .dx(dx), .dy(dy),
 		.src_xy(s_src_xy), .dbase(dbase_u), .dbase_hi(dbase_hi_u), .sbase(sbase_u), .sbase_hi(sbase_hi_u), .dstride(dstride_u),
 		.sstride(sstride_u), .src_slice(src_slice_u), .dst_slice(dst_slice_u), .depth(depth_u), .fill_line(fill_line)
@@ -110,6 +112,9 @@ reg m_dtile, m_stile;	/* the destination (TILE), the source (UNTILE) is tiled */
 reg [2:0] psl;		/* log2 of the pixel's bytes */
 reg [3:0] m_keep;
 reg m_burst;
+	reg [7:0] m_keep8;
+	reg abort_r;
+	wire abort_act = sess_abort || abort_r;
 
 	/* The pixel offset of pixel x in a row (linear or in 4x4 tiles); its bytes are this << psl. */
 	function [ADDR_W-1:0] x_pixels;
@@ -1210,7 +1215,7 @@ assign {
 wire g2_v_skid, g2_v_ctl;
 	assign g2_v_skid = g2_valid;
 	assign g2_v_ctl = g2_valid;
-wire skid_clr = !(state_b4_1 && state_ctl[3:0] == S_BURST[3:0]);
+wire skid_clr = !(state_b4_1 && state_ctl[3:0] == S_BURST[3:0]) || abort_act;
 wire skid_in_ready;
 wire issue_rdy;
 
@@ -1255,7 +1260,7 @@ wire fail_fsm3   = fail_buf[7];
 wire fail        = fail_raw;
 wire [LINE_BITS-1:0] buf0, buf1, bufd;
 
-wire crd_cond = (r_st_crd && q_free_leg && wr_idle && !fail_raw);
+	wire crd_cond = (r_st_crd && q_free_leg && wr_idle && !fail_raw && !abort_act);
 wire crd_c0 = crd_cond;
 wire crd_c1 = crd_cond;
 wire crd_c2 = crd_cond;
@@ -1263,12 +1268,12 @@ wire rd_go_lo = crd_c0 && (rd_first || rd_second);
 wire rd_go_hi = crd_c1 && (rd_first || rd_second);
 wire rd_go_ctl = crd_c2 && (rd_first || rd_second);
 wire rd_go = rd_go_ctl;
-wire drd_go = r_st_drd && q_free_leg && wr_idle && !fail_raw;
-wire can_wr = q_free_leg && !fail_raw;
+	wire drd_go = r_st_drd && q_free_leg && wr_idle && !fail_raw && !abort_act;
+	wire can_wr = q_free_leg && !fail_raw && !abort_act;
 wire wr_go = r_st_wr && can_wr;
 
 wire leg_req_needed = r_st_wr || (wr_idle && (r_st_drd || (r_st_crd && (rd_first || rd_second))));
-wire leg_issue = q_free_leg && !fail_raw && leg_req_needed;
+	wire leg_issue = q_free_leg && !fail_raw && !abort_act && leg_req_needed;
 wire wr_go_ctl = wr_go;
 
 wire mc_fsm = m_copy, mc_issue = m_copy, mc_bk0 = m_copy, mc_bk1 = m_copy;
@@ -1392,7 +1397,7 @@ wire rsp_valid_port, rsp_valid_bst, rsp_valid_fsm;
 	assign rsp_valid_fsm = rsp_valid;
 
 	atg_blt_port #(.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT)) port (
-		.clk(clk), .rst_n(rst_n), .clr(r_st_idle && kick),
+		.clk(clk), .rst_n(rst_n), .clr(r_st_idle && kick && !sess_abort),
 		.issue(leg_issue), .i_write(wr_go_ctl),
 		.i_line(port_i_line),
 		.i_slot(rd_go ? (rd_first ? {1'b0, n0_slot} : 2'd1) : drd_go ? 2'd2 : 2'd0),
@@ -1737,7 +1742,7 @@ wire [US:0] issue_p_end = p_p_end;
 
 wire [US-1:0] p_dlo_lo_b0, p_dlo_lo_b1, p_dlo_lo_b2, p_dlo_lo_b3;
 wire [US:0] issue_p_end_b0, issue_p_end_b1, issue_p_end_b2, issue_p_end_b3;
-wire [3:0] m_keep_b0, m_keep_b1, m_keep_b2, m_keep_b3;
+	wire [7:0] m_keep8_b0, m_keep8_b1, m_keep8_b2, m_keep8_b3;
 	genvar g_ib;
 	generate
 		for (g_ib = 0; g_ib < US; g_ib = g_ib + 1) begin : g_pdl
@@ -1752,11 +1757,11 @@ wire [3:0] m_keep_b0, m_keep_b1, m_keep_b2, m_keep_b3;
 			assign issue_p_end_b2[g_ib] = issue_p_end[g_ib];
 			assign issue_p_end_b3[g_ib] = issue_p_end[g_ib];
 		end
-		for (g_ib = 0; g_ib < 4; g_ib = g_ib + 1) begin : g_mkb
-			assign m_keep_b0[g_ib] = m_keep[g_ib];
-			assign m_keep_b1[g_ib] = m_keep[g_ib];
-			assign m_keep_b2[g_ib] = m_keep[g_ib];
-			assign m_keep_b3[g_ib] = m_keep[g_ib];
+		for (g_ib = 0; g_ib < 8; g_ib = g_ib + 1) begin : g_mkb
+			assign m_keep8_b0[g_ib] = m_keep8[g_ib];
+			assign m_keep8_b1[g_ib] = m_keep8[g_ib];
+			assign m_keep8_b2[g_ib] = m_keep8[g_ib];
+			assign m_keep8_b3[g_ib] = m_keep8[g_ib];
 		end
 	endgenerate
 
@@ -1765,13 +1770,13 @@ reg [LINE_BYTES-1:0] issue_be;
 	always @(*) begin
 		for (ib = 0; ib < LINE_BYTES; ib = ib + 1) begin
 			if (ib < 16)
-				issue_be[ib] = ib[US:0] >= {1'b0, p_dlo_lo_b0} && ib[US:0] < issue_p_end_b0 && !m_keep_b0[ib % 4];
+				issue_be[ib] = ib[US:0] >= {1'b0, p_dlo_lo_b0} && ib[US:0] < issue_p_end_b0 && !m_keep8_b0[ib % 8];
 			else if (ib < 32)
-				issue_be[ib] = ib[US:0] >= {1'b0, p_dlo_lo_b1} && ib[US:0] < issue_p_end_b1 && !m_keep_b1[ib % 4];
+				issue_be[ib] = ib[US:0] >= {1'b0, p_dlo_lo_b1} && ib[US:0] < issue_p_end_b1 && !m_keep8_b1[ib % 8];
 			else if (ib < 48)
-				issue_be[ib] = ib[US:0] >= {1'b0, p_dlo_lo_b2} && ib[US:0] < issue_p_end_b2 && !m_keep_b2[ib % 4];
+				issue_be[ib] = ib[US:0] >= {1'b0, p_dlo_lo_b2} && ib[US:0] < issue_p_end_b2 && !m_keep8_b2[ib % 8];
 			else
-				issue_be[ib] = ib[US:0] >= {1'b0, p_dlo_lo_b3} && ib[US:0] < issue_p_end_b3 && !m_keep_b3[ib % 4];
+				issue_be[ib] = ib[US:0] >= {1'b0, p_dlo_lo_b3} && ib[US:0] < issue_p_end_b3 && !m_keep8_b3[ib % 8];
 		end
 	end
 
@@ -1800,7 +1805,7 @@ wire [3:0] bw_slot_p1, bw_slot_p2;
 		bst_rd_valid = 1'b0;
 		bst_rd_line = bst_rd_line_w;
 		bst_rd_tag = {1'b0, 2'd0, bw_bank_dup, bw_sub_ctl ? bw_slot_p1 : bw_slot_cnt};
-		if (is_burst_mem && bst_can_fill_p && bst_rd_need && !bst_rd_err) begin
+		if (is_burst_mem && bst_can_fill_p && bst_rd_need && !bst_rd_err && !abort_act) begin
 			bst_rd_valid = 1'b1;
 		end
 	end
@@ -1921,6 +1926,11 @@ wire [3:0] mc_mid;
 			s1_valid <= 1'b0;
 			s2_valid <= 1'b0;
 			s3_valid <= 1'b0;
+		end else if (abort_act) begin
+			s1_valid <= 1'b0;
+			s2_valid <= 1'b0;
+			if (br_rdy_leaf[145])
+			s3_valid <= 1'b0;
 		end else if (br_rdy_leaf[145]) begin
 			s1_valid <= br_active;
 			s2_valid <= s1_valid;
@@ -1950,7 +1960,7 @@ wire bwv_tag = bwv_buf[6];
 wire bwv_ctl = bwv_buf[7];
 	/* AMB Arbiter: write takes precedence over read to clear buffer space */
 wire bst_wr_fire = bwv_ctl && req_rdy_i;
-wire bst_rd_can = bst_rd_need && !bwv_ctl;
+	wire bst_rd_can = bst_rd_need && !bwv_ctl && !bst_rd_err && !abort_act;
 wire bst_rd_fire = bst_rd_can && bst_can_fill_p && req_rdy_i;
 wire bst_req_valid = bwv_ctl || bst_rd_valid;
 wire bst_req_write = bwv_ctl;
@@ -2653,8 +2663,8 @@ wire br_seg_is_last_1 = (br_seg_idx == bank_last_seg_1);
 wire br_seg_is_last = br_bank ? br_seg_is_last_1 : br_seg_is_last_0;
 wire p_valid_brdp;
 	assign p_valid_brdp = p_valid;
-	wire brdp0_pre = (!bank_active[0] || !bank_closed[0]) && mc_issue && !bwv_ctl && !bw_bank_br0;
-	wire brdp1_pre = (!bank_active[1] || !bank_closed[1]) && mc_issue && !bwv_ctl &&  bw_bank_br1;
+	wire brdp0_pre = (!bank_active[0] || !bank_closed[0]) && mc_issue && !bwv_ctl && !bw_bank_br0 && !bst_rd_err && !abort_act;
+	wire brdp1_pre = (!bank_active[1] || !bank_closed[1]) && mc_issue && !bwv_ctl &&  bw_bank_br1 && !bst_rd_err && !abort_act;
 	wire brdp0_inc = p_valid_brdp && req_rdy_i && brdp0_pre;
 	wire brdp1_inc = p_valid_brdp && req_rdy_i && brdp1_pre;
 wire brdp0_dec = rsp_rd_bst && (rsp_tag[4] == 1'b0);
@@ -2687,7 +2697,9 @@ reg r_burst_drain_done;
 		if (rst_b2d_high)
 			r_burst_drain_done <= 1'b0;
 		else
-			r_burst_drain_done <= r_st_burst && b_draining && !s1_valid && !s2_valid && !s3_valid && (burst_wr_out == 5'd0) && !rsp_valid_bst;
+			r_burst_drain_done <= r_st_burst && b_draining && !s1_valid && !s2_valid && !s3_valid &&
+				(burst_wr_out == 5'd0) && (bank_rd_pending_0 == 5'd0) && (bank_rd_pending_1 == 5'd0) &&
+				!rsp_valid_bst;
 	end
 wire burst_drain_done = r_burst_drain_done;
 
@@ -3167,9 +3179,12 @@ reg r_smear_x;
 
 	always @(posedge clk or posedge rst_b2d_high) begin
 		if (rst_b2d_high) begin
-			m_keep <= 4'd0;
+			m_keep  <= 4'd0;
+			m_keep8 <= 8'd0;
 		end else if (ik_cfg_ctl) begin
-			m_keep <= o_keep;
+			m_keep  <= o_keep;
+			m_keep8 <= (o_psl == 3'd3 && o_keep != 4'd0) ?
+				{3'b111, o_keep[1], {4{o_keep[0]}}} : {o_keep, o_keep};
 		end
 	end
 
@@ -3275,12 +3290,12 @@ wire ce_rows_r_hi = ce_rows_raw;
 		if (rst_b2d_high) begin
 			is_burst <= 1'b0;
 		end else begin
-			if (r_st_init1) begin
+			if (r_st_init1 && !abort_act) begin
 				is_burst <= 1'b1;
 			end else if (r_st_burst) begin
 				if (fail_burst || burst_drain_done)
 					is_burst <= 1'b0;
-			end else if (r_st_drain || (r_st_idle && !kick) || (r_st_mul_b && ds_idle_a && !m_burst)) begin
+			end else if (r_st_drain || (r_st_idle && !(kick && !sess_abort)) || (r_st_mul_b && ds_idle_a && !m_burst)) begin
 				is_burst <= 1'b0;
 			end
 		end
@@ -3509,23 +3524,35 @@ wire ce_sb1_lo, ce_sb1_hi;
 
 reg fail_fsm_r;
 	always @(posedge clk or posedge rst_b2d_high) begin
-		if (rst_b2d_high)
+		if (rst_b2d_high) begin
 			fail_fsm_r <= 1'b0;
-		else if (r_st_idle)
+			abort_r    <= 1'b0;
+		end else begin
+			if (r_st_idle) begin
 			fail_fsm_r <= 1'b0;
-		else if (fail_raw)
+				abort_r    <= 1'b0;
+		end else begin
+				if (fail_raw)
 			fail_fsm_r <= 1'b1;
+				if (sess_abort)
+					abort_r <= 1'b1;
+		end
+		end
 	end
 wire leg_crd_done = q_free_leg && wr_idle && !rd_first && !rd_second;
 wire fail_drain_state = r_st_sa || r_st_crd || r_st_cwait ||
 		r_st_drd || r_st_dwait || r_st_wr ||
 		(r_st_burst && !burst_drain_done);
-wire force_drain_fsm = fail_fsm_r && fail_drain_state;
+	wire abort_drain_state = r_st_clip || r_st_start || r_st_start1 || r_st_mul_a ||
+		r_st_init_a || r_st_init0 || r_st_init1 ||
+		r_st_sa || r_st_sa1 || r_st_sb || r_st_sb1 || r_st_sc || r_st_sd ||
+		r_st_crd || r_st_cwait || r_st_drd || r_st_dwait || r_st_blend || r_st_wr;
+	wire force_drain_fsm = (fail_fsm_r && fail_drain_state) || (abort_act && abort_drain_state);
 
 	reg [4:0] st_g0_r, st_g1_r, st_g2_r, st_g3_r, st_g4_r;
 	always @(*) begin
 		case (state_ns[1:0])
-		2'd0: st_g0_r = (kick && op_ok) ? S_CLIP : S_IDLE;
+		2'd0: st_g0_r = (kick && !sess_abort && op_ok) ? S_CLIP : S_IDLE;
 		2'd1: st_g0_r = S_IDLE;
 		2'd2: st_g0_r = S_START1;
 		2'd3: st_g0_r = ds_idle_a ? (m_burst ? S_INIT : S_SA) : S_MUL;
@@ -3573,7 +3600,7 @@ reg done_next_no_clip;
 		busy_next_no_clip = r_busy_q;
 		done_next_no_clip = 1'b0;
 		if (r_st_idle) begin
-			if (kick && op_ok)
+			if (kick && !sess_abort && op_ok)
 				busy_next_no_clip = 1'b1;
 		end else if (r_st_clip) begin
 			busy_next_no_clip = 1'b0;
@@ -3624,44 +3651,49 @@ LUT5 #(.INIT(32'hEFE0_0000)) u_done_d (
 		.I4(rst_n),
 		.O(done_d)
 	);
-wire [4:0] st_d = {state_next_no_clip[4:2], state_d1, state_next_no_clip[0]};
+	wire [4:0] st_d = force_drain_fsm ? S_DRAIN :
+	                  (r_st_idle && sess_abort) ? S_IDLE :
+	                  {state_next_no_clip[4:2], state_d1, state_next_no_clip[0]};
+	wire busy_d_eff = force_drain_fsm ? 1'b1 :
+	                  (r_st_idle && sess_abort) ? 1'b0 : busy_d;
+	wire done_d_eff = !abort_act && done_d;
 
 	/* Direct 1-bit next-state equations for r_st_* FFs (cuts q_free -> r_st_* from 7 LUTs to <= 3 LUTs) */
-wire r_st_clip_next   = r_st_idle && kick && op_ok;
-wire r_st_start_next  = r_st_clip && !cx_empty && !cy_empty;
-wire r_st_start1_next = r_st_start;
-wire r_st_mul_next    = r_st_start1 || (r_st_mul_a && !ds_idle_a);
-wire r_st_init_next   = r_st_mul_a && ds_idle_b && m_burst;
-wire r_st_init0_next  = r_st_init_a;
-wire r_st_init1_next  = r_st_init0;
-wire r_st_burst_next  = r_st_init1 || (r_st_burst && !burst_drain_done && !fail_fsm_r);
-wire r_st_sa_next     = (r_st_mul_a && ds_idle_a && !m_burst) ||
-	                        (r_st_wr && !fail_fsm_r && q_free_st && !(r_seg_last && rows_is_zero));
-wire r_st_sa1_next    = r_st_sa && !fail_fsm_r;
-wire r_st_sb_next     = r_st_sa1;
-wire r_st_sb1_next    = r_st_sb;
-wire r_st_sc_next     = r_st_sb1;
-wire r_st_sd_next     = r_st_sc;
-wire r_st_crd_next    = (r_st_sd && m_copy_a) || (r_st_crd && !fail_fsm_r && !leg_crd_done);
-wire r_st_cwait_next  = (r_st_crd && !fail_fsm_r && leg_crd_done) ||
-	                        (r_st_cwait && !fail_fsm_r && !(q_free_st && rd_idle));
-wire r_st_drd_next    = (r_st_sd && !m_copy_a && m_blend) ||
+	wire r_st_clip_next   = !abort_act && r_st_idle && kick && op_ok;
+	wire r_st_start_next  = !abort_act && r_st_clip && !cx_empty && !cy_empty;
+	wire r_st_start1_next = !abort_act && r_st_start;
+	wire r_st_mul_next    = !abort_act && (r_st_start1 || (r_st_mul_a && !ds_idle_a));
+	wire r_st_init_next   = !abort_act && r_st_mul_a && ds_idle_b && m_burst;
+	wire r_st_init0_next  = !abort_act && r_st_init_a;
+	wire r_st_init1_next  = !abort_act && r_st_init0;
+	wire r_st_burst_next  = (!abort_act && r_st_init1) || (r_st_burst && !burst_drain_done && !fail_fsm_r);
+	wire r_st_sa_next     = !abort_act && ((r_st_mul_a && ds_idle_a && !m_burst) ||
+	                        (r_st_wr && !fail_fsm_r && q_free_st && !(r_seg_last && rows_is_zero)));
+	wire r_st_sa1_next    = !abort_act && r_st_sa && !fail_fsm_r;
+	wire r_st_sb_next     = !abort_act && r_st_sa1;
+	wire r_st_sb1_next    = !abort_act && r_st_sb;
+	wire r_st_sc_next     = !abort_act && r_st_sb1;
+	wire r_st_sd_next     = !abort_act && r_st_sc;
+	wire r_st_crd_next    = !abort_act && ((r_st_sd && m_copy_a) || (r_st_crd && !fail_fsm_r && !leg_crd_done));
+	wire r_st_cwait_next  = !abort_act && ((r_st_crd && !fail_fsm_r && leg_crd_done) ||
+	                        (r_st_cwait && !fail_fsm_r && !(q_free_st && rd_idle)));
+	wire r_st_drd_next    = !abort_act && ((r_st_sd && !m_copy_a && m_blend) ||
 	                        (r_st_cwait && !fail_fsm_r && q_free_st && rd_idle && m_blend) ||
-	                        (r_st_drd && !fail_fsm_r && !(q_free_st && wr_idle));
-wire r_st_dwait_next  = (r_st_drd && !fail_fsm_r && q_free_st && wr_idle) ||
-	                        (r_st_dwait && !fail_fsm_r && !(q_free_st && rd_idle));
-wire r_st_blend_next  = (r_st_dwait && !fail_fsm_r && q_free_st && rd_idle) || (r_st_blend && !bl_done);
-wire r_st_wr_next     = (r_st_sd && !m_copy_a && !m_blend) ||
+	                        (r_st_drd && !fail_fsm_r && !(q_free_st && wr_idle)));
+	wire r_st_dwait_next  = !abort_act && ((r_st_drd && !fail_fsm_r && q_free_st && wr_idle) ||
+	                        (r_st_dwait && !fail_fsm_r && !(q_free_st && rd_idle)));
+	wire r_st_blend_next  = !abort_act && ((r_st_dwait && !fail_fsm_r && q_free_st && rd_idle) || (r_st_blend && !bl_done));
+	wire r_st_wr_next     = !abort_act && ((r_st_sd && !m_copy_a && !m_blend) ||
 	                        (r_st_cwait && !fail_fsm_r && q_free_st && rd_idle && !m_blend) ||
 	                        (r_st_blend && bl_done) ||
-	                        (r_st_wr && !fail_fsm_r && !q_free_st);
-wire r_st_drain_next  = (r_st_wr && !fail_fsm_r && q_free_st && r_seg_last && rows_is_zero) ||
+	                        (r_st_wr && !fail_fsm_r && !q_free_st));
+	wire r_st_drain_next  = (!abort_act && r_st_wr && !fail_fsm_r && q_free_st && r_seg_last && rows_is_zero) ||
 	                        (r_st_drain && !(q_free_st && wr_idle && rd_idle && !rsp_valid_fsm)) ||
 	                        force_drain_fsm;
-wire r_st_idle_other  = (r_st_idle && !(kick && op_ok)) ||
+	wire r_st_idle_other  = (r_st_idle && !(kick && !sess_abort && op_ok)) ||
 	                        (r_st_burst && burst_drain_done) ||
 	                        (r_st_drain && q_free_st && wr_idle && rd_idle && !rsp_valid_fsm);
-wire r_st_idle_next   = r_st_clip ? (cx_empty || cy_empty) : r_st_idle_other;
+	wire r_st_idle_next   = (r_st_clip && !abort_act) ? (cx_empty || cy_empty) : r_st_idle_other;
 
 	always @(posedge clk or posedge rst_b2d_high) begin
 		if (rst_b2d_high) begin
@@ -3734,8 +3766,8 @@ wire r_st_idle_next   = r_st_clip ? (cx_empty || cy_empty) : r_st_idle_other;
 			r_st_wr         <= r_st_wr_next;
 			r_st_drain      <= r_st_drain_next;
 			r_st_burst      <= r_st_burst_next;
-			r_busy_q        <= busy_d;
-			done            <= done_d;
+			r_busy_q        <= busy_d_eff;
+			done            <= done_d_eff;
 		end
 	end
 
@@ -3861,7 +3893,7 @@ wire ce_ydl_leg = r_st_start || (r_st_wr && !fail_fsm3 && q_free_leg && r_seg_la
 				bst_rd_err <= 1'b1;
 			end
 
-			if (r_st_idle && kick) begin
+			if (r_st_idle && kick && !sess_abort) begin
 				bst_rd_err <= 1'b0;
 				if (!op_ok) begin
 					error <= 1'b1;
@@ -4001,22 +4033,29 @@ wire ce_ydl_leg = r_st_start || (r_st_wr && !fail_fsm3 && q_free_leg && r_seg_la
 				bw_walk_done <= 1'b1;
 
 			if (is_burst_ctl1) begin
-				if (walk_step_b)
-					w_valid <= 1'b1;
-				else if (g_ready)
+				if (abort_act) begin
+					bw_walk_done <= 1'b1;
 					w_valid <= 1'b0;
-				if (g_step)
-					g_valid <= 1'b1;
-				else if (g2_ready)
 					g_valid <= 1'b0;
-				if (g2_step)
-					g2_valid <= 1'b1;
-				else if (step_p)
 					g2_valid <= 1'b0;
+				end else begin
+					if (walk_step_b)
+						w_valid <= 1'b1;
+					else if (g_ready)
+						w_valid <= 1'b0;
+					if (g_step)
+						g_valid <= 1'b1;
+					else if (g2_ready)
+						g_valid <= 1'b0;
+					if (g2_step)
+						g2_valid <= 1'b1;
+					else if (step_p)
+						g2_valid <= 1'b0;
+				end
 			end
 
 			/* Issue & Prefetch Stage */
-			if (is_burst_ctl2) begin
+			if (is_burst_ctl2 && !abort_act) begin
 				if (bst_can_fill_p)
 					bank_active[bw_bank] <= 1'b1;
 
@@ -4053,7 +4092,7 @@ wire ce_ydl_leg = r_st_start || (r_st_wr && !fail_fsm3 && q_free_leg && r_seg_la
 
 			/* Commit & Write Channel */
 			if (is_burst_ctl3) begin
-				if (bst_rd_err) begin
+				if (bst_rd_err || abort_act) begin
 					br_active <= 1'b0;
 					b_draining <= 1'b1;
 				end else if (!br_active) begin
@@ -4153,7 +4192,7 @@ wire ce_ydl_leg = r_st_start || (r_st_wr && !fail_fsm3 && q_free_leg && r_seg_la
 			if (wg_spx) spx <= sl_spx ? spx_row : r_spx_next;
 			if (wg_rem) rem <= sl_rem ? width   : r_rem_next;
 
-			if (r_st_drain && q_free_fsm && wr_idle && rd_idle && !rsp_valid_fsm && fail_fsm3) begin
+			if (r_st_drain && q_free_fsm && wr_idle && rd_idle && !rsp_valid_fsm && fail_fsm3 && !abort_act) begin
 				error <= 1'b1;
 				error_kind <= GHCI_FAULT_KIND_AXI_ERROR;
 			end
@@ -4185,7 +4224,7 @@ wire ce_ydl_leg = r_st_start || (r_st_wr && !fail_fsm3 && q_free_leg && r_seg_la
 	end
 
 wire unused_ok = &{1'b0,
-		c_op2, c_resolve, step_co_unused, first_co_unused, fsm_co_unused, bst_co_unused, rlr_co_unused, dpx_neg_co_unused,
+		c_op2, c_resolve, c_ds_resolve, step_co_unused, first_co_unused, fsm_co_unused, bst_co_unused, rlr_co_unused, dpx_neg_co_unused,
 		cs32_co_unused, c_dx, c_dy, sy0_2b_co, slot_param_unused, sc_snu_m1_bo, rem_bn_co, room_bn_co, rlr_cand_unused,
 		src_slice_u, dst_slice_u, depth_u};
 endmodule

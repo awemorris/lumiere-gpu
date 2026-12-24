@@ -121,27 +121,19 @@ module sukuna_biu_axi4 #(
   reg [127:0]               rdata_buf2_q;   /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
   reg [127:0]               rdata_buf3_q;   /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
 
-  // 512-bit write data buffer instantiated via sk_ram_ff macro
+  // 512-bit write data buffer instantiated via am_reg_wide macro
   wire [CACHE_LINE_BITS-1:0] wdata_buf_q;
   wire wdata_buf_wen = (state_q == S_IDLE) && mem_req_valid_i && mem_req_write_i;
 
-  sk_ram_ff #(
-    .DATA_WIDTH (CACHE_LINE_BITS),
-    .ADDR_WIDTH (1),
-    .DEPTH      (1),
-    .ZERO_REG0  (0)
+  am_reg_wide #(
+    .W       (CACHE_LINE_BITS),
+    .RST_DATA(1)
   ) u_wdata_buf_ram (
-    .clk_i    (clk_i),
-    .rst_ni   (rst_ni),
-    .wen_i    (wdata_buf_wen),
-    .waddr_i  (1'b0),
-    .wdata_i  (mem_req_wdata_i),
-    .wen1_i   (1'b0), .waddr1_i(1'b0), .wdata1_i({CACHE_LINE_BITS{1'b0}}),
-    .wen2_i   (1'b0), .waddr2_i(1'b0), .wdata2_i({CACHE_LINE_BITS{1'b0}}),
-    .raddr_a_i(1'b0),
-    .rdata_a_o(wdata_buf_q),
-    .raddr_b_i(1'b0),
-    .rdata_b_o()
+    .clk  (clk_i),
+    .rst_n(rst_ni),
+    .en   (wdata_buf_wen),
+    .d    (mem_req_wdata_i),
+    .q    (wdata_buf_q)
   );
 
   assign mem_resp_rdata_o = (beat_cnt_q == 2'd3) ? {m_axi_rdata, rdata_buf2_q, rdata_buf1_q, rdata_buf0_q} :

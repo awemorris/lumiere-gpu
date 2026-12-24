@@ -43,10 +43,12 @@ module atg_tu_filter #(
 `endif
 	/* Nearest, one pass only (no bilinear, no mip or 3D linear passes):
 	 * the sums are texel 0's bytes (atg_tu_fsum's and atg_tu_fpre's NEAREST). */
-	parameter NEAREST_ONLY = 0
+	parameter NEAREST_ONLY = 0,
+	parameter ENABLE_SAMPLER_MINMAX = 0
 ) (
 	input wire clk,
 	input wire rst_n,
+	input wire sess_abort,
 	/* From atg_tu_cache */
 	input wire tc_valid,
 	output wire tc_ready,
@@ -55,6 +57,7 @@ module atg_tu_filter #(
 	input wire [15:0] tc_tag,
 	input wire [3:0] tc_mask,
 	input wire [49:0] tc_ctl,
+	input wire [1:0] tc_red_mode,
 	input wire [127:0] tc_value,
 	input wire tc_last,
 	output wire idle,
@@ -93,6 +96,23 @@ module atg_tu_filter #(
 	endfunction
 
 	(* dont_touch = "true" *) wire rst_inv = !rst_n;
+	(* keep = "true", dont_touch = "true" *) wire [9:0] rst_n_sub = ~{10{rst_inv}};
+
+	/* 2-level registered sess_abort fanout tree (FT == 0, FO <= 11 everywhere) */
+	(* keep = "true", dont_touch = "true" *) reg [3:0]  sab_l1;
+	(* keep = "true", dont_touch = "true" *) reg [43:0] sab_q;
+	always @(posedge clk or posedge rst_inv) begin
+		if (rst_inv) begin
+			sab_l1 <= 4'd0;
+			sab_q  <= 44'd0;
+		end else begin
+			sab_l1       <= {4{sess_abort}};
+			sab_q[10:0]  <= {11{sab_l1[0]}};
+			sab_q[21:11] <= {11{sab_l1[1]}};
+			sab_q[32:22] <= {11{sab_l1[2]}};
+			sab_q[43:33] <= {11{sab_l1[3]}};
+		end
+	end
 
 	(* max_fanout = 16 *) reg st;
 	(* keep = "true", dont_touch = "true" *) reg [4:0] st_r, st_tx_r, st_wv_r;
@@ -110,6 +130,7 @@ module atg_tu_filter #(
 	(* extract_reset = "no" *) reg [3:0] mask;
 	(* extract_reset = "no", max_fanout = 16 *) reg [49:20] ctl_hi;
 	(* extract_reset = "no", max_fanout = 16 *) reg [18:0]  ctl_lo;
+	(* extract_reset = "no" *) reg [1:0] red_mode_q;
 	wire [49:0] ctl = {ctl_hi, ctl19_r[12], ctl_lo};
 	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [15:0] ctl19_r;
 	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [3:0] is_r8_lo_r;
@@ -173,15 +194,19 @@ module atg_tu_filter #(
 			rdy_tk_r <= 10'h3FF;
 			rdy_s <= {57{1'b1}};
 		end else begin
-			nq <= nq_main_n;
-			nq_lt4_r <= {5{(nq_main_n != 3'd4)}};
-			rdy <= rdy_d_g[4];
-			rdy_d_r <= rdy_d_g;
-			rdy_tk_r <= {10{rdy_d_g[4]}};
+			nq       <= sab_q[0] ? 3'd0  : nq_main_n;
+			nq_lt4_r <= sab_q[0] ? 5'h1F : {5{(nq_main_n != 3'd4)}};
+			rdy      <= sab_q[1] ? 1'b0  : rdy_d_g[4];
+			rdy_d_r  <= sab_q[1] ? 5'd0  : rdy_d_g;
+			rdy_tk_r <= sab_q[2] ? 10'd0 : {10{rdy_d_g[4]}};
 			for (i = 0; i < 56; i = i + 1)
-				rdy_s[i] <= rdy_d_g[i / 14];
-			rdy_s[56] <= rdy_d_g[4];
-			if (take) begin
+				rdy_s[i] <= sab_q[3 + (i / 10)] ? 1'b0 : rdy_d_g[i / 14];
+			rdy_s[56] <= sab_q[8] ? 1'b0 : rdy_d_g[4];
+			if (sab_q[9]) begin
+				st <= IDLE;
+				st_exp_r <= IDLE;
+				mid <= 1'b0;
+			end else if (take) begin
 				st <= RUN;
 				st_exp_r <= RUN;
 				mid <= tc_ctl[4];
@@ -190,7 +215,11 @@ module atg_tu_filter #(
 				st_exp_r <= IDLE;
 			end
 			for (i = 0; i < 5; i = i + 1) begin
-				if (take_d[i]) begin
+				if (sab_q[10 + (i / 3)]) begin
+					st_r[i] <= IDLE;
+					st_tx_r[i] <= IDLE;
+					st_wv_r[i] <= IDLE;
+				end else if (take_d[i]) begin
 					st_r[i] <= RUN;
 					st_tx_r[i] <= RUN;
 					st_wv_r[i] <= RUN;
@@ -210,7 +239,10 @@ module atg_tu_filter #(
 			for (i = 0; i < 5; i = i + 1)  begin k_rdy_r[i] <= 2'd0; k_tx_g_r[i] <= 2'd0; k_wv_g_r[i] <= 2'd0; end
 			for (i = 0; i < 7; i = i + 1)  k_wv_exp_r[i] <= 2'd0;
 		end else begin
-			if (take) begin
+			if (sab_q[12]) begin
+				k <= 2'd0;
+				k_wv_exp_g_r <= 2'd0;
+			end else if (take) begin
 				k <= 2'd0;
 				k_wv_exp_g_r <= 2'd0;
 			end else if (st_exp_r == RUN) begin
@@ -218,32 +250,44 @@ module atg_tu_filter #(
 				k_wv_exp_g_r <= k_inc_wv_exp;
 			end
 			for (i = 0; i < 5; i = i + 1) begin
-				if (take_d[i])
+				if (sab_q[13])
+					k_rdy_r[i] <= 2'd0;
+				else if (take_d[i])
 					k_rdy_r[i] <= 2'd0;
 				else if (st_r[i] == RUN)
 					k_rdy_r[i] <= k_inc_rdy[i];
-				if (take_k[i])
+				if (sab_q[14])
+					k_tx_g_r[i] <= 2'd0;
+				else if (take_k[i])
 					k_tx_g_r[i] <= 2'd0;
 				else if (st_tx_r[i] == RUN)
 					k_tx_g_r[i] <= k_inc_tx[i];
 			end
 			for (i = 0; i < 4; i = i + 1) begin
-				if (take_k[5 + i])
+				if (sab_q[15])
+					k_wv_g_r[i] <= 2'd0;
+				else if (take_k[5 + i])
 					k_wv_g_r[i] <= 2'd0;
 				else if (st_wv_r[i] == RUN)
 					k_wv_g_r[i] <= k_inc_wv[i];
 			end
-			if (take_k[9])
+			if (sab_q[15])
+				k_wv_g_r[4] <= 2'd0;
+			else if (take_k[9])
 				k_wv_g_r[4] <= 2'd0;
 			else if (st_wv_r[4] == RUN)
 				k_wv_g_r[4] <= k_inc_wv[4];
 			for (i = 0; i < 6; i = i + 1) begin
-				if (take_k[9])
+				if (sab_q[16 + (i / 4)])
+					k_wv_exp_r[i] <= 2'd0;
+				else if (take_k[9])
 					k_wv_exp_r[i] <= 2'd0;
 				else if (st_exp_r == RUN)
 					k_wv_exp_r[i] <= k_inc_wv_exp;
 			end
-			if (take)
+			if (sab_q[17])
+				k_wv_exp_r[6] <= 2'd0;
+			else if (take)
 				k_wv_exp_r[6] <= 2'd0;
 			else if (st_exp_r == RUN)
 				k_wv_exp_r[6] <= k_inc_wv_exp;
@@ -258,6 +302,9 @@ module atg_tu_filter #(
 		localparam integer WV_GRP = (gktw < 3) ? 4 : ((gktw - 3) / 7);
 		always @(posedge clk or posedge rst_inv) begin
 			if (rst_inv) begin
+				k_tx_r[gktw] <= 2'd0;
+				k_wv_r[gktw] <= 2'd0;
+			end else if (sab_q[18 + (gktw / 2)]) begin
 				k_tx_r[gktw] <= 2'd0;
 				k_wv_r[gktw] <= 2'd0;
 			end else begin
@@ -306,6 +353,7 @@ module atg_tu_filter #(
 			ctl_hi[47:32] <= tc_ctl[47:32];
 		if (rdy_s[51]) begin
 			ctl_hi[49:48] <= tc_ctl[49:48];
+			red_mode_q    <= (ENABLE_SAMPLER_MINMAX != 0) ? tc_red_mode : 2'd0;
 			mask <= tc_mask;
 			last <= tc_last;
 		end
@@ -396,8 +444,9 @@ module atg_tu_filter #(
 			v1 <= 1'b0;
 			vd <= 19'd0;
 		end else begin
-			v1 <= issue;
-			vd <= {vd[19:2], v1};
+			v1       <= sab_q[34] ? 1'b0 : issue;
+			vd[10:2] <= sab_q[34] ? 9'd0 : {vd[9:2], v1};
+			vd[20:11]<= sab_q[35] ? 10'd0 : vd[19:10];
 		end
 	end
 	wire [49:0] ctl3 = dl[3][70:21], ctl4 = dl[4][70:21], ctl13 = dl[13][70:21];
@@ -418,7 +467,7 @@ module atg_tu_filter #(
 	wire [31:0] fa5;
 
 	atg_tu_fpre pre (
-		.clk(clk), .rst_n(rst_n), .i_vw({vw1[31:1], vw1_0_pre_r}), .i_vw0_b(vw1[0]),
+		.clk(clk), .rst_n(rst_n_sub[0]), .i_vw({vw1[31:1], vw1_0_pre_r}), .i_vw0_b(vw1[0]),
 		.i_t24_a(vw1_t24_a_r), .i_t24_b(vw1_t24_b_r), .i_t24_c(vw1_t24_c_r), .i_exp_b(vw1_exp_b_r), .i_exp_c(vw1_exp_c_r),
 		.i_lt(lt1), .i_wl(wl1), .i_bil(ctl1_bil_r), .i_p17(ctl1[17]),
 		.i_p18(ctl1[18]), .i_d32(ctl1_d32_r), .i_d16(ctl1[34:27] == 8'h70), .i_op(ctl1[12:10]),
@@ -461,6 +510,8 @@ module atg_tu_filter #(
 
 	/* ---- P5 → P13: the sums (atg_tu_fsum a channel), written in P13 ---- */
 	wire [39:0] rr [0:3];
+	wire [39:0] rr_acc [0:3];
+	wire [39:0] rr_rnd [0:3];
 	/* lane k's sums, read in P12 and pre-gated with acc_on12_r so i_acc=1 in P13 */
 	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [3:0] acc_on11_r;
 	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [1:0] k11_pre_r [0:3];
@@ -491,17 +542,111 @@ module atg_tu_filter #(
 	reg [39:0] rr14 [0:3];
 	genvar gc;
 	generate
+	if (ENABLE_SAMPLER_MINMAX != 0) begin : g_mm_pipe
+		(* extract_reset = "no" *) reg [1:0] rm_p [1:12];
+		(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [3:0] mm_is_min5_r;
+		(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [3:0] is_min13_ch;
+		(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [4:0] use_mm13_acc [0:3];
+		(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [4:0] use_mm13_rnd [0:3];
+		integer rm_i;
+		always @(posedge clk) begin
+			rm_p[1] <= red_mode_q;
+			for (rm_i = 2; rm_i <= 12; rm_i = rm_i + 1)
+				rm_p[rm_i] <= rm_p[rm_i - 1];
+			mm_is_min5_r <= {4{rm_p[4] == 2'd1}};
+			is_min13_ch  <= {4{rm_p[12] == 2'd1}};
+			for (rm_i = 0; rm_i < 4; rm_i = rm_i + 1) begin
+				use_mm13_acc[rm_i] <= {5{(rm_p[12] == 2'd1) || (rm_p[12] == 2'd2)}};
+				use_mm13_rnd[rm_i] <= {5{(rm_p[12] == 2'd1) || (rm_p[12] == 2'd2)}};
+			end
+		end
+		wire wp5_nz = (wp5 != 17'd0);
+		for (gc = 0; gc < 4; gc = gc + 1) begin : g_mm_ch
+			/* Stage P5 -> P6: active weight mask + fill non-active with 0xFF/0x00 (depth <= 8) */
+			wire [3:0] mm_act = (NEAREST_ONLY != 0) ? 4'b0001 : {
+				(w5_ch[gc][67:51] != 17'd0) && wp5_nz,
+				(w5_ch[gc][50:34] != 17'd0) && wp5_nz,
+				(w5_ch[gc][33:17] != 17'd0) && wp5_nz,
+				(w5_ch[gc][16:0]  != 17'd0) && wp5_nz
+			};
+			(* extract_reset = "no" *) reg [7:0] mb6_0, mb6_1, mb6_2, mb6_3;
+			(* extract_reset = "no" *) reg       ma6, is_min6;
+			/* Stage P6 -> P7: pairwise 8-bit compare via am_sub (depth <= 8) */
+			wire [7:0] d01_u, d23_u;
+			wire       lt01, lt23;
+			am_sub #(.W(8)) u_lt01 (.a(mb6_0), .b(mb6_1), .bi(1'b0), .d(d01_u), .bo(lt01));
+			am_sub #(.W(8)) u_lt23 (.a(mb6_2), .b(mb6_3), .bi(1'b0), .d(d23_u), .bo(lt23));
+			wire sel0_6 = is_min6 ? lt01 : !lt01;
+			wire sel2_6 = is_min6 ? lt23 : !lt23;
+			(* extract_reset = "no" *) reg [7:0] m01_7, m23_7;
+			(* extract_reset = "no" *) reg       ma7, is_min7;
+			/* Stage P7 -> P8: final pair 8-bit compare via am_sub (depth <= 8) */
+			wire [7:0] d03_u;
+			wire       lt03;
+			am_sub #(.W(8)) u_lt03 (.a(m01_7), .b(m23_7), .bi(1'b0), .d(d03_u), .bo(lt03));
+			wire sel01_7 = is_min7 ? lt03 : !lt03;
+			/* Stage P8 -> P13: shift to align with atg_tu_fsum output */
+			(* extract_reset = "no" *) reg [8:0] mm_d [8:13];
+			integer mi;
+			always @(posedge clk) begin
+				mb6_0   <= mm_act[0] ? by5[gc*32 + 0  +: 8] : {8{mm_is_min5_r[gc]}};
+				mb6_1   <= mm_act[1] ? by5[gc*32 + 8  +: 8] : {8{mm_is_min5_r[gc]}};
+				mb6_2   <= mm_act[2] ? by5[gc*32 + 16 +: 8] : {8{mm_is_min5_r[gc]}};
+				mb6_3   <= mm_act[3] ? by5[gc*32 + 24 +: 8] : {8{mm_is_min5_r[gc]}};
+				ma6     <= |mm_act;
+				is_min6 <= mm_is_min5_r[gc];
+				m01_7   <= sel0_6 ? mb6_0 : mb6_1;
+				m23_7   <= sel2_6 ? mb6_2 : mb6_3;
+				ma7     <= ma6;
+				is_min7 <= is_min6;
+				mm_d[8] <= {ma7, sel01_7 ? m01_7 : m23_7};
+				for (mi = 9; mi <= 13; mi = mi + 1)
+					mm_d[mi] <= mm_d[mi - 1];
+			end
+			/* Stage P13: combine with previous pass accumulator (depth <= 10, FO <= 8) */
+			wire       p_any13  = mm_d[13][8];
+			wire [7:0] p_val13  = mm_d[13][7:0];
+			wire       prev_any = ctl13[5] && al[gc*40];
+			wire [7:0] prev_val = al[gc*40 + 32 +: 8];
+			wire [7:0] d13_u;
+			wire       lt13;
+			am_sub #(.W(8)) u_lt13 (.a(p_val13), .b(prev_val), .bi(1'b0), .d(d13_u), .bo(lt13));
+			wire take_p13 = (p_any13 && prev_any) ? (is_min13_ch[gc] ? lt13 : !lt13) : p_any13;
+			wire [7:0] comb_val = take_p13 ? p_val13 : prev_val;
+			wire       comb_any = p_any13 || prev_any;
+			assign rr_acc[gc] = {
+				use_mm13_acc[gc][4] ? comb_val : rr[gc][39:32],
+				use_mm13_acc[gc][3] ? 8'd0     : rr[gc][31:24],
+				use_mm13_acc[gc][2] ? 8'd0     : rr[gc][23:16],
+				use_mm13_acc[gc][1] ? 8'd0     : rr[gc][15:8],
+				use_mm13_acc[gc][0] ? {7'd0, comb_any} : rr[gc][7:0]
+			};
+			assign rr_rnd[gc] = {
+				use_mm13_rnd[gc][4] ? (comb_any ? comb_val : 8'd0) : rr[gc][39:32],
+				use_mm13_rnd[gc][3] ? 8'd0 : rr[gc][31:24],
+				use_mm13_rnd[gc][2] ? 8'd0 : rr[gc][23:16],
+				use_mm13_rnd[gc][1] ? 8'd0 : rr[gc][15:8],
+				use_mm13_rnd[gc][0] ? 8'd0 : rr[gc][7:0]
+			};
+			wire unused_mm_d = &{1'b0, d01_u, d23_u, d03_u, d13_u};
+		end
+	end else begin : g_no_mm_pipe
+		for (gc = 0; gc < 4; gc = gc + 1) begin : g_no_mm_ch
+			assign rr_acc[gc] = rr[gc];
+			assign rr_rnd[gc] = rr[gc];
+		end
+	end
 	for (gc = 0; gc < 4; gc = gc + 1) begin : g_acc
 		atg_tu_fsum #(.NEAREST(NEAREST_ONLY)) sum (
-			.clk(clk), .rst_n(rst_n), .i_by(by5[gc*32 +: 32]), .i_by_hi(by5_hi[gc*32 +: 32]),
+			.clk(clk), .rst_n(rst_n_sub[1 + gc]), .i_by(by5[gc*32 +: 32]), .i_by_hi(by5_hi[gc*32 +: 32]),
 			.i_w(w5_ch[gc]), .i_wp(wp5), .i_al(al[gc*40 +: 40]),
 			.i_acc(4'b1111), .o_rr(rr[gc])
 		);
 		always @(posedge clk)
-			rr14[gc] <= rr[gc];
+			rr14[gc] <= rr_rnd[gc];
 	end
 	endgenerate
-	wire [159:0] rr_all = {rr[3], rr[2], rr[1], rr[0]};
+	wire [159:0] rr_all = {rr_acc[3], rr_acc[2], rr_acc[1], rr_acc[0]};
 	(* keep = "true" *) wire [3:0] acc_lwe12 = {
 		v12 && (k12 == 2'd3),
 		v12 && (k12 == 2'd2),
@@ -517,10 +662,10 @@ module atg_tu_filter #(
 			acc_we3_r <= 10'd0;
 		end else begin
 			for (i = 0; i < 10; i = i + 1) begin
-				acc_we0_r[i] <= acc_lwe12[0];
-				acc_we1_r[i] <= acc_lwe12[1];
-				acc_we2_r[i] <= acc_lwe12[2];
-				acc_we3_r[i] <= acc_lwe12[3];
+				acc_we0_r[i] <= sab_q[36] ? 1'b0 : acc_lwe12[0];
+				acc_we1_r[i] <= sab_q[37] ? 1'b0 : acc_lwe12[1];
+				acc_we2_r[i] <= sab_q[38] ? 1'b0 : acc_lwe12[2];
+				acc_we3_r[i] <= sab_q[39] ? 1'b0 : acc_lwe12[3];
 			end
 		end
 	end
@@ -600,7 +745,7 @@ module atg_tu_filter #(
 		};
 
 		atg_tu_frnd rnd (
-			.clk(clk), .rst_n(rst_n), .i_rr(rr14[gc]),
+			.clk(clk), .rst_n(rst_n_sub[5 + gc]), .i_rr(rr14[gc]),
 			.i_sel(rnd_sel),
 			.i_fx(fa16[(gc % 2)*16 +: 16]), .i_g24(gtw[23:0]), .i_gb(gb_slice),
 			.i_d24(lt16[23:0]), .i_c6(r565_16_c6_r[gc]),
@@ -646,12 +791,12 @@ module atg_tu_filter #(
 			asmb_we1_r <= 8'd0;
 			asmb_we2_r <= 8'd0;
 		end else begin
-			v19 <= vd[20];
-			outq_vld19 <= vd[20] && fin20_d && (k20_d == 2'd3);
+			v19        <= sab_q[40] ? 1'b0 : vd[20];
+			outq_vld19 <= sab_q[40] ? 1'b0 : (vd[20] && fin20_d && (k20_d == 2'd3));
 			for (i = 0; i < 8; i = i + 1) begin
-				asmb_we0_r[i] <= asmb_lwe19[0];
-				asmb_we1_r[i] <= asmb_lwe19[1];
-				asmb_we2_r[i] <= asmb_lwe19[2];
+				asmb_we0_r[i] <= sab_q[40] ? 1'b0 : asmb_lwe19[0];
+				asmb_we1_r[i] <= sab_q[41] ? 1'b0 : asmb_lwe19[1];
+				asmb_we2_r[i] <= sab_q[42] ? 1'b0 : asmb_lwe19[2];
 			end
 		end
 	end
@@ -674,7 +819,7 @@ module atg_tu_filter #(
 	wire [2:0] f_count;
 
 	atg_tu_outq #(.W(529)) outq (
-		.clk(clk), .rst_n(rst_n), .in_valid(outq_vld19),
+		.clk(clk), .rst_n(rst_n_sub[9]), .flush(sab_q[43]), .in_valid(outq_vld19),
 		.in_ready(f_in_ready), .in_data({last19, tag19, res19, asmb}), .out_valid(tr_valid),
 		.out_ready(tr_ready), .out_data(fo), .count(f_count)
 	);
@@ -683,6 +828,7 @@ module atg_tu_filter #(
 	assign tr_last = fo[528];
 
 	wire unused_ok = &{1'b0, ctl3, ctl4, ctl13, ctl15, ctl16, ctl20, lt20, vw20, r565_16, mk20, ok20, ctl19_c13,
+		tc_red_mode, red_mode_q,
 		nq_main_nc, k_nc, k_wv_exp_nc, k_tx_nc, k_wv_nc, k_rdy_nc, f_in_ready, f_count, last1, v13, k12, k13, vd[19:14], vd[11:2], v19, fin19, k19};
 endmodule
 

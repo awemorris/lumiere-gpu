@@ -127,7 +127,8 @@ module atg_blt_rsv #(
 		GHCI_RSV_SFLOAT32: sizes = 5'b11100;
 		default: sizes = 5'b00000;
 		endcase
-	/* GHCI 1.1 Depth/Stencil Resolve (S_BLT_DS_RESOLVE = 9'h1F9) */
+	/* GHCI 1.1 Depth/Stencil Resolve (S_BLT_DS_RESOLVE = 9'h1F9): 2-stage pre-decode aligned with atg_blt_cfg (depth <= 8) */
+	localparam [8:0] S_BLT_DS_RESOLVE = 9'h1F9;
 	wire [2:0] ds_d_mode       = s_ds_resolve[2:0];
 	wire [2:0] ds_s_mode       = s_ds_resolve[6:4];
 	wire [1:0] ds_aspect       = s_ds_resolve[9:8];
@@ -135,32 +136,86 @@ module atg_blt_rsv #(
 	wire [7:0] ds_fmt          = s_ds_resolve[19:12];
 	wire       ds_rsv_en       = s_ds_resolve[31];
 
-	reg       ds_fmt_ok;
-	reg [2:0] ds_fmt_psl;
+	reg       p_ds_we, p_rsv_we;
+	reg [2:0] p_ds_d_mode, p_ds_s_mode;
+	reg [1:0] p_ds_samp;
+	reg [7:0] p_ds_fmt;
+	reg [3:0] p_rsv_samp;
+
+	reg       r_ds_fmt_ok, r_ds_modes_ok, r_ds_psl_tile_ok;
+	reg       r_ds_samp_nz, r_ds_samp_ok, r_ds_samp_ms2;
+	reg [2:0] r_ds_fmt_psl;
+	reg       r_rsv_samp_ok, r_rsv_samp_ms2;
+
+	reg       w_ds_fmt_ok;
+	reg [2:0] w_ds_fmt_psl;
 	always @(*) begin
-		ds_fmt_ok  = 1'b1;
-		ds_fmt_psl = 3'd2;
-		case (ds_fmt)
-		8'h70: ds_fmt_psl = 3'd1; /* D16_UNORM (2B) */
-		8'h71: ds_fmt_psl = 3'd2; /* X8D24_UNORM_P32 (4B) */
-		8'h72: ds_fmt_psl = 3'd2; /* D32_SFLOAT (4B) */
-		8'h73: ds_fmt_psl = 3'd0; /* S8_UINT (1B) */
-		8'h74: ds_fmt_psl = 3'd2; /* D24_UNORM_S8_UINT (4B) */
-		8'h75: ds_fmt_psl = 3'd3; /* D32_SFLOAT_S8_UINT (8B) */
-		default: ds_fmt_ok = 1'b0;
+		w_ds_fmt_ok  = 1'b1;
+		w_ds_fmt_psl = 3'd2;
+		case (p_ds_fmt)
+		8'h70: w_ds_fmt_psl = 3'd1; /* D16_UNORM (2B) */
+		8'h71: w_ds_fmt_psl = 3'd2; /* X8D24_UNORM_P32 (4B) */
+		8'h72: w_ds_fmt_psl = 3'd2; /* D32_SFLOAT (4B) */
+		8'h73: w_ds_fmt_psl = 3'd0; /* S8_UINT (1B) */
+		8'h74: w_ds_fmt_psl = 3'd2; /* D24_UNORM_S8_UINT (4B) */
+		8'h75: w_ds_fmt_psl = 3'd3; /* D32_SFLOAT_S8_UINT (8B) */
+		default: w_ds_fmt_ok = 1'b0;
 		endcase
 	end
-	wire ds_d_mode_ok = (ds_d_mode == 3'd0) || (ds_d_mode == 3'd1) || (ds_d_mode == 3'd3) || (ds_d_mode == 3'd4);
-	wire ds_s_mode_ok = (ds_s_mode == 3'd0) || (ds_s_mode == 3'd1) || (ds_s_mode == 3'd3) || (ds_s_mode == 3'd4);
-	wire [3:0] eff_samp = (ds_rsv_en && ds_samples_log2 != 2'd0) ? {2'd0, ds_samples_log2} : s_resolve[3:0];
-	wire [2:0] eff_psl  = ds_rsv_en ? ds_fmt_psl : o_psl;
-	wire op_ok_color = (MS4 != 0) &&
-		(s_resolve[3:0] == 4'd1 || s_resolve[3:0] == 4'd2) && sizes[o_psl] &&
+	wire w_ds_d_ok = (p_ds_d_mode == 3'd0) || (p_ds_d_mode == 3'd1) || (p_ds_d_mode == 3'd3) || (p_ds_d_mode == 3'd4);
+	wire w_ds_s_ok = (p_ds_s_mode == 3'd0) || (p_ds_s_mode == 3'd1) || (p_ds_s_mode == 3'd3) || (p_ds_s_mode == 3'd4);
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			p_ds_we          <= 1'b0;
+			p_rsv_we         <= 1'b0;
+			p_ds_d_mode      <= 3'd0;
+			p_ds_s_mode      <= 3'd0;
+			p_ds_samp        <= 2'd0;
+			p_ds_fmt         <= 8'd0;
+			p_rsv_samp       <= 4'd0;
+			r_ds_fmt_ok      <= 1'b0;
+			r_ds_fmt_psl     <= 3'd2;
+			r_ds_modes_ok    <= 1'b0;
+			r_ds_psl_tile_ok <= 1'b1;
+			r_ds_samp_nz     <= 1'b0;
+			r_ds_samp_ok     <= 1'b0;
+			r_ds_samp_ms2    <= 1'b0;
+			r_rsv_samp_ok    <= 1'b0;
+			r_rsv_samp_ms2   <= 1'b0;
+		end else begin
+			p_ds_we  <= st_we && (st_idx == S_BLT_DS_RESOLVE);
+			p_rsv_we <= st_we && (st_idx == GHCI_S_BLT_RESOLVE);
+			if (st_we && (st_idx == S_BLT_DS_RESOLVE)) begin
+				p_ds_d_mode <= st_wdata[2:0];
+				p_ds_s_mode <= st_wdata[6:4];
+				p_ds_samp   <= st_wdata[11:10];
+				p_ds_fmt    <= st_wdata[19:12];
+			end
+			if (st_we && (st_idx == GHCI_S_BLT_RESOLVE))
+				p_rsv_samp <= st_wdata[3:0];
+			if (p_ds_we) begin
+				r_ds_fmt_ok      <= w_ds_fmt_ok;
+				r_ds_fmt_psl     <= w_ds_fmt_psl;
+				r_ds_modes_ok    <= w_ds_d_ok && w_ds_s_ok && (p_ds_d_mode != 3'd0 || p_ds_s_mode != 3'd0);
+				r_ds_psl_tile_ok <= (w_ds_fmt_psl == 3'd1) || (w_ds_fmt_psl == 3'd2);
+				r_ds_samp_nz     <= (p_ds_samp != 2'd0);
+				r_ds_samp_ok     <= (p_ds_samp == 2'd1) || (p_ds_samp == 2'd2);
+				r_ds_samp_ms2    <= (p_ds_samp == 2'd1);
+			end
+			if (p_rsv_we) begin
+				r_rsv_samp_ok  <= (p_rsv_samp == 4'd1) || (p_rsv_samp == 4'd2);
+				r_rsv_samp_ms2 <= (p_rsv_samp == 4'd1);
+			end
+		end
+	end
+	wire eff_samp_ok  = (ds_rsv_en && r_ds_samp_nz) ? r_ds_samp_ok  : r_rsv_samp_ok;
+	wire eff_samp_ms2 = (ds_rsv_en && r_ds_samp_nz) ? r_ds_samp_ms2 : r_rsv_samp_ms2;
+	wire [2:0] eff_psl = ds_rsv_en ? r_ds_fmt_psl : o_psl;
+	wire op_ok_color = (MS4 != 0) && r_rsv_samp_ok && sizes[o_psl] &&
 		!(s_resolve[8] && o_psl != 3'd1 && o_psl != 3'd2);
 	wire op_ok_ds = (ENABLE_DS_RESOLVE != 0) &&
-		ds_fmt_ok && ds_d_mode_ok && ds_s_mode_ok && (ds_d_mode != 3'd0 || ds_s_mode != 3'd0) &&
-		(eff_samp == 4'd1 || eff_samp == 4'd2) &&
-		!(s_resolve[8] && ds_fmt_psl != 3'd1 && ds_fmt_psl != 3'd2);
+		r_ds_fmt_ok && r_ds_modes_ok && eff_samp_ok &&
+		!(s_resolve[8] && !r_ds_psl_tile_ok);
 	wire op_ok = {o_op2, o_op} == GHCI_BLT_RESOLVE && !o_blend && !o_rev && o_keep == 4'd0 &&
 		(ds_rsv_en ? op_ok_ds : op_ok_color);
 
@@ -709,7 +764,7 @@ module atg_blt_rsv #(
 					psl <= eff_psl; psl_rep0 <= eff_psl; psl_rep1 <= eff_psl;
 					psl_px <= eff_psl;
 					m_fmt <= o_fmt[2:0];
-					m_tiled <= s_resolve[8]; m_ms2 <= (eff_samp == 4'd1); m_tiled_rep <= {5{s_resolve[8]}};
+					m_tiled <= s_resolve[8]; m_ms2 <= eff_samp_ms2; m_tiled_rep <= {5{s_resolve[8]}};
 					m_ds_rsv_en <= ds_rsv_en;
 					m_ds_d_mode <= ds_d_mode;
 					m_ds_s_mode <= ds_s_mode;
@@ -727,14 +782,14 @@ module atg_blt_rsv #(
 					end
 				end
 			S_CLIP:
-				if (fail || ab_r[2]) begin
+				if (fail_rep[1] || ab_r[1]) begin
 					state <= S_DRAIN;
 				end else begin
 					state <= S_CLIP1;
 					r_st_clip1_sl <= 16'hFFFF;
 				end
 			S_CLIP1:
-				if (fail || ab_r[2]) begin
+				if (fail_rep[2] || ab_r[2]) begin
 					state <= S_DRAIN;
 				end else if (r_empty) begin
 					state <= S_IDLE;
@@ -744,14 +799,14 @@ module atg_blt_rsv #(
 					r_st_start_sl <= 10'h3FF;
 				end
 			S_START:
-				if (fail || ab_r[2]) begin
+				if (fail_rep[3] || ab_r[3]) begin
 					state <= S_DRAIN;
 				end else begin
 					state <= S_MUL;
 					r_st_mul_sl <= 1'b1;
 				end
 			S_MUL: begin
-				if (fail || ab_r[2])
+				if (fail_rep[4] || ab_r[4])
 					state <= S_DRAIN;
 				else if (!r_row_go && d_idle && s_idle) begin
 					state <= S_RCALC;
@@ -761,21 +816,21 @@ module atg_blt_rsv #(
 				end
 			end
 			S_RCALC:
-				if (fail || ab_r[2]) begin
+				if (fail_rep[5] || ab_r[5]) begin
 					state <= S_DRAIN;
 				end else begin
 					state <= S_RCALC1;
 					r_st_rcalc1_sl <= 5'h1F;
 				end
 			S_RCALC1:
-				if (fail || ab_r[2]) begin
+				if (fail_rep[6] || ab_r[6]) begin
 					state <= S_DRAIN;
 				end else begin
 					state <= S_RCALC2;
 					r_st_rcalc2_sl <= 12'hFFF;
 				end
 			S_RCALC2:
-				if (fail || ab_r[2]) begin
+				if (fail_rep[7] || ab_r[7]) begin
 					state <= S_DRAIN;
 				end else begin
 					state <= S_RISSUE;
@@ -783,7 +838,7 @@ module atg_blt_rsv #(
 					desc_pend <= 1'b1;
 				end
 			S_RISSUE:
-				if (fail || ab_r[2]) begin
+				if (fail_rep[8] || ab_r[8]) begin
 					state <= S_DRAIN;
 				end else if (!desc_pend && rd_left == 17'd0) begin
 					if (rows == 17'd0) begin
@@ -801,7 +856,7 @@ module atg_blt_rsv #(
 					r_st_rissue_sl <= 4'hF;
 				end
 			S_RSTEP:
-				if (fail || ab_r[2])
+				if (fail_rep[9] || ab_r[9])
 					state <= S_DRAIN;
 				else if (!r_row_add && d_idle && s_idle) begin
 					state <= S_RCALC;
@@ -810,12 +865,12 @@ module atg_blt_rsv #(
 					r_st_rstep_sl <= 3'h7;
 				end
 			S_DRAIN:
-				if ((px_idle || fail || abort_r || ab_r[2]) && !q_valid && rd_out == {(DEPTH_LOG2 + 1){1'b0}} &&
+				if ((px_idle || fail || abort_r || ab_r[0]) && !q_valid && rd_out == {(DEPTH_LOG2 + 1){1'b0}} &&
 				    wr_out == 8'd0 && !rsp_valid) begin
 					state <= S_IDLE;
 					abort_r <= 1'b0;
 					fail_px_r <= 1'b0;
-					if (!abort_r && !ab_r[2]) begin
+					if (!abort_r && !ab_r[0]) begin
 						if (fail) begin
 							error <= 1'b1;
 							error_kind <= GHCI_FAULT_KIND_AXI_ERROR;
@@ -848,7 +903,7 @@ module atg_blt_rsv #(
 		rd_take_sl[15:14], rd_take_sl[7:4], r_st_clip_sl[4], r_st_clip1_sl[15],
 		r_st_start_sl[9:8], r_st_rcalc_sl[2], r_st_rcalc1_sl[4], r_st_rstep_sl,
 		r_st_rissue_sl[3], m_tiled, m_tiled_rep[4], psl,
-		s_ds_resolve[30:20], s_ds_resolve[7], s_ds_resolve[3], ds_aspect};
+		s_ds_resolve[30:20], s_ds_resolve[7], s_ds_resolve[3], ds_aspect, ds_samples_log2, s_resolve[3:0]};
 endmodule
 
 `default_nettype wire

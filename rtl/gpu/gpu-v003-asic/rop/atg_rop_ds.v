@@ -40,17 +40,21 @@ module atg_rop_ds #(
 	parameter LINE_BYTES = 32,	/* AMB line size: 32 or 64 (KC705) */
 	parameter LINE_SHIFT = 5,	/* log2(LINE_BYTES) */
 	parameter STENCIL = 0,	/* Stencil present (ROP_STENCIL) */
+	parameter MAX_FB_LAYERS = 1,
+	parameter ENABLE_DEPTH_BOUNDS = 0,
+	parameter ENABLE_EARLY_DS = 1,
 	parameter ENABLE_DEPTH32F = 1,
 	parameter ENABLE_DEPTH24_S8 = 1,
 	parameter ENABLE_DEPTH16 = 1
 ) (
 	input wire clk,
 	input wire rst_n,
+	input wire sess_abort,
 	/* STATE broadcast (from atg_cp_state) */
 	input wire st_we,
 	input wire [8:0] st_idx,
 	input wire [31:0] st_wdata,
-	/* From atg_rop_order */
+	/* From atg_rop_ms */
 	input wire q_valid,
 	output wire q_ready,
 	input wire [31:0] q_xy,
@@ -61,6 +65,17 @@ module atg_rop_ds #(
 	input wire q_dbg,
 	input wire q_front,	/* front facing (CAPS[30]; the direct path: 1) */
 	input wire [4:0] q_beat,	/* {rt[2:0], nocol, first} */
+	input wire [11:0] q_layer,
+	/* Early-DS request/response (from/to atg_rx_frag) */
+	input wire eds_req_valid,
+	output wire eds_req_ready,
+	input wire [31:0] eds_req_xy,
+	input wire [15:0] eds_req_smask,
+	input wire [511:0] eds_req_sdepth,
+	input wire eds_req_front,
+	input wire [11:0] eds_req_layer,
+	output reg eds_rsp_valid,
+	output reg [15:0] eds_rsp_smask,
 	/* To atg_rop_wb */
 	output reg d_valid,
 	input wire d_ready,
@@ -69,6 +84,8 @@ module atg_rop_ds #(
 	output wire [511:0] d_color,
 	output wire [511:0] d_color1,
 	output reg [4:0] d_beat,
+	output reg [11:0] d_layer,
+	output wire d_occ_skip,
 	output wire busy,
 	/* AMB client port (design §4.1) */
 	output reg req_valid,
@@ -85,24 +102,41 @@ module atg_rop_ds #(
 	input wire rsp_error
 );
 
-	(* keep = "true", equivalent_register_removal = "no" *) reg [8:0] ds_rst_n_l1;
-	(* keep = "true", equivalent_register_removal = "no" *) reg [31:0] ds_rst_n_l2;
+	/* 2-level registered sess_abort fanout tree (0 feedthrough, FO <= 12 per leaf) */
+	(* keep = "true", dont_touch = "true" *) reg [2:0] r_sa_l1;
+	(* keep = "true", dont_touch = "true" *) reg r_sa_rdy, r_sa_ctl, r_sa_fsm, r_sa_wr_a, r_sa_wr_b;
+	(* keep = "true", dont_touch = "true" *) reg [4:0] r_sa_st;
+	(* keep = "true", dont_touch = "true" *) reg [5:0] r_sa_pm;
+	(* keep = "true", dont_touch = "true" *) reg [5:0] r_sa_cap;
 	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) ds_rst_n_l1 <= 9'd0;
-		else        ds_rst_n_l1 <= 9'h1FF;
-	end
-	genvar gr_ds;
-	generate
-		for (gr_ds = 0; gr_ds < 4; gr_ds = gr_ds + 1) begin : g_ds_rst_l2
-			always @(posedge clk or negedge ds_rst_n_l1[gr_ds]) begin
-				if (!ds_rst_n_l1[gr_ds]) ds_rst_n_l2[8*gr_ds +: 8] <= 8'd0;
-				else                     ds_rst_n_l2[8*gr_ds +: 8] <= 8'hFF;
-			end
+		if (!rst_n) begin
+			r_sa_l1   <= 3'd0;
+			r_sa_rdy  <= 1'b0;
+			r_sa_ctl  <= 1'b0;
+			r_sa_fsm  <= 1'b0;
+			r_sa_wr_a <= 1'b0;
+			r_sa_wr_b <= 1'b0;
+			r_sa_st   <= 5'd0;
+			r_sa_pm   <= 6'd0;
+			r_sa_cap  <= 6'd0;
+		end else begin
+			r_sa_l1   <= {3{sess_abort}};
+			r_sa_rdy  <= r_sa_l1[0];
+			r_sa_ctl  <= r_sa_l1[0];
+			r_sa_fsm  <= r_sa_l1[0];
+			r_sa_wr_a <= r_sa_l1[0];
+			r_sa_wr_b <= r_sa_l1[0];
+			r_sa_st   <= {5{r_sa_l1[0]}};
+			r_sa_pm   <= {6{r_sa_l1[1]}};
+			r_sa_cap  <= {6{r_sa_l1[2]}};
 		end
-	endgenerate
+	end
 	`include "atg_rop_unorm8.vh"
 	`include "ghci_regs.vh"
 	`include "atg1_regs.vh"
+
+	localparam [8:0] S_EARLY_Z_CTRL    = 9'h02C;
+	localparam [8:0] S_DS_LAYER_STRIDE = 9'h06F;
 
 
 	/* Distributed ROM for unorm8 conversion to avoid BRAM inference */
@@ -124,14 +158,8 @@ module atg_rop_ds #(
 	reg [31:0] dbg_color_lo, dbg_color_hi;
 	reg [31:0] ds_base, bmin, bmax;
 	reg [31:0] ds_base_hi;
-	always @(posedge clk or negedge ds_rst_n_l1[4]) begin
-		if (!ds_rst_n_l1[4]) ds_base_hi[15:0] <= 16'd0;
-		else if (st_we && (st_idx == GHCI_S_DS_BASE_HI)) ds_base_hi[15:0] <= st_wdata[15:0];
-	end
-	always @(posedge clk or negedge ds_rst_n_l1[5]) begin
-		if (!ds_rst_n_l1[5]) ds_base_hi[31:16] <= 16'd0;
-		else if (st_we && (st_idx == GHCI_S_DS_BASE_HI)) ds_base_hi[31:16] <= st_wdata[31:16];
-	end
+	(* keep = "true", dont_touch = "true" *) reg [31:0] ds_layer_stride, ds_layer_stride_b;
+	reg fs_force_early_tests;
 	(* keep = "true", dont_touch = "true" *)
 	reg [31:0] ds_stride_mul, ds_stride_mul_b, ds_stride_add;
 	(* keep = "true", dont_touch = "true" *)
@@ -148,52 +176,43 @@ module atg_rop_ds #(
 	reg [26:0] sfront, sback;
 	reg [24:0] sops;
 	(* keep = "true", dont_touch = "true" *)
-	reg [6:0] ms4_rep;
+	reg [8:0] ms4_rep;
 	(* keep = "true", dont_touch = "true" *)
-	reg [6:0] ms2_rep;
+	reg [8:0] ms2_rep;
 
 	reg [31:0] st_wdata_d1;
 	(* keep = "true", dont_touch = "true" *) reg [2:0] st_wdata_d1_dp;
 	(* keep = "true", dont_touch = "true" *) reg [3:0] we_sf_r, we_sb_r, we_so_r, we_bn_r, we_bx_r;
 	(* keep = "true", dont_touch = "true" *) reg [3:0] we_dlo_r, we_dhi_r, we_bs_r, we_sm_r, we_smb_r, we_smp_r, we_sa_r;
+	(* keep = "true", dont_touch = "true" *) reg [3:0] we_bhi_r, we_dls_r, we_dlsb_r;
+	reg we_ezc_r;
 	(* keep = "true", dont_touch = "true" *) reg [9:0] we_dp_r;
 	reg we_ms_r;
-	always @(posedge clk or negedge ds_rst_n_l1[6]) begin
-		if (!ds_rst_n_l1[6]) begin
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
 			we_sf_r  <= 4'd0; we_sb_r  <= 4'd0; we_so_r  <= 4'd0;
-			we_bn_r  <= 4'd0;
+			we_bn_r  <= 4'd0; we_bx_r  <= 4'd0; we_dlo_r <= 4'd0;
+			we_dhi_r <= 4'd0; we_bs_r  <= 4'd0;
+			we_sm_r  <= 4'd0; we_smb_r <= 4'd0; we_smp_r <= 4'd0; we_sa_r <= 4'd0;
+			we_bhi_r <= 4'd0; we_dls_r <= 4'd0; we_dlsb_r <= 4'd0; we_ezc_r <= 1'b0;
+			we_dp_r  <= 10'd0; we_ms_r <= 1'b0;
 		end else begin
 			we_sf_r  <= {4{st_we && (st_idx == GHCI_S_STENCIL_FRONT)}};
 			we_sb_r  <= {4{st_we && (st_idx == GHCI_S_STENCIL_BACK)}};
 			we_so_r  <= {4{st_we && (st_idx == GHCI_S_STENCIL_OPS)}};
 			we_bn_r  <= {4{st_we && (st_idx == GHCI_S_DEPTH_BOUNDS_MIN)}};
-		end
-	end
-	always @(posedge clk or negedge ds_rst_n_l1[7]) begin
-		if (!ds_rst_n_l1[7]) begin
-			we_bx_r  <= 4'd0; we_dlo_r <= 4'd0;
-			we_dhi_r <= 4'd0; we_bs_r  <= 4'd0;
-		end else begin
 			we_bx_r  <= {4{st_we && (st_idx == GHCI_S_DEPTH_BOUNDS_MAX)}};
 			we_dlo_r <= {4{st_we && (st_idx == GHCI_S_DEBUG_COLOR)}};
 			we_dhi_r <= {4{st_we && (st_idx == GHCI_S_DEBUG_COLOR)}};
 			we_bs_r  <= {4{st_we && (st_idx == GHCI_S_DS_BASE)}};
-		end
-	end
-	always @(posedge clk or negedge ds_rst_n_l1[8]) begin
-		if (!ds_rst_n_l1[8]) begin
-			we_sm_r  <= 4'd0; we_smb_r <= 4'd0; we_smp_r <= 4'd0; we_sa_r <= 4'd0;
-		end else begin
 			we_sm_r  <= {4{st_we && (st_idx == GHCI_S_DS_STRIDE)}};
 			we_smb_r <= {4{st_we && (st_idx == GHCI_S_DS_STRIDE)}};
 			we_smp_r <= {4{st_we && (st_idx == GHCI_S_DS_STRIDE)}};
 			we_sa_r  <= {4{st_we && (st_idx == GHCI_S_DS_STRIDE)}};
-		end
-	end
-	always @(posedge clk or negedge ds_rst_n_l1[4]) begin
-		if (!ds_rst_n_l1[4]) begin
-			we_dp_r  <= 10'd0; we_ms_r <= 1'b0;
-		end else begin
+			we_bhi_r <= {4{st_we && (st_idx == GHCI_S_DS_BASE_HI)}};
+			we_dls_r <= {4{st_we && (st_idx == S_DS_LAYER_STRIDE)}};
+			we_dlsb_r <= {4{st_we && (st_idx == S_DS_LAYER_STRIDE)}};
+			we_ezc_r <= st_we && (st_idx == S_EARLY_Z_CTRL);
 			we_dp_r  <= {10{st_we && (st_idx == GHCI_S_DEPTH)}};
 			we_ms_r  <= st_we && (st_idx == GHCI_S_MS_CTRL);
 		end
@@ -202,13 +221,17 @@ module atg_rop_ds #(
 		st_wdata_d1 <= st_wdata;
 		st_wdata_d1_dp <= st_wdata[7:5];
 	end
-	always @(posedge clk or negedge ds_rst_n_l2[2])
-		if (!ds_rst_n_l2[2]) begin
-			ms4_rep <= 7'd0;
-			ms2_rep <= 7'd0;
+	always @(posedge clk or negedge rst_n)
+		if (!rst_n) begin
+			ms4_rep <= 9'd0;
+			ms2_rep <= 9'd0;
 			dbg_color_lo <= 32'd0;
 			dbg_color_hi <= 32'd0;
 			ds_base <= 32'd0;
+			ds_base_hi <= 32'd0;
+			ds_layer_stride <= 32'd0;
+			ds_layer_stride_b <= 32'd0;
+			fs_force_early_tests <= 1'b0;
 			ds_stride_mul <= 32'd0;
 			ds_stride_mul_b <= 32'd0;
 			ds_stride_mul_pp8 <= 16'd0;
@@ -257,6 +280,19 @@ module atg_rop_ds #(
 			if (we_bs_r[1]) ds_base[15:8]        <= st_wdata_d1[15:8];
 			if (we_bs_r[2]) ds_base[23:16]       <= st_wdata_d1[23:16];
 			if (we_bs_r[3]) ds_base[31:24]       <= st_wdata_d1[31:24];
+			if (we_bhi_r[0]) ds_base_hi[7:0]     <= st_wdata_d1[7:0];
+			if (we_bhi_r[1]) ds_base_hi[15:8]    <= st_wdata_d1[15:8];
+			if (we_bhi_r[2]) ds_base_hi[23:16]   <= st_wdata_d1[23:16];
+			if (we_bhi_r[3]) ds_base_hi[31:24]   <= st_wdata_d1[31:24];
+			if (we_dls_r[0]) ds_layer_stride[7:0]   <= st_wdata_d1[7:0];
+			if (we_dls_r[1]) ds_layer_stride[15:8]  <= st_wdata_d1[15:8];
+			if (we_dls_r[2]) ds_layer_stride[23:16] <= st_wdata_d1[23:16];
+			if (we_dls_r[3]) ds_layer_stride[31:24] <= st_wdata_d1[31:24];
+			if (we_dlsb_r[0]) ds_layer_stride_b[7:0]   <= st_wdata_d1[7:0];
+			if (we_dlsb_r[1]) ds_layer_stride_b[15:8]  <= st_wdata_d1[15:8];
+			if (we_dlsb_r[2]) ds_layer_stride_b[23:16] <= st_wdata_d1[23:16];
+			if (we_dlsb_r[3]) ds_layer_stride_b[31:24] <= st_wdata_d1[31:24];
+			if (we_ezc_r)    fs_force_early_tests   <= st_wdata_d1[0];
 			if (we_sm_r[0])  ds_stride_mul[7:0]       <= st_wdata_d1[7:0];
 			if (we_sm_r[1])  ds_stride_mul[15:8]      <= st_wdata_d1[15:8];
 			if (we_sm_r[2])  ds_stride_mul[23:16]     <= st_wdata_d1[23:16];
@@ -289,8 +325,8 @@ module atg_rop_ds #(
 			if (we_dp_r[8]) d16_slo[5:0]   <= {6{st_wdata_d1_dp == 3'b100}};
 			if (we_dp_r[9]) d16_slo[11:6]  <= {6{st_wdata_d1_dp == 3'b100}};
 			if (we_ms_r) begin
-				ms4_rep <= {7{(st_wdata_d1[3:0] == 4'd1) || (st_wdata_d1[3:0] == 4'd2)}};
-				ms2_rep <= {7{st_wdata_d1[3:0] == 4'd1}};
+				ms4_rep <= {9{(st_wdata_d1[3:0] == 4'd1) || (st_wdata_d1[3:0] == 4'd2)}};
+				ms2_rep <= {9{st_wdata_d1[3:0] == 4'd1}};
 			end
 		end
 	/* a test reads the line: exactly one format, and a test enabled */
@@ -317,7 +353,10 @@ module atg_rop_ds #(
 	(* keep = "true", dont_touch = "true" *)
 	reg [2:0] e_bo_rep [0:7];
 	reg wait_rsp;
-	reg [15:0] mask, pm;
+	reg [15:0] mask, pm, pm_late;
+	reg r_is_eds, r_skip_occ;
+	(* keep = "true", dont_touch = "true" *) reg [9:0] r_eds_grant;
+	reg [11:0] r_layer_cur;
 	reg [511:0] z;
 	reg [31:0] addr;
 	wire [LINE_BYTES*8-1:0] line;
@@ -768,8 +807,8 @@ module atg_rop_ds #(
 	wire unused_yrs_hi = yrs_co_unused;
 	endgenerate
 	wire [15:0] xo_lo = {
-		ms2_rep[0] ? (d16_buf[20] ? ds_xy_int[13:6] : ds_xy_int[12:5]) :
-		ms4_rep[0] ? (d16_buf[20] ? ds_xy_int[12:5] : ds_xy_int[11:4]) :
+		ms2_rep[7] ? (d16_buf[20] ? ds_xy_int[13:6] : ds_xy_int[12:5]) :
+		ms4_rep[7] ? (d16_buf[20] ? ds_xy_int[12:5] : ds_xy_int[11:4]) :
 			(d16_buf[20] ? ds_xy_int[14:7] : ds_xy_int[13:6]),
 		ms2_rep[0] ? (d16_buf[5] ? {ds_xy_int[5:0], 2'b00} : {ds_xy_int[4:0], 3'b000}) :
 		ms4_rep[0] ? (d16_buf[5] ? {ds_xy_int[4:0], 3'b000} : {ds_xy_int[3:0], 4'b0000}) :
@@ -780,11 +819,171 @@ module atg_rop_ds #(
 		(d16_buf[21] ? {15'd0, ds_xy_int[15]} : {14'd0, ds_xy_int[15:14]});
 	wire [31:0] xo = {xo_hi, xo_lo};
 	reg [31:0] r_xo;
+	/* Layered DS base offset: ({ds_base_hi, ds_base} + r_layer_cur * ds_layer_stride).
+	 * Fused 3-stage Radix-4 Booth CSA (6 Booth rows + pp6 + ds_base -> 6 -> 4 -> 2 -> split 32b/12b add),
+	 * aligned to S_ROW_SETUP..S_ROW_SETUP4..S_ROW (<= 10 cmos3/stage, FO <= 11).
+	 */
+	wire [31:0] ds_base_eff_w, ds_base_hi_eff_w;
+	generate
+	if (MAX_FB_LAYERS > 1) begin : g_ds_layer_off
+		(* keep = "true", dont_touch = "true" *) reg [11:0] dl_c0, dl_c1, dl_c2, dl_c3;
+		(* keep = "true", dont_touch = "true" *) reg [11:0] dl_d0, dl_d1, dl_d2, dl_d3;
+		(* keep = "true", dont_touch = "true" *) reg dl_b0, dl_b1;
+		always @(posedge clk) begin
+			dl_c0 <= r_layer_cur; dl_c1 <= r_layer_cur; dl_c2 <= r_layer_cur; dl_c3 <= r_layer_cur;
+			dl_d0 <= r_layer_cur; dl_d1 <= r_layer_cur; dl_d2 <= r_layer_cur; dl_d3 <= r_layer_cur;
+			dl_b0 <= r_layer_cur[11]; dl_b1 <= r_layer_cur[11];
+		end
+		wire [14:0] dl_ap_c0 = {2'b00, dl_c0, 1'b0};
+		wire [14:0] dl_ap_c1 = {2'b00, dl_c1, 1'b0};
+		wire [14:0] dl_ap_c2 = {2'b00, dl_c2, 1'b0};
+		wire [14:0] dl_ap_c3 = {2'b00, dl_c3, 1'b0};
+		wire [14:0] dl_ap_d0 = {2'b00, dl_d0, 1'b0};
+		wire [14:0] dl_ap_d1 = {2'b00, dl_d1, 1'b0};
+		wire [14:0] dl_ap_d2 = {2'b00, dl_d2, 1'b0};
+		wire [14:0] dl_ap_d3 = {2'b00, dl_d3, 1'b0};
+		wire [5:0] dl_neg;
+		wire [43:0] dl_pp [0:7];
+		genvar gdl, gdb;
+		for (gdl = 0; gdl < 6; gdl = gdl + 1) begin : g_dl_booth
+			wire [14:0] ap0 = (gdl >= 3) ? dl_ap_d0 : dl_ap_c0;
+			wire [14:0] ap1 = (gdl >= 3) ? dl_ap_d1 : dl_ap_c1;
+			wire [14:0] ap2 = (gdl >= 3) ? dl_ap_d2 : dl_ap_c2;
+			wire [14:0] ap3 = (gdl >= 3) ? dl_ap_d3 : dl_ap_c3;
+
+			wire b0_m1 = ap0[2*gdl], b0_0 = ap0[2*gdl+1], b0_p1 = ap0[2*gdl+2];
+			wire b0_p1x = !b0_p1 && (b0_0 ^ b0_m1);
+			wire b0_p2x = !b0_p1 &&  b0_0 &&  b0_m1;
+			wire b0_n1x =  b0_p1 && (b0_0 ^ b0_m1);
+			wire b0_n2x =  b0_p1 && !b0_0 && !b0_m1;
+
+			wire b1_m1 = ap1[2*gdl], b1_0 = ap1[2*gdl+1], b1_p1 = ap1[2*gdl+2];
+			wire b1_p1x = !b1_p1 && (b1_0 ^ b1_m1);
+			wire b1_p2x = !b1_p1 &&  b1_0 &&  b1_m1;
+			wire b1_n1x =  b1_p1 && (b1_0 ^ b1_m1);
+			wire b1_n2x =  b1_p1 && !b1_0 && !b1_m1;
+
+			wire b2_m1 = ap2[2*gdl], b2_0 = ap2[2*gdl+1], b2_p1 = ap2[2*gdl+2];
+			wire b2_p1x = !b2_p1 && (b2_0 ^ b2_m1);
+			wire b2_p2x = !b2_p1 &&  b2_0 &&  b2_m1;
+			wire b2_n1x =  b2_p1 && (b2_0 ^ b2_m1);
+			wire b2_n2x =  b2_p1 && !b2_0 && !b2_m1;
+
+			wire b3_m1 = ap3[2*gdl], b3_0 = ap3[2*gdl+1], b3_p1 = ap3[2*gdl+2];
+			wire b3_p1x = !b3_p1 && (b3_0 ^ b3_m1);
+			wire b3_p2x = !b3_p1 &&  b3_0 &&  b3_m1;
+			wire b3_n1x =  b3_p1 && (b3_0 ^ b3_m1);
+			wire b3_n2x =  b3_p1 && !b3_0 && !b3_m1;
+
+			assign dl_neg[gdl] = b0_p1 && !(b0_0 && b0_m1);
+			wire [43 - 2*gdl : 0] u_w;
+			for (gdb = 0; gdb <= 43 - 2*gdl; gdb = gdb + 1) begin : g_dlu
+				wire s0, sm;
+				if (gdb < 32) begin : g_s0
+					assign s0 = (gdl >= 3) ? ds_layer_stride_b[gdb] : ds_layer_stride[gdb];
+				end else begin : g_s0z
+					assign s0 = 1'b0;
+				end
+				if (gdb > 0 && gdb <= 32) begin : g_sm
+					assign sm = (gdl >= 3) ? ds_layer_stride_b[gdb - 1] : ds_layer_stride[gdb - 1];
+				end else begin : g_smz
+					assign sm = 1'b0;
+				end
+				wire bp1x = (gdb < 11) ? b0_p1x : (gdb < 22) ? b1_p1x : (gdb < 33) ? b2_p1x : b3_p1x;
+				wire bp2x = (gdb < 11) ? b0_p2x : (gdb < 22) ? b1_p2x : (gdb < 33) ? b2_p2x : b3_p2x;
+				wire bn1x = (gdb < 11) ? b0_n1x : (gdb < 22) ? b1_n1x : (gdb < 33) ? b2_n1x : b3_n1x;
+				wire bn2x = (gdb < 11) ? b0_n2x : (gdb < 22) ? b1_n2x : (gdb < 33) ? b2_n2x : b3_n2x;
+				assign u_w[gdb] = (bp1x & s0) | (bp2x & sm) | (bn1x & ~s0) | (bn2x & ~sm);
+			end
+			if (gdl == 0) begin : g_dy0
+				assign dl_pp[0] = u_w;
+			end else if (gdl == 1) begin : g_dy1
+				assign dl_pp[1] = {u_w, 1'b0, dl_neg[0]};
+			end else begin : g_dym
+				assign dl_pp[gdl] = {u_w, 1'b0, dl_neg[gdl - 1], {(2*gdl - 2){1'b0}}};
+			end
+		end
+		assign dl_pp[6] = {
+			dl_b1 ? ds_layer_stride_b[31:16] : 16'd0,
+			dl_b0 ? ds_layer_stride_b[15:0]  : 16'd0,
+			1'b0, dl_neg[5], 10'd0
+		};
+		assign dl_pp[7] = {12'd0, ds_base};
+
+		wire [43:0] dl_l1 [0:5];
+		for (gdl = 0; gdl < 2; gdl = gdl + 1) begin : g_dl_c1
+			wire [43:0] x0 = dl_pp[3 * gdl];
+			wire [43:0] x1 = dl_pp[3 * gdl + 1];
+			wire [43:0] x2 = dl_pp[3 * gdl + 2];
+			assign dl_l1[2 * gdl]     = x0 ^ x1 ^ x2;
+			assign dl_l1[2 * gdl + 1] = {((x0[42:0] & x1[42:0]) | (x0[42:0] & x2[42:0]) | (x1[42:0] & x2[42:0])), 1'b0};
+		end
+		assign dl_l1[4] = dl_pp[6];
+		assign dl_l1[5] = dl_pp[7];
+
+		reg [43:0] dl_r1 [0:5];
+		integer idl1;
+		always @(posedge clk) begin
+			for (idl1 = 0; idl1 < 6; idl1 = idl1 + 1)
+				dl_r1[idl1] <= dl_l1[idl1];
+		end
+
+		wire [43:0] dl_s1 [0:3];
+		for (gdl = 0; gdl < 2; gdl = gdl + 1) begin : g_dl_c2
+			wire [43:0] x0 = dl_r1[3 * gdl];
+			wire [43:0] x1 = dl_r1[3 * gdl + 1];
+			wire [43:0] x2 = dl_r1[3 * gdl + 2];
+			assign dl_s1[2 * gdl]     = x0 ^ x1 ^ x2;
+			assign dl_s1[2 * gdl + 1] = {((x0[42:0] & x1[42:0]) | (x0[42:0] & x2[42:0]) | (x1[42:0] & x2[42:0])), 1'b0};
+		end
+		wire [43:0] dl_x01 = dl_s1[0] ^ dl_s1[1];
+		wire [43:0] dl_x23 = dl_s1[2] ^ dl_s1[3];
+		wire [43:0] dl_x03 = dl_x01 ^ dl_x23;
+		wire [43:0] dl_co  = {((dl_s1[0][42:0] & dl_s1[1][42:0]) | (dl_s1[2][42:0] & (dl_s1[0][42:0] ^ dl_s1[1][42:0]))), 1'b0};
+		wire [43:0] dl_l3_s = dl_x03 ^ dl_co;
+		wire [43:0] dl_l3_c = {((dl_x03[42:0] & dl_co[42:0]) | (~dl_x03[42:0] & dl_s1[3][42:0])), 1'b0};
+		reg [43:0] dl_r2_s, dl_r2_c;
+		always @(posedge clk) begin
+			dl_r2_s <= dl_l3_s;
+			dl_r2_c <= dl_l3_c;
+		end
+
+		wire [31:0] ds_beff_lo;
+		wire ds_beff_co;
+		wire [11:0] dl_hi0, dl_hi1;
+		wire dl_hi0_co_u, dl_hi1_co_u, ds_beff_hi_co_u;
+		am_add #(.W(32)) u_ds_beff_lo (.a(dl_r2_s[31:0]),  .b(dl_r2_c[31:0]),  .ci(1'b0), .s(ds_beff_lo), .co(ds_beff_co));
+		am_add #(.W(12)) u_dl_hi0     (.a(dl_r2_s[43:32]), .b(dl_r2_c[43:32]), .ci(1'b0), .s(dl_hi0),     .co(dl_hi0_co_u));
+		am_add #(.W(12)) u_dl_hi1     (.a(dl_r2_s[43:32]), .b(dl_r2_c[43:32]), .ci(1'b1), .s(dl_hi1),     .co(dl_hi1_co_u));
+		reg [31:0] ds_base_eff_r, ds_base_hi_eff_r;
+		(* keep = "true", dont_touch = "true" *) reg [1:0] r_dl_co;
+		reg [11:0] r_dl_hi0, r_dl_hi1, r_dl_hi_sel;
+		wire [31:0] ds_beff_hi;
+		am_add #(.W(32)) u_ds_beff_hi (.a(ds_base_hi), .b({20'd0, r_dl_hi_sel}), .ci(1'b0), .s(ds_beff_hi), .co(ds_beff_hi_co_u));
+		always @(posedge clk) begin
+			ds_base_eff_r     <= ds_beff_lo;
+			r_dl_co           <= {2{ds_beff_co}};
+			r_dl_hi0          <= dl_hi0;
+			r_dl_hi1          <= dl_hi1;
+			r_dl_hi_sel[5:0]  <= r_dl_co[0] ? r_dl_hi1[5:0]  : r_dl_hi0[5:0];
+			r_dl_hi_sel[11:6] <= r_dl_co[1] ? r_dl_hi1[11:6] : r_dl_hi0[11:6];
+			ds_base_hi_eff_r  <= ds_beff_hi;
+		end
+		assign ds_base_eff_w    = ds_base_eff_r;
+		assign ds_base_hi_eff_w = ds_base_hi_eff_r;
+		wire unused_ds_loff = &{1'b0, dl_hi0_co_u, dl_hi1_co_u, ds_beff_hi_co_u};
+	end else begin : g_no_ds_layer_off
+		assign ds_base_eff_w    = ds_base;
+		assign ds_base_hi_eff_w = ds_base_hi;
+		wire unused_ds_loff = &{1'b0, r_layer_cur, ds_layer_stride, ds_layer_stride_b};
+	end
+	endgenerate
+
 	wire [31:0] row_a, row_base1_comb, cur_row_base, row_addr;
 	wire [2:0] e_next = ms2_rep[2] ? {e[2] ^ e[0], 1'b0, ~e[0]} :
 		ms4_rep[2] ? {e[2] ^ (e[1] & e[0]), e[1] ^ e[0], ~e[0]} : {~e[2], e[1:0]};
 	wire ra_co, rb1_co_unused, rd_co_unused;
-	am_add #(.W(32)) u_ra (.a(ds_base), .b(yrs_r), .ci(1'b0), .s(row_a), .co(ra_co));
+	am_add #(.W(32)) u_ra (.a(ds_base_eff_w), .b(yrs_r), .ci(1'b0), .s(row_a), .co(ra_co));
 	/* 4+4 split carry-select with flat 8-bit CLA for row_base0_rb1 + ds_stride_add (<= 9 cmos3) */
 	wire [31:0] rb1_g1 = row_base0_rb1 & ds_stride_add;
 	wire [31:0] rb1_p1 = row_base0_rb1 | ds_stride_add;
@@ -1029,8 +1228,8 @@ module atg_rop_ds #(
 	reg [2:0] face_ss_fn;
 	(* keep = "true", dont_touch = "true" *)
 	reg [8:0] face_so_lo, face_so_hi;
-	always @(posedge clk or negedge ds_rst_n_l2[3]) begin
-		if (!ds_rst_n_l2[3]) begin
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
 			face_ss_ref <= 8'd0;
 			face_cm     <= 8'd0;
 			face_ss_fn  <= 3'd0;
@@ -1159,8 +1358,8 @@ module atg_rop_ds #(
 	wire [31:0] dbgf_ch0_hi = rom_unorm8[dbg_color_hi[7:0]];
 	(* keep = "true", dont_touch = "true" *)
 	reg [127:0] dbgf_r;
-	always @(posedge clk or negedge ds_rst_n_l2[4]) begin
-		if (!ds_rst_n_l2[4]) begin
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
 			dbgf_r <= 128'd0;
 		end else begin
 			dbgf_r <= {
@@ -1172,16 +1371,46 @@ module atg_rop_ds #(
 		end
 	end
 
-	assign q_ready = st == S_IDLE;
-	assign busy = st != S_IDLE || d_valid;
-	assign req_tag = 8'd0;
+	/* Registered Early-DS grant eliminates q_valid -> eds_req_ready feedthrough (0 cycles overhead for late quads) */
+	wire take_q   = (st == S_IDLE) && !r_eds_grant[0] && !r_sa_ctl && q_valid;
+	wire take_eds = (ENABLE_EARLY_DS != 0) && (st == S_IDLE) && r_eds_grant[0] && !r_sa_ctl && eds_req_valid;
+	wire take_any = take_q || take_eds;
+	wire late_skip_ds = (ENABLE_EARLY_DS != 0) && fs_force_early_tests && !q_dbg;
+
+	/* Fanout-balanced input muxes (FO <= 8 per r_eds_grant copy) */
+	wire [15:0] in_xy_lo  = {
+		((ENABLE_EARLY_DS != 0) && r_eds_grant[2]) ? eds_req_xy[15:8]  : q_xy[15:8],
+		((ENABLE_EARLY_DS != 0) && r_eds_grant[1]) ? eds_req_xy[7:0]   : q_xy[7:0]
+	};
+	wire [15:0] in_xy_hi  = {
+		((ENABLE_EARLY_DS != 0) && r_eds_grant[4]) ? eds_req_xy[31:24] : q_xy[31:24],
+		((ENABLE_EARLY_DS != 0) && r_eds_grant[3]) ? eds_req_xy[23:16] : q_xy[23:16]
+	};
+	wire [31:0] in_xy     = {in_xy_hi, in_xy_lo};
+	wire [15:0] in_smask  = {
+		((ENABLE_EARLY_DS != 0) && r_eds_grant[6]) ? eds_req_smask[15:8] : q_smask[15:8],
+		((ENABLE_EARLY_DS != 0) && r_eds_grant[5]) ? eds_req_smask[7:0]  : q_smask[7:0]
+	};
+	wire in_front         = ((ENABLE_EARLY_DS != 0) && r_eds_grant[7]) ? eds_req_front : q_front;
+	wire [4:0] in_beat    = ((ENABLE_EARLY_DS != 0) && r_eds_grant[7]) ? 5'b00001      : q_beat;
+	wire in_dbg           = ((ENABLE_EARLY_DS != 0) && r_eds_grant[7]) ? 1'b0          : q_dbg;
+	wire [11:0] in_layer  = {
+		((ENABLE_EARLY_DS != 0) && r_eds_grant[9]) ? eds_req_layer[11:6] : q_layer[11:6],
+		((ENABLE_EARLY_DS != 0) && r_eds_grant[8]) ? eds_req_layer[5:0]  : q_layer[5:0]
+	};
+
+	assign q_ready       = (st == S_IDLE) && !r_eds_grant[0] && !r_sa_rdy;
+	assign eds_req_ready = (ENABLE_EARLY_DS != 0) && (st == S_IDLE) && r_eds_grant[0] && !r_sa_rdy;
+	assign d_occ_skip    = r_skip_occ;
+	assign busy          = (st != S_IDLE) || d_valid || req_valid || wait_rsp || eds_rsp_valid || r_eds_grant[0];
+	assign req_tag       = 8'd0;
 
 	localparam integer N_L16 = LINE_BYTES / 2;
 	wire is_s_test3 = (st == S_TEST3);
 	(* keep = "true", dont_touch = "true" *)
 	reg [17:0] is_s3_rep;
-	always @(posedge clk or negedge ds_rst_n_l2[5]) begin
-		if (!ds_rst_n_l2[5]) begin
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
 			is_s3_rep <= 18'd0;
 		end else begin
 			is_s3_rep[8:0]  <= {9{st_rep[4] == S_TEST2B}};
@@ -1211,11 +1440,14 @@ module atg_rop_ds #(
 
 	assign en_addr_buf[0] = (st_rep[1] == S_ROW) && ((r_r4_rep[0] ? mask[11:8] : mask[3:0]) != 4'd0 || (r_r4_rep[4] ? mask[15:12] : mask[7:4]) != 4'd0);
 	assign en_addr_buf[1] = (st_rep[2] == S_ROW) && ((r_r4_rep[1] ? mask[11:8] : mask[3:0]) != 4'd0 || (r_r4_rep[5] ? mask[15:12] : mask[7:4]) != 4'd0);
-	assign en_rline_buf[0] = (st_rep[3] == S_RD) && !wait_rsp_rep[1] && !req_valid;
-	assign en_rline_buf[1] = (st_rep[5] == S_RD) && !wait_rsp_rep[2] && !req_valid;
+	assign en_rline_buf[0] = (st_rep[3] == S_RD) && !wait_rsp_rep[1] && !req_valid && !r_sa_rdy;
+	assign en_rline_buf[1] = (st_rep[5] == S_RD) && !wait_rsp_rep[2] && !req_valid && !r_sa_rdy;
 	wire [LINE_BYTES-1:0] s3_bwe_leaf = s3_byte_we;
 	reg [511:0] q_color_d1, q_color_d2, q_color1_d1, q_color1_d2;
 	reg [511:0] q_sdepth_d1, q_sdepth_d2, q_sdepth_d3;
+	reg [511:0] eds_sdepth_d1, eds_sdepth_d2;
+	(* keep = "true", dont_touch = "true" *) reg [7:0] r_eds_sd_d1;
+	(* keep = "true", dont_touch = "true" *) reg [63:0] r_eds_sd_d2, r_eds_sd_d2_n;
 	reg [LINE_BYTES*8-1:0] rsp_rdata_d1, rsp_rdata_d2;
 	reg [31:0] q_xy_d1, q_xy_d2;
 	reg [15:0] q_smask_d1, q_smask_d2;
@@ -1252,8 +1484,8 @@ module atg_rop_ds #(
 		wire [3:0] c0_new = q_dbg_d2[gac] ? dbg_quad_col[4 * gac +: 4] : q_color_d2[4 * gac +: 4];
 		assign d_color[4 * gac +: 4]  = cap_d2_c0[gac] ? c0_new : d_color_r[4 * gac +: 4];
 		assign d_color1[4 * gac +: 4] = cap_d2_c1[gac] ? q_color1_d2[4 * gac +: 4] : d_color1_r[4 * gac +: 4];
-		always @(posedge clk or negedge ds_rst_n_l2[6]) begin
-			if (!ds_rst_n_l2[6]) begin
+		always @(posedge clk or negedge rst_n) begin
+			if (!rst_n) begin
 				d_color_r[4 * gac +: 4]  <= 4'd0;
 				d_color1_r[4 * gac +: 4] <= 4'd0;
 			end else begin
@@ -1289,8 +1521,8 @@ module atg_rop_ds #(
 		end
 	end
 	for (gac = 0; gac < LINE_BYTES; gac = gac + 1) begin : g_asic_be
-		always @(posedge clk or negedge ds_rst_n_l2[7]) begin
-			if (!ds_rst_n_l2[7])
+		always @(posedge clk or negedge rst_n) begin
+			if (!rst_n)
 				req_be[gac] <= 1'b0;
 			else if (cap_rd_2_be[(gac * 8) / LINE_BYTES])
 				req_be[gac] <= 1'b0;
@@ -1300,7 +1532,7 @@ module atg_rop_ds #(
 	end
 	endgenerate
 
-	integer ia;
+	integer ia, isd;
 	always @(posedge clk) begin
 		q_color_d1   <= q_color;
 		q_color_d2   <= q_color_d1;
@@ -1308,27 +1540,37 @@ module atg_rop_ds #(
 		q_color1_d2  <= q_color1_d1;
 		q_sdepth_d1  <= q_sdepth;
 		q_sdepth_d2  <= q_sdepth_d1;
-		q_sdepth_d3  <= q_sdepth_d2;
+		eds_sdepth_d1 <= (ENABLE_EARLY_DS != 0) ? eds_req_sdepth : 512'd0;
+		eds_sdepth_d2 <= eds_sdepth_d1;
+		r_eds_sd_d1  <= {8{take_eds}};
+		for (isd = 0; isd < 64; isd = isd + 1) begin
+			r_eds_sd_d2[isd]   <= r_eds_sd_d1[isd / 8];
+			r_eds_sd_d2_n[isd] <= !r_eds_sd_d1[isd / 8];
+			q_sdepth_d3[8 * isd +: 8] <= (ENABLE_EARLY_DS != 0) ?
+				(({8{r_eds_sd_d2[isd]}} & eds_sdepth_d2[8 * isd +: 8]) |
+				 ({8{r_eds_sd_d2_n[isd]}} & q_sdepth_d2[8 * isd +: 8])) :
+				q_sdepth_d2[8 * isd +: 8];
+		end
 		rsp_rdata_d1 <= rsp_rdata;
 		rsp_rdata_d2 <= rsp_rdata_d1;
-		q_xy_d1       <= q_xy;
+		q_xy_d1       <= in_xy;
 		q_xy_d2       <= q_xy_d1;
-		q_smask_d1    <= q_smask;
+		q_smask_d1    <= in_smask;
 		q_smask_d2    <= q_smask_d1;
-		q_beat_d1     <= q_beat;
-		q_beat0_lo_d1 <= q_beat[0];
-		q_beat0_hi_d1 <= q_beat[0];
-		q_beat0_pm_d1 <= {4{q_beat[0]}};
-		q_front_d1    <= q_front;
+		q_beat_d1     <= in_beat;
+		q_beat0_lo_d1 <= in_beat[0];
+		q_beat0_hi_d1 <= in_beat[0];
+		q_beat0_pm_d1 <= {4{in_beat[0]}};
+		q_front_d1    <= in_front;
 		q_front_d2    <= q_front_d1;
-		q_dbg_d1      <= {16{q_dbg}};
+		q_dbg_d1      <= {16{in_dbg}};
 		q_dbg_d2_f    <= q_dbg_d1[0];
 		for (ia = 0; ia < 128; ia = ia + 1)
 			q_dbg_d2[ia] <= q_dbg_d1[ia / 8];
 	end
 
-	always @(posedge clk or negedge ds_rst_n_l2[8]) begin
-		if (!ds_rst_n_l2[8]) begin
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
 			cap_d1_a      <= 16'd0;
 			cap_d1_b      <= 16'd0;
 			cap_d1_c      <= 15'd0;
@@ -1341,22 +1583,22 @@ module atg_rop_ds #(
 			cap_rd_2      <= 128'd0;
 			cap_rd_2_be   <= 8'd0;
 		end else begin
-			cap_d1_a  <= {16{(st_rep[0] == S_IDLE) && q_valid}};
-			cap_d1_b  <= {16{(st_rep[9] == S_IDLE) && q_valid}};
-			cap_d1_c  <= {15{(st_rep[10] == S_IDLE) && q_valid}};
-			cap_d1_xy <= {3{(st_rep[10] == S_IDLE) && q_valid}};
+			cap_d1_a  <= r_sa_cap[0] ? 16'd0 : {16{(st_rep[0] == S_IDLE) && take_q}};
+			cap_d1_b  <= r_sa_cap[1] ? 16'd0 : {16{(st_rep[9] == S_IDLE) && take_q}};
+			cap_d1_c  <= r_sa_cap[2] ? 15'd0 : {15{(st_rep[10] == S_IDLE) && take_any}};
+			cap_d1_xy <= r_sa_cap[2] ? 3'd0  : {3{(st_rep[10] == S_IDLE) && take_q}};
 			for (ia = 0; ia < 128; ia = ia + 1) begin
 				cap_d2_c0[ia] <= cap_d1_a[ia / 8];
 				cap_d2_c1[ia] <= cap_d1_b[ia / 8];
 				cap_rd_2[ia]  <= cap_rd_1[ia / 8];
 			end
-			cap_b0_d2_pre[11:0]  <= {12{cap_d1_c[9] && q_beat0_lo_d1}};
-			cap_b0_d2_pre[22:12] <= {11{cap_d1_c[10] && q_beat0_lo_d1}};
+			cap_b0_d2_pre[11:0]  <= r_sa_cap[3] ? 12'd0 : {12{cap_d1_c[9] && q_beat0_lo_d1}};
+			cap_b0_d2_pre[22:12] <= r_sa_cap[4] ? 11'd0 : {11{cap_d1_c[10] && q_beat0_lo_d1}};
 			for (ia = 0; ia < 128; ia = ia + 1)
 				cap_b0_d3[ia] <= cap_b0_d2_pre[ia / 11];
-			cap_rd_1[7:0]  <= {8{(st_rep[6] == S_RD) && wait_rsp_rep[0] && rsp_valid}};
-			cap_rd_1[15:8] <= {8{(st_rep[6] == S_RD) && wait_rsp_rep[5] && rsp_valid}};
-			cap_rd_2_be <= cap_rd_1[7:0];
+			cap_rd_1[7:0]  <= r_sa_cap[5] ? 8'd0 : {8{(st_rep[6] == S_RD) && wait_rsp_rep[0] && rsp_valid}};
+			cap_rd_1[15:8] <= r_sa_cap[5] ? 8'd0 : {8{(st_rep[6] == S_RD) && wait_rsp_rep[5] && rsp_valid}};
+			cap_rd_2_be <= r_sa_cap[4] ? 8'd0 : cap_rd_1[7:0];
 		end
 	end
 	always @(posedge clk) begin : p_asic_xy
@@ -1390,8 +1632,8 @@ module atg_rop_ds #(
 	reg rb0_cy, rb1_cy, addr_cy;
 	wire [31:0] ds_base_hi_p1;
 	wire dsbhi_p1_co_unused;
-	am_add #(.W(32)) u_dsbhi_p1 (.a(ds_base_hi), .b(32'd0), .ci(1'b1), .s(ds_base_hi_p1), .co(dsbhi_p1_co_unused));
-	wire [63:0] addr_ext = {addr_cy ? ds_base_hi_p1 : ds_base_hi, addr};
+	am_add #(.W(32)) u_dsbhi_p1 (.a(ds_base_hi_eff_w), .b(32'd0), .ci(1'b1), .s(ds_base_hi_p1), .co(dsbhi_p1_co_unused));
+	wire [63:0] addr_ext = {addr_cy ? ds_base_hi_p1 : ds_base_hi_eff_w, addr};
 	/* Free-running datapath registers for row base setup and S_TEST0..S_TEST2B pipeline */
 	always @(posedge clk) begin
 		r_xo <= xo;
@@ -1577,9 +1819,7 @@ module atg_rop_ds #(
 		end
 	end
 
-	/* Rule 1 fix: decouple st[2:1] from d_ready, and compute st[0], st[3], d_valid next-state
-	 * via explicit single LUT4s on d_ready (so wb/cached_tag_x0/1 -> d_ready (3 LUTs) + 1 LUT = 4 LUTs) */
-	reg [4:0] ds_st_next_nodr;
+	/* Balanced 4:1 -> 4:1 -> 2:1 FSM next-state tree (decoupled from st->take_q/take_eds loop, <= 10 cmos3) */
 	reg [1:0] r_row_nz;
 	(* keep = "true", dont_touch = "true" *)
 	reg [1:0] r_row_nz_rep [0:1];
@@ -1588,59 +1828,46 @@ module atg_rop_ds #(
 		s_out_b0_hi ? q_smask_d1[15:8] : pm[15:8],
 		s_out_b0_lo ? q_smask_d1[7:0]  : pm[7:0]
 	};
-	always @(*) begin
-		ds_st_next_nodr = st;
-		case (st)
-		S_IDLE: begin
-			if (q_valid) begin
+	(* keep = "true" *) wire [3:0] eff_pm_g4 = {|eff_pm[15:12], |eff_pm[11:8], |eff_pm[7:4], |eff_pm[3:0]};
+	(* keep = "true" *) wire eff_pm_nz = |eff_pm_g4;
+	(* keep = "true" *) wire [3:0] q_sm_g4   = {|q_smask[15:12], |q_smask[11:8], |q_smask[7:4], |q_smask[3:0]};
+	(* keep = "true" *) wire q_sm_nz   = |q_sm_g4;
+	(* keep = "true" *) wire [3:0] eds_sm_g4 = {|eds_req_smask[15:12], |eds_req_smask[11:8], |eds_req_smask[7:4], |eds_req_smask[3:0]};
+	(* keep = "true" *) wire eds_sm_nz = |eds_sm_g4;
+
+	wire idle_eds_w = (ENABLE_EARLY_DS != 0) && r_eds_grant[0] && eds_req_valid;
+	wire idle_q_w   = !r_eds_grant[0] && q_valid;
 `ifdef MUT_DS_BEAT
-				if (1'b0)
+	wire q_nonfirst_w = 1'b0;
 `else
-				if (!q_beat[0])
+	wire q_nonfirst_w = !q_beat[0];
 `endif
-					ds_st_next_nodr = S_OUT;
-				else
-					ds_st_next_nodr = (q_smask == 16'd0) ? S_IDLE : (test ? S_ROW_SETUP : S_OUT);
-			end else begin
-				ds_st_next_nodr = S_IDLE;
-			end
-		end
-		S_ROW_SETUP:  ds_st_next_nodr = S_ROW_SETUP1;
-		S_ROW_SETUP1: ds_st_next_nodr = S_ROW_SETUP2;
-		S_ROW_SETUP2: ds_st_next_nodr = S_ROW_SETUP3;
-		S_ROW_SETUP3: ds_st_next_nodr = S_ROW_SETUP4;
-		S_ROW_SETUP4: ds_st_next_nodr = S_ROW;
-		S_ROW: begin
-			if (r_row_nz[r_rep[4]])
-				ds_st_next_nodr = S_RD;
-			else if (r_rep[4])
-				ds_st_next_nodr = S_OUT;
-			else
-				ds_st_next_nodr = S_ROW;
-		end
-		S_RD:       ds_st_next_nodr = (wait_rsp_rep[7] && rsp_valid) ? S_TEST_PRE : S_RD;
-		S_TEST_PRE: ds_st_next_nodr = S_TEST0;
-		S_TEST0:    ds_st_next_nodr = S_TEST0A;
-		S_TEST0A:   ds_st_next_nodr = S_TEST0B;
-		S_TEST0B:   ds_st_next_nodr = S_TEST1;
-		S_TEST1:    ds_st_next_nodr = S_TEST2;
-		S_TEST2:    ds_st_next_nodr = S_TEST2B;
-		S_TEST2B:   ds_st_next_nodr = S_TEST3;
-		S_TEST3:    ds_st_next_nodr = r_e_last ? S_WR : S_TEST_PRE;
-		S_WR: begin
-			if (!wr_any_rep[2] || (wait_rsp_rep[7] && rsp_valid))
-				ds_st_next_nodr = r_rep[4] ? S_OUT : S_ROW;
-			else
-				ds_st_next_nodr = S_WR;
-		end
-		default: /* S_OUT when !d_valid */
-			ds_st_next_nodr = (eff_pm == 16'd0) ? S_IDLE : S_OUT;
-		endcase
-	end
+	(* keep = "true" *) wire idle_to_out = !r_sa_ctl && (
+		(idle_eds_w && (!eds_sm_nz || !test)) ||
+		(idle_q_w   && (q_nonfirst_w || (q_sm_nz && (!test || late_skip_ds))))
+	);
+	(* keep = "true" *) wire idle_to_set = !r_sa_ctl && (
+		(idle_eds_w && eds_sm_nz && test) ||
+		(idle_q_w   && !q_nonfirst_w && q_sm_nz && test && !late_skip_ds)
+	);
+	wire [4:0] st_nx_0  = {1'b0, idle_to_out, 2'b00, idle_to_out | idle_to_set};
+	wire [4:0] st_nx_2  = r_row_nz[r_rep[4]] ? S_RD : (r_rep[4] ? S_OUT : S_ROW);
+	wire [4:0] st_nx_3  = (wait_rsp_rep[7] && rsp_valid) ? S_TEST_PRE : S_RD;
+	wire [4:0] st_nx_7  = r_e_last ? S_WR : S_TEST_PRE;
+	wire       wr_fin_w = !wr_any_rep[2] || (wait_rsp_rep[7] && rsp_valid);
+	wire [4:0] st_nx_8  = wr_fin_w ? (r_rep[4] ? S_OUT : S_ROW) : S_WR;
+	wire [4:0] st_nx_9  = (r_is_eds || !eff_pm_nz) ? S_IDLE : S_OUT;
+
+	(* keep = "true" *) wire [4:0] st_nx_g0 = st[1] ? (st[0] ? st_nx_3 : st_nx_2) : (st[0] ? S_ROW_SETUP1 : st_nx_0);
+	(* keep = "true" *) wire [4:0] st_nx_g1 = st[1] ? (st[0] ? st_nx_7 : S_TEST2B) : (st[0] ? S_TEST2 : S_TEST0A);
+	(* keep = "true" *) wire [4:0] st_nx_g2 = st[1] ? (st[0] ? S_ROW_SETUP2 : S_TEST1) : (st[0] ? st_nx_9 : st_nx_8);
+	(* keep = "true" *) wire [4:0] st_nx_g3 = st[1] ? (st[0] ? S_TEST0 : S_TEST3) : (st[0] ? S_TEST0B : S_ROW_SETUP3);
+	(* keep = "true" *) wire [4:0] st_nx_lo16 = st[3] ? (st[2] ? st_nx_g3 : st_nx_g2) : (st[2] ? st_nx_g1 : st_nx_g0);
+	wire [4:0] ds_st_next_nodr = st[4] ? (st[1] ? S_ROW : S_ROW_SETUP4) : st_nx_lo16;
 
 	(* keep = "true" *) wire ds_st0_base = ds_st_next_nodr[0];
 	(* keep = "true" *) wire ds_st3_base = ds_st_next_nodr[3];
-	(* keep = "true" *) wire ds_dval_set = (st == S_OUT) && (eff_pm != 16'd0);
+	(* keep = "true" *) wire ds_dval_set = (st == S_OUT) && !r_is_eds && eff_pm_nz;
 	wire ds_st0_next, ds_st3_next, ds_dval_next;
 	assign ds_st0_next  = d_valid ? !d_ready : ds_st0_base;
 	assign ds_st3_next  = d_valid ? !d_ready : ds_st3_base;
@@ -1649,16 +1876,15 @@ module atg_rop_ds #(
 	wire [4:0] ds_st_next_full = {ds_st_next_nodr[4], ds_st3_next, ds_st_next_nodr[2:1], ds_st0_next};
 	(* keep = "true", dont_touch = "true" *)
 	reg [1:0] d_valid_sm_rep;
-	always @(posedge clk or negedge ds_rst_n_l2[9]) begin
-		if (!ds_rst_n_l2[9]) begin
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
 			st      <= 5'd0;
 			d_valid <= 1'b0;
 			d_valid_sm_rep <= 2'd0;
-			begin : p_st_rst
-				integer isr;
-				for (isr = 0; isr < 11; isr = isr + 1)
-					st_rep[isr] <= 5'd0;
-			end
+		end else if (r_sa_st[0]) begin
+			st      <= 5'd0;
+			d_valid <= 1'b0;
+			d_valid_sm_rep <= 2'd0;
 		end else begin
 			st[0]   <= ds_st0_next;
 			st[3]   <= ds_st3_next;
@@ -1666,20 +1892,58 @@ module atg_rop_ds #(
 			st[2:1] <= ds_st_next_nodr[2:1];
 			d_valid <= ds_dval_next;
 			d_valid_sm_rep <= {2{ds_dval_next}};
-			begin : p_st_upd
-				integer isu;
-				for (isu = 0; isu < 11; isu = isu + 1)
-					st_rep[isu] <= ds_st_next_full;
-			end
+		end
+	end
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			st_rep[0] <= 5'd0; st_rep[1] <= 5'd0; st_rep[2] <= 5'd0;
+		end else if (r_sa_st[4]) begin
+			st_rep[0] <= 5'd0; st_rep[1] <= 5'd0; st_rep[2] <= 5'd0;
+		end else begin
+			st_rep[0] <= ds_st_next_full;
+			st_rep[1] <= ds_st_next_full;
+			st_rep[2] <= ds_st_next_full;
+		end
+	end
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			st_rep[3] <= 5'd0; st_rep[4] <= 5'd0; st_rep[5] <= 5'd0;
+		end else if (r_sa_st[1]) begin
+			st_rep[3] <= 5'd0; st_rep[4] <= 5'd0; st_rep[5] <= 5'd0;
+		end else begin
+			st_rep[3] <= ds_st_next_full;
+			st_rep[4] <= ds_st_next_full;
+			st_rep[5] <= ds_st_next_full;
+		end
+	end
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			st_rep[6] <= 5'd0; st_rep[7] <= 5'd0; st_rep[8] <= 5'd0;
+		end else if (r_sa_st[2]) begin
+			st_rep[6] <= 5'd0; st_rep[7] <= 5'd0; st_rep[8] <= 5'd0;
+		end else begin
+			st_rep[6] <= ds_st_next_full;
+			st_rep[7] <= ds_st_next_full;
+			st_rep[8] <= ds_st_next_full;
+		end
+	end
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			st_rep[9] <= 5'd0; st_rep[10] <= 5'd0;
+		end else if (r_sa_st[3]) begin
+			st_rep[9] <= 5'd0; st_rep[10] <= 5'd0;
+		end else begin
+			st_rep[9]  <= ds_st_next_full;
+			st_rep[10] <= ds_st_next_full;
 		end
 	end
 	/* Direct low-depth check for next state == S_IDLE (<= 7 cmos3) */
-	wire y_idle_stay = (st_rep[7] == S_IDLE) && (!q_valid || (q_beat[0] && (q_smask == 16'd0)));
-	wire y_idle_exit = (st_rep[7] == S_OUT) && (d_valid ? d_ready : (eff_pm == 16'd0));
+	wire y_idle_stay = r_sa_ctl || ((st_rep[7] == S_IDLE) && (!take_any || (take_q && q_beat[0] && (q_smask == 16'd0))));
+	wire y_idle_exit = (st_rep[7] == S_OUT) && (r_is_eds || (d_valid ? d_ready : (eff_pm == 16'd0)));
 	wire y_idle_nxt_a = y_idle_stay || y_idle_exit;
 	wire y_idle_nxt_b = y_idle_stay || y_idle_exit;
-	always @(posedge clk or negedge ds_rst_n_l2[10]) begin
-		if (!ds_rst_n_l2[10]) begin
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
 			idle_flag_y_rep <= 18'h3FFFF;
 		end else begin
 			idle_flag_y_rep[8:0]  <= {9{y_idle_nxt_a}};
@@ -1690,9 +1954,9 @@ module atg_rop_ds #(
 		integer iyr;
 		for (iyr = 0; iyr < 9; iyr = iyr + 1) begin
 			if (idle_flag_y_rep[2 * iyr])
-				ds_xy_y_rep[iyr][7:0] <= q_xy[23:16];
+				ds_xy_y_rep[iyr][7:0] <= in_xy_hi[7:0];
 			if (idle_flag_y_rep[2 * iyr + 1])
-				ds_xy_y_rep[iyr][15:8] <= q_xy[31:24];
+				ds_xy_y_rep[iyr][15:8] <= in_xy_hi[15:8];
 		end
 	end
 
@@ -1715,6 +1979,7 @@ module atg_rop_ds #(
 		is_s3_rep[9]  && test_mask_pm[1] && !test_pass_rep[1] && !test_sb3_b &&  test_sb_b2,
 		is_s3_rep[8]  && test_mask_pm[0] && !test_pass_rep[0] && !test_sb3_a && !test_sb_a2
 	};
+	wire take_q_nonfirst_w = take_q && !q_beat[0];
 	wire [15:0] pm_nxt_w;
 	genvar gpm;
 	generate
@@ -1722,24 +1987,56 @@ module atg_rop_ds #(
 		localparam integer PNG = gpm / 4;
 		wire [1:0] sb_lo_g = (PNG == 0) ? test_sb_a : (PNG == 1) ? test_sb_b : (PNG == 2) ? test_sb_c : test_sb_d;
 		wire clr_b = pm_nib_clr[PNG] && (sb_lo_g == gpm[1:0]);
-		assign pm_nxt_w[gpm] = cap_b0_pm[PNG] ? q_smask_d1[gpm] : (clr_b ? 1'b0 : pm[gpm]);
+		assign pm_nxt_w[gpm] = take_q_nonfirst_w ? pm_late[gpm] :
+			(cap_b0_pm[PNG] ? q_smask_d1[gpm] : (clr_b ? 1'b0 : pm[gpm]));
 	end
 	endgenerate
-	always @(posedge clk or negedge ds_rst_n_l2[11]) begin
-		if (!ds_rst_n_l2[11]) begin
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
 			r_row_sel <= 16'd0;
+		end else begin
+			if (r_sa_pm[0])             r_row_sel[7:0]  <= 8'd0;
+			else if (cap_b0_d2_pre[16]) r_row_sel[7:0]  <= 8'h00;
+			else if (r_rsel_set_a)      r_row_sel[7:0]  <= 8'hFF;
+			if (r_sa_pm[1])             r_row_sel[15:8] <= 8'd0;
+			else if (cap_b0_d2_pre[20]) r_row_sel[15:8] <= 8'h00;
+			else if (r_rsel_set_b)      r_row_sel[15:8] <= 8'hFF;
+		end
+	end
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			pm <= 16'd0;
+		end else begin
+			pm[7:0]  <= r_sa_pm[2] ? 8'd0 : pm_nxt_w[7:0];
+			pm[15:8] <= r_sa_pm[3] ? 8'd0 : pm_nxt_w[15:8];
+		end
+	end
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			pm_late <= 16'd0;
+		end else begin
+			if (r_sa_pm[4])
+				pm_late[7:0] <= 8'd0;
+			else if (take_q && q_beat[0] && (q_smask == 16'd0))
+				pm_late[7:0] <= 8'd0;
+			else if ((st_rep[10] == S_OUT) && !d_valid_sm_rep[0] && !r_is_eds && d_beat[0])
+				pm_late[7:0] <= eff_pm[7:0];
+			if (r_sa_pm[5])
+				pm_late[15:8] <= 8'd0;
+			else if (take_q && q_beat[0] && (q_smask == 16'd0))
+				pm_late[15:8] <= 8'd0;
+			else if ((st_rep[10] == S_OUT) && !d_valid_sm_rep[1] && !r_is_eds && d_beat[0])
+				pm_late[15:8] <= eff_pm[15:8];
+		end
+	end
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
 			sb_z_pre[0] <= 4'd0;
 			sb_z_pre[1] <= 4'd0;
 			sb_z_pre[2] <= 4'd0;
 			sb_z_pre[3] <= 4'd0;
-			pm <= 16'd0;
 			d_smask <= 16'd0;
 		end else begin
-			if (cap_b0_d2_pre[16])      r_row_sel[7:0]  <= 8'h00;
-			else if (r_rsel_set_a)      r_row_sel[7:0]  <= 8'hFF;
-			if (cap_b0_d2_pre[20])      r_row_sel[15:8] <= 8'h00;
-			else if (r_rsel_set_b)      r_row_sel[15:8] <= 8'hFF;
-
 			if (st_rep[7] == S_RD) begin
 				sb_z_pre[0] <= {r_r4_rep[2], 3'd0};
 				sb_z_pre[1] <= {r_r4_rep[2], 3'd0};
@@ -1755,45 +2052,139 @@ module atg_rop_ds #(
 				sb_z_pre[3] <= {r_r4_rep[2], e_next_zb};
 			end
 
-			pm <= pm_nxt_w;
-
-			if ((st_rep[10] == S_OUT) && !d_valid_sm_rep[0])
+			if ((st_rep[10] == S_OUT) && !d_valid_sm_rep[0] && !r_is_eds)
 				d_smask[7:0] <= s_out_b0_lo ? q_smask_d1[7:0] : pm[7:0];
-			if ((st_rep[10] == S_OUT) && !d_valid_sm_rep[1])
+			if ((st_rep[10] == S_OUT) && !d_valid_sm_rep[1] && !r_is_eds)
 				d_smask[15:8] <= s_out_b0_hi ? q_smask_d1[15:8] : pm[15:8];
 		end
 	end
 
-	always @(posedge clk or negedge ds_rst_n_l2[12]) begin
-		if (!ds_rst_n_l2[12]) begin
-			req_valid <= 1'b0;
-			wait_rsp <= 1'b0;
-			wait_rsp_rep <= 11'd0;
-			front_rep <= 8'd0;
-			r_rep <= 5'd0;
-			r_r4_rep <= 6'd0;
-			wr_any <= 1'b0;
-			wr_any_rep <= 6'd0;
-			e <= 3'd0;
-			begin : p_ebor_rst
-				integer ieb;
-				for (ieb = 0; ieb < 8; ieb = ieb + 1)
-					e_bo_rep[ieb] <= 3'd0;
-			end
-			r_row_nz <= 2'd0;
-			r_row_nz_rep[0] <= 2'd0;
-			r_row_nz_rep[1] <= 2'd0;
-			r_e_last <= 1'b0;
-			req_write <= 1'b0;
+	/* Early-DS control registers (13 FFs on r_sa_fsm) */
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			eds_rsp_valid <= 1'b0;
+			r_is_eds      <= 1'b0;
+			r_skip_occ    <= 1'b0;
+			r_eds_grant   <= 10'd0;
+		end else if (r_sa_fsm) begin
+			eds_rsp_valid <= 1'b0;
+			r_is_eds      <= 1'b0;
+			r_skip_occ    <= 1'b0;
+			r_eds_grant   <= 10'd0;
 		end else begin
-			if (cap_b0_d2_pre[15]) begin
-				r_row_nz <= {|q_smask_d2[15:8], |q_smask_d2[7:0]};
-				r_row_nz_rep[0] <= {|q_smask_d2[15:8], |q_smask_d2[7:0]};
-				r_row_nz_rep[1] <= {|q_smask_d2[15:8], |q_smask_d2[7:0]};
-				front_rep <= {8{q_front_d2 || q_dbg_d2_f}};
+			eds_rsp_valid <= 1'b0;
+			if (r_eds_grant[0])
+				r_eds_grant <= 10'd0;
+			else if ((ENABLE_EARLY_DS != 0) && (st == S_IDLE) && !q_valid && eds_req_valid)
+				r_eds_grant <= 10'h3FF;
+
+			if (st == S_IDLE) begin
+				if (take_eds) begin
+					r_is_eds   <= 1'b1;
+					r_skip_occ <= 1'b0;
+				end else if (take_q) begin
+					r_is_eds   <= 1'b0;
+					r_skip_occ <= late_skip_ds;
+				end
+			end else if (st == S_OUT) begin
+				if (r_is_eds) begin
+					eds_rsp_valid <= 1'b1;
+					r_is_eds      <= 1'b0;
+				end
 			end
-			if (cap_b0_d2_pre[21]) r_rep    <= 5'd0;
-			if (cap_b0_d2_pre[22]) r_r4_rep <= 6'd0;
+		end
+	end
+
+	/* Decoupled Early-DS / layer datapath registers (no r_sa_fsm contamination, FO <= 12) */
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			eds_rsp_smask <= 16'd0;
+			r_layer_cur   <= 12'd0;
+			d_layer       <= 12'd0;
+		end else begin
+			if (take_any)
+				r_layer_cur <= in_layer;
+			if (take_q)
+				d_layer <= q_layer;
+			if ((st_rep[9] == S_OUT) && r_is_eds)
+				eds_rsp_smask[7:0] <= eff_pm[7:0];
+			if ((st_rep[10] == S_OUT) && r_is_eds)
+				eds_rsp_smask[15:8] <= eff_pm[15:8];
+		end
+	end
+
+	/* AMB handshake & wr_any control (split r_sa_wr_a: 9 FFs, r_sa_wr_b: 11 FFs -> FO <= 11) */
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			req_valid  <= 1'b0;
+			req_write  <= 1'b0;
+			wait_rsp   <= 1'b0;
+			wr_any     <= 1'b0;
+			wr_any_rep <= 6'd0;
+		end else if (r_sa_wr_a) begin
+			wr_any     <= 1'b0;
+			wr_any_rep <= 6'd0;
+			if (req_valid && req_ready) begin
+				req_valid <= 1'b0;
+				wait_rsp  <= 1'b1;
+			end else if (wait_rsp && rsp_valid) begin
+				wait_rsp  <= 1'b0;
+			end
+		end else begin
+			if ((st_rep[6] == S_RD) && !wait_rsp_rep[6]) begin
+				wr_any     <= 1'b0;
+				wr_any_rep <= 6'd0;
+			end
+			case (st)
+			S_RD:
+				if (!wait_rsp) begin
+					if (!req_valid) begin
+						req_valid <= 1'b1;
+						req_write <= 1'b0;
+					end else if (req_ready) begin
+						req_valid <= 1'b0;
+						wait_rsp  <= 1'b1;
+					end
+				end else if (rsp_valid) begin
+					wait_rsp <= 1'b0;
+				end
+			S_TEST3:
+				if (test_mask_rep[0] && (test_wbe_rep[0] != 4'd0)) begin
+					wr_any     <= 1'b1;
+					wr_any_rep <= 6'h3F;
+				end
+			S_WR: begin
+				if (wr_any_rep[5] && wait_rsp_rep[10] && rsp_valid) begin
+					wr_any     <= 1'b0;
+					wr_any_rep <= 6'd0;
+				end
+				if (!wr_any) begin
+				end else if (!wait_rsp) begin
+					if (!req_valid) begin
+						req_valid <= 1'b1;
+						req_write <= 1'b1;
+					end else if (req_ready) begin
+						req_valid <= 1'b0;
+						wait_rsp  <= 1'b1;
+					end
+				end else if (rsp_valid) begin
+					wait_rsp <= 1'b0;
+				end
+			end
+			default: ;
+			endcase
+		end
+	end
+
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			wait_rsp_rep <= 11'd0;
+		end else if (r_sa_wr_b) begin
+			if (req_valid && req_ready)
+				wait_rsp_rep <= 11'h7FF;
+			else if (wait_rsp && rsp_valid)
+				wait_rsp_rep <= 11'd0;
+		end else begin
 			if (st_rep[3] == S_RD) begin
 				if (!wait_rsp_rep[5] && req_valid && req_ready)
 					wait_rsp_rep[5:0] <= 6'h3F;
@@ -1816,9 +2207,35 @@ module atg_rop_ds #(
 				else if (wait_rsp_rep[6] && rsp_valid)
 					wait_rsp_rep[10:6] <= 5'd0;
 			end
+		end
+	end
+
+	/* Per-quad row/entry counters (overwritten on next quad; no r_sa_wr contamination) */
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			front_rep <= 8'd0;
+			r_rep <= 5'd0;
+			r_r4_rep <= 6'd0;
+			e <= 3'd0;
+			begin : p_ebor_rst
+				integer ieb;
+				for (ieb = 0; ieb < 8; ieb = ieb + 1)
+					e_bo_rep[ieb] <= 3'd0;
+			end
+			r_row_nz <= 2'd0;
+			r_row_nz_rep[0] <= 2'd0;
+			r_row_nz_rep[1] <= 2'd0;
+			r_e_last <= 1'b0;
+		end else begin
+			if (cap_b0_d2_pre[15]) begin
+				r_row_nz <= {|q_smask_d2[15:8], |q_smask_d2[7:0]};
+				r_row_nz_rep[0] <= {|q_smask_d2[15:8], |q_smask_d2[7:0]};
+				r_row_nz_rep[1] <= {|q_smask_d2[15:8], |q_smask_d2[7:0]};
+				front_rep <= {8{q_front_d2 || q_dbg_d2_f}};
+			end
+			if (cap_b0_d2_pre[21]) r_rep    <= 5'd0;
+			if (cap_b0_d2_pre[22]) r_r4_rep <= 6'd0;
 			if ((st_rep[6] == S_RD) && !wait_rsp_rep[6]) begin
-				wr_any <= 1'b0;
-				wr_any_rep <= 6'd0;
 				e <= 3'd0;
 				r_e_last <= 1'b0;
 			end
@@ -1843,9 +2260,9 @@ module atg_rop_ds #(
 				for (ien = 0; ien < 4; ien = ien + 1) begin
 					if (is_s3_rep[13 + (ien / 2)])
 						e_bo_rep[ien] <= {
-							ms2_rep[2] ? (e_bo_rep[ien][2] ^ e_bo_rep[ien][0]) : ms4_rep[2] ? (e_bo_rep[ien][2] ^ (e_bo_rep[ien][1] & e_bo_rep[ien][0])) : ~e_bo_rep[ien][2],
-							ms2_rep[2] ? 1'b0 : ms4_rep[2] ? (e_bo_rep[ien][1] ^ e_bo_rep[ien][0]) : e_bo_rep[ien][1],
-							(ms2_rep[2] || ms4_rep[2]) ? ~e_bo_rep[ien][0] : e_bo_rep[ien][0]};
+							ms2_rep[8] ? (e_bo_rep[ien][2] ^ e_bo_rep[ien][0]) : ms4_rep[8] ? (e_bo_rep[ien][2] ^ (e_bo_rep[ien][1] & e_bo_rep[ien][0])) : ~e_bo_rep[ien][2],
+							ms2_rep[8] ? 1'b0 : ms4_rep[8] ? (e_bo_rep[ien][1] ^ e_bo_rep[ien][0]) : e_bo_rep[ien][1],
+							(ms2_rep[8] || ms4_rep[8]) ? ~e_bo_rep[ien][0] : e_bo_rep[ien][0]};
 				end
 				for (ien = 4; ien < 8; ien = ien + 1) begin
 					if (is_s3_rep[13 + (ien / 2)])
@@ -1855,82 +2272,20 @@ module atg_rop_ds #(
 							(ms2_rep[6] || ms4_rep[6]) ? ~e_bo_rep[ien][0] : e_bo_rep[ien][0]};
 				end
 			end
-			case (st)
-			S_IDLE:
-				begin end
-			S_ROW_SETUP:  begin end
-			S_ROW_SETUP1: begin end
-			S_ROW_SETUP2: begin end
-			S_ROW_SETUP3: begin end
-			S_ROW_SETUP4: begin end
-			S_ROW:
-				/* the row's address; skip a row without lanes */
-				if (!r_row_nz_rep[1][r_r4_rep[3]] && !r_rep[4]) begin
+			if ((st == S_ROW) && !r_row_nz_rep[1][r_r4_rep[3]] && !r_rep[4]) begin
+				r_rep    <= 5'h1F;
+				r_r4_rep <= 6'h3F;
+			end else if (st == S_WR) begin
+				if (!wr_any_rep[3] || (wait_rsp_rep[10] && rsp_valid))
 					r_rep <= 5'h1F;
+				if (!wr_any_rep[4] || (wait_rsp_rep[10] && rsp_valid))
 					r_r4_rep <= 6'h3F;
-				end
-			S_RD:
-				if (!wait_rsp) begin
-					if (!req_valid) begin
-						req_valid <= 1'b1;
-						req_write <= 1'b0;
-					end else if (req_ready) begin
-						req_valid <= 1'b0;
-						wait_rsp <= 1'b1;
-					end
-				end else begin
-					if (rsp_valid) begin
-						wait_rsp <= 1'b0;
-					end
-				end
-			S_TEST_PRE: begin end
-			S_TEST0:    begin end
-			S_TEST0A: begin end
-			S_TEST0B: begin end
-			S_TEST1:  begin end
-			S_TEST2:  begin end
-			S_TEST2B: begin end
-			S_TEST3: begin
-				if (test_mask_rep[0] && (test_wbe_rep[0] != 4'd0)) begin
-					wr_any <= 1'b1;
-					wr_any_rep <= 6'h3F;
-				end
 			end
-			S_WR:
-				begin
-					if (!wr_any_rep[3])
-						r_rep <= 5'h1F;
-					else if (wait_rsp_rep[10] && rsp_valid)
-						r_rep <= 5'h1F;
-					if (!wr_any_rep[4])
-						r_r4_rep <= 6'h3F;
-					else if (wait_rsp_rep[10] && rsp_valid)
-						r_r4_rep <= 6'h3F;
-					if (wr_any_rep[5] && wait_rsp_rep[10] && rsp_valid) begin
-						wr_any <= 1'b0;
-						wr_any_rep <= 6'd0;
-					end
-					if (!wr_any) begin
-					end else if (!wait_rsp) begin
-						if (!req_valid) begin
-							req_valid <= 1'b1;
-							req_write <= 1'b1;
-						end else if (req_ready) begin
-							req_valid <= 1'b0;
-							wait_rsp <= 1'b1;
-						end
-					end else if (rsp_valid) begin
-						wait_rsp <= 1'b0;
-					end
-				end
-			default: begin	/* S_OUT */
-			end
-			endcase
 		end
 	end
 
 
-	wire unused_ok = &{1'b0, rsp_write, rsp_tag, rsp_error, STENCIL != 0, WPL != 0, WB != 0, bo[0], r_bo[0], unused_yrs_hi,
+	wire unused_ok = &{1'b0, rsp_write, rsp_tag, rsp_error, STENCIL != 0, ENABLE_DEPTH_BOUNDS != 0, WPL != 0, WB != 0, bo[0], r_bo[0], unused_yrs_hi,
 		bo_co_unused, bo_rep_co_u,
 		bo_rep[0][0], bo_rep[1][0], bo_rep[2][0], bo_rep[3][0], is_s_test3, d16_buf[3:0],
 		sub30_bo_unused, sub126_bo_unused, test_zl_p[31:28],
@@ -2296,8 +2651,8 @@ module atg_rop_ds_eval_s2b #(
 
 	wire live = has && b_ok;
 	assign pass = !has ? 1'b1 : (live && s_ok && d_ok);
-	wire d_wr = live && s_ok && d_ok && depth[1];
-	wire d_wr_b = live && s_ok && d_ok && depth[1];
+	wire d_wr = live && s_ok && d_ok && depth[0] && depth[1];
+	wire d_wr_b = live && s_ok && d_ok && depth[0] && depth[1];
 	wire s_ch = live && s_on && s_diff;
 	wire [7:0] wword_hi =
 		({8{d32_u[2]}}                     & zf[31:24]) |

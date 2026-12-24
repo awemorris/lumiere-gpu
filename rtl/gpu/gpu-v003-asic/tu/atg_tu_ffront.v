@@ -25,9 +25,16 @@
 `default_nettype none
 
 (* rom_style = "distributed" *)
-module atg_tu_ffront (
+module atg_tu_ffront #(
+	parameter ENABLE_BC = 1,
+	parameter ENABLE_ETC2 = 1,
+	parameter ENABLE_ASTC = 0,
+	parameter ENABLE_ASTC_HDR = 0,
+	parameter ENABLE_SAMPLER_YCBCR = 0
+) (
 	input wire clk,
 	input wire rst_n,
+	input wire sess_abort,
 	/* The step (cycle 0) */
 	input wire i_vld,
 	input wire [1:0] i_op,
@@ -49,6 +56,7 @@ module atg_tu_ffront (
 	input wire [31:0] i_gwi,	/* that word (replicated per word) */
 	input wire [15:0] i_b8,	/* 8-byte texels (replicated) */
 	input wire [15:0] i_b16,	/* 16-byte texels (replicated) */
+	input wire [7:0] i_vkf,	/* GhciFormat ID */
 	input wire [3:0] i_ifmt,
 	input wire i_blk,
 	input wire [67:0] i_inf,
@@ -66,11 +74,14 @@ module atg_tu_ffront (
 	output wire [7:0] o_busy_v2
 );
 	`include "atg_fmt_info.vh"
+	`include "atg_fmt_v003.vh"
 	`include "atg_srgb.vh"
 	integer i, m;
 	wire u_e0_nc, u_e1_nc, u_neg_nc, u_ner_nc, u_rl_nc, u_ru_nc, u_rv_nc, u_rw_nc, u_wq_nc;
 	(* dont_touch = "true" *)
 	wire rst_inv = !rst_n;
+	(* keep = "true", dont_touch = "true" *)
+	wire [3:0] rst_n_sub = ~{4{rst_inv}};
 
 	/* ---- P0: the texel's bits and border bit, its position in a block ---- */
 	wire [31:0] slw = {
@@ -108,6 +119,9 @@ module atg_tu_ffront (
 	wire tb_i = i_wg[0] || !(i_b8[0] || i_b16[0]) ? i_bd[i_t_aux] : i_b8[0] && i_t_aux[0] ? i_bd[2] : i_bd[0];
 	wire [1:0] es_i = i_b16[0] || !i_t_aux0[8] ? i_lo[1:0] : i_lo[5:4];
 	wire [1:0] et_i = i_b16[0] || !i_t_aux0[9] ? i_lo[3:2] : i_lo[7:6];
+	wire [3:0] astc_sx_i = {i_lo[5:4], i_lo[1:0]};
+	wire [3:0] astc_sy_i = {i_lo[7:6], i_lo[3:2]};
+	wire       ycc_odd_i = i_lo[{i_t_aux, 1'b0}];
 	wire unused_t_aux0_hi = &{1'b0, i_t_aux0[15:10]};
 
 	/* ---- P1 ---- */
@@ -118,6 +132,9 @@ module atg_tu_ffront (
 	(* extract_reset = "no", keep = "true", dont_touch = "true" *)
 	reg [127:0] raw1_fe;
 	(* extract_reset = "no", max_fanout = 16 *) reg [1:0] es1, et1;
+	(* extract_reset = "no" *) reg [3:0] astc_sx1, astc_sy1;
+	(* extract_reset = "no" *) reg       ycc_odd1;
+	(* extract_reset = "no" *) reg [7:0] vkf1;
 	(* extract_reset = "no", keep = "true", dont_touch = "true" *)
 	reg [2:0] ft1_0;
 	(* extract_reset = "no", keep = "true", dont_touch = "true" *)
@@ -153,6 +170,10 @@ module atg_tu_ffront (
 		raw1_fe <= raw_i;
 		es1 <= es_i;
 		et1 <= et_i;
+		astc_sx1 <= astc_sx_i;
+		astc_sy1 <= astc_sy_i;
+		ycc_odd1 <= ycc_odd_i;
+		vkf1 <= i_vkf;
 		ft1_0 <= {3{i_ft[0]}};
 		ft1_0_3x <= {4{i_ft[0]}};
 		ft1_1 <= {4{i_ft[1]}};
@@ -165,17 +186,122 @@ module atg_tu_ffront (
 		p17_1 <= {3{i_p17}};
 		p17_1_3x <= {4{i_p17}};
 		p18_1 <= {4{i_p18}};
-		esgn1 <= (i_ifmt == 4'd7 || i_ifmt == 4'd9);
+		esgn1 <= (ENABLE_ETC2 != 0) && (i_vkf == 8'h97 || i_vkf == 8'h99);
 	end
 
-	/* ---- P1 → PE: the block decode (atg_tu_etc); the weight's factors ---- */
-	wire [1:0] e_kind;
-	wire [31:0] e_tx;
+	/* ---- The step's fields along the pipeline: {op, cs, aid, tb, raw}
+	 * from P1 to PE (block decoder output: PE=5 without ASTC, PE=10 with 9-stage ASIC ASTC),
+	 * {op, cs, aid, tb, es, ers, egs} from PC (atg_fmt_cvt's input) to PV (its output) ---- */
+	localparam ETC_LAT = 4, ASTC_LAT = 9, CVT_LAT = 7;
+	localparam PE = (ENABLE_ASTC != 0) ? (1 + ASTC_LAT) : (1 + ETC_LAT);
+	localparam PC = PE + 1, PV = PC + CVT_LAT;
 
-	atg_tu_etc etc (
-		.clk(clk), .rst_n(rst_n), .i_fmt(i_ifmt), .i_block(raw1), .i_s(es1), .i_t(et1), .o_kind(e_kind),
-		.o_texel(e_tx)
-	);
+	/* ---- P1 -> PE: block decoders (ETC2/EAC, BC1..7, ASTC) aligned to PE ---- */
+	wire [1:0]  e_kind;
+	wire [31:0] e_tx;
+	wire [31:0] bc_rgba_pe;
+	wire [63:0] bc_fp16_pe;
+	wire [1:0]  astc_kind_pe;
+	wire [31:0] astc_rgba_pe;
+	wire [63:0] astc_fp16_pe;
+
+	generate
+	if (ENABLE_ETC2 != 0) begin : g_etc
+		wire [1:0]  etc_kind_raw;
+		wire [31:0] etc_tx_raw;
+		atg_tu_etc etc (
+			.clk(clk), .rst_n(rst_n_sub[0]), .i_fmt(i_ifmt), .i_block(raw1), .i_s(es1), .i_t(et1),
+			.o_kind(etc_kind_raw), .o_texel(etc_tx_raw)
+		);
+		if (PE > (1 + ETC_LAT)) begin : g_etc_delay
+			localparam integer ED = PE - (1 + ETC_LAT);
+			(* extract_reset = "no", shreg_extract = "no" *) reg [1:0]  etc_kd [1:ED];
+			(* extract_reset = "no", shreg_extract = "no" *) reg [31:0] etc_td [1:ED];
+			integer me;
+			always @(posedge clk) begin
+				etc_kd[1] <= etc_kind_raw;
+				etc_td[1] <= etc_tx_raw;
+				for (me = 2; me <= ED; me = me + 1) begin
+					etc_kd[me] <= etc_kd[me - 1];
+					etc_td[me] <= etc_td[me - 1];
+				end
+			end
+			assign e_kind = etc_kd[ED];
+			assign e_tx   = etc_td[ED];
+		end else begin : g_etc_direct
+			assign e_kind = etc_kind_raw;
+			assign e_tx   = etc_tx_raw;
+		end
+	end else begin : g_no_etc
+		assign e_kind = 2'd0;
+		assign e_tx   = 32'd0;
+	end
+
+	if (ENABLE_BC != 0) begin : g_bc
+		(* extract_reset = "no", keep = "true", dont_touch = "true" *) reg [127:0] raw1_bc;
+		always @(posedge clk) raw1_bc <= raw_i;
+		reg [3:0] bc_fmt_sel;
+		always @(*) begin
+			case (vkf1)
+			8'h80, 8'h81, 8'h82, 8'h83: bc_fmt_sel = 4'd1; /* BC1 */
+			8'h84, 8'h85:               bc_fmt_sel = 4'd2; /* BC2 */
+			8'h86, 8'h87:               bc_fmt_sel = 4'd3; /* BC3 */
+			8'h88, 8'h89:               bc_fmt_sel = 4'd4; /* BC4 */
+			8'h8A, 8'h8B:               bc_fmt_sel = 4'd5; /* BC5 */
+			8'h8C, 8'h8D:               bc_fmt_sel = 4'd6; /* BC6H */
+			8'h8E, 8'h8F:               bc_fmt_sel = 4'd7; /* BC7 */
+			default:                    bc_fmt_sel = 4'd0;
+			endcase
+		end
+		wire bc_in_rdy_u, bc_out_vld_u;
+		wire [31:0] bc_rgba_p2;
+		wire [63:0] bc_fp16_p2;
+		atg_tu_decp #(.ENABLE_BC(ENABLE_BC)) u_decp (
+			.clk(clk), .rst_n(rst_n_sub[1]),
+			.in_valid(1'b1), .in_ready(bc_in_rdy_u),
+			.is_bc(1'b1), .fmt(bc_fmt_sel),
+			.in_block(raw1_bc), .sub_texel({et1, es1}),
+			.out_valid(bc_out_vld_u), .out_ready(1'b1),
+			.out_rgba(bc_rgba_p2), .out_fp16(bc_fp16_p2)
+		);
+		/* Align 1-cycle atg_tu_decp (P2) to PE */
+		(* extract_reset = "no", shreg_extract = "no" *) reg [31:0] bc_rgba_p [3:PE];
+		(* extract_reset = "no", shreg_extract = "no" *) reg [63:0] bc_fp16_p [3:PE];
+		integer mb;
+		always @(posedge clk) begin
+			bc_rgba_p[3] <= bc_rgba_p2;
+			bc_fp16_p[3] <= bc_fp16_p2;
+			for (mb = 4; mb <= PE; mb = mb + 1) begin
+				bc_rgba_p[mb] <= bc_rgba_p[mb - 1];
+				bc_fp16_p[mb] <= bc_fp16_p[mb - 1];
+			end
+		end
+		assign bc_rgba_pe = bc_rgba_p[PE];
+		assign bc_fp16_pe = bc_fp16_p[PE];
+		wire unused_bc_ctl = &{1'b0, bc_in_rdy_u, bc_out_vld_u};
+	end else begin : g_no_bc
+		assign bc_rgba_pe = 32'd0;
+		assign bc_fp16_pe = 64'd0;
+	end
+
+	if (ENABLE_ASTC != 0) begin : g_astc
+		(* extract_reset = "no", keep = "true", dont_touch = "true" *) reg [127:0] raw1_astc;
+		always @(posedge clk) raw1_astc <= raw_i;
+		atg_tu_astc #(
+			.ENABLE_ASTC(ENABLE_ASTC),
+			.ENABLE_ASTC_HDR(ENABLE_ASTC_HDR)
+		) u_astc (
+			.clk(clk), .rst_n(rst_n_sub[2]),
+			.i_fmt(vkf1), .i_block(raw1_astc),
+			.i_sx(astc_sx1), .i_sy(astc_sy1),
+			.o_kind(astc_kind_pe), .o_rgba(astc_rgba_pe), .o_fp16(astc_fp16_pe)
+		);
+	end else begin : g_no_astc
+		assign astc_kind_pe = 2'd0;
+		assign astc_rgba_pe = 32'd0;
+		assign astc_fp16_pe = 64'd0;
+	end
+	endgenerate
 
 	wire [8:0] ru, rv, rw, rl;
 	wire [9:0] ru_3x, ra_3x;
@@ -266,26 +392,69 @@ module atg_tu_ffront (
 		end
 	end
 
-	/* ---- The step's fields along the pipeline: {op, cs, aid, tb, raw}
-	 * from P1 to PE (atg_tu_etc's output), {op, cs, aid, tb, es, ers, egs}
-	 * from PC (atg_fmt_cvt's input) to PV (its output) ---- */
-	localparam ETC_LAT = 4, CVT_LAT = 7;
-	localparam PE = 1 + ETC_LAT, PC = PE + 1, PV = PC + CVT_LAT;
+	/* ---- Pipeline fields from P1 to PE ---- */
 	wire [136:0] fe1 = {op1, cs1, aid1, tb1, raw1_fe};
 	(* extract_reset = "no", shreg_extract = "no", max_fanout = 16 *) reg [136:0] fe [2:PE];
 	(* extract_reset = "no", shreg_extract = "no" *) reg blk1;
 	(* keep = "true", dont_touch = "true", extract_reset = "no", shreg_extract = "no" *)
 	reg [PE-1:2] blk_p, blk_p_b, blk_p_c;
 	(* extract_reset = "no", shreg_extract = "no" *) reg [PE-1:2] esgn_p;
+	(* extract_reset = "no", shreg_extract = "no" *) reg [PE:2]   ycc_odd_p;
+	(* extract_reset = "no", shreg_extract = "no" *) reg [7:0]    vkf_p [2:PE-1];
 	(* keep = "true", dont_touch = "true", extract_reset = "no", shreg_extract = "no" *)
 	reg [32:0] blk_pe_r;
 	(* keep = "true", dont_touch = "true", extract_reset = "no", shreg_extract = "no" *)
 	reg [5:0] esgn_pe_r;
+	/* Pre-decoded at PE-1 -> PE (FO <= 8 per byte/slice, depth <= 8 at PE -> PC) */
+	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [15:0] is_bc_pe_r, is_astc_pe_r, is_ycc_pe_r, is_etc_pe_r;
+	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [7:0]  bc_fp16_pe_r, astc_hdr_pe_r;
+	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [2:0]  ycc_d0_pe_r, ycc_d1_pe_r;
+	(* extract_reset = "no" *) reg [67:0] bc_inf_pe_q, astc_inf_pe_q;
+
+	wire [67:0] e_inf_s2 = atg_fmt_i(5'd4, 3'd2, ATG_FMT_UNORM, 3'b000,
+		atg_fmt_c(7'd0, 6'd10), atg_fmt_c(7'd16, 6'd10), atg_fmt_c(7'd0, 6'd0),
+		atg_fmt_c(7'd0, 6'd0));
+	wire [67:0] e_inf_u2 = atg_fmt_i(5'd4, 3'd2, ATG_FMT_UNORM, 3'b000,
+		atg_fmt_c(7'd0, 6'd11), atg_fmt_c(7'd16, 6'd11), atg_fmt_c(7'd0, 6'd0),
+		atg_fmt_c(7'd0, 6'd0));
+	wire [67:0] e_inf_43   = atg_fmt_info(8'h24);
+	wire [67:0] e_inf_37   = atg_fmt_info(8'h20);
+	wire [67:0] e_inf_fp16 = atg_fmt_info(8'h44);
+
+	wire [7:0] vkf_pre = vkf_p[PE - 1];
+	wire is_bc_pre   = (ENABLE_BC != 0) && (vkf_pre >= 8'h80) && (vkf_pre <= 8'h8F);
+	wire is_astc_pre = (ENABLE_ASTC != 0) && ((vkf_pre >= 8'hA0 && vkf_pre <= 8'hBB) || (ENABLE_ASTC_HDR != 0 && vkf_pre >= 8'hC0 && vkf_pre <= 8'hCD));
+	wire is_ycc_pre  = (ENABLE_SAMPLER_YCBCR != 0) && (vkf_pre >= 8'hD0) && (vkf_pre <= 8'hD5);
+	wire is_etc_pre  = blk_p[PE - 1] && !is_ycc_pre && !is_astc_pre && !is_bc_pre;
+	wire bc_fp16_pre = (vkf_pre == 8'h8C || vkf_pre == 8'h8D);
+	wire astc_hdr_pre  = (ENABLE_ASTC_HDR != 0) && (vkf_pre >= 8'hC0 && vkf_pre <= 8'hCD);
+	wire astc_srgb_pre = !astc_hdr_pre && (vkf_pre >= 8'hA0 && vkf_pre <= 8'hBB) && vkf_pre[0];
+
+	reg [67:0] bc_inf_pre_w;
+	always @(*) begin
+		case (vkf_pre)
+		8'h81, 8'h83, 8'h85, 8'h87, 8'h8F: bc_inf_pre_w = e_inf_43;
+		8'h88:                             bc_inf_pre_w = atg_fmt_info(8'h10);
+		8'h89:                             bc_inf_pre_w = atg_fmt_info(8'h11);
+		8'h8A:                             bc_inf_pre_w = atg_fmt_info(8'h18);
+		8'h8B:                             bc_inf_pre_w = atg_fmt_info(8'h19);
+		8'h8C, 8'h8D:                      bc_inf_pre_w = e_inf_fp16;
+		default:                           bc_inf_pre_w = e_inf_37;
+		endcase
+	end
+	wire [67:0] astc_inf_pre_w = astc_hdr_pre ? e_inf_fp16 : astc_srgb_pre ? e_inf_43 : e_inf_37;
+
 	always @(posedge clk) begin
 		fe[2] <= fe1;
-		for (m = 3; m <= PE; m = m + 1)
+		ycc_odd_p[2] <= ycc_odd1;
+		vkf_p[2] <= vkf1;
+		for (m = 3; m <= PE; m = m + 1) begin
 			fe[m] <= fe[m - 1];
-		blk1 <= i_blk;
+			ycc_odd_p[m] <= ycc_odd_p[m - 1];
+		end
+		for (m = 3; m < PE; m = m + 1)
+			vkf_p[m] <= vkf_p[m - 1];
+		blk1 <= i_blk || ((ENABLE_SAMPLER_YCBCR != 0) && (i_vkf >= 8'hD0) && (i_vkf <= 8'hD5));
 		blk_p[2]   <= blk1;
 		blk_p_b[2] <= blk1;
 		blk_p_c[2] <= blk1;
@@ -299,18 +468,24 @@ module atg_tu_ffront (
 		blk_pe_r[10:0]  <= {11{blk_p[PE - 1]}};
 		blk_pe_r[21:11] <= {11{blk_p_b[PE - 1]}};
 		blk_pe_r[32:22] <= {11{blk_p_c[PE - 1]}};
-		esgn_pe_r <= {6{esgn_p[PE - 1]}};
+		esgn_pe_r       <= {6{esgn_p[PE - 1]}};
+		is_bc_pe_r      <= {16{is_bc_pre}};
+		is_astc_pe_r    <= {16{is_astc_pre}};
+		is_ycc_pe_r     <= {16{is_ycc_pre}};
+		is_etc_pe_r     <= {16{is_etc_pre}};
+		bc_fp16_pe_r    <= {8{bc_fp16_pre}};
+		astc_hdr_pe_r   <= {8{astc_hdr_pre}};
+		ycc_d0_pe_r     <= {3{vkf_pre == 8'hD0}};
+		ycc_d1_pe_r     <= {3{vkf_pre == 8'hD1}};
+		bc_inf_pe_q     <= bc_inf_pre_w;
+		astc_inf_pe_q   <= astc_inf_pre_w;
 	end
 	wire [1:0] ope = fe[PE][136:135], cse = fe[PE][134:133];
 	wire [3:0] aide = fe[PE][132:129];
 	wire tbe = fe[PE][128];
 	wire [127:0] rawe = fe[PE][127:0];
 
-	/* ---- PE → PC: the converter's inputs.  A block's texel: RGBA8 as
-	 * R8G8B8A8_UNORM or _SRGB; EAC R11 and RG11 as two 11-bit UNORM
-	 * components (the second 0 for R11), the signed ones as the
-	 * magnitudes' 10-bit UNORM with the sign set (-0.0 for -1024); the
-	 * components the block does not have (0, 0, 1.0). ---- */
+	/* ---- PE → PC: the converter's inputs ---- */
 	wire [10:0] er = e_tx[10:0], eg = e_tx[26:16];
 	wire [10:0] ner, neg_g;
 
@@ -331,22 +506,57 @@ module atg_tu_ffront (
 	assign esgn_raw_2 = esgn_pe_r[2];
 	assign esgn_raw_3 = esgn_pe_r[3];
 	wire esgn_inf    = esgn_pe_r[4];
-	wire [67:0] e_inf_s2 = atg_fmt_i(5'd4, 3'd2, ATG_FMT_UNORM, 3'b000,
-		atg_fmt_c(7'd0, 6'd10), atg_fmt_c(7'd16, 6'd10), atg_fmt_c(7'd0, 6'd0),
-		atg_fmt_c(7'd0, 6'd0));
-	wire [67:0] e_inf_u2 = atg_fmt_i(5'd4, 3'd2, ATG_FMT_UNORM, 3'b000,
-		atg_fmt_c(7'd0, 6'd11), atg_fmt_c(7'd16, 6'd11), atg_fmt_c(7'd0, 6'd0),
-		atg_fmt_c(7'd0, 6'd0));
-	wire [67:0] e_inf_43 = atg_fmt_info(8'h24);
-	wire [67:0] e_inf_37 = atg_fmt_info(8'h20);
 	(* keep = "true" *) wire [1:0] ek_s = e_kind;
-	wire [67:0] e_inf =
+	wire [67:0] etc_inf =
 		ek_s[1] ? (esgn_inf ? e_inf_s2 : e_inf_u2) : ek_s[0] ? e_inf_43 : e_inf_37;
-	wire [127:0] e_raw = {
-		96'd0,
+	wire [31:0] etc_raw32 = {
 		esgn_raw_3 ? 5'd0 : e_tx[31:27], es_eg_hi ? neg_g[10:6] : e_tx[26:22], es_eg_lo ? neg_g[5:0] : e_tx[21:16],
 		esgn_raw_1 ? 5'd0 : e_tx[15:11], es_er_hi ? ner[10:6]   : e_tx[10:6],  es_er_lo ? ner[5:0]   : e_tx[5:0]
 	};
+
+	/* Y'CbCr unpack to {A=0xFF, B=Cb, G=Y', R=Cr} for atg_fmt_cvt -> atg_tu_ycbcr */
+	wire [7:0] ycc_y_w  = ycc_d0_pe_r[0] ? (ycc_odd_p[PE] ? rawe[23:16] : rawe[7:0]) :
+	                      ycc_d1_pe_r[0] ? (ycc_odd_p[PE] ? rawe[31:24] : rawe[15:8]) : rawe[7:0];
+	wire [7:0] ycc_cb_w = ycc_d0_pe_r[1] ? rawe[15:8] : ycc_d1_pe_r[1] ? rawe[7:0] : 8'h80;
+	wire [7:0] ycc_cr_w = ycc_d0_pe_r[2] ? rawe[31:24] : ycc_d1_pe_r[2] ? rawe[23:16] : 8'h80;
+	wire [31:0] ycc_raw32 = {8'hFF, ycc_cb_w, ycc_y_w, ycc_cr_w};
+
+	/* Byte-sliced FO<=8 muxes for crawc (128b) and slice-replicated muxes for cinfc (68b) */
+	wire [63:0] bc_raw64, astc_raw64;
+	wire [127:0] non_etc_raw;
+	wire [67:0] e_inf;
+	genvar gb;
+	generate
+	for (gb = 0; gb < 8; gb = gb + 1) begin : g_pe_raw64
+		if (gb < 4) begin : g_lo4
+			assign bc_raw64[gb*8 +: 8]   = bc_fp16_pe_r[gb]  ? bc_fp16_pe[gb*8 +: 8]   : bc_rgba_pe[gb*8 +: 8];
+			assign astc_raw64[gb*8 +: 8] = astc_hdr_pe_r[gb] ? astc_fp16_pe[gb*8 +: 8] : astc_rgba_pe[gb*8 +: 8];
+			assign non_etc_raw[gb*8 +: 8] =
+				is_ycc_pe_r[gb]  ? ycc_raw32[gb*8 +: 8]  :
+				is_astc_pe_r[gb] ? astc_raw64[gb*8 +: 8] :
+				is_bc_pe_r[gb]   ? bc_raw64[gb*8 +: 8]   : rawe[gb*8 +: 8];
+		end else begin : g_hi4
+			assign bc_raw64[gb*8 +: 8]   = bc_fp16_pe_r[gb]  ? bc_fp16_pe[gb*8 +: 8]   : 8'd0;
+			assign astc_raw64[gb*8 +: 8] = astc_hdr_pe_r[gb] ? astc_fp16_pe[gb*8 +: 8] : 8'd0;
+			assign non_etc_raw[gb*8 +: 8] =
+				!blk_pe_r[gb]    ? rawe[gb*8 +: 8]       :
+				is_ycc_pe_r[gb]  ? 8'd0                  :
+				is_astc_pe_r[gb] ? astc_raw64[gb*8 +: 8] :
+				is_bc_pe_r[gb]   ? bc_raw64[gb*8 +: 8]   : 8'd0;
+		end
+	end
+	for (gb = 8; gb < 16; gb = gb + 1) begin : g_pe_raw_hi
+		assign non_etc_raw[gb*8 +: 8] = blk_pe_r[gb] ? 8'd0 : rawe[gb*8 +: 8];
+	end
+	for (gb = 0; gb < 8; gb = gb + 1) begin : g_pe_inf
+		localparam integer LO = gb * 8;
+		localparam integer HI = (gb == 7) ? 67 : (gb * 8 + 7);
+		assign e_inf[HI:LO] =
+			is_ycc_pe_r[8 + gb]  ? e_inf_37[HI:LO]      :
+			is_astc_pe_r[8 + gb] ? astc_inf_pe_q[HI:LO] :
+			is_bc_pe_r[8 + gb]   ? bc_inf_pe_q[HI:LO]   : etc_inf[HI:LO];
+	end
+	endgenerate
 
 	(* extract_reset = "no", max_fanout = 16 *) reg [127:0] crawc;
 	(* extract_reset = "no", max_fanout = 16 *) reg [67:0] cinfc;
@@ -363,8 +573,10 @@ module atg_tu_ffront (
 	(* extract_reset = "no", max_fanout = 16 *) reg [11:0] mc;	/* {op, cs, aid, tb, es, ers, egs} */
 	integer icp;
 	always @(posedge clk) begin
-		for (i = 0; i < 16; i = i + 1)
-			crawc[i*8 +: 8] <= blk_pe_r[i] ? e_raw[i*8 +: 8] : rawe[i*8 +: 8];
+		for (i = 0; i < 4; i = i + 1)
+			crawc[i*8 +: 8] <= is_etc_pe_r[i] ? etc_raw32[i*8 +: 8] : non_etc_raw[i*8 +: 8];
+		for (i = 4; i < 16; i = i + 1)
+			crawc[i*8 +: 8] <= non_etc_raw[i*8 +: 8];
 		for (i = 0; i < 4; i = i + 1)
 			cinfc[i*16 +: 16] <= blk_pe_r[16 + i] ? e_inf[i*16 +: 16] : i_inf[i*16 +: 16];
 		cinfc[67:64] <= blk_pe_r[20] ? e_inf[67:64] : i_inf[67:64];
@@ -456,7 +668,7 @@ module atg_tu_ffront (
 				cval_u1[7:4] = 4'd0;
 			else if (i_sten_c)
 				cval_u1[7:4] = (k_cval == 2'd3) ? 4'd0 :
-					(k_cval == 2'd0 && cvt_inf[13]) ? i_raw[31:28] : 4'd0;
+					(k_cval == 2'd0 && cvt_inf[13]) ? ((cvt_inf[5:1] == 5'd8) ? i_raw[39:36] : i_raw[31:28]) : 4'd0;
 			else
 				cval_u1[7:4] = 4'd0;
 
@@ -464,7 +676,7 @@ module atg_tu_ffront (
 				cval_u1[3:0] = 4'd0;
 			else if (i_sten_c)
 				cval_u1[3:0] = (k_cval == 2'd3) ? (cvt_inf[13] ? 4'd1 : 4'd0) :
-					(k_cval == 2'd0 && cvt_inf[13]) ? i_raw[27:24] : 4'd0;
+					(k_cval == 2'd0 && cvt_inf[13]) ? ((cvt_inf[5:1] == 5'd8) ? i_raw[35:32] : i_raw[27:24]) : 4'd0;
 			else if ({1'b0, k_cval} >= cvt_inf[8:6])
 				cval_u1[3:0] = (k_cval == 2'd3) ? (isint ? 4'd1 : 4'd0) : 4'd0;
 			else
@@ -1803,7 +2015,8 @@ module atg_tu_ffront (
 	end
 
 
-	/* The valid bits. */
+	/* The valid bits (registered sess_abort fanout tree: FT == 0, FO <= 12). */
+	(* keep = "true", dont_touch = "true" *) reg [4:0] sab_q;
 	reg [PV:1] vp;
 	(* keep = "true" *) reg busy_q;
 	(* keep = "true", dont_touch = "true" *)
@@ -1831,6 +2044,7 @@ module atg_tu_ffront (
 
 	always @(posedge clk or posedge rst_inv) begin
 		if (rst_inv) begin
+			sab_q <= 5'd0;
 			vp <= {PV{1'b0}};
 			busy_q <= 1'b0;
 			busy_v_r <= 24'hAAAAAA;
@@ -1839,17 +2053,20 @@ module atg_tu_ffront (
 			wrv_pre_p1_q <= 1'b0;
 			wrv_pre_n1_q <= 1'b1;
 		end else begin
-			vp <= {vp[PV-1:1], i_vld};
-			busy_q <= i_vld || (|vp[PV-1:1]);
-			busy_v_r <= {12{!(i_vld || (|vp[PV-1:1])), i_vld || (|vp[PV-1:1])}};
-			wrv_pre_p0_q <= vp[PV-2] && (mv[PV-2][11:10] != 2'd0);
-			wrv_pre_n0_q <= !(vp[PV-2] && (mv[PV-2][11:10] != 2'd0));
-			wrv_pre_p1_q <= vp[PV-2] && (mv[PV-2][11] ^ mv[PV-2][10]);
-			wrv_pre_n1_q <= !(vp[PV-2] && (mv[PV-2][11] ^ mv[PV-2][10]));
+			sab_q <= {5{sess_abort}};
+			vp[8:1]  <= sab_q[0] ? 8'd0 : {vp[7:1], i_vld};
+			vp[PV:9] <= sab_q[1] ? {(PV-8){1'b0}} : vp[PV-1:8];
+			busy_q         <= sab_q[2] ? 1'b0   : (i_vld || (|vp[PV-1:1]));
+			busy_v_r[11:0] <= sab_q[2] ? 12'hAAA : {6{!(i_vld || (|vp[PV-1:1])), i_vld || (|vp[PV-1:1])}};
+			busy_v_r[23:12]<= sab_q[3] ? 12'hAAA : {6{!(i_vld || (|vp[PV-1:1])), i_vld || (|vp[PV-1:1])}};
+			wrv_pre_p0_q   <= sab_q[4] ? 1'b0 : (vp[PV-2] && (mv[PV-2][11:10] != 2'd0));
+			wrv_pre_n0_q   <= sab_q[4] ? 1'b1 : !(vp[PV-2] && (mv[PV-2][11:10] != 2'd0));
+			wrv_pre_p1_q   <= sab_q[4] ? 1'b0 : (vp[PV-2] && (mv[PV-2][11] ^ mv[PV-2][10]));
+			wrv_pre_n1_q   <= sab_q[4] ? 1'b1 : !(vp[PV-2] && (mv[PV-2][11] ^ mv[PV-2][10]));
 		end
 	end
 
-	wire unused_ok = &{1'b0, u_e0_nc, u_e1_nc, u_neg_nc, u_ner_nc, u_rl_nc, u_ru_nc, u_rv_nc, u_rw_nc, u_wq_nc, u_nadd_nc, wuv4_nc, wab4_nc, y7_st_b[23:0], lz7_st[1], lz7_st[2], blk_pe_r[20:0], unused_t_aux0_hi, ek_s};
+	wire unused_ok = &{1'b0, u_e0_nc, u_e1_nc, u_neg_nc, u_ner_nc, u_rl_nc, u_ru_nc, u_rv_nc, u_rw_nc, u_wq_nc, u_nadd_nc, wuv4_nc, wab4_nc, y7_st_b[23:0], lz7_st[1], lz7_st[2], blk_pe_r[20:0], is_etc_pe_r[15:4], unused_t_aux0_hi, ek_s, astc_kind_pe, rst_n_sub[3], raw1[127:0], es1, et1, astc_sx1, astc_sy1};
 endmodule
 
 `default_nettype wire

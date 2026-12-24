@@ -59,7 +59,8 @@ input wire m_rsp_valid,
 input wire m_rsp_write,
 input wire [7:0] m_rsp_tag,
 input wire [LINE_BYTES*8-1:0] m_rsp_rdata,
-input wire m_rsp_error
+	input wire m_rsp_error,
+	input wire m_rsp_nocache
 );
 localparam LA_W = ADDR_W - LINE_SHIFT;
 localparam LB = LINE_BYTES * 8;
@@ -274,7 +275,7 @@ wire inv_ctl, inv_v0, inv_v1;
 			end
 		assign val_q_g[gvs] = valid[gvs*V_SW + q_idx_v_sl_r[2:0]];
 		wire [35:0] q_idx_pad = {{(36-IW){1'b0}}, q_idx_v_sl_r};
-			wire v_set_sl = st_mwait_v[gvs] && m_rsp_valid && !m_rsp_error && !q_drop_v[gvs] && !q_write_v[gvs] &&
+			wire v_set_sl = st_mwait_v[gvs] && m_rsp_valid && !m_rsp_error && !m_rsp_nocache && !q_drop_v[gvs] && !q_write_v[gvs] &&
 				(q_idx_pad[35:3] == gvs);
 		wire inv_v_sl;
 			assign inv_v_sl = (gvs < (V_SL / 2)) ? inv_v0 : inv_v1;
@@ -298,10 +299,10 @@ reg wr_tag_pend_0, wr_tag_pend_1, wr_tag_pend_2, wr_tag_pend_3;
 	/* One write enable a RAM: a plain register, so that each RAM is written as a whole line
 	 * (no per-byte enables) and maps to block RAM. */
 reg wr_data_pend_lo, wr_data_pend_hi;
-wire wr_tag_next  = (st == MWAIT) && mrspv_ctl && !m_rsp_error && !q_drop && !inv_ctl && !q_write;
-wire wr_data_next = (st == MWAIT) && mrspv_ctl && !m_rsp_error && !q_drop && !inv_ctl && (!q_write || q_hit);
-wire wr_data_next_l0 = wr_data_next && en_post_dc0[8];
-wire wr_data_next_h0 = wr_data_next && en_post_dc0[10];
+	wire wr_tag_next  = (st == MWAIT) && mrspv_ctl && !m_rsp_error && !m_rsp_nocache && !q_drop && !inv_ctl && !q_write;
+	wire wr_data_next = (st == MWAIT) && mrspv_ctl && !m_rsp_error && !q_drop && !inv_ctl && ((!q_write && !m_rsp_nocache) || (q_write && q_hit));
+	wire wr_data_next_l0 = wr_data_next && en_post_dc0[8];
+	wire wr_data_next_h0 = wr_data_next && en_post_dc0[10];
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
 			wr_tag_pend_0     <= 1'b0;

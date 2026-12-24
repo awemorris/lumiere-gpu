@@ -669,6 +669,16 @@ module atg_blt_rsv_px #(
 	reg [2:0] room_l_limit_r;
 	wire [2:0] n = r_n;
 
+	/* Free-running 3-level static ms2/psl config fanout tree (FO <= 12, zero raw ms2 fanout). */
+	reg ms2_s1_on, ms2_s1_raw, ms2_s1_p0, ms2_s1_p1, ms2_s1_p2, ms2_s1_p3, ms2_s1_p4;
+	(* keep = "true", dont_touch = "true" *) reg [7:0]  ms2_l2_raw, ms2_l2_p2, ms2_l2_p3, ms2_l2_p4;
+	(* keep = "true", dont_touch = "true" *) reg [3:0]  ms2_l2_p1, ms2_l2_gb, ms2_p0_nptr;
+	(* keep = "true", dont_touch = "true" *) reg [1:0]  ms2_l2_p0;
+	(* keep = "true", dont_touch = "true" *) reg [63:0] ms2_w_raw, ms2_w_p2, ms2_w_p3, ms2_w_p4;
+	(* keep = "true", dont_touch = "true" *) reg [31:0] ms2_w_p1;
+	(* keep = "true", dont_touch = "true" *) reg [15:0] ms2_w_p0;
+	(* keep = "true", dont_touch = "true" *) reg [19:0] ms2_gb_r;
+
 	wire [6:0] gb_init_k [1:4], gb_init_c [1:4], gb_init_c2 [1:4], gb_m1_init_k [1:4], gb_m1_init_c [1:4];
 	wire [4:0] grp_nb_init_k [1:4];
 	(* equivalent_register_removal = "no", keep = "true", dont_touch = "true" *) reg [27:0] gb_r_v, gb_r_vb, gb_r_v1, gb_r_v1c, gb_r_v1b, gb_m1_r_v;
@@ -705,27 +715,27 @@ module atg_blt_rsv_px #(
 			wire [4:0] psl_gb_oh3  = psl_oh_gb3[(gk-1)*5 +: 5];
 			wire [4:0] psl_gbm_oh  = psl_oh_gbm[(gk-1)*5 +: 5];
 			wire [4:0] psl_gbm_oh2 = psl_oh_gbm2[(gk-1)*5 +: 5];
-			assign gb_init_k[gk] = ms2 ?
+			assign gb_init_k[gk] = ms2_gb_r[(gk-1)*5 + 0] ?
 				(({7{psl_gb_oh[0]}} & GB_M0) | ({7{psl_gb_oh[1]}} & GB0) |
 				 ({7{psl_gb_oh[2]}} & GB1) | ({7{psl_gb_oh[3]}} & GB2) | ({7{psl_gb_oh[4]}} & GB3)) :
 				(({7{psl_gb_oh[0]}} & GB0) | ({7{psl_gb_oh[1]}} & GB1) |
 				 ({7{psl_gb_oh[2]}} & GB2) | ({7{psl_gb_oh[3]}} & GB3) | ({7{psl_gb_oh[4]}} & GB4));
-			assign gb_init_c[gk] = ms2 ?
+			assign gb_init_c[gk] = ms2_gb_r[(gk-1)*5 + 1] ?
 				(({7{psl_gb_oh2[0]}} & GB_M0) | ({7{psl_gb_oh2[1]}} & GB0) |
 				 ({7{psl_gb_oh2[2]}} & GB1) | ({7{psl_gb_oh2[3]}} & GB2) | ({7{psl_gb_oh2[4]}} & GB3)) :
 				(({7{psl_gb_oh2[0]}} & GB0) | ({7{psl_gb_oh2[1]}} & GB1) |
 				 ({7{psl_gb_oh2[2]}} & GB2) | ({7{psl_gb_oh2[3]}} & GB3) | ({7{psl_gb_oh2[4]}} & GB4));
-			assign gb_init_c2[gk] = ms2 ?
+			assign gb_init_c2[gk] = ms2_gb_r[(gk-1)*5 + 2] ?
 				(({7{psl_gb_oh3[0]}} & GB_M0) | ({7{psl_gb_oh3[1]}} & GB0) |
 				 ({7{psl_gb_oh3[2]}} & GB1) | ({7{psl_gb_oh3[3]}} & GB2) | ({7{psl_gb_oh3[4]}} & GB3)) :
 				(({7{psl_gb_oh3[0]}} & GB0) | ({7{psl_gb_oh3[1]}} & GB1) |
 				 ({7{psl_gb_oh3[2]}} & GB2) | ({7{psl_gb_oh3[3]}} & GB3) | ({7{psl_gb_oh3[4]}} & GB4));
-			assign gb_m1_init_k[gk] = ms2 ?
+			assign gb_m1_init_k[gk] = ms2_gb_r[(gk-1)*5 + 3] ?
 				(({7{psl_gbm_oh[0]}} & GM_M0) | ({7{psl_gbm_oh[1]}} & GM0) |
 				 ({7{psl_gbm_oh[2]}} & GM1) | ({7{psl_gbm_oh[3]}} & GM2) | ({7{psl_gbm_oh[4]}} & GM3)) :
 				(({7{psl_gbm_oh[0]}} & GM0) | ({7{psl_gbm_oh[1]}} & GM1) |
 				 ({7{psl_gbm_oh[2]}} & GM2) | ({7{psl_gbm_oh[3]}} & GM3) | ({7{psl_gbm_oh[4]}} & GM4));
-			assign gb_m1_init_c[gk] = ms2 ?
+			assign gb_m1_init_c[gk] = ms2_gb_r[(gk-1)*5 + 4] ?
 				(({7{psl_gbm_oh2[0]}} & GM_M0) | ({7{psl_gbm_oh2[1]}} & GM0) |
 				 ({7{psl_gbm_oh2[2]}} & GM1) | ({7{psl_gbm_oh2[3]}} & GM2) | ({7{psl_gbm_oh2[4]}} & GM3)) :
 				(({7{psl_gbm_oh2[0]}} & GM0) | ({7{psl_gbm_oh2[1]}} & GM1) |
@@ -777,7 +787,7 @@ module atg_blt_rsv_px #(
 				end
 				assign np_sum_k[gkk] = kp0 ^ kc[LS-3:0];
 			end
-			assign nptr_tree[gpt*LS +: 2] = {pt_a[1] ^ (ms2 && (psl_r == 3'd0) && (rnoh_t[0] || rnoh_t[2])), pt_a[0]};
+			assign nptr_tree[gpt*LS +: 2] = {pt_a[1] ^ (ms2_p0_nptr[gpt / 4] && (rnoh_t[0] || rnoh_t[2])), pt_a[0]};
 			assign nptr_tree[gpt*LS+2 +: LS-2] =
 				({(LS-2){rnoh_t[0]}} & np_sum_k[1]) |
 				({(LS-2){rnoh_t[1]}} & np_sum_k[2]) |
@@ -958,11 +968,34 @@ module atg_blt_rsv_px #(
 		{2{win_512[255:128]}}, {2{win_512[127:0]}}
 	};
 	wire [511:0] win_512_m4 = {2{win_512[255:0]}};
-	wire [511:0] win_512_eff = !ms2 ? win_512 :
-		(psl_r == 3'd0) ? {384'd0, win_512_m0[127:0]} :
-		(psl_r == 3'd1) ? {256'd0, win_512_m1[255:0]} :
-		(psl_r == 3'd2) ? win_512_m2 :
-		(psl_r == 3'd3) ? win_512_m3 : win_512_m4;
+	wire [511:0] win_512_eff;
+	genvar gwb;
+	generate
+		for (gwb = 0; gwb < 64; gwb = gwb + 1) begin : g_win_eff
+			if (gwb < 16) begin : g_we_lo16
+				assign win_512_eff[gwb*8 +: 8] =
+					({8{ms2_w_raw[gwb]}} & win_512[gwb*8 +: 8]) |
+					({8{ms2_w_p0[gwb]}}  & win_512_m0[gwb*8 +: 8]) |
+					({8{ms2_w_p1[gwb]}}  & win_512_m1[gwb*8 +: 8]) |
+					({8{ms2_w_p2[gwb]}}  & win_512_m2[gwb*8 +: 8]) |
+					({8{ms2_w_p3[gwb]}}  & win_512_m3[gwb*8 +: 8]) |
+					({8{ms2_w_p4[gwb]}}  & win_512_m4[gwb*8 +: 8]);
+			end else if (gwb < 32) begin : g_we_mid16
+				assign win_512_eff[gwb*8 +: 8] =
+					({8{ms2_w_raw[gwb]}} & win_512[gwb*8 +: 8]) |
+					({8{ms2_w_p1[gwb]}}  & win_512_m1[gwb*8 +: 8]) |
+					({8{ms2_w_p2[gwb]}}  & win_512_m2[gwb*8 +: 8]) |
+					({8{ms2_w_p3[gwb]}}  & win_512_m3[gwb*8 +: 8]) |
+					({8{ms2_w_p4[gwb]}}  & win_512_m4[gwb*8 +: 8]);
+			end else begin : g_we_hi32
+				assign win_512_eff[gwb*8 +: 8] =
+					({8{ms2_w_raw[gwb]}} & win_512[gwb*8 +: 8]) |
+					({8{ms2_w_p2[gwb]}}  & win_512_m2[gwb*8 +: 8]) |
+					({8{ms2_w_p3[gwb]}}  & win_512_m3[gwb*8 +: 8]) |
+					({8{ms2_w_p4[gwb]}}  & win_512_m4[gwb*8 +: 8]);
+			end
+		end
+	endgenerate
 	wire [1023:0] win = {512'd0, win_512};
 
 	wire [127:0] avg, favg;
@@ -1061,26 +1094,30 @@ module atg_blt_rsv_px #(
 	end
 
 	/* Free-running 3-level static DS config fanout tree (ready 3 cycles after kick, FO <= 12) */
-	reg        ds_s1_en, ds_s1_is_fp, ds_s1_d_s0, ds_s1_d_max, ds_s1_s_s0, ds_s1_s_max;
+	reg        ds_s1_en, ds_s1_is_fp, ds_s1_d_s0, ds_s1_d_min, ds_s1_s_s0, ds_s1_s_max;
 	reg        ds_s1_f70, ds_s1_f71, ds_s1_f72, ds_s1_f73, ds_s1_f74, ds_s1_f75;
 	reg [7:0]  ds_s1_be8;
 
 	(* keep = "true", dont_touch = "true" *) reg [7:0]  ds_g_f70, ds_g_f714, ds_g_f72, ds_g_f73, ds_g_f74, ds_g_f75;
 	(* keep = "true", dont_touch = "true" *) reg [3:0]  ds_g2_en, ds_g2_f70, ds_g2_f71, ds_g2_f72, ds_g2_f73, ds_g2_f74, ds_g2_f75;
+	(* keep = "true", dont_touch = "true" *) reg [5:0]  ds_g_fp, ds_g_dmin, ds_g_ds0;
 	(* keep = "true", dont_touch = "true" *) reg [63:0] ds_p_f70, ds_p_f714, ds_p_f72, ds_p_f75;
 	(* keep = "true", dont_touch = "true" *) reg [15:0] ds_ps_f73, ds_ps_f74, ds_ps_f75;
-	(* keep = "true", dont_touch = "true" *) reg [7:0]  ds_c_fp, ds_c_dmax, ds_c_ds0;
-	(* keep = "true", dont_touch = "true" *) reg [7:0]  ds_c_smax, ds_c_ss0;
+	(* keep = "true", dont_touch = "true" *) reg [15:0] ds_c_fp_0, ds_c_fp_1, ds_c_fp_2;
+	(* keep = "true", dont_touch = "true" *) reg [15:0] ds_c_dmin_0, ds_c_dmin_1, ds_c_dmin_2;
+	(* keep = "true", dont_touch = "true" *) reg [15:0] ds_c_ds0_0, ds_c_ds0_1, ds_c_ds0_2;
+	(* keep = "true", dont_touch = "true" *) reg [3:0]  ds_c_smax_01, ds_c_smax_23, ds_c_smax_p2;
+	(* keep = "true", dont_touch = "true" *) reg [3:0]  ds_c_ss0_01, ds_c_ss0_23, ds_c_ss0_p2;
 	(* keep = "true", dont_touch = "true" *) reg [31:0] ds_en_p2, ds_f70_p2, ds_f71_p2, ds_f72_p2, ds_f73_p2, ds_f74_p2, ds_f75_p2;
 	(* keep = "true", dont_touch = "true" *) reg [LB-1:0] ds_be_r;
 
 	integer dci;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or negedge rst_l2_n[0]) begin
+		if (!rst_l2_n[0]) begin
 			ds_s1_en    <= 1'b0;
 			ds_s1_is_fp <= 1'b0;
 			ds_s1_d_s0  <= 1'b0;
-			ds_s1_d_max <= 1'b0;
+			ds_s1_d_min <= 1'b0;
 			ds_s1_s_s0  <= 1'b0;
 			ds_s1_s_max <= 1'b0;
 			ds_s1_f70   <= 1'b0;
@@ -1094,7 +1131,7 @@ module atg_blt_rsv_px #(
 			ds_s1_en    <= ds_rsv_en;
 			ds_s1_is_fp <= (ds_fmt == 8'h72) || (ds_fmt == 8'h75);
 			ds_s1_d_s0  <= (ds_d_mode == 3'd1);
-			ds_s1_d_max <= (ds_d_mode == 3'd4);
+			ds_s1_d_min <= (ds_d_mode != 3'd4);
 			ds_s1_s_s0  <= (ds_s_mode == 3'd1);
 			ds_s1_s_max <= (ds_s_mode == 3'd4);
 			ds_s1_f70   <= (ds_fmt == 8'h70);
@@ -1123,12 +1160,28 @@ module atg_blt_rsv_px #(
 		ds_g2_f74 <= {4{ds_s1_f74}};
 		ds_g2_f75 <= {4{ds_s1_f75}};
 
-		ds_c_fp   <= {8{ds_s1_is_fp}};
-		ds_c_dmax <= {8{ds_s1_d_max}};
-		ds_c_ds0  <= {8{ds_s1_d_s0}};
-		ds_c_smax <= {8{ds_s1_s_max}};
-		ds_c_ss0  <= {8{ds_s1_s_s0}};
+		ds_g_fp   <= {6{ds_s1_is_fp}};
+		ds_g_dmin <= {6{ds_s1_d_min}};
+		ds_g_ds0  <= {6{ds_s1_d_s0}};
 
+		ds_c_smax_01 <= {4{ds_s1_s_max}};
+		ds_c_smax_23 <= {4{ds_s1_s_max}};
+		ds_c_smax_p2 <= {4{ds_s1_s_max}};
+		ds_c_ss0_01  <= {4{ds_s1_s_s0}};
+		ds_c_ss0_23  <= {4{ds_s1_s_s0}};
+		ds_c_ss0_p2  <= {4{ds_s1_s_s0}};
+
+		for (dci = 0; dci < 16; dci = dci + 1) begin
+			ds_c_fp_0[dci]   <= ds_g_fp[0 + (dci / 8)];
+			ds_c_fp_1[dci]   <= ds_g_fp[2 + (dci / 8)];
+			ds_c_fp_2[dci]   <= ds_g_fp[4 + (dci / 8)];
+			ds_c_dmin_0[dci] <= ds_g_dmin[0 + (dci / 8)];
+			ds_c_dmin_1[dci] <= ds_g_dmin[2 + (dci / 8)];
+			ds_c_dmin_2[dci] <= ds_g_dmin[4 + (dci / 8)];
+			ds_c_ds0_0[dci]  <= ds_g_ds0[0 + (dci / 8)];
+			ds_c_ds0_1[dci]  <= ds_g_ds0[2 + (dci / 8)];
+			ds_c_ds0_2[dci]  <= ds_g_ds0[4 + (dci / 8)];
+		end
 		for (dci = 0; dci < 64; dci = dci + 1) begin
 			ds_p_f70[dci]  <= ds_g_f70[dci / 8];
 			ds_p_f714[dci] <= ds_g_f714[dci / 8];
@@ -1153,120 +1206,96 @@ module atg_blt_rsv_px #(
 			ds_be_r[dci] <= ds_s1_be8[dci % 8];
 	end
 
-	/* Balanced 4-level prefix 31-bit comparator (depth <= 7 cmos3, 0 bare arithmetic) */
-	function [1:0] fn_cmp31_lt_eq;
-		input [30:0] a;
-		input [30:0] b;
-		reg [31:0] pa, pb;
-		reg [15:0] eq0, lt0;
-		reg [7:0]  eq1, lt1;
-		reg [3:0]  eq2, lt2;
-		reg [1:0]  eq3, lt3;
-		integer ck;
-		begin
-			pa = {1'b0, a};
-			pb = {1'b0, b};
-			for (ck = 0; ck < 16; ck = ck + 1) begin
-				eq0[ck] = (pa[2*ck+1] == pb[2*ck+1]) && (pa[2*ck] == pb[2*ck]);
-				lt0[ck] = (!pa[2*ck+1] && pb[2*ck+1]) ||
-				          ((pa[2*ck+1] == pb[2*ck+1]) && !pa[2*ck] && pb[2*ck]);
-			end
-			for (ck = 0; ck < 8; ck = ck + 1) begin
-				eq1[ck] = eq0[2*ck+1] && eq0[2*ck];
-				lt1[ck] = lt0[2*ck+1] || (eq0[2*ck+1] && lt0[2*ck]);
-			end
-			for (ck = 0; ck < 4; ck = ck + 1) begin
-				eq2[ck] = eq1[2*ck+1] && eq1[2*ck];
-				lt2[ck] = lt1[2*ck+1] || (eq1[2*ck+1] && lt1[2*ck]);
-			end
-			for (ck = 0; ck < 2; ck = ck + 1) begin
-				eq3[ck] = eq2[2*ck+1] && eq2[2*ck];
-				lt3[ck] = lt2[2*ck+1] || (eq2[2*ck+1] && lt2[2*ck]);
-			end
-			fn_cmp31_lt_eq = {lt3[1] || (eq3[1] && lt3[0]), eq3[1] && eq3[0]};
-		end
-	endfunction
-
-	/* Strict total-order pair winner: returns 1 iff b strictly beats a (ties -> 0/a wins). */
-	function fn_ds_b_wins;
+	/* Alternating-polarity 5-level AOI/OAI 32-bit unsigned (b > a) comparator (depth <= 8 cmos3, 0 bare arithmetic) */
+	function fn_u32_gt;
 		input [31:0] a;
 		input [31:0] b;
-		input        a_nan;
-		input        b_nan;
-		input        a_zero;
-		input        b_zero;
-		input        is_fp;
-		input        is_max;
-		input        is_s0;
-		reg [1:0]    le31;
-		reg          lt31, eq31, u_lt, u_eq, f_lt, f_eq, u_win, f_win;
+		reg [31:0] g0_n, h0_n;
+		reg [15:0] g1_p, h1_p;
+		reg [7:0]  g2_n, h2_n;
+		reg [3:0]  g3_p, h3_p;
+		reg [1:0]  g4_n, h4_n;
+		integer ck;
 		begin
-			le31 = fn_cmp31_lt_eq(a[30:0], b[30:0]);
-			lt31 = le31[1];
-			eq31 = le31[0];
-			u_lt = (a[31] != b[31]) ? !a[31] : lt31;
-			u_eq = (a[31] == b[31]) && eq31;
-			u_win = is_max ? u_lt : (!u_lt && !u_eq);
-
-			f_lt = (a[31] != b[31]) ? a[31] : (a[31] ? (!lt31 && !eq31) : lt31);
-			f_eq = (a[31] == b[31]) && eq31;
-			if (a_nan && !b_nan)
-				f_win = 1'b1;
-			else if (b_nan)
-				f_win = 1'b0;
-			else if (a_zero && b_zero)
-				f_win = is_max ? (a[31] && !b[31]) : (!a[31] && b[31]);
-			else
-				f_win = is_max ? f_lt : (!f_lt && !f_eq);
-
-			fn_ds_b_wins = is_s0 ? 1'b0 : (is_fp ? f_win : u_win);
+			for (ck = 0; ck < 32; ck = ck + 1) begin
+				g0_n[ck] = ~(b[ck] & ~a[ck]);
+				h0_n[ck] = ~(b[ck] | ~a[ck]);
+			end
+			for (ck = 0; ck < 16; ck = ck + 1) begin
+				g1_p[ck] = ~(g0_n[2*ck+1] & (h0_n[2*ck+1] | g0_n[2*ck]));
+				h1_p[ck] = ~(h0_n[2*ck+1] | h0_n[2*ck]);
+			end
+			for (ck = 0; ck < 8; ck = ck + 1) begin
+				g2_n[ck] = ~(g1_p[2*ck+1] | (h1_p[2*ck+1] & g1_p[2*ck]));
+				h2_n[ck] = ~(h1_p[2*ck+1] & h1_p[2*ck]);
+			end
+			for (ck = 0; ck < 4; ck = ck + 1) begin
+				g3_p[ck] = ~(g2_n[2*ck+1] & (h2_n[2*ck+1] | g2_n[2*ck]));
+				h3_p[ck] = ~(h2_n[2*ck+1] | h2_n[2*ck]);
+			end
+			for (ck = 0; ck < 2; ck = ck + 1) begin
+				g4_n[ck] = ~(g3_p[2*ck+1] | (h3_p[2*ck+1] & g3_p[2*ck]));
+				h4_n[ck] = ~(h3_p[2*ck+1] & h3_p[2*ck]);
+			end
+			fn_u32_gt = ~(g4_n[1] & (h4_n[1] | g4_n[0]));
 		end
 	endfunction
 
-	/* Balanced 2-level 8-bit unsigned min/max (depth <= 7 cmos3) */
-	function [7:0] fn_ds_u8_minmax;
+	/* Alternating-polarity 3-level AOI/OAI 8-bit unsigned (b > a) comparator (depth <= 5 cmos3) */
+	function fn_u8_gt;
+		input [7:0] a;
+		input [7:0] b;
+		reg [7:0] g0_n, h0_n;
+		reg [3:0] g1_p, h1_p;
+		reg [1:0] g2_n, h2_n;
+		integer ck;
+		begin
+			for (ck = 0; ck < 8; ck = ck + 1) begin
+				g0_n[ck] = ~(b[ck] & ~a[ck]);
+				h0_n[ck] = ~(b[ck] | ~a[ck]);
+			end
+			for (ck = 0; ck < 4; ck = ck + 1) begin
+				g1_p[ck] = ~(g0_n[2*ck+1] & (h0_n[2*ck+1] | g0_n[2*ck]));
+				h1_p[ck] = ~(h0_n[2*ck+1] | h0_n[2*ck]);
+			end
+			for (ck = 0; ck < 2; ck = ck + 1) begin
+				g2_n[ck] = ~(g1_p[2*ck+1] | (h1_p[2*ck+1] & g1_p[2*ck]));
+				h2_n[ck] = ~(h1_p[2*ck+1] & h1_p[2*ck]);
+			end
+			fn_u8_gt = ~(g2_n[1] & (h2_n[1] | g2_n[0]));
+		end
+	endfunction
+
+	/* Fast 8-bit unsigned min/max/sample0 using AOI/OAI comparator (depth <= 7 cmos3) */
+	function [7:0] fn_ds_u8_sel;
 		input [7:0] a;
 		input [7:0] b;
 		input       is_max;
-		reg [3:0] eq0, lt0;
-		reg [1:0] eq1, lt1;
-		reg       lt8, eq8, pick_b;
-		integer ck;
+		input       is_s0;
+		reg         pick_b;
 		begin
-			for (ck = 0; ck < 4; ck = ck + 1) begin
-				eq0[ck] = (a[2*ck+1] == b[2*ck+1]) && (a[2*ck] == b[2*ck]);
-				lt0[ck] = (!a[2*ck+1] && b[2*ck+1]) ||
-				          ((a[2*ck+1] == b[2*ck+1]) && !a[2*ck] && b[2*ck]);
-			end
-			for (ck = 0; ck < 2; ck = ck + 1) begin
-				eq1[ck] = eq0[2*ck+1] && eq0[2*ck];
-				lt1[ck] = lt0[2*ck+1] || (eq0[2*ck+1] && lt0[2*ck]);
-			end
-			lt8 = lt1[1] || (eq1[1] && lt1[0]);
-			eq8 = eq1[1] && eq1[0];
-			pick_b = is_max ? lt8 : (!lt8 && !eq8);
-			fn_ds_u8_minmax = pick_b ? b : a;
+			pick_b = !is_s0 && (is_max ? fn_u8_gt(a, b) : fn_u8_gt(b, a));
+			fn_ds_u8_sel = pick_b ? b : a;
 		end
 	endfunction
 
 	/* DS Resolve pipeline registers across P0 and P1 */
 	/* verilator lint_off MULTIDRIVEN */
-	reg [511:0] p0_ds_d, p1_ds_d;
-	reg [15:0]  p0_ds_nan, p0_ds_zero;
-	reg [31:0]  p0_ds_s01, p0_ds_s23;
-	reg [31:0]  p1_ds_s;
+	reg [511:0] p0_ds_d, p0_ds_k, p1_ds_d;
+	reg [127:0] p0_ds_s;
+	reg [31:0]  p1_ds_s01, p1_ds_s23;
 	(* keep = "true", dont_touch = "true" *) reg [95:0] p1_ds_w;
 	/* verilator lint_on MULTIDRIVEN */
 
-	/* Stage P -> P0 combinational unpack + nan/zero + stencil pair min/max */
-	wire [511:0] ds_p0_d_in;
-	wire [15:0]  ds_p0_nan_in, ds_p0_zero_in;
-	wire [31:0]  ds_p0_s01_in, ds_p0_s23_in;
-	/* Stage P0 -> P1 combinational 6-way pairwise wins + final stencil */
+	/* Stage P -> P0 combinational unpack + monotonic sort-key + raw stencil unpack */
+	wire [511:0] ds_p0_d_in, ds_p0_k_in;
+	wire [127:0] ds_p0_s_in;
+	/* Stage P0 -> P1 combinational 6-way pairwise wins + stencil pair min/max */
 	wire [95:0]  ds_p1_w_in;
-	wire [31:0]  ds_p1_s_in;
-	/* Stage P1 -> P2 combinational 4:1 winner mux + 128-bit format pack */
+	wire [31:0]  ds_p1_s01_in, ds_p1_s23_in;
+	/* Stage P1 -> P2 combinational 4:1 winner mux + final stencil + 128-bit format pack */
 	wire [31:0]  ds_fin_d [0:3];
+	wire [31:0]  ds_fin_s;
 	wire [127:0] ds_fin_128;
 
 	genvar gdp, gdk, gdb;
@@ -1312,39 +1341,54 @@ module atg_blt_rsv_px #(
 						({8{ds_ps_f74[DS_SL]}} & d32_v[31:24]);
 				end
 
+				/* Order-preserving 32-bit unsigned sort key sliced across 3 independent FF banks (FO <= 11, depth <= 9) */
+				wire exp_all1 = &d_unp[30:23];
+				wire frac_nz  = |d_unp[22:0];
+				wire sgn_s    = d_unp[31];
+				wire zk_0 = ds_c_ds0_0[DS_SL] | (ds_c_fp_0[DS_SL] & exp_all1 & frac_nz);
+				wire zk_1 = ds_c_ds0_1[DS_SL] | (ds_c_fp_1[DS_SL] & exp_all1 & frac_nz);
+				wire zk_2 = ds_c_ds0_2[DS_SL] | (ds_c_fp_2[DS_SL] & exp_all1 & frac_nz);
+				wire fl_0 = (ds_c_fp_0[DS_SL] & sgn_s) ^ ds_c_dmin_0[DS_SL];
+				wire fl_1 = (ds_c_fp_1[DS_SL] & sgn_s) ^ ds_c_dmin_1[DS_SL];
+				wire fl_2 = (ds_c_fp_2[DS_SL] & sgn_s) ^ ds_c_dmin_2[DS_SL];
+				wire fmsb = ds_c_fp_2[DS_SL] ^ ds_c_dmin_2[DS_SL];
+				wire [31:0] d_key;
+				assign d_key[10:0]  = {11{~zk_0}} & (d_unp[10:0]  ^ {11{fl_0}});
+				assign d_key[21:11] = {11{~zk_1}} & (d_unp[21:11] ^ {11{fl_1}});
+				assign d_key[30:22] = {9{~zk_2}}  & (d_unp[30:22] ^ {9{fl_2}});
+				assign d_key[31]    = (~zk_2)     & (d_unp[31]    ^ fmsb);
+
 				assign ds_p0_d_in[DS_SL*32 +: 32] = d_unp;
-				assign ds_p0_nan_in[DS_SL]  = (&d_unp[30:23]) && (|d_unp[22:0]);
-				assign ds_p0_zero_in[DS_SL] = (d_unp[30:0] == 31'd0);
+				assign ds_p0_k_in[DS_SL*32 +: 32] = d_key;
+				assign ds_p0_s_in[DS_SL*8  +: 8]  = s_in[gdk];
 			end
 
-			assign ds_p0_s01_in[gdp*8 +: 8] = ds_c_ss0[gdp] ? s_in[0] : fn_ds_u8_minmax(s_in[0], s_in[1], ds_c_smax[gdp]);
-			assign ds_p0_s23_in[gdp*8 +: 8] = ds_c_ss0[gdp] ? s_in[0] : fn_ds_u8_minmax(s_in[2], s_in[3], ds_c_smax[gdp]);
+			/* Stage P0 -> P1: 6 parallel 32-bit unsigned key compares + stencil pair min/max (depth <= 8) */
+			wire [31:0] pk0 = p0_ds_k[(4*gdp + 0)*32 +: 32];
+			wire [31:0] pk1 = p0_ds_k[(4*gdp + 1)*32 +: 32];
+			wire [31:0] pk2 = p0_ds_k[(4*gdp + 2)*32 +: 32];
+			wire [31:0] pk3 = p0_ds_k[(4*gdp + 3)*32 +: 32];
 
-			/* Stage P0 -> P1: 6 pairwise tournament compares + final stencil */
-			wire [31:0] pd0 = p0_ds_d[(4*gdp + 0)*32 +: 32];
-			wire [31:0] pd1 = p0_ds_d[(4*gdp + 1)*32 +: 32];
-			wire [31:0] pd2 = p0_ds_d[(4*gdp + 2)*32 +: 32];
-			wire [31:0] pd3 = p0_ds_d[(4*gdp + 3)*32 +: 32];
-			wire pn0 = p0_ds_nan[4*gdp + 0], pn1 = p0_ds_nan[4*gdp + 1];
-			wire pn2 = p0_ds_nan[4*gdp + 2], pn3 = p0_ds_nan[4*gdp + 3];
-			wire pz0 = p0_ds_zero[4*gdp + 0], pz1 = p0_ds_zero[4*gdp + 1];
-			wire pz2 = p0_ds_zero[4*gdp + 2], pz3 = p0_ds_zero[4*gdp + 3];
-
-			wire w01 = fn_ds_b_wins(pd0, pd1, pn0, pn1, pz0, pz1, ds_c_fp[gdp],   ds_c_dmax[gdp],   ds_c_ds0[gdp]);
-			wire w02 = fn_ds_b_wins(pd0, pd2, pn0, pn2, pz0, pz2, ds_c_fp[gdp],   ds_c_dmax[gdp],   ds_c_ds0[gdp]);
-			wire w03 = fn_ds_b_wins(pd0, pd3, pn0, pn3, pz0, pz3, ds_c_fp[gdp],   ds_c_dmax[gdp],   ds_c_ds0[gdp]);
-			wire w12 = fn_ds_b_wins(pd1, pd2, pn1, pn2, pz1, pz2, ds_c_fp[4+gdp], ds_c_dmax[4+gdp], ds_c_ds0[4+gdp]);
-			wire w13 = fn_ds_b_wins(pd1, pd3, pn1, pn3, pz1, pz3, ds_c_fp[4+gdp], ds_c_dmax[4+gdp], ds_c_ds0[4+gdp]);
-			wire w23 = fn_ds_b_wins(pd2, pd3, pn2, pn3, pz2, pz3, ds_c_fp[4+gdp], ds_c_dmax[4+gdp], ds_c_ds0[4+gdp]);
+			wire w01 = fn_u32_gt(pk0, pk1);
+			wire w02 = fn_u32_gt(pk0, pk2);
+			wire w03 = fn_u32_gt(pk0, pk3);
+			wire w12 = fn_u32_gt(pk1, pk2);
+			wire w13 = fn_u32_gt(pk1, pk3);
+			wire w23 = fn_u32_gt(pk2, pk3);
 
 			for (gdb = 0; gdb < 4; gdb = gdb + 1) begin : g_wrep
 				assign ds_p1_w_in[(gdp*4 + gdb)*6 +: 6] = {w23, w13, w12, w03, w02, w01};
 			end
 
-			assign ds_p1_s_in[gdp*8 +: 8] = ds_c_ss0[4+gdp] ? p0_ds_s01[gdp*8 +: 8] :
-				fn_ds_u8_minmax(p0_ds_s01[gdp*8 +: 8], p0_ds_s23[gdp*8 +: 8], ds_c_smax[4+gdp]);
+			wire [7:0] ps0 = p0_ds_s[(4*gdp + 0)*8 +: 8];
+			wire [7:0] ps1 = p0_ds_s[(4*gdp + 1)*8 +: 8];
+			wire [7:0] ps2 = p0_ds_s[(4*gdp + 2)*8 +: 8];
+			wire [7:0] ps3 = p0_ds_s[(4*gdp + 3)*8 +: 8];
+			assign ds_p1_s01_in[gdp*8 +: 8] = fn_ds_u8_sel(ps0, ps1, ds_c_smax_01[gdp], ds_c_ss0_01[gdp]);
+			assign ds_p1_s23_in[gdp*8 +: 8] = ds_c_ss0_23[gdp] ? ps0 : fn_ds_u8_sel(ps2, ps3, ds_c_smax_23[gdp], 1'b0);
 
-			/* Stage P1 -> P2: byte-sliced 4:1 winner mux (FO <= 8 per win bit) */
+			/* Stage P1 -> P2: byte-sliced 4:1 winner mux + final stencil compare (depth <= 11) */
+			assign ds_fin_s[gdp*8 +: 8] = fn_ds_u8_sel(p1_ds_s01[gdp*8 +: 8], p1_ds_s23[gdp*8 +: 8], ds_c_smax_p2[gdp], ds_c_ss0_p2[gdp]);
 			for (gdb = 0; gdb < 4; gdb = gdb + 1) begin : g_fin_b
 				wire [5:0] wb = p1_ds_w[(gdp*4 + gdb)*6 +: 6];
 				wire s0_w = !wb[0] && !wb[1] && !wb[2];
@@ -1364,10 +1408,10 @@ module atg_blt_rsv_px #(
 	wire [127:0] ds_pack_70 = {64'd0, ds_fin_d[3][15:0], ds_fin_d[2][15:0], ds_fin_d[1][15:0], ds_fin_d[0][15:0]};
 	wire [127:0] ds_pack_71 = {8'd0, ds_fin_d[3][23:0], 8'd0, ds_fin_d[2][23:0], 8'd0, ds_fin_d[1][23:0], 8'd0, ds_fin_d[0][23:0]};
 	wire [127:0] ds_pack_72 = {ds_fin_d[3], ds_fin_d[2], ds_fin_d[1], ds_fin_d[0]};
-	wire [127:0] ds_pack_73 = {96'd0, p1_ds_s[31:24], p1_ds_s[23:16], p1_ds_s[15:8], p1_ds_s[7:0]};
-	wire [127:0] ds_pack_74 = {p1_ds_s[31:24], ds_fin_d[3][23:0], p1_ds_s[23:16], ds_fin_d[2][23:0],
-	                           p1_ds_s[15:8],  ds_fin_d[1][23:0], p1_ds_s[7:0],   ds_fin_d[0][23:0]};
-	wire [127:0] ds_pack_75 = {24'd0, p1_ds_s[15:8], ds_fin_d[1], 24'd0, p1_ds_s[7:0], ds_fin_d[0]};
+	wire [127:0] ds_pack_73 = {96'd0, ds_fin_s[31:24], ds_fin_s[23:16], ds_fin_s[15:8], ds_fin_s[7:0]};
+	wire [127:0] ds_pack_74 = {ds_fin_s[31:24], ds_fin_d[3][23:0], ds_fin_s[23:16], ds_fin_d[2][23:0],
+	                           ds_fin_s[15:8],  ds_fin_d[1][23:0], ds_fin_s[7:0],   ds_fin_d[0][23:0]};
+	wire [127:0] ds_pack_75 = {24'd0, ds_fin_s[15:8], ds_fin_d[1], 24'd0, ds_fin_s[7:0], ds_fin_d[0]};
 	genvar gdn;
 	generate
 		for (gdn = 0; gdn < 32; gdn = gdn + 1) begin : g_ds_pack
@@ -1545,6 +1589,7 @@ module atg_blt_rsv_px #(
 	wire [99:0] wr_clr_g, pipe_to_b_sl, pipe_to_p0_sl, pipe_to_p1_sl, pipe_to_p2_sl, pipe_to_a_sl, pipe_to_a1_sl;
 	wire [99:0] p_free_sl, p0_free_sl, p1_free_sl, p2_free_sl, a_free_sl, a1_free_sl;
 	wire [99:0] p0_en_sl, p1_en_sl, p2_en_sl, a_en_p2_sl, a_en_f_sl, a1_en_sl, a1_take_sl, wr_take_sl;
+	(* keep = "true" *) wire [99:0] ds_p0_en, ds_p1_en;
 	wire [99:0] fire_ctrl_sl, drop_both_sl, shift_win_sl, shift_win_sl_b, drop_both_sl1, shift_win_sl1, shift_win_sl1_b;
 	wire [99:0] drop_both_psl, shift_win_psl, buf0_wr_sl, buf1_wr_sl;
 	wire [135:0] fire_ctrl_m;
@@ -1722,6 +1767,8 @@ module atg_blt_rsv_px #(
 
 			assign p0_en_sl[gtr]      = p_v_sl[gtr]  && (wr_free_g_a || !pipe_to_p0_sl[gtr]);
 			assign p1_en_sl[gtr]      = p0_v_sl[gtr] && (wr_free_g_a || !pipe_to_p1_sl[gtr]);
+			assign ds_p0_en[gtr]      = p_v_sl[gtr]  && (wr_free_g_b || !pipe_to_p0_sl[gtr]);
+			assign ds_p1_en[gtr]      = p0_v_sl[gtr] && (wr_free_g_b || !pipe_to_p1_sl[gtr]);
 			assign p2_en_sl[gtr]      = p1_v_sl[gtr] && (wr_free_g_a || !pipe_to_p2_sl[gtr]);
 			assign a_en_p2_sl[gtr]    = p2_v_sl[gtr] && (wr_free_g_b || !pipe_to_a_sl[gtr]);
 			assign a_en_f_sl[gtr]     = a_pend_sl[gtr] && f_valid && (((gtr % 2) == 0) ? a_pend_t[T_IDX] : a_pend_t[T_IDX + 12]);
@@ -1798,32 +1845,13 @@ module atg_blt_rsv_px #(
 
 	always @(posedge clk) begin
 		fv_n <= r_n_tree[2:0];
-		fv_in_s <= win_512;
+		fv_in_s <= win_512_eff;
 		if (fv_start) fv_end_rep <= {2{fv_end_sum_w}};
 	end
 
-	wire [127:0] fv_in_s_m0 = {
-		{2{fv_in_s[63:48]}}, {2{fv_in_s[47:32]}}, {2{fv_in_s[31:16]}}, {2{fv_in_s[15:0]}}
-	};
-	wire [255:0] fv_in_s_m1 = {
-		{2{fv_in_s[127:96]}}, {2{fv_in_s[95:64]}}, {2{fv_in_s[63:32]}}, {2{fv_in_s[31:0]}}
-	};
-	wire [511:0] fv_in_s_m2 = {
-		{2{fv_in_s[255:192]}}, {2{fv_in_s[191:128]}}, {2{fv_in_s[127:64]}}, {2{fv_in_s[63:0]}}
-	};
-	wire [511:0] fv_in_s_m3 = {
-		{2{fv_in_s[255:128]}}, {2{fv_in_s[127:0]}}
-	};
-	wire [511:0] fv_in_s_m4 = {2{fv_in_s[255:0]}};
-	wire [511:0] fv_in_s_eff = !ms2 ? fv_in_s :
-		(psl_r == 3'd0) ? {384'd0, fv_in_s_m0[127:0]} :
-		(psl_r == 3'd1) ? {256'd0, fv_in_s_m1[255:0]} :
-		(psl_r == 3'd2) ? fv_in_s_m2 :
-		(psl_r == 3'd3) ? fv_in_s_m3 : fv_in_s_m4;
-
 	atg_blt_favg fv (
 		.clk(clk), .rst_n(frst_favg_n), .i_valid(fv_start), .i_ready(f_ready), .fmt(fmt), .psl(psl),
-		.npx(fv_n), .in_s(fv_in_s_eff), .o_valid(f_valid), .o_ready(1'b1), .out_p(favg)
+		.npx(fv_n), .in_s(fv_in_s), .o_valid(f_valid), .o_ready(1'b1), .out_p(favg)
 	);
 	wire is_last_group = r_last_group;
 	wire row_end = fire_ctrl && is_last_group;
@@ -2365,63 +2393,12 @@ module atg_blt_rsv_px #(
 				end
 			end else begin : g_s0_sl
 				always @(posedge clk) begin
-					if (p0_en_sl[gsl]) begin
-						p0_s0[(gsl-32)*4 +: 4]   <= s0_val[(gsl-32)*4 +: 4];
-						p0_ds_d[(gsl-32)*8 +: 8] <= ds_p0_d_in[(gsl-32)*8 +: 8];
-					end
+					if (p0_en_sl[gsl])
+						p0_s0[(gsl-32)*4 +: 4] <= s0_val[(gsl-32)*4 +: 4];
 					if (p1_en_sl[gsl])
 						p1_s0[(gsl-32)*4 +: 4] <= p0_s0[(gsl-32)*4 +: 4];
 					if (p2_en_sl[gsl])
 						p2_s0[(gsl-32)*4 +: 4] <= ds_en_p2[gsl-32] ? ds_fin_128[(gsl-32)*4 +: 4] : p1_s0[(gsl-32)*4 +: 4];
-				end
-				if (gsl < 48) begin : g_p0_nan
-					always @(posedge clk) begin
-						if (p0_en_sl[gsl]) p0_ds_nan[gsl-32] <= ds_p0_nan_in[gsl-32];
-					end
-				end else begin : g_p0_zero
-					always @(posedge clk) begin
-						if (p0_en_sl[gsl]) p0_ds_zero[gsl-48] <= ds_p0_zero_in[gsl-48];
-					end
-				end
-				if (gsl == 32) begin : g_p1w_88
-					always @(posedge clk) begin
-						if (p1_en_sl[gsl]) p1_ds_w[89:88] <= ds_p1_w_in[89:88];
-					end
-				end
-				if (gsl == 34) begin : g_p1w_90
-					always @(posedge clk) begin
-						if (p1_en_sl[gsl]) p1_ds_w[91:90] <= ds_p1_w_in[91:90];
-					end
-				end
-				if (gsl == 35) begin : g_p1w_92
-					always @(posedge clk) begin
-						if (p1_en_sl[gsl]) p1_ds_w[93:92] <= ds_p1_w_in[93:92];
-					end
-				end
-				if (gsl == 36) begin : g_p1w_94
-					always @(posedge clk) begin
-						if (p1_en_sl[gsl]) p1_ds_w[95:94] <= ds_p1_w_in[95:94];
-					end
-				end
-				if (gsl >= 37 && gsl < 53) begin : g_p1w_mid
-					always @(posedge clk) begin
-						if (p1_en_sl[gsl]) p1_ds_w[24 + (gsl-37)*4 +: 4] <= ds_p1_w_in[24 + (gsl-37)*4 +: 4];
-					end
-				end
-				if (gsl == 56) begin : g_p1d_top
-					always @(posedge clk) begin
-						if (p1_en_sl[gsl]) p1_ds_d[511:504] <= p0_ds_d[511:504];
-					end
-				end
-				if (gsl >= 57 && gsl < 61) begin : g_p1s
-					always @(posedge clk) begin
-						if (p1_en_sl[gsl]) p1_ds_s[(gsl-57)*8 +: 8] <= ds_p1_s_in[(gsl-57)*8 +: 8];
-					end
-				end
-				if (gsl >= 61) begin : g_p1w_lo
-					always @(posedge clk) begin
-						if (p1_en_sl[gsl]) p1_ds_w[(gsl-61)*8 +: 8] <= ds_p1_w_in[(gsl-61)*8 +: 8];
-					end
 				end
 			end
 			if (gsl >= 32 && gsl < 36) begin : g_pl_lo
@@ -2655,30 +2632,37 @@ module atg_blt_rsv_px #(
 			if (p0_en_sl[69]) p0_nb_lo <= p_nb_lo;
 			if (p0_en_sl[70]) p0_nb_hi <= p_nb_hi;
 		end
-		/* DS Resolve P0/P1 datapath registers using free p0_en_sl[71..99] and p1_en_sl[64..99] (FO <= 15) */
-		for (gds_r = 0; gds_r < 21; gds_r = gds_r + 1) begin : g_p0_ds_hi
+		/* DS Resolve P0/P1 datapath registers using dedicated ds_p0_en/ds_p1_en (<= 12 FFs/leaf) */
+		for (gds_r = 0; gds_r < 43; gds_r = gds_r + 1) begin : g_ds_dk_sl
+			localparam integer DSW = (gds_r == 42) ? 8 : 12;
 			always @(posedge clk) begin
-				if (p0_en_sl[71 + gds_r])
-					p0_ds_d[256 + gds_r*12 +: 12] <= ds_p0_d_in[256 + gds_r*12 +: 12];
+				if (ds_p0_en[gds_r])
+					p0_ds_d[gds_r*12 +: DSW] <= ds_p0_d_in[gds_r*12 +: DSW];
+				if (ds_p0_en[43 + gds_r])
+					p0_ds_k[gds_r*12 +: DSW] <= ds_p0_k_in[gds_r*12 +: DSW];
+				if (ds_p1_en[gds_r])
+					p1_ds_d[gds_r*12 +: DSW] <= p0_ds_d[gds_r*12 +: DSW];
 			end
 		end
-		always @(posedge clk) begin
-			if (p0_en_sl[92]) begin
-				p0_ds_d[511:508] <= ds_p0_d_in[511:508];
-				p0_ds_s01[7:0]   <= ds_p0_s01_in[7:0];
-			end
-			if (p0_en_sl[93]) p0_ds_s01[15:8]  <= ds_p0_s01_in[15:8];
-			if (p0_en_sl[94]) p0_ds_s01[23:16] <= ds_p0_s01_in[23:16];
-			if (p0_en_sl[95]) p0_ds_s01[31:24] <= ds_p0_s01_in[31:24];
-			if (p0_en_sl[96]) p0_ds_s23[7:0]   <= ds_p0_s23_in[7:0];
-			if (p0_en_sl[97]) p0_ds_s23[15:8]  <= ds_p0_s23_in[15:8];
-			if (p0_en_sl[98]) p0_ds_s23[23:16] <= ds_p0_s23_in[23:16];
-			if (p0_en_sl[99]) p0_ds_s23[31:24] <= ds_p0_s23_in[31:24];
-		end
-		for (gds_r = 0; gds_r < 36; gds_r = gds_r + 1) begin : g_p1_ds_d
+		for (gds_r = 0; gds_r < 12; gds_r = gds_r + 1) begin : g_ds_w_sl
 			always @(posedge clk) begin
-				if (p1_en_sl[64 + gds_r])
-					p1_ds_d[gds_r*14 +: 14] <= p0_ds_d[gds_r*14 +: 14];
+				if (ds_p1_en[43 + gds_r])
+					p1_ds_w[gds_r*8 +: 8] <= ds_p1_w_in[gds_r*8 +: 8];
+			end
+		end
+		for (gds_r = 0; gds_r < 11; gds_r = gds_r + 1) begin : g_ds_s0_sl
+			localparam integer SW = (gds_r == 10) ? 8 : 12;
+			always @(posedge clk) begin
+				if (ds_p0_en[86 + gds_r])
+					p0_ds_s[gds_r*12 +: SW] <= ds_p0_s_in[gds_r*12 +: SW];
+			end
+		end
+		for (gds_r = 0; gds_r < 4; gds_r = gds_r + 1) begin : g_ds_s1_sl
+			always @(posedge clk) begin
+				if (ds_p1_en[55 + gds_r])
+					p1_ds_s01[gds_r*8 +: 8] <= ds_p1_s01_in[gds_r*8 +: 8];
+				if (ds_p1_en[59 + gds_r])
+					p1_ds_s23[gds_r*8 +: 8] <= ds_p1_s23_in[gds_r*8 +: 8];
 			end
 		end
 		for (gx = 0; gx < 96; gx = gx + 1) begin : g_dp_x
@@ -3157,6 +3141,49 @@ module atg_blt_rsv_px #(
 	wire [4:0] psl_dec_r0 = {(psl_r_rep[2:0] == 3'd4), (psl_r_rep[2:0] == 3'd3), (psl_r_rep[2:0] == 3'd2), (psl_r_rep[2:0] == 3'd1), (psl_r_rep[2:0] == 3'd0)};
 	wire [4:0] psl_dec_r1 = {(psl_r_rep[5:3] == 3'd4), (psl_r_rep[5:3] == 3'd3), (psl_r_rep[5:3] == 3'd2), (psl_r_rep[5:3] == 3'd1), (psl_r_rep[5:3] == 3'd0)};
 	wire [4:0] psl_dec_r2 = {(psl_r_rep[8:6] == 3'd4), (psl_r_rep[8:6] == 3'd3), (psl_r_rep[8:6] == 3'd2), (psl_r_rep[8:6] == 3'd1), (psl_r_rep[8:6] == 3'd0)};
+
+	integer mci;
+	always @(posedge clk or negedge rst_l2_n[0]) begin
+		if (!rst_l2_n[0]) begin
+			ms2_s1_on  <= 1'b0;
+			ms2_s1_raw <= 1'b1;
+			ms2_s1_p0  <= 1'b0;
+			ms2_s1_p1  <= 1'b0;
+			ms2_s1_p2  <= 1'b0;
+			ms2_s1_p3  <= 1'b0;
+			ms2_s1_p4  <= 1'b0;
+		end else begin
+			ms2_s1_on  <= ms2;
+			ms2_s1_raw <= !ms2_s1_on;
+			ms2_s1_p0  <= ms2_s1_on && psl_dec_r[0];
+			ms2_s1_p1  <= ms2_s1_on && psl_dec_r[1];
+			ms2_s1_p2  <= ms2_s1_on && psl_dec_r[2];
+			ms2_s1_p3  <= ms2_s1_on && psl_dec_r[3];
+			ms2_s1_p4  <= ms2_s1_on && psl_dec_r[4];
+		end
+	end
+	always @(posedge clk) begin
+		ms2_l2_raw  <= {8{ms2_s1_raw}};
+		ms2_l2_p0   <= {2{ms2_s1_p0}};
+		ms2_l2_p1   <= {4{ms2_s1_p1}};
+		ms2_l2_p2   <= {8{ms2_s1_p2}};
+		ms2_l2_p3   <= {8{ms2_s1_p3}};
+		ms2_l2_p4   <= {8{ms2_s1_p4}};
+		ms2_l2_gb   <= {4{ms2_s1_on}};
+		ms2_p0_nptr <= {4{ms2_s1_p0}};
+		for (mci = 0; mci < 64; mci = mci + 1) begin
+			ms2_w_raw[mci] <= ms2_l2_raw[mci / 8];
+			ms2_w_p2[mci]  <= ms2_l2_p2[mci / 8];
+			ms2_w_p3[mci]  <= ms2_l2_p3[mci / 8];
+			ms2_w_p4[mci]  <= ms2_l2_p4[mci / 8];
+		end
+		for (mci = 0; mci < 32; mci = mci + 1)
+			ms2_w_p1[mci] <= ms2_l2_p1[mci / 8];
+		for (mci = 0; mci < 16; mci = mci + 1)
+			ms2_w_p0[mci] <= ms2_l2_p0[mci / 8];
+		for (mci = 0; mci < 20; mci = mci + 1)
+			ms2_gb_r[mci] <= ms2_l2_gb[mci / 5];
+	end
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
@@ -3814,6 +3841,7 @@ module atg_blt_rsv_px #(
 
 	wire unused_ok = &{1'b0, f_ready, lq_ready, win[1023:512], avg_s2b_co_unused,
 		ds_p_f75[63:32], ds_ps_f75[15:8], ds_pack_70[127:64], ds_pack_73[127:32],
+		ds_p0_en[99:97], ds_p1_en[99:63], p0_en_sl[99:71], p1_en_sl[99:64],
 		grp_co_unused, gb_co_unused, row_co_unused, dals_init_co,
 		rq_count, cand_init_co_unused,
 		lq_fifo_count, lq_cnt_co_unused, px_init_co_unused, p1_end_co_unused, fv_end_co_unused,

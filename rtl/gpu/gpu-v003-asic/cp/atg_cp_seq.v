@@ -738,7 +738,17 @@ module atg_cp_seq #(
 			off_g1 = !(t3a | t3b);
 			off_ok = !(off_g0 & off_g1);
 			dset_bad = !(hi24_lo10_ok & off_ok);
-			qk = ((d[31:13] != 19'd0) || (d[12:3] >= CAP_QWORDS)) ? CAP_QWORDS : d[12:3];
+			begin : g_qk_clamp
+				reg qz0, qz1, qz2, qz3, qz4, qz5, qhi_nz;
+				qz0 = !(d[13] | d[14] | d[15]);
+				qz1 = !(d[16] | d[17] | d[18]);
+				qz2 = !(d[19] | d[20] | d[21]);
+				qz3 = !(d[22] | d[23] | d[24]);
+				qz4 = !(d[25] | d[26] | d[27]);
+				qz5 = !(d[28] | d[29] | d[30]);
+				qhi_nz = ~(qz0 & qz1 & qz2) | ~(qz3 & qz4 & qz5) | d[31];
+				qk = (qhi_nz || (d[12:3] >= CAP_QWORDS)) ? CAP_QWORDS : d[12:3];
+			end
 			fn_pay_chk = {qk, dset_bad, f_set_bad, nz32};
 		end
 	endfunction
@@ -762,6 +772,7 @@ module atg_cp_seq #(
 	assign qca_ce_hi = qca_exec_en || qca_wait_en;
 
 	reg pay_chk_any_r, pay_inv_op_r, pay_bad_reg_r;
+	reg lc_gt512_bad_r, lc_val_bad_r, lc_len_bad_r;
 	reg lc_hi7_r;
 	reg [6:0] lc_rem_lo_r;
 	wire [6:0] lc_rem_lo_w;
@@ -769,6 +780,22 @@ module atg_cp_seq #(
 	am_sub #(.W(7)) u_lc_rem (
 		.a(7'd64), .b({1'b0, in_data[5:0]}), .bi(1'b0), .d(lc_rem_lo_w), .bo(lc_rem_bo)
 	);
+	/* Shallow balanced 7-bit unsigned greater-than comparator (a > b, <= 7 cmos3). */
+	function fn_gt7;
+		input [6:0] a;
+		input [6:0] b;
+		reg [6:0] g, e;
+		reg g2_0, p2_0, g2_1, p2_1;
+		begin
+			g = a & ~b;
+			e = ~(a ^ b);
+			g2_0 = g[2] | (e[2] & g[1]) | (e[2] & e[1] & g[0]);
+			p2_0 = e[2] & e[1] & e[0];
+			g2_1 = g[5] | (e[5] & g[4]) | (e[5] & e[4] & g[3]);
+			p2_1 = e[5] & e[4] & e[3];
+			fn_gt7 = g[6] | (e[6] & g2_1) | (e[6] & p2_1 & g2_0);
+		end
+	endfunction
 	/* Fast 3-input NOR3->NAND3->NOR3 pre-decode of payload invalid checks before fw/n_data mux (<= 4 cmos3). */
 	function [10:0] fn_inv_chk;
 		input [31:0] d;
@@ -833,12 +860,12 @@ module atg_cp_seq #(
 	wire in_lo16_z_c   = ic_w[1];
 	wire in_lo16_ff_c  = ic_w[2];
 	wire in_lt64_c     = ic_w[3];
-	wire n_lc_end_gt512_c  = lc_hi7_r && (n_data[6:0] > lc_rem_lo_r);
-	wire fw_lc_end_gt512_c = lc_hi7_r && (fw_data[6:0] > lc_rem_lo_r);
+	wire n_lc_end_gt512_c  = lc_hi7_r && fn_gt7(n_data[6:0], lc_rem_lo_r);
+	wire fw_lc_end_gt512_c = lc_hi7_r && fn_gt7(fw_data[6:0], lc_rem_lo_r);
 	wire lc_end_gt512_c    = use_fw_ctrl_r[6] ? fw_lc_end_gt512_c : n_lc_end_gt512_c;
-	wire lc_val_bad_c      = (lc_inline_r ? ic_w[10] : ic_w[9]) || lc_end_gt512_c;
-	wire lc_len_bad_c = n_m2_r[7] || (in_data[6:0] != n_m2_r[6:0]);
-	wire pay_bad_reg_c = is_ghci_lc_r && p_is_1_r && lc_len_bad_c && !lc_val_bad_c;
+	wire lc_val_only_c     = lc_inline_r ? ic_w[10] : ic_w[9];
+	wire lc_len_bad_c      = n_m2_r[7] || (in_data[6:0] != n_m2_r[6:0]);
+	wire pay_bad_reg_c     = 1'b0;
 	reg inv_draw_dec_r, inv_prog_dec_r, inv_inv_dec_r, is_cmd_fence_r;
 	wire pay_inv_t0 = is_sopen_r1 && p_is_0_r && (in_hi16_nz_c || in_lo16_z_c || in_lo16_ff_c);
 	wire pay_inv_t1 = is_sopen_r1 && p_is_1_r && pay_nz32_c;
@@ -849,37 +876,41 @@ module atg_cp_seq #(
 	wire pay_inv_t6 = is_query_caps_r && p_is_3_r && pay_nz32_c;
 	wire pay_inv_t7 = is_vmmap_r1 && p_is_0_r && in_hi16_nz_c;
 	wire pay_inv_t8 = is_ghci_lc_r && p_is_0_r && ic_w[4];
-	wire pay_inv_t9 = is_ghci_lc_r && p_is_1_r && lc_val_bad_c;
 	wire pay_inv_t10 = (is_cmd_fence_r && !is_wait_fence_r && !is_write_mem_r && !is_bind_desc_r && p_is_4_r) && ic_w[5];
 	wire pay_inv_t11 = (is_cmd_fence_r || (is_wait_fence_r && is_ghci_hdr_r)) && !is_write_mem_r && !is_bind_desc_r && p_is_0_r && (|in_data[2:0]);
 	wire pay_inv_t12 = is_write_mem_r && p_is_0_r && (wm_hdr_bad_r || (wm_flags_r[2] ? (|in_data[2:0]) : (|in_data[1:0])));
 	wire pay_inv_t13 = is_bind_desc_r && p_is_0_r && (bd_hdr_bad_r || (bd_flags_r[2] ? (|in_data[3:0]) : (|in_data[4:0])));
 	wire pay_inv_t14 = is_bind_desc_r && p_is_2_r && (ic_w[8] || (bd_va_zero_r && in_hi16_nz_c));
-	wire pay_inv_t15 = is_barrier_r && !vendor && is_ghci_wt_w && (op == CMD_BARRIER) && (
+	wire pay_inv_t15_p2 = is_barrier_r && !vendor && is_ghci_wt_w && (op == CMD_BARRIER) && p_is_2_r && ic_w[7];
+	wire pay_inv_t15 = (is_barrier_r && !vendor && is_ghci_wt_w && (op == CMD_BARRIER) && (
 		(p_is_0_r && (bar_hdr_bad_r || ic_w[6])) ||
-		(p_is_1_r && ic_w[6]) ||
-		(p_is_2_r && ic_w[7]));
+		(p_is_1_r && ic_w[6]))) || pay_inv_t15_p2;
 	wire pay_inv_t16 = p_is_0_r && (hdr_flags_bad_r || mmu_off_bad_r);
 	wire pay_inv_g0 = !(pay_inv_t0  | pay_inv_t1  | pay_inv_t2);
 	wire pay_inv_g1 = !(pay_inv_t3  | pay_inv_t4  | pay_inv_t5);
 	wire pay_inv_g2 = !(pay_inv_t6  | pay_inv_t7  | pay_inv_t8);
-	wire pay_inv_g3 = !(pay_inv_t9  | pay_inv_t10 | pay_inv_t11);
+	wire pay_inv_g3 = !(pay_inv_t10 | pay_inv_t11);
 	wire pay_inv_g4 = !(pay_inv_t12 | pay_inv_t13 | pay_inv_t14);
 	wire pay_inv_g5 = !(pay_inv_t15 | pay_inv_t16);
 	wire pay_inv_h0 = !(pay_inv_g0 & pay_inv_g1 & pay_inv_g2);
 	wire pay_inv_h1 = !(pay_inv_g3 & pay_inv_g4 & pay_inv_g5);
 	wire pay_inv_op_c = pay_inv_h0 | pay_inv_h1;
-	wire bad_inv_op_comb = pay_chk_any_r && pay_inv_op_r;
+	wire lc_any_val_bad_r = lc_val_bad_r || lc_gt512_bad_r;
+	wire bad_inv_op_comb = pay_chk_any_r && (pay_inv_op_r || lc_any_val_bad_r);
 	wire bad_absent_comb = 1'b0;
-	wire pay_last_inv_c = pay_inv_op_c;
-	wire pay_last_bad_c = pay_bad_reg_c || (!p[0] && ((is_set_r1 && pay_set_bad_c) || (is_dset_r1 && pay_dset_bad_c)));
+	/* Only terms reachable on p_is_last_r (CMD_LOAD_CONST always has n >= 3 so p==1 is never last). */
+	wire pay_last_g0 = !(pay_inv_t2  | pay_inv_t3     | pay_inv_t4);
+	wire pay_last_g1 = !(pay_inv_t6  | pay_inv_t10    | pay_inv_t14);
+	wire pay_last_g2 = !(pay_inv_t15_p2 | pay_inv_t16);
+	wire pay_last_inv_c = !(pay_last_g0 & pay_last_g1 & pay_last_g2);
+	wire pay_last_bad_c = !p[0] && ((is_set_r1 && pay_set_bad_c) || (is_dset_r1 && pay_dset_bad_c));
 	wire pay_last_fault_c = pay_last_inv_c || pay_last_bad_c;
 	wire seq_cli_fault_pay_last = ((HAS_PROT != 0) || (HAS_HW_WALKER != 0)) && (u_active || bound_sess_closed) && (|bound_session) && (|tag) && pay_last_inv_c;
 
 	wire bad_idx_comb = (pay_chk_v_r && (
 		(is_set_r1 && pay_set_bad_r) ||
 		(is_dset_r1 && pay_dset_bad_r)
-	)) || (pay_chk_any_r && pay_bad_reg_r);
+	)) || (pay_chk_any_r && (pay_bad_reg_r || (lc_len_bad_r && !lc_any_val_bad_r)));
 
 	assign disp_pkt_clr = st_is_dec_r && is_ghci_hdr_r && (hdr_r[7:3] == 5'b01010);
 	assign disp_pay_idx = p[3:0];
@@ -903,6 +934,9 @@ module atg_cp_seq #(
 			pay_chk_any_r <= 1'b0;
 			pay_inv_op_r <= 1'b0;
 			pay_bad_reg_r <= 1'b0;
+			lc_gt512_bad_r <= 1'b0;
+			lc_val_bad_r <= 1'b0;
+			lc_len_bad_r <= 1'b0;
 			pay_set_bad_r <= 1'b0;
 			pay_dset_bad_r <= 1'b0;
 			pay_nz32_r <= 1'b0;
@@ -916,6 +950,9 @@ module atg_cp_seq #(
 			pay_chk_any_r <= pay_go_ok_g[0];
 			pay_inv_op_r <= pay_inv_op_c;
 			pay_bad_reg_r <= pay_bad_reg_c;
+			lc_gt512_bad_r <= is_ghci_lc_r && p_is_1_r && lc_end_gt512_c;
+			lc_val_bad_r <= is_ghci_lc_r && p_is_1_r && lc_val_only_c;
+			lc_len_bad_r <= is_ghci_lc_r && p_is_1_r && lc_len_bad_c;
 			pay_set_bad_r <= pay_set_bad_c;
 			pay_dset_bad_r <= pay_dset_bad_c;
 			pay_nz32_r <= pay_nz32_c;
@@ -1127,64 +1164,64 @@ module atg_cp_seq #(
 		endcase
 	end
 	wire gh5_len_bad_w = gh_r5 && !h_lo_dec[3] && !gh_abs5 && ((|gh5_dw_dec[7:4]) || (gh5_dw_dec[3:0] != gh5_exp_dw_w));
-	/* Multi-viewport (1 + 6*(cnt+1)) and multi-scissor (1 + 4*(cnt+1)) expected dwords (zero bare arithmetic). */
-	reg [7:0] vp_exp_lut, sc_exp_lut;
-	always @(*) begin
-		case (hdr_flt_src[23:20])
-		4'd0:  begin vp_exp_lut = 8'd7;  sc_exp_lut = 8'd5;  end
-		4'd1:  begin vp_exp_lut = 8'd13; sc_exp_lut = 8'd9;  end
-		4'd2:  begin vp_exp_lut = 8'd19; sc_exp_lut = 8'd13; end
-		4'd3:  begin vp_exp_lut = 8'd25; sc_exp_lut = 8'd17; end
-		4'd4:  begin vp_exp_lut = 8'd31; sc_exp_lut = 8'd21; end
-		4'd5:  begin vp_exp_lut = 8'd37; sc_exp_lut = 8'd25; end
-		4'd6:  begin vp_exp_lut = 8'd43; sc_exp_lut = 8'd29; end
-		4'd7:  begin vp_exp_lut = 8'd49; sc_exp_lut = 8'd33; end
-		4'd8:  begin vp_exp_lut = 8'd55; sc_exp_lut = 8'd37; end
-		4'd9:  begin vp_exp_lut = 8'd61; sc_exp_lut = 8'd41; end
-		4'd10: begin vp_exp_lut = 8'd67; sc_exp_lut = 8'd45; end
-		4'd11: begin vp_exp_lut = 8'd73; sc_exp_lut = 8'd49; end
-		4'd12: begin vp_exp_lut = 8'd79; sc_exp_lut = 8'd53; end
-		4'd13: begin vp_exp_lut = 8'd85; sc_exp_lut = 8'd57; end
-		4'd14: begin vp_exp_lut = 8'd91; sc_exp_lut = 8'd61; end
-		default: begin vp_exp_lut = 8'd97; sc_exp_lut = 8'd65; end
-		endcase
-	end
-	wire [7:0] vp_exp_dw = (GHCI_MINOR != 0) ? vp_exp_lut : 8'd7;
-	wire [7:0] sc_exp_dw = (GHCI_MINOR != 0) ? sc_exp_lut : 8'd5;
-	reg [7:0] gh_exp_dw_w;
+	/* Flat Boolean multi-viewport (1 + 6*(c+1)) and multi-scissor (1 + 4*(c+1)) length checks (zero bare arithmetic). */
+	wire [3:0] qd_c = hdr_flt_src[23:20];
+	wire [7:0] qd_l = gh5_dw_dec;
+	wire qd_v5_c0 = qd_c[2] & (qd_c[1] | qd_c[0]);
+	wire qd_v5_c1 = (!qd_c[2] & !qd_c[1]) | (qd_c[2] & qd_c[1] & qd_c[0]);
+	wire qd_v5    = qd_c[3] ? qd_v5_c1 : qd_v5_c0;
+	wire qd_v6    = qd_c[3] & (qd_c[2] | qd_c[1]);
+	wire qd_vp_ne_e = qd_l[7] | !qd_l[0] | !(qd_l[1] ^ qd_c[0]) | !(qd_l[2] ^ qd_c[1]);
+	wire qd_vp_ne3  = (qd_l[3] ^ qd_c[2]) ^ qd_c[0];
+	wire qd_vp_ne4  = (qd_l[4] ^ qd_c[3]) ^ ((qd_c[1] & (!qd_c[2] | qd_c[0])) | (qd_c[2] & !qd_c[1] & !qd_c[0]));
+	wire qd_vp_ne5  = qd_l[5] ^ qd_v5;
+	wire qd_vp_ne6  = qd_l[6] ^ qd_v6;
+	wire qd_vp_bad  = (GHCI_MINOR != 0) ?
+		((qd_vp_ne_e | qd_vp_ne3 | qd_vp_ne6) | (qd_vp_ne4 | qd_vp_ne5)) :
+		((|qd_l[7:4]) || (qd_l[3:0] != 4'd7));
+	wire qd_sc_ne_e = qd_l[7] | qd_l[1] | !qd_l[0] | !(qd_l[2] ^ qd_c[0]);
+	wire qd_sc_ne3  = (qd_l[3] ^ qd_c[1]) ^ qd_c[0];
+	wire qd_sc_ne4  = (qd_l[4] ^ qd_c[2]) ^ (qd_c[1] & qd_c[0]);
+	wire qd_sc_ne5  = (qd_l[5] ^ qd_c[3]) ^ (qd_c[2] & qd_c[1] & qd_c[0]);
+	wire qd_sc_ne6  = qd_l[6] ^ (qd_c[3] & qd_c[2] & qd_c[1] & qd_c[0]);
+	wire qd_sc_bad  = (GHCI_MINOR != 0) ?
+		((qd_sc_ne_e | qd_sc_ne3 | qd_sc_ne6) | (qd_sc_ne4 | qd_sc_ne5)) :
+		((|qd_l[7:4]) || (qd_l[3:0] != 4'd5));
+	reg [4:0] gh_exp_dw_w;
 	always @(*) begin
 		case ({gh_r4 ? 4'h4 : (gh_r3 ? 4'h3 : (gh_r2 ? 4'h2 : (gh_r1 ? 4'h1 : 4'h0))), h_lo_dec})
-		8'h10: gh_exp_dw_w = 8'd16;
-		8'h11: gh_exp_dw_w = 8'd12;
-		8'h12: gh_exp_dw_w = 8'd6;
-		8'h13, 8'h14: gh_exp_dw_w = 8'd2;
-		8'h15, 8'h17: gh_exp_dw_w = 8'd5;
-		8'h16: gh_exp_dw_w = 8'd7;
-		8'h18: gh_exp_dw_w = 8'd6;
-		8'h20: gh_exp_dw_w = 8'd3;
-		8'h22, 8'h23, 8'h2A: gh_exp_dw_w = 8'd4;
-		8'h24: gh_exp_dw_w = vp_exp_dw;
-		8'h25: gh_exp_dw_w = sc_exp_dw;
-		8'h27: gh_exp_dw_w = 8'd5;
-		8'h26, 8'h28, 8'h2E: gh_exp_dw_w = 8'd6;
-		8'h29: gh_exp_dw_w = hdr_flt_src[17] ? 8'd8 : 8'd7;
-		8'h2B: gh_exp_dw_w = 8'd10;
-		8'h2C: gh_exp_dw_w = 8'd1;
-		8'h2F: gh_exp_dw_w = (GHCI_MINOR != 0) ? 8'd7 : 8'd0;
-		8'h30, 8'h31, 8'h32, 8'h35, 8'h36, 8'h37: gh_exp_dw_w = 8'd4;
-		8'h33: gh_exp_dw_w = 8'd6;
-		8'h34, 8'h3C: gh_exp_dw_w = 8'd5;
-		8'h38: gh_exp_dw_w = (GHCI_MINOR != 0) ? 8'd10 : 8'd0;
-		8'h40: gh_exp_dw_w = 8'd8;
-		8'h41, 8'h44: gh_exp_dw_w = 8'd11;
-		8'h42: gh_exp_dw_w = 8'd12;
-		8'h43: gh_exp_dw_w = 8'd5;
-		8'h45, 8'h46: gh_exp_dw_w = 8'd10;
-		default: gh_exp_dw_w = 8'd0;
+		8'h10: gh_exp_dw_w = 5'd16;
+		8'h11: gh_exp_dw_w = 5'd12;
+		8'h12: gh_exp_dw_w = 5'd6;
+		8'h13, 8'h14: gh_exp_dw_w = 5'd2;
+		8'h15, 8'h17: gh_exp_dw_w = 5'd5;
+		8'h16: gh_exp_dw_w = 5'd7;
+		8'h18: gh_exp_dw_w = 5'd6;
+		8'h20: gh_exp_dw_w = 5'd3;
+		8'h22, 8'h23, 8'h2A: gh_exp_dw_w = 5'd4;
+		8'h27: gh_exp_dw_w = 5'd5;
+		8'h26, 8'h28, 8'h2E: gh_exp_dw_w = 5'd6;
+		8'h29: gh_exp_dw_w = hdr_flt_src[17] ? 5'd8 : 5'd7;
+		8'h2B: gh_exp_dw_w = 5'd10;
+		8'h2C: gh_exp_dw_w = 5'd1;
+		8'h2F: gh_exp_dw_w = (GHCI_MINOR != 0) ? 5'd7 : 5'd0;
+		8'h30, 8'h31, 8'h32, 8'h35, 8'h36, 8'h37: gh_exp_dw_w = 5'd4;
+		8'h33: gh_exp_dw_w = 5'd6;
+		8'h34, 8'h3C: gh_exp_dw_w = 5'd5;
+		8'h38: gh_exp_dw_w = (GHCI_MINOR != 0) ? 5'd10 : 5'd0;
+		8'h40: gh_exp_dw_w = 5'd8;
+		8'h41, 8'h44: gh_exp_dw_w = 5'd11;
+		8'h42: gh_exp_dw_w = 5'd12;
+		8'h43: gh_exp_dw_w = 5'd5;
+		8'h45, 8'h46: gh_exp_dw_w = 5'd10;
+		default: gh_exp_dw_w = 5'd0;
 		endcase
 	end
 	wire ghci_fault_op;
-	wire gh_fixed_len_bad_w = !ghci_absent_op && !ghci_fault_op && (gh_exp_dw_w != 8'd0) && (gh5_dw_dec != gh_exp_dw_w);
+	wire gh_fixed_len_bad_w = !ghci_absent_op && !ghci_fault_op && (
+		((gh_exp_dw_w != 5'd0) && ((|gh5_dw_dec[7:5]) || (gh5_dw_dec[4:0] != gh_exp_dw_w))) ||
+		(gh_r2 && (((h_lo_dec == 4'h4) && qd_vp_bad) || ((h_lo_dec == 4'h5) && qd_sc_bad)))
+	);
 	wire gh_flt1 = gh_abs1 || gh_bad1;
 	wire gh_flt2 = gh_abs2 || gh_bad2;
 	wire gh_flt3 = gh_abs3 || gh_bad3;

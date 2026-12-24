@@ -19,6 +19,7 @@ module atg_tu_outq #(
 ) (
 	input  wire         clk,
 	input  wire         rst_n,
+	input  wire         flush,
 	input  wire         in_valid,
 	output wire         in_ready,
 	input  wire [W-1:0] in_data,
@@ -66,8 +67,30 @@ module atg_tu_outq #(
 	assign in_ready = r_ready;
 	assign out_valid = r_valid_ext;
 
+	/* Synchronized 4-stage registered flush fanout tree (all levels flush on same cycle, FO <= 10, FT = 0) */
+	(* keep = "true", dont_touch = "true" *) reg f1_root, f2_root, f3_root, f4_root;
 	always @(posedge clk or posedge rst_inv) begin
 		if (rst_inv) begin
+			f1_root <= 1'b0;
+			f2_root <= 1'b0;
+			f3_root <= 1'b0;
+			f4_root <= 1'b0;
+		end else begin
+			f1_root <= flush;
+			f2_root <= f1_root;
+			f3_root <= f2_root;
+			f4_root <= f3_root;
+		end
+	end
+
+	always @(posedge clk or posedge rst_inv) begin
+		if (rst_inv) begin
+			wp <= 3'd0;
+			rp <= 3'd0;
+			r_valid <= 1'b0;
+			r_valid_ext <= 1'b0;
+			r_ready <= 1'b1;
+		end else if (f4_root) begin
 			wp <= 3'd0;
 			rp <= 3'd0;
 			r_valid <= 1'b0;
@@ -135,6 +158,11 @@ module atg_tu_outq #(
 		(* keep = "true", dont_touch = "true" *) reg [1:0] wp_sl [0:NUM_SLICES-1];
 		(* keep = "true", dont_touch = "true" *) reg [1:0] rp_sl [0:NUM_SLICES-1];
 
+		(* keep = "true", dont_touch = "true" *) reg [N_MID-1:0] f1_m, f2_m, f3_m, f4_m;
+		(* keep = "true", dont_touch = "true" *) reg [N_TOP-1:0] f2_t, f3_t, f4_t;
+		(* keep = "true", dont_touch = "true" *) reg [N_GRP-1:0] f3_g, f4_g;
+		(* keep = "true", dont_touch = "true" *) reg [NUM_SLICES-1:0] f4_sl;
+
 		genvar gm, gt, gg;
 		for (gm = 0; gm < N_MID; gm = gm + 1) begin : g_mid
 			wire unused_wpm_co, unused_rpm_co;
@@ -149,6 +177,23 @@ module atg_tu_outq #(
 				(wp_next_m[gm][2] != rp_m[gm][2]);
 			always @(posedge clk or posedge rst_inv) begin
 				if (rst_inv) begin
+					f1_m[gm] <= 1'b0; f2_m[gm] <= 1'b0; f3_m[gm] <= 1'b0; f4_m[gm] <= 1'b0;
+				end else begin
+					f1_m[gm] <= flush;
+					f2_m[gm] <= f1_m[gm];
+					f3_m[gm] <= f2_m[gm];
+					f4_m[gm] <= f3_m[gm];
+				end
+			end
+			always @(posedge clk or posedge rst_inv) begin
+				if (rst_inv) begin
+					r_valid_m1[gm]    <= 1'b0;
+					r_not_full_m1[gm] <= 1'b1;
+					r_valid_m2[gm]    <= 1'b0;
+					r_not_full_m2[gm] <= 1'b1;
+					wp_m[gm]          <= 3'd0;
+					rp_m[gm]          <= 3'd0;
+				end else if (f4_m[gm]) begin
 					r_valid_m1[gm]    <= 1'b0;
 					r_not_full_m1[gm] <= 1'b1;
 					r_valid_m2[gm]    <= 1'b0;
@@ -191,6 +236,22 @@ module atg_tu_outq #(
 				(wp_next_t[gt][2] != rp_t[gt][2]);
 			always @(posedge clk or posedge rst_inv) begin
 				if (rst_inv) begin
+					f2_t[gt] <= 1'b0; f3_t[gt] <= 1'b0; f4_t[gt] <= 1'b0;
+				end else begin
+					f2_t[gt] <= f1_m[MIDX];
+					f3_t[gt] <= f2_t[gt];
+					f4_t[gt] <= f3_t[gt];
+				end
+			end
+			always @(posedge clk or posedge rst_inv) begin
+				if (rst_inv) begin
+					r_valid_t1[gt]    <= 1'b0;
+					r_not_full_t1[gt] <= 1'b1;
+					r_valid_t2[gt]    <= 1'b0;
+					r_not_full_t2[gt] <= 1'b1;
+					wp_t[gt]          <= 3'd0;
+					rp_t[gt]          <= 3'd0;
+				end else if (f4_t[gt]) begin
 					r_valid_t1[gt]    <= 1'b0;
 					r_not_full_t1[gt] <= 1'b1;
 					r_valid_t2[gt]    <= 1'b0;
@@ -233,6 +294,21 @@ module atg_tu_outq #(
 				(wp_next_g[gg][2] != rp_g[gg][2]);
 			always @(posedge clk or posedge rst_inv) begin
 				if (rst_inv) begin
+					f3_g[gg] <= 1'b0; f4_g[gg] <= 1'b0;
+				end else begin
+					f3_g[gg] <= f2_t[TIDX];
+					f4_g[gg] <= f3_g[gg];
+				end
+			end
+			always @(posedge clk or posedge rst_inv) begin
+				if (rst_inv) begin
+					r_valid_g[gg]     <= 1'b0;
+					r_not_full_g[gg]  <= 1'b1;
+					r_valid_g2[gg]    <= 1'b0;
+					r_not_full_g2[gg] <= 1'b1;
+					wp_g[gg]          <= 3'd0;
+					rp_g[gg]          <= 3'd0;
+				end else if (f4_g[gg]) begin
 					r_valid_g[gg]     <= 1'b0;
 					r_not_full_g[gg]  <= 1'b1;
 					r_valid_g2[gg]    <= 1'b0;
@@ -272,7 +348,20 @@ module atg_tu_outq #(
 			wire pop_sl    = pop_g2[GIDX]  && r_valid_sl[si];
 
 			always @(posedge clk or posedge rst_inv) begin
+				if (rst_inv)
+					f4_sl[si] <= 1'b0;
+				else
+					f4_sl[si] <= f3_g[GIDX];
+			end
+
+			always @(posedge clk or posedge rst_inv) begin
 				if (rst_inv) begin
+					r_valid_sl[si]     <= 1'b0;
+					r_not_full_sl[si]  <= 1'b1;
+					r_not_full_slm[si] <= 1'b1;
+					wp_sl[si]          <= 2'd0;
+					rp_sl[si]          <= 2'd0;
+				end else if (f4_sl[si]) begin
 					r_valid_sl[si]     <= 1'b0;
 					r_not_full_sl[si]  <= 1'b1;
 					r_not_full_slm[si] <= 1'b1;

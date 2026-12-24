@@ -68,6 +68,9 @@ module atg_rop #(
 	parameter LINE_SHIFT = 5,	/* log2(LINE_BYTES) */
 	parameter STENCIL = 0,	/* ROP_STENCIL */
 	parameter MRT_COUNT = `CFG_ROP_MRT_COUNT,
+	parameter MAX_FB_LAYERS = 1,
+	parameter ENABLE_DEPTH_BOUNDS = 0,
+	parameter ENABLE_EARLY_DS = 1,
 	parameter ENABLE_MSAA = `ATG_DEFAULT_ENABLE_MSAA,
 	parameter ENABLE_DEPTH32F = `ATG_DEFAULT_ENABLE_DEPTH32F,
 	parameter ENABLE_DEPTH24_S8 = `ATG_DEFAULT_ENABLE_DEPTH24_S8,
@@ -77,6 +80,7 @@ module atg_rop #(
 ) (
 	input wire clk,
 	input wire rst_n,
+	input wire sess_abort,
 	/* STATE broadcast (from atg_cp_state) */
 	input wire st_we,
 	input wire [8:0] st_idx,
@@ -95,7 +99,7 @@ module atg_rop #(
 	input wire [127:0] ex_depth,
 	input wire ex_last,
 	output wire [15:0] ex_next,
-	input wire [154:0] ex_aux,	/* {rt[2:0], qlast, qfirst, nocol, front, d_s, zexp, smask} (atg_su_exp) */
+	input wire [166:0] ex_aux,	/* {layer[11:0], rt[2:0], qlast, qfirst, nocol, front, d_s, zexp, smask} (atg_su_exp) */
 	/* Direct fragments to the ROP (no SU: DEBUG_COLOR) */
 	input wire dx_valid,
 	output wire dx_ready,
@@ -107,6 +111,16 @@ module atg_rop #(
 	/* Issued sequence numbers (atg_rx ord_*) */
 	input wire ord_valid,
 	input wire [15:0] ord_seq,
+	/* Early-DS request/response (from/to atg_rx_frag) */
+	input wire eds_req_valid,
+	output wire eds_req_ready,
+	input wire [31:0] eds_req_xy,
+	input wire [15:0] eds_req_smask,
+	input wire [511:0] eds_req_sdepth,
+	input wire eds_req_front,
+	input wire [11:0] eds_req_layer,
+	output wire eds_rsp_valid,
+	output wire [15:0] eds_rsp_smask,
 	/* The occlusion counter (atg_rop_occ; atg_cp_seq's QUERY) */
 	output wire [39:0] occ_count,
 	input wire occ_clear,
@@ -129,8 +143,10 @@ module atg_rop #(
 	wire [3:0] q_mask;
 	wire [511:0] q_color, q_color1;
 	wire [127:0] q_depth;
-	wire [154:0] q_aux;
+	wire [166:0] q_aux;
 	wire [4:0] m_beat, d_beat;
+	wire [11:0] m_layer, d_layer;
+	wire d_occ_skip;
 	wire m_valid, m_ready, m_dbg, m_front, ms_busy;
 	wire [31:0] m_xy;
 	wire [15:0] m_smask;
@@ -196,8 +212,14 @@ module atg_rop #(
 	wire [8:0] ms_st_idx = st_idx, ds_st_idx = st_idx, occ_st_idx = st_idx, blend_st_idx = st_idx, wb_st_idx = st_idx;
 	wire [31:0] ms_st_wdata = st_wdata, ds_st_wdata = st_wdata, occ_st_wdata = st_wdata, blend_st_wdata = st_wdata, wb_st_wdata = st_wdata;
 
+	(* keep = "true", dont_touch = "true" *) reg [3:0] r_sa_rop;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) r_sa_rop <= 4'd0;
+		else        r_sa_rop <= {4{sess_abort}};
+	end
+
 	atg_rop_order order (
-		.clk(clk), .rst_n(rst_n_net),
+		.clk(clk), .rst_n(rst_n_net), .sess_abort(sess_abort),
 		.ex_valid(ex_valid), .ex_ready(ex_ready), .ex_seq(ex_seq), .ex_xy(ex_xy),
 		.ex_mask(ex_mask), .ex_color(ex_color), .ex_color1(ex_color1), .ex_depth(ex_depth), .ex_last(ex_last),
 		.ex_next(ex_next), .ex_aux(ex_aux),
@@ -212,28 +234,38 @@ module atg_rop #(
 	atg_rop_ms #(
 		.ENABLE_MSAA(ENABLE_MSAA)
 	) ms (
-		.clk(clk), .rst_n(rst_n_net), .st_we(ms_st_we), .st_idx(ms_st_idx), .st_wdata(ms_st_wdata),
+		.clk(clk), .rst_n(rst_n_net), .sess_abort(sess_abort),
+		.st_we(ms_st_we), .st_idx(ms_st_idx), .st_wdata(ms_st_wdata),
 		.i_valid(q_valid), .i_ready(q_ready), .i_xy(q_xy), .i_mask(q_mask), .i_color(q_color),
 		.i_color1(q_color1),
 		.i_depth(q_depth), .i_dbg(q_dbg), .i_aux(q_aux),
 		.o_valid(m_valid), .o_ready(m_ready), .o_xy(m_xy), .o_smask(m_smask),
-		.o_color(m_color), .o_color1(m_color1), .o_sdepth(m_sdepth), .o_dbg(m_dbg), .o_front(m_front), .o_beat(m_beat),
+		.o_color(m_color), .o_color1(m_color1), .o_sdepth(m_sdepth), .o_dbg(m_dbg), .o_front(m_front),
+		.o_beat(m_beat), .o_layer(m_layer),
 		.busy(ms_busy)
 	);
 
 	atg_rop_ds #(
 		.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT), .STENCIL(STENCIL),
+		.MAX_FB_LAYERS(MAX_FB_LAYERS),
+		.ENABLE_DEPTH_BOUNDS(ENABLE_DEPTH_BOUNDS),
+		.ENABLE_EARLY_DS(ENABLE_EARLY_DS),
 		.ENABLE_DEPTH32F(ENABLE_DEPTH32F),
 		.ENABLE_DEPTH24_S8(ENABLE_DEPTH24_S8),
 		.ENABLE_DEPTH16(ENABLE_DEPTH16)
 	) ds (
-		.clk(clk), .rst_n(rst_n_net), .st_we(ds_st_we), .st_idx(ds_st_idx), .st_wdata(ds_st_wdata),
+		.clk(clk), .rst_n(rst_n_net), .sess_abort(sess_abort),
+		.st_we(ds_st_we), .st_idx(ds_st_idx), .st_wdata(ds_st_wdata),
 		.q_valid(m_valid), .q_ready(m_ready), .q_xy(m_xy), .q_smask(m_smask), .q_color(m_color),
 		.q_color1(m_color1),
-		.q_sdepth(m_sdepth), .q_dbg(m_dbg), .q_front(m_front), .q_beat(m_beat),
+		.q_sdepth(m_sdepth), .q_dbg(m_dbg), .q_front(m_front), .q_beat(m_beat), .q_layer(m_layer),
+		.eds_req_valid(eds_req_valid), .eds_req_ready(eds_req_ready),
+		.eds_req_xy(eds_req_xy), .eds_req_smask(eds_req_smask),
+		.eds_req_sdepth(eds_req_sdepth), .eds_req_front(eds_req_front), .eds_req_layer(eds_req_layer),
+		.eds_rsp_valid(eds_rsp_valid), .eds_rsp_smask(eds_rsp_smask),
 		.d_valid(d_valid), .d_ready(d_ready), .d_xy(d_xy), .d_smask(d_smask), .d_color(d_color),
 		.d_color1(d_color1),
-		.d_beat(d_beat), .busy(ds_busy),
+		.d_beat(d_beat), .d_layer(d_layer), .d_occ_skip(d_occ_skip), .busy(ds_busy),
 		.req_valid(ds_req_valid), .req_ready(ds_req_ready), .req_write(ds_req_write), .req_line(ds_req_line), .req_be(ds_req_be), .req_wdata(ds_req_wdata), .req_tag(ds_req_tag), .rsp_valid(ds_rsp_valid), .rsp_write(ds_rsp_write), .rsp_tag(ds_rsp_tag), .rsp_rdata(ds_rsp_rdata), .rsp_error(ds_rsp_error)
 	);
 
@@ -256,10 +288,18 @@ module atg_rop #(
 		end
 	endfunction
 
-	wire [2:0] d_pop4_0 = pop4_lut(d_smask[3:0]);
-	wire [2:0] d_pop4_1 = pop4_lut(d_smask[7:4]);
-	wire [2:0] d_pop4_2 = pop4_lut(d_smask[11:8]);
-	wire [2:0] d_pop4_3 = pop4_lut(d_smask[15:12]);
+	wire occ_fire_eds = (ENABLE_EARLY_DS != 0) && eds_rsp_valid;
+`ifdef MUT_OCC_BEAT
+	wire occ_fire_late = d_valid && d_ready && !d_occ_skip;
+`else
+	wire occ_fire_late = d_valid && d_ready && d_beat[0] && !d_occ_skip;
+`endif
+	wire [15:0] occ_smask_mux = occ_fire_eds ? eds_rsp_smask : d_smask;
+
+	wire [2:0] d_pop4_0 = pop4_lut(occ_smask_mux[3:0]);
+	wire [2:0] d_pop4_1 = pop4_lut(occ_smask_mux[7:4]);
+	wire [2:0] d_pop4_2 = pop4_lut(occ_smask_mux[11:8]);
+	wire [2:0] d_pop4_3 = pop4_lut(occ_smask_mux[15:12]);
 	wire [3:0] pop_s01, pop_s23;
 	wire [1:0] d_pop_co_unused;
 	am_add #(.W(4)) u_add_pop01 (.a({1'b0, d_pop4_0}), .b({1'b0, d_pop4_1}), .ci(1'b0), .s(pop_s01), .co(d_pop_co_unused[0]));
@@ -279,12 +319,11 @@ module atg_rop #(
 			occ_p23 <= 4'd0;
 			occ_inc_v <= 1'b0;
 			occ_inc_n <= 5'd0;
+		end else if (r_sa_rop[0]) begin
+			occ_v0 <= 1'b0;
+			occ_inc_v <= 1'b0;
 		end else begin
-`ifdef MUT_OCC_BEAT
-			occ_v0 <= d_valid && d_ready;
-`else
-			occ_v0 <= d_valid && d_ready && d_beat[0];
-`endif
+			occ_v0 <= occ_fire_eds || occ_fire_late;
 			occ_p01 <= pop_s01;
 			occ_p23 <= pop_s23;
 			occ_inc_v <= occ_v0;
@@ -302,7 +341,7 @@ module atg_rop #(
 	wire [41:0] wb_d_skid_rdy_vec;
 	atg_rop_skid #(.W(512)) u_d1_skid (
 		.clk(clk), .rst_n(rst_n_net),
-		.in_valid(d_valid), .in_ready(unused_d1_skid_rdy), .in_data(d_color1),
+		.in_valid(d_valid && !r_sa_rop[1]), .in_ready(unused_d1_skid_rdy), .in_data(d_color1),
 		.out_valid(unused_d1_skid_val), .out_ready(wb_d_skid_rdy_vec[0]), .out_data(b_src1_skid)
 	);
 
@@ -327,13 +366,15 @@ module atg_rop #(
 		.LINE_BYTES(LINE_BYTES),
 		.LINE_SHIFT(LINE_SHIFT),
 		.MRT_COUNT(MRT_COUNT),
+		.MAX_FB_LAYERS(MAX_FB_LAYERS),
 		.ENABLE_MSAA(ENABLE_MSAA),
 		.ENABLE_FBLEND(ENABLE_FBLEND),
 		.ENABLE_PACK(ENABLE_PACK)
 	) wb (
-		.clk(clk), .rst_n(rst_n_net), .st_we(wb_st_we), .st_idx(wb_st_idx), .st_wdata(wb_st_wdata),
+		.clk(clk), .rst_n(rst_n_net), .sess_abort(sess_abort),
+		.st_we(wb_st_we), .st_idx(wb_st_idx), .st_wdata(wb_st_wdata),
 		.d_valid(d_valid), .d_ready(d_ready), .d_skid_ready(wb_d_skid_ready), .d_skid_ready_vec(wb_d_skid_rdy_vec), .d_xy(d_xy), .d_smask(d_smask), .d_color(d_color), .d_src1(b_src1_s1),
-		.d_rt(d_beat[4:2]), .d_nocol(d_beat[1]),
+		.d_rt(d_beat[4:2]), .d_nocol(d_beat[1]), .d_layer(d_layer),
 		.b_valid(b_valid), .b_src(b_src),
 		.b_dst(b_dst), .b_mask(b_mask), .b_rt(b_rt),
 		.b_rvalid(b_rvalid), .b_pix(b_pix), .busy(wb_busy),
@@ -341,8 +382,8 @@ module atg_rop #(
 	);
 
 	reg busy_r;
-	wire busy_fast_a = ms_busy || ds_busy || wb_busy || ex_valid;
-	wire busy_fast_b = dx_valid || occ_v0 || occ_inc_v;
+	wire busy_fast_a = ms_busy || ds_busy || wb_busy || (ex_valid && !r_sa_rop[2]);
+	wire busy_fast_b = (dx_valid && !r_sa_rop[3]) || occ_v0 || occ_inc_v || ((ENABLE_EARLY_DS != 0) && eds_req_valid && !r_sa_rop[3]);
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n)
 			busy_r <= 1'b0;

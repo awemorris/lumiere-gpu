@@ -88,6 +88,7 @@ localparam G = 32 / NPHYS;	/* lane groups per warp (= rows per block per bank) *
 localparam DEPTH = ROWS * WPV;
 localparam AW = $clog2(DEPTH);
 localparam G_W = $clog2(G);	/* G is a power of two: block G + group are disjoint bits */
+	localparam PT_IW = $clog2(PT_ENTRIES);
 	/* verilator lint_off WIDTHTRUNC */
 localparam [7:0] WPV_V = WPV;
 	/* verilator lint_on WIDTHTRUNC */
@@ -101,7 +102,7 @@ wire vl_go_pt = vl_go && en_post_pt0[0];
 wire vl_go_p4 = vl_go && en_post_pt0[1];
 wire [31:0] vl_mask_pt = vl_mask;
 wire [31:0] tgt = x_uop[ATG_UOP_IMM +: 32];
-wire is_pos, is_var;
+	wire is_pos, is_var, is_hdr;
 wire [31:0] wword;
 wire [31:0] wrow;
 wire wr;
@@ -118,6 +119,7 @@ reg [NWARPS-1:0] wv;	/* a vertex warp that owns a block */
 		wire [BW-1:0] s_xblk = pt_exp_blk[BW-1:0];
 		assign is_pos = 1'b0;
 		assign is_var = 1'b0;
+			assign is_hdr = (pt_exp_word == 7'd68) || (pt_exp_word == 7'd69) || (pt_exp_word == 7'd70);
 		assign tv_bo_unused = 1'b0;
 		assign wword = {25'd0, pt_exp_word};
 		assign pt_exp_ready = !(scrub_i || sc_on);
@@ -131,21 +133,31 @@ reg [NWARPS-1:0] wv;	/* a vertex warp that owns a block */
 			if (32'h10 + VARY_WORDS <= 32'd128) begin : g_tgt_narrow
 			wire tgt_top0 = (tgt[31:7] == 25'd0);
 			wire is_pos_lo = (tgt[6:2] == 5'd0);
+				wire is_hdr5 = tgt_top0 && (tgt[6:0] == 7'd5);
+				wire is_hdr6 = tgt_top0 && (tgt[6:0] == 7'd6);
+				wire is_hdr7 = tgt_top0 && (tgt[6:0] == 7'd7);
+				wire is_hdr_lo = is_hdr5 || is_hdr6 || is_hdr7;
+				wire [6:0] hdr_w7 = is_hdr5 ? 7'd68 : (is_hdr6 ? 7'd69 : 7'd70);
 			wire [6:0] tgt_v7;
 				am_sub #(.W(7)) u_tgt_v (.a(tgt[6:0]), .b(7'd12), .bi(1'b0), .d(tgt_v7), .bo(tv_bo_unused));
-			wire [6:0] wword7 = is_pos_lo ? tgt[6:0] : tgt_v7;
+				wire [6:0] wword7 = is_pos_lo ? tgt[6:0] : (is_hdr_lo ? hdr_w7 : tgt_v7);
 			assign is_pos = tgt_top0 && is_pos_lo;
 			assign is_var = tgt_top0 && (tgt[6:0] >= 7'h10) && ({1'b0, tgt[6:0]} < (8'h10 + VARY_WORDS[7:0]));
-			assign wword = {25'd0, wword7};	/* varying v at word 4 + v */
+				assign is_hdr = is_hdr_lo;
+				assign wword = {25'd0, wword7};	/* varying v at word 4 + v; 5/6/7 -> 68/69/70 */
 			end else begin : g_tgt_wide
 			wire [31:0] tgt_v;
+				wire is_hdr5 = (tgt == 32'd5);
+				wire is_hdr6 = (tgt == 32'd6);
+				wire is_hdr7 = (tgt == 32'd7);
 				am_sub #(.W(32)) u_tgt_v (.a(tgt), .b(32'd12), .bi(1'b0), .d(tgt_v), .bo(tv_bo_unused));
 			assign is_pos = tgt < 32'd4;
 			assign is_var = tgt >= 32'h10 && tgt < 32'h10 + VARY_WORDS;
-			assign wword = is_pos ? tgt : tgt_v;	/* varying v at word 4 + v */
+				assign is_hdr = is_hdr5 || is_hdr6 || is_hdr7;
+				assign wword = is_pos ? tgt : is_hdr5 ? 32'd68 : is_hdr6 ? 32'd69 : is_hdr7 ? 32'd70 : tgt_v;
 			end
 		assign wr = x_valid && x_uop[ATG_UOP_UNIT +: 4] == ATG_UNIT_EXP && x_info[17:16] == 2'd0 &&
-				(is_pos || is_var);
+				(is_pos || is_var || is_hdr);
 			/* the row (entry / NPHYS) of lane l of this group */
 		assign wrow = ({{(32-BW){1'b0}}, xblk} << G_W) | ({{(32-GRP_W){1'b0}}, x_grp} % G);
 		assign wr_mask_eff = x_mask[2*NPHYS-1:NPHYS];
@@ -181,24 +193,35 @@ wire [AW-1:0] raddr_a;
 wire [31:0] pt_word32 = {25'd0, pt_word};
 wire ra_co_unused;
 	/* Pipeline Stage P1 before u_waddr to cut x_warp -> wblk -> wrow_w32 -> u_waddr (24 cmos3 -> <=10). */
-reg wr_p1;
+	wire [1:0] wr_hdr_sel_c = (wword[6:0] == 7'd68) ? 2'd1 :
+	                          (wword[6:0] == 7'd69) ? 2'd2 :
+	                          (wword[6:0] == 7'd70) ? 2'd3 : 2'd0;
+	reg wr_p1, wr_bram_p1;
+	reg [1:0] wr_hdr_sel_p1;
+	reg [RW-1:0] wrow_p1;
 reg [AW-1:0] wrow_w_p1;
 reg [AW-1:0] wword_p1;
 reg [NPHYS-1:0] wr_mask_p1;
 reg [NPHYS*32-1:0] wr_data_p1;
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
-			wr_p1      <= 1'b0;
-			wrow_w_p1  <= {AW{1'b0}};
-			wword_p1   <= {AW{1'b0}};
-			wr_mask_p1 <= {NPHYS{1'b0}};
-			wr_data_p1 <= {(NPHYS*32){1'b0}};
+			wr_p1         <= 1'b0;
+			wr_bram_p1    <= 1'b0;
+			wr_hdr_sel_p1 <= 2'd0;
+			wrow_p1       <= {RW{1'b0}};
+			wrow_w_p1     <= {AW{1'b0}};
+			wword_p1      <= {AW{1'b0}};
+			wr_mask_p1    <= {NPHYS{1'b0}};
+			wr_data_p1    <= {(NPHYS*32){1'b0}};
 		end else begin
-			wr_p1      <= wr;
-			wrow_w_p1  <= wrow_w_aw;
-			wword_p1   <= wword[AW-1:0];
-			wr_mask_p1 <= wr_mask_eff;
-			wr_data_p1 <= wr_data_eff;
+			wr_p1         <= wr;
+			wr_bram_p1    <= wr && (wr_hdr_sel_c == 2'd0);
+			wr_hdr_sel_p1 <= wr ? wr_hdr_sel_c : 2'd0;
+			wrow_p1       <= wrow[RW-1:0];
+			wrow_w_p1     <= wrow_w_aw;
+			wword_p1      <= wword[AW-1:0];
+			wr_mask_p1    <= wr_mask_eff;
+			wr_data_p1    <= wr_data_eff;
 		end
 	end
 wire wa_co_unused;
@@ -295,19 +318,19 @@ wire sc_last_w = ({{(32-AW){1'b0}}, sc_a} == DEPTH - 1);
 		end else begin
 			if (scrub_ctl_b0)     m_we_b0 <= {NPHYS{1'b1}};
 			else if (sc_on_ctl_b0) m_we_b0 <= sc_last_w ? {NPHYS{1'b0}} : {NPHYS{1'b1}};
-			else                   m_we_b0 <= wr_p1 ? wr_mask_p1 : {NPHYS{1'b0}};
+			else                   m_we_b0 <= wr_bram_p1 ? wr_mask_p1 : {NPHYS{1'b0}};
 
 			if (scrub_ctl_b1)     m_we_b1 <= {NPHYS{1'b1}};
 			else if (sc_on_ctl_b1) m_we_b1 <= sc_last_w ? {NPHYS{1'b0}} : {NPHYS{1'b1}};
-			else                   m_we_b1 <= wr_p1 ? wr_mask_p1 : {NPHYS{1'b0}};
+			else                   m_we_b1 <= wr_bram_p1 ? wr_mask_p1 : {NPHYS{1'b0}};
 
 			if (scrub_ctl_b2)     m_we_b2 <= {NPHYS{1'b1}};
 			else if (sc_on_ctl_b2) m_we_b2 <= sc_last_w ? {NPHYS{1'b0}} : {NPHYS{1'b1}};
-			else                   m_we_b2 <= wr_p1 ? wr_mask_p1 : {NPHYS{1'b0}};
+			else                   m_we_b2 <= wr_bram_p1 ? wr_mask_p1 : {NPHYS{1'b0}};
 
 			if (scrub_ctl_b3)     m_we_b3 <= {NPHYS{1'b1}};
 			else if (sc_on_ctl_b3) m_we_b3 <= sc_last_w ? {NPHYS{1'b0}} : {NPHYS{1'b1}};
-			else                   m_we_b3 <= wr_p1 ? wr_mask_p1 : {NPHYS{1'b0}};
+			else                   m_we_b3 <= wr_bram_p1 ? wr_mask_p1 : {NPHYS{1'b0}};
 		end
 	end
 
@@ -375,24 +398,49 @@ wire [31:0] pt_rdata_nxt;
 	end
 	endgenerate
 
-wire pt_rd_0 = pt_rd && en_post_pt0[9];
-wire pt_rd_1 = pt_rd && en_post_pt0[10];
-wire pt_rd_2 = pt_rd && en_post_pt0[11];
+	/* Dedicated per-vertex storage for PT words 68 (LAYER), 69 (VIEWPORT_INDEX), 70 (PRIMITIVE_ID). */
+	reg [31:0] hdr_layer [0:PT_ENTRIES-1];
+	reg [31:0] hdr_vp    [0:PT_ENTRIES-1];
+	reg [31:0] hdr_prim  [0:PT_ENTRIES-1];
+	wire [1:0] rd_hdr_sel_c = (pt_word == 7'd68) ? 2'd1 :
+	                          (pt_word == 7'd69) ? 2'd2 :
+	                          (pt_word == 7'd70) ? 2'd3 : 2'd0;
+	reg [1:0] rd_hdr_sel_r1, rd_hdr_sel_r2, rd_hdr_sel_r3;
+	reg [PT_IW-1:0] rd_hdr_idx_r1;
+	reg [31:0] rd_hdr_dat_r2, rd_hdr_dat_r3;
+
+	wire pt_rd_0 = pt_rd && en_post_pt0[9];
+	wire pt_rd_1 = pt_rd && en_post_pt0[10];
+	wire pt_rd_2 = pt_rd && en_post_pt0[11];
 	integer grs;
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
-			pt_rd_r1_rep <= 12'd0;
-			raddr_r      <= {AW{1'b0}};
-			rb_r1        <= {$clog2(NPHYS){1'b0}};
+			pt_rd_r1_rep  <= 12'd0;
+			raddr_r       <= {AW{1'b0}};
+			rb_r1         <= {$clog2(NPHYS){1'b0}};
+			rd_hdr_sel_r1 <= 2'd0;
+			rd_hdr_sel_r2 <= 2'd0;
+			rd_hdr_sel_r3 <= 2'd0;
+			rd_hdr_idx_r1 <= {PT_IW{1'b0}};
+			rd_hdr_dat_r2 <= 32'd0;
+			rd_hdr_dat_r3 <= 32'd0;
 			for (grs = 0; grs < 16; grs = grs + 1) begin
 				rb_r2_sl[grs] <= {$clog2(NPHYS){1'b0}};
 				rb_r3_sl[grs] <= {$clog2(NPHYS){1'b0}};
 			end
 		end else begin
 			pt_rd_r1_rep <= {12{pt_rd_0}};
-			if (pt_rd_1) raddr_r <= raddr[AW-1:0];
+			if (pt_rd_1) begin
+				raddr_r       <= raddr[AW-1:0];
+				rd_hdr_sel_r1 <= rd_hdr_sel_c;
+				rd_hdr_idx_r1 <= pt_idx[PT_IW-1:0];
+			end
 			if (pt_rd_2) rb_r1   <= rbank[$clog2(NPHYS)-1:0];
 			if (pt_rd_r1_a) begin
+				rd_hdr_sel_r2 <= rd_hdr_sel_r1;
+				rd_hdr_dat_r2 <= (rd_hdr_sel_r1 == 2'd1) ? hdr_layer[rd_hdr_idx_r1] :
+				                 (rd_hdr_sel_r1 == 2'd2) ? hdr_vp[rd_hdr_idx_r1] :
+				                                           hdr_prim[rd_hdr_idx_r1];
 				for (grs = 0; grs < 4; grs = grs + 1)
 					rb_r2_sl[grs] <= rb_r1;
 			end
@@ -408,11 +456,13 @@ wire pt_rd_2 = pt_rd && en_post_pt0[11];
 				for (grs = 12; grs < 16; grs = grs + 1)
 					rb_r2_sl[grs] <= rb_r1;
 			end
+			rd_hdr_sel_r3 <= rd_hdr_sel_r2;
+			rd_hdr_dat_r3 <= rd_hdr_dat_r2;
 			for (grs = 0; grs < 16; grs = grs + 1)
 				rb_r3_sl[grs] <= rb_r2_sl[grs];
 		end
 	end
-assign pt_rdata = pt_rdata_nxt;
+	assign pt_rdata = (rd_hdr_sel_r3 != 2'd0) ? rd_hdr_dat_r3 : pt_rdata_nxt;
 
 	/* ---- The allocator. */
 reg [NB*6-1:0] cnt;	/* entries in use, 0..32 */
@@ -575,9 +625,41 @@ reg [NB-1:0] nxt_cnt_z;
 		end
 	end
 
+	integer hi;
+	always @(posedge clk or posedge rst_p) begin
+		if (rst_p) begin
+			for (hi = 0; hi < PT_ENTRIES; hi = hi + 1) begin
+				hdr_layer[hi] <= 32'd0;
+				hdr_vp[hi]    <= 32'd0;
+				hdr_prim[hi]  <= 32'd0;
+		end
+		end else if (scrub_i) begin
+			for (hi = 0; hi < PT_ENTRIES; hi = hi + 1) begin
+				hdr_layer[hi] <= 32'd0;
+				hdr_vp[hi]    <= 32'd0;
+				hdr_prim[hi]  <= 32'd0;
+		end
+		end else begin
+			for (hi = 0; hi < PT_ENTRIES; hi = hi + 1) begin
+				if (pt_take && ((hi / 32) == {{(32-BW){1'b0}}, fb})) begin
+					hdr_layer[hi] <= 32'd0;
+					hdr_vp[hi]    <= 32'd0;
+					hdr_prim[hi]  <= 32'd0;
+				end else if ((wr_hdr_sel_p1 != 2'd0) && ((hi / NPHYS) == {{(32-RW){1'b0}}, wrow_p1}) && wr_mask_p1[hi % NPHYS]) begin
+					if (wr_hdr_sel_p1 == 2'd1)
+						hdr_layer[hi] <= wr_data_p1[(hi % NPHYS) * 32 +: 32];
+					else if (wr_hdr_sel_p1 == 2'd2)
+						hdr_vp[hi]    <= wr_data_p1[(hi % NPHYS) * 32 +: 32];
+					else if (wr_hdr_sel_p1 == 2'd3)
+						hdr_prim[hi]  <= wr_data_p1[(hi % NPHYS) * 32 +: 32];
+	end
+		end
+	end
+		end
+
 wire unused_ok = &{1'b0, waddr, raddr, rbank, pt_free_idx, x_valid, x_warp, x_grp, x_b, x_mask, x_info, x_uop,
 		pt_exp_valid, pt_exp_end, pt_exp_blk, pt_exp_grp, pt_exp_word, pt_exp_mask, pt_exp_data,
-		pt_warp, wc_end, wc_warp, tv_bo_unused, is_pos, is_var,
+		pt_warp, wc_end, wc_warp, tv_bo_unused, is_pos, is_var, is_hdr, wr_p1,
 		sc_a_co_unused, pop32_co_unused, pop32_dec_co_unused, cnt_dec_bo_unused, en_post_pt0[15:12]};
 endmodule
 

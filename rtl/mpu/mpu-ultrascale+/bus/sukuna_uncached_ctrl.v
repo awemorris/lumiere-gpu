@@ -173,3 +173,5 @@ module sukuna_uncached_ctrl #(
   wire _unused = &{1'b0, core_req_op_i, 1'b0};
 
 endmodule
+
+`default_nettype wire

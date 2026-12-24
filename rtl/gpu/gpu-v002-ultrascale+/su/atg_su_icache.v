@@ -136,12 +136,17 @@ module atg_su_icache #(
 	wire [31:0] ic_addr_ram_hi = ic_addr;
 
 	wire [IX_W-1:0] idx_v  = ic_addr_tag[OFF_W-1:LINE_SHIFT];
+`ifndef SYNTH_KINTEX_ULTRASCALE
 	wire [TAG_W-1:0] tag = ic_addr_tag[ADDR_W-1:OFF_W];
-	wire [ADDR_W-LINE_SHIFT-1:0] line = ic_addr_tag[ADDR_W-1:LINE_SHIFT];
-	wire [WS_W-1:0] wsel = WPL > 1 ? ic_addr_tag[LINE_SHIFT-1:3] : {WS_W{1'b0}};
 	wire [NLINES-1:0] line_hit;
 	localparam integer N_PAIRS = (NLINES + 1) / 2;
 	reg [N_PAIRS-1:0] pair_hit_r;
+`else
+	reg [TAG_W-1:0] cam_tag_r1;
+	reg             cam_vld_r1;
+`endif
+	wire [ADDR_W-LINE_SHIFT-1:0] line = ic_addr_tag[ADDR_W-1:LINE_SHIFT];
+	wire [WS_W-1:0] wsel = WPL > 1 ? ic_addr_tag[LINE_SHIFT-1:3] : {WS_W{1'b0}};
 	reg [LA_W-1:0] last_line_r, cam_line_r1, cam_line_r2;
 	reg last_hit_r, cam_v1_r, cam_v2_r, cam_hit_r, fill_match_r;
 	reg [2:0] cam_hit_ll_r, cam_v2_ll_r;
@@ -343,9 +348,8 @@ module atg_su_icache #(
 	endgenerate
 
 	wire [IX_W-1:0] m_idx_lo = mline_m[IX_W-1:0];
-	wire [IX_W-1:0] m_idx_hi = mline_m[IX_W-1:0];
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	
+	wire [IX_W-1:0] m_idx_hi = mline_m[IX_W-1:0];
 `endif
 	reg fill_wr_pend_tlo, fill_wr_pend_thi;
 	wire tag_we_lo_next = st_mwait_tlo_r && rsp_v_tag && !rsp_wr_tag && !rsp_err_t && !inv_seen && !inv_ctl;
@@ -359,6 +363,18 @@ module atg_su_icache #(
 			fill_wr_pend_thi <= tag_we_hi_next;
 		end
 	end
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	/* Direct-mapped LUTRAM tag store (1 LUT level read -> register -> Stage-2 tag compare; cuts 32-way tag fanout) */
+	(* ram_style = "distributed" *) reg [TAG_W-1:0] tag_ram [0:NLINES-1];
+	always @(posedge clk) begin
+		if (fill_wr_pend_tlo)
+			tag_ram[m_idx_lo] <= mline[IX_W +: TAG_W];
+	end
+	wire [TAG_W-1:0] cam_tag_rd = tag_ram[idx_v];
+	wire             cam_vld_rd = valid[idx_v];
+	wire             cam_tag_eq = cam_vld_r1 && (cam_tag_r1 == cam_line_r1[LA_W-1:IX_W]);
+	wire unused_ku_tag_w = fill_wr_pend_thi ^ (^mline_ca) ^ (^mline_cb) ^ (TAG_LO == 0) ^ (TAG_HI == 0);
+`else
 	wire [IX_W-1:0] idx_v_lo = idx_v;
 	wire [IX_W-1:0] idx_v_hi = idx_v;
 	localparam N_IC_GRP = (NLINES + 7) / 8;
@@ -375,10 +391,6 @@ module atg_su_icache #(
 			LUT1 #(.INIT(2'b10)) u_invg (.I0(inv_ctl),          .O(inv_g[gicg]));
 			LUT1 #(.INIT(2'b10)) u_tlow (.I0(fill_wr_pend_tlo), .O(tlo_we_g[gicg]));
 			LUT1 #(.INIT(2'b10)) u_thiw (.I0(fill_wr_pend_thi), .O(thi_we_g[gicg]));
-`elsif SYNTH_KINTEX_ULTRASCALE
-			assign inv_g[gicg] = inv_ctl;
-			assign tlo_we_g[gicg] = fill_wr_pend_tlo;
-			assign thi_we_g[gicg] = fill_wr_pend_thi;
 `else
 			assign inv_g[gicg]    = inv;
 			assign tlo_we_g[gicg] = fill_wr_pend_tlo;
@@ -389,10 +401,6 @@ module atg_su_icache #(
 				LUT1 #(.INIT(2'b10)) u_mlo (.I0(m_idx_lo[gicb]), .O(m_idx_lo_g[gicg][gicb]));
 				LUT1 #(.INIT(2'b10)) u_mhi (.I0(m_idx_hi[gicb]), .O(m_idx_hi_g[gicg][gicb]));
 				LUT1 #(.INIT(2'b10)) u_iv  (.I0(idx_v[gicb]),    .O(idx_v_g[gicg][gicb]));
-`elsif SYNTH_KINTEX_ULTRASCALE
-				assign m_idx_lo_g[gicg][gicb] = m_idx_lo[gicb];
-				assign m_idx_hi_g[gicg][gicb] = m_idx_hi[gicb];
-				assign idx_v_g[gicg][gicb] = idx_v[gicb];
 `else
 				assign m_idx_lo_g[gicg][gicb] = ((gicg < (N_IC_GRP / 2)) ? mline_m[gicb]  : mline_ca[gicb]);
 				assign m_idx_hi_g[gicg][gicb] = ((gicg < (N_IC_GRP / 2)) ? mline_ca[gicb] : mline_cb[gicb]);
@@ -403,9 +411,6 @@ module atg_su_icache #(
 `ifdef SYNTH_KINTEX7
 				LUT1 #(.INIT(2'b10)) u_tg  (.I0(tag[gicb]),           .O(tag_g[gicg][gicb]));
 				LUT1 #(.INIT(2'b10)) u_mlg (.I0(mline[IX_W + gicb]),  .O(mline_g[gicg][gicb]));
-`elsif SYNTH_KINTEX_ULTRASCALE
-				assign tag_g[gicg][gicb] = tag[gicb];
-				assign mline_g[gicg][gicb] = mline[IX_W + gicb];
 `else
 				assign tag_g[gicg][gicb]      = tag[gicb] && (1'b1);
 				assign mline_g[gicg][gicb]    = ((gicg < (N_IC_GRP / 2)) ? mline_ca[IX_W + gicb] : mline_cb[IX_W + gicb]) &&
@@ -426,6 +431,7 @@ module atg_su_icache #(
 				({thi_r, tlo_r} == tag_g[gln / 8]);
 		end
 	endgenerate
+`endif
 
 	reg [7:0] m_tag;
 	assign req_valid = state == S_MREQ;
@@ -474,7 +480,9 @@ module atg_su_icache #(
 	assign miss_cb1 = miss_fire;
 `endif
 
+`ifndef SYNTH_KINTEX_ULTRASCALE
 	integer ip_i;
+`endif
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
 			state <= S_IDLE;
@@ -483,7 +491,12 @@ module atg_su_icache #(
 			st_mwait_tlo_r <= 1'b0;
 			st_mwait_thi_r <= 1'b0;
 			miss_pend_r <= 1'b0;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+			cam_tag_r1 <= {TAG_W{1'b0}};
+			cam_vld_r1 <= 1'b0;
+`else
 			pair_hit_r <= {N_PAIRS{1'b0}};
+`endif
 			last_line_r <= {LA_W{1'b0}};
 			cam_line_r1 <= {LA_W{1'b0}};
 			cam_line_r2 <= {LA_W{1'b0}};
@@ -512,6 +525,14 @@ module atg_su_icache #(
 			m_tag <= 8'd0;
 			rsp_err_r <= 1'b0;
 		end else begin
+`ifdef SYNTH_KINTEX_ULTRASCALE
+			cam_tag_r1   <= cam_tag_rd;
+			cam_vld_r1   <= cam_vld_rd;
+			cam_line_r1  <= line;
+			cam_v1_r     <= !inv_ctl && st_idle_m_r[0] && ic_req;
+			cam_hit_r    <= !inv_ctl && cam_tag_eq;
+			cam_hit_ll_r <= {3{!inv_ctl && cam_tag_eq}};
+`else
 			for (ip_i = 0; ip_i < N_PAIRS; ip_i = ip_i + 1) begin
 				if (ip_i * 2 + 1 < NLINES)
 					pair_hit_r[ip_i] <= line_hit[ip_i*2] || line_hit[ip_i*2 + 1];
@@ -522,6 +543,7 @@ module atg_su_icache #(
 			cam_v1_r <= !inv_ctl && st_idle_m_r[0] && ic_req;
 			cam_hit_r    <= !inv_ctl && (|pair_hit_r);
 			cam_hit_ll_r <= {3{!inv_ctl && (|pair_hit_r)}};
+`endif
 			cam_line_r2 <= cam_line_r1;
 			cam_v2_r    <= !inv_ctl && st_idle_m_r[0] && cam_v1_r;
 			cam_v2_ll_r <= {3{!inv_ctl && st_idle_m_r[0] && cam_v1_r}};
@@ -632,8 +654,13 @@ module atg_su_icache #(
 		end
 	end
 
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	wire unused_ok = &{1'b0, rsp_tag, ic_addr[2:0], fill, fill_pipe, rfill_pipe, rsel_pipe, m_idx_d_r, (TAG_W == 0), (N_LEQ == 0),
+		unused_ku_tag_w};
+`else
 	wire unused_ok = &{1'b0, rsp_tag, ic_addr[2:0], fill, fill_pipe, rfill_pipe, rsel_pipe, m_idx_d_r, (TAG_W == 0), (N_LEQ == 0),
 		1'b1, 1'b1, inv_g};
+`endif
 endmodule
 
 `default_nettype wire

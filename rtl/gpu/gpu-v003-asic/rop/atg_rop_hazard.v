@@ -54,7 +54,7 @@ module atg_rop_hazard #(
 	wire [1:0] rel_v_buf;
 	wire [3:0] rel_id_buf [0:1];
 	wire [TAG_W-1:0] alloc_tag_buf [0:1];
-	genvar gh, gb;
+	genvar gh;
 	generate
 	for (gh = 0; gh < 2; gh = gh + 1) begin : g_rel_buf
 		assign rel_v_buf[gh] = release_valid;
@@ -98,25 +98,46 @@ module atg_rop_hazard #(
 			assign grp_busy_n_s[gc][gl] = !(grp_p2_s[gc][2*gl+0] & grp_p2_s[gc][2*gl+1]);
 		end
 	end
+	localparam integer H_EQ3_N = (TAG_W + 2) / 3;
+	localparam integer H_EQ3_W = H_EQ3_N * 3;
 	for (i = 0; i < NUM_ENTRIES; i = i + 1) begin : g_cam
-		wire [32:0] tag_pad  = tag[i];
-		wire [32:0] atag_pad = alloc_tag;
-
 		assign i_val_vec[i] = busy_s[0][i];
 		assign empty[i]     = free_s[0][i];
 
-		wire [32:0] neq_bit = tag_pad ^ atag_pad;
-		wire [10:0] eq3;
-		for (gs = 0; gs < 11; gs = gs + 1) begin : g_eq3
-			assign eq3[gs] = !(neq_bit[3*gs] | neq_bit[3*gs+1] | neq_bit[3*gs+2]);
+		if (H_EQ3_N <= 15) begin : g_eq_tree
+			wire [H_EQ3_W-1:0] tag_pad;
+			wire [H_EQ3_W-1:0] atag_pad;
+			if (H_EQ3_W == TAG_W) begin : g_peq
+				assign tag_pad  = tag[i];
+				assign atag_pad = alloc_tag;
+			end else begin : g_pext
+				assign tag_pad  = {{(H_EQ3_W-TAG_W){1'b0}}, tag[i]};
+				assign atag_pad = {{(H_EQ3_W-TAG_W){1'b0}}, alloc_tag};
+			end
+			wire [H_EQ3_W-1:0] neq_bit = tag_pad ^ atag_pad;
+			wire [14:0] eq3;
+			for (gs = 0; gs < 15; gs = gs + 1) begin : g_eq3
+				if (gs < H_EQ3_N) begin : g_b
+					assign eq3[gs] = !(neq_bit[3*gs] | neq_bit[3*gs+1] | neq_bit[3*gs+2]);
+				end else begin : g_c
+					assign eq3[gs] = 1'b1;
+				end
+			end
+			wire [4:0] eq9_n;
+			assign eq9_n[0] = !(eq3[0]  & eq3[1]  & eq3[2]);
+			assign eq9_n[1] = !(eq3[3]  & eq3[4]  & eq3[5]);
+			assign eq9_n[2] = !(eq3[6]  & eq3[7]  & eq3[8]);
+			assign eq9_n[3] = !(eq3[9]  & eq3[10] & eq3[11]);
+			assign eq9_n[4] = !(eq3[12] & eq3[13] & eq3[14]);
+			wire eq_g0 = !(eq9_n[0] | eq9_n[1] | eq9_n[2]);
+			wire eq_g1 = !(eq9_n[3] | eq9_n[4] | !busy_s[0][i]);
+			assign hit_ent_n[i] = !(eq_g0 & eq_g1);
+			assign hit_ent[i]   = eq_g0 & eq_g1;
+		end else begin : g_eq_gen
+			wire eq_all = (tag[i] == alloc_tag);
+			assign hit_ent[i]   = busy_s[0][i] && eq_all;
+			assign hit_ent_n[i] = !hit_ent[i];
 		end
-		wire [3:0] eq9_n;
-		assign eq9_n[0] = !(eq3[0] & eq3[1] & eq3[2]);
-		assign eq9_n[1] = !(eq3[3] & eq3[4] & eq3[5]);
-		assign eq9_n[2] = !(eq3[6] & eq3[7] & eq3[8]);
-		assign eq9_n[3] = !(eq3[9] & eq3[10] & busy_s[0][i]);
-		assign hit_ent_n[i] = (eq9_n[0] | eq9_n[1]) | (eq9_n[2] | eq9_n[3]);
-		assign hit_ent[i]   = !(eq9_n[0] | eq9_n[1]) & !(eq9_n[2] | eq9_n[3]);
 	end
 	endgenerate
 
@@ -183,8 +204,8 @@ module atg_rop_hazard #(
 	end
 	wire no_hit = &hm4_n;
 
-	localparam S0_W = 11;
-	localparam S1_W = 11;
+	localparam S0_W = TAG_W / 3;
+	localparam S1_W = TAG_W / 3;
 	generate
 	for (i = 0; i < NUM_ENTRIES; i = i + 1) begin : g_ent
 		localparam G_IDX = i / 4;
@@ -250,6 +271,7 @@ module atg_rop_hazard_pipe #(
 ) (
 	input wire clk,
 	input wire rst_n,
+	input wire clear,
 
 	input wire pre_load,
 	input wire [42:0] pre_load_vec,
@@ -288,15 +310,49 @@ module atg_rop_hazard_pipe #(
 	localparam integer N_HREP = 12;
 	reg [NUM_ENTRIES-1:0] valid;
 	(* keep = "true", dont_touch = "true" *)
-	reg [NUM_ENTRIES-1:0] valid_s1, valid_s2, valid_s3;
+	reg [NUM_ENTRIES-1:0] valid_s1, valid_s2;
 	reg [TAG_W-1:0] tag [0:NUM_ENTRIES-1];
 
-	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] rst_n_rep;
+	/* 2-level registered clear fanout tree (clear FO = 8, L1 FO <= 12, L2 FO <= 12) */
+	(* keep = "true", dont_touch = "true" *) reg [7:0] r_clr_l1;
+	(* keep = "true", dont_touch = "true" *) reg r_clr_cam, r_clr_di_lo, r_clr_di_hi, r_clr_va;
+	(* keep = "true", dont_touch = "true" *) reg r_clr_voh_lo, r_clr_voh_hi, r_clr_aoh_lo, r_clr_aoh_hi, r_clr_roh_lo, r_clr_roh_hi;
+	(* keep = "true", dont_touch = "true" *) reg r_clr_var0, r_clr_var1;
+	(* keep = "true", dont_touch = "true" *) reg [N_HREP-1:0] r_clr_rep_v_lo, r_clr_rep_v_hi;
+	(* keep = "true", dont_touch = "true" *) reg [N_HREP-1:0] r_clr_rep_a_lo, r_clr_rep_a_hi;
+	(* keep = "true", dont_touch = "true" *) reg [N_HREP-1:0] r_clr_rep_r_lo, r_clr_rep_r_hi;
+	(* keep = "true", dont_touch = "true" *) reg [5:0] r_clr_val;
 	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
-			rst_n_rep <= 4'b0000;
-		else
-			rst_n_rep <= 4'b1111;
+		if (!rst_n) begin
+			r_clr_l1       <= 8'd0;
+			r_clr_cam      <= 1'b0;
+			r_clr_di_lo    <= 1'b0; r_clr_di_hi    <= 1'b0;
+			r_clr_va       <= 1'b0;
+			r_clr_voh_lo   <= 1'b0; r_clr_voh_hi   <= 1'b0;
+			r_clr_aoh_lo   <= 1'b0; r_clr_aoh_hi   <= 1'b0;
+			r_clr_roh_lo   <= 1'b0; r_clr_roh_hi   <= 1'b0;
+			r_clr_var0     <= 1'b0; r_clr_var1     <= 1'b0;
+			r_clr_rep_v_lo <= {N_HREP{1'b0}}; r_clr_rep_v_hi <= {N_HREP{1'b0}};
+			r_clr_rep_a_lo <= {N_HREP{1'b0}}; r_clr_rep_a_hi <= {N_HREP{1'b0}};
+			r_clr_rep_r_lo <= {N_HREP{1'b0}}; r_clr_rep_r_hi <= {N_HREP{1'b0}};
+			r_clr_val      <= 6'd0;
+		end else begin
+			r_clr_l1       <= {8{clear}};
+			r_clr_cam      <= r_clr_l1[0];
+			r_clr_di_lo    <= r_clr_l1[0]; r_clr_di_hi    <= r_clr_l1[0];
+			r_clr_va       <= r_clr_l1[0];
+			r_clr_voh_lo   <= r_clr_l1[0]; r_clr_voh_hi   <= r_clr_l1[0];
+			r_clr_aoh_lo   <= r_clr_l1[0]; r_clr_aoh_hi   <= r_clr_l1[0];
+			r_clr_roh_lo   <= r_clr_l1[0]; r_clr_roh_hi   <= r_clr_l1[0];
+			r_clr_var0     <= r_clr_l1[1]; r_clr_var1     <= r_clr_l1[1];
+			r_clr_val      <= {6{r_clr_l1[1]}};
+			r_clr_rep_v_lo <= {N_HREP{r_clr_l1[2]}};
+			r_clr_rep_v_hi <= {N_HREP{r_clr_l1[3]}};
+			r_clr_rep_a_lo <= {N_HREP{r_clr_l1[4]}};
+			r_clr_rep_a_hi <= {N_HREP{r_clr_l1[5]}};
+			r_clr_rep_r_lo <= {N_HREP{r_clr_l1[6]}};
+			r_clr_rep_r_hi <= {N_HREP{r_clr_l1[7]}};
+		end
 	end
 	reg r_vhit_a;
 	reg [3:0] r_vhit_aid;
@@ -342,7 +398,7 @@ module atg_rop_hazard_pipe #(
 	wire [TAG_W-1:0] alloc_tag_buf [0:1];
 	wire [TAG_W-1:0] pre_tag_buf [0:2];
 	wire [42:0] pre_load_buf = pre_load_vec;
-	genvar gh, gb;
+	genvar gh;
 	generate
 	for (gh = 0; gh < 2; gh = gh + 1) begin : g_atag_buf
 		assign alloc_tag_buf[gh] = alloc_tag;
@@ -352,7 +408,13 @@ module atg_rop_hazard_pipe #(
 	end
 	endgenerate
 
+	(* keep = "true" *) wire [TAG_W-1:0] di_tag_lo_n = ~di_pre_tag;
+	(* keep = "true" *) wire [TAG_W-1:0] di_tag_hi_n = ~di_pre_tag;
+
+	localparam integer EQ3_N = (TAG_W + 2) / 3;
+	localparam integer EQ3_W = EQ3_N * 3;
 	wire [NUM_ENTRIES-1:0] cur_hit_vec;
+	wire [NUM_ENTRIES-1:0] cur_hit_n_vec;
 	wire [NUM_ENTRIES-1:0] eq_cur;
 	wire [NUM_ENTRIES-1:0] empty;
 	wire [NUM_ENTRIES-1:0] i_val_vec;
@@ -365,68 +427,100 @@ module atg_rop_hazard_pipe #(
 		wire i_val = valid[i] && !r_rel_oh[i];
 		assign i_val_vec[i] = i_val;
 		assign empty[i] = !valid[i];
-		wire [32:0] tag_pad = tag[i];
-		wire [32:0] pre_tag_pad = pre_tag_buf[H_IDX];
-		/* Pure binary 2->4->8->16->32 equality tree for cur_hit_vec (<= 10 cmos3 at r_vhit_oh) */
-		wire [32:0] eq_diff = tag_pad ^ pre_tag_pad;
-		wire [15:0] eq2;
-		for (gs = 0; gs < 16; gs = gs + 1) begin : g_eq2
-			assign eq2[gs] = !(eq_diff[2*gs] | eq_diff[2*gs+1]);
-		end
-		wire [7:0] eq4_n;
-		for (gs = 0; gs < 8; gs = gs + 1) begin : g_eq4
-			assign eq4_n[gs] = !(eq2[2*gs] & eq2[2*gs+1]);
-		end
-		wire [3:0] eq8;
-		for (gs = 0; gs < 4; gs = gs + 1) begin : g_eq8
-			assign eq8[gs] = !(eq4_n[2*gs] | eq4_n[2*gs+1]);
-		end
-		wire [1:0] eq16_n = {!(eq8[3] & eq8[2]), !(eq8[1] & eq8[0])};
-		wire eq_lo_ok = !(eq16_n[1] | eq16_n[0]);
-		wire eq_hi_v = !(eq_diff[32] | !i_val);
-		assign cur_hit_vec[i] = eq_lo_ok & eq_hi_v;
-		assign eq_cur[i] = cur_hit_vec[i];
+		if (EQ3_N <= 15) begin : g_eq_tree
+			wire [EQ3_W-1:0] tag_pad, pre_tag_pad, di_pad_n;
+			if (EQ3_W == TAG_W) begin : g_peq
+				assign tag_pad     = tag[i];
+				assign pre_tag_pad = pre_tag_buf[H_IDX];
+				assign di_pad_n    = (H_IDX == 0) ? di_tag_lo_n : di_tag_hi_n;
+			end else begin : g_pext
+				assign tag_pad     = {{(EQ3_W-TAG_W){1'b0}}, tag[i]};
+				assign pre_tag_pad = {{(EQ3_W-TAG_W){1'b0}}, pre_tag_buf[H_IDX]};
+				assign di_pad_n    = {{(EQ3_W-TAG_W){1'b1}}, (H_IDX == 0) ? di_tag_lo_n : di_tag_hi_n};
+			end
+			/* Balanced 3-input NOR/NAND equality tree (covers TAG_W <= 45, cur_hit_n_vec depth <= 7 cmos3) */
+			wire [EQ3_W-1:0] eq_diff = tag_pad ^ pre_tag_pad;
+			wire [14:0] eq3;
+			for (gs = 0; gs < 15; gs = gs + 1) begin : g_eq3
+				if (gs < EQ3_N) begin : g_b
+					assign eq3[gs] = !(eq_diff[3*gs] | eq_diff[3*gs+1] | eq_diff[3*gs+2]);
+				end else begin : g_c
+					assign eq3[gs] = 1'b1;
+				end
+			end
+			wire [4:0] eq9_n;
+			assign eq9_n[0] = !(eq3[0]  & eq3[1]  & eq3[2]);
+			assign eq9_n[1] = !(eq3[3]  & eq3[4]  & eq3[5]);
+			assign eq9_n[2] = !(eq3[6]  & eq3[7]  & eq3[8]);
+			assign eq9_n[3] = !(eq3[9]  & eq3[10] & eq3[11]);
+			assign eq9_n[4] = !(eq3[12] & eq3[13] & eq3[14]);
+			wire eq_g0 = !(eq9_n[0] | eq9_n[1] | eq9_n[2]);
+			wire eq_g1 = !(eq9_n[3] | eq9_n[4] | !i_val);
+			assign cur_hit_n_vec[i] = !(eq_g0 & eq_g1);
+			assign cur_hit_vec[i]   = !cur_hit_n_vec[i];
+			assign eq_cur[i]        = cur_hit_vec[i];
 
-		wire [32:0] di_pad = di_pre_tag;
-		wire [32:0] deq_diff = tag_pad ^ di_pad;
-		wire [15:0] deq2;
-		for (gs = 0; gs < 16; gs = gs + 1) begin : g_deq2
-			assign deq2[gs] = !(deq_diff[2*gs] | deq_diff[2*gs+1]);
+			/* Active-low split di_pre_tag buffers (di_pre_tag FO = 2, di_tag_*_n FO <= 9) */
+			wire [EQ3_W-1:0] deq_eq = tag_pad ^ di_pad_n;
+			wire [14:0] deq3_n;
+			for (gs = 0; gs < 15; gs = gs + 1) begin : g_deq3
+				if (gs < EQ3_N) begin : g_b
+					assign deq3_n[gs] = !(deq_eq[3*gs] & deq_eq[3*gs+1] & deq_eq[3*gs+2]);
+				end else begin : g_c
+					assign deq3_n[gs] = 1'b0;
+				end
+			end
+			wire [4:0] deq9;
+			assign deq9[0] = !(deq3_n[0]  | deq3_n[1]  | deq3_n[2]);
+			assign deq9[1] = !(deq3_n[3]  | deq3_n[4]  | deq3_n[5]);
+			assign deq9[2] = !(deq3_n[6]  | deq3_n[7]  | deq3_n[8]);
+			assign deq9[3] = !(deq3_n[9]  | deq3_n[10] | deq3_n[11]);
+			assign deq9[4] = !(deq3_n[12] | deq3_n[13] | deq3_n[14]);
+			wire deq_g0_n = !(deq9[0] & deq9[1] & deq9[2]);
+			wire deq_g1_n = !(deq9[3] & deq9[4] & i_val);
+			assign di_hit_vec[i] = !(deq_g0_n | deq_g1_n);
+		end else begin : g_eq_gen
+			assign cur_hit_vec[i]   = i_val && (tag[i] == pre_tag_buf[H_IDX]);
+			assign cur_hit_n_vec[i] = !cur_hit_vec[i];
+			assign eq_cur[i]        = cur_hit_vec[i];
+			assign di_hit_vec[i]    = i_val && (tag[i] == ~((H_IDX == 0) ? di_tag_lo_n : di_tag_hi_n));
 		end
-		wire [7:0] deq4_n;
-		for (gs = 0; gs < 8; gs = gs + 1) begin : g_deq4
-			assign deq4_n[gs] = !(deq2[2*gs] & deq2[2*gs+1]);
-		end
-		wire [3:0] deq8 = {
-			!(deq4_n[7] | deq4_n[6]), !(deq4_n[5] | deq4_n[4]),
-			!(deq4_n[3] | deq4_n[2]), !(deq4_n[1] | deq4_n[0])
-		};
-		wire [1:0] deq16_n = {!(deq8[3] & deq8[2]), !(deq8[1] & deq8[0])};
-		wire deq_lo_ok = !(deq16_n[1] | deq16_n[0]);
-		wire deq_hi_v = !(deq_diff[32] | !i_val);
-		assign di_hit_vec[i] = deq_lo_ok & deq_hi_v;
 	end
 	endgenerate
 
-	wire [32:0] pre_pad_self = pre_tag_buf[2];
-	wire [32:0] alloc_pad_self = alloc_tag_self;
-	wire [32:0] eq_self_diff = pre_pad_self ^ alloc_pad_self;
-	wire [10:0] eqs3;
+	wire eq_alloc_n;
 	generate
-	for (gs = 0; gs < 11; gs = gs + 1) begin : g_self_eq3
-		assign eqs3[gs] = !(eq_self_diff[3*gs] | eq_self_diff[3*gs+1] | eq_self_diff[3*gs+2]);
+	if (EQ3_N <= 15) begin : g_self_tree
+		wire [EQ3_W-1:0] pre_pad_self, alloc_pad_self;
+		if (EQ3_W == TAG_W) begin : g_speq
+			assign pre_pad_self   = pre_tag_buf[2];
+			assign alloc_pad_self = alloc_tag_self;
+		end else begin : g_spext
+			assign pre_pad_self   = {{(EQ3_W-TAG_W){1'b0}}, pre_tag_buf[2]};
+			assign alloc_pad_self = {{(EQ3_W-TAG_W){1'b0}}, alloc_tag_self};
+		end
+		wire [EQ3_W-1:0] eq_self_diff = pre_pad_self ^ alloc_pad_self;
+		wire [14:0] eqs3;
+		for (gs = 0; gs < 15; gs = gs + 1) begin : g_self_eq3
+			if (gs < EQ3_N) begin : g_b
+				assign eqs3[gs] = !(eq_self_diff[3*gs] | eq_self_diff[3*gs+1] | eq_self_diff[3*gs+2]);
+			end else begin : g_c
+				assign eqs3[gs] = 1'b1;
+			end
+		end
+		wire [4:0] eqs9_n;
+		assign eqs9_n[0] = !(eqs3[0]  & eqs3[1]  & eqs3[2]);
+		assign eqs9_n[1] = !(eqs3[3]  & eqs3[4]  & eqs3[5]);
+		assign eqs9_n[2] = !(eqs3[6]  & eqs3[7]  & eqs3[8]);
+		assign eqs9_n[3] = !(eqs3[9]  & eqs3[10] & eqs3[11]);
+		assign eqs9_n[4] = !(eqs3[12] & eqs3[13] & eqs3[14]);
+		wire eqs_g0 = !(eqs9_n[0] | eqs9_n[1] | eqs9_n[2]);
+		wire eqs_g1 = !(eqs9_n[3] | eqs9_n[4]);
+		assign eq_alloc_n = !(eqs_g0 & eqs_g1);
+	end else begin : g_self_gen
+		assign eq_alloc_n = (pre_tag_buf[2] != alloc_tag_self);
 	end
 	endgenerate
-	wire [3:0] eqs9_n = {
-		!(eqs3[9] & eqs3[10]),
-		!(eqs3[6] & eqs3[7] & eqs3[8]),
-		!(eqs3[3] & eqs3[4] & eqs3[5]),
-		!(eqs3[0] & eqs3[1] & eqs3[2])
-	};
-	wire eqs18_0 = !(eqs9_n[0] | eqs9_n[1]);
-	wire eqs18_1 = !(eqs9_n[2] | eqs9_n[3]);
-	wire eq_alloc_n = !(eqs18_0 & eqs18_1);
-	wire eq_alloc = !eq_alloc_n;
 
 	/* 2-level priority & empty tree across 4 groups of 4 entries */
 	wire [3:0] grp_has;
@@ -489,6 +583,7 @@ module atg_rop_hazard_pipe #(
 	wire haz_v_clear = !r_vhit_a && ~(|r_vhit_oh);
 	wire haz_tag_hit = (r_vhit_a || (|r_vhit_oh)) && !eq_rel_any;
 	assign o_haz_clear = !cam_full && (haz_v_clear || eq_rel_any);
+	wire [N_HREP-1:0] haz_or_ok_rep;
 	genvar grc, grb;
 	generate
 	for (grc = 0; grc < N_HREP; grc = grc + 1) begin : g_hc_rep
@@ -522,6 +617,8 @@ module atg_rop_hazard_pipe #(
 		wire a10_p  = !(a10_n | r_vhit_a_n_rep[grc]);
 		wire c0_n   = !(hv_clear | m16_w);
 		wire c1_n   = !(a6_p | a10_p);
+		wire haz_or_ok = !(c0_n & c1_n);
+		assign haz_or_ok_rep[grc] = haz_or_ok;
 
 		assign o_cam_full_rep[grc] = r_cam_full_rep[grc];
 		assign o_hv_clear_rep[grc] = hv_clear;
@@ -531,7 +628,7 @@ module atg_rop_hazard_pipe #(
 		assign o_arel_or0_rep[grc] = !a6_n;
 		assign o_arel_or1_rep[grc] = !a10_n;
 		assign o_vhit_a_rep[grc]   = r_vhit_a_rep[grc];
-		assign o_haz_clear_rep[grc] = !(r_cam_full_rep[grc] | (c0_n & c1_n));
+		assign o_haz_clear_rep[grc] = !r_cam_full_rep[grc] & haz_or_ok;
 		wire unused_a16_w = a16_w;
 	end
 	endgenerate
@@ -555,17 +652,23 @@ module atg_rop_hazard_pipe #(
 		else                 alloc_id[1:0] = grp_id_flat[7:6];
 	end
 
-	wire [4:0] alloc_go_buf_asic;
-	assign alloc_go_buf_asic[0] = alloc_valid && o_haz_clear_rep[0];
-	assign alloc_go_buf_asic[1] = alloc_valid && o_haz_clear_rep[1];
-	assign alloc_go_buf_asic[2] = alloc_valid && o_haz_clear_rep[2];
-	assign alloc_go_buf_asic[3] = alloc_valid && o_haz_clear_rep[3];
-	assign alloc_go_buf_asic[4] = alloc_valid && o_haz_clear_rep[4];
-	wire alloc_go = alloc_go_buf_asic[4];
-	wire [1:0] alloc_go_buf = alloc_go_buf_asic[1:0];
+	/* Active-low 3-input NAND pre-enables keep tag[i].E depth <= 9 cmos3 and FO <= 8 */
+	wire [6:0] alloc_en_n_asic;
+	assign alloc_en_n_asic[0] = !(alloc_valid & !r_cam_full_rep[0] & haz_or_ok_rep[0]);
+	assign alloc_en_n_asic[1] = !(alloc_valid & !r_cam_full_rep[1] & haz_or_ok_rep[1]);
+	assign alloc_en_n_asic[2] = !(alloc_valid & !r_cam_full_rep[2] & haz_or_ok_rep[2]);
+	assign alloc_en_n_asic[3] = !(alloc_valid & !r_cam_full_rep[3] & haz_or_ok_rep[3]);
+	assign alloc_en_n_asic[4] = !(alloc_valid & !r_cam_full_rep[4] & haz_or_ok_rep[4]);
+	assign alloc_en_n_asic[5] = !(alloc_valid & !r_cam_full_rep[5] & haz_or_ok_rep[5]);
+	assign alloc_en_n_asic[6] = !(alloc_valid & !r_cam_full_rep[6] & haz_or_ok_rep[6]);
+	wire alloc_go = !alloc_en_n_asic[4];
+	wire unused_haz_or_hi = &{1'b0, haz_or_ok_rep[11:7]};
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
+			r_cam_full <= 1'b0;
+			r_cam_full_rep <= {N_HREP{1'b0}};
+		end else if (r_clr_cam) begin
 			r_cam_full <= 1'b0;
 			r_cam_full_rep <= {N_HREP{1'b0}};
 		end else begin
@@ -581,123 +684,188 @@ module atg_rop_hazard_pipe #(
 	end
 	endgenerate
 
-	(* keep = "true" *) wire alloc_hit_w = alloc_go && eq_alloc;
-	wire unused_rel_ports = &{1'b0, nrel_grp_hit, slot_nrel, eq_cur, release_valid, release_id, release_oh, next_release_valid, next_release_id, pre_load, alloc_go_buf, pre_load_buf[42:41]};
-	integer k_vh, k_rp;
+	(* keep = "true" *) wire alloc_hit_w = !(alloc_en_n_asic[4] | eq_alloc_n);
+	wire unused_rel_ports = &{1'b0, nrel_grp_hit, slot_nrel, eq_cur, release_valid, release_id, release_oh, next_release_valid, next_release_id, pre_load, pre_load_buf[42:41]};
+	integer k_vh;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
-			r_di_oh        <= {NUM_ENTRIES{1'b0}};
-			r_vhit_a       <= 1'b0;
-			r_vhit_aid     <= 4'd0;
-			r_vhit_oh      <= {NUM_ENTRIES{1'b0}};
-			r_vhit_a_oh    <= {NUM_ENTRIES{1'b0}};
-			r_rel_oh       <= {NUM_ENTRIES{1'b0}};
-			r_vhit_a_rep   <= {N_HREP{1'b0}};
-			r_vhit_a_n_rep <= {N_HREP{1'b1}};
-			for (k_rp = 0; k_rp < N_HREP; k_rp = k_rp + 1) begin
-				r_vhit_oh_rep[k_rp]   <= {NUM_ENTRIES{1'b0}};
-				r_vhit_a_oh_rep[k_rp] <= {NUM_ENTRIES{1'b0}};
-				r_rel_oh_rep[k_rp]    <= {NUM_ENTRIES{1'b0}};
-			end
+			r_di_oh[7:0] <= 8'd0;
+		end else if (r_clr_di_lo) begin
+			r_di_oh[7:0] <= 8'd0;
+		end else if (di_load_vec[0]) begin
+			r_di_oh[7:0] <= di_hit_vec[7:0];
 		end else begin
-			r_rel_oh <= next_release_oh;
-			for (k_rp = 0; k_rp < N_HREP; k_rp = k_rp + 1)
-				r_rel_oh_rep[k_rp] <= next_release_oh;
-			if (di_load_vec[0])
-				r_di_oh[7:0] <= di_hit_vec[7:0];
-			else
-				r_di_oh[7:0] <= r_di_oh[7:0] & ~r_rel_oh[7:0];
-			if (di_load_vec[1])
-				r_di_oh[15:8] <= di_hit_vec[15:8];
-			else
-				r_di_oh[15:8] <= r_di_oh[15:8] & ~r_rel_oh[15:8];
-			if (pre_load_buf[24]) begin
-				r_vhit_a     <= alloc_hit_w;
-				r_vhit_aid   <= alloc_id;
-			end else if (eq_rel_a) begin
-				r_vhit_a <= 1'b0;
-			end
-			if (pre_load_buf[27]) begin
-				r_vhit_a_rep[5:0]   <= {6{alloc_hit_w}};
-				r_vhit_a_n_rep[5:0] <= {6{!alloc_hit_w}};
-			end else if (eq_rel_a) begin
-				for (k_rp = 0; k_rp < 6; k_rp = k_rp + 1) begin
-					r_vhit_a_rep[k_rp]   <= 1'b0;
-					r_vhit_a_n_rep[k_rp] <= 1'b1;
-				end
-			end
-			if (pre_load_buf[28]) begin
-				r_vhit_a_rep[11:6]   <= {6{alloc_hit_w}};
-				r_vhit_a_n_rep[11:6] <= {6{!alloc_hit_w}};
-			end else if (eq_rel_a) begin
-				for (k_rp = 6; k_rp < N_HREP; k_rp = k_rp + 1) begin
-					r_vhit_a_rep[k_rp]   <= 1'b0;
-					r_vhit_a_n_rep[k_rp] <= 1'b1;
-				end
-			end
-			if (pre_load_buf[25])
-				r_vhit_oh[7:0] <= cur_hit_vec[7:0];
-			else begin
-				for (k_vh = 0; k_vh < 8; k_vh = k_vh + 1) begin
-					if (r_rel_oh[k_vh])
-						r_vhit_oh[k_vh] <= 1'b0;
-				end
-			end
-			if (pre_load_buf[26])
-				r_vhit_oh[15:8] <= cur_hit_vec[15:8];
-			else begin
-				for (k_vh = 8; k_vh < NUM_ENTRIES; k_vh = k_vh + 1) begin
-					if (r_rel_oh[k_vh])
-						r_vhit_oh[k_vh] <= 1'b0;
-				end
-			end
-			if (pre_load_buf[41])
-				r_vhit_a_oh[7:0] <= slot_sel_vec[7:0];
-			if (pre_load_buf[42])
-				r_vhit_a_oh[15:8] <= slot_sel_vec[15:8];
-			for (k_rp = 0; k_rp < N_HREP; k_rp = k_rp + 1) begin
-				if (pre_load_buf[k_rp])
-					r_vhit_oh_rep[k_rp][7:0] <= cur_hit_vec[7:0];
-				else begin
-					for (k_vh = 0; k_vh < 8; k_vh = k_vh + 1) begin
-						if (r_rel_oh[k_vh])
-							r_vhit_oh_rep[k_rp][k_vh] <= 1'b0;
-					end
-				end
-				if (pre_load_buf[29 + k_rp])
-					r_vhit_oh_rep[k_rp][15:8] <= cur_hit_vec[15:8];
-				else begin
-					for (k_vh = 8; k_vh < NUM_ENTRIES; k_vh = k_vh + 1) begin
-						if (r_rel_oh[k_vh])
-							r_vhit_oh_rep[k_rp][k_vh] <= 1'b0;
-					end
-				end
-				if (pre_load_buf[12 + k_rp])
-					r_vhit_a_oh_rep[k_rp] <= slot_sel_vec;
-			end
+			r_di_oh[7:0] <= r_di_oh[7:0] & ~r_rel_oh[7:0];
 		end
 	end
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			r_di_oh[15:8] <= 8'd0;
+		end else if (r_clr_di_hi) begin
+			r_di_oh[15:8] <= 8'd0;
+		end else if (di_load_vec[1]) begin
+			r_di_oh[15:8] <= di_hit_vec[15:8];
+		end else begin
+			r_di_oh[15:8] <= r_di_oh[15:8] & ~r_rel_oh[15:8];
+		end
+	end
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			r_vhit_a   <= 1'b0;
+			r_vhit_aid <= 4'd0;
+		end else if (r_clr_va) begin
+			r_vhit_a   <= 1'b0;
+			r_vhit_aid <= 4'd0;
+		end else if (pre_load_buf[24]) begin
+			r_vhit_a   <= alloc_hit_w;
+			r_vhit_aid <= alloc_id;
+		end else if (eq_rel_a) begin
+			r_vhit_a <= 1'b0;
+		end
+	end
+	wire [7:0]  voh_lo_nxt_n = ~((pre_load_buf[25] ? 8'd0 : (r_vhit_oh[7:0]  & ~r_rel_oh[7:0]))  | ~({8{!pre_load_buf[25]}} | cur_hit_n_vec[7:0]));
+	wire [15:8] voh_hi_nxt_n = ~((pre_load_buf[26] ? 8'd0 : (r_vhit_oh[15:8] & ~r_rel_oh[15:8])) | ~({8{!pre_load_buf[26]}} | cur_hit_n_vec[15:8]));
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
+			r_vhit_oh[7:0] <= 8'd0;
+		else
+			r_vhit_oh[7:0] <= ~({8{r_clr_voh_lo}} | voh_lo_nxt_n);
+	end
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
+			r_vhit_oh[15:8] <= 8'd0;
+		else
+			r_vhit_oh[15:8] <= ~({8{r_clr_voh_hi}} | voh_hi_nxt_n);
+	end
+	wire en_aoh_lo = r_clr_aoh_lo || pre_load_buf[41];
+	wire en_aoh_hi = r_clr_aoh_hi || pre_load_buf[42];
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
+			r_vhit_a_oh[7:0] <= 8'd0;
+		else if (en_aoh_lo)
+			r_vhit_a_oh[7:0] <= r_clr_aoh_lo ? 8'd0 : slot_sel_vec[7:0];
+	end
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
+			r_vhit_a_oh[15:8] <= 8'd0;
+		else if (en_aoh_hi)
+			r_vhit_a_oh[15:8] <= r_clr_aoh_hi ? 8'd0 : slot_sel_vec[15:8];
+	end
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
+			r_rel_oh[7:0] <= 8'd0;
+		else
+			r_rel_oh[7:0] <= r_clr_roh_lo ? 8'd0 : next_release_oh[7:0];
+	end
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
+			r_rel_oh[15:8] <= 8'd0;
+		else
+			r_rel_oh[15:8] <= r_clr_roh_hi ? 8'd0 : next_release_oh[15:8];
+	end
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			r_vhit_a_rep[5:0]   <= 6'd0;
+			r_vhit_a_n_rep[5:0] <= 6'h3F;
+		end else if (r_clr_var0) begin
+			r_vhit_a_rep[5:0]   <= 6'd0;
+			r_vhit_a_n_rep[5:0] <= 6'h3F;
+		end else if (pre_load_buf[27]) begin
+			r_vhit_a_rep[5:0]   <= {6{alloc_hit_w}};
+			r_vhit_a_n_rep[5:0] <= {6{!alloc_hit_w}};
+		end else if (eq_rel_a) begin
+			r_vhit_a_rep[5:0]   <= 6'd0;
+			r_vhit_a_n_rep[5:0] <= 6'h3F;
+		end
+	end
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			r_vhit_a_rep[11:6]   <= 6'd0;
+			r_vhit_a_n_rep[11:6] <= 6'h3F;
+		end else if (r_clr_var1) begin
+			r_vhit_a_rep[11:6]   <= 6'd0;
+			r_vhit_a_n_rep[11:6] <= 6'h3F;
+		end else if (pre_load_buf[28]) begin
+			r_vhit_a_rep[11:6]   <= {6{alloc_hit_w}};
+			r_vhit_a_n_rep[11:6] <= {6{!alloc_hit_w}};
+		end else if (eq_rel_a) begin
+			r_vhit_a_rep[11:6]   <= 6'd0;
+			r_vhit_a_n_rep[11:6] <= 6'h3F;
+		end
+	end
+	generate
+	for (i = 0; i < N_HREP; i = i + 1) begin : g_hrep_clr
+		integer k_v2;
+		always @(posedge clk or negedge rst_n) begin
+			if (!rst_n)
+				r_rel_oh_rep[i][7:0] <= 8'd0;
+			else
+				r_rel_oh_rep[i][7:0] <= r_clr_rep_r_lo[i] ? 8'd0 : next_release_oh[7:0];
+		end
+		always @(posedge clk or negedge rst_n) begin
+			if (!rst_n)
+				r_rel_oh_rep[i][15:8] <= 8'd0;
+			else
+				r_rel_oh_rep[i][15:8] <= r_clr_rep_r_hi[i] ? 8'd0 : next_release_oh[15:8];
+		end
+		wire en_va_rep_lo = r_clr_rep_a_lo[i] || pre_load_buf[12 + i];
+		wire en_va_rep_hi = r_clr_rep_a_hi[i] || pre_load_buf[12 + i];
+		always @(posedge clk or negedge rst_n) begin
+			if (!rst_n)
+				r_vhit_a_oh_rep[i][7:0] <= 8'd0;
+			else if (en_va_rep_lo)
+				r_vhit_a_oh_rep[i][7:0] <= r_clr_rep_a_lo[i] ? 8'd0 : slot_sel_vec[7:0];
+		end
+		always @(posedge clk or negedge rst_n) begin
+			if (!rst_n)
+				r_vhit_a_oh_rep[i][15:8] <= 8'd0;
+			else if (en_va_rep_hi)
+				r_vhit_a_oh_rep[i][15:8] <= r_clr_rep_a_hi[i] ? 8'd0 : slot_sel_vec[15:8];
+		end
+		wire [7:0]  rv_lo_nxt_n = ~((pre_load_buf[i]      ? 8'd0 : (r_vhit_oh_rep[i][7:0]  & ~r_rel_oh[7:0]))  | ~({8{!pre_load_buf[i]}}      | cur_hit_n_vec[7:0]));
+		wire [15:8] rv_hi_nxt_n = ~((pre_load_buf[29 + i] ? 8'd0 : (r_vhit_oh_rep[i][15:8] & ~r_rel_oh[15:8])) | ~({8{!pre_load_buf[29 + i]}} | cur_hit_n_vec[15:8]));
+		always @(posedge clk or negedge rst_n) begin
+			if (!rst_n)
+				r_vhit_oh_rep[i][7:0] <= 8'd0;
+			else
+				r_vhit_oh_rep[i][7:0] <= ~({8{r_clr_rep_v_lo[i]}} | rv_lo_nxt_n);
+		end
+		always @(posedge clk or negedge rst_n) begin
+			if (!rst_n)
+				r_vhit_oh_rep[i][15:8] <= 8'd0;
+			else
+				r_vhit_oh_rep[i][15:8] <= ~({8{r_clr_rep_v_hi[i]}} | rv_hi_nxt_n);
+		end
+	end
+	endgenerate
 
-	localparam S0_W = 11;
-	localparam S1_W = 11;
+	localparam S0_W = TAG_W / 3;
+	localparam S1_W = TAG_W / 3;
 	generate
 	for (i = 0; i < NUM_ENTRIES; i = i + 1) begin : g_ent
 		localparam G_IDX = i / 4;
 		localparam H_IDX = i / 8;
-		wire slot_sel_i = grp_sel[G_IDX] && loc_sel[i];
-		wire alloc_slot_i = alloc_go_buf_asic[H_IDX] && slot_sel_i;
+		wire slot_sel_i_n = !(grp_sel[G_IDX] && loc_sel[i]);
+		wire alloc_slot_i = !(alloc_en_n_asic[H_IDX] | slot_sel_i_n);
 		wire val_next_i = alloc_slot_i || i_val_vec[i];
 
 		always @(posedge clk or negedge rst_n) begin
-			if (!rst_n) begin
-				valid[i]    <= 1'b0;
+			if (!rst_n)
+				valid[i] <= 1'b0;
+			else
+				valid[i] <= r_clr_val[H_IDX] ? 1'b0 : val_next_i;
+		end
+		always @(posedge clk or negedge rst_n) begin
+			if (!rst_n)
 				valid_s1[i] <= 1'b0;
+			else
+				valid_s1[i] <= r_clr_val[2 + H_IDX] ? 1'b0 : val_next_i;
+		end
+		always @(posedge clk or negedge rst_n) begin
+			if (!rst_n)
 				valid_s2[i] <= 1'b0;
-			end else begin
-				valid[i]    <= val_next_i;
-				valid_s1[i] <= val_next_i;
-				valid_s2[i] <= val_next_i;
-			end
+			else
+				valid_s2[i] <= r_clr_val[4 + H_IDX] ? 1'b0 : val_next_i;
 		end
 
 		wire [3:0] em1_g = ~valid_s1[4*G_IDX +: 4];
@@ -712,12 +880,14 @@ module atg_rop_hazard_pipe #(
 		wire gsel2 = (G_IDX == 0) ? 1'b1 : (G_IDX == 1) ? g2_full0 : (G_IDX == 2) ? (g2_full0 & g2_full1) : (g2_full0 & g2_full1 & g2_full2);
 		wire lsel1 = (i % 4 == 0) ? em1_g[0] : (i % 4 == 1) ? (!em1_g[0] && em1_g[1]) : (i % 4 == 2) ? (!em1_g[0] && !em1_g[1] && em1_g[2]) : (!em1_g[0] && !em1_g[1] && !em1_g[2] && em1_g[3]);
 		wire lsel2 = (i % 4 == 0) ? em2_g[0] : (i % 4 == 1) ? (!em2_g[0] && em2_g[1]) : (i % 4 == 2) ? (!em2_g[0] && !em2_g[1] && em2_g[2]) : (!em2_g[0] && !em2_g[1] && !em2_g[2] && em2_g[3]);
+		wire alloc_slot_s1 = !((H_IDX == 0 ? alloc_en_n_asic[2] : alloc_en_n_asic[5]) | !(gsel1 & lsel1));
+		wire alloc_slot_s2 = !((H_IDX == 0 ? alloc_en_n_asic[3] : alloc_en_n_asic[6]) | !(gsel2 & lsel2));
 		always @(posedge clk) begin
 			if (alloc_slot_i)
 				tag[i][S0_W-1:0] <= alloc_tag_buf[H_IDX][S0_W-1:0];
-			if (alloc_go_buf_asic[2] && gsel1 && lsel1)
+			if (alloc_slot_s1)
 				tag[i][S0_W+S1_W-1:S0_W] <= alloc_tag_buf[H_IDX][S0_W+S1_W-1:S0_W];
-			if (alloc_go_buf_asic[3] && gsel2 && lsel2)
+			if (alloc_slot_s2)
 				tag[i][TAG_W-1:S0_W+S1_W] <= alloc_tag_buf[H_IDX][TAG_W-1:S0_W+S1_W];
 		end
 	end
