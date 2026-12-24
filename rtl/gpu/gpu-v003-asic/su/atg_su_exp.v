@@ -1466,13 +1466,13 @@ module atg_su_exp #(
 	assign exp_busy = ex_valid || mesh_busy;
 	wire [7:0] mesh_k_prim = r_x_b[7:0];
 	wire [7:0] mesh_k_vert = r_x_b[15:8];
-	wire [9:0] mesh_pb_10 = 10'd512;
-	wire [LDS_AW-1:0] mesh_k_pbase = mesh_pb_10[LDS_AW > 10 ? 9 : LDS_AW-1 : 0];
+	wire [31:0] mesh_pb_32 = 32'd512;
+	wire [LDS_AW-1:0] mesh_k_pbase = mesh_pb_32[LDS_AW-1:0];
 
 	wire mesh_done_unused;
 
-	wire [9:0] mesh_vb_10 = 10'd256;
-	wire [LDS_AW-1:0] mesh_k_vbase = mesh_vb_10[LDS_AW > 10 ? 9 : LDS_AW-1 : 0];
+	wire [31:0] mesh_vb_32 = 32'd256;
+	wire [LDS_AW-1:0] mesh_k_vbase = mesh_vb_32[LDS_AW-1:0];
 
 	generate
 	if (HAS_MESH != 0) begin : g_mesh
@@ -1513,7 +1513,7 @@ module atg_su_exp #(
 	wire unused_exp_asic = &{1'b0, en_post_exp7, en_post_exp20[15:12], dl0_zsm_0, dl0_zsm_1, dq_dl_zsm_0, dq_dl_zsm_1};
 	wire unused_ok = &{1'b0, x_last, x_sbe, x_pc, x_a, x_c, x_mask[NPHYS-1:0], x_info[31:18],
 		x_uop, fl_info[95:61], fl_data[7:0], tgt, xrow, lane0, zrow, drow_rw, fq, dqs, mesh_done_unused,
-		mesh_pb_10, mesh_vb_10, dwarp, dq, dcrow, dq_rep[7*3 +: 3],
+		mesh_pb_32, mesh_vb_32, dwarp, dq, dcrow, dq_rep[7*3 +: 3],
 		dwarp_rep[16*WARP_W +: WARP_W], dwarp_rep[18*WARP_W +: WARP_W],
 		dwarp_rep[21*WARP_W +: WARP_W], dwarp_rep[23*WARP_W +: WARP_W],
 		dwarp_rep[67*WARP_W +: WARP_W]};

@@ -252,7 +252,7 @@ module atg_su_lane #(
 	(* shreg_extract = "no", keep = "true", equivalent_register_removal = "no" *) reg [31:0] s_ex_b0, s_ex_b1;
 	(* shreg_extract = "no", keep = "true", equivalent_register_removal = "no" *) reg [GRP_W-1:0] e_cnt_b_lo, e_cnt_b_hi;
 
-	integer qm, qb;
+	integer qm, qbi;
 	always @(posedge clk or posedge rst_s1_p[37]) begin
 		if (rst_s1_p[37]) begin
 			r1_valid <= 1'b0; r2_valid <= 1'b0; r3_valid <= 1'b0; r4_valid <= 1'b0; r5_valid <= 1'b0;
@@ -288,11 +288,11 @@ module atg_su_lane #(
 			r3_valid_q <= {NPHYS{r2_valid}};
 			for (qm = 0; qm < NPHYS; qm = qm + 1) begin
 				r0_sub_b[qm*12 +: 12] <= {4{(qm < 2) ? sub_pipe_q0 : (qm < 4) ? sub_pipe_q1 : (qm < 6) ? sub_pipe_q2 : sub_pipe_q3}};
-				for (qb = 0; qb < 4; qb = qb + 1) begin
-					r1_xa[qm*32 + qb*8 +: 8] <= (r0_sub_b[(qm*4 + qb)*3 +: 3] == 3'd2) ? r0_xa[(qm ^ 1)*32 + qb*8 +: 8] :
-					                            (r0_sub_b[(qm*4 + qb)*3 +: 3] == 3'd3) ? r0_xa[(qm ^ 2)*32 + qb*8 +: 8] :
-					                            (r0_sub_b[(qm*4 + qb)*3 +: 3] == 3'd4) ? r0_xa[(qm ^ 3)*32 + qb*8 +: 8] :
-					                            r0_xa[(qm & ~3)*32 + qb*8 +: 8];
+				for (qbi = 0; qbi < 4; qbi = qbi + 1) begin
+					r1_xa[qm*32 + qbi*8 +: 8] <= (r0_sub_b[(qm*4 + qbi)*3 +: 3] == 3'd2) ? r0_xa[(qm ^ 1)*32 + qbi*8 +: 8] :
+					                             (r0_sub_b[(qm*4 + qbi)*3 +: 3] == 3'd3) ? r0_xa[(qm ^ 2)*32 + qbi*8 +: 8] :
+					                             (r0_sub_b[(qm*4 + qbi)*3 +: 3] == 3'd4) ? r0_xa[(qm ^ 3)*32 + qbi*8 +: 8] :
+					                             r0_xa[(qm & ~3)*32 + qbi*8 +: 8];
 				end
 				r4_use_qa[qm*2 +: 2] <= {2{r3_valid_q[qm] && ((r3_sub == 3'd0 && (qm & 2) == 0) || (r3_sub == 3'd1 && (qm & 1) == 0))}};
 				r4_use_qb[qm*2 +: 2] <= {2{r3_valid_q[qm] && ((r3_sub == 3'd0 && (qm & 2) != 0) || (r3_sub == 3'd1 && (qm & 1) != 0))}};
@@ -489,9 +489,11 @@ module atg_su_lane #(
 	wire ec_co_unused;
 	localparam integer EX_LO = (NPHYS >= 2) ? (NPHYS / 2) : 1;
 	localparam integer EX_HI = NPHYS - EX_LO;
-	assign ex_g[EX_LO-1:0] = s_ex[{e_cnt_b_lo, {$clog2(NPHYS){1'b0}}} +: EX_LO];
+	localparam integer EX_LO_W = $clog2(NPHYS);
+	localparam [EX_LO_W-1:0] EX_LO_OFF = EX_LO[EX_LO_W-1:0];
+	assign ex_g[EX_LO-1:0] = s_ex[{e_cnt_b_lo, {EX_LO_W{1'b0}}} +: EX_LO];
 	if (EX_HI > 0) begin : g_ex_hi
-		assign ex_g[NPHYS-1:EX_LO] = s_ex[{e_cnt_b_hi, {$clog2(NPHYS){1'b0}}} + EX_LO +: EX_HI];
+		assign ex_g[NPHYS-1:EX_LO] = s_ex[{e_cnt_b_hi, EX_LO_OFF} +: EX_HI];
 	end
 	if (NPHYS < 32) begin : g_ex_pad
 		assign ex_g[31:NPHYS] = {(32-NPHYS){1'b0}};

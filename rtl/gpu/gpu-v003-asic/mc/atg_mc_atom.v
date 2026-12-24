@@ -162,6 +162,8 @@ module atg_mc_atom #(
 	reg [11:0] st_calc2_g;
 	(* keep = "true", equivalent_register_removal = "no" *)
 	reg [N_BE_SL-1:0] st_wreq_g;
+	(* keep = "true", dont_touch = "true" *)
+	reg st_rreq_a, st_rreq_b;
 	(* keep = "true", equivalent_register_removal = "no" *)
 	reg st_wreq_fsm_r;
 	(* keep = "true", equivalent_register_removal = "no" *)
@@ -483,6 +485,8 @@ module atg_mc_atom #(
 	always @(posedge clk or negedge rst_fsm) begin
 		if (!rst_fsm) begin
 			st <= IDLE;
+			st_rreq_a <= 1'b0;
+			st_rreq_b <= 1'b0;
 			st_wreq_fsm_r <= 1'b0;
 			out_busy_r <= 1'b0;
 			out_req_valid_r <= 1'b0;
@@ -491,6 +495,8 @@ module atg_mc_atom #(
 		end else begin
 			if (take_commit) begin
 				st <= RREQ;
+				st_rreq_a <= 1'b1;
+				st_rreq_b <= 1'b1;
 				out_busy_r <= 1'b1;
 				out_req_valid_r <= 1'b1;
 				out_req_write_r <= 1'b0;
@@ -500,6 +506,8 @@ module atg_mc_atom #(
 			RREQ: begin
 				if (req_ready) begin
 					st <= RWAIT;
+					st_rreq_a <= 1'b0;
+					st_rreq_b <= 1'b0;
 					out_req_valid_r <= 1'b0;
 				end
 			end
@@ -601,12 +609,12 @@ module atg_mc_atom #(
 		if (!rst_rw) begin
 			st_rwait_g <= 15'd0;
 		end else begin
-			if (st == RREQ && req_ready)
+			if (st_rreq_a && req_ready)
 				st_rwait_g[7:0] <= 8'hFF;
 			else if (st_rwait_g[0] && rsp_valid && !rsp_write)
 				st_rwait_g[7:0] <= 8'd0;
 
-			if (st == RREQ)
+			if (st_rreq_b)
 				st_rwait_g[14:8] <= 7'h7F;
 			else if (st_calc_en_r[2] || st_idle_g[1])
 				st_rwait_g[14:8] <= 7'd0;

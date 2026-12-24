@@ -270,15 +270,16 @@ module atg_mc_prot #(
 		localparam integer S_IDLE      = 0,
 		                   S_LK1       = 1,
 		                   S_LK2       = 2,
-		                   S_DECIDE    = 3,
-		                   S_WALK_REQ  = 4,
-		                   S_WALK_WAIT = 5,
-		                   S_FILL_WAIT = 6,
-		                   S_GRANT_D   = 7,
-		                   S_GRANT_A   = 8,
-		                   S_BAD_D     = 9,
-		                   S_BAD_A     = 10;
-		localparam [10:0] PM_OH_IDLE   = 11'b000_0000_0001;
+		                   S_LK3       = 3,
+		                   S_DECIDE    = 4,
+		                   S_WALK_REQ  = 5,
+		                   S_WALK_WAIT = 6,
+		                   S_FILL_WAIT = 7,
+		                   S_GRANT_D   = 8,
+		                   S_GRANT_A   = 9,
+		                   S_BAD_D     = 10,
+		                   S_BAD_A     = 11;
+		localparam [11:0] PM_OH_IDLE   = 12'b0000_0000_0001;
 		localparam integer PM_WL_SL_W = 7;
 		localparam integer PM_N_WL_SL = (LA_W + PM_WL_SL_W - 1) / PM_WL_SL_W;
 		localparam integer PM_BE_SL_W = 8;
@@ -292,8 +293,9 @@ module atg_mc_prot #(
 		localparam integer PM_N_PASL  = (ADDR_W + PM_PA_SLW - 1) / PM_PA_SLW;
 		localparam integer PM_G_SLW   = 6;
 		localparam integer PM_N_GSL   = (GW + PM_G_SLW - 1) / PM_G_SLW;
-		localparam integer PM_G_LO    = GW / 2;
-		localparam integer PM_G_HI    = GW - PM_G_LO;
+		localparam integer PM_G_W0    = GW / 3;
+		localparam integer PM_G_W1    = (GW - PM_G_W0) / 2;
+		localparam integer PM_G_W2    = GW - PM_G_W0 - PM_G_W1;
 		localparam integer PM_WL_LO   = LA_W / 2;
 		localparam integer PM_WL_HI   = LA_W - PM_WL_LO;
 		localparam integer PM_TB_LO   = (ADDR_W + 1) / 2;
@@ -344,14 +346,14 @@ module atg_mc_prot #(
 
 		/* Registered flush fanout tree (FO <= 12 everywhere) */
 		(* keep = "true", dont_touch = "true" *) reg [3:0]  pm_fl_r0;
-		(* keep = "true", dont_touch = "true" *) reg [23:0] pm_fl_r;
+		(* keep = "true", dont_touch = "true" *) reg [31:0] pm_fl_r;
 		always @(posedge clk or negedge rst_n) begin
 			if (!rst_n) begin
 				pm_fl_r0 <= 4'd0;
-				pm_fl_r  <= 24'd0;
+				pm_fl_r  <= 32'd0;
 			end else begin
 				pm_fl_r0 <= {4{flush}};
-				pm_fl_r  <= {{6{pm_fl_r0[3]}}, {6{pm_fl_r0[2]}}, {6{pm_fl_r0[1]}}, {6{pm_fl_r0[0]}}};
+				pm_fl_r  <= {{8{pm_fl_r0[3]}}, {8{pm_fl_r0[2]}}, {8{pm_fl_r0[1]}}, {8{pm_fl_r0[0]}}};
 			end
 		end
 
@@ -396,46 +398,56 @@ module atg_mc_prot #(
 		reg a_r_in_local, a_r_in_tbl;
 		reg a_r_dir_ok_r, a_r_dir_bad_r, a_r_dir_bprot_r;
 		reg a_r_s1, a_r_s2, a_r_s3;
-		(* keep = "true", dont_touch = "true" *) reg a_r_v_cap, a_r_v_sl_c;
-		(* keep = "true", dont_touch = "true" *) reg [PM_N_LASL-1:0] a_r_v_sl;
-		reg [LA_W-1:0] a_r_line_s;
-		reg [PM_G_LO-1:0] a_r_g_lo_r;
-		reg               a_r_g_bo_r;
-		reg [PM_G_HI-1:0] a_r_g_hi_r;
+		(* keep = "true", dont_touch = "true" *) reg a_r_v_cap, a_r_v_sl_c, a_r_v_slt_c;
+		(* keep = "true", dont_touch = "true" *) reg [PM_N_LASL-1:0] a_r_v_sl, a_r_v_slt;
+		(* keep = "true", dont_touch = "true" *) reg [LA_W-1:0] a_r_line_s, a_r_line_st;
+		reg [PM_G_W0-1:0] a_r_g0_r;
+		reg               a_r_gb0_r;
+		reg [PM_G_W1-1:0] a_r_g1_r;
+		reg               a_r_gb1_r;
+		reg [PM_G_W2-1:0] a_r_g2_r;
 		reg [9:0] a_loc_lo_s1, a_loc_hi_s1, a_tbl_lo_s1, a_tbl_hi_s1;
-		wire [GW-1:0] a_r_g_raw = {a_r_g_hi_r, a_r_g_lo_r};
+		wire [GW-1:0] a_r_g_raw = {a_r_g2_r, a_r_g1_r, a_r_g0_r};
 
 		reg d_r_v, d_r_eval, d_r_inside, d_r_nc, d_r_wr, d_r_in_local;
 		reg d_r_dir_ok_r, d_r_dir_bad_r;
 		reg d_r_s1, d_r_s2, d_r_s3;
-		(* keep = "true", dont_touch = "true" *) reg d_r_v_cap, d_r_v_sl_c;
-		(* keep = "true", dont_touch = "true" *) reg [PM_N_LASL-1:0] d_r_v_sl;
+		(* keep = "true", dont_touch = "true" *) reg d_r_v_cap, d_r_v_sl_c, d_r_v_g_c, d_r_v_slc_c;
+		(* keep = "true", dont_touch = "true" *) reg [PM_N_LASL-1:0] d_r_v_sl, d_r_v_slc;
 		(* keep = "true", dont_touch = "true" *) reg [PM_N_GSL-1:0]  d_r_v_g;
-		reg [LA_W-1:0] d_r_line_s;
-		reg [PM_G_LO-1:0] d_r_g_lo_r;
-		reg               d_r_g_bo_r;
-		reg [PM_G_HI-1:0] d_r_g_hi_r;
+		(* keep = "true", dont_touch = "true" *) reg [LA_W-1:0] d_r_line_s, d_r_line_sc;
+		reg [PM_G_W0-1:0] d_r_g0_r;
+		reg               d_r_gb0_r;
+		reg [PM_G_W1-1:0] d_r_g1_r;
+		reg               d_r_gb1_r;
+		reg [PM_G_W2-1:0] d_r_g2_r;
 		reg [9:0] d_loc_lo_s1, d_loc_hi_s1;
-		wire [GW-1:0] d_r_g_raw = {d_r_g_hi_r, d_r_g_lo_r};
+		wire [GW-1:0] d_r_g_raw = {d_r_g2_r, d_r_g1_r, d_r_g0_r};
 
 		reg disp_r_v, disp_r_eval, disp_r_in_local, disp_r_need_chk_r;
 		reg disp_r_s1, disp_r_s2, disp_r_s3;
-		(* keep = "true", dont_touch = "true" *) reg disp_r_v_sl_c;
+		(* keep = "true", dont_touch = "true" *) reg disp_r_v_sl_c, disp_r_v_g_c;
 		(* keep = "true", dont_touch = "true" *) reg [PM_N_PASL-1:0] disp_r_v_sl;
 		(* keep = "true", dont_touch = "true" *) reg [PM_N_GSL-1:0]  disp_r_v_g;
 		reg [ADDR_W-1:0] disp_r_pa;
-		reg [PM_G_LO-1:0] disp_r_g_lo_r;
-		reg               disp_r_g_bo_r;
-		reg [PM_G_HI-1:0] disp_r_g_hi_r;
+		reg [PM_G_W0-1:0] disp_r_g0_r;
+		reg               disp_r_gb0_r;
+		reg [PM_G_W1-1:0] disp_r_g1_r;
+		reg               disp_r_gb1_r;
+		reg [PM_G_W2-1:0] disp_r_g2_r;
 		reg [9:0] disp_loc_lo_s1, disp_loc_hi_s1;
-		wire [GW-1:0] disp_r_g_raw = {disp_r_g_hi_r, disp_r_g_lo_r};
+		wire [GW-1:0] disp_r_g_raw = {disp_r_g2_r, disp_r_g1_r, disp_r_g0_r};
 		reg disp_rdy_r, disp_hit_r;
 
 		/* One-hot FSM & output control registers (replicated copies keep FO <= 12) */
-		(* keep = "true", dont_touch = "true" *) reg [10:0] pm_oh, pm_oh_a, pm_oh_b, pm_oh_c;
+		(* keep = "true", dont_touch = "true" *) reg [11:0] pm_oh, pm_oh_a, pm_oh_b, pm_oh_c;
 		(* keep = "true", dont_touch = "true" *) reg [PM_N_GSL-1:0] pm_st_idle_g;
 		(* keep = "true", dont_touch = "true" *) reg pm_src_a, pm_src_d, pm_src_disp;
 		(* keep = "true", dont_touch = "true" *) reg pm_src_d_b;
+		(* keep = "true", dont_touch = "true" *) reg pm_pl_hit_r, pm_pl_hit_a, pm_pl_hit_b, pm_pl_hit_c;
+		(* keep = "true", dont_touch = "true" *) reg pm_page_prot_r;
+		(* keep = "true", dont_touch = "true" *) reg pm_dec_a_viol_r, pm_dec_a_viol_a, pm_dec_a_viol_b, pm_dec_a_viol_c;
+		(* keep = "true", dont_touch = "true" *) reg pm_dec_d_viol_r, pm_dec_d_viol_a, pm_dec_d_viol_b, pm_dec_d_viol_c;
 		reg [GW-1:0] pm_g;
 		reg [TAGW-1:0] pm_wtag_r;
 		reg [PM_WL_LO-1:0] pm_wl_lo_r;
@@ -445,9 +457,10 @@ module atg_mc_prot #(
 		reg pm_g_write_r, pm_g_nc_r, pm_w_keep_r;
 		reg pm_bad_prot_r, pm_bad_mem_r, pm_bad_nofault_r;
 		reg pm_stale, pm_inv_pend, pm_p_inv_r;
+		(* keep = "true", dont_touch = "true" *) reg pm_inv_busy_r, pm_inv_busy_a, pm_inv_any_r, pm_inv_any_a, pm_inv_any_b, pm_inv_any_c;
 		reg [5:0] pm_inv_r, pm_chk_inv_r;
-		reg pm_w_hld_v, pm_w_hld_err;
-		(* keep = "true", dont_touch = "true" *) reg pm_w_hld_v_b;
+		reg pm_w_hld_v, pm_w_hld_err, pm_w_hld_rdy;
+		(* keep = "true", dont_touch = "true" *) reg pm_w_hld_v_a, pm_w_hld_v_b;
 		reg [1:0] pm_w_hld_st;
 		(* keep = "true", dont_touch = "true" *) reg [N_GRP-1:0] pm_a_cap_g, pm_d_cap_g, pm_wh_cap_g, pm_wh_m_g, pm_sel_d_g;
 		(* keep = "true", dont_touch = "true" *) reg [N_SL-1:0]  pm_a_cap_sl, pm_d_cap_sl, pm_wh_cap_sl, pm_wh_m_sl, pm_sel_d_sl;
@@ -465,50 +478,62 @@ module atg_mc_prot #(
 		reg  [HPW+LA_W-1:0] a_hl_q0, a_hl_q1, pm_a_hl_r;
 		reg  [HPW+LA_W-1:0] d_hl_q0, d_hl_q1, pm_d_hl_r;
 
-		/* 2-stage 18b+18b carry-split granule subtractors (Depth <= 9, zero enable FO) */
-		wire [PM_G_LO-1:0] pm_a_glo_w, pm_d_glo_w, pm_dc_glo_w;
-		wire               pm_a_gbo_w, pm_d_gbo_w, pm_dc_gbo_w;
-		wire [PM_G_HI-1:0] pm_a_ghi_w, pm_d_ghi_w, pm_dc_ghi_w;
-		wire               pm_a_gbo2,  pm_d_gbo2,  pm_dc_gbo2;
-		am_sub #(.W(PM_G_LO)) u_pm_a_glo  (.a(a_r_line_s[GS +: PM_G_LO]),     .b(PM_G0[PM_G_LO-1:0]),     .bi(1'b0),        .d(pm_a_glo_w),  .bo(pm_a_gbo_w));
-		am_sub #(.W(PM_G_HI)) u_pm_a_ghi  (.a(a_r_line_s[LA_W-1:GS+PM_G_LO]), .b(PM_G0[GW-1:PM_G_LO]),     .bi(a_r_g_bo_r),  .d(pm_a_ghi_w),  .bo(pm_a_gbo2));
-		am_sub #(.W(PM_G_LO)) u_pm_d_glo  (.a(d_r_line_s[GS +: PM_G_LO]),     .b(PM_G0[PM_G_LO-1:0]),     .bi(1'b0),        .d(pm_d_glo_w),  .bo(pm_d_gbo_w));
-		am_sub #(.W(PM_G_HI)) u_pm_d_ghi  (.a(d_r_line_s[LA_W-1:GS+PM_G_LO]), .b(PM_G0[GW-1:PM_G_LO]),     .bi(d_r_g_bo_r),  .d(pm_d_ghi_w),  .bo(pm_d_gbo2));
-		am_sub #(.W(PM_G_LO)) u_pm_dc_glo (.a(disp_r_pa[12 +: PM_G_LO]),      .b(PM_G0[PM_G_LO-1:0]),     .bi(1'b0),        .d(pm_dc_glo_w), .bo(pm_dc_gbo_w));
-		am_sub #(.W(PM_G_HI)) u_pm_dc_ghi (.a(disp_r_pa[ADDR_W-1:12+PM_G_LO]),.b(PM_G0[GW-1:PM_G_LO]),     .bi(disp_r_g_bo_r),.d(pm_dc_ghi_w), .bo(pm_dc_gbo2));
+		/* 3-stage 12b+12b+12b carry-split granule subtractors aligned with s1/s2/s3 (FO <= 7, Depth <= 8) */
+		wire [PM_G_W0-1:0] pm_a_g0_w,  pm_d_g0_w,  pm_dc_g0_w;
+		wire               pm_a_gb0_w, pm_d_gb0_w, pm_dc_gb0_w;
+		wire [PM_G_W1-1:0] pm_a_g1_w,  pm_d_g1_w,  pm_dc_g1_w;
+		wire               pm_a_gb1_w, pm_d_gb1_w, pm_dc_gb1_w;
+		wire [PM_G_W2-1:0] pm_a_g2_w,  pm_d_g2_w,  pm_dc_g2_w;
+		wire               pm_a_gb2_w, pm_d_gb2_w, pm_dc_gb2_w;
+		am_sub #(.W(PM_G_W0)) u_pm_a_g0  (.a(a_r_line_s[GS +: PM_G_W0]),             .b(PM_G0[PM_G_W0-1:0]),             .bi(1'b0),         .d(pm_a_g0_w),  .bo(pm_a_gb0_w));
+		am_sub #(.W(PM_G_W1)) u_pm_a_g1  (.a(a_r_line_s[GS+PM_G_W0 +: PM_G_W1]),     .b(PM_G0[PM_G_W0 +: PM_G_W1]),      .bi(a_r_gb0_r),    .d(pm_a_g1_w),  .bo(pm_a_gb1_w));
+		am_sub #(.W(PM_G_W2)) u_pm_a_g2  (.a(a_r_line_s[LA_W-1:GS+PM_G_W0+PM_G_W1]), .b(PM_G0[GW-1:PM_G_W0+PM_G_W1]),    .bi(a_r_gb1_r),    .d(pm_a_g2_w),  .bo(pm_a_gb2_w));
+		am_sub #(.W(PM_G_W0)) u_pm_d_g0  (.a(d_r_line_s[GS +: PM_G_W0]),             .b(PM_G0[PM_G_W0-1:0]),             .bi(1'b0),         .d(pm_d_g0_w),  .bo(pm_d_gb0_w));
+		am_sub #(.W(PM_G_W1)) u_pm_d_g1  (.a(d_r_line_s[GS+PM_G_W0 +: PM_G_W1]),     .b(PM_G0[PM_G_W0 +: PM_G_W1]),      .bi(d_r_gb0_r),    .d(pm_d_g1_w),  .bo(pm_d_gb1_w));
+		am_sub #(.W(PM_G_W2)) u_pm_d_g2  (.a(d_r_line_s[LA_W-1:GS+PM_G_W0+PM_G_W1]), .b(PM_G0[GW-1:PM_G_W0+PM_G_W1]),    .bi(d_r_gb1_r),    .d(pm_d_g2_w),  .bo(pm_d_gb2_w));
+		am_sub #(.W(PM_G_W0)) u_pm_dc_g0 (.a(disp_r_pa[12 +: PM_G_W0]),              .b(PM_G0[PM_G_W0-1:0]),             .bi(1'b0),         .d(pm_dc_g0_w), .bo(pm_dc_gb0_w));
+		am_sub #(.W(PM_G_W1)) u_pm_dc_g1 (.a(disp_r_pa[12+PM_G_W0 +: PM_G_W1]),      .b(PM_G0[PM_G_W0 +: PM_G_W1]),      .bi(disp_r_gb0_r), .d(pm_dc_g1_w), .bo(pm_dc_gb1_w));
+		am_sub #(.W(PM_G_W2)) u_pm_dc_g2 (.a(disp_r_pa[ADDR_W-1:12+PM_G_W0+PM_G_W1]),.b(PM_G0[GW-1:PM_G_W0+PM_G_W1]),    .bi(disp_r_gb1_r), .d(pm_dc_g2_w), .bo(pm_dc_gb2_w));
 
-		/* 2-stage 49-bit range comparisons (Depth <= 9 s1, <= 7 s2) */
-		wire [ADDR_W:0] pm_a_addr_r  = {1'b0, a_r_line_s, {LINE_SHIFT{1'b0}}};
-		wire [ADDR_W:0] pm_d_addr_r  = {1'b0, d_r_line_s, {LINE_SHIFT{1'b0}}};
+		/* 2-stage 49-bit range comparisons (replicated line copies keep FO <= 12) */
+		wire [ADDR_W:0] pm_a_addr_r  = {1'b0, a_r_line_s,  {LINE_SHIFT{1'b0}}};
+		wire [ADDR_W:0] pm_a_addr_t  = {1'b0, a_r_line_st, {LINE_SHIFT{1'b0}}};
+		wire [ADDR_W:0] pm_d_addr_r  = {1'b0, d_r_line_sc, {LINE_SHIFT{1'b0}}};
 		wire [ADDR_W:0] pm_dc_addr_r = {1'b0, disp_r_pa};
 
 		wire [9:0] a_loc_lo_s1_w    = cmp54_s1(pm_a_addr_r, {1'b0, LOCAL_BASE});
 		wire [9:0] a_loc_hi_s1_w    = cmp54_s1(pm_a_addr_r, PM_LOCAL_END);
-		wire [9:0] a_tbl_lo_s1_w    = cmp54_s1(pm_a_addr_r, {1'b0, tbase_r});
-		wire [9:0] a_tbl_hi_s1_w    = cmp54_s1(pm_a_addr_r, pm_tend_r);
+		wire [9:0] a_tbl_lo_s1_w    = cmp54_s1(pm_a_addr_t, {1'b0, tbase_r});
+		wire [9:0] a_tbl_hi_s1_w    = cmp54_s1(pm_a_addr_t, pm_tend_r);
 		wire [9:0] d_loc_lo_s1_w    = cmp54_s1(pm_d_addr_r, {1'b0, LOCAL_BASE});
 		wire [9:0] d_loc_hi_s1_w    = cmp54_s1(pm_d_addr_r, PM_LOCAL_END);
 		wire [9:0] disp_loc_lo_s1_w = cmp54_s1(pm_dc_addr_r, {1'b0, LOCAL_BASE});
 		wire [9:0] disp_loc_hi_s1_w = cmp54_s1(pm_dc_addr_r, PM_LOCAL_END);
 
 		always @(posedge clk) begin
-			a_r_g_lo_r     <= pm_a_glo_w;
-			a_r_g_bo_r     <= pm_a_gbo_w;
-			a_r_g_hi_r     <= pm_a_ghi_w;
+			a_r_g0_r       <= pm_a_g0_w;
+			a_r_gb0_r      <= pm_a_gb0_w;
+			a_r_g1_r       <= pm_a_g1_w;
+			a_r_gb1_r      <= pm_a_gb1_w;
+			a_r_g2_r       <= pm_a_g2_w;
 			a_loc_lo_s1    <= a_loc_lo_s1_w;
 			a_loc_hi_s1    <= a_loc_hi_s1_w;
 			a_tbl_lo_s1    <= a_tbl_lo_s1_w;
 			a_tbl_hi_s1    <= a_tbl_hi_s1_w;
 
-			d_r_g_lo_r     <= pm_d_glo_w;
-			d_r_g_bo_r     <= pm_d_gbo_w;
-			d_r_g_hi_r     <= pm_d_ghi_w;
+			d_r_g0_r       <= pm_d_g0_w;
+			d_r_gb0_r      <= pm_d_gb0_w;
+			d_r_g1_r       <= pm_d_g1_w;
+			d_r_gb1_r      <= pm_d_gb1_w;
+			d_r_g2_r       <= pm_d_g2_w;
 			d_loc_lo_s1    <= d_loc_lo_s1_w;
 			d_loc_hi_s1    <= d_loc_hi_s1_w;
 
-			disp_r_g_lo_r  <= pm_dc_glo_w;
-			disp_r_g_bo_r  <= pm_dc_gbo_w;
-			disp_r_g_hi_r  <= pm_dc_ghi_w;
+			disp_r_g0_r    <= pm_dc_g0_w;
+			disp_r_gb0_r   <= pm_dc_gb0_w;
+			disp_r_g1_r    <= pm_dc_g1_w;
+			disp_r_gb1_r   <= pm_dc_gb1_w;
+			disp_r_g2_r    <= pm_dc_g2_w;
 			disp_loc_lo_s1 <= disp_loc_lo_s1_w;
 			disp_loc_hi_s1 <= disp_loc_hi_s1_w;
 		end
@@ -559,6 +584,8 @@ module atg_mc_prot #(
 		end
 
 		/* 3-stage carry-split invalidation pre-stage (<= 18b/stage -> Depth <= 10, zero enable FO) */
+		localparam integer PM_G_LO = GW / 2;
+		localparam integer PM_G_HI = GW - PM_G_LO;
 		wire [PM_G_LO-1:0] pm_is0_lo_w;
 		wire               pm_is0_bo_w;
 		am_sub #(.W(PM_G_LO)) u_pm_inv_lo (
@@ -665,12 +692,16 @@ module atg_mc_prot #(
 				pm_inv_bn_r[g_pms*8 +: 8] <= bn_all_s ? 8'd0 : pm_inv_bn_raw[g_pms*8 +: 8];
 		end
 
-		wire pm_inv_busy  = inv_valid || (|pm_inv_r[4:0]);
-		wire pm_inv_any   = pm_inv_busy || pm_inv_r[5];
-		wire pm_w_v_eff   = pm_oh_c[S_WALK_WAIT] && !pm_inv_busy &&
-			((w_valid && !pm_w_hld_v) || (pm_w_hld_v && pm_w_hld_st == 2'd3));
-		wire pm_w_v_eff_a = pm_oh_a[S_WALK_WAIT] && !pm_inv_busy &&
-			((w_valid && !pm_w_hld_v) || (pm_w_hld_v && pm_w_hld_st == 2'd3));
+		wire pm_inv_busy   = inv_valid || pm_inv_busy_r;
+		wire pm_inv_busy_1 = inv_valid || pm_inv_busy_a;
+		wire pm_inv_any    = inv_valid || pm_inv_any_r;
+		wire pm_inv_any_1  = inv_valid || pm_inv_any_a;
+		wire pm_inv_any_2  = inv_valid || pm_inv_any_b;
+		wire pm_inv_any_3  = inv_valid || pm_inv_any_c;
+		wire pm_w_v_eff    = pm_oh_c[S_WALK_WAIT] && !pm_inv_busy &&
+			((w_valid && !pm_w_hld_v) || pm_w_hld_rdy);
+		wire pm_w_v_eff_a  = pm_oh_a[S_WALK_WAIT] && !pm_inv_busy_1 &&
+			((w_valid && !pm_w_hld_v_a) || pm_w_hld_rdy);
 		wire pm_w_err_eff = pm_w_hld_v ? pm_w_hld_err : w_error;
 
 		wire [LB-1:0] pm_w_rdata_eff;
@@ -712,15 +743,19 @@ module atg_mc_prot #(
 		wire pm_dec_a_viol = a_r_prot ? (a_r_wr_rmw && !pm_page_prot) : pm_page_prot;
 		wire pm_dec_d_viol = pm_page_prot && !dc_prot_allow;
 
-		/* Input buffer capture handshakes (split copies keep FO <= 13) */
-		wire pm_d_cap      = (HAS_DC != 0) && d_valid && !d_r_v      && (!pm_fl_r[2]  || ROOT_KEEP != 0);
-		wire pm_d_cap_c    = (HAS_DC != 0) && d_valid && !d_r_v_cap  && (!pm_fl_r[17] || ROOT_KEEP != 0);
-		wire pm_d_cap_sl_w = (HAS_DC != 0) && d_valid && !d_r_v_sl_c && (!pm_fl_r[18] || ROOT_KEEP != 0);
-		wire pm_a_cap      = a_valid && !a_r_v      && !pm_fl_r[2];
-		wire pm_a_cap_c    = a_valid && !a_r_v_cap  && !pm_fl_r[16];
-		wire pm_a_cap_sl_w = a_valid && !a_r_v_sl_c && !pm_fl_r[16];
+		/* Input buffer capture handshakes (split copies keep FO <= 11) */
+		wire pm_d_cap      = (HAS_DC != 0) && d_valid && !d_r_v       && (!pm_fl_r[2]  || ROOT_KEEP != 0);
+		wire pm_d_cap_c    = (HAS_DC != 0) && d_valid && !d_r_v_cap   && (!pm_fl_r[17] || ROOT_KEEP != 0);
+		wire pm_d_cap_sl_w = (HAS_DC != 0) && d_valid && !d_r_v_sl_c  && (!pm_fl_r[18] || ROOT_KEEP != 0);
+		wire pm_d_cap_g_w  = (HAS_DC != 0) && d_valid && !d_r_v_g_c   && (!pm_fl_r[28] || ROOT_KEEP != 0);
+		wire pm_d_cap_slc  = (HAS_DC != 0) && d_valid && !d_r_v_slc_c && (!pm_fl_r[26] || ROOT_KEEP != 0);
+		wire pm_a_cap      = a_valid && !a_r_v       && !pm_fl_r[2];
+		wire pm_a_cap_c    = a_valid && !a_r_v_cap   && !pm_fl_r[24];
+		wire pm_a_cap_sl_w = a_valid && !a_r_v_sl_c  && !pm_fl_r[16];
+		wire pm_a_cap_slt  = a_valid && !a_r_v_slt_c && !pm_fl_r[25];
 		wire pm_disp_cap   = disp_prot_chk_valid && !disp_r_v      && !disp_rdy_r && !pm_fl_r[2];
 		wire pm_disp_cap_s = disp_prot_chk_valid && !disp_r_v_sl_c && !disp_rdy_r && !pm_fl_r[19];
+		wire pm_disp_cap_g = disp_prot_chk_valid && !disp_r_v_g_c  && !disp_rdy_r && !pm_fl_r[30];
 
 		assign d_take = pm_d_cap;
 		assign a_take = pm_a_cap;
@@ -860,11 +895,15 @@ module atg_mc_prot #(
 		for (g_pms = 0; g_pms < PM_N_LASL; g_pms = g_pms + 1) begin : g_pm_line_sl
 			localparam integer B0 = g_pms * PM_LA_SLW;
 			localparam integer BW = (B0 + PM_LA_SLW <= LA_W) ? PM_LA_SLW : (LA_W - B0);
-			wire a_lcap = a_valid && !a_r_v_sl[g_pms] && !pm_fl_r[12];
-			wire d_lcap = (HAS_DC != 0) && d_valid && !d_r_v_sl[g_pms] && (!pm_fl_r[12] || ROOT_KEEP != 0);
+			wire a_lcap  = a_valid && !a_r_v_sl[g_pms]  && !pm_fl_r[12];
+			wire a_lcapt = a_valid && !a_r_v_slt[g_pms] && !pm_fl_r[27];
+			wire d_lcap  = (HAS_DC != 0) && d_valid && !d_r_v_sl[g_pms]  && (!pm_fl_r[12] || ROOT_KEEP != 0);
+			wire d_lcapc = (HAS_DC != 0) && d_valid && !d_r_v_slc[g_pms] && (!pm_fl_r[27] || ROOT_KEEP != 0);
 			always @(posedge clk) begin
-				if (a_lcap) a_r_line_s[B0 +: BW] <= a_line[B0 +: BW];
-				if (d_lcap) d_r_line_s[B0 +: BW] <= d_line[B0 +: BW];
+				if (a_lcap)  a_r_line_s[B0 +: BW]  <= a_line[B0 +: BW];
+				if (a_lcapt) a_r_line_st[B0 +: BW] <= a_line[B0 +: BW];
+				if (d_lcap)  d_r_line_s[B0 +: BW]  <= d_line[B0 +: BW];
+				if (d_lcapc) d_r_line_sc[B0 +: BW] <= d_line[B0 +: BW];
 			end
 		end
 		for (g_pms = 0; g_pms < PM_N_PASL; g_pms = g_pms + 1) begin : g_pm_pa_sl
@@ -956,25 +995,46 @@ module atg_mc_prot #(
 		always @(posedge clk or negedge rst_n) begin
 			if (!rst_n) begin
 				a_r_v_cap  <= 1'b0;
-				a_r_v_sl_c <= 1'b0;
-				a_r_v_sl   <= {PM_N_LASL{1'b0}};
 				pm_a_cap_g <= {N_GRP{1'b0}};
-			end else if (pm_fl_r[16]) begin
+			end else if (pm_fl_r[24]) begin
 				a_r_v_cap  <= 1'b0;
-				a_r_v_sl_c <= 1'b0;
-				a_r_v_sl   <= {PM_N_LASL{1'b0}};
 				pm_a_cap_g <= {N_GRP{1'b0}};
 			end else begin
 				pm_a_cap_g <= {N_GRP{pm_a_cap_c}};
-				if (pm_a_done_b) begin
-					a_r_v_cap  <= 1'b0;
-					a_r_v_sl_c <= 1'b0;
-					a_r_v_sl   <= {PM_N_LASL{1'b0}};
-				end else if (pm_a_cap_sl_w) begin
-					a_r_v_cap  <= 1'b1;
-					a_r_v_sl_c <= 1'b1;
-					a_r_v_sl   <= {PM_N_LASL{1'b1}};
-				end
+				if (pm_a_done_b)
+					a_r_v_cap <= 1'b0;
+				else if (pm_a_cap_c)
+					a_r_v_cap <= 1'b1;
+			end
+		end
+		always @(posedge clk or negedge rst_n) begin
+			if (!rst_n) begin
+				a_r_v_sl_c <= 1'b0;
+				a_r_v_sl   <= {PM_N_LASL{1'b0}};
+			end else if (pm_fl_r[16]) begin
+				a_r_v_sl_c <= 1'b0;
+				a_r_v_sl   <= {PM_N_LASL{1'b0}};
+			end else if (pm_a_done_b) begin
+				a_r_v_sl_c <= 1'b0;
+				a_r_v_sl   <= {PM_N_LASL{1'b0}};
+			end else if (pm_a_cap_sl_w) begin
+				a_r_v_sl_c <= 1'b1;
+				a_r_v_sl   <= {PM_N_LASL{1'b1}};
+			end
+		end
+		always @(posedge clk or negedge rst_n) begin
+			if (!rst_n) begin
+				a_r_v_slt_c <= 1'b0;
+				a_r_v_slt   <= {PM_N_LASL{1'b0}};
+			end else if (pm_fl_r[25]) begin
+				a_r_v_slt_c <= 1'b0;
+				a_r_v_slt   <= {PM_N_LASL{1'b0}};
+			end else if (pm_a_done_b) begin
+				a_r_v_slt_c <= 1'b0;
+				a_r_v_slt   <= {PM_N_LASL{1'b0}};
+			end else if (pm_a_cap_slt) begin
+				a_r_v_slt_c <= 1'b1;
+				a_r_v_slt   <= {PM_N_LASL{1'b1}};
 			end
 		end
 
@@ -1037,26 +1097,53 @@ module atg_mc_prot #(
 				d_r_v_cap  <= 1'b0;
 				d_r_v_sl_c <= 1'b0;
 				d_r_v_sl   <= {PM_N_LASL{1'b0}};
-				d_r_v_g    <= {PM_N_GSL{1'b0}};
 			end else if (pm_fl_r[18] && (ROOT_KEEP == 0)) begin
 				d_r_v_cap  <= 1'b0;
 				d_r_v_sl_c <= 1'b0;
 				d_r_v_sl   <= {PM_N_LASL{1'b0}};
-				d_r_v_g    <= {PM_N_GSL{1'b0}};
 			end else if (pm_d_done_b) begin
 				d_r_v_cap  <= 1'b0;
 				d_r_v_sl_c <= 1'b0;
 				d_r_v_sl   <= {PM_N_LASL{1'b0}};
-				d_r_v_g    <= {PM_N_GSL{1'b0}};
 			end else if (pm_d_cap_sl_w) begin
 				d_r_v_cap  <= 1'b1;
 				d_r_v_sl_c <= 1'b1;
 				d_r_v_sl   <= {PM_N_LASL{1'b1}};
-				d_r_v_g    <= {PM_N_GSL{1'b1}};
+			end
+		end
+		always @(posedge clk or negedge rst_n) begin
+			if (!rst_n) begin
+				d_r_v_g_c <= 1'b0;
+				d_r_v_g   <= {PM_N_GSL{1'b0}};
+			end else if (pm_fl_r[28] && (ROOT_KEEP == 0)) begin
+				d_r_v_g_c <= 1'b0;
+				d_r_v_g   <= {PM_N_GSL{1'b0}};
+			end else if (pm_d_done_b) begin
+				d_r_v_g_c <= 1'b0;
+				d_r_v_g   <= {PM_N_GSL{1'b0}};
+			end else if (pm_d_cap_g_w) begin
+				d_r_v_g_c <= 1'b1;
+				d_r_v_g   <= {PM_N_GSL{1'b1}};
 			end
 		end
 
-		/* Flat parallel one-hot next-state equations (Depth <= 11 cmos3, FO <= 12) */
+		always @(posedge clk or negedge rst_n) begin
+			if (!rst_n) begin
+				d_r_v_slc_c <= 1'b0;
+				d_r_v_slc   <= {PM_N_LASL{1'b0}};
+			end else if (pm_fl_r[26] && (ROOT_KEEP == 0)) begin
+				d_r_v_slc_c <= 1'b0;
+				d_r_v_slc   <= {PM_N_LASL{1'b0}};
+			end else if (pm_d_done_b) begin
+				d_r_v_slc_c <= 1'b0;
+				d_r_v_slc   <= {PM_N_LASL{1'b0}};
+			end else if (pm_d_cap_slc) begin
+				d_r_v_slc_c <= 1'b1;
+				d_r_v_slc   <= {PM_N_LASL{1'b1}};
+			end
+		end
+
+		/* Flat parallel one-hot next-state equations (Depth <= 10 cmos3, FO <= 12) */
 		wire pm_idle_d_en    = d_r_eval && (!pm_fl_r[8] || ROOT_KEEP != 0);
 		wire pm_idle_dc_en   = !d_r_v && disp_r_eval && !pm_fl_r[8];
 		wire pm_idle_a_en    = !d_r_v && !disp_r_v && a_r_eval && !pm_fl_r[8];
@@ -1078,21 +1165,22 @@ module atg_mc_prot #(
 		wire pm_out_gfire    = pm_out_rdy && pm_g_fire;
 		wire pm_out_bfire    = pm_out_rdy && pm_b_fire;
 
-		wire [10:0] pm_oh_next_raw;
+		wire [11:0] pm_oh_next_raw;
 		assign pm_oh_next_raw[S_IDLE] =
 			(pm_oh[S_IDLE] && !pm_idle_leave) ||
-			(pm_dec_ok && pm_pl_hit && pm_src_disp) ||
+			(pm_dec_ok && pm_pl_hit_r && pm_src_disp) ||
 			(pm_ww_go && pm_w_err_eff && pm_src_disp) ||
 			((pm_oh[S_GRANT_D] || pm_oh[S_GRANT_A]) && pm_out_gfire) ||
 			((pm_oh[S_BAD_D]   || pm_oh[S_BAD_A])   && pm_out_bfire);
 		assign pm_oh_next_raw[S_LK1] =
 			(pm_oh[S_IDLE] && (pm_idle_go_lk_d || pm_idle_go_lk_dc || pm_idle_go_lk_a)) ||
-			((pm_oh[S_LK1] || pm_oh[S_LK2] || pm_oh[S_DECIDE]) && pm_inv_or_fl) ||
+			((pm_oh[S_LK1] || pm_oh[S_LK2] || pm_oh[S_LK3] || pm_oh[S_DECIDE]) && pm_inv_or_fl) ||
 			pm_oh[S_FILL_WAIT];
 		assign pm_oh_next_raw[S_LK2]       = pm_oh[S_LK1] && !pm_inv_or_fl;
-		assign pm_oh_next_raw[S_DECIDE]    = pm_oh[S_LK2] && !pm_inv_or_fl;
+		assign pm_oh_next_raw[S_LK3]       = pm_oh[S_LK2] && !pm_inv_or_fl;
+		assign pm_oh_next_raw[S_DECIDE]    = pm_oh[S_LK3] && !pm_inv_or_fl;
 		assign pm_oh_next_raw[S_WALK_REQ]  =
-			(pm_dec_ok && !pm_pl_hit) ||
+			(pm_dec_ok && !pm_pl_hit_r) ||
 			(pm_oh[S_WALK_REQ] && !pm_out_gfire) ||
 			(pm_ww_go && !pm_w_err_eff && pm_w_stale);
 		assign pm_oh_next_raw[S_WALK_WAIT] =
@@ -1101,22 +1189,39 @@ module atg_mc_prot #(
 		assign pm_oh_next_raw[S_FILL_WAIT] = pm_ww_go && !pm_w_err_eff && !pm_w_stale;
 		assign pm_oh_next_raw[S_GRANT_D]   =
 			(pm_oh[S_IDLE] && pm_idle_go_gd) ||
-			(pm_dec_ok && pm_pl_hit && pm_src_d && !pm_dec_d_viol) ||
+			(pm_dec_ok && pm_pl_hit_r && pm_src_d && !pm_dec_d_viol_r) ||
 			(pm_oh[S_GRANT_D] && !pm_out_gfire);
 		assign pm_oh_next_raw[S_GRANT_A]   =
 			(pm_oh[S_IDLE] && pm_idle_go_ga) ||
-			(pm_dec_ok && pm_pl_hit && pm_src_a && !pm_dec_a_viol) ||
+			(pm_dec_ok && pm_pl_hit_r && pm_src_a && !pm_dec_a_viol_r) ||
 			(pm_oh[S_GRANT_A] && !pm_out_gfire);
 		assign pm_oh_next_raw[S_BAD_D]     =
 			(pm_oh[S_IDLE] && pm_idle_go_bd) ||
-			(pm_dec_ok && pm_pl_hit && pm_src_d && pm_dec_d_viol) ||
+			(pm_dec_ok && pm_pl_hit_r && pm_src_d && pm_dec_d_viol_r) ||
 			(pm_ww_go && pm_w_err_eff && pm_src_d) ||
 			(pm_oh[S_BAD_D] && !pm_out_bfire);
 		assign pm_oh_next_raw[S_BAD_A]     =
 			(pm_oh[S_IDLE] && pm_idle_go_ba) ||
-			(pm_dec_ok && pm_pl_hit && pm_src_a && pm_dec_a_viol) ||
+			(pm_dec_ok && pm_pl_hit_r && pm_src_a && pm_dec_a_viol_r) ||
 			(pm_ww_go && pm_w_err_eff && pm_src_a) ||
 			(pm_oh[S_BAD_A] && !pm_out_bfire);
+
+		/* Register PLB hit/bit/violation at S_LK3 -> cuts way_byte_r cone from 15 to <= 9 cmos3 */
+		always @(posedge clk) begin
+			pm_pl_hit_r     <= pm_pl_hit;
+			pm_pl_hit_a     <= pm_pl_hit;
+			pm_pl_hit_b     <= pm_pl_hit;
+			pm_pl_hit_c     <= pm_pl_hit;
+			pm_page_prot_r  <= pm_page_prot;
+			pm_dec_a_viol_r <= pm_dec_a_viol;
+			pm_dec_a_viol_a <= pm_dec_a_viol;
+			pm_dec_a_viol_b <= pm_dec_a_viol;
+			pm_dec_a_viol_c <= pm_dec_a_viol;
+			pm_dec_d_viol_r <= pm_dec_d_viol;
+			pm_dec_d_viol_a <= pm_dec_d_viol;
+			pm_dec_d_viol_b <= pm_dec_d_viol;
+			pm_dec_d_viol_c <= pm_dec_d_viol;
+		end
 
 		wire pm_abort   = pm_fl_r[7]  && !pm_keep_d;
 		wire pm_abort_a = pm_fl_r[20] && !pm_keep_d_a;
@@ -1153,7 +1258,7 @@ module atg_mc_prot #(
 						pm_src_a    <= pm_idle_go_lk_a;
 					end
 					if ((pm_oh[S_IDLE] && (pm_idle_go_gd || pm_idle_go_bd || pm_idle_go_ga || pm_idle_go_ba)) ||
-					    (pm_dec_ok && (!pm_pl_hit || !pm_src_disp)) ||
+					    (pm_dec_ok && (!pm_pl_hit_r || !pm_src_disp)) ||
 					    (pm_ww_go && (pm_w_err_eff || pm_w_stale))) begin
 						pm_out_rdy <= 1'b0;
 					end else if (pm_oh[S_WALK_REQ] || pm_oh[S_GRANT_D] || pm_oh[S_GRANT_A]) begin
@@ -1168,7 +1273,7 @@ module atg_mc_prot #(
 		end
 
 		/* Partition 1: grant/bad output control FFs (driven by pm_oh_a & pm_fl_r[9]) */
-		wire pm_a_dec_ok   = pm_oh_a[S_DECIDE] && !pm_inv_any && !pm_fl_r[14];
+		wire pm_a_dec_ok   = pm_oh_a[S_DECIDE] && !pm_inv_any_1 && !pm_fl_r[14];
 		wire pm_a_idle_d   = pm_oh_a[S_IDLE] && d_r_eval && (!pm_fl_r[14] || ROOT_KEEP != 0);
 		wire pm_a_idle_a   = pm_oh_a[S_IDLE] && !d_r_v && !disp_r_v && a_r_eval && !pm_fl_r[14];
 		wire pm_a_grant_go = (pm_oh_a[S_GRANT_D] || pm_oh_a[S_GRANT_A]);
@@ -1195,11 +1300,11 @@ module atg_mc_prot #(
 					pm_bad_prot_r    <= a_r_dir_bprot_r;
 					pm_bad_mem_r     <= 1'b0;
 					pm_bad_nofault_r <= 1'b0;
-				end else if (pm_a_dec_ok && pm_pl_hit && pm_src_d && pm_dec_d_viol) begin
+				end else if (pm_a_dec_ok && pm_pl_hit_a && pm_src_d && pm_dec_d_viol_a) begin
 					pm_bad_prot_r    <= 1'b0;
 					pm_bad_mem_r     <= 1'b0;
 					pm_bad_nofault_r <= 1'b1;
-				end else if (pm_a_dec_ok && pm_pl_hit && pm_src_a && pm_dec_a_viol) begin
+				end else if (pm_a_dec_ok && pm_pl_hit_a && pm_src_a && pm_dec_a_viol_a) begin
 					pm_bad_prot_r    <= 1'b1;
 					pm_bad_mem_r     <= 1'b0;
 					pm_bad_nofault_r <= 1'b0;
@@ -1243,27 +1348,27 @@ module atg_mc_prot #(
 		end
 
 		/* Partition 2: datapath mux selects (separate pm_oh_b/pm_oh_c equations -> FO <= 10) */
-		wire pm_b_dec_ok = pm_oh_b[S_DECIDE] && !pm_inv_any && !pm_fl_r[14];
-		wire pm_c_dec_ok = pm_oh_c[S_DECIDE] && !pm_inv_any && !pm_fl_r[15];
-		wire pm_set_w_a  = (pm_b_dec_ok && !pm_pl_hit) ||
+		wire pm_b_dec_ok = pm_oh_b[S_DECIDE] && !pm_inv_any_2 && !pm_fl_r[14];
+		wire pm_c_dec_ok = pm_oh_c[S_DECIDE] && !pm_inv_any_3 && !pm_fl_r[15];
+		wire pm_set_w_a  = (pm_b_dec_ok && !pm_pl_hit_b) ||
 		                   (pm_oh_b[S_WALK_WAIT] && pm_w_v_eff && !pm_w_err_eff && pm_w_stale);
 		wire pm_clr_w_a  = (pm_oh_b[S_WALK_REQ] && pm_out_rdy && pm_g_fire) ||
 		                   (pm_oh_b[S_IDLE] && ((d_r_eval && (!pm_fl_r[14] || ROOT_KEEP != 0) && d_r_dir_ok_r) ||
 		                                        (!d_r_v && !disp_r_v && a_r_eval && !pm_fl_r[14] && a_r_dir_ok_r))) ||
-		                   (pm_b_dec_ok && pm_pl_hit &&
-		                    ((pm_src_d_b && !pm_dec_d_viol) || (pm_src_a && !pm_dec_a_viol)));
-		wire pm_set_w_b  = (pm_c_dec_ok && !pm_pl_hit) ||
+		                   (pm_b_dec_ok && pm_pl_hit_b &&
+		                    ((pm_src_d_b && !pm_dec_d_viol_b) || (pm_src_a && !pm_dec_a_viol_b)));
+		wire pm_set_w_b  = (pm_c_dec_ok && !pm_pl_hit_c) ||
 		                   (pm_oh_c[S_WALK_WAIT] && pm_w_v_eff && !pm_w_err_eff && pm_w_stale);
 		wire pm_clr_w_b  = (pm_oh_c[S_WALK_REQ] && pm_out_rdy && pm_g_fire) ||
 		                   (pm_oh_c[S_IDLE] && ((d_r_eval && (!pm_fl_r[15] || ROOT_KEEP != 0) && d_r_dir_ok_r) ||
 		                                        (!d_r_v && !disp_r_v && a_r_eval && !pm_fl_r[15] && a_r_dir_ok_r))) ||
-		                   (pm_c_dec_ok && pm_pl_hit &&
-		                    ((pm_src_d_b && !pm_dec_d_viol) || (pm_src_a && !pm_dec_a_viol)));
+		                   (pm_c_dec_ok && pm_pl_hit_c &&
+		                    ((pm_src_d_b && !pm_dec_d_viol_c) || (pm_src_a && !pm_dec_a_viol_c)));
 		wire pm_set_d_sel = (pm_oh_b[S_IDLE] && d_r_eval && (!pm_fl_r[14] || ROOT_KEEP != 0) && (d_r_dir_ok_r || d_r_dir_bad_r)) ||
-		                    (pm_b_dec_ok && pm_pl_hit && pm_src_d_b) ||
+		                    (pm_b_dec_ok && pm_pl_hit_b && pm_src_d_b) ||
 		                    (pm_oh_b[S_WALK_WAIT] && pm_w_v_eff && pm_w_err_eff && pm_src_d_b);
 		wire pm_clr_d_sel = (pm_oh_b[S_IDLE] && !d_r_v && !disp_r_v && a_r_eval && !pm_fl_r[14] && (a_r_dir_ok_r || a_r_dir_bad_r)) ||
-		                    (pm_b_dec_ok && pm_pl_hit && pm_src_a) ||
+		                    (pm_b_dec_ok && pm_pl_hit_b && pm_src_a) ||
 		                    (pm_oh_b[S_WALK_WAIT] && pm_w_v_eff && pm_w_err_eff && pm_src_a);
 
 		always @(posedge clk or negedge rst_n) begin
@@ -1286,7 +1391,7 @@ module atg_mc_prot #(
 		always @(posedge clk or negedge rst_n) begin
 			if (!rst_n)
 				pm_sel_w_be <= {PM_N_BE_SL{1'b0}};
-			else if (pm_fl_r[10] && !pm_keep_d_b)
+			else if (pm_fl_r[31] && !pm_keep_d_c)
 				pm_sel_w_be <= {PM_N_BE_SL{1'b0}};
 			else if (pm_set_w_b)
 				pm_sel_w_be <= {PM_N_BE_SL{1'b1}};
@@ -1302,27 +1407,42 @@ module atg_mc_prot #(
 				pm_sel_d_g <= {N_GRP{1'b0}};
 		end
 
-		/* Partition 3: walk hold, inv trackers, and DISP state (FO <= 13 everywhere) */
-		wire pm_wh_set_c = pm_oh_c[S_WALK_WAIT] && pm_inv_busy && w_valid && !pm_w_hld_v;
-		wire pm_wh_set_b = pm_oh_b[S_WALK_WAIT] && pm_inv_busy && w_valid && !pm_w_hld_v_b;
+		/* Partition 3: walk hold, inv trackers, and DISP state (FO <= 12 everywhere) */
+		wire pm_wh_set_c = pm_oh_c[S_WALK_WAIT] && pm_inv_busy   && w_valid && !pm_w_hld_v;
+		wire pm_wh_set_a = pm_oh_a[S_WALK_WAIT] && pm_inv_busy_1 && w_valid && !pm_w_hld_v_a;
+		wire pm_wh_set_b = pm_oh_b[S_WALK_WAIT] && pm_inv_busy_1 && w_valid && !pm_w_hld_v_b;
 		wire pm_disp_fin_idle = pm_oh_c[S_IDLE] && !d_r_v && disp_r_eval && !pm_fl_r[15] && !disp_r_need_chk_r;
-		wire pm_disp_fin_dec  = pm_c_dec_ok && pm_pl_hit && pm_src_disp;
+		wire pm_disp_fin_dec  = pm_c_dec_ok && pm_pl_hit_c && pm_src_disp;
 		wire pm_disp_fin_err  = pm_oh_c[S_WALK_WAIT] && pm_w_v_eff && pm_w_err_eff && pm_src_disp;
 		wire pm_disp_fin_c    = pm_disp_fin_idle || pm_disp_fin_dec || pm_disp_fin_err;
 		wire pm_disp_fin_a    = (pm_oh_a[S_IDLE] && !d_r_v && disp_r_eval && !pm_fl_r[14] && !disp_r_need_chk_r) ||
-		                        (pm_a_dec_ok && pm_pl_hit && pm_src_disp) ||
+		                        (pm_a_dec_ok && pm_pl_hit_a && pm_src_disp) ||
 		                        (pm_oh_a[S_WALK_WAIT] && pm_w_v_eff_a && pm_w_err_eff && pm_src_disp);
+		wire pm_disp_fin_b    = (pm_oh_b[S_IDLE] && !d_r_v && disp_r_eval && !pm_fl_r[14] && !disp_r_need_chk_r) ||
+		                        (pm_b_dec_ok && pm_pl_hit_b && pm_src_disp) ||
+		                        (pm_oh_b[S_WALK_WAIT] && pm_w_v_eff_a && pm_w_err_eff && pm_src_disp);
+
+		wire pm_inv_busy_nxt = inv_valid || (|pm_inv_r[3:0]);
+		wire pm_inv_any_nxt  = inv_valid || (|pm_inv_r[4:0]);
 
 		always @(posedge clk or negedge rst_n) begin
 			if (!rst_n) begin
 				pm_stale          <= 1'b0;
 				pm_inv_pend       <= 1'b0;
 				pm_p_inv_r        <= 1'b0;
+				pm_inv_busy_r     <= 1'b0;
+				pm_inv_busy_a     <= 1'b0;
+				pm_inv_any_r      <= 1'b0;
+				pm_inv_any_a      <= 1'b0;
+				pm_inv_any_b      <= 1'b0;
+				pm_inv_any_c      <= 1'b0;
 				pm_inv_r          <= 6'd0;
 				pm_chk_inv_r      <= 6'd0;
 				pm_w_hld_v        <= 1'b0;
+				pm_w_hld_v_a      <= 1'b0;
 				pm_w_hld_v_b      <= 1'b0;
 				pm_w_hld_err      <= 1'b0;
+				pm_w_hld_rdy      <= 1'b0;
 				pm_w_hld_st       <= 2'd0;
 				disp_r_v          <= 1'b0;
 				disp_r_eval       <= 1'b0;
@@ -1334,10 +1454,16 @@ module atg_mc_prot #(
 				disp_rdy_r        <= 1'b0;
 				disp_hit_r        <= 1'b0;
 			end else begin
-				disp_rdy_r   <= 1'b0;
-				pm_p_inv_r   <= pm_fl_r[5] ? 1'b0 : pm_p_inv;
-				pm_inv_r     <= pm_fl_r[5] ? 6'd0 : {pm_inv_r[4:0], inv_valid};
-				pm_chk_inv_r <= pm_fl_r[5] ? 6'd0 : {pm_chk_inv_r[4:0], (pm_oh_c[S_WALK_WAIT] && inv_valid)};
+				disp_rdy_r    <= 1'b0;
+				pm_p_inv_r    <= pm_fl_r[5] ? 1'b0 : pm_p_inv;
+				pm_inv_busy_r <= pm_fl_r[5] ? 1'b0 : pm_inv_busy_nxt;
+				pm_inv_busy_a <= pm_fl_r[5] ? 1'b0 : pm_inv_busy_nxt;
+				pm_inv_any_r  <= pm_fl_r[5] ? 1'b0 : pm_inv_any_nxt;
+				pm_inv_any_a  <= pm_fl_r[5] ? 1'b0 : pm_inv_any_nxt;
+				pm_inv_any_b  <= pm_fl_r[5] ? 1'b0 : pm_inv_any_nxt;
+				pm_inv_any_c  <= pm_fl_r[5] ? 1'b0 : pm_inv_any_nxt;
+				pm_inv_r      <= pm_fl_r[5] ? 6'd0 : {pm_inv_r[4:0], inv_valid};
+				pm_chk_inv_r  <= pm_fl_r[5] ? 6'd0 : {pm_chk_inv_r[4:0], (pm_oh_c[S_WALK_WAIT] && inv_valid)};
 
 				/* DISP flip-check capture & 3-cycle eval */
 				if (pm_fl_r[6]) begin
@@ -1367,21 +1493,28 @@ module atg_mc_prot #(
 					pm_stale     <= 1'b0;
 					pm_inv_pend  <= 1'b0;
 					pm_w_hld_v   <= 1'b0;
+					pm_w_hld_v_a <= 1'b0;
 					pm_w_hld_v_b <= 1'b0;
+					pm_w_hld_rdy <= 1'b0;
 					pm_w_hld_st  <= 2'd0;
 				end else begin
 					if (pm_wh_set_c) begin
 						pm_w_hld_v   <= 1'b1;
+						pm_w_hld_v_a <= 1'b1;
 						pm_w_hld_v_b <= 1'b1;
 						pm_w_hld_err <= w_error;
+						pm_w_hld_rdy <= 1'b0;
 						pm_w_hld_st  <= 2'd1;
 					end else if (pm_w_hld_v && pm_w_hld_st == 2'd1) begin
 						pm_w_hld_st  <= 2'd2;
 					end else if (pm_w_hld_v && pm_w_hld_st == 2'd2) begin
+						pm_w_hld_rdy <= 1'b1;
 						pm_w_hld_st  <= 2'd3;
 					end else if (pm_w_v_eff && pm_w_hld_v) begin
 						pm_w_hld_v   <= 1'b0;
+						pm_w_hld_v_a <= 1'b0;
 						pm_w_hld_v_b <= 1'b0;
+						pm_w_hld_rdy <= 1'b0;
 						pm_w_hld_st  <= 2'd0;
 					end
 
@@ -1401,7 +1534,7 @@ module atg_mc_prot #(
 
 					if (pm_disp_fin_c) begin
 						disp_rdy_r  <= 1'b1;
-						disp_hit_r  <= pm_disp_fin_idle ? 1'b0 : (pm_disp_fin_dec ? pm_page_prot : 1'b1);
+						disp_hit_r  <= pm_disp_fin_idle ? 1'b0 : (pm_disp_fin_dec ? pm_page_prot_r : 1'b1);
 						disp_r_v    <= 1'b0;
 						disp_r_eval <= 1'b0;
 						disp_r_s1   <= 1'b0;
@@ -1413,39 +1546,52 @@ module atg_mc_prot #(
 		end
 
 		always @(posedge clk or negedge rst_n) begin
-			if (!rst_n) begin
+			if (!rst_n)
 				pm_wh_cap_g <= {N_GRP{1'b0}};
-				pm_wh_m_g   <= {N_GRP{1'b0}};
-			end else if (pm_fl_r[11] && !pm_keep_d_b) begin
+			else if (pm_fl_r[11] && !pm_keep_d_b)
 				pm_wh_cap_g <= {N_GRP{1'b0}};
-				pm_wh_m_g   <= {N_GRP{1'b0}};
-			end else begin
+			else
 				pm_wh_cap_g <= {N_GRP{pm_wh_set_b}};
-				if (pm_wh_set_b)
-					pm_wh_m_g <= {N_GRP{1'b1}};
-				else if (pm_w_v_eff && pm_w_hld_v_b)
-					pm_wh_m_g <= {N_GRP{1'b0}};
-			end
+		end
+		always @(posedge clk or negedge rst_n) begin
+			if (!rst_n)
+				pm_wh_m_g <= {N_GRP{1'b0}};
+			else if (pm_fl_r[31] && !pm_keep_d_a)
+				pm_wh_m_g <= {N_GRP{1'b0}};
+			else if (pm_wh_set_a)
+				pm_wh_m_g <= {N_GRP{1'b1}};
+			else if (pm_w_v_eff_a && pm_w_hld_v_a)
+				pm_wh_m_g <= {N_GRP{1'b0}};
 		end
 
 		always @(posedge clk or negedge rst_n) begin
 			if (!rst_n) begin
 				disp_r_v_sl_c <= 1'b0;
 				disp_r_v_sl   <= {PM_N_PASL{1'b0}};
-				disp_r_v_g    <= {PM_N_GSL{1'b0}};
 			end else if (pm_fl_r[19] || (pm_disp_fin_a && !(pm_fl_r[11] && !pm_keep_d_a))) begin
 				disp_r_v_sl_c <= 1'b0;
 				disp_r_v_sl   <= {PM_N_PASL{1'b0}};
-				disp_r_v_g    <= {PM_N_GSL{1'b0}};
 			end else if (pm_disp_cap_s) begin
 				disp_r_v_sl_c <= 1'b1;
 				disp_r_v_sl   <= {PM_N_PASL{1'b1}};
-				disp_r_v_g    <= {PM_N_GSL{1'b1}};
+			end
+		end
+		always @(posedge clk or negedge rst_n) begin
+			if (!rst_n) begin
+				disp_r_v_g_c <= 1'b0;
+				disp_r_v_g   <= {PM_N_GSL{1'b0}};
+			end else if (pm_fl_r[30] || (pm_disp_fin_b && !(pm_fl_r[11] && !pm_keep_d_b))) begin
+				disp_r_v_g_c <= 1'b0;
+				disp_r_v_g   <= {PM_N_GSL{1'b0}};
+			end else if (pm_disp_cap_g) begin
+				disp_r_v_g_c <= 1'b1;
+				disp_r_v_g   <= {PM_N_GSL{1'b1}};
 			end
 		end
 
 		wire unused_pm = &{1'b0, pm_tend_hi_co, pm_wl_hi_co, pm_pl_data_unused,
-			pm_a_gbo2, pm_d_gbo2, pm_dc_gbo2, pm_inv_lo3_bo, pm_inv_add7_co, pm_is2_sco_w,
+			pm_a_gb2_w, pm_d_gb2_w, pm_dc_gb2_w, pm_fl_r[29],
+			pm_inv_lo3_bo, pm_inv_add7_co, pm_is2_sco_w,
 			pm_is1_lo_r[2:0], pm_is1_slo_r[2:0],
 			gw_valid, gw_idx, gw_data, a_head, d_head, a_inside, d_on, d_inside,
 			aperture_base, aperture_limit, disp_r_pa[11:0],

@@ -374,7 +374,7 @@ module atg_vf_asm (
 	wire s_go = st_is_send_r[0] && vfree && carry_z_r[0] && in_v_r[0];
 	wire s_rst = s_go && in_rst_r[0];
 	wire s_put = s_go && !in_rst_r[0] && !inst_chg && !early;
-	wire s_put_ctrl_0 = st_is_send_r[8]  && (!vb_valid_r[4] || vb_ready) && carry_z_r[8]  && in_v_r[10] && !in_rst_r[8]  && !(in_inst_ne_r[8]  && (cnt_3 != 2'd0)) && !(lane_early_b[8]  && (cnt_3 == 2'd0));
+	wire s_put_ctrl_0 = st_is_send_r[8]  && (!vb_valid_r[4] || vb_ready) && carry_z_r[8]  && in_v_r[10] && !in_rst_r[8]  && !(in_inst_ne_r[8]  && (cnt_5 != 2'd0)) && !(lane_early_b[8]  && (cnt_5 == 2'd0));
 	wire s_put_ctrl_1 = st_is_send_r[9]  && (!vb_valid_r[5] || vb_ready) && carry_z_r[9]  && in_v_r[11] && !in_rst_r[9]  && !(in_inst_ne_r[9]  && (cnt_3 != 2'd0)) && !(lane_early_b[9]  && (cnt_3 == 2'd0));
 	wire s_put_ctrl_2 = st_is_send_r[10] && (!vb_valid_r[6] || vb_ready) && carry_z_r[10] && in_v_r[12] && !in_rst_r[10] && !(in_inst_ne_r[10] && (cnt_1 != 2'd0)) && !(lane_early_b[10] && (cnt_1 == 2'd0));
 	wire s_put_ctrl_3 = st_is_send_r[11] && (!vb_valid_r[7] || vb_ready) && carry_z_r[11] && in_v_r[13] && !in_rst_r[11] && !(in_inst_ne_r[11] && (cnt_1 != 2'd0)) && !(lane_early_b[11] && (cnt_1 == 2'd0));
@@ -388,7 +388,7 @@ module atg_vf_asm (
 	wire cnt_clr_w = seg_end ||
 		(st_is_next_r[1] && in_v_r[1] && (in_rst_r[1] || (in_inst_ne_r[1] && cnt_2 != 2'd0))) ||
 		(st_is_prims_r[0] && f_n_is0_r[5] && fin_r[0] && (!h_v || h_take));
-	wire cnt_clr_0 = (st_is_send_r[8] && (!vb_valid_r[4] || vb_ready) && carry_z_r[8] && in_v_r[10] && (in_rst_r[8] || (in_inst_ne_r[8] && (cnt_3 != 2'd0)))) ||
+	wire cnt_clr_0 = (st_is_send_r[8] && (!vb_valid_r[4] || vb_ready) && carry_z_r[8] && in_v_r[10] && (in_rst_r[8] || (in_inst_ne_r[8] && (cnt_5 != 2'd0)))) ||
 		(st_is_next_r[1] && in_v_r[1] && (in_rst_r[1] || (in_inst_ne_r[1] && cnt_2 != 2'd0))) ||
 		(st_is_prims_r[7] && f_n_is0_r[5] && fin_r[4] && (!h_v_r[14] || h_take_1));
 	wire cnt_clr_1 = (st_is_send_r[9] && (!vb_valid_r[5] || vb_ready) && carry_z_r[9] && in_v_r[11] && (in_rst_r[9] || (in_inst_ne_r[9] && (cnt_3 != 2'd0)))) ||
@@ -558,8 +558,8 @@ module atg_vf_asm (
 			localparam integer R4 = gb & 3;
 			localparam integer R8 = gb & 7;
 			wire vf_p = !vb_valid_r[R4] || vb_ready;
-			wire ic_p = in_inst_ne_r[R4] && (cnt_6 != 2'd0);
-			wire ea_p = lane_early_b[R4] && (cnt_6 == 2'd0);
+			wire ic_p = in_inst_ne_r[R4] && ((gb < 5 ? cnt_6 : cnt_7) != 2'd0);
+			wire ea_p = lane_early_b[R4] && ((gb < 5 ? cnt_6 : cnt_7) == 2'd0);
 			wire sp_p = st_is_send_r[R8] && vf_p && carry_z_r[R8] && in_v_r[R8] && !in_rst_r[R4] && !ic_p && !ea_p;
 			assign ce_pl_b[gb] = sp_p && g_emit_b[R4];
 		end

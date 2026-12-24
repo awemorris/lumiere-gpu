@@ -354,11 +354,10 @@ module atg_ex_rt_skid #(
 		/* verilator lint_on MULTIDRIVEN */
 		(* shreg_extract = "no" *) reg [WIDTH-1:0] out_d_r, skid_d_r;
 
-		(* keep = "true" *) wire [N_TOP-1:0]  t_skid_rdy, t_pass_ok, t_in_rdy;
-		(* keep = "true" *) wire [N_QUAD-1:0] q_skid_rdy, q_pass_ok, q_in_rdy;
-		(* keep = "true" *) wire [N_GRP-1:0]  g_skid_rdy, g_pass_ok, g_in_rdy;
-		wire [N_GRP-1:0]  g_set_skid, g_clr_skid;
-		(* keep = "true" *) wire [SKID_SL-1:0] load_out_v, load_skid_v;
+		wire [N_TOP-1:0]  t_skid_rdy, t_pass_ok, t_in_rdy;
+		wire [N_QUAD-1:0] q_skid_rdy, q_pass_ok, q_in_rdy;
+		wire [N_GRP-1:0]  g_skid_rdy, g_pass_ok, g_in_rdy, g_set_skid, g_clr_skid;
+		wire [SKID_SL-1:0] load_out_v, load_skid_v;
 
 		genvar gt, gq, gg, gs;
 		for (gt = 0; gt < N_TOP; gt = gt + 1) begin : g_top

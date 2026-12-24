@@ -214,7 +214,7 @@ module atg_su_div #(
 		nb_lo_r
 	};
 	wire [5:0] step_next;
-	wire d0_hi0_bo_unused, d0_hi1_bo_unused, nb_hi0_bo_unused, nb_hi1_bo_unused, sn_co_unused;
+	wire nb_hi0_bo_unused, nb_hi1_bo_unused, sn_co_unused;
 	wire nb_bo_unused = &{1'b0, nb_hi0_bo_unused, nb_hi1_bo_unused};
 	/* Pipelined 2-cycle 33-bit / 32-bit carry-select subtractors (16b lo + parallel hi0/hi1). */
 	wire [32:0] d0_a = {
@@ -996,7 +996,7 @@ module atg_su_div #(
 	assign l_cls = ATG_CLS_X;
 
 	wire unused_ok = &{1'b0, x_pc, x_c, x_mask[2*NPHYS-1:NPHYS], x_info, x_uop, r32,
-		after, (NWARPS != 0), d0_hi0_bo_unused, d0_hi1_bo_unused};
+		after, (NWARPS != 0)};
 endmodule
 
 `default_nettype wire

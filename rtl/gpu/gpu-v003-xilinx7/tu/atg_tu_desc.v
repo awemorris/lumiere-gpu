@@ -356,6 +356,10 @@ reg v_p9_drain;
 	reg [15:0] r_dl, r_dl1, r_dl2, r_dl3, r_dl3b, r_dl4, r_dl4b, r_dl4c, r_dl5, r_dl6;
 
 	reg [15:0] r_dl6b;
+	reg [15:0] r_tw_vp, r_th_vp, r_tw_4, r_th_4, r_tw_4_d1, r_th_4_d1;
+	reg [22:0] r_tw_s1, r_th_s1;
+	reg [3:0]  r_t_bw0, r_t_bh0;
+	reg        r_t_blk0, r_t_blk1;
 	reg [15:0] r_tw, r_th;
 	reg [16:0] r_wr;
 	reg [15:0] r_h1;
@@ -438,14 +442,18 @@ wire [16:0] wr = wm & ~m;
 	wire [15:0] tw_4, th_4;
 	am_add #(.W(16)) u_tw (.a({2'b00, r_w[15:2]}), .b(16'd0), .ci(r_w[1:0] != 2'd0), .s(tw_4), .co(carry_unused[2]));
 	am_add #(.W(16)) u_th (.a({2'b00, r_h[15:2]}), .b(16'd0), .ci(r_h[1:0] != 2'd0), .s(th_4), .co(carry_unused[3]));
-	wire [15:0] tw = (ENABLE_ASTC != 0 && r_clay_a[4]) ? tu_ceil_div_blk(r_w, r_bw) : tw_4;
-	wire [15:0] th = (ENABLE_ASTC != 0 && r_clay_a[4]) ? tu_ceil_div_blk(r_h, r_bh) : th_4;
+	wire [15:0] tw_vp_w = r_w + {12'd0, r_bw} - 16'd1;
+	wire [15:0] th_vp_w = r_h + {12'd0, r_bh} - 16'd1;
+	wire [22:0] tw_s1_w = (ENABLE_ASTC != 0) ? tu_div_s1(r_tw_vp, r_t_bw0) : 23'd0;
+	wire [22:0] th_s1_w = (ENABLE_ASTC != 0) ? tu_div_s1(r_th_vp, r_t_bh0) : 23'd0;
+	wire [15:0] tw = (ENABLE_ASTC != 0 && r_t_blk1) ? tu_div_s2(r_tw_s1) : r_tw_4_d1;
+	wire [15:0] th = (ENABLE_ASTC != 0 && r_t_blk1) ? tu_div_s2(r_th_s1) : r_th_4_d1;
 wire [15:0] dl = !r_is3d || dsh == 16'd0 ? 16'd1 : dsh;
 
-	/* Stage 2..6: DSP48E1 multipliers (16x16 = 1 DSP48E1, 17x16 = 1 DSP48E1, LAT=5 matches pipeline) */
+	/* Stage 2..6: DSP48E1 multipliers (16x16 = 1 DSP48E1 LAT=3 after 2-cycle ASTC divide; 17x16 = 1 DSP48E1 LAT=5) */
 wire [31:0] t_w;
 wire [32:0] wrh_w;
-	am_mul #(.AW(16), .BW(16), .SIGNED(0), .LAT(5)) u_t_mul   (.clk(clk), .en(1'b1), .a(r_tw), .b(r_th), .p(t_w));
+	am_mul #(.AW(16), .BW(16), .SIGNED(0), .LAT(3)) u_t_mul   (.clk(clk), .en(1'b1), .a(r_tw), .b(r_th), .p(t_w));
 	am_mul #(.AW(17), .BW(16), .SIGNED(0), .LAT(5)) u_wrh_mul (.clk(clk), .en(1'b1), .a(r_wr), .b(r_h1), .p(wrh_w));
 
 	/* Stage 6..7: plane size calculation */
@@ -846,6 +854,18 @@ reg [31:0] clr, set;
 		r_w      <= w;
 		r_h      <= h;
 		r_dl     <= dl;
+		r_tw_vp  <= tw_vp_w;
+		r_th_vp  <= th_vp_w;
+		r_tw_4   <= tw_4;
+		r_th_4   <= th_4;
+		r_t_blk0 <= r_clay_a[4];
+		r_t_bw0  <= r_bw;
+		r_t_bh0  <= r_bh;
+		r_tw_s1  <= tw_s1_w;
+		r_th_s1  <= th_s1_w;
+		r_tw_4_d1 <= r_tw_4;
+		r_th_4_d1 <= r_th_4;
+		r_t_blk1 <= r_t_blk0;
 		r_tw     <= tw;
 		r_th     <= th;
 		r_wr     <= wr;

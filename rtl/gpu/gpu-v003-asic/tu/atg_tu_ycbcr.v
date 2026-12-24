@@ -84,47 +84,23 @@ module atg_tu_ycbcr (
 		end
 	endfunction
 
-	/* 12-way OR-mux Q1.12 -> FP32 from pre-registered 1-hot vectors (depth <= 8, FO <= 11) */
-	function [31:0] oh12_to_fp32;
-		input [10:0] v_lo;
-		input [11:1] oh_m;
+	/* Fast 12-way one-hot -> 4-bit exponent low nibble (exp = 8'h70 | exp_lo for 115..126) */
+	function [3:0] ohe12_exp_lo;
 		input [11:0] oh_e;
-		input        is_zero;
-		input        is_one;
-		input        mask_mant;
-		reg [10:0] sh;
-		reg [7:0]  exp_v;
-		reg [7:0]  exp_out;
-		reg [10:0] mant_out;
 		begin
-			sh = ({11{oh_m[11]}} & v_lo[10:0]) |
-			     ({11{oh_m[10]}} & {v_lo[9:0], 1'd0}) |
-			     ({11{oh_m[9]}}  & {v_lo[8:0], 2'd0}) |
-			     ({11{oh_m[8]}}  & {v_lo[7:0], 3'd0}) |
-			     ({11{oh_m[7]}}  & {v_lo[6:0], 4'd0}) |
-			     ({11{oh_m[6]}}  & {v_lo[5:0], 5'd0}) |
-			     ({11{oh_m[5]}}  & {v_lo[4:0], 6'd0}) |
-			     ({11{oh_m[4]}}  & {v_lo[3:0], 7'd0}) |
-			     ({11{oh_m[3]}}  & {v_lo[2:0], 8'd0}) |
-			     ({11{oh_m[2]}}  & {v_lo[1:0], 9'd0}) |
-			     ({11{oh_m[1]}}  & {v_lo[0],  10'd0});
-
-			exp_v = ({8{oh_e[11]}} & 8'd126) |
-			        ({8{oh_e[10]}} & 8'd125) |
-			        ({8{oh_e[9]}}  & 8'd124) |
-			        ({8{oh_e[8]}}  & 8'd123) |
-			        ({8{oh_e[7]}}  & 8'd122) |
-			        ({8{oh_e[6]}}  & 8'd121) |
-			        ({8{oh_e[5]}}  & 8'd120) |
-			        ({8{oh_e[4]}}  & 8'd119) |
-			        ({8{oh_e[3]}}  & 8'd118) |
-			        ({8{oh_e[2]}}  & 8'd117) |
-			        ({8{oh_e[1]}}  & 8'd116) |
-			        ({8{oh_e[0]}}  & 8'd115);
-
-			exp_out  = is_zero ? 8'h00 : is_one ? 8'h7F : exp_v;
-			mant_out = mask_mant ? 11'd0 : sh;
-			oh12_to_fp32 = {1'b0, exp_out, mant_out, 12'd0};
+			ohe12_exp_lo =
+				({4{oh_e[11]}} & 4'hE) |
+				({4{oh_e[10]}} & 4'hD) |
+				({4{oh_e[9]}}  & 4'hC) |
+				({4{oh_e[8]}}  & 4'hB) |
+				({4{oh_e[7]}}  & 4'hA) |
+				({4{oh_e[6]}}  & 4'h9) |
+				({4{oh_e[5]}}  & 4'h8) |
+				({4{oh_e[4]}}  & 4'h7) |
+				({4{oh_e[3]}}  & 4'h6) |
+				({4{oh_e[2]}}  & 4'h5) |
+				({4{oh_e[1]}}  & 4'h4) |
+				({4{oh_e[0]}}  & 4'h3);
 		end
 	endfunction
 
@@ -613,44 +589,62 @@ module atg_tu_ycbcr (
 	end
 
 	/* --------------------------------------------------------------------- */
-	/* Stage 14: Balanced-tree 1-hot priority + clamp flags (depth <= 5)     */
+	/* Stages 14-15: 2-stage coarse/fine Q1.12 -> FP32 pack (depth <= 9)     */
+	/*   Stage 14: 1-hot priority + coarse shift (0/4/8) + pre-mask (d <= 7) */
+	/*   Stage 15: 4-way fine shift (0..3) + exp + do_conv mux      (d <= 9) */
 	/* --------------------------------------------------------------------- */
-	wire [11:0] s13_r_oh = q12_onehot(s13_r_fix[11:0]);
-	wire [11:0] s13_g_oh = q12_onehot(s13_g_fix[11:0]);
-	wire [11:0] s13_b_oh = q12_onehot(s13_b_fix[11:0]);
-	(* extract_reset = "no" *) reg [10:0] s14_r_vlo, s14_g_vlo, s14_b_vlo;
-	(* extract_reset = "no", keep = "true", dont_touch = "true" *)
-	reg [11:1] s14_r_ohm, s14_g_ohm, s14_b_ohm;
-	(* extract_reset = "no", keep = "true", dont_touch = "true" *)
-	reg [11:0] s14_r_ohe, s14_g_ohe, s14_b_ohe;
-	(* extract_reset = "no" *) reg [2:0]  s14_is_zero, s14_is_one, s14_mask_mant;
 	(* extract_reset = "no", keep = "true", dont_touch = "true" *) reg [23:0] s14_do_conv;
-	always @(posedge clk) begin
-		s14_r_vlo <= s13_r_fix[10:0];
-		s14_g_vlo <= s13_g_fix[10:0];
-		s14_b_vlo <= s13_b_fix[10:0];
-		s14_r_ohm <= s13_r_oh[11:1]; s14_r_ohe <= s13_r_oh;
-		s14_g_ohm <= s13_g_oh[11:1]; s14_g_ohe <= s13_g_oh;
-		s14_b_ohm <= s13_b_oh[11:1]; s14_b_ohe <= s13_b_oh;
-		s14_is_zero[0]   <= s13_r_fix[15] || (!(|s13_r_fix[14:0]));
-		s14_is_zero[1]   <= s13_g_fix[15] || (!(|s13_g_fix[14:0]));
-		s14_is_zero[2]   <= s13_b_fix[15] || (!(|s13_b_fix[14:0]));
-		s14_is_one[0]    <= !s13_r_fix[15] && (|s13_r_fix[14:12]);
-		s14_is_one[1]    <= !s13_g_fix[15] && (|s13_g_fix[14:12]);
-		s14_is_one[2]    <= !s13_b_fix[15] && (|s13_b_fix[14:12]);
-		s14_mask_mant[0] <= s13_r_fix[15] || (|s13_r_fix[14:12]);
-		s14_mask_mant[1] <= s13_g_fix[15] || (|s13_g_fix[14:12]);
-		s14_mask_mant[2] <= s13_b_fix[15] || (|s13_b_fix[14:12]);
-		s14_do_conv      <= {{12{p_do_conv13[1]}}, {12{p_do_conv13[0]}}};
-	end
+	always @(posedge clk)
+		s14_do_conv <= {{12{p_do_conv13[1]}}, {12{p_do_conv13[0]}}};
 
-	/* --------------------------------------------------------------------- */
-	/* Stage 15 (Output): 12-way OR-mux Q1.12 -> FP32 + replicated do_conv   */
-	/* --------------------------------------------------------------------- */
-	wire [31:0] s14_r_fp = oh12_to_fp32(s14_r_vlo, s14_r_ohm, s14_r_ohe, s14_is_zero[0], s14_is_one[0], s14_mask_mant[0]);
-	wire [31:0] s14_g_fp = oh12_to_fp32(s14_g_vlo, s14_g_ohm, s14_g_ohe, s14_is_zero[1], s14_is_one[1], s14_mask_mant[1]);
-	wire [31:0] s14_b_fp = oh12_to_fp32(s14_b_vlo, s14_b_ohm, s14_b_ohe, s14_is_zero[2], s14_is_one[2], s14_mask_mant[2]);
-	wire [95:0] s14_rgb_fp = {s14_b_fp, s14_g_fp, s14_r_fp};
+	wire [31:0] s14_ch_fp [0:2];
+	generate
+	for (gc = 0; gc < 3; gc = gc + 1) begin : g_fp_pack
+		wire [15:0] v16    = (gc == 0) ? s13_r_fix : (gc == 1) ? s13_g_fix : s13_b_fix;
+		wire [11:0] oh12   = q12_onehot(v16[11:0]);
+		wire        hi_nz  = |v16[11:8];
+		wire        mid_nz = |v16[7:4];
+		wire        mask_m = v16[15] || (|v16[14:12]);
+		wire [10:0] vc_w   = mask_m ? 11'd0 :
+		                     hi_nz  ? v16[10:0] :
+		                     mid_nz ? {v16[6:0], 4'd0} : {v16[2:0], 8'd0};
+		wire [3:0]  foh_w  = {
+			oh12[8]  || oh12[4] || oh12[0],
+			oh12[9]  || oh12[5] || oh12[1],
+			oh12[10] || oh12[6] || oh12[2],
+			oh12[11] || oh12[7] || oh12[3]
+		};
+
+		(* extract_reset = "no" *) reg [10:0] r14_vc;
+		(* extract_reset = "no", keep = "true", dont_touch = "true" *) reg [3:0]  r14_foh_lo, r14_foh_hi;
+		(* extract_reset = "no", keep = "true", dont_touch = "true" *) reg [11:0] r14_ohe;
+		(* extract_reset = "no" *) reg        r14_is_zero, r14_is_one;
+		always @(posedge clk) begin
+			r14_vc      <= vc_w;
+			r14_foh_lo  <= foh_w;
+			r14_foh_hi  <= foh_w;
+			r14_ohe     <= oh12;
+			r14_is_zero <= v16[15] || (!(|v16[14:0]));
+			r14_is_one  <= !v16[15] && (|v16[14:12]);
+		end
+
+		wire [5:0] sh_lo =
+			({6{r14_foh_lo[0]}} & r14_vc[5:0]) |
+			({6{r14_foh_lo[1]}} & {r14_vc[4:0], 1'd0}) |
+			({6{r14_foh_lo[2]}} & {r14_vc[3:0], 2'd0}) |
+			({6{r14_foh_lo[3]}} & {r14_vc[2:0], 3'd0});
+		wire [4:0] sh_hi =
+			({5{r14_foh_hi[0]}} & r14_vc[10:6]) |
+			({5{r14_foh_hi[1]}} & r14_vc[9:5])  |
+			({5{r14_foh_hi[2]}} & r14_vc[8:4])  |
+			({5{r14_foh_hi[3]}} & r14_vc[7:3]);
+		wire [7:0] exp_v   = {4'b0111, ohe12_exp_lo(r14_ohe)};
+		wire [7:0] exp_out = r14_is_zero ? 8'h00 : r14_is_one ? 8'h7F : exp_v;
+		assign s14_ch_fp[gc] = {1'b0, exp_out, sh_hi, sh_lo, 12'd0};
+	end
+	endgenerate
+
+	wire [95:0] s14_rgb_fp = {s14_ch_fp[2], s14_ch_fp[1], s14_ch_fp[0]};
 
 	integer bo;
 	always @(posedge clk) begin

@@ -322,15 +322,30 @@ module atg_mc_plb #(
 			assign ie_ov = ie_add_co;
 		end else begin : g_ie_wide
 			localparam integer HI_W = GW + 1 - 32;
-			wire [31:0] ie_lo;
-			wire ie_lo_co;
-			am_add #(.W(32)) u_ie_lo (
-				.a(inv_g_s0[31:0]),
-				.b(inv_n_s0),
+			wire [15:0] ie_l0, ie_l1_0, ie_l1_1;
+			wire ie_l0_co, ie_l1_co0, ie_l1_co1;
+			am_add #(.W(16)) u_ie_l0 (
+				.a(inv_g_s0[15:0]),
+				.b(inv_n_s0[15:0]),
 				.ci(1'b0),
-				.s(ie_lo),
-				.co(ie_lo_co)
+				.s(ie_l0),
+				.co(ie_l0_co)
 			);
+			am_add #(.W(16)) u_ie_l1_0 (
+				.a(inv_g_s0[31:16]),
+				.b(inv_n_s0[31:16]),
+				.ci(1'b0),
+				.s(ie_l1_0),
+				.co(ie_l1_co0)
+			);
+			am_add #(.W(16)) u_ie_l1_1 (
+				.a(inv_g_s0[31:16]),
+				.b(inv_n_s0[31:16]),
+				.ci(1'b1),
+				.s(ie_l1_1),
+				.co(ie_l1_co1)
+			);
+			wire [31:0] ie_lo   = {ie_l0_co ? ie_l1_1 : ie_l1_0, ie_l0};
 			wire [HI_W-1:0] ie_hi_0 = {1'b0, inv_g_s0[GW-1:32]};
 			wire [HI_W-1:0] ie_hi_1;
 			wire ie_hi_co;
@@ -341,8 +356,10 @@ module atg_mc_plb #(
 				.s(ie_hi_1),
 				.co(ie_hi_co)
 			);
-			assign ie_21 = {ie_lo_co ? ie_hi_1 : ie_hi_0, ie_lo};
-			assign ie_ov = ie_lo_co && ie_hi_co;
+			wire [HI_W-1:0] ie_hi_c0 = ie_l1_co0 ? ie_hi_1 : ie_hi_0;
+			wire [HI_W-1:0] ie_hi_c1 = ie_l1_co1 ? ie_hi_1 : ie_hi_0;
+			assign ie_21 = {ie_l0_co ? ie_hi_c1 : ie_hi_c0, ie_lo};
+			assign ie_ov = ie_hi_co && (ie_l0_co ? ie_l1_co1 : ie_l1_co0);
 		end
 	endgenerate
 	wire unused_inv_n_hi = &{1'b0, inv_n64};
@@ -375,6 +392,19 @@ module atg_mc_plb #(
 	localparam integer C1_W = 5;
 	localparam integer C2_W = 5;
 
+	/* Balanced 4-bit unsigned '<' (2-bit + 2-bit tree, <= 4 cmos3) */
+	function cmp4_lt;
+		input [3:0] a;
+		input [3:0] b;
+		reg lt_hi, eq_hi, lt_lo;
+		begin
+			lt_hi   = (!a[3] && b[3]) || ((a[3] == b[3]) && !a[2] && b[2]);
+			eq_hi   = (a[3] == b[3]) && (a[2] == b[2]);
+			lt_lo   = (!a[1] && b[1]) || ((a[1] == b[1]) && !a[0] && b[0]);
+			cmp4_lt = lt_hi || (eq_hi && lt_lo);
+		end
+	endfunction
+
 	genvar gk;
 	generate
 		for (gk = 0; gk <= PLB; gk = gk + 1) begin : ovl
@@ -393,18 +423,24 @@ module atg_mc_plb #(
 			always @(posedge clk)
 				gs_21_r <= gs_21_w;
 
-			/* Balanced 8-chunk compare (5 bits/chunk, <= 11 cmos3 up to GW=39) */
-			wire [39:0] gs_40  = {{(40 - (GW + 1)){1'b0}}, gs_21_r};
-			wire [39:0] ie_40  = {{(40 - (GW + 1)){1'b0}}, ie_21_r};
-			wire [39:0] isl_40 = {{(40 - GW){1'b0}}, is_l_20_r};
+			/*
+			 * Split compare at LINE_SHIFT: upper (TAGW+1 <= 32) bits in 8x4-bit
+			 * balanced tree + parallel low LINE_SHIFT-bit compare (<= 11 cmos3).
+			 */
+			wire [31:0] gs_h32  = {{(32 - (TAGW + 1)){1'b0}}, gs_21_r[GW:LINE_SHIFT]};
+			wire [31:0] ie_h32  = {{(32 - (TAGW + 1)){1'b0}}, ie_21_r[GW:LINE_SHIFT]};
+			wire [31:0] isl_h32 = {{(32 - TAGW){1'b0}},       is_l_20_r[GW-1:LINE_SHIFT]};
+			wire [LINE_SHIFT-1:0] gs_lo_c  = gs_21_r[LINE_SHIFT-1:0];
+			wire [LINE_SHIFT-1:0] ie_lo_c  = ie_21_r[LINE_SHIFT-1:0];
+			wire [LINE_SHIFT-1:0] isl_lo_c = is_l_20_r[LINE_SHIFT-1:0];
 
 			wire [7:0] lt_gi_c, eq_gi_c, lt_ig_c, eq_ig_c;
 			genvar gck;
-			for (gck = 0; gck < 8; gck = gck + 1) begin : g_cmp5
-				assign lt_gi_c[gck] = gs_40[gck*5 +: 5]  <  ie_40[gck*5 +: 5];
-				assign eq_gi_c[gck] = gs_40[gck*5 +: 5]  == ie_40[gck*5 +: 5];
-				assign lt_ig_c[gck] = isl_40[gck*5 +: 5] <  gs_40[gck*5 +: 5];
-				assign eq_ig_c[gck] = isl_40[gck*5 +: 5] == gs_40[gck*5 +: 5];
+			for (gck = 0; gck < 8; gck = gck + 1) begin : g_cmp4
+				assign lt_gi_c[gck] = cmp4_lt(gs_h32[gck*4 +: 4],  ie_h32[gck*4 +: 4]);
+				assign eq_gi_c[gck] = (gs_h32[gck*4 +: 4]  == ie_h32[gck*4 +: 4]);
+				assign lt_ig_c[gck] = cmp4_lt(isl_h32[gck*4 +: 4], gs_h32[gck*4 +: 4]);
+				assign eq_ig_c[gck] = (isl_h32[gck*4 +: 4] == gs_h32[gck*4 +: 4]);
 			end
 			wire [3:0] lt_gi_2, eq_gi_2, lt_ig_2, eq_ig_2;
 			for (gck = 0; gck < 4; gck = gck + 1) begin : g_cmp_l1
@@ -420,11 +456,17 @@ module atg_mc_plb #(
 				assign lt_ig_4[gck] = lt_ig_2[2*gck+1] || (eq_ig_2[2*gck+1] && lt_ig_2[2*gck]);
 				assign eq_ig_4[gck] = eq_ig_2[2*gck+1] && eq_ig_2[2*gck];
 			end
-			wire gs_lt_ie  = ie_ov_r || lt_gi_4[1] || (eq_gi_4[1] && lt_gi_4[0]);
-			wire isl_lt_gs = lt_ig_4[1] || (eq_ig_4[1] && lt_ig_4[0]);
+			wire gi_hi_lt = lt_gi_4[1] || (eq_gi_4[1] && lt_gi_4[0]);
+			wire gi_hi_eq = eq_gi_4[1] && eq_gi_4[0];
+			wire ig_hi_lt = lt_ig_4[1] || (eq_ig_4[1] && lt_ig_4[0]);
+			wire ig_hi_eq = eq_ig_4[1] && eq_ig_4[0];
+			wire gi_lo_lt = (gs_lo_c < ie_lo_c);
+			wire ig_lo_lt = (isl_lo_c < gs_lo_c);
+			wire gs_lt_ie  = ie_ov_r || gi_hi_lt || (gi_hi_eq && gi_lo_lt);
+			wire isl_lt_gs = ig_hi_lt || (ig_hi_eq && ig_lo_lt);
 
 			assign ov[gk] = inv_nz_r || (gs_lt_ie && (inv_sm_r || isl_lt_gs));
-			wire unused_ovl = &{1'b0, gs_co_unused, eq_gi_c[0], eq_ig_c[0], eq_gi_4[0], eq_ig_4[0]};
+			wire unused_ovl = &{1'b0, gs_co_unused};
 		end
 	endgenerate
 
