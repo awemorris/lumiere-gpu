@@ -87,6 +87,7 @@ module atg_kc705_top #(
 	input wire sys_clk_p,
 	input wire sys_clk_n,
 	input wire cpu_reset,
+`ifdef CFG_BOARD_LOCAL_DRAM
 	inout wire [63:0] ddr3_dq,
 	inout wire [7:0] ddr3_dqs_p,
 	inout wire [7:0] ddr3_dqs_n,
@@ -102,6 +103,7 @@ module atg_kc705_top #(
 	output wire ddr3_cs_n,
 	output wire [7:0] ddr3_dm,
 	output wire ddr3_odt,
+`endif
 	output wire [7:0] led,
 	output wire [15:0] hdmi_d,
 	output wire hdmi_de,
@@ -119,9 +121,16 @@ module atg_kc705_top #(
 	input wire [3:0] pcie_rxp,
 	input wire [3:0] pcie_rxn
 );
-	/* The GPU's address map (MEM capability): local DDR3 and the host window. */
+	/* The GPU's address map (MEM capability): local DDR3 (optional) and the host window. */
+`ifdef CFG_BOARD_LOCAL_DRAM
 	localparam [31:0] LOCAL_BASE = 32'h80000000;	/* the MIG's 1 GiB (address bits 29:0) */
 	localparam [31:0] LOCAL_BYTES = 32'h40000000;
+	localparam [31:0] WINDOW_BYTES = 32'h04000000;	/* the 64 MiB local window of the PCIe BAR2 */
+`else
+	localparam [31:0] LOCAL_BASE = 32'h00000000;	/* UMA: no local DRAM */
+	localparam [31:0] LOCAL_BYTES = 32'h00000000;
+	localparam [31:0] WINDOW_BYTES = 32'h00000000;
+`endif
 	localparam [31:0] HOST_LIMIT = 32'h80000000;	/* the bridge's AXI BAR, 1:1 (ip.tcl) */
 	/* gclk = 1000 MHz / GCLK_DIVIDE (atg_kc705_clk's MMCM).
 	 * Set to 5 for 200 MHz core clock matching KC705 system clock. */
@@ -214,19 +223,29 @@ module atg_kc705_top #(
 	wire p2_arvalid, p2_arready, p2_rlast, p2_rvalid, p2_rready;
 	wire [127:0] p2_wdata, p2_rdata;
 	wire [15:0] p2_wstrb;
-	/* The split's outputs: d_* to the MIG, h_* to the host (via host_pipe). */
-	wire d_awid, d_arid, h_awid, h_arid, h_bid, h_rid;
-	wire [63:0] d_awaddr, d_araddr, h_awaddr, h_araddr;
-	wire [7:0] d_awlen, d_arlen, h_awlen, h_arlen;
-	wire [2:0] d_awsize, d_arsize, d_awprot, d_arprot, h_awsize, h_arsize, h_awprot, h_arprot;
-	wire [1:0] d_awburst, d_arburst, d_bresp, d_rresp, h_awburst, h_arburst, h_bresp, h_rresp;
-	wire [3:0] d_awcache, d_arcache, h_awcache, h_arcache, h_bid4, h_rid4;
+	/* The split's outputs: d_* to the MIG (CFG_BOARD_LOCAL_DRAM), h_* to the host (via host_pipe). */
+`ifdef CFG_BOARD_LOCAL_DRAM
+	wire d_awid, d_arid;
+	wire [63:0] d_awaddr, d_araddr;
+	wire [7:0] d_awlen, d_arlen;
+	wire [2:0] d_awsize, d_arsize, d_awprot, d_arprot;
+	wire [1:0] d_awburst, d_arburst, d_bresp, d_rresp;
+	wire [3:0] d_awcache, d_arcache;
 	wire d_awvalid, d_awready, d_wlast, d_wvalid, d_wready, d_bvalid, d_bready;
 	wire d_arvalid, d_arready, d_rlast, d_rvalid, d_rready;
+	wire [511:0] d_wdata, d_rdata;
+	wire [63:0] d_wstrb;
+`endif
+	wire h_awid, h_arid, h_bid, h_rid;
+	wire [63:0] h_awaddr, h_araddr;
+	wire [7:0] h_awlen, h_arlen;
+	wire [2:0] h_awsize, h_arsize, h_awprot, h_arprot;
+	wire [1:0] h_awburst, h_arburst, h_bresp, h_rresp;
+	wire [3:0] h_awcache, h_arcache, h_bid4, h_rid4;
 	wire h_awvalid, h_awready, h_wlast, h_wvalid, h_wready, h_bvalid, h_bready;
 	wire h_arvalid, h_arready, h_rlast, h_rvalid, h_rready;
-	wire [511:0] d_wdata, d_rdata, h_wdata, h_rdata;
-	wire [63:0] d_wstrb, h_wstrb;
+	wire [511:0] h_wdata, h_rdata;
+	wire [63:0] h_wstrb;
 
 	/* Pipeline slice between split m1 and PCIe host port */
 	wire hp_awid, hp_arid, hp_bid, hp_rid;
@@ -330,7 +349,7 @@ module atg_kc705_top #(
 		.DATA_W(512),
 		.LOCAL_BASE(LOCAL_BASE),
 		.LOCAL_BYTES(LOCAL_BYTES),
-		.WINDOW_BYTES(32'h04000000),	/* the 64 MiB local window of the PCIe BAR2 */
+		.WINDOW_BYTES(WINDOW_BYTES),
 		.HOST_LIMIT(HOST_LIMIT),
 		.SUBSYSTEM_VENDOR(16'h10EE),
 		.SUBSYSTEM_DEVICE(16'h0007),
@@ -361,6 +380,11 @@ module atg_kc705_top #(
 		.DC_FIFO_LOG2(11),
 		.DC_PX_FMT(1),
 		.ROP_STENCIL(1),
+		/* Match XCKU5P LUT budget when bilinear/gather is disabled in config */
+`ifdef CFG_TU_ENABLE_BILINEAR
+		.TU_NEAREST_ONLY(`CFG_TU_ENABLE_BILINEAR == 0),
+		.TU_ONE_TAP(`CFG_TU_ENABLE_BILINEAR == 0),
+`endif
 		/* Parameters linked to atg_config.vh */
 		.SU_NPHYS(`CFG_SU_NPHYS),
 		.SU_NWARPS(`CFG_SU_NWARPS),
@@ -413,6 +437,7 @@ module atg_kc705_top #(
 		.scl_t(scl_t), .scl_i(iic_scl), .sda_t(sda_t), .sda_i(iic_sda)
 	);
 
+`ifdef CFG_BOARD_LOCAL_DRAM
 	/* The GPU's memory port by address: local DDR3 (m0) or the host (m1). */
 	am_axi_split #(
 		.A_W(64), .D_W(512), .ID_W(1), .BASE0({32'd0, LOCAL_BASE}), .SIZE0({32'd0, LOCAL_BYTES}),
@@ -447,6 +472,42 @@ module atg_kc705_top #(
 		.m1_arvalid(h_arvalid), .m1_arready(h_arready), .m1_rid(h_rid), .m1_rdata(h_rdata),
 		.m1_rresp(h_rresp), .m1_rlast(h_rlast), .m1_rvalid(h_rvalid), .m1_rready(h_rready)
 	);
+`else
+	/* UMA / no local DDR3: the GPU's whole memory bus goes to the host over PCIe. */
+	assign h_awid = m_awid;
+	assign h_awaddr = m_awaddr;
+	assign h_awlen = m_awlen;
+	assign h_awsize = m_awsize;
+	assign h_awburst = m_awburst;
+	assign h_awcache = m_awcache;
+	assign h_awprot = m_awprot;
+	assign h_awvalid = m_awvalid;
+	assign m_awready = h_awready;
+	assign h_wdata = m_wdata;
+	assign h_wstrb = m_wstrb;
+	assign h_wlast = m_wlast;
+	assign h_wvalid = m_wvalid;
+	assign m_wready = h_wready;
+	assign m_bid = h_bid;
+	assign m_bresp = h_bresp;
+	assign m_bvalid = h_bvalid;
+	assign h_bready = m_bready;
+	assign h_arid = m_arid;
+	assign h_araddr = m_araddr;
+	assign h_arlen = m_arlen;
+	assign h_arsize = m_arsize;
+	assign h_arburst = m_arburst;
+	assign h_arcache = m_arcache;
+	assign h_arprot = m_arprot;
+	assign h_arvalid = m_arvalid;
+	assign m_arready = h_arready;
+	assign m_rid = h_rid;
+	assign m_rdata = h_rdata;
+	assign m_rresp = h_rresp;
+	assign m_rlast = h_rlast;
+	assign m_rvalid = h_rvalid;
+	assign h_rready = m_rready;
+`endif
 
 	/* Register slice for GPU -> host memory AXI channel (breaks long PCIe <-> split/MC route) */
 	am_axi_pipe #(
@@ -484,8 +545,14 @@ module atg_kc705_top #(
 		.clk(user_clk), .rst_n(user_rst_n), .d(win_en), .q(win_en_u)
 	);
 
+`ifdef CFG_BOARD_LOCAL_DRAM
 	am_axi_gate #(.A_W(26), .D_W(128), .ID_W(4), .CNT_W(4)) win_gate (
 		.clk(user_clk), .rst_n(user_rst_n), .en(win_en_u),
+`else
+	/* No local memory: BAR2 stays closed (reads return zeros, writes are dropped). */
+	am_axi_gate #(.A_W(26), .D_W(128), .ID_W(4), .CNT_W(4), .OPEN_AT_RESET(1'b0)) win_gate (
+		.clk(user_clk), .rst_n(user_rst_n), .en(1'b0),
+`endif
 		.s_awid(p2_awid), .s_awaddr(p2_awaddr), .s_awlen(p2_awlen), .s_awsize(p2_awsize),
 		.s_awburst(p2_awburst), .s_awvalid(p2_awvalid), .s_awready(p2_awready),
 		.s_wdata(p2_wdata), .s_wstrb(p2_wstrb), .s_wlast(p2_wlast), .s_wvalid(p2_wvalid),
@@ -504,6 +571,7 @@ module atg_kc705_top #(
 		.m_rlast(g2_rlast), .m_rvalid(g2_rvalid), .m_rready(g2_rready)
 	);
 
+`ifdef CFG_BOARD_LOCAL_DRAM
 	atg_kc705_mig mig (
 		.clk(clk), .rst_n(rst_n), .sys_clk(sys_cc), .ref_clk(ref_clk), .sys_rst_n(ref_rst_n), .mem_ready(mem_ready),
 		.xr_wr(xr_wr), .xr_waddr(xr_waddr), .xr_wdata(xr_wdata), .xr_rd(xr_rd),
@@ -521,6 +589,21 @@ module atg_kc705_top #(
 		.s2_rlast(g2_rlast), .s2_rvalid(g2_rvalid), .s2_rready(g2_rready),
 		.ddr3_dq(ddr3_dq), .ddr3_dqs_p(ddr3_dqs_p), .ddr3_dqs_n(ddr3_dqs_n), .ddr3_addr(ddr3_addr), .ddr3_ba(ddr3_ba), .ddr3_ras_n(ddr3_ras_n), .ddr3_cas_n(ddr3_cas_n), .ddr3_we_n(ddr3_we_n), .ddr3_reset_n(ddr3_reset_n), .ddr3_ck_p(ddr3_ck_p), .ddr3_ck_n(ddr3_ck_n), .ddr3_cke(ddr3_cke), .ddr3_cs_n(ddr3_cs_n), .ddr3_dm(ddr3_dm), .ddr3_odt(ddr3_odt)
 	);
+`else
+	assign mem_ready = 1'b1;
+	assign xr_rdata = 32'd0;
+	assign g2_awready = 1'b0;
+	assign g2_wready = 1'b0;
+	assign g2_bid = 4'd0;
+	assign g2_bresp = 2'b00;
+	assign g2_bvalid = 1'b0;
+	assign g2_arready = 1'b0;
+	assign g2_rid = 4'd0;
+	assign g2_rdata = 128'd0;
+	assign g2_rresp = 2'b00;
+	assign g2_rlast = 1'b0;
+	assign g2_rvalid = 1'b0;
+`endif
 
 	/* Open-drain I2C (the tools infer IOBUFs). */
 	assign iic_scl = scl_t ? 1'bz : 1'b0;
@@ -547,7 +630,15 @@ module atg_kc705_top #(
 
 	assign led = {3'd0, link_up, mem_ready, 1'b0, irq, beat[26]};	/* [2] is free */
 
-	wire unused_ok = &{1'b0, tmds, d_awid, d_arid, d_awaddr[63:32], d_araddr[63:32],
+	wire unused_ok = &{1'b0, tmds,
+`ifdef CFG_BOARD_LOCAL_DRAM
+		d_awid, d_arid, d_awaddr[63:32], d_araddr[63:32],
+`else
+		sys_cc, ref_clk, ref_rst_n, win_en_u, xr_wr, xr_waddr, xr_wdata, xr_rd, xr_raddr,
+		g2_awid, g2_awaddr, g2_awlen, g2_awsize, g2_awburst, g2_awvalid, g2_wdata, g2_wstrb,
+		g2_wlast, g2_wvalid, g2_bready, g2_arid, g2_araddr, g2_arlen, g2_arsize, g2_arburst,
+		g2_arvalid, g2_rready,
+`endif
 		h_awcache, h_arcache, h_awprot, h_arprot,
 		h_bid4[3:1], h_rid4[3:1], xr_wstrb,
 		x_req_ready, x_rsp_valid, x_rsp_write, x_rsp_error, x_rsp_rdata, x_rsp_tag};

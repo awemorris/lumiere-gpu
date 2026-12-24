@@ -1,0 +1,8 @@
+# IP cores (ip.tcl) that every configuration of atg_kc705_top instantiates.
+# mk/vivado-build.tcl reads only the cores named here and in ip.NAME.list
+# when include/atg_config.vh defines CFG_NAME.
+atg_kc705_pcie_ip
+atg_kc705_bar_xbar
+atg_kc705_bar0_dn
+atg_kc705_host_dn
+atg_kc705_host_cc

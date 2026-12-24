@@ -82,4 +82,4 @@ CONFIG_DC_ENABLE_CURSOR        = 0
 # 6. Board
 # CONFIG_BOARD_LOCAL_DRAM: 1 attaches the board's local DRAM (XCKU5P: DDR4 via
 # the MIG) as local VRAM; 0 leaves it out (no local memory, host memory only).
-CONFIG_BOARD_LOCAL_DRAM        = 1
+CONFIG_BOARD_LOCAL_DRAM        = 0

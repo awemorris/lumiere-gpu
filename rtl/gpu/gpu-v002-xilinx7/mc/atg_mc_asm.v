@@ -1,0 +1,119 @@
+/*
+ * Amaterrace GPU
+ * Copyright (C) 2026 Awe Morris
+ *
+ * SPDX-License-Identifier: Zlib
+ */
+
+/*
+ * atg_mc_asm: an assembly buffer of the MC's root (spec/gpu/mc/atg_mc.md):
+ * it takes a request's header flit and, for a write, its data flit from
+ * the tree (t_*), and offers the complete request (full, head, data) until
+ * take.  A flit is taken when the buffer is empty or its request is taken
+ * in the same cycle (t_ready).  rst_n and flush empty it.
+ */
+
+`timescale 1ns / 1ps
+`default_nettype none
+
+module atg_mc_asm #(
+	parameter LINE_BYTES = 32
+) (
+input wire clk,
+input wire rst_n,
+input wire flush,
+input wire t_valid,
+output wire t_ready,
+input wire [LINE_BYTES*8-1:0] t_data,
+input wire t_last,
+input wire t_ap,
+output reg full,
+output reg [LINE_BYTES*8-1:0] head,
+output reg [LINE_BYTES*8-1:0] data,
+output wire ap_ok,
+input wire take
+);
+reg ap_ok_r;
+reg ap_clr_r;
+assign ap_ok = ap_ok_r & !ap_clr_r;
+	/* A write's header is in, its data flit is not. */
+reg hdr;
+
+assign t_ready = !full;
+
+wire head_en = t_valid && t_ready && !hdr;
+wire data_en = t_valid && hdr;
+
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			hdr <= 1'b0;
+			full <= 1'b0;
+		end else if (flush) begin
+			hdr <= 1'b0;
+			full <= 1'b0;
+		end else begin
+			if (take)
+				full <= 1'b0;
+			if (t_valid && t_ready) begin
+				if (!hdr) begin
+					hdr <= !t_last;
+					full <= t_last;
+				end else begin
+					hdr <= 1'b0;
+					full <= 1'b1;
+				end
+			end
+		end
+	end
+
+wire [2:0] tv_g, hdr_g;
+wire [1:0] full_g;
+	assign tv_g[0] = t_valid;
+	assign tv_g[1] = t_valid;
+	assign tv_g[2] = t_valid;
+	assign hdr_g[0] = hdr;
+	assign hdr_g[1] = hdr;
+	assign hdr_g[2] = hdr;
+	assign full_g[0] = full;
+	assign full_g[1] = full;
+
+localparam NSLICE = (LINE_BYTES * 8) / 16;
+wire [NSLICE-1:0] head_en_b, data_en_b;
+	genvar gs;
+	generate
+		for (gs = 0; gs < NSLICE; gs = gs + 1) begin : g_en_buf
+		localparam HGRP = (gs >= 11) ? 2 : ((gs >= 5) ? 1 : 0);
+		localparam FGRP = (gs >= 8) ? 1 : 0;
+			/* head_en = t_valid && !hdr && !full in 1 LUT4 */
+			LUT4 #(.INIT(16'h0002)) u_he (
+				.I0(tv_g[HGRP]), .I1(full_g[FGRP]), .I2(1'b0), .I3(hdr_g[HGRP]),
+				.O(head_en_b[gs])
+			);
+			/* data_en = t_valid && hdr in 1 LUT2 (full is always 0 when hdr is 1) */
+			LUT2 #(.INIT(4'h8)) u_de (
+				.I0(tv_g[HGRP]), .I1(hdr_g[HGRP]), .O(data_en_b[gs])
+			);
+			always @(posedge clk) begin
+				if (head_en_b[gs])
+					head[gs*16 +: 16] <= t_data[gs*16 +: 16];
+				if (data_en_b[gs])
+					data[gs*16 +: 16] <= t_data[gs*16 +: 16];
+			end
+		end
+	endgenerate
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			ap_ok_r  <= 1'b0;
+			ap_clr_r <= 1'b1;
+		end else begin
+			if (flush)
+				ap_clr_r <= 1'b1;
+			else if (head_en_b[0])
+				ap_clr_r <= 1'b0;
+			if (head_en_b[0])
+				ap_ok_r <= t_ap;
+		end
+	end
+endmodule
+
+`default_nettype wire

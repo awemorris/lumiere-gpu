@@ -46,7 +46,6 @@ set_clock_groups -asynchronous \
 	-group [get_clocks -of_objects [get_pins -hier -filter {NAME =~ *clocks/mmcm_g/CLKOUT0}]] \
 	-group [get_clocks -of_objects [get_pins -hier -filter {NAME =~ *clocks/pll_a/CLKOUT0}]] \
 	-group [get_clocks -of_objects [get_pins -hier -filter {NAME =~ *clocks/mmcm_b/CLKOUT0}]] \
-	-group [get_clocks -of_objects [get_pins -of_objects [get_cells -hier -filter {REF_NAME == atg_kc705_ddr3}] -filter {REF_PIN_NAME == ui_clk}]] \
 	-group [get_clocks -of_objects [get_pins pcie/bridge/axi_aclk_out]] \
 	-group [get_clocks tck]
 
@@ -110,14 +109,6 @@ set_false_path -to [get_ports {hdmi_d[*] hdmi_de hdmi_hs hdmi_vs hdmi_clk}]
 set_property CFGBVS VCCO [current_design]
 set_property CONFIG_VOLTAGE 2.5 [current_design]
 
-## DCI (ws288 p024): the DDR3's DQ/DQS in banks 32 and 34 use DCI
-## (SSTL15_T_DCI, the MIG's pins), and the MIG project has dci_cascade 1:
-## the reference resistors are on bank 33's VRN/VRP, cascaded to banks 32
-## and 34, so that bank 34's VR pin AB7 can be CPU_RESET (without this the
-## placer stops: "Place 30-110", AB7 occupied).  The usual KC705 MIG
-## constraint; not checked against the schematic (UG810 not read).
-set_property DCI_CASCADE {32 34} [get_iobanks 33]
-
 ## PCIe (ws288 p013): the edge connector's 100 MHz reference clock, PERST#
 ## and lanes 0-3 (Gen2 x4), pins from Vivado 2026.1's KC705 board file
 ## (data/xhub/boards/.../kc705/1.7/part0_pins.xml).  The GT locations of the
@@ -146,8 +137,4 @@ set_property PACKAGE_PIN P2 [get_ports {pcie_txp[3]}]
 set_property PACKAGE_PIN P1 [get_ports {pcie_txn[3]}]
 ## The bridge's user clock (axi_aclk_out) and gclk are asynchronous: the
 ## crossings are am_axi_cdc/am_sync (BAR0, MSI) and the AXI clock converter
-## (BAR2).
-
-## The MIG's reset hold (atg_kc705_mig CTRL[0], ws288 p024) crosses from
-## gclk into ref_clk through am_sync: a static control bit.
-set_false_path -to [get_pins -hier -filter {NAME =~ mig/sync_hold/s1_reg*/D}]
+## (host memory / BAR2).

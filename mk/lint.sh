@@ -18,12 +18,25 @@ srcs=$(find rtl/bsp "$LIB_RTL_DIR" "$GPU_RTL_DIR" -name '*.v' | grep -v 'rtl/bsp
 if [ "$LIB_RTL_DIR" = rtl/library/dw ]; then
 	srcs="$srcs sim/models/dw_sim.v"
 fi
+stubs=sim/lint/xilinx_stubs.v
+extra_stubs=
+if [ "$LIB_RTL_DIR" = rtl/library-xilinx7 ] || [ "$LIB_RTL_DIR" = rtl/library-us+ ]; then
+	extra_stubs=$stubs
+fi
 fail=0
 run() {
 	name=$1
 	shift
+	# Avoid passing xilinx_stubs.v twice when caller already specifies it
+	need_stubs=$extra_stubs
+	for _a in "$@"; do
+		if [ "$_a" = "$stubs" ]; then
+			need_stubs=
+			break
+		fi
+	done
 	# SYNCASYNCNET disabled: am_* wrappers use sync reset while main design uses async reset per policy
-	if out=$(verilator --lint-only -Wall -Wno-DECLFILENAME -Wno-PINCONNECTEMPTY -Wno-UNUSED -Wno-UNDRIVEN -Wno-VARHIDDEN -Wno-WIDTHEXPAND -Wno-WIDTHTRUNC -Wno-SYNCASYNCNET -I"$GPU_RTL_DIR/rop" -Iinclude $srcs "$@" 2>&1); then
+	if out=$(verilator --lint-only -Wall -Wno-DECLFILENAME -Wno-PINCONNECTEMPTY -Wno-UNUSED -Wno-UNDRIVEN -Wno-VARHIDDEN -Wno-WIDTHEXPAND -Wno-WIDTHTRUNC -Wno-SYNCASYNCNET -I"$GPU_RTL_DIR/rop" -Iinclude $srcs $need_stubs "$@" 2>&1); then
 		sync
 		echo "lint: $name clean"
 	else

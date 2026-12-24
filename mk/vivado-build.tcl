@@ -85,12 +85,18 @@ proc rtl_files {dir} {
 	return [lsort $files]
 }
 
-set gpu_rtl_dir [env_or GPU_RTL_DIR "rtl/gpu-1.0"]
+set gpu_rtl_dir [env_or GPU_RTL_DIR "rtl/gpu/gpu-v001"]
+set lib_rtl_dir [env_or LIB_RTL_DIR "rtl/library"]
 set synth [expr {![info exists ::env(VIVADO_FROM_SYNTH)] || $::env(VIVADO_FROM_SYNTH) eq ""}]
 if {$synth} {
+	set lib_files {}
+	foreach f [rtl_files [file join $root $lib_rtl_dir]] {
+		if {$lib_rtl_dir eq "rtl/library" && ([string match "*/rtl/library/asic/*" $f] || [string match "*/rtl/library/dw/*" $f])} continue
+		lappend lib_files $f
+	}
 	read_verilog [concat \
 		[rtl_files [file join $root rtl bsp]] \
-		[rtl_files [file join $root rtl library]] \
+		$lib_files \
 		[rtl_files [file join $root $gpu_rtl_dir]] \
 		[list [file join $topdir $top.v]] \
 		[lsort [glob -nocomplain -directory [file join $topdir lib] *.v]]]

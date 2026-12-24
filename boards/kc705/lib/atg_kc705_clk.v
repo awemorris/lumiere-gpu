@@ -105,7 +105,20 @@ module atg_kc705_clk #(
 
 	BUFGMUX mux_px (.I0(a_px), .I1(b_px), .S(pclk_sel), .O(pclk));
 
-	am_sync sync_g (.clk(gclk), .rst_n(1'b1), .d(!cpu_reset && g_locked), .q(grst_n));
+	wire grst_sync_n;
+	wire grst_raw_n = !cpu_reset && g_locked;
+	am_sync sync_g (.clk(gclk), .rst_n(grst_raw_n), .d(1'b1), .q(grst_sync_n));
+
+	/* Global BUFG reset distribution (UG949: eliminates physical reset-net replication & CS explosion). */
+	reg grst_pipe = 1'b0;
+	always @(posedge gclk or negedge grst_raw_n) begin
+		if (!grst_raw_n)
+			grst_pipe <= 1'b0;
+		else
+			grst_pipe <= grst_sync_n;
+	end
+	BUFG grst_bufg (.I(grst_pipe), .O(grst_n));
+
 	am_sync sync_ref (.clk(ref_clk), .rst_n(1'b1), .d(!cpu_reset), .q(ref_rst_n));
 	am_sync sync_p (.clk(pclk), .rst_n(1'b1), .d(!cpu_reset && a_locked && b_locked),
 		.q(prst_n));

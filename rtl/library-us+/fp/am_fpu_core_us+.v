@@ -76,70 +76,6 @@ module am_fpu_core_usp #(
 			b_in[30:23] != 8'd0 ? {1'b1, b_in[22:0]} : 24'd0};
 	endfunction
 
-	/* Pre-encode signed 12-bit s5_msb threshold into {always1, always0, hi_mask[4:0], eq_blk[4:0], mask16[15:0]} */
-	function [27:0] f_enc_thr;
-		input [11:0] thr;
-		reg        always1, always0;
-		reg [2:0]  blk;
-		reg [4:0]  hi_mask, eq_blk;
-		reg [15:0] mask16;
-		begin
-			always1 = thr[11] || (thr == 12'd0);
-			always0 = !thr[11] && (thr > 12'd76);
-			blk     = thr[6:4];
-			case (blk)
-			3'd0: {hi_mask, eq_blk} = {5'b11110, 5'b00001};
-			3'd1: {hi_mask, eq_blk} = {5'b11100, 5'b00010};
-			3'd2: {hi_mask, eq_blk} = {5'b11000, 5'b00100};
-			3'd3: {hi_mask, eq_blk} = {5'b10000, 5'b01000};
-			3'd4: {hi_mask, eq_blk} = {5'b00000, 5'b10000};
-			default: {hi_mask, eq_blk} = {5'b00000, 5'b00000};
-			endcase
-			case (thr[3:0])
-			4'd0:  mask16 = 16'hFFFF;
-			4'd1:  mask16 = 16'hFFFE;
-			4'd2:  mask16 = 16'hFFFC;
-			4'd3:  mask16 = 16'hFFF8;
-			4'd4:  mask16 = 16'hFFF0;
-			4'd5:  mask16 = 16'hFFE0;
-			4'd6:  mask16 = 16'hFFC0;
-			4'd7:  mask16 = 16'hFF80;
-			4'd8:  mask16 = 16'hFF00;
-			4'd9:  mask16 = 16'hFE00;
-			4'd10: mask16 = 16'hFC00;
-			4'd11: mask16 = 16'hF800;
-			4'd12: mask16 = 16'hF000;
-			4'd13: mask16 = 16'hE000;
-			4'd14: mask16 = 16'hC000;
-			default: mask16 = 16'h8000;
-			endcase
-			f_enc_thr = {always1, always0, hi_mask, eq_blk, mask16};
-		end
-	endfunction
-
-	/* Compare 77-bit s5_sum MSB position directly via pre-decoded 16-bit thermometer mask */
-	function f_msb_ge_td;
-		input [27:0] td;
-		input [4:0]  blk_nz;
-		input [79:0] blk_all;
-		reg        always1, always0;
-		reg [4:0]  hi_mask, eq_blk;
-		reg [15:0] mask16;
-		reg [4:0]  eq_hit_v;
-		reg        any_above, eq_hit;
-		begin
-			{always1, always0, hi_mask, eq_blk, mask16} = td;
-			any_above   = |(blk_nz & hi_mask);
-			eq_hit_v[0] = |(blk_all[15:0]  & mask16);
-			eq_hit_v[1] = |(blk_all[31:16] & mask16);
-			eq_hit_v[2] = |(blk_all[47:32] & mask16);
-			eq_hit_v[3] = |(blk_all[63:48] & mask16);
-			eq_hit_v[4] = |(blk_all[79:64] & mask16);
-			eq_hit      = |(eq_blk & eq_hit_v);
-			f_msb_ge_td = always1 | (!always0 & (any_above | eq_hit));
-		end
-	endfunction
-
 	/* fmin / fmax: NaN operand gives the other, -0 < +0 (4-byte parallel mag compare) */
 	function [31:0] f_minmax;
 		input [31:0] a0, b0;
@@ -459,8 +395,7 @@ module am_fpu_core_usp #(
 		};
 
 		reg [31:0] s1_a, s1_b, s1_c;
-		reg [31:0] s1_a_rint, s1_a_cmp, s1_a_cmp_xf, s1_a_cmp_off, s1_a_cmp_off2, s1_a_cmp_off3, s1_a_cmp_off4, s1_a_cmp_off5, s1_a_neg, s1_a_i2f, s1_b_cmp;
-		reg [6:0]  s1_rint_hi_oh_a, s1_rint_hi_oh_b;
+		reg [6:0]  s1_rint_hi_oh;
 		reg        s1_rint_e_ge150;
 		reg [3:0]  s1_rint_st4;
 		wire       s0r_e_lt126 = !a[30] && !(&a[29:24]);
@@ -480,7 +415,7 @@ module am_fpu_core_usp #(
 			|s0r_st_bits[11:6],
 			|s0r_st_bits[5:0]
 		};
-		reg [4:0]  s1_op, s1_op_b, s1_op_d, s1_op_neg, s1_a_i2f_sgn;
+		reg [4:0]  s1_op, s1_op_neg, s1_a_i2f_sgn;
 		reg        s1_op_neg_s, s1_op_negu;
 		reg [2:0]  s1_rm;
 		reg [2:0]  s1_rint_rm;
@@ -490,33 +425,16 @@ module am_fpu_core_usp #(
 		always @(posedge clk) begin
 			if (en) begin
 				s1_a         <= a;
-				s1_a_rint    <= a;
-				s1_rint_hi_oh_a <= {
-					(a[30:25] == 6'd31), (a[30:25] == 6'd32), (a[30:25] == 6'd33),
-					(a[30:25] == 6'd34), (a[30:25] == 6'd35), (a[30:25] == 6'd36), (a[30:25] == 6'd37)
-				};
-				s1_rint_hi_oh_b <= {
+				s1_rint_hi_oh <= {
 					(a[30:25] == 6'd31), (a[30:25] == 6'd32), (a[30:25] == 6'd33),
 					(a[30:25] == 6'd34), (a[30:25] == 6'd35), (a[30:25] == 6'd36), (a[30:25] == 6'd37)
 				};
 				s1_rint_e_ge150 <= a[30] && (|a[29:28] || (a[27] && (a[26] || (a[25] && a[24]))));
 				s1_rint_st4     <= s0r_st4;
-				s1_a_cmp     <= a;
-				s1_a_cmp_xf   <= a;
-				s1_a_cmp_off  <= a;
-				s1_a_cmp_off2 <= a;
-				s1_a_cmp_off3 <= a;
-				s1_a_cmp_off4 <= a;
-				s1_a_cmp_off5 <= a;
-				s1_a_neg      <= a;
-				s1_a_i2f      <= a;
 				s1_a_i2f_sgn  <= {5{a[31]}};
 				s1_b          <= b;
-				s1_b_cmp      <= b;
 				s1_c          <= c;
 				s1_op         <= op;
-				s1_op_b       <= op;
-				s1_op_d       <= op;
 				s1_op_neg    <= {5{(op == OP_FCVTSW)}};
 				s1_op_neg_s  <= (op == OP_FCVTSW);
 				s1_op_negu   <= (op == OP_FCVTSWU);
@@ -545,11 +463,11 @@ module am_fpu_core_usp #(
 		end
 
 		/* Early rounding & negation in Stage 1 -> latched into Stage 2 */
-		wire [31:0] s1_xf = f_flush(s1_a_cmp_xf);
+		wire [31:0] s1_xf = f_flush(s1_a);
 		wire [24:0] s1_n;
-		wire        s1r_enz    = (s1_a_rint[30:23] != 8'd0);
-		wire        s1r_xs     = s1r_enz && s1_a_rint[31];
-		wire [23:0] s1r_m      = {s1r_enz, s1_a_rint[22:0]};
+		wire        s1r_enz    = (s1_a[30:23] != 8'd0);
+		wire        s1r_xs     = s1r_enz && s1_a[31];
+		wire [23:0] s1r_m      = {s1r_enz, s1_a[22:0]};
 		genvar g_rku;
 		wire s1r_st = |s1_rint_st4;
 		wire [28:0] s1r_pre_sh = {3'd0, s1r_m, 2'd0};
@@ -558,23 +476,15 @@ module am_fpu_core_usp #(
 		wire [25:0] s1r_sh_out;
 		for (g_rku = 0; g_rku < 26; g_rku = g_rku + 1) begin : g_s1r_sh
 			assign s1r_s1_sh[g_rku] =
-				(s1_a_rint[24:23] == 2'd3) ? s1r_pre_sh[g_rku]     :
-				(s1_a_rint[24:23] == 2'd2) ? s1r_pre_sh[g_rku + 1] :
-				(s1_a_rint[24:23] == 2'd1) ? s1r_pre_sh[g_rku + 2] :
-				                             s1r_pre_sh[g_rku + 3];
-			if (g_rku < 13) begin : g_oh_a
-				assign s1r_sh_out[g_rku] =
-					(s1_rint_hi_oh_a[0] & s1r_s1_shp[g_rku])      | (s1_rint_hi_oh_a[1] & s1r_s1_shp[g_rku + 4])  |
-					(s1_rint_hi_oh_a[2] & s1r_s1_shp[g_rku + 8])  | (s1_rint_hi_oh_a[3] & s1r_s1_shp[g_rku + 12]) |
-					(s1_rint_hi_oh_a[4] & s1r_s1_shp[g_rku + 16]) | (s1_rint_hi_oh_a[5] & s1r_s1_shp[g_rku + 20]) |
-					(s1_rint_hi_oh_a[6] & s1r_s1_shp[g_rku + 24]);
-			end else begin : g_oh_b
-				assign s1r_sh_out[g_rku] =
-					(s1_rint_hi_oh_b[0] & s1r_s1_shp[g_rku])      | (s1_rint_hi_oh_b[1] & s1r_s1_shp[g_rku + 4])  |
-					(s1_rint_hi_oh_b[2] & s1r_s1_shp[g_rku + 8])  | (s1_rint_hi_oh_b[3] & s1r_s1_shp[g_rku + 12]) |
-					(s1_rint_hi_oh_b[4] & s1r_s1_shp[g_rku + 16]) | (s1_rint_hi_oh_b[5] & s1r_s1_shp[g_rku + 20]) |
-					(s1_rint_hi_oh_b[6] & s1r_s1_shp[g_rku + 24]);
-			end
+				(s1_a[24:23] == 2'd3) ? s1r_pre_sh[g_rku]     :
+				(s1_a[24:23] == 2'd2) ? s1r_pre_sh[g_rku + 1] :
+				(s1_a[24:23] == 2'd1) ? s1r_pre_sh[g_rku + 2] :
+				                        s1r_pre_sh[g_rku + 3];
+			assign s1r_sh_out[g_rku] =
+				(s1_rint_hi_oh[0] & s1r_s1_shp[g_rku])      | (s1_rint_hi_oh[1] & s1r_s1_shp[g_rku + 4])  |
+				(s1_rint_hi_oh[2] & s1r_s1_shp[g_rku + 8])  | (s1_rint_hi_oh[3] & s1r_s1_shp[g_rku + 12]) |
+				(s1_rint_hi_oh[4] & s1r_s1_shp[g_rku + 16]) | (s1_rint_hi_oh[5] & s1r_s1_shp[g_rku + 20]) |
+				(s1_rint_hi_oh[6] & s1r_s1_shp[g_rku + 24]);
 		end
 		wire [24:0] s1r_shm = s1r_sh_out[25:1];
 		wire        s1r_g   = s1r_sh_out[0];
@@ -607,21 +517,21 @@ module am_fpu_core_usp #(
 		wire carry_unused1_neg;
 		am_sub #(.W(32)) u_neg1 (
 			.a(32'd0),
-			.b(s1_a_neg),
+			.b(s1_a),
 			.bi(1'b0),
 			.d(s1_nega),
 			.bo(carry_unused1_neg)
 		);
 
 		wire s1_is_i2f = s1_op_neg_s || s1_op_negu;
-		wire s1_s_val = s1_op_neg_s ? s1_a_i2f[31] : s1_op_negu ? 1'b0 : s1_xf[31];
+		wire s1_s_val = s1_op_neg_s ? s1_a[31] : s1_op_negu ? 1'b0 : s1_xf[31];
 		wire [4:0] s1_neg_sel = s1_op_neg & s1_a_i2f_sgn;
 		wire [31:0] s1_i2f_in = {
-			s1_neg_sel[4] ? s1_nega[31:25] : s1_a_i2f[31:25],
-			s1_neg_sel[3] ? s1_nega[24:18] : s1_a_i2f[24:18],
-			s1_neg_sel[2] ? s1_nega[17:12] : s1_a_i2f[17:12],
-			s1_neg_sel[1] ? s1_nega[11:6]  : s1_a_i2f[11:6],
-			s1_neg_sel[0] ? s1_nega[5:0]   : s1_a_i2f[5:0]
+			s1_neg_sel[4] ? s1_nega[31:25] : s1_a[31:25],
+			s1_neg_sel[3] ? s1_nega[24:18] : s1_a[24:18],
+			s1_neg_sel[2] ? s1_nega[17:12] : s1_a[17:12],
+			s1_neg_sel[1] ? s1_nega[11:6]  : s1_a[11:6],
+			s1_neg_sel[0] ? s1_nega[5:0]   : s1_a[5:0]
 		};
 		/* Precompute i2f nibble LOD flags in Stage 1 (depth <= 9 cmos3) */
 		wire [7:0] s1_i2f_nib_nz, s1_i2f_nib_b1, s1_i2f_nib_b0;
@@ -632,20 +542,20 @@ module am_fpu_core_usp #(
 			assign s1_i2f_nib_b1[g_i1n] = nb[3] | nb[2];
 			assign s1_i2f_nib_b0[g_i1n] = nb[3] | (~nb[2] & nb[1]);
 		end
-		wire s1_fl_nan     = (s1_a_cmp[30:23] == 8'hFF && s1_a_cmp[22:0] != 23'd0);
-		wire s1_fl_pass_a  = (s1_a_cmp[30:23] >= 8'd150 || s1_a_cmp[30:23] == 8'd0);
-		wire s1_fl_pass_oa = (s1_a_cmp_xf[30:23] >= 8'd150 || s1_a_cmp_xf[30:23] == 8'd0);
-		wire s1_fl_pass_b1 = (s1_a_cmp_off[30:23]  >= 8'd150 || s1_a_cmp_off[30:23]  == 8'd0);
-		wire s1_fl_pass_b2 = (s1_a_cmp_off2[30:23] >= 8'd150 || s1_a_cmp_off2[30:23] == 8'd0);
-		wire s1_fl_exp0_a  = (s1_a_cmp[30:23] == 8'd0);
-		wire s1_fl_exp0_b  = (s1_a_cmp_off[30:23] == 8'd0);
-		wire s1_fl_direct_o = (s1_a_cmp_off[30:23] >= 8'd150 || s1_a_cmp_off[30:23] == 8'd0);
-		wire s1_fl_direct_z = (s1_a_cmp[30:23] >= 8'd150 || s1_a_cmp[30:23] == 8'd0);
-		wire [11:0] s1_exp_a_o  = {4'd0, s1_a_cmp_off[30:23]};
-		wire [11:0] s1_exp_a_o2 = {4'd0, s1_a_cmp_off2[30:23]};
-		wire [11:0] s1_exp_a_o3 = {4'd0, s1_a_cmp_off3[30:23]};
-		wire [11:0] s1_exp_a_o4 = {4'd0, s1_a_cmp_off4[30:23]};
-		wire [11:0] s1_exp_a_z  = {4'd0, s1_a_cmp[30:23]};
+		wire s1_fl_nan     = (s1_a[30:23] == 8'hFF && s1_a[22:0] != 23'd0);
+		wire s1_fl_pass_a  = (s1_a[30:23] >= 8'd150 || s1_a[30:23] == 8'd0);
+		wire s1_fl_pass_oa = s1_fl_pass_a;
+		wire s1_fl_pass_b1 = s1_fl_pass_a;
+		wire s1_fl_pass_b2 = s1_fl_pass_a;
+		wire s1_fl_exp0_a  = (s1_a[30:23] == 8'd0);
+		wire s1_fl_exp0_b  = s1_fl_exp0_a;
+		wire s1_fl_direct_o = s1_fl_pass_a;
+		wire s1_fl_direct_z = s1_fl_pass_a;
+		wire [11:0] s1_exp_a_o  = {4'd0, s1_a[30:23]};
+		wire [11:0] s1_exp_a_o2 = s1_exp_a_o;
+		wire [11:0] s1_exp_a_o3 = s1_exp_a_o;
+		wire [11:0] s1_exp_a_o4 = s1_exp_a_o;
+		wire [11:0] s1_exp_a_z  = s1_exp_a_o;
 		wire [11:0] s1_off150_raw, s1_off152_raw, s1_off101_raw;
 		wire [11:0] s1_z150_raw,   s1_z152_raw,   s1_z101_raw, s1_f_t50_w;
 		wire [11:0] s1_o153_raw, s1_o154_raw, s1_o155_raw;
@@ -666,22 +576,22 @@ module am_fpu_core_usp #(
 		wire [11:0] s1_f_z150   = s1_fl_direct_z ? 12'd23   : s1_z150_raw;
 		wire [11:0] s1_f_z152   = s1_fl_direct_z ? 12'd25   : s1_z152_raw;
 		wire [11:0] s1_f_z101   = s1_fl_direct_z ? 12'hFE6  : s1_z101_raw;
-		wire        s1_fz_kright_w = s1_fl_direct_z || (s1_a_cmp[30:23] <= 8'd48);
+		wire        s1_fz_kright_w = s1_fl_direct_z || (s1_a[30:23] <= 8'd48);
 
 		/* Stage 1 pre-decoded FRACT sticky masks, carry-out bits, and shifted 1-hot kh tables (<= 11 cmos3) */
 		wire [2:0] s1_m3_a, s1_m3_b;
 		wire [2:0] s1_m3_a_p1, s1_m3_b_p2, s1_m3_b_p3, s1_m3_a_p4, s1_m3_a_p5, s1_m3_b_p6, s1_m3_b_p7;
 		wire [8:0] s1_m3_co_u;
-		am_sub #(.W(3)) u_m3_a  (.a(3'd0), .b(s1_a_cmp_off[25:23]),  .bi(1'b0), .d(s1_m3_a), .bo(s1_m3_co_u[0]));
-		am_sub #(.W(3)) u_m3_b  (.a(3'd0), .b(s1_a_cmp_off5[25:23]), .bi(1'b0), .d(s1_m3_b), .bo(s1_m3_co_u[1]));
-		am_sub #(.W(3)) u_m3_p1 (.a(3'd1), .b(s1_a_cmp_off[25:23]),  .bi(1'b0), .d(s1_m3_a_p1), .bo(s1_m3_co_u[2]));
-		am_sub #(.W(3)) u_m3_p2 (.a(3'd2), .b(s1_a_cmp_off5[25:23]), .bi(1'b0), .d(s1_m3_b_p2), .bo(s1_m3_co_u[3]));
-		am_sub #(.W(3)) u_m3_p3 (.a(3'd3), .b(s1_a_cmp_off5[25:23]), .bi(1'b0), .d(s1_m3_b_p3), .bo(s1_m3_co_u[4]));
-		am_sub #(.W(3)) u_m3_p4 (.a(3'd4), .b(s1_a_cmp_off[25:23]),  .bi(1'b0), .d(s1_m3_a_p4), .bo(s1_m3_co_u[5]));
-		am_sub #(.W(3)) u_m3_p5 (.a(3'd5), .b(s1_a_cmp_off[25:23]),  .bi(1'b0), .d(s1_m3_a_p5), .bo(s1_m3_co_u[6]));
-		am_sub #(.W(3)) u_m3_p6 (.a(3'd6), .b(s1_a_cmp_off5[25:23]), .bi(1'b0), .d(s1_m3_b_p6), .bo(s1_m3_co_u[7]));
-		am_sub #(.W(3)) u_m3_p7 (.a(3'd7), .b(s1_a_cmp_off5[25:23]), .bi(1'b0), .d(s1_m3_b_p7), .bo(s1_m3_co_u[8]));
-		wire       unused_s1_off5 = (^s1_a_cmp_off5[31:26]) ^ (^s1_a_cmp_off5[22:0]) ^ (^s1_m3_co_u);
+		am_sub #(.W(3)) u_m3_a  (.a(3'd0), .b(s1_a[25:23]), .bi(1'b0), .d(s1_m3_a), .bo(s1_m3_co_u[0]));
+		am_sub #(.W(3)) u_m3_b  (.a(3'd0), .b(s1_a[25:23]), .bi(1'b0), .d(s1_m3_b), .bo(s1_m3_co_u[1]));
+		am_sub #(.W(3)) u_m3_p1 (.a(3'd1), .b(s1_a[25:23]), .bi(1'b0), .d(s1_m3_a_p1), .bo(s1_m3_co_u[2]));
+		am_sub #(.W(3)) u_m3_p2 (.a(3'd2), .b(s1_a[25:23]), .bi(1'b0), .d(s1_m3_b_p2), .bo(s1_m3_co_u[3]));
+		am_sub #(.W(3)) u_m3_p3 (.a(3'd3), .b(s1_a[25:23]), .bi(1'b0), .d(s1_m3_b_p3), .bo(s1_m3_co_u[4]));
+		am_sub #(.W(3)) u_m3_p4 (.a(3'd4), .b(s1_a[25:23]), .bi(1'b0), .d(s1_m3_a_p4), .bo(s1_m3_co_u[5]));
+		am_sub #(.W(3)) u_m3_p5 (.a(3'd5), .b(s1_a[25:23]), .bi(1'b0), .d(s1_m3_a_p5), .bo(s1_m3_co_u[6]));
+		am_sub #(.W(3)) u_m3_p6 (.a(3'd6), .b(s1_a[25:23]), .bi(1'b0), .d(s1_m3_b_p6), .bo(s1_m3_co_u[7]));
+		am_sub #(.W(3)) u_m3_p7 (.a(3'd7), .b(s1_a[25:23]), .bi(1'b0), .d(s1_m3_b_p7), .bo(s1_m3_co_u[8]));
+		wire       unused_s1_off5 = ^s1_m3_co_u;
 		function [7:0] f_mk_msk8;
 			input [2:0] k3;
 			begin
@@ -735,11 +645,11 @@ module am_fpu_core_usp #(
 			assign s1_t50_bmask_w[g_tm1] = s1_f_t50_w[11] || (!s1_f_t50_w[11] && (s1_f_t50_w[10:5] == 6'd0) && (s1_f_t50_w[4:0] <= G_TM5));
 		end
 		wire s1_is_fract_w_a = (s1_op == OP_FRACT);
-		wire s1_is_fract_w_b = (s1_op_d == OP_FRACT);
+		wire s1_is_fract_w_b = s1_is_fract_w_a;
 
 		wire s1_fy_b_w   = (s1_op == OP_FMUL || s1_op == OP_FMADD || s1_op == OP_FMSUB || s1_op == OP_FNMSUB || s1_op == OP_FNMADD);
 		wire s1_fz_c_w   = (s1_op == OP_FMADD || s1_op == OP_FMSUB || s1_op == OP_FNMSUB || s1_op == OP_FNMADD);
-		wire s1_fz_c_w_d = (s1_op_d == OP_FMADD || s1_op_d == OP_FMSUB || s1_op_d == OP_FNMSUB || s1_op_d == OP_FNMADD);
+		wire s1_fz_c_w_d = s1_fz_c_w;
 		wire s1_fx_neg_w = (s1_op == OP_FNMSUB || s1_op == OP_FNMADD);
 		wire s1_fz_neg_w = (s1_op == OP_FSUB || s1_op == OP_FMSUB || s1_op == OP_FNMADD);
 		wire s1_fz_z_w   = (s1_op == OP_FMUL || s1_op == OP_FRACT);
@@ -765,8 +675,8 @@ module am_fpu_core_usp #(
 		am_add #(.W(12)) u_fma1_c152 (.a({4'd0, s1_ez}),      .b(12'd152),        .ci(1'b0), .s(s1_fma_c152), .co(s1_fma_carry_unused[2]));
 		am_add #(.W(12)) u_fma1_c101 (.a({4'd0, s1_ez}),      .b(12'd101),        .ci(1'b0), .s(s1_fma_c101), .co(s1_fma_carry_unused[3]));
 
-		/* Precompute Stage 1 byte-wise compare flags on s1_a_cmp, s1_b_cmp (byte combine runs in Stage 2) */
-		wire [31:0] s1_bf = f_flush(s1_b_cmp);
+		/* Precompute Stage 1 byte-wise compare flags on s1_a, s1_b (byte combine runs in Stage 2) */
+		wire [31:0] s1_bf = f_flush(s1_b);
 		wire        s1_cmp_na = (s1_xf[30:23] == 8'hFF) && (s1_xf[22:0] != 23'd0);
 		wire        s1_cmp_nb = (s1_bf[30:23] == 8'hFF) && (s1_bf[22:0] != 23'd0);
 		wire [3:0]  s1_eq_b = {
@@ -836,7 +746,7 @@ module am_fpu_core_usp #(
 				s2_b           <= s1_b;
 				s2_c           <= s1_c;
 				s2_op          <= s1_op;
-				s2_op_b        <= s1_op_b;
+				s2_op_b        <= s1_op;
 				s2_op_c        <= s1_op;
 				s2_rm          <= s1_rm;
 				s2_sat         <= s1_sat;
@@ -1450,28 +1360,13 @@ module am_fpu_core_usp #(
 			s2_fract_mc_ov_v[0] ? s2_xf_fk[5:0]   : s2_w_rint[13:8]
 		};
 
-		/* Fast Stage 2 FRACT k/kadj/kp2 2+7 carry-select add + collapsed 1-level def mux (<= 12 cmos3) */
+		/* Stage 2 FRACT k/kadj/kp2 12-bit add + collapsed 1-level def mux */
 		wire s2_fract_use_msb = !s2_fl_nan_r && !s2_fl_pass_fk && s2_rint_nz;
-		wire [1:0] s2_fk_lo, s2_fka_lo, s2_fkp_lo;
-		wire [2:0] s2_fk_co;
-		wire [6:0] s2_fk_h0, s2_fk_h1, s2_fka_h0, s2_fka_h1, s2_fkp_h0, s2_fkp_h1;
-		wire [5:0] s2_fhp_unused;
-		am_add #(.W(2)) u_fract2_k    (.a(s2_f_off150[1:0]), .b(s2_rint_msb[1:0]),       .ci(1'b0), .s(s2_fk_lo),  .co(s2_fk_co[0]));
-		am_add #(.W(2)) u_fract2_kadj (.a(s2_f_off101[1:0]), .b(s2_rint_msb[1:0]),       .ci(1'b0), .s(s2_fka_lo), .co(s2_fk_co[1]));
-		am_add #(.W(2)) u_fract2_kp2  (.a(s2_f_off152[1:0]), .b(s2_rint_msb[1:0]),       .ci(1'b0), .s(s2_fkp_lo), .co(s2_fk_co[2]));
-		am_add #(.W(7)) u_f2_kh0      (.a(s2_f_off150[8:2]), .b({4'd0, s2_rint_msb[4:2]}), .ci(1'b0), .s(s2_fk_h0),  .co(s2_fhp_unused[0]));
-		am_add #(.W(7)) u_f2_kh1      (.a(s2_f_off150[8:2]), .b({4'd0, s2_rint_msb[4:2]}), .ci(1'b1), .s(s2_fk_h1),  .co(s2_fhp_unused[1]));
-		am_add #(.W(7)) u_f2_ah0      (.a(s2_f_off101[8:2]), .b({4'd0, s2_rint_msb[4:2]}), .ci(1'b0), .s(s2_fka_h0), .co(s2_fhp_unused[2]));
-		am_add #(.W(7)) u_f2_ah1      (.a(s2_f_off101[8:2]), .b({4'd0, s2_rint_msb[4:2]}), .ci(1'b1), .s(s2_fka_h1), .co(s2_fhp_unused[3]));
-		am_add #(.W(7)) u_f2_ph0      (.a(s2_f_off152[8:2]), .b({4'd0, s2_rint_msb[4:2]}), .ci(1'b0), .s(s2_fkp_h0), .co(s2_fhp_unused[4]));
-		am_add #(.W(7)) u_f2_ph1      (.a(s2_f_off152[8:2]), .b({4'd0, s2_rint_msb[4:2]}), .ci(1'b1), .s(s2_fkp_h1), .co(s2_fhp_unused[5]));
-		wire [6:0]  s2_fk_hi          = s2_fk_co[0] ? s2_fk_h1  : s2_fk_h0;
-		wire [6:0]  s2_fka_hi         = s2_fk_co[1] ? s2_fka_h1 : s2_fka_h0;
-		wire [6:0]  s2_fkp_hi         = s2_fk_co[2] ? s2_fkp_h1 : s2_fkp_h0;
-		wire [11:0] s2_fract_k_add    = {3'd0, s2_fk_hi, s2_fk_lo};
-		wire [11:0] s2_fract_kadj_add = {{3{s2_fka_hi[6]}}, s2_fka_hi, s2_fka_lo};
-		wire [11:0] s2_fract_kp2_add  = {3'd0, s2_fkp_hi, s2_fkp_lo};
-		wire [2:0]  s2_fract_carry_unused = {s2_f_off150[11:9] != 3'd0, s2_f_off101[11:9] != 3'd0, s2_f_off152[11:9] != 3'd0};
+		wire [11:0] s2_fract_k_add, s2_fract_kadj_add, s2_fract_kp2_add;
+		wire [2:0]  s2_fract_carry_unused;
+		am_add #(.W(12)) u_fract2_k    (.a(s2_f_off150), .b({7'd0, s2_rint_msb}), .ci(1'b0), .s(s2_fract_k_add),    .co(s2_fract_carry_unused[0]));
+		am_add #(.W(12)) u_fract2_kadj (.a(s2_f_off101), .b({7'd0, s2_rint_msb}), .ci(1'b0), .s(s2_fract_kadj_add), .co(s2_fract_carry_unused[1]));
+		am_add #(.W(12)) u_fract2_kp2  (.a(s2_f_off152), .b({7'd0, s2_rint_msb}), .ci(1'b0), .s(s2_fract_kp2_add),  .co(s2_fract_carry_unused[2]));
 		wire        s2_fract_kbig   = !s2_fl_nan_r && !s2_fl_pass_fk && (|(s2_n_t50 & s2_t50_bmask));
 		wire        s2_fract_kright = s2_fract_use_msb || s2_fz_kright;
 
@@ -1573,7 +1468,7 @@ module am_fpu_core_usp #(
 			({6{s2_fmc_sel_fma_v[1]}} & s2_fma_c[11:6])  | ({6{s2_fmc_sel_xf_v[1]}} & s2_xf_fk[11:6])  | ({6{s2_fmc_sel_rn_v[1]}} & s2_w_rint[19:14]),
 			({6{s2_fmc_sel_fma_v[0]}} & s2_fma_c[5:0])   | ({6{s2_fmc_sel_xf_v[0]}} & s2_xf_fk[5:0])   | ({6{s2_fmc_sel_rn_v[0]}} & s2_w_rint[13:8])
 		};
-		wire unused_s2_fnz = s2_fract_use_rn_v[0] & s2_fract_carry_unused[0] & (^s2_sel_k) & (&s2_fhp_unused) & (^s2_fract_ov_pas_v) & (^s2_fract_mc_ov_v) & (^s2_is_fract_mc) & (^s2_is_fract_c) & (^s2_fract_fma_c[0]) & (^s2_fract_mc[0]) & unused_s2_az1 & unused_s2_az2 & unused_s2_az3;
+		wire unused_s2_fnz = s2_fract_use_rn_v[0] & s2_fract_carry_unused[0] & (^s2_sel_k) & (^s2_fract_ov_pas_v) & (^s2_fract_mc_ov_v) & (^s2_is_fract_mc) & (^s2_is_fract_c) & (^s2_fract_fma_c[0]) & (^s2_fract_mc[0]) & unused_s2_az1 & unused_s2_az2 & unused_s2_az3;
 		wire        s2_fl_ov_w     = s2_fl_nan_r || s2_fl_pass_ov || !s2_nz;
 		wire [31:0] s2_fl_ov_val_w = {
 			s2_fl_nan_v[4] ? 7'h3F : s2_fl_pass_ov_v[4] ? s2_xf_fk[31:25] : {s2_s, 6'd0},
@@ -1987,9 +1882,7 @@ module am_fpu_core_usp #(
 		reg [76:0] s4_cw;
 		reg [11:0] s4_ab;
 		reg [11:0] s4_adj;
-		reg [5:0]  s4_same_cw;
-		reg [10:0] s4_same_s;
-		reg        s4_same, s4_same_ci;
+		reg        s4_same;
 		reg        s4_sp;
 		reg        s4_sc;
 		reg        s4_rdn;
@@ -2024,10 +1917,7 @@ module am_fpu_core_usp #(
 				s4_cw          <= fma3_cw;
 				s4_ab          <= fma3_ab;
 				s4_adj         <= fma3_adj;
-				s4_same_cw     <= {6{fma3_same}};
-				s4_same_s      <= {11{fma3_same}};
 				s4_same        <= fma3_same;
-				s4_same_ci     <= fma3_same;
 				s4_sp          <= fma3_sp;
 				s4_sc          <= fma3_sc;
 				s4_rdn         <= fma3_rdn;
@@ -2059,7 +1949,7 @@ module am_fpu_core_usp #(
 			assign fma_r = 32'd0;
 		end
 
-		/* Stage 4: Speculative Parallel 77-bit add/sub (eliminates serial 77-bit comparator) */
+		/* Stage 4: Split 50b+27b parallel add/sub (s4_pw[76:50] == 0 cuts carry chain & fo) */
 		wire [3:0] s4_pw_clr = (~s4_zc_pw) & s4_kbig_pw;
 		wire [76:0] s4_pw = {
 			27'd0,
@@ -2070,42 +1960,32 @@ module am_fpu_core_usp #(
 			1'b0,
 			s4_pw_clr[0]
 		};
-		wire [76:0] s4_cw_sub = {
-			s4_cw[76:65] ^ {12{!s4_same_cw[5]}},
-			s4_cw[64:52] ^ {13{!s4_same_cw[4]}},
-			s4_cw[51:39] ^ {13{!s4_same_cw[3]}},
-			s4_cw[38:26] ^ {13{!s4_same_cw[2]}},
-			s4_cw[25:13] ^ {13{!s4_same_cw[1]}},
-			s4_cw[12:0]  ^ {13{!s4_same_cw[0]}}
-		};
-		wire [76:0] s4_sum_p_c, s4_sum_c_p;
-		wire s4_co_p_c, carry_unused_c_p;
+		wire [49:0] s4_cw_sub_lo = s4_cw[49:0] ^ {50{!s4_same}};
+		wire [49:0] s4_sum_p_c_lo;
+		wire [76:50] s4_sum_p_c_hi;
+		wire [76:0] s4_sum_c_p;
+		wire s4_co_50, carry_unused_p_c_hi, carry_unused_c_p;
 
-		am_add #(.W(77)) u_fma_p_c (
-			.a(s4_pw), .b(s4_cw_sub), .ci(!s4_same_ci), .s(s4_sum_p_c),
-			.co(s4_co_p_c)
+		am_add #(.W(50)) u_fma_p_c_lo (
+			.a(s4_pw[49:0]), .b(s4_cw_sub_lo), .ci(!s4_same), .s(s4_sum_p_c_lo),
+			.co(s4_co_50)
+		);
+		am_add #(.W(27)) u_fma_p_c_hi (
+			.a(27'd0), .b(s4_cw[76:50]), .ci(s4_co_50), .s(s4_sum_p_c_hi),
+			.co(carry_unused_p_c_hi)
 		);
 		am_sub #(.W(77)) u_fma_c_p (
 			.a(s4_cw), .b(s4_pw), .bi(1'b0), .d(s4_sum_c_p),
 			.bo(carry_unused_c_p)
 		);
 
-		wire [10:0] s4_pick_v = s4_same_s | {11{s4_co_p_c}};
-		wire        s4_pick_p_c = s4_same || s4_co_p_c;
+		wire        s4_cw_hi_nz = |s4_cw[76:50];
+		wire        s4_pick_p_c = s4_same || (!s4_cw_hi_nz && s4_co_50);
 		wire [76:0] s4_sum = {
-			s4_pick_v[10] ? s4_sum_p_c[76:70] : s4_sum_c_p[76:70],
-			s4_pick_v[9]  ? s4_sum_p_c[69:63] : s4_sum_c_p[69:63],
-			s4_pick_v[8]  ? s4_sum_p_c[62:56] : s4_sum_c_p[62:56],
-			s4_pick_v[7]  ? s4_sum_p_c[55:49] : s4_sum_c_p[55:49],
-			s4_pick_v[6]  ? s4_sum_p_c[48:42] : s4_sum_c_p[48:42],
-			s4_pick_v[5]  ? s4_sum_p_c[41:35] : s4_sum_c_p[41:35],
-			s4_pick_v[4]  ? s4_sum_p_c[34:28] : s4_sum_c_p[34:28],
-			s4_pick_v[3]  ? s4_sum_p_c[27:21] : s4_sum_c_p[27:21],
-			s4_pick_v[2]  ? s4_sum_p_c[20:14] : s4_sum_c_p[20:14],
-			s4_pick_v[1]  ? s4_sum_p_c[13:7]  : s4_sum_c_p[13:7],
-			s4_pick_v[0]  ? s4_sum_p_c[6:0]   : s4_sum_c_p[6:0]
+			s4_same ? s4_sum_p_c_hi : (s4_cw_hi_nz ? s4_sum_c_p[76:50] : 27'd0),
+			s4_pick_p_c ? s4_sum_p_c_lo : s4_sum_c_p[49:0]
 		};
-		wire        s4_sr  = s4_pick_p_c ? s4_sp : s4_sc;
+		wire        s4_sr = s4_pick_p_c ? s4_sp : s4_sc;
 
 		wire [31:0] s4_iv_sat = f_sat_sl(s4_iv, s4_sat_iv_v);
 		wire [31:0] s4_fl_sat = f_sat_sl(s4_fl, s4_sat_fl_v);
@@ -2126,69 +2006,19 @@ module am_fpu_core_usp #(
 		};
 		wire unused_s4_op_chk = ^s4_op;
 
-		/* Precompute exponent base (ab + adj - 175) and 16-bit block non-zero in Stage 4 for LAT >= 6 */
+		/* Precompute exponent base (ab + adj - 175) in Stage 4 for LAT >= 6 */
 		wire [11:0] s4_t1, s4_exp_base;
 		wire [1:0] fma_carry_unused4_exp;
 		am_add #(.W(12)) u_fma_s4_t1 (.a(s4_ab), .b(s4_adj), .ci(1'b0), .s(s4_t1), .co(fma_carry_unused4_exp[0]));
 		am_sub #(.W(12)) u_fma_s4_base (.a(s4_t1), .b(12'd175), .bi(1'b0), .d(s4_exp_base), .bo(fma_carry_unused4_exp[1]));
 
-		/* Stage 4: Precompute s5_msb thresholds in parallel with u_fma_s4_base so Stage 5 comparisons avoid waiting for u_fma_er.
-		 * s5_er = s5_exp_base + s5_msb >= K  <=>  s5_msb >= K - s5_exp_base = (K + 175) - s4_t1.
-		 * Note: s5_msb <= U  <=>  !(s5_msb >= U + 1). */
-		wire [11:0] s4_thr_ge1_0_w, s4_thr_ge1_1_w, s4_thr_ovf_0_w, s4_thr_ovf_1_w, s4_thr_udf0_p1_w, s4_thr_udf1_p1_w;
-		wire [5:0]  fma_thr_bo_unused;
-		/* 3:2 CSA + 12b add for (K+2) + (~s4_ab) + (~s4_adj) -> single CARRY8 depth */
-		wire [11:0] s4_nab = ~s4_ab;
-		wire [11:0] s4_nadj = ~s4_adj;
-		wire [11:0] s4_csa_p = s4_nab ^ s4_nadj;
-		wire [11:0] s4_csa_g = s4_nab & s4_nadj;
-		localparam [11:0] THR_K0 = 12'd304;
-		localparam [11:0] THR_K1 = 12'd303;
-		localparam [11:0] THR_K2 = 12'd432;
-		localparam [11:0] THR_K3 = 12'd431;
-		localparam [11:0] THR_K4 = 12'd178;
-		localparam [11:0] THR_K5 = 12'd177;
-		wire [11:0] s4_k0_s = s4_csa_p ^ THR_K0;
-		wire [11:0] s4_k0_c = {((s4_csa_p[10:0] & THR_K0[10:0]) | s4_csa_g[10:0]), 1'b0};
-		wire [11:0] s4_k1_s = s4_csa_p ^ THR_K1;
-		wire [11:0] s4_k1_c = {((s4_csa_p[10:0] & THR_K1[10:0]) | s4_csa_g[10:0]), 1'b0};
-		wire [11:0] s4_k2_s = s4_csa_p ^ THR_K2;
-		wire [11:0] s4_k2_c = {((s4_csa_p[10:0] & THR_K2[10:0]) | s4_csa_g[10:0]), 1'b0};
-		wire [11:0] s4_k3_s = s4_csa_p ^ THR_K3;
-		wire [11:0] s4_k3_c = {((s4_csa_p[10:0] & THR_K3[10:0]) | s4_csa_g[10:0]), 1'b0};
-		wire [11:0] s4_k4_s = s4_csa_p ^ THR_K4;
-		wire [11:0] s4_k4_c = {((s4_csa_p[10:0] & THR_K4[10:0]) | s4_csa_g[10:0]), 1'b0};
-		wire [11:0] s4_k5_s = s4_csa_p ^ THR_K5;
-		wire [11:0] s4_k5_c = {((s4_csa_p[10:0] & THR_K5[10:0]) | s4_csa_g[10:0]), 1'b0};
-		am_add #(.W(12)) u_fma_t_ge1_0 (.a(s4_k0_s), .b(s4_k0_c), .ci(1'b0), .s(s4_thr_ge1_0_w),   .co(fma_thr_bo_unused[0]));
-		am_add #(.W(12)) u_fma_t_ge1_1 (.a(s4_k1_s), .b(s4_k1_c), .ci(1'b0), .s(s4_thr_ge1_1_w),   .co(fma_thr_bo_unused[1]));
-		am_add #(.W(12)) u_fma_t_ovf_0 (.a(s4_k2_s), .b(s4_k2_c), .ci(1'b0), .s(s4_thr_ovf_0_w),   .co(fma_thr_bo_unused[2]));
-		am_add #(.W(12)) u_fma_t_ovf_1 (.a(s4_k3_s), .b(s4_k3_c), .ci(1'b0), .s(s4_thr_ovf_1_w),   .co(fma_thr_bo_unused[3]));
-		am_add #(.W(12)) u_fma_t_udf_0 (.a(s4_k4_s), .b(s4_k4_c), .ci(1'b0), .s(s4_thr_udf0_p1_w), .co(fma_thr_bo_unused[4]));
-		am_add #(.W(12)) u_fma_t_udf_1 (.a(s4_k5_s), .b(s4_k5_c), .ci(1'b0), .s(s4_thr_udf1_p1_w), .co(fma_thr_bo_unused[5]));
-		wire [27:0] s4_td_ge1_0_w   = f_enc_thr(s4_thr_ge1_0_w);
-		wire [27:0] s4_td_ge1_1_w   = f_enc_thr(s4_thr_ge1_1_w);
-		wire [27:0] s4_td_ovf_0_w   = f_enc_thr(s4_thr_ovf_0_w);
-		wire [27:0] s4_td_ovf_1_w   = f_enc_thr(s4_thr_ovf_1_w);
-		wire [27:0] s4_td_udf0_p1_w = f_enc_thr(s4_thr_udf0_p1_w);
-		wire [27:0] s4_td_udf1_p1_w = f_enc_thr(s4_thr_udf1_p1_w);
-
 		/* --- Stage 5: Pipeline match & LOD/Norm for LAT >= 6 --- */
 		reg [31:0] s5_rs_other;
 		reg        s5_fma, s5_flt;
-		reg [4:0]  s5_fma_v, s5_spec_v, s5_sat_v;
-		reg        s5_sat, s5_sat_b, s5_sat_c;
-
-		reg [15:0] s5_win_blk0;
-		reg [31:0] s5_win_blk1;
-		reg [39:0] s5_win_blk2, s5_win_blk3;
-		reg [36:0] s5_win_blk4;
-		reg [76:0] s5_sum_b_lo, s5_sum_b_hi;
-		reg [76:0] s5_sum_ctl, s5_sum_st, s5_sum_thr;
-		reg [76:0] s5_sum_thr1;
+		reg        s5_sat;
+		reg [76:0] s5_sum;
 		reg        s5_sr;
-		reg [7:0]  s5_exp_base;
-		reg [27:0] s5_td_ge1_0, s5_td_ge1_1, s5_td_ovf_0, s5_td_ovf_1, s5_td_udf0_p1, s5_td_udf1_p1;
+		reg [11:0] s5_exp_base;
 		reg [2:0]  s5_rm;
 		reg        s5_rdn;
 		reg        s5_spec_hit;
@@ -2200,444 +2030,165 @@ module am_fpu_core_usp #(
 			if (en) begin
 				s5_rs_other    <= s4_other;
 				s5_fma         <= s4_fma;
-				s5_fma_v       <= {5{s4_fma}};
 				s5_sat         <= s4_sat;
-				s5_sat_b       <= s4_sat;
-				s5_sat_c       <= s4_sat;
-				s5_sat_v       <= s4_sat_spec_v;
 				s5_flt         <= s4_is_flt;
-				s5_win_blk0    <= s4_sum[15:0];
-				s5_win_blk1    <= s4_sum[31:0];
-				s5_win_blk2    <= s4_sum[47:8];
-				s5_win_blk3    <= s4_sum[63:24];
-				s5_win_blk4    <= s4_sum[76:40];
-				s5_sum_b_lo    <= s4_sum;
-				s5_sum_b_hi    <= s4_sum;
-				s5_sum_ctl     <= s4_sum;
-				s5_sum_st      <= s4_sum;
-				s5_sum_thr     <= s4_sum;
-				s5_sum_thr1    <= s4_sum;
+				s5_sum         <= s4_sum;
 				s5_sr          <= s4_sr;
-				s5_exp_base    <= s4_exp_base[7:0];
-				s5_td_ge1_0    <= s4_td_ge1_0_w;
-				s5_td_ge1_1    <= s4_td_ge1_1_w;
-				s5_td_ovf_0    <= s4_td_ovf_0_w;
-				s5_td_ovf_1    <= s4_td_ovf_1_w;
-				s5_td_udf0_p1  <= s4_td_udf0_p1_w;
-				s5_td_udf1_p1  <= s4_td_udf1_p1_w;
+				s5_exp_base    <= s4_exp_base;
 				s5_rm          <= s4_rr;
 				s5_rdn         <= s4_rdn;
 				s5_spec_hit    <= s4_spec_hit;
-				s5_spec_v      <= {5{s4_spec_hit}};
 				s5_spec_res    <= s4_spec_sat_w;
 			end
 		end
 
-		/* Stage 5: Hierarchical LOD, Normalization, Exponent for LAT >= 6 */
+		/* Stage 5: Single US+ 77-bit LOD (am_msb) + 3-stage normalizing barrel shift + 12-bit exponent add */
+		wire [6:0] s5_msb;
+		wire       s5_sum_nz;
+		am_msb #(.W(77), .SW(7)) u_s5_msb (
+			.a(s5_sum),
+			.n(s5_msb),
+			.nz(s5_sum_nz)
+		);
 
-		/* Parallel 16-bit prefix LOD per block with isolated low/hi/ctl/st/thr FF banks (<= 13 cmos3, FO <= 16) */
-		wire [79:0] blk_lo_all  = {{3'd0, s5_sum_b_lo[76:64]}, s5_sum_b_lo[63:0]};
-		wire [79:0] blk_hi_all  = {{3'd0, s5_sum_b_hi[76:64]}, s5_sum_b_hi[63:0]};
-		wire [79:0] blk_ctl_all = {{3'd0, s5_sum_ctl[76:64]},  s5_sum_ctl[63:0]};
-		wire [79:0] blk_st_all  = {{3'd0, s5_sum_st[76:64]},   s5_sum_st[63:0]};
-		wire [79:0] blk_thr_all  = {{3'd0, s5_sum_thr[76:64]},  s5_sum_thr[63:0]};
-		wire [79:0] blk_thr1_all = {{3'd0, s5_sum_thr1[76:64]}, s5_sum_thr1[63:0]};
-		wire [4:0]  s5_blk_nz_thr1;
-
-		wire [19:0] blk_s_hi, blk_s_lo;
-		wire [4:0]  s5_blk_nz_ctl, s5_blk_nz_lo, s5_blk_nz_hi, s5_blk_nz_thr;
-		wire [19:0] blk_sub_msb;
-		wire [12:0] blk_sh_lo [0:4];
-		wire [11:0] blk_sh_hi [0:4];
-		wire [39:0] win_blk [0:4];
-		assign win_blk[4] = {3'b000, s5_win_blk4};
-		assign win_blk[3] = s5_win_blk3;
-		assign win_blk[2] = s5_win_blk2;
-		assign win_blk[1] = {s5_win_blk1, 8'd0};
-		assign win_blk[0] = {s5_win_blk0, 24'd0};
-
-		genvar gb5, gk5;
-		for (gb5 = 0; gb5 < 5; gb5 = gb5 + 1) begin : g_blk5
-			wire [15:0] bin_c  = blk_ctl_all[gb5*16 +: 16];
-			wire [15:0] bin_lo = blk_lo_all[gb5*16 +: 16];
-			wire [15:0] bin_hi = blk_hi_all[gb5*16 +: 16];
-			wire [15:0] bin_th  = blk_thr_all[gb5*16 +: 16];
-			wire [15:0] bin_th1 = blk_thr1_all[gb5*16 +: 16];
-			wire [39:0] wcur   = win_blk[gb5];
-
-			wire [3:0] nib_nz_c  = {|bin_c[15:12],  |bin_c[11:8],  |bin_c[7:4],  |bin_c[3:0]};
-			wire [3:0] nib_nz_lo = {|bin_lo[15:12], |bin_lo[11:8], |bin_lo[7:4], |bin_lo[3:0]};
-			wire [3:0] nib_nz_hi = {|bin_hi[15:12], |bin_hi[11:8], |bin_hi[7:4], |bin_hi[3:0]};
-			wire [3:0] b_shi_c  = {nib_nz_c[3],  nib_nz_c[2]  & ~nib_nz_c[3],  nib_nz_c[1]  & ~|nib_nz_c[3:2],  nib_nz_c[0]  & ~|nib_nz_c[3:1]};
-			wire [3:0] b_shi_lo = {nib_nz_lo[3], nib_nz_lo[2] & ~nib_nz_lo[3], nib_nz_lo[1] & ~|nib_nz_lo[3:2], nib_nz_lo[0] & ~|nib_nz_lo[3:1]};
-			wire [3:0] b_shi_hi = {nib_nz_hi[3], nib_nz_hi[2] & ~nib_nz_hi[3], nib_nz_hi[1] & ~|nib_nz_hi[3:2], nib_nz_hi[0] & ~|nib_nz_hi[3:1]};
-
-			wire [3:0] l1h_c3  = {bin_c[15],  bin_c[14]  & ~bin_c[15],  bin_c[13]  & ~|bin_c[15:14],  bin_c[12]  & ~|bin_c[15:13]};
-			wire [3:0] l1h_c2  = {bin_c[11],  bin_c[10]  & ~bin_c[11],  bin_c[9]   & ~|bin_c[11:10],  bin_c[8]   & ~|bin_c[11:9]};
-			wire [3:0] l1h_c1  = {bin_c[7],   bin_c[6]   & ~bin_c[7],   bin_c[5]   & ~|bin_c[7:6],    bin_c[4]   & ~|bin_c[7:5]};
-			wire [3:0] l1h_c0  = {bin_c[3],   bin_c[2]   & ~bin_c[3],   bin_c[1]   & ~|bin_c[3:2],    bin_c[0]   & ~|bin_c[3:1]};
-
-			wire [3:0] l1h_lo3 = {bin_lo[15], bin_lo[14] & ~bin_lo[15], bin_lo[13] & ~|bin_lo[15:14], bin_lo[12] & ~|bin_lo[15:13]};
-			wire [3:0] l1h_lo2 = {bin_lo[11], bin_lo[10] & ~bin_lo[11], bin_lo[9]  & ~|bin_lo[11:10], bin_lo[8]  & ~|bin_lo[11:9]};
-			wire [3:0] l1h_lo1 = {bin_lo[7],  bin_lo[6]  & ~bin_lo[7],  bin_lo[5]  & ~|bin_lo[7:6],   bin_lo[4]  & ~|bin_lo[7:5]};
-			wire [3:0] l1h_lo0 = {bin_lo[3],  bin_lo[2]  & ~bin_lo[3],  bin_lo[1]  & ~|bin_lo[3:2],   bin_lo[0]  & ~|bin_lo[3:1]};
-
-			wire [3:0] l1h_hi3 = {bin_hi[15], bin_hi[14] & ~bin_hi[15], bin_hi[13] & ~|bin_hi[15:14], bin_hi[12] & ~|bin_hi[15:13]};
-			wire [3:0] l1h_hi2 = {bin_hi[11], bin_hi[10] & ~bin_hi[11], bin_hi[9]  & ~|bin_hi[11:10], bin_hi[8]  & ~|bin_hi[11:9]};
-			wire [3:0] l1h_hi1 = {bin_hi[7],  bin_hi[6]  & ~bin_hi[7],  bin_hi[5]  & ~|bin_hi[7:6],   bin_hi[4]  & ~|bin_hi[7:5]};
-			wire [3:0] l1h_hi0 = {bin_hi[3],  bin_hi[2]  & ~bin_hi[3],  bin_hi[1]  & ~|bin_hi[3:2],   bin_hi[0]  & ~|bin_hi[3:1]};
-
-			assign blk_s_hi[gb5*4 +: 4] = b_shi_c;
-			assign blk_s_lo[gb5*4 +: 4] =
-				({4{b_shi_c[3]}} & l1h_c3) |
-				({4{b_shi_c[2]}} & l1h_c2) |
-				({4{b_shi_c[1]}} & l1h_c1) |
-				({4{b_shi_c[0]}} & l1h_c0);
-			assign s5_blk_nz_ctl[gb5] = |nib_nz_c;
-			assign s5_blk_nz_lo[gb5]  = |nib_nz_lo;
-			assign s5_blk_nz_hi[gb5]  = |nib_nz_hi;
-			assign s5_blk_nz_thr[gb5]  = |bin_th;
-			assign s5_blk_nz_thr1[gb5] = |bin_th1;
-
-			wire [1:0] nib_m3 = {|bin_c[15:14], bin_c[15] | (!bin_c[14] & bin_c[13])};
-			wire [1:0] nib_m2 = {|bin_c[11:10], bin_c[11] | (!bin_c[10] & bin_c[9])};
-			wire [1:0] nib_m1 = {|bin_c[7:6],   bin_c[7]  | (!bin_c[6]  & bin_c[5])};
-			wire [1:0] nib_m0 = {|bin_c[3:2],   bin_c[3]  | (!bin_c[2]  & bin_c[1])};
-			wire [1:0] sms_hi = {nib_nz_c[3] | nib_nz_c[2], nib_nz_c[3] | (!nib_nz_c[2] & nib_nz_c[1])};
-			wire [1:0] sms_lo = nib_nz_c[3] ? nib_m3 : nib_nz_c[2] ? nib_m2 : nib_nz_c[1] ? nib_m1 : nib_m0;
-			assign blk_sub_msb[gb5*4 +: 4] = {sms_hi, sms_lo};
-
-			for (gk5 = 0; gk5 < 13; gk5 = gk5 + 1) begin : g_wnib_lo
-				wire wn3 = bin_lo[15] ? wcur[gk5 + 15] : bin_lo[14] ? wcur[gk5 + 14] : (bin_lo[13] ? wcur[gk5 + 13] : wcur[gk5 + 12]);
-				wire wn2 = bin_lo[11] ? wcur[gk5 + 11] : bin_lo[10] ? wcur[gk5 + 10] : (bin_lo[9]  ? wcur[gk5 + 9]  : wcur[gk5 + 8]);
-				wire wn1 = bin_lo[7]  ? wcur[gk5 + 7]  : bin_lo[6]  ? wcur[gk5 + 6]  : (bin_lo[5]  ? wcur[gk5 + 5]  : wcur[gk5 + 4]);
-				wire wn0 = bin_lo[3]  ? wcur[gk5 + 3]  : bin_lo[2]  ? wcur[gk5 + 2]  : (bin_lo[1]  ? wcur[gk5 + 1]  : wcur[gk5]);
-				assign blk_sh_lo[gb5][gk5] = nib_nz_lo[3] ? wn3 : nib_nz_lo[2] ? wn2 : (nib_nz_lo[1] ? wn1 : wn0);
-			end
-			for (gk5 = 0; gk5 < 12; gk5 = gk5 + 1) begin : g_wnib_hi
-				localparam integer WO = gk5 + 13;
-				wire wn3h = bin_hi[15] ? wcur[WO + 15] : bin_hi[14] ? wcur[WO + 14] : (bin_hi[13] ? wcur[WO + 13] : wcur[WO + 12]);
-				wire wn2h = bin_hi[11] ? wcur[WO + 11] : bin_hi[10] ? wcur[WO + 10] : (bin_hi[9]  ? wcur[WO + 9]  : wcur[WO + 8]);
-				wire wn1h = bin_hi[7]  ? wcur[WO + 7]  : bin_hi[6]  ? wcur[WO + 6]  : (bin_hi[5]  ? wcur[WO + 5]  : wcur[WO + 4]);
-				wire wn0h = bin_hi[3]  ? wcur[WO + 3]  : bin_hi[2]  ? wcur[WO + 2]  : (bin_hi[1]  ? wcur[WO + 1]  : wcur[WO]);
-				assign blk_sh_hi[gb5][gk5] = nib_nz_hi[3] ? wn3h : nib_nz_hi[2] ? wn2h : (nib_nz_hi[1] ? wn1h : wn0h);
-			end
-		end
-
-		wire [4:0] top_blk_1h = {
-			s5_blk_nz_ctl[4],
-			s5_blk_nz_ctl[3] & ~s5_blk_nz_ctl[4],
-			s5_blk_nz_ctl[2] & ~|s5_blk_nz_ctl[4:3],
-			s5_blk_nz_ctl[1] & ~|s5_blk_nz_ctl[4:2],
-			~|s5_blk_nz_ctl[4:1]
-		};
-		wire [4:0] top_blk_1h_lo = {
-			s5_blk_nz_lo[4],
-			s5_blk_nz_lo[3] & ~s5_blk_nz_lo[4],
-			s5_blk_nz_lo[2] & ~|s5_blk_nz_lo[4:3],
-			s5_blk_nz_lo[1] & ~|s5_blk_nz_lo[4:2],
-			~|s5_blk_nz_lo[4:1]
-		};
-		wire [4:0] top_blk_1h_hi = {
-			s5_blk_nz_hi[4],
-			s5_blk_nz_hi[3] & ~s5_blk_nz_hi[4],
-			s5_blk_nz_hi[2] & ~|s5_blk_nz_hi[4:3],
-			s5_blk_nz_hi[1] & ~|s5_blk_nz_hi[4:2],
-			~|s5_blk_nz_hi[4:1]
-		};
-		wire [2:0] s5_top_blk = {
-			top_blk_1h[4],
-			top_blk_1h[3] | top_blk_1h[2],
-			top_blk_1h[3] | top_blk_1h[1]
-		};
-		wire s5_sum_nz = |s5_blk_nz_ctl;
-
-		wire [3:0] s5_sub_msb =
-			({4{top_blk_1h[4]}} & blk_sub_msb[19:16]) |
-			({4{top_blk_1h[3]}} & blk_sub_msb[15:12]) |
-			({4{top_blk_1h[2]}} & blk_sub_msb[11:8])  |
-			({4{top_blk_1h[1]}} & blk_sub_msb[7:4])   |
-			({4{top_blk_1h[0]}} & blk_sub_msb[3:0]);
-
-		wire [6:0] s5_msb = {s5_top_blk, s5_sub_msb};
-
-		wire [12:0] s5_win_43_lo  = s5_blk_nz_lo[4] ? blk_sh_lo[4] : blk_sh_lo[3];
-		wire [12:0] s5_win_21_lo  = s5_blk_nz_lo[2] ? blk_sh_lo[2] : blk_sh_lo[1];
-		wire        s5_sel_43_lo  = s5_blk_nz_lo[4] | s5_blk_nz_lo[3];
-		wire        s5_sel_21_lo  = s5_blk_nz_lo[2] | s5_blk_nz_lo[1];
-		wire [12:0] s5_win_210_lo = s5_sel_21_lo ? s5_win_21_lo : blk_sh_lo[0];
-		wire [11:0] s5_win_43_hi  = s5_blk_nz_hi[4] ? blk_sh_hi[4] : blk_sh_hi[3];
-		wire [11:0] s5_win_21_hi  = s5_blk_nz_hi[2] ? blk_sh_hi[2] : blk_sh_hi[1];
-		wire        s5_sel_43_hi  = s5_blk_nz_hi[4] | s5_blk_nz_hi[3];
-		wire        s5_sel_21_hi  = s5_blk_nz_hi[2] | s5_blk_nz_hi[1];
-		wire [11:0] s5_win_210_hi = s5_sel_21_hi ? s5_win_21_hi : blk_sh_hi[0];
-		wire [24:0] s5_win_top    = {s5_sel_43_hi ? s5_win_43_hi : s5_win_210_hi, s5_sel_43_lo ? s5_win_43_lo : s5_win_210_lo};
-
+		wire [39:0] s5_win_blk =
+			(s5_msb[6:4] == 3'd4) ? {3'b000, s5_sum[76:40]} :
+			(s5_msb[6:4] == 3'd3) ? s5_sum[63:24] :
+			(s5_msb[6:4] == 3'd2) ? s5_sum[47:8]  :
+			(s5_msb[6:4] == 3'd1) ? {s5_sum[31:0], 8'd0} :
+			                        {s5_sum[15:0], 24'd0};
+		wire [27:0] s5_win_med =
+			(s5_msb[3:2] == 2'd3) ? s5_win_blk[39:12] :
+			(s5_msb[3:2] == 2'd2) ? s5_win_blk[35:8]  :
+			(s5_msb[3:2] == 2'd1) ? s5_win_blk[31:4]  :
+			                        s5_win_blk[27:0];
+		wire [24:0] s5_win_top =
+			(s5_msb[1:0] == 2'd3) ? s5_win_med[27:3] :
+			(s5_msb[1:0] == 2'd2) ? s5_win_med[26:2] :
+			(s5_msb[1:0] == 2'd1) ? s5_win_med[25:1] :
+			                        s5_win_med[24:0];
 		wire [23:0] s5_m = s5_win_top[24:1];
-		wire s5_g = s5_win_top[0];
+		wire        s5_g = s5_win_top[0];
 
-		/* Speculative per-block exponent addition in parallel with top_blk_1h selection */
-		wire [4:0] blk_st_nz;
-		wire [7:0] blk_er [0:4];
-		wire [7:0] blk_er_p1 [0:4];
-		wire [4:0] er_hi_co_unused0, er_hi_co_unused1;
-		for (gb5 = 0; gb5 < 5; gb5 = gb5 + 1) begin : g_er5
-			wire [15:0] ebin = blk_st_all[gb5*16 +: 16];
-			wire [3:0] enib = {|ebin[15:12], |ebin[11:8], |ebin[7:4], |ebin[3:0]};
-			assign blk_st_nz[gb5] = |enib;
-			wire [1:0] em3 = {|ebin[15:14], ebin[15] | (!ebin[14] & ebin[13])};
-			wire [1:0] em2 = {|ebin[11:10], ebin[11] | (!ebin[10] & ebin[9])};
-			wire [1:0] em1 = {|ebin[7:6],   ebin[7]  | (!ebin[6]  & ebin[5])};
-			wire [1:0] em0 = {|ebin[3:2],   ebin[3]  | (!ebin[2]  & ebin[1])};
-			wire [3:0] esms = {
-				enib[3] | enib[2],
-				enib[3] | (!enib[2] & enib[1]),
-				enib[3] ? em3 : enib[2] ? em2 : enib[1] ? em1 : em0
-			};
-			wire [3:0] er_lo0_b, er_lo1_b, er_hi_k, er_hi_kp1;
-			wire er_c0_b, er_c1_b;
-			am_add #(.W(4)) u_fma_er_lo0 (.a(s5_exp_base[3:0]), .b(esms), .ci(1'b0), .s(er_lo0_b), .co(er_c0_b));
-			am_add #(.W(4)) u_fma_er_lo1 (.a(s5_exp_base[3:0]), .b(esms), .ci(1'b1), .s(er_lo1_b), .co(er_c1_b));
-			am_add #(.W(4)) u_fma_er_hk  (.a(s5_exp_base[7:4]), .b(gb5[3:0]),     .ci(1'b0), .s(er_hi_k),   .co(er_hi_co_unused0[gb5]));
-			am_add #(.W(4)) u_fma_er_hkp (.a(s5_exp_base[7:4]), .b(gb5[3:0]),     .ci(1'b1), .s(er_hi_kp1), .co(er_hi_co_unused1[gb5]));
-			assign blk_er[gb5]    = {er_c0_b ? er_hi_kp1 : er_hi_k, er_lo0_b};
-			assign blk_er_p1[gb5] = {er_c1_b ? er_hi_kp1 : er_hi_k, er_lo1_b};
-		end
-		wire [4:0] top_blk_1h_er = {
-			blk_st_nz[4],
-			blk_st_nz[3] & ~blk_st_nz[4],
-			blk_st_nz[2] & ~|blk_st_nz[4:3],
-			blk_st_nz[1] & ~|blk_st_nz[4:2],
-			~|blk_st_nz[4:1]
-		};
-		wire [7:0] ku_er_43   = blk_st_nz[4] ? blk_er[4] : blk_er[3];
-		wire [7:0] ku_er_21   = blk_st_nz[2] ? blk_er[2] : blk_er[1];
-		wire       ku_er_s43  = blk_st_nz[4] | blk_st_nz[3];
-		wire       ku_er_s21  = blk_st_nz[2] | blk_st_nz[1];
-		wire [7:0] ku_er_210  = ku_er_s21 ? ku_er_21 : blk_er[0];
-		wire [7:0] s5_er      = ku_er_s43 ? ku_er_43 : ku_er_210;
-		wire [7:0] ku_erp_43  = blk_st_nz[4] ? blk_er_p1[4] : blk_er_p1[3];
-		wire [7:0] ku_erp_21  = blk_st_nz[2] ? blk_er_p1[2] : blk_er_p1[1];
-		wire [7:0] ku_erp_210 = ku_er_s21 ? ku_erp_21 : blk_er_p1[0];
-		wire [7:0] s5_er_p1   = ku_er_s43 ? ku_erp_43 : ku_erp_210;
-		wire [9:0] fma_carry_unused5 = {er_hi_co_unused1, er_hi_co_unused0};
+		wire [11:0] s5_er;
+		wire [7:0]  s5_er_p1;
+		wire [1:0]  fma_carry_unused5;
+		am_add #(.W(12)) u_s5_er    (.a(s5_exp_base), .b({5'd0, s5_msb}), .ci(1'b0), .s(s5_er),    .co(fma_carry_unused5[0]));
+		am_add #(.W(8))  u_s5_er_p1 (.a(s5_er[7:0]),  .b(8'd1),             .ci(1'b0), .s(s5_er_p1), .co(fma_carry_unused5[1]));
 
-		/* Fast per-block prefix OR sticky computation; isolated s5_sum_st register keeps FO <= 16 */
+		/* Prefix-OR sticky computation over 4x 16-bit blocks */
+		wire [3:0]  s5_blk_nz_lo = {|s5_sum[63:48], |s5_sum[47:32], |s5_sum[31:16], |s5_sum[15:0]};
 		wire [15:0] st_pfx [0:3];
+		genvar gb5;
 		for (gb5 = 0; gb5 < 4; gb5 = gb5 + 1) begin : g_st_pfx5
-			wire [15:0] sin = blk_st_all[gb5*16 +: 16];
+			wire [15:0] sin = s5_sum[gb5*16 +: 16];
 			wire [15:0] sp1 = sin | {sin[14:0], 1'b0};
 			wire [15:0] sp2 = sp1 | {sp1[13:0], 2'd0};
 			wire [15:0] sp3 = sp2 | {sp2[11:0], 4'd0};
 			assign st_pfx[gb5] = sp3 | {sp3[7:0], 8'd0};
 		end
-		wire [15:0] st_vec [1:4];
-		assign st_vec[1] = {st_pfx[0][6:0], 9'd0};
-		assign st_vec[2] = {{7{blk_st_nz[0]}} | st_pfx[1][6:0], st_pfx[0][15:7]};
-		assign st_vec[3] = {{7{|blk_st_nz[1:0]}} | st_pfx[2][6:0], {9{blk_st_nz[0]}} | st_pfx[1][15:7]};
-		assign st_vec[4] = {3'd0, {4{blk_st_nz[2]}} | st_pfx[3][3:0], st_pfx[2][15:7]};
-		wire [4:0] blk_st;
-		assign blk_st[0] = 1'b0;
-		for (gb5 = 1; gb5 < 5; gb5 = gb5 + 1) begin : g_bst5
-			wire [3:0] s_hi = blk_s_hi[gb5*4 +: 4];
-			wire [3:0] s_lo = blk_s_lo[gb5*4 +: 4];
-			wire [3:0] st_nib =
-				({4{s_hi[3]}} & st_vec[gb5][15:12]) |
-				({4{s_hi[2]}} & st_vec[gb5][11:8])  |
-				({4{s_hi[1]}} & st_vec[gb5][7:4])   |
-				({4{s_hi[0]}} & st_vec[gb5][3:0]);
-			if (gb5 == 4) begin : g_bst4_lo
-				assign blk_st[gb5] = (|(s_lo & st_nib)) || (|blk_st_nz[1:0]);
-			end else begin : g_bst_n
-				assign blk_st[gb5] = |(s_lo & st_nib);
-			end
-		end
+		wire [15:0] st_vec1 = {st_pfx[0][6:0], 9'd0};
+		wire [15:0] st_vec2 = {{7{s5_blk_nz_lo[0]}} | st_pfx[1][6:0], st_pfx[0][15:7]};
+		wire [15:0] st_vec3 = {{7{|s5_blk_nz_lo[1:0]}} | st_pfx[2][6:0], {9{s5_blk_nz_lo[0]}} | st_pfx[1][15:7]};
+		wire [15:0] st_vec4 = {3'd0, {4{s5_blk_nz_lo[2]}} | st_pfx[3][3:0], st_pfx[2][15:7]};
+		wire        s5_st_1 = st_vec1[s5_msb[3:0]];
+		wire        s5_st_2 = st_vec2[s5_msb[3:0]];
+		wire        s5_st_3 = st_vec3[s5_msb[3:0]];
+		wire        s5_st_4 = st_vec4[s5_msb[3:0]] || (|s5_blk_nz_lo[1:0]);
+		wire        s5_st   =
+			(s5_msb[6:4] == 3'd4) ? s5_st_4 :
+			(s5_msb[6:4] == 3'd3) ? s5_st_3 :
+			(s5_msb[6:4] == 3'd2) ? s5_st_2 :
+			(s5_msb[6:4] == 3'd1) ? s5_st_1 : 1'b0;
 
 		/* --- Stage 6: Pipeline match & Rounding for LAT >= 6 --- */
-		/* Precompute early/FF-only bypass and rounding controls in Stage 5 (keeps Stage 5 sum->m/st crisp) */
-		reg [4:0]  s6_byp_0v, s6_byp_1v, s6_sat_v;
+		reg        s6_byp, s6_sat;
 		reg [31:0] s6_bypass_val;
-
 		reg [23:0] s6_m;
-		reg        s6_g, s6_g_0, s6_g_1, s6_g_lsb, s6_m_lsb;
-		reg [4:1]  s6_top_blk_v0, s6_top_blk_v1, s6_top_blk_v2, s6_top_blk_v3, s6_top_blk_v4;
-		reg [4:1]  s6_blk_st_v0, s6_blk_st_v1, s6_blk_st_v2, s6_blk_st_v3, s6_blk_st_v4;
+		reg        s6_g, s6_st;
 		reg [7:0]  s6_er8, s6_er_p1;
-		reg [4:0]  s6_sr_v, s6_up_need_gst_v, s6_up_need_g_v, s6_up_rne_v, s6_odd_v, s6_ovf_inf_v;
-		reg [4:0]  s6_os_c0, s6_os_c1, s6_on_c0, s6_on_c1, s6_za_c0, s6_za_c1, s6_nm_c0, s6_nm_c1;
+		reg        s6_sr, s6_up_need_gst, s6_up_need_g, s6_up_rne, s6_odd, s6_ovf_inf;
+		reg        s6_os_c0, s6_os_c1, s6_on_c0, s6_on_c1, s6_za_c0, s6_za_c1;
 
-		wire s5_ge1_0_w =  f_msb_ge_td(s5_td_ge1_0,   s5_blk_nz_thr,  blk_thr_all);
-		wire s5_ge1_1_w =  f_msb_ge_td(s5_td_ge1_1,   s5_blk_nz_thr1, blk_thr1_all);
-		wire s5_ovf_0_w =  f_msb_ge_td(s5_td_ovf_0,   s5_blk_nz_thr,  blk_thr_all);
-		wire s5_ovf_1_w =  f_msb_ge_td(s5_td_ovf_1,   s5_blk_nz_thr1, blk_thr1_all);
-		wire s5_udf_0_w = !f_msb_ge_td(s5_td_udf0_p1, s5_blk_nz_thr,  blk_thr_all);
-		wire s5_udf_1_w = !f_msb_ge_td(s5_td_udf1_p1, s5_blk_nz_thr1, blk_thr1_all);
-		wire s5_hi_0_w  = s5_sat   ? s5_ge1_0_w : s5_ovf_0_w;
-		wire s5_hi_1_w  = s5_sat_b ? s5_ge1_1_w : s5_ovf_1_w;
+		wire s5_ge1_0_w = !s5_er[11] && (|s5_er[10:7] || (&s5_er[6:0]));
+		wire s5_ge1_1_w = !s5_er[11] && (|s5_er[10:7] || (&s5_er[6:1]));
+		wire s5_ovf_0_w = !s5_er[11] && (|s5_er[10:8] || (&s5_er[7:0]));
+		wire s5_ovf_1_w = !s5_er[11] && (|s5_er[10:8] || (&s5_er[7:1]));
+		wire s5_udf_0_w =  s5_er[11] || (s5_er[10:0] == 11'd0);
+		wire s5_udf_1_w =  s5_er[11];
 		wire        s5_bypass_rnd = !s5_fma || s5_spec_hit || !s5_sum_nz;
-		wire [31:0] s5_z_val = {s5_sat_v[4] ? 1'b0 : s5_rdn, 31'd0};
-		wire [31:0] s5_bypass_val = {
-			!s5_fma_v[4] ? s5_rs_other[31:25] : s5_spec_v[4] ? s5_spec_res[31:25] : s5_z_val[31:25],
-			!s5_fma_v[3] ? s5_rs_other[24:18] : s5_spec_v[3] ? s5_spec_res[24:18] : s5_z_val[24:18],
-			!s5_fma_v[2] ? s5_rs_other[17:12] : s5_spec_v[2] ? s5_spec_res[17:12] : s5_z_val[17:12],
-			!s5_fma_v[1] ? s5_rs_other[11:6]  : s5_spec_v[1] ? s5_spec_res[11:6]  : s5_z_val[11:6],
-			!s5_fma_v[0] ? s5_rs_other[5:0]   : s5_spec_v[0] ? s5_spec_res[5:0]   : s5_z_val[5:0]
-		};
+		wire [31:0] s5_z_val      = {s5_sat ? 1'b0 : s5_rdn, 31'd0};
+		wire [31:0] s5_bypass_val = !s5_fma ? s5_rs_other : s5_spec_hit ? s5_spec_res : s5_z_val;
 		wire s5_up_need_gst = (s5_rm == 3'd2 && s5_sr) || (s5_rm == 3'd3 && !s5_sr);
 		wire s5_up_need_g   = (s5_rm == 3'd4);
 		wire s5_up_rne      = (s5_rm == 3'd0) || (s5_rm == 3'd7);
 		wire s5_odd         = (s5_rm == 3'd5 || s5_rm == 3'd6);
 		wire s5_ovf_inf     = (s5_rm == 3'd1 || s5_rm == 3'd5 || s5_rm == 3'd6 ||
 		                       (s5_rm == 3'd2 && !s5_sr) || (s5_rm == 3'd3 && s5_sr));
-		wire s5_os_0_w = s5_sat   && !s5_sr && s5_ge1_0_w;
-		wire s5_os_1_w = s5_sat_b && !s5_sr && s5_ge1_1_w;
-		wire s5_on_0_w = !s5_sat   && s5_ovf_0_w;
-		wire s5_on_1_w = !s5_sat_b && s5_ovf_1_w;
-		wire s5_za_0_w = (s5_sat_c && s5_sr) || s5_udf_0_w;
-		wire s5_za_1_w = (s5_sat_c && s5_sr) || s5_udf_1_w;
-		wire s5_en_nm  = !s5_bypass_rnd && !(s5_sat_c && s5_sr);
-		wire s5_nm_0_w = s5_en_nm && !s5_udf_0_w && !s5_hi_0_w;
-		wire s5_nm_1_w = s5_en_nm && !s5_udf_1_w && !s5_hi_1_w;
+		wire s5_os_0_w = s5_sat && !s5_sr && s5_ge1_0_w;
+		wire s5_os_1_w = s5_sat && !s5_sr && s5_ge1_1_w;
+		wire s5_on_0_w = !s5_sat && s5_ovf_0_w;
+		wire s5_on_1_w = !s5_sat && s5_ovf_1_w;
+		wire s5_za_0_w = (s5_sat && s5_sr) || s5_udf_0_w;
+		wire s5_za_1_w = (s5_sat && s5_sr) || s5_udf_1_w;
 
 		always @(posedge clk) begin
 			if (en) begin
-				s6_byp_0v      <= {5{s5_bypass_rnd}};
-				s6_byp_1v      <= {5{s5_bypass_rnd}};
+				s6_byp         <= s5_bypass_rnd;
 				s6_bypass_val  <= s5_bypass_val;
-				s6_sat_v       <= {5{s5_sat}};
-				s6_m            <= s5_m;
-				s6_g            <= s5_g;
-				s6_g_0          <= s5_g;
-				s6_g_1          <= s5_g;
-				s6_g_lsb        <= s5_g;
-				s6_m_lsb        <= s5_m[0];
-				s6_top_blk_v0   <= top_blk_1h[4:1];
-				s6_top_blk_v1   <= top_blk_1h[4:1];
-				s6_top_blk_v2   <= top_blk_1h[4:1];
-				s6_top_blk_v3   <= top_blk_1h[4:1];
-				s6_top_blk_v4   <= top_blk_1h[4:1];
-				s6_blk_st_v0    <= blk_st[4:1];
-				s6_blk_st_v1    <= blk_st[4:1];
-				s6_blk_st_v2    <= blk_st[4:1];
-				s6_blk_st_v3    <= blk_st[4:1];
-				s6_blk_st_v4    <= blk_st[4:1];
-				s6_er8          <= s5_er[7:0];
-				s6_er_p1        <= s5_er_p1[7:0];
-				s6_sr_v         <= {5{s5_sr}};
-				s6_up_need_gst_v<= {5{s5_up_need_gst}};
-				s6_up_need_g_v  <= {5{s5_up_need_g}};
-				s6_up_rne_v     <= {5{s5_up_rne}};
-				s6_odd_v        <= {5{s5_odd}};
-				s6_ovf_inf_v    <= {5{s5_ovf_inf}};
-				s6_os_c0        <= {5{s5_os_0_w}};
-				s6_os_c1        <= {5{s5_os_1_w}};
-				s6_on_c0        <= {5{s5_on_0_w}};
-				s6_on_c1        <= {5{s5_on_1_w}};
-				s6_za_c0        <= {5{s5_za_0_w}};
-				s6_za_c1        <= {5{s5_za_1_w}};
-				s6_nm_c0        <= {5{s5_nm_0_w}};
-				s6_nm_c1        <= {5{s5_nm_1_w}};
+				s6_sat         <= s5_sat;
+				s6_m           <= s5_m;
+				s6_g           <= s5_g;
+				s6_st          <= s5_st;
+				s6_er8         <= s5_er[7:0];
+				s6_er_p1       <= s5_er_p1;
+				s6_sr          <= s5_sr;
+				s6_up_need_gst <= s5_up_need_gst;
+				s6_up_need_g   <= s5_up_need_g;
+				s6_up_rne      <= s5_up_rne;
+				s6_odd         <= s5_odd;
+				s6_ovf_inf     <= s5_ovf_inf;
+				s6_os_c0       <= s5_os_0_w;
+				s6_os_c1       <= s5_os_1_w;
+				s6_on_c0       <= s5_on_0_w;
+				s6_on_c1       <= s5_on_1_w;
+				s6_za_c0       <= s5_za_0_w;
+				s6_za_c1       <= s5_za_1_w;
 			end
 		end
 
-		/* Speculative Stage 6 rounding for s6_st=0 vs s6_st=1: keeps max depth <= 12 cmos3 & FO <= 14 */
-		wire [4:0] s6_st_v = {
-			|(s6_top_blk_v4 & s6_blk_st_v4),
-			|(s6_top_blk_v3 & s6_blk_st_v3),
-			|(s6_top_blk_v2 & s6_blk_st_v2),
-			|(s6_top_blk_v1 & s6_blk_st_v1),
-			|(s6_top_blk_v0 & s6_blk_st_v0)
-		};
-		wire s6_st_top0_unused = top_blk_1h[0] & blk_st[0];
+		/* Non-speculative Stage 6 rounding */
 		wire [24:0] s6_m_p1;
 		wire        s6_inc_co_unused;
 		am_add #(.W(25)) u_s6_inc (.a({1'b0, s6_m}), .b(25'd1), .ci(1'b0), .s(s6_m_p1), .co(s6_inc_co_unused));
-		wire        s6_m_all1 = s6_m_p1[24];
-		wire s6_rnd_carry_unused = s6_g;
+		wire s6_m_all1 = s6_m_p1[24];
 
-		wire [4:0] s6_up_0v = (s6_up_need_gst_v & {5{s6_g_0}}) | (s6_up_need_g_v & {5{s6_g_0}}) | (s6_up_rne_v & {5{s6_g_0 & s6_m_lsb}});
-		wire [4:0] s6_up_1v = s6_up_need_gst_v | (s6_up_need_g_v & {5{s6_g_1}}) | (s6_up_rne_v & {5{s6_g_1}});
-		wire [4:0] s6_mc_0v = {5{s6_m_all1}} & s6_up_0v;
-		wire [4:0] s6_mc_1v = {5{s6_m_all1}} & s6_up_1v;
-		wire [2:0] s6_os_0, s6_on_0, s6_nm_0, s6_os_1, s6_on_1, s6_nm_1;
-		genvar gi_s6s;
-		for (gi_s6s = 0; gi_s6s < 3; gi_s6s = gi_s6s + 1) begin : g_s6_sl
-			assign s6_os_0[gi_s6s] = s6_mc_0v[gi_s6s] ? s6_os_c1[gi_s6s] : s6_os_c0[gi_s6s];
-			assign s6_on_0[gi_s6s] = s6_mc_0v[gi_s6s] ? s6_on_c1[gi_s6s] : s6_on_c0[gi_s6s];
-			assign s6_nm_0[gi_s6s] = s6_mc_0v[gi_s6s] ? s6_nm_c1[gi_s6s] : s6_nm_c0[gi_s6s];
-			assign s6_os_1[gi_s6s] = s6_mc_1v[gi_s6s] ? s6_os_c1[gi_s6s] : s6_os_c0[gi_s6s];
-			assign s6_on_1[gi_s6s] = s6_mc_1v[gi_s6s] ? s6_on_c1[gi_s6s] : s6_on_c0[gi_s6s];
-			assign s6_nm_1[gi_s6s] = s6_mc_1v[gi_s6s] ? s6_nm_c1[gi_s6s] : s6_nm_c0[gi_s6s];
-		end
-		wire [17:0] s6_mr_0_lo = {
-			s6_up_0v[2] ? s6_m_p1[17:15] : s6_m[17:15],
-			s6_up_0v[1] ? s6_m_p1[14:9]  : s6_m[14:9],
-			s6_up_0v[0] ? s6_m_p1[8:1]   : s6_m[8:1],
-			s6_mc_0v[0] ? 1'b0 : s6_odd_v[0] ? (s6_m_lsb | s6_g_lsb) : (s6_up_0v[0] ? s6_m_p1[0] : s6_m_lsb)
+		wire s6_up     = (s6_up_need_gst & (s6_g | s6_st)) | (s6_up_need_g & s6_g) | (s6_up_rne & s6_g & (s6_st | s6_m[0]));
+		wire s6_mc     = s6_m_all1 & s6_up;
+		wire s6_os     = s6_mc ? s6_os_c1 : s6_os_c0;
+		wire s6_on     = s6_mc ? s6_on_c1 : s6_on_c0;
+		wire s6_za     = s6_mc ? s6_za_c1 : s6_za_c0;
+		wire [7:0] s6_er_fin = s6_mc ? s6_er_p1 : s6_er8;
+		wire [23:0] s6_mr = {
+			s6_up ? s6_m_p1[23:1] : s6_m[23:1],
+			s6_mc ? 1'b0 : s6_odd ? (s6_m[0] | s6_g | s6_st) : (s6_up ? s6_m_p1[0] : s6_m[0])
 		};
-		wire [17:0] s6_mr_1_lo = {
-			s6_up_1v[2] ? s6_m_p1[17:15] : s6_m[17:15],
-			s6_up_1v[1] ? s6_m_p1[14:9]  : s6_m[14:9],
-			s6_up_1v[0] ? s6_m_p1[8:1]   : s6_m[8:1],
-			s6_mc_1v[0] ? 1'b0 : s6_odd_v[0] ? 1'b1 : (s6_up_1v[0] ? s6_m_p1[0] : s6_m_lsb)
-		};
-
-		/* Speculate [31:23] and non-normal [22:18] for mc=0 vs mc=1 off FFs so s6_m_all1 sees only 2 mux levels */
-		wire [31:25] cur0_top_c0 = s6_byp_0v[4] ? s6_bypass_val[31:25] : (s6_on_c0[4] ? {s6_sr_v[4], 6'h3F} : s6_os_c0[4] ? 7'h1F : s6_za_c0[4] ? {(s6_sat_v[4] ? 1'b0 : s6_sr_v[4]), 6'd0} : {(s6_sat_v[4] ? 1'b0 : s6_sr_v[4]), s6_er8[7:2]});
-		wire [31:25] cur0_top_c1 = s6_byp_0v[4] ? s6_bypass_val[31:25] : (s6_on_c1[4] ? {s6_sr_v[4], 6'h3F} : s6_os_c1[4] ? 7'h1F : s6_za_c1[4] ? {(s6_sat_v[4] ? 1'b0 : s6_sr_v[4]), 6'd0} : {(s6_sat_v[4] ? 1'b0 : s6_sr_v[4]), s6_er_p1[7:2]});
-		wire [31:25] cur1_top_c0 = s6_byp_1v[4] ? s6_bypass_val[31:25] : (s6_on_c0[4] ? {s6_sr_v[4], 6'h3F} : s6_os_c0[4] ? 7'h1F : s6_za_c0[4] ? {(s6_sat_v[4] ? 1'b0 : s6_sr_v[4]), 6'd0} : {(s6_sat_v[4] ? 1'b0 : s6_sr_v[4]), s6_er8[7:2]});
-		wire [31:25] cur1_top_c1 = s6_byp_1v[4] ? s6_bypass_val[31:25] : (s6_on_c1[4] ? {s6_sr_v[4], 6'h3F} : s6_os_c1[4] ? 7'h1F : s6_za_c1[4] ? {(s6_sat_v[4] ? 1'b0 : s6_sr_v[4]), 6'd0} : {(s6_sat_v[4] ? 1'b0 : s6_sr_v[4]), s6_er_p1[7:2]});
-		wire [31:25] cur0_top = s6_mc_0v[4] ? cur0_top_c1 : cur0_top_c0;
-		wire [31:25] cur1_top = s6_mc_1v[4] ? cur1_top_c1 : cur1_top_c0;
-
-		wire [24:23] cur0_e10_c0 = s6_byp_0v[3] ? s6_bypass_val[24:23] : (s6_on_c0[3] ? {1'b1, !s6_ovf_inf_v[3]} : s6_os_c0[3] ? 2'b11 : s6_za_c0[3] ? 2'b00 : s6_er8[1:0]);
-		wire [24:23] cur0_e10_c1 = s6_byp_0v[3] ? s6_bypass_val[24:23] : (s6_on_c1[3] ? {1'b1, !s6_ovf_inf_v[3]} : s6_os_c1[3] ? 2'b11 : s6_za_c1[3] ? 2'b00 : s6_er_p1[1:0]);
-		wire [24:23] cur1_e10_c0 = s6_byp_1v[3] ? s6_bypass_val[24:23] : (s6_on_c0[3] ? {1'b1, !s6_ovf_inf_v[3]} : s6_os_c0[3] ? 2'b11 : s6_za_c0[3] ? 2'b00 : s6_er8[1:0]);
-		wire [24:23] cur1_e10_c1 = s6_byp_1v[3] ? s6_bypass_val[24:23] : (s6_on_c1[3] ? {1'b1, !s6_ovf_inf_v[3]} : s6_os_c1[3] ? 2'b11 : s6_za_c1[3] ? 2'b00 : s6_er_p1[1:0]);
-		wire [24:23] cur0_e10 = s6_mc_0v[3] ? cur0_e10_c1 : cur0_e10_c0;
-		wire [24:23] cur1_e10 = s6_mc_1v[3] ? cur1_e10_c1 : cur1_e10_c0;
-
-		wire [22:18] cur0_mn_c0 = s6_byp_0v[3] ? s6_bypass_val[22:18] : (s6_on_c0[3] ? {5{s6_ovf_inf_v[3]}} : 5'd0);
-		wire [22:18] cur0_mn_c1 = s6_byp_0v[3] ? s6_bypass_val[22:18] : (s6_on_c1[3] ? {5{s6_ovf_inf_v[3]}} : 5'd0);
-		wire [22:18] cur1_mn_c0 = s6_byp_1v[3] ? s6_bypass_val[22:18] : (s6_on_c0[3] ? {5{s6_ovf_inf_v[3]}} : 5'd0);
-		wire [22:18] cur1_mn_c1 = s6_byp_1v[3] ? s6_bypass_val[22:18] : (s6_on_c1[3] ? {5{s6_ovf_inf_v[3]}} : 5'd0);
-		wire [22:18] cur_mn_0   = s6_mc_0v[3] ? cur0_mn_c1 : cur0_mn_c0;
-		wire [22:18] cur_mn_1   = s6_mc_1v[3] ? cur1_mn_c1 : cur1_mn_c0;
-		wire         s6_up_mhi  = s6_st_v[3] ? s6_up_1v[3] : s6_up_0v[3];
-		wire [22:18] s6_mr_mhi  = s6_up_mhi ? s6_m_p1[22:18] : s6_m[22:18];
-		wire [22:18] cur_m_hi   = (s6_st_v[3] ? cur_mn_1 : cur_mn_0) | ({5{s6_nm_c0[3]}} & s6_mr_mhi);
-
-		wire [17:0] cur_rs_0_lo = {
-			s6_byp_0v[2] ? s6_bypass_val[17:12] : (s6_on_0[2] ? {6{s6_ovf_inf_v[2]}} : s6_nm_0[2] ? s6_mr_0_lo[17:12] : 6'd0),
-			s6_byp_0v[1] ? s6_bypass_val[11:6]  : (s6_on_0[1] ? {6{s6_ovf_inf_v[1]}} : s6_nm_0[1] ? s6_mr_0_lo[11:6]  : 6'd0),
-			s6_byp_0v[0] ? s6_bypass_val[5:0]   : (s6_on_0[0] ? {6{s6_ovf_inf_v[0]}} : s6_nm_0[0] ? s6_mr_0_lo[5:0]   : 6'd0)
-		};
-		wire [17:0] cur_rs_1_lo = {
-			s6_byp_1v[2] ? s6_bypass_val[17:12] : (s6_on_1[2] ? {6{s6_ovf_inf_v[2]}} : s6_nm_1[2] ? s6_mr_1_lo[17:12] : 6'd0),
-			s6_byp_1v[1] ? s6_bypass_val[11:6]  : (s6_on_1[1] ? {6{s6_ovf_inf_v[1]}} : s6_nm_1[1] ? s6_mr_1_lo[11:6]  : 6'd0),
-			s6_byp_1v[0] ? s6_bypass_val[5:0]   : (s6_on_1[0] ? {6{s6_ovf_inf_v[0]}} : s6_nm_1[0] ? s6_mr_1_lo[5:0]   : 6'd0)
-		};
-		wire [31:0] cur_rs = (LAT >= 6) ? {
-			s6_st_v[4] ? cur1_top : cur0_top,
-			s6_st_v[3] ? cur1_e10 : cur0_e10,
-			cur_m_hi,
-			s6_st_v[2] ? cur_rs_1_lo[17:12] : cur_rs_0_lo[17:12],
-			s6_st_v[1] ? cur_rs_1_lo[11:6]  : cur_rs_0_lo[11:6],
-			s6_st_v[0] ? cur_rs_1_lo[5:0]   : cur_rs_0_lo[5:0]
-		} :
+		wire [31:0] s6_fma_res =
+			s6_on ? {s6_sr, s6_ovf_inf ? 31'h7F7FFFFF : 31'h7F800000} :
+			s6_os ? 32'h3F800000 :
+			s6_za ? {(s6_sat ? 1'b0 : s6_sr), 31'd0} :
+			{(s6_sat ? 1'b0 : s6_sr), s6_er_fin, s6_mr[22:0]};
+		wire [31:0] cur_rs = (LAT >= 6) ? (s6_byp ? s6_bypass_val : s6_fma_res) :
 		                     (LAT >= 5) ? (s5_fma ? fma_r : s5_rs_other) :
 		                     s4_fma ? fma_r : s4_other;
-		wire [24:0] s6_mr = {2'b01, s6_mr_mhi, s6_mr_0_lo};
-		wire unused_s6_odd4 = &{1'b0, s6_odd_v[4], s6_ovf_inf_v[4], s6_ovf_inf_v[0], s6_nm_c1[4:3], s6_os_c0[3], s6_os_c1[3], s6_za_c0[3], s6_za_c1[3],
-			s6_os_0, s6_os_1, s6_za_c0[2:0], s6_za_c1[2:0]};
 		wire        cur_sat = (LAT >= 5) ? s5_sat : s4_sat;
 		wire        cur_flt = (LAT >= 5) ? s5_flt : s4_is_flt;
 
 		assign res = (LAT >= 6) ? cur_rs : ((cur_sat && cur_flt) ? f_sat(cur_rs) : cur_rs);
 		wire unused_c4 = &{1'b0, carry_unused1_neg, carry_unused2_e, carry_unused2_er, s1_fract_bo_unused, s1_fma_carry_unused, carry_unused3_mr, carry_unused3_ep,
-			fma3_carry_unused, carry_unused_c_p, fma_carry_unused5, fma_thr_bo_unused, s4_exp_base[11:8],
-			s2_fma_sub_carry_unused, s2_fract_carry_unused, unused_s2_fnz, unused_s3_sum_lo_chk, unused_s4_op_chk, s6_st_top0_unused,
-			s3_e[11:8], pr_s4[65:64], s6_rnd_carry_unused, s6_mr[24:23], s6_m_p1[24], fma3_rs, s5_msb, unused_s3_cw_hi, unused_s2_n24w6};
+			fma3_carry_unused, carry_unused_p_c_hi, carry_unused_c_p, fma_carry_unused4_exp, fma_carry_unused5,
+			s2_fma_sub_carry_unused, s2_fract_carry_unused, unused_s2_fnz, unused_s3_sum_lo_chk, unused_s4_op_chk,
+			s3_e[11:8], pr_s4[65:64], s6_inc_co_unused, s6_mr[23], s6_m_p1[24], fma3_rs, unused_s3_cw_hi, unused_s2_n24w6};
 	end
 	endgenerate
 

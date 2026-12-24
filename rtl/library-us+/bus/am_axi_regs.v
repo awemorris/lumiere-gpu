@@ -127,34 +127,53 @@ module am_axi_regs #(
 	wire w_step_any = w_step_lo || w_step_hi;
 	wire w_sel_upper = w_step_hi || (w_step_lo && w_hi_only);
 
+	always @(posedge clk) begin
+		if (aw_fire) begin
+			aw_addr <= s_awaddr;
+			aw_id   <= s_awid;
+		end
+
+		if (w_fire) begin
+			w_data_q <= s_wdata;
+			w_strb_q <= s_wstrb;
+			w_last_q <= s_wlast;
+		end
+
+		case (w_state)
+		W_IDLE: begin
+			if (aw_full && w_buf_valid) begin
+				r_reg_waddr <= {aw_addr[ADDR_BITS-1:3], w_hi_only ? 3'b100 : 3'b000};
+				if (!w_both && w_last_q)
+					b_id <= aw_id;
+			end
+		end
+		W_UPPER: begin
+			r_reg_waddr <= {aw_addr[ADDR_BITS-1:3], 3'b100};
+			if (w_last_q)
+				b_id <= aw_id;
+		end
+		endcase
+
+		if (w_step_any) begin
+			r_reg_wdata <= w_sel_upper ? w_data_q[63:32] : w_data_q[31:0];
+			r_reg_wstrb <= w_sel_upper ? w_strb_q[7:4]   : w_strb_q[3:0];
+		end
+	end
+
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			aw_full <= 1'b0;
-			aw_addr <= {ADDR_BITS{1'b0}};
-			aw_id <= {ID_W{1'b0}};
 			b_valid <= 1'b0;
-			b_id <= {ID_W{1'b0}};
 			w_state <= W_IDLE;
 			w_buf_valid <= 1'b0;
-			w_strb_q <= 8'd0;
-			w_last_q <= 1'b0;
 			s_awready_q <= 1'b0;
 			s_wready_q <= 1'b0;
 			r_reg_wr <= 1'b0;
-			r_reg_waddr <= {ADDR_BITS{1'b0}};
-			r_reg_wdata <= 32'd0;
-			r_reg_wstrb <= 4'd0;
 		end else begin
-			if (aw_fire) begin
-				aw_addr <= s_awaddr;
+			if (aw_fire)
 				aw_full <= 1'b1;
-				aw_id <= s_awid;
-			end
 
 			if (w_fire) begin
-				w_data_q <= s_wdata;
-				w_strb_q <= s_wstrb;
-				w_last_q <= s_wlast;
 				w_buf_valid <= 1'b1;
 				s_wready_q <= 1'b0;
 			end
@@ -163,7 +182,6 @@ module am_axi_regs #(
 			W_IDLE: begin
 				if (aw_full && w_buf_valid) begin
 					r_reg_wr <= w_has_strb;
-					r_reg_waddr <= {aw_addr[ADDR_BITS-1:3], w_hi_only ? 3'b100 : 3'b000};
 					if (w_both) begin
 						w_state <= W_UPPER;
 					end else begin
@@ -171,7 +189,6 @@ module am_axi_regs #(
 						if (w_last_q) begin
 							aw_full <= 1'b0;
 							b_valid <= 1'b1;
-							b_id <= aw_id;
 						end else begin
 							s_wready_q <= 1'b1;
 						end
@@ -182,26 +199,16 @@ module am_axi_regs #(
 			end
 			W_UPPER: begin
 				r_reg_wr <= 1'b1;
-				r_reg_waddr <= {aw_addr[ADDR_BITS-1:3], 3'b100};
 				w_state <= W_IDLE;
 				w_buf_valid <= 1'b0;
 				if (w_last_q) begin
 					aw_full <= 1'b0;
 					b_valid <= 1'b1;
-					b_id <= aw_id;
 				end else begin
 					s_wready_q <= 1'b1;
 				end
 			end
 			endcase
-
-			if (w_step_any) begin
-				r_reg_wdata <= w_sel_upper ? w_data_q[63:32] : w_data_q[31:0];
-				r_reg_wstrb <= w_sel_upper ? w_strb_q[7:4]   : w_strb_q[3:0];
-			end else begin
-				r_reg_wdata <= 32'd0;
-				r_reg_wstrb <= 4'd0;
-			end
 
 			if (b_valid && s_bready)
 				b_valid <= 1'b0;
@@ -264,33 +271,47 @@ module am_axi_regs #(
 	assign r_left_nb = r_left_n;
 	assign unused_rlb_bo = 1'b0;
 
+	always @(posedge clk) begin
+		if (r_is_fl)
+			r_data_lo <= reg_rdata;
+		if (r_is_fd) begin
+			r_data[31:0]  <= r_is_fh ? reg_rdata : r_data_lo;
+			r_data[63:32] <= reg_rdata;
+		end
+
+		case (r_state)
+		R_IDLE: begin
+			if (ar_fire) begin
+				r_reg_raddr <= {s_araddr[ADDR_BITS-1:3], s_araddr[2] ? 3'b100 : 3'b000};
+				r_addr <= s_araddr;
+				r_id <= s_arid;
+				r_left <= s_arlen;
+				r_last_q <= (s_arlen == {LEN_W{1'b0}});
+			end
+		end
+		R_WAIT_LO: begin
+			r_reg_raddr <= {r_addr[ADDR_BITS-1:3], 3'b100};
+		end
+		default: ;
+		endcase
+
+		if (r_valid && s_rready && !r_last_q) begin
+			r_left <= r_left_n;
+			r_last_q <= (r_left_n == {LEN_W{1'b0}});
+			r_reg_raddr <= {r_addr[ADDR_BITS-1:3], r_addr[2] ? 3'b100 : 3'b000};
+		end
+	end
+
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			r_state <= R_IDLE;
 			r_valid <= 1'b0;
 			s_arready_q <= 1'b0;
-			r_addr <= {ADDR_BITS{1'b0}};
-			r_id <= {ID_W{1'b0}};
-			r_left <= {LEN_W{1'b0}};
-			r_last_q <= 1'b0;
 			r_reg_rd <= 1'b0;
-			r_reg_raddr <= {ADDR_BITS{1'b0}};
 		end else begin
-			if (r_is_fl)
-				r_data_lo <= reg_rdata;
-			if (r_is_fd) begin
-				r_data[31:0]  <= r_is_fh ? reg_rdata : r_data_lo;
-				r_data[63:32] <= reg_rdata;
-			end
-
 			case (r_state)
 			R_IDLE: begin
 				if (ar_fire) begin
-					r_reg_raddr <= {s_araddr[ADDR_BITS-1:3], s_araddr[2] ? 3'b100 : 3'b000};
-					r_addr <= s_araddr;
-					r_id <= s_arid;
-					r_left <= s_arlen;
-					r_last_q <= (s_arlen == {LEN_W{1'b0}});
 					r_reg_rd <= 1'b1;
 					r_state <= s_araddr[2] ? R_WAIT_HI : R_WAIT_LO;
 					s_arready_q <= 1'b0;
@@ -312,7 +333,6 @@ module am_axi_regs #(
 			end
 			R_WAIT_LO: begin
 				r_reg_rd <= 1'b1;
-				r_reg_raddr <= {r_addr[ADDR_BITS-1:3], 3'b100};
 				r_state <= R_FETCH_LO;
 			end
 			R_FETCH_LO: begin
@@ -335,11 +355,8 @@ module am_axi_regs #(
 					r_valid <= 1'b0;
 					s_arready_q <= 1'b1;
 				end else begin
-					r_left <= r_left_n;
-					r_last_q <= (r_left_n == {LEN_W{1'b0}});
 					r_valid <= 1'b0;
 					r_reg_rd <= 1'b1;
-					r_reg_raddr <= {r_addr[ADDR_BITS-1:3], r_addr[2] ? 3'b100 : 3'b000};
 					r_state <= r_addr[2] ? R_WAIT_HI : R_WAIT_LO;
 				end
 			end

@@ -1,0 +1,6 @@
+# IP cores that only CFG_BOARD_LOCAL_DRAM instantiates (atg_kc705_mig).
+atg_kc705_bar2_cc
+atg_kc705_bar2_up
+atg_kc705_mem_xbar
+atg_kc705_axi_cc
+atg_kc705_ddr3

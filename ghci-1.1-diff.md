@@ -1,6 +1,6 @@
-# GHCI 1.0 (`ghci.md`) -> GHCI 1.1 (`ghci-1.1.md`) 仕様差分一覧（Vulkan 1.3 準拠対応）
+# GHCI 1.0 (`ghci-v001.md`) -> GHCI 1.1 (`ghci-v003.md`) 仕様差分一覧（Vulkan 1.3 準拠対応）
 
-本ドキュメントは [ghci.md](ghci.md)（GHCI 1.0）から [ghci-1.1.md](ghci-1.1.md)（GHCI 1.1、Vulkan 1.3 準拠）への仕様変更点・追加要件・互換性整理を記録する。
+本ドキュメントは [ghci-v001.md](ghci-v001.md)（GHCI 1.0）から [ghci-v003.md](ghci-v003.md)（GHCI 1.1、Vulkan 1.3 準拠）への仕様変更点・追加要件・互換性整理を記録する。
 
 ---
 
@@ -8,7 +8,7 @@
 
 ### 1.1 Vulkan 1.3 必須（Mandatory）要件のギャップ
 
-| 項目 | GHCI 1.0 (`ghci.md`) の現状 | GHCI 1.1 (`ghci-1.1.md`) での変更方針 |
+| 項目 | GHCI 1.0 (`ghci-v001.md`) の現状 | GHCI 1.1 (`ghci-v003.md`) での変更方針 |
 | :--- | :--- | :--- |
 | **Extended Dynamic State 1 & 2** (`VK_EXT_extended_dynamic_state{,2}`) | `CMD_SET_DYNAMIC_STATE` (`0x26`, §7.3) が Depth Bias / Blend Constants / Stencil Mask・Ref / Line Width / Blend Attachment / Border Color のみ対応。Cull/FrontFace/Topology/Depth・Stencil Enable・Op/RasterizerDiscard/PrimitiveRestart は `GhciPipelineState` 固定、`depthBoundsTestEnable` なし、単一 Viewport/Scissor のみ。 | `CMD_SET_DYNAMIC_STATE` (`0x26`) を拡張し、Extended Dynamic State 1/2 全状態および複数 Viewport/Scissor・`depthBoundsTestEnable`・Vertex Buffer Stride 動的設定に対応。 |
 | **`vkCmdDispatchBase` (1.1 Core)** | `CMD_DISPATCH` (`0x30`) は `group_count_x/y/z` のみ（ベースオフセットなし）。 | `CMD_DISPATCH_BASE`（または `CMD_DISPATCH` 拡張）を追加し、`base_group_x/y/z` をハードウェア/CP でサポート。 |
@@ -27,9 +27,9 @@
 
 ### 1.3 Vulkan 1.0 → 1.3 での上限（Limits）変化とギャップ
 
-| Limit / Property | Vulkan 1.3 Min-Max | `ghci.md` (1.0) | GHCI 1.1 (`ghci-1.1.md`) での方針 |
+| Limit / Property | Vulkan 1.3 Min-Max | `ghci-v001.md` (1.0) | GHCI 1.1 (`ghci-v003.md`) での方針 |
 | :--- | :--- | :--- | :--- |
-| `maxFramebufferLayers` | `>= 256` | `1` 固定（§8.4 L1726） | `layers` フィールドの 256 以上サポート（Layered Rendering） |
+| `maxFramebufferLayers` | `>= 256` | `1` 固定（§8.4） | `layers` フィールドの 256 以上サポート（Layered Rendering） |
 | `maxPerStageDescriptorStorageImages` | `>= 4` | `OPTIMAL = 0`（`LINEAR` のみ） | `OPTIMAL.STORAGE_IMAGE` 対応 |
 | `maxColorAttachments` | `>= 4` | `MAX_MRT` (`1..8`) | Vulkan 1.3 プロファイルで `MAX_MRT >= 4` 必須 |
 | `maxComputeSharedMemorySize` | `>= 16 KiB` | `CAP_LDS_SIZE_KB * 1024` | Vulkan 1.3 プロファイルで `CAP_LDS_SIZE_KB >= 16` 必須 |
@@ -40,9 +40,9 @@
 
 ---
 
-## 2. `ghci.md` → `ghci-1.1.md` 詳細変更ログ
+## 2. `ghci-v001.md` → `ghci-v003.md` 詳細変更ログ
 
-本セクションは `ghci.md`（GHCI 1.0、`0x00010000`）と `ghci-1.1.md`（GHCI 1.1、`0x00010001`）間の全変更点をセクション別・バイナリオフセット/ビット単位で記録する。GHCI 1.1 は GHCI 1.0 に対するバイナリ上位互換であり、新規フラグ・拡張フィールドをすべて `0` とした場合に原則として GHCI 1.0 と同一の挙動を保証する（§16.1 に明記された 7 件の厳格化例外：`dimension == 3 && ARRAY == 1`、`TILED == 1` の非 2B/4B・ブロック形式、`CMD_COPY_IMAGE` `tiled == 1` の非 2B/4B・ブロック形式、`CMD_BEGIN_RENDER_PASS` のゼロ/範囲外 `render_area`、アタッチメント/resolve 先 `row_pitch_bytes` 下限・アラインメント、§7.2 レンダーパススコープ違反、`CMD_DISPATCH` カウント `> 65535` の `INVALID_OP` 化を除く）。
+本セクションは `ghci-v001.md`（GHCI 1.0、`0x00010000`）と `ghci-v003.md`（GHCI 1.1、`0x00010001`；`v003` はドキュメント番号のみ）間の全変更点をセクション別・バイナリオフセット/ビット単位で記録する。GHCI 1.1 は GHCI 1.0 に対するバイナリ上位互換であり、新規フラグ・拡張フィールドをすべて `0` とした場合に原則として GHCI 1.0 と同一の挙動を保証する（§16.1 に明記された厳格化例外：`dimension == 3 && ARRAY == 1`、`TILED == 1` の非 2B/4B・ブロック形式、`CMD_COPY_IMAGE` `tiled == 1` の非 2B/4B・ブロック形式、`CMD_BEGIN_RENDER_PASS` のゼロ/範囲外 `render_area`、アタッチメント/resolve 先 `row_pitch_bytes` 下限・アラインメント、§7.2 レンダーパススコープ違反、`CMD_DISPATCH` カウント `> 65535`、および `CMD_VM_MAP`/`CMD_VM_UNMAP` の 64-bit オーバーフロー・`phys + size_bytes > 2^PA_BITS`・`CMD_VM_UNMAP` 範囲検査の `INVALID_OP` 化、ならびに GHCI 1.0 ドライバが attach 不可とするフラット物理ディスクリート構成 `CAP_MMU == 0 && CAP_PROT == 0 && MEM_VRAM_SIZE != 0` を除く）。
 
 ### 2.1 ヘッダ・バージョン・ステータス（§1, §3.1, §14, §15.2, Appendix A）
 - **仕様リビジョン & `GHCI_VERSION`（MMIO `0x004`）**:
@@ -143,7 +143,7 @@
   - `GHCI_STAGE2_*`（`0 = NONE`, `[22:0]` + `[23] HOST`、`CMD_BARRIER` 対応表付き）、`GHCI_ACCESS2_*`（`0 = NONE`, `[18:0]`、`[18] INPUT_ATTACHMENT_READ` 追加）、および `AUTO_CACHE_OPS` の規範的キャッシュ操作導出表を定義。`CAP_SYNC2 == 0` では `KICK_ABSENT`、ドライバは `CMD_BARRIER` (`0x31`) へフォールバック。Primary-Ring フォールト帰属規則（§3.3）および `MMU == OFF` 拒否一覧（§6.0, §11.2）へ `0x38` を追加し、予約将来オペコード範囲を `0x39..0x3B` へ更新。
 - **`CMD_COPY_BUFFER` (`0x40`)**: `src_va`, `dst_va`, `size_bytes` はバイト粒度とし、4 バイトアラインメント制約は `FILL_PATTERN`（`dst_va`, `size_bytes`）および `CMD_FILL_BUFFER` (`0x43`) のみに適用。
 - **`CMD_COPY_IMAGE` (`0x41`)**: `dword 10` に `[11:10] aspect`（`0` all, `1` depth, `2` stencil；非 0 は `D24S8`/`D32S8` 限定で片側保持）および `[13:12] samples_log2`（`0` 1x, `1` 2x, `2` 4x；`width * 2^n` 要素コピー、`tiled == 0` 必須）を追加し、サイズ互換フォーマットを規定（`tiled == 1` は非ブロック 2B/4B 限定で違反時は `INVALID_OP`）。
-- **セキュアなセッション切替・レンダーパス・フォールト規則・リセット・ディスプレイ（§5, §7.1–§7.3, §10, §11.2, §11.5–§11.6, §13.2–§13.3）**: デコード検査優先順位（コマンドパケット／デバイス読取構造体の全予約・MBZ フィールドを検証し沈黙無視禁止）、§7.3 の厳密なオペコード昇順配置（`0x10..0x57`）、レンダーパス/セカンダリバッファ許容表、`CMD_BIND_SESSION` の暗黙 RP クローズ（発信元クライアントセッションのみフォールト、Session 0 波及防止）+ 全先行作業ドレイン + ユニットキャッシュ無効化、フォールト済みセッションの規範的命令表（1 セッション 1 回まで報告）、フォールト対フェンス順序保証（`gpu-1.0` の非同期 HW フォールト非連動エラッタ、クライアントセッション毎の `CMD_WRITE_TIMESTAMP(flags[0]=1, BOTTOM)` + FW 実行 NOP パケット〔第 2 `CMD_WRITE_TIMESTAMP` 推奨〕 + `CMD_FENCE` 回避策、および 1 セッション複数レコード書込エラッタを含む）、ウォッチドッグ（実行中パケット単位カウント、待機時間含む、発生時バインド中セッション帰属；`gpu-1.0` のバスストール非一時停止エラッタ、ハングシェーダによるリング停止・レコード未書込エラッタ、およびドライバ側タイムアウト＋`CTRL.RESET` 要件；フォールト時実行対象コマンドの完了規則）、`CTRL.RESET` 前の `HOST_FLUSH` / `FLUSH_L2` 境界と `gpu-1.0` L2 フラッシュ非待機エラッタ（再起動後の `HOST_FLUSH` 完了規則）、物理アドレス読取／書込（プライマリリング、`CMD_WAIT_FENCE`、スキャンアウト／カーソル、フェンス／完了／フォールトレコード）の L2／ユニットキャッシュ常時バイパス規則、全マッピング間での `COHERENT` 一致規則と `MEM_CACHE_CFG[15:0] != 0` による L2 有無判定、イベントリング DMA 書込エラー時のリング無効化（`ENABLE = 0`, `event_status[0] == 0`）、`BOOT_DISP` の EDID 優先モード／固定モード（`640x480@60`）フォールバックを規定。
+- **セキュアなセッション切替・レンダーパス・フォールト規則・リセット・ディスプレイ（§5, §7.1–§7.3, §10, §11.2, §11.5–§11.6, §13.2–§13.3）**: デコード検査優先順位（コマンドパケット／デバイス読取構造体の全予約・MBZ フィールドを検証し沈黙無視禁止）、§7.3 の厳密なオペコード昇順配置（`0x10..0x57`）、レンダーパス/セカンダリバッファ許容表、`CMD_BIND_SESSION` の暗黙 RP クローズ（発信元クライアントセッションのみフォールト、Session 0 波及防止）+ 全先行作業ドレイン + ユニットキャッシュ無効化、フォールト済みセッションの規範的命令表（1 セッション 1 回まで報告）、フォールト対フェンス順序保証（`gpu-1.0` の非同期 HW フォールト非連動エラッタ、クライアントセッション毎の `CMD_WRITE_TIMESTAMP(flags[0]=1, BOTTOM)` + FW 実行 NOP パケット〔第 2 `CMD_WRITE_TIMESTAMP` 推奨〕 + `CMD_FENCE` 回避策、および 1 セッション複数レコード書込エラッタを含む）、ウォッチドッグ（実行中パケット単位カウント、待機時間含む、発生時バインド中セッション帰属；`gpu-1.0` のバスストール非一時停止エラッタ、ハングシェーダによるリング停止・レコード未書込エラッタ、およびドライバ側タイムアウト＋`CTRL.RESET` 要件；フォールト時実行対象コマンドの完了規則）、`CTRL.RESET` 前の `HOST_FLUSH` / `FLUSH_L2` 境界と `gpu-1.0` L2 フラッシュ非待機エラッタ（再起動後の `HOST_FLUSH` 完了規則）、アクセス種別による L2／ユニットキャッシュ常時バイパス規則（プライマリリング、`CMD_WAIT_FENCE`、スキャンアウト／カーソル、フェンス／完了／フォールトレコード、`PROT_TABLE`、およびディスクリート構成のホストメモリアクセス）、L2 バイパスアクセスと L2 キャッシュ済みアクセス間の一貫性規則（バイパス書込は L2 をスヌープ・更新しないため L2 キャッシュ対象メモリへのバイパス書込前の `FLUSH_L2`/`HOST_FLUSH` および後の Category-1 読取・書込前の `INVAL_L2`、L2 は投機先読みおよびバイパス割当を行わない保証、ならびにバイパス読取前の `FLUSH_L2`/`HOST_FLUSH` 必須；`CMD_FLIP` `done_epoch` は L2 コヒーレンス点までであり L2 キャッシュ済みスキャンアウトには `FLUSH_L2`/`HOST_FLUSH` が必須）、フラット物理モードでのローカル VRAM（`CAP_MMU == 0 && CAP_PROT == 0 && MEM_VRAM_SIZE != 0`）サポートおよび `CAP_PROT` の UMA 専用制約（`CAP_MMU == 0 && MEM_VRAM_SIZE == 0`）、`MEM_*` 範囲境界の 4 KiB アラインメント要件、PCIe バインディングにおける `MEM_HOST_LIMIT == 0` または `MEM_VRAM_BASE < MEM_HOST_LIMIT` の attach 失敗条件、`MEM_FW_VRAM` のドライバ書込・検証範囲限定および `CTRL.RESET`/FLR 回復保証、未ルーティング物理アドレスおよび上位ビット非エイリアス規定、全マッピング間での `COHERENT` 一致規則と `MEM_CACHE_CFG[15:0] != 0` による L2 有無判定、イベントリング DMA 書込エラー時のリング無効化（`ENABLE = 0`, `event_status[0] == 0`）、`BOOT_DISP` の EDID 優先モード／固定モード（`640x480@60`）フォールバックを規定。
 
 ### 2.4 メモリ上 PSO・デスクリプタ・RenderPass・フォーマット・上限（§8.2–§8.6）
 - **`GhciPipelineState` (`0x00..0x7F`, §8.2)**:
@@ -182,6 +182,6 @@
   - **Vulkan Memory Model**: `fence` `imm[7:3]`（scope / avail / vis / non-private）および `LOAD`/`STORE`/`atom`/`lds`/`sts` の `.acq`/`.rel`/`.acq_rel` 修飾子。
 
 ### 2.6 バージョン・Vulkan 1.3 コンプライアンスプロファイル・オプション機能対応表（§16）
-- **§16.1**: GHCI 1.0 (`0x00010000`) ↔ GHCI 1.1 (`0x00010001`) の上位互換規則（例外に `render_area`・アタッチメント行ピッチ・`CMD_DISPATCH > 65535` 等を明記）、ドライバ前方互換規則、GHCI 1.1 ベースライン要件、1.1 ドライバによる 1.0 デバイス解釈規則（9 項目の必須回避策、`Word 18` 読替、および `SUBGROUP_BASIC`・`slice_pitch_bytes >= computed`・no-op `CMD_END_RENDER_PASS`・バイト粒度 `CMD_COPY_BUFFER` の 1.0 利用可否を明記）、および無条件の互換不変条件（全 GHCI 1.1+ で `CAP_DRAW_INDIRECT_COUNT == CAP_INDIRECT_DRAW`、`CAP_BUFFER_DEVICE_ADDRESS == (NUM_SU > 0 && VA_BITS > 32)`、`NUM_SU > 0` で `CAP_MIRROR_CLAMP_TO_EDGE == 1` & `CAP_SEPARATE_DS_LAYOUTS == 1` 等）を明文化。
+- **§16.1**: GHCI 1.0 (`0x00010000`) ↔ GHCI 1.1 (`0x00010001`) の上位互換規則（例外に `render_area`・アタッチメント行ピッチ・`CMD_DISPATCH > 65535`・`CMD_VM_MAP`/`CMD_VM_UNMAP` オーバーフロー/範囲検査・GHCI 1.0 ドライバのフラット物理ディスクリート非対応を明記）、ドライバ前方互換規則、GHCI 1.1 ベースライン要件、1.1 ドライバによる 1.0 デバイス解釈規則（10 項目の必須回避策、minor 0 フラット物理ディスクリート構成の attach 許可、`Word 18` 読替、および `SUBGROUP_BASIC`・`slice_pitch_bytes >= computed`・no-op `CMD_END_RENDER_PASS`・バイト粒度 `CMD_COPY_BUFFER` の 1.0 利用可否を明記）、および無条件の互換不変条件（全 GHCI 1.1+ で `CAP_DRAW_INDIRECT_COUNT == CAP_INDIRECT_DRAW`、`CAP_BUFFER_DEVICE_ADDRESS == (NUM_SU > 0 && VA_BITS > 32)`、`NUM_SU > 0` で `CAP_MIRROR_CLAMP_TO_EDGE == 1` & `CAP_SEPARATE_DS_LAYOUTS == 1` 等）を明文化。
 - **§16.2**: `CAP_VK13_PROFILE`（Word 18`[0]`）が保証する Vulkan 1.3 全必須要件・最小上限チェックリストおよびドライバ/コンパイラ提供必須機能一覧（`robustBufferAccess`, `robustImageAccess`, `dynamicRendering`, `synchronization2`, `bufferDeviceAddress`, `vulkanMemoryModel`, `inlineUniformBlock`, `shaderIntegerDotProduct`, `shaderZeroInitializeWorkgroupMemory`, `imagelessFramebuffer`, `hostQueryReset`, `computeFullSubgroups` 等）を定義。
 - **§16.3**: *(Informative)* Vulkan 1.1–1.3 機能・拡張と GHCI 1.1 ハードウェア能力ビットの対応表（ハードウェアエンコーディング、0 時の挙動、ドライバ/コンパイラエミュレーション可否を明記）。
