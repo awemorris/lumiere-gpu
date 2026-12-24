@@ -35,6 +35,7 @@
 #include "drm-uapi/ghci_drm.h"
 #include "ghci/ghci_cmd.h"
 #include "ghci/ghci_regs.h"
+#include "ghci_v11.h"
 #include "util/anon_file.h"
 #include "util/log.h"
 #include "util/u_math.h"
@@ -56,9 +57,13 @@ struct ghci_shim_syncobj {
 #define GHCI_SHIM_MAX_VMS      256u
 #define GHCI_SHIM_MAX_SYNCOBJS 1024u
 
-static uint32_t ghci_shim_caps[GHCI_CAPS_MAX_DWORDS];
+static uint32_t ghci_shim_caps[GHCI_CAPS_V11_MAX_DWORDS];
+static uint32_t ghci_shim_caps_dwords = GHCI_CAPS_MAX_DWORDS;
 static uint64_t ghci_shim_next_addr = 0x100000;
+static uint64_t ghci_shim_next_vram_addr = 0x81000000ull;
 static bool ghci_shim_mmu = false;
+static bool ghci_shim_v11 = false;
+static bool ghci_shim_vram = false;
 
 static mtx_t ghci_shim_state_lock;
 static bool ghci_shim_vms[GHCI_SHIM_MAX_VMS];
@@ -88,28 +93,70 @@ ghci_shim_example_caps(uint32_t *c)
 
    memset(c, 0, sizeof(ghci_shim_caps));
    c[GHCI_CAPS_WORD_BLOCK_ID] = 0x50414347u; /* "GCAP" */
-   c[GHCI_CAPS_WORD_BLOCK_INFO] = (GHCI_CAPS_MAX_DWORDS << 16) | 1u;
+   if (ghci_shim_v11) {
+      ghci_shim_caps_dwords = 798u;
+      c[GHCI_CAPS_WORD_BLOCK_INFO] = (ghci_shim_caps_dwords << 16) | 2u;
+   } else {
+      ghci_shim_caps_dwords = GHCI_CAPS_MAX_DWORDS;
+      c[GHCI_CAPS_WORD_BLOCK_INFO] = (GHCI_CAPS_MAX_DWORDS << 16) | 1u;
+   }
    c[GHCI_CAPS_WORD_DEVICE_CAPS] = GHCI_DEV_CAP_GSI1 |
                                    GHCI_DEV_CAP_SECONDARY_RING |
                                    GHCI_DEV_CAP_INDIRECT_DRAW |
                                    GHCI_DEV_CAP_BLT |
                                    GHCI_DEV_CAP_DISP |
+                                   (ghci_shim_v11 ? (GHCI_DEV_CAP_FP16 |
+                                                     GHCI_DEV_CAP_MSAA) : 0u) |
                                    (ghci_shim_mmu ? GHCI_DEV_CAP_MMU : 0) |
                                    (8u << 8) | (1u << 16);
-   c[GHCI_CAPS_WORD_EXT_CAP_FEATURE] = (1u << 16) | (16u << 20) |
+   c[GHCI_CAPS_WORD_EXT_CAP_FEATURE] = ((ghci_shim_v11 ? 8u : 1u) << 16) |
+                                       (16u << 20) |
                                        GHCI_EXT_FEAT_LOGIC_OP |
-                                       GHCI_EXT_FEAT_FAST_CLEAR;
+                                       GHCI_EXT_FEAT_FAST_CLEAR |
+                                       (ghci_shim_v11 ? (GHCI_EXT_FEAT_MRT_BLEND |
+                                                         GHCI_EXT_FEAT_SUBGROUP) : 0u);
    c[GHCI_CAP_WORD_DISP_PCLK_INFO] = (1u << 18); /* HAS_CURSOR */
    c[GHCI_CAPS_WORD_EXT_CAP_FMT0] = GHCI_EXT_FMT_TU_BILINEAR | (1u << 9) |
-                                    (1u << 12);
+                                    (1u << 12) |
+                                    (ghci_shim_v11 ? GHCI_EXT_FMT_ASTC : 0u);
    c[GHCI_CAPS_WORD_RESIDENT_WARPS] = (32u << 16) | 16u;
    c[GHCI_CAPS_WORD_NATIVE_ISA_ID] = 0x47534931u; /* "GSI1" */
    c[GHCI_CAPS_WORD_GCLK_HZ] = 100000000u;
    c[GHCI_CAPS_WORD_VENDOR_ID] = 0x10ee;
    c[GHCI_CAPS_WORD_DEVICE_ID] = 0x7024;
-   c[GHCI_CAPS_WORD_FMT_LIMITS] = 1;
+   c[GHCI_CAPS_WORD_FMT_LIMITS] =
+      ghci_shim_v11 ? (8u | (15u << 4) | (288u << 16)) : 1u;
    c[GHCI_CAPS_WORD_FMT_FIRST_REG] = GHCI_CAPS_WORD_FMT_BASE;
    c[GHCI_CAPS_WORD_FMT_COUNT_REG] = GHCI_CAPS_MAX_FMT_COUNT;
+
+   if (ghci_shim_v11) {
+      c[GHCI_CAPS_WORD_EXT_CAP_FEATURE2] =
+         GHCI_CAP2_VK13_PROFILE |
+         GHCI_CAP2_SYNC2 |
+         GHCI_CAP2_DEPTH_BOUNDS |
+         GHCI_CAP2_DYNAMIC_RENDERING |
+         GHCI_CAP2_BUFFER_DEVICE_ADDRESS |
+         GHCI_CAP2_DRAW_INDIRECT_COUNT |
+         GHCI_CAP2_MIRROR_CLAMP_TO_EDGE |
+         GHCI_CAP2_SEPARATE_DS_LAYOUTS |
+         GHCI_CAP2_SHADER_TERMINATE_INVOCATION |
+         GHCI_CAP2_SHADER_DEMOTE_HELPER |
+         GHCI_CAP2_STORAGE_16BIT |
+         GHCI_CAP2_STORAGE_8BIT |
+         GHCI_CAP2_SHADER_INT8 |
+         GHCI_CAP2_SHADER_INT64_ATOMIC |
+         GHCI_CAP2_SHADER_INT_DOT_PRODUCT |
+         GHCI_CAP2_ASTC_HDR |
+         GHCI_CAP2_SAMPLER_MINMAX |
+         GHCI_CAP2_SAMPLER_YCBCR |
+         GHCI_CAP2_INLINE_UNIFORM_BLOCK |
+         GHCI_CAP2_ZERO_INIT_WORKGROUP_MEM |
+         GHCI_CAP2_MULTIVIEW |
+         GHCI_CAP2_VULKAN_MEMORY_MODEL |
+         GHCI_CAP2_SUBGROUP_SIZE_CONTROL;
+      c[GHCI_CAPS_WORD_TIMESTAMP_HZ] = 100000000u;
+      c[GHCI_CAPS_WORD_TEX_LIMITS_3D] = 2048u | (255u << 16);
+   }
 
    uint32_t *f = &c[GHCI_CAPS_WORD_FMT_BASE];
    f[GHCI_FMT_R8G8B8A8_UNORM] = FMT_OPT(rt) | FMT_LIN(rt) |
@@ -130,6 +177,56 @@ ghci_shim_example_caps(uint32_t *c)
                                       FMT_BUF(B_VERTEX | B_STORAGE);
    f[GHCI_FMT_R32_UINT] = FMT_OPT(F_STORAGE) |
                           FMT_BUF(B_VERTEX | B_STORAGE);
+
+   if (ghci_shim_v11) {
+      /* Populate ASTC LDR/HDR and Y'CbCr formats in FMT2 table at word 288. */
+      uint32_t *fmt2 = &c[288];
+      for (uint32_t id = 0; id < GHCI_CAPS_MAX_FMT_COUNT; id++) {
+         uint64_t v = f[id];
+         if (v & (F_SAMPLED | F_COLOR | F_DS))
+            v |= GHCI_FMT2_OPT_TRANSFER_SRC | GHCI_FMT2_OPT_TRANSFER_DST |
+                 GHCI_FMT2_OPT_SAMPLED_FILTER_MINMAX;
+         if (v & (FMT_LIN(F_SAMPLED | F_COLOR | F_DS)))
+            v |= (GHCI_FMT2_OPT_TRANSFER_SRC | GHCI_FMT2_OPT_TRANSFER_DST)
+                 << GHCI_FMT2_LIN_SHIFT;
+         fmt2[2u * id + 0] = (uint32_t)v;
+         fmt2[2u * id + 1] = (uint32_t)(v >> 32);
+      }
+      uint64_t astc_bits = FMT_OPT(F_SAMPLED | F_LINEAR) |
+                           FMT_LIN(F_SAMPLED | F_LINEAR) |
+                           GHCI_FMT2_OPT_TRANSFER_SRC |
+                           GHCI_FMT2_OPT_TRANSFER_DST |
+                           ((GHCI_FMT2_OPT_TRANSFER_SRC |
+                             GHCI_FMT2_OPT_TRANSFER_DST) << GHCI_FMT2_LIN_SHIFT);
+      for (uint32_t id = GHCI_FMT_ASTC_4x4_UNORM_BLK;
+           id <= GHCI_FMT_ASTC_12x12_SRGB_BLK; id++) {
+         fmt2[2u * id + 0] = (uint32_t)astc_bits;
+         fmt2[2u * id + 1] = (uint32_t)(astc_bits >> 32);
+      }
+      for (uint32_t id = GHCI_FMT_ASTC_4x4_SFLOAT_BLK;
+           id <= GHCI_FMT_ASTC_12x12_SFLOAT_BLK; id++) {
+         fmt2[2u * id + 0] = (uint32_t)astc_bits;
+         fmt2[2u * id + 1] = (uint32_t)(astc_bits >> 32);
+      }
+      uint64_t yuv_bits = FMT_OPT(F_SAMPLED | F_LINEAR) |
+                          FMT_LIN(F_SAMPLED | F_LINEAR) |
+                          GHCI_FMT2_OPT_TRANSFER_SRC |
+                          GHCI_FMT2_OPT_TRANSFER_DST |
+                          GHCI_FMT2_OPT_MIDPOINT_CHROMA |
+                          GHCI_FMT2_OPT_COSITED_CHROMA |
+                          GHCI_FMT2_OPT_SAMPLED_YCBCR_LINEAR |
+                          ((GHCI_FMT2_OPT_TRANSFER_SRC |
+                            GHCI_FMT2_OPT_TRANSFER_DST |
+                            GHCI_FMT2_OPT_MIDPOINT_CHROMA |
+                            GHCI_FMT2_OPT_COSITED_CHROMA |
+                            GHCI_FMT2_OPT_SAMPLED_YCBCR_LINEAR)
+                           << GHCI_FMT2_LIN_SHIFT);
+      for (uint32_t id = GHCI_FMT_G8B8G8R8_422_UNORM;
+           id <= GHCI_FMT_G8_B8R8_2PLANE_422_UNORM; id++) {
+         fmt2[2u * id + 0] = (uint32_t)yuv_bits;
+         fmt2[2u * id + 1] = (uint32_t)(yuv_bits >> 32);
+      }
+   }
 }
 
 static void
@@ -137,6 +234,10 @@ ghci_shim_load_caps(void)
 {
    const char *mmu_env = getenv("GHCI_SHIM_MMU");
    ghci_shim_mmu = mmu_env && atoi(mmu_env) != 0;
+   const char *v11_env = getenv("GHCI_SHIM_V11");
+   ghci_shim_v11 = v11_env && atoi(v11_env) != 0;
+   const char *vram_env = getenv("GHCI_SHIM_VRAM");
+   ghci_shim_vram = vram_env && atoi(vram_env) != 0;
 
    const char *path = getenv("GHCI_SHIM_CAPS");
 
@@ -145,13 +246,18 @@ ghci_shim_load_caps(void)
       return;
 
    FILE *f = fopen(path, "rb");
-   if (!f || fread(ghci_shim_caps, 1, sizeof(ghci_shim_caps), f) <
-                GHCI_CAPS_STD_BYTES) {
+   if (!f) {
+      mesa_loge("ghci drm-shim: can not open %s", path);
+      abort();
+   }
+   size_t got = fread(ghci_shim_caps, 1, sizeof(ghci_shim_caps), f);
+   fclose(f);
+   if (got < GHCI_CAPS_STD_BYTES) {
       mesa_loge("ghci drm-shim: can not read at least %u bytes from %s",
                 GHCI_CAPS_STD_BYTES, path);
       abort();
    }
-   fclose(f);
+   ghci_shim_caps_dwords = (uint32_t)(got / 4u);
 }
 
 static int
@@ -492,9 +598,10 @@ ghci_shim_dev_query(int fd, unsigned long request, void *arg)
    switch (q->type) {
    case DRM_GHCI_DEV_QUERY_INFO: {
       const struct drm_ghci_dev_info info = {
-         .ghci_version = GHCI_VERSION_VALUE,
+         .ghci_version = ghci_shim_v11 ? ((1u << 16) | 1u) : GHCI_VERSION_VALUE,
          .boot_caps = GHCI_BOOT_CAP_CP |
-                      (ghci_shim_mmu ? GHCI_BOOT_CAP_MMU : 0),
+                      (ghci_shim_mmu ? GHCI_BOOT_CAP_MMU : 0) |
+                      (ghci_shim_vram ? (1u << 3) : 0),
          .device_caps = ghci_shim_caps[GHCI_CAPS_WORD_DEVICE_CAPS],
          .ext_cap_feature = ghci_shim_caps[GHCI_CAPS_WORD_EXT_CAP_FEATURE],
          .address_mode = ghci_shim_mmu ? DRM_GHCI_ADDRESS_MMU
@@ -503,18 +610,25 @@ ghci_shim_dev_query(int fd, unsigned long request, void *arg)
                                      : DRM_GHCI_PROTECTION_IOMMU,
          .pci_vendor = 0x10ee,
          .pci_device = 0x7024,
-         .caps_bytes = GHCI_CAPS_MAX_BUF_BYTES,
+         .caps_bytes = ghci_shim_caps_dwords * 4u,
          .gclk_hz = ghci_shim_caps[GHCI_CAPS_WORD_GCLK_HZ],
          .max_chunks = 64,
          .max_chunk_dwords = 1u << 20,
          .va_start = ghci_shim_mmu ? 0x100000ull : 0,
          .va_end = ghci_shim_mmu ? 0x80000000ull : 0,
+         .local_base = ghci_shim_vram ? 0x80000000ull : 0,
+         .local_size = ghci_shim_vram ? 0x10000000ull : 0,
          .host_limit = 0x80000000ull,
+         .ext_cap_feature2 = ghci_shim_caps[GHCI_CAPS_WORD_EXT_CAP_FEATURE2],
+         .caps_dwords = ghci_shim_caps_dwords,
+         .fw_local_base = ghci_shim_vram ? 0x80000000ull : 0,
+         .fw_local_size = ghci_shim_vram ? 0x01000000ull : 0,
+         .timestamp_hz = ghci_shim_caps[GHCI_CAPS_WORD_TIMESTAMP_HZ],
       };
       return ghci_shim_answer(q, &info, sizeof(info));
    }
    case DRM_GHCI_DEV_QUERY_CAPS:
-      return ghci_shim_answer(q, ghci_shim_caps, sizeof(ghci_shim_caps));
+      return ghci_shim_answer(q, ghci_shim_caps, ghci_shim_caps_dwords * 4u);
    default:
       return ghci_shim_fail(EINVAL);
    }
@@ -528,6 +642,8 @@ ghci_shim_bo_create(int fd, unsigned long request, void *arg)
 
    if (!create->size || (create->flags & ~DRM_GHCI_BO_FLAGS))
       return ghci_shim_fail(EINVAL);
+   if ((create->flags & DRM_GHCI_BO_LOCAL) && !ghci_shim_vram)
+      return ghci_shim_fail(ENODEV);
 
    struct ghci_shim_bo *bo = calloc(1, sizeof(*bo));
    if (!bo)
@@ -536,8 +652,18 @@ ghci_shim_bo_create(int fd, unsigned long request, void *arg)
    drm_shim_bo_init(&bo->base, size);
    if (!ghci_shim_mmu) {
       mtx_lock(&ghci_shim_state_lock);
-      bo->gpu_addr = ghci_shim_next_addr;
-      ghci_shim_next_addr += size;
+      if (create->flags & DRM_GHCI_BO_LOCAL) {
+         if (ghci_shim_next_vram_addr + size > 0x90000000ull) {
+            mtx_unlock(&ghci_shim_state_lock);
+            drm_shim_bo_put(&bo->base);
+            return ghci_shim_fail(ENOMEM);
+         }
+         bo->gpu_addr = ghci_shim_next_vram_addr;
+         ghci_shim_next_vram_addr += size;
+      } else {
+         bo->gpu_addr = ghci_shim_next_addr;
+         ghci_shim_next_addr += size;
+      }
       mtx_unlock(&ghci_shim_state_lock);
    }
    bo->flags = create->flags;
@@ -557,6 +683,11 @@ ghci_shim_bo_mmap_offset(int fd, unsigned long request, void *arg)
 
    if (!bo)
       return ghci_shim_fail(ENOENT);
+   struct ghci_shim_bo *gbo = (struct ghci_shim_bo *)bo;
+   if (gbo->flags & (DRM_GHCI_BO_LOCAL | DRM_GHCI_BO_NO_MMAP)) {
+      drm_shim_bo_put(bo);
+      return ghci_shim_fail(EACCES);
+   }
    req->offset = drm_shim_bo_get_mmap_offset(shim_fd, bo);
    drm_shim_bo_put(bo);
    return 0;
@@ -599,7 +730,8 @@ ghci_shim_vm_create(int fd, unsigned long request, void *arg)
 {
    struct drm_ghci_vm_create *req = arg;
 
-   if (req->flags)
+   uint32_t allowed = ghci_shim_v11 ? DRM_GHCI_VM_CREATE_PROTECTED : 0u;
+   if (req->flags & ~allowed)
       return ghci_shim_fail(EINVAL);
 
    mtx_lock(&ghci_shim_state_lock);
@@ -733,6 +865,12 @@ ghci_shim_flat_opcode_allowed(uint32_t hdr)
    case GHCI_CMD_END_QUERY:
    case GHCI_CMD_WRITE_MEM:
       return true;
+   case GHCI_CMD_DISPATCH_BASE:
+      return ghci_shim_v11;
+   case GHCI_CMD_BARRIER2:
+      return ghci_shim_v11 &&
+             !!(ghci_shim_caps[GHCI_CAPS_WORD_EXT_CAP_FEATURE2] &
+                GHCI_CAP2_SYNC2);
    case GHCI_CMD_DRAW_INDIRECT:
    case GHCI_CMD_DISPATCH_INDIRECT:
       return !!(dev_caps & GHCI_DEV_CAP_INDIRECT_DRAW);

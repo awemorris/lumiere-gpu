@@ -40,6 +40,7 @@ typedef struct GHCI_PROCESS_VM {
 	uint16_t logical_session_id;	/* Stable 0x0001..0xFFFE */
 	uint8_t hw_session_open;	/* 1 if currently open on HW/CP */
 	uint8_t pinned;			/* 1 for DWM / compositor */
+	uint8_t is_protected;		/* 1 for GHCI 1.1 protected session */
 	uint8_t guilty_fault;		/* 1 if faulted; context must abort */
 	uint32_t submit_count;
 
@@ -87,6 +88,7 @@ NTSTATUS ghci_session_mgr_init(GHCI_ADAPTER *a);
 void ghci_session_mgr_fini(GHCI_ADAPTER *a);
 
 NTSTATUS ghci_vm_create(GHCI_ADAPTER *a, uint8_t pinned, GHCI_PROCESS_VM **out_vm);
+NTSTATUS ghci_vm_create_ex(GHCI_ADAPTER *a, uint8_t pinned, uint8_t is_protected, GHCI_PROCESS_VM **out_vm);
 void ghci_vm_destroy(GHCI_ADAPTER *a, GHCI_PROCESS_VM *vm);
 
 /* Shadow VMA manipulation coalescing contiguous extents. */

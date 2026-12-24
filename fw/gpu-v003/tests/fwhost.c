@@ -33,6 +33,7 @@
 
 #include "../fw.h"
 #include "../hw.h"
+#include "../ghci_v003.h"
 #include "ghci_frame.h"
 #include "ghci_packets.h"
 #include "ghci_regs.h"
@@ -85,6 +86,53 @@ uint32_t host_prot_checked;
 uint32_t host_prot_refused;
 uint32_t host_prot_fault;
 
+/* v003 / GHCI 1.1 hardware telemetry & fault capture */
+uint32_t host_dma_nocache_cnt;
+uint32_t host_dma_prot_cnt;
+uint32_t host_dma_tbl_cnt;
+uint32_t host_last_dma_go;
+uint32_t host_wdt_hold;
+uint32_t host_wdt_hold_ever;
+uint32_t host_prot_zero_done;
+uint64_t host_pmem_tbase;
+uint32_t host_pmem_invs;
+uint32_t host_mmu_tlb_invs;
+uint8_t  host_mmu_slot_prot[16];
+uint32_t host_fault_count;
+uint32_t host_last_fault_kind;
+uint32_t host_last_fault_tag;
+uint32_t host_last_fault_syndrome;
+uint64_t host_last_fault_va;
+uint32_t host_fault_log_en;
+uint32_t host_fault_log_irqs;
+uint32_t host_async_faults;
+uint32_t host_last_async_fault_kind;
+uint32_t host_viewports[16][6];
+uint32_t host_scissors[16][2];
+uint32_t host_rt_layer_stride[8];
+uint32_t host_lc_bank[512];
+uint32_t host_ds_resolve_kicks;
+uint32_t host_l2_flushes;
+
+/* v003 hardware config state */
+static uint32_t host_caps_idx;
+static uint32_t host_caps_rom[1024];
+static uint32_t host_dev_caps_extra;
+static uint32_t host_units_mask;
+static uint32_t host_su_caps_val;
+static uint32_t host_va_bits_cfg;
+static uint32_t host_pa_bits_cfg;
+static uint32_t host_local_base;
+static uint32_t host_local_bytes;
+static uint32_t host_host_limit;
+static uint32_t host_fault_syndrome_reg;
+static uint64_t host_fault_addr_ovr;
+static uint32_t host_fault_addr_ovr_v;
+static uint64_t host_dma_fail_addr;
+static uint32_t host_query_val;
+static uint32_t host_lc_ptr;
+static uint64_t host_ts_counter;
+
 /*
  * The protection model: the capability, the table (PROT_TABLE and the
  * granules it covers), SLOT_MAP, the CAM and the entry being written, and
@@ -117,7 +165,153 @@ static void host_blit(void);
 static void host_step(uint32_t tag);
 static void host_trace_memory(void);
 static void host_trace_results(void);
-static int host_prot_dma(uint32_t address, uint32_t lines, uint32_t go);
+static int host_prot_dma(uint64_t address, uint32_t lines, uint32_t go);
+
+void
+host_set_v11_caps(
+	int v11)
+{
+	uint32_t i;
+
+	memset(host_caps_rom, 0, sizeof(host_caps_rom));
+	if (v11) {
+		host_caps_rom[GHCI_CAP_W_BLOCK_INFO] = (674u << 16) | 2u;
+		host_caps_rom[GHCI_CAP_W_EXT_CAP_FEATURE] =
+			GHCI_CAP_FEAT_DUAL_SOURCE | GHCI_CAP_FEAT_DYNAMIC_BLEND |
+			GHCI_CAP_FEAT_INDIRECT_DRAW | GHCI_CAP_FEAT_SECONDARY_RING |
+			GHCI_CAP_FEAT_BLT_SCALE | (16u << 20); /* 16 KiB LDS */
+		host_caps_rom[GHCI_CAP_W_EXT_CAP_FMT0] = GHCI_CAP_FMT0_ASTC;
+		host_caps_rom[GHCI_CAP_W_RESIDENT_WARPS] = 8u;
+		host_caps_rom[GHCI_CAP_W_FMT_LIMITS] = (246u << 16) | (15u << 4); /* 16 viewports */
+		host_caps_rom[GHCI_CAP_W_FMT_COUNT] = 214u;
+		host_caps_rom[GHCI_CAP_W_EXT_CAP_FEATURE2] =
+			GHCI_CAP2_VK13_PROFILE | GHCI_CAP2_SYNC2 | GHCI_CAP2_DEPTH_BOUNDS |
+			GHCI_CAP2_DYNAMIC_RENDERING | GHCI_CAP2_BUFFER_DEVICE_ADDRESS |
+			GHCI_CAP2_DRAW_INDIRECT_COUNT | GHCI_CAP2_MIRROR_CLAMP_TO_EDGE |
+			GHCI_CAP2_SEPARATE_DS_LAYOUTS | GHCI_CAP2_SHADER_TERMINATE_INVOCATION |
+			GHCI_CAP2_SHADER_DEMOTE_HELPER | GHCI_CAP2_ASTC_HDR |
+			GHCI_CAP2_SAMPLER_MINMAX | GHCI_CAP2_SAMPLER_YCBCR |
+			GHCI_CAP2_INLINE_UNIFORM_BLOCK | GHCI_CAP2_ZERO_INIT_WG_MEM |
+			GHCI_CAP2_MULTIVIEW | GHCI_CAP2_PROTECTED_MEMORY |
+			GHCI_CAP2_VULKAN_MEMORY_MODEL | GHCI_CAP2_SUBGROUP_SIZE_CONTROL;
+		host_caps_rom[GHCI_CAP_W_SHADER_STAGES] = GHCI_CAP_STAGE_MESH;
+		host_caps_rom[GHCI_CAP_W_TEX_LIMITS_3D] = (255u << 16) | 255u; /* 256 FB layers */
+		for (i = 0u; i < 0x76u; i++) {
+			if (i == 0x20u || i == 0x24u || i == 0x28u || i == 0x2Cu ||
+			    i == 0x10u || i == 0x18u || i == 0x34u || i == 0x3Cu ||
+			    i == 0x44u || i == 0x54u || i == 0x5Cu || i == 0x6Cu ||
+			    i == 0x02u || i == 0x03u || i == 0x04u)
+				host_caps_rom[GHCI_CAP_W_FMT_BASE + i] =
+					(1u << 6) | (1u << 7) | (1u << 15) | (1u << 16);
+		}
+	} else {
+		host_caps_rom[GHCI_CAP_W_BLOCK_INFO] = (192u << 16) | 1u;
+		host_caps_rom[GHCI_CAP_W_EXT_CAP_FEATURE] =
+			GHCI_CAP_FEAT_DUAL_SOURCE | GHCI_CAP_FEAT_DYNAMIC_BLEND |
+			GHCI_CAP_FEAT_INDIRECT_DRAW | GHCI_CAP_FEAT_SECONDARY_RING |
+			GHCI_CAP_FEAT_BLT_SCALE | (16u << 20);
+		host_caps_rom[GHCI_CAP_W_RESIDENT_WARPS] = 8u;
+		host_caps_rom[GHCI_CAP_W_FMT_COUNT] = 160u;
+	}
+}
+
+void
+host_cap_set(
+	uint32_t idx,
+	uint32_t value)
+{
+	if (idx < 1024u)
+		host_caps_rom[idx] = value;
+}
+
+void
+host_set_device_caps(
+	uint32_t caps)
+{
+	host_dev_caps_extra = caps;
+}
+
+void
+host_set_units(
+	uint32_t units)
+{
+	host_units_mask = units;
+}
+
+void
+host_set_su_caps(
+	uint32_t su_caps)
+{
+	host_su_caps_val = su_caps;
+}
+
+void
+host_set_boot_va_pa(
+	uint32_t va_bits,
+	uint32_t pa_bits)
+{
+	host_va_bits_cfg = va_bits;
+	host_pa_bits_cfg = pa_bits;
+}
+
+void
+host_set_mem_layout(
+	uint32_t vram_base,
+	uint32_t vram_bytes,
+	uint32_t host_limit)
+{
+	host_local_base = vram_base;
+	host_local_bytes = vram_bytes;
+	host_host_limit = host_limit;
+}
+
+void
+host_set_dma_fail_addr(
+	uint64_t addr)
+{
+	host_dma_fail_addr = addr;
+}
+
+void
+host_set_query_val(
+	uint32_t val)
+{
+	host_query_val = val;
+}
+
+void
+host_fault_clear(void)
+{
+	host_fault_count = 0;
+	host_last_fault_kind = 0;
+	host_last_fault_tag = 0;
+	host_last_fault_syndrome = 0;
+	host_last_fault_va = 0;
+	host_fault_syndrome_reg = 0;
+	host_fault_addr_ovr = 0;
+	host_fault_addr_ovr_v = 0;
+	host_async_faults = 0;
+	host_last_async_fault_kind = 0;
+}
+
+/* Simulates CTRL.RESET: retains host_mem and host_pmem_tbase (POR-only!), resets FW & CP state. */
+void
+host_soft_reset(void)
+{
+	memset(host_state, 0, sizeof(host_state));
+	memset(host_state_set, 0, sizeof(host_state_set));
+	host_uop_count = 0;
+	host_uop_start = 0;
+	host_wdt_hold = 0;
+	host_prot_zero_done = 0;
+	host_fault_log_en = 0;
+	host_fault_log_irqs = 0;
+	host_fault_clear();
+	memset(host_mmu_slot_prot, 0, sizeof(host_mmu_slot_prot));
+	fw_ghci_reset_state();
+	fw_mmu_init();
+	fw_pmem_boot_init();
+}
 
 /* Enables or disables the simulated HW_WALKER capability. */
 void
@@ -157,6 +351,42 @@ host_reset(void)
 	host_prot_checked = 0;
 	host_prot_refused = 0;
 	host_prot_fault = 0;
+	host_dma_nocache_cnt = 0;
+	host_dma_prot_cnt = 0;
+	host_dma_tbl_cnt = 0;
+	host_last_dma_go = 0;
+	host_wdt_hold = 0;
+	host_wdt_hold_ever = 0;
+	host_prot_zero_done = 0;
+	host_pmem_tbase = 0;
+	host_pmem_invs = 0;
+	host_mmu_tlb_invs = 0;
+	memset(host_mmu_slot_prot, 0, sizeof(host_mmu_slot_prot));
+	host_fault_log_en = 0;
+	host_fault_log_irqs = 0;
+	host_fault_clear();
+	memset(host_viewports, 0, sizeof(host_viewports));
+	memset(host_scissors, 0, sizeof(host_scissors));
+	memset(host_rt_layer_stride, 0, sizeof(host_rt_layer_stride));
+	memset(host_lc_bank, 0, sizeof(host_lc_bank));
+	host_ds_resolve_kicks = 0;
+	host_l2_flushes = 0;
+	host_caps_idx = 0;
+	host_dev_caps_extra = GHCI_CAP_BLT | GHCI_CAP_MSAA | (1u << 28) | (1u << 16) |
+			      (1u << 5) | (1u << 4) | (1u << 3); /* BLT, MSAA, MESH, NUM_SU=1, DUAL_SRC, SEC_RING, INDIRECT */
+	host_units_mask = (1u << 6) | (1u << 5) | (1u << 4) | (1u << 3) | (1u << 2) | (1u << 1) | 1u;
+	host_su_caps_val = (63u << 16) | 8u; /* 63 regs, 8 resident warps */
+	host_va_bits_cfg = 32u;
+	host_pa_bits_cfg = 40u;
+	host_local_base = 0;
+	host_local_bytes = 0;
+	host_host_limit = 0;
+	host_dma_fail_addr = ~0ull;
+	host_query_val = 7u;
+	host_lc_ptr = 0u;
+	host_ts_counter = 1000ull;
+	host_set_v11_caps(1);
+	fw_ghci_reset_state();
 	if (host_trace == NULL)
 		return;
 	memset(host_shadow, 0, HOST_MEM_BYTES);
@@ -258,19 +488,44 @@ hw_read(
 		return HW_PROT_INFO_HAS | (host_prot_tbase != 0 ? HW_PROT_INFO_TABLE : 0) | HW_PROT_INFO_DRAINED |
 		       (host_prot_slots + 1u) << 8 | host_prot_grants << 16;
 	case HW_PROT_TBASE:
-		return host_prot_tbase;
+		return host_prot_has ? host_prot_tbase : (uint32_t)host_pmem_tbase;
+	case HW_PMEM_TBASE_HI_R:
+		return host_prot_has ? 0u : (uint32_t)(host_pmem_tbase >> 32);
 	case HW_PROT_G0:
 		return host_prot_g0;
 	case HW_PROT_G1:
 		return host_prot_g1;
-	case HW_BOOT_CAPS:
-		return (0u << 12) | (2u << 8) | (host_walker_has ? 2u : 0u) |
+	case HW_BOOT_CAPS: {
+		uint32_t vab = (host_va_bits_cfg >= 30u) ? (host_va_bits_cfg - 30u) : 2u;
+		uint32_t pab = (host_pa_bits_cfg >= 40u) ? (host_pa_bits_cfg - 40u) : 0u;
+		return ((pab & 0xFu) << 12) | ((vab & 0xFu) << 8) |
+		       (host_local_bytes != 0u ? (1u << 3) : 0u) |
+		       (host_walker_has ? 2u : 0u) |
 		       ((!host_walker_has && host_prot_has) ? 4u : 0u) | 1u;
+	}
 	case HW_DEVICE_CAPS:
-		return (host_walker_has ? GHCI_CAP_MMU : 0u) |
+		return host_dev_caps_extra |
+		       (host_walker_has ? GHCI_CAP_MMU : 0u) |
 		       ((!host_walker_has && host_prot_has) ? GHCI_CAP_PROT : 0u);
 	case HW_UNITS:
-		return (1u << 6) | (1u << 4) | (1u << 3) | (1u << 2) | (1u << 1) | 1u;
+		return host_units_mask;
+	case HW_SU_CAPS:
+		return host_su_caps_val;
+	case HW_LOCAL_BASE:
+		return host_local_base;
+	case HW_LOCAL_BYTES:
+		return host_local_bytes;
+	case HW_HOST_LIMIT:
+		return host_host_limit;
+	case HW_CAPS_IDX:
+		return host_caps_idx;
+	case HW_CAPS_DATA:
+		return (host_caps_idx < 1024u) ? host_caps_rom[host_caps_idx] : 0u;
+	case HW_TS_LO:
+		host_ts_counter += 10ull;
+		return (uint32_t)host_ts_counter;
+	case HW_TS_HI:
+		return (uint32_t)(host_ts_counter >> 32);
 	default:
 		return 0;
 	}
@@ -314,7 +569,10 @@ hw_write(
 		return;
 	}
 	case HW_PROT_INV_N:
-		host_prot_invs++;
+		if (host_prot_has)
+			host_prot_invs++;
+		else
+			host_pmem_invs++;
 		return;
 	case HW_UOP_SELF:
 		host_prot_selfs++;
@@ -336,6 +594,52 @@ hw_write(
 		host_cam[host_gidx].control = value;
 		host_cam[host_gidx].first = host_gbase;
 		host_cam[host_gidx].end = host_glimit;
+		return;
+	case HW_CAPS_IDX:
+		host_caps_idx = value & 0x3FFu;
+		return;
+	case HW_FW_PMEM_CTL:
+		host_wdt_hold = value & 1u;
+		if (host_wdt_hold)
+			host_wdt_hold_ever = 1u;
+		host_prot_zero_done = (value >> 1) & 1u;
+		return;
+	case HW_PMEM_TBASE_LO_W:
+		host_pmem_tbase = (host_pmem_tbase & 0xFFFFFFFF00000000ull) | (uint64_t)value;
+		return;
+	case HW_PMEM_TBASE_HI_W:
+		host_pmem_tbase = (host_pmem_tbase & 0x00000000FFFFFFFFull) | ((uint64_t)value << 32);
+		return;
+	case HW_MMU_SESSION: {
+		uint32_t slot = value & 0xFu;
+		if ((value & (1u << 8)) != 0u)
+			host_mmu_slot_prot[slot] = (uint8_t)((value >> 10) & 1u);
+		else if ((value & (1u << 9)) != 0u)
+			host_mmu_slot_prot[slot] = 0u;
+		return;
+	}
+	case HW_MMU_FLUSH:
+		host_mmu_tlb_invs++;
+		return;
+	case HW_FAULT_LOG_CTL:
+		host_fault_log_en = value & 1u;
+		if ((value & 2u) != 0u)
+			host_fault_log_irqs++;
+		return;
+	case HW_ASYNC_FAULT:
+		host_async_faults++;
+		host_last_async_fault_kind = value & 0xFu;
+		return;
+	case HW_FAULT_SYNDROME:
+		host_fault_syndrome_reg = value & 0xFFFFu;
+		return;
+	case HW_FAULT_ADDR_OVR_LO:
+		host_fault_addr_ovr = (host_fault_addr_ovr & 0xFFFFFFFF00000000ull) | (uint64_t)value;
+		host_fault_addr_ovr_v = 1u;
+		return;
+	case HW_FAULT_ADDR_OVR_HI:
+		host_fault_addr_ovr = (host_fault_addr_ovr & 0x00000000FFFFFFFFull) | ((uint64_t)value << 32);
+		host_fault_addr_ovr_v = 1u;
 		return;
 	default:
 		return;
@@ -462,7 +766,7 @@ host_prot_allowed(
 /* The MC's checks of a DMA's lines; 0, or -1 when a line is refused. */
 static int
 host_prot_dma(
-	uint32_t address,
+	uint64_t address,
 	uint32_t lines,
 	uint32_t go)
 {
@@ -476,7 +780,7 @@ host_prot_dma(
 	if ((go & HW_DMA_GO_CHK) != 0)
 		host_prot_checked++;
 	for (line = 0; line < lines; line++) {
-		at = address + line * FW_LINE_BYTES;
+		at = (uint32_t)address + line * FW_LINE_BYTES;
 		if (write && host_prot_tbase != 0 && (go & HW_DMA_GO_TBL) == 0 &&
 		    at >= host_prot_tbase && at - host_prot_tbase < host_prot_table_bytes()) {
 			host_prot_refused++;
@@ -495,7 +799,7 @@ host_prot_dma(
 /* The line DMA on the memory. */
 int
 hw_host_dma(
-	uint32_t address,
+	uint64_t address,
 	void *dmem,
 	uint32_t lines,
 	uint32_t go)
@@ -504,9 +808,21 @@ hw_host_dma(
 	int write;
 	int error;
 
+	host_last_dma_go = go;
+	if ((go & HW_DMA_GO_NOCACHE) != 0u)
+		host_dma_nocache_cnt++;
+	if ((go & HW_DMA_GO_PROT) != 0u)
+		host_dma_prot_cnt++;
+	if ((go & HW_DMA_GO_TBL) != 0u)
+		host_dma_tbl_cnt++;
+
 	bytes = lines * FW_LINE_BYTES;
 	if ((address & (FW_LINE_BYTES - 1u)) != 0 || ((uintptr_t)dmem & (FW_LINE_BYTES - 1u)) != 0) {
 		host_check(0, "a DMA of an unaligned line");
+		return -1;
+	}
+	if (host_dma_fail_addr != ~0ull && address <= host_dma_fail_addr &&
+	    address + bytes > host_dma_fail_addr) {
 		return -1;
 	}
 	if (address >= HOST_MEM_BYTES || bytes > HOST_MEM_BYTES - address) {
@@ -822,6 +1138,10 @@ host_uop_find(
 	index = 0;
 	while (index < host_uop_count) {
 		word = host_uops[index];
+		if (word == 0x00000633u) {
+			index += 6u;
+			continue;
+		}
 		if (index >= from && GHCI_PKT_GET_CLASS(word) == GHCI_PKT_CLASS_STD && ((word >> 24) & 0x3Fu) == op)
 			return index;
 		index += 1u + (word & 0xFFu);
@@ -855,6 +1175,10 @@ host_run_uop(
 	uint32_t op;
 	uint32_t index;
 
+	if (packet[0] == 0x00000633u && count == 6u) {
+		host_l2_flushes++;
+		return;
+	}
 	if (GHCI_PKT_GET_CLASS(packet[0]) != GHCI_PKT_CLASS_STD) {
 		host_check(0, "a µop packet of another class in the FIFO");
 		return;
@@ -864,15 +1188,46 @@ host_run_uop(
 		return;
 	}
 	op = (packet[0] >> 24) & 0x3Fu;
+	if (op == 0x3Fu) {
+		host_fault_count++;
+		host_last_fault_tag = (packet[0] >> 16) & 0xFFu;
+		host_last_fault_kind = (packet[0] >> 8) & 0xFu;
+		host_last_fault_syndrome = host_fault_syndrome_reg;
+		host_last_fault_va = host_fault_addr_ovr_v ? host_fault_addr_ovr : 0ull;
+		host_fault_syndrome_reg = 0u;
+		host_fault_addr_ovr_v = 0u;
+		return;
+	}
 	if (op == GHCI_OP_SET_REG) {
 		for (index = 1; index + 1u < count; index += 2u) {
-			if (packet[index] >= HOST_STATE_WORDS) {
+			uint32_t reg = packet[index];
+			uint32_t val = packet[index + 1u];
+			if (reg >= HOST_STATE_WORDS) {
 				host_check(0, "SET_REG past the STATE");
 				continue;
 			}
-			host_state[packet[index]] = packet[index + 1u];
-			host_state_set[packet[index]] = 1;
-			if (packet[index] == HOST_REG_SESSION) {
+			host_state[reg] = val;
+			host_state_set[reg] = 1;
+			if (reg >= GHCI_S_VIEWPORT && reg < GHCI_S_VIEWPORT + 6u) {
+				uint32_t vpi = host_state[GHCI_S_VIEWPORT_IDX] & 0xFu;
+				host_viewports[vpi][reg - GHCI_S_VIEWPORT] = val;
+			} else if (reg == GHCI_S_SCISSOR_MIN) {
+				uint32_t vpi = host_state[GHCI_S_VIEWPORT_IDX] & 0xFu;
+				host_scissors[vpi][0] = val;
+			} else if (reg == GHCI_S_SCISSOR_MAX) {
+				uint32_t vpi = host_state[GHCI_S_VIEWPORT_IDX] & 0xFu;
+				host_scissors[vpi][1] = val;
+			} else if (reg == GHCI_S_RT0_LAYER_STRIDE) {
+				host_rt_layer_stride[0] = val;
+			} else if (reg == GHCI_S_RT_LAYER_STRIDE_DATA) {
+				host_rt_layer_stride[host_state[GHCI_S_RT_LAYER_STRIDE_IDX] & 7u] = val;
+			} else if (reg == GHCI_S_LC_OFFSET) {
+				host_lc_ptr = val & 0x1FFu;
+			} else if (reg == GHCI_S_LC_DATA) {
+				host_lc_bank[host_lc_ptr & 0x1FFu] = val;
+				host_lc_ptr = (host_lc_ptr + 1u) & 0x1FFu;
+			}
+			if (reg == HOST_REG_SESSION) {
 				if (host_bind_hold)
 					host_bind_pending++;
 				else
@@ -884,18 +1239,24 @@ host_run_uop(
 	if (op == GHCI_OP_BLIT)
 		host_blit();
 
-	/* RESULT and QUERY write their words (the counter of the model is 7). */
+	/* RESULT and QUERY write their words (the counter of the model is host_query_val). */
 	if (op == GHCI_OP_RESULT && count == 4u) {
 		host_poke(packet[1], packet[2]);
 		host_poke(packet[1] + 4u, packet[3]);
 	}
-	if (op == GHCI_OP_QUERY && count == 2u && (packet[0] & 0x100u) == 0) {
-		host_poke(packet[1], 7);
+	if (op == GHCI_OP_QUERY && (count == 2u || count == 3u) && (packet[0] & 0x100u) == 0) {
+		host_poke(packet[1], host_query_val);
 		host_poke(packet[1] + 4u, 0);
 	}
 }
 
-/* The blitter's model: linear FILL and COPY of 1-16 byte pixels, KEEP. */
+static uint32_t
+host_f32_ord(uint32_t f)
+{
+	return (f & 0x80000000u) ? ~f : (f | 0x80000000u);
+}
+
+/* The blitter's model: linear FILL, COPY (with KEEP), and GHCI 1.1 DS_RESOLVE. */
 static void
 host_blit(void)
 {
@@ -934,6 +1295,85 @@ host_blit(void)
 	height = host_state[GHCI_S_BLT_SIZE] >> 16;
 	memcpy(pixel, &host_state[GHCI_S_BLT_COLOR], 4);
 	memcpy(pixel + 4, &host_state[0x00C], 12);
+
+	/* GHCI 1.1 hardware DS resolve emulation (S_BLT_DS_RESOLVE 0x1F9) */
+	if ((op & 7u) == GHCI_BLT_RESOLVE && (host_state[GHCI_S_BLT_DS_RESOLVE] & (1u << 31)) != 0u) {
+		uint32_t dsr = host_state[GHCI_S_BLT_DS_RESOLVE];
+		uint32_t dm = dsr & 7u;
+		uint32_t sm = (dsr >> 4) & 7u;
+		uint32_t sl2 = (dsr >> 10) & 3u;
+		uint32_t fmt = (dsr >> 12) & 0xFFu;
+		uint32_t nsamp = 1u << sl2;
+		uint32_t i;
+		host_ds_resolve_kicks++;
+		for (y = 0u; y < height; y++) {
+			for (x = 0u; x < width; x++) {
+				uint32_t s_off = host_state[GHCI_S_BLT_SRC_BASE] +
+					(y + (host_state[GHCI_S_BLT_SRC_XY] >> 16)) * host_state[GHCI_S_BLT_SRC_STRIDE] +
+					(x + (host_state[GHCI_S_BLT_SRC_XY] & 0xFFFFu)) * nsamp * ps;
+				uint32_t d_off = host_state[GHCI_S_BLT_DST_BASE] +
+					(y + (host_state[GHCI_S_BLT_DST_XY] >> 16)) * host_state[GHCI_S_BLT_DST_STRIDE] +
+					(x + (host_state[GHCI_S_BLT_DST_XY] & 0xFFFFu)) * ps;
+				uint8_t *sp = &host_mem[s_off];
+				uint8_t *dp = &host_mem[d_off];
+				if (fmt == GHCI_FMT_D16_UNORM) {
+					uint16_t v0;
+					memcpy(&v0, sp, 2u);
+					for (i = 1u; i < nsamp; i++) {
+						uint16_t vi;
+						memcpy(&vi, sp + i * 2u, 2u);
+						if ((dm == 3u && vi < v0) || (dm == 4u && vi > v0))
+							v0 = vi;
+					}
+					memcpy(dp, &v0, 2u);
+				} else if (fmt == GHCI_FMT_S8_UINT) {
+					uint8_t s0 = sp[0];
+					for (i = 1u; i < nsamp; i++) {
+						if ((sm == 3u && sp[i] < s0) || (sm == 4u && sp[i] > s0))
+							s0 = sp[i];
+					}
+					dp[0] = s0;
+				} else if (fmt == GHCI_FMT_D24_UNORM_S8_UINT || fmt == GHCI_FMT_X8D24_UNORM_P32) {
+					uint32_t v0, d0, s0, outw = 0u;
+					memcpy(&v0, sp, 4u);
+					d0 = v0 & 0xFFFFFFu;
+					s0 = v0 >> 24;
+					for (i = 1u; i < nsamp; i++) {
+						uint32_t vi;
+						memcpy(&vi, sp + i * 4u, 4u);
+						if ((dm == 3u && (vi & 0xFFFFFFu) < d0) || (dm == 4u && (vi & 0xFFFFFFu) > d0))
+							d0 = vi & 0xFFFFFFu;
+						if ((sm == 3u && (vi >> 24) < s0) || (sm == 4u && (vi >> 24) > s0))
+							s0 = vi >> 24;
+					}
+					outw = d0 | ((fmt == GHCI_FMT_D24_UNORM_S8_UINT) ? (s0 << 24) : 0u);
+					memcpy(dp, &outw, 4u);
+				} else {
+					uint32_t d0;
+					uint8_t s0 = (ps == 8u) ? sp[4] : 0u;
+					memcpy(&d0, sp, 4u);
+					for (i = 1u; i < nsamp; i++) {
+						uint32_t di;
+						memcpy(&di, sp + i * ps, 4u);
+						if ((dm == 3u && host_f32_ord(di) < host_f32_ord(d0)) ||
+						    (dm == 4u && host_f32_ord(di) > host_f32_ord(d0)))
+							d0 = di;
+						if (ps == 8u) {
+							uint8_t si = sp[i * 8u + 4u];
+							if ((sm == 3u && si < s0) || (sm == 4u && si > s0))
+								s0 = si;
+						}
+					}
+					memcpy(dp, &d0, 4u);
+					if (ps == 8u) {
+						dp[4] = s0;
+						dp[5] = dp[6] = dp[7] = 0u;
+					}
+				}
+			}
+		}
+		return;
+	}
 	if ((op & 7u) > 1u)
 		return;
 	for (y = 0; y < height; y++) {

@@ -41,6 +41,25 @@ typedef struct MockGhciHwConfig {
 	uint16_t prot_grants_max;
 	uint8_t boot_fb_active;
 	uint8_t force_need_pt_mem_once;
+
+	/* GHCI 1.1 & custom geometry/capability knobs (0 = GHCI 1.0 defaults). */
+	uint16_t ghci_minor;
+	uint8_t has_custom_widths;
+	uint8_t va_bits_enc;
+	uint8_t pa_bits_enc;
+	uint32_t ext_cap_feature2;
+	uint8_t has_custom_mem;
+	uint64_t vram_base;
+	uint64_t vram_size;
+	uint64_t fw_vram_base;
+	uint64_t fw_vram_size;
+	uint64_t host_limit;
+	uint8_t display_count;
+	uint8_t tmds_scramble;
+	uint32_t pclk_min_khz;
+	uint32_t pclk_max_khz;
+	uint8_t l2_kb;
+	uint8_t num_su;
 } MockGhciHwConfig;
 
 /*
@@ -76,6 +95,14 @@ typedef struct MockGhciHw {
 	uint64_t active_fb_pa;
 	uint32_t active_fb_stride;
 
+	/* Per-DC display tracking (GHCI 1.1 multi-DC). */
+	uint64_t disp_dc_event_ring_pa[GHCI_DISP_MAX_DISPLAYS];
+	uint32_t disp_dc_event_cap[GHCI_DISP_MAX_DISPLAYS];
+	uint8_t disp_dc_event_mask[GHCI_DISP_MAX_DISPLAYS];
+	uint32_t disp_dc_event_seq[GHCI_DISP_MAX_DISPLAYS];
+	uint8_t disp_dc_enabled[GHCI_DISP_MAX_DISPLAYS];
+	uint64_t disp_dc_fb_pa[GHCI_DISP_MAX_DISPLAYS];
+
 	uint8_t edid[128];
 	GhciDisplayModeDesc fixed_modes[MOCK_HW_MAX_MODES];
 	uint32_t fixed_mode_count;
@@ -90,11 +117,16 @@ typedef struct MockGhciHw {
 	uint64_t cnt_fence;
 	uint64_t cnt_write_mem;
 	uint64_t cnt_copy_buffer;
+	uint64_t cnt_barrier;
+	uint64_t cnt_barrier2;
+	uint64_t cnt_dispatch_base;
 	uint64_t cnt_disp_set;
 	uint64_t cnt_disp_flip;
 	uint64_t cnt_disp_set_mode;
 	uint64_t cnt_disp_i2c;
 	uint64_t cnt_disp_event_setup;
+	uint32_t last_session_open_flags;
+	uint32_t last_vm_map_flags;
 	uint32_t illegal_session_packet_seen;
 } MockGhciHw;
 
@@ -113,6 +145,7 @@ typedef struct MockDxgkrnl {
 void mock_ghci_hw_bind(MockGhciHw *hw);
 void mock_ghci_hw_init(MockGhciHw *hw, const MockGhciHwConfig *cfg);
 void mock_ghci_hw_inject_session_fault(MockGhciHw *hw, uint16_t session_id, uint32_t fault_kind, uint64_t fault_addr);
+void mock_ghci_hw_inject_disp_event(MockGhciHw *hw, uint32_t display_id, uint32_t event_type, uint32_t data0);
 
 int mock_dxgkrnl_init(MockDxgkrnl *m, const MockGhciHwConfig *cfg);
 void mock_dxgkrnl_fini(MockDxgkrnl *m);

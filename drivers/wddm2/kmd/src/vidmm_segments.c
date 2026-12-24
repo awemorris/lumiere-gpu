@@ -29,9 +29,11 @@ ghci_vidmm_get_segments(
 	if (a == NULL || out_segs == NULL || max_segs == 0)
 		return 0;
 
-	/* Caps the CPU-visible aperture segment at 1 GiB or host_limit. */
+	/* Caps the CPU-visible aperture segment at 1 GiB or effective_host_limit. */
 	ap_size = (1ULL << 30);
-	if (a->host_limit > 0 && a->host_limit < (1ULL << 30))
+	if (a->effective_host_limit > 0 && a->effective_host_limit < (1ULL << 30))
+		ap_size = a->effective_host_limit;
+	else if (a->host_limit > 0 && a->host_limit < (1ULL << 30))
 		ap_size = a->host_limit;
 
 	/* Describes Segment 0 as the CPU-visible coherent aperture. */

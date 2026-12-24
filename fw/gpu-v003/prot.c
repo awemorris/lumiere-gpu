@@ -998,7 +998,7 @@ fw_prot_vm_map(
 				}
 			}
 			if (changed) {
-				mode = fw_dma_mode(FW_DMA_TBL);
+				mode = fw_dma_mode(FW_DMA_TBL | FW_DMA_NOCACHE);
 				error = fw_dma_write64(line, prot_line, 1);
 				(void)fw_dma_mode(mode);
 			}
@@ -1146,7 +1146,7 @@ fw_prot_vm_unmap(
 				}
 			}
 			if (changed) {
-				mode = fw_dma_mode(FW_DMA_TBL);
+				mode = fw_dma_mode(FW_DMA_TBL | FW_DMA_NOCACHE);
 				error = fw_dma_write64(line, prot_line, 1);
 				(void)fw_dma_mode(mode);
 			}

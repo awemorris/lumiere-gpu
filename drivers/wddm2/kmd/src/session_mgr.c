@@ -88,12 +88,14 @@ ghci_session_mgr_fini(
 }
 
 /*
- * Creates a new process VM with a unique 16-bit logical session ID.
+ * Creates a new process VM with a unique 16-bit logical session ID and
+ * optional GHCI 1.1 protected-session flag.
  */
 NTSTATUS
-ghci_vm_create(
+ghci_vm_create_ex(
 	GHCI_ADAPTER *a,
 	uint8_t pinned,
+	uint8_t is_protected,
 	GHCI_PROCESS_VM **out_vm)
 {
 	GHCI_SESSION_MGR *m;
@@ -103,6 +105,9 @@ ghci_vm_create(
 	/* Rejects missing adapter, session manager, or output pointer. */
 	if (a == NULL || a->session_mgr == NULL || out_vm == NULL)
 		return STATUS_INVALID_PARAMETER;
+
+	if (is_protected && (!a->cap_protected_mem || !a->cap_mmu))
+		return STATUS_NOT_SUPPORTED;
 
 	m = a->session_mgr;
 
@@ -124,6 +129,7 @@ ghci_vm_create(
 
 	vm->logical_session_id = sid;
 	vm->pinned = pinned;
+	vm->is_protected = is_protected;
 	vm->all_next = m->all_vms;
 	m->all_vms = vm;
 	m->live_vm_count++;
@@ -134,6 +140,18 @@ ghci_vm_create(
 
 	/* Succeeded: process VM created and registered. */
 	return STATUS_SUCCESS;
+}
+
+/*
+ * Creates a new process VM with a unique 16-bit logical session ID.
+ */
+NTSTATUS
+ghci_vm_create(
+	GHCI_ADAPTER *a,
+	uint8_t pinned,
+	GHCI_PROCESS_VM **out_vm)
+{
+	return ghci_vm_create_ex(a, pinned, 0u, out_vm);
 }
 
 /*
@@ -208,6 +226,26 @@ ghci_vm_map_range(
 	/* Rejects null handles or zero-sized mappings. */
 	if (a == NULL || vm == NULL || size == 0)
 		return STATUS_INVALID_PARAMETER;
+
+	/* Flat-physical + local-VRAM skips CMD_VM_MAP (§3.2.0, §11.2). */
+	if (!ghci_adapter_has_sessions(a))
+		return STATUS_SUCCESS;
+
+	/* GHCI 1.1 protected memory mapping validation (§11.6). */
+	if ((vm_flags & GHCI_VM_FLAG_PROTECTED) != 0) {
+		if (!a->cap_protected_mem || !vm->is_protected)
+			return STATUS_NOT_SUPPORTED;
+		if (a->vram_size != 0) {
+			uint64_t vram_end = a->vram_base + a->vram_size;
+			uint64_t fw_end = a->fw_vram_base + a->fw_vram_size;
+
+			if (phys < a->vram_base || phys > vram_end - size)
+				return STATUS_ACCESS_VIOLATION;
+			if (a->fw_vram_size != 0 &&
+			    phys < fw_end && phys + size > a->fw_vram_base)
+				return STATUS_ACCESS_VIOLATION;
+		}
+	}
 
 	/* Locates the sorted insertion point in the shadow VMA list. */
 	for (cur = vm->vma_head; cur != NULL && cur->gpu_va < gpu_va; cur = cur->next)
@@ -848,7 +886,11 @@ emit_hw_session_open(
 		return STATUS_TIMEOUT;
 
 	ghci_pkt_writer_init(&w, pkt, dwords);
-	ghci_pkt_emit_session_open(&w, vm->logical_session_id, init_pa, init_bytes);
+	ghci_pkt_emit_session_open_ex(&w,
+				      vm->logical_session_id,
+				      vm->is_protected ? GHCI_SESSION_FLAG_PROTECTED : 0u,
+				      init_pa,
+				      init_bytes);
 	ghci_ring_commit(a);
 
 	vm->hw_session_open = 1;

@@ -143,12 +143,12 @@ ghci_submit_flat(
 	if (ctx->invalidated)
 		return STATUS_DEVICE_HUNG;
 
-	/* Rejects privileged or malformed packets before copying to the ring. */
-	st = ghci_validate_flat_packets(cmd_dwords_buf, cmd_dwords);
+	a = ctx->device->adapter;
+
+	/* Rejects privileged, malformed, or out-of-range flat packets before ring copy. */
+	st = ghci_validate_flat_packets_ex(a, cmd_dwords_buf, cmd_dwords);
 	if (!NT_SUCCESS(st))
 		return st;
-
-	a = ctx->device->adapter;
 
 	ghci_lock_acquire(&a->ring.lock);
 	{

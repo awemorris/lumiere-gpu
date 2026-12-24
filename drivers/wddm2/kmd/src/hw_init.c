@@ -40,11 +40,14 @@ ghci_hw_init(
 	if (a == NULL || a->mmio_base == NULL || a->alloc_dma_fn == NULL)
 		return STATUS_INVALID_PARAMETER;
 
-	/* Verifies the GHCI 1.0 magic and major version before touching state. */
+	/* Verifies the GHCI magic and major version (accepts GHCI 1.0 and 1.1+). */
 	magic = GHCI_MMIO_READ32(a->mmio_base, GHCI_REG_MAGIC);
 	ver = GHCI_MMIO_READ32(a->mmio_base, GHCI_REG_VERSION);
 	if (magic != GHCI_MAGIC_VALUE || (ver >> 16) != GHCI_VERSION_MAJOR)
 		return STATUS_DEVICE_CONFIGURATION_ERROR;
+
+	a->ghci_version = ver;
+	a->is_v11 = ((ver & 0xFFFFu) >= GHCI_VERSION_MINOR_1_1) ? 1u : 0u;
 
 	/* Reads boot capabilities and requires a command processor. */
 	a->boot_caps = GHCI_MMIO_READ32(a->mmio_base, GHCI_REG_BOOT_CAPS);
@@ -52,21 +55,15 @@ ghci_hw_init(
 		return STATUS_DEVICE_CONFIGURATION_ERROR;
 
 	/* Decodes MMU, PROT, memory, display, and addressing width flags. */
-	a->cap_mmu = 0;
-	if ((a->boot_caps & GHCI_BOOT_CAP_MMU) != 0)
-		a->cap_mmu = 1u;
+	a->cap_mmu = ((a->boot_caps & GHCI_BOOT_CAP_MMU) != 0) ? 1u : 0u;
+	a->cap_prot = ((a->boot_caps & GHCI_BOOT_CAP_PROT) != 0) ? 1u : 0u;
 
-	a->cap_prot = 0;
-	if (!a->cap_mmu && (a->boot_caps & GHCI_BOOT_CAP_PROT) != 0)
-		a->cap_prot = 1u;
+	/* CAP_MMU and CAP_PROT are mutually exclusive (§3.2.0). */
+	if (a->cap_mmu && a->cap_prot)
+		return STATUS_DEVICE_CONFIGURATION_ERROR;
 
-	a->cap_mem = 0;
-	if ((a->boot_caps & GHCI_BOOT_CAP_MEM) != 0)
-		a->cap_mem = 1u;
-
-	a->cap_boot_disp = 0;
-	if ((a->boot_caps & GHCI_BOOT_CAP_BOOT_DISP) != 0)
-		a->cap_boot_disp = 1u;
+	a->cap_mem = ((a->boot_caps & GHCI_BOOT_CAP_MEM) != 0) ? 1u : 0u;
+	a->cap_boot_disp = ((a->boot_caps & GHCI_BOOT_CAP_BOOT_DISP) != 0) ? 1u : 0u;
 
 	{
 		uint32_t va_enc = GHCI_BOOT_CAP_VA_BITS(a->boot_caps);
@@ -77,30 +74,81 @@ ghci_hw_init(
 			return STATUS_NOT_SUPPORTED;
 		a->va_bits = 30u + va_enc;
 		a->pa_bits = 40u + pa_enc;
+		a->flat_addr_bits = (a->va_bits > 32u) ? a->va_bits : 32u;
 	}
 
-	/* Reads local VRAM and host physical address limits when CAP_MEM is set. */
-	if (a->cap_mem) {
-		a->vram_base = ghci_mmio_read64(a->mmio_base,
-						GHCI_REG_MEM_VRAM_BASE_LO,
-						GHCI_REG_MEM_VRAM_BASE_HI);
-		a->vram_size = ghci_mmio_read64(a->mmio_base,
-						GHCI_REG_MEM_VRAM_SIZE_LO,
-						GHCI_REG_MEM_VRAM_SIZE_HI);
-		if (a->vram_size != 0 && !a->cap_mmu)
-			return STATUS_NOT_SUPPORTED;
-		a->fw_vram_base = ghci_mmio_read64(a->mmio_base,
-						   GHCI_REG_MEM_FW_VRAM_BASE_LO,
-						   GHCI_REG_MEM_FW_VRAM_BASE_HI);
-		a->fw_vram_size = ghci_mmio_read64(a->mmio_base,
-						   GHCI_REG_MEM_FW_VRAM_SIZE_LO,
-						   GHCI_REG_MEM_FW_VRAM_SIZE_HI);
-		a->host_limit = ghci_mmio_read64(a->mmio_base,
-						 GHCI_REG_MEM_HOST_LIMIT_LO,
-						 GHCI_REG_MEM_HOST_LIMIT_HI);
-		a->window_size = ghci_mmio_read64(a->mmio_base,
-						  GHCI_REG_MEM_WINDOW_SIZE_LO,
-						  GHCI_REG_MEM_WINDOW_SIZE_HI);
+	/* Reads and validates local VRAM and host limits (§3.2.0). */
+	{
+		uint64_t pa_max = (a->pa_bits >= 64u) ? UINT64_MAX : (1ULL << a->pa_bits);
+		uint64_t flat_max = (a->flat_addr_bits >= 64u) ? UINT64_MAX : (1ULL << a->flat_addr_bits);
+
+		if (a->cap_mem) {
+			a->vram_base = ghci_mmio_read64(a->mmio_base,
+							GHCI_REG_MEM_VRAM_BASE_LO,
+							GHCI_REG_MEM_VRAM_BASE_HI);
+			a->vram_size = ghci_mmio_read64(a->mmio_base,
+							GHCI_REG_MEM_VRAM_SIZE_LO,
+							GHCI_REG_MEM_VRAM_SIZE_HI);
+			a->fw_vram_base = ghci_mmio_read64(a->mmio_base,
+							   GHCI_REG_MEM_FW_VRAM_BASE_LO,
+							   GHCI_REG_MEM_FW_VRAM_BASE_HI);
+			a->fw_vram_size = ghci_mmio_read64(a->mmio_base,
+							   GHCI_REG_MEM_FW_VRAM_SIZE_LO,
+							   GHCI_REG_MEM_FW_VRAM_SIZE_HI);
+			a->host_limit = ghci_mmio_read64(a->mmio_base,
+							 GHCI_REG_MEM_HOST_LIMIT_LO,
+							 GHCI_REG_MEM_HOST_LIMIT_HI);
+			a->window_size = ghci_mmio_read64(a->mmio_base,
+							  GHCI_REG_MEM_WINDOW_SIZE_LO,
+							  GHCI_REG_MEM_WINDOW_SIZE_HI);
+
+			/* All MEM_* base/size/limit registers must be 4 KiB aligned. */
+			if (((a->vram_base | a->vram_size | a->fw_vram_base |
+			      a->fw_vram_size | a->host_limit) & 0xFFFull) != 0)
+				return STATUS_DEVICE_CONFIGURATION_ERROR;
+
+			if (a->host_limit > pa_max)
+				return STATUS_DEVICE_CONFIGURATION_ERROR;
+
+			if (a->vram_size != 0) {
+				uint64_t vram_end;
+
+				/* CAP_PROT + local VRAM is forbidden (§3.2.0);
+				 * flat-physical + local VRAM (CAP_MMU==0 && CAP_PROT==0) is valid. */
+				if (a->cap_prot)
+					return STATUS_NOT_SUPPORTED;
+
+				if (a->vram_base > UINT64_MAX - a->vram_size)
+					return STATUS_DEVICE_CONFIGURATION_ERROR;
+				vram_end = a->vram_base + a->vram_size;
+
+				if (vram_end > pa_max)
+					return STATUS_DEVICE_CONFIGURATION_ERROR;
+
+				/* Flat-physical + local VRAM must fit in 2^max(VA_BITS, 32). */
+				if (!a->cap_mmu && vram_end > flat_max)
+					return STATUS_NOT_SUPPORTED;
+
+				/* Discrete PCIe separation: HOST_LIMIT != 0 && VRAM_BASE >= HOST_LIMIT. */
+				if (a->host_limit == 0 || a->vram_base < a->host_limit)
+					return STATUS_DEVICE_CONFIGURATION_ERROR;
+
+				/* MEM_FW_VRAM must lie strictly inside [VRAM_BASE, VRAM_END). */
+				if (a->fw_vram_size != 0) {
+					if (a->fw_vram_base > UINT64_MAX - a->fw_vram_size)
+						return STATUS_DEVICE_CONFIGURATION_ERROR;
+					if (a->fw_vram_base < a->vram_base ||
+					    a->fw_vram_base + a->fw_vram_size > vram_end)
+						return STATUS_DEVICE_CONFIGURATION_ERROR;
+				}
+			} else if (a->fw_vram_size != 0) {
+				return STATUS_DEVICE_CONFIGURATION_ERROR;
+			}
+		}
+
+		a->effective_host_limit = (a->host_limit != 0) ? a->host_limit : pa_max;
+		if (!a->cap_mmu && a->effective_host_limit > flat_max)
+			a->effective_host_limit = flat_max;
 	}
 
 	/* Captures pre-OS boot framebuffer geometry when BOOT_DISP is active. */
@@ -353,14 +401,24 @@ ghci_hw_fill_umd_adapter_info(
 		vram_bytes = a->vram_size - a->fw_vram_size;
 	out->vram_size_bytes = vram_bytes;
 
-	/* Caps the reported aperture size at 1 GiB or host_limit. */
+	/* Caps the reported aperture size at 1 GiB or effective_host_limit. */
 	ap_bytes = (1ULL << 30);
-	if (a->host_limit > 0 && a->host_limit < (1ULL << 30))
-		ap_bytes = a->host_limit;
+	if (a->effective_host_limit > 0 && a->effective_host_limit < (1ULL << 30))
+		ap_bytes = a->effective_host_limit;
 	out->aperture_size_bytes = ap_bytes;
 
 	out->mmu_enabled = a->cap_mmu;
 	out->prot_enabled = a->cap_prot;
+	out->has_v11 = a->is_v11;
+	out->display_count = (a->disp != NULL) ? a->disp->display_count : 0u;
+	out->ghci_version = a->ghci_version;
+	out->ext_cap_feature2 = a->ext_cap_feature2;
+	out->fmt_limits = a->caps_dwords[GHCI_CAP_WORD_FMT_LIMITS];
+	out->tex_limits_3d = a->caps_dwords[GHCI_CAP_WORD_TEX_LIMITS_3D];
+	out->vram_base = a->vram_base;
+	out->fw_vram_base = a->fw_vram_base;
+	out->fw_vram_size = a->fw_vram_size;
+	out->host_limit = a->effective_host_limit;
 }
 
 /* Reads a 64-bit MMIO register pair as low then high 32-bit words. */
@@ -464,34 +522,63 @@ ghci_hw_run_bringup_cmds(
 	if (pkt == NULL)
 		return STATUS_TIMEOUT;
 
-	ghci_pkt_writer_init(&w, pkt, sizeof(GhciCmdQueryCaps) / 4u);
-	ghci_pkt_emit_query_caps(&w, a->caps_buf.dma_pa, GHCI_CAPS_STD_BYTES);
+	{
+		uint32_t query_bytes = a->is_v11 ? GHCI_CAPS_V11_MAX_BUF_BYTES
+						 : GHCI_CAPS_STD_BYTES;
+		ghci_pkt_writer_init(&w, pkt, sizeof(GhciCmdQueryCaps) / 4u);
+		ghci_pkt_emit_query_caps(&w, a->caps_buf.dma_pa, query_bytes);
+	}
 	ghci_ring_commit(a);
 
 	st = ghci_ring_emit_fence_and_wait(a, NULL);
 	if (!NT_SUCCESS(st))
 		return st;
 
-	/* Decodes device capability flags and effective session slot limits. */
-	memcpy(a->caps_dwords, a->caps_buf.cpu_va, sizeof(a->caps_dwords));
+	/* Validates capability block header and copies up to GHCI_KMD_MAX_CAPS_DWORDS. */
+	memset(a->caps_dwords, 0, sizeof(a->caps_dwords));
+	{
+		const uint32_t *raw = (const uint32_t *)a->caps_buf.cpu_va;
+		uint32_t blk_info = raw[GHCI_CAP_WORD_BLOCK_INFO];
+		uint32_t blk_ver = blk_info & 0xFFFFu;
+		uint32_t blk_dw = (blk_info >> 16) & 0xFFFFu;
+		uint32_t copy_dw;
+
+		if (raw[GHCI_CAP_WORD_BLOCK_ID] != GHCI_MAGIC_VALUE ||
+		    (blk_ver != 1u && blk_ver != 2u))
+			return STATUS_DEVICE_CONFIGURATION_ERROR;
+
+		copy_dw = blk_dw ? blk_dw : GHCI_CAPS_STD_DWORDS;
+		if (!a->is_v11 && copy_dw > GHCI_CAPS_STD_DWORDS)
+			copy_dw = GHCI_CAPS_STD_DWORDS;
+		if (copy_dw > GHCI_KMD_MAX_CAPS_DWORDS)
+			copy_dw = GHCI_KMD_MAX_CAPS_DWORDS;
+		memcpy(a->caps_dwords, raw, (size_t)copy_dw * sizeof(uint32_t));
+		a->caps_dwords_count = copy_dw;
+	}
+
 	dev_caps = a->caps_dwords[GHCI_CAP_WORD_DEVICE_CAPS];
+	a->num_su = GHCI_DEV_CAP_NUM_SU(dev_caps);
+	a->l2_kb = (dev_caps >> 8) & 0xFFu;
 
-	a->cap_disp = 0;
-	if ((dev_caps & GHCI_DEV_CAP_DISP) != 0)
-		a->cap_disp = 1u;
-
-	a->cap_blt = 0;
-	if ((dev_caps & GHCI_DEV_CAP_BLT) != 0)
-		a->cap_blt = 1u;
-
-	a->cap_secondary_ring = 0;
-	if ((dev_caps & GHCI_DEV_CAP_SECONDARY_RING) != 0)
-		a->cap_secondary_ring = 1u;
+	a->cap_disp = ((dev_caps & GHCI_DEV_CAP_DISP) != 0) ? 1u : 0u;
+	a->cap_blt = ((dev_caps & GHCI_DEV_CAP_BLT) != 0) ? 1u : 0u;
+	a->cap_secondary_ring = ((dev_caps & GHCI_DEV_CAP_SECONDARY_RING) != 0) ? 1u : 0u;
 
 	if ((a->caps_dwords[GHCI_CAP_WORD_EXT_CAP_FEATURE] & 0xffu) !=
 	    ((GHCI_BOOT_CAP_PA_BITS(a->boot_caps) << 4) |
 	     GHCI_BOOT_CAP_VA_BITS(a->boot_caps)))
 		return STATUS_NOT_SUPPORTED;
+
+	a->ext_cap_feature2 = ghci_v11_effective_cap2(
+		a->ghci_version,
+		a->boot_caps,
+		dev_caps,
+		a->caps_dwords[GHCI_CAP_WORD_EXT_CAP_FEATURE2]);
+	a->cap_sync2 = (a->is_v11 && (a->ext_cap_feature2 & GHCI_CAP2_SYNC2) != 0) ? 1u : 0u;
+	a->cap_protected_mem = (a->is_v11 && (a->ext_cap_feature2 & GHCI_CAP2_PROTECTED_MEMORY) != 0) ? 1u : 0u;
+	a->cap_disp_protected = (a->is_v11 && (a->ext_cap_feature2 & GHCI_CAP2_DISP_PROTECTED) != 0) ? 1u : 0u;
+	a->max_viewports = a->is_v11 ? GHCI_FMT_LIMITS_MAX_VIEWPORTS(a->caps_dwords[GHCI_CAP_WORD_FMT_LIMITS]) : 1u;
+	a->max_fb_layers = a->is_v11 ? GHCI_TEX_LIMITS_3D_MAX_FB_LAYERS(a->caps_dwords[GHCI_CAP_WORD_TEX_LIMITS_3D]) : 1u;
 
 	a->max_sessions = GHCI_CAP_MAX_SESSIONS(a->caps_dwords[GHCI_CAP_WORD_SESSION_LIMITS]);
 	if (a->cap_prot && !a->cap_mmu) {

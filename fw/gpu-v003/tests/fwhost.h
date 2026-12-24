@@ -61,7 +61,46 @@ extern uint32_t host_prot_checked;
 extern uint32_t host_prot_refused;
 extern uint32_t host_prot_fault;
 
+/* v003 / GHCI 1.1 hardware telemetry & fault capture */
+extern uint32_t host_dma_nocache_cnt;
+extern uint32_t host_dma_prot_cnt;
+extern uint32_t host_dma_tbl_cnt;
+extern uint32_t host_last_dma_go;
+extern uint32_t host_wdt_hold;
+extern uint32_t host_wdt_hold_ever;
+extern uint32_t host_prot_zero_done;
+extern uint64_t host_pmem_tbase;
+extern uint32_t host_pmem_invs;
+extern uint32_t host_mmu_tlb_invs;
+extern uint8_t  host_mmu_slot_prot[16];
+extern uint32_t host_fault_count;
+extern uint32_t host_last_fault_kind;
+extern uint32_t host_last_fault_tag;
+extern uint32_t host_last_fault_syndrome;
+extern uint64_t host_last_fault_va;
+extern uint32_t host_fault_log_en;
+extern uint32_t host_fault_log_irqs;
+extern uint32_t host_async_faults;
+extern uint32_t host_last_async_fault_kind;
+extern uint32_t host_viewports[16][6];
+extern uint32_t host_scissors[16][2];
+extern uint32_t host_rt_layer_stride[8];
+extern uint32_t host_lc_bank[512];
+extern uint32_t host_ds_resolve_kicks;
+extern uint32_t host_l2_flushes;
+
 void host_reset(void);
+void host_soft_reset(void);
+void host_fault_clear(void);
+void host_set_v11_caps(int v11);
+void host_cap_set(uint32_t idx, uint32_t value);
+void host_set_device_caps(uint32_t caps);
+void host_set_units(uint32_t units);
+void host_set_su_caps(uint32_t su_caps);
+void host_set_boot_va_pa(uint32_t va_bits, uint32_t pa_bits);
+void host_set_mem_layout(uint32_t vram_base, uint32_t vram_bytes, uint32_t host_limit);
+void host_set_dma_fail_addr(uint64_t addr);
+void host_set_query_val(uint32_t val);
 uint32_t host_peek(uint32_t address);
 void host_poke(uint32_t address, uint32_t value);
 

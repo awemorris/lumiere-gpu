@@ -465,7 +465,7 @@ mem_access_size_align(nir_intrinsic_op intrin, uint8_t bytes,
    };
 }
 
-static uint8_t
+static unsigned
 lower_alu_bit_size_cb(const nir_instr *instr, void *data)
 {
    (void)data;
@@ -657,7 +657,7 @@ gsi1_lower_nir(nir_shader *nir, const struct gsi1_compile_options *o)
             nir_address_format_32bit_offset);
    const nir_lower_mem_access_bit_sizes_options mem = {
       .callback = mem_access_size_align,
-      .cb_data = o,
+      .cb_data = (void *)o,
       .modes = nir_var_mem_global | nir_var_mem_shared |
                nir_var_mem_push_const | nir_var_mem_ubo | nir_var_mem_ssbo,
    };

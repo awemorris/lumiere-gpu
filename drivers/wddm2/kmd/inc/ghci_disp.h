@@ -17,6 +17,18 @@
 #define GHCI_DISP_MAX_MODES		16u
 
 /*
+ * Per-display event ring and error tracking for multi-DC (up to 7 DCs).
+ */
+typedef struct GHCI_DISP_DC_STATE {
+	uint8_t vsync_enabled;
+	GHCI_DMA_BUF event_ring_buf;
+	GHCI_DMA_BUF event_comp_buf;
+	uint64_t last_event_seq;
+	uint32_t protected_scanout_errors;
+	uint32_t event_write_errors;
+} GHCI_DISP_DC_STATE;
+
+/*
  * Per-adapter display capability snapshot, DSQ DMA buffers, and sequence state.
  */
 typedef struct GHCI_DISP_STATE {
@@ -26,6 +38,7 @@ typedef struct GHCI_DISP_STATE {
 	uint8_t has_sense;
 	uint8_t has_i2c;
 	uint8_t arbitrary_pclk;
+	uint8_t tmds_scramble;
 	uint8_t vsync_enabled;
 	uint8_t takeover_done;
 
@@ -42,7 +55,10 @@ typedef struct GHCI_DISP_STATE {
 	uint8_t min_vsync;
 	uint8_t min_vbp;
 
-	/* DSQ DMA buffers. */
+	/* Per-DC event rings & error counters (index 0..display_count-1). */
+	GHCI_DISP_DC_STATE dc[GHCI_DISP_MAX_DISPLAYS];
+
+	/* Shared DSQ staging DMA buffers (and DC 0 aliases). */
 	GHCI_DMA_BUF event_ring_buf;
 	GHCI_DMA_BUF event_comp_buf;
 	GHCI_DMA_BUF mode_desc_buf;
@@ -68,6 +84,7 @@ NTSTATUS ghci_disp_query_modes(GHCI_ADAPTER *a, uint32_t display_id, GhciDisplay
 
 /* VidPn commit and scanout. */
 NTSTATUS ghci_disp_validate_stride(uint32_t width, uint32_t bpp, uint32_t stride_bytes);
+NTSTATUS ghci_disp_validate_mode(const GHCI_ADAPTER *a, const GhciDisplayModeDesc *mode);
 NTSTATUS ghci_disp_commit_mode(GHCI_ADAPTER *a, uint32_t display_id, const GhciDisplayModeDesc *mode, uint64_t fb_pa, uint32_t stride_bytes, uint32_t format);
 NTSTATUS ghci_disp_flip(GHCI_ADAPTER *a, uint32_t display_id, uint64_t fb_pa, uint32_t stride_bytes, uint32_t format, uint8_t immediate);
 

@@ -30,6 +30,7 @@ ghci_disp_init(
 	uint32_t blank_v;
 	uint32_t *pkt;
 	GhciPktWriter w;
+	uint32_t dc;
 	int rc;
 	NTSTATUS st;
 
@@ -53,22 +54,14 @@ ghci_disp_init(
 	d->display_count = (uint8_t)GHCI_DISP_INFO_DISPLAY_COUNT(pclk_info);
 	if (d->display_count == 0)
 		d->display_count = 1;
+	if (d->display_count > GHCI_DISP_MAX_DISPLAYS)
+		d->display_count = GHCI_DISP_MAX_DISPLAYS;
 
-	d->has_cursor = 0;
-	if ((pclk_info & GHCI_DISP_INFO_HAS_CURSOR) != 0)
-		d->has_cursor = 1u;
-
-	d->has_sense = 0;
-	if ((pclk_info & GHCI_DISP_INFO_HAS_SENSE) != 0)
-		d->has_sense = 1u;
-
-	d->has_i2c = 0;
-	if ((pclk_info & GHCI_DISP_INFO_HAS_I2C) != 0)
-		d->has_i2c = 1u;
-
-	d->arbitrary_pclk = 0;
-	if ((pclk_info & GHCI_DISP_INFO_ARBITRARY_PCLK) != 0)
-		d->arbitrary_pclk = 1u;
+	d->has_cursor = ((pclk_info & GHCI_DISP_INFO_HAS_CURSOR) != 0) ? 1u : 0u;
+	d->has_sense = ((pclk_info & GHCI_DISP_INFO_HAS_SENSE) != 0) ? 1u : 0u;
+	d->has_i2c = ((pclk_info & GHCI_DISP_INFO_HAS_I2C) != 0) ? 1u : 0u;
+	d->arbitrary_pclk = ((pclk_info & GHCI_DISP_INFO_ARBITRARY_PCLK) != 0) ? 1u : 0u;
+	d->tmds_scramble = ((pclk_info & GHCI_DISP_INFO_TMDS_SCRAMBLE) != 0) ? 1u : 0u;
 
 	d->pclk_min_khz = a->caps_dwords[GHCI_CAP_WORD_DISP_PCLK_MIN_KHZ];
 	d->pclk_max_khz = a->caps_dwords[GHCI_CAP_WORD_DISP_PCLK_MAX_KHZ];
@@ -87,23 +80,26 @@ ghci_disp_init(
 
 	a->disp = d;
 
-	/* Allocates the display event ring DMA buffer. */
-	rc = a->alloc_dma_fn(a,
-			     GHCI_KMD_DISP_EVENT_CAP * sizeof(GhciDisplayEventRecord),
-			     64u,
-			     a->host_limit,
-			     &d->event_ring_buf);
-	if (rc != 0) {
-		ghci_disp_fini(a);
-		return STATUS_NO_MEMORY;
-	}
+	/* Allocates per-DC display event rings and completion buffers. */
+	for (dc = 0; dc < d->display_count; dc++) {
+		rc = a->alloc_dma_fn(a,
+				     GHCI_KMD_DISP_EVENT_CAP * sizeof(GhciDisplayEventRecord),
+				     64u,
+				     a->host_limit,
+				     &d->dc[dc].event_ring_buf);
+		if (rc != 0) {
+			ghci_disp_fini(a);
+			return STATUS_NO_MEMORY;
+		}
 
-	/* Allocates the display event completion writeback buffer. */
-	rc = a->alloc_dma_fn(a, 64u, 8u, a->host_limit, &d->event_comp_buf);
-	if (rc != 0) {
-		ghci_disp_fini(a);
-		return STATUS_NO_MEMORY;
+		rc = a->alloc_dma_fn(a, 64u, 8u, a->host_limit, &d->dc[dc].event_comp_buf);
+		if (rc != 0) {
+			ghci_disp_fini(a);
+			return STATUS_NO_MEMORY;
+		}
 	}
+	d->event_ring_buf = d->dc[0].event_ring_buf;
+	d->event_comp_buf = d->dc[0].event_comp_buf;
 
 	/* Allocates the mode descriptor staging buffer. */
 	rc = a->alloc_dma_fn(a, 64u, 64u, a->host_limit, &d->mode_desc_buf);
@@ -158,27 +154,29 @@ ghci_disp_init(
 		return STATUS_NO_MEMORY;
 	}
 
-	/* Registers the display event ring via CMD_DISP_EVENT_SETUP. */
+	/* Registers each DC's display event ring via CMD_DISP_EVENT_SETUP. */
 	ghci_lock_acquire(&a->ring.lock);
-	pkt = ghci_ring_begin_packet(a, sizeof(GhciCmdDispEventSetup) / 4u);
-	if (pkt == NULL) {
-		ghci_lock_release(&a->ring.lock);
-		return STATUS_TIMEOUT;
-	}
+	for (dc = 0; dc < d->display_count; dc++) {
+		pkt = ghci_ring_begin_packet(a, sizeof(GhciCmdDispEventSetup) / 4u);
+		if (pkt == NULL) {
+			ghci_lock_release(&a->ring.lock);
+			return STATUS_TIMEOUT;
+		}
 
-	ghci_pkt_writer_init(&w, pkt, sizeof(GhciCmdDispEventSetup) / 4u);
-	ghci_pkt_emit_disp_event_setup(&w,
-				       GHCI_DISP_EVENT_FLAG_ENABLE,
-				       0,
-				       d->event_ring_buf.dma_pa,
-				       GHCI_KMD_DISP_EVENT_CAP,
-				       GHCI_DISP_EVENT_MASK_HOTPLUG |
-				       GHCI_DISP_EVENT_MASK_UNDERFLOW |
-				       GHCI_DISP_EVENT_MASK_DISP_ERROR,
-				       d->event_comp_buf.dma_pa);
+		ghci_pkt_writer_init(&w, pkt, sizeof(GhciCmdDispEventSetup) / 4u);
+		ghci_pkt_emit_disp_event_setup(&w,
+					       GHCI_DISP_EVENT_FLAG_ENABLE,
+					       dc,
+					       d->dc[dc].event_ring_buf.dma_pa,
+					       GHCI_KMD_DISP_EVENT_CAP,
+					       GHCI_DISP_EVENT_MASK_HOTPLUG |
+					       GHCI_DISP_EVENT_MASK_UNDERFLOW |
+					       GHCI_DISP_EVENT_MASK_DISP_ERROR,
+					       d->dc[dc].event_comp_buf.dma_pa);
+	}
 	ghci_ring_commit(a);
 
-	/* Waits for the event-ring setup command to complete. */
+	/* Waits for the event-ring setup commands to complete. */
 	st = ghci_ring_emit_fence_and_wait(a, NULL);
 	ghci_lock_release(&a->ring.lock);
 	if (!NT_SUCCESS(st))
@@ -196,6 +194,7 @@ ghci_disp_fini(
 	GHCI_ADAPTER *a)
 {
 	GHCI_DISP_STATE *d;
+	uint32_t dc;
 
 	/* Ignores adapters without an active display state. */
 	if (a == NULL || a->disp == NULL)
@@ -205,8 +204,12 @@ ghci_disp_fini(
 
 	/* Releases every DSQ DMA buffer owned by the display state. */
 	if (a->free_dma_fn != NULL) {
-		a->free_dma_fn(a, &d->event_ring_buf);
-		a->free_dma_fn(a, &d->event_comp_buf);
+		for (dc = 0; dc < GHCI_DISP_MAX_DISPLAYS; dc++) {
+			a->free_dma_fn(a, &d->dc[dc].event_ring_buf);
+			a->free_dma_fn(a, &d->dc[dc].event_comp_buf);
+		}
+		memset(&d->event_ring_buf, 0, sizeof(d->event_ring_buf));
+		memset(&d->event_comp_buf, 0, sizeof(d->event_comp_buf));
 		a->free_dma_fn(a, &d->mode_desc_buf);
 		a->free_dma_fn(a, &d->modes_list_buf);
 		a->free_dma_fn(a, &d->state_buf);
@@ -275,6 +278,9 @@ ghci_disp_read_edid(
 		return STATUS_INVALID_PARAMETER;
 
 	d = a->disp;
+
+	if (display_id >= d->display_count)
+		return STATUS_INVALID_PARAMETER;
 
 	/* Requires hardware display I2C support to read EDID. */
 	if (!d->has_i2c)
@@ -353,6 +359,9 @@ ghci_disp_query_modes(
 
 	d = a->disp;
 
+	if (display_id >= d->display_count)
+		return STATUS_INVALID_PARAMETER;
+
 	/* Submits CMD_DISP_QUERY_MODES into the modes_list_buf DMA page. */
 	memset(d->modes_list_buf.cpu_va, 0, d->modes_list_buf.size_bytes);
 	ghci_lock_acquire(&a->ring.lock);
@@ -428,6 +437,64 @@ ghci_disp_validate_stride(
 }
 
 /*
+ * Validates a free HDMI / display timing descriptor against DSQ limits (§9).
+ */
+NTSTATUS
+ghci_disp_validate_mode(
+	const GHCI_ADAPTER *a,
+	const GhciDisplayModeDesc *mode)
+{
+	const GHCI_DISP_STATE *d;
+	uint32_t hfp, hsync, hbp;
+	uint32_t vfp, vsync, vbp;
+
+	if (a == NULL || a->disp == NULL || mode == NULL)
+		return STATUS_INVALID_PARAMETER;
+
+	d = a->disp;
+
+	if (mode->hactive == 0 || mode->vactive == 0 ||
+	    mode->hsync_start <= mode->hactive ||
+	    mode->hsync_end <= mode->hsync_start ||
+	    mode->htotal <= mode->hsync_end ||
+	    mode->vsync_start <= mode->vactive ||
+	    mode->vsync_end <= mode->vsync_start ||
+	    mode->vtotal <= mode->vsync_end)
+		return STATUS_INVALID_PARAMETER;
+
+	if (d->max_hactive != 0 && mode->hactive > d->max_hactive)
+		return STATUS_INVALID_PARAMETER;
+	if (d->max_htotal != 0 && mode->htotal > d->max_htotal)
+		return STATUS_INVALID_PARAMETER;
+	if (d->max_vactive != 0 && mode->vactive > d->max_vactive)
+		return STATUS_INVALID_PARAMETER;
+	if (d->max_vtotal != 0 && mode->vtotal > d->max_vtotal)
+		return STATUS_INVALID_PARAMETER;
+
+	hfp = (uint32_t)(mode->hsync_start - mode->hactive);
+	hsync = (uint32_t)(mode->hsync_end - mode->hsync_start);
+	hbp = (uint32_t)(mode->htotal - mode->hsync_end);
+	vfp = (uint32_t)(mode->vsync_start - mode->vactive);
+	vsync = (uint32_t)(mode->vsync_end - mode->vsync_start);
+	vbp = (uint32_t)(mode->vtotal - mode->vsync_end);
+
+	if (hfp < d->min_hfp || hsync < d->min_hsync || hbp < d->min_hbp ||
+	    vfp < d->min_vfp || vsync < d->min_vsync || vbp < d->min_vbp)
+		return STATUS_INVALID_PARAMETER;
+
+	if (d->pclk_min_khz != 0 && mode->pixel_clock_khz < d->pclk_min_khz)
+		return STATUS_INVALID_PARAMETER;
+	if (d->pclk_max_khz != 0 && mode->pixel_clock_khz > d->pclk_max_khz)
+		return STATUS_INVALID_PARAMETER;
+
+	/* HDMI 2.0 (> 340 MHz) requires hardware TMDS scrambling (§9). */
+	if (mode->pixel_clock_khz > 340000u && !d->tmds_scramble)
+		return STATUS_NOT_SUPPORTED;
+
+	return STATUS_SUCCESS;
+}
+
+/*
  * Commits a display mode, programs the primary scanout surface, and enables
  * the display output.
  */
@@ -449,20 +516,41 @@ ghci_disp_commit_mode(
 	if (a == NULL || a->disp == NULL || mode == NULL)
 		return STATUS_INVALID_PARAMETER;
 
+	d = a->disp;
+	if (display_id >= d->display_count)
+		return STATUS_INVALID_PARAMETER;
+
 	/* Requires 64-byte alignment on both framebuffer address and stride. */
 	if ((stride_bytes & 63u) != 0 || (fb_pa & 63u) != 0)
 		return STATUS_INVALID_PARAMETER;
 
-	d = a->disp;
+	/* Validates free timing parameters against hardware DC limits. */
+	st = ghci_disp_validate_mode(a, mode);
+	if (!NT_SUCCESS(st))
+		return st;
 
 	/* Stages the mode descriptor in coherent DMA memory. */
 	memcpy(d->mode_desc_buf.cpu_va, mode, sizeof(*mode));
 
-	/* Emits CMD_DISP_SET_MODE, CMD_FLIP, and CMD_DISP_SET atomically under ring.lock. */
+	/* Emits optional pre-flip L2 flush, CMD_DISP_SET_MODE, CMD_FLIP, CMD_DISP_SET. */
 	ghci_lock_acquire(&a->ring.lock);
 	{
 		uint32_t saved_wptr = a->ring.wptr;
 		uint32_t saved_nop = a->ring.nop_pad_count;
+
+		if (a->l2_kb > 0u) {
+			pkt = ghci_ring_begin_packet(a, sizeof(GhciCmdBarrier) / 4u);
+			if (pkt == NULL) {
+				a->ring.wptr = saved_wptr;
+				a->ring.nop_pad_count = saved_nop;
+				ghci_lock_release(&a->ring.lock);
+				return STATUS_TIMEOUT;
+			}
+			ghci_pkt_writer_init(&w, pkt, sizeof(GhciCmdBarrier) / 4u);
+			ghci_pkt_emit_barrier(&w, GHCI_STAGE_ROP | GHCI_STAGE_BLT | GHCI_STAGE_CS,
+					      GHCI_STAGE_ROP,
+					      GHCI_BARRIER_FLAG_WAIT_IDLE | GHCI_BARRIER_FLAG_FLUSH_L2);
+		}
 
 		pkt = ghci_ring_begin_packet(a, sizeof(GhciCmdDispSetMode) / 4u);
 		if (pkt == NULL) {
@@ -558,6 +646,8 @@ ghci_disp_flip(
 		return STATUS_INVALID_PARAMETER;
 
 	d = a->disp;
+	if (display_id >= d->display_count)
+		return STATUS_INVALID_PARAMETER;
 
 	/* Selects immediate or VSync-paced flip mode with completion IRQ. */
 	flags = GHCI_FLIP_FLAG_VSYNC_WAIT |
@@ -569,8 +659,19 @@ ghci_disp_flip(
 			GHCI_FLIP_FLAG_RECORD_IRQ;
 	}
 
-	/* Emits the CMD_FLIP packet and rings the doorbell. */
+	/* Emits optional pre-flip L2 flush and CMD_FLIP, then rings the doorbell. */
 	ghci_lock_acquire(&a->ring.lock);
+	if (a->l2_kb > 0u) {
+		pkt = ghci_ring_begin_packet(a, sizeof(GhciCmdBarrier) / 4u);
+		if (pkt == NULL) {
+			ghci_lock_release(&a->ring.lock);
+			return STATUS_TIMEOUT;
+		}
+		ghci_pkt_writer_init(&w, pkt, sizeof(GhciCmdBarrier) / 4u);
+		ghci_pkt_emit_barrier(&w, GHCI_STAGE_ROP | GHCI_STAGE_BLT | GHCI_STAGE_CS,
+				      GHCI_STAGE_ROP,
+				      GHCI_BARRIER_FLAG_WAIT_IDLE | GHCI_BARRIER_FLAG_FLUSH_L2);
+	}
 	pkt = ghci_ring_begin_packet(a, sizeof(GhciCmdFlip) / 4u);
 	if (pkt == NULL) {
 		ghci_lock_release(&a->ring.lock);
@@ -617,6 +718,8 @@ ghci_disp_set_cursor_shape(
 		return STATUS_INVALID_PARAMETER;
 
 	d = a->disp;
+	if (display_id >= d->display_count)
+		return STATUS_INVALID_PARAMETER;
 
 	/* Requires hardware cursor plane support. */
 	if (!d->has_cursor)
@@ -672,6 +775,8 @@ ghci_disp_set_cursor_pos(
 		return STATUS_INVALID_PARAMETER;
 
 	d = a->disp;
+	if (display_id >= d->display_count)
+		return STATUS_INVALID_PARAMETER;
 
 	/* Requires hardware cursor plane support. */
 	if (!d->has_cursor)
@@ -717,16 +822,18 @@ ghci_disp_control_vsync(
 		return STATUS_INVALID_PARAMETER;
 
 	d = a->disp;
+	if (display_id >= d->display_count)
+		return STATUS_INVALID_PARAMETER;
 
 	/* Updates the event mask to include or exclude VSync notifications. */
-	d->vsync_enabled = 0;
-	if (enable != 0)
-		d->vsync_enabled = 1u;
+	d->dc[display_id].vsync_enabled = (enable != 0) ? 1u : 0u;
+	if (display_id == 0u)
+		d->vsync_enabled = d->dc[0].vsync_enabled;
 
 	mask = GHCI_DISP_EVENT_MASK_HOTPLUG |
 	       GHCI_DISP_EVENT_MASK_UNDERFLOW |
 	       GHCI_DISP_EVENT_MASK_DISP_ERROR;
-	if (d->vsync_enabled != 0)
+	if (d->dc[display_id].vsync_enabled != 0)
 		mask |= GHCI_DISP_EVENT_MASK_VSYNC;
 
 	/* Reprograms the display event ring with the updated mask. */
@@ -741,10 +848,10 @@ ghci_disp_control_vsync(
 	ghci_pkt_emit_disp_event_setup(&w,
 				       GHCI_DISP_EVENT_FLAG_ENABLE,
 				       display_id,
-				       d->event_ring_buf.dma_pa,
+				       d->dc[display_id].event_ring_buf.dma_pa,
 				       GHCI_KMD_DISP_EVENT_CAP,
 				       mask,
-				       d->event_comp_buf.dma_pa);
+				       d->dc[display_id].event_comp_buf.dma_pa);
 	ghci_ring_commit(a);
 	ghci_lock_release(&a->ring.lock);
 
@@ -753,35 +860,54 @@ ghci_disp_control_vsync(
 }
 
 /*
- * Drains new display event records and forwards VSync notifications.
+ * Drains new display event records across all DCs and handles VSync and
+ * GHCI 1.1 protected-scanout / event-ring write errors (§9).
  */
 void
 ghci_disp_poll_events(
 	GHCI_ADAPTER *a)
 {
 	GHCI_DISP_STATE *d;
-	const GhciDisplayEventRecord *recs;
-	const GhciDisplayEventRecord *r;
+	uint32_t dc;
 	uint32_t i;
 
-	/* Ignores adapters without an allocated display event ring. */
-	if (a == NULL || a->disp == NULL || a->disp->event_ring_buf.cpu_va == NULL)
+	if (a == NULL || a->disp == NULL)
 		return;
 
 	d = a->disp;
-	recs = (const GhciDisplayEventRecord *)d->event_ring_buf.cpu_va;
 
-	uint32_t max_seq = d->last_event_seq;
-	/* Scans for event records newer than last_event_seq. */
-	for (i = 0; i < GHCI_KMD_DISP_EVENT_CAP; i++) {
-		r = &recs[i];
-		if ((int32_t)(r->seq - d->last_event_seq) > 0) {
-			if ((int32_t)(r->seq - max_seq) > 0)
-				max_seq = r->seq;
-			if (r->event_type == GHCI_DISP_EVENT_VSYNC &&
-			    a->notify_vsync_fn != NULL)
-				a->notify_vsync_fn(a, r->display_id);
+	for (dc = 0; dc < d->display_count; dc++) {
+		GHCI_DISP_DC_STATE *s = &d->dc[dc];
+		const GhciDisplayEventRecord *recs;
+		uint64_t max_seq;
+
+		if (s->event_ring_buf.cpu_va == NULL)
+			continue;
+
+		if (s->event_comp_buf.cpu_va != NULL) {
+			uint64_t comp_word = *(const volatile uint64_t *)s->event_comp_buf.cpu_va;
+			if ((comp_word & GHCI_DISP_EVENT_STATUS_WRITE_ERROR) != 0)
+				s->event_write_errors++;
 		}
+
+		recs = (const GhciDisplayEventRecord *)s->event_ring_buf.cpu_va;
+		max_seq = s->last_event_seq;
+		for (i = 0; i < GHCI_KMD_DISP_EVENT_CAP; i++) {
+			const GhciDisplayEventRecord *r = &recs[i];
+
+			if ((int64_t)(r->seq - s->last_event_seq) > 0) {
+				if ((int64_t)(r->seq - max_seq) > 0)
+					max_seq = r->seq;
+				if (r->event_type == GHCI_DISP_EVENT_VSYNC &&
+				    a->notify_vsync_fn != NULL) {
+					a->notify_vsync_fn(a, r->display_id);
+				} else if (r->event_type == GHCI_DISP_EVENT_DISP_ERROR &&
+					   r->payload == GHCI_DISP_ERR_PROTECTED_SCANOUT) {
+					s->protected_scanout_errors++;
+				}
+			}
+		}
+		s->last_event_seq = max_seq;
 	}
-	d->last_event_seq = max_seq;
+	d->last_event_seq = d->dc[0].last_event_seq;
 }

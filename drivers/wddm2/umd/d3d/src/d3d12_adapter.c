@@ -77,7 +77,10 @@ ghci_d3d12_device_create(
 		return -1;
 
 	d->adapter = adapter;
-	d->feature_level = 0xB000u;
+	d->feature_level = (adapter->info.has_v11 &&
+			    (adapter->info.ext_cap_feature2 & GHCI_CAP2_VK13_PROFILE) != 0)
+				   ? 0xC000u
+				   : 0xB000u;
 	*out_dev = d;
 
 	/* Succeeded: logical D3D12 device created. */

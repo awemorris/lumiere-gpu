@@ -47,28 +47,44 @@ mock_ghci_hw_init(
 	const MockGhciHwConfig *cfg)
 {
 	uint32_t bc;
+	uint32_t va_enc;
+	uint32_t pa_enc;
 	uint32_t i;
 	uint8_t sum;
 
-	bc = GHCI_BOOT_CAP_CP | (2u << GHCI_BOOT_CAP_VA_BITS_SHIFT);
 	sum = 0;
 
 	/* Clears all simulator state and builds the BOOT_CAPS register word. */
 	memset(hw, 0, sizeof(*hw));
 	hw->cfg = *cfg;
 
+	if (cfg->has_custom_widths) {
+		va_enc = cfg->va_bits_enc;
+		pa_enc = cfg->pa_bits_enc;
+	} else {
+		/* Flat + local VRAM defaults to VA_BITS=40 (enc=10) so default VRAM
+		 * at 0x10_0000_0000 fits 2^max(VA_BITS, 32) per §3.2.0. */
+		va_enc = (cfg->cap_mem && !cfg->cap_mmu) ? 10u : 2u;
+		pa_enc = 0u;
+	}
+
+	bc = GHCI_BOOT_CAP_CP |
+	     ((va_enc & 0xFu) << GHCI_BOOT_CAP_VA_BITS_SHIFT) |
+	     ((pa_enc & 0xFu) << GHCI_BOOT_CAP_PA_BITS_SHIFT);
+
 	if (cfg->cap_mmu)
 		bc |= GHCI_BOOT_CAP_MMU;
-	if (cfg->cap_prot && !cfg->cap_mmu)
+	if (cfg->cap_prot)
 		bc |= GHCI_BOOT_CAP_PROT;
 	if (cfg->cap_mem)
 		bc |= GHCI_BOOT_CAP_MEM;
 	if (cfg->cap_boot_disp)
 		bc |= GHCI_BOOT_CAP_BOOT_DISP;
 
-	/* Populates core GHCI 1.0 identification and status registers. */
+	/* Populates core GHCI identification and status registers. */
 	hw->regs[GHCI_REG_MAGIC / 4u] = GHCI_MAGIC_VALUE;
-	hw->regs[GHCI_REG_VERSION / 4u] = GHCI_VERSION_VALUE;
+	hw->regs[GHCI_REG_VERSION / 4u] = ((uint32_t)GHCI_VERSION_MAJOR << 16) |
+					  (uint32_t)cfg->ghci_minor;
 	hw->regs[GHCI_REG_BOOT_CAPS / 4u] = bc;
 	hw->regs[GHCI_REG_STATUS / 4u] = GHCI_STATUS_MEM_READY | GHCI_STATUS_MC_IDLE;
 	hw->regs[GHCI_REG_PROT_TABLE_BYTES / 4u] = 4096u;
@@ -76,10 +92,22 @@ mock_ghci_hw_init(
 
 	/* Populates discrete VRAM geometry when CAP_MEM is enabled. */
 	if (cfg->cap_mem) {
-		hw->regs[GHCI_REG_MEM_VRAM_BASE_LO / 4u] = 0x00000000u;
-		hw->regs[GHCI_REG_MEM_VRAM_BASE_HI / 4u] = 0x10u;
-		hw->regs[GHCI_REG_MEM_VRAM_SIZE_LO / 4u] = 0x10000000u;
-		hw->regs[GHCI_REG_MEM_FW_VRAM_SIZE_LO / 4u] = 0x01000000u;
+		uint64_t vb = cfg->has_custom_mem ? cfg->vram_base : 0x1000000000ULL;
+		uint64_t vs = cfg->has_custom_mem ? cfg->vram_size : 0x10000000ULL;
+		uint64_t fb = cfg->has_custom_mem ? cfg->fw_vram_base : 0x100F000000ULL;
+		uint64_t fs = cfg->has_custom_mem ? cfg->fw_vram_size : 0x01000000ULL;
+		uint64_t hl = cfg->has_custom_mem ? cfg->host_limit : 0x1000000000ULL;
+
+		hw->regs[GHCI_REG_MEM_VRAM_BASE_LO / 4u] = (uint32_t)(vb & 0xFFFFFFFFu);
+		hw->regs[GHCI_REG_MEM_VRAM_BASE_HI / 4u] = (uint32_t)(vb >> 32);
+		hw->regs[GHCI_REG_MEM_VRAM_SIZE_LO / 4u] = (uint32_t)(vs & 0xFFFFFFFFu);
+		hw->regs[GHCI_REG_MEM_VRAM_SIZE_HI / 4u] = (uint32_t)(vs >> 32);
+		hw->regs[GHCI_REG_MEM_FW_VRAM_BASE_LO / 4u] = (uint32_t)(fb & 0xFFFFFFFFu);
+		hw->regs[GHCI_REG_MEM_FW_VRAM_BASE_HI / 4u] = (uint32_t)(fb >> 32);
+		hw->regs[GHCI_REG_MEM_FW_VRAM_SIZE_LO / 4u] = (uint32_t)(fs & 0xFFFFFFFFu);
+		hw->regs[GHCI_REG_MEM_FW_VRAM_SIZE_HI / 4u] = (uint32_t)(fs >> 32);
+		hw->regs[GHCI_REG_MEM_HOST_LIMIT_LO / 4u] = (uint32_t)(hl & 0xFFFFFFFFu);
+		hw->regs[GHCI_REG_MEM_HOST_LIMIT_HI / 4u] = (uint32_t)(hl >> 32);
 		hw->regs[GHCI_REG_MEM_WINDOW_SIZE_LO / 4u] = 0x01000000u;
 	}
 
@@ -143,6 +171,38 @@ mock_ghci_hw_inject_session_fault(
 
 	/* Latches the per-session fault telemetry registers and IRQ bit. */
 	latch_fault(hw, session_id, fault_kind, fault_addr, 0);
+}
+
+/*
+ * Injects a display event record into the specified DC's event ring.
+ */
+void
+mock_ghci_hw_inject_disp_event(
+	MockGhciHw *hw,
+	uint32_t display_id,
+	uint32_t event_type,
+	uint32_t data0)
+{
+	GhciDisplayEventRecord *recs;
+	uint32_t cap;
+	uint32_t slot;
+
+	if (hw == NULL || display_id >= GHCI_DISP_MAX_DISPLAYS)
+		return;
+	if (hw->disp_dc_event_ring_pa[display_id] == 0 ||
+	    hw->disp_dc_event_cap[display_id] == 0)
+		return;
+
+	cap = hw->disp_dc_event_cap[display_id];
+	recs = (GhciDisplayEventRecord *)pa_to_ptr(hw->disp_dc_event_ring_pa[display_id]);
+	hw->disp_dc_event_seq[display_id]++;
+	slot = (hw->disp_dc_event_seq[display_id] - 1u) % cap;
+	memset(&recs[slot], 0, sizeof(recs[slot]));
+	recs[slot].seq = hw->disp_dc_event_seq[display_id];
+	recs[slot].display_id = display_id;
+	recs[slot].event_type = event_type;
+	recs[slot].payload = data0;
+	hw->regs[GHCI_REG_IRQ_STATUS / 4u] |= GHCI_IRQ_DISPLAY;
 }
 
 /*
@@ -348,46 +408,75 @@ process_packet(
 		qcaps = (const GhciCmdQueryCaps *)pkt;
 		dst_pa = read_u64_pair(qcaps->dst_pa_lo, qcaps->dst_pa_hi);
 		out = (uint32_t *)pa_to_ptr(dst_pa);
-		dev_caps = GHCI_DEV_CAP_GSI1 | GHCI_DEV_CAP_SECONDARY_RING;
+		{
+			uint32_t num_su = hw->cfg.num_su ? hw->cfg.num_su : 1u;
+			uint32_t l2_kb = hw->cfg.l2_kb;
+			uint32_t dc_cnt = hw->cfg.display_count ? hw->cfg.display_count : 1u;
+			uint32_t pmin = hw->cfg.pclk_min_khz ? hw->cfg.pclk_min_khz : 25000u;
+			uint32_t pmax = hw->cfg.pclk_max_khz ? hw->cfg.pclk_max_khz : 300000u;
+			uint32_t bc = hw->regs[GHCI_REG_BOOT_CAPS / 4u];
+			uint32_t width_mirror = (GHCI_BOOT_CAP_PA_BITS(bc) << 4) |
+						GHCI_BOOT_CAP_VA_BITS(bc);
 
-		if (hw->cfg.cap_mmu)
-			dev_caps |= GHCI_DEV_CAP_MMU;
-		if (hw->cfg.cap_prot && !hw->cfg.cap_mmu)
-			dev_caps |= GHCI_DEV_CAP_PROT;
-		if (hw->cfg.cap_disp)
-			dev_caps |= GHCI_DEV_CAP_DISP;
-		if (hw->cfg.cap_blt)
-			dev_caps |= GHCI_DEV_CAP_BLT;
+			dev_caps = GHCI_DEV_CAP_GSI1 |
+				   GHCI_DEV_CAP_SECONDARY_RING |
+				   ((l2_kb & 0xFFu) << 8) |
+				   ((num_su & 0xFu) << 16);
 
-		memset(out, 0, qcaps->dst_bytes);
-		out[GHCI_CAP_WORD_BLOCK_ID] = GHCI_MAGIC_VALUE;
-		out[GHCI_CAP_WORD_BLOCK_INFO] = 1u;
-		out[GHCI_CAP_WORD_DEVICE_CAPS] = dev_caps;
-		out[GHCI_CAP_WORD_RESIDENT_WARPS] = (63u << 16) | 8u;
-		out[GHCI_CAP_WORD_GCLK_HZ] = 500000000u;
-		out[GHCI_CAP_WORD_PROT_CAPS] =
-			((uint32_t)hw->cfg.prot_grants_max << 16) |
-			(12u << 8) |
-			(uint32_t)(hw->cfg.max_sessions + 1u);
+			if (hw->cfg.cap_mmu)
+				dev_caps |= GHCI_DEV_CAP_MMU;
+			if (hw->cfg.cap_prot && !hw->cfg.cap_mmu)
+				dev_caps |= GHCI_DEV_CAP_PROT;
+			if (hw->cfg.cap_disp)
+				dev_caps |= GHCI_DEV_CAP_DISP;
+			if (hw->cfg.cap_blt)
+				dev_caps |= GHCI_DEV_CAP_BLT;
 
-		out[GHCI_CAP_WORD_SESSION_LIMITS] = 0u;
-		if (hw->cfg.cap_mmu || hw->cfg.cap_prot)
-			out[GHCI_CAP_WORD_SESSION_LIMITS] = hw->cfg.max_sessions;
+			memset(out, 0, qcaps->dst_bytes);
+			out[GHCI_CAP_WORD_BLOCK_ID] = GHCI_MAGIC_VALUE;
+			if (hw->cfg.ghci_minor >= GHCI_VERSION_MINOR_1_1 &&
+			    qcaps->dst_bytes >= GHCI_CAPS_V11_MAX_BUF_BYTES) {
+				out[GHCI_CAP_WORD_BLOCK_INFO] = (798u << 16) | 2u;
+			} else {
+				out[GHCI_CAP_WORD_BLOCK_INFO] = (GHCI_CAPS_STD_DWORDS << 16) | 1u;
+			}
+			out[GHCI_CAP_WORD_DEVICE_CAPS] = dev_caps;
+			out[GHCI_CAP_WORD_EXT_CAP_FEATURE] = width_mirror | (16u << 20);
+			out[GHCI_CAP_WORD_RESIDENT_WARPS] = (63u << 16) | 8u;
+			out[GHCI_CAP_WORD_GCLK_HZ] = 500000000u;
+			out[GHCI_CAP_WORD_PROT_CAPS] =
+				((uint32_t)hw->cfg.prot_grants_max << 16) |
+				(12u << 8) |
+				(uint32_t)(hw->cfg.max_sessions + 1u);
 
-		out[GHCI_CAP_WORD_DISP_PCLK_MIN_KHZ] = 25000u;
-		out[GHCI_CAP_WORD_DISP_PCLK_MAX_KHZ] = 300000u;
-		out[GHCI_CAP_WORD_DISP_PCLK_INFO] =
-			GHCI_DISP_INFO_ARBITRARY_PCLK |
-			GHCI_DISP_INFO_HAS_CURSOR |
-			GHCI_DISP_INFO_HAS_SENSE |
-			GHCI_DISP_INFO_HAS_I2C |
-			(1u << 21) |
-			((hw->fixed_mode_count & 0xFFu) << 24);
-		out[GHCI_CAP_WORD_DISP_LIMITS_H] = (4096u << 16) | 3840u;
-		out[GHCI_CAP_WORD_DISP_LIMITS_V] = (2304u << 16) | 2160u;
-		out[GHCI_CAP_WORD_DISP_MIN_H_BLANK] = (16u << 16) | (16u << 8) | 16u;
-		out[GHCI_CAP_WORD_DISP_MIN_V_BLANK] = (4u << 16) | (2u << 8) | 2u;
-		out[GHCI_CAP_WORD_TIMESTAMP_HZ] = 100000000u;
+			out[GHCI_CAP_WORD_SESSION_LIMITS] = 0u;
+			if (hw->cfg.cap_mmu || hw->cfg.cap_prot)
+				out[GHCI_CAP_WORD_SESSION_LIMITS] = hw->cfg.max_sessions;
+
+			if (hw->cfg.ghci_minor >= GHCI_VERSION_MINOR_1_1) {
+				out[GHCI_CAP_WORD_FMT_LIMITS] = 8u | (15u << 4) | (288u << 16);
+				out[GHCI_CAP_WORD_EXT_CAP_FEATURE2] = hw->cfg.ext_cap_feature2;
+				out[GHCI_CAP_WORD_TEX_LIMITS_3D] = 2048u | (255u << 16);
+			} else {
+				out[GHCI_CAP_WORD_FMT_LIMITS] = 1u;
+			}
+
+			out[GHCI_CAP_WORD_DISP_PCLK_MIN_KHZ] = pmin;
+			out[GHCI_CAP_WORD_DISP_PCLK_MAX_KHZ] = pmax;
+			out[GHCI_CAP_WORD_DISP_PCLK_INFO] =
+				GHCI_DISP_INFO_ARBITRARY_PCLK |
+				GHCI_DISP_INFO_HAS_CURSOR |
+				GHCI_DISP_INFO_HAS_SENSE |
+				GHCI_DISP_INFO_HAS_I2C |
+				(hw->cfg.tmds_scramble ? GHCI_DISP_INFO_TMDS_SCRAMBLE : 0u) |
+				((dc_cnt & 0x7u) << 21) |
+				((hw->fixed_mode_count & 0xFFu) << 24);
+			out[GHCI_CAP_WORD_DISP_LIMITS_H] = (4096u << 16) | 3840u;
+			out[GHCI_CAP_WORD_DISP_LIMITS_V] = (2304u << 16) | 2160u;
+			out[GHCI_CAP_WORD_DISP_MIN_H_BLANK] = (16u << 16) | (16u << 8) | 16u;
+			out[GHCI_CAP_WORD_DISP_MIN_V_BLANK] = (4u << 16) | (2u << 8) | 2u;
+			out[GHCI_CAP_WORD_TIMESTAMP_HZ] = 100000000u;
+		}
 		break;
 
 	case GHCI_CMD_FAULT_LOG_SETUP:
@@ -421,6 +510,7 @@ process_packet(
 		sopen = (const GhciCmdSessionOpen *)pkt;
 		sid = (uint16_t)(sopen->session_id & 0xFFFFu);
 		hw->cnt_session_open++;
+		hw->last_session_open_flags = sopen->flags;
 
 		idx = find_open_session(hw, sid);
 		if ((sopen->session_id >> 16) != 0 ||
@@ -477,6 +567,7 @@ process_packet(
 		vmap = (const GhciCmdVmMap *)pkt;
 		map_comp = (GhciVmMapComp *)pa_to_ptr(read_u64_pair(vmap->comp_pa_lo, vmap->comp_pa_hi));
 		hw->cnt_vm_map++;
+		hw->last_vm_map_flags = vmap->flags;
 		memset(map_comp, 0, sizeof(*map_comp));
 
 		if (hw->cfg.cap_mmu &&
@@ -529,6 +620,18 @@ process_packet(
 		hw->cnt_copy_buffer++;
 		break;
 
+	case GHCI_CMD_BARRIER:
+		hw->cnt_barrier++;
+		break;
+
+	case GHCI_CMD_BARRIER2:
+		hw->cnt_barrier2++;
+		break;
+
+	case GHCI_CMD_DISPATCH_BASE:
+		hw->cnt_dispatch_base++;
+		break;
+
 	case GHCI_CMD_FENCE:
 		fence = (const GhciCmdFence *)pkt;
 		pa = read_u64_pair(fence->fence_addr_lo, fence->fence_addr_hi);
@@ -550,9 +653,9 @@ process_packet(
 		comp_val = read_u64_pair(dset->comp_val_lo, dset->comp_val_hi);
 		hw->cnt_disp_set++;
 
-		hw->disp_enabled = 0;
-		if ((flags & GHCI_DISP_SET_FLAG_ENABLE) != 0)
-			hw->disp_enabled = 1u;
+		hw->disp_enabled = ((flags & GHCI_DISP_SET_FLAG_ENABLE) != 0) ? 1u : 0u;
+		if (dset->display_id < GHCI_DISP_MAX_DISPLAYS)
+			hw->disp_dc_enabled[dset->display_id] = hw->disp_enabled;
 
 		if ((flags & GHCI_DISP_FLAG_COMP_WRITE) != 0 && comp_pa != 0)
 			*(uint64_t *)pa_to_ptr(comp_pa) = comp_val;
@@ -565,6 +668,8 @@ process_packet(
 		if ((dflip->flags & GHCI_FLIP_FLAG_PLANE_CURSOR) == 0) {
 			hw->active_fb_pa = read_u64_pair(dflip->base_lo, dflip->base_hi);
 			hw->active_fb_stride = dflip->stride_bytes;
+			if (dflip->display_id < GHCI_DISP_MAX_DISPLAYS)
+				hw->disp_dc_fb_pa[dflip->display_id] = hw->active_fb_pa;
 			hw->regs[GHCI_REG_BOOT_DISP_STATUS / 4u] &= ~GHCI_BOOT_DISP_STATUS_ACTIVE;
 		}
 		break;
@@ -605,6 +710,11 @@ process_packet(
 		hw->disp_event_ring_pa = read_u64_pair(devt->event_ring_pa_lo, devt->event_ring_pa_hi);
 		hw->disp_event_cap = devt->ring_cfg & 0xFFFFu;
 		hw->disp_event_mask = (uint8_t)((devt->ring_cfg >> 16) & 0xFu);
+		if (devt->display_id < GHCI_DISP_MAX_DISPLAYS) {
+			hw->disp_dc_event_ring_pa[devt->display_id] = hw->disp_event_ring_pa;
+			hw->disp_dc_event_cap[devt->display_id] = hw->disp_event_cap;
+			hw->disp_dc_event_mask[devt->display_id] = hw->disp_event_mask;
+		}
 		break;
 
 	case GHCI_CMD_DISP_I2C_XFER:

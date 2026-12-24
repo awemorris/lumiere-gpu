@@ -28,9 +28,21 @@ ghci_vidmm_paging_transfer(
 	uint32_t dwords;
 	NTSTATUS status;
 
-	/* Rejects null adapters, empty transfers, or non-dword-aligned sizes. */
-	if (a == NULL || size_bytes == 0 || (size_bytes & 3u) != 0)
+	/* Rejects null adapters or empty transfers.
+	 * GHCI 1.1 §7.3: CMD_COPY_BUFFER (FILL_PATTERN==0) is byte-granular;
+	 * GHCI 1.0 requires 4-byte alignment on size_bytes. */
+	if (a == NULL || size_bytes == 0)
 		return STATUS_INVALID_PARAMETER;
+	if (!a->is_v11 && (size_bytes & 3u) != 0)
+		return STATUS_INVALID_PARAMETER;
+
+	/* In flat mode (incl. flat-physical + local-VRAM), enforce non-crossing
+	 * single-range spans and MEM_FW_VRAM exclusion (§11.2, §13.3). */
+	if (!a->cap_mmu) {
+		if (!ghci_flat_span_valid(a, src_pa, size_bytes) ||
+		    !ghci_flat_span_valid(a, dst_pa, size_bytes))
+			return STATUS_ACCESS_VIOLATION;
+	}
 
 	/* Binds kernel Session 0 before issuing the paging copy. */
 	ghci_lock_acquire(&a->ring.lock);
@@ -89,6 +101,12 @@ ghci_vidmm_update_page_table(
 	uint8_t valid)
 {
 	NTSTATUS status;
+
+	/* In flat-physical + local-VRAM mode (CAP_MMU==0 && CAP_PROT==0), no
+	 * hardware sessions or CMD_VM_MAP exist; physical addresses are used
+	 * directly under Session 0 (§3.2.0, §11.2). */
+	if (a != NULL && !ghci_adapter_has_sessions(a))
+		return STATUS_SUCCESS;
 
 	/* Maps or unmaps the virtual range depending on the PTE valid flag. */
 	if (valid != 0) {

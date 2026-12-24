@@ -53,6 +53,9 @@
 #define GSI1_MASK 119u
 #define GSI1_VTX_INDEX 120u		/* gl_VertexIndex, a vertex warp's only */
 #define GSI1_INST_INDEX 121u		/* gl_InstanceIndex, a vertex warp's only */
+#ifndef GSI1_VIEW_IDX
+#define GSI1_VIEW_IDX 126u		/* gl_ViewIndex (GHCI 1.1 CAP_MULTIVIEW) */
+#endif
 #define GSI1_REGISTERS_MAX 63u		/* r0-r62 */
 
 /*
@@ -100,6 +103,10 @@
  */
 #define GSI1_EXP_POS(c) (0x000u + (c))
 #define GSI1_EXP_POINT_SIZE 0x004u
+#ifndef GSI1_EXP_LAYER
+#define GSI1_EXP_LAYER 0x005u
+#define GSI1_EXP_VIEWPORT_INDEX 0x006u
+#endif
 #define GSI1_EXP_VARYING(w) (0x010u + (w))
 #define GSI1_EXP_COLOR(k, c) (0x100u + 16u * ((k) & 7u) + (c))
 #define GSI1_EXP_DEPTH 0x104u
@@ -119,6 +126,10 @@
 #define GSI1_LDA(word, vertex) ((((word) & 0x7Fu) << 2) | ((vertex) & 3u))
 #define GSI1_PT_POSITION(c) (c)
 #define GSI1_PT_VARYING(w) (4u + (w))
+#ifndef GSI1_PT_LAYER
+#define GSI1_PT_LAYER 68u		/* GHCI 1.1 fragment lda LAYER */
+#define GSI1_PT_VIEWPORT_INDEX 69u	/* GHCI 1.1 fragment lda VIEWPORT_INDEX */
+#endif
 #define GSI1_VARYING_WORDS 64u
 
 /*
@@ -227,6 +238,14 @@
 #define GSI1_F3_MAXU 7u
 
 /* LOAD and STORE: funct3. */
+#ifndef GSI1_F3_LB
+#define GSI1_F3_LB 0u			/* GHCI 1.1 CAP_STORAGE_8BIT */
+#define GSI1_F3_LH 1u			/* GHCI 1.1 CAP_STORAGE_16BIT */
+#define GSI1_F3_LBU 4u			/* GHCI 1.1 CAP_STORAGE_8BIT */
+#define GSI1_F3_LHU 5u			/* GHCI 1.1 CAP_STORAGE_16BIT */
+#define GSI1_F3_SB 0u			/* GHCI 1.1 CAP_STORAGE_8BIT */
+#define GSI1_F3_SH 1u			/* GHCI 1.1 CAP_STORAGE_16BIT */
+#endif
 #define GSI1_F3_LW 2u
 #define GSI1_F3_LWC 6u
 #define GSI1_F3_SW 2u
@@ -278,6 +297,12 @@
 #define GSI1_FENCE_GLOBAL 1u
 #define GSI1_FENCE_SHARED 2u
 #define GSI1_FENCE_ACQUIRE 4u
+#ifndef GSI1_FENCE_VMM_SCOPE_SHIFT
+#define GSI1_FENCE_VMM_SCOPE_SHIFT 3u	/* GHCI 1.1 CAP_VULKAN_MEMORY_MODEL */
+#define GSI1_FENCE_VMM_AVAIL (1u << 5)
+#define GSI1_FENCE_VMM_VIS (1u << 6)
+#define GSI1_FENCE_VMM_NON_PRIV (1u << 7)
+#endif
 #define GSI1_ATOM_AND 0u
 #define GSI1_ATOM_OR 1u
 #define GSI1_ATOM_XOR 2u
@@ -320,6 +345,15 @@
 #define GSI1_QD_BCAST 5u		/* the quad's lane 0 */
 
 /* custom-2: funct3 and funct7 (packh and unpackh are always there). */
+#ifndef GSI1_F3_DOT
+#define GSI1_F3_DOT 3u			/* GHCI 1.1 CAP_SHADER_INT_DOT_PRODUCT (R4 fmt=01) */
+#define GSI1_DOT_SDOT4 0u
+#define GSI1_DOT_UDOT4 1u
+#define GSI1_DOT_SUDOT4 2u
+#define GSI1_DOT_SDOT2 3u
+#define GSI1_DOT_UDOT2 4u
+#define GSI1_DOT_SUDOT2 5u
+#endif
 #define GSI1_F3_PACK 7u
 #define GSI1_F7_PACKH 0u
 #define GSI1_F7_UNPACKH 1u		/* sub 0 low, 1 high */

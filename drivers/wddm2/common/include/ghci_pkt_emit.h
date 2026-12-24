@@ -17,6 +17,7 @@
 
 #include "ghci_cmd.h"
 #include "ghci_regs.h"
+#include "ghci_v11.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -92,11 +93,12 @@ ghci_pkt_emit_nop(
 	return 0;
 }
 
-/* Emits a CMD_SESSION_OPEN packet. */
+/* Emits a CMD_SESSION_OPEN packet with explicit flags (GHCI 1.1 protected). */
 static inline int
-ghci_pkt_emit_session_open(
+ghci_pkt_emit_session_open_ex(
 	GhciPktWriter *w,
 	uint16_t session_id,
+	uint32_t flags,
 	uint64_t init_pt_pa,
 	uint32_t init_pt_bytes)
 {
@@ -107,17 +109,28 @@ ghci_pkt_emit_session_open(
 	if (p == NULL)
 		return -1;
 
-	/* Populates the session-open header and initial page-table address. */
+	/* Populates the session-open header, flags, and initial page-table address. */
 	memset(p, 0, sizeof(*p));
 	p->header = GHCI_MAKE_HEADER(GHCI_CMD_SESSION_OPEN, sizeof(*p) / 4u, 0);
 	p->session_id = (uint32_t)session_id;
-	p->flags = 0;
+	p->flags = flags;
 	p->init_pt_pa_lo = (uint32_t)(init_pt_pa & 0xFFFFFFFFu);
 	p->init_pt_pa_hi = (uint32_t)(init_pt_pa >> 32);
 	p->init_pt_bytes = init_pt_bytes;
 
 	/* Succeeded: packet written. */
 	return 0;
+}
+
+/* Emits a CMD_SESSION_OPEN packet. */
+static inline int
+ghci_pkt_emit_session_open(
+	GhciPktWriter *w,
+	uint16_t session_id,
+	uint64_t init_pt_pa,
+	uint32_t init_pt_bytes)
+{
+	return ghci_pkt_emit_session_open_ex(w, session_id, 0u, init_pt_pa, init_pt_bytes);
 }
 
 /* Emits a CMD_SESSION_CLOSE packet. */
@@ -647,6 +660,87 @@ ghci_pkt_emit_disp_event_setup(
 	p->comp_pa_hi = (uint32_t)(comp_pa >> 32);
 
 	/* Succeeded: packet written. */
+	return 0;
+}
+
+/* Emits a GHCI 1.1 CMD_DISPATCH_BASE (0x2F) packet. */
+static inline int
+ghci_pkt_emit_dispatch_base(
+	GhciPktWriter *w,
+	uint32_t base_x,
+	uint32_t base_y,
+	uint32_t base_z,
+	uint32_t count_x,
+	uint32_t count_y,
+	uint32_t count_z)
+{
+	GhciCmdDispatchBase *p;
+
+	p = (GhciCmdDispatchBase *)ghci_pkt_alloc(w, sizeof(*p) / 4u);
+	if (p == NULL)
+		return -1;
+
+	p->header = GHCI_MAKE_HEADER(GHCI_CMD_DISPATCH_BASE, sizeof(*p) / 4u, 0);
+	p->base_group_x = base_x;
+	p->base_group_y = base_y;
+	p->base_group_z = base_z;
+	p->group_count_x = count_x;
+	p->group_count_y = count_y;
+	p->group_count_z = count_z;
+	return 0;
+}
+
+/* Emits a GHCI 1.1 CMD_BARRIER2 (0x38) packet. */
+static inline int
+ghci_pkt_emit_barrier2(
+	GhciPktWriter *w,
+	uint64_t src_stage,
+	uint64_t dst_stage,
+	uint64_t src_access,
+	uint64_t dst_access,
+	uint32_t cache_flags)
+{
+	GhciCmdBarrier2 *p;
+
+	p = (GhciCmdBarrier2 *)ghci_pkt_alloc(w, sizeof(*p) / 4u);
+	if (p == NULL)
+		return -1;
+
+	p->header = GHCI_MAKE_HEADER(GHCI_CMD_BARRIER2, sizeof(*p) / 4u, 0);
+	p->src_stage_lo = (uint32_t)(src_stage & 0xFFFFFFFFu);
+	p->src_stage_hi = (uint32_t)(src_stage >> 32);
+	p->dst_stage_lo = (uint32_t)(dst_stage & 0xFFFFFFFFu);
+	p->dst_stage_hi = (uint32_t)(dst_stage >> 32);
+	p->src_access_lo = (uint32_t)(src_access & 0xFFFFFFFFu);
+	p->src_access_hi = (uint32_t)(src_access >> 32);
+	p->dst_access_lo = (uint32_t)(dst_access & 0xFFFFFFFFu);
+	p->dst_access_hi = (uint32_t)(dst_access >> 32);
+	p->cache_flags = cache_flags;
+	return 0;
+}
+
+/* Emits a CMD_SET_DYNAMIC_STATE (0x26) packet with raw 4-dword payload. */
+static inline int
+ghci_pkt_emit_set_dynamic_state(
+	GhciPktWriter *w,
+	uint32_t state_id,
+	uint32_t dw2,
+	uint32_t dw3,
+	uint32_t dw4,
+	uint32_t dw5)
+{
+	uint32_t *p;
+
+	p = ghci_pkt_alloc(w, 6u);
+	if (p == NULL)
+		return -1;
+
+	p[0] = GHCI_MAKE_HEADER(GHCI_CMD_SET_DYNAMIC_STATE, 6u, 0);
+	p[1] = state_id;
+	p[2] = dw2;
+	p[3] = dw3;
+	p[4] = dw4;
+	p[5] = dw5;
 	return 0;
 }
 

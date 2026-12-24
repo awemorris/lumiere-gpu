@@ -59,10 +59,11 @@ ghci_d3d12_pso_create_graphics(
 		return rc;
 	}
 
-	/* Encodes the fixed-function rasterizer and shader resource limits. */
+	/* Encodes the fixed-function rasterizer (1.0f = 16 in 4.4 fp line width)
+	 * and shader resource limits. */
 	uint32_t fs_regs = pso->fs->used_regs < 10u ? 10u : pso->fs->used_regs;
 	pso->hw_pso.flags = GHCI_TOPOLOGY_TRIANGLE;
-	pso->hw_pso.raster_state = GHCI_CULL_BACK;
+	pso->hw_pso.raster_state = GHCI_CULL_BACK | (16u << 6);
 	pso->hw_pso.shader_resource_limits =
 		((uint32_t)(pso->vs->used_regs & 0xFFu)) |
 		(((uint32_t)(fs_regs & 0xFFu)) << 8) |

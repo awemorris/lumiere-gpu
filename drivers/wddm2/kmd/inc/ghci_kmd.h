@@ -15,9 +15,10 @@
 #include "ghci_kmd_compat.h"
 #include "ghci_regs.h"
 #include "ghci_cmd.h"
+#include "ghci_v11.h"
 #include "ghci_kmd_umd_iface.h"
 
-#define GHCI_KMD_MAX_CAPS_DWORDS	GHCI_CAPS_STD_DWORDS
+#define GHCI_KMD_MAX_CAPS_DWORDS	GHCI_CAPS_V11_MAX_DWORDS
 #define GHCI_KMD_RING_BYTES		(256u * 1024u)
 #define GHCI_KMD_RING_DWORDS		(GHCI_KMD_RING_BYTES / 4u)
 #define GHCI_KMD_FAULT_LOG_CAP		128u
@@ -75,16 +76,20 @@ typedef struct GHCI_ADAPTER {
 	uint64_t bar2_bytes;
 
 	/* Hardware capabilities from MMIO and CMD_QUERY_CAPS. */
+	uint32_t ghci_version;
 	uint32_t boot_caps;
 	uint32_t va_bits;
 	uint32_t pa_bits;
+	uint32_t flat_addr_bits;
 	uint64_t vram_base;
 	uint64_t vram_size;
 	uint64_t fw_vram_base;
 	uint64_t fw_vram_size;
 	uint64_t host_limit;
+	uint64_t effective_host_limit;
 	uint64_t window_size;
 
+	uint8_t is_v11;
 	uint8_t cap_mmu;
 	uint8_t cap_prot;
 	uint8_t cap_mem;
@@ -92,9 +97,18 @@ typedef struct GHCI_ADAPTER {
 	uint8_t cap_disp;
 	uint8_t cap_blt;
 	uint8_t cap_secondary_ring;
+	uint8_t cap_sync2;
+	uint8_t cap_protected_mem;
+	uint8_t cap_disp_protected;
 	uint8_t polled_mode;
 
 	uint32_t caps_dwords[GHCI_KMD_MAX_CAPS_DWORDS];
+	uint32_t caps_dwords_count;
+	uint32_t ext_cap_feature2;
+	uint32_t num_su;
+	uint32_t l2_kb;
+	uint32_t max_viewports;
+	uint32_t max_fb_layers;
 	uint32_t max_sessions;
 	uint32_t effective_max_sessions;
 
@@ -160,5 +174,82 @@ typedef struct GHCI_CONTEXT {
 	uint32_t priority;
 	uint8_t invalidated;		/* Set on per-session fault */
 } GHCI_CONTEXT;
+
+/* Returns 1 when operating in flat-physical + local-VRAM mode (§3.2.0, §11.2). */
+static inline uint8_t
+ghci_adapter_is_flat_vram(
+	const GHCI_ADAPTER *a)
+{
+	return (a != NULL && !a->cap_mmu && !a->cap_prot && a->vram_size != 0) ? 1u : 0u;
+}
+
+/* Returns 1 when hardware sessions (CMD_SESSION_OPEN / CMD_VM_MAP) exist. */
+static inline uint8_t
+ghci_adapter_has_sessions(
+	const GHCI_ADAPTER *a)
+{
+	return (a != NULL && (a->cap_mmu || a->cap_prot)) ? 1u : 0u;
+}
+
+/*
+ * Validates that [addr, addr + size) lies wholly inside a single contiguous
+ * unit-reachable flat range (host memory OR usable local VRAM outside
+ * MEM_FW_VRAM), never crossing the host/VRAM boundary or 2^max(VA_BITS, 32)
+ * (§11.2, §13.3).
+ */
+static inline uint8_t
+ghci_flat_span_valid(
+	const GHCI_ADAPTER *a,
+	uint64_t addr,
+	uint64_t size)
+{
+	uint64_t end;
+	uint64_t flat_max;
+	uint64_t host_lim;
+
+	if (a == NULL || size == 0)
+		return 0u;
+	if (addr > UINT64_MAX - size)
+		return 0u;
+	end = addr + size;
+
+	if (a->flat_addr_bits >= 64u)
+		flat_max = UINT64_MAX;
+	else
+		flat_max = (1ULL << a->flat_addr_bits);
+
+	if (end > flat_max)
+		return 0u;
+
+	/* Check if span lies wholly in usable local VRAM (outside MEM_FW_VRAM). */
+	if (a->vram_size != 0 && addr >= a->vram_base) {
+		uint64_t vram_end = a->vram_base + a->vram_size;
+
+		if (end > vram_end)
+			return 0u;
+		if (a->fw_vram_size != 0) {
+			uint64_t fw_end = a->fw_vram_base + a->fw_vram_size;
+
+			if (addr < fw_end && end > a->fw_vram_base)
+				return 0u;
+		}
+		return 1u;
+	}
+
+	/* Otherwise span must lie wholly in host memory below effective_host_limit. */
+	host_lim = a->effective_host_limit ? a->effective_host_limit : flat_max;
+	if (end > host_lim)
+		return 0u;
+
+	/* Ensure host span does not overlap local VRAM if VRAM is present. */
+	if (a->vram_size != 0) {
+		uint64_t vram_end = a->vram_base + a->vram_size;
+
+		if (addr < vram_end && end > a->vram_base)
+			return 0u;
+	}
+
+	return 1u;
+}
 
 #endif /* GHCI_KMD_H */

@@ -72,6 +72,9 @@ int ghci_d3d12_cmdlist_create(GhciD3d12Device *dev, uint32_t capacity_dwords, Gh
 void ghci_d3d12_cmdlist_destroy(GhciD3d12CmdList *cl);
 int ghci_d3d12_cmdlist_draw_instanced(GhciD3d12CmdList *cl, uint32_t vtx_count, uint32_t inst_count, uint32_t start_vtx, uint32_t start_inst);
 int ghci_d3d12_cmdlist_dispatch(GhciD3d12CmdList *cl, uint32_t x, uint32_t y, uint32_t z);
+int ghci_d3d12_cmdlist_dispatch_base(GhciD3d12CmdList *cl, uint32_t bx, uint32_t by, uint32_t bz, uint32_t cx, uint32_t cy, uint32_t cz);
+int ghci_d3d12_cmdlist_barrier2(GhciD3d12CmdList *cl, uint64_t src_stage, uint64_t dst_stage, uint64_t src_access, uint64_t dst_access, uint32_t cache_flags);
+int ghci_d3d12_cmdlist_set_dynamic_state(GhciD3d12CmdList *cl, uint32_t state_id, uint32_t dw2, uint32_t dw3, uint32_t dw4, uint32_t dw5);
 int ghci_d3d12_cmdlist_close(GhciD3d12CmdList *cl);
 
 int ghci_d3d12_pso_create_graphics(GhciD3d12Device *dev, const void *vs_bytecode, size_t vs_bytes, const void *ps_bytecode, size_t ps_bytes, GhciD3d12PipelineState **out_pso);

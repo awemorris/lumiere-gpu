@@ -31,6 +31,16 @@ foreach(t test_session_virt test_flat_validator test_ring_wrap test_vidpn_disp2)
     add_test(NAME ${t} COMMAND ${t})
 endforeach()
 
+add_executable(test_ghci_v11
+    test_ghci_v11.c
+    ${CMAKE_SOURCE_DIR}/umd/d3d/src/d3d12_adapter.c
+    ${CMAKE_SOURCE_DIR}/umd/d3d/src/d3d12_cmdlist.c
+    ${CMAKE_SOURCE_DIR}/umd/vk/ghci_vk_entry.c
+)
+target_link_libraries(test_ghci_v11 PRIVATE mock_dxgkrnl ghci_d3d_frontend ghci_compiler)
+target_compile_options(test_ghci_v11 PRIVATE -Wall -Wextra -Werror)
+add_test(NAME test_ghci_v11 COMMAND test_ghci_v11)
+
 add_executable(test_compiler test_compiler.c)
 target_link_libraries(test_compiler PRIVATE ghci_d3d_frontend ghci_compiler)
 target_compile_options(test_compiler PRIVATE -Wall -Wextra -Werror)

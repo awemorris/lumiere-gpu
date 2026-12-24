@@ -50,6 +50,9 @@ NTSTATUS ghci_vidmm_update_page_table(GHCI_ADAPTER *a, GHCI_PROCESS_VM *vm, uint
 /* Validates flat-mode command packets and rejects privileged opcodes. */
 NTSTATUS ghci_validate_flat_packets(const uint32_t *dwords, uint32_t num_dwords);
 
+/* Validates flat-mode command packets with adapter version/cap/span checks (GHCI 1.1). */
+NTSTATUS ghci_validate_flat_packets_ex(const GHCI_ADAPTER *a, const uint32_t *dwords, uint32_t num_dwords);
+
 /* Patches physical allocation addresses into a flat-mode command buffer. */
 NTSTATUS ghci_patch_flat_buffer(uint32_t *dwords, uint32_t num_dwords, const GHCI_PATCH_LOC *patches, uint32_t num_patches);
 

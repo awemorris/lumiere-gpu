@@ -14,12 +14,14 @@
 
 #include <stdint.h>
 
+#include "ghci_v11.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
 
 #define GHCI_UMD_IFACE_MAGIC		0x47485549u /* "GHUI" */
-#define GHCI_UMD_IFACE_VERSION		1u
+#define GHCI_UMD_IFACE_VERSION		2u
 
 /*
  * Private adapter data returned by
@@ -47,7 +49,18 @@ typedef struct GhciUmdAdapterInfo {
 	uint64_t aperture_size_bytes;
 	uint8_t mmu_enabled;		/* 1 = CAP_MMU, 0 = Flat (+ optional PROT) */
 	uint8_t prot_enabled;		/* 1 = CAP_PROT (when mmu_enabled == 0) */
-	uint8_t reserved[6];
+	uint8_t has_v11;		/* 1 = GHCI 1.1+ (minor >= 1), 0 = GHCI 1.0 */
+	uint8_t display_count;		/* Number of DCs (0..7) */
+	uint8_t reserved[4];
+	/* GHCI 1.1 additions (appended for forward compatibility). */
+	uint32_t ghci_version;		/* MMIO GHCI_REG_VERSION */
+	uint32_t ext_cap_feature2;	/* Effective Word 18 EXT_CAP_FEATURE2 */
+	uint32_t fmt_limits;		/* Word 15 FMT_LIMITS */
+	uint32_t tex_limits_3d;		/* Word 31 TEX_LIMITS_3D */
+	uint64_t vram_base;		/* MEM_VRAM_BASE (0 = UMA) */
+	uint64_t fw_vram_base;		/* MEM_FW_VRAM_BASE */
+	uint64_t fw_vram_size;		/* MEM_FW_VRAM_SIZE */
+	uint64_t host_limit;		/* Effective host DMA limit */
 } GhciUmdAdapterInfo;
 
 /* Allocation usage flags in GhciUmdAllocationPriv. */
@@ -59,6 +72,7 @@ typedef struct GhciUmdAdapterInfo {
 #define GHCI_ALLOC_FLAG_CURSOR		(1u << 5)
 #define GHCI_ALLOC_FLAG_CMD_BUFFER	(1u << 6)
 #define GHCI_ALLOC_FLAG_SHADER_CODE	(1u << 7)
+#define GHCI_ALLOC_FLAG_PROTECTED	(1u << 8)
 
 /*
  * Private per-allocation metadata passed between the UMD and KMD on
