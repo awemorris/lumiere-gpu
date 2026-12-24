@@ -30,6 +30,7 @@ typedef struct GHCI_VMA_EXTENT {
  */
 typedef struct GHCI_PT_ALLOC {
 	GHCI_DMA_BUF buf;
+	uint32_t freed_bytes;		/* UMA partial-reclaim tracker */
 	struct GHCI_PT_ALLOC *next;
 } GHCI_PT_ALLOC;
 
@@ -42,6 +43,7 @@ typedef struct GHCI_PROCESS_VM {
 	uint8_t pinned;			/* 1 for DWM / compositor */
 	uint8_t is_protected;		/* 1 for GHCI 1.1 protected session */
 	uint8_t guilty_fault;		/* 1 if faulted; context must abort */
+	uint8_t fault_close_pending;	/* 1 if HW session still needs CMD_SESSION_CLOSE (W-05) */
 	uint32_t submit_count;
 
 	/* Authoritative shadow VMA extents, sorted by gpu_va. */
@@ -103,9 +105,19 @@ NTSTATUS ghci_vm_resolve_pa(GHCI_PROCESS_VM *vm, uint64_t gpu_va, uint64_t *out_
  * open_count == max_sessions, then opening and replaying the shadow VMA.
  */
 NTSTATUS ghci_acquire_hw_session(GHCI_ADAPTER *a, GHCI_PROCESS_VM *vm);
+NTSTATUS ghci_acquire_hw_session_locked(GHCI_ADAPTER *a, GHCI_PROCESS_VM *vm);
 
-/* Handles per-session fault notification by marking vm guilty and closing it. */
+/* Allocates PT memory, evicting LRU sessions under vm_op_mutex if pool is full (W-41). */
+int ghci_pt_alloc_with_evict_locked(GHCI_ADAPTER *a, GHCI_PROCESS_VM *exclude_vm, uint32_t bytes, uint32_t align, GHCI_DMA_BUF *out);
+
+/*
+ * Marks vm guilty in IRQ/DPC context WITHOUT freeing PT pages or decrementing
+ * open_count (W-05, W-40). Call ghci_session_reap_faulted() at PASSIVE_LEVEL
+ * to emit CMD_SESSION_CLOSE + fence before releasing slot and PT pages.
+ */
 void ghci_session_handle_fault(GHCI_ADAPTER *a, uint16_t session_id);
+NTSTATUS ghci_session_reap_faulted(GHCI_ADAPTER *a);
+NTSTATUS ghci_session_reap_faulted_locked(GHCI_ADAPTER *a);
 
 /* Marks all sessions closed after whole-device reset for lazy replay. */
 void ghci_session_invalidate_all_hw(GHCI_ADAPTER *a);

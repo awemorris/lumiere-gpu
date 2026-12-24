@@ -199,6 +199,7 @@ ghcivk_CreateDevice(VkPhysicalDevice physicalDevice,
    device->is_mmu = (pdev->dev.info.address_mode == DRM_GHCI_ADDRESS_MMU);
    device->use_secondary_ring =
       device->is_mmu &&
+      ((pdev->dev.info.flags & DRM_GHCI_DEV_INFO_INLINE_SUBMIT) == 0) &&
       ((ghci_dev_caps(&pdev->dev, GHCI_CAPS_WORD_DEVICE_CAPS) &
         GHCI_DEV_CAP_SECONDARY_RING) != 0);
    simple_mtx_init(&device->va_lock, mtx_plain);

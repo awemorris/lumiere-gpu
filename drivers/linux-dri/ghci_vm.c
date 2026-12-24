@@ -688,6 +688,7 @@ struct ghci_vm *ghci_vm_create(struct ghci_file *gfile, u32 flags,
 	vm->protected = !!(flags & DRM_GHCI_VM_CREATE_PROTECTED);
 	vm->vma_root = RB_ROOT;
 	INIT_LIST_HEAD(&vm->dev_node);
+	atomic64_set(&vm->inline_queued_bytes, 0);
 	mutex_init(&vm->submit_lock);
 	mutex_init(&vm->lock);
 

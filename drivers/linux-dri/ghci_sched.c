@@ -317,6 +317,10 @@ static void ghci_job_cleanup_payload(struct ghci_job *job)
 	for (i = 0; i < job->num_chunks; i++)
 		kvfree(job->chunks[i].kbuf);
 	kfree(job->chunks);
+	if (job->inline_bytes && job->vm) {
+		atomic64_sub(job->inline_bytes, &job->vm->inline_queued_bytes);
+		job->inline_bytes = 0;
+	}
 
 	for (i = 0; i < job->num_bind_ops; i++)
 		kfree(job->bind_ops[i].segs);

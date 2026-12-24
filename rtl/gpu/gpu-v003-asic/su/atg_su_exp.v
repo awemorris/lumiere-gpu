@@ -912,7 +912,7 @@ module atg_su_exp #(
 	/* The quad's lanes i = 0..3 are lanes 4 dq + i, banks (4 dq + i) mod NPHYS. */
 	wire [511:0] col, col1;
 	wire [127:0] dep;
-	reg [7:0] ls;
+	/* ls unused after generate-based smask_w rewrite */
 	reg [15:0] smask;
 	reg [3:0] zexp;
 	reg [3:0] smok;
@@ -1074,7 +1074,7 @@ module atg_su_exp #(
 			end
 		end
 	endgenerate
-	always @(*) ls = 8'd0;
+	/* dead always @(*) ls = 8'd0 removed */
 
 	wire [127:0] dsv_mux;
 	genvar gds;

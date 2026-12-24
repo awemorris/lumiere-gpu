@@ -6,7 +6,8 @@
  */
 
 /*
- * Software session-slot virtualizer and shadow VMA manager.
+ * Software session-slot virtualizer and shadow VMA manager
+ * (W-05, W-16, W-17, W-18, W-38, W-40, W-41).
  */
 
 #include "ghci_session.h"
@@ -18,11 +19,14 @@ static void lru_remove(GHCI_SESSION_MGR *m, GHCI_PROCESS_VM *vm);
 static void lru_push_front(GHCI_SESSION_MGR *m, GHCI_PROCESS_VM *vm);
 static void lru_touch(GHCI_SESSION_MGR *m, GHCI_PROCESS_VM *vm);
 static void free_vm_pt_allocs(GHCI_ADAPTER *a, GHCI_PROCESS_VM *vm);
+static void defer_vm_pt_allocs_as_zombies(GHCI_ADAPTER *a, GHCI_PROCESS_VM *vm);
+static void reclaim_vm_pt_range(GHCI_ADAPTER *a, GHCI_PROCESS_VM *vm, uint64_t pa, uint32_t bytes);
 static uint16_t alloc_logical_session_id(GHCI_SESSION_MGR *m);
-static NTSTATUS emit_hw_vm_map(GHCI_ADAPTER *a, GHCI_PROCESS_VM *vm, uint64_t gpu_va, uint64_t phys, uint64_t size, uint32_t vm_flags);
-static NTSTATUS emit_hw_vm_unmap(GHCI_ADAPTER *a, GHCI_PROCESS_VM *vm, uint64_t gpu_va, uint64_t size);
-static NTSTATUS emit_hw_session_close(GHCI_ADAPTER *a, GHCI_SESSION_MGR *m, GHCI_PROCESS_VM *victim);
-static NTSTATUS emit_hw_session_open(GHCI_ADAPTER *a, GHCI_SESSION_MGR *m, GHCI_PROCESS_VM *vm);
+static NTSTATUS emit_hw_vm_map_locked(GHCI_ADAPTER *a, GHCI_PROCESS_VM *vm, uint64_t gpu_va, uint64_t phys, uint64_t size, uint32_t vm_flags);
+static NTSTATUS emit_hw_vm_unmap_locked(GHCI_ADAPTER *a, GHCI_PROCESS_VM *vm, uint64_t gpu_va, uint64_t size);
+static NTSTATUS emit_hw_session_close_locked(GHCI_ADAPTER *a, GHCI_SESSION_MGR *m, GHCI_PROCESS_VM *victim);
+static NTSTATUS emit_hw_session_open_locked(GHCI_ADAPTER *a, GHCI_SESSION_MGR *m, GHCI_PROCESS_VM *vm);
+static GHCI_PROCESS_VM *pick_lru_victim(GHCI_SESSION_MGR *m, GHCI_PROCESS_VM *exclude_vm);
 
 /*
  * Allocates and initializes the per-adapter session virtualizer.
@@ -38,7 +42,7 @@ ghci_session_mgr_init(
 	if (m == NULL)
 		return STATUS_NO_MEMORY;
 
-	/* Initializes slot limits, ID cursor, and spinlock. */
+	/* Initializes slot limits, ID cursor, and IRQ-safe leaf spinlock. */
 	m->adapter = a;
 	m->max_sessions = a->effective_max_sessions;
 	m->next_id_cursor = GHCI_SESSION_CLIENT_MIN;
@@ -51,6 +55,7 @@ ghci_session_mgr_init(
 
 /*
  * Destroys all live process VMs, shadow VMAs, and the session manager.
+ * Called ONLY from ghci_hw_fini() after CTRL.RESET has completed.
  */
 void
 ghci_session_mgr_fini(
@@ -62,14 +67,12 @@ ghci_session_mgr_fini(
 	GHCI_VMA_EXTENT *ext;
 	GHCI_VMA_EXTENT *enext;
 
-	/* Ignores adapters without an initialized session manager. */
 	if (a == NULL || a->session_mgr == NULL)
 		return;
 
 	m = a->session_mgr;
 	vm = m->all_vms;
 
-	/* Walks every registered VM and frees its extents, PT pages, and record. */
 	while (vm != NULL) {
 		next = vm->all_next;
 		ext = vm->vma_head;
@@ -103,7 +106,6 @@ ghci_vm_create_ex(
 	GHCI_PROCESS_VM *vm;
 	uint16_t sid;
 
-	/* Rejects missing adapter, session manager, or output pointer. */
 	if (a == NULL || a->session_mgr == NULL || out_vm == NULL)
 		return STATUS_INVALID_PARAMETER;
 
@@ -112,19 +114,18 @@ ghci_vm_create_ex(
 
 	m = a->session_mgr;
 
-	/* Allocates the process VM tracking structure. */
 	vm = (GHCI_PROCESS_VM *)ghci_kalloc(sizeof(*vm));
 	if (vm == NULL)
 		return STATUS_NO_MEMORY;
 
-	/* Allocates a unique logical session ID and registers the VM. */
+	ghci_mutex_acquire(&a->vm_op_mutex);
 	ghci_lock_acquire(&m->lock);
 
 	sid = alloc_logical_session_id(m);
 	if (sid == 0) {
 		ghci_lock_release(&m->lock);
+		ghci_mutex_release(&a->vm_op_mutex);
 		ghci_kfree(vm);
-
 		return STATUS_NO_MEMORY;
 	}
 
@@ -136,10 +137,9 @@ ghci_vm_create_ex(
 	m->live_vm_count++;
 
 	ghci_lock_release(&m->lock);
+	ghci_mutex_release(&a->vm_op_mutex);
 
 	*out_vm = vm;
-
-	/* Succeeded: process VM created and registered. */
 	return STATUS_SUCCESS;
 }
 
@@ -157,6 +157,9 @@ ghci_vm_create(
 
 /*
  * Closes any open hardware session and frees a process VM and its extents.
+ * Unified timeout policy (W-40): if CMD_SESSION_CLOSE + fence times out or
+ * fails, NEVER return PT pages to the pool while HW may still use them; defer
+ * them to a->zombie_dma_list so they are only freed after CTRL.RESET.
  */
 void
 ghci_vm_destroy(
@@ -167,32 +170,43 @@ ghci_vm_destroy(
 	GHCI_PROCESS_VM **pp;
 	GHCI_VMA_EXTENT *ext;
 	GHCI_VMA_EXTENT *enext;
+	NTSTATUS close_st = STATUS_SUCCESS;
 
-	/* Ignores missing adapter, session manager, or VM handle. */
 	if (a == NULL || a->session_mgr == NULL || vm == NULL)
 		return;
 
 	m = a->session_mgr;
 
-	/* Closes the hardware session if open and unlinks vm from all_vms. */
+	ghci_mutex_acquire(&a->vm_op_mutex);
+
+	if (vm->hw_session_open) {
+		close_st = emit_hw_session_close_locked(a, m, vm);
+		if (!NT_SUCCESS(close_st)) {
+			/*
+			 * Device hung or close timed out (W-40): unlink from LRU
+			 * without releasing PT memory back to the live pool.
+			 */
+			lru_remove(m, vm);
+			vm->hw_session_open = 0;
+			vm->fault_close_pending = 0;
+			defer_vm_pt_allocs_as_zombies(a, vm);
+			a->reset_required = 1u;
+		}
+	}
+
 	ghci_lock_acquire(&m->lock);
-
-	if (vm->hw_session_open)
-		emit_hw_session_close(a, m, vm);
-
 	for (pp = &m->all_vms; *pp != NULL; pp = &(*pp)->all_next) {
 		if (*pp == vm) {
 			*pp = vm->all_next;
 			break;
 		}
 	}
-
 	if (m->live_vm_count > 0)
 		m->live_vm_count--;
-
 	ghci_lock_release(&m->lock);
 
-	/* Frees all shadow VMA extents and page-table allocations. */
+	ghci_mutex_release(&a->vm_op_mutex);
+
 	ext = vm->vma_head;
 	while (ext != NULL) {
 		enext = ext->next;
@@ -200,13 +214,16 @@ ghci_vm_destroy(
 		ext = enext;
 	}
 
-	free_vm_pt_allocs(a, vm);
+	/* Free any remaining PT allocs only if close confirmed (or never opened). */
+	if (NT_SUCCESS(close_st))
+		free_vm_pt_allocs(a, vm);
 	ghci_kfree(vm);
 }
 
 /*
  * Inserts a mapping into the shadow VMA, coalescing contiguous extents,
  * and emits CMD_VM_MAP immediately if the hardware session is open.
+ * Serialized under a->vm_op_mutex (W-16, W-18).
  */
 NTSTATUS
 ghci_vm_map_range(
@@ -222,15 +239,21 @@ ghci_vm_map_range(
 	GHCI_VMA_EXTENT *ext;
 	NTSTATUS st;
 
-	prev = NULL;
-
-	/* Rejects null handles or zero-sized mappings. */
 	if (a == NULL || vm == NULL || size == 0)
+		return STATUS_INVALID_PARAMETER;
+
+	if (gpu_va > UINT64_MAX - size || phys > UINT64_MAX - size)
 		return STATUS_INVALID_PARAMETER;
 
 	/* Flat-physical + local-VRAM skips CMD_VM_MAP (§3.2.0, §11.2). */
 	if (!ghci_adapter_has_sessions(a))
 		return STATUS_SUCCESS;
+
+	/* Reject reserved flag bits [31:6] before touching HW (W-08). */
+	if ((vm_flags & ~(GHCI_VM_FLAG_READ | GHCI_VM_FLAG_WRITE |
+			  GHCI_VM_FLAG_EXEC | GHCI_VM_FLAG_COHERENT |
+			  GHCI_VM_FLAG_WC | GHCI_VM_FLAG_PROTECTED)) != 0)
+		return STATUS_INVALID_PARAMETER;
 
 	/* GHCI 1.1 protected memory mapping validation (§11.6). */
 	if ((vm_flags & GHCI_VM_FLAG_PROTECTED) != 0) {
@@ -248,11 +271,26 @@ ghci_vm_map_range(
 		}
 	}
 
-	/* Locates the sorted insertion point in the shadow VMA list. */
+	ghci_mutex_acquire(&a->vm_op_mutex);
+
+	if (vm->guilty_fault || a->device_faulted || a->reset_required) {
+		ghci_mutex_release(&a->vm_op_mutex);
+		return STATUS_DEVICE_HUNG;
+	}
+
+	/* Propagate to HW BEFORE mutating shadow VMA so shadow never diverges (W-18). */
+	if (vm->hw_session_open) {
+		st = emit_hw_vm_map_locked(a, vm, gpu_va, phys, size, vm_flags);
+		if (!NT_SUCCESS(st)) {
+			ghci_mutex_release(&a->vm_op_mutex);
+			return st;
+		}
+	}
+
+	prev = NULL;
 	for (cur = vm->vma_head; cur != NULL && cur->gpu_va < gpu_va; cur = cur->next)
 		prev = cur;
 
-	/* Coalesces with the preceding extent when VA, PA, and flags are contiguous. */
 	if (prev != NULL &&
 	    prev->gpu_va + prev->size == gpu_va &&
 	    prev->phys + prev->size == phys &&
@@ -260,37 +298,33 @@ ghci_vm_map_range(
 		prev->size += size;
 	} else {
 		ext = (GHCI_VMA_EXTENT *)ghci_kalloc(sizeof(*ext));
-		if (ext == NULL)
+		if (ext == NULL) {
+			if (vm->hw_session_open)
+				(void)emit_hw_vm_unmap_locked(a, vm, gpu_va, size);
+			ghci_mutex_release(&a->vm_op_mutex);
 			return STATUS_NO_MEMORY;
+		}
 
 		ext->gpu_va = gpu_va;
 		ext->phys = phys;
 		ext->size = size;
 		ext->vm_flags = vm_flags;
 		ext->next = cur;
-		if (prev != NULL) {
+		if (prev != NULL)
 			prev->next = ext;
-		} else {
+		else
 			vm->vma_head = ext;
-		}
 
 		vm->vma_count++;
 	}
 
-	/* Propagates the mapping to hardware immediately if the session is resident. */
-	if (vm->hw_session_open) {
-		st = emit_hw_vm_map(a, vm, gpu_va, phys, size, vm_flags);
-		if (!NT_SUCCESS(st))
-			return st;
-	}
-
-	/* Succeeded: shadow VMA updated. */
+	ghci_mutex_release(&a->vm_op_mutex);
 	return STATUS_SUCCESS;
 }
 
 /*
  * Removes or splits overlapping shadow VMA extents for [gpu_va, gpu_va + size)
- * and emits CMD_VM_UNMAP if the hardware session is open.
+ * and emits CMD_VM_UNMAP FIRST if the hardware session is open (W-18, W-38).
  */
 NTSTATUS
 ghci_vm_unmap_range(
@@ -308,14 +342,31 @@ ghci_vm_unmap_range(
 	uint64_t delta;
 	NTSTATUS st;
 
-	prev = NULL;
-	end = gpu_va + size;
-
-	/* Rejects null handles or zero-sized unmap requests. */
-	if (a == NULL || vm == NULL || size == 0)
+	if (a == NULL || vm == NULL || size == 0 || gpu_va > UINT64_MAX - size)
 		return STATUS_INVALID_PARAMETER;
 
-	/* Walks sorted extents and removes, trims, or splits overlaps. */
+	end = gpu_va + size;
+
+	ghci_mutex_acquire(&a->vm_op_mutex);
+
+	if (a->device_faulted || a->reset_required) {
+		ghci_mutex_release(&a->vm_op_mutex);
+		return STATUS_DEVICE_HUNG;
+	}
+
+	/*
+	 * Execute HW unmap + NEED_BUF retry + PT reclamation BEFORE modifying
+	 * the shadow VMA list so a failed unmap never desyncs shadow state (W-18).
+	 */
+	if (vm->hw_session_open) {
+		st = emit_hw_vm_unmap_locked(a, vm, gpu_va, size);
+		if (!NT_SUCCESS(st)) {
+			ghci_mutex_release(&a->vm_op_mutex);
+			return st;
+		}
+	}
+
+	prev = NULL;
 	cur = vm->vma_head;
 	while (cur != NULL) {
 		next = cur->next;
@@ -331,22 +382,21 @@ ghci_vm_unmap_range(
 			break;
 
 		if (cur->gpu_va >= gpu_va && cur_end <= end) {
-			/* Removes an extent fully covered by the unmap range. */
-			if (prev != NULL) {
+			if (prev != NULL)
 				prev->next = next;
-			} else {
+			else
 				vm->vma_head = next;
-			}
 
 			ghci_kfree(cur);
 			vm->vma_count--;
 			cur = next;
 			continue;
 		} else if (cur->gpu_va < gpu_va && cur_end > end) {
-			/* Splits an extent that strictly contains the unmap hole. */
 			tail = (GHCI_VMA_EXTENT *)ghci_kalloc(sizeof(*tail));
-			if (tail == NULL)
+			if (tail == NULL) {
+				ghci_mutex_release(&a->vm_op_mutex);
 				return STATUS_NO_MEMORY;
+			}
 
 			tail->gpu_va = end;
 			tail->phys = cur->phys + (end - cur->gpu_va);
@@ -358,10 +408,8 @@ ghci_vm_unmap_range(
 			vm->vma_count++;
 			break;
 		} else if (cur->gpu_va < gpu_va) {
-			/* Trims the trailing portion of the extent. */
 			cur->size = gpu_va - cur->gpu_va;
 		} else {
-			/* Trims the leading portion of the extent. */
 			delta = end - cur->gpu_va;
 			cur->gpu_va = end;
 			cur->phys += delta;
@@ -372,14 +420,7 @@ ghci_vm_unmap_range(
 		cur = next;
 	}
 
-	/* Propagates the unmap to hardware immediately if the session is resident. */
-	if (vm->hw_session_open) {
-		st = emit_hw_vm_unmap(a, vm, gpu_va, size);
-		if (!NT_SUCCESS(st))
-			return st;
-	}
-
-	/* Succeeded: shadow VMA unmapped. */
+	ghci_mutex_release(&a->vm_op_mutex);
 	return STATUS_SUCCESS;
 }
 
@@ -394,30 +435,126 @@ ghci_vm_resolve_pa(
 {
 	GHCI_VMA_EXTENT *cur;
 
-	/* Rejects null VM or output pointers. */
 	if (vm == NULL || out_pa == NULL)
 		return STATUS_INVALID_PARAMETER;
 
-	/* Searches the shadow VMA list for an extent containing gpu_va. */
 	for (cur = vm->vma_head; cur != NULL; cur = cur->next) {
 		if (gpu_va >= cur->gpu_va && gpu_va < cur->gpu_va + cur->size) {
 			*out_pa = cur->phys + (gpu_va - cur->gpu_va);
-
-			/* Succeeded: GPUVA resolved to physical address. */
 			return STATUS_SUCCESS;
 		}
 	}
 
-	/* Address is not mapped in this process VM. */
 	return STATUS_INVALID_PARAMETER;
 }
 
 /*
- * Ensures vm holds an open hardware session slot, evicting an LRU victim if
- * all hardware slots are occupied and replaying vm's shadow VMA.
+ * Reaps any faulted sessions at PASSIVE_LEVEL by issuing CMD_SESSION_CLOSE +
+ * CMD_FENCE and ONLY freeing their slots and PT pages after confirmation
+ * (W-05, W-40). Caller holds a->vm_op_mutex.
  */
 NTSTATUS
-ghci_acquire_hw_session(
+ghci_session_reap_faulted_locked(
+	GHCI_ADAPTER *a)
+{
+	GHCI_SESSION_MGR *m;
+	GHCI_PROCESS_VM *it;
+	NTSTATUS st = STATUS_SUCCESS;
+
+	if (a == NULL || a->session_mgr == NULL)
+		return STATUS_SUCCESS;
+
+	m = a->session_mgr;
+	for (it = m->all_vms; it != NULL; it = it->all_next) {
+		uint8_t pending;
+
+		ghci_lock_acquire(&m->lock);
+		pending = (it->fault_close_pending && it->hw_session_open) ? 1u : 0u;
+		ghci_lock_release(&m->lock);
+
+		if (!pending)
+			continue;
+
+		st = emit_hw_session_close_locked(a, m, it);
+		if (!NT_SUCCESS(st))
+			return st;
+
+		ghci_lock_acquire(&m->lock);
+		it->fault_close_pending = 0u;
+		ghci_lock_release(&m->lock);
+	}
+
+	return STATUS_SUCCESS;
+}
+
+NTSTATUS
+ghci_session_reap_faulted(
+	GHCI_ADAPTER *a)
+{
+	NTSTATUS st;
+
+	if (a == NULL || a->session_mgr == NULL)
+		return STATUS_SUCCESS;
+
+	ghci_mutex_acquire(&a->vm_op_mutex);
+	st = ghci_session_reap_faulted_locked(a);
+	ghci_mutex_release(&a->vm_op_mutex);
+	return st;
+}
+
+/*
+ * Allocates PT memory, reaping faulted sessions and evicting LRU resident
+ * sessions (excluding exclude_vm) when the VRAM PT pool is exhausted (W-41).
+ * Caller holds a->vm_op_mutex.
+ */
+int
+ghci_pt_alloc_with_evict_locked(
+	GHCI_ADAPTER *a,
+	GHCI_PROCESS_VM *exclude_vm,
+	uint32_t bytes,
+	uint32_t align,
+	GHCI_DMA_BUF *out)
+{
+	GHCI_SESSION_MGR *m;
+	uint32_t evict_tries;
+
+	if (ghci_pt_alloc_mem(a, bytes, align, out) == 0)
+		return 0;
+
+	if (a == NULL || a->session_mgr == NULL)
+		return -1;
+
+	/* First reclaim PT pages from any faulted sessions awaiting CMD_SESSION_CLOSE. */
+	if (NT_SUCCESS(ghci_session_reap_faulted_locked(a))) {
+		if (ghci_pt_alloc_mem(a, bytes, align, out) == 0)
+			return 0;
+	}
+
+	m = a->session_mgr;
+	for (evict_tries = 0; evict_tries < m->max_sessions + 1u; evict_tries++) {
+		GHCI_PROCESS_VM *victim = pick_lru_victim(m, exclude_vm);
+		NTSTATUS st;
+
+		if (victim == NULL)
+			break;
+
+		st = emit_hw_session_close_locked(a, m, victim);
+		if (!NT_SUCCESS(st))
+			break;
+		m->eviction_count++;
+
+		if (ghci_pt_alloc_mem(a, bytes, align, out) == 0)
+			return 0;
+	}
+
+	return -1;
+}
+
+/*
+ * Ensures vm holds an open hardware session slot (caller holds a->vm_op_mutex).
+ */
+NTSTATUS
+ghci_acquire_hw_session_locked(
 	GHCI_ADAPTER *a,
 	GHCI_PROCESS_VM *vm)
 {
@@ -425,18 +562,28 @@ ghci_acquire_hw_session(
 	GHCI_PROCESS_VM *victim;
 	GHCI_VMA_EXTENT *ext;
 	NTSTATUS st;
+	uint8_t guilty;
 
-	/* Rejects invalid adapter, session manager, or VM handles. */
 	if (a == NULL || a->session_mgr == NULL || vm == NULL)
 		return STATUS_INVALID_PARAMETER;
 
-	/* Refuses hardware residency for a VM invalidated by a fault. */
-	if (vm->guilty_fault)
+	if (a->device_faulted || a->reset_required)
 		return STATUS_DEVICE_HUNG;
 
 	m = a->session_mgr;
 	if (m->max_sessions == 0)
 		return STATUS_NOT_SUPPORTED;
+
+	/* Reap any faulted sessions first so their slots and PT pages are reclaimed cleanly. */
+	st = ghci_session_reap_faulted_locked(a);
+	if (!NT_SUCCESS(st))
+		return st;
+
+	ghci_lock_acquire(&m->lock);
+	guilty = vm->guilty_fault;
+	ghci_lock_release(&m->lock);
+	if (guilty)
+		return STATUS_DEVICE_HUNG;
 
 	/* Refreshes LRU position when the session is already open on hardware. */
 	if (vm->hw_session_open) {
@@ -446,17 +593,11 @@ ghci_acquire_hw_session(
 
 	/* Evicts the least-recently-used unpinned victim when all slots are full. */
 	if (m->open_count >= m->max_sessions) {
-		victim = m->lru_tail;
-		while (victim != NULL && victim->pinned && victim->lru_prev != NULL)
-			victim = victim->lru_prev;
-
-		if (victim == NULL)
-			victim = m->lru_tail;
-
+		victim = pick_lru_victim(m, vm);
 		if (victim == NULL)
 			return STATUS_UNSUCCESSFUL;
 
-		st = emit_hw_session_close(a, m, victim);
+		st = emit_hw_session_close_locked(a, m, victim);
 		if (!NT_SUCCESS(st))
 			return st;
 
@@ -464,25 +605,47 @@ ghci_acquire_hw_session(
 	}
 
 	/* Opens the hardware session slot for vm. */
-	st = emit_hw_session_open(a, m, vm);
+	st = emit_hw_session_open_locked(a, m, vm);
 	if (!NT_SUCCESS(st))
 		return st;
 
 	/* Replays all shadow VMA extents into the newly opened hardware session. */
 	for (ext = vm->vma_head; ext != NULL; ext = ext->next) {
-		st = emit_hw_vm_map(a, vm, ext->gpu_va, ext->phys, ext->size, ext->vm_flags);
-		if (!NT_SUCCESS(st))
+		st = emit_hw_vm_map_locked(a, vm, ext->gpu_va, ext->phys, ext->size, ext->vm_flags);
+		if (!NT_SUCCESS(st)) {
+			/* Close partially populated session if device is not hung. */
+			if (!a->reset_required)
+				(void)emit_hw_session_close_locked(a, m, vm);
 			return st;
+		}
 
 		m->replay_map_count++;
 	}
 
-	/* Succeeded: hardware session is open and populated. */
 	return STATUS_SUCCESS;
 }
 
+NTSTATUS
+ghci_acquire_hw_session(
+	GHCI_ADAPTER *a,
+	GHCI_PROCESS_VM *vm)
+{
+	NTSTATUS st;
+
+	if (a == NULL || a->session_mgr == NULL || vm == NULL)
+		return STATUS_INVALID_PARAMETER;
+
+	ghci_mutex_acquire(&a->vm_op_mutex);
+	st = ghci_acquire_hw_session_locked(a, vm);
+	ghci_mutex_release(&a->vm_op_mutex);
+	return st;
+}
+
 /*
- * Marks the faulting process VM as guilty and closes its hardware session.
+ * IRQ/DPC-safe per-session fault handler (W-05, W-40):
+ * Marks vm guilty and flags fault_close_pending WITHOUT decrementing open_count
+ * and WITHOUT freeing PT pages. Hardware keeps a faulted session open until
+ * PASSIVE_LEVEL ghci_session_reap_faulted() completes CMD_SESSION_CLOSE + fence.
  */
 void
 ghci_session_handle_fault(
@@ -492,25 +655,17 @@ ghci_session_handle_fault(
 	GHCI_SESSION_MGR *m;
 	GHCI_PROCESS_VM *it;
 
-	/* Ignores invalid adapters or faults attributed to kernel Session 0. */
 	if (a == NULL || a->session_mgr == NULL || session_id == GHCI_SESSION_KERNEL)
 		return;
 
 	m = a->session_mgr;
 
 	ghci_lock_acquire(&m->lock);
-	/* Hardware auto-closes faulted sessions; retire KMD slot bookkeeping without touching ring in IRQ/DPC. */
 	for (it = m->all_vms; it != NULL; it = it->all_next) {
 		if (it->logical_session_id == session_id) {
-			it->guilty_fault = 1;
-			if (it->hw_session_open) {
-				lru_remove(m, it);
-				it->hw_session_open = 0;
-				free_vm_pt_allocs(a, it);
-				if (m->open_count > 0)
-					m->open_count--;
-				m->session_close_count++;
-			}
+			it->guilty_fault = 1u;
+			if (it->hw_session_open)
+				it->fault_close_pending = 1u;
 			break;
 		}
 	}
@@ -518,8 +673,8 @@ ghci_session_handle_fault(
 }
 
 /*
- * Marks all hardware sessions closed after a whole-device reset so the next
- * submission lazily reopens and replays each VM's shadow VMA.
+ * Marks all hardware sessions closed after a whole-device CTRL.RESET so the
+ * next submission lazily reopens and replays each VM's shadow VMA.
  */
 void
 ghci_session_invalidate_all_hw(
@@ -528,73 +683,82 @@ ghci_session_invalidate_all_hw(
 	GHCI_SESSION_MGR *m;
 	GHCI_PROCESS_VM *it;
 
-	/* Ignores adapters without an initialized session manager. */
 	if (a == NULL || a->session_mgr == NULL)
 		return;
 
 	m = a->session_mgr;
 
-	/* Clears residency state and frees old page-table pages for every VM. */
+	ghci_mutex_acquire(&a->vm_op_mutex);
 	for (it = m->all_vms; it != NULL; it = it->all_next) {
-		if (it->hw_session_open) {
+		if (it->hw_session_open || it->init_pt.dma_pa != 0 || it->pt_allocs != NULL) {
 			lru_remove(m, it);
-			it->hw_session_open = 0;
+			it->hw_session_open = 0u;
+			it->fault_close_pending = 0u;
 			free_vm_pt_allocs(a, it);
 		}
 	}
-
 	m->open_count = 0;
+	ghci_mutex_release(&a->vm_op_mutex);
 }
 
-/* Unlinks vm from the active hardware session LRU list. */
+/* Picks the least-recently-used resident session (preferring unpinned, excluding exclude_vm). */
+static GHCI_PROCESS_VM *
+pick_lru_victim(
+	GHCI_SESSION_MGR *m,
+	GHCI_PROCESS_VM *exclude_vm)
+{
+	GHCI_PROCESS_VM *victim = m->lru_tail;
+
+	while (victim != NULL && (victim == exclude_vm || victim->pinned))
+		victim = victim->lru_prev;
+
+	if (victim == NULL) {
+		victim = m->lru_tail;
+		while (victim != NULL && victim == exclude_vm)
+			victim = victim->lru_prev;
+	}
+	return victim;
+}
+
 static void
 lru_remove(
 	GHCI_SESSION_MGR *m,
 	GHCI_PROCESS_VM *vm)
 {
-	/* Detaches the previous link or updates the list head. */
-	if (vm->lru_prev != NULL) {
+	if (vm->lru_prev != NULL)
 		vm->lru_prev->lru_next = vm->lru_next;
-	} else if (m->lru_head == vm) {
+	else if (m->lru_head == vm)
 		m->lru_head = vm->lru_next;
-	}
 
-	/* Detaches the next link or updates the list tail. */
-	if (vm->lru_next != NULL) {
+	if (vm->lru_next != NULL)
 		vm->lru_next->lru_prev = vm->lru_prev;
-	} else if (m->lru_tail == vm) {
+	else if (m->lru_tail == vm)
 		m->lru_tail = vm->lru_prev;
-	}
 
 	vm->lru_prev = NULL;
 	vm->lru_next = NULL;
 }
 
-/* Inserts vm at the most-recently-used head of the LRU list. */
 static void
 lru_push_front(
 	GHCI_SESSION_MGR *m,
 	GHCI_PROCESS_VM *vm)
 {
-	/* Links vm ahead of the current MRU head. */
 	vm->lru_prev = NULL;
 	vm->lru_next = m->lru_head;
-	if (m->lru_head != NULL) {
+	if (m->lru_head != NULL)
 		m->lru_head->lru_prev = vm;
-	} else {
+	else
 		m->lru_tail = vm;
-	}
 
 	m->lru_head = vm;
 }
 
-/* Moves vm to the MRU head of the LRU list. */
 static void
 lru_touch(
 	GHCI_SESSION_MGR *m,
 	GHCI_PROCESS_VM *vm)
 {
-	/* Skips relinking when vm is already at the MRU head. */
 	if (m->lru_head == vm)
 		return;
 
@@ -602,7 +766,6 @@ lru_touch(
 	lru_push_front(m, vm);
 }
 
-/* Frees all driver-allocated page-table DMA buffers owned by vm. */
 static void
 free_vm_pt_allocs(
 	GHCI_ADAPTER *a,
@@ -611,26 +774,105 @@ free_vm_pt_allocs(
 	GHCI_PT_ALLOC *cur;
 	GHCI_PT_ALLOC *next;
 
-	/* Frees every auxiliary page-table page allocated on demand. */
 	cur = vm->pt_allocs;
 	while (cur != NULL) {
 		next = cur->next;
 		ghci_pt_free_mem(a, &cur->buf);
-
 		ghci_kfree(cur);
 		cur = next;
 	}
-
 	vm->pt_allocs = NULL;
 
-	/* Frees the initial root page table if one was allocated. */
 	if (vm->init_pt.dma_pa != 0)
 		ghci_pt_free_mem(a, &vm->init_pt);
-
 	memset(&vm->init_pt, 0, sizeof(vm->init_pt));
 }
 
-/* Allocates an unused 16-bit client logical session ID. */
+/* Defers all PT pages owned by vm to a->zombie_dma_list until CTRL.RESET (W-40). */
+static void
+defer_vm_pt_allocs_as_zombies(
+	GHCI_ADAPTER *a,
+	GHCI_PROCESS_VM *vm)
+{
+	GHCI_PT_ALLOC *cur = vm->pt_allocs;
+
+	vm->pt_allocs = NULL;
+	while (cur != NULL) {
+		GHCI_PT_ALLOC *next = cur->next;
+		ghci_adapter_defer_zombie_dma(a, &cur->buf);
+		ghci_kfree(cur);
+		cur = next;
+	}
+	if (vm->init_pt.dma_pa != 0) {
+		ghci_adapter_defer_zombie_dma(a, &vm->init_pt);
+		memset(&vm->init_pt, 0, sizeof(vm->init_pt));
+	}
+}
+
+/* Reclaims a freed intermediate PT range reported by CMD_VM_UNMAP (W-18, W-38). */
+static void
+reclaim_vm_pt_range(
+	GHCI_ADAPTER *a,
+	GHCI_PROCESS_VM *vm,
+	uint64_t pa,
+	uint32_t bytes)
+{
+	GHCI_PT_ALLOC **pp;
+
+	if (a == NULL || vm == NULL || bytes == 0)
+		return;
+
+	pp = &vm->pt_allocs;
+	while (*pp != NULL) {
+		GHCI_PT_ALLOC *node = *pp;
+		uint64_t nstart = node->buf.dma_pa;
+		uint64_t nend = nstart + node->buf.size_bytes;
+		uint64_t rstart = pa;
+		uint64_t rend = pa + bytes;
+
+		if (rstart < nend && rend > nstart) {
+			uint64_t ov_start = (rstart > nstart) ? rstart : nstart;
+			uint64_t ov_end = (rend < nend) ? rend : nend;
+			uint32_t ov_bytes = (uint32_t)(ov_end - ov_start);
+
+			if (node->buf.is_vram) {
+				ghci_pt_free_vram_range(a, ov_start, ov_bytes);
+				if (ov_start == nstart && ov_end == nend) {
+					*pp = node->next;
+					ghci_kfree(node);
+					continue;
+				} else if (ov_start == nstart) {
+					node->buf.dma_pa = ov_end;
+					node->buf.size_bytes = (uint32_t)(nend - ov_end);
+				} else if (ov_end == nend) {
+					node->buf.size_bytes = (uint32_t)(ov_start - nstart);
+				} else {
+					GHCI_PT_ALLOC *tail =
+						(GHCI_PT_ALLOC *)ghci_kalloc(sizeof(*tail));
+					if (tail != NULL) {
+						tail->buf.cpu_va = NULL;
+						tail->buf.dma_pa = ov_end;
+						tail->buf.size_bytes = (uint32_t)(nend - ov_end);
+						tail->buf.is_vram = 1u;
+						tail->next = node->next;
+						node->next = tail;
+					}
+					node->buf.size_bytes = (uint32_t)(ov_start - nstart);
+				}
+			} else {
+				node->freed_bytes += ov_bytes;
+				if (node->freed_bytes >= node->buf.size_bytes) {
+					*pp = node->next;
+					ghci_pt_free_mem(a, &node->buf);
+					ghci_kfree(node);
+					continue;
+				}
+			}
+		}
+		pp = &node->next;
+	}
+}
+
 static uint16_t
 alloc_logical_session_id(
 	GHCI_SESSION_MGR *m)
@@ -640,7 +882,6 @@ alloc_logical_session_id(
 	GHCI_PROCESS_VM *it;
 	bool in_use;
 
-	/* Scans the 16-bit client ID space starting from next_id_cursor. */
 	for (tries = 0; tries < 65534u; tries++) {
 		cand = m->next_id_cursor;
 		in_use = false;
@@ -661,13 +902,17 @@ alloc_logical_session_id(
 			return cand;
 	}
 
-	/* All 65534 client session IDs are currently in use. */
 	return 0;
 }
 
-/* Emits CMD_VM_MAP and supplies page-table pages if the MMU requests memory. */
+/*
+ * Emits a single CMD_VM_MAP (caller holds a->vm_op_mutex, NOT ring.lock).
+ * On NEED_PT_MEM, allocates from VRAM PT pool (evicting LRU sessions if needed).
+ * If a multi-page contiguous run is unavailable due to pool fragmentation,
+ * splits large ranges (> 2 MiB) into smaller sub-maps (W-41).
+ */
 static NTSTATUS
-emit_hw_vm_map(
+emit_hw_vm_map_locked(
 	GHCI_ADAPTER *a,
 	GHCI_PROCESS_VM *vm,
 	uint64_t gpu_va,
@@ -676,10 +921,10 @@ emit_hw_vm_map(
 	uint32_t vm_flags)
 {
 	GhciVmMapComp *comp;
-	uint64_t pt_pa;
-	uint32_t pt_bytes;
+	uint64_t pt_pa = 0;
+	uint32_t pt_bytes = 0;
 	uint32_t attempts;
-	uint32_t dwords;
+	uint32_t dwords = sizeof(GhciCmdVmMap) / 4u;
 	uint32_t *pkt;
 	GhciPktWriter w;
 	NTSTATUS st;
@@ -689,17 +934,22 @@ emit_hw_vm_map(
 	int rc;
 
 	comp = (GhciVmMapComp *)a->vm_comp_buf.cpu_va;
-	pt_pa = 0;
-	pt_bytes = 0;
 
-	/* Retries up to 4 times to satisfy multi-level page-table page requests. */
-	for (attempts = 0; attempts < 4u; attempts++) {
-		dwords = sizeof(GhciCmdVmMap) / 4u;
+	for (attempts = 0; attempts < 8u; attempts++) {
+		st = ghci_ring_wait_space(a, dwords * 2u);
+		if (!NT_SUCCESS(st))
+			return st;
+
 		memset(comp, 0, sizeof(*comp));
+		ghci_mem_barrier();
 
-		pkt = ghci_ring_begin_packet(a, dwords);
-		if (pkt == NULL)
+		ghci_lock_acquire(&a->ring.lock);
+		pkt = ghci_ring_reserve_locked(a, dwords);
+		if (pkt == NULL) {
+			ghci_lock_release(&a->ring.lock);
+			a->reset_required = 1u;
 			return STATUS_IO_TIMEOUT;
+		}
 
 		ghci_pkt_writer_init(&w, pkt, dwords);
 		ghci_pkt_emit_vm_map(&w,
@@ -712,33 +962,60 @@ emit_hw_vm_map(
 				     pt_bytes,
 				     a->vm_comp_buf.dma_pa);
 		ghci_ring_commit(a);
+		ghci_lock_release(&a->ring.lock);
 
 		st = ghci_ring_emit_fence_and_wait(a, NULL);
 		if (!NT_SUCCESS(st))
 			return st;
 
+		ghci_mem_barrier();
 		if (comp->status == GHCI_VM_MAP_OK)
 			return STATUS_SUCCESS;
 
-		/* Allocates a page-table page if the command processor requests one. */
 		if (comp->status == GHCI_VM_MAP_NEED_PT_MEM && a->cap_mmu) {
-			pa_node = (GHCI_PT_ALLOC *)ghci_kalloc(sizeof(*pa_node));
-			if (pa_node == NULL)
-				return STATUS_NO_MEMORY;
-
 			req_bytes = a->pt_mem_info.table_page_bytes;
 			if (comp->required_bytes != 0)
 				req_bytes = comp->required_bytes;
+			if (req_bytes == 0)
+				req_bytes = 4096u;
 
 			req_align = a->pt_mem_info.table_page_align;
 			if (comp->required_align != 0)
 				req_align = comp->required_align;
-			if (req_align < 64u)
+			if (req_align < 4096u)
 				req_align = 4096u;
 
-			rc = ghci_pt_alloc_mem(a, req_bytes, req_align, &pa_node->buf);
+			pa_node = (GHCI_PT_ALLOC *)ghci_kalloc(sizeof(*pa_node));
+			if (pa_node == NULL)
+				return STATUS_NO_MEMORY;
+
+			rc = ghci_pt_alloc_with_evict_locked(a, vm, req_bytes, req_align, &pa_node->buf);
 			if (rc != 0) {
 				ghci_kfree(pa_node);
+				/*
+				 * W-41 fragmentation fallback: if contiguous multi-page PT run
+				 * could not be satisfied and range exceeds one L3 table (2 MiB)
+				 * or > 4 KiB, split the mapping in half and map recursively.
+				 */
+				if (req_bytes > 4096u && size > 0x200000ULL) {
+					uint64_t half = (size / 2u) & ~4095ULL;
+					if (half == 0)
+						half = 4096ULL;
+					st = emit_hw_vm_map_locked(a, vm, gpu_va, phys, half, vm_flags);
+					if (!NT_SUCCESS(st))
+						return st;
+					st = emit_hw_vm_map_locked(a, vm,
+								   gpu_va + half,
+								   phys + half,
+								   size - half,
+								   vm_flags);
+					if (!NT_SUCCESS(st)) {
+						if (!a->reset_required)
+							(void)emit_hw_vm_unmap_locked(a, vm, gpu_va, half);
+						return st;
+					}
+					return STATUS_SUCCESS;
+				}
 				return STATUS_NO_MEMORY;
 			}
 
@@ -757,122 +1034,200 @@ emit_hw_vm_map(
 		return STATUS_UNSUCCESSFUL;
 	}
 
-	/* Exceeded maximum page-table allocation retries for one map request. */
 	return STATUS_UNSUCCESSFUL;
 }
 
-/* Emits CMD_VM_UNMAP and waits for completion. */
+/*
+ * Emits CMD_VM_UNMAP, handles GHCI_VM_UNMAP_NEED_BUF by allocating a larger
+ * completion buffer, waits for fence confirmation, and reclaims all returned
+ * GhciVmUnmapComp.entries[] back to the PT pool (W-18, W-38).
+ * Caller holds a->vm_op_mutex (NOT ring.lock).
+ */
 static NTSTATUS
-emit_hw_vm_unmap(
+emit_hw_vm_unmap_locked(
 	GHCI_ADAPTER *a,
 	GHCI_PROCESS_VM *vm,
 	uint64_t gpu_va,
 	uint64_t size)
 {
-	uint32_t dwords;
-	uint32_t *pkt;
-	GhciPktWriter w;
-	NTSTATUS st;
+	uint32_t dwords = sizeof(GhciCmdVmUnmap) / 4u;
+	GHCI_DMA_BUF comp_buf = a->vm_comp_buf;
+	uint8_t is_temp_buf = 0u;
+	uint32_t attempt;
+	NTSTATUS st = STATUS_UNSUCCESSFUL;
 
-	dwords = sizeof(GhciCmdVmUnmap) / 4u;
+	for (attempt = 0; attempt < 2u; attempt++) {
+		GhciVmUnmapComp *comp = (GhciVmUnmapComp *)comp_buf.cpu_va;
+		uint32_t *pkt;
+		GhciPktWriter w;
 
-	/* Submits CMD_VM_UNMAP for the target session and VA range. */
-	pkt = ghci_ring_begin_packet(a, dwords);
-	if (pkt == NULL)
-		return STATUS_IO_TIMEOUT;
+		st = ghci_ring_wait_space(a, dwords * 2u);
+		if (!NT_SUCCESS(st))
+			break;
 
-	ghci_pkt_writer_init(&w, pkt, dwords);
-	ghci_pkt_emit_vm_unmap(&w,
-			       vm->logical_session_id,
-			       gpu_va,
-			       size,
-			       a->vm_comp_buf.dma_pa,
-			       a->vm_comp_buf.size_bytes);
-	ghci_ring_commit(a);
+		memset(comp, 0, comp_buf.size_bytes);
+		ghci_mem_barrier();
 
-	/* Waits for the hardware unmap and TLB shootdown to finish. */
-	st = ghci_ring_emit_fence_and_wait(a, NULL);
-	if (!NT_SUCCESS(st))
-		return st;
+		ghci_lock_acquire(&a->ring.lock);
+		pkt = ghci_ring_reserve_locked(a, dwords);
+		if (pkt == NULL) {
+			ghci_lock_release(&a->ring.lock);
+			a->reset_required = 1u;
+			st = STATUS_IO_TIMEOUT;
+			break;
+		}
 
-	/* Succeeded: hardware VA range unmapped. */
-	return STATUS_SUCCESS;
+		ghci_pkt_writer_init(&w, pkt, dwords);
+		ghci_pkt_emit_vm_unmap(&w,
+				       vm->logical_session_id,
+				       gpu_va,
+				       size,
+				       comp_buf.dma_pa,
+				       comp_buf.size_bytes);
+		ghci_ring_commit(a);
+		ghci_lock_release(&a->ring.lock);
+
+		st = ghci_ring_emit_fence_and_wait(a, NULL);
+		if (!NT_SUCCESS(st)) {
+			/* Unified timeout policy: do NOT free temp comp buffer while HW may write it. */
+			if (is_temp_buf) {
+				ghci_adapter_defer_zombie_dma(a, &comp_buf);
+				is_temp_buf = 0u;
+			}
+			break;
+		}
+
+		ghci_mem_barrier();
+		if (comp->status == GHCI_VM_UNMAP_NEED_BUF && attempt == 0) {
+			uint32_t req_bytes = comp->required_bytes;
+			GHCI_DMA_BUF big_buf;
+
+			if (req_bytes < comp_buf.size_bytes || req_bytes > (16u * 1024u * 1024u)) {
+				st = STATUS_UNSUCCESSFUL;
+				break;
+			}
+			req_bytes = (req_bytes + 4095u) & ~4095u;
+			memset(&big_buf, 0, sizeof(big_buf));
+			if (a->alloc_dma_fn == NULL ||
+			    a->alloc_dma_fn(a, req_bytes, 64u, a->effective_host_limit, &big_buf) != 0) {
+				st = STATUS_NO_MEMORY;
+				break;
+			}
+			comp_buf = big_buf;
+			is_temp_buf = 1u;
+			continue;
+		}
+
+		if (comp->status != GHCI_VM_UNMAP_OK) {
+			st = STATUS_UNSUCCESSFUL;
+			break;
+		}
+
+		/* Reclaim freed intermediate page-table pages AFTER fence completion (W-18, W-38). */
+		{
+			uint32_t max_ent = (comp_buf.size_bytes > sizeof(GhciVmUnmapComp)) ?
+					   (uint32_t)((comp_buf.size_bytes - sizeof(GhciVmUnmapComp)) /
+						      sizeof(GhciVmUnmapEntry)) : 0u;
+			uint32_t n = comp->written_count;
+			uint32_t i;
+
+			if (n > max_ent)
+				n = max_ent;
+			for (i = 0; i < n; i++)
+				reclaim_vm_pt_range(a, vm, comp->entries[i].pa, comp->entries[i].bytes);
+		}
+
+		st = STATUS_SUCCESS;
+		break;
+	}
+
+	if (is_temp_buf && a->free_dma_fn != NULL)
+		a->free_dma_fn(a, &comp_buf);
+
+	return st;
 }
 
-/* Closes a resident hardware session slot and releases its page tables. */
+/*
+ * Closes a resident hardware session slot and releases its page tables ONLY
+ * after CMD_SESSION_CLOSE + fence completes (W-40).
+ * Caller holds a->vm_op_mutex (NOT ring.lock).
+ */
 static NTSTATUS
-emit_hw_session_close(
+emit_hw_session_close_locked(
 	GHCI_ADAPTER *a,
 	GHCI_SESSION_MGR *m,
 	GHCI_PROCESS_VM *victim)
 {
-	uint32_t dwords;
+	uint32_t dwords = sizeof(GhciCmdSessionClose) / 4u;
 	uint32_t *pkt;
 	GhciPktWriter w;
 	NTSTATUS st;
 
-	dwords = sizeof(GhciCmdSessionClose) / 4u;
-
-	/* Returns immediately if the victim is not currently resident. */
 	if (!victim->hw_session_open)
 		return STATUS_SUCCESS;
 
-	/* Submits CMD_SESSION_CLOSE and waits for the slot to drain. */
-	pkt = ghci_ring_begin_packet(a, dwords);
-	if (pkt == NULL)
+	st = ghci_ring_wait_space(a, dwords * 2u);
+	if (!NT_SUCCESS(st))
+		return st;
+
+	ghci_lock_acquire(&a->ring.lock);
+	pkt = ghci_ring_reserve_locked(a, dwords);
+	if (pkt == NULL) {
+		ghci_lock_release(&a->ring.lock);
+		a->reset_required = 1u;
 		return STATUS_IO_TIMEOUT;
+	}
 
 	ghci_pkt_writer_init(&w, pkt, dwords);
 	ghci_pkt_emit_session_close(&w, victim->logical_session_id);
 	ghci_ring_commit(a);
+	ghci_lock_release(&a->ring.lock);
 
+	/* MUST wait for fence completion before freeing PT pages (spec §11.2 l.2506, W-40). */
 	st = ghci_ring_emit_fence_and_wait(a, NULL);
 	if (!NT_SUCCESS(st))
 		return st;
 
-	/* Retires the victim from the LRU list and frees its page tables. */
 	lru_remove(m, victim);
-	victim->hw_session_open = 0;
+	victim->hw_session_open = 0u;
 	free_vm_pt_allocs(a, victim);
 	if (m->open_count > 0)
 		m->open_count--;
 
 	m->session_close_count++;
-
-	/* Succeeded: hardware session slot closed. */
 	return STATUS_SUCCESS;
 }
 
-/* Allocates an initial page table if needed and opens a hardware session slot. */
+/*
+ * Allocates an initial page table if needed (evicting LRU victims if the PT
+ * pool is full, W-41) and opens a hardware session slot.
+ * Caller holds a->vm_op_mutex (NOT ring.lock).
+ */
 static NTSTATUS
-emit_hw_session_open(
+emit_hw_session_open_locked(
 	GHCI_ADAPTER *a,
 	GHCI_SESSION_MGR *m,
 	GHCI_PROCESS_VM *vm)
 {
-	uint32_t dwords;
+	uint32_t dwords = sizeof(GhciCmdSessionOpen) / 4u;
 	uint32_t *pkt;
 	GhciPktWriter w;
-	uint64_t init_pa;
-	uint32_t init_bytes;
+	uint64_t init_pa = 0;
+	uint32_t init_bytes = 0;
 	uint32_t align;
+	NTSTATUS st;
 	int rc;
 
-	dwords = sizeof(GhciCmdSessionOpen) / 4u;
-	init_pa = 0;
-	init_bytes = 0;
-
-	/* Allocates the root page table when the hardware MMU is enabled:
-	 * VRAM carveout on discrete, host DMA on UMA (§11.2 l.2455-2458). */
 	if (a->cap_mmu) {
 		align = a->pt_mem_info.init_pt_align;
-		if (align < 64u)
+		if (align < 4096u)
 			align = 4096u;
 
-		rc = ghci_pt_alloc_mem(a,
-				       a->pt_mem_info.init_pt_bytes,
-				       align,
-				       &vm->init_pt);
+		rc = ghci_pt_alloc_with_evict_locked(a,
+						     vm,
+						     a->pt_mem_info.init_pt_bytes,
+						     align,
+						     &vm->init_pt);
 		if (rc != 0)
 			return STATUS_NO_MEMORY;
 
@@ -882,11 +1237,20 @@ emit_hw_session_open(
 		init_bytes = vm->init_pt.size_bytes;
 	}
 
-	/* Emits CMD_SESSION_OPEN and registers the VM at the MRU head. */
-	pkt = ghci_ring_begin_packet(a, dwords);
-	if (pkt == NULL) {
+	st = ghci_ring_wait_space(a, dwords * 2u);
+	if (!NT_SUCCESS(st)) {
 		if (vm->init_pt.dma_pa != 0)
 			ghci_pt_free_mem(a, &vm->init_pt);
+		return st;
+	}
+
+	ghci_lock_acquire(&a->ring.lock);
+	pkt = ghci_ring_reserve_locked(a, dwords);
+	if (pkt == NULL) {
+		ghci_lock_release(&a->ring.lock);
+		if (vm->init_pt.dma_pa != 0)
+			ghci_pt_free_mem(a, &vm->init_pt);
+		a->reset_required = 1u;
 		return STATUS_IO_TIMEOUT;
 	}
 
@@ -897,12 +1261,12 @@ emit_hw_session_open(
 				      init_pa,
 				      init_bytes);
 	ghci_ring_commit(a);
+	ghci_lock_release(&a->ring.lock);
 
-	vm->hw_session_open = 1;
+	vm->hw_session_open = 1u;
 	m->open_count++;
 	m->session_open_count++;
 	lru_push_front(m, vm);
 
-	/* Succeeded: hardware session slot opened. */
 	return STATUS_SUCCESS;
 }

@@ -47,13 +47,17 @@ NTSTATUS ghci_vidmm_paging_transfer(GHCI_ADAPTER *a, uint64_t src_pa, uint64_t d
 /* Translates a VidMm page-table update into shadow VMA and CMD_VM_MAP/UNMAP. */
 NTSTATUS ghci_vidmm_update_page_table(GHCI_ADAPTER *a, GHCI_PROCESS_VM *vm, uint64_t gpu_va, uint64_t phys, uint64_t size, uint32_t vm_flags, uint8_t valid);
 
-/* Validates flat-mode command packets and rejects privileged opcodes. */
+/*
+ * Deprecated: requires an adapter context (returns STATUS_INVALID_PARAMETER, W-10).
+ * Use ghci_validate_flat_packets_ex(a, dwords, num_dwords).
+ */
 NTSTATUS ghci_validate_flat_packets(const uint32_t *dwords, uint32_t num_dwords);
 
-/* Validates flat-mode command packets with adapter version/cap/span checks (GHCI 1.1). */
+/* Validates primary-ring / flat-mode command packets with full framing, cap, RP & span checks (W-10, W-36). */
 NTSTATUS ghci_validate_flat_packets_ex(const GHCI_ADAPTER *a, const uint32_t *dwords, uint32_t num_dwords);
 
 /* Patches physical allocation addresses into a flat-mode command buffer. */
 NTSTATUS ghci_patch_flat_buffer(uint32_t *dwords, uint32_t num_dwords, const GHCI_PATCH_LOC *patches, uint32_t num_patches);
+NTSTATUS ghci_patch_flat_buffer_ex(const GHCI_ADAPTER *a, uint32_t *dwords, uint32_t num_dwords, const GHCI_PATCH_LOC *patches, uint32_t num_patches);
 
 #endif /* GHCI_VIDMM_H */

@@ -23,15 +23,22 @@ DKMS_SRC ?= $(TOP)/build/linux/ghci-$(GHCI_VERSION)
 SOURCES := Kbuild dkms.conf $(filter-out %.mod.c,$(wildcard *.c *.h)) compat/stdint.h \
 	include/uapi/drm/ghci_drm.h
 
-.PHONY: all modules clean dkms-source
+.PHONY: all modules clean test dkms-source
 
 all: modules
 
 modules:
 	$(MAKE) -j$(JOBS) -C $(KDIR) M=$(CURDIR) W=1 modules
 
+test:
+	$(CC) -std=c11 -Wall -Wextra -Werror -I$(CURDIR) -I$(TOP)/include \
+		tests/test_ghci_validate.c -o $(CURDIR)/tests/test_ghci_validate
+	$(CURDIR)/tests/test_ghci_validate
+	rm -f $(CURDIR)/tests/test_ghci_validate
+
 clean:
 	$(MAKE) -C $(KDIR) M=$(CURDIR) clean
+	rm -f $(CURDIR)/tests/test_ghci_validate
 
 # A tree that does not need the rest of the repository: the GHCI headers
 # go to hw/.

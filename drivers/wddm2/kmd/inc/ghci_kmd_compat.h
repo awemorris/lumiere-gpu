@@ -43,12 +43,14 @@ typedef void *HANDLE;
 #define STATUS_INVALID_PARAMETER	((NTSTATUS)0xC000000DL)
 #define STATUS_NO_MEMORY		((NTSTATUS)0xC0000017L)
 #define STATUS_PRIVILEGE_NOT_HELD	((NTSTATUS)0xC0000061L)
+#define STATUS_INSUFFICIENT_RESOURCES	((NTSTATUS)0xC000009AL)
 #define STATUS_IO_TIMEOUT		((NTSTATUS)0xC00000B5L)
 #define STATUS_NOT_SUPPORTED		((NTSTATUS)0xC00000BBL)
 #define STATUS_CANCELLED		((NTSTATUS)0xC0000120L)
 #define STATUS_DEVICE_CONFIGURATION_ERROR ((NTSTATUS)0xC0000182L)
 #define STATUS_INVALID_DEVICE_STATE	((NTSTATUS)0xC0000184L)
 #define STATUS_DEVICE_HUNG		((NTSTATUS)0xC0000282L)
+#define STATUS_DEVICE_BUSY		((NTSTATUS)0x80000011L)
 #define STATUS_TIMEOUT			((NTSTATUS)0x00000102L)
 #endif
 
@@ -91,6 +93,79 @@ ghci_lock_release(
 	l->locked = 0;
 }
 
+/*
+ * PASSIVE_LEVEL mutex stub for host-test builds (W-16, W-17, W-42, W-47).
+ */
+typedef struct GHCI_MUTEX {
+	volatile uint32_t locked;
+} GHCI_MUTEX;
+
+static inline void
+ghci_mutex_init(
+	GHCI_MUTEX *m)
+{
+	m->locked = 0;
+}
+
+static inline void
+ghci_mutex_acquire(
+	GHCI_MUTEX *m)
+{
+	m->locked = 1;
+}
+
+static inline void
+ghci_mutex_release(
+	GHCI_MUTEX *m)
+{
+	m->locked = 0;
+}
+
+/*
+ * Interrupt-signaled notification event stub for host-test builds (W-17, W-48).
+ */
+typedef struct GHCI_EVENT {
+	volatile uint32_t signaled;
+} GHCI_EVENT;
+
+static inline void
+ghci_event_init(
+	GHCI_EVENT *e)
+{
+	e->signaled = 0;
+}
+
+static inline void
+ghci_event_signal(
+	GHCI_EVENT *e)
+{
+	e->signaled = 1;
+}
+
+static inline void
+ghci_event_reset(
+	GHCI_EVENT *e)
+{
+	e->signaled = 0;
+}
+
+/* Mock MMIO hooks implemented in mock_ghci_hw.c. */
+uint32_t ghci_mock_mmio_read32(volatile void *base, uint32_t offset);
+void ghci_mock_mmio_write32(volatile void *base, uint32_t offset, uint32_t val);
+void ghci_mock_udelay(uint32_t us);
+
+static inline void
+ghci_event_wait_us(
+	GHCI_EVENT *e,
+	uint32_t us)
+{
+	if (e != NULL && e->signaled) {
+		e->signaled = 0;
+		return;
+	}
+	ghci_mock_udelay(us);
+}
+
 /* Allocates zero-initialized memory in host tests. */
 static inline void *
 ghci_kalloc(
@@ -117,14 +192,10 @@ ghci_mem_barrier(void)
 #endif
 }
 
-/* Mock MMIO hooks implemented in mock_ghci_hw.c. */
-uint32_t ghci_mock_mmio_read32(volatile void *base, uint32_t offset);
-void ghci_mock_mmio_write32(volatile void *base, uint32_t offset, uint32_t val);
-void ghci_mock_udelay(uint32_t us);
-
 #define GHCI_MMIO_READ32(base, off)	ghci_mock_mmio_read32((base), (off))
 #define GHCI_MMIO_WRITE32(base, off, val) ghci_mock_mmio_write32((base), (off), (val))
 #define GHCI_UDELAY(us)			ghci_mock_udelay((us))
+#define GHCI_SLEEP_US(us)		ghci_mock_udelay((us))
 
 #else /* _KERNEL_MODE (WDK) */
 
@@ -161,6 +232,79 @@ ghci_lock_release(
 {
 	KeReleaseSpinLock(&l->lock, l->irql);
 }
+
+/* PASSIVE_LEVEL WDK mutex (W-16, W-17, W-42, W-47). */
+typedef struct {
+	KMUTEX mutex;
+} GHCI_MUTEX;
+
+static inline void
+ghci_mutex_init(
+	GHCI_MUTEX *m)
+{
+	KeInitializeMutex(&m->mutex, 0);
+}
+
+static inline void
+ghci_mutex_acquire(
+	GHCI_MUTEX *m)
+{
+	(void)KeWaitForSingleObject(&m->mutex, Executive, KernelMode, FALSE, NULL);
+}
+
+static inline void
+ghci_mutex_release(
+	GHCI_MUTEX *m)
+{
+	(void)KeReleaseMutex(&m->mutex, FALSE);
+}
+
+/* Interrupt-signaled WDK synchronization event (W-17, W-48). */
+typedef struct {
+	KEVENT event;
+} GHCI_EVENT;
+
+static inline void
+ghci_event_init(
+	GHCI_EVENT *e)
+{
+	KeInitializeEvent(&e->event, SynchronizationEvent, FALSE);
+}
+
+static inline void
+ghci_event_signal(
+	GHCI_EVENT *e)
+{
+	(void)KeSetEvent(&e->event, IO_NO_INCREMENT, FALSE);
+}
+
+static inline void
+ghci_event_reset(
+	GHCI_EVENT *e)
+{
+	KeClearEvent(&e->event);
+}
+
+static inline void
+ghci_event_wait_us(
+	GHCI_EVENT *e,
+	uint32_t us)
+{
+	LARGE_INTEGER due;
+	due.QuadPart = -(LONGLONG)us * 10LL;
+	(void)KeWaitForSingleObject(&e->event, Executive, KernelMode, FALSE, &due);
+}
+
+static inline void
+ghci_sleep_us(
+	uint32_t us)
+{
+	LARGE_INTEGER due;
+	due.QuadPart = -(LONGLONG)us * 10LL;
+	(void)KeDelayExecutionThread(KernelMode, FALSE, &due);
+}
+
+#define GHCI_SLEEP_US(us)		ghci_sleep_us((us))
 
 #define GHCI_POOL_TAG			'ICHG'
 

@@ -62,6 +62,8 @@ typedef struct GhciUmdAdapterInfo {
 	uint64_t fw_vram_base;		/* MEM_FW_VRAM_BASE */
 	uint64_t fw_vram_size;		/* MEM_FW_VRAM_SIZE */
 	uint64_t host_limit;		/* Effective host DMA limit */
+	uint32_t max_inline_submit_dwords; /* Max inline primary-ring dwords (W-37) */
+	uint32_t reserved2;
 } GhciUmdAdapterInfo;
 
 /* Allocation usage flags in GhciUmdAllocationPriv. */

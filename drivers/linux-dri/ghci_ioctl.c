@@ -26,6 +26,7 @@
 #include <drm/drm_utils.h>
 
 #include "ghci_drv.h"
+#include "ghci_validate.h"
 
 /* The most VMs one file may hold. */
 #define GHCI_VMS_PER_FILE	64u
@@ -126,12 +127,16 @@ static int ghci_ioctl_dev_query(struct drm_device *drm, void *data,
 			.pci_device = gdev->pdev->device,
 			.flags = (gdev->polled ? 0 : DRM_GHCI_DEV_INFO_IRQ) |
 				 (gdev->has_display ?
-					  DRM_GHCI_DEV_INFO_DISPLAY : 0),
+					  DRM_GHCI_DEV_INFO_DISPLAY : 0) |
+				 (!ghci_use_secondary_ring(gdev) ?
+					  DRM_GHCI_DEV_INFO_INLINE_SUBMIT : 0),
 			.caps_bytes = gdev->caps_bytes ? gdev->caps_bytes :
 				      GHCI_CAPS_MAX_BUF_BYTES,
 			.gclk_hz = ghci_caps_word(gdev, GHCI_CAPS_WORD_GCLK_HZ),
 			.max_chunks = GHCI_MAX_CHUNKS,
-			.max_chunk_dwords = GHCI_MAX_CHUNK_DWORDS,
+			.max_chunk_dwords = ghci_use_secondary_ring(gdev) ?
+					    GHCI_MAX_CHUNK_DWORDS :
+					    ghci_max_inline_job_dwords(gdev),
 			.va_start = gdev->va_start,
 			.va_end = gdev->va_end,
 			.host_limit = gdev->host_limit,
@@ -642,748 +647,27 @@ out_exit:
 	return ret;
 }
 
-static bool ghci_flat_opcode_allowed(const struct ghci_device *gdev, u32 hdr)
-{
-	u32 op = GHCI_HEADER_OPCODE(hdr);
-	u32 flags = GHCI_HEADER_FLAGS(hdr);
-	u32 dev_caps = ghci_caps_word(gdev, GHCI_CAP_WORD_DEVICE_CAPS);
-
-	switch (op) {
-	case 0x00u: /* CMD_NOP */
-	case GHCI_CMD_BIND_PIPELINE:
-	case GHCI_CMD_BIND_VERTEX_BUFFERS:
-	case GHCI_CMD_BIND_INDEX_BUFFER:
-	case GHCI_CMD_BIND_DESCRIPTOR_TABLE:
-	case GHCI_CMD_SET_VIEWPORT:
-	case GHCI_CMD_SET_SCISSOR:
-	case GHCI_CMD_SET_DYNAMIC_STATE:
-	case GHCI_CMD_DRAW:
-	case GHCI_CMD_DRAW_INDEXED:
-	case GHCI_CMD_BEGIN_RENDER_PASS:
-	case GHCI_CMD_END_RENDER_PASS:
-	case GHCI_CMD_LOAD_CONST:
-	case GHCI_CMD_DISPATCH:
-	case GHCI_CMD_BARRIER:
-	case GHCI_CMD_BEGIN_QUERY:
-	case GHCI_CMD_END_QUERY:
-	case GHCI_CMD_WRITE_MEM:
-		return true;
-	case GHCI_CMD_DISPATCH_BASE:
-		return ghci_is_v11(gdev) && GHCI_DEV_CAP_NUM_SU(dev_caps) > 0;
-	case GHCI_CMD_BARRIER2:
-		return ghci_is_v11(gdev) &&
-		       !!(gdev->ext_cap_feature2 & GHCI_CAP2_SYNC2);
-	case GHCI_CMD_DRAW_INDIRECT:
-		if (!(dev_caps & GHCI_DEV_CAP_INDIRECT_DRAW))
-			return false;
-		if ((flags & GHCI_DRAW_INDIRECT_HDR_FLAG_COUNT_BUFFER) &&
-		    !(gdev->ext_cap_feature2 & GHCI_CAP2_DRAW_INDIRECT_COUNT))
-			return false;
-		return true;
-	case GHCI_CMD_DISPATCH_INDIRECT:
-		return !!(dev_caps & GHCI_DEV_CAP_INDIRECT_DRAW);
-	case GHCI_CMD_DRAW_MESH_TASKS:
-		return !!(dev_caps & GHCI_DEV_CAP_MESH_SHADER);
-	case GHCI_CMD_COPY_BUFFER:
-	case GHCI_CMD_COPY_IMAGE:
-	case GHCI_CMD_BLIT:
-	case GHCI_CMD_FILL_BUFFER:
-	case GHCI_CMD_COPY_BUFFER_TO_IMAGE:
-	case GHCI_CMD_COPY_IMAGE_TO_BUFFER:
-		/* CP firmware emulates these in SW when GHCI_DEV_CAP_BLT == 0. */
-		return true;
-	case GHCI_CMD_RESOLVE_IMAGE:
-		return !!(dev_caps & GHCI_DEV_CAP_MSAA);
-	case GHCI_CMD_WRITE_TIMESTAMP:
-		/* flags[0] == 1 writes host physical DMA directly (primary only). */
-		return flags == 0u;
-	default:
-		return false;
-	}
-}
-
-static u32 ghci_fmt_block_height(u8 fmt)
-{
-	/* BC1..BC7 (0x80..0x8F) and ETC2/EAC (0x90..0x99) are 4x4 blocks. */
-	if ((fmt >= 0x80u && fmt <= 0x8Fu) || (fmt >= 0x90u && fmt <= 0x99u))
-		return 4u;
-	/* ASTC 2D LDR/sRGB/HDR (0xA0..0xCD): block height per §8.5. */
-	if (fmt >= 0xA0u && fmt <= 0xCDu) {
-		static const u8 astc_bh[14] = {
-			4, 4, 5, 5, 5, 6, 5, 6, 8, 5, 6, 8, 10, 12
-		};
-		u32 idx;
-
-		if (fmt <= 0xADu)
-			idx = fmt - 0xA0u;
-		else if (fmt <= 0xBBu)
-			idx = fmt - 0xAEu;
-		else if (fmt <= 0xC9u)
-			idx = fmt - 0xBCu;
-		else
-			return 4u;
-		if (idx < ARRAY_SIZE(astc_bh))
-			return astc_bh[idx];
-	}
-	return 1u;
-}
-
 static int ghci_validate_primary_packets(const struct ghci_device *gdev,
 					 const u32 *pkts, u32 dwords,
 					 bool check_flat_spans)
 {
-	u32 dev_caps = ghci_caps_word(gdev, GHCI_CAP_WORD_DEVICE_CAPS);
-	u32 max_vp = GHCI_FMT_LIMITS_MAX_VIEWPORTS(
-			ghci_caps_word(gdev, GHCI_CAPS_WORD_FMT_LIMITS));
-	u32 pos = 0;
+	struct ghci_validate_ctx ctx = {
+		.is_v11 = ghci_is_v11(gdev),
+		.dev_caps = ghci_caps_word(gdev, GHCI_CAP_WORD_DEVICE_CAPS),
+		.ext_feat = ghci_caps_word(gdev, GHCI_CAP_WORD_EXT_CAP_FEATURE),
+		.ext_cap_feature2 = gdev->ext_cap_feature2,
+		.shader_stages = ghci_caps_word(gdev, GHCI_CAP_WORD_SHADER_STAGES),
+		.max_viewports = GHCI_FMT_LIMITS_MAX_VIEWPORTS(
+			ghci_caps_word(gdev, GHCI_CAPS_WORD_FMT_LIMITS)),
+		.flat_addr_bits = gdev->flat_addr_bits,
+		.host_limit = gdev->host_limit,
+		.local_base = gdev->local_base,
+		.local_size = gdev->local_size,
+		.fw_local_base = gdev->fw_local_base,
+		.fw_local_size = gdev->fw_local_size,
+	};
 
-	if (!max_vp)
-		max_vp = 1u;
-
-	while (pos < dwords) {
-		u32 hdr = pkts[pos];
-		u32 op = GHCI_HEADER_OPCODE(hdr);
-		u32 flags = GHCI_HEADER_FLAGS(hdr);
-		u32 len = GHCI_HEADER_DWORDS(hdr);
-
-		if (!len || len > dwords - pos)
-			return -EINVAL;
-		if (!ghci_flat_opcode_allowed(gdev, hdr))
-			return -EPERM;
-
-		/*
-		 * L-04: Validate exact packet length, reserved header flags,
-		 * capability gates, and (in flat/PROT mode) every address
-		 * span for EVERY whitelisted opcode so a client cannot cause
-		 * a Session 0 framing fault or reach MEM_FW_VRAM / out-of-range
-		 * addresses.
-		 */
-		switch (op) {
-		case GHCI_CMD_NOP:
-			if (flags != 0)
-				return -EINVAL;
-			break;
-		case GHCI_CMD_BIND_PIPELINE: {
-			u64 va;
-
-			if (len != 3u || flags != 0)
-				return -EINVAL;
-			va = ((u64)pkts[pos + 2] << 32) | pkts[pos + 1];
-			if (va & 63u)
-				return -EINVAL;
-			if (check_flat_spans &&
-			    !ghci_flat_span_valid(gdev, va, 256u, true))
-				return -ERANGE;
-			break;
-		}
-		case GHCI_CMD_BIND_VERTEX_BUFFERS: {
-			u32 first, count, b;
-
-			if (flags != 0 || len < 2u)
-				return -EINVAL;
-			first = pkts[pos + 1] & 0xFFFFu;
-			count = pkts[pos + 1] >> 16;
-			if (first + count > 16u || len != 2u + 4u * count)
-				return -EINVAL;
-			for (b = 0; b < count; b++) {
-				u64 va = ((u64)pkts[pos + 3 + 4 * b] << 32) |
-					 pkts[pos + 2 + 4 * b];
-				u32 sz = pkts[pos + 4 + 4 * b];
-				u32 stride = pkts[pos + 5 + 4 * b];
-
-				if (stride > 4095u &&
-				    !(stride == 0xFFFFFFFFu && first + b < 4u))
-					return -EINVAL;
-				if (check_flat_spans && sz > 0 &&
-				    !ghci_flat_span_valid(gdev, va, sz, true))
-					return -ERANGE;
-			}
-			break;
-		}
-		case GHCI_CMD_BIND_INDEX_BUFFER: {
-			u64 va;
-			u32 idx_type;
-
-			if (len != 4u || flags != 0)
-				return -EINVAL;
-			va = ((u64)pkts[pos + 2] << 32) | pkts[pos + 1];
-			idx_type = pkts[pos + 3] & 0xFFFFu;
-			if ((pkts[pos + 3] >> 16) != 0 || idx_type > 1u)
-				return -EINVAL;
-			if (va & (idx_type ? 3u : 1u))
-				return -EINVAL;
-			if (check_flat_spans && va != 0 &&
-			    !ghci_flat_span_valid(gdev, va,
-						  idx_type ? 4u : 2u, true))
-				return -ERANGE;
-			break;
-		}
-		case GHCI_CMD_BIND_DESCRIPTOR_TABLE: {
-			u64 va;
-			u32 set_idx, size_16b;
-			bool is_samp = !!(flags & 4u);
-
-			if (len != 4u || (flags & ~7u) != 0)
-				return -EINVAL;
-			va = ((u64)pkts[pos + 2] << 32) | pkts[pos + 1];
-			set_idx = pkts[pos + 3] & 0xFFFFu;
-			size_16b = pkts[pos + 3] >> 16;
-			if (set_idx >= 8u)
-				return -EINVAL;
-			if (va & (is_samp ? 15u : 31u))
-				return -EINVAL;
-			if (va == 0 && size_16b != 0)
-				return -EINVAL;
-			if (check_flat_spans && va != 0) {
-				u64 span = size_16b ? (u64)size_16b * 16u : 16u;
-
-				if (!ghci_flat_span_valid(gdev, va, span, true))
-					return -ERANGE;
-			}
-			break;
-		}
-		case GHCI_CMD_SET_VIEWPORT: {
-			u32 first = flags & 0xFu;
-			u32 count = ((flags >> 4) & 0xFu) + 1u;
-			bool set_cnt = !!(flags & (1u << 8));
-
-			if (!ghci_is_v11(gdev) && flags != 0)
-				return -EPERM;
-			if ((flags & ~0x1FFu) != 0)
-				return -EINVAL;
-			if (len != 1u + 6u * count)
-				return -EINVAL;
-			if (first + count > max_vp || (set_cnt && first != 0))
-				return -EINVAL;
-			break;
-		}
-		case GHCI_CMD_SET_SCISSOR: {
-			u32 first = flags & 0xFu;
-			u32 count = ((flags >> 4) & 0xFu) + 1u;
-			bool set_cnt = !!(flags & (1u << 8));
-
-			if (!ghci_is_v11(gdev) && flags != 0)
-				return -EPERM;
-			if ((flags & ~0x1FFu) != 0)
-				return -EINVAL;
-			if (len != 1u + 4u * count)
-				return -EINVAL;
-			if (first + count > max_vp || (set_cnt && first != 0))
-				return -EINVAL;
-			break;
-		}
-		case GHCI_CMD_SET_DYNAMIC_STATE: {
-			u32 state_id;
-
-			if (len != 6u || flags != 0)
-				return -EINVAL;
-			state_id = pkts[pos + 1];
-			if (!ghci_is_v11(gdev) &&
-			    (state_id == GHCI_DYNAMIC_STATE_DEPTH_BOUNDS ||
-			     (state_id >= GHCI_DYNAMIC_STATE_RASTER_EXT &&
-			      state_id <= GHCI_DYNAMIC_STATE_YCBCR_TABLE)))
-				return -EPERM;
-
-			switch (state_id) {
-			case 0x01u: /* DEPTH_BIAS */
-			case 0x02u: /* BLEND_CONSTANTS */
-			case 0x03u: /* STENCIL_PARAMS */
-			case 0x04u: /* LINE_WIDTH */
-				break;
-			case GHCI_DYNAMIC_STATE_DEPTH_BOUNDS:
-				if ((pkts[pos + 4] & ~0x103u) != 0 ||
-				    pkts[pos + 5] != 0)
-					return -EINVAL;
-				if ((pkts[pos + 4] & 2u) &&
-				    (pkts[pos + 4] & (1u << 8)) &&
-				    !(gdev->ext_cap_feature2 &
-				      GHCI_CAP2_DEPTH_BOUNDS))
-					return -EPERM;
-				break;
-			case 0x07u ... 0x0Eu: /* BLEND_ATTACHMENT_0..7 */
-				if (!(dev_caps & GHCI_DEV_CAP_MRT_BLEND))
-					return -EPERM;
-				break;
-			case 0x10u: { /* BORDER_COLOR_TABLE */
-				u64 va = ((u64)pkts[pos + 3] << 32) |
-					 pkts[pos + 2];
-
-				if ((va & 15u) || pkts[pos + 4] || pkts[pos + 5])
-					return -EINVAL;
-				if (check_flat_spans && va != 0 &&
-				    !ghci_flat_span_valid(gdev, va, 256u, true))
-					return -ERANGE;
-				break;
-			}
-			case GHCI_DYNAMIC_STATE_RASTER_EXT:
-			case GHCI_DYNAMIC_STATE_DEPTH_EXT:
-			case GHCI_DYNAMIC_STATE_STENCIL_EXT:
-				if (pkts[pos + 4] || pkts[pos + 5])
-					return -EINVAL;
-				break;
-			case GHCI_DYNAMIC_STATE_PRIMITIVE_EXT: {
-				u32 mask = pkts[pos + 2];
-				u32 val = pkts[pos + 3];
-				u32 topo = val & 7u;
-				u32 adj = (val >> 4) & 0xFu;
-
-				if ((mask & ~3u) || pkts[pos + 4] || pkts[pos + 5])
-					return -EINVAL;
-				if (mask & 1u) {
-					if (adj != 0) {
-						if (!(dev_caps & GHCI_DEV_CAP_GEOMETRY_SHADER))
-							return -EPERM;
-						if (topo != 0 || adj < 6u || adj > 9u)
-							return -EINVAL;
-					} else {
-						if (topo == 6u)
-							return -EINVAL;
-						if (topo == 7u &&
-						    !(dev_caps & GHCI_DEV_CAP_TESSELLATION))
-							return -EPERM;
-					}
-				}
-				break;
-			}
-			case GHCI_DYNAMIC_STATE_VERTEX_STRIDE:
-				if ((pkts[pos + 2] & ~0xFu) ||
-				    pkts[pos + 3] > 4095u ||
-				    pkts[pos + 4] || pkts[pos + 5])
-					return -EINVAL;
-				break;
-			case GHCI_DYNAMIC_STATE_VIEWPORT_SCISSOR_CNT: {
-				u32 mask = pkts[pos + 2];
-				u32 vpc = pkts[pos + 3] & 0xFFu;
-				u32 scc = (pkts[pos + 3] >> 8) & 0xFFu;
-
-				if ((mask & ~3u) || (pkts[pos + 3] >> 16) ||
-				    pkts[pos + 4] || pkts[pos + 5])
-					return -EINVAL;
-				if ((mask & 1u) && (vpc == 0 || vpc > max_vp))
-					return -EINVAL;
-				if ((mask & 2u) && (scc == 0 || scc > max_vp))
-					return -EINVAL;
-				break;
-			}
-			case GHCI_DYNAMIC_STATE_YCBCR_TABLE: {
-				u64 va = ((u64)pkts[pos + 3] << 32) |
-					 pkts[pos + 2];
-
-				if (!(gdev->ext_cap_feature2 &
-				      GHCI_CAP2_SAMPLER_YCBCR))
-					return -EPERM;
-				if ((va & 63u) || pkts[pos + 4] || pkts[pos + 5])
-					return -EINVAL;
-				if (check_flat_spans && va != 0 &&
-				    !ghci_flat_span_valid(gdev, va, 1024u, true))
-					return -ERANGE;
-				break;
-			}
-			default:
-				return -EINVAL;
-			}
-			break;
-		}
-		case GHCI_CMD_DRAW:
-			if (len != 5u || flags != 0)
-				return -EINVAL;
-			break;
-		case GHCI_CMD_DRAW_INDEXED:
-			if (len != 6u || flags != 0)
-				return -EINVAL;
-			break;
-		case GHCI_CMD_DRAW_INDIRECT: {
-			bool indexed = !!(flags & 1u);
-			bool has_cnt = !!(flags & GHCI_DRAW_INDIRECT_HDR_FLAG_COUNT_BUFFER);
-			u64 buf_va, start_va;
-			u32 off, cnt, stride;
-
-			if ((flags & ~3u) != 0)
-				return -EINVAL;
-			if (len != (has_cnt ? 8u : 7u))
-				return -EINVAL;
-			buf_va = ((u64)pkts[pos + 2] << 32) | pkts[pos + 1];
-			off = pkts[pos + 3];
-			cnt = pkts[pos + 4];
-			stride = pkts[pos + 5];
-			if (off & 3u)
-				return -EINVAL;
-			if (!has_cnt && pkts[pos + 6] != 0)
-				return -EINVAL;
-			if (cnt > 1u && ((stride & 3u) ||
-					 stride < (indexed ? 20u : 16u)))
-				return -EINVAL;
-			if (has_cnt) {
-				u64 cnt_va = ((u64)pkts[pos + 7] << 32) |
-					     pkts[pos + 6];
-
-				if (cnt_va & 3u)
-					return -EINVAL;
-				if (check_flat_spans &&
-				    !ghci_flat_span_valid(gdev, cnt_va, 4u, true))
-					return -ERANGE;
-			}
-			if (check_flat_spans && cnt > 0) {
-				u64 elem = indexed ? 20u : 16u;
-				u64 span = (cnt == 1u) ? elem :
-					   ((u64)(cnt - 1u) * stride + elem);
-
-				if (check_add_overflow(buf_va, (u64)off, &start_va) ||
-				    !ghci_flat_span_valid(gdev, start_va, span, true))
-					return -ERANGE;
-			}
-			break;
-		}
-		case GHCI_CMD_DRAW_MESH_TASKS:
-			if (len != 4u || flags != 0)
-				return -EINVAL;
-			if (pkts[pos + 1] > 65535u || pkts[pos + 2] > 65535u ||
-			    pkts[pos + 3] > 65535u)
-				return -EINVAL;
-			break;
-		case GHCI_CMD_BEGIN_RENDER_PASS: {
-			u64 rp_va;
-
-			if (len != 10u || flags != 0)
-				return -EINVAL;
-			rp_va = ((u64)pkts[pos + 2] << 32) | pkts[pos + 1];
-			if ((rp_va & 63u) ||
-			    (pkts[pos + 8] & ~(0x3FFu | (1u << 16))) ||
-			    pkts[pos + 9] != 0)
-				return -EINVAL;
-			if (check_flat_spans &&
-			    !ghci_flat_span_valid(gdev, rp_va, 256u, true))
-				return -ERANGE;
-			break;
-		}
-		case GHCI_CMD_END_RENDER_PASS:
-			if (len != 1u || flags != 0)
-				return -EINVAL;
-			break;
-		case GHCI_CMD_LOAD_CONST: {
-			u32 off, cnt;
-
-			if (len < 3u)
-				return -EINVAL;
-			off = pkts[pos + 1];
-			cnt = pkts[pos + 2];
-			if (len != 3u + cnt)
-				return -EINVAL;
-			if (flags & GHCI_LOAD_CONST_FLAG_INLINE_UBO) {
-				if ((flags & ~GHCI_LOAD_CONST_FLAG_INLINE_UBO) ||
-				    !ghci_is_v11(gdev) ||
-				    !(gdev->ext_cap_feature2 &
-				      GHCI_CAP2_INLINE_UNIFORM_BLOCK) ||
-				    cnt == 0 || cnt > 64u)
-					return -EPERM;
-			} else if (flags != 0 || cnt == 0 || cnt > 32u) {
-				return -EINVAL;
-			}
-			if ((u64)off + cnt > 512u)
-				return -EINVAL;
-			break;
-		}
-		case GHCI_CMD_DISPATCH_INDIRECT: {
-			u64 buf_va, start_va;
-			u32 off;
-
-			if (len != 6u || flags != 0)
-				return -EINVAL;
-			buf_va = ((u64)pkts[pos + 2] << 32) | pkts[pos + 1];
-			off = pkts[pos + 3];
-			if ((off & 3u) || pkts[pos + 4] || pkts[pos + 5])
-				return -EINVAL;
-			if (check_flat_spans &&
-			    (check_add_overflow(buf_va, (u64)off, &start_va) ||
-			     !ghci_flat_span_valid(gdev, start_va, 12u, true)))
-				return -ERANGE;
-			break;
-		}
-		case GHCI_CMD_DISPATCH_BASE: {
-			u32 k;
-
-			if (len != 7u || flags != 0)
-				return -EINVAL;
-			for (k = 0; k < 3u; k++) {
-				u64 sum = (u64)pkts[pos + 1 + k] +
-					  (u64)pkts[pos + 4 + k];
-				if (sum > 65535u)
-					return -EINVAL;
-			}
-			break;
-		}
-		case GHCI_CMD_DISPATCH:
-			if (len != 4u || flags != 0)
-				return -EINVAL;
-			if (pkts[pos + 1] > 65535u || pkts[pos + 2] > 65535u ||
-			    pkts[pos + 3] > 65535u)
-				return -EINVAL;
-			break;
-		case GHCI_CMD_BARRIER:
-			if (len != 4u || flags != 0)
-				return -EINVAL;
-			if ((pkts[pos + 1] & ~0x5FFu) ||
-			    (pkts[pos + 2] & ~0x5FFu) ||
-			    (pkts[pos + 3] & ~0xFFu))
-				return -EINVAL;
-			if (!ghci_is_v11(gdev) &&
-			    (pkts[pos + 3] & GHCI_BARRIER_FLAG_INVAL_L2))
-				return -EPERM;
-			break;
-		case GHCI_CMD_WRITE_TIMESTAMP: {
-			u64 dst;
-
-			if (len != 4u || flags != 0)
-				return -EINVAL;
-			dst = ((u64)pkts[pos + 2] << 32) | pkts[pos + 1];
-			if ((dst & 7u) || pkts[pos + 3] > 2u)
-				return -EINVAL;
-			if (check_flat_spans &&
-			    !ghci_flat_span_valid(gdev, dst, 8u, true))
-				return -ERANGE;
-			break;
-		}
-		case GHCI_CMD_BEGIN_QUERY:
-		case GHCI_CMD_END_QUERY: {
-			u64 pool_va, slot_va;
-			u32 qword, qidx, stride;
-
-			if (len != 4u || flags != 0)
-				return -EINVAL;
-			pool_va = ((u64)pkts[pos + 2] << 32) | pkts[pos + 1];
-			qword = pkts[pos + 3];
-			if ((pool_va & 7u) || (qword >> 26) != 0)
-				return -EINVAL;
-			qidx = qword & 0xFFFFFFu;
-			stride = (qword & (1u << 25)) ? 16u : 8u;
-			if (check_flat_spans &&
-			    (check_add_overflow(pool_va, (u64)qidx * stride,
-						&slot_va) ||
-			     !ghci_flat_span_valid(gdev, slot_va, stride, true)))
-				return -ERANGE;
-			break;
-		}
-		case GHCI_CMD_BARRIER2: {
-			u64 s_stage, d_stage, s_acc, d_acc;
-
-			if (len != 10u || flags != 0)
-				return -EINVAL;
-			s_stage = ((u64)pkts[pos + 2] << 32) | pkts[pos + 1];
-			d_stage = ((u64)pkts[pos + 4] << 32) | pkts[pos + 3];
-			s_acc = ((u64)pkts[pos + 6] << 32) | pkts[pos + 5];
-			d_acc = ((u64)pkts[pos + 8] << 32) | pkts[pos + 7];
-			if ((s_stage & ~(0xFFFFFFULL & ~(1ULL << 9))) ||
-			    (d_stage & ~(0xFFFFFFULL & ~(1ULL << 9))) ||
-			    (s_acc & ~0x7FFFFULL) ||
-			    (d_acc & ~0x7FFFFULL) ||
-			    (pkts[pos + 9] & ~0x1FFu))
-				return -EINVAL;
-			break;
-		}
-		case GHCI_CMD_WRITE_MEM: {
-			u32 stage = flags & 3u;
-			bool w64 = !!(flags & 4u);
-			bool flush = !!(flags & 8u);
-			u64 dst;
-
-			if (len != 5u || (flags & ~0xFu) || stage > 1u ||
-			    (stage == 0u && flush))
-				return -EINVAL;
-			dst = ((u64)pkts[pos + 2] << 32) | pkts[pos + 1];
-			if (dst & (w64 ? 7u : 3u))
-				return -EINVAL;
-			if (check_flat_spans &&
-			    !ghci_flat_span_valid(gdev, dst,
-						  w64 ? 8u : 4u, true))
-				return -ERANGE;
-			break;
-		}
-		case GHCI_CMD_COPY_BUFFER: {
-			u64 src, dst;
-			u32 sz, cflags;
-
-			if (len != 8u || flags != 0)
-				return -EINVAL;
-			src = ((u64)pkts[pos + 2] << 32) | pkts[pos + 1];
-			dst = ((u64)pkts[pos + 4] << 32) | pkts[pos + 3];
-			sz = pkts[pos + 5];
-			cflags = pkts[pos + 6];
-			if (cflags & ~0xFu)
-				return -EINVAL;
-
-			/* 4-byte alignment required only when FILL_PATTERN == 1 (§7.3). */
-			if (cflags & GHCI_COPY_BUFFER_FLAG_FILL_PATTERN) {
-				if ((dst & 3u) || (sz & 3u))
-					return -EINVAL;
-			} else if (check_flat_spans) {
-				if (!ghci_flat_span_valid(gdev, src, sz, true))
-					return -ERANGE;
-			}
-			if (check_flat_spans &&
-			    !ghci_flat_span_valid(gdev, dst, sz, true))
-				return -ERANGE;
-			break;
-		}
-		case GHCI_CMD_COPY_IMAGE: {
-			u64 src, dst;
-			u32 spitch, dpitch, sy, dy, w, h, ff, bh;
-
-			if (len != 11u || flags != 0)
-				return -EINVAL;
-			ff = pkts[pos + 10];
-			if ((ff >> 14) != 0 || ((ff >> 10) & 3u) == 3u ||
-			    ((ff >> 12) & 3u) == 3u)
-				return -EINVAL;
-			if (((ff >> 12) & 3u) != 0 &&
-			    !(dev_caps & GHCI_DEV_CAP_MSAA))
-				return -EPERM;
-			src = ((u64)pkts[pos + 2] << 32) | pkts[pos + 1];
-			dst = ((u64)pkts[pos + 4] << 32) | pkts[pos + 3];
-			spitch = pkts[pos + 5];
-			dpitch = pkts[pos + 6];
-			sy = pkts[pos + 7] >> 16;
-			dy = pkts[pos + 8] >> 16;
-			w = pkts[pos + 9] & 0xFFFFu;
-			h = pkts[pos + 9] >> 16;
-			bh = ghci_fmt_block_height(ff & 0xFFu);
-			if (check_flat_spans && w && h) {
-				u64 sspan = (u64)DIV_ROUND_UP(sy + h, bh) * spitch;
-				u64 dspan = (u64)DIV_ROUND_UP(dy + h, bh) * dpitch;
-
-				if (!ghci_flat_span_valid(gdev, src,
-							  max_t(u64, sspan, 1u),
-							  true) ||
-				    !ghci_flat_span_valid(gdev, dst,
-							  max_t(u64, dspan, 1u),
-							  true))
-					return -ERANGE;
-			}
-			break;
-		}
-		case GHCI_CMD_BLIT: {
-			u64 src, dst;
-			u32 spitch, dpitch, sy, dy, ff, sbh, dbh;
-
-			if (len != 12u || flags != 0)
-				return -EINVAL;
-			ff = pkts[pos + 11];
-			if (ff >> 19)
-				return -EINVAL;
-			src = ((u64)pkts[pos + 2] << 32) | pkts[pos + 1];
-			dst = ((u64)pkts[pos + 4] << 32) | pkts[pos + 3];
-			spitch = pkts[pos + 5];
-			dpitch = pkts[pos + 6];
-			sy = max(pkts[pos + 7] >> 16, pkts[pos + 8] >> 16);
-			dy = max(pkts[pos + 9] >> 16, pkts[pos + 10] >> 16);
-			sbh = ghci_fmt_block_height(ff & 0xFFu);
-			dbh = ghci_fmt_block_height((ff >> 8) & 0xFFu);
-			if (check_flat_spans) {
-				u64 sspan = (u64)DIV_ROUND_UP(sy, sbh) * spitch;
-				u64 dspan = (u64)DIV_ROUND_UP(dy, dbh) * dpitch;
-
-				if (!ghci_flat_span_valid(gdev, src,
-							  max_t(u64, sspan, 1u),
-							  true) ||
-				    !ghci_flat_span_valid(gdev, dst,
-							  max_t(u64, dspan, 1u),
-							  true))
-					return -ERANGE;
-			}
-			break;
-		}
-		case GHCI_CMD_FILL_BUFFER: {
-			u64 dst;
-			u32 sz;
-
-			if (len != 5u || flags != 0)
-				return -EINVAL;
-			dst = ((u64)pkts[pos + 2] << 32) | pkts[pos + 1];
-			sz = pkts[pos + 3];
-			if ((dst & 3u) || (sz & 3u))
-				return -EINVAL;
-			if (check_flat_spans &&
-			    !ghci_flat_span_valid(gdev, dst, sz, true))
-				return -ERANGE;
-			break;
-		}
-		case GHCI_CMD_RESOLVE_IMAGE: {
-			u64 src, dst;
-			u32 spitch, dpitch, sy, dy, w, h, params, samples;
-
-			if (len != 11u || flags != 0)
-				return -EINVAL;
-			params = pkts[pos + 10];
-			samples = (params >> 10) & 3u;
-			if ((params >> 12) != 0 || samples == 0 || samples == 3u)
-				return -EINVAL;
-			src = ((u64)pkts[pos + 2] << 32) | pkts[pos + 1];
-			dst = ((u64)pkts[pos + 4] << 32) | pkts[pos + 3];
-			spitch = pkts[pos + 5];
-			dpitch = pkts[pos + 6];
-			sy = pkts[pos + 7] >> 16;
-			dy = pkts[pos + 8] >> 16;
-			w = pkts[pos + 9] & 0xFFFFu;
-			h = pkts[pos + 9] >> 16;
-			if (check_flat_spans && w && h) {
-				u64 sspan = (u64)(sy + h) * spitch;
-				u64 dspan = (u64)(dy + h) * dpitch;
-
-				if (!ghci_flat_span_valid(gdev, src,
-							  max_t(u64, sspan, 1u),
-							  true) ||
-				    !ghci_flat_span_valid(gdev, dst,
-							  max_t(u64, dspan, 1u),
-							  true))
-					return -ERANGE;
-			}
-			break;
-		}
-		case GHCI_CMD_COPY_BUFFER_TO_IMAGE:
-		case GHCI_CMD_COPY_IMAGE_TO_BUFFER: {
-			u64 va1, va2;
-			u32 p1, p2, iy, w, h, ff, bh;
-
-			if (len != 10u || (flags & ~3u) != 0 || (flags & 3u) == 3u)
-				return -EINVAL;
-			ff = pkts[pos + 9];
-			if (ff >> 9)
-				return -EINVAL;
-			va1 = ((u64)pkts[pos + 2] << 32) | pkts[pos + 1];
-			va2 = ((u64)pkts[pos + 4] << 32) | pkts[pos + 3];
-			p1 = pkts[pos + 5];
-			p2 = pkts[pos + 6];
-			iy = pkts[pos + 7] >> 16;
-			w = pkts[pos + 8] & 0xFFFFu;
-			h = pkts[pos + 8] >> 16;
-			bh = ghci_fmt_block_height(ff & 0xFFu);
-			if (check_flat_spans && w && h) {
-				u64 span1, span2;
-
-				if (op == GHCI_CMD_COPY_BUFFER_TO_IMAGE) {
-					span1 = (u64)DIV_ROUND_UP(h, bh) * p1;
-					span2 = (u64)DIV_ROUND_UP(iy + h, bh) * p2;
-				} else {
-					span1 = (u64)DIV_ROUND_UP(iy + h, bh) * p1;
-					span2 = (u64)DIV_ROUND_UP(h, bh) * p2;
-				}
-				if (!ghci_flat_span_valid(gdev, va1,
-							  max_t(u64, span1, 1u),
-							  true) ||
-				    !ghci_flat_span_valid(gdev, va2,
-							  max_t(u64, span2, 1u),
-							  true))
-					return -ERANGE;
-			}
-			break;
-		}
-		default:
-			return -EPERM;
-		}
-
-		pos += len;
-	}
-
-	return 0;
+	return ghci_validate_packets_ctx(&ctx, pkts, dwords, check_flat_spans);
 }
 
 static int ghci_prepare_submit_chunks(struct ghci_device *gdev,
@@ -1391,6 +675,9 @@ static int ghci_prepare_submit_chunks(struct ghci_device *gdev,
 				      u32 count, struct ghci_job *job)
 {
 	struct ghci_submit_chunk *chunks;
+	bool use_sec = ghci_use_secondary_ring(gdev);
+	u32 max_inline_dw = ghci_max_inline_job_dwords(gdev);
+	u64 total_inline_dw = 0;
 	u32 i;
 	int ret;
 
@@ -1406,13 +693,14 @@ static int ghci_prepare_submit_chunks(struct ghci_device *gdev,
 
 	for (i = 0; i < count; i++) {
 		if (in[i].flags || !in[i].dwords ||
-		    in[i].dwords > GHCI_MAX_CHUNK_DWORDS)
+		    in[i].dwords > (use_sec ? GHCI_MAX_CHUNK_DWORDS :
+					      max_inline_dw))
 			return -EINVAL;
 
 		chunks[i].addr = in[i].addr;
 		chunks[i].dwords = in[i].dwords;
 
-		if (ghci_use_secondary_ring(gdev)) {
+		if (use_sec) {
 			u64 end;
 			u64 byte_len = (u64)in[i].dwords * sizeof(u32);
 
@@ -1422,14 +710,31 @@ static int ghci_prepare_submit_chunks(struct ghci_device *gdev,
 			    end > gdev->va_end)
 				return -EINVAL;
 		} else {
-			u32 *kbuf = kvmalloc_array(in[i].dwords, sizeof(u32),
-						   GFP_KERNEL);
+			size_t bytes = (size_t)in[i].dwords * sizeof(u32);
+			s64 queued;
+			u32 *kbuf;
 
+			/* L-28: cap total inline dwords per job to ring budget. */
+			total_inline_dw += in[i].dwords;
+			if (total_inline_dw > max_inline_dw)
+				return -EINVAL;
+
+			/* L-28: cap total queued inline kernel bytes per VM. */
+			queued = atomic64_add_return(bytes,
+						     &job->vm->inline_queued_bytes);
+			if (queued > GHCI_MAX_VM_INLINE_BYTES) {
+				atomic64_sub(bytes, &job->vm->inline_queued_bytes);
+				return -ENOMEM;
+			}
+			job->inline_bytes += bytes;
+
+			kbuf = kvmalloc_array(in[i].dwords, sizeof(u32),
+					      GFP_KERNEL_ACCOUNT);
 			if (!kbuf)
 				return -ENOMEM;
 
 			if (copy_from_user(kbuf, u64_to_user_ptr(in[i].addr),
-					   (size_t)in[i].dwords * sizeof(u32))) {
+					   bytes)) {
 				kvfree(kbuf);
 				return -EFAULT;
 			}

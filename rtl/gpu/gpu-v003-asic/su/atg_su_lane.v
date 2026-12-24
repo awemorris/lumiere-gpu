@@ -1326,12 +1326,16 @@ module atg_su_lane_fp_sub (
 			wire [1:0] d_10 = (gsb2 < 7)  ? r_d1_a[1:0] :
 			                  (gsb2 < 14) ? r_d1_b[1:0] :
 			                  (gsb2 < 21) ? r_d1_c[1:0] : r_d1_d[1:0];
-			assign shr_16[gsb2] = d_bit4 ? ((gsb2 + 16 < 27) ? shi[gsb2 + 16] : 1'b0) : shi[gsb2];
-			assign shr_8[gsb2]  = d_bit3 ? ((gsb2 + 8  < 27) ? shr_16[gsb2 + 8]  : 1'b0) : shr_16[gsb2];
-			assign shr_4[gsb2]  = d_bit2 ? ((gsb2 + 4  < 27) ? shr_8[gsb2 + 4]   : 1'b0) : shr_8[gsb2];
-			wire sh_p1 = (gsb2 + 1 < 27) ? shr_4[gsb2 + 1] : 1'b0;
-			wire sh_p2 = (gsb2 + 2 < 27) ? shr_4[gsb2 + 2] : 1'b0;
-			wire sh_p3 = (gsb2 + 3 < 27) ? shr_4[gsb2 + 3] : 1'b0;
+			if (gsb2 + 16 < 27) begin : g_s16_in  assign shr_16[gsb2] = d_bit4 ? shi[gsb2 + 16] : shi[gsb2]; end
+			else                begin : g_s16_z   assign shr_16[gsb2] = d_bit4 ? 1'b0 : shi[gsb2]; end
+			if (gsb2 + 8  < 27) begin : g_s8_in   assign shr_8[gsb2]  = d_bit3 ? shr_16[gsb2 + 8] : shr_16[gsb2]; end
+			else                begin : g_s8_z    assign shr_8[gsb2]  = d_bit3 ? 1'b0 : shr_16[gsb2]; end
+			if (gsb2 + 4  < 27) begin : g_s4_in   assign shr_4[gsb2]  = d_bit2 ? shr_8[gsb2 + 4] : shr_8[gsb2]; end
+			else                begin : g_s4_z    assign shr_4[gsb2]  = d_bit2 ? 1'b0 : shr_8[gsb2]; end
+			wire sh_p1, sh_p2, sh_p3;
+			if (gsb2 + 1 < 27) begin : g_sp1_in assign sh_p1 = shr_4[gsb2 + 1]; end else begin : g_sp1_z assign sh_p1 = 1'b0; end
+			if (gsb2 + 2 < 27) begin : g_sp2_in assign sh_p2 = shr_4[gsb2 + 2]; end else begin : g_sp2_z assign sh_p2 = 1'b0; end
+			if (gsb2 + 3 < 27) begin : g_sp3_in assign sh_p3 = shr_4[gsb2 + 3]; end else begin : g_sp3_z assign sh_p3 = 1'b0; end
 			assign sh_raw[gsb2] = (d_10 == 2'd0) ? shr_4[gsb2] :
 			                      (d_10 == 2'd1) ? sh_p1 :
 			                      (d_10 == 2'd2) ? sh_p2 : sh_p3;
@@ -1532,12 +1536,16 @@ module atg_su_lane_fp_sub (
 			wire [1:0] lz_10 = (gnl4 < 7)  ? ({2{r_sub3_a}} & r_lz3_a[1:0]) :
 			                   (gnl4 < 14) ? ({2{r_sub3_b}} & r_lz3_b[1:0]) :
 			                   (gnl4 < 21) ? ({2{r_sub3_c}} & r_lz3_c[1:0]) : ({2{r_sub3_d}} & r_lz3_d[1:0]);
-			assign nl_16[gnl4] = lz_b4 ? ((gnl4 >= 16) ? r_sum3[gnl4 - 16] : 1'b0) : r_sum3[gnl4];
-			assign nl_8[gnl4]  = lz_b3 ? ((gnl4 >= 8)  ? nl_16[gnl4 - 8]   : 1'b0) : nl_16[gnl4];
-			assign nl_4[gnl4]  = lz_b2 ? ((gnl4 >= 4)  ? nl_8[gnl4 - 4]    : 1'b0) : nl_8[gnl4];
-			wire nl_m1 = (gnl4 >= 1) ? nl_4[gnl4 - 1] : 1'b0;
-			wire nl_m2 = (gnl4 >= 2) ? nl_4[gnl4 - 2] : 1'b0;
-			wire nl_m3 = (gnl4 >= 3) ? nl_4[gnl4 - 3] : 1'b0;
+			if (gnl4 >= 16) begin : g_n16_in assign nl_16[gnl4] = lz_b4 ? r_sum3[gnl4 - 16] : r_sum3[gnl4]; end
+			else            begin : g_n16_z  assign nl_16[gnl4] = lz_b4 ? 1'b0 : r_sum3[gnl4]; end
+			if (gnl4 >= 8)  begin : g_n8_in  assign nl_8[gnl4]  = lz_b3 ? nl_16[gnl4 - 8] : nl_16[gnl4]; end
+			else            begin : g_n8_z   assign nl_8[gnl4]  = lz_b3 ? 1'b0 : nl_16[gnl4]; end
+			if (gnl4 >= 4)  begin : g_n4_in  assign nl_4[gnl4]  = lz_b2 ? nl_8[gnl4 - 4] : nl_8[gnl4]; end
+			else            begin : g_n4_z   assign nl_4[gnl4]  = lz_b2 ? 1'b0 : nl_8[gnl4]; end
+			wire nl_m1, nl_m2, nl_m3;
+			if (gnl4 >= 1) begin : g_nm1_in assign nl_m1 = nl_4[gnl4 - 1]; end else begin : g_nm1_z assign nl_m1 = 1'b0; end
+			if (gnl4 >= 2) begin : g_nm2_in assign nl_m2 = nl_4[gnl4 - 2]; end else begin : g_nm2_z assign nl_m2 = 1'b0; end
+			if (gnl4 >= 3) begin : g_nm3_in assign nl_m3 = nl_4[gnl4 - 3]; end else begin : g_nm3_z assign nl_m3 = 1'b0; end
 			assign nl_est4[gnl4] = (lz_10 == 2'd0) ? nl_4[gnl4] :
 			                       (lz_10 == 2'd1) ? nl_m1 :
 			                       (lz_10 == 2'd2) ? nl_m2 : nl_m3;

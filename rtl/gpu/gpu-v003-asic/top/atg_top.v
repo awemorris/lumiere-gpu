@@ -693,8 +693,8 @@ module atg_top #(
 	localparam MC_LA_W = MC_ADDR_W - LINE_SHIFT;
 	localparam LA_W = MC_LA_W;
 	localparam LINE_BITS = LINE_BYTES * 8;
-	localparam [63:0] P_LOCAL_BASE_64 = {32'd0, LOCAL_BASE};
-	localparam [63:0] P_LOCAL_BYTES_64 = {32'd0, LOCAL_BYTES};
+	localparam [63:0] P_LOCAL_BASE_64 = {32'd0, LOCAL_BASE & 32'hFFFFFFFF};
+	localparam [63:0] P_LOCAL_BYTES_64 = {32'd0, LOCAL_BYTES & 32'hFFFFFFFF};
 	wire unused_addr_params = &{1'b0, VA_BITS[15:0], PA_BITS[15:0]};
 
 	/* The register bus. */

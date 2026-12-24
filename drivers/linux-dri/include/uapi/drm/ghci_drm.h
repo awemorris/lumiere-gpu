@@ -9,18 +9,23 @@
  * GPUs (spec/ghci-v001.md, spec/ghci-v003.md).  The kernel module and the
  * Mesa driver both include this file; Mesa keeps a copy in include/drm-uapi/.
  *
- * Two address models share one interface:
+ * Two address models and two submission paths share one interface:
  *
  *  - Flat (BOOT_CAPS.CAP_MMU == 0): the GPU uses physical / bus addresses
  *    (IOVA for host memory, or MEM_VRAM_BASE + offset for local VRAM when
  *    MEM_VRAM_SIZE != 0).  The kernel chooses the address of each buffer
  *    object and returns it from DRM_IOCTL_GHCI_BO_CREATE; user space never
- *    chooses one.  Command chunks are copied by the kernel from user memory.
+ *    chooses one.  Command chunks are user-space pointers copied and
+ *    validated inline by the kernel (DRM_GHCI_DEV_INFO_INLINE_SUBMIT is set).
  *
- *  - MMU (CAP_MMU == 1): every VM is a GHCI session with its
- *    own GPU virtual address space.  User space chooses virtual addresses
- *    and maps buffer objects with DRM_IOCTL_GHCI_VM_BIND; command chunks
- *    are GPU virtual addresses that the CP runs with CMD_EXECUTE_COMMANDS.
+ *  - MMU (CAP_MMU == 1): every VM is a GHCI session with its own GPU virtual
+ *    address space.  User space chooses virtual addresses and maps buffer
+ *    objects with DRM_IOCTL_GHCI_VM_BIND.  When DEVICE_CAPS.CAP_SECONDARY_RING
+ *    is 1 (DRM_GHCI_DEV_INFO_INLINE_SUBMIT clear), command chunks are 64-byte
+ *    aligned GPU virtual addresses executed via CMD_EXECUTE_COMMANDS.  When
+ *    CAP_SECONDARY_RING is 0 (DRM_GHCI_DEV_INFO_INLINE_SUBMIT set), command
+ *    chunks are user-space pointers copied, validated, and emitted inline onto
+ *    the primary ring under the VM's hardware session.
  *
  * The rules of the structures follow the usual DRM practice: every field
  * is naturally aligned, padding is explicit and must be zero, reserved
@@ -115,6 +120,7 @@ enum drm_ghci_protection {
 /* drm_ghci_dev_info.flags */
 #define DRM_GHCI_DEV_INFO_IRQ		(1u << 0) /* interrupts, not polling */
 #define DRM_GHCI_DEV_INFO_DISPLAY	(1u << 1) /* a DISP2 controller is driven */
+#define DRM_GHCI_DEV_INFO_INLINE_SUBMIT	(1u << 2) /* submit chunks are user pointers copied inline */
 
 /**
  * struct drm_ghci_dev_info - DRM_GHCI_DEV_QUERY_INFO

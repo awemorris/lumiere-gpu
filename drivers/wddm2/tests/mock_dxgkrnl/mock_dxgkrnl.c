@@ -71,12 +71,19 @@ mock_alloc_dma(
 	uint64_t max_pa,
 	GHCI_DMA_BUF *out)
 {
+	MockDxgkrnl *m;
 	void *p;
 	int rc;
 
 	p = NULL;
-	(void)a;
-	(void)max_pa;
+	m = (MockDxgkrnl *)((uint8_t *)a - offsetof(MockDxgkrnl, adapter));
+
+	/* W-25: verify every host DMA allocation passes a valid effective_host_limit. */
+	if (a != NULL && a->effective_host_limit != 0 &&
+	    (max_pa == 0 || max_pa > a->effective_host_limit)) {
+		m->alloc_max_pa_violations++;
+		return -1;
+	}
 
 	/* Ensures alignment meets posix_memalign's sizeof(void *) minimum. */
 	if (align < sizeof(void *))
@@ -90,6 +97,8 @@ mock_alloc_dma(
 	out->cpu_va = p;
 	out->dma_pa = (uint64_t)(uintptr_t)p;
 	out->size_bytes = bytes;
+	out->is_vram = 0u;
+	m->alloc_count++;
 
 	/* Succeeded: host-backed DMA buffer allocated. */
 	return 0;

@@ -44,7 +44,7 @@
 #define GHCI_DRIVER_DESC	"GHCI 1.0/1.1 GPU"
 #define GHCI_DRIVER_DATE	"20261225"
 #define GHCI_DRIVER_MAJOR	1
-#define GHCI_DRIVER_MINOR	1
+#define GHCI_DRIVER_MINOR	2
 
 /* The register window GHCI 1.0 uses: page 0 and the capability list. */
 #define GHCI_WINDOW_BYTES	0x400u
@@ -70,6 +70,8 @@
 /* The command chunks of one job, and the dwords of one chunk. */
 #define GHCI_MAX_CHUNKS		64u
 #define GHCI_MAX_CHUNK_DWORDS	(1u << 20)
+/* L-28: per-VM cap on queued kernel-copied inline command bytes (4 MiB). */
+#define GHCI_MAX_VM_INLINE_BYTES	(4u << 20)
 
 struct ghci_vm;
 
@@ -207,6 +209,7 @@ struct ghci_device {
 	u64 disp_comp_seq;
 	struct mutex disp_lock;
 
+	bool hw_configured;
 	bool running;
 };
 
@@ -236,6 +239,7 @@ struct ghci_vm {
 	struct mutex lock;	/* protects vma_root */
 	struct rb_root vma_root;
 	struct drm_sched_entity entity;
+	atomic64_t inline_queued_bytes;	/* L-28: queued kernel inline copy cap */
 	u64 init_pt_pa;
 	u32 init_pt_bytes;
 };
@@ -303,6 +307,7 @@ struct ghci_job {
 	/* Submit payload. */
 	struct ghci_submit_chunk *chunks;
 	u32 num_chunks;
+	size_t inline_bytes;
 
 	/* VM bind payload. */
 	struct ghci_vm_bind_op_exec *bind_ops;
@@ -370,6 +375,21 @@ static inline bool ghci_has_secondary_ring(const struct ghci_device *gdev)
 static inline bool ghci_use_secondary_ring(const struct ghci_device *gdev)
 {
 	return ghci_has_walker(gdev) && ghci_has_secondary_ring(gdev);
+}
+
+/*
+ * L-28 / L-02: maximum total dwords per inline SUBMIT job so every inline job
+ * fits atomically in the primary ring (reserving room for wrap padding + fence)
+ * and cannot pin arbitrary kernel memory.
+ */
+static inline u32 ghci_max_inline_job_dwords(const struct ghci_device *gdev)
+{
+	u32 ring_dw = gdev->ring_dwords ? gdev->ring_dwords :
+		      (gdev->ring_bytes / 4u);
+
+	if (ring_dw <= 512u)
+		return ring_dw > 64u ? ring_dw - 64u : 64u;
+	return min_t(u32, ring_dw - 512u, 65536u);
 }
 
 /*

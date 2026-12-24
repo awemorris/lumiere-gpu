@@ -39,7 +39,8 @@ extern "C" {
 #define MOCK_HW_MAX_TRACKED_SESSIONS	128u
 #define MOCK_HW_MAX_MODES		4u
 #define MOCK_HW_MAX_S0_MAPS		16u
-#define MOCK_HW_MAX_DSQ_QUEUE		16u
+#define MOCK_HW_MAX_DSQ_QUEUE		32u
+#define MOCK_HW_MAX_OWNED_PT		512u
 
 /*
  * Capability and fault-injection knobs for the software GHCI hardware mock.
@@ -75,7 +76,7 @@ typedef struct MockGhciHwConfig {
 	uint8_t l2_kb;
 	uint8_t num_su;
 
-	/* Spec-driven test & fault-injection knobs (W-01..W-07, W-12, W-23). */
+	/* Spec-driven test & fault-injection knobs (W-01..W-07, W-12, W-23, W-49). */
 	uint8_t cap_boot_cpfw;
 	uint8_t cpfw_no_image;
 	uint8_t cpfw_hang;
@@ -84,6 +85,15 @@ typedef struct MockGhciHwConfig {
 	uint8_t stall_ring;
 	uint8_t stall_reset;
 	uint32_t async_dsq_delay;
+
+	/* W-49: PT tracking, unmap NEED_BUF, DSQ stall/reject/cancel knobs. */
+	uint8_t always_need_pt_mem;
+	uint32_t need_pt_mem_bytes;
+	uint8_t need_pt_mem_per_2mib;
+	uint8_t force_unmap_need_buf_once;
+	uint8_t stall_dsq;
+	uint32_t reject_mode_pclk_khz;
+	uint8_t cancel_next_flip;
 } MockGhciHwConfig;
 
 typedef struct MockS0Mapping {
@@ -94,6 +104,15 @@ typedef struct MockS0Mapping {
 	uint32_t flags;
 } MockS0Mapping;
 
+typedef struct MockOwnedPt {
+	uint8_t valid;
+	uint16_t owner_sid;
+	uint64_t pa;
+	uint32_t bytes;
+	uint64_t map_va;
+	uint64_t map_size;
+} MockOwnedPt;
+
 typedef struct MockDsqEntry {
 	uint8_t valid;
 	uint32_t ticks_left;
@@ -102,7 +121,7 @@ typedef struct MockDsqEntry {
 } MockDsqEntry;
 
 /*
- * Software-simulated GHCI 1.0 device registers, session table, and counters.
+ * Software-simulated GHCI 1.0/1.1 device registers, session table, and counters.
  */
 typedef struct MockGhciHw {
 	MockGhciHwConfig cfg;
@@ -115,24 +134,37 @@ typedef struct MockGhciHw {
 	uint16_t bound_session;
 	uint32_t cpfw_start_count;
 
-	/* Session 0 VA mapping table tracked by simulated MMU (W-07). */
+	/* Session 0 VA mapping table tracked by simulated MMU (W-07, W-43). */
 	MockS0Mapping s0_maps[MOCK_HW_MAX_S0_MAPS];
 
-	/* Deferred asynchronous DSQ queue (W-12). */
-	MockDsqEntry dsq_queue[MOCK_HW_MAX_DSQ_QUEUE];
-	uint32_t dsq_deferred_completed;
+	/* Hardware-owned page-table pages tracked for reuse/leak checks (W-38..W-41, W-49). */
+	MockOwnedPt owned_pt[MOCK_HW_MAX_OWNED_PT];
+	uint32_t owned_pt_count;
+	uint32_t pt_double_alloc_seen;
+	uint8_t unmap_need_buf_injected;
 
-	/* Open sessions tracked by simulated CP. */
+	/* Deferred asynchronous DSQ FIFO queue (W-12, W-45, W-49). */
+	MockDsqEntry dsq_queue[MOCK_HW_MAX_DSQ_QUEUE];
+	uint32_t dsq_head;
+	uint32_t dsq_tail;
+	uint32_t dsq_count;
+	uint32_t dsq_deferred_completed;
+	uint32_t dsq_cancelled_on_reset;
+
+	/* Open sessions tracked by simulated CP (faulted sessions stay open until CLOSE). */
 	uint16_t open_sessions[MOCK_HW_MAX_TRACKED_SESSIONS];
+	uint8_t session_faulted[MOCK_HW_MAX_TRACKED_SESSIONS];
 	uint32_t open_count;
 	uint32_t max_concurrent_sessions_seen;
 	uint32_t prot_grants_used;
 	uint8_t need_pt_mem_injected;
 
 	/* Fault and display state. */
+	uint8_t fault_log_enabled;
 	uint64_t fault_log_ring_pa;
 	uint32_t fault_log_cap;
 	uint64_t fault_log_comp_pa;
+	uint64_t fault_log_setup_next_seq;
 	uint64_t fault_log_seq;
 
 	uint64_t disp_event_ring_pa;
@@ -149,6 +181,8 @@ typedef struct MockGhciHw {
 	uint8_t disp_dc_event_mask[GHCI_DISP_MAX_DISPLAYS];
 	uint32_t disp_dc_event_seq[GHCI_DISP_MAX_DISPLAYS];
 	uint8_t disp_dc_enabled[GHCI_DISP_MAX_DISPLAYS];
+	uint8_t disp_dc_mode_set[GHCI_DISP_MAX_DISPLAYS];
+	GhciDisplayModeDesc disp_dc_active_mode[GHCI_DISP_MAX_DISPLAYS];
 	uint64_t disp_dc_fb_pa[GHCI_DISP_MAX_DISPLAYS];
 
 	uint8_t edid[128];
@@ -163,6 +197,7 @@ typedef struct MockGhciHw {
 	uint64_t cnt_bind_session;
 	uint64_t cnt_exec;
 	uint64_t cnt_fence;
+	uint64_t cnt_wait_fence;
 	uint64_t cnt_write_mem;
 	uint64_t cnt_copy_buffer;
 	uint64_t cnt_barrier;
@@ -176,6 +211,7 @@ typedef struct MockGhciHw {
 	uint32_t last_session_open_flags;
 	uint32_t last_vm_map_flags;
 	uint32_t illegal_session_packet_seen;
+	uint32_t framing_fault_seen;
 } MockGhciHw;
 
 /*
@@ -187,6 +223,8 @@ typedef struct MockDxgkrnl {
 	uint64_t completed_fences[4];
 	uint32_t dma_completed_events;
 	uint32_t vsync_events;
+	uint32_t alloc_max_pa_violations;
+	uint32_t alloc_count;
 } MockDxgkrnl;
 
 /* Global active mock HW pointer for MMIO hooks. */

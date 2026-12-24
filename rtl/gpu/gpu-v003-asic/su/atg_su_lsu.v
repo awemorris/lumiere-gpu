@@ -165,6 +165,7 @@ module atg_su_lsu #(
 	wire sa_lsu_st3 = sa_lsu_l1[1] && en_post_lsu_sa1[0];
 	wire [3:0] sa_lsu_ll_grp0 = {4{sa_lsu_l1[2]}} & en_post_lsu_sa1[4:1];
 	wire [3:0] sa_lsu_ll_grp1 = {4{sa_lsu_l1[3]}} & en_post_lsu_sa1[8:5];
+	wire unused_sa_lsu_ll_legacy = &{1'b0, sa_lsu_ll_grp0, sa_lsu_ll_grp1};
 	genvar gr_l0, gr_l1;
 	generate
 		for (gr_l0 = 0; gr_l0 < 16; gr_l0 = gr_l0 + 1) begin : g_rst_s1
@@ -412,7 +413,13 @@ module atg_su_lsu #(
 	localparam integer LL_Q3 = LA_W - (LL_Q0 + LL_Q1 + LL_Q2);
 	localparam integer N_LL = LA_W;
 	wire [LA_W-1:0] lline;
-	wire [7:0] sa_lsu_ll_grp = {sa_lsu_ll_grp1, sa_lsu_ll_grp0};
+	wire [N_LL_GRP-1:0] sa_lsu_ll_grp;
+	genvar glg_sa;
+	generate
+		for (glg_sa = 0; glg_sa < N_LL_GRP; glg_sa = glg_sa + 1) begin : g_ll_sa_grp
+			assign sa_lsu_ll_grp[glg_sa] = sa_lsu_l1[(glg_sa < 6) ? 2 : 3] && en_post_lsu_sa1[1 + (glg_sa % 8)];
+		end
+	endgenerate
 	wire [N_LL-1:0] unused_ll_nz_vec;
 	genvar gll;
 	generate

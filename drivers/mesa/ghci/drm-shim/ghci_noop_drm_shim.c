@@ -600,7 +600,9 @@ ghci_shim_dev_query(int fd, unsigned long request, void *arg)
    switch (q->type) {
    case DRM_GHCI_DEV_QUERY_INFO: {
       const struct drm_ghci_dev_info info = {
-         .ghci_version = ghci_shim_v11 ? ((1u << 16) | 1u) : GHCI_VERSION_VALUE,
+         .ghci_version = ghci_shim_v11
+                            ? ((GHCI_VERSION_MAJOR << 16) | GHCI_VERSION_MINOR_1_1)
+                            : ((GHCI_VERSION_MAJOR << 16) | GHCI_VERSION_MINOR_1_0),
          .boot_caps = GHCI_BOOT_CAP_CP |
                       (ghci_shim_mmu ? GHCI_BOOT_CAP_MMU : 0) |
                       (ghci_shim_vram ? (1u << 3) : 0),
@@ -612,6 +614,9 @@ ghci_shim_dev_query(int fd, unsigned long request, void *arg)
                                      : DRM_GHCI_PROTECTION_IOMMU,
          .pci_vendor = 0x10ee,
          .pci_device = 0x7024,
+         .flags = (!ghci_shim_mmu || !ghci_shim_secondary_ring)
+                     ? DRM_GHCI_DEV_INFO_INLINE_SUBMIT
+                     : 0u,
          .caps_bytes = ghci_shim_caps_dwords * 4u,
          .gclk_hz = ghci_shim_caps[GHCI_CAPS_WORD_GCLK_HZ],
          .max_chunks = 64,

@@ -450,6 +450,10 @@ static int ghci_hw_start_cpfw(struct ghci_device *gdev)
 
 	deadline = jiffies + msecs_to_jiffies(GHCI_CPFW_START_TIMEOUT_MS);
 	for (;;) {
+		/* L-30: test deadline before reading status so a descheduled
+		 * thread always performs a final read after the deadline. */
+		bool expired = time_after(jiffies, deadline);
+
 		st = ghci_read(gdev, GHCI_REG_CPFW_STATUS);
 		if (st & GHCI_CPFW_STATUS_FAULT) {
 			drm_err(&gdev->drm,
@@ -460,7 +464,7 @@ static int ghci_hw_start_cpfw(struct ghci_device *gdev)
 		if (!(st & GHCI_CPFW_STATUS_STOPPED) &&
 		    (st & GHCI_CPFW_STATUS_STATE_MASK) != 0)
 			return 0;
-		if (time_after(jiffies, deadline)) {
+		if (expired) {
 			drm_err(&gdev->drm,
 				"CP firmware did not start within %u ms (CPFW_STATUS %08x)\n",
 				GHCI_CPFW_START_TIMEOUT_MS, st);
@@ -505,13 +509,21 @@ static int ghci_cp_run(struct ghci_device *gdev)
 	/* The GPU makes no memory access before Bus Master Enable
 	 * (ghci.md 15.2); enable bus mastering before starting CPFW so
 	 * firmware boot initialization can access DMA memory if required. */
+	WRITE_ONCE(gdev->hw_configured, true);
 	pci_set_master(gdev->pdev);
 	wmb();
 
 	ret = ghci_hw_start_cpfw(gdev);
 	if (ret) {
+		/* L-29: reset the device so CPFW_CTRL.RUN and PROT_TABLE_LO.ENABLE
+		 * do not remain active pointing at soon-to-be-freed memory. */
+		ghci_write(gdev, GHCI_REG_IRQ_ENABLE, 0);
 		pci_clear_master(gdev->pdev);
 		WRITE_ONCE(gdev->running, false);
+		if (!ghci_reset(gdev)) {
+			ghci_write(gdev, GHCI_REG_CTRL, 0);
+			WRITE_ONCE(gdev->hw_configured, false);
+		}
 		return ret;
 	}
 
@@ -542,15 +554,19 @@ void ghci_hw_log_fault(struct ghci_device *gdev, const char *what)
 static bool ghci_cp_stop(struct ghci_device *gdev)
 {
 	bool stopped = true;
+	bool was_running = READ_ONCE(gdev->running);
 
-	if (!READ_ONCE(gdev->running))
+	if (!was_running && !READ_ONCE(gdev->hw_configured))
 		return true;
 
 	ghci_write(gdev, GHCI_REG_IRQ_ENABLE, 0);
-	ghci_write(gdev, GHCI_REG_CTRL, GHCI_CTRL_HALT);
-	if (ghci_wait_reg(gdev, GHCI_REG_STATUS, GHCI_STATUS_HALTED,
-			  GHCI_STATUS_HALTED, gdev->halt_wait_ms))
-		drm_warn(&gdev->drm, "the CP did not halt; resetting it\n");
+	if (was_running &&
+	    !(ghci_read(gdev, GHCI_REG_STATUS) & GHCI_STATUS_FAULTED)) {
+		ghci_write(gdev, GHCI_REG_CTRL, GHCI_CTRL_HALT);
+		if (ghci_wait_reg(gdev, GHCI_REG_STATUS, GHCI_STATUS_HALTED,
+				  GHCI_STATUS_HALTED, gdev->halt_wait_ms))
+			drm_warn(&gdev->drm, "the CP did not halt; resetting it\n");
+	}
 
 	if (ghci_reset(gdev))
 		stopped = false;
@@ -558,6 +574,8 @@ static bool ghci_cp_stop(struct ghci_device *gdev)
 	ghci_write(gdev, GHCI_REG_CTRL, 0);
 	pci_clear_master(gdev->pdev);
 	WRITE_ONCE(gdev->running, false);
+	if (stopped)
+		WRITE_ONCE(gdev->hw_configured, false);
 
 	return stopped;
 }
@@ -569,6 +587,7 @@ static void ghci_hw_setup_prot(struct ghci_device *gdev)
 
 	memset(gdev->prot_table, 0, gdev->prot_table_bytes);
 	wmb();
+	WRITE_ONCE(gdev->hw_configured, true);
 	ghci_write(gdev, GHCI_REG_PROT_TABLE_HI,
 		   upper_32_bits(gdev->prot_table_dma));
 	ghci_write(gdev, GHCI_REG_PROT_TABLE_LO,

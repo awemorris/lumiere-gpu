@@ -20,6 +20,8 @@
 #define GHCI_KMD_MAX_CAPS_DWORDS	GHCI_CAPS_V11_MAX_DWORDS
 #define GHCI_KMD_RING_BYTES		(256u * 1024u)
 #define GHCI_KMD_RING_DWORDS		(GHCI_KMD_RING_BYTES / 4u)
+/* Max dwords accepted per inline/flat submission (fits in ring with wrap NOPs, W-37). */
+#define GHCI_KMD_MAX_INLINE_DWORDS	(GHCI_KMD_RING_DWORDS / 2u)
 #define GHCI_KMD_FAULT_LOG_CAP		128u
 #define GHCI_KMD_DISP_EVENT_CAP		128u
 #define GHCI_KMD_MAX_INFLIGHT_SEQ	256u
@@ -28,6 +30,7 @@ struct GHCI_ADAPTER;
 struct GHCI_PROCESS_VM;
 struct GHCI_SESSION_MGR;
 struct GHCI_DISP_STATE;
+struct GHCI_PT_ALLOC;
 
 /*
  * Contiguous DMA buffer descriptor pairing CPU virtual and bus physical addresses.
@@ -44,8 +47,18 @@ typedef struct GHCI_DMA_BUF {
  */
 typedef struct GHCI_S0_PT_NODE {
 	GHCI_DMA_BUF buf;
+	uint32_t freed_bytes;
 	struct GHCI_S0_PT_NODE *next;
 } GHCI_S0_PT_NODE;
+
+/*
+ * Zombie DMA allocation retained until CTRL.RESET after a wait timeout
+ * (W-40, W-43, W-45 unified timeout policy).
+ */
+typedef struct GHCI_ZOMBIE_DMA_NODE {
+	GHCI_DMA_BUF buf;
+	struct GHCI_ZOMBIE_DMA_NODE *next;
+} GHCI_ZOMBIE_DMA_NODE;
 
 /*
  * In-flight ring fence record mapping a hardware sequence to a WDDM2 fence ID.
@@ -148,14 +161,36 @@ typedef struct GHCI_ADAPTER {
 	uint64_t vram_pt_pool_size;
 	uint32_t vram_pt_pool_pages;
 	uint8_t *vram_pt_bitmap;
+	GHCI_SPINLOCK pt_pool_lock;	/* Leaf lock for vram_pt_bitmap (W-39) */
+
+	/* PASSIVE_LEVEL serialization & IRQ-signaled wait events (W-16, W-17, W-42, W-48). */
+	GHCI_MUTEX paging_mutex;	/* Serializes VidMm paging transfers */
+	GHCI_MUTEX vm_op_mutex;		/* Serializes vm_comp_buf and session HW ops */
+	GHCI_EVENT fence_event;		/* Signaled on GHCI_IRQ_FENCE / fault */
+	GHCI_EVENT disp_event;		/* Signaled on GHCI_IRQ_DISPLAY / fault */
 
 	/* Subsystems. */
 	struct GHCI_SESSION_MGR *session_mgr;
 	struct GHCI_DISP_STATE *disp;
 
-	/* Fence tracking. */
+	/* Bounded FIFO fence tracking protected by inflight_lock (W-26). */
 	GHCI_INFLIGHT_FENCE inflight[GHCI_KMD_MAX_INFLIGHT_SEQ];
 	uint32_t inflight_head;
+	uint32_t inflight_tail;
+	uint32_t inflight_count;
+	GHCI_SPINLOCK inflight_lock;
+
+	/* Fault log ring sequence cursor (W-05). */
+	uint64_t fault_log_setup_next_seq;
+	uint64_t fault_log_next_seq;
+
+	/* Unified hang/reset policy & zombie resources (W-40, W-43, W-45). */
+	uint8_t hw_running;		/* 1 once CTRL.RUN or CPFW_CTRL.RUN was set */
+	uint8_t device_faulted;		/* 1 if STATUS.FAULTED latched */
+	uint8_t reset_required;		/* 1 after timeout/hang; blocks reuse until reset */
+	uint64_t s0_src_mapped_size;	/* Non-zero if Session 0 src window still mapped */
+	uint64_t s0_dst_mapped_size;	/* Non-zero if Session 0 dst window still mapped */
+	GHCI_ZOMBIE_DMA_NODE *zombie_dma_list;
 
 	/* Diagnostics and TDR. */
 	uint32_t tdr_reset_count;
@@ -188,6 +223,10 @@ typedef struct GHCI_CONTEXT {
 	uint32_t engine_type;
 	uint32_t priority;
 	uint8_t invalidated;		/* Set on per-session fault */
+	/* Software-tracked monitored fence wait (never stalls shared ring, W-09). */
+	uint8_t has_pending_wait;
+	uint64_t wait_fence_pa;
+	uint64_t wait_fence_value;
 } GHCI_CONTEXT;
 
 /* Returns 1 when operating in flat-physical + local-VRAM mode (§3.2.0, §11.2). */
