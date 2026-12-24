@@ -1,0 +1,3259 @@
+/*
+ * Amaterrace GPU
+ * Copyright (C) 2026 Awe Morris
+ *
+ * SPDX-License-Identifier: Zlib
+ */
+
+/*
+ * atg_cp_disp: GHCI 1.0 Display Subsystem Command Processor (DSQ, opcodes
+ * 0x50..0x57, Event Ring, I2C master sequencing, BOOT_DISP takeover, and
+ * lifecycle/reset handling).
+ *
+ * Replaces the legacy 0x200 host MMIO display window with three asynchronous
+ * per-display service queues (Control, Primary, Cursor, depth 8 each) fed by
+ * atg_cp_seq, driving atg_dc over its internal register/flip interface and
+ * reading/writing host/VRAM descriptors, flip records, completion pointers,
+ * and the event ring over AMB client 3.
+ */
+
+`timescale 1ns / 1ps
+`default_nettype none
+
+module atg_cp_disp #(
+	parameter ADDR_W = 32,
+	parameter LINE_BYTES = 32,	/* AMB line size: 32 or 64 */
+	parameter LINE_SHIFT = 5,	/* log2(LINE_BYTES) */
+	parameter NUM_DC = 1,		/* Number of DC instances (1..7) */
+	parameter NPLANES = 1,		/* 1, or 2 with the cursor plane */
+	parameter HAS_CURSOR = (NPLANES > 1),
+	parameter HAS_I2C = 0,
+	parameter HAS_BOOT_DISP = 0,
+	parameter HAS_FMT_SRGB = 1,
+	parameter HAS_FMT_RGB565 = 1,
+	parameter DC_TEST_MODE = 0,
+	parameter FIXED_VGA = 0,	/* 1: the one fixed 640x480@60 mode (SET_MODE compares, no mode programming) */
+	parameter ARBITRARY_PCLK = 0,	/* 1: arbitrary HDMI timings & pixel clocks */
+	parameter TMDS_SCRAMBLE = 0,	/* 1: HDMI 2.0 TMDS scrambling (>340 MHz) */
+	parameter HAS_SENSE = 0,	/* 1: external HPD sink sense */
+	parameter [31:0] PCLK_MIN_KHZ = 32'd25000,
+	parameter [31:0] PCLK_MAX_KHZ = 32'd600000,
+	parameter [15:0] MAX_HACTIVE = 16'd3840,
+	parameter [15:0] MAX_HTOTAL = 16'd4400,
+	parameter [15:0] MAX_VACTIVE = 16'd2160,
+	parameter [15:0] MAX_VTOTAL = 16'd2250,
+	parameter [31:0] VGA_PCLK_KHZ = 32'd25200,	/* that mode's pixel_clock_khz (FIXED_VGA) */
+	parameter [31:0] LOCAL_BASE = 32'd0,
+	parameter [31:0] LOCAL_BYTES = 32'd0,
+	parameter [31:0] HOST_LIMIT = 32'd0,
+	parameter HAS_PMEM = 0,
+	parameter CAP_DISP_PROTECTED = 0
+) (
+	input wire clk,
+	input wire rst_n,
+
+	/* Lifecycle & reset control (from atg_cp_ctl) */
+	input wire [2:0] lc_state,
+	input wire cp_halted,
+	input wire cp_faulted,
+	input wire disp_reset_wait,
+	input wire disp_reset_pulse,
+	output wire disp_reset_busy,
+	output wire disp_wait,
+
+	/* Packet decode & DSQ enqueue (from atg_cp_seq) */
+	input wire disp_pkt_clr,
+	input wire disp_pay_we,
+	input wire [3:0] disp_pay_idx,
+	input wire [31:0] disp_pay_data,
+	input wire [31:0] disp_hdr,
+	input wire disp_enq_valid,
+	output wire disp_enq_ready,
+	output wire disp_pkt_invalid,
+	output wire disp_pkt_absent,
+	input wire [7:0] seq_tag,
+
+	/* Submission/completion epochs, aperture & constant-rate timestamp */
+	input wire [31:0] submit_epoch,
+	input wire [31:0] done_epoch,
+	input wire [ADDR_W-1:0] aperture_base,
+	input wire [ADDR_W-1:0] aperture_limit,
+	input wire [31:0] timestamp_lo,
+	input wire [31:0] timestamp_hi,
+
+	/* BOOT_DISP takeover pulse (to atg_cp_regs) */
+	output reg disp_takeover,
+
+	/* Internal DC bus (to/from NUM_DC instances of atg_dc) */
+	output reg [NUM_DC-1:0] d_we,
+	output reg [5:0] d_idx,
+	output reg [31:0] d_wdata,
+	output reg [31:0] d_wmask,
+	output reg [5:0] d_ridx,
+	input wire [NUM_DC*32-1:0] d_rdata,
+	output reg [NUM_DC-1:0] flip_valid,
+	output reg flip_plane,
+	output reg [31:0] flip_base,
+	input wire [NUM_DC*2-1:0] taken,
+	input wire [NUM_DC*2-1:0] taken_cancel,
+	input wire [NUM_DC*2-1:0] dc_pending,
+	input wire [NUM_DC-1:0] dc_idle,
+	input wire [NUM_DC*32-1:0] frame_count,
+	output reg [NUM_DC*2-1:0] dc_err,
+	input wire [NUM_DC*3-1:0] dc_ev,		/* per-DC: [0] ev_vblank, [1] ev_error, [2] ev_hotplug */
+
+	/* Protected scanout check (to/from atg_mc_prot when HAS_PMEM && !CAP_DISP_PROTECTED) */
+	output reg prot_chk_valid,
+	output reg [ADDR_W-1:0] prot_chk_pa,
+	input wire prot_chk_ready,
+	input wire prot_chk_hit,
+
+	/* AMB client port (CP AMB mux client 3) */
+	output reg req_valid,
+	input wire req_ready,
+	output reg req_write,
+	output reg [ADDR_W-LINE_SHIFT-1:0] req_line,
+	output reg [LINE_BYTES-1:0] req_be,
+	output reg [LINE_BYTES*8-1:0] req_wdata,
+	output reg [7:0] req_tag,
+	input wire rsp_valid,
+	input wire rsp_write,
+	input wire [7:0] rsp_tag,
+	input wire [LINE_BYTES*8-1:0] rsp_rdata,
+	input wire rsp_error,
+
+	/* Interrupt pulses */
+	output reg ev_flip,
+	output reg disp_irq
+);
+	`include "ghci_regs.vh"
+
+	localparam integer NW4 = LINE_BYTES / 4;
+	localparam integer HI_BITS = (ADDR_W > 32) ? (ADDR_W - 32) : 0;
+	localparam [31:0] NUM_DC_32 = NUM_DC;
+	localparam integer DO_PROT_CHK = ((HAS_PMEM != 0) && (CAP_DISP_PROTECTED == 0)) ? 1 : 0;
+
+	function [NUM_DC-1:0] fn_dc_oh;
+		input [2:0] did;
+		integer k;
+		begin
+			fn_dc_oh = {NUM_DC{1'b0}};
+			for (k = 0; k < NUM_DC; k = k + 1)
+				if ({29'd0, did} == k)
+					fn_dc_oh[k] = 1'b1;
+		end
+	endfunction
+
+	/* Internal DC register indices (matching atg_dc_regs / atg_dc_mode / atg_dc_i2c) */
+	localparam [5:0] DC_I_STG_BASE_HI  = 6'h03;	/* 0x0C */
+	localparam [5:0] DC_I_CTRL         = 6'h04;	/* 0x10 */
+	localparam [5:0] DC_I_STATUS       = 6'h05;	/* 0x14 */
+	localparam [5:0] DC_I_FB_SIZE      = 6'h0B;	/* 0x2C */
+	localparam [5:0] DC_I_TIMING_0     = 6'h0C;	/* 0x30 H_ACTIVE */
+	localparam [5:0] DC_I_TIMING_1     = 6'h0D;	/* 0x34 H_FP */
+	localparam [5:0] DC_I_TIMING_2     = 6'h0E;	/* 0x38 H_SYNC */
+	localparam [5:0] DC_I_TIMING_3     = 6'h0F;	/* 0x3C H_BP */
+	localparam [5:0] DC_I_TIMING_4     = 6'h10;	/* 0x40 V_ACTIVE */
+	localparam [5:0] DC_I_TIMING_5     = 6'h11;	/* 0x44 V_FP */
+	localparam [5:0] DC_I_TIMING_6     = 6'h12;	/* 0x48 V_SYNC */
+	localparam [5:0] DC_I_TIMING_7     = 6'h13;	/* 0x4C V_BP */
+	localparam [5:0] DC_I_SYNC_POL     = 6'h14;	/* 0x50 */
+	localparam [5:0] DC_I_PCLK_SEL     = 6'h16;	/* 0x58 */
+	localparam [5:0] DC_I_STG_STRIDE   = 6'h17;	/* 0x5C */
+	localparam [5:0] DC_I_I2C_CTRL     = 6'h18;	/* 0x60 */
+	localparam [5:0] DC_I_I2C_DATA     = 6'h19;	/* 0x64 */
+	localparam [5:0] DC_I_I2C_STATUS   = 6'h1A;	/* 0x68 */
+	localparam [5:0] DC_I_STG_META     = 6'h1E;	/* 0x78 */
+	localparam [5:0] DC_I_PCLK_KHZ     = 6'h1F;	/* 0x7C */
+	localparam [5:0] DC_I_CURSOR_POS   = 6'h29;	/* 0xA4 */
+	localparam [5:0] DC_I_CURSOR_CTRL  = 6'h2A;	/* 0xA8 */
+
+	/* GHCI 1.0 Display opcodes 0x50..0x57 */
+	localparam [7:0] OP_DISP_SET         = 8'h50;
+	localparam [7:0] OP_FLIP             = 8'h51;
+	localparam [7:0] OP_DISP_SET_MODE    = 8'h52;
+	localparam [7:0] OP_DISP_QUERY_STATE = 8'h53;
+	localparam [7:0] OP_DISP_SET_CURSOR  = 8'h54;
+	localparam [7:0] OP_DISP_QUERY_MODES = 8'h55;
+	localparam [7:0] OP_DISP_EVENT_SETUP = 8'h56;
+	localparam [7:0] OP_DISP_I2C_XFER    = 8'h57;
+
+	localparam [31:0] TOTAL_MODES = (DC_TEST_MODE != 0 || FIXED_VGA != 0) ? 32'd1 : 32'd2;
+
+	/* ------------------------------------------------ Pure LUT/carry helpers */
+	function [2:0] fn_inc3;
+		input [2:0] v;
+		begin
+			case (v)
+			3'd0: fn_inc3 = 3'd1;
+			3'd1: fn_inc3 = 3'd2;
+			3'd2: fn_inc3 = 3'd3;
+			3'd3: fn_inc3 = 3'd4;
+			3'd4: fn_inc3 = 3'd5;
+			3'd5: fn_inc3 = 3'd6;
+			3'd6: fn_inc3 = 3'd7;
+			3'd7: fn_inc3 = 3'd0;
+			endcase
+		end
+	endfunction
+
+	localparam DSQ_HI = 7;
+	localparam [3:0] DSQ_DEPTH = 4'd8;
+	function [2:0] fn_inc_dsq;
+		input [2:0] v;
+		begin
+			fn_inc_dsq = fn_inc3(v);
+		end
+	endfunction
+
+	function [3:0] fn_inc4;
+		input [3:0] v;
+		begin
+			case (v)
+			4'd0:  fn_inc4 = 4'd1;  4'd1:  fn_inc4 = 4'd2;
+			4'd2:  fn_inc4 = 4'd3;  4'd3:  fn_inc4 = 4'd4;
+			4'd4:  fn_inc4 = 4'd5;  4'd5:  fn_inc4 = 4'd6;
+			4'd6:  fn_inc4 = 4'd7;  4'd7:  fn_inc4 = 4'd8;
+			4'd8:  fn_inc4 = 4'd9;  4'd9:  fn_inc4 = 4'd10;
+			4'd10: fn_inc4 = 4'd11; 4'd11: fn_inc4 = 4'd12;
+			4'd12: fn_inc4 = 4'd13; 4'd13: fn_inc4 = 4'd14;
+			4'd14: fn_inc4 = 4'd15; default: fn_inc4 = 4'd0;
+			endcase
+		end
+	endfunction
+
+	function [3:0] fn_dec4;
+		input [3:0] v;
+		begin
+			case (v)
+			4'd1:  fn_dec4 = 4'd0;  4'd2:  fn_dec4 = 4'd1;
+			4'd3:  fn_dec4 = 4'd2;  4'd4:  fn_dec4 = 4'd3;
+			4'd5:  fn_dec4 = 4'd4;  4'd6:  fn_dec4 = 4'd5;
+			4'd7:  fn_dec4 = 4'd6;  4'd8:  fn_dec4 = 4'd7;
+			4'd9:  fn_dec4 = 4'd8;  4'd10: fn_dec4 = 4'd9;
+			4'd11: fn_dec4 = 4'd10; 4'd12: fn_dec4 = 4'd11;
+			4'd13: fn_dec4 = 4'd12; 4'd14: fn_dec4 = 4'd13;
+			4'd15: fn_dec4 = 4'd14; default: fn_dec4 = 4'd0;
+			endcase
+		end
+	endfunction
+
+	function [6:0] fn_inc7;
+		input [6:0] a;
+		integer b;
+		reg c;
+		begin
+			c = 1'b1;
+			for (b = 0; b < 7; b = b + 1) begin
+				fn_inc7[b] = a[b] ^ c;
+				c = a[b] & c;
+			end
+		end
+	endfunction
+
+	function [7:0] fn_dec8;
+		input [7:0] a;
+		integer b;
+		reg br;
+		begin
+			br = 1'b1;
+			for (b = 0; b < 8; b = b + 1) begin
+				fn_dec8[b] = a[b] ^ br;
+				br = ~a[b] & br;
+			end
+		end
+	endfunction
+
+	function fn_gseq_lt;
+		input [6:0] a;
+		input [6:0] b;
+		integer i;
+		reg br;
+		reg [6:0] diff;
+		begin
+			br = 1'b0;
+			for (i = 0; i < 7; i = i + 1) begin
+				diff[i] = b[i] ^ a[i] ^ br;
+				br = (~b[i] & a[i]) | ((~(b[i] ^ a[i])) & br);
+			end
+			fn_gseq_lt = (diff != 7'd0) && !diff[6];
+		end
+	endfunction
+
+	function fn_pa_oob;
+		input [31:0] hi;
+		integer b;
+		begin
+			fn_pa_oob = 1'b0;
+			for (b = 0; b < 32; b = b + 1) begin
+				if (b >= HI_BITS && hi[b])
+					fn_pa_oob = 1'b1;
+			end
+		end
+	endfunction
+
+	localparam [31:0] HOST_LIM_NZ = (HOST_LIMIT != 32'd0) ? HOST_LIMIT : 32'd1;
+	function fn_flip_pa_bad;
+		input [31:0] pa_hi;
+		input [31:0] pa_lo;
+		reg [63:0] pa64;
+		reg in_vram;
+		begin
+			pa64 = {pa_hi, pa_lo};
+			/* verilator lint_off UNSIGNED */
+			in_vram = (LOCAL_BYTES != 32'd0) &&
+				(pa64 >= {32'd0, LOCAL_BASE}) &&
+				(pa64 < ({32'd0, LOCAL_BASE} + {32'd0, LOCAL_BYTES}));
+			/* verilator lint_on UNSIGNED */
+			if (fn_pa_oob(pa_hi))
+				fn_flip_pa_bad = 1'b1;
+			else if (in_vram)
+				fn_flip_pa_bad = 1'b0;
+			else if (HOST_LIMIT != 32'd0)
+				fn_flip_pa_bad = (pa64 >= {32'd0, HOST_LIM_NZ});
+			else
+				fn_flip_pa_bad = 1'b0;
+		end
+	endfunction
+
+	function fn_pow2_ge2;
+		input [15:0] x;
+		integer b;
+		reg seen1, multi;
+		begin
+			seen1 = 1'b0;
+			multi = 1'b0;
+			if (x[0])
+				multi = 1'b1;
+			for (b = 1; b < 16; b = b + 1) begin
+				if (x[b]) begin
+					if (seen1)
+						multi = 1'b1;
+					seen1 = 1'b1;
+				end
+			end
+			fn_pow2_ge2 = seen1 && !multi;
+		end
+	endfunction
+
+	function [15:0] fn_pow2_mask16;
+		input [15:0] x;
+		integer b, j;
+		reg any_hi;
+		begin
+			for (b = 0; b < 16; b = b + 1) begin
+				any_hi = 1'b0;
+				for (j = b + 1; j < 16; j = j + 1)
+					if (x[j])
+						any_hi = 1'b1;
+				fn_pow2_mask16[b] = any_hi;
+			end
+		end
+	endfunction
+
+	/* Scanout format lookup: returns {valid, dc_fmt[1:0]} */
+	function [2:0] fn_scanout_fmt;
+		input [7:0] fmt8;
+		begin
+			case (fmt8)
+			8'h28: fn_scanout_fmt = {1'b1, 2'd0};				/* B8G8R8A8_UNORM */
+			8'h20: fn_scanout_fmt = {1'b1, 2'd1};				/* R8G8B8A8_UNORM */
+			8'h02: fn_scanout_fmt = {(HAS_FMT_RGB565 != 0), 2'd2};		/* R5G6B5_UNORM_P16 */
+			8'h04: fn_scanout_fmt = {1'b1, 2'd3};				/* A2B10G10R10_UNORM_P32 */
+			8'h2C: fn_scanout_fmt = {(HAS_FMT_SRGB != 0), 2'd0};		/* B8G8R8A8_SRGB */
+			8'h24: fn_scanout_fmt = {(HAS_FMT_SRGB != 0), 2'd1};		/* R8G8B8A8_SRGB */
+			default: fn_scanout_fmt = 3'b000;
+			endcase
+		end
+	endfunction
+
+	/* Mode table helper: idx 0 or 1 -> mode descriptor fields */
+	function [223:0] fn_mode_entry;
+		input idx;
+		begin
+			if (DC_TEST_MODE == 2) begin
+				fn_mode_entry = {
+					32'd0,		/* [223:192] mode_id */
+					32'd0,		/* [191:160] flags */
+					16'd20,		/* [159:144] vtotal */
+					16'd19,		/* [143:128] vsync_end */
+					16'd17,		/* [127:112] vsync_start */
+					16'd16,		/* [111:96]  vactive */
+					16'd76,		/* [95:80]   htotal */
+					16'd72,		/* [79:64]   hsync_end */
+					16'd68,		/* [63:48]   hsync_start */
+					16'd64,		/* [47:32]   hactive */
+					32'd25000	/* [31:0]    pixel_clock_khz */
+				};
+			end else if (DC_TEST_MODE != 0) begin
+				fn_mode_entry = {
+					32'd0,		/* [223:192] mode_id */
+					32'd0,		/* [191:160] flags */
+					16'd246,	/* [159:144] vtotal */
+					16'd244,	/* [143:128] vsync_end */
+					16'd242,	/* [127:112] vsync_start */
+					16'd240,	/* [111:96]  vactive */
+					16'd344,	/* [95:80]   htotal */
+					16'd336,	/* [79:64]   hsync_end */
+					16'd328,	/* [63:48]   hsync_start */
+					16'd320,	/* [47:32]   hactive */
+					32'd25000	/* [31:0]    pixel_clock_khz */
+				};
+			end else if (!idx) begin
+				fn_mode_entry = {
+					32'd0, 32'd0,
+					16'd525, 16'd492, 16'd490, 16'd480,
+					16'd800, 16'd752, 16'd656, 16'd640,
+					VGA_PCLK_KHZ
+				};
+			end else begin
+				fn_mode_entry = {
+					32'd1, 32'd3,
+					16'd750, 16'd730, 16'd725, 16'd720,
+					16'd1650, 16'd1430, 16'd1390, 16'd1280,
+					32'd74250
+				};
+			end
+		end
+	endfunction
+
+	/* ------------------------------------------------ Packet capture & validation */
+	reg [31:0] pkt_dw [1:9];
+	wire        pkt_clr_eff  = disp_pkt_clr;
+	wire        pay_we_eff   = disp_pay_we;
+	wire [3:0]  pay_idx_eff  = disp_pay_idx;
+	wire [31:0] pay_data_eff = disp_pay_data;
+	integer pk;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			for (pk = 1; pk <= 9; pk = pk + 1)
+				pkt_dw[pk] <= 32'd0;
+		end else if (pkt_clr_eff) begin
+			for (pk = 1; pk <= 9; pk = pk + 1)
+				pkt_dw[pk] <= 32'd0;
+		end else if (pay_we_eff) begin
+			case (pay_idx_eff)
+			4'd0: pkt_dw[1] <= pay_data_eff;
+			4'd1: pkt_dw[2] <= pay_data_eff;
+			4'd2: pkt_dw[3] <= pay_data_eff;
+			4'd3: pkt_dw[4] <= pay_data_eff;
+			4'd4: pkt_dw[5] <= pay_data_eff;
+			4'd5: pkt_dw[6] <= pay_data_eff;
+			4'd6: pkt_dw[7] <= pay_data_eff;
+			4'd7: pkt_dw[8] <= pay_data_eff;
+			4'd8: pkt_dw[9] <= pay_data_eff;
+			default: ;
+			endcase
+		end
+	end
+
+	wire [7:0]  dec_op        = disp_hdr[7:0];
+	wire [15:0] dec_hflags    = disp_hdr[31:16];
+	wire        dec_cw        = dec_hflags[8];
+	wire [2:0]  dec_disp_id   = pkt_dw[1][2:0];
+	wire        dec_disp_bad  = (pkt_dw[1] >= NUM_DC_32);
+	wire        dec_hflags_hi = |dec_hflags[15:10];
+
+	wire        dec_f_cur     = pkt_dw[6][2];
+	wire [2:0]  dec_f_fmt_map = fn_scanout_fmt(pkt_dw[5][7:0]);
+	wire        dec_f_abs     = (dec_op == OP_FLIP) && dec_f_cur && (HAS_CURSOR == 0);
+	wire        dec_f_rec_en  = pkt_dw[6][3];
+	wire        dec_f_rec_irq = pkt_dw[6][5];
+	wire        dec_f_inv     = dec_disp_bad || (|dec_hflags) ||
+		(|pkt_dw[6][31:6]) || pkt_dw[7][31] ||
+		(|pkt_dw[2][5:0]) || fn_flip_pa_bad(pkt_dw[3], pkt_dw[2]) ||
+		(!dec_f_cur && ((pkt_dw[4] == 32'd0) || (|pkt_dw[4][5:0]) || (|pkt_dw[5][31:8]) || !dec_f_fmt_map[2])) ||
+		(dec_f_cur && (HAS_CURSOR != 0) && ((pkt_dw[4] != 32'd0) || (pkt_dw[5] != 32'd0))) ||
+		(dec_f_rec_irq && !dec_f_rec_en) ||
+		(dec_f_rec_en && ((|pkt_dw[8][2:0]) || fn_pa_oob(pkt_dw[9])));
+
+	wire c50_bad = dec_cw && ((|pkt_dw[2][2:0]) || fn_pa_oob(pkt_dw[3]) || (|pkt_dw[5][31:24]));
+	wire c52_bad = dec_cw && ((|pkt_dw[4][2:0]) || fn_pa_oob(pkt_dw[5]) || (|pkt_dw[7][31:24]));
+	wire c53_bad = dec_cw && ((|pkt_dw[5][2:0]) || fn_pa_oob(pkt_dw[6]) || (|pkt_dw[8][31:24]));
+	wire c55_bad = dec_cw && ((|pkt_dw[5][2:0]) || fn_pa_oob(pkt_dw[6]) || (|pkt_dw[8][31:24]));
+	wire c56_bad = dec_cw && ((|pkt_dw[5][2:0]) || fn_pa_oob(pkt_dw[6]));
+	wire c57_bad = dec_cw && ((|pkt_dw[6][2:0]) || fn_pa_oob(pkt_dw[7]) || (|pkt_dw[9][31:24]));
+
+	wire dec_50_inv = dec_disp_bad || dec_hflags_hi || (|dec_hflags[7:3]) || c50_bad;
+	wire dec_52_inv = dec_disp_bad || dec_hflags_hi || (|dec_hflags[7:1]) ||
+		(|pkt_dw[2][5:0]) || fn_pa_oob(pkt_dw[3]) || c52_bad;
+	wire dec_53_inv = dec_disp_bad || dec_hflags_hi || (|dec_hflags[7:0]) ||
+		(|pkt_dw[2][5:0]) || fn_pa_oob(pkt_dw[3]) ||
+		(pkt_dw[4][31:7] == 25'd0) || (|pkt_dw[4][5:0]) || c53_bad;
+	wire dec_54_abs = (dec_op == OP_DISP_SET_CURSOR) && (HAS_CURSOR == 0);
+	wire dec_54_inv = dec_disp_bad || (|dec_hflags) || (|pkt_dw[3][31:1]);
+	wire dec_55_inv = dec_disp_bad || dec_hflags_hi || (|dec_hflags[7:0]) ||
+		(|pkt_dw[2][5:0]) || fn_pa_oob(pkt_dw[3]) || c55_bad;
+	wire dec_56_en  = dec_hflags[0];
+	wire dec_56_inv = dec_disp_bad || dec_hflags_hi || (|dec_hflags[7:1]) ||
+		(|pkt_dw[4][31:21]) ||
+		(dec_56_en && (!fn_pow2_ge2(pkt_dw[4][15:0]) || (|pkt_dw[2][5:0]) || fn_pa_oob(pkt_dw[3]))) ||
+		(!dec_56_en && (pkt_dw[4][15:0] != 16'd0)) ||
+		c56_bad;
+	wire dec_57_abs = (dec_op == OP_DISP_I2C_XFER) && (HAS_I2C == 0);
+	wire dec_57_xb_bad = (pkt_dw[3] == 32'd0) || (|pkt_dw[3][31:9]) || (pkt_dw[3][8] && (|pkt_dw[3][7:0]));
+	wire dec_57_inv = dec_disp_bad || dec_hflags_hi || (|dec_hflags[7:3]) ||
+		pkt_dw[2][7] || (|pkt_dw[2][31:24]) ||
+		(!dec_hflags[1] && (pkt_dw[2][15:8] != 8'd0)) ||
+		(!dec_hflags[2] && (pkt_dw[2][23:16] != 8'd0)) ||
+		dec_57_xb_bad ||
+		(|pkt_dw[4][1:0]) || fn_pa_oob(pkt_dw[5]) ||
+		c57_bad;
+
+	assign disp_pkt_absent = 1'b0;
+	wire disp_pkt_invalid_comb = dec_f_abs || dec_54_abs || dec_57_abs || (
+		(dec_op == OP_DISP_SET         && dec_50_inv) ||
+		(dec_op == OP_FLIP             && dec_f_inv)  ||
+		(dec_op == OP_DISP_SET_MODE    && dec_52_inv) ||
+		(dec_op == OP_DISP_QUERY_STATE && dec_53_inv) ||
+		(dec_op == OP_DISP_SET_CURSOR  && dec_54_inv) ||
+		(dec_op == OP_DISP_QUERY_MODES && dec_55_inv) ||
+		(dec_op == OP_DISP_EVENT_SETUP && dec_56_inv) ||
+		(dec_op == OP_DISP_I2C_XFER    && dec_57_inv)
+	);
+	reg disp_pkt_invalid_r;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
+			disp_pkt_invalid_r <= 1'b0;
+		else
+			disp_pkt_invalid_r <= disp_pkt_invalid_comb;
+	end
+	wire disp_settled = 1'b1;
+	assign disp_pkt_invalid = disp_pkt_invalid_r && disp_settled;
+
+	/* ------------------------------------------------ Three DSQ Queues (depth 8) */
+	wire enq_is_pri = (dec_op == OP_FLIP) && !dec_f_cur;
+	wire enq_is_cur = (HAS_CURSOR != 0) && ((dec_op == OP_DISP_SET_CURSOR) || ((dec_op == OP_FLIP) && dec_f_cur));
+	wire enq_is_ctl = !enq_is_pri && !enq_is_cur;
+
+	reg [2:0]  cq_head, cq_tail;
+	reg [3:0]  cq_count;
+	reg [7:0]  cq_op      [0:DSQ_HI];
+	reg [2:0]  cq_disp_id [0:DSQ_HI];
+	reg [6:0]  cq_gseq    [0:DSQ_HI];
+	reg [15:0] cq_hflags  [0:DSQ_HI];
+	reg [63:0] cq_pa0     [0:DSQ_HI];
+	reg [63:0] cq_comp_pa [0:DSQ_HI];
+	reg [63:0] cq_comp_v  [0:DSQ_HI];
+	reg [31:0] cq_arg0    [0:DSQ_HI];
+	reg [31:0] cq_arg1    [0:DSQ_HI];
+
+	reg [2:0]  pq_head, pq_tail;
+	reg [3:0]  pq_count;
+	reg [2:0]  pq_disp_id [0:DSQ_HI];
+	reg [6:0]  pq_gseq    [0:DSQ_HI];
+	reg [63:0] pq_base    [0:DSQ_HI];
+	reg [31:0] pq_stride  [0:DSQ_HI];
+	reg [7:0]  pq_fmt8    [0:DSQ_HI];
+	reg [1:0]  pq_dcfmt   [0:DSQ_HI];
+	reg [5:0]  pq_fflags  [0:DSQ_HI];
+	reg [30:0] pq_val     [0:DSQ_HI];
+	reg [63:0] pq_rec_pa  [0:DSQ_HI];
+	reg [31:0] pq_epoch   [0:DSQ_HI];
+
+	reg [2:0]  rq_head, rq_tail;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [2:0] rq_head_rep [0:15];
+	reg [3:0]  rq_count;
+	reg        rq_is_set  [0:7];
+	reg [2:0]  rq_disp_id [0:7];
+	reg [6:0]  rq_gseq    [0:7];
+	reg [63:0] rq_base    [0:7];
+	reg [5:0]  rq_fflags  [0:7];
+	reg [30:0] rq_val     [0:7];
+	reg [63:0] rq_rec_pa  [0:7];
+	reg [31:0] rq_epoch   [0:7];
+
+	reg [6:0] enq_seq;
+	wire do_enq = disp_enq_valid && disp_enq_ready;
+	assign disp_enq_ready = disp_settled && !disp_reset_wait && (
+		enq_is_ctl ? (cq_count < DSQ_DEPTH) :
+		enq_is_pri ? (pq_count < DSQ_DEPTH) :
+		             (rq_count < 4'd8));
+	assign disp_wait = disp_enq_valid && !disp_enq_ready;
+
+	/* ------------------------------------------------ Live Display & Event State (per DC) */
+	reg [2:0]  cur_disp_id, ctrl_act_did, pri_dc_did, cur_dc_did;
+	reg        prot_chk_is_cur;
+	wire [2:0] cq_did_eff   = (NUM_DC <= 1) ? 3'd0 : cq_disp_id[cq_head];
+	wire [2:0] pq_did_eff   = (NUM_DC <= 1) ? 3'd0 : pq_disp_id[pq_head];
+	wire [2:0] rq_did_eff   = (NUM_DC <= 1) ? 3'd0 : rq_disp_id[rq_head_rep[3]];
+	wire [2:0] cur_did_eff  = (NUM_DC <= 1) ? 3'd0 : cur_disp_id;
+	wire [2:0] ctrl_did_eff = (NUM_DC <= 1) ? 3'd0 : ctrl_act_did;
+	wire [2:0] pri_did_eff  = (NUM_DC <= 1) ? 3'd0 : pri_dc_did;
+	wire [2:0] curp_did_eff = (NUM_DC <= 1) ? 3'd0 : cur_dc_did;
+	wire       unused_sense = (HAS_SENSE != 0);
+
+	reg [NUM_DC-1:0] boot_disp_active_q;
+	reg [NUM_DC-1:0] r_enable, r_test, mode_valid, has_image, has_cursor_image, cursor_visible;
+	reg [NUM_DC-1:0] underflow_sticky, flip_rec_wr_err, blank_clr_pend;
+	reg [7:0]  active_scanout_fmt   [0:NUM_DC-1];
+	reg [1:0]  active_dc_fmt        [0:NUM_DC-1];
+	reg [63:0] active_fb_base       [0:NUM_DC-1];
+	reg [31:0] active_fb_stride     [0:NUM_DC-1];
+	reg [63:0] active_cursor_base   [0:NUM_DC-1];
+	reg [31:0] active_cursor_pos    [0:NUM_DC-1];
+	reg [31:0] last_flip_cookie_pri [0:NUM_DC-1];
+	reg [31:0] last_flip_cookie_cur [0:NUM_DC-1];
+
+	/* The mode in use per DC; FIXED_VGA has only its one mode (gated by mode_valid where read). */
+	reg [31:0] act_pclk_khz_q    [0:NUM_DC-1];
+	reg [31:0] act_mode_flags_q  [0:NUM_DC-1];
+	reg [31:0] act_mode_id_q     [0:NUM_DC-1];
+	reg [15:0] act_hactive_q     [0:NUM_DC-1];
+	reg [15:0] act_hsync_start_q [0:NUM_DC-1];
+	reg [15:0] act_hsync_end_q   [0:NUM_DC-1];
+	reg [15:0] act_htotal_q      [0:NUM_DC-1];
+	reg [15:0] act_vactive_q     [0:NUM_DC-1];
+	reg [15:0] act_vsync_start_q [0:NUM_DC-1];
+	reg [15:0] act_vsync_end_q   [0:NUM_DC-1];
+	reg [15:0] act_vtotal_q      [0:NUM_DC-1];
+
+	reg        ctrl_busy, ctrl_i2c_started;
+	reg [7:0]  ctrl_act_op;
+	reg [6:0]  ctrl_act_gseq;
+	reg [15:0] ctrl_act_hflags;
+	reg [63:0] ctrl_act_pa0, ctrl_act_comp_pa, ctrl_act_comp_v;
+	reg [31:0] ctrl_act_arg0, ctrl_act_arg1;
+
+	reg        pri_dc_busy, pri_dc_imm, pri_rec_due, pri_rec_en_q, pri_rec_irq_q, pri_rec_cancel_q;
+	reg [6:0]  pri_dc_gseq;
+	reg [63:0] pri_dc_base, pri_dc_rec_pa;
+	reg [31:0] pri_dc_stride, pri_rec_fc_q, pri_rec_ts_lo_q, pri_rec_ts_hi_q;
+	reg [7:0]  pri_dc_fmt8;
+	reg [1:0]  pri_dc_dcfmt;
+	reg [30:0] pri_dc_val;
+
+	reg        cur_dc_busy, cur_dc_imm, cur_dc_internal, cur_rec_due, cur_rec_en_q, cur_rec_irq_q, cur_rec_cancel_q;
+	reg [6:0]  cur_dc_gseq;
+	reg [63:0] cur_dc_base, cur_dc_rec_pa;
+	reg [31:0] cur_rec_fc_q, cur_rec_ts_lo_q, cur_rec_ts_hi_q;
+	reg [30:0] cur_dc_val;
+
+	reg [NUM_DC-1:0] ev_ring_en, ev_irq_en, ev_ring_dma_err;
+	reg [3:0]  ev_enable_mask [0:NUM_DC-1];
+	reg [ADDR_W-1:0] ev_ring_pa [0:NUM_DC-1];
+	reg [15:0] ev_cap_mask [0:NUM_DC-1];
+	reg [15:0] ev_wptr     [0:NUM_DC-1];
+	reg [63:0] ev_seq_next [0:NUM_DC-1];
+	reg [63:0] last_event_seq [0:NUM_DC-1];
+	reg [NUM_DC-1:0] ev_pend_vsync, ev_pend_hotplug, ev_pend_underflow, ev_pend_err;
+	reg [NUM_DC-1:0] ev_latch_hotplug, ev_pend_dc_err_chk;
+	reg [31:0] ev_vs_fc    [0:NUM_DC-1];
+	reg [31:0] ev_vs_ts_lo [0:NUM_DC-1];
+	reg [31:0] ev_vs_ts_hi [0:NUM_DC-1];
+	reg [31:0] ev_hp_fc    [0:NUM_DC-1];
+	reg [31:0] ev_hp_ts_lo [0:NUM_DC-1];
+	reg [31:0] ev_hp_ts_hi [0:NUM_DC-1];
+	reg [31:0] ev_uf_fc    [0:NUM_DC-1];
+	reg [31:0] ev_uf_ts_lo [0:NUM_DC-1];
+	reg [31:0] ev_uf_ts_hi [0:NUM_DC-1];
+	reg [31:0] ev_er_fc    [0:NUM_DC-1];
+	reg [31:0] ev_er_ts_lo [0:NUM_DC-1];
+	reg [31:0] ev_er_ts_hi [0:NUM_DC-1];
+	reg [31:0] ev_er_payload [0:NUM_DC-1];
+	reg [NUM_DC-1:0] qstate_snap_conn;
+	reg [NUM_DC-1:0] pending_err_ev;
+	reg [31:0] pending_err_code [0:NUM_DC-1];
+
+	/* Combinational per-DC selectors (constant-fold to index 0 when NUM_DC == 1) */
+	integer di_c;
+	reg        cur_r_enable, cur_r_test, cur_mode_valid, cur_has_image, cur_has_cursor_image, cur_cursor_visible;
+	reg        cur_underflow_sticky, cur_flip_rec_wr_err;
+	reg [7:0]  cur_active_scanout_fmt;
+	reg [1:0]  cur_active_dc_fmt;
+	reg [63:0] cur_active_fb_base, cur_active_cursor_base;
+	reg [31:0] cur_active_fb_stride, cur_active_cursor_pos, cur_last_flip_cookie_pri, cur_last_flip_cookie_cur;
+	reg [31:0] cur_act_pclk_khz_q, cur_act_mode_flags_q, cur_act_mode_id_q;
+	reg [15:0] cur_act_hactive_q, cur_act_hsync_start_q, cur_act_hsync_end_q, cur_act_htotal_q;
+	reg [15:0] cur_act_vactive_q, cur_act_vsync_start_q, cur_act_vsync_end_q, cur_act_vtotal_q;
+	reg        cur_ev_ring_en, cur_ev_irq_en, cur_ev_ring_dma_err;
+	reg [ADDR_W-1:0] cur_ev_ring_pa;
+	reg [15:0] cur_ev_cap_mask, cur_ev_wptr;
+	reg [63:0] cur_ev_seq_next, cur_last_event_seq;
+	reg        cur_ev_latch_hotplug, cur_ev_pend_dc_err_chk;
+	reg        cur_dc_idle, pri_taken, pri_taken_cancel, curp_taken, curp_taken_cancel;
+	reg [31:0] cur_d_rdata, cur_frame_count, pri_frame_count, curp_frame_count, pq_frame_count, rq_frame_count;
+	reg        rq_r_enable;
+	reg        any_evchk, any_evwr, any_blank_clr;
+	reg [2:0]  evchk_did, evwr_did, blank_clr_did;
+	reg [2:0]  evwr_kind;
+	reg [31:0] evwr_fc, evwr_ts_lo, evwr_ts_hi, evwr_payload;
+
+	always @(*) begin
+		cur_r_enable             = r_enable[0];
+		cur_r_test               = r_test[0];
+		cur_mode_valid           = mode_valid[0];
+		cur_has_image            = has_image[0];
+		cur_has_cursor_image     = has_cursor_image[0];
+		cur_cursor_visible       = cursor_visible[0];
+		cur_underflow_sticky     = underflow_sticky[0];
+		cur_flip_rec_wr_err      = flip_rec_wr_err[0];
+		cur_active_scanout_fmt   = active_scanout_fmt[0];
+		cur_active_dc_fmt        = active_dc_fmt[0];
+		cur_active_fb_base       = active_fb_base[0];
+		cur_active_fb_stride     = active_fb_stride[0];
+		cur_active_cursor_base   = active_cursor_base[0];
+		cur_active_cursor_pos    = active_cursor_pos[0];
+		cur_last_flip_cookie_pri = last_flip_cookie_pri[0];
+		cur_last_flip_cookie_cur = last_flip_cookie_cur[0];
+		cur_act_pclk_khz_q       = act_pclk_khz_q[0];
+		cur_act_mode_flags_q     = act_mode_flags_q[0];
+		cur_act_mode_id_q        = act_mode_id_q[0];
+		cur_act_hactive_q        = act_hactive_q[0];
+		cur_act_hsync_start_q    = act_hsync_start_q[0];
+		cur_act_hsync_end_q      = act_hsync_end_q[0];
+		cur_act_htotal_q         = act_htotal_q[0];
+		cur_act_vactive_q        = act_vactive_q[0];
+		cur_act_vsync_start_q    = act_vsync_start_q[0];
+		cur_act_vsync_end_q      = act_vsync_end_q[0];
+		cur_act_vtotal_q         = act_vtotal_q[0];
+		cur_ev_ring_en           = ev_ring_en[0];
+		cur_ev_irq_en            = ev_irq_en[0];
+		cur_ev_ring_dma_err      = ev_ring_dma_err[0];
+		cur_ev_ring_pa           = ev_ring_pa[0];
+		cur_ev_cap_mask          = ev_cap_mask[0];
+		cur_ev_wptr              = ev_wptr[0];
+		cur_ev_seq_next          = ev_seq_next[0];
+		cur_last_event_seq       = last_event_seq[0];
+		cur_ev_latch_hotplug     = ev_latch_hotplug[0];
+		cur_ev_pend_dc_err_chk   = ev_pend_dc_err_chk[0];
+		cur_d_rdata              = d_rdata[31:0];
+		cur_dc_idle              = dc_idle[0];
+		cur_frame_count          = frame_count[31:0];
+		pri_frame_count          = frame_count[31:0];
+		curp_frame_count         = frame_count[31:0];
+		pq_frame_count           = frame_count[31:0];
+		rq_frame_count           = frame_count[31:0];
+		pri_taken                = taken[0];
+		pri_taken_cancel         = taken_cancel[0];
+		curp_taken               = taken[1];
+		curp_taken_cancel        = taken_cancel[1];
+		rq_r_enable              = r_enable[0];
+		any_evchk                = 1'b0;
+		evchk_did                = 3'd0;
+		any_evwr                 = 1'b0;
+		evwr_did                 = 3'd0;
+		evwr_kind                = 3'd0;
+		evwr_fc                  = 32'd0;
+		evwr_ts_lo               = 32'd0;
+		evwr_ts_hi               = 32'd0;
+		evwr_payload             = 32'd0;
+		any_blank_clr            = 1'b0;
+		blank_clr_did            = 3'd0;
+
+		for (di_c = NUM_DC - 1; di_c >= 0; di_c = di_c - 1) begin
+			if ({29'd0, cur_did_eff} == di_c) begin
+				cur_r_enable             = r_enable[di_c];
+				cur_r_test               = r_test[di_c];
+				cur_mode_valid           = mode_valid[di_c];
+				cur_has_image            = has_image[di_c];
+				cur_has_cursor_image     = has_cursor_image[di_c];
+				cur_cursor_visible       = cursor_visible[di_c];
+				cur_underflow_sticky     = underflow_sticky[di_c];
+				cur_flip_rec_wr_err      = flip_rec_wr_err[di_c];
+				cur_active_scanout_fmt   = active_scanout_fmt[di_c];
+				cur_active_dc_fmt        = active_dc_fmt[di_c];
+				cur_active_fb_base       = active_fb_base[di_c];
+				cur_active_fb_stride     = active_fb_stride[di_c];
+				cur_active_cursor_base   = active_cursor_base[di_c];
+				cur_active_cursor_pos    = active_cursor_pos[di_c];
+				cur_last_flip_cookie_pri = last_flip_cookie_pri[di_c];
+				cur_last_flip_cookie_cur = last_flip_cookie_cur[di_c];
+				cur_act_pclk_khz_q       = act_pclk_khz_q[di_c];
+				cur_act_mode_flags_q     = act_mode_flags_q[di_c];
+				cur_act_mode_id_q        = act_mode_id_q[di_c];
+				cur_act_hactive_q        = act_hactive_q[di_c];
+				cur_act_hsync_start_q    = act_hsync_start_q[di_c];
+				cur_act_hsync_end_q      = act_hsync_end_q[di_c];
+				cur_act_htotal_q         = act_htotal_q[di_c];
+				cur_act_vactive_q        = act_vactive_q[di_c];
+				cur_act_vsync_start_q    = act_vsync_start_q[di_c];
+				cur_act_vsync_end_q      = act_vsync_end_q[di_c];
+				cur_act_vtotal_q         = act_vtotal_q[di_c];
+				cur_ev_ring_en           = ev_ring_en[di_c];
+				cur_ev_irq_en            = ev_irq_en[di_c];
+				cur_ev_ring_dma_err      = ev_ring_dma_err[di_c];
+				cur_ev_ring_pa           = ev_ring_pa[di_c];
+				cur_ev_cap_mask          = ev_cap_mask[di_c];
+				cur_ev_wptr              = ev_wptr[di_c];
+				cur_ev_seq_next          = ev_seq_next[di_c];
+				cur_last_event_seq       = last_event_seq[di_c];
+				cur_ev_latch_hotplug     = ev_latch_hotplug[di_c];
+				cur_ev_pend_dc_err_chk   = ev_pend_dc_err_chk[di_c];
+				cur_d_rdata              = d_rdata[di_c*32 +: 32];
+				cur_dc_idle              = dc_idle[di_c];
+				cur_frame_count          = frame_count[di_c*32 +: 32];
+			end
+			if ({29'd0, pri_did_eff} == di_c) begin
+				pri_frame_count  = frame_count[di_c*32 +: 32];
+				pri_taken        = taken[di_c*2];
+				pri_taken_cancel = taken_cancel[di_c*2];
+			end
+			if ({29'd0, curp_did_eff} == di_c) begin
+				curp_frame_count  = frame_count[di_c*32 +: 32];
+				curp_taken        = taken[di_c*2 + 1];
+				curp_taken_cancel = taken_cancel[di_c*2 + 1];
+			end
+			if ({29'd0, pq_did_eff} == di_c)
+				pq_frame_count = frame_count[di_c*32 +: 32];
+			if ({29'd0, rq_did_eff} == di_c) begin
+				rq_frame_count = frame_count[di_c*32 +: 32];
+				rq_r_enable    = r_enable[di_c];
+			end
+			if (ev_pend_dc_err_chk[di_c] || ev_latch_hotplug[di_c]) begin
+				any_evchk = 1'b1;
+				evchk_did = di_c[2:0];
+			end
+			if (ev_ring_en[di_c] && (
+				(ev_pend_err[di_c] && ev_enable_mask[di_c][3]) ||
+				(ev_pend_hotplug[di_c] && ev_enable_mask[di_c][1]) ||
+				(ev_pend_underflow[di_c] && ev_enable_mask[di_c][2]) ||
+				(ev_pend_vsync[di_c] && ev_enable_mask[di_c][0]))) begin
+				any_evwr = 1'b1;
+				evwr_did = di_c[2:0];
+				if (ev_pend_err[di_c] && ev_enable_mask[di_c][3]) begin
+					evwr_kind    = 3'd4;
+					evwr_fc      = ev_er_fc[di_c];
+					evwr_ts_lo   = ev_er_ts_lo[di_c];
+					evwr_ts_hi   = ev_er_ts_hi[di_c];
+					evwr_payload = ev_er_payload[di_c];
+				end else if (ev_pend_hotplug[di_c] && ev_enable_mask[di_c][1]) begin
+					evwr_kind    = 3'd2;
+					evwr_fc      = ev_hp_fc[di_c];
+					evwr_ts_lo   = ev_hp_ts_lo[di_c];
+					evwr_ts_hi   = ev_hp_ts_hi[di_c];
+					evwr_payload = {31'd0, qstate_snap_conn[di_c]};
+				end else if (ev_pend_underflow[di_c] && ev_enable_mask[di_c][2]) begin
+					evwr_kind    = 3'd3;
+					evwr_fc      = ev_uf_fc[di_c];
+					evwr_ts_lo   = ev_uf_ts_lo[di_c];
+					evwr_ts_hi   = ev_uf_ts_hi[di_c];
+					evwr_payload = 32'd0;
+				end else begin
+					evwr_kind    = 3'd1;
+					evwr_fc      = ev_vs_fc[di_c];
+					evwr_ts_lo   = ev_vs_ts_lo[di_c];
+					evwr_ts_hi   = ev_vs_ts_hi[di_c];
+					evwr_payload = 32'd0;
+				end
+			end
+			if (blank_clr_pend[di_c]) begin
+				any_blank_clr = 1'b1;
+				blank_clr_did = di_c[2:0];
+			end
+		end
+	end
+
+	wire [31:0] act_pclk_khz    = (FIXED_VGA != 0) ? VGA_PCLK_KHZ : cur_act_pclk_khz_q;
+	wire [31:0] act_mode_flags  = (FIXED_VGA != 0) ? 32'd0        : cur_act_mode_flags_q;
+	wire [31:0] act_mode_id     = (FIXED_VGA != 0) ? 32'd0        : cur_act_mode_id_q;
+	wire [15:0] act_hactive     = (FIXED_VGA != 0) ? 16'd640      : cur_act_hactive_q;
+	wire [15:0] act_hsync_start = (FIXED_VGA != 0) ? 16'd656      : cur_act_hsync_start_q;
+	wire [15:0] act_hsync_end   = (FIXED_VGA != 0) ? 16'd752      : cur_act_hsync_end_q;
+	wire [15:0] act_htotal      = (FIXED_VGA != 0) ? 16'd800      : cur_act_htotal_q;
+	wire [15:0] act_vactive     = (FIXED_VGA != 0) ? 16'd480      : cur_act_vactive_q;
+	wire [15:0] act_vsync_start = (FIXED_VGA != 0) ? 16'd490      : cur_act_vsync_start_q;
+	wire [15:0] act_vsync_end   = (FIXED_VGA != 0) ? 16'd492      : cur_act_vsync_end_q;
+	wire [15:0] act_vtotal      = (FIXED_VGA != 0) ? 16'd525      : cur_act_vtotal_q;
+
+	/* WAIT_GPU_IDLE signed epoch check (2-stage pipelined 4-bit nibble prefix, <= 11 cmos3/stage) */
+	reg [31:0] pq_ep_head_r, rq_ep_head_r, done_ep_d1_r;
+	reg [7:0]  pq_ep_lt_r, pq_ep_eq_r, rq_ep_lt_r, rq_ep_eq_r;
+	reg        pq_ep_xor_r, rq_ep_xor_r;
+	reg        ep_head_vld_r, ep_cmp_vld_r;
+
+	wire [7:0] pq_ep_lt_w, pq_ep_eq_w, rq_ep_lt_w, rq_ep_eq_w;
+	genvar gep;
+	generate
+		for (gep = 0; gep < 8; gep = gep + 1) begin : g_ep_nib
+			wire [3:0] da = done_epoch[gep*4 +: 4];
+			wire [3:0] pb = pq_ep_head_r[gep*4 +: 4];
+			wire [3:0] rb = rq_ep_head_r[gep*4 +: 4];
+			wire [3:0] da_m = (gep == 7) ? {1'b0, da[2:0]} : da;
+			wire [3:0] pb_m = (gep == 7) ? {1'b0, pb[2:0]} : pb;
+			wire [3:0] rb_m = (gep == 7) ? {1'b0, rb[2:0]} : rb;
+			assign pq_ep_lt_w[gep] = (da_m < pb_m);
+			assign pq_ep_eq_w[gep] = (da_m == pb_m);
+			assign rq_ep_lt_w[gep] = (da_m < rb_m);
+			assign rq_ep_eq_w[gep] = (da_m == rb_m);
+		end
+	endgenerate
+
+	wire pq_bo_lo = pq_ep_lt_r[3] | (pq_ep_eq_r[3] & (pq_ep_lt_r[2] | (pq_ep_eq_r[2] & (pq_ep_lt_r[1] | (pq_ep_eq_r[1] & pq_ep_lt_r[0])))));
+	wire pq_eq_lo = &pq_ep_eq_r[3:0];
+	wire pq_bo_hi = pq_ep_lt_r[7] | (pq_ep_eq_r[7] & (pq_ep_lt_r[6] | (pq_ep_eq_r[6] & (pq_ep_lt_r[5] | (pq_ep_eq_r[5] & pq_ep_lt_r[4])))));
+	wire pq_bo_31 = pq_bo_hi | (&pq_ep_eq_r[7:4] & pq_bo_lo);
+	wire rq_bo_lo = rq_ep_lt_r[3] | (rq_ep_eq_r[3] & (rq_ep_lt_r[2] | (rq_ep_eq_r[2] & (rq_ep_lt_r[1] | (rq_ep_eq_r[1] & rq_ep_lt_r[0])))));
+	wire rq_bo_hi = rq_ep_lt_r[7] | (rq_ep_eq_r[7] & (rq_ep_lt_r[6] | (rq_ep_eq_r[6] & (rq_ep_lt_r[5] | (rq_ep_eq_r[5] & rq_ep_lt_r[4])))));
+	wire rq_bo_31 = rq_bo_hi | (&rq_ep_eq_r[7:4] & rq_bo_lo);
+	wire pq_ep_neg_w = pq_ep_xor_r ^ pq_bo_31;
+	wire rq_ep_neg_w = rq_ep_xor_r ^ rq_bo_31;
+
+	wire ep_done_chg = (done_ep_d1_r != done_epoch);
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			pq_ep_head_r  <= 32'd0;
+			rq_ep_head_r  <= 32'd0;
+			done_ep_d1_r  <= 32'd0;
+			pq_ep_lt_r    <= 8'd0;
+			pq_ep_eq_r    <= 8'd0;
+			rq_ep_lt_r    <= 8'd0;
+			rq_ep_eq_r    <= 8'd0;
+			pq_ep_xor_r   <= 1'b0;
+			rq_ep_xor_r   <= 1'b0;
+			ep_head_vld_r <= 1'b0;
+			ep_cmp_vld_r  <= 1'b0;
+		end else begin
+			pq_ep_head_r <= pq_epoch[pq_head];
+			rq_ep_head_r <= rq_epoch[rq_head_rep[0]];
+			done_ep_d1_r <= done_epoch;
+			pq_ep_lt_r   <= pq_ep_lt_w;
+			pq_ep_eq_r   <= pq_ep_eq_w;
+			rq_ep_lt_r   <= rq_ep_lt_w;
+			rq_ep_eq_r   <= rq_ep_eq_w;
+			pq_ep_xor_r  <= done_epoch[31] ^ pq_ep_head_r[31];
+			rq_ep_xor_r  <= done_epoch[31] ^ rq_ep_head_r[31];
+			if (pop_pq || pop_rq || do_enq || (st != ST_IDLE)) begin
+				ep_head_vld_r <= 1'b0;
+				ep_cmp_vld_r  <= 1'b0;
+			end else begin
+				ep_head_vld_r <= 1'b1;
+				ep_cmp_vld_r  <= ep_head_vld_r;
+			end
+		end
+	end
+	wire ep_pipe_ok = ep_cmp_vld_r && !ep_done_chg;
+	wire pq_head_epoch_ok = !pq_fflags[pq_head][4] || (ep_pipe_ok && !pq_ep_neg_w);
+	wire rq_head_epoch_ok = rq_is_set[rq_head_rep[1]] || !rq_fflags[rq_head_rep[1]][4] || (ep_pipe_ok && !rq_ep_neg_w);
+
+	/* DSQ Ordering readiness checks */
+	wire [6:0] cq_hg = cq_gseq[cq_head];
+	wire [6:0] pq_hg = pq_gseq[pq_head];
+	wire [6:0] rq_hg = rq_gseq[rq_head_rep[2]];
+
+	wire cq_wait_pri = (pq_count != 4'd0) && !fn_gseq_lt(cq_hg, pq_hg);
+	wire cq_wait_cur = (rq_count != 4'd0) && !fn_gseq_lt(cq_hg, rq_hg);
+	wire cq_wait_inflight =
+		(pri_dc_busy && !fn_gseq_lt(cq_hg, pri_dc_gseq)) ||
+		(pri_rec_due && !fn_gseq_lt(cq_hg, pri_dc_gseq)) ||
+		(cur_dc_busy && !fn_gseq_lt(cq_hg, cur_dc_gseq)) ||
+		(cur_rec_due && !fn_gseq_lt(cq_hg, cur_dc_gseq));
+	wire ctrl_head_ready = (cq_count != 4'd0) && !ctrl_busy &&
+		!cq_wait_pri && !cq_wait_cur && !cq_wait_inflight;
+
+	wire pri_wait_ctl =
+		(ctrl_busy && !fn_gseq_lt(pq_hg, ctrl_act_gseq)) ||
+		((cq_count != 4'd0) && !fn_gseq_lt(pq_hg, cq_hg));
+	wire pri_head_ready = (pq_count != 4'd0) && !pri_dc_busy && !pri_rec_due &&
+		!pri_wait_ctl && pq_head_epoch_ok;
+
+	wire cur_wait_ctl =
+		(ctrl_busy && !fn_gseq_lt(rq_hg, ctrl_act_gseq)) ||
+		((cq_count != 4'd0) && !fn_gseq_lt(rq_hg, cq_hg));
+	wire cur_head_ready = (rq_count != 4'd0) && !cur_dc_busy && !cur_rec_due &&
+		!cur_wait_ctl && rq_head_epoch_ok;
+	reg ctrl_head_ready_r, pri_head_ready_r, cur_head_ready_r;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			ctrl_head_ready_r <= 1'b0;
+			pri_head_ready_r  <= 1'b0;
+			cur_head_ready_r  <= 1'b0;
+		end else if (pop_cq || pop_pq || pop_rq || do_enq || (st != ST_IDLE)) begin
+			ctrl_head_ready_r <= 1'b0;
+			pri_head_ready_r  <= 1'b0;
+			cur_head_ready_r  <= 1'b0;
+		end else begin
+			ctrl_head_ready_r <= ctrl_head_ready;
+			pri_head_ready_r  <= pri_head_ready;
+			cur_head_ready_r  <= cur_head_ready;
+		end
+	end
+	wire ctrl_head_go = ctrl_head_ready_r;
+	wire pri_head_go  = pri_head_ready_r;
+	wire cur_head_go  = cur_head_ready_r;
+
+	/* ------------------------------------------------ Shared Arithmetic Units */
+	reg  [ADDR_W-1:0] amb_add_a, amb_add_b;
+	wire [ADDR_W-1:0] amb_add_s;
+	wire              amb_add_co_unused;
+	am_add #(.W(ADDR_W)) u_amb_add (
+		.a(amb_add_a), .b(amb_add_b), .ci(1'b0), .s(amb_add_s), .co(amb_add_co_unused)
+	);
+
+	wire [31:0] ev_seq_inc_lo, ev_seq_inc_hi;
+	wire        ev_seq_co_lo, ev_seq_co_hi_unused;
+	am_add #(.W(32)) u_ev_seq_l (.a(cur_ev_seq_next[31:0]),  .b(32'd0), .ci(1'b1),         .s(ev_seq_inc_lo), .co(ev_seq_co_lo));
+	am_add #(.W(32)) u_ev_seq_h (.a(cur_ev_seq_next[63:32]), .b(32'd0), .ci(ev_seq_co_lo), .s(ev_seq_inc_hi), .co(ev_seq_co_hi_unused));
+
+	wire [15:0] ev_wptr_inc;
+	wire        ev_wptr_co_unused;
+	am_add #(.W(16)) u_ev_wptr_add (.a(cur_ev_wptr), .b(16'd0), .ci(1'b1), .s(ev_wptr_inc), .co(ev_wptr_co_unused));
+
+	reg [15:0] i2c_bytes_done, i2c_buf_idx;
+	wire [15:0] i2c_bytes_done_inc, i2c_buf_idx_p4, i2c_rem_bytes;
+	wire        i2c_inc_co0_unused, i2c_inc_co1_unused, i2c_rem_bo_unused;
+	am_add #(.W(16)) u_i2c_bd_add  (.a(i2c_bytes_done), .b(16'd0), .ci(1'b1), .s(i2c_bytes_done_inc), .co(i2c_inc_co0_unused));
+	am_add #(.W(16)) u_i2c_idx_add (.a(i2c_buf_idx),    .b(16'd4), .ci(1'b0), .s(i2c_buf_idx_p4),     .co(i2c_inc_co1_unused));
+	am_sub #(.W(16)) u_i2c_rem_sub (.a(i2c_bytes_done), .b(i2c_buf_idx), .bi(1'b0), .d(i2c_rem_bytes), .bo(i2c_rem_bo_unused));
+
+	/* 64-byte scratch buffer for AMB reads/writes */
+	reg [511:0] lb_wdata, lb_rdata;
+	reg [63:0]  lb_wbe;
+
+	/* Mode validation subtractors (0x52 SET_MODE, reading from lb_rdata) */
+	wire [31:0] md_struct_bytes = lb_rdata[31:0];
+	wire [31:0] md_pclk_khz     = lb_rdata[63:32];
+	wire [15:0] md_hactive      = lb_rdata[79:64];
+	wire [15:0] md_hsync_start  = lb_rdata[95:80];
+	wire [15:0] md_hsync_end    = lb_rdata[111:96];
+	wire [15:0] md_htotal       = lb_rdata[127:112];
+	wire [15:0] md_vactive      = lb_rdata[143:128];
+	wire [15:0] md_vsync_start  = lb_rdata[159:144];
+	wire [15:0] md_vsync_end    = lb_rdata[175:160];
+	wire [15:0] md_vtotal       = lb_rdata[191:176];
+	wire [31:0] md_flags        = lb_rdata[223:192];
+
+	wire [15:0] md_hfp, md_hsync, md_hbp, md_vfp, md_vsync, md_vbp;
+	wire        md_hfp_bo, md_hsync_bo, md_hbp_bo, md_vfp_bo, md_vsync_bo, md_vbp_bo;
+	am_sub #(.W(16)) u_md_hfp (.a(md_hsync_start), .b(md_hactive),     .bi(1'b0), .d(md_hfp),   .bo(md_hfp_bo));
+	am_sub #(.W(16)) u_md_hs  (.a(md_hsync_end),   .b(md_hsync_start), .bi(1'b0), .d(md_hsync), .bo(md_hsync_bo));
+	am_sub #(.W(16)) u_md_hbp (.a(md_htotal),      .b(md_hsync_end),   .bi(1'b0), .d(md_hbp),   .bo(md_hbp_bo));
+	am_sub #(.W(16)) u_md_vfp (.a(md_vsync_start), .b(md_vactive),     .bi(1'b0), .d(md_vfp),   .bo(md_vfp_bo));
+	am_sub #(.W(16)) u_md_vs  (.a(md_vsync_end),   .b(md_vsync_start), .bi(1'b0), .d(md_vsync), .bo(md_vsync_bo));
+	am_sub #(.W(16)) u_md_vbp (.a(md_vtotal),      .b(md_vsync_end),   .bi(1'b0), .d(md_vbp),   .bo(md_vbp_bo));
+
+	wire md_invalid_desc =
+		(md_struct_bytes != 32'd64) ||
+		(|md_flags[31:2]) ||
+		(|lb_rdata[511:320]) ||
+		(md_pclk_khz == 32'd0) ||
+		(md_hactive == 16'd0) || (md_vactive == 16'd0) ||
+		md_hfp_bo || md_hsync_bo || (md_hsync == 16'd0) || md_hbp_bo ||
+		md_vfp_bo || md_vsync_bo || (md_vsync == 16'd0) || md_vbp_bo;
+
+	wire md_limits_bad = (ARBITRARY_PCLK != 0) ? (
+		(md_hactive > MAX_HACTIVE) || (md_htotal > MAX_HTOTAL) ||
+		(md_hfp == 16'd0) || (md_hsync == 16'd0) || (md_hbp == 16'd0) ||
+		(md_vactive > MAX_VACTIVE) || (md_vtotal > MAX_VTOTAL) ||
+		(md_vfp == 16'd0) || (md_vsync == 16'd0) || (md_vbp == 16'd0) ||
+		(md_pclk_khz < PCLK_MIN_KHZ) || (md_pclk_khz > PCLK_MAX_KHZ) ||
+		((TMDS_SCRAMBLE == 0) && (md_pclk_khz > 32'd340000))
+	) : (
+		(md_hactive > 16'd1920) || (md_htotal > 16'd2200) ||
+		(md_hfp == 16'd0) || (md_hsync == 16'd0) || (md_hbp == 16'd0) ||
+		(md_vactive > 16'd1080) || (md_vtotal > 16'd1125) ||
+		(md_vfp == 16'd0) || (md_vsync == 16'd0) || (md_vbp == 16'd0)
+	);
+
+	wire [223:0] m_tbl0 = fn_mode_entry(1'b0);
+	wire [223:0] m_tbl1 = fn_mode_entry(1'b1);
+	wire [191:0] m_req_key = {
+		md_flags,
+		md_vtotal, md_vsync_end, md_vsync_start, md_vactive,
+		md_htotal, md_hsync_end, md_hsync_start, md_hactive,
+		md_pclk_khz
+	};
+	wire md_match0 = (m_req_key == m_tbl0[191:0]);
+	wire md_match1 = (DC_TEST_MODE == 0) && (m_req_key == m_tbl1[191:0]);
+	wire md_supported = !md_limits_bad && ((ARBITRARY_PCLK != 0) || md_match0 || md_match1);
+
+	wire        md_invalid_desc_ev = md_invalid_desc;
+	wire        md_supported_ev    = md_supported;
+	wire        md_match0_ev       = md_match0;
+	wire        md_match1_ev       = md_match1;
+	wire [15:0] md_hfp_ev          = md_hfp;
+	wire [15:0] md_hsync_ev        = md_hsync;
+	wire [15:0] md_hbp_ev          = md_hbp;
+	wire [15:0] md_vfp_ev          = md_vfp;
+	wire [15:0] md_vsync_ev        = md_vsync;
+	wire [15:0] md_vbp_ev          = md_vbp;
+
+	/* 256-byte I2C payload buffer (0x57 I2C_XFER): 64 words of 4 byte lanes,
+	 * written a cycle after the FSM asks (no reset, so it is a distributed
+	 * RAM; nothing reads a byte the cycle after it is written).  Without
+	 * I2C it does not exist. */
+	reg        i2c_bw4, i2c_bw1;
+	reg [5:0]  i2c_bw4_a;
+	reg [31:0] i2c_bw4_d;
+	reg [7:0]  i2c_bw1_a, i2c_bw1_d;
+	wire [7:0]  i2c_rd1;
+	wire [31:0] i2c_rd4;
+	reg [15:0] i2c_status_r;
+	reg [2:0]  i2c_sub_st;
+	reg [2:0]  i2c_step_id;
+	reg        i2c_last_byte_r;
+	reg [4:0]  i2c_cmd_bits;
+	reg [7:0]  i2c_tx_byte;
+	reg        i2c_is_rd_byte, i2c_is_wr_data, i2c_need_stop;
+
+	/* AMB Modes */
+	localparam [2:0]
+		AMB_WR_DW1  = 3'd0,
+		AMB_WR_DW2  = 3'd1,
+		AMB_WR_32L  = 3'd2,
+		AMB_WR_VAR4 = 3'd3,
+		AMB_RD_32L  = 3'd4,
+		AMB_RD_DW1  = 3'd5;
+
+	/* Unified FSM States */
+	localparam [4:0]
+		ST_IDLE            = 5'd0,
+		ST_AMB_REQ         = 5'd1,
+		ST_AMB_RSP         = 5'd2,
+		ST_REC_STEP        = 5'd3,
+		ST_COMP_STEP       = 5'd4,
+		ST_DISP_SET_0      = 5'd5,
+		ST_DISP_SET_RST    = 5'd6,
+		ST_DISP_SET_EN0    = 5'd7,
+		ST_DISP_SET_CUR_LD = 5'd8,
+		ST_MODE_RD         = 5'd9,
+		ST_MODE_EVAL       = 5'd10,
+		ST_MODE_PROG       = 5'd11,
+		ST_MODE_WR         = 5'd12,
+		ST_QSTATE_RD       = 5'd13,
+		ST_QSTATE_WR       = 5'd14,
+		ST_QMODES_WR       = 5'd15,
+		ST_EV_RD_STAT      = 5'd16,
+		ST_EV_WR           = 5'd17,
+		ST_I2C_DMA_RD      = 5'd18,
+		ST_I2C_RUN         = 5'd19,
+		ST_I2C_DMA_WR      = 5'd20,
+		ST_I2C_HDR_WR      = 5'd21,
+		ST_RST_SCAN        = 5'd22,
+		ST_RST_FLIP_WR     = 5'd23,
+		ST_RST_MODE_WR     = 5'd24,
+		ST_RST_I2C_WR      = 5'd25,
+		ST_PRI_STAGE       = 5'd26,
+		ST_CUR_STAGE       = 5'd27,
+		ST_CTRL_DISPATCH   = 5'd28,
+		ST_PROT_CHK        = 5'd29;
+
+	reg [4:0] st, ret_st;
+	reg [3:0] sub_step;
+	reg [2:0] amb_mode;
+	reg       amb_err_acc, amb_half_beat;
+	reg [ADDR_W-1:0] amb_cur_addr;
+	reg [31:0] amb_w_dw0, amb_w_dw1, amb_r_dw0;
+	reg [3:0]  amb_byte_be;
+	reg [1:0] comp_src_kind; /* 0=ctrl, 1=reset_ctrl, 2=reset_pri/cur (none) */
+	reg [63:0] comp_lat_pa, comp_lat_val;
+	reg        comp_lat_en, comp_lat_irq;
+	reg        rec_tgt_plane;
+	reg        rec_irq_en_lat;
+	reg [31:0] rec_val_lat, rec_fc_lat, rec_ts_lo_lat, rec_ts_hi_lat;
+	reg [63:0] rec_pa_lat;
+	reg        reset_cancel_done;
+	reg [2:0]  ev_cur_kind;	/* 1=VSYNC, 2=HOTPLUG, 3=UNDERFLOW, 4=DISP_ERROR */
+	reg [31:0] ev_cur_fc, ev_cur_ts_lo, ev_cur_ts_hi, ev_cur_payload;
+	reg [1:0]  qmodes_idx;
+	reg [7:0]  dc_wait_cnt;
+	reg [31:0] qstate_snap_ts_lo, qstate_snap_ts_hi, qstate_snap_fc;
+	reg [31:0] mode_wr_status, mode_wr_pclk, mode_wr_id;
+	reg [63:0] rst_aux_pa;
+	reg [7:0]  set_next_flags;
+	reg [31:0] set_cur_pos_lat;
+	reg        set_cur_vis_lat;
+	reg        rst_from_active_ctrl;
+
+	assign disp_reset_busy = disp_reset_wait && !reset_cancel_done;
+	wire [LINE_SHIFT-3:0] amb_dw_lane = amb_cur_addr[LINE_SHIFT-1:2];
+
+	/* Combinational AMB address offset adder */
+	always @(*) begin
+		amb_add_a = amb_cur_addr;
+		amb_add_b = {ADDR_W{1'b0}};
+		case (st)
+		ST_REC_STEP:    amb_add_b = (sub_step == 4'd1) ? {{(ADDR_W-4){1'b0}}, 4'd8} : {{(ADDR_W-3){1'b0}}, 3'd4};
+		ST_RST_FLIP_WR: amb_add_b = (sub_step == 4'd1) ? {{(ADDR_W-4){1'b0}}, 4'd8} : {{(ADDR_W-3){1'b0}}, 3'd4};
+		ST_MODE_RD:     amb_add_b = {{(ADDR_W-6){1'b0}}, 6'd32};
+		ST_MODE_WR:     amb_add_b = (sub_step == 4'd0) ? {{(ADDR_W-6){1'b0}}, 6'd32} : {{(ADDR_W-5){1'b0}}, 5'h1C};
+		ST_RST_MODE_WR: amb_add_b = {{(ADDR_W-5){1'b0}}, 5'h1C};
+		ST_QSTATE_WR:   amb_add_b = (sub_step == 4'd3) ? {{(ADDR_W-7){1'b0}}, 7'd64} : {{(ADDR_W-6){1'b0}}, 6'd32};
+		ST_QMODES_WR:   amb_add_b = {{(ADDR_W-6){1'b0}}, 6'd32};
+		ST_I2C_DMA_RD:  amb_add_b = {{(ADDR_W-3){1'b0}}, 3'd4};
+		ST_I2C_DMA_WR:  amb_add_b = {{(ADDR_W-3){1'b0}}, 3'd4};
+		default:        amb_add_b = {ADDR_W{1'b0}};
+		endcase
+	end
+
+	/* Address add for Event Ring slot = cur_ev_ring_pa + {cur_ev_wptr[14:0], 5'd0} handled cleanly via dedicated wire */
+	wire [ADDR_W-1:0] ev_slot_off;
+	wire [ADDR_W-1:0] ev_slot_addr;
+	wire              ev_slot_co_unused;
+	generate
+	if (ADDR_W > 20) begin : g_ev_off_hi
+		assign ev_slot_off = {{(ADDR_W-20){1'b0}}, cur_ev_wptr[14:0], 5'd0};
+	end else begin : g_ev_off_lo
+		assign ev_slot_off = {cur_ev_wptr[ADDR_W-6:0], 5'd0};
+	end
+	endgenerate
+	am_add #(.W(ADDR_W)) u_ev_slot_add (
+		.a(cur_ev_ring_pa), .b(ev_slot_off), .ci(1'b0), .s(ev_slot_addr), .co(ev_slot_co_unused)
+	);
+
+	/* 64B offset helpers for QUERY_MODES (0x55): dst_pa + 64, dst_pa + 128 */
+	wire [ADDR_W-1:0] qm_off = (qmodes_idx == 2'd0) ? {ADDR_W{1'b0}} :
+	                           (qmodes_idx == 2'd1) ? {{(ADDR_W-7){1'b0}}, 7'd64} :
+	                                                  {{(ADDR_W-8){1'b0}}, 8'd128};
+	wire [ADDR_W-1:0] qm_blk_addr;
+	wire              qm_blk_co_unused;
+	am_add #(.W(ADDR_W)) u_qm_blk_add (
+		.a(ctrl_act_pa0[ADDR_W-1:0]), .b(qm_off), .ci(1'b0), .s(qm_blk_addr), .co(qm_blk_co_unused)
+	);
+
+	/* 24B Query_modes helper: returned_modes = min(max_modes, TOTAL_MODES) */
+	wire qm_arg0_nz  = (ctrl_act_arg0 != 32'd0);
+	wire qm_arg0_ge2 = (ctrl_act_arg0[31:1] != 31'd0);
+	wire [31:0] qm_ret_modes = (DC_TEST_MODE != 0 || FIXED_VGA != 0) ?
+		(qm_arg0_nz ? 32'd1 : 32'd0) :
+		(qm_arg0_ge2 ? 32'd2 : {31'd0, ctrl_act_arg0[0]});
+
+	/* Helper: mode descriptor pack into 512 bits */
+	wire [223:0] m_e0 = fn_mode_entry(1'b0);
+	wire [223:0] m_e1 = fn_mode_entry(1'b1);
+
+	/* Helper signals & pure combinational wires (avoid BLKSEQ inside sequential always) */
+	integer ii, di;
+	reg [15:0]  md_prog_hfp, md_prog_hs, md_prog_hbp, md_prog_vfp, md_prog_vs, md_prog_vbp;
+	reg [1:0]   md_prog_flags;
+	reg         md_prog_psel;
+
+	wire [6:0]  enq_seq_inc = fn_inc7(enq_seq);
+	wire [7:0]  dc_wait_dec = fn_dec8(dc_wait_cnt);
+	wire [15:0] ctrl_cap_mask_w = fn_pow2_mask16(ctrl_act_arg0[15:0]);
+	wire [223:0] qm_sel_w = (qmodes_idx == 2'd1 || FIXED_VGA != 0) ? m_e0 : m_e1;
+
+	wire st_idle_ready = (st == ST_IDLE) && !(disp_reset_wait && !reset_cancel_done) &&
+		!cp_halted && !cp_faulted && !disp_reset_wait;
+	wire st_idle_i2c_fin = ctrl_busy && (ctrl_act_op == OP_DISP_I2C_XFER) &&
+		ctrl_i2c_started && (i2c_step_id == 3'd7);
+	wire st_idle_rec = pri_rec_due || cur_rec_due;
+	wire st_idle_evchk = any_evchk;
+	wire st_idle_evwr = any_evwr;
+	wire st_idle_cmd_base = st_idle_ready && !st_idle_i2c_fin && !st_idle_rec && !st_idle_evchk && !st_idle_evwr && !any_blank_clr;
+
+	wire pop_cq = (st_idle_cmd_base && ctrl_head_go) ||
+		((st == ST_RST_SCAN) && !(ctrl_busy && !ctrl_i2c_started) && (cq_count != 4'd0));
+	wire pop_pq = (st_idle_cmd_base && !ctrl_head_go && pri_head_go) ||
+		((st == ST_RST_SCAN) && !(ctrl_busy && !ctrl_i2c_started) && (cq_count == 4'd0) && (pq_count != 4'd0));
+	wire pop_rq = (st_idle_cmd_base && !ctrl_head_go && !pri_head_go && cur_head_go) ||
+		((st == ST_RST_SCAN) && !(ctrl_busy && !ctrl_i2c_started) && (cq_count == 4'd0) && (pq_count == 4'd0) && (rq_count != 4'd0));
+
+
+	/* Parameter-width-safe 32B/64B AMB line adapter */
+	wire [LINE_BYTES*8-1:0] amb_32l_wdata;
+	wire [LINE_BYTES-1:0]   amb_32l_wbe;
+	wire [511:0]            rsp_rdata_512;
+	generate
+	if (LINE_BYTES == 64) begin : g_amb64
+		assign amb_32l_wdata = amb_half_beat ?
+			(amb_cur_addr[5] ? {lb_wdata[255:0], 256'd0} : {256'd0, lb_wdata[255:0]}) :
+			lb_wdata;
+		assign amb_32l_wbe = amb_half_beat ?
+			(amb_cur_addr[5] ? {lb_wbe[31:0], 32'd0} : {32'd0, lb_wbe[31:0]}) :
+			lb_wbe;
+		assign rsp_rdata_512 = rsp_rdata;
+	end else begin : g_amb32
+		assign amb_32l_wdata = amb_half_beat ? lb_wdata[511:256] : lb_wdata[255:0];
+		assign amb_32l_wbe   = amb_half_beat ? lb_wbe[63:32]    : lb_wbe[31:0];
+		assign rsp_rdata_512 = {256'd0, rsp_rdata};
+	end
+	endgenerate
+
+	/* FIXED_VGA's SET_MODE: the descriptor's line is checked as the response
+	 * arrives (no lb_rdata): INVALID_DESC for what needs no subtraction, else
+	 * OK only for the one mode's 224 bits (a non-monotonic timing is then
+	 * UNSUPPORTED, not INVALID_DESC). */
+	wire [223:0] fx_desc = {m_tbl0[191:0], 32'd64};
+	wire fx_rsp_inv =
+		(rsp_rdata_512[31:0] != 32'd64) ||
+		(|rsp_rdata_512[223:194]) ||
+		(|rsp_rdata_512[511:320]) ||
+		(rsp_rdata_512[63:32] == 32'd0) ||
+		(rsp_rdata_512[79:64] == 16'd0) || (rsp_rdata_512[143:128] == 16'd0);
+	wire fx_rsp_ok = (rsp_rdata_512[223:0] == fx_desc);
+	reg fx_inv_r, fx_ok_r;
+	wire md_invalid_desc_x = (FIXED_VGA != 0) ? fx_inv_r : md_invalid_desc_ev;
+	wire md_supported_x    = (FIXED_VGA != 0) ? fx_ok_r  : md_supported_ev;
+
+	wire [63:0] rq_base_h_rep = {
+		rq_base[rq_head_rep[7]][63:48],
+		rq_base[rq_head_rep[6]][47:32],
+		rq_base[rq_head_rep[5]][31:16],
+		rq_base[rq_head_rep[4]][15:0]
+	};
+
+	/* Main control, DSQ, DC, and AMB state machine */
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			st <= ST_IDLE;
+			ret_st <= ST_IDLE;
+			sub_step <= 4'd0;
+			amb_mode <= AMB_WR_DW1;
+			amb_err_acc <= 1'b0;
+			amb_half_beat <= 1'b0;
+			amb_cur_addr <= {ADDR_W{1'b0}};
+			amb_w_dw0 <= 32'd0;
+			amb_w_dw1 <= 32'd0;
+			amb_r_dw0 <= 32'd0;
+			amb_byte_be <= 4'hF;
+
+			d_we <= {NUM_DC{1'b0}};
+			d_idx <= 6'd0;
+			d_wdata <= 32'd0;
+			d_wmask <= 32'hFFFF_FFFF;
+			d_ridx <= 6'd0;
+			flip_valid <= {NUM_DC{1'b0}};
+			flip_plane <= 1'b0;
+			flip_base <= 32'd0;
+			dc_err <= {(NUM_DC*2){1'b0}};
+			prot_chk_valid <= 1'b0;
+			prot_chk_pa <= {ADDR_W{1'b0}};
+			prot_chk_is_cur <= 1'b0;
+			cur_disp_id <= 3'd0;
+			ctrl_act_did <= 3'd0;
+			pri_dc_did <= 3'd0;
+			cur_dc_did <= 3'd0;
+			req_valid <= 1'b0;
+			req_write <= 1'b0;
+			req_line <= {(ADDR_W-LINE_SHIFT){1'b0}};
+			req_be <= {LINE_BYTES{1'b0}};
+			req_wdata <= {(LINE_BYTES*8){1'b0}};
+			req_tag <= 8'd0;
+			ev_flip <= 1'b0;
+			disp_irq <= 1'b0;
+			disp_takeover <= 1'b0;
+
+			cq_head <= 3'd0; cq_tail <= 3'd0; cq_count <= 4'd0;
+			pq_head <= 3'd0; pq_tail <= 3'd0; pq_count <= 4'd0;
+			rq_head <= 3'd0; rq_tail <= 3'd0; rq_count <= 4'd0;
+			for (ii = 0; ii < 16; ii = ii + 1)
+				rq_head_rep[ii] <= 3'd0;
+			enq_seq <= 7'd0;
+
+			for (di = 0; di < NUM_DC; di = di + 1) begin
+				boot_disp_active_q[di] <= (di == 0 && HAS_BOOT_DISP != 0) ? 1'b1 : 1'b0;
+				r_enable[di] <= (di == 0 && HAS_BOOT_DISP != 0) ? 1'b1 : 1'b0;
+				r_test[di] <= 1'b0;
+				mode_valid[di] <= (di == 0 && HAS_BOOT_DISP != 0) ? 1'b1 : 1'b0;
+				has_image[di] <= (di == 0 && HAS_BOOT_DISP != 0) ? 1'b1 : 1'b0;
+				has_cursor_image[di] <= 1'b0;
+				cursor_visible[di] <= 1'b0;
+				underflow_sticky[di] <= 1'b0;
+				blank_clr_pend[di] <= 1'b0;
+				flip_rec_wr_err[di] <= 1'b0;
+				active_scanout_fmt[di] <= (di == 0 && HAS_BOOT_DISP != 0) ? 8'h28 : 8'd0;
+				active_dc_fmt[di] <= 2'd0;
+				active_fb_base[di] <= 64'd0;
+				active_fb_stride[di] <= 32'd0;
+				active_cursor_base[di] <= 64'd0;
+				active_cursor_pos[di] <= 32'd0;
+				last_flip_cookie_pri[di] <= 32'd0;
+				last_flip_cookie_cur[di] <= 32'd0;
+				act_pclk_khz_q[di]    <= (di == 0 && HAS_BOOT_DISP != 0) ? m_e0[31:0]    : 32'd0;
+				act_hactive_q[di]     <= (di == 0 && HAS_BOOT_DISP != 0) ? m_e0[47:32]   : 16'd0;
+				act_hsync_start_q[di] <= (di == 0 && HAS_BOOT_DISP != 0) ? m_e0[63:48]   : 16'd0;
+				act_hsync_end_q[di]   <= (di == 0 && HAS_BOOT_DISP != 0) ? m_e0[79:64]   : 16'd0;
+				act_htotal_q[di]      <= (di == 0 && HAS_BOOT_DISP != 0) ? m_e0[95:80]   : 16'd0;
+				act_vactive_q[di]     <= (di == 0 && HAS_BOOT_DISP != 0) ? m_e0[111:96]  : 16'd0;
+				act_vsync_start_q[di] <= (di == 0 && HAS_BOOT_DISP != 0) ? m_e0[127:112] : 16'd0;
+				act_vsync_end_q[di]   <= (di == 0 && HAS_BOOT_DISP != 0) ? m_e0[143:128] : 16'd0;
+				act_vtotal_q[di]      <= (di == 0 && HAS_BOOT_DISP != 0) ? m_e0[159:144] : 16'd0;
+				act_mode_flags_q[di]  <= (di == 0 && HAS_BOOT_DISP != 0) ? m_e0[191:160] : 32'd0;
+				act_mode_id_q[di]     <= (di == 0 && HAS_BOOT_DISP != 0) ? m_e0[223:192] : 32'hFFFF_FFFF;
+
+				ev_ring_en[di] <= 1'b0; ev_irq_en[di] <= 1'b0; ev_ring_dma_err[di] <= 1'b0;
+				ev_enable_mask[di] <= 4'd0; ev_ring_pa[di] <= {ADDR_W{1'b0}};
+				ev_cap_mask[di] <= 16'd0; ev_wptr[di] <= 16'd0;
+				ev_seq_next[di] <= 64'd1; last_event_seq[di] <= 64'd0;
+				ev_pend_vsync[di] <= 1'b0; ev_pend_hotplug[di] <= 1'b0;
+				ev_pend_underflow[di] <= 1'b0; ev_pend_err[di] <= 1'b0;
+				ev_latch_hotplug[di] <= 1'b0; ev_pend_dc_err_chk[di] <= 1'b0;
+				ev_vs_fc[di] <= 32'd0; ev_vs_ts_lo[di] <= 32'd0; ev_vs_ts_hi[di] <= 32'd0;
+				ev_hp_fc[di] <= 32'd0; ev_hp_ts_lo[di] <= 32'd0; ev_hp_ts_hi[di] <= 32'd0;
+				ev_uf_fc[di] <= 32'd0; ev_uf_ts_lo[di] <= 32'd0; ev_uf_ts_hi[di] <= 32'd0;
+				ev_er_fc[di] <= 32'd0; ev_er_ts_lo[di] <= 32'd0; ev_er_ts_hi[di] <= 32'd0;
+				ev_er_payload[di] <= 32'd0;
+				qstate_snap_conn[di] <= 1'b1;
+				pending_err_ev[di] <= 1'b0;
+				pending_err_code[di] <= 32'd0;
+			end
+
+			ctrl_busy <= 1'b0; ctrl_i2c_started <= 1'b0;
+			ctrl_act_op <= 8'd0; ctrl_act_gseq <= 7'd0; ctrl_act_hflags <= 16'd0;
+			ctrl_act_pa0 <= 64'd0; ctrl_act_comp_pa <= 64'd0; ctrl_act_comp_v <= 64'd0;
+			ctrl_act_arg0 <= 32'd0; ctrl_act_arg1 <= 32'd0;
+
+			pri_dc_busy <= 1'b0; pri_dc_imm <= 1'b0; pri_rec_due <= 1'b0; pri_rec_en_q <= 1'b0;
+			pri_rec_irq_q <= 1'b0; pri_rec_cancel_q <= 1'b0;
+			pri_dc_gseq <= 7'd0; pri_dc_base <= 64'd0; pri_dc_rec_pa <= 64'd0;
+			pri_dc_stride <= 32'd0; pri_rec_fc_q <= 32'd0;
+			pri_rec_ts_lo_q <= 32'd0; pri_rec_ts_hi_q <= 32'd0;
+			pri_dc_fmt8 <= 8'd0; pri_dc_dcfmt <= 2'd0; pri_dc_val <= 31'd0;
+
+			cur_dc_busy <= 1'b0; cur_dc_imm <= 1'b0; cur_dc_internal <= 1'b0; cur_rec_due <= 1'b0;
+			cur_rec_en_q <= 1'b0; cur_rec_irq_q <= 1'b0; cur_rec_cancel_q <= 1'b0;
+			cur_dc_gseq <= 7'd0; cur_dc_base <= 64'd0; cur_dc_rec_pa <= 64'd0;
+			cur_rec_fc_q <= 32'd0; cur_rec_ts_lo_q <= 32'd0; cur_rec_ts_hi_q <= 32'd0;
+			cur_dc_val <= 31'd0;
+
+			comp_src_kind <= 2'd0; comp_lat_pa <= 64'd0; comp_lat_val <= 64'd0;
+			comp_lat_en <= 1'b0; comp_lat_irq <= 1'b0;
+			rec_tgt_plane <= 1'b0; rec_irq_en_lat <= 1'b0;
+			rec_val_lat <= 32'd0; rec_fc_lat <= 32'd0;
+			rec_ts_lo_lat <= 32'd0; rec_ts_hi_lat <= 32'd0; rec_pa_lat <= 64'd0;
+			reset_cancel_done <= 1'b0;
+			ev_cur_kind <= 3'd0;
+			ev_cur_fc <= 32'd0; ev_cur_ts_lo <= 32'd0; ev_cur_ts_hi <= 32'd0;
+			ev_cur_payload <= 32'd0;
+			qmodes_idx <= 2'd0; dc_wait_cnt <= 8'd0;
+			qstate_snap_ts_lo <= 32'd0; qstate_snap_ts_hi <= 32'd0;
+			qstate_snap_fc <= 32'd0;
+			mode_wr_status <= 32'd0; mode_wr_pclk <= 32'd0; mode_wr_id <= 32'd0;
+			rst_aux_pa <= 64'd0;
+			set_next_flags <= 8'd0;
+			set_cur_pos_lat <= 32'd0; set_cur_vis_lat <= 1'b0;
+			rst_from_active_ctrl <= 1'b0;
+			i2c_bytes_done <= 16'd0; i2c_buf_idx <= 16'd0;
+			md_prog_psel <= 1'b0; md_prog_flags <= 2'd0;
+			md_prog_hfp <= 16'd0; md_prog_hs <= 16'd0; md_prog_hbp <= 16'd0;
+			md_prog_vfp <= 16'd0; md_prog_vs <= 16'd0; md_prog_vbp <= 16'd0;
+			i2c_status_r <= 16'd0; i2c_sub_st <= 3'd0; i2c_step_id <= 3'd0; i2c_last_byte_r <= 1'b0;
+			i2c_cmd_bits <= 5'd0; i2c_tx_byte <= 8'd0;
+			i2c_is_rd_byte <= 1'b0; i2c_is_wr_data <= 1'b0; i2c_need_stop <= 1'b0;
+			lb_wdata <= 512'd0; lb_rdata <= 512'd0; lb_wbe <= 64'd0;
+			fx_inv_r <= 1'b0; fx_ok_r <= 1'b0;
+			i2c_bw4 <= 1'b0; i2c_bw1 <= 1'b0;
+			i2c_bw4_a <= 6'd0; i2c_bw4_d <= 32'd0; i2c_bw1_a <= 8'd0; i2c_bw1_d <= 8'd0;
+		end else begin
+			d_we <= {NUM_DC{1'b0}};
+			flip_valid <= {NUM_DC{1'b0}};
+			i2c_bw4 <= 1'b0;
+			i2c_bw1 <= 1'b0;
+			ev_flip <= 1'b0;
+			disp_irq <= 1'b0;
+			disp_takeover <= 1'b0;
+
+			/* ------------------------------------ Continuous DC taken[1:0] capture */
+			if (pri_taken && pri_dc_busy) begin
+				pri_dc_busy <= 1'b0;
+				for (di = 0; di < NUM_DC; di = di + 1) begin
+					if ({29'd0, pri_did_eff} == di) begin
+						if (!pri_taken_cancel) begin
+							if (r_enable[di] && !has_image[di])
+								blank_clr_pend[di] <= 1'b1;
+							has_image[di] <= 1'b1;
+							active_fb_base[di] <= pri_dc_base;
+							active_fb_stride[di] <= pri_dc_stride;
+							active_scanout_fmt[di] <= pri_dc_fmt8;
+							active_dc_fmt[di] <= pri_dc_dcfmt;
+							if (boot_disp_active_q[di]) begin
+								boot_disp_active_q[di] <= 1'b0;
+								disp_takeover <= 1'b1;
+							end
+						end
+						last_flip_cookie_pri[di] <= {pri_taken_cancel, pri_dc_val};
+					end
+				end
+				if (pri_rec_en_q) begin
+					pri_rec_due <= 1'b1;
+					pri_rec_cancel_q <= pri_taken_cancel;
+					pri_rec_fc_q <= pri_frame_count;
+					pri_rec_ts_lo_q <= timestamp_lo;
+					pri_rec_ts_hi_q <= timestamp_hi;
+				end
+			end
+
+			if (curp_taken && cur_dc_busy) begin
+				cur_dc_busy <= 1'b0;
+				if (!cur_dc_internal) begin
+					for (di = 0; di < NUM_DC; di = di + 1) begin
+						if ({29'd0, curp_did_eff} == di) begin
+							if (!curp_taken_cancel) begin
+								has_cursor_image[di] <= 1'b1;
+								active_cursor_base[di] <= cur_dc_base;
+							end
+							last_flip_cookie_cur[di] <= {curp_taken_cancel, cur_dc_val};
+						end
+					end
+					if (cur_rec_en_q) begin
+						cur_rec_due <= 1'b1;
+						cur_rec_cancel_q <= curp_taken_cancel;
+						cur_rec_fc_q <= curp_frame_count;
+						cur_rec_ts_lo_q <= timestamp_lo;
+						cur_rec_ts_hi_q <= timestamp_hi;
+					end
+				end
+				cur_dc_internal <= 1'b0;
+			end
+
+			/* ------------------------------------ DC Event Capture */
+			if (disp_reset_pulse) begin
+				for (di = 0; di < NUM_DC; di = di + 1) begin
+					ev_ring_en[di] <= 1'b0;
+					ev_irq_en[di] <= 1'b0;
+					ev_enable_mask[di] <= 4'd0;
+					ev_wptr[di] <= 16'd0;
+					ev_seq_next[di] <= 64'd1;
+					last_event_seq[di] <= 64'd0;
+					ev_ring_dma_err[di] <= 1'b0;
+					ev_pend_vsync[di] <= 1'b0;
+					ev_pend_hotplug[di] <= 1'b0;
+					ev_pend_underflow[di] <= 1'b0;
+					ev_pend_err[di] <= 1'b0;
+					ev_latch_hotplug[di] <= 1'b0;
+					ev_pend_dc_err_chk[di] <= 1'b0;
+					pending_err_ev[di] <= 1'b0;
+				end
+			end else if (cp_faulted) begin
+				for (di = 0; di < NUM_DC; di = di + 1) begin
+					ev_pend_vsync[di] <= 1'b0;
+					ev_pend_hotplug[di] <= 1'b0;
+					ev_pend_underflow[di] <= 1'b0;
+					ev_pend_err[di] <= 1'b0;
+					ev_latch_hotplug[di] <= 1'b0;
+					ev_pend_dc_err_chk[di] <= 1'b0;
+					pending_err_ev[di] <= 1'b0;
+				end
+			end else begin
+				for (di = 0; di < NUM_DC; di = di + 1) begin
+					if (dc_ev[di*3 + 0] && ev_ring_en[di] && ev_enable_mask[di][0] && !cp_halted && !disp_reset_wait) begin
+						ev_pend_vsync[di] <= 1'b1;
+						ev_vs_fc[di] <= frame_count[di*32 +: 32];
+						ev_vs_ts_lo[di] <= timestamp_lo;
+						ev_vs_ts_hi[di] <= timestamp_hi;
+					end
+					if (dc_ev[di*3 + 2] && (cp_halted || (ev_ring_en[di] && ev_enable_mask[di][1] && !disp_reset_wait)))
+						ev_latch_hotplug[di] <= 1'b1;
+					if (dc_ev[di*3 + 1])
+						ev_pend_dc_err_chk[di] <= 1'b1;
+					if (pending_err_ev[di]) begin
+						pending_err_ev[di] <= 1'b0;
+						if (ev_ring_en[di] && ev_enable_mask[di][3] && !disp_reset_wait) begin
+							ev_pend_err[di] <= 1'b1;
+							ev_er_fc[di] <= frame_count[di*32 +: 32];
+							ev_er_ts_lo[di] <= timestamp_lo;
+							ev_er_ts_hi[di] <= timestamp_hi;
+							ev_er_payload[di] <= pending_err_code[di];
+						end
+					end
+				end
+			end
+
+			if (!disp_reset_wait)
+				reset_cancel_done <= 1'b0;
+
+			/* ------------------------------------ Unified FSM */
+			case (st)
+			ST_IDLE: begin
+				if (disp_reset_wait && !reset_cancel_done) begin
+					st <= ST_RST_SCAN;
+				end else if (!cp_halted && !cp_faulted && !disp_reset_wait) begin
+					if (ctrl_busy && (ctrl_act_op == OP_DISP_I2C_XFER) && ctrl_i2c_started && (i2c_step_id == 3'd7)) begin
+						cur_disp_id <= ctrl_did_eff;
+						i2c_buf_idx <= 16'd0;
+						amb_cur_addr <= ctrl_act_pa0[ADDR_W-1:0];
+						if (!ctrl_act_hflags[0] && (i2c_bytes_done != 16'd0)) begin
+							amb_err_acc <= 1'b0;
+							sub_step <= 4'd0;
+							st <= ST_I2C_DMA_WR;
+						end else begin
+							amb_err_acc <= 1'b0;
+							st <= ST_I2C_HDR_WR;
+						end
+					end else if (pri_rec_due) begin
+						cur_disp_id <= pri_did_eff;
+						rec_tgt_plane <= 1'b0;
+						rec_irq_en_lat <= pri_rec_irq_q;
+						rec_val_lat <= {pri_rec_cancel_q, pri_dc_val};
+						rec_fc_lat <= pri_rec_fc_q;
+						rec_ts_lo_lat <= pri_rec_ts_lo_q;
+						rec_ts_hi_lat <= pri_rec_ts_hi_q;
+						rec_pa_lat <= pri_dc_rec_pa;
+						sub_step <= 4'd0;
+						amb_err_acc <= 1'b0;
+						st <= ST_REC_STEP;
+					end else if (cur_rec_due) begin
+						cur_disp_id <= curp_did_eff;
+						rec_tgt_plane <= 1'b1;
+						rec_irq_en_lat <= cur_rec_irq_q;
+						rec_val_lat <= {cur_rec_cancel_q, cur_dc_val};
+						rec_fc_lat <= cur_rec_fc_q;
+						rec_ts_lo_lat <= cur_rec_ts_lo_q;
+						rec_ts_hi_lat <= cur_rec_ts_hi_q;
+						rec_pa_lat <= cur_dc_rec_pa;
+						sub_step <= 4'd0;
+						amb_err_acc <= 1'b0;
+						st <= ST_REC_STEP;
+					end else if (any_evchk) begin
+						cur_disp_id <= evchk_did;
+						d_ridx <= DC_I_STATUS;
+						dc_wait_cnt <= 8'd2;
+						st <= ST_EV_RD_STAT;
+					end else if (any_evwr) begin
+						cur_disp_id <= evwr_did;
+						ev_cur_kind <= evwr_kind;
+						ev_cur_fc <= evwr_fc;
+						ev_cur_ts_lo <= evwr_ts_lo;
+						ev_cur_ts_hi <= evwr_ts_hi;
+						ev_cur_payload <= evwr_payload;
+						for (di = 0; di < NUM_DC; di = di + 1) begin
+							if ({29'd0, evwr_did} == di) begin
+								if (evwr_kind == 3'd4)
+									ev_pend_err[di] <= 1'b0;
+								else if (evwr_kind == 3'd2)
+									ev_pend_hotplug[di] <= 1'b0;
+								else if (evwr_kind == 3'd3)
+									ev_pend_underflow[di] <= 1'b0;
+								else
+									ev_pend_vsync[di] <= 1'b0;
+							end
+						end
+						sub_step <= 4'd0;
+						st <= ST_EV_WR;
+					end else if (ctrl_head_go) begin
+						cur_disp_id <= cq_did_eff;
+						ctrl_act_did <= cq_did_eff;
+						ctrl_busy <= 1'b1;
+						ctrl_i2c_started <= 1'b0;
+						ctrl_act_op <= cq_op[cq_head];
+						ctrl_act_gseq <= cq_gseq[cq_head];
+						ctrl_act_hflags <= cq_hflags[cq_head];
+						ctrl_act_pa0 <= cq_pa0[cq_head];
+						ctrl_act_comp_pa <= cq_comp_pa[cq_head];
+						ctrl_act_comp_v <= cq_comp_v[cq_head];
+						ctrl_act_arg0 <= cq_arg0[cq_head];
+						ctrl_act_arg1 <= cq_arg1[cq_head];
+						comp_src_kind <= 2'd0;
+						comp_lat_pa <= cq_comp_pa[cq_head];
+						comp_lat_en <= cq_hflags[cq_head][8];
+						comp_lat_irq <= cq_hflags[cq_head][9];
+						st <= ST_CTRL_DISPATCH;
+					end else if (any_blank_clr) begin
+						d_we <= fn_dc_oh(blank_clr_did); d_idx <= DC_I_CTRL;
+						d_wdata <= 32'd0; d_wmask <= 32'h0000_0400;
+						for (di = 0; di < NUM_DC; di = di + 1)
+							if ({29'd0, blank_clr_did} == di)
+								blank_clr_pend[di] <= 1'b0;
+					end else if (pri_head_go) begin
+						cur_disp_id <= pq_did_eff;
+						pri_dc_did <= pq_did_eff;
+						pri_dc_busy <= 1'b1;
+						pri_dc_imm <= pq_fflags[pq_head][1];
+						pri_dc_gseq <= pq_gseq[pq_head];
+						pri_dc_base <= pq_base[pq_head];
+						pri_dc_stride <= pq_stride[pq_head];
+						pri_dc_fmt8 <= pq_fmt8[pq_head];
+						pri_dc_dcfmt <= pq_dcfmt[pq_head];
+						pri_dc_val <= pq_val[pq_head];
+						pri_dc_rec_pa <= pq_rec_pa[pq_head];
+						pri_rec_en_q <= pq_fflags[pq_head][3];
+						pri_rec_irq_q <= pq_fflags[pq_head][5];
+						if (DO_PROT_CHK != 0) begin
+							prot_chk_valid <= 1'b1;
+							prot_chk_pa <= pq_base[pq_head][ADDR_W-1:0];
+							prot_chk_is_cur <= 1'b0;
+							st <= ST_PROT_CHK;
+						end else begin
+							sub_step <= 4'd0;
+							st <= ST_PRI_STAGE;
+						end
+					end else if (cur_head_go) begin
+						cur_disp_id <= rq_did_eff;
+						if (rq_is_set[rq_head_rep[3]]) begin
+							set_cur_pos_lat[15:0]  <= rq_base[rq_head_rep[4]][15:0];
+							set_cur_pos_lat[31:16] <= rq_base[rq_head_rep[5]][31:16];
+							set_cur_vis_lat <= rq_fflags[rq_head_rep[3]][0];
+							sub_step <= 4'd0;
+							st <= ST_CUR_STAGE;
+						end else if (DO_PROT_CHK != 0) begin
+							cur_dc_did <= rq_did_eff;
+							cur_dc_busy <= 1'b1;
+							cur_dc_imm <= rq_fflags[rq_head_rep[3]][1];
+							cur_dc_internal <= 1'b0;
+							cur_dc_gseq <= rq_gseq[rq_head_rep[3]];
+							cur_dc_base[15:0]  <= rq_base[rq_head_rep[4]][15:0];
+							cur_dc_base[31:16] <= rq_base[rq_head_rep[5]][31:16];
+							cur_dc_base[47:32] <= rq_base[rq_head_rep[6]][47:32];
+							cur_dc_base[63:48] <= rq_base[rq_head_rep[7]][63:48];
+							cur_dc_val[15:0]  <= rq_val[rq_head_rep[9]][15:0];
+							cur_dc_val[30:16] <= rq_val[rq_head_rep[10]][30:16];
+							cur_dc_rec_pa[15:0]  <= rq_rec_pa[rq_head_rep[11]][15:0];
+							cur_dc_rec_pa[31:16] <= rq_rec_pa[rq_head_rep[12]][31:16];
+							cur_dc_rec_pa[47:32] <= rq_rec_pa[rq_head_rep[13]][47:32];
+							cur_dc_rec_pa[63:48] <= rq_rec_pa[rq_head_rep[14]][63:48];
+							cur_rec_en_q <= rq_fflags[rq_head_rep[3]][3];
+							cur_rec_irq_q <= rq_fflags[rq_head_rep[3]][5];
+							prot_chk_valid <= 1'b1;
+							prot_chk_pa <= rq_base_h_rep[ADDR_W-1:0];
+							prot_chk_is_cur <= 1'b1;
+							st <= ST_PROT_CHK;
+						end else if (!rq_r_enable) begin
+							cur_dc_did <= rq_did_eff;
+							for (di = 0; di < NUM_DC; di = di + 1) begin
+								if ({29'd0, rq_did_eff} == di) begin
+									has_cursor_image[di] <= 1'b1;
+									active_cursor_base[di][15:0]  <= rq_base[rq_head_rep[4]][15:0];
+									active_cursor_base[di][31:16] <= rq_base[rq_head_rep[5]][31:16];
+									active_cursor_base[di][47:32] <= rq_base[rq_head_rep[6]][47:32];
+									active_cursor_base[di][63:48] <= rq_base[rq_head_rep[7]][63:48];
+									last_flip_cookie_cur[di] <= {1'b0, rq_val[rq_head_rep[8]]};
+								end
+							end
+							cur_dc_gseq <= rq_gseq[rq_head_rep[3]];
+							cur_dc_val[15:0]  <= rq_val[rq_head_rep[9]][15:0];
+							cur_dc_val[30:16] <= rq_val[rq_head_rep[10]][30:16];
+							cur_dc_rec_pa[15:0]  <= rq_rec_pa[rq_head_rep[11]][15:0];
+							cur_dc_rec_pa[31:16] <= rq_rec_pa[rq_head_rep[12]][31:16];
+							cur_dc_rec_pa[47:32] <= rq_rec_pa[rq_head_rep[13]][47:32];
+							cur_dc_rec_pa[63:48] <= rq_rec_pa[rq_head_rep[14]][63:48];
+							if (rq_fflags[rq_head_rep[3]][3]) begin
+								cur_rec_due <= 1'b1;
+								cur_rec_en_q <= 1'b1;
+								cur_rec_irq_q <= rq_fflags[rq_head_rep[3]][5];
+								cur_rec_cancel_q <= 1'b0;
+								cur_rec_fc_q <= rq_frame_count;
+								cur_rec_ts_lo_q <= timestamp_lo;
+								cur_rec_ts_hi_q <= timestamp_hi;
+							end
+						end else begin
+							cur_dc_did <= rq_did_eff;
+							cur_dc_busy <= 1'b1;
+							cur_dc_imm <= rq_fflags[rq_head_rep[3]][1];
+							cur_dc_internal <= 1'b0;
+							cur_dc_gseq <= rq_gseq[rq_head_rep[3]];
+							cur_dc_base[15:0]  <= rq_base[rq_head_rep[4]][15:0];
+							cur_dc_base[31:16] <= rq_base[rq_head_rep[5]][31:16];
+							cur_dc_base[47:32] <= rq_base[rq_head_rep[6]][47:32];
+							cur_dc_base[63:48] <= rq_base[rq_head_rep[7]][63:48];
+							cur_dc_val[15:0]  <= rq_val[rq_head_rep[9]][15:0];
+							cur_dc_val[30:16] <= rq_val[rq_head_rep[10]][30:16];
+							cur_dc_rec_pa[15:0]  <= rq_rec_pa[rq_head_rep[11]][15:0];
+							cur_dc_rec_pa[31:16] <= rq_rec_pa[rq_head_rep[12]][31:16];
+							cur_dc_rec_pa[47:32] <= rq_rec_pa[rq_head_rep[13]][47:32];
+							cur_dc_rec_pa[63:48] <= rq_rec_pa[rq_head_rep[14]][63:48];
+							cur_rec_en_q <= rq_fflags[rq_head_rep[3]][3];
+							cur_rec_irq_q <= rq_fflags[rq_head_rep[3]][5];
+							sub_step <= 4'd2;
+							st <= ST_CUR_STAGE;
+						end
+					end
+				end
+			end
+
+			/* ------------------------------------ Protected Scanout Check */
+			ST_PROT_CHK: begin
+				if (DO_PROT_CHK == 0) begin
+					prot_chk_valid <= 1'b0;
+					st <= ST_IDLE;
+				end else if (prot_chk_valid && prot_chk_ready) begin
+					prot_chk_valid <= 1'b0;
+					if (prot_chk_hit) begin
+						for (di = 0; di < NUM_DC; di = di + 1) begin
+							if ({29'd0, cur_did_eff} == di) begin
+								if (!prot_chk_is_cur)
+									last_flip_cookie_pri[di] <= {1'b1, pri_dc_val};
+								else
+									last_flip_cookie_cur[di] <= {1'b1, cur_dc_val};
+								pending_err_ev[di] <= 1'b1;
+								pending_err_code[di] <= 32'd5;	/* GHCI_DISP_ERR_PROTECTED_SCANOUT */
+							end
+						end
+						if (!prot_chk_is_cur) begin
+							pri_dc_busy <= 1'b0;
+							if (pri_rec_en_q) begin
+								pri_rec_due <= 1'b1;
+								pri_rec_cancel_q <= 1'b1;
+								pri_rec_fc_q <= cur_frame_count;
+								pri_rec_ts_lo_q <= timestamp_lo;
+								pri_rec_ts_hi_q <= timestamp_hi;
+							end
+						end else begin
+							cur_dc_busy <= 1'b0;
+							if (cur_rec_en_q) begin
+								cur_rec_due <= 1'b1;
+								cur_rec_cancel_q <= 1'b1;
+								cur_rec_fc_q <= cur_frame_count;
+								cur_rec_ts_lo_q <= timestamp_lo;
+								cur_rec_ts_hi_q <= timestamp_hi;
+							end
+						end
+						st <= ST_IDLE;
+					end else if (!prot_chk_is_cur) begin
+						sub_step <= 4'd0;
+						st <= ST_PRI_STAGE;
+					end else if (!cur_r_enable) begin
+						cur_dc_busy <= 1'b0;
+						for (di = 0; di < NUM_DC; di = di + 1) begin
+							if ({29'd0, cur_did_eff} == di) begin
+								has_cursor_image[di] <= 1'b1;
+								active_cursor_base[di] <= cur_dc_base;
+								last_flip_cookie_cur[di] <= {1'b0, cur_dc_val};
+							end
+						end
+						if (cur_rec_en_q) begin
+							cur_rec_due <= 1'b1;
+							cur_rec_cancel_q <= 1'b0;
+							cur_rec_fc_q <= cur_frame_count;
+							cur_rec_ts_lo_q <= timestamp_lo;
+							cur_rec_ts_hi_q <= timestamp_hi;
+						end
+						st <= ST_IDLE;
+					end else begin
+						sub_step <= 4'd2;
+						st <= ST_CUR_STAGE;
+					end
+				end
+			end
+
+			/* ------------------------------------ Common AMB Request / Response */
+			ST_AMB_REQ: begin
+				if ((cp_halted || cp_faulted) && !disp_reset_wait && !req_valid &&
+				    (amb_mode != AMB_RD_32L) && (amb_mode != AMB_RD_DW1)) begin
+					/* Hold writeback while HALTED/FAULTED until HALT clears or CTRL.RESET. */
+				end else begin
+				req_valid <= 1'b1;
+				req_write <= (amb_mode != AMB_RD_32L) && (amb_mode != AMB_RD_DW1);
+				req_line <= amb_cur_addr[ADDR_W-1:LINE_SHIFT];
+				req_tag <= 8'd0;
+				req_be <= {LINE_BYTES{1'b0}};
+				req_wdata <= {(LINE_BYTES*8){1'b0}};
+				if (amb_mode == AMB_WR_DW1 || amb_mode == AMB_WR_VAR4) begin
+					for (ii = 0; ii < NW4; ii = ii + 1) begin
+						if ({{(32-(LINE_SHIFT-2)){1'b0}}, amb_dw_lane} == ii) begin
+							req_wdata[ii*32 +: 32] <= amb_w_dw0;
+							req_be[ii*4 +: 4] <= (amb_mode == AMB_WR_VAR4) ? amb_byte_be : 4'hF;
+						end
+					end
+				end else if (amb_mode == AMB_WR_DW2) begin
+					for (ii = 0; ii < NW4; ii = ii + 1) begin
+						if ({{(32-(LINE_SHIFT-2)){1'b0}}, amb_dw_lane} == ii) begin
+							req_wdata[ii*32 +: 32] <= amb_w_dw0;
+							req_be[ii*4 +: 4] <= 4'hF;
+						end
+						if ({{(32-(LINE_SHIFT-2)){1'b0}}, amb_dw_lane[LINE_SHIFT-3:1], 1'b1} == ii) begin
+							req_wdata[ii*32 +: 32] <= amb_w_dw1;
+							req_be[ii*4 +: 4] <= 4'hF;
+						end
+					end
+				end else if (amb_mode == AMB_WR_32L) begin
+					req_wdata <= amb_32l_wdata;
+					req_be    <= amb_32l_wbe;
+				end
+				if (req_valid && req_ready) begin
+					req_valid <= 1'b0;
+					st <= ST_AMB_RSP;
+				end
+				end
+			end
+
+			ST_AMB_RSP: begin
+				if (rsp_valid) begin
+					if (rsp_error)
+						amb_err_acc <= 1'b1;
+					if (amb_mode == AMB_RD_32L) begin
+						if (FIXED_VGA != 0) begin
+							fx_inv_r <= fx_rsp_inv;
+							fx_ok_r <= fx_rsp_ok;
+						end else if (LINE_BYTES == 64) begin
+							lb_rdata <= rsp_rdata_512;
+						end else if (amb_half_beat) begin
+							lb_rdata[511:256] <= rsp_rdata_512[255:0];
+						end else begin
+							lb_rdata[255:0] <= rsp_rdata_512[255:0];
+						end
+					end else if (amb_mode == AMB_RD_DW1) begin
+						for (ii = 0; ii < NW4; ii = ii + 1) begin
+							if ({{(32-(LINE_SHIFT-2)){1'b0}}, amb_dw_lane} == ii)
+								amb_r_dw0 <= rsp_rdata[ii*32 +: 32];
+						end
+					end
+					st <= ret_st;
+				end
+			end
+
+			/* ------------------------------------ Stage Plane 0 / Cursor to DC */
+			ST_PRI_STAGE: begin
+				if (sub_step == 4'd0) begin
+					d_we <= fn_dc_oh(cur_did_eff); d_idx <= DC_I_STG_BASE_HI;
+					d_wdata <= pri_dc_base[63:32]; d_wmask <= 32'hFFFF_FFFF;
+					sub_step <= 4'd1;
+				end else if (sub_step == 4'd1) begin
+					d_we <= fn_dc_oh(cur_did_eff); d_idx <= DC_I_STG_STRIDE;
+					d_wdata <= pri_dc_stride; d_wmask <= 32'hFFFF_FFFF;
+					sub_step <= 4'd2;
+				end else if (sub_step == 4'd2) begin
+					d_we <= fn_dc_oh(cur_did_eff); d_idx <= DC_I_STG_META;
+					d_wdata <= {27'd0, 1'b0, pri_dc_imm, 1'b1, pri_dc_dcfmt};
+					d_wmask <= 32'hFFFF_FFFF;
+					sub_step <= 4'd3;
+				end else begin
+					flip_valid <= fn_dc_oh(cur_did_eff);
+					flip_plane <= 1'b0;
+					flip_base <= pri_dc_base[31:0];
+					st <= ST_IDLE;
+				end
+			end
+
+			ST_CUR_STAGE: begin
+				if (sub_step == 4'd0) begin
+					d_we <= fn_dc_oh(cur_did_eff); d_idx <= DC_I_CURSOR_POS;
+					d_wdata <= set_cur_pos_lat; d_wmask <= 32'hFFFF_FFFF;
+					for (di = 0; di < NUM_DC; di = di + 1)
+						if ({29'd0, cur_did_eff} == di)
+							active_cursor_pos[di] <= set_cur_pos_lat;
+					sub_step <= 4'd1;
+				end else if (sub_step == 4'd1) begin
+					d_we <= fn_dc_oh(cur_did_eff); d_idx <= DC_I_CURSOR_CTRL;
+					d_wdata <= {31'd0, set_cur_vis_lat}; d_wmask <= 32'hFFFF_FFFF;
+					for (di = 0; di < NUM_DC; di = di + 1)
+						if ({29'd0, cur_did_eff} == di)
+							cursor_visible[di] <= set_cur_vis_lat;
+					st <= ST_IDLE;
+				end else if (sub_step == 4'd2) begin
+					d_we <= fn_dc_oh(cur_did_eff); d_idx <= DC_I_STG_BASE_HI;
+					d_wdata <= cur_dc_base[63:32]; d_wmask <= 32'hFFFF_FFFF;
+					sub_step <= 4'd3;
+				end else if (sub_step == 4'd3) begin
+					d_we <= fn_dc_oh(cur_did_eff); d_idx <= DC_I_STG_META;
+					d_wdata <= {27'd0, 1'b1, cur_dc_imm, 1'b0, 2'd0};
+					d_wmask <= 32'hFFFF_FFFF;
+					sub_step <= 4'd4;
+				end else begin
+					flip_valid <= fn_dc_oh(cur_did_eff);
+					flip_plane <= 1'b1;
+					flip_base <= cur_dc_base[31:0];
+					st <= ST_IDLE;
+				end
+			end
+
+			/* ------------------------------------ 16B GhciFlipRecord Writer (+8, +4, +0 LAST) */
+			ST_REC_STEP: begin
+				if (sub_step == 4'd0) begin
+					amb_cur_addr <= rec_pa_lat[ADDR_W-1:0];
+					sub_step <= 4'd1;
+				end else if (sub_step == 4'd1) begin
+					amb_cur_addr <= amb_add_s;	/* rec_pa + 8 */
+					amb_mode <= AMB_WR_DW2;
+					amb_w_dw0 <= rec_ts_lo_lat;
+					amb_w_dw1 <= rec_ts_hi_lat;
+					sub_step <= 4'd2;
+					ret_st <= ST_REC_STEP;
+					st <= ST_AMB_REQ;
+				end else if (sub_step == 4'd2) begin
+					amb_cur_addr <= rec_pa_lat[ADDR_W-1:0];
+					sub_step <= 4'd3;
+				end else if (sub_step == 4'd3) begin
+					amb_cur_addr <= amb_add_s;	/* rec_pa + 4 */
+					amb_mode <= AMB_WR_DW1;
+					amb_w_dw0 <= rec_fc_lat;
+					sub_step <= 4'd4;
+					ret_st <= ST_REC_STEP;
+					st <= ST_AMB_REQ;
+				end else if (sub_step == 4'd4) begin
+					amb_cur_addr <= rec_pa_lat[ADDR_W-1:0];	/* rec_pa + 0 LAST */
+					amb_mode <= AMB_WR_DW1;
+					amb_w_dw0 <= rec_val_lat;
+					sub_step <= 4'd5;
+					ret_st <= ST_REC_STEP;
+					st <= ST_AMB_REQ;
+				end else begin
+					if (!rec_tgt_plane)
+						pri_rec_due <= 1'b0;
+					else
+						cur_rec_due <= 1'b0;
+					if (amb_err_acc) begin
+						for (di = 0; di < NUM_DC; di = di + 1) begin
+							if ({29'd0, cur_did_eff} == di) begin
+								flip_rec_wr_err[di] <= 1'b1;
+								pending_err_ev[di] <= 1'b1;
+								pending_err_code[di] <= 32'd2;	/* FLIP_RECORD_WRITE */
+							end
+						end
+					end
+					if (rec_irq_en_lat) begin
+						ev_flip <= 1'b1;
+						disp_irq <= 1'b1;
+					end
+					st <= ST_IDLE;
+				end
+			end
+
+			/* ------------------------------------ 64B Completion Pointer Write */
+			ST_COMP_STEP: begin
+				if (sub_step == 4'd0) begin
+					if (comp_lat_en) begin
+						amb_cur_addr <= comp_lat_pa[ADDR_W-1:0];
+						amb_mode <= AMB_WR_DW2;
+						amb_w_dw0 <= comp_lat_val[31:0];
+						amb_w_dw1 <= comp_lat_val[63:32];
+						amb_err_acc <= 1'b0;
+						sub_step <= 4'd1;
+						ret_st <= ST_COMP_STEP;
+						st <= ST_AMB_REQ;
+					end else begin
+						if (comp_lat_irq) begin
+							ev_flip <= 1'b1;
+							disp_irq <= 1'b1;
+						end
+						if (comp_src_kind == 2'd0)
+							ctrl_busy <= 1'b0;
+						st <= (comp_src_kind == 2'd1) ? ST_RST_SCAN : ST_IDLE;
+					end
+				end else begin
+					if (amb_err_acc) begin
+						for (di = 0; di < NUM_DC; di = di + 1) begin
+							if ({29'd0, cur_did_eff} == di) begin
+								pending_err_ev[di] <= 1'b1;
+								pending_err_code[di] <= 32'd3;	/* COMP_WRITE */
+							end
+						end
+					end
+					if (comp_lat_irq) begin
+						ev_flip <= 1'b1;
+						disp_irq <= 1'b1;
+					end
+					if (comp_src_kind == 2'd0)
+						ctrl_busy <= 1'b0;
+					sub_step <= 4'd0;
+					st <= (comp_src_kind == 2'd1) ? ST_RST_SCAN : ST_IDLE;
+				end
+			end
+
+			/* ------------------------------------ 0x50 CMD_DISP_SET */
+			ST_CTRL_DISPATCH: begin
+				case (ctrl_act_op)
+				OP_DISP_SET: begin
+					set_next_flags <= ctrl_act_hflags[7:0];
+					sub_step <= 4'd0;
+					st <= ST_DISP_SET_0;
+				end
+				OP_DISP_SET_MODE: begin
+					amb_cur_addr <= ctrl_act_pa0[ADDR_W-1:0];
+					amb_half_beat <= 1'b0;
+					amb_err_acc <= 1'b0;
+					st <= ST_MODE_RD;
+				end
+				OP_DISP_QUERY_STATE: begin
+					qstate_snap_ts_lo <= timestamp_lo;
+					qstate_snap_ts_hi <= timestamp_hi;
+					qstate_snap_fc <= cur_frame_count;
+					d_ridx <= DC_I_STATUS;
+					dc_wait_cnt <= 8'd2;
+					st <= ST_QSTATE_RD;
+				end
+				OP_DISP_QUERY_MODES: begin
+					qmodes_idx <= 2'd0;
+					sub_step <= 4'd0;
+					amb_err_acc <= 1'b0;
+					st <= ST_QMODES_WR;
+				end
+				OP_DISP_EVENT_SETUP: begin
+					for (di = 0; di < NUM_DC; di = di + 1) begin
+						if ({29'd0, cur_did_eff} == di) begin
+							if (ctrl_act_hflags[0]) begin
+								ev_ring_en[di] <= 1'b1;
+								ev_ring_pa[di] <= ctrl_act_pa0[ADDR_W-1:0];
+								ev_cap_mask[di] <= ctrl_cap_mask_w;
+							end else begin
+								ev_ring_en[di] <= 1'b0;
+								ev_cap_mask[di] <= 16'd0;
+							end
+							ev_enable_mask[di] <= ctrl_act_arg0[19:16];
+							ev_irq_en[di] <= ctrl_act_arg0[20];
+							ev_wptr[di] <= 16'd0;
+							ev_ring_dma_err[di] <= 1'b0;
+						end
+					end
+					comp_lat_val <= cur_ev_seq_next;
+					st <= ST_COMP_STEP;
+				end
+				OP_DISP_I2C_XFER: begin
+					if (HAS_I2C != 0) begin
+						i2c_bytes_done <= 16'd0;
+						i2c_buf_idx <= 16'd0;
+						i2c_status_r <= 16'd0;
+						i2c_step_id <= 3'd0;
+						amb_cur_addr <= ctrl_act_pa0[ADDR_W-1:0];
+						amb_err_acc <= 1'b0;
+						sub_step <= 4'd0;
+						if (ctrl_act_hflags[0]) begin
+							st <= ST_I2C_DMA_RD;
+						end else begin
+							ctrl_i2c_started <= 1'b1;
+							i2c_sub_st <= 3'd0;
+							st <= ST_I2C_RUN;
+						end
+					end else begin
+						ctrl_busy <= 1'b0;
+						st <= ST_IDLE;
+					end
+				end
+				default: begin
+					ctrl_busy <= 1'b0;
+					st <= ST_IDLE;
+				end
+				endcase
+			end
+
+			ST_DISP_SET_0: begin
+				if (set_next_flags[1]) begin
+					/* RESET == 1: applied before ENABLE */
+					for (di = 0; di < NUM_DC; di = di + 1) begin
+						if ({29'd0, cur_did_eff} == di) begin
+							r_enable[di] <= 1'b0;
+							r_test[di] <= 1'b0;
+							has_image[di] <= 1'b0;
+							has_cursor_image[di] <= 1'b0;
+							cursor_visible[di] <= 1'b0;
+							mode_valid[di] <= 1'b0;
+							active_fb_base[di] <= 64'd0;
+							active_fb_stride[di] <= 32'd0;
+							active_scanout_fmt[di] <= 8'd0;
+							active_cursor_base[di] <= 64'd0;
+							act_pclk_khz_q[di] <= 32'd0; act_hactive_q[di] <= 16'd0; act_hsync_start_q[di] <= 16'd0;
+							act_hsync_end_q[di] <= 16'd0; act_htotal_q[di] <= 16'd0; act_vactive_q[di] <= 16'd0;
+							act_vsync_start_q[di] <= 16'd0; act_vsync_end_q[di] <= 16'd0; act_vtotal_q[di] <= 16'd0;
+							act_mode_flags_q[di] <= 32'd0; act_mode_id_q[di] <= 32'hFFFF_FFFF;
+							if (boot_disp_active_q[di]) begin
+								boot_disp_active_q[di] <= 1'b0;
+								disp_takeover <= 1'b1;
+							end
+						end
+					end
+					d_we <= fn_dc_oh(cur_did_eff); d_idx <= DC_I_CURSOR_CTRL;
+					d_wdata <= 32'd0; d_wmask <= 32'hFFFF_FFFF;
+					sub_step <= 4'd0;
+					st <= ST_DISP_SET_RST;
+				end else if (set_next_flags[0]) begin
+					/* ENABLE == 1 */
+					if (!cur_mode_valid) begin
+						comp_lat_val <= {1'b0, 7'd1, ctrl_act_comp_v[55:0]};	/* INVALID_STATE */
+						sub_step <= 4'd0;
+						st <= ST_COMP_STEP;
+					end else begin
+						for (di = 0; di < NUM_DC; di = di + 1) begin
+							if ({29'd0, cur_did_eff} == di) begin
+								if (!r_enable[di])
+									underflow_sticky[di] <= 1'b0;
+								blank_clr_pend[di] <= 1'b0;
+								r_test[di] <= set_next_flags[2];
+								r_enable[di] <= 1'b1;
+							end
+						end
+						d_we <= fn_dc_oh(cur_did_eff); d_idx <= DC_I_CTRL;
+						d_wdata <= {21'd0, !cur_has_image && !set_next_flags[2], 4'd0, cur_active_dc_fmt, 1'b0, set_next_flags[2], 1'b0, 1'b1};
+						d_wmask <= 32'hFFFF_FFFF;
+						if (!cur_r_enable && cur_has_cursor_image && (HAS_CURSOR != 0)) begin
+							dc_wait_cnt <= 8'd4;
+							sub_step <= 4'd0;
+							st <= ST_DISP_SET_CUR_LD;
+						end else begin
+							comp_lat_val <= {1'b0, 7'd0, ctrl_act_comp_v[55:0]};
+							sub_step <= 4'd0;
+							st <= ST_COMP_STEP;
+						end
+					end
+				end else begin
+					/* ENABLE == 0 */
+					for (di = 0; di < NUM_DC; di = di + 1) begin
+						if ({29'd0, cur_did_eff} == di) begin
+							r_enable[di] <= 1'b0;
+							r_test[di] <= set_next_flags[2];
+							if (boot_disp_active_q[di]) begin
+								boot_disp_active_q[di] <= 1'b0;
+								disp_takeover <= 1'b1;
+							end
+						end
+					end
+					d_we <= fn_dc_oh(cur_did_eff); d_idx <= DC_I_CTRL;
+					d_wdata <= {26'd0, cur_active_dc_fmt, 1'b0, set_next_flags[2], 1'b0, 1'b0};
+					d_wmask <= 32'hFFFF_FFFF;
+					dc_wait_cnt <= 8'd5;
+					st <= ST_DISP_SET_EN0;
+				end
+			end
+
+			ST_DISP_SET_RST: begin
+				if (sub_step == 4'd0) begin
+					d_we <= fn_dc_oh(cur_did_eff); d_idx <= DC_I_CTRL;
+					d_wdata <= 32'h0000_0002;	/* DC CTRL.RESET */
+					d_wmask <= 32'hFFFF_FFFF;
+					dc_wait_cnt <= 8'd40;
+					sub_step <= 4'd1;
+				end else if (dc_wait_cnt != 8'd0) begin
+					dc_wait_cnt <= dc_wait_dec;
+				end else if (cur_dc_idle) begin
+					/* If ENABLE==1 was also set with RESET==1, fail ENABLE with INVALID_STATE */
+					comp_lat_val <= {1'b0, set_next_flags[0] ? 7'd1 : 7'd0, ctrl_act_comp_v[55:0]};
+					sub_step <= 4'd0;
+					st <= ST_COMP_STEP;
+				end
+			end
+
+			ST_DISP_SET_EN0: begin
+				if (dc_wait_cnt != 8'd0) begin
+					dc_wait_cnt <= dc_wait_dec;
+				end else if (cur_dc_idle) begin
+					comp_lat_val <= {1'b0, 7'd0, ctrl_act_comp_v[55:0]};
+					sub_step <= 4'd0;
+					st <= ST_COMP_STEP;
+				end
+			end
+
+			ST_DISP_SET_CUR_LD: begin
+				if (sub_step == 4'd0) begin
+					if (dc_wait_cnt != 8'd0) begin
+						dc_wait_cnt <= dc_wait_dec;
+					end else begin
+						d_we <= fn_dc_oh(cur_did_eff); d_idx <= DC_I_STG_BASE_HI;
+						d_wdata <= cur_active_cursor_base[63:32]; d_wmask <= 32'hFFFF_FFFF;
+						sub_step <= 4'd1;
+					end
+				end else if (sub_step == 4'd1) begin
+					d_we <= fn_dc_oh(cur_did_eff); d_idx <= DC_I_STG_META;
+					d_wdata <= {27'd0, 1'b1, 1'b1, 1'b0, 2'd0};
+					d_wmask <= 32'hFFFF_FFFF;
+					sub_step <= 4'd2;
+				end else if (sub_step == 4'd2) begin
+					cur_dc_did <= cur_did_eff;
+					cur_dc_busy <= 1'b1;
+					cur_dc_internal <= 1'b1;
+					flip_valid <= fn_dc_oh(cur_did_eff);
+					flip_plane <= 1'b1;
+					flip_base <= cur_active_cursor_base[31:0];
+					sub_step <= 4'd3;
+				end else if (!cur_dc_busy) begin
+					comp_lat_val <= {1'b0, 7'd0, ctrl_act_comp_v[55:0]};
+					sub_step <= 4'd0;
+					st <= ST_COMP_STEP;
+				end
+			end
+
+			/* ------------------------------------ 0x52 CMD_DISP_SET_MODE */
+			ST_MODE_RD: begin
+				if (disp_reset_wait) begin
+					if (!ctrl_act_hflags[0]) begin
+						for (di = 0; di < NUM_DC; di = di + 1)
+							if ({29'd0, cur_did_eff} == di)
+								mode_valid[di] <= 1'b0;
+					end
+					rst_aux_pa <= ctrl_act_pa0;
+					rst_from_active_ctrl <= 1'b1;
+					sub_step <= 4'd0;
+					st <= ST_RST_MODE_WR;
+				end else if (sub_step == 4'd0) begin
+					amb_mode <= AMB_RD_32L;
+					amb_half_beat <= 1'b0;
+					sub_step <= (LINE_BYTES == 64) ? 4'd2 : 4'd1;
+					ret_st <= ST_MODE_RD;
+					st <= ST_AMB_REQ;
+				end else if (sub_step == 4'd1) begin
+					amb_cur_addr <= amb_add_s;
+					amb_mode <= AMB_RD_32L;
+					amb_half_beat <= 1'b1;
+					sub_step <= 4'd2;
+					ret_st <= ST_MODE_RD;
+					st <= ST_AMB_REQ;
+				end else begin
+					sub_step <= 4'd0;
+					st <= ST_MODE_EVAL;
+				end
+			end
+
+			ST_MODE_EVAL: begin
+				amb_cur_addr <= ctrl_act_pa0[ADDR_W-1:0];
+				if (disp_reset_wait) begin
+					if (!ctrl_act_hflags[0]) begin
+						for (di = 0; di < NUM_DC; di = di + 1)
+							if ({29'd0, cur_did_eff} == di)
+								mode_valid[di] <= 1'b0;
+					end
+					rst_aux_pa <= ctrl_act_pa0;
+					rst_from_active_ctrl <= 1'b1;
+					sub_step <= 4'd0;
+					st <= ST_RST_MODE_WR;
+				end else if (amb_err_acc) begin
+					for (di = 0; di < NUM_DC; di = di + 1) begin
+						if ({29'd0, cur_did_eff} == di) begin
+							pending_err_ev[di] <= 1'b1;
+							pending_err_code[di] <= 32'd4;	/* OUTPUT_WRITE */
+						end
+					end
+					comp_lat_val <= {1'b0, 7'd1, ctrl_act_comp_v[55:0]};
+					sub_step <= 4'd0;
+					st <= ST_COMP_STEP;
+				end else if (!ctrl_act_hflags[0] && cur_r_enable) begin
+					mode_wr_status <= 32'd2;	/* ENABLED */
+					mode_wr_pclk <= 32'd0;
+					mode_wr_id <= 32'hFFFF_FFFF;
+					comp_lat_val <= {1'b0, 7'd1, ctrl_act_comp_v[55:0]};	/* INVALID_STATE */
+					amb_err_acc <= 1'b0;
+					sub_step <= 4'd0;
+					st <= ST_MODE_WR;
+				end else if (md_invalid_desc_x) begin
+					mode_wr_status <= 32'd3;	/* INVALID_DESC */
+					mode_wr_pclk <= 32'd0;
+					mode_wr_id <= 32'hFFFF_FFFF;
+					comp_lat_val <= {1'b0, 7'd0, ctrl_act_comp_v[55:0]};
+					amb_err_acc <= 1'b0;
+					sub_step <= 4'd0;
+					st <= ST_MODE_WR;
+				end else if (!md_supported_x) begin
+					mode_wr_status <= 32'd1;	/* UNSUPPORTED */
+					mode_wr_pclk <= 32'd0;
+					mode_wr_id <= 32'hFFFF_FFFF;
+					comp_lat_val <= {1'b0, 7'd0, ctrl_act_comp_v[55:0]};
+					amb_err_acc <= 1'b0;
+					sub_step <= 4'd0;
+					st <= ST_MODE_WR;
+				end else begin
+					/* With FIXED_VGA lb_rdata is never written (0), so these are
+					 * constants and trimmed. */
+					md_prog_psel <= md_match1_ev;
+					md_prog_hfp <= md_hfp_ev;
+					md_prog_hs <= md_hsync_ev;
+					md_prog_hbp <= md_hbp_ev;
+					md_prog_vfp <= md_vfp_ev;
+					md_prog_vs <= md_vsync_ev;
+					md_prog_vbp <= md_vbp_ev;
+					md_prog_flags <= md_flags[1:0];
+					mode_wr_status <= 32'd0;	/* OK */
+					mode_wr_pclk <= (FIXED_VGA != 0) ? VGA_PCLK_KHZ : md_pclk_khz;
+					mode_wr_id <= (FIXED_VGA != 0 || md_match0_ev) ? 32'd0 : (md_match1_ev ? 32'd1 : 32'hFFFF_FFFF);
+					comp_lat_val <= {1'b0, 7'd0, ctrl_act_comp_v[55:0]};
+					if (!ctrl_act_hflags[0]) begin
+						for (di = 0; di < NUM_DC; di = di + 1) begin
+							if ({29'd0, cur_did_eff} == di) begin
+								mode_valid[di] <= 1'b1;
+								act_pclk_khz_q[di] <= md_pclk_khz;
+								act_hactive_q[di] <= md_hactive;
+								act_hsync_start_q[di] <= md_hsync_start;
+								act_hsync_end_q[di] <= md_hsync_end;
+								act_htotal_q[di] <= md_htotal;
+								act_vactive_q[di] <= md_vactive;
+								act_vsync_start_q[di] <= md_vsync_start;
+								act_vsync_end_q[di] <= md_vsync_end;
+								act_vtotal_q[di] <= md_vtotal;
+								act_mode_flags_q[di] <= md_flags;
+								act_mode_id_q[di] <= md_match0_ev ? 32'd0 : (md_match1_ev ? 32'd1 : 32'hFFFF_FFFF);
+								if (boot_disp_active_q[di]) begin
+									boot_disp_active_q[di] <= 1'b0;
+									disp_takeover <= 1'b1;
+								end
+							end
+						end
+						sub_step <= 4'd0;
+						if (FIXED_VGA != 0) begin
+							/* The DC has the mode as constants: nothing to program. */
+							amb_err_acc <= 1'b0;
+							st <= ST_MODE_WR;
+						end else begin
+							st <= ST_MODE_PROG;
+						end
+					end else begin
+						amb_err_acc <= 1'b0;
+						sub_step <= 4'd0;
+						st <= ST_MODE_WR;
+					end
+				end
+			end
+
+			ST_MODE_PROG: begin
+				amb_cur_addr <= ctrl_act_pa0[ADDR_W-1:0];
+				d_we <= fn_dc_oh(cur_did_eff);
+				d_wmask <= 32'hFFFF_FFFF;
+				case (sub_step)
+				4'd0:  begin d_idx <= DC_I_FB_SIZE;  d_wdata <= {act_vactive, act_hactive}; sub_step <= 4'd1; end
+				4'd1:  begin d_idx <= DC_I_TIMING_0; d_wdata <= {16'd0, act_hactive};       sub_step <= 4'd2; end
+				4'd2:  begin d_idx <= DC_I_TIMING_1; d_wdata <= {16'd0, md_prog_hfp};       sub_step <= 4'd3; end
+				4'd3:  begin d_idx <= DC_I_TIMING_2; d_wdata <= {16'd0, md_prog_hs};        sub_step <= 4'd4; end
+				4'd4:  begin d_idx <= DC_I_TIMING_3; d_wdata <= {16'd0, md_prog_hbp};       sub_step <= 4'd5; end
+				4'd5:  begin d_idx <= DC_I_TIMING_4; d_wdata <= {16'd0, act_vactive};       sub_step <= 4'd6; end
+				4'd6:  begin d_idx <= DC_I_TIMING_5; d_wdata <= {16'd0, md_prog_vfp};       sub_step <= 4'd7; end
+				4'd7:  begin d_idx <= DC_I_TIMING_6; d_wdata <= {16'd0, md_prog_vs};        sub_step <= 4'd8; end
+				4'd8:  begin d_idx <= DC_I_TIMING_7; d_wdata <= {16'd0, md_prog_vbp};       sub_step <= 4'd9; end
+				4'd9:  begin d_idx <= DC_I_SYNC_POL; d_wdata <= {30'd0, md_prog_flags[1:0]};sub_step <= 4'd10; end
+				4'd10: begin
+					d_idx <= DC_I_PCLK_SEL;
+					d_wdata <= {31'd0, md_prog_psel};
+					sub_step <= 4'd11;
+				end
+				default: begin
+					d_idx <= DC_I_PCLK_KHZ;
+					d_wdata <= act_pclk_khz;
+					amb_err_acc <= 1'b0;
+					sub_step <= 4'd0;
+					st <= ST_MODE_WR;
+				end
+				endcase
+			end
+
+			ST_MODE_WR: begin
+				if (sub_step == 4'd0) begin
+					/* Write actual_pclk_khz (+0x20) and mode_id (+0x24) first */
+					amb_cur_addr <= amb_add_s;	/* mode_pa + 0x20 */
+					amb_mode <= AMB_WR_DW2;
+					amb_w_dw0 <= mode_wr_pclk;
+					amb_w_dw1 <= mode_wr_id;
+					sub_step <= 4'd1;
+					ret_st <= ST_MODE_WR;
+					st <= ST_AMB_REQ;
+				end else if (sub_step == 4'd1) begin
+					amb_cur_addr <= ctrl_act_pa0[ADDR_W-1:0];
+					sub_step <= 4'd2;
+				end else if (sub_step == 4'd2) begin
+					/* Write status (+0x1C) LAST */
+					amb_cur_addr <= amb_add_s;	/* mode_pa + 0x1C */
+					amb_mode <= AMB_WR_DW1;
+					amb_w_dw0 <= mode_wr_status;
+					sub_step <= 4'd3;
+					ret_st <= ST_MODE_WR;
+					st <= ST_AMB_REQ;
+				end else begin
+					if (amb_err_acc) begin
+						for (di = 0; di < NUM_DC; di = di + 1) begin
+							if ({29'd0, cur_did_eff} == di) begin
+								pending_err_ev[di] <= 1'b1;
+								pending_err_code[di] <= 32'd4;	/* OUTPUT_WRITE */
+							end
+						end
+					end
+					sub_step <= 4'd0;
+					st <= ST_COMP_STEP;
+				end
+			end
+
+			/* ------------------------------------ 0x53 CMD_DISP_QUERY_STATE */
+			ST_QSTATE_RD: begin
+				if (dc_wait_cnt != 8'd0) begin
+					dc_wait_cnt <= dc_wait_dec;
+				end else begin
+					for (di = 0; di < NUM_DC; di = di + 1)
+						if ({29'd0, cur_did_eff} == di)
+							qstate_snap_conn[di] <= cur_d_rdata[28];
+					amb_cur_addr <= ctrl_act_pa0[ADDR_W-1:0];
+					amb_err_acc <= 1'b0;
+					sub_step <= 4'd0;
+					/* Pack lower 64 bytes of GhciDisplayState */
+					lb_wdata[31:0]   <= 32'd128;	/* struct_bytes */
+					lb_wdata[63:32]  <= {
+						4'd0,
+						cur_has_cursor_image,
+						cur_has_image,
+						cur_flip_rec_wr_err,
+						((pri_rec_due && (pri_did_eff == cur_did_eff)) || (cur_rec_due && (curp_did_eff == cur_did_eff))),
+						((cur_dc_busy && (curp_did_eff == cur_did_eff)) || ((rq_count != 4'd0) && (rq_did_eff == cur_did_eff))),
+						((pri_dc_busy && (pri_did_eff == cur_did_eff)) || ((pq_count != 4'd0) && (pq_did_eff == cur_did_eff))),
+						(cur_d_rdata[1] || cur_underflow_sticky),
+						cur_d_rdata[28],
+						cur_cursor_visible,
+						(cur_r_enable || !cur_dc_idle),
+						cur_r_test,
+						cur_r_enable,
+						16'd0
+					};
+					lb_wdata[95:64]  <= {29'd0, cur_did_eff};	/* display_id */
+					lb_wdata[127:96] <= {14'd0, cur_ev_ring_dma_err, cur_ev_ring_en, 5'd0, cur_did_eff, cur_active_scanout_fmt};
+					lb_wdata[159:128]<= qstate_snap_fc;
+					lb_wdata[191:160]<= {16'd0, 4'd0, cur_d_rdata[27:16]};
+					lb_wdata[223:192]<= cur_last_flip_cookie_pri;
+					lb_wdata[255:224]<= cur_last_flip_cookie_cur;
+					lb_wdata[287:256]<= cur_has_image ? cur_active_fb_base[31:0]  : 32'd0;
+					lb_wdata[319:288]<= cur_has_image ? cur_active_fb_base[63:32] : 32'd0;
+					lb_wdata[351:320]<= cur_has_image ? cur_active_fb_stride      : 32'd0;
+					lb_wdata[383:352]<= cur_active_cursor_pos;
+					lb_wdata[415:384]<= cur_last_event_seq[31:0];
+					lb_wdata[447:416]<= cur_last_event_seq[63:32];
+					lb_wdata[479:448]<= qstate_snap_ts_lo;
+					lb_wdata[511:480]<= qstate_snap_ts_hi;
+					lb_wbe <= 64'hFFFF_FFFF_FFFF_FFFF;
+					st <= ST_QSTATE_WR;
+				end
+			end
+
+			ST_QSTATE_WR: begin
+				if (sub_step == 4'd0) begin
+					amb_mode <= AMB_WR_32L;
+					amb_half_beat <= 1'b0;
+					sub_step <= (LINE_BYTES == 64) ? 4'd2 : 4'd1;
+					ret_st <= ST_QSTATE_WR;
+					st <= ST_AMB_REQ;
+				end else if (sub_step == 4'd1) begin
+					amb_cur_addr <= amb_add_s;	/* +32 */
+					amb_mode <= AMB_WR_32L;
+					amb_half_beat <= 1'b1;
+					sub_step <= 4'd2;
+					ret_st <= ST_QSTATE_WR;
+					st <= ST_AMB_REQ;
+				end else if (sub_step == 4'd2) begin
+					/* Pack upper 64 bytes: embedded GhciDisplayModeDesc */
+					amb_cur_addr <= ctrl_act_pa0[ADDR_W-1:0];
+					lb_wdata[31:0]   <= 32'd64;
+					lb_wdata[63:32]  <= cur_mode_valid ? act_pclk_khz : 32'd0;
+					lb_wdata[95:64]  <= cur_mode_valid ? {act_hsync_start, act_hactive} : 32'd0;
+					lb_wdata[127:96] <= cur_mode_valid ? {act_htotal, act_hsync_end} : 32'd0;
+					lb_wdata[159:128]<= cur_mode_valid ? {act_vsync_start, act_vactive} : 32'd0;
+					lb_wdata[191:160]<= cur_mode_valid ? {act_vtotal, act_vsync_end} : 32'd0;
+					lb_wdata[223:192]<= cur_mode_valid ? act_mode_flags : 32'd0;
+					lb_wdata[255:224]<= 32'd0;	/* status */
+					lb_wdata[287:256]<= cur_mode_valid ? act_pclk_khz : 32'd0;
+					lb_wdata[319:288]<= cur_mode_valid ? act_mode_id : 32'hFFFF_FFFF;
+					lb_wdata[511:320]<= 192'd0;
+					lb_wbe <= 64'hFFFF_FFFF_FFFF_FFFF;
+					sub_step <= 4'd3;
+				end else if (sub_step == 4'd3) begin
+					amb_cur_addr <= amb_add_s;	/* dst_pa + 64 */
+					amb_mode <= AMB_WR_32L;
+					amb_half_beat <= 1'b0;
+					sub_step <= (LINE_BYTES == 64) ? 4'd5 : 4'd4;
+					ret_st <= ST_QSTATE_WR;
+					st <= ST_AMB_REQ;
+				end else if (sub_step == 4'd4) begin
+					amb_cur_addr <= amb_add_s;	/* +32 => +96 */
+					amb_mode <= AMB_WR_32L;
+					amb_half_beat <= 1'b1;
+					sub_step <= 4'd5;
+					ret_st <= ST_QSTATE_WR;
+					st <= ST_AMB_REQ;
+				end else begin
+					if (amb_err_acc) begin
+						for (di = 0; di < NUM_DC; di = di + 1) begin
+							if ({29'd0, cur_did_eff} == di) begin
+								pending_err_ev[di] <= 1'b1;
+								pending_err_code[di] <= 32'd4;	/* OUTPUT_WRITE */
+							end
+						end
+					end
+					comp_lat_val <= {1'b0, 7'd0, ctrl_act_comp_v[55:0]};
+					sub_step <= 4'd0;
+					st <= ST_COMP_STEP;
+				end
+			end
+
+			/* ------------------------------------ 0x55 CMD_DISP_QUERY_MODES */
+			ST_QMODES_WR: begin
+				if (sub_step == 4'd0) begin
+					amb_cur_addr <= qm_blk_addr;
+					lb_wbe <= 64'hFFFF_FFFF_FFFF_FFFF;
+					if (qmodes_idx == 2'd0) begin
+						lb_wdata <= {448'd0, qm_ret_modes, TOTAL_MODES};
+					end else begin
+						lb_wdata <= {
+							192'd0,
+							qm_sel_w[223:192],	/* mode_id */
+							qm_sel_w[31:0],		/* actual_pclk_khz */
+							32'd0,			/* status = 0 */
+							qm_sel_w[191:160],	/* flags */
+							qm_sel_w[159:144], qm_sel_w[143:128],
+							qm_sel_w[127:112], qm_sel_w[111:96],
+							qm_sel_w[95:80],   qm_sel_w[79:64],
+							qm_sel_w[63:48],   qm_sel_w[47:32],
+							qm_sel_w[31:0],
+							32'd64
+						};
+					end
+					amb_mode <= AMB_WR_32L;
+					amb_half_beat <= 1'b0;
+					sub_step <= (LINE_BYTES == 64) ? 4'd2 : 4'd1;
+					ret_st <= ST_QMODES_WR;
+					st <= ST_AMB_REQ;
+				end else if (sub_step == 4'd1) begin
+					amb_cur_addr <= amb_add_s;	/* +32 */
+					amb_mode <= AMB_WR_32L;
+					amb_half_beat <= 1'b1;
+					sub_step <= 4'd2;
+					ret_st <= ST_QMODES_WR;
+					st <= ST_AMB_REQ;
+				end else begin
+					if ((qmodes_idx == 2'd0 && qm_arg0_nz) ||
+					    (qmodes_idx == 2'd1 && (DC_TEST_MODE == 0) && (FIXED_VGA == 0) && qm_arg0_ge2)) begin
+						qmodes_idx <= (qmodes_idx == 2'd0) ? 2'd1 : 2'd2;
+						sub_step <= 4'd0;
+					end else begin
+						if (amb_err_acc) begin
+							for (di = 0; di < NUM_DC; di = di + 1) begin
+								if ({29'd0, cur_did_eff} == di) begin
+									pending_err_ev[di] <= 1'b1;
+									pending_err_code[di] <= 32'd4;	/* OUTPUT_WRITE */
+								end
+							end
+						end
+						comp_lat_val <= {1'b0, 7'd0, ctrl_act_comp_v[55:0]};
+						sub_step <= 4'd0;
+						st <= ST_COMP_STEP;
+					end
+				end
+			end
+
+			/* ------------------------------------ Event Status Read & Ring Writer */
+			ST_EV_RD_STAT: begin
+				if (dc_wait_cnt != 8'd0) begin
+					dc_wait_cnt <= dc_wait_dec;
+				end else begin
+					for (di = 0; di < NUM_DC; di = di + 1) begin
+						if ({29'd0, cur_did_eff} == di) begin
+							qstate_snap_conn[di] <= cur_d_rdata[28];
+							if (ev_latch_hotplug[di]) begin
+								ev_latch_hotplug[di] <= 1'b0;
+								if (ev_ring_en[di] && ev_enable_mask[di][1]) begin
+									ev_pend_hotplug[di] <= 1'b1;
+									ev_hp_fc[di] <= cur_frame_count;
+									ev_hp_ts_lo[di] <= timestamp_lo;
+									ev_hp_ts_hi[di] <= timestamp_hi;
+								end
+							end
+							if (ev_pend_dc_err_chk[di]) begin
+								ev_pend_dc_err_chk[di] <= 1'b0;
+								if (cur_d_rdata[3]) begin
+									if (ev_ring_en[di] && ev_enable_mask[di][3]) begin
+										ev_pend_err[di] <= 1'b1;
+										ev_er_fc[di] <= cur_frame_count;
+										ev_er_ts_lo[di] <= timestamp_lo;
+										ev_er_ts_hi[di] <= timestamp_hi;
+										ev_er_payload[di] <= 32'd1;	/* SCANOUT_READ */
+									end
+								end
+								if (cur_d_rdata[1]) begin
+									underflow_sticky[di] <= 1'b1;
+									if (ev_ring_en[di] && ev_enable_mask[di][2] && !cp_faulted) begin
+										ev_pend_underflow[di] <= 1'b1;
+										ev_uf_fc[di] <= cur_frame_count;
+										ev_uf_ts_lo[di] <= timestamp_lo;
+										ev_uf_ts_hi[di] <= timestamp_hi;
+									end
+								end
+							end
+						end
+					end
+					if (cur_ev_pend_dc_err_chk && (cur_d_rdata[3] || cur_d_rdata[1])) begin
+						d_we <= fn_dc_oh(cur_did_eff); d_idx <= DC_I_STATUS;
+						d_wdata <= {28'd0, cur_d_rdata[3], 1'b0, cur_d_rdata[1], 1'b0};
+						d_wmask <= 32'h0000_000A;
+					end
+					st <= ST_IDLE;
+				end
+			end
+
+			ST_EV_WR: begin
+				if (sub_step == 4'd0) begin
+					/* Beat 1: +0x08..+0x1F (24B) BEFORE seq */
+					amb_cur_addr <= ev_slot_addr;
+					amb_err_acc <= 1'b0;
+					lb_wdata[255:0] <= {
+						ev_cur_payload,
+						ev_cur_fc,
+						{29'd0, cur_did_eff},	/* display_id */
+						{29'd0, ev_cur_kind},
+						ev_cur_ts_hi,
+						ev_cur_ts_lo,
+						64'd0
+					};
+					lb_wbe[31:0] <= 32'hFFFF_FF00;
+					amb_mode <= AMB_WR_32L;
+					amb_half_beat <= (LINE_BYTES == 64) ? 1'b1 : 1'b0;
+					sub_step <= 4'd1;
+					ret_st <= ST_EV_WR;
+					st <= ST_AMB_REQ;
+				end else if (sub_step == 4'd1) begin
+					/* Beat 2: +0x00..+0x07 (seq) LAST */
+					amb_mode <= AMB_WR_DW2;
+					amb_w_dw0 <= cur_ev_seq_next[31:0];
+					amb_w_dw1 <= cur_ev_seq_next[63:32];
+					sub_step <= 4'd2;
+					ret_st <= ST_EV_WR;
+					st <= ST_AMB_REQ;
+				end else begin
+					if (amb_err_acc) begin
+						for (di = 0; di < NUM_DC; di = di + 1) begin
+							if ({29'd0, cur_did_eff} == di) begin
+								ev_ring_dma_err[di] <= 1'b1;
+								ev_ring_en[di] <= 1'b0;
+							end
+						end
+					end else begin
+						for (di = 0; di < NUM_DC; di = di + 1) begin
+							if ({29'd0, cur_did_eff} == di) begin
+								last_event_seq[di] <= cur_ev_seq_next;
+								ev_seq_next[di] <= {ev_seq_inc_hi, ev_seq_inc_lo};
+								ev_wptr[di] <= ev_wptr_inc & cur_ev_cap_mask;
+							end
+						end
+						if (cur_ev_irq_en)
+							disp_irq <= 1'b1;
+					end
+					st <= ST_IDLE;
+				end
+			end
+
+			/* ------------------------------------ 0x57 CMD_DISP_I2C_XFER */
+			ST_I2C_DMA_RD: begin
+				if (HAS_I2C == 0) begin
+					st <= ST_IDLE;
+				end else if (disp_reset_wait) begin
+					rst_aux_pa <= ctrl_act_pa0;
+					rst_from_active_ctrl <= 1'b1;
+					sub_step <= 4'd0;
+					st <= ST_RST_I2C_WR;
+				end else if (sub_step == 4'd0) begin
+					/* Advance amb_cur_addr by +4 to reach buf_pa + 4 */
+					amb_cur_addr <= amb_add_s;
+					sub_step <= 4'd1;
+				end else if (sub_step == 4'd1) begin
+					amb_mode <= AMB_RD_DW1;
+					sub_step <= 4'd2;
+					ret_st <= ST_I2C_DMA_RD;
+					st <= ST_AMB_REQ;
+				end else begin
+					i2c_bw4 <= 1'b1;
+					i2c_bw4_a <= i2c_buf_idx[7:2];
+					i2c_bw4_d <= amb_r_dw0;
+					if (i2c_buf_idx_p4 >= ctrl_act_arg1[15:0]) begin
+						ctrl_i2c_started <= 1'b1;
+						i2c_step_id <= 3'd0;
+						i2c_sub_st <= 3'd0;
+						st <= ST_I2C_RUN;
+					end else begin
+						i2c_buf_idx <= i2c_buf_idx_p4;
+						amb_cur_addr <= amb_add_s;
+						sub_step <= 4'd1;
+					end
+				end
+			end
+
+			ST_I2C_RUN: begin
+				i2c_last_byte_r <= (i2c_bytes_done_inc == ctrl_act_arg1[15:0]);
+				/* Command generator + atg_dc_i2c handshake (runs through STOP even if FAULTED/RESET) */
+				if (i2c_sub_st == 3'd0) begin
+					/* Pick next I2C bus phase */
+					case (i2c_step_id)
+					3'd0: begin
+						if (ctrl_act_hflags[2]) begin
+							i2c_tx_byte <= 8'h60;	/* E-DDC segment pointer addr (0x30 << 1) */
+							i2c_cmd_bits <= 5'b00101;	/* START + WRITE */
+							i2c_is_rd_byte <= 1'b0; i2c_is_wr_data <= 1'b0; i2c_need_stop <= 1'b0;
+							i2c_sub_st <= 3'd1;
+						end else begin
+							i2c_step_id <= 3'd2;
+						end
+					end
+					3'd1: begin
+						i2c_tx_byte <= ctrl_act_arg0[23:16];	/* segment */
+						i2c_cmd_bits <= 5'b00100;		/* WRITE */
+						i2c_is_rd_byte <= 1'b0; i2c_is_wr_data <= 1'b0; i2c_need_stop <= 1'b0;
+						i2c_sub_st <= 3'd1;
+					end
+					3'd2: begin
+						if (ctrl_act_hflags[1]) begin
+							i2c_tx_byte <= {ctrl_act_arg0[6:0], 1'b0};	/* slave + W */
+							i2c_cmd_bits <= 5'b00101;			/* START + WRITE */
+							i2c_is_rd_byte <= 1'b0; i2c_is_wr_data <= 1'b0; i2c_need_stop <= 1'b0;
+							i2c_sub_st <= 3'd1;
+						end else begin
+							i2c_step_id <= 3'd4;
+						end
+					end
+					3'd3: begin
+						i2c_tx_byte <= ctrl_act_arg0[15:8];	/* reg_offset */
+						i2c_cmd_bits <= 5'b00100;		/* WRITE */
+						i2c_is_rd_byte <= 1'b0; i2c_is_wr_data <= 1'b0; i2c_need_stop <= 1'b0;
+						i2c_sub_st <= 3'd1;
+					end
+					3'd4: begin
+						if (ctrl_act_hflags[0] && ctrl_act_hflags[1]) begin
+							i2c_step_id <= 3'd5;
+						end else begin
+							i2c_tx_byte <= {ctrl_act_arg0[6:0], !ctrl_act_hflags[0]};
+							i2c_cmd_bits <= 5'b00101;	/* START + WRITE */
+							i2c_is_rd_byte <= 1'b0; i2c_is_wr_data <= 1'b0; i2c_need_stop <= 1'b0;
+							i2c_sub_st <= 3'd1;
+						end
+					end
+					3'd5: begin
+						if (ctrl_act_hflags[0]) begin
+							i2c_tx_byte <= i2c_rd1;
+							i2c_cmd_bits <= {3'b001, (i2c_bytes_done_inc == ctrl_act_arg1[15:0]), 1'b0};
+							i2c_is_rd_byte <= 1'b0; i2c_is_wr_data <= 1'b1; i2c_need_stop <= 1'b0;
+							i2c_sub_st <= 3'd1;
+						end else begin
+							i2c_cmd_bits <= {
+								!(i2c_bytes_done_inc == ctrl_act_arg1[15:0]),	/* ACK */
+								1'b1,						/* READ */
+								1'b0,
+								(i2c_bytes_done_inc == ctrl_act_arg1[15:0]),	/* STOP */
+								1'b0
+							};
+							i2c_is_rd_byte <= 1'b1; i2c_is_wr_data <= 1'b0; i2c_need_stop <= 1'b0;
+							i2c_sub_st <= 3'd2;
+						end
+					end
+					3'd6: begin
+						/* STOP-only release after NACK */
+						i2c_cmd_bits <= 5'b00010;
+						i2c_is_rd_byte <= 1'b0; i2c_is_wr_data <= 1'b0; i2c_need_stop <= 1'b1;
+						i2c_sub_st <= 3'd2;
+					end
+					default: begin
+						/* i2c_step_id == 3'd7: wait in ST_IDLE until !cp_halted && !cp_faulted && !disp_reset_wait */
+						st <= ST_IDLE;
+					end
+					endcase
+				end else if (i2c_sub_st == 3'd1) begin
+					d_we <= fn_dc_oh(cur_did_eff); d_idx <= DC_I_I2C_DATA;
+					d_wdata <= {24'd0, i2c_tx_byte}; d_wmask <= 32'hFFFF_FFFF;
+					i2c_sub_st <= 3'd2;
+				end else if (i2c_sub_st == 3'd2) begin
+					d_we <= fn_dc_oh(cur_did_eff); d_idx <= DC_I_I2C_CTRL;
+					d_wdata <= {27'd0, i2c_cmd_bits}; d_wmask <= 32'hFFFF_FFFF;
+					dc_wait_cnt <= 8'd4;
+					i2c_sub_st <= 3'd3;
+				end else if (i2c_sub_st == 3'd3) begin
+					if (dc_wait_cnt != 8'd0) begin
+						dc_wait_cnt <= dc_wait_dec;
+					end else begin
+						d_ridx <= DC_I_I2C_STATUS;
+						dc_wait_cnt <= 8'd2;
+						i2c_sub_st <= 3'd4;
+					end
+				end else if (i2c_sub_st == 3'd4) begin
+					if (dc_wait_cnt != 8'd0) begin
+						dc_wait_cnt <= dc_wait_dec;
+					end else if (cur_d_rdata[0]) begin
+						dc_wait_cnt <= 8'd2;
+					end else if (cur_d_rdata[2]) begin
+						i2c_status_r <= 16'd3;	/* TIMEOUT */
+						i2c_step_id <= 3'd7;
+						i2c_sub_st <= 3'd0;
+					end else if (cur_d_rdata[3]) begin
+						i2c_status_r <= 16'd2;	/* BUS_ERROR */
+						i2c_step_id <= 3'd7;
+						i2c_sub_st <= 3'd0;
+					end else if (i2c_need_stop) begin
+						i2c_step_id <= 3'd7;
+						i2c_sub_st <= 3'd0;
+					end else if (cur_d_rdata[1]) begin
+						i2c_status_r <= 16'd1;	/* NACK */
+						if (i2c_cmd_bits[1]) begin
+							i2c_step_id <= 3'd7;
+						end else begin
+							i2c_step_id <= 3'd6;	/* issue STOP */
+						end
+						i2c_sub_st <= 3'd0;
+					end else if (i2c_is_rd_byte) begin
+						d_ridx <= DC_I_I2C_DATA;
+						dc_wait_cnt <= 8'd2;
+						i2c_sub_st <= 3'd5;
+					end else begin
+						if (i2c_is_wr_data)
+							i2c_bytes_done <= i2c_bytes_done_inc;
+						if (i2c_step_id == 3'd5) begin
+							if (i2c_last_byte_r)
+								i2c_step_id <= 3'd7;
+						end else begin
+							i2c_step_id <= fn_inc3(i2c_step_id);
+						end
+						i2c_sub_st <= 3'd0;
+					end
+				end else if (i2c_sub_st == 3'd5) begin
+					if (dc_wait_cnt != 8'd0) begin
+						dc_wait_cnt <= dc_wait_dec;
+					end else begin
+						i2c_bw1 <= 1'b1;
+						i2c_bw1_a <= i2c_bytes_done[7:0];
+						i2c_bw1_d <= cur_d_rdata[7:0];
+						i2c_bytes_done <= i2c_bytes_done_inc;
+						if (i2c_last_byte_r)
+							i2c_step_id <= 3'd7;
+						i2c_sub_st <= 3'd0;
+					end
+				end
+			end
+
+			ST_I2C_DMA_WR: begin
+				if (HAS_I2C == 0) begin
+					st <= ST_IDLE;
+				end else if (sub_step == 4'd0) begin
+					amb_cur_addr <= amb_add_s;	/* buf_pa + 4 */
+					sub_step <= 4'd1;
+				end else if (sub_step == 4'd1) begin
+					amb_mode <= AMB_WR_VAR4;
+					amb_w_dw0 <= i2c_rd4;
+					if (i2c_rem_bytes >= 16'd4)
+						amb_byte_be <= 4'b1111;
+					else if (i2c_rem_bytes == 16'd3)
+						amb_byte_be <= 4'b0111;
+					else if (i2c_rem_bytes == 16'd2)
+						amb_byte_be <= 4'b0011;
+					else
+						amb_byte_be <= 4'b0001;
+					sub_step <= 4'd2;
+					ret_st <= ST_I2C_DMA_WR;
+					st <= ST_AMB_REQ;
+				end else begin
+					if (i2c_buf_idx_p4 >= i2c_bytes_done) begin
+						sub_step <= 4'd0;
+						st <= ST_I2C_HDR_WR;
+					end else begin
+						i2c_buf_idx <= i2c_buf_idx_p4;
+						amb_cur_addr <= amb_add_s;
+						sub_step <= 4'd1;
+					end
+				end
+			end
+
+			ST_I2C_HDR_WR: begin
+				if (sub_step == 4'd0) begin
+					amb_cur_addr <= ctrl_act_pa0[ADDR_W-1:0];
+					amb_mode <= AMB_WR_DW1;
+					amb_w_dw0 <= {i2c_bytes_done, i2c_status_r};
+					sub_step <= 4'd1;
+					ret_st <= ST_I2C_HDR_WR;
+					st <= ST_AMB_REQ;
+				end else begin
+					if (amb_err_acc) begin
+						for (di = 0; di < NUM_DC; di = di + 1) begin
+							if ({29'd0, cur_did_eff} == di) begin
+								pending_err_ev[di] <= 1'b1;
+								pending_err_code[di] <= 32'd4;	/* OUTPUT_WRITE */
+							end
+						end
+					end
+					comp_lat_val <= {1'b0, 7'd0, ctrl_act_comp_v[55:0]};
+					sub_step <= 4'd0;
+					st <= ST_COMP_STEP;
+				end
+			end
+
+			/* ------------------------------------ CTRL.RESET Queue Cancellation */
+			ST_RST_SCAN: begin
+				if (ctrl_busy && !ctrl_i2c_started) begin
+					cur_disp_id <= ctrl_did_eff;
+					ctrl_busy <= 1'b0;
+					comp_src_kind <= 2'd1;
+					comp_lat_pa <= ctrl_act_comp_pa;
+					comp_lat_en <= ctrl_act_hflags[8];
+					comp_lat_irq <= ctrl_act_hflags[9];
+					comp_lat_val <= (ctrl_act_op == OP_DISP_EVENT_SETUP) ?
+						64'h8000_0000_0000_0000 : (ctrl_act_comp_v | 64'h8000_0000_0000_0000);
+					if (ctrl_act_op == OP_DISP_SET_MODE) begin
+						if (!ctrl_act_hflags[0]) begin
+							for (di = 0; di < NUM_DC; di = di + 1)
+								if ({29'd0, ctrl_did_eff} == di)
+									mode_valid[di] <= 1'b0;
+						end
+						rst_aux_pa <= ctrl_act_pa0;
+						rst_from_active_ctrl <= 1'b1;
+						sub_step <= 4'd0;
+						st <= ST_RST_MODE_WR;
+					end else if (ctrl_act_op == OP_DISP_I2C_XFER) begin
+						rst_aux_pa <= ctrl_act_pa0;
+						rst_from_active_ctrl <= 1'b1;
+						sub_step <= 4'd0;
+						st <= ST_RST_I2C_WR;
+					end else begin
+						sub_step <= 4'd0;
+						st <= ST_COMP_STEP;
+					end
+				end else if (cq_count != 4'd0) begin
+					cur_disp_id <= cq_did_eff;
+					comp_src_kind <= 2'd1;
+					comp_lat_pa <= cq_comp_pa[cq_head];
+					comp_lat_en <= cq_hflags[cq_head][8];
+					comp_lat_irq <= cq_hflags[cq_head][9];
+					comp_lat_val <= (cq_op[cq_head] == OP_DISP_EVENT_SETUP) ?
+						64'h8000_0000_0000_0000 : (cq_comp_v[cq_head] | 64'h8000_0000_0000_0000);
+					if (cq_op[cq_head] == OP_DISP_SET_MODE) begin
+						rst_aux_pa <= cq_pa0[cq_head];
+						rst_from_active_ctrl <= 1'b0;
+						sub_step <= 4'd0;
+						st <= ST_RST_MODE_WR;
+					end else if (cq_op[cq_head] == OP_DISP_I2C_XFER) begin
+						rst_aux_pa <= cq_pa0[cq_head];
+						rst_from_active_ctrl <= 1'b0;
+						sub_step <= 4'd0;
+						st <= ST_RST_I2C_WR;
+					end else begin
+						sub_step <= 4'd0;
+						st <= ST_COMP_STEP;
+					end
+				end else if (pq_count != 4'd0) begin
+					cur_disp_id <= pq_did_eff;
+					for (di = 0; di < NUM_DC; di = di + 1)
+						if ({29'd0, pq_did_eff} == di)
+							last_flip_cookie_pri[di] <= {1'b1, pq_val[pq_head]};
+					if (pq_fflags[pq_head][3]) begin
+						rec_irq_en_lat <= pq_fflags[pq_head][5];
+						rec_val_lat <= {1'b1, pq_val[pq_head]};
+						rec_fc_lat <= pq_frame_count;
+						rec_ts_lo_lat <= timestamp_lo;
+						rec_ts_hi_lat <= timestamp_hi;
+						rec_pa_lat <= pq_rec_pa[pq_head];
+						amb_err_acc <= 1'b0;
+						sub_step <= 4'd0;
+						st <= ST_RST_FLIP_WR;
+					end
+				end else if (rq_count != 4'd0) begin
+					cur_disp_id <= rq_did_eff;
+					if (!rq_is_set[rq_head_rep[15]]) begin
+						for (di = 0; di < NUM_DC; di = di + 1)
+							if ({29'd0, rq_did_eff} == di)
+								last_flip_cookie_cur[di] <= {1'b1, rq_val[rq_head_rep[8]]};
+						if (rq_fflags[rq_head_rep[15]][3]) begin
+							rec_irq_en_lat <= rq_fflags[rq_head_rep[15]][5];
+							rec_val_lat <= {1'b1, rq_val[rq_head_rep[8]]};
+							rec_fc_lat <= rq_frame_count;
+							rec_ts_lo_lat <= timestamp_lo;
+							rec_ts_hi_lat <= timestamp_hi;
+							rec_pa_lat[15:0]  <= rq_rec_pa[rq_head_rep[11]][15:0];
+							rec_pa_lat[31:16] <= rq_rec_pa[rq_head_rep[12]][31:16];
+							rec_pa_lat[47:32] <= rq_rec_pa[rq_head_rep[13]][47:32];
+							rec_pa_lat[63:48] <= rq_rec_pa[rq_head_rep[14]][63:48];
+							amb_err_acc <= 1'b0;
+							sub_step <= 4'd0;
+							st <= ST_RST_FLIP_WR;
+						end
+					end
+				end else begin
+					reset_cancel_done <= 1'b1;
+					st <= ST_IDLE;
+				end
+			end
+
+			ST_RST_FLIP_WR: begin
+				if (sub_step == 4'd0) begin
+					amb_cur_addr <= rec_pa_lat[ADDR_W-1:0];
+					sub_step <= 4'd1;
+				end else if (sub_step == 4'd1) begin
+					amb_cur_addr <= amb_add_s;	/* +8 */
+					amb_mode <= AMB_WR_DW2;
+					amb_w_dw0 <= rec_ts_lo_lat;
+					amb_w_dw1 <= rec_ts_hi_lat;
+					sub_step <= 4'd2;
+					ret_st <= ST_RST_FLIP_WR;
+					st <= ST_AMB_REQ;
+				end else if (sub_step == 4'd2) begin
+					amb_cur_addr <= rec_pa_lat[ADDR_W-1:0];
+					sub_step <= 4'd3;
+				end else if (sub_step == 4'd3) begin
+					amb_cur_addr <= amb_add_s;	/* +4 */
+					amb_mode <= AMB_WR_DW1;
+					amb_w_dw0 <= rec_fc_lat;
+					sub_step <= 4'd4;
+					ret_st <= ST_RST_FLIP_WR;
+					st <= ST_AMB_REQ;
+				end else if (sub_step == 4'd4) begin
+					amb_cur_addr <= rec_pa_lat[ADDR_W-1:0];	/* +0 LAST */
+					amb_mode <= AMB_WR_DW1;
+					amb_w_dw0 <= rec_val_lat;
+					sub_step <= 4'd5;
+					ret_st <= ST_RST_FLIP_WR;
+					st <= ST_AMB_REQ;
+				end else begin
+					if (amb_err_acc) begin
+						for (di = 0; di < NUM_DC; di = di + 1)
+							if ({29'd0, cur_did_eff} == di)
+								flip_rec_wr_err[di] <= 1'b1;
+					end else if (rec_irq_en_lat) begin
+						ev_flip <= 1'b1;
+						disp_irq <= 1'b1;
+					end
+					sub_step <= 4'd0;
+					st <= ST_RST_SCAN;
+				end
+			end
+
+			ST_RST_MODE_WR: begin
+				if (sub_step == 4'd0) begin
+					amb_cur_addr <= rst_aux_pa[ADDR_W-1:0];
+					sub_step <= 4'd1;
+				end else if (sub_step == 4'd1) begin
+					amb_cur_addr <= amb_add_s;	/* +0x1C */
+					amb_mode <= AMB_WR_DW1;
+					amb_w_dw0 <= 32'd4;		/* CANCELLED */
+					sub_step <= 4'd2;
+					ret_st <= ST_RST_MODE_WR;
+					st <= ST_AMB_REQ;
+				end else begin
+					if (rst_from_active_ctrl) begin
+						ctrl_busy <= 1'b0;
+						comp_lat_val <= ctrl_act_comp_v | 64'h8000_0000_0000_0000;
+					end
+					comp_src_kind <= 2'd1;
+					sub_step <= 4'd0;
+					st <= ST_COMP_STEP;
+				end
+			end
+
+			ST_RST_I2C_WR: begin
+				if (sub_step == 4'd0) begin
+					amb_cur_addr <= rst_aux_pa[ADDR_W-1:0];
+					amb_mode <= AMB_WR_DW1;
+					amb_w_dw0 <= 32'd4;		/* status=4 CANCELLED, bytes_done=0 */
+					sub_step <= 4'd1;
+					ret_st <= ST_RST_I2C_WR;
+					st <= ST_AMB_REQ;
+				end else begin
+					if (rst_from_active_ctrl) begin
+						ctrl_busy <= 1'b0;
+						comp_lat_val <= ctrl_act_comp_v | 64'h8000_0000_0000_0000;
+					end
+					comp_src_kind <= 2'd1;
+					sub_step <= 4'd0;
+					st <= ST_COMP_STEP;
+				end
+			end
+
+			default: st <= ST_IDLE;
+			endcase
+
+			/* ------------------------------------ DSQ Enqueue & Pop Updates */
+			if (do_enq)
+				enq_seq <= enq_seq_inc;
+
+			/* Control queue */
+			if (do_enq && enq_is_ctl)
+				cq_tail <= fn_inc_dsq(cq_tail);
+			if (pop_cq)
+				cq_head <= fn_inc_dsq(cq_head);
+			if ((do_enq && enq_is_ctl) && !pop_cq)
+				cq_count <= fn_inc4(cq_count);
+			else if (!(do_enq && enq_is_ctl) && pop_cq)
+				cq_count <= fn_dec4(cq_count);
+
+			/* Primary queue */
+			if (do_enq && enq_is_pri)
+				pq_tail <= fn_inc_dsq(pq_tail);
+			if (pop_pq)
+				pq_head <= fn_inc_dsq(pq_head);
+			if ((do_enq && enq_is_pri) && !pop_pq)
+				pq_count <= fn_inc4(pq_count);
+			else if (!(do_enq && enq_is_pri) && pop_pq)
+				pq_count <= fn_dec4(pq_count);
+
+			/* Cursor queue: without the cursor plane its pointers stay 0, so it and
+			 * the states that serve it are constant and trimmed. */
+			if (HAS_CURSOR != 0) begin
+				if (do_enq && enq_is_cur)
+					rq_tail <= fn_inc3(rq_tail);
+				if (pop_rq) begin
+					rq_head <= fn_inc3(rq_head);
+					for (ii = 0; ii < 16; ii = ii + 1)
+						rq_head_rep[ii] <= fn_inc3(rq_head_rep[ii]);
+				end
+				if ((do_enq && enq_is_cur) && !pop_rq)
+					rq_count <= fn_inc4(rq_count);
+				else if (!(do_enq && enq_is_cur) && pop_rq)
+					rq_count <= fn_dec4(rq_count);
+			end
+		end
+	end
+
+	/* DSQ payload storage (no async reset needed: written on enqueue before read). */
+	always @(posedge clk) begin
+		if (do_enq && enq_is_ctl) begin
+			cq_op[cq_tail] <= dec_op;
+				cq_disp_id[cq_tail] <= dec_disp_id;
+			cq_gseq[cq_tail] <= enq_seq;
+			cq_hflags[cq_tail] <= dec_hflags;
+			cq_arg0[cq_tail] <= (dec_op == OP_DISP_I2C_XFER) ? pkt_dw[2] : pkt_dw[4];
+			cq_arg1[cq_tail] <= pkt_dw[3];
+			case (dec_op)
+			OP_DISP_SET: begin
+				cq_pa0[cq_tail] <= 64'd0;
+				cq_comp_pa[cq_tail] <= {pkt_dw[3], pkt_dw[2]};
+				cq_comp_v[cq_tail] <= {pkt_dw[5], pkt_dw[4]};
+			end
+			OP_DISP_SET_MODE: begin
+				cq_pa0[cq_tail] <= {pkt_dw[3], pkt_dw[2]};
+				cq_comp_pa[cq_tail] <= {pkt_dw[5], pkt_dw[4]};
+				cq_comp_v[cq_tail] <= {pkt_dw[7], pkt_dw[6]};
+			end
+			OP_DISP_QUERY_STATE, OP_DISP_QUERY_MODES: begin
+				cq_pa0[cq_tail] <= {pkt_dw[3], pkt_dw[2]};
+				cq_comp_pa[cq_tail] <= {pkt_dw[6], pkt_dw[5]};
+				cq_comp_v[cq_tail] <= {pkt_dw[8], pkt_dw[7]};
+			end
+			OP_DISP_EVENT_SETUP: begin
+				cq_pa0[cq_tail] <= {pkt_dw[3], pkt_dw[2]};
+				cq_comp_pa[cq_tail] <= {pkt_dw[6], pkt_dw[5]};
+				cq_comp_v[cq_tail] <= 64'd0;
+			end
+			default: begin	/* OP_DISP_I2C_XFER */
+				cq_pa0[cq_tail] <= {pkt_dw[5], pkt_dw[4]};
+				cq_comp_pa[cq_tail] <= {pkt_dw[7], pkt_dw[6]};
+				cq_comp_v[cq_tail] <= {pkt_dw[9], pkt_dw[8]};
+			end
+			endcase
+		end
+		if (do_enq && enq_is_pri) begin
+			pq_disp_id[pq_tail] <= dec_disp_id;
+				pq_gseq[pq_tail] <= enq_seq;
+			pq_base[pq_tail] <= {pkt_dw[3], pkt_dw[2]};
+			pq_stride[pq_tail] <= pkt_dw[4];
+			pq_fmt8[pq_tail] <= pkt_dw[5][7:0];
+			pq_dcfmt[pq_tail] <= dec_f_fmt_map[1:0];
+			pq_fflags[pq_tail] <= pkt_dw[6][5:0];
+			pq_val[pq_tail] <= pkt_dw[7][30:0];
+			pq_rec_pa[pq_tail] <= {pkt_dw[9], pkt_dw[8]};
+			pq_epoch[pq_tail] <= submit_epoch;
+		end
+		if ((HAS_CURSOR != 0) && do_enq && enq_is_cur) begin
+			rq_is_set[rq_tail] <= (dec_op == OP_DISP_SET_CURSOR);
+					rq_disp_id[rq_tail] <= dec_disp_id;
+			rq_gseq[rq_tail] <= enq_seq;
+			rq_base[rq_tail] <= (dec_op == OP_DISP_SET_CURSOR) ? {32'd0, pkt_dw[2]} : {pkt_dw[3], pkt_dw[2]};
+			rq_fflags[rq_tail] <= (dec_op == OP_DISP_SET_CURSOR) ? {5'd0, pkt_dw[3][0]} : pkt_dw[6][5:0];
+			rq_val[rq_tail] <= pkt_dw[7][30:0];
+			rq_rec_pa[rq_tail] <= {pkt_dw[9], pkt_dw[8]};
+			rq_epoch[rq_tail] <= submit_epoch;
+		end
+	end
+
+	generate
+	if (HAS_I2C != 0) begin : g_i2c_buf
+		wire [31:0] rd1_w;
+		genvar gbl;
+		for (gbl = 0; gbl < 4; gbl = gbl + 1) begin : g_lane
+			(* ram_style = "distributed" *) reg [7:0] lane [0:63];
+			integer k;
+			initial begin
+				for (k = 0; k < 64; k = k + 1)
+					lane[k] = 8'd0;
+			end
+			wire we1 = i2c_bw1 && (i2c_bw1_a[1:0] == gbl);
+			always @(posedge clk) begin
+				if (i2c_bw4 || we1)
+					lane[i2c_bw4 ? i2c_bw4_a : i2c_bw1_a[7:2]] <= i2c_bw4 ? i2c_bw4_d[8*gbl +: 8] : i2c_bw1_d;
+			end
+			assign i2c_rd4[8*gbl +: 8] = lane[i2c_buf_idx[7:2]];
+			assign rd1_w[8*gbl +: 8] = lane[i2c_bytes_done[7:2]];
+		end
+		assign i2c_rd1 = i2c_bytes_done[1] ? (i2c_bytes_done[0] ? rd1_w[31:24] : rd1_w[23:16]) :
+			(i2c_bytes_done[0] ? rd1_w[15:8] : rd1_w[7:0]);
+	end else begin : g_no_i2c_buf
+		assign i2c_rd1 = 8'd0;
+		assign i2c_rd4 = 32'd0;
+		wire unused_i2c_buf = &{1'b0, i2c_bw4, i2c_bw1, i2c_bw4_a, i2c_bw4_d, i2c_bw1_a, i2c_bw1_d};
+	end
+	endgenerate
+
+	wire unused_ok = &{1'b0, lc_state, seq_tag, aperture_base, aperture_limit, LOCAL_BASE, LOCAL_BYTES,
+		dc_pending, rsp_write, rsp_tag, amb_add_co_unused, pq_eq_lo, ev_seq_co_hi_unused,
+		ev_wptr_co_unused, i2c_inc_co0_unused, i2c_inc_co1_unused, i2c_rem_bo_unused,
+		ev_slot_co_unused, qm_blk_co_unused, disp_hdr[15:8], cur_d_rdata[31:29], cur_d_rdata[15:8],
+		lb_rdata[319:224], m_tbl0[223:192], m_tbl1[223:192],
+		comp_lat_pa[63:32], rec_pa_lat[63:32], rst_aux_pa[63:32], ctrl_act_hflags,
+		ctrl_act_arg1[31:16], set_next_flags[7:3], unused_sense,
+		prot_chk_ready, prot_chk_hit, cur_ev_latch_hotplug, cur_ev_ring_en};
+
+	/* FIXED_VGA needs the shape it was cut for: 64-byte lines, one plane, no
+	 * I2C, no boot display, no RGB565, the board's modes.  Another shape does
+	 * not elaborate (the module below does not exist). */
+	generate
+	if (FIXED_VGA != 0 && (LINE_BYTES != 64 || HAS_CURSOR != 0 || NPLANES != 1 || HAS_I2C != 0 ||
+		HAS_BOOT_DISP != 0 || HAS_FMT_RGB565 != 0 || DC_TEST_MODE != 0)) begin : g_fixed_vga_bad
+		atg_cp_disp_fixed_vga_needs_line64_one_plane_no_i2c_boot_rgb565 u_bad ();
+	end
+	endgenerate
+endmodule
+
