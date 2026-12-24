@@ -29,8 +29,12 @@
 #endif
 #endif
 
+#ifndef GHCI_CMD_H
 #include "ghci_cmd.h"
+#endif
+#ifndef GHCI_REGS_H
 #include "ghci_regs.h"
+#endif
 
 struct ghci_validate_ctx {
 	bool is_v11;

@@ -1133,7 +1133,7 @@ typedef struct GhciCmdMmuEnable {
 
 /* GhciVmMapComp (32 bytes, 32-byte aligned, written by CMD_VM_MAP) */
 typedef struct GhciVmMapComp {
-	uint32_t status;                /* 0=OK, 1=NEED_PT_MEM, 2=COLLISION, 3=INVALID_SESSION, 4=NO_GRANT */
+	uint32_t status;                /* 0=OK, 1=NEED_PT_MEM, 2=COLLISION, 3=INVALID_SESSION, 4=NO_GRANT, 5=PROTECTED_MISMATCH */
 	uint32_t used_bytes;            /* Bytes consumed from pt_mem (0 if none needed, error, or CAP_MMU == 0) */
 	uint32_t required_bytes;        /* Minimum bytes needed when status == NEED_PT_MEM, else 0 */
 	uint32_t required_align;        /* Required alignment when status == NEED_PT_MEM, else 0 */
@@ -1163,7 +1163,7 @@ typedef struct GhciVmMapComp {
 typedef struct GhciCmdVmMap {
 	uint32_t header;                /* opcode: GHCI_CMD_VM_MAP, dwords: 16, flags: 0 */
 	uint32_t session_id;            /* [15:0] 0x0000..0xFFFE, or 0xFFFF = all sessions; [31:16] reserved (0) */
-	uint32_t flags;                 /* [4:0] GHCI_VM_FLAG_*, [31:5] reserved (0) */
+	uint32_t flags;                 /* [5:0] GHCI_VM_FLAG_*, [31:6] reserved (0) */
 	uint32_t reserved0;             /* 0 */
 	uint32_t gpu_va_lo;             /* GPU virtual address (4 KiB aligned) [31:0] (== phys when CAP_MMU == 0) */
 	uint32_t gpu_va_hi;             /* GPU virtual address [63:32] */

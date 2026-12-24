@@ -26,8 +26,8 @@
 
 #include "ghci_drv.h"
 
-/* How long a writer waits for the CP to free room in the ring. */
-#define GHCI_RING_ROOM_MS	2000u
+/* L-37: Stall timeout (no RPTR / fence progress) while waiting for ring room. */
+#define GHCI_RING_ROOM_MS	5000u
 
 static const char *ghci_fence_get_driver_name(struct dma_fence *fence)
 {
@@ -64,17 +64,34 @@ static u32 ghci_ring_room(struct ghci_device *gdev)
 
 int ghci_ring_wait_room_locked(struct ghci_device *gdev, u32 need)
 {
-	unsigned long end = jiffies + msecs_to_jiffies(GHCI_RING_ROOM_MS);
+	u32 stall_ms = max_t(u32, gdev->halt_wait_ms * 2u, GHCI_RING_ROOM_MS);
+	unsigned long stall_end = jiffies + msecs_to_jiffies(stall_ms);
+	u32 last_rptr = ghci_read(gdev, GHCI_REG_RING_RPTR);
+	u64 last_fence = gdev->fence ? ghci_fence_read(gdev) : 0;
 
 	lockdep_assert_held(&gdev->ring_lock);
 	if (need >= gdev->ring_dwords)
 		return -EINVAL;
 
+	/* L-37: Progress-based wait — re-arm stall deadline whenever RPTR or
+	 * completed fence advances so legitimate long queues never false-timeout. */
 	while (ghci_ring_room(gdev) < need) {
+		u32 cur_rptr;
+		u64 cur_fence;
+
 		if (!READ_ONCE(gdev->running))
 			return -ENODEV;
-		if (time_after(jiffies, end))
+		if (ghci_read(gdev, GHCI_REG_STATUS) & GHCI_STATUS_FAULTED)
+			return -EIO;
+		cur_rptr = ghci_read(gdev, GHCI_REG_RING_RPTR);
+		cur_fence = gdev->fence ? ghci_fence_read(gdev) : 0;
+		if (cur_rptr != last_rptr || cur_fence != last_fence) {
+			last_rptr = cur_rptr;
+			last_fence = cur_fence;
+			stall_end = jiffies + msecs_to_jiffies(stall_ms);
+		} else if (time_after(jiffies, stall_end)) {
 			return -ETIMEDOUT;
+		}
 		usleep_range(100, 500);
 	}
 	return 0;
@@ -212,12 +229,14 @@ void ghci_fence_packet(struct ghci_device *gdev, u32 *p, u64 seq)
  * Writes a fence of the next sequence after everything already in the
  * ring.  Returns the sequence, or 0 when the ring could not take it.
  */
-u64 ghci_ring_emit_fence(struct ghci_device *gdev)
+u64 ghci_ring_emit_fence_epoch(struct ghci_device *gdev, u64 *epoch_out)
 {
 	u32 p[6];
 	u64 seq;
 
 	mutex_lock(&gdev->ring_lock);
+	if (epoch_out)
+		*epoch_out = atomic64_read(&gdev->reset_epoch);
 	seq = gdev->fence_emitted + 1;
 	ghci_fence_packet(gdev, p, seq);
 	if (ghci_ring_emit_locked(gdev, p, ARRAY_SIZE(p)))
@@ -226,6 +245,11 @@ u64 ghci_ring_emit_fence(struct ghci_device *gdev)
 		gdev->fence_emitted = seq;
 	mutex_unlock(&gdev->ring_lock);
 	return seq;
+}
+
+u64 ghci_ring_emit_fence(struct ghci_device *gdev)
+{
+	return ghci_ring_emit_fence_epoch(gdev, NULL);
 }
 
 struct ghci_hw_fence *ghci_hw_fence_alloc(void)
@@ -382,31 +406,27 @@ void ghci_fence_abort_all(struct ghci_device *gdev, int err)
 int ghci_fence_wait_epoch(struct ghci_device *gdev, u64 seq, u64 epoch,
 			  unsigned int timeout_ms)
 {
-	unsigned long end;
+	unsigned long stall_jiffies = msecs_to_jiffies(timeout_ms);
+	unsigned long step_jiffies = msecs_to_jiffies(min_t(u32, timeout_ms, 500u));
+	unsigned long stall_end = jiffies + stall_jiffies;
+	u32 last_rptr = ghci_read(gdev, GHCI_REG_RING_RPTR);
+	u64 last_fence = ghci_fence_read(gdev);
 
 	if (!seq)
 		return -EIO;
+	if (!step_jiffies)
+		step_jiffies = 1;
 
-	if (!gdev->polled) {
-		wait_event_timeout(gdev->fence_wq,
-				   ghci_fence_passed(gdev, seq) ||
-				   atomic64_read(&gdev->reset_epoch) != epoch ||
-				   !READ_ONCE(gdev->running),
-				   msecs_to_jiffies(timeout_ms));
-		if (atomic64_read(&gdev->reset_epoch) != epoch)
-			return -ECANCELED;
-		if (ghci_fence_passed(gdev, seq)) {
-			ghci_fence_process(gdev);
-			return 0;
-		}
-		if (!READ_ONCE(gdev->running))
-			return -ENODEV;
-		return -ETIMEDOUT;
-	}
-
-	end = jiffies + msecs_to_jiffies(timeout_ms);
+	/*
+	 * L-37: Progress-based fence wait — re-arm the stall timeout whenever
+	 * RING_RPTR or completed fence sequence advances so privileged ops
+	 * queued behind legitimate long client workloads do not false-reset.
+	 */
 	for (;;) {
-		if (atomic64_read(&gdev->reset_epoch) != epoch)
+		u32 cur_rptr;
+		u64 cur_fence;
+
+		if (atomic64_read(&gdev->reset_epoch) != (s64)epoch)
 			return -ECANCELED;
 		if (ghci_fence_passed(gdev, seq)) {
 			ghci_fence_process(gdev);
@@ -414,17 +434,36 @@ int ghci_fence_wait_epoch(struct ghci_device *gdev, u64 seq, u64 epoch,
 		}
 		if (!READ_ONCE(gdev->running))
 			return -ENODEV;
-		if (time_after(jiffies, end))
-			return -ETIMEDOUT;
-		usleep_range(200, 1000);
-	}
-}
+		if (ghci_read(gdev, GHCI_REG_STATUS) & GHCI_STATUS_FAULTED)
+			return -EIO;
 
-int ghci_fence_wait(struct ghci_device *gdev, u64 seq, unsigned int timeout_ms)
-{
-	return ghci_fence_wait_epoch(gdev, seq,
-				     atomic64_read(&gdev->reset_epoch),
-				     timeout_ms);
+		cur_rptr = ghci_read(gdev, GHCI_REG_RING_RPTR);
+		cur_fence = ghci_fence_read(gdev);
+		if (cur_rptr != last_rptr || cur_fence != last_fence) {
+			last_rptr = cur_rptr;
+			last_fence = cur_fence;
+			stall_end = jiffies + stall_jiffies;
+		} else if (time_after(jiffies, stall_end)) {
+			/* L-30: final post-deadline check before reporting timeout. */
+			if (atomic64_read(&gdev->reset_epoch) != (s64)epoch)
+				return -ECANCELED;
+			if (ghci_fence_passed(gdev, seq)) {
+				ghci_fence_process(gdev);
+				return 0;
+			}
+			return -ETIMEDOUT;
+		}
+
+		if (!gdev->polled) {
+			wait_event_timeout(gdev->fence_wq,
+					   ghci_fence_passed(gdev, seq) ||
+					   atomic64_read(&gdev->reset_epoch) != (s64)epoch ||
+					   !READ_ONCE(gdev->running),
+					   step_jiffies);
+		} else {
+			usleep_range(200, 1000);
+		}
+	}
 }
 
 /*
@@ -440,6 +479,7 @@ int ghci_ring_query_caps(struct ghci_device *gdev)
 	u32 cap_dwords;
 	unsigned int i;
 	u64 seq;
+	u64 epoch;
 	int ret;
 
 	memset(gdev->caps_buf, 0, GHCI_CAPS_V11_MAX_BUF_BYTES);
@@ -452,6 +492,7 @@ int ghci_ring_query_caps(struct ghci_device *gdev)
 	p[4] = 0;
 
 	mutex_lock(&gdev->ring_lock);
+	epoch = atomic64_read(&gdev->reset_epoch);
 	seq = gdev->fence_emitted + 1;
 	ghci_fence_packet(gdev, &p[5], seq);
 	ret = ghci_ring_emit_locked(gdev, p, ARRAY_SIZE(p));
@@ -461,7 +502,8 @@ int ghci_ring_query_caps(struct ghci_device *gdev)
 	if (ret)
 		return ret;
 
-	ret = ghci_fence_wait(gdev, seq, 1000);
+	ret = ghci_fence_wait_epoch(gdev, seq, epoch,
+				    ghci_first_fence_timeout_ms(gdev));
 	if (ret)
 		return ret;
 

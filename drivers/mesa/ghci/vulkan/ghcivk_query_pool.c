@@ -94,8 +94,13 @@ ghcivk_GetQueryPoolResults(VkDevice _device, VkQueryPool _pool,
    VK_FROM_HANDLE(ghcivk_query_pool, pool, _pool);
    struct ghcivk_physical_device *pdev = ghcivk_device_physical(device);
 
-   if (flags & VK_QUERY_RESULT_WAIT_BIT)
-      ghci_bo_wait(&pdev->dev, pool->bo.bo.handle, 0, INT64_MAX);
+   /* M-28: Propagate wait errors (e.g., lost device / interrupted wait). */
+   if (flags & VK_QUERY_RESULT_WAIT_BIT) {
+      int ret = ghci_bo_wait(&pdev->dev, pool->bo.bo.handle, 0, INT64_MAX);
+      if (ret < 0)
+         return vk_device_set_lost(&device->vk, "ghci_bo_wait failed: %s",
+                                   strerror(-ret));
+   }
 
    const size_t elem_size = (flags & VK_QUERY_RESULT_64_BIT) ? 8 : 4;
    VkResult res = VK_SUCCESS;

@@ -36,10 +36,119 @@ ghci_process_irq_or_poll(
 	if (a == NULL || a->mmio_base == NULL)
 		return;
 
+	GHCI_DBG_IRQ_ENTER();
+
 	/* Reads and acknowledges any latched hardware interrupt bits. */
 	irq_st = GHCI_MMIO_READ32(a->mmio_base, GHCI_REG_IRQ_STATUS);
 	if (irq_st != 0)
 		GHCI_MMIO_WRITE32(a->mmio_base, GHCI_REG_IRQ_STATUS, irq_st);
+
+	/*
+	 * W-56 (c): Drain fault telemetry and per-session fault log records
+	 * BEFORE retiring/notifying fence completions so guilty sessions are
+	 * marked before upper layers observe subsequent fences (spec §10.2 l.2380).
+	 */
+	if ((irq_st & (GHCI_IRQ_FAULT | GHCI_IRQ_WATCHDOG)) != 0 ||
+	    a->fault_log_ring.cpu_va != NULL) {
+		uint8_t fault_log_active =
+			(a->fault_log_ring.cpu_va != NULL &&
+			 a->fault_log_setup_next_seq != 0) ? 1u : 0u;
+
+		status = GHCI_MMIO_READ32(a->mmio_base, GHCI_REG_STATUS);
+
+		/* Whole-device fatal fault (STATUS.FAULTED): preserve MMIO FAULT_INFO for TDR! */
+		if ((status & GHCI_STATUS_FAULTED) != 0) {
+			finfo = GHCI_MMIO_READ32(a->mmio_base, GHCI_REG_FAULT_INFO);
+			fsid = ghci_hw_read_fault_session(a);
+
+			if (!a->device_faulted) {
+				a->fault_count++;
+				a->last_fault_info = finfo;
+				a->last_fault_session = fsid;
+				a->last_fault_addr =
+					(uint64_t)GHCI_MMIO_READ32(a->mmio_base, GHCI_REG_FAULT_ADDR_LO) |
+					((uint64_t)GHCI_MMIO_READ32(a->mmio_base, GHCI_REG_FAULT_ADDR_HI) << 32);
+			}
+			a->device_faulted = 1u;
+			a->reset_required = 1u;
+
+			/* Wake any PASSIVE_LEVEL waiters immediately so they observe STATUS.FAULTED. */
+			ghci_event_signal(&a->fence_event);
+			ghci_event_signal(&a->disp_event);
+		} else if (fault_log_active) {
+			/* Drain per-session records from the hardware fault log ring (§10.2, W-05, W-56a). */
+			const volatile GhciFaultRecord *recs =
+				(const volatile GhciFaultRecord *)a->fault_log_ring.cpu_va;
+			uint32_t guard;
+
+			for (guard = 0; guard < GHCI_KMD_FAULT_LOG_CAP; guard++) {
+				uint64_t expect_seq = a->fault_log_next_seq;
+				uint32_t slot = (uint32_t)((expect_seq - a->fault_log_setup_next_seq) %
+							   GHCI_KMD_FAULT_LOG_CAP);
+				uint64_t rec_seq;
+				uint16_t rec_sid;
+				uint32_t rec_info;
+				uint64_t rec_addr;
+
+				ghci_mem_barrier();
+				rec_seq = recs[slot].seq;
+				if (rec_seq < expect_seq)
+					break;
+				if (rec_seq > expect_seq) {
+					/* W-56 (a): Ring overflow gap — resync across all live slots (§10.2 l.2365). */
+					uint64_t max_seq = rec_seq;
+					uint32_t k;
+
+					for (k = 0; k < GHCI_KMD_FAULT_LOG_CAP; k++) {
+						uint64_t s = recs[k].seq;
+						if (s >= expect_seq) {
+							uint16_t ksid = (uint16_t)(recs[k].session_id & 0xFFFFu);
+							if (ksid >= GHCI_SESSION_CLIENT_MIN)
+								ghci_session_handle_fault(a, ksid);
+							if (s > max_seq)
+								max_seq = s;
+						}
+					}
+					a->fault_log_next_seq = max_seq + 1u;
+					a->fault_count++;
+					break;
+				}
+
+				ghci_mem_barrier();
+				rec_sid = (uint16_t)(recs[slot].session_id & 0xFFFFu);
+				rec_info = recs[slot].fault_info_word;
+				rec_addr = recs[slot].fault_addr;
+
+				a->fault_log_next_seq++;
+				a->fault_count++;
+				a->last_fault_info = rec_info;
+				a->last_fault_session = rec_sid;
+				a->last_fault_addr = rec_addr;
+
+				/* Marks session guilty/pending-close ONLY (no ring/PT free in IRQ!). */
+				if (rec_sid >= GHCI_SESSION_CLIENT_MIN)
+					ghci_session_handle_fault(a, rec_sid);
+			}
+		} else if ((irq_st & (GHCI_IRQ_FAULT | GHCI_IRQ_WATCHDOG)) != 0) {
+			/* W-56 (b): MMIO fallback ONLY when fault log ring is absent/inactive. */
+			finfo = GHCI_MMIO_READ32(a->mmio_base, GHCI_REG_FAULT_INFO);
+			fsid = ghci_hw_read_fault_session(a);
+
+			a->fault_count++;
+			a->last_fault_info = finfo;
+			a->last_fault_session = fsid;
+			a->last_fault_addr =
+				(uint64_t)GHCI_MMIO_READ32(a->mmio_base, GHCI_REG_FAULT_ADDR_LO) |
+				((uint64_t)GHCI_MMIO_READ32(a->mmio_base, GHCI_REG_FAULT_ADDR_HI) << 32);
+
+			/* Safe to W1C clear only when STATUS.FAULTED == 0. */
+			if (finfo != 0)
+				GHCI_MMIO_WRITE32(a->mmio_base, GHCI_REG_FAULT_INFO, finfo);
+
+			if (fsid >= GHCI_SESSION_CLIENT_MIN)
+				ghci_session_handle_fault(a, fsid);
+		}
+	}
 
 	/* Retires completed in-flight fences in strict FIFO order under inflight_lock (W-26). */
 	comp_seq = ghci_ring_completed_seq(a);
@@ -67,99 +176,12 @@ ghci_process_irq_or_poll(
 	if ((irq_st & GHCI_IRQ_FENCE) != 0 || completed_cnt > 0)
 		ghci_event_signal(&a->fence_event);
 
-	/* Captures fault telemetry and isolates per-session faults via fault log ring (W-05). */
-	if ((irq_st & (GHCI_IRQ_FAULT | GHCI_IRQ_WATCHDOG)) != 0 ||
-	    a->fault_log_ring.cpu_va != NULL) {
-		uint32_t log_drained = 0;
-
-		status = GHCI_MMIO_READ32(a->mmio_base, GHCI_REG_STATUS);
-
-		/* Whole-device fatal fault (STATUS.FAULTED): preserve MMIO FAULT_INFO for TDR! */
-		if ((status & GHCI_STATUS_FAULTED) != 0) {
-			finfo = GHCI_MMIO_READ32(a->mmio_base, GHCI_REG_FAULT_INFO);
-			fsid = ghci_hw_read_fault_session(a);
-
-			if (!a->device_faulted) {
-				a->fault_count++;
-				a->last_fault_info = finfo;
-				a->last_fault_session = fsid;
-				a->last_fault_addr =
-					(uint64_t)GHCI_MMIO_READ32(a->mmio_base, GHCI_REG_FAULT_ADDR_LO) |
-					((uint64_t)GHCI_MMIO_READ32(a->mmio_base, GHCI_REG_FAULT_ADDR_HI) << 32);
-			}
-			a->device_faulted = 1u;
-			a->reset_required = 1u;
-
-			/* Wake any PASSIVE_LEVEL waiters immediately so they observe STATUS.FAULTED. */
-			ghci_event_signal(&a->fence_event);
-			ghci_event_signal(&a->disp_event);
-		} else {
-			/* Drain per-session records from the hardware fault log ring (§10.2, W-05). */
-			if (a->fault_log_ring.cpu_va != NULL &&
-			    a->fault_log_setup_next_seq != 0) {
-				const volatile GhciFaultRecord *recs =
-					(const volatile GhciFaultRecord *)a->fault_log_ring.cpu_va;
-				uint32_t guard;
-
-				for (guard = 0; guard < GHCI_KMD_FAULT_LOG_CAP; guard++) {
-					uint64_t expect_seq = a->fault_log_next_seq;
-					uint32_t slot = (uint32_t)((expect_seq - a->fault_log_setup_next_seq) %
-								   GHCI_KMD_FAULT_LOG_CAP);
-					uint64_t rec_seq;
-					uint16_t rec_sid;
-					uint32_t rec_info;
-					uint64_t rec_addr;
-
-					ghci_mem_barrier();
-					rec_seq = recs[slot].seq;
-					if (rec_seq != expect_seq)
-						break;
-
-					ghci_mem_barrier();
-					rec_sid = (uint16_t)(recs[slot].session_id & 0xFFFFu);
-					rec_info = recs[slot].fault_info_word;
-					rec_addr = recs[slot].fault_addr;
-
-					a->fault_log_next_seq++;
-					a->fault_count++;
-					a->last_fault_info = rec_info;
-					a->last_fault_session = rec_sid;
-					a->last_fault_addr = rec_addr;
-					log_drained++;
-
-					/* Marks session guilty/pending-close ONLY (no ring/PT free in IRQ!). */
-					if (rec_sid >= GHCI_SESSION_CLIENT_MIN)
-						ghci_session_handle_fault(a, rec_sid);
-				}
-			}
-
-			/* Fallback: MMIO fault latch when fault log ring is absent or inactive. */
-			if (log_drained == 0 &&
-			    (irq_st & (GHCI_IRQ_FAULT | GHCI_IRQ_WATCHDOG)) != 0) {
-				finfo = GHCI_MMIO_READ32(a->mmio_base, GHCI_REG_FAULT_INFO);
-				fsid = ghci_hw_read_fault_session(a);
-
-				a->fault_count++;
-				a->last_fault_info = finfo;
-				a->last_fault_session = fsid;
-				a->last_fault_addr =
-					(uint64_t)GHCI_MMIO_READ32(a->mmio_base, GHCI_REG_FAULT_ADDR_LO) |
-					((uint64_t)GHCI_MMIO_READ32(a->mmio_base, GHCI_REG_FAULT_ADDR_HI) << 32);
-
-				/* Safe to W1C clear only when STATUS.FAULTED == 0. */
-				if (finfo != 0)
-					GHCI_MMIO_WRITE32(a->mmio_base, GHCI_REG_FAULT_INFO, finfo);
-
-				if (fsid >= GHCI_SESSION_CLIENT_MIN)
-					ghci_session_handle_fault(a, fsid);
-			}
-		}
-	}
-
 	/* Signals DSQ completion waiters and polls display events. */
 	if ((irq_st & GHCI_IRQ_DISPLAY) != 0)
 		ghci_event_signal(&a->disp_event);
 
 	if (a->cap_disp && ((irq_st & GHCI_IRQ_DISPLAY) != 0 || a->polled_mode))
 		ghci_disp_poll_events(a);
+
+	GHCI_DBG_IRQ_EXIT();
 }

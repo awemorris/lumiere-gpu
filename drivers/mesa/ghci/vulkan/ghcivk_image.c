@@ -56,11 +56,15 @@ ghcivk_checked_align64(uint64_t v, uint64_t a, uint64_t *out)
 }
 
 static bool
-ghcivk_image_layout(struct ghcivk_image *image)
+ghcivk_image_layout_ex(struct ghcivk_image *image, uint64_t *unclamped_size_out)
 {
    uint32_t gfmt = ghcivk_vk_to_ghci_format(image->vk.format);
+   bool fits_hw = true;
 
-   /* GHCI 1.1 Y'CbCr packed & multi-planar layouts (§8.5.2), 64-bit checked (M-03). */
+   if (unclamped_size_out)
+      *unclamped_size_out = UINT64_MAX;
+
+   /* GHCI 1.1 Y'CbCr packed & multi-planar layouts (§8.5.2), 64-bit checked (M-03/M-36). */
    if (gfmt >= GHCI_FMT_G8B8G8R8_422_UNORM &&
        gfmt <= GHCI_FMT_G8_B8R8_2PLANE_422_UNORM) {
       uint64_t w = MAX2((uint64_t)image->vk.extent.width, 2ull);
@@ -71,20 +75,23 @@ ghcivk_image_layout(struct ghcivk_image *image)
           gfmt == GHCI_FMT_B8G8R8G8_422_UNORM) {
          uint64_t row = ((w + 1ull) / 2ull) * 4ull;
          uint64_t raw_plane, plane, total_sz;
-         if (row > UINT32_MAX ||
-             __builtin_mul_overflow(row, h, &raw_plane) ||
+         if (__builtin_mul_overflow(row, h, &raw_plane) ||
              !ghcivk_checked_align64(raw_plane, GHCI_LAYOUT_ALIGN, &plane) ||
-             plane > UINT32_MAX ||
-             __builtin_mul_overflow(plane, (uint64_t)image->vk.array_layers, &total_sz) ||
-             total_sz == 0 || total_sz > GHCIVK_MAX_IMAGE_SIZE)
+             __builtin_mul_overflow(plane, (uint64_t)image->vk.array_layers, &total_sz))
             return false;
-         image->plane_pitches[0] = (uint32_t)row;
+         if (unclamped_size_out)
+            *unclamped_size_out = total_sz;
+         if (row > UINT32_MAX || plane > UINT32_MAX ||
+             total_sz == 0 || total_sz > GHCIVK_MAX_IMAGE_SIZE)
+            fits_hw = false;
+         image->plane_pitches[0] = (uint32_t)MIN2(row, UINT32_MAX);
          image->levels[0] = (struct ghcivk_image_level) {
-            .offset = 0, .row_pitch = (uint32_t)row, .slice_size = plane,
+            .offset = 0, .row_pitch = (uint32_t)MIN2(row, UINT32_MAX),
+            .slice_size = plane,
          };
          image->layer_stride = plane;
-         image->size = total_sz;
-         return true;
+         image->size = fits_hw ? total_sz : 0ull;
+         return fits_hw;
       }
       bool is_420 = (gfmt == GHCI_FMT_G8_B8_R8_3PLANE_420_UNORM ||
                      gfmt == GHCI_FMT_G8_B8R8_2PLANE_420_UNORM);
@@ -95,36 +102,41 @@ ghcivk_image_layout(struct ghcivk_image *image)
       uint64_t ch_h = is_420 ? ((h + 1ull) / 2ull) : h;
       uint64_t c_pitch = is_3plane ? (((w + 1ull) / 2ull + 1ull) & ~1ull)
                                    : ((w + 1ull) & ~1ull);
-      if (y_pitch > UINT32_MAX || c_pitch > UINT32_MAX ||
-          __builtin_mul_overflow(y_pitch, h, &raw_y) ||
+      if (__builtin_mul_overflow(y_pitch, h, &raw_y) ||
           !ghcivk_checked_align64(raw_y, GHCI_LAYOUT_ALIGN, &y_bytes) ||
           __builtin_mul_overflow(c_pitch, ch_h, &raw_c) ||
           !ghcivk_checked_align64(raw_c, GHCI_LAYOUT_ALIGN, &c_bytes) ||
-          y_bytes > UINT32_MAX ||
           __builtin_add_overflow(y_bytes, c_bytes, &total))
          return false;
 
+      if (y_pitch > UINT32_MAX || c_pitch > UINT32_MAX || y_bytes > UINT32_MAX)
+         fits_hw = false;
       image->plane_offsets[0] = 0;
-      image->plane_pitches[0] = (uint32_t)y_pitch;
-      image->plane_offsets[1] = (uint32_t)y_bytes;
-      image->plane_pitches[1] = (uint32_t)c_pitch;
+      image->plane_pitches[0] = (uint32_t)MIN2(y_pitch, UINT32_MAX);
+      image->plane_offsets[1] = (uint32_t)MIN2(y_bytes, UINT32_MAX);
+      image->plane_pitches[1] = (uint32_t)MIN2(c_pitch, UINT32_MAX);
       if (is_3plane) {
-         if (total > UINT32_MAX ||
-             __builtin_add_overflow(total, c_bytes, &total))
+         if (total > UINT32_MAX)
+            fits_hw = false;
+         uint64_t p2_off = total;
+         if (__builtin_add_overflow(total, c_bytes, &total))
             return false;
-         image->plane_offsets[2] = (uint32_t)total - (uint32_t)c_bytes;
-         image->plane_pitches[2] = (uint32_t)c_pitch;
+         image->plane_offsets[2] = (uint32_t)MIN2(p2_off, UINT32_MAX);
+         image->plane_pitches[2] = (uint32_t)MIN2(c_pitch, UINT32_MAX);
       }
-      if (total > UINT32_MAX ||
-          __builtin_mul_overflow(total, (uint64_t)image->vk.array_layers, &total_sz) ||
-          total_sz == 0 || total_sz > GHCIVK_MAX_IMAGE_SIZE)
+      if (__builtin_mul_overflow(total, (uint64_t)image->vk.array_layers, &total_sz))
          return false;
+      if (unclamped_size_out)
+         *unclamped_size_out = total_sz;
+      if (total > UINT32_MAX || total_sz == 0 || total_sz > GHCIVK_MAX_IMAGE_SIZE)
+         fits_hw = false;
       image->levels[0] = (struct ghcivk_image_level) {
-         .offset = 0, .row_pitch = (uint32_t)y_pitch, .slice_size = total,
+         .offset = 0, .row_pitch = (uint32_t)MIN2(y_pitch, UINT32_MAX),
+         .slice_size = total,
       };
       image->layer_stride = total;
-      image->size = total_sz;
-      return true;
+      image->size = fits_hw ? total_sz : 0ull;
+      return fits_hw;
    }
 
    enum pipe_format pf = vk_format_to_pipe_format(image->vk.format);
@@ -136,7 +148,7 @@ ghcivk_image_layout(struct ghcivk_image *image)
                                (VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
                                 VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT)) != 0;
 
-   /* Unified 64-bit checked linear layout matching include/ghci_layout.h & §8.5.2 (M-03). */
+   /* Unified 64-bit checked linear layout matching include/ghci_layout.h & §8.5.2 (M-03/M-36). */
    uint64_t offset = 0;
    for (uint32_t l = 0; l < image->vk.mip_levels; l++) {
       uint64_t wl = ghci_layout_extent(image->vk.extent.width, l);
@@ -167,30 +179,33 @@ ghcivk_image_layout(struct ghcivk_image *image)
             return false;
       }
 
-      if (row_pitch > UINT32_MAX ||
-          __builtin_mul_overflow(row_pitch, rows, &raw_slice) ||
+      if (__builtin_mul_overflow(row_pitch, rows, &raw_slice) ||
           !ghcivk_checked_align64(raw_slice, GHCI_LAYOUT_ALIGN, &slice) ||
-          slice > UINT32_MAX ||
           __builtin_mul_overflow(slice, dl, &level_bytes) ||
           __builtin_add_overflow(offset, level_bytes, &offset))
          return false;
 
+      if (row_pitch > UINT32_MAX || slice > UINT32_MAX)
+         fits_hw = false;
+
       image->levels[l] = (struct ghcivk_image_level) {
          .offset = offset - level_bytes,
-         .row_pitch = (uint32_t)row_pitch,
+         .row_pitch = (uint32_t)MIN2(row_pitch, UINT32_MAX),
          .slice_size = slice,
       };
    }
 
    uint64_t total_sz = 0;
-   if (offset > UINT32_MAX ||
-       __builtin_mul_overflow(offset, (uint64_t)image->vk.array_layers, &total_sz) ||
-       total_sz == 0 || total_sz > GHCIVK_MAX_IMAGE_SIZE)
+   if (__builtin_mul_overflow(offset, (uint64_t)image->vk.array_layers, &total_sz))
       return false;
+   if (unclamped_size_out)
+      *unclamped_size_out = total_sz;
+   if (offset > UINT32_MAX || total_sz == 0 || total_sz > GHCIVK_MAX_IMAGE_SIZE)
+      fits_hw = false;
 
    image->layer_stride = offset;
-   image->size = total_sz;
-   return true;
+   image->size = fits_hw ? total_sz : 0ull;
+   return fits_hw;
 }
 
 static bool
@@ -200,7 +215,7 @@ ghcivk_image_init_common(struct ghcivk_image *image,
    /* GHCI Version 1 lays every image out in linear rows (ghci_layout.h). */
    (void)pCreateInfo;
    image->tiled = false;
-   return ghcivk_image_layout(image);
+   return ghcivk_image_layout_ex(image, NULL);
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL
@@ -261,8 +276,11 @@ ghcivk_fill_requirements(struct ghcivk_device *device,
    struct ghcivk_physical_device *pdev = ghcivk_device_physical(device);
    uint32_t type_bits = (1u << pdev->memory_type_count) - 1u;
 
+   uint64_t aligned_sz = (size > UINT64_MAX - (alignment - 1u))
+                            ? UINT64_MAX
+                            : align64(size, alignment);
    req->memoryRequirements = (VkMemoryRequirements) {
-      .size = align64(size, alignment),
+      .size = aligned_sz,
       .alignment = alignment,
       .memoryTypeBits = type_bits,
    };
@@ -295,10 +313,15 @@ ghcivk_GetDeviceImageMemoryRequirements(
 {
    VK_FROM_HANDLE(ghcivk_device, device, _device);
    struct ghcivk_image tmp = {0};
+   uint64_t unclamped_sz = UINT64_MAX;
 
    vk_image_init(&device->vk, &tmp.vk, pInfo->pCreateInfo);
-   ghcivk_image_init_common(&tmp, pInfo->pCreateInfo);
-   ghcivk_fill_requirements(device, pMemoryRequirements, tmp.size,
+   tmp.tiled = false;
+   /* M-36: Never report size == 0 when layout exceeds GHCIVK_MAX_IMAGE_SIZE;
+    * report the true 64-bit size (or UINT64_MAX on 64-bit overflow). */
+   bool ok = ghcivk_image_layout_ex(&tmp, &unclamped_sz);
+   ghcivk_fill_requirements(device, pMemoryRequirements,
+                            ok ? tmp.size : unclamped_sz,
                             GHCIVK_RESOURCE_ALIGN,
                             tmp.vk.external_handle_types != 0);
    vk_image_finish(&tmp.vk);
@@ -347,13 +370,40 @@ ghcivk_GetDeviceImageSubresourceLayout(
 {
    VK_FROM_HANDLE(ghcivk_device, device, _device);
    struct ghcivk_image tmp = {0};
+   uint64_t unclamped_sz = UINT64_MAX;
 
    vk_image_init(&device->vk, &tmp.vk, pInfo->pCreateInfo);
-   ghcivk_image_init_common(&tmp, pInfo->pCreateInfo);
-   ghcivk_fill_subresource_layout(&tmp,
-                                  &pInfo->pSubresource->imageSubresource,
-                                  &pLayout->subresourceLayout);
+   tmp.tiled = false;
+   bool ok = ghcivk_image_layout_ex(&tmp, &unclamped_sz);
+   /* M-36: If 64-bit layout succeeded (even if > 4 GiB HW limit), populate exact
+    * 64-bit subresource layout; on 64-bit overflow zero cleanly. */
+   if (ok || unclamped_sz != UINT64_MAX)
+      ghcivk_fill_subresource_layout(&tmp,
+                                     &pInfo->pSubresource->imageSubresource,
+                                     &pLayout->subresourceLayout);
+   else
+      memset(&pLayout->subresourceLayout, 0, sizeof(pLayout->subresourceLayout));
    vk_image_finish(&tmp.vk);
+}
+
+VKAPI_ATTR void VKAPI_CALL
+ghcivk_GetImageSparseMemoryRequirements2(
+   VkDevice _device, const VkImageSparseMemoryRequirementsInfo2 *pInfo,
+   uint32_t *pSparseMemoryRequirementCount,
+   VkSparseImageMemoryRequirements2 *pSparseMemoryRequirements)
+{
+   /* M-20: Sparse resources are not supported. */
+   *pSparseMemoryRequirementCount = 0;
+}
+
+VKAPI_ATTR void VKAPI_CALL
+ghcivk_GetDeviceImageSparseMemoryRequirements(
+   VkDevice _device, const VkDeviceImageMemoryRequirements *pInfo,
+   uint32_t *pSparseMemoryRequirementCount,
+   VkSparseImageMemoryRequirements2 *pSparseMemoryRequirements)
+{
+   /* M-20: Sparse resources are not supported. */
+   *pSparseMemoryRequirementCount = 0;
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL
@@ -364,6 +414,10 @@ ghcivk_BindImageMemory2(VkDevice _device, uint32_t bindInfoCount,
       const VkBindImageMemoryInfo *info = &pBindInfos[i];
       VK_FROM_HANDLE(ghcivk_image, image, info->image);
       VK_FROM_HANDLE(ghcivk_device_memory, mem, info->memory);
+
+      /* M-30: VkBindImageMemorySwapchainInfoKHR legitimately passes NULL memory. */
+      if (!mem)
+         continue;
 
       image->mem = mem;
       image->offset = info->memoryOffset;
@@ -479,12 +533,14 @@ ghcivk_CreateImageView(VkDevice _device,
             pCreateInfo->viewType == VK_IMAGE_VIEW_TYPE_CUBE)
       slice_pitch = (uint32_t)image->layer_stride;
 
+   /* M-04: Always encode the image's combined format (never aspect-reduced
+    * view_format); stencil aspect is selected by GHCI_TEX_FLAG_STENCIL_ASPECT. */
    view->tex_desc = (GhciTextureDescriptor) {
       .base_address = base_va,
       .width = (uint16_t)e.width,
       .height = (uint16_t)e.height,
       .depth = depth_or_layers,
-      .format = (uint8_t)ghcivk_vk_to_ghci_format(view->vk.view_format),
+      .format = (uint8_t)ghcivk_vk_to_ghci_format(image->vk.format),
       .mip_levels = (uint8_t)view->vk.level_count,
       .row_pitch_bytes = lv->row_pitch,
       .slice_pitch_bytes = slice_pitch,

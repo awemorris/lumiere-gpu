@@ -222,10 +222,21 @@ main(int argc, char **argv)
    CHECK(EnumeratePhysicalDevices(instance, &pdev_count, &pdev) == VK_SUCCESS);
    CHECK(pdev != VK_NULL_HANDLE);
 
+   const char *uma_env = getenv("GHCI_SHIM_UMA");
+   bool is_uma = uma_env && atoi(uma_env) != 0;
+   const char *noprof_env = getenv("GHCI_SHIM_NO_PROFILE");
+   bool no_profile = noprof_env && atoi(noprof_env) != 0;
+   const char *hv_env = getenv("GHCI_SHIM_HIGH_FLAT_VRAM");
+   bool is_high_flat_vram = hv_env && atoi(hv_env) != 0;
+
    VkPhysicalDeviceProperties props;
    GetPhysicalDeviceProperties(pdev, &props);
-   CHECK(VK_VERSION_MAJOR(props.apiVersion) == 1 &&
-         VK_VERSION_MINOR(props.apiVersion) == 3);
+   CHECK(VK_VERSION_MAJOR(props.apiVersion) == 1);
+   /* M-20: Vulkan 1.3 requires CAP2_VK13_PROFILE; without it drop to 1.2. */
+   if (no_profile)
+      CHECK(VK_VERSION_MINOR(props.apiVersion) == 2);
+   else
+      CHECK(VK_VERSION_MINOR(props.apiVersion) == 3);
    CHECK(props.limits.maxViewports == 16);
    CHECK(props.limits.maxFramebufferLayers == 256);
    CHECK(props.limits.maxColorAttachments == 8);
@@ -263,7 +274,7 @@ main(int argc, char **argv)
    CHECK(vk11.multiview == VK_TRUE);
    CHECK(vk11.samplerYcbcrConversion == VK_TRUE);
    CHECK(vk11.storageBuffer16BitAccess == VK_TRUE);
-   CHECK(vk12.bufferDeviceAddress == VK_TRUE);
+   CHECK(vk12.bufferDeviceAddress == (is_high_flat_vram ? VK_FALSE : VK_TRUE));
    CHECK(vk12.timelineSemaphore == VK_TRUE);
    CHECK(vk12.samplerFilterMinmax == VK_TRUE);
    CHECK(vk12.storageBuffer8BitAccess == VK_TRUE);
@@ -287,20 +298,27 @@ main(int argc, char **argv)
    EnumerateDeviceExtensionProperties(pdev, NULL, &dext_count, dexts);
    CHECK(has_ext(dexts, dext_count, VK_EXT_EXTENDED_DYNAMIC_STATE_EXTENSION_NAME));
    CHECK(has_ext(dexts, dext_count, VK_EXT_EXTENDED_DYNAMIC_STATE_2_EXTENSION_NAME));
-   CHECK(has_ext(dexts, dext_count, VK_KHR_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME));
+   CHECK(has_ext(dexts, dext_count, VK_KHR_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME) ==
+         !is_high_flat_vram);
    CHECK(has_ext(dexts, dext_count, VK_EXT_TEXTURE_COMPRESSION_ASTC_HDR_EXTENSION_NAME));
    CHECK(has_ext(dexts, dext_count, VK_KHR_SAMPLER_YCBCR_CONVERSION_EXTENSION_NAME));
    free(dexts);
 
-   /* Verify local VRAM heap (256 MiB - 16 MiB MEM_FW_VRAM = 240 MiB) */
+   /* Verify local VRAM heap (240 MiB), UMA single heap, or flat >=4GiB omitted (M-37) */
    VkPhysicalDeviceMemoryProperties mem_props;
    GetPhysicalDeviceMemoryProperties(pdev, &mem_props);
-   CHECK(mem_props.memoryHeapCount == 2);
-   CHECK(mem_props.memoryTypeCount == 2);
-   CHECK((mem_props.memoryHeaps[1].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) != 0);
-   CHECK(mem_props.memoryHeaps[1].size == 0x0F000000ull);
-   CHECK(mem_props.memoryTypes[1].heapIndex == 1);
-   CHECK(mem_props.memoryTypes[1].propertyFlags == VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+   if (is_uma || is_high_flat_vram) {
+      CHECK(mem_props.memoryHeapCount == 1);
+      CHECK(mem_props.memoryTypeCount == 1);
+   } else {
+      CHECK(mem_props.memoryHeapCount == 2);
+      CHECK(mem_props.memoryTypeCount == 2);
+      CHECK((mem_props.memoryHeaps[1].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) != 0);
+      CHECK(mem_props.memoryHeaps[1].size == 0x0F000000ull);
+      CHECK(mem_props.memoryTypes[1].heapIndex == 1);
+      CHECK(mem_props.memoryTypes[1].propertyFlags == VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+   }
+   uint32_t dev_mem_type = (is_uma || is_high_flat_vram) ? 0u : 1u;
 
    /* Verify ASTC LDR/HDR & Y'CbCr format properties via FMT2 */
    VkFormatProperties3 fp3 = { .sType = VK_STRUCTURE_TYPE_FORMAT_PROPERTIES_3 };
@@ -329,11 +347,23 @@ main(int argc, char **argv)
       .queueCount = 1,
       .pQueuePriorities = &qprio,
    };
+   const char *v12_exts[] = {
+      VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME,
+      VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME,
+      VK_KHR_COPY_COMMANDS_2_EXTENSION_NAME,
+      VK_KHR_MAINTENANCE_4_EXTENSION_NAME,
+      VK_EXT_EXTENDED_DYNAMIC_STATE_EXTENSION_NAME,
+      VK_EXT_EXTENDED_DYNAMIC_STATE_2_EXTENSION_NAME,
+      VK_EXT_INLINE_UNIFORM_BLOCK_EXTENSION_NAME,
+      VK_EXT_TEXTURE_COMPRESSION_ASTC_HDR_EXTENSION_NAME,
+   };
    const VkDeviceCreateInfo dci = {
       .sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
       .pNext = &vk11,
       .queueCreateInfoCount = 1,
       .pQueueCreateInfos = &qci,
+      .enabledExtensionCount = no_profile ? (uint32_t)(sizeof(v12_exts) / sizeof(v12_exts[0])) : 0u,
+      .ppEnabledExtensionNames = no_profile ? v12_exts : NULL,
    };
    VkDevice dev = VK_NULL_HANDLE;
    CHECK(CreateDevice(pdev, &dci, NULL, &dev) == VK_SUCCESS);
@@ -343,10 +373,13 @@ main(int argc, char **argv)
 #define DGET(name) \
    PFN_vk##name name = (PFN_vk##name)GetDeviceProcAddr(dev, "vk" #name); \
    CHECK(name != NULL)
+#define DGET_V13(name, ext_name) \
+   PFN_vk##name name = (PFN_vk##name)GetDeviceProcAddr(dev, no_profile ? ("vk" #ext_name) : ("vk" #name)); \
+   CHECK(name != NULL)
 
    DGET(DestroyDevice);
    DGET(GetDeviceQueue);
-   DGET(QueueSubmit2);
+   DGET_V13(QueueSubmit2, QueueSubmit2KHR);
    DGET(QueueWaitIdle);
    DGET(AllocateMemory);
    DGET(FreeMemory);
@@ -385,30 +418,33 @@ main(int argc, char **argv)
    DGET(AllocateCommandBuffers);
    DGET(BeginCommandBuffer);
    DGET(EndCommandBuffer);
-   DGET(CmdBeginRendering);
-   DGET(CmdEndRendering);
+   DGET_V13(CmdBeginRendering, CmdBeginRenderingKHR);
+   DGET_V13(CmdEndRendering, CmdEndRenderingKHR);
    DGET(CmdBindPipeline);
    DGET(CmdBindDescriptorSets);
-   DGET(CmdBindVertexBuffers2);
-   DGET(CmdSetViewportWithCount);
-   DGET(CmdSetScissorWithCount);
-   DGET(CmdSetCullMode);
-   DGET(CmdSetFrontFace);
-   DGET(CmdSetPrimitiveTopology);
-   DGET(CmdSetDepthTestEnable);
-   DGET(CmdSetDepthWriteEnable);
-   DGET(CmdSetDepthCompareOp);
-   DGET(CmdSetDepthBoundsTestEnable);
+   DGET_V13(CmdBindVertexBuffers2, CmdBindVertexBuffers2EXT);
+   DGET_V13(CmdSetViewportWithCount, CmdSetViewportWithCountEXT);
+   DGET_V13(CmdSetScissorWithCount, CmdSetScissorWithCountEXT);
+   DGET_V13(CmdSetCullMode, CmdSetCullModeEXT);
+   DGET_V13(CmdSetFrontFace, CmdSetFrontFaceEXT);
+   DGET_V13(CmdSetPrimitiveTopology, CmdSetPrimitiveTopologyEXT);
+   DGET_V13(CmdSetDepthTestEnable, CmdSetDepthTestEnableEXT);
+   DGET_V13(CmdSetDepthWriteEnable, CmdSetDepthWriteEnableEXT);
+   DGET_V13(CmdSetDepthCompareOp, CmdSetDepthCompareOpEXT);
+   DGET_V13(CmdSetDepthBoundsTestEnable, CmdSetDepthBoundsTestEnableEXT);
    DGET(CmdSetDepthBounds);
-   DGET(CmdSetStencilTestEnable);
-   DGET(CmdSetStencilOp);
-   DGET(CmdSetRasterizerDiscardEnable);
-   DGET(CmdSetDepthBiasEnable);
-   DGET(CmdSetPrimitiveRestartEnable);
+   DGET_V13(CmdSetStencilTestEnable, CmdSetStencilTestEnableEXT);
+   DGET_V13(CmdSetStencilOp, CmdSetStencilOpEXT);
+   DGET_V13(CmdSetRasterizerDiscardEnable, CmdSetRasterizerDiscardEnableEXT);
+   DGET_V13(CmdSetDepthBiasEnable, CmdSetDepthBiasEnableEXT);
+   DGET_V13(CmdSetPrimitiveRestartEnable, CmdSetPrimitiveRestartEnableEXT);
    DGET(CmdDraw);
    DGET(CmdDispatchBase);
    DGET(CmdCopyBuffer);
-   DGET(CmdPipelineBarrier2);
+   DGET_V13(CmdCopyBufferToImage2, CmdCopyBufferToImage2KHR);
+   DGET_V13(CmdBlitImage2, CmdBlitImage2KHR);
+   DGET_V13(CmdResolveImage2, CmdResolveImage2KHR);
+   DGET_V13(CmdPipelineBarrier2, CmdPipelineBarrier2KHR);
    DGET(CreateSemaphore);
    DGET(DestroySemaphore);
    DGET(GetSemaphoreCounterValue);
@@ -449,15 +485,17 @@ main(int argc, char **argv)
       .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
       .pNext = &mafi,
       .allocationSize = 4096,
-      .memoryTypeIndex = 1,
+      .memoryTypeIndex = dev_mem_type,
    };
    VkDeviceMemory host_mem = VK_NULL_HANDLE, vram_mem = VK_NULL_HANDLE;
    CHECK(AllocateMemory(dev, &mai_host, NULL, &host_mem) == VK_SUCCESS);
    CHECK(AllocateMemory(dev, &mai_vram, NULL, &vram_mem) == VK_SUCCESS);
 
-   /* Local VRAM BO must reject host mmap */
-   void *bad_map = NULL;
-   CHECK(MapMemory(dev, vram_mem, 0, 4096, 0, &bad_map) != VK_SUCCESS);
+   /* Local VRAM BO must reject host mmap when VRAM heap is present */
+   if (!is_uma && !is_high_flat_vram) {
+      void *bad_map = NULL;
+      CHECK(MapMemory(dev, vram_mem, 0, 4096, 0, &bad_map) != VK_SUCCESS);
+   }
 
    CHECK(BindBufferMemory(dev, host_buf, host_mem, 0) == VK_SUCCESS);
    CHECK(BindBufferMemory(dev, vram_buf, vram_mem, 0) == VK_SUCCESS);
@@ -504,7 +542,7 @@ main(int argc, char **argv)
    VkMemoryRequirements astc_req;
    GetImageMemoryRequirements(dev, astc_img, &astc_req);
    CHECK(astc_req.size >= 4096);
-   CHECK(astc_req.memoryTypeBits == 3u);
+   CHECK(astc_req.memoryTypeBits == ((is_uma || is_high_flat_vram) ? 1u : 3u));
 
    const VkImageCreateInfo yuv_ci = {
       .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
@@ -515,7 +553,7 @@ main(int argc, char **argv)
       .arrayLayers = 1,
       .samples = VK_SAMPLE_COUNT_1_BIT,
       .tiling = VK_IMAGE_TILING_OPTIMAL,
-      .usage = VK_IMAGE_USAGE_SAMPLED_BIT,
+      .usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
    };
    VkImage yuv_img = VK_NULL_HANDLE;
    CHECK(CreateImage(dev, &yuv_ci, NULL, &yuv_img) == VK_SUCCESS);
@@ -523,11 +561,18 @@ main(int argc, char **argv)
    GetImageMemoryRequirements(dev, yuv_img, &yuv_req);
    CHECK(yuv_req.size >= 6144);
 
+   /* M-10: Exercise non-identity Y'CbCr component swizzles (R->G, G->B, B->R, A->ONE). */
    const VkSamplerYcbcrConversionCreateInfo ycci = {
       .sType = VK_STRUCTURE_TYPE_SAMPLER_YCBCR_CONVERSION_CREATE_INFO,
       .format = VK_FORMAT_G8_B8R8_2PLANE_420_UNORM,
       .ycbcrModel = VK_SAMPLER_YCBCR_MODEL_CONVERSION_YCBCR_709,
       .ycbcrRange = VK_SAMPLER_YCBCR_RANGE_ITU_NARROW,
+      .components = {
+         .r = VK_COMPONENT_SWIZZLE_G,
+         .g = VK_COMPONENT_SWIZZLE_B,
+         .b = VK_COMPONENT_SWIZZLE_R,
+         .a = VK_COMPONENT_SWIZZLE_ONE,
+      },
       .xChromaOffset = VK_CHROMA_LOCATION_MIDPOINT,
       .yChromaOffset = VK_CHROMA_LOCATION_MIDPOINT,
       .chromaFilter = VK_FILTER_LINEAR,
@@ -604,7 +649,7 @@ main(int argc, char **argv)
    const VkMemoryAllocateInfo img_mai = {
       .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
       .allocationSize = total_img_sz,
-      .memoryTypeIndex = 1, /* allocate images in local VRAM */
+      .memoryTypeIndex = dev_mem_type,
    };
    VkDeviceMemory img_mem = VK_NULL_HANDLE;
    CHECK(AllocateMemory(dev, &img_mai, NULL, &img_mem) == VK_SUCCESS);
@@ -637,8 +682,11 @@ main(int argc, char **argv)
          VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT, 0, 1, 0, 4
       },
    };
+   /* M-12: Non-zero baseArrayLayer on D/S resolve view (HW reserved field must be 0). */
    VkImageViewCreateInfo dsr_vci = ds_vci;
    dsr_vci.image = ds_res_img;
+   dsr_vci.subresourceRange.baseArrayLayer = 1;
+   dsr_vci.subresourceRange.layerCount = 3;
    VkImageView rt_view = VK_NULL_HANDLE, yuv_view = VK_NULL_HANDLE,
                ds_view = VK_NULL_HANDLE, dsr_view = VK_NULL_HANDLE;
    CHECK(CreateImageView(dev, &rt_vci, NULL, &rt_view) == VK_SUCCESS);
@@ -911,6 +959,14 @@ main(int argc, char **argv)
    CHECK(CreateGraphicsPipelines(dev, VK_NULL_HANDLE, 1, &gpci, NULL, &gfx_pipe) ==
          VK_SUCCESS);
 
+   /* M-07: Depth-only graphics pipeline (VS only, NO FS, rasterizer discard OFF)
+    * must attach the null fragment shader so fs_code_va != 0. */
+   VkGraphicsPipelineCreateInfo depth_gpci = gpci;
+   depth_gpci.stageCount = 1;
+   VkPipeline depth_pipe = VK_NULL_HANDLE;
+   CHECK(CreateGraphicsPipelines(dev, VK_NULL_HANDLE, 1, &depth_gpci, NULL, &depth_pipe) ==
+         VK_SUCCESS);
+
    const VkComputePipelineCreateInfo cpci = {
       .sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
       .stage = {
@@ -952,6 +1008,90 @@ main(int argc, char **argv)
    const VkBufferCopy cp_reg = { .srcOffset = 0, .dstOffset = 0, .size = 1024 };
    CmdCopyBuffer(cmd, host_buf, vram_buf, 1, &cp_reg);
 
+   /* M-11: Multi-planar BufferToImage copy to chroma PLANE_1_BIT */
+   const VkBufferImageCopy2 yuv_copy_reg = {
+      .sType = VK_STRUCTURE_TYPE_BUFFER_IMAGE_COPY_2,
+      .bufferOffset = 0,
+      .imageSubresource = { VK_IMAGE_ASPECT_PLANE_1_BIT, 0, 0, 1 },
+      .imageExtent = { 32, 32, 1 },
+   };
+   const VkCopyBufferToImageInfo2 yuv_b2i = {
+      .sType = VK_STRUCTURE_TYPE_COPY_BUFFER_TO_IMAGE_INFO_2,
+      .srcBuffer = host_buf,
+      .dstImage = yuv_img,
+      .dstImageLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+      .regionCount = 1,
+      .pRegions = &yuv_copy_reg,
+   };
+   CmdCopyBufferToImage2(cmd, &yuv_b2i);
+
+   /* M-15 & M-13: Integer MSAA resolve (Sample Zero) and integer blit (NEAREST) */
+   const VkImageCreateInfo int_msaa_ci = {
+      .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+      .imageType = VK_IMAGE_TYPE_2D,
+      .format = VK_FORMAT_R8G8B8A8_UINT,
+      .extent = { 16, 16, 1 },
+      .mipLevels = 1,
+      .arrayLayers = 1,
+      .samples = VK_SAMPLE_COUNT_4_BIT,
+      .tiling = VK_IMAGE_TILING_LINEAR,
+      .usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
+   };
+   VkImageCreateInfo int_dst_ci = int_msaa_ci;
+   int_dst_ci.samples = VK_SAMPLE_COUNT_1_BIT;
+   int_dst_ci.usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+   VkImage int_msaa = VK_NULL_HANDLE, int_dst = VK_NULL_HANDLE;
+   CHECK(CreateImage(dev, &int_msaa_ci, NULL, &int_msaa) == VK_SUCCESS);
+   CHECK(CreateImage(dev, &int_dst_ci, NULL, &int_dst) == VK_SUCCESS);
+   VkMemoryRequirements im_req, id_req;
+   GetImageMemoryRequirements(dev, int_msaa, &im_req);
+   GetImageMemoryRequirements(dev, int_dst, &id_req);
+   const VkMemoryAllocateInfo int_mai = {
+      .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
+      .allocationSize = ((im_req.size + 4095) & ~4095ull) + id_req.size,
+      .memoryTypeIndex = dev_mem_type,
+   };
+   VkDeviceMemory int_mem = VK_NULL_HANDLE;
+   CHECK(AllocateMemory(dev, &int_mai, NULL, &int_mem) == VK_SUCCESS);
+   CHECK(BindImageMemory(dev, int_msaa, int_mem, 0) == VK_SUCCESS);
+   CHECK(BindImageMemory(dev, int_dst, int_mem, (im_req.size + 4095) & ~4095ull) == VK_SUCCESS);
+
+   const VkImageResolve2 int_res_reg = {
+      .sType = VK_STRUCTURE_TYPE_IMAGE_RESOLVE_2,
+      .srcSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
+      .dstSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
+      .extent = { 16, 16, 1 },
+   };
+   const VkResolveImageInfo2 int_res_info = {
+      .sType = VK_STRUCTURE_TYPE_RESOLVE_IMAGE_INFO_2,
+      .srcImage = int_msaa,
+      .srcImageLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+      .dstImage = int_dst,
+      .dstImageLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+      .regionCount = 1,
+      .pRegions = &int_res_reg,
+   };
+   CmdResolveImage2(cmd, &int_res_info);
+
+   const VkImageBlit2 int_blit_reg = {
+      .sType = VK_STRUCTURE_TYPE_IMAGE_BLIT_2,
+      .srcSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
+      .srcOffsets = { { 0, 0, 0 }, { 8, 8, 1 } },
+      .dstSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
+      .dstOffsets = { { 0, 0, 0 }, { 16, 16, 1 } },
+   };
+   const VkBlitImageInfo2 int_blit_info = {
+      .sType = VK_STRUCTURE_TYPE_BLIT_IMAGE_INFO_2,
+      .srcImage = int_dst,
+      .srcImageLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+      .dstImage = int_dst,
+      .dstImageLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+      .regionCount = 1,
+      .pRegions = &int_blit_reg,
+      .filter = VK_FILTER_LINEAR,
+   };
+   CmdBlitImage2(cmd, &int_blit_info);
+
    /* Native CMD_BARRIER2 (0x38) */
    const VkMemoryBarrier2 mbar2 = {
       .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
@@ -989,11 +1129,13 @@ main(int argc, char **argv)
       .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
       .clearValue.depthStencil = { 1.0f, 0 },
    };
+   /* M-08: Multiview with layerCount=1 (Vulkan ignores layerCount when viewMask!=0)
+    * and viewMask=0x5 (views 0 and 2 -> HW layers must be >= 3). */
    const VkRenderingInfo rinfo = {
       .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
       .renderArea = { { 0, 0 }, { 32, 32 } },
-      .layerCount = 4,
-      .viewMask = 0x3u,
+      .layerCount = 1,
+      .viewMask = 0x5u,
       .colorAttachmentCount = 1,
       .pColorAttachments = &color_att,
       .pDepthAttachment = &depth_att,
@@ -1033,6 +1175,10 @@ main(int argc, char **argv)
    const VkDeviceSize voff = 0, vsize = 4096, vstride = 32;
    CmdBindVertexBuffers2(cmd, 0, 1, &vram_buf, &voff, &vsize, &vstride);
    CmdDraw(cmd, 4, 1, 0, 0);
+   /* M-07: Bind and draw with depth-only pipeline (null FS) */
+   CmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, depth_pipe);
+   CmdSetRasterizerDiscardEnable(cmd, VK_FALSE);
+   CmdDraw(cmd, 3, 1, 0, 0);
    CmdEndRendering(cmd);
 
    /* Native CMD_DISPATCH_BASE (0x2F) */
@@ -1086,9 +1232,35 @@ main(int argc, char **argv)
    CHECK(GetSemaphoreCounterValue(dev, tl_sem, &val) == VK_SUCCESS);
    CHECK(val == 11);
 
-   /* M-03: 64-bit checked image layout rejects 32-bit wrapping sizes (>= 4 GiB). */
+   /* M-03 / M-38: 64-bit checked image layout boundary pairs:
+    * just under GHCIVK_MAX_IMAGE_SIZE succeeds with exact size,
+    * while >= 4 GiB across 2D, array, 3D, MSAA 4x, and Y'CbCr fails cleanly. */
    {
-      VkImage huge_img = VK_NULL_HANDLE;
+      VkImage test_img = VK_NULL_HANDLE;
+      VkMemoryRequirements mr = {0};
+
+      /* Positive 2D just under 4 GiB: 16384 x 16383 x 16 B = 4,294,705,152 B */
+      const VkImageCreateInfo ok_2d = {
+         .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+         .imageType = VK_IMAGE_TYPE_2D,
+         .format = VK_FORMAT_R32G32B32A32_SFLOAT,
+         .extent = { 16384, 16383, 1 },
+         .mipLevels = 1,
+         .arrayLayers = 1,
+         .samples = VK_SAMPLE_COUNT_1_BIT,
+         .tiling = VK_IMAGE_TILING_OPTIMAL,
+         .usage = VK_IMAGE_USAGE_SAMPLED_BIT,
+         .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+      };
+      CHECK(CreateImage(dev, &ok_2d, NULL, &test_img) == VK_SUCCESS);
+      if (test_img) {
+         GetImageMemoryRequirements(dev, test_img, &mr);
+         CHECK(mr.size == 16384ull * 16383ull * 16ull);
+         DestroyImage(dev, test_img, NULL);
+         test_img = VK_NULL_HANDLE;
+      }
+
+      /* Negative 2D exact 4 GiB: 16384 x 16384 x 16 B */
       const VkImageCreateInfo huge_2d = {
          .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
          .imageType = VK_IMAGE_TYPE_2D,
@@ -1101,29 +1273,103 @@ main(int argc, char **argv)
          .usage = VK_IMAGE_USAGE_SAMPLED_BIT,
          .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
       };
-      CHECK(CreateImage(dev, &huge_2d, NULL, &huge_img) == VK_ERROR_OUT_OF_DEVICE_MEMORY);
-      CHECK(huge_img == VK_NULL_HANDLE);
+      CHECK(CreateImage(dev, &huge_2d, NULL, &test_img) == VK_ERROR_OUT_OF_DEVICE_MEMORY);
+      CHECK(test_img == VK_NULL_HANDLE);
 
+      /* Positive array just under 4 GiB: 4096 x 4096 x 4 B x 63 layers */
+      const VkImageCreateInfo ok_arr = {
+         .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+         .imageType = VK_IMAGE_TYPE_2D,
+         .format = VK_FORMAT_R8G8B8A8_UNORM,
+         .extent = { 4096, 4096, 1 },
+         .mipLevels = 1,
+         .arrayLayers = 63,
+         .samples = VK_SAMPLE_COUNT_1_BIT,
+         .tiling = VK_IMAGE_TILING_OPTIMAL,
+         .usage = VK_IMAGE_USAGE_SAMPLED_BIT,
+         .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+      };
+      CHECK(CreateImage(dev, &ok_arr, NULL, &test_img) == VK_SUCCESS);
+      if (test_img) {
+         GetImageMemoryRequirements(dev, test_img, &mr);
+         CHECK(mr.size == 4096ull * 4096ull * 4ull * 63ull);
+         DestroyImage(dev, test_img, NULL);
+         test_img = VK_NULL_HANDLE;
+      }
+
+      /* Negative array exact 4 GiB: 64 layers (and 256 layers) */
       const VkImageCreateInfo huge_arr = {
          .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
          .imageType = VK_IMAGE_TYPE_2D,
          .format = VK_FORMAT_R8G8B8A8_UNORM,
          .extent = { 4096, 4096, 1 },
          .mipLevels = 1,
-         .arrayLayers = 256,
+         .arrayLayers = 64,
          .samples = VK_SAMPLE_COUNT_1_BIT,
          .tiling = VK_IMAGE_TILING_OPTIMAL,
          .usage = VK_IMAGE_USAGE_SAMPLED_BIT,
          .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
       };
-      CHECK(CreateImage(dev, &huge_arr, NULL, &huge_img) == VK_ERROR_OUT_OF_DEVICE_MEMORY);
-      CHECK(huge_img == VK_NULL_HANDLE);
+      CHECK(CreateImage(dev, &huge_arr, NULL, &test_img) == VK_ERROR_OUT_OF_DEVICE_MEMORY);
+      CHECK(test_img == VK_NULL_HANDLE);
+
+      /* Negative 3D overflow: 512 x 512 x 1024 x 16 B = 4 GiB */
+      const VkImageCreateInfo huge_3d = {
+         .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+         .imageType = VK_IMAGE_TYPE_3D,
+         .format = VK_FORMAT_R32G32B32A32_SFLOAT,
+         .extent = { 512, 512, 1024 },
+         .mipLevels = 1,
+         .arrayLayers = 1,
+         .samples = VK_SAMPLE_COUNT_1_BIT,
+         .tiling = VK_IMAGE_TILING_OPTIMAL,
+         .usage = VK_IMAGE_USAGE_SAMPLED_BIT,
+         .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+      };
+      CHECK(CreateImage(dev, &huge_3d, NULL, &test_img) == VK_ERROR_OUT_OF_DEVICE_MEMORY);
+      CHECK(test_img == VK_NULL_HANDLE);
+
+      /* Negative MSAA 4x overflow: 8192 x 8192 x 4 samples x 16 B = 4 GiB */
+      const VkImageCreateInfo huge_msaa = {
+         .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+         .imageType = VK_IMAGE_TYPE_2D,
+         .format = VK_FORMAT_R32G32B32A32_SFLOAT,
+         .extent = { 8192, 8192, 1 },
+         .mipLevels = 1,
+         .arrayLayers = 1,
+         .samples = VK_SAMPLE_COUNT_4_BIT,
+         .tiling = VK_IMAGE_TILING_OPTIMAL,
+         .usage = VK_IMAGE_USAGE_SAMPLED_BIT,
+         .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+      };
+      CHECK(CreateImage(dev, &huge_msaa, NULL, &test_img) == VK_ERROR_OUT_OF_DEVICE_MEMORY);
+      CHECK(test_img == VK_NULL_HANDLE);
+
+      /* Negative Y'CbCr overflow: 16384 x 16384 x 1.5 B x 12 layers > 4 GiB */
+      const VkImageCreateInfo huge_ycbcr = {
+         .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+         .imageType = VK_IMAGE_TYPE_2D,
+         .format = VK_FORMAT_G8_B8R8_2PLANE_420_UNORM,
+         .extent = { 16384, 16384, 1 },
+         .mipLevels = 1,
+         .arrayLayers = 12,
+         .samples = VK_SAMPLE_COUNT_1_BIT,
+         .tiling = VK_IMAGE_TILING_OPTIMAL,
+         .usage = VK_IMAGE_USAGE_SAMPLED_BIT,
+         .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+      };
+      CHECK(CreateImage(dev, &huge_ycbcr, NULL, &test_img) == VK_ERROR_OUT_OF_DEVICE_MEMORY);
+      CHECK(test_img == VK_NULL_HANDLE);
    }
 
    /* Cleanup */
    DestroyFence(dev, fence, NULL);
    DestroySemaphore(dev, tl_sem, NULL);
    DestroyCommandPool(dev, cpool, NULL);
+   DestroyImage(dev, int_dst, NULL);
+   DestroyImage(dev, int_msaa, NULL);
+   FreeMemory(dev, int_mem, NULL);
+   DestroyPipeline(dev, depth_pipe, NULL);
    DestroyPipeline(dev, cs_pipe, NULL);
    DestroyPipeline(dev, gfx_pipe, NULL);
    DestroyShaderModule(dev, cs_mod, NULL);

@@ -98,21 +98,46 @@ test_eviction_over_max_sessions(void)
 	TEST_CHECK(m.adapter.session_mgr->replay_map_count > 0);
 	TEST_CHECK(vms[0]->hw_session_open == 1);
 
-	/* Exercises monitored fence signal (CMD_WRITE_MEM) and wait (CMD_WAIT_FENCE). */
+	/* Exercises monitored fence signal (CMD_WRITE_MEM); ring wait is NOT_SUPPORTED (W-09). */
 	TEST_CHECK(NT_SUCCESS(ghci_signal_monitored_fence(&ctxs[0], 0x100000ULL, 42ULL)));
 	TEST_CHECK(m.hw.cnt_write_mem == 1);
-	TEST_CHECK(NT_SUCCESS(ghci_wait_monitored_fence(&ctxs[0], 0x100000ULL, 42ULL)));
+	TEST_CHECK(ghci_wait_monitored_fence(&ctxs[0], 0x100000ULL, 42ULL) == STATUS_NOT_SUPPORTED);
+	TEST_CHECK(m.hw.cnt_wait_fence == 0);
 
-	/* Injects a fault on VM 0 and verifies innocent VM 63 remains unaffected. */
-	mock_ghci_hw_inject_session_fault(&m.hw,
-					  vms[0]->logical_session_id,
-					  GHCI_FAULT_KIND_PAGE_FAULT,
-					  0xDEAD0000ULL);
-	ghci_process_irq_or_poll(&m.adapter);
-	TEST_CHECK(vms[0]->guilty_fault == 1);
-	TEST_CHECK(vms[0]->hw_session_open == 0);
-	TEST_CHECK(vms[63]->guilty_fault == 0);
-	TEST_CHECK(ghci_submit_virtual(&ctxs[0], 0x100000ULL, 8u, 0, 99u) == STATUS_DEVICE_HUNG);
+	/*
+	 * W-05 + W-40: Injects a fault on VM 0 via the hardware fault log ring.
+	 * In IRQ context, VM 0 is marked guilty & fault_close_pending WITHOUT
+	 * closing the session or freeing PT pages; PASSIVE_LEVEL reap emits
+	 * CMD_SESSION_CLOSE + fence and ONLY THEN frees slot and PT pages.
+	 */
+	{
+		uint64_t closes_before = m.hw.cnt_session_close;
+		uint32_t open_before = m.hw.open_count;
+
+		mock_ghci_hw_inject_session_fault(&m.hw,
+						  vms[0]->logical_session_id,
+						  GHCI_FAULT_KIND_PAGE_FAULT,
+						  0xDEAD0000ULL);
+		ghci_process_irq_or_poll(&m.adapter);
+		TEST_CHECK(vms[0]->guilty_fault == 1);
+		TEST_CHECK(vms[0]->fault_close_pending == 1);
+		TEST_CHECK(vms[0]->hw_session_open == 1);
+		TEST_CHECK(vms[0]->init_pt.dma_pa != 0);
+		TEST_CHECK(m.hw.open_count == open_before);
+		TEST_CHECK(m.hw.cnt_session_close == closes_before);
+		TEST_CHECK(vms[63]->guilty_fault == 0);
+		TEST_CHECK(ghci_submit_virtual(&ctxs[0], 0x100000ULL, 8u, 0, 99u) == STATUS_DEVICE_HUNG);
+
+		/* PASSIVE_LEVEL reap closes the faulted session and releases PT pages. */
+		TEST_CHECK(NT_SUCCESS(ghci_session_reap_faulted(&m.adapter)));
+		TEST_CHECK(vms[0]->hw_session_open == 0);
+		TEST_CHECK(vms[0]->fault_close_pending == 0);
+		TEST_CHECK(vms[0]->init_pt.dma_pa == 0);
+		TEST_CHECK(m.hw.cnt_session_close == closes_before + 1u);
+		TEST_CHECK(m.hw.open_count == open_before - 1u);
+		TEST_CHECK(m.hw.pt_double_alloc_seen == 0);
+	}
+
 	TEST_CHECK(NT_SUCCESS(ghci_submit_virtual(&ctxs[63],
 					      0x100000ULL + 63u * 0x10000ULL,
 					      8u,

@@ -33,6 +33,8 @@
 #define GHCI_QUIESCE_PERIODS	4u
 #define GHCI_MEMORY_WAIT_MS	1000u
 #define GHCI_FIRST_FENCE_MS	1000u
+/* Q-5: Protected VRAM scrub after CTRL.RESET holds ring fetch (~2.5-5 ms/MiB). */
+#define GHCI_FIRST_FENCE_PMEM_MS 10000u
 
 /* The capability entries a window may hold (ghci.md 4.1: 8 of them). */
 #define GHCI_EXTCAP_MAX		8u
@@ -66,7 +68,18 @@ static u32 ghci_period_ms(struct ghci_device *gdev, u32 periods)
 
 static void ghci_set_waits(struct ghci_device *gdev)
 {
-	gdev->wdt_cycles = ghci_read(gdev, GHCI_REG_WDT_CYCLES);
+	u32 gclk_hz = ghci_caps_word(gdev, GHCI_CAPS_WORD_GCLK_HZ);
+
+	/* L-26: derive WDT_CYCLES from GCLK_HZ (~2 s) once caps are known (§10). */
+	if (gclk_hz) {
+		u64 target = (u64)gclk_hz * 2ULL;
+
+		gdev->wdt_cycles = (u32)min_t(u64, target, U32_MAX);
+		if (READ_ONCE(gdev->running))
+			ghci_write(gdev, GHCI_REG_WDT_CYCLES, gdev->wdt_cycles);
+	} else {
+		gdev->wdt_cycles = ghci_read(gdev, GHCI_REG_WDT_CYCLES);
+	}
 	gdev->halt_wait_ms = ghci_period_ms(gdev, 1);
 	gdev->reset_wait_ms = ghci_period_ms(gdev, GHCI_QUIESCE_PERIODS);
 }
@@ -230,16 +243,20 @@ static int ghci_read_boot_caps(struct ghci_device *gdev)
 
 /*
  * The DMA mask: the GPU's physical address width (BOOT_CAPS PA_BITS),
- * clamped by MEM_HOST_LIMIT when non-zero, and in flat-physical mode
- * (CAP_MMU == 0) additionally clamped to 2^max(VA_BITS, 32) (§11.2, §11.3).
+ * clamped by MEM_HOST_LIMIT rounded DOWN to a power of two (L-11) when
+ * non-zero, and in flat-physical mode (CAP_MMU == 0) additionally clamped
+ * to 2^max(VA_BITS, 32) (§11.2, §11.3).
  */
 static int ghci_set_dma_mask(struct ghci_device *gdev)
 {
 	unsigned int bits = gdev->pa_bits;
 	int ret;
 
-	if (gdev->host_limit)
-		bits = min_t(unsigned int, bits, fls64(gdev->host_limit - 1));
+	if (gdev->host_limit) {
+		/* L-11: round down (ilog2) so non-power-of-two limits never
+		 * allow DMA addresses >= host_limit. */
+		bits = min_t(unsigned int, bits, ilog2(gdev->host_limit));
+	}
 	if (!ghci_has_walker(gdev))
 		bits = min_t(unsigned int, bits, gdev->flat_addr_bits);
 
@@ -353,6 +370,22 @@ static void ghci_free_memory(struct ghci_device *gdev)
 	gdev->ring = NULL;
 }
 
+static bool ghci_host_dma_in_range(const struct ghci_device *gdev,
+				   dma_addr_t dma, size_t size)
+{
+	u64 end;
+
+	if (check_add_overflow((u64)dma, (u64)size, &end))
+		return false;
+	if (gdev->host_limit && end > gdev->host_limit)
+		return false;
+	if (gdev->local_size &&
+	    (u64)dma < gdev->local_base + gdev->local_size &&
+	    end > gdev->local_base)
+		return false;
+	return true;
+}
+
 static int ghci_alloc_memory(struct ghci_device *gdev)
 {
 	struct device *dev = &gdev->pdev->dev;
@@ -368,11 +401,10 @@ static int ghci_alloc_memory(struct ghci_device *gdev)
 	gdev->caps_buf = dma_alloc_coherent(dev, PAGE_SIZE,
 					    &gdev->caps_dma, GFP_KERNEL);
 
-	if (ghci_has_walker(gdev)) {
-		gdev->cp_heap = dma_alloc_coherent(dev, GHCI_CP_HEAP_BYTES,
-						   &gdev->cp_heap_dma,
-						   GFP_KERNEL);
-	}
+	/* L-25: 4 KiB scratch page for CMD_VM_QUERY_PT_MEM and 1.0 timestamps. */
+	gdev->cp_heap = dma_alloc_coherent(dev, GHCI_CP_HEAP_BYTES,
+					   &gdev->cp_heap_dma,
+					   GFP_KERNEL);
 
 	if (ghci_has_sessions(gdev)) {
 		gdev->vm_comp_buf = dma_alloc_coherent(dev, PAGE_SIZE,
@@ -386,25 +418,47 @@ static int ghci_alloc_memory(struct ghci_device *gdev)
 	if (ghci_has_prot(gdev)) {
 		u32 pbytes = ghci_read(gdev, GHCI_REG_PROT_TABLE_BYTES);
 
-		if (pbytes) {
-			pbytes = PAGE_ALIGN(pbytes);
-			gdev->prot_table = dma_alloc_coherent(dev, pbytes,
-							      &gdev->prot_table_dma,
-							      GFP_KERNEL);
-			if (!gdev->prot_table) {
-				ghci_free_memory(gdev);
-				return -ENOMEM;
-			}
-			gdev->prot_table_bytes = pbytes;
+		/* L-26: CAP_PROT with PROT_TABLE_BYTES == 0 cannot enable PROT (§11.6). */
+		if (!pbytes) {
+			drm_err(&gdev->drm,
+				"CAP_PROT set but PROT_TABLE_BYTES is 0\n");
+			ghci_free_memory(gdev);
+			return -ENODEV;
 		}
+		pbytes = PAGE_ALIGN(pbytes);
+		gdev->prot_table = dma_alloc_coherent(dev, pbytes,
+						      &gdev->prot_table_dma,
+						      GFP_KERNEL);
+		if (!gdev->prot_table) {
+			ghci_free_memory(gdev);
+			return -ENOMEM;
+		}
+		gdev->prot_table_bytes = pbytes;
 	}
 
-	if (!gdev->ring || !gdev->fence || !gdev->caps_buf ||
-	    (ghci_has_walker(gdev) && !gdev->cp_heap) ||
+	if (!gdev->ring || !gdev->fence || !gdev->caps_buf || !gdev->cp_heap ||
 	    (ghci_has_sessions(gdev) && (!gdev->vm_comp_buf ||
 					 !gdev->fault_ring))) {
 		ghci_free_memory(gdev);
 		return -ENOMEM;
+	}
+
+	/* L-11: verify all core coherent allocations stay strictly < host_limit. */
+	if (!ghci_host_dma_in_range(gdev, gdev->ring_dma, gdev->ring_bytes) ||
+	    !ghci_host_dma_in_range(gdev, gdev->fence_dma, PAGE_SIZE) ||
+	    !ghci_host_dma_in_range(gdev, gdev->caps_dma, PAGE_SIZE) ||
+	    !ghci_host_dma_in_range(gdev, gdev->cp_heap_dma, GHCI_CP_HEAP_BYTES) ||
+	    (gdev->vm_comp_buf &&
+	     !ghci_host_dma_in_range(gdev, gdev->vm_comp_dma, PAGE_SIZE)) ||
+	    (gdev->fault_ring &&
+	     !ghci_host_dma_in_range(gdev, gdev->fault_ring_dma, PAGE_SIZE)) ||
+	    (gdev->prot_table &&
+	     !ghci_host_dma_in_range(gdev, gdev->prot_table_dma, gdev->prot_table_bytes))) {
+		drm_err(&gdev->drm,
+			"core DMA allocation exceeds host_limit %#llx\n",
+			gdev->host_limit);
+		ghci_free_memory(gdev);
+		return -ERANGE;
 	}
 
 	return 0;
@@ -568,14 +622,18 @@ static bool ghci_cp_stop(struct ghci_device *gdev)
 			drm_warn(&gdev->drm, "the CP did not halt; resetting it\n");
 	}
 
-	if (ghci_reset(gdev))
+	if (ghci_reset(gdev)) {
 		stopped = false;
+		gdev->reset_failed = true;
+	}
 
 	ghci_write(gdev, GHCI_REG_CTRL, 0);
 	pci_clear_master(gdev->pdev);
 	WRITE_ONCE(gdev->running, false);
-	if (stopped)
+	if (stopped) {
+		gdev->reset_failed = false;
 		WRITE_ONCE(gdev->hw_configured, false);
+	}
 
 	return stopped;
 }
@@ -597,26 +655,37 @@ static void ghci_hw_setup_prot(struct ghci_device *gdev)
 static int ghci_hw_enable_fault_log(struct ghci_device *gdev)
 {
 	u32 fl[7 + 6];
+	u64 comp_off = PAGE_SIZE - 64u;
+	dma_addr_t comp_dma = gdev->fault_ring_dma + comp_off;
+	__le64 *comp_ptr = (__le64 *)((u8 *)gdev->fault_ring + comp_off);
 	u64 seq;
+	u64 epoch;
+	u64 setup_seq;
 	int ret;
 
 	if (!gdev->fault_ring)
 		return 0;
 
+	BUILD_BUG_ON(GHCI_FAULT_RING_ENTRIES * sizeof(GhciFaultRecord) >
+		     PAGE_SIZE - 64u);
+
 	memset(gdev->fault_ring, 0, PAGE_SIZE);
+	gdev->fault_setup_seq = 1;
 	gdev->fault_seq = 1;
 	wmb();
 
 	fl[0] = GHCI_MAKE_HEADER(GHCI_CMD_FAULT_LOG_SETUP, 7,
-				 GHCI_FAULT_LOG_FLAG_ENABLE);
+				 GHCI_FAULT_LOG_FLAG_ENABLE |
+				 GHCI_FAULT_LOG_FLAG_COMP_WRITE);
 	fl[1] = lower_32_bits(gdev->fault_ring_dma);
 	fl[2] = upper_32_bits(gdev->fault_ring_dma);
 	fl[3] = GHCI_FAULT_RING_ENTRIES;
-	fl[4] = 0;
-	fl[5] = 0;
+	fl[4] = lower_32_bits(comp_dma);
+	fl[5] = upper_32_bits(comp_dma);
 	fl[6] = 0;
 
 	mutex_lock(&gdev->ring_lock);
+	epoch = atomic64_read(&gdev->reset_epoch);
 	seq = gdev->fence_emitted + 1;
 	ghci_fence_packet(gdev, &fl[7], seq);
 	ret = ghci_ring_emit_locked(gdev, fl, ARRAY_SIZE(fl));
@@ -626,7 +695,18 @@ static int ghci_hw_enable_fault_log(struct ghci_device *gdev)
 	if (ret)
 		return ret;
 
-	return ghci_fence_wait(gdev, seq, 1000);
+	ret = ghci_fence_wait_epoch(gdev, seq, epoch,
+				    ghci_first_fence_timeout_ms(gdev));
+	if (ret)
+		return ret;
+
+	dma_rmb();
+	setup_seq = le64_to_cpu(READ_ONCE(*comp_ptr));
+	if (!setup_seq)
+		setup_seq = 1;
+	gdev->fault_setup_seq = setup_seq;
+	gdev->fault_seq = setup_seq;
+	return 0;
 }
 
 static int ghci_hw_enable_mmu(struct ghci_device *gdev);
@@ -655,18 +735,46 @@ int ghci_hw_reset_and_restart(struct ghci_device *gdev)
 	if (ret)
 		return ret;
 
+	/* L-38 / Q-5 / S-7 + 1.0 reset erratum (§5 l.746): wait for first HOST_FLUSH fence
+	 * using VRAM-scaled timeout so protected-VRAM scrub finishes cleanly. */
+	{
+		u64 f_epoch = 0;
+		u64 f_seq = ghci_ring_emit_fence_epoch(gdev, &f_epoch);
+
+		ret = ghci_fence_wait_epoch(gdev, f_seq, f_epoch,
+					    ghci_first_fence_timeout_ms(gdev));
+	}
+	if (ret)
+		goto fail_stop;
+
 	if (ghci_has_walker(gdev)) {
 		ghci_pt_free_session(gdev, GHCI_SESSION_ALL, true);
 		ret = ghci_hw_enable_mmu(gdev);
 		if (ret)
-			return ret;
+			goto fail_stop;
 	} else if (ghci_has_prot(gdev)) {
 		ret = ghci_hw_enable_fault_log(gdev);
 		if (ret)
-			return ret;
+			goto fail_stop;
+	}
+
+	/* L-19: CTRL.RESET disables DSQ event rings; re-enable them after restart. */
+	if (gdev->has_display) {
+		ret = ghci_disp_reinit_after_reset(gdev);
+		if (ret)
+			drm_warn(&gdev->drm,
+				 "display event ring re-init after reset failed (%d)\n",
+				 ret);
 	}
 
 	return 0;
+
+fail_stop:
+	/* L-16: never leave gdev->running == true if MMU / fault log setup failed. */
+	mutex_lock(&gdev->ring_lock);
+	ghci_cp_stop(gdev);
+	mutex_unlock(&gdev->ring_lock);
+	return ret;
 }
 
 void ghci_hw_close_local_window(struct ghci_device *gdev)
@@ -705,10 +813,14 @@ irqreturn_t ghci_irq_handler(int irq, void *arg)
 	if (!status)
 		return IRQ_NONE;
 
-	if (status & GHCI_IRQ_DISPLAY)
-		ghci_disp_irq(gdev);
-
+	/* L-19: W1C clear IRQ_STATUS BEFORE draining display/event rings so
+	 * events arriving during the drain re-assert IRQ_STATUS cleanly. */
 	ghci_write(gdev, GHCI_REG_IRQ_STATUS, status);
+
+	if (status & GHCI_IRQ_DISPLAY) {
+		ghci_disp_irq(gdev);
+		wake_up_all(&gdev->disp_wq);
+	}
 
 	if (status & GHCI_IRQ_FENCE) {
 		ghci_fence_process(gdev);
@@ -721,6 +833,7 @@ irqreturn_t ghci_irq_handler(int irq, void *arg)
 				    status,
 				    ghci_read(gdev, GHCI_REG_FAULT_INFO));
 		wake_up_all(&gdev->fence_wq);
+		wake_up_all(&gdev->disp_wq);
 		ghci_sched_queue_fault(gdev);
 	}
 
@@ -767,8 +880,11 @@ static int ghci_hw_enable_mmu(struct ghci_device *gdev)
 	u32 qp[5 + 6];
 	u32 en[6 + 6];
 	u64 seq;
+	u64 epoch;
 	u32 init_bytes;
+	u32 init_align;
 	u32 tbl_bytes;
+	u32 tbl_align;
 	int ret;
 
 	memset(gdev->cp_heap, 0, 64);
@@ -779,6 +895,7 @@ static int ghci_hw_enable_mmu(struct ghci_device *gdev)
 	qp[4] = 0;
 
 	mutex_lock(&gdev->ring_lock);
+	epoch = atomic64_read(&gdev->reset_epoch);
 	seq = gdev->fence_emitted + 1;
 	ghci_fence_packet(gdev, &qp[5], seq);
 	ret = ghci_ring_emit_locked(gdev, qp, ARRAY_SIZE(qp));
@@ -788,22 +905,29 @@ static int ghci_hw_enable_mmu(struct ghci_device *gdev)
 	if (ret)
 		return ret;
 
-	ret = ghci_fence_wait(gdev, seq, 1000);
+	ret = ghci_fence_wait_epoch(gdev, seq, epoch,
+				    ghci_first_fence_timeout_ms(gdev));
 	if (ret)
 		return ret;
 
+	dma_rmb();
 	init_bytes = le32_to_cpu(((__le32 *)gdev->cp_heap)[2]);
+	init_align = le32_to_cpu(((__le32 *)gdev->cp_heap)[3]);
 	tbl_bytes = le32_to_cpu(((__le32 *)gdev->cp_heap)[4]);
-	if (init_bytes == 0 || init_bytes > GHCI_CP_HEAP_BYTES) {
-		drm_err(&gdev->drm, "MMU init_pt_bytes=%u out of range (heap=%u)\n",
-			init_bytes, GHCI_CP_HEAP_BYTES);
+	tbl_align = le32_to_cpu(((__le32 *)gdev->cp_heap)[5]);
+	if (init_bytes == 0 || init_bytes > (16u << 20)) {
+		drm_err(&gdev->drm, "MMU init_pt_bytes=%u out of range\n",
+			init_bytes);
 		return -ENOMEM;
 	}
+	/* L-17: record and honor init_pt_align and table_page_align (§11.2). */
 	gdev->init_pt_bytes = init_bytes;
+	gdev->init_pt_align = max_t(u32, init_align, PAGE_SIZE);
 	gdev->table_page_bytes = tbl_bytes ? tbl_bytes : PAGE_SIZE;
+	gdev->table_page_align = max_t(u32, tbl_align, PAGE_SIZE);
 
 	if (!gdev->mmu_root_pt_pa) {
-		ret = ghci_pt_alloc(gdev, init_bytes, PAGE_SIZE,
+		ret = ghci_pt_alloc(gdev, init_bytes, gdev->init_pt_align,
 				    &gdev->mmu_root_pt_pa);
 		if (ret)
 			return ret;
@@ -818,6 +942,7 @@ static int ghci_hw_enable_mmu(struct ghci_device *gdev)
 	en[5] = 0;
 
 	mutex_lock(&gdev->ring_lock);
+	epoch = atomic64_read(&gdev->reset_epoch);
 	seq = gdev->fence_emitted + 1;
 	ghci_fence_packet(gdev, &en[6], seq);
 	ret = ghci_ring_emit_locked(gdev, en, ARRAY_SIZE(en));
@@ -827,7 +952,8 @@ static int ghci_hw_enable_mmu(struct ghci_device *gdev)
 	if (ret)
 		return ret;
 
-	ret = ghci_fence_wait(gdev, seq, 1000);
+	ret = ghci_fence_wait_epoch(gdev, seq, epoch,
+				    ghci_first_fence_timeout_ms(gdev));
 	if (ret)
 		return ret;
 
@@ -839,10 +965,21 @@ int ghci_hw_init(struct ghci_device *gdev)
 	int ret;
 
 	init_waitqueue_head(&gdev->fence_wq);
+	init_waitqueue_head(&gdev->disp_wq);
 	spin_lock_init(&gdev->fence_lock);
 	INIT_LIST_HEAD(&gdev->pending_fences);
 	gdev->fence_context = dma_fence_context_alloc(1);
 	atomic64_set(&gdev->reset_epoch, 0);
+	atomic64_set(&gdev->force_reset_epoch, -1);
+
+	/* L-34 & L-35: Initialize VM lists and locks BEFORE any goto fail path
+	 * can reach ghci_hw_fini() -> ghci_vm_reap_zombies(). */
+	INIT_LIST_HEAD(&gdev->vm_list);
+	INIT_LIST_HEAD(&gdev->zombie_vm_list);
+	INIT_LIST_HEAD(&gdev->zombie_comp_bufs);
+	mutex_init(&gdev->session_lock);
+	mutex_init(&gdev->vm_list_lock);
+	mutex_init(&gdev->vm_comp_lock);
 
 	mutex_init(&gdev->pt_lock);
 	INIT_LIST_HEAD(&gdev->pt_pages);
@@ -909,9 +1046,15 @@ int ghci_hw_init(struct ghci_device *gdev)
 	if (ret)
 		goto fail;
 
-	/* One fence must be written before anything else is trusted. */
-	ret = ghci_fence_wait(gdev, ghci_ring_emit_fence(gdev),
-			      GHCI_FIRST_FENCE_MS);
+	/* One fence must be written before anything else is trusted.
+	 * L-38 / Q-5 / S-7: size timeout from MEM_VRAM_SIZE for protected scrub. */
+	{
+		u64 f_epoch = 0;
+		u64 f_seq = ghci_ring_emit_fence_epoch(gdev, &f_epoch);
+
+		ret = ghci_fence_wait_epoch(gdev, f_seq, f_epoch,
+					    ghci_first_fence_timeout_ms(gdev));
+	}
 	if (ret) {
 		ghci_hw_log_fault(gdev, "first fence not written");
 		goto fail;
@@ -1000,7 +1143,8 @@ fail:
 
 void ghci_hw_fini(struct ghci_device *gdev)
 {
-	if (ghci_cp_stop(gdev)) {
+	/* L-16: if an earlier reset already failed, never free GPU DMA memory. */
+	if (!gdev->reset_failed && ghci_cp_stop(gdev)) {
 		ghci_vm_reap_zombies(gdev);
 		ghci_free_memory(gdev);
 	} else {

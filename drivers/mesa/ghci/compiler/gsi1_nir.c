@@ -39,6 +39,7 @@ static const nir_shader_compiler_options gsi1_options = {
    .lower_bitfield_reverse = true,
    .lower_bit_count = true,
    .lower_ifind_msb = true,
+   .lower_ufind_msb = true,
    .lower_find_lsb = true,
    .lower_uadd_carry = true,
    .lower_usub_borrow = true,
@@ -80,6 +81,7 @@ static const nir_shader_compiler_options gsi1_options_dot = {
    .lower_bitfield_reverse = true,
    .lower_bit_count = true,
    .lower_ifind_msb = true,
+   .lower_ufind_msb = true,
    .lower_find_lsb = true,
    .lower_uadd_carry = true,
    .lower_usub_borrow = true,
@@ -144,8 +146,8 @@ gsi1_spirv_options(struct spirv_to_nir_options *o)
    };
 }
 
-/* Constant-bank bytes: push constants, then the set base addresses. */
-#define GSI1_SET_BASE_BYTES 96u
+/* Constant-bank bytes: push constants (128B), then the set base addresses (C-14). */
+#define GSI1_SET_BASE_BYTES 128u
 #define GSI1_DYN_OFFSET_BASE_BYTES 160u
 
 static uint32_t
@@ -328,11 +330,15 @@ lower_descriptor(nir_builder *b, nir_intrinsic_instr *intr, void *data)
       res = nir_iadd(b, base,
                      nir_iadd_imm(b, nir_imul_imm(b, intr->src[0].ssa, 16),
                                   binding_offset(o, set, binding)));
+      if (intr->def.num_components == 2)
+         res = nir_vec2(b, res, nir_imm_int(b, 0));
       break;
    }
    case nir_intrinsic_vulkan_resource_reindex:
-      res = nir_iadd(b, intr->src[0].ssa,
+      res = nir_iadd(b, nir_channel(b, intr->src[0].ssa, 0),
                      nir_imul_imm(b, intr->src[1].ssa, 16));
+      if (intr->def.num_components == 2)
+         res = nir_vec2(b, res, nir_imm_int(b, 0));
       break;
    default:
       return false;
@@ -475,6 +481,13 @@ lower_alu_bit_size_cb(const nir_instr *instr, void *data)
    unsigned bits = alu->def.bit_size;
    if (bits == 8 || bits == 16)
       return 32;
+   /* C-03: Also lower 1-bit comparisons (ilt/ige/feq/flt/...) whose sources
+    * are 8-bit or 16-bit so NIR inserts proper sign/zero/fp16 extensions. */
+   if (bits == 1 && nir_op_infos[alu->op].num_inputs > 0) {
+      unsigned sb = alu->src[0].src.ssa->bit_size;
+      if (sb == 8 || sb == 16)
+         return 32;
+   }
    return 0;
 }
 
@@ -624,6 +637,7 @@ gsi1_lower_nir(nir_shader *nir, const struct gsi1_compile_options *o)
       .lower_txd = true,
       .lower_txs_lod = true,
       .lower_txs_cube_array = true,
+      .lower_invalid_implicit_lod = true,
    };
    NIR_PASS(_, nir, nir_lower_tex, &tex_opts);
    struct gsi1_lower_ctx ctx = { .o = o, .failed = false };

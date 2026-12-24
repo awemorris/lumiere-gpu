@@ -155,16 +155,19 @@ In this specification:
 
 ### 1.5 Related files
 
-- [`include/ghci_regs.h`](include/ghci_regs.h) (C) and
-  [`include/ghci_regs.vh`](include/ghci_regs.vh) (Verilog) hold the
-  register values of GHCI 1.0 (`GHCI_VERSION_MINOR == 0`).
+- [`include/ghci_regs.h`](include/ghci_regs.h) (C) holds the register and
+  capability definitions of GHCI 1.1 (`GHCI_VERSION_MINOR == 1`, a
+  backwards-compatible superset of GHCI 1.0 with `GHCI_VERSION_MINOR_1_0` /
+  `GHCI_VERSION_MINOR_1_1`). [`include/ghci_regs.vh`](include/ghci_regs.vh)
+  (Verilog) remains at GHCI 1.0 (`GHCI_VERSION_MINOR = 16'd0`) for the 1.0
+  RTL/simulation testbench (`sim/tb/atg_top_tb.v`).
 - [`include/ghci_cmd.h`](include/ghci_cmd.h) (C) holds the structured
   command packets, pipeline state objects, descriptors, and display
-  structures of GHCI 1.0.
+  structures of GHCI 1.1 (backwards-compatible superset of GHCI 1.0).
 - [`include/ghci_layout.h`](include/ghci_layout.h) (C) holds the
-  normative linear image layout calculations for GHCI 1.0 (section 8.5).
+  normative linear image layout calculations for GHCI 1.x (section 8.5).
 - [`include/gsi1_isa.h`](include/gsi1_isa.h) (C) holds the GSI1 shader
-  ISA encodings, operand numbers, and export targets (section 12).
+  ISA encodings, operand numbers, and export targets for GHCI 1.1 (section 12).
 - [`include/atg_fmt_info.vh`](include/atg_fmt_info.vh) (Verilog) holds
   the format property and per-format capability word table (section 8.5).
 - [`include/atg1_regs.h`](include/atg1_regs.h) (C) and
@@ -178,7 +181,7 @@ In this specification:
   shader ISA.
 
 > [!NOTE]
-> **Header Synchronization Status (GHCI 1.1)**: The C/Verilog headers in `include/` currently implement GHCI 1.0 (`GHCI_VERSION_MINOR == 0u`, `BLOCK_INFO == 1`, no `FMT2` or `EXT_CAP_FEATURE2`). Where `include/*.h` and `ghci-v003.md` differ for GHCI 1.1 additions (new opcodes `0x2F`/`0x38`, `EXT_CAP_FEATURE2`, `FMT2`, `GhciRenderPassDescExt`, `GhciYcbcrConversionDesc`, `GHCI_DYNAMIC_STATE_*` `0x05`/`0x11..0x17`, ASTC/Y'CbCr `GhciFormat` IDs), **this specification (`ghci-v003.md`) is authoritative** until the 1.1 headers are published.
+> **Header Synchronization Status (GHCI 1.1)**: The C headers in `include/{ghci_regs,ghci_cmd,gsi1_isa,ghci_layout}.h` implement GHCI 1.1 (`GHCI_VERSION_MINOR == 1u`, `BLOCK_INFO == 2`, `EXT_CAP_FEATURE2`, `FMT2`, `GhciRenderPassDescExt`, `GhciYcbcrConversionDesc`, `GHCI_DYNAMIC_STATE_*` `0x05`/`0x11..0x17`, ASTC/Y'CbCr `GhciFormat` IDs) as a backwards-compatible superset of GHCI 1.0. The Verilog header `include/ghci_regs.vh` remains at GHCI 1.0 (`GHCI_VERSION_MINOR = 16'd0`) for the existing 1.0 RTL testbench (`sim/tb/atg_top_tb.v`) until Verilog/sim headers are promoted. Where any header and this specification differ, **this specification (`ghci-v003.md`) is authoritative**.
 
 ### 1.6 Session numbering and protection model
 
@@ -336,7 +339,7 @@ Detailed execution unit topologies, optional rendering features, and stage exten
 | [26] | CAP_ROP_PACK | 1 = Hardware render-target format packing supported for non-blended integer and 32-bit float attachments; 0 = Unsupported |
 | [27] | CAP_TASK_SHADER | Reserved (`0` in GHCI 1.0; standalone Task shaders unsupported) |
 | [28] | CAP_MESH_SHADER | 1 = Mesh Shader stage supported |
-| [29] | CAP_BLT | 1 = Hardware 2D blitter engine present (`CMD_COPY_*`, `CMD_BLIT`); when 0, transfers/clears are executed by driver via shaders |
+| [29] | CAP_BLT | 1 = Hardware 2D blitter engine present (`CMD_COPY_*`, `CMD_BLIT`, `CMD_FILL_BUFFER`); when 0 on a CPFW device, opcodes `0x40..0x43`, `0x45..0x46` remain executable via slower CP-firmware software emulation (including Session 0 VRAM clear; CP firmware holds the watchdog during long software fills) |
 | [30] | CAP_DISP | 1 = Display subsystem present (command-ring driven via opcodes `0x50..0x57`, §13) |
 | [31] | CAP_MSAA | 1 = Hardware multisample anti-aliasing (2x/4x) supported |
 
@@ -359,7 +362,7 @@ Extended rendering capabilities, address widths, and pipeline flags are authorit
 - `[9] CAP_COARSE_SCAN`: Coarse 4x4 tile rasterizer acceleration present.
 - `[10] CAP_FAST_CLEAR`: Hardware fast clear metadata compression present.
 - `[11] CAP_LOGIC_OP`: LogicOp blending active.
-- `[12] CAP_EARLY_Z`: Hardware early depth testing and coarse Hi-Z rejection active.
+- `[12] CAP_EARLY_Z`: Hardware early depth testing and coarse Hi-Z rejection capability present (early rejection is permitted only for pipelines with `PSO.compute_lds_and_flags[20]` `fs_force_early_tests == 1`, §12.10.3).
 - `[13]`: Reserved (reads 0; hardware cursor presence is reported in `CMD_QUERY_CAPS` Word 23`[18]` `HAS_CURSOR`).
 - `[14]`: Reserved (reads 0 in GHCI 1.x).
 - `[15] CAP_MRT_BLEND`: Independent per-target color blending supported.
@@ -703,6 +706,11 @@ Starting the firmware (the driver, with `CTRL.RUN == 0`):
 2. Write `CPFW_CTRL` with `RUN = 1` and the other bits 0.
 3. Wait until `CPFW_STATUS.STOPPED == 0` and `CPFW_STATUS[15:8] != 0`. The device reaches this within 100 ms; if it does not, or `FAULT` becomes 1, fail as in step 1.
 
+**Protected-VRAM Post-Reset Scrub (`CAP_PROTECTED_MEMORY == 1` with `MEM_VRAM_SIZE != 0`)**:
+- Whenever any local-VRAM pages retain a `PROTECTED` mark across a reset (including recovery `CTRL.RESET`, whereas cold POR only initializes the PMEM bitmap and finishes promptly), CP firmware scrubs every surviving marked page to zero before fetching ring commands, holding the hardware watchdog (`WDT_HOLD`) throughout the scrub.
+- **Normative Completion Bound & Progress Visibility**: A conforming device MUST complete post-reset scrub within `<= 10 ms` per MiB of `MEM_VRAM_SIZE` (and `<= 100 ms` on POR bitmap initialization), and MUST keep progress observable to the host during scrub (either by reporting a dedicated scrub state in `CPFW_STATUS[15:8]` before entering `IDLE`, or by toggling `CPFW_STATUS.ALIVE` while scrubbing). Drivers MUST size the first post-reset fence timeout from `MEM_VRAM_SIZE` (e.g., `max(1000 ms, (MEM_VRAM_SIZE / 1 MiB) * 10 ms + 1000 ms)`).
+- **Safe Re-Reset**: Issuing `CTRL.RESET` while a scrub is in progress is safe; the firmware clears each bitmap cache line only after the corresponding pages have been zeroed, so any remaining marked pages are scrubbed cleanly on the next startup.
+
 How the image is placed in the device (on-chip ROM, the configuration bitstream, or the vendor-defined load registers at `0x1A0..0x1BF`) is implementation-defined, and standard drivers do not use those registers.
 
 #### 4.4 PROT Window (`0x1D0..0x1DF`, `BOOT_CAPS[2] == 1`)
@@ -742,8 +750,8 @@ A host MMIO write to a locked register is dropped, latches `FAULT_INFO{KIND=7, U
 - `WDT_CYCLES` (`0x048`): writable in `IDLE` and `RUNNING`.
 
 A reset (`CTRL.RESET = 1`):
-- **Preserved Across Reset**: All host RAM contents (command rings, fences, vertex/texture assets) and local VRAM contents are not cleared (see the next item for memory that the GPU was writing). The 64-bit `TIMESTAMP` counter is not reset and continues monotonically. MMIO registers `RING_BASE_LO/HI`, `RING_SIZE`, `WDT_CYCLES`, `IRQ_ENABLE`, `MEM_WINDOW_CTRL`, `PROT_TABLE_LO[31:12]`/`PROT_TABLE_HI`, and read-only identification/MEM/PROT capability registers are preserved (`BOOT_DISP_*` preservation rules are defined in §13.3).
-- **Cleared By Reset**: Clears `RING_WPTR`, `RING_RPTR`, `IRQ_STATUS`, `FAULT_ADDR`, `FAULT_INFO`, `CTRL.RUN`, `CTRL.HALT`, `CTRL.WDT_EN`, `CTRL.IRQ_GLOBAL`, `STATUS.FAULTED`, `SESSION_ACTIVE`, `FAULT_SESSION`, `PROT_TABLE_LO.ENABLE` (`bit 0`), `CPFW_CTRL.RUN` with `CPFW_STATUS[15:8]` and `CPFW_VERSION` (the CP firmware stops, §4.3), disables the `0x16` fault log ring (`ENABLE = 0`, resetting its next assigned `seq` to `1`), disables the MMU (`MMU = OFF`, causing the CP to forget all page tables for Session 0 and all client sessions and returning all previously supplied page table memory to the driver), clears internal L1/L2 TLB translation caches and unit FIFOs/pipeline states, and discards dirty GPU cache lines (never written back after reset; *erratum: on `rtl/gpu/gpu-v001/`, `CTRL.RESET` pulses `mc_flush` which writes back and invalidates L2, and clears `CTRL.RESET` after `!replay_busy` without waiting for `l2_idle`, so dirty L2 writebacks may still be in flight after `CTRL.RESET` self-clears or may have been missed if L2 was busy with display scanout unless drained beforehand or synchronized post-reset; a driver targeting `gpu-1.0` completes one `HOST_FLUSH` fence after it restarts the CP and before it writes VRAM that the GPU may have written before the reset*). Memory whose last GPU write was not confirmed before `CTRL.RESET` by a completed fence with `HOST_FLUSH == 1` (or `FLUSH_L2`) is undefined, in host memory and in VRAM.
+- **Preserved Across Reset**: All host RAM contents (command rings, fences, vertex/texture assets) and local VRAM contents are not cleared (see the next item for memory that the GPU was writing, and §4.3 for post-reset scrubbing of pages marked `PROTECTED`). The 64-bit `TIMESTAMP` counter is not reset and continues monotonically. MMIO registers `RING_BASE_LO/HI`, `RING_SIZE`, `WDT_CYCLES`, `IRQ_ENABLE`, `MEM_WINDOW_CTRL`, `PROT_TABLE_LO[31:12]`/`PROT_TABLE_HI`, `CPFW_STATUS.READY` (firmware image presence, cleared only on POR/FLR), and read-only identification/MEM/PROT capability registers are preserved (`BOOT_DISP_*` preservation rules are defined in §13.3).
+- **Cleared By Reset**: Clears `RING_WPTR`, `RING_RPTR`, `IRQ_STATUS`, `FAULT_ADDR`, `FAULT_INFO`, `CTRL.RUN`, `CTRL.HALT`, `CTRL.WDT_EN`, `CTRL.IRQ_GLOBAL`, `STATUS.FAULTED`, `SESSION_ACTIVE`, `FAULT_SESSION`, `PROT_TABLE_LO.ENABLE` (`bit 0`), `CPFW_CTRL.RUN` with `CPFW_STATUS.FAULT`, `CPFW_STATUS[15:8]`, and `CPFW_VERSION` (the CP firmware stops while `CPFW_STATUS.READY` is preserved, §4.3), disables the `0x16` fault log ring (`ENABLE = 0`, resetting its next assigned `seq` to `1`), disables the MMU (`MMU = OFF`, causing the CP to forget all page tables for Session 0 and all client sessions and returning all previously supplied page table memory to the driver), clears internal L1/L2 TLB translation caches and unit FIFOs/pipeline states, and discards dirty GPU cache lines (never written back after reset; *erratum: on `rtl/gpu/gpu-v001/`, `CTRL.RESET` pulses `mc_flush` which writes back and invalidates L2, and clears `CTRL.RESET` after `!replay_busy` without waiting for `l2_idle`, so dirty L2 writebacks may still be in flight after `CTRL.RESET` self-clears or may have been missed if L2 was busy with display scanout unless drained beforehand or synchronized post-reset; a driver targeting `gpu-1.0` completes one `HOST_FLUSH` fence after it restarts the CP and before it writes VRAM that the GPU may have written before the reset*). Memory whose last GPU write was not confirmed before `CTRL.RESET` by a completed fence with `HOST_FLUSH == 1` (or `FLUSH_L2`) is undefined, in host memory and in VRAM.
 - **Step-by-Step Driver Recovery Procedure**:
   1. Poll `CTRL.RESET` until it reads 0 (hardware self-clears when quiesce and core reset pulse complete; core enters `IDLE`), and poll `STATUS.MEM_READY == 1`.
   2. Reset software ring write pointer: `RING_WPTR = 0` (matching hardware `RING_RPTR = 0`).
@@ -828,7 +836,7 @@ Every memory address inside a command packet belongs to one of three strictly de
    (VF, SU, RX, TU, ROP) without generating register bus cycles.
 6. **Geometry & Rasterization:** VF streams vertices to the Shader Unit
    (SU); SU feeds primitives to the Rasterizer (RX) for triangle setup, coarse
-   scan, hierarchical early-Z culling, and 2x2 quad generation.
+   scan, optional hierarchical early-Z culling (only when `fs_force_early_tests == 1`, §12.10.3), and 2x2 quad generation.
 7. **Shading & Output:** SU executes fragment warps, querying textures via TU,
    and streams fragment quads to ROP for tile-buffered depth/stencil tests and
    color blending, flushing results to the Shared L2 Cache (LLC).
@@ -945,13 +953,13 @@ The canonical GHCI 1.1 structured command set is defined authoritatively by this
 | `0x37` | `CMD_END_QUERY` | 4 | `NUM_SU > 0` | Ends occlusion query sample counting (64-bit pool VA) |
 | `0x38` | `CMD_BARRIER2` | 10 | `CAP_SYNC2` | *(GHCI 1.1 Optional)* Synchronization2 64-bit stage & access mask pipeline barrier |
 | `0x3C` | `CMD_WRITE_MEM` | 5 | Mandatory | Top-of-pipe or synchronous 32/64-bit write to session GPU VA |
-| `0x40` | `CMD_COPY_BUFFER` | 8 | `CAP_BLT` | 2D DMA buffer-to-buffer transfer (flags & burst align) |
-| `0x41` | `CMD_COPY_IMAGE` | 11 | `CAP_BLT` | 2D/3D image-to-image subresource slice transfer |
-| `0x42` | `CMD_BLIT` | 12 | `CAP_BLT` | Image blit with scaling and format conversion |
-| `0x43` | `CMD_FILL_BUFFER` | 5 | `CAP_BLT` | Fills buffer range with 32-bit pattern (Clear) |
-| `0x44` | `CMD_RESOLVE_IMAGE` | 11 | `CAP_BLT` | Resolves multisample (MSAA) attachment to 1x image |
-| `0x45` | `CMD_COPY_BUFFER_TO_IMAGE`| 10 | `CAP_BLT` | Transfers linear buffer data to optimal tiled image |
-| `0x46` | `CMD_COPY_IMAGE_TO_BUFFER`| 10 | `CAP_BLT` | Transfers optimal tiled image data to linear buffer |
+| `0x40` | `CMD_COPY_BUFFER` | 8 | Mandatory (`CAP_BLT` HW; else CPFW SW) | 2D DMA buffer-to-buffer transfer (flags & burst align) |
+| `0x41` | `CMD_COPY_IMAGE` | 11 | Mandatory (`CAP_BLT` HW; else CPFW SW) | 2D/3D image-to-image subresource slice transfer |
+| `0x42` | `CMD_BLIT` | 12 | Mandatory (`CAP_BLT` HW + `CAP_BLT_SCALE` for scaling; else CPFW SW) | Image blit with scaling and format conversion |
+| `0x43` | `CMD_FILL_BUFFER` | 5 | Mandatory (`CAP_BLT` HW; else CPFW SW) | Fills buffer range with 32-bit pattern (Clear; CPFW holds WDT on SW fill) |
+| `0x44` | `CMD_RESOLVE_IMAGE` | 11 | `CAP_MSAA` | Resolves multisample (MSAA) attachment to 1x image |
+| `0x45` | `CMD_COPY_BUFFER_TO_IMAGE`| 10 | Mandatory (`CAP_BLT` HW; else CPFW SW) | Transfers linear buffer data to optimal tiled image |
+| `0x46` | `CMD_COPY_IMAGE_TO_BUFFER`| 10 | Mandatory (`CAP_BLT` HW; else CPFW SW) | Transfers optimal tiled image data to linear buffer |
 | `0x50` | `CMD_DISP_SET` | 6 | `CAP_DISP` | Sets display enable/reset/test-pattern state via DSQ control queue (primary ring only) |
 | `0x51` | `CMD_FLIP` | 10 | `CAP_DISP` | Queues Plane 0 (primary) or Plane 1 (cursor) scanout flip via DSQ flip queues (primary ring only) |
 | `0x52` | `CMD_DISP_SET_MODE` | 8 | `CAP_DISP` | Validates or sets active display timing and pixel clock via DSQ control queue (primary ring only) |
@@ -1019,7 +1027,7 @@ Maps backing physical/IOVA pages into a session's GPU virtual address space, or 
 - **Behavior & Non-Blocking Rules**:
   - Any unused remainder `[pt_mem_pa + used_bytes, pt_mem_pa + pt_mem_bytes)` is returned immediately to the driver (CP retains no internal pool).
   - If `pt_mem` is insufficient, CP leaves all mappings and PTEs unchanged and writes `status = 1 (NEED_PT_MEM)`, `required_bytes`, and `required_align`. CP does **not** stall the ring on `NEED_PT_MEM`; subsequent commands execute as if the mapping does not exist (accessing the VA raises `PAGE_FAULT`). `GhciVmPtMemInfo.init_pt_bytes` (reported by `CMD_VM_QUERY_PT_MEM`) is **constant from reset**; for `session_id == 0xFFFF`, the implementation must realize all-session mappings without growing per-session initial page table memory (for example via a shared all-session table, with any extra page table memory requested through `NEED_PT_MEM` on the `0xFFFF` `CMD_VM_MAP` itself).
-  - `GhciVmMapComp` is visible to host memory before `CMD_VM_MAP` retires (observing completion of a subsequent `CMD_FENCE` guarantees `GhciVmMapComp` visibility; the driver MUST NOT read `GhciVmMapComp` before a subsequent fence completes, and multiple consecutive maps in a batch may share one `comp_pa` if only the final status is checked; when mappings share one `comp_pa`, an earlier failure cannot be detected). When `NEED_PT_MEM` or `NO_GRANT` is possible, the driver must wait for `status == OK` before submitting work that uses the mapping.
+  - `GhciVmMapComp` is visible to host memory before `CMD_VM_MAP` retires (observing completion of a subsequent `CMD_FENCE` guarantees `GhciVmMapComp` visibility; the driver MUST NOT read `GhciVmMapComp` before a subsequent fence completes, and MUST NOT reuse the same `comp_pa` for another in-flight `CMD_VM_MAP` or `CMD_VM_UNMAP` before reading and retiring the previous command's completion fence, because concurrent reuse overwrites the earlier status/used_bytes record). When `NEED_PT_MEM` or `NO_GRANT` is possible, the driver must wait for `status == OK` before submitting work that uses the mapping.
   - No upper bound on the page table memory (`NEED_PT_MEM`) or the unmap record size (`NEED_BUF`) is promised in advance; the re-issue protocol above is the only mechanism. This design assumes that the driver maps large heaps (rather than individual buffers) and sub-allocates them itself (GHCI 1.x has no vector `CMD_VM_MAP` form), so `CMD_VM_MAP` / `CMD_VM_UNMAP` occur only when a heap grows or shrinks and the extra fence round trip is not a bottleneck.
   - Virtual address / ownership collisions (`2 = COLLISION`), target sessions that are not open or have faulted (`3 = INVALID_SESSION`), grant exhaustion (`4 = NO_GRANT`), and state-dependent PA `PROTECTED` mismatches (`5 = PROTECTED_MISMATCH`, §11.6) are reported solely via `GhciVmMapComp.status` without modifying mappings or faulting the ring or session (§11.6). *(Erratum: `fw/gpu-v003` Stage 1 raises `INVALID_OP` on PA `PROTECTED` mismatch; drivers SHOULD still track per-allocation protected state to avoid emitting conflicting maps.)*
 
@@ -1040,7 +1048,7 @@ Unmaps a virtual address range, drains in-flight accesses, invalidates TLBs, and
   - `0x08` (`u32`): `written_count` (entries written into `entries[]`)
   - `0x0C` (`u32`): `required_bytes` (`roundup(16 + 16 * freed_count, 64)` when `status == NEED_BUF`; `0` otherwise)
   - `entries[i]` (16 bytes): `{ uint64_t pa; uint32_t bytes; uint32_t reserved; }`
-- If `(comp_bytes - 16) / 16 < freed_count`, CP leaves PTEs and TLBs unchanged and writes `status = 1 (NEED_BUF)` with `freed_count` and `required_bytes`; the driver re-issues with a larger buffer. `GhciVmUnmapComp` is visible to host memory before `CMD_VM_UNMAP` retires (the driver MUST NOT read it before a subsequent `CMD_FENCE` completes). Sessions that are not open or have faulted return `status = 2 (INVALID_SESSION)` without faulting (a faulted session's mappings are released only by `CMD_SESSION_CLOSE`).
+- If `(comp_bytes - 16) / 16 < freed_count`, CP leaves PTEs and TLBs unchanged (no unmap is performed) and writes `status = 1 (NEED_BUF)` with `freed_count` and `required_bytes`; the driver re-issues with a larger buffer. `GhciVmUnmapComp` is visible to host memory before `CMD_VM_UNMAP` retires (the driver MUST NOT read it before a subsequent `CMD_FENCE` completes, and MUST NOT reuse the same `comp_pa` for another in-flight `CMD_VM_MAP` or `CMD_VM_UNMAP` until the prior completion fence retires and the record has been read). Sessions that are not open or have faulted return `status = 2 (INVALID_SESSION)` without faulting (a faulted session's mappings are released only by `CMD_SESSION_CLOSE`).
 - With `CAP_MMU == 1` and `session_id == 0xFFFF`, the all-session mapping is removed from every session.
 - With `CAP_MMU == 0` and `CAP_PROT == 1`: for a client session, the session's ownership of the range is removed (the granules return to owner slot 0, kernel-only) and any grant the session holds for the range is released; for `0xFFFF`, `PUBLIC` is cleared; for `0x0000`, nothing changes. The change takes effect only after the earlier work of the affected session has finished; work submitted after the command retires sees the updated table.
 - With `CAP_MMU == 0` and `CAP_PROT == 0`: `0xFFFF` completes with `status = 0` and changes nothing; any other `session_id` raises `INVALID_OP`.
@@ -2914,7 +2922,7 @@ word1 (bits 63:32):
   value). On `funct3 010`, `sub[4]` selects the memory: `0` global (`atom.<op>`, 32-bit EA `{32'd0, rs1[31:0]}`), `1` shared (`atoms.<op>`, byte address in shared memory, section 12.8). On `funct3 011` (`atom.<op>.a64`), `sub[4]` must be `0` (`sub[4] == 1` raises `GHCI_FAULT_KIND_INVALID_OP`) and the global EA is `{rs1_p1[31:0], rs1[31:0]}` from consecutive GPR pair `rs1, rs1+1`. `rd` gets the word's old value.
 - **`fence imm`:** `imm[0]` waits until the warp's stores and atomics are
   complete, `imm[1]` the same for shared memory, `imm[2]` (acquire)
-  invalidates the data cache. When `CAP_VULKAN_MEMORY_MODEL == 1`, `imm[4:3]` encodes scope (`00` subgroup, `01` workgroup, `10` device, `11` queue-family/host), `imm[5]` (`avail`) flushes L1/L2 dirty lines for `scope`, `imm[6]` (`vis`) invalidates L1/L2 for `scope`, `imm[7]` marks non-private memory domain (enforcing device-scope ordering across non-private shader/image buffers), and `imm[11:8]` MUST be `0` (`imm[7:3] != 0` when `CAP_VULKAN_MEMORY_MODEL == 0`, `imm[11:8] != 0`, or `w1[31:22] != 0` / `rd != 0` / `rs1 != 0`, raises `GHCI_FAULT_KIND_INVALID_OP`). When `CAP_VULKAN_MEMORY_MODEL == 1` and `imm[7:3] == 0` (legacy GHCI 1.0 encoding), `imm[2:0]` retains identical GHCI 1.0 semantics (`imm[0]` drains global stores/atomics, `imm[1]` drains shared stores/atomics, and `imm[2]` invalidates `L1D`).
+  invalidates the data cache. When `CAP_VULKAN_MEMORY_MODEL == 1`, `imm[4:3]` encodes scope (`00` subgroup, `01` workgroup, `10` device, `11` queue-family/host), `imm[5]` (`avail`) flushes L1/L2 dirty lines for `scope`, `imm[6]` (`vis`) invalidates L1/L2 for `scope`, `imm[7]` marks non-private memory domain (enforcing device-scope ordering across non-private shader/image buffers), and `imm[11:8]` MUST be `0` (`imm[7:3] != 0` when `CAP_VULKAN_MEMORY_MODEL == 0`, `imm[11:8] != 0`, or `w1[31:22] != 0` / `rd != 0` / `rs1 != 0`, raises `GHCI_FAULT_KIND_INVALID_OP`). When `CAP_VULKAN_MEMORY_MODEL == 1`: if `imm[7:3] == 0` (legacy GHCI 1.0 encoding), `imm[2:0]` retains identical GHCI 1.0 semantics (`imm[0]` drains global stores/atomics, `imm[1]` drains shared stores/atomics, and `imm[2]` invalidates `L1D`); if `imm[7:3] != 0`, `imm[2:0]` selects the memory domains to drain/invalidate alongside the VMM scope operation (`imm[0]` global stores/atomics, `imm[1]` shared/LDS stores/atomics, `imm[2]` L1D acquire invalidate).
 - **Quads (`qdx`, `qdy`, `qswap1..3`, `qbcast`)**:
   In a fragment warp, lanes `4q .. 4q+3` form one 2×2 pixel quad: lane `4q` is `(x, y)`, `4q+1` is `(x+1, y)`, `4q+2` is `(x, y+1)`, and `4q+3` is `(x+1, y+1)` (`x`, `y` even). In non-fragment stages the same lane-index arithmetic applies to lanes `4q..4q+3`. `rs2`, `funct7`, and `imm_hi` are MBZ. Source partner lanes are read regardless of `EXEC`, `KILLED`, or helper state; only lanes in `EXEC` are written:
   - `qdx rd, rs1` (`sub = 0`): `rd = RNE(rs1[lane | 1] - rs1[lane & ~1])` (fp32 RNE, `dFdxFine`: `lane1 - lane0` in top row, `lane3 - lane2` in bottom row).
@@ -2998,8 +3006,10 @@ sub above `6`; `exec.*` `sub` above `3`; `vote` `sub` above `1`; `unpackh` `sub`
   rounded; `rsq` and `exp2` within 1 ulp; `log2` within 2^-21 absolute in
   [0.5, 2] and 2 ulp elsewhere; `sin` and `cos` perform argument range
   reduction in hardware (compilers are not required to reduce arguments into
-  `[-pi, pi]`) and achieve within `2^-20` absolute accuracy on `[-pi, pi]`
-  (and reduced finite inputs modulo `2*pi`). There is no `fdiv.s`; `OpFDiv` is compiled as `fmul.s(x, rcp(y))`, which meets Vulkan's 2.5 ULP bound for `|y|` in `[2^-126, 2^126]`. Bit operations (`FindILsb`, `FindSMsb`, `FindUMsb`, `OpBitCount`, `OpBitReverse`, bitfield insert/extract) are compiler sequences; `subgroupElect` without `ballot` is `((1 << lane) & (exec & -exec)) != 0`. Special values follow IEEE: `rcp(±0)` = ±inf, `rsq(-0)` =
+  `[-pi, pi]`): they achieve within `2^-20` absolute accuracy on `[-pi, pi]`
+  (and evaluate the reduced angle `x mod (2*pi)` for finite inputs outside
+  `[-pi, pi]`, where reduction precision for large `|x|` is implementation-defined);
+  `sin(±inf)`, `cos(±inf)`, `sin(NaN)`, and `cos(NaN)` return NaN (`0x7FC00000`). There is no `fdiv.s`; `OpFDiv` is compiled as `fmul.s(x, rcp(y))`, which meets Vulkan's 2.5 ULP bound for `|y|` in `[2^-126, 2^126]`. Bit operations (`FindILsb`, `FindSMsb`, `FindUMsb`, `OpBitCount`, `OpBitReverse`, bitfield insert/extract) are compiler sequences; `subgroupElect` without `ballot` is `((1 << lane) & (exec & -exec)) != 0`. Special values follow IEEE: `rcp(±0)` = ±inf, `rsq(-0)` =
   -inf, `log2(0)` = -inf; negative inputs of `rsq`, `fsqrt.s` and `log2`
   give NaN. Transcendental instructions (`fsqrt.s` and `custom-3 funct3 = 3 sub 0..6`: `rcp`, `rsq`, `exp2`, `log2`, `sin`, `cos`, `fract`) are mandatory on every GHCI implementation with a Shader Unit (`NUM_SU > 0`); there is no capability bit for them in `CMD_QUERY_CAPS`.
 - **fp16 halves** (packed): the same rules in binary16 (NaN `0x7E00`).
@@ -3402,7 +3412,7 @@ Alpha-to-coverage mask generation is implementation-defined (for example, a hard
 
 - **Early Fragment Tests vs. Shader Side Effects (`dw15[20:19]`, GHCI 1.1)**:
   - When `PSO.compute_lds_and_flags[20]` (`fs_force_early_tests == 1`), depth, stencil, and depth-bounds tests, their depth/stencil writes, and occlusion sample counting run **before** the fragment program even when `fs_discard == 1` or `fs_side_effects == 1` (`fs_force_early_tests` takes precedence over `fs_side_effects`); lanes killed by `kill`, and samples removed by the exported `SAMPLE_MASK` or by alpha to coverage, lose only their colour writes. The combination `fs_force_early_tests == 1 && fs_depth_export == 1` raises `GHCI_FAULT_KIND_INVALID_OP` at `CMD_BIND_PIPELINE`. `sw.x` to scratch memory does not count as a side effect.
-  - When `PSO.compute_lds_and_flags[19]` (`fs_side_effects == 1`, shader performs global/LDS/image stores or atomics) and `fs_force_early_tests == 0`, early-Z and coarse Hi-Z culling MUST NOT suppress fragment shader execution.
+  - When `PSO.compute_lds_and_flags[19]` (`fs_side_effects == 1`, shader performs global/LDS/image stores or atomics) and `fs_force_early_tests == 0`, early-Z and coarse Hi-Z culling MUST NOT suppress fragment shader execution. (`fs_side_effects` is retained as an informational/future-optimization hint; under GHCI 1.x hardware early rejection is gated solely on `fs_force_early_tests == 1`.)
   - When both `fs_side_effects == 0` and `fs_force_early_tests == 0`, early rejection is NOT performed (preserving unconditional GHCI 1.0 driver compatibility, since GHCI 1.0 drivers never set `fs_side_effects`); early depth/stencil/bounds rejection is permitted ONLY when `fs_force_early_tests == 1`. *(Note: `rtl/gpu/gpu-v001/` runs Late-Z only.)*
 
 **Multisampled images.** A multisampled image is 2D (or a 2D array) with

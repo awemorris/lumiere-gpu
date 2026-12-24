@@ -32,7 +32,12 @@
 static bool
 ghcivk_has_gfx(const struct ghci_dev *dev)
 {
-   return (ghci_dev_caps(dev, GHCI_CAPS_WORD_FMT_LIMITS) & 0xFu) != 0u;
+   /* M-31: Read authoritative lowest-word unit counts (NUM_SU & MAX_MRT,
+    * spec §3.2.5) instead of mirrored FMT_LIMITS[3:0]. */
+   uint32_t dev_caps = ghci_dev_caps(dev, GHCI_CAPS_WORD_DEVICE_CAPS);
+   uint32_t ext_feat = ghci_dev_caps(dev, GHCI_CAPS_WORD_EXT_CAP_FEATURE);
+   return GHCI_DEV_CAP_NUM_SU(dev_caps) > 0u &&
+          GHCI_EXT_FEAT_MAX_MRT(ext_feat) > 0u;
 }
 
 static bool
@@ -71,8 +76,10 @@ ghcivk_get_extensions(const struct ghcivk_physical_device *pdev,
       .KHR_copy_commands2 = true,
       .KHR_create_renderpass2 = has_gfx,
       .KHR_dedicated_allocation = true,
-      .KHR_depth_stencil_resolve = has_gfx,
+      /* M-12: Depth/stencil resolve requires GHCI 1.1 hardware resolve desc. */
+      .KHR_depth_stencil_resolve = has_gfx && is_v11,
       .KHR_descriptor_update_template = true,
+      .KHR_device_group = true,
       .KHR_draw_indirect_count =
          has_gfx && ((cap2 & GHCI_CAP2_DRAW_INDIRECT_COUNT) != 0),
       .KHR_dynamic_rendering = has_gfx,
@@ -97,7 +104,8 @@ ghcivk_get_extensions(const struct ghcivk_physical_device *pdev,
       .KHR_sampler_ycbcr_conversion = (cap2 & GHCI_CAP2_SAMPLER_YCBCR) != 0,
       .KHR_separate_depth_stencil_layouts =
          has_gfx && ((cap2 & GHCI_CAP2_SEPARATE_DS_LAYOUTS) != 0),
-      .KHR_shader_atomic_int64 = (cap2 & GHCI_CAP2_SHADER_INT64_ATOMIC) != 0,
+      /* C-17: Do not advertise int64 atomics until compiler implements them (U-06). */
+      .KHR_shader_atomic_int64 = false,
       .KHR_shader_float16_int8 =
          ((device_caps & GHCI_DEV_CAP_FP16) != 0) ||
          ((cap2 & GHCI_CAP2_SHADER_INT8) != 0),
@@ -155,7 +163,8 @@ ghcivk_get_features(const struct ghcivk_physical_device *pdev,
       .robustBufferAccess = true,
       .fullDrawIndexUint32 = has_gfx,
       .independentBlend = has_gfx && ((ext_feat & GHCI_EXT_FEAT_MRT_BLEND) != 0),
-      .sampleRateShading = has_gfx && ((device_caps & GHCI_DEV_CAP_MSAA) != 0),
+      /* C-17: Disable sampleRateShading until SampleID/SamplePosition are lowered (U-06). */
+      .sampleRateShading = false,
       .dualSrcBlend = has_gfx && ((device_caps & GHCI_DEV_CAP_DUAL_SOURCE) != 0),
       .logicOp = has_gfx && ((ext_feat & GHCI_EXT_FEAT_LOGIC_OP) != 0),
       .multiDrawIndirect = has_gfx && ((device_caps & GHCI_DEV_CAP_INDIRECT_DRAW) != 0),
@@ -181,7 +190,8 @@ ghcivk_get_features(const struct ghcivk_physical_device *pdev,
       .uniformAndStorageBuffer16BitAccess =
          (cap2 & GHCI_CAP2_STORAGE_16BIT) != 0,
       .multiview = has_gfx && ((cap2 & GHCI_CAP2_MULTIVIEW) != 0),
-      .protectedMemory = (cap2 & GHCI_CAP2_PROTECTED_MEMORY) != 0,
+      /* M-20: Do not advertise protectedMemory until protected queues & memory type exist (U-06). */
+      .protectedMemory = false,
       .samplerYcbcrConversion = (cap2 & GHCI_CAP2_SAMPLER_YCBCR) != 0,
 
       /* Vulkan 1.2 */
@@ -190,8 +200,8 @@ ghcivk_get_features(const struct ghcivk_physical_device *pdev,
          has_gfx && ((cap2 & GHCI_CAP2_DRAW_INDIRECT_COUNT) != 0),
       .storageBuffer8BitAccess = (cap2 & GHCI_CAP2_STORAGE_8BIT) != 0,
       .uniformAndStorageBuffer8BitAccess = (cap2 & GHCI_CAP2_STORAGE_8BIT) != 0,
-      .shaderBufferInt64Atomics = (cap2 & GHCI_CAP2_SHADER_INT64_ATOMIC) != 0,
-      .shaderSharedInt64Atomics = (cap2 & GHCI_CAP2_SHADER_INT64_ATOMIC) != 0,
+      .shaderBufferInt64Atomics = false,
+      .shaderSharedInt64Atomics = false,
       .shaderFloat16 = (device_caps & GHCI_DEV_CAP_FP16) != 0,
       .shaderInt8 = (cap2 & GHCI_CAP2_SHADER_INT8) != 0,
       .samplerFilterMinmax = (cap2 & GHCI_CAP2_SAMPLER_MINMAX) != 0,
@@ -314,9 +324,21 @@ ghcivk_get_properties(const struct ghcivk_physical_device *pdev,
                 VK_SUBGROUP_FEATURE_QUAD_BIT;
    }
 
+   /* M-20 (§16.2): Report Vulkan 1.3 ONLY when CAP2_VK13_PROFILE is set and
+    * device meets Vulkan 1.3 minimums; report 1.2 on 1.1 without profile or
+    * full-featured 1.0, and 1.0 on constrained partial devices. */
+   uint32_t api_version;
+   if (is_v11 && (cap2 & GHCI_CAP2_VK13_PROFILE) &&
+       has_gfx && max_mrt >= 4u && max_fb_layers >= 256u) {
+      api_version = VK_MAKE_API_VERSION(0, 1, 3, VK_HEADER_VERSION);
+   } else if (has_gfx && max_mrt >= 4u && sg_ops != 0) {
+      api_version = VK_MAKE_API_VERSION(0, 1, 2, VK_HEADER_VERSION);
+   } else {
+      api_version = VK_MAKE_API_VERSION(0, 1, 0, VK_HEADER_VERSION);
+   }
+
    *p = (struct vk_properties) {
-      .apiVersion = is_v11 ? VK_MAKE_API_VERSION(0, 1, 3, VK_HEADER_VERSION)
-                           : VK_MAKE_API_VERSION(0, 1, 2, VK_HEADER_VERSION),
+      .apiVersion = api_version,
       .driverVersion = vk_get_driver_version(),
       .vendorID = vendor,
       .deviceID = device,
@@ -340,20 +362,22 @@ ghcivk_get_properties(const struct ghcivk_physical_device *pdev,
       .bufferImageGranularity = 64,
       .sparseAddressSpaceSize = 0,
       .maxBoundDescriptorSets = max_sets,
-      .maxPerStageDescriptorSamplers = 16,
+      /* M-20 / C-10: Align advertised sampler/sampled-image/storage-image limits
+       * with the 16-slot hardware table (until 6-bit slots / storage images in U-06). */
+      .maxPerStageDescriptorSamplers = GHCIVK_MAX_HW_SAMP,
       .maxPerStageDescriptorUniformBuffers = 16,
       .maxPerStageDescriptorStorageBuffers = 16,
-      .maxPerStageDescriptorSampledImages = 16,
-      .maxPerStageDescriptorStorageImages = is_v11 ? 16 : 0,
+      .maxPerStageDescriptorSampledImages = GHCIVK_MAX_HW_TEX,
+      .maxPerStageDescriptorStorageImages = 0,
       .maxPerStageDescriptorInputAttachments = 0,
-      .maxPerStageResources = 128,
-      .maxDescriptorSetSamplers = 96,
+      .maxPerStageResources = 64,
+      .maxDescriptorSetSamplers = GHCIVK_MAX_HW_SAMP,
       .maxDescriptorSetUniformBuffers = 72,
       .maxDescriptorSetUniformBuffersDynamic = 8,
       .maxDescriptorSetStorageBuffers = 24,
       .maxDescriptorSetStorageBuffersDynamic = 4,
-      .maxDescriptorSetSampledImages = 96,
-      .maxDescriptorSetStorageImages = is_v11 ? 16 : 0,
+      .maxDescriptorSetSampledImages = GHCIVK_MAX_HW_TEX,
+      .maxDescriptorSetStorageImages = 0,
       .maxDescriptorSetInputAttachments = 0,
       .maxVertexInputAttributes = has_gfx ? 16 : 0,
       .maxVertexInputBindings = has_gfx ? 16 : 0,
@@ -399,7 +423,7 @@ ghcivk_get_properties(const struct ghcivk_physical_device *pdev,
       .sampledImageIntegerSampleCounts = samples,
       .sampledImageDepthSampleCounts = samples,
       .sampledImageStencilSampleCounts = samples,
-      .storageImageSampleCounts = is_v11 ? VK_SAMPLE_COUNT_1_BIT : 0,
+      .storageImageSampleCounts = 0,
       .maxSampleMaskWords = 1,
       .timestampComputeAndGraphics = true,
       .timestampPeriod = ts_hz ? 1e9f / (float)ts_hz : 1.0f,
@@ -426,16 +450,21 @@ ghcivk_get_properties(const struct ghcivk_physical_device *pdev,
       .maxSubgroupSize = 32,
       .maxComputeWorkgroupSubgroups = max_wg_inv / 32u,
       .requiredSubgroupSizeStages = VK_SHADER_STAGE_COMPUTE_BIT,
-      .maxMultiviewViewCount = (cap2 & GHCI_CAP2_MULTIVIEW) ? 32u : 0u,
+      /* M-31: Clamp maxMultiviewViewCount to max_fb_layers. */
+      .maxMultiviewViewCount =
+         (cap2 & GHCI_CAP2_MULTIVIEW) ? MIN2(32u, max_fb_layers) : 0u,
       .maxMultiviewInstanceIndex = UINT32_MAX,
+      /* M-12: Depth/stencil resolve modes exist only on GHCI 1.1. */
       .supportedDepthResolveModes =
-         VK_RESOLVE_MODE_SAMPLE_ZERO_BIT | VK_RESOLVE_MODE_MIN_BIT |
-         VK_RESOLVE_MODE_MAX_BIT,
+         is_v11 ? (VK_RESOLVE_MODE_SAMPLE_ZERO_BIT | VK_RESOLVE_MODE_MIN_BIT |
+                   VK_RESOLVE_MODE_MAX_BIT)
+                : 0u,
       .supportedStencilResolveModes =
-         VK_RESOLVE_MODE_SAMPLE_ZERO_BIT | VK_RESOLVE_MODE_MIN_BIT |
-         VK_RESOLVE_MODE_MAX_BIT,
-      .independentResolve = true,
-      .independentResolveNone = true,
+         is_v11 ? (VK_RESOLVE_MODE_SAMPLE_ZERO_BIT | VK_RESOLVE_MODE_MIN_BIT |
+                   VK_RESOLVE_MODE_MAX_BIT)
+                : 0u,
+      .independentResolve = is_v11,
+      .independentResolveNone = is_v11,
       .maxTimelineSemaphoreValueDifference = INT64_MAX,
       .filterMinmaxSingleComponentFormats =
          (cap2 & GHCI_CAP2_SAMPLER_MINMAX) != 0,
@@ -572,14 +601,40 @@ ghcivk_physical_device_try_create(struct vk_instance *vk_instance,
    /* Memory heaps:
     * - UMA (local_size == 0): one unified host-visible device-local heap.
     * - Discrete VRAM (including flat-physical + local-VRAM): host-visible
-    *   heap 0 + device-local VRAM heap 1 (excluding MEM_FW_VRAM). */
+    *   heap 0 + device-local VRAM heap 1 (excluding MEM_FW_VRAM).
+    * - M-37 (C-05): On flat devices without MMU, addresses >= 4 GiB cannot be
+    *   addressed by 32-bit GSI1 lw/sw, so clamp usable VRAM to < 4 GiB and
+    *   omit the VRAM heap if nothing below 4 GiB is available. */
    uint64_t total = 0;
    if (!os_get_total_physical_memory(&total))
       total = 1ull << 30;
-   uint64_t usable_vram =
-      (pdev->dev.info.local_size > pdev->dev.info.fw_local_size)
-         ? (pdev->dev.info.local_size - pdev->dev.info.fw_local_size)
-         : 0ull;
+   uint64_t usable_vram = 0ull;
+   if (pdev->dev.info.local_size > 0) {
+      uint64_t lbase = pdev->dev.info.local_base;
+      uint64_t lsize = pdev->dev.info.local_size;
+      uint64_t lend = (lbase <= UINT64_MAX - lsize) ? (lbase + lsize) : UINT64_MAX;
+      if (pdev->dev.info.address_mode == DRM_GHCI_ADDRESS_FLAT) {
+         uint64_t limit = 1ULL << 32;
+         if (lbase >= limit) {
+            lsize = 0;
+            lend = lbase;
+         } else if (lend > limit) {
+            lend = limit;
+            lsize = lend - lbase;
+         }
+      }
+      uint64_t fw_overlap = 0;
+      if (lsize > 0 && pdev->dev.info.fw_local_size > 0) {
+         uint64_t fbase = pdev->dev.info.fw_local_base;
+         uint64_t fsize = pdev->dev.info.fw_local_size;
+         uint64_t fend = (fbase <= UINT64_MAX - fsize) ? (fbase + fsize) : UINT64_MAX;
+         uint64_t os = MAX2(lbase, fbase);
+         uint64_t oe = MIN2(lend, fend);
+         if (oe > os)
+            fw_overlap = oe - os;
+      }
+      usable_vram = (lsize > fw_overlap) ? (lsize - fw_overlap) : 0ull;
+   }
 
    if (usable_vram > 0) {
       pdev->memory_heap_count = 2;

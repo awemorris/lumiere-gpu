@@ -57,8 +57,8 @@
 /* Word 0 of the capability block, "GCAP" (ghci.md 3.2.5). */
 #define GHCI_CAPS_MAGIC		0x50414347u
 
-/* The page table heap of a GPU with an MMU (ghci.md 11.2). */
-#define GHCI_CP_HEAP_BYTES	(4u << 20)
+/* Scratch DMA page for CMD_VM_QUERY_PT_MEM & 1.0 timestamp fence (L-25). */
+#define GHCI_CP_HEAP_BYTES	PAGE_SIZE
 
 /* First GPU virtual address user space may bind (64 KiB guard at VA 0). */
 #define GHCI_VA_START		0x10000ull
@@ -148,7 +148,8 @@ struct ghci_device {
 	struct work_struct fault_work;
 	struct mutex reset_lock;
 	atomic64_t reset_epoch;
-	bool force_reset;
+	atomic64_t force_reset_epoch;	/* L-39: epoch-tagged reset request (-1 = none) */
+	bool in_recovery;		/* L-39: true while ghci_recover stops/resets */
 	bool sched_ready;
 
 	/* Client session allocation (1..max_client_sessions) for MMU devices. */
@@ -158,10 +159,11 @@ struct ghci_device {
 	struct ghci_vm *sessions[GHCI_TOTAL_SESSIONS];
 
 	/* All open VMs, so sched_fini can tear down entities safely, plus
-	 * zombie VMs awaiting CTRL.RESET before session/PT/BO reclamation. */
+	 * zombie VMs and timed-out temp unmap buffers awaiting CTRL.RESET. */
 	struct mutex vm_list_lock;
 	struct list_head vm_list;
 	struct list_head zombie_vm_list;
+	struct list_head zombie_comp_bufs;	/* L-43(d) */
 
 	/* The buffer CMD_QUERY_CAPS writes. */
 	void *caps_buf;
@@ -170,6 +172,7 @@ struct ghci_device {
 	/* CP_HEAP and MMU/PROT PT & VRAM management. */
 	void *cp_heap;
 	dma_addr_t cp_heap_dma;
+	struct mutex vm_comp_lock;	/* L-35: serializes vm_comp_buf across fence waits */
 	void *vm_comp_buf;
 	dma_addr_t vm_comp_dma;
 	void *prot_table;
@@ -179,9 +182,12 @@ struct ghci_device {
 
 	GhciFaultRecord *fault_ring;
 	dma_addr_t fault_ring_dma;
+	u64 fault_setup_seq;
 	u64 fault_seq;
 	u32 init_pt_bytes;
+	u32 init_pt_align;
 	u32 table_page_bytes;
+	u32 table_page_align;
 	u64 mmu_root_pt_pa;
 	u32 mmu_root_pt_bytes;
 	struct drm_mm vram_mm;
@@ -198,18 +204,21 @@ struct ghci_device {
 	int irq;
 	u32 irq_mask;
 
-	/* Display state (DSQ multi-DC, §13.2). */
+	/* Display state (DSQ multi-DC, §13.2, L-13, L-19). */
 	bool has_display;
 	u32 display_count;
 	void *disp_scratch;
 	dma_addr_t disp_scratch_dma;
 	GhciDisplayEventRecord *disp_event_rings[GHCI_DISP_MAX_DISPLAYS];
 	dma_addr_t disp_event_dmas[GHCI_DISP_MAX_DISPLAYS];
+	u64 disp_event_setup_seq[GHCI_DISP_MAX_DISPLAYS];
 	u64 disp_event_seq[GHCI_DISP_MAX_DISPLAYS];
 	u64 disp_comp_seq;
+	wait_queue_head_t disp_wq;
 	struct mutex disp_lock;
 
 	bool hw_configured;
+	bool reset_failed;
 	bool running;
 };
 
@@ -235,6 +244,8 @@ struct ghci_vm {
 	bool destroyed;
 	bool entity_destroyed;
 	bool session_closed;
+	bool needs_cache_inval;	/* L-07: unmap occurred; emit 4-cache barrier */
+	u64 min_fault_seq;	/* L-20: ignore older gpu-1.0 fault records */
 	struct mutex submit_lock; /* serializes job arm/push vs entity destroy */
 	struct mutex lock;	/* protects vma_root */
 	struct rb_root vma_root;
@@ -313,8 +324,10 @@ struct ghci_job {
 	struct ghci_vm_bind_op_exec *bind_ops;
 	u32 num_bind_ops;
 	bool bind_committed;
+	bool bind_failed;
 	struct ghci_vma **prealloc_vmas;
 	u32 num_prealloc_vmas;
+	struct list_head added_vmas;
 	struct list_head unref_vmas;
 };
 
@@ -456,6 +469,35 @@ void ghci_hw_close_local_window(struct ghci_device *gdev);
 irqreturn_t ghci_irq_handler(int irq, void *arg);
 u32 ghci_protection(const struct ghci_device *gdev);
 
+static inline u32 ghci_first_fence_timeout_ms(const struct ghci_device *gdev)
+{
+	/*
+	 * L-38 / S-7: Post-reset protected-VRAM scrub completes in <= 10 ms/MiB
+	 * of MEM_VRAM_SIZE. Before CMD_QUERY_CAPS (cold attach) or whenever
+	 * CAP_PROTECTED_MEMORY is set with local VRAM, size the first-fence
+	 * timeout from local_size rather than a fixed 1000 ms.
+	 */
+	if (gdev->local_size != 0 &&
+	    (!gdev->caps_dwords ||
+	     (gdev->ext_cap_feature2 & GHCI_CAP2_PROTECTED_MEMORY))) {
+		u64 mib = DIV_ROUND_UP_ULL(gdev->local_size, 1024ULL * 1024ULL);
+		u64 ms = mib * 10ULL + 2000ULL;
+
+		return (u32)clamp_t(u64, ms, 10000ULL, 120000ULL);
+	}
+	return max_t(u32, gdev->halt_wait_ms, 1000u);
+}
+
+void ghci_sched_queue_fault(struct ghci_device *gdev);
+
+static inline void ghci_request_reset(struct ghci_device *gdev, u64 epoch)
+{
+	/* L-39: Only record a reset request for the current reset_epoch. */
+	if (atomic64_read(&gdev->reset_epoch) == (s64)epoch)
+		atomic64_set(&gdev->force_reset_epoch, (s64)epoch);
+	ghci_sched_queue_fault(gdev);
+}
+
 /* ghci_ring.c */
 int ghci_ring_wait_room_locked(struct ghci_device *gdev, u32 need);
 int ghci_ring_emit_locked(struct ghci_device *gdev, const u32 *packets,
@@ -463,9 +505,9 @@ int ghci_ring_emit_locked(struct ghci_device *gdev, const u32 *packets,
 int ghci_ring_emit(struct ghci_device *gdev, const u32 *packets, u32 dwords);
 void ghci_fence_packet(struct ghci_device *gdev, u32 *p, u64 seq);
 u64 ghci_ring_emit_fence(struct ghci_device *gdev);
+u64 ghci_ring_emit_fence_epoch(struct ghci_device *gdev, u64 *epoch_out);
 int ghci_fence_wait_epoch(struct ghci_device *gdev, u64 seq, u64 epoch,
 			  unsigned int timeout_ms);
-int ghci_fence_wait(struct ghci_device *gdev, u64 seq, unsigned int timeout_ms);
 u64 ghci_fence_read(struct ghci_device *gdev);
 int ghci_ring_query_caps(struct ghci_device *gdev);
 void ghci_fence_process(struct ghci_device *gdev);
@@ -511,6 +553,8 @@ int ghci_vm_bind_prepare(struct ghci_vm *vm, struct drm_file *file,
 void ghci_vm_bind_commit(struct ghci_vm *vm,
 			 const struct drm_ghci_vm_bind_op *ops, u32 num_ops,
 			 struct ghci_job *job);
+void ghci_vm_bind_rollback(struct ghci_vm *vm, struct ghci_job *job);
+void ghci_vm_bind_detach_added(struct ghci_vm *vm, struct ghci_job *job);
 int ghci_vm_emit_bind_locked(struct ghci_device *gdev, struct ghci_job *job,
 			     bool *emitted_any);
 int ghci_pt_alloc_session(struct ghci_device *gdev, u32 session_id, bool is_root,
@@ -534,8 +578,10 @@ void ghci_job_free_partial(struct ghci_job *job);
 
 /* ghci_disp.c */
 int ghci_disp_init(struct ghci_device *gdev);
+int ghci_disp_reinit_after_reset(struct ghci_device *gdev);
 void ghci_disp_fini(struct ghci_device *gdev);
 void ghci_disp_irq(struct ghci_device *gdev);
+void ghci_disp_poll_all(struct ghci_device *gdev);
 int ghci_disp_validate_mode(const struct ghci_device *gdev,
 			    const GhciDisplayModeDesc *mode);
 int ghci_disp_set_mode(struct ghci_device *gdev, u32 display_id,

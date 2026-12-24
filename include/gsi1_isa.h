@@ -6,7 +6,7 @@
  */
 
 /*
- * gsi1_isa.h: the GHCI standard shader ISA GSI1 for C (docs/ghci.md
+ * gsi1_isa.h: the GHCI standard shader ISA GSI1 for C (spec/ghci-v003.md
  * section 12): operand numbers (12.3), instruction fields (12.4),
  * opcodes (12.5), export targets and register ABI conventions (12.10.3).
  * In GHCI 1.0, shaders execute as pure binaries without container headers
@@ -220,6 +220,7 @@
 #define GSI1_PT_VARYING(w) (4u + (w))
 #define GSI1_PT_LAYER 68u		/* Fragment PT word 68: LAYER (GHCI 1.1) */
 #define GSI1_PT_VIEWPORT_INDEX 69u	/* Fragment PT word 69: VIEWPORT_INDEX (GHCI 1.1) */
+#define GSI1_PT_PRIMITIVE_ID 70u	/* Fragment PT word 70: PRIMITIVE_ID (GHCI 1.1) */
 #define GSI1_VARYING_WORDS 64u
 
 /*
@@ -252,14 +253,15 @@
 #define GSI1_W1_N3 (1u << 12)
 #define GSI1_W1_A3 (1u << 13)
 #define GSI1_W1_SAT (1u << 14)		/* non-texture instructions only */
-#define GSI1_W1_HSEL_SHIFT 15u		/* non-texture instructions only */
+#define GSI1_W1_HSEL_SHIFT 15u		/* non-texture instructions: custom-2 hsel */
+#define GSI1_W1_VMM_ORD_SHIFT 15u	/* non-texture custom-0 lds/sts/atom: VMM order (GSI1_VMM_ORD_*) */
 #define GSI1_W1_SUB_SHIFT 17u
 #define GSI1_W1_TEX_SLOT_SHIFT 17u	/* w1[20:17]: tex_field[3:0] (texture index bits 3..0) */
 #define GSI1_W1_SAMP_SLOT_SHIFT 6u	/* w1[9:6]: samp_field[3:0] (sampler index bits 3..0) */
 
 /*
  * Texture instructions (custom-1 texl/texb/texf/texsz, texg, texqlod) use a
- * single 6-bit descriptor index encoding (docs/ghci.md sections 12.4, 12.9):
+ * single 6-bit descriptor index encoding (spec/ghci-v003.md sections 12.4, 12.9):
  *   tex_field[5:0]  = {w1[15:14], w1[20:17]}          (0..63)
  *   samp_field[5:0] = {w1[30], w1[16], w1[9:6]}       (0..63; 0 for texf, texsz)
  *   w1[21] I/R: 0 = immediate index into set 0, 1 = register-indirect (.idx,

@@ -44,7 +44,9 @@ static struct ghci_validate_ctx make_v11_ctx(void)
 	return ctx;
 }
 
-/* Verify wrong length is rejected for EVERY whitelisted opcode (L-04, L-27, L-32). */
+/* L-04, L-27, L-32, L-45: Verify EVERY whitelisted opcode accepts a valid
+ * minimal payload at expected_len (returns 0), AND rejects the exact same
+ * payload at expected_len - 1 (when > 1) and expected_len + 1 (-EINVAL). */
 static void test_wrong_lengths_all_opcodes(void)
 {
 	struct ghci_validate_ctx ctx = make_v11_ctx();
@@ -52,49 +54,61 @@ static void test_wrong_lengths_all_opcodes(void)
 		uint32_t op;
 		uint32_t flags;
 		uint32_t expected_len;
+		uint32_t payload[12]; /* words 1..expected_len-1 */
 	} fixed_ops[] = {
-		{ 0x20u, 0u, 3u },  /* BIND_PIPELINE */
-		{ 0x22u, 0u, 4u },  /* BIND_INDEX_BUFFER */
-		{ 0x23u, 0u, 4u },  /* BIND_DESCRIPTOR_TABLE */
-		{ 0x24u, 0u, 7u },  /* SET_VIEWPORT (1) */
-		{ 0x25u, 0u, 5u },  /* SET_SCISSOR (1) */
-		{ 0x26u, 0u, 6u },  /* SET_DYNAMIC_STATE */
-		{ 0x27u, 0u, 5u },  /* DRAW */
-		{ 0x28u, 0u, 6u },  /* DRAW_INDEXED */
-		{ 0x29u, 0u, 7u },  /* DRAW_INDIRECT */
-		{ 0x29u, 2u, 8u },  /* DRAW_INDIRECT_COUNT */
-		{ 0x2Au, 0u, 4u },  /* DRAW_MESH_TASKS */
-		{ 0x2Bu, 0u, 10u }, /* BEGIN_RENDER_PASS */
-		{ 0x2Cu, 0u, 1u },  /* END_RENDER_PASS */
-		{ 0x2Eu, 0u, 6u },  /* DISPATCH_INDIRECT */
-		{ 0x2Fu, 0u, 7u },  /* DISPATCH_BASE */
-		{ 0x30u, 0u, 4u },  /* DISPATCH */
-		{ 0x31u, 0u, 4u },  /* BARRIER */
-		{ 0x35u, 0u, 4u },  /* WRITE_TIMESTAMP */
-		{ 0x36u, 0u, 4u },  /* BEGIN_QUERY */
-		{ 0x37u, 0u, 4u },  /* END_QUERY */
-		{ 0x38u, 0u, 10u }, /* BARRIER2 */
-		{ 0x3Cu, 0u, 5u },  /* WRITE_MEM */
-		{ 0x40u, 0u, 8u },  /* COPY_BUFFER */
-		{ 0x41u, 0u, 11u }, /* COPY_IMAGE */
-		{ 0x42u, 0u, 12u }, /* BLIT */
-		{ 0x43u, 0u, 5u },  /* FILL_BUFFER */
-		{ 0x44u, 0u, 11u }, /* RESOLVE_IMAGE */
-		{ 0x45u, 0u, 10u }, /* COPY_BUFFER_TO_IMAGE */
-		{ 0x46u, 0u, 10u }, /* COPY_IMAGE_TO_BUFFER */
+		{ 0x20u, 0u, 3u,  { 0x1000u, 0u } },                                   /* BIND_PIPELINE */
+		{ 0x22u, 0u, 4u,  { 0x1000u, 0u, 0u } },                               /* BIND_INDEX_BUFFER */
+		{ 0x23u, 0u, 4u,  { 0x1000u, 0u, (2u << 16) | 0u } },                  /* BIND_DESCRIPTOR_TABLE */
+		{ 0x24u, 0u, 7u,  { 0u, 0u, 0x42800000u, 0x42800000u, 0u, 0x3F800000u } }, /* SET_VIEWPORT (1) */
+		{ 0x25u, 0u, 5u,  { 0u, 0u, 64u, 64u } },                              /* SET_SCISSOR (1) */
+		{ 0x26u, 0u, 6u,  { 0x01u, 0u, 0u, 0u, 0u } },                         /* SET_DYNAMIC_STATE (DEPTH_BIAS) */
+		{ 0x27u, 0u, 5u,  { 3u, 1u, 0u, 0u } },                                /* DRAW */
+		{ 0x28u, 0u, 6u,  { 3u, 1u, 0u, 0u, 0u } },                            /* DRAW_INDEXED */
+		{ 0x29u, 0u, 7u,  { 0x1000u, 0u, 0u, 1u, 16u, 0u } },                  /* DRAW_INDIRECT */
+		{ 0x29u, 2u, 8u,  { 0x1000u, 0u, 0u, 1u, 16u, 0x2000u, 0u } },         /* DRAW_INDIRECT_COUNT */
+		{ 0x2Au, 0u, 4u,  { 1u, 1u, 1u } },                                    /* DRAW_MESH_TASKS */
+		{ 0x2Bu, 0u, 10u, { 0x1000u, 0u, 0u, (64u << 16) | 64u, 0u, 0u, 0u, 0u, 0u } }, /* BEGIN_RENDER_PASS */
+		{ 0x2Cu, 0u, 1u,  { 0u } },                                            /* END_RENDER_PASS */
+		{ 0x2Eu, 0u, 6u,  { 0x1000u, 0u, 0u, 0u, 0u } },                       /* DISPATCH_INDIRECT */
+		{ 0x2Fu, 0u, 7u,  { 1u, 0u, 0u, 2u, 1u, 1u } },                        /* DISPATCH_BASE */
+		{ 0x30u, 0u, 4u,  { 1u, 1u, 1u } },                                    /* DISPATCH */
+		{ 0x31u, 0u, 4u,  { 0x3Fu, 0x3Fu, 0x1Fu } },                           /* BARRIER */
+		{ 0x35u, 0u, 4u,  { 0x1000u, 0u, 2u } },                               /* WRITE_TIMESTAMP */
+		{ 0x36u, 0u, 4u,  { 0x1000u, 0u, (1u << 25) } },                       /* BEGIN_QUERY */
+		{ 0x37u, 0u, 4u,  { 0x1000u, 0u, (1u << 25) } },                       /* END_QUERY */
+		{ 0x38u, 0u, 10u, { 0x3Fu, 0u, 0x3Fu, 0u, 0u, 0u, 0u, 0u, 0x80u } },   /* BARRIER2 */
+		{ 0x3Cu, 0u, 5u,  { 0x1000u, 0u, 1u, 0u } },                           /* WRITE_MEM */
+		{ 0x40u, 0u, 8u,  { 0x1000u, 0u, 0x2000u, 0u, 64u, 0u, 0u } },         /* COPY_BUFFER */
+		{ 0x41u, 0u, 11u, { 0x1000u, 0u, 0x2000u, 0u, 256u, 256u, 0u, 0u, (8u << 16) | 8u, 0x20u } }, /* COPY_IMAGE */
+		{ 0x42u, 0u, 12u, { 0x1000u, 0u, 0x2000u, 0u, 256u, 256u, 0u, (8u << 16) | 8u, 0u, (8u << 16) | 8u, 0x2020u } }, /* BLIT */
+		{ 0x43u, 0u, 5u,  { 0x1000u, 0u, 64u, 0u } },                          /* FILL_BUFFER */
+		{ 0x44u, 0u, 11u, { 0x1000u, 0u, 0x2000u, 0u, 256u, 256u, 0u, 0u, (8u << 16) | 8u, 0x20u | (2u << 10) } }, /* RESOLVE_IMAGE (4x) */
+		{ 0x45u, 0u, 10u, { 0x1000u, 0u, 0x2000u, 0u, 256u, 256u, 0u, (8u << 16) | 8u, 0x20u } }, /* COPY_BUFFER_TO_IMAGE */
+		{ 0x46u, 0u, 10u, { 0x1000u, 0u, 0x2000u, 0u, 256u, 256u, 0u, (8u << 16) | 8u, 0x20u } }, /* COPY_IMAGE_TO_BUFFER */
 	};
 
 	for (size_t i = 0; i < ARRAY_SIZE(fixed_ops); i++) {
 		uint32_t pkt[32];
 		memset(pkt, 0, sizeof(pkt));
-		/* Short by 1 (when > 1) */
+		memcpy(&pkt[1], fixed_ops[i].payload, sizeof(fixed_ops[i].payload));
+
+		/* Exact valid length MUST pass (returns 0). */
+		pkt[0] = GHCI_MAKE_HEADER(fixed_ops[i].op,
+					  fixed_ops[i].expected_len,
+					  fixed_ops[i].flags);
+		CHECK(ghci_validate_packets_ctx(&ctx, pkt,
+						fixed_ops[i].expected_len,
+						true) == 0,
+		      "valid minimal packet must pass");
+
+		/* Same payload short by 1 (when > 1) MUST return -EINVAL. */
 		if (fixed_ops[i].expected_len > 1u) {
 			uint32_t bad = fixed_ops[i].expected_len - 1u;
 			pkt[0] = GHCI_MAKE_HEADER(fixed_ops[i].op, bad, fixed_ops[i].flags);
 			CHECK(ghci_validate_packets_ctx(&ctx, pkt, bad, false) == -EINVAL,
 			      "short length must return -EINVAL");
 		}
-		/* Long by 1 */
+		/* Same payload long by 1 MUST return -EINVAL. */
 		{
 			uint32_t bad = fixed_ops[i].expected_len + 1u;
 			pkt[0] = GHCI_MAKE_HEADER(fixed_ops[i].op, bad, fixed_ops[i].flags);

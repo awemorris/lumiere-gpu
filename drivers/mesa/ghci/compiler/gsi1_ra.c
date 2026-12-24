@@ -123,6 +123,14 @@ gsi1_ra(struct gsi1_program *p, unsigned max_regs)
                r->last = b;
                progress = true;
             }
+            /* C-02 (§12.2 l.2792-2796): any value defined inside a loop that
+             * crosses the loop's end must stay live over the entire loop so
+             * all-lane writers (exec.save, vote, ballot) earlier in the body
+             * cannot overwrite registers held by lanes that broke out early. */
+            if (r->last > b && r->first > a) {
+               r->first = a;
+               progress = true;
+            }
             if ((r->defs > 1 || (r->first_def >= 0 && r->first < r->first_def)) &&
                 (r->first > a || r->last < b)) {
                r->first = MIN2(r->first, a);

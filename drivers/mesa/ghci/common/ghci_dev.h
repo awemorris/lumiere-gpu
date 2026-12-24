@@ -25,9 +25,7 @@
 extern "C" {
 #endif
 
-/* Word 0 of the capability block: "GCAP" (ghci.md 3.2.5). */
-#define GHCI_CAPS_BLOCK_MAGIC 0x50414347u
-/* Word 6 when the GPU runs GSI1 (ghci.md 3.2.5). */
+/* Word 6 when the GPU runs GSI1 (spec/ghci-v003.md 3.2.5). */
 #define GHCI_CAPS_ISA_GSI1 0x47534931u
 
 struct ghci_dev {

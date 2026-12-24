@@ -634,6 +634,10 @@ prepare_fragment(
 	/* Names the module being scanned. */
 	ir = lowering->ir;
 
+	/* C-13: Report EarlyFragmentTests (dw15[20]). */
+	if (ir->early_fragment_tests != 0U)
+		lowering->flags |= GHCI_GSI1_FLAG_FORCE_EARLY_TESTS;
+
 	/* Each input read and output written by an instruction that is lowered. */
 	for (index = 0U; index < ir->instruction_count; index++) {
 		instruction = &ir->instructions[index];
@@ -642,15 +646,29 @@ prepare_fragment(
 		if (lowering->dead[index] != 0U)
 			continue;
 
+		/* C-13: Report fragment buffer/image stores and atomics (dw15[19]). */
+		if (instruction->op == DRV_GPU_IR_STORE_STORAGE ||
+		    instruction->op == DRV_GPU_IR_IMAGE_WRITE ||
+		    (instruction->op == DRV_GPU_IR_ATOMIC &&
+		     location != DRV_GPU_IR_LOCATION_SHARED)) {
+			lowering->flags |= GHCI_GSI1_FLAG_SIDE_EFFECTS;
+			continue;
+		}
+
 		/* An output: a colour attachment's component, the second colour, the depth or the sample mask. */
 		if (instruction->op == DRV_GPU_IR_STORE_OUTPUT) {
 			if (location == DRV_GPU_IR_LOCATION_FRAG_DEPTH) {
-				lowering->flags |= GHCI_GSI1_FLAG_DEPTH_EXPORT;
+				/* Spec §8.1/§12.11: EarlyFragmentTests + depth export is INVALID_OP; drop depth. */
+				if (ir->early_fragment_tests == 0U)
+					lowering->flags |= GHCI_GSI1_FLAG_DEPTH_EXPORT;
 			} else if (location == DRV_GPU_IR_LOCATION_SECOND_COLOR) {
 				lowering->color_outputs |= GHCI_GSI1_OUTPUT_SECOND_COLOR;
 			} else if (location < GSI1_COLOR_ATTACHMENTS) {
 				lowering->color_outputs |= 1U << location;
-			} else if (location != DRV_GPU_IR_LOCATION_SAMPLE_MASK) {
+			} else if (location == DRV_GPU_IR_LOCATION_SAMPLE_MASK) {
+				/* C-08 (§8.1/§12.11): exporting SAMPLE_MASK can remove covered samples -> fs_discard. */
+				lowering->flags |= GHCI_GSI1_FLAG_DISCARD;
+			} else {
 				error = gsi1_refuse(lowering, ENOTSUP, "a fragment output GSI1 does not export");
 				return error;
 			}
@@ -1353,8 +1371,9 @@ finish_fragment(
 			return error;
 	}
 
-	/* The depth the program writes. */
-	if (lowering->output_written[GSI1_OUTPUT_DEPTH] != 0U) {
+	/* The depth the program writes (dropped if early_fragment_tests is forced). */
+	if (lowering->output_written[GSI1_OUTPUT_DEPTH] != 0U &&
+	    lowering->ir->early_fragment_tests == 0U) {
 		error = export_channel(lowering, GSI1_OUTPUT_DEPTH, GSI1_EXP_DEPTH);
 		if (error != 0)
 			return error;

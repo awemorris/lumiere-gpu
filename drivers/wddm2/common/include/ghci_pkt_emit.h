@@ -782,6 +782,66 @@ ghci_pkt_emit_disp_i2c_xfer(
 	return 0;
 }
 
+/* Emits a CMD_DISP_QUERY_STATE packet (W-15). */
+static inline int
+ghci_pkt_emit_disp_query_state(
+	GhciPktWriter *w,
+	uint16_t flags,
+	uint32_t display_id,
+	uint64_t dst_pa,
+	uint64_t comp_pa,
+	uint64_t comp_val)
+{
+	GhciCmdDispQueryState *p;
+
+	p = (GhciCmdDispQueryState *)ghci_pkt_alloc(w, sizeof(*p) / 4u);
+	if (p == NULL)
+		return -1;
+
+	p->header = GHCI_MAKE_HEADER(GHCI_CMD_DISP_QUERY_STATE, sizeof(*p) / 4u, flags);
+	p->display_id = display_id;
+	p->dst_pa_lo = (uint32_t)(dst_pa & 0xFFFFFFFFu);
+	p->dst_pa_hi = (uint32_t)(dst_pa >> 32);
+	p->dst_bytes = 128u;
+	p->comp_pa_lo = (uint32_t)(comp_pa & 0xFFFFFFFFu);
+	p->comp_pa_hi = (uint32_t)(comp_pa >> 32);
+	p->comp_val_lo = (uint32_t)(comp_val & 0xFFFFFFFFu);
+	p->comp_val_hi = (uint32_t)(comp_val >> 32);
+	return 0;
+}
+
+/* Emits a 1-dword CMD_END_RENDER_PASS (0x22) packet (W-31, GHCI 1.0 rule 6). */
+static inline int
+ghci_pkt_emit_end_render_pass(
+	GhciPktWriter *w)
+{
+	uint32_t *p = ghci_pkt_alloc(w, 1u);
+
+	if (p == NULL)
+		return -1;
+	p[0] = GHCI_MAKE_HEADER(GHCI_CMD_END_RENDER_PASS, 1u, 0u);
+	return 0;
+}
+
+/* Emits a 4-dword CMD_WRITE_TIMESTAMP (0x35) packet (W-31, GHCI 1.0 erratum). */
+static inline int
+ghci_pkt_emit_write_timestamp(
+	GhciPktWriter *w,
+	uint16_t flags,
+	uint64_t dst_addr,
+	uint32_t stage_mask)
+{
+	uint32_t *p = ghci_pkt_alloc(w, 4u);
+
+	if (p == NULL)
+		return -1;
+	p[0] = GHCI_MAKE_HEADER(GHCI_CMD_WRITE_TIMESTAMP, 4u, flags);
+	p[1] = (uint32_t)(dst_addr & 0xFFFFFFFFu);
+	p[2] = (uint32_t)(dst_addr >> 32);
+	p[3] = stage_mask;
+	return 0;
+}
+
 #ifdef __cplusplus
 }
 #endif

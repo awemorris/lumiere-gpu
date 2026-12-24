@@ -80,7 +80,8 @@ static void test_constant_shift_mask(void);
 static void test_storage_robust_size0_guard(void);
 
 /*
- * Exercises SPIR-V, DXBC SM5.0, DXIL SM6.0, and register-spill compilation.
+ * Exercises SPIR-V lowering, DXBC/DXIL header & overflow validation (rejecting
+ * unimplemented lowering with -ENOTSUP until U-10), and register spilling.
  */
 int
 main(void)
@@ -110,31 +111,72 @@ main(void)
 	TEST_CHECK(prog != NULL && prog->word_count > 0);
 	ghci_gsi1_program_free(prog);
 
-	/* Compiles DXBC SM5.0 vertex and pixel containers to GSI1. */
-	sz = build_dxbc_shex(dxbc_buf, 1u);
-	prog = NULL;
-	TEST_CHECK(ghci_d3d_compile_shader(dxbc_buf, sz, &opts, &bindings, &prog) == 0);
-	TEST_CHECK(prog != NULL && prog->word_count > 0);
-	ghci_gsi1_program_free(prog);
+	/*
+	 * W-21 + W-22 + C-20: DXBC container & DXIL bitcode header validation must
+	 * distinguish malformed/overflowing headers (-EINVAL) from valid containers
+	 * awaiting U-10 IR lowering (-ENOTSUP), and never emit fake machine code.
+	 */
+	{
+		GhciDxbcContainer cont;
+		GhciDxilBitcodeInfo bc_info;
+		struct drv_gpu_shader_ir tmp_ir;
+		uint8_t hostile[128];
 
-	sz = build_dxbc_shex(dxbc_buf, 0u);
-	prog = NULL;
-	TEST_CHECK(ghci_d3d_compile_shader(dxbc_buf, sz, &opts, &bindings, &prog) == 0);
-	TEST_CHECK(prog != NULL && prog->word_count > 0);
-	ghci_gsi1_program_free(prog);
+		sz = build_dxbc_shex(dxbc_buf, 1u);
+		TEST_CHECK(ghci_dxbc_parse_container(dxbc_buf, sz, &cont) == 0);
+		TEST_CHECK(cont.shex.data != NULL && cont.shex.size == 8u);
+		TEST_CHECK(ghci_dxbc_to_ir(&cont, &tmp_ir) == -ENOTSUP);
+		prog = NULL;
+		TEST_CHECK(ghci_d3d_compile_shader(dxbc_buf, sz, &opts, &bindings, &prog) == -ENOTSUP);
+		TEST_CHECK(prog == NULL);
 
-	/* Compiles DXIL SM6.0 vertex and pixel containers to GSI1. */
-	sz = build_dxbc_dxil(dxbc_buf, 1u);
-	prog = NULL;
-	TEST_CHECK(ghci_d3d_compile_shader(dxbc_buf, sz, &opts, &bindings, &prog) == 0);
-	TEST_CHECK(prog != NULL && prog->word_count > 0);
-	ghci_gsi1_program_free(prog);
+		sz = build_dxbc_dxil(dxbc_buf, 1u);
+		TEST_CHECK(ghci_dxbc_parse_container(dxbc_buf, sz, &cont) == 0);
+		TEST_CHECK(cont.dxil.data != NULL);
+		TEST_CHECK(ghci_dxil_inspect_bitcode(cont.dxil.data, cont.dxil.size, &bc_info) == 0);
+		TEST_CHECK(bc_info.shader_kind == 1u && bc_info.bitcode_bytes == 4u);
+		TEST_CHECK(ghci_dxil_to_ir(&cont, &tmp_ir) == -ENOTSUP);
+		prog = NULL;
+		TEST_CHECK(ghci_d3d_compile_shader(dxbc_buf, sz, &opts, &bindings, &prog) == -ENOTSUP);
+		TEST_CHECK(prog == NULL);
 
-	sz = build_dxbc_dxil(dxbc_buf, 0u);
-	prog = NULL;
-	TEST_CHECK(ghci_d3d_compile_shader(dxbc_buf, sz, &opts, &bindings, &prog) == 0);
-	TEST_CHECK(prog != NULL && prog->word_count > 0);
-	ghci_gsi1_program_free(prog);
+		/* W-22: chunk offset overflow (off = 0xFFFFFFFC -> off + 8 wraps). */
+		sz = build_dxbc_shex(hostile, 1u);
+		write_u32_le(hostile + 32, 0xFFFFFFFCu);
+		TEST_CHECK(ghci_dxbc_parse_container(hostile, sz, &cont) == -1);
+		TEST_CHECK(ghci_d3d_compile_shader(hostile, sz, &opts, &bindings, &prog) == -EINVAL);
+
+		/* W-22: chunk size overflow (csz = 0xFFFFFFF8 -> off + 8 + csz wraps). */
+		sz = build_dxbc_shex(hostile, 1u);
+		write_u32_le(hostile + 40, 0xFFFFFFF8u);
+		TEST_CHECK(ghci_dxbc_parse_container(hostile, sz, &cont) == -1);
+
+		/* W-22: DXIL bitcode offset overflow (raw_off = 0xFFFFFFFC -> 8 + raw_off wraps). */
+		sz = build_dxbc_dxil(hostile, 1u);
+		TEST_CHECK(ghci_dxbc_parse_container(hostile, sz, &cont) == 0);
+		write_u32_le(hostile + 60, 0xFFFFFFFCu);
+		TEST_CHECK(ghci_dxil_inspect_bitcode(cont.dxil.data, cont.dxil.size, &bc_info) == -1);
+		TEST_CHECK(ghci_dxil_to_ir(&cont, &tmp_ir) == -EINVAL);
+
+		/* W-22: DXIL bitcode size overflow (bc_size = 0xFFFFFFFF). */
+		sz = build_dxbc_dxil(hostile, 1u);
+		TEST_CHECK(ghci_dxbc_parse_container(hostile, sz, &cont) == 0);
+		write_u32_le(hostile + 64, 0xFFFFFFFFu);
+		TEST_CHECK(ghci_dxil_inspect_bitcode(cont.dxil.data, cont.dxil.size, &bc_info) == -1);
+		TEST_CHECK(ghci_dxil_to_ir(&cont, &tmp_ir) == -EINVAL);
+
+		/* W-22 + C-20: SHEX len_dwords * 4 overflow (len_dwords = 0x40000001) -> -EINVAL (NOT -ENOTSUP!). */
+		sz = build_dxbc_shex(hostile, 1u);
+		write_u32_le(hostile + 48, 0x40000001u);
+		TEST_CHECK(ghci_dxbc_parse_container(hostile, sz, &cont) == 0);
+		TEST_CHECK(ghci_dxbc_to_ir(&cont, &tmp_ir) == -EINVAL);
+		TEST_CHECK(ghci_d3d_compile_shader(hostile, sz, &opts, &bindings, &prog) == -EINVAL);
+
+		/* C-20: Unknown SHEX program_type -> -EINVAL. */
+		sz = build_dxbc_shex(hostile, 99u);
+		TEST_CHECK(ghci_dxbc_parse_container(hostile, sz, &cont) == 0);
+		TEST_CHECK(ghci_dxbc_to_ir(&cont, &tmp_ir) == -EINVAL);
+	}
 
 	/* Verifies register spilling and canonical 64/64/128 resource limits. */
 	test_ir_spill_and_limits();
@@ -710,16 +752,114 @@ test_padded_compute_barrier_and_hw_size(void)
 	TEST_CHECK(found_exec_and_before_bar == 0);
 	ghci_gsi1_program_free(prog);
 
-	/* BUG-08: unit_lanes > 1054 must factor hardware_size within <= 1023 per axis. */
-	opts.unit_lanes = 1088u; /* need = 1057 = 7 * 151 */
+	/* C-09: GHCI 1.0 padded workgroup factoring must fit hardware <= 256 per axis (§8.6). */
+	opts.ghci_minor = 0u;
+	opts.unit_lanes = 1088u; /* need = 1057 = 7 * 151 <= 256 */
 	prog = NULL;
 	TEST_CHECK(ghci_gsi1_compile_ir(&ir, &opts, &prog, &diag) == 0);
 	TEST_CHECK(prog != NULL);
-	TEST_CHECK(prog->hardware_size[0] <= 1023u);
-	TEST_CHECK(prog->hardware_size[1] <= 1023u);
+	TEST_CHECK(prog->hardware_size[0] <= 256u);
+	TEST_CHECK(prog->hardware_size[1] <= 256u);
 	TEST_CHECK(prog->hardware_size[2] <= 64u);
 	TEST_CHECK((uint64_t)prog->hardware_size[0] * prog->hardware_size[1] * prog->hardware_size[2] >= 1057u);
+
+	/* C-12: Program ends with `end` followed by 8 `nop` (64B padding per §12.3). */
+	TEST_CHECK(prog->instruction_count >= 9u);
+	{
+		uint32_t end_idx = prog->instruction_count - 9u;
+		uint32_t end_w0 = prog->words[2u * end_idx];
+		uint32_t pad;
+
+		TEST_CHECK((end_w0 & 0x7fu) == GSI1_OP_CUSTOM0);
+		TEST_CHECK(((end_w0 >> 12) & 0x7u) == GSI1_F3_END);
+		for (pad = 0u; pad < 8u; pad++) {
+			uint32_t nw0 = prog->words[2u * (end_idx + 1u + pad)];
+			uint32_t nw1 = prog->words[2u * (end_idx + 1u + pad) + 1u];
+			TEST_CHECK((nw0 & 0x7fu) == GSI1_OP_CUSTOM3);
+			TEST_CHECK(((nw0 >> 12) & 0x7u) == GSI1_F3_NOP);
+			TEST_CHECK(nw1 == 0u);
+		}
+	}
 	ghci_gsi1_program_free(prog);
+
+	/* C-09: GHCI 1.1+ must NOT pad compute workgroups even when unit_lanes > local_size. */
+	opts.ghci_minor = 1u;
+	opts.unit_lanes = 1088u;
+	prog = NULL;
+	TEST_CHECK(ghci_gsi1_compile_ir(&ir, &opts, &prog, &diag) == 0);
+	TEST_CHECK(prog != NULL);
+	TEST_CHECK(prog->hardware_size[0] == 16u);
+	TEST_CHECK(prog->hardware_size[1] == 1u);
+	TEST_CHECK(prog->hardware_size[2] == 1u);
+	ghci_gsi1_program_free(prog);
+
+	/* C-15: Program exceeding 2^pc_bits instructions is refused cleanly. */
+	opts.pc_bits = 3u; /* 2^3 = 8 instructions, cannot fit end + 8 nop */
+	prog = NULL;
+	TEST_CHECK(ghci_gsi1_compile_ir(&ir, &opts, &prog, &diag) != 0);
+	TEST_CHECK(prog == NULL);
+
+	/* C-08 + C-13: SAMPLE_MASK export sets DISCARD; EarlyFragmentTests suppresses DEPTH_EXPORT;
+	 * SSBO store in fragment shader sets SIDE_EFFECTS. */
+	{
+		struct drv_gpu_shader_ir fir;
+		struct drv_gpu_shader_ir_uniform fssbo;
+		struct drv_gpu_shader_ir_io fout[2];
+		struct drv_gpu_shader_ir_inst finsts[6];
+		struct ghci_gsi1_options fopts;
+
+		memset(&fir, 0, sizeof(fir));
+		memset(&fssbo, 0, sizeof(fssbo));
+		memset(fout, 0, sizeof(fout));
+		memset(finsts, 0, sizeof(finsts));
+		memset(&fopts, 0, sizeof(fopts));
+
+		fssbo.set = 0u;
+		fssbo.binding = 0u;
+		fssbo.kind = DRV_GPU_IR_UNIFORM_STORAGE;
+		fout[0].location = DRV_GPU_IR_LOCATION_FRAG_DEPTH;
+		fout[0].components = 1u;
+		fout[1].location = DRV_GPU_IR_LOCATION_SAMPLE_MASK;
+		fout[1].components = 1u;
+
+		fir.stage = DRV_GPU_STAGE_FRAGMENT;
+		fir.early_fragment_tests = 1u;
+		fir.uniforms = &fssbo;
+		fir.uniform_count = 1u;
+		fir.outputs = fout;
+		fir.output_count = 2u;
+		fir.instructions = finsts;
+		fir.instruction_count = 5u;
+		fir.value_count = 2u;
+
+		finsts[0].op = DRV_GPU_IR_ICONST;
+		finsts[0].dst = 0u;
+		finsts[0].immediate = 0u;
+		finsts[1].op = DRV_GPU_IR_ICONST;
+		finsts[1].dst = 1u;
+		finsts[1].immediate = 1u;
+		finsts[2].op = DRV_GPU_IR_STORE_STORAGE;
+		finsts[2].location = 0u;
+		finsts[2].src[0] = 0u;
+		finsts[2].src[1] = 1u;
+		finsts[3].op = DRV_GPU_IR_STORE_OUTPUT;
+		finsts[3].location = DRV_GPU_IR_LOCATION_FRAG_DEPTH;
+		finsts[3].src[0] = 0u;
+		finsts[4].op = DRV_GPU_IR_STORE_OUTPUT;
+		finsts[4].location = DRV_GPU_IR_LOCATION_SAMPLE_MASK;
+		finsts[4].src[0] = 1u;
+
+		fopts.registers = 32u;
+		fopts.ghci_minor = 1u;
+		prog = NULL;
+		TEST_CHECK(ghci_gsi1_compile_ir(&fir, &fopts, &prog, &diag) == 0);
+		TEST_CHECK(prog != NULL);
+		TEST_CHECK((prog->flags & GHCI_GSI1_FLAG_DISCARD) != 0u);
+		TEST_CHECK((prog->flags & GHCI_GSI1_FLAG_SIDE_EFFECTS) != 0u);
+		TEST_CHECK((prog->flags & GHCI_GSI1_FLAG_FORCE_EARLY_TESTS) != 0u);
+		TEST_CHECK((prog->flags & GHCI_GSI1_FLAG_DEPTH_EXPORT) == 0u);
+		ghci_gsi1_program_free(prog);
+	}
 }
 
 /* Verifies OPT-04 (KILL kept, IMUL/IEQ/SIN optimized) and OPT-06 (large pow2 IMUL -> slli). */

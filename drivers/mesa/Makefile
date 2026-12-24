@@ -94,6 +94,8 @@ $(PREPARED): $(TARBALL) $(PATCHES)
 	ln -sfn $(CURDIR)/ghci $(SRC)/src/ghci
 	ln -sfn $(TOP)/drivers/linux-dri/include/uapi/drm/ghci_drm.h \
 		$(SRC)/include/drm-uapi/ghci_drm.h
+	ln -sfn $(TOP)/drivers/linux-dri/ghci_validate.h \
+		$(SRC)/include/drm-uapi/ghci_validate.h
 	ln -sfn $(TOP)/include $(SRC)/include/ghci
 	touch $@
 

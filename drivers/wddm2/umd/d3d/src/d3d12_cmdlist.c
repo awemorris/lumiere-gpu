@@ -131,7 +131,7 @@ ghci_d3d12_cmdlist_dispatch(
 
 /*
  * Encodes a base-offset compute dispatch as GHCI 1.1 CMD_DISPATCH_BASE (0x2F),
- * falling back to CMD_DISPATCH (0x2E) on GHCI 1.0 when base == (0,0,0).
+ * falling back to CMD_DISPATCH (0x30) on GHCI 1.0 when base == (0,0,0) (W-34).
  */
 int
 ghci_d3d12_cmdlist_dispatch_base(
@@ -148,6 +148,12 @@ ghci_d3d12_cmdlist_dispatch_base(
 	if (cl == NULL || cl->closed || cl->device == NULL || cl->device->adapter == NULL)
 		return -1;
 
+	/* W-34 (§7.3): validate base + count <= 65535 per axis without overflow. */
+	if (bx > 65535u || cx > 65535u - bx ||
+	    by > 65535u || cy > 65535u - by ||
+	    bz > 65535u || cz > 65535u - bz)
+		return -1;
+
 	is_v11 = cl->device->adapter->info.has_v11;
 	if (!is_v11) {
 		if (bx != 0u || by != 0u || bz != 0u)
@@ -160,7 +166,7 @@ ghci_d3d12_cmdlist_dispatch_base(
 
 /*
  * Encodes a Synchronization2 barrier as native CMD_BARRIER2 (0x38) when
- * CAP_SYNC2 is available, or lowers to CMD_BARRIER (0x31) per §7.3.
+ * CAP_SYNC2 is available, or lowers to CMD_BARRIER (0x31) per §7.3 (W-34).
  */
 int
 ghci_d3d12_cmdlist_barrier2(
@@ -178,17 +184,20 @@ ghci_d3d12_cmdlist_barrier2(
 
 	info = &cl->device->adapter->info;
 	if (info->has_v11 && (info->ext_cap_feature2 & GHCI_CAP2_SYNC2) != 0) {
+		/* W-34: Do not force AUTO_CACHE_OPS; honor caller's cache_flags directly. */
 		return ghci_pkt_emit_barrier2(&cl->writer,
 					      src_stage,
 					      dst_stage,
 					      src_access,
 					      dst_access,
-					      cache_flags | GHCI_BARRIER2_FLAG_AUTO_CACHE_OPS);
+					      cache_flags);
 	}
 
-	/* Lower 64-bit Sync2 masks onto GHCI 1.0 CMD_BARRIER (0x31). */
+	/* Lower 64-bit Sync2 masks onto CMD_BARRIER (0x31) per spec §7.3 l.1518/1525 (W-34). */
 	{
-		uint32_t s31 = 0, d31 = 0, f31 = (cache_flags & 0x7Fu);
+		uint32_t s31 = 0, d31 = 0;
+		uint32_t f31 = info->has_v11 ? (cache_flags & 0x1FFu) : (cache_flags & 0x7Fu);
+		uint32_t pre_rast = GHCI_STAGE_VS;
 		uint64_t any_gpu_w = GHCI_ACCESS2_SHADER_STORAGE_WRITE |
 				     GHCI_ACCESS2_COLOR_ATTACHMENT_WRITE |
 				     GHCI_ACCESS2_DEPTH_STENCIL_WRITE |
@@ -196,10 +205,24 @@ ghci_d3d12_cmdlist_barrier2(
 				     GHCI_ACCESS2_MEMORY_WRITE;
 		uint64_t any_w = any_gpu_w | GHCI_ACCESS2_HOST_WRITE;
 
+		if (info->has_v11)
+			pre_rast |= GHCI_STAGE_TCS | GHCI_STAGE_TES |
+				    GHCI_STAGE_GS | GHCI_STAGE_MS;
+
 		if (src_stage & (GHCI_STAGE2_VF | GHCI_STAGE2_INDEX_INPUT | GHCI_STAGE2_VERTEX_ATTR_INPUT | GHCI_STAGE2_ALL_GRAPHICS | GHCI_STAGE2_ALL_COMMANDS))
 			s31 |= GHCI_STAGE_VF;
 		if (src_stage & (GHCI_STAGE2_VS | GHCI_STAGE2_PRE_RASTER_SHADERS | GHCI_STAGE2_ALL_GRAPHICS | GHCI_STAGE2_ALL_COMMANDS))
-			s31 |= GHCI_STAGE_VS;
+			s31 |= pre_rast;
+		if (info->has_v11) {
+			if (src_stage & GHCI_STAGE2_TCS)
+				s31 |= GHCI_STAGE_TCS;
+			if (src_stage & GHCI_STAGE2_TES)
+				s31 |= GHCI_STAGE_TES;
+			if (src_stage & GHCI_STAGE2_GS)
+				s31 |= GHCI_STAGE_GS;
+			if (src_stage & GHCI_STAGE2_MS)
+				s31 |= GHCI_STAGE_MS;
+		}
 		if (src_stage & (GHCI_STAGE2_FS | GHCI_STAGE2_EARLY_Z | GHCI_STAGE2_LATE_Z | GHCI_STAGE2_CLEAR | GHCI_STAGE2_ALL_GRAPHICS | GHCI_STAGE2_ALL_COMMANDS))
 			s31 |= GHCI_STAGE_FS;
 		if (src_stage & (GHCI_STAGE2_ROP | GHCI_STAGE2_EARLY_Z | GHCI_STAGE2_LATE_Z | GHCI_STAGE2_CLEAR | GHCI_STAGE2_ALL_GRAPHICS | GHCI_STAGE2_ALL_COMMANDS))
@@ -212,7 +235,17 @@ ghci_d3d12_cmdlist_barrier2(
 		if (dst_stage & (GHCI_STAGE2_VF | GHCI_STAGE2_INDEX_INPUT | GHCI_STAGE2_VERTEX_ATTR_INPUT | GHCI_STAGE2_DRAW_INDIRECT | GHCI_STAGE2_ALL_GRAPHICS | GHCI_STAGE2_ALL_COMMANDS))
 			d31 |= GHCI_STAGE_VF;
 		if (dst_stage & (GHCI_STAGE2_VS | GHCI_STAGE2_PRE_RASTER_SHADERS | GHCI_STAGE2_ALL_GRAPHICS | GHCI_STAGE2_ALL_COMMANDS))
-			d31 |= GHCI_STAGE_VS;
+			d31 |= pre_rast;
+		if (info->has_v11) {
+			if (dst_stage & GHCI_STAGE2_TCS)
+				d31 |= GHCI_STAGE_TCS;
+			if (dst_stage & GHCI_STAGE2_TES)
+				d31 |= GHCI_STAGE_TES;
+			if (dst_stage & GHCI_STAGE2_GS)
+				d31 |= GHCI_STAGE_GS;
+			if (dst_stage & GHCI_STAGE2_MS)
+				d31 |= GHCI_STAGE_MS;
+		}
 		if (dst_stage & (GHCI_STAGE2_FS | GHCI_STAGE2_EARLY_Z | GHCI_STAGE2_LATE_Z | GHCI_STAGE2_CLEAR | GHCI_STAGE2_ALL_GRAPHICS | GHCI_STAGE2_ALL_COMMANDS))
 			d31 |= GHCI_STAGE_FS;
 		if (dst_stage & (GHCI_STAGE2_ROP | GHCI_STAGE2_EARLY_Z | GHCI_STAGE2_LATE_Z | GHCI_STAGE2_CLEAR | GHCI_STAGE2_ALL_GRAPHICS | GHCI_STAGE2_ALL_COMMANDS))
@@ -247,7 +280,8 @@ ghci_d3d12_cmdlist_barrier2(
 }
 
 /*
- * Encodes CMD_SET_DYNAMIC_STATE (0x26), gating GHCI 1.1 EDS1/EDS2/YCbCr IDs.
+ * Encodes CMD_SET_DYNAMIC_STATE (0x26), validating state IDs and gating
+ * GHCI 1.1 EDS1/EDS2 and CAP_SAMPLER_YCBCR (W-34).
  */
 int
 ghci_d3d12_cmdlist_set_dynamic_state(
@@ -264,11 +298,37 @@ ghci_d3d12_cmdlist_set_dynamic_state(
 		return -1;
 
 	info = &cl->device->adapter->info;
-	if (state_id == GHCI_DYNAMIC_STATE_DEPTH_BOUNDS ||
-	    (state_id >= GHCI_DYNAMIC_STATE_RASTER_EXT &&
-	     state_id <= GHCI_DYNAMIC_STATE_YCBCR_TABLE)) {
+	switch (state_id) {
+	case GHCI_DYNAMIC_STATE_DEPTH_BIAS:
+	case GHCI_DYNAMIC_STATE_BLEND_CONSTANTS:
+	case GHCI_DYNAMIC_STATE_STENCIL_PARAMS:
+	case GHCI_DYNAMIC_STATE_LINE_WIDTH:
+	case GHCI_DYNAMIC_STATE_BLEND_ATTACHMENT_0:
+	case GHCI_DYNAMIC_STATE_BLEND_ATTACHMENT_1:
+	case GHCI_DYNAMIC_STATE_BLEND_ATTACHMENT_2:
+	case GHCI_DYNAMIC_STATE_BLEND_ATTACHMENT_3:
+	case GHCI_DYNAMIC_STATE_BLEND_ATTACHMENT_4:
+	case GHCI_DYNAMIC_STATE_BLEND_ATTACHMENT_5:
+	case GHCI_DYNAMIC_STATE_BLEND_ATTACHMENT_6:
+	case GHCI_DYNAMIC_STATE_BLEND_ATTACHMENT_7:
+	case GHCI_DYNAMIC_STATE_BORDER_COLOR_TABLE:
+		break;
+	case GHCI_DYNAMIC_STATE_DEPTH_BOUNDS:
+	case GHCI_DYNAMIC_STATE_RASTER_EXT:
+	case GHCI_DYNAMIC_STATE_PRIMITIVE_EXT:
+	case GHCI_DYNAMIC_STATE_DEPTH_EXT:
+	case GHCI_DYNAMIC_STATE_STENCIL_EXT:
+	case GHCI_DYNAMIC_STATE_VERTEX_STRIDE:
+	case GHCI_DYNAMIC_STATE_VIEWPORT_SCISSOR_CNT:
 		if (!info->has_v11)
 			return -1;
+		break;
+	case GHCI_DYNAMIC_STATE_YCBCR_TABLE:
+		if (!info->has_v11 || (info->ext_cap_feature2 & GHCI_CAP2_SAMPLER_YCBCR) == 0)
+			return -1;
+		break;
+	default:
+		return -1;
 	}
 
 	return ghci_pkt_emit_set_dynamic_state(&cl->writer, state_id, dw2, dw3, dw4, dw5);

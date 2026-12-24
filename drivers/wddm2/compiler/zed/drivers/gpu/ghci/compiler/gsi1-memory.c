@@ -328,7 +328,7 @@ gsi1_buffer_address(
 	uint32_t *address,
 	uint32_t *valid)
 {
-	uint32_t base;
+	uint32_t base = 0U;
 	uint32_t bytes;
 	uint32_t dynamic;
 	uint32_t reg;
@@ -795,7 +795,15 @@ lower_uniform_word(
 		if (error != 0)
 			return error;
 
-		if (lowering->options.robust_buffer_access != 0U || lowering->padded_active != GSI1_NO_OPERAND) {
+		/*
+		 * C-07 (§16.1 rule 3): on GHCI 1.0 (ghci_minor == 0), fragment helper
+		 * or killed lanes execute loads with garbage indices; clamp indirect
+		 * UBO loads whenever ghci_minor == 0 in fragment shaders.
+		 */
+		if (lowering->options.robust_buffer_access != 0U ||
+		    lowering->padded_active != GSI1_NO_OPERAND ||
+		    (lowering->options.ghci_minor == 0U &&
+		     lowering->ir->stage == DRV_GPU_STAGE_FRAGMENT)) {
 			uint32_t valid = GSI1_NO_OPERAND;
 			uint32_t save = GSI1_NO_OPERAND;
 

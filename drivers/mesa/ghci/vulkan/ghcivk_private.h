@@ -51,6 +51,9 @@
 #define GHCIVK_MAX_HW_SAMP 16u
 #define GHCIVK_MAX_PUSH_BYTES 128u
 #define GHCIVK_MAX_DYN_OFFSETS 16u
+/* Constant bank offset for GHCI 1.0 vkCmdDispatchBase {bx,by,bz} (c[56..58], M-14). */
+#define GHCIVK_DISPATCH_BASE_BYTES \
+   (GHCIVK_MAX_PUSH_BYTES + GHCIVK_MAX_SETS * 8u + GHCIVK_MAX_DYN_OFFSETS * 4u)
 
 struct ghcivk_instance {
    struct vk_instance vk;
@@ -110,6 +113,11 @@ struct ghcivk_queue {
    struct vk_queue vk;
 };
 
+struct ghcivk_bo_handle_ref {
+   uint32_t handle;
+   uint32_t refcount;
+};
+
 struct ghcivk_device {
    struct vk_device vk;
    struct ghcivk_queue queue;
@@ -120,9 +128,24 @@ struct ghcivk_device {
    simple_mtx_t va_lock;
    struct util_vma_heap va_heap;
 
+   /* Per-device GEM handle refcount table for dma-buf / PRIME imports (M-18). */
+   simple_mtx_t bo_handle_lock;
+   struct util_dynarray bo_handles; /* struct ghcivk_bo_handle_ref */
+
+   /* Monotonic generation incremented when pipeline code BOs are created (M-09). */
+   uint64_t pipeline_gen;
+
    /* Zeroed 4 KiB buffer used for null descriptors (VK_EXT_robustness2). */
    struct ghcivk_priv_bo null_bo;
 };
+
+struct ghcivk_event {
+   struct vk_object_base base;
+   struct ghcivk_priv_bo bo;
+};
+
+VK_DEFINE_NONDISP_HANDLE_CASTS(ghcivk_event, base, VkEvent,
+                               VK_OBJECT_TYPE_EVENT)
 
 VK_DEFINE_HANDLE_CASTS(ghcivk_device, vk.base, VkDevice, VK_OBJECT_TYPE_DEVICE)
 
@@ -138,6 +161,8 @@ VkResult ghcivk_priv_bo_create(struct ghcivk_device *device, uint64_t size,
                                bool map, struct ghcivk_priv_bo *out);
 void ghcivk_priv_bo_destroy(struct ghcivk_device *device,
                             struct ghcivk_priv_bo *bo);
+void ghcivk_bo_handle_ref(struct ghcivk_device *device, uint32_t handle);
+bool ghcivk_bo_handle_unref(struct ghcivk_device *device, uint32_t handle);
 
 struct ghcivk_device_memory {
    struct vk_device_memory vk;
@@ -225,6 +250,7 @@ struct ghcivk_descriptor_binding {
    VkShaderStageFlags stage_flags;
    uint32_t offset_bytes;
    uint32_t inline_offset_bytes;
+   uint32_t slot_bo_base;        /* Index into set->slot_bos[] (M-16) */
    int32_t dynamic_offset_index;
    struct ghcivk_sampler **immutable_samplers;
 };
@@ -235,6 +261,7 @@ struct ghcivk_descriptor_set_layout {
    uint32_t buffer_table_size;
    uint32_t inline_data_size;
    uint32_t dynamic_offset_count;
+   uint32_t total_slot_bos;      /* Total descriptor slots across bindings (M-16) */
    struct ghcivk_descriptor_binding *bindings;
 };
 
@@ -248,21 +275,27 @@ struct ghcivk_desc_image_entry {
    const struct ghcivk_buffer_view *buf_view;
 };
 
+struct ghcivk_bo_ref_slot {
+   uint32_t handle;
+   uint32_t flags;
+};
+
 struct ghcivk_descriptor_set {
    struct vk_object_base base;
    struct ghcivk_descriptor_pool *pool;
    struct list_head pool_link;
    struct ghcivk_descriptor_set_layout *layout;
 
+   uint64_t pool_offset;         /* Offset in pool->bo for VMA free (M-17) */
    uint64_t table_va;
    void *table_cpu;
    uint32_t table_size;
 
+   uint32_t slot_bo_count;
+   struct ghcivk_bo_ref_slot *slot_bos;
+
    uint32_t bo_ref_count;
-   struct {
-      uint32_t handle;
-      uint32_t flags;
-   } *bo_refs;
+   struct ghcivk_bo_ref_slot *bo_refs;
 
    uint32_t image_entry_count;
    struct ghcivk_desc_image_entry *image_entries;
@@ -274,7 +307,7 @@ VK_DEFINE_NONDISP_HANDLE_CASTS(ghcivk_descriptor_set, base, VkDescriptorSet,
 struct ghcivk_descriptor_pool {
    struct vk_object_base base;
    struct ghcivk_priv_bo bo;
-   uint64_t next_offset;
+   struct util_vma_heap heap;    /* Reclaims freed descriptor sets (M-17) */
    uint64_t size;
    struct list_head sets;
 };
@@ -345,6 +378,8 @@ struct ghcivk_cmd_chunk {
    uint64_t gpu_va;
    uint32_t dwords;
    uint32_t cap_dwords;
+   bool ends_in_render_pass;
+   bool ends_in_query;
 };
 
 struct ghcivk_cmd_upload_bo {
@@ -383,6 +418,17 @@ struct ghcivk_cmd_buffer {
    struct list_head upload_bos; /* struct ghcivk_cmd_upload_bo */
    uint8_t last_bind_point; /* 0 = none, 1 = gfx, 2 = compute */
    bool seal_chunk;
+   bool needs_icache_inval; /* M-09: emit INVAL_ICACHE before first draw/dispatch */
+   bool needs_l1d_inval;    /* M-09: emit INVAL_L1_DATA (+L2 on UMA) before work */
+   bool has_active_query;   /* M-06: preserve begin flags for CMD_END_QUERY */
+   uint32_t active_query_flags;
+   uint32_t active_query_type;
+   bool disp_base_loaded;   /* M-14: GHCI 1.0 dispatch base constant bank initialized */
+   bool disp_base_nonzero;  /* M-14: GHCI 1.0 dispatch base constant bank state */
+   bool rp_skipped;         /* M-22: zero render area skipped cleanly */
+   bool reemit_gfx_pso;     /* M-35: re-bind graphics PSO after chunk split */
+   bool reemit_cs_pso;      /* M-35: re-bind compute PSO after chunk split */
+   bool reemit_vb_ib;       /* M-35: re-bind VB/IB after chunk split */
 
    struct ghcivk_cmd_bind_state gfx;
    struct ghcivk_cmd_bind_state compute;
@@ -415,9 +461,17 @@ struct ghcivk_cmd_buffer {
       VkFormat ds_fmt;
       bool ds_tiled;
       uint8_t ds_samples;
+      uint32_t color_flags[8];
+      uint32_t ds_flags;
+      bool has_ds_resolve;
+      void *current_rp_cpu;
+      GhciRenderPassDesc saved_desc;
+      GhciRenderPassDescExt saved_ext;
       struct {
          uint64_t src_va;
          uint64_t dst_va;
+         uint64_t src_layer_stride;
+         uint64_t dst_layer_stride;
          uint32_t src_pitch;
          uint32_t dst_pitch;
          uint8_t fmt;
@@ -436,6 +490,8 @@ struct ghcivk_cmd_buffer {
       uint64_t va;
       uint32_t size;
       uint8_t index_type;
+      struct ghcivk_device_memory *mem;
+      uint64_t mem_offset;
       const uint8_t *cpu_ptr;
    } index_buf;
 };

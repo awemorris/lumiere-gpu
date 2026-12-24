@@ -14,8 +14,10 @@
 
 #include "ghcivk_private.h"
 
+#include <errno.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "drm-uapi/ghci_drm.h"
 #include "util/u_math.h"
@@ -74,6 +76,7 @@ ghcivk_queue_submit(struct vk_queue *queue, struct vk_queue_submit *submit)
       return VK_ERROR_DEVICE_LOST;
 
    struct util_dynarray chunks = UTIL_DYNARRAY_INIT;
+   struct util_dynarray chunk_no_split = UTIL_DYNARRAY_INIT;
    struct util_dynarray bos = UTIL_DYNARRAY_INIT;
    struct util_dynarray in_syncs = UTIL_DYNARRAY_INIT;
    struct util_dynarray out_syncs = UTIL_DYNARRAY_INIT;
@@ -84,6 +87,7 @@ ghcivk_queue_submit(struct vk_queue *queue, struct vk_queue_submit *submit)
 
       if (cmd->vk.record_result != VK_SUCCESS) {
          util_dynarray_fini(&chunks);
+         util_dynarray_fini(&chunk_no_split);
          util_dynarray_fini(&bos);
          util_dynarray_fini(&in_syncs);
          util_dynarray_fini(&out_syncs);
@@ -100,6 +104,8 @@ ghcivk_queue_submit(struct vk_queue *queue, struct vk_queue_submit *submit)
             .flags = 0,
          };
          util_dynarray_append(&chunks, sc);
+         uint8_t ns = (c->ends_in_render_pass || c->ends_in_query) ? 1u : 0u;
+         util_dynarray_append(&chunk_no_split, ns);
       }
 
       util_dynarray_foreach(&cmd->bos, struct drm_ghci_submit_bo, b)
@@ -147,13 +153,75 @@ ghcivk_queue_submit(struct vk_queue *queue, struct vk_queue_submit *submit)
    uint32_t out_count =
       util_dynarray_num_elements(&out_syncs, struct drm_ghci_sync);
 
-   int ret = ghci_submit(&pdev->dev, device->vm_id, 0,
-                         util_dynarray_begin(&chunks), chunk_count,
-                         util_dynarray_begin(&bos), bo_count,
-                         util_dynarray_begin(&in_syncs), in_count,
-                         util_dynarray_begin(&out_syncs), out_count);
+   /* M-19 / M-35: Split submissions cleanly across dev_info.max_chunks (default 64)
+    * and max_chunk_dwords on inline-submit paths, avoiding mid-render-pass or
+    * mid-query cuts (spec §7.3 CMD_BIND_SESSION), passing wait syncs on the
+    * first batch and signal syncs on the last batch, and retrying -EAGAIN when
+    * the kernel's per-VM inline backlog temporarily saturates (L-44). */
+   uint32_t max_chunks = pdev->dev.info.max_chunks
+                            ? pdev->dev.info.max_chunks
+                            : 64u;
+   uint32_t max_inline_dw = (!device->use_secondary_ring &&
+                             pdev->dev.info.max_chunk_dwords)
+                               ? pdev->dev.info.max_chunk_dwords
+                               : UINT32_MAX;
+   const struct drm_ghci_submit_chunk *all_chunks = util_dynarray_begin(&chunks);
+   const uint8_t *no_split = util_dynarray_begin(&chunk_no_split);
+   int ret = 0;
+
+   if (chunk_count == 0) {
+      for (uint32_t tries = 0; tries < 5000u; tries++) {
+         ret = ghci_submit(&pdev->dev, device->vm_id, 0,
+                           NULL, 0,
+                           util_dynarray_begin(&bos), bo_count,
+                           util_dynarray_begin(&in_syncs), in_count,
+                           util_dynarray_begin(&out_syncs), out_count);
+         if (ret != -EAGAIN)
+            break;
+         usleep(1000u);
+      }
+   } else {
+      uint32_t pos = 0;
+      while (pos < chunk_count && ret == 0) {
+         uint32_t batch = 0;
+         uint64_t batch_dw = 0;
+         while (pos + batch < chunk_count && batch < max_chunks) {
+            uint32_t dw = all_chunks[pos + batch].dwords;
+            if (batch > 0 && batch_dw + dw > max_inline_dw)
+               break;
+            batch_dw += dw;
+            batch++;
+         }
+         /* Backtrack out of an open render pass / query if possible so
+          * CMD_BIND_SESSION at the start of the next batch never faults. */
+         if (pos + batch < chunk_count && no_split[pos + batch - 1]) {
+            for (uint32_t k = batch - 1u; k > 0u; k--) {
+               if (!no_split[pos + k - 1u]) {
+                  batch = k;
+                  break;
+               }
+            }
+         }
+         bool is_first = (pos == 0);
+         bool is_last = (pos + batch >= chunk_count);
+         for (uint32_t tries = 0; tries < 5000u; tries++) {
+            ret = ghci_submit(&pdev->dev, device->vm_id, 0,
+                              &all_chunks[pos], batch,
+                              util_dynarray_begin(&bos), bo_count,
+                              is_first ? util_dynarray_begin(&in_syncs) : NULL,
+                              is_first ? in_count : 0,
+                              is_last ? util_dynarray_begin(&out_syncs) : NULL,
+                              is_last ? out_count : 0);
+            if (ret != -EAGAIN)
+               break;
+            usleep(1000u);
+         }
+         pos += batch;
+      }
+   }
 
    util_dynarray_fini(&chunks);
+   util_dynarray_fini(&chunk_no_split);
    util_dynarray_fini(&bos);
    util_dynarray_fini(&in_syncs);
    util_dynarray_fini(&out_syncs);
@@ -161,6 +229,66 @@ ghcivk_queue_submit(struct vk_queue *queue, struct vk_queue_submit *submit)
    if (ret < 0)
       return vk_queue_set_lost(queue, "ghci_submit failed: %s", strerror(-ret));
 
+   return VK_SUCCESS;
+}
+
+/* M-20: Core Vulkan VkEvent implementation (host/GPU-visible 8-byte word). */
+VKAPI_ATTR VkResult VKAPI_CALL
+ghcivk_CreateEvent(VkDevice _device, const VkEventCreateInfo *pCreateInfo,
+                   const VkAllocationCallbacks *pAllocator, VkEvent *pEvent)
+{
+   VK_FROM_HANDLE(ghcivk_device, device, _device);
+   struct ghcivk_event *ev =
+      vk_object_zalloc(&device->vk, pAllocator, sizeof(*ev),
+                       VK_OBJECT_TYPE_EVENT);
+   if (!ev)
+      return vk_error(device, VK_ERROR_OUT_OF_HOST_MEMORY);
+
+   VkResult res = ghcivk_priv_bo_create(
+      device, 4096u, 0,
+      DRM_GHCI_VM_BIND_READ | DRM_GHCI_VM_BIND_WRITE, true, &ev->bo);
+   if (res != VK_SUCCESS) {
+      vk_object_free(&device->vk, pAllocator, ev);
+      return res;
+   }
+   *(volatile uint64_t *)ev->bo.bo.map = 0ull;
+   *pEvent = ghcivk_event_to_handle(ev);
+   return VK_SUCCESS;
+}
+
+VKAPI_ATTR void VKAPI_CALL
+ghcivk_DestroyEvent(VkDevice _device, VkEvent _event,
+                    const VkAllocationCallbacks *pAllocator)
+{
+   VK_FROM_HANDLE(ghcivk_device, device, _device);
+   VK_FROM_HANDLE(ghcivk_event, ev, _event);
+   if (!ev)
+      return;
+   ghcivk_priv_bo_destroy(device, &ev->bo);
+   vk_object_free(&device->vk, pAllocator, ev);
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL
+ghcivk_GetEventStatus(VkDevice _device, VkEvent _event)
+{
+   VK_FROM_HANDLE(ghcivk_event, ev, _event);
+   uint64_t v = *(const volatile uint64_t *)ev->bo.bo.map;
+   return v ? VK_EVENT_SET : VK_EVENT_RESET;
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL
+ghcivk_SetEvent(VkDevice _device, VkEvent _event)
+{
+   VK_FROM_HANDLE(ghcivk_event, ev, _event);
+   *(volatile uint64_t *)ev->bo.bo.map = 1ull;
+   return VK_SUCCESS;
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL
+ghcivk_ResetEvent(VkDevice _device, VkEvent _event)
+{
+   VK_FROM_HANDLE(ghcivk_event, ev, _event);
+   *(volatile uint64_t *)ev->bo.bo.map = 0ull;
    return VK_SUCCESS;
 }
 
@@ -203,6 +331,8 @@ ghcivk_CreateDevice(VkPhysicalDevice physicalDevice,
       ((ghci_dev_caps(&pdev->dev, GHCI_CAPS_WORD_DEVICE_CAPS) &
         GHCI_DEV_CAP_SECONDARY_RING) != 0);
    simple_mtx_init(&device->va_lock, mtx_plain);
+   simple_mtx_init(&device->bo_handle_lock, mtx_plain);
+   util_dynarray_init(&device->bo_handles, NULL);
    if (device->is_mmu) {
       uint64_t va_start = pdev->dev.info.va_start;
       /* GSI1 currently emits 32-bit global buffer addresses (lw/sw); clamp
@@ -253,6 +383,8 @@ fail_vm:
 fail_va:
    if (device->is_mmu)
       util_vma_heap_finish(&device->va_heap);
+   util_dynarray_fini(&device->bo_handles);
+   simple_mtx_destroy(&device->bo_handle_lock);
    simple_mtx_destroy(&device->va_lock);
    vk_device_finish(&device->vk);
 fail_alloc:
@@ -274,6 +406,8 @@ ghcivk_DestroyDevice(VkDevice _device, const VkAllocationCallbacks *pAllocator)
    ghci_vm_destroy(&ghcivk_device_physical(device)->dev, device->vm_id);
    if (device->is_mmu)
       util_vma_heap_finish(&device->va_heap);
+   util_dynarray_fini(&device->bo_handles);
+   simple_mtx_destroy(&device->bo_handle_lock);
    simple_mtx_destroy(&device->va_lock);
    vk_device_finish(&device->vk);
    vk_free(&device->vk.alloc, device);

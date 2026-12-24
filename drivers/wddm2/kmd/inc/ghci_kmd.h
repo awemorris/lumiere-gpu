@@ -122,6 +122,8 @@ typedef struct GHCI_ADAPTER {
 	uint8_t cap_protected_mem;
 	uint8_t cap_disp_protected;
 	uint8_t polled_mode;
+	/* W-10 (Q-12a): Explicit admin opt-in required for unisolated flat user submit. */
+	uint8_t allow_unsafe_flat;
 
 	uint32_t caps_dwords[GHCI_KMD_MAX_CAPS_DWORDS];
 	uint32_t caps_dwords_count;
@@ -155,6 +157,7 @@ typedef struct GHCI_ADAPTER {
 	GHCI_DMA_BUF fault_log_ring;	/* GhciFaultRecord[GHCI_KMD_FAULT_LOG_CAP] */
 	GHCI_DMA_BUF fault_log_comp;	/* 8B next_seq writeback */
 	GHCI_DMA_BUF vm_comp_buf;	/* Scratch completion buffer for CMD_VM_MAP/UNMAP */
+	GHCI_DMA_BUF ts_scratch_buf;	/* 64B host scratch for GHCI 1.0 timestamp drain (W-31) */
 
 	/* Driver-owned VRAM carveout for MMU page tables when vram_size != 0 (§11.2). */
 	uint64_t vram_pt_pool_base;
@@ -184,10 +187,12 @@ typedef struct GHCI_ADAPTER {
 	uint64_t fault_log_setup_next_seq;
 	uint64_t fault_log_next_seq;
 
-	/* Unified hang/reset policy & zombie resources (W-40, W-43, W-45). */
+	/* Unified hang/reset policy & zombie resources (W-40, W-43, W-45, W-31, W-33). */
+	uint8_t hw_initialized;		/* 1 while ghci_hw_init() resources live (W-33) */
 	uint8_t hw_running;		/* 1 once CTRL.RUN or CPFW_CTRL.RUN was set */
 	uint8_t device_faulted;		/* 1 if STATUS.FAULTED latched */
 	uint8_t reset_required;		/* 1 after timeout/hang; blocks reuse until reset */
+	uint16_t active_session;	/* Last bound session ID for GHCI 1.0 rule 6 (W-31) */
 	uint64_t s0_src_mapped_size;	/* Non-zero if Session 0 src window still mapped */
 	uint64_t s0_dst_mapped_size;	/* Non-zero if Session 0 dst window still mapped */
 	GHCI_ZOMBIE_DMA_NODE *zombie_dma_list;
@@ -223,10 +228,6 @@ typedef struct GHCI_CONTEXT {
 	uint32_t engine_type;
 	uint32_t priority;
 	uint8_t invalidated;		/* Set on per-session fault */
-	/* Software-tracked monitored fence wait (never stalls shared ring, W-09). */
-	uint8_t has_pending_wait;
-	uint64_t wait_fence_pa;
-	uint64_t wait_fence_value;
 } GHCI_CONTEXT;
 
 /* Returns 1 when operating in flat-physical + local-VRAM mode (§3.2.0, §11.2). */

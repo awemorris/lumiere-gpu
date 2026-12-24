@@ -50,9 +50,9 @@ GHCI_VK_EXPORT int32_t
 vk_icdNegotiateLoaderICDInterfaceVersion(
 	uint32_t *pSupportedVersion)
 {
-	/* Rejects null version pointers from the Vulkan loader. */
+	/* Rejects null version pointers from the Vulkan loader (VK_ERROR_INITIALIZATION_FAILED, W-34). */
 	if (pSupportedVersion == NULL)
-		return -1;
+		return -3;
 
 	/* Caps the negotiated interface version at ICD interface version 5. */
 	if (*pSupportedVersion > 5u)

@@ -104,9 +104,9 @@ GHCI_UMD_EXPORT long
 OpenAdapter12(
 	void *pOpenData)
 {
-	/* Rejects a null D3D12DDIARG_OPENADAPTER descriptor (E_INVALIDARG). */
+	/* Rejects a null D3D12DDIARG_OPENADAPTER descriptor (E_INVALIDARG, W-34). */
 	if (pOpenData == NULL)
-		return -1;
+		return (long)0x80070057UL;
 
 	/* Succeeded: returns S_OK. */
 	return 0;

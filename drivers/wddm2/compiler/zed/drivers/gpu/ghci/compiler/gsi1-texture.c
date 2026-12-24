@@ -182,6 +182,77 @@ gsi1_texture_lower(
 			if (error != 0)
 				return error;
 		}
+
+		/*
+		 * C-07 (§16.1 rule 3, §12.9 l.3091): on GHCI 1.0 (ghci_minor == 0),
+		 * hardware clamps texf and executes loads for all EXEC lanes.
+		 * Bounds-check level/sample and integer coordinates, narrow EXEC,
+		 * and zero out-of-bounds lanes so robust texelFetch returns 0.
+		 */
+		if (lowering->options.ghci_minor == 0U) {
+			uint32_t mark = gsi1_scratch_mark(lowering);
+			uint32_t ok;
+			uint32_t limit;
+			uint32_t size;
+			uint32_t dim;
+			uint32_t tmp;
+			uint32_t save = GSI1_NO_OPERAND;
+			uint32_t level_reg;
+			int ms = ((sample.shape & DRV_GPU_IR_IMAGE_MULTISAMPLED) != 0U);
+			uint32_t ch;
+
+			error = gsi1_scratch(lowering, &ok);
+			if (error != 0)
+				return error;
+			error = gsi1_scratch(lowering, &limit);
+			if (error != 0)
+				return error;
+			error = gsi1_scratch(lowering, &size);
+			if (error != 0)
+				return error;
+			error = gsi1_scratch(lowering, &dim);
+			if (error != 0)
+				return error;
+			error = gsi1_scratch(lowering, &tmp);
+			if (error != 0)
+				return error;
+
+			/* Check level < mip_levels (or sample < samples for MSAA). */
+			emit_texsz(lowering, ms ? GSI1_TEXSZ_SAMPLES : GSI1_TEXSZ_LEVELS,
+				   sample.slot, limit, GSI1_ZERO);
+			gsi1_emit_alu(lowering, GSI1_F3_SLTU, GSI1_F7_BASE, ok, rs2, limit);
+
+			/* Query width/height at level (0 for MSAA). */
+			level_reg = ms ? GSI1_ZERO : rs2;
+			emit_texsz(lowering, GSI1_TEXSZ_SIZE, sample.slot, size, level_reg);
+			gsi1_emit_alu_immediate(lowering, GSI1_F3_AND, dim, size, 0xffff);
+			gsi1_emit_alu(lowering, GSI1_F3_SLTU, GSI1_F7_BASE, tmp, block, dim);
+			gsi1_emit_alu(lowering, GSI1_F3_AND, GSI1_F7_BASE, ok, ok, tmp);
+
+			if (sample.dimensions >= 2U) {
+				gsi1_emit(lowering, gsi1_encode_shift(GSI1_F3_SRL, GSI1_F7_BASE, dim, size, 16U));
+				gsi1_emit_alu(lowering, GSI1_F3_SLTU, GSI1_F7_BASE, tmp, block + 1U, dim);
+				gsi1_emit_alu(lowering, GSI1_F3_AND, GSI1_F7_BASE, ok, ok, tmp);
+			}
+			if (sample.three != 0) {
+				emit_texsz(lowering, GSI1_TEXSZ_DEPTH, sample.slot, dim, level_reg);
+				gsi1_emit_alu(lowering, GSI1_F3_SLTU, GSI1_F7_BASE, tmp, block + 2U, dim);
+				gsi1_emit_alu(lowering, GSI1_F3_AND, GSI1_F7_BASE, ok, ok, tmp);
+			}
+
+			error = gsi1_narrow_exec(lowering, &save, ok);
+			if (error != 0)
+				return error;
+			emit_texture(lowering, GSI1_F3_TEXF, funct7, &sample, dst, block, rs2);
+			gsi1_restore_exec(lowering, save);
+
+			for (ch = 0U; ch < 4U; ch++)
+				gsi1_emit_alu(lowering, GSI1_F3_AND, GSI1_F7_BASE, dst + ch, dst + ch, ok);
+
+			gsi1_scratch_release(lowering, mark);
+			return 0;
+		}
+
 		emit_texture(lowering, GSI1_F3_TEXF, funct7, &sample, dst, block, rs2);
 		return 0;
 	}

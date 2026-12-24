@@ -231,7 +231,9 @@ main(int argc, char **argv)
 
    VkPhysicalDeviceProperties props;
    GetPhysicalDeviceProperties(pdev, &props);
-   CHECK(VK_VERSION_MINOR(props.apiVersion) >= 2);
+   /* M-20: Default 1.0 shim has max_mrt==1 and no subgroups, so Vulkan 1.0 is
+    * honestly advertised while 1.1/1.2/1.3 features remain available via KHR/EXT. */
+   CHECK(VK_VERSION_MAJOR(props.apiVersion) == 1);
 
    VkPhysicalDeviceRobustness2FeaturesEXT rob2 = {
       .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ROBUSTNESS_2_FEATURES_EXT,
@@ -293,6 +295,8 @@ main(int argc, char **argv)
          VK_EXTERNAL_MEMORY_FEATURE_EXPORTABLE_BIT);
 
    const char *dev_exts[] = {
+      VK_KHR_BIND_MEMORY_2_EXTENSION_NAME,
+      VK_KHR_DEVICE_GROUP_EXTENSION_NAME,
       VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME,
       VK_KHR_TIMELINE_SEMAPHORE_EXTENSION_NAME,
       VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME,
@@ -300,6 +304,7 @@ main(int argc, char **argv)
       VK_KHR_COPY_COMMANDS_2_EXTENSION_NAME,
       VK_KHR_MAINTENANCE_4_EXTENSION_NAME,
       VK_KHR_MAINTENANCE_5_EXTENSION_NAME,
+      VK_EXT_HOST_QUERY_RESET_EXTENSION_NAME,
       VK_EXT_ROBUSTNESS_2_EXTENSION_NAME,
       VK_EXT_CUSTOM_BORDER_COLOR_EXTENSION_NAME,
    };
@@ -343,14 +348,15 @@ main(int argc, char **argv)
    DGET(GetMemoryFdPropertiesKHR);
    DGET(CreateBuffer);
    DGET(DestroyBuffer);
-   DGET(BindBufferMemory2);
+   DGET_KHR(BindBufferMemory2, BindBufferMemory2KHR);
    DGET_KHR(GetDeviceBufferMemoryRequirements, GetDeviceBufferMemoryRequirementsKHR);
    DGET(CreateBufferView);
    DGET(DestroyBufferView);
    DGET(CreateImage);
    DGET(DestroyImage);
-   DGET(BindImageMemory2);
+   DGET_KHR(BindImageMemory2, BindImageMemory2KHR);
    DGET_KHR(GetDeviceImageMemoryRequirements, GetDeviceImageMemoryRequirementsKHR);
+   DGET_KHR(GetDeviceImageSubresourceLayout, GetDeviceImageSubresourceLayoutKHR);
    DGET_KHR(GetImageSubresourceLayout2, GetImageSubresourceLayout2KHR);
    DGET(CreateImageView);
    DGET(DestroyImageView);
@@ -363,6 +369,7 @@ main(int argc, char **argv)
    DGET(CreateDescriptorPool);
    DGET(DestroyDescriptorPool);
    DGET(AllocateDescriptorSets);
+   DGET(FreeDescriptorSets);
    DGET(UpdateDescriptorSets);
    DGET(CreateShaderModule);
    DGET(DestroyShaderModule);
@@ -371,10 +378,16 @@ main(int argc, char **argv)
    DGET(DestroyPipeline);
    DGET(CreateQueryPool);
    DGET(DestroyQueryPool);
-   DGET(ResetQueryPool);
+   DGET_KHR(ResetQueryPool, ResetQueryPoolEXT);
+   DGET(CreateEvent);
+   DGET(DestroyEvent);
+   DGET(GetEventStatus);
+   DGET(SetEvent);
+   DGET(ResetEvent);
    DGET(CreateCommandPool);
    DGET(DestroyCommandPool);
    DGET(AllocateCommandBuffers);
+   DGET(FreeCommandBuffers);
    DGET(BeginCommandBuffer);
    DGET(EndCommandBuffer);
    DGET_KHR(CmdBeginRendering, CmdBeginRenderingKHR);
@@ -389,6 +402,7 @@ main(int argc, char **argv)
    DGET(CmdDraw);
    DGET(CmdDrawIndexed);
    DGET(CmdDispatch);
+   DGET_KHR(CmdDispatchBase, CmdDispatchBaseKHR);
    DGET(CmdCopyBuffer);
    DGET(CmdFillBuffer);
    DGET(CmdUpdateBuffer);
@@ -397,7 +411,11 @@ main(int argc, char **argv)
    DGET(CmdCopyImageToBuffer);
    DGET(CmdBlitImage);
    DGET(CmdClearColorImage);
+   DGET(CmdClearAttachments);
    DGET_KHR(CmdPipelineBarrier2, CmdPipelineBarrier2KHR);
+   DGET(CmdSetEvent);
+   DGET(CmdResetEvent);
+   DGET(CmdWaitEvents);
    DGET(CmdBeginQuery);
    DGET(CmdEndQuery);
    DGET_KHR(CmdWriteTimestamp2, CmdWriteTimestamp2KHR);
@@ -407,8 +425,8 @@ main(int argc, char **argv)
    DGET(WaitForFences);
    DGET(CreateSemaphore);
    DGET(DestroySemaphore);
-   DGET(GetSemaphoreCounterValue);
-   DGET(WaitSemaphores);
+   DGET_KHR(GetSemaphoreCounterValue, GetSemaphoreCounterValueKHR);
+   DGET_KHR(WaitSemaphores, WaitSemaphoresKHR);
 
    VkQueue queue = VK_NULL_HANDLE;
    GetDeviceQueue(dev, 0, 0, &queue);
@@ -484,8 +502,43 @@ main(int argc, char **argv)
    CHECK(GetMemoryFdPropertiesKHR(dev, VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT,
                                   export_fd, &fd_props) == VK_SUCCESS);
    CHECK(fd_props.memoryTypeBits == 1);
-   if (export_fd >= 0)
+   /* M-18: Re-importing the same dma-buf fd twice must refcount the shared
+    * GEM handle so freeing the first VkDeviceMemory keeps the second valid. */
+   if (export_fd >= 0) {
+      int dup_fd1 = dup(export_fd);
+      int dup_fd2 = dup(export_fd);
+      const VkImportMemoryFdInfoKHR imp1 = {
+         .sType = VK_STRUCTURE_TYPE_IMPORT_MEMORY_FD_INFO_KHR,
+         .handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT,
+         .fd = dup_fd1,
+      };
+      const VkImportMemoryFdInfoKHR imp2 = {
+         .sType = VK_STRUCTURE_TYPE_IMPORT_MEMORY_FD_INFO_KHR,
+         .handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT,
+         .fd = dup_fd2,
+      };
+      const VkMemoryAllocateInfo imp_mai1 = {
+         .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
+         .pNext = &imp1,
+         .allocationSize = 16384,
+         .memoryTypeIndex = 0,
+      };
+      const VkMemoryAllocateInfo imp_mai2 = {
+         .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
+         .pNext = &imp2,
+         .allocationSize = 16384,
+         .memoryTypeIndex = 0,
+      };
+      VkDeviceMemory imp_mem1 = VK_NULL_HANDLE, imp_mem2 = VK_NULL_HANDLE;
+      CHECK(AllocateMemory(dev, &imp_mai1, NULL, &imp_mem1) == VK_SUCCESS);
+      CHECK(AllocateMemory(dev, &imp_mai2, NULL, &imp_mem2) == VK_SUCCESS);
+      FreeMemory(dev, imp_mem1, NULL);
+      void *imp_map = NULL;
+      CHECK(MapMemory(dev, imp_mem2, 0, 4096, 0, &imp_map) == VK_SUCCESS);
+      UnmapMemory(dev, imp_mem2);
+      FreeMemory(dev, imp_mem2, NULL);
       close(export_fd);
+   }
 
    const VkBindBufferMemoryInfo bbmis[2] = {
       {
@@ -993,13 +1046,43 @@ main(int argc, char **argv)
    const VkRect2D sc = { { 0, 0 }, { 64, 64 } };
    CmdSetViewport(primary, 0, 1, &vp);
    CmdSetScissor(primary, 0, 1, &sc);
-   CmdBeginQuery(primary, qpool, 0, VK_QUERY_CONTROL_PRECISE_BIT);
+   /* M-02: vkCmdClearAttachments inside an open render pass (must NOT emit 0x45). */
+   const VkClearAttachment clr_att = {
+      .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+      .colorAttachment = 0,
+      .clearValue.color.float32 = { 0.2f, 0.4f, 0.6f, 1.0f },
+   };
+   const VkClearRect clr_rect = {
+      .rect = { { 4, 4 }, { 16, 16 } },
+      .baseArrayLayer = 0,
+      .layerCount = 1,
+   };
+   CmdClearAttachments(primary, 1, &clr_att, 1, &clr_rect);
+
+   /* M-06: Non-precise occlusion query (flags == 0) must end with matching flags. */
+   CmdBeginQuery(primary, qpool, 0, 0);
    CmdDraw(primary, 3, 1, 0, 0);
    CmdDrawIndexed(primary, 3, 1, 0, 0, 0);
    CmdEndQuery(primary, qpool, 0);
    CmdEndRendering(primary);
 
-   /* Compute pass + secondary + timestamp */
+   /* M-22: Zero-extent render area must be skipped cleanly without HW fault. */
+   VkRenderingInfo zero_rend = rend;
+   zero_rend.renderArea.extent.width = 0;
+   CmdBeginRendering(primary, &zero_rend);
+   CmdDraw(primary, 3, 1, 0, 0);
+   CmdEndRendering(primary);
+
+   /* M-20: Core VkEvent GPU set/wait/reset */
+   const VkEventCreateInfo evci = { .sType = VK_STRUCTURE_TYPE_EVENT_CREATE_INFO };
+   VkEvent ev = VK_NULL_HANDLE;
+   CHECK(CreateEvent(dev, &evci, NULL, &ev) == VK_SUCCESS);
+   CHECK(GetEventStatus(dev, ev) == VK_EVENT_RESET);
+   CmdSetEvent(primary, ev, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
+   CmdWaitEvents(primary, 1, &ev, VK_PIPELINE_STAGE_ALL_GRAPHICS_BIT,
+                 VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, NULL, 0, NULL, 0, NULL);
+
+   /* Compute pass + secondary + M-14 GHCI 1.0 DispatchBase + timestamp */
    CmdPipelineBarrier2(primary, &dep);
    CmdExecuteCommands(primary, 1, &secondary);
    CmdBindPipeline(primary, VK_PIPELINE_BIND_POINT_COMPUTE, cs_pipe);
@@ -1008,6 +1091,7 @@ main(int argc, char **argv)
    const uint32_t addend = 7;
    CmdPushConstants(primary, cs_pl, VK_SHADER_STAGE_ALL, 0, sizeof(addend),
                     &addend);
+   CmdDispatchBase(primary, 3, 2, 1, 2, 1, 1);
    CmdDispatch(primary, 2, 1, 1);
    CmdWriteTimestamp2(primary, VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT, qpool, 1);
 
@@ -1046,6 +1130,168 @@ main(int argc, char **argv)
    };
    CHECK(QueueSubmit(queue, 1, &si1, fence) == VK_SUCCESS);
    CHECK(WaitForFences(dev, 1, &fence, VK_TRUE, UINT64_MAX) == VK_SUCCESS);
+   CHECK(GetEventStatus(dev, ev) == VK_EVENT_SET);
+   CHECK(ResetEvent(dev, ev) == VK_SUCCESS);
+   CHECK(GetEventStatus(dev, ev) == VK_EVENT_RESET);
+   DestroyEvent(dev, ev, NULL);
+
+   /* M-16: Overwrite descriptor referencing a temporary BO, free the temp BO,
+    * then bind & submit the descriptor set (must not submit stale GEM handle). */
+   {
+      VkBuffer tmp_buf = VK_NULL_HANDLE;
+      VkDeviceMemory tmp_mem = VK_NULL_HANDLE;
+      CHECK(CreateBuffer(dev, &bci, NULL, &tmp_buf) == VK_SUCCESS);
+      const VkMemoryAllocateInfo tmai = {
+         .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
+         .allocationSize = 4096,
+         .memoryTypeIndex = 0,
+      };
+      CHECK(AllocateMemory(dev, &tmai, NULL, &tmp_mem) == VK_SUCCESS);
+      const VkBindBufferMemoryInfo tbmi = {
+         .sType = VK_STRUCTURE_TYPE_BIND_BUFFER_MEMORY_INFO,
+         .buffer = tmp_buf,
+         .memory = tmp_mem,
+         .memoryOffset = 0,
+      };
+      CHECK(BindBufferMemory2(dev, 1, &tbmi) == VK_SUCCESS);
+      const VkDescriptorBufferInfo dbi_tmp = { tmp_buf, 0, 4096 };
+      const VkDescriptorBufferInfo dbi_live = { buf_b, 0, 4096 };
+      VkWriteDescriptorSet w = {
+         .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+         .dstSet = dsets[1],
+         .dstBinding = 0,
+         .descriptorCount = 1,
+         .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+         .pBufferInfo = &dbi_tmp,
+      };
+      UpdateDescriptorSets(dev, 1, &w, 0, NULL);
+      w.pBufferInfo = &dbi_live;
+      UpdateDescriptorSets(dev, 1, &w, 0, NULL);
+      DestroyBuffer(dev, tmp_buf, NULL);
+      FreeMemory(dev, tmp_mem, NULL);
+   }
+
+   /* M-17: Descriptor pool with FREE_DESCRIPTOR_SET_BIT must reuse freed space. */
+   {
+      const VkDescriptorPoolCreateInfo fdpci = {
+         .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
+         .flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT,
+         .maxSets = 4,
+         .poolSizeCount = 1,
+         .pPoolSizes = &pool_sizes[2],
+      };
+      VkDescriptorPool fpool = VK_NULL_HANDLE;
+      CHECK(CreateDescriptorPool(dev, &fdpci, NULL, &fpool) == VK_SUCCESS);
+      for (uint32_t iter = 0; iter < 80u; iter++) {
+         VkDescriptorSet tmp_set = VK_NULL_HANDLE;
+         const VkDescriptorSetAllocateInfo tai = {
+            .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
+            .descriptorPool = fpool,
+            .descriptorSetCount = 1,
+            .pSetLayouts = &cs_dsl,
+         };
+         CHECK(AllocateDescriptorSets(dev, &tai, &tmp_set) == VK_SUCCESS);
+         CHECK(FreeDescriptorSets(dev, fpool, 1, &tmp_set) == VK_SUCCESS);
+      }
+      DestroyDescriptorPool(dev, fpool, NULL);
+   }
+
+   /* M-19: Submit 70 command buffers in one QueueSubmit (> max_chunks 64). */
+   {
+      VkCommandBuffer many_cbs[70];
+      const VkCommandBufferAllocateInfo mai70 = {
+         .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
+         .commandPool = cpool,
+         .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY,
+         .commandBufferCount = 70,
+      };
+      CHECK(AllocateCommandBuffers(dev, &mai70, many_cbs) == VK_SUCCESS);
+      for (uint32_t k = 0; k < 70u; k++) {
+         CHECK(BeginCommandBuffer(many_cbs[k], &p_cbbi) == VK_SUCCESS);
+         CmdFillBuffer(many_cbs[k], buf_b, 0, 16, k);
+         CHECK(EndCommandBuffer(many_cbs[k]) == VK_SUCCESS);
+      }
+      const VkSubmitInfo si70 = {
+         .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
+         .commandBufferCount = 70,
+         .pCommandBuffers = many_cbs,
+      };
+      CHECK(QueueSubmit(queue, 1, &si70, VK_NULL_HANDLE) == VK_SUCCESS);
+      CHECK(QueueWaitIdle(queue) == VK_SUCCESS);
+      FreeCommandBuffers(dev, cpool, 70, many_cbs);
+   }
+
+   /* M-35: Single command buffer exceeding 65,024 inline dwords (70,000+ dw)
+    * with bound compute state carried across the split boundary must batch
+    * cleanly without hitting -EINVAL / VK_ERROR_DEVICE_LOST. */
+   {
+      VkCommandBuffer big_cb = VK_NULL_HANDLE;
+      const VkCommandBufferAllocateInfo bai = {
+         .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
+         .commandPool = cpool,
+         .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY,
+         .commandBufferCount = 1,
+      };
+      CHECK(AllocateCommandBuffers(dev, &bai, &big_cb) == VK_SUCCESS);
+      CHECK(BeginCommandBuffer(big_cb, &p_cbbi) == VK_SUCCESS);
+      CmdBindPipeline(big_cb, VK_PIPELINE_BIND_POINT_COMPUTE, cs_pipe);
+      CmdBindDescriptorSets(big_cb, VK_PIPELINE_BIND_POINT_COMPUTE, cs_pl, 0,
+                            1, &dsets[1], 0, NULL);
+      for (uint32_t k = 0; k < 14000u; k++)
+         CmdFillBuffer(big_cb, buf_b, 0, 16, k);
+      CmdDispatch(big_cb, 1, 1, 1);
+      CHECK(EndCommandBuffer(big_cb) == VK_SUCCESS);
+
+      const VkSubmitInfo big_si = {
+         .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
+         .commandBufferCount = 1,
+         .pCommandBuffers = &big_cb,
+      };
+      CHECK(QueueSubmit(queue, 1, &big_si, VK_NULL_HANDLE) == VK_SUCCESS);
+      CHECK(QueueWaitIdle(queue) == VK_SUCCESS);
+      FreeCommandBuffers(dev, cpool, 1, &big_cb);
+   }
+
+   /* M-36: GetDeviceImageMemoryRequirements / SubresourceLayout on > 4 GiB
+    * image must report true 64-bit size (4 GiB), never 0. */
+   {
+      const VkImageCreateInfo huge_ci = {
+         .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+         .imageType = VK_IMAGE_TYPE_2D,
+         .format = VK_FORMAT_R32G32B32A32_SFLOAT,
+         .extent = { 16384, 16384, 1 },
+         .mipLevels = 1,
+         .arrayLayers = 1,
+         .samples = VK_SAMPLE_COUNT_1_BIT,
+         .tiling = VK_IMAGE_TILING_OPTIMAL,
+         .usage = VK_IMAGE_USAGE_SAMPLED_BIT,
+      };
+      const VkDeviceImageMemoryRequirements hreq_in = {
+         .sType = VK_STRUCTURE_TYPE_DEVICE_IMAGE_MEMORY_REQUIREMENTS,
+         .pCreateInfo = &huge_ci,
+      };
+      VkMemoryRequirements2 hreq_out = {
+         .sType = VK_STRUCTURE_TYPE_MEMORY_REQUIREMENTS_2,
+      };
+      GetDeviceImageMemoryRequirements(dev, &hreq_in, &hreq_out);
+      CHECK(hreq_out.memoryRequirements.size == (1ULL << 32));
+
+      const VkImageSubresource2 hsub = {
+         .sType = VK_STRUCTURE_TYPE_IMAGE_SUBRESOURCE_2,
+         .imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0 },
+      };
+      const VkDeviceImageSubresourceInfo hsinfo = {
+         .sType = VK_STRUCTURE_TYPE_DEVICE_IMAGE_SUBRESOURCE_INFO,
+         .pCreateInfo = &huge_ci,
+         .pSubresource = &hsub,
+      };
+      VkSubresourceLayout2 hlayout = {
+         .sType = VK_STRUCTURE_TYPE_SUBRESOURCE_LAYOUT_2,
+      };
+      GetDeviceImageSubresourceLayout(dev, &hsinfo, &hlayout);
+      CHECK(hlayout.subresourceLayout.rowPitch == 16384u * 16u);
+      CHECK(hlayout.subresourceLayout.size == (1ULL << 32));
+   }
 
    uint64_t val = 0;
    CHECK(GetSemaphoreCounterValue(dev, tl_sem, &val) == VK_SUCCESS);

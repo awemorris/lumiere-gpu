@@ -42,6 +42,7 @@ typedef void *HANDLE;
 #define STATUS_ACCESS_VIOLATION		((NTSTATUS)0xC0000005L)
 #define STATUS_INVALID_PARAMETER	((NTSTATUS)0xC000000DL)
 #define STATUS_NO_MEMORY		((NTSTATUS)0xC0000017L)
+#define STATUS_ACCESS_DENIED		((NTSTATUS)0xC0000022L)
 #define STATUS_PRIVILEGE_NOT_HELD	((NTSTATUS)0xC0000061L)
 #define STATUS_INSUFFICIENT_RESOURCES	((NTSTATUS)0xC000009AL)
 #define STATUS_IO_TIMEOUT		((NTSTATUS)0xC00000B5L)
@@ -63,13 +64,30 @@ typedef void *HANDLE;
 #endif
 
 /*
- * Host-test spinlock stub used by single-threaded mock tests.
+ * Host-test lock/IRQL/sleep/order verification hooks (W-49) and simulated
+ * monotonic clock (W-54), implemented in mock_ghci_hw.c.
+ */
+void ghci_mock_dbg_spinlock_acquire(volatile uint32_t *locked);
+void ghci_mock_dbg_spinlock_release(volatile uint32_t *locked);
+void ghci_mock_dbg_mutex_acquire(volatile uint32_t *locked, uint32_t rank);
+void ghci_mock_dbg_mutex_release(volatile uint32_t *locked, uint32_t rank);
+void ghci_mock_dbg_assert_can_sleep(void);
+void ghci_mock_dbg_irq_enter(void);
+void ghci_mock_dbg_irq_exit(void);
+
+uint32_t ghci_mock_mmio_read32(volatile void *base, uint32_t offset);
+void ghci_mock_mmio_write32(volatile void *base, uint32_t offset, uint32_t val);
+void ghci_mock_udelay(uint32_t us);
+void ghci_mock_sleep_us(uint32_t us);
+uint64_t ghci_mock_monotonic_us(void);
+
+/*
+ * Host-test spinlock with strict double-acquire / unheld-release / sleep-while-held checks (W-49).
  */
 typedef struct GHCI_SPINLOCK {
 	volatile uint32_t locked;
 } GHCI_SPINLOCK;
 
-/* Initializes a host spinlock stub to the unlocked state. */
 static inline void
 ghci_lock_init(
 	GHCI_SPINLOCK *l)
@@ -77,93 +95,108 @@ ghci_lock_init(
 	l->locked = 0;
 }
 
-/* Acquires a host spinlock stub. */
 static inline void
 ghci_lock_acquire(
 	GHCI_SPINLOCK *l)
 {
-	l->locked = 1;
+	ghci_mock_dbg_spinlock_acquire(&l->locked);
 }
 
-/* Releases a host spinlock stub. */
 static inline void
 ghci_lock_release(
 	GHCI_SPINLOCK *l)
 {
-	l->locked = 0;
+	ghci_mock_dbg_spinlock_release(&l->locked);
 }
 
 /*
- * PASSIVE_LEVEL mutex stub for host-test builds (W-16, W-17, W-42, W-47).
+ * PASSIVE_LEVEL mutex with rank-order (paging_mutex=1 -> vm_op_mutex=2) & IRQL checks (W-49).
  */
+#define GHCI_MUTEX_RANK_NONE	0u
+#define GHCI_MUTEX_RANK_PAGING	1u
+#define GHCI_MUTEX_RANK_VM_OP	2u
+
 typedef struct GHCI_MUTEX {
 	volatile uint32_t locked;
+	uint32_t rank;
 } GHCI_MUTEX;
+
+static inline void
+ghci_mutex_init_ranked(
+	GHCI_MUTEX *m,
+	uint32_t rank)
+{
+	m->locked = 0;
+	m->rank = rank;
+}
 
 static inline void
 ghci_mutex_init(
 	GHCI_MUTEX *m)
 {
-	m->locked = 0;
+	ghci_mutex_init_ranked(m, GHCI_MUTEX_RANK_NONE);
 }
 
 static inline void
 ghci_mutex_acquire(
 	GHCI_MUTEX *m)
 {
-	m->locked = 1;
+	ghci_mock_dbg_mutex_acquire(&m->locked, m->rank);
 }
 
 static inline void
 ghci_mutex_release(
 	GHCI_MUTEX *m)
 {
-	m->locked = 0;
+	ghci_mock_dbg_mutex_release(&m->locked, m->rank);
 }
 
 /*
- * Interrupt-signaled notification event stub for host-test builds (W-17, W-48).
+ * Generation-counted broadcast event for concurrent waiters without lost or
+ * stolen wakeups (W-54).
  */
 typedef struct GHCI_EVENT {
-	volatile uint32_t signaled;
+	volatile uint32_t gen;
 } GHCI_EVENT;
 
 static inline void
 ghci_event_init(
 	GHCI_EVENT *e)
 {
-	e->signaled = 0;
+	e->gen = 0;
+}
+
+static inline uint32_t
+ghci_event_snapshot(
+	const GHCI_EVENT *e)
+{
+	return (e != NULL) ? e->gen : 0u;
 }
 
 static inline void
 ghci_event_signal(
 	GHCI_EVENT *e)
 {
-	e->signaled = 1;
+	if (e != NULL)
+		e->gen++;
 }
 
 static inline void
-ghci_event_reset(
-	GHCI_EVENT *e)
-{
-	e->signaled = 0;
-}
-
-/* Mock MMIO hooks implemented in mock_ghci_hw.c. */
-uint32_t ghci_mock_mmio_read32(volatile void *base, uint32_t offset);
-void ghci_mock_mmio_write32(volatile void *base, uint32_t offset, uint32_t val);
-void ghci_mock_udelay(uint32_t us);
-
-static inline void
-ghci_event_wait_us(
+ghci_event_wait_since_us(
 	GHCI_EVENT *e,
+	uint32_t snapshot,
 	uint32_t us)
 {
-	if (e != NULL && e->signaled) {
-		e->signaled = 0;
+	ghci_mock_dbg_assert_can_sleep();
+	if (e != NULL && e->gen != snapshot)
 		return;
-	}
-	ghci_mock_udelay(us);
+	ghci_mock_sleep_us(us);
+}
+
+static inline uint64_t
+ghci_monotonic_us(void)
+{
+	return ghci_mock_monotonic_us();
 }
 
 /* Allocates zero-initialized memory in host tests. */
@@ -195,7 +228,9 @@ ghci_mem_barrier(void)
 #define GHCI_MMIO_READ32(base, off)	ghci_mock_mmio_read32((base), (off))
 #define GHCI_MMIO_WRITE32(base, off, val) ghci_mock_mmio_write32((base), (off), (val))
 #define GHCI_UDELAY(us)			ghci_mock_udelay((us))
-#define GHCI_SLEEP_US(us)		ghci_mock_udelay((us))
+#define GHCI_SLEEP_US(us)		do { ghci_mock_dbg_assert_can_sleep(); ghci_mock_sleep_us((us)); } while (0)
+#define GHCI_DBG_IRQ_ENTER()		ghci_mock_dbg_irq_enter()
+#define GHCI_DBG_IRQ_EXIT()		ghci_mock_dbg_irq_exit()
 
 #else /* _KERNEL_MODE (WDK) */
 
@@ -234,9 +269,22 @@ ghci_lock_release(
 }
 
 /* PASSIVE_LEVEL WDK mutex (W-16, W-17, W-42, W-47). */
+#define GHCI_MUTEX_RANK_NONE	0u
+#define GHCI_MUTEX_RANK_PAGING	1u
+#define GHCI_MUTEX_RANK_VM_OP	2u
+
 typedef struct {
 	KMUTEX mutex;
 } GHCI_MUTEX;
+
+static inline void
+ghci_mutex_init_ranked(
+	GHCI_MUTEX *m,
+	uint32_t rank)
+{
+	UNREFERENCED_PARAMETER(rank);
+	KeInitializeMutex(&m->mutex, 0);
+}
 
 static inline void
 ghci_mutex_init(
@@ -259,40 +307,98 @@ ghci_mutex_release(
 	(void)KeReleaseMutex(&m->mutex, FALSE);
 }
 
-/* Interrupt-signaled WDK synchronization event (W-17, W-48). */
-typedef struct {
-	KEVENT event;
+/*
+ * Broadcast wait-queue event (W-54): every waiter uses its own stack-local
+ * NotificationEvent linked under a spinlock with a generation snapshot, so
+ * concurrent waiters never steal or clear each other's wakeups.
+ */
+typedef struct GHCI_EVENT_WAITER {
+	KEVENT ev;
+	struct GHCI_EVENT_WAITER *next;
+} GHCI_EVENT_WAITER;
+
+typedef struct GHCI_EVENT {
+	KSPIN_LOCK lock;
+	volatile uint32_t gen;
+	GHCI_EVENT_WAITER *head;
 } GHCI_EVENT;
 
 static inline void
 ghci_event_init(
 	GHCI_EVENT *e)
 {
-	KeInitializeEvent(&e->event, SynchronizationEvent, FALSE);
+	KeInitializeSpinLock(&e->lock);
+	e->gen = 0;
+	e->head = NULL;
+}
+
+static inline uint32_t
+ghci_event_snapshot(
+	GHCI_EVENT *e)
+{
+	KIRQL irql;
+	uint32_t g;
+
+	KeAcquireSpinLock(&e->lock, &irql);
+	g = e->gen;
+	KeReleaseSpinLock(&e->lock, irql);
+	return g;
 }
 
 static inline void
 ghci_event_signal(
 	GHCI_EVENT *e)
 {
-	(void)KeSetEvent(&e->event, IO_NO_INCREMENT, FALSE);
+	KIRQL irql;
+	GHCI_EVENT_WAITER *w;
+
+	KeAcquireSpinLock(&e->lock, &irql);
+	e->gen++;
+	for (w = e->head; w != NULL; w = w->next)
+		(void)KeSetEvent(&w->ev, IO_NO_INCREMENT, FALSE);
+	KeReleaseSpinLock(&e->lock, irql);
 }
 
 static inline void
-ghci_event_reset(
-	GHCI_EVENT *e)
-{
-	KeClearEvent(&e->event);
-}
-
-static inline void
-ghci_event_wait_us(
+ghci_event_wait_since_us(
 	GHCI_EVENT *e,
+	uint32_t snapshot,
 	uint32_t us)
 {
+	GHCI_EVENT_WAITER w;
+	GHCI_EVENT_WAITER **pp;
+	KIRQL irql;
 	LARGE_INTEGER due;
+
+	KeInitializeEvent(&w.ev, NotificationEvent, FALSE);
+	w.next = NULL;
+
+	KeAcquireSpinLock(&e->lock, &irql);
+	if (e->gen != snapshot) {
+		KeReleaseSpinLock(&e->lock, irql);
+		return;
+	}
+	w.next = e->head;
+	e->head = &w;
+	KeReleaseSpinLock(&e->lock, irql);
+
 	due.QuadPart = -(LONGLONG)us * 10LL;
-	(void)KeWaitForSingleObject(&e->event, Executive, KernelMode, FALSE, &due);
+	(void)KeWaitForSingleObject(&w.ev, Executive, KernelMode, FALSE, &due);
+
+	KeAcquireSpinLock(&e->lock, &irql);
+	for (pp = &e->head; *pp != NULL; pp = &(*pp)->next) {
+		if (*pp == &w) {
+			*pp = w.next;
+			break;
+		}
+	}
+	KeReleaseSpinLock(&e->lock, irql);
+}
+
+static inline uint64_t
+ghci_monotonic_us(void)
+{
+	return (uint64_t)KeQueryInterruptTime() / 10ULL;
 }
 
 static inline void
@@ -305,6 +411,8 @@ ghci_sleep_us(
 }
 
 #define GHCI_SLEEP_US(us)		ghci_sleep_us((us))
+#define GHCI_DBG_IRQ_ENTER()		((void)0)
+#define GHCI_DBG_IRQ_EXIT()		((void)0)
 
 #define GHCI_POOL_TAG			'ICHG'
 

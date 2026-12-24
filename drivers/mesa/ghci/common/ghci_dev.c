@@ -62,7 +62,7 @@ ghci_dev_init(struct ghci_dev *dev, int fd)
                         sizeof(dev->caps));
    if (ret)
       return ret;
-   if (dev->caps[GHCI_CAPS_WORD_BLOCK_ID] != GHCI_CAPS_BLOCK_MAGIC)
+   if (dev->caps[GHCI_CAPS_WORD_BLOCK_ID] != GHCI_CAP_BLOCK_MAGIC)
       return -EINVAL;
 
    uint32_t block_info = dev->caps[GHCI_CAPS_WORD_BLOCK_INFO];

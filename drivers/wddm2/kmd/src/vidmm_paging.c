@@ -96,21 +96,20 @@ s0_vm_unmap(
 		uint32_t *pkt;
 		GhciPktWriter w;
 
-		st = ghci_ring_wait_space(a, dwords * 2u);
-		if (!NT_SUCCESS(st))
-			break;
-
 		memset(comp, 0, comp_buf.size_bytes);
 		ghci_mem_barrier();
 
-		ghci_lock_acquire(&a->ring.lock);
-		pkt = ghci_ring_reserve_locked(a, dwords);
-		if (pkt == NULL) {
+		for (;;) {
+			st = ghci_ring_lock_with_space(a, dwords * 2u);
+			if (!NT_SUCCESS(st))
+				break;
+			pkt = ghci_ring_reserve_locked(a, dwords);
+			if (pkt != NULL)
+				break;
 			ghci_lock_release(&a->ring.lock);
-			a->reset_required = 1u;
-			st = STATUS_IO_TIMEOUT;
-			break;
 		}
+		if (!NT_SUCCESS(st))
+			break;
 
 		ghci_pkt_writer_init(&w, pkt, dwords);
 		ghci_pkt_emit_vm_unmap(&w,
@@ -208,21 +207,20 @@ s0_vm_map(
 		uint32_t *pkt;
 		GhciPktWriter w;
 
-		st = ghci_ring_wait_space(a, dwords * 2u);
-		if (!NT_SUCCESS(st))
-			break;
-
 		memset(comp, 0, sizeof(*comp));
 		ghci_mem_barrier();
 
-		ghci_lock_acquire(&a->ring.lock);
-		pkt = ghci_ring_reserve_locked(a, dwords);
-		if (pkt == NULL) {
+		for (;;) {
+			st = ghci_ring_lock_with_space(a, dwords * 2u);
+			if (!NT_SUCCESS(st))
+				break;
+			pkt = ghci_ring_reserve_locked(a, dwords);
+			if (pkt != NULL)
+				break;
 			ghci_lock_release(&a->ring.lock);
-			a->reset_required = 1u;
-			st = STATUS_IO_TIMEOUT;
-			break;
 		}
+		if (!NT_SUCCESS(st))
+			break;
 
 		ghci_pkt_writer_init(&w, pkt, dwords);
 		ghci_pkt_emit_vm_map(&w,
@@ -406,71 +404,70 @@ ghci_vidmm_paging_transfer(
 			}
 			a->s0_dst_mapped_size = dst_map_sz;
 
-			/* Bind Session 0 (+ optional UMA L2 invalidate, W-44) and copy. */
+			/* Bind Session 0 (+ optional UMA L2 invalidate, W-44) and copy (W-53). */
 			need_dw = (sizeof(GhciCmdBindSession) +
 				   sizeof(GhciCmdCopyBuffer) +
 				   (emit_inval_l2 ? sizeof(GhciCmdBarrier) : 0u)) / 4u;
-			status = ghci_ring_wait_space(a, need_dw * 2u);
-			if (NT_SUCCESS(status)) {
-				ghci_lock_acquire(&a->ring.lock);
-				{
-					uint32_t saved_wptr = a->ring.wptr;
-					uint32_t saved_nop = a->ring.nop_pad_count;
+			for (;;) {
+				uint32_t saved_wptr;
+				uint32_t saved_nop;
 
-					dwords = sizeof(GhciCmdBindSession) / 4u;
+				status = ghci_ring_lock_with_space(a, need_dw * 2u);
+				if (!NT_SUCCESS(status))
+					break;
+
+				saved_wptr = a->ring.wptr;
+				saved_nop = a->ring.nop_pad_count;
+
+				dwords = sizeof(GhciCmdBindSession) / 4u;
+				pkt = ghci_ring_reserve_locked(a, dwords);
+				if (pkt == NULL) {
+					a->ring.wptr = saved_wptr;
+					a->ring.nop_pad_count = saved_nop;
+					ghci_lock_release(&a->ring.lock);
+					continue;
+				}
+				ghci_pkt_writer_init(&w, pkt, dwords);
+				ghci_pkt_emit_bind_session(&w, GHCI_SESSION_KERNEL);
+
+				if (emit_inval_l2) {
+					dwords = sizeof(GhciCmdBarrier) / 4u;
 					pkt = ghci_ring_reserve_locked(a, dwords);
 					if (pkt == NULL) {
 						a->ring.wptr = saved_wptr;
 						a->ring.nop_pad_count = saved_nop;
-						status = STATUS_IO_TIMEOUT;
-					} else {
-						ghci_pkt_writer_init(&w, pkt, dwords);
-						ghci_pkt_emit_bind_session(&w, GHCI_SESSION_KERNEL);
-
-						if (emit_inval_l2) {
-							dwords = sizeof(GhciCmdBarrier) / 4u;
-							pkt = ghci_ring_reserve_locked(a, dwords);
-							if (pkt == NULL) {
-								a->ring.wptr = saved_wptr;
-								a->ring.nop_pad_count = saved_nop;
-								status = STATUS_IO_TIMEOUT;
-							} else {
-								ghci_pkt_writer_init(&w, pkt, dwords);
-								ghci_pkt_emit_barrier(&w,
-										      GHCI_STAGE_BLT | GHCI_STAGE_CS | GHCI_STAGE_ROP,
-										      GHCI_STAGE_BLT,
-										      GHCI_BARRIER_FLAG_WAIT_IDLE |
-										      GHCI_BARRIER_FLAG_INVAL_L2);
-							}
-						}
-
-						if (NT_SUCCESS(status)) {
-							dwords = sizeof(GhciCmdCopyBuffer) / 4u;
-							pkt = ghci_ring_reserve_locked(a, dwords);
-							if (pkt == NULL) {
-								a->ring.wptr = saved_wptr;
-								a->ring.nop_pad_count = saved_nop;
-								status = STATUS_IO_TIMEOUT;
-							} else {
-								ghci_pkt_writer_init(&w, pkt, dwords);
-								ghci_pkt_emit_copy_buffer(&w,
-											  GHCI_S0_PAGING_SRC_VA + src_off,
-											  GHCI_S0_PAGING_DST_VA + dst_off,
-											  chunk,
-											  0,
-											  0);
-								ghci_ring_commit(a);
-							}
-						}
+						ghci_lock_release(&a->ring.lock);
+						continue;
 					}
+					ghci_pkt_writer_init(&w, pkt, dwords);
+					ghci_pkt_emit_barrier(&w,
+							      GHCI_STAGE_BLT | GHCI_STAGE_CS | GHCI_STAGE_ROP,
+							      GHCI_STAGE_BLT,
+							      GHCI_BARRIER_FLAG_WAIT_IDLE |
+							      GHCI_BARRIER_FLAG_INVAL_L2);
 				}
-				ghci_lock_release(&a->ring.lock);
 
-				if (NT_SUCCESS(status))
-					status = ghci_ring_emit_fence_and_wait(a, NULL);
-				else
-					a->reset_required = 1u;
+				dwords = sizeof(GhciCmdCopyBuffer) / 4u;
+				pkt = ghci_ring_reserve_locked(a, dwords);
+				if (pkt == NULL) {
+					a->ring.wptr = saved_wptr;
+					a->ring.nop_pad_count = saved_nop;
+					ghci_lock_release(&a->ring.lock);
+					continue;
+				}
+				ghci_pkt_writer_init(&w, pkt, dwords);
+				ghci_pkt_emit_copy_buffer(&w,
+							  GHCI_S0_PAGING_SRC_VA + src_off,
+							  GHCI_S0_PAGING_DST_VA + dst_off,
+							  chunk,
+							  0,
+							  0);
+				ghci_ring_commit(a);
+				ghci_lock_release(&a->ring.lock);
+				break;
 			}
+			if (NT_SUCCESS(status))
+				status = ghci_ring_emit_fence_and_wait(a, NULL);
 
 			/* Unmap Session 0 windows unless device timed out / needs reset (W-43). */
 			if (!a->reset_required) {
@@ -505,20 +502,22 @@ ghci_vidmm_paging_transfer(
 		return STATUS_SUCCESS;
 	}
 
-	/* Flat mode: hold ring.lock ONLY for writing packets + doorbell, wait outside (W-17). */
+	/* Flat mode: hold ring.lock ONLY for writing packets + doorbell, wait outside (W-17, W-53). */
 	{
 		uint32_t need_dw = (sizeof(GhciCmdBindSession) + sizeof(GhciCmdCopyBuffer)) / 4u;
 
-		status = ghci_ring_wait_space(a, need_dw * 2u);
-		if (!NT_SUCCESS(status)) {
-			ghci_mutex_release(&a->paging_mutex);
-			return status;
-		}
+		for (;;) {
+			uint32_t saved_wptr;
+			uint32_t saved_nop;
 
-		ghci_lock_acquire(&a->ring.lock);
-		{
-			uint32_t saved_wptr = a->ring.wptr;
-			uint32_t saved_nop = a->ring.nop_pad_count;
+			status = ghci_ring_lock_with_space(a, need_dw * 2u);
+			if (!NT_SUCCESS(status)) {
+				ghci_mutex_release(&a->paging_mutex);
+				return status;
+			}
+
+			saved_wptr = a->ring.wptr;
+			saved_nop = a->ring.nop_pad_count;
 
 			dwords = sizeof(GhciCmdBindSession) / 4u;
 			pkt = ghci_ring_reserve_locked(a, dwords);
@@ -526,9 +525,7 @@ ghci_vidmm_paging_transfer(
 				a->ring.wptr = saved_wptr;
 				a->ring.nop_pad_count = saved_nop;
 				ghci_lock_release(&a->ring.lock);
-				a->reset_required = 1u;
-				ghci_mutex_release(&a->paging_mutex);
-				return STATUS_IO_TIMEOUT;
+				continue;
 			}
 
 			ghci_pkt_writer_init(&w, pkt, dwords);
@@ -540,16 +537,15 @@ ghci_vidmm_paging_transfer(
 				a->ring.wptr = saved_wptr;
 				a->ring.nop_pad_count = saved_nop;
 				ghci_lock_release(&a->ring.lock);
-				a->reset_required = 1u;
-				ghci_mutex_release(&a->paging_mutex);
-				return STATUS_IO_TIMEOUT;
+				continue;
 			}
 
 			ghci_pkt_writer_init(&w, pkt, dwords);
 			ghci_pkt_emit_copy_buffer(&w, src_pa, dst_pa, size_bytes, 0, 0);
 			ghci_ring_commit(a);
+			ghci_lock_release(&a->ring.lock);
+			break;
 		}
-		ghci_lock_release(&a->ring.lock);
 
 		status = ghci_ring_emit_fence_and_wait(a, NULL);
 	}

@@ -58,15 +58,15 @@ ghci_dxbc_parse_container(
 	out->total_bytes = total_bytes;
 	out->chunk_count = chunk_count;
 
-	/* Walks the chunk offset table and records known DXBC/DXIL chunks. */
+	/* Walks the chunk offset table and records known DXBC/DXIL chunks (overflow-safe, W-22). */
 	for (i = 0; i < chunk_count; i++) {
 		off = read_u32_le(b + 32u + i * 4u);
-		if (off + 8u > total_bytes)
+		if (off > total_bytes || total_bytes - off < 8u)
 			return -1;
 
 		fcc = read_u32_le(b + off);
 		csz = read_u32_le(b + off + 4u);
-		if (off + 8u + csz > total_bytes)
+		if (csz > total_bytes - off - 8u)
 			return -1;
 
 		view.fourcc = fcc;

@@ -26,6 +26,7 @@ static NTSTATUS emit_hw_vm_map_locked(GHCI_ADAPTER *a, GHCI_PROCESS_VM *vm, uint
 static NTSTATUS emit_hw_vm_unmap_locked(GHCI_ADAPTER *a, GHCI_PROCESS_VM *vm, uint64_t gpu_va, uint64_t size);
 static NTSTATUS emit_hw_session_close_locked(GHCI_ADAPTER *a, GHCI_SESSION_MGR *m, GHCI_PROCESS_VM *victim);
 static NTSTATUS emit_hw_session_open_locked(GHCI_ADAPTER *a, GHCI_SESSION_MGR *m, GHCI_PROCESS_VM *vm);
+static NTSTATUS ghci_vm_unmap_range_locked(GHCI_ADAPTER *a, GHCI_PROCESS_VM *vm, uint64_t gpu_va, uint64_t size);
 static GHCI_PROCESS_VM *pick_lru_victim(GHCI_SESSION_MGR *m, GHCI_PROCESS_VM *exclude_vm);
 
 /*
@@ -255,7 +256,7 @@ ghci_vm_map_range(
 			  GHCI_VM_FLAG_WC | GHCI_VM_FLAG_PROTECTED)) != 0)
 		return STATUS_INVALID_PARAMETER;
 
-	/* GHCI 1.1 protected memory mapping validation (§11.6). */
+	/* GHCI 1.1 protected memory mapping validation (§11.6, W-28). */
 	if ((vm_flags & GHCI_VM_FLAG_PROTECTED) != 0) {
 		if (!a->cap_protected_mem || !vm->is_protected)
 			return STATUS_NOT_SUPPORTED;
@@ -263,7 +264,7 @@ ghci_vm_map_range(
 			uint64_t vram_end = a->vram_base + a->vram_size;
 			uint64_t fw_end = a->fw_vram_base + a->fw_vram_size;
 
-			if (phys < a->vram_base || phys > vram_end - size)
+			if (size > a->vram_size || phys < a->vram_base || phys > vram_end - size)
 				return STATUS_ACCESS_VIOLATION;
 			if (a->fw_vram_size != 0 &&
 			    phys < fw_end && phys + size > a->fw_vram_base)
@@ -273,15 +274,55 @@ ghci_vm_map_range(
 
 	ghci_mutex_acquire(&a->vm_op_mutex);
 
-	if (vm->guilty_fault || a->device_faulted || a->reset_required) {
+	if (vm->guilty_fault) {
 		ghci_mutex_release(&a->vm_op_mutex);
 		return STATUS_DEVICE_HUNG;
 	}
 
-	/* Propagate to HW BEFORE mutating shadow VMA so shadow never diverges (W-18). */
-	if (vm->hw_session_open) {
+	/*
+	 * W-19: Detect any overlapping existing shadow VMA in [gpu_va, gpu_va + size)
+	 * BEFORE calling emit_hw_vm_map_locked(). Unmap overlaps first so in-place
+	 * VidMm PTE updates never cause HW COLLISION or duplicate shadow extents.
+	 */
+	{
+		uint64_t end = gpu_va + size;
+		uint8_t has_overlap = 0u;
+
+		for (cur = vm->vma_head; cur != NULL; cur = cur->next) {
+			if (cur->gpu_va >= end)
+				break;
+			if (cur->gpu_va + cur->size > gpu_va) {
+				has_overlap = 1u;
+				break;
+			}
+		}
+		if (has_overlap) {
+			st = ghci_vm_unmap_range_locked(a, vm, gpu_va, size);
+			if (!NT_SUCCESS(st)) {
+				ghci_mutex_release(&a->vm_op_mutex);
+				return st;
+			}
+		}
+	}
+
+	/* Pre-allocate extent node before mutating HW so map cannot fail after HW commit (W-62). */
+	ext = (GHCI_VMA_EXTENT *)ghci_kalloc(sizeof(*ext));
+	if (ext == NULL) {
+		ghci_mutex_release(&a->vm_op_mutex);
+		return STATUS_NO_MEMORY;
+	}
+
+	/*
+	 * W-50: If the adapter is awaiting reset, record the OS mapping in the
+	 * shadow VMA and return STATUS_SUCCESS so post-reset replay matches OS
+	 * VidMm state. When healthy and session is open, propagate to HW first;
+	 * if a timeout/hang triggers reset_required during map, still record the
+	 * shadow extent so replay restores it after reset.
+	 */
+	if (vm->hw_session_open && !a->device_faulted && !a->reset_required) {
 		st = emit_hw_vm_map_locked(a, vm, gpu_va, phys, size, vm_flags);
-		if (!NT_SUCCESS(st)) {
+		if (!NT_SUCCESS(st) && !a->device_faulted && !a->reset_required) {
+			ghci_kfree(ext);
 			ghci_mutex_release(&a->vm_op_mutex);
 			return st;
 		}
@@ -296,15 +337,8 @@ ghci_vm_map_range(
 	    prev->phys + prev->size == phys &&
 	    prev->vm_flags == vm_flags) {
 		prev->size += size;
+		ghci_kfree(ext);
 	} else {
-		ext = (GHCI_VMA_EXTENT *)ghci_kalloc(sizeof(*ext));
-		if (ext == NULL) {
-			if (vm->hw_session_open)
-				(void)emit_hw_vm_unmap_locked(a, vm, gpu_va, size);
-			ghci_mutex_release(&a->vm_op_mutex);
-			return STATUS_NO_MEMORY;
-		}
-
 		ext->gpu_va = gpu_va;
 		ext->phys = phys;
 		ext->size = size;
@@ -323,11 +357,13 @@ ghci_vm_map_range(
 }
 
 /*
- * Removes or splits overlapping shadow VMA extents for [gpu_va, gpu_va + size)
- * and emits CMD_VM_UNMAP FIRST if the hardware session is open (W-18, W-38).
+ * Internal unmap helper (caller holds a->vm_op_mutex).
+ * W-50: Shadow VMA ALWAYS obeys OS unmap requests (even when device_faulted /
+ * reset_required or when HW unmap fails/times out) so post-reset replay can
+ * NEVER remap physical pages the OS has already freed and reassigned.
  */
-NTSTATUS
-ghci_vm_unmap_range(
+static NTSTATUS
+ghci_vm_unmap_range_locked(
 	GHCI_ADAPTER *a,
 	GHCI_PROCESS_VM *vm,
 	uint64_t gpu_va,
@@ -336,34 +372,43 @@ ghci_vm_unmap_range(
 	GHCI_VMA_EXTENT *cur;
 	GHCI_VMA_EXTENT *prev;
 	GHCI_VMA_EXTENT *next;
-	GHCI_VMA_EXTENT *tail;
+	GHCI_VMA_EXTENT *spare_tail = NULL;
 	uint64_t end;
 	uint64_t cur_end;
 	uint64_t delta;
+	uint8_t needs_split = 0u;
 	NTSTATUS st;
-
-	if (a == NULL || vm == NULL || size == 0 || gpu_va > UINT64_MAX - size)
-		return STATUS_INVALID_PARAMETER;
 
 	end = gpu_va + size;
 
-	ghci_mutex_acquire(&a->vm_op_mutex);
-
-	if (a->device_faulted || a->reset_required) {
-		ghci_mutex_release(&a->vm_op_mutex);
-		return STATUS_DEVICE_HUNG;
+	/* Only require a split allocation if an existing extent strictly straddles [gpu_va, end). */
+	for (cur = vm->vma_head; cur != NULL; cur = cur->next) {
+		if (cur->gpu_va >= end)
+			break;
+		if (cur->gpu_va < gpu_va && cur->gpu_va + cur->size > end) {
+			needs_split = 1u;
+			break;
+		}
+	}
+	if (needs_split) {
+		spare_tail = (GHCI_VMA_EXTENT *)ghci_kalloc(sizeof(*spare_tail));
+		if (spare_tail == NULL)
+			return STATUS_NO_MEMORY;
 	}
 
 	/*
-	 * Execute HW unmap + NEED_BUF retry + PT reclamation BEFORE modifying
-	 * the shadow VMA list so a failed unmap never desyncs shadow state (W-18).
+	 * Propagate to HW when healthy and open; if HW unmap fails or times out,
+	 * latch a->reset_required (blocking all further GPU execution until
+	 * CTRL.RESET wipes HW PTEs) and STILL remove the range from shadow VMA
+	 * below so post-reset replay never remaps OS-freed pages (W-50).
 	 */
-	if (vm->hw_session_open) {
+	if (vm->hw_session_open && !vm->guilty_fault &&
+	    !a->device_faulted && !a->reset_required) {
 		st = emit_hw_vm_unmap_locked(a, vm, gpu_va, size);
-		if (!NT_SUCCESS(st)) {
-			ghci_mutex_release(&a->vm_op_mutex);
-			return st;
-		}
+		if (!NT_SUCCESS(st))
+			a->reset_required = 1u;
+		else
+			vm->needs_cache_inval = 1u;
 	}
 
 	prev = NULL;
@@ -392,12 +437,9 @@ ghci_vm_unmap_range(
 			cur = next;
 			continue;
 		} else if (cur->gpu_va < gpu_va && cur_end > end) {
-			tail = (GHCI_VMA_EXTENT *)ghci_kalloc(sizeof(*tail));
-			if (tail == NULL) {
-				ghci_mutex_release(&a->vm_op_mutex);
-				return STATUS_NO_MEMORY;
-			}
+			GHCI_VMA_EXTENT *tail = spare_tail;
 
+			spare_tail = NULL;
 			tail->gpu_va = end;
 			tail->phys = cur->phys + (end - cur->gpu_va);
 			tail->size = cur_end - end;
@@ -420,8 +462,32 @@ ghci_vm_unmap_range(
 		cur = next;
 	}
 
-	ghci_mutex_release(&a->vm_op_mutex);
+	if (spare_tail != NULL)
+		ghci_kfree(spare_tail);
+
 	return STATUS_SUCCESS;
+}
+
+/*
+ * Removes or splits overlapping shadow VMA extents for [gpu_va, gpu_va + size)
+ * and emits CMD_VM_UNMAP FIRST if the hardware session is open (W-18, W-28, W-38).
+ */
+NTSTATUS
+ghci_vm_unmap_range(
+	GHCI_ADAPTER *a,
+	GHCI_PROCESS_VM *vm,
+	uint64_t gpu_va,
+	uint64_t size)
+{
+	NTSTATUS st;
+
+	if (a == NULL || vm == NULL || size == 0 || gpu_va > UINT64_MAX - size)
+		return STATUS_INVALID_PARAMETER;
+
+	ghci_mutex_acquire(&a->vm_op_mutex);
+	st = ghci_vm_unmap_range_locked(a, vm, gpu_va, size);
+	ghci_mutex_release(&a->vm_op_mutex);
+	return st;
 }
 
 /*
@@ -677,7 +743,7 @@ ghci_session_handle_fault(
  * next submission lazily reopens and replays each VM's shadow VMA.
  */
 void
-ghci_session_invalidate_all_hw(
+ghci_session_invalidate_all_hw_locked(
 	GHCI_ADAPTER *a)
 {
 	GHCI_SESSION_MGR *m;
@@ -687,21 +753,31 @@ ghci_session_invalidate_all_hw(
 		return;
 
 	m = a->session_mgr;
-
-	ghci_mutex_acquire(&a->vm_op_mutex);
 	for (it = m->all_vms; it != NULL; it = it->all_next) {
 		if (it->hw_session_open || it->init_pt.dma_pa != 0 || it->pt_allocs != NULL) {
 			lru_remove(m, it);
 			it->hw_session_open = 0u;
 			it->fault_close_pending = 0u;
+			it->needs_cache_inval = 0u;
 			free_vm_pt_allocs(a, it);
 		}
 	}
 	m->open_count = 0;
+}
+
+void
+ghci_session_invalidate_all_hw(
+	GHCI_ADAPTER *a)
+{
+	if (a == NULL || a->session_mgr == NULL)
+		return;
+
+	ghci_mutex_acquire(&a->vm_op_mutex);
+	ghci_session_invalidate_all_hw_locked(a);
 	ghci_mutex_release(&a->vm_op_mutex);
 }
 
-/* Picks the least-recently-used resident session (preferring unpinned, excluding exclude_vm). */
+/* Picks the least-recently-used unpinned resident session (never evicts pinned, W-28). */
 static GHCI_PROCESS_VM *
 pick_lru_victim(
 	GHCI_SESSION_MGR *m,
@@ -712,11 +788,6 @@ pick_lru_victim(
 	while (victim != NULL && (victim == exclude_vm || victim->pinned))
 		victim = victim->lru_prev;
 
-	if (victim == NULL) {
-		victim = m->lru_tail;
-		while (victim != NULL && victim == exclude_vm)
-			victim = victim->lru_prev;
-	}
 	return victim;
 }
 
@@ -836,28 +907,32 @@ reclaim_vm_pt_range(
 			uint32_t ov_bytes = (uint32_t)(ov_end - ov_start);
 
 			if (node->buf.is_vram) {
-				ghci_pt_free_vram_range(a, ov_start, ov_bytes);
 				if (ov_start == nstart && ov_end == nend) {
+					ghci_pt_free_vram_range(a, ov_start, ov_bytes);
 					*pp = node->next;
 					ghci_kfree(node);
 					continue;
 				} else if (ov_start == nstart) {
+					ghci_pt_free_vram_range(a, ov_start, ov_bytes);
 					node->buf.dma_pa = ov_end;
 					node->buf.size_bytes = (uint32_t)(nend - ov_end);
 				} else if (ov_end == nend) {
+					ghci_pt_free_vram_range(a, ov_start, ov_bytes);
 					node->buf.size_bytes = (uint32_t)(ov_start - nstart);
 				} else {
+					/* W-62: Allocate split tail BEFORE freeing so OOM never drops upper half. */
 					GHCI_PT_ALLOC *tail =
 						(GHCI_PT_ALLOC *)ghci_kalloc(sizeof(*tail));
 					if (tail != NULL) {
+						ghci_pt_free_vram_range(a, ov_start, ov_bytes);
 						tail->buf.cpu_va = NULL;
 						tail->buf.dma_pa = ov_end;
 						tail->buf.size_bytes = (uint32_t)(nend - ov_end);
 						tail->buf.is_vram = 1u;
 						tail->next = node->next;
 						node->next = tail;
+						node->buf.size_bytes = (uint32_t)(ov_start - nstart);
 					}
-					node->buf.size_bytes = (uint32_t)(ov_start - nstart);
 				}
 			} else {
 				node->freed_bytes += ov_bytes;
@@ -935,20 +1010,18 @@ emit_hw_vm_map_locked(
 
 	comp = (GhciVmMapComp *)a->vm_comp_buf.cpu_va;
 
-	for (attempts = 0; attempts < 8u; attempts++) {
-		st = ghci_ring_wait_space(a, dwords * 2u);
-		if (!NT_SUCCESS(st))
-			return st;
-
+	for (attempts = 0; attempts < 64u; attempts++) {
 		memset(comp, 0, sizeof(*comp));
 		ghci_mem_barrier();
 
-		ghci_lock_acquire(&a->ring.lock);
-		pkt = ghci_ring_reserve_locked(a, dwords);
-		if (pkt == NULL) {
+		for (;;) {
+			st = ghci_ring_lock_with_space(a, dwords * 2u);
+			if (!NT_SUCCESS(st))
+				return st;
+			pkt = ghci_ring_reserve_locked(a, dwords);
+			if (pkt != NULL)
+				break;
 			ghci_lock_release(&a->ring.lock);
-			a->reset_required = 1u;
-			return STATUS_IO_TIMEOUT;
 		}
 
 		ghci_pkt_writer_init(&w, pkt, dwords);
@@ -1010,8 +1083,10 @@ emit_hw_vm_map_locked(
 								   size - half,
 								   vm_flags);
 					if (!NT_SUCCESS(st)) {
-						if (!a->reset_required)
-							(void)emit_hw_vm_unmap_locked(a, vm, gpu_va, half);
+						/* W-62: If rollback unmap fails, escalate to reset. */
+						if (!a->reset_required &&
+						    !NT_SUCCESS(emit_hw_vm_unmap_locked(a, vm, gpu_va, half)))
+							a->reset_required = 1u;
 						return st;
 					}
 					return STATUS_SUCCESS;
@@ -1061,21 +1136,20 @@ emit_hw_vm_unmap_locked(
 		uint32_t *pkt;
 		GhciPktWriter w;
 
-		st = ghci_ring_wait_space(a, dwords * 2u);
-		if (!NT_SUCCESS(st))
-			break;
-
 		memset(comp, 0, comp_buf.size_bytes);
 		ghci_mem_barrier();
 
-		ghci_lock_acquire(&a->ring.lock);
-		pkt = ghci_ring_reserve_locked(a, dwords);
-		if (pkt == NULL) {
+		for (;;) {
+			st = ghci_ring_lock_with_space(a, dwords * 2u);
+			if (!NT_SUCCESS(st))
+				break;
+			pkt = ghci_ring_reserve_locked(a, dwords);
+			if (pkt != NULL)
+				break;
 			ghci_lock_release(&a->ring.lock);
-			a->reset_required = 1u;
-			st = STATUS_IO_TIMEOUT;
-			break;
 		}
+		if (!NT_SUCCESS(st))
+			break;
 
 		ghci_pkt_writer_init(&w, pkt, dwords);
 		ghci_pkt_emit_vm_unmap(&w,
@@ -1116,6 +1190,12 @@ emit_hw_vm_unmap_locked(
 			comp_buf = big_buf;
 			is_temp_buf = 1u;
 			continue;
+		}
+
+		/* W-50: INVALID_SESSION (1) on a faulted/closed session means no live PTEs remain. */
+		if (comp->status == GHCI_VM_UNMAP_INVALID_SESSION) {
+			st = STATUS_SUCCESS;
+			break;
 		}
 
 		if (comp->status != GHCI_VM_UNMAP_OK) {
@@ -1166,16 +1246,14 @@ emit_hw_session_close_locked(
 	if (!victim->hw_session_open)
 		return STATUS_SUCCESS;
 
-	st = ghci_ring_wait_space(a, dwords * 2u);
-	if (!NT_SUCCESS(st))
-		return st;
-
-	ghci_lock_acquire(&a->ring.lock);
-	pkt = ghci_ring_reserve_locked(a, dwords);
-	if (pkt == NULL) {
+	for (;;) {
+		st = ghci_ring_lock_with_space(a, dwords * 2u);
+		if (!NT_SUCCESS(st))
+			return st;
+		pkt = ghci_ring_reserve_locked(a, dwords);
+		if (pkt != NULL)
+			break;
 		ghci_lock_release(&a->ring.lock);
-		a->reset_required = 1u;
-		return STATUS_IO_TIMEOUT;
 	}
 
 	ghci_pkt_writer_init(&w, pkt, dwords);
@@ -1237,21 +1315,17 @@ emit_hw_session_open_locked(
 		init_bytes = vm->init_pt.size_bytes;
 	}
 
-	st = ghci_ring_wait_space(a, dwords * 2u);
-	if (!NT_SUCCESS(st)) {
-		if (vm->init_pt.dma_pa != 0)
-			ghci_pt_free_mem(a, &vm->init_pt);
-		return st;
-	}
-
-	ghci_lock_acquire(&a->ring.lock);
-	pkt = ghci_ring_reserve_locked(a, dwords);
-	if (pkt == NULL) {
+	for (;;) {
+		st = ghci_ring_lock_with_space(a, dwords * 2u);
+		if (!NT_SUCCESS(st)) {
+			if (vm->init_pt.dma_pa != 0)
+				ghci_pt_free_mem(a, &vm->init_pt);
+			return st;
+		}
+		pkt = ghci_ring_reserve_locked(a, dwords);
+		if (pkt != NULL)
+			break;
 		ghci_lock_release(&a->ring.lock);
-		if (vm->init_pt.dma_pa != 0)
-			ghci_pt_free_mem(a, &vm->init_pt);
-		a->reset_required = 1u;
-		return STATUS_IO_TIMEOUT;
 	}
 
 	ghci_pkt_writer_init(&w, pkt, dwords);

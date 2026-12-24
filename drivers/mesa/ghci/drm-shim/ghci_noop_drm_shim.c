@@ -35,6 +35,7 @@
 #include "drm-uapi/ghci_drm.h"
 #include "ghci/ghci_cmd.h"
 #include "ghci/ghci_regs.h"
+#include "drm-uapi/ghci_validate.h"
 #include "util/anon_file.h"
 #include "util/log.h"
 #include "util/u_math.h"
@@ -47,27 +48,72 @@ struct ghci_shim_bo {
    uint32_t flags;
 };
 
+struct ghci_shim_vm_map {
+   bool used;
+   uint32_t vm_id;
+   uint64_t va;
+   uint64_t size;
+   uint64_t mem_addr; /* offset inside shim_device.mem_fd */
+};
+
+struct ghci_shim_flat_map {
+   bool used;
+   uint64_t gpu_addr;
+   uint64_t size;
+   uint64_t mem_addr;
+};
+
+struct ghci_shim_prime_entry {
+   bool used;
+   dev_t dev;
+   ino_t ino;
+   uint32_t handle;
+};
+
 struct ghci_shim_syncobj {
    bool used;
    bool signaled;
    uint64_t point;
 };
 
+struct ghci_shim_vm_state {
+   bool used;
+   bool viewport_set;
+   bool scissor_set;
+   bool in_render_pass;
+   bool active_query;
+   uint32_t active_query_flags;
+   bool saw_icache_inval;
+   bool saw_l1d_inval;
+   bool saw_l2_inval;
+};
+
 #define GHCI_SHIM_MAX_VMS      256u
 #define GHCI_SHIM_MAX_SYNCOBJS 1024u
+#define GHCI_SHIM_MAX_VM_MAPS  4096u
+#define GHCI_SHIM_MAX_FLAT     4096u
+#define GHCI_SHIM_MAX_PRIME    256u
 
 static uint32_t ghci_shim_caps[GHCI_CAPS_V11_MAX_DWORDS];
 static uint32_t ghci_shim_caps_dwords = GHCI_CAPS_MAX_DWORDS;
 static uint64_t ghci_shim_next_addr = 0x100000;
 static uint64_t ghci_shim_next_vram_addr = 0x81000000ull;
+static uint64_t ghci_shim_vram_base = 0x80000000ull;
+static uint32_t ghci_shim_max_inline_dw = 65024u;
 static bool ghci_shim_mmu = false;
 static bool ghci_shim_v11 = false;
 static bool ghci_shim_vram = false;
+static bool ghci_shim_high_flat_vram = false;
+static bool ghci_shim_uma = false;
+static bool ghci_shim_no_profile = false;
 static bool ghci_shim_secondary_ring = true;
 
 static mtx_t ghci_shim_state_lock;
-static bool ghci_shim_vms[GHCI_SHIM_MAX_VMS];
+static struct ghci_shim_vm_state ghci_shim_vms[GHCI_SHIM_MAX_VMS];
 static struct ghci_shim_syncobj ghci_shim_syncobjs[GHCI_SHIM_MAX_SYNCOBJS];
+static struct ghci_shim_vm_map ghci_shim_vm_maps[GHCI_SHIM_MAX_VM_MAPS];
+static struct ghci_shim_flat_map ghci_shim_flat_maps[GHCI_SHIM_MAX_FLAT];
+static struct ghci_shim_prime_entry ghci_shim_primes[GHCI_SHIM_MAX_PRIME];
 
 /* The per-format bits (ghci.md 3.2.5). */
 #define FMT_OPT(b)  ((uint32_t)(b))
@@ -101,6 +147,7 @@ ghci_shim_example_caps(uint32_t *c)
       c[GHCI_CAPS_WORD_BLOCK_INFO] = (GHCI_CAPS_MAX_DWORDS << 16) | 1u;
    }
    c[GHCI_CAPS_WORD_DEVICE_CAPS] = GHCI_DEV_CAP_GSI1 |
+                                   (ghci_shim_uma ? GHCI_DEV_CAP_UMA : 0u) |
                                    (ghci_shim_secondary_ring ? GHCI_DEV_CAP_SECONDARY_RING : 0u) |
                                    GHCI_DEV_CAP_INDIRECT_DRAW |
                                    GHCI_DEV_CAP_BLT |
@@ -113,8 +160,11 @@ ghci_shim_example_caps(uint32_t *c)
                                        (16u << 20) |
                                        GHCI_EXT_FEAT_LOGIC_OP |
                                        GHCI_EXT_FEAT_FAST_CLEAR |
+                                       GHCI_EXT_FEAT_BLT_SCALE |
                                        (ghci_shim_v11 ? (GHCI_EXT_FEAT_MRT_BLEND |
                                                          GHCI_EXT_FEAT_SUBGROUP) : 0u);
+   if (ghci_shim_uma)
+      c[GHCI_CAP_WORD_MEM_CACHE_CFG] = 256u | (4u << 16); /* 256 KiB 4-way L2 */
    c[GHCI_CAP_WORD_DISP_PCLK_INFO] = (1u << 18); /* HAS_CURSOR */
    c[GHCI_CAPS_WORD_EXT_CAP_FMT0] = GHCI_EXT_FMT_TU_BILINEAR | (1u << 9) |
                                     (1u << 12) |
@@ -131,7 +181,7 @@ ghci_shim_example_caps(uint32_t *c)
 
    if (ghci_shim_v11) {
       c[GHCI_CAPS_WORD_EXT_CAP_FEATURE2] =
-         GHCI_CAP2_VK13_PROFILE |
+         (ghci_shim_no_profile ? 0u : GHCI_CAP2_VK13_PROFILE) |
          GHCI_CAP2_SYNC2 |
          GHCI_CAP2_DEPTH_BOUNDS |
          GHCI_CAP2_DYNAMIC_RENDERING |
@@ -175,8 +225,15 @@ ghci_shim_example_caps(uint32_t *c)
    f[GHCI_FMT_R32G32B32_SFLOAT] = FMT_BUF(B_VERTEX);
    f[GHCI_FMT_R32G32B32A32_SFLOAT] = FMT_OPT(F_SAMPLED | F_STORAGE) |
                                       FMT_BUF(B_VERTEX | B_STORAGE);
-   f[GHCI_FMT_R32_UINT] = FMT_OPT(F_STORAGE) |
+   f[GHCI_FMT_R32_UINT] = FMT_OPT(F_STORAGE | F_COLOR | F_SAMPLED |
+                                  F_BLIT_SRC | F_BLIT_DST) |
+                          FMT_LIN(F_COLOR | F_SAMPLED |
+                                  F_BLIT_SRC | F_BLIT_DST) |
                           FMT_BUF(B_VERTEX | B_STORAGE);
+   f[GHCI_FMT_R8G8B8A8_UINT] = FMT_OPT(F_COLOR | F_SAMPLED |
+                                       F_BLIT_SRC | F_BLIT_DST) |
+                               FMT_LIN(F_COLOR | F_SAMPLED |
+                                       F_BLIT_SRC | F_BLIT_DST);
 
    if (ghci_shim_v11) {
       /* Populate ASTC LDR/HDR and Y'CbCr formats in FMT2 table at word 288. */
@@ -238,8 +295,24 @@ ghci_shim_load_caps(void)
    ghci_shim_v11 = v11_env && atoi(v11_env) != 0;
    const char *vram_env = getenv("GHCI_SHIM_VRAM");
    ghci_shim_vram = vram_env && atoi(vram_env) != 0;
+   const char *uma_env = getenv("GHCI_SHIM_UMA");
+   ghci_shim_uma = uma_env && atoi(uma_env) != 0;
+   if (ghci_shim_uma)
+      ghci_shim_vram = false;
+   const char *noprof_env = getenv("GHCI_SHIM_NO_PROFILE");
+   ghci_shim_no_profile = noprof_env && atoi(noprof_env) != 0;
    const char *nosec_env = getenv("GHCI_SHIM_NO_SECONDARY_RING");
    ghci_shim_secondary_ring = !(nosec_env && atoi(nosec_env) != 0);
+   const char *high_vram_env = getenv("GHCI_SHIM_HIGH_FLAT_VRAM");
+   ghci_shim_high_flat_vram = high_vram_env && atoi(high_vram_env) != 0;
+   if (ghci_shim_high_flat_vram) {
+      ghci_shim_vram = true;
+      ghci_shim_vram_base = 0x100000000ull;
+      ghci_shim_next_vram_addr = 0x101000000ull;
+   }
+   const char *max_inl_env = getenv("GHCI_SHIM_MAX_INLINE_DW");
+   if (max_inl_env && atoi(max_inl_env) > 0)
+      ghci_shim_max_inline_dw = (uint32_t)atoi(max_inl_env);
 
    const char *path = getenv("GHCI_SHIM_CAPS");
 
@@ -547,6 +620,20 @@ ghci_shim_prime_handle_to_fd(int fd, unsigned long request, void *arg)
    drm_shim_bo_put(bo);
    if (dmabuf_fd < 0)
       return ghci_shim_fail(ENOMEM);
+   struct stat st;
+   if (fstat(dmabuf_fd, &st) == 0) {
+      mtx_lock(&ghci_shim_state_lock);
+      for (uint32_t i = 0; i < GHCI_SHIM_MAX_PRIME; i++) {
+         if (!ghci_shim_primes[i].used) {
+            ghci_shim_primes[i].used = true;
+            ghci_shim_primes[i].dev = st.st_dev;
+            ghci_shim_primes[i].ino = st.st_ino;
+            ghci_shim_primes[i].handle = req->handle;
+            break;
+         }
+      }
+      mtx_unlock(&ghci_shim_state_lock);
+   }
    req->fd = dmabuf_fd;
    return 0;
 }
@@ -558,8 +645,33 @@ ghci_shim_prime_fd_to_handle(int fd, unsigned long request, void *arg)
    struct drm_prime_handle *req = arg;
    struct stat st;
    uint64_t size = 4096;
-   if (fstat(req->fd, &st) == 0 && st.st_size > 0)
+   bool have_stat = (fstat(req->fd, &st) == 0);
+   if (have_stat && st.st_size > 0)
       size = align64((uint64_t)st.st_size, 4096);
+
+   /* M-18: Match real DRM PRIME behavior — re-importing the same dma-buf
+    * returns the existing GEM handle if still open in this fd. */
+   if (have_stat) {
+      uint32_t existing = 0;
+      mtx_lock(&ghci_shim_state_lock);
+      for (uint32_t i = 0; i < GHCI_SHIM_MAX_PRIME; i++) {
+         if (ghci_shim_primes[i].used &&
+             ghci_shim_primes[i].dev == st.st_dev &&
+             ghci_shim_primes[i].ino == st.st_ino) {
+            existing = ghci_shim_primes[i].handle;
+            break;
+         }
+      }
+      mtx_unlock(&ghci_shim_state_lock);
+      if (existing) {
+         struct shim_bo *ex_bo = drm_shim_bo_lookup(shim_fd, existing);
+         if (ex_bo) {
+            drm_shim_bo_put(ex_bo);
+            req->handle = existing;
+            return 0;
+         }
+      }
+   }
 
    struct ghci_shim_bo *ghci_bo = calloc(1, sizeof(*ghci_bo));
    if (!ghci_bo)
@@ -572,11 +684,38 @@ ghci_shim_prime_fd_to_handle(int fd, unsigned long request, void *arg)
    }
    mtx_lock(&ghci_shim_state_lock);
    ghci_bo->gpu_addr = ghci_shim_mmu ? 0 : ghci_shim_next_addr;
-   if (!ghci_shim_mmu)
+   if (!ghci_shim_mmu) {
       ghci_shim_next_addr += align64(size, 4096);
+      for (uint32_t i = 0; i < GHCI_SHIM_MAX_FLAT; i++) {
+         if (!ghci_shim_flat_maps[i].used) {
+            ghci_shim_flat_maps[i] = (struct ghci_shim_flat_map) {
+               .used = true,
+               .gpu_addr = ghci_bo->gpu_addr,
+               .size = size,
+               .mem_addr = ghci_bo->base.mem_addr,
+            };
+            break;
+         }
+      }
+   }
    mtx_unlock(&ghci_shim_state_lock);
 
    req->handle = drm_shim_bo_get_handle(shim_fd, &ghci_bo->base);
+   if (have_stat) {
+      mtx_lock(&ghci_shim_state_lock);
+      for (uint32_t i = 0; i < GHCI_SHIM_MAX_PRIME; i++) {
+         if (!ghci_shim_primes[i].used) {
+            ghci_shim_primes[i] = (struct ghci_shim_prime_entry) {
+               .used = true,
+               .dev = st.st_dev,
+               .ino = st.st_ino,
+               .handle = req->handle,
+            };
+            break;
+         }
+      }
+      mtx_unlock(&ghci_shim_state_lock);
+   }
    drm_shim_bo_put(&ghci_bo->base);
    return 0;
 }
@@ -620,15 +759,17 @@ ghci_shim_dev_query(int fd, unsigned long request, void *arg)
          .caps_bytes = ghci_shim_caps_dwords * 4u,
          .gclk_hz = ghci_shim_caps[GHCI_CAPS_WORD_GCLK_HZ],
          .max_chunks = 64,
-         .max_chunk_dwords = 1u << 20,
+         .max_chunk_dwords = (!ghci_shim_mmu || !ghci_shim_secondary_ring)
+                                ? ghci_shim_max_inline_dw
+                                : (1u << 20),
          .va_start = ghci_shim_mmu ? 0x100000ull : 0,
          .va_end = ghci_shim_mmu ? 0x80000000ull : 0,
-         .local_base = ghci_shim_vram ? 0x80000000ull : 0,
+         .local_base = ghci_shim_vram ? ghci_shim_vram_base : 0,
          .local_size = ghci_shim_vram ? 0x10000000ull : 0,
          .host_limit = 0x80000000ull,
          .ext_cap_feature2 = ghci_shim_caps[GHCI_CAPS_WORD_EXT_CAP_FEATURE2],
          .caps_dwords = ghci_shim_caps_dwords,
-         .fw_local_base = ghci_shim_vram ? 0x80000000ull : 0,
+         .fw_local_base = ghci_shim_vram ? ghci_shim_vram_base : 0,
          .fw_local_size = ghci_shim_vram ? 0x01000000ull : 0,
          .timestamp_hz = ghci_shim_caps[GHCI_CAPS_WORD_TIMESTAMP_HZ],
       };
@@ -660,7 +801,7 @@ ghci_shim_bo_create(int fd, unsigned long request, void *arg)
    if (!ghci_shim_mmu) {
       mtx_lock(&ghci_shim_state_lock);
       if (create->flags & DRM_GHCI_BO_LOCAL) {
-         if (ghci_shim_next_vram_addr + size > 0x90000000ull) {
+         if (ghci_shim_next_vram_addr + size > ghci_shim_vram_base + 0x10000000ull) {
             mtx_unlock(&ghci_shim_state_lock);
             drm_shim_bo_put(&bo->base);
             return ghci_shim_fail(ENOMEM);
@@ -670,6 +811,17 @@ ghci_shim_bo_create(int fd, unsigned long request, void *arg)
       } else {
          bo->gpu_addr = ghci_shim_next_addr;
          ghci_shim_next_addr += size;
+      }
+      for (uint32_t i = 0; i < GHCI_SHIM_MAX_FLAT; i++) {
+         if (!ghci_shim_flat_maps[i].used) {
+            ghci_shim_flat_maps[i] = (struct ghci_shim_flat_map) {
+               .used = true,
+               .gpu_addr = bo->gpu_addr,
+               .size = size,
+               .mem_addr = bo->base.mem_addr,
+            };
+            break;
+         }
       }
       mtx_unlock(&ghci_shim_state_lock);
    }
@@ -744,8 +896,9 @@ ghci_shim_vm_create(int fd, unsigned long request, void *arg)
    mtx_lock(&ghci_shim_state_lock);
    uint32_t vm_id = 0;
    for (uint32_t i = 1; i < GHCI_SHIM_MAX_VMS; i++) {
-      if (!ghci_shim_vms[i]) {
-         ghci_shim_vms[i] = true;
+      if (!ghci_shim_vms[i].used) {
+         memset(&ghci_shim_vms[i], 0, sizeof(ghci_shim_vms[i]));
+         ghci_shim_vms[i].used = true;
          vm_id = i;
          break;
       }
@@ -769,11 +922,16 @@ ghci_shim_vm_destroy(int fd, unsigned long request, void *arg)
 
    mtx_lock(&ghci_shim_state_lock);
    if (req->vm_id == 0 || req->vm_id >= GHCI_SHIM_MAX_VMS ||
-       !ghci_shim_vms[req->vm_id]) {
+       !ghci_shim_vms[req->vm_id].used) {
       mtx_unlock(&ghci_shim_state_lock);
       return ghci_shim_fail(ENOENT);
    }
-   ghci_shim_vms[req->vm_id] = false;
+   memset(&ghci_shim_vms[req->vm_id], 0, sizeof(ghci_shim_vms[req->vm_id]));
+   for (uint32_t i = 0; i < GHCI_SHIM_MAX_VM_MAPS; i++) {
+      if (ghci_shim_vm_maps[i].used &&
+          ghci_shim_vm_maps[i].vm_id == req->vm_id)
+         ghci_shim_vm_maps[i].used = false;
+   }
    mtx_unlock(&ghci_shim_state_lock);
    return 0;
 }
@@ -785,7 +943,7 @@ ghci_shim_vm_get_state(int fd, unsigned long request, void *arg)
 
    mtx_lock(&ghci_shim_state_lock);
    bool valid = req->vm_id > 0 && req->vm_id < GHCI_SHIM_MAX_VMS &&
-                ghci_shim_vms[req->vm_id];
+                ghci_shim_vms[req->vm_id].used;
    mtx_unlock(&ghci_shim_state_lock);
 
    if (!valid)
@@ -808,7 +966,7 @@ ghci_shim_vm_bind(int fd, unsigned long request, void *arg)
 
    mtx_lock(&ghci_shim_state_lock);
    bool valid = req->vm_id > 0 && req->vm_id < GHCI_SHIM_MAX_VMS &&
-                ghci_shim_vms[req->vm_id];
+                ghci_shim_vms[req->vm_id].used;
    mtx_unlock(&ghci_shim_state_lock);
    if (!valid)
       return ghci_shim_fail(ENOENT);
@@ -829,10 +987,44 @@ ghci_shim_vm_bind(int fd, unsigned long request, void *arg)
          if (!bo)
             return ghci_shim_fail(ENOENT);
          bool oob = op->bo_offset + op->size > bo->size;
+         uint64_t mem_addr = bo->mem_addr + op->bo_offset;
          drm_shim_bo_put(bo);
          if (oob)
             return ghci_shim_fail(EINVAL);
-      } else if (op->op != DRM_GHCI_VM_BIND_OP_UNMAP) {
+
+         mtx_lock(&ghci_shim_state_lock);
+         /* Remove any overlapping mapping for this VM, then insert. */
+         for (uint32_t m = 0; m < GHCI_SHIM_MAX_VM_MAPS; m++) {
+            if (ghci_shim_vm_maps[m].used &&
+                ghci_shim_vm_maps[m].vm_id == req->vm_id &&
+                ghci_shim_vm_maps[m].va < op->va + op->size &&
+                ghci_shim_vm_maps[m].va + ghci_shim_vm_maps[m].size > op->va)
+               ghci_shim_vm_maps[m].used = false;
+         }
+         for (uint32_t m = 0; m < GHCI_SHIM_MAX_VM_MAPS; m++) {
+            if (!ghci_shim_vm_maps[m].used) {
+               ghci_shim_vm_maps[m] = (struct ghci_shim_vm_map) {
+                  .used = true,
+                  .vm_id = req->vm_id,
+                  .va = op->va,
+                  .size = op->size,
+                  .mem_addr = mem_addr,
+               };
+               break;
+            }
+         }
+         mtx_unlock(&ghci_shim_state_lock);
+      } else if (op->op == DRM_GHCI_VM_BIND_OP_UNMAP) {
+         mtx_lock(&ghci_shim_state_lock);
+         for (uint32_t m = 0; m < GHCI_SHIM_MAX_VM_MAPS; m++) {
+            if (ghci_shim_vm_maps[m].used &&
+                ghci_shim_vm_maps[m].vm_id == req->vm_id &&
+                ghci_shim_vm_maps[m].va < op->va + op->size &&
+                ghci_shim_vm_maps[m].va + ghci_shim_vm_maps[m].size > op->va)
+               ghci_shim_vm_maps[m].used = false;
+         }
+         mtx_unlock(&ghci_shim_state_lock);
+      } else {
          return ghci_shim_fail(EINVAL);
       }
    }
@@ -847,56 +1039,293 @@ ghci_shim_vm_bind(int fd, unsigned long request, void *arg)
 }
 
 static bool
-ghci_shim_flat_opcode_allowed(uint32_t hdr)
+ghci_shim_lookup_mem_off(uint32_t vm_id, uint64_t addr, uint64_t len,
+                         uint64_t *mem_off_out)
 {
-   uint32_t op = GHCI_HEADER_OPCODE(hdr);
-   uint32_t dev_caps = ghci_shim_caps[GHCI_CAPS_WORD_DEVICE_CAPS];
+   bool found = false;
+   mtx_lock(&ghci_shim_state_lock);
+   if (ghci_shim_mmu) {
+      for (uint32_t m = 0; m < GHCI_SHIM_MAX_VM_MAPS; m++) {
+         const struct ghci_shim_vm_map *e = &ghci_shim_vm_maps[m];
+         if (e->used && e->vm_id == vm_id &&
+             addr >= e->va && addr + len <= e->va + e->size) {
+            *mem_off_out = e->mem_addr + (addr - e->va);
+            found = true;
+            break;
+         }
+      }
+   } else {
+      for (uint32_t m = 0; m < GHCI_SHIM_MAX_FLAT; m++) {
+         const struct ghci_shim_flat_map *e = &ghci_shim_flat_maps[m];
+         if (e->used &&
+             addr >= e->gpu_addr && addr + len <= e->gpu_addr + e->size) {
+            *mem_off_out = e->mem_addr + (addr - e->gpu_addr);
+            found = true;
+            break;
+         }
+      }
+   }
+   mtx_unlock(&ghci_shim_state_lock);
+   return found;
+}
 
-   switch (op) {
-   case 0x00u: /* CMD_NOP */
-   case GHCI_CMD_BIND_PIPELINE:
-   case GHCI_CMD_BIND_VERTEX_BUFFERS:
-   case GHCI_CMD_BIND_INDEX_BUFFER:
-   case GHCI_CMD_BIND_DESCRIPTOR_TABLE:
-   case GHCI_CMD_SET_VIEWPORT:
-   case GHCI_CMD_SET_SCISSOR:
-   case GHCI_CMD_SET_DYNAMIC_STATE:
-   case GHCI_CMD_DRAW:
-   case GHCI_CMD_DRAW_INDEXED:
-   case GHCI_CMD_BEGIN_RENDER_PASS:
-   case GHCI_CMD_END_RENDER_PASS:
-   case GHCI_CMD_LOAD_CONST:
-   case GHCI_CMD_DISPATCH:
-   case GHCI_CMD_BARRIER:
-   case GHCI_CMD_BEGIN_QUERY:
-   case GHCI_CMD_END_QUERY:
-   case GHCI_CMD_WRITE_MEM:
+static bool
+ghci_shim_gpu_read(uint32_t vm_id, uint64_t addr, void *dst, size_t len)
+{
+   uint64_t off = 0;
+   if (!ghci_shim_lookup_mem_off(vm_id, addr, len, &off))
+      return false;
+   return pread(shim_device.mem_fd, dst, len, (off_t)off) == (ssize_t)len;
+}
+
+static bool
+ghci_shim_gpu_write(uint32_t vm_id, uint64_t addr, const void *src, size_t len)
+{
+   uint64_t off = 0;
+   if (!ghci_shim_lookup_mem_off(vm_id, addr, len, &off))
+      return false;
+   return pwrite(shim_device.mem_fd, src, len, (off_t)off) == (ssize_t)len;
+}
+
+static bool
+ghci_shim_fmt_is_int(uint8_t fmt)
+{
+   switch (fmt) {
+   case GHCI_FMT_R8_UINT:
+   case GHCI_FMT_R8_SINT:
+   case GHCI_FMT_R8G8_UINT:
+   case GHCI_FMT_R8G8_SINT:
+   case GHCI_FMT_R8G8B8A8_UINT:
+   case GHCI_FMT_R8G8B8A8_SINT:
+   case GHCI_FMT_R16_UINT:
+   case GHCI_FMT_R16_SINT:
+   case GHCI_FMT_R16G16_UINT:
+   case GHCI_FMT_R16G16_SINT:
+   case GHCI_FMT_R16G16B16A16_UINT:
+   case GHCI_FMT_R16G16B16A16_SINT:
+   case GHCI_FMT_R32_UINT:
+   case GHCI_FMT_R32_SINT:
+   case GHCI_FMT_R32G32_UINT:
+   case GHCI_FMT_R32G32_SINT:
+   case GHCI_FMT_R32G32B32_UINT:
+   case GHCI_FMT_R32G32B32_SINT:
+   case GHCI_FMT_R32G32B32A32_UINT:
+   case GHCI_FMT_R32G32B32A32_SINT:
       return true;
-   case GHCI_CMD_DISPATCH_BASE:
-      return ghci_shim_v11;
-   case GHCI_CMD_BARRIER2:
-      return ghci_shim_v11 &&
-             !!(ghci_shim_caps[GHCI_CAPS_WORD_EXT_CAP_FEATURE2] &
-                GHCI_CAP2_SYNC2);
-   case GHCI_CMD_DRAW_INDIRECT:
-   case GHCI_CMD_DISPATCH_INDIRECT:
-      return !!(dev_caps & GHCI_DEV_CAP_INDIRECT_DRAW);
-   case GHCI_CMD_DRAW_MESH_TASKS:
-      return !!(dev_caps & GHCI_DEV_CAP_MESH_SHADER);
-   case GHCI_CMD_COPY_BUFFER:
-   case GHCI_CMD_COPY_IMAGE:
-   case GHCI_CMD_BLIT:
-   case GHCI_CMD_FILL_BUFFER:
-   case GHCI_CMD_RESOLVE_IMAGE:
-   case GHCI_CMD_COPY_BUFFER_TO_IMAGE:
-   case GHCI_CMD_COPY_IMAGE_TO_BUFFER:
-      /* CP firmware emulates these in SW when GHCI_DEV_CAP_BLT == 0. */
-      return true;
-   case GHCI_CMD_WRITE_TIMESTAMP:
-      return !(GHCI_HEADER_FLAGS(hdr) & 1u);
    default:
       return false;
    }
+}
+
+/*
+ * M-34: Semantic GHCI packet verifier — checks invariants that syntactic
+ * framing alone cannot catch (M-01, M-02, M-06, M-07, M-08, M-09, M-10,
+ * M-12, M-13, M-15, M-22) and emulates CMD_WRITE_MEM for events/queries.
+ */
+static int
+ghci_shim_check_semantics(uint32_t vm_id, const uint32_t *pkts, uint32_t dwords)
+{
+   struct ghci_shim_vm_state *st = &ghci_shim_vms[vm_id];
+   uint32_t pos = 0;
+
+   while (pos < dwords) {
+      uint32_t hdr = pkts[pos];
+      uint32_t op = GHCI_HEADER_OPCODE(hdr);
+      uint32_t flags = GHCI_HEADER_FLAGS(hdr);
+      uint32_t len = GHCI_HEADER_DWORDS(hdr);
+
+      switch (op) {
+      case GHCI_CMD_BARRIER: {
+         uint32_t bf = pkts[pos + 3];
+         if (bf & GHCI_BARRIER_FLAG_INVAL_ICACHE)
+            st->saw_icache_inval = true;
+         if (bf & GHCI_BARRIER_FLAG_INVAL_L1_DATA)
+            st->saw_l1d_inval = true;
+         if (bf & GHCI_BARRIER_FLAG_INVAL_L2)
+            st->saw_l2_inval = true;
+         break;
+      }
+      case GHCI_CMD_SET_VIEWPORT:
+         st->viewport_set = true;
+         break;
+      case GHCI_CMD_SET_SCISSOR:
+         st->scissor_set = true;
+         break;
+      case GHCI_CMD_BIND_PIPELINE: {
+         uint64_t pso_va = ((uint64_t)pkts[pos + 2] << 32) | pkts[pos + 1];
+         GhciPipelineState pso;
+         if (ghci_shim_gpu_read(vm_id, pso_va, &pso, sizeof(pso))) {
+            bool is_compute = (pso.cs_code_va != 0 && pso.vs_code_va == 0);
+            bool rast_discard = (pso.flags & (1u << 14)) != 0;
+            /* M-07: Non-discard graphics pipeline MUST provide non-zero fs_code_va. */
+            if (!is_compute && !rast_discard && pso.fs_code_va == 0) {
+               mesa_loge("ghci drm-shim: M-07 graphics PSO has fs_code_va == 0");
+               return -EINVAL;
+            }
+         }
+         break;
+      }
+      case GHCI_CMD_SET_DYNAMIC_STATE: {
+         uint32_t sid = pkts[pos + 1];
+         if (sid == GHCI_DYNAMIC_STATE_YCBCR_TABLE) {
+            uint64_t yva = ((uint64_t)pkts[pos + 3] << 32) | pkts[pos + 2];
+            GhciYcbcrConversionDesc yd;
+            if (ghci_shim_gpu_read(vm_id, yva, &yd, sizeof(yd))) {
+               /* M-10: Each 3-bit component swizzle must be in 0..5. */
+               for (uint32_t c = 0; c < 4u; c++) {
+                  uint32_t sw = (yd.components >> (c * 3u)) & 0x7u;
+                  if (sw > 5u) {
+                     mesa_loge("ghci drm-shim: M-10 invalid YCbCr swizzle %u", sw);
+                     return -EINVAL;
+                  }
+               }
+            }
+         }
+         break;
+      }
+      case GHCI_CMD_BEGIN_RENDER_PASS: {
+         if (st->in_render_pass) {
+            mesa_loge("ghci drm-shim: nested CMD_BEGIN_RENDER_PASS");
+            return -EPERM;
+         }
+         uint32_t ext_w = pkts[pos + 4] & 0xFFFFu;
+         uint32_t ext_h = pkts[pos + 4] >> 16;
+         /* M-22: Zero-extent render area is illegal. */
+         if (ext_w == 0 || ext_h == 0) {
+            mesa_loge("ghci drm-shim: M-22 zero render area extent");
+            return -EINVAL;
+         }
+         uint64_t rp_va = ((uint64_t)pkts[pos + 2] << 32) | pkts[pos + 1];
+         GhciRenderPassDesc rp;
+         if (ghci_shim_gpu_read(vm_id, rp_va, &rp, sizeof(rp))) {
+            if (rp.reserved0 & GHCI_RP_FLAG_HAS_EXT) {
+               GhciRenderPassDescExt rpe;
+               if (ghci_shim_gpu_read(vm_id, rp_va, &rpe, sizeof(rpe))) {
+                  /* M-08: Every set bit v of view_mask must satisfy v < layers. */
+                  if (rpe.view_mask != 0 &&
+                      (uint32_t)util_last_bit(rpe.view_mask) > rp.layers) {
+                     mesa_loge("ghci drm-shim: M-08 view_mask 0x%x exceeds layers %u",
+                               rpe.view_mask, rp.layers);
+                     return -EINVAL;
+                  }
+                  /* M-12: Reserved mip_level and base_array_layer must be 0. */
+                  if (rpe.depth_stencil_resolve.resolve_va != 0 &&
+                      (rpe.depth_stencil_resolve.mip_level != 0 ||
+                       rpe.depth_stencil_resolve.base_array_layer != 0)) {
+                     mesa_loge("ghci drm-shim: M-12 non-zero DS resolve reserved fields");
+                     return -EINVAL;
+                  }
+               }
+            }
+         }
+         st->in_render_pass = true;
+         break;
+      }
+      case GHCI_CMD_END_RENDER_PASS:
+         if (!st->in_render_pass) {
+            mesa_loge("ghci drm-shim: CMD_END_RENDER_PASS outside render pass");
+            return -EPERM;
+         }
+         st->in_render_pass = false;
+         break;
+      case GHCI_CMD_DRAW:
+      case GHCI_CMD_DRAW_INDEXED:
+      case GHCI_CMD_DRAW_INDIRECT:
+         if (!st->in_render_pass) {
+            mesa_loge("ghci drm-shim: draw outside render pass");
+            return -EPERM;
+         }
+         /* M-01: Viewport and scissor must have been set before drawing. */
+         if (!st->viewport_set || !st->scissor_set) {
+            mesa_loge("ghci drm-shim: M-01 draw without viewport/scissor");
+            return -EINVAL;
+         }
+         /* M-09: Preamble I$/L1D (+L2 on UMA 1.1) invalidation must precede work. */
+         if (!st->saw_icache_inval || !st->saw_l1d_inval ||
+             (ghci_shim_v11 && ghci_shim_uma && !st->saw_l2_inval)) {
+            mesa_loge("ghci drm-shim: M-09 missing preamble cache invalidation before draw");
+            return -EINVAL;
+         }
+         break;
+      case GHCI_CMD_DISPATCH:
+      case GHCI_CMD_DISPATCH_BASE:
+      case GHCI_CMD_DISPATCH_INDIRECT:
+         if (st->in_render_pass) {
+            mesa_loge("ghci drm-shim: dispatch inside render pass");
+            return -EPERM;
+         }
+         if (!st->saw_icache_inval || !st->saw_l1d_inval ||
+             (ghci_shim_v11 && ghci_shim_uma && !st->saw_l2_inval)) {
+            mesa_loge("ghci drm-shim: M-09 missing preamble cache invalidation before dispatch");
+            return -EINVAL;
+         }
+         break;
+      case GHCI_CMD_COPY_BUFFER:
+      case GHCI_CMD_COPY_IMAGE:
+      case GHCI_CMD_BLIT:
+      case GHCI_CMD_FILL_BUFFER:
+      case GHCI_CMD_RESOLVE_IMAGE:
+      case GHCI_CMD_COPY_BUFFER_TO_IMAGE:
+      case GHCI_CMD_COPY_IMAGE_TO_BUFFER:
+         /* M-02: §7.3 scoping matrix forbids 0x40..0x46 inside an open render pass. */
+         if (st->in_render_pass) {
+            mesa_loge("ghci drm-shim: M-02 transfer opcode 0x%02x inside render pass", op);
+            return -EPERM;
+         }
+         if (op == GHCI_CMD_RESOLVE_IMAGE) {
+            uint32_t params = pkts[pos + 10];
+            uint8_t fmt = (uint8_t)(params & 0xFFu);
+            uint32_t mode = (params >> 8) & 3u;
+            /* M-15: Integer resolve must use mode 3 (Sample Zero), never Average (0). */
+            if (ghci_shim_fmt_is_int(fmt) && mode == 0u) {
+               mesa_loge("ghci drm-shim: M-15 Average resolve on integer format 0x%02x", fmt);
+               return -EINVAL;
+            }
+         }
+         if (op == GHCI_CMD_BLIT) {
+            uint32_t ff = pkts[pos + 11];
+            uint8_t sfmt = (uint8_t)(ff & 0xFFu);
+            uint8_t dfmt = (uint8_t)((ff >> 8) & 0xFFu);
+            bool lin = !!(ff & (1u << 16));
+            /* M-13: Linear filter on integer blit raises INVALID_OP. */
+            if (lin && (ghci_shim_fmt_is_int(sfmt) || ghci_shim_fmt_is_int(dfmt))) {
+               mesa_loge("ghci drm-shim: M-13 linear blit on integer format");
+               return -EINVAL;
+            }
+         }
+         break;
+      case GHCI_CMD_BEGIN_QUERY:
+         st->active_query = true;
+         st->active_query_flags = pkts[pos + 3];
+         break;
+      case GHCI_CMD_END_QUERY:
+         /* M-06: CMD_END_QUERY flags must match CMD_BEGIN_QUERY flags. */
+         if (st->active_query &&
+             ((pkts[pos + 3] ^ st->active_query_flags) & (1u << 24))) {
+            mesa_loge("ghci drm-shim: M-06 CMD_END_QUERY flags mismatch");
+            return -EINVAL;
+         }
+         st->active_query = false;
+         break;
+      case GHCI_CMD_WRITE_MEM: {
+         uint64_t dst_va = ((uint64_t)pkts[pos + 2] << 32) | pkts[pos + 1];
+         bool w64 = !!(flags & GHCI_WRITE_MEM_FLAG_64);
+         if (w64) {
+            uint64_t v = ((uint64_t)pkts[pos + 4] << 32) | pkts[pos + 3];
+            (void)ghci_shim_gpu_write(vm_id, dst_va, &v, sizeof(v));
+         } else {
+            uint32_t v = pkts[pos + 3];
+            (void)ghci_shim_gpu_write(vm_id, dst_va, &v, sizeof(v));
+         }
+         break;
+      }
+      default:
+         break;
+      }
+
+      pos += len;
+   }
+   return 0;
 }
 
 static int
@@ -910,16 +1339,53 @@ ghci_shim_submit(int fd, unsigned long request, void *arg)
 
    mtx_lock(&ghci_shim_state_lock);
    bool valid = req->vm_id > 0 && req->vm_id < GHCI_SHIM_MAX_VMS &&
-                ghci_shim_vms[req->vm_id];
+                ghci_shim_vms[req->vm_id].used;
    mtx_unlock(&ghci_shim_state_lock);
    if (!valid)
       return ghci_shim_fail(ENOENT);
+
+   /* M-19: Enforce dev_info.max_chunks (64) just like the kernel ioctl. */
+   if (req->chunks.count > 64u)
+      return ghci_shim_fail(EINVAL);
 
    if (req->chunks.count &&
        req->chunks.stride < sizeof(struct drm_ghci_submit_chunk))
       return ghci_shim_fail(EINVAL);
    if (req->bos.count && req->bos.stride < sizeof(struct drm_ghci_submit_bo))
       return ghci_shim_fail(EINVAL);
+
+   /* Build shared kernel validator context (L-32 / M-34). */
+   struct ghci_validate_ctx vctx = {
+      .is_v11 = ghci_shim_v11,
+      .dev_caps = ghci_shim_caps[GHCI_CAPS_WORD_DEVICE_CAPS],
+      .ext_feat = ghci_shim_caps[GHCI_CAPS_WORD_EXT_CAP_FEATURE],
+      .ext_cap_feature2 = ghci_shim_caps[GHCI_CAPS_WORD_EXT_CAP_FEATURE2],
+      .shader_stages = ghci_shim_caps[GHCI_CAP_WORD_SHADER_STAGES],
+      .max_viewports =
+         GHCI_FMT_LIMITS_MAX_VIEWPORTS(ghci_shim_caps[GHCI_CAPS_WORD_FMT_LIMITS]),
+      .flat_addr_bits = 40u,
+      .host_limit = 0x80000000ull,
+      .local_base = ghci_shim_vram ? ghci_shim_vram_base : 0ull,
+      .local_size = ghci_shim_vram ? 0x10000000ull : 0ull,
+      .fw_local_base = ghci_shim_vram ? ghci_shim_vram_base : 0ull,
+      .fw_local_size = ghci_shim_vram ? 0x01000000ull : 0ull,
+   };
+
+   /* M-35 / Q-9: Every DRM submit job starts with CMD_BIND_SESSION, resetting
+    * bound per-session state (viewport/scissor/caches/query). */
+   bool is_inline = (!ghci_shim_mmu || !ghci_shim_secondary_ring);
+   uint64_t total_inline_dw = 0;
+   {
+      struct ghci_shim_vm_state *st = &ghci_shim_vms[req->vm_id];
+      st->viewport_set = false;
+      st->scissor_set = false;
+      st->in_render_pass = false;
+      st->active_query = false;
+      st->active_query_flags = 0;
+      st->saw_icache_inval = false;
+      st->saw_l1d_inval = false;
+      st->saw_l2_inval = false;
+   }
 
    for (uint32_t i = 0; i < req->chunks.count; i++) {
       const struct drm_ghci_submit_chunk *ch =
@@ -928,25 +1394,50 @@ ghci_shim_submit(int fd, unsigned long request, void *arg)
       if (ch->flags || !ch->dwords)
          return ghci_shim_fail(EINVAL);
 
+      if (is_inline) {
+         if (ch->dwords > ghci_shim_max_inline_dw)
+            return ghci_shim_fail(EINVAL);
+         total_inline_dw += ch->dwords;
+         if (total_inline_dw > ghci_shim_max_inline_dw)
+            return ghci_shim_fail(EINVAL);
+      }
+
+      uint32_t *copy_buf = NULL;
+      const uint32_t *pkts = NULL;
+
       if (ghci_shim_mmu && ghci_shim_secondary_ring) {
          if ((ch->addr & 63) || ch->addr < 0x100000ull ||
              ch->addr + (uint64_t)ch->dwords * 4 > 0x80000000ull)
             return ghci_shim_fail(EINVAL);
+         copy_buf = malloc((size_t)ch->dwords * sizeof(uint32_t));
+         if (!copy_buf)
+            return ghci_shim_fail(ENOMEM);
+         if (!ghci_shim_gpu_read(req->vm_id, ch->addr, copy_buf,
+                                 (size_t)ch->dwords * sizeof(uint32_t))) {
+            free(copy_buf);
+            return ghci_shim_fail(EFAULT);
+         }
+         pkts = copy_buf;
       } else {
-         const uint32_t *pkts = (const uint32_t *)(uintptr_t)ch->addr;
+         pkts = (const uint32_t *)(uintptr_t)ch->addr;
          if (!pkts)
             return ghci_shim_fail(EFAULT);
-         uint32_t pos = 0;
-         while (pos < ch->dwords) {
-            uint32_t hdr = pkts[pos];
-            uint32_t len = GHCI_HEADER_DWORDS(hdr);
-            if (!len || len > ch->dwords - pos)
-               return ghci_shim_fail(EINVAL);
-            if (!ghci_shim_flat_opcode_allowed(hdr))
-               return ghci_shim_fail(EPERM);
-            pos += len;
-         }
       }
+
+      int vret = ghci_validate_packets_ctx(&vctx, pkts, ch->dwords,
+                                           !ghci_shim_mmu);
+      if (vret == 0)
+         vret = ghci_shim_check_semantics(req->vm_id, pkts, ch->dwords);
+      free(copy_buf);
+      if (vret < 0)
+         return ghci_shim_fail(-vret);
+   }
+
+   /* Q-9 / spec §7.3 CMD_BIND_SESSION: Leaving a render pass open at job end
+    * faults the session when the next job executes CMD_BIND_SESSION. */
+   if (ghci_shim_vms[req->vm_id].in_render_pass) {
+      mesa_loge("ghci drm-shim: submit ended with an open render pass");
+      return ghci_shim_fail(EPERM);
    }
 
    for (uint32_t i = 0; i < req->bos.count; i++) {
@@ -1013,7 +1504,7 @@ drm_shim_driver_init(void)
    shim_device.driver_ioctls = ghci_shim_ioctls;
    shim_device.driver_ioctl_count = ARRAY_SIZE(ghci_shim_ioctls);
    shim_device.version_major = 1;
-   shim_device.version_minor = 0;
+   shim_device.version_minor = 2;
 
    /* The KC705 board's PCIe IDs (boards/kc705). */
    drm_shim_pci_device_setup(0x10ee, 0x7024, "0000:01:00.0",

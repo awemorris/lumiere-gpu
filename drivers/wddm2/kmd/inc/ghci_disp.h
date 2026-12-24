@@ -23,12 +23,15 @@ typedef struct GHCI_DISP_DC_STATE {
 	uint8_t vsync_enabled;
 	uint8_t mode_valid;		/* 1 if active_mode was committed on HW (W-46) */
 	uint8_t enabled;		/* 1 if scanout currently enabled (W-46) */
+	uint8_t scdc_active;		/* 1 if HDMI 2.0 SCDC scrambling enabled over I2C (W-13) */
 	GhciDisplayModeDesc active_mode;
 	uint64_t active_fb_pa;
 	uint32_t active_stride;
 	uint32_t active_format;
 	GHCI_DMA_BUF event_ring_buf;
 	GHCI_DMA_BUF event_comp_buf;
+	GHCI_DMA_BUF flip_record_buf;	/* Per-DC flip record slot (W-30) */
+	GHCI_DMA_BUF comp_buf;		/* Per-DC DSQ completion slot (W-30) */
 	uint64_t setup_next_seq;
 	uint64_t last_event_seq;
 	uint32_t protected_scanout_errors;
@@ -62,6 +65,10 @@ typedef struct GHCI_DISP_STATE {
 	uint8_t min_vsync;
 	uint8_t min_vbp;
 
+	/* Cached fixed modes when arbitrary_pclk == 0 (W-30). */
+	GhciDisplayModeDesc fixed_modes[GHCI_DISP_MAX_MODES];
+	uint32_t fixed_mode_count;
+
 	/* Per-DC event rings & error counters (index 0..display_count-1). */
 	GHCI_DISP_DC_STATE dc[GHCI_DISP_MAX_DISPLAYS];
 
@@ -84,6 +91,7 @@ typedef struct GHCI_DISP_STATE {
 
 NTSTATUS ghci_disp_init(GHCI_ADAPTER *a);
 NTSTATUS ghci_disp_reinit_after_reset(GHCI_ADAPTER *a);
+void ghci_disp_disable_all(GHCI_ADAPTER *a);
 void ghci_disp_fini(GHCI_ADAPTER *a);
 
 /* EDID and mode enumeration. */

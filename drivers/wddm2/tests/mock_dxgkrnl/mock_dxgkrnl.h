@@ -39,6 +39,7 @@ extern "C" {
 #define MOCK_HW_MAX_TRACKED_SESSIONS	128u
 #define MOCK_HW_MAX_MODES		4u
 #define MOCK_HW_MAX_S0_MAPS		16u
+#define MOCK_HW_MAX_CLIENT_MAPS		64u
 #define MOCK_HW_MAX_DSQ_QUEUE		32u
 #define MOCK_HW_MAX_OWNED_PT		512u
 
@@ -75,6 +76,10 @@ typedef struct MockGhciHwConfig {
 	uint32_t pclk_max_khz;
 	uint8_t l2_kb;
 	uint8_t num_su;
+	uint8_t force_zero_su;
+	uint8_t cap_msaa;
+	uint8_t cap_indirect_draw;
+	uint8_t cap_mesh_shader;
 
 	/* Spec-driven test & fault-injection knobs (W-01..W-07, W-12, W-23, W-49). */
 	uint8_t cap_boot_cpfw;
@@ -85,8 +90,9 @@ typedef struct MockGhciHwConfig {
 	uint8_t stall_ring;
 	uint8_t stall_reset;
 	uint32_t async_dsq_delay;
+	uint32_t sim_tick_us; /* Simulated sleep tick in us (0 => 1000 us, W-54) */
 
-	/* W-49: PT tracking, unmap NEED_BUF, DSQ stall/reject/cancel knobs. */
+	/* W-49: PT tracking, unmap NEED_BUF, DSQ stall/reject/cancel, S0 fail knobs. */
 	uint8_t always_need_pt_mem;
 	uint32_t need_pt_mem_bytes;
 	uint8_t need_pt_mem_per_2mib;
@@ -94,10 +100,12 @@ typedef struct MockGhciHwConfig {
 	uint8_t stall_dsq;
 	uint32_t reject_mode_pclk_khz;
 	uint8_t cancel_next_flip;
+	uint32_t fail_s0_map_after_n; /* Fail N-th S0 CMD_VM_MAP with COLLISION (W-43) */
 } MockGhciHwConfig;
 
 typedef struct MockS0Mapping {
 	uint8_t valid;
+	uint16_t session_id;
 	uint64_t gpu_va;
 	uint64_t phys;
 	uint64_t size;
@@ -134,8 +142,11 @@ typedef struct MockGhciHw {
 	uint16_t bound_session;
 	uint32_t cpfw_start_count;
 
-	/* Session 0 VA mapping table tracked by simulated MMU (W-07, W-43). */
+	/* Session 0 and client VA mapping tables tracked by simulated MMU (W-07, W-43, W-50). */
 	MockS0Mapping s0_maps[MOCK_HW_MAX_S0_MAPS];
+	MockS0Mapping client_maps[MOCK_HW_MAX_CLIENT_MAPS];
+	uint32_t s0_map_call_count;
+	uint64_t sim_time_us;
 
 	/* Hardware-owned page-table pages tracked for reuse/leak checks (W-38..W-41, W-49). */
 	MockOwnedPt owned_pt[MOCK_HW_MAX_OWNED_PT];
@@ -208,8 +219,12 @@ typedef struct MockGhciHw {
 	uint64_t cnt_disp_set_mode;
 	uint64_t cnt_disp_i2c;
 	uint64_t cnt_disp_event_setup;
+	uint64_t cnt_disp_query_state;
+	uint64_t cnt_scdc_writes;
+	uint8_t last_scdc_val;
 	uint32_t last_session_open_flags;
 	uint32_t last_vm_map_flags;
+	uint32_t last_barrier_flags;
 	uint32_t illegal_session_packet_seen;
 	uint32_t framing_fault_seen;
 } MockGhciHw;

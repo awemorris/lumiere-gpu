@@ -70,13 +70,17 @@
 #define GHCI_GSI1_RESOURCE_STORAGE_IMAGE	5U
 #define GHCI_GSI1_RESOURCE_INPUT_ATTACHMENT	6U
 
-/* The fragment program's flags (PSO dw15): it reads the centroid barycentrics, exports the depth, may discard. */
+/* The fragment program's flags (PSO dw15): centroid, depth export, discard, side effects, early tests (C-13). */
 #define GHCI_GSI1_FLAG_CENTROID		(1U << 0)
 #define GHCI_GSI1_FLAG_DEPTH_EXPORT	(1U << 1)
 #define GHCI_GSI1_FLAG_DISCARD		(1U << 2)
 
 /* The program asks an image its sample count (texsz.s), which needs multisampling; not a PSO flag. */
 #define GHCI_GSI1_FLAG_SAMPLE_QUERY	(1U << 3)
+
+/* GHCI 1.1 PSO dw15[19] (fragment stores/atomics) and dw15[20] (EarlyFragmentTests, C-13). */
+#define GHCI_GSI1_FLAG_SIDE_EFFECTS	(1U << 4)
+#define GHCI_GSI1_FLAG_FORCE_EARLY_TESTS (1U << 5)
 
 /* A fragment program's colour outputs: bit k for attachment k, and the second colour of attachment 0. */
 #define GHCI_GSI1_OUTPUT_SECOND_COLOR	(1U << 8)
@@ -199,6 +203,17 @@ struct ghci_gsi1_options {
 	uint32_t dynamic_count;
 	struct ghci_gsi1_dynamic dynamic[GHCI_GSI1_DYNAMIC_OFFSETS];
 
+	/*
+	 * GHCI device minor version (0 = GHCI 1.0, >= 1 = GHCI 1.1, C-07/C-09).
+	 * On GHCI 1.0, fragment computed-address UBO loads are clamped, texf is
+	 * bounds-checked, and compute workgroup padding is enabled if unit_lanes > 0.
+	 * On GHCI 1.1+, workgroup padding is never emitted.
+	 */
+	uint32_t ghci_minor;
+
+	/* Hardware PC_BITS limit from RESIDENT_WARPS[31:24] (0 reads as 16 = 65536 insts, C-15). */
+	uint32_t pc_bits;
+
 	/* The tables the pipeline's other program already took (zero for none). */
 	struct ghci_gsi1_bindings bindings;
 };
@@ -207,9 +222,10 @@ struct ghci_gsi1_options {
  * One compiled program.
  *
  * Made by ghci_gsi1_compile() and owned by the caller, who copies the
- * code into GPU memory (8-byte aligned), puts the record's numbers into
- * the pipeline state and the executor's tables, and frees the record with
- * ghci_gsi1_program_free().
+ * code into GPU memory (8-byte aligned; includes 8 trailing nop = 64 bytes
+ * of padding after `end` per spec §12.3 l.2886, C-12), puts the record's
+ * numbers into the pipeline state and the executor's tables, and frees the
+ * record with ghci_gsi1_program_free().
  */
 struct ghci_gsi1_program {
 	/* The stage the program runs in. */

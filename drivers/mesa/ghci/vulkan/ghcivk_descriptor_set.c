@@ -53,6 +53,28 @@ ghcivk_descriptor_set_layout_find(const struct ghcivk_descriptor_set_layout *l,
    return NULL;
 }
 
+static bool
+ghcivk_desc_has_immutable_samplers(VkDescriptorType type)
+{
+   /* M-27: Vulkan says pImmutableSamplers is ignored (may be garbage) except
+    * for SAMPLER and COMBINED_IMAGE_SAMPLER. */
+   return type == VK_DESCRIPTOR_TYPE_SAMPLER ||
+          type == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+}
+
+static uint32_t
+ghcivk_layout_find_binding_idx(const struct ghcivk_descriptor_set_layout *l,
+                               uint32_t binding)
+{
+   if (!l)
+      return UINT32_MAX;
+   for (uint32_t i = 0; i < l->binding_count; i++) {
+      if (l->bindings[i].binding == binding)
+         return i;
+   }
+   return UINT32_MAX;
+}
+
 static void
 ghcivk_descriptor_set_layout_destroy(struct vk_device *_device,
                                      struct vk_descriptor_set_layout *_layout)
@@ -82,7 +104,8 @@ ghcivk_CreateDescriptorSetLayout(
    uint32_t immutable_sampler_count = 0;
    for (uint32_t i = 0; i < pCreateInfo->bindingCount; i++) {
       max_binding = MAX2(max_binding, sorted[i].binding + 1);
-      if (sorted[i].pImmutableSamplers)
+      if (ghcivk_desc_has_immutable_samplers(sorted[i].descriptorType) &&
+          sorted[i].pImmutableSamplers)
          immutable_sampler_count += sorted[i].descriptorCount;
    }
 
@@ -109,6 +132,7 @@ ghcivk_CreateDescriptorSetLayout(
    uint32_t inline_off = 0;
    uint32_t img_idx = 0;
    uint32_t dyn_idx = 0;
+   uint32_t slot_bo_idx = 0;
    struct ghcivk_sampler **samp_cursor = samplers;
 
    for (uint32_t i = 0; i < pCreateInfo->bindingCount; i++) {
@@ -127,12 +151,17 @@ ghcivk_CreateDescriptorSetLayout(
          buf_off += sizeof(GhciBufferDescriptor);
          dst->inline_offset_bytes = inline_off;
          inline_off += align(src->descriptorCount, 16u);
+         dst->slot_bo_base = slot_bo_idx;
       } else if (ghcivk_desc_is_buffer(src->descriptorType)) {
          dst->offset_bytes = buf_off;
          buf_off += src->descriptorCount * sizeof(GhciBufferDescriptor);
+         dst->slot_bo_base = slot_bo_idx;
+         slot_bo_idx += src->descriptorCount;
       } else {
          dst->offset_bytes = img_idx;
          img_idx += src->descriptorCount;
+         dst->slot_bo_base = slot_bo_idx;
+         slot_bo_idx += src->descriptorCount;
       }
 
       if (ghcivk_desc_is_dynamic(src->descriptorType)) {
@@ -142,7 +171,8 @@ ghcivk_CreateDescriptorSetLayout(
          dst->dynamic_offset_index = -1;
       }
 
-      if (src->pImmutableSamplers && src->descriptorCount > 0) {
+      if (ghcivk_desc_has_immutable_samplers(src->descriptorType) &&
+          src->pImmutableSamplers && src->descriptorCount > 0) {
          dst->immutable_samplers = samp_cursor;
          for (uint32_t j = 0; j < src->descriptorCount; j++) {
             samp_cursor[j] =
@@ -165,6 +195,7 @@ ghcivk_CreateDescriptorSetLayout(
    layout->buffer_table_size = buf_off;
    layout->inline_data_size = inline_off;
    layout->dynamic_offset_count = dyn_idx;
+   layout->total_slot_bos = slot_bo_idx;
    layout->vk.dynamic_descriptor_count = dyn_idx;
    _mesa_blake3_final(&ctx, layout->vk.blake3);
 
@@ -178,7 +209,47 @@ ghcivk_GetDescriptorSetLayoutSupport(
    VkDevice _device, const VkDescriptorSetLayoutCreateInfo *pCreateInfo,
    VkDescriptorSetLayoutSupport *pSupport)
 {
-   pSupport->supported = VK_TRUE;
+   /* M-20: Enforce hardware 16-texture / 16-sampler / 16-dynamic-offset limits. */
+   uint32_t tex_count = 0;
+   uint32_t samp_count = 0;
+   uint32_t dyn_count = 0;
+   bool supported = true;
+
+   for (uint32_t i = 0; i < pCreateInfo->bindingCount; i++) {
+      const VkDescriptorSetLayoutBinding *b = &pCreateInfo->pBindings[i];
+      switch (b->descriptorType) {
+      case VK_DESCRIPTOR_TYPE_SAMPLER:
+         samp_count += b->descriptorCount;
+         break;
+      case VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER:
+         tex_count += b->descriptorCount;
+         samp_count += b->descriptorCount;
+         break;
+      case VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE:
+      case VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER:
+         tex_count += b->descriptorCount;
+         break;
+      case VK_DESCRIPTOR_TYPE_STORAGE_IMAGE:
+      case VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER:
+      case VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT:
+         if (b->descriptorCount > 0)
+            supported = false;
+         break;
+      case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC:
+      case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC:
+         dyn_count += b->descriptorCount;
+         break;
+      default:
+         break;
+      }
+   }
+
+   if (tex_count > GHCIVK_MAX_HW_TEX ||
+       samp_count > GHCIVK_MAX_HW_SAMP ||
+       dyn_count > GHCIVK_MAX_DYN_OFFSETS)
+      supported = false;
+
+   pSupport->supported = supported ? VK_TRUE : VK_FALSE;
 }
 
 static uint32_t
@@ -224,8 +295,11 @@ ghcivk_CreateDescriptorPool(VkDevice _device,
    if (inline_ci)
       total_descriptors += inline_ci->maxInlineUniformBlockBindings;
 
+   /* M-17: Account for per-set 64B rounding across maxSets and manage pool
+    * space with util_vma_heap so FreeDescriptorSets reclaims slots cleanly. */
    uint64_t bo_size =
-      align64(MAX2(total_descriptors * sizeof(GhciBufferDescriptor) + inline_bytes,
+      align64(MAX2(total_descriptors * sizeof(GhciBufferDescriptor) +
+                      (uint64_t)pCreateInfo->maxSets * 128u + inline_bytes,
                    4096u),
               4096u);
    bo_size = MAX2(bo_size, (uint64_t)pCreateInfo->maxSets * 256u + inline_bytes);
@@ -240,7 +314,9 @@ ghcivk_CreateDescriptorPool(VkDevice _device,
    }
 
    pool->size = pool->bo.bo.size;
-   pool->next_offset = 0;
+   /* Start VMA heap at 64 (non-zero so util_vma_heap_alloc never confuses
+    * offset 0 with allocation failure); actual BO offset = vma_addr - 64. */
+   util_vma_heap_init(&pool->heap, 64u, pool->size);
    list_inithead(&pool->sets);
 
    *pDescriptorPool = ghcivk_descriptor_pool_to_handle(pool);
@@ -251,8 +327,13 @@ static void
 ghcivk_descriptor_set_destroy(struct ghcivk_device *device,
                               struct ghcivk_descriptor_set *set)
 {
+   struct ghcivk_descriptor_pool *pool = set->pool;
+
    list_del(&set->pool_link);
+   if (pool && set->table_size)
+      util_vma_heap_free(&pool->heap, set->pool_offset + 64u, set->table_size);
    vk_descriptor_set_layout_unref(&device->vk, &set->layout->vk);
+   vk_free(&device->vk.alloc, set->slot_bos);
    vk_free(&device->vk.alloc, set->bo_refs);
    vk_free(&device->vk.alloc, set->image_entries);
    vk_object_free(&device->vk, NULL, set);
@@ -273,6 +354,7 @@ ghcivk_DestroyDescriptorPool(VkDevice _device, VkDescriptorPool _pool,
       ghcivk_descriptor_set_destroy(device, set);
    }
 
+   util_vma_heap_finish(&pool->heap);
    ghcivk_priv_bo_destroy(device, &pool->bo);
    vk_object_free(&device->vk, pAllocator, pool);
 }
@@ -289,7 +371,8 @@ ghcivk_ResetDescriptorPool(VkDevice _device, VkDescriptorPool _pool,
       ghcivk_descriptor_set_destroy(device, set);
    }
 
-   pool->next_offset = 0;
+   util_vma_heap_finish(&pool->heap);
+   util_vma_heap_init(&pool->heap, 64u, pool->size);
    return VK_SUCCESS;
 }
 
@@ -320,17 +403,40 @@ ghcivk_AllocateDescriptorSets(
          align(MAX2(layout->buffer_table_size, 64u), 64u);
       uint32_t table_size =
          align(buf_table_aligned + layout->inline_data_size, 64u);
-      if (pool->next_offset + table_size > pool->size) {
+      uint64_t alloc_addr = util_vma_heap_alloc(&pool->heap, table_size, 64u);
+      if (!alloc_addr) {
          vk_descriptor_set_layout_unref(&device->vk, &layout->vk);
          vk_object_free(&device->vk, NULL, set);
          goto fail;
       }
 
+      set->pool_offset = alloc_addr - 64u;
       set->table_size = table_size;
-      set->table_va = pool->bo.gpu_va + pool->next_offset;
-      set->table_cpu = (uint8_t *)pool->bo.bo.map + pool->next_offset;
+      set->table_va = pool->bo.gpu_va + set->pool_offset;
+      set->table_cpu = (uint8_t *)pool->bo.bo.map + set->pool_offset;
       memset(set->table_cpu, 0, table_size);
-      pool->next_offset += table_size;
+
+      /* M-16: Pre-allocate per-slot BO tracking + dedup bo_refs so
+       * UpdateDescriptorSets never drops a reference on OOM. */
+      set->slot_bo_count = layout->total_slot_bos;
+      if (set->slot_bo_count > 0) {
+         set->slot_bos = vk_zalloc(
+            &device->vk.alloc,
+            set->slot_bo_count * sizeof(*set->slot_bos), 8,
+            VK_SYSTEM_ALLOCATION_SCOPE_OBJECT);
+         set->bo_refs = vk_zalloc(
+            &device->vk.alloc,
+            set->slot_bo_count * sizeof(*set->bo_refs), 8,
+            VK_SYSTEM_ALLOCATION_SCOPE_OBJECT);
+         if (!set->slot_bos || !set->bo_refs) {
+            util_vma_heap_free(&pool->heap, alloc_addr, table_size);
+            vk_free(&device->vk.alloc, set->slot_bos);
+            vk_free(&device->vk.alloc, set->bo_refs);
+            vk_descriptor_set_layout_unref(&device->vk, &layout->vk);
+            vk_object_free(&device->vk, NULL, set);
+            goto fail;
+         }
+      }
 
       /* Pre-populate inline uniform block descriptors pointing into the
        * set's inline data area immediately after the buffer descriptor table. */
@@ -362,6 +468,9 @@ ghcivk_AllocateDescriptorSets(
             set->image_entry_count * sizeof(*set->image_entries), 8,
             VK_SYSTEM_ALLOCATION_SCOPE_OBJECT);
          if (!set->image_entries) {
+            util_vma_heap_free(&pool->heap, alloc_addr, table_size);
+            vk_free(&device->vk.alloc, set->slot_bos);
+            vk_free(&device->vk.alloc, set->bo_refs);
             vk_descriptor_set_layout_unref(&device->vk, &layout->vk);
             vk_object_free(&device->vk, NULL, set);
             goto fail;
@@ -407,30 +516,45 @@ ghcivk_FreeDescriptorSets(VkDevice _device, VkDescriptorPool _pool,
    return VK_SUCCESS;
 }
 
+/* M-16: Rebuild deduplicated bo_refs from current live slot_bos[] so
+ * overwritten or cleared descriptors never retain stale GEM handles. */
 static void
-ghcivk_set_add_bo_ref(struct ghcivk_device *device,
-                      struct ghcivk_descriptor_set *set, uint32_t handle,
-                      uint32_t flags)
+ghcivk_set_rebuild_bo_refs(struct ghcivk_descriptor_set *set)
 {
-   if (!handle)
-      return;
+   uint32_t count = 0;
 
-   for (uint32_t i = 0; i < set->bo_ref_count; i++) {
-      if (set->bo_refs[i].handle == handle) {
-         set->bo_refs[i].flags |= flags;
-         return;
+   for (uint32_t i = 0; i < set->slot_bo_count; i++) {
+      uint32_t h = set->slot_bos[i].handle;
+      uint32_t f = set->slot_bos[i].flags;
+      if (!h)
+         continue;
+      bool merged = false;
+      for (uint32_t j = 0; j < count; j++) {
+         if (set->bo_refs[j].handle == h) {
+            set->bo_refs[j].flags |= f;
+            merged = true;
+            break;
+         }
+      }
+      if (!merged) {
+         set->bo_refs[count].handle = h;
+         set->bo_refs[count].flags = f;
+         count++;
       }
    }
+   set->bo_ref_count = count;
+}
 
-   void *grown = vk_realloc(&device->vk.alloc, set->bo_refs,
-                            (set->bo_ref_count + 1) * sizeof(*set->bo_refs), 8,
-                            VK_SYSTEM_ALLOCATION_SCOPE_OBJECT);
-   if (!grown)
-      return;
-   set->bo_refs = grown;
-   set->bo_refs[set->bo_ref_count].handle = handle;
-   set->bo_refs[set->bo_ref_count].flags = flags;
-   set->bo_ref_count++;
+static void
+ghcivk_set_slot_bo(struct ghcivk_descriptor_set *set,
+                   const struct ghcivk_descriptor_binding *b, uint32_t elem,
+                   uint32_t handle, uint32_t flags)
+{
+   uint32_t sidx = b->slot_bo_base + elem;
+   if (sidx < set->slot_bo_count) {
+      set->slot_bos[sidx].handle = handle;
+      set->slot_bos[sidx].flags = flags;
+   }
 }
 
 static void
@@ -451,6 +575,7 @@ ghcivk_write_buffer_desc(struct ghcivk_device *device,
          .size_bytes = 0,
          .flags = 0,
       };
+      ghcivk_set_slot_bo(set, b, elem, 0u, 0u);
       return;
    }
 
@@ -469,7 +594,9 @@ ghcivk_write_buffer_desc(struct ghcivk_device *device,
       if (type == VK_DESCRIPTOR_TYPE_STORAGE_BUFFER ||
           type == VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC)
          bo_flags |= DRM_GHCI_SUBMIT_BO_WRITE;
-      ghcivk_set_add_bo_ref(device, set, buf->mem->bo.handle, bo_flags);
+      ghcivk_set_slot_bo(set, b, elem, buf->mem->bo.handle, bo_flags);
+   } else {
+      ghcivk_set_slot_bo(set, b, elem, 0u, 0u);
    }
 }
 
@@ -480,6 +607,7 @@ ghcivk_write_image_desc(struct ghcivk_device *device,
                         uint32_t elem, VkDescriptorType type,
                         const VkDescriptorImageInfo *info)
 {
+   (void)device;
    uint32_t idx = b->offset_bytes + elem;
    if (idx >= set->image_entry_count)
       return;
@@ -504,11 +632,14 @@ ghcivk_write_image_desc(struct ghcivk_device *device,
             uint32_t bo_flags = DRM_GHCI_SUBMIT_BO_READ;
             if (type == VK_DESCRIPTOR_TYPE_STORAGE_IMAGE)
                bo_flags |= DRM_GHCI_SUBMIT_BO_WRITE;
-            ghcivk_set_add_bo_ref(device, set, view->image->mem->bo.handle,
-                                  bo_flags);
+            ghcivk_set_slot_bo(set, b, elem, view->image->mem->bo.handle,
+                               bo_flags);
+         } else {
+            ghcivk_set_slot_bo(set, b, elem, 0u, 0u);
          }
       } else {
          entry->view = NULL;
+         ghcivk_set_slot_bo(set, b, elem, 0u, 0u);
       }
    }
 }
@@ -520,6 +651,7 @@ ghcivk_write_texel_buf_desc(struct ghcivk_device *device,
                             uint32_t elem, VkDescriptorType type,
                             VkBufferView _view)
 {
+   (void)device;
    uint32_t idx = b->offset_bytes + elem;
    if (idx >= set->image_entry_count)
       return;
@@ -532,11 +664,14 @@ ghcivk_write_texel_buf_desc(struct ghcivk_device *device,
          uint32_t bo_flags = DRM_GHCI_SUBMIT_BO_READ;
          if (type == VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER)
             bo_flags |= DRM_GHCI_SUBMIT_BO_WRITE;
-         ghcivk_set_add_bo_ref(device, set, view->buffer->mem->bo.handle,
-                               bo_flags);
+         ghcivk_set_slot_bo(set, b, elem, view->buffer->mem->bo.handle,
+                            bo_flags);
+      } else {
+         ghcivk_set_slot_bo(set, b, elem, 0u, 0u);
       }
    } else {
       entry->buf_view = NULL;
+      ghcivk_set_slot_bo(set, b, elem, 0u, 0u);
    }
 }
 
@@ -551,10 +686,10 @@ ghcivk_UpdateDescriptorSets(VkDevice _device, uint32_t descriptorWriteCount,
    for (uint32_t i = 0; i < descriptorWriteCount; i++) {
       const VkWriteDescriptorSet *w = &pDescriptorWrites[i];
       VK_FROM_HANDLE(ghcivk_descriptor_set, set, w->dstSet);
-      const struct ghcivk_descriptor_binding *b =
-         ghcivk_descriptor_set_layout_find(set->layout, w->dstBinding);
-      if (!b)
+      uint32_t bi = ghcivk_layout_find_binding_idx(set->layout, w->dstBinding);
+      if (bi == UINT32_MAX)
          continue;
+      const struct ghcivk_descriptor_binding *b = &set->layout->bindings[bi];
 
       if (w->descriptorType == VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK) {
          const VkWriteDescriptorSetInlineUniformBlock *iub =
@@ -572,10 +707,17 @@ ghcivk_UpdateDescriptorSets(VkDevice _device, uint32_t descriptorWriteCount,
          continue;
       }
 
+      /* M-27: Spill across consecutive bindings when descriptorCount exceeds binding. */
+      uint32_t elem = w->dstArrayElement;
       for (uint32_t j = 0; j < w->descriptorCount; j++) {
-         uint32_t elem = w->dstArrayElement + j;
-         if (elem >= b->descriptor_count)
+         while (bi < set->layout->binding_count &&
+                elem >= set->layout->bindings[bi].descriptor_count) {
+            elem -= set->layout->bindings[bi].descriptor_count;
+            bi++;
+         }
+         if (bi >= set->layout->binding_count)
             break;
+         b = &set->layout->bindings[bi];
 
          switch (w->descriptorType) {
          case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER:
@@ -601,19 +743,21 @@ ghcivk_UpdateDescriptorSets(VkDevice _device, uint32_t descriptorWriteCount,
          default:
             break;
          }
+         elem++;
       }
+      ghcivk_set_rebuild_bo_refs(set);
    }
 
    for (uint32_t i = 0; i < descriptorCopyCount; i++) {
       const VkCopyDescriptorSet *c = &pDescriptorCopies[i];
       VK_FROM_HANDLE(ghcivk_descriptor_set, src, c->srcSet);
       VK_FROM_HANDLE(ghcivk_descriptor_set, dst, c->dstSet);
-      const struct ghcivk_descriptor_binding *sb =
-         ghcivk_descriptor_set_layout_find(src->layout, c->srcBinding);
-      const struct ghcivk_descriptor_binding *db =
-         ghcivk_descriptor_set_layout_find(dst->layout, c->dstBinding);
-      if (!sb || !db)
+      uint32_t sbi = ghcivk_layout_find_binding_idx(src->layout, c->srcBinding);
+      uint32_t dbi = ghcivk_layout_find_binding_idx(dst->layout, c->dstBinding);
+      if (sbi == UINT32_MAX || dbi == UINT32_MAX)
          continue;
+      const struct ghcivk_descriptor_binding *sb = &src->layout->bindings[sbi];
+      const struct ghcivk_descriptor_binding *db = &dst->layout->bindings[dbi];
 
       if (db->type == VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK &&
           sb->type == VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK) {
@@ -635,11 +779,25 @@ ghcivk_UpdateDescriptorSets(VkDevice _device, uint32_t descriptorWriteCount,
          continue;
       }
 
+      /* M-27 + M-16: Spill copies across consecutive bindings and copy per-slot BO ref. */
+      uint32_t se = c->srcArrayElement;
+      uint32_t de = c->dstArrayElement;
       for (uint32_t j = 0; j < c->descriptorCount; j++) {
-         uint32_t se = c->srcArrayElement + j;
-         uint32_t de = c->dstArrayElement + j;
-         if (se >= sb->descriptor_count || de >= db->descriptor_count)
+         while (sbi < src->layout->binding_count &&
+                se >= src->layout->bindings[sbi].descriptor_count) {
+            se -= src->layout->bindings[sbi].descriptor_count;
+            sbi++;
+         }
+         while (dbi < dst->layout->binding_count &&
+                de >= dst->layout->bindings[dbi].descriptor_count) {
+            de -= dst->layout->bindings[dbi].descriptor_count;
+            dbi++;
+         }
+         if (sbi >= src->layout->binding_count ||
+             dbi >= dst->layout->binding_count)
             break;
+         sb = &src->layout->bindings[sbi];
+         db = &dst->layout->bindings[dbi];
 
          if (ghcivk_desc_is_buffer(db->type) && ghcivk_desc_is_buffer(sb->type)) {
             memcpy((uint8_t *)dst->table_cpu + db->offset_bytes +
@@ -652,10 +810,14 @@ ghcivk_UpdateDescriptorSets(VkDevice _device, uint32_t descriptorWriteCount,
             dst->image_entries[db->offset_bytes + de] =
                src->image_entries[sb->offset_bytes + se];
          }
+         uint32_t ss = sb->slot_bo_base + se;
+         uint32_t ds = db->slot_bo_base + de;
+         if (ss < src->slot_bo_count && ds < dst->slot_bo_count)
+            dst->slot_bos[ds] = src->slot_bos[ss];
+         se++;
+         de++;
       }
-      for (uint32_t r = 0; r < src->bo_ref_count; r++)
-         ghcivk_set_add_bo_ref(device, dst, src->bo_refs[r].handle,
-                               src->bo_refs[r].flags);
+      ghcivk_set_rebuild_bo_refs(dst);
    }
 }
 
@@ -671,10 +833,10 @@ ghcivk_UpdateDescriptorSetWithTemplate(
 
    for (uint32_t i = 0; i < templ->entry_count; i++) {
       const struct vk_descriptor_template_entry *e = &templ->entries[i];
-      const struct ghcivk_descriptor_binding *b =
-         ghcivk_descriptor_set_layout_find(set->layout, e->binding);
-      if (!b)
+      uint32_t bi = ghcivk_layout_find_binding_idx(set->layout, e->binding);
+      if (bi == UINT32_MAX)
          continue;
+      const struct ghcivk_descriptor_binding *b = &set->layout->bindings[bi];
 
       const uint8_t *ptr = (const uint8_t *)pData + e->offset;
       if (e->type == VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK) {
@@ -689,10 +851,16 @@ ghcivk_UpdateDescriptorSetWithTemplate(
          }
          continue;
       }
+      uint32_t elem = e->array_element;
       for (uint32_t j = 0; j < e->array_count; j++) {
-         uint32_t elem = e->array_element + j;
-         if (elem >= b->descriptor_count)
+         while (bi < set->layout->binding_count &&
+                elem >= set->layout->bindings[bi].descriptor_count) {
+            elem -= set->layout->bindings[bi].descriptor_count;
+            bi++;
+         }
+         if (bi >= set->layout->binding_count)
             break;
+         b = &set->layout->bindings[bi];
 
          switch (e->type) {
          case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER:
@@ -719,6 +887,8 @@ ghcivk_UpdateDescriptorSetWithTemplate(
             break;
          }
          ptr += e->stride;
+         elem++;
       }
    }
+   ghcivk_set_rebuild_bo_refs(set);
 }

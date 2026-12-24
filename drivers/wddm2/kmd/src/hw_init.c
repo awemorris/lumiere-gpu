@@ -43,11 +43,11 @@ ghci_hw_init(
 	if (a == NULL || a->mmio_base == NULL || a->alloc_dma_fn == NULL)
 		return STATUS_INVALID_PARAMETER;
 
-	/* Initialize adapter locks and synchronization events up front (W-16, W-17, W-39). */
+	/* Initialize adapter locks and synchronization events up front (W-16, W-17, W-39, W-49). */
 	ghci_lock_init(&a->pt_pool_lock);
 	ghci_lock_init(&a->inflight_lock);
-	ghci_mutex_init(&a->paging_mutex);
-	ghci_mutex_init(&a->vm_op_mutex);
+	ghci_mutex_init_ranked(&a->paging_mutex, GHCI_MUTEX_RANK_PAGING);
+	ghci_mutex_init_ranked(&a->vm_op_mutex, GHCI_MUTEX_RANK_VM_OP);
 	ghci_event_init(&a->fence_event);
 	ghci_event_init(&a->disp_event);
 	a->hw_running = 0u;
@@ -185,10 +185,13 @@ ghci_hw_init(
 	if (!NT_SUCCESS(st))
 		return st;
 
+	/* Marks adapter initialized so ghci_hw_fini() is idempotent (W-33). */
+	a->hw_initialized = 1u;
+
 	/* Carves a KMD-owned VRAM page-table pool when MMU + local VRAM exist (§11.2). */
 	st = ghci_vram_pt_pool_init(a);
 	if (!NT_SUCCESS(st))
-		return st;
+		goto fail;
 
 	/* Allocates the coherent fence writeback page. */
 	rc = a->alloc_dma_fn(a, 4096u, 64u, a->effective_host_limit, &a->fence_buf);
@@ -234,6 +237,15 @@ ghci_hw_init(
 		if (rc != 0) {
 			st = STATUS_NO_MEMORY;
 			goto fail;
+		}
+
+		/* GHCI 1.0 end-of-session timestamp-timestamp drain scratch (W-31, §10 l.2375). */
+		if (!a->is_v11) {
+			rc = a->alloc_dma_fn(a, 64u, 8u, a->effective_host_limit, &a->ts_scratch_buf);
+			if (rc != 0) {
+				st = STATUS_NO_MEMORY;
+				goto fail;
+			}
 		}
 	}
 
@@ -309,17 +321,37 @@ void
 ghci_hw_fini(
 	GHCI_ADAPTER *a)
 {
-	/* Ignores a null adapter pointer. */
-	if (a == NULL)
+	/* Ignores a null adapter or duplicate StopDevice+RemoveDevice call (W-33). */
+	if (a == NULL || !a->hw_initialized)
 		return;
 
-	/* Stops the command processor and resets hardware before freeing DMA (W-45). */
+	/* W-14: Disable cursor & display scanout BEFORE CTRL.RESET and DMA free (§13.2). */
+	if (a->hw_running && !a->device_faulted && !a->reset_required &&
+	    a->cap_disp && a->disp != NULL) {
+		ghci_disp_disable_all(a);
+	}
+
+	/* Stops the command processor and resets hardware before freeing DMA (W-45, W-57). */
 	if (a->mmio_base != NULL) {
+		uint8_t need_reset = a->hw_running ||
+				     (a->cap_prot && !a->cap_mmu && a->prot_table_buf.cpu_va != NULL);
+
 		GHCI_MMIO_WRITE32(a->mmio_base, GHCI_REG_IRQ_ENABLE, 0);
 		GHCI_MMIO_WRITE32(a->mmio_base, GHCI_REG_CTRL, 0);
-		if (a->hw_running) {
-			(void)ghci_hw_reset_wait_ready(a);
+		if (need_reset) {
+			NTSTATUS rst = ghci_hw_reset_wait_ready(a);
+
 			a->hw_running = 0u;
+			if (!NT_SUCCESS(rst)) {
+				/*
+				 * W-57: Reset timed out or AXI_STUCK — hardware may
+				 * still DMA into ring/fence/fault-log/display buffers.
+				 * Safely leak DMA buffers rather than causing UAF.
+				 */
+				a->reset_required = 1u;
+				a->hw_initialized = 0u;
+				return;
+			}
 		}
 	}
 
@@ -340,12 +372,17 @@ ghci_hw_fini(
 		a->free_dma_fn(a, &a->fault_log_ring);
 		a->free_dma_fn(a, &a->fault_log_comp);
 		a->free_dma_fn(a, &a->vm_comp_buf);
+		a->free_dma_fn(a, &a->ts_scratch_buf);
 	}
 	ghci_vram_pt_pool_fini(a);
+	a->active_session = 0u;
+	a->hw_initialized = 0u;
 }
 
 /*
  * Performs a full hardware reset and reinitialization for TDR or D0 resume.
+ * Serialized under paging_mutex + vm_op_mutex against concurrent submitters
+ * and page-table/paging ops (W-15).
  */
 NTSTATUS
 ghci_hw_reset_and_reinit(
@@ -355,6 +392,18 @@ ghci_hw_reset_and_reinit(
 	uint32_t ctrl;
 	uint32_t irq_mask;
 
+	if (a == NULL || a->mmio_base == NULL)
+		return STATUS_INVALID_PARAMETER;
+
+	ghci_mutex_acquire(&a->paging_mutex);
+	ghci_mutex_acquire(&a->vm_op_mutex);
+
+	/* W-31: GHCI 1.0 reset erratum (§5 l.746) — emit HOST_FLUSH fence if running cleanly. */
+	if (!a->is_v11 && a->hw_running && !a->device_faulted && !a->reset_required &&
+	    a->ring.cpu_va != NULL) {
+		(void)ghci_ring_emit_fence_and_wait_ms(a, 200u, NULL);
+	}
+
 	/* Stops the command processor and resets the device before touching PROT/PTs. */
 	GHCI_MMIO_WRITE32(a->mmio_base, GHCI_REG_IRQ_ENABLE, 0);
 	GHCI_MMIO_WRITE32(a->mmio_base, GHCI_REG_CTRL, 0);
@@ -362,11 +411,12 @@ ghci_hw_reset_and_reinit(
 	/* Resets the device and waits for memory readiness (§5, §13.2 l.3519). */
 	st = ghci_hw_reset_wait_ready(a);
 	if (!NT_SUCCESS(st))
-		return st;
+		goto out;
 
 	a->hw_running = 0u;
 	a->device_faulted = 0u;
 	a->reset_required = 0u;
+	a->active_session = 0u;
 	a->s0_src_mapped_size = 0;
 	a->s0_dst_mapped_size = 0;
 
@@ -389,7 +439,7 @@ ghci_hw_reset_and_reinit(
 	if (a->cap_prot && !a->cap_mmu) {
 		st = ghci_hw_setup_prot(a);
 		if (!NT_SUCCESS(st))
-			return st;
+			goto out;
 	}
 
 	/*
@@ -410,7 +460,7 @@ ghci_hw_reset_and_reinit(
 	/* Restarts the CP firmware core before CTRL.RUN (§4.3, §5 step 5). */
 	st = ghci_hw_start_cpfw(a);
 	if (!NT_SUCCESS(st))
-		return st;
+		goto out;
 
 	/* Restarts the command processor with watchdog and optional interrupts. */
 	irq_mask = GHCI_IRQ_FENCE | GHCI_IRQ_FAULT | GHCI_IRQ_WATCHDOG | GHCI_IRQ_DISPLAY;
@@ -427,22 +477,28 @@ ghci_hw_reset_and_reinit(
 	/* Re-runs bringup capability, fault-log, and MMU setup commands. */
 	st = ghci_hw_run_bringup_cmds(a);
 	if (!NT_SUCCESS(st))
-		return st;
+		goto out;
 
 	/* Marks all hardware sessions closed so next submit replays shadow VMAs. */
-	ghci_session_invalidate_all_hw(a);
+	ghci_session_invalidate_all_hw_locked(a);
 
-	/* Re-registers display event rings after CTRL.RESET if display is active (W-45). */
+	/* Re-queries display state & re-registers event rings after CTRL.RESET (W-15, W-45). */
 	if (a->cap_disp && a->disp != NULL) {
 		st = ghci_disp_reinit_after_reset(a);
 		if (!NT_SUCCESS(st))
-			return st;
+			goto out;
 	}
 
 	a->tdr_reset_count++;
+	st = STATUS_SUCCESS;
 
-	/* Succeeded: adapter reset and reinitialized. */
-	return STATUS_SUCCESS;
+out:
+	/* W-55: Never leave reset_required == 0 if reinit failed mid-way. */
+	if (!NT_SUCCESS(st))
+		a->reset_required = 1u;
+	ghci_mutex_release(&a->vm_op_mutex);
+	ghci_mutex_release(&a->paging_mutex);
+	return st;
 }
 
 /*
@@ -533,40 +589,48 @@ ghci_mmio_read64(
 	return lo | (hi << 32);
 }
 
-/* Issues a hardware reset and polls until MEM_READY is asserted. */
+/* Issues a hardware reset and polls with PASSIVE_LEVEL sleeps until MEM_READY (W-54, W-61). */
 static NTSTATUS
 ghci_hw_reset_wait_ready(
 	GHCI_ADAPTER *a)
 {
-	uint32_t spin;
+	uint64_t start_us;
+	uint32_t iters = 0;
 	uint32_t ctrl;
 	uint32_t st;
 
-	/* Writes the reset bit and polls for completion or AXI hang. */
+	/* Writes the reset bit and polls for completion or AXI hang (W-32, W-61). */
 	GHCI_MMIO_WRITE32(a->mmio_base, GHCI_REG_CTRL, GHCI_CTRL_RESET);
-	for (spin = 0; spin < 1000000u; spin++) {
+	start_us = ghci_monotonic_us();
+	for (;;) {
 		ctrl = GHCI_MMIO_READ32(a->mmio_base, GHCI_REG_CTRL);
 		st = GHCI_MMIO_READ32(a->mmio_base, GHCI_REG_STATUS);
 		if ((ctrl & GHCI_CTRL_RESET) == 0 && (st & GHCI_STATUS_MEM_READY) != 0)
 			return STATUS_SUCCESS;
 
-		if ((st & GHCI_STATUS_AXI_STUCK) != 0)
+		/* Only check AXI_STUCK after RESET self-clears or first delay (W-32). */
+		if (iters > 0u && (ctrl & GHCI_CTRL_RESET) == 0 &&
+		    (st & GHCI_STATUS_AXI_STUCK) != 0)
 			return STATUS_DEVICE_HUNG;
 
-		GHCI_UDELAY(1);
+		if (ghci_monotonic_us() - start_us >= 1000000ULL)
+			break;
+
+		GHCI_SLEEP_US(1000u);
+		iters++;
 	}
 
 	/* Timed out waiting for the GPU reset sequence to complete. */
 	return STATUS_IO_TIMEOUT;
 }
 
-/* Starts the CP firmware core when BOOT_CAPS[4] is set (§4.3, §5 step 5, W-48). */
+/* Starts the CP firmware core when BOOT_CAPS[4] is set (§4.3, §5 step 5, W-48, W-54). */
 static NTSTATUS
 ghci_hw_start_cpfw(
 	GHCI_ADAPTER *a)
 {
 	uint32_t st;
-	uint32_t waited_us = 0;
+	uint64_t start_us;
 
 	if ((a->boot_caps & GHCI_BOOT_CAP_CPFW) == 0)
 		return STATUS_SUCCESS;
@@ -581,20 +645,18 @@ ghci_hw_start_cpfw(
 	GHCI_MMIO_WRITE32(a->mmio_base, GHCI_REG_CPFW_CTRL, GHCI_CPFW_CTRL_RUN);
 	ghci_mem_barrier();
 
-	/* PASSIVE_LEVEL sleep-polling (avoids 100 ms KeStallExecutionProcessor busy-wait, W-48). */
+	/* PASSIVE_LEVEL real-time sleep polling (W-48, W-54). */
+	start_us = ghci_monotonic_us();
 	for (;;) {
-		uint8_t expired = (waited_us >= GHCI_CPFW_START_TIMEOUT_US) ? 1u : 0u;
-
 		st = GHCI_MMIO_READ32(a->mmio_base, GHCI_REG_CPFW_STATUS);
 		if ((st & GHCI_CPFW_STATUS_FAULT) != 0)
 			return STATUS_DEVICE_HUNG;
 		if ((st & GHCI_CPFW_STATUS_STOPPED) == 0 &&
 		    (st & GHCI_CPFW_STATUS_STATE_MASK) != 0)
 			return STATUS_SUCCESS;
-		if (expired)
+		if (ghci_monotonic_us() - start_us >= (uint64_t)GHCI_CPFW_START_TIMEOUT_US)
 			break;
-		GHCI_SLEEP_US(100u);
-		waited_us += 100u;
+		GHCI_SLEEP_US(1000u);
 	}
 
 	return STATUS_IO_TIMEOUT;
@@ -875,28 +937,32 @@ ghci_s0_reclaim_pt_range(
 			uint32_t ov_bytes = (uint32_t)(ov_end - ov_start);
 
 			if (node->buf.is_vram) {
-				ghci_pt_free_vram_range(a, ov_start, ov_bytes);
 				if (ov_start == nstart && ov_end == nend) {
+					ghci_pt_free_vram_range(a, ov_start, ov_bytes);
 					*pp = node->next;
 					ghci_kfree(node);
 					continue;
 				} else if (ov_start == nstart) {
+					ghci_pt_free_vram_range(a, ov_start, ov_bytes);
 					node->buf.dma_pa = ov_end;
 					node->buf.size_bytes = (uint32_t)(nend - ov_end);
 				} else if (ov_end == nend) {
+					ghci_pt_free_vram_range(a, ov_start, ov_bytes);
 					node->buf.size_bytes = (uint32_t)(ov_start - nstart);
 				} else {
+					/* W-62: Allocate split tail BEFORE freeing so OOM never drops upper half. */
 					GHCI_S0_PT_NODE *tail =
 						(GHCI_S0_PT_NODE *)ghci_kalloc(sizeof(*tail));
 					if (tail != NULL) {
+						ghci_pt_free_vram_range(a, ov_start, ov_bytes);
 						tail->buf.cpu_va = NULL;
 						tail->buf.dma_pa = ov_end;
 						tail->buf.size_bytes = (uint32_t)(nend - ov_end);
 						tail->buf.is_vram = 1u;
 						tail->next = node->next;
 						node->next = tail;
+						node->buf.size_bytes = (uint32_t)(ov_start - nstart);
 					}
-					node->buf.size_bytes = (uint32_t)(ov_start - nstart);
 				}
 			} else {
 				node->freed_bytes += ov_bytes;
@@ -971,6 +1037,31 @@ ghci_hw_setup_prot(
 	return STATUS_SUCCESS;
 }
 
+/*
+ * Computes the first post-reset fence timeout accounting for the normative
+ * protected-VRAM scrub bound (<= 10 ms/MiB, spec S-7, W-58). On cold attach
+ * cap_protected_mem is not yet known before CMD_QUERY_CAPS, so always allow
+ * the scrub budget whenever local VRAM is present.
+ */
+static uint32_t
+ghci_hw_first_fence_timeout_ms(
+	const GHCI_ADAPTER *a)
+{
+	uint64_t scrub_ms = 0;
+
+	if (a->vram_size != 0 && (a->cap_protected_mem || a->caps_dwords_count == 0)) {
+		uint64_t mib = (a->vram_size + (1024ULL * 1024ULL - 1ULL)) /
+			       (1024ULL * 1024ULL);
+		scrub_ms = mib * 10ULL;
+		if (scrub_ms < 10000ULL)
+			scrub_ms = 10000ULL;
+		if (scrub_ms > 120000ULL)
+			scrub_ms = 120000ULL;
+	}
+
+	return (uint32_t)(scrub_ms ? (scrub_ms + 2000ULL) : 2000ULL);
+}
+
 /* Executes bringup ring commands to query caps, fault log, and enable MMU. */
 static NTSTATUS
 ghci_hw_run_bringup_cmds(
@@ -985,25 +1076,29 @@ ghci_hw_run_bringup_cmds(
 	uint32_t align;
 	int rc;
 
-	/* Submits CMD_QUERY_CAPS under ring.lock and waits outside ring.lock (W-16, W-17). */
-	ghci_lock_acquire(&a->ring.lock);
-	pkt = ghci_ring_reserve_locked(a, sizeof(GhciCmdQueryCaps) / 4u);
-	if (pkt == NULL) {
+	/* Submits CMD_QUERY_CAPS under ring.lock and waits outside ring.lock (W-16, W-17, W-53). */
+	dwords = sizeof(GhciCmdQueryCaps) / 4u;
+	for (;;) {
+		st = ghci_ring_lock_with_space(a, dwords * 2u);
+		if (!NT_SUCCESS(st))
+			return st;
+		pkt = ghci_ring_reserve_locked(a, dwords);
+		if (pkt != NULL)
+			break;
 		ghci_lock_release(&a->ring.lock);
-		return STATUS_IO_TIMEOUT;
 	}
 
 	{
 		uint32_t query_bytes = a->is_v11 ? GHCI_CAPS_V11_MAX_BUF_BYTES
 						 : GHCI_CAPS_STD_BYTES;
-		ghci_pkt_writer_init(&w, pkt, sizeof(GhciCmdQueryCaps) / 4u);
+		ghci_pkt_writer_init(&w, pkt, dwords);
 		ghci_pkt_emit_query_caps(&w, a->caps_buf.dma_pa, query_bytes);
 	}
 	ghci_ring_commit(a);
 	ghci_lock_release(&a->ring.lock);
 
-	/* First fence after reset may wait for protected VRAM scrub (Q-5: allow 10 s). */
-	st = ghci_ring_emit_fence_and_wait_ms(a, a->cap_protected_mem ? 10000u : 1000u, NULL);
+	/* First fence after reset/attach may wait for protected VRAM scrub (W-58, S-7). */
+	st = ghci_ring_emit_fence_and_wait_ms(a, ghci_hw_first_fence_timeout_ms(a), NULL);
 	if (!NT_SUCCESS(st))
 		return st;
 
@@ -1062,7 +1157,22 @@ ghci_hw_run_bringup_cmds(
 			a->max_sessions = prot_slots - 1u;
 	}
 
+	/* W-29: clamp effective_max_sessions so fault log capacity >= max_sessions (§10). */
 	a->effective_max_sessions = a->max_sessions;
+	if (a->effective_max_sessions > GHCI_KMD_FAULT_LOG_CAP)
+		a->effective_max_sessions = GHCI_KMD_FAULT_LOG_CAP;
+
+	/* W-27: derive WDT_CYCLES (~2 s) from GCLK_HZ per §10 l.2388. */
+	{
+		uint32_t gclk = a->caps_dwords[GHCI_CAP_WORD_GCLK_HZ];
+		uint64_t wdt = (gclk != 0u) ? ((uint64_t)gclk * 2ULL) : 268435456ULL;
+
+		if (wdt < 100000000ULL)
+			wdt = 100000000ULL;
+		if (wdt > 0xFFFFFFFFULL)
+			wdt = 0xFFFFFFFFULL;
+		GHCI_MMIO_WRITE32(a->mmio_base, GHCI_REG_WDT_CYCLES, (uint32_t)wdt);
+	}
 
 	/* Configures the hardware fault log ring and records setup_next_seq (W-05). */
 	if (a->cap_mmu || a->cap_prot) {

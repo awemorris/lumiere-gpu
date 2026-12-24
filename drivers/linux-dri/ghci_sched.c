@@ -56,7 +56,8 @@ static struct dma_fence *ghci_sched_run_job(struct drm_sched_job *sched_job)
 	struct ghci_vm *vm = job->vm;
 	struct ghci_hw_fence *hf;
 	struct dma_fence *fence;
-	bool emitted_any = false;
+	bool is_bind = (job->type == GHCI_JOB_VM_BIND);
+	bool unretired_on_ring = false;
 	u64 reset_epoch;
 	u32 i;
 	int ret = 0;
@@ -71,25 +72,47 @@ static struct dma_fence *ghci_sched_run_job(struct drm_sched_job *sched_job)
 	if (!hf)
 		return ghci_make_aborted_fence(gdev, -ENOMEM);
 
+	/* L-35: Lock order is vm_comp_lock -> ring_lock so vm_comp_buf is
+	 * serialized across fence waits against concurrent VRAM clears. */
+	if (is_bind)
+		mutex_lock(&gdev->vm_comp_lock);
+
 	mutex_lock(&gdev->ring_lock);
 	if (!READ_ONCE(gdev->running) ||
 	    READ_ONCE(vm->state) != DRM_GHCI_VM_USABLE) {
 		mutex_unlock(&gdev->ring_lock);
+		if (is_bind)
+			mutex_unlock(&gdev->vm_comp_lock);
 		kfree(hf);
 		return ghci_make_aborted_fence(gdev, -ECANCELED);
 	}
 	reset_epoch = atomic64_read(&gdev->reset_epoch);
 
-	if (job->type == GHCI_JOB_VM_BIND) {
-		ret = ghci_vm_emit_bind_locked(gdev, job, &emitted_any);
-		if (ret && ret != -ETIMEDOUT && ret != -ECANCELED &&
-		    ret != -ENODEV)
-			WRITE_ONCE(vm->state, DRM_GHCI_VM_GUILTY);
+	if (is_bind) {
+		ret = ghci_vm_emit_bind_locked(gdev, job, &unretired_on_ring);
+		if (ret) {
+			job->bind_failed = true;
+			/* L-15: do not blame VM GUILTY for transient or
+			 * non-client errors (-ETIMEDOUT/-ECANCELED/-ENODEV/-ENOMEM). */
+			if (ret != -ETIMEDOUT && ret != -ECANCELED &&
+			    ret != -ENODEV && ret != -ENOMEM && ret != -ENOSPC)
+				WRITE_ONCE(vm->state, DRM_GHCI_VM_GUILTY);
+		}
 	} else {
 		bool use_sec = ghci_use_secondary_ring(gdev);
 		bool need_bind = ghci_has_sessions(gdev) && job->num_chunks &&
 				 gdev->active_session != vm->session_id;
-		u64 est_dwords = (need_bind ? 2ULL : 0ULL) + 6ULL;
+		bool need_end_rp = need_bind && gdev->active_session != 0;
+		bool need_inval = job->num_chunks &&
+				  (xchg(&vm->needs_cache_inval, false) &&
+				   (!need_bind || !ghci_is_v11(gdev)));
+		bool need_v10_tail = !ghci_is_v11(gdev) &&
+				     ghci_has_sessions(gdev) &&
+				     job->num_chunks && gdev->cp_heap;
+		u64 est_dwords = (need_end_rp ? 1ULL : 0ULL) +
+				 (need_bind ? 2ULL : 0ULL) +
+				 (need_inval ? 4ULL : 0ULL) +
+				 (need_v10_tail ? 8ULL : 0ULL) + 6ULL;
 
 		if (use_sec) {
 			est_dwords += (u64)job->num_chunks * 4ULL;
@@ -109,16 +132,50 @@ static struct dma_fence *ghci_sched_run_job(struct drm_sched_job *sched_job)
 		}
 
 		if (!ret && need_bind) {
-			u32 p[2] = {
-				GHCI_MAKE_HEADER(GHCI_CMD_BIND_SESSION, 2, 0),
-				vm->session_id,
-			};
+			u32 p[3];
+			u32 plen = 0;
 
-			ret = ghci_ring_emit_locked(gdev, p, ARRAY_SIZE(p));
+			/* L-07: GHCI 1.0 rule 6 requires CMD_END_RENDER_PASS
+			 * before leaving a client session (no-op if no RP open). */
+			if (need_end_rp)
+				p[plen++] = GHCI_MAKE_HEADER(GHCI_CMD_END_RENDER_PASS, 1, 0);
+			p[plen++] = GHCI_MAKE_HEADER(GHCI_CMD_BIND_SESSION, 2, 0);
+			p[plen++] = vm->session_id;
+
+			ret = ghci_ring_emit_locked(gdev, p, plen);
 			if (!ret) {
 				gdev->active_session = vm->session_id;
-				emitted_any = true;
+				unretired_on_ring = true;
 			}
+		}
+
+		/*
+		 * L-07 (Claude v5 §4 #1): invalidate the 4 VA-tagged unit
+		 * caches after any VM_BIND unmap without forcing a disruptive
+		 * CMD_BIND_SESSION that would reset client state.
+		 */
+		if (!ret && need_inval) {
+			u32 stages = GHCI_STAGE_VF | GHCI_STAGE_VS |
+				     GHCI_STAGE_FS | GHCI_STAGE_CS |
+				     GHCI_STAGE_ROP | GHCI_STAGE_BLT;
+			u32 bar[4];
+
+			if (ghci_is_v11(gdev))
+				stages |= GHCI_STAGE_TCS | GHCI_STAGE_TES |
+					  GHCI_STAGE_GS | GHCI_STAGE_MS;
+
+			bar[0] = GHCI_MAKE_HEADER(GHCI_CMD_BARRIER, 4, 0);
+			bar[1] = stages;
+			bar[2] = stages;
+			bar[3] = GHCI_BARRIER_FLAG_WAIT_IDLE |
+				 GHCI_BARRIER_FLAG_INVAL_ICACHE |
+				 GHCI_BARRIER_FLAG_INVAL_TEX |
+				 GHCI_BARRIER_FLAG_INVAL_L1_DATA |
+				 GHCI_BARRIER_FLAG_INVAL_DESCRIPTOR;
+
+			ret = ghci_ring_emit_locked(gdev, bar, ARRAY_SIZE(bar));
+			if (!ret)
+				unretired_on_ring = true;
 		}
 
 		if (use_sec) {
@@ -132,41 +189,69 @@ static struct dma_fence *ghci_sched_run_job(struct drm_sched_job *sched_job)
 
 				ret = ghci_ring_emit_locked(gdev, p, ARRAY_SIZE(p));
 				if (!ret)
-					emitted_any = true;
+					unretired_on_ring = true;
 			}
 		} else {
 			for (i = 0; !ret && i < job->num_chunks; i++) {
 				/* Streaming chunks may publish packets before a
-				 * later timeout; mark emitted_any conservatively
+				 * later timeout; mark unretired conservatively
 				 * when the chunk exceeds the ring size. */
 				if (job->chunks[i].dwords >= gdev->ring_dwords)
-					emitted_any = true;
+					unretired_on_ring = true;
 				ret = ghci_ring_emit_locked(gdev,
 							    job->chunks[i].kbuf,
 							    job->chunks[i].dwords);
 				if (!ret)
-					emitted_any = true;
+					unretired_on_ring = true;
 			}
+		}
+
+		/*
+		 * L-07: GHCI 1.0 fault-vs-fence sequence (§10 l.2375): emit
+		 * two host-PA CMD_WRITE_TIMESTAMP packets before the job fence
+		 * so asynchronous gpu-1.0 faults latch before fence completion.
+		 */
+		if (!ret && need_v10_tail) {
+			u64 ts_pa = gdev->cp_heap_dma + 128u;
+			u32 ts[8] = {
+				GHCI_MAKE_HEADER(GHCI_CMD_WRITE_TIMESTAMP, 4,
+						 GHCI_TIMESTAMP_FLAG_HOST_PA),
+				lower_32_bits(ts_pa),
+				upper_32_bits(ts_pa),
+				0,
+				GHCI_MAKE_HEADER(GHCI_CMD_WRITE_TIMESTAMP, 4,
+						 GHCI_TIMESTAMP_FLAG_HOST_PA),
+				lower_32_bits(ts_pa + 8u),
+				upper_32_bits(ts_pa + 8u),
+				0,
+			};
+
+			ret = ghci_ring_emit_locked(gdev, ts, ARRAY_SIZE(ts));
+			if (!ret)
+				unretired_on_ring = true;
 		}
 	}
 
 	if (ret) {
 		/*
-		 * L-02: if any packet of this job entered the ring and the GPU
-		 * has not been reset yet, NEVER return an already-signaled
-		 * aborted fence (which would let free_job drop BOs/unref_vmas
-		 * while the GPU may still touch them). Queue a reset-gated
-		 * unsignaled fence and escalate to whole-device reset instead.
+		 * L-02 & L-36: escalate to whole-device reset ONLY if unretired
+		 * packets remain in the ring (e.g. timed-out wait or mid-stream
+		 * failure). Clean non-OK VM_BIND completion statuses (INVALID_SESSION,
+		 * COLLISION, NO_GRANT, PROTECTED_MISMATCH) leave the ring clean
+		 * and fail ONLY this client VM's fence without resetting the GPU.
 		 */
-		if (emitted_any && READ_ONCE(gdev->running) &&
-		    atomic64_read(&gdev->reset_epoch) == reset_epoch) {
+		if (unretired_on_ring && READ_ONCE(gdev->running) &&
+		    atomic64_read(&gdev->reset_epoch) == (s64)reset_epoch) {
 			fence = ghci_ring_queue_reset_fence_locked(gdev, hf, ret);
 			mutex_unlock(&gdev->ring_lock);
-			WRITE_ONCE(gdev->force_reset, true);
-			ghci_sched_queue_fault(gdev);
+			if (is_bind)
+				mutex_unlock(&gdev->vm_comp_lock);
+			ghci_request_reset(gdev, reset_epoch);
 			return fence;
 		}
 		mutex_unlock(&gdev->ring_lock);
+		if (is_bind)
+			mutex_unlock(&gdev->vm_comp_lock);
 		kfree(hf);
 		return ghci_make_aborted_fence(gdev, ret);
 	}
@@ -175,23 +260,28 @@ static struct dma_fence *ghci_sched_run_job(struct drm_sched_job *sched_job)
 	if (IS_ERR(fence)) {
 		int ferr = PTR_ERR(fence);
 
-		if (emitted_any && READ_ONCE(gdev->running) &&
-		    atomic64_read(&gdev->reset_epoch) == reset_epoch) {
+		if (unretired_on_ring && READ_ONCE(gdev->running) &&
+		    atomic64_read(&gdev->reset_epoch) == (s64)reset_epoch) {
 			struct ghci_hw_fence *rhf = ghci_hw_fence_alloc();
 
 			if (rhf) {
 				fence = ghci_ring_queue_reset_fence_locked(gdev, rhf,
 									   ferr);
 				mutex_unlock(&gdev->ring_lock);
-				WRITE_ONCE(gdev->force_reset, true);
-				ghci_sched_queue_fault(gdev);
+				if (is_bind)
+					mutex_unlock(&gdev->vm_comp_lock);
+				ghci_request_reset(gdev, reset_epoch);
 				return fence;
 			}
 		}
 		mutex_unlock(&gdev->ring_lock);
+		if (is_bind)
+			mutex_unlock(&gdev->vm_comp_lock);
 		return ghci_make_aborted_fence(gdev, ferr);
 	}
 	mutex_unlock(&gdev->ring_lock);
+	if (is_bind)
+		mutex_unlock(&gdev->vm_comp_lock);
 
 	return fence;
 }
@@ -206,6 +296,10 @@ static void ghci_recover(struct ghci_device *gdev,
 	int ret;
 
 	mutex_lock(&gdev->reset_lock);
+	/* L-39: Mark recovery active so ghci_vm_release() called from free_job
+	 * during drm_sched_stop() defers straight to zombie_vm_list without
+	 * stalling on CMD_SESSION_CLOSE or queueing a duplicate second reset. */
+	WRITE_ONCE(gdev->in_recovery, true);
 
 	/* L-03: pass bad_job so drm_sched returns it to pending_list for free_job. */
 	drm_sched_stop(&gdev->sched, bad_job);
@@ -222,12 +316,12 @@ static void ghci_recover(struct ghci_device *gdev,
 		offending_vm = ghci_vm_get(to_ghci_job(bad_job)->vm);
 
 	spin_lock_irqsave(&gdev->sched.job_list_lock, flags);
-	if (!offending_vm) {
-		s_job = list_first_entry_or_null(&gdev->sched.pending_list,
-						 struct drm_sched_job, list);
-		if (s_job)
-			offending_vm = ghci_vm_get(to_ghci_job(s_job)->vm);
-	}
+	/*
+	 * L-15: for a Session 0 fault with no timed-out bad_job, do NOT
+	 * arbitrarily blame the first job in pending_list as GUILTY; mark
+	 * affected in-flight VMs INNOCENT unless fault_session or bad_job
+	 * positively identifies the guilty VM.
+	 */
 	list_for_each_entry(s_job, &gdev->sched.pending_list, list) {
 		struct ghci_vm *vm = to_ghci_job(s_job)->vm;
 
@@ -244,6 +338,8 @@ static void ghci_recover(struct ghci_device *gdev,
 	ghci_hw_log_fault(gdev, bad_job ? "job timeout" : "device fault");
 
 	ret = ghci_hw_reset_and_restart(gdev);
+	/* L-39: Clear any reset request targeting the now-superseded epoch. */
+	atomic64_set(&gdev->force_reset_epoch, -1);
 	if (ret) {
 		drm_err(&gdev->drm, "GPU recovery reset failed (%d)\n", ret);
 	} else {
@@ -256,6 +352,7 @@ static void ghci_recover(struct ghci_device *gdev,
 
 	ghci_vm_put(offending_vm);
 
+	WRITE_ONCE(gdev->in_recovery, false);
 	drm_sched_start(&gdev->sched);
 	mutex_unlock(&gdev->reset_lock);
 }
@@ -273,16 +370,20 @@ static enum drm_gpu_sched_stat ghci_sched_timedout_job(struct drm_sched_job *sch
 	/*
 	 * In polled mode a job might have actually completed just before the
 	 * timeout fired; advance fences before declaring a hang.
-	 * L-03: re-attach sched_job to pending_list via stop/start before
-	 * returning NOMINAL so free_job still runs and drops job->vm.
+	 * L-33: NEVER call drm_sched_stop()/drm_sched_start() without a hardware
+	 * reset (that cancels all other in-flight jobs while GPU still uses
+	 * their BOs/VMAs!). Simply re-insert the completed job at the head of
+	 * pending_list and restart the scheduler wqueue so free_job runs.
 	 */
 	ghci_fence_process(gdev);
 	if (sched_job->s_fence->parent &&
 	    dma_fence_is_signaled(sched_job->s_fence->parent)) {
-		mutex_lock(&gdev->reset_lock);
-		drm_sched_stop(&gdev->sched, sched_job);
-		drm_sched_start(&gdev->sched);
-		mutex_unlock(&gdev->reset_lock);
+		unsigned long flags;
+
+		spin_lock_irqsave(&gdev->sched.job_list_lock, flags);
+		list_add(&sched_job->list, &gdev->sched.pending_list);
+		spin_unlock_irqrestore(&gdev->sched.job_list_lock, flags);
+		drm_sched_wqueue_start(&gdev->sched);
 		return DRM_GPU_SCHED_STAT_NOMINAL;
 	}
 
@@ -295,6 +396,15 @@ static enum drm_gpu_sched_stat ghci_sched_timedout_job(struct drm_sched_job *sch
 static void ghci_job_cleanup_payload(struct ghci_job *job)
 {
 	u32 i;
+
+	/* L-22: if a committed VM_BIND job failed on HW, roll back added VMAs;
+	 * otherwise unlink added_vmas so future VMA frees never dangle. */
+	if (job->type == GHCI_JOB_VM_BIND && job->bind_committed && job->vm) {
+		if (job->bind_failed)
+			ghci_vm_bind_rollback(job->vm, job);
+		else
+			ghci_vm_bind_detach_added(job->vm, job);
+	}
 
 	/* Release L-05 protected-map reservations if VM_BIND failed pre-commit. */
 	if (job->type == GHCI_JOB_VM_BIND && !job->bind_committed &&
@@ -348,18 +458,26 @@ static const struct drm_sched_backend_ops ghci_sched_ops = {
 void ghci_sched_process_fault(struct ghci_device *gdev)
 {
 	DECLARE_BITMAP(faulted_sids, GHCI_TOTAL_SESSIONS);
+	u64 fault_max_seq[GHCI_TOTAL_SESSIONS];
 	u32 status, fault_info, sid;
 	unsigned long s;
 
 	if (!READ_ONCE(gdev->running))
 		return;
 
-	if (xchg(&gdev->force_reset, false)) {
-		ghci_recover(gdev, NULL);
-		return;
+	{
+		s64 req_epoch = atomic64_xchg(&gdev->force_reset_epoch, -1);
+
+		/* L-39: Ignore stale reset requests from a superseded epoch. */
+		if (req_epoch >= 0 &&
+		    req_epoch == atomic64_read(&gdev->reset_epoch)) {
+			ghci_recover(gdev, NULL);
+			return;
+		}
 	}
 
 	bitmap_zero(faulted_sids, GHCI_TOTAL_SESSIONS);
+	memset(fault_max_seq, 0, sizeof(fault_max_seq));
 
 	mutex_lock(&gdev->reset_lock);
 	status = ghci_read(gdev, GHCI_REG_STATUS);
@@ -367,18 +485,37 @@ void ghci_sched_process_fault(struct ghci_device *gdev)
 	sid = GHCI_FAULT_SESSION_ID(ghci_read(gdev, GHCI_REG_FAULT_SESSION));
 
 	if (gdev->fault_ring) {
+		u64 base_seq = gdev->fault_setup_seq ? gdev->fault_setup_seq : 1u;
 		u32 taken;
 
 		for (taken = 0; taken < GHCI_FAULT_RING_ENTRIES; taken++) {
-			u32 slot = (u32)((gdev->fault_seq - 1) %
+			u32 slot = (u32)((gdev->fault_seq - base_seq) %
 					 GHCI_FAULT_RING_ENTRIES);
 			const GhciFaultRecord *rec = &gdev->fault_ring[slot];
 			u64 seq = le64_to_cpu(READ_ONCE(rec->seq));
 			u32 rsid;
 			u32 rfi;
 
-			if (seq != gdev->fault_seq)
+			if (seq != gdev->fault_seq) {
+				/* L-20: resync fault ring if entries overwrote fault_seq. */
+				if (seq > gdev->fault_seq) {
+					u64 max_seq = seq;
+					u32 k;
+
+					for (k = 0; k < GHCI_FAULT_RING_ENTRIES; k++) {
+						u64 s = le64_to_cpu(READ_ONCE(
+							gdev->fault_ring[k].seq));
+						if (s > max_seq)
+							max_seq = s;
+					}
+					dev_warn_ratelimited(gdev->drm.dev,
+							     "fault ring overflow (%llu -> %llu)\n",
+							     (unsigned long long)gdev->fault_seq,
+							     (unsigned long long)max_seq);
+					gdev->fault_seq = max_seq + 1u;
+				}
 				break;
+			}
 			rmb();
 			rsid = le32_to_cpu(rec->session_id) & 0xFFFFu;
 			rfi = le32_to_cpu(rec->fault_info_word);
@@ -386,8 +523,11 @@ void ghci_sched_process_fault(struct ghci_device *gdev)
 				"fault record %llu: session %u fault %08x at %llx\n",
 				(unsigned long long)seq, rsid, rfi,
 				(unsigned long long)le64_to_cpu(rec->fault_addr));
-			if (rsid >= 1 && rsid < GHCI_TOTAL_SESSIONS)
+			if (rsid >= 1 && rsid < GHCI_TOTAL_SESSIONS) {
 				__set_bit(rsid, faulted_sids);
+				if (seq > fault_max_seq[rsid])
+					fault_max_seq[rsid] = seq;
+			}
 			gdev->fault_seq++;
 		}
 	}
@@ -399,6 +539,7 @@ void ghci_sched_process_fault(struct ghci_device *gdev)
 		ghci_hw_log_fault(gdev, "session fault");
 		ghci_write(gdev, GHCI_REG_FAULT_INFO, fault_info);
 		__set_bit(sid, faulted_sids);
+		fault_max_seq[sid] = U64_MAX;
 	}
 
 	if (!(status & GHCI_STATUS_FAULTED) &&
@@ -409,8 +550,13 @@ void ghci_sched_process_fault(struct ghci_device *gdev)
 			struct ghci_vm *vm = ghci_vm_lookup_session(gdev, s);
 
 			if (vm) {
-				ghci_vm_mark_guilty(vm);
-				ghci_vm_close_hw_session(gdev, vm);
+				/* L-20: ignore stale gpu-1.0 duplicate records
+				 * written before this VM opened its session. */
+				if (fault_max_seq[s] == U64_MAX ||
+				    fault_max_seq[s] > READ_ONCE(vm->min_fault_seq)) {
+					ghci_vm_mark_guilty(vm);
+					ghci_vm_close_hw_session(gdev, vm);
+				}
 				ghci_vm_put(vm);
 			}
 		}
@@ -457,10 +603,19 @@ static enum hrtimer_restart ghci_poll_timer_fn(struct hrtimer *timer)
 		ghci_write(gdev, GHCI_REG_IRQ_STATUS, GHCI_IRQ_FENCE);
 		wake_up_all(&gdev->fence_wq);
 	}
+	/* L-19: drain display events and wake disp_wq in polled mode too. */
+	if (irq_stat & GHCI_IRQ_DISPLAY) {
+		ghci_write(gdev, GHCI_REG_IRQ_STATUS, GHCI_IRQ_DISPLAY);
+		ghci_disp_poll_all(gdev);
+		wake_up_all(&gdev->disp_wq);
+	} else if (READ_ONCE(gdev->has_display)) {
+		ghci_disp_poll_all(gdev);
+	}
 	if (irq_stat & (GHCI_IRQ_FAULT | GHCI_IRQ_WATCHDOG)) {
 		ghci_write(gdev, GHCI_REG_IRQ_STATUS,
 			   irq_stat & (GHCI_IRQ_FAULT | GHCI_IRQ_WATCHDOG));
 		wake_up_all(&gdev->fence_wq);
+		wake_up_all(&gdev->disp_wq);
 		ghci_sched_queue_fault(gdev);
 	}
 
@@ -502,6 +657,7 @@ struct ghci_job *ghci_job_alloc(struct ghci_vm *vm, struct drm_file *file,
 		return ERR_PTR(-ENOENT);
 	}
 	job->type = type;
+	INIT_LIST_HEAD(&job->added_vmas);
 	INIT_LIST_HEAD(&job->unref_vmas);
 
 	ret = drm_sched_job_init(&job->base, &vm->entity, 1, vm,

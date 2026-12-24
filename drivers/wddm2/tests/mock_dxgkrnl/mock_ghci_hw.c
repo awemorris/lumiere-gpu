@@ -20,6 +20,109 @@
  * mock_ghci_hw_bind() before calling KMD entrypoints.
  */
 static MockGhciHw *g_active_hw = NULL;
+static void mock_tick_dsq(MockGhciHw *hw);
+
+/*
+ * Host-side lock, IRQL, sleep, and lock-order verifier state (W-49).
+ * Catches double lock acquire, unlock of unheld lock, mutex/sleep while
+ * holding a spinlock, mutex/sleep in IRQ context, and paging_mutex/vm_op_mutex
+ * lock-order inversions (m14 / m14b).
+ */
+static uint32_t g_dbg_spinlock_depth = 0;
+static uint32_t g_dbg_irq_depth = 0;
+static uint32_t g_dbg_vm_op_mutex_held = 0;
+static uint64_t g_fallback_time_us = 0;
+
+void
+ghci_mock_dbg_spinlock_acquire(
+	volatile uint32_t *locked)
+{
+	TEST_CHECK(locked != NULL);
+	TEST_CHECK(*locked == 0u);
+	*locked = 1u;
+	g_dbg_spinlock_depth++;
+}
+
+void
+ghci_mock_dbg_spinlock_release(
+	volatile uint32_t *locked)
+{
+	TEST_CHECK(locked != NULL);
+	TEST_CHECK(*locked != 0u);
+	TEST_CHECK(g_dbg_spinlock_depth > 0u);
+	*locked = 0u;
+	g_dbg_spinlock_depth--;
+}
+
+void
+ghci_mock_dbg_mutex_acquire(
+	volatile uint32_t *locked,
+	uint32_t rank)
+{
+	TEST_CHECK(locked != NULL);
+	TEST_CHECK(g_dbg_spinlock_depth == 0u);
+	TEST_CHECK(g_dbg_irq_depth == 0u);
+	TEST_CHECK(*locked == 0u);
+	/* Enforce lock order: paging_mutex (rank 1) MUST be acquired before vm_op_mutex (rank 2). */
+	if (rank == GHCI_MUTEX_RANK_PAGING)
+		TEST_CHECK(g_dbg_vm_op_mutex_held == 0u);
+	*locked = 1u;
+	if (rank == GHCI_MUTEX_RANK_VM_OP)
+		g_dbg_vm_op_mutex_held = 1u;
+}
+
+void
+ghci_mock_dbg_mutex_release(
+	volatile uint32_t *locked,
+	uint32_t rank)
+{
+	TEST_CHECK(locked != NULL);
+	TEST_CHECK(*locked != 0u);
+	*locked = 0u;
+	if (rank == GHCI_MUTEX_RANK_VM_OP)
+		g_dbg_vm_op_mutex_held = 0u;
+}
+
+void
+ghci_mock_dbg_assert_can_sleep(void)
+{
+	TEST_CHECK(g_dbg_spinlock_depth == 0u);
+	TEST_CHECK(g_dbg_irq_depth == 0u);
+}
+
+void
+ghci_mock_dbg_irq_enter(void)
+{
+	g_dbg_irq_depth++;
+}
+
+void
+ghci_mock_dbg_irq_exit(void)
+{
+	TEST_CHECK(g_dbg_irq_depth > 0u);
+	g_dbg_irq_depth--;
+}
+
+uint64_t
+ghci_mock_monotonic_us(void)
+{
+	if (g_active_hw != NULL)
+		return g_active_hw->sim_time_us;
+	return g_fallback_time_us;
+}
+
+void
+ghci_mock_sleep_us(
+	uint32_t us)
+{
+	if (g_active_hw != NULL) {
+		uint32_t tick = g_active_hw->cfg.sim_tick_us ? g_active_hw->cfg.sim_tick_us : 1000u;
+		g_active_hw->sim_time_us += tick;
+		mock_tick_dsq(g_active_hw);
+	} else {
+		g_fallback_time_us += (us ? us : 1000u);
+	}
+}
 
 /*
  * Independent spec constants transcribed from spec/ghci-v003.md so the mock
@@ -70,6 +173,9 @@ mock_ghci_hw_bind(
 	MockGhciHw *hw)
 {
 	g_active_hw = hw;
+	g_dbg_spinlock_depth = 0;
+	g_dbg_irq_depth = 0;
+	g_dbg_vm_op_mutex_held = 0;
 }
 
 /*
@@ -352,14 +458,20 @@ ghci_mock_mmio_write32(
 			hw->mmu_enabled = 0;
 			hw->prot_enabled = 0;
 			hw->fault_log_enabled = 0;
+			hw->fault_log_seq = 0;
 			hw->bound_session = 0;
 			memset(hw->s0_maps, 0, sizeof(hw->s0_maps));
+			memset(hw->client_maps, 0, sizeof(hw->client_maps));
 			/* Spec §5 l.746: CTRL.RESET returns all page-table memory to the driver. */
 			memset(hw->owned_pt, 0, sizeof(hw->owned_pt));
 			hw->owned_pt_count = 0;
-			memset(hw->disp_dc_enabled, 0, sizeof(hw->disp_dc_enabled));
-			memset(hw->disp_dc_mode_set, 0, sizeof(hw->disp_dc_mode_set));
-			hw->disp_enabled = 0;
+			/*
+			 * Spec §13.2 l.3527 (W-49, W-59): Active display scanout
+			 * (ENABLE, timing, active_fb) SURVIVES CTRL.RESET; display
+			 * event ring sequence counters reset to start at 1.
+			 */
+			memset(hw->disp_dc_event_seq, 0, sizeof(hw->disp_dc_event_seq));
+			hw->disp_event_seq = 0;
 			/* Reset stops CPFW core and clears CPFW_CTRL.RUN (§4.3, §5). */
 			if (hw->cfg.cap_boot_cpfw) {
 				hw->cpfw_running = 0u;
@@ -400,9 +512,12 @@ void
 ghci_mock_udelay(
 	uint32_t us)
 {
-	(void)us;
-	if (g_active_hw != NULL)
+	if (g_active_hw != NULL) {
+		g_active_hw->sim_time_us += (us ? us : 1u);
 		mock_tick_dsq(g_active_hw);
+	} else {
+		g_fallback_time_us += (us ? us : 1u);
+	}
 }
 
 /* Converts a 64-bit simulated physical address back to a host pointer. */
@@ -721,7 +836,8 @@ mock_validate_primary_framing(
 	case GHCI_CMD_DISP_I2C_XFER:
 		return (dwords == 10u) ? 1u : 0u;
 	default:
-		return 1u;
+		/* W-49 (spec §3.3 l.599): Unknown / reserved opcodes MUST fault. */
+		return 0u;
 	}
 }
 
@@ -750,6 +866,10 @@ mock_cancel_dsq_queue(
 				comp_val = read_u64_pair(p->comp_val_lo, p->comp_val_hi);
 			} else if (op == GHCI_CMD_DISP_QUERY_MODES) {
 				const GhciCmdDispQueryModes *p = (const GhciCmdDispQueryModes *)e->pkt;
+				comp_pa = read_u64_pair(p->comp_pa_lo, p->comp_pa_hi);
+				comp_val = read_u64_pair(p->comp_val_lo, p->comp_val_hi);
+			} else if (op == GHCI_CMD_DISP_QUERY_STATE) {
+				const GhciCmdDispQueryState *p = (const GhciCmdDispQueryState *)e->pkt;
 				comp_pa = read_u64_pair(p->comp_pa_lo, p->comp_pa_hi);
 				comp_val = read_u64_pair(p->comp_val_lo, p->comp_val_hi);
 			} else if (op == GHCI_CMD_DISP_I2C_XFER) {
@@ -920,10 +1040,36 @@ mock_exec_dsq_packet(
 			hw->regs[GHCI_REG_IRQ_STATUS / 4u] |= GHCI_IRQ_DISPLAY;
 		break;
 	}
+	case GHCI_CMD_DISP_QUERY_STATE: {
+		const GhciCmdDispQueryState *dqs = (const GhciCmdDispQueryState *)pkt;
+		GhciDisplayState *st_out;
+
+		dst_bytes = (uint8_t *)pa_to_ptr(read_u64_pair(dqs->dst_pa_lo, dqs->dst_pa_hi));
+		st_out = (GhciDisplayState *)dst_bytes;
+		memset(st_out, 0, sizeof(*st_out));
+		st_out->struct_bytes = sizeof(*st_out);
+		st_out->display_id = dqs->display_id;
+		if (dqs->display_id < GHCI_DISP_MAX_DISPLAYS) {
+			st_out->state_flags = hw->disp_dc_enabled[dqs->display_id] ? 1u : 0u;
+			st_out->active_mode = hw->disp_dc_active_mode[dqs->display_id];
+			st_out->active_fb_base = hw->disp_dc_fb_pa[dqs->display_id];
+		}
+		hw->cnt_disp_query_state++;
+
+		comp_pa = read_u64_pair(dqs->comp_pa_lo, dqs->comp_pa_hi);
+		comp_val = read_u64_pair(dqs->comp_val_lo, dqs->comp_val_hi);
+		if ((flags & MOCK_SPEC_DISP_FLAG_COMP_WRITE) != 0 && comp_pa != 0)
+			*(uint64_t *)pa_to_ptr(comp_pa) = comp_val;
+		if ((flags & MOCK_SPEC_DISP_FLAG_COMP_IRQ) != 0)
+			hw->regs[GHCI_REG_IRQ_STATUS / 4u] |= GHCI_IRQ_DISPLAY;
+		break;
+	}
 	case GHCI_CMD_DISP_I2C_XFER: {
 		const GhciCmdDispI2cXfer *di2c = (const GhciCmdDispI2cXfer *)pkt;
 		GhciDisplayI2cBufHeader *ih;
 		uint32_t n = 128u;
+		uint8_t slave = (uint8_t)(di2c->addr_cfg & 0x7Fu);
+		uint8_t reg_off = (uint8_t)((di2c->addr_cfg >> 8) & 0xFFu);
 
 		dst_bytes = (uint8_t *)pa_to_ptr(read_u64_pair(di2c->buf_pa_lo, di2c->buf_pa_hi));
 		ih = (GhciDisplayI2cBufHeader *)dst_bytes;
@@ -933,7 +1079,15 @@ mock_exec_dsq_packet(
 		hw->cnt_disp_i2c++;
 		ih->status = GHCI_DISP_I2C_STATUS_OK;
 		ih->bytes_done = (uint16_t)n;
-		memcpy(dst_bytes + sizeof(*ih), hw->edid, n);
+		if ((flags & GHCI_DISP_I2C_FLAG_WRITE) != 0) {
+			/* W-13: Record HDMI 2.0 SCDC TMDS_Config write (slave 0x54, offset 0x20). */
+			if (slave == 0x54u && reg_off == 0x20u && n >= 1u) {
+				hw->cnt_scdc_writes++;
+				hw->last_scdc_val = dst_bytes[sizeof(*ih)];
+			}
+		} else {
+			memcpy(dst_bytes + sizeof(*ih), hw->edid, n);
+		}
 
 		comp_pa = read_u64_pair(di2c->comp_pa_lo, di2c->comp_pa_hi);
 		comp_val = read_u64_pair(di2c->comp_val_lo, di2c->comp_val_hi);
@@ -1095,7 +1249,7 @@ process_packet(
 		dst_pa = read_u64_pair(qcaps->dst_pa_lo, qcaps->dst_pa_hi);
 		out = (uint32_t *)pa_to_ptr(dst_pa);
 		{
-			uint32_t num_su = hw->cfg.num_su ? hw->cfg.num_su : 1u;
+			uint32_t num_su = hw->cfg.force_zero_su ? 0u : (hw->cfg.num_su ? hw->cfg.num_su : 1u);
 			uint32_t l2_kb = hw->cfg.l2_kb;
 			uint32_t dc_cnt = hw->cfg.display_count ? hw->cfg.display_count : 1u;
 			uint32_t pmin = hw->cfg.pclk_min_khz ? hw->cfg.pclk_min_khz : 25000u;
@@ -1108,6 +1262,9 @@ process_packet(
 			/* Spec l.332: DEVICE_CAPS[15:8] is PHYS_LANES (32), NOT L2 size. */
 			dev_caps = GHCI_DEV_CAP_GSI1 |
 				   (hw->cfg.disable_secondary_ring ? 0u : GHCI_DEV_CAP_SECONDARY_RING) |
+				   (hw->cfg.cap_msaa ? GHCI_DEV_CAP_MSAA : 0u) |
+				   (hw->cfg.cap_indirect_draw ? GHCI_DEV_CAP_INDIRECT_DRAW : 0u) |
+				   (hw->cfg.cap_mesh_shader ? GHCI_DEV_CAP_MESH_SHADER : 0u) |
 				   (32u << 8) |
 				   ((num_su & 0xFu) << 16);
 
@@ -1267,6 +1424,13 @@ process_packet(
 		hw->open_count--;
 		hw->regs[GHCI_REG_SESSION_ACTIVE / 4u] = hw->open_count;
 		mock_pt_release_session(hw, sid);
+		{
+			uint32_t ci;
+			for (ci = 0; ci < MOCK_HW_MAX_CLIENT_MAPS; ci++) {
+				if (hw->client_maps[ci].valid && hw->client_maps[ci].session_id == sid)
+					hw->client_maps[ci].valid = 0u;
+			}
+		}
 		break;
 
 	case GHCI_CMD_BIND_SESSION:
@@ -1305,10 +1469,17 @@ process_packet(
 			uint32_t req_pt = 0;
 
 			/* Spec §7.3: overlapping Session 0 mapping returns COLLISION (W-43). */
-			if (hw->cfg.cap_mmu && msid == GHCI_SESSION_KERNEL &&
-			    mock_s0_va_overlaps(hw, va, sz)) {
-				map_comp->status = GHCI_VM_MAP_COLLISION;
-				break;
+			if (hw->cfg.cap_mmu && msid == GHCI_SESSION_KERNEL) {
+				hw->s0_map_call_count++;
+				if (hw->cfg.fail_s0_map_after_n != 0 &&
+				    hw->s0_map_call_count == hw->cfg.fail_s0_map_after_n) {
+					map_comp->status = GHCI_VM_MAP_COLLISION;
+					break;
+				}
+				if (mock_s0_va_overlaps(hw, va, sz)) {
+					map_comp->status = GHCI_VM_MAP_COLLISION;
+					break;
+				}
 			}
 
 			if (hw->cfg.cap_mmu) {
@@ -1357,17 +1528,32 @@ process_packet(
 				hw->prot_grants_used++;
 			}
 
-			/* Track Session 0 mappings so CMD_COPY_BUFFER validates MMU VAs (W-07). */
+			/* Track Session 0 and client mappings (W-07, W-49, W-50). */
 			if (hw->cfg.cap_mmu && msid == GHCI_SESSION_KERNEL) {
 				uint32_t slot;
 
 				for (slot = 0; slot < MOCK_HW_MAX_S0_MAPS; slot++) {
 					if (!hw->s0_maps[slot].valid) {
 						hw->s0_maps[slot].valid = 1u;
+						hw->s0_maps[slot].session_id = msid;
 						hw->s0_maps[slot].gpu_va = va;
 						hw->s0_maps[slot].phys = phys;
 						hw->s0_maps[slot].size = sz;
 						hw->s0_maps[slot].flags = vmap->flags;
+						break;
+					}
+				}
+			} else if (msid >= GHCI_SESSION_CLIENT_MIN) {
+				uint32_t slot;
+
+				for (slot = 0; slot < MOCK_HW_MAX_CLIENT_MAPS; slot++) {
+					if (!hw->client_maps[slot].valid) {
+						hw->client_maps[slot].valid = 1u;
+						hw->client_maps[slot].session_id = msid;
+						hw->client_maps[slot].gpu_va = va;
+						hw->client_maps[slot].phys = phys;
+						hw->client_maps[slot].size = sz;
+						hw->client_maps[slot].flags = vmap->flags;
 						break;
 					}
 				}
@@ -1390,6 +1576,15 @@ process_packet(
 			uint32_t freed = 0;
 			uint32_t i;
 			uint32_t req_bytes;
+
+			/* W-49/W-50: Unmap on closed/faulted client session returns INVALID_SESSION (§7.3 l.1026). */
+			if (usid >= GHCI_SESSION_CLIENT_MIN) {
+				int uidx = find_open_session(hw, usid);
+				if (uidx < 0 || hw->session_faulted[uidx]) {
+					unmap_comp->status = GHCI_VM_UNMAP_INVALID_SESSION;
+					break;
+				}
+			}
 
 			/* Count owned intermediate PT ranges covered by this unmap (§7.3 l.1026-1046). */
 			if (hw->cfg.cap_mmu) {
@@ -1459,6 +1654,15 @@ process_packet(
 					    hw->s0_maps[slot].gpu_va + hw->s0_maps[slot].size <= va + sz)
 						hw->s0_maps[slot].valid = 0u;
 				}
+			} else if (usid >= GHCI_SESSION_CLIENT_MIN) {
+				uint32_t slot;
+				for (slot = 0; slot < MOCK_HW_MAX_CLIENT_MAPS; slot++) {
+					if (hw->client_maps[slot].valid &&
+					    hw->client_maps[slot].session_id == usid &&
+					    hw->client_maps[slot].gpu_va < va + sz &&
+					    hw->client_maps[slot].gpu_va + hw->client_maps[slot].size > va)
+						hw->client_maps[slot].valid = 0u;
+				}
 			}
 		}
 		break;
@@ -1502,6 +1706,7 @@ process_packet(
 
 	case GHCI_CMD_BARRIER:
 		hw->cnt_barrier++;
+		hw->last_barrier_flags = pkt[3];
 		break;
 
 	case GHCI_CMD_BARRIER2:
@@ -1540,6 +1745,7 @@ process_packet(
 
 	case GHCI_CMD_DISP_SET:
 	case GHCI_CMD_DISP_SET_MODE:
+	case GHCI_CMD_DISP_QUERY_STATE:
 	case GHCI_CMD_DISP_QUERY_MODES:
 	case GHCI_CMD_DISP_EVENT_SETUP:
 	case GHCI_CMD_DISP_I2C_XFER:

@@ -591,7 +591,10 @@ static int ghci_ioctl_vm_bind(struct drm_device *drm, void *data,
 		long wret = dma_fence_wait(finished, true);
 
 		if (wret < 0) {
-			ret = wret;
+			/* L-23: already past point-of-no-return; convert
+			 * -ERESTARTSYS to -EINTR so syscall restart never
+			 * applies the VM_BIND ops a second time. */
+			ret = (wret == -ERESTARTSYS) ? -EINTR : (int)wret;
 		} else {
 			{
 				bool faulted = false;
@@ -603,12 +606,14 @@ static int ghci_ioctl_vm_bind(struct drm_device *drm, void *data,
 					if (GHCI_FAULT_KIND(fi) != GHCI_FAULT_KIND_NONE)
 						faulted = true;
 					else if (gdev->fault_ring) {
-						u32 slot = (u32)((gdev->fault_seq - 1) %
+						u64 bseq = gdev->fault_setup_seq ?
+							gdev->fault_setup_seq : 1u;
+						u32 slot = (u32)((gdev->fault_seq - bseq) %
 								 GHCI_FAULT_RING_ENTRIES);
 						u64 seq = le64_to_cpu(READ_ONCE(
 							gdev->fault_ring[slot].seq));
 
-						if (seq == gdev->fault_seq)
+						if (seq >= gdev->fault_seq)
 							faulted = true;
 					}
 				}
@@ -719,12 +724,14 @@ static int ghci_prepare_submit_chunks(struct ghci_device *gdev,
 			if (total_inline_dw > max_inline_dw)
 				return -EINVAL;
 
-			/* L-28: cap total queued inline kernel bytes per VM. */
+			/* L-28 & L-44 / M-35: cap total queued inline kernel bytes per VM.
+			 * Return -EAGAIN (transient backpressure) so userspace can wait
+			 * and retry without marking the Vulkan queue lost. */
 			queued = atomic64_add_return(bytes,
 						     &job->vm->inline_queued_bytes);
 			if (queued > GHCI_MAX_VM_INLINE_BYTES) {
 				atomic64_sub(bytes, &job->vm->inline_queued_bytes);
-				return -ENOMEM;
+				return -EAGAIN;
 			}
 			job->inline_bytes += bytes;
 

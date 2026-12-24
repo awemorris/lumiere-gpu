@@ -108,7 +108,10 @@ gsi1_instr_at(struct gsi1_program *p, unsigned i)
  * registers used, or 0 when the program does not fit max_regs. */
 unsigned gsi1_ra(struct gsi1_program *p, unsigned max_regs);
 
-/* gsi1_encode.c: the 64-bit instructions of a program after gsi1_ra(). */
-uint64_t *gsi1_encode(const struct gsi1_program *p, unsigned *count);
+/* gsi1_encode.c: the 64-bit instructions of a program after gsi1_ra().
+ * Returns NULL if an immediate/branch offset overflows 22-bit signed or
+ * instruction count exceeds 2^pc_bits (C-15). */
+uint64_t *gsi1_encode(const struct gsi1_program *p, unsigned pc_bits,
+                      unsigned *count);
 
 #endif /* GSI1_IR_H */

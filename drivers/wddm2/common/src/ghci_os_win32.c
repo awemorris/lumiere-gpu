@@ -64,9 +64,13 @@ typedef struct GhciD3DKMT_CLOSEADAPTER {
 
 /*
  * Device creation descriptor passed to D3DKMTCreateDevice.
+ * W-20: First member is a pointer-sized union on x64 per WDK D3DKMT_CREATEDEVICE.
  */
 typedef struct GhciD3DKMT_CREATEDEVICE {
-	D3DKMT_HANDLE hAdapter;
+	union {
+		D3DKMT_HANDLE hAdapter;
+		void *pAdapter;
+	};
 	UINT Flags;
 	D3DKMT_HANDLE hDevice;
 	void *pCommandBuffer;
@@ -498,7 +502,9 @@ ghci_os_device_destroy(
 }
 
 /*
- * Allocates a buffer object wrapper for the requested size.
+ * Allocates a buffer object via D3DKMTCreateAllocation2 + MapGpuVirtualAddress.
+ * W-20: Returns -1 until full D3DKMT thunk wiring (U-08) is implemented instead
+ * of silently returning 0 with hAllocation == 0 / gpu_va == 0.
  */
 int
 ghci_os_bo_create(
@@ -506,22 +512,11 @@ ghci_os_bo_create(
 	const ghci_os_bo_create_info *info,
 	struct ghci_os_bo **out_bo)
 {
-	struct ghci_os_bo *bo;
-
-	/* Rejects invalid device, output pointer, or zero-byte requests. */
-	if (dev == NULL || info == NULL || out_bo == NULL || info->size_bytes == 0)
-		return -1;
-
-	/* Allocates the buffer object tracking record. */
-	bo = (struct ghci_os_bo *)calloc(1, sizeof(*bo));
-	if (bo == NULL)
-		return -1;
-
-	bo->size_bytes = info->size_bytes;
-	*out_bo = bo;
-
-	/* Succeeded: buffer object allocated. */
-	return 0;
+	(void)dev;
+	(void)info;
+	if (out_bo != NULL)
+		*out_bo = NULL;
+	return -1;
 }
 
 /*
@@ -624,7 +619,8 @@ ghci_os_bo_gpu_va(
 }
 
 /*
- * Creates a monitored fence synchronization object wrapper.
+ * Creates a monitored fence synchronization object via D3DKMTCreateSynchronizationObject2.
+ * W-20: Returns -1 until full D3DKMT thunk wiring (U-08) is implemented.
  */
 int
 ghci_os_sync_create(
@@ -632,23 +628,11 @@ ghci_os_sync_create(
 	uint64_t initial_val,
 	struct ghci_os_sync **out_sync)
 {
-	struct ghci_os_sync *s;
-
+	(void)dev;
 	(void)initial_val;
-
-	/* Rejects invalid device or output pointers. */
-	if (dev == NULL || out_sync == NULL)
-		return -1;
-
-	/* Allocates the sync object wrapper. */
-	s = (struct ghci_os_sync *)calloc(1, sizeof(*s));
-	if (s == NULL)
-		return -1;
-
-	*out_sync = s;
-
-	/* Succeeded: sync object created. */
-	return 0;
+	if (out_sync != NULL)
+		*out_sync = NULL;
+	return -1;
 }
 
 /*
@@ -738,7 +722,8 @@ ghci_os_sync_signal(
 }
 
 /*
- * Submits a command buffer to the device's 3D context.
+ * Submits a command buffer to the device's 3D context via D3DKMTSubmitCommand.
+ * W-20: Returns -1 until full D3DKMT thunk wiring (U-08) is implemented.
  */
 int
 ghci_os_submit(
@@ -748,15 +733,12 @@ ghci_os_submit(
 	struct ghci_os_sync *signal_sync,
 	uint64_t signal_val)
 {
+	(void)dev;
+	(void)cmd_bo;
+	(void)cmd_dwords;
 	(void)signal_sync;
 	(void)signal_val;
-
-	/* Rejects invalid devices, buffers, or empty submissions. */
-	if (dev == NULL || cmd_bo == NULL || cmd_dwords == 0)
-		return -1;
-
-	/* Succeeded: submission accepted. */
-	return 0;
+	return -1;
 }
 
 /* Resolves one D3DKMT entry point from gdi32.dll without cast-function warnings. */

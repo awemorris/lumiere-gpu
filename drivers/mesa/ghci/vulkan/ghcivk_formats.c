@@ -216,6 +216,12 @@ ghcivk_format_features(const struct ghcivk_physical_device *pdev,
                      : (entry2 & 0x00000FFF00000000ULL);
    VkFormatFeatureFlags2 f = 0;
 
+   uint32_t ghci_fmt = ghcivk_vk_to_ghci_format(format);
+   uint32_t dev_caps = ghci_dev_caps(&pdev->dev, GHCI_CAPS_WORD_DEVICE_CAPS);
+   uint32_t ext_feat = ghci_dev_caps(&pdev->dev, GHCI_CAPS_WORD_EXT_CAP_FEATURE);
+   bool has_blt = (dev_caps & GHCI_DEV_CAP_BLT) != 0;
+   bool has_blt_scale = (ext_feat & GHCI_EXT_FEAT_BLT_SCALE) != 0;
+
    if (bits & GHCI_FMT_SAMPLED)
       f |= VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_BIT;
    if (bits & GHCI_FMT_FILTER_LINEAR)
@@ -226,16 +232,14 @@ ghcivk_format_features(const struct ghcivk_physical_device *pdev,
       f |= VK_FORMAT_FEATURE_2_COLOR_ATTACHMENT_BLEND_BIT;
    if (bits & GHCI_FMT_DEPTH_STENCIL)
       f |= VK_FORMAT_FEATURE_2_DEPTH_STENCIL_ATTACHMENT_BIT;
-   if (bits & GHCI_FMT_BLIT_SRC)
+   /* M-13: Gate BLIT_SRC/DST strictly on HW FMT.BLIT_* + CAP_BLT + CAP_BLT_SCALE
+    * (FW faults scaled CMD_BLIT when CAP_BLT==1 && CAP_BLT_SCALE==0). */
+   if (has_blt && has_blt_scale && (bits & GHCI_FMT_BLIT_SRC))
       f |= VK_FORMAT_FEATURE_2_BLIT_SRC_BIT;
-   if (bits & GHCI_FMT_BLIT_DST)
+   if (has_blt && has_blt_scale && (bits & GHCI_FMT_BLIT_DST))
       f |= VK_FORMAT_FEATURE_2_BLIT_DST_BIT;
 
    if (is_v11) {
-      if (bits & GHCI_FMT_STORAGE)
-         f |= VK_FORMAT_FEATURE_2_STORAGE_IMAGE_BIT;
-      if (bits & GHCI_FMT_STORAGE_ATOMIC)
-         f |= VK_FORMAT_FEATURE_2_STORAGE_IMAGE_ATOMIC_BIT;
       if (ext & GHCI_FMT2_OPT_TRANSFER_SRC)
          f |= VK_FORMAT_FEATURE_2_TRANSFER_SRC_BIT;
       if (ext & GHCI_FMT2_OPT_TRANSFER_DST)
@@ -245,10 +249,6 @@ ghcivk_format_features(const struct ghcivk_physical_device *pdev,
          f |= VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_FILTER_MINMAX_BIT;
       if (ext & GHCI_FMT2_OPT_SAMPLED_DEPTH_COMPARE)
          f |= VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_DEPTH_COMPARISON_BIT;
-      if (ext & GHCI_FMT2_OPT_STORAGE_READ_NO_FMT)
-         f |= VK_FORMAT_FEATURE_2_STORAGE_READ_WITHOUT_FORMAT_BIT;
-      if (ext & GHCI_FMT2_OPT_STORAGE_WRITE_NO_FMT)
-         f |= VK_FORMAT_FEATURE_2_STORAGE_WRITE_WITHOUT_FORMAT_BIT;
       if (cap2 & GHCI_CAP2_SAMPLER_YCBCR) {
          if (ext & GHCI_FMT2_OPT_MIDPOINT_CHROMA)
             f |= VK_FORMAT_FEATURE_2_MIDPOINT_CHROMA_SAMPLES_BIT;
@@ -256,21 +256,13 @@ ghcivk_format_features(const struct ghcivk_physical_device *pdev,
             f |= VK_FORMAT_FEATURE_2_COSITED_CHROMA_SAMPLES_BIT;
          if (ext & GHCI_FMT2_OPT_SAMPLED_YCBCR_LINEAR)
             f |= VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_YCBCR_CONVERSION_LINEAR_FILTER_BIT;
-         if (ext & GHCI_FMT2_OPT_DISJOINT)
-            f |= VK_FORMAT_FEATURE_2_DISJOINT_BIT;
-      }
-      /* §8.5.1: driver can blit via 3D draw passes for CAP_VK13_PROFILE. */
-      if (cap2 & GHCI_CAP2_VK13_PROFILE) {
-         if (bits & GHCI_FMT_SAMPLED)
-            f |= VK_FORMAT_FEATURE_2_BLIT_SRC_BIT;
-         if (bits & GHCI_FMT_COLOR)
-            f |= VK_FORMAT_FEATURE_2_BLIT_DST_BIT;
+         /* M-11: Do NOT advertise DISJOINT_BIT until per-plane bind is implemented. */
       }
    }
 
-   /* Copies are commands of the CP or shaders (ghci.md 7.3): an image the
-    * GPU can read or write can be copied. */
-   if (f)
+   /* M-32: Only advertise TRANSFER_* for formats with a valid GHCI format code
+    * and at least one supported GPU feature (and CAP_BLT). */
+   if (f && has_blt && ghci_fmt != 0u)
       f |= VK_FORMAT_FEATURE_2_TRANSFER_SRC_BIT |
            VK_FORMAT_FEATURE_2_TRANSFER_DST_BIT;
 

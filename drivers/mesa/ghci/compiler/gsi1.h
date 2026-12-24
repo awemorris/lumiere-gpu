@@ -15,11 +15,12 @@
  * pipeline state needs (used_regs, the local size, the LDS bytes, the
  * fragment flags of PSO dw15) comes back in struct gsi1_shader_info.
  *
- * The resource ABI (ghci.md 12.10.2):
- *  - push constants: c0..c23 (bytes 0..95), read as operands or with lwc;
- *  - descriptor set s: its 32-bit base address in c[24 + 2 s] (the CP
- *    mirrors the set bases there on CMD_BIND_DESCRIPTOR_TABLE); a buffer
- *    descriptor is 16 bytes, base address in its first word;
+ * The resource ABI (ghci.md 12.10.2, C-14):
+ *  - push constants: c0..c31 (bytes 0..127), read as operands or with lwc;
+ *  - descriptor set s: its 32-bit base address is loaded by the driver via
+ *    CMD_LOAD_CONST into c[set_base_const_bytes / 4 + 2*s] (default byte 128
+ *    = c32..c39; the CP does NOT mirror set bases on CMD_BIND_DESCRIPTOR_TABLE);
+ *    a buffer descriptor is 16 bytes, base address in its first word;
  *  - buffers are reached with 32-bit GPU addresses (lw, sw), which suits
  *    GPUs whose VA_BITS is 32 or less; 64-bit addresses (ld.64) are not
  *    generated yet.
@@ -62,13 +63,19 @@ struct gsi1_compile_options {
     * fetcher fills (ghci.md 12.10.3); 0 takes the shader's type. */
    uint8_t attribute_components[16];
 
-   /* Constant-bank byte offset for descriptor set 0..3 bases (c[24..31]
-    * when 0, i.e. 96; 128 places them in c[32..39] to leave c[0..31]
-    * free for 128-byte push constants). */
+   /* Constant-bank byte offset for descriptor set 0..3 bases (default 128 =
+    * c[32..39] to leave c[0..31] free for 128-byte push constants, C-14). */
    uint32_t set_base_const_bytes;
 
    /* Constant-bank byte offset for dynamic UBO/SSBO offsets (0 -> 160). */
    uint32_t dynamic_offset_const_bytes;
+
+   /* Constant-bank byte offset for GHCI 1.0 vkCmdDispatchBase {bx,by,bz}
+    * (0 -> disabled; e.g. 224 = c[56..58], M-14). */
+   uint32_t dispatch_base_const_bytes;
+
+   /* Hardware PC_BITS limit from RESIDENT_WARPS[31:24] (0 -> 16 = 65536, C-15). */
+   uint32_t pc_bits;
 
    /* Returns the dynamic offset index (0..15) for (set, binding), or -1. */
    int (*dynamic_offset_index)(void *data, unsigned set, unsigned binding);
@@ -147,6 +154,11 @@ bool gsi1_compile(struct nir_shader *nir,
                   struct gsi1_binary *binary, char **error);
 
 void gsi1_binary_finish(struct gsi1_binary *binary);
+
+/* Spec §12.11: 3-instruction null fragment program (movi -1, exp 0x105, end)
+ * plus 8 trailing nop instructions (11 instructions = 88 bytes, M-07). */
+#define GSI1_NULL_FS_INSTR_COUNT 11u
+void gsi1_encode_null_fs(uint64_t out[GSI1_NULL_FS_INSTR_COUNT]);
 
 #ifdef __cplusplus
 }

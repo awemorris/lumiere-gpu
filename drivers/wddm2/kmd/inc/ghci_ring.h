@@ -17,15 +17,16 @@
 NTSTATUS ghci_ring_init(GHCI_ADAPTER *a);
 void ghci_ring_fini(GHCI_ADAPTER *a);
 
-/*
- * Reserves contiguous dwords in the primary ring, padding the tail with
- * chained CMD_NOP packets (each <= 255 dwords) if wrap-around would split the
- * packet.  Returns a pointer to the ring slot, or NULL if ring space is full.
- */
-uint32_t *ghci_ring_begin_packet(GHCI_ADAPTER *a, uint32_t dwords);
-
-/* Non-blocking packet reservation when caller holds a->ring.lock (W-17). */
+/* Non-blocking packet reservation when caller holds a->ring.lock (W-11, W-17). */
 uint32_t *ghci_ring_reserve_locked(GHCI_ADAPTER *a, uint32_t dwords);
+
+/*
+ * Acquires a->ring.lock ONLY once needed_dwords are confirmed free under the
+ * lock (eliminating check-then-lock contention races, W-53). Uses real-time
+ * progress-based stall timeouts (W-54). On STATUS_SUCCESS returns WITH
+ * a->ring.lock HELD; caller must release a->ring.lock.
+ */
+NTSTATUS ghci_ring_lock_with_space(GHCI_ADAPTER *a, uint32_t needed_dwords);
 
 /* Waits at PASSIVE_LEVEL (WITHOUT ring.lock) until needed dwords are free. */
 NTSTATUS ghci_ring_wait_space(GHCI_ADAPTER *a, uint32_t needed_dwords);

@@ -80,6 +80,54 @@ ghcivk_unbind_bo_va(struct ghcivk_device *device, uint64_t va, uint64_t size)
    ghcivk_va_free(device, va, size);
 }
 
+void
+ghcivk_bo_handle_ref(struct ghcivk_device *device, uint32_t handle)
+{
+   if (!handle)
+      return;
+
+   simple_mtx_lock(&device->bo_handle_lock);
+   util_dynarray_foreach(&device->bo_handles, struct ghcivk_bo_handle_ref, e) {
+      if (e->handle == handle) {
+         e->refcount++;
+         simple_mtx_unlock(&device->bo_handle_lock);
+         return;
+      }
+   }
+   struct ghcivk_bo_handle_ref entry = { .handle = handle, .refcount = 1u };
+   util_dynarray_append(&device->bo_handles, entry);
+   simple_mtx_unlock(&device->bo_handle_lock);
+}
+
+/* Returns true when refcount reached 0 and caller MUST close the GEM handle (M-18). */
+bool
+ghcivk_bo_handle_unref(struct ghcivk_device *device, uint32_t handle)
+{
+   if (!handle)
+      return false;
+
+   simple_mtx_lock(&device->bo_handle_lock);
+   unsigned n = util_dynarray_num_elements(&device->bo_handles,
+                                           struct ghcivk_bo_handle_ref);
+   struct ghcivk_bo_handle_ref *arr = util_dynarray_begin(&device->bo_handles);
+   for (unsigned i = 0; i < n; i++) {
+      if (arr[i].handle == handle) {
+         if (arr[i].refcount > 1u) {
+            arr[i].refcount--;
+            simple_mtx_unlock(&device->bo_handle_lock);
+            return false;
+         }
+         arr[i] = arr[n - 1u];
+         (void)util_dynarray_pop(&device->bo_handles,
+                                 struct ghcivk_bo_handle_ref);
+         simple_mtx_unlock(&device->bo_handle_lock);
+         return true;
+      }
+   }
+   simple_mtx_unlock(&device->bo_handle_lock);
+   return true;
+}
+
 VkResult
 ghcivk_priv_bo_create(struct ghcivk_device *device, uint64_t size,
                       uint32_t bo_flags, uint32_t vm_flags, bool map,
@@ -170,6 +218,7 @@ ghcivk_AllocateMemory(VkDevice _device,
 
    const VkImportMemoryFdInfoKHR *fd_info =
       vk_find_struct_const(pAllocateInfo->pNext, IMPORT_MEMORY_FD_INFO_KHR);
+   int imported_fd = -1;
    if (fd_info && fd_info->handleType) {
       if (fd_info->handleType != VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT &&
           fd_info->handleType != VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT) {
@@ -181,13 +230,16 @@ ghcivk_AllocateMemory(VkDevice _device,
          vk_device_memory_destroy(&device->vk, pAllocator, &mem->vk);
          return vk_error(device, VK_ERROR_INVALID_EXTERNAL_HANDLE);
       }
-      close(fd_info->fd);
+      ghcivk_bo_handle_ref(device, mem->bo.handle);
+      /* M-37: Defer close(fd) until allocation succeeds (Vulkan spec). */
+      imported_fd = fd_info->fd;
       alloc_size = align64(MAX2(mem->bo.size, alloc_size), 4096u);
    } else {
       if (ghci_bo_create(&pdev->dev, alloc_size, bo_flags, &mem->bo) < 0) {
          vk_device_memory_destroy(&device->vk, pAllocator, &mem->vk);
          return vk_error(device, VK_ERROR_OUT_OF_DEVICE_MEMORY);
       }
+      ghcivk_bo_handle_ref(device, mem->bo.handle);
    }
 
    if (device->is_mmu) {
@@ -198,7 +250,8 @@ ghcivk_AllocateMemory(VkDevice _device,
           ghcivk_bind_bo_va(device, mem->bo.handle, mem->gpu_va, alloc_size,
                             vm_flags) < 0) {
          ghcivk_va_free(device, mem->gpu_va, alloc_size);
-         ghci_bo_close(&pdev->dev, &mem->bo);
+         if (ghcivk_bo_handle_unref(device, mem->bo.handle))
+            ghci_bo_close(&pdev->dev, &mem->bo);
          vk_device_memory_destroy(&device->vk, pAllocator, &mem->vk);
          return vk_error(device, VK_ERROR_OUT_OF_DEVICE_MEMORY);
       }
@@ -206,12 +259,16 @@ ghcivk_AllocateMemory(VkDevice _device,
       /* Enforce < 4 GiB for shader-reachable flat allocations (C-05). */
       if (mem->bo.gpu_addr > (1ULL << 32) ||
           alloc_size > (1ULL << 32) - mem->bo.gpu_addr) {
-         ghci_bo_close(&pdev->dev, &mem->bo);
+         if (ghcivk_bo_handle_unref(device, mem->bo.handle))
+            ghci_bo_close(&pdev->dev, &mem->bo);
          vk_device_memory_destroy(&device->vk, pAllocator, &mem->vk);
          return vk_error(device, VK_ERROR_OUT_OF_DEVICE_MEMORY);
       }
       mem->gpu_va = mem->bo.gpu_addr;
    }
+
+   if (imported_fd >= 0)
+      close(imported_fd);
 
    *pMemory = ghcivk_device_memory_to_handle(mem);
    return VK_SUCCESS;
@@ -231,7 +288,9 @@ ghcivk_FreeMemory(VkDevice _device, VkDeviceMemory _mem,
    if (device->is_mmu)
       ghcivk_unbind_bo_va(device, mem->gpu_va, mem->bo.size);
    ghci_bo_unmap(&mem->bo);
-   ghci_bo_close(&pdev->dev, &mem->bo);
+   /* M-18: Only close GEM handle when the last VkDeviceMemory sharing it frees. */
+   if (ghcivk_bo_handle_unref(device, mem->bo.handle))
+      ghci_bo_close(&pdev->dev, &mem->bo);
    vk_device_memory_destroy(&device->vk, pAllocator, &mem->vk);
 }
 
@@ -310,11 +369,18 @@ ghcivk_GetMemoryFdPropertiesKHR(
    VkDevice _device, VkExternalMemoryHandleTypeFlagBits handleType, int fd,
    VkMemoryFdPropertiesKHR *pMemoryFdProperties)
 {
+   VK_FROM_HANDLE(ghcivk_device, device, _device);
+   struct ghcivk_physical_device *pdev = ghcivk_device_physical(device);
+
    if (handleType != VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT &&
        handleType != VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT)
-      return vk_error(ghcivk_device_from_handle(_device),
-                      VK_ERROR_INVALID_EXTERNAL_HANDLE);
+      return vk_error(device, VK_ERROR_INVALID_EXTERNAL_HANDLE);
 
-   pMemoryFdProperties->memoryTypeBits = 1u;
+   /* M-33: Opaque FDs from our driver may reside in host or local VRAM;
+    * foreign dma-buf FDs reside in host-visible type 0. */
+   if (handleType == VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT)
+      pMemoryFdProperties->memoryTypeBits = (1u << pdev->memory_type_count) - 1u;
+   else
+      pMemoryFdProperties->memoryTypeBits = 1u;
    return VK_SUCCESS;
 }

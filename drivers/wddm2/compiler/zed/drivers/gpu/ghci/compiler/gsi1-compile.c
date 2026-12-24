@@ -1630,6 +1630,13 @@ group_is_padded(
 	uint64_t invocations;
 	uint32_t unit;
 
+	/*
+	 * C-09 (§12.2 l.2806, §12.8 l.3040): GHCI 1.1+ never needs workgroup
+	 * padding; each workgroup isolates its own LDS. Only pad on GHCI 1.0.
+	 */
+	if (lowering->options.ghci_minor >= 1U)
+		return 0;
+
 	/* Only a compute program with shared memory, on a unit whose size is known. */
 	ir = lowering->ir;
 	unit = lowering->options.unit_lanes;
@@ -1707,7 +1714,7 @@ compute_prologue(
 		uint32_t need = unit - GSI1_UNIT_WARP_LANES + 1U;
 
 		if (factor_hardware_size(need, unit, lowering->hw_size) != 0)
-			return gsi1_refuse(lowering, ENOTSUP, "padded workgroup size does not fit hardware 1023x1023x64 limit");
+			return gsi1_refuse(lowering, ENOTSUP, "padded workgroup size does not fit hardware 256x256x64 limit");
 	}
 
 	/* The invocations of the workgroup stay on. */
@@ -3696,10 +3703,31 @@ finish(
 		lowering->padded_active = GSI1_NO_OPERAND;
 	}
 
-	/* end. */
+	/* end, followed by 8 nop (64 bytes of padding per spec §12.3 l.2886, C-12). */
 	kern_memset(&extra, 0, sizeof(extra));
 	gsi1_emit(lowering, gsi1_encode_r(GSI1_OP_CUSTOM0, GSI1_F3_END, 0U, 0U, 0U, 0U, &extra));
+	{
+		uint32_t pad;
+		uint64_t nop_word = gsi1_encode_r(GSI1_OP_CUSTOM3, GSI1_F3_NOP, 0U, 0U, 0U, 0U, &extra);
+
+		for (pad = 0U; pad < 8U; pad++)
+			gsi1_emit(lowering, nop_word);
+	}
 	give_scratch(lowering);
+
+	/* C-15 (§3.2.5 l.471, §16.1 l.3678): enforce 2^PC_BITS instruction limit. */
+	{
+		uint32_t pc_bits = lowering->options.pc_bits;
+		uint64_t max_insts;
+
+		if (pc_bits == 0U)
+			pc_bits = 16U;
+		if (pc_bits > 30U)
+			pc_bits = 30U;
+		max_insts = 1ULL << pc_bits;
+		if ((uint64_t)lowering->count > max_insts)
+			return gsi1_refuse(lowering, ENOTSUP, "program exceeds hardware 2^PC_BITS instruction limit");
+	}
 
 	/* A list that could not grow fails the compile. */
 	if (lowering->out_of_memory != 0)
@@ -3761,8 +3789,8 @@ resolve_branches(
  */
 /*
  * Factors a padded compute workgroup size in [need, unit] into hw[3] with
- * hw[0], hw[1] <= 1023 and hw[2] <= 64 (ghci.md 1555); returns 0 on success
- * or -1 if no valid factoring exists.
+ * hw[0] <= 256, hw[1] <= 256 and hw[2] <= 64 (spec §8.6 l.2305, C-09);
+ * returns 0 on success or -1 if no valid factoring exists.
  */
 static int
 factor_hardware_size(
@@ -3772,7 +3800,7 @@ factor_hardware_size(
 {
 	uint32_t lanes;
 
-	if (need <= 1023U) {
+	if (need <= 256U) {
 		hw[0] = need;
 		hw[1] = 1U;
 		hw[2] = 1U;
@@ -3784,14 +3812,14 @@ factor_hardware_size(
 		uint32_t y = 1U;
 		uint32_t f;
 
-		for (f = (rem < 1023U ? rem : 1023U); f >= 1U; f--) {
+		for (f = (rem < 256U ? rem : 256U); f >= 1U; f--) {
 			if (rem % f == 0U) {
 				x = f;
 				rem /= f;
 				break;
 			}
 		}
-		for (f = (rem < 1023U ? rem : 1023U); f >= 1U; f--) {
+		for (f = (rem < 256U ? rem : 256U); f >= 1U; f--) {
 			if (rem % f == 0U) {
 				y = f;
 				rem /= f;

@@ -113,25 +113,30 @@ ghcivk_init_compile_options(struct ghcivk_device *device,
    uint32_t cap2 = ghci_dev_cap2(&pdev->dev);
    uint32_t reg_word = ghci_dev_caps(&pdev->dev, GHCI_CAPS_WORD_RESIDENT_WARPS);
    uint32_t max_regs = ghci_bits(reg_word, 23, 16);
+   uint32_t pc_bits = ghci_bits(reg_word, 31, 24);
    uint32_t res_warps = reg_word & 0xFFFFu;
    uint32_t num_su = GHCI_DEV_CAP_NUM_SU(dev_caps);
+   bool is_v11 = ghci_dev_is_v11(&pdev->dev);
+   uint32_t warps_per_su = (num_su > 0 && res_warps > 0) ? (res_warps / num_su) : 0u;
    uint32_t max_wg_inv = 256u;
-   if (num_su > 0 && res_warps > 0)
-      max_wg_inv = MIN2(256u, MAX2(32u * (res_warps / num_su), 32u));
-
-   uint32_t group_warps = ghci_bits(reg_word, 15, 8);
+   if (warps_per_su > 0)
+      max_wg_inv = MIN2(256u, MAX2(32u * warps_per_su, 32u));
 
    if (max_regs == 0 || max_regs > GSI1_MAX_REGS)
       max_regs = GSI1_MAX_REGS;
 
    memset(opts, 0, sizeof(*opts));
    opts->max_regs = max_regs;
-   opts->unit_lanes = group_warps * 32u;
+   /* C-09: Derive unit_lanes from RESIDENT_WARPS / NUM_SU on GHCI 1.0 only;
+    * GHCI 1.1 never pads compute workgroups. */
+   opts->unit_lanes = is_v11 ? 0u : (warps_per_su * 32u);
+   opts->pc_bits = pc_bits;
    opts->binding_offset = ghcivk_cb_binding_offset;
    opts->binding_offset_data = ctx;
    opts->set_base_const_bytes = GHCIVK_MAX_PUSH_BYTES;
    opts->dynamic_offset_const_bytes =
       GHCIVK_MAX_PUSH_BYTES + GHCIVK_MAX_SETS * 8u;
+   opts->dispatch_base_const_bytes = is_v11 ? 0u : GHCIVK_DISPATCH_BASE_BYTES;
    opts->dynamic_offset_index = ghcivk_cb_dynamic_offset_index;
    opts->tex_slot = ghcivk_cb_tex_slot;
    opts->sampler_slot = ghcivk_cb_sampler_slot;
@@ -140,7 +145,7 @@ ghcivk_init_compile_options(struct ghcivk_device *device,
    opts->has_msaa = (dev_caps & GHCI_DEV_CAP_MSAA) != 0;
    /* All GHCI shader units include the hardware transcendental unit (XU). */
    opts->no_transcendental = false;
-   opts->is_v11 = ghci_dev_is_v11(&pdev->dev);
+   opts->is_v11 = is_v11;
    opts->has_storage_8bit = (cap2 & GHCI_CAP2_STORAGE_8BIT) != 0;
    opts->has_storage_16bit = (cap2 & GHCI_CAP2_STORAGE_16BIT) != 0;
    opts->has_int8 = (cap2 & GHCI_CAP2_SHADER_INT8) != 0;
@@ -376,9 +381,22 @@ ghcivk_create_graphics_pipeline(struct ghcivk_device *device,
          goto fail;
    }
 
+   /* M-07 (§8.2 / §12.11): Supply the null fragment program whenever no FS
+    * stage is given and rasterizer discard is off or dynamic. */
+   bool need_null_fs =
+      !fs_stage &&
+      (!pipeline->rs.rasterizer_discard_enable ||
+       BITSET_TEST(pipeline->dynamic,
+                   MESA_VK_DYNAMIC_RS_RASTERIZER_DISCARD_ENABLE));
+   uint64_t null_fs_code[GSI1_NULL_FS_INSTR_COUNT];
+   if (need_null_fs)
+      gsi1_encode_null_fs(null_fs_code);
+
    uint32_t pso_bytes = sizeof(GhciPipelineState);
    uint32_t vs_bytes = vs_bin.info.instr_count * sizeof(uint64_t);
-   uint32_t fs_bytes = fs_bin.info.instr_count * sizeof(uint64_t);
+   uint32_t fs_bytes = fs_stage
+                          ? (fs_bin.info.instr_count * sizeof(uint64_t))
+                          : (need_null_fs ? sizeof(null_fs_code) : 0u);
    uint32_t vs_off = align(pso_bytes, 64u);
    uint32_t fs_off = align(vs_off + vs_bytes, 64u);
    uint32_t total_bytes = fs_off + fs_bytes;
@@ -388,6 +406,7 @@ ghcivk_create_graphics_pipeline(struct ghcivk_device *device,
       DRM_GHCI_VM_BIND_READ | DRM_GHCI_VM_BIND_EXEC, true, &pipeline->bo);
    if (res != VK_SUCCESS)
       goto fail;
+   p_atomic_inc(&device->pipeline_gen);
 
    pipeline->pso_va = pipeline->bo.gpu_va;
    pipeline->pso.vs_code_va = vs_bytes ? (pipeline->bo.gpu_va + vs_off) : 0;
@@ -481,8 +500,10 @@ ghcivk_create_graphics_pipeline(struct ghcivk_device *device,
    memcpy(dst, &pipeline->pso, sizeof(pipeline->pso));
    if (vs_bytes)
       memcpy(dst + vs_off, vs_bin.code, vs_bytes);
-   if (fs_bytes)
+   if (fs_stage && fs_bytes)
       memcpy(dst + fs_off, fs_bin.code, fs_bytes);
+   else if (need_null_fs)
+      memcpy(dst + fs_off, null_fs_code, sizeof(null_fs_code));
 
    gsi1_binary_finish(&vs_bin);
    gsi1_binary_finish(&fs_bin);
@@ -590,6 +611,7 @@ ghcivk_create_compute_pipeline(struct ghcivk_device *device,
       vk_object_free(&device->vk, pAllocator, pipeline);
       return res;
    }
+   p_atomic_inc(&device->pipeline_gen);
 
    pipeline->pso_va = pipeline->bo.gpu_va;
    pipeline->pso.cs_code_va = cs_bytes ? (pipeline->bo.gpu_va + cs_off) : 0;

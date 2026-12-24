@@ -136,7 +136,13 @@ enum drm_ghci_protection {
  * @caps_bytes: the size of the DRM_GHCI_DEV_QUERY_CAPS block
  * @gclk_hz: the GPU core clock (capability block word 7), for timestamps
  * @max_chunks: the most command chunks one DRM_IOCTL_GHCI_SUBMIT takes
- * @max_chunk_dwords: the most dwords in one command chunk
+ * @max_chunk_dwords: the most dwords in one command chunk; when
+ *                    DRM_GHCI_DEV_INFO_INLINE_SUBMIT is set, this is ALSO the
+ *                    maximum total dwords across all chunks of a single
+ *                    DRM_IOCTL_GHCI_SUBMIT (exceeding it returns -EINVAL), and
+ *                    exceeding the per-VM queued inline limit (4 MiB) returns
+ *                    -EAGAIN so user space can wait and retry without treating
+ *                    the device as lost.
  * @va_start: MMU: the first GPU virtual address user space may bind
  * @va_end: MMU: the end (exclusive) of the user GPU virtual addresses
  * @host_limit: MEM HOST_LIMIT, or 0 when the GPU reaches all of PA_BITS
@@ -349,6 +355,10 @@ struct drm_ghci_sync {
  * @ops: struct drm_ghci_vm_bind_op
  * @in_syncs: struct drm_ghci_sync to wait on first
  * @out_syncs: struct drm_ghci_sync to signal when done
+ *
+ * Note: Changing a BO between protected (DRM_GHCI_VM_BIND_PROTECTED) and
+ * unprotected mappings requires waiting for any prior UNMAP job's out_sync to
+ * complete before submitting the new MAP; otherwise -EPERM is returned.
  */
 struct drm_ghci_vm_bind {
 	__u32 vm_id;
@@ -368,6 +378,14 @@ struct drm_ghci_vm_bind {
  *        the kernel copies, validates, and emits inline onto the primary ring
  * @dwords: the size in dwords; a chunk holds whole packets
  * @flags: zero
+ *
+ * Job boundary rules: Every DRM_IOCTL_GHCI_SUBMIT begins with undefined
+ * graphics/compute pipeline and dynamic state (the kernel may interleave
+ * CMD_BIND_SESSION / CMD_END_RENDER_PASS for other clients or VRAM clears),
+ * and every submit MUST close any open render pass with CMD_END_RENDER_PASS
+ * before the final chunk ends.  On inline-submit devices, the sum of @dwords
+ * across all chunks must not exceed dev_info.max_chunk_dwords (-EINVAL), and
+ * exceeding the 4 MiB per-VM in-flight inline buffer budget returns -EAGAIN.
  */
 struct drm_ghci_submit_chunk {
 	__u64 addr;

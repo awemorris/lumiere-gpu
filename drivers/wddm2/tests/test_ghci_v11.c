@@ -188,6 +188,8 @@ test_attach_invariants_3_2_0(void)
 	cfg.has_custom_mem = 1;
 	cfg.host_limit = 0x10100000000ULL;
 	TEST_CHECK(mock_dxgkrnl_init(&m, &cfg) != 0);
+	/* W-33: Duplicate ghci_hw_fini() must be a safe idempotent no-op. */
+	ghci_hw_fini(&m.adapter);
 	mock_dxgkrnl_fini(&m);
 }
 
@@ -283,6 +285,8 @@ test_flat_physical_local_vram_and_validator(void)
 	TEST_CHECK(ghci_pkt_emit_barrier(&w, GHCI_STAGE_BLT, GHCI_STAGE_CS, GHCI_BARRIER_FLAG_INVAL_L2) == 0);
 	TEST_CHECK(ghci_validate_flat_packets_ex(&m.adapter, buf, w.used_dwords) == STATUS_INVALID_PARAMETER);
 
+	/* W-33: Duplicate ghci_hw_fini() must be a safe idempotent no-op. */
+	ghci_hw_fini(&m.adapter);
 	mock_dxgkrnl_fini(&m);
 }
 
@@ -316,10 +320,20 @@ test_protected_sessions_and_multi_dc_display(void)
 	TEST_CHECK(ghci_acquire_hw_session(&m.adapter, pvm) == STATUS_SUCCESS);
 	TEST_CHECK((m.hw.last_session_open_flags & GHCI_SESSION_FLAG_PROTECTED) != 0);
 
-	/* Protected mapping in usable VRAM succeeds; host or MEM_FW_VRAM fails. */
+	/* Protected mapping in usable VRAM succeeds; overlapping remap replaces cleanly (W-19);
+	 * host or MEM_FW_VRAM fails. */
 	TEST_CHECK(ghci_vm_map_range(&m.adapter, pvm, 0x200000ULL, 0x1000000000ULL, 4096u,
 				 GHCI_VM_FLAG_READ | GHCI_VM_FLAG_WRITE | GHCI_VM_FLAG_PROTECTED) == STATUS_SUCCESS);
 	TEST_CHECK((m.hw.last_vm_map_flags & GHCI_VM_FLAG_PROTECTED) != 0);
+	TEST_CHECK(pvm->vma_count == 1u);
+	TEST_CHECK(ghci_vm_map_range(&m.adapter, pvm, 0x200000ULL, 0x1000001000ULL, 4096u,
+				 GHCI_VM_FLAG_READ | GHCI_VM_FLAG_PROTECTED) == STATUS_SUCCESS);
+	TEST_CHECK(pvm->vma_count == 1u);
+	{
+		uint64_t rpa = 0;
+		TEST_CHECK(ghci_vm_resolve_pa(pvm, 0x200000ULL, &rpa) == STATUS_SUCCESS);
+		TEST_CHECK(rpa == 0x1000001000ULL);
+	}
 	TEST_CHECK(ghci_vm_map_range(&m.adapter, pvm, 0x210000ULL, 0x100000ULL, 4096u,
 				 GHCI_VM_FLAG_READ | GHCI_VM_FLAG_PROTECTED) == STATUS_ACCESS_VIOLATION);
 	TEST_CHECK(ghci_vm_map_range(&m.adapter, pvm, 0x220000ULL, 0x100F000000ULL, 4096u,
@@ -344,12 +358,22 @@ test_protected_sessions_and_multi_dc_display(void)
 	mode_4k.vtotal = 2222u;
 	TEST_CHECK(ghci_disp_validate_mode(&m.adapter, &mode_4k) == STATUS_NOT_SUPPORTED);
 
-	/* Enable TMDS_SCRAMBLE and verify 4K60 commits cleanly on DC 2. */
+	/* Enable TMDS_SCRAMBLE and verify 4K60 commits cleanly on DC 2 with SCDC I2C write (W-13). */
 	m.adapter.disp->tmds_scramble = 1u;
 	TEST_CHECK(ghci_disp_validate_mode(&m.adapter, &mode_4k) == STATUS_SUCCESS);
 	TEST_CHECK(ghci_disp_commit_mode(&m.adapter, 2u, &mode_4k, 0x1000000000ULL,
 				     3840u * 4u, GHCI_FMT_B8G8R8A8_UNORM) == STATUS_SUCCESS);
 	TEST_CHECK(m.hw.disp_dc_enabled[2] == 1u);
+	TEST_CHECK(m.hw.cnt_scdc_writes == 1u);
+	TEST_CHECK(m.hw.last_scdc_val == 0x03u);
+
+	/* W-15: Reset queries display state before re-enabling event rings. */
+	TEST_CHECK(NT_SUCCESS(ghci_hw_reset_and_reinit(&m.adapter)));
+	TEST_CHECK(m.hw.cnt_disp_query_state >= 3u);
+
+	/* Re-enable DC 2 after reset so event polling checks work. */
+	TEST_CHECK(ghci_disp_commit_mode(&m.adapter, 2u, &mode_4k, 0x1000000000ULL,
+				     3840u * 4u, GHCI_FMT_B8G8R8A8_UNORM) == STATUS_SUCCESS);
 
 	/* Reject invalid display_id >= display_count. */
 	TEST_CHECK(ghci_disp_flip(&m.adapter, 3u, 0x1000000000ULL, 3840u * 4u,
@@ -371,6 +395,8 @@ test_protected_sessions_and_multi_dc_display(void)
 	TEST_CHECK(m.vsync_events == 1u);
 	TEST_CHECK(m.adapter.disp->dc[1].protected_scanout_errors == 1u);
 
+	/* W-33: Duplicate ghci_hw_fini() must be a safe idempotent no-op. */
+	ghci_hw_fini(&m.adapter);
 	mock_dxgkrnl_fini(&m);
 }
 
@@ -394,10 +420,15 @@ test_umd_d3d12_v11_vs_v10_lowering(void)
 	TEST_CHECK(ghci_d3d12_cmdlist_create(dev, 64u, &cl) == 0);
 	TEST_CHECK(ghci_d3d12_cmdlist_dispatch_base(cl, 2u, 1u, 0u, 8u, 4u, 1u) == 0);
 	TEST_CHECK(GHCI_HEADER_OPCODE(cl->storage[0]) == GHCI_CMD_DISPATCH_BASE);
+	/* W-34: base + count > 65535 must be rejected. */
+	TEST_CHECK(ghci_d3d12_cmdlist_dispatch_base(cl, 65530u, 0u, 0u, 10u, 1u, 1u) == -1);
 	TEST_CHECK(ghci_d3d12_cmdlist_barrier2(cl, GHCI_STAGE2_COPY, GHCI_STAGE2_CS,
 					   GHCI_ACCESS2_TRANSFER_WRITE,
 					   GHCI_ACCESS2_SHADER_STORAGE_READ, 0u) == 0);
 	TEST_CHECK(GHCI_HEADER_OPCODE(cl->storage[7]) == GHCI_CMD_BARRIER2);
+	/* W-34: YCBCR_TABLE dynamic state requires CAP2_SAMPLER_YCBCR; unknown IDs fail. */
+	TEST_CHECK(ghci_d3d12_cmdlist_set_dynamic_state(cl, GHCI_DYNAMIC_STATE_YCBCR_TABLE, 0u, 0u, 0u, 0u) == -1);
+	TEST_CHECK(ghci_d3d12_cmdlist_set_dynamic_state(cl, 0x99u, 0u, 0u, 0u, 0u) == -1);
 	TEST_CHECK(ghci_d3d12_cmdlist_set_dynamic_state(cl, GHCI_DYNAMIC_STATE_DEPTH_EXT, 1u, 1u, 0u, 0u) == 0);
 	TEST_CHECK(ghci_d3d12_cmdlist_close(cl) == 0);
 	ghci_d3d12_cmdlist_destroy(cl);
@@ -610,6 +641,435 @@ test_wave_a_bringup_fixes(void)
 	TEST_CHECK(ghci_disp_commit_mode(&m.adapter, 0, &modes[0], 0x1000000000ULL,
 					 1920u * 4u, GHCI_FMT_B8G8R8A8_UNORM) == STATUS_SUCCESS);
 	TEST_CHECK(m.hw.disp_dc_enabled[0] == 1u);
+	TEST_CHECK(m.alloc_max_pa_violations == 0u);
+	/* W-33: Duplicate ghci_hw_fini() must be a safe idempotent no-op. */
+	ghci_hw_fini(&m.adapter);
+	mock_dxgkrnl_fini(&m);
+}
+
+static void
+test_wave_b_and_v6_regressions(void)
+{
+	MockDxgkrnl m;
+	MockGhciHwConfig cfg;
+	GHCI_PROCESS_VM *vm = NULL;
+	GHCI_PROCESS_VM *vm2 = NULL;
+	GHCI_DEVICE dev;
+	GHCI_CONTEXT ctx;
+	GhciUmdAdapterInfo umd_info;
+	GhciDisplayModeDesc mode_ok, mode_bad;
+	uint32_t i;
+
+	/* 1. W-08 + W-18 + W-38 + W-43: PT reclaim on unmap, NEED_BUF retry, repeated paging. */
+	memset(&cfg, 0, sizeof(cfg));
+	cfg.ghci_minor = 1;
+	cfg.cap_mmu = 1;
+	cfg.cap_mem = 1;
+	cfg.cap_blt = 1;
+	cfg.cap_boot_cpfw = 1;
+	cfg.max_sessions = 4;
+	cfg.always_need_pt_mem = 1;
+	cfg.force_unmap_need_buf_once = 1;
+	cfg.ext_cap_feature2 = GHCI_CAP2_PROTECTED_MEMORY;
+	TEST_CHECK(mock_dxgkrnl_init(&m, &cfg) == 0);
+	TEST_CHECK(m.alloc_max_pa_violations == 0u);
+	TEST_CHECK(m.alloc_count > 0u);
+	/* W-08: verify GHCI_VM_FLAG_PROTECTED == bit 5 and reserved bits rejected. */
+	TEST_CHECK(GHCI_VM_FLAG_PROTECTED == (1u << 5));
+	TEST_CHECK(NT_SUCCESS(ghci_vm_create_ex(&m.adapter, 0, 1u, &vm)));
+	TEST_CHECK(NT_SUCCESS(ghci_acquire_hw_session(&m.adapter, vm)));
+	TEST_CHECK(ghci_vm_map_range(&m.adapter, vm, 0x200000ULL, 0x1000000000ULL,
+				     4096u, GHCI_VM_FLAG_READ | (1u << 6)) == STATUS_INVALID_PARAMETER);
+	TEST_CHECK(NT_SUCCESS(ghci_vm_map_range(&m.adapter, vm, 0x200000ULL, 0x1000000000ULL,
+						4096u, GHCI_VM_FLAG_READ | GHCI_VM_FLAG_PROTECTED)));
+	TEST_CHECK(m.hw.illegal_session_packet_seen == 0u);
+
+	/* W-18 + W-38: client unmap handles NEED_BUF and returns freed PT page to pool. */
+	TEST_CHECK(vm->pt_allocs != NULL);
+	TEST_CHECK(NT_SUCCESS(ghci_vm_unmap_range(&m.adapter, vm, 0x200000ULL, 4096u)));
+	TEST_CHECK(m.hw.unmap_need_buf_injected == 1u);
+	TEST_CHECK(vm->pt_allocs == NULL);
+
+	/* W-38: 40 repeated MMU paging transfers (80 map/unmap pairs) must NOT leak PT pool! */
+	{
+		uint32_t owned_before = m.hw.owned_pt_count;
+		for (i = 0; i < 40u; i++) {
+			TEST_CHECK(ghci_vidmm_paging_transfer(&m.adapter,
+							      0x100000ULL + i * 64u,
+							      0x1000000000ULL + i * 64u,
+							      128u) == STATUS_SUCCESS);
+		}
+		TEST_CHECK(m.hw.owned_pt_count == owned_before);
+		TEST_CHECK(m.adapter.session0_pt_allocs == NULL);
+		TEST_CHECK(m.hw.pt_double_alloc_seen == 0u);
+		TEST_CHECK(m.hw.illegal_session_packet_seen == 0u);
+	}
+
+	/* W-40: timeout during ghci_vm_destroy defers PT pages as zombies until CTRL.RESET. */
+	m.hw.cfg.stall_ring = 1;
+	ghci_vm_destroy(&m.adapter, vm);
+	TEST_CHECK(m.adapter.reset_required == 1u);
+	TEST_CHECK(m.adapter.zombie_dma_list != NULL);
+	m.hw.cfg.stall_ring = 0;
+	TEST_CHECK(NT_SUCCESS(ghci_hw_reset_and_reinit(&m.adapter)));
+	TEST_CHECK(m.adapter.reset_required == 0u);
+	TEST_CHECK(m.adapter.zombie_dma_list == NULL);
+	mock_dxgkrnl_fini(&m);
+
+	/* 2. W-41: PT pool exhaustion triggers LRU eviction + fragmentation splits large maps. */
+	memset(&cfg, 0, sizeof(cfg));
+	cfg.ghci_minor = 1;
+	cfg.cap_mmu = 1;
+	cfg.cap_mem = 1;
+	cfg.cap_boot_cpfw = 1;
+	cfg.max_sessions = 4;
+	cfg.has_custom_mem = 1;
+	cfg.host_limit = 0x1000000000ULL;
+	cfg.vram_base = 0x1000000000ULL;
+	cfg.vram_size = 0x00100000ULL; /* 1 MiB VRAM -> 64 KiB PT pool (16 pages) */
+	cfg.need_pt_mem_per_2mib = 1;
+	TEST_CHECK(mock_dxgkrnl_init(&m, &cfg) == 0);
+	TEST_CHECK(m.adapter.vram_pt_pool_pages == 16u);
+	TEST_CHECK(NT_SUCCESS(ghci_vm_create(&m.adapter, 0, &vm)));
+	TEST_CHECK(NT_SUCCESS(ghci_vm_create(&m.adapter, 0, &vm2)));
+	TEST_CHECK(NT_SUCCESS(ghci_acquire_hw_session(&m.adapter, vm)));
+	/* Fill 12 pages in vm (24 MiB mapping) so only 2 pages remain free (15 total excl S0+vm root). */
+	TEST_CHECK(NT_SUCCESS(ghci_vm_map_range(&m.adapter, vm, 0x1000000ULL,
+						0x1000000000ULL, 24u * 1024u * 1024u,
+						GHCI_VM_FLAG_READ)));
+	/* Now acquire vm2 and map 24 MiB -> MUST evict vm to free PT pool pages (W-41)! */
+	TEST_CHECK(NT_SUCCESS(ghci_acquire_hw_session(&m.adapter, vm2)));
+	TEST_CHECK(NT_SUCCESS(ghci_vm_map_range(&m.adapter, vm2, 0x1000000ULL,
+						0x1000000000ULL, 24u * 1024u * 1024u,
+						GHCI_VM_FLAG_READ)));
+	TEST_CHECK(m.adapter.session_mgr->eviction_count >= 1u);
+	TEST_CHECK(vm->hw_session_open == 0u);
+	TEST_CHECK(m.hw.pt_double_alloc_seen == 0u);
+
+	/* W-41 fragmentation split: checkerboard the pool so no 4-page contiguous run exists,
+	 * then map 8 MiB (needs 4 tables) -> driver splits into 2 MiB sub-maps! */
+	{
+		GHCI_DMA_BUF holes[16];
+		uint32_t k;
+
+		TEST_CHECK(NT_SUCCESS(ghci_vm_unmap_range(&m.adapter, vm2, 0x1000000ULL,
+							  24u * 1024u * 1024u)));
+		memset(holes, 0, sizeof(holes));
+		for (k = 0; k < 12u; k++)
+			TEST_CHECK(ghci_pt_alloc_mem(&m.adapter, 4096u, 4096u, &holes[k]) == 0);
+		/* Free every other page (0, 2, 4, 6, 8, 10) -> 6 free pages, max run = 1 page! */
+		for (k = 0; k < 12u; k += 2u)
+			ghci_pt_free_mem(&m.adapter, &holes[k]);
+		TEST_CHECK(NT_SUCCESS(ghci_vm_map_range(&m.adapter, vm2, 0x4000000ULL,
+							0x1000000000ULL, 8u * 1024u * 1024u,
+							GHCI_VM_FLAG_READ)));
+		TEST_CHECK(m.hw.pt_double_alloc_seen == 0u);
+		for (k = 1; k < 12u; k += 2u)
+			ghci_pt_free_mem(&m.adapter, &holes[k]);
+	}
+
+	/* W-05: Whole-device STATUS.FAULTED preserves MMIO FAULT_INFO for TDR snapshot. */
+	{
+		uint32_t dbg_words[16];
+		uint32_t written = 0;
+		m.hw.regs[GHCI_REG_FAULT_INFO / 4u] = GHCI_FAULT_KIND_BAD_REG;
+		m.hw.regs[GHCI_REG_STATUS / 4u] |= GHCI_STATUS_FAULTED;
+		m.hw.regs[GHCI_REG_IRQ_STATUS / 4u] |= GHCI_IRQ_FAULT;
+		ghci_process_irq_or_poll(&m.adapter);
+		TEST_CHECK(m.adapter.device_faulted == 1u);
+		TEST_CHECK(m.adapter.reset_required == 1u);
+		/* MMIO FAULT_INFO MUST remain intact for ghci_tdr_collect_dbg_info! */
+		TEST_CHECK(GHCI_MMIO_READ32(m.adapter.mmio_base, GHCI_REG_FAULT_INFO) == GHCI_FAULT_KIND_BAD_REG);
+		ghci_tdr_collect_dbg_info(&m.adapter, dbg_words, sizeof(dbg_words), &written);
+		TEST_CHECK(written > 0u);
+		TEST_CHECK(dbg_words[3] == GHCI_FAULT_KIND_BAD_REG);
+		TEST_CHECK(NT_SUCCESS(ghci_tdr_reset_from_timeout(&m.adapter)));
+		TEST_CHECK(m.adapter.device_faulted == 0u);
+	}
+
+	ghci_vm_destroy(&m.adapter, vm);
+	ghci_vm_destroy(&m.adapter, vm2);
+	mock_dxgkrnl_fini(&m);
+
+	/* 3. W-44 (m12): UMA + MMU + L2 paging uses COHERENT + INVAL_L2 barrier flag. */
+	memset(&cfg, 0, sizeof(cfg));
+	cfg.ghci_minor = 1;
+	cfg.cap_mmu = 1;
+	cfg.cap_mem = 0; /* UMA */
+	cfg.cap_blt = 1;
+	cfg.l2_kb = 64u;
+	cfg.max_sessions = 4;
+	TEST_CHECK(mock_dxgkrnl_init(&m, &cfg) == 0);
+	{
+		uint64_t bar_before = m.hw.cnt_barrier;
+		TEST_CHECK(ghci_vidmm_paging_transfer(&m.adapter, 0x100000ULL, 0x200000ULL, 256u) == STATUS_SUCCESS);
+		TEST_CHECK((m.hw.last_vm_map_flags & GHCI_VM_FLAG_COHERENT) != 0);
+		TEST_CHECK(m.hw.cnt_barrier == bar_before + 1u);
+		TEST_CHECK((m.hw.last_barrier_flags & GHCI_BARRIER_FLAG_INVAL_L2) != 0);
+	}
+	/* W-43 (m16): Unexpected COLLISION on 2nd S0 map escalates to reset_required. */
+	m.hw.s0_map_call_count = 0;
+	m.hw.cfg.fail_s0_map_after_n = 2u;
+	TEST_CHECK(!NT_SUCCESS(ghci_vidmm_paging_transfer(&m.adapter, 0x100000ULL, 0x200000ULL, 256u)));
+	TEST_CHECK(m.adapter.reset_required == 1u);
+	m.hw.cfg.fail_s0_map_after_n = 0u;
+	TEST_CHECK(NT_SUCCESS(ghci_hw_reset_and_reinit(&m.adapter)));
+	TEST_CHECK(m.adapter.reset_required == 0u);
+	mock_dxgkrnl_fini(&m);
+
+	/* 4. W-26 + W-36 + W-37: Inflight FIFO backpressure, inline size bound & malformed framing reject. */
+	memset(&cfg, 0, sizeof(cfg));
+	cfg.ghci_minor = 1;
+	cfg.cap_mmu = 1;
+	cfg.cap_mem = 1;
+	cfg.disable_secondary_ring = 1;
+	cfg.max_sessions = 4;
+	TEST_CHECK(mock_dxgkrnl_init(&m, &cfg) == 0);
+	ghci_hw_fill_umd_adapter_info(&m.adapter, &umd_info);
+	TEST_CHECK(umd_info.max_inline_submit_dwords == GHCI_KMD_MAX_INLINE_DWORDS);
+	TEST_CHECK(NT_SUCCESS(ghci_vm_create(&m.adapter, 0, &vm)));
+	dev.adapter = &m.adapter;
+	dev.vm = vm;
+	ctx.device = &dev;
+	ctx.node_ordinal = 0;
+	ctx.invalidated = 0;
+
+	/* W-37: reject oversized inline stream up front without stalling ring lock. */
+	{
+		uint32_t dummy[4] = { GHCI_MAKE_HEADER(GHCI_CMD_BARRIER, 4u, 0), 0, 0, 0 };
+		TEST_CHECK(ghci_submit_virtual_inline(&ctx, dummy, GHCI_KMD_MAX_INLINE_DWORDS + 1u, 0, 1u) ==
+			   STATUS_INVALID_PARAMETER);
+		/* W-10: ghci_submit_flat rejected on MMU adapter. */
+		TEST_CHECK(ghci_submit_flat(&ctx, dummy, 4u, 0, 1u) == STATUS_INVALID_DEVICE_STATE);
+	}
+	/* W-36: malformed CMD_DRAW (wrong dwords=6) rejected BEFORE primary ring -> zero framing faults! */
+	{
+		uint32_t bad_inline[17] = {
+			GHCI_MAKE_HEADER(GHCI_CMD_BEGIN_RENDER_PASS, 10u, 0),
+			0x200000u, 0u, 0u, 0u, 64u, 64u, 0u, 0u, 0u,
+			GHCI_MAKE_HEADER(GHCI_CMD_DRAW, 6u, 0), 3u, 1u, 0u, 0u, 0u,
+			GHCI_MAKE_HEADER(GHCI_CMD_END_RENDER_PASS, 1u, 0)
+		};
+		TEST_CHECK(ghci_submit_virtual_inline(&ctx, bad_inline, 17u, 0, 1u) ==
+			   STATUS_INVALID_PARAMETER);
+		TEST_CHECK(m.hw.framing_fault_seen == 0u);
+	}
+	/* W-26: fill all 256 inflight slots; 257th returns STATUS_DEVICE_BUSY instead of overwriting. */
+	{
+		uint32_t bar_pkt[4] = {
+			GHCI_MAKE_HEADER(GHCI_CMD_BARRIER, 4u, 0),
+			GHCI_STAGE_CS, GHCI_STAGE_CS, 0u
+		};
+		for (i = 0; i < GHCI_KMD_MAX_INFLIGHT_SEQ; i++) {
+			TEST_CHECK(ghci_submit_virtual_inline(&ctx, bar_pkt, 4u, 0, i + 1u) == STATUS_SUCCESS);
+		}
+		TEST_CHECK(ghci_submit_virtual_inline(&ctx, bar_pkt, 4u, 0, 999u) == STATUS_DEVICE_BUSY);
+		ghci_process_irq_or_poll(&m.adapter);
+		TEST_CHECK(m.dma_completed_events == GHCI_KMD_MAX_INFLIGHT_SEQ);
+		TEST_CHECK(m.completed_fences[0] == GHCI_KMD_MAX_INFLIGHT_SEQ);
+		TEST_CHECK(ghci_submit_virtual_inline(&ctx, bar_pkt, 4u, 0, 999u) == STATUS_SUCCESS);
+	}
+	ghci_vm_destroy(&m.adapter, vm);
+	mock_dxgkrnl_fini(&m);
+
+	/* 5. W-45 + W-46: DSQ attach timeout resets before free; CHECK_ONLY & flip rollback preserve display. */
+	memset(&cfg, 0, sizeof(cfg));
+	cfg.ghci_minor = 1;
+	cfg.cap_mem = 1;
+	cfg.cap_disp = 1;
+	cfg.stall_dsq = 1;
+	TEST_CHECK(mock_dxgkrnl_init(&m, &cfg) != 0);
+	/* W-45: attach failure MUST have issued CTRL.RESET, cancelling the queued DSQ event setup. */
+	TEST_CHECK(m.hw.dsq_cancelled_on_reset >= 1u);
+	mock_dxgkrnl_fini(&m);
+
+	memset(&cfg, 0, sizeof(cfg));
+	cfg.ghci_minor = 1;
+	cfg.cap_mem = 1;
+	cfg.cap_disp = 1;
+	cfg.async_dsq_delay = 2u;
+	cfg.pclk_min_khz = 25000u;
+	cfg.pclk_max_khz = 600000u;
+	cfg.reject_mode_pclk_khz = 297000u;
+	TEST_CHECK(mock_dxgkrnl_init(&m, &cfg) == 0);
+
+	memset(&mode_ok, 0, sizeof(mode_ok));
+	mode_ok.struct_bytes = sizeof(mode_ok);
+	mode_ok.pixel_clock_khz = 148500u;
+	mode_ok.hactive = 1920u;
+	mode_ok.hsync_start = 2008u;
+	mode_ok.hsync_end = 2052u;
+	mode_ok.htotal = 2200u;
+	mode_ok.vactive = 1080u;
+	mode_ok.vsync_start = 1084u;
+	mode_ok.vsync_end = 1089u;
+	mode_ok.vtotal = 1125u;
+
+	mode_bad = mode_ok;
+	mode_bad.pixel_clock_khz = 297000u; /* Rejected by HW in CHECK_ONLY */
+
+	/* Commit initial valid mode. */
+	TEST_CHECK(ghci_disp_commit_mode(&m.adapter, 0, &mode_ok, 0x1000000000ULL,
+					 1920u * 4u, GHCI_FMT_B8G8R8A8_UNORM) == STATUS_SUCCESS);
+	TEST_CHECK(m.hw.disp_dc_enabled[0] == 1u);
+
+	/* W-46: Unsupported mode rejected in CHECK_ONLY -> display NEVER disabled! */
+	{
+		uint64_t sets_before = m.hw.cnt_disp_set;
+		TEST_CHECK(ghci_disp_commit_mode(&m.adapter, 0, &mode_bad, 0x1000000000ULL,
+						 1920u * 4u, GHCI_FMT_B8G8R8A8_UNORM) == STATUS_NOT_SUPPORTED);
+		TEST_CHECK(m.hw.cnt_disp_set == sets_before);
+		TEST_CHECK(m.hw.disp_dc_enabled[0] == 1u);
+	}
+
+	/* W-46 / W-59 (m09): Cancelled flip on DIFFERENT mode restores previous mode (1920x1080)! */
+	{
+		GhciDisplayModeDesc mode_alt = mode_ok;
+		mode_alt.pixel_clock_khz = 74250u;
+		mode_alt.hactive = 1280u;
+		mode_alt.hsync_start = 1390u;
+		mode_alt.hsync_end = 1430u;
+		mode_alt.htotal = 1650u;
+		mode_alt.vactive = 720u;
+		mode_alt.vsync_start = 725u;
+		mode_alt.vsync_end = 730u;
+		mode_alt.vtotal = 750u;
+
+		m.hw.cfg.cancel_next_flip = 1;
+		TEST_CHECK(ghci_disp_commit_mode(&m.adapter, 0, &mode_alt, 0x1000100000ULL,
+						 1280u * 4u, GHCI_FMT_B8G8R8A8_UNORM) == STATUS_ACCESS_VIOLATION);
+		TEST_CHECK(m.hw.disp_dc_enabled[0] == 1u);
+		TEST_CHECK(m.hw.disp_dc_active_mode[0].hactive == 1920u);
+		TEST_CHECK(m.hw.disp_dc_active_mode[0].vactive == 1080u);
+		TEST_CHECK(m.hw.disp_dc_fb_pa[0] == 0x1000000000ULL);
+
+		/* W-59: CTRL.RESET preserves display scanout; rollback STILL works after reset! */
+		TEST_CHECK(NT_SUCCESS(ghci_hw_reset_and_reinit(&m.adapter)));
+		TEST_CHECK(m.hw.disp_dc_enabled[0] == 1u);
+		TEST_CHECK(m.adapter.disp->dc[0].enabled == 1u);
+		TEST_CHECK(m.adapter.disp->dc[0].mode_valid == 1u);
+		m.hw.cfg.cancel_next_flip = 1;
+		TEST_CHECK(ghci_disp_commit_mode(&m.adapter, 0, &mode_alt, 0x1000200000ULL,
+						 1280u * 4u, GHCI_FMT_B8G8R8A8_UNORM) == STATUS_ACCESS_VIOLATION);
+		TEST_CHECK(m.hw.disp_dc_enabled[0] == 1u);
+		TEST_CHECK(m.hw.disp_dc_active_mode[0].hactive == 1920u);
+		TEST_CHECK(m.hw.disp_dc_fb_pa[0] == 0x1000000000ULL);
+	}
+
+	/* W-60: max_modes > 63 is clamped to modes_list_buf capacity without overrun. */
+	{
+		GhciDisplayModeDesc big_modes[64];
+		uint32_t mcnt = 0;
+		TEST_CHECK(ghci_disp_query_modes(&m.adapter, 0, big_modes, 200u, &mcnt) == STATUS_SUCCESS);
+		TEST_CHECK(mcnt <= 63u);
+	}
+
+	/* W-45: Runtime DSQ stall -> timeout sets reset_required; next call blocked until reset! */
+	m.hw.cfg.stall_dsq = 1;
+	{
+		uint8_t edid[128];
+		TEST_CHECK(ghci_disp_read_edid(&m.adapter, 0, edid) == STATUS_IO_TIMEOUT);
+		TEST_CHECK(m.adapter.reset_required == 1u);
+		TEST_CHECK(ghci_disp_read_edid(&m.adapter, 0, edid) == STATUS_DEVICE_HUNG);
+		m.hw.cfg.stall_dsq = 0;
+		TEST_CHECK(NT_SUCCESS(ghci_hw_reset_and_reinit(&m.adapter)));
+		TEST_CHECK(m.hw.dsq_cancelled_on_reset >= 1u);
+		TEST_CHECK(ghci_disp_read_edid(&m.adapter, 0, edid) == STATUS_SUCCESS);
+	}
+	/* W-33: Duplicate ghci_hw_fini() must be a safe idempotent no-op. */
+	ghci_hw_fini(&m.adapter);
+	mock_dxgkrnl_fini(&m);
+
+	/*
+	 * 6. W-50 + W-54 + W-57 regressions:
+	 *  - W-50: Unmap while reset_required OR when HW unmap times out MUST update
+	 *    shadow so post-reset replay NEVER remaps OS-freed pages!
+	 *  - W-50 (mirror): Map while reset_required records shadow so replay maps it.
+	 *  - W-54: Real monotonic timeout under 15.625 ms Windows tick completes in ~1 s, not 156 s.
+	 *  - W-57: Failed reset during ghci_hw_fini leaks DMA safely instead of freeing live HW DMA.
+	 */
+	memset(&cfg, 0, sizeof(cfg));
+	cfg.ghci_minor = 1;
+	cfg.cap_mmu = 1;
+	cfg.cap_mem = 1;
+	cfg.max_sessions = 4;
+	cfg.sim_tick_us = 15625u; /* Simulate 15.625 ms Windows clock tick (W-54) */
+	TEST_CHECK(mock_dxgkrnl_init(&m, &cfg) == 0);
+	TEST_CHECK(NT_SUCCESS(ghci_vm_create(&m.adapter, 0, &vm)));
+	dev.adapter = &m.adapter;
+	dev.vm = vm;
+	ctx.device = &dev;
+	ctx.node_ordinal = 0;
+	ctx.invalidated = 0;
+
+	/* Map VA 0x100000 -> 0x20000000 (0x4000) and open HW session via submit. */
+	TEST_CHECK(NT_SUCCESS(ghci_vidmm_update_page_table(&m.adapter, vm,
+							   0x100000ULL, 0x20000000ULL, 0x4000ULL,
+							   GHCI_VM_FLAG_READ | GHCI_VM_FLAG_WRITE, 1)));
+	TEST_CHECK(NT_SUCCESS(ghci_submit_virtual(&ctx, 0x100000ULL, 8u, 0, 1u)));
+
+	/* Stall ring -> trigger W-54 real-time fence timeout (~1 s even at 15.625 ms ticks). */
+	{
+		uint64_t t0 = m.hw.sim_time_us;
+		uint64_t elapsed;
+
+		m.hw.cfg.stall_ring = 1;
+		TEST_CHECK(ghci_ring_emit_fence_and_wait_ms(&m.adapter, 1000u, NULL) == STATUS_IO_TIMEOUT);
+		elapsed = m.hw.sim_time_us - t0;
+		TEST_CHECK(elapsed >= 1000000ULL && elapsed <= 1050000ULL);
+		TEST_CHECK(m.adapter.reset_required == 1u);
+	}
+
+	/* W-50: OS unmaps 0x100000 while reset_required == 1 -> MUST update shadow & succeed! */
+	TEST_CHECK(ghci_vidmm_update_page_table(&m.adapter, vm,
+						0x100000ULL, 0ULL, 0x4000ULL, 0u, 0) == STATUS_SUCCESS);
+	TEST_CHECK(vm->vma_count == 0u);
+
+	/* Reset and submit -> post-reset replay MUST emit ZERO CMD_VM_MAP for unmapped 0x100000! */
+	m.hw.cfg.stall_ring = 0;
+	TEST_CHECK(NT_SUCCESS(ghci_tdr_reset_from_timeout(&m.adapter)));
+	{
+		uint64_t maps_before = m.hw.cnt_vm_map;
+		TEST_CHECK(NT_SUCCESS(ghci_submit_virtual(&ctx, 0x100000ULL, 8u, 0, 2u)));
+		TEST_CHECK(m.hw.cnt_vm_map == maps_before);
+	}
+
+	/* W-50 case 2: Map 0x200000, then stall ring BEFORE unmap so HW unmap times out ->
+	 * shadow STILL removed, reset_required latched, post-reset replay emits 0 maps! */
+	TEST_CHECK(NT_SUCCESS(ghci_vidmm_update_page_table(&m.adapter, vm,
+							   0x200000ULL, 0x20010000ULL, 0x4000ULL,
+							   GHCI_VM_FLAG_READ | GHCI_VM_FLAG_WRITE, 1)));
+	m.hw.cfg.stall_ring = 1;
+	TEST_CHECK(ghci_vidmm_update_page_table(&m.adapter, vm,
+						0x200000ULL, 0ULL, 0x4000ULL, 0u, 0) == STATUS_SUCCESS);
+	TEST_CHECK(vm->vma_count == 0u);
+	TEST_CHECK(m.adapter.reset_required == 1u);
+
+	/* W-50 mirror: Map 0x300000 while reset_required == 1 -> recorded in shadow & replayed after reset! */
+	TEST_CHECK(ghci_vidmm_update_page_table(&m.adapter, vm,
+						0x300000ULL, 0x20020000ULL, 0x4000ULL,
+						GHCI_VM_FLAG_READ | GHCI_VM_FLAG_WRITE, 1) == STATUS_SUCCESS);
+	m.hw.cfg.stall_ring = 0;
+	TEST_CHECK(NT_SUCCESS(ghci_tdr_reset_from_timeout(&m.adapter)));
+	{
+		uint64_t maps_before = m.hw.cnt_vm_map;
+		TEST_CHECK(NT_SUCCESS(ghci_submit_virtual(&ctx, 0x300000ULL, 8u, 0, 3u)));
+		TEST_CHECK(m.hw.cnt_vm_map == maps_before + 1u);
+	}
+
+	/* W-57: If CTRL.RESET stalls during ghci_hw_fini, do NOT free DMA buffers. */
+	ghci_vm_destroy(&m.adapter, vm);
+	m.hw.cfg.stall_reset = 1;
+	{
+		uint32_t allocs_before = m.alloc_count;
+		ghci_hw_fini(&m.adapter);
+		TEST_CHECK(m.alloc_count == allocs_before);
+		TEST_CHECK(m.adapter.ring.cpu_va != NULL);
+	}
+	/* Re-enable reset and clean up leaked host test buffers cleanly. */
+	m.hw.cfg.stall_reset = 0;
+	m.adapter.hw_initialized = 1u;
+	m.adapter.hw_running = 1u;
 	mock_dxgkrnl_fini(&m);
 }
 
@@ -622,6 +1082,7 @@ main(void)
 	test_protected_sessions_and_multi_dc_display();
 	test_umd_d3d12_v11_vs_v10_lowering();
 	test_wave_a_bringup_fixes();
+	test_wave_b_and_v6_regressions();
 
 	printf("test_ghci_v11: ALL PASSED\n");
 	return 0;

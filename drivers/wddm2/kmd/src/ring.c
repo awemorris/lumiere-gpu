@@ -156,17 +156,23 @@ ghci_ring_reserve_locked(
 	return slot;
 }
 
+#define GHCI_RING_STALL_TIMEOUT_US	2000000ULL /* 2 s progress-stall timeout (W-54) */
+
 /*
- * Waits at PASSIVE_LEVEL (WITHOUT holding ring.lock) until needed_dwords are
- * available in the primary ring, or until timeout / device fault (W-17).
+ * Acquires a->ring.lock atomically with >= needed_dwords guaranteed free
+ * (retrying if concurrent producers race, W-53). Measures real monotonic time
+ * and resets the stall deadline whenever RING_RPTR or completed_hw_seq advances
+ * (W-54). On STATUS_SUCCESS returns WITH a->ring.lock HELD!
  */
 NTSTATUS
-ghci_ring_wait_space(
+ghci_ring_lock_with_space(
 	GHCI_ADAPTER *a,
 	uint32_t needed_dwords)
 {
 	uint32_t cap;
-	uint32_t waited_us = 0;
+	uint64_t stall_start_us;
+	uint32_t last_rptr;
+	uint64_t last_comp;
 
 	if (a == NULL || a->ring.cpu_va == NULL)
 		return STATUS_INVALID_PARAMETER;
@@ -175,94 +181,70 @@ ghci_ring_wait_space(
 	if (needed_dwords == 0 || needed_dwords >= cap)
 		return STATUS_INVALID_PARAMETER;
 
-	while (waited_us < 1000000u) {
+	stall_start_us = ghci_monotonic_us();
+	last_rptr = GHCI_MMIO_READ32(a->mmio_base, GHCI_REG_RING_RPTR);
+	last_comp = ghci_ring_completed_seq(a);
+
+	for (;;) {
+		uint32_t snap = ghci_event_snapshot(&a->fence_event);
 		uint32_t status = GHCI_MMIO_READ32(a->mmio_base, GHCI_REG_STATUS);
 		uint32_t rptr;
-		uint32_t wptr;
 		uint32_t free_dw;
+		uint64_t comp;
+		uint64_t now_us;
 
 		if ((status & GHCI_STATUS_FAULTED) != 0) {
 			a->device_faulted = 1u;
 			a->reset_required = 1u;
 			return STATUS_DEVICE_HUNG;
 		}
+		if (a->device_faulted || a->reset_required)
+			return STATUS_DEVICE_HUNG;
 
 		ghci_lock_acquire(&a->ring.lock);
-		wptr = a->ring.wptr;
 		rptr = GHCI_MMIO_READ32(a->mmio_base, GHCI_REG_RING_RPTR);
 		a->ring.cached_rptr = rptr;
-		free_dw = ghci_ring_free_dwords(wptr, rptr, cap);
+		free_dw = ghci_ring_free_dwords(a->ring.wptr, rptr, cap);
+		if (free_dw >= needed_dwords)
+			return STATUS_SUCCESS; /* Returns WITH a->ring.lock HELD */
 		ghci_lock_release(&a->ring.lock);
 
-		if (free_dw >= needed_dwords)
-			return STATUS_SUCCESS;
+		comp = ghci_ring_completed_seq(a);
+		now_us = ghci_monotonic_us();
+		if (rptr != last_rptr || comp != last_comp) {
+			last_rptr = rptr;
+			last_comp = comp;
+			stall_start_us = now_us;
+		}
 
-		ghci_event_wait_us(&a->fence_event, 100u);
-		waited_us += 100u;
+		if (now_us - stall_start_us >= GHCI_RING_STALL_TIMEOUT_US) {
+			a->reset_required = 1u;
+			return STATUS_IO_TIMEOUT;
+		}
+
+		{
+			uint64_t rem = GHCI_RING_STALL_TIMEOUT_US - (now_us - stall_start_us);
+			uint32_t wait_us = (rem > 50000ULL) ? 50000u : (uint32_t)rem;
+
+			ghci_event_wait_since_us(&a->fence_event, snap, wait_us);
+		}
 	}
-
-	a->reset_required = 1u;
-	return STATUS_IO_TIMEOUT;
 }
 
 /*
- * Reserves contiguous dwords in the primary ring, padding the tail with
- * chained CMD_NOP packets (<= 255 dwords each) if wrap-around would split the
- * packet (W-11).
+ * Waits at PASSIVE_LEVEL (WITHOUT holding ring.lock) until needed_dwords are
+ * available in the primary ring, using real monotonic progress-stall timing
+ * (W-17, W-54).
  */
-uint32_t *
-ghci_ring_begin_packet(
+NTSTATUS
+ghci_ring_wait_space(
 	GHCI_ADAPTER *a,
-	uint32_t dwords)
+	uint32_t needed_dwords)
 {
-	GHCI_RING *r;
-	uint32_t cap;
-	uint32_t tail;
-	uint32_t needed;
-	uint32_t free_dw;
-	uint32_t spin;
-	uint32_t *slot;
-
-	if (a == NULL || a->ring.cpu_va == NULL)
-		return NULL;
-
-	r = &a->ring;
-	cap = r->capacity_dwords;
-
-	/* Rejects empty packets or packets that cannot fit in the ring. */
-	if (dwords == 0 || dwords >= cap)
-		return NULL;
-
-	/* Computes contiguous space needed including any wrap NOP padding. */
-	tail = cap - r->wptr;
-	needed = (tail < dwords) ? (tail + dwords) : dwords;
-
-	/* Fast path + bounded short poll for legacy single-threaded callers. */
-	for (spin = 0; spin < 1000u; spin++) {
-		uint32_t status = GHCI_MMIO_READ32(a->mmio_base, GHCI_REG_STATUS);
-		if ((status & GHCI_STATUS_FAULTED) != 0) {
-			a->device_faulted = 1u;
-			a->reset_required = 1u;
-			return NULL;
-		}
-		r->cached_rptr = GHCI_MMIO_READ32(a->mmio_base, GHCI_REG_RING_RPTR);
-		free_dw = ghci_ring_free_dwords(r->wptr, r->cached_rptr, cap);
-		if (free_dw >= needed)
-			break;
-		GHCI_UDELAY(1);
-	}
-
-	free_dw = ghci_ring_free_dwords(r->wptr, r->cached_rptr, cap);
-	if (free_dw < needed)
-		return NULL;
-
-	/* Pads the ring tail with chained CMD_NOP (<= 255 dwords each, W-11). */
-	if (tail < dwords)
-		ghci_ring_pad_tail_locked(r, tail);
-
-	slot = &r->cpu_va[r->wptr];
-	r->wptr = (r->wptr + dwords) % cap;
-	return slot;
+	NTSTATUS st = ghci_ring_lock_with_space(a, needed_dwords);
+	if (NT_SUCCESS(st))
+		ghci_lock_release(&a->ring.lock);
+	return st;
 }
 
 /*
@@ -300,9 +282,10 @@ ghci_ring_completed_seq(
 }
 
 /*
- * Emits a fence packet (acquiring ring.lock ONLY while writing the packet and
- * ringing the doorbell) and waits at PASSIVE_LEVEL WITHOUT holding ring.lock,
- * using IRQ-signaled events instead of spinning at DISPATCH_LEVEL (W-17, W-48).
+ * Emits a fence packet (acquiring ring.lock atomically with space via
+ * ghci_ring_lock_with_space, W-53) and waits at PASSIVE_LEVEL WITHOUT holding
+ * ring.lock, using real monotonic progress-based stall timeouts and per-waiter
+ * generation-checked events (W-17, W-48, W-54).
  */
 NTSTATUS
 ghci_ring_emit_fence_and_wait_ms(
@@ -314,8 +297,11 @@ ghci_ring_emit_fence_and_wait_ms(
 	uint64_t comp;
 	uint32_t *pkt;
 	GhciPktWriter w;
-	uint32_t waited_us = 0;
-	uint32_t limit_us;
+	uint64_t limit_us;
+	uint64_t stall_start_us;
+	uint32_t last_rptr;
+	uint64_t last_comp;
+	uint32_t fence_dw = sizeof(GhciCmdFence) / 4u;
 	NTSTATUS st;
 
 	if (a == NULL || a->mmio_base == NULL)
@@ -324,26 +310,21 @@ ghci_ring_emit_fence_and_wait_ms(
 	if (a->device_faulted || a->reset_required)
 		return STATUS_DEVICE_HUNG;
 
-	limit_us = (timeout_ms == 0) ? 1000000u : (timeout_ms * 1000u);
+	limit_us = (timeout_ms == 0) ? 2000000ULL : ((uint64_t)timeout_ms * 1000ULL);
 
-	/* Ensure space before acquiring ring.lock (PASSIVE_LEVEL wait). */
-	st = ghci_ring_wait_space(a, (sizeof(GhciCmdFence) / 4u) * 2u);
-	if (!NT_SUCCESS(st))
-		return st;
-
-	ghci_event_reset(&a->fence_event);
-
-	/* Hold ring.lock ONLY for writing the packet and ringing WPTR doorbell. */
-	ghci_lock_acquire(&a->ring.lock);
-	pkt = ghci_ring_reserve_locked(a, sizeof(GhciCmdFence) / 4u);
-	if (pkt == NULL) {
+	/* Acquire ring.lock ONLY once space is guaranteed under the lock (W-53). */
+	for (;;) {
+		st = ghci_ring_lock_with_space(a, fence_dw * 2u);
+		if (!NT_SUCCESS(st))
+			return st;
+		pkt = ghci_ring_reserve_locked(a, fence_dw);
+		if (pkt != NULL)
+			break;
 		ghci_lock_release(&a->ring.lock);
-		a->reset_required = 1u;
-		return STATUS_IO_TIMEOUT;
 	}
-	seq = a->ring.next_hw_seq++;
 
-	ghci_pkt_writer_init(&w, pkt, sizeof(GhciCmdFence) / 4u);
+	seq = a->ring.next_hw_seq++;
+	ghci_pkt_writer_init(&w, pkt, fence_dw);
 	ghci_pkt_emit_fence(&w,
 			    a->fence_buf.dma_pa,
 			    seq,
@@ -353,9 +334,16 @@ ghci_ring_emit_fence_and_wait_ms(
 	ghci_ring_commit(a);
 	ghci_lock_release(&a->ring.lock);
 
-	/* Wait WITHOUT ring.lock using IRQ event / sleep (W-17). */
+	/* Wait WITHOUT ring.lock using real monotonic progress-stall timing (W-54). */
+	stall_start_us = ghci_monotonic_us();
+	last_rptr = GHCI_MMIO_READ32(a->mmio_base, GHCI_REG_RING_RPTR);
+	last_comp = ghci_ring_completed_seq(a);
+
 	for (;;) {
+		uint32_t snap = ghci_event_snapshot(&a->fence_event);
 		uint32_t hw_st;
+		uint32_t rptr;
+		uint64_t now_us;
 
 		comp = ghci_ring_completed_seq(a);
 		if ((int64_t)(comp - seq) >= 0) {
@@ -371,11 +359,23 @@ ghci_ring_emit_fence_and_wait_ms(
 			return STATUS_DEVICE_HUNG;
 		}
 
-		if (waited_us >= limit_us)
+		rptr = GHCI_MMIO_READ32(a->mmio_base, GHCI_REG_RING_RPTR);
+		now_us = ghci_monotonic_us();
+		if (rptr != last_rptr || comp != last_comp) {
+			last_rptr = rptr;
+			last_comp = comp;
+			stall_start_us = now_us;
+		}
+
+		if (now_us - stall_start_us >= limit_us)
 			break;
 
-		ghci_event_wait_us(&a->fence_event, 100u);
-		waited_us += 100u;
+		{
+			uint64_t rem = limit_us - (now_us - stall_start_us);
+			uint32_t wait_us = (rem > 50000ULL) ? 50000u : (uint32_t)rem;
+
+			ghci_event_wait_since_us(&a->fence_event, snap, wait_us);
+		}
 	}
 
 	/* Unified timeout policy: escalate to reset; caller MUST NOT free/reuse HW resources. */
@@ -388,7 +388,7 @@ ghci_ring_emit_fence_and_wait(
 	GHCI_ADAPTER *a,
 	uint64_t *out_seq)
 {
-	return ghci_ring_emit_fence_and_wait_ms(a, 1000u, out_seq);
+	return ghci_ring_emit_fence_and_wait_ms(a, 2000u, out_seq);
 }
 
 /* Computes available free dwords in a ring buffer of capacity cap. */

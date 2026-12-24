@@ -44,10 +44,15 @@ ghci_dxil_inspect_bitcode(
 	if (dxil_magic != GHCI_DXBC_FOURCC('D', 'X', 'I', 'L'))
 		return -1;
 
-	/* Validates that the bitcode slice fits within the DXIL chunk. */
-	bc_off = 8u + read_u32_le(dxil_chunk + 16);
+	/* Validates that the bitcode slice fits within the DXIL chunk (overflow-safe, W-22). */
+	{
+		uint32_t raw_off = read_u32_le(dxil_chunk + 16);
+		if (raw_off > UINT32_MAX - 8u)
+			return -1;
+		bc_off = 8u + raw_off;
+	}
 	bc_size = read_u32_le(dxil_chunk + 20);
-	if (bc_off + 4u > size || bc_off + bc_size > size)
+	if (bc_off > size || size - bc_off < 4u || bc_size < 4u || bc_size > size - bc_off)
 		return -1;
 
 	/* Verifies the LLVM bitcode stream magic ('BC\xC0\xDE'). */

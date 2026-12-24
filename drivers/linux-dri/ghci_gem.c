@@ -14,6 +14,7 @@
  */
 
 #include <linux/dma-mapping.h>
+#include <linux/iommu.h>
 #include <linux/iosys-map.h>
 #include <linux/scatterlist.h>
 #include <linux/slab.h>
@@ -111,7 +112,9 @@ static int ghci_bo_dma_mmap(struct drm_gem_object *obj,
 	if (vma->vm_pgoff >= start)
 		vma->vm_pgoff -= start;
 
-	vm_flags_set(vma, VM_IO | VM_PFNMAP | VM_DONTEXPAND | VM_DONTDUMP);
+	/* Q-2: do not force VM_PFNMAP before dma_mmap_coherent() so IOMMU
+	 * remapped allocations using vm_map_pages() succeed cleanly. */
+	vm_flags_set(vma, VM_IO | VM_DONTEXPAND | VM_DONTDUMP);
 	vma->vm_ops = &ghci_gem_dma_vm_ops;
 
 	return dma_mmap_coherent(obj->dev->dev, vma, bo->dma_vaddr,
@@ -166,9 +169,16 @@ static int ghci_bo_vram_mmap(struct drm_gem_object *obj,
 	return -EPERM;
 }
 
+static struct sg_table *ghci_bo_vram_get_sg_table(struct drm_gem_object *obj)
+{
+	/* L-26: local VRAM is not CPU-mappable/PRIME-exportable; return clean error. */
+	return ERR_PTR(-EOPNOTSUPP);
+}
+
 static const struct drm_gem_object_funcs ghci_gem_vram_funcs = {
 	.free = ghci_bo_vram_free,
 	.print_info = ghci_bo_vram_print_info,
+	.get_sg_table = ghci_bo_vram_get_sg_table,
 	.mmap = ghci_bo_vram_mmap,
 };
 
@@ -321,6 +331,16 @@ struct ghci_bo *ghci_bo_create(struct ghci_device *gdev, size_t size,
 
 	if (flags & DRM_GHCI_BO_LOCAL)
 		return ghci_bo_create_vram(gdev, aligned_size, flags);
+
+	/*
+	 * L-08: without a system IOMMU, shmem pages above DMA_BIT_MASK(dma_bits)
+	 * (e.g. KC705 MEM_HOST_LIMIT = 2 GiB on hosts with >2 GiB RAM) would be
+	 * silently swiotlb-bounced with no cache/bounce sync between CPU and GPU.
+	 * Use coherent DMA allocations below the device mask directly instead.
+	 */
+	if (!device_iommu_mapped(&gdev->pdev->dev) &&
+	    (gdev->host_limit != 0 || gdev->dma_bits < 64u))
+		return ghci_bo_create_dma(gdev, aligned_size, flags);
 
 	shmem = drm_gem_shmem_create(&gdev->drm, aligned_size);
 	if (IS_ERR(shmem))
@@ -543,6 +563,24 @@ int ghci_bo_get_sgt(struct ghci_device *gdev, struct ghci_bo *bo,
 	if (IS_ERR(sgt)) {
 		ret = PTR_ERR(sgt);
 		goto out;
+	}
+
+	/* L-08 / L-11: verify every mapped DMA segment lies below host_limit. */
+	if (gdev->host_limit) {
+		struct scatterlist *sg;
+		unsigned int i;
+
+		for_each_sgtable_dma_sg(sgt, sg, i) {
+			u64 a = sg_dma_address(sg);
+			u64 l = sg_dma_len(sg);
+			u64 e;
+
+			if (check_add_overflow(a, l, &e) ||
+			    e > gdev->host_limit) {
+				ret = -ERANGE;
+				goto out;
+			}
+		}
 	}
 
 	*out_sgt = sgt;

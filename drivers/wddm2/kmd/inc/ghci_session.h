@@ -44,6 +44,7 @@ typedef struct GHCI_PROCESS_VM {
 	uint8_t is_protected;		/* 1 for GHCI 1.1 protected session */
 	uint8_t guilty_fault;		/* 1 if faulted; context must abort */
 	uint8_t fault_close_pending;	/* 1 if HW session still needs CMD_SESSION_CLOSE (W-05) */
+	uint8_t needs_cache_inval;	/* 1 after unmap: emit 4-cache barrier before reuse (W-28) */
 	uint32_t submit_count;
 
 	/* Authoritative shadow VMA extents, sorted by gpu_va. */
@@ -121,5 +122,6 @@ NTSTATUS ghci_session_reap_faulted_locked(GHCI_ADAPTER *a);
 
 /* Marks all sessions closed after whole-device reset for lazy replay. */
 void ghci_session_invalidate_all_hw(GHCI_ADAPTER *a);
+void ghci_session_invalidate_all_hw_locked(GHCI_ADAPTER *a);
 
 #endif /* GHCI_SESSION_H */
