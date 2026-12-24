@@ -49,15 +49,16 @@ module sukuna_stage_if1 #(
   reg [XLEN-1:0] pc_q;
   reg            pend_odd_q;
 
-  // Strictly 8-byte aligned fetch address (always even address: PC[2:0] == 3'b000)
-  wire [XLEN-1:0] curr_req_vaddr = flush_i ? {redirect_pc_i[XLEN-1:3], 3'b000} : pc_q;
-  wire            req_active     = rst_ni && (flush_i || !if2_stall_req_i) && !wfi_sleep_i;
+  // 400 MHz VIPT Zero-MUX fetch address: ITLB & L1I always read directly from pc_q FF!
+  // On flush_i, load redirect_pc_i into pc_q (1-cycle redirect bubble; breaks redirect->ITLB->PC loop!)
+  wire [XLEN-1:0] pc_plus8   = pc_q + 64'd8;
+  wire            req_active = rst_ni && !flush_i && !if2_stall_req_i && !wfi_sleep_i;
 
-  // ITLB translation request
+  // ITLB translation request (direct from pc_q FF, 0 mux)
   assign itlb_req_valid_o = req_active;
-  assign itlb_vaddr_w_o   = curr_req_vaddr[VADDR_WIDTH-1:2];
+  assign itlb_vaddr_w_o   = pc_q[VADDR_WIDTH-1:2];
 
-  // L1I cache read request
+  // L1I cache read request (VIPT: index+dw = pc_q[11:3] bypasses ITLB completely)
   assign l1i_req_valid_o  = itlb_hit_i && req_active;
   assign l1i_paddr_w_o    = itlb_paddr_w_i;
 
@@ -69,21 +70,12 @@ module sukuna_stage_if1 #(
       if1_pc_o    <= {RESET_PC[XLEN-1:3], 3'b000};
       if1_odd_o   <= RESET_PC[2];
     end else if (flush_i) begin
-      if (itlb_hit_i) begin
-        pc_q        <= {redirect_pc_i[XLEN-1:3], 3'b000} + 64'd8;
-        pend_odd_q  <= 1'b0;
-        if1_valid_o <= 1'b1;
-        if1_pc_o    <= {redirect_pc_i[XLEN-1:3], 3'b000};
-        if1_odd_o   <= redirect_pc_i[2];
-      end else begin
-        // Hold redirected PC until ITLB refill completes
-        pc_q        <= {redirect_pc_i[XLEN-1:3], 3'b000};
-        pend_odd_q  <= redirect_pc_i[2];
-        if1_valid_o <= 1'b0;
-      end
+      pc_q        <= {redirect_pc_i[XLEN-1:3], 3'b000};
+      pend_odd_q  <= redirect_pc_i[2];
+      if1_valid_o <= 1'b0;
     end else if (!stall_i && !wfi_sleep_i) begin
       if (itlb_hit_i) begin
-        pc_q        <= pc_q + 64'd8;
+        pc_q        <= pc_plus8;
         pend_odd_q  <= 1'b0;
         if1_valid_o <= 1'b1;
         if1_pc_o    <= pc_q;

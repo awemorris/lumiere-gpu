@@ -1268,15 +1268,7 @@ reg [1:0] amb_lock_k;
 wire [1:0] amb_pick = s_i_req_valid[0] ? 2'd0 :
 		s_i_req_valid[1] ? 2'd1 :
 		s_i_req_valid[2] ? 2'd2 : 2'd3;
-wire [1:0] amb_k;
-	LUT5 #(.INIT(32'hFF00_4545)) u_amb_k0 (
-		.I0(s_i_req_valid[0]), .I1(s_i_req_valid[1]), .I2(s_i_req_valid[2]),
-		.I3(amb_lock_k[0]), .I4(amb_lock), .O(amb_k[0])
-	);
-	LUT4 #(.INIT(16'hF011)) u_amb_k1 (
-		.I0(s_i_req_valid[0]), .I1(s_i_req_valid[1]),
-		.I2(amb_lock_k[1]), .I3(amb_lock), .O(amb_k[1])
-	);
+(* max_fanout = 64 *) wire [1:0] amb_k = amb_lock ? amb_lock_k : amb_pick;
 wire amb_can;
 	always @(posedge clk or posedge cp_rst_high) begin
 		if (cp_rst_high) begin
@@ -1352,8 +1344,10 @@ wire rdy1_lut;
 		.I0(amb_lock_k[0]), .I1(amb_lock_k[1]), .I2(amb_lock), .I3(s_i_req_valid[0]), .I4(amb_can), .O(rdy1_lut)
 	);
 assign s_i_req_ready[1] = rdy1_lut && s_i_req_valid[1];
-assign s_i_req_ready[2] = amb_can && ({amb_k1_b[20], amb_k0_b[20]} == 2'd2) && s_i_req_valid[2];
-assign s_i_req_ready[3] = amb_can && ({amb_k1_b[20], amb_k0_b[20]} == 2'd3) && s_i_req_valid[3];
+wire rdy2_pick = amb_lock ? (amb_lock_k == 2'd2) : (!s_i_req_valid[0] && !s_i_req_valid[1]);
+wire rdy3_pick = amb_lock ? (amb_lock_k == 2'd3) : (!s_i_req_valid[0] && !s_i_req_valid[1] && !s_i_req_valid[2]);
+assign s_i_req_ready[2] = amb_can && rdy2_pick && s_i_req_valid[2];
+assign s_i_req_ready[3] = amb_can && rdy3_pick && s_i_req_valid[3];
 wire rsp_tag_hi_z;
 	LUT6 #(.INIT(64'h0000000000000001)) u_rthz (
 		.I0(rsp_tag[2]), .I1(rsp_tag[3]), .I2(rsp_tag[4]),

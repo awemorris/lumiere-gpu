@@ -538,13 +538,14 @@ module sukuna_fp_unit #(
 
   wire add_exp_gt     = (exp_a_u > exp_b_u);
   wire add_exp_eq     = (exp_a_u == exp_b_u);
-  wire add_mant_hi_gt = (mant_a_u[52:29] > mant_b_u[52:29]);
-  wire add_mant_hi_eq = (mant_a_u[52:29] == mant_b_u[52:29]);
+  // When exp_a_u == exp_b_u, implicit MSB mant[52] is equal; compare fraction [51:0] directly!
+  wire add_mant_hi_gt = (mant_a_u[51:29] > mant_b_u[51:29]);
+  wire add_mant_hi_eq = (mant_a_u[51:29] == mant_b_u[51:29]);
   wire add_mant_lo_ge = (mant_a_u[28:0] >= mant_b_u[28:0]);
   wire add_a_ge_b     = add_exp_gt || (add_exp_eq && (add_mant_hi_gt || (add_mant_hi_eq && add_mant_lo_ge)));
 
-  wire [10:0] add_large_exp  = add_a_ge_b ? exp_a_u  : exp_b_u;
-  wire [10:0] add_small_exp  = add_a_ge_b ? exp_b_u  : exp_a_u;
+  wire [10:0] add_large_exp  = add_exp_gt ? exp_a_u : exp_b_u;
+  wire [10:0] add_exp_diff_c = add_exp_gt ? (exp_a_u - exp_b_u) : (exp_b_u - exp_a_u);
   wire [52:0] add_large_mant = add_a_ge_b ? mant_a_u : mant_b_u;
   wire [52:0] add_small_mant = add_a_ge_b ? mant_b_u : mant_a_u;
   wire        add_res_sign   = add_a_ge_b ? sign_a   : (add_is_sub ? !sign_b : sign_b);
@@ -614,7 +615,7 @@ module sukuna_fp_unit #(
     end else if (!stall_i) begin
       if (start_multicyc && is_addsub_op) begin
         add_s1_large_exp_q  <= add_large_exp;
-        add_s1_exp_diff_q   <= add_large_exp - add_small_exp;
+        add_s1_exp_diff_q   <= add_exp_diff_c;
         add_s1_large_mant_q <= add_large_mant;
         add_s1_small_mant_q <= add_small_mant;
         add_s1_res_sign_q   <= add_res_sign;

@@ -626,19 +626,13 @@ reg [NB-1:0] nxt_cnt_z;
 	end
 
 	integer hi;
-	always @(posedge clk or posedge rst_p) begin
-		if (rst_p) begin
+	always @(posedge clk) begin
+		if (rst_p || scrub_i) begin
 			for (hi = 0; hi < PT_ENTRIES; hi = hi + 1) begin
 				hdr_layer[hi] <= 32'd0;
 				hdr_vp[hi]    <= 32'd0;
 				hdr_prim[hi]  <= 32'd0;
-		end
-		end else if (scrub_i) begin
-			for (hi = 0; hi < PT_ENTRIES; hi = hi + 1) begin
-				hdr_layer[hi] <= 32'd0;
-				hdr_vp[hi]    <= 32'd0;
-				hdr_prim[hi]  <= 32'd0;
-		end
+			end
 		end else begin
 			for (hi = 0; hi < PT_ENTRIES; hi = hi + 1) begin
 				if (pt_take && ((hi / 32) == {{(32-BW){1'b0}}, fb})) begin
@@ -652,10 +646,10 @@ reg [NB-1:0] nxt_cnt_z;
 						hdr_vp[hi]    <= wr_data_p1[(hi % NPHYS) * 32 +: 32];
 					else if (wr_hdr_sel_p1 == 2'd3)
 						hdr_prim[hi]  <= wr_data_p1[(hi % NPHYS) * 32 +: 32];
-	end
+				end
+			end
 		end
 	end
-		end
 
 wire unused_ok = &{1'b0, waddr, raddr, rbank, pt_free_idx, x_valid, x_warp, x_grp, x_b, x_mask, x_info, x_uop,
 		pt_exp_valid, pt_exp_end, pt_exp_blk, pt_exp_grp, pt_exp_word, pt_exp_mask, pt_exp_data,

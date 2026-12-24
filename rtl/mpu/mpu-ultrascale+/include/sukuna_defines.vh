@@ -28,11 +28,11 @@
 `define CACHE_LINE_BITS   512
 
 `ifndef L1I_WAYS
-`define L1I_WAYS          2
+`define L1I_WAYS          4
 `endif
 
 `ifndef L1D_WAYS
-`define L1D_WAYS          2
+`define L1D_WAYS          4
 `endif
 
 `ifndef L2_WAYS

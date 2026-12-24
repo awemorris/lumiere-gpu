@@ -230,6 +230,12 @@ module sukuna_stage_ex #(
                                  (fwd_sel_fpr_rs2_i == FWD_MA_WB)  ? ma_wb_data    :
                                  fpr_src2_i;
 
+  wire fp_wait_commit = (fp_state_q == FP_WAIT) && fp_resp_valid_i && !fp_discard_q && !int_busy && !non_eu_stall;
+  wire fp_hold_commit = (fp_state_q == FP_HOLD) && !int_busy && !non_eu_stall;
+  wire fp_commit_now  = !flush_i && (fp_wait_commit || fp_hold_commit);
+  wire [4:0]      fp_commit_rd   = fp_hold_commit ? fp_out_rd_q   : fp_resp_rd_i;
+  wire [XLEN-1:0] fp_commit_data = fp_hold_commit ? fp_unit_res_q : fp_resp_data_i;
+
   wire fp_resp_ready = ((fp_state_q == FP_WAIT) && fp_resp_valid_i && !fp_discard_q) ||
                        (fp_state_q == FP_HOLD);
   wire fp_busy = is_fp_op && !fp_resp_ready;
@@ -388,18 +394,25 @@ module sukuna_stage_ex #(
   wire l0_redirect_taken = l0_valid_i && (is_jump0 || (is_branch0 && branch_cond_met));
 
   // --------------------------------------------------------------------------
-  // INT-EU Operand Routing (Lane 0 only)
+  // INT-EU Operand Routing (Lane 0 only — 0-MUX direct from fwd_l0_src1/2!)
+  // AUIPC PC & OP-IMM/LUI/AUIPC imm are pre-muxed in ID; JAL/JALR/CSR/FP
+  // inject into u_int_eu/result_o via ext_wb_* so int_wb_data has 0 muxes!
   // --------------------------------------------------------------------------
   wire l0_op_is_fp  = (l0_alu_op_i == `ALU_FP);
   wire l0_op_is_sys = (l0_sys_op_i == `SYS_CSRRW) || (l0_sys_op_i == `SYS_CSRRS) ||
                       (l0_sys_op_i == `SYS_CSRRC) || (l0_sys_op_i == `SYS_PRIV);
-  wire int_valid    = !int_freeze && l0_valid_i && int_en_l0_i && !l0_op_is_fp && !l0_op_is_sys;
+  wire int_valid    = !int_freeze && l0_valid_i && int_en_l0_i && !l0_op_is_fp && !l0_op_is_sys && !is_jump0;
 
-  wire [XLEN-1:0] int_src1   = (is_jump0 || l0_use_pc_i) ? l0_pc_i : fwd_l0_src1;
-  wire [XLEN-1:0] int_src2   = is_jump0 ? 64'd4 : (l0_use_imm_i ? l0_imm_i : fwd_l0_src2);
-  wire            int_is_word = is_jump0 ? 1'b0 : l0_is_word_i;
+  wire [XLEN-1:0] int_src1    = fwd_l0_src1;
+  wire [XLEN-1:0] int_src2    = fwd_l0_src2;
+  wire            int_is_word = l0_is_word_i;
   wire            int_is_sub  = (l0_alu_op_i == `ALU_SUB) || (l0_alu_op_i == `ALU_SLT) ||
                                 (l0_alu_op_i == `ALU_SLTU) || is_branch0;
+
+  wire [XLEN-1:0] jump_link_pc = l0_pc_i + 64'd4;
+  wire            ext_wb_valid = (!ex_freeze && !flush_i && ((is_csr_op && !priv_has_exc) || is_jump0)) || fp_commit_now;
+  wire [4:0]      ext_wb_rd    = fp_commit_now ? fp_commit_rd : l0_rd_i;
+  wire [XLEN-1:0] ext_wb_data  = fp_commit_now ? fp_commit_data : (is_jump0 ? jump_link_pc : csr_rdata_i);
 
   wire            int_out_valid;
   wire [4:0]      int_out_rd;
@@ -410,27 +423,30 @@ module sukuna_stage_ex #(
     .XLEN   (XLEN),
     .MUL_LAT(MUL_LAT)
   ) u_int_eu (
-    .clk_i        (clk_i),
-    .rst_ni       (rst_ni),
-    .flush_i      (flush_i),
-    .stall_i      (int_freeze),
-    .valid_i      (int_valid),
-    .alu_op_i     (l0_alu_op_i),
-    .is_sub_i     (int_is_sub),
-    .is_word_i    (int_is_word),
-    .src1_i       (int_src1),
-    .src2_i       (int_src2),
-    .rd_i         (l0_rd_i),
-    .busy_o       (int_busy),
-    .valid_o      (int_out_valid),
-    .rd_o         (int_out_rd),
-    .result_o     (int_out_result),
-    .comb_valid_o (),
-    .comb_rd_o    (),
-    .comb_result_o(),
-    .cmp_eq_o     (cmp_eq),
-    .cmp_lt_o     (cmp_lt),
-    .cmp_ltu_o    (cmp_ltu)
+    .clk_i         (clk_i),
+    .rst_ni        (rst_ni),
+    .flush_i       (flush_i),
+    .stall_i       (int_freeze),
+    .valid_i       (int_valid),
+    .alu_op_i      (l0_alu_op_i),
+    .is_sub_i      (int_is_sub),
+    .is_word_i     (int_is_word),
+    .src1_i        (int_src1),
+    .src2_i        (int_src2),
+    .rd_i          (l0_rd_i),
+    .ext_wb_valid_i(ext_wb_valid),
+    .ext_wb_rd_i   (ext_wb_rd),
+    .ext_wb_data_i (ext_wb_data),
+    .busy_o        (int_busy),
+    .valid_o       (int_out_valid),
+    .rd_o          (int_out_rd),
+    .result_o      (int_out_result),
+    .comb_valid_o  (),
+    .comb_rd_o     (),
+    .comb_result_o (),
+    .cmp_eq_o      (cmp_eq),
+    .cmp_lt_o      (cmp_lt),
+    .cmp_ltu_o     (cmp_ltu)
   );
 
   // Branch / Jump Redirection Target Generation
@@ -657,9 +673,8 @@ module sukuna_stage_ex #(
     end
   end
 
-  assign int_wb_data = sys_was_l0_q ? sys_rdata_q :
-                       is_fp_op_q   ? fp_unit_res_q :
-                       int_out_result;
+  // Single unified Lane-0 WB data register (int_out_result holds INT/JAL/CSR/FP -> 0 MUX!)
+  assign int_wb_data = int_out_result;
 
   wire int_wb_valid = sys_was_l0_q ? sys_valid_q    :
                       is_fp_op_q   ? fp_out_valid_q :
@@ -671,7 +686,7 @@ module sukuna_stage_ex #(
                                  sys_was_l0_q      ? sys_rd_q     :
                                  is_fp_op_q        ? fp_out_rd_q  :
                                  int_out_rd;
-  assign ex_wb_l0_data_o       = ma_out_writes_fpr ? ma_out_rdata : int_wb_data;
+  assign ex_wb_l0_data_o       = ma_out_writes_fpr ? ma_out_rdata : int_out_result;
   assign ex_wb_l0_exc_o        = !ma_out_writes_fpr && sys_was_l0_q && sys_exc_q;
   assign ex_wb_l0_cause_o      = sys_cause_q;
   assign ex_wb_l0_tval_o       = l0_tval_q;
@@ -695,6 +710,6 @@ module sukuna_stage_ex #(
   assign ex_wb_l1_tval_o       = {XLEN{1'b0}};
   assign ex_wb_slot1_older_o   = ex_wb_l1_valid_o;
 
-  wire _unused = &{1'b0, stall_i, fp_resp_wgpr_i, 1'b0};
+  wire _unused = &{1'b0, stall_i, fp_resp_wgpr_i, l0_use_imm_i, l0_use_pc_i, sys_rdata_q, 1'b0};
 
 endmodule

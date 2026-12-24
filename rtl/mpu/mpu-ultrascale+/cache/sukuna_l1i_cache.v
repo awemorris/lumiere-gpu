@@ -71,18 +71,15 @@ module sukuna_l1i_cache #(
   reg [447:0]           refill_shift_q;
   reg                   refill_req_valid_q;
   reg                   discard_refill_q;
-  reg                   pending_flush_req_q;
-  reg                   use_pending_q;
   reg                   refill_done_q;
   reg [WAY_BITS-1:0]    victim_ptr_q;
-  reg [PADDR_WIDTH-1:2] pending_paddr_w_q;
   reg [PADDR_WIDTH-1:2] s2_paddr_w_q;
   reg [PADDR_WIDTH-1:2] miss_paddr_w_q;
   reg [63:0]            refill_inst64_q;
 
-  wire [PADDR_WIDTH-1:2] look_paddr_w = use_pending_q ? pending_paddr_w_q : fetch_paddr_w_i;
-  wire [INDEX_BITS-1:0]  look_idx     = look_paddr_w[5+INDEX_BITS:6];
-  wire [2:0]             look_dw      = look_paddr_w[5:3];
+  // Zero-MUX VIPT lookup address (directly from IF1 pc_q[11:3] for 4-way 16KB!)
+  wire [INDEX_BITS-1:0]  look_idx     = fetch_paddr_w_i[5+INDEX_BITS:6];
+  wire [2:0]             look_dw      = fetch_paddr_w_i[5:3];
 
   wire [TAG_WIDTH-1:0]   s2_tag       = s2_paddr_w_q[PADDR_WIDTH-1:6+INDEX_BITS];
 
@@ -180,7 +177,7 @@ module sukuna_l1i_cache #(
 
   assign fetch_resp_valid_o    = refill_done_q || (!miss_busy_q && any_hit);
   assign fetch_inst_o          = refill_done_q ? refill_inst64_q : hit_way_inst;
-  assign fetch_miss_o          = (miss_busy_q && !refill_done_q) || pending_flush_req_q ||
+  assign fetch_miss_o          = (miss_busy_q && !refill_done_q) ||
                                  (req_valid_q && !miss_busy_q && !any_hit);
   assign refill_req_valid_o    = refill_req_valid_q;
   assign refill_line_paddr_w_o = {miss_paddr_w_q[PADDR_WIDTH-1:6], 4'b0000};
@@ -202,29 +199,20 @@ module sukuna_l1i_cache #(
       refill_shift_q      <= 448'd0;
       refill_req_valid_q  <= 1'b0;
       discard_refill_q    <= 1'b0;
-      pending_flush_req_q <= 1'b0;
-      use_pending_q       <= 1'b0;
       refill_done_q       <= 1'b0;
       victim_ptr_q        <= {WAY_BITS{1'b0}};
-      pending_paddr_w_q   <= {(PADDR_WIDTH-2){1'b0}};
       s2_paddr_w_q        <= {(PADDR_WIDTH-2){1'b0}};
       miss_paddr_w_q      <= {(PADDR_WIDTH-2){1'b0}};
       refill_inst64_q     <= 64'd0;
     end else begin
-      s2_paddr_w_q  <= look_paddr_w;
+      s2_paddr_w_q  <= fetch_paddr_w_i;
       refill_done_q <= refill_fin;
-      use_pending_q <= 1'b0;
 
       if (!miss_busy_q) begin
         miss_paddr_w_q <= s2_paddr_w_q;
       end
 
-      if (flush_i && miss_busy_q && !ref_wr_busy_q) begin
-        pending_paddr_w_q <= fetch_paddr_w_i;
-      end
-
       if (!miss_busy_q) begin
-        pending_flush_req_q <= 1'b0;
         discard_refill_q    <= 1'b0;
         ref_wr_busy_q       <= 1'b0;
         if (is_miss_now) begin
@@ -232,17 +220,16 @@ module sukuna_l1i_cache #(
           refill_req_valid_q <= 1'b1;
           req_valid_q        <= 1'b0;
         end else begin
-          req_valid_q        <= fetch_req_valid_i || pending_flush_req_q;
+          req_valid_q        <= fetch_req_valid_i;
         end
       end else if (ref_wr_busy_q) begin
         req_valid_q <= 1'b0;
         if (flush_i || fence_i_flush_i) begin
           // Abort incomplete refill write immediately (valid bit was not set yet)
-          ref_wr_busy_q       <= 1'b0;
-          miss_busy_q         <= 1'b0;
-          pending_flush_req_q <= 1'b0;
-          discard_refill_q    <= 1'b0;
-          req_valid_q         <= fetch_req_valid_i;
+          ref_wr_busy_q    <= 1'b0;
+          miss_busy_q      <= 1'b0;
+          discard_refill_q <= 1'b0;
+          req_valid_q      <= 1'b0;
         end else begin
           if (ref_beat_q == miss_dw) begin
             refill_inst64_q <= refill_shift_q[63:0];
@@ -259,9 +246,6 @@ module sukuna_l1i_cache #(
       end else begin
         // Waiting for L2 refill response
         req_valid_q <= 1'b0;
-        if (flush_i) begin
-          pending_flush_req_q <= 1'b1;
-        end
         if (refill_req_valid_q && refill_req_ready_i) begin
           refill_req_valid_q <= 1'b0;
         end
@@ -277,9 +261,8 @@ module sukuna_l1i_cache #(
             ref_wr_busy_q   <= 1'b1;
             ref_beat_q      <= 3'd1;
           end else begin
-            // Discarded refill (flush arrived during wait) -> serve pending redirect immediately
-            miss_busy_q   <= 1'b0;
-            use_pending_q <= pending_flush_req_q || flush_i;
+            // Discarded refill (flush arrived during wait); IF1 holds redirected pc_q and retries next cycle
+            miss_busy_q <= 1'b0;
           end
         end else if (flush_i) begin
           discard_refill_q <= 1'b1;

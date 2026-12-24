@@ -970,9 +970,9 @@ wire [2:0] pa_widx_lo, pa_widx_hi;
 	 * The dword wanted as byte address in memory
 	 */
 	reg [ADDR_W-1:0] pa;
-	reg [WS-1:0] pa_word_r [0:31];
-	reg [2:0] pa_idx_r [0:7];
-	reg [2:0] pa_widx_r [0:1];
+	(* equivalent_register_removal = "no" *) reg [WS-1:0] pa_word_r [0:31];
+	(* equivalent_register_removal = "no" *) reg [2:0] pa_idx_r [0:7];
+	(* equivalent_register_removal = "no" *) reg [2:0] pa_widx_r [0:1];
 	genvar g_pwl;
 	generate
 		for (g_pwl = 0; g_pwl < 3; g_pwl = g_pwl + 1) begin : g_pwidx_buf
@@ -1097,7 +1097,12 @@ wire [31:0] want_data;
 							.S(w_sel[2]),
 							.O(lw_hi8)
 						);
-					assign line_word[g_ln][g_by*8 + g_bt] = w_sel[3] ? lw_hi8 : lw_lo8;
+						 MUXF8 u_lw_f8 (
+							.I0(lw_lo8),
+							.I1(lw_hi8),
+							.S(w_sel[3]),
+							.O(line_word[g_ln][g_by*8 + g_bt])
+						);
 					end else begin : g_lw32
 						 MUXF7 u_lw_f7 (
 							.I0(lw_lo),

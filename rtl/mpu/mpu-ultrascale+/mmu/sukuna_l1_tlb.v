@@ -120,19 +120,21 @@ module sukuna_l1_tlb #(
 
   wire tlb_hit = |match_vec;
 
-  // Priority encode match vector to index
-  reg [2:0] hit_idx;
+  // Direct 1-hot OR-mux across CAM entries (breaks hit_idx binary-encode + fo=56 8:1 mux!)
+  // Entries are only inserted on TLB miss, so match_vec is guaranteed at-most-one-hot.
+  reg [PADDR_WIDTH-13:0] hit_paddr_hi;
+  reg                    hit_entry_fault;
   integer k;
   always @(*) begin
-    hit_idx = 3'd0;
+    hit_paddr_hi    = {(PADDR_WIDTH-12){1'b0}};
+    hit_entry_fault = 1'b0;
     for (k = 0; k < NUM_ENTRIES; k = k + 1) begin
-      if (match_vec[k]) hit_idx = k[2:0];
+      if (match_vec[k]) begin
+        hit_paddr_hi    = hit_paddr_hi | entry_paddr_hi[k];
+        hit_entry_fault = hit_entry_fault | entry_fault_q[k];
+      end
     end
   end
-
-  // Mux selected entry translated PPN and fault based on hit_idx
-  wire [PADDR_WIDTH-13:0] hit_paddr_hi    = entry_paddr_hi[hit_idx];
-  wire                    hit_entry_fault = entry_fault_q[hit_idx];
 
   // Assemble translated physical address (word-aligned: bits [11:2] are untranslated page offset!)
   wire [PADDR_WIDTH-1:2] translated_paddr_w = {hit_paddr_hi, vaddr_w_i[11:2]};

@@ -31,6 +31,11 @@ module sukuna_int_eu #(
   input  wire [XLEN-1:0] src2_i,
   input  wire [4:0]      rd_i,
 
+  // Unified Lane-0 external writeback injection (CSR / JAL / Shared FPU -> single result_o FF)
+  input  wire            ext_wb_valid_i,
+  input  wire [4:0]      ext_wb_rd_i,
+  input  wire [XLEN-1:0] ext_wb_data_i,
+
   // Multi-cycle stall request to EX stage / Hazard Unit
   output wire            busy_o,
 
@@ -188,16 +193,22 @@ module sukuna_int_eu #(
   wire [XLEN-1:0] div_src1 = is_word_i ? (is_div_signed ? {{32{src1_i[31]}}, src1_i[31:0]} : {{32{1'b0}}, src1_i[31:0]}) : src1_i;
   wire [XLEN-1:0] div_src2 = is_word_i ? (is_div_signed ? {{32{src2_i[31]}}, src2_i[31:0]} : {{32{1'b0}}, src2_i[31:0]}) : src2_i;
 
+  // 1-cycle input pipeline register before am_div_signed (breaks fwd -> is_ovf -> q_reg/CE @ 400 MHz)
+  reg            div_start_q;
+  reg            div_signed_q;
+  reg [XLEN-1:0] div_a_q;
+  reg [XLEN-1:0] div_b_q;
+
   am_div_signed #(
     .W(XLEN)
   ) u_shared_div (
     .clk        (clk_i),
     .rst_n      (rst_ni),
     .flush      (flush_i),
-    .start      (div_start),
-    .signed_mode(is_div_signed),
-    .a          (div_src1),
-    .b          (div_src2),
+    .start      (div_start_q),
+    .signed_mode(div_signed_q),
+    .a          (div_a_q),
+    .b          (div_b_q),
     .busy       (div_busy),
     .done       (div_done),
     .q          (div_quotient),
@@ -208,12 +219,23 @@ module sukuna_int_eu #(
   always @(posedge clk_i or negedge rst_ni) begin
     if (!rst_ni) begin
       div_busy_q   <= 1'b0;
+      div_start_q  <= 1'b0;
+      div_signed_q <= 1'b0;
+      div_a_q      <= {XLEN{1'b0}};
+      div_b_q      <= {XLEN{1'b0}};
       div_is_rem_q <= 1'b0;
       div_word_q   <= 1'b0;
       div_rd_q     <= 5'd0;
     end else if (flush_i) begin
       div_busy_q   <= 1'b0;
+      div_start_q  <= 1'b0;
     end else begin
+      div_start_q <= div_start;
+      if (div_start) begin
+        div_signed_q <= is_div_signed;
+        div_a_q      <= div_src1;
+        div_b_q      <= div_src2;
+      end
       if (!div_busy_q) begin
         div_is_rem_q <= is_rem_op;
         div_word_q   <= is_word_i;
@@ -271,6 +293,10 @@ module sukuna_int_eu #(
       result_o <= {XLEN{1'b0}};
     end else if (flush_i) begin
       valid_o  <= 1'b0;
+    end else if (ext_wb_valid_i) begin
+      valid_o  <= 1'b1;
+      rd_o     <= ext_wb_rd_i;
+      result_o <= ext_wb_data_i;
     end else if (!stall_i) begin
       if (div_done) begin
         valid_o  <= 1'b1;

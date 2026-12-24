@@ -487,13 +487,13 @@ module sukuna_stage_id #(
       ex_ma_en_l1_o  <= !flush_i && (stall_i ? ex_ma_en_l1_o  : next_ma_en_l1);
 
       if (!stall_i) begin
-        // Lane 0
+        // Lane 0 (pre-mux AUIPC PC and ALU-imm into src1/src2 to eliminate EX post-fwd muxes!)
         ex_l0_pc_o           <= if2_pc0_i;
         ex_l0_rd_o           <= l0_writes_rd ? if2_inst0_i[11:7] : 5'd0;
         ex_l0_rs1_o          <= eff_rs1_0;
         ex_l0_rs2_o          <= eff_rs2_0;
-        ex_l0_src1_o         <= l0_rs1_wb_mux;
-        ex_l0_src2_o         <= l0_rs2_wb_mux;
+        ex_l0_src1_o         <= is_auipc0 ? if2_pc0_i : l0_rs1_wb_mux;
+        ex_l0_src2_o         <= (is_op_imm0 || is_opi32_0 || is_lui0 || is_auipc0) ? imm_l0 : l0_rs2_wb_mux;
         ex_l0_fpr_src1_o     <= l0_fpr_src1_mux;
         ex_l0_fpr_src2_o     <= l0_fpr_src2_mux;
         ex_l0_imm_o          <= imm_l0;

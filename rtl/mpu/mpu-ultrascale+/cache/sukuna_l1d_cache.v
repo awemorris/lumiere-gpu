@@ -207,10 +207,14 @@ module sukuna_l1d_cache #(
   assign l2_wline_data_o   = (!sbuf_empty) ? {{(CACHE_LINE_BITS-72){1'b0}}, sbuf_head[71:0]} : {CACHE_LINE_BITS{1'b0}};
 
   // --------------------------------------------------------------------------
-  // Stage 1 Acceptance & Lookup Address
+  // Stage 1 Acceptance & Lookup Address (MSHR decoupled from mem_req_valid_i!)
   // --------------------------------------------------------------------------
+  wire mshr_snoop_cancel = snoop_valid_q && (snoop_index_q == mshr_line_q[5+INDEX_BITS:6]);
+  wire mshr_ready        = (state_q == S_IDLE) && mshr_valid_q && !store_miss_q && sbuf_empty &&
+                           !wr_pipe_busy_q && !req_valid_q && !mshr_snoop_cancel;
+
   assign mem_req_ready_o = (state_q == S_IDLE) && !req_valid_q && !wr_pipe_busy_q && !sbuf_full &&
-                           (!is_sc_pipe_q || (sbuf_empty && amo_lock_grant_q));
+                           !mshr_ready && (!is_sc_pipe_q || (sbuf_empty && amo_lock_grant_q));
   wire accept_req = mem_req_valid_i && mem_req_ready_o;
 
   wire [INDEX_BITS-1:0] look_idx = req_valid_q ? req_idx_s2 : mem_paddr_w_i[5+INDEX_BITS:6];
@@ -336,10 +340,7 @@ module sukuna_l1d_cache #(
   // --------------------------------------------------------------------------
   // MSHR, 8-Beat Refill, and Atomic State Machine
   // --------------------------------------------------------------------------
-  wire mshr_snoop_cancel = snoop_valid_q && (snoop_index_q == mshr_line_q[5+INDEX_BITS:6]);
-  wire mshr_ready        = (state_q == S_IDLE) && mshr_valid_q && !store_miss_q && sbuf_empty &&
-                           !wr_pipe_busy_q && !req_valid_q && !mem_req_valid_i && !mshr_snoop_cancel;
-  wire demand_miss       = (state_q == S_IDLE) && req_valid_q && !req_write_q && atomic_ready && !any_hit;
+  wire demand_miss = (state_q == S_IDLE) && req_valid_q && !req_write_q && atomic_ready && !any_hit;
 
   wire [WAY_BITS-1:0] victim_ptr_next =
     (victim_ptr_q == MAX_WAY_IDX[WAY_BITS-1:0]) ? {WAY_BITS{1'b0}} : (victim_ptr_q + 1'b1);

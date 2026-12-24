@@ -245,10 +245,15 @@ wire [127:0] tc_value;
 		DT_MIP_WAIT = 5'd12, DT_TEX_CHK2 = 5'd13, DT_MIP_SUM2 = 5'd14, DT_TOTAL_WAIT = 5'd15,
 		DT_YCBCR_REQ = 5'd16, DT_YCBCR_RSP = 5'd17, DT_OP_CHK = 5'd18,
 		DT_MIP_BLK = 5'd19, DT_MIP_BLK2 = 5'd20, DT_MIP_BLK3 = 5'd21,
-		DT_SAMP_CHK = 5'd22;
+		DT_SAMP_CHK = 5'd22, DT_REQ_PREP = 5'd23, DT_YCBCR_CHK = 5'd24;
 
 	reg [63:0] ycbcr_tbl_va;
 	reg [63:0] dt_req_addr_r;
+	reg [1:0]  dt_req_kind_r;
+	reg        dt_req_active_r;
+	reg [7:0]  dt_req_tag_r;
+	reg [3:0]  dt_ycbcr_cfg_tmp;
+	reg        dt_ycbcr_bad_lo_r, dt_ycbcr_bad_hi_r;
 	reg        dt_ycbcr_valid;
 	reg [3:0]  dt_ycbcr_idx;
 	reg [3:0]  dt_ycbcr_cfg;	/* {ycbcr_range[0], ycbcr_model[2:0]} */
@@ -298,16 +303,12 @@ wire dt_samp_null_in = dt_need_samp && (!samp_tbl_vld[dt_samp_in_idx] || (dt_sam
 wire dt_tex_hit_in   = dt_tex_valid && (dt_tex_cs == tx_cs) && (dt_tex_vs == tx_vs) && (dt_tex_idx == tx_slot);
 wire dt_samp_hit_in  = !dt_need_samp || (dt_samp_valid && (dt_samp_cs == tx_cs) && (dt_samp_vs == tx_vs) && (dt_samp_idx == tx_samp_slot));
 
-wire dt_req_active = (dt_st == DT_TEX_REQ) || (dt_st == DT_SAMP_REQ) || (dt_st == DT_YCBCR_REQ);
 wire [63:0] dt_tex_byte_addr, dt_samp_byte_addr, dt_ycbcr_byte_addr;
 wire dt_tba_co_un, dt_sba_co_un, dt_yba_co_un;
 	am_add #(.W(64)) u_dt_tba (.a(dt_tex_cur_ent[79:16]),  .b({46'd0, dt_slot[12:0], 5'd0}), .ci(1'b0), .s(dt_tex_byte_addr),  .co(dt_tba_co_un));
 	am_add #(.W(64)) u_dt_sba (.a(dt_samp_cur_ent[79:16]), .b({47'd0, dt_samp[12:0], 4'd0}), .ci(1'b0), .s(dt_samp_byte_addr), .co(dt_sba_co_un));
 	am_add #(.W(64)) u_dt_yba (.a(ycbcr_tbl_va),           .b({54'd0, dt_samp_raw[127:124], 6'd0}), .ci(1'b0), .s(dt_ycbcr_byte_addr), .co(dt_yba_co_un));
 reg        dt_bad_a_r, dt_bad_b_r, dt_bad_c_r, dt_tex_is_null_r;
-wire [63:0] dt_cur_byte_addr  = (dt_st == DT_YCBCR_REQ || dt_st == DT_YCBCR_RSP) ? dt_ycbcr_byte_addr :
-	(dt_st == DT_TEX_REQ || dt_st == DT_TEX_RSP || dt_st == DT_TEX_CHK || dt_st == DT_TEX_CHK2 ||
-	 dt_st == DT_MIP_SUM || dt_st == DT_MIP_SUM2 || dt_st == DT_MIP_WAIT || dt_st == DT_TOTAL_WAIT) ? dt_tex_byte_addr : dt_samp_byte_addr;
 wire [2:0] dt_wr_cnt_next;
 wire dt_wrc_co_un;
 	am_add #(.W(3)) u_dt_wrc (.a(dt_wr_cnt), .b(3'd1), .ci(1'b0), .s(dt_wr_cnt_next), .co(dt_wrc_co_un));
@@ -319,13 +320,22 @@ wire [LINE_BYTES-1:0] cache_req_be;
 wire [LINE_BYTES*8-1:0] cache_req_wdata;
 wire [7:0] cache_req_tag;
 
-assign req_valid = dt_req_active ? 1'b1 : cache_req_valid;
-assign req_write = dt_req_active ? 1'b0 : cache_req_write;
-assign req_line  = dt_req_active ? dt_cur_byte_addr[ADDR_W-1:LINE_SHIFT] : cache_req_line;
-assign req_be    = dt_req_active ? {LINE_BYTES{1'b0}} : cache_req_be;
-assign req_wdata = dt_req_active ? {(LINE_BYTES*8){1'b0}} : cache_req_wdata;
-	assign req_tag   = dt_req_active ? ((dt_st == DT_TEX_REQ) ? 8'h80 : (dt_st == DT_YCBCR_REQ) ? 8'h82 : 8'h81) : cache_req_tag;
-assign cache_req_ready = req_ready && !dt_req_active;
+/* Read-only TU AMB request output skid slice: isolates TU DT/cache request
+ * and MC-tree arbiter timing across full-chip routing. */
+wire tu_req_valid_i = dt_req_active_r ? 1'b1 : cache_req_valid;
+wire tu_req_ready_i;
+wire [ADDR_W-LINE_SHIFT-1:0] tu_req_line_i = dt_req_active_r ? dt_req_addr_r[ADDR_W-1:LINE_SHIFT] : cache_req_line;
+wire [7:0] tu_req_tag_i = dt_req_active_r ? dt_req_tag_r : cache_req_tag;
+assign cache_req_ready = tu_req_ready_i && !dt_req_active_r;
+
+	am_skid #(.W((ADDR_W - LINE_SHIFT) + 8), .RST_DATA(0)) u_tu_req_skid (
+		.clk(clk), .rst_n(rst_n),
+		.in_valid(tu_req_valid_i), .in_ready(tu_req_ready_i), .in_data({tu_req_line_i, tu_req_tag_i}),
+		.out_valid(req_valid), .out_ready(req_ready), .out_data({req_line, req_tag})
+	);
+assign req_write = 1'b0;
+assign req_be    = {LINE_BYTES{1'b0}};
+assign req_wdata = {(LINE_BYTES*8){1'b0}};
 
 	wire [127:0] dt_rsp_samp128 = rsp_rdata[{dt_req_addr_r[LINE_SHIFT-1:4], 7'd0} +: 128];
 reg        dt_st_we;
@@ -590,6 +600,12 @@ wire order_out_valid, order_out_ready;
 			samp_tbl_vld    <= 16'd0;
 			ycbcr_tbl_va    <= 64'd0;
 			dt_req_addr_r   <= 64'd0;
+			dt_req_kind_r   <= 2'd0;
+			dt_req_active_r <= 1'b0;
+			dt_req_tag_r    <= 8'h80;
+			dt_ycbcr_cfg_tmp <= 4'd0;
+			dt_ycbcr_bad_lo_r <= 1'b0;
+			dt_ycbcr_bad_hi_r <= 1'b0;
 			dt_ycbcr_valid  <= 1'b0;
 			dt_ycbcr_idx    <= 4'd0;
 			dt_ycbcr_cfg    <= 4'd0;
@@ -673,17 +689,18 @@ wire order_out_valid, order_out_ready;
 			if (st_we && (st_idx == {1'b0, S_YCBCR_TBL_HI}))
 				ycbcr_tbl_va[63:32] <= st_wdata;
 			/* Drain in-flight DT AMB responses without issuing new requests */
+			dt_req_active_r <= 1'b0;
 			if ((dt_st == DT_TEX_RSP) && !(rsp_valid && rsp_tag == 8'h80))
 				dt_st <= DT_TEX_RSP;
 			else if ((dt_st == DT_SAMP_RSP) && !(rsp_valid && rsp_tag == 8'h81))
 				dt_st <= DT_SAMP_RSP;
-			else if ((dt_st == DT_YCBCR_RSP) && !(rsp_valid && rsp_tag == 8'h82))
+			else if ((ENABLE_SAMPLER_YCBCR != 0) && (dt_st == DT_YCBCR_RSP) && !(rsp_valid && rsp_tag == 8'h82))
 				dt_st <= DT_YCBCR_RSP;
-			else if ((dt_st == DT_TEX_REQ) && req_ready)
+			else if ((dt_st == DT_TEX_REQ) && tu_req_ready_i)
 				dt_st <= DT_TEX_RSP;
-			else if ((dt_st == DT_SAMP_REQ) && req_ready)
+			else if ((dt_st == DT_SAMP_REQ) && tu_req_ready_i)
 				dt_st <= DT_SAMP_RSP;
-			else if ((dt_st == DT_YCBCR_REQ) && req_ready)
+			else if ((ENABLE_SAMPLER_YCBCR != 0) && (dt_st == DT_YCBCR_REQ) && tu_req_ready_i)
 				dt_st <= DT_YCBCR_RSP;
 			else
 				dt_st <= DT_IDLE;
@@ -750,19 +767,32 @@ wire order_out_valid, order_out_ready;
 				else if (dt_samp_null_in)
 					dt_st <= DT_NULL;
 				else if (!dt_tex_hit_in) begin
-					dt_st <= DT_TEX_REQ;
+					dt_req_kind_r <= 2'd0;
+					dt_st <= DT_REQ_PREP;
 				end else if (!dt_samp_hit_in) begin
-					dt_st <= DT_SAMP_REQ;
+					dt_req_kind_r <= 2'd1;
+					dt_st <= DT_REQ_PREP;
 				end else
 					dt_st <= DT_OP_CHK;
 				end
 			end
+			DT_REQ_PREP: begin
+				dt_req_addr_r   <= (dt_req_kind_r == 2'd0) ? dt_tex_byte_addr :
+				                   (dt_req_kind_r == 2'd1) ? dt_samp_byte_addr : dt_ycbcr_byte_addr;
+				dt_req_tag_r    <= (dt_req_kind_r == 2'd0) ? 8'h80 :
+				                   (dt_req_kind_r == 2'd1) ? 8'h81 : 8'h82;
+				dt_req_active_r <= 1'b1;
+				dt_st           <= (dt_req_kind_r == 2'd0) ? DT_TEX_REQ :
+				                   (dt_req_kind_r == 2'd1) ? DT_SAMP_REQ :
+				                   ((ENABLE_SAMPLER_YCBCR != 0) ? DT_YCBCR_REQ : DT_NULL);
+			end
 			DT_NULL: if (!order_out_valid && !ta_valid && !tc_valid && u_idle && f_idle && tr_ready)
 				dt_st <= DT_IDLE;
 			DT_TEX_REQ: begin
-				dt_req_addr_r <= dt_tex_byte_addr;
-				if (req_ready)
+				if (tu_req_ready_i) begin
+					dt_req_active_r <= 1'b0;
 					dt_st <= DT_TEX_RSP;
+				end
 			end
 			DT_TEX_RSP: if (rsp_valid && rsp_tag == 8'h80) begin
 				dt_tex_valid <= 1'b0;
@@ -1019,7 +1049,8 @@ wire order_out_valid, order_out_ready;
 				if (dt_wr_cnt == 3'd6) begin
 					dt_wr_cnt <= 3'd0;
 					if ((dt_op[1:0] != 2'd2) && (dt_op[1:0] != 2'd3) && !(dt_samp_valid && (dt_samp_cs == dt_cs) && (dt_samp_vs == dt_vs) && (dt_samp_idx == dt_samp))) begin
-						dt_st <= DT_SAMP_REQ;
+						dt_req_kind_r <= 2'd1;
+						dt_st <= DT_REQ_PREP;
 					end else
 						dt_st <= DT_WAIT_DESC;
 				end else begin
@@ -1027,9 +1058,10 @@ wire order_out_valid, order_out_ready;
 				end
 			end
 			DT_SAMP_REQ: begin
-				dt_req_addr_r <= dt_samp_byte_addr;
-				if (req_ready)
+				if (tu_req_ready_i) begin
+					dt_req_active_r <= 1'b0;
 					dt_st <= DT_SAMP_RSP;
+				end
 			end
 			DT_SAMP_RSP: if (rsp_valid && rsp_tag == 8'h81) begin
 				dt_samp_valid <= 1'b0;
@@ -1057,10 +1089,11 @@ wire order_out_valid, order_out_ready;
 					dt_st         <= DT_NULL;
 				end else if ((ENABLE_SAMPLER_YCBCR != 0) && dt_samp_raw[123] &&
 				             !(dt_ycbcr_valid && (dt_ycbcr_idx == dt_samp_raw[127:124]))) begin
-					dt_samp_vs  <= dt_vs;
-					dt_samp_cs  <= dt_cs;
-					dt_samp_idx <= dt_samp;
-					dt_st       <= DT_YCBCR_REQ;
+					dt_samp_vs    <= dt_vs;
+					dt_samp_cs    <= dt_cs;
+					dt_samp_idx   <= dt_samp;
+					dt_req_kind_r <= 2'd2;
+					dt_st         <= DT_REQ_PREP;
 				end else begin
 					dt_samp_valid <= 1'b1;
 					dt_samp_vs    <= dt_vs;
@@ -1071,35 +1104,52 @@ wire order_out_valid, order_out_ready;
 				end
 			end
 			DT_YCBCR_REQ: begin
-				dt_req_addr_r <= dt_ycbcr_byte_addr;
-				if (req_ready)
-					dt_st <= DT_YCBCR_RSP;
-			end
-			DT_YCBCR_RSP: if (rsp_valid && rsp_tag == 8'h82) begin : g_dt_ycbcr_rsp
-				reg [255:0] y_raw;
-				reg bad_ydesc;
-				y_raw = rsp_rdata[255:0];
-				if (rsp_error) begin
-					dt_st <= DT_NULL;
+				if (ENABLE_SAMPLER_YCBCR != 0) begin
+					if (tu_req_ready_i) begin
+						dt_req_active_r <= 1'b0;
+						dt_st <= DT_YCBCR_RSP;
+					end
 				end else begin
-					bad_ydesc = (y_raw[7:0] > 8'd4) || (y_raw[15:8] > 8'd1) ||
-					            (y_raw[23:16] > 8'd1) || (y_raw[31:24] > 8'd1) ||
-					            (y_raw[39:32] > 8'd1) || (y_raw[47:40] > 8'd1) ||
-					            (y_raw[63:48] != 16'd0) ||
-					            (y_raw[69:64] != 6'd0) || (y_raw[101:96] != 6'd0) ||
-					            (y_raw[133:128] != 6'd0) || (y_raw[197:192] != 6'd0);
-					if (bad_ydesc) begin
-						dt_fault <= 1'b1;
+					dt_req_active_r <= 1'b0;
+					dt_st <= DT_IDLE;
+				end
+			end
+			DT_YCBCR_RSP: begin
+				if (ENABLE_SAMPLER_YCBCR != 0) begin
+					if (rsp_valid && rsp_tag == 8'h82) begin
+						if (rsp_error) begin
+							dt_st <= DT_NULL;
+						end else begin
+							dt_ycbcr_cfg_tmp  <= {rsp_rdata[8], rsp_rdata[2:0]};
+							dt_ycbcr_bad_lo_r <= (rsp_rdata[7:0] > 8'd4) || (rsp_rdata[15:8] > 8'd1) ||
+							                     (rsp_rdata[23:16] > 8'd1) || (rsp_rdata[31:24] > 8'd1) ||
+							                     (rsp_rdata[39:32] > 8'd1) || (rsp_rdata[47:40] > 8'd1);
+							dt_ycbcr_bad_hi_r <= (rsp_rdata[63:48] != 16'd0) ||
+							                     (rsp_rdata[69:64] != 6'd0) || (rsp_rdata[101:96] != 6'd0) ||
+							                     (rsp_rdata[133:128] != 6'd0) || (rsp_rdata[197:192] != 6'd0);
+							dt_st             <= DT_YCBCR_CHK;
+						end
+					end
+				end else begin
+					dt_st <= DT_IDLE;
+				end
+			end
+			DT_YCBCR_CHK: begin
+				if (ENABLE_SAMPLER_YCBCR != 0) begin
+					if (dt_ycbcr_bad_lo_r || dt_ycbcr_bad_hi_r) begin
+						dt_fault      <= 1'b1;
 						dt_fault_addr <= dt_req_addr_r;
-						dt_st <= DT_NULL;
+						dt_st         <= DT_NULL;
 					end else begin
-						dt_ycbcr_cfg   <= {y_raw[8], y_raw[2:0]};
+						dt_ycbcr_cfg   <= dt_ycbcr_cfg_tmp;
 						dt_ycbcr_idx   <= dt_samp_raw[127:124];
 						dt_ycbcr_valid <= 1'b1;
 						dt_samp_valid  <= 1'b1;
 						dt_wr_cnt      <= 3'd0;
 						dt_st          <= DT_SAMP_WR;
 					end
+				end else begin
+					dt_st <= DT_IDLE;
 				end
 			end
 			DT_SAMP_WR: begin
@@ -1115,7 +1165,7 @@ wire order_out_valid, order_out_ready;
 			DT_OP_CHK: begin
 				if (dt_op_bad_tbuf || dt_op_bad_ycc || dt_op_bad_mm) begin
 					dt_fault <= 1'b1;
-					dt_fault_addr <= dt_cur_byte_addr;
+					dt_fault_addr <= dt_samp_byte_addr;
 					dt_st <= DT_NULL;
 				end else begin
 					dt_st <= DT_ISSUE;
@@ -1398,7 +1448,7 @@ assign f_tr_ready = !dt_null_active && order_out_valid &&  cur_is_f32 && tr_read
 assign order_out_ready = !dt_null_active && tr_fire;
 
 	assign busy = ta_valid || tc_valid || tr_valid || desc_busy || cache_busy || (dt_st != DT_IDLE) ||
-		!u_idle || !f_idle || order_out_valid || f_tr_valid;
+		!u_idle || !f_idle || order_out_valid || f_tr_valid || req_valid;
 
 	/* Anisotropic filtering engine (Phase 004 / ws002-p004) */
 wire aniso_req_ready;
@@ -1442,6 +1492,7 @@ wire [31:0] aniso_res_texel;
 	endgenerate
 
 wire unused_tu_ok = &{1'b0, f_fifo_count, order_count,
+		cache_req_write, cache_req_be, cache_req_wdata,
 		aniso_req_ready, aniso_samp_valid,
 		aniso_samp_u, aniso_samp_v, aniso_samp_weight, aniso_res_valid, aniso_res_texel,
 		tc_bord, tc_lo, f_tr_ready_raw, dt_tsz_co_un, dt_ssz_co_un, dt_tba_co_un, dt_sba_co_un, dt_yba_co_un, dt_wrc_co_un};
