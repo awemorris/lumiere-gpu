@@ -41,6 +41,7 @@
 #include <string.h>
 
 #include "ghci/gsi1_isa.h"
+#include "ghci_v11.h"
 #include "compiler/nir/nir.h"
 #include "util/u_math.h"
 
@@ -151,13 +152,20 @@ emit_r(struct ctx *c, unsigned opcode, unsigned f3, unsigned f7, uint32_t d,
 }
 
 static void
+emit_r4_fmt(struct ctx *c, unsigned opcode, unsigned f3, unsigned fmt,
+            uint32_t d, uint32_t a, uint32_t b, uint32_t s3, uint32_t w1)
+{
+   emit(c, (struct gsi1_instr) {
+      .form = GSI1_FORM_R4, .opcode = opcode, .funct3 = f3, .funct7 = fmt,
+      .dst = d, .srcs = { a, b, s3 }, .w1 = w1,
+   });
+}
+
+static void
 emit_r4(struct ctx *c, unsigned opcode, unsigned f3, uint32_t d, uint32_t a,
         uint32_t b, uint32_t s3, uint32_t w1)
 {
-   emit(c, (struct gsi1_instr) {
-      .form = GSI1_FORM_R4, .opcode = opcode, .funct3 = f3,
-      .dst = d, .srcs = { a, b, s3 }, .w1 = w1,
-   });
+   emit_r4_fmt(c, opcode, f3, 0, d, a, b, s3, w1);
 }
 
 static void
@@ -590,13 +598,13 @@ emit_alu(struct ctx *c, nir_alu_instr *alu)
       fail(c, "gsi1: vector %s", nir_op_infos[alu->op].name);
       return;
    }
-   if (bits != 32 && bits != 1) {
+   if (bits != 32 && bits != 16 && bits != 8 && bits != 1) {
       fail(c, "gsi1: %u-bit %s", bits, nir_op_infos[alu->op].name);
       return;
    }
    for (unsigned i = 0; i < nir_op_infos[alu->op].num_inputs; i++) {
       unsigned sb = alu->src[i].src.ssa->bit_size;
-      if (sb != 32 && sb != 1) {
+      if (sb != 32 && sb != 16 && sb != 8 && sb != 1) {
          fail(c, "gsi1: %s with a %u-bit source", nir_op_infos[alu->op].name,
               sb);
          return;
@@ -609,23 +617,74 @@ emit_alu(struct ctx *c, nir_alu_instr *alu)
                                                       : GSI1_NONE;
    uint32_t s3 = nir_op_infos[alu->op].num_inputs > 2 ? alu_src(c, alu, 2)
                                                        : GSI1_NONE;
+   unsigned sb0 = nir_op_infos[alu->op].num_inputs > 0
+                     ? alu->src[0].src.ssa->bit_size
+                     : 32u;
 
-   /* Copies of a reference need no instruction. */
+   /* Copies of a reference need no instruction when bit width matches. */
    switch (alu->op) {
    case nir_op_mov:
-   case nir_op_i2i32:
-   case nir_op_u2u32:
-   case nir_op_f2f32:
    case nir_op_b2b1:
    case nir_op_b2b32:
       def_refs(c, def)[0] = a;
       return;
+   case nir_op_i2i32:
+      if (sb0 == 32) {
+         def_refs(c, def)[0] = a;
+         return;
+      }
+      break;
+   case nir_op_u2u32:
+      if (sb0 == 32) {
+         def_refs(c, def)[0] = a;
+         return;
+      }
+      break;
+   case nir_op_f2f32:
+      if (sb0 == 32) {
+         def_refs(c, def)[0] = a;
+         return;
+      }
+      break;
    default:
       break;
    }
 
    uint32_t d = def_value(c, def, 0);
    uint32_t t;
+
+   /* 8/16-bit <-> 32-bit integer and fp16 <-> fp32 conversions. */
+   switch (alu->op) {
+   case nir_op_i2i32:
+      t = new_value(c);
+      emit_shift_imm(c, GSI1_F3_SLL, 0, t, a, 32u - sb0);
+      emit_shift_imm(c, GSI1_F3_SRL, GSI1_F7_ALT, d, t, 32u - sb0);
+      return;
+   case nir_op_u2u32:
+      emit_i(c, GSI1_OP_OPIMM, GSI1_F3_AND, d, a,
+             sb0 == 8 ? 0xff : 0xffff, 0);
+      return;
+   case nir_op_i2i8:
+   case nir_op_u2u8:
+      emit_i(c, GSI1_OP_OPIMM, GSI1_F3_AND, d, a, 0xff, 0);
+      return;
+   case nir_op_i2i16:
+   case nir_op_u2u16:
+      emit_i(c, GSI1_OP_OPIMM, GSI1_F3_AND, d, a, 0xffff, 0);
+      return;
+   case nir_op_f2f16:
+   case nir_op_f2f16_rtne:
+   case nir_op_f2f16_rtz:
+      emit_r(c, GSI1_OP_CUSTOM2, GSI1_F3_PACK, GSI1_F7_PACKH, d, a, GSI1_ZERO,
+             0);
+      return;
+   case nir_op_f2f32:
+      emit_r(c, GSI1_OP_CUSTOM2, GSI1_F3_PACK, GSI1_F7_UNPACKH, d, a, GSI1_NONE,
+             SUB(0));
+      return;
+   default:
+      break;
+   }
 
    if (try_emit_alu_imm(c, alu, d))
       return;
@@ -767,6 +826,48 @@ emit_alu(struct ctx *c, nir_alu_instr *alu)
       break;
    case nir_op_b2f32: emit_op(c, GSI1_F3_AND, 0, d, a, GSI1_ONE); break;
    case nir_op_b2i32: emit_op(c, GSI1_F3_AND, 0, d, a, GSI1_ONEI); break;
+
+   /* GHCI 1.1 native integer dot product (CAP_SHADER_INT_DOT_PRODUCT). */
+   case nir_op_sdot_4x8_iadd:
+      emit_r4_fmt(c, GSI1_OP_CUSTOM2, GSI1_F3_DOT, 1, d, a, b, s3,
+                  SUB(GSI1_DOT_SDOT4));
+      break;
+   case nir_op_udot_4x8_uadd:
+      emit_r4_fmt(c, GSI1_OP_CUSTOM2, GSI1_F3_DOT, 1, d, a, b, s3,
+                  SUB(GSI1_DOT_UDOT4));
+      break;
+   case nir_op_sudot_4x8_iadd:
+      emit_r4_fmt(c, GSI1_OP_CUSTOM2, GSI1_F3_DOT, 1, d, a, b, s3,
+                  SUB(GSI1_DOT_SUDOT4));
+      break;
+   case nir_op_sdot_4x8_iadd_sat:
+      emit_r4_fmt(c, GSI1_OP_CUSTOM2, GSI1_F3_DOT, 1, d, a, b, s3,
+                  SUB(GSI1_DOT_SDOT4) | GSI1_W1_SAT);
+      break;
+   case nir_op_udot_4x8_uadd_sat:
+      emit_r4_fmt(c, GSI1_OP_CUSTOM2, GSI1_F3_DOT, 1, d, a, b, s3,
+                  SUB(GSI1_DOT_UDOT4) | GSI1_W1_SAT);
+      break;
+   case nir_op_sudot_4x8_iadd_sat:
+      emit_r4_fmt(c, GSI1_OP_CUSTOM2, GSI1_F3_DOT, 1, d, a, b, s3,
+                  SUB(GSI1_DOT_SUDOT4) | GSI1_W1_SAT);
+      break;
+   case nir_op_sdot_2x16_iadd:
+      emit_r4_fmt(c, GSI1_OP_CUSTOM2, GSI1_F3_DOT, 1, d, a, b, s3,
+                  SUB(GSI1_DOT_SDOT2));
+      break;
+   case nir_op_udot_2x16_uadd:
+      emit_r4_fmt(c, GSI1_OP_CUSTOM2, GSI1_F3_DOT, 1, d, a, b, s3,
+                  SUB(GSI1_DOT_UDOT2));
+      break;
+   case nir_op_sdot_2x16_iadd_sat:
+      emit_r4_fmt(c, GSI1_OP_CUSTOM2, GSI1_F3_DOT, 1, d, a, b, s3,
+                  SUB(GSI1_DOT_SDOT2) | GSI1_W1_SAT);
+      break;
+   case nir_op_udot_2x16_uadd_sat:
+      emit_r4_fmt(c, GSI1_OP_CUSTOM2, GSI1_F3_DOT, 1, d, a, b, s3,
+                  SUB(GSI1_DOT_UDOT2) | GSI1_W1_SAT);
+      break;
    default:
       fail(c, "gsi1: ALU op %s", nir_op_infos[alu->op].name);
       break;
@@ -780,6 +881,8 @@ emit_load_const(struct ctx *c, nir_load_const_instr *lc)
       uint32_t bits;
       switch (lc->def.bit_size) {
       case 1: bits = lc->value[i].b ? ~0u : 0; break;
+      case 8: bits = lc->value[i].u8; break;
+      case 16: bits = lc->value[i].u16; break;
       case 32: bits = lc->value[i].u32; break;
       default:
          fail(c, "gsi1: %u-bit constant", lc->def.bit_size);
@@ -859,6 +962,20 @@ emit_fs_input(struct ctx *c, nir_intrinsic_instr *intr, bool interpolated)
    nir_io_semantics sem = nir_intrinsic_io_semantics(intr);
    unsigned first_reg = 0;
 
+   /* GHCI 1.1: fragment-shader lda of PT words 68 (LAYER) and 69 (VIEWPORT). */
+   if (c->o->is_v11 &&
+       (sem.location == VARYING_SLOT_LAYER ||
+        sem.location == VARYING_SLOT_VIEWPORT)) {
+      unsigned pt_word = (sem.location == VARYING_SLOT_LAYER)
+                            ? GSI1_PT_LAYER
+                            : GSI1_PT_VIEWPORT_INDEX;
+      uint32_t v = new_value(c);
+      emit_i(c, GSI1_OP_CUSTOM1, GSI1_F3_LDA, v, GSI1_NONE,
+             GSI1_LDA(pt_word, 0u), 0);
+      def_refs(c, &intr->def)[0] = v;
+      return;
+   }
+
    if (sem.location < VARYING_SLOT_VAR0 ||
        sem.location >= VARYING_SLOT_VAR0 + 16) {
       fail(c, "gsi1: fragment input %s",
@@ -922,6 +1039,10 @@ emit_store_output(struct ctx *c, nir_intrinsic_instr *intr)
          } else if (sem.location == VARYING_SLOT_PSIZ) {
             /* The point size is fixed at 1.0 (ghci.md 12.10.3). */
             continue;
+         } else if (sem.location == VARYING_SLOT_LAYER) {
+            target = GSI1_EXP_LAYER;
+         } else if (sem.location == VARYING_SLOT_VIEWPORT) {
+            target = GSI1_EXP_VIEWPORT_INDEX;
          } else if (sem.location >= VARYING_SLOT_VAR0 &&
                     sem.location < VARYING_SLOT_VAR0 + 16) {
             unsigned loc = sem.location - VARYING_SLOT_VAR0;
@@ -961,15 +1082,47 @@ emit_store_output(struct ctx *c, nir_intrinsic_instr *intr)
 static void
 emit_load_global(struct ctx *c, nir_intrinsic_instr *intr)
 {
+   unsigned bits = intr->def.bit_size;
+   unsigned f3 = GSI1_F3_LW;
+   if (bits == 8) {
+      if (!c->o->has_storage_8bit) {
+         fail(c, "gsi1: 8-bit global load without CAP_STORAGE_8BIT");
+         return;
+      }
+      f3 = GSI1_F3_LBU;
+   } else if (bits == 16) {
+      if (!c->o->has_storage_16bit) {
+         fail(c, "gsi1: 16-bit global load without CAP_STORAGE_16BIT");
+         return;
+      }
+      f3 = GSI1_F3_LHU;
+   }
    uint32_t d = def_value(c, &intr->def, 0);
-   emit_i(c, GSI1_OP_LOAD, GSI1_F3_LW, d, src_ref(c, intr->src[0], 0), 0, 0);
+   emit_i(c, GSI1_OP_LOAD, f3, d, src_ref(c, intr->src[0], 0), 0, 0);
 }
 
 static void
 emit_store_global(struct ctx *c, nir_intrinsic_instr *intr)
 {
+   unsigned bits = intr->src[0].ssa->bit_size;
+   unsigned f3 = GSI1_F3_SW;
+   if (bits == 8) {
+      if (!c->o->has_storage_8bit) {
+         fail(c, "gsi1: 8-bit global store without CAP_STORAGE_8BIT");
+         return;
+      }
+      f3 = GSI1_F3_SB;
+   } else if (bits == 16) {
+      if (!c->o->has_storage_16bit) {
+         fail(c, "gsi1: 16-bit global store without CAP_STORAGE_16BIT");
+         return;
+      }
+      f3 = GSI1_F3_SH;
+   }
+   if (c->nir->info.stage == MESA_SHADER_FRAGMENT)
+      c->info->fs_side_effects = true;
    uint32_t saved = padded_guard_begin(c);
-   emit_s(c, GSI1_OP_STORE, GSI1_F3_SW, src_ref(c, intr->src[1], 0),
+   emit_s(c, GSI1_OP_STORE, f3, src_ref(c, intr->src[1], 0),
           src_ref(c, intr->src[0], 0), 0, SUB(GSI1_SW_PLAIN));
    padded_guard_end(c, saved);
 }
@@ -1004,17 +1157,47 @@ emit_load_push_constant(struct ctx *c, nir_intrinsic_instr *intr)
 static void
 emit_load_shared(struct ctx *c, nir_intrinsic_instr *intr)
 {
+   unsigned bits = intr->def.bit_size;
+   unsigned sub = 0;
+   if (bits == 8) {
+      if (!c->o->has_storage_8bit) {
+         fail(c, "gsi1: 8-bit shared load without CAP_STORAGE_8BIT");
+         return;
+      }
+      sub = 2u; /* ldsbu */
+   } else if (bits == 16) {
+      if (!c->o->has_storage_16bit) {
+         fail(c, "gsi1: 16-bit shared load without CAP_STORAGE_16BIT");
+         return;
+      }
+      sub = 4u; /* ldshu */
+   }
    uint32_t d = def_value(c, &intr->def, 0);
    emit_i(c, GSI1_OP_CUSTOM0, 0, d, src_ref(c, intr->src[0], 0),
-          nir_intrinsic_base(intr), 0);
+          nir_intrinsic_base(intr), SUB(sub));
 }
 
 static void
 emit_store_shared(struct ctx *c, nir_intrinsic_instr *intr)
 {
+   unsigned bits = intr->src[0].ssa->bit_size;
+   unsigned sub = 0;
+   if (bits == 8) {
+      if (!c->o->has_storage_8bit) {
+         fail(c, "gsi1: 8-bit shared store without CAP_STORAGE_8BIT");
+         return;
+      }
+      sub = 1u; /* stsb */
+   } else if (bits == 16) {
+      if (!c->o->has_storage_16bit) {
+         fail(c, "gsi1: 16-bit shared store without CAP_STORAGE_16BIT");
+         return;
+      }
+      sub = 2u; /* stsh */
+   }
    uint32_t saved = padded_guard_begin(c);
    emit_s(c, GSI1_OP_CUSTOM0, 1, src_ref(c, intr->src[1], 0),
-          src_ref(c, intr->src[0], 0), nir_intrinsic_base(intr), 0);
+          src_ref(c, intr->src[0], 0), nir_intrinsic_base(intr), SUB(sub));
    padded_guard_end(c, saved);
 }
 
@@ -1050,6 +1233,8 @@ emit_atomic(struct ctx *c, nir_intrinsic_instr *intr, bool shared, bool swap)
       fail(c, "gsi1: a shared atomic with a base");
       return;
    }
+   if (!shared && c->nir->info.stage == MESA_SHADER_FRAGMENT)
+      c->info->fs_side_effects = true;
    uint32_t d = def_value(c, &intr->def, 0);
    uint32_t addr = src_ref(c, intr->src[0], 0);
    /* cmpxchg: the new value in rs2, the compare value in rs3. */
@@ -1079,9 +1264,9 @@ emit_intrinsic(struct ctx *c, nir_intrinsic_instr *intr)
 
    switch (intr->intrinsic) {
    case nir_intrinsic_decl_reg: {
-      if (nir_intrinsic_bit_size(intr) != 32 &&
-          nir_intrinsic_bit_size(intr) != 1) {
-         fail(c, "gsi1: a %u-bit register", nir_intrinsic_bit_size(intr));
+      unsigned rbits = nir_intrinsic_bit_size(intr);
+      if (rbits != 32 && rbits != 16 && rbits != 8 && rbits != 1) {
+         fail(c, "gsi1: a %u-bit register", rbits);
          return;
       }
       for (unsigned i = 0; i < nir_intrinsic_num_components(intr); i++)
@@ -1211,6 +1396,82 @@ emit_intrinsic(struct ctx *c, nir_intrinsic_instr *intr)
    case nir_intrinsic_load_instance_id: {
       uint32_t ops[1] = { GSI1_INST_INDEX };
       set_operand(c, intr, ops);
+      return;
+   }
+   case nir_intrinsic_load_view_index: {
+      uint32_t ops[1] = { c->o->has_multiview ? GSI1_VIEW_IDX : GSI1_ZERO };
+      set_operand(c, intr, ops);
+      return;
+   }
+   case nir_intrinsic_load_subgroup_size: {
+      uint32_t ops[1] = { imm32(c, 32u) };
+      set_operand(c, intr, ops);
+      return;
+   }
+   case nir_intrinsic_is_helper_invocation: {
+      if (stage != MESA_SHADER_FRAGMENT) {
+         uint32_t ops[1] = { GSI1_ZERO };
+         set_operand(c, intr, ops);
+         return;
+      }
+      uint32_t cov0 = new_value(c);
+      uint32_t d = def_value(c, &intr->def, 0);
+      emit_i(c, GSI1_OP_OPIMM, GSI1_F3_SLTU, cov0,
+             fixed_value(c, GSI1_IN_SAMPLE_MASK), 1, 0);
+      emit_op(c, GSI1_F3_OR, 0, d, cov0, GSI1_KILLED);
+      return;
+   }
+   case nir_intrinsic_elect: {
+      /* lowest active lane: ((EXEC & -EXEC) & (1 << LANE)) != 0 */
+      uint32_t neg_ex = new_value(c);
+      uint32_t lsb = new_value(c);
+      uint32_t bit = new_value(c);
+      uint32_t hit = new_value(c);
+      uint32_t d = def_value(c, &intr->def, 0);
+      emit_op(c, GSI1_F3_ADD, GSI1_F7_ALT, neg_ex, GSI1_ZERO, GSI1_EXEC);
+      emit_op(c, GSI1_F3_AND, 0, lsb, GSI1_EXEC, neg_ex);
+      emit_op(c, GSI1_F3_SLL, 0, bit, GSI1_ONEI, GSI1_LANE);
+      emit_op(c, GSI1_F3_AND, 0, hit, lsb, bit);
+      emit_op(c, GSI1_F3_SLTU, 0, d, GSI1_ZERO, hit);
+      return;
+   }
+   case nir_intrinsic_quad_swap_horizontal:
+   case nir_intrinsic_quad_swap_vertical:
+   case nir_intrinsic_quad_swap_diagonal: {
+      unsigned qsub =
+         (intr->intrinsic == nir_intrinsic_quad_swap_horizontal)
+            ? GSI1_QD_SWAP1
+            : ((intr->intrinsic == nir_intrinsic_quad_swap_vertical)
+                  ? GSI1_QD_SWAP2
+                  : GSI1_QD_SWAP3);
+      for (unsigned i = 0; i < intr->def.num_components; i++) {
+         uint32_t d = def_value(c, &intr->def, i);
+         emit_r(c, GSI1_OP_CUSTOM1, GSI1_F3_QD, 0, d,
+                src_ref(c, intr->src[0], i), GSI1_NONE, SUB(qsub));
+      }
+      return;
+   }
+   case nir_intrinsic_quad_broadcast: {
+      if (!nir_src_is_const(intr->src[1])) {
+         fail(c, "gsi1: non-constant quad_broadcast index");
+         return;
+      }
+      uint32_t qidx = nir_src_as_uint(intr->src[1]) & 3u;
+      for (unsigned i = 0; i < intr->def.num_components; i++) {
+         uint32_t s = src_ref(c, intr->src[0], i);
+         if (qidx != 0u) {
+            uint32_t swapped = new_value(c);
+            unsigned qsub = (qidx == 1u) ? GSI1_QD_SWAP1
+                                         : (qidx == 2u ? GSI1_QD_SWAP2
+                                                       : GSI1_QD_SWAP3);
+            emit_r(c, GSI1_OP_CUSTOM1, GSI1_F3_QD, 0, swapped, s, GSI1_NONE,
+                   SUB(qsub));
+            s = swapped;
+         }
+         uint32_t d = def_value(c, &intr->def, i);
+         emit_r(c, GSI1_OP_CUSTOM1, GSI1_F3_QD, 0, d, s, GSI1_NONE,
+                SUB(GSI1_QD_BCAST));
+      }
       return;
    }
    case nir_intrinsic_load_workgroup_id: {
@@ -1427,26 +1688,44 @@ emit_intrinsic(struct ctx *c, nir_intrinsic_instr *intr)
 
    case nir_intrinsic_barrier: {
       unsigned modes = nir_intrinsic_memory_modes(intr);
+      unsigned sem = nir_intrinsic_memory_semantics(intr);
+      mesa_scope mscope = nir_intrinsic_memory_scope(intr);
       bool has_global =
          (modes & (nir_var_mem_ssbo | nir_var_mem_global | nir_var_image)) != 0;
       bool has_shared = (modes & nir_var_mem_shared) != 0;
-      bool has_acq =
-         (nir_intrinsic_memory_semantics(intr) & NIR_MEMORY_ACQUIRE) != 0;
+      bool has_acq = (sem & NIR_MEMORY_ACQUIRE) != 0;
+      bool has_rel = (sem & NIR_MEMORY_RELEASE) != 0;
       bool has_bar = nir_intrinsic_execution_scope(intr) >= SCOPE_WORKGROUP &&
                      stage == MESA_SHADER_COMPUTE;
       unsigned fence = (has_global ? GSI1_FENCE_GLOBAL : 0u) |
                        (has_shared ? GSI1_FENCE_SHARED : 0u);
+      unsigned vmm_bits = 0u;
+      if (c->o->has_vmm && fence) {
+         unsigned sc = 1u; /* workgroup */
+         if (mscope <= SCOPE_SUBGROUP)
+            sc = 0u;
+         else if (mscope >= SCOPE_QUEUE_FAMILY)
+            sc = 3u;
+         else if (mscope >= SCOPE_DEVICE)
+            sc = 2u;
+         vmm_bits = (sc << 3) |
+                    (has_rel ? (1u << 5) : 0u) |
+                    (has_acq ? (1u << 6) : 0u) |
+                    (has_global ? (1u << 7) : 0u);
+      }
       if (has_bar) {
          if (fence)
-            emit_i(c, GSI1_OP_CUSTOM0, 4, GSI1_NONE, GSI1_NONE, fence, 0);
+            emit_i(c, GSI1_OP_CUSTOM0, 4, GSI1_NONE, GSI1_NONE,
+                   fence | vmm_bits, 0);
          emit_r(c, GSI1_OP_CUSTOM0, 5, 0, GSI1_NONE, GSI1_NONE, GSI1_NONE, 0);
          if (has_global && has_acq)
             emit_i(c, GSI1_OP_CUSTOM0, 4, GSI1_NONE, GSI1_NONE,
-                   GSI1_FENCE_ACQUIRE, 0);
+                   GSI1_FENCE_ACQUIRE | (c->o->has_vmm ? vmm_bits : 0u), 0);
       } else if (fence) {
          if (has_acq)
             fence |= GSI1_FENCE_ACQUIRE;
-         emit_i(c, GSI1_OP_CUSTOM0, 4, GSI1_NONE, GSI1_NONE, fence, 0);
+         emit_i(c, GSI1_OP_CUSTOM0, 4, GSI1_NONE, GSI1_NONE,
+                fence | vmm_bits, 0);
       }
       return;
    }
@@ -1536,13 +1815,21 @@ emit_tex(struct ctx *c, nir_tex_instr *tex)
       }
    }
 
-   if (tex->sampler_dim == GLSL_SAMPLER_DIM_BUF) {
-      fail(c, "gsi1: texel buffers not supported");
+   if (tex->sampler_dim == GLSL_SAMPLER_DIM_BUF && !c->o->is_v11) {
+      fail(c, "gsi1: texel buffers require GHCI 1.1");
       return;
    }
 
    switch (tex->op) {
    case nir_texop_txs: {
+      if (tex->sampler_dim == GLSL_SAMPLER_DIM_BUF) {
+         /* GHCI 1.1 TEXEL_BUFFER: texsz returns 32-bit element count directly. */
+         uint32_t d = def_value(c, &tex->def, 0);
+         emit_i(c, GSI1_OP_CUSTOM1, GSI1_F3_TEXSZ, d, GSI1_ZERO,
+                GSI1_TEXSZ_SIZE,
+                (tex->texture_index & 0xfu) << GSI1_W1_TEX_SLOT_SHIFT);
+         return;
+      }
       uint32_t wh = new_value(c);
       emit_i(c, GSI1_OP_CUSTOM1, GSI1_F3_TEXSZ, wh, lod_ref,
              GSI1_TEXSZ_SIZE,
@@ -1606,11 +1893,6 @@ emit_tex(struct ctx *c, nir_tex_instr *tex)
    unsigned f7 = 0;
    uint32_t rs2 = GSI1_ZERO;
 
-   if (tex->sampler_dim == GLSL_SAMPLER_DIM_BUF) {
-      fail(c, "gsi1: texel buffers not supported");
-      return;
-   }
-
    switch (tex->op) {
    case nir_texop_tex:
       f3 = GSI1_F3_TEXB;
@@ -1627,7 +1909,10 @@ emit_tex(struct ctx *c, nir_tex_instr *tex)
    case nir_texop_txf:
    case nir_texop_txf_ms:
       f3 = GSI1_F3_TEXF;
-      rs2 = (tex->op == nir_texop_txf_ms) ? ms_ref : lod_ref;
+      rs2 = (tex->op == nir_texop_txf_ms)
+               ? ms_ref
+               : ((tex->sampler_dim == GLSL_SAMPLER_DIM_BUF) ? GSI1_ZERO
+                                                             : lod_ref);
       break;
    case nir_texop_tg4:
       f3 = GSI1_F3_TEXL;
@@ -1648,7 +1933,11 @@ emit_tex(struct ctx *c, nir_tex_instr *tex)
    uint32_t coord_vals[4] = { GSI1_ZERO, GSI1_ZERO, GSI1_ZERO, GSI1_ZERO };
    unsigned n_coords = 2;
 
-   if (tex->sampler_dim == GLSL_SAMPLER_DIM_1D) {
+   if (tex->sampler_dim == GLSL_SAMPLER_DIM_BUF) {
+      coord_vals[0] = src_ref(c, *coord_src, 0);
+      coord_vals[1] = GSI1_ZERO;
+      du = dv = dw = 0;
+   } else if (tex->sampler_dim == GLSL_SAMPLER_DIM_1D) {
       coord_vals[0] = src_ref(c, *coord_src, 0);
       coord_vals[1] = (tex->op == nir_texop_txf) ? GSI1_ZERO : GSI1_HALF;
       if (tex->is_array) {
@@ -2008,6 +2297,8 @@ gsi1_compile(nir_shader *nir, const struct gsi1_compile_options *options,
 
    if (nir->info.stage == MESA_SHADER_VERTEX)
       setup_attributes(&c);
+   if (nir->info.stage == MESA_SHADER_FRAGMENT)
+      binary->info.fs_force_early_tests = nir->info.fs.early_fragment_tests;
    if (nir->info.stage == MESA_SHADER_COMPUTE) {
       uint32_t lds = nir->info.shared_size;
       if (lds != 0u) {
@@ -2024,11 +2315,14 @@ gsi1_compile(nir_shader *nir, const struct gsi1_compile_options *options,
       uint64_t inv = (uint64_t)nir->info.workgroup_size[0] *
                      nir->info.workgroup_size[1] *
                      nir->info.workgroup_size[2];
+      uint32_t max_inv =
+         options->max_wg_invocations ? options->max_wg_invocations : 256u;
       if (nir->info.workgroup_size[0] > 256u ||
           nir->info.workgroup_size[1] > 256u ||
           nir->info.workgroup_size[2] > 64u ||
-          inv > 256u) {
-         fail(&c, "gsi1: compute workgroup size exceeds {256, 256, 64} / 256 invocations limit");
+          inv > max_inv) {
+         fail(&c, "gsi1: compute workgroup size exceeds {256, 256, 64} / %u invocations limit",
+              max_inv);
          goto out;
       }
       uint32_t unit = options->unit_lanes;
@@ -2050,6 +2344,38 @@ gsi1_compile(nir_shader *nir, const struct gsi1_compile_options *options,
             fail(&c, "gsi1: padded workgroup size does not fit hardware 1023x1023x64 limit");
             goto out;
          }
+      }
+
+      /* VK_KHR_zero_initialize_workgroup_memory software prologue when HW
+       * CAP2_ZERO_INIT_WORKGROUP_MEM == 0 (§16.2). */
+      if (lds != 0u && nir->info.zero_initialize_shared_memory &&
+          !options->has_zero_init_wg_mem) {
+         uint32_t wg_lanes = (uint32_t)binary->info.hardware_size[0] *
+                             (uint32_t)binary->info.hardware_size[1] *
+                             (uint32_t)binary->info.hardware_size[2];
+         uint32_t stride_bytes = MAX2(wg_lanes, 1u) * 4u;
+         uint32_t saved_ex = new_value(&c);
+         uint32_t off = new_value(&c);
+         uint32_t cond = new_value(&c);
+         uint32_t lds_lim = imm32(&c, lds);
+         uint32_t step = imm32(&c, stride_bytes);
+         unsigned l_zloop = new_label(&c);
+         unsigned l_zdone = new_label(&c);
+
+         emit_c3(&c, 1, EXEC_SAVE, saved_ex, GSI1_NONE);
+         emit_shift_imm(&c, GSI1_F3_SLL, 0, off, GSI1_LIDN, 2u);
+         emit_label(&c, l_zloop);
+         emit_op(&c, GSI1_F3_SLTU, 0, cond, off, lds_lim);
+         emit_exec(&c, EXEC_AND, cond);
+         emit_branch(&c, GSI1_F3_BEXZ, GSI1_NONE, l_zdone);
+         emit_s(&c, GSI1_OP_CUSTOM0, 1, off, GSI1_ZERO, 0, 0);
+         emit_op(&c, GSI1_F3_ADD, 0, off, off, step);
+         emit_branch(&c, GSI1_F3_J, GSI1_NONE, l_zloop);
+         emit_label(&c, l_zdone);
+         emit_exec(&c, EXEC_SET, saved_ex);
+         emit_i(&c, GSI1_OP_CUSTOM0, 4, GSI1_NONE, GSI1_NONE,
+                GSI1_FENCE_SHARED, 0);
+         emit_r(&c, GSI1_OP_CUSTOM0, 5, 0, GSI1_NONE, GSI1_NONE, GSI1_NONE, 0);
       }
    }
 

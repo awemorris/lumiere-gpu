@@ -4457,6 +4457,57 @@ fw_cmd_end_render_pass_packet(
 	(void)fw_emit_end();
 }
 
+static void
+ghci_blt_pre_sync(void)
+{
+	fw_emit_op(GHCI_OP_WAIT_IDLE, 0x7Eu, NULL, 0u);
+	fw_emit_ghci_fence_l2();
+}
+
+static void
+ghci_blt_post_sync(void)
+{
+	fw_emit_op(GHCI_OP_WAIT_IDLE, 0x02u, NULL, 0u);
+	fw_emit_ghci_fence_l2();
+	fw_emit_op(GHCI_OP_INVALIDATE, 0x03u, NULL, 0u);
+}
+
+static void
+ghci_blt_exec_sync(
+	uint32_t tag,
+	const struct fw_blt *blt)
+{
+	fw_emit_begin_hw(NULL, tag);
+	ghci_blt_pre_sync();
+	fw_blt_emit(blt);
+	ghci_blt_post_sync();
+	(void)fw_emit_end();
+}
+
+static void
+ghci_sw_prep(
+	uint32_t tag)
+{
+	fw_emit_begin_hw(NULL, tag);
+	ghci_blt_pre_sync();
+	fw_emit_op(GHCI_OP_INVALIDATE, 0x03u, NULL, 0u);
+	(void)fw_emit_end();
+}
+
+static void
+ghci_sw_finish(
+	struct fw_command *command,
+	int err)
+{
+	if (err != 0) {
+		command->status = err;
+	} else {
+		fw_emit_begin_hw(NULL, command->tag);
+		fw_emit_op(GHCI_OP_INVALIDATE, 0x03u, NULL, 0u);
+		(void)fw_emit_end();
+	}
+}
+
 /*
  * CMD_COPY_BUFFER (0x40): 8 dwords
  */
@@ -4494,42 +4545,30 @@ fw_cmd_copy_buffer_packet(
 	}
 	if (!ghci_has_blt() || (!(flags & GHCI_COPY_BUFFER_FLAG_FILL_PATTERN) &&
 	    (((src_va | dst_va | size_bytes) & 3u) != 0u))) {
-		int err;
-		fw_emit_begin_hw(NULL, command->tag);
-		fw_emit_op(GHCI_OP_WAIT_IDLE, 0x7Eu, NULL, 0u);
-		fw_emit_ghci_fence_l2();
-		fw_emit_op(GHCI_OP_INVALIDATE, 0x03u, NULL, 0u);
-		(void)fw_emit_end();
+		int err = 0;
+		ghci_sw_prep(command->tag);
 		fw_wait_units();
 		if (flags & GHCI_COPY_BUFFER_FLAG_FILL_PATTERN) {
 			err = ghci_sw_fill_va(dst_va, size_bytes, fill_data);
-			if (err != 0) {
-				command->status = err;
-				return;
-			}
 		} else {
 			uint32_t off = 0u;
 			uint8_t buf[256];
+			fw_wdt_hold(1);
 			while (off < size_bytes) {
 				uint32_t chunk = size_bytes - off;
 				if (chunk > sizeof(buf))
 					chunk = sizeof(buf);
 				err = ghci_sw_copy_va(src_va + off, buf, chunk, 0);
-				if (err != 0) {
-					command->status = err;
-					return;
-				}
+				if (err != 0)
+					break;
 				err = ghci_sw_copy_va(dst_va + off, buf, chunk, 1);
-				if (err != 0) {
-					command->status = err;
-					return;
-				}
+				if (err != 0)
+					break;
 				off += chunk;
 			}
+			fw_wdt_hold(0);
 		}
-		fw_emit_begin_hw(NULL, command->tag);
-		fw_emit_op(GHCI_OP_INVALIDATE, 0x03u, NULL, 0u);
-		(void)fw_emit_end();
+		ghci_sw_finish(command, err);
 		return;
 	}
 
@@ -4596,26 +4635,15 @@ fw_cmd_fill_buffer_packet(
 	}
 	if (!ghci_has_blt()) {
 		int err;
-		fw_emit_begin_hw(NULL, command->tag);
-		fw_emit_op(GHCI_OP_WAIT_IDLE, 0x7Eu, NULL, 0u);
-		fw_emit_ghci_fence_l2();
-		fw_emit_op(GHCI_OP_INVALIDATE, 0x03u, NULL, 0u);
-		(void)fw_emit_end();
+		ghci_sw_prep(command->tag);
 		fw_wait_units();
 		err = ghci_sw_fill_va(dst_va, size_bytes, pattern);
-		if (err != 0) {
-			command->status = err;
-			return;
-		}
-		fw_emit_begin_hw(NULL, command->tag);
-		fw_emit_op(GHCI_OP_INVALIDATE, 0x03u, NULL, 0u);
-		(void)fw_emit_end();
+		ghci_sw_finish(command, err);
 		return;
 	}
 
 	fw_emit_begin_hw(NULL, command->tag);
-	fw_emit_op(GHCI_OP_WAIT_IDLE, 0x7Eu, NULL, 0u);
-	fw_emit_ghci_fence_l2();
+	ghci_blt_pre_sync();
 	{
 		uint32_t off = 0u;
 		while (off < size_bytes) {
@@ -4632,9 +4660,7 @@ fw_cmd_fill_buffer_packet(
 			off += chunk;
 		}
 	}
-	fw_emit_op(GHCI_OP_WAIT_IDLE, 0x02u, NULL, 0u);
-	fw_emit_ghci_fence_l2();
-	fw_emit_op(GHCI_OP_INVALIDATE, 0x03u, NULL, 0u);
+	ghci_blt_post_sync();
 	(void)fw_emit_end();
 }
 
@@ -4718,14 +4744,7 @@ fw_cmd_copy_image_packet(
 			blt.dst_xy = dst_xy;
 			blt.src_xy = src_xy;
 			blt.size = extent;
-			fw_emit_begin_hw(NULL, command->tag);
-			fw_emit_op(GHCI_OP_WAIT_IDLE, 0x7Eu, NULL, 0u);
-			fw_emit_ghci_fence_l2();
-			fw_blt_emit(&blt);
-			fw_emit_op(GHCI_OP_WAIT_IDLE, 0x02u, NULL, 0u);
-			fw_emit_ghci_fence_l2();
-			fw_emit_op(GHCI_OP_INVALIDATE, 0x03u, NULL, 0u);
-			(void)fw_emit_end();
+			ghci_blt_exec_sync(command->tag, &blt);
 			return;
 		}
 		{
@@ -4736,11 +4755,7 @@ fw_cmd_copy_image_packet(
 			uint32_t ab = (aspect == 1u) ? ((fmt_id == GHCI_FMT_D24_UNORM_S8_UINT) ? 3u : 4u) : 1u;
 			uint32_t x, y;
 			int err = 0;
-			fw_emit_begin_hw(NULL, command->tag);
-			fw_emit_op(GHCI_OP_WAIT_IDLE, 0x7Eu, NULL, 0u);
-			fw_emit_ghci_fence_l2();
-			fw_emit_op(GHCI_OP_INVALIDATE, 0x03u, NULL, 0u);
-			(void)fw_emit_end();
+			ghci_sw_prep(command->tag);
 			(void)fw_wait_units();
 			fw_wdt_hold(1);
 			for (y = 0u; y < h && err == 0; y++) {
@@ -4757,13 +4772,7 @@ fw_cmd_copy_image_packet(
 				}
 			}
 			fw_wdt_hold(0);
-			if (err != 0) {
-				command->status = err;
-				return;
-			}
-			fw_emit_begin_hw(NULL, command->tag);
-			fw_emit_op(GHCI_OP_INVALIDATE, 0x03u, NULL, 0u);
-			(void)fw_emit_end();
+			ghci_sw_finish(command, err);
 			return;
 		}
 	}
@@ -4779,12 +4788,7 @@ fw_cmd_copy_image_packet(
 		blt.size = GHCI_XY((extent & 0xFFFFu) * 3u, extent >> 16);
 	} else if (!ghci_has_blt() || tb == 12u || (s_tiled && d_tiled)) {
 		int err;
-		fw_emit_begin_hw(NULL, command->tag);
-		fw_emit_op(GHCI_OP_WAIT_IDLE, 0x7Eu, NULL, 0u);
-		fw_emit_ghci_fence_l2();
-		fw_emit_op(GHCI_OP_INVALIDATE, 0x03u, NULL, 0u);
-		(void)fw_emit_end();
-		fw_wdt_hold(1);
+		ghci_sw_prep(command->tag);
 		err = ghci_sw_blit(src_va, dst_va,
 				       src_pitch, dst_pitch,
 				       src_xy & 0xFFFFu, src_xy >> 16,
@@ -4793,14 +4797,7 @@ fw_cmd_copy_image_packet(
 				       (dst_xy & 0xFFFFu) + (extent & 0xFFFFu), (dst_xy >> 16) + (extent >> 16),
 				       fmt_id, fmt_id,
 				       0u, s_tiled, d_tiled);
-		fw_wdt_hold(0);
-		if (err != 0)
-			command->status = err;
-		else {
-			fw_emit_begin_hw(NULL, command->tag);
-			fw_emit_op(GHCI_OP_INVALIDATE, 0x03u, NULL, 0u);
-			(void)fw_emit_end();
-		}
+		ghci_sw_finish(command, err);
 		return;
 	} else {
 		blt.op = (s_tiled != d_tiled ?
@@ -4815,14 +4812,7 @@ fw_cmd_copy_image_packet(
 		blt.size = extent;
 	}
 
-	fw_emit_begin_hw(NULL, command->tag);
-	fw_emit_op(GHCI_OP_WAIT_IDLE, 0x7Eu, NULL, 0u);
-	fw_emit_ghci_fence_l2();
-	fw_blt_emit(&blt);
-	fw_emit_op(GHCI_OP_WAIT_IDLE, 0x02u, NULL, 0u);
-	fw_emit_ghci_fence_l2();
-	fw_emit_op(GHCI_OP_INVALIDATE, 0x03u, NULL, 0u);
-	(void)fw_emit_end();
+	ghci_blt_exec_sync(command->tag, &blt);
 }
 
 static uint64_t
@@ -5086,7 +5076,6 @@ fw_cmd_blit_packet(
 		    !(hw_src_tiled && hw_dst_tiled) &&
 		    ((hw_src_tiled == hw_dst_tiled) || (tb == 2u || tb == 4u)) &&
 		    (tb != 12u || (!hw_src_tiled && !hw_dst_tiled))) {
-			fw_emit_begin_hw(NULL, command->tag);
 			if (tb == 12u) {
 				blt.op = GHCI_BLT_COPY | fw_blt_pixel(4u);
 				blt.dst_xy = GHCI_XY(dx0 * 3u, dy0);
@@ -5103,32 +5092,16 @@ fw_cmd_blit_packet(
 				blt.src_xy = GHCI_XY(sx0, sy0);
 				blt.size = GHCI_XY(w, h);
 			}
-			fw_emit_op(GHCI_OP_WAIT_IDLE, 0x7Eu, NULL, 0u);
-			fw_emit_ghci_fence_l2();
-			fw_blt_emit(&blt);
-			fw_emit_op(GHCI_OP_WAIT_IDLE, 0x02u, NULL, 0u);
-			fw_emit_ghci_fence_l2();
-			fw_emit_op(GHCI_OP_INVALIDATE, 0x03u, NULL, 0u);
-			(void)fw_emit_end();
+			ghci_blt_exec_sync(command->tag, &blt);
 		} else {
 			int err;
-			fw_emit_begin_hw(NULL, command->tag);
-			fw_emit_op(GHCI_OP_WAIT_IDLE, 0x7Eu, NULL, 0u);
-			fw_emit_ghci_fence_l2();
-			fw_emit_op(GHCI_OP_INVALIDATE, 0x03u, NULL, 0u);
-			(void)fw_emit_end();
+			ghci_sw_prep(command->tag);
 			err = ghci_sw_blit(src_va, dst_va,
 					       src_pitch, dst_pitch,
 					       sx0, sy0, sx1, sy1, dx0, dy0, dx1, dy1,
 					       fmt_flt & 0xFFu, dst_fmt,
 					       lin_flt, hw_src_tiled, hw_dst_tiled);
-			if (err != 0)
-				command->status = err;
-			else {
-				fw_emit_begin_hw(NULL, command->tag);
-				fw_emit_op(GHCI_OP_INVALIDATE, 0x03u, NULL, 0u);
-				(void)fw_emit_end();
-			}
+			ghci_sw_finish(command, err);
 		}
 	}
 }
@@ -5175,21 +5148,11 @@ fw_cmd_resolve_image_packet(
 	}
 	if (!ghci_hw_resolve_ok(params & 0xFFu, (samples == 1u) ? 2u : 4u, mode)) {
 		int err;
-		fw_emit_begin_hw(NULL, command->tag);
-		fw_emit_op(GHCI_OP_WAIT_IDLE, 0x7Eu, NULL, 0u);
-		fw_emit_ghci_fence_l2();
-		fw_emit_op(GHCI_OP_INVALIDATE, 0x03u, NULL, 0u);
-		(void)fw_emit_end();
+		ghci_sw_prep(command->tag);
 		err = ghci_sw_resolve(src_va, dst_va,
 					  src_pitch, dst_pitch, src_xy, dst_xy,
 					  extent, params & 0xFFu, tb, (samples == 1u) ? 2u : 4u, mode);
-		if (err != 0)
-			command->status = err;
-		else {
-			fw_emit_begin_hw(NULL, command->tag);
-			fw_emit_op(GHCI_OP_INVALIDATE, 0x03u, NULL, 0u);
-			(void)fw_emit_end();
-		}
+		ghci_sw_finish(command, err);
 		return;
 	}
 	memset(&blt, 0, sizeof(blt));
@@ -5204,14 +5167,7 @@ fw_cmd_resolve_image_packet(
 	blt.resolve = ((samples == 1u) ? GHCI_BLT_RSV_SAMPLES2 : GHCI_BLT_RSV_SAMPLES4) |
 		(((mode == 3u) ? 2u : fw_resolve_average(ghci_fmt_to_vk(params & 0xFFu))) << 4);
 
-	fw_emit_begin_hw(NULL, command->tag);
-	fw_emit_op(GHCI_OP_WAIT_IDLE, 0x7Eu, NULL, 0u);
-	fw_emit_ghci_fence_l2();
-	fw_blt_emit(&blt);
-	fw_emit_op(GHCI_OP_WAIT_IDLE, 0x02u, NULL, 0u);
-	fw_emit_ghci_fence_l2();
-	fw_emit_op(GHCI_OP_INVALIDATE, 0x03u, NULL, 0u);
-	(void)fw_emit_end();
+	ghci_blt_exec_sync(command->tag, &blt);
 }
 
 static int
@@ -5370,11 +5326,10 @@ ghci_copy_buf_img(
 		img_xy = GHCI_XY(ix / bw, iy / bh);
 		extent = GHCI_XY((w + bw - 1u) / bw, (h + bh - 1u) / bh);
 	}
-	fw_emit_begin_hw(NULL, command->tag);
 	if (aspect != 0u) {
 		int err;
-		fw_emit_op(GHCI_OP_WAIT_IDLE, 0x7Eu, NULL, 0u);
-		fw_emit_ghci_fence_l2();
+		fw_emit_begin_hw(NULL, command->tag);
+		ghci_blt_pre_sync();
 		err = ghci_emit_aspect_copy(command->tag, img_to_buf, buf_va, buf_pitch,
 					    img_va, img_pitch, img_xy, extent, fmt_id, aspect,
 					    (fmt_flags >> 8) & 1u);
@@ -5383,9 +5338,7 @@ ghci_copy_buf_img(
 			command->status = err;
 			return;
 		}
-		fw_emit_op(GHCI_OP_WAIT_IDLE, 0x02u, NULL, 0u);
-		fw_emit_ghci_fence_l2();
-		fw_emit_op(GHCI_OP_INVALIDATE, 0x03u, NULL, 0u);
+		ghci_blt_post_sync();
 		(void)fw_emit_end();
 		return;
 	}
@@ -5406,10 +5359,7 @@ ghci_copy_buf_img(
 		int err;
 		uint32_t ix = img_xy & 0xFFFFu, iy = img_xy >> 16;
 		uint32_t w = extent & 0xFFFFu, h = extent >> 16;
-		fw_emit_op(GHCI_OP_WAIT_IDLE, 0x7Eu, NULL, 0u);
-		fw_emit_ghci_fence_l2();
-		fw_emit_op(GHCI_OP_INVALIDATE, 0x03u, NULL, 0u);
-		(void)fw_emit_end();
+		ghci_sw_prep(command->tag);
 		err = ghci_sw_blit(src_va, dst_va, p0, p1,
 				   img_to_buf ? ix : 0u, img_to_buf ? iy : 0u,
 				   img_to_buf ? (ix + w) : w, img_to_buf ? (iy + h) : h,
@@ -5417,13 +5367,7 @@ ghci_copy_buf_img(
 				   img_to_buf ? w : (ix + w), img_to_buf ? h : (iy + h),
 				   fmt_id, fmt_id, 0u,
 				   img_to_buf ? tiled : 0u, img_to_buf ? 0u : tiled);
-		if (err != 0)
-			command->status = err;
-		else {
-			fw_emit_begin_hw(NULL, command->tag);
-			fw_emit_op(GHCI_OP_INVALIDATE, 0x03u, NULL, 0u);
-			(void)fw_emit_end();
-		}
+		ghci_sw_finish(command, err);
 		return;
 	} else {
 		blt.op = (tiled ? (img_to_buf ? GHCI_BLT_UNTILE : GHCI_BLT_TILE) : GHCI_BLT_COPY) |
@@ -5439,13 +5383,7 @@ ghci_copy_buf_img(
 		blt.size = extent;
 	}
 
-	fw_emit_op(GHCI_OP_WAIT_IDLE, 0x7Eu, NULL, 0u);
-	fw_emit_ghci_fence_l2();
-	fw_blt_emit(&blt);
-	fw_emit_op(GHCI_OP_WAIT_IDLE, 0x02u, NULL, 0u);
-	fw_emit_ghci_fence_l2();
-	fw_emit_op(GHCI_OP_INVALIDATE, 0x03u, NULL, 0u);
-	(void)fw_emit_end();
+	ghci_blt_exec_sync(command->tag, &blt);
 }
 
 /*

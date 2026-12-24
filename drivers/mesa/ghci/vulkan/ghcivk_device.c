@@ -206,7 +206,14 @@ ghcivk_CreateDevice(VkPhysicalDevice physicalDevice,
       util_vma_heap_init(&device->va_heap, va_start, va_size);
    }
 
-   int ret = ghci_vm_create(&pdev->dev, &device->vm_id);
+   uint32_t vm_flags = 0;
+   for (uint32_t i = 0; i < pCreateInfo->queueCreateInfoCount; i++) {
+      if (pCreateInfo->pQueueCreateInfos[i].flags &
+          VK_DEVICE_QUEUE_CREATE_PROTECTED_BIT)
+         vm_flags |= DRM_GHCI_VM_CREATE_PROTECTED;
+   }
+
+   int ret = ghci_vm_create_ex(&pdev->dev, vm_flags, &device->vm_id);
    if (ret) {
       result = vk_errorf(device, VK_ERROR_INITIALIZATION_FAILED,
                          "VM creation failed: %s", strerror(-ret));

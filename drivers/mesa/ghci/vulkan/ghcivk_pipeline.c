@@ -110,8 +110,14 @@ ghcivk_init_compile_options(struct ghcivk_device *device,
    struct ghcivk_physical_device *pdev = ghcivk_device_physical(device);
    uint32_t dev_caps = ghci_dev_caps(&pdev->dev, GHCI_CAPS_WORD_DEVICE_CAPS);
    uint32_t ext_feat = ghci_dev_caps(&pdev->dev, GHCI_CAPS_WORD_EXT_CAP_FEATURE);
+   uint32_t cap2 = ghci_dev_cap2(&pdev->dev);
    uint32_t reg_word = ghci_dev_caps(&pdev->dev, GHCI_CAPS_WORD_RESIDENT_WARPS);
    uint32_t max_regs = ghci_bits(reg_word, 23, 16);
+   uint32_t res_warps = reg_word & 0xFFFFu;
+   uint32_t num_su = GHCI_DEV_CAP_NUM_SU(dev_caps);
+   uint32_t max_wg_inv = 256u;
+   if (num_su > 0 && res_warps > 0)
+      max_wg_inv = MIN2(256u, MAX2(32u * (res_warps / num_su), 32u));
 
    uint32_t group_warps = ghci_bits(reg_word, 15, 8);
 
@@ -134,6 +140,18 @@ ghcivk_init_compile_options(struct ghcivk_device *device,
    opts->has_msaa = (dev_caps & GHCI_DEV_CAP_MSAA) != 0;
    /* All GHCI shader units include the hardware transcendental unit (XU). */
    opts->no_transcendental = false;
+   opts->is_v11 = ghci_dev_is_v11(&pdev->dev);
+   opts->has_storage_8bit = (cap2 & GHCI_CAP2_STORAGE_8BIT) != 0;
+   opts->has_storage_16bit = (cap2 & GHCI_CAP2_STORAGE_16BIT) != 0;
+   opts->has_int8 = (cap2 & GHCI_CAP2_SHADER_INT8) != 0;
+   opts->has_int64_atomic = (cap2 & GHCI_CAP2_SHADER_INT64_ATOMIC) != 0;
+   opts->has_int_dot_product = (cap2 & GHCI_CAP2_SHADER_INT_DOT_PRODUCT) != 0;
+   opts->has_vmm = (cap2 & GHCI_CAP2_VULKAN_MEMORY_MODEL) != 0;
+   opts->has_multiview = (cap2 & GHCI_CAP2_MULTIVIEW) != 0;
+   opts->has_zero_init_wg_mem =
+      (cap2 & GHCI_CAP2_ZERO_INIT_WORKGROUP_MEM) != 0;
+   opts->has_fp16 = (dev_caps & GHCI_DEV_CAP_FP16) != 0;
+   opts->max_wg_invocations = max_wg_inv;
 }
 
 static VkResult
@@ -153,7 +171,7 @@ ghcivk_compile_stage(struct ghcivk_device *device,
    nir_shader *nir = NULL;
    VkResult res = vk_pipeline_shader_stage_to_nir(
       &device->vk, pipeline_flags, stage_info, &spirv_opts,
-      gsi1_nir_options(), mem_ctx, &nir);
+      gsi1_nir_options_ex(opts->has_int_dot_product), mem_ctx, &nir);
    if (res != VK_SUCCESS) {
       ralloc_free(mem_ctx);
       return res;
@@ -178,7 +196,7 @@ ghcivk_compile_stage(struct ghcivk_device *device,
 }
 
 static uint32_t
-ghcivk_hw_topology(VkPrimitiveTopology topo, bool *is_fan)
+ghcivk_hw_topology(VkPrimitiveTopology topo, bool is_v11, bool *is_fan)
 {
    *is_fan = false;
    switch (topo) {
@@ -193,6 +211,8 @@ ghcivk_hw_topology(VkPrimitiveTopology topo, bool *is_fan)
    case VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP:
       return 4;
    case VK_PRIMITIVE_TOPOLOGY_TRIANGLE_FAN:
+      if (is_v11)
+         return GHCI_TOPOLOGY_TRIANGLE_FAN;
       *is_fan = true;
       return 3;
    case VK_PRIMITIVE_TOPOLOGY_PATCH_LIST:
@@ -219,12 +239,13 @@ ghcivk_encode_blend_attachment(const struct vk_color_blend_attachment_state *a)
 }
 
 static uint32_t
-ghcivk_encode_depth_stencil(const struct vk_depth_stencil_state *ds)
+ghcivk_encode_depth_stencil(const struct vk_depth_stencil_state *ds, bool is_v11)
 {
    uint32_t v = 0;
    if (ds->depth.test_enable)
       v |= 1u << 0;
-   if (ds->depth.write_enable)
+   /* gpu-1.0 erratum (§8.2): depth_write_enable must be 0 when depth_test_enable == 0. */
+   if (ds->depth.write_enable && (is_v11 || ds->depth.test_enable))
       v |= 1u << 1;
    v |= ((uint32_t)ds->depth.compare_op & 0x7u) << 2;
    if (ds->stencil.test_enable)
@@ -271,8 +292,9 @@ ghcivk_create_graphics_pipeline(struct ghcivk_device *device,
       pipeline->rs = *state.rs;
    else
       pipeline->rs.line.width = 1.0f;
-   /* fillModeNonSolid = false; only VK_POLYGON_MODE_FILL (0) is supported. */
-   if (pipeline->rs.polygon_mode != VK_POLYGON_MODE_FILL) {
+   if (pipeline->rs.polygon_mode != VK_POLYGON_MODE_FILL &&
+       pipeline->rs.polygon_mode != VK_POLYGON_MODE_LINE &&
+       pipeline->rs.polygon_mode != VK_POLYGON_MODE_POINT) {
       vk_object_free(&device->vk, pAllocator, pipeline);
       return vk_error(device, VK_ERROR_FEATURE_NOT_PRESENT);
    }
@@ -371,11 +393,15 @@ ghcivk_create_graphics_pipeline(struct ghcivk_device *device,
    pipeline->pso.vs_code_va = vs_bytes ? (pipeline->bo.gpu_va + vs_off) : 0;
    pipeline->pso.fs_code_va = fs_bytes ? (pipeline->bo.gpu_va + fs_off) : 0;
 
+   struct ghcivk_physical_device *pdev = ghcivk_device_physical(device);
+   bool is_v11 = ghci_dev_is_v11(&pdev->dev);
+
    VkPrimitiveTopology topo = state.ia
                                  ? (VkPrimitiveTopology)state.ia->primitive_topology
                                  : VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
    pipeline->topology = topo;
-   uint32_t hw_topo = ghcivk_hw_topology(topo, &pipeline->is_triangle_fan);
+   uint32_t hw_topo =
+      ghcivk_hw_topology(topo, is_v11, &pipeline->is_triangle_fan);
 
    uint32_t pso_flags = hw_topo & 0x7u;
    if (state.ia && state.ia->primitive_restart_enable)
@@ -396,21 +422,30 @@ ghcivk_create_graphics_pipeline(struct ghcivk_device *device,
    }
    pipeline->pso.flags = pso_flags;
 
-   int lw_fx = (int)roundf((pipeline->rs.line.width > 0.0f
-                               ? pipeline->rs.line.width
-                               : 1.0f) *
-                           16.0f);
+   float clamped_lw = pipeline->rs.line.width;
+   if (!(clamped_lw >= 1.0f))
+      clamped_lw = 1.0f;
+   else if (clamped_lw > 15.9375f)
+      clamped_lw = 15.9375f;
+   int lw_fx = (int)roundf(clamped_lw * 16.0f);
+   uint32_t poly_mode = 0u;
+   if (pipeline->rs.polygon_mode == VK_POLYGON_MODE_LINE)
+      poly_mode = 1u;
+   else if (pipeline->rs.polygon_mode == VK_POLYGON_MODE_POINT)
+      poly_mode = 2u;
    uint32_t raster_state = ((uint32_t)pipeline->rs.cull_mode & 0x3u);
    if (pipeline->rs.front_face == VK_FRONT_FACE_CLOCKWISE)
       raster_state |= 1u << 2;
+   raster_state |= (poly_mode & 0x3u) << 3;
    if (pipeline->rs.depth_bias.enable)
       raster_state |= 1u << 5;
-   raster_state |= ((uint32_t)CLAMP(lw_fx, 1, 255) & 0xFFu) << 6;
+   raster_state |= ((uint32_t)CLAMP(lw_fx, 16, 255) & 0xFFu) << 6;
    if (pipeline->rs.rasterizer_discard_enable)
       raster_state |= 1u << 14;
    pipeline->pso.raster_state = raster_state;
 
-   pipeline->pso.depth_stencil_state = ghcivk_encode_depth_stencil(&pipeline->ds);
+   pipeline->pso.depth_stencil_state =
+      ghcivk_encode_depth_stencil(&pipeline->ds, is_v11);
 
    if (pipeline->cb.attachment_count > 0)
       pipeline->pso.blend_state =
@@ -433,6 +468,12 @@ ghcivk_create_graphics_pipeline(struct ghcivk_device *device,
       lds_flags |= 1u << 17;
    if (fs_bin.info.fs_discard)
       lds_flags |= 1u << 18;
+   if (is_v11) {
+      if (fs_bin.info.fs_side_effects)
+         lds_flags |= GHCI_PSO_FLAG_FS_SIDE_EFFECTS;
+      if (fs_bin.info.fs_force_early_tests)
+         lds_flags |= GHCI_PSO_FLAG_FS_FORCE_EARLY_TESTS;
+   }
    pipeline->pso.compute_lds_and_flags = lds_flags;
 
    uint8_t *dst = pipeline->bo.bo.map;
