@@ -142,8 +142,8 @@ module atg_rop_wpix #(
 	(* keep = "true", dont_touch = "true" *) reg [1:0] ms2_d1_val;
 	/* 2-stage registered state write broadcast inside wpix so fanouts <= 12 and LUTs <= 2 */
 	(* keep = "true", dont_touch = "true" *) reg [31:0] st_wd_pre, st_wd_b0, st_wd_b1, st_wd_c0, st_wd_c1, st_wd_d0, st_wd_d1;
-	(* keep = "true", dont_touch = "true" *) reg [15:0] st_we_d1;
-	(* keep = "true", dont_touch = "true" *) reg [8:0] st_idx_d1 [0:15];
+	(* keep = "true", dont_touch = "true" *) reg [11:0] st_we_d1;
+	(* keep = "true", dont_touch = "true" *) reg [8:0] st_idx_d1 [0:11];
 	(* keep = "true", dont_touch = "true" *) reg [7:0] we_base_b0, we_base_b1, we_base_b2, we_base_b3;
 	(* keep = "true", dont_touch = "true" *) reg [7:0] we_stride_b0, we_stride_b1, we_stride_b2, we_stride_b3;
 	(* keep = "true", dont_touch = "true" *) reg [7:0] we_bhi_b0, we_bhi_b1, we_bhi_b2, we_bhi_b3;
@@ -194,8 +194,8 @@ module atg_rop_wpix #(
 	end
 	always @(posedge wpix_st_clk or negedge rst_n) begin
 		if (!rst_n) begin
-			st_we_d1 <= 16'd0;
-			for (i = 0; i < 16; i = i + 1)
+			st_we_d1 <= 12'd0;
+			for (i = 0; i < 12; i = i + 1)
 				st_idx_d1[i] <= 9'd0;
 			we_base_b0 <= 8'd0; we_base_b1 <= 8'd0; we_base_b2 <= 8'd0; we_base_b3 <= 8'd0;
 			we_stride_b0 <= 8'd0; we_stride_b1 <= 8'd0; we_stride_b2 <= 8'd0; we_stride_b3 <= 8'd0;
@@ -218,8 +218,8 @@ module atg_rop_wpix #(
 			ms4_d1_val <= 2'd0;
 			ms2_d1_val <= 2'd0;
 		end else begin
-			st_we_d1 <= {16{st_we}};
-			for (i = 0; i < 16; i = i + 1)
+			st_we_d1 <= {12{st_we}};
+			for (i = 0; i < 12; i = i + 1)
 				st_idx_d1[i] <= st_idx;
 			we_base_b0[0]   <= st_we_d1[0] && (st_idx_d1[0] == GHCI_S_RT_BASE);
 			we_base_b1[0]   <= st_we_d1[0] && (st_idx_d1[0] == GHCI_S_RT_BASE);
@@ -341,38 +341,38 @@ module atg_rop_wpix #(
 			ms4_d1_val    <= {2{(ENABLE_MSAA != 0) && (st_wd_pre[3:0] == 4'd2)}};
 			ms2_d1_val    <= {2{(ENABLE_MSAA != 0) && (st_wd_pre[3:0] == 4'd1)}};
 
-			we_bhi_b0[0] <= st_we_d1[8]  && (st_idx_d1[8]  == GHCI_S_RT_BASE_HI);
-			we_bhi_b1[0] <= st_we_d1[8]  && (st_idx_d1[8]  == GHCI_S_RT_BASE_HI);
-			we_bhi_b2[0] <= st_we_d1[9]  && (st_idx_d1[9]  == GHCI_S_RT_BASE_HI);
-			we_bhi_b3[0] <= st_we_d1[9]  && (st_idx_d1[9]  == GHCI_S_RT_BASE_HI);
-			we_bhi_b0[1] <= st_we_d1[8]  && (st_idx_d1[8]  == GHCI_S_RT1_BASE_HI);
-			we_bhi_b1[1] <= st_we_d1[8]  && (st_idx_d1[8]  == GHCI_S_RT1_BASE_HI);
-			we_bhi_b2[1] <= st_we_d1[9]  && (st_idx_d1[9]  == GHCI_S_RT1_BASE_HI);
-			we_bhi_b3[1] <= st_we_d1[9]  && (st_idx_d1[9]  == GHCI_S_RT1_BASE_HI);
-			we_bhi_b0[2] <= st_we_d1[8]  && (st_idx_d1[8]  == GHCI_S_RT2_BASE_HI);
-			we_bhi_b1[2] <= st_we_d1[8]  && (st_idx_d1[8]  == GHCI_S_RT2_BASE_HI);
-			we_bhi_b2[2] <= st_we_d1[9]  && (st_idx_d1[9]  == GHCI_S_RT2_BASE_HI);
-			we_bhi_b3[2] <= st_we_d1[9]  && (st_idx_d1[9]  == GHCI_S_RT2_BASE_HI);
-			we_bhi_b0[3] <= st_we_d1[8]  && (st_idx_d1[8]  == GHCI_S_RT3_BASE_HI);
-			we_bhi_b1[3] <= st_we_d1[8]  && (st_idx_d1[8]  == GHCI_S_RT3_BASE_HI);
-			we_bhi_b2[3] <= st_we_d1[9]  && (st_idx_d1[9]  == GHCI_S_RT3_BASE_HI);
-			we_bhi_b3[3] <= st_we_d1[9]  && (st_idx_d1[9]  == GHCI_S_RT3_BASE_HI);
-			we_bhi_b0[4] <= st_we_d1[10] && (st_idx_d1[10] == GHCI_S_RT4_BASE_HI);
-			we_bhi_b1[4] <= st_we_d1[10] && (st_idx_d1[10] == GHCI_S_RT4_BASE_HI);
-			we_bhi_b2[4] <= st_we_d1[11] && (st_idx_d1[11] == GHCI_S_RT4_BASE_HI);
-			we_bhi_b3[4] <= st_we_d1[11] && (st_idx_d1[11] == GHCI_S_RT4_BASE_HI);
-			we_bhi_b0[5] <= st_we_d1[10] && (st_idx_d1[10] == GHCI_S_RT5_BASE_HI);
-			we_bhi_b1[5] <= st_we_d1[10] && (st_idx_d1[10] == GHCI_S_RT5_BASE_HI);
-			we_bhi_b2[5] <= st_we_d1[11] && (st_idx_d1[11] == GHCI_S_RT5_BASE_HI);
-			we_bhi_b3[5] <= st_we_d1[11] && (st_idx_d1[11] == GHCI_S_RT5_BASE_HI);
-			we_bhi_b0[6] <= st_we_d1[10] && (st_idx_d1[10] == GHCI_S_RT6_BASE_HI);
-			we_bhi_b1[6] <= st_we_d1[10] && (st_idx_d1[10] == GHCI_S_RT6_BASE_HI);
-			we_bhi_b2[6] <= st_we_d1[11] && (st_idx_d1[11] == GHCI_S_RT6_BASE_HI);
-			we_bhi_b3[6] <= st_we_d1[11] && (st_idx_d1[11] == GHCI_S_RT6_BASE_HI);
-			we_bhi_b0[7] <= st_we_d1[10] && (st_idx_d1[10] == GHCI_S_RT7_BASE_HI);
-			we_bhi_b1[7] <= st_we_d1[10] && (st_idx_d1[10] == GHCI_S_RT7_BASE_HI);
-			we_bhi_b2[7] <= st_we_d1[11] && (st_idx_d1[11] == GHCI_S_RT7_BASE_HI);
-			we_bhi_b3[7] <= st_we_d1[11] && (st_idx_d1[11] == GHCI_S_RT7_BASE_HI);
+			we_bhi_b0[0] <= st_we_d1[8] && (st_idx_d1[8] == GHCI_S_RT_BASE_HI);
+			we_bhi_b1[0] <= st_we_d1[8] && (st_idx_d1[8] == GHCI_S_RT_BASE_HI);
+			we_bhi_b2[0] <= st_we_d1[9] && (st_idx_d1[9] == GHCI_S_RT_BASE_HI);
+			we_bhi_b3[0] <= st_we_d1[9] && (st_idx_d1[9] == GHCI_S_RT_BASE_HI);
+			we_bhi_b0[1] <= st_we_d1[8] && (st_idx_d1[8] == GHCI_S_RT1_BASE_HI);
+			we_bhi_b1[1] <= st_we_d1[8] && (st_idx_d1[8] == GHCI_S_RT1_BASE_HI);
+			we_bhi_b2[1] <= st_we_d1[9] && (st_idx_d1[9] == GHCI_S_RT1_BASE_HI);
+			we_bhi_b3[1] <= st_we_d1[9] && (st_idx_d1[9] == GHCI_S_RT1_BASE_HI);
+			we_bhi_b0[2] <= st_we_d1[8] && (st_idx_d1[8] == GHCI_S_RT2_BASE_HI);
+			we_bhi_b1[2] <= st_we_d1[8] && (st_idx_d1[8] == GHCI_S_RT2_BASE_HI);
+			we_bhi_b2[2] <= st_we_d1[9] && (st_idx_d1[9] == GHCI_S_RT2_BASE_HI);
+			we_bhi_b3[2] <= st_we_d1[9] && (st_idx_d1[9] == GHCI_S_RT2_BASE_HI);
+			we_bhi_b0[3] <= st_we_d1[8] && (st_idx_d1[8] == GHCI_S_RT3_BASE_HI);
+			we_bhi_b1[3] <= st_we_d1[8] && (st_idx_d1[8] == GHCI_S_RT3_BASE_HI);
+			we_bhi_b2[3] <= st_we_d1[9] && (st_idx_d1[9] == GHCI_S_RT3_BASE_HI);
+			we_bhi_b3[3] <= st_we_d1[9] && (st_idx_d1[9] == GHCI_S_RT3_BASE_HI);
+			we_bhi_b0[4] <= st_we_d1[8] && (st_idx_d1[8] == GHCI_S_RT4_BASE_HI);
+			we_bhi_b1[4] <= st_we_d1[8] && (st_idx_d1[8] == GHCI_S_RT4_BASE_HI);
+			we_bhi_b2[4] <= st_we_d1[9] && (st_idx_d1[9] == GHCI_S_RT4_BASE_HI);
+			we_bhi_b3[4] <= st_we_d1[9] && (st_idx_d1[9] == GHCI_S_RT4_BASE_HI);
+			we_bhi_b0[5] <= st_we_d1[8] && (st_idx_d1[8] == GHCI_S_RT5_BASE_HI);
+			we_bhi_b1[5] <= st_we_d1[8] && (st_idx_d1[8] == GHCI_S_RT5_BASE_HI);
+			we_bhi_b2[5] <= st_we_d1[9] && (st_idx_d1[9] == GHCI_S_RT5_BASE_HI);
+			we_bhi_b3[5] <= st_we_d1[9] && (st_idx_d1[9] == GHCI_S_RT5_BASE_HI);
+			we_bhi_b0[6] <= st_we_d1[8] && (st_idx_d1[8] == GHCI_S_RT6_BASE_HI);
+			we_bhi_b1[6] <= st_we_d1[8] && (st_idx_d1[8] == GHCI_S_RT6_BASE_HI);
+			we_bhi_b2[6] <= st_we_d1[9] && (st_idx_d1[9] == GHCI_S_RT6_BASE_HI);
+			we_bhi_b3[6] <= st_we_d1[9] && (st_idx_d1[9] == GHCI_S_RT6_BASE_HI);
+			we_bhi_b0[7] <= st_we_d1[8] && (st_idx_d1[8] == GHCI_S_RT7_BASE_HI);
+			we_bhi_b1[7] <= st_we_d1[8] && (st_idx_d1[8] == GHCI_S_RT7_BASE_HI);
+			we_bhi_b2[7] <= st_we_d1[9] && (st_idx_d1[9] == GHCI_S_RT7_BASE_HI);
+			we_bhi_b3[7] <= st_we_d1[9] && (st_idx_d1[9] == GHCI_S_RT7_BASE_HI);
 
 			if (st_we_d1[7] && (st_idx_d1[7] == S_RT_LAYER_STRIDE_IDX)) begin
 				rt_ls_idx_r[0] <= st_wd_pre[2:0];
@@ -380,21 +380,15 @@ module atg_rop_wpix #(
 				rt_ls_idx_r[2] <= st_wd_pre[2:0];
 				rt_ls_idx_r[3] <= st_wd_pre[2:0];
 			end
-			for (i = 0; i < 4; i = i + 1) begin
-				we_rtls_b0[i] <= (i == 0 && st_we_d1[12] && (st_idx_d1[12] == S_RT0_LAYER_STRIDE)) ||
-					(st_we_d1[12] && (st_idx_d1[12] == S_RT_LAYER_STRIDE_DATA) && (rt_ls_idx_r[0] == i[2:0]));
-				we_rtls_b1[i] <= (i == 0 && st_we_d1[12] && (st_idx_d1[12] == S_RT0_LAYER_STRIDE)) ||
-					(st_we_d1[12] && (st_idx_d1[12] == S_RT_LAYER_STRIDE_DATA) && (rt_ls_idx_r[1] == i[2:0]));
-				we_rtls_b2[i] <= (i == 0 && st_we_d1[14] && (st_idx_d1[14] == S_RT0_LAYER_STRIDE)) ||
-					(st_we_d1[14] && (st_idx_d1[14] == S_RT_LAYER_STRIDE_DATA) && (rt_ls_idx_r[2] == i[2:0]));
-				we_rtls_b3[i] <= (i == 0 && st_we_d1[14] && (st_idx_d1[14] == S_RT0_LAYER_STRIDE)) ||
-					(st_we_d1[14] && (st_idx_d1[14] == S_RT_LAYER_STRIDE_DATA) && (rt_ls_idx_r[3] == i[2:0]));
-			end
-			for (i = 4; i < 8; i = i + 1) begin
-				we_rtls_b0[i] <= st_we_d1[13] && (st_idx_d1[13] == S_RT_LAYER_STRIDE_DATA) && (rt_ls_idx_r[0] == i[2:0]);
-				we_rtls_b1[i] <= st_we_d1[13] && (st_idx_d1[13] == S_RT_LAYER_STRIDE_DATA) && (rt_ls_idx_r[1] == i[2:0]);
-				we_rtls_b2[i] <= st_we_d1[15] && (st_idx_d1[15] == S_RT_LAYER_STRIDE_DATA) && (rt_ls_idx_r[2] == i[2:0]);
-				we_rtls_b3[i] <= st_we_d1[15] && (st_idx_d1[15] == S_RT_LAYER_STRIDE_DATA) && (rt_ls_idx_r[3] == i[2:0]);
+			for (i = 0; i < 8; i = i + 1) begin
+				we_rtls_b0[i] <= (i == 0 && st_we_d1[10] && (st_idx_d1[10] == S_RT0_LAYER_STRIDE)) ||
+					(st_we_d1[10] && (st_idx_d1[10] == S_RT_LAYER_STRIDE_DATA) && (rt_ls_idx_r[0] == i[2:0]));
+				we_rtls_b1[i] <= (i == 0 && st_we_d1[10] && (st_idx_d1[10] == S_RT0_LAYER_STRIDE)) ||
+					(st_we_d1[10] && (st_idx_d1[10] == S_RT_LAYER_STRIDE_DATA) && (rt_ls_idx_r[1] == i[2:0]));
+				we_rtls_b2[i] <= (i == 0 && st_we_d1[11] && (st_idx_d1[11] == S_RT0_LAYER_STRIDE)) ||
+					(st_we_d1[11] && (st_idx_d1[11] == S_RT_LAYER_STRIDE_DATA) && (rt_ls_idx_r[2] == i[2:0]));
+				we_rtls_b3[i] <= (i == 0 && st_we_d1[11] && (st_idx_d1[11] == S_RT0_LAYER_STRIDE)) ||
+					(st_we_d1[11] && (st_idx_d1[11] == S_RT_LAYER_STRIDE_DATA) && (rt_ls_idx_r[3] == i[2:0]));
 			end
 		end
 	end
@@ -801,7 +795,8 @@ module atg_rop_wpix #(
 		end else begin
 			for (irt = 0; irt < 42; irt = irt + 1) i_rt_r[irt] <= i_rt;
 			for (irt = 0; irt < 12; irt = irt + 1) i_rt_b_r[irt] <= i_rt_b;
-			for (irt = 0; irt < 18; irt = irt + 1) i_rt_s_r[irt] <= i_rt_s;
+			for (irt = 0; irt < 14; irt = irt + 1) i_rt_s_r[irt] <= i_rt_s;
+			for (irt = 14; irt < 18; irt = irt + 1) i_rt_s_r[irt] <= i_rt_b;
 			i_xy_d1 <= i_xy;
 			layer_d1 <= i_layer;
 		end
@@ -1599,22 +1594,27 @@ module atg_rop_wpix #(
 		am_add #(.W(12)) u_lrs_hi0 (.a(lrs_r2_s[43:32]), .b(lrs_r2_c[43:32]), .ci(1'b0), .s(lrs_hi0), .co(lrs_hi0_co_u));
 		am_add #(.W(12)) u_lrs_hi1 (.a(lrs_r2_s[43:32]), .b(lrs_r2_c[43:32]), .ci(1'b1), .s(lrs_hi1), .co(lrs_hi1_co_u));
 		reg [31:0] sel_base_eff_r;
-		reg r_beff_co;
+		(* keep = "true", dont_touch = "true" *) reg [3:0] r_beff_co;
 		reg [11:0] r_lrs_hi0, r_lrs_hi1;
 		always @(posedge wpix_act_clk or negedge rst_n) begin
 			if (!rst_n) begin
 				sel_base_eff_r <= 32'd0;
-				r_beff_co <= 1'b0;
+				r_beff_co <= 4'd0;
 				r_lrs_hi0 <= 12'd0;
 				r_lrs_hi1 <= 12'd0;
 			end else begin
 				sel_base_eff_r <= beff_lo;
-				r_beff_co <= beff_co;
+				r_beff_co <= {4{beff_co}};
 				r_lrs_hi0 <= lrs_hi0;
 				r_lrs_hi1 <= lrs_hi1;
 			end
 		end
-		wire [11:0] lrs_hi_sel = r_beff_co ? r_lrs_hi1 : r_lrs_hi0;
+		wire [11:0] lrs_hi_sel = {
+			r_beff_co[3] ? r_lrs_hi1[11:9] : r_lrs_hi0[11:9],
+			r_beff_co[2] ? r_lrs_hi1[8:6]  : r_lrs_hi0[8:6],
+			r_beff_co[1] ? r_lrs_hi1[5:3]  : r_lrs_hi0[5:3],
+			r_beff_co[0] ? r_lrs_hi1[2:0]  : r_lrs_hi0[2:0]
+		};
 		wire [31:0] beff_hi;
 		wire beff_hi_co_u;
 		am_add #(.W(32)) u_beff_hi (.a(sel_base_hi), .b({20'd0, lrs_hi_sel}), .ci(1'b0), .s(beff_hi), .co(beff_hi_co_u));

@@ -3,8 +3,8 @@ Lumiere GPU
 
 [![CI](https://github.com/awemorris/lumiere-gpu/actions/workflows/ci.yml/badge.svg)](https://github.com/awemorris/lumiere-gpu/actions/workflows/ci.yml)
 [![License: Zlib](https://img.shields.io/badge/License-Zlib-blue.svg)](https://opensource.org/licenses/Zlib)
-[![GHCI Standard: 1.0](https://img.shields.io/badge/GHCI-1.0-indigo.svg)](docs/ghci.md)
-[![Target: Xilinx XCKU5P](https://img.shields.io/badge/Target-Xilinx%20XCKU5P-emerald.svg)](boards/)
+[![GHCI Standard: v001 / v003](https://img.shields.io/badge/GHCI-v001%20%7C%20v003-indigo.svg)](ghci-v003.md)
+[![Target: Xilinx KC705 / XCKU5P](https://img.shields.io/badge/Target-KC705%20200MHz%20%7C%20XCKU5P%20400MHz-emerald.svg)](boards/)
 
 Gonna illuminate the world!
 
@@ -13,17 +13,26 @@ Gonna illuminate the world!
 `Lumiere GPU` is an open-source GPU hardware implementation
 (Verilog RTL) and accompanying driver software for Windows and Linux.
 It features the core paradigms and capability sets of Vulkan,
-DirectX 12, and Metal. Lumiere also proposes [GHCI 1.0](docs/ghci.md),
-a standardized set of `GPU Host Controller Interface` with
-`Shader ISA (GSI1)`.
+DirectX 12, and Metal. Lumiere also proposes the `GPU Host Controller Interface`
+(GHCI) with `Shader ISA (GSI1)`:
+- **GHCI Specifications:** [`ghci-v001.md`](ghci-v001.md) (GHCI 1.0 / Vulkan 1.0) and [`ghci-v003.md`](ghci-v003.md) (GHCI 1.1 / Vulkan 1.3).
+- **LSI Microarchitecture Specification (from v003):** [`atg1-v003.md`](atg1-v003.md) documents the internal LSI hardware design itself, separately from the GHCI host interface.
+
+### RTL Versions (`v001` / `v002` / `v003`)
+
+| Version | Date / Status | API / Spec | Directory | Description |
+| :--- | :--- | :--- | :--- | :--- |
+| **`v001`** | 2026-12-22 (frozen) | Vulkan 1.0 ([`ghci-v001.md`](ghci-v001.md)) | `rtl/gpu/gpu-v001/` | Unified single-tree RTL combining ASIC, Xilinx 7-Series, and UltraScale+ via preprocessor macro switches. |
+| **`v002`** | Verified (200 / 400 MHz) | Vulkan 1.0 ([`ghci-v001.md`](ghci-v001.md)) | `rtl/gpu/gpu-v002-asic/`<br>`rtl/gpu/gpu-v002-xilinx7/`<br>`rtl/gpu/gpu-v002-ultrascale+/` | Target-separated RTL for ASIC, Xilinx 7-Series, and UltraScale+ with target-specific FPGA optimizations. Full-chip Vivado P&R timing closure verified at **200 MHz on KC705** (`gfx-fpga-kc705`) and **400 MHz on XCKU5P** (`gfx-fpga-xcku5p`). |
+| **`v003`** | Under debug | Vulkan 1.3 ([`ghci-v003.md`](ghci-v003.md), [`atg1-v003.md`](atg1-v003.md)) | `rtl/gpu/gpu-v003-asic/`<br>`rtl/gpu/gpu-v003-xilinx7/`<br>`rtl/gpu/gpu-v003-ultrascale+/` | Target-separated Vulkan 1.3 RTL with per-target optimizations for ASIC, Xilinx 7-Series, and UltraScale+ (currently under bring-up / debug). |
 
 **Silicon & Microarchitectural Targets:**
 - **5nm ASIC version**
     - Targeting at least 1.7 GHz with standard automated synthesis.
     - Designed with a 13 FO4 logic-depth budget, fanout <= 16, and SRAM latency = 2.
-- **FPGA version**
-    - Targeting Xilinx UltraScale+.
-    - Full-chip 400 MHz timing closure verified on Xilinx Kintex UltraScale+ (`-2`).
+- **FPGA versions (`v002` verified)**
+    - **Xilinx 7-Series (KC705, `xc7k325tffg900-2`):** Full-chip **200 MHz** timing closure verified (`config/gfx-fpga-kc705.mk`, Vivado 2026.1).
+    - **Xilinx Kintex UltraScale+ (XCKU5P, `xcku5p-ffvb676-2-i`):** Full-chip **400 MHz** timing closure verified (`config/gfx-fpga-xcku5p.mk`, Vivado 2026.1).
 - The target performance varies from:
     - From low-end SoC (19.2 GFLOPS)
     - To high-end PCIe board (13.9 TFLOPS)
@@ -41,7 +50,8 @@ a standardized set of `GPU Host Controller Interface` with
 | gfx-vk10-su128        | 32           | 128          | 13.9 TFLOPS @1.7GHz    | Vulkan 1.0 Baseline           | ≈ RTX 5050 - RTX 5060           |
 | compute-node-su4      | 32           | 4            | 64 GFLOPS @500MHz      | QSFP28 RDMA Compute Node      | Xilinx XCKU5P                    |
 | compute-node-su16     | 32           | 16           | 1.7 TFLOPS @1.7GHz     | QSFP28 RDMA Compute Node      | 5nm ASIC                         |
-| gfx-fpga-xcku5p       | 4            | 1            | 3.2 GFLOPS @400MHz     | Basic Rendering               | Xilinx KU5P                      |
+| gfx-fpga-kc705        | 4            | 1            | 1.6 GFLOPS @200MHz     | Basic Rendering (UMA)         | Xilinx KC705 (XC7K325T)          |
+| gfx-fpga-xcku5p       | 4            | 1            | 3.2 GFLOPS @400MHz     | Basic Rendering (UMA)         | Xilinx XCKU5P (KU5P)             |
 
 ### Scalable Compute Cluster
 
@@ -124,8 +134,7 @@ Table of Contents
    - [Memory Hierarchy & Display Subsystem](#memory-hierarchy--display-subsystem)
 5. [Building, Simulation & Toolchain](#5-building-simulation--toolchain)
    - [Verification & Linting Tools](#verification--linting-tools)
-   - [FPGA Synthesis & Timing Results (XCKU5P 400 MHz)](#fpga-synthesis--timing-results-xcku5p-400-mhz)
-   - [High-Performance Full-Feature Synthesis (OOC Breakdown)](#high-performance-full-feature-synthesis-ooc-breakdown)
+   - [FPGA Synthesis & P&R Results (`v002`: KC705 200 MHz & XCKU5P 400 MHz)](#fpga-synthesis--pr-results-v002-kc705-200-mhz--xcku5p-400-mhz)
 6. [Repository Structure](#6-repository-structure)
 7. [Misc & Trivia](#7-misc--trivia)
 
@@ -195,8 +204,10 @@ DRAM Framebuffer ──> MC Priority Arbiter ──> Dual-Clock CDC AFIFO ──
 3. GHCI 1.0 Host Interface & System Topologies
 ----------------------------------------------
 
-Lumiere GPU implements the **GHCI 1.0 (GPU Host Controller
-Interface)** specification ([docs/ghci.md](docs/ghci.md)). GHCI
+Lumiere GPU implements the **GHCI (GPU Host Controller
+Interface)** specification ([`ghci-v001.md`](ghci-v001.md) for GHCI 1.0 / Vulkan 1.0,
+and [`ghci-v003.md`](ghci-v003.md) for GHCI 1.1 / Vulkan 1.3; internal LSI design for
+v003 is documented in [`atg1-v003.md`](atg1-v003.md)). GHCI
 defines an AHCI/xHCI-style unified programming interface for
 high-efficiency graphics and parallel compute GPUs.
 
@@ -373,54 +384,109 @@ make oxc           # Run openXC7 (Yosys + nextpnr) open-source FPGA flow
 - **Arithmetic Linter:** Verification ensures all signal arithmetic operators (`+`, `-`, `*`, etc.) remain strictly confined to `rtl/library/arith/`, guaranteeing DSP primitive mapping and 0 bare operators.
 - **Diagram Verification:** `python3 docs/svg/generate_svgs.py` generates and validates all architecture SVG diagrams with 100% compliant XML parsing.
 
-### FPGA Synthesis & Timing Results (XCKU5P 400 MHz)
+### FPGA Synthesis & P&R Results (`v002`: KC705 200 MHz & XCKU5P 400 MHz)
 
-The complete board top-level system ([`atg_xcku5p_top`](boards/xcku5p/atg_xcku5p_top.v))—integrating the
-full GPU core ([`atg_top`](rtl/gpu/top/atg_top.v)), PCIe 3.0 x4 XDMA bridge (`atg_xcku5p_pcie`),
-MIG DDR4 controller (`atg_xcku5p_mig`), Display Controller (`atg_dc`), JTAG bridge, and CDC/AXI
-infrastructure—achieves **full-chip 400 MHz timing closure** for the **Xilinx Kintex UltraScale+ KU5P**
-(`xcku5p-ffvb676-2-i`, Vivado 2026.1, build `v12`, all 362,352 / 362,352 nets routed with 0 failing endpoints;
-verified with evaluation package-pin constraints prior to carrier-specific pinout assignment).
+Both `v002` FPGA targets achieve **full-chip Vivado 2026.1 (`Default` strategy) timing closure and bitstream generation** with **0 Critical Warnings** and **0 DRC Errors** in UMA configuration (`CONFIG_BOARD_LOCAL_DRAM = 0`, integrating `atg_top`, PCIe bridge, Display Controller, JTAG bridge, and CDC/AXI infrastructure).
 
-#### Timing Closure Summary (400 MHz GPU Target, Full Chip)
+#### Overview Comparison (`v002` Full-Chip Vivado 2026.1)
 
-On tag `fpga-400mhz` and for `XCKU5P` (Kintex UltraScale+) device:
+| Target | Device | Config | RTL Tree | Target Clock | Post-Synth LUTs / FFs | Post-Route LUTs / FFs | BRAM / DSP | P&R WNS ($F_{\max}$) | WHS / WPWS | Failing Endpoints |
+| :--- | :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **KC705** (`atg_kc705_top`) | `xc7k325tffg900-2` | [`config/gfx-fpga-kc705.mk`](config/gfx-fpga-kc705.mk) | `rtl/gpu/gpu-v002-xilinx7/` | **200 MHz** (`5.000 ns`) | `170,067` (83.45%) / `162,740` (39.93%) | `164,603` (80.77%) / `164,171` (40.28%) | `145.5` (32.70%) / `128` (15.24%) | **+0.043 ns** (`201.7 MHz`) | `+0.016 ns` / `0.000 ns` | **0 / 389,630** |
+| **XCKU5P** (`atg_xcku5p_top`) | `xcku5p-ffvb676-2-i` | [`config/gfx-fpga-xcku5p.mk`](config/gfx-fpga-xcku5p.mk) | `rtl/gpu/gpu-v002-ultrascale+/` | **400 MHz** (`2.500 ns`) | `130,305` (60.06%) / `147,663` (34.03%) | `127,956` (58.98%) / `149,848` (34.53%) | `158.0` (32.92%) / `109` (5.98%) | **+0.020 ns** (`403.2 MHz`) | `+0.010 ns` / `0.000 ns` | **0 / 371,268** |
 
-| Clock Domain | Period / Frequency | Setup Slack (WNS) | $F_{\max}$ | TNS | Failing Setup Endpoints | Status |
+---
+
+#### 1. Xilinx 7-Series — KC705 200 MHz (`v002`, `config/gfx-fpga-kc705.mk`)
+
+- **Board Top / RTL:** [`boards/kc705/atg_kc705_top.v`](boards/kc705/atg_kc705_top.v), `rtl/gpu/gpu-v002-xilinx7/`, `rtl/library-xilinx7/`
+- **Tool / Strategy:** Vivado 2026.1 (Build 6511674), `VIVADO_STRATEGY=Default`, `xc7k325tffg900-2`
+- **Bitstream:** `atg_kc705_top.bit` (`11,443,817 B`, 0 Critical Warnings, 0 DRC Errors)
+
+**Synthesis vs. Post-Route Utilization (`xc7k325tffg900-2`):**
+
+| Resource | Post-Synth (`opt_design`) | Post-Route (P&R) | Available | P&R Utilization |
+| :--- | :---: | :---: | :---: | :---: |
+| **Slice LUTs** | 170,067 (83.45%) | **164,603** (`159,478` Logic, `5,125` Memory) | 203,800 | **80.77%** |
+| **Slice Registers (FF)** | 162,740 (39.93%) | **164,171** | 407,600 | **40.28%** |
+| **Slice** | — | **50,370** | 50,950 | **98.86%** |
+| **Block RAM Tile** | 145.5 (32.70%) | **145.5** (`130` RAMB36E1, `31` RAMB18E1) | 445 | **32.70%** |
+| **DSP48E1** | 128 (15.24%) | **128** | 840 | **15.24%** |
+
+**Post-Route Timing Summary (`atg_kc705_top`, 200 MHz Target):**
+
+| Clock Domain | Period / Frequency | Setup Slack (WNS) | Hold Slack (WHS) | TNS / THS | Failing Setup Endpoints | Status |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **`g_out` (GPU Core `gclk`)** | **2.500 ns / 400.00 MHz** | **+0.044 ns** | **407.2 MHz** | **0.000 ns** | **0 / 359,423** | **PASS** |
-| `mmcm_clkout0` (DDR4 MIG UI) | 3.000 ns / 333.33 MHz | +0.028 ns | 336.5 MHz | 0.000 ns | 0 / 32,611 | PASS |
-| `user_clk` (PCIe AXI) | 4.000 ns / 250.00 MHz | +0.244 ns | 266.2 MHz | 0.000 ns | 0 / 45,609 | PASS |
-| `pipe_clk` (PCIe PIPE) | 4.000 ns / 250.00 MHz | +0.223 ns | 264.8 MHz | 0.000 ns | 0 / 2,399 | PASS |
-| `sysclk` (Board Input) | 5.000 ns / 200.00 MHz | +3.614 ns | — | 0.000 ns | 0 / 25 | PASS |
-| **Full Design (Setup / Hold / PW)** | — | **+0.028 ns** (WHS **+0.007 ns**, WPWS **0.000 ns**) | — | **0.000 ns** | **0 / 531,877** (Hold **0 / 531,367**, PW **0 / 246,635**) | **PASS** |
+| **`g_out` (GPU Core `gclk`)** | **5.000 ns / 200.00 MHz** | **+0.043 ns** (`201.7 MHz`) | **+0.016 ns** | 0.000 / 0.000 ns | **0 / 301,068** | **PASS** |
+| `b_px` (Display 720p `pclk`) | 13.474 ns / 74.22 MHz | +4.598 ns | +0.061 ns | 0.000 / 0.000 ns | 0 / 1,576 | PASS |
+| `a_px` (Display VGA `pclk`) | 39.706 ns / 25.19 MHz | +30.852 ns | +0.061 ns | 0.000 / 0.000 ns | 0 / 1,576 | PASS |
+| `pcie_refclk` | 10.000 ns / 100.00 MHz | +9.029 ns | +0.172 ns | 0.000 / 0.000 ns | 0 / 28 | PASS |
+| **Full Design (Setup / Hold / PW)** | — | **+0.043 ns** | **+0.016 ns** (WPWS **0.000 ns**) | **0.000 / 0.000 ns** | **0 / 389,630** (PW **0 / 173,755**) | **PASS** |
 
-#### Device Resource Utilization (`xcku5p-ffvb676-2-i`)
+**Post-Route Hierarchical Utilization (`atg_kc705_top`):**
 
-| Resource | Used | Available | Utilization |
-| :--- | :---: | :---: | :---: |
-| **CLB LUTs** | **192,583** (`185,845` Logic, `6,738` Memory) | 216,960 | **88.76%** |
-| **CLB Registers (FF)** | **233,107** (`233,055` FF, `51` Latch, `1` AND/OR) | 433,920 | **53.72%** |
-| **CLB** | **26,958** (`14,506` CLBL, `12,452` CLBM) | 27,120 | **99.40%** |
-| **Block RAM Tile** | **155.5** (`137` RAMB36, `37` RAMB18) | 480 | **32.40%** |
-| **DSP48E2** | **163** | 1,824 | **8.94%** |
+| Module Instance | RTL Block | Slice LUTs | FFs | RAMB36 / RAMB18 | DSP48E1 |
+| :--- | :--- | :---: | :---: | :---: | :---: |
+| `gpu` | `atg_top` (Total Core) | **145,547** | **147,696** | **112 / 29** | **128** |
+| ├── `g_su_legacy_xbar.g_su[0].su` | `atg_su` (Shader Unit) | 44,941 | 42,453 | 29 / 9 | 29 |
+| ├── `g_rx.rx` | `atg_rx` (Rasterizer) | 32,659 | 27,667 | 0 / 0 | 16 |
+| ├── `g_rop.rop` | `atg_rop` (Render Output Backend) | 18,828 | 19,257 | 0 / 0 | 36 |
+| ├── `g_tu.tu` | `atg_tu` (Texture Unit) | 16,791 | 18,616 | 32 / 20 | 22 |
+| ├── `cp` | `atg_cp` (Command Processor) | 12,464 | 15,169 | 1 / 0 | 0 |
+| ├── `g_vf.vf` | `atg_vf` (Vertex Fetcher) | 5,525 | 9,429 | 0 / 0 | 2 |
+| ├── `mc` | `atg_mc` (Memory Controller) | 5,056 | 5,604 | 0 / 0 | 0 |
+| ├── `g_cpu.cpu` | `atg_cpu` (RV32IM CP Core + FW BRAM) | 4,638 | 5,243 | 48 / 0 | 4 |
+| ├── `g_dc.g_dc_inst[0].dc` | `atg_dc` (Display Controller) | 3,551 | 3,147 | 2 / 0 | 19 |
+| └── `g_atom.atom` | `atg_mc_atom` (Atomic Engine) | 315 | 440 | 0 / 0 | 0 |
+| `pcie` | `atg_kc705_pcie` (PCIe Bridge + CDC) | 17,227 | 13,499 | 18 / 2 | 0 |
+| `host_pipe` / `bar0` / `jtag` | Board AXI / JTAG Infrastructure | 1,627 | 2,887 | 0 / 0 | 0 |
 
-#### Module Hierarchy & Per-Block $F_{\max}$ Breakdown (`gpu` / `atg_top` & Board IPs)
+---
 
-| Module Instance | RTL Block | CLB LUTs | FFs | BRAM (36/18) | DSP48E2 | Setup Slack (WNS) | $F_{\max}$ |
-| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| `gpu` | [`atg_top`](rtl/gpu/top/atg_top.v) (Total Core) | **162,829** | **196,735** | **79 / 36** | **160** | **+0.044 ns** | **407.2 MHz** |
-| ├── `g_su_legacy_xbar.g_su[0].su` | [`atg_su`](rtl/gpu/su/atg_su.v) (Shader Unit, FPU `+0.059 ns`) | 37,584 | 44,376 | 27 / 5 | 18 | +0.054 ns | 408.8 MHz |
-| ├── `g_rx.rx` | [`atg_rx`](rtl/gpu/rx/atg_rx.v) (Rasterizer: `setup +0.045`, `scan +0.105`, `frag +0.044`) | 39,339 | 36,930 | 0 / 0 | 32 | +0.044 ns | 407.2 MHz |
-| ├── `g_tu.tu` | [`atg_tu`](rtl/gpu/tu/atg_tu.v) (Texture Unit, 4-bank L1) | 30,696 | 43,223 | 32 / 31 | 53 | +0.072 ns | 411.9 MHz |
-| ├── `g_rop.rop` | [`atg_rop`](rtl/gpu/rop/atg_rop.v) (Render Output Backend, `wb +0.066 ns`) | 22,749 | 29,177 | 0 / 0 | 36 | +0.057 ns | 409.3 MHz |
-| ├── `mc` | [`atg_mc`](rtl/gpu/mc/atg_mc.v) (Memory Controller + L2) | 13,516 | 15,861 | 16 / 0 | 0 | +0.045 ns | 407.3 MHz |
-| ├── `g_vf.vf` | [`atg_vf`](rtl/gpu/vf/atg_vf.v) (Vertex Fetcher) | 7,528 | 14,691 | 0 / 0 | 2 | +0.045 ns | 407.3 MHz |
-| ├── `cp` | [`atg_cp`](rtl/gpu/cp/atg_cp.v) (Command Processor) | 5,753 | 7,420 | 2 / 0 | 0 | +0.085 ns | 414.1 MHz |
-| ├── `g_dc.dc` | [`atg_dc`](rtl/gpu/dc/atg_dc.v) (Display Controller) | 4,862 | 3,990 | 2 / 0 | 19 | +0.047 ns | 407.7 MHz |
-| └── `g_atom.atom` | [`atg_mc_atom`](rtl/gpu/mc/atg_mc_atom.v) (Atomic Engine) | 363 | 220 | 0 / 0 | 0 | +0.150 ns | 425.5 MHz |
-| `mig` | [`atg_xcku5p_mig`](boards/xcku5p/lib/atg_xcku5p_mig.v) (DDR4 + `PIPE_W=1` @ 333.3 MHz) | 15,066 | 17,061 | 25 / 1 | 3 | +0.028 ns | 336.5 MHz |
-| `pcie` | [`atg_xcku5p_pcie`](boards/xcku5p/lib/atg_xcku5p_pcie.v) (PCIe 3.0 x4 @ 250 MHz) | 10,962 | 14,339 | 33 / 0 | 0 | +0.223 ns | 264.8 MHz |
+#### 2. Xilinx UltraScale+ — XCKU5P 400 MHz (`v002`, `config/gfx-fpga-xcku5p.mk`)
+
+- **Board Top / RTL:** [`boards/xcku5p/atg_xcku5p_top.v`](boards/xcku5p/atg_xcku5p_top.v), `rtl/gpu/gpu-v002-ultrascale+/`, `rtl/library-us+/`
+- **Tool / Strategy:** Vivado 2026.1 (Build 6511674), `VIVADO_STRATEGY=Default`, `xcku5p-ffvb676-2-i`
+- **Bitstream:** `atg_xcku5p_top.bit` (`12,824,502 B`, 0 Critical Warnings, 0 DRC Errors)
+
+**Synthesis vs. Post-Route Utilization (`xcku5p-ffvb676-2-i`):**
+
+| Resource | Post-Synth (`opt_design`) | Post-Route (P&R) | Available | P&R Utilization |
+| :--- | :---: | :---: | :---: | :---: |
+| **CLB LUTs** | 130,305 (60.06%) | **127,956** (`121,732` Logic, `6,224` Memory) | 216,960 | **58.98%** |
+| **CLB Registers (FF)** | 147,663 (34.03%) | **149,848** | 433,920 | **34.53%** |
+| **CLB** | — | **24,563** | 27,120 | **90.57%** |
+| **Block RAM Tile** | 158.0 (32.92%) | **158.0** (`145` RAMB36E2, `26` RAMB18E2) | 480 | **32.92%** |
+| **DSP48E2** | 109 (5.98%) | **109** | 1,824 | **5.98%** |
+
+**Post-Route Timing Summary (`atg_xcku5p_top`, 400 MHz Target):**
+
+| Clock Domain | Period / Frequency | Setup Slack (WNS) | Hold Slack (WHS) | TNS / THS | Failing Setup Endpoints | Status |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`g_out` (GPU Core `gclk`)** | **2.500 ns / 400.00 MHz** | **+0.020 ns** (`403.2 MHz`) | **+0.010 ns** | 0.000 / 0.000 ns | **0 / 283,544** | **PASS** |
+| `user_clk` (PCIe AXI) | 4.000 ns / 250.00 MHz | +0.169 ns | +0.010 ns | 0.000 / 0.000 ns | 0 / 40,399 | PASS |
+| `pipe_clk` (PCIe PIPE) | 4.000 ns / 250.00 MHz | +1.364 ns | +0.013 ns | 0.000 / 0.000 ns | 0 / 2,400 | PASS |
+| `px_a` (Display `pclk`) | 39.706 ns / 25.19 MHz | +37.526 ns | +0.022 ns | 0.000 / 0.000 ns | 0 / 732 | PASS |
+| `pcie_refclk` | 10.000 ns / 100.00 MHz | +7.804 ns | +0.012 ns | 0.000 / 0.000 ns | 0 / 3,694 | PASS |
+| **Full Design (Setup / Hold / PW)** | — | **+0.020 ns** | **+0.010 ns** (WPWS **0.000 ns**) | **0.000 / 0.000 ns** | **0 / 371,268** (PW **0 / 161,615**) | **PASS** |
+
+**Post-Route Hierarchical Utilization (`atg_xcku5p_top`):**
+
+| Module Instance | RTL Block | CLB LUTs | FFs | RAMB36 / RAMB18 | DSP48E2 |
+| :--- | :--- | :---: | :---: | :---: | :---: |
+| `gpu` | `atg_top` (Total Core) | **116,563** | **132,149** | **112 / 26** | **109** |
+| ├── `g_su_legacy_xbar.g_su[0].su` | `atg_su` (Shader Unit) | 37,349 | 35,750 | 29 / 9 | 29 |
+| ├── `g_rx.rx` | `atg_rx` (Rasterizer) | 19,550 | 18,982 | 0 / 0 | 16 |
+| ├── `g_tu.tu` | `atg_tu` (Texture Unit) | 17,851 | 19,739 | 32 / 16 | 22 |
+| ├── `g_rop.rop` | `atg_rop` (Render Output Backend) | 15,093 | 18,017 | 0 / 0 | 36 |
+| ├── `cp` | `atg_cp` (Command Processor) | 9,118 | 8,700 | 1 / 0 | 0 |
+| ├── `g_vf.vf` | `atg_vf` (Vertex Fetcher) | 5,562 | 9,264 | 0 / 1 | 2 |
+| ├── `g_cpu.cpu` | `atg_cpu` (RV32IM CP Core + FW BRAM) | 4,964 | 6,234 | 48 / 0 | 4 |
+| ├── `mc` | `atg_mc` (Memory Controller) | 4,571 | 12,372 | 0 / 0 | 0 |
+| ├── `g_dc.dc` | `atg_dc` (Display Controller) | 1,483 | 1,806 | 2 / 0 | 0 |
+| └── `g_atom.atom` | `atg_mc_atom` (Atomic Engine) | 310 | 440 | 0 / 0 | 0 |
+| `pcie` | `atg_xcku5p_pcie` (PCIe 3.0 x4 @ 250 MHz) | 10,753 | 15,354 | 33 / 0 | 0 |
+| `host_pipe` / `bar0` / `jtag` | Board AXI / JTAG Infrastructure | 565 | 2,111 | 0 / 0 | 0 |
 
 ---
 
@@ -429,35 +495,32 @@ On tag `fpga-400mhz` and for `XCKU5P` (Kintex UltraScale+) device:
 
 ```
 lumiere-gpu/
+├── ghci-v001.md                  # GHCI 1.0 Specification & GSI1 Shader ISA (Vulkan 1.0)
+├── ghci-v003.md                  # GHCI 1.1 Specification & GSI1 Shader ISA (Vulkan 1.3)
+├── atg1-v003.md                  # ATG1 v003 LSI Microarchitecture Design Specification
+├── config/                       # Preset Build Configurations (gfx-fpga-kc705.mk, gfx-fpga-xcku5p.mk, ...)
 ├── rtl/                          # Complete Verilog-2005 Synthesizable RTL
 │   ├── bsp/                      # Board Support Packages (generic, xilinx7, pcie)
-│   ├── library/                  # Reusable Hardware Infrastructure
-│   │   ├── arith/                # Hardware arithmetic (DSP48E1 am_mul, am_add, am_div, am_shift)
-│   │   ├── bus/                  # Bus primitives (am_skid, am_afifo_bram, am_axi_master)
-│   │   └── fp/                   # IEEE-754 FP32 / FP16 cores (am_fpu_core, am_fp_*)
-│   └── gpu/                      # GPU Core Execution Blocks
-│       ├── cp/                   # Command Processor (RV32IM, multi-queue, page walker)
-│       ├── blt/                  # 2D Blitter & MSAA 4x Resolve Engine
-│       ├── vf/                   # Vertex Fetcher & Post-Transform Vertex Cache (PT-VC)
-│       ├── su/                   # Scalable SIMT Shader Unit & Scalar PEs
-│       ├── rx/                   # Hierarchical Rasterizer (Coarse Tile, Fine Scan, DDA Bary)
-│       ├── tu/                   # Texture Unit (MSHR, Interleaved Cache, Sampler)
-│       ├── rop/                  # Render Output Backend (Tile Buffer, Hazard Lock, Blend)
-│       ├── mc/                   # Memory Controller (Flat Crossbar, Coalescer, Shared L2 LLC)
-│       ├── dc/                   # Display Controller (Independent pclk, AFIFO, Digital Video)
-│       └── top/                  # SoC Top-Level Integration (atg_top)
-├── boards/                       # Board Top-Level Wrappers & Constraints (Xilinx XCKU5P, ZCU106, KC705)
-├── docs/                         # Specifications & Architectural Documentation
-│   ├── ghci.md                   # GHCI 1.0 Specification & GSI1 Shader ISA Standard
-│   ├── style.md                  # Verilog-2005 Coding Standard & Guardrails
-│   └── svg/                      # Vector Architecture & Datapath Diagrams (11 SVGs)
+│   ├── library/                  # Base Reusable Hardware Infrastructure (arith, bus, fp, mem)
+│   ├── library-asic/             # ASIC-Optimized Library Primitives
+│   ├── library-dw/               # Synopsys DesignWare Wrapper Library
+│   ├── library-xilinx7/          # Xilinx 7-Series Library Primitives (DSP48E1, CARRY4, RAMB36E1)
+│   ├── library-us+/              # Xilinx UltraScale+ Library Primitives (DSP48E2, CARRY8, RAMB36E2)
+│   ├── mpu/                      # RISC-V RV64G 3-SMT CPU Subsystem for FPGA SoC Integration
+│   └── gpu/                      # Versioned & Target-Separated GPU Core RTL
+│       ├── gpu-v001/             # 2026-12-22 Vulkan 1.0 RTL (macro-switched ASIC/7-Series/US+)
+│       ├── gpu-v002-asic/        # Vulkan 1.0 ASIC-Dedicated RTL (13 FO4, FO<=16, SRAM lat=2)
+│       ├── gpu-v002-xilinx7/     # Vulkan 1.0 Xilinx 7-Series RTL (KC705 200 MHz verified)
+│       ├── gpu-v002-ultrascale+/ # Vulkan 1.0 Xilinx UltraScale+ RTL (XCKU5P 400 MHz verified)
+│       ├── gpu-v003-asic/        # Vulkan 1.3 ASIC-Dedicated RTL (under debug)
+│       ├── gpu-v003-xilinx7/     # Vulkan 1.3 Xilinx 7-Series RTL (under debug)
+│       └── gpu-v003-ultrascale+/ # Vulkan 1.3 Xilinx UltraScale+ RTL (under debug)
+├── boards/                       # Board Top-Level Wrappers & Constraints (Xilinx KC705, XCKU5P, ZCU106)
+├── docs/                         # Architectural Notes, Coding Standards & Vector Diagrams (SVGs)
 ├── fw/cp/                        # Command Processor Firmware (C / Assembly for RV32IM)
 ├── include/                      # Shared RTL Verilog Headers & C Definitions
 ├── mk/                           # Build, Linting, Configuration, and Firmware Tools
-├── sim/                          # Testbenches & Simulation Harnesses
-│   ├── tb/                       # Directed Unit Testbenches (Icarus Verilog)
-│   ├── verilator/                # Full-System C++ Cycle-Accurate Verilator Harness
-│   └── vectors/                  # Golden Test Vectors & Geometry Datasets
+├── sim/                          # Testbenches & Simulation Harnesses (Icarus Verilog & Verilator)
 └── spec/                         # Formal Module Specifications (One per RTL module)
 ```
 

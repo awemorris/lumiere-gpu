@@ -581,9 +581,9 @@ module atg_vf_asm (
 			wire vf_n  = !vb_valid_r[3 - gb] || vb_ready;
 			wire cp_i  = st_is_send_r[gb]   && vf_i && !carry_z_r[gb];
 			wire cp_n  = st_is_send_r[4+gb] && vf_n && !carry_z_r[4+gb];
-			wire ic_i  = in_inst_ne_r[gb]   && (cnt_2 != 2'd0);
+			wire ic_i  = in_inst_ne_r[gb]   && (cnt_4 != 2'd0);
 			wire ic_n  = in_inst_ne_r[3-gb] && (cnt_3 != 2'd0);
-			wire ea_i  = lane_early_b[gb]   && (cnt_2 == 2'd0);
+			wire ea_i  = lane_early_b[gb]   && (cnt_4 == 2'd0);
 			wire ea_n  = lane_early_b[3-gb] && (cnt_3 == 2'd0);
 			wire sp_i  = st_is_send_r[gb]   && vf_i && carry_z_r[gb]   && in_v_r[gb]   && !in_rst_r[gb]   && !ic_i && !ea_i;
 			wire sp_n  = st_is_send_r[4+gb] && vf_n && carry_z_r[4+gb] && in_v_r[4+gb] && !in_rst_r[3-gb] && !ic_n && !ea_n;
@@ -1019,7 +1019,7 @@ module atg_vf_asm (
 				st_is_next_r <= 8'hFF;
 			end
 			if (st_is_next_r[0] && in_v_r[0]) begin
-				if (!(in_rst_r[0] || (in_inst_ne_r[0] && cnt_2 != 2'd0)) || (in_rst_r[0] && in_last_r[0]))
+				if (!(in_rst_r[0] || (in_inst_ne_r[0] && cnt_7 != 2'd0)) || (in_rst_r[0] && in_last_r[0]))
 					st_is_next_r <= 8'd0;
 			end
 			if (st_is_next_r[7] && in_v_r[7] && !(in_rst_r[7] || (in_inst_ne_r[7] && cnt_5 != 2'd0)))
@@ -1029,7 +1029,7 @@ module atg_vf_asm (
 			if (st_is_next_r[6] && in_v_r[11] && in_rst_r[5] && in_last_r[2])
 				st_is_prims_1_r[7:0] <= 8'hFF;
 			if (st_is_next_r[4] && in_v_r[4]) begin
-				if (in_rst_r[4] || (in_inst_ne_r[4] && cnt_2 != 2'd0)) begin
+				if (in_rst_r[4] || (in_inst_ne_r[4] && cnt_7 != 2'd0)) begin
 					if (in_rst_r[4] && in_last_r[0]) begin
 						st_is_prims_r[15:8]   <= 8'hFF;
 						st_is_prims_1_r[15:8] <= 8'hFF;
@@ -1038,7 +1038,7 @@ module atg_vf_asm (
 					st_is_alloc_r[15:8] <= 8'hFF;
 				end
 			end
-			if (st_is_next_r[5] && in_v_r[5] && !(in_rst_r[5] || (in_inst_ne_r[5] && cnt_2 != 2'd0)))
+			if (st_is_next_r[5] && in_v_r[5] && !(in_rst_r[5] || (in_inst_ne_r[5] && cnt_5 != 2'd0)))
 				st_is_alloc_r[23:16] <= 8'hFF;
 
 			if (st_is_alloc_r[6] && vl_gnt)

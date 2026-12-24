@@ -582,10 +582,18 @@ module atg_tu_ycbcr (
 	am_sub #(.W(16)) u_sub_g2 (.a(s12_g_tmp), .b(s12_p_gr), .bi(1'b0), .d(g_fix_w), .bo(g2_bo_u));
 
 	(* extract_reset = "no" *) reg [15:0] s13_r_fix, s13_g_fix, s13_b_fix;
+	(* extract_reset = "no", keep = "true", dont_touch = "true" *) reg [2:0] s13_sgn_lo, s13_sgn_hi, s13_sgn_f;
+	(* extract_reset = "no", keep = "true", dont_touch = "true" *) reg [7:0] s13_r_nz1, s13_g_nz1, s13_b_nz1;
 	always @(posedge clk) begin
-		s13_r_fix <= s12_r_fix;
-		s13_g_fix <= g_fix_w;
-		s13_b_fix <= s12_b_fix;
+		s13_r_fix  <= s12_r_fix;
+		s13_g_fix  <= g_fix_w;
+		s13_b_fix  <= s12_b_fix;
+		s13_r_nz1  <= s12_r_fix[11:4];
+		s13_g_nz1  <= g_fix_w[11:4];
+		s13_b_nz1  <= s12_b_fix[11:4];
+		s13_sgn_lo <= {s12_b_fix[15], g_fix_w[15], s12_r_fix[15]};
+		s13_sgn_hi <= {s12_b_fix[15], g_fix_w[15], s12_r_fix[15]};
+		s13_sgn_f  <= {s12_b_fix[15], g_fix_w[15], s12_r_fix[15]};
 	end
 
 	/* --------------------------------------------------------------------- */
@@ -598,17 +606,23 @@ module atg_tu_ycbcr (
 		s14_do_conv <= {{12{p_do_conv13[1]}}, {12{p_do_conv13[0]}}};
 
 	wire [31:0] s14_ch_fp [0:2];
+	wire [2:0]  s13_sgn_u;
 	generate
 	for (gc = 0; gc < 3; gc = gc + 1) begin : g_fp_pack
-		wire [15:0] v16    = (gc == 0) ? s13_r_fix : (gc == 1) ? s13_g_fix : s13_b_fix;
-		wire [11:0] oh12   = q12_onehot(v16[11:0]);
-		wire        hi_nz  = |v16[11:8];
-		wire        mid_nz = |v16[7:4];
-		wire        mask_m = v16[15] || (|v16[14:12]);
-		wire [10:0] vc_w   = mask_m ? 11'd0 :
-		                     hi_nz  ? v16[10:0] :
-		                     mid_nz ? {v16[6:0], 4'd0} : {v16[2:0], 8'd0};
-		wire [3:0]  foh_w  = {
+		wire [15:0] v16     = (gc == 0) ? s13_r_fix : (gc == 1) ? s13_g_fix : s13_b_fix;
+		wire [7:0]  vnz1    = (gc == 0) ? s13_r_nz1 : (gc == 1) ? s13_g_nz1 : s13_b_nz1;
+		wire [11:0] oh12    = q12_onehot(v16[11:0]);
+		wire        hi_nz_0 = |v16[11:8];
+		wire        mid_nz_0= |v16[7:4];
+		wire        hi_nz_1 = |vnz1[7:4];
+		wire        mid_nz_1= |vnz1[3:0];
+		wire        ge_one  = |v16[14:12];
+		wire        mask_lo = s13_sgn_lo[gc] || ge_one;
+		wire        mask_hi = s13_sgn_hi[gc] || ge_one;
+		wire [5:0]  vc_lo_r = hi_nz_0  ? v16[5:0]   : mid_nz_0 ? {v16[1:0], 4'd0} : 6'd0;
+		wire [4:0]  vc_hi_r = hi_nz_1  ? v16[10:6]  : mid_nz_1 ? v16[6:2]         : {v16[2:0], 2'd0};
+		wire [10:0] vc_w    = {mask_hi ? 5'd0 : vc_hi_r, mask_lo ? 6'd0 : vc_lo_r};
+		wire [3:0]  foh_w   = {
 			oh12[8]  || oh12[4] || oh12[0],
 			oh12[9]  || oh12[5] || oh12[1],
 			oh12[10] || oh12[6] || oh12[2],
@@ -624,9 +638,10 @@ module atg_tu_ycbcr (
 			r14_foh_lo  <= foh_w;
 			r14_foh_hi  <= foh_w;
 			r14_ohe     <= oh12;
-			r14_is_zero <= v16[15] || (!(|v16[14:0]));
-			r14_is_one  <= !v16[15] && (|v16[14:12]);
+			r14_is_zero <= s13_sgn_f[gc] || (!(|v16[14:0]));
+			r14_is_one  <= !s13_sgn_f[gc] && ge_one;
 		end
+		assign s13_sgn_u[gc] = v16[15];
 
 		wire [5:0] sh_lo =
 			({6{r14_foh_lo[0]}} & r14_vc[5:0]) |
@@ -653,7 +668,7 @@ module atg_tu_ycbcr (
 			o_rgba[bo*4 +: 4] <= s14_do_conv[bo] ? s14_rgb_fp[bo*4 +: 4] : p_rgba[14][bo*4 +: 4];
 	end
 
-	wire unused_ycc_ok = &{1'b0, p_range[5], s1_range_y[3:1], sub_bo_u, sc_co_u, mat_co_u, m1_co_u, g2_bo_u};
+	wire unused_ycc_ok = &{1'b0, p_range[5], s1_range_y[3:1], sub_bo_u, sc_co_u, mat_co_u, m1_co_u, g2_bo_u, s13_sgn_u};
 endmodule
 
 `default_nettype wire

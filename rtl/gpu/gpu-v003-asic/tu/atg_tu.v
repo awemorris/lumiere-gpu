@@ -794,43 +794,6 @@ module atg_tu #(
 			dt_tex_c          <= 1'b0;
 			dt_samp_c         <= 1'b0;
 			dt_tex_hit_r      <= 1'b0;
-		end else if (sab_q[20]) begin
-			dt_fault       <= 1'b0;
-			dt_tex_valid   <= 1'b0;
-			dt_samp_valid  <= 1'b0;
-			dt_ycbcr_valid <= 1'b0;
-			if (st_we && (st_idx == 10'h1FC)) begin : g_tu_sess_abort_rst
-				integer ti, tj;
-				desc_table_mode <= 1'b0;
-				legacy_desc_wr  <= 1'b0;
-				ycbcr_tbl_va    <= 64'd0;
-				for (ti = 0; ti < 2; ti = ti + 1)
-					for (tj = 0; tj < 8; tj = tj + 1) begin
-						tex_tbl_va[ti][tj]  <= 64'd0;
-						tex_tbl_sz[ti][tj]  <= 16'd0;
-						samp_tbl_va[ti][tj] <= 64'd0;
-						samp_tbl_sz[ti][tj] <= 16'd0;
-					end
-			end
-			if (st_we && (st_idx == {1'b0, S_YCBCR_TBL_LO}))
-				ycbcr_tbl_va[31:0]  <= st_wdata;
-			if (st_we && (st_idx == {1'b0, S_YCBCR_TBL_HI}))
-				ycbcr_tbl_va[63:32] <= st_wdata;
-			/* Drain in-flight DT AMB responses cleanly without issuing new requests */
-			if ((dt_st == DT_TEX_RSP) && !(rsp_valid && rsp_tag == 8'h80))
-				dt_st <= DT_TEX_RSP;
-			else if ((dt_st == DT_SAMP_RSP) && !(rsp_valid && rsp_tag == 8'h81))
-				dt_st <= DT_SAMP_RSP;
-			else if ((dt_st == DT_YCBCR_RSP) && !(rsp_valid && rsp_tag == 8'h82))
-				dt_st <= DT_YCBCR_RSP;
-			else if ((dt_st == DT_TEX_REQ) && req_ready)
-				dt_st <= DT_TEX_RSP;
-			else if ((dt_st == DT_SAMP_REQ) && req_ready)
-				dt_st <= DT_SAMP_RSP;
-			else if ((dt_st == DT_YCBCR_REQ) && req_ready)
-				dt_st <= DT_YCBCR_RSP;
-			else
-				dt_st <= DT_IDLE;
 		end else begin
 			dt_fault      <= 1'b0;
 			if (st_we && (st_idx == 10'h1FC)) begin : g_tu_sess_rst
@@ -1397,6 +1360,29 @@ module atg_tu #(
 				dt_st <= DT_IDLE;
 			default: dt_st <= DT_IDLE;
 			endcase
+			if (sab_q[20]) begin
+				dt_fault       <= 1'b0;
+				dt_tex_valid   <= 1'b0;
+				dt_samp_valid  <= 1'b0;
+				dt_ycbcr_valid <= 1'b0;
+			end
+			if (sab_q[21]) begin
+				/* Drain in-flight DT AMB responses cleanly without issuing new requests */
+				if ((dt_st == DT_TEX_RSP) && !(rsp_valid && rsp_tag == 8'h80))
+					dt_st <= DT_TEX_RSP;
+				else if ((dt_st == DT_SAMP_RSP) && !(rsp_valid && rsp_tag == 8'h81))
+					dt_st <= DT_SAMP_RSP;
+				else if ((dt_st == DT_YCBCR_RSP) && !(rsp_valid && rsp_tag == 8'h82))
+					dt_st <= DT_YCBCR_RSP;
+				else if ((dt_st == DT_TEX_REQ) && req_ready)
+					dt_st <= DT_TEX_RSP;
+				else if ((dt_st == DT_SAMP_REQ) && req_ready)
+					dt_st <= DT_SAMP_RSP;
+				else if ((dt_st == DT_YCBCR_REQ) && req_ready)
+					dt_st <= DT_YCBCR_RSP;
+				else
+					dt_st <= DT_IDLE;
+			end
 		end
 	end
 
@@ -1715,7 +1701,7 @@ module atg_tu #(
 		dt_midx_co_u, dt_wra_co_u, dt_wp3_co_u, dt_hp3_co_u, dt_wh_co_u, dt_rr64_co_u,
 		dt_bdiv_w_r_u, dt_bdiv_h_r_u, dt_bdiv_w_q, dt_bdiv_h_q, dt_w_p3[1:0], dt_h_p3[1:0],
 		dt_m_hi24[23:16], dt_add_b_co, dt_mip_row_r64_sum[5:0],
-		sab_q[23:21], rst_n_sub[7:3], (ENABLE_NON_UNIFORM_TEX_IDX != 0),
+		sab_q[23:22], rst_n_sub[7:3], (ENABLE_NON_UNIFORM_TEX_IDX != 0),
 		tc_red_mode, tc_ycbcr_en, tc_ycbcr_cfg, dt_ycbcr_cfg_eff, dt_ycbcr_idx};
 endmodule
 

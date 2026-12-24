@@ -345,29 +345,47 @@ reg [39:0] rr14 [0:3];
 			for (rm_i = 2; rm_i <= 13; rm_i = rm_i + 1)
 				rm_p[rm_i] <= rm_p[rm_i - 1];
 		end
+		wire [3:0] mm_act = (NEAREST_ONLY != 0) ? 4'b0001 : {
+			(w5[67:51] != 17'd0) && (wp5 != 17'd0),
+			(w5[50:34] != 17'd0) && (wp5 != 17'd0),
+			(w5[33:17] != 17'd0) && (wp5 != 17'd0),
+			(w5[16:0]  != 17'd0) && (wp5 != 17'd0)
+		};
+		wire mm_is_min5 = (rm_p[5] == 2'd1);
+		wire mm_is_min6 = (rm_p[6] == 2'd1);
+		wire mm_is_min7 = (rm_p[7] == 2'd1);
+		reg  mm_any_6, mm_any_7;
+		always @(posedge clk) begin
+			mm_any_6 <= |mm_act;
+			mm_any_7 <= mm_any_6;
+		end
 		for (gc = 0; gc < 4; gc = gc + 1) begin : g_mm_ch
-			wire [3:0] mm_act = (NEAREST_ONLY != 0) ? 4'b0001 : {
-				(w5[67:51] != 17'd0) && (wp5 != 17'd0),
-				(w5[50:34] != 17'd0) && (wp5 != 17'd0),
-				(w5[33:17] != 17'd0) && (wp5 != 17'd0),
-				(w5[16:0]  != 17'd0) && (wp5 != 17'd0)
-			};
-			wire mm_is_min5 = (rm_p[5] == 2'd1);
-			wire [7:0] mb0 = mm_act[0] ? by5[gc*32 + 0  +: 8] : (mm_is_min5 ? 8'hFF : 8'h00);
-			wire [7:0] mb1 = mm_act[1] ? by5[gc*32 + 8  +: 8] : (mm_is_min5 ? 8'hFF : 8'h00);
-			wire [7:0] mb2 = mm_act[2] ? by5[gc*32 + 16 +: 8] : (mm_is_min5 ? 8'hFF : 8'h00);
-			wire [7:0] mb3 = mm_act[3] ? by5[gc*32 + 24 +: 8] : (mm_is_min5 ? 8'hFF : 8'h00);
-			wire [7:0] m01 = mm_is_min5 ? ((mb0 < mb1) ? mb0 : mb1) : ((mb0 > mb1) ? mb0 : mb1);
-			wire [7:0] m23 = mm_is_min5 ? ((mb2 < mb3) ? mb2 : mb3) : ((mb2 > mb3) ? mb2 : mb3);
-			wire [7:0] m03 = mm_is_min5 ? ((m01 < m23) ? m01 : m23) : ((m01 > m23) ? m01 : m23);
-			wire       ma5 = |mm_act;
-			reg [8:0] mm_d [6:13];
+			/* Stage 5->6: mask inactive taps to identity (0xFF for min, 0x00 for max) */
+			reg [7:0] mm_b0_6, mm_b1_6, mm_b2_6, mm_b3_6;
+			always @(posedge clk) begin
+				mm_b0_6 <= mm_act[0] ? by5[gc*32 + 0  +: 8] : (mm_is_min5 ? 8'hFF : 8'h00);
+				mm_b1_6 <= mm_act[1] ? by5[gc*32 + 8  +: 8] : (mm_is_min5 ? 8'hFF : 8'h00);
+				mm_b2_6 <= mm_act[2] ? by5[gc*32 + 16 +: 8] : (mm_is_min5 ? 8'hFF : 8'h00);
+				mm_b3_6 <= mm_act[3] ? by5[gc*32 + 24 +: 8] : (mm_is_min5 ? 8'hFF : 8'h00);
+			end
+			/* Stage 6->7: pairwise min/max (1 CARRY4 level) */
+			reg [7:0] mm_m01_7, mm_m23_7;
+			always @(posedge clk) begin
+				mm_m01_7 <= mm_is_min6 ? ((mm_b0_6 < mm_b1_6) ? mm_b0_6 : mm_b1_6) :
+				                         ((mm_b0_6 > mm_b1_6) ? mm_b0_6 : mm_b1_6);
+				mm_m23_7 <= mm_is_min6 ? ((mm_b2_6 < mm_b3_6) ? mm_b2_6 : mm_b3_6) :
+				                         ((mm_b2_6 > mm_b3_6) ? mm_b2_6 : mm_b3_6);
+			end
+			/* Stage 7->8: final min/max + 5-cycle delay align to P13 (total 8 cycles = original mm_d[6:13]) */
+			wire [7:0] m03_7 = mm_is_min7 ? ((mm_m01_7 < mm_m23_7) ? mm_m01_7 : mm_m23_7) :
+			                                ((mm_m01_7 > mm_m23_7) ? mm_m01_7 : mm_m23_7);
+			reg [8:0] mm_d [8:13];
 			integer mi;
-	always @(posedge clk) begin
-				mm_d[6] <= {ma5, m03};
-				for (mi = 7; mi <= 13; mi = mi + 1)
+			always @(posedge clk) begin
+				mm_d[8] <= {mm_any_7, m03_7};
+				for (mi = 9; mi <= 13; mi = mi + 1)
 					mm_d[mi] <= mm_d[mi - 1];
-	end
+			end
 			wire       p_any13   = mm_d[13][8];
 			wire [7:0] p_val13   = mm_d[13][7:0];
 			wire       prev_any  = ctl13[5] && al[gc*40];
