@@ -9,8 +9,8 @@
 # Copyright (C) 2026 Awe Morris; SPDX-License-Identifier: Zlib
 set -eu
 root=$(cd "$(dirname -- "$0")/../../.." && pwd)
-src=$root/fw/cp
-out=$root/build/fw-host
+src=$root/fw/gpu-v003
+out=$root/build/fw-gpu-v003-host
 mkdir -p "$out"
 srcs=
 for c in "$src"/*.c; do

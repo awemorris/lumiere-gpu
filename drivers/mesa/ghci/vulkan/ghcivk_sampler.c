@@ -64,12 +64,17 @@ ghcivk_CreateSampler(VkDevice _device, const VkSamplerCreateInfo *pCreateInfo,
    if (!sampler)
       return vk_error(device, VK_ERROR_OUT_OF_HOST_MEMORY);
 
+   struct ghcivk_physical_device *pdev = ghcivk_device_physical(device);
+   bool is_v11 = ghci_dev_is_v11(&pdev->dev);
+   uint32_t cap2 = ghci_dev_cap2(&pdev->dev);
+
    bool is_custom = false;
    uint8_t border_type =
       ghcivk_map_border_type(sampler->vk.border_color, &is_custom);
 
+   /* GHCI 1.1 (§8.3): max_anisotropy is ignored; driver writes 1. */
    uint8_t max_aniso = 1;
-   if (pCreateInfo->anisotropyEnable) {
+   if (!is_v11 && pCreateInfo->anisotropyEnable) {
       int a = (int)roundf(pCreateInfo->maxAnisotropy);
       max_aniso = (uint8_t)CLAMP(a, 1, 16);
    }
@@ -77,6 +82,19 @@ ghcivk_CreateSampler(VkDevice _device, const VkSamplerCreateInfo *pCreateInfo,
    int lod_bias = (int)roundf(pCreateInfo->mipLodBias * 256.0f);
    int min_lod = (int)roundf(pCreateInfo->minLod * 16.0f);
    int max_lod = (int)roundf(pCreateInfo->maxLod * 16.0f);
+
+   uint8_t flags = pCreateInfo->unnormalizedCoordinates ? GHCI_SAMP_FLAG_UNNORM : 0u;
+   if (is_v11 && (cap2 & GHCI_CAP2_SAMPLER_MINMAX)) {
+      if (sampler->vk.reduction_mode == VK_SAMPLER_REDUCTION_MODE_MIN)
+         flags |= GHCI_SAMP_REDUCTION_MIN << GHCI_SAMP_REDUCTION_SHIFT;
+      else if (sampler->vk.reduction_mode == VK_SAMPLER_REDUCTION_MODE_MAX)
+         flags |= GHCI_SAMP_REDUCTION_MAX << GHCI_SAMP_REDUCTION_SHIFT;
+   }
+   if (is_v11 && (cap2 & GHCI_CAP2_SAMPLER_YCBCR) &&
+       sampler->vk.ycbcr_conversion) {
+      sampler->ycbcr = sampler->vk.ycbcr_conversion;
+      flags |= GHCI_SAMP_FLAG_YCBCR_ENABLE;
+   }
 
    sampler->has_custom_border = is_custom;
    sampler->border_color = sampler->vk.border_color_value;
@@ -91,13 +109,13 @@ ghcivk_CreateSampler(VkDevice _device, const VkSamplerCreateInfo *pCreateInfo,
       .address_mode_w = ghcivk_map_address_mode(pCreateInfo->addressModeW),
       .compare_enable = (uint8_t)pCreateInfo->compareEnable,
       .compare_op = (uint8_t)pCreateInfo->compareOp,
-      .lod_bias_fx8 = (int16_t)CLAMP(lod_bias, -32768, 32767),
+      .lod_bias_fx8 = (int16_t)CLAMP(lod_bias, -4096, 4095),
       .min_lod_fx4 = (uint8_t)CLAMP(min_lod, 0, 255),
       .max_lod_fx4 = (uint8_t)CLAMP(max_lod, 0, 255),
       .max_anisotropy = max_aniso,
       .border_color_type = border_type,
       .border_color_idx = 0,
-      .unnormalized_coords = (uint8_t)(pCreateInfo->unnormalizedCoordinates ? 1 : 0),
+      .unnormalized_coords = flags,
    };
 
    *pSampler = ghcivk_sampler_to_handle(sampler);

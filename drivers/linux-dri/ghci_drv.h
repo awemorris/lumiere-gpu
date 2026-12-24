@@ -38,13 +38,14 @@
 
 #include "ghci_cmd.h"
 #include "ghci_regs.h"
+#include "ghci_v11.h"
 
 #include "include/uapi/drm/ghci_drm.h"
 
-#define GHCI_DRIVER_DESC	"GHCI 1.0 GPU"
-#define GHCI_DRIVER_DATE	"20261120"
+#define GHCI_DRIVER_DESC	"GHCI 1.0/1.1 GPU"
+#define GHCI_DRIVER_DATE	"20261225"
 #define GHCI_DRIVER_MAJOR	1
-#define GHCI_DRIVER_MINOR	0
+#define GHCI_DRIVER_MINOR	1
 
 /* The register window GHCI 1.0 uses: page 0 and the capability list. */
 #define GHCI_WINDOW_BYTES	0x400u
@@ -88,11 +89,17 @@ struct ghci_device {
 	/* From the register window, before the ring runs. */
 	u32 version;
 	u32 boot_caps;
+	bool is_v11;
+	u32 va_bits;
+	u32 pa_bits;
+	u32 flat_addr_bits;	/* max(va_bits, 32) for flat Category-1 range */
 	u32 mem_regs;		/* offset of the MEM capability, 0 if none */
 	u32 prot_regs;		/* offset of the PROT capability, 0 if none */
 	u32 disp2_regs;		/* offset of the DISP2 capability, 0 if none */
 	u64 local_base;
 	u64 local_size;
+	u64 fw_local_base;
+	u64 fw_local_size;
 	u64 host_limit;
 	unsigned int dma_bits;
 
@@ -100,8 +107,11 @@ struct ghci_device {
 	u64 va_start;
 	u64 va_end;
 
-	/* The capability block CMD_QUERY_CAPS wrote (ghci.md 3.2.5). */
-	u32 caps[GHCI_CAPS_MAX_DWORDS];
+	/* The capability block CMD_QUERY_CAPS wrote (ghci-v003.md §3.2.5). */
+	u32 caps[GHCI_CAPS_V11_MAX_DWORDS];
+	u32 caps_dwords;
+	u32 caps_bytes;
+	u32 ext_cap_feature2;
 	struct debugfs_blob_wrapper caps_blob;
 
 	/* The waits the watchdog period sets (ghci.md 10). */
@@ -151,11 +161,14 @@ struct ghci_device {
 	void *caps_buf;
 	dma_addr_t caps_dma;
 
-	/* CP_HEAP and MMU PT sizing, only on a GPU with an MMU. */
+	/* CP_HEAP and MMU/PROT PT & VRAM management. */
 	void *cp_heap;
 	dma_addr_t cp_heap_dma;
 	void *vm_comp_buf;
 	dma_addr_t vm_comp_dma;
+	void *prot_table;
+	dma_addr_t prot_table_dma;
+	u32 prot_table_bytes;
 #define GHCI_FAULT_RING_ENTRIES	64u
 
 	GhciFaultRecord *fault_ring;
@@ -165,8 +178,11 @@ struct ghci_device {
 	u32 table_page_bytes;
 	u64 mmu_root_pt_pa;
 	u32 mmu_root_pt_bytes;
-	struct drm_mm vram_pt_mm;
-	bool vram_pt_mm_init;
+	struct drm_mm vram_mm;
+	struct drm_mm_node fw_vram_node;
+	bool vram_mm_init;
+	bool fw_vram_reserved;
+	struct mutex vram_lock;
 	struct mutex pt_lock;
 	struct list_head pt_pages;
 
@@ -175,8 +191,16 @@ struct ghci_device {
 	int irq;
 	u32 irq_mask;
 
-	/* Display state. */
+	/* Display state (DSQ multi-DC, §13.2). */
 	bool has_display;
+	u32 display_count;
+	void *disp_scratch;
+	dma_addr_t disp_scratch_dma;
+	GhciDisplayEventRecord *disp_event_rings[GHCI_DISP_MAX_DISPLAYS];
+	dma_addr_t disp_event_dmas[GHCI_DISP_MAX_DISPLAYS];
+	u64 disp_event_seq[GHCI_DISP_MAX_DISPLAYS];
+	u64 disp_comp_seq;
+	struct mutex disp_lock;
 
 	bool running;
 };
@@ -197,8 +221,9 @@ struct ghci_vm {
 	struct ghci_device *gdev;
 	struct list_head dev_node;
 	u32 id;
-	u32 session_id;		/* 1..15 on MMU, 0 on flat */
+	u32 session_id;		/* 1..15 on MMU/PROT, 0 on flat */
 	u32 state;		/* enum drm_ghci_vm_state */
+	bool protected;		/* GHCI 1.1 CAP2_PROTECTED_MEMORY */
 	bool destroyed;
 	bool entity_destroyed;
 	bool session_closed;
@@ -214,6 +239,8 @@ struct ghci_bo {
 	u32 flags;		/* DRM_GHCI_BO_* */
 	/* Flat or scanout: the bus address of byte 0, once mapped. */
 	bool is_dma;
+	bool is_vram;
+	struct drm_mm_node vram_node;
 	void *dma_vaddr;
 	dma_addr_t dma_addr;
 	struct sg_table *dma_sgt;
@@ -300,9 +327,78 @@ static inline bool ghci_has_prot(const struct ghci_device *gdev)
 	return !!(gdev->boot_caps & GHCI_BOOT_CAP_PROT);
 }
 
+static inline bool ghci_has_sessions(const struct ghci_device *gdev)
+{
+	return ghci_has_walker(gdev) || ghci_has_prot(gdev);
+}
+
+static inline bool ghci_is_flat_vram(const struct ghci_device *gdev)
+{
+	return !ghci_has_walker(gdev) && !ghci_has_prot(gdev) &&
+	       gdev->local_size != 0;
+}
+
+static inline bool ghci_is_v11(const struct ghci_device *gdev)
+{
+	return gdev->is_v11;
+}
+
 static inline u32 ghci_caps_word(const struct ghci_device *gdev, unsigned int w)
 {
-	return w < GHCI_CAPS_MAX_DWORDS ? gdev->caps[w] : 0;
+	u32 limit = gdev->caps_dwords ? gdev->caps_dwords : GHCI_CAPS_V11_MAX_DWORDS;
+
+	return w < limit ? gdev->caps[w] : 0;
+}
+
+/*
+ * Validates a flat-physical range [addr, addr + size) against §11.2 / §11.3:
+ * must stay strictly inside either usable host memory [0, H) \ VRAM or usable
+ * local VRAM [VRAM_BASE, VRAM_END) \ MEM_FW_VRAM without crossing boundaries.
+ */
+static inline bool ghci_flat_span_valid(const struct ghci_device *gdev,
+					u64 addr, u64 size, bool allow_vram)
+{
+	u64 end;
+	u64 flat_limit;
+	u64 host_end;
+
+	if (!size)
+		return true;
+	if (check_add_overflow(addr, size, &end))
+		return false;
+
+	flat_limit = (gdev->flat_addr_bits >= 64u) ? U64_MAX :
+		     (1ULL << gdev->flat_addr_bits);
+	if (end > flat_limit)
+		return false;
+
+	/* Check local VRAM range first when local VRAM exists. */
+	if (gdev->local_size != 0 &&
+	    addr >= gdev->local_base &&
+	    addr < gdev->local_base + gdev->local_size) {
+		if (!allow_vram)
+			return false;
+		if (end > gdev->local_base + gdev->local_size)
+			return false;
+		/* Must not overlap permanently reserved MEM_FW_VRAM. */
+		if (gdev->fw_local_size != 0 &&
+		    addr < gdev->fw_local_base + gdev->fw_local_size &&
+		    end > gdev->fw_local_base)
+			return false;
+		return true;
+	}
+
+	/* Otherwise must stay strictly within host range [0, host_end) \ VRAM. */
+	host_end = flat_limit;
+	if (gdev->host_limit != 0 && gdev->host_limit < host_end)
+		host_end = gdev->host_limit;
+	if (end > host_end)
+		return false;
+	if (gdev->local_size != 0 && end > gdev->local_base &&
+	    addr < gdev->local_base + gdev->local_size)
+		return false;
+
+	return true;
 }
 
 /* ghci_hw.c */
@@ -334,7 +430,7 @@ struct drm_gem_object *ghci_gem_create_object(struct drm_device *drm,
 struct ghci_bo *ghci_bo_create(struct ghci_device *gdev, size_t size,
 			       u32 flags);
 int ghci_bo_gpu_addr(struct ghci_device *gdev, struct ghci_bo *bo, u64 *addr);
-int ghci_bo_scanout_addr(struct ghci_device *gdev, struct ghci_bo *bo, u32 *pa);
+int ghci_bo_scanout_addr(struct ghci_device *gdev, struct ghci_bo *bo, u64 *pa);
 int ghci_bo_get_sgt(struct ghci_device *gdev, struct ghci_bo *bo,
 		    struct sg_table **out_sgt);
 
@@ -342,7 +438,8 @@ int ghci_bo_get_sgt(struct ghci_device *gdev, struct ghci_bo *bo,
 int ghci_vm_init_dev(struct ghci_device *gdev);
 void ghci_vm_drain_entities(struct ghci_device *gdev);
 void ghci_vm_free_unref_vmas(struct ghci_job *job);
-struct ghci_vm *ghci_vm_create(struct ghci_file *gfile, int *err_out);
+struct ghci_vm *ghci_vm_create(struct ghci_file *gfile, u32 flags,
+			       int *err_out);
 void ghci_vm_close(struct ghci_vm *vm);
 struct ghci_vm *ghci_vm_get(struct ghci_vm *vm);
 void ghci_vm_put(struct ghci_vm *vm);
@@ -380,6 +477,14 @@ void ghci_job_free_partial(struct ghci_job *job);
 int ghci_disp_init(struct ghci_device *gdev);
 void ghci_disp_fini(struct ghci_device *gdev);
 void ghci_disp_irq(struct ghci_device *gdev);
+int ghci_disp_validate_mode(const struct ghci_device *gdev,
+			    const GhciDisplayModeDesc *mode);
+int ghci_disp_set_mode(struct ghci_device *gdev, u32 display_id,
+		       const GhciDisplayModeDesc *mode, bool check_only,
+		       u32 *out_status);
+int ghci_disp_flip(struct ghci_device *gdev, u32 display_id, u64 base_pa,
+		   u32 stride_bytes, u8 scanout_format, u32 flags,
+		   u32 flip_cookie);
 
 /* ghci_ioctl.c */
 #define GHCI_NUM_IOCTLS		(DRM_GHCI_BO_WAIT + 1)

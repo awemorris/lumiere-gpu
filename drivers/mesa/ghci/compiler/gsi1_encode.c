@@ -72,6 +72,7 @@ encode_one(const struct gsi1_instr *in, int32_t branch_offset)
       w0 |= reg_lo(rd) << GSI1_W0_RD_SHIFT | (uint32_t)in->funct3 << 12 |
             reg_lo(rs1) << GSI1_W0_RS1_SHIFT |
             reg_lo(rs2) << GSI1_W0_RS2_SHIFT |
+            ((uint32_t)in->funct7 & 0x3u) << 25 |
             reg_lo(rs3) << GSI1_W0_RS3_SHIFT;
       w1 |= reg_hi(rs3) << GSI1_W1_RS3_SHIFT;
       break;

@@ -5,17 +5,17 @@
  */
 
 /*
- * ghci_drm.h: the user interface of the Linux DRM driver for GHCI 1.0
- * GPUs (ghci.md).  The kernel module and the Mesa driver both include
- * this file; Mesa keeps a copy in include/drm-uapi/.
+ * ghci_drm.h: the user interface of the Linux DRM driver for GHCI 1.0 / 1.1
+ * GPUs (spec/ghci-v001.md, spec/ghci-v003.md).  The kernel module and the
+ * Mesa driver both include this file; Mesa keeps a copy in include/drm-uapi/.
  *
  * Two address models share one interface:
  *
- *  - Flat (BOOT_CAPS.CAP_MMU == 0): the GPU uses bus addresses
- *    (an IOVA when the system has an IOMMU).  The kernel chooses the
- *    address of each buffer object and returns it from
- *    DRM_IOCTL_GHCI_BO_CREATE; user space never chooses one.  Command
- *    chunks are copied by the kernel from user memory.
+ *  - Flat (BOOT_CAPS.CAP_MMU == 0): the GPU uses physical / bus addresses
+ *    (IOVA for host memory, or MEM_VRAM_BASE + offset for local VRAM when
+ *    MEM_VRAM_SIZE != 0).  The kernel chooses the address of each buffer
+ *    object and returns it from DRM_IOCTL_GHCI_BO_CREATE; user space never
+ *    chooses one.  Command chunks are copied by the kernel from user memory.
  *
  *  - MMU (CAP_MMU == 1): every VM is a GHCI session with its
  *    own GPU virtual address space.  User space chooses virtual addresses
@@ -136,6 +136,12 @@ enum drm_ghci_protection {
  * @host_limit: MEM HOST_LIMIT, or 0 when the GPU reaches all of PA_BITS
  * @local_base: MEM LOCAL_BASE, 0 when there is no local memory
  * @local_size: MEM LOCAL_SIZE
+ * @ext_cap_feature2: capability block word 18 (EXT_CAP_FEATURE2, GHCI 1.1;
+ *                    synthesized fallback on GHCI 1.0)
+ * @caps_dwords: number of 32-bit dwords in the capability block
+ * @fw_local_base: MEM_FW_VRAM_BASE (reserved firmware VRAM range, 0 if none)
+ * @fw_local_size: MEM_FW_VRAM_SIZE (0 if none)
+ * @timestamp_hz: constant-rate TIMESTAMP frequency (Word 30, Hz)
  */
 struct drm_ghci_dev_info {
 	__u32 ghci_version;
@@ -156,6 +162,12 @@ struct drm_ghci_dev_info {
 	__u64 host_limit;
 	__u64 local_base;
 	__u64 local_size;
+	/* Appended in GHCI 1.1 (ABI-compatible with shorter user queries). */
+	__u32 ext_cap_feature2;
+	__u32 caps_dwords;
+	__u64 fw_local_base;
+	__u64 fw_local_size;
+	__u64 timestamp_hz;
 };
 
 /**
@@ -181,9 +193,10 @@ struct drm_ghci_dev_query {
 /* The object may be scanned out by the display controller. */
 #define DRM_GHCI_BO_SCANOUT	(1u << 1)
 
-/* Reserved for objects in the GPU's local memory (not yet supported). */
+/* Allocate the object in the GPU's local VRAM (outside MEM_FW_VRAM). */
 #define DRM_GHCI_BO_LOCAL	(1u << 2)
-#define DRM_GHCI_BO_FLAGS	(DRM_GHCI_BO_NO_MMAP | DRM_GHCI_BO_SCANOUT)
+#define DRM_GHCI_BO_FLAGS	(DRM_GHCI_BO_NO_MMAP | DRM_GHCI_BO_SCANOUT | \
+				 DRM_GHCI_BO_LOCAL)
 
 /**
  * struct drm_ghci_bo_create - DRM_IOCTL_GHCI_BO_CREATE
@@ -242,11 +255,14 @@ struct drm_ghci_bo_wait {
 
 /* DRM_IOCTL_GHCI_VM_CREATE, _DESTROY, _GET_STATE ------------------------ */
 
+/* GHCI 1.1: create a protected session (requires CAP2_PROTECTED_MEMORY). */
+#define DRM_GHCI_VM_CREATE_PROTECTED	(1u << 0)
+
 /**
  * struct drm_ghci_vm_create - DRM_IOCTL_GHCI_VM_CREATE
- * @flags: zero
+ * @flags: 0 or DRM_GHCI_VM_CREATE_PROTECTED
  * @vm_id: out: the VM; flat devices give every VM the one bus address
- *         space, MMU devices give each VM its own session
+ *         space, MMU/PROT devices give each VM its own session
  */
 struct drm_ghci_vm_create {
 	__u32 flags;
@@ -281,6 +297,9 @@ struct drm_ghci_vm_get_state {
 #define DRM_GHCI_VM_BIND_READ		(1u << 0)
 #define DRM_GHCI_VM_BIND_WRITE		(1u << 1)
 #define DRM_GHCI_VM_BIND_EXEC		(1u << 2)
+#define DRM_GHCI_VM_BIND_COHERENT	(1u << 3)
+#define DRM_GHCI_VM_BIND_WC		(1u << 4)
+#define DRM_GHCI_VM_BIND_PROTECTED	(1u << 5)
 
 /**
  * struct drm_ghci_vm_bind_op - one mapping change

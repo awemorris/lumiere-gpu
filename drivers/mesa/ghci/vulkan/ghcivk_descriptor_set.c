@@ -11,6 +11,7 @@
 
 #include "drm-uapi/ghci_drm.h"
 #include "ghci/ghci_cmd.h"
+#include "ghci_v11.h"
 #include "util/mesa-blake3.h"
 #include "util/u_math.h"
 #include "vk_descriptor_update_template.h"
@@ -25,6 +26,7 @@ ghcivk_desc_is_buffer(VkDescriptorType type)
    case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER:
    case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC:
    case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC:
+   case VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK:
       return true;
    default:
       return false;
@@ -104,6 +106,7 @@ ghcivk_CreateDescriptorSetLayout(
    _mesa_blake3_init(&ctx);
 
    uint32_t buf_off = 0;
+   uint32_t inline_off = 0;
    uint32_t img_idx = 0;
    uint32_t dyn_idx = 0;
    struct ghcivk_sampler **samp_cursor = samplers;
@@ -117,7 +120,14 @@ ghcivk_CreateDescriptorSetLayout(
       dst->descriptor_count = src->descriptorCount;
       dst->stage_flags = src->stageFlags;
 
-      if (ghcivk_desc_is_buffer(src->descriptorType)) {
+      if (src->descriptorType == VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK) {
+         /* Inline uniform blocks occupy one GhciBufferDescriptor slot in the
+          * buffer table plus inline_size bytes of embedded constant storage. */
+         dst->offset_bytes = buf_off;
+         buf_off += sizeof(GhciBufferDescriptor);
+         dst->inline_offset_bytes = inline_off;
+         inline_off += align(src->descriptorCount, 16u);
+      } else if (ghcivk_desc_is_buffer(src->descriptorType)) {
          dst->offset_bytes = buf_off;
          buf_off += src->descriptorCount * sizeof(GhciBufferDescriptor);
       } else {
@@ -146,11 +156,14 @@ ghcivk_CreateDescriptorSetLayout(
       _mesa_blake3_update(&ctx, &dst->descriptor_count,
                           sizeof(dst->descriptor_count));
       _mesa_blake3_update(&ctx, &dst->offset_bytes, sizeof(dst->offset_bytes));
+      _mesa_blake3_update(&ctx, &dst->inline_offset_bytes,
+                          sizeof(dst->inline_offset_bytes));
       _mesa_blake3_update(&ctx, &dst->dynamic_offset_index,
                           sizeof(dst->dynamic_offset_index));
    }
 
    layout->buffer_table_size = buf_off;
+   layout->inline_data_size = inline_off;
    layout->dynamic_offset_count = dyn_idx;
    layout->vk.dynamic_descriptor_count = dyn_idx;
    _mesa_blake3_final(&ctx, layout->vk.blake3);
@@ -194,13 +207,28 @@ ghcivk_CreateDescriptorPool(VkDevice _device,
       return vk_error(device, VK_ERROR_OUT_OF_HOST_MEMORY);
 
    uint64_t total_descriptors = 0;
-   for (uint32_t i = 0; i < pCreateInfo->poolSizeCount; i++)
-      total_descriptors += pCreateInfo->pPoolSizes[i].descriptorCount;
+   uint64_t inline_bytes = 0;
+   for (uint32_t i = 0; i < pCreateInfo->poolSizeCount; i++) {
+      if (pCreateInfo->pPoolSizes[i].type ==
+          VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK) {
+         inline_bytes += align64(pCreateInfo->pPoolSizes[i].descriptorCount, 64u);
+         total_descriptors += 1;
+      } else {
+         total_descriptors += pCreateInfo->pPoolSizes[i].descriptorCount;
+      }
+   }
+
+   const VkDescriptorPoolInlineUniformBlockCreateInfo *inline_ci =
+      vk_find_struct_const(pCreateInfo->pNext,
+                           DESCRIPTOR_POOL_INLINE_UNIFORM_BLOCK_CREATE_INFO);
+   if (inline_ci)
+      total_descriptors += inline_ci->maxInlineUniformBlockBindings;
 
    uint64_t bo_size =
-      align64(MAX2(total_descriptors * sizeof(GhciBufferDescriptor), 4096u),
+      align64(MAX2(total_descriptors * sizeof(GhciBufferDescriptor) + inline_bytes,
+                   4096u),
               4096u);
-   bo_size = MAX2(bo_size, (uint64_t)pCreateInfo->maxSets * 256u);
+   bo_size = MAX2(bo_size, (uint64_t)pCreateInfo->maxSets * 256u + inline_bytes);
    bo_size = align64(bo_size, 4096u);
 
    VkResult res = ghcivk_priv_bo_create(
@@ -288,7 +316,10 @@ ghcivk_AllocateDescriptorSets(
       set->layout = (struct ghcivk_descriptor_set_layout *)
          vk_descriptor_set_layout_ref(&layout->vk);
 
-      uint32_t table_size = align(MAX2(layout->buffer_table_size, 64u), 64u);
+      uint32_t buf_table_aligned =
+         align(MAX2(layout->buffer_table_size, 64u), 64u);
+      uint32_t table_size =
+         align(buf_table_aligned + layout->inline_data_size, 64u);
       if (pool->next_offset + table_size > pool->size) {
          vk_descriptor_set_layout_unref(&device->vk, &layout->vk);
          vk_object_free(&device->vk, NULL, set);
@@ -300,6 +331,29 @@ ghcivk_AllocateDescriptorSets(
       set->table_cpu = (uint8_t *)pool->bo.bo.map + pool->next_offset;
       memset(set->table_cpu, 0, table_size);
       pool->next_offset += table_size;
+
+      /* Pre-populate inline uniform block descriptors pointing into the
+       * set's inline data area immediately after the buffer descriptor table. */
+      struct ghcivk_physical_device *pdev = ghcivk_device_physical(device);
+      uint32_t inline_flag = ghci_dev_is_v11(&pdev->dev)
+                                ? GHCI_BUF_FLAG_INLINE_CONST
+                                : 0u;
+      for (uint32_t bi = 0; bi < layout->binding_count; bi++) {
+         const struct ghcivk_descriptor_binding *b = &layout->bindings[bi];
+         if (b->type != VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK)
+            continue;
+         uint32_t data_off = buf_table_aligned + b->inline_offset_bytes;
+         uint64_t data_va = set->table_va + data_off;
+         GhciBufferDescriptor *dst =
+            (GhciBufferDescriptor *)((uint8_t *)set->table_cpu +
+                                     b->offset_bytes);
+         *dst = (GhciBufferDescriptor) {
+            .base_address_lo = (uint32_t)data_va,
+            .base_address_hi = (uint32_t)(data_va >> 32),
+            .size_bytes = b->descriptor_count,
+            .flags = inline_flag,
+         };
+      }
 
       set->image_entry_count = ghcivk_layout_image_count(layout);
       if (set->image_entry_count > 0) {
@@ -502,6 +556,22 @@ ghcivk_UpdateDescriptorSets(VkDevice _device, uint32_t descriptorWriteCount,
       if (!b)
          continue;
 
+      if (w->descriptorType == VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK) {
+         const VkWriteDescriptorSetInlineUniformBlock *iub =
+            vk_find_struct_const(w->pNext,
+                                 WRITE_DESCRIPTOR_SET_INLINE_UNIFORM_BLOCK);
+         if (iub && iub->pData && w->dstArrayElement < b->descriptor_count) {
+            uint32_t buf_table_aligned =
+               align(MAX2(set->layout->buffer_table_size, 64u), 64u);
+            uint32_t copy = MIN2(iub->dataSize,
+                                 b->descriptor_count - w->dstArrayElement);
+            memcpy((uint8_t *)set->table_cpu + buf_table_aligned +
+                      b->inline_offset_bytes + w->dstArrayElement,
+                   iub->pData, copy);
+         }
+         continue;
+      }
+
       for (uint32_t j = 0; j < w->descriptorCount; j++) {
          uint32_t elem = w->dstArrayElement + j;
          if (elem >= b->descriptor_count)
@@ -545,6 +615,26 @@ ghcivk_UpdateDescriptorSets(VkDevice _device, uint32_t descriptorWriteCount,
       if (!sb || !db)
          continue;
 
+      if (db->type == VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK &&
+          sb->type == VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK) {
+         uint32_t src_aligned =
+            align(MAX2(src->layout->buffer_table_size, 64u), 64u);
+         uint32_t dst_aligned =
+            align(MAX2(dst->layout->buffer_table_size, 64u), 64u);
+         if (c->srcArrayElement < sb->descriptor_count &&
+             c->dstArrayElement < db->descriptor_count) {
+            uint32_t max_src = sb->descriptor_count - c->srcArrayElement;
+            uint32_t max_dst = db->descriptor_count - c->dstArrayElement;
+            uint32_t copy = MIN2(c->descriptorCount, MIN2(max_src, max_dst));
+            memcpy((uint8_t *)dst->table_cpu + dst_aligned +
+                      db->inline_offset_bytes + c->dstArrayElement,
+                   (const uint8_t *)src->table_cpu + src_aligned +
+                      sb->inline_offset_bytes + c->srcArrayElement,
+                   copy);
+         }
+         continue;
+      }
+
       for (uint32_t j = 0; j < c->descriptorCount; j++) {
          uint32_t se = c->srcArrayElement + j;
          uint32_t de = c->dstArrayElement + j;
@@ -587,6 +677,18 @@ ghcivk_UpdateDescriptorSetWithTemplate(
          continue;
 
       const uint8_t *ptr = (const uint8_t *)pData + e->offset;
+      if (e->type == VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK) {
+         if (e->array_element < b->descriptor_count) {
+            uint32_t buf_table_aligned =
+               align(MAX2(set->layout->buffer_table_size, 64u), 64u);
+            uint32_t copy = MIN2(e->array_count,
+                                 b->descriptor_count - e->array_element);
+            memcpy((uint8_t *)set->table_cpu + buf_table_aligned +
+                      b->inline_offset_bytes + e->array_element,
+                   ptr, copy);
+         }
+         continue;
+      }
       for (uint32_t j = 0; j < e->array_count; j++) {
          uint32_t elem = e->array_element + j;
          if (elem >= b->descriptor_count)

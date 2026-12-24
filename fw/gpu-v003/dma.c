@@ -83,7 +83,7 @@ fw_dma_read64(
 
 #ifdef FW_HOST
 	/* A host build: the test's memory. */
-	error = hw_host_dma((uint32_t)address, dmem, lines, dma_go_bits());
+	error = hw_host_dma(address, dmem, lines, dma_go_bits());
 	if (error != 0)
 		return -1;
 	return 0;
@@ -128,7 +128,7 @@ fw_dma_write64(
 
 #ifdef FW_HOST
 	/* A host build: the test's memory. */
-	error = hw_host_dma((uint32_t)address, (void *)(uintptr_t)dmem, lines, dma_go_bits() | HW_DMA_GO_WRITE);
+	error = hw_host_dma(address, (void *)(uintptr_t)dmem, lines, dma_go_bits() | HW_DMA_GO_WRITE);
 	if (error != 0)
 		return -1;
 	return 0;
@@ -255,6 +255,18 @@ fw_copy_in(
 	uint32_t bytes)
 {
 	return fw_copy_in64((uint64_t)address, dst, bytes);
+}
+
+int
+fw_copy_in64_nc(
+	uint64_t address,
+	void *dst,
+	uint32_t bytes)
+{
+	uint32_t old_mode = fw_dma_mode(FW_DMA_NOCACHE);
+	int err = fw_copy_in64(address, dst, bytes);
+	(void)fw_dma_mode(old_mode);
+	return err;
 }
 
 /*
@@ -594,18 +606,40 @@ fw_dma_mode(
 	return old;
 }
 
-/* Gives DMA_GO's protection bits for the current mode. */
+uint32_t
+fw_dma_mode_get(void)
+{
+	return dma_mode;
+}
+
+int
+fw_copy_out64_nc(
+	uint64_t address,
+	const void *src,
+	uint32_t bytes)
+{
+	uint32_t old_mode = fw_dma_mode(FW_DMA_NOCACHE);
+	int err = fw_copy_out64(address, src, bytes);
+	(void)fw_dma_mode(old_mode);
+	return err;
+}
+
+/* Gives DMA_GO's protection / cache bits for the current mode. */
 static uint32_t
 dma_go_bits(void)
 {
 	uint32_t bits;
 
-	/* chk for the session's memory, tbl for the table. */
+	/* chk for the session's memory, tbl for the table, nocache/prot for v003. */
 	bits = 0;
 	if ((dma_mode & FW_DMA_CHK) != 0)
 		bits |= HW_DMA_GO_CHK;
 	if ((dma_mode & FW_DMA_TBL) != 0)
 		bits |= HW_DMA_GO_TBL;
+	if ((dma_mode & FW_DMA_NOCACHE) != 0)
+		bits |= HW_DMA_GO_NOCACHE;
+	if ((dma_mode & FW_DMA_PROT) != 0)
+		bits |= HW_DMA_GO_PROT;
 
 	/* Succeeded: the bits. */
 	return bits;

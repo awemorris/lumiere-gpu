@@ -126,7 +126,8 @@ static int ghci_ioctl_dev_query(struct drm_device *drm, void *data,
 			.flags = (gdev->polled ? 0 : DRM_GHCI_DEV_INFO_IRQ) |
 				 (gdev->has_display ?
 					  DRM_GHCI_DEV_INFO_DISPLAY : 0),
-			.caps_bytes = GHCI_CAPS_MAX_BUF_BYTES,
+			.caps_bytes = gdev->caps_bytes ? gdev->caps_bytes :
+				      GHCI_CAPS_MAX_BUF_BYTES,
 			.gclk_hz = ghci_caps_word(gdev, GHCI_CAPS_WORD_GCLK_HZ),
 			.max_chunks = GHCI_MAX_CHUNKS,
 			.max_chunk_dwords = GHCI_MAX_CHUNK_DWORDS,
@@ -135,13 +136,20 @@ static int ghci_ioctl_dev_query(struct drm_device *drm, void *data,
 			.host_limit = gdev->host_limit,
 			.local_base = gdev->local_base,
 			.local_size = gdev->local_size,
+			.ext_cap_feature2 = gdev->ext_cap_feature2,
+			.caps_dwords = gdev->caps_dwords ? gdev->caps_dwords :
+				       GHCI_CAPS_MAX_DWORDS,
+			.fw_local_base = gdev->fw_local_base,
+			.fw_local_size = gdev->fw_local_size,
+			.timestamp_hz = ghci_caps_word(gdev,
+						       GHCI_CAPS_WORD_TIMESTAMP_HZ),
 		};
 		src = &info;
 		size = sizeof(info);
 		break;
 	case DRM_GHCI_DEV_QUERY_CAPS:
 		src = gdev->caps;
-		size = sizeof(gdev->caps);
+		size = gdev->caps_bytes ? gdev->caps_bytes : sizeof(gdev->caps);
 		break;
 	default:
 		return -EINVAL;
@@ -286,13 +294,13 @@ static int ghci_ioctl_vm_create(struct drm_device *drm, void *data,
 	int idx;
 	int ret;
 
-	if (args->flags)
+	if (args->flags & ~DRM_GHCI_VM_CREATE_PROTECTED)
 		return -EINVAL;
 
 	if (!drm_dev_enter(drm, &idx))
 		return -ENODEV;
 
-	vm = ghci_vm_create(gfile, &ret);
+	vm = ghci_vm_create(gfile, args->flags, &ret);
 	if (!vm)
 		goto out_exit;
 
@@ -489,7 +497,12 @@ static int ghci_ioctl_vm_bind(struct drm_device *drm, void *data,
 	int idx;
 	int ret;
 
-	if (!ghci_has_walker(gdev))
+	/*
+	 * Flat-physical and flat-physical + local-VRAM devices (CAP_MMU == 0
+	 * && CAP_PROT == 0) have no hardware sessions and never emit CMD_VM_MAP
+	 * (§11.2, §11.6).
+	 */
+	if (!ghci_has_sessions(gdev))
 		return -EOPNOTSUPP;
 
 	if (args->flags & ~DRM_GHCI_VM_BIND_ASYNC)
@@ -617,6 +630,7 @@ out_exit:
 static bool ghci_flat_opcode_allowed(const struct ghci_device *gdev, u32 hdr)
 {
 	u32 op = GHCI_HEADER_OPCODE(hdr);
+	u32 flags = GHCI_HEADER_FLAGS(hdr);
 	u32 dev_caps = ghci_caps_word(gdev, GHCI_CAP_WORD_DEVICE_CAPS);
 
 	switch (op) {
@@ -639,7 +653,18 @@ static bool ghci_flat_opcode_allowed(const struct ghci_device *gdev, u32 hdr)
 	case GHCI_CMD_END_QUERY:
 	case GHCI_CMD_WRITE_MEM:
 		return true;
+	case GHCI_CMD_DISPATCH_BASE:
+		return ghci_is_v11(gdev) && GHCI_DEV_CAP_NUM_SU(dev_caps) > 0;
+	case GHCI_CMD_BARRIER2:
+		return ghci_is_v11(gdev) &&
+		       !!(gdev->ext_cap_feature2 & GHCI_CAP2_SYNC2);
 	case GHCI_CMD_DRAW_INDIRECT:
+		if (!(dev_caps & GHCI_DEV_CAP_INDIRECT_DRAW))
+			return false;
+		if ((flags & GHCI_DRAW_INDIRECT_HDR_FLAG_COUNT_BUFFER) &&
+		    !(gdev->ext_cap_feature2 & GHCI_CAP2_DRAW_INDIRECT_COUNT))
+			return false;
+		return true;
 	case GHCI_CMD_DISPATCH_INDIRECT:
 		return !!(dev_caps & GHCI_DEV_CAP_INDIRECT_DRAW);
 	case GHCI_CMD_DRAW_MESH_TASKS:
@@ -655,7 +680,7 @@ static bool ghci_flat_opcode_allowed(const struct ghci_device *gdev, u32 hdr)
 		return true;
 	case GHCI_CMD_WRITE_TIMESTAMP:
 		/* flags[0] == 1 writes host physical DMA directly (primary only). */
-		return !(GHCI_HEADER_FLAGS(hdr) & 1u);
+		return !(flags & 1u);
 	default:
 		return false;
 	}
@@ -668,12 +693,134 @@ static int ghci_validate_flat_packets(const struct ghci_device *gdev,
 
 	while (pos < dwords) {
 		u32 hdr = pkts[pos];
+		u32 op = GHCI_HEADER_OPCODE(hdr);
+		u32 flags = GHCI_HEADER_FLAGS(hdr);
 		u32 len = GHCI_HEADER_DWORDS(hdr);
 
 		if (!len || len > dwords - pos)
 			return -EINVAL;
 		if (!ghci_flat_opcode_allowed(gdev, hdr))
 			return -EPERM;
+
+		/* GHCI 1.0/1.1 packet-specific validation and flat bounds checks. */
+		switch (op) {
+		case GHCI_CMD_SET_VIEWPORT: {
+			u32 count = ((flags >> 4) & 0xFu) + 1u;
+
+			if (!ghci_is_v11(gdev) && flags != 0)
+				return -EPERM;
+			if (len != 1u + 6u * count)
+				return -EINVAL;
+			break;
+		}
+		case GHCI_CMD_SET_SCISSOR: {
+			u32 count = ((flags >> 4) & 0xFu) + 1u;
+
+			if (!ghci_is_v11(gdev) && flags != 0)
+				return -EPERM;
+			if (len != 1u + 4u * count)
+				return -EINVAL;
+			break;
+		}
+		case GHCI_CMD_SET_DYNAMIC_STATE: {
+			u32 state_id;
+
+			if (len != 6u)
+				return -EINVAL;
+			state_id = pkts[pos + 1];
+			if (!ghci_is_v11(gdev) &&
+			    (state_id == GHCI_DYNAMIC_STATE_DEPTH_BOUNDS ||
+			     (state_id >= GHCI_DYNAMIC_STATE_RASTER_EXT &&
+			      state_id <= GHCI_DYNAMIC_STATE_YCBCR_TABLE)))
+				return -EPERM;
+			if (state_id == GHCI_DYNAMIC_STATE_YCBCR_TABLE &&
+			    !(gdev->ext_cap_feature2 & GHCI_CAP2_SAMPLER_YCBCR))
+				return -EPERM;
+			break;
+		}
+		case GHCI_CMD_LOAD_CONST: {
+			u32 cnt;
+
+			if (len < 3u)
+				return -EINVAL;
+			cnt = pkts[pos + 2];
+			if (len != 3u + cnt)
+				return -EINVAL;
+			if (flags & GHCI_LOAD_CONST_FLAG_INLINE_UBO) {
+				if (!ghci_is_v11(gdev) ||
+				    !(gdev->ext_cap_feature2 &
+				      GHCI_CAP2_INLINE_UNIFORM_BLOCK) ||
+				    cnt == 0 || cnt > 64u)
+					return -EPERM;
+			} else if (flags != 0 || cnt == 0 || cnt > 32u) {
+				return -EINVAL;
+			}
+			break;
+		}
+		case GHCI_CMD_DISPATCH_BASE: {
+			u32 k;
+
+			if (len != 7u || flags != 0)
+				return -EINVAL;
+			for (k = 0; k < 3u; k++) {
+				u64 sum = (u64)pkts[pos + 1 + k] +
+					  (u64)pkts[pos + 4 + k];
+				if (sum > 65535u)
+					return -EINVAL;
+			}
+			break;
+		}
+		case GHCI_CMD_BARRIER:
+			if (len != 4u || flags != 0)
+				return -EINVAL;
+			if (!ghci_is_v11(gdev) &&
+			    (pkts[pos + 3] & GHCI_BARRIER_FLAG_INVAL_L2))
+				return -EPERM;
+			break;
+		case GHCI_CMD_BARRIER2:
+			if (len != 10u || flags != 0)
+				return -EINVAL;
+			break;
+		case GHCI_CMD_COPY_BUFFER: {
+			u64 src, dst;
+			u32 sz, cflags;
+
+			if (len != 8u)
+				return -EINVAL;
+			src = ((u64)pkts[pos + 2] << 32) | pkts[pos + 1];
+			dst = ((u64)pkts[pos + 4] << 32) | pkts[pos + 3];
+			sz = pkts[pos + 5];
+			cflags = pkts[pos + 6];
+
+			/* 4-byte alignment required only when FILL_PATTERN == 1 (§7.3). */
+			if (cflags & GHCI_COPY_BUFFER_FLAG_FILL_PATTERN) {
+				if ((dst & 3u) || (sz & 3u))
+					return -EINVAL;
+			} else {
+				if (!ghci_flat_span_valid(gdev, src, sz, true))
+					return -ERANGE;
+			}
+			if (!ghci_flat_span_valid(gdev, dst, sz, true))
+				return -ERANGE;
+			break;
+		}
+		case GHCI_CMD_FILL_BUFFER: {
+			u64 dst;
+			u32 sz;
+
+			if (len != 5u)
+				return -EINVAL;
+			dst = ((u64)pkts[pos + 2] << 32) | pkts[pos + 1];
+			sz = pkts[pos + 3];
+			if ((dst & 3u) || (sz & 3u))
+				return -EINVAL;
+			if (!ghci_flat_span_valid(gdev, dst, sz, true))
+				return -ERANGE;
+			break;
+		}
+		default:
+			break;
+		}
 
 		pos += len;
 	}

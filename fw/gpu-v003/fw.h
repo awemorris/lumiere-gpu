@@ -31,7 +31,7 @@
 #endif
 
 /* The firmware's version in CPFW_VERSION: [31:16] major, [15:0] minor. */
-#define FW_VERSION 0x00020001u
+#define FW_VERSION 0x00030001u
 
 /* The firmware's git commit hash (or 0 if unversioned). */
 #ifndef FW_COMMIT_HASH
@@ -532,8 +532,10 @@ int fw_mem_write(uint32_t address, const void *dmem, uint32_t bytes);
 #define FW_BOUNCE_BYTES 256u
 int fw_copy_in(uint32_t address, void *dst, uint32_t bytes);
 int fw_copy_in64(uint64_t address, void *dst, uint32_t bytes);
+int fw_copy_in64_nc(uint64_t address, void *dst, uint32_t bytes);
 int fw_copy_out(uint32_t address, const void *src, uint32_t bytes);
 int fw_copy_out64(uint64_t address, const void *src, uint32_t bytes);
+int fw_copy_out64_nc(uint64_t address, const void *src, uint32_t bytes);
 void fw_reader_init(struct fw_reader *reader, uint64_t address, uint32_t bytes);
 void fw_reader_init_mem(struct fw_reader *reader, const void *buf, uint32_t bytes);
 uint32_t fw_reader_u32(struct fw_reader *reader);
@@ -545,8 +547,11 @@ uint32_t fw_reader_count(struct fw_reader *reader, uint32_t limit);
 int fw_store(uint32_t address, const void *src, uint32_t bytes);
 int fw_store_flush(void);
 #define FW_DMA_CHK 0x1u		/* the copies reach the packet's session's memory (checked) */
-#define FW_DMA_TBL 0x2u		/* the copies write the protection table */
+#define FW_DMA_TBL 0x2u		/* the copies write the protection table or PMEM bitmap */
+#define FW_DMA_NOCACHE 0x4u	/* bypass shared L2 cache (DMA_GO[19]) */
+#define FW_DMA_PROT 0x8u	/* protected-session tagged access (DMA_GO[20]) */
 uint32_t fw_dma_mode(uint32_t mode);
+uint32_t fw_dma_mode_get(void);
 
 /* prot.c: session protection (docs/ghci.md section 11.6). */
 void fw_prot_init(void);
@@ -558,11 +563,14 @@ uint32_t fw_prot_hw_tag(uint32_t tag);
 void fw_prot_mark_faulted(uint32_t session_id);
 int fw_prot_is_faulted(uint32_t session_id);
 void fw_ghci_mark_faulted(void);
+void fw_ghci_mark_faulted_session(uint32_t sid);
 #ifdef FW_HOST
 void fw_ghci_bind_epoch_forget(void);
+void fw_ghci_reset_state(void);
 #endif
 uint32_t ghci_bound_session(void);
 int ghci_fault_log_write(uint32_t sid, uint64_t addr, uint32_t info_word);
+void ghci_fault_session_reset(uint32_t sid);
 int fw_prot_open(uint32_t tag);
 int fw_prot_own(uint32_t tag, uint32_t address, uint32_t bytes, int read_only);
 void fw_prot_disown(uint32_t tag, uint32_t address, uint32_t bytes);
@@ -620,9 +628,13 @@ uint32_t fw_builtin_identity(void);
 uint32_t fw_builtin_program(uint32_t program, uint32_t *words);
 uint32_t fw_builtin_wait_word(void);
 
-/* mmu.c: autonomous 2-level page table and TLB management. */
+/* mmu.c: autonomous page table, TLB, and PMEM protected-memory management. */
 void fw_mmu_init(void);
+void fw_pmem_boot_init(void);
+void fw_wdt_hold(int hold);
 int fw_mmu_walker_present(void);
+int fw_mmu_pmem_enabled(void);
+int fw_mmu_pmem_overlaps(uint64_t pa, uint64_t bytes);
 uint32_t fw_mmu_hw_slot(uint32_t session_id);
 void fw_mmu_set_pt_mem(uint64_t pt_mem_pa, uint32_t pt_mem_bytes);
 uint32_t fw_mmu_used_pt_mem(void);
@@ -630,14 +642,17 @@ uint32_t fw_mmu_required_pt_mem(void);
 void fw_mmu_mark_faulted(uint32_t session_id);
 uint32_t fw_mmu_slot_session(uint32_t slot);
 int fw_mmu_is_faulted(uint32_t session_id);
+int fw_mmu_session_is_protected(uint32_t session_id);
 void ghci_fault_poll(void);
 int fw_mmu_map(uint32_t session_id, uint32_t flags, uint64_t gpu_va, uint64_t phys_addr, uint64_t size_bytes);
+int fw_mmu_translate_ex(uint32_t session_id, uint64_t gpu_va, int is_write, uint64_t *pa_out, uint32_t *dma_flags_out);
 int fw_mmu_translate_read(uint32_t session_id, uint64_t gpu_va, uint64_t *pa_out);
 int fw_mmu_translate_write(uint32_t session_id, uint64_t gpu_va, uint64_t *pa_out);
 int fw_mmu_unmap(uint32_t session_id, uint32_t flags, uint64_t gpu_va, uint64_t size_bytes);
 int fw_mmu_unmap_ex(uint32_t session_id, uint32_t flags, uint64_t gpu_va, uint64_t size_bytes, uint64_t comp_pa, uint32_t max_freed, uint32_t *freed_total);
 void fw_mmu_session_open(uint32_t session_id);
 int fw_mmu_session_open_pt(uint32_t session_id, uint64_t init_pt_pa);
+int fw_mmu_session_open_pt_ex(uint32_t session_id, uint64_t init_pt_pa, int is_protected);
 int fw_mmu_enable_root(uint64_t init_pt_pa);
 void fw_mmu_session_close(uint32_t session_id);
 
@@ -871,8 +886,10 @@ void fw_cmd_draw_indirect_packet(struct fw_command *command);
 void fw_cmd_begin_render_pass_packet(struct fw_command *command);
 void fw_cmd_end_render_pass_packet(struct fw_command *command);
 void fw_cmd_dispatch_indirect_packet(struct fw_command *command);
+void fw_cmd_dispatch_base_packet(struct fw_command *command);
 void fw_cmd_dispatch_packet(struct fw_command *command);
 void fw_cmd_barrier_packet(struct fw_command *command);
+void fw_cmd_barrier2_packet(struct fw_command *command);
 void fw_cmd_bind_descriptor_table_packet(struct fw_command *command);
 void fw_cmd_draw_mesh_tasks_packet(struct fw_command *command);
 void fw_cmd_load_const_packet(struct fw_command *command);

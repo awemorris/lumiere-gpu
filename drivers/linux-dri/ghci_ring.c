@@ -320,22 +320,27 @@ int ghci_fence_wait(struct ghci_device *gdev, u64 seq, unsigned int timeout_ms)
 }
 
 /*
- * Has the CP write its capability block (CMD_QUERY_CAPS, ghci.md 7.3) and
- * keeps a copy.
+ * Has the CP write its capability block (CMD_QUERY_CAPS, ghci-v003.md §3.2.5,
+ * §7.3) and keeps a copy.  Supports both GHCI 1.0 (BLOCK_INFO version 1,
+ * up to 287 dwords) and GHCI 1.1 (BLOCK_INFO version >= 2 with 64-bit FMT2,
+ * up to 798 dwords / 3200 bytes).
  */
 int ghci_ring_query_caps(struct ghci_device *gdev)
 {
 	u32 p[5 + 6];
+	u32 block_info;
+	u32 cap_dwords;
 	unsigned int i;
 	u64 seq;
 	int ret;
 
-	memset(gdev->caps_buf, 0, GHCI_CAPS_MAX_BUF_BYTES);
+	memset(gdev->caps_buf, 0, GHCI_CAPS_V11_MAX_BUF_BYTES);
+	memset(gdev->caps, 0, sizeof(gdev->caps));
 
 	p[0] = GHCI_MAKE_HEADER(GHCI_CMD_QUERY_CAPS, 5, 0);
 	p[1] = lower_32_bits(gdev->caps_dma);
 	p[2] = upper_32_bits(gdev->caps_dma);
-	p[3] = GHCI_CAPS_MAX_BUF_BYTES;
+	p[3] = GHCI_CAPS_V11_MAX_BUF_BYTES;
 	p[4] = 0;
 
 	mutex_lock(&gdev->ring_lock);
@@ -352,7 +357,17 @@ int ghci_ring_query_caps(struct ghci_device *gdev)
 	if (ret)
 		return ret;
 
-	for (i = 0; i < GHCI_CAPS_MAX_DWORDS; i++)
+	block_info = le32_to_cpu(((__le32 *)gdev->caps_buf)[GHCI_CAPS_WORD_BLOCK_INFO]);
+	cap_dwords = block_info >> 16;
+	if (!cap_dwords)
+		cap_dwords = GHCI_CAPS_MAX_DWORDS;
+	if (cap_dwords > GHCI_CAPS_V11_MAX_DWORDS)
+		cap_dwords = GHCI_CAPS_V11_MAX_DWORDS;
+
+	for (i = 0; i < cap_dwords; i++)
 		gdev->caps[i] = le32_to_cpu(((__le32 *)gdev->caps_buf)[i]);
+
+	gdev->caps_dwords = cap_dwords;
+	gdev->caps_bytes = round_up(cap_dwords * sizeof(u32), 64u);
 	return 0;
 }

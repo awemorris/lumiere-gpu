@@ -43,8 +43,12 @@
 #define HW_CLI_FAULT_ADDR 0x17u	/* R: faulting address [31:0] */
 #define HW_ASYNC_FAULT 0x17u	/* W: trigger async Session 0 fault (bits [3:0] = fault kind) */
 #define HW_CLI_FAULT_ADDR_HI 0x18u	/* R: faulting address [63:32] */
+#define HW_FW_PMEM_CTL 0x18u		/* W: [0] wdt_hold_fw, [1] fw_prot_zero_done */
 #define HW_FAULT_SYNDROME 0x19u	/* W: [11:0] syndrome for next UOP_LAST fault */
 #define HW_TS_HI 0x19u	/* R: monotonic timestamp [63:32] */
+#define HW_LOCAL_BASE 0x1Au	/* R: local VRAM physical base [31:0] */
+#define HW_LOCAL_BYTES 0x1Bu	/* R: local VRAM size in bytes [31:0] */
+#define HW_HOST_LIMIT 0x1Cu	/* R: host PA limit [31:0] (0 = unlimited) */
 #define HW_CLI_FAULT_SESS 0x1Du	/* R: [31:16] sess, [0] valid */
 #define HW_FAULT_ADDR_OVR_LO 0x1Eu	/* W: fault addr override [31:0] */
 #define HW_FAULT_ADDR_OVR_HI 0x1Fu	/* W: fault addr override [63:32] */
@@ -72,10 +76,23 @@
 #define HW_PROT_INV_N 0x33u	/* W: granules of the invalidation (0: all); starts it */
 #define HW_PROT_TBASE_HI 0x32u	/* R: PROT_TABLE_HI */
 
+/* PA-level protected memory bitmap sub-bus (when CAP_PROTECTED_MEMORY == 1). */
+#define HW_PMEM_INV_G 0x29u	/* W: first PA granule (PA >> 12) */
+#define HW_PMEM_TBASE_HI_W 0x2Eu	/* W: bitmap base PA [63:32] */
+#define HW_PMEM_TBASE_LO_W 0x2Fu	/* W: bitmap base PA [31:12] */
+#define HW_PMEM_INV_N 0x33u	/* W: granule count (0: all); triggers PLB inval */
+#define HW_PMEM_INV_PEND 0x2Eu	/* R: [0] PLB invalidation pending */
+#define HW_PMEM_TBASE_LO_R 0x2Fu	/* R: bitmap base PA [31:0] */
+#define HW_PMEM_TBASE_HI_R 0x32u	/* R: bitmap base PA [63:32] */
+
+/* Capability ROM query window (10-bit index in v003). */
+#define HW_CAPS_IDX 0x34u	/* W/R: [9:0] capability dword index */
+#define HW_CAPS_DATA 0x35u	/* R: capability ROM dword at HW_CAPS_IDX */
+
 /* MMU registers (0x36-0x3F). */
 #define HW_BOOT_CAPS 0x36u	/* R: BOOT_CAPS */
 #define HW_MMU_FAULT_VA_HI 0x37u	/* R: faulting GPU VA [VA_BITS-1:32] */
-#define HW_MMU_SESSION 0x38u	/* W: [3:0] hw_slot, [8] open, [9] close, [31:16] logical session_id */
+#define HW_MMU_SESSION 0x38u	/* W: [3:0] hw_slot, [8] open, [9] close, [10] protected, [31:16] logical session_id */
 #define HW_MMU_ROOT_PT 0x39u	/* W: [31:0] root PT PPN low [43:12] */
 #define HW_MMU_FLUSH 0x3Au	/* W: [0] trigger, [1] all, [7:4] session */
 #define HW_MMU_INFLIGHT 0x3Bu	/* R: [15:0] in-flight transaction count */
@@ -89,7 +106,12 @@
 #define HW_IRQ_HALT 0x4u
 #define HW_DMA_GO_WRITE 0x10000u
 #define HW_DMA_GO_CHK 0x20000u	/* the copy is checked for the packet's protected session */
-#define HW_DMA_GO_TBL 0x40000u	/* the copy writes the protection table */
+#define HW_DMA_GO_TBL 0x40000u	/* the copy writes the protection table / PMEM bitmap */
+#define HW_DMA_GO_NOCACHE 0x80000u	/* bypass shared L2 cache */
+#define HW_DMA_GO_PROT 0x100000u	/* protected-session tagged request (c_req_prot = 1) */
+#define HW_FW_PMEM_WDT_HOLD 0x1u
+#define HW_FW_PMEM_ZERO_DONE 0x2u
+#define HW_MMU_SESSION_PROT (1u << 10)
 #define HW_PROT_INFO_HAS 0x1u
 #define HW_PROT_INFO_TABLE 0x2u
 #define HW_PROT_INFO_DRAINED 0x4u
@@ -114,7 +136,7 @@
  */
 uint32_t hw_read(uint32_t index);
 void hw_write(uint32_t index, uint32_t value);
-int hw_host_dma(uint32_t address, void *dmem, uint32_t lines, uint32_t go);
+int hw_host_dma(uint64_t address, void *dmem, uint32_t lines, uint32_t go);
 
 #else
 

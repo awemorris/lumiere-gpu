@@ -68,10 +68,64 @@ static const nir_shader_compiler_options gsi1_options = {
    .max_unroll_iterations = 0,
 };
 
+static const nir_shader_compiler_options gsi1_options_dot = {
+   .lower_fdiv = true,
+   .lower_fpow = true,
+   .lower_fmod = true,
+   .lower_flrp32 = true,
+   .lower_fsign = true,
+   .lower_isign = true,
+   .lower_bitfield_extract = true,
+   .lower_bitfield_insert = true,
+   .lower_bitfield_reverse = true,
+   .lower_bit_count = true,
+   .lower_ifind_msb = true,
+   .lower_find_lsb = true,
+   .lower_uadd_carry = true,
+   .lower_usub_borrow = true,
+   .lower_hadd = true,
+   .lower_uadd_sat = true,
+   .lower_iadd_sat = true,
+   .lower_scmp = true,
+   .lower_extract_byte = true,
+   .lower_extract_word = true,
+   .lower_insert_byte = true,
+   .lower_insert_word = true,
+   .lower_pack_half_2x16 = true,
+   .lower_pack_unorm_2x16 = true,
+   .lower_pack_snorm_2x16 = true,
+   .lower_pack_unorm_4x8 = true,
+   .lower_pack_snorm_4x8 = true,
+   .lower_unpack_half_2x16 = true,
+   .lower_unpack_unorm_2x16 = true,
+   .lower_unpack_snorm_2x16 = true,
+   .lower_unpack_unorm_4x8 = true,
+   .lower_unpack_snorm_4x8 = true,
+   .lower_pack_split = true,
+   .lower_to_scalar = true,
+   .lower_int64_options = ~0,
+   .lower_doubles_options = ~0,
+   .has_sdot_4x8 = true,
+   .has_udot_4x8 = true,
+   .has_sudot_4x8 = true,
+   .has_sdot_4x8_sat = true,
+   .has_udot_4x8_sat = true,
+   .has_sudot_4x8_sat = true,
+   .has_dot_2x16 = true,
+   .vertex_id_zero_based = false,
+   .max_unroll_iterations = 0,
+};
+
 const nir_shader_compiler_options *
 gsi1_nir_options(void)
 {
    return &gsi1_options;
+}
+
+const nir_shader_compiler_options *
+gsi1_nir_options_ex(bool has_int_dot_product)
+{
+   return has_int_dot_product ? &gsi1_options_dot : &gsi1_options;
 }
 
 void
@@ -380,6 +434,28 @@ mem_access_size_align(nir_intrinsic_op intrin, uint8_t bytes,
                       uint32_t align_offset, bool offset_is_const,
                       enum gl_access_qualifier access, const void *cb_data)
 {
+   const struct gsi1_compile_options *o = cb_data;
+   bool is_push = (intrin == nir_intrinsic_load_push_constant);
+
+   if (!is_push && o) {
+      if (bit_size == 8 && o->has_storage_8bit) {
+         return (nir_mem_access_size_align) {
+            .num_components = 1,
+            .bit_size = 8,
+            .align = 1,
+            .shift = nir_mem_access_shift_method_scalar,
+         };
+      }
+      if (bit_size == 16 && o->has_storage_16bit) {
+         return (nir_mem_access_size_align) {
+            .num_components = 1,
+            .bit_size = 16,
+            .align = 2,
+            .shift = nir_mem_access_shift_method_scalar,
+         };
+      }
+   }
+
    /* GSI1 memory instructions move one 32-bit word (ghci.md 12.8). */
    return (nir_mem_access_size_align) {
       .num_components = 1,
@@ -387,6 +463,19 @@ mem_access_size_align(nir_intrinsic_op intrin, uint8_t bytes,
       .align = 4,
       .shift = nir_mem_access_shift_method_scalar,
    };
+}
+
+static uint8_t
+lower_alu_bit_size_cb(const nir_instr *instr, void *data)
+{
+   (void)data;
+   if (instr->type != nir_instr_type_alu)
+      return 0;
+   const nir_alu_instr *alu = nir_instr_as_alu(instr);
+   unsigned bits = alu->def.bit_size;
+   if (bits == 8 || bits == 16)
+      return 32;
+   return 0;
 }
 
 static void
@@ -568,6 +657,7 @@ gsi1_lower_nir(nir_shader *nir, const struct gsi1_compile_options *o)
             nir_address_format_32bit_offset);
    const nir_lower_mem_access_bit_sizes_options mem = {
       .callback = mem_access_size_align,
+      .cb_data = o,
       .modes = nir_var_mem_global | nir_var_mem_shared |
                nir_var_mem_push_const | nir_var_mem_ubo | nir_var_mem_ssbo,
    };
@@ -576,10 +666,13 @@ gsi1_lower_nir(nir_shader *nir, const struct gsi1_compile_options *o)
             nir_var_shader_in | nir_var_shader_out, NULL, NULL);
 
    NIR_PASS(_, nir, nir_lower_continue_constructs);
+   NIR_PASS(_, nir, nir_lower_bit_size, lower_alu_bit_size_cb, NULL);
+   NIR_PASS(_, nir, nir_lower_fp16_casts, nir_lower_fp16_all);
    NIR_PASS(_, nir, nir_lower_alu_to_scalar, NULL, NULL);
    NIR_PASS(_, nir, nir_lower_load_const_to_scalar);
    optimize(nir);
    NIR_PASS(_, nir, nir_opt_algebraic_late);
+   NIR_PASS(_, nir, nir_lower_bit_size, lower_alu_bit_size_cb, NULL);
    optimize(nir);
 
    NIR_PASS(_, nir, nir_opt_move,

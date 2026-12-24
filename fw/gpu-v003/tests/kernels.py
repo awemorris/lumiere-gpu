@@ -13,7 +13,7 @@ import subprocess
 import sys
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..')
-OUT = os.path.join(ROOT, 'build', 'fw-host', 'k')
+OUT = os.path.join(ROOT, 'build', 'fw-gpu-v003-host', 'k')
 BASE = 0x8000
 WIDTH, HEIGHT, BROW, IROW = 7, 5, 8, 32
 BUF, IMG = 0x100, 0x400
@@ -29,7 +29,7 @@ def run(name, words):
     groups = (texels + 63) // 64
     gsi1model = os.path.join(ROOT, 'mk', 'gsi1model.py')
     subprocess.run([sys.executable, '-I', gsi1model,
-                    os.path.join(ROOT, 'fw', 'cp', 'programs', name + '.s'), '--lanes', '64',
+                    os.path.join(ROOT, 'fw', 'gpu-v003', 'programs', name + '.s'), '--lanes', '64',
                     '--groups', str(groups), '--nregs', '64', '--data', data,
                     '-o', os.path.join(OUT, name + '.regs'), '--mem-out', mem],
                    check=True, timeout=120)

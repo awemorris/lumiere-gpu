@@ -20,6 +20,7 @@
 #include "fw.h"
 #include "ghci_frame.h"
 #include "ghci_cmd.h"
+#include "ghci_v003.h"
 
 /* The handler of one gpu-op number. */
 typedef void (*cmd_handler)(struct fw_command *command);
@@ -83,8 +84,10 @@ static const struct cmd_entry cmd_table[] = {
 	{ 0x100u | GHCI_CMD_BEGIN_RENDER_PASS, fw_cmd_begin_render_pass_packet },
 	{ 0x100u | GHCI_CMD_END_RENDER_PASS, fw_cmd_end_render_pass_packet },
 	{ 0x100u | GHCI_CMD_DISPATCH_INDIRECT, fw_cmd_dispatch_indirect_packet },
+	{ 0x100u | GHCI_CMD_DISPATCH_BASE, fw_cmd_dispatch_base_packet },
 	{ 0x100u | GHCI_CMD_DISPATCH, fw_cmd_dispatch_packet },
 	{ 0x100u | GHCI_CMD_BARRIER, fw_cmd_barrier_packet },
+	{ 0x100u | GHCI_CMD_BARRIER2, fw_cmd_barrier2_packet },
 	{ 0x100u | GHCI_CMD_BIND_DESCRIPTOR_TABLE, fw_cmd_bind_descriptor_table_packet },
 	{ 0x100u | GHCI_CMD_DRAW_MESH_TASKS, fw_cmd_draw_mesh_tasks_packet },
 	{ 0x100u | GHCI_CMD_LOAD_CONST, fw_cmd_load_const_packet },

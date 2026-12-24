@@ -122,7 +122,8 @@ module atg_tu_cube_sc (
 				                1'b0;
 		end
 		for (gqb = 0; gqb < QW; gqb = gqb + 1) begin : g_qf
-			assign qs_r[QBASE + gqb] = qc_win[gqb + {1'b0, k_p1_lo_r[QBASE + gqb]}];
+			wire [7:0] qc_sub = qc_win[gqb +: 8];
+			assign qs_r[QBASE + gqb] = qc_sub[k_p1_lo_r[QBASE + gqb]];
 		end
 	end
 	endgenerate

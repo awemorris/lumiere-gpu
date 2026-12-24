@@ -92,7 +92,7 @@ $(PREPARED): $(TARBALL) $(PATCHES)
 		patch -d $(SRC) -p1 --forward --batch < $(CURDIR)/$$p || exit 1; \
 	done
 	ln -sfn $(CURDIR)/ghci $(SRC)/src/ghci
-	ln -sfn $(TOP)/drivers/linux/include/uapi/drm/ghci_drm.h \
+	ln -sfn $(TOP)/drivers/linux-dri/include/uapi/drm/ghci_drm.h \
 		$(SRC)/include/drm-uapi/ghci_drm.h
 	ln -sfn $(TOP)/include $(SRC)/include/ghci
 	touch $@

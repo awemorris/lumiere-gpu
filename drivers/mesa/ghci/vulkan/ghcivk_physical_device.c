@@ -39,13 +39,24 @@ static void
 ghcivk_get_extensions(const struct ghcivk_physical_device *pdev,
                       struct vk_device_extension_table *ext)
 {
-   bool has_gfx = ghcivk_has_gfx(&pdev->dev);
+   const struct ghci_dev *dev = &pdev->dev;
+   uint32_t device_caps = ghci_dev_caps(dev, GHCI_CAPS_WORD_DEVICE_CAPS);
+   uint32_t cap2 = ghci_dev_cap2(dev);
+   bool has_gfx = ghcivk_has_gfx(dev);
+   bool is_v11 = ghci_dev_is_v11(dev);
+
    *ext = (struct vk_device_extension_table) {
+      .KHR_16bit_storage = (cap2 & GHCI_CAP2_STORAGE_16BIT) != 0,
+      .KHR_8bit_storage = (cap2 & GHCI_CAP2_STORAGE_8BIT) != 0,
       .KHR_bind_memory2 = true,
+      .KHR_buffer_device_address = true,
       .KHR_copy_commands2 = true,
       .KHR_create_renderpass2 = has_gfx,
       .KHR_dedicated_allocation = true,
+      .KHR_depth_stencil_resolve = has_gfx,
       .KHR_descriptor_update_template = true,
+      .KHR_draw_indirect_count =
+         has_gfx && ((cap2 & GHCI_CAP2_DRAW_INDIRECT_COUNT) != 0),
       .KHR_dynamic_rendering = has_gfx,
       .KHR_external_fence = true,
       .KHR_external_fence_fd = true,
@@ -53,25 +64,55 @@ ghcivk_get_extensions(const struct ghcivk_physical_device *pdev,
       .KHR_external_memory_fd = true,
       .KHR_external_semaphore = true,
       .KHR_external_semaphore_fd = true,
+      .KHR_format_feature_flags2 = true,
       .KHR_get_memory_requirements2 = true,
       .KHR_image_format_list = true,
+      .KHR_imageless_framebuffer = has_gfx,
       .KHR_maintenance1 = true,
       .KHR_maintenance2 = true,
       .KHR_maintenance3 = true,
       .KHR_maintenance4 = true,
       .KHR_maintenance5 = true,
+      .KHR_multiview = has_gfx && ((cap2 & GHCI_CAP2_MULTIVIEW) != 0),
+      .KHR_sampler_mirror_clamp_to_edge =
+         (cap2 & GHCI_CAP2_MIRROR_CLAMP_TO_EDGE) != 0,
+      .KHR_sampler_ycbcr_conversion = (cap2 & GHCI_CAP2_SAMPLER_YCBCR) != 0,
+      .KHR_separate_depth_stencil_layouts =
+         has_gfx && ((cap2 & GHCI_CAP2_SEPARATE_DS_LAYOUTS) != 0),
+      .KHR_shader_atomic_int64 = (cap2 & GHCI_CAP2_SHADER_INT64_ATOMIC) != 0,
+      .KHR_shader_float16_int8 =
+         ((device_caps & GHCI_DEV_CAP_FP16) != 0) ||
+         ((cap2 & GHCI_CAP2_SHADER_INT8) != 0),
+      .KHR_shader_integer_dot_product = true,
+      .KHR_shader_subgroup_extended_types = true,
+      .KHR_shader_terminate_invocation =
+         (cap2 & GHCI_CAP2_SHADER_TERMINATE_INVOCATION) != 0,
       .KHR_spirv_1_4 = true,
       .KHR_swapchain = true,
       .KHR_swapchain_mutable_format = true,
       .KHR_synchronization2 = true,
       .KHR_timeline_semaphore = true,
       .KHR_uniform_buffer_standard_layout = true,
+      .KHR_vulkan_memory_model = true,
+      .KHR_zero_initialize_workgroup_memory = true,
       .EXT_custom_border_color = true,
+      .EXT_extended_dynamic_state = has_gfx && is_v11,
+      .EXT_extended_dynamic_state2 = has_gfx && is_v11,
       .EXT_external_memory_dma_buf = true,
       .EXT_host_query_reset = true,
+      .EXT_inline_uniform_block = true,
       .EXT_physical_device_drm = true,
+      .EXT_pipeline_creation_cache_control = true,
+      .EXT_private_data = true,
       .EXT_robustness2 = true,
+      .EXT_sampler_filter_minmax = (cap2 & GHCI_CAP2_SAMPLER_MINMAX) != 0,
       .EXT_scalar_block_layout = true,
+      .EXT_shader_demote_to_helper_invocation =
+         (cap2 & GHCI_CAP2_SHADER_DEMOTE_HELPER) != 0,
+      .EXT_subgroup_size_control =
+         (cap2 & GHCI_CAP2_SUBGROUP_SIZE_CONTROL) != 0,
+      .EXT_texel_buffer_alignment = is_v11,
+      .EXT_texture_compression_astc_hdr = (cap2 & GHCI_CAP2_ASTC_HDR) != 0,
    };
 }
 
@@ -83,7 +124,12 @@ ghcivk_get_features(const struct ghcivk_physical_device *pdev,
    uint32_t device_caps = ghci_dev_caps(dev, GHCI_CAPS_WORD_DEVICE_CAPS);
    uint32_t ext_feat = ghci_dev_caps(dev, GHCI_CAPS_WORD_EXT_CAP_FEATURE);
    uint32_t ext_fmt = ghci_dev_caps(dev, GHCI_CAPS_WORD_EXT_CAP_FMT0);
+   uint32_t fmt_limits = ghci_dev_caps(dev, GHCI_CAPS_WORD_FMT_LIMITS);
+   uint32_t cap2 = ghci_dev_cap2(dev);
    bool has_gfx = ghcivk_has_gfx(dev);
+   bool is_v11 = ghci_dev_is_v11(dev);
+   uint32_t max_viewports =
+      is_v11 ? GHCI_FMT_LIMITS_MAX_VIEWPORTS(fmt_limits) : 1u;
 
    *features = (struct vk_features) {
       /* Required by Vulkan 1.0; the compiler bounds every buffer access by
@@ -91,7 +137,7 @@ ghcivk_get_features(const struct ghcivk_physical_device *pdev,
       .robustBufferAccess = true,
       .fullDrawIndexUint32 = has_gfx,
       .independentBlend = has_gfx && ((ext_feat & GHCI_EXT_FEAT_MRT_BLEND) != 0),
-      .sampleRateShading = false,
+      .sampleRateShading = has_gfx && ((device_caps & GHCI_DEV_CAP_MSAA) != 0),
       .dualSrcBlend = has_gfx && ((device_caps & GHCI_DEV_CAP_DUAL_SOURCE) != 0),
       .logicOp = has_gfx && ((ext_feat & GHCI_EXT_FEAT_LOGIC_OP) != 0),
       .multiDrawIndirect = has_gfx && ((device_caps & GHCI_DEV_CAP_INDIRECT_DRAW) != 0),
@@ -99,7 +145,10 @@ ghcivk_get_features(const struct ghcivk_physical_device *pdev,
          has_gfx && ((device_caps & GHCI_DEV_CAP_INDIRECT_DRAW) != 0),
       .depthClamp = has_gfx,
       .depthBiasClamp = has_gfx,
-      .fillModeNonSolid = false,
+      .fillModeNonSolid = has_gfx,
+      .depthBounds = has_gfx && is_v11 && ((cap2 & GHCI_CAP2_DEPTH_BOUNDS) != 0),
+      .wideLines = has_gfx,
+      .multiViewport = has_gfx && is_v11 && max_viewports > 1u,
       .occlusionQueryPrecise = has_gfx,
       .vertexPipelineStoresAndAtomics = has_gfx,
       .fragmentStoresAndAtomics = has_gfx,
@@ -107,16 +156,63 @@ ghcivk_get_features(const struct ghcivk_physical_device *pdev,
       .shaderStorageBufferArrayDynamicIndexing = true,
       .textureCompressionBC = (ext_fmt & 0x7fu) == 0x7fu,
       .textureCompressionETC2 = (ext_fmt & (1u << 7)) != 0,
+      .textureCompressionASTC_LDR = (ext_fmt & GHCI_EXT_FMT_ASTC) != 0,
 
-      /* Vulkan 1.2 / Extensions */
-      .uniformBufferStandardLayout = true,
+      /* Vulkan 1.1 */
+      .storageBuffer16BitAccess = (cap2 & GHCI_CAP2_STORAGE_16BIT) != 0,
+      .uniformAndStorageBuffer16BitAccess =
+         (cap2 & GHCI_CAP2_STORAGE_16BIT) != 0,
+      .multiview = has_gfx && ((cap2 & GHCI_CAP2_MULTIVIEW) != 0),
+      .protectedMemory = (cap2 & GHCI_CAP2_PROTECTED_MEMORY) != 0,
+      .samplerYcbcrConversion = (cap2 & GHCI_CAP2_SAMPLER_YCBCR) != 0,
+
+      /* Vulkan 1.2 */
+      .samplerMirrorClampToEdge = (cap2 & GHCI_CAP2_MIRROR_CLAMP_TO_EDGE) != 0,
+      .drawIndirectCount =
+         has_gfx && ((cap2 & GHCI_CAP2_DRAW_INDIRECT_COUNT) != 0),
+      .storageBuffer8BitAccess = (cap2 & GHCI_CAP2_STORAGE_8BIT) != 0,
+      .uniformAndStorageBuffer8BitAccess = (cap2 & GHCI_CAP2_STORAGE_8BIT) != 0,
+      .shaderBufferInt64Atomics = (cap2 & GHCI_CAP2_SHADER_INT64_ATOMIC) != 0,
+      .shaderSharedInt64Atomics = (cap2 & GHCI_CAP2_SHADER_INT64_ATOMIC) != 0,
+      .shaderFloat16 = (device_caps & GHCI_DEV_CAP_FP16) != 0,
+      .shaderInt8 = (cap2 & GHCI_CAP2_SHADER_INT8) != 0,
+      .samplerFilterMinmax = (cap2 & GHCI_CAP2_SAMPLER_MINMAX) != 0,
       .scalarBlockLayout = true,
-      .timelineSemaphore = true,
+      .imagelessFramebuffer = has_gfx,
+      .uniformBufferStandardLayout = true,
+      .shaderSubgroupExtendedTypes = true,
+      .separateDepthStencilLayouts =
+         has_gfx && ((cap2 & GHCI_CAP2_SEPARATE_DS_LAYOUTS) != 0),
       .hostQueryReset = true,
+      .timelineSemaphore = true,
+      .bufferDeviceAddress = true,
+      .vulkanMemoryModel = true,
+      .vulkanMemoryModelDeviceScope = true,
+
+      /* Vulkan 1.3 */
+      .robustImageAccess = is_v11,
+      .inlineUniformBlock = true,
+      .pipelineCreationCacheControl = true,
+      .privateData = true,
+      .shaderDemoteToHelperInvocation =
+         (cap2 & GHCI_CAP2_SHADER_DEMOTE_HELPER) != 0,
+      .shaderTerminateInvocation =
+         (cap2 & GHCI_CAP2_SHADER_TERMINATE_INVOCATION) != 0,
+      .subgroupSizeControl = (cap2 & GHCI_CAP2_SUBGROUP_SIZE_CONTROL) != 0,
+      .computeFullSubgroups = (cap2 & GHCI_CAP2_SUBGROUP_SIZE_CONTROL) != 0,
+      .synchronization2 = true,
+      .textureCompressionASTC_HDR = (cap2 & GHCI_CAP2_ASTC_HDR) != 0,
+      .shaderZeroInitializeWorkgroupMemory = true,
       .dynamicRendering = has_gfx,
+      .shaderIntegerDotProduct = true,
       .maintenance4 = true,
       .maintenance5 = true,
-      .synchronization2 = true,
+
+      /* Extended Dynamic State 1 & 2 (GHCI 1.1) */
+      .extendedDynamicState = has_gfx && is_v11,
+      .extendedDynamicState2 = has_gfx && is_v11,
+
+      /* Other Extensions */
       .nullDescriptor = true,
       .customBorderColors = true,
       .customBorderColorWithoutFormat = true,
@@ -139,24 +235,38 @@ ghcivk_get_properties(const struct ghcivk_physical_device *pdev,
    const struct ghci_dev *dev = &pdev->dev;
    uint32_t device_caps = ghci_dev_caps(dev, GHCI_CAPS_WORD_DEVICE_CAPS);
    uint32_t feature = ghci_dev_caps(dev, GHCI_CAPS_WORD_EXT_CAP_FEATURE);
+   uint32_t cap2 = ghci_dev_cap2(dev);
    uint32_t vendor = ghci_dev_caps(dev, GHCI_CAPS_WORD_VENDOR_ID) & 0xffff;
    uint32_t device = ghci_dev_caps(dev, GHCI_CAPS_WORD_DEVICE_ID) & 0xffff;
    uint32_t gclk_hz = ghci_dev_caps(dev, GHCI_CAPS_WORD_GCLK_HZ);
    uint32_t ts_hz = ghci_dev_caps(dev, GHCI_CAPS_WORD_TIMESTAMP_HZ);
+   uint32_t fmt_limits = ghci_dev_caps(dev, GHCI_CAPS_WORD_FMT_LIMITS);
    uint32_t desc_limits = ghci_dev_caps(dev, GHCI_CAPS_WORD_DESC_LIMITS);
    uint32_t tex_limits = ghci_dev_caps(dev, GHCI_CAPS_WORD_TEX_LIMITS);
    uint32_t tex_limits_3d = ghci_dev_caps(dev, GHCI_CAPS_WORD_TEX_LIMITS_3D);
+   uint32_t resident_warps = ghci_dev_caps(dev, GHCI_CAPS_WORD_RESIDENT_WARPS) & 0xFFFFu;
+   uint32_t num_su = GHCI_DEV_CAP_NUM_SU(device_caps);
    uint32_t max_mrt = GHCI_EXT_FEAT_MAX_MRT(feature);
    uint32_t lds_kb = GHCI_EXT_FEAT_LDS_KB(feature);
+   bool is_v11 = ghci_dev_is_v11(dev);
    uint32_t max_tex_extent = (tex_limits >> 16) ? (tex_limits >> 16) : 16384u;
    uint32_t max_array_layers =
       tex_limits ? (((tex_limits >> 4) & 0xFFFu) + 1u) : 2048u;
    uint32_t max_tex_3d = (tex_limits_3d & 0xFFFFu)
                             ? (tex_limits_3d & 0xFFFFu)
                             : 2048u;
+   uint32_t max_viewports =
+      is_v11 ? GHCI_FMT_LIMITS_MAX_VIEWPORTS(fmt_limits) : 1u;
+   uint32_t max_fb_layers =
+      is_v11 ? GHCI_TEX_LIMITS_3D_MAX_FB_LAYERS(tex_limits_3d) : 1u;
    uint32_t max_sets = (desc_limits & 0xFFu)
                           ? MIN2(desc_limits & 0xFFu, GHCIVK_MAX_SETS)
                           : GHCIVK_MAX_SETS;
+   uint32_t max_wg_inv = 256u;
+   if (resident_warps && num_su)
+      max_wg_inv = MIN2(256u, 32u * (resident_warps / num_su));
+   if (max_wg_inv < 32u)
+      max_wg_inv = 32u;
    if (!ts_hz)
       ts_hz = gclk_hz;
    VkSampleCountFlags samples = VK_SAMPLE_COUNT_1_BIT;
@@ -169,22 +279,41 @@ ghcivk_get_properties(const struct ghcivk_physical_device *pdev,
    if (device_caps & GHCI_DEV_CAP_MSAA)
       samples |= VK_SAMPLE_COUNT_2_BIT | VK_SAMPLE_COUNT_4_BIT;
 
+   bool has_dot_hw = (cap2 & GHCI_CAP2_SHADER_INT_DOT_PRODUCT) != 0;
+   VkShaderStageFlags all_stages =
+      has_gfx ? (VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT |
+                 VK_SHADER_STAGE_COMPUTE_BIT)
+              : VK_SHADER_STAGE_COMPUTE_BIT;
+   VkSubgroupFeatureFlags sg_ops = 0;
+   if (is_v11)
+      sg_ops |= VK_SUBGROUP_FEATURE_BASIC_BIT | VK_SUBGROUP_FEATURE_QUAD_BIT;
+   if (feature & GHCI_EXT_FEAT_SUBGROUP) {
+      sg_ops |= VK_SUBGROUP_FEATURE_BASIC_BIT |
+                VK_SUBGROUP_FEATURE_VOTE_BIT |
+                VK_SUBGROUP_FEATURE_BALLOT_BIT |
+                VK_SUBGROUP_FEATURE_SHUFFLE_BIT |
+                VK_SUBGROUP_FEATURE_SHUFFLE_RELATIVE_BIT |
+                VK_SUBGROUP_FEATURE_QUAD_BIT;
+   }
+
    *p = (struct vk_properties) {
-      .apiVersion = VK_MAKE_API_VERSION(0, 1, 2, VK_HEADER_VERSION),
+      .apiVersion = is_v11 ? VK_MAKE_API_VERSION(0, 1, 3, VK_HEADER_VERSION)
+                           : VK_MAKE_API_VERSION(0, 1, 2, VK_HEADER_VERSION),
       .driverVersion = vk_get_driver_version(),
       .vendorID = vendor,
       .deviceID = device,
-      .deviceType = (device_caps & GHCI_DEV_CAP_UMA)
+      .deviceType = (dev->info.local_size == 0 &&
+                     (device_caps & GHCI_DEV_CAP_UMA))
                        ? VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU
                        : VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU,
 
-      /* ghci.md 8.6 */
+      /* ghci-v003.md §8.6 */
       .maxImageDimension1D = max_tex_extent,
       .maxImageDimension2D = max_tex_extent,
       .maxImageDimension3D = max_tex_3d,
       .maxImageDimensionCube = max_tex_extent,
       .maxImageArrayLayers = max_array_layers,
-      .maxTexelBufferElements = 0,
+      .maxTexelBufferElements = is_v11 ? 65536u : 0u,
       .maxUniformBufferRange = 65536,
       .maxStorageBufferRange = UINT32_MAX,
       .maxPushConstantsSize = 128,
@@ -197,7 +326,7 @@ ghcivk_get_properties(const struct ghcivk_physical_device *pdev,
       .maxPerStageDescriptorUniformBuffers = 16,
       .maxPerStageDescriptorStorageBuffers = 16,
       .maxPerStageDescriptorSampledImages = 16,
-      .maxPerStageDescriptorStorageImages = 0,
+      .maxPerStageDescriptorStorageImages = is_v11 ? 16 : 0,
       .maxPerStageDescriptorInputAttachments = 0,
       .maxPerStageResources = 128,
       .maxDescriptorSetSamplers = 96,
@@ -206,7 +335,7 @@ ghcivk_get_properties(const struct ghcivk_physical_device *pdev,
       .maxDescriptorSetStorageBuffers = 24,
       .maxDescriptorSetStorageBuffersDynamic = 4,
       .maxDescriptorSetSampledImages = 96,
-      .maxDescriptorSetStorageImages = 0,
+      .maxDescriptorSetStorageImages = is_v11 ? 16 : 0,
       .maxDescriptorSetInputAttachments = 0,
       .maxVertexInputAttributes = has_gfx ? 16 : 0,
       .maxVertexInputBindings = has_gfx ? 16 : 0,
@@ -218,10 +347,10 @@ ghcivk_get_properties(const struct ghcivk_physical_device *pdev,
       .maxFragmentDualSrcAttachments =
          (has_gfx && (device_caps & GHCI_DEV_CAP_DUAL_SOURCE)) ? 1 : 0,
       .maxFragmentCombinedOutputResources = max_mrt + 16,
-      .maxComputeSharedMemorySize = lds_kb * 1024,
+      .maxComputeSharedMemorySize = MIN2(32768u, lds_kb * 1024u),
       .maxComputeWorkGroupCount = { 65535, 65535, 65535 },
-      .maxComputeWorkGroupInvocations = 256,
-      .maxComputeWorkGroupSize = { 256, 256, 64 },
+      .maxComputeWorkGroupInvocations = max_wg_inv,
+      .maxComputeWorkGroupSize = { max_wg_inv, max_wg_inv, MIN2(64u, max_wg_inv) },
       .subPixelPrecisionBits = 4,
       .subTexelPrecisionBits = 4,
       .mipmapPrecisionBits = 4,
@@ -230,7 +359,7 @@ ghcivk_get_properties(const struct ghcivk_physical_device *pdev,
          has_gfx ? ((device_caps & GHCI_DEV_CAP_INDIRECT_DRAW) ? UINT32_MAX : 1) : 0,
       .maxSamplerLodBias = 4095.0f / 256.0f,
       .maxSamplerAnisotropy = 1.0f,
-      .maxViewports = 1,
+      .maxViewports = max_viewports,
       .maxViewportDimensions = { max_tex_extent, max_tex_extent },
       .viewportBoundsRange = { -32768.0f, 32767.0f },
       .viewportSubPixelBits = 0,
@@ -242,7 +371,7 @@ ghcivk_get_properties(const struct ghcivk_physical_device *pdev,
       .maxTexelOffset = 7,
       .maxFramebufferWidth = max_tex_extent,
       .maxFramebufferHeight = max_tex_extent,
-      .maxFramebufferLayers = 1,
+      .maxFramebufferLayers = has_gfx ? max_fb_layers : 1u,
       .framebufferColorSampleCounts = has_gfx ? samples : VK_SAMPLE_COUNT_1_BIT,
       .framebufferDepthSampleCounts = has_gfx ? samples : VK_SAMPLE_COUNT_1_BIT,
       .framebufferStencilSampleCounts = has_gfx ? samples : VK_SAMPLE_COUNT_1_BIT,
@@ -252,7 +381,7 @@ ghcivk_get_properties(const struct ghcivk_physical_device *pdev,
       .sampledImageIntegerSampleCounts = samples,
       .sampledImageDepthSampleCounts = samples,
       .sampledImageStencilSampleCounts = samples,
-      .storageImageSampleCounts = 0,
+      .storageImageSampleCounts = is_v11 ? VK_SAMPLE_COUNT_1_BIT : 0,
       .maxSampleMaskWords = 1,
       .timestampComputeAndGraphics = true,
       .timestampPeriod = ts_hz ? 1e9f / (float)ts_hz : 1.0f,
@@ -261,30 +390,59 @@ ghcivk_get_properties(const struct ghcivk_physical_device *pdev,
       .maxCombinedClipAndCullDistances = 0,
       .discreteQueuePriorities = 2,
       .pointSizeRange = { 1.0f, 1.0f },
-      .lineWidthRange = { 1.0f, 1.0f },
+      .lineWidthRange = { 1.0f, 15.9375f },
       .pointSizeGranularity = 0.0f,
-      .lineWidthGranularity = 0.0f,
+      .lineWidthGranularity = 0.0625f,
       .strictLines = false,
       .standardSampleLocations = true,
       .optimalBufferCopyOffsetAlignment = 64,
       .optimalBufferCopyRowPitchAlignment = 64,
       .nonCoherentAtomSize = 64,
 
-      /* Vulkan 1.1 / 1.2 / Extensions */
+      /* Vulkan 1.1 / 1.2 / 1.3 Properties */
       .subgroupSize = 32,
-      .subgroupSupportedStages = (feature & GHCI_EXT_FEAT_SUBGROUP)
-                                    ? (has_gfx ? (VK_SHADER_STAGE_VERTEX_BIT |
-                                                  VK_SHADER_STAGE_FRAGMENT_BIT |
-                                                  VK_SHADER_STAGE_COMPUTE_BIT)
-                                               : VK_SHADER_STAGE_COMPUTE_BIT)
-                                    : 0,
-      .subgroupSupportedOperations = (feature & GHCI_EXT_FEAT_SUBGROUP)
-                                        ? (VK_SUBGROUP_FEATURE_BASIC_BIT |
-                                           VK_SUBGROUP_FEATURE_VOTE_BIT |
-                                           VK_SUBGROUP_FEATURE_BALLOT_BIT |
-                                           VK_SUBGROUP_FEATURE_SHUFFLE_BIT |
-                                           VK_SUBGROUP_FEATURE_SHUFFLE_RELATIVE_BIT)
-                                        : 0,
+      .subgroupSupportedStages = sg_ops ? all_stages : 0,
+      .subgroupSupportedOperations = sg_ops,
+      .subgroupQuadOperationsInAllStages = is_v11,
+      .minSubgroupSize = 32,
+      .maxSubgroupSize = 32,
+      .maxComputeWorkgroupSubgroups = max_wg_inv / 32u,
+      .requiredSubgroupSizeStages = VK_SHADER_STAGE_COMPUTE_BIT,
+      .maxMultiviewViewCount = (cap2 & GHCI_CAP2_MULTIVIEW) ? 32u : 0u,
+      .maxMultiviewInstanceIndex = UINT32_MAX,
+      .supportedDepthResolveModes =
+         VK_RESOLVE_MODE_SAMPLE_ZERO_BIT | VK_RESOLVE_MODE_MIN_BIT |
+         VK_RESOLVE_MODE_MAX_BIT,
+      .supportedStencilResolveModes =
+         VK_RESOLVE_MODE_SAMPLE_ZERO_BIT | VK_RESOLVE_MODE_MIN_BIT |
+         VK_RESOLVE_MODE_MAX_BIT,
+      .independentResolve = true,
+      .independentResolveNone = true,
+      .maxTimelineSemaphoreValueDifference = INT64_MAX,
+      .filterMinmaxSingleComponentFormats =
+         (cap2 & GHCI_CAP2_SAMPLER_MINMAX) != 0,
+      .filterMinmaxImageComponentMapping =
+         (cap2 & GHCI_CAP2_SAMPLER_MINMAX) != 0,
+      .maxInlineUniformBlockSize = 256,
+      .maxPerStageDescriptorInlineUniformBlocks = 4,
+      .maxPerStageDescriptorUpdateAfterBindInlineUniformBlocks = 4,
+      .maxDescriptorSetInlineUniformBlocks = 4,
+      .maxDescriptorSetUpdateAfterBindInlineUniformBlocks = 4,
+      .maxInlineUniformTotalSize = 256,
+      .integerDotProduct8BitUnsignedAccelerated = has_dot_hw,
+      .integerDotProduct8BitSignedAccelerated = has_dot_hw,
+      .integerDotProduct8BitMixedSignednessAccelerated = has_dot_hw,
+      .integerDotProduct4x8BitPackedUnsignedAccelerated = has_dot_hw,
+      .integerDotProduct4x8BitPackedSignedAccelerated = has_dot_hw,
+      .integerDotProduct4x8BitPackedMixedSignednessAccelerated = has_dot_hw,
+      .integerDotProduct16BitUnsignedAccelerated = has_dot_hw,
+      .integerDotProduct16BitSignedAccelerated = has_dot_hw,
+      .integerDotProduct16BitMixedSignednessAccelerated = has_dot_hw,
+      .storageTexelBufferOffsetAlignmentBytes = 16,
+      .storageTexelBufferOffsetSingleTexelAlignment = true,
+      .uniformTexelBufferOffsetAlignmentBytes = 16,
+      .uniformTexelBufferOffsetSingleTexelAlignment = true,
+      .maxPerSetDescriptors = 8192,
       .maxMemoryAllocationSize = 1ull << 30,
       .maxBufferSize = 1ull << 30,
       .maxCustomBorderColorSamplers = 16,
@@ -393,22 +551,54 @@ ghcivk_physical_device_try_create(struct vk_instance *vk_instance,
    if (result != VK_SUCCESS)
       goto fail_alloc;
 
-   /* One heap of host memory that the GPU reaches by DMA (ghci.md 11.1).
-    * x86 PCIe snoops the CPU caches, so the CPU maps it cached. */
+   /* Memory heaps:
+    * - UMA (local_size == 0): one unified host-visible device-local heap.
+    * - Discrete VRAM (including flat-physical + local-VRAM): host-visible
+    *   heap 0 + device-local VRAM heap 1 (excluding MEM_FW_VRAM). */
    uint64_t total = 0;
    if (!os_get_total_physical_memory(&total))
       total = 1ull << 30;
-   pdev->heap = (VkMemoryHeap) {
-      .size = total * 3 / 4,
-      .flags = VK_MEMORY_HEAP_DEVICE_LOCAL_BIT,
-   };
-   pdev->type = (VkMemoryType) {
-      .propertyFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT |
-                       VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
-                       VK_MEMORY_PROPERTY_HOST_COHERENT_BIT |
-                       VK_MEMORY_PROPERTY_HOST_CACHED_BIT,
-      .heapIndex = 0,
-   };
+   uint64_t usable_vram =
+      (pdev->dev.info.local_size > pdev->dev.info.fw_local_size)
+         ? (pdev->dev.info.local_size - pdev->dev.info.fw_local_size)
+         : 0ull;
+
+   if (usable_vram > 0) {
+      pdev->memory_heap_count = 2;
+      pdev->memory_type_count = 2;
+      pdev->heaps[0] = (VkMemoryHeap) {
+         .size = total * 3 / 4,
+         .flags = 0,
+      };
+      pdev->heaps[1] = (VkMemoryHeap) {
+         .size = usable_vram,
+         .flags = VK_MEMORY_HEAP_DEVICE_LOCAL_BIT,
+      };
+      pdev->types[0] = (VkMemoryType) {
+         .propertyFlags = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                          VK_MEMORY_PROPERTY_HOST_COHERENT_BIT |
+                          VK_MEMORY_PROPERTY_HOST_CACHED_BIT,
+         .heapIndex = 0,
+      };
+      pdev->types[1] = (VkMemoryType) {
+         .propertyFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+         .heapIndex = 1,
+      };
+   } else {
+      pdev->memory_heap_count = 1;
+      pdev->memory_type_count = 1;
+      pdev->heaps[0] = (VkMemoryHeap) {
+         .size = total * 3 / 4,
+         .flags = VK_MEMORY_HEAP_DEVICE_LOCAL_BIT,
+      };
+      pdev->types[0] = (VkMemoryType) {
+         .propertyFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT |
+                          VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                          VK_MEMORY_PROPERTY_HOST_COHERENT_BIT |
+                          VK_MEMORY_PROPERTY_HOST_CACHED_BIT,
+         .heapIndex = 0,
+      };
+   }
 
    pdev->syncobj_type = vk_drm_syncobj_get_type(fd);
    pdev->sync_types[0] = &pdev->syncobj_type;
@@ -474,10 +664,10 @@ ghcivk_GetPhysicalDeviceMemoryProperties2(
    VK_FROM_HANDLE(ghcivk_physical_device, pdev, physicalDevice);
 
    pMemoryProperties->memoryProperties = (VkPhysicalDeviceMemoryProperties) {
-      .memoryTypeCount = 1,
-      .memoryTypes = { pdev->type },
-      .memoryHeapCount = 1,
-      .memoryHeaps = { pdev->heap },
+      .memoryTypeCount = pdev->memory_type_count,
+      .memoryTypes = { pdev->types[0], pdev->types[1] },
+      .memoryHeapCount = pdev->memory_heap_count,
+      .memoryHeaps = { pdev->heaps[0], pdev->heaps[1] },
    };
 }
 

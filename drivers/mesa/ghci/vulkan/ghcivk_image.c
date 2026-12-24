@@ -35,14 +35,96 @@
  * scanned out or shared alone. */
 #define GHCIVK_RESOURCE_ALIGN 4096u
 
+static bool
+ghcivk_format_is_ycbcr(VkFormat format)
+{
+   uint32_t g = ghcivk_vk_to_ghci_format(format);
+   return g >= GHCI_FMT_G8B8G8R8_422_UNORM &&
+          g <= GHCI_FMT_G8_B8R8_2PLANE_422_UNORM;
+}
+
 static void
 ghcivk_image_layout(struct ghcivk_image *image)
 {
+   uint32_t gfmt = ghcivk_vk_to_ghci_format(image->vk.format);
+
+   /* GHCI 1.1 Y'CbCr packed & multi-planar layouts (§8.5.2). */
+   if (gfmt >= GHCI_FMT_G8B8G8R8_422_UNORM &&
+       gfmt <= GHCI_FMT_G8_B8R8_2PLANE_422_UNORM) {
+      uint32_t w = MAX2(image->vk.extent.width, 2u);
+      uint32_t h = MAX2(image->vk.extent.height, 2u);
+      memset(image->plane_offsets, 0, sizeof(image->plane_offsets));
+      memset(image->plane_pitches, 0, sizeof(image->plane_pitches));
+      if (gfmt == GHCI_FMT_G8B8G8R8_422_UNORM ||
+          gfmt == GHCI_FMT_B8G8R8G8_422_UNORM) {
+         uint32_t row = align(((w + 1u) / 2u) * 4u, 4u);
+         uint64_t plane = align64((uint64_t)row * h, GHCI_LAYOUT_ALIGN);
+         image->plane_pitches[0] = row;
+         image->levels[0] = (struct ghcivk_image_level) {
+            .offset = 0, .row_pitch = row, .slice_size = plane,
+         };
+         image->layer_stride = plane;
+         image->size = plane * image->vk.array_layers;
+         return;
+      }
+      bool is_420 = (gfmt == GHCI_FMT_G8_B8_R8_3PLANE_420_UNORM ||
+                     gfmt == GHCI_FMT_G8_B8R8_2PLANE_420_UNORM);
+      bool is_3plane = (gfmt == GHCI_FMT_G8_B8_R8_3PLANE_420_UNORM ||
+                        gfmt == GHCI_FMT_G8_B8_R8_3PLANE_422_UNORM);
+      uint32_t y_pitch = align(w, 2u);
+      uint64_t y_bytes = align64((uint64_t)y_pitch * h, GHCI_LAYOUT_ALIGN);
+      uint32_t ch_h = is_420 ? ((h + 1u) / 2u) : h;
+      uint32_t c_pitch = is_3plane ? align((w + 1u) / 2u, 2u) : align(w, 2u);
+      uint64_t c_bytes = align64((uint64_t)c_pitch * ch_h, GHCI_LAYOUT_ALIGN);
+
+      image->plane_offsets[0] = 0;
+      image->plane_pitches[0] = y_pitch;
+      image->plane_offsets[1] = (uint32_t)y_bytes;
+      image->plane_pitches[1] = c_pitch;
+      uint64_t total = y_bytes + c_bytes;
+      if (is_3plane) {
+         image->plane_offsets[2] = (uint32_t)total;
+         image->plane_pitches[2] = c_pitch;
+         total += c_bytes;
+      }
+      image->levels[0] = (struct ghcivk_image_level) {
+         .offset = 0, .row_pitch = y_pitch, .slice_size = total,
+      };
+      image->layer_stride = total;
+      image->size = total * image->vk.array_layers;
+      return;
+   }
+
    enum pipe_format pf = vk_format_to_pipe_format(image->vk.format);
-   const uint32_t bw = util_format_get_blockwidth(pf);
-   const uint32_t bh = util_format_get_blockheight(pf);
+   const uint32_t bw = MAX2(util_format_get_blockwidth(pf), 1u);
+   const uint32_t bh = MAX2(util_format_get_blockheight(pf), 1u);
+   const uint32_t bpb = util_format_get_blocksize(pf);
+
+   /* Arbitrary bw x bh compressed blocks (ASTC 4x4..12x12, §8.5.2). */
+   if ((bw > 1u || bh > 1u) && (bw != 4u || bh != 4u)) {
+      uint64_t offset = 0;
+      for (uint32_t l = 0; l < image->vk.mip_levels; l++) {
+         uint32_t wl = ghci_layout_extent(image->vk.extent.width, l);
+         uint32_t hl = ghci_layout_extent(image->vk.extent.height, l);
+         uint32_t dl = ghci_layout_extent(image->vk.extent.depth, l);
+         uint32_t row_pitch = DIV_ROUND_UP(wl, bw) * bpb;
+         uint32_t block_rows = DIV_ROUND_UP(hl, bh);
+         uint64_t slice = align64((uint64_t)row_pitch * block_rows,
+                                  GHCI_LAYOUT_ALIGN);
+         image->levels[l] = (struct ghcivk_image_level) {
+            .offset = offset,
+            .row_pitch = row_pitch,
+            .slice_size = slice,
+         };
+         offset += slice * dl;
+      }
+      image->layer_stride = offset;
+      image->size = offset * image->vk.array_layers;
+      return;
+   }
+
    const struct ghci_layout_image layout = {
-      .texel_bytes = util_format_get_blocksize(pf),
+      .texel_bytes = bpb,
       .block = (bw > 1u || bh > 1u) ? 1u : 0u,
       .width = image->vk.extent.width,
       .height = image->vk.extent.height,
@@ -84,17 +166,21 @@ ghcivk_CreateImage(VkDevice _device, const VkImageCreateInfo *pCreateInfo,
 {
    VK_FROM_HANDLE(ghcivk_device, device, _device);
 
-   /* Formats the hardware does not know, DRM modifiers and multi-planar
-    * images come later. */
+   struct ghcivk_physical_device *pdev = ghcivk_device_physical(device);
+   bool is_ycbcr = ghcivk_format_is_ycbcr(pCreateInfo->format);
+
    if (pCreateInfo->tiling != VK_IMAGE_TILING_LINEAR &&
        pCreateInfo->tiling != VK_IMAGE_TILING_OPTIMAL)
       return vk_error(device, VK_ERROR_FEATURE_NOT_PRESENT);
-   if (vk_format_get_plane_count(pCreateInfo->format) != 1 ||
-       vk_format_to_pipe_format(pCreateInfo->format) == PIPE_FORMAT_NONE)
+   if (is_ycbcr) {
+      if (!(ghci_dev_cap2(&pdev->dev) & GHCI_CAP2_SAMPLER_YCBCR))
+         return vk_error(device, VK_ERROR_FORMAT_NOT_SUPPORTED);
+   } else if (vk_format_get_plane_count(pCreateInfo->format) != 1 ||
+              vk_format_to_pipe_format(pCreateInfo->format) == PIPE_FORMAT_NONE) {
       return vk_error(device, VK_ERROR_FORMAT_NOT_SUPPORTED);
+   }
    uint32_t tex_limits =
-      ghci_dev_caps(&ghcivk_device_physical(device)->dev,
-                    GHCI_CAPS_WORD_TEX_LIMITS);
+      ghci_dev_caps(&pdev->dev, GHCI_CAPS_WORD_TEX_LIMITS);
    uint32_t max_mips = (tex_limits & 0xFu) ? (tex_limits & 0xFu) : 15u;
    if (pCreateInfo->mipLevels > max_mips)
       return vk_error(device, VK_ERROR_FEATURE_NOT_PRESENT);
@@ -122,14 +208,17 @@ ghcivk_DestroyImage(VkDevice _device, VkImage _image,
 }
 
 static void
-ghcivk_fill_requirements(VkMemoryRequirements2 *req, uint64_t size,
+ghcivk_fill_requirements(struct ghcivk_device *device,
+                         VkMemoryRequirements2 *req, uint64_t size,
                          uint64_t alignment, bool prefers_dedicated)
 {
+   struct ghcivk_physical_device *pdev = ghcivk_device_physical(device);
+   uint32_t type_bits = (1u << pdev->memory_type_count) - 1u;
+
    req->memoryRequirements = (VkMemoryRequirements) {
       .size = align64(size, alignment),
       .alignment = alignment,
-      /* The one memory type (ghcivk_physical_device.c). */
-      .memoryTypeBits = 1,
+      .memoryTypeBits = type_bits,
    };
 
    VkMemoryDedicatedRequirements *ded =
@@ -145,9 +234,10 @@ ghcivk_GetImageMemoryRequirements2(VkDevice _device,
                                    const VkImageMemoryRequirementsInfo2 *pInfo,
                                    VkMemoryRequirements2 *pMemoryRequirements)
 {
+   VK_FROM_HANDLE(ghcivk_device, device, _device);
    VK_FROM_HANDLE(ghcivk_image, image, pInfo->image);
 
-   ghcivk_fill_requirements(pMemoryRequirements, image->size,
+   ghcivk_fill_requirements(device, pMemoryRequirements, image->size,
                             GHCIVK_RESOURCE_ALIGN,
                             image->vk.external_handle_types != 0);
 }
@@ -162,7 +252,7 @@ ghcivk_GetDeviceImageMemoryRequirements(
 
    vk_image_init(&device->vk, &tmp.vk, pInfo->pCreateInfo);
    ghcivk_image_init_common(&tmp, pInfo->pCreateInfo);
-   ghcivk_fill_requirements(pMemoryRequirements, tmp.size,
+   ghcivk_fill_requirements(device, pMemoryRequirements, tmp.size,
                             GHCIVK_RESOURCE_ALIGN,
                             tmp.vk.external_handle_types != 0);
    vk_image_finish(&tmp.vk);
@@ -404,11 +494,12 @@ ghcivk_GetBufferMemoryRequirements2(
    VkDevice _device, const VkBufferMemoryRequirementsInfo2 *pInfo,
    VkMemoryRequirements2 *pMemoryRequirements)
 {
+   VK_FROM_HANDLE(ghcivk_device, device, _device);
    VK_FROM_HANDLE(ghcivk_buffer, buffer, pInfo->buffer);
 
    /* 64 bytes: the uniform buffer offset alignment and the line size. */
-   ghcivk_fill_requirements(pMemoryRequirements, MAX2(buffer->vk.size, 1), 64,
-                            false);
+   ghcivk_fill_requirements(device, pMemoryRequirements,
+                            MAX2(buffer->vk.size, 1), 64, false);
 }
 
 VKAPI_ATTR void VKAPI_CALL
@@ -416,8 +507,34 @@ ghcivk_GetDeviceBufferMemoryRequirements(
    VkDevice _device, const VkDeviceBufferMemoryRequirements *pInfo,
    VkMemoryRequirements2 *pMemoryRequirements)
 {
-   ghcivk_fill_requirements(pMemoryRequirements,
+   VK_FROM_HANDLE(ghcivk_device, device, _device);
+
+   ghcivk_fill_requirements(device, pMemoryRequirements,
                             MAX2(pInfo->pCreateInfo->size, 1), 64, false);
+}
+
+VKAPI_ATTR VkDeviceAddress VKAPI_CALL
+ghcivk_GetBufferDeviceAddress(VkDevice _device,
+                              const VkBufferDeviceAddressInfo *pInfo)
+{
+   VK_FROM_HANDLE(ghcivk_buffer, buffer, pInfo->buffer);
+   return buffer->gpu_va;
+}
+
+VKAPI_ATTR uint64_t VKAPI_CALL
+ghcivk_GetBufferOpaqueCaptureAddress(VkDevice _device,
+                                     const VkBufferDeviceAddressInfo *pInfo)
+{
+   VK_FROM_HANDLE(ghcivk_buffer, buffer, pInfo->buffer);
+   return buffer->gpu_va;
+}
+
+VKAPI_ATTR uint64_t VKAPI_CALL
+ghcivk_GetDeviceMemoryOpaqueCaptureAddress(
+   VkDevice _device, const VkDeviceMemoryOpaqueCaptureAddressInfo *pInfo)
+{
+   VK_FROM_HANDLE(ghcivk_device_memory, mem, pInfo->memory);
+   return mem->gpu_va;
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL
@@ -458,34 +575,57 @@ ghcivk_CreateBufferView(VkDevice _device,
                                  pCreateInfo->range);
 
    {
+      struct ghcivk_physical_device *pdev = ghcivk_device_physical(device);
       enum pipe_format pf = vk_format_to_pipe_format(pCreateInfo->format);
       uint32_t texel_bytes = util_format_get_blocksize(pf);
       uint64_t elements = texel_bytes ? (view->range / texel_bytes) : 0;
-      uint32_t width = (elements == 0) ? 1u :
-         ((elements > 256u) ? 256u : (uint32_t)elements);
-      uint32_t height = (elements == 0) ? 1u :
-         MIN2((uint32_t)((elements + 255u) >> 8), 16384u);
-      uint32_t row_pitch = width * texel_bytes;
-      uint32_t slice_pitch =
-         (row_pitch * height + GHCIVK_LINEAR_ALIGN - 1u) &
-         ~(GHCIVK_LINEAR_ALIGN - 1u);
 
-      view->tex_desc = (GhciTextureDescriptor){
-         .base_address =
-            (elements > 0 && buffer->gpu_va) ? (buffer->gpu_va + view->offset)
+      if (ghci_dev_is_v11(&pdev->dev)) {
+         /* GHCI 1.1 native 1D typed uniform texel buffer (§8.3). */
+         uint32_t count = (uint32_t)MIN2(elements, UINT32_MAX);
+         view->tex_desc = (GhciTextureDescriptor) {
+            .base_address =
+               (count > 0 && buffer->gpu_va) ? (buffer->gpu_va + view->offset)
                                              : 0ull,
-         .width = (uint16_t)width,
-         .height = (uint16_t)height,
-         .depth = 1u,
-         .format = (uint8_t)ghcivk_vk_to_ghci_format(pCreateInfo->format),
-         .mip_levels = 1u,
-         .row_pitch_bytes = row_pitch,
-         .slice_pitch_bytes = slice_pitch,
-         .sample_count = 1u,
-         .dimension = GHCI_TEX_DIM_2D,
-         .flags = 0u,
-         .component_swizzle = 2u | (3u << 3) | (4u << 6) | (5u << 9),
-      };
+            .width = (uint16_t)(count & 0xFFFFu),
+            .height = (uint16_t)(count >> 16),
+            .depth = 1u,
+            .format = (uint8_t)ghcivk_vk_to_ghci_format(pCreateInfo->format),
+            .mip_levels = 1u,
+            .row_pitch_bytes = 0u,
+            .slice_pitch_bytes = 0u,
+            .sample_count = 1u,
+            .dimension = GHCI_TEX_DIM_1D,
+            .flags = GHCI_TEX_FLAG_TEXEL_BUFFER,
+            .component_swizzle = 2u | (3u << 3) | (4u << 6) | (5u << 9),
+         };
+      } else {
+         uint32_t width = (elements == 0) ? 1u :
+            ((elements > 256u) ? 256u : (uint32_t)elements);
+         uint32_t height = (elements == 0) ? 1u :
+            MIN2((uint32_t)((elements + 255u) >> 8), 16384u);
+         uint32_t row_pitch = width * texel_bytes;
+         uint32_t slice_pitch =
+            (row_pitch * height + GHCIVK_LINEAR_ALIGN - 1u) &
+            ~(GHCIVK_LINEAR_ALIGN - 1u);
+
+         view->tex_desc = (GhciTextureDescriptor) {
+            .base_address =
+               (elements > 0 && buffer->gpu_va) ? (buffer->gpu_va + view->offset)
+                                                : 0ull,
+            .width = (uint16_t)width,
+            .height = (uint16_t)height,
+            .depth = 1u,
+            .format = (uint8_t)ghcivk_vk_to_ghci_format(pCreateInfo->format),
+            .mip_levels = 1u,
+            .row_pitch_bytes = row_pitch,
+            .slice_pitch_bytes = slice_pitch,
+            .sample_count = 1u,
+            .dimension = GHCI_TEX_DIM_2D,
+            .flags = 0u,
+            .component_swizzle = 2u | (3u << 3) | (4u << 6) | (5u << 9),
+         };
+      }
    }
 
    *pView = ghcivk_buffer_view_to_handle(view);

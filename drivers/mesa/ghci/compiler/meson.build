@@ -13,7 +13,7 @@ libgsi1 = static_library(
     'gsi1_nir.c',
     'gsi1_ra.c',
   ),
-  include_directories : [inc_include, inc_src],
+  include_directories : [inc_include, inc_src, inc_ghci],
   dependencies : [idep_nir, idep_vtn, idep_mesautil],
   gnu_symbol_visibility : 'hidden',
   build_by_default : false,
@@ -29,7 +29,7 @@ if with_tools.contains('ghci')
   executable(
     'ghci-gsi1c',
     files('gsi1_compile_tool.c'),
-    include_directories : [inc_include, inc_src],
+    include_directories : [inc_include, inc_src, inc_ghci],
     dependencies : [idep_gsi1, idep_mesautil],
     install : true,
   )

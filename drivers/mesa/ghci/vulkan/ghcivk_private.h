@@ -68,8 +68,10 @@ struct ghcivk_physical_device {
    bool has_primary;
    dev_t primary_dev;
 
-   VkMemoryHeap heap;
-   VkMemoryType type;
+   VkMemoryHeap heaps[2];
+   VkMemoryType types[2];
+   uint32_t memory_heap_count;
+   uint32_t memory_type_count;
 
    struct vk_sync_type syncobj_type;
    const struct vk_sync_type *sync_types[2];
@@ -157,6 +159,8 @@ struct ghcivk_image {
    bool tiled;
    uint64_t layer_stride;
    uint64_t size;
+   uint32_t plane_offsets[3];
+   uint32_t plane_pitches[3];
    struct ghcivk_image_level levels[15];
 
    struct ghcivk_device_memory *mem;
@@ -206,6 +210,7 @@ struct ghcivk_sampler {
    GhciSamplerDescriptor desc;
    bool has_custom_border;
    VkClearColorValue border_color;
+   struct vk_ycbcr_conversion *ycbcr;
 };
 
 VK_DEFINE_NONDISP_HANDLE_CASTS(ghcivk_sampler, vk.base, VkSampler,
@@ -218,6 +223,7 @@ struct ghcivk_descriptor_binding {
    uint32_t descriptor_count;
    VkShaderStageFlags stage_flags;
    uint32_t offset_bytes;
+   uint32_t inline_offset_bytes;
    int32_t dynamic_offset_index;
    struct ghcivk_sampler **immutable_samplers;
 };
@@ -226,6 +232,7 @@ struct ghcivk_descriptor_set_layout {
    struct vk_descriptor_set_layout vk;
    uint32_t binding_count;
    uint32_t buffer_table_size;
+   uint32_t inline_data_size;
    uint32_t dynamic_offset_count;
    struct ghcivk_descriptor_binding *bindings;
 };
@@ -392,6 +399,8 @@ struct ghcivk_cmd_buffer {
       uint16_t off_y;
       uint16_t ext_w;
       uint16_t ext_h;
+      uint16_t layers;
+      uint32_t view_mask;
       uint32_t color_count;
       uint64_t color_va[8];
       uint64_t color_layer_stride[8];

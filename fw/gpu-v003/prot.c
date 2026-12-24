@@ -675,6 +675,16 @@ prot_range_of(
 	return 0;
 }
 
+static int
+prot_read_line(
+	uint64_t line)
+{
+	uint32_t old_mode = fw_dma_mode(FW_DMA_NOCACHE);
+	int err = fw_dma_read64(line, prot_line, 1);
+	(void)fw_dma_mode(old_mode);
+	return err;
+}
+
 /*
  * Writes the granules' bytes: every byte to value, or (slot not 0) the
  * bytes that slot owns to 0, counting them in prot_cleared;
@@ -716,7 +726,7 @@ prot_table_write(
 	end = index + count;
 	while (index < end && error == 0) {
 		line = (tbase + index) & ~((uint64_t)FW_LINE_BYTES - 1ull);
-		error = fw_dma_read64(line, prot_line, 1);
+		error = prot_read_line(line);
 		if (error != 0)
 			break;
 		changed = 0;
@@ -743,7 +753,7 @@ prot_table_write(
 			}
 		}
 		if (changed) {
-			mode = fw_dma_mode(FW_DMA_TBL);
+			mode = fw_dma_mode(FW_DMA_TBL | FW_DMA_NOCACHE);
 			error = fw_dma_write64(line, prot_line, 1);
 			(void)fw_dma_mode(mode);
 		}
@@ -836,6 +846,9 @@ prot_vm_range(
 	uint32_t *count)
 {
 	uint64_t tbase;
+	uint64_t end_va;
+	uint64_t host_limit;
+	uint32_t boot, va_bits, max_va_bits, pa_bits;
 	uint32_t g0;
 	uint32_t g1;
 	uint32_t f;
@@ -847,6 +860,20 @@ prot_vm_range(
 	if (check_eq && gpu_va != phys_addr)
 		return -1;
 	if (prot_range_of(gpu_va, size_bytes, &f, &c) != 0)
+		return -1;
+
+	/* Enforce 2^max(VA_BITS, 32), 2^PA_BITS, and MEM_HOST_LIMIT (GHCI 1.1 §11.2/§11.3). */
+	end_va = gpu_va + size_bytes;
+	boot = hw_read(HW_BOOT_CAPS);
+	va_bits = (boot != 0u) ? (30u + ((boot >> 8) & 0xFu)) : 32u;
+	max_va_bits = (va_bits > 32u) ? va_bits : 32u;
+	pa_bits = (boot != 0u) ? (40u + ((boot >> 12) & 0xFu)) : 40u;
+	if (max_va_bits < 64u && ((end_va - 1ull) >> max_va_bits) != 0ull)
+		return -1;
+	if (pa_bits < 64u && ((end_va - 1ull) >> pa_bits) != 0ull)
+		return -1;
+	host_limit = (uint64_t)hw_read(HW_HOST_LIMIT);
+	if (host_limit != 0ull && end_va > host_limit)
 		return -1;
 
 	{
@@ -932,7 +959,7 @@ fw_prot_vm_map(
 	end = index + count;
 	while (index < end) {
 		line = (tbase + index) & ~((uint64_t)FW_LINE_BYTES - 1ull);
-		if (fw_dma_read64(line, prot_line, 1) != 0)
+		if (prot_read_line(line) != 0)
 			return FW_VK_ERROR_DEVICE_LOST;
 		for (byte = (uint32_t)((tbase + index) - line); byte < FW_LINE_BYTES && index < end; byte++) {
 			index++;
@@ -959,7 +986,7 @@ fw_prot_vm_map(
 		index = first - g0;
 		while (index < end && error == 0) {
 			line = (tbase + index) & ~((uint64_t)FW_LINE_BYTES - 1ull);
-			error = fw_dma_read64(line, prot_line, 1);
+			error = prot_read_line(line);
 			if (error != 0)
 				break;
 			changed = 0;
@@ -998,7 +1025,7 @@ fw_prot_vm_map(
 	index = first - g0;
 	while (index < end && error == 0) {
 		line = (tbase + index) & ~((uint64_t)FW_LINE_BYTES - 1ull);
-		error = fw_dma_read64(line, prot_line, 1);
+		error = prot_read_line(line);
 		if (error != 0)
 			break;
 		changed = 0;
@@ -1023,7 +1050,7 @@ fw_prot_vm_map(
 			}
 		}
 		if (changed) {
-			mode = fw_dma_mode(FW_DMA_TBL);
+			mode = fw_dma_mode(FW_DMA_TBL | FW_DMA_NOCACHE);
 			error = fw_dma_write64(line, prot_line, 1);
 			(void)fw_dma_mode(mode);
 		}
@@ -1097,7 +1124,7 @@ fw_prot_vm_unmap(
 		end = index + count;
 		while (index < end && error == 0) {
 			line = (tbase + index) & ~((uint64_t)FW_LINE_BYTES - 1ull);
-			error = fw_dma_read64(line, prot_line, 1);
+			error = prot_read_line(line);
 			if (error != 0)
 				break;
 			changed = 0;
@@ -1170,7 +1197,7 @@ fw_prot_check_read(
 	end = (last - g0) + 1u;
 	while (index < end) {
 		line = (tbase + index) & ~((uint64_t)FW_LINE_BYTES - 1ull);
-		if (fw_dma_read64(line, prot_line, 1) != 0)
+		if (prot_read_line(line) != 0)
 			return -1;
 		for (byte = (uint32_t)((tbase + index) - line); byte < FW_LINE_BYTES && index < end; byte++) {
 			uint32_t gran = g0 + index;
@@ -1229,7 +1256,7 @@ fw_prot_check_write(
 	end = (last - g0) + 1u;
 	while (index < end) {
 		line = (tbase + index) & ~((uint64_t)FW_LINE_BYTES - 1ull);
-		if (fw_dma_read64(line, prot_line, 1) != 0)
+		if (prot_read_line(line) != 0)
 			return -102;
 		for (byte = (uint32_t)((tbase + index) - line); byte < FW_LINE_BYTES && index < end; byte++) {
 			index++;

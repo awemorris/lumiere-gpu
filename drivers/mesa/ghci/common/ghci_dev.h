@@ -20,6 +20,7 @@
 #include "drm-uapi/ghci_drm.h"
 #include "ghci/ghci_cmd.h"
 #include "ghci/ghci_regs.h"
+#include "ghci_v11.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -33,7 +34,10 @@ extern "C" {
 struct ghci_dev {
    int fd;
    struct drm_ghci_dev_info info;
-   uint32_t caps[GHCI_CAPS_MAX_DWORDS];
+   uint32_t caps[GHCI_CAPS_V11_MAX_DWORDS];
+   uint32_t caps_dwords;
+   uint32_t ext_cap_feature2;
+   bool is_v11;
 };
 
 /*
@@ -43,10 +47,23 @@ struct ghci_dev {
  */
 int ghci_dev_init(struct ghci_dev *dev, int fd);
 
+static inline bool
+ghci_dev_is_v11(const struct ghci_dev *dev)
+{
+   return dev->is_v11;
+}
+
+static inline uint32_t
+ghci_dev_cap2(const struct ghci_dev *dev)
+{
+   return dev->ext_cap_feature2;
+}
+
 static inline uint32_t
 ghci_dev_caps(const struct ghci_dev *dev, unsigned word)
 {
-   return word < GHCI_CAPS_MAX_DWORDS ? dev->caps[word] : 0;
+   uint32_t limit = dev->caps_dwords ? dev->caps_dwords : GHCI_CAPS_V11_MAX_DWORDS;
+   return word < limit ? dev->caps[word] : 0;
 }
 
 /* A field of a capability word: bits hi..lo. */
@@ -57,10 +74,17 @@ ghci_bits(uint32_t word, unsigned hi, unsigned lo)
 }
 
 /*
- * The per-format entry of the capability block (ghci.md 3.2.5) for a
+ * The per-format entry of the capability block (ghci-v003.md §3.2.5) for a
  * GhciFormat value below count, or 0.
  */
 uint32_t ghci_dev_format_caps(const struct ghci_dev *dev, unsigned ghci_format);
+
+/*
+ * The 64-bit extended per-format entry (FMT2[id], GHCI 1.1 §3.2.5) or
+ * synthesized GHCI 1.0 fallback when BLOCK_INFO[15:0] < 2.
+ */
+uint64_t ghci_dev_format_caps2(const struct ghci_dev *dev,
+                               unsigned ghci_format);
 
 struct ghci_bo {
    uint32_t handle;
@@ -84,6 +108,7 @@ void ghci_bo_unmap(struct ghci_bo *bo);
 int ghci_bo_close(struct ghci_dev *dev, struct ghci_bo *bo);
 
 int ghci_vm_create(struct ghci_dev *dev, uint32_t *vm_id);
+int ghci_vm_create_ex(struct ghci_dev *dev, uint32_t flags, uint32_t *vm_id);
 int ghci_vm_destroy(struct ghci_dev *dev, uint32_t vm_id);
 int ghci_vm_get_state(struct ghci_dev *dev, uint32_t vm_id, uint32_t *state);
 int ghci_vm_bind(struct ghci_dev *dev, uint32_t vm_id, uint32_t flags,

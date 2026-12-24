@@ -95,6 +95,17 @@ static struct dma_fence *ghci_sched_run_job(struct drm_sched_job *sched_job)
 			ret = ghci_ring_emit_locked(gdev, p, ARRAY_SIZE(p));
 		}
 	} else {
+		if (ghci_has_prot(gdev) && job->num_chunks &&
+		    gdev->active_session != vm->session_id) {
+			u32 p[2] = {
+				GHCI_MAKE_HEADER(GHCI_CMD_BIND_SESSION, 2, 0),
+				vm->session_id,
+			};
+
+			ret = ghci_ring_emit_locked(gdev, p, ARRAY_SIZE(p));
+			if (!ret)
+				gdev->active_session = vm->session_id;
+		}
 		for (i = 0; !ret && i < job->num_chunks; i++) {
 			ret = ghci_ring_emit_locked(gdev, job->chunks[i].kbuf,
 						    job->chunks[i].dwords);

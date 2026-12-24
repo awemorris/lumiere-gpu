@@ -203,7 +203,8 @@ module atg_tu_fpre (
 		end
 		for (gsb = 0; gsb < ZW; gsb = gsb + 1) begin : g_zf
 			localparam integer ZB = ZBASE + gsb;
-			assign z24_w[ZB] = zc_win[gsb + {1'b0, t24_2_lo[ZB]}];
+			wire [7:0] zc_sub = zc_win[gsb +: 8];
+			assign z24_w[ZB] = zc_sub[t24_2_lo[ZB]];
 		end
 	end
 	/* s16_w = p16_2[47:0] >> sam1_2 (17 bits in 3 chunks: 6, 6, 5) */
@@ -224,7 +225,8 @@ module atg_tu_fpre (
 			assign sc_win[gsb] = sc_cands[sam1_2_hi[gsh*8 + (gsb >> 1)]];
 		end
 		for (gsb = 0; gsb < SW_; gsb = gsb + 1) begin : g_sf
-			assign s16_w[SBASE + gsb] = sc_win[gsb + {1'b0, sam1_2_lo[gsh*3 + (gsb / 2)]}];
+			wire [7:0] sc_sub = sc_win[gsb +: 8];
+			assign s16_w[SBASE + gsb] = sc_sub[sam1_2_lo[gsh*3 + (gsb / 2)]];
 		end
 	end
 	endgenerate

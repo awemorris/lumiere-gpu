@@ -65,6 +65,25 @@ ghci_dev_init(struct ghci_dev *dev, int fd)
    if (dev->caps[GHCI_CAPS_WORD_BLOCK_ID] != GHCI_CAPS_BLOCK_MAGIC)
       return -EINVAL;
 
+   uint32_t block_info = dev->caps[GHCI_CAPS_WORD_BLOCK_INFO];
+   uint32_t cap_dwords = block_info >> 16;
+   if (!cap_dwords)
+      cap_dwords = dev->info.caps_dwords ? dev->info.caps_dwords
+                                         : GHCI_CAPS_MAX_DWORDS;
+   if (cap_dwords > GHCI_CAPS_V11_MAX_DWORDS)
+      cap_dwords = GHCI_CAPS_V11_MAX_DWORDS;
+
+   dev->caps_dwords = cap_dwords;
+   dev->is_v11 = (dev->info.ghci_version & 0xFFFFu) >= GHCI_VERSION_MINOR_1_1;
+
+   uint32_t raw_cap2 = ghci_dev_caps(dev, GHCI_CAPS_WORD_EXT_CAP_FEATURE2);
+   if (!raw_cap2 && dev->info.ext_cap_feature2)
+      raw_cap2 = dev->info.ext_cap_feature2;
+
+   dev->ext_cap_feature2 = ghci_v11_effective_cap2(
+      dev->info.ghci_version, dev->info.boot_caps,
+      ghci_dev_caps(dev, GHCI_CAPS_WORD_DEVICE_CAPS), raw_cap2);
+
    return 0;
 }
 
@@ -73,11 +92,43 @@ ghci_dev_format_caps(const struct ghci_dev *dev, unsigned ghci_format)
 {
    uint32_t first = ghci_dev_caps(dev, GHCI_CAPS_WORD_FMT_FIRST_REG);
    uint32_t count = ghci_dev_caps(dev, GHCI_CAPS_WORD_FMT_COUNT_REG);
+   uint32_t limit = dev->caps_dwords ? dev->caps_dwords : GHCI_CAPS_V11_MAX_DWORDS;
 
-   if (ghci_format >= count || first + ghci_format >= GHCI_CAPS_MAX_DWORDS)
+   if (ghci_format >= count || first + ghci_format >= limit)
       return 0;
 
    return dev->caps[first + ghci_format];
+}
+
+uint64_t
+ghci_dev_format_caps2(const struct ghci_dev *dev, unsigned ghci_format)
+{
+   uint32_t base = ghci_dev_format_caps(dev, ghci_format);
+   uint32_t block_ver = ghci_dev_caps(dev, GHCI_CAPS_WORD_BLOCK_INFO) & 0xFFFFu;
+   uint32_t fmt_limits = ghci_dev_caps(dev, GHCI_CAPS_WORD_FMT_LIMITS);
+   uint32_t fmt2_first = GHCI_FMT_LIMITS_FMT2_FIRST_REG(fmt_limits);
+   uint32_t count = ghci_dev_caps(dev, GHCI_CAPS_WORD_FMT_COUNT_REG);
+   uint32_t limit = dev->caps_dwords ? dev->caps_dwords : GHCI_CAPS_V11_MAX_DWORDS;
+
+   if (block_ver >= 2u && fmt2_first != 0u && ghci_format < count &&
+       fmt2_first + 2u * ghci_format + 1u < limit) {
+      uint32_t lo = dev->caps[fmt2_first + 2u * ghci_format];
+      uint32_t hi = dev->caps[fmt2_first + 2u * ghci_format + 1u];
+      return ((uint64_t)hi << 32) | (uint64_t)(lo ? lo : base);
+   }
+
+   /* GHCI 1.0 fallback: synthesize TRANSFER_SRC/DST and DEPTH_COMPARE. */
+   uint64_t ext = base;
+   if (base & 0x1FFu)
+      ext |= GHCI_FMT2_OPT_TRANSFER_SRC | GHCI_FMT2_OPT_TRANSFER_DST;
+   if ((base >> 9) & 0x1FFu)
+      ext |= (GHCI_FMT2_OPT_TRANSFER_SRC | GHCI_FMT2_OPT_TRANSFER_DST)
+             << GHCI_FMT2_LIN_SHIFT;
+   if ((base & (1u << 0)) && (base & (1u << 4)))
+      ext |= GHCI_FMT2_OPT_SAMPLED_DEPTH_COMPARE;
+   if (((base >> 9) & (1u << 0)) && ((base >> 9) & (1u << 4)))
+      ext |= GHCI_FMT2_OPT_SAMPLED_DEPTH_COMPARE << GHCI_FMT2_LIN_SHIFT;
+   return ext;
 }
 
 int
@@ -204,9 +255,9 @@ ghci_bo_close(struct ghci_dev *dev, struct ghci_bo *bo)
 }
 
 int
-ghci_vm_create(struct ghci_dev *dev, uint32_t *vm_id)
+ghci_vm_create_ex(struct ghci_dev *dev, uint32_t flags, uint32_t *vm_id)
 {
-   struct drm_ghci_vm_create req = { 0 };
+   struct drm_ghci_vm_create req = { .flags = flags };
    int ret = ghci_ioctl(dev->fd, DRM_IOCTL_GHCI_VM_CREATE, &req);
    if (ret)
       return ret;
@@ -214,6 +265,12 @@ ghci_vm_create(struct ghci_dev *dev, uint32_t *vm_id)
    *vm_id = req.vm_id;
 
    return 0;
+}
+
+int
+ghci_vm_create(struct ghci_dev *dev, uint32_t *vm_id)
+{
+   return ghci_vm_create_ex(dev, 0, vm_id);
 }
 
 int

@@ -15,17 +15,19 @@ LINE_BYTES := 64
 IMEM_WORDS := 32768
 DMEM_WORDS := 16384
 
-SRC := $(ROOT)/fw/cp
+SRC := $(ROOT)/fw/gpu-v003
 IMG := $(SRC)/images
-OUT := $(ROOT)/build/fw-cp/$(BOARD)
+OUT := $(ROOT)/build/fw-gpu-v003/$(BOARD)
 
 C_SRCS := $(sort $(wildcard *.c))
 S_SRCS := $(sort $(wildcard *.S))
 OBJS   := $(addprefix $(OUT)/,$(addsuffix .o,$(C_SRCS) $(S_SRCS)))
 
 CFLAGS := --target=riscv32-unknown-elf -march=rv32im -mabi=ilp32 -msmall-data-limit=0 \
-	-Oz -ffreestanding -fno-builtin -nostdlib -fno-pic -fno-common -std=c99 \
+	-Oz -ffunction-sections -fdata-sections -mllvm -enable-machine-outliner \
+	-ffreestanding -fno-builtin -nostdlib -fno-pic -fno-common -std=c99 \
 	-Wall -Wextra -Werror -I$(ROOT)/include -I$(SRC) -DFW_LINE_BYTES=$(LINE_BYTES)u
+LTOFLAGS := -flto
 
 .PHONY: all formats programs clean
 
@@ -33,9 +35,9 @@ DMEM_COLS := $(foreach n,0 1 2 3,$(IMG)/atg1-cp-$(BOARD).dmem.b$(n).hex)
 
 all: $(IMG)/atg1-cp-$(BOARD).imem.hex $(IMG)/atg1-cp-$(BOARD).dmem.hex $(DMEM_COLS) $(OUT)/atg1-cp-$(BOARD).bin
 
-$(OUT)/%.c.o: %.c fw.h hw.h $(ROOT)/include/ghci_frame.h $(ROOT)/include/ghci_layout.h
+$(OUT)/%.c.o: %.c fw.h hw.h ghci_v003.h $(ROOT)/include/ghci_frame.h $(ROOT)/include/ghci_layout.h
 	@mkdir -p $(OUT)
-	timeout 60 $(CLANG) $(CFLAGS) -c $< -o $@
+	timeout 60 $(CLANG) $(CFLAGS) $(LTOFLAGS) -c $< -o $@
 
 $(OUT)/%.S.o: %.S
 	@mkdir -p $(OUT)
@@ -45,7 +47,7 @@ $(OUT)/format.c.o: formats.inc
 $(OUT)/builtin.c.o: programs.inc
 
 $(OUT)/atg1-cp.elf: $(OBJS) link.ld
-	timeout 60 $(LLD) -T $(SRC)/link.ld --gc-sections $(OBJS) -o $@
+	timeout 60 $(LLD) -T $(SRC)/link.ld --gc-sections --icf=safe -mllvm -enable-machine-outliner $(OBJS) -o $@
 
 $(OUT)/atg1-cp.bin: $(OUT)/atg1-cp.elf
 	timeout 60 $(LLVM_OBJCOPY) -O binary --only-section=.text $< $@
@@ -88,4 +90,4 @@ programs:
 	python3 -I $(ROOT)/mk/fw-programs.py
 
 clean:
-	rm -rf $(ROOT)/build/fw-cp
+	rm -rf $(ROOT)/build/fw-gpu-v003

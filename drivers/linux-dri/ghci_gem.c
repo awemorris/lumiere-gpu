@@ -127,6 +127,101 @@ static const struct drm_gem_object_funcs ghci_gem_dma_funcs = {
 	.vm_ops = &ghci_gem_dma_vm_ops,
 };
 
+static void ghci_bo_vram_free(struct drm_gem_object *obj)
+{
+	struct ghci_device *gdev = to_ghci(obj->dev);
+	struct ghci_bo *bo = to_ghci_bo(obj);
+
+	if (bo->dma_sgt) {
+		sg_free_table(bo->dma_sgt);
+		kfree(bo->dma_sgt);
+		bo->dma_sgt = NULL;
+	}
+
+	if (bo->is_vram && drm_mm_node_allocated(&bo->vram_node)) {
+		mutex_lock(&gdev->vram_lock);
+		drm_mm_remove_node(&bo->vram_node);
+		mutex_unlock(&gdev->vram_lock);
+	}
+
+	mutex_destroy(&bo->lock);
+	drm_gem_object_release(obj);
+	kfree(bo);
+}
+
+static void ghci_bo_vram_print_info(struct drm_printer *p, unsigned int indent,
+				    const struct drm_gem_object *obj)
+{
+	const struct ghci_bo *bo = container_of(to_drm_gem_shmem_obj(obj),
+						struct ghci_bo, base);
+
+	drm_printf_indent(p, indent, "vram_addr=%#llx size=%zu\n",
+			  (unsigned long long)bo->gpu_addr, obj->size);
+}
+
+static int ghci_bo_vram_mmap(struct drm_gem_object *obj,
+			     struct vm_area_struct *vma)
+{
+	/* Host does not mmap local VRAM directly (§11.3 rule 4). */
+	return -EPERM;
+}
+
+static const struct drm_gem_object_funcs ghci_gem_vram_funcs = {
+	.free = ghci_bo_vram_free,
+	.print_info = ghci_bo_vram_print_info,
+	.mmap = ghci_bo_vram_mmap,
+};
+
+static struct ghci_bo *ghci_bo_create_vram(struct ghci_device *gdev,
+					   size_t size, u32 flags)
+{
+	struct ghci_bo *bo;
+	int ret;
+
+	if (!gdev->vram_mm_init || gdev->local_size == 0)
+		return ERR_PTR(-EOPNOTSUPP);
+
+	bo = kzalloc(sizeof(*bo), GFP_KERNEL);
+	if (!bo)
+		return ERR_PTR(-ENOMEM);
+
+	mutex_init(&bo->lock);
+	bo->flags = flags | DRM_GHCI_BO_NO_MMAP;
+	bo->is_vram = true;
+	bo->base.base.funcs = &ghci_gem_vram_funcs;
+
+	ret = drm_gem_object_init(&gdev->drm, &bo->base.base, size);
+	if (ret) {
+		mutex_destroy(&bo->lock);
+		kfree(bo);
+		return ERR_PTR(ret);
+	}
+
+	mutex_lock(&gdev->vram_lock);
+	ret = drm_mm_insert_node_generic(&gdev->vram_mm, &bo->vram_node,
+					 size, PAGE_SIZE, 0,
+					 DRM_MM_INSERT_BEST);
+	mutex_unlock(&gdev->vram_lock);
+	if (ret) {
+		mutex_destroy(&bo->lock);
+		drm_gem_object_release(&bo->base.base);
+		kfree(bo);
+		return ERR_PTR(ret);
+	}
+
+	bo->gpu_addr = bo->vram_node.start;
+	bo->gpu_mapped = true;
+
+	/* Sanity check non-crossing and MEM_FW_VRAM exclusion in flat mode. */
+	if (!ghci_has_walker(gdev) &&
+	    !ghci_flat_span_valid(gdev, bo->gpu_addr, size, true)) {
+		drm_gem_object_put(&bo->base.base);
+		return ERR_PTR(-ERANGE);
+	}
+
+	return bo;
+}
+
 static int ghci_bo_mmap(struct drm_gem_object *obj, struct vm_area_struct *vma)
 {
 	struct ghci_bo *bo = to_ghci_bo(obj);
@@ -199,6 +294,12 @@ static struct ghci_bo *ghci_bo_create_dma(struct ghci_device *gdev, size_t size,
 	bo->gpu_addr = bo->dma_addr;
 	bo->gpu_mapped = true;
 
+	if (!ghci_has_walker(gdev) &&
+	    !ghci_flat_span_valid(gdev, bo->gpu_addr, size, false)) {
+		drm_gem_object_put(&bo->base.base);
+		return ERR_PTR(-ERANGE);
+	}
+
 	return bo;
 }
 
@@ -210,6 +311,9 @@ struct ghci_bo *ghci_bo_create(struct ghci_device *gdev, size_t size,
 	size_t aligned_size = PAGE_ALIGN(size);
 	u64 addr;
 	int ret;
+
+	if (flags & DRM_GHCI_BO_LOCAL)
+		return ghci_bo_create_vram(gdev, aligned_size, flags);
 
 	shmem = drm_gem_shmem_create(&gdev->drm, aligned_size);
 	if (IS_ERR(shmem))
@@ -227,11 +331,8 @@ struct ghci_bo *ghci_bo_create(struct ghci_device *gdev, size_t size,
 	if (!ghci_has_walker(gdev) || (flags & DRM_GHCI_BO_SCANOUT)) {
 		if (!ghci_has_walker(gdev))
 			ret = ghci_bo_gpu_addr(gdev, bo, &addr);
-		else {
-			u32 pa;
-
-			ret = ghci_bo_scanout_addr(gdev, bo, &pa);
-		}
+		else
+			ret = ghci_bo_scanout_addr(gdev, bo, &addr);
 		if (ret == -ENOSPC || ret == -ERANGE) {
 			drm_gem_object_put(&shmem->base);
 			return ghci_bo_create_dma(gdev, aligned_size, flags);
@@ -289,7 +390,18 @@ int ghci_bo_gpu_addr(struct ghci_device *gdev, struct ghci_bo *bo, u64 *addr)
 		goto out;
 	}
 
+	if (bo->is_vram) {
+		bo->gpu_addr = bo->vram_node.start;
+		bo->gpu_mapped = true;
+		*addr = bo->gpu_addr;
+		goto out;
+	}
+
 	if (bo->is_dma) {
+		if (!ghci_flat_span_valid(gdev, bo->dma_addr, obj->size, false)) {
+			ret = -ERANGE;
+			goto out;
+		}
 		bo->gpu_addr = bo->dma_addr;
 		bo->gpu_mapped = true;
 		*addr = bo->gpu_addr;
@@ -310,6 +422,11 @@ int ghci_bo_gpu_addr(struct ghci_device *gdev, struct ghci_bo *bo, u64 *addr)
 		goto out;
 	}
 
+	if (!ghci_flat_span_valid(gdev, start, obj->size, false)) {
+		ret = -ERANGE;
+		goto out;
+	}
+
 	bo->gpu_addr = start;
 	bo->gpu_mapped = true;
 	*addr = start;
@@ -321,18 +438,23 @@ out:
 }
 
 /*
- * DISP2 scanout addresses bypass the GPU MMU and must be a single contiguous
- * 32-bit physical / bus address below HOST_LIMIT (ghci.md 13.2).
+ * Display scanout addresses bypass the GPU MMU and must be a single contiguous
+ * 64-byte-aligned physical address within PA_BITS, strictly in host memory
+ * [0, H_PA) \ VRAM or usable local VRAM outside MEM_FW_VRAM (§13.2).
  */
-int ghci_bo_scanout_addr(struct ghci_device *gdev, struct ghci_bo *bo, u32 *pa)
+int ghci_bo_scanout_addr(struct ghci_device *gdev, struct ghci_bo *bo, u64 *pa)
 {
 	struct drm_gem_object *obj = &bo->base.base;
 	struct sg_table *sgt;
 	u64 start = 0;
+	u64 end;
+	u64 pa_limit = 1ULL << gdev->pa_bits;
 	int ret = 0;
 
 	mutex_lock(&bo->lock);
-	if (bo->is_dma) {
+	if (bo->is_vram) {
+		start = bo->vram_node.start;
+	} else if (bo->is_dma) {
 		start = bo->dma_addr;
 	} else if (bo->gpu_mapped) {
 		start = bo->gpu_addr;
@@ -347,13 +469,33 @@ int ghci_bo_scanout_addr(struct ghci_device *gdev, struct ghci_bo *bo, u32 *pa)
 			goto out;
 	}
 
-	if (start + obj->size - 1 > U32_MAX ||
-	    (gdev->host_limit && start + obj->size > gdev->host_limit)) {
+	if (!IS_ALIGNED(start, 64u) ||
+	    check_add_overflow(start, (u64)obj->size, &end) ||
+	    end > pa_limit) {
 		ret = -ERANGE;
 		goto out;
 	}
 
-	*pa = lower_32_bits(start);
+	if (bo->is_vram) {
+		if (start < gdev->local_base ||
+		    end > gdev->local_base + gdev->local_size ||
+		    (gdev->fw_local_size &&
+		     start < gdev->fw_local_base + gdev->fw_local_size &&
+		     end > gdev->fw_local_base)) {
+			ret = -ERANGE;
+			goto out;
+		}
+	} else {
+		if ((gdev->host_limit && end > gdev->host_limit) ||
+		    (gdev->local_size &&
+		     start < gdev->local_base + gdev->local_size &&
+		     end > gdev->local_base)) {
+			ret = -ERANGE;
+			goto out;
+		}
+	}
+
+	*pa = start;
 
 out:
 	mutex_unlock(&bo->lock);
@@ -367,7 +509,7 @@ int ghci_bo_get_sgt(struct ghci_device *gdev, struct ghci_bo *bo,
 	int ret = 0;
 
 	mutex_lock(&bo->lock);
-	if (bo->is_dma) {
+	if (bo->is_dma || bo->is_vram) {
 		if (!bo->dma_sgt) {
 			sgt = kzalloc(sizeof(*sgt), GFP_KERNEL);
 			if (!sgt) {
@@ -379,7 +521,9 @@ int ghci_bo_get_sgt(struct ghci_device *gdev, struct ghci_bo *bo,
 				kfree(sgt);
 				goto out;
 			}
-			sg_dma_address(sgt->sgl) = bo->dma_addr;
+			sg_dma_address(sgt->sgl) = bo->is_vram ?
+						   bo->vram_node.start :
+						   bo->dma_addr;
 			sg_dma_len(sgt->sgl) = bo->base.base.size;
 			sgt->nents = 1;
 			bo->dma_sgt = sgt;

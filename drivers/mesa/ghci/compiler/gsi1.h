@@ -85,6 +85,19 @@ struct gsi1_compile_options {
    bool has_msaa;
    bool no_transcendental;
    uint32_t unit_lanes;
+
+   /* GHCI 1.1 / Vulkan 1.3 optional compiler feature flags */
+   bool is_v11;
+   bool has_storage_8bit;
+   bool has_storage_16bit;
+   bool has_int8;
+   bool has_int64_atomic;
+   bool has_int_dot_product;
+   bool has_vmm;
+   bool has_multiview;
+   bool has_zero_init_wg_mem;
+   bool has_fp16;
+   uint32_t max_wg_invocations;
 };
 
 struct gsi1_shader_info {
@@ -101,6 +114,8 @@ struct gsi1_shader_info {
    bool fs_centroid;
    bool fs_depth_export;
    bool fs_discard;
+   bool fs_side_effects;
+   bool fs_force_early_tests;
    /* Bitmasks of HW Set 0 texture slots and Set 1 sampler slots used. */
    uint16_t tex_slots_used;
    uint16_t sampler_slots_used;
@@ -114,6 +129,8 @@ struct gsi1_binary {
 };
 
 const struct nir_shader_compiler_options *gsi1_nir_options(void);
+const struct nir_shader_compiler_options *
+gsi1_nir_options_ex(bool has_int_dot_product);
 void gsi1_spirv_options(struct spirv_to_nir_options *options);
 
 /* Lowers a shader from spirv_to_nir() for gsi1_compile(). */

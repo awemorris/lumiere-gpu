@@ -58,6 +58,9 @@ main(void)
 	main_data_check = ~FW_DATA_CHECK;
 	main_state(FW_STATE_IDLE);
 
+	/* Zero any retained protected VRAM pages before releasing ring fetch. */
+	fw_pmem_boot_init();
+
 	/* Packets, halts and the heartbeat, for ever. */
 	polls = 0;
 	for (;;) {

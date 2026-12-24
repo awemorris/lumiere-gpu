@@ -658,7 +658,7 @@ module atg_blt_favg (
 						end else begin
 							st <= COMMIT;
 							r_out_commit_w <= 1'b1;
-							r_out_w_sel <= (4'd1 << w_idx);
+							r_out_w_sel <= {w_idx == 2'd3, w_idx == 2'd2, w_idx == 2'd1, w_idx == 2'd0};
 						end
 					end
 				end
@@ -695,11 +695,13 @@ module atg_blt_favg (
 				fh_r <= fh_mux_w;
 				st <= COMMIT;
 				r_out_commit_h <= 1'b1;
-				r_out_h_sel <= (16'd1 << {1'b0, h_idx});
+				for (k = 0; k < 16; k = k + 1)
+					r_out_h_sel[k] <= ({1'b0, h_idx} == k[3:0]);
 			end
 			ENC_START: begin
 				st <= ENC;
-				r_out_e_sel <= (16'd1 << {p_c, j_c[1:0]});
+				for (k = 0; k < 16; k = k + 1)
+					r_out_e_sel[k] <= ({p_c, j_c[1:0]} == k[3:0]);
 				for (k = 0; k < 4; k = k + 1)
 					r_out_a_sel[k] <= (lastj && lastp && (k < m_n));
 			end

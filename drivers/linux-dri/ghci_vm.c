@@ -189,9 +189,9 @@ int ghci_pt_alloc_session(struct ghci_device *gdev, u32 session_id, bool is_root
 
 	blk->total_bytes = bytes;
 	blk->live_pages = num_pages;
-	if (gdev->vram_pt_mm_init) {
-		mutex_lock(&gdev->pt_lock);
-		ret = drm_mm_insert_node_generic(&gdev->vram_pt_mm,
+	if (gdev->vram_mm_init) {
+		mutex_lock(&gdev->vram_lock);
+		ret = drm_mm_insert_node_generic(&gdev->vram_mm,
 						 &blk->mm_node, bytes,
 						 align ? align : page_sz, 0,
 						 DRM_MM_INSERT_BEST);
@@ -199,7 +199,7 @@ int ghci_pt_alloc_session(struct ghci_device *gdev, u32 session_id, bool is_root
 			blk->base_pa = blk->mm_node.start;
 			blk->is_vram = true;
 		}
-		mutex_unlock(&gdev->pt_lock);
+		mutex_unlock(&gdev->vram_lock);
 		if (ret) {
 			for (i = 0; i < num_pages; i++)
 				kfree(pages[i]);
@@ -257,14 +257,19 @@ static void ghci_pt_free_one(struct ghci_device *gdev, u64 pa)
 			list_del(&pg->node);
 			kfree(pg);
 			if (--blk->live_pages == 0) {
-				if (blk->is_vram)
-					drm_mm_remove_node(&blk->mm_node);
+				bool is_vram = blk->is_vram;
+
 				mutex_unlock(&gdev->pt_lock);
-				if (!blk->is_vram && blk->cpu)
+				if (is_vram) {
+					mutex_lock(&gdev->vram_lock);
+					drm_mm_remove_node(&blk->mm_node);
+					mutex_unlock(&gdev->vram_lock);
+				} else if (blk->cpu) {
 					dma_free_coherent(&gdev->pdev->dev,
 							  blk->total_bytes,
 							  blk->cpu,
 							  blk->base_pa);
+				}
 				kfree(blk);
 				return;
 			}
@@ -308,12 +313,15 @@ void ghci_pt_free_session(struct ghci_device *gdev, u32 session_id,
 		list_del(&pg->node);
 		kfree(pg);
 		if (--blk->live_pages == 0) {
-			if (blk->is_vram)
+			if (blk->is_vram) {
+				mutex_lock(&gdev->vram_lock);
 				drm_mm_remove_node(&blk->mm_node);
-			else if (blk->cpu)
+				mutex_unlock(&gdev->vram_lock);
+			} else if (blk->cpu) {
 				dma_free_coherent(&gdev->pdev->dev,
 						  blk->total_bytes,
 						  blk->cpu, blk->base_pa);
+			}
 			kfree(blk);
 		}
 	}
@@ -331,18 +339,17 @@ void ghci_pt_free_all(struct ghci_device *gdev)
 		list_del(&pg->node);
 		kfree(pg);
 		if (--blk->live_pages == 0) {
-			if (blk->is_vram)
+			if (blk->is_vram) {
+				mutex_lock(&gdev->vram_lock);
 				drm_mm_remove_node(&blk->mm_node);
-			else if (blk->cpu)
+				mutex_unlock(&gdev->vram_lock);
+			} else if (blk->cpu) {
 				dma_free_coherent(&gdev->pdev->dev,
 						  blk->total_bytes,
 						  blk->cpu, blk->base_pa);
+			}
 			kfree(blk);
 		}
-	}
-	if (gdev->vram_pt_mm_init) {
-		drm_mm_takedown(&gdev->vram_pt_mm);
-		gdev->vram_pt_mm_init = false;
 	}
 	gdev->mmu_root_pt_pa = 0;
 	gdev->mmu_root_pt_bytes = 0;
@@ -377,7 +384,7 @@ static int ghci_hw_session_open_impl(struct ghci_device *gdev,
 
 	p[0] = GHCI_MAKE_HEADER(GHCI_CMD_SESSION_OPEN, 6, 0);
 	p[1] = session_id;
-	p[2] = 0; /* flags */
+	p[2] = vm->protected ? GHCI_SESSION_FLAG_PROTECTED : 0;
 	p[3] = lower_32_bits(pt_pa);
 	p[4] = upper_32_bits(pt_pa);
 	p[5] = pt_bytes;
@@ -438,7 +445,7 @@ int ghci_vm_close_hw_session(struct ghci_device *gdev, struct ghci_vm *vm)
 	u64 seq;
 	int ret;
 
-	if (!ghci_has_walker(gdev) || !vm->session_id || vm->session_closed)
+	if (!ghci_has_sessions(gdev) || !vm->session_id || vm->session_closed)
 		return 0;
 
 	if (!READ_ONCE(gdev->running)) {
@@ -471,7 +478,7 @@ static void ghci_vm_release(struct kref *kref)
 	struct ghci_vm *vm = container_of(kref, struct ghci_vm, refcount);
 	struct ghci_device *gdev = vm->gdev;
 
-	if (ghci_has_walker(gdev) && vm->session_id)
+	if (ghci_has_sessions(gdev) && vm->session_id)
 		ghci_vm_close_hw_session(gdev, vm);
 
 	ghci_vm_destroy_vmas(vm);
@@ -481,7 +488,7 @@ static void ghci_vm_release(struct kref *kref)
 		ghci_pt_free(gdev, vm->init_pt_pa, vm->init_pt_bytes);
 	vm->init_pt_pa = 0;
 
-	if (ghci_has_walker(gdev) && vm->session_id) {
+	if (ghci_has_sessions(gdev) && vm->session_id) {
 		mutex_lock(&gdev->session_lock);
 		if (gdev->sessions[vm->session_id] == vm)
 			gdev->sessions[vm->session_id] = NULL;
@@ -506,13 +513,25 @@ void ghci_vm_put(struct ghci_vm *vm)
 		kref_put(&vm->refcount, ghci_vm_release);
 }
 
-struct ghci_vm *ghci_vm_create(struct ghci_file *gfile, int *err_out)
+struct ghci_vm *ghci_vm_create(struct ghci_file *gfile, u32 flags,
+			       int *err_out)
 {
 	struct ghci_device *gdev = gfile->gdev;
 	struct drm_gpu_scheduler *sched = &gdev->sched;
 	struct ghci_vm *vm;
 	int sid = 0;
 	int ret;
+
+	if (flags & ~DRM_GHCI_VM_CREATE_PROTECTED) {
+		*err_out = -EINVAL;
+		return NULL;
+	}
+	if ((flags & DRM_GHCI_VM_CREATE_PROTECTED) &&
+	    (!ghci_has_sessions(gdev) ||
+	     !(gdev->ext_cap_feature2 & GHCI_CAP2_PROTECTED_MEMORY))) {
+		*err_out = -EOPNOTSUPP;
+		return NULL;
+	}
 
 	vm = kzalloc(sizeof(*vm), GFP_KERNEL);
 	if (!vm) {
@@ -523,6 +542,7 @@ struct ghci_vm *ghci_vm_create(struct ghci_file *gfile, int *err_out)
 	kref_init(&vm->refcount);
 	vm->gdev = gdev;
 	vm->state = DRM_GHCI_VM_USABLE;
+	vm->protected = !!(flags & DRM_GHCI_VM_CREATE_PROTECTED);
 	vm->vma_root = RB_ROOT;
 	INIT_LIST_HEAD(&vm->dev_node);
 	mutex_init(&vm->lock);
@@ -536,7 +556,12 @@ struct ghci_vm *ghci_vm_create(struct ghci_file *gfile, int *err_out)
 		return NULL;
 	}
 
-	if (ghci_has_walker(gdev)) {
+	/*
+	 * Open a hardware session only when CAP_MMU == 1 or CAP_PROT == 1.
+	 * Flat-physical and flat-physical + local-VRAM devices skip session
+	 * management completely and execute directly in Session 0 (§11.2).
+	 */
+	if (ghci_has_sessions(gdev)) {
 		u32 max_total = (gdev->max_client_sessions ?
 			gdev->max_client_sessions : GHCI_MAX_CLIENT_SESSIONS) + 1u;
 
@@ -680,6 +705,12 @@ static u32 ghci_bind_flags_to_vm_flags(u32 bind_flags)
 		f |= GHCI_VM_FLAG_WRITE;
 	if (bind_flags & DRM_GHCI_VM_BIND_EXEC)
 		f |= GHCI_VM_FLAG_EXEC;
+	if (bind_flags & DRM_GHCI_VM_BIND_COHERENT)
+		f |= GHCI_VM_FLAG_COHERENT;
+	if (bind_flags & DRM_GHCI_VM_BIND_WC)
+		f |= GHCI_VM_FLAG_WC;
+	if (bind_flags & DRM_GHCI_VM_BIND_PROTECTED)
+		f |= GHCI_VM_FLAG_PROTECTED;
 	return f;
 }
 
@@ -799,8 +830,12 @@ int ghci_vm_bind_prepare(struct ghci_vm *vm, struct drm_file *file,
 			goto err;
 		}
 
-		if (check_add_overflow(op->va, op->size, &va_end) ||
-		    op->va < gdev->va_start || va_end > gdev->va_end) {
+		if (check_add_overflow(op->va, op->size, &va_end)) {
+			ret = -EINVAL;
+			goto err;
+		}
+		if (ghci_has_walker(gdev) &&
+		    (op->va < gdev->va_start || va_end > gdev->va_end)) {
 			ret = -EINVAL;
 			goto err;
 		}
@@ -826,12 +861,27 @@ int ghci_vm_bind_prepare(struct ghci_vm *vm, struct drm_file *file,
 		switch (op->op) {
 		case DRM_GHCI_VM_BIND_OP_MAP: {
 			struct drm_gem_object *obj;
+			struct ghci_bo *bo;
+			u32 allowed_flags = DRM_GHCI_VM_BIND_READ |
+					    DRM_GHCI_VM_BIND_WRITE;
+
+			if (ghci_has_walker(gdev)) {
+				allowed_flags |= DRM_GHCI_VM_BIND_EXEC |
+						 DRM_GHCI_VM_BIND_WC;
+				if (ghci_is_v11(gdev))
+					allowed_flags |= DRM_GHCI_VM_BIND_COHERENT;
+			}
+			if (gdev->ext_cap_feature2 & GHCI_CAP2_PROTECTED_MEMORY)
+				allowed_flags |= DRM_GHCI_VM_BIND_PROTECTED;
 
 			if (!(op->flags & DRM_GHCI_VM_BIND_READ) ||
-			    (op->flags & ~(DRM_GHCI_VM_BIND_READ |
-					   DRM_GHCI_VM_BIND_WRITE |
-					   DRM_GHCI_VM_BIND_EXEC))) {
+			    (op->flags & ~allowed_flags)) {
 				ret = -EINVAL;
+				goto err;
+			}
+			if ((op->flags & DRM_GHCI_VM_BIND_PROTECTED) &&
+			    !vm->protected) {
+				ret = -EPERM;
 				goto err;
 			}
 			if (!PAGE_ALIGNED(op->bo_offset)) {
@@ -845,6 +895,14 @@ int ghci_vm_bind_prepare(struct ghci_vm *vm, struct drm_file *file,
 				goto err;
 			}
 			map_bos[num_map_bos++] = obj;
+			bo = to_ghci_bo(obj);
+
+			/* §11.6: PROTECTED mappings target local VRAM when discrete. */
+			if ((op->flags & DRM_GHCI_VM_BIND_PROTECTED) &&
+			    gdev->local_size != 0 && !bo->is_vram) {
+				ret = -EINVAL;
+				goto err;
+			}
 
 			if (check_add_overflow(op->bo_offset, op->size, &bo_end) ||
 			    bo_end > obj->size) {
@@ -853,12 +911,19 @@ int ghci_vm_bind_prepare(struct ghci_vm *vm, struct drm_file *file,
 			}
 
 			exec_ops[i].vm_flags = ghci_bind_flags_to_vm_flags(op->flags);
-			ret = ghci_build_map_segs(gdev, to_ghci_bo(obj),
+			ret = ghci_build_map_segs(gdev, bo,
 						  op->bo_offset, op->va,
 						  op->size, &exec_ops[i].segs,
 						  &exec_ops[i].num_segs);
 			if (ret)
 				goto err;
+			/* CAP_PROT (CAP_MMU == 0) requires gpu_va == phys (§7.3). */
+			if (!ghci_has_walker(gdev) &&
+			    (exec_ops[i].num_segs != 1 ||
+			     exec_ops[i].segs[0].va != exec_ops[i].segs[0].phys)) {
+				ret = -EINVAL;
+				goto err;
+			}
 			break;
 		}
 		case DRM_GHCI_VM_BIND_OP_UNMAP:
@@ -1263,7 +1328,7 @@ int ghci_vm_replay_all(struct ghci_device *gdev)
 	u32 sid;
 	int ret = 0;
 
-	if (!ghci_has_walker(gdev))
+	if (!ghci_has_sessions(gdev))
 		return 0;
 
 	for (sid = 1; sid <= (gdev->max_client_sessions ?

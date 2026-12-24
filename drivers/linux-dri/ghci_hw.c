@@ -78,21 +78,28 @@ static int ghci_identify(struct ghci_device *gdev)
 	gdev->version = ghci_read(gdev, GHCI_REG_VERSION);
 	if (magic != GHCI_MAGIC_VALUE ||
 	    (gdev->version >> 16) != GHCI_VERSION_MAJOR) {
-		drm_err(&gdev->drm, "not GHCI 1.0 (magic %08x, version %08x)\n",
+		drm_err(&gdev->drm, "not GHCI 1.x (magic %08x, version %08x)\n",
 			magic, gdev->version);
 		return -ENODEV;
 	}
 
+	gdev->is_v11 = (gdev->version & 0xFFFFu) >= GHCI_VERSION_MINOR_1_1;
 	return 0;
 }
 
 /*
- * BOOT_CAPS, the extended capability list (ghci.md 4) and the MEM
- * registers (ghci.md 11.3).  The list is walked with bounds: a broken
- * list ends the walk, it does not loop.
+ * BOOT_CAPS, the extended capability list (ghci-v003.md §3.2.0) and the MEM
+ * registers (§11.3).  Validates all GHCI 1.0 / 1.1 attach invariants,
+ * including flat-physical + local-VRAM mode (CAP_MMU==0 && CAP_PROT==0 &&
+ * MEM_VRAM_SIZE!=0), PCIe MEM_HOST_LIMIT ordering, and MEM_FW_VRAM containment.
  */
 static int ghci_read_boot_caps(struct ghci_device *gdev)
 {
+	u32 va_enc;
+	u32 pa_enc;
+	u64 pa_limit;
+	u64 flat_limit;
+
 	gdev->boot_caps = ghci_read(gdev, GHCI_REG_BOOT_CAPS);
 	if (!(gdev->boot_caps & GHCI_BOOT_CAP_CP)) {
 		drm_info(&gdev->drm,
@@ -100,6 +107,22 @@ static int ghci_read_boot_caps(struct ghci_device *gdev)
 			 gdev->boot_caps);
 		return -ENODEV;
 	}
+
+	va_enc = GHCI_BOOT_CAP_VA_BITS(gdev->boot_caps);
+	pa_enc = GHCI_BOOT_CAP_PA_BITS(gdev->boot_caps);
+	if ((va_enc != 0u && va_enc != 2u && va_enc != 10u) ||
+	    (pa_enc != 0u && pa_enc != 8u)) {
+		drm_err(&gdev->drm,
+			"unsupported BOOT_CAPS %08x address widths (va_enc=%u pa_enc=%u)\n",
+			gdev->boot_caps, va_enc, pa_enc);
+		return -ENODEV;
+	}
+
+	gdev->va_bits = 30u + va_enc;
+	gdev->pa_bits = 40u + pa_enc;
+	gdev->flat_addr_bits = max(gdev->va_bits, 32u);
+	pa_limit = 1ULL << gdev->pa_bits;
+	flat_limit = 1ULL << gdev->flat_addr_bits;
 
 	if (gdev->boot_caps & GHCI_BOOT_CAP_MEM) {
 		gdev->mem_regs = GHCI_REG_MEM_VRAM_BASE_LO;
@@ -109,6 +132,10 @@ static int ghci_read_boot_caps(struct ghci_device *gdev)
 				   ghci_read(gdev, GHCI_REG_MEM_VRAM_SIZE_LO);
 		gdev->host_limit = ((u64)ghci_read(gdev, GHCI_REG_MEM_HOST_LIMIT_HI) << 32) |
 				   ghci_read(gdev, GHCI_REG_MEM_HOST_LIMIT_LO);
+		gdev->fw_local_base = ((u64)ghci_read(gdev, GHCI_REG_MEM_FW_VRAM_BASE_HI) << 32) |
+				      ghci_read(gdev, GHCI_REG_MEM_FW_VRAM_BASE_LO);
+		gdev->fw_local_size = ((u64)ghci_read(gdev, GHCI_REG_MEM_FW_VRAM_SIZE_HI) << 32) |
+				      ghci_read(gdev, GHCI_REG_MEM_FW_VRAM_SIZE_LO);
 	}
 	if (gdev->boot_caps & GHCI_BOOT_CAP_PROT)
 		gdev->prot_regs = GHCI_REG_PROT_CAPS;
@@ -119,22 +146,82 @@ static int ghci_read_boot_caps(struct ghci_device *gdev)
 			gdev->boot_caps);
 		return -ENODEV;
 	}
-	if (gdev->local_size != 0 && !ghci_has_walker(gdev)) {
+	/* PROT is strictly UMA-only (§3.2.0, §11.6). */
+	if (gdev->local_size != 0 && ghci_has_prot(gdev)) {
 		drm_err(&gdev->drm,
-			"invalid BOOT_CAPS %08x: local VRAM present without CAP_MMU\n",
+			"invalid BOOT_CAPS %08x: local VRAM present with CAP_PROT\n",
 			gdev->boot_caps);
 		return -ENODEV;
 	}
-	{
-		u32 va_enc = GHCI_BOOT_CAP_VA_BITS(gdev->boot_caps);
-		u32 pa_enc = GHCI_BOOT_CAP_PA_BITS(gdev->boot_caps);
 
-		if (va_enc == 1u || (va_enc >= 3u && va_enc <= 9u) || va_enc > 10u ||
-		    (pa_enc >= 1u && pa_enc <= 7u) || pa_enc > 8u) {
+	if (gdev->mem_regs) {
+		u64 vram_end = 0;
+
+		if (!IS_ALIGNED(gdev->local_base, PAGE_SIZE) ||
+		    !IS_ALIGNED(gdev->local_size, PAGE_SIZE) ||
+		    !IS_ALIGNED(gdev->fw_local_base, PAGE_SIZE) ||
+		    !IS_ALIGNED(gdev->fw_local_size, PAGE_SIZE) ||
+		    (gdev->host_limit && !IS_ALIGNED(gdev->host_limit, PAGE_SIZE))) {
 			drm_err(&gdev->drm,
-				"unsupported BOOT_CAPS %08x address widths\n",
-				gdev->boot_caps);
+				"unaligned MEM registers (vram=%#llx+%#llx fw=%#llx+%#llx host_limit=%#llx)\n",
+				gdev->local_base, gdev->local_size,
+				gdev->fw_local_base, gdev->fw_local_size,
+				gdev->host_limit);
 			return -ENODEV;
+		}
+
+		if (gdev->host_limit > pa_limit) {
+			drm_err(&gdev->drm,
+				"MEM_HOST_LIMIT %#llx exceeds PA_BITS (%u)\n",
+				gdev->host_limit, gdev->pa_bits);
+			return -ENODEV;
+		}
+
+		if (gdev->local_size != 0) {
+			if (check_add_overflow(gdev->local_base,
+					       gdev->local_size, &vram_end) ||
+			    vram_end > pa_limit) {
+				drm_err(&gdev->drm,
+					"MEM_VRAM %#llx+%#llx overflows PA_BITS (%u)\n",
+					gdev->local_base, gdev->local_size,
+					gdev->pa_bits);
+				return -ENODEV;
+			}
+			/*
+			 * §3.2.0 flat-physical + local-VRAM fit check: without
+			 * an MMU, VRAM must fit within 2^max(VA_BITS, 32).
+			 */
+			if (!ghci_has_walker(gdev) && vram_end > flat_limit) {
+				drm_err(&gdev->drm,
+					"flat-physical VRAM %#llx+%#llx exceeds 2^%u\n",
+					gdev->local_base, gdev->local_size,
+					gdev->flat_addr_bits);
+				return -ENODEV;
+			}
+			/* PCIe binding (§3.2.0 / §11.3): VRAM must sit >= HOST_LIMIT > 0. */
+			if (gdev->host_limit == 0 ||
+			    gdev->local_base < gdev->host_limit) {
+				drm_err(&gdev->drm,
+					"PCIe MEM_VRAM_BASE %#llx below MEM_HOST_LIMIT %#llx\n",
+					gdev->local_base, gdev->host_limit);
+				return -ENODEV;
+			}
+		}
+
+		if (gdev->fw_local_size != 0) {
+			u64 fw_end;
+
+			if (gdev->local_size == 0 ||
+			    check_add_overflow(gdev->fw_local_base,
+					       gdev->fw_local_size, &fw_end) ||
+			    gdev->fw_local_base < gdev->local_base ||
+			    fw_end > vram_end) {
+				drm_err(&gdev->drm,
+					"MEM_FW_VRAM %#llx+%#llx outside MEM_VRAM %#llx+%#llx\n",
+					gdev->fw_local_base, gdev->fw_local_size,
+					gdev->local_base, gdev->local_size);
+				return -ENODEV;
+			}
 		}
 	}
 
@@ -142,17 +229,19 @@ static int ghci_read_boot_caps(struct ghci_device *gdev)
 }
 
 /*
- * The DMA mask: the GPU's physical address width (BOOT_CAPS PA_BITS) and,
- * when MEM gives one, HOST_LIMIT, which a 32-bit PCIe window (the KC705's
- * is 2 GiB) sets lower.
+ * The DMA mask: the GPU's physical address width (BOOT_CAPS PA_BITS),
+ * clamped by MEM_HOST_LIMIT when non-zero, and in flat-physical mode
+ * (CAP_MMU == 0) additionally clamped to 2^max(VA_BITS, 32) (§11.2, §11.3).
  */
 static int ghci_set_dma_mask(struct ghci_device *gdev)
 {
-	unsigned int bits = 40 + GHCI_BOOT_CAP_PA_BITS(gdev->boot_caps);
+	unsigned int bits = gdev->pa_bits;
 	int ret;
 
 	if (gdev->host_limit)
 		bits = min_t(unsigned int, bits, fls64(gdev->host_limit - 1));
+	if (!ghci_has_walker(gdev))
+		bits = min_t(unsigned int, bits, gdev->flat_addr_bits);
 
 	gdev->dma_bits = bits;
 
@@ -209,6 +298,22 @@ static void ghci_free_memory(struct ghci_device *gdev)
 
 	ghci_pt_free_all(gdev);
 
+	if (gdev->vram_mm_init) {
+		mutex_lock(&gdev->vram_lock);
+		if (gdev->fw_vram_reserved) {
+			drm_mm_remove_node(&gdev->fw_vram_node);
+			gdev->fw_vram_reserved = false;
+		}
+		drm_mm_takedown(&gdev->vram_mm);
+		gdev->vram_mm_init = false;
+		mutex_unlock(&gdev->vram_lock);
+	}
+
+	if (gdev->prot_table) {
+		dma_free_coherent(dev, gdev->prot_table_bytes, gdev->prot_table,
+				  gdev->prot_table_dma);
+	}
+
 	if (gdev->fault_ring) {
 		dma_free_coherent(dev, PAGE_SIZE, gdev->fault_ring,
 				  gdev->fault_ring_dma);
@@ -225,7 +330,7 @@ static void ghci_free_memory(struct ghci_device *gdev)
 	}
 
 	if (gdev->caps_buf) {
-		dma_free_coherent(dev, GHCI_CAPS_MAX_BUF_BYTES, gdev->caps_buf,
+		dma_free_coherent(dev, PAGE_SIZE, gdev->caps_buf,
 				  gdev->caps_dma);
 	}
 
@@ -238,6 +343,8 @@ static void ghci_free_memory(struct ghci_device *gdev)
 				  gdev->ring_dma);
 	}
 
+	gdev->prot_table = NULL;
+	gdev->prot_table_bytes = 0;
 	gdev->fault_ring = NULL;
 	gdev->vm_comp_buf = NULL;
 	gdev->cp_heap = NULL;
@@ -250,19 +357,24 @@ static int ghci_alloc_memory(struct ghci_device *gdev)
 {
 	struct device *dev = &gdev->pdev->dev;
 
+	BUILD_BUG_ON(GHCI_CAPS_V11_MAX_BUF_BYTES > PAGE_SIZE);
+
 	gdev->ring = dma_alloc_coherent(dev, gdev->ring_bytes, &gdev->ring_dma,
 					GFP_KERNEL);
 
 	gdev->fence = dma_alloc_coherent(dev, PAGE_SIZE, &gdev->fence_dma,
 					 GFP_KERNEL);
 
-	gdev->caps_buf = dma_alloc_coherent(dev, GHCI_CAPS_MAX_BUF_BYTES,
+	gdev->caps_buf = dma_alloc_coherent(dev, PAGE_SIZE,
 					    &gdev->caps_dma, GFP_KERNEL);
 
 	if (ghci_has_walker(gdev)) {
 		gdev->cp_heap = dma_alloc_coherent(dev, GHCI_CP_HEAP_BYTES,
 						   &gdev->cp_heap_dma,
 						   GFP_KERNEL);
+	}
+
+	if (ghci_has_sessions(gdev)) {
 		gdev->vm_comp_buf = dma_alloc_coherent(dev, PAGE_SIZE,
 						       &gdev->vm_comp_dma,
 						       GFP_KERNEL);
@@ -271,9 +383,26 @@ static int ghci_alloc_memory(struct ghci_device *gdev)
 						      GFP_KERNEL);
 	}
 
+	if (ghci_has_prot(gdev)) {
+		u32 pbytes = ghci_read(gdev, GHCI_REG_PROT_TABLE_BYTES);
+
+		if (pbytes) {
+			pbytes = PAGE_ALIGN(pbytes);
+			gdev->prot_table = dma_alloc_coherent(dev, pbytes,
+							      &gdev->prot_table_dma,
+							      GFP_KERNEL);
+			if (!gdev->prot_table) {
+				ghci_free_memory(gdev);
+				return -ENOMEM;
+			}
+			gdev->prot_table_bytes = pbytes;
+		}
+	}
+
 	if (!gdev->ring || !gdev->fence || !gdev->caps_buf ||
-	    (ghci_has_walker(gdev) && (!gdev->cp_heap || !gdev->vm_comp_buf ||
-				       !gdev->fault_ring))) {
+	    (ghci_has_walker(gdev) && !gdev->cp_heap) ||
+	    (ghci_has_sessions(gdev) && (!gdev->vm_comp_buf ||
+					 !gdev->fault_ring))) {
 		ghci_free_memory(gdev);
 		return -ENOMEM;
 	}
@@ -371,11 +500,60 @@ static bool ghci_cp_stop(struct ghci_device *gdev)
 	return stopped;
 }
 
+static void ghci_hw_setup_prot(struct ghci_device *gdev)
+{
+	if (!ghci_has_prot(gdev) || !gdev->prot_table)
+		return;
+
+	memset(gdev->prot_table, 0, gdev->prot_table_bytes);
+	wmb();
+	ghci_write(gdev, GHCI_REG_PROT_TABLE_HI,
+		   upper_32_bits(gdev->prot_table_dma));
+	ghci_write(gdev, GHCI_REG_PROT_TABLE_LO,
+		   (lower_32_bits(gdev->prot_table_dma) & ~0xFFFu) | 1u);
+}
+
+static int ghci_hw_enable_fault_log(struct ghci_device *gdev)
+{
+	u32 fl[7 + 6];
+	u64 seq;
+	int ret;
+
+	if (!gdev->fault_ring)
+		return 0;
+
+	memset(gdev->fault_ring, 0, PAGE_SIZE);
+	gdev->fault_seq = 1;
+	wmb();
+
+	fl[0] = GHCI_MAKE_HEADER(GHCI_CMD_FAULT_LOG_SETUP, 7,
+				 GHCI_FAULT_LOG_FLAG_ENABLE);
+	fl[1] = lower_32_bits(gdev->fault_ring_dma);
+	fl[2] = upper_32_bits(gdev->fault_ring_dma);
+	fl[3] = GHCI_FAULT_RING_ENTRIES;
+	fl[4] = 0;
+	fl[5] = 0;
+	fl[6] = 0;
+
+	mutex_lock(&gdev->ring_lock);
+	seq = gdev->fence_emitted + 1;
+	ghci_fence_packet(gdev, &fl[7], seq);
+	ret = ghci_ring_emit_locked(gdev, fl, ARRAY_SIZE(fl));
+	if (!ret)
+		gdev->fence_emitted = seq;
+	mutex_unlock(&gdev->ring_lock);
+	if (ret)
+		return ret;
+
+	return ghci_fence_wait(gdev, seq, 1000);
+}
+
 static int ghci_hw_enable_mmu(struct ghci_device *gdev);
 
 int ghci_hw_reset_and_restart(struct ghci_device *gdev)
 {
 	bool stopped;
+	int ret;
 
 	mutex_lock(&gdev->ring_lock);
 	stopped = ghci_cp_stop(gdev);
@@ -384,14 +562,17 @@ int ghci_hw_reset_and_restart(struct ghci_device *gdev)
 		return -EIO;
 	}
 
+	ghci_hw_setup_prot(gdev);
 	ghci_cp_run(gdev);
 	mutex_unlock(&gdev->ring_lock);
 
 	if (ghci_has_walker(gdev)) {
-		int ret;
-
 		ghci_pt_free_session(gdev, GHCI_SESSION_ALL, true);
 		ret = ghci_hw_enable_mmu(gdev);
+		if (ret)
+			return ret;
+	} else if (ghci_has_prot(gdev)) {
+		ret = ghci_hw_enable_fault_log(gdev);
 		if (ret)
 			return ret;
 	}
@@ -417,6 +598,9 @@ u32 ghci_protection(const struct ghci_device *gdev)
 {
 	if (ghci_has_walker(gdev))
 		return DRM_GHCI_PROTECTION_MMU;
+
+	if (ghci_has_prot(gdev))
+		return DRM_GHCI_PROTECTION_PROT;
 
 	if (device_iommu_mapped(&gdev->pdev->dev))
 		return DRM_GHCI_PROTECTION_IOMMU;
@@ -466,18 +650,20 @@ static void ghci_log_caps(struct ghci_device *gdev)
 	};
 
 	drm_info(&gdev->drm,
-		 "GHCI %u.%u, %04x:%04x, %u SU x %u lanes, %u MHz, %s, %s, DMA %u bits, protection: %s\n",
+		 "GHCI %u.%u, %04x:%04x, %u SU x %u lanes, %u MHz, %s%s, %s, DMA %u bits, protection: %s\n",
 		 gdev->version >> 16, gdev->version & 0xffff,
 		 ghci_caps_word(gdev, GHCI_CAPS_WORD_VENDOR_ID) & 0xffff,
 		 ghci_caps_word(gdev, GHCI_CAPS_WORD_DEVICE_ID) & 0xffff,
 		 GHCI_DEV_CAP_NUM_SU(dc), GHCI_DEV_CAP_PHYS_LANES(dc),
 		 ghci_caps_word(gdev, GHCI_CAPS_WORD_GCLK_HZ) / 1000000,
 		 ghci_has_walker(gdev) ? "GPU MMU" : "flat addresses",
+		 ghci_is_flat_vram(gdev) ? " + local VRAM" : "",
 		 gdev->polled ? "polled" : "interrupt", gdev->dma_bits,
 		 prot[ghci_protection(gdev)]);
 
-	drm_dbg_driver(&gdev->drm, "DEVICE_CAPS %08x EXT_CAP_FEATURE %08x\n",
-		       dc, feat);
+	drm_dbg_driver(&gdev->drm,
+		       "DEVICE_CAPS %08x EXT_CAP_FEATURE %08x EXT_CAP_FEATURE2 %08x\n",
+		       dc, feat, gdev->ext_cap_feature2);
 
 	if (ghci_protection(gdev) == DRM_GHCI_PROTECTION_NONE) {
 		drm_warn(&gdev->drm,
@@ -552,37 +738,10 @@ static int ghci_hw_enable_mmu(struct ghci_device *gdev)
 		return ret;
 
 	ret = ghci_fence_wait(gdev, seq, 1000);
-	if (ret || !gdev->fault_ring)
+	if (ret)
 		return ret;
 
-	memset(gdev->fault_ring, 0, PAGE_SIZE);
-	gdev->fault_seq = 1;
-	wmb();
-
-	{
-		u32 fl[7 + 6];
-
-		fl[0] = GHCI_MAKE_HEADER(GHCI_CMD_FAULT_LOG_SETUP, 7,
-					 GHCI_FAULT_LOG_FLAG_ENABLE);
-		fl[1] = lower_32_bits(gdev->fault_ring_dma);
-		fl[2] = upper_32_bits(gdev->fault_ring_dma);
-		fl[3] = GHCI_FAULT_RING_ENTRIES;
-		fl[4] = 0;
-		fl[5] = 0;
-		fl[6] = 0;
-
-		mutex_lock(&gdev->ring_lock);
-		seq = gdev->fence_emitted + 1;
-		ghci_fence_packet(gdev, &fl[7], seq);
-		ret = ghci_ring_emit_locked(gdev, fl, ARRAY_SIZE(fl));
-		if (!ret)
-			gdev->fence_emitted = seq;
-		mutex_unlock(&gdev->ring_lock);
-		if (ret)
-			return ret;
-
-		return ghci_fence_wait(gdev, seq, 1000);
-	}
+	return ghci_hw_enable_fault_log(gdev);
 }
 
 int ghci_hw_init(struct ghci_device *gdev)
@@ -596,6 +755,8 @@ int ghci_hw_init(struct ghci_device *gdev)
 
 	mutex_init(&gdev->pt_lock);
 	INIT_LIST_HEAD(&gdev->pt_pages);
+	mutex_init(&gdev->vram_lock);
+	mutex_init(&gdev->disp_lock);
 
 	ret = devm_mutex_init(gdev->drm.dev, &gdev->ring_lock);
 	if (ret)
@@ -613,51 +774,45 @@ int ghci_hw_init(struct ghci_device *gdev)
 	if (ret)
 		return ret;
 
-	if (ghci_has_walker(gdev) && gdev->local_size != 0) {
-		u64 mm_base = gdev->local_base;
-		u64 mm_size = gdev->local_size;
-
-		if (gdev->mem_regs) {
-			u64 fw_base = ((u64)ghci_read(gdev, GHCI_REG_MEM_FW_VRAM_BASE_HI) << 32) |
-				      ghci_read(gdev, GHCI_REG_MEM_FW_VRAM_BASE_LO);
-			u64 fw_size = ((u64)ghci_read(gdev, GHCI_REG_MEM_FW_VRAM_SIZE_HI) << 32) |
-				      ghci_read(gdev, GHCI_REG_MEM_FW_VRAM_SIZE_LO);
-			u64 mm_end = mm_base + mm_size;
-			u64 fw_end = fw_base + fw_size;
-
-			if (fw_size != 0 && fw_end > mm_base && fw_base < mm_end) {
-				u64 pre = (fw_base > mm_base) ? (fw_base - mm_base) : 0;
-				u64 post = (mm_end > fw_end) ? (mm_end - fw_end) : 0;
-
-				if (post > pre) {
-					mm_base = fw_end;
-					mm_size = post;
-				} else {
-					mm_size = pre;
-				}
+	/*
+	 * Initialize the local VRAM allocator for both MMU and flat+VRAM
+	 * devices, reserving MEM_FW_VRAM so neither BOs nor page tables touch it.
+	 */
+	if (gdev->local_size != 0) {
+		drm_mm_init(&gdev->vram_mm, gdev->local_base, gdev->local_size);
+		gdev->vram_mm_init = true;
+		if (gdev->fw_local_size != 0) {
+			gdev->fw_vram_node.start = gdev->fw_local_base;
+			gdev->fw_vram_node.size = gdev->fw_local_size;
+			ret = drm_mm_reserve_node(&gdev->vram_mm,
+						  &gdev->fw_vram_node);
+			if (ret) {
+				drm_err(&gdev->drm,
+					"failed to reserve MEM_FW_VRAM %#llx+%#llx (%d)\n",
+					gdev->fw_local_base,
+					gdev->fw_local_size, ret);
+				goto fail;
 			}
-		}
-		if (mm_size != 0) {
-			drm_mm_init(&gdev->vram_pt_mm, mm_base, mm_size);
-			gdev->vram_pt_mm_init = true;
+			gdev->fw_vram_reserved = true;
 		}
 	}
 
 	ret = ghci_set_dma_mask(gdev);
 	if (ret)
-		return ret;
+		goto fail;
 
 	/* The clock is not known before the capability block: the waits
 	 * take their long defaults. */
 	ghci_set_waits(gdev);
 	ret = ghci_reset(gdev);
 	if (ret)
-		return ret;
+		goto fail;
 
 	ret = ghci_alloc_memory(gdev);
 	if (ret)
-		return ret;
+		goto fail;
 
+	ghci_hw_setup_prot(gdev);
 	ghci_cp_run(gdev);
 
 	/* One fence must be written before anything else is trusted. */
@@ -673,13 +828,6 @@ int ghci_hw_init(struct ghci_device *gdev)
 		ghci_hw_log_fault(gdev, "capability block not written");
 		goto fail;
 	}
-	if (ghci_has_walker(gdev)) {
-		ret = ghci_hw_enable_mmu(gdev);
-		if (ret) {
-			ghci_hw_log_fault(gdev, "MMU enable failed");
-			goto fail;
-		}
-	}
 	if (gdev->caps[GHCI_CAPS_WORD_BLOCK_ID] != GHCI_CAPS_MAGIC) {
 		drm_err(&gdev->drm,
 			"capability block not readable (id %08x, info %08x)\n",
@@ -690,6 +838,8 @@ int ghci_hw_init(struct ghci_device *gdev)
 	}
 	{
 		u32 ext_feat = ghci_caps_word(gdev, GHCI_CAP_WORD_EXT_CAP_FEATURE);
+		u32 dev_caps = ghci_caps_word(gdev, GHCI_CAPS_WORD_DEVICE_CAPS);
+		u32 raw_cap2 = ghci_caps_word(gdev, GHCI_CAPS_WORD_EXT_CAP_FEATURE2);
 		u32 va_enc = GHCI_BOOT_CAP_VA_BITS(gdev->boot_caps);
 		u32 pa_enc = GHCI_BOOT_CAP_PA_BITS(gdev->boot_caps);
 
@@ -700,17 +850,43 @@ int ghci_hw_init(struct ghci_device *gdev)
 			ret = -ENODEV;
 			goto fail;
 		}
+		gdev->ext_cap_feature2 = ghci_v11_effective_cap2(gdev->version,
+								 gdev->boot_caps,
+								 dev_caps,
+								 raw_cap2);
 	}
 	if (ghci_has_walker(gdev)) {
+		ret = ghci_hw_enable_mmu(gdev);
+		if (ret) {
+			ghci_hw_log_fault(gdev, "MMU enable failed");
+			goto fail;
+		}
+	} else if (ghci_has_prot(gdev)) {
+		ret = ghci_hw_enable_fault_log(gdev);
+		if (ret) {
+			ghci_hw_log_fault(gdev, "PROT fault log setup failed");
+			goto fail;
+		}
+	}
+	if (ghci_has_sessions(gdev)) {
 		u32 slim = ghci_caps_word(gdev, GHCI_CAP_WORD_SESSION_LIMITS);
 		u32 max_sess = GHCI_CAP_MAX_SESSIONS(slim);
+
+		if (ghci_has_prot(gdev)) {
+			u32 pcaps = ghci_caps_word(gdev, GHCI_CAPS_WORD_PROT_CAPS);
+			u32 pslots = pcaps & 0xFFu;
+
+			if (pslots > 1u && (!max_sess || pslots - 1u < max_sess))
+				max_sess = pslots - 1u;
+		}
 
 		gdev->max_client_sessions = max_sess ?
 			min_t(u32, GHCI_MAX_CLIENT_SESSIONS, max_sess) :
 			GHCI_MAX_CLIENT_SESSIONS;
 	}
 	gdev->caps_blob.data = gdev->caps;
-	gdev->caps_blob.size = sizeof(gdev->caps);
+	gdev->caps_blob.size = gdev->caps_bytes ? gdev->caps_bytes :
+			       sizeof(gdev->caps);
 
 	/* The clock is known now. */
 	ghci_set_waits(gdev);

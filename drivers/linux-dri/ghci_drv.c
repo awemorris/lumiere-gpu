@@ -154,7 +154,7 @@ static int ghci_probe(struct pci_dev *pdev, const struct pci_device_id *id)
 	if (ret)
 		goto err_sched;
 
-	if (!gdev->has_display)
+	if (!gdev->has_display || !gdev->drm.mode_config.funcs)
 		gdev->drm.driver_features &= ~(DRIVER_MODESET | DRIVER_ATOMIC);
 
 	ret = drm_dev_register(&gdev->drm, 0);
@@ -217,5 +217,5 @@ module_pci_driver(ghci_pci_driver);
  * the GPL v2 with that additional permission.
  */
 MODULE_AUTHOR("Awe Morris");
-MODULE_DESCRIPTION("DRM driver for GHCI 1.0 GPUs");
+MODULE_DESCRIPTION("DRM driver for GHCI 1.0/1.1 GPUs");
 MODULE_LICENSE("GPL and additional rights");

@@ -72,7 +72,7 @@ ghci_icd = custom_target(
   output : 'ghci_icd.' + vulkan_manifest_suffix,
   command : [
     prog_python, '@INPUT0@',
-    '--api-version', '1.2', '--xml', '@INPUT1@',
+    '--api-version', '1.3', '--xml', '@INPUT1@',
     '--sizeof-pointer', sizeof_pointer,
     '--icd-lib-path', vulkan_icd_lib_path,
     '--icd-filename', ghci_icd_file_name,
@@ -90,7 +90,7 @@ ghci_devenv_icd = custom_target(
   output : 'ghci_devenv_icd.@0@.json'.format(host_machine.cpu()),
   command : [
     prog_python, '@INPUT0@',
-    '--api-version', '1.2', '--xml', '@INPUT1@',
+    '--api-version', '1.3', '--xml', '@INPUT1@',
     '--sizeof-pointer', sizeof_pointer,
     '--icd-lib-path', meson.current_build_dir(),
     '--icd-filename', ghci_icd_file_name,

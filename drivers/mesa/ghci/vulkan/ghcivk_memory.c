@@ -148,6 +148,12 @@ ghcivk_AllocateMemory(VkDevice _device,
    uint64_t alloc_size = align64(MAX2(mem->vk.size, 4096u), 4096u);
    uint32_t bo_flags = 0;
 
+   /* Discrete local VRAM heap (type index 1, both MMU and flat+VRAM). */
+   if (pAllocateInfo->memoryTypeIndex < pdev->memory_type_count &&
+       pdev->types[pAllocateInfo->memoryTypeIndex].heapIndex == 1u) {
+      bo_flags |= DRM_GHCI_BO_LOCAL | DRM_GHCI_BO_NO_MMAP;
+   }
+
    const struct wsi_memory_allocate_info *wsi_info =
       vk_find_struct_const(pAllocateInfo->pNext, WSI_MEMORY_ALLOCATE_INFO_MESA);
    if (wsi_info && wsi_info->implicit_sync)

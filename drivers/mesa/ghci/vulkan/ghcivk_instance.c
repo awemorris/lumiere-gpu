@@ -52,7 +52,7 @@ static const struct vk_instance_extension_table ghcivk_instance_extensions = {
 VKAPI_ATTR VkResult VKAPI_CALL
 ghcivk_EnumerateInstanceVersion(uint32_t *pApiVersion)
 {
-   *pApiVersion = VK_MAKE_API_VERSION(0, 1, 2, VK_HEADER_VERSION);
+   *pApiVersion = VK_MAKE_API_VERSION(0, 1, 3, VK_HEADER_VERSION);
    return VK_SUCCESS;
 }
 

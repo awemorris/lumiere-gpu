@@ -20,20 +20,22 @@
 #include "vk_format.h"
 #include "vk_util.h"
 
-/* The image bits of a per-format entry (ghci.md 3.2.5). */
+/* The image bits of a per-format entry (ghci-v003.md §3.2.5). */
 #define GHCI_FMT_SAMPLED        (1u << 0)
 #define GHCI_FMT_FILTER_LINEAR  (1u << 1)
 #define GHCI_FMT_COLOR          (1u << 2)
 #define GHCI_FMT_COLOR_BLEND    (1u << 3)
 #define GHCI_FMT_DEPTH_STENCIL  (1u << 4)
-#define GHCI_FMT_VERTEX         (1u << 5)
+#define GHCI_FMT_STORAGE_ATOMIC (1u << 5)
 #define GHCI_FMT_BLIT_SRC       (1u << 6)
 #define GHCI_FMT_BLIT_DST       (1u << 7)
 #define GHCI_FMT_STORAGE        (1u << 8)
 #define GHCI_FMT_OPTIMAL(e)     ((e) & 0x1ffu)
 #define GHCI_FMT_LINEAR(e)      (((e) >> 9) & 0x1ffu)
-/* The buffer bits are VkFormatFeatureFlagBits[6:3] (ghci.md 3.2.5). */
-#define GHCI_FMT_BUFFER(e)      ((((e) >> 18) & 0xfu) << 3)
+#define GHCI_FMT_BUF_UNIFORM_TEXEL (1u << 18)
+#define GHCI_FMT_BUF_STORAGE_TEXEL (1u << 19)
+#define GHCI_FMT_BUF_STORAGE_ATOMIC (1u << 20)
+#define GHCI_FMT_BUF_VERTEX     (1u << 21)
 
 uint32_t
 ghcivk_vk_to_ghci_format(VkFormat format)
@@ -54,11 +56,21 @@ ghcivk_vk_to_ghci_format(VkFormat format)
    case VK_FORMAT_R8G8_SNORM: return GHCI_FMT_R8G8_SNORM;
    case VK_FORMAT_R8G8_UINT: return GHCI_FMT_R8G8_UINT;
    case VK_FORMAT_R8G8_SINT: return GHCI_FMT_R8G8_SINT;
-   case VK_FORMAT_R8G8B8A8_UNORM: return GHCI_FMT_R8G8B8A8_UNORM;
-   case VK_FORMAT_R8G8B8A8_SNORM: return GHCI_FMT_R8G8B8A8_SNORM;
-   case VK_FORMAT_R8G8B8A8_UINT: return GHCI_FMT_R8G8B8A8_UINT;
-   case VK_FORMAT_R8G8B8A8_SINT: return GHCI_FMT_R8G8B8A8_SINT;
-   case VK_FORMAT_R8G8B8A8_SRGB: return GHCI_FMT_R8G8B8A8_SRGB;
+   case VK_FORMAT_R8G8B8A8_UNORM:
+   case VK_FORMAT_A8B8G8R8_UNORM_PACK32:
+      return GHCI_FMT_R8G8B8A8_UNORM;
+   case VK_FORMAT_R8G8B8A8_SNORM:
+   case VK_FORMAT_A8B8G8R8_SNORM_PACK32:
+      return GHCI_FMT_R8G8B8A8_SNORM;
+   case VK_FORMAT_R8G8B8A8_UINT:
+   case VK_FORMAT_A8B8G8R8_UINT_PACK32:
+      return GHCI_FMT_R8G8B8A8_UINT;
+   case VK_FORMAT_R8G8B8A8_SINT:
+   case VK_FORMAT_A8B8G8R8_SINT_PACK32:
+      return GHCI_FMT_R8G8B8A8_SINT;
+   case VK_FORMAT_R8G8B8A8_SRGB:
+   case VK_FORMAT_A8B8G8R8_SRGB_PACK32:
+      return GHCI_FMT_R8G8B8A8_SRGB;
    case VK_FORMAT_B8G8R8A8_UNORM: return GHCI_FMT_B8G8R8A8_UNORM;
    case VK_FORMAT_B8G8R8A8_SRGB: return GHCI_FMT_B8G8R8A8_SRGB;
    case VK_FORMAT_R16_UNORM: return GHCI_FMT_R16_UNORM;
@@ -120,26 +132,88 @@ ghcivk_vk_to_ghci_format(VkFormat format)
    case VK_FORMAT_EAC_R11_SNORM_BLOCK: return GHCI_FMT_EAC_R11_SNORM_BLK;
    case VK_FORMAT_EAC_R11G11_UNORM_BLOCK: return GHCI_FMT_EAC_R11G11_UNORM_BLK;
    case VK_FORMAT_EAC_R11G11_SNORM_BLOCK: return GHCI_FMT_EAC_R11G11_SNORM_BLK;
+   /* GHCI 1.1 ASTC LDR (0xA0..0xBB) */
+   case VK_FORMAT_ASTC_4x4_UNORM_BLOCK: return GHCI_FMT_ASTC_4x4_UNORM_BLK;
+   case VK_FORMAT_ASTC_4x4_SRGB_BLOCK: return GHCI_FMT_ASTC_4x4_SRGB_BLK;
+   case VK_FORMAT_ASTC_5x4_UNORM_BLOCK: return GHCI_FMT_ASTC_5x4_UNORM_BLK;
+   case VK_FORMAT_ASTC_5x4_SRGB_BLOCK: return GHCI_FMT_ASTC_5x4_SRGB_BLK;
+   case VK_FORMAT_ASTC_5x5_UNORM_BLOCK: return GHCI_FMT_ASTC_5x5_UNORM_BLK;
+   case VK_FORMAT_ASTC_5x5_SRGB_BLOCK: return GHCI_FMT_ASTC_5x5_SRGB_BLK;
+   case VK_FORMAT_ASTC_6x5_UNORM_BLOCK: return GHCI_FMT_ASTC_6x5_UNORM_BLK;
+   case VK_FORMAT_ASTC_6x5_SRGB_BLOCK: return GHCI_FMT_ASTC_6x5_SRGB_BLK;
+   case VK_FORMAT_ASTC_6x6_UNORM_BLOCK: return GHCI_FMT_ASTC_6x6_UNORM_BLK;
+   case VK_FORMAT_ASTC_6x6_SRGB_BLOCK: return GHCI_FMT_ASTC_6x6_SRGB_BLK;
+   case VK_FORMAT_ASTC_8x5_UNORM_BLOCK: return GHCI_FMT_ASTC_8x5_UNORM_BLK;
+   case VK_FORMAT_ASTC_8x5_SRGB_BLOCK: return GHCI_FMT_ASTC_8x5_SRGB_BLK;
+   case VK_FORMAT_ASTC_8x6_UNORM_BLOCK: return GHCI_FMT_ASTC_8x6_UNORM_BLK;
+   case VK_FORMAT_ASTC_8x6_SRGB_BLOCK: return GHCI_FMT_ASTC_8x6_SRGB_BLK;
+   case VK_FORMAT_ASTC_8x8_UNORM_BLOCK: return GHCI_FMT_ASTC_8x8_UNORM_BLK;
+   case VK_FORMAT_ASTC_8x8_SRGB_BLOCK: return GHCI_FMT_ASTC_8x8_SRGB_BLK;
+   case VK_FORMAT_ASTC_10x5_UNORM_BLOCK: return GHCI_FMT_ASTC_10x5_UNORM_BLK;
+   case VK_FORMAT_ASTC_10x5_SRGB_BLOCK: return GHCI_FMT_ASTC_10x5_SRGB_BLK;
+   case VK_FORMAT_ASTC_10x6_UNORM_BLOCK: return GHCI_FMT_ASTC_10x6_UNORM_BLK;
+   case VK_FORMAT_ASTC_10x6_SRGB_BLOCK: return GHCI_FMT_ASTC_10x6_SRGB_BLK;
+   case VK_FORMAT_ASTC_10x8_UNORM_BLOCK: return GHCI_FMT_ASTC_10x8_UNORM_BLK;
+   case VK_FORMAT_ASTC_10x8_SRGB_BLOCK: return GHCI_FMT_ASTC_10x8_SRGB_BLK;
+   case VK_FORMAT_ASTC_10x10_UNORM_BLOCK: return GHCI_FMT_ASTC_10x10_UNORM_BLK;
+   case VK_FORMAT_ASTC_10x10_SRGB_BLOCK: return GHCI_FMT_ASTC_10x10_SRGB_BLK;
+   case VK_FORMAT_ASTC_12x10_UNORM_BLOCK: return GHCI_FMT_ASTC_12x10_UNORM_BLK;
+   case VK_FORMAT_ASTC_12x10_SRGB_BLOCK: return GHCI_FMT_ASTC_12x10_SRGB_BLK;
+   case VK_FORMAT_ASTC_12x12_UNORM_BLOCK: return GHCI_FMT_ASTC_12x12_UNORM_BLK;
+   case VK_FORMAT_ASTC_12x12_SRGB_BLOCK: return GHCI_FMT_ASTC_12x12_SRGB_BLK;
+   /* GHCI 1.1 ASTC HDR (0xC0..0xCD) */
+   case VK_FORMAT_ASTC_4x4_SFLOAT_BLOCK: return GHCI_FMT_ASTC_4x4_SFLOAT_BLK;
+   case VK_FORMAT_ASTC_5x4_SFLOAT_BLOCK: return GHCI_FMT_ASTC_5x4_SFLOAT_BLK;
+   case VK_FORMAT_ASTC_5x5_SFLOAT_BLOCK: return GHCI_FMT_ASTC_5x5_SFLOAT_BLK;
+   case VK_FORMAT_ASTC_6x5_SFLOAT_BLOCK: return GHCI_FMT_ASTC_6x5_SFLOAT_BLK;
+   case VK_FORMAT_ASTC_6x6_SFLOAT_BLOCK: return GHCI_FMT_ASTC_6x6_SFLOAT_BLK;
+   case VK_FORMAT_ASTC_8x5_SFLOAT_BLOCK: return GHCI_FMT_ASTC_8x5_SFLOAT_BLK;
+   case VK_FORMAT_ASTC_8x6_SFLOAT_BLOCK: return GHCI_FMT_ASTC_8x6_SFLOAT_BLK;
+   case VK_FORMAT_ASTC_8x8_SFLOAT_BLOCK: return GHCI_FMT_ASTC_8x8_SFLOAT_BLK;
+   case VK_FORMAT_ASTC_10x5_SFLOAT_BLOCK: return GHCI_FMT_ASTC_10x5_SFLOAT_BLK;
+   case VK_FORMAT_ASTC_10x6_SFLOAT_BLOCK: return GHCI_FMT_ASTC_10x6_SFLOAT_BLK;
+   case VK_FORMAT_ASTC_10x8_SFLOAT_BLOCK: return GHCI_FMT_ASTC_10x8_SFLOAT_BLK;
+   case VK_FORMAT_ASTC_10x10_SFLOAT_BLOCK: return GHCI_FMT_ASTC_10x10_SFLOAT_BLK;
+   case VK_FORMAT_ASTC_12x10_SFLOAT_BLOCK: return GHCI_FMT_ASTC_12x10_SFLOAT_BLK;
+   case VK_FORMAT_ASTC_12x12_SFLOAT_BLOCK: return GHCI_FMT_ASTC_12x12_SFLOAT_BLK;
+   /* GHCI 1.1 Y'CbCr (0xD0..0xD5) */
+   case VK_FORMAT_G8B8G8R8_422_UNORM: return GHCI_FMT_G8B8G8R8_422_UNORM;
+   case VK_FORMAT_B8G8R8G8_422_UNORM: return GHCI_FMT_B8G8R8G8_422_UNORM;
+   case VK_FORMAT_G8_B8_R8_3PLANE_420_UNORM:
+      return GHCI_FMT_G8_B8_R8_3PLANE_420_UNORM;
+   case VK_FORMAT_G8_B8R8_2PLANE_420_UNORM:
+      return GHCI_FMT_G8_B8R8_2PLANE_420_UNORM;
+   case VK_FORMAT_G8_B8_R8_3PLANE_422_UNORM:
+      return GHCI_FMT_G8_B8_R8_3PLANE_422_UNORM;
+   case VK_FORMAT_G8_B8R8_2PLANE_422_UNORM:
+      return GHCI_FMT_G8_B8R8_2PLANE_422_UNORM;
    default: return GHCI_FMT_INVALID;
    }
 }
 
-static uint32_t
-ghcivk_format_entry(const struct ghcivk_physical_device *pdev, VkFormat format)
+static uint64_t
+ghcivk_format_entry2(const struct ghcivk_physical_device *pdev, VkFormat format)
 {
    uint32_t ghci_fmt = ghcivk_vk_to_ghci_format(format);
-   if (ghci_fmt >= GHCI_CAPS_MAX_FMT_COUNT)
+   if (ghci_fmt >= 255u)
       return 0;
-   return ghci_dev_format_caps(&pdev->dev, ghci_fmt);
+   return ghci_dev_format_caps2(&pdev->dev, ghci_fmt);
 }
 
 VkFormatFeatureFlags2
 ghcivk_format_features(const struct ghcivk_physical_device *pdev,
                        VkFormat format, VkImageTiling tiling)
 {
-   uint32_t entry = ghcivk_format_entry(pdev, format);
+   bool is_v11 = ghci_dev_is_v11(&pdev->dev);
+   uint32_t cap2 = ghci_dev_cap2(&pdev->dev);
+   uint64_t entry2 = ghcivk_format_entry2(pdev, format);
+   uint32_t entry = (uint32_t)entry2;
    uint32_t bits = tiling == VK_IMAGE_TILING_LINEAR ? GHCI_FMT_LINEAR(entry)
                                                     : GHCI_FMT_OPTIMAL(entry);
+   uint64_t ext = tiling == VK_IMAGE_TILING_LINEAR
+                     ? ((entry2 >> GHCI_FMT2_LIN_SHIFT) &
+                        0x00000FFF00000000ULL)
+                     : (entry2 & 0x00000FFF00000000ULL);
    VkFormatFeatureFlags2 f = 0;
 
    if (bits & GHCI_FMT_SAMPLED)
@@ -156,8 +230,43 @@ ghcivk_format_features(const struct ghcivk_physical_device *pdev,
       f |= VK_FORMAT_FEATURE_2_BLIT_SRC_BIT;
    if (bits & GHCI_FMT_BLIT_DST)
       f |= VK_FORMAT_FEATURE_2_BLIT_DST_BIT;
-   /* Storage images are not yet lowered in the GSI-1 shader compiler. */
-   (void)GHCI_FMT_STORAGE;
+
+   if (is_v11) {
+      if (bits & GHCI_FMT_STORAGE)
+         f |= VK_FORMAT_FEATURE_2_STORAGE_IMAGE_BIT;
+      if (bits & GHCI_FMT_STORAGE_ATOMIC)
+         f |= VK_FORMAT_FEATURE_2_STORAGE_IMAGE_ATOMIC_BIT;
+      if (ext & GHCI_FMT2_OPT_TRANSFER_SRC)
+         f |= VK_FORMAT_FEATURE_2_TRANSFER_SRC_BIT;
+      if (ext & GHCI_FMT2_OPT_TRANSFER_DST)
+         f |= VK_FORMAT_FEATURE_2_TRANSFER_DST_BIT;
+      if ((cap2 & GHCI_CAP2_SAMPLER_MINMAX) &&
+          (ext & GHCI_FMT2_OPT_SAMPLED_FILTER_MINMAX))
+         f |= VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_FILTER_MINMAX_BIT;
+      if (ext & GHCI_FMT2_OPT_SAMPLED_DEPTH_COMPARE)
+         f |= VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_DEPTH_COMPARISON_BIT;
+      if (ext & GHCI_FMT2_OPT_STORAGE_READ_NO_FMT)
+         f |= VK_FORMAT_FEATURE_2_STORAGE_READ_WITHOUT_FORMAT_BIT;
+      if (ext & GHCI_FMT2_OPT_STORAGE_WRITE_NO_FMT)
+         f |= VK_FORMAT_FEATURE_2_STORAGE_WRITE_WITHOUT_FORMAT_BIT;
+      if (cap2 & GHCI_CAP2_SAMPLER_YCBCR) {
+         if (ext & GHCI_FMT2_OPT_MIDPOINT_CHROMA)
+            f |= VK_FORMAT_FEATURE_2_MIDPOINT_CHROMA_SAMPLES_BIT;
+         if (ext & GHCI_FMT2_OPT_COSITED_CHROMA)
+            f |= VK_FORMAT_FEATURE_2_COSITED_CHROMA_SAMPLES_BIT;
+         if (ext & GHCI_FMT2_OPT_SAMPLED_YCBCR_LINEAR)
+            f |= VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_YCBCR_CONVERSION_LINEAR_FILTER_BIT;
+         if (ext & GHCI_FMT2_OPT_DISJOINT)
+            f |= VK_FORMAT_FEATURE_2_DISJOINT_BIT;
+      }
+      /* §8.5.1: driver can blit via 3D draw passes for CAP_VK13_PROFILE. */
+      if (cap2 & GHCI_CAP2_VK13_PROFILE) {
+         if (bits & GHCI_FMT_SAMPLED)
+            f |= VK_FORMAT_FEATURE_2_BLIT_SRC_BIT;
+         if (bits & GHCI_FMT_COLOR)
+            f |= VK_FORMAT_FEATURE_2_BLIT_DST_BIT;
+      }
+   }
 
    /* Copies are commands of the CP or shaders (ghci.md 7.3): an image the
     * GPU can read or write can be copied. */
@@ -172,9 +281,26 @@ VkFormatFeatureFlags2
 ghcivk_buffer_format_features(const struct ghcivk_physical_device *pdev,
                               VkFormat format)
 {
-   /* Texel buffers are not yet lowered/bound; only advertise vertex buffers. */
-   return GHCI_FMT_BUFFER(ghcivk_format_entry(pdev, format)) &
-          VK_FORMAT_FEATURE_2_VERTEX_BUFFER_BIT;
+   bool is_v11 = ghci_dev_is_v11(&pdev->dev);
+   uint64_t entry2 = ghcivk_format_entry2(pdev, format);
+   uint32_t entry = (uint32_t)entry2;
+   VkFormatFeatureFlags2 f = 0;
+
+   if (entry & GHCI_FMT_BUF_VERTEX)
+      f |= VK_FORMAT_FEATURE_2_VERTEX_BUFFER_BIT;
+   if (is_v11) {
+      if (entry & GHCI_FMT_BUF_UNIFORM_TEXEL)
+         f |= VK_FORMAT_FEATURE_2_UNIFORM_TEXEL_BUFFER_BIT;
+      if (entry & GHCI_FMT_BUF_STORAGE_TEXEL)
+         f |= VK_FORMAT_FEATURE_2_STORAGE_TEXEL_BUFFER_BIT;
+      if (entry & GHCI_FMT_BUF_STORAGE_ATOMIC)
+         f |= VK_FORMAT_FEATURE_2_STORAGE_TEXEL_BUFFER_ATOMIC_BIT;
+      if (entry2 & GHCI_FMT2_BUF_STORAGE_READ_NO_FMT)
+         f |= VK_FORMAT_FEATURE_2_STORAGE_READ_WITHOUT_FORMAT_BIT;
+      if (entry2 & GHCI_FMT2_BUF_STORAGE_WRITE_NO_FMT)
+         f |= VK_FORMAT_FEATURE_2_STORAGE_WRITE_WITHOUT_FORMAT_BIT;
+   }
+   return f;
 }
 
 VKAPI_ATTR void VKAPI_CALL
@@ -304,6 +430,12 @@ ghcivk_GetPhysicalDeviceImageFormatProperties2(
    uint32_t max_3d = (tex_limits_3d & 0xFFFFu)
                         ? (tex_limits_3d & 0xFFFFu)
                         : 2048u;
+   /* §3.2.5 / §16.1: on GHCI 1.0 limit image dimensions to 2^(MAX_MIP_LEVELS - 1). */
+   if (!ghci_dev_is_v11(&pdev->dev) && max_mips >= 1u && max_mips < 16u) {
+      uint32_t mip_cap = 1u << (max_mips - 1u);
+      max_tex = MIN2(max_tex, mip_cap);
+      max_3d = MIN2(max_3d, mip_cap);
+   }
    VkExtent3D extent;
    uint32_t layers;
 
