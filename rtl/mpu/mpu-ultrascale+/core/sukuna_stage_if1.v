@@ -46,10 +46,10 @@ module sukuna_stage_if1 #(
   output reg                    if1_odd_o    /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
 );
 
-  reg [XLEN-1:0] pc_q; /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
+  reg [XLEN-1:0] pc_q;
+  reg            pend_odd_q;
 
   // Strictly 8-byte aligned fetch address (always even address: PC[2:0] == 3'b000)
-  // Decouple req_active from l1i_miss_i (u_l1i already blocks req_valid_q on miss and during miss_busy_q)
   wire [XLEN-1:0] curr_req_vaddr = flush_i ? {redirect_pc_i[XLEN-1:3], 3'b000} : pc_q;
   wire            req_active     = rst_ni && (flush_i || !if2_stall_req_i) && !wfi_sleep_i;
 
@@ -64,19 +64,33 @@ module sukuna_stage_if1 #(
   always @(posedge clk_i or negedge rst_ni) begin
     if (!rst_ni) begin
       pc_q        <= {RESET_PC[XLEN-1:3], 3'b000};
+      pend_odd_q  <= RESET_PC[2];
       if1_valid_o <= 1'b0;
       if1_pc_o    <= {RESET_PC[XLEN-1:3], 3'b000};
       if1_odd_o   <= RESET_PC[2];
     end else if (flush_i) begin
-      pc_q        <= {redirect_pc_i[XLEN-1:3], 3'b000} + 64'd8;
-      if1_valid_o <= 1'b1;
-      if1_pc_o    <= {redirect_pc_i[XLEN-1:3], 3'b000};
-      if1_odd_o   <= redirect_pc_i[2];
+      if (itlb_hit_i) begin
+        pc_q        <= {redirect_pc_i[XLEN-1:3], 3'b000} + 64'd8;
+        pend_odd_q  <= 1'b0;
+        if1_valid_o <= 1'b1;
+        if1_pc_o    <= {redirect_pc_i[XLEN-1:3], 3'b000};
+        if1_odd_o   <= redirect_pc_i[2];
+      end else begin
+        // Hold redirected PC until ITLB refill completes
+        pc_q        <= {redirect_pc_i[XLEN-1:3], 3'b000};
+        pend_odd_q  <= redirect_pc_i[2];
+        if1_valid_o <= 1'b0;
+      end
     end else if (!stall_i && !wfi_sleep_i) begin
-      pc_q        <= pc_q + 64'd8;
-      if1_valid_o <= 1'b1;
-      if1_pc_o    <= pc_q;
-      if1_odd_o   <= 1'b0;
+      if (itlb_hit_i) begin
+        pc_q        <= pc_q + 64'd8;
+        pend_odd_q  <= 1'b0;
+        if1_valid_o <= 1'b1;
+        if1_pc_o    <= pc_q;
+        if1_odd_o   <= pend_odd_q;
+      end else begin
+        if1_valid_o <= 1'b0;
+      end
     end else if (!stall_i) begin
       if1_valid_o <= 1'b0;
     end

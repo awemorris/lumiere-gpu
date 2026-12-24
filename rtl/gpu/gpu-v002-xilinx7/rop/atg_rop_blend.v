@@ -82,7 +82,7 @@ reg [63:0] fmts;	/* RT_FORMATS (0..7) */
 reg [26:0] bls [0:7];
 reg [31:0] kc8, kcf;	/* BLEND_CONST; the fp32 constants as bytes */
 
-reg [7:0] kc_sel_rep;	/* ROP_CTRL[1] */
+reg kc_sel;	/* ROP_CTRL[1] */
 `ifdef CFG_ROP_DUAL_SOURCE
 reg dual_src_en;	/* ROP_CTRL[7] */
 `else
@@ -221,7 +221,7 @@ wire fmts_lo_we0, fmts_lo_we1, fmts_hi_we0, fmts_hi_we1, kc8_we0, kc8_we1;
 		if (!rst_n) begin
 			fmt0 <= 2'd0;
 			kcf <= 32'd0;
-			kc_sel_rep <= 8'd0;
+			kc_sel <= 1'b0;
 `ifdef CFG_ROP_DUAL_SOURCE
 			dual_src_en <= 1'b0;
 `endif
@@ -235,7 +235,7 @@ wire fmts_lo_we0, fmts_lo_we1, fmts_hi_we0, fmts_hi_we1, kc8_we0, kc8_we1;
 				if (LAT == 3 && is_kcf_we)
 					kcf[8 * s_k +: 8] <= kcf_comb_n;
 				if (st_idx == GHCI_S_ROP_CTRL) begin
-					kc_sel_rep <= {8{st_wdata_bl2[1]}};
+					kc_sel <= st_wdata_bl2[1];
 `ifdef CFG_ROP_DUAL_SOURCE
 					dual_src_en <= st_wdata_bl2[7];
 `endif
@@ -249,10 +249,7 @@ wire fmts_lo_we0, fmts_lo_we1, fmts_hi_we0, fmts_hi_we1, kc8_we0, kc8_we1;
 					wms[31:16] <= st_wdata_bl2[15:0];
 			end
 		end
-wire kc_sel_lo, kc_sel_hi;
-	assign kc_sel_lo = kc_sel_rep[0];
-	assign kc_sel_hi = kc_sel_rep[1];
-wire [31:0] kc = {kc_sel_hi ? kcf[31:16] : kc8[31:16], kc_sel_lo ? kcf[15:0] : kc8[15:0]};
+wire [31:0] kc = kc_sel ? kcf : kc8;
 
 	function [7:0] factor_nosat;
 	input [4:0] f;
@@ -598,8 +595,7 @@ wire [31:0] kc = {kc_sel_hi ? kcf[31:16] : kc8[31:16], kc_sel_lo ? kcf[15:0] : k
 		assign dst0b_in = b_dst;
 		end
 	reg [3:0] mask0a;
-
-	reg [2:0] rt0a_rep [0:6];
+	reg [2:0] rt0a;
 		/* Pre-decoded fcode(fmts) & fmt0_code updated synchronously with fmts/fmt0 */
 	reg [2:0] fmts_fcode [0:7];
 	reg [2:0] fmt0_fcode;
@@ -664,12 +660,11 @@ wire [31:0] kc = {kc_sel_hi ? kcf[31:16] : kc8[31:16], kc_sel_lo ? kcf[15:0] : k
 			src1_0a <= b_src1;
 `endif
 			mask0a <= b_mask;
-			for (i0a = 0; i0a < 7; i0a = i0a + 1)
-				rt0a_rep[i0a] <= b_rt;
+			rt0a <= (MRT_COUNT > 1) ? b_rt : 3'd0;
 		end
 
 		/* Attachment state lookup in Stage 0A -> 0B (pre-decoded fcode per RT + 1-hot mux) */
-	wire [2:0] sel_rt = (MRT_COUNT == 1) ? 3'd0 : rt0a_rep[0];
+	wire [2:0] sel_rt = (MRT_COUNT == 1) ? 3'd0 : rt0a;
 	wire [7:0] sel_rt_oh = {
 			(sel_rt == 3'd7), (sel_rt == 3'd6), (sel_rt == 3'd5), (sel_rt == 3'd4),
 			(sel_rt == 3'd3), (sel_rt == 3'd2), (sel_rt == 3'd1), (sel_rt == 3'd0)
@@ -685,20 +680,11 @@ wire [31:0] kc = {kc_sel_hi ? kcf[31:16] : kc8[31:16], kc_sel_lo ? kcf[15:0] : k
 			(sel_rt_oh[5] ? fmts_fcode[5] : 3'd0) |
 			(sel_rt_oh[6] ? fmts_fcode[6] : 3'd0) |
 			(sel_rt_oh[7] ? fmts_fcode[7] : 3'd0);
-	wire [8:0] bl_0a_s0, bl_0a_s1, bl_0a_s2;
-		for (gl = 0; gl < 9; gl = gl + 1) begin : g_bl0a_slice
-		assign bl_0a_s0[gl] = bls[(MRT_COUNT == 1) ? 0 : rt0a_rep[1]][gl];
-		assign bl_0a_s1[gl] = bls[(MRT_COUNT == 1) ? 0 : rt0a_rep[2]][9 + gl];
-		assign bl_0a_s2[gl] = bls[(MRT_COUNT == 1) ? 0 : rt0a_rep[3]][18 + gl];
-		end
-	wire [26:0] bl_0a = {bl_0a_s2, bl_0a_s1, bl_0a_s0};
-	wire [3:0] wm_0a = {
-			wms[4 * ((MRT_COUNT == 1) ? 0 : rt0a_rep[6]) + 2 +: 2],
-			wms[4 * ((MRT_COUNT == 1) ? 0 : rt0a_rep[4]) +: 2]
-		};
+	wire [26:0] bl_0a = bls[(MRT_COUNT == 1) ? 0 : rt0a];
+	wire [3:0] wm_0a = wms[4 * ((MRT_COUNT == 1) ? 0 : rt0a) +: 4];
 `ifdef CFG_ROP_ENABLE_LOGICOP
-	wire lop_en_0a = lop_en[(MRT_COUNT == 1) ? 0 : rt0a_rep[5]];
-	wire [3:0] lop_op_0a = lop_op[(MRT_COUNT == 1) ? 0 : rt0a_rep[5]];
+	wire lop_en_0a = lop_en[(MRT_COUNT == 1) ? 0 : rt0a];
+	wire [3:0] lop_op_0a = lop_op[(MRT_COUNT == 1) ? 0 : rt0a];
 `else
 	wire lop_en_0a = 1'b0;
 	wire [3:0] lop_op_0a = 4'd0;
@@ -706,29 +692,11 @@ wire [31:0] kc = {kc_sel_hi ? kcf[31:16] : kc8[31:16], kc_sel_lo ? kcf[15:0] : k
 
 		/* Stages 0B, 0C, 1 (cycles 1 -> 2 -> 3 -> 4): 3-stage f2u8 + destination unpack */
 	wire [127:0] s1;
-	wire [31:0]  s1_sa_rep, s1_sa_rep0, s1_sa_rep1;
 		for (gl = 0; gl < 16; gl = gl + 1) begin : g_f2u8_p
 			atg_rop_blend_f2u8_pipe u_f2u8 (
 				.clk(b_clk), .rst_sync(rst_sync),
 				.f(src0a[128 * (gl / 4) + 32 * (gl % 4) +: 32]),
 				.u(s1[32 * (gl / 4) + 8 * (gl % 4) +: 8])
-			);
-		end
-		for (gl = 0; gl < 4; gl = gl + 1) begin : g_f2u8_sa_p
-			atg_rop_blend_f2u8_pipe u_f2u8_sa (
-				.clk(b_clk), .rst_sync(rst_sync),
-				.f(src0a[128 * gl + 96 +: 32]),
-				.u(s1_sa_rep[8 * gl +: 8])
-			);
-			atg_rop_blend_f2u8_pipe u_f2u8_sa0 (
-				.clk(b_clk), .rst_sync(rst_sync),
-				.f(src0a[128 * gl + 96 +: 32]),
-				.u(s1_sa_rep0[8 * gl +: 8])
-			);
-			atg_rop_blend_f2u8_pipe u_f2u8_sa1 (
-				.clk(b_clk), .rst_sync(rst_sync),
-				.f(src0a[128 * gl + 96 +: 32]),
-				.u(s1_sa_rep1[8 * gl +: 8])
 			);
 		end
 `ifdef CFG_ROP_DUAL_SOURCE
@@ -746,45 +714,24 @@ wire [31:0] kc = {kc_sel_hi ? kcf[31:16] : kc8[31:16], kc_sel_lo ? kcf[15:0] : k
 
 	reg [3:0] m0b, m0c, m1;
 	reg [3:0] wm0b, wm0c, wm1;
-
-	reg [2:0] fmt0b_l_lo_a [0:3], fmt0b_l_lo_b [0:3];
-
-	reg [2:0] fmt0b_l_hi_a [0:3], fmt0b_l_hi_b [0:3];
-	reg [2:0] fmt0c, fmt1;
-	reg [26:0] bl0b;
-
-	reg [26:0] bl0c_lo;
-
-	reg [26:0] bl0c_hi_a, bl0c_hi_b, bl0c_vec;
-
-	reg [26:0] bl1_c_lo [0:3][0:3];
-
-	reg [26:0] bl1_c_hi_a [0:3][0:3];
-
-	reg [26:0] bl1_c_hi_b [0:3][0:3];
-
-	reg [4:0]  f_s_sat1 [0:3][0:2], f_d_sat1 [0:3][0:2];
+	reg [2:0] fmt0b, fmt0c, fmt1;
+	reg [26:0] bl0b, bl0c, bl1;
 	reg [11:0] op1_vec;
 	reg [3:0] bl_en1_vec;
 `ifdef CFG_ROP_ENABLE_LOGICOP
 	reg lop_en0b, lop_en0c, lop_en1;
 	reg [3:0] lop_op0b, lop_op0c, lop_op1;
 `endif
-
-	reg [31:0] kc1_l [0:3];
+	reg [31:0] kc1;
 	reg [127:0] dst0b, o0c, d0c, o1, d1;
-
-	reg [127:0] d1_f;
-
-	reg [31:0]  d1_da_rep;
 
 	wire [127:0] d0c_n;
 		for (gl = 0; gl < 4; gl = gl + 1) begin : g_d0c_unpack
 		wire [31:0] dp0b = dst0b[32 * gl +: 32];
-		wire [2:0] fmt0b_lo_a = fmt0b_l_lo_a[gl];
-		wire [2:0] fmt0b_lo_b = fmt0b_l_lo_b[gl];
-		wire [2:0] fmt0b_hi_a = fmt0b_l_hi_a[gl];
-		wire [2:0] fmt0b_hi_b = fmt0b_l_hi_b[gl];
+		wire [2:0] fmt0b_lo_a = fmt0b;
+		wire [2:0] fmt0b_lo_b = fmt0b;
+		wire [2:0] fmt0b_hi_a = fmt0b;
+		wire [2:0] fmt0b_hi_b = fmt0b;
 		reg [7:0] d0c_l_lo_a, d0c_l_lo_b, d0c_l_hi_a, d0c_l_hi_b;
 			always @(*) begin
 				case (fmt0b_lo_a)
@@ -822,18 +769,11 @@ wire [31:0] kc = {kc_sel_hi ? kcf[31:16] : kc8[31:16], kc_sel_lo ? kcf[15:0] : k
 			end
 		assign d0c_n[32 * gl +: 32] = {d0c_l_hi_b, d0c_l_hi_a, d0c_l_lo_b, d0c_l_lo_a};
 		end
-		integer l0b, c0b;
-
 		always @(posedge b_clk) begin
 			/* S0B (cycle 1 -> 2) */
 			m0b <= mask0a;
 			wm0b <= wm_0a;
-			for (l0b = 0; l0b < 4; l0b = l0b + 1) begin
-				fmt0b_l_lo_a[l0b] <= fmt_0a;
-				fmt0b_l_lo_b[l0b] <= fmt_0a;
-				fmt0b_l_hi_a[l0b] <= fmt_0a;
-				fmt0b_l_hi_b[l0b] <= fmt_0a;
-			end
+			fmt0b <= fmt_0a;
 			bl0b <= bl_0a;
 `ifdef CFG_ROP_ENABLE_LOGICOP
 			lop_en0b <= lop_en_0a;
@@ -844,11 +784,8 @@ wire [31:0] kc = {kc_sel_hi ? kcf[31:16] : kc8[31:16], kc_sel_lo ? kcf[15:0] : k
 			/* S0C (cycle 2 -> 3) */
 			m0c <= m0b;
 			wm0c <= wm0b;
-			fmt0c <= fmt0b_l_lo_a[0];
-			bl0c_lo <= bl0b;
-			bl0c_hi_a <= bl0b;
-			bl0c_hi_b <= bl0b;
-			bl0c_vec  <= bl0b;
+			fmt0c <= fmt0b;
+			bl0c <= bl0b;
 `ifdef CFG_ROP_ENABLE_LOGICOP
 			lop_en0c <= lop_en0b;
 			lop_op0c <= lop_op0b;
@@ -860,56 +797,28 @@ wire [31:0] kc = {kc_sel_hi ? kcf[31:16] : kc8[31:16], kc_sel_lo ? kcf[15:0] : k
 			m1 <= m0c;
 			wm1 <= wm0c;
 			fmt1 <= fmt0c;
-			for (l0b = 0; l0b < 4; l0b = l0b + 1) begin
-				for (c0b = 0; c0b < 4; c0b = c0b + 1) begin
-					bl1_c_lo[l0b][c0b]   <= bl0c_lo;
-					bl1_c_hi_a[l0b][c0b] <= (l0b < 2) ? bl0c_hi_a : bl0c_hi_b;
-					bl1_c_hi_b[l0b][c0b] <= (l0b < 2) ? bl0c_hi_a : bl0c_hi_b;
-				end
-				for (c0b = 0; c0b < 3; c0b = c0b + 1) begin
-					f_s_sat1[l0b][c0b] <= {bl0c_vec[23], bl0c_vec[4:1]};
-					f_d_sat1[l0b][c0b] <= {bl0c_vec[24], bl0c_vec[8:5]};
-				end
-				kc1_l[l0b] <= kc;
-			end
-			op1_vec <= {bl0c_vec[22:20], bl0c_vec[11:9], bl0c_vec[11:9], bl0c_vec[11:9]};
-			bl_en1_vec <= {4{bl0c_vec[0]}};
+			bl1 <= bl0c;
+			kc1 <= kc;
+			op1_vec <= {bl0c[22:20], bl0c[11:9], bl0c[11:9], bl0c[11:9]};
+			bl_en1_vec <= {4{bl0c[0]}};
 `ifdef CFG_ROP_ENABLE_LOGICOP
 			lop_en1 <= lop_en0c;
 			lop_op1 <= lop_op0c;
 `endif
 			o1 <= o0c;
 			d1 <= d0c;
-			d1_f <= d0c;
-			for (l0b = 0; l0b < 4; l0b = l0b + 1)
-				d1_da_rep[8 * l0b +: 8] <= d0c[32 * l0b + 24 +: 8];
 		end
 
 		/* Stages 2 & 3 (cycles 4 -> 5 -> 6): Factor selection & 2-stage DSP multiply */
 		for (gl = 0; gl < 4; gl = gl + 1) begin : g_l2
 		wire [7:0] sa_cur = s1[32 * gl + 24 +: 8];
-		wire [7:0] da_cur = d1_da_rep[8 * gl +: 8];
-		wire [7:0] sa_cur_01, sa_cur_23;
-		wire [7:0] da_cur_01, da_cur_23;
-			genvar gb;
-			for (gb = 0; gb < 8; gb = gb + 1) begin : g_sada_buf
-				assign sa_cur_01[gb] = sa_cur[gb];
-				assign sa_cur_23[gb] = sa_cur[gb];
-				assign da_cur_01[gb] = da_cur[gb];
-				assign da_cur_23[gb] = da_cur[gb];
-			end
+		wire [7:0] da_cur = d1[32 * gl + 24 +: 8];
 		wire [7:0] da_inv = ~da_cur;
 		wire sat_cond = u8_lt(sa_cur, da_inv);
 		wire [7:0] sat_a = sat_cond ? sa_cur : da_inv;
-		wire [31:0] kc1_lane = kc1_l[gl];
 			for (gc = 0; gc < 4; gc = gc + 1) begin : g_c2
-			wire [26:0] bl1_lo   = bl1_c_lo[gl][gc];
-			wire [26:0] bl1_hi_a = bl1_c_hi_a[gl][gc];
-			wire [26:0] bl1_hi_b = bl1_c_hi_b[gl][gc];
 			wire [7:0] sc = s1[32 * gl + 8 * gc +: 8];
-			wire [7:0] dc = d1_f[32 * gl + 8 * gc +: 8];
-			wire [7:0] sa_f = (gc < 2) ? sa_cur_01 : sa_cur_23;
-			wire [7:0] da_f = (gc < 2) ? da_cur_01 : da_cur_23;
+			wire [7:0] dc = d1[32 * gl + 8 * gc +: 8];
 `ifdef CFG_ROP_DUAL_SOURCE
 			wire [7:0] s1c = s1_1[32 * gl + 8 * gc +: 8];
 			wire [7:0] s1a = s1_1[32 * gl + 24 +: 8];
@@ -917,30 +826,14 @@ wire [31:0] kc = {kc_sel_hi ? kcf[31:16] : kc8[31:16], kc_sel_lo ? kcf[15:0] : k
 			wire [7:0] s1c = 8'd0;
 			wire [7:0] s1a = 8'd0;
 `endif
-			wire [4:0] f_s_lo   = gc == 3 ? {bl1_lo[25], bl1_lo[15:12]} : {bl1_lo[23], bl1_lo[4:1]};
-			wire [4:0] f_d_lo   = gc == 3 ? {bl1_lo[26], bl1_lo[19:16]} : {bl1_lo[24], bl1_lo[8:5]};
-			wire [4:0] f_s_hi_a = gc == 3 ? {bl1_hi_a[25], bl1_hi_a[15:12]} : {bl1_hi_a[23], bl1_hi_a[4:1]};
-			wire [4:0] f_d_hi_a = gc == 3 ? {bl1_hi_a[26], bl1_hi_a[19:16]} : {bl1_hi_a[24], bl1_hi_a[8:5]};
-			wire [4:0] f_s_hi_b = gc == 3 ? {bl1_hi_b[25], bl1_hi_b[15:12]} : {bl1_hi_b[23], bl1_hi_b[4:1]};
-			wire [4:0] f_d_hi_b = gc == 3 ? {bl1_hi_b[26], bl1_hi_b[19:16]} : {bl1_hi_b[24], bl1_hi_b[8:5]};
-			wire [7:0] fs_base_lo   = factor_nosat(f_s_lo,   sc, dc, kc1_lane[8 * gc +: 8], sa_f, da_f, kc1_lane[31:24], s1c, s1a);
-			wire [7:0] fd_base_lo   = factor_nosat(f_d_lo,   sc, dc, kc1_lane[8 * gc +: 8], sa_f, da_f, kc1_lane[31:24], s1c, s1a);
-			wire [7:0] fs_base_hi_a = factor_nosat(f_s_hi_a, sc, dc, kc1_lane[8 * gc +: 8], sa_f, da_f, kc1_lane[31:24], s1c, s1a);
-			wire [7:0] fd_base_hi_a = factor_nosat(f_d_hi_a, sc, dc, kc1_lane[8 * gc +: 8], sa_f, da_f, kc1_lane[31:24], s1c, s1a);
-			wire [7:0] fs_base_hi_b = factor_nosat(f_s_hi_b, sc, dc, kc1_lane[8 * gc +: 8], sa_f, da_f, kc1_lane[31:24], s1c, s1a);
-			wire [7:0] fd_base_hi_b = factor_nosat(f_d_hi_b, sc, dc, kc1_lane[8 * gc +: 8], sa_f, da_f, kc1_lane[31:24], s1c, s1a);
-			wire [7:0] fs_base = {fs_base_hi_b[7:6], fs_base_hi_a[5:4], fs_base_lo[3:0]};
-			wire [7:0] fd_base = {fd_base_hi_b[7:6], fd_base_hi_a[5:4], fd_base_lo[3:0]};
-			wire is_sat_s = (gc < 3) && (f_s_sat1[gl][(gc < 3) ? gc : 0] == 5'd14);
-			wire is_sat_d = (gc < 3) && (f_d_sat1[gl][(gc < 3) ? gc : 0] == 5'd14);
-				wire is_sat_s_lo, is_sat_s_hi;
-				wire is_sat_d_lo, is_sat_d_hi;
-			assign is_sat_s_lo = is_sat_s;
-			assign is_sat_s_hi = is_sat_s;
-			assign is_sat_d_lo = is_sat_d;
-			assign is_sat_d_hi = is_sat_d;
-			wire [7:0] fs = {is_sat_s_hi ? sat_a[7:4] : fs_base[7:4], is_sat_s_lo ? sat_a[3:0] : fs_base[3:0]};
-			wire [7:0] fd = {is_sat_d_hi ? sat_a[7:4] : fd_base[7:4], is_sat_d_lo ? sat_a[3:0] : fd_base[3:0]};
+			wire [4:0] f_s = gc == 3 ? {bl1[25], bl1[15:12]} : {bl1[23], bl1[4:1]};
+			wire [4:0] f_d = gc == 3 ? {bl1[26], bl1[19:16]} : {bl1[24], bl1[8:5]};
+			wire [7:0] fs_base = factor_nosat(f_s, sc, dc, kc1[8 * gc +: 8], sa_cur, da_cur, kc1[31:24], s1c, s1a);
+			wire [7:0] fd_base = factor_nosat(f_d, sc, dc, kc1[8 * gc +: 8], sa_cur, da_cur, kc1[31:24], s1c, s1a);
+			wire is_sat_s = (gc < 3) && (f_s == 5'd14);
+			wire is_sat_d = (gc < 3) && (f_d == 5'd14);
+			wire [7:0] fs = is_sat_s ? sat_a : fs_base;
+			wire [7:0] fd = is_sat_d ? sat_a : fd_base;
 			wire [15:0] pp2, qq2;
 			reg [7:0] sc_r, fs_r, dc_r, fd_r;
 				always @(posedge b_clk) begin
@@ -951,14 +844,8 @@ wire [31:0] kc = {kc_sel_hi ? kcf[31:16] : kc8[31:16], kc_sel_lo ? kcf[15:0] : k
 				end
 				am_mul #(.AW(8), .BW(8), .LAT(2)) u_p (.clk(b_clk), .en(1'b1), .a(sc_r), .b(fs_r), .p(pp2));
 				am_mul #(.AW(8), .BW(8), .LAT(2)) u_q (.clk(b_clk), .en(1'b1), .a(dc_r), .b(fd_r), .p(qq2));
-			wire unused_bl1_ch = &{1'b0, fs_base_lo[7:4], fd_base_lo[7:4],
-					fs_base_hi_a[7:6], fs_base_hi_a[3:0], fs_base_hi_b[5:0],
-					fd_base_hi_a[7:6], fd_base_hi_a[3:0], fd_base_hi_b[5:0],
-					bl1_lo[22:20], bl1_lo[11:9], bl1_lo[0],
-					bl1_hi_a[22:20], bl1_hi_a[11:9], bl1_hi_a[0],
-					bl1_hi_b[22:20], bl1_hi_b[11:9], bl1_hi_b[0],
-					(gc == 3 ? {bl1_lo[24:23], bl1_lo[8:1], bl1_hi_a[24:23], bl1_hi_a[8:1], bl1_hi_b[24:23], bl1_hi_b[8:1]} :
-					           {bl1_lo[26:25], bl1_lo[19:12], bl1_hi_a[26:25], bl1_hi_a[19:12], bl1_hi_b[26:25], bl1_hi_b[19:12]})};
+			wire unused_bl1_ch = &{1'b0, bl1[22:20], bl1[11:9], bl1[0],
+					(gc == 3 ? {bl1[24:23], bl1[8:1]} : {bl1[26:25], bl1[19:12]})};
 			end
 		end
 
@@ -1081,17 +968,8 @@ wire [31:0] kc = {kc_sel_hi ? kcf[31:16] : kc8[31:16], kc_sel_lo ? kcf[15:0] : k
 
 		/* Stages 4, 5, 6, 7, 8 (cycles 6 -> 7 -> 8 -> 9 -> 10 -> 11) */
 	reg [127:0] o_s4, o_s5, o_s6, o_s7;
-	reg [2:0] fmt_s4 [0:3], fmt_s5 [0:3], fmt_s6 [0:3];
-
-	reg [2:0] fmt_s7_lo_a [0:3], fmt_s7_lo_b [0:3];
-
-	reg [2:0] fmt_s7_hi_a [0:3], fmt_s7_hi_b [0:3];
-		/* Lane il keeps bit il of its mask only (the one m_s7 reads). */
-	reg [3:0] m_s4, m_s5, m_s6;
-
-	reg m_s7_lo_a [0:3], m_s7_lo_b [0:3];
-
-	reg m_s7_hi_a [0:3], m_s7_hi_b [0:3];
+	reg [2:0] fmt_s4, fmt_s5, fmt_s6, fmt_s7;
+	reg [3:0] m_s4, m_s5, m_s6, m_s7;
 
 		always @(posedge b_clk) begin
 			o_s4 <= o2;
@@ -1099,23 +977,15 @@ wire [31:0] kc = {kc_sel_hi ? kcf[31:16] : kc8[31:16], kc_sel_lo ? kcf[15:0] : k
 			o_s6 <= o_s5;
 			o_s7 <= o_s6;
 
-			for (il = 0; il < 4; il = il + 1) begin
-				fmt_s4[il] <= fmt2_arr[il];
-				fmt_s5[il] <= fmt_s4[il];
-				fmt_s6[il] <= fmt_s5[il];
-				fmt_s7_lo_a[il] <= fmt_s6[il];
-				fmt_s7_lo_b[il] <= fmt_s6[il];
-				fmt_s7_hi_a[il] <= fmt_s6[il];
-				fmt_s7_hi_b[il] <= fmt_s6[il];
+			fmt_s4 <= fmt2_arr[0];
+			fmt_s5 <= fmt_s4;
+			fmt_s6 <= fmt_s5;
+			fmt_s7 <= fmt_s6;
 
-				m_s4[il] <= m2_arr[il];
-				m_s5[il] <= m_s4[il];
-				m_s6[il] <= m_s5[il];
-				m_s7_lo_a[il] <= m_s6[il];
-				m_s7_lo_b[il] <= m_s6[il];
-				m_s7_hi_a[il] <= m_s6[il];
-				m_s7_hi_b[il] <= m_s6[il];
-			end
+			m_s4 <= m2_arr;
+			m_s5 <= m_s4;
+			m_s6 <= m_s5;
+			m_s7 <= m_s6;
 		end
 
 	wire [127:0] pix_s8;
@@ -1125,25 +995,12 @@ wire [31:0] kc = {kc_sel_hi ? kcf[31:16] : kc8[31:16], kc_sel_lo ? kcf[15:0] : k
 			wire [15:0] qq = g_l2[gl].g_c2[gc].qq2;
 
 				/* S4 (cycle 6 -> 7): Hold control in parallel with u_p/u_q PREG */
-
-			reg op_inv_p_s4_b0l, op_inv_p_s4_b0h, op_inv_p_s4_b1, op_inv_p_s4_hi0, op_inv_p_s4_hi1, op_inv_p_s4_co;
-
-			reg op_inv_q_s4_b0l, op_inv_q_s4_b0h, op_inv_q_s4_b1, op_inv_q_s4_hi0, op_inv_q_s4_hi1, op_inv_q_s4_co;
+			reg op_inv_p_s4, op_inv_q_s4;
 			reg op_sub_s4, op_nosub_s4, use_dq_sub_s4, use_dq_nosub_s4;
 			reg [7:0] r8_bp_s4;
 				always @(posedge b_clk) begin
-					op_inv_p_s4_b0l <= op_inv_p2[gl][gc];
-					op_inv_p_s4_b0h <= op_inv_p2[gl][gc];
-					op_inv_p_s4_b1  <= op_inv_p2[gl][gc];
-					op_inv_p_s4_hi0 <= op_inv_p2[gl][gc];
-					op_inv_p_s4_hi1 <= op_inv_p2[gl][gc];
-					op_inv_p_s4_co  <= op_inv_p2[gl][gc];
-					op_inv_q_s4_b0l <= op_inv_q2[gl][gc];
-					op_inv_q_s4_b0h <= op_inv_q2[gl][gc];
-					op_inv_q_s4_b1  <= op_inv_q2[gl][gc];
-					op_inv_q_s4_hi0 <= op_inv_q2[gl][gc];
-					op_inv_q_s4_hi1 <= op_inv_q2[gl][gc];
-					op_inv_q_s4_co  <= op_inv_q2[gl][gc];
+					op_inv_p_s4 <= op_inv_p2[gl][gc];
+					op_inv_q_s4 <= op_inv_q2[gl][gc];
 					op_sub_s4 <= op_sub2[gl][gc];
 					op_nosub_s4 <= !op_sub2[gl][gc];
 					use_dq_sub_s4 <= use_dq_en2[gl][gc] && op_sub2[gl][gc];
@@ -1151,47 +1008,12 @@ wire [31:0] kc = {kc_sel_hi ? kcf[31:16] : kc8[31:16], kc_sel_lo ? kcf[15:0] : k
 					r8_bp_s4 <= r8_bp2[gl][gc];
 				end
 
-				/* S5 (cycle 7 -> 8): replicated invert + pure-LUT 4-bit CLA b0 + parallel 4+8 carry-select */
-			wire [1:0] p_s4_b0l = op_inv_p_s4_b0l ? ~pp[1:0]  : pp[1:0];
-			wire [1:0] p_s4_b0h = op_inv_p_s4_b0h ? ~pp[3:2]  : pp[3:2];
-			wire [3:0] p_s4_co  = op_inv_p_s4_co  ? ~pp[3:0]  : pp[3:0];
-			wire [3:0] p_s4_b1  = op_inv_p_s4_b1  ? ~pp[7:4]  : pp[7:4];
-			wire [7:0] p_s4_hi0 = op_inv_p_s4_hi0 ? ~pp[15:8] : pp[15:8];
-			wire [7:0] p_s4_hi1 = op_inv_p_s4_hi1 ? ~pp[15:8] : pp[15:8];
-			wire [1:0] q_s4_b0l = op_inv_q_s4_b0l ? ~qq[1:0]  : qq[1:0];
-			wire [1:0] q_s4_b0h = op_inv_q_s4_b0h ? ~qq[3:2]  : qq[3:2];
-			wire [3:0] q_s4_co  = op_inv_q_s4_co  ? ~qq[3:0]  : qq[3:0];
-			wire [3:0] q_s4_b1  = op_inv_q_s4_b1  ? ~qq[7:4]  : qq[7:4];
-			wire [7:0] q_s4_hi0 = op_inv_q_s4_hi0 ? ~qq[15:8] : qq[15:8];
-			wire [7:0] q_s4_hi1 = op_inv_q_s4_hi1 ? ~qq[15:8] : qq[15:8];
-			wire [3:0] p_s4_b0  = {p_s4_b0h, p_s4_b0l};
-			wire [3:0] q_s4_b0  = {q_s4_b0h, q_s4_b0l};
-			wire [3:0] b0s_g = p_s4_b0 & q_s4_b0;
-			wire [3:0] b0s_p = p_s4_b0 ^ q_s4_b0;
-			wire [3:0] b0s_o = p_s4_b0 | q_s4_b0;
-			wire [3:0] b0s_c = {
-					b0s_g[2] | (b0s_o[2] & b0s_g[1]) | (b0s_o[2] & b0s_o[1] & (b0s_g[0] | (b0s_o[0] & op_sub_s4))),
-					b0s_g[1] | (b0s_o[1] & b0s_g[0]) | (b0s_o[1] & b0s_o[0] & op_sub_s4),
-					b0s_g[0] | (b0s_o[0] & op_sub_s4),
-					op_sub_s4
-				};
-			wire [3:0] pq_b0_w = b0s_p ^ b0s_c;
-			wire [3:0] pq_b1_0_w, pq_b1_1_w;
-			wire [7:0] pq_hi0_w, pq_hi1_w;
-			wire pq_b1_0_co_w, pq_b1_1_co_w, pq_hi0_co_w, pq_hi1_co_w;
-			wire [3:0] b0_g = p_s4_co & q_s4_co;
-			wire [3:0] b0_p = p_s4_co | q_s4_co;
-			wire pq_b0_co_w = b0_g[3] | (b0_p[3] & b0_g[2]) | (b0_p[3] & b0_p[2] & b0_g[1]) | (b0_p[3] & b0_p[2] & b0_p[1] & (b0_g[0] | (b0_p[0] & op_sub_s4)));
-				am_add #(.W(4)) u_pq_b1_0 (.a(p_s4_b1),  .b(q_s4_b1),  .ci(1'b0),      .s(pq_b1_0_w), .co(pq_b1_0_co_w));
-				am_add #(.W(4)) u_pq_b1_1 (.a(p_s4_b1),  .b(q_s4_b1),  .ci(1'b1),      .s(pq_b1_1_w), .co(pq_b1_1_co_w));
-				am_add #(.W(8)) u_pq_hi0  (.a(p_s4_hi0), .b(q_s4_hi0), .ci(1'b0),      .s(pq_hi0_w),  .co(pq_hi0_co_w));
-				am_add #(.W(8)) u_pq_hi1  (.a(p_s4_hi1), .b(q_s4_hi1), .ci(1'b1),      .s(pq_hi1_w),  .co(pq_hi1_co_w));
-			wire [7:0] pq_lo_w = {pq_b0_co_w ? pq_b1_1_w : pq_b1_0_w, pq_b0_w};
-			wire pq_lo_co_w = pq_b1_0_co_w | (pq_b1_1_co_w & pq_b0_co_w);
-			wire [15:0] pq_w = {pq_lo_co_w ? pq_hi1_w : pq_hi0_w, pq_lo_w};
-			wire pq_hi_b1_g = pq_hi0_co_w | (pq_hi1_co_w & pq_b1_0_co_w);
-			wire pq_hi_b1_p = pq_hi1_co_w & pq_b1_1_co_w;
-			wire pq_co_w = pq_hi_b1_g | (pq_hi_b1_p & pq_b0_co_w);
+				/* S5 (cycle 7 -> 8): Native 16-bit CARRY4 add/sub */
+			wire [15:0] p_s4 = op_inv_p_s4 ? ~pp : pp;
+			wire [15:0] q_s4 = op_inv_q_s4 ? ~qq : qq;
+			wire [15:0] pq_w;
+			wire pq_co_w;
+				am_add #(.W(16)) u_pq (.a(p_s4), .b(q_s4), .ci(op_sub_s4), .s(pq_w), .co(pq_co_w));
 			reg [15:0] pq_s5;
 			reg x16_s5, use_dq_s5;
 			reg [7:0] r8_bp_s5;
@@ -1249,14 +1071,8 @@ wire [31:0] kc = {kc_sel_hi ? kcf[31:16] : kc8[31:16], kc_sel_lo ? kcf[15:0] : k
 			wire [7:0] ch_s7_w = use_dq_s6 ? ({8{div_s_w[16]}} | div_s_w[15:8]) : r8_bp_s6;
 
 			reg [7:0] ch_raw_s7;
-
-			reg [7:0] ch_rom_u5_s7;
-
-			reg [7:0] ch_rom_u6_s7;
 				always @(posedge b_clk) begin
 					ch_raw_s7 <= ch_s7_w;
-					ch_rom_u5_s7 <= ch_s7_w;
-					ch_rom_u6_s7 <= ch_s7_w;
 				end
 			wire unused_div = &{1'b0, div_co_unused, div_s_w[7:0]};
 			end
@@ -1268,16 +1084,16 @@ wire [31:0] kc = {kc_sel_hi ? kcf[31:16] : kc8[31:16], kc_sel_lo ? kcf[15:0] : k
 		wire [7:0] ch2 = g_c3[2].ch_raw_s7;
 		wire [7:0] ch3 = g_c3[3].ch_raw_s7;
 
-		wire [4:0] r5 = rom_u5[g_c3[0].ch_rom_u5_s7];
-		wire [5:0] g6 = rom_u6[g_c3[1].ch_rom_u6_s7];
-		wire [4:0] g5 = rom_u5[g_c3[1].ch_rom_u5_s7];
-		wire [4:0] b5 = rom_u5[g_c3[2].ch_rom_u5_s7];
+		wire [4:0] r5 = rom_u5[ch0];
+		wire [5:0] g6 = rom_u6[ch1];
+		wire [4:0] g5 = rom_u5[ch1];
+		wire [4:0] b5 = rom_u5[ch2];
 		wire a1 = ch3[7];
 
-		wire [2:0] fmt_lo_a = fmt_s7_lo_a[gl];
-		wire [2:0] fmt_lo_b = fmt_s7_lo_b[gl];
-		wire [2:0] fmt_hi_a = fmt_s7_hi_a[gl];
-		wire [2:0] fmt_hi_b = fmt_s7_hi_b[gl];
+		wire [2:0] fmt_lo_a = fmt_s7;
+		wire [2:0] fmt_lo_b = fmt_s7;
+		wire [2:0] fmt_hi_a = fmt_s7;
+		wire [2:0] fmt_hi_b = fmt_s7;
 		reg [7:0] px_out_lo_a, px_out_lo_b, px_out_hi_a, px_out_hi_b;
 			always @(*) begin
 				case (fmt_lo_a)
@@ -1309,20 +1125,20 @@ wire [31:0] kc = {kc_sel_hi ? kcf[31:16] : kc8[31:16], kc_sel_lo ? kcf[15:0] : k
 				default: px_out_hi_b = o_lane[31:24];
 				endcase
 			end
-		assign pix_s8[32 * gl +: 8]       = m_s7_lo_a[gl] ? px_out_lo_a : o_lane[7:0];
-		assign pix_s8[32 * gl + 8 +: 8]   = m_s7_lo_b[gl] ? px_out_lo_b : o_lane[15:8];
-		assign pix_s8[32 * gl + 16 +: 8]  = m_s7_hi_a[gl] ? px_out_hi_a : o_lane[23:16];
-		assign pix_s8[32 * gl + 24 +: 8]  = m_s7_hi_b[gl] ? px_out_hi_b : o_lane[31:24];
-		wire unused_rom3 = &{1'b0, g_c3[0].ch_rom_u6_s7, g_c3[2].ch_rom_u6_s7, g_c3[3].ch_rom_u5_s7, g_c3[3].ch_rom_u6_s7};
+		assign pix_s8[32 * gl +: 8]       = m_s7[gl] ? px_out_lo_a : o_lane[7:0];
+		assign pix_s8[32 * gl + 8 +: 8]   = m_s7[gl] ? px_out_lo_b : o_lane[15:8];
+		assign pix_s8[32 * gl + 16 +: 8]  = m_s7[gl] ? px_out_hi_a : o_lane[23:16];
+		assign pix_s8[32 * gl + 24 +: 8]  = m_s7[gl] ? px_out_hi_b : o_lane[31:24];
 		end
 
 		always @(posedge b_clk) begin
 			b_pix <= pix_s8;
 		end
+	wire unused_fmt2_hi = &{1'b0, fmt2_arr[1], fmt2_arr[2], fmt2_arr[3]};
 	end
 	endgenerate
 
-wire unused_ok = &{1'b0, (LAT != 0), (MRT_COUNT != 0), b_has_src1, dual_src_en, st_idx[8:2]};
+wire unused_ok = &{1'b0, (LAT != 0), (MRT_COUNT != 0), b_has_src1, dual_src_en, st_idx[8:2], b_rt};
 endmodule
 
 /*

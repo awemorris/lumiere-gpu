@@ -219,6 +219,13 @@ static struct ghci_bo *ghci_bo_create_vram(struct ghci_device *gdev,
 		return ERR_PTR(-ERANGE);
 	}
 
+	/* L-09: zero-clear newly allocated local VRAM before handing it out. */
+	ret = ghci_vm_clear_vram(gdev, bo->gpu_addr, size);
+	if (ret) {
+		drm_gem_object_put(&bo->base.base);
+		return ERR_PTR(ret);
+	}
+
 	return bo;
 }
 

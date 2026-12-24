@@ -100,7 +100,7 @@ module am_fp_fma #(
 			reg v2, v3, v4;
 			reg [TW-1:0] t2, t3, t4;
 			reg sp2, sp3, nanp2, nanp3, infp2, infp3, zp2, zp3;
-			(* keep = "true" *) reg [3:0] sp4_v, nanp4_v, infp4_v, zp4_v;
+			reg [3:0] sp4_v, nanp4_v, infp4_v, zp4_v;
 			reg sp4;
 			reg [11:0] q150_2, q150_3, q150_4, q175_2, q175_3, q175_4, eb99_2, eb99_3, eb99_4;
 			always @(posedge clk) begin
@@ -121,10 +121,10 @@ module am_fp_fma #(
 			assign c_vld = v3;
 			assign c_tag = t3;
 			reg [31:0] c4;
-			(* keep = "true" *) reg [4:0] zc4_sres_v;
-			(* keep = "true" *) reg [4:0] inf_c4_v;
-			(* keep = "true" *) reg [3:0] nan_c4_v;
-			(* keep = "true" *) reg [2:0] zc4_mc_v;
+			reg [4:0] zc4_sres_v;
+			reg [4:0] inf_c4_v;
+			reg [3:0] nan_c4_v;
+			reg [2:0] zc4_mc_v;
 			reg       zc4_a1, sc4;
 			wire c_val_zc  = (c_val[30:23] == 8'd0);
 			wire c_val_ff  = (c_val[30:23] == 8'hFF);
@@ -174,10 +174,10 @@ module am_fp_fma #(
 			reg v5;
 			reg [TW-1:0] t5;
 			reg [47:0] p5;
-			(* keep = "true" *) reg [9:0] big5_v;
-			(* keep = "true" *) reg [9:0] tiny5_v;
-			(* keep = "true" *) reg [9:0] zc5_v;
-			(* keep = "true" *) reg big5_eb_lo, big5_eb_hi;
+			reg [9:0] big5_v;
+			reg [9:0] tiny5_v;
+			reg [9:0] zc5_v;
+			reg big5_eb_lo, big5_eb_hi;
 			reg zc5_sub;
 			reg [6:0] amt5;
 			reg [11:0] eb99_5, ec2_5;
@@ -260,7 +260,7 @@ module am_fp_fma #(
 			reg v7;
 			reg [TW-1:0] t7;
 			reg [76:0] s1_7, s2_7;
-			(* keep = "true" *) reg [9:0] neg7_v;
+			reg [9:0] neg7_v;
 			reg sr7, spec7;
 			reg [11:0] eb7;
 			reg [31:0] sres7;
@@ -351,8 +351,8 @@ module am_fp_fma #(
 			reg v10;
 			reg [TW-1:0] t10;
 			reg [23:0] mr10_lo;
-			(* keep = "true" *) reg [7:0] mr10_c_v;
-			(* keep = "true" *) reg [3:0] ovf0_10_v, udf0_10_v, ovf1_10_v, udf1_10_v, sr10_v, zero10_v, spec10_v;
+			reg [7:0] mr10_c_v;
+			reg [3:0] ovf0_10_v, udf0_10_v, ovf1_10_v, udf1_10_v, sr10_v, zero10_v, spec10_v;
 			reg [7:0] er10_8, er1_10_8;
 			reg [31:0] sres10;
 			always @(posedge clk) begin

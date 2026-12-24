@@ -109,6 +109,15 @@ ghcivk_priv_bo_create(struct ghcivk_device *device, uint64_t size,
          return vk_error(device, VK_ERROR_OUT_OF_DEVICE_MEMORY);
       }
    } else {
+      /* GSI1 short-form lw/sw address [0, 4 GiB) only (spec §12.7 l.3006, C-05).
+       * Never allow a flat-mode BO to silently truncate modulo 4 GiB. */
+      if (out->bo.gpu_addr > (1ULL << 32) ||
+          alloc_size > (1ULL << 32) - out->bo.gpu_addr) {
+         ghci_bo_unmap(&out->bo);
+         ghci_bo_close(&pdev->dev, &out->bo);
+         memset(out, 0, sizeof(*out));
+         return vk_error(device, VK_ERROR_OUT_OF_DEVICE_MEMORY);
+      }
       out->gpu_va = out->bo.gpu_addr;
    }
 
@@ -194,6 +203,13 @@ ghcivk_AllocateMemory(VkDevice _device,
          return vk_error(device, VK_ERROR_OUT_OF_DEVICE_MEMORY);
       }
    } else {
+      /* Enforce < 4 GiB for shader-reachable flat allocations (C-05). */
+      if (mem->bo.gpu_addr > (1ULL << 32) ||
+          alloc_size > (1ULL << 32) - mem->bo.gpu_addr) {
+         ghci_bo_close(&pdev->dev, &mem->bo);
+         vk_device_memory_destroy(&device->vk, pAllocator, &mem->vk);
+         return vk_error(device, VK_ERROR_OUT_OF_DEVICE_MEMORY);
+      }
       mem->gpu_va = mem->bo.gpu_addr;
    }
 

@@ -68,7 +68,7 @@ extern "C" {
 #define GHCI_CAP_WORD_FMT_LIMITS        15u
 #define GHCI_CAP_WORD_FMT_FIRST_REG     16u
 #define GHCI_CAP_WORD_FMT_COUNT         17u
-/* Word 18 is reserved (0) in GHCI 1.0 */
+#define GHCI_CAP_WORD_EXT_CAP_FEATURE2  18u /* GHCI 1.1 extended capabilities (0 in GHCI 1.0) */
 #define GHCI_CAP_WORD_SHADER_STAGES     19u
 #define GHCI_CAP_WORD_STAGE_LIMITS      20u
 #define GHCI_CAP_WORD_DISP_PCLK_MIN_KHZ 21u
@@ -102,7 +102,7 @@ extern "C" {
 #define GHCI_CAPS_FMT_LIMITS            GHCI_CAP_WORD_FMT_LIMITS
 #define GHCI_CAPS_FMT_FIRST_REG         GHCI_CAP_WORD_FMT_FIRST_REG
 #define GHCI_CAPS_FMT_COUNT_REG         GHCI_CAP_WORD_FMT_COUNT
-/* Word 18 is reserved (0) in GHCI 1.0 */
+#define GHCI_CAPS_EXT_CAP_FEATURE2      GHCI_CAP_WORD_EXT_CAP_FEATURE2
 #define GHCI_CAPS_SHADER_STAGES         GHCI_CAP_WORD_SHADER_STAGES
 #define GHCI_CAPS_STAGE_LIMITS          GHCI_CAP_WORD_STAGE_LIMITS
 #define GHCI_CAPS_DISP_PCLK_MIN_KHZ     GHCI_CAP_WORD_DISP_PCLK_MIN_KHZ
@@ -217,6 +217,61 @@ extern "C" {
 #define GHCI_FMT_EAC_R11_SNORM_BLK      0x97u
 #define GHCI_FMT_EAC_R11G11_UNORM_BLK   0x98u
 #define GHCI_FMT_EAC_R11G11_SNORM_BLK   0x99u
+/* GHCI 1.1 Extended Formats: ASTC LDR (0xA0..0xBB), HDR (0xC0..0xCD), YCbCr (0xD0..0xD5) */
+#define GHCI_FMT_ASTC_FIRST             0xA0u
+#define GHCI_FMT_ASTC_4x4_UNORM_BLK     0xA0u
+#define GHCI_FMT_ASTC_4x4_SRGB_BLK      0xA1u
+#define GHCI_FMT_ASTC_5x4_UNORM_BLK     0xA2u
+#define GHCI_FMT_ASTC_5x4_SRGB_BLK      0xA3u
+#define GHCI_FMT_ASTC_5x5_UNORM_BLK     0xA4u
+#define GHCI_FMT_ASTC_5x5_SRGB_BLK      0xA5u
+#define GHCI_FMT_ASTC_6x5_UNORM_BLK     0xA6u
+#define GHCI_FMT_ASTC_6x5_SRGB_BLK      0xA7u
+#define GHCI_FMT_ASTC_6x6_UNORM_BLK     0xA8u
+#define GHCI_FMT_ASTC_6x6_SRGB_BLK      0xA9u
+#define GHCI_FMT_ASTC_8x5_UNORM_BLK     0xAAu
+#define GHCI_FMT_ASTC_8x5_SRGB_BLK      0xABu
+#define GHCI_FMT_ASTC_8x6_UNORM_BLK     0xACu
+#define GHCI_FMT_ASTC_8x6_SRGB_BLK      0xADu
+#define GHCI_FMT_ASTC_8x8_UNORM_BLK     0xAEu
+#define GHCI_FMT_ASTC_8x8_SRGB_BLK      0xAFu
+#define GHCI_FMT_ASTC_10x5_UNORM_BLK    0xB0u
+#define GHCI_FMT_ASTC_10x5_SRGB_BLK     0xB1u
+#define GHCI_FMT_ASTC_10x6_UNORM_BLK    0xB2u
+#define GHCI_FMT_ASTC_10x6_SRGB_BLK     0xB3u
+#define GHCI_FMT_ASTC_10x8_UNORM_BLK    0xB4u
+#define GHCI_FMT_ASTC_10x8_SRGB_BLK     0xB5u
+#define GHCI_FMT_ASTC_10x10_UNORM_BLK   0xB6u
+#define GHCI_FMT_ASTC_10x10_SRGB_BLK    0xB7u
+#define GHCI_FMT_ASTC_12x10_UNORM_BLK   0xB8u
+#define GHCI_FMT_ASTC_12x10_SRGB_BLK    0xB9u
+#define GHCI_FMT_ASTC_12x12_UNORM_BLK   0xBAu
+#define GHCI_FMT_ASTC_12x12_SRGB_BLK    0xBBu
+#define GHCI_FMT_ASTC_LDR_LAST          0xBBu
+#define GHCI_FMT_ASTC_HDR_FIRST         0xC0u
+#define GHCI_FMT_ASTC_4x4_SFLOAT_BLK    0xC0u
+#define GHCI_FMT_ASTC_5x4_SFLOAT_BLK    0xC1u
+#define GHCI_FMT_ASTC_5x5_SFLOAT_BLK    0xC2u
+#define GHCI_FMT_ASTC_6x5_SFLOAT_BLK    0xC3u
+#define GHCI_FMT_ASTC_6x6_SFLOAT_BLK    0xC4u
+#define GHCI_FMT_ASTC_8x5_SFLOAT_BLK    0xC5u
+#define GHCI_FMT_ASTC_8x6_SFLOAT_BLK    0xC6u
+#define GHCI_FMT_ASTC_8x8_SFLOAT_BLK    0xC7u
+#define GHCI_FMT_ASTC_10x5_SFLOAT_BLK   0xC8u
+#define GHCI_FMT_ASTC_10x6_SFLOAT_BLK   0xC9u
+#define GHCI_FMT_ASTC_10x8_SFLOAT_BLK   0xCAu
+#define GHCI_FMT_ASTC_10x10_SFLOAT_BLK  0xCBu
+#define GHCI_FMT_ASTC_12x10_SFLOAT_BLK  0xCCu
+#define GHCI_FMT_ASTC_12x12_SFLOAT_BLK  0xCDu
+#define GHCI_FMT_ASTC_HDR_LAST          0xCDu
+#define GHCI_FMT_YCBCR_FIRST            0xD0u
+#define GHCI_FMT_G8B8G8R8_422_UNORM     0xD0u
+#define GHCI_FMT_B8G8R8G8_422_UNORM     0xD1u
+#define GHCI_FMT_G8_B8_R8_3PLANE_420_UNORM 0xD2u
+#define GHCI_FMT_G8_B8R8_2PLANE_420_UNORM  0xD3u
+#define GHCI_FMT_G8_B8_R8_3PLANE_422_UNORM 0xD4u
+#define GHCI_FMT_G8_B8R8_2PLANE_422_UNORM  0xD5u
+#define GHCI_FMT_YCBCR_LAST             0xD5u
 /* Invalid sentinel (excluded from CMD_QUERY_CAPS per-format table) */
 #define GHCI_FMT_INVALID                0xFFu
 
@@ -239,7 +294,8 @@ extern "C" {
 #define GHCI_CAPS_WORD_FMT_LIMITS       GHCI_CAP_WORD_FMT_LIMITS
 #define GHCI_CAPS_WORD_FMT_FIRST_REG    GHCI_CAP_WORD_FMT_FIRST_REG
 #define GHCI_CAPS_WORD_FMT_COUNT_REG    GHCI_CAP_WORD_FMT_COUNT
-/* Word 18 is reserved (0) in GHCI 1.0 */
+#define GHCI_CAPS_WORD_FMT_COUNT        GHCI_CAP_WORD_FMT_COUNT
+#define GHCI_CAPS_WORD_EXT_CAP_FEATURE2 GHCI_CAP_WORD_EXT_CAP_FEATURE2
 #define GHCI_CAPS_WORD_SHADER_STAGES    GHCI_CAP_WORD_SHADER_STAGES
 #define GHCI_CAPS_WORD_STAGE_LIMITS     GHCI_CAP_WORD_STAGE_LIMITS
 #define GHCI_CAPS_WORD_DISP_PCLK_MIN_KHZ GHCI_CAP_WORD_DISP_PCLK_MIN_KHZ
@@ -271,8 +327,9 @@ extern "C" {
 #define GHCI_CMD_END_RENDER_PASS        0x2Cu
 #define GHCI_CMD_LOAD_CONST             0x2Du
 
-/* Compute & Synchronization Commands (0x30..0x3F) */
+/* Compute & Synchronization Commands (0x2E..0x3F) */
 #define GHCI_CMD_DISPATCH_INDIRECT      0x2Eu
+#define GHCI_CMD_DISPATCH_BASE          0x2Fu /* GHCI 1.1 */
 #define GHCI_CMD_DISPATCH               0x30u
 #define GHCI_CMD_BARRIER                0x31u
 #define GHCI_CMD_EXECUTE_COMMANDS       0x32u
@@ -281,6 +338,7 @@ extern "C" {
 #define GHCI_CMD_WRITE_TIMESTAMP        0x35u
 #define GHCI_CMD_BEGIN_QUERY            0x36u
 #define GHCI_CMD_END_QUERY              0x37u
+#define GHCI_CMD_BARRIER2               0x38u /* GHCI 1.1 (CAP_SYNC2) */
 #define GHCI_CMD_WRITE_MEM              0x3Cu
 
 /* Memory Transfer & Blit Commands (0x40..0x4F, Guarded by CAP_BLT) */
@@ -320,6 +378,7 @@ extern "C" {
 #define GHCI_TOPOLOGY_LINE_STRIP        2u
 #define GHCI_TOPOLOGY_TRIANGLE          3u
 #define GHCI_TOPOLOGY_TRIANGLE_STRIP    4u
+#define GHCI_TOPOLOGY_TRIANGLE_FAN      5u /* GHCI 1.1 */
 #define GHCI_TOPOLOGY_PATCH_LIST        7u
 
 /* Geometry Shader Input Topologies (GhciPipelineStateExt.gs_state[3:0]) */
@@ -838,6 +897,133 @@ typedef struct GhciCmdDispatchIndirect {
 #define GHCI_BARRIER_FLAG_INVAL_L1_DATA    (1u << 4)
 #define GHCI_BARRIER_FLAG_INVAL_DESCRIPTOR (1u << 5)
 #define GHCI_BARRIER_FLAG_FLUSH_L2         (1u << 6)
+#define GHCI_BARRIER_FLAG_INVAL_L2         (1u << 7) /* GHCI 1.1 */
+
+/* GHCI 1.1 PSO dw15 fragment flags, descriptor flags, viewport & dynamic state IDs */
+#define GHCI_PSO_FLAG_FS_SIDE_EFFECTS           (1u << 19)
+#define GHCI_PSO_FLAG_FS_FORCE_EARLY_TESTS      (1u << 20)
+
+#define GHCI_TEX_FLAG_TEXEL_BUFFER              (1u << 6)
+#define GHCI_TEX_FLAG_ROW_ALIGN_64B             (1u << 7)
+
+#define GHCI_SAMP_FLAG_UNNORM                   (1u << 0)
+#define GHCI_SAMP_REDUCTION_SHIFT               1u
+#define GHCI_SAMP_REDUCTION_AVG                 0u
+#define GHCI_SAMP_REDUCTION_MIN                 1u
+#define GHCI_SAMP_REDUCTION_MAX                 2u
+#define GHCI_SAMP_FLAG_YCBCR_ENABLE             (1u << 3)
+#define GHCI_SAMP_YCBCR_IDX_SHIFT               4u
+
+#define GHCI_BUF_FLAG_INLINE_CONST              (1u << 2)
+
+#define GHCI_LOAD_CONST_FLAG_INLINE_UBO         (1u << 0)
+#define GHCI_VP_FLAG_SET_COUNT                  (1u << 8)
+#define GHCI_VP_HDR_FLAGS(first, count, set_cnt) \
+	(((uint16_t)(first) & 0xFu) | \
+	 ((((uint16_t)((count) - 1u)) & 0xFu) << 4) | \
+	 ((set_cnt) ? (1u << 8) : 0u))
+
+#define GHCI_DYNAMIC_STATE_DEPTH_BOUNDS         0x05u
+#define GHCI_DYNAMIC_STATE_RASTER_EXT           0x11u
+#define GHCI_DYNAMIC_STATE_PRIMITIVE_EXT        0x12u
+#define GHCI_DYNAMIC_STATE_DEPTH_EXT            0x13u
+#define GHCI_DYNAMIC_STATE_STENCIL_EXT          0x14u
+#define GHCI_DYNAMIC_STATE_VERTEX_STRIDE        0x15u
+#define GHCI_DYNAMIC_STATE_VIEWPORT_SCISSOR_CNT 0x16u
+#define GHCI_DYNAMIC_STATE_YCBCR_TABLE          0x17u
+
+/* CMD_DISPATCH_BASE (0x2F, GHCI 1.1): 7 dwords (28 bytes) */
+typedef struct GhciCmdDispatchBase {
+	uint32_t header;                /* GHCI_CMD_DISPATCH_BASE, dwords = 7 */
+	uint32_t base_group_x;
+	uint32_t base_group_y;
+	uint32_t base_group_z;
+	uint32_t group_count_x;
+	uint32_t group_count_y;
+	uint32_t group_count_z;
+} GhciCmdDispatchBase;
+
+/* CMD_BARRIER2 (0x38, GHCI 1.1 CAP_SYNC2): 10 dwords (40 bytes) */
+#define GHCI_BARRIER2_FLAG_AUTO_CACHE_OPS       (1u << 7)
+#define GHCI_BARRIER2_FLAG_INVAL_L2             (1u << 8)
+
+#define GHCI_STAGE2_VF                          (1ull << 0)
+#define GHCI_STAGE2_VS                          (1ull << 1)
+#define GHCI_STAGE2_FS                          (1ull << 2)
+#define GHCI_STAGE2_CS                          (1ull << 3)
+#define GHCI_STAGE2_ROP                         (1ull << 4)
+#define GHCI_STAGE2_BLT                         (1ull << 5)
+#define GHCI_STAGE2_TCS                         (1ull << 6)
+#define GHCI_STAGE2_TES                         (1ull << 7)
+#define GHCI_STAGE2_GS                          (1ull << 8)
+#define GHCI_STAGE2_RESERVED_BIT9               (1ull << 9)
+#define GHCI_STAGE2_MS                          (1ull << 10)
+#define GHCI_STAGE2_DRAW_INDIRECT               (1ull << 11)
+#define GHCI_STAGE2_EARLY_Z                     (1ull << 12)
+#define GHCI_STAGE2_LATE_Z                      (1ull << 13)
+#define GHCI_STAGE2_COPY                        (1ull << 14)
+#define GHCI_STAGE2_RESOLVE                     (1ull << 15)
+#define GHCI_STAGE2_BLIT                        (1ull << 16)
+#define GHCI_STAGE2_CLEAR                       (1ull << 17)
+#define GHCI_STAGE2_INDEX_INPUT                 (1ull << 18)
+#define GHCI_STAGE2_VERTEX_ATTR_INPUT           (1ull << 19)
+#define GHCI_STAGE2_PRE_RASTER_SHADERS          (1ull << 20)
+#define GHCI_STAGE2_ALL_GRAPHICS                (1ull << 21)
+#define GHCI_STAGE2_ALL_COMMANDS                (1ull << 22)
+#define GHCI_STAGE2_HOST                        (1ull << 23)
+#define GHCI_STAGE2_VALID_MASK                  (0x00FFFDFFull)
+
+#define GHCI_ACCESS2_INDIRECT_COMMAND_READ      (1ull << 0)
+#define GHCI_ACCESS2_INDEX_READ                 (1ull << 1)
+#define GHCI_ACCESS2_VERTEX_ATTRIBUTE_READ      (1ull << 2)
+#define GHCI_ACCESS2_UNIFORM_READ               (1ull << 3)
+#define GHCI_ACCESS2_SHADER_SAMPLED_READ        (1ull << 4)
+#define GHCI_ACCESS2_SHADER_STORAGE_READ        (1ull << 5)
+#define GHCI_ACCESS2_SHADER_STORAGE_WRITE       (1ull << 6)
+#define GHCI_ACCESS2_COLOR_ATTACHMENT_READ      (1ull << 7)
+#define GHCI_ACCESS2_COLOR_ATTACHMENT_WRITE     (1ull << 8)
+#define GHCI_ACCESS2_DEPTH_STENCIL_READ         (1ull << 9)
+#define GHCI_ACCESS2_DEPTH_STENCIL_WRITE        (1ull << 10)
+#define GHCI_ACCESS2_TRANSFER_READ              (1ull << 11)
+#define GHCI_ACCESS2_TRANSFER_WRITE             (1ull << 12)
+#define GHCI_ACCESS2_HOST_READ                  (1ull << 13)
+#define GHCI_ACCESS2_HOST_WRITE                 (1ull << 14)
+#define GHCI_ACCESS2_MEMORY_READ                (1ull << 15)
+#define GHCI_ACCESS2_MEMORY_WRITE               (1ull << 16)
+#define GHCI_ACCESS2_DESCRIPTOR_READ            (1ull << 17)
+#define GHCI_ACCESS2_INPUT_ATTACHMENT_READ      (1ull << 18)
+#define GHCI_ACCESS2_VALID_MASK                 (0x0007FFFFull)
+
+typedef struct GhciCmdBarrier2 {
+	uint32_t header;                /* GHCI_CMD_BARRIER2, dwords = 10 */
+	uint32_t src_stage_lo;
+	uint32_t src_stage_hi;
+	uint32_t dst_stage_lo;
+	uint32_t dst_stage_hi;
+	uint32_t src_access_lo;
+	uint32_t src_access_hi;
+	uint32_t dst_access_lo;
+	uint32_t dst_access_hi;
+	uint32_t cache_flags;
+} GhciCmdBarrier2;
+
+/* Y'CbCr Conversion Descriptor (64 bytes, 64-byte aligned, GHCI 1.1) */
+typedef struct GhciYcbcrConversionDesc {
+	uint8_t  ycbcr_model;
+	uint8_t  ycbcr_range;
+	uint8_t  x_chroma_offset;
+	uint8_t  y_chroma_offset;
+	uint8_t  chroma_filter;
+	uint8_t  force_explicit_reconstruction;
+	uint16_t reserved0;
+	uint32_t plane1_offset_bytes;
+	uint32_t plane2_offset_bytes;
+	uint64_t plane1_va;
+	uint64_t plane2_va;
+	uint32_t chroma_row_pitch_bytes;
+	uint32_t components;
+	uint32_t reserved1[6];
+} GhciYcbcrConversionDesc;
 
 typedef struct GhciCmdBarrier {
 	uint32_t header;                /* GHCI_CMD_BARRIER, size = 4 */
@@ -901,7 +1087,8 @@ typedef struct GhciCmdWriteMem {
 #define GHCI_VM_FLAG_EXEC       (1u << 2)
 #define GHCI_VM_FLAG_COHERENT   (1u << 3)
 #define GHCI_VM_FLAG_WC         (1u << 4)
-/* flags[5] is reserved (must be 0); target memory is determined by phys (§11.3) */
+#define GHCI_VM_FLAG_PROTECTED  (1u << 5) /* GHCI 1.1 CAP_PROTECTED_MEMORY; target memory determined by phys (§11.3) */
+#define GHCI_SESSION_FLAG_PROTECTED (1u << 0) /* GHCI 1.1 CMD_SESSION_OPEN.flags[0] */
 
 /* GhciVmPtMemInfo (64 bytes, 64-byte aligned, output of CMD_VM_QUERY_PT_MEM) */
 typedef struct GhciVmPtMemInfo {
@@ -940,8 +1127,9 @@ typedef struct GhciCmdMmuEnable {
 #define GHCI_VM_MAP_NEED_PT_MEM     1u
 #define GHCI_VM_MAP_COLLISION       2u
 #define GHCI_VM_MAP_INVALID_SESSION 3u
-#define GHCI_VM_MAP_NO_GRANT        4u /* CAP_PROT: no free PROT grant entry for a READ-only shared map */
-#define GHCI_VM_MAP_STATUS_NO_GRANT GHCI_VM_MAP_NO_GRANT
+#define GHCI_VM_MAP_NO_GRANT           4u /* CAP_PROT: no free PROT grant entry for a READ-only shared map */
+#define GHCI_VM_MAP_STATUS_NO_GRANT    GHCI_VM_MAP_NO_GRANT
+#define GHCI_VM_MAP_PROTECTED_MISMATCH 5u /* GHCI 1.1: PA/PROT PROTECTED state mismatch without faulting */
 
 /* GhciVmMapComp (32 bytes, 32-byte aligned, written by CMD_VM_MAP) */
 typedef struct GhciVmMapComp {
@@ -1159,6 +1347,38 @@ typedef struct GhciRenderPassDesc {
 	uint64_t reserved2;             /* 0xB8: Reserved (total struct size = 192 bytes, 64-byte aligned) */
 } GhciRenderPassDesc;
 
+/* Render Pass GHCI 1.1 flags (GhciRenderPassDesc.reserved0 / rp_flags at 0xA7) */
+#define GHCI_RP_FLAG_HAS_EXT                    (1u << 0)
+#define GHCI_RP_FLAG_DYNAMIC_RENDERING          (1u << 1)
+#define GHCI_STORE_OP_NONE                      2u
+#define GHCI_DS_RESOLVE_NONE                    0u
+#define GHCI_DS_RESOLVE_SAMPLE_ZERO             1u
+#define GHCI_DS_RESOLVE_AVERAGE_INVALID         2u
+#define GHCI_DS_RESOLVE_MIN                     3u
+#define GHCI_DS_RESOLVE_MAX                     4u
+
+#ifndef FW_LINE_BYTES
+/* GHCI 1.1 Extended Render Pass Descriptor (256 bytes, 64-byte aligned) */
+typedef struct GhciDepthStencilResolveDesc {
+	uint64_t resolve_va;
+	uint32_t row_pitch_bytes;
+	uint8_t  format;
+	uint8_t  resolve_modes; /* [2:0] depth, [6:4] stencil */
+	uint8_t  mip_level;
+	uint8_t  base_array_layer;
+} GhciDepthStencilResolveDesc;
+
+typedef struct GhciRenderPassDescExt {
+	GhciRenderPassDesc          base;                          /* 0x00..0xBF (192B) */
+	GhciDepthStencilResolveDesc depth_stencil_resolve;         /* 0xC0..0xCF (16B) */
+	uint32_t                    color_layer_stride_bytes[8];   /* 0xD0..0xEF (32B) */
+	uint32_t                    ds_layer_stride_bytes;         /* 0xF0..0xF3 (4B) */
+	uint32_t                    resolve_layer_stride_bytes;    /* 0xF4..0xF7 (4B) */
+	uint32_t                    ds_resolve_layer_stride_bytes; /* 0xF8..0xFB (4B) */
+	uint32_t                    view_mask;                     /* 0xFC..0xFF (4B) */
+} GhciRenderPassDescExt;
+#endif
+
 /* CMD_BEGIN_RENDER_PASS (0x2B): 10 dwords */
 typedef struct GhciCmdBeginRenderPass {
 	uint32_t header;                /* opcode: GHCI_CMD_BEGIN_RENDER_PASS, dwords: 10 */
@@ -1321,6 +1541,7 @@ typedef struct GhciCmdCopyImageToBuffer {
 #define GHCI_DISP_FLAG_COMP_IRQ             (1u << 9)
 
 /* 64-bit completion writeback encoding: comp_val | (cancel << 63) | (status << 56) */
+#define GHCI_DISP_COMP_VAL_MASK             0x00FFFFFFFFFFFFFFULL
 #define GHCI_DISP_COMP_CANCEL_BIT           (1ULL << 63)
 #define GHCI_DISP_COMP_STATUS_SHIFT         56u
 #define GHCI_DISP_COMP_STATUS_MASK          0x7Fu
@@ -1382,6 +1603,7 @@ typedef struct GhciDisplayModeDesc {
 
 /* GhciDisplayState.event_status */
 #define GHCI_DISP_EVENT_RING_ENABLED            (1u << 0)
+#define GHCI_DISP_EVENT_STATUS_WRITE_ERROR      (1u << 1) /* GHCI 1.1: event ring disabled by DMA write error */
 
 /* Unified 128-byte Display State Snapshot (64-byte aligned) */
 typedef struct GhciDisplayState {
@@ -1427,6 +1649,7 @@ typedef struct GhciDisplayModesHeader {
 #define GHCI_DISP_ERR_FLIP_RECORD_WRITE 2u
 #define GHCI_DISP_ERR_COMP_WRITE        3u
 #define GHCI_DISP_ERR_OUTPUT_WRITE      4u
+#define GHCI_DISP_ERR_PROTECTED_SCANOUT 5u /* GHCI 1.1: flip targeting PROTECTED page with CAP_DISP_PROTECTED==0 */
 
 typedef struct GhciDisplayEventRecord {
 	uint64_t seq;                   /* 0x00: 1-based monotonic event sequence number */
@@ -1638,6 +1861,13 @@ _Static_assert(sizeof(GhciCmdDispSetCursor) == 16, "GhciCmdDispSetCursor must be
 _Static_assert(sizeof(GhciCmdDispQueryModes) == 36, "GhciCmdDispQueryModes must be 36 bytes");
 _Static_assert(sizeof(GhciCmdDispEventSetup) == 28, "GhciCmdDispEventSetup must be 28 bytes");
 _Static_assert(sizeof(GhciCmdDispI2cXfer) == 40, "GhciCmdDispI2cXfer must be 40 bytes");
+_Static_assert(sizeof(GhciCmdDispatchBase) == 28, "GhciCmdDispatchBase must be 28 bytes");
+_Static_assert(sizeof(GhciCmdBarrier2) == 40, "GhciCmdBarrier2 must be 40 bytes");
+_Static_assert(sizeof(GhciYcbcrConversionDesc) == 64, "GhciYcbcrConversionDesc must be 64 bytes");
+#ifndef FW_LINE_BYTES
+_Static_assert(sizeof(GhciDepthStencilResolveDesc) == 16, "GhciDepthStencilResolveDesc must be 16 bytes");
+_Static_assert(sizeof(GhciRenderPassDescExt) == 256, "GhciRenderPassDescExt must be 256 bytes");
+#endif
 #endif
 
 

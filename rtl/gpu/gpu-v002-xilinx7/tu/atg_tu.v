@@ -277,6 +277,7 @@ wire dt_tba_co_un, dt_sba_co_un;
 	am_add #(.W(64)) u_dt_tba (.a(dt_tex_cur_ent[79:16]),  .b({46'd0, dt_slot[12:0], 5'd0}), .ci(1'b0), .s(dt_tex_byte_addr),  .co(dt_tba_co_un));
 	am_add #(.W(64)) u_dt_sba (.a(dt_samp_cur_ent[79:16]), .b({47'd0, dt_samp[12:0], 4'd0}), .ci(1'b0), .s(dt_samp_byte_addr), .co(dt_sba_co_un));
 reg        dt_bad_a_r, dt_bad_b_r, dt_bad_c_r;
+reg        dt_tex_sz_nz_r, dt_bad_stride_r, dt_bad_size_r;
 wire [63:0] dt_cur_byte_addr  = (dt_st == DT_TEX_REQ || dt_st == DT_TEX_RSP || dt_st == DT_TEX_CHK || dt_st == DT_TEX_CHK2 || dt_st == DT_MIP_SUM || dt_st == DT_MIP_SUM2 || dt_st == DT_MIP_WAIT) ? dt_tex_byte_addr : dt_samp_byte_addr;
 wire [2:0] dt_wr_cnt_next;
 wire dt_wrc_co_un;
@@ -520,6 +521,9 @@ wire order_out_valid, order_out_ready;
 			dt_bad_a_r    <= 1'b0;
 			dt_bad_b_r    <= 1'b0;
 			dt_bad_c_r    <= 1'b0;
+			dt_tex_sz_nz_r  <= 1'b0;
+			dt_bad_stride_r <= 1'b0;
+			dt_bad_size_r   <= 1'b0;
 			dt_mip_wait_cnt   <= 3'd0;
 			dt_mip_row_raw_r  <= 32'd0;
 			dt_mip_row_eff_r  <= 32'd0;
@@ -633,6 +637,7 @@ wire order_out_valid, order_out_ready;
 				dt_bad_b_r <= bad_depth || (raw_v[207:200] > 8'd3) || (raw_v[223:214] != 10'd0) || raw_v[209];
 				dt_bad_c_r <= (raw_v[199:192] != 8'd1) &&
 				              ((ENABLE_MSAA == 0) || (raw_v[127:120] != 8'd1) || (raw_v[207:200] != 8'd1) || raw_v[208] || is_blk_v);
+				dt_tex_sz_nz_r <= (raw_v[191:160] != 32'd0);
 				dt_st <= DT_TEX_CHK2;
 			end
 			DT_TEX_CHK2: begin
@@ -663,12 +668,12 @@ wire order_out_valid, order_out_ready;
 				row_ms_v         = dt_mip_row_raw_r << dt_samples_log2;
 				dt_mip_row_ms_r  <= row_ms_v;
 				dt_mip_row_eff_r <= (dt_mip_idx == 4'd0 && dt_tex_raw[159:128] != 32'd0) ? dt_tex_raw[159:128] : row_ms_v;
+				dt_bad_stride_r  <= (dt_mip_idx == 4'd0) && (dt_tex_raw[159:128] != 32'd0) && (dt_tex_raw[159:128] != row_ms_v);
 				dt_mip_wait_cnt  <= 3'd0;
 				dt_st            <= DT_MIP_WAIT;
 			end
 			DT_MIP_WAIT: begin
-				if ((dt_mip_wait_cnt == 3'd0) && (dt_mip_idx == 4'd0) &&
-				    (dt_tex_raw[159:128] != 32'd0) && (dt_tex_raw[159:128] != dt_mip_row_ms_r)) begin
+				if ((dt_mip_wait_cnt == 3'd0) && dt_bad_stride_r) begin
 					dt_fault <= 1'b1;
 					dt_fault_addr <= dt_cur_byte_addr;
 					dt_tex_valid <= 1'b0;
@@ -678,13 +683,16 @@ wire order_out_valid, order_out_ready;
 				end else if (dt_mip_wait_cnt == 3'd3) begin
 					dt_mip_acc_next_r <= dt_mip_acc_next;
 					dt_mip_wait_cnt   <= 3'd4;
+				end else if (dt_mip_wait_cnt == 3'd4) begin
+					dt_bad_size_r   <= dt_tex_sz_nz_r && (dt_tex_raw[191:160] < dt_mip_acc_next_r);
+					dt_mip_wait_cnt <= 3'd5;
 				end else begin
 					dt_mip_acc <= dt_mip_acc_next_r;
 					dt_mip_w   <= (dt_mip_w[15:1] != 15'd0) ? {1'b0, dt_mip_w[15:1]} : 16'd1;
 					dt_mip_h   <= (dt_mip_h[15:1] != 15'd0) ? {1'b0, dt_mip_h[15:1]} : 16'd1;
 					dt_mip_idx <= dt_mip_idx_p1;
 					if ((dt_img_type == 3'd2) || (dt_mip_idx_p1 >= dt_tex_raw[123:120]) || (dt_tex_raw[123:120] == 4'd0)) begin
-						if ((dt_tex_raw[191:160] != 32'd0) && (dt_tex_raw[191:160] < dt_mip_acc_next_r)) begin
+						if (dt_bad_size_r) begin
 							dt_fault <= 1'b1;
 							dt_fault_addr <= dt_cur_byte_addr;
 							dt_tex_valid <= 1'b0;

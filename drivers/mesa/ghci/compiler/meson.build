@@ -34,3 +34,16 @@ if with_tools.contains('ghci')
     install : true,
   )
 endif
+
+if with_tests
+  test(
+    'gsi1_compiler_test',
+    executable(
+      'gsi1_compiler_test',
+      files('tests/gsi1_compiler_test.c'),
+      include_directories : [inc_include, inc_src, inc_ghci],
+      dependencies : [idep_gsi1, idep_mesautil],
+    ),
+    suite : ['ghci'],
+  )
+endif

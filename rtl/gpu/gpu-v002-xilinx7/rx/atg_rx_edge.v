@@ -63,13 +63,12 @@ wire rst_sync = !rst_n;
 
 reg [36:0] phase_oh_b, phase_oh_c, phase_oh_d, phase_oh_e;
 	reg [3:0] md;
-
-reg [63:0] r_is_tri_c;
-
-reg [47:0] r_is_line_c;
-	reg [15:0] r_is_pt_c;
-wire [1:0] kind = md[1:0];
-wire is_tri = r_is_tri_c[0];
+	reg r_is_tri_q, r_is_line_q, r_is_pt_q;
+	wire [63:0] r_is_tri_c  = {64{r_is_tri_q}};
+	wire [47:0] r_is_line_c = {48{r_is_line_q}};
+	wire [15:0] r_is_pt_c   = {16{r_is_pt_q}};
+	wire [1:0] kind = md[1:0];
+	wire is_tri = r_is_tri_q;
 	integer k, k_b;	/* one per always block */
 	genvar gi, gs;
 
@@ -296,44 +295,27 @@ wire signed [23:0] vx2 = sv[4], vy2 = sv[5];
 wire signed [23:0] hx = r_hx;
 wire signed [23:0] hy = r_hy;
 wire signed [23:0] c0x_n, c0y_n, c1x_n, c1y_n, c2x_n, c2y_n, c3x_n, c3y_n;
-	/* Corners r_c0..r_c3: 8-bit sliced dedicated is_tri/is_line FFs (<= 16 loads each) */
-wire [23:0] hx_g_c0 = {r_is_tri_c[20] ? 8'd0 : hx[23:16], r_is_tri_c[19] ? 8'd0 : hx[15:8], r_is_tri_c[18] ? 8'd0 : hx[7:0]};
-wire [23:0] hx_g_c1 = {r_is_tri_c[23] ? 8'd0 : hx[23:16], r_is_tri_c[22] ? 8'd0 : hx[15:8], r_is_tri_c[21] ? 8'd0 : hx[7:0]};
-wire [23:0] b_c2x   = {r_is_tri_c[26] ? 8'd0 : (r_is_line_c[22] ? ~hx[23:16] : hx[23:16]),
-	                       r_is_tri_c[25] ? 8'd0 : (r_is_line_c[21] ? ~hx[15:8]  : hx[15:8]),
-	                       r_is_tri_c[24] ? 8'd0 : (r_is_line_c[20] ? ~hx[7:0]   : hx[7:0])};
-wire [23:0] b_c3x   = {r_is_tri_c[29] ? 8'd0 : (r_is_line_c[28] ? hx[23:16] : ~hx[23:16]),
-	                       r_is_tri_c[28] ? 8'd0 : (r_is_line_c[27] ? hx[15:8]  : ~hx[15:8]),
-	                       r_is_tri_c[27] ? 8'd0 : (r_is_line_c[26] ? hx[7:0]   : ~hx[7:0])};
-wire [23:0] hy_g_c0 = {r_is_tri_c[32] ? 8'd0 : hy[23:16], r_is_tri_c[31] ? 8'd0 : hy[15:8], r_is_tri_c[30] ? 8'd0 : hy[7:0]};
-wire [23:0] b_c1y   = {r_is_tri_c[35] ? 8'd0 : (r_is_line_c[19] ? hy[23:16] : ~hy[23:16]),
-	                       r_is_tri_c[34] ? 8'd0 : (r_is_line_c[18] ? hy[15:8]  : ~hy[15:8]),
-	                       r_is_tri_c[33] ? 8'd0 : (r_is_line_c[17] ? hy[7:0]   : ~hy[7:0])};
-wire [23:0] b_c2y   = {r_is_tri_c[38] ? 8'd0 : (r_is_line_c[25] ? ~hy[23:16] : hy[23:16]),
-	                       r_is_tri_c[37] ? 8'd0 : (r_is_line_c[24] ? ~hy[15:8]  : hy[15:8]),
-	                       r_is_tri_c[36] ? 8'd0 : (r_is_line_c[23] ? ~hy[7:0]   : hy[7:0])};
-wire [23:0] hy_g_c3 = {r_is_tri_c[41] ? 8'd0 : hy[23:16], r_is_tri_c[40] ? 8'd0 : hy[15:8], r_is_tri_c[39] ? 8'd0 : hy[7:0]};
-wire [23:0] c1_ax   = {r_is_tri_c[44] ? bx[23:16] : ax[23:16], r_is_tri_c[43] ? bx[15:8] : ax[15:8], r_is_tri_c[42] ? bx[7:0] : ax[7:0]};
-wire [23:0] c1_ay   = {r_is_tri_c[47] ? by[23:16] : ay[23:16], r_is_tri_c[46] ? by[15:8] : ay[15:8], r_is_tri_c[45] ? by[7:0] : ay[7:0]};
-wire [23:0] c2_ax   = {r_is_tri_c[50] ? vx2[23:16] : (r_is_line_c[31] ? bx[23:16] : ax[23:16]),
-	                       r_is_tri_c[49] ? vx2[15:8]  : (r_is_line_c[30] ? bx[15:8]  : ax[15:8]),
-	                       r_is_tri_c[48] ? vx2[7:0]   : (r_is_line_c[29] ? bx[7:0]   : ax[7:0])};
-wire [23:0] c2_ay   = {r_is_tri_c[53] ? vy2[23:16] : (r_is_line_c[34] ? by[23:16] : ay[23:16]),
-	                       r_is_tri_c[52] ? vy2[15:8]  : (r_is_line_c[33] ? by[15:8]  : ay[15:8]),
-	                       r_is_tri_c[51] ? vy2[7:0]   : (r_is_line_c[32] ? by[7:0]   : ay[7:0])};
-wire [23:0] c3_ax   = {(!r_is_tri_c[56] && r_is_line_c[37]) ? bx[23:16] : ax[23:16],
-	                       (!r_is_tri_c[55] && r_is_line_c[36]) ? bx[15:8]  : ax[15:8],
-	                       (!r_is_tri_c[54] && r_is_line_c[35]) ? bx[7:0]   : ax[7:0]};
-wire [23:0] c3_ay   = {(!r_is_tri_c[59] && r_is_line_c[40]) ? by[23:16] : ay[23:16],
-	                       (!r_is_tri_c[58] && r_is_line_c[39]) ? by[15:8]  : ay[15:8],
-	                       (!r_is_tri_c[57] && r_is_line_c[38]) ? by[7:0]   : ay[7:0]};
+	wire [23:0] hx_g_c0 = is_tri ? 24'd0 : hx;
+	wire [23:0] hx_g_c1 = is_tri ? 24'd0 : hx;
+	wire [23:0] b_c2x   = is_tri ? 24'd0 : (is_line ? ~hx : hx);
+	wire [23:0] b_c3x   = is_tri ? 24'd0 : (is_line ? hx : ~hx);
+	wire [23:0] hy_g_c0 = is_tri ? 24'd0 : hy;
+	wire [23:0] b_c1y   = is_tri ? 24'd0 : (is_line ? hy : ~hy);
+	wire [23:0] b_c2y   = is_tri ? 24'd0 : (is_line ? ~hy : hy);
+	wire [23:0] hy_g_c3 = is_tri ? 24'd0 : hy;
+	wire [23:0] c1_ax   = is_tri ? bx : ax;
+	wire [23:0] c1_ay   = is_tri ? by : ay;
+	wire [23:0] c2_ax   = is_tri ? vx2 : (is_line ? bx : ax);
+	wire [23:0] c2_ay   = is_tri ? vy2 : (is_line ? by : ay);
+	wire [23:0] c3_ax   = (!is_tri && is_line) ? bx : ax;
+	wire [23:0] c3_ay   = (!is_tri && is_line) ? by : ay;
 	am_sub #(.W(24)) u_c0x (.a(ax),    .b(hx_g_c0), .bi(1'b0), .d(c0x_n), .bo(carry_unused[7]));
 	am_sub #(.W(24)) u_c0y (.a(ay),    .b(hy_g_c0), .bi(1'b0), .d(c0y_n), .bo(carry_unused[8]));
 	am_add #(.W(24)) u_c1x (.a(c1_ax), .b(hx_g_c1), .ci(1'b0), .s(c1x_n), .co(carry_unused[9]));
-	am_add #(.W(24)) u_c1y (.a(c1_ay), .b(b_c1y),   .ci(!r_is_tri_c[60] && !r_is_line_c[41]), .s(c1y_n), .co(carry_unused[10]));
-	am_add #(.W(24)) u_c2x (.a(c2_ax), .b(b_c2x),   .ci(!r_is_tri_c[61] &&  r_is_line_c[42]), .s(c2x_n), .co(carry_unused[11]));
-	am_add #(.W(24)) u_c2y (.a(c2_ay), .b(b_c2y),   .ci(!r_is_tri_c[62] &&  r_is_line_c[43]), .s(c2y_n), .co(carry_unused[12]));
-	am_add #(.W(24)) u_c3x (.a(c3_ax), .b(b_c3x),   .ci(!r_is_tri_c[63] && !r_is_line_c[44]), .s(c3x_n), .co(carry_unused[13]));
+	am_add #(.W(24)) u_c1y (.a(c1_ay), .b(b_c1y),   .ci(!is_tri && !is_line), .s(c1y_n), .co(carry_unused[10]));
+	am_add #(.W(24)) u_c2x (.a(c2_ax), .b(b_c2x),   .ci(!is_tri &&  is_line), .s(c2x_n), .co(carry_unused[11]));
+	am_add #(.W(24)) u_c2y (.a(c2_ay), .b(b_c2y),   .ci(!is_tri &&  is_line), .s(c2y_n), .co(carry_unused[12]));
+	am_add #(.W(24)) u_c3x (.a(c3_ax), .b(b_c3x),   .ci(!is_tri && !is_line), .s(c3x_n), .co(carry_unused[13]));
 	am_add #(.W(24)) u_c3y (.a(c3_ay), .b(hy_g_c3), .ci(1'b0), .s(c3y_n), .co(carry_unused[14]));
 
 
@@ -348,29 +330,10 @@ wire signed [23:0] r_c3x = r_c_pk[144 +: 24];
 wire signed [23:0] r_c3y = r_c_pk[168 +: 24];
 
 wire c9_raw = !start && run && phase_oh[11];
-wire [1:0] c9_mid;
-	generate
-	for (gi = 0; gi < 2; gi = gi + 1) begin : g_c9_mid
-		assign c9_mid[gi] = c9_raw;
+	always @(posedge clk) begin
+		if (c9_raw)
+			r_c_pk <= {c3y_n, c3x_n, c2y_n, c2x_n, c1y_n, c1x_n, c0y_n, c0x_n};
 	end
-	for (gs = 0; gs < 2; gs = gs + 1) begin : g_c_half
-	localparam integer HI = 12 * gs;
-	wire [7:0] we_c;
-		for (gi = 0; gi < 8; gi = gi + 1) begin : g_c_buf
-			assign we_c[gi] = c9_mid[gs];
-		end
-		always @(posedge clk) begin
-			if (we_c[0]) r_c_pk[0   + HI +: 12] <= c0x_n[HI +: 12];
-			if (we_c[1]) r_c_pk[24  + HI +: 12] <= c0y_n[HI +: 12];
-			if (we_c[2]) r_c_pk[48  + HI +: 12] <= c1x_n[HI +: 12];
-			if (we_c[3]) r_c_pk[72  + HI +: 12] <= c1y_n[HI +: 12];
-			if (we_c[4]) r_c_pk[96  + HI +: 12] <= c2x_n[HI +: 12];
-			if (we_c[5]) r_c_pk[120 + HI +: 12] <= c2y_n[HI +: 12];
-			if (we_c[6]) r_c_pk[144 + HI +: 12] <= c3x_n[HI +: 12];
-			if (we_c[7]) r_c_pk[168 + HI +: 12] <= c3y_n[HI +: 12];
-		end
-	end
-	endgenerate
 
 wire [1:0] w1 = r_is_tri_c[8] ? 2'd1 : is_line_w  ? (md[2] ? 2'd3 : 2'd2) : (md[2] ? 2'd2 : 2'd1);
 wire [1:0] w2 = r_is_tri_c[9] ? 2'd2 : is_line_w2 ? (md[2] ? 2'd1 : 2'd3) : (md[2] ? 2'd3 : 2'd2);
@@ -1296,22 +1259,14 @@ wire we_eab_raw = c_act && (phase_oh_b[20] || (phase_oh_b[21] && empty_eab));
 wire is_c16_eab = phase_oh_b[20];
 	generate
 	for (ge = 0; ge < 3; ge = ge + 1) begin : g_edge_regs
-		for (gs = 0; gs < 2; gs = gs + 1) begin : g_eab_s
-		localparam integer HI = 12 * gs;
-		localparam integer O_LO = (gs == 0) ? 0  : 13;
-		localparam integer O_W  = (gs == 0) ? 13 : 12;
-		wire wea, web, sc16a, sc16b, wox, woy;
-			assign wea = we_eab_raw;
-			assign web = we_eab_raw;
-			assign sc16a = is_c16_eab;
-			assign sc16b = is_c16_eab;
-			assign wox = we_cox_raw;
-			assign woy = we_cox_raw;
-			always @(posedge clk) begin
-				if (wea) eA_pk[24 * ge + HI +: 12]   <= sc16a ? eA_n[ge][HI +: 12] : 12'd0;
-				if (web) eB_pk[24 * ge + HI +: 12]   <= sc16b ? eB_n[ge][HI +: 12] : 12'd0;
-				if (wox) oX_pk[25 * ge + O_LO +: O_W] <= oX_n[ge][O_LO +: O_W];
-				if (woy) oY_pk[25 * ge + O_LO +: O_W] <= oY_n[ge][O_LO +: O_W];
+		always @(posedge clk) begin
+			if (we_eab_raw) begin
+				eA_pk[24 * ge +: 24] <= is_c16_eab ? eA_n[ge] : 24'd0;
+				eB_pk[24 * ge +: 24] <= is_c16_eab ? eB_n[ge] : 24'd0;
+			end
+			if (we_cox_raw) begin
+				oX_pk[25 * ge +: 25] <= oX_n[ge];
+				oY_pk[25 * ge +: 25] <= oY_n[ge];
 			end
 		end
 		for (gs = 0; gs < 3; gs = gs + 1) begin : g_ee_s
@@ -1805,18 +1760,13 @@ wire mode_pt_w   = !(mode[1] || mode[3]) && (mode[1:0] != 2'd1);
 
 	always @(posedge clk or posedge rst_sync) begin
 		if (rst_sync) begin
-			r_is_tri_c  <= 64'd0;
-			r_is_line_c <= 48'd0;
-			r_is_pt_c   <= 16'd0;
-		end else begin
-			for (k_b = 0; k_b < 8; k_b = k_b + 1) begin : g_tri_c_ld
-				if (start_mode_t[k_b]) r_is_tri_c[8 * k_b +: 8]  <= {8{mtri[k_b]}};
-			end
-			for (k_b = 0; k_b < 6; k_b = k_b + 1) begin : g_ln_c_ld
-				if (start_mode_l[k_b]) r_is_line_c[8 * k_b +: 8] <= {8{mline[k_b]}};
-			end
-			if (start_mode_b)
-				r_is_pt_c <= {16{mode_pt_w}};
+			r_is_tri_q  <= 1'b0;
+			r_is_line_q <= 1'b0;
+			r_is_pt_q   <= 1'b0;
+		end else if (start_mode_b) begin
+			r_is_tri_q  <= mode_tri_w;
+			r_is_line_q <= mode_line_w;
+			r_is_pt_q   <= mode_pt_w;
 		end
 	end
 

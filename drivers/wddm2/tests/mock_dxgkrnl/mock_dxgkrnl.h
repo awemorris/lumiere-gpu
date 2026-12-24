@@ -20,12 +20,26 @@
 #include "ghci_vidmm.h"
 #include "ghci_disp.h"
 
+#include <stdio.h>
+#include <stdlib.h>
+
+/* Always-evaluated test assertion (never compiled out under -DNDEBUG, W-35). */
+#define TEST_CHECK(cond) do { \
+	if (!(cond)) { \
+		fprintf(stderr, "TEST_CHECK failed at %s:%d: %s\n", \
+			__FILE__, __LINE__, #cond); \
+		abort(); \
+	} \
+} while (0)
+
 #ifdef __cplusplus
 extern "C" {
 #endif
 
 #define MOCK_HW_MAX_TRACKED_SESSIONS	128u
 #define MOCK_HW_MAX_MODES		4u
+#define MOCK_HW_MAX_S0_MAPS		16u
+#define MOCK_HW_MAX_DSQ_QUEUE		16u
 
 /*
  * Capability and fault-injection knobs for the software GHCI hardware mock.
@@ -60,7 +74,32 @@ typedef struct MockGhciHwConfig {
 	uint32_t pclk_max_khz;
 	uint8_t l2_kb;
 	uint8_t num_su;
+
+	/* Spec-driven test & fault-injection knobs (W-01..W-07, W-12, W-23). */
+	uint8_t cap_boot_cpfw;
+	uint8_t cpfw_no_image;
+	uint8_t cpfw_hang;
+	uint8_t disable_secondary_ring;
+	uint16_t force_cap_block_ver;
+	uint8_t stall_ring;
+	uint8_t stall_reset;
+	uint32_t async_dsq_delay;
 } MockGhciHwConfig;
+
+typedef struct MockS0Mapping {
+	uint8_t valid;
+	uint64_t gpu_va;
+	uint64_t phys;
+	uint64_t size;
+	uint32_t flags;
+} MockS0Mapping;
+
+typedef struct MockDsqEntry {
+	uint8_t valid;
+	uint32_t ticks_left;
+	uint32_t dwords;
+	uint32_t pkt[16];
+} MockDsqEntry;
 
 /*
  * Software-simulated GHCI 1.0 device registers, session table, and counters.
@@ -72,7 +111,16 @@ typedef struct MockGhciHw {
 	uint32_t regs[0x200u / 4u];
 	uint8_t mmu_enabled;
 	uint8_t prot_enabled;
+	uint8_t cpfw_running;
 	uint16_t bound_session;
+	uint32_t cpfw_start_count;
+
+	/* Session 0 VA mapping table tracked by simulated MMU (W-07). */
+	MockS0Mapping s0_maps[MOCK_HW_MAX_S0_MAPS];
+
+	/* Deferred asynchronous DSQ queue (W-12). */
+	MockDsqEntry dsq_queue[MOCK_HW_MAX_DSQ_QUEUE];
+	uint32_t dsq_deferred_completed;
 
 	/* Open sessions tracked by simulated CP. */
 	uint16_t open_sessions[MOCK_HW_MAX_TRACKED_SESSIONS];

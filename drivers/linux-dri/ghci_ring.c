@@ -62,75 +62,125 @@ static u32 ghci_ring_room(struct ghci_device *gdev)
 	return (rptr + n - gdev->wptr - 1) % n;
 }
 
-static int ghci_ring_wait_room(struct ghci_device *gdev, u32 need)
+int ghci_ring_wait_room_locked(struct ghci_device *gdev, u32 need)
 {
 	unsigned long end = jiffies + msecs_to_jiffies(GHCI_RING_ROOM_MS);
+
+	lockdep_assert_held(&gdev->ring_lock);
+	if (need >= gdev->ring_dwords)
+		return -EINVAL;
 
 	while (ghci_ring_room(gdev) < need) {
 		if (!READ_ONCE(gdev->running))
 			return -ENODEV;
 		if (time_after(jiffies, end))
 			return -ETIMEDOUT;
-		/* The doorbell lets the CP see what is already written. */
-		ghci_write(gdev, GHCI_REG_RING_WPTR, gdev->wptr);
 		usleep_range(100, 500);
 	}
 	return 0;
 }
 
-/* Fills the ring to its end with one-dword NOPs (ghci.md 6.2). */
-static int ghci_ring_pad(struct ghci_device *gdev)
+/* Fills the ring to its end with one-dword NOPs (ghci.md 6.2). Caller has
+ * already reserved room or will wait when streaming oversized batches. */
+static void ghci_ring_pad_nowait(struct ghci_device *gdev)
 {
-	u32 left = gdev->ring_dwords - gdev->wptr;
-	int ret = ghci_ring_wait_room(gdev, left);
-
-	if (ret)
-		return ret;
 	while (gdev->wptr < gdev->ring_dwords)
 		gdev->ring[gdev->wptr++] =
 			cpu_to_le32(GHCI_MAKE_HEADER(GHCI_CMD_NOP, 1, 0));
 	gdev->wptr = 0;
-	return 0;
 }
 
 /*
- * Writes whole packets to the ring and rings the doorbell.  The packets
- * come from the kernel (or validated flat chunks); their lengths are
- * checked all the same, so that a bad one cannot leave the ring out of
- * step with the CP.
+ * Writes whole packets to the ring and rings the doorbell.  All-or-nothing
+ * for any batch that fits in the ring (L-02): validates every packet header
+ * and waits for the full batch's room (including wrap padding) BEFORE
+ * modifying gdev->ring, gdev->wptr, or RING_WPTR, so a timeout never
+ * publishes a partial batch.
  */
 int ghci_ring_emit_locked(struct ghci_device *gdev, const u32 *packets,
 			  u32 dwords)
 {
+	u32 n = gdev->ring_dwords;
+	u32 sim_wptr = gdev->wptr;
+	u64 total_need = 0;
 	u32 i = 0;
 	int ret;
 
 	lockdep_assert_held(&gdev->ring_lock);
 	if (!READ_ONCE(gdev->running))
 		return -ENODEV;
+	if (!dwords)
+		return 0;
 
+	/* Pass 1: validate every packet length and compute exact ring room. */
 	while (i < dwords) {
 		u32 len = GHCI_HEADER_DWORDS(packets[i]);
 
-		if (!len || len > dwords - i || len >= gdev->ring_dwords)
+		if (!len || len > dwords - i || len >= n)
 			return -EINVAL;
-		if (gdev->ring_dwords - gdev->wptr < len) {
-			ret = ghci_ring_pad(gdev);
+		if (n - sim_wptr < len) {
+			total_need += (u64)(n - sim_wptr);
+			sim_wptr = 0;
+		}
+		total_need += len;
+		sim_wptr += len;
+		if (sim_wptr == n)
+			sim_wptr = 0;
+		i += len;
+	}
+
+	if (total_need < n) {
+		ret = ghci_ring_wait_room_locked(gdev, (u32)total_need);
+		if (ret)
+			return ret;
+
+		i = 0;
+		while (i < dwords) {
+			u32 len = GHCI_HEADER_DWORDS(packets[i]);
+
+			if (n - gdev->wptr < len)
+				ghci_ring_pad_nowait(gdev);
+			while (len--)
+				gdev->ring[gdev->wptr++] =
+					cpu_to_le32(packets[i++]);
+			if (gdev->wptr == n)
+				gdev->wptr = 0;
+		}
+
+		/* The packets reach memory before the doorbell (ghci.md 6.3). */
+		wmb();
+		ghci_write(gdev, GHCI_REG_RING_WPTR, gdev->wptr);
+		return 0;
+	}
+
+	/*
+	 * Streaming path for oversized flat-mode batches (> ring size):
+	 * publish packet-by-packet as room opens. Callers track emitted_any
+	 * and escalate to reset rather than freeing BOs on mid-stream timeout.
+	 */
+	i = 0;
+	while (i < dwords) {
+		u32 len = GHCI_HEADER_DWORDS(packets[i]);
+
+		if (n - gdev->wptr < len) {
+			u32 pad = n - gdev->wptr;
+
+			ret = ghci_ring_wait_room_locked(gdev, pad);
 			if (ret)
 				return ret;
+			ghci_ring_pad_nowait(gdev);
 		}
-		ret = ghci_ring_wait_room(gdev, len);
+		ret = ghci_ring_wait_room_locked(gdev, len);
 		if (ret)
 			return ret;
 		while (len--)
 			gdev->ring[gdev->wptr++] = cpu_to_le32(packets[i++]);
-		if (gdev->wptr == gdev->ring_dwords)
+		if (gdev->wptr == n)
 			gdev->wptr = 0;
+		wmb();
+		ghci_write(gdev, GHCI_REG_RING_WPTR, gdev->wptr);
 	}
 
-	/* The packets reach memory before the doorbell (ghci.md 6.3). */
-	wmb();
-	ghci_write(gdev, GHCI_REG_RING_WPTR, gdev->wptr);
 	return 0;
 }
 
@@ -178,13 +228,18 @@ u64 ghci_ring_emit_fence(struct ghci_device *gdev)
 	return seq;
 }
 
-/*
- * Allocates and emits a tracked dma_fence for the scheduler.
- * Returns a dma_fence reference owned by the caller, or an ERR_PTR.
- */
-struct dma_fence *ghci_ring_submit_fence_locked(struct ghci_device *gdev)
+struct ghci_hw_fence *ghci_hw_fence_alloc(void)
 {
-	struct ghci_hw_fence *hf;
+	return kzalloc(sizeof(struct ghci_hw_fence), GFP_KERNEL);
+}
+
+/*
+ * Emits a tracked dma_fence using a caller-preallocated ghci_hw_fence.
+ * Ownership of hf is always consumed (either returned as dma_fence or freed).
+ */
+struct dma_fence *ghci_ring_submit_fence_prealloc_locked(struct ghci_device *gdev,
+							 struct ghci_hw_fence *hf)
+{
 	unsigned long flags;
 	u32 p[6];
 	u64 seq;
@@ -192,14 +247,11 @@ struct dma_fence *ghci_ring_submit_fence_locked(struct ghci_device *gdev)
 
 	lockdep_assert_held(&gdev->ring_lock);
 
-	hf = kzalloc(sizeof(*hf), GFP_KERNEL);
-	if (!hf)
-		return ERR_PTR(-ENOMEM);
-
 	seq = gdev->fence_emitted + 1;
 	dma_fence_init(&hf->base, &ghci_fence_ops, &gdev->fence_lock,
 		       gdev->fence_context, seq);
 	hf->seq = seq;
+	hf->requires_reset = false;
 
 	/*
 	 * Add to pending_fences before ringing the doorbell so an immediate
@@ -232,6 +284,45 @@ struct dma_fence *ghci_ring_submit_fence_locked(struct ghci_device *gdev)
 	return &hf->base;
 }
 
+/*
+ * Queues an unsignaled fence that will ONLY be signaled by ghci_fence_abort_all
+ * after CTRL.RESET completes (L-02). Consumes hf.
+ */
+struct dma_fence *ghci_ring_queue_reset_fence_locked(struct ghci_device *gdev,
+						     struct ghci_hw_fence *hf,
+						     int err)
+{
+	unsigned long flags;
+
+	lockdep_assert_held(&gdev->ring_lock);
+
+	dma_fence_init(&hf->base, &ghci_fence_ops, &gdev->fence_lock,
+		       gdev->fence_context, gdev->fence_emitted);
+	hf->seq = U64_MAX;
+	hf->requires_reset = true;
+	dma_fence_set_error(&hf->base, err ? err : -ETIMEDOUT);
+
+	spin_lock_irqsave(&gdev->fence_lock, flags);
+	list_add_tail(&hf->node, &gdev->pending_fences);
+	dma_fence_get(&hf->base);
+	spin_unlock_irqrestore(&gdev->fence_lock, flags);
+
+	return &hf->base;
+}
+
+/*
+ * Allocates and emits a tracked dma_fence for the scheduler.
+ * Returns a dma_fence reference owned by the caller, or an ERR_PTR.
+ */
+struct dma_fence *ghci_ring_submit_fence_locked(struct ghci_device *gdev)
+{
+	struct ghci_hw_fence *hf = ghci_hw_fence_alloc();
+
+	if (!hf)
+		return ERR_PTR(-ENOMEM);
+	return ghci_ring_submit_fence_prealloc_locked(gdev, hf);
+}
+
 u64 ghci_fence_read(struct ghci_device *gdev)
 {
 	__le64 v = READ_ONCE(*gdev->fence);
@@ -259,6 +350,8 @@ void ghci_fence_process(struct ghci_device *gdev)
 
 	spin_lock_irqsave(&gdev->fence_lock, flags);
 	list_for_each_entry_safe(hf, tmp, &gdev->pending_fences, node) {
+		if (hf->requires_reset)
+			continue;
 		if ((s64)(hw_seq - hf->seq) < 0)
 			break;
 		list_del_init(&hf->node);
@@ -286,7 +379,8 @@ void ghci_fence_abort_all(struct ghci_device *gdev, int err)
 	spin_unlock_irqrestore(&gdev->fence_lock, flags);
 }
 
-int ghci_fence_wait(struct ghci_device *gdev, u64 seq, unsigned int timeout_ms)
+int ghci_fence_wait_epoch(struct ghci_device *gdev, u64 seq, u64 epoch,
+			  unsigned int timeout_ms)
 {
 	unsigned long end;
 
@@ -294,29 +388,43 @@ int ghci_fence_wait(struct ghci_device *gdev, u64 seq, unsigned int timeout_ms)
 		return -EIO;
 
 	if (!gdev->polled) {
-		long left = wait_event_timeout(gdev->fence_wq,
-					       ghci_fence_passed(gdev, seq),
-					       msecs_to_jiffies(timeout_ms));
-		if (left) {
+		wait_event_timeout(gdev->fence_wq,
+				   ghci_fence_passed(gdev, seq) ||
+				   atomic64_read(&gdev->reset_epoch) != epoch ||
+				   !READ_ONCE(gdev->running),
+				   msecs_to_jiffies(timeout_ms));
+		if (atomic64_read(&gdev->reset_epoch) != epoch)
+			return -ECANCELED;
+		if (ghci_fence_passed(gdev, seq)) {
 			ghci_fence_process(gdev);
 			return 0;
 		}
+		if (!READ_ONCE(gdev->running))
+			return -ENODEV;
 		return -ETIMEDOUT;
 	}
 
 	end = jiffies + msecs_to_jiffies(timeout_ms);
-	while (!ghci_fence_passed(gdev, seq)) {
-		if (time_after(jiffies, end)) {
-			if (ghci_fence_passed(gdev, seq)) {
-				ghci_fence_process(gdev);
-				return 0;
-			}
-			return -ETIMEDOUT;
+	for (;;) {
+		if (atomic64_read(&gdev->reset_epoch) != epoch)
+			return -ECANCELED;
+		if (ghci_fence_passed(gdev, seq)) {
+			ghci_fence_process(gdev);
+			return 0;
 		}
+		if (!READ_ONCE(gdev->running))
+			return -ENODEV;
+		if (time_after(jiffies, end))
+			return -ETIMEDOUT;
 		usleep_range(200, 1000);
 	}
-	ghci_fence_process(gdev);
-	return 0;
+}
+
+int ghci_fence_wait(struct ghci_device *gdev, u64 seq, unsigned int timeout_ms)
+{
+	return ghci_fence_wait_epoch(gdev, seq,
+				     atomic64_read(&gdev->reset_epoch),
+				     timeout_ms);
 }
 
 /*

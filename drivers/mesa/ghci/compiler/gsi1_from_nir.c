@@ -41,7 +41,8 @@
 #include <string.h>
 
 #include "ghci/gsi1_isa.h"
-#include "ghci_v11.h"
+#include "ghci/ghci_cmd.h"
+#include "ghci/ghci_regs.h"
 #include "compiler/nir/nir.h"
 #include "util/u_math.h"
 
@@ -2326,19 +2327,9 @@ gsi1_compile(nir_shader *nir, const struct gsi1_compile_options *options,
          goto out;
       }
       uint32_t unit = options->unit_lanes;
-      if (lds != 0u && unit > GSI1_UNIT_WARP_LANES && inv > 0u &&
-          inv <= (uint64_t)(unit - GSI1_UNIT_WARP_LANES)) {
-         uint32_t keep = new_value(&c);
-         if (inv <= (uint64_t)INT32_MAX && imm_fits((int64_t)inv))
-            emit_i(&c, GSI1_OP_OPIMM, GSI1_F3_SLTU, keep, GSI1_LIDN,
-                   (int32_t)inv, 0);
-         else
-            emit_op(&c, GSI1_F3_SLTU, 0, keep, GSI1_LIDN,
-                    imm32(&c, (uint32_t)inv));
-         if (compute_barrier_in_loop(nir))
-            c.padded_active = keep;
-         else
-            emit_exec(&c, EXEC_AND, keep);
+      bool need_pad = (lds != 0u && unit > GSI1_UNIT_WARP_LANES && inv > 0u &&
+                       inv <= (uint64_t)(unit - GSI1_UNIT_WARP_LANES));
+      if (need_pad) {
          if (!factor_hardware_size(unit - GSI1_UNIT_WARP_LANES + 1u, unit,
                                    binary->info.hardware_size)) {
             fail(&c, "gsi1: padded workgroup size does not fit hardware 1023x1023x64 limit");
@@ -2347,7 +2338,11 @@ gsi1_compile(nir_shader *nir, const struct gsi1_compile_options *options,
       }
 
       /* VK_KHR_zero_initialize_workgroup_memory software prologue when HW
-       * CAP2_ZERO_INIT_WORKGROUP_MEM == 0 (§16.2). */
+       * CAP2_ZERO_INIT_WORKGROUP_MEM == 0 (§16.2).
+       * Runs BEFORE padded-group lane masking so all wg_lanes hardware lanes
+       * cooperatively zero every word [0, lds), and registers the loop in
+       * c.p.loops so gsi1_ra keeps lds_lim/step/off live across the back edge
+       * (C-01). */
       if (lds != 0u && nir->info.zero_initialize_shared_memory &&
           !options->has_zero_init_wg_mem) {
          uint32_t wg_lanes = (uint32_t)binary->info.hardware_size[0] *
@@ -2361,9 +2356,12 @@ gsi1_compile(nir_shader *nir, const struct gsi1_compile_options *options,
          uint32_t step = imm32(&c, stride_bytes);
          unsigned l_zloop = new_label(&c);
          unsigned l_zdone = new_label(&c);
+         int loop_first;
+         int loop_last;
 
          emit_c3(&c, 1, EXEC_SAVE, saved_ex, GSI1_NONE);
          emit_shift_imm(&c, GSI1_F3_SLL, 0, off, GSI1_LIDN, 2u);
+         loop_first = (int)gsi1_instr_count(&c.p);
          emit_label(&c, l_zloop);
          emit_op(&c, GSI1_F3_SLTU, 0, cond, off, lds_lim);
          emit_exec(&c, EXEC_AND, cond);
@@ -2371,11 +2369,28 @@ gsi1_compile(nir_shader *nir, const struct gsi1_compile_options *options,
          emit_s(&c, GSI1_OP_CUSTOM0, 1, off, GSI1_ZERO, 0, 0);
          emit_op(&c, GSI1_F3_ADD, 0, off, off, step);
          emit_branch(&c, GSI1_F3_J, GSI1_NONE, l_zloop);
+         loop_last = (int)gsi1_instr_count(&c.p) - 1;
+         struct gsi1_loop_range zlr = { .first = loop_first, .last = loop_last };
+         util_dynarray_append(&c.p.loops, zlr);
          emit_label(&c, l_zdone);
          emit_exec(&c, EXEC_SET, saved_ex);
          emit_i(&c, GSI1_OP_CUSTOM0, 4, GSI1_NONE, GSI1_NONE,
                 GSI1_FENCE_SHARED, 0);
          emit_r(&c, GSI1_OP_CUSTOM0, 5, 0, GSI1_NONE, GSI1_NONE, GSI1_NONE, 0);
+      }
+
+      if (need_pad) {
+         uint32_t keep = new_value(&c);
+         if (inv <= (uint64_t)INT32_MAX && imm_fits((int64_t)inv))
+            emit_i(&c, GSI1_OP_OPIMM, GSI1_F3_SLTU, keep, GSI1_LIDN,
+                   (int32_t)inv, 0);
+         else
+            emit_op(&c, GSI1_F3_SLTU, 0, keep, GSI1_LIDN,
+                    imm32(&c, (uint32_t)inv));
+         if (compute_barrier_in_loop(nir))
+            c.padded_active = keep;
+         else
+            emit_exec(&c, EXEC_AND, keep);
       }
    }
 

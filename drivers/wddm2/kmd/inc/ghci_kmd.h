@@ -15,7 +15,6 @@
 #include "ghci_kmd_compat.h"
 #include "ghci_regs.h"
 #include "ghci_cmd.h"
-#include "ghci_v11.h"
 #include "ghci_kmd_umd_iface.h"
 
 #define GHCI_KMD_MAX_CAPS_DWORDS	GHCI_CAPS_V11_MAX_DWORDS
@@ -37,7 +36,16 @@ typedef struct GHCI_DMA_BUF {
 	void *cpu_va;
 	uint64_t dma_pa;
 	uint32_t size_bytes;
+	uint8_t is_vram;
 } GHCI_DMA_BUF;
+
+/*
+ * Tracked intermediate page-table allocation for Session 0 (paging windows).
+ */
+typedef struct GHCI_S0_PT_NODE {
+	GHCI_DMA_BUF buf;
+	struct GHCI_S0_PT_NODE *next;
+} GHCI_S0_PT_NODE;
 
 /*
  * In-flight ring fence record mapping a hardware sequence to a WDDM2 fence ID.
@@ -129,10 +137,17 @@ typedef struct GHCI_ADAPTER {
 	GHCI_DMA_BUF caps_buf;		/* 4 KiB CMD_QUERY_CAPS output */
 	GHCI_DMA_BUF pt_query_buf;	/* 4 KiB CMD_VM_QUERY_PT_MEM output */
 	GHCI_DMA_BUF session0_pt;	/* Session 0 initial PT */
+	GHCI_S0_PT_NODE *session0_pt_allocs; /* Session 0 intermediate PT pages */
 	GHCI_DMA_BUF prot_table_buf;	/* PROT table when CAP_MMU==0 && CAP_PROT==1 */
 	GHCI_DMA_BUF fault_log_ring;	/* GhciFaultRecord[GHCI_KMD_FAULT_LOG_CAP] */
 	GHCI_DMA_BUF fault_log_comp;	/* 8B next_seq writeback */
 	GHCI_DMA_BUF vm_comp_buf;	/* Scratch completion buffer for CMD_VM_MAP/UNMAP */
+
+	/* Driver-owned VRAM carveout for MMU page tables when vram_size != 0 (§11.2). */
+	uint64_t vram_pt_pool_base;
+	uint64_t vram_pt_pool_size;
+	uint32_t vram_pt_pool_pages;
+	uint8_t *vram_pt_bitmap;
 
 	/* Subsystems. */
 	struct GHCI_SESSION_MGR *session_mgr;

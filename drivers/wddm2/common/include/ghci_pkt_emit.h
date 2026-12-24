@@ -17,7 +17,6 @@
 
 #include "ghci_cmd.h"
 #include "ghci_regs.h"
-#include "ghci_v11.h"
 
 #ifdef __cplusplus
 extern "C" {

@@ -33,7 +33,7 @@ ghci_ring_init(
 
 	/* Allocates 64-byte-aligned coherent DMA memory for the primary ring. */
 	memset(&buf, 0, sizeof(buf));
-	rc = a->alloc_dma_fn(a, GHCI_KMD_RING_BYTES, 64u, a->host_limit, &buf);
+	rc = a->alloc_dma_fn(a, GHCI_KMD_RING_BYTES, 64u, a->effective_host_limit, &buf);
 	if (rc != 0)
 		return STATUS_NO_MEMORY;
 
@@ -200,7 +200,7 @@ ghci_ring_emit_fence_and_wait(
 	/* Reserves a fence packet and assigns the next hardware sequence number. */
 	pkt = ghci_ring_begin_packet(a, sizeof(GhciCmdFence) / 4u);
 	if (pkt == NULL)
-		return STATUS_TIMEOUT;
+		return STATUS_IO_TIMEOUT;
 	seq = a->ring.next_hw_seq++;
 
 	/* Emits the fence writeback packet and rings the doorbell. */
@@ -228,7 +228,7 @@ ghci_ring_emit_fence_and_wait(
 	}
 
 	/* Timed out waiting for the hardware fence writeback. */
-	return STATUS_TIMEOUT;
+	return STATUS_IO_TIMEOUT;
 }
 
 /* Computes available free dwords in a ring buffer of capacity cap. */

@@ -1,12 +1,8 @@
 // ============================================================================
 // Pipeline Stage: WB (Writeback / Commit Stage) (Verilog 2005)
-// Complies with design-rule.md
-// ============================================================================
-// Responsibilities:
-//   - In-order commit to RegFile Write Ports (Port 0: Lane 0, Port 1: Lane 1)
-//   - Precise Exception guarantee: Squashes Lane 1 commit if Lane 0 had exception
-//   - Drives CSR Commit Interface and Privileged Ret/Trap commands to CSR Unit
-//   - Supplies Writeback Bypass data to ID3 stage
+// UltraScale+ Optimized:
+//   - Removed dead Port 2 (shared_ex stub)
+//   - Fixed non-exception Lane 0 flush PC (fence.i / sfence.vma / satp)
 // ============================================================================
 
 `include "sukuna_defines.vh"
@@ -51,12 +47,7 @@ module sukuna_stage_wb #(
   input  wire             interrupt_pending_i,
   input  wire [5:0]       interrupt_cause_i,
 
-  // Shared EU Result Input
-  input  wire             shared_valid_i,
-  input  wire [4:0]       shared_rd_i,
-  input  wire [XLEN-1:0]  shared_data_i,
-
-  // RegFile Write Ports
+  // RegFile Write Ports (2W)
   output wire             rf_wen_p0_o,
   output wire [4:0]       rf_waddr_p0_o,
   output wire [XLEN-1:0]  rf_wdata_p0_o,
@@ -64,10 +55,6 @@ module sukuna_stage_wb #(
   output wire             rf_wen_p1_o,
   output wire [4:0]       rf_waddr_p1_o,
   output wire [XLEN-1:0]  rf_wdata_p1_o,
-
-  output wire             rf_wen_p2_o,
-  output wire [4:0]       rf_waddr_p2_o,
-  output wire [XLEN-1:0]  rf_wdata_p2_o,
 
   // CSR Unit Commit Interface
   output wire             csr_commit_wen_o,
@@ -95,20 +82,16 @@ module sukuna_stage_wb #(
 
   wire _unused = &{1'b0, clk_i, rst_ni, 1'b0};
 
-  // Determine which lane is older / younger
-  wire older_is_l1 = slot1_older_i;
-
+  wire older_is_l1    = slot1_older_i;
   wire lane0_has_trap = l0_exc_i;
   wire lane1_has_trap = l1_exc_i;
-
   wire older_has_trap = older_is_l1 ? lane1_has_trap : lane0_has_trap;
 
-  // Interrupt trap evaluation: interrupts can be taken when not trapping or executing ret
-  wire irq_ready = !lane0_has_trap && !lane1_has_trap && !l0_mret_i && !l0_sret_i;
+  wire irq_ready = (l0_valid_i || l1_valid_i) && !lane0_has_trap && !lane1_has_trap &&
+                   !l0_mret_i && !l0_sret_i && !l0_csr_wen_i && !l0_sfence_i && !l0_fence_i_i;
   wire irq_taken = interrupt_pending_i && irq_ready;
   wire [XLEN-1:0] inst_pc = older_is_l1 ? l1_pc_i : l0_pc_i;
 
-  // Commit gating per lane respecting age and traps
   wire l0_can_commit = l0_valid_i && !l0_exc_i && !irq_taken && (!older_is_l1 || !lane1_has_trap);
   wire l1_can_commit = l1_valid_i && !l1_exc_i && !irq_taken && (older_is_l1  || !lane0_has_trap);
 
@@ -127,33 +110,28 @@ module sukuna_stage_wb #(
   assign rf_waddr_p1_o = l1_rd_i;
   assign rf_wdata_p1_o = l1_data_i;
 
-  // Port 2: Shared EU Commit
-  assign rf_wen_p2_o   = shared_valid_i && !older_has_trap && !irq_taken && (shared_rd_i != 5'd0);
-  assign rf_waddr_p2_o = shared_rd_i;
-  assign rf_wdata_p2_o = shared_data_i;
-
-  // CSR Write: Commits at WB stage if Lane 0 had no exception
+  // CSR Write & Privileged Commands
   assign csr_commit_wen_o   = !l0_exc_i && l0_csr_wen_i;
   assign csr_commit_addr_o  = l0_csr_addr_i;
   assign csr_commit_wdata_o = l0_csr_wdata_i;
 
-  // Privileged commands: Commit at WB stage (driven by registered EX privileged flags)
   assign mret_valid_o    = !l0_exc_i && l0_mret_i;
   assign sret_valid_o    = !l0_exc_i && l0_sret_i;
   assign wfi_valid_o     = !l0_exc_i && l0_wfi_i;
   assign sfence_valid_o  = !l0_exc_i && l0_sfence_i;
   assign fence_i_valid_o = !l0_exc_i && l0_fence_i_i;
 
-  // Trap generation (Prioritizes synchronous exceptions by age, then interrupts)
-  assign trap_valid_o  = lane0_has_trap || lane1_has_trap || irq_taken;
-  assign trap_cause_o  = irq_taken ? interrupt_cause_i :
-                         (older_has_trap ? (older_is_l1 ? l1_cause_i : l0_cause_i) :
-                                           (older_is_l1 ? l0_cause_i : l1_cause_i));
-  assign trap_pc_o     = irq_taken ? inst_pc :
-                         (older_has_trap ? (older_is_l1 ? l1_pc_i : l0_pc_i) :
-                                           (older_is_l1 ? l0_pc_i : l1_pc_i));
-  assign trap_tval_o   = irq_taken ? {XLEN{1'b0}} :
-                         (older_has_trap ? (older_is_l1 ? l1_tval_i : l0_tval_i) :
-                                           (older_is_l1 ? l0_tval_i : l1_tval_i));
+  // Trap / Flush PC generation (defaults to l0_pc_i for fence.i / sfence.vma / satp flush)
+  assign trap_valid_o = lane0_has_trap || lane1_has_trap || irq_taken;
+  assign trap_cause_o = irq_taken ? interrupt_cause_i :
+                        (older_has_trap ? (older_is_l1 ? l1_cause_i : l0_cause_i) :
+                                          (older_is_l1 ? l0_cause_i : l1_cause_i));
+  assign trap_pc_o    = irq_taken      ? inst_pc :
+                        lane0_has_trap ? ((older_is_l1 && lane1_has_trap) ? l1_pc_i : l0_pc_i) :
+                        lane1_has_trap ? l1_pc_i :
+                                         l0_pc_i;
+  assign trap_tval_o  = irq_taken ? {XLEN{1'b0}} :
+                        (older_has_trap ? (older_is_l1 ? l1_tval_i : l0_tval_i) :
+                                          (older_is_l1 ? l0_tval_i : l1_tval_i));
 
 endmodule

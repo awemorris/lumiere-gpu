@@ -11,8 +11,16 @@
 
 #include "ghci_vidmm.h"
 
-#include <assert.h>
 #include <stdio.h>
+#include <stdlib.h>
+
+#define TEST_CHECK(cond) do { \
+	if (!(cond)) { \
+		fprintf(stderr, "TEST_CHECK failed at %s:%d: %s\n", \
+			__FILE__, __LINE__, #cond); \
+		abort(); \
+	} \
+} while (0)
 
 /*
  * Exercises flat-mode packet validation, privilege rejection, and 64-bit
@@ -60,9 +68,9 @@ main(void)
 	GHCI_PATCH_LOC patch;
 
 	/* Verifies valid packets pass while zero-dword and overrun packets fail. */
-	assert(ghci_validate_flat_packets(valid_buf, 8u) == STATUS_SUCCESS);
-	assert(ghci_validate_flat_packets(zero_dw_buf, 2u) == STATUS_INVALID_PARAMETER);
-	assert(ghci_validate_flat_packets(overrun_buf, 2u) == STATUS_INVALID_PARAMETER);
+	TEST_CHECK(ghci_validate_flat_packets(valid_buf, 8u) == STATUS_SUCCESS);
+	TEST_CHECK(ghci_validate_flat_packets(zero_dw_buf, 2u) == STATUS_INVALID_PARAMETER);
+	TEST_CHECK(ghci_validate_flat_packets(overrun_buf, 2u) == STATUS_INVALID_PARAMETER);
 
 	/* Verifies every privileged or nested-execute opcode is rejected. */
 	for (i = 0; i < sizeof(forbidden_ops) / sizeof(forbidden_ops[0]); i++) {
@@ -70,7 +78,7 @@ main(void)
 		pkt[1] = 0u;
 		pkt[2] = 0u;
 		pkt[3] = 0u;
-		assert(ghci_validate_flat_packets(pkt, 4u) == STATUS_PRIVILEGE_NOT_HELD);
+		TEST_CHECK(ghci_validate_flat_packets(pkt, 4u) == STATUS_PRIVILEGE_NOT_HELD);
 	}
 
 	/* Rejects CMD_WRITE_TIMESTAMP with HOST_PA, but allows GPUVA timestamps. */
@@ -78,13 +86,13 @@ main(void)
 	ts_host[1] = 0u;
 	ts_host[2] = 0u;
 	ts_host[3] = 0u;
-	assert(ghci_validate_flat_packets(ts_host, 4u) == STATUS_PRIVILEGE_NOT_HELD);
+	TEST_CHECK(ghci_validate_flat_packets(ts_host, 4u) == STATUS_PRIVILEGE_NOT_HELD);
 
 	ts_va[0] = GHCI_MAKE_HEADER(GHCI_CMD_WRITE_TIMESTAMP, 4u, 0);
 	ts_va[1] = 0u;
 	ts_va[2] = 0u;
 	ts_va[3] = 0u;
-	assert(ghci_validate_flat_packets(ts_va, 4u) == STATUS_SUCCESS);
+	TEST_CHECK(ghci_validate_flat_packets(ts_va, 4u) == STATUS_SUCCESS);
 
 	/* Verifies 64-bit split physical address patching into command dwords. */
 	patch.dword_offset = 1u;
@@ -92,9 +100,9 @@ main(void)
 	patch.alloc_phys_addr = 0x123456789ABC0000ULL;
 	patch.alloc_offset = 0x1000ULL;
 	patch.split_64 = 1;
-	assert(ghci_patch_flat_buffer(ts_va, 4u, &patch, 1u) == STATUS_SUCCESS);
-	assert(ts_va[1] == 0x9ABC1000u);
-	assert(ts_va[2] == 0x12345678u);
+	TEST_CHECK(ghci_patch_flat_buffer(ts_va, 4u, &patch, 1u) == STATUS_SUCCESS);
+	TEST_CHECK(ts_va[1] == 0x9ABC1000u);
+	TEST_CHECK(ts_va[2] == 0x12345678u);
 
 	printf("test_flat_validator: ALL PASSED\n");
 

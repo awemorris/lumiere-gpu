@@ -179,6 +179,7 @@
 #define GSI1_PATCH_VTX_IN 123u		/* Input patch vertex count (TCS) */
 #define GSI1_TESS_COORD_U 124u		/* Tessellation domain coordinate u (TES) */
 #define GSI1_TESS_COORD_V 125u		/* Tessellation domain coordinate v (TES) */
+#define GSI1_VIEW_IDX 126u		/* Multiview view index (GHCI 1.1 CAP_MULTIVIEW) */
 #define GSI1_REGISTERS_MAX 63u		/* r0-r62 */
 
 /* The fragment warp's inputs (section 12.11). */
@@ -217,6 +218,8 @@
 #define GSI1_LDA(word, vertex) \
 	((((word) & 0x7Fu) << 2) | ((vertex) & 3u) | ((((vertex) >> 2) & 7u) << 9))
 #define GSI1_PT_VARYING(w) (4u + (w))
+#define GSI1_PT_LAYER 68u		/* Fragment PT word 68: LAYER (GHCI 1.1) */
+#define GSI1_PT_VIEWPORT_INDEX 69u	/* Fragment PT word 69: VIEWPORT_INDEX (GHCI 1.1) */
 #define GSI1_VARYING_WORDS 64u
 
 /*
@@ -348,19 +351,27 @@
 #define GSI1_F3_MAX 6u
 #define GSI1_F3_MAXU 7u
 
-/* LOAD and STORE: funct3. */
+/* LOAD and STORE: funct3 (GHCI 1.1 adds 8/16-bit LB/LH/LBU/LHU/SB/SH). */
+#define GSI1_F3_LB 0u
+#define GSI1_F3_LH 1u
 #define GSI1_F3_LW 2u
 #define GSI1_F3_LD64 3u
+#define GSI1_F3_LBU 4u
+#define GSI1_F3_LHU 5u
 #define GSI1_F3_LWC 6u
+#define GSI1_F3_SB 0u
+#define GSI1_F3_SH 1u
 #define GSI1_F3_SW 2u
 #define GSI1_F3_SD64 3u
 
-/* LOAD and STORE: the sub field (word1 [21:17]). */
+/* LOAD and STORE: the sub field (word1 [21:17]); [3:2] VMM memory order (GHCI 1.1). */
 #define GSI1_MEM_A32 0u
 #define GSI1_MEM_A64 2u
 #define GSI1_SW_PLAIN 0u
 #define GSI1_SW_X 1u
 #define GSI1_SW_A64 2u
+#define GSI1_MEM_ORDER_ACQ (1u << 2)	/* LOAD sub[3:2] = 01 (.acq, CAP_VULKAN_MEMORY_MODEL) */
+#define GSI1_MEM_ORDER_REL (2u << 2)	/* STORE sub[3:2] = 10 (.rel, CAP_VULKAN_MEMORY_MODEL) */
 
 /* BRANCH: funct3 (warp branches; the offset counts instructions). */
 #define GSI1_F3_BANY 0u
@@ -406,6 +417,29 @@
 #define GSI1_FENCE_GLOBAL 1u
 #define GSI1_FENCE_SHARED 2u
 #define GSI1_FENCE_ACQUIRE 4u
+/* GHCI 1.1 Vulkan Memory Model fence imm[7:3], LDS/STS sub, R4 fmt, and atom order */
+#define GSI1_FENCE_SCOPE_SHIFT 3u
+#define GSI1_FENCE_SCOPE_SUBGROUP (0u << 3)
+#define GSI1_FENCE_SCOPE_WORKGROUP (1u << 3)
+#define GSI1_FENCE_SCOPE_DEVICE (2u << 3)
+#define GSI1_FENCE_SCOPE_QUEUE_FAMILY (3u << 3)
+#define GSI1_FENCE_AVAIL (1u << 5)
+#define GSI1_FENCE_VIS (1u << 6)
+#define GSI1_FENCE_NONPRIVATE (1u << 7)
+#define GSI1_LDS_U32 0u
+#define GSI1_LDS_S8 1u
+#define GSI1_LDS_U8 2u
+#define GSI1_LDS_S16 3u
+#define GSI1_LDS_U16 4u
+#define GSI1_STS_U32 0u
+#define GSI1_STS_8 1u
+#define GSI1_STS_16 2u
+#define GSI1_VMM_ORD_RELAXED 0u
+#define GSI1_VMM_ORD_ACQ 1u
+#define GSI1_VMM_ORD_REL 2u
+#define GSI1_VMM_ORD_ACQ_REL 3u
+#define GSI1_R4_FMT_32 0u
+#define GSI1_R4_FMT_64 1u
 #define GSI1_ATOM_AND 0u
 #define GSI1_ATOM_OR 1u
 #define GSI1_ATOM_XOR 2u
@@ -448,10 +482,35 @@
 #define GSI1_QD_BCAST 5u		/* the quad's lane 0 */
 
 /* custom-2: funct3 and funct7 (packh and unpackh are always there). */
+#define GSI1_F3_DOT 3u			/* custom-2 R4 fmt=01 integer dot product (GHCI 1.1) */
+#define GSI1_DOT_SDOT4 0u
+#define GSI1_DOT_UDOT4 1u
+#define GSI1_DOT_SUDOT4 2u
+#define GSI1_DOT_SDOT2 3u
+#define GSI1_DOT_UDOT2 4u
+#define GSI1_DOT_SUDOT2 5u
+#define GSI1_F3_I8_ALU 5u		/* custom-2 Int8 ALU (funct7 3..9, CAP_SHADER_INT8) */
+#define GSI1_F7_IADD4 3u
+#define GSI1_F7_ISUB4 4u
+#define GSI1_F7_IMUL4 5u
+#define GSI1_F7_IMIN4 6u
+#define GSI1_F7_IMAX4 7u
+#define GSI1_F7_UMIN4 8u
+#define GSI1_F7_UMAX4 9u
+#define GSI1_F3_I8_CMP 6u		/* custom-2 Int8 CMP (funct7 4..9, CAP_SHADER_INT8) */
+#define GSI1_F7_ICMP4_LT 4u
+#define GSI1_F7_ICMP4_GE 5u
+#define GSI1_F7_ICMP4_EQ 6u
+#define GSI1_F7_ICMP4_NE 7u
+#define GSI1_F7_ICMP4_ULT 8u
+#define GSI1_F7_ICMP4_UGE 9u
 #define GSI1_F3_PACK 7u
 #define GSI1_F7_PACKH 0u
 #define GSI1_F7_UNPACKH 1u		/* sub 0 low, 1 high */
 #define GSI1_F7_SWAPH 2u
+#define GSI1_F7_SEXT_B 3u		/* sub[1:0] byte lane (CAP_SHADER_INT8) */
+#define GSI1_F7_ZEXT_B 4u		/* sub[1:0] byte lane (CAP_SHADER_INT8) */
+#define GSI1_F7_PACKB4 5u		/* {rs2[15:0], rs1[15:0]} (CAP_SHADER_INT8) */
 
 /* custom-3: funct3 and sub. */
 #define GSI1_F3_SEL 0u			/* R4 */

@@ -54,7 +54,10 @@ static struct dma_fence *ghci_sched_run_job(struct drm_sched_job *sched_job)
 	struct ghci_job *job = to_ghci_job(sched_job);
 	struct ghci_device *gdev = job->gdev;
 	struct ghci_vm *vm = job->vm;
+	struct ghci_hw_fence *hf;
 	struct dma_fence *fence;
+	bool emitted_any = false;
+	u64 reset_epoch;
 	u32 i;
 	int ret = 0;
 
@@ -62,66 +65,133 @@ static struct dma_fence *ghci_sched_run_job(struct drm_sched_job *sched_job)
 	    READ_ONCE(vm->state) != DRM_GHCI_VM_USABLE)
 		return ghci_make_aborted_fence(gdev, -ECANCELED);
 
+	/* Pre-allocate hardware fence before taking ring_lock or emitting any
+	 * packet so we can never fail ENOMEM after packets enter the ring. */
+	hf = ghci_hw_fence_alloc();
+	if (!hf)
+		return ghci_make_aborted_fence(gdev, -ENOMEM);
+
 	mutex_lock(&gdev->ring_lock);
 	if (!READ_ONCE(gdev->running) ||
 	    READ_ONCE(vm->state) != DRM_GHCI_VM_USABLE) {
 		mutex_unlock(&gdev->ring_lock);
+		kfree(hf);
 		return ghci_make_aborted_fence(gdev, -ECANCELED);
 	}
+	reset_epoch = atomic64_read(&gdev->reset_epoch);
 
 	if (job->type == GHCI_JOB_VM_BIND) {
-		ret = ghci_vm_emit_bind_locked(gdev, job);
-		if (ret)
+		ret = ghci_vm_emit_bind_locked(gdev, job, &emitted_any);
+		if (ret && ret != -ETIMEDOUT && ret != -ECANCELED &&
+		    ret != -ENODEV)
 			WRITE_ONCE(vm->state, DRM_GHCI_VM_GUILTY);
-	} else if (ghci_has_walker(gdev)) {
-		if (job->num_chunks && gdev->active_session != vm->session_id) {
-			u32 p[2] = {
-				GHCI_MAKE_HEADER(GHCI_CMD_BIND_SESSION, 2, 0),
-				vm->session_id,
-			};
-
-			ret = ghci_ring_emit_locked(gdev, p, ARRAY_SIZE(p));
-			if (!ret)
-				gdev->active_session = vm->session_id;
-		}
-		for (i = 0; !ret && i < job->num_chunks; i++) {
-			u32 p[4] = {
-				GHCI_MAKE_HEADER(GHCI_CMD_EXECUTE_COMMANDS, 4, 0),
-				lower_32_bits(job->chunks[i].addr),
-				upper_32_bits(job->chunks[i].addr),
-				job->chunks[i].dwords,
-			};
-
-			ret = ghci_ring_emit_locked(gdev, p, ARRAY_SIZE(p));
-		}
 	} else {
-		if (ghci_has_prot(gdev) && job->num_chunks &&
-		    gdev->active_session != vm->session_id) {
+		bool use_sec = ghci_use_secondary_ring(gdev);
+		bool need_bind = ghci_has_sessions(gdev) && job->num_chunks &&
+				 gdev->active_session != vm->session_id;
+		u64 est_dwords = (need_bind ? 2ULL : 0ULL) + 6ULL;
+
+		if (use_sec) {
+			est_dwords += (u64)job->num_chunks * 4ULL;
+		} else {
+			for (i = 0; i < job->num_chunks; i++)
+				est_dwords += job->chunks[i].dwords;
+		}
+
+		/*
+		 * Reserve full job + fence + worst-case wrap padding upfront
+		 * whenever it fits in the ring so the entire job is atomic
+		 * (all-or-nothing, L-02).
+		 */
+		if (est_dwords + 256ULL < gdev->ring_dwords) {
+			ret = ghci_ring_wait_room_locked(gdev,
+							 (u32)(est_dwords + 256ULL));
+		}
+
+		if (!ret && need_bind) {
 			u32 p[2] = {
 				GHCI_MAKE_HEADER(GHCI_CMD_BIND_SESSION, 2, 0),
 				vm->session_id,
 			};
 
 			ret = ghci_ring_emit_locked(gdev, p, ARRAY_SIZE(p));
-			if (!ret)
+			if (!ret) {
 				gdev->active_session = vm->session_id;
+				emitted_any = true;
+			}
 		}
-		for (i = 0; !ret && i < job->num_chunks; i++) {
-			ret = ghci_ring_emit_locked(gdev, job->chunks[i].kbuf,
-						    job->chunks[i].dwords);
+
+		if (use_sec) {
+			for (i = 0; !ret && i < job->num_chunks; i++) {
+				u32 p[4] = {
+					GHCI_MAKE_HEADER(GHCI_CMD_EXECUTE_COMMANDS, 4, 0),
+					lower_32_bits(job->chunks[i].addr),
+					upper_32_bits(job->chunks[i].addr),
+					job->chunks[i].dwords,
+				};
+
+				ret = ghci_ring_emit_locked(gdev, p, ARRAY_SIZE(p));
+				if (!ret)
+					emitted_any = true;
+			}
+		} else {
+			for (i = 0; !ret && i < job->num_chunks; i++) {
+				/* Streaming chunks may publish packets before a
+				 * later timeout; mark emitted_any conservatively
+				 * when the chunk exceeds the ring size. */
+				if (job->chunks[i].dwords >= gdev->ring_dwords)
+					emitted_any = true;
+				ret = ghci_ring_emit_locked(gdev,
+							    job->chunks[i].kbuf,
+							    job->chunks[i].dwords);
+				if (!ret)
+					emitted_any = true;
+			}
 		}
 	}
 
 	if (ret) {
+		/*
+		 * L-02: if any packet of this job entered the ring and the GPU
+		 * has not been reset yet, NEVER return an already-signaled
+		 * aborted fence (which would let free_job drop BOs/unref_vmas
+		 * while the GPU may still touch them). Queue a reset-gated
+		 * unsignaled fence and escalate to whole-device reset instead.
+		 */
+		if (emitted_any && READ_ONCE(gdev->running) &&
+		    atomic64_read(&gdev->reset_epoch) == reset_epoch) {
+			fence = ghci_ring_queue_reset_fence_locked(gdev, hf, ret);
+			mutex_unlock(&gdev->ring_lock);
+			WRITE_ONCE(gdev->force_reset, true);
+			ghci_sched_queue_fault(gdev);
+			return fence;
+		}
 		mutex_unlock(&gdev->ring_lock);
+		kfree(hf);
 		return ghci_make_aborted_fence(gdev, ret);
 	}
 
-	fence = ghci_ring_submit_fence_locked(gdev);
-	mutex_unlock(&gdev->ring_lock);
+	fence = ghci_ring_submit_fence_prealloc_locked(gdev, hf);
+	if (IS_ERR(fence)) {
+		int ferr = PTR_ERR(fence);
 
-	if (IS_ERR(fence))
-		return ghci_make_aborted_fence(gdev, PTR_ERR(fence));
+		if (emitted_any && READ_ONCE(gdev->running) &&
+		    atomic64_read(&gdev->reset_epoch) == reset_epoch) {
+			struct ghci_hw_fence *rhf = ghci_hw_fence_alloc();
+
+			if (rhf) {
+				fence = ghci_ring_queue_reset_fence_locked(gdev, rhf,
+									   ferr);
+				mutex_unlock(&gdev->ring_lock);
+				WRITE_ONCE(gdev->force_reset, true);
+				ghci_sched_queue_fault(gdev);
+				return fence;
+			}
+		}
+		mutex_unlock(&gdev->ring_lock);
+		return ghci_make_aborted_fence(gdev, ferr);
+	}
+	mutex_unlock(&gdev->ring_lock);
 
 	return fence;
 }
@@ -137,7 +207,8 @@ static void ghci_recover(struct ghci_device *gdev,
 
 	mutex_lock(&gdev->reset_lock);
 
-	drm_sched_stop(&gdev->sched, NULL);
+	/* L-03: pass bad_job so drm_sched returns it to pending_list for free_job. */
+	drm_sched_stop(&gdev->sched, bad_job);
 	hrtimer_cancel(&gdev->poll_timer);
 
 	fault_info = ghci_read(gdev, GHCI_REG_FAULT_INFO);
@@ -176,6 +247,7 @@ static void ghci_recover(struct ghci_device *gdev,
 	if (ret) {
 		drm_err(&gdev->drm, "GPU recovery reset failed (%d)\n", ret);
 	} else {
+		ghci_vm_reap_zombies(gdev);
 		ghci_vm_replay_all(gdev);
 	}
 
@@ -188,6 +260,11 @@ static void ghci_recover(struct ghci_device *gdev,
 	mutex_unlock(&gdev->reset_lock);
 }
 
+void ghci_sched_recover(struct ghci_device *gdev)
+{
+	ghci_recover(gdev, NULL);
+}
+
 static enum drm_gpu_sched_stat ghci_sched_timedout_job(struct drm_sched_job *sched_job)
 {
 	struct ghci_job *job = to_ghci_job(sched_job);
@@ -196,11 +273,18 @@ static enum drm_gpu_sched_stat ghci_sched_timedout_job(struct drm_sched_job *sch
 	/*
 	 * In polled mode a job might have actually completed just before the
 	 * timeout fired; advance fences before declaring a hang.
+	 * L-03: re-attach sched_job to pending_list via stop/start before
+	 * returning NOMINAL so free_job still runs and drops job->vm.
 	 */
 	ghci_fence_process(gdev);
 	if (sched_job->s_fence->parent &&
-	    dma_fence_is_signaled(sched_job->s_fence->parent))
+	    dma_fence_is_signaled(sched_job->s_fence->parent)) {
+		mutex_lock(&gdev->reset_lock);
+		drm_sched_stop(&gdev->sched, sched_job);
+		drm_sched_start(&gdev->sched);
+		mutex_unlock(&gdev->reset_lock);
 		return DRM_GPU_SCHED_STAT_NOMINAL;
+	}
 
 	ghci_recover(gdev, sched_job);
 
@@ -211,6 +295,20 @@ static enum drm_gpu_sched_stat ghci_sched_timedout_job(struct drm_sched_job *sch
 static void ghci_job_cleanup_payload(struct ghci_job *job)
 {
 	u32 i;
+
+	/* Release L-05 protected-map reservations if VM_BIND failed pre-commit. */
+	if (job->type == GHCI_JOB_VM_BIND && !job->bind_committed &&
+	    job->bos && job->bind_ops) {
+		u32 map_idx = 0;
+
+		for (i = 0; i < job->num_bind_ops && map_idx < job->num_bos; i++) {
+			if (job->bind_ops[i].op == DRM_GHCI_VM_BIND_OP_MAP) {
+				ghci_bo_map_unref(to_ghci_bo(job->bos[map_idx++]),
+						  !!(job->bind_ops[i].vm_flags &
+						     GHCI_VM_FLAG_PROTECTED));
+			}
+		}
+	}
 
 	for (i = 0; i < job->num_bos; i++)
 		drm_gem_object_put(job->bos[i]);
@@ -251,6 +349,11 @@ void ghci_sched_process_fault(struct ghci_device *gdev)
 
 	if (!READ_ONCE(gdev->running))
 		return;
+
+	if (xchg(&gdev->force_reset, false)) {
+		ghci_recover(gdev, NULL);
+		return;
+	}
 
 	bitmap_zero(faulted_sids, GHCI_TOTAL_SESSIONS);
 

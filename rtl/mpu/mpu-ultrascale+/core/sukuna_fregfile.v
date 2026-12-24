@@ -1,8 +1,6 @@
 // ============================================================================
 // Multi-Port Floating-Point Register File (FPR f0-f31) (Verilog 2005)
-// Complies with design-rule.md:
-//   - Array registers strictly instantiated using am_regfile_ff
-//   - ZERO_REG0 = 0 (f0 is a general FP register, not hardwired to zero)
+// UltraScale+ Optimized: 1W2R Distributed RAM (RAM32M16 LUTRAM via am_ram_dist)
 // ============================================================================
 
 `include "sukuna_defines.vh"
@@ -27,27 +25,40 @@ module sukuna_fregfile #(
   input  wire [XLEN-1:0] wdata_i
 );
 
-  am_regfile_ff #(
+  am_ram_dist #(
     .W        (XLEN),
-    .AW       (5),
+    .ADDR_W   (5),
     .DEPTH    (32),
-    .ZERO_REG0(0)
-  ) u_fpr_bank (
-    .clk    (clk_i),
-    .rst_n  (rst_ni),
-    .we0    (wen_i),
-    .waddr0 (waddr_i),
-    .wdata0 (wdata_i),
-    .we1    (1'b0),
-    .waddr1 (5'd0),
-    .wdata1 ({XLEN{1'b0}}),
-    .we2    (1'b0),
-    .waddr2 (5'd0),
-    .wdata2 ({XLEN{1'b0}}),
-    .raddr_a(raddr_rs1_i),
-    .rdata_a(rdata_rs1_o),
-    .raddr_b(raddr_rs2_i),
-    .rdata_b(rdata_rs2_o)
+    .PIPE     (0),
+    .FWD_WRITE(0),
+    .INIT_ZERO(1)
+  ) u_fpr_rs1 (
+    .clk  (clk_i),
+    .rst_n(rst_ni),
+    .we   (wen_i),
+    .waddr(waddr_i),
+    .wdata(wdata_i),
+    .re   (1'b1),
+    .raddr(raddr_rs1_i),
+    .rdata(rdata_rs1_o)
+  );
+
+  am_ram_dist #(
+    .W        (XLEN),
+    .ADDR_W   (5),
+    .DEPTH    (32),
+    .PIPE     (0),
+    .FWD_WRITE(0),
+    .INIT_ZERO(1)
+  ) u_fpr_rs2 (
+    .clk  (clk_i),
+    .rst_n(rst_ni),
+    .we   (wen_i),
+    .waddr(waddr_i),
+    .wdata(wdata_i),
+    .re   (1'b1),
+    .raddr(raddr_rs2_i),
+    .rdata(rdata_rs2_o)
   );
 
 endmodule

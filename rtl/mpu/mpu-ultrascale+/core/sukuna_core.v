@@ -1,10 +1,10 @@
 // ============================================================================
 // Sukuna Core Top-Level (Verilog 2005)
-// Instantiates:
-//   - 3x Thread Pipelines (Hart 0 Kernel, Hart 1 Foreground, Hart 2 Background)
-//   - Shared Execution Units (FP-EU1, FMA-EU1, CFP-EU1, SIMD-EU1)
-//   - MMU Subsystem (3x L1-ITLB, 3x L1-DTLB, Shared L2-TLB, Shared PTW)
-//   - L1 Cache Subsystem (3x L1I, 3x L1D, Coherence Unit, L2 Arbiter)
+// UltraScale+ Optimized SMT Core (Parameterized NUM_HARTS: 1, 2, 3, ...):
+//   - NUM_HARTS x 5-Stage Thread Pipelines (IF1 -> IF2 -> ID -> EX -> WB)
+//   - 1x Shared IEEE-754 FP64/FP32 Execution Unit (sukuna_fp_unit) w/ RR Arbiter
+//   - Parameterized MMU Subsystem (ITLB, DTLB, Shared L2-TLB, Shared PTW)
+//   - Parameterized L1 Cache Subsystem (L1I, L1D, Coherence, L2 Arbiter)
 // ============================================================================
 
 `include "sukuna_defines.vh"
@@ -15,48 +15,49 @@ module sukuna_core #(
   parameter VADDR_WIDTH     = `VADDR_WIDTH,
   parameter PADDR_WIDTH     = `PADDR_WIDTH,
   parameter CACHE_LINE_BITS = `CACHE_LINE_BITS,
+  parameter FP_MUL_LAT      = `FP_MUL_LAT,
   parameter RESET_PC        = 64'h0000_0000_8000_0000
 )(
-  input  wire                               clk_i,
-  input  wire                               rst_ni,
+  input  wire                                 clk_i,
+  input  wire                                 rst_ni,
 
   // Interrupts from Interrupt Subsystem
-  input  wire [NUM_HARTS-1:0]               meip_i,
-  input  wire [NUM_HARTS-1:0]               seip_i,
-  input  wire [NUM_HARTS-1:0]               mtip_i,
-  input  wire [NUM_HARTS-1:0]               msip_i,
+  input  wire [NUM_HARTS-1:0]                 meip_i,
+  input  wire [NUM_HARTS-1:0]                 seip_i,
+  input  wire [NUM_HARTS-1:0]                 mtip_i,
+  input  wire [NUM_HARTS-1:0]                 msip_i,
 
   // Interface to Shared L2 Cache (Word-aligned: bits [1:0] omitted)
-  output wire                               l2_req_valid_o,
-  output wire                               l2_req_write_o,
-  output wire [3:0]                         l2_req_source_o,
-  output wire [PADDR_WIDTH-1:2]             l2_req_paddr_w_o,
-  output wire [CACHE_LINE_BITS-1:0]         l2_req_wdata_o,
-  input  wire                               l2_req_ready_i,
+  output wire                                 l2_req_valid_o,
+  output wire                                 l2_req_write_o,
+  output wire [3:0]                           l2_req_source_o,
+  output wire [PADDR_WIDTH-1:2]               l2_req_paddr_w_o,
+  output wire [CACHE_LINE_BITS-1:0]           l2_req_wdata_o,
+  input  wire                                 l2_req_ready_i,
 
-  input  wire                               l2_resp_valid_i,
-  input  wire [3:0]                         l2_resp_source_i,
-  input  wire [CACHE_LINE_BITS-1:0]         l2_resp_rdata_i,
-  input  wire                               l2_back_inv_valid_i,
-  input  wire [PADDR_WIDTH-1:2]             l2_back_inv_paddr_w_i,
-  input  wire                               l2_write_pending_i,
+  input  wire                                 l2_resp_valid_i,
+  input  wire [3:0]                           l2_resp_source_i,
+  input  wire [CACHE_LINE_BITS-1:0]           l2_resp_rdata_i,
+  input  wire                                 l2_back_inv_valid_i,
+  input  wire [PADDR_WIDTH-1:2]               l2_back_inv_paddr_w_i,
+  input  wire                                 l2_write_pending_i,
 
   // Dedicated Uncached / MMIO Port
-  output wire [NUM_HARTS-1:0]               uncached_req_valid_o,
-  output wire [NUM_HARTS-1:0]               uncached_req_write_o,
-  output wire [NUM_HARTS*4-1:0]             uncached_req_op_o,
-  output wire [NUM_HARTS*8-1:0]             uncached_req_byte_en_o,
+  output wire [NUM_HARTS-1:0]                 uncached_req_valid_o,
+  output wire [NUM_HARTS-1:0]                 uncached_req_write_o,
+  output wire [NUM_HARTS*4-1:0]               uncached_req_op_o,
+  output wire [NUM_HARTS*8-1:0]               uncached_req_byte_en_o,
   output wire [NUM_HARTS*(PADDR_WIDTH-2)-1:0] uncached_req_paddr_w_o,
-  output wire [NUM_HARTS*XLEN-1:0]          uncached_req_wdata_o,
-  input  wire [NUM_HARTS-1:0]               uncached_req_ready_i,
-  input  wire [NUM_HARTS-1:0]               uncached_resp_valid_i,
-  input  wire [NUM_HARTS*XLEN-1:0]          uncached_resp_rdata_i
+  output wire [NUM_HARTS*XLEN-1:0]            uncached_req_wdata_o,
+  input  wire [NUM_HARTS-1:0]                 uncached_req_ready_i,
+  input  wire [NUM_HARTS-1:0]                 uncached_resp_valid_i,
+  input  wire [NUM_HARTS*XLEN-1:0]            uncached_resp_rdata_i
 );
 
   // Satp and flushes per Hart
-  wire [XLEN-1:0] satp [0:NUM_HARTS-1];
-  wire [NUM_HARTS-1:0] sfence_flush;
-  wire [NUM_HARTS-1:0] fence_i_flush;
+  wire [NUM_HARTS*XLEN-1:0] satp_flat;
+  wire [NUM_HARTS-1:0]      sfence_flush;
+  wire [NUM_HARTS-1:0]      fence_i_flush;
 
   // L1-ITLB lines (word-aligned)
   wire [NUM_HARTS-1:0]                 itlb_req_valid;
@@ -96,29 +97,31 @@ module sukuna_core #(
   wire [NUM_HARTS-1:0]                 snoop_inv_valid;
   wire [NUM_HARTS*(PADDR_WIDTH-2)-1:0] snoop_inv_paddr_w;
 
-  // Shared EX lines
-  wire [NUM_HARTS-1:0]             shared_req_valid;
-  wire [NUM_HARTS*2-1:0]           shared_req_type;
-  wire [NUM_HARTS*5-1:0]           shared_req_rd;
-  wire [NUM_HARTS*XLEN-1:0]        shared_req_src1;
-  wire [NUM_HARTS*XLEN-1:0]        shared_req_src2;
-  wire [NUM_HARTS*XLEN-1:0]        shared_req_src3;
-  wire [NUM_HARTS-1:0]             shared_stall;
-
-  wire                             shared_resp_valid;
-  wire [1:0]                       shared_resp_hart_id;
-  wire [4:0]                       shared_resp_rd;
-  wire [XLEN-1:0]                  shared_resp_data;
+  // Shared FPU Client Interfaces (FF-to-FF across all harts)
+  wire [NUM_HARTS-1:0]      fp_req_valid;
+  wire [NUM_HARTS*5-1:0]    fp_req_rd;
+  wire [NUM_HARTS*7-1:0]    fp_req_funct7;
+  wire [NUM_HARTS*3-1:0]    fp_req_funct3;
+  wire [NUM_HARTS*5-1:0]    fp_req_rs2;
+  wire [NUM_HARTS*XLEN-1:0] fp_req_fpr1;
+  wire [NUM_HARTS*XLEN-1:0] fp_req_fpr2;
+  wire [NUM_HARTS*XLEN-1:0] fp_req_gpr1;
+  wire [NUM_HARTS-1:0]      fp_grant;
+  wire [NUM_HARTS-1:0]      fp_resp_valid;
+  wire [4:0]                sfpu_out_rd;
+  wire [XLEN-1:0]           sfpu_out_data;
+  wire                      sfpu_out_wfpr;
+  wire                      sfpu_out_wgpr;
 
   // PTW to L1 Subsys L2 Arbiter
-  wire                             ptw_mem_req_valid;
-  wire [PADDR_WIDTH-1:2]           ptw_mem_req_paddr_w;
-  wire                             ptw_mem_req_ready;
-  wire                             ptw_mem_resp_valid;
-  wire [XLEN-1:0]                  ptw_mem_resp_data;
+  wire                   ptw_mem_req_valid;
+  wire [PADDR_WIDTH-1:2] ptw_mem_req_paddr_w;
+  wire                   ptw_mem_req_ready;
+  wire                   ptw_mem_resp_valid;
+  wire [XLEN-1:0]        ptw_mem_resp_data;
 
-  // Registered per-Hart store-pipeline drain status (L1D sbuf + L2 arbiter + L2 cache)
-  reg [NUM_HARTS-1:0] l1d_sbuf_all_empty_q; /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
+  // Registered per-Hart store-pipeline drain status
+  reg [NUM_HARTS-1:0] l1d_sbuf_all_empty_q;
   integer sh;
   always @(posedge clk_i or negedge rst_ni) begin
     if (!rst_ni) begin
@@ -130,12 +133,117 @@ module sukuna_core #(
     end
   end
 
-  // Instantiating 3 Thread Pipelines (SMT)
+  // --------------------------------------------------------------------------
+  // Shared IEEE-754 FP64/FP32 Unit + Round-Robin Arbiter across NUM_HARTS
+  // --------------------------------------------------------------------------
+  reg            sfpu_busy_q;
+  reg [1:0]      sfpu_owner_q;
+  reg [1:0]      sfpu_rr_q;
+  reg            sfpu_valid_q;
+  reg [4:0]      sfpu_rd_q;
+  reg [6:0]      sfpu_funct7_q;
+  reg [2:0]      sfpu_funct3_q;
+  reg [4:0]      sfpu_rs2_q;
+  reg [XLEN-1:0] sfpu_fpr1_q;
+  reg [XLEN-1:0] sfpu_fpr2_q;
+  reg [XLEN-1:0] sfpu_gpr1_q;
+
+  wire sfpu_unit_busy;
+  wire sfpu_out_valid;
+
+  reg       arb_has_req;
+  reg [1:0] arb_win_h;
+  integer ah, cand_h;
+  always @(*) begin
+    arb_has_req = 1'b0;
+    arb_win_h   = 2'd0;
+    for (ah = 0; ah < NUM_HARTS; ah = ah + 1) begin
+      cand_h = {30'd0, sfpu_rr_q} + ah;
+      if (cand_h >= NUM_HARTS) cand_h = cand_h - NUM_HARTS;
+      if (!arb_has_req && fp_req_valid[cand_h]) begin
+        arb_has_req = 1'b1;
+        arb_win_h   = cand_h[1:0];
+      end
+    end
+  end
+
+  wire arb_fire = !sfpu_busy_q && arb_has_req;
+
+  genvar gh;
+  generate
+    for (gh = 0; gh < NUM_HARTS; gh = gh + 1) begin : gen_fp_hs
+      assign fp_grant[gh]      = arb_fire && (arb_win_h == gh[1:0]);
+      assign fp_resp_valid[gh] = sfpu_out_valid && (sfpu_owner_q == gh[1:0]);
+    end
+  endgenerate
+
+  wire [1:0] next_rr = (arb_win_h + 2'd1 >= NUM_HARTS[1:0]) ? 2'd0 : (arb_win_h + 2'd1);
+
+  always @(posedge clk_i or negedge rst_ni) begin
+    if (!rst_ni) begin
+      sfpu_busy_q   <= 1'b0;
+      sfpu_owner_q  <= 2'd0;
+      sfpu_rr_q     <= 2'd0;
+      sfpu_valid_q  <= 1'b0;
+      sfpu_rd_q     <= 5'd0;
+      sfpu_funct7_q <= 7'd0;
+      sfpu_funct3_q <= 3'd0;
+      sfpu_rs2_q    <= 5'd0;
+      sfpu_fpr1_q   <= {XLEN{1'b0}};
+      sfpu_fpr2_q   <= {XLEN{1'b0}};
+      sfpu_gpr1_q   <= {XLEN{1'b0}};
+    end else begin
+      sfpu_valid_q <= 1'b0;
+      if (arb_fire) begin
+        sfpu_busy_q   <= 1'b1;
+        sfpu_owner_q  <= arb_win_h;
+        sfpu_rr_q     <= next_rr;
+        sfpu_valid_q  <= 1'b1;
+        sfpu_rd_q     <= fp_req_rd[arb_win_h*5 +: 5];
+        sfpu_funct7_q <= fp_req_funct7[arb_win_h*7 +: 7];
+        sfpu_funct3_q <= fp_req_funct3[arb_win_h*3 +: 3];
+        sfpu_rs2_q    <= fp_req_rs2[arb_win_h*5 +: 5];
+        sfpu_fpr1_q   <= fp_req_fpr1[arb_win_h*XLEN +: XLEN];
+        sfpu_fpr2_q   <= fp_req_fpr2[arb_win_h*XLEN +: XLEN];
+        sfpu_gpr1_q   <= fp_req_gpr1[arb_win_h*XLEN +: XLEN];
+      end else if (sfpu_busy_q && sfpu_out_valid) begin
+        sfpu_busy_q <= 1'b0;
+      end
+    end
+  end
+
+  sukuna_fp_unit #(
+    .XLEN   (XLEN),
+    .MUL_LAT(FP_MUL_LAT)
+  ) u_shared_fp_unit (
+    .clk_i       (clk_i),
+    .rst_ni      (rst_ni),
+    .flush_i     (1'b0),
+    .stall_i     (1'b0),
+    .valid_i     (sfpu_valid_q),
+    .funct7_i    (sfpu_funct7_q),
+    .funct3_i    (sfpu_funct3_q),
+    .rs2_field_i (sfpu_rs2_q),
+    .rd_i        (sfpu_rd_q),
+    .fpr_src1_i  (sfpu_fpr1_q),
+    .fpr_src2_i  (sfpu_fpr2_q),
+    .gpr_src1_i  (sfpu_gpr1_q),
+    .busy_o      (sfpu_unit_busy),
+    .valid_o     (sfpu_out_valid),
+    .rd_o        (sfpu_out_rd),
+    .fp_result_o (sfpu_out_data),
+    .writes_fpr_o(sfpu_out_wfpr),
+    .writes_gpr_o(sfpu_out_wgpr)
+  );
+
+  wire _unused_sfpu = sfpu_unit_busy;
+
+  // --------------------------------------------------------------------------
+  // Instantiating NUM_HARTS Thread Pipelines (SMT)
+  // --------------------------------------------------------------------------
   genvar h;
   generate
     for (h = 0; h < NUM_HARTS; h = h + 1) begin : gen_threads
-      wire resp_valid_h = shared_resp_valid && (shared_resp_hart_id == h[1:0]);
-
       sukuna_thread_pipe #(
         .HART_ID    (h),
         .XLEN       (XLEN),
@@ -143,49 +251,49 @@ module sukuna_core #(
         .PADDR_WIDTH(PADDR_WIDTH),
         .RESET_PC   (RESET_PC)
       ) u_thread (
-        .clk_i              (clk_i),
-        .rst_ni             (rst_ni),
-        .meip_i             (meip_i[h]),
-        .seip_i             (seip_i[h]),
-        .mtip_i             (mtip_i[h]),
-        .msip_i             (msip_i[h]),
-        .satp_o             (satp[h]),
-        .sfence_flush_o     (sfence_flush[h]),
+        .clk_i                 (clk_i),
+        .rst_ni                (rst_ni),
+        .meip_i                (meip_i[h]),
+        .seip_i                (seip_i[h]),
+        .mtip_i                (mtip_i[h]),
+        .msip_i                (msip_i[h]),
+        .satp_o                (satp_flat[h*XLEN +: XLEN]),
+        .sfence_flush_o        (sfence_flush[h]),
 
-        .itlb_req_valid_o   (itlb_req_valid[h]),
-        .itlb_vaddr_w_o     (itlb_vaddr_w[h*(VADDR_WIDTH-2) +: (VADDR_WIDTH-2)]),
-        .itlb_hit_i         (itlb_hit[h]),
-        .itlb_paddr_w_i     (itlb_paddr_w[h*(PADDR_WIDTH-2) +: (PADDR_WIDTH-2)]),
-        .itlb_fault_i       (itlb_fault[h]),
+        .itlb_req_valid_o      (itlb_req_valid[h]),
+        .itlb_vaddr_w_o        (itlb_vaddr_w[h*(VADDR_WIDTH-2) +: (VADDR_WIDTH-2)]),
+        .itlb_hit_i            (itlb_hit[h]),
+        .itlb_paddr_w_i        (itlb_paddr_w[h*(PADDR_WIDTH-2) +: (PADDR_WIDTH-2)]),
+        .itlb_fault_i          (itlb_fault[h]),
 
-        .l1i_req_valid_o    (l1i_req_valid[h]),
-        .l1i_stall_o        (l1i_stall[h]),
-        .l1i_flush_o        (l1i_flush[h]),
-        .l1i_paddr_w_o      (l1i_paddr_w[h*(PADDR_WIDTH-2) +: (PADDR_WIDTH-2)]),
-        .l1i_resp_valid_i   (l1i_resp_valid[h]),
-        .l1i_inst_i         (l1i_inst[h*64 +: 64]),
-        .l1i_miss_i         (l1i_miss[h]),
-        .fence_i_flush_o    (fence_i_flush[h]),
+        .l1i_req_valid_o       (l1i_req_valid[h]),
+        .l1i_stall_o           (l1i_stall[h]),
+        .l1i_flush_o           (l1i_flush[h]),
+        .l1i_paddr_w_o         (l1i_paddr_w[h*(PADDR_WIDTH-2) +: (PADDR_WIDTH-2)]),
+        .l1i_resp_valid_i      (l1i_resp_valid[h]),
+        .l1i_inst_i            (l1i_inst[h*64 +: 64]),
+        .l1i_miss_i            (l1i_miss[h]),
+        .fence_i_flush_o       (fence_i_flush[h]),
 
-        .dtlb_lookup_valid_o(dtlb_lookup_valid[h]),
-        .dtlb_vaddr_w_o     (dtlb_vaddr_w[h*(VADDR_WIDTH-2) +: (VADDR_WIDTH-2)]),
-        .dtlb_hit_i         (dtlb_hit[h]),
-        .dtlb_paddr_w_i     (dtlb_paddr_w[h*(PADDR_WIDTH-2) +: (PADDR_WIDTH-2)]),
-        .dtlb_fault_i       (dtlb_fault[h]),
+        .dtlb_lookup_valid_o   (dtlb_lookup_valid[h]),
+        .dtlb_vaddr_w_o        (dtlb_vaddr_w[h*(VADDR_WIDTH-2) +: (VADDR_WIDTH-2)]),
+        .dtlb_hit_i            (dtlb_hit[h]),
+        .dtlb_paddr_w_i        (dtlb_paddr_w[h*(PADDR_WIDTH-2) +: (PADDR_WIDTH-2)]),
+        .dtlb_fault_i          (dtlb_fault[h]),
 
-        .l1d_req_valid_o    (l1d_req_valid[h]),
-        .l1d_req_write_o    (l1d_req_write[h]),
-        .l1d_req_op_o       (l1d_req_op[h*4 +: 4]),
-        .l1d_req_byte_en_o  (l1d_req_byte_en[h*8 +: 8]),
-        .l1d_paddr_w_o      (l1d_paddr_w[h*(PADDR_WIDTH-2) +: (PADDR_WIDTH-2)]),
-        .l1d_wdata_o        (l1d_wdata[h*XLEN +: XLEN]),
-        .l1d_req_ready_i    (l1d_req_ready[h]),
-        .l1d_resp_valid_i   (l1d_resp_valid[h]),
-        .l1d_rdata_i        (l1d_rdata[h*XLEN +: XLEN]),
-        .l1d_miss_stall_i   (l1d_miss_stall[h]),
-        .l1d_sbuf_empty_i   (l1d_sbuf_all_empty_q[h]),
-        .snoop_inv_valid_i  (snoop_inv_valid[h]),
-        .snoop_inv_paddr_w_i(snoop_inv_paddr_w[h*(PADDR_WIDTH-2) +: (PADDR_WIDTH-2)]),
+        .l1d_req_valid_o       (l1d_req_valid[h]),
+        .l1d_req_write_o       (l1d_req_write[h]),
+        .l1d_req_op_o          (l1d_req_op[h*4 +: 4]),
+        .l1d_req_byte_en_o     (l1d_req_byte_en[h*8 +: 8]),
+        .l1d_paddr_w_o         (l1d_paddr_w[h*(PADDR_WIDTH-2) +: (PADDR_WIDTH-2)]),
+        .l1d_wdata_o           (l1d_wdata[h*XLEN +: XLEN]),
+        .l1d_req_ready_i       (l1d_req_ready[h]),
+        .l1d_resp_valid_i      (l1d_resp_valid[h]),
+        .l1d_rdata_i           (l1d_rdata[h*XLEN +: XLEN]),
+        .l1d_miss_stall_i      (l1d_miss_stall[h]),
+        .l1d_sbuf_empty_i      (l1d_sbuf_all_empty_q[h]),
+        .snoop_inv_valid_i     (snoop_inv_valid[h]),
+        .snoop_inv_paddr_w_i   (snoop_inv_paddr_w[h*(PADDR_WIDTH-2) +: (PADDR_WIDTH-2)]),
 
         .uncached_req_valid_o  (uncached_req_valid_o[h]),
         .uncached_req_write_o  (uncached_req_write_o[h]),
@@ -197,42 +305,27 @@ module sukuna_core #(
         .uncached_resp_valid_i (uncached_resp_valid_i[h]),
         .uncached_resp_rdata_i (uncached_resp_rdata_i[h*XLEN +: XLEN]),
 
-        .shared_req_valid_o (shared_req_valid[h]),
-        .shared_req_type_o  (shared_req_type[h*2 +: 2]),
-        .shared_req_rd_o    (shared_req_rd[h*5 +: 5]),
-        .shared_req_src1_o  (shared_req_src1[h*XLEN +: XLEN]),
-        .shared_req_src2_o  (shared_req_src2[h*XLEN +: XLEN]),
-        .shared_req_src3_o  (shared_req_src3[h*XLEN +: XLEN]),
-        .shared_stall_i     (shared_stall[h]),
-
-        .shared_resp_valid_i(resp_valid_h),
-        .shared_resp_rd_i   (shared_resp_rd),
-        .shared_resp_data_i (shared_resp_data)
+        .fp_req_valid_o        (fp_req_valid[h]),
+        .fp_req_rd_o           (fp_req_rd[h*5 +: 5]),
+        .fp_req_funct7_o       (fp_req_funct7[h*7 +: 7]),
+        .fp_req_funct3_o       (fp_req_funct3[h*3 +: 3]),
+        .fp_req_rs2_o          (fp_req_rs2[h*5 +: 5]),
+        .fp_req_fpr1_o         (fp_req_fpr1[h*XLEN +: XLEN]),
+        .fp_req_fpr2_o         (fp_req_fpr2[h*XLEN +: XLEN]),
+        .fp_req_gpr1_o         (fp_req_gpr1[h*XLEN +: XLEN]),
+        .fp_grant_i            (fp_grant[h]),
+        .fp_resp_valid_i       (fp_resp_valid[h]),
+        .fp_resp_rd_i          (sfpu_out_rd),
+        .fp_resp_data_i        (sfpu_out_data),
+        .fp_resp_wfpr_i        (sfpu_out_wfpr),
+        .fp_resp_wgpr_i        (sfpu_out_wgpr)
       );
     end
   endgenerate
 
-  // Shared Execution Units
-  sukuna_shared_ex #(
-    .NUM_HARTS(NUM_HARTS),
-    .XLEN     (XLEN)
-  ) u_shared_ex (
-    .clk_i          (clk_i),
-    .rst_ni         (rst_ni),
-    .req_valid_i    (shared_req_valid),
-    .req_type_i     (shared_req_type),
-    .req_rd_i       (shared_req_rd),
-    .req_src1_i     (shared_req_src1),
-    .req_src2_i     (shared_req_src2),
-    .req_src3_i     (shared_req_src3),
-    .stall_thread_o (shared_stall),
-    .resp_valid_o   (shared_resp_valid),
-    .resp_hart_id_o (shared_resp_hart_id),
-    .resp_rd_o      (shared_resp_rd),
-    .resp_data_o    (shared_resp_data)
-  );
-
+  // --------------------------------------------------------------------------
   // MMU Subsystem
+  // --------------------------------------------------------------------------
   sukuna_mmu #(
     .NUM_HARTS  (NUM_HARTS),
     .VADDR_WIDTH(VADDR_WIDTH),
@@ -251,9 +344,7 @@ module sukuna_core #(
     .dtlb_hit_o           (dtlb_hit),
     .dtlb_paddr_w_o       (dtlb_paddr_w),
     .dtlb_page_fault_o    (dtlb_fault),
-    .satp_hart0_i         (satp[0]),
-    .satp_hart1_i         (satp[1]),
-    .satp_hart2_i         (satp[2]),
+    .satp_i               (satp_flat),
     .sfence_flush_i       (sfence_flush),
     .ptw_mem_req_valid_o  (ptw_mem_req_valid),
     .ptw_mem_req_paddr_w_o(ptw_mem_req_paddr_w),
@@ -262,52 +353,54 @@ module sukuna_core #(
     .ptw_mem_resp_data_i  (ptw_mem_resp_data)
   );
 
+  // --------------------------------------------------------------------------
   // L1 Cache Subsystem
+  // --------------------------------------------------------------------------
   sukuna_l1_subsys #(
     .NUM_HARTS      (NUM_HARTS),
     .XLEN           (XLEN),
     .PADDR_WIDTH    (PADDR_WIDTH),
     .CACHE_LINE_BITS(CACHE_LINE_BITS)
   ) u_l1_subsys (
-    .clk_i              (clk_i),
-    .rst_ni             (rst_ni),
-    .fetch_req_valid_i  (l1i_req_valid),
-    .fetch_stall_i      (l1i_stall),
-    .fetch_flush_i      (l1i_flush),
-    .fetch_paddr_w_i    (l1i_paddr_w),
-    .fetch_resp_valid_o (l1i_resp_valid),
-    .fetch_inst_o       (l1i_inst),
-    .fetch_miss_o       (l1i_miss),
-    .mem_req_valid_i    (l1d_req_valid),
-    .mem_req_write_i    (l1d_req_write),
-    .mem_req_op_i       (l1d_req_op),
-    .mem_byte_en_i      (l1d_req_byte_en),
-    .mem_paddr_w_i      (l1d_paddr_w),
-    .mem_wdata_i        (l1d_wdata),
-    .mem_req_ready_o    (l1d_req_ready),
-    .mem_resp_valid_o   (l1d_resp_valid),
-    .mem_rdata_o        (l1d_rdata),
-    .mem_miss_stall_o   (l1d_miss_stall),
-    .l1d_sbuf_empty_o   (l1d_sbuf_empty),
-    .snoop_inv_valid_o  (snoop_inv_valid),
-    .snoop_inv_paddr_w_o(snoop_inv_paddr_w),
-    .ptw_req_valid_i    (ptw_mem_req_valid),
-    .ptw_paddr_w_i      (ptw_mem_req_paddr_w),
-    .ptw_req_ready_o    (ptw_mem_req_ready),
-    .ptw_resp_valid_o   (ptw_mem_resp_valid),
-    .ptw_data_o         (ptw_mem_resp_data),
-    .l2_req_valid_o     (l2_req_valid_o),
-    .l2_req_write_o     (l2_req_write_o),
-    .l2_req_source_o    (l2_req_source_o),
-    .l2_req_paddr_w_o   (l2_req_paddr_w_o),
-    .l2_req_wdata_o     (l2_req_wdata_o),
-    .l2_req_ready_i     (l2_req_ready_i),
-    .l2_resp_valid_i    (l2_resp_valid_i),
-    .l2_resp_source_i   (l2_resp_source_i),
-    .l2_resp_rdata_i    (l2_resp_rdata_i),
+    .clk_i                (clk_i),
+    .rst_ni               (rst_ni),
+    .fetch_req_valid_i    (l1i_req_valid),
+    .fetch_stall_i        (l1i_stall),
+    .fetch_flush_i        (l1i_flush),
+    .fetch_paddr_w_i      (l1i_paddr_w),
+    .fetch_resp_valid_o   (l1i_resp_valid),
+    .fetch_inst_o         (l1i_inst),
+    .fetch_miss_o         (l1i_miss),
+    .mem_req_valid_i      (l1d_req_valid),
+    .mem_req_write_i      (l1d_req_write),
+    .mem_req_op_i         (l1d_req_op),
+    .mem_byte_en_i        (l1d_req_byte_en),
+    .mem_paddr_w_i        (l1d_paddr_w),
+    .mem_wdata_i          (l1d_wdata),
+    .mem_req_ready_o      (l1d_req_ready),
+    .mem_resp_valid_o     (l1d_resp_valid),
+    .mem_rdata_o          (l1d_rdata),
+    .mem_miss_stall_o     (l1d_miss_stall),
+    .l1d_sbuf_empty_o     (l1d_sbuf_empty),
+    .snoop_inv_valid_o    (snoop_inv_valid),
+    .snoop_inv_paddr_w_o  (snoop_inv_paddr_w),
+    .ptw_req_valid_i      (ptw_mem_req_valid),
+    .ptw_paddr_w_i        (ptw_mem_req_paddr_w),
+    .ptw_req_ready_o      (ptw_mem_req_ready),
+    .ptw_resp_valid_o     (ptw_mem_resp_valid),
+    .ptw_data_o           (ptw_mem_resp_data),
+    .l2_req_valid_o       (l2_req_valid_o),
+    .l2_req_write_o       (l2_req_write_o),
+    .l2_req_source_o      (l2_req_source_o),
+    .l2_req_paddr_w_o     (l2_req_paddr_w_o),
+    .l2_req_wdata_o       (l2_req_wdata_o),
+    .l2_req_ready_i       (l2_req_ready_i),
+    .l2_resp_valid_i      (l2_resp_valid_i),
+    .l2_resp_source_i     (l2_resp_source_i),
+    .l2_resp_rdata_i      (l2_resp_rdata_i),
     .l2_back_inv_valid_i  (l2_back_inv_valid_i),
     .l2_back_inv_paddr_w_i(l2_back_inv_paddr_w_i),
-    .fence_i_flush_i    (fence_i_flush)
+    .fence_i_flush_i      (fence_i_flush)
   );
 
 endmodule

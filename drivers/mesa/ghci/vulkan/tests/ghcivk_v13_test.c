@@ -1086,6 +1086,40 @@ main(int argc, char **argv)
    CHECK(GetSemaphoreCounterValue(dev, tl_sem, &val) == VK_SUCCESS);
    CHECK(val == 11);
 
+   /* M-03: 64-bit checked image layout rejects 32-bit wrapping sizes (>= 4 GiB). */
+   {
+      VkImage huge_img = VK_NULL_HANDLE;
+      const VkImageCreateInfo huge_2d = {
+         .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+         .imageType = VK_IMAGE_TYPE_2D,
+         .format = VK_FORMAT_R32G32B32A32_SFLOAT,
+         .extent = { 16384, 16384, 1 },
+         .mipLevels = 1,
+         .arrayLayers = 1,
+         .samples = VK_SAMPLE_COUNT_1_BIT,
+         .tiling = VK_IMAGE_TILING_OPTIMAL,
+         .usage = VK_IMAGE_USAGE_SAMPLED_BIT,
+         .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+      };
+      CHECK(CreateImage(dev, &huge_2d, NULL, &huge_img) == VK_ERROR_OUT_OF_DEVICE_MEMORY);
+      CHECK(huge_img == VK_NULL_HANDLE);
+
+      const VkImageCreateInfo huge_arr = {
+         .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+         .imageType = VK_IMAGE_TYPE_2D,
+         .format = VK_FORMAT_R8G8B8A8_UNORM,
+         .extent = { 4096, 4096, 1 },
+         .mipLevels = 1,
+         .arrayLayers = 256,
+         .samples = VK_SAMPLE_COUNT_1_BIT,
+         .tiling = VK_IMAGE_TILING_OPTIMAL,
+         .usage = VK_IMAGE_USAGE_SAMPLED_BIT,
+         .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+      };
+      CHECK(CreateImage(dev, &huge_arr, NULL, &huge_img) == VK_ERROR_OUT_OF_DEVICE_MEMORY);
+      CHECK(huge_img == VK_NULL_HANDLE);
+   }
+
    /* Cleanup */
    DestroyFence(dev, fence, NULL);
    DestroySemaphore(dev, tl_sem, NULL);

@@ -390,22 +390,12 @@ assign o_haz_clear = !cam_full && (haz_v_clear || eq_rel_any);
 	genvar grc, grb;
 	generate
 	for (grc = 0; grc < N_HREP; grc = grc + 1) begin : g_hc_rep
-	wire [3:0] v4_k;
-		for (grb = 0; grb < 4; grb = grb + 1) begin : g_hv4_k
-		wire v4_w;
-			LUT4 #(.INIT(16'hFFFE)) u_v4 (
-				.I0(r_vhit_oh_rep[grc][4*grb + 0]), .I1(r_vhit_oh_rep[grc][4*grb + 1]),
-				.I2(r_vhit_oh_rep[grc][4*grb + 2]), .I3(r_vhit_oh_rep[grc][4*grb + 3]),
-				.O(v4_w)
-			);
-		assign v4_k[grb] = v4_w;
-		end
-	wire v16;
-		LUT4 #(.INIT(16'hFFFE)) u_v16 (
-			.I0(v4_k[0]), .I1(v4_k[1]), .I2(v4_k[2]), .I3(v4_k[3]),
-			.O(v16)
-		);
-	wire hv_clear = !(v16 || r_vhit_a_rep[grc]);
+		/* 2-level LUT6/LUT4 OR/NOR tree for v16 & hv_clear */
+		wire v6_0 = |r_vhit_oh_rep[grc][5:0];
+		wire v6_1 = |r_vhit_oh_rep[grc][11:6];
+		wire v6_2 = |r_vhit_oh_rep[grc][15:12];
+		wire v16  = v6_0 | v6_1 | v6_2;
+		wire hv_clear = !(v6_0 | v6_1 | v6_2 | r_vhit_a_rep[grc]);
 
 	wire [5:0] m_p6;
 	wire [5:0] a_p6;

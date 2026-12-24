@@ -492,7 +492,7 @@ ghcivk_GetPhysicalDeviceImageFormatProperties2(
       .maxMipLevels = levels,
       .maxArrayLayers = layers,
       .sampleCounts = samples,
-      .maxResourceSize = UINT32_MAX,
+      .maxResourceSize = (uint64_t)UINT32_MAX - 4095u,
    };
 
    return VK_SUCCESS;

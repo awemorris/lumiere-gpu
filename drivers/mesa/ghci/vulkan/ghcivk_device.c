@@ -94,7 +94,8 @@ ghcivk_queue_submit(struct vk_queue *queue, struct vk_queue_submit *submit)
          if (!c->dwords)
             continue;
          struct drm_ghci_submit_chunk sc = {
-            .addr = device->is_mmu ? c->gpu_va : (uint64_t)(uintptr_t)c->cpu,
+            .addr = device->use_secondary_ring ?
+                    c->gpu_va : (uint64_t)(uintptr_t)c->cpu,
             .dwords = c->dwords,
             .flags = 0,
          };
@@ -196,6 +197,10 @@ ghcivk_CreateDevice(VkPhysicalDevice physicalDevice,
    device->vk.check_status = ghcivk_device_check_status;
 
    device->is_mmu = (pdev->dev.info.address_mode == DRM_GHCI_ADDRESS_MMU);
+   device->use_secondary_ring =
+      device->is_mmu &&
+      ((ghci_dev_caps(&pdev->dev, GHCI_CAPS_WORD_DEVICE_CAPS) &
+        GHCI_DEV_CAP_SECONDARY_RING) != 0);
    simple_mtx_init(&device->va_lock, mtx_plain);
    if (device->is_mmu) {
       uint64_t va_start = pdev->dev.info.va_start;

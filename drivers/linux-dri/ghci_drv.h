@@ -38,7 +38,6 @@
 
 #include "ghci_cmd.h"
 #include "ghci_regs.h"
-#include "ghci_v11.h"
 
 #include "include/uapi/drm/ghci_drm.h"
 
@@ -79,6 +78,7 @@ struct ghci_hw_fence {
 	struct list_head node;
 	u64 seq;
 	bool completed;
+	bool requires_reset;
 };
 
 struct ghci_device {
@@ -145,6 +145,8 @@ struct ghci_device {
 	struct workqueue_struct *submit_wq;
 	struct work_struct fault_work;
 	struct mutex reset_lock;
+	atomic64_t reset_epoch;
+	bool force_reset;
 	bool sched_ready;
 
 	/* Client session allocation (1..max_client_sessions) for MMU devices. */
@@ -153,9 +155,11 @@ struct ghci_device {
 	u32 max_client_sessions;
 	struct ghci_vm *sessions[GHCI_TOTAL_SESSIONS];
 
-	/* All open VMs, so sched_fini can tear down entities safely. */
+	/* All open VMs, so sched_fini can tear down entities safely, plus
+	 * zombie VMs awaiting CTRL.RESET before session/PT/BO reclamation. */
 	struct mutex vm_list_lock;
 	struct list_head vm_list;
+	struct list_head zombie_vm_list;
 
 	/* The buffer CMD_QUERY_CAPS writes. */
 	void *caps_buf;
@@ -183,6 +187,7 @@ struct ghci_device {
 	bool vram_mm_init;
 	bool fw_vram_reserved;
 	struct mutex vram_lock;
+	struct mutex vram_clear_lock;
 	struct mutex pt_lock;
 	struct list_head pt_pages;
 
@@ -227,6 +232,7 @@ struct ghci_vm {
 	bool destroyed;
 	bool entity_destroyed;
 	bool session_closed;
+	struct mutex submit_lock; /* serializes job arm/push vs entity destroy */
 	struct mutex lock;	/* protects vma_root */
 	struct rb_root vma_root;
 	struct drm_sched_entity entity;
@@ -246,6 +252,9 @@ struct ghci_bo {
 	struct sg_table *dma_sgt;
 	bool gpu_mapped;
 	u64 gpu_addr;
+	/* Protected-mapping tracking (L-05), serialized by bo->lock. */
+	u32 prot_maps;
+	u32 unprot_maps;
 	struct mutex lock;
 };
 
@@ -272,6 +281,7 @@ struct ghci_vm_bind_op_exec {
 	u64 va;
 	u64 size;
 	u32 num_segs;
+	bool map_ref_held;
 	struct ghci_vm_map_seg *segs;
 };
 
@@ -297,6 +307,7 @@ struct ghci_job {
 	/* VM bind payload. */
 	struct ghci_vm_bind_op_exec *bind_ops;
 	u32 num_bind_ops;
+	bool bind_committed;
 	struct ghci_vma **prealloc_vmas;
 	u32 num_prealloc_vmas;
 	struct list_head unref_vmas;
@@ -350,6 +361,17 @@ static inline u32 ghci_caps_word(const struct ghci_device *gdev, unsigned int w)
 	return w < limit ? gdev->caps[w] : 0;
 }
 
+static inline bool ghci_has_secondary_ring(const struct ghci_device *gdev)
+{
+	return !!(ghci_caps_word(gdev, GHCI_CAPS_WORD_DEVICE_CAPS) &
+		  GHCI_DEV_CAP_SECONDARY_RING);
+}
+
+static inline bool ghci_use_secondary_ring(const struct ghci_device *gdev)
+{
+	return ghci_has_walker(gdev) && ghci_has_secondary_ring(gdev);
+}
+
 /*
  * Validates a flat-physical range [addr, addr + size) against §11.2 / §11.3:
  * must stay strictly inside either usable host memory [0, H) \ VRAM or usable
@@ -401,6 +423,9 @@ static inline bool ghci_flat_span_valid(const struct ghci_device *gdev,
 	return true;
 }
 
+/* ghci_drv.c */
+extern bool ghci_allow_unsafe_flat;
+
 /* ghci_hw.c */
 int ghci_hw_init(struct ghci_device *gdev);
 void ghci_hw_fini(struct ghci_device *gdev);
@@ -412,16 +437,25 @@ irqreturn_t ghci_irq_handler(int irq, void *arg);
 u32 ghci_protection(const struct ghci_device *gdev);
 
 /* ghci_ring.c */
+int ghci_ring_wait_room_locked(struct ghci_device *gdev, u32 need);
 int ghci_ring_emit_locked(struct ghci_device *gdev, const u32 *packets,
 			  u32 dwords);
 int ghci_ring_emit(struct ghci_device *gdev, const u32 *packets, u32 dwords);
 void ghci_fence_packet(struct ghci_device *gdev, u32 *p, u64 seq);
 u64 ghci_ring_emit_fence(struct ghci_device *gdev);
+int ghci_fence_wait_epoch(struct ghci_device *gdev, u64 seq, u64 epoch,
+			  unsigned int timeout_ms);
 int ghci_fence_wait(struct ghci_device *gdev, u64 seq, unsigned int timeout_ms);
 u64 ghci_fence_read(struct ghci_device *gdev);
 int ghci_ring_query_caps(struct ghci_device *gdev);
 void ghci_fence_process(struct ghci_device *gdev);
 void ghci_fence_abort_all(struct ghci_device *gdev, int err);
+struct ghci_hw_fence *ghci_hw_fence_alloc(void);
+struct dma_fence *ghci_ring_submit_fence_prealloc_locked(struct ghci_device *gdev,
+							 struct ghci_hw_fence *hf);
+struct dma_fence *ghci_ring_queue_reset_fence_locked(struct ghci_device *gdev,
+						     struct ghci_hw_fence *hf,
+						     int err);
 struct dma_fence *ghci_ring_submit_fence_locked(struct ghci_device *gdev);
 
 /* ghci_gem.c */
@@ -437,7 +471,9 @@ int ghci_bo_get_sgt(struct ghci_device *gdev, struct ghci_bo *bo,
 /* ghci_vm.c */
 int ghci_vm_init_dev(struct ghci_device *gdev);
 void ghci_vm_drain_entities(struct ghci_device *gdev);
+void ghci_vm_reap_zombies(struct ghci_device *gdev);
 void ghci_vm_free_unref_vmas(struct ghci_job *job);
+void ghci_bo_map_unref(struct ghci_bo *bo, bool is_prot);
 struct ghci_vm *ghci_vm_create(struct ghci_file *gfile, u32 flags,
 			       int *err_out);
 void ghci_vm_close(struct ghci_vm *vm);
@@ -448,13 +484,15 @@ void ghci_vm_mark_guilty(struct ghci_vm *vm);
 void ghci_vm_mark_innocent(struct ghci_vm *vm);
 int ghci_vm_close_hw_session(struct ghci_device *gdev, struct ghci_vm *vm);
 int ghci_vm_replay_all(struct ghci_device *gdev);
+int ghci_vm_clear_vram(struct ghci_device *gdev, u64 vram_pa, u64 size);
 int ghci_vm_bind_prepare(struct ghci_vm *vm, struct drm_file *file,
 			 const struct drm_ghci_vm_bind_op *ops, u32 num_ops,
 			 struct ghci_job *job);
 void ghci_vm_bind_commit(struct ghci_vm *vm,
 			 const struct drm_ghci_vm_bind_op *ops, u32 num_ops,
 			 struct ghci_job *job);
-int ghci_vm_emit_bind_locked(struct ghci_device *gdev, struct ghci_job *job);
+int ghci_vm_emit_bind_locked(struct ghci_device *gdev, struct ghci_job *job,
+			     bool *emitted_any);
 int ghci_pt_alloc_session(struct ghci_device *gdev, u32 session_id, bool is_root,
 			  u32 bytes, u32 align, u64 *pa_out);
 int ghci_pt_alloc(struct ghci_device *gdev, u32 bytes, u32 align, u64 *pa_out);
@@ -469,6 +507,7 @@ void ghci_sched_fini(struct ghci_device *gdev);
 void ghci_sched_kick_poll(struct ghci_device *gdev);
 void ghci_sched_queue_fault(struct ghci_device *gdev);
 void ghci_sched_process_fault(struct ghci_device *gdev);
+void ghci_sched_recover(struct ghci_device *gdev);
 struct ghci_job *ghci_job_alloc(struct ghci_vm *vm, struct drm_file *file,
 				enum ghci_job_type type);
 void ghci_job_free_partial(struct ghci_job *job);

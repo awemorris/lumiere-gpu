@@ -481,22 +481,22 @@ module atg_dc_cursor #(
 		if (mem_we_v[0]) mem_waddr_q_lo <= {wr_n[NL_W-1:0], up_w};
 		if (mem_we_v[1]) mem_waddr_q_hi <= {wr_n[NL_W-1:0], up_w};
 		for (iw = 0; iw < 8; iw = iw + 1) begin
-			if (mem_we_v[2]) mem_wdata_q[iw] <= l_err_lo0 ? 1'b0 : l_data[{up_w_b[iw / 3], 5'd0} + iw];
+			if (mem_we_v[2]) mem_wdata_q[iw] <= l_err_lo0 ? 1'b0 : l_data[{up_w_b[iw / 3], iw[4:0]}];
 		end
 		for (iw = 8; iw < 11; iw = iw + 1) begin
-			if (mem_we_v[2]) mem_wdata_q[iw] <= l_err_lo1 ? 1'b0 : l_data[{up_w_b[iw / 3], 5'd0} + iw];
+			if (mem_we_v[2]) mem_wdata_q[iw] <= l_err_lo1 ? 1'b0 : l_data[{up_w_b[iw / 3], iw[4:0]}];
 		end
 		for (iw = 11; iw < 16; iw = iw + 1) begin
-			if (mem_we_v[3]) mem_wdata_q[iw] <= l_err_lo1 ? 1'b0 : l_data[{up_w_b[iw / 3], 5'd0} + iw];
+			if (mem_we_v[3]) mem_wdata_q[iw] <= l_err_lo1 ? 1'b0 : l_data[{up_w_b[iw / 3], iw[4:0]}];
 		end
 		for (iw = 16; iw < 22; iw = iw + 1) begin
-			if (mem_we_v[3]) mem_wdata_q[iw] <= l_err_hi0 ? 1'b0 : l_data[{up_w_b[iw / 3], 5'd0} + iw];
+			if (mem_we_v[3]) mem_wdata_q[iw] <= l_err_hi0 ? 1'b0 : l_data[{up_w_b[iw / 3], iw[4:0]}];
 		end
 		for (iw = 22; iw < 24; iw = iw + 1) begin
-			if (mem_we_v[4]) mem_wdata_q[iw] <= l_err_hi0 ? 1'b0 : l_data[{up_w_b[iw / 3], 5'd0} + iw];
+			if (mem_we_v[4]) mem_wdata_q[iw] <= l_err_hi0 ? 1'b0 : l_data[{up_w_b[iw / 3], iw[4:0]}];
 		end
 		for (iw = 24; iw < 32; iw = iw + 1) begin
-			if (mem_we_v[4]) mem_wdata_q[iw] <= l_err_hi1 ? 1'b0 : l_data[{up_w_b[iw / 3], 5'd0} + iw];
+			if (mem_we_v[4]) mem_wdata_q[iw] <= l_err_hi1 ? 1'b0 : l_data[{up_w_b[iw / 3], iw[4:0]}];
 		end
 	end
 	always @(posedge clk) begin

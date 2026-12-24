@@ -52,6 +52,10 @@ ghci_submit_virtual(
 	a = ctx->device->adapter;
 	vm = ctx->device->vm;
 
+	/* CMD_EXECUTE_COMMANDS (0x32) requires CAP_SECONDARY_RING (§7.2, W-06). */
+	if (!a->cap_secondary_ring)
+		return STATUS_NOT_SUPPORTED;
+
 	/* Ensures the process VM holds an open hardware session slot. */
 	st = ghci_acquire_hw_session(a, vm);
 	if (!NT_SUCCESS(st))
@@ -70,7 +74,7 @@ ghci_submit_virtual(
 			a->ring.next_hw_seq = saved_seq;
 			a->ring.nop_pad_count = saved_nop;
 			ghci_lock_release(&a->ring.lock);
-			return STATUS_TIMEOUT;
+			return STATUS_IO_TIMEOUT;
 		}
 
 		ghci_pkt_writer_init(&w, pkt, sizeof(GhciCmdBindSession) / 4u);
@@ -83,7 +87,7 @@ ghci_submit_virtual(
 			a->ring.next_hw_seq = saved_seq;
 			a->ring.nop_pad_count = saved_nop;
 			ghci_lock_release(&a->ring.lock);
-			return STATUS_TIMEOUT;
+			return STATUS_IO_TIMEOUT;
 		}
 
 		ghci_pkt_writer_init(&w, pkt, sizeof(GhciCmdExecuteCommands) / 4u);
@@ -97,7 +101,7 @@ ghci_submit_virtual(
 			a->ring.next_hw_seq = saved_seq;
 			a->ring.nop_pad_count = saved_nop;
 			ghci_lock_release(&a->ring.lock);
-			return STATUS_TIMEOUT;
+			return STATUS_IO_TIMEOUT;
 		}
 
 		ghci_pkt_writer_init(&w, pkt, sizeof(GhciCmdFence) / 4u);
@@ -115,6 +119,127 @@ ghci_submit_virtual(
 	ghci_lock_release(&a->ring.lock);
 
 	/* Succeeded: virtual command buffer submitted. */
+	return STATUS_SUCCESS;
+}
+
+/*
+ * Validates and submits a client session's GPU-VA command stream inline onto
+ * the primary ring (fallback when CAP_MMU/CAP_PROT == 1 && CAP_SECONDARY_RING == 0).
+ */
+NTSTATUS
+ghci_submit_virtual_inline(
+	GHCI_CONTEXT *ctx,
+	const uint32_t *cmd_dwords_buf,
+	uint32_t cmd_dwords,
+	uint32_t node_ordinal,
+	uint64_t submission_fence_id)
+{
+	GHCI_ADAPTER *a;
+	GHCI_PROCESS_VM *vm;
+	uint32_t *kbuf;
+	uint32_t *pkt;
+	GhciPktWriter w;
+	uint64_t hw_seq;
+	uint32_t pos;
+	NTSTATUS st;
+
+	if (ctx == NULL ||
+	    ctx->device == NULL ||
+	    ctx->device->adapter == NULL ||
+	    ctx->device->vm == NULL)
+		return STATUS_INVALID_PARAMETER;
+
+	if (ctx->invalidated || ctx->device->vm->guilty_fault)
+		return STATUS_DEVICE_HUNG;
+
+	if (cmd_dwords == 0 || cmd_dwords_buf == NULL)
+		return STATUS_INVALID_PARAMETER;
+
+	a = ctx->device->adapter;
+	vm = ctx->device->vm;
+
+	if (!ghci_adapter_has_sessions(a))
+		return STATUS_INVALID_DEVICE_STATE;
+
+	/* Copy into kernel memory first to avoid TOCTOU before validation. */
+	kbuf = (uint32_t *)ghci_kalloc((size_t)cmd_dwords * sizeof(uint32_t));
+	if (kbuf == NULL)
+		return STATUS_NO_MEMORY;
+	memcpy(kbuf, cmd_dwords_buf, (size_t)cmd_dwords * sizeof(uint32_t));
+
+	st = ghci_validate_flat_packets_ex(a, kbuf, cmd_dwords);
+	if (!NT_SUCCESS(st)) {
+		ghci_kfree(kbuf);
+		return st;
+	}
+
+	st = ghci_acquire_hw_session(a, vm);
+	if (!NT_SUCCESS(st)) {
+		ghci_kfree(kbuf);
+		return st;
+	}
+
+	ghci_lock_acquire(&a->ring.lock);
+	{
+		uint32_t saved_wptr = a->ring.wptr;
+		uint64_t saved_seq = a->ring.next_hw_seq;
+		uint32_t saved_nop = a->ring.nop_pad_count;
+
+		pkt = ghci_ring_begin_packet(a, sizeof(GhciCmdBindSession) / 4u);
+		if (pkt == NULL) {
+			a->ring.wptr = saved_wptr;
+			a->ring.next_hw_seq = saved_seq;
+			a->ring.nop_pad_count = saved_nop;
+			ghci_lock_release(&a->ring.lock);
+			ghci_kfree(kbuf);
+			return STATUS_IO_TIMEOUT;
+		}
+		ghci_pkt_writer_init(&w, pkt, sizeof(GhciCmdBindSession) / 4u);
+		ghci_pkt_emit_bind_session(&w, vm->logical_session_id);
+
+		/* Emit packet by packet so wrap NOPs stay <= 255 dwords. */
+		pos = 0;
+		while (pos < cmd_dwords) {
+			uint32_t pkt_dw = GHCI_HEADER_DWORDS(kbuf[pos]);
+
+			pkt = ghci_ring_begin_packet(a, pkt_dw);
+			if (pkt == NULL) {
+				a->ring.wptr = saved_wptr;
+				a->ring.next_hw_seq = saved_seq;
+				a->ring.nop_pad_count = saved_nop;
+				ghci_lock_release(&a->ring.lock);
+				ghci_kfree(kbuf);
+				return STATUS_IO_TIMEOUT;
+			}
+			memcpy(pkt, &kbuf[pos], (size_t)pkt_dw * sizeof(uint32_t));
+			pos += pkt_dw;
+		}
+
+		hw_seq = a->ring.next_hw_seq++;
+		pkt = ghci_ring_begin_packet(a, sizeof(GhciCmdFence) / 4u);
+		if (pkt == NULL) {
+			a->ring.wptr = saved_wptr;
+			a->ring.next_hw_seq = saved_seq;
+			a->ring.nop_pad_count = saved_nop;
+			ghci_lock_release(&a->ring.lock);
+			ghci_kfree(kbuf);
+			return STATUS_IO_TIMEOUT;
+		}
+		ghci_pkt_writer_init(&w, pkt, sizeof(GhciCmdFence) / 4u);
+		ghci_pkt_emit_fence(&w,
+				    a->fence_buf.dma_pa,
+				    hw_seq,
+				    GHCI_FENCE_FLAG_IRQ |
+				    GHCI_FENCE_FLAG_MEM_WRITE |
+				    GHCI_FENCE_FLAG_HOST_FLUSH);
+
+		record_inflight_fence(a, hw_seq, node_ordinal, submission_fence_id);
+		vm->submit_count++;
+		ghci_ring_commit(a);
+	}
+	ghci_lock_release(&a->ring.lock);
+	ghci_kfree(kbuf);
+
 	return STATUS_SUCCESS;
 }
 
@@ -163,7 +288,7 @@ ghci_submit_flat(
 			a->ring.next_hw_seq = saved_seq;
 			a->ring.nop_pad_count = saved_nop;
 			ghci_lock_release(&a->ring.lock);
-			return STATUS_TIMEOUT;
+			return STATUS_IO_TIMEOUT;
 		}
 
 		ghci_pkt_writer_init(&w, pkt, sizeof(GhciCmdBindSession) / 4u);
@@ -177,7 +302,7 @@ ghci_submit_flat(
 				a->ring.next_hw_seq = saved_seq;
 				a->ring.nop_pad_count = saved_nop;
 				ghci_lock_release(&a->ring.lock);
-				return STATUS_TIMEOUT;
+				return STATUS_IO_TIMEOUT;
 			}
 
 			memcpy(pkt, cmd_dwords_buf, (size_t)cmd_dwords * 4u);
@@ -191,7 +316,7 @@ ghci_submit_flat(
 			a->ring.next_hw_seq = saved_seq;
 			a->ring.nop_pad_count = saved_nop;
 			ghci_lock_release(&a->ring.lock);
-			return STATUS_TIMEOUT;
+			return STATUS_IO_TIMEOUT;
 		}
 
 		ghci_pkt_writer_init(&w, pkt, sizeof(GhciCmdFence) / 4u);
@@ -258,7 +383,7 @@ ghci_signal_monitored_fence(
 			a->ring.next_hw_seq = saved_seq;
 			a->ring.nop_pad_count = saved_nop;
 			ghci_lock_release(&a->ring.lock);
-			return STATUS_TIMEOUT;
+			return STATUS_IO_TIMEOUT;
 		}
 
 		ghci_pkt_writer_init(&w, pkt, sizeof(GhciCmdBindSession) / 4u);
@@ -271,7 +396,7 @@ ghci_signal_monitored_fence(
 			a->ring.next_hw_seq = saved_seq;
 			a->ring.nop_pad_count = saved_nop;
 			ghci_lock_release(&a->ring.lock);
-			return STATUS_TIMEOUT;
+			return STATUS_IO_TIMEOUT;
 		}
 
 		ghci_pkt_writer_init(&w, pkt, sizeof(GhciCmdWriteMem) / 4u);
@@ -290,7 +415,7 @@ ghci_signal_monitored_fence(
 			a->ring.next_hw_seq = saved_seq;
 			a->ring.nop_pad_count = saved_nop;
 			ghci_lock_release(&a->ring.lock);
-			return STATUS_TIMEOUT;
+			return STATUS_IO_TIMEOUT;
 		}
 
 		ghci_pkt_writer_init(&w, pkt, sizeof(GhciCmdFence) / 4u);
@@ -350,7 +475,7 @@ ghci_wait_monitored_fence(
 	pkt = ghci_ring_begin_packet(a, sizeof(GhciCmdWaitFence) / 4u);
 	if (pkt == NULL) {
 		ghci_lock_release(&a->ring.lock);
-		return STATUS_TIMEOUT;
+		return STATUS_IO_TIMEOUT;
 	}
 
 	ghci_pkt_writer_init(&w, pkt, sizeof(GhciCmdWaitFence) / 4u);

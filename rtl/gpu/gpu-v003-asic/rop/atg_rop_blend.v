@@ -851,9 +851,11 @@ module atg_rop_blend #(
 			assign bl_0a_s2[gl] = bls[(MRT_COUNT == 1) ? 0 : rt0a_rep[3]][18 + gl];
 		end
 		wire [26:0] bl_0a = {bl_0a_s2, bl_0a_s1, bl_0a_s0};
+		wire [2:0] wm_rt_hi = (MRT_COUNT == 1) ? 3'd0 : rt0a_rep[6];
+		wire [2:0] wm_rt_lo = (MRT_COUNT == 1) ? 3'd0 : rt0a_rep[4];
 		wire [3:0] wm_0a = {
-			wms[4 * ((MRT_COUNT == 1) ? 0 : rt0a_rep[6]) + 2 +: 2],
-			wms[4 * ((MRT_COUNT == 1) ? 0 : rt0a_rep[4]) +: 2]
+			wms[{wm_rt_hi, 2'b10} +: 2],
+			wms[{wm_rt_lo, 2'b00} +: 2]
 		};
 `ifdef CFG_ROP_ENABLE_LOGICOP
 		wire lop_en_0a = lop_en[(MRT_COUNT == 1) ? 0 : rt0a_rep[5]];

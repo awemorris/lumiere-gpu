@@ -2,7 +2,7 @@
 // Sukuna-RISC CPU Top-Level (Verilog 2005)
 // ============================================================================
 // Top-level module connecting:
-//   - Sukuna 3-SMT Core (sukuna_core)
+//   - Sukuna SMT Core (sukuna_core, default 2-Hart RV64G + Sv39)
 //   - Interrupt Subsystem (sukuna_interrupt_subsys: PLIC & CLINT)
 //   - Shared 256KB L2 Cache (sukuna_l2_cache)
 //   - AXI4 Master Bus Interface Unit (sukuna_biu_axi4)
@@ -227,7 +227,7 @@ module sukuna_top #(
   );
 
   // --------------------------------------------------------------------------
-  // Sukuna 3-SMT Core
+  // Sukuna SMT Core
   // --------------------------------------------------------------------------
   sukuna_core #(
     .NUM_HARTS      (NUM_HARTS),

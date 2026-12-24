@@ -104,7 +104,11 @@ module atg_top #(
 	parameter DC_FIFO_LOG2 = 11,	/* atg_dc's pixel FIFO (720p: 11) */
 	parameter DC_PX_FMT = 0,	/* atg_dc's parallel output (1: the ADV7511's YCbCr 4:2:2) */
 	parameter DC_TEST_MODE = 0,	/* 1: atg_dc names a simulation's one small mode (the Verilator link) */
-	parameter DC_FIXED_VGA = 0,	/* 1: atg_dc and atg_cp_disp keep only one fixed 640x480@60 32-bpp DVI mode */
+`ifdef CFG_DC_FIXED_VGA
+	parameter DC_FIXED_VGA = (`CFG_DC_FIXED_VGA != 0),	/* 1: atg_dc and atg_cp_disp keep only one fixed 640x480@60 32-bpp mode */
+`else
+	parameter DC_FIXED_VGA = -1,	/* -1: auto lightweight VGA when LINE_BYTES==64, !DC_HAS_CURSOR, !DC_TEST_MODE, NUM_DC==1 */
+`endif
 	parameter DC_ARBITRARY_PCLK = 0,	/* 1: arbitrary HDMI timings & pixel clocks */
 	parameter DC_TMDS_SCRAMBLE = 0,	/* 1: HDMI 2.0 TMDS scrambling (>340 MHz) */
 	parameter DC_HAS_SENSE = 0,	/* 1: external HPD sink sense */
@@ -882,6 +886,12 @@ assign occ_clear = cp_occ_clear || prot_sw_inv;
 
 wire        cp_desc_bind_valid, cp_desc_bind_cs, cp_desc_bind_kind, cp_desc_inval;
 wire [2:0]  cp_desc_bind_set;
+	localparam integer EFF_DC_FIXED_VGA =
+		(DC_FIXED_VGA >= 0) ? (DC_FIXED_VGA != 0) :
+		((LINE_BYTES == 64) && (DC_HAS_CURSOR == 0) && (DC_TEST_MODE == 0) &&
+		 (HAS_FMT_RGB565 == 0) && (HAS_BOOT_DISP == 0) &&
+		 (NUM_DC == 1) && (DC_ARBITRARY_PCLK == 0) && (DC_TMDS_SCRAMBLE == 0) && (DC_HAS_SENSE == 0));
+
 wire [63:0] cp_desc_bind_va;
 wire [15:0] cp_desc_bind_size;
 	atg_cp #(
@@ -897,7 +907,7 @@ wire [15:0] cp_desc_bind_size;
 		.DISP_PLANES(DC_HAS_CURSOR ? 2 : 1),
 		.DC_HAS_I2C(DC_HAS_I2C),
 		.DC_TEST_MODE(DC_TEST_MODE),
-		.DC_FIXED_VGA(DC_FIXED_VGA),
+		.DC_FIXED_VGA(EFF_DC_FIXED_VGA),
 		.DC_ARBITRARY_PCLK(DC_ARBITRARY_PCLK),
 		.DC_TMDS_SCRAMBLE(DC_TMDS_SCRAMBLE),
 		.DC_HAS_SENSE(DC_HAS_SENSE),
@@ -2106,7 +2116,7 @@ wire dc_panic  = |dc_panic_v;
 			atg_dc #(
 				.ADDR_W(MC_ADDR_W),
 				.HAS_I2C(DC_HAS_I2C), .HAS_CURSOR(DC_HAS_CURSOR), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
-				.FIFO_LOG2(DC_FIFO_LOG2), .PX_FMT(DC_PX_FMT), .TEST_MODE(DC_TEST_MODE), .FIXED_VGA(DC_FIXED_VGA),
+				.FIFO_LOG2(DC_FIFO_LOG2), .PX_FMT(DC_PX_FMT), .TEST_MODE(DC_TEST_MODE), .FIXED_VGA(EFF_DC_FIXED_VGA),
 				.ARBITRARY_PCLK(DC_ARBITRARY_PCLK), .TMDS_SCRAMBLE(DC_TMDS_SCRAMBLE), .HAS_SENSE(DC_HAS_SENSE),
 				.I2C_CLK_DIV((GCLK_HZ >= 32'd150000000) ? 500 : 250),
 				.SCL_TIMEOUT_CYCLES(DC_SCL_TIMEOUT_CYCLES)

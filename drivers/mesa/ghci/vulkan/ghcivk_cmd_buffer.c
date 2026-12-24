@@ -14,7 +14,6 @@
 #include "drm-uapi/ghci_drm.h"
 #include "ghci/ghci_cmd.h"
 #include "ghci/ghci_regs.h"
-#include "ghci_v11.h"
 #include "util/format/u_format.h"
 #include "util/u_math.h"
 #include "vk_buffer.h"

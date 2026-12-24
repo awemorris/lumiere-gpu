@@ -541,27 +541,13 @@ wire [8:0] lve_carry_unused;
 	end
 	endgenerate
 
-wire we_lve_root = (st_fsm_6 == S_WALK);
-wire [2:0] we_lve_mid, we_lve_s23_mid;
-wire [35:0] we_lve_leaf, we_lve_s23_leaf;
 	reg [12*48-1:0] r_lve_s23;
-	genvar glvb;
-	generate
-	for (glvb = 0; glvb < 3; glvb = glvb + 1) begin : g_lve_mid
-		assign we_lve_mid[glvb] = we_lve_root;
-		assign we_lve_s23_mid[glvb] = we_lve_root;
-	end
-	for (glvb = 0; glvb < 36; glvb = glvb + 1) begin : g_lve_lf
-		assign we_lve_leaf[glvb] = we_lve_mid[glvb / 12];
-		assign we_lve_s23_leaf[glvb] = we_lve_s23_mid[glvb / 12];
-		always @(posedge clk) begin
-			if (we_lve_leaf[glvb])
-				r_lve[16 * glvb +: 16] <= lve_comb[16 * glvb +: 16];
-			if (we_lve_s23_leaf[glvb])
-				r_lve_s23[16 * glvb +: 16] <= lve_comb[16 * glvb +: 16];
+	always @(posedge clk) begin
+		if (st_fsm_6 == S_WALK) begin
+			r_lve     <= lve_comb;
+			r_lve_s23 <= lve_comb;
 		end
 	end
-	endgenerate
 
 	/* Parallel sample evaluation: 3 edges x 4 lanes x MSAA_SAMPLES (2-cycle 24+24 under !SYNTH_KINTEX7) */
 wire [47:0] esamp_sign;

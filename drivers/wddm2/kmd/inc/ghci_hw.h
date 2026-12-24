@@ -19,6 +19,9 @@ void ghci_hw_fini(GHCI_ADAPTER *a);
 NTSTATUS ghci_hw_reset_and_reinit(GHCI_ADAPTER *a);
 void ghci_hw_close_boot_window(GHCI_ADAPTER *a);
 void ghci_hw_fill_umd_adapter_info(const GHCI_ADAPTER *a, GhciUmdAdapterInfo *out);
+int ghci_pt_alloc_mem(GHCI_ADAPTER *a, uint32_t bytes, uint32_t align, GHCI_DMA_BUF *out);
+void ghci_pt_free_mem(GHCI_ADAPTER *a, GHCI_DMA_BUF *buf);
+void ghci_s0_free_pt_allocs(GHCI_ADAPTER *a);
 
 /* Reads the 16-bit fault session ID from GHCI_REG_FAULT_SESSION. */
 static inline uint16_t

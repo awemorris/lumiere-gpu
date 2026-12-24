@@ -89,15 +89,11 @@ wire [1:0] prep2_mid;
 	assign prep2_mid[0] = prep2_root;
 	assign prep2_mid[1] = prep2_root;
 
-	genvar gl, gs, gh, gp;
+	genvar gl, gs, gp;
 	generate
-	for (gs = 0; gs < 24; gs = gs + 1) begin : g_pl_reg
-	wire pl_we_s;
-		assign pl_we_s = pl_we_mid[gs / 12];
-		always @(posedge clk) begin
-			if (pl_we_s)
-				r_pl[16 * gs +: 16] <= i_pl[16 * gs +: 16];
-		end
+	always @(posedge clk) begin
+		if (pl_we_root)
+			r_pl <= i_pl;
 	end
 
 	for (gl = 0; gl < 4; gl = gl + 1) begin : g_coord
@@ -162,39 +158,21 @@ wire [1:0] prep2_mid;
 		atg_rx_fix2f_pipe #(.W(21), .F(3), .SIGNED(1)) u_fi (.clk(clk), .rst_n(rst_n), .i_v(r_i8[gl]), .o_f(fi_comb[gl]));
 		atg_rx_fix2f_pipe #(.W(21), .F(3), .SIGNED(1)) u_fj (.clk(clk), .rst_n(rst_n), .i_v(r_j8[gl]), .o_f(fj_comb[gl]));
 
-	wire we_di_lo, we_dj_lo, we_didj_hi;
-	wire we_i8_lo, we_j8_lo, we_i8j8_hi;
-	wire we_fi_lo, we_fi_hi, we_fj_lo, we_fj_hi;
-		assign we_di_lo = prep0_root;
-		assign we_dj_lo = prep0_root;
-		assign we_didj_hi = prep0_root;
-		assign we_i8_lo = prep1_root;
-		assign we_j8_lo = prep1_root;
-		assign we_i8j8_hi = prep1_root;
-		assign we_fi_lo = prep2_mid[gl / 2];
-		assign we_fi_hi = prep2_mid[gl / 2];
-		assign we_fj_lo = prep2_mid[gl / 2];
-		assign we_fj_hi = prep2_mid[gl / 2];
-
 		always @(posedge clk) begin
-			if (we_di_lo) r_di[gl][15:0] <= di_comb[gl][15:0];
-			if (we_dj_lo) r_dj[gl][15:0] <= dj_comb[gl][15:0];
-			if (we_didj_hi) begin
-				r_di[gl][16] <= di_comb[gl][16];
-				r_dj[gl][16] <= dj_comb[gl][16];
-				r_ox8[gl]    <= ox8;
-				r_oy8[gl]    <= oy8;
+			if (prep0_root) begin
+				r_di[gl]  <= di_comb[gl];
+				r_dj[gl]  <= dj_comb[gl];
+				r_ox8[gl] <= ox8;
+				r_oy8[gl] <= oy8;
 			end
-			if (we_i8_lo) r_i8[gl][15:0] <= i8_comb[gl][15:0];
-			if (we_j8_lo) r_j8[gl][15:0] <= j8_comb[gl][15:0];
-			if (we_i8j8_hi) begin
-				r_i8[gl][20:16] <= i8_comb[gl][20:16];
-				r_j8[gl][20:16] <= j8_comb[gl][20:16];
+			if (prep1_root) begin
+				r_i8[gl] <= i8_comb[gl];
+				r_j8[gl] <= j8_comb[gl];
 			end
-			if (we_fi_lo) r_fi[gl][15:0]  <= fi_comb[gl][15:0];
-			if (we_fi_hi) r_fi[gl][31:16] <= fi_comb[gl][31:16];
-			if (we_fj_lo) r_fj[gl][15:0]  <= fj_comb[gl][15:0];
-			if (we_fj_hi) r_fj[gl][31:16] <= fj_comb[gl][31:16];
+			if (prep2_root) begin
+				r_fi[gl] <= fi_comb[gl];
+				r_fj[gl] <= fj_comb[gl];
+			end
 		end
 	end
 	endgenerate
@@ -287,107 +265,44 @@ wire [1:0] is_bc_mid;
 
 	wire is_bc_l = is_bc_mid[gl / 2];
 
-		for (gh = 0; gh < 2; gh = gh + 1) begin : g_half
-		wire is_pl_raw_h;
-		wire is_pl_fmb_lo, is_pl_fmb_hi, is_pl_v, nr_h;
-		wire is_bc_fma, is_bc_fmb, is_bc_fa1, fa2b_bc_s;
-		wire c0_fma, c1_a, c2_a, c1_b, c2_b;
-		wire pl_c0_fmb_lo, pl_c0_fmb_hi;
-		wire dz_c0_fmb_raw, dz_c0_fmb_lo, dz_c0_fmb_hi;
-			LUT3 #(.INIT(8'h08)) u_plraw (.I0(st[0]), .I1(st[1]), .I2(st[2]), .O(is_pl_raw_h));
-			LUT3 #(.INIT(8'h10)) u_dzfmb (.I0(is_pl_raw_h), .I1(is_bc_l), .I2(c[0]), .O(dz_c0_fmb_raw));
-			assign dz_c0_fmb_lo = dz_c0_fmb_raw;
-			assign dz_c0_fmb_hi = dz_c0_fmb_raw;
-			assign is_bc_fma = is_bc_l;
-			assign is_bc_fmb = is_bc_l;
-			assign is_bc_fa1 = is_bc_l;
-			assign fa2b_bc_s = is_bc_l;
-			assign is_pl_fmb_lo = is_pl_raw_h;
-			assign is_pl_fmb_hi = is_pl_raw_h;
-			assign is_pl_v = is_pl_raw_h;
-			assign nr_h = ~(rst_sync);
-			assign c0_fma = c[0];
-			LUT2 #(.INIT(4'h8)) u_plc0l    (.I0(is_pl_raw_h), .I1(c[0]), .O(pl_c0_fmb_lo));
-			LUT2 #(.INIT(4'h8)) u_plc0h    (.I0(is_pl_raw_h), .I1(c[0]), .O(pl_c0_fmb_hi));
-			assign c1_a = c[1];
-			assign c2_a = c[2];
-			assign c1_b = c[1];
-			assign c2_b = c[2];
+		wire is_pl_u = (st == S_PL);
+		wire [31:0] cur_pl_a_u = c[2] ? (c[1] ? pl_a[3] : pl_a[2]) : (c[1] ? pl_a[1] : pl_a[0]);
+		wire [31:0] cur_pl_b_u = c[2] ? (c[1] ? pl_b[3] : pl_b[2]) : (c[1] ? pl_b[1] : pl_b[0]);
+		wire [31:0] fm_a_u = is_bc_raw ? (c[0] ? v[3][gl] : v[2][gl]) : (c[0] ? cur_pl_b_u : cur_pl_a_u);
+		wire [31:0] fm_b_u = is_pl_u ? (c[0] ? r_fj[gl] : r_fi[gl]) :
+			(is_bc_raw ? rw[gl] : (c[0] ? sdy_c : sdx_c));
+		wire [31:0] fa1_a_u = is_bc_raw ? ONE : r_t1_curr[gl];
+		wire [31:0] fa2b_plc_u = (c == 6'd11) ? pl_c[0] : (c == 6'd13) ? pl_c[1] : (c == 6'd15) ? pl_c[2] : pl_c[3];
+		wire [31:0] fa2b_nxt_u = is_bc_raw ? b1[gl] : fa2b_plc_u;
 
-			wire [15:0] cur_pl_a_s = c2_a ?
-				(c1_a ? pl_a[3][16 * gh +: 16] : pl_a[2][16 * gh +: 16]) :
-				(c1_a ? pl_a[1][16 * gh +: 16] : pl_a[0][16 * gh +: 16]);
-			wire [15:0] cur_pl_b_s = c2_b ?
-				(c1_b ? pl_b[3][16 * gh +: 16] : pl_b[2][16 * gh +: 16]) :
-				(c1_b ? pl_b[1][16 * gh +: 16] : pl_b[0][16 * gh +: 16]);
+		wire we_t1_u   = !rst_sync && ((is_pl_u && (c == 6'd5 || c == 6'd7 || c == 6'd9 || c == 6'd11)) || (st == S_DZ && c == 6'd5));
+		wire we_fa2b_u = !rst_sync && ((is_pl_u && (c == 6'd11 || c == 6'd13 || c == 6'd15 || c == 6'd17)) || (st == S_BC && c == 6'd9));
+		wire we_rw_u   = !rst_sync && (st == S_DIV) && fd_done[0];
+		wire we_b0_u   = !rst_sync && (st == S_BC) && (c == 6'd5);
+		wire we_b1_u   = !rst_sync && (st == S_BC) && (c == 6'd6);
+		wire we_b2_u   = !rst_sync && (st == S_BC) && (c == 6'd15);
+		wire we_ds_u   = !rst_sync && (st == S_DZ) && (c == 6'd11);
 
-		wire [15:0] fm_a_s = is_bc_fma ? (c0_fma ? v[3][gl][16 * gh +: 16] : v[2][gl][16 * gh +: 16]) :
-				(c0_fma ? cur_pl_b_s : cur_pl_a_s);
-		wire [15:0] fm_b_s = {
-				is_pl_fmb_hi ? (pl_c0_fmb_hi ? r_fj[gl][16 * gh + 8 +: 8] : r_fi[gl][16 * gh + 8 +: 8]) :
-					(is_bc_fmb ? rw[gl][16 * gh + 8 +: 8] : (dz_c0_fmb_hi ? sdy_c[16 * gh + 8 +: 8] : sdx_c[16 * gh + 8 +: 8])),
-				is_pl_fmb_lo ? (pl_c0_fmb_lo ? r_fj[gl][16 * gh +: 8]     : r_fi[gl][16 * gh +: 8]) :
-					(is_bc_fmb ? rw[gl][16 * gh +: 8]     : (dz_c0_fmb_lo ? sdy_c[16 * gh +: 8]     : sdx_c[16 * gh +: 8]))
-			};
-		wire [15:0] fa1_a_s = is_bc_fa1 ? ONE[16 * gh +: 16] : r_t1_curr[gl][16 * gh +: 16];
+		always @(posedge clk) begin
+			r_fm_a[gl]  <= fm_a_u;
+			r_fm_b[gl]  <= fm_b_u;
+			r_fa1_a[gl] <= fa1_a_u;
+			r_fa1_b[gl] <= fm_r[gl];
+			r_fa2_a[gl] <= fa1_r[gl];
+			if (we_t1_u)   r_t1_curr[gl] <= fm_r[gl];
+			if (we_fa2b_u) r_fa2_b[gl]   <= fa2b_nxt_u;
+			if (we_rw_u)   rw[gl]        <= fd_r[gl];
+			if (we_b0_u)   b0[gl]        <= fm_r[gl];
+			if (we_b1_u)   b1[gl]        <= fm_r[gl];
+			if (we_b2_u)   b2[gl]        <= fa2_r[gl];
+			if (we_ds_u)   ds[gl]        <= ds_nxt;
+		end
 
-		wire we_t1_raw = nr_h && (
-				(is_pl_v && (c == 6'd5 || c == 6'd7 || c == 6'd9 || c == 6'd11)) ||
-				(st == S_DZ && c == 6'd5));
-		wire we_fa2b_raw = nr_h && (
-				(is_pl_v && (c == 6'd11 || c == 6'd13 || c == 6'd15 || c == 6'd17)) ||
-				(st == S_BC && c == 6'd9));
-		wire fa2b_c0_raw = (c == 6'd11);
-		wire fa2b_c1_raw = (c == 6'd13);
-		wire fa2b_c2_raw = (c == 6'd15);
-		wire fa2b_c0_s, fa2b_c1_s, fa2b_c2_s;
-			assign fa2b_c0_s = fa2b_c0_raw;
-			assign fa2b_c1_s = fa2b_c1_raw;
-			assign fa2b_c2_s = fa2b_c2_raw;
-
-		wire [15:0] fa2b_plc_s = fa2b_c0_s ? pl_c[0][16 * gh +: 16] :
-				fa2b_c1_s ? pl_c[1][16 * gh +: 16] :
-				fa2b_c2_s ? pl_c[2][16 * gh +: 16] : pl_c[3][16 * gh +: 16];
-		wire [15:0] fa2b_nxt_s = fa2b_bc_s ? b1[gl][16 * gh +: 16] : fa2b_plc_s;
-
-		wire we_rw_raw = nr_h && (st == S_DIV) && fd_done[0];
-		wire we_b0_raw = nr_h && (st == S_BC) && (c == 6'd5);
-		wire we_b1_raw = nr_h && (st == S_BC) && (c == 6'd6);
-		wire we_b2_raw = nr_h && (st == S_BC) && (c == 6'd15);
-		wire we_ds_raw = nr_h && (st == S_DZ) && (c == 6'd11);
-		wire we_t1_s, we_fa2b_s, we_rw_s, we_b0_s, we_b1_s, we_b2_s, we_ds_s;
-			assign we_t1_s = we_t1_raw;
-			assign we_fa2b_s = we_fa2b_raw;
-			assign we_rw_s = we_rw_raw;
-			assign we_b0_s = we_b0_raw;
-			assign we_b1_s = we_b1_raw;
-			assign we_b2_s = we_b2_raw;
-			assign we_ds_s = we_ds_raw;
-
-			always @(posedge clk) begin
-				r_fm_a[gl][16 * gh +: 16]  <= fm_a_s;
-				r_fm_b[gl][16 * gh +: 16]  <= fm_b_s;
-				r_fa1_a[gl][16 * gh +: 16] <= fa1_a_s;
-				r_fa1_b[gl][16 * gh +: 16] <= fm_r[gl][16 * gh +: 16];
-				r_fa2_a[gl][16 * gh +: 16] <= fa1_r[gl][16 * gh +: 16];
-				if (we_t1_s)   r_t1_curr[gl][16 * gh +: 16] <= fm_r[gl][16 * gh +: 16];
-				if (we_fa2b_s) r_fa2_b[gl][16 * gh +: 16]   <= fa2b_nxt_s;
-				if (we_rw_s)   rw[gl][16 * gh +: 16]        <= fd_r[gl][16 * gh +: 16];
-				if (we_b0_s)   b0[gl][16 * gh +: 16]        <= fm_r[gl][16 * gh +: 16];
-				if (we_b1_s)   b1[gl][16 * gh +: 16]        <= fm_r[gl][16 * gh +: 16];
-				if (we_b2_s)   b2[gl][16 * gh +: 16]        <= fa2_r[gl][16 * gh +: 16];
-				if (we_ds_s)   ds[gl][16 * gh +: 16]        <= ds_nxt[16 * gh +: 16];
-			end
-
-			for (gp = 0; gp < 4; gp = gp + 1) begin : g_v_plane
+		for (gp = 0; gp < 4; gp = gp + 1) begin : g_v_plane
 			localparam [5:0] V_CYC = 6'd16 + 2 * gp;
-			wire we_v_raw = nr_h && is_pl_v && (c == V_CYC);
-			wire we_v_s;
-				assign we_v_s = we_v_raw;
-				always @(posedge clk) begin
-					if (we_v_s)
-						v[gp][gl][16 * gh +: 16] <= fa2_r[gl][16 * gh +: 16];
-				end
+			always @(posedge clk) begin
+				if (!rst_sync && is_pl_u && (c == V_CYC))
+					v[gp][gl] <= fa2_r[gl];
 			end
 		end
 

@@ -17,8 +17,11 @@
 
 static uint64_t ghci_mmio_read64(volatile void *base, uint32_t off_lo, uint32_t off_hi);
 static NTSTATUS ghci_hw_reset_wait_ready(GHCI_ADAPTER *a);
+static NTSTATUS ghci_hw_start_cpfw(GHCI_ADAPTER *a);
 static NTSTATUS ghci_hw_setup_prot(GHCI_ADAPTER *a);
 static NTSTATUS ghci_hw_run_bringup_cmds(GHCI_ADAPTER *a);
+static NTSTATUS ghci_vram_pt_pool_init(GHCI_ADAPTER *a);
+static void ghci_vram_pt_pool_fini(GHCI_ADAPTER *a);
 
 /*
  * Initializes the GHCI adapter, discovers capabilities, allocates core DMA
@@ -171,23 +174,28 @@ ghci_hw_init(
 	if (!NT_SUCCESS(st))
 		return st;
 
+	/* Carves a KMD-owned VRAM page-table pool when MMU + local VRAM exist (§11.2). */
+	st = ghci_vram_pt_pool_init(a);
+	if (!NT_SUCCESS(st))
+		return st;
+
 	/* Allocates the coherent fence writeback page. */
-	rc = a->alloc_dma_fn(a, 4096u, 64u, a->host_limit, &a->fence_buf);
+	rc = a->alloc_dma_fn(a, 4096u, 64u, a->effective_host_limit, &a->fence_buf);
 	if (rc != 0)
 		return STATUS_NO_MEMORY;
 
 	/* Allocates the CMD_QUERY_CAPS output buffer. */
-	rc = a->alloc_dma_fn(a, 4096u, 64u, a->host_limit, &a->caps_buf);
+	rc = a->alloc_dma_fn(a, 4096u, 64u, a->effective_host_limit, &a->caps_buf);
 	if (rc != 0)
 		return STATUS_NO_MEMORY;
 
 	/* Allocates the CMD_VM_QUERY_PT_MEM output buffer. */
-	rc = a->alloc_dma_fn(a, 4096u, 64u, a->host_limit, &a->pt_query_buf);
+	rc = a->alloc_dma_fn(a, 4096u, 64u, a->effective_host_limit, &a->pt_query_buf);
 	if (rc != 0)
 		return STATUS_NO_MEMORY;
 
 	/* Allocates the scratch completion buffer for VM map/unmap commands. */
-	rc = a->alloc_dma_fn(a, 4096u, 64u, a->host_limit, &a->vm_comp_buf);
+	rc = a->alloc_dma_fn(a, 4096u, 64u, a->effective_host_limit, &a->vm_comp_buf);
 	if (rc != 0)
 		return STATUS_NO_MEMORY;
 
@@ -196,12 +204,12 @@ ghci_hw_init(
 		rc = a->alloc_dma_fn(a,
 				     GHCI_KMD_FAULT_LOG_CAP * sizeof(GhciFaultRecord),
 				     32u,
-				     a->host_limit,
+				     a->effective_host_limit,
 				     &a->fault_log_ring);
 		if (rc != 0)
 			return STATUS_NO_MEMORY;
 
-		rc = a->alloc_dma_fn(a, 64u, 8u, a->host_limit, &a->fault_log_comp);
+		rc = a->alloc_dma_fn(a, 64u, 8u, a->effective_host_limit, &a->fault_log_comp);
 		if (rc != 0)
 			return STATUS_NO_MEMORY;
 	}
@@ -213,6 +221,11 @@ ghci_hw_init(
 
 	/* Allocates and programs the primary command ring. */
 	st = ghci_ring_init(a);
+	if (!NT_SUCCESS(st))
+		return st;
+
+	/* Starts the CP firmware core before asserting CTRL.RUN (§4.3). */
+	st = ghci_hw_start_cpfw(a);
 	if (!NT_SUCCESS(st))
 		return st;
 
@@ -277,6 +290,8 @@ ghci_hw_fini(
 	/* Stops subsystems in reverse initialization order. */
 	ghci_disp_fini(a);
 	ghci_session_mgr_fini(a);
+	ghci_s0_free_pt_allocs(a);
+	ghci_pt_free_mem(a, &a->session0_pt);
 	ghci_ring_fini(a);
 
 	/* Releases every core DMA allocation owned by the adapter. */
@@ -284,12 +299,12 @@ ghci_hw_fini(
 		a->free_dma_fn(a, &a->fence_buf);
 		a->free_dma_fn(a, &a->caps_buf);
 		a->free_dma_fn(a, &a->pt_query_buf);
-		a->free_dma_fn(a, &a->session0_pt);
 		a->free_dma_fn(a, &a->prot_table_buf);
 		a->free_dma_fn(a, &a->fault_log_ring);
 		a->free_dma_fn(a, &a->fault_log_comp);
 		a->free_dma_fn(a, &a->vm_comp_buf);
 	}
+	ghci_vram_pt_pool_fini(a);
 }
 
 /*
@@ -309,6 +324,9 @@ ghci_hw_reset_and_reinit(
 	st = ghci_hw_reset_wait_ready(a);
 	if (!NT_SUCCESS(st))
 		return st;
+
+	/* CTRL.RESET returned all Session 0 intermediate page-table pages (§5). */
+	ghci_s0_free_pt_allocs(a);
 
 	if (a->cap_prot && !a->cap_mmu)
 		GHCI_MMIO_WRITE32(a->mmio_base, GHCI_REG_PROT_TABLE_LO, 0);
@@ -331,6 +349,11 @@ ghci_hw_reset_and_reinit(
 			  (uint32_t)(a->ring.dma_pa >> 32));
 	GHCI_MMIO_WRITE32(a->mmio_base, GHCI_REG_RING_SIZE, a->ring.size_bytes);
 	GHCI_MMIO_WRITE32(a->mmio_base, GHCI_REG_RING_WPTR, 0);
+
+	/* Restarts the CP firmware core before CTRL.RUN (§4.3, §5 step 5). */
+	st = ghci_hw_start_cpfw(a);
+	if (!NT_SUCCESS(st))
+		return st;
 
 	/* Restarts the command processor with watchdog and optional interrupts. */
 	ctrl = GHCI_CTRL_RUN | GHCI_CTRL_WDT_EN;
@@ -462,7 +485,236 @@ ghci_hw_reset_wait_ready(
 	}
 
 	/* Timed out waiting for the GPU reset sequence to complete. */
-	return STATUS_TIMEOUT;
+	return STATUS_IO_TIMEOUT;
+}
+
+/* Starts the CP firmware core when BOOT_CAPS[4] is set (§4.3, §5 step 5). */
+static NTSTATUS
+ghci_hw_start_cpfw(
+	GHCI_ADAPTER *a)
+{
+	uint32_t st;
+	uint32_t spin;
+
+	if ((a->boot_caps & GHCI_BOOT_CAP_CPFW) == 0)
+		return STATUS_SUCCESS;
+
+	st = GHCI_MMIO_READ32(a->mmio_base, GHCI_REG_CPFW_STATUS);
+	if ((st & GHCI_CPFW_STATUS_READY) == 0 ||
+	    (st & GHCI_CPFW_STATUS_FAULT) != 0)
+		return STATUS_DEVICE_CONFIGURATION_ERROR;
+
+	/* Writes RUN=1 with all other bits 0 per §4.3 step 2. */
+	GHCI_MMIO_WRITE32(a->mmio_base, GHCI_REG_CPFW_CTRL, GHCI_CPFW_CTRL_RUN);
+	ghci_mem_barrier();
+
+	for (spin = 0; spin < GHCI_CPFW_START_TIMEOUT_US; spin++) {
+		st = GHCI_MMIO_READ32(a->mmio_base, GHCI_REG_CPFW_STATUS);
+		if ((st & GHCI_CPFW_STATUS_FAULT) != 0)
+			return STATUS_DEVICE_HUNG;
+		if ((st & GHCI_CPFW_STATUS_STOPPED) == 0 &&
+		    (st & GHCI_CPFW_STATUS_STATE_MASK) != 0)
+			return STATUS_SUCCESS;
+		GHCI_UDELAY(1);
+	}
+
+	return STATUS_IO_TIMEOUT;
+}
+
+/* Carves a KMD-owned VRAM pool for MMU page tables outside MEM_FW_VRAM (§11.2). */
+static NTSTATUS
+ghci_vram_pt_pool_init(
+	GHCI_ADAPTER *a)
+{
+	uint64_t base;
+	uint64_t size;
+	uint64_t vram_end;
+	uint64_t fw_end;
+	uint64_t pool_bytes;
+	uint32_t pages;
+	uint32_t bm_bytes;
+
+	if (!a->cap_mmu || a->vram_size == 0)
+		return STATUS_SUCCESS;
+
+	base = a->vram_base;
+	size = a->vram_size;
+	vram_end = a->vram_base + a->vram_size;
+	fw_end = a->fw_vram_base + a->fw_vram_size;
+
+	if (a->fw_vram_size != 0 && fw_end > a->vram_base && a->fw_vram_base < vram_end) {
+		uint64_t pre = (a->fw_vram_base > a->vram_base) ? (a->fw_vram_base - a->vram_base) : 0;
+		uint64_t post = (vram_end > fw_end) ? (vram_end - fw_end) : 0;
+
+		if (post > pre) {
+			base = fw_end;
+			size = post;
+		} else {
+			size = pre;
+		}
+	}
+
+	if (size < 8192u)
+		return STATUS_NO_MEMORY;
+
+	/* Reserve up to 16 MiB (1/16 of usable VRAM, min 1 MiB when >= 2 MiB). */
+	pool_bytes = size / 16u;
+	if (pool_bytes < (1024u * 1024u) && size >= (2u * 1024u * 1024u))
+		pool_bytes = 1024u * 1024u;
+	if (pool_bytes > (16u * 1024u * 1024u))
+		pool_bytes = 16u * 1024u * 1024u;
+	pool_bytes &= ~4095ULL;
+	if (pool_bytes < 4096u)
+		pool_bytes = 4096u;
+	if (pool_bytes > size)
+		pool_bytes = size & ~4095ULL;
+
+	pages = (uint32_t)(pool_bytes / 4096u);
+	bm_bytes = (pages + 7u) / 8u;
+	a->vram_pt_bitmap = (uint8_t *)ghci_kalloc(bm_bytes);
+	if (a->vram_pt_bitmap == NULL)
+		return STATUS_NO_MEMORY;
+
+	/* Place PT pool at the top of the usable VRAM range (excluded from VidMm Seg 1). */
+	a->vram_pt_pool_base = (base + size - pool_bytes) & ~4095ULL;
+	a->vram_pt_pool_size = pool_bytes;
+	a->vram_pt_pool_pages = pages;
+	return STATUS_SUCCESS;
+}
+
+static void
+ghci_vram_pt_pool_fini(
+	GHCI_ADAPTER *a)
+{
+	if (a->vram_pt_bitmap != NULL) {
+		ghci_kfree(a->vram_pt_bitmap);
+		a->vram_pt_bitmap = NULL;
+	}
+	a->vram_pt_pool_base = 0;
+	a->vram_pt_pool_size = 0;
+	a->vram_pt_pool_pages = 0;
+}
+
+/*
+ * Allocates page-table memory: from local VRAM carveout when vram_size != 0
+ * (spec §11.2 l.2455-2458, no CPU mapping/memset), or host DMA on UMA.
+ */
+int
+ghci_pt_alloc_mem(
+	GHCI_ADAPTER *a,
+	uint32_t bytes,
+	uint32_t align,
+	GHCI_DMA_BUF *out)
+{
+	uint32_t need_pages;
+	uint32_t align_pages;
+	uint32_t p;
+	uint32_t k;
+
+	if (a == NULL || out == NULL || bytes == 0)
+		return -1;
+
+	memset(out, 0, sizeof(*out));
+	if (align < 4096u)
+		align = 4096u;
+
+	if (a->vram_size != 0) {
+		if (a->vram_pt_bitmap == NULL || a->vram_pt_pool_pages == 0)
+			return -1;
+
+		need_pages = (bytes + 4095u) / 4096u;
+		align_pages = (align + 4095u) / 4096u;
+		if (align_pages == 0)
+			align_pages = 1u;
+
+		for (p = 0; p + need_pages <= a->vram_pt_pool_pages; p++) {
+			uint64_t pa = a->vram_pt_pool_base + (uint64_t)p * 4096ULL;
+			uint8_t free_run = 1u;
+
+			if ((pa & ((uint64_t)align - 1ULL)) != 0)
+				continue;
+
+			for (k = 0; k < need_pages; k++) {
+				uint32_t idx = p + k;
+				if ((a->vram_pt_bitmap[idx >> 3] & (1u << (idx & 7u))) != 0) {
+					free_run = 0u;
+					break;
+				}
+			}
+
+			if (free_run) {
+				for (k = 0; k < need_pages; k++) {
+					uint32_t idx = p + k;
+					a->vram_pt_bitmap[idx >> 3] |= (uint8_t)(1u << (idx & 7u));
+				}
+				out->cpu_va = NULL;
+				out->dma_pa = pa;
+				out->size_bytes = need_pages * 4096u;
+				out->is_vram = 1u;
+				return 0;
+			}
+		}
+		return -1;
+	}
+
+	if (a->alloc_dma_fn == NULL)
+		return -1;
+	if (a->alloc_dma_fn(a, bytes, align, a->effective_host_limit, out) != 0)
+		return -1;
+	out->is_vram = 0u;
+	return 0;
+}
+
+/* Releases page-table memory back to the VRAM PT pool or host DMA allocator. */
+void
+ghci_pt_free_mem(
+	GHCI_ADAPTER *a,
+	GHCI_DMA_BUF *buf)
+{
+	if (a == NULL || buf == NULL || buf->size_bytes == 0)
+		return;
+
+	if (buf->is_vram) {
+		if (a->vram_pt_bitmap != NULL &&
+		    buf->dma_pa >= a->vram_pt_pool_base &&
+		    buf->dma_pa + buf->size_bytes <= a->vram_pt_pool_base + a->vram_pt_pool_size) {
+			uint32_t start = (uint32_t)((buf->dma_pa - a->vram_pt_pool_base) / 4096ULL);
+			uint32_t cnt = (buf->size_bytes + 4095u) / 4096u;
+			uint32_t k;
+
+			for (k = 0; k < cnt && start + k < a->vram_pt_pool_pages; k++) {
+				uint32_t idx = start + k;
+				a->vram_pt_bitmap[idx >> 3] &= (uint8_t)~(1u << (idx & 7u));
+			}
+		}
+		memset(buf, 0, sizeof(*buf));
+		return;
+	}
+
+	if (buf->cpu_va != NULL && a->free_dma_fn != NULL)
+		a->free_dma_fn(a, buf);
+	memset(buf, 0, sizeof(*buf));
+}
+
+/* Releases all intermediate page-table allocations owned by Session 0. */
+void
+ghci_s0_free_pt_allocs(
+	GHCI_ADAPTER *a)
+{
+	GHCI_S0_PT_NODE *cur;
+	GHCI_S0_PT_NODE *next;
+
+	if (a == NULL)
+		return;
+
+	cur = a->session0_pt_allocs;
+	while (cur != NULL) {
+		next = cur->next;
+		ghci_pt_free_mem(a, &cur->buf);
+		ghci_kfree(cur);
+		cur = next;
+	}
+	a->session0_pt_allocs = NULL;
 }
 
 /* Allocates and enables the PROT table when CAP_PROT is active without MMU. */
@@ -484,7 +736,7 @@ ghci_hw_setup_prot(
 
 	/* Allocates the PROT table DMA buffer on first initialization. */
 	if (a->prot_table_buf.cpu_va == NULL) {
-		rc = a->alloc_dma_fn(a, pt_bytes, 4096u, a->host_limit, &a->prot_table_buf);
+		rc = a->alloc_dma_fn(a, pt_bytes, 4096u, a->effective_host_limit, &a->prot_table_buf);
 		if (rc != 0)
 			return STATUS_NO_MEMORY;
 	}
@@ -520,7 +772,7 @@ ghci_hw_run_bringup_cmds(
 	/* Submits CMD_QUERY_CAPS and waits for the capability block writeback. */
 	pkt = ghci_ring_begin_packet(a, sizeof(GhciCmdQueryCaps) / 4u);
 	if (pkt == NULL)
-		return STATUS_TIMEOUT;
+		return STATUS_IO_TIMEOUT;
 
 	{
 		uint32_t query_bytes = a->is_v11 ? GHCI_CAPS_V11_MAX_BUF_BYTES
@@ -534,7 +786,8 @@ ghci_hw_run_bringup_cmds(
 	if (!NT_SUCCESS(st))
 		return st;
 
-	/* Validates capability block header and copies up to GHCI_KMD_MAX_CAPS_DWORDS. */
+	/* Validates capability block header ("GCAP", version >= 1, §3.2.5 / §16.1)
+	 * and copies up to GHCI_KMD_MAX_CAPS_DWORDS. */
 	memset(a->caps_dwords, 0, sizeof(a->caps_dwords));
 	{
 		const uint32_t *raw = (const uint32_t *)a->caps_buf.cpu_va;
@@ -543,8 +796,8 @@ ghci_hw_run_bringup_cmds(
 		uint32_t blk_dw = (blk_info >> 16) & 0xFFFFu;
 		uint32_t copy_dw;
 
-		if (raw[GHCI_CAP_WORD_BLOCK_ID] != GHCI_MAGIC_VALUE ||
-		    (blk_ver != 1u && blk_ver != 2u))
+		if (raw[GHCI_CAP_WORD_BLOCK_ID] != GHCI_CAP_BLOCK_MAGIC ||
+		    blk_ver < 1u)
 			return STATUS_DEVICE_CONFIGURATION_ERROR;
 
 		copy_dw = blk_dw ? blk_dw : GHCI_CAPS_STD_DWORDS;
@@ -558,7 +811,7 @@ ghci_hw_run_bringup_cmds(
 
 	dev_caps = a->caps_dwords[GHCI_CAP_WORD_DEVICE_CAPS];
 	a->num_su = GHCI_DEV_CAP_NUM_SU(dev_caps);
-	a->l2_kb = (dev_caps >> 8) & 0xFFu;
+	a->l2_kb = a->caps_dwords[GHCI_CAP_WORD_MEM_CACHE_CFG] & 0xFFFFu;
 
 	a->cap_disp = ((dev_caps & GHCI_DEV_CAP_DISP) != 0) ? 1u : 0u;
 	a->cap_blt = ((dev_caps & GHCI_DEV_CAP_BLT) != 0) ? 1u : 0u;
@@ -595,7 +848,7 @@ ghci_hw_run_bringup_cmds(
 		dwords = sizeof(GhciCmdFaultLogSetup) / 4u;
 		pkt = ghci_ring_begin_packet(a, dwords);
 		if (pkt == NULL)
-			return STATUS_TIMEOUT;
+			return STATUS_IO_TIMEOUT;
 
 		ghci_pkt_writer_init(&w, pkt, dwords);
 		ghci_pkt_emit_fault_log_setup(&w,
@@ -612,7 +865,7 @@ ghci_hw_run_bringup_cmds(
 		dwords = sizeof(GhciCmdVmQueryPtMem) / 4u;
 		pkt = ghci_ring_begin_packet(a, dwords);
 		if (pkt == NULL)
-			return STATUS_TIMEOUT;
+			return STATUS_IO_TIMEOUT;
 
 		ghci_pkt_writer_init(&w, pkt, dwords);
 		ghci_pkt_emit_vm_query_pt_mem(&w, a->pt_query_buf.dma_pa, 64u);
@@ -626,28 +879,30 @@ ghci_hw_run_bringup_cmds(
 		if (a->pt_mem_info.init_pt_bytes == 0)
 			return STATUS_DEVICE_CONFIGURATION_ERROR;
 
-		/* Allocates the Session 0 root page table on first bringup. */
-		if (a->session0_pt.cpu_va == NULL) {
+		/* Allocates the Session 0 root page table on first bringup:
+		 * VRAM carveout on discrete, host DMA on UMA (§11.2 l.2455-2458). */
+		if (a->session0_pt.dma_pa == 0) {
 			align = a->pt_mem_info.init_pt_align;
 			if (align < 64u)
 				align = 4096u;
 
-			rc = a->alloc_dma_fn(a,
-					     a->pt_mem_info.init_pt_bytes,
-					     align,
-					     a->host_limit,
-					     &a->session0_pt);
+			rc = ghci_pt_alloc_mem(a,
+					       a->pt_mem_info.init_pt_bytes,
+					       align,
+					       &a->session0_pt);
 			if (rc != 0)
 				return STATUS_NO_MEMORY;
 		}
 
-		memset(a->session0_pt.cpu_va, 0, a->session0_pt.size_bytes);
+		/* Only zero host PT memory; VRAM PT is initialized by the CP (§11.2 l.2461). */
+		if (!a->session0_pt.is_vram && a->session0_pt.cpu_va != NULL)
+			memset(a->session0_pt.cpu_va, 0, a->session0_pt.size_bytes);
 
 		/* Enables the hardware MMU with Session 0's root page table. */
 		dwords = sizeof(GhciCmdMmuEnable) / 4u;
 		pkt = ghci_ring_begin_packet(a, dwords);
 		if (pkt == NULL)
-			return STATUS_TIMEOUT;
+			return STATUS_IO_TIMEOUT;
 
 		ghci_pkt_writer_init(&w, pkt, dwords);
 		ghci_pkt_emit_mmu_enable(&w,

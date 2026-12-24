@@ -1077,6 +1077,8 @@ reg [31:0] d_rdata_fx;
 		I_TIMING_7:    d_rdata_fx = FX_TIMING[32*7 +: 32];
 		I_TIMING_8:    d_rdata_fx = FX_TIMING[32*8 +: 32];
 		I_FRAME_COUNT: d_rdata_fx = r_frame_count;
+		I_I2C_0, I_I2C_1, I_I2C_2:
+		               d_rdata_fx = (HAS_I2C != 0) ? i2c_rdata : 32'd0;
 		default:       d_rdata_fx = d_rdata_lo;
 		endcase
 	end

@@ -63,6 +63,12 @@ ghci_vidmm_get_segments(
 				size = pre;
 			}
 		}
+		/* Exclude the KMD-owned MMU page-table VRAM carveout when present (§11.2). */
+		if (a->vram_pt_pool_size != 0 &&
+		    a->vram_pt_pool_base >= base &&
+		    a->vram_pt_pool_base < base + size) {
+			size = a->vram_pt_pool_base - base;
+		}
 		if (size != 0) {
 			out_segs[count].segment_id = 1;
 			out_segs[count].base_pa = base;

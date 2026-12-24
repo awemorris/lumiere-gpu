@@ -101,48 +101,39 @@ localparam IDLE = 1'b0, RUN = 1'b1;
 
 	wire rst_inv = !rst_n;
 
-	/* Clean single-cycle BRAMs for slot words 0-7 (rd_slot/rd_samp_slot port and cs port), sliced W+ADDR_W <= 16 */
-	reg [4:0] wslot_b_base, wslot_b_size, wslot_b_img, wslot_b_str;
-	reg [4:0] wslot_b_samp, wslot_b_lod, wslot_b_fmt, wslot_b_row;
-	reg [4:0] wslot_b_cs_size, wslot_b_cs_img, wslot_b_cs_fmt, wslot_b_cs_row;
+	/* 32-entry distributed LUTRAMs for slot words 0-7 + duplicated cs port */
 	reg [4:0] wslot_base_lo, wslot_base_hi, wslot_size_lo, wslot_size_hi;
 	reg [4:0] wslot_img_lo, wslot_img_hi, wslot_str_lo, wslot_str_hi;
 	reg [4:0] wslot_samp_lo, wslot_samp_hi, wslot_lod_lo, wslot_lod_hi;
 	reg [4:0] wslot_fmt_lo, wslot_fmt_hi, wslot_row_lo, wslot_row_hi;
 	reg [4:0] wslot_v4_lo, wslot_v4_hi;
 	reg [4:0] wslot_base_lo_b, wslot_base_hi_b;
-	reg [31:0] wdata_q_a, wdata_q_b;
-	reg [2:0] we_base_q, we_size_q, we_img_q, we_str_q, we_samp_q, we_lod_q, we_size_cs_q, we_img_cs_q;
-	reg [1:0] we_fmt_q, we_fmt_cs_q;
-	reg we_row_q, we_row_cs_q;
 	reg we_base_vlo0, we_base_vlo1, we_base_vhi0, we_base_vhi1;
 	reg we_size_vlo, we_size_vhi, we_img_vlo, we_img_vhi, we_str_vlo, we_str_vhi;
 	reg we_samp_vlo, we_samp_vhi, we_lod_vlo, we_lod_vhi, we_fmt_vlo, we_fmt_vhi, we_row_vlo, we_row_vhi;
 	reg mark_q_lo, mark_q_hi;
-reg [31:0] base_vld, size_vld, img_vld, str_vld, samp_vld, lod_vld, fmt_vld, row_vld, off_vld;
+	reg [31:0] base_vld, size_vld, img_vld, str_vld, samp_vld, lod_vld, fmt_vld, row_vld, off_vld;
 
-wire [31:0] bram_base_rdata, bram_size_rdata, bram_img_rdata, bram_str_rdata, bram_samp_rdata, bram_lod_rdata;
-wire [20:0] bram_fmt_rdata;
-wire [1:0]  bram_row_rdata;
-wire [31:0] cs_size_rdata, cs_img_rdata;
-wire [20:0] cs_fmt_rdata;
-wire [1:0]  cs_row_rdata;
+	(* ram_style = "distributed" *) reg [31:0] base_mem [0:31];
+	(* ram_style = "distributed" *) reg [31:0] size_mem [0:31];
+	(* ram_style = "distributed" *) reg [31:0] img_mem  [0:31];
+	(* ram_style = "distributed" *) reg [31:0] str_mem  [0:31];
+	(* ram_style = "distributed" *) reg [31:0] samp_mem [0:31];
+	(* ram_style = "distributed" *) reg [31:0] lod_mem  [0:31];
+	(* ram_style = "distributed" *) reg [20:0] fmt_mem  [0:31];
+	(* ram_style = "distributed" *) reg [1:0]  row_mem  [0:31];
+	reg [4:0] rd_slot_d1_0, rd_slot_d1_1, rd_samp_slot_d1, rd_samp_slot_bram_d1, cs_bram_d1;
 
 	reg [31:0] rd_base_q, rd_size_q, rd_img_q, rd_str_q, rd_samp_q, rd_lod_q;
 	(* ram_style = "distributed" *) reg [31:0] base_hi_mem [0:31];
-reg [31:0] base_hi_vld;
-reg [31:0] rd_base_hi_q;
-	reg [4:0] rd_slot_d1_bhi;
-reg rd_base_hi_vld_d1, rd_base_hi_vld_d2;
+	reg [31:0] base_hi_vld;
+	reg [31:0] rd_base_hi_q;
+	reg rd_base_hi_vld_d1, rd_base_hi_vld_d2;
 	reg [20:0] rd_fmt_q;
 	reg [1:0]  rd_row_q;
-	reg [4:0] rd_slot_d1_base_lo, rd_slot_d1_base_hi, rd_slot_d1_size_lo, rd_slot_d1_size_hi;
-	reg [4:0] rd_slot_d1_img_lo,  rd_slot_d1_img_hi,  rd_slot_d1_str_lo,  rd_slot_d1_str_hi;
-	reg [4:0] rd_slot_d1_samp_lo, rd_slot_d1_samp_hi, rd_slot_d1_lod_lo,  rd_slot_d1_lod_hi;
-	reg [4:0] rd_slot_d1_fmt_lo,  rd_slot_d1_fmt_hi,  rd_slot_d1_row_lo,  rd_slot_d1_row_hi;
 	reg [4:0] rd_slot_d1_op, rd_slot_d2_off_lo, rd_slot_d2_off_hi;
-reg rd_row_vld_d2;
-reg rd_off_vld_d2;
+	reg rd_row_vld_d2;
+	reg rd_off_vld_d2;
 	reg rd_base_vld_d2_lo, rd_base_vld_d2_hi;
 	reg rd_size_vld_d2_lo, rd_size_vld_d2_hi;
 	reg rd_img_vld_d2_lo,  rd_img_vld_d2_hi;
@@ -153,42 +144,9 @@ reg rd_off_vld_d2;
 	reg [3:0] rd_loff_en_lo, rd_loff_en_hi;
 	reg [3:0] rd_pl_en_lo,   rd_pl_en_hi;
 
-	am_bram_sdp #(.W(11), .ADDR_W(5)) u_bram_base_0 (.clk(clk), .we(we_base_q[0]), .waddr(wslot_b_base), .wdata(wdata_q_a[10:0]),  .re(1'b1), .raddr(rd_slot_bram0), .rdata(bram_base_rdata[10:0]));
-	am_bram_sdp #(.W(11), .ADDR_W(5)) u_bram_base_1 (.clk(clk), .we(we_base_q[1]), .waddr(wslot_b_base), .wdata(wdata_q_a[21:11]), .re(1'b1), .raddr(rd_slot_bram0), .rdata(bram_base_rdata[21:11]));
-	am_bram_sdp #(.W(10), .ADDR_W(5)) u_bram_base_2 (.clk(clk), .we(we_base_q[2]), .waddr(wslot_b_base), .wdata(wdata_q_a[31:22]), .re(1'b1), .raddr(rd_slot_bram0), .rdata(bram_base_rdata[31:22]));
-	am_bram_sdp #(.W(11), .ADDR_W(5)) u_bram_size_0 (.clk(clk), .we(we_size_q[0]), .waddr(wslot_b_size), .wdata(wdata_q_a[10:0]),  .re(1'b1), .raddr(rd_slot_bram0), .rdata(bram_size_rdata[10:0]));
-	am_bram_sdp #(.W(11), .ADDR_W(5)) u_bram_size_1 (.clk(clk), .we(we_size_q[1]), .waddr(wslot_b_size), .wdata(wdata_q_a[21:11]), .re(1'b1), .raddr(rd_slot_bram0), .rdata(bram_size_rdata[21:11]));
-	am_bram_sdp #(.W(10), .ADDR_W(5)) u_bram_size_2 (.clk(clk), .we(we_size_q[2]), .waddr(wslot_b_size), .wdata(wdata_q_a[31:22]), .re(1'b1), .raddr(rd_slot_bram0), .rdata(bram_size_rdata[31:22]));
-	am_bram_sdp #(.W(11), .ADDR_W(5)) u_bram_img_0  (.clk(clk), .we(we_img_q[0]),  .waddr(wslot_b_img),  .wdata(wdata_q_a[10:0]),  .re(1'b1), .raddr(rd_slot_bram0), .rdata(bram_img_rdata[10:0]));
-	am_bram_sdp #(.W(11), .ADDR_W(5)) u_bram_img_1  (.clk(clk), .we(we_img_q[1]),  .waddr(wslot_b_img),  .wdata(wdata_q_a[21:11]), .re(1'b1), .raddr(rd_slot_bram0), .rdata(bram_img_rdata[21:11]));
-	am_bram_sdp #(.W(10), .ADDR_W(5)) u_bram_img_2  (.clk(clk), .we(we_img_q[2]),  .waddr(wslot_b_img),  .wdata(wdata_q_a[31:22]), .re(1'b1), .raddr(rd_slot_bram0), .rdata(bram_img_rdata[31:22]));
-	am_bram_sdp #(.W(11), .ADDR_W(5)) u_bram_str_0  (.clk(clk), .we(we_str_q[0]),  .waddr(wslot_b_str),  .wdata(wdata_q_a[10:0]),  .re(1'b1), .raddr(rd_slot_bram0), .rdata(bram_str_rdata[10:0]));
-	am_bram_sdp #(.W(11), .ADDR_W(5)) u_bram_str_1  (.clk(clk), .we(we_str_q[1]),  .waddr(wslot_b_str),  .wdata(wdata_q_a[21:11]), .re(1'b1), .raddr(rd_slot_bram0), .rdata(bram_str_rdata[21:11]));
-	am_bram_sdp #(.W(10), .ADDR_W(5)) u_bram_str_2  (.clk(clk), .we(we_str_q[2]),  .waddr(wslot_b_str),  .wdata(wdata_q_a[31:22]), .re(1'b1), .raddr(rd_slot_bram0), .rdata(bram_str_rdata[31:22]));
-	am_bram_sdp #(.W(11), .ADDR_W(5)) u_bram_samp_0 (.clk(clk), .we(we_samp_q[0]), .waddr(wslot_b_samp), .wdata(wdata_q_b[10:0]),  .re(1'b1), .raddr(rd_samp_slot_bram), .rdata(bram_samp_rdata[10:0]));
-	am_bram_sdp #(.W(11), .ADDR_W(5)) u_bram_samp_1 (.clk(clk), .we(we_samp_q[1]), .waddr(wslot_b_samp), .wdata(wdata_q_b[21:11]), .re(1'b1), .raddr(rd_samp_slot_bram), .rdata(bram_samp_rdata[21:11]));
-	am_bram_sdp #(.W(10), .ADDR_W(5)) u_bram_samp_2 (.clk(clk), .we(we_samp_q[2]), .waddr(wslot_b_samp), .wdata(wdata_q_b[31:22]), .re(1'b1), .raddr(rd_samp_slot_bram), .rdata(bram_samp_rdata[31:22]));
-	am_bram_sdp #(.W(11), .ADDR_W(5)) u_bram_lod_0  (.clk(clk), .we(we_lod_q[0]),  .waddr(wslot_b_lod),  .wdata(wdata_q_b[10:0]),  .re(1'b1), .raddr(rd_slot_bram1), .rdata(bram_lod_rdata[10:0]));
-	am_bram_sdp #(.W(11), .ADDR_W(5)) u_bram_lod_1  (.clk(clk), .we(we_lod_q[1]),  .waddr(wslot_b_lod),  .wdata(wdata_q_b[21:11]), .re(1'b1), .raddr(rd_slot_bram1), .rdata(bram_lod_rdata[21:11]));
-	am_bram_sdp #(.W(10), .ADDR_W(5)) u_bram_lod_2  (.clk(clk), .we(we_lod_q[2]),  .waddr(wslot_b_lod),  .wdata(wdata_q_b[31:22]), .re(1'b1), .raddr(rd_slot_bram1), .rdata(bram_lod_rdata[31:22]));
-	am_bram_sdp #(.W(11), .ADDR_W(5)) u_bram_fmt_0  (.clk(clk), .we(we_fmt_q[0]),  .waddr(wslot_b_fmt),  .wdata(wdata_q_b[10:0]),  .re(1'b1), .raddr(rd_slot_bram1), .rdata(bram_fmt_rdata[10:0]));
-	am_bram_sdp #(.W(10), .ADDR_W(5)) u_bram_fmt_1  (.clk(clk), .we(we_fmt_q[1]),  .waddr(wslot_b_fmt),  .wdata(wdata_q_b[20:11]), .re(1'b1), .raddr(rd_slot_bram1), .rdata(bram_fmt_rdata[20:11]));
-	am_bram_sdp #(.W(2),  .ADDR_W(5)) u_bram_row    (.clk(clk), .we(we_row_q),     .waddr(wslot_b_row),  .wdata(wdata_q_b[GHCI_TROW_ALIGN +: 2]), .re(1'b1), .raddr(rd_slot_bram1), .rdata(bram_row_rdata));
-
-	/* Second read port for cs (used by level offset calculation in S_LOAD) */
-	am_bram_sdp #(.W(11), .ADDR_W(5)) u_bram_cs_size_0 (.clk(clk), .we(we_size_cs_q[0]), .waddr(wslot_b_cs_size), .wdata(wdata_q_b[10:0]),  .re(1'b1), .raddr(cs_bram_0), .rdata(cs_size_rdata[10:0]));
-	am_bram_sdp #(.W(11), .ADDR_W(5)) u_bram_cs_size_1 (.clk(clk), .we(we_size_cs_q[1]), .waddr(wslot_b_cs_size), .wdata(wdata_q_b[21:11]), .re(1'b1), .raddr(cs_bram_0), .rdata(cs_size_rdata[21:11]));
-	am_bram_sdp #(.W(10), .ADDR_W(5)) u_bram_cs_size_2 (.clk(clk), .we(we_size_cs_q[2]), .waddr(wslot_b_cs_size), .wdata(wdata_q_b[31:22]), .re(1'b1), .raddr(cs_bram_0), .rdata(cs_size_rdata[31:22]));
-	am_bram_sdp #(.W(11), .ADDR_W(5)) u_bram_cs_img_0  (.clk(clk), .we(we_img_cs_q[0]),  .waddr(wslot_b_cs_img),  .wdata(wdata_q_b[10:0]),  .re(1'b1), .raddr(cs_bram_0), .rdata(cs_img_rdata[10:0]));
-	am_bram_sdp #(.W(11), .ADDR_W(5)) u_bram_cs_img_1  (.clk(clk), .we(we_img_cs_q[1]),  .waddr(wslot_b_cs_img),  .wdata(wdata_q_b[21:11]), .re(1'b1), .raddr(cs_bram_0), .rdata(cs_img_rdata[21:11]));
-	am_bram_sdp #(.W(10), .ADDR_W(5)) u_bram_cs_img_2  (.clk(clk), .we(we_img_cs_q[2]),  .waddr(wslot_b_cs_img),  .wdata(wdata_q_b[31:22]), .re(1'b1), .raddr(cs_bram_1), .rdata(cs_img_rdata[31:22]));
-	am_bram_sdp #(.W(11), .ADDR_W(5)) u_bram_cs_fmt_0  (.clk(clk), .we(we_fmt_cs_q[0]),  .waddr(wslot_b_cs_fmt),  .wdata(wdata_q_b[10:0]),  .re(1'b1), .raddr(cs_bram_1), .rdata(cs_fmt_rdata[10:0]));
-	am_bram_sdp #(.W(10), .ADDR_W(5)) u_bram_cs_fmt_1  (.clk(clk), .we(we_fmt_cs_q[1]),  .waddr(wslot_b_cs_fmt),  .wdata(wdata_q_b[20:11]), .re(1'b1), .raddr(cs_bram_1), .rdata(cs_fmt_rdata[20:11]));
-	am_bram_sdp #(.W(2),  .ADDR_W(5)) u_bram_cs_row    (.clk(clk), .we(we_row_cs_q),     .waddr(wslot_b_cs_row),  .wdata(wdata_q_b[GHCI_TROW_ALIGN +: 2]), .re(1'b1), .raddr(cs_bram_1), .rdata(cs_row_rdata));
-
-	/* Clean single-cycle BRAMs for d_off and d_plane (4 parallel read ports), sliced W+ADDR_W <= 15 */
-	reg [4:0] b_we_off0_q, b_we_off1_q, b_we_off2_q, b_we_off3_q;
-	reg [4:0] b_we_pl0_q,  b_we_pl1_q,  b_we_pl2_q,  b_we_pl3_q;
+	/* Native W=26, ADDR_W=9 BRAMs for d_off and d_plane (4 parallel read ports, 1:1 in RAMB18E1) */
+	reg b_we_off0_q, b_we_off1_q, b_we_off2_q, b_we_off3_q;
+	reg b_we_pl0_q,  b_we_pl1_q,  b_we_pl2_q,  b_we_pl3_q;
 	reg [8:0] b_waddr_off_r [0:3];
 	reg [8:0] b_waddr_pl_r  [0:3];
 	reg [25:0] b_wdata_off_q [0:1];
@@ -198,40 +156,32 @@ reg rd_off_vld_d2;
 	reg [8:0] raddr_pl0_q,  raddr_pl1_q,  raddr_pl2_q,  raddr_pl3_q;
 	reg [3:0] rlvl0_d1, rlvl1_d1, rlvl2_d1, rlvl3_d1;
 
-wire [25:0] bram_off0_rdata, bram_off1_rdata, bram_off2_rdata, bram_off3_rdata;
-wire [25:0] bram_pl0_rdata,  bram_pl1_rdata,  bram_pl2_rdata,  bram_pl3_rdata;
+	wire [25:0] bram_off0_rdata, bram_off1_rdata, bram_off2_rdata, bram_off3_rdata;
+	wire [25:0] bram_pl0_rdata,  bram_pl1_rdata,  bram_pl2_rdata,  bram_pl3_rdata;
 	reg [25:0] rd_off0_q, rd_off1_q, rd_off2_q, rd_off3_q;
 	reg [25:0] rd_pl0_q,  rd_pl1_q,  rd_pl2_q,  rd_pl3_q;
 
-wire [19:0] b_we_off_pack = {b_we_off3_q, b_we_off2_q, b_we_off1_q, b_we_off0_q};
-wire [19:0] b_we_pl_pack  = {b_we_pl3_q,  b_we_pl2_q,  b_we_pl1_q,  b_we_pl0_q};
-wire [103:0] bram_off_pack, bram_pl_pack;
-assign {bram_off3_rdata, bram_off2_rdata, bram_off1_rdata, bram_off0_rdata} = bram_off_pack;
-assign {bram_pl3_rdata,  bram_pl2_rdata,  bram_pl1_rdata,  bram_pl0_rdata}  = bram_pl_pack;
-wire [35:0] raddr_off_pack = {raddr_off3_q, raddr_off2_q, raddr_off1_q, raddr_off0_q};
-wire [35:0] raddr_pl_pack  = {raddr_pl3_q,  raddr_pl2_q,  raddr_pl1_q,  raddr_pl0_q};
+	wire [3:0] b_we_off_pack = {b_we_off3_q, b_we_off2_q, b_we_off1_q, b_we_off0_q};
+	wire [3:0] b_we_pl_pack  = {b_we_pl3_q,  b_we_pl2_q,  b_we_pl1_q,  b_we_pl0_q};
+	wire [103:0] bram_off_pack, bram_pl_pack;
+	assign {bram_off3_rdata, bram_off2_rdata, bram_off1_rdata, bram_off0_rdata} = bram_off_pack;
+	assign {bram_pl3_rdata,  bram_pl2_rdata,  bram_pl1_rdata,  bram_pl0_rdata}  = bram_pl_pack;
+	wire [35:0] raddr_off_pack = {raddr_off3_q, raddr_off2_q, raddr_off1_q, raddr_off0_q};
+	wire [35:0] raddr_pl_pack  = {raddr_pl3_q,  raddr_pl2_q,  raddr_pl1_q,  raddr_pl0_q};
 	genvar gb;
 	generate
 	for (gb = 0; gb < 4; gb = gb + 1) begin : g_op_bram
-	wire [4:0] we_o = b_we_off_pack[gb*5 +: 5];
-	wire [4:0] we_p = b_we_pl_pack[gb*5 +: 5];
-	wire [8:0] ra_o = raddr_off_pack[gb*9 +: 9];
-	wire [8:0] ra_p = raddr_pl_pack[gb*9 +: 9];
-	wire [25:0] wd_o = b_wdata_off_q[gb / 2];
-	wire [25:0] wd_p = b_wdata_pl_q[gb / 2];
-	wire [25:0] rd_o, rd_p;
-		am_bram_sdp #(.W(6), .ADDR_W(9)) u_off_0 (.clk(clk), .we(we_o[0]), .waddr(b_waddr_off_r[gb]), .wdata(wd_o[5:0]),   .re(1'b1), .raddr(ra_o), .rdata(rd_o[5:0]));
-		am_bram_sdp #(.W(6), .ADDR_W(9)) u_off_1 (.clk(clk), .we(we_o[1]), .waddr(b_waddr_off_r[gb]), .wdata(wd_o[11:6]),  .re(1'b1), .raddr(ra_o), .rdata(rd_o[11:6]));
-		am_bram_sdp #(.W(6), .ADDR_W(9)) u_off_2 (.clk(clk), .we(we_o[2]), .waddr(b_waddr_off_r[gb]), .wdata(wd_o[17:12]), .re(1'b1), .raddr(ra_o), .rdata(rd_o[17:12]));
-		am_bram_sdp #(.W(6), .ADDR_W(9)) u_off_3 (.clk(clk), .we(we_o[3]), .waddr(b_waddr_off_r[gb]), .wdata(wd_o[23:18]), .re(1'b1), .raddr(ra_o), .rdata(rd_o[23:18]));
-		am_bram_sdp #(.W(2), .ADDR_W(9)) u_off_4 (.clk(clk), .we(we_o[4]), .waddr(b_waddr_off_r[gb]), .wdata(wd_o[25:24]), .re(1'b1), .raddr(ra_o), .rdata(rd_o[25:24]));
-		am_bram_sdp #(.W(6), .ADDR_W(9)) u_pl_0  (.clk(clk), .we(we_p[0]), .waddr(b_waddr_pl_r[gb]),  .wdata(wd_p[5:0]),   .re(1'b1), .raddr(ra_p), .rdata(rd_p[5:0]));
-		am_bram_sdp #(.W(6), .ADDR_W(9)) u_pl_1  (.clk(clk), .we(we_p[1]), .waddr(b_waddr_pl_r[gb]),  .wdata(wd_p[11:6]),  .re(1'b1), .raddr(ra_p), .rdata(rd_p[11:6]));
-		am_bram_sdp #(.W(6), .ADDR_W(9)) u_pl_2  (.clk(clk), .we(we_p[2]), .waddr(b_waddr_pl_r[gb]),  .wdata(wd_p[17:12]), .re(1'b1), .raddr(ra_p), .rdata(rd_p[17:12]));
-		am_bram_sdp #(.W(6), .ADDR_W(9)) u_pl_3  (.clk(clk), .we(we_p[3]), .waddr(b_waddr_pl_r[gb]),  .wdata(wd_p[23:18]), .re(1'b1), .raddr(ra_p), .rdata(rd_p[23:18]));
-		am_bram_sdp #(.W(2), .ADDR_W(9)) u_pl_4  (.clk(clk), .we(we_p[4]), .waddr(b_waddr_pl_r[gb]),  .wdata(wd_p[25:24]), .re(1'b1), .raddr(ra_p), .rdata(rd_p[25:24]));
-	assign bram_off_pack[gb*26 +: 26] = rd_o;
-	assign bram_pl_pack[gb*26 +: 26]  = rd_p;
+		wire we_o = b_we_off_pack[gb];
+		wire we_p = b_we_pl_pack[gb];
+		wire [8:0] ra_o = raddr_off_pack[gb*9 +: 9];
+		wire [8:0] ra_p = raddr_pl_pack[gb*9 +: 9];
+		wire [25:0] wd_o = b_wdata_off_q[gb / 2];
+		wire [25:0] wd_p = b_wdata_pl_q[gb / 2];
+		wire [25:0] rd_o, rd_p;
+		am_bram_sdp #(.W(26), .ADDR_W(9)) u_off (.clk(clk), .we(we_o), .waddr(b_waddr_off_r[gb]), .wdata(wd_o), .re(1'b1), .raddr(ra_o), .rdata(rd_o));
+		am_bram_sdp #(.W(26), .ADDR_W(9)) u_pl  (.clk(clk), .we(we_p), .waddr(b_waddr_pl_r[gb]),  .wdata(wd_p), .re(1'b1), .raddr(ra_p), .rdata(rd_p));
+		assign bram_off_pack[gb*26 +: 26] = rd_o;
+		assign bram_pl_pack[gb*26 +: 26]  = rd_p;
 	end
 	endgenerate
 wire [4:0] s_fs_hi, s_fs_hi_1, s_fs_hi_2;
@@ -282,7 +232,7 @@ localparam [3:0] S_IDLE      = 4'd0,
 	reg [3:0] st;
 reg [31:0] dirty;
 	reg r_busy;
-	reg [4:0] cs_0_lo, cs_0_hi, cs_1_lo, cs_1_hi, cs_2_lo, cs_2_hi, cs_3_lo, cs_3_hi, cs_bram_0, cs_bram_1;
+	reg [4:0] cs_0_lo, cs_0_hi, cs_1_lo, cs_1_hi, cs_2_lo, cs_2_hi, cs_3_lo, cs_3_hi, cs_bram_0;
 	reg [4:0] cs_vld_clr_lo0, cs_vld_clr_lo1, cs_vld_clr_hi0, cs_vld_clr_hi1;
 	reg [4:0] cs_vld_off_lo0, cs_vld_off_lo1, cs_vld_off_hi0, cs_vld_off_hi1;
 	reg [4:0] cs_waddr_off_01, cs_waddr_off_23, cs_waddr_pl_01, cs_waddr_pl_23;
@@ -518,7 +468,7 @@ reg [31:0] clr, set;
 			cs_1_lo <= 5'd0; cs_1_hi <= 5'd0;
 			cs_2_lo <= 5'd0; cs_2_hi <= 5'd0;
 			cs_3_lo <= 5'd0; cs_3_hi <= 5'd0;
-			cs_bram_0 <= 5'd0; cs_bram_1 <= 5'd0;
+			cs_bram_0 <= 5'd0;
 			cs_vld_clr_lo0 <= 5'd0; cs_vld_clr_lo1 <= 5'd0; cs_vld_clr_hi0 <= 5'd0; cs_vld_clr_hi1 <= 5'd0;
 			cs_vld_off_lo0 <= 5'd0; cs_vld_off_lo1 <= 5'd0; cs_vld_off_hi0 <= 5'd0; cs_vld_off_hi1 <= 5'd0;
 			cs_waddr_off_01 <= 5'd0; cs_waddr_off_23 <= 5'd0;
@@ -527,9 +477,6 @@ reg [31:0] clr, set;
 			cl_ws_r[0] <= 4'd0; cl_ws_r[1] <= 4'd0;
 			cl_hs_r[0] <= 4'd0; cl_hs_r[1] <= 4'd0;
 			cl_dsh_r[0] <= 4'd0; cl_dsh_r[1] <= 4'd0;
-			we_base_q <= 3'd0; we_size_q <= 3'd0; we_img_q <= 3'd0; we_str_q <= 3'd0;
-			we_samp_q <= 3'd0; we_lod_q  <= 3'd0; we_fmt_q <= 2'd0; we_row_q <= 1'b0;
-			we_size_cs_q <= 3'd0; we_img_cs_q <= 3'd0; we_fmt_cs_q <= 2'd0; we_row_cs_q <= 1'b0;
 			we_base_vlo0 <= 1'b0; we_base_vlo1 <= 1'b0; we_base_vhi0 <= 1'b0; we_base_vhi1 <= 1'b0;
 			we_size_vlo <= 1'b0; we_size_vhi <= 1'b0;
 			we_img_vlo  <= 1'b0; we_img_vhi  <= 1'b0;
@@ -574,8 +521,8 @@ reg [31:0] clr, set;
 			load_clr_s <= 5'd0;
 			ce_lw      <= 7'd0;
 			ce_lf      <= 6'd0;
-			b_we_off0_q <= 5'd0; b_we_off1_q <= 5'd0; b_we_off2_q <= 5'd0; b_we_off3_q <= 5'd0;
-			b_we_pl0_q  <= 5'd0; b_we_pl1_q  <= 5'd0; b_we_pl2_q  <= 5'd0; b_we_pl3_q  <= 5'd0;
+			b_we_off0_q <= 1'b0; b_we_off1_q <= 1'b0; b_we_off2_q <= 1'b0; b_we_off3_q <= 1'b0;
+			b_we_pl0_q  <= 1'b0; b_we_pl1_q  <= 1'b0; b_we_pl2_q  <= 1'b0; b_we_pl3_q  <= 1'b0;
 		end else begin
 			acc_clr_q  <= {4{(st == S_LOAD_WAIT)}};
 			done_lo0 <= done_next_w; done_lo1 <= done_next_w;
@@ -583,14 +530,14 @@ reg [31:0] clr, set;
 			load_clr_s   <= {5{(st == S_IDLE) && dirty_nz && !mark && !mark_q_lo}};
 			ce_lw        <= {7{load_clr_s[2]}};
 			ce_lf        <= {6{(st == S_LOAD_WAIT)}};
-			we_base_q <= {3{we_base_d}}; we_base_vlo0 <= we_base_d; we_base_vlo1 <= we_base_d; we_base_vhi0 <= we_base_d; we_base_vhi1 <= we_base_d;
-			we_size_q <= {3{we_size_d}}; we_size_cs_q <= {3{we_size_d}}; we_size_vlo <= we_size_d; we_size_vhi <= we_size_d;
-			we_img_q  <= {3{we_img_d}};  we_img_cs_q  <= {3{we_img_d}};  we_img_vlo  <= we_img_d;  we_img_vhi  <= we_img_d;
-			we_str_q  <= {3{we_str_d}};  we_str_vlo  <= we_str_d;  we_str_vhi  <= we_str_d;
-			we_samp_q <= {3{we_samp_d}}; we_samp_vlo <= we_samp_d; we_samp_vhi <= we_samp_d;
-			we_lod_q  <= {3{we_lod_d}};  we_lod_vlo  <= we_lod_d;  we_lod_vhi  <= we_lod_d;
-			we_fmt_q  <= {2{we_fmt_d}};  we_fmt_cs_q  <= {2{we_fmt_d}};  we_fmt_vlo  <= we_fmt_d;  we_fmt_vhi  <= we_fmt_d;
-			we_row_q  <= we_row_d;       we_row_cs_q  <= we_row_d;       we_row_vlo  <= we_row_d;  we_row_vhi  <= we_row_d;
+			we_base_vlo0 <= we_base_d; we_base_vlo1 <= we_base_d; we_base_vhi0 <= we_base_d; we_base_vhi1 <= we_base_d;
+			we_size_vlo  <= we_size_d; we_size_vhi <= we_size_d;
+			we_img_vlo   <= we_img_d;  we_img_vhi  <= we_img_d;
+			we_str_vlo   <= we_str_d;  we_str_vhi  <= we_str_d;
+			we_samp_vlo  <= we_samp_d; we_samp_vhi <= we_samp_d;
+			we_lod_vlo   <= we_lod_d;  we_lod_vhi  <= we_lod_d;
+			we_fmt_vlo   <= we_fmt_d;  we_fmt_vhi  <= we_fmt_d;
+			we_row_vlo   <= we_row_d;  we_row_vhi  <= we_row_d;
 			mark_q_lo <= mark;
 			mark_q_hi <= mark;
 
@@ -621,29 +568,29 @@ reg [31:0] clr, set;
 				if (done_hi1    && (cs_vld_off_hi1 == o[4:0]) && (o >= 24)) off_vld[o] <= 1'b1;
 			end
 
-			rd_base_vld_d2_lo <= rd_slot_d1_base_lo[4] ? base_vld[{1'b1, rd_slot_d1_base_hi[3:0]}] : base_vld[{1'b0, rd_slot_d1_base_lo[3:0]}];
-			rd_base_vld_d2_hi <= rd_slot_d1_base_hi[4] ? base_vld[{1'b1, rd_slot_d1_base_hi[3:0]}] : base_vld[{1'b0, rd_slot_d1_base_lo[3:0]}];
+			rd_base_vld_d2_lo <= base_vld[rd_slot_d1_op];
+			rd_base_vld_d2_hi <= base_vld[rd_slot_d1_op];
 			if (in_tu_a && (s_off[3:0] == GHCI_TEX_BASE_HI)) begin
 				base_hi_vld[wslot_d_a0] <= 1'b1;
 			end
 			rd_base_hi_vld_d1 <= base_hi_vld[rd_slot_bram0];
 			rd_base_hi_vld_d2 <= rd_base_hi_vld_d1;
-			rd_size_vld_d2_lo <= rd_slot_d1_size_lo[4] ? size_vld[{1'b1, rd_slot_d1_size_hi[3:0]}] : size_vld[{1'b0, rd_slot_d1_size_lo[3:0]}];
-			rd_size_vld_d2_hi <= rd_slot_d1_size_hi[4] ? size_vld[{1'b1, rd_slot_d1_size_hi[3:0]}] : size_vld[{1'b0, rd_slot_d1_size_lo[3:0]}];
-			rd_img_vld_d2_lo  <= rd_slot_d1_img_lo[4]  ? img_vld[{1'b1,  rd_slot_d1_img_hi[3:0]}]  : img_vld[{1'b0,  rd_slot_d1_img_lo[3:0]}];
-			rd_img_vld_d2_hi  <= rd_slot_d1_img_hi[4]  ? img_vld[{1'b1,  rd_slot_d1_img_hi[3:0]}]  : img_vld[{1'b0,  rd_slot_d1_img_lo[3:0]}];
-			rd_str_vld_d2_lo  <= rd_slot_d1_str_lo[4]  ? str_vld[{1'b1,  rd_slot_d1_str_hi[3:0]}]  : str_vld[{1'b0,  rd_slot_d1_str_lo[3:0]}];
-			rd_str_vld_d2_hi0 <= rd_slot_d1_str_hi[4]  ? str_vld[{1'b1,  rd_slot_d1_str_hi[3:0]}]  : str_vld[{1'b0,  rd_slot_d1_str_lo[3:0]}];
-			rd_str_vld_d2_hi1 <= rd_slot_d1_str_hi[4]  ? str_vld[{1'b1,  rd_slot_d1_str_hi[3:0]}]  : str_vld[{1'b0,  rd_slot_d1_str_lo[3:0]}];
-			rd_samp_vld_d2_lo <= rd_slot_d1_samp_lo[4] ? samp_vld[{1'b1, rd_slot_d1_samp_hi[3:0]}] : samp_vld[{1'b0, rd_slot_d1_samp_lo[3:0]}];
-			rd_samp_vld_d2_hi0<= rd_slot_d1_samp_hi[4] ? samp_vld[{1'b1, rd_slot_d1_samp_hi[3:0]}] : samp_vld[{1'b0, rd_slot_d1_samp_lo[3:0]}];
-			rd_samp_vld_d2_hi1<= rd_slot_d1_samp_hi[4] ? samp_vld[{1'b1, rd_slot_d1_samp_hi[3:0]}] : samp_vld[{1'b0, rd_slot_d1_samp_lo[3:0]}];
-			rd_lod_vld_d2_lo  <= rd_slot_d1_lod_lo[4]  ? lod_vld[{1'b1,  rd_slot_d1_lod_hi[3:0]}]  : lod_vld[{1'b0,  rd_slot_d1_lod_lo[3:0]}];
-			rd_lod_vld_d2_hi  <= rd_slot_d1_lod_hi[4]  ? lod_vld[{1'b1,  rd_slot_d1_lod_hi[3:0]}]  : lod_vld[{1'b0,  rd_slot_d1_lod_lo[3:0]}];
-			rd_fmt_vld_d2_0   <= rd_slot_d1_fmt_lo[4]  ? fmt_vld[{1'b1,  rd_slot_d1_fmt_hi[3:0]}]  : fmt_vld[{1'b0,  rd_slot_d1_fmt_lo[3:0]}];
-			rd_fmt_vld_d2_1   <= rd_slot_d1_fmt_lo[4]  ? fmt_vld[{1'b1,  rd_slot_d1_fmt_hi[3:0]}]  : fmt_vld[{1'b0,  rd_slot_d1_fmt_lo[3:0]}];
-			rd_fmt_vld_d2_2   <= rd_slot_d1_fmt_hi[4]  ? fmt_vld[{1'b1,  rd_slot_d1_fmt_hi[3:0]}]  : fmt_vld[{1'b0,  rd_slot_d1_fmt_lo[3:0]}];
-			rd_row_vld_d2     <= rd_slot_d1_row_lo[4]  ? row_vld[{1'b1,  rd_slot_d1_row_hi[3:0]}]  : row_vld[{1'b0,  rd_slot_d1_row_lo[3:0]}];
+			rd_size_vld_d2_lo <= size_vld[rd_slot_d1_op];
+			rd_size_vld_d2_hi <= size_vld[rd_slot_d1_op];
+			rd_img_vld_d2_lo  <= img_vld[rd_slot_d1_op];
+			rd_img_vld_d2_hi  <= img_vld[rd_slot_d1_op];
+			rd_str_vld_d2_lo  <= str_vld[rd_slot_d1_op];
+			rd_str_vld_d2_hi0 <= str_vld[rd_slot_d1_op];
+			rd_str_vld_d2_hi1 <= str_vld[rd_slot_d1_op];
+			rd_samp_vld_d2_lo <= samp_vld[rd_samp_slot_d1];
+			rd_samp_vld_d2_hi0<= samp_vld[rd_samp_slot_d1];
+			rd_samp_vld_d2_hi1<= samp_vld[rd_samp_slot_d1];
+			rd_lod_vld_d2_lo  <= lod_vld[rd_slot_d1_op];
+			rd_lod_vld_d2_hi  <= lod_vld[rd_slot_d1_op];
+			rd_fmt_vld_d2_0   <= fmt_vld[rd_slot_d1_op];
+			rd_fmt_vld_d2_1   <= fmt_vld[rd_slot_d1_op];
+			rd_fmt_vld_d2_2   <= fmt_vld[rd_slot_d1_op];
+			rd_row_vld_d2     <= row_vld[rd_slot_d1_op];
 			rd_off_vld_d2     <= rd_slot_d2_off_lo[4]  ? off_vld[{1'b1,  rd_slot_d2_off_hi[3:0]}]  : off_vld[{1'b0,  rd_slot_d2_off_lo[3:0]}];
 
 			rd_loff_en_lo[0] <= (rlvl0_d1 != 4'd0) && rd_off_vld_d2;
@@ -661,14 +608,14 @@ reg [31:0] clr, set;
 
 			dirty <= (dirty & ~clr) | set;
 			r_busy <= in_tu_b || mark_q_lo || dirty_nz || (st != S_IDLE && st != S_DONE);
-			b_we_off0_q <= {5{v_p9_we_off[0]}};
-			b_we_off1_q <= {5{v_p9_we_off[1]}};
-			b_we_off2_q <= {5{v_p9_we_off[2]}};
-			b_we_off3_q <= {5{v_p9_we_off[3]}};
-			b_we_pl0_q  <= {5{v_p9_we_pl[0]}};
-			b_we_pl1_q  <= {5{v_p9_we_pl[1]}};
-			b_we_pl2_q  <= {5{v_p9_we_pl[2]}};
-			b_we_pl3_q  <= {5{v_p9_we_pl[3]}};
+			b_we_off0_q <= v_p9_we_off[0];
+			b_we_off1_q <= v_p9_we_off[1];
+			b_we_off2_q <= v_p9_we_off[2];
+			b_we_off3_q <= v_p9_we_off[3];
+			b_we_pl0_q  <= v_p9_we_pl[0];
+			b_we_pl1_q  <= v_p9_we_pl[1];
+			b_we_pl2_q  <= v_p9_we_pl[2];
+			b_we_pl3_q  <= v_p9_we_pl[3];
 
 			v_p     <= {v_p[13:0], st == S_RUN};
 			v_p13_a <= v_p[14]; v_p13_b <= v_p[14]; v_p13_c <= v_p[14];
@@ -691,7 +638,7 @@ reg [31:0] clr, set;
 			case (st)
 			S_IDLE: if (idle_load_w) begin
 				cs_0_lo <= lo; cs_0_hi <= lo;
-				cs_bram_0 <= lo; cs_bram_1 <= lo;
+				cs_bram_0 <= lo;
 				st <= S_LOAD;
 			end
 			S_LOAD: begin
@@ -732,18 +679,6 @@ reg [31:0] clr, set;
 	end
 
 	always @(posedge clk) begin
-		wslot_b_base    <= wslot_d_a0;
-		wslot_b_size    <= wslot_d_a0;
-		wslot_b_img     <= wslot_d_a0;
-		wslot_b_str     <= wslot_d_a0;
-		wslot_b_samp    <= wslot_d_a0;
-		wslot_b_lod     <= wslot_d_a0;
-		wslot_b_fmt     <= wslot_d_a1;
-		wslot_b_row     <= wslot_d_a1;
-		wslot_b_cs_size <= wslot_d_a1;
-		wslot_b_cs_img  <= wslot_d_a1;
-		wslot_b_cs_fmt  <= wslot_d_a1;
-		wslot_b_cs_row  <= wslot_d_a1;
 		wslot_base_lo <= wslot_d_b0; wslot_base_lo_b <= wslot_d_b0; wslot_base_hi <= wslot_d_b0; wslot_base_hi_b <= wslot_d_b0;
 		wslot_size_lo <= wslot_d_b0; wslot_size_hi <= wslot_d_b0;
 		wslot_img_lo  <= wslot_d_b0; wslot_img_hi  <= wslot_d_b0;
@@ -753,31 +688,36 @@ reg [31:0] clr, set;
 		wslot_fmt_lo  <= wslot_d_b1; wslot_fmt_hi  <= wslot_d_b1;
 		wslot_row_lo  <= wslot_d_b1; wslot_row_hi  <= wslot_d_b1;
 		wslot_v4_lo   <= wslot_d_vlo; wslot_v4_hi  <= wslot_d_vhi;
-		wdata_q_a <= st_wdata;
-		wdata_q_b <= st_wdata;
 
-		rd_base_q <= bram_base_rdata;
-		rd_slot_d1_bhi <= rd_slot_bram0;
-		rd_base_hi_q <= base_hi_mem[rd_slot_d1_bhi];
-		/* base_hi data: qualified by base_hi_vld (no reset) */
+		/* Distributed LUTRAM writes for slot words 0-7 */
+		if (we_base_d) base_mem[wslot_d_a0] <= st_wdata;
+		if (we_size_d) size_mem[wslot_d_a0] <= st_wdata;
+		if (we_img_d)  img_mem[wslot_d_a0]  <= st_wdata;
+		if (we_str_d)  str_mem[wslot_d_a0]  <= st_wdata;
+		if (we_samp_d) samp_mem[wslot_d_a0] <= st_wdata;
+		if (we_lod_d)  lod_mem[wslot_d_a0]  <= st_wdata;
+		if (we_fmt_d)  fmt_mem[wslot_d_a1]  <= st_wdata[20:0];
+		if (we_row_d)  row_mem[wslot_d_a1]  <= st_wdata[GHCI_TROW_ALIGN +: 2];
 		if (in_tu_a && (s_off[3:0] == GHCI_TEX_BASE_HI))
 			base_hi_mem[wslot_d_a0] <= st_wdata;
-		rd_size_q <= bram_size_rdata;
-		rd_img_q  <= bram_img_rdata;
-		rd_str_q  <= bram_str_rdata;
-		rd_samp_q <= bram_samp_rdata;
-		rd_lod_q  <= bram_lod_rdata;
-		rd_fmt_q  <= bram_fmt_rdata;
-		rd_row_q  <= bram_row_rdata;
 
-		rd_slot_d1_base_lo <= rd_slot; rd_slot_d1_base_hi <= rd_slot;
-		rd_slot_d1_size_lo <= rd_slot; rd_slot_d1_size_hi <= rd_slot;
-		rd_slot_d1_img_lo  <= rd_slot; rd_slot_d1_img_hi  <= rd_slot;
-		rd_slot_d1_str_lo  <= rd_slot; rd_slot_d1_str_hi  <= rd_slot;
-		rd_slot_d1_samp_lo <= rd_samp_slot; rd_slot_d1_samp_hi <= rd_samp_slot;
-		rd_slot_d1_lod_lo  <= rd_slot; rd_slot_d1_lod_hi  <= rd_slot;
-		rd_slot_d1_fmt_lo  <= rd_slot; rd_slot_d1_fmt_hi  <= rd_slot;
-		rd_slot_d1_row_lo  <= rd_slot; rd_slot_d1_row_hi  <= rd_slot;
+		/* 1-cycle delayed read addresses -> 2-cycle total read latency */
+		rd_slot_d1_0         <= rd_slot_bram0;
+		rd_slot_d1_1         <= rd_slot_bram1;
+		rd_samp_slot_bram_d1 <= rd_samp_slot_bram;
+		rd_samp_slot_d1      <= rd_samp_slot;
+		cs_bram_d1           <= cs_bram_0;
+
+		rd_base_q    <= base_mem[rd_slot_d1_0];
+		rd_base_hi_q <= base_hi_mem[rd_slot_d1_0];
+		rd_size_q    <= size_mem[rd_slot_d1_0];
+		rd_img_q     <= img_mem[rd_slot_d1_0];
+		rd_str_q     <= str_mem[rd_slot_d1_0];
+		rd_samp_q    <= samp_mem[rd_samp_slot_bram_d1];
+		rd_lod_q     <= lod_mem[rd_slot_d1_1];
+		rd_fmt_q     <= fmt_mem[rd_slot_d1_1];
+		rd_row_q     <= row_mem[rd_slot_d1_1];
+
 		rd_slot_d1_op      <= rd_slot;
 		rd_slot_d2_off_lo  <= rd_slot_d1_op;
 		rd_slot_d2_off_hi  <= rd_slot_d1_op;
@@ -873,11 +813,11 @@ reg [31:0] clr, set;
 		if (v_p9_wd_pl[2])  b_wdata_pl_q[0][25:13]  <= r_cp12[25:13];
 		if (v_p9_wd_pl[3])  b_wdata_pl_q[1][25:13]  <= r_cp12[25:13];
 
-		/* Unconditional BRAM output capture registers (0 LUTs post-RAM for Rule 4 clean) */
-		r_sz_raw  <= cs_size_rdata;
-		r_img_raw <= cs_img_rdata;
-		r_fmt_raw <= cs_fmt_rdata;
-		r_row_raw <= cs_row_rdata;
+		/* Unconditional LUTRAM output capture registers */
+		r_sz_raw  <= size_mem[cs_bram_d1];
+		r_img_raw <= img_mem[cs_bram_d1];
+		r_fmt_raw <= fmt_mem[cs_bram_d1];
+		r_row_raw <= row_mem[cs_bram_d1];
 
 		if (ce_lf[0]) r_sz[15:0]   <= cs_size_vld_lo ? r_sz_raw[15:0]   : 16'd0;
 		if (ce_lf[1]) r_sz[31:16]  <= cs_size_vld_hi ? r_sz_raw[31:16]  : 16'd0;

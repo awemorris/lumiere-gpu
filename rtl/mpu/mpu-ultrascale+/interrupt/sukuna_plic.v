@@ -110,106 +110,68 @@ module sukuna_plic #(
   endgenerate
 
   // --------------------------------------------------------------------------
-  // Interrupt Arbitration & Notification per Context (Binary Tournament Tree)
+  // Interrupt Arbitration: 1 Shared Time-Multiplexed 2-Stage Tournament Tree
+  // Cycles across NUM_CONTEXTS (1 cycle/context -> 4 cycles = 10ns @ 400 MHz).
+  // Since sources 0..31 are ordered left-to-right, left always has lower ID
+  // so equal-priority tie-break reduces cleanly to (a[7:5] >= b[7:5]) ? a : b!
   // --------------------------------------------------------------------------
-  wire [4:0] context_max_id   [0:NUM_CONTEXTS-1];
-  wire [2:0] context_max_prio [0:NUM_CONTEXTS-1];
+  reg [4:0] context_max_id   [0:NUM_CONTEXTS-1];
+  reg [2:0] scan_ctx_q;
+  reg [2:0] s1_ctx_q;
+  reg       s1_skip_q;
+  reg [63:0] s1_cand_q;
 
   function [7:0] plic_cand_max;
-    input [7:0] a; // [7:5] = prio, [4:0] = id
+    input [7:0] a; // [7:5] = prio, [4:0] = id (strictly smaller ID than b)
     input [7:0] b;
-    reg [2:0] p_a, p_b;
-    reg [4:0] id_a, id_b;
     begin
-      p_a  = a[7:5];
-      id_a = a[4:0];
-      p_b  = b[7:5];
-      id_b = b[4:0];
-      if (p_a > p_b) begin
-        plic_cand_max = a;
-      end else if (p_b > p_a) begin
-        plic_cand_max = b;
-      end else begin
-        // Equal priority: lower ID wins (RISC-V PLIC specification)
-        plic_cand_max = (id_a <= id_b) ? a : b;
-      end
+      plic_cand_max = (a[7:5] >= b[7:5]) ? a : b;
     end
   endfunction
 
-  wire [7:0] l0_cand [0:NUM_CONTEXTS-1][0:31];
-  wire [7:0] l1_cand [0:NUM_CONTEXTS-1][0:15];
-  wire [7:0] l2_cand [0:NUM_CONTEXTS-1][0:7];
-
-  wire [7:0] l3_cand [0:NUM_CONTEXTS-1][0:3];
-  wire [7:0] l4_cand [0:NUM_CONTEXTS-1][0:1];
-  wire [7:0] l5_winner [0:NUM_CONTEXTS-1];
-
-  genvar gc, gs;
-  generate
-    for (gc = 0; gc < NUM_CONTEXTS; gc = gc + 1) begin : gen_ctx_tree
-      // Tournament tree pipeline registers (each <= 64 bits with directive)
-      reg [63:0] s1_cand_q;      /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
-      reg [4:0]  ctx_max_id_q;   /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
-      reg [2:0]  ctx_max_prio_q; /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
-
-      assign context_max_id[gc]   = ctx_max_id_q;
-      assign context_max_prio[gc] = ctx_max_prio_q;
-
-      // Source 0 is reserved (always 0 priority)
-      assign l0_cand[gc][0] = 8'd0;
-      for (gs = 1; gs < 32; gs = gs + 1) begin : gen_l0
-        wire act = pending_q[gs] && enable_out[gc][gs] && (priority_out[gs] > threshold_out[gc]);
-        assign l0_cand[gc][gs] = act ? {priority_out[gs], gs[4:0]} : 8'd0;
-      end
-
-      // Level 1: 32 -> 16
-      for (gs = 0; gs < 16; gs = gs + 1) begin : gen_l1
-        assign l1_cand[gc][gs] = plic_cand_max(l0_cand[gc][2*gs], l0_cand[gc][2*gs+1]);
-      end
-
-      // Level 2: 16 -> 8
-      for (gs = 0; gs < 8; gs = gs + 1) begin : gen_l2
-        assign l2_cand[gc][gs] = plic_cand_max(l1_cand[gc][2*gs], l1_cand[gc][2*gs+1]);
-      end
-
-      // Level 3: 8 -> 4 (takes Stage 1 registered candidates)
-      for (gs = 0; gs < 4; gs = gs + 1) begin : gen_l3
-        assign l3_cand[gc][gs] = plic_cand_max(s1_cand_q[(2*gs)*8 +: 8], s1_cand_q[(2*gs+1)*8 +: 8]);
-      end
-
-      // Level 4: 4 -> 2
-      for (gs = 0; gs < 2; gs = gs + 1) begin : gen_l4
-        assign l4_cand[gc][gs] = plic_cand_max(l3_cand[gc][2*gs], l3_cand[gc][2*gs+1]);
-      end
-
-      // Level 5: 2 -> 1
-      assign l5_winner[gc] = plic_cand_max(l4_cand[gc][0], l4_cand[gc][1]);
-
-      always @(posedge clk_i or negedge rst_ni) begin
-        if (!rst_ni) begin
-          s1_cand_q      <= 64'd0;
-          ctx_max_id_q   <= 5'd0;
-          ctx_max_prio_q <= 3'd0;
-        end else begin
-          s1_cand_q      <= {l2_cand[gc][7], l2_cand[gc][6], l2_cand[gc][5], l2_cand[gc][4],
-                             l2_cand[gc][3], l2_cand[gc][2], l2_cand[gc][1], l2_cand[gc][0]};
-          ctx_max_prio_q <= l5_winner[gc][7:5];
-          ctx_max_id_q   <= l5_winner[gc][4:0];
-        end
-      end
-    end
-  endgenerate
-
-  integer c;
-  always @(posedge clk_i or negedge rst_ni) begin
-    if (!rst_ni) begin
-      context_irq_q <= {NUM_CONTEXTS{1'b0}};
-    end else begin
-      for (c = 0; c < NUM_CONTEXTS; c = c + 1) begin
-        context_irq_q[c] <= (l5_winner[c][7:5] > 3'd0);
+  // Select current context's enable mask and threshold
+  reg [NUM_SOURCES-1:0] scan_enable;
+  reg [2:0]             scan_thresh;
+  integer sc;
+  always @(*) begin
+    scan_enable = {NUM_SOURCES{1'b0}};
+    scan_thresh = 3'd0;
+    for (sc = 0; sc < NUM_CONTEXTS; sc = sc + 1) begin
+      if (scan_ctx_q == sc[2:0]) begin
+        scan_enable = enable_out[sc];
+        scan_thresh = threshold_out[sc];
       end
     end
   end
+
+  wire [7:0] l0_cand [0:31];
+  wire [7:0] l1_cand [0:15];
+  wire [7:0] l2_cand [0:7];
+  wire [7:0] l3_cand [0:3];
+  wire [7:0] l4_cand [0:1];
+  wire [7:0] l5_winner;
+
+  genvar gs;
+  generate
+    assign l0_cand[0] = 8'd0;
+    for (gs = 1; gs < 32; gs = gs + 1) begin : gen_l0
+      wire act = pending_q[gs] && scan_enable[gs] && (priority_out[gs] > scan_thresh);
+      assign l0_cand[gs] = act ? {priority_out[gs], gs[4:0]} : 8'd0;
+    end
+    for (gs = 0; gs < 16; gs = gs + 1) begin : gen_l1
+      assign l1_cand[gs] = plic_cand_max(l0_cand[2*gs], l0_cand[2*gs+1]);
+    end
+    for (gs = 0; gs < 8; gs = gs + 1) begin : gen_l2
+      assign l2_cand[gs] = plic_cand_max(l1_cand[2*gs], l1_cand[2*gs+1]);
+    end
+    for (gs = 0; gs < 4; gs = gs + 1) begin : gen_l3
+      assign l3_cand[gs] = plic_cand_max(s1_cand_q[(2*gs)*8 +: 8], s1_cand_q[(2*gs+1)*8 +: 8]);
+    end
+    for (gs = 0; gs < 2; gs = gs + 1) begin : gen_l4
+      assign l4_cand[gs] = plic_cand_max(l3_cand[2*gs], l3_cand[2*gs+1]);
+    end
+    assign l5_winner = plic_cand_max(l4_cand[0], l4_cand[1]);
+  endgenerate
 
   // Assign M-mode and S-mode external interrupts
   genvar h;
@@ -224,9 +186,14 @@ module sukuna_plic #(
   // MMIO Address Decoding (Offset from 0x0C00_0000)
   // --------------------------------------------------------------------------
   reg [63:0] rdata_comb;
+  reg [4:0]  claim_id_comb;
   integer k;
   always @(*) begin
-    rdata_comb = 64'd0;
+    rdata_comb    = 64'd0;
+    claim_id_comb = 5'd0;
+    for (k = 0; k < NUM_CONTEXTS; k = k + 1) begin
+      if (ctx_idx == k[2:0]) claim_id_comb = context_max_id[k];
+    end
     if (offset < 24'h001000) begin
       // Source Priorities: 0x000000 - 0x00007C
       for (k = 1; k < NUM_SOURCES; k = k + 1) begin
@@ -237,44 +204,78 @@ module sukuna_plic #(
       rdata_comb = {32'd0, pending_q};
     end else if (offset >= 24'h002000 && offset < 24'h002000 + (NUM_CONTEXTS * 32)) begin
       // Context Enables: 0x002000 + 0x80 * context
-      if (offset[9:7] < NUM_CONTEXTS) begin
-        rdata_comb = {32'd0, enable_out[offset[9:7]]};
+      for (k = 0; k < NUM_CONTEXTS; k = k + 1) begin
+        if (offset[9:7] == k[2:0]) rdata_comb = {32'd0, enable_out[k]};
       end
     end else if (offset >= 24'h200000) begin
       // Threshold and Claim: 0x200000 + 0x1000 * context
-      if (ctx_idx < NUM_CONTEXTS) begin
-        if (offset[2]) begin
-          // Claim Read (offset + 4)
-          rdata_comb = {59'd0, context_max_id[ctx_idx]};
-        end else begin
-          // Threshold (offset + 0)
-          rdata_comb = {61'd0, threshold_out[ctx_idx]};
+      for (k = 0; k < NUM_CONTEXTS; k = k + 1) begin
+        if (ctx_idx == k[2:0]) begin
+          if (offset[2]) begin
+            // Claim Read (offset + 4)
+            rdata_comb = {59'd0, context_max_id[k]};
+          end else begin
+            // Threshold (offset + 0)
+            rdata_comb = {61'd0, threshold_out[k]};
+          end
         end
       end
     end
   end
 
+  wire claim_fire = req_valid_i && !req_write_i && (offset >= 24'h200000) && offset[2] && (claim_id_comb != 5'd0);
+
   // --------------------------------------------------------------------------
   // Register Updates & External Interrupt Latching
   // --------------------------------------------------------------------------
+  integer ci;
   always @(posedge clk_i or negedge rst_ni) begin
     if (!rst_ni) begin
-      pending_q    <= {NUM_SOURCES{1'b0}};
+      pending_q     <= {NUM_SOURCES{1'b0}};
+      context_irq_q <= {NUM_CONTEXTS{1'b0}};
+      scan_ctx_q    <= 3'd0;
+      s1_ctx_q      <= 3'd0;
+      s1_skip_q     <= 1'b0;
+      s1_cand_q     <= 64'd0;
+      for (ci = 0; ci < NUM_CONTEXTS; ci = ci + 1) begin
+        context_max_id[ci] <= 5'd0;
+      end
       resp_valid_o <= 1'b0;
       resp_rdata_o <= {XLEN{1'b0}};
     end else begin
       // Latch external interrupt lines into pending bits
-      pending_q <= (pending_q | ext_irq_i) & ~{NUM_SOURCES{1'b0}};
+      pending_q    <= pending_q | ext_irq_i;
       pending_q[0] <= 1'b0; // Source 0 is hardwired to 0
 
-      // Response to MMIO
-      resp_valid_o <= req_valid_i;
-      resp_rdata_o <= rdata_comb;
+      // Advance shared tournament tree scanner across contexts
+      scan_ctx_q <= (scan_ctx_q + 3'd1 >= NUM_CONTEXTS[2:0]) ? 3'd0 : (scan_ctx_q + 3'd1);
+      s1_ctx_q   <= scan_ctx_q;
+      s1_skip_q  <= claim_fire && (scan_ctx_q == ctx_idx);
+      s1_cand_q  <= {l2_cand[7], l2_cand[6], l2_cand[5], l2_cand[4],
+                     l2_cand[3], l2_cand[2], l2_cand[1], l2_cand[0]};
 
-      // Handle Claim (clears claimed interrupt pending bit on read)
-      if (req_valid_i && !req_write_i && (offset >= 24'h200000) && offset[2]) begin
-        if (ctx_idx < NUM_CONTEXTS && (context_max_id[ctx_idx] != 5'd0)) begin
-          pending_q[context_max_id[ctx_idx]] <= 1'b0;
+      // Commit stage-2 winner for s1_ctx_q (unless invalidated by Claim)
+      if (!s1_skip_q) begin
+        for (ci = 0; ci < NUM_CONTEXTS; ci = ci + 1) begin
+          if (s1_ctx_q == ci[2:0]) begin
+            context_max_id[ci] <= l5_winner[4:0];
+            context_irq_q[ci]  <= (l5_winner[7:5] > 3'd0);
+          end
+        end
+      end
+
+      // Response to MMIO (replicate 32-bit word into upper lane when offset[2]==1 for 64-bit bus lw alignment)
+      resp_valid_o <= req_valid_i;
+      resp_rdata_o <= offset[2] ? {rdata_comb[31:0], rdata_comb[31:0]} : rdata_comb;
+
+      // Handle Claim (clears claimed pending bit and immediately drops context IRQ until next scan)
+      if (claim_fire) begin
+        pending_q[claim_id_comb] <= 1'b0;
+        for (ci = 0; ci < NUM_CONTEXTS; ci = ci + 1) begin
+          if (ctx_idx == ci[2:0]) begin
+            context_max_id[ci] <= 5'd0;
+            context_irq_q[ci]  <= 1'b0;
+          end
         end
       end
     end

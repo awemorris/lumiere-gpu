@@ -94,68 +94,10 @@ reg run, halt, park, fault_st, alive, held;
 reg core_stopped_r;
 reg core_run_no_hreq_r, park_and_run_r;
 	reg [4:0] core_run_no_hreq_rep, park_and_run_rep;
-reg [7:0] fw_state;
-	reg [3:0] tog_b, tog_cfg_b;
+	reg [7:0] fw_state;
+	reg [31:0] ibase = 32'd0, iwords = 32'd0, dbase = 32'd0, dwords = 32'd0;
+	reg [31:0] version, mbox0, mbox1, mbox2, mbox3;
 	reg [9:0] st_idle_c, st_load_i_c, ld_start_c;
-	reg [3:0] ib_use_b, iw_use_b, db_use_b, dw_use_b;
-	reg [3:0] m0_use_b, m1_use_b, m2_use_b, m3_use_b, ver_use_b;
-reg [31:0] ib_a = 32'd0, ib_b = 32'd0, iw_a = 32'd0, iw_b = 32'd0;
-reg [31:0] db_a = 32'd0, db_b = 32'd0, dw_a = 32'd0, dw_b = 32'd0;
-reg [31:0] ver_a, ver_b, m0_a, m0_b, m1_a, m1_b, m2_a, m2_b, m3_a, m3_b;
-wire [31:0] ibase = {
-		ib_use_b[3] ? ib_b[31:24] : ib_a[31:24],
-		ib_use_b[2] ? ib_b[23:16] : ib_a[23:16],
-		ib_use_b[1] ? ib_b[15:8]  : ib_a[15:8],
-		ib_use_b[0] ? ib_b[7:0]   : ib_a[7:0]
-	};
-wire [31:0] iwords = {
-		iw_use_b[3] ? iw_b[31:24] : iw_a[31:24],
-		iw_use_b[2] ? iw_b[23:16] : iw_a[23:16],
-		iw_use_b[1] ? iw_b[15:8]  : iw_a[15:8],
-		iw_use_b[0] ? iw_b[7:0]   : iw_a[7:0]
-	};
-wire [31:0] dbase = {
-		db_use_b[3] ? db_b[31:24] : db_a[31:24],
-		db_use_b[2] ? db_b[23:16] : db_a[23:16],
-		db_use_b[1] ? db_b[15:8]  : db_a[15:8],
-		db_use_b[0] ? db_b[7:0]   : db_a[7:0]
-	};
-wire [31:0] dwords = {
-		dw_use_b[3] ? dw_b[31:24] : dw_a[31:24],
-		dw_use_b[2] ? dw_b[23:16] : dw_a[23:16],
-		dw_use_b[1] ? dw_b[15:8]  : dw_a[15:8],
-		dw_use_b[0] ? dw_b[7:0]   : dw_a[7:0]
-	};
-wire [31:0] version = {
-		ver_use_b[3] ? ver_b[31:24] : ver_a[31:24],
-		ver_use_b[2] ? ver_b[23:16] : ver_a[23:16],
-		ver_use_b[1] ? ver_b[15:8]  : ver_a[15:8],
-		ver_use_b[0] ? ver_b[7:0]   : ver_a[7:0]
-	};
-wire [31:0] mbox0 = {
-		m0_use_b[3] ? m0_b[31:24] : m0_a[31:24],
-		m0_use_b[2] ? m0_b[23:16] : m0_a[23:16],
-		m0_use_b[1] ? m0_b[15:8]  : m0_a[15:8],
-		m0_use_b[0] ? m0_b[7:0]   : m0_a[7:0]
-	};
-wire [31:0] mbox1 = {
-		m1_use_b[3] ? m1_b[31:24] : m1_a[31:24],
-		m1_use_b[2] ? m1_b[23:16] : m1_a[23:16],
-		m1_use_b[1] ? m1_b[15:8]  : m1_a[15:8],
-		m1_use_b[0] ? m1_b[7:0]   : m1_a[7:0]
-	};
-wire [31:0] mbox2 = {
-		m2_use_b[3] ? m2_b[31:24] : m2_a[31:24],
-		m2_use_b[2] ? m2_b[23:16] : m2_a[23:16],
-		m2_use_b[1] ? m2_b[15:8]  : m2_a[15:8],
-		m2_use_b[0] ? m2_b[7:0]   : m2_a[7:0]
-	};
-wire [31:0] mbox3 = {
-		m3_use_b[3] ? m3_b[31:24] : m3_a[31:24],
-		m3_use_b[2] ? m3_b[23:16] : m3_a[23:16],
-		m3_use_b[1] ? m3_b[15:8]  : m3_a[15:8],
-		m3_use_b[0] ? m3_b[7:0]   : m3_a[7:0]
-	};
 
 wire halting = halt || halt_req;
 	reg [1:0] state_a, state_b, state_c, state_d, state_e, state_fa0, state_fa1;
@@ -237,43 +179,21 @@ wire hw_dwords_w = hcr_we && (hcr_widx == R_DWORDS);
 
 	always @(posedge clk or negedge por_n) begin
 		if (!por_n) begin
-			tog_cfg_b <= 4'd0;
-			ib_use_b <= 4'd0; iw_use_b <= 4'd0; db_use_b <= 4'd0; dw_use_b <= 4'd0;
-			ib_a <= 32'd0; ib_b <= 32'd0;
-			iw_a <= 32'd0; iw_b <= 32'd0;
-			db_a <= 32'd0; db_b <= 32'd0;
-			dw_a <= 32'd0; dw_b <= 32'd0;
-			ready <= 1'b1;
+			ibase  <= 32'd0;
+			iwords <= 32'd0;
+			dbase  <= 32'd0;
+			dwords <= 32'd0;
+			ready  <= 1'b1;
 		end else begin
-			tog_cfg_b <= ~tog_cfg_b;
 			for (fb = 0; fb < 4; fb = fb + 1) begin
 				if (hw_ibase_w && hw_mask_b[fb])
-					ib_use_b[fb] <= tog_cfg_b[fb];
-				if (hw_ibase_w && hw_mask_b[fb] && !tog_cfg_b[fb])
-					ib_a[fb*8 +: 8] <= ((ibase[fb*8 +: 8] & hw_keep[fb*8 +: 8]) | hw_new[fb*8 +: 8]);
-				if (hw_ibase_w && hw_mask_b[fb] && tog_cfg_b[fb])
-					ib_b[fb*8 +: 8] <= ((ibase[fb*8 +: 8] & hw_keep[fb*8 +: 8]) | hw_new[fb*8 +: 8]);
-
+					ibase[fb*8 +: 8] <= ((ibase[fb*8 +: 8] & hw_keep[fb*8 +: 8]) | hw_new[fb*8 +: 8]);
 				if (hw_iwords_w && hw_mask_b[fb])
-					iw_use_b[fb] <= tog_cfg_b[fb];
-				if (hw_iwords_w && hw_mask_b[fb] && !tog_cfg_b[fb])
-					iw_a[fb*8 +: 8] <= ((iwords[fb*8 +: 8] & hw_keep[fb*8 +: 8]) | hw_new[fb*8 +: 8]);
-				if (hw_iwords_w && hw_mask_b[fb] && tog_cfg_b[fb])
-					iw_b[fb*8 +: 8] <= ((iwords[fb*8 +: 8] & hw_keep[fb*8 +: 8]) | hw_new[fb*8 +: 8]);
-
+					iwords[fb*8 +: 8] <= ((iwords[fb*8 +: 8] & hw_keep[fb*8 +: 8]) | hw_new[fb*8 +: 8]);
 				if (hw_dbase_w && hw_mask_b[fb])
-					db_use_b[fb] <= tog_cfg_b[fb];
-				if (hw_dbase_w && hw_mask_b[fb] && !tog_cfg_b[fb])
-					db_a[fb*8 +: 8] <= ((dbase[fb*8 +: 8] & hw_keep[fb*8 +: 8]) | hw_new[fb*8 +: 8]);
-				if (hw_dbase_w && hw_mask_b[fb] && tog_cfg_b[fb])
-					db_b[fb*8 +: 8] <= ((dbase[fb*8 +: 8] & hw_keep[fb*8 +: 8]) | hw_new[fb*8 +: 8]);
-
+					dbase[fb*8 +: 8] <= ((dbase[fb*8 +: 8] & hw_keep[fb*8 +: 8]) | hw_new[fb*8 +: 8]);
 				if (hw_dwords_w && hw_mask_b[fb])
-					dw_use_b[fb] <= tog_cfg_b[fb];
-				if (hw_dwords_w && hw_mask_b[fb] && !tog_cfg_b[fb])
-					dw_a[fb*8 +: 8] <= ((dwords[fb*8 +: 8] & hw_keep[fb*8 +: 8]) | hw_new[fb*8 +: 8]);
-				if (hw_dwords_w && hw_mask_b[fb] && tog_cfg_b[fb])
-					dw_b[fb*8 +: 8] <= ((dwords[fb*8 +: 8] & hw_keep[fb*8 +: 8]) | hw_new[fb*8 +: 8]);
+					dwords[fb*8 +: 8] <= ((dwords[fb*8 +: 8] & hw_keep[fb*8 +: 8]) | hw_new[fb*8 +: 8]);
 			end
 			if (load_go)
 				ready <= 1'b0;
@@ -297,13 +217,11 @@ wire hw_dwords_w = hcr_we && (hcr_widx == R_DWORDS);
 			ld_start_c <= 10'd0;
 			loading_fa_r <= 2'b00;
 			held_fa_r <= 2'b00;
-			tog_b <= 4'd0;
-			m0_use_b <= 4'd0; m1_use_b <= 4'd0; m2_use_b <= 4'd0; m3_use_b <= 4'd0; ver_use_b <= 4'd0;
-			ver_a <= 32'd0; ver_b <= 32'd0;
-			m0_a <= 32'd0; m0_b <= 32'd0;
-			m1_a <= 32'd0; m1_b <= 32'd0;
-			m2_a <= 32'd0; m2_b <= 32'd0;
-			m3_a <= 32'd0; m3_b <= 32'd0;
+			version <= 32'd0;
+			mbox0 <= 32'd0;
+			mbox1 <= 32'd0;
+			mbox2 <= 32'd0;
+			mbox3 <= 32'd0;
 			run <= 1'b0;
 			halt <= 1'b0;
 			park <= 1'b0;
@@ -323,7 +241,6 @@ wire hw_dwords_w = hcr_we && (hcr_widx == R_DWORDS);
 			fault <= 1'b0;
 			fault_addr <= 32'd0;
 		end else begin
-			tog_b <= ~tog_b;
 			core_stopped_r <= core_stopped;
 			ld_start <= 1'b0;
 			ld_start_c <= 10'd0;
@@ -334,58 +251,30 @@ wire hw_dwords_w = hcr_we && (hcr_widx == R_DWORDS);
 				if (hcr_wmask[GHCI_CPFW_CTRL_HALT])
 					halt <= hcr_wdata[GHCI_CPFW_CTRL_HALT];
 			end
-			/* Mailboxes & version: alternating byte banks keep gate/FF fanout <= 16. */
+			/* Mailboxes & version */
 			for (fb_b = 0; fb_b < 4; fb_b = fb_b + 1) begin
-				if (sw_mbox0 || (hw_mbox && hcr_widx[1:0] == 2'd0 && hw_mask_b[fb_b]))
-					m0_use_b[fb_b] <= tog_b[fb_b];
-				if (sw_mbox0 && !tog_b[fb_b])
-					m0_a[fb_b*8 +: 8] <= sb_wdata[fb_b*8 +: 8];
-				else if (hw_mbox && hcr_widx[1:0] == 2'd0 && hw_mask_b[fb_b] && !tog_b[fb_b])
-					m0_a[fb_b*8 +: 8] <= ((mbox0[fb_b*8 +: 8] & hw_keep[fb_b*8 +: 8]) | hw_new[fb_b*8 +: 8]);
-				if (sw_mbox0 && tog_b[fb_b])
-					m0_b[fb_b*8 +: 8] <= sb_wdata[fb_b*8 +: 8];
-				else if (hw_mbox && hcr_widx[1:0] == 2'd0 && hw_mask_b[fb_b] && tog_b[fb_b])
-					m0_b[fb_b*8 +: 8] <= ((mbox0[fb_b*8 +: 8] & hw_keep[fb_b*8 +: 8]) | hw_new[fb_b*8 +: 8]);
+				if (sw_mbox0)
+					mbox0[fb_b*8 +: 8] <= sb_wdata[fb_b*8 +: 8];
+				else if (hw_mbox && hcr_widx[1:0] == 2'd0 && hw_mask_b[fb_b])
+					mbox0[fb_b*8 +: 8] <= ((mbox0[fb_b*8 +: 8] & hw_keep[fb_b*8 +: 8]) | hw_new[fb_b*8 +: 8]);
 
-				if (sw_mbox1 || (hw_mbox && hcr_widx[1:0] == 2'd1 && hw_mask_b[fb_b]))
-					m1_use_b[fb_b] <= tog_b[fb_b];
-				if (sw_mbox1 && !tog_b[fb_b])
-					m1_a[fb_b*8 +: 8] <= sb_wdata[fb_b*8 +: 8];
-				else if (hw_mbox && hcr_widx[1:0] == 2'd1 && hw_mask_b[fb_b] && !tog_b[fb_b])
-					m1_a[fb_b*8 +: 8] <= ((mbox1[fb_b*8 +: 8] & hw_keep[fb_b*8 +: 8]) | hw_new[fb_b*8 +: 8]);
-				if (sw_mbox1 && tog_b[fb_b])
-					m1_b[fb_b*8 +: 8] <= sb_wdata[fb_b*8 +: 8];
-				else if (hw_mbox && hcr_widx[1:0] == 2'd1 && hw_mask_b[fb_b] && tog_b[fb_b])
-					m1_b[fb_b*8 +: 8] <= ((mbox1[fb_b*8 +: 8] & hw_keep[fb_b*8 +: 8]) | hw_new[fb_b*8 +: 8]);
+				if (sw_mbox1)
+					mbox1[fb_b*8 +: 8] <= sb_wdata[fb_b*8 +: 8];
+				else if (hw_mbox && hcr_widx[1:0] == 2'd1 && hw_mask_b[fb_b])
+					mbox1[fb_b*8 +: 8] <= ((mbox1[fb_b*8 +: 8] & hw_keep[fb_b*8 +: 8]) | hw_new[fb_b*8 +: 8]);
 
-				if (sw_mbox2 || (hw_mbox && hcr_widx[1:0] == 2'd2 && hw_mask_b[fb_b]))
-					m2_use_b[fb_b] <= tog_b[fb_b];
-				if (sw_mbox2 && !tog_b[fb_b])
-					m2_a[fb_b*8 +: 8] <= sb_wdata[fb_b*8 +: 8];
-				else if (hw_mbox && hcr_widx[1:0] == 2'd2 && hw_mask_b[fb_b] && !tog_b[fb_b])
-					m2_a[fb_b*8 +: 8] <= ((mbox2[fb_b*8 +: 8] & hw_keep[fb_b*8 +: 8]) | hw_new[fb_b*8 +: 8]);
-				if (sw_mbox2 && tog_b[fb_b])
-					m2_b[fb_b*8 +: 8] <= sb_wdata[fb_b*8 +: 8];
-				else if (hw_mbox && hcr_widx[1:0] == 2'd2 && hw_mask_b[fb_b] && tog_b[fb_b])
-					m2_b[fb_b*8 +: 8] <= ((mbox2[fb_b*8 +: 8] & hw_keep[fb_b*8 +: 8]) | hw_new[fb_b*8 +: 8]);
+				if (sw_mbox2)
+					mbox2[fb_b*8 +: 8] <= sb_wdata[fb_b*8 +: 8];
+				else if (hw_mbox && hcr_widx[1:0] == 2'd2 && hw_mask_b[fb_b])
+					mbox2[fb_b*8 +: 8] <= ((mbox2[fb_b*8 +: 8] & hw_keep[fb_b*8 +: 8]) | hw_new[fb_b*8 +: 8]);
 
-				if (sw_mbox3 || (hw_mbox && hcr_widx[1:0] == 2'd3 && hw_mask_b[fb_b]))
-					m3_use_b[fb_b] <= tog_b[fb_b];
-				if (sw_mbox3 && !tog_b[fb_b])
-					m3_a[fb_b*8 +: 8] <= sb_wdata[fb_b*8 +: 8];
-				else if (hw_mbox && hcr_widx[1:0] == 2'd3 && hw_mask_b[fb_b] && !tog_b[fb_b])
-					m3_a[fb_b*8 +: 8] <= ((mbox3[fb_b*8 +: 8] & hw_keep[fb_b*8 +: 8]) | hw_new[fb_b*8 +: 8]);
-				if (sw_mbox3 && tog_b[fb_b])
-					m3_b[fb_b*8 +: 8] <= sb_wdata[fb_b*8 +: 8];
-				else if (hw_mbox && hcr_widx[1:0] == 2'd3 && hw_mask_b[fb_b] && tog_b[fb_b])
-					m3_b[fb_b*8 +: 8] <= ((mbox3[fb_b*8 +: 8] & hw_keep[fb_b*8 +: 8]) | hw_new[fb_b*8 +: 8]);
+				if (sw_mbox3)
+					mbox3[fb_b*8 +: 8] <= sb_wdata[fb_b*8 +: 8];
+				else if (hw_mbox && hcr_widx[1:0] == 2'd3 && hw_mask_b[fb_b])
+					mbox3[fb_b*8 +: 8] <= ((mbox3[fb_b*8 +: 8] & hw_keep[fb_b*8 +: 8]) | hw_new[fb_b*8 +: 8]);
 
 				if (sb_we && sb_idx == W_FW_VERSION)
-					ver_use_b[fb_b] <= tog_b[fb_b];
-				if (sb_we && sb_idx == W_FW_VERSION && !tog_b[fb_b])
-					ver_a[fb_b*8 +: 8] <= sb_wdata[fb_b*8 +: 8];
-				if (sb_we && sb_idx == W_FW_VERSION && tog_b[fb_b])
-					ver_b[fb_b*8 +: 8] <= sb_wdata[fb_b*8 +: 8];
+					version[fb_b*8 +: 8] <= sb_wdata[fb_b*8 +: 8];
 			end
 			if (sb_we && sb_idx == W_FW_STATUS) begin
 				fw_state <= sb_wdata[15:8];

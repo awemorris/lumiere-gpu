@@ -66,26 +66,33 @@ module sukuna_uncached_ctrl #(
   reg [1:0] active_hart_q;  /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
 
   // Fixed-priority arbiter among harts
-  reg [1:0] grant_hart;
-  reg       grant_valid;
+  reg [1:0]             grant_hart;
+  reg                   grant_valid;
+  reg [PADDR_WIDTH-1:2] sel_paddr_w;
+  reg [XLEN-1:0]        sel_wdata;
+  reg [7:0]             sel_wstrb;
+  reg                   sel_write;
   integer h;
   always @(*) begin
     grant_hart  = 2'd0;
     grant_valid = 1'b0;
+    sel_paddr_w = {(PADDR_WIDTH-2){1'b0}};
+    sel_wdata   = {XLEN{1'b0}};
+    sel_wstrb   = 8'd0;
+    sel_write   = 1'b0;
     for (h = NUM_HARTS - 1; h >= 0; h = h - 1) begin
       if (core_req_valid_i[h]) begin
         grant_hart  = h[1:0];
         grant_valid = 1'b1;
+        sel_paddr_w = core_req_paddr_w_i[h*(PADDR_WIDTH-2) +: (PADDR_WIDTH-2)];
+        sel_wdata   = core_req_wdata_i[h*XLEN +: XLEN];
+        sel_wstrb   = core_req_byte_en_i[h*8 +: 8];
+        sel_write   = core_req_write_i[h];
       end
     end
   end
 
-  // Selected request signals
-  wire [PADDR_WIDTH-1:2] sel_paddr_w = core_req_paddr_w_i[grant_hart*(PADDR_WIDTH-2) +: (PADDR_WIDTH-2)];
-  wire [XLEN-1:0]        sel_addr    = {{(XLEN-PADDR_WIDTH){1'b0}}, sel_paddr_w, 2'b00};
-  wire [XLEN-1:0]        sel_wdata   = core_req_wdata_i[grant_hart*XLEN +: XLEN];
-  wire [7:0]             sel_wstrb   = core_req_byte_en_i[grant_hart*8 +: 8];
-  wire                   sel_write   = core_req_write_i[grant_hart];
+  wire [XLEN-1:0] sel_addr = {{(XLEN-PADDR_WIDTH){1'b0}}, sel_paddr_w, 2'b00};
 
   // Address Decoding (PMA)
   // CLINT @ 0x0200_0000, PLIC @ 0x0C00_0000
@@ -145,8 +152,12 @@ module sukuna_uncached_ctrl #(
             mmio_req_valid_o <= 1'b0;
           end
           if (mmio_resp_valid_i) begin
-            core_resp_valid_o[active_hart_q] <= 1'b1;
-            core_resp_rdata_o[active_hart_q*XLEN +: XLEN] <= mmio_resp_rdata_i;
+            for (h = 0; h < NUM_HARTS; h = h + 1) begin
+              if (active_hart_q == h[1:0]) begin
+                core_resp_valid_o[h]            <= 1'b1;
+                core_resp_rdata_o[h*XLEN +: XLEN] <= mmio_resp_rdata_i;
+              end
+            end
             mmio_req_valid_o <= 1'b0;
             state_q          <= S_IDLE;
           end
@@ -157,8 +168,12 @@ module sukuna_uncached_ctrl #(
             ext_req_valid_o <= 1'b0;
           end
           if (ext_resp_valid_i) begin
-            core_resp_valid_o[active_hart_q] <= 1'b1;
-            core_resp_rdata_o[active_hart_q*XLEN +: XLEN] <= ext_resp_rdata_i;
+            for (h = 0; h < NUM_HARTS; h = h + 1) begin
+              if (active_hart_q == h[1:0]) begin
+                core_resp_valid_o[h]            <= 1'b1;
+                core_resp_rdata_o[h*XLEN +: XLEN] <= ext_resp_rdata_i;
+              end
+            end
             ext_req_valid_o <= 1'b0;
             state_q         <= S_IDLE;
           end

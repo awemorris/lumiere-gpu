@@ -9,6 +9,7 @@
 `include "sukuna_defines.vh"
 
 module sukuna_ptw #(
+  parameter NUM_HARTS   = `NUM_HARTS,
   parameter VADDR_WIDTH = `VADDR_WIDTH,
   parameter PADDR_WIDTH = `PADDR_WIDTH,
   parameter XLEN        = `XLEN
@@ -22,15 +23,13 @@ module sukuna_ptw #(
   input  wire [VADDR_WIDTH-1:0] req_vaddr_i,
   output wire                   req_ready_o,
 
-  output reg                    resp_valid_o,      /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
-  output reg  [1:0]             resp_hart_id_o,    /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
-  output reg  [PADDR_WIDTH-1:0] resp_paddr_o,      /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
-  output reg                    resp_fault_o,      /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
+  output reg                    resp_valid_o,
+  output reg  [1:0]             resp_hart_id_o,
+  output reg  [PADDR_WIDTH-1:0] resp_paddr_o,
+  output reg                    resp_fault_o,
 
-  // Base page table registers (satp) per Hart
-  input  wire [XLEN-1:0]        satp_hart0_i,
-  input  wire [XLEN-1:0]        satp_hart1_i,
-  input  wire [XLEN-1:0]        satp_hart2_i,
+  // Flattened base page table registers (satp) for all Harts
+  input  wire [NUM_HARTS*XLEN-1:0] satp_i,
 
   // Memory interface to L2 cache / Interconnect for PTE reads (word-aligned)
   output reg                    mem_req_valid_o,   /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
@@ -60,14 +59,15 @@ module sukuna_ptw #(
   reg [PADDR_WIDTH-1:0] pte_paddr_q;/* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
 
   // Selected satp for active Hart
+  wire [1:0] satp_sel = req_valid_i ? req_hart_id_i : hart_id_q;
   reg [XLEN-1:0] active_satp;
+  integer sh;
   always @(*) begin
-    case (req_valid_i ? req_hart_id_i : hart_id_q)
-      2'd0:    active_satp = satp_hart0_i;
-      2'd1:    active_satp = satp_hart1_i;
-      2'd2:    active_satp = satp_hart2_i;
-      default: active_satp = satp_hart0_i;
-    endcase
+    active_satp = satp_i[0 +: XLEN];
+    for (sh = 0; sh < NUM_HARTS; sh = sh + 1) begin
+      if (satp_sel == sh[1:0])
+        active_satp = satp_i[sh*XLEN +: XLEN];
+    end
   end
 
   wire [3:0]  satp_mode = active_satp[63:60];

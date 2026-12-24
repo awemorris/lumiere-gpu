@@ -840,7 +840,17 @@ module atg_mc #(
 
 	/* The destination: local (ID 0) or host (ID 1). */
 	wire [ADDR_W:0] g_addr = {1'b0, g_line, {LINE_SHIFT{1'b0}}};
-	wire g_host = HAS_LOCAL != 0 && !(g_addr >= {1'b0, LOCAL_BASE} && g_addr < LOCAL_END);
+	wire g_host;
+	generate
+	if (HAS_LOCAL == 0) begin : g_host_off
+		assign g_host = 1'b0;
+		wire unused_g_addr = &{1'b0, g_addr, LOCAL_END};
+	end else if (LOCAL_BASE == {ADDR_W{1'b0}}) begin : g_host_base0
+		assign g_host = !(g_addr < LOCAL_END);
+	end else begin : g_host_range
+		assign g_host = !(g_addr >= {1'b0, LOCAL_BASE} && g_addr < LOCAL_END);
+	end
+	endgenerate
 
 	/* Downstream AXI request/response wires */
 	wire axi_req_valid, axi_req_ready, axi_req_write, axi_req_id;

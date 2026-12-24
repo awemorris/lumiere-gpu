@@ -112,253 +112,132 @@ output wire o_row_base0_cy
 
 	wire rst_sync = !rst_n;
 
-	/* Distributed ROM for unorm8 conversion to avoid BRAM inference */
-	(* rom_style = "distributed" *) reg [31:0] rom_unorm8 [0:255];
-	integer r_u8_i;
-	initial begin
-		for (r_u8_i = 0; r_u8_i < 256; r_u8_i = r_u8_i + 1)
-			rom_unorm8[r_u8_i] = atg_rop_unorm8(r_u8_i[7:0]);
-	end
-
-	/* STATE registers (names preserved for testbench inspection) */
-reg [31:0] base [0:7];
-reg [31:0] stride [0:7];
-reg [26:0] bls [0:7];
-reg [31:0] kcf [0:3];
-reg [1:0] fmt0;
-reg [63:0] fmts;
-reg [31:0] kc8;
-reg [31:0] wms;
-reg kc_sel;
-	reg ms4;
-	reg ms2;
-	reg [31:0] st_wd_pre, st_wd_b0, st_wd_b1, st_wd_c0, st_wd_c1;
-	reg [7:0] st_we_d1;
-	reg [8:0] st_idx_d1 [0:7];
-reg [7:0] we_base_r, we_stride_r, we_bls_r;
-	reg [7:0] we_base_lo_r, we_base_hi_r, we_stride_lo_r, we_stride_hi_r;
-	reg [7:0] we_bls_lo_r, we_bls_hi_r;
-reg [3:0] we_kcf_r;
-	reg [3:0] we_kcf_lo_r, we_kcf_hi_r;
-reg we_fmt0_r, we_fmts0_r, we_fmts1_r, we_kc8_r, we_rop_ctrl_r, we_wm0_r, we_wm0_hi_r, we_wm1_r, we_ms_r;
-	reg we_fmts0_lo_r, we_fmts0_hi_r, we_fmts1_lo_r, we_fmts1_hi_r;
-	reg we_kc8_lo_r, we_kc8_hi_r;
-
-wire wpix_st_clk = clk;
-wire wpix_act_clk = clk;
-wire wpix_p2_clk = clk;
-
-wire [2:0] st_we_b;
-wire [8:0] st_idx_b [0:2];
-	genvar g_stb, g_sti;
+	/* Distributed ROM for unorm8 conversion (only when ENABLE_FBLEND != 0). */
 	generate
-	for (g_stb = 0; g_stb < 3; g_stb = g_stb + 1) begin : g_st_we_buf
-		assign st_we_b[g_stb] = st_we;
-		for (g_sti = 0; g_sti < 9; g_sti = g_sti + 1) begin : g_st_idx_buf
-			assign st_idx_b[g_stb][g_sti] = st_idx[g_sti];
+	if (ENABLE_FBLEND != 0) begin : g_rom_unorm8
+		(* rom_style = "distributed" *) reg [31:0] rom_unorm8 [0:255];
+		integer r_u8_i;
+		initial begin
+			for (r_u8_i = 0; r_u8_i < 256; r_u8_i = r_u8_i + 1)
+				rom_unorm8[r_u8_i] = atg_rop_unorm8(r_u8_i[7:0]);
 		end
 	end
 	endgenerate
 
-	integer i;
+	/* STATE registers (names preserved for testbench inspection) */
+	reg [31:0] base [0:7];
+	reg [31:0] stride [0:7];
+	reg [26:0] bls [0:7];
+	reg [31:0] kcf [0:3];
+	reg [1:0] fmt0;
+	reg [63:0] fmts;
+	reg [31:0] kc8;
+	reg [31:0] wms;
+	reg kc_sel;
+	reg ms4;
+	reg ms2;
+	reg [31:0] st_wd_r;
+	reg [7:0] we_base_r, we_stride_r, we_bls_r;
+	reg [3:0] we_kcf_r;
+	reg we_fmt0_r, we_fmts0_r, we_fmts1_r, we_kc8_r, we_rop_ctrl_r, we_wm0_r, we_wm0_hi_r, we_wm1_r, we_ms_r;
+
+	wire wpix_st_clk = clk;
+	wire wpix_act_clk = clk;
+	wire wpix_p2_clk = clk;
+
 	always @(posedge wpix_st_clk) begin
-		st_wd_pre <= st_wdata;
-		st_wd_b0 <= st_wdata;
-		st_wd_b1 <= st_wdata;
-		st_wd_c0 <= st_wdata;
-		st_wd_c1 <= st_wdata;
+		st_wd_r <= st_wdata;
 	end
 	always @(posedge wpix_st_clk or negedge rst_n) begin
 		if (!rst_n) begin
-			st_we_d1 <= 8'd0;
-			for (i = 0; i < 8; i = i + 1)
-				st_idx_d1[i] <= 9'd0;
 			we_base_r <= 8'd0;
 			we_stride_r <= 8'd0;
 			we_bls_r <= 8'd0;
-			we_base_lo_r <= 8'd0;
-			we_base_hi_r <= 8'd0;
-			we_stride_lo_r <= 8'd0;
-			we_stride_hi_r <= 8'd0;
-			we_bls_lo_r <= 8'd0;
-			we_bls_hi_r <= 8'd0;
 			we_kcf_r <= 4'd0;
-			we_kcf_lo_r <= 4'd0;
-			we_kcf_hi_r <= 4'd0;
 			we_fmt0_r <= 1'b0;
 			we_fmts0_r <= 1'b0;
 			we_fmts1_r <= 1'b0;
 			we_kc8_r <= 1'b0;
-			we_fmts0_lo_r <= 1'b0;
-			we_fmts0_hi_r <= 1'b0;
-			we_fmts1_lo_r <= 1'b0;
-			we_fmts1_hi_r <= 1'b0;
-			we_kc8_lo_r <= 1'b0;
-			we_kc8_hi_r <= 1'b0;
 			we_rop_ctrl_r <= 1'b0;
 			we_wm0_r <= 1'b0;
 			we_wm0_hi_r <= 1'b0;
 			we_wm1_r <= 1'b0;
 			we_ms_r <= 1'b0;
 		end else begin
-			st_we_d1 <= {8{st_we}};
-			for (i = 0; i < 8; i = i + 1)
-				st_idx_d1[i] <= st_idx;
-			we_base_r[0]   <= st_we_b[0] && (st_idx_b[0] == GHCI_S_RT_BASE);
-			we_stride_r[0] <= st_we_b[0] && (st_idx_b[0] == GHCI_S_RT_STRIDE);
-			we_base_r[1]   <= st_we_b[0] && (st_idx_b[0] == (GHCI_S_RT1_BASE + 9'd0));
-			we_stride_r[1] <= st_we_b[0] && (st_idx_b[0] == (GHCI_S_RT1_BASE + 9'd1));
-			we_base_r[2]   <= st_we_b[0] && (st_idx_b[0] == (GHCI_S_RT1_BASE + 9'd2));
-			we_stride_r[2] <= st_we_b[0] && (st_idx_b[0] == (GHCI_S_RT1_BASE + 9'd3));
-			we_base_r[3]   <= st_we_b[0] && (st_idx_b[0] == (GHCI_S_RT1_BASE + 9'd4));
-			we_stride_r[3] <= st_we_b[0] && (st_idx_b[0] == (GHCI_S_RT1_BASE + 9'd5));
-			we_base_r[4]   <= st_we_b[0] && (st_idx_b[0] == (GHCI_S_RT_EXT + 9'd0));
-			we_stride_r[4] <= st_we_b[0] && (st_idx_b[0] == (GHCI_S_RT_EXT + 9'd1));
-			we_base_r[5]   <= st_we_b[0] && (st_idx_b[0] == (GHCI_S_RT_EXT + 9'd2));
-			we_stride_r[5] <= st_we_b[0] && (st_idx_b[0] == (GHCI_S_RT_EXT + 9'd3));
-			we_base_r[6]   <= st_we_b[1] && (st_idx_b[1] == (GHCI_S_RT_EXT + 9'd4));
-			we_stride_r[6] <= st_we_b[1] && (st_idx_b[1] == (GHCI_S_RT_EXT + 9'd5));
-			we_base_r[7]   <= st_we_b[1] && (st_idx_b[1] == (GHCI_S_RT_EXT + 9'd6));
-			we_stride_r[7] <= st_we_b[1] && (st_idx_b[1] == (GHCI_S_RT_EXT + 9'd7));
+			we_base_r[0]   <= st_we && (st_idx == GHCI_S_RT_BASE);
+			we_stride_r[0] <= st_we && (st_idx == GHCI_S_RT_STRIDE);
+			we_base_r[1]   <= (MRT_COUNT > 1) && st_we && (st_idx == (GHCI_S_RT1_BASE + 9'd0));
+			we_stride_r[1] <= (MRT_COUNT > 1) && st_we && (st_idx == (GHCI_S_RT1_BASE + 9'd1));
+			we_base_r[2]   <= (MRT_COUNT > 2) && st_we && (st_idx == (GHCI_S_RT1_BASE + 9'd2));
+			we_stride_r[2] <= (MRT_COUNT > 2) && st_we && (st_idx == (GHCI_S_RT1_BASE + 9'd3));
+			we_base_r[3]   <= (MRT_COUNT > 3) && st_we && (st_idx == (GHCI_S_RT1_BASE + 9'd4));
+			we_stride_r[3] <= (MRT_COUNT > 3) && st_we && (st_idx == (GHCI_S_RT1_BASE + 9'd5));
+			we_base_r[4]   <= (MRT_COUNT > 4) && st_we && (st_idx == (GHCI_S_RT_EXT + 9'd0));
+			we_stride_r[4] <= (MRT_COUNT > 4) && st_we && (st_idx == (GHCI_S_RT_EXT + 9'd1));
+			we_base_r[5]   <= (MRT_COUNT > 5) && st_we && (st_idx == (GHCI_S_RT_EXT + 9'd2));
+			we_stride_r[5] <= (MRT_COUNT > 5) && st_we && (st_idx == (GHCI_S_RT_EXT + 9'd3));
+			we_base_r[6]   <= (MRT_COUNT > 6) && st_we && (st_idx == (GHCI_S_RT_EXT + 9'd4));
+			we_stride_r[6] <= (MRT_COUNT > 6) && st_we && (st_idx == (GHCI_S_RT_EXT + 9'd5));
+			we_base_r[7]   <= (MRT_COUNT > 7) && st_we && (st_idx == (GHCI_S_RT_EXT + 9'd6));
+			we_stride_r[7] <= (MRT_COUNT > 7) && st_we && (st_idx == (GHCI_S_RT_EXT + 9'd7));
 
-			we_base_lo_r[0]   <= st_we_b[0] && (st_idx_b[0] == GHCI_S_RT_BASE);
-			we_base_hi_r[0]   <= st_we_b[0] && (st_idx_b[0] == GHCI_S_RT_BASE);
-			we_stride_lo_r[0] <= st_we_b[0] && (st_idx_b[0] == GHCI_S_RT_STRIDE);
-			we_stride_hi_r[0] <= st_we_b[0] && (st_idx_b[0] == GHCI_S_RT_STRIDE);
-			we_base_lo_r[1]   <= st_we_b[0] && (st_idx_b[0] == (GHCI_S_RT1_BASE + 9'd0));
-			we_base_hi_r[1]   <= st_we_b[0] && (st_idx_b[0] == (GHCI_S_RT1_BASE + 9'd0));
-			we_stride_lo_r[1] <= st_we_b[0] && (st_idx_b[0] == (GHCI_S_RT1_BASE + 9'd1));
-			we_stride_hi_r[1] <= st_we_b[0] && (st_idx_b[0] == (GHCI_S_RT1_BASE + 9'd1));
-			we_base_lo_r[2]   <= st_we_b[0] && (st_idx_b[0] == (GHCI_S_RT1_BASE + 9'd2));
-			we_base_hi_r[2]   <= st_we_b[0] && (st_idx_b[0] == (GHCI_S_RT1_BASE + 9'd2));
-			we_stride_lo_r[2] <= st_we_b[0] && (st_idx_b[0] == (GHCI_S_RT1_BASE + 9'd3));
-			we_stride_hi_r[2] <= st_we_b[0] && (st_idx_b[0] == (GHCI_S_RT1_BASE + 9'd3));
-			we_base_lo_r[3]   <= st_we_b[0] && (st_idx_b[0] == (GHCI_S_RT1_BASE + 9'd4));
-			we_base_hi_r[3]   <= st_we_b[0] && (st_idx_b[0] == (GHCI_S_RT1_BASE + 9'd4));
-			we_stride_lo_r[3] <= st_we_b[0] && (st_idx_b[0] == (GHCI_S_RT1_BASE + 9'd5));
-			we_stride_hi_r[3] <= st_we_b[0] && (st_idx_b[0] == (GHCI_S_RT1_BASE + 9'd5));
-			we_base_lo_r[4]   <= st_we_b[0] && (st_idx_b[0] == (GHCI_S_RT_EXT + 9'd0));
-			we_base_hi_r[4]   <= st_we_b[0] && (st_idx_b[0] == (GHCI_S_RT_EXT + 9'd0));
-			we_stride_lo_r[4] <= st_we_b[0] && (st_idx_b[0] == (GHCI_S_RT_EXT + 9'd1));
-			we_stride_hi_r[4] <= st_we_b[0] && (st_idx_b[0] == (GHCI_S_RT_EXT + 9'd1));
-			we_base_lo_r[5]   <= st_we_b[0] && (st_idx_b[0] == (GHCI_S_RT_EXT + 9'd2));
-			we_base_hi_r[5]   <= st_we_b[0] && (st_idx_b[0] == (GHCI_S_RT_EXT + 9'd2));
-			we_stride_lo_r[5] <= st_we_b[0] && (st_idx_b[0] == (GHCI_S_RT_EXT + 9'd3));
-			we_stride_hi_r[5] <= st_we_b[0] && (st_idx_b[0] == (GHCI_S_RT_EXT + 9'd3));
-			we_base_lo_r[6]   <= st_we_b[1] && (st_idx_b[1] == (GHCI_S_RT_EXT + 9'd4));
-			we_base_hi_r[6]   <= st_we_b[1] && (st_idx_b[1] == (GHCI_S_RT_EXT + 9'd4));
-			we_stride_lo_r[6] <= st_we_b[1] && (st_idx_b[1] == (GHCI_S_RT_EXT + 9'd5));
-			we_stride_hi_r[6] <= st_we_b[1] && (st_idx_b[1] == (GHCI_S_RT_EXT + 9'd5));
-			we_base_lo_r[7]   <= st_we_b[1] && (st_idx_b[1] == (GHCI_S_RT_EXT + 9'd6));
-			we_base_hi_r[7]   <= st_we_b[1] && (st_idx_b[1] == (GHCI_S_RT_EXT + 9'd6));
-			we_stride_lo_r[7] <= st_we_b[1] && (st_idx_b[1] == (GHCI_S_RT_EXT + 9'd7));
-			we_stride_hi_r[7] <= st_we_b[1] && (st_idx_b[1] == (GHCI_S_RT_EXT + 9'd7));
+			we_bls_r[0] <= st_we && (st_idx == GHCI_S_BLEND);
+			we_bls_r[1] <= (MRT_COUNT > 1) && st_we && (st_idx == (GHCI_S_BLEND1 + 9'd0));
+			we_bls_r[2] <= (MRT_COUNT > 2) && st_we && (st_idx == (GHCI_S_BLEND1 + 9'd1));
+			we_bls_r[3] <= (MRT_COUNT > 3) && st_we && (st_idx == (GHCI_S_BLEND1 + 9'd2));
+			we_bls_r[4] <= (MRT_COUNT > 4) && st_we && (st_idx == (GHCI_S_BLEND4 + 9'd0));
+			we_bls_r[5] <= (MRT_COUNT > 5) && st_we && (st_idx == (GHCI_S_BLEND4 + 9'd1));
+			we_bls_r[6] <= (MRT_COUNT > 6) && st_we && (st_idx == (GHCI_S_BLEND4 + 9'd2));
+			we_bls_r[7] <= (MRT_COUNT > 7) && st_we && (st_idx == (GHCI_S_BLEND4 + 9'd3));
 
-			we_bls_r[0] <= st_we_b[1] && (st_idx_b[1] == GHCI_S_BLEND);
-			we_bls_r[1] <= st_we_b[1] && (st_idx_b[1] == (GHCI_S_BLEND1 + 9'd0));
-			we_bls_r[2] <= st_we_b[1] && (st_idx_b[1] == (GHCI_S_BLEND1 + 9'd1));
-			we_bls_r[3] <= st_we_b[1] && (st_idx_b[1] == (GHCI_S_BLEND1 + 9'd2));
-			we_bls_r[4] <= st_we_b[1] && (st_idx_b[1] == (GHCI_S_BLEND4 + 9'd0));
-			we_bls_r[5] <= st_we_b[1] && (st_idx_b[1] == (GHCI_S_BLEND4 + 9'd1));
-			we_bls_r[6] <= st_we_b[1] && (st_idx_b[1] == (GHCI_S_BLEND4 + 9'd2));
-			we_bls_r[7] <= st_we_b[1] && (st_idx_b[1] == (GHCI_S_BLEND4 + 9'd3));
+			we_kcf_r[0] <= (ENABLE_FBLEND != 0) && st_we && (st_idx == (GHCI_S_BLEND_CONST_R + 9'd0));
+			we_kcf_r[1] <= (ENABLE_FBLEND != 0) && st_we && (st_idx == (GHCI_S_BLEND_CONST_R + 9'd1));
+			we_kcf_r[2] <= (ENABLE_FBLEND != 0) && st_we && (st_idx == (GHCI_S_BLEND_CONST_R + 9'd2));
+			we_kcf_r[3] <= (ENABLE_FBLEND != 0) && st_we && (st_idx == (GHCI_S_BLEND_CONST_R + 9'd3));
 
-			we_bls_lo_r[0] <= st_we_b[1] && (st_idx_b[1] == GHCI_S_BLEND);
-			we_bls_hi_r[0] <= st_we_b[1] && (st_idx_b[1] == GHCI_S_BLEND);
-			we_bls_lo_r[1] <= st_we_b[1] && (st_idx_b[1] == (GHCI_S_BLEND1 + 9'd0));
-			we_bls_hi_r[1] <= st_we_b[1] && (st_idx_b[1] == (GHCI_S_BLEND1 + 9'd0));
-			we_bls_lo_r[2] <= st_we_b[1] && (st_idx_b[1] == (GHCI_S_BLEND1 + 9'd1));
-			we_bls_hi_r[2] <= st_we_b[1] && (st_idx_b[1] == (GHCI_S_BLEND1 + 9'd1));
-			we_bls_lo_r[3] <= st_we_b[1] && (st_idx_b[1] == (GHCI_S_BLEND1 + 9'd2));
-			we_bls_hi_r[3] <= st_we_b[1] && (st_idx_b[1] == (GHCI_S_BLEND1 + 9'd2));
-			we_bls_lo_r[4] <= st_we_b[1] && (st_idx_b[1] == (GHCI_S_BLEND4 + 9'd0));
-			we_bls_hi_r[4] <= st_we_b[1] && (st_idx_b[1] == (GHCI_S_BLEND4 + 9'd0));
-			we_bls_lo_r[5] <= st_we_b[1] && (st_idx_b[1] == (GHCI_S_BLEND4 + 9'd1));
-			we_bls_hi_r[5] <= st_we_b[1] && (st_idx_b[1] == (GHCI_S_BLEND4 + 9'd1));
-			we_bls_lo_r[6] <= st_we_b[1] && (st_idx_b[1] == (GHCI_S_BLEND4 + 9'd2));
-			we_bls_hi_r[6] <= st_we_b[1] && (st_idx_b[1] == (GHCI_S_BLEND4 + 9'd2));
-			we_bls_lo_r[7] <= st_we_b[1] && (st_idx_b[1] == (GHCI_S_BLEND4 + 9'd3));
-			we_bls_hi_r[7] <= st_we_b[1] && (st_idx_b[1] == (GHCI_S_BLEND4 + 9'd3));
-
-			we_kcf_r[0] <= st_we_b[2] && (st_idx_b[2] == (GHCI_S_BLEND_CONST_R + 9'd0));
-			we_kcf_r[1] <= st_we_b[2] && (st_idx_b[2] == (GHCI_S_BLEND_CONST_R + 9'd1));
-			we_kcf_r[2] <= st_we_b[2] && (st_idx_b[2] == (GHCI_S_BLEND_CONST_R + 9'd2));
-			we_kcf_r[3] <= st_we_b[2] && (st_idx_b[2] == (GHCI_S_BLEND_CONST_R + 9'd3));
-
-			we_kcf_lo_r[0] <= st_we_b[2] && (st_idx_b[2] == (GHCI_S_BLEND_CONST_R + 9'd0));
-			we_kcf_hi_r[0] <= st_we_b[2] && (st_idx_b[2] == (GHCI_S_BLEND_CONST_R + 9'd0));
-			we_kcf_lo_r[1] <= st_we_b[2] && (st_idx_b[2] == (GHCI_S_BLEND_CONST_R + 9'd1));
-			we_kcf_hi_r[1] <= st_we_b[2] && (st_idx_b[2] == (GHCI_S_BLEND_CONST_R + 9'd1));
-			we_kcf_lo_r[2] <= st_we_b[2] && (st_idx_b[2] == (GHCI_S_BLEND_CONST_R + 9'd2));
-			we_kcf_hi_r[2] <= st_we_b[2] && (st_idx_b[2] == (GHCI_S_BLEND_CONST_R + 9'd2));
-			we_kcf_lo_r[3] <= st_we_b[2] && (st_idx_b[2] == (GHCI_S_BLEND_CONST_R + 9'd3));
-			we_kcf_hi_r[3] <= st_we_b[2] && (st_idx_b[2] == (GHCI_S_BLEND_CONST_R + 9'd3));
-
-			we_fmt0_r     <= st_we_b[2] && (st_idx_b[2] == GHCI_S_RT_FORMAT);
-			we_fmts0_r    <= st_we_b[2] && (st_idx_b[2] == GHCI_S_RT_FORMATS);
-			we_fmts1_r    <= st_we_b[2] && (st_idx_b[2] == GHCI_S_RT_FORMATS1 || st_idx_b[2] == 9'h08E);
-			we_kc8_r      <= st_we_b[2] && (st_idx_b[2] == GHCI_S_BLEND_CONST);
-			we_fmts0_lo_r <= st_we_b[2] && (st_idx_b[2] == GHCI_S_RT_FORMATS);
-			we_fmts0_hi_r <= st_we_b[2] && (st_idx_b[2] == GHCI_S_RT_FORMATS);
-			we_fmts1_lo_r <= st_we_b[2] && (st_idx_b[2] == GHCI_S_RT_FORMATS1 || st_idx_b[2] == 9'h08E);
-			we_fmts1_hi_r <= st_we_b[2] && (st_idx_b[2] == GHCI_S_RT_FORMATS1 || st_idx_b[2] == 9'h08E);
-			we_kc8_lo_r   <= st_we_b[2] && (st_idx_b[2] == GHCI_S_BLEND_CONST);
-			we_kc8_hi_r   <= st_we_b[2] && (st_idx_b[2] == GHCI_S_BLEND_CONST);
-			we_rop_ctrl_r <= st_we_b[2] && (st_idx_b[2] == GHCI_S_ROP_CTRL);
-			we_wm0_r      <= st_we_b[2] && (st_idx_b[2] == GHCI_S_WRITE_MASK);
-			we_wm0_hi_r   <= st_we_b[2] && (st_idx_b[2] == GHCI_S_WRITE_MASK) && (st_wdata[31:16] != 16'd0);
-			we_wm1_r      <= st_we_b[2] && (st_idx_b[2] == GHCI_S_WRITE_MASK1);
-			we_ms_r       <= st_we_b[2] && (st_idx_b[2] == GHCI_S_MS_CTRL);
+			we_fmt0_r     <= st_we && (st_idx == GHCI_S_RT_FORMAT);
+			we_fmts0_r    <= st_we && (st_idx == GHCI_S_RT_FORMATS);
+			we_fmts1_r    <= (MRT_COUNT > 4) && st_we && (st_idx == GHCI_S_RT_FORMATS1 || st_idx == 9'h08E);
+			we_kc8_r      <= (ENABLE_FBLEND != 0) && st_we && (st_idx == GHCI_S_BLEND_CONST);
+			we_rop_ctrl_r <= (ENABLE_FBLEND != 0) && st_we && (st_idx == GHCI_S_ROP_CTRL);
+			we_wm0_r      <= st_we && (st_idx == GHCI_S_WRITE_MASK);
+			we_wm0_hi_r   <= (MRT_COUNT > 4) && st_we && (st_idx == GHCI_S_WRITE_MASK) && (st_wdata[31:16] != 16'd0);
+			we_wm1_r      <= (MRT_COUNT > 4) && st_we && (st_idx == GHCI_S_WRITE_MASK1);
+			we_ms_r       <= (ENABLE_MSAA != 0) && st_we && (st_idx == GHCI_S_MS_CTRL);
 		end
 	end
 
 	genvar g_we;
 	generate
 	for (g_we = 0; g_we < MRT_COUNT; g_we = g_we + 1) begin : g_st_bs
-	wire we_b_lo, we_b_hi, we_s_lo, we_s_hi, we_bl_lo, we_bl_hi;
-		assign we_b_lo = we_base_r[g_we];
-		assign we_b_hi = we_base_r[g_we];
-		assign we_s_lo = we_stride_r[g_we];
-		assign we_s_hi = we_stride_r[g_we];
-		assign we_bl_lo = we_bls_r[g_we];
-		assign we_bl_hi = we_bls_r[g_we];
 		always @(posedge clk or posedge rst_sync) begin
 			if (rst_sync) begin
 				base[g_we] <= 32'd0;
 				stride[g_we] <= 32'd0;
 				bls[g_we] <= 27'd0;
 			end else begin
-				if (we_b_lo)  base[g_we][15:0]    <= (g_we < 4) ? st_wd_b0[15:0]  : st_wd_b1[15:0];
-				if (we_b_hi)  base[g_we][31:16]   <= (g_we < 4) ? st_wd_b0[31:16] : st_wd_b1[31:16];
-				if (we_s_lo)  stride[g_we][15:0]  <= (g_we < 4) ? st_wd_b0[15:0]  : st_wd_b1[15:0];
-				if (we_s_hi)  stride[g_we][31:16] <= (g_we < 4) ? st_wd_b0[31:16] : st_wd_b1[31:16];
-				if (we_bl_lo) bls[g_we][11:0]     <= st_wd_c0[11:0];
-				if (we_bl_hi) bls[g_we][26:12]    <= st_wd_c0[26:12];
+				if (we_base_r[g_we])   base[g_we]   <= st_wd_r;
+				if (we_stride_r[g_we]) stride[g_we] <= st_wd_r;
+				if (we_bls_r[g_we])    bls[g_we]    <= st_wd_r[26:0];
 			end
 		end
 	end
-	for (g_we = 0; g_we < 4; g_we = g_we + 1) begin : g_st_kcf
-	wire we_k_lo, we_k_hi;
-		assign we_k_lo = we_kcf_r[g_we];
-		assign we_k_hi = we_kcf_r[g_we];
-		always @(posedge clk or posedge rst_sync) begin
-			if (rst_sync) begin
-				kcf[g_we] <= 32'd0;
-			end else begin
-				if (we_k_lo) kcf[g_we][15:0]  <= st_wd_c1[15:0];
-				if (we_k_hi) kcf[g_we][31:16] <= st_wd_c1[31:16];
+	if (ENABLE_FBLEND != 0) begin : g_st_kcf_en
+		for (g_we = 0; g_we < 4; g_we = g_we + 1) begin : g_st_kcf
+			always @(posedge clk or posedge rst_sync) begin
+				if (rst_sync) begin
+					kcf[g_we] <= 32'd0;
+				end else begin
+					if (we_kcf_r[g_we]) kcf[g_we] <= st_wd_r;
+				end
 			end
+		end
+	end else begin : g_st_kcf_dis
+		for (g_we = 0; g_we < 4; g_we = g_we + 1) begin : g_st_kcf_z
+			always @(*) kcf[g_we] = 32'd0;
 		end
 	end
 	endgenerate
-
-wire we_fmts0_lo, we_fmts0_hi, we_fmts1_lo, we_fmts1_hi, we_kc8_lo, we_kc8_hi;
-	assign we_fmts0_lo = we_fmts0_r;
-	assign we_fmts0_hi = we_fmts0_r;
-	assign we_fmts1_lo = we_fmts1_r;
-	assign we_fmts1_hi = we_fmts1_r;
-	assign we_kc8_lo = we_kc8_r;
-	assign we_kc8_hi = we_kc8_r;
 
 	always @(posedge clk or posedge rst_sync) begin
 		if (rst_sync) begin
@@ -370,19 +249,18 @@ wire we_fmts0_lo, we_fmts0_hi, we_fmts1_lo, we_fmts1_hi, we_kc8_lo, we_kc8_hi;
 			ms4 <= 1'b0;
 			ms2 <= 1'b0;
 		end else begin
-			if (we_fmt0_r)     fmt0 <= st_wd_c0[1:0];
-			if (we_fmts0_lo)   fmts[15:0]  <= st_wd_c0[15:0];
-			if (we_fmts0_hi)   fmts[31:16] <= st_wd_c0[31:16];
-			if (we_fmts1_lo)   fmts[47:32] <= st_wd_c1[15:0];
-			if (we_fmts1_hi)   fmts[63:48] <= st_wd_c1[31:16];
-			if (we_kc8_lo)     kc8[15:0]   <= st_wd_c1[15:0];
-			if (we_kc8_hi)     kc8[31:16]  <= st_wd_c1[31:16];
-			if (we_rop_ctrl_r) kc_sel      <= st_wd_c0[1];
-			if (we_wm0_r)      wms[15:0]   <= st_wd_c0[15:0];
-			if (we_wm0_hi_r)   wms[31:16]  <= st_wd_c0[31:16];
-			else if (we_wm1_r) wms[31:16]  <= st_wd_c1[15:0];
-			if (we_ms_r)       ms4         <= (st_wd_c0[3:0] == 4'd2);
-			if (we_ms_r)       ms2         <= (st_wd_c0[3:0] == 4'd1);
+			if (we_fmt0_r)     fmt0 <= st_wd_r[1:0];
+			if (we_fmts0_r)    fmts[31:0]  <= st_wd_r;
+			if (we_fmts1_r)    fmts[63:32] <= st_wd_r;
+			if (we_kc8_r)      kc8 <= st_wd_r;
+			if (we_rop_ctrl_r) kc_sel      <= st_wd_r[1];
+			if (we_wm0_r)      wms[15:0]   <= st_wd_r[15:0];
+			if (we_wm0_hi_r)   wms[31:16]  <= st_wd_r[31:16];
+			else if (we_wm1_r) wms[31:16]  <= st_wd_r[15:0];
+			if (we_ms_r) begin
+				ms4 <= (st_wd_r[3:0] == 4'd2);
+				ms2 <= (st_wd_r[3:0] == 4'd1);
+			end
 		end
 	end
 
@@ -560,11 +438,12 @@ wire [2:0] i_rt_m0, i_rt_m1;
 wire [2:0] i_rt_c0a, i_rt_c0b, i_rt_c1, i_rt_c1a, i_rt_c1b, i_rt_c2, i_rt_c3, i_rt_c4, i_rt_c5, i_rt_c6, i_rt_c7;
 wire [2:0] i_rt_b0, i_rt_b1, i_rt_b2, i_rt_b3;
 wire [2:0] i_rt_s0, i_rt_s1, i_rt_s2, i_rt_s3;
+	wire [2:0] rt_eff = (MRT_COUNT == 1) ? 3'd0 : i_rt;
 	genvar g_rtb;
 	generate
 	for (g_rtb = 0; g_rtb < 3; g_rtb = g_rtb + 1) begin : g_rt_buf
-		assign i_rt_m0[g_rtb] = i_rt[g_rtb];
-		assign i_rt_m1[g_rtb] = i_rt[g_rtb];
+		assign i_rt_m0[g_rtb] = rt_eff[g_rtb];
+		assign i_rt_m1[g_rtb] = rt_eff[g_rtb];
 		assign i_rt_c0a[g_rtb] = i_rt_m0[g_rtb];
 		assign i_rt_c0b[g_rtb] = i_rt_m0[g_rtb];
 		assign i_rt_c1[g_rtb] = i_rt_m0[g_rtb];
@@ -994,32 +873,32 @@ assign o_xoff_j = xoff_j_r;
 assign o_addr = 32'd0;
 assign o_addr1 = 32'd0;
 
-	/* 2-stage registered blend constant kcv (1 LUT level per stage) */
-reg [127:0] kc8_unorm_r, kcv_r;
-wire [7:0] kc_sel_buf;
-	genvar g_kcb;
+	/* 2-stage registered blend constant kcv (only when ENABLE_FBLEND != 0) */
+	reg [127:0] kc8_unorm_r, kcv_r;
+	wire [127:0] kcf_vec = {kcf[3], kcf[2], kcf[1], kcf[0]};
 	generate
-	for (g_kcb = 0; g_kcb < 8; g_kcb = g_kcb + 1) begin : g_kcsel_buf
-		assign kc_sel_buf[g_kcb] = kc_sel;
-	end
-	endgenerate
-wire [127:0] kcf_vec = {kcf[3], kcf[2], kcf[1], kcf[0]};
-	integer ikc;
-	always @(posedge wpix_st_clk or negedge rst_n) begin
-		if (!rst_n) begin
-			kc8_unorm_r <= 128'd0;
-			kcv_r <= 128'd0;
-		end else begin
-			kc8_unorm_r <= {
-				rom_unorm8[kc8[31:24]],
-				rom_unorm8[kc8[23:16]],
-				rom_unorm8[kc8[15:8]],
-				rom_unorm8[kc8[7:0]]
-			};
-			for (ikc = 0; ikc < 8; ikc = ikc + 1)
-				kcv_r[16 * ikc +: 16] <= kc_sel_buf[ikc] ? kcf_vec[16 * ikc +: 16] : kc8_unorm_r[16 * ikc +: 16];
+	if (ENABLE_FBLEND != 0) begin : g_kcv_en
+		always @(posedge wpix_st_clk or negedge rst_n) begin
+			if (!rst_n) begin
+				kc8_unorm_r <= 128'd0;
+				kcv_r <= 128'd0;
+			end else begin
+				kc8_unorm_r <= {
+					g_rom_unorm8.rom_unorm8[kc8[31:24]],
+					g_rom_unorm8.rom_unorm8[kc8[23:16]],
+					g_rom_unorm8.rom_unorm8[kc8[15:8]],
+					g_rom_unorm8.rom_unorm8[kc8[7:0]]
+				};
+				kcv_r <= kc_sel ? kcf_vec : kc8_unorm_r;
+			end
+		end
+	end else begin : g_kcv_dis
+		always @(*) begin
+			kc8_unorm_r = 128'd0;
+			kcv_r = 128'd0;
 		end
 	end
+	endgenerate
 
 	/* Pure-LUT helper functions (0 CARRY4s) */
 	function [LINE_SHIFT-1:0] shift_left_psl;
@@ -1100,8 +979,8 @@ wire [3:0] mk_comb;
 	localparam integer N_OB = 4;
 	wire [LINE_SHIFT-1:0] o_b [0:N_OB-1];
 		for (g_chk = 0; g_chk < N_OB; g_chk = g_chk + 1) begin : g_ob
-		wire ms4_b = ms4;
-		wire ms2_b = ms2;
+		wire ms4_b = (ENABLE_MSAA != 0) && ms4;
+		wire ms2_b = (ENABLE_MSAA != 0) && ms2;
 		wire [4:0] sh_oh_k = psl_oh_slot[k];
 		wire [LINE_SHIFT-1:0] psl_om_b = psl_om_r[k];
 		wire ms_b = multi_slot[k];
@@ -1238,11 +1117,10 @@ wire [3:0] mk_comb;
 	assign dst_k_comb[47:40] = slot_dst_en16[k]   ? blk[{slot_o_dst[k][9][3],   6'b10_1000} +: 8] : 8'd0;
 	assign dst_k_comb[55:48] = slot_dst_en16_b[k] ? blk[{slot_o_dst[k][10][3],  6'b11_0000} +: 8] : 8'd0;
 	assign dst_k_comb[63:56] = slot_dst_en16_b[k] ? blk[{slot_o_dst[k][11][3],  6'b11_1000} +: 8] : 8'd0;
-	wire dst_rst_64, dst_rst_80, dst_rst_96, dst_rst_112;
-		LUT2 #(.INIT(4'hB)) u_dr64  (.I0(rst_sync), .I1(slot_dst_en64_lo[k]), .O(dst_rst_64));
-		LUT2 #(.INIT(4'hB)) u_dr80  (.I0(rst_sync), .I1(slot_dst_en64_lo[k]), .O(dst_rst_80));
-		LUT2 #(.INIT(4'hB)) u_dr96  (.I0(rst_sync), .I1(slot_dst_en64_hi[k]), .O(dst_rst_96));
-		LUT2 #(.INIT(4'hB)) u_dr112 (.I0(rst_sync), .I1(slot_dst_en64_hi[k]), .O(dst_rst_112));
+	wire dst_rst_64  = rst_sync || !slot_dst_en64_lo[k];
+	wire dst_rst_80  = rst_sync || !slot_dst_en64_lo[k];
+	wire dst_rst_96  = rst_sync || !slot_dst_en64_hi[k];
+	wire dst_rst_112 = rst_sync || !slot_dst_en64_hi[k];
 	assign dst_k_comb[127:64] = blk[127:64];
 
 		always @(posedge wpix_act_clk) begin
@@ -1387,9 +1265,7 @@ reg [N_P2-1:0] p2_hit_v;
 	wire hit_i = (F != 8'hFF) && (vk_cur == F);
 	wire [3:0] hit_wm_i;
 		for (gc_p2 = 0; gc_p2 < 4; gc_p2 = gc_p2 + 1) begin : g_hwm
-			LUT2 #(.INIT(4'h8)) u_hwm (
-				.I0(hit_i), .I1(wm_cur[gc_p2]), .O(hit_wm_i[gc_p2])
-			);
+			assign hit_wm_i[gc_p2] = hit_i && wm_cur[gc_p2];
 		end
 		integer il_p2;
 		always @(posedge wpix_p2_clk) begin
@@ -1451,18 +1327,8 @@ reg [7:0] p2_hit_rep [0:3];
 
 	generate
 	for (k = 0; k < 4; k = k + 1) begin : g_res
-	wire hit_any_k;
-	wire [127:0] wr_or_k;
-		LUT4 #(.INIT(16'hFFFE)) u_hany (
-			.I0(p2_hit_grp[0]), .I1(p2_hit_grp[1]), .I2(p2_hit_grp[2]), .I3(p2_hit_grp[3]),
-			.O(hit_any_k)
-		);
-		for (gg = 0; gg < 128; gg = gg + 1) begin : g_wror
-			LUT4 #(.INIT(16'hFFFE)) u_wo (
-				.I0(p2_wr_grp[0][gg]), .I1(p2_wr_grp[1][gg]), .I2(p2_wr_grp[2][gg]), .I3(p2_wr_grp[3][gg]),
-				.O(wr_or_k[gg])
-			);
-		end
+	wire hit_any_k = |p2_hit_grp;
+	wire [127:0] wr_or_k = p2_wr_grp[0] | p2_wr_grp[1] | p2_wr_grp[2] | p2_wr_grp[3];
 		always @(posedge wpix_p2_clk) begin
 			p2_hit_rep[k] <= {8{hit_any_k}};
 			p2_wr_r[k] <= wr_or_k;
@@ -1579,7 +1445,9 @@ reg [7:0] p2_hit_rep [0:3];
 
 localparam [31:0] LS32 = LINE_SHIFT;
 wire unused_ok = &{1'b0, f_idle, unused_yrs_hi, LS32[31:4], bl[22:1], i_idle,
-		b_pix, i_reg_off0, i_reg_off1, i_reg_rt, i_reg_color, i_reg_mask, mk_comb};
+		b_pix, i_reg_off0, i_reg_off1, i_reg_rt, i_reg_color, i_reg_mask, mk_comb,
+		i_rt, i_rt_b, i_rt_s, kc8, kc_sel, kcf_vec, kc8_unorm_r, kcv_r, we_kcf_r, we_kc8_r, we_rop_ctrl_r,
+		we_base_r, we_stride_r, we_bls_r, base_hi_p1, bhi_p1_co_unused};
 endmodule
 
 `default_nettype wire

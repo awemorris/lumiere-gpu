@@ -116,6 +116,7 @@ struct ghcivk_device {
    uint32_t vm_id;
 
    bool is_mmu;
+   bool use_secondary_ring;
    simple_mtx_t va_lock;
    struct util_vma_heap va_heap;
 

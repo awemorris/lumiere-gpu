@@ -380,7 +380,7 @@ assign counter_hi_n  = cth_res[31:0];
 
 	/* Reads: the registered index, answered the next cycle. */
 	reg [9:0] ridx_q;
-	reg [9:0] ridx_q_ext;
+	(* max_fanout = 16 *) reg [9:0] ridx_q_ext;
 	reg [9:0] ridx_q_ctl;
 	reg [9:0] ridx_q_ring;
 reg [16:0] raddr_q;
@@ -626,7 +626,7 @@ assign own_c_pre = {own_const_hi_w[31:16], own_const_lo_w[15:0]};
 		if (regs_rst_high) begin
 			own_abc_q <= 32'd0;
 		end else if (reg_rd_b[3]) begin
-			own_abc_q <= own_a_pre | own_b_pre | own_c_pre;
+			own_abc_q <= rd_hcr_next ? (own_a_pre | own_b_pre | own_c_pre) : 32'd0;
 		end
 	end
 
@@ -641,31 +641,17 @@ wire [3:0] rd_st_b, rd_hcr_b, rd_hcr_lo_b, rd_hcr_hi_b;
 		end
 	endgenerate
 
-wire [31:0] hcr_hi_x_own;
+wire [31:0] non_x_rdata;
 wire [31:0] lo_sub_rdata = 32'd0;
 	genvar g_rd;
 	generate
 		for (g_rd = 0; g_rd < 32; g_rd = g_rd + 1) begin : g_rdata_mux
-			LUT4 #(.INIT(16'hF888)) u_ox (
-				.I0(rd_hcr_b[g_rd >> 3]),
-				.I1(own_abc_q[g_rd]),
-				.I2(rd_hcr_hi_b[g_rd >> 3]),
-				.I3(x_rdata[g_rd]),
-				.O(hcr_hi_x_own[g_rd])
-			);
-			LUT6 #(.INIT(64'hFFFFFFFFFFFFFFFE)) u_ohcr (
-				.I0(fence_rdata[g_rd]),
-				.I1(dbg_rdata[g_rd]),
-				.I2(irq_rdata[g_rd]),
-				.I3(ring_rdata[g_rd]),
-				.I4(ctl_rdata[g_rd]),
-				.I5(hcr_hi_x_own[g_rd]),
-				.O(reg_rdata[g_rd])
-			);
+			assign non_x_rdata[g_rd] = own_abc_q[g_rd] | ctl_rdata[g_rd] | ring_rdata[g_rd] | irq_rdata[g_rd] | dbg_rdata[g_rd] | fence_rdata[g_rd];
+			assign reg_rdata[g_rd] = non_x_rdata[g_rd] | (rd_hcr_hi_b[g_rd >> 3] & x_rdata[g_rd]);
 		end
 	endgenerate
 wire [31:0] unused_lo_sub = lo_sub_rdata;
-wire [3:0] unused_rd_b = rd_st_b | rd_hcr_lo_b;
+wire [3:0] unused_rd_b = rd_st_b | rd_hcr_lo_b | rd_hcr_b;
 
 wire unused_ok = &{1'b0, reg_waddr[1:0], reg_raddr[1:0], inc_co, raddr_q[1:0],
 		diag_pipe_fsm, diag_snap, counter, counter_hi_co, DEVICE_VERSION, ISA_ID, NATIVE_ISA_ID, VEND,

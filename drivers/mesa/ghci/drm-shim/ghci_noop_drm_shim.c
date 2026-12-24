@@ -35,7 +35,6 @@
 #include "drm-uapi/ghci_drm.h"
 #include "ghci/ghci_cmd.h"
 #include "ghci/ghci_regs.h"
-#include "ghci_v11.h"
 #include "util/anon_file.h"
 #include "util/log.h"
 #include "util/u_math.h"
@@ -64,6 +63,7 @@ static uint64_t ghci_shim_next_vram_addr = 0x81000000ull;
 static bool ghci_shim_mmu = false;
 static bool ghci_shim_v11 = false;
 static bool ghci_shim_vram = false;
+static bool ghci_shim_secondary_ring = true;
 
 static mtx_t ghci_shim_state_lock;
 static bool ghci_shim_vms[GHCI_SHIM_MAX_VMS];
@@ -101,7 +101,7 @@ ghci_shim_example_caps(uint32_t *c)
       c[GHCI_CAPS_WORD_BLOCK_INFO] = (GHCI_CAPS_MAX_DWORDS << 16) | 1u;
    }
    c[GHCI_CAPS_WORD_DEVICE_CAPS] = GHCI_DEV_CAP_GSI1 |
-                                   GHCI_DEV_CAP_SECONDARY_RING |
+                                   (ghci_shim_secondary_ring ? GHCI_DEV_CAP_SECONDARY_RING : 0u) |
                                    GHCI_DEV_CAP_INDIRECT_DRAW |
                                    GHCI_DEV_CAP_BLT |
                                    GHCI_DEV_CAP_DISP |
@@ -238,6 +238,8 @@ ghci_shim_load_caps(void)
    ghci_shim_v11 = v11_env && atoi(v11_env) != 0;
    const char *vram_env = getenv("GHCI_SHIM_VRAM");
    ghci_shim_vram = vram_env && atoi(vram_env) != 0;
+   const char *nosec_env = getenv("GHCI_SHIM_NO_SECONDARY_RING");
+   ghci_shim_secondary_ring = !(nosec_env && atoi(nosec_env) != 0);
 
    const char *path = getenv("GHCI_SHIM_CAPS");
 
@@ -921,7 +923,7 @@ ghci_shim_submit(int fd, unsigned long request, void *arg)
       if (ch->flags || !ch->dwords)
          return ghci_shim_fail(EINVAL);
 
-      if (ghci_shim_mmu) {
+      if (ghci_shim_mmu && ghci_shim_secondary_ring) {
          if ((ch->addr & 63) || ch->addr < 0x100000ull ||
              ch->addr + (uint64_t)ch->dwords * 4 > 0x80000000ull)
             return ghci_shim_fail(EINVAL);

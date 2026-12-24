@@ -689,13 +689,12 @@ wire [11:0] p_line_p2 = p_line;
 	end
 	endgenerate
 
-	/* FIXED_VGA needs the shape it was cut for: 64-byte lines, no cursor, no
-	 * I2C, the RGB parallel output, the board's modes.  Another shape does not
-	 * elaborate (the module below does not exist). */
+	/* FIXED_VGA needs the shape it was cut for: 64-byte lines, no cursor,
+	 * and non-test-mode board timing (allows HAS_I2C=1 and PX_FMT=1 for KC705 ADV7511). */
 	generate
-	if (FIXED_VGA != 0 && (LINE_BYTES != 64 || HAS_CURSOR != 0 || HAS_I2C != 0 || PX_FMT != 0 ||
+	if (FIXED_VGA != 0 && (LINE_BYTES != 64 || HAS_CURSOR != 0 ||
 		TEST_MODE != 0)) begin : g_fixed_vga_bad
-		atg_dc_fixed_vga_needs_line64_no_cursor_no_i2c_rgb_out u_bad ();
+		atg_dc_fixed_vga_needs_line64_no_cursor_no_test_mode u_bad ();
 	end
 	endgenerate
 

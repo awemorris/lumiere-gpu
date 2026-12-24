@@ -866,7 +866,7 @@ reg [31:0] v_hdr_r;
 	 */
 reg [7:0] buf_valid;
 	reg [LA_W-1:0] buf_tag [0:7];
-reg [LINE_BYTES*8-1:0] buf_data [0:7];
+(* ram_style = "distributed" *) reg [LINE_BYTES*8-1:0] buf_data [0:7];
 
 wire [LA_W-1:0] want_line;
 	reg [LA_W-1:0] pf_line;
@@ -921,10 +921,17 @@ wire [LA_W-1:0] wr_line_mux;
 			);
 		end
 	endgenerate
-wire [(LINE_BYTES/2)-1:0] buf_slice_we [0:7];
 wire [7:0] bv_pf_hit, bv_dm_hit;
 wire [2:0] pa_widx_lo, pa_widx_hi;
-	genvar g_bi, g_sl;
+wire buf_wr_pf = pf_st_is_rsp_r && rsp_ok_tag1;
+wire buf_wr_dm = st_is_rsp_r && rsp_ok_tag0;
+wire buf_wr_en = buf_wr_pf || buf_wr_dm;
+wire [2:0] buf_wr_addr = buf_wr_dm ? pa_widx_lo : pf_idx;
+	always @(posedge clk) begin
+		if (buf_wr_en)
+			buf_data[buf_wr_addr] <= rsp_rdata_r;
+	end
+	genvar g_bi;
 	generate
 		for (g_bi = 0; g_bi < 8; g_bi = g_bi + 1) begin : g_buf_wr
 		wire pf_hit_lo, pf_hit_hi, dm_hit_lo, dm_hit_hi;
@@ -942,17 +949,6 @@ wire [2:0] pa_widx_lo, pa_widx_hi;
 			);
 		assign bv_pf_hit[g_bi] = pf_hit_lo;
 		assign bv_dm_hit[g_bi] = dm_hit_lo;
-			for (g_sl = 0; g_sl < (LINE_BYTES/2); g_sl = g_sl + 1) begin : g_sl_gen
-				LUT2 #(.INIT(4'hE)) u_sl_we (
-					.I0(g_sl < (LINE_BYTES/4) ? pf_hit_lo : pf_hit_hi),
-					.I1(g_sl < (LINE_BYTES/4) ? dm_hit_lo : dm_hit_hi),
-					.O(buf_slice_we[g_bi][g_sl])
-				);
-				always @(posedge clk) begin
-					if (buf_slice_we[g_bi][g_sl])
-						buf_data[g_bi][g_sl*16 +: 16] <= rsp_rdata_r[g_sl*16 +: 16];
-				end
-			end
 		wire [1:0] tag_sl_we;
 			LUT2 #(.INIT(4'hE)) u_tl_we0 (.I0(pf_hit_lo), .I1(dm_hit_lo), .O(tag_sl_we[0]));
 			LUT2 #(.INIT(4'hE)) u_tl_we1 (.I0(pf_hit_hi), .I1(dm_hit_hi), .O(tag_sl_we[1]));
@@ -1032,108 +1028,37 @@ wire cur_hit_lo, cur_hit_mid, cur_hit_hi, cur_hit_comb;
 		.I0(cur_hit_lo), .I1(cur_hit_mid), .I2(cur_hit_hi), .O(cur_hit_comb)
 	);
 
-wire [31:0] line_word [0:7];
+wire [LINE_BYTES*8-1:0] buf_rd_line = buf_data[pa_idx_r[0]];
 wire [31:0] want_data;
-	genvar g_ln, g_by, g_wb2, g_bt;
+	genvar g_by, g_wb2, g_bt;
 	generate
-		for (g_ln = 0; g_ln < 8; g_ln = g_ln + 1) begin : gen_line_word
-			for (g_by = 0; g_by < 4; g_by = g_by + 1) begin : gen_line_byte
-			wire [WS-1:0] w_sel;
-				for (g_wb2 = 0; g_wb2 < WS; g_wb2 = g_wb2 + 1) begin : gen_wsel_bit
-				assign w_sel[g_wb2] = pa_word_r[g_ln*4 + g_by][g_wb2];
-				end
-				for (g_bt = 0; g_bt < 8; g_bt = g_bt + 1) begin : gen_lw_bit
-				wire lw_lo, lw_hi;
-					LUT6 #(.INIT(64'hFF00F0F0CCCCAAAA)) u_lw_lo (
-						.I0(buf_data[g_ln][0*32 + g_by*8 + g_bt]),
-						.I1(buf_data[g_ln][1*32 + g_by*8 + g_bt]),
-						.I2(buf_data[g_ln][2*32 + g_by*8 + g_bt]),
-						.I3(buf_data[g_ln][3*32 + g_by*8 + g_bt]),
-						.I4(w_sel[0]),
-						.I5(w_sel[1]),
-						.O(lw_lo)
-					);
-					LUT6 #(.INIT(64'hFF00F0F0CCCCAAAA)) u_lw_hi (
-						.I0(buf_data[g_ln][4*32 + g_by*8 + g_bt]),
-						.I1(buf_data[g_ln][5*32 + g_by*8 + g_bt]),
-						.I2(buf_data[g_ln][6*32 + g_by*8 + g_bt]),
-						.I3(buf_data[g_ln][7*32 + g_by*8 + g_bt]),
-						.I4(w_sel[0]),
-						.I5(w_sel[1]),
-						.O(lw_hi)
-					);
-					if (LINE_BYTES == 64) begin : g_lw64
-					wire lw_lo8, lw_hi8, lw_lo_hi, lw_hi_hi;
-						 MUXF7 u_lw_f7_lo (
-							.I0(lw_lo),
-							.I1(lw_hi),
-							.S(w_sel[2]),
-							.O(lw_lo8)
-						);
-						LUT6 #(.INIT(64'hFF00F0F0CCCCAAAA)) u_lw_lo2 (
-							.I0(buf_data[g_ln][8*32  + g_by*8 + g_bt]),
-							.I1(buf_data[g_ln][9*32  + g_by*8 + g_bt]),
-							.I2(buf_data[g_ln][10*32 + g_by*8 + g_bt]),
-							.I3(buf_data[g_ln][11*32 + g_by*8 + g_bt]),
-							.I4(w_sel[0]),
-							.I5(w_sel[1]),
-							.O(lw_lo_hi)
-						);
-						LUT6 #(.INIT(64'hFF00F0F0CCCCAAAA)) u_lw_hi2 (
-							.I0(buf_data[g_ln][12*32 + g_by*8 + g_bt]),
-							.I1(buf_data[g_ln][13*32 + g_by*8 + g_bt]),
-							.I2(buf_data[g_ln][14*32 + g_by*8 + g_bt]),
-							.I3(buf_data[g_ln][15*32 + g_by*8 + g_bt]),
-							.I4(w_sel[0]),
-							.I5(w_sel[1]),
-							.O(lw_hi_hi)
-						);
-						 MUXF7 u_lw_f7_hi (
-							.I0(lw_lo_hi),
-							.I1(lw_hi_hi),
-							.S(w_sel[2]),
-							.O(lw_hi8)
-						);
-					assign line_word[g_ln][g_by*8 + g_bt] = w_sel[3] ? lw_hi8 : lw_lo8;
-					end else begin : g_lw32
-						 MUXF7 u_lw_f7 (
-							.I0(lw_lo),
-							.I1(lw_hi),
-							.S(w_sel[2]),
-							.O(line_word[g_ln][g_by*8 + g_bt])
-						);
-					end
-				end
+		for (g_by = 0; g_by < 4; g_by = g_by + 1) begin : gen_want_byte
+		wire [WS-1:0] w_sel;
+			for (g_wb2 = 0; g_wb2 < WS; g_wb2 = g_wb2 + 1) begin : gen_wsel_bit
+			assign w_sel[g_wb2] = pa_word_r[g_by][g_wb2];
 			end
-		end
-		for (g_by = 0; g_by < 4; g_by = g_by + 1) begin : gen_want_data
 			for (g_bt = 0; g_bt < 8; g_bt = g_bt + 1) begin : gen_wd_bit
-			localparam IDX_COPY = g_by*2 + (g_bt >= 4 ? 1 : 0);
-			wire wd_lo, wd_hi;
-				LUT6 #(.INIT(64'hFF00F0F0CCCCAAAA)) u_wd_lo (
-					.I0(line_word[0][g_by*8 + g_bt]),
-					.I1(line_word[1][g_by*8 + g_bt]),
-					.I2(line_word[2][g_by*8 + g_bt]),
-					.I3(line_word[3][g_by*8 + g_bt]),
-					.I4(pa_idx_r[IDX_COPY][0]),
-					.I5(pa_idx_r[IDX_COPY][1]),
-					.O(wd_lo)
-				);
-				LUT6 #(.INIT(64'hFF00F0F0CCCCAAAA)) u_wd_hi (
-					.I0(line_word[4][g_by*8 + g_bt]),
-					.I1(line_word[5][g_by*8 + g_bt]),
-					.I2(line_word[6][g_by*8 + g_bt]),
-					.I3(line_word[7][g_by*8 + g_bt]),
-					.I4(pa_idx_r[IDX_COPY][0]),
-					.I5(pa_idx_r[IDX_COPY][1]),
-					.O(wd_hi)
-				);
-				 MUXF7 u_wd_f7 (
-					.I0(wd_lo),
-					.I1(wd_hi),
-					.S(pa_idx_r[IDX_COPY][2]),
-					.O(want_data[g_by*8 + g_bt])
-				);
+			wire lw_lo, lw_hi;
+				assign lw_lo = w_sel[1]
+					? (w_sel[0] ? buf_rd_line[3*32 + g_by*8 + g_bt] : buf_rd_line[2*32 + g_by*8 + g_bt])
+					: (w_sel[0] ? buf_rd_line[1*32 + g_by*8 + g_bt] : buf_rd_line[0*32 + g_by*8 + g_bt]);
+				assign lw_hi = w_sel[1]
+					? (w_sel[0] ? buf_rd_line[7*32 + g_by*8 + g_bt] : buf_rd_line[6*32 + g_by*8 + g_bt])
+					: (w_sel[0] ? buf_rd_line[5*32 + g_by*8 + g_bt] : buf_rd_line[4*32 + g_by*8 + g_bt]);
+				if (LINE_BYTES == 64) begin : g_lw64
+				wire lw_lo8, lw_hi8, lw_lo_hi, lw_hi_hi;
+					assign lw_lo8 = w_sel[2] ? lw_hi : lw_lo;
+					assign lw_lo_hi = w_sel[1]
+						? (w_sel[0] ? buf_rd_line[11*32 + g_by*8 + g_bt] : buf_rd_line[10*32 + g_by*8 + g_bt])
+						: (w_sel[0] ? buf_rd_line[9*32  + g_by*8 + g_bt] : buf_rd_line[8*32  + g_by*8 + g_bt]);
+					assign lw_hi_hi = w_sel[1]
+						? (w_sel[0] ? buf_rd_line[15*32 + g_by*8 + g_bt] : buf_rd_line[14*32 + g_by*8 + g_bt])
+						: (w_sel[0] ? buf_rd_line[13*32 + g_by*8 + g_bt] : buf_rd_line[12*32 + g_by*8 + g_bt]);
+					assign lw_hi8 = w_sel[2] ? lw_hi_hi : lw_lo_hi;
+					assign want_data[g_by*8 + g_bt] = w_sel[3] ? lw_hi8 : lw_lo8;
+				end else begin : g_lw32
+					assign want_data[g_by*8 + g_bt] = w_sel[2] ? lw_hi : lw_lo;
+				end
 			end
 		end
 	endgenerate

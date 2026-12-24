@@ -71,9 +71,9 @@ module sukuna_stage_if2 #(
 
   wire resp_available = if1_valid_i && l1i_resp_valid_i;
 
-  // Pre-compute flip-flop-only instruction 0 source so l1i_inst_i goes through only 1 LUT5 to reg_inst0_q/D!
-  (* dont_touch = "true" *) wire        use_local_inst0 = (consume_step_i == 2'd1) || skid0_valid_q;
-  (* dont_touch = "true" *) wire [31:0] local_inst0     =
+  // Pre-compute local instruction 0 source so l1i_inst_i goes through 1 LUT to reg_inst0_q/D
+  wire        use_local_inst0 = (consume_step_i == 2'd1) || skid0_valid_q;
+  wire [31:0] local_inst0     =
     (consume_step_i == 2'd1) ? reg_inst1_q :
     (skid0_odd_q             ? skid0_data_q[63:32] : skid0_data_q[31:0]);
   wire [31:0] next_inst0 =

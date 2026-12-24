@@ -15,7 +15,9 @@
 `define PADDR_WIDTH       40
 `endif
 
-`define NUM_HARTS         3
+`ifndef NUM_HARTS
+`define NUM_HARTS         2
+`endif
 
 `define HART_KERNEL       0
 `define HART_FG           1
@@ -26,15 +28,15 @@
 `define CACHE_LINE_BITS   512
 
 `ifndef L1I_WAYS
-`define L1I_WAYS          4
+`define L1I_WAYS          2
 `endif
 
 `ifndef L1D_WAYS
-`define L1D_WAYS          4
+`define L1D_WAYS          2
 `endif
 
 `ifndef L2_WAYS
-`define L2_WAYS           8
+`define L2_WAYS           4
 `endif
 
 `ifndef L1I_SIZE_BYTES

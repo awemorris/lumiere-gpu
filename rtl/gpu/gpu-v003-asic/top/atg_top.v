@@ -249,8 +249,167 @@ module atg_top #(
 	parameter TU_ONE_TAP = 0,
 `ifdef CFG_ENABLE_MULTIVIEWPORT
 	parameter RX_ENABLE_MULTIVIEWPORT = (`CFG_ENABLE_MULTIVIEWPORT != 0),
+`elsif CFG_MAX_VIEWPORTS
+	parameter RX_ENABLE_MULTIVIEWPORT = (`CFG_MAX_VIEWPORTS > 1),
 `else
 	parameter RX_ENABLE_MULTIVIEWPORT = 0,
+`endif
+	/* GHCI 1.1 / Vulkan 1.3 parameters (atg1-v003.md §2.5) */
+`ifdef CFG_VK13_PROFILE
+	parameter VK13_PROFILE = (`CFG_VK13_PROFILE != 0),
+`else
+	parameter VK13_PROFILE = 0,
+`endif
+`ifdef CFG_MAX_VIEWPORTS
+	parameter MAX_VIEWPORTS = `CFG_MAX_VIEWPORTS,
+`else
+	parameter MAX_VIEWPORTS = 1,
+`endif
+`ifdef CFG_MAX_FB_LAYERS
+	parameter MAX_FB_LAYERS = `CFG_MAX_FB_LAYERS,
+`else
+	parameter MAX_FB_LAYERS = 1,
+`endif
+`ifdef CFG_ENABLE_EDS
+	parameter ENABLE_EDS = (`CFG_ENABLE_EDS != 0),
+`else
+	parameter ENABLE_EDS = 0,
+`endif
+`ifdef CFG_ENABLE_DISPATCH_BASE
+	parameter ENABLE_DISPATCH_BASE = (`CFG_ENABLE_DISPATCH_BASE != 0),
+`else
+	parameter ENABLE_DISPATCH_BASE = 0,
+`endif
+`ifdef CFG_ENABLE_TEXEL_BUFFER
+	parameter ENABLE_TEXEL_BUFFER = (`CFG_ENABLE_TEXEL_BUFFER != 0),
+`else
+	parameter ENABLE_TEXEL_BUFFER = 0,
+`endif
+`ifdef CFG_ENABLE_DS_RESOLVE
+	parameter ENABLE_DS_RESOLVE = (`CFG_ENABLE_DS_RESOLVE != 0),
+`else
+	parameter ENABLE_DS_RESOLVE = 0,
+`endif
+`ifdef CFG_ENABLE_OPT_STORAGE_IMAGE
+	parameter ENABLE_OPT_STORAGE_IMAGE = (`CFG_ENABLE_OPT_STORAGE_IMAGE != 0),
+`else
+	parameter ENABLE_OPT_STORAGE_IMAGE = 0,
+`endif
+`ifdef CFG_ENABLE_SYNC2
+	parameter ENABLE_SYNC2 = (`CFG_ENABLE_SYNC2 != 0),
+`else
+	parameter ENABLE_SYNC2 = 0,
+`endif
+`ifdef CFG_ENABLE_DEPTH_BOUNDS
+	parameter ENABLE_DEPTH_BOUNDS = (`CFG_ENABLE_DEPTH_BOUNDS != 0),
+`else
+	parameter ENABLE_DEPTH_BOUNDS = 0,
+`endif
+`ifdef CFG_ENABLE_DYNAMIC_RENDERING
+	parameter ENABLE_DYNAMIC_RENDERING = (`CFG_ENABLE_DYNAMIC_RENDERING != 0),
+`else
+	parameter ENABLE_DYNAMIC_RENDERING = 0,
+`endif
+`ifdef CFG_ENABLE_BDA
+	parameter ENABLE_BDA = (`CFG_ENABLE_BDA != 0),
+`else
+	parameter ENABLE_BDA = 0,
+`endif
+`ifdef CFG_ENABLE_DRAW_INDIRECT_COUNT
+	parameter ENABLE_DRAW_INDIRECT_COUNT = (`CFG_ENABLE_DRAW_INDIRECT_COUNT != 0),
+`else
+	parameter ENABLE_DRAW_INDIRECT_COUNT = 0,
+`endif
+`ifdef CFG_ENABLE_SEPARATE_DS_LAYOUTS
+	parameter ENABLE_SEPARATE_DS_LAYOUTS = (`CFG_ENABLE_SEPARATE_DS_LAYOUTS != 0),
+`else
+	parameter ENABLE_SEPARATE_DS_LAYOUTS = 0,
+`endif
+`ifdef CFG_ENABLE_NON_UNIFORM_TEX_IDX
+	parameter ENABLE_NON_UNIFORM_TEX_IDX = (`CFG_ENABLE_NON_UNIFORM_TEX_IDX != 0),
+`else
+	parameter ENABLE_NON_UNIFORM_TEX_IDX = 0,
+`endif
+`ifdef CFG_ENABLE_ZERO_INIT_WG_MEM
+	parameter ENABLE_ZERO_INIT_WG_MEM = (`CFG_ENABLE_ZERO_INIT_WG_MEM != 0),
+`else
+	parameter ENABLE_ZERO_INIT_WG_MEM = 0,
+`endif
+`ifdef CFG_ENABLE_STORAGE_8BIT
+	parameter ENABLE_STORAGE_8BIT = (`CFG_ENABLE_STORAGE_8BIT != 0),
+`else
+	parameter ENABLE_STORAGE_8BIT = 0,
+`endif
+`ifdef CFG_ENABLE_STORAGE_16BIT
+	parameter ENABLE_STORAGE_16BIT = (`CFG_ENABLE_STORAGE_16BIT != 0),
+`else
+	parameter ENABLE_STORAGE_16BIT = 0,
+`endif
+`ifdef CFG_ENABLE_SHADER_INT8
+	parameter ENABLE_SHADER_INT8 = (`CFG_ENABLE_SHADER_INT8 != 0),
+`else
+	parameter ENABLE_SHADER_INT8 = 0,
+`endif
+`ifdef CFG_ENABLE_INT64_ATOMIC
+	parameter ENABLE_INT64_ATOMIC = (`CFG_ENABLE_INT64_ATOMIC != 0),
+`else
+	parameter ENABLE_INT64_ATOMIC = 0,
+`endif
+`ifdef CFG_ENABLE_INT_DOT_PRODUCT
+	parameter ENABLE_INT_DOT_PRODUCT = (`CFG_ENABLE_INT_DOT_PRODUCT != 0),
+`else
+	parameter ENABLE_INT_DOT_PRODUCT = 0,
+`endif
+`ifdef CFG_ENABLE_ASTC
+	parameter ENABLE_ASTC = (`CFG_ENABLE_ASTC != 0),
+`else
+	parameter ENABLE_ASTC = 0,
+`endif
+`ifdef CFG_ENABLE_ASTC_HDR
+	parameter ENABLE_ASTC_HDR = (`CFG_ENABLE_ASTC_HDR != 0),
+`else
+	parameter ENABLE_ASTC_HDR = 0,
+`endif
+`ifdef CFG_ENABLE_SAMPLER_MINMAX
+	parameter ENABLE_SAMPLER_MINMAX = (`CFG_ENABLE_SAMPLER_MINMAX != 0),
+`else
+	parameter ENABLE_SAMPLER_MINMAX = 0,
+`endif
+`ifdef CFG_ENABLE_SAMPLER_YCBCR
+	parameter ENABLE_SAMPLER_YCBCR = (`CFG_ENABLE_SAMPLER_YCBCR != 0),
+`else
+	parameter ENABLE_SAMPLER_YCBCR = 0,
+`endif
+`ifdef CFG_ENABLE_INLINE_UNIFORM_BLOCK
+	parameter ENABLE_INLINE_UNIFORM_BLOCK = (`CFG_ENABLE_INLINE_UNIFORM_BLOCK != 0),
+`else
+	parameter ENABLE_INLINE_UNIFORM_BLOCK = 0,
+`endif
+`ifdef CFG_ENABLE_MULTIVIEW
+	parameter ENABLE_MULTIVIEW = (`CFG_ENABLE_MULTIVIEW != 0),
+`else
+	parameter ENABLE_MULTIVIEW = 0,
+`endif
+`ifdef CFG_ENABLE_PROTECTED_MEMORY
+	parameter ENABLE_PROTECTED_MEMORY = (`CFG_ENABLE_PROTECTED_MEMORY != 0),
+`else
+	parameter ENABLE_PROTECTED_MEMORY = 0,
+`endif
+`ifdef CFG_ENABLE_VULKAN_MEMORY_MODEL
+	parameter ENABLE_VULKAN_MEMORY_MODEL = (`CFG_ENABLE_VULKAN_MEMORY_MODEL != 0),
+`else
+	parameter ENABLE_VULKAN_MEMORY_MODEL = 0,
+`endif
+	parameter ENABLE_DISP_PROTECTED = 0,
+`ifdef CFG_TU_L1_CACHE_KB
+	parameter TU_L1_CACHE_KB = `CFG_TU_L1_CACHE_KB,
+`else
+	parameter TU_L1_CACHE_KB = 8,
+`endif
+`ifdef CFG_VF_CACHE_LINES
+	parameter VF_CACHE_LINES = `CFG_VF_CACHE_LINES,
+`else
+	parameter VF_CACHE_LINES = 8,
 `endif
 `ifdef CFG_FMT_ENABLE_SRGB
 	parameter HAS_FMT_SRGB = (`CFG_FMT_ENABLE_SRGB != 0),
@@ -272,8 +431,16 @@ module atg_top #(
 `else
 	parameter HAS_MESH = 0,
 `endif
+`ifdef CFG_CP_ENABLE_INDIRECT_DRAW
+	parameter HAS_INDIRECT_DRAW = (`CFG_CP_ENABLE_INDIRECT_DRAW != 0),
+`else
 	parameter HAS_INDIRECT_DRAW = 0,
+`endif
+`ifdef CFG_CP_ENABLE_SECONDARY_RING
+	parameter HAS_SECONDARY_RING = (`CFG_CP_ENABLE_SECONDARY_RING != 0),
+`else
 	parameter HAS_SECONDARY_RING = 0,
+`endif
 `ifdef CFG_CP_AUTONOMOUS_MMU
 	parameter HAS_HW_WALKER = (`CFG_CP_AUTONOMOUS_MMU != 0),
 `else
@@ -510,7 +677,7 @@ module atg_top #(
 	localparam C_DC = C_EXT;	/* the DC takes the outside client's place (HAS_DISP) */
 	localparam [7:0] C_DC8 = C_DC;
 	localparam HAS_EXT = EXT_CLIENT != 0 || HAS_DISP != 0;
-	localparam C_SU = C_EXT + (HAS_DISP != 0 ? NUM_DC : (EXT_CLIENT != 0 ? 1 : 0));	/* SU/trunk base MC client index */
+	localparam C_SU = C_EXT + (HAS_EXT ? 1 : 0);	/* SU/trunk base MC client index */
 	localparam SU_NOC_ACTIVE = (NSU > 0) && ((USE_NOC_FABRIC != 0) || (NSU > 2));
 	localparam SU_TRUNKS = (NSU == 0) ? 0 :
 	                       (!SU_NOC_ACTIVE ? (2 * NSU) :
@@ -518,11 +685,8 @@ module atg_top #(
 	localparam ATOM_PORTS = (NSU == 0 || SU_NOC_ACTIVE) ? 1 : NSU;
 	localparam SU_STAT_PORTS = (NSU == 0 || SU_NOC_ACTIVE) ? 1 : NSU;
 	localparam NCLIENT = C_SU + SU_TRUNKS;
-	localparam [NCLIENT-1:0] DC_CLIENT_MASK = (HAS_DISP != 0) ?
-		((((({{(NCLIENT-1){1'b0}}, 1'b1} << NUM_DC) - {{(NCLIENT-1){1'b0}}, 1'b1}) << C_DC))) :
-		{NCLIENT{1'b0}};
 	localparam [NCLIENT-1:0] HIGH = {{(NCLIENT-1){1'b0}}, 1'b1} |
-		(HAS_DISP != 0 ? DC_CLIENT_MASK : (EXT_CLIENT != 0 ? ({{(NCLIENT-1){1'b0}}, 1'b1} << C_EXT) : {NCLIENT{1'b0}}));
+		({{(NCLIENT-1){1'b0}}, HAS_EXT} << C_EXT);
 	localparam UNIT_ADDR_W = (HAS_HW_WALKER != 0) ? VA_BITS : ((PA_BITS < 32) ? 32 : PA_BITS);
 	localparam MC_ADDR_W = PA_BITS;
 	localparam UNIT_LA_W = UNIT_ADDR_W - LINE_SHIFT;
@@ -578,7 +742,7 @@ module atg_top #(
 	wire [5:0] dc_d_ridx;
 	wire [NUM_DC*32-1:0] dc_d_rdata, dc_frame_count;
 	wire [NUM_DC*2-1:0] dc_taken, dc_taken_cancel, dc_pending, dc_err;
-	wire [NUM_DC*3-1:0] cp_dc_ev;
+	wire [NUM_DC*3-1:0] dc_ev_packed;
 
 	/*
 	 * Pipeline register isolating CP sequencer from DC register decode (Rule 3).
@@ -625,6 +789,7 @@ module atg_top #(
 			assign cp_seen_dc_pending[gcp_dc*2 +: 2] = dc_pending[gcp_dc*2 +: 2] |
 				(dc_flip_valid[gcp_dc] ? (dc_flip_plane ? 2'b10 : 2'b01) : 2'b00);
 			assign cp_seen_dc_idle[gcp_dc] = dc_idle[gcp_dc] && !dc_d_we[gcp_dc] && !dc_flip_valid[gcp_dc];
+			assign dc_ev_packed[gcp_dc*3 +: 3] = {dc_ev_hotplug[gcp_dc], dc_ev_error[gcp_dc], dc_vsync[gcp_dc]};
 		end
 	endgenerate
 	assign reg_rdata = cp_reg_rdata | xr_rdata;
@@ -734,23 +899,31 @@ module atg_top #(
 	 * (ring, fences, debug port) and the outside client (the DC).
 	 */
 	localparam [NCLIENT-1:0] MC_UNITS = ~({{(NCLIENT-1){1'b0}}, 1'b1} |
-		(HAS_DISP != 0 ? DC_CLIENT_MASK : (EXT_CLIENT != 0 ? ({{(NCLIENT-1){1'b0}}, 1'b1} << C_EXT) : {NCLIENT{1'b0}})));
+		(HAS_EXT ? {{(NCLIENT-1){1'b0}}, 1'b1} << C_EXT : {NCLIENT{1'b0}}));
 	wire mc_unit_idle;
 	/* The MC clients that report their own AXI errors: the CP, the BLT and the DC. */
 	localparam [NCLIENT-1:0] AXE_SELF = {{(NCLIENT-1){1'b0}}, 1'b1} |
 		(HAS_BLT != 0 ? {{(NCLIENT-1){1'b0}}, 1'b1} << 1 : {NCLIENT{1'b0}}) |
-		DC_CLIENT_MASK;
-	/* Session protection: the MC's and the CP's sides (atg_cp_prot). */
-	localparam PROT = HAS_PROT != 0 && HAS_CPU != 0 && HAS_HW_WALKER == 0;
+		(HAS_DISP != 0 ? {{(NCLIENT-1){1'b0}}, 1'b1} << C_DC : {NCLIENT{1'b0}});
+	/* Session protection (UMA-only per atg1-v003.md §4.2) and GHCI 1.1 derived features (§2.5). */
+	localparam GHCI_MINOR = ((ENABLE_EDS != 0) && (ENABLE_DISPATCH_BASE != 0) &&
+		(ENABLE_TEXEL_BUFFER != 0) && ((MS4 == 0) || (ENABLE_DS_RESOLVE != 0)) &&
+		(ENABLE_OPT_STORAGE_IMAGE != 0) && (ENABLE_SEPARATE_DS_LAYOUTS != 0)) ? 1 : 0;
+	localparam PROT = (HAS_PROT != 0) && (HAS_CPU != 0) && (HAS_HW_WALKER == 0) && (LOCAL_BYTES == 32'd0);
+	localparam PMEM = (ENABLE_PROTECTED_MEMORY != 0) && (HAS_HW_WALKER != 0) && (LOCAL_BYTES != 32'd0) && (GHCI_MINOR != 0);
+	localparam HAS_ASTC_EFF = (ENABLE_ASTC != 0) && (HAS_TU != 0) && (HAS_FFILT != 0) && (GHCI_MINOR != 0);
+	localparam HAS_ASTC_HDR_EFF = (ENABLE_ASTC_HDR != 0) && HAS_ASTC_EFF;
+	localparam HAS_YCBCR_EFF = (ENABLE_SAMPLER_YCBCR != 0) && (HAS_TU != 0) && (GHCI_MINOR != 0);
 	localparam [NCLIENT-1:0] RMW = HAS_ATOM != 0 ? {{(NCLIENT-1){1'b0}}, 1'b1} << C_ATOM :
 		{NCLIENT{1'b0}};
-	wire mc_fault_prot, mc_fault_mem, mc_chk_idle, mc_inv_pending;
+	wire mc_fault_prot, mc_fault_mem, mc_chk_idle, mc_inv_pending, mc_bus_stall;
 	wire [5:0] mc_fault_slot;
 	wire [7:0] mc_fault_tag;
 	wire [7:0] mc_fault_req_tag;
 	wire [15:0] prot_fault_session_id, prot_unit_session_id;
 	wire [15:0] ctl_mmu_fault_sess_id, mmu_active_sess_id;
-	wire mmu_u_ok, mmu_scrub;
+	wire [15:0] mmu_sess_protected;
+	wire mmu_u_ok, mmu_scrub, mmu_sw_inv;
 	wire [NCLIENT-1:0] c_req_chk, c_req_tbl;
 	wire [NCLIENT*6-1:0] c_req_slot;
 	wire [MC_ADDR_W-1:0] prot_tbase;
@@ -762,6 +935,11 @@ module atg_top #(
 	wire [5:0] prot_unit;
 	wire prot_sw_inv;
 	wire cp_req_chk, cpu_req_chk, cpu_req_tbl;
+	wire cp_req_nocache, cp_req_prot;
+	wire cpu_req_nocache, cpu_req_prot, cpu_wdt_hold_fw, cpu_fw_prot_zero_done;
+	wire disp_prot_chk_valid, disp_prot_chk_ready, disp_prot_chk_hit;
+	wire [MC_ADDR_W-1:0] disp_prot_chk_pa;
+	wire sess_abort;
 	wire [5:0] cp_req_slot, cpu_req_slot;
 	wire st_we;
 	wire [9:0] st_idx;
@@ -786,13 +964,16 @@ module atg_top #(
 	wire [NCLIENT*8-1:0] c_req_tag;
 	wire [NCLIENT*4-1:0] c_req_session;
 	wire [NCLIENT*2-1:0] c_req_exec_type;
+	wire [NCLIENT-1:0] c_req_nocache;
+	wire [NCLIENT-1:0] c_req_prot;
 	wire [NCLIENT-1:0] rsp_valid;
 	wire [NCLIENT-1:0] rsp_write_v;
 	wire [NCLIENT*8-1:0] rsp_tag_v;
 	wire [NCLIENT*LINE_BITS-1:0] rsp_rdata_v;
 	wire [NCLIENT-1:0] rsp_error_v;
+	wire [NCLIENT-1:0] rsp_nocache;
 
-	/* Upstream GPU-unit AMB ports (before optional am_mmu_bridge) */
+	/* Upstream GPU-unit AMB ports (before optional atg_mmu_bridge) */
 	wire [NCLIENT-1:0] u_req_valid;
 	wire [NCLIENT-1:0] u_req_ready;
 	wire [NCLIENT-1:0] u_req_write;
@@ -808,6 +989,7 @@ module atg_top #(
 	wire [NCLIENT*8-1:0] u_rsp_tag;
 	wire [NCLIENT*LINE_BITS-1:0] u_rsp_rdata;
 	wire [NCLIENT-1:0] u_rsp_error;
+	wire [NCLIENT-1:0] u_rsp_nocache;
 
 	/* Hardware MMU & per-client VA->PA bridge signals (HAS_HW_WALKER=1) */
 	localparam MMU_BLT  = 0;
@@ -834,6 +1016,13 @@ module atg_top #(
 	wire [63:0] mmu_walk_rsp_data;
 	wire any_brg_inflight;
 	wire effective_mc_unit_idle = mc_unit_idle && !any_brg_inflight;
+	reg effective_mc_unit_idle_r;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
+			effective_mc_unit_idle_r <= 1'b1;
+		else
+			effective_mc_unit_idle_r <= effective_mc_unit_idle;
+	end
 
 	/* The CP's links to the blocks of design §7.6. */
 	wire draw_kick, cs_kick, cs_mesh, lc_kick, raw_kick;
@@ -872,10 +1061,11 @@ module atg_top #(
 	wire cp_fault_session_clear;
 	wire [7:0] cp_fault_session_tag;
 
-	assign inv = cp_inv | {4{prot_sw_inv}};
-	assign occ_clear = cp_occ_clear || prot_sw_inv;
+	assign inv = cp_inv | {4{prot_sw_inv || mmu_sw_inv}};
+	assign occ_clear = cp_occ_clear || prot_sw_inv || mmu_sw_inv;
 
 	wire        cp_desc_bind_valid, cp_desc_bind_cs, cp_desc_bind_kind, cp_desc_inval;
+	wire        tu_desc_inval = cp_desc_inval || prot_sw_inv || mmu_sw_inv;
 	wire [2:0]  cp_desc_bind_set;
 	wire [63:0] cp_desc_bind_va;
 	wire [15:0] cp_desc_bind_size;
@@ -950,8 +1140,8 @@ module atg_top #(
 		.HAS_MESH((HAS_VF != 0 && HAS_RX != 0 && HAS_ROP != 0) ? HAS_MESH : 0),
 		.MS4((HAS_RX != 0 && HAS_ROP != 0) ? MS4 : 0),
 		.CORE1(CORE1),
-		.HAS_ETC(HAS_ETC && (HAS_TU != 0)),
-		.HAS_BC(TU_ENABLE_BC && (HAS_TU != 0)),
+		.HAS_ETC(HAS_ETC && (HAS_TU != 0) && (HAS_FFILT != 0)),
+		.HAS_BC(TU_ENABLE_BC && (HAS_TU != 0) && (HAS_FFILT != 0)),
 		.HAS_PROT(PROT),
 		.PROT_SLOTS(PROT_SLOTS[7:0]),
 		.PROT_GRANTS(PROT_GRANTS[15:0]),
@@ -980,7 +1170,43 @@ module atg_top #(
 		.BOOT_DISP_HEIGHT(BOOT_DISP_HEIGHT),
 		.BOOT_DISP_STRIDE(BOOT_DISP_STRIDE),
 		.BOOT_DISP_FB_OFFSET_LO(BOOT_DISP_FB_OFFSET_LO),
-		.BOOT_DISP_FB_OFFSET_HI(BOOT_DISP_FB_OFFSET_HI)
+		.BOOT_DISP_FB_OFFSET_HI(BOOT_DISP_FB_OFFSET_HI),
+		.GHCI_MINOR(GHCI_MINOR),
+		.VK13_PROFILE(VK13_PROFILE),
+		.MAX_VIEWPORTS(MAX_VIEWPORTS),
+		.MAX_FB_LAYERS(MAX_FB_LAYERS),
+		.ENABLE_EDS(ENABLE_EDS),
+		.ENABLE_DISPATCH_BASE(ENABLE_DISPATCH_BASE),
+		.ENABLE_TEXEL_BUFFER(ENABLE_TEXEL_BUFFER),
+		.ENABLE_DS_RESOLVE(ENABLE_DS_RESOLVE),
+		.ENABLE_OPT_STORAGE_IMAGE(ENABLE_OPT_STORAGE_IMAGE),
+		.ENABLE_SYNC2(ENABLE_SYNC2),
+		.ENABLE_DEPTH_BOUNDS(ENABLE_DEPTH_BOUNDS),
+		.ENABLE_DYNAMIC_RENDERING(ENABLE_DYNAMIC_RENDERING),
+		.ENABLE_BDA(ENABLE_BDA),
+		.ENABLE_DRAW_INDIRECT_COUNT(ENABLE_DRAW_INDIRECT_COUNT),
+		.ENABLE_SEPARATE_DS_LAYOUTS(ENABLE_SEPARATE_DS_LAYOUTS),
+		.ENABLE_NON_UNIFORM_TEX_IDX(ENABLE_NON_UNIFORM_TEX_IDX),
+		.ENABLE_ZERO_INIT_WG_MEM(ENABLE_ZERO_INIT_WG_MEM),
+		.ENABLE_STORAGE_8BIT(ENABLE_STORAGE_8BIT),
+		.ENABLE_STORAGE_16BIT(ENABLE_STORAGE_16BIT),
+		.ENABLE_SHADER_INT8(ENABLE_SHADER_INT8),
+		.ENABLE_INT64_ATOMIC(ENABLE_INT64_ATOMIC),
+		.ENABLE_INT_DOT_PRODUCT(ENABLE_INT_DOT_PRODUCT),
+		.ENABLE_ASTC(HAS_ASTC_EFF),
+		.ENABLE_ASTC_HDR(HAS_ASTC_HDR_EFF),
+		.ENABLE_SAMPLER_MINMAX(ENABLE_SAMPLER_MINMAX),
+		.ENABLE_SAMPLER_YCBCR(HAS_YCBCR_EFF),
+		.ENABLE_INLINE_UNIFORM_BLOCK(ENABLE_INLINE_UNIFORM_BLOCK),
+		.ENABLE_MULTIVIEW(ENABLE_MULTIVIEW),
+		.ENABLE_PROTECTED_MEMORY(PMEM),
+		.ENABLE_VULKAN_MEMORY_MODEL(ENABLE_VULKAN_MEMORY_MODEL),
+		.ENABLE_DISP_PROTECTED(ENABLE_DISP_PROTECTED),
+		.HAS_L2(HAS_L2),
+		.L2_WAYS(L2_WAYS),
+		.L2_SET_W(L2_SET_W),
+		.TU_L1_CACHE_KB(TU_L1_CACHE_KB),
+		.VF_CACHE_LINES(VF_CACHE_LINES)
 	) cp (
 		.clk(clk),
 		.rst_n(rst_n),
@@ -994,6 +1220,7 @@ module atg_top #(
 		.irq(irq),
 		.mem_ready(mem_ready),
 		.core_rst_n(core_rst_n),
+		.sess_abort(sess_abort),
 		.win_en(win_en),
 		.mc_quiesce(mc_quiesce),
 		.mc_flush(mc_flush),
@@ -1004,6 +1231,7 @@ module atg_top #(
 		.aperture_base(aperture_base),
 		.aperture_limit(aperture_limit),
 		.mc_idle(mc_idle_regs),
+		.mc_bus_stall(mc_bus_stall),
 		.mc_fault(mc_fault),
 		.mc_fault_client(mc_fault_client),
 		.mc_fault_addr(mc_fault_addr),
@@ -1034,6 +1262,8 @@ module atg_top #(
 		.req_tag(c_req_tag[0*8 +: 8]),
 		.req_chk(cp_req_chk),
 		.req_slot(cp_req_slot),
+		.req_nocache(cp_req_nocache),
+		.req_prot(cp_req_prot),
 		.rsp_valid(rsp_valid[0]),
 		.rsp_write(rsp_write_v[0]),
 		.rsp_tag(rsp_tag_v[0*8 +: 8]),
@@ -1045,7 +1275,7 @@ module atg_top #(
 		.lc_kick(lc_kick),
 		.raw_kick(raw_kick),
 		.inv(cp_inv),
-		.busy_ext({sa_busy_cp, su_busy_cp, tu_busy_cp, rop_busy_cp, rx_busy_cp, vf_busy_cp, 1'b0, !effective_mc_unit_idle}),
+		.busy_ext({sa_busy_cp, su_busy_cp, tu_busy_cp, rop_busy_cp, rx_busy_cp, vf_busy_cp, 1'b0, !effective_mc_unit_idle_r}),
 		.vsync(HAS_DISP != 0 ? dc_vsync[0] : x_vsync),
 		.x_fault({tu_dt_fault, su_fault}),
 		.x_fault_kind({4'd1, su_fault_kind[3:0]}),
@@ -1081,6 +1311,13 @@ module atg_top #(
 		.u_ok(u_ok),
 		.u_active(u_active),
 		.wdt_tag(prot_wdt_tag),
+		.wdt_hold_fw(cpu_wdt_hold_fw),
+		.fw_prot_zero_done(PMEM ? cpu_fw_prot_zero_done : 1'b1),
+		.sess_protected(mmu_sess_protected),
+		.disp_prot_chk_valid(disp_prot_chk_valid),
+		.disp_prot_chk_pa(disp_prot_chk_pa),
+		.disp_prot_chk_ready(disp_prot_chk_ready),
+		.disp_prot_chk_hit(disp_prot_chk_hit),
 		.fault_session_clear(cp_fault_session_clear),
 		.fault_session_tag(cp_fault_session_tag),
 		.f_chk(f_chk),
@@ -1110,8 +1347,8 @@ module atg_top #(
 		.flip_plane(cp_dc_flip_plane), .flip_base(cp_dc_flip_base), .taken(dc_taken),
 		.taken_cancel(dc_taken_cancel), .dc_pending(cp_seen_dc_pending), .dc_idle(cp_seen_dc_idle),
 		.frame_count(dc_frame_count), .dc_err(dc_err),
-		.dc_ev(cp_dc_ev),
-		.dc_irq_display(|dc_irq_display),
+		.dc_ev(dc_ev_packed),
+		.dc_irq_display(dc_irq_display),
 		.diag_cp_pc(diag_cp_pc),
 		.diag_cp_status(diag_cp_status),
 		.diag_pipe_fsm(diag_pipe_fsm),
@@ -1131,16 +1368,17 @@ module atg_top #(
 	);
 
 	generate
-	if (HAS_BLT != 0) begin : gen_blt
+	if (HAS_BLT != 0) begin : g_blt
 		wire        blt_st_we_u;
 		wire [8:0]  blt_st_idx_u;
 		wire [31:0] blt_st_wdata_u;
 		wire        blt_kick_u;
+		wire        blt_sess_abort_u;
 		wire        blt_rst_n_u;
-		atg_cp_st_pipe #(.IDX_W(9), .CTRL_W(1)) u_blt_st_pipe (
+		atg_cp_st_pipe #(.IDX_W(9), .CTRL_W(2)) u_blt_st_pipe (
 			.clk(clk), .rst_n(core_rst_s1_q[0]),
-			.in_we(ust_we), .in_idx(ust_idx), .in_wdata(st_wdata), .in_ctrl(blt_kick),
-			.out_we(blt_st_we_u), .out_idx(blt_st_idx_u), .out_wdata(blt_st_wdata_u), .out_ctrl(blt_kick_u),
+			.in_we(ust_we), .in_idx(ust_idx), .in_wdata(st_wdata), .in_ctrl({sess_abort, blt_kick}),
+			.out_we(blt_st_we_u), .out_idx(blt_st_idx_u), .out_wdata(blt_st_wdata_u), .out_ctrl({blt_sess_abort_u, blt_kick_u}),
 			.out_rst_n(blt_rst_n_u)
 		);
 
@@ -1151,10 +1389,12 @@ module atg_top #(
 			.MS4((HAS_RX != 0 && HAS_ROP != 0) ? RX_ENABLE_MSAA : 0),
 			.ENABLE_SCALE(BLT_SCALE),
 			.ENABLE_BLEND(BLT_BLEND),
-			.ENABLE_TILE(BLT_TILE)
+			.ENABLE_TILE(BLT_TILE),
+			.ENABLE_DS_RESOLVE(ENABLE_DS_RESOLVE)
 		) blt (
 			.clk(clk),
 			.rst_n(blt_rst_n_u),
+			.sess_abort(blt_sess_abort_u),
 			.st_we(blt_st_we_u),
 			.st_idx(blt_st_idx_u),
 			.st_wdata(blt_st_wdata_u),
@@ -1177,7 +1417,7 @@ module atg_top #(
 			.rsp_error(u_rsp_error[1]),
 			.fsm(blt_fsm)
 		);
-	end else begin : gen_no_blt
+	end else begin : g_no_blt
 		reg r_blt_err;
 		always @(posedge clk or negedge core_rst_s1_q[1]) begin
 			if (!core_rst_s1_q[1])
@@ -1208,7 +1448,8 @@ module atg_top #(
 		.HIGH_MASK(HIGH),
 		/* the CP (its debug port) and the DC (scan-out goes on through HALTED, FAULTED
 		 * and RESET; design §18.2) */
-		.QUIESCE_EXEMPT({{(NCLIENT-1){1'b0}}, 1'b1} | DC_CLIENT_MASK),
+		.QUIESCE_EXEMPT({{(NCLIENT-1){1'b0}}, 1'b1} |
+			(HAS_DISP != 0 ? {{(NCLIENT-1){1'b0}}, 1'b1} << C_DC : {NCLIENT{1'b0}})),
 		.ROOT_CLIENT(HAS_EXT ? C_EXT : -1),
 		.ROOT_KEEP(HAS_DISP != 0 ? 1 : 0),	/* flush and axi_idle leave the DC alone */
 		.ADDR_W(MC_ADDR_W),
@@ -1221,6 +1462,7 @@ module atg_top #(
 		.LOCAL_BYTES(P_LOCAL_BYTES_64[MC_ADDR_W-1:0]),
 		.UNIT_MASK(MC_UNITS),
 		.HAS_PROT(PROT),
+		.HAS_PMEM(PMEM),
 		.RMW_MASK(RMW),
 		.PROT_PLB(PROT_PLB),
 		.PROT_PLB_W(PROT_PLB_W),
@@ -1250,11 +1492,14 @@ module atg_top #(
 		.c_req_slot(c_req_slot),
 		.c_req_session(c_req_session),
 		.c_req_exec_type(c_req_exec_type),
+		.c_req_nocache(c_req_nocache),
+		.c_req_prot(c_req_prot),
 		.rsp_valid(rsp_valid),
 		.rsp_write(rsp_write_v),
 		.rsp_tag(rsp_tag_v),
 		.rsp_rdata(rsp_rdata_v),
 		.rsp_error(rsp_error_v),
+		.rsp_nocache(rsp_nocache),
 		.quiesce(mc_quiesce),
 		.flush(mc_flush),
 		.flush_rep(mc_flush_rep),
@@ -1264,6 +1509,7 @@ module atg_top #(
 		.aperture_base(aperture_base),
 		.aperture_limit(aperture_limit),
 		.axi_idle(mc_idle),
+		.mc_bus_stall(mc_bus_stall),
 		.fault(mc_fault),
 		.fault_client(mc_fault_client),
 		.fault_addr(mc_fault_addr),
@@ -1276,6 +1522,11 @@ module atg_top #(
 		.unit_idle(mc_unit_idle),
 		.dc_urgent(dc_urgent),
 		.dc_panic(dc_panic),
+		.dc_prot_allow(ENABLE_DISP_PROTECTED != 0 ? 1'b1 : 1'b0),
+		.disp_prot_chk_valid(disp_prot_chk_valid),
+		.disp_prot_chk_pa(disp_prot_chk_pa),
+		.disp_prot_chk_ready(disp_prot_chk_ready),
+		.disp_prot_chk_hit(disp_prot_chk_hit),
 		.prot_tbase(prot_tbase),
 		.prot_inv_valid(prot_inv_valid),
 		.prot_inv_g(prot_inv_g),
@@ -1357,6 +1608,8 @@ module atg_top #(
 			.req_wdata(c_req_wdata[C_CPU*LINE_BITS +: LINE_BITS]),
 			.req_tag(c_req_tag[C_CPU*8 +: 8]),
 			.req_chk(cpu_req_chk), .req_tbl(cpu_req_tbl), .req_slot(cpu_req_slot),
+			.req_nocache(cpu_req_nocache), .req_prot(cpu_req_prot),
+			.wdt_hold_fw(cpu_wdt_hold_fw), .fw_prot_zero_done(cpu_fw_prot_zero_done),
 			.rsp_valid(rsp_valid[C_CPU]), .rsp_write(rsp_write_v[C_CPU]), .rsp_tag(rsp_tag_v[C_CPU*8 +: 8]),
 			.rsp_rdata(rsp_rdata_v[C_CPU*LINE_BITS +: LINE_BITS]), .rsp_error(rsp_error_v[C_CPU])
 		);
@@ -1375,6 +1628,10 @@ module atg_top #(
 		assign cpu_req_chk = 1'b0;
 		assign cpu_req_tbl = 1'b0;
 		assign cpu_req_slot = 6'd0;
+		assign cpu_req_nocache = 1'b0;
+		assign cpu_req_prot = 1'b0;
+		assign cpu_wdt_hold_fw = 1'b0;
+		assign cpu_fw_prot_zero_done = 1'b1;
 		assign cpu_st_ridx = 10'd0;
 		assign cpu_result = 1'b0;
 		assign cpu_stall = 1'b0;
@@ -1410,15 +1667,19 @@ module atg_top #(
 			assign c_req_slot[pc*6 +: 6] = PROT ? cp_req_slot : 6'd0;
 			assign c_req_session[pc*4 +: 4] = 4'd0;
 			assign c_req_exec_type[pc*2 +: 2] = c_req_write[pc] ? 2'b01 : 2'b00;
+			assign c_req_nocache[pc] = cp_req_nocache;
+			assign c_req_prot[pc] = PMEM && cp_req_prot;
 			assign u_req_chk[pc] = 1'b0;
 			assign u_req_tbl[pc] = 1'b0;
 			assign u_req_slot[pc*6 +: 6] = 6'd0;
 		end else if (HAS_CPU != 0 && pc == C_CPU) begin : g_cpu
 			assign c_req_chk[pc] = PROT && cpu_req_chk;
-			assign c_req_tbl[pc] = PROT && cpu_req_tbl;
+			assign c_req_tbl[pc] = (PROT || PMEM) && cpu_req_tbl;
 			assign c_req_slot[pc*6 +: 6] = PROT ? cpu_req_slot : 6'd0;
 			assign c_req_session[pc*4 +: 4] = 4'd0;
 			assign c_req_exec_type[pc*2 +: 2] = c_req_write[pc] ? 2'b01 : 2'b00;
+			assign c_req_nocache[pc] = cpu_req_nocache;
+			assign c_req_prot[pc] = PMEM && cpu_req_prot;
 			assign u_req_chk[pc] = 1'b0;
 			assign u_req_tbl[pc] = 1'b0;
 			assign u_req_slot[pc*6 +: 6] = 6'd0;
@@ -1428,6 +1689,8 @@ module atg_top #(
 			assign c_req_slot[pc*6 +: 6] = 6'd0;
 			assign c_req_session[pc*4 +: 4] = 4'd0;
 			assign c_req_exec_type[pc*2 +: 2] = 2'b00;
+			assign c_req_nocache[pc] = HAS_DISP != 0 ? 1'b1 : 1'b0;
+			assign c_req_prot[pc] = 1'b0;
 			assign u_req_chk[pc] = 1'b0;
 			assign u_req_tbl[pc] = 1'b0;
 			assign u_req_slot[pc*6 +: 6] = 6'd0;
@@ -1477,6 +1740,119 @@ module atg_top #(
 		end
 		assign mc_fault_tag = f_tag;
 		wire unused_p = &{1'b0, sb_re};
+	end else if (PMEM) begin : g_pmem_sb
+		/* PA-level protected bitmap sub-bus control (0x29, 0x2E, 0x2F, 0x32, 0x33).
+		 * Reset on POR rst_n ONLY (preserved across CTRL.RESET / core_rst_n per atg1-v003.md §4.1).
+		 * Fanout-balanced POR reset tree (<= 16 FFs per leaf). */
+		localparam integer PM_GW = MC_ADDR_W - 12;
+		localparam integer PM_G0 = (PM_GW > 16) ? 16 : PM_GW;
+		localparam integer PM_G1 = (PM_GW > 32) ? 16 : ((PM_GW > 16) ? (PM_GW - 16) : 1);
+		localparam integer PM_G2 = (PM_GW > 32) ? (PM_GW - 32) : 1;
+		(* keep = "true", equivalent_register_removal = "no" *) reg [8:0] rst_pm_b;
+		always @(posedge clk or negedge rst_n) begin
+			if (!rst_n) rst_pm_b <= 9'd0;
+			else        rst_pm_b <= 9'h1FF;
+		end
+		reg [9:0]  pm_tbase_lo_a, pm_tbase_lo_b;
+		reg [15:0] pm_tbase_hi_lo, pm_tbase_hi_hi;
+		reg [PM_G0-1:0] pm_inv_g0;
+		reg [PM_G1-1:0] pm_inv_g1;
+		reg [PM_G2-1:0] pm_inv_g2;
+		reg [15:0] pm_inv_n_lo, pm_inv_n_hi;
+		reg        pm_inv_v;
+		wire [31:0] pm_tbase_lo = {pm_tbase_lo_b, pm_tbase_lo_a, 12'd0};
+		wire [31:0] pm_tbase_hi = {pm_tbase_hi_hi, pm_tbase_hi_lo};
+		wire [63:0] pm_tbase64  = {pm_tbase_hi, pm_tbase_lo};
+		wire [63:0] pm_wdata64  = {32'd0, sb_wdata};
+		wire [31:0] pm_inv_n    = {pm_inv_n_hi, pm_inv_n_lo};
+		wire [PM_GW-1:0] pm_inv_g_w;
+		if (PM_GW > 32) begin : g_pmg3
+			assign pm_inv_g_w = {pm_inv_g2, pm_inv_g1, pm_inv_g0};
+		end else if (PM_GW > 16) begin : g_pmg2
+			assign pm_inv_g_w = {pm_inv_g1, pm_inv_g0};
+			wire unused_pmg2 = &{1'b0, pm_inv_g2};
+		end else begin : g_pmg1
+			assign pm_inv_g_w = pm_inv_g0;
+			wire unused_pmg1 = &{1'b0, pm_inv_g1, pm_inv_g2};
+		end
+		wire pm_we_29 = sb_we && (sb_idx == 6'h29);
+		wire pm_we_2e = sb_we && (sb_idx == 6'h2E);
+		wire pm_we_2f = sb_we && (sb_idx == 6'h2F);
+		wire pm_we_33 = sb_we && (sb_idx == 6'h33);
+		always @(posedge clk or negedge rst_pm_b[0]) begin
+			if (!rst_pm_b[0]) pm_tbase_lo_a <= 10'd0;
+			else if (pm_we_2f) pm_tbase_lo_a <= sb_wdata[21:12];
+		end
+		always @(posedge clk or negedge rst_pm_b[1]) begin
+			if (!rst_pm_b[1]) pm_tbase_lo_b <= 10'd0;
+			else if (pm_we_2f) pm_tbase_lo_b <= sb_wdata[31:22];
+		end
+		always @(posedge clk or negedge rst_pm_b[2]) begin
+			if (!rst_pm_b[2]) pm_tbase_hi_lo <= 16'd0;
+			else if (pm_we_2e) pm_tbase_hi_lo <= sb_wdata[15:0];
+		end
+		always @(posedge clk or negedge rst_pm_b[3]) begin
+			if (!rst_pm_b[3]) pm_tbase_hi_hi <= 16'd0;
+			else if (pm_we_2e) pm_tbase_hi_hi <= sb_wdata[31:16];
+		end
+		always @(posedge clk or negedge rst_pm_b[4]) begin
+			if (!rst_pm_b[4]) pm_inv_g0 <= {PM_G0{1'b0}};
+			else if (pm_we_29) pm_inv_g0 <= pm_wdata64[PM_G0-1:0];
+		end
+		always @(posedge clk or negedge rst_pm_b[5]) begin
+			if (!rst_pm_b[5]) pm_inv_g1 <= {PM_G1{1'b0}};
+			else if (pm_we_29) pm_inv_g1 <= (PM_GW > 16) ? pm_wdata64[16 +: PM_G1] : {PM_G1{1'b0}};
+		end
+		always @(posedge clk or negedge rst_pm_b[6]) begin
+			if (!rst_pm_b[6]) begin
+				pm_inv_g2 <= {PM_G2{1'b0}};
+				pm_inv_v  <= 1'b0;
+			end else begin
+				pm_inv_v <= pm_we_33;
+				if (pm_we_29) pm_inv_g2 <= (PM_GW > 32) ? pm_wdata64[32 +: PM_G2] : {PM_G2{1'b0}};
+			end
+		end
+		always @(posedge clk or negedge rst_pm_b[7]) begin
+			if (!rst_pm_b[7]) pm_inv_n_lo <= 16'd0;
+			else if (pm_we_33) pm_inv_n_lo <= sb_wdata[15:0];
+		end
+		always @(posedge clk or negedge rst_pm_b[8]) begin
+			if (!rst_pm_b[8]) pm_inv_n_hi <= 16'd0;
+			else if (pm_we_33) pm_inv_n_hi <= sb_wdata[31:16];
+		end
+		assign prot_any_open = 1'b0;
+		assign prot_hcr_rdata = 32'd0;
+		assign prot_sb_rdata = sb_re ? (
+			(sb_idx == 6'h2E) ? {31'd0, mc_inv_pending} :
+			(sb_idx == 6'h2F) ? pm_tbase_lo :
+			(sb_idx == 6'h32) ? pm_tbase_hi : 32'd0
+		) : 32'd0;
+		assign v_slot = 6'd0;
+		assign u_ok = mmu_u_ok;
+		assign u_active = 1'b1;
+		assign f_chk = 1'b0;
+		assign f_slot = 6'd0;
+		assign prot_sw_inv = 1'b0;
+		assign prot_scrub = mmu_scrub;
+		assign prot_unit = 6'd0;
+		assign prot_tbase = pm_tbase64[MC_ADDR_W-1:0];
+		assign prot_inv_valid = pm_inv_v;
+		assign prot_inv_g = pm_inv_g_w;
+		assign prot_inv_n = pm_inv_n;
+		assign prot_gw_valid = 1'b0;
+		assign prot_gw_idx = {PROT_GIDX_W{1'b0}};
+		assign prot_gw_data = 74'd0;
+		assign prot_fault_tag = 8'd0;
+		assign prot_fault_session_id = 16'd0;
+		assign prot_unit_tag = 8'd0;
+		assign prot_unit_session_id = 16'd0;
+		assign prot_wdt_tag = 8'd0;
+		assign prot_kick_ok = 1'b1;
+		assign mc_fault_tag = 8'd0;
+		wire unused_pm = &{1'b0, pm_tbase64, pm_wdata64, u_tag, u_fw, u_side, u_req,
+			mc_fault_prot, mc_fault_mem, mc_fault_slot, mc_chk_idle, drain_ok,
+			cp_req_chk, cp_req_slot, cpu_req_chk, cpu_req_slot, su_scrub_any, v_slot,
+			prot_scrub, prot_fault_tag, prot_unit_tag};
 	end else begin : g_no_prot
 		assign prot_any_open = 1'b0;
 		assign prot_hcr_rdata = 32'd0;
@@ -1577,10 +1953,12 @@ module atg_top #(
 	 * ended: pt_done, atg_su_pt). */
 	wire vf_prim_valid, vf_prim_ready, vf_prim_last;
 	wire [25:0] vf_prim_vtx;
+	wire [31:0] vf_prim_id;
 	wire [2:0] vf_prim_free;
 	wire prim_valid, prim_ready, prim_last, rx_prim_ready;
 	wire [7:0] pt_done;
 	wire [25:0] prim_vtx;
+	wire [31:0] prim_id;
 	wire prim_ok = pt_done[prim_vtx[7:5]];
 	wire [2:0] prim_free;
 	/* RX ↔ SU 0. */
@@ -1593,7 +1971,13 @@ module atg_top #(
 	wire [4:0] fl_lane;
 	wire [31:0] fl_data, fl_pw_data, fl_mask;
 	wire [11:0] fl_pw_addr;
-	wire [63:0] fl_info;
+	wire [95:0] fl_info;
+	/* Early Fragment Tests handshake: RX ↔ ROP (PSO.dw15[20]) */
+	wire eds_req_valid, eds_req_ready, eds_req_front, eds_rsp_valid;
+	wire [31:0] eds_req_xy;
+	wire [15:0] eds_req_smask, eds_rsp_smask;
+	wire [511:0] eds_req_sdepth;
+	wire [11:0] eds_req_layer;
 	/* Mesh Stream: SU 0 → RX */
 	wire su_mesh_valid, su_mesh_ready, su_mesh_last;
 	wire [701:0] su_mesh_tri;
@@ -1634,7 +2018,7 @@ module atg_top #(
 	wire [31:0] su_ex_xy;
 	wire [3:0] su_ex_mask;
 	wire [511:0] su_ex_color, su_ex_color1;
-	wire [154:0] su_ex_aux;
+	wire [166:0] su_ex_aux;
 	wire [127:0] su_ex_depth;
 	wire ex_valid, ex_ready, ex_last;
 	wire [15:0] ex_seq, ex_next;
@@ -1642,7 +2026,7 @@ module atg_top #(
 	wire [3:0] ex_mask;
 	wire [511:0] ex_color, ex_color1;
 	wire ex_has_src1;
-	wire [154:0] ex_aux;
+	wire [166:0] ex_aux;
 	wire [127:0] ex_depth;
 	/* SU 0 ↔ SA. */
 	wire sa_push_valid, sa_push_ready, sa_pop_valid, sa_pop_ready, sa_ctl_valid;
@@ -1675,12 +2059,12 @@ module atg_top #(
 	/* Inter-module NoC / registered repeaters when USE_NOC_FABRIC != 0 */
 	generate
 		if (USE_NOC_FABRIC != 0) begin : g_noc_inter_rep
-			am_skid #(.WIDTH(30), .RST_DATA(0)) u_prim_rep (
+			am_skid #(.WIDTH(62), .RST_DATA(0)) u_prim_rep (
 				.clk(clk), .rst_n(core_rst_s1_q[5]),
 				.in_valid(vf_prim_valid), .in_ready(vf_prim_ready),
-				.in_data({vf_prim_vtx, vf_prim_free, vf_prim_last}),
+				.in_data({vf_prim_id, vf_prim_vtx, vf_prim_free, vf_prim_last}),
 				.out_valid(prim_valid), .out_ready(prim_ready),
-				.out_data({prim_vtx, prim_free, prim_last})
+				.out_data({prim_id, prim_vtx, prim_free, prim_last})
 			);
 			am_skid #(.WIDTH(181), .RST_DATA(0)) u_dx_rep (
 				.clk(clk), .rst_n(core_rst_s1_q[6]),
@@ -1703,7 +2087,7 @@ module atg_top #(
 				.out_valid(tr_valid), .out_ready(tr_ready),
 				.out_data({tr_tag, tr_data, tr_last})
 			);
-			am_skid #(.WIDTH(1361), .RST_DATA(0)) u_ex_rep (
+			am_skid #(.WIDTH(1373), .RST_DATA(0)) u_ex_rep (
 				.clk(clk), .rst_n(core_rst_s1_q[9]),
 				.in_valid(su_ex_valid), .in_ready(su_ex_ready),
 				.in_data({su_ex_seq, su_ex_xy, su_ex_mask, su_ex_color, su_ex_color1, su_ex_has_src1, su_ex_depth, su_ex_aux, su_ex_last}),
@@ -1750,6 +2134,7 @@ module atg_top #(
 			assign prim_valid    = vf_prim_valid;
 			assign vf_prim_ready = prim_ready;
 			assign prim_vtx      = vf_prim_vtx;
+			assign prim_id       = vf_prim_id;
 			assign prim_free     = vf_prim_free;
 			assign prim_last     = vf_prim_last;
 			assign dx_valid      = rx_dx_valid;
@@ -1812,22 +2197,23 @@ module atg_top #(
 		wire [8:0]  vf_st_idx_u;
 		wire [31:0] vf_st_wdata_u;
 		wire        vf_draw_kick_u;
+		wire        vf_sess_abort_u;
 		wire        vf_rst_n_u;
-		atg_cp_st_pipe #(.IDX_W(9), .CTRL_W(1)) u_vf_st_pipe (
+		atg_cp_st_pipe #(.IDX_W(9), .CTRL_W(2)) u_vf_st_pipe (
 			.clk(clk), .rst_n(core_rst_s1_q[13]),
-			.in_we(ust_we), .in_idx(ust_idx), .in_wdata(st_wdata), .in_ctrl(draw_kick),
-			.out_we(vf_st_we_u), .out_idx(vf_st_idx_u), .out_wdata(vf_st_wdata_u), .out_ctrl(vf_draw_kick_u),
+			.in_we(ust_we), .in_idx(ust_idx), .in_wdata(st_wdata), .in_ctrl({sess_abort, draw_kick}),
+			.out_we(vf_st_we_u), .out_idx(vf_st_idx_u), .out_wdata(vf_st_wdata_u), .out_ctrl({vf_sess_abort_u, vf_draw_kick_u}),
 			.out_rst_n(vf_rst_n_u)
 		);
 
 		atg_vf #(.ADDR_W(UNIT_ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT)) vf (
-			.clk(clk), .rst_n(vf_rst_n_u), .st_we(vf_st_we_u), .st_idx(vf_st_idx_u), .st_wdata(vf_st_wdata_u),
+			.clk(clk), .rst_n(vf_rst_n_u), .sess_abort(vf_sess_abort_u), .st_we(vf_st_we_u), .st_idx(vf_st_idx_u), .st_wdata(vf_st_wdata_u),
 			.draw_kick(vf_draw_kick_u), .busy(vf_busy), .fsm(vf_fsm),
 			.vl_req(vl_req), .vl_gnt(vl_gnt), .vl_ptbase(vl_ptbase), .vl_go(vl_go),
 			.vl_mask(vl_mask), .vl_we(vl_we), .vl_reg(vl_reg), .vl_lane(vl_lane),
 			.vl_data(vl_data),
 			.prim_valid(vf_prim_valid), .prim_ready(vf_prim_ready), .prim_vtx(vf_prim_vtx),
-			.prim_free(vf_prim_free), .prim_last(vf_prim_last),
+			.prim_id(vf_prim_id), .prim_free(vf_prim_free), .prim_last(vf_prim_last),
 			.req_valid(u_req_valid[C_VF]), .req_ready(u_req_ready[C_VF]),
 			.req_write(u_req_write[C_VF]), .req_line(u_req_line[C_VF*UNIT_LA_W +: UNIT_LA_W]),
 			.req_be(u_req_be[C_VF*LINE_BYTES +: LINE_BYTES]),
@@ -1848,6 +2234,7 @@ module atg_top #(
 		assign vl_data = 32'd0;
 		assign vf_prim_valid = 1'b0;
 		assign vf_prim_vtx = 26'd0;
+		assign vf_prim_id = 32'd0;
 		assign vf_prim_free = 3'd0;
 		assign vf_prim_last = 1'b0;
 		wire unused_vf = &{1'b0, draw_kick, vl_gnt, vl_ptbase, vf_prim_ready};
@@ -1858,11 +2245,12 @@ module atg_top #(
 		wire [8:0]  rx_st_idx_u;
 		wire [31:0] rx_st_wdata_u;
 		wire        rx_raw_kick_u;
+		wire        rx_sess_abort_u;
 		wire        rx_rst_n_u;
-		atg_cp_st_pipe #(.IDX_W(9), .CTRL_W(1)) u_rx_st_pipe (
+		atg_cp_st_pipe #(.IDX_W(9), .CTRL_W(2)) u_rx_st_pipe (
 			.clk(clk), .rst_n(core_rst_s1_q[14]),
-			.in_we(ust_we), .in_idx(ust_idx), .in_wdata(st_wdata), .in_ctrl(raw_kick),
-			.out_we(rx_st_we_u), .out_idx(rx_st_idx_u), .out_wdata(rx_st_wdata_u), .out_ctrl(rx_raw_kick_u),
+			.in_we(ust_we), .in_idx(ust_idx), .in_wdata(st_wdata), .in_ctrl({sess_abort, raw_kick}),
+			.out_we(rx_st_we_u), .out_idx(rx_st_idx_u), .out_wdata(rx_st_wdata_u), .out_ctrl({rx_sess_abort_u, rx_raw_kick_u}),
 			.out_rst_n(rx_rst_n_u)
 		);
 
@@ -1873,17 +2261,25 @@ module atg_top #(
 			.ENABLE_EARLY_Z(RX_ENABLE_EARLY_Z),
 			.COARSE_SCAN(RX_COARSE_SCAN),
 			.ENABLE_CPOLY(RX_ENABLE_CPOLY),
-			.ENABLE_MULTIVIEWPORT(RX_ENABLE_MULTIVIEWPORT)
+			.ENABLE_MULTIVIEWPORT(RX_ENABLE_MULTIVIEWPORT),
+			.MAX_VIEWPORTS(MAX_VIEWPORTS),
+			.MAX_FB_LAYERS(MAX_FB_LAYERS),
+			.ENABLE_EARLY_DS(HAS_ROP != 0 ? 1 : 0)
 		) rx (
-			.clk(clk), .rst_n(rx_rst_n_u), .st_we(rx_st_we_u), .st_idx(rx_st_idx_u), .st_wdata(rx_st_wdata_u),
+			.clk(clk), .rst_n(rx_rst_n_u), .sess_abort(rx_sess_abort_u), .st_we(rx_st_we_u), .st_idx(rx_st_idx_u), .st_wdata(rx_st_wdata_u),
 			.raw_kick(rx_raw_kick_u), .busy(rx_busy), .fsm(rx_fsm),
 			.prim_valid(prim_valid && prim_ok), .prim_ready(rx_prim_ready),
-			.prim_vtx(prim_vtx), .prim_free(prim_free), .prim_last(prim_last),
+			.prim_vtx(prim_vtx), .prim_id(prim_id), .prim_free(prim_free), .prim_last(prim_last),
 			.pt_rd(pt_rd), .pt_idx(pt_idx), .pt_word(pt_word), .pt_rdata(pt_rdata),
 			.pt_free(pt_free), .pt_free_idx(pt_free_idx),
 			.fl_req(fl_req), .fl_gnt(fl_gnt), .fl_we(fl_we), .fl_reg(fl_reg), .fl_lane(fl_lane),
 			.fl_data(fl_data), .fl_pw_we(fl_pw_we), .fl_pw_addr(fl_pw_addr),
 			.fl_pw_data(fl_pw_data), .fl_go(fl_go), .fl_mask(fl_mask), .fl_info(fl_info),
+			.eds_req_valid(eds_req_valid), .eds_req_ready(eds_req_ready),
+			.eds_req_xy(eds_req_xy), .eds_req_smask(eds_req_smask),
+			.eds_req_sdepth(eds_req_sdepth), .eds_req_front(eds_req_front),
+			.eds_req_layer(eds_req_layer),
+			.eds_rsp_valid(eds_rsp_valid), .eds_rsp_smask(eds_rsp_smask),
 			.dx_valid(rx_dx_valid), .dx_ready(rx_dx_ready), .dx_seq(rx_dx_seq), .dx_xy(rx_dx_xy),
 			.dx_mask(rx_dx_mask), .dx_depth(rx_dx_depth), .dx_last(rx_dx_last),
 			.ord_valid(ord_valid), .ord_seq(ord_seq),
@@ -1912,7 +2308,13 @@ module atg_top #(
 		assign fl_pw_data = 32'd0;
 		assign fl_go = 1'b0;
 		assign fl_mask = 32'd0;
-		assign fl_info = 64'd0;
+		assign fl_info = 96'd0;
+		assign eds_req_valid = 1'b0;
+		assign eds_req_xy = 32'd0;
+		assign eds_req_smask = 16'd0;
+		assign eds_req_sdepth = 512'd0;
+		assign eds_req_front = 1'b0;
+		assign eds_req_layer = 12'd0;
 		assign rx_dx_valid = 1'b0;
 		assign rx_dx_seq = 16'd0;
 		assign rx_dx_xy = 32'd0;
@@ -1921,8 +2323,9 @@ module atg_top #(
 		assign rx_dx_last = 1'b0;
 		assign ord_valid = 1'b0;
 		assign ord_seq = 16'd0;
-		wire unused_rx = &{1'b0, raw_kick, prim_valid, prim_vtx, prim_free, prim_last,
+		wire unused_rx = &{1'b0, raw_kick, prim_valid, prim_vtx, prim_id, prim_free, prim_last,
 			pt_rdata, fl_gnt, rx_dx_ready, prim_ok, rx_prim_ready,
+			eds_req_ready, eds_rsp_valid, eds_rsp_smask,
 			su_mesh_valid, su_mesh_last, su_mesh_tri, su_mesh_id};
 	end
 
@@ -1931,11 +2334,12 @@ module atg_top #(
 		wire [9:0]  tu_st_idx_u;
 		wire [31:0] tu_st_wdata_u;
 		wire        tu_inv1_u;
+		wire        tu_sess_abort_u;
 		wire        tu_rst_n_u;
-		atg_cp_st_pipe #(.IDX_W(10), .CTRL_W(1)) u_tu_st_pipe (
+		atg_cp_st_pipe #(.IDX_W(10), .CTRL_W(2)) u_tu_st_pipe (
 			.clk(clk), .rst_n(core_rst_s1_q[15]),
-			.in_we(st_we), .in_idx(st_idx), .in_wdata(st_wdata), .in_ctrl(inv[1]),
-			.out_we(tu_st_we_u), .out_idx(tu_st_idx_u), .out_wdata(tu_st_wdata_u), .out_ctrl(tu_inv1_u),
+			.in_we(st_we), .in_idx(st_idx), .in_wdata(st_wdata), .in_ctrl({sess_abort, inv[1]}),
+			.out_we(tu_st_we_u), .out_idx(tu_st_idx_u), .out_wdata(tu_st_wdata_u), .out_ctrl({tu_sess_abort_u, tu_inv1_u}),
 			.out_rst_n(tu_rst_n_u)
 		);
 
@@ -1943,23 +2347,30 @@ module atg_top #(
 			.ADDR_W(UNIT_ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
 			.ENABLE_BILINEAR(TU_BILINEAR != 0),
 			.ENABLE_FFILT(HAS_FFILT != 0),
-			.ENABLE_ETC2(HAS_ETC != 0),
+			.ENABLE_ETC2(HAS_ETC != 0 && HAS_FFILT != 0),
 			.ENABLE_ARRAY(HAS_TEX_ARRAY != 0),
 			.ENABLE_3D_CUBE(HAS_TEX_3D_CUBE != 0),
 			.ENABLE_TRILINEAR(HAS_TEX_TRILINEAR != 0),
-			.ENABLE_BC(TU_ENABLE_BC != 0),
+			.ENABLE_BC(TU_ENABLE_BC != 0 && HAS_FFILT != 0),
 			.ENABLE_ANISO(TU_ENABLE_ANISO != 0),
 			.ENABLE_SEAMLESS_CUBE(TU_ENABLE_SEAMLESS_CUBE != 0),
 			.ENABLE_MSAA(RX_ENABLE_MSAA != 0),
 			.NEAREST_ONLY(TU_NEAREST_ONLY != 0),
-			.ONE_TAP(TU_ONE_TAP != 0)
+			.ONE_TAP(TU_ONE_TAP != 0),
+			.GHCI_MINOR(GHCI_MINOR),
+			.ENABLE_TEXEL_BUFFER(ENABLE_TEXEL_BUFFER),
+			.ENABLE_ASTC(HAS_ASTC_EFF),
+			.ENABLE_ASTC_HDR(HAS_ASTC_HDR_EFF),
+			.ENABLE_SAMPLER_MINMAX(ENABLE_SAMPLER_MINMAX),
+			.ENABLE_SAMPLER_YCBCR(HAS_YCBCR_EFF),
+			.ENABLE_NON_UNIFORM_TEX_IDX(ENABLE_NON_UNIFORM_TEX_IDX)
 		) tu (
-			.clk(clk), .rst_n(tu_rst_n_u), .st_we(tu_st_we_u), .st_idx(tu_st_idx_u), .st_wdata(tu_st_wdata_u),
+			.clk(clk), .rst_n(tu_rst_n_u), .sess_abort(tu_sess_abort_u), .st_we(tu_st_we_u), .st_idx(tu_st_idx_u), .st_wdata(tu_st_wdata_u),
 			.inv(tu_inv1_u), .busy(tu_busy),
 			.desc_bind_valid(cp_desc_bind_valid), .desc_bind_cs(cp_desc_bind_cs),
 			.desc_bind_kind(cp_desc_bind_kind), .desc_bind_set(cp_desc_bind_set),
 			.desc_bind_va(cp_desc_bind_va), .desc_bind_size(cp_desc_bind_size),
-			.desc_inval(cp_desc_inval),
+			.desc_inval(tu_desc_inval),
 			.tx_valid(tx_valid), .tx_ready(tx_ready), .tx_op(tx_op), .tx_slot(tx_slot),
 			.tx_samp_slot(tx_samp_slot), .tx_vs(tx_vs), .tx_cs(tx_cs),
 			.tx_mask(tx_mask), .tx_coord(tx_coord), .tx_off(tx_off), .tx_tag(tx_tag),
@@ -1985,7 +2396,7 @@ module atg_top #(
 		assign tu_tr_data = 512'd0;
 		assign tu_tr_last = 1'b0;
 		wire unused_tu = &{1'b0, tx_valid, tx_op, tx_slot, tx_samp_slot, tx_vs, tx_cs, tx_mask, tx_coord, tx_off, tx_tag, tx_last,
-			tu_tr_ready};
+			tu_tr_ready, tu_desc_inval};
 	end
 
 	if (HAS_ROP != 0) begin : g_rop
@@ -1993,11 +2404,12 @@ module atg_top #(
 		wire [8:0]  rop_st_idx_u;
 		wire [31:0] rop_st_wdata_u;
 		wire        rop_occ_clear_u;
+		wire        rop_sess_abort_u;
 		wire        rop_rst_n_u;
-		atg_cp_st_pipe #(.IDX_W(9), .CTRL_W(1)) u_rop_st_pipe (
+		atg_cp_st_pipe #(.IDX_W(9), .CTRL_W(2)) u_rop_st_pipe (
 			.clk(clk), .rst_n(core_rst_s1_q[16]),
-			.in_we(ust_we), .in_idx(ust_idx), .in_wdata(st_wdata), .in_ctrl(occ_clear),
-			.out_we(rop_st_we_u), .out_idx(rop_st_idx_u), .out_wdata(rop_st_wdata_u), .out_ctrl(rop_occ_clear_u),
+			.in_we(ust_we), .in_idx(ust_idx), .in_wdata(st_wdata), .in_ctrl({sess_abort, occ_clear}),
+			.out_we(rop_st_we_u), .out_idx(rop_st_idx_u), .out_wdata(rop_st_wdata_u), .out_ctrl({rop_sess_abort_u, rop_occ_clear_u}),
 			.out_rst_n(rop_rst_n_u)
 		);
 
@@ -2010,13 +2422,21 @@ module atg_top #(
 			.ENABLE_DEPTH24_S8(ROP_ENABLE_DEPTH24_S8),
 			.ENABLE_DEPTH16(ROP_ENABLE_DEPTH16),
 			.ENABLE_FBLEND(HAS_ROP_FBLEND),
-			.ENABLE_PACK(HAS_ROP_PACK)
+			.ENABLE_PACK(HAS_ROP_PACK),
+			.MAX_FB_LAYERS(MAX_FB_LAYERS),
+			.ENABLE_DEPTH_BOUNDS(ENABLE_DEPTH_BOUNDS),
+			.ENABLE_EARLY_DS(HAS_RX != 0 ? 1 : 0)
 		) rop (
-			.clk(clk), .rst_n(rop_rst_n_u), .st_we(rop_st_we_u), .st_idx(rop_st_idx_u), .st_wdata(rop_st_wdata_u),
+			.clk(clk), .rst_n(rop_rst_n_u), .sess_abort(rop_sess_abort_u), .st_we(rop_st_we_u), .st_idx(rop_st_idx_u), .st_wdata(rop_st_wdata_u),
 			.busy(rop_busy), .fsm(rop_fsm),
 			.ex_valid(ex_valid), .ex_ready(ex_ready), .ex_seq(ex_seq), .ex_xy(ex_xy),
 			.ex_mask(ex_mask), .ex_color(ex_color), .ex_color1(ex_color1), .ex_has_src1(ex_has_src1), .ex_depth(ex_depth), .ex_last(ex_last),
 			.ex_next(rop_ex_next), .ex_aux(ex_aux),
+			.eds_req_valid(eds_req_valid), .eds_req_ready(eds_req_ready),
+			.eds_req_xy(eds_req_xy), .eds_req_smask(eds_req_smask),
+			.eds_req_sdepth(eds_req_sdepth), .eds_req_front(eds_req_front),
+			.eds_req_layer(eds_req_layer),
+			.eds_rsp_valid(eds_rsp_valid), .eds_rsp_smask(eds_rsp_smask),
 			.dx_valid(dx_valid), .dx_ready(dx_ready), .dx_seq(dx_seq), .dx_xy(dx_xy),
 			.dx_mask(dx_mask), .dx_depth(dx_depth), .dx_last(dx_last),
 			.ord_valid(ord_valid), .ord_seq(ord_seq),
@@ -2036,8 +2456,12 @@ module atg_top #(
 		assign ex_ready = 1'b0;
 		assign rop_ex_next = 16'd0;
 		assign dx_ready = 1'b0;
+		assign eds_req_ready = 1'b0;
+		assign eds_rsp_valid = 1'b0;
+		assign eds_rsp_smask = 16'd0;
 		wire unused_rop = &{1'b0, ex_valid, ex_seq, ex_xy, ex_mask, ex_color, ex_color1, ex_has_src1, ex_depth, ex_last, ex_aux,
-			dx_valid, dx_seq, dx_xy, dx_mask, dx_depth, dx_last, ord_valid, ord_seq, occ_clear};
+			dx_valid, dx_seq, dx_xy, dx_mask, dx_depth, dx_last, ord_valid, ord_seq, occ_clear,
+			eds_req_valid, eds_req_xy, eds_req_smask, eds_req_sdepth, eds_req_front, eds_req_layer};
 	end
 
 	if (HAS_SA != 0) begin : g_sa
@@ -2083,15 +2507,28 @@ module atg_top #(
 			sa_ctl_data};
 	end
 
-	wire [NUM_DC-1:0] dc_urgent_v, dc_panic_v;
-	wire dc_urgent = |dc_urgent_v;
-	wire dc_panic  = |dc_panic_v;
+	wire dc_urgent, dc_panic;
 
-	genvar gdi;
 	if (HAS_DISP != 0) begin : g_dc
+		/*
+		 * Multi-DC display controller array (NUM_DC = 1..7, board reset only;
+		 * CTRL.RESET never resets atg_dc). All DCs merge via round-robin
+		 * atg_dc_amb_mux into the single ROOT_CLIENT (C_DC) port of atg_mc.
+		 */
+		wire [NUM_DC-1:0] dc_urgent_v, dc_panic_v;
+		wire [NUM_DC-1:0] dc_req_valid, dc_req_ready, dc_req_write;
+		wire [NUM_DC*LA_W-1:0] dc_req_line;
+		wire [NUM_DC*LINE_BYTES-1:0] dc_req_be;
+		wire [NUM_DC*LINE_BITS-1:0] dc_req_wdata;
+		wire [NUM_DC*8-1:0] dc_req_tag;
+		wire [NUM_DC-1:0] dc_rsp_valid;
+		wire dc_rsp_write;
+		wire [7:0] dc_rsp_tag;
+		wire [LINE_BITS-1:0] dc_rsp_rdata;
+		wire dc_rsp_error;
+		wire [NUM_DC*32-1:0] dc_pclk_khz_v;
+		genvar gdi;
 		for (gdi = 0; gdi < NUM_DC; gdi = gdi + 1) begin : g_dc_inst
-			localparam integer DC_MC = C_DC + gdi;
-			assign cp_dc_ev[gdi*3 +: 3] = {dc_ev_hotplug[gdi], dc_ev_error[gdi], dc_vsync[gdi]};
 			atg_dc #(
 				.ADDR_W(MC_ADDR_W),
 				.HAS_I2C(DC_HAS_I2C), .HAS_CURSOR(DC_HAS_CURSOR), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
@@ -2109,27 +2546,50 @@ module atg_top #(
 				.dc_err(dc_err[gdi*2 +: 2]), .idle(dc_idle[gdi]), .frame_count(dc_frame_count[gdi*32 +: 32]),
 				.ev_vblank(dc_vsync[gdi]), .ev_error(dc_ev_error[gdi]), .ev_hotplug(dc_ev_hotplug[gdi]),
 				.irq_display(dc_irq_display[gdi]),
-				.pclk_sel(pclk_sel[gdi]), .pclk_khz(),
+				.pclk_sel(pclk_sel[gdi]), .pclk_khz(dc_pclk_khz_v[gdi*32 +: 32]),
 				.dc_urgent(dc_urgent_v[gdi]), .dc_panic(dc_panic_v[gdi]),
-				.req_valid(c_req_valid[DC_MC]), .req_ready(c_req_ready[DC_MC]),
-				.req_write(c_req_write[DC_MC]), .req_line(c_req_line[DC_MC*LA_W +: LA_W]),
-				.req_be(c_req_be[DC_MC*LINE_BYTES +: LINE_BYTES]),
-				.req_wdata(c_req_wdata[DC_MC*LINE_BITS +: LINE_BITS]),
-				.req_tag(c_req_tag[DC_MC*8 +: 8]),
-				.rsp_valid(rsp_valid[DC_MC]), .rsp_write(rsp_write_v[DC_MC]),
-				.rsp_tag(rsp_tag_v[DC_MC*8 +: 8]),
-				.rsp_rdata(rsp_rdata_v[DC_MC*LINE_BITS +: LINE_BITS]),
-				.rsp_error(rsp_error_v[DC_MC]),
+				.req_valid(dc_req_valid[gdi]), .req_ready(dc_req_ready[gdi]),
+				.req_write(dc_req_write[gdi]), .req_line(dc_req_line[gdi*LA_W +: LA_W]),
+				.req_be(dc_req_be[gdi*LINE_BYTES +: LINE_BYTES]),
+				.req_wdata(dc_req_wdata[gdi*LINE_BITS +: LINE_BITS]),
+				.req_tag(dc_req_tag[gdi*8 +: 8]),
+				.rsp_valid(dc_rsp_valid[gdi]), .rsp_write(dc_rsp_write),
+				.rsp_tag(dc_rsp_tag),
+				.rsp_rdata(dc_rsp_rdata),
+				.rsp_error(dc_rsp_error),
 				.tmds(tmds[gdi*30 +: 30]), .px_rgb(px_rgb[gdi*24 +: 24]),
 				.px_de(px_de[gdi]), .px_hs(px_hs[gdi]), .px_vs(px_vs[gdi]),
 				.scl_t(scl_t[gdi]), .scl_i(scl_i[gdi]), .sda_t(sda_t[gdi]), .sda_i(sda_i[gdi]),
 				.hpd_i(1'b1)
 			);
 		end
+		atg_dc_amb_mux #(
+			.ADDR_W(MC_ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
+			.N(NUM_DC), .ID_W(3)
+		) u_dc_amb_mux (
+			.clk(clk), .rst_n(rst_n),
+			.i_req_valid(dc_req_valid), .i_req_ready(dc_req_ready),
+			.i_req_write(dc_req_write), .i_req_line(dc_req_line),
+			.i_req_be(dc_req_be), .i_req_wdata(dc_req_wdata), .i_req_tag(dc_req_tag),
+			.i_rsp_valid(dc_rsp_valid), .i_rsp_write(dc_rsp_write),
+			.i_rsp_tag(dc_rsp_tag), .i_rsp_rdata(dc_rsp_rdata), .i_rsp_error(dc_rsp_error),
+			.o_req_valid(c_req_valid[C_DC]), .o_req_ready(c_req_ready[C_DC]),
+			.o_req_write(c_req_write[C_DC]), .o_req_line(c_req_line[C_DC*LA_W +: LA_W]),
+			.o_req_be(c_req_be[C_DC*LINE_BYTES +: LINE_BYTES]),
+			.o_req_wdata(c_req_wdata[C_DC*LINE_BITS +: LINE_BITS]),
+			.o_req_tag(c_req_tag[C_DC*8 +: 8]),
+			.o_rsp_valid(rsp_valid[C_DC]), .o_rsp_write(rsp_write_v[C_DC]),
+			.o_rsp_tag(rsp_tag_v[C_DC*8 +: 8]),
+			.o_rsp_rdata(rsp_rdata_v[C_DC*LINE_BITS +: LINE_BITS]),
+			.o_rsp_error(rsp_error_v[C_DC])
+		);
+		assign dc_urgent = |dc_urgent_v;
+		assign dc_panic  = |dc_panic_v;
+		wire unused_dc_khz = &{1'b0, dc_pclk_khz_v};
 	end else begin : g_no_dc
-		assign cp_dc_ev = {(NUM_DC*3){1'b0}};
-		assign dc_urgent_v = {NUM_DC{1'b0}};
-		assign dc_panic_v = {NUM_DC{1'b0}};
+		assign dc_urgent = 1'b0;
+		assign dc_panic = 1'b0;
+		assign dc_err = {(NUM_DC*2){1'b0}};
 		assign dc_vsync = {NUM_DC{1'b0}};
 		assign dc_ev_error = {NUM_DC{1'b0}};
 		assign dc_ev_hotplug = {NUM_DC{1'b0}};
@@ -2201,7 +2661,7 @@ module atg_top #(
 		wire [NSU_V*5-1:0] su_fl_lane_v;
 		wire [NSU_V*32-1:0] su_fl_data_v, su_fl_pw_data_v, su_fl_mask_v;
 		wire [NSU_V*12-1:0] su_fl_pw_addr_v;
-		wire [NSU_V*64-1:0] su_fl_info_v;
+		wire [NSU_V*96-1:0] su_fl_info_v;
 
 		wire [NSU_V-1:0] su_pt_rd_v, su_pt_free_v;
 		wire [NSU_V*8-1:0] su_pt_idx_v, su_pt_free_idx_v, su_pt_done_v;
@@ -2228,7 +2688,7 @@ module atg_top #(
 		wire [NSU_V*4-1:0] su_ex_mask_v;
 		wire [NSU_V*512-1:0] su_ex_color_v, su_ex_color1_v;
 		wire [NSU_V*128-1:0] su_ex_depth_v;
-		wire [NSU_V*155-1:0] su_ex_aux_v;
+		wire [NSU_V*167-1:0] su_ex_aux_v;
 
 	for (k = 0; k < NSU; k = k + 1) begin : g_su
 		localparam CD = C_SU + 2 * k;
@@ -2257,21 +2717,21 @@ module atg_top #(
 		wire [511:0] s_ex_color, s_ex_color1;
 		wire s_ex_has_src1;
 		wire [127:0] s_ex_depth;
-		wire [154:0] s_ex_aux;
+		wire [166:0] s_ex_aux;
 		wire [DW-1:0] s_sa_push_data;
 		wire g0 = k == 0;
 		wire        su_st_we_u;
 		wire [8:0]  su_st_idx_u;
 		wire [31:0] su_st_wdata_u;
-		wire        su_cs_kick_u, su_cs_mesh_u, su_lc_kick_u, su_scrub_u;
+		wire        su_cs_kick_u, su_cs_mesh_u, su_lc_kick_u, su_scrub_u, su_sess_abort_u;
 		wire [3:0]  su_inv_u;
 		wire        su_rst_n_u;
-		atg_cp_st_pipe #(.IDX_W(9), .CTRL_W(8)) u_su_st_pipe (
+		atg_cp_st_pipe #(.IDX_W(9), .CTRL_W(9)) u_su_st_pipe (
 			.clk(clk), .rst_n(core_rst_s1_q[18]),
 			.in_we(ust_we), .in_idx(ust_idx), .in_wdata(st_wdata),
-			.in_ctrl({cs_kick, cs_mesh, lc_kick, inv, prot_scrub}),
+			.in_ctrl({sess_abort, cs_kick, cs_mesh, lc_kick, inv, prot_scrub}),
 			.out_we(su_st_we_u), .out_idx(su_st_idx_u), .out_wdata(su_st_wdata_u),
-			.out_ctrl({su_cs_kick_u, su_cs_mesh_u, su_lc_kick_u, su_inv_u, su_scrub_u}),
+			.out_ctrl({su_sess_abort_u, su_cs_kick_u, su_cs_mesh_u, su_lc_kick_u, su_inv_u, su_scrub_u}),
 			.out_rst_n(su_rst_n_u)
 		);
 
@@ -2285,9 +2745,20 @@ module atg_top #(
 			.ADDR_W(UNIT_ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
 			.MRT_COUNT((HAS_VF != 0 && HAS_RX != 0 && HAS_ROP != 0) ? MRT_COUNT : 4'd0), .DUAL_SOURCE((HAS_ROP != 0) ? ROP_DUAL_SOURCE : 0),
 			.SHARED_PT(SU_SHARED_PT), .HAS_GFX(SU_HAS_GFX ? 1 : 0), .HAS_TU(HAS_TU != 0 ? 1 : 0),
-			.SKIP_EMPTY(SU_SKIP_EMPTY)
+			.SKIP_EMPTY(SU_SKIP_EMPTY),
+			.GHCI_MINOR(GHCI_MINOR),
+			.ENABLE_DISPATCH_BASE(ENABLE_DISPATCH_BASE),
+			.ENABLE_MULTIVIEW(ENABLE_MULTIVIEW),
+			.ENABLE_NON_UNIFORM_TEX_IDX(ENABLE_NON_UNIFORM_TEX_IDX),
+			.ENABLE_ZERO_INIT_WG_MEM(ENABLE_ZERO_INIT_WG_MEM),
+			.ENABLE_STORAGE_8BIT(ENABLE_STORAGE_8BIT),
+			.ENABLE_STORAGE_16BIT(ENABLE_STORAGE_16BIT),
+			.ENABLE_SHADER_INT8(ENABLE_SHADER_INT8),
+			.ENABLE_INT64_ATOMIC(ENABLE_INT64_ATOMIC),
+			.ENABLE_INT_DOT_PRODUCT(ENABLE_INT_DOT_PRODUCT),
+			.ENABLE_VULKAN_MEMORY_MODEL(ENABLE_VULKAN_MEMORY_MODEL)
 		) su (
-			.clk(clk), .rst_n(su_rst_n_u), .st_we(su_st_we_u), .st_idx(su_st_idx_u), .st_wdata(su_st_wdata_u),
+			.clk(clk), .rst_n(su_rst_n_u), .sess_abort(su_sess_abort_u), .st_we(su_st_we_u), .st_idx(su_st_idx_u), .st_wdata(su_st_wdata_u),
 			.cs_kick(su_cs_kick_u), .cs_mesh(su_cs_mesh_u), .lc_kick(su_lc_kick_u), .inv(su_inv_u),
 			.vl_req(su_vl_req_v[k]), .vl_gnt(s_vl_gnt), .vl_slot(s_vl_slot),
 			.vl_ptbase(s_vl_ptbase), .vl_avail(s_vl_avail),
@@ -2302,7 +2773,7 @@ module atg_top #(
 			.fl_pw_we(su_fl_pw_we_v[k]), .fl_pw_addr(su_fl_pw_addr_v[k*12 +: 12]),
 			.fl_pw_data(su_fl_pw_data_v[k*32 +: 32]),
 			.fl_go(su_fl_go_v[k]), .fl_mask(su_fl_mask_v[k*32 +: 32]),
-			.fl_info(su_fl_info_v[k*64 +: 64]),
+			.fl_info(su_fl_info_v[k*96 +: 96]),
 			.pt_rd(su_pt_rd_v[k]), .pt_idx(su_pt_idx_v[k*8 +: 8]),
 			.pt_word(su_pt_word_v[k*7 +: 7]), .pt_rdata(s_pt_rdata),
 			.pt_free(su_pt_free_v[k]), .pt_free_idx(su_pt_free_idx_v[k*8 +: 8]),
@@ -2332,6 +2803,7 @@ module atg_top #(
 			.d_req_tag(u_req_tag[CD*8 +: 8]),
 			.d_rsp_valid(u_rsp_valid[CD]), .d_rsp_write(u_rsp_write[CD]), .d_rsp_tag(u_rsp_tag[CD*8 +: 8]),
 			.d_rsp_rdata(u_rsp_rdata[CD*LINE_BITS +: LINE_BITS]), .d_rsp_error(u_rsp_error[CD]),
+			.d_rsp_nocache(u_rsp_nocache[CD]),
 			.i_req_valid(u_req_valid[CI]), .i_req_ready(u_req_ready[CI]),
 			.i_req_write(u_req_write[CI]), .i_req_line(u_req_line[CI*UNIT_LA_W +: UNIT_LA_W]),
 			.i_req_be(u_req_be[CI*LINE_BYTES +: LINE_BYTES]),
@@ -2388,7 +2860,7 @@ module atg_top #(
 		assign su_ex_has_src1_v[k] = s_ex_has_src1;
 		assign su_ex_depth_v[k*128 +: 128] = s_ex_depth;
 		assign su_ex_last_v[k] = s_ex_last;
-		assign su_ex_aux_v[k*155 +: 155] = s_ex_aux;
+		assign su_ex_aux_v[k*167 +: 167] = s_ex_aux;
 
 		if (k == 0) begin : g_su0
 			assign sa_push_valid = s_sa_push_valid;
@@ -2431,7 +2903,7 @@ module atg_top #(
 		assign su_fl_pw_data_v[31:0] = fl_pw_data;
 		assign su_fl_go_v[0] = fl_go;
 		assign su_fl_mask_v[31:0] = fl_mask;
-		assign su_fl_info_v[63:0] = fl_info;
+		assign su_fl_info_v[95:0] = fl_info;
 
 		assign su_pt_rd_v[0] = pt_rd;
 		assign su_pt_idx_v[7:0] = pt_idx;
@@ -2471,7 +2943,7 @@ module atg_top #(
 		assign su_ex_depth = su_ex_depth_v[127:0];
 		assign su_ex_last = su_ex_last_v[0];
 		assign su_ex_next_v[15:0] = ex_next;
-		assign su_ex_aux = su_ex_aux_v[154:0];
+		assign su_ex_aux = su_ex_aux_v[166:0];
 		wire unused_s1 = &{1'b0, su_vl_avail_v, su_fl_avail_v, su_pt_exp_valid_v, su_pt_exp_data_v};
 	end else if (NSU > 1) begin : g_su_spine_n
 		/* Temporary Phase 3 K<=4 tree (up to 16 SUs); replaced by atg_su_fabric_n1..n128 in Phase 4 */
@@ -2541,7 +3013,7 @@ module atg_top #(
 				wire [31:0] l1_vl_data, l1_vl_mask, l1_fl_data, l1_fl_pw_data, l1_fl_mask;
 				wire [7:0] l1_vl_go_ptbase;
 				wire [11:0] l1_fl_pw_addr;
-				wire [63:0] l1_fl_info;
+				wire [95:0] l1_fl_info;
 
 				atg_warp_dist #(.K(NSU)) u_wdist (
 					.clk(clk), .rst_n(core_rst_s1_q[21]),
@@ -2574,7 +3046,7 @@ module atg_top #(
 					assign su_fl_pw_addr_v[gs*12 +: 12] = l1_fl_pw_addr;
 					assign su_fl_pw_data_v[gs*32 +: 32] = l1_fl_pw_data;
 					assign su_fl_mask_v[gs*32 +: 32] = l1_fl_mask;
-					assign su_fl_info_v[gs*64 +: 64] = l1_fl_info;
+					assign su_fl_info_v[gs*96 +: 96] = l1_fl_info;
 				end
 				atg_pt_exp_rt #(.K(NSU), .W(SU_PT_W)) u_ptrt (
 					.clk(clk), .rst_n(core_rst_s1_q[22]),
@@ -2588,7 +3060,7 @@ module atg_top #(
 				wire [31:0] w_vl_data, w_vl_mask; wire [7:0] w_vl_go_ptbase;
 				wire [NG-1:0] w_fl_req, w_fl_gnt, w_fl_avail, w_fl_we, w_fl_pw_we, w_fl_go;
 				wire [5:0] w_fl_reg; wire [4:0] w_fl_lane;
-				wire [31:0] w_fl_data, w_fl_pw_data, w_fl_mask; wire [11:0] w_fl_pw_addr; wire [63:0] w_fl_info;
+				wire [31:0] w_fl_data, w_fl_pw_data, w_fl_mask; wire [11:0] w_fl_pw_addr; wire [95:0] w_fl_info;
 				wire [NG-1:0] w_pt_v, w_pt_r;
 				wire [NG*SU_PT_W-1:0] w_pt_d;
 
@@ -2642,7 +3114,7 @@ module atg_top #(
 						assign su_fl_pw_data_v[GB*32 +: 32] = w_fl_pw_data;
 						assign su_fl_go_v[GB] = w_fl_go[gg];
 						assign su_fl_mask_v[GB*32 +: 32] = w_fl_mask;
-						assign su_fl_info_v[GB*64 +: 64] = w_fl_info;
+						assign su_fl_info_v[GB*96 +: 96] = w_fl_info;
 						assign w_pt_v[gg] = su_pt_exp_valid_v[GB];
 						assign su_pt_exp_ready_v[GB] = w_pt_r[gg];
 						assign w_pt_d[gg*SU_PT_W +: SU_PT_W] = su_pt_exp_data_v[GB*SU_PT_W +: SU_PT_W];
@@ -2650,7 +3122,7 @@ module atg_top #(
 						wire [5:0] g_vl_reg; wire [4:0] g_vl_lane;
 						wire [31:0] g_vl_data, g_vl_mask; wire [7:0] g_vl_go_ptbase;
 						wire [5:0] g_fl_reg; wire [4:0] g_fl_lane;
-						wire [31:0] g_fl_data, g_fl_pw_data, g_fl_mask; wire [11:0] g_fl_pw_addr; wire [63:0] g_fl_info;
+						wire [31:0] g_fl_data, g_fl_pw_data, g_fl_mask; wire [11:0] g_fl_pw_addr; wire [95:0] g_fl_info;
 						atg_warp_dist #(.K(GS)) u_wdist_l2 (
 							.clk(clk), .rst_n(core_rst_s1_q[25]),
 							.p_vl_req(w_vl_req[gg]), .p_vl_gnt(w_vl_gnt[gg]), .p_vl_ptbase(w_vl_ptbase[gg*8 +: 8]), .p_vl_avail(w_vl_avail[gg]),
@@ -2682,7 +3154,7 @@ module atg_top #(
 							assign su_fl_pw_addr_v[(GB+gl)*12 +: 12] = g_fl_pw_addr;
 							assign su_fl_pw_data_v[(GB+gl)*32 +: 32] = g_fl_pw_data;
 							assign su_fl_mask_v[(GB+gl)*32 +: 32] = g_fl_mask;
-							assign su_fl_info_v[(GB+gl)*64 +: 64] = g_fl_info;
+							assign su_fl_info_v[(GB+gl)*96 +: 96] = g_fl_info;
 						end
 						atg_pt_exp_rt #(.K(GS), .W(SU_PT_W)) u_ptrt_l2 (
 							.clk(clk), .rst_n(core_rst_s1_q[26]),
@@ -2720,7 +3192,7 @@ module atg_top #(
 			assign su_fl_pw_data_v = {(NSU_V*32){1'b0}};
 			assign su_fl_go_v = {NSU_V{1'b0}};
 			assign su_fl_mask_v = {(NSU_V*32){1'b0}};
-			assign su_fl_info_v = {(NSU_V*64){1'b0}};
+			assign su_fl_info_v = {(NSU_V*96){1'b0}};
 			assign su_pt_exp_ready_v = {NSU_V{1'b1}};
 			wire unused_sp_ng = &{1'b0, vl_req, vl_we, vl_reg, vl_lane, vl_data, vl_go, vl_mask,
 				fl_req, fl_we, fl_reg, fl_lane, fl_data, fl_pw_we, fl_pw_addr, fl_pw_data,
@@ -2852,7 +3324,7 @@ module atg_top #(
 			end else begin : g_rop_l2
 				wire [NG-1:0] w_ex_v, w_ex_r, w_ex_hs1, w_ex_l;
 				wire [NG*16-1:0] w_ex_seq; wire [NG*32-1:0] w_ex_xy; wire [NG*4-1:0] w_ex_mask;
-				wire [NG*512-1:0] w_ex_col, w_ex_col1; wire [NG*128-1:0] w_ex_dep; wire [NG*155-1:0] w_ex_aux;
+				wire [NG*512-1:0] w_ex_col, w_ex_col1; wire [NG*128-1:0] w_ex_dep; wire [NG*167-1:0] w_ex_aux;
 				wire [15:0] w_ex_next;
 				atg_ex_rt #(.K(NG)) u_exrt_root (
 					.clk(clk), .rst_n(core_rst_s1_q[31]),
@@ -2879,7 +3351,7 @@ module atg_top #(
 						assign w_ex_hs1[gg] = su_ex_has_src1_v[GB];
 						assign w_ex_dep[gg*128 +: 128] = su_ex_depth_v[GB*128 +: 128];
 						assign w_ex_l[gg] = su_ex_last_v[GB];
-						assign w_ex_aux[gg*155 +: 155] = su_ex_aux_v[GB*155 +: 155];
+						assign w_ex_aux[gg*167 +: 167] = su_ex_aux_v[GB*167 +: 167];
 						assign su_ex_next_v[GB*16 +: 16] = w_ex_next;
 					end else begin : g_egsn
 						wire [15:0] g_ex_next;
@@ -2890,13 +3362,13 @@ module atg_top #(
 							.c_ex_mask(su_ex_mask_v[GB*4 +: GS*4]), .c_ex_color(su_ex_color_v[GB*512 +: GS*512]),
 							.c_ex_color1(su_ex_color1_v[GB*512 +: GS*512]), .c_ex_has_src1(su_ex_has_src1_v[GB +: GS]),
 							.c_ex_depth(su_ex_depth_v[GB*128 +: GS*128]), .c_ex_last(su_ex_last_v[GB +: GS]),
-							.c_ex_aux(su_ex_aux_v[GB*155 +: GS*155]), .c_ex_next(g_ex_next),
+							.c_ex_aux(su_ex_aux_v[GB*167 +: GS*167]), .c_ex_next(g_ex_next),
 							.p_ex_valid(w_ex_v[gg]), .p_ex_ready(w_ex_r[gg]),
 							.p_ex_seq(w_ex_seq[gg*16 +: 16]), .p_ex_xy(w_ex_xy[gg*32 +: 32]),
 							.p_ex_mask(w_ex_mask[gg*4 +: 4]), .p_ex_color(w_ex_col[gg*512 +: 512]),
 							.p_ex_color1(w_ex_col1[gg*512 +: 512]), .p_ex_has_src1(w_ex_hs1[gg]),
 							.p_ex_depth(w_ex_dep[gg*128 +: 128]), .p_ex_last(w_ex_l[gg]),
-							.p_ex_aux(w_ex_aux[gg*155 +: 155]), .p_ex_next(w_ex_next)
+							.p_ex_aux(w_ex_aux[gg*167 +: 167]), .p_ex_next(w_ex_next)
 						);
 						for (gl = 0; gl < GS; gl = gl + 1) begin : g_ex_shr
 							assign su_ex_next_v[(GB+gl)*16 +: 16] = g_ex_next;
@@ -2914,7 +3386,7 @@ module atg_top #(
 			assign su_ex_has_src1 = 1'b0;
 			assign su_ex_depth = 128'd0;
 			assign su_ex_last = 1'b0;
-			assign su_ex_aux = 155'd0;
+			assign su_ex_aux = 167'd0;
 			assign su_ex_ready_v = {NSU_V{1'b0}};
 			assign su_ex_next_v = {(NSU_V*16){1'b0}};
 			wire unused_sp_nrp = &{1'b0, su_ex_ready, ex_next, su_ex_valid_v, su_ex_seq_v,
@@ -2929,7 +3401,7 @@ module atg_top #(
 		                       ((NSU >= 4) ? 3 :
 		                       ((NSU >= 2) ? 2 : 1)));
 		localparam FAB_FW = LINE_BYTES * 8;
-		localparam FAB_RFW = LINE_BYTES * 8 + 10 + FAB_SU_RW;
+		localparam FAB_RFW = LINE_BYTES * 8 + 10 + FAB_SU_RW + 1;
 
 		wire fab_vl_req, fab_vl_gnt, fab_vl_avail;
 		wire [7:0] fab_vl_ptbase, fab_vl_go_ptbase;
@@ -3047,21 +3519,21 @@ module atg_top #(
 		wire        noc_st_we_u;
 		wire [8:0]  noc_st_idx_u;
 		wire [31:0] noc_st_wdata_u;
-		wire        noc_cs_kick_u, noc_cs_mesh_u, noc_lc_kick_u, noc_scrub_u;
+		wire        noc_cs_kick_u, noc_cs_mesh_u, noc_lc_kick_u, noc_scrub_u, noc_sess_abort_u;
 		wire [3:0]  noc_inv_u;
 		wire        noc_rst_n_u;
 		wire        unused_noc_rst_pipe = noc_rst_n_u;
-		atg_cp_st_pipe #(.IDX_W(9), .CTRL_W(8)) u_noc_st_pipe (
+		atg_cp_st_pipe #(.IDX_W(9), .CTRL_W(9)) u_noc_st_pipe (
 			.clk(clk), .rst_n(core_rst_s1_q[35]),
 			.in_we(ust_we), .in_idx(ust_idx), .in_wdata(st_wdata),
-			.in_ctrl({cs_kick, cs_mesh, lc_kick, inv, prot_scrub}),
+			.in_ctrl({sess_abort, cs_kick, cs_mesh, lc_kick, inv, prot_scrub}),
 			.out_we(noc_st_we_u), .out_idx(noc_st_idx_u), .out_wdata(noc_st_wdata_u),
-			.out_ctrl({noc_cs_kick_u, noc_cs_mesh_u, noc_lc_kick_u, noc_inv_u, noc_scrub_u}),
+			.out_ctrl({noc_sess_abort_u, noc_cs_kick_u, noc_cs_mesh_u, noc_lc_kick_u, noc_inv_u, noc_scrub_u}),
 			.out_rst_n(noc_rst_n_u)
 		);
 
 		`define ATG_FAB_CONNS \
-			.clk(clk), .rst_n(core_rst_s1_q[36]), .flush(1'b0), \
+			.clk(clk), .rst_n(core_rst_s1_q[36]), .flush(1'b0), .sess_abort(noc_sess_abort_u), \
 			.st_we(noc_st_we_u), .st_idx(noc_st_idx_u), .st_wdata(noc_st_wdata_u), \
 			.cs_kick(noc_cs_kick_u), .cs_mesh(noc_cs_mesh_u), .lc_kick(noc_lc_kick_u), .inv(noc_inv_u), \
 			.scrub(noc_scrub_u), .session_id(active_mmu_session), \
@@ -3111,6 +3583,17 @@ module atg_top #(
 			.LINE_SHIFT(LINE_SHIFT), .MRT_COUNT((HAS_VF != 0 && HAS_RX != 0 && HAS_ROP != 0) ? MRT_COUNT : 4'd0), .DUAL_SOURCE((HAS_ROP != 0) ? ROP_DUAL_SOURCE : 0), \
 			.SHARED_PT(SU_SHARED_PT), .HAS_GFX(SU_HAS_GFX ? 1 : 0), .HAS_TU(HAS_TU != 0 ? 1 : 0), \
 			.SKIP_EMPTY(SU_SKIP_EMPTY), \
+			.GHCI_MINOR(GHCI_MINOR), \
+			.ENABLE_DISPATCH_BASE(ENABLE_DISPATCH_BASE), \
+			.ENABLE_MULTIVIEW(ENABLE_MULTIVIEW), \
+			.ENABLE_NON_UNIFORM_TEX_IDX(ENABLE_NON_UNIFORM_TEX_IDX), \
+			.ENABLE_ZERO_INIT_WG_MEM(ENABLE_ZERO_INIT_WG_MEM), \
+			.ENABLE_STORAGE_8BIT(ENABLE_STORAGE_8BIT), \
+			.ENABLE_STORAGE_16BIT(ENABLE_STORAGE_16BIT), \
+			.ENABLE_SHADER_INT8(ENABLE_SHADER_INT8), \
+			.ENABLE_INT64_ATOMIC(ENABLE_INT64_ATOMIC), \
+			.ENABLE_INT_DOT_PRODUCT(ENABLE_INT_DOT_PRODUCT), \
+			.ENABLE_VULKAN_MEMORY_MODEL(ENABLE_VULKAN_MEMORY_MODEL), \
 			.HAS_ROP(HAS_ROP != 0 ? 1 : 0), .SU_RW(FAB_SU_RW), .FW(FAB_FW), .RFW(FAB_RFW), .PT_W(SU_PT_W)
 
 		if (NSU == 1) begin : g_fab_n1
@@ -3134,7 +3617,7 @@ module atg_top #(
 		`undef ATG_FAB_PARAMS
 
 		for (gt = 0; gt < SU_TRUNKS; gt = gt + 1) begin : g_trunk_amb
-			am_rt_to_amb #(
+			atg_rt_to_amb #(
 				.ADDR_W(UNIT_ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
 				.RW(FAB_SU_RW), .FW(FAB_FW), .RFW(FAB_RFW)
 			) u_rt_to_amb (
@@ -3153,7 +3636,8 @@ module atg_top #(
 				.m_rsp_valid(u_rsp_valid[C_SU + gt]), .m_rsp_write(u_rsp_write[C_SU + gt]),
 				.m_rsp_tag(u_rsp_tag[(C_SU + gt)*8 +: 8]),
 				.m_rsp_rdata(u_rsp_rdata[(C_SU + gt)*LINE_BITS +: LINE_BITS]),
-				.m_rsp_error(u_rsp_error[C_SU + gt])
+				.m_rsp_error(u_rsp_error[C_SU + gt]),
+				.m_rsp_nocache(u_rsp_nocache[C_SU + gt])
 			);
 		end
 	end
@@ -3192,9 +3676,10 @@ module atg_top #(
 
 		atg_mc_atom #(
 			.ADDR_W(UNIT_ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT), .NATOM(ATOM_PORTS),
-			.AW(ATOM_PORTS > 1 ? $clog2(ATOM_PORTS) : 1)
+			.AW(ATOM_PORTS > 1 ? $clog2(ATOM_PORTS) : 1),
+			.ENABLE_INT64_ATOMIC(ENABLE_INT64_ATOMIC)
 		) atom (
-			.clk(clk), .rst_n(core_rst_s1_q[38]),
+			.clk(clk), .rst_n(core_rst_s1_q[38]), .sess_abort(sess_abort),
 			.at_valid(at_valid), .at_ready(at_ready), .at_op(at_op), .at_addr(at_addr),
 			.at_a(at_a), .at_b(at_b), .at_stage(su_mc_at_stage), .at_rsp_valid(mc_at_rsp_valid), .at_old(mc_at_old),
 			.at_error(mc_at_error), .busy(atom_busy),
@@ -3241,7 +3726,7 @@ module atg_top #(
 		assign su_ex_has_src1 = 1'b0;
 		assign su_ex_depth = 128'd0;
 		assign su_ex_last = 1'b0;
-		assign su_ex_aux = 155'd0;
+		assign su_ex_aux = 167'd0;
 		assign sa_push_valid = 1'b0;
 		assign sa_push_data = {DW{1'b0}};
 		assign sa_pop_ready = 1'b0;
@@ -3277,7 +3762,7 @@ module atg_top #(
 	end
 	endgenerate
 
-	/* Hardware MMU + per-unit am_mmu_bridge (HAS_HW_WALKER=1) or flat bypass */
+	/* Hardware MMU + per-unit atg_mmu_bridge (HAS_HW_WALKER=1) or flat bypass */
 	assign active_mmu_session = (PROT && prot_unit != 6'd0) ? prot_unit_tag[3:0] : cp_active_session;
 	wire [MMU_NCLIENTS-1:0] mmu_req_valid;
 	wire [MMU_NCLIENTS*4-1:0] mmu_req_session;
@@ -3285,7 +3770,7 @@ module atg_top #(
 	wire [MMU_NCLIENTS*2-1:0] mmu_req_type;
 	wire [MMU_NCLIENTS-1:0] mmu_ack;
 	wire [MMU_NCLIENTS*PA_BITS-1:0] mmu_pa;
-	wire [MMU_NCLIENTS*6-1:0] mmu_flags;
+	wire [MMU_NCLIENTS*7-1:0] mmu_flags;
 	wire [MMU_NCLIENTS-1:0] mmu_fault;
 	wire [MMU_NCLIENTS*8-1:0] mmu_brg_inflight;
 	wire [MMU_NCLIENTS-1:0] mmu_brg_busy;
@@ -3313,6 +3798,7 @@ module atg_top #(
 		                        (HAS_SA != 0 && gi == C_SA) ? MMU_SA :
 		                        (gi >= C_SU) ? (MMU_SU + (gi - C_SU)) : 0;
 		localparam GI_EXEC = (gi >= C_SU) && !SU_NOC_ACTIVE && (((gi - C_SU) & 1) != 0);
+		localparam GI_IS_ATOM = (HAS_ATOM != 0 && gi == C_ATOM) ? 1 : 0;
 
 		if ((gi < C_SU) || !SU_NOC_ACTIVE) begin : g_exec_static
 			assign u_req_exec[gi] = GI_EXEC ? 1'b1 : 1'b0;
@@ -3324,14 +3810,16 @@ module atg_top #(
 				assign mmu_brg_inflight[GI_MMU_IDX*8 +: 8] = brg_if_cnt;
 				assign mmu_brg_busy[GI_MMU_IDX] = (|brg_if_cnt) || u_req_valid[gi];
 				assign mmu_client_mc_map[GI_MMU_IDX*8 +: 8] = gi[7:0];
-				am_mmu_bridge #(
+				atg_mmu_bridge #(
 					.UNIT_ADDR_W(UNIT_ADDR_W),
 					.MC_ADDR_W(MC_ADDR_W),
 					.VA_BITS(VA_BITS),
 					.PA_BITS(PA_BITS),
 					.LINE_BYTES(LINE_BYTES),
 					.LINE_SHIFT(LINE_SHIFT),
-					.CHECK_PERM(1)
+					.CHECK_PERM(1),
+					.HAS_PMEM(PMEM),
+					.IS_ATOM(GI_IS_ATOM)
 				) u_brg (
 					.clk(clk),
 					.rst_n(core_rst_s1_q[39]),
@@ -3352,14 +3840,16 @@ module atg_top #(
 					.u_rsp_tag(u_rsp_tag[gi*8 +: 8]),
 					.u_rsp_rdata(u_rsp_rdata[gi*LINE_BITS +: LINE_BITS]),
 					.u_rsp_error(u_rsp_error[gi]),
+					.u_rsp_nocache(u_rsp_nocache[gi]),
 					.mmu_req_valid(mmu_req_valid[GI_MMU_IDX]),
 					.mmu_req_session(mmu_req_session[GI_MMU_IDX*4 +: 4]),
 					.mmu_req_va(mmu_req_va[GI_MMU_IDX*VA_BITS +: VA_BITS]),
 					.mmu_req_type(mmu_req_type[GI_MMU_IDX*2 +: 2]),
 					.mmu_ack(mmu_ack[GI_MMU_IDX]),
 					.mmu_pa(mmu_pa[GI_MMU_IDX*PA_BITS +: PA_BITS]),
-					.mmu_flags(mmu_flags[GI_MMU_IDX*6 +: 6]),
+					.mmu_flags(mmu_flags[GI_MMU_IDX*7 +: 7]),
 					.mmu_fault(mmu_fault[GI_MMU_IDX]),
+					.sess_protected(mmu_sess_protected),
 					.m_req_valid(c_req_valid[gi]),
 					.m_req_ready(c_req_ready[gi]),
 					.m_req_write(c_req_write[gi]),
@@ -3372,11 +3862,14 @@ module atg_top #(
 					.m_req_slot(c_req_slot[gi*6 +: 6]),
 					.m_req_session(c_req_session[gi*4 +: 4]),
 					.m_req_exec_type(c_req_exec_type[gi*2 +: 2]),
+					.m_req_nocache(c_req_nocache[gi]),
+					.m_req_prot(c_req_prot[gi]),
 					.m_rsp_valid(rsp_valid[gi]),
 					.m_rsp_write(rsp_write_v[gi]),
 					.m_rsp_tag(rsp_tag_v[gi*8 +: 8]),
 					.m_rsp_rdata(rsp_rdata_v[gi*LINE_BITS +: LINE_BITS]),
 					.m_rsp_error(rsp_error_v[gi]),
+					.m_rsp_nocache(rsp_nocache[gi]),
 					.perm_fault_valid(mmu_perm_fv[GI_MMU_IDX]),
 					.perm_fault_session(mmu_perm_fs[GI_MMU_IDX*4 +: 4]),
 					.perm_fault_addr(mmu_perm_fa[GI_MMU_IDX*VA_BITS +: VA_BITS]),
@@ -3397,11 +3890,14 @@ module atg_top #(
 				assign c_req_slot[gi*6 +: 6] = u_req_slot[gi*6 +: 6];
 				assign c_req_session[gi*4 +: 4] = active_mmu_session;
 				assign c_req_exec_type[gi*2 +: 2] = u_req_exec[gi] ? 2'b10 : (u_req_write[gi] ? 2'b01 : 2'b00);
+				assign c_req_nocache[gi] = 1'b0;
+				assign c_req_prot[gi] = 1'b0;
 				assign u_rsp_valid[gi] = rsp_valid[gi];
 				assign u_rsp_write[gi] = rsp_write_v[gi];
 				assign u_rsp_tag[gi*8 +: 8] = rsp_tag_v[gi*8 +: 8];
 				assign u_rsp_rdata[gi*LINE_BITS +: LINE_BITS] = rsp_rdata_v[gi*LINE_BITS +: LINE_BITS];
 				assign u_rsp_error[gi] = rsp_error_v[gi];
+				assign u_rsp_nocache[gi] = rsp_nocache[gi];
 			end
 		end else begin : g_phys_unused
 			assign u_req_ready[gi] = 1'b0;
@@ -3410,6 +3906,7 @@ module atg_top #(
 			assign u_rsp_tag[gi*8 +: 8] = 8'd0;
 			assign u_rsp_rdata[gi*LINE_BITS +: LINE_BITS] = {LINE_BITS{1'b0}};
 			assign u_rsp_error[gi] = 1'b0;
+			assign u_rsp_nocache[gi] = 1'b0;
 			if (gi != 1) begin : g_phys_zero
 				assign u_req_valid[gi] = 1'b0;
 				assign u_req_write[gi] = 1'b0;
@@ -3430,6 +3927,8 @@ module atg_top #(
 				assign c_req_slot[1*6 +: 6] = 6'd0;
 				assign c_req_session[1*4 +: 4] = 4'd0;
 				assign c_req_exec_type[1*2 +: 2] = 2'd0;
+				assign c_req_nocache[1] = 1'b0;
+				assign c_req_prot[1] = 1'b0;
 				wire unused_no_blt = &{1'b0, u_req_line[1*UNIT_LA_W +: UNIT_LA_W],
 					u_req_chk[1], u_req_tbl[1], u_req_slot[1*6 +: 6], u_req_exec[1]};
 			end
@@ -3466,7 +3965,8 @@ module atg_top #(
 			.PA_BITS(PA_BITS),
 			.NUM_CLIENTS(MMU_NCLIENTS),
 			.FC_W(MMU_FC_W),
-			.USE_MAP_PORT(1)
+			.USE_MAP_PORT(1),
+			.HAS_PMEM(PMEM)
 		) u_cp_mmu (
 			.clk(clk),
 			.rst_n(core_rst_s1_q[40]),
@@ -3512,8 +4012,10 @@ module atg_top #(
 			.scrub_busy(su_scrub_any),
 			.su_kick(draw_kick || cs_kick),
 			.u_ok(mmu_u_ok),
+			.sw_inv(mmu_sw_inv),
 			.su_scrub(mmu_scrub),
-			.active_sess_id(mmu_active_sess_id)
+			.active_sess_id(mmu_active_sess_id),
+			.sess_protected(mmu_sess_protected)
 		);
 
 		atg_mmu #(
@@ -3567,8 +4069,10 @@ module atg_top #(
 		assign ctl_mmu_fault_client = 8'd0;
 		assign ctl_mmu_fault_addr = {VA_BITS{1'b0}};
 		assign mmu_u_ok = 1'b1;
+		assign mmu_sw_inv = 1'b0;
 		assign mmu_scrub = 1'b0;
 		assign mmu_active_sess_id = 16'd0;
+		assign mmu_sess_protected = 16'd0;
 		assign mmu_walk_req_valid = 1'b0;
 		assign mmu_walk_req_addr = {PA_BITS{1'b0}};
 		assign mmu_req_valid = {MMU_NCLIENTS{1'b0}};
@@ -3577,7 +4081,7 @@ module atg_top #(
 		assign mmu_req_type = {MMU_NCLIENTS*2{1'b0}};
 		assign mmu_ack = {MMU_NCLIENTS{1'b0}};
 		assign mmu_pa = {MMU_NCLIENTS*PA_BITS{1'b0}};
-		assign mmu_flags = {MMU_NCLIENTS*6{1'b0}};
+		assign mmu_flags = {MMU_NCLIENTS*7{1'b0}};
 		assign mmu_fault = {MMU_NCLIENTS{1'b0}};
 		assign mmu_brg_inflight = {MMU_NCLIENTS*8{1'b0}};
 		assign mmu_brg_busy = {MMU_NCLIENTS{1'b0}};
@@ -3593,7 +4097,7 @@ module atg_top #(
 	end
 	endgenerate
 
-	wire unused_ok = &{1'b0, blt_done};
+	wire unused_ok = &{1'b0, blt_done, rsp_nocache, u_rsp_nocache};
 endmodule
 
 `default_nettype wire

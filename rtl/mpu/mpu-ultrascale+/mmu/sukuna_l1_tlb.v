@@ -121,7 +121,7 @@ module sukuna_l1_tlb #(
   wire tlb_hit = |match_vec;
 
   // Priority encode match vector to index
-  (* max_fanout = 16 *) reg [2:0] hit_idx;
+  reg [2:0] hit_idx;
   integer k;
   always @(*) begin
     hit_idx = 3'd0;
@@ -129,20 +129,6 @@ module sukuna_l1_tlb #(
       if (match_vec[k]) hit_idx = k[2:0];
     end
   end
-
-  // Fast 2-LUT-level tree for paddr_w_o[31] (PMA cacheable bit, independent of hit_idx fanout)
-  (* dont_touch = "true" *) wire b31_p765 =
-    match_vec[7] ? entry_ppn_q[7][19] :
-    match_vec[6] ? entry_ppn_q[6][19] : (match_vec[5] && entry_ppn_q[5][19]);
-  (* dont_touch = "true" *) wire b31_p432 =
-    match_vec[4] ? entry_ppn_q[4][19] :
-    match_vec[3] ? entry_ppn_q[3][19] : (match_vec[2] && entry_ppn_q[2][19]);
-  (* dont_touch = "true" *) wire b31_p10 =
-    is_bare ? vaddr_w_i[31] : (match_vec[1] ? entry_ppn_q[1][19] : entry_ppn_q[0][19]);
-  (* dont_touch = "true" *) wire hit_765 = (!is_bare) && (|match_vec[7:5]);
-  (* dont_touch = "true" *) wire hit_432 = (!is_bare) && (|match_vec[4:2]);
-  (* dont_touch = "true" *) wire paddr_b31 =
-    hit_765 ? b31_p765 : hit_432 ? b31_p432 : b31_p10;
 
   // Mux selected entry translated PPN and fault based on hit_idx
   wire [PADDR_WIDTH-13:0] hit_paddr_hi    = entry_paddr_hi[hit_idx];
@@ -157,9 +143,8 @@ module sukuna_l1_tlb #(
   // Hit: in Bare mode, always hit; in Sv39 mode, CAM hit or immediate canonical fault
   assign hit_o = is_bare ? lookup_valid_i : (lookup_valid_i && (tlb_hit || canonical_fault));
 
-  // PADDR: Page offset [11:2] is always vaddr_w_i[11:2] (0 LUTs!); bit 31 uses dedicated fast tree
-  wire [PADDR_WIDTH-1:12] paddr_hi_mux = is_bare ? vaddr_w_i[PADDR_WIDTH-1:12] : translated_paddr_w[PADDR_WIDTH-1:12];
-  assign paddr_w_o = {paddr_hi_mux[PADDR_WIDTH-1:32], paddr_b31, paddr_hi_mux[30:12], vaddr_w_i[11:2]};
+  // PADDR: Page offset [11:2] is always vaddr_w_i[11:2]
+  assign paddr_w_o = {is_bare ? vaddr_w_i[PADDR_WIDTH-1:12] : translated_paddr_w[PADDR_WIDTH-1:12], vaddr_w_i[11:2]};
 
   // Page Fault: canonical address error or entry marked as fault
   assign page_fault_o = lookup_valid_i && !is_bare && (canonical_fault || (tlb_hit && hit_entry_fault));

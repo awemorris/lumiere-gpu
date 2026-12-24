@@ -23,6 +23,7 @@ typedef struct GHCI_DISP_DC_STATE {
 	uint8_t vsync_enabled;
 	GHCI_DMA_BUF event_ring_buf;
 	GHCI_DMA_BUF event_comp_buf;
+	uint64_t setup_next_seq;
 	uint64_t last_event_seq;
 	uint32_t protected_scanout_errors;
 	uint32_t event_write_errors;

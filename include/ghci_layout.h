@@ -164,4 +164,63 @@ ghci_layout_size(
 	return ghci_layout_layer_stride(image) * image->layers;
 }
 
+/*
+ * GHCI 1.1 64-bit overflow-safe layout helpers (ghci-v003.md §8.5.2):
+ * supports arbitrary compressed block dimensions (BC/ETC2 4x4, ASTC bw x bh)
+ * and ROW_ALIGN_64B without 32-bit multiplication overflow.
+ */
+static inline uint64_t
+ghci_layout_row_v11(
+	uint32_t width,
+	uint32_t level,
+	uint32_t texel_or_blk_bytes,
+	uint32_t block_w,
+	uint32_t samples,
+	uint32_t attachment,
+	uint32_t row_align_64b)
+{
+	uint64_t w = ghci_layout_extent(width, level);
+	uint64_t row;
+
+	if (block_w > 1u)
+		return ((w + block_w - 1u) / block_w) * (uint64_t)texel_or_blk_bytes;
+
+	if (samples > 1u)
+		return ((w + 1u) & ~1ull) * (uint64_t)samples * (uint64_t)texel_or_blk_bytes;
+
+	if (attachment)
+		w = (w + 1u) & ~1ull;
+
+	row = w * (uint64_t)texel_or_blk_bytes;
+	if (row_align_64b)
+		row = (row + 63ull) & ~63ull;
+	return row;
+}
+
+static inline uint64_t
+ghci_layout_plane_v11(
+	uint32_t width,
+	uint32_t height,
+	uint32_t level,
+	uint32_t texel_or_blk_bytes,
+	uint32_t block_w,
+	uint32_t block_h,
+	uint32_t samples,
+	uint32_t attachment,
+	uint32_t row_align_64b)
+{
+	uint64_t rows = ghci_layout_extent(height, level);
+	uint64_t row = ghci_layout_row_v11(width, level, texel_or_blk_bytes,
+					   block_w, samples, attachment,
+					   row_align_64b);
+	uint64_t bytes;
+
+	if (block_h > 1u)
+		rows = (rows + block_h - 1u) / block_h;
+
+	bytes = rows * row;
+	return (bytes + (uint64_t)(GHCI_LAYOUT_ALIGN - 1u)) &
+	       ~(uint64_t)(GHCI_LAYOUT_ALIGN - 1u);
+}
+
 #endif /* GHCI_LAYOUT_H */

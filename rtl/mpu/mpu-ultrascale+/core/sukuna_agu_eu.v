@@ -221,32 +221,17 @@ module sukuna_agu_eu #(
   reg [4:0]               s2_rd_q;                /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
   reg [2:0]               s2_addr_lsb_q;          /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
   reg [2:0]               s2_sign_byte_idx_q;     /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
-  reg [1:0]               s2_b0_sel_q;            /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
-  reg [1:0]               s2_b1_sel_q;            /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
-  reg [1:0]               s2_h1_sel_q;            /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
-  reg [1:0]               s2_w1_sel_q;            /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
-  reg [1:0]               s2_b1_hi_sel_q;         /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
-  reg [1:0]               s2_h1_hi_sel_q;         /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
-  (* equivalent_register_removal = "no", keep = "true" *) reg [1:0] s2_sign_idx_rep0_q;
-  (* equivalent_register_removal = "no", keep = "true" *) reg [1:0] s2_sign_idx_rep1_q;
-  (* equivalent_register_removal = "no", keep = "true" *) reg [1:0] s2_sign_idx_rep2_q;
-  (* equivalent_register_removal = "no", keep = "true" *) reg [1:0] s2_sign_idx_rep3_q;
-  (* equivalent_register_removal = "no", keep = "true" *) reg [1:0] s2_sign_idx_rep4_q;
-  (* equivalent_register_removal = "no", keep = "true" *) reg [1:0] s2_sign_idx_rep5_q;
-  (* equivalent_register_removal = "no", keep = "true" *) reg [1:0] s2_sign_idx_rep6_q;
-  (* equivalent_register_removal = "no", keep = "true" *) reg [1:0] s2_lsb_lo_rep0_q;
-  (* equivalent_register_removal = "no", keep = "true" *) reg [1:0] s2_lsb_lo_rep1_q;
-  (* equivalent_register_removal = "no", keep = "true" *) reg [1:0] s2_lsb_lo_rep2_q;
-  (* equivalent_register_removal = "no", keep = "true" *) reg [1:0] s2_lsb_lo_rep3_q;
-  (* equivalent_register_removal = "no", keep = "true" *) reg [1:0] s2_lsb_lo_rep4_q;
-  (* equivalent_register_removal = "no", keep = "true" *) reg [1:0] s2_lsb_lo_rep5_q;
-  (* equivalent_register_removal = "no", keep = "true" *) reg [1:0] s2_lsb_lo_rep6_q;
-  (* equivalent_register_removal = "no", keep = "true" *) reg [1:0] s2_lsb_lo_rep7_q;
-  reg                     s2_w1_one_q;            /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
-  reg [PADDR_WIDTH-1:2]   s2_paddr_w_q;           /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
-  reg [XLEN-1:0]          s2_wdata_q;             /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
-  reg [XLEN-1:0]          s2_orig_wdata_q;        /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
-  reg                     s2_wait_q;              /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
+  reg [1:0]               s2_b0_sel_q;
+  reg [1:0]               s2_b1_sel_q;
+  reg [1:0]               s2_h1_sel_q;
+  reg [1:0]               s2_w1_sel_q;
+  reg [1:0]               s2_b1_hi_sel_q;
+  reg [1:0]               s2_h1_hi_sel_q;
+  reg                     s2_w1_one_q;
+  reg [PADDR_WIDTH-1:2]   s2_paddr_w_q;
+  reg [XLEN-1:0]          s2_wdata_q;
+  reg [XLEN-1:0]          s2_orig_wdata_q;
+  reg                     s2_wait_q;
 
   // Dedicated Uncached Request Driving (driven cleanly from MA2 registers)
   assign uncached_req_valid_o   = s2_valid_q && s2_is_uncached_q && !s2_uncached_req_sent_q;
@@ -257,79 +242,55 @@ module sukuna_agu_eu #(
   assign uncached_req_wdata_o   = s2_wdata_q;
 
   // --------------------------------------------------------------------------
-  // Stage 3: MA2 (L1D BRAM Read Latency, Parallel Byte Alignment & Sign Extension)
+  // Stage 3: MA2 (L1D Read Latency, Parallel Byte Alignment & Sign Extension)
   // --------------------------------------------------------------------------
-  wire             resp_valid_in = s2_is_uncached_q ? uncached_resp_valid_i : l1d_resp_valid_i;
+  wire resp_valid_in = s2_is_uncached_q ? uncached_resp_valid_i : l1d_resp_valid_i;
 
-  // Replicated 4:1 sign-bit LUT6s (strictly 1 LUT6 level from l1d_rdata_i, fanout == 8 per copy!)
-  wire [1:0] s2_sign_idx_rep [0:6];
-  assign s2_sign_idx_rep[0] = s2_sign_idx_rep0_q;
-  assign s2_sign_idx_rep[1] = s2_sign_idx_rep1_q;
-  assign s2_sign_idx_rep[2] = s2_sign_idx_rep2_q;
-  assign s2_sign_idx_rep[3] = s2_sign_idx_rep3_q;
-  assign s2_sign_idx_rep[4] = s2_sign_idx_rep4_q;
-  assign s2_sign_idx_rep[5] = s2_sign_idx_rep5_q;
-  assign s2_sign_idx_rep[6] = s2_sign_idx_rep6_q;
+  wire [1:0] s2_sign_lo_idx = s2_sign_byte_idx_q[1:0];
+  wire [1:0] s2_lsb_lo      = s2_addr_lsb_q[1:0];
 
-  (* dont_touch = "true" *) wire [6:0] s2_sign_lo;
-  (* dont_touch = "true" *) wire [6:0] s2_sign_hi;
-  genvar c;
-  generate
-    for (c = 0; c < 7; c = c + 1) begin : g_sign_rep
-      assign s2_sign_lo[c] = (s2_sign_idx_rep[c] == 2'd0) ? l1d_rdata_i[7]  :
-                             (s2_sign_idx_rep[c] == 2'd1) ? l1d_rdata_i[15] :
-                             (s2_sign_idx_rep[c] == 2'd2) ? l1d_rdata_i[23] :
-                                                            l1d_rdata_i[31];
-      assign s2_sign_hi[c] = (s2_sign_idx_rep[c] == 2'd0) ? l1d_rdata_i[39] :
-                             (s2_sign_idx_rep[c] == 2'd1) ? l1d_rdata_i[47] :
-                             (s2_sign_idx_rep[c] == 2'd2) ? l1d_rdata_i[55] :
-                                                            l1d_rdata_i[63];
-    end
-  endgenerate
+  wire s2_sign_lo = (s2_sign_lo_idx == 2'd0) ? l1d_rdata_i[7]  :
+                    (s2_sign_lo_idx == 2'd1) ? l1d_rdata_i[15] :
+                    (s2_sign_lo_idx == 2'd2) ? l1d_rdata_i[23] :
+                                               l1d_rdata_i[31];
+  wire s2_sign_hi = (s2_sign_lo_idx == 2'd0) ? l1d_rdata_i[39] :
+                    (s2_sign_lo_idx == 2'd1) ? l1d_rdata_i[47] :
+                    (s2_sign_lo_idx == 2'd2) ? l1d_rdata_i[55] :
+                                               l1d_rdata_i[63];
 
-  // Single-LUT6 4:1 byte-aligners for ALL 8 bytes (strictly 1 LUT level from l1d_rdata_i!)
-  (* dont_touch = "true" *) wire [7:0] s2_align_b0_lo =
-    (s2_lsb_lo_rep0_q == 2'd0) ? l1d_rdata_i[7:0]   :
-    (s2_lsb_lo_rep0_q == 2'd1) ? l1d_rdata_i[15:8]  :
-    (s2_lsb_lo_rep0_q == 2'd2) ? l1d_rdata_i[23:16] :
-                                 l1d_rdata_i[31:24];
-  (* dont_touch = "true" *) wire [7:0] s2_align_b0_hi =
-    (s2_lsb_lo_rep0_q == 2'd0) ? l1d_rdata_i[39:32] :
-    (s2_lsb_lo_rep0_q == 2'd1) ? l1d_rdata_i[47:40] :
-    (s2_lsb_lo_rep0_q == 2'd2) ? l1d_rdata_i[55:48] :
-                                 l1d_rdata_i[63:56];
-  (* dont_touch = "true" *) wire [7:0] s2_align_b1_lo =
-    (s2_lsb_lo_rep1_q == 2'd0) ? l1d_rdata_i[15:8]  :
-    (s2_lsb_lo_rep1_q == 2'd1) ? l1d_rdata_i[23:16] :
-    (s2_lsb_lo_rep1_q == 2'd2) ? l1d_rdata_i[31:24] :
-                                 l1d_rdata_i[39:32];
-  (* dont_touch = "true" *) wire [7:0] s2_align_b2_lo =
-    (s2_lsb_lo_rep2_q == 2'd0) ? l1d_rdata_i[23:16] :
-    (s2_lsb_lo_rep2_q == 2'd1) ? l1d_rdata_i[31:24] :
-    (s2_lsb_lo_rep2_q == 2'd2) ? l1d_rdata_i[39:32] :
-                                 l1d_rdata_i[47:40];
-  (* dont_touch = "true" *) wire [7:0] s2_align_b3_lo =
-    (s2_lsb_lo_rep3_q == 2'd0) ? l1d_rdata_i[31:24] :
-    (s2_lsb_lo_rep3_q == 2'd1) ? l1d_rdata_i[39:32] :
-    (s2_lsb_lo_rep3_q == 2'd2) ? l1d_rdata_i[47:40] :
-                                 l1d_rdata_i[55:48];
-  (* dont_touch = "true" *) wire [7:0] s2_align_b4_lo =
-    (s2_lsb_lo_rep4_q == 2'd0) ? l1d_rdata_i[39:32] :
-    (s2_lsb_lo_rep4_q == 2'd1) ? l1d_rdata_i[47:40] :
-    (s2_lsb_lo_rep4_q == 2'd2) ? l1d_rdata_i[55:48] :
-                                 l1d_rdata_i[63:56];
-  (* dont_touch = "true" *) wire [7:0] s2_align_b5_lo =
-    (s2_lsb_lo_rep5_q == 2'd0) ? l1d_rdata_i[47:40] :
-    (s2_lsb_lo_rep5_q == 2'd1) ? l1d_rdata_i[55:48] :
-    (s2_lsb_lo_rep5_q == 2'd2) ? l1d_rdata_i[63:56] :
-                                 8'd0;
-  (* dont_touch = "true" *) wire [7:0] s2_align_b6_lo =
-    (s2_lsb_lo_rep6_q == 2'd0) ? l1d_rdata_i[55:48] :
-    (s2_lsb_lo_rep6_q == 2'd1) ? l1d_rdata_i[63:56] :
-                                 8'd0;
-  (* dont_touch = "true" *) wire [7:0] s2_align_b7_lo =
-    (s2_lsb_lo_rep7_q == 2'd0) ? l1d_rdata_i[63:56] :
-                                 8'd0;
+  wire [7:0] s2_align_b0_lo =
+    (s2_lsb_lo == 2'd0) ? l1d_rdata_i[7:0]   :
+    (s2_lsb_lo == 2'd1) ? l1d_rdata_i[15:8]  :
+    (s2_lsb_lo == 2'd2) ? l1d_rdata_i[23:16] : l1d_rdata_i[31:24];
+  wire [7:0] s2_align_b0_hi =
+    (s2_lsb_lo == 2'd0) ? l1d_rdata_i[39:32] :
+    (s2_lsb_lo == 2'd1) ? l1d_rdata_i[47:40] :
+    (s2_lsb_lo == 2'd2) ? l1d_rdata_i[55:48] : l1d_rdata_i[63:56];
+  wire [7:0] s2_align_b1_lo =
+    (s2_lsb_lo == 2'd0) ? l1d_rdata_i[15:8]  :
+    (s2_lsb_lo == 2'd1) ? l1d_rdata_i[23:16] :
+    (s2_lsb_lo == 2'd2) ? l1d_rdata_i[31:24] : l1d_rdata_i[39:32];
+  wire [7:0] s2_align_b2_lo =
+    (s2_lsb_lo == 2'd0) ? l1d_rdata_i[23:16] :
+    (s2_lsb_lo == 2'd1) ? l1d_rdata_i[31:24] :
+    (s2_lsb_lo == 2'd2) ? l1d_rdata_i[39:32] : l1d_rdata_i[47:40];
+  wire [7:0] s2_align_b3_lo =
+    (s2_lsb_lo == 2'd0) ? l1d_rdata_i[31:24] :
+    (s2_lsb_lo == 2'd1) ? l1d_rdata_i[39:32] :
+    (s2_lsb_lo == 2'd2) ? l1d_rdata_i[47:40] : l1d_rdata_i[55:48];
+  wire [7:0] s2_align_b4_lo =
+    (s2_lsb_lo == 2'd0) ? l1d_rdata_i[39:32] :
+    (s2_lsb_lo == 2'd1) ? l1d_rdata_i[47:40] :
+    (s2_lsb_lo == 2'd2) ? l1d_rdata_i[55:48] : l1d_rdata_i[63:56];
+  wire [7:0] s2_align_b5_lo =
+    (s2_lsb_lo == 2'd0) ? l1d_rdata_i[47:40] :
+    (s2_lsb_lo == 2'd1) ? l1d_rdata_i[55:48] :
+    (s2_lsb_lo == 2'd2) ? l1d_rdata_i[63:56] : 8'd0;
+  wire [7:0] s2_align_b6_lo =
+    (s2_lsb_lo == 2'd0) ? l1d_rdata_i[55:48] :
+    (s2_lsb_lo == 2'd1) ? l1d_rdata_i[63:56] : 8'd0;
+  wire [7:0] s2_align_b7_lo =
+    (s2_lsb_lo == 2'd0) ? l1d_rdata_i[63:56] : 8'd0;
 
   // Non-critical Uncached / AMO / SC / constant-fill path (decoupled from l1d_rdata_i)
   reg s2_unc_raw_sign;
@@ -379,57 +340,56 @@ module sukuna_agu_eu #(
   wire [XLEN-1:0] amo_rdata_fmt = is_word_amo ? {{32{amo_word_shifted[31]}}, amo_word_shifted} : amo_rdata_q;
 
   wire [63:0] s2_l1d_const_fill = {{32{s2_w1_one_q}}, 32'd0};
-  (* dont_touch = "true" *) wire [63:0] s2_non_l1d_data =
+  wire [63:0] s2_non_l1d_data =
     (agu_state_q == S_AGU_SC)    ? 64'd1 :
     (agu_state_q == S_AGU_STORE) ? (sc_success_q ? 64'd0 : amo_rdata_fmt) :
     s2_is_uncached_q             ? s2_unc_formatted :
                                    s2_l1d_const_fill;
 
-  (* dont_touch = "true" *) wire [7:0] s2_align_b1_hi =
+  wire [7:0] s2_align_b1_hi =
     (s2_b1_hi_sel_q == 2'd0) ? l1d_rdata_i[47:40] :
     (s2_b1_hi_sel_q == 2'd1) ? l1d_rdata_i[55:48] :
     (s2_b1_hi_sel_q == 2'd2) ? l1d_rdata_i[63:56] :
                                s2_non_l1d_data[15:8];
-  (* dont_touch = "true" *) wire [7:0] s2_align_b2_hi =
+  wire [7:0] s2_align_b2_hi =
     (s2_h1_hi_sel_q == 2'd0) ? l1d_rdata_i[55:48] :
     (s2_h1_hi_sel_q == 2'd1) ? l1d_rdata_i[63:56] :
                                s2_non_l1d_data[23:16];
-  (* dont_touch = "true" *) wire [7:0] s2_align_b3_hi =
+  wire [7:0] s2_align_b3_hi =
     (s2_h1_hi_sel_q == 2'd0) ? l1d_rdata_i[63:56] :
                                s2_non_l1d_data[31:24];
 
-  // Single-LUT6 4:1 final merge per bit into buf_raw_data_q (strictly 2 LUT levels total from l1d_rdata_i!)
-  (* dont_touch = "true" *) wire [63:0] s2_next_buf_data;
+  wire [63:0] s2_next_buf_data;
   assign s2_next_buf_data[7:0]   = (s2_b0_sel_q == 2'b01) ? s2_align_b0_lo :
                                    (s2_b0_sel_q == 2'b10) ? s2_align_b0_hi :
                                                             s2_non_l1d_data[7:0];
   assign s2_next_buf_data[15:8]  = (s2_b1_sel_q == 2'b01) ? s2_align_b1_lo :
-                                   (s2_b1_sel_q == 2'b10) ? {8{s2_sign_lo[0]}} :
-                                   (s2_b1_sel_q == 2'b11) ? {8{s2_sign_hi[0]}} :
+                                   (s2_b1_sel_q == 2'b10) ? {8{s2_sign_lo}} :
+                                   (s2_b1_sel_q == 2'b11) ? {8{s2_sign_hi}} :
                                                             s2_align_b1_hi;
   assign s2_next_buf_data[23:16] = (s2_h1_sel_q == 2'b01) ? s2_align_b2_lo :
-                                   (s2_h1_sel_q == 2'b10) ? {8{s2_sign_lo[1]}} :
-                                   (s2_h1_sel_q == 2'b11) ? {8{s2_sign_hi[1]}} :
+                                   (s2_h1_sel_q == 2'b10) ? {8{s2_sign_lo}} :
+                                   (s2_h1_sel_q == 2'b11) ? {8{s2_sign_hi}} :
                                                             s2_align_b2_hi;
   assign s2_next_buf_data[31:24] = (s2_h1_sel_q == 2'b01) ? s2_align_b3_lo :
-                                   (s2_h1_sel_q == 2'b10) ? {8{s2_sign_lo[2]}} :
-                                   (s2_h1_sel_q == 2'b11) ? {8{s2_sign_hi[2]}} :
+                                   (s2_h1_sel_q == 2'b10) ? {8{s2_sign_lo}} :
+                                   (s2_h1_sel_q == 2'b11) ? {8{s2_sign_hi}} :
                                                             s2_align_b3_hi;
   assign s2_next_buf_data[39:32] = (s2_w1_sel_q == 2'b01) ? s2_align_b4_lo :
-                                   (s2_w1_sel_q == 2'b10) ? {8{s2_sign_lo[3]}} :
-                                   (s2_w1_sel_q == 2'b11) ? {8{s2_sign_hi[3]}} :
+                                   (s2_w1_sel_q == 2'b10) ? {8{s2_sign_lo}} :
+                                   (s2_w1_sel_q == 2'b11) ? {8{s2_sign_hi}} :
                                                             s2_non_l1d_data[39:32];
   assign s2_next_buf_data[47:40] = (s2_w1_sel_q == 2'b01) ? s2_align_b5_lo :
-                                   (s2_w1_sel_q == 2'b10) ? {8{s2_sign_lo[4]}} :
-                                   (s2_w1_sel_q == 2'b11) ? {8{s2_sign_hi[4]}} :
+                                   (s2_w1_sel_q == 2'b10) ? {8{s2_sign_lo}} :
+                                   (s2_w1_sel_q == 2'b11) ? {8{s2_sign_hi}} :
                                                             s2_non_l1d_data[47:40];
   assign s2_next_buf_data[55:48] = (s2_w1_sel_q == 2'b01) ? s2_align_b6_lo :
-                                   (s2_w1_sel_q == 2'b10) ? {8{s2_sign_lo[5]}} :
-                                   (s2_w1_sel_q == 2'b11) ? {8{s2_sign_hi[5]}} :
+                                   (s2_w1_sel_q == 2'b10) ? {8{s2_sign_lo}} :
+                                   (s2_w1_sel_q == 2'b11) ? {8{s2_sign_hi}} :
                                                             s2_non_l1d_data[55:48];
   assign s2_next_buf_data[63:56] = (s2_w1_sel_q == 2'b01) ? s2_align_b7_lo :
-                                   (s2_w1_sel_q == 2'b10) ? {8{s2_sign_lo[6]}} :
-                                   (s2_w1_sel_q == 2'b11) ? {8{s2_sign_hi[6]}} :
+                                   (s2_w1_sel_q == 2'b10) ? {8{s2_sign_lo}} :
+                                   (s2_w1_sel_q == 2'b11) ? {8{s2_sign_hi}} :
                                                             s2_non_l1d_data[63:56];
 
   // WB Output Holding Registers (Pure FF outputs to WB / EX forwarding)
@@ -570,21 +530,6 @@ module sukuna_agu_eu #(
       s2_w1_sel_q            <= 2'd0;
       s2_b1_hi_sel_q         <= 2'd0;
       s2_h1_hi_sel_q         <= 2'd0;
-      s2_sign_idx_rep0_q     <= 2'd0;
-      s2_sign_idx_rep1_q     <= 2'd0;
-      s2_sign_idx_rep2_q     <= 2'd0;
-      s2_sign_idx_rep3_q     <= 2'd0;
-      s2_sign_idx_rep4_q     <= 2'd0;
-      s2_sign_idx_rep5_q     <= 2'd0;
-      s2_sign_idx_rep6_q     <= 2'd0;
-      s2_lsb_lo_rep0_q       <= 2'd0;
-      s2_lsb_lo_rep1_q       <= 2'd0;
-      s2_lsb_lo_rep2_q       <= 2'd0;
-      s2_lsb_lo_rep3_q       <= 2'd0;
-      s2_lsb_lo_rep4_q       <= 2'd0;
-      s2_lsb_lo_rep5_q       <= 2'd0;
-      s2_lsb_lo_rep6_q       <= 2'd0;
-      s2_lsb_lo_rep7_q       <= 2'd0;
       s2_w1_one_q            <= 1'b0;
       s2_paddr_w_q           <= {(PADDR_WIDTH-2){1'b0}};
       s2_wdata_q             <= {XLEN{1'b0}};
@@ -638,21 +583,6 @@ module sukuna_agu_eu #(
         s2_w1_sel_q        <= s1_w1_sel;
         s2_b1_hi_sel_q     <= s1_b1_hi_sel;
         s2_h1_hi_sel_q     <= s1_h1_hi_sel;
-        s2_sign_idx_rep0_q <= s1_sign_byte_idx[1:0];
-        s2_sign_idx_rep1_q <= s1_sign_byte_idx[1:0];
-        s2_sign_idx_rep2_q <= s1_sign_byte_idx[1:0];
-        s2_sign_idx_rep3_q <= s1_sign_byte_idx[1:0];
-        s2_sign_idx_rep4_q <= s1_sign_byte_idx[1:0];
-        s2_sign_idx_rep5_q <= s1_sign_byte_idx[1:0];
-        s2_sign_idx_rep6_q <= s1_sign_byte_idx[1:0];
-        s2_lsb_lo_rep0_q   <= s1_addr_lsb_q[1:0];
-        s2_lsb_lo_rep1_q   <= s1_addr_lsb_q[1:0];
-        s2_lsb_lo_rep2_q   <= s1_addr_lsb_q[1:0];
-        s2_lsb_lo_rep3_q   <= s1_addr_lsb_q[1:0];
-        s2_lsb_lo_rep4_q   <= s1_addr_lsb_q[1:0];
-        s2_lsb_lo_rep5_q   <= s1_addr_lsb_q[1:0];
-        s2_lsb_lo_rep6_q   <= s1_addr_lsb_q[1:0];
-        s2_lsb_lo_rep7_q   <= s1_addr_lsb_q[1:0];
         s2_w1_one_q        <= s1_w1_one;
         s2_paddr_w_q       <= dtlb_paddr_w_i;
         s2_wdata_q         <= s1_wdata_q;

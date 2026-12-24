@@ -16,6 +16,7 @@
 #include "ghci_session.h"
 
 NTSTATUS ghci_submit_virtual(GHCI_CONTEXT *ctx, uint64_t cmd_gpu_va, uint32_t cmd_dwords, uint32_t node_ordinal, uint64_t submission_fence_id);
+NTSTATUS ghci_submit_virtual_inline(GHCI_CONTEXT *ctx, const uint32_t *cmd_dwords_buf, uint32_t cmd_dwords, uint32_t node_ordinal, uint64_t submission_fence_id);
 NTSTATUS ghci_submit_flat(GHCI_CONTEXT *ctx, const uint32_t *cmd_dwords_buf, uint32_t cmd_dwords, uint32_t node_ordinal, uint64_t submission_fence_id);
 NTSTATUS ghci_signal_monitored_fence(GHCI_CONTEXT *ctx, uint64_t fence_gpu_va, uint64_t value);
 NTSTATUS ghci_wait_monitored_fence(GHCI_CONTEXT *ctx, uint64_t fence_gpu_va, uint64_t wait_value);

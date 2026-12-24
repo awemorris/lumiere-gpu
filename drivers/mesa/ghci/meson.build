@@ -99,4 +99,18 @@ if with_ghci_vk and with_tools.contains('drm-shim') and with_tests
     depends : [libvulkan_ghci, libghci_noop_drm_shim],
     suite : ['ghci'],
   )
+  test(
+    'ghcivk_v13_mmu_nosec',
+    ghcivk_v13_test,
+    args : [libvulkan_ghci.full_path()],
+    env : [
+      'LD_PRELOAD=' + libghci_noop_drm_shim.full_path(),
+      'GHCI_SHIM_V11=1',
+      'GHCI_SHIM_MMU=1',
+      'GHCI_SHIM_VRAM=1',
+      'GHCI_SHIM_NO_SECONDARY_RING=1',
+    ],
+    depends : [libvulkan_ghci, libghci_noop_drm_shim],
+    suite : ['ghci'],
+  )
 endif

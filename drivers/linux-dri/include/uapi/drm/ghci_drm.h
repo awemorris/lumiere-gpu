@@ -356,8 +356,10 @@ struct drm_ghci_vm_bind {
 
 /**
  * struct drm_ghci_submit_chunk - a run of GHCI command packets
- * @addr: flat: a user pointer that the kernel copies; MMU: the GPU virtual
- *        address of the packets in the VM
+ * @addr: MMU with CAP_SECONDARY_RING: the 64-byte-aligned GPU virtual address
+ *        of the packets in the VM (executed via CMD_EXECUTE_COMMANDS);
+ *        flat, PROT, or MMU without CAP_SECONDARY_RING: a user pointer that
+ *        the kernel copies, validates, and emits inline onto the primary ring
  * @dwords: the size in dwords; a chunk holds whole packets
  * @flags: zero
  */

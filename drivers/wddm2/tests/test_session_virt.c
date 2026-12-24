@@ -12,7 +12,6 @@
 
 #include "mock_dxgkrnl.h"
 
-#include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -55,9 +54,9 @@ test_eviction_over_max_sessions(void)
 	cfg.max_sessions = 15;
 	cfg.force_need_pt_mem_once = 1;
 
-	assert(mock_dxgkrnl_init(&m, &cfg) == 0);
-	assert(m.hw.mmu_enabled == 1);
-	assert(m.adapter.max_sessions == 15);
+	TEST_CHECK(mock_dxgkrnl_init(&m, &cfg) == 0);
+	TEST_CHECK(m.hw.mmu_enabled == 1);
+	TEST_CHECK(m.adapter.max_sessions == 15);
 
 	/* Creates 64 logical process VMs with VM 0 pinned for the compositor. */
 	for (i = 0; i < 64u; i++) {
@@ -65,10 +64,10 @@ test_eviction_over_max_sessions(void)
 		if (i == 0)
 			pinned = 1u;
 
-		assert(NT_SUCCESS(ghci_vm_create(&m.adapter, pinned, &vms[i])));
-		assert(vms[i]->logical_session_id >= GHCI_SESSION_CLIENT_MIN);
-		assert(vms[i]->logical_session_id <= GHCI_SESSION_CLIENT_MAX);
-		assert(NT_SUCCESS(ghci_vidmm_update_page_table(&m.adapter,
+		TEST_CHECK(NT_SUCCESS(ghci_vm_create(&m.adapter, pinned, &vms[i])));
+		TEST_CHECK(vms[i]->logical_session_id >= GHCI_SESSION_CLIENT_MIN);
+		TEST_CHECK(vms[i]->logical_session_id <= GHCI_SESSION_CLIENT_MAX);
+		TEST_CHECK(NT_SUCCESS(ghci_vidmm_update_page_table(&m.adapter,
 							       vms[i],
 							       0x100000ULL + i * 0x10000ULL,
 							       0x20000000ULL + i * 0x10000ULL,
@@ -84,7 +83,7 @@ test_eviction_over_max_sessions(void)
 
 	/* Submits across all 64 VMs, forcing LRU eviction above 15 HW slots. */
 	for (i = 0; i < 64u; i++) {
-		assert(NT_SUCCESS(ghci_submit_virtual(&ctxs[i],
+		TEST_CHECK(NT_SUCCESS(ghci_submit_virtual(&ctxs[i],
 						      0x100000ULL + i * 0x10000ULL,
 						      16u,
 						      0,
@@ -93,16 +92,16 @@ test_eviction_over_max_sessions(void)
 
 	ghci_process_irq_or_poll(&m.adapter);
 
-	assert(m.hw.illegal_session_packet_seen == 0);
-	assert(m.hw.max_concurrent_sessions_seen <= 15u);
-	assert(m.adapter.session_mgr->eviction_count == (64u - 15u));
-	assert(m.adapter.session_mgr->replay_map_count > 0);
-	assert(vms[0]->hw_session_open == 1);
+	TEST_CHECK(m.hw.illegal_session_packet_seen == 0);
+	TEST_CHECK(m.hw.max_concurrent_sessions_seen <= 15u);
+	TEST_CHECK(m.adapter.session_mgr->eviction_count == (64u - 15u));
+	TEST_CHECK(m.adapter.session_mgr->replay_map_count > 0);
+	TEST_CHECK(vms[0]->hw_session_open == 1);
 
 	/* Exercises monitored fence signal (CMD_WRITE_MEM) and wait (CMD_WAIT_FENCE). */
-	assert(NT_SUCCESS(ghci_signal_monitored_fence(&ctxs[0], 0x100000ULL, 42ULL)));
-	assert(m.hw.cnt_write_mem == 1);
-	assert(NT_SUCCESS(ghci_wait_monitored_fence(&ctxs[0], 0x100000ULL, 42ULL)));
+	TEST_CHECK(NT_SUCCESS(ghci_signal_monitored_fence(&ctxs[0], 0x100000ULL, 42ULL)));
+	TEST_CHECK(m.hw.cnt_write_mem == 1);
+	TEST_CHECK(NT_SUCCESS(ghci_wait_monitored_fence(&ctxs[0], 0x100000ULL, 42ULL)));
 
 	/* Injects a fault on VM 0 and verifies innocent VM 63 remains unaffected. */
 	mock_ghci_hw_inject_session_fault(&m.hw,
@@ -110,27 +109,27 @@ test_eviction_over_max_sessions(void)
 					  GHCI_FAULT_KIND_PAGE_FAULT,
 					  0xDEAD0000ULL);
 	ghci_process_irq_or_poll(&m.adapter);
-	assert(vms[0]->guilty_fault == 1);
-	assert(vms[0]->hw_session_open == 0);
-	assert(vms[63]->guilty_fault == 0);
-	assert(ghci_submit_virtual(&ctxs[0], 0x100000ULL, 8u, 0, 99u) == STATUS_DEVICE_HUNG);
-	assert(NT_SUCCESS(ghci_submit_virtual(&ctxs[63],
+	TEST_CHECK(vms[0]->guilty_fault == 1);
+	TEST_CHECK(vms[0]->hw_session_open == 0);
+	TEST_CHECK(vms[63]->guilty_fault == 0);
+	TEST_CHECK(ghci_submit_virtual(&ctxs[0], 0x100000ULL, 8u, 0, 99u) == STATUS_DEVICE_HUNG);
+	TEST_CHECK(NT_SUCCESS(ghci_submit_virtual(&ctxs[63],
 					      0x100000ULL + 63u * 0x10000ULL,
 					      8u,
 					      0,
 					      100u)));
 
 	/* Exercises TDR reset and lazy shadow VMA replay on next submit. */
-	assert(NT_SUCCESS(ghci_tdr_reset_from_timeout(&m.adapter)));
-	assert(m.adapter.tdr_reset_count == 1);
-	assert(m.hw.mmu_enabled == 1);
-	assert(vms[63]->hw_session_open == 0);
-	assert(NT_SUCCESS(ghci_submit_virtual(&ctxs[63],
+	TEST_CHECK(NT_SUCCESS(ghci_tdr_reset_from_timeout(&m.adapter)));
+	TEST_CHECK(m.adapter.tdr_reset_count == 1);
+	TEST_CHECK(m.hw.mmu_enabled == 1);
+	TEST_CHECK(vms[63]->hw_session_open == 0);
+	TEST_CHECK(NT_SUCCESS(ghci_submit_virtual(&ctxs[63],
 					      0x100000ULL + 63u * 0x10000ULL,
 					      8u,
 					      0,
 					      101u)));
-	assert(vms[63]->hw_session_open == 1);
+	TEST_CHECK(vms[63]->hw_session_open == 1);
 
 	for (i = 0; i < 64u; i++)
 		ghci_vm_destroy(&m.adapter, vms[i]);
@@ -154,13 +153,13 @@ test_no_eviction_when_within_max_sessions(void)
 	cfg.cap_mmu = 1;
 	cfg.max_sessions = 64;
 
-	assert(mock_dxgkrnl_init(&m, &cfg) == 0);
-	assert(m.adapter.max_sessions == 64);
+	TEST_CHECK(mock_dxgkrnl_init(&m, &cfg) == 0);
+	TEST_CHECK(m.adapter.max_sessions == 64);
 
 	/* Creates and submits on 40 VMs without exceeding hardware slots. */
 	for (i = 0; i < 40u; i++) {
-		assert(NT_SUCCESS(ghci_vm_create(&m.adapter, 0, &vms[i])));
-		assert(NT_SUCCESS(ghci_vidmm_update_page_table(&m.adapter,
+		TEST_CHECK(NT_SUCCESS(ghci_vm_create(&m.adapter, 0, &vms[i])));
+		TEST_CHECK(NT_SUCCESS(ghci_vidmm_update_page_table(&m.adapter,
 							       vms[i],
 							       0x200000ULL,
 							       0x30000000ULL,
@@ -171,14 +170,14 @@ test_no_eviction_when_within_max_sessions(void)
 		devs[i].vm = vms[i];
 		ctxs[i].device = &devs[i];
 		ctxs[i].invalidated = 0;
-		assert(NT_SUCCESS(ghci_submit_virtual(&ctxs[i], 0x200000ULL, 8u, 0, i + 1u)));
+		TEST_CHECK(NT_SUCCESS(ghci_submit_virtual(&ctxs[i], 0x200000ULL, 8u, 0, i + 1u)));
 	}
 
 	/* Verifies zero evictions and zero session-close packets were emitted. */
-	assert(m.hw.illegal_session_packet_seen == 0);
-	assert(m.adapter.session_mgr->eviction_count == 0);
-	assert(m.hw.cnt_session_close == 0);
-	assert(m.hw.open_count == 40u);
+	TEST_CHECK(m.hw.illegal_session_packet_seen == 0);
+	TEST_CHECK(m.adapter.session_mgr->eviction_count == 0);
+	TEST_CHECK(m.hw.cnt_session_close == 0);
+	TEST_CHECK(m.hw.open_count == 40u);
 
 	for (i = 0; i < 40u; i++)
 		ghci_vm_destroy(&m.adapter, vms[i]);
@@ -201,21 +200,21 @@ test_prot_mode_no_grant(void)
 	cfg.max_sessions = 15;
 	cfg.prot_grants_max = 1;
 
-	assert(mock_dxgkrnl_init(&m, &cfg) == 0);
-	assert(m.adapter.cap_mmu == 0);
-	assert(m.adapter.cap_prot == 1);
-	assert(NT_SUCCESS(ghci_vm_create(&m.adapter, 0, &vm)));
+	TEST_CHECK(mock_dxgkrnl_init(&m, &cfg) == 0);
+	TEST_CHECK(m.adapter.cap_mmu == 0);
+	TEST_CHECK(m.adapter.cap_prot == 1);
+	TEST_CHECK(NT_SUCCESS(ghci_vm_create(&m.adapter, 0, &vm)));
 
-	assert(NT_SUCCESS(ghci_acquire_hw_session(&m.adapter, vm)));
+	TEST_CHECK(NT_SUCCESS(ghci_acquire_hw_session(&m.adapter, vm)));
 
 	/* Consumes the single read-only grant, then expects STATUS_NO_MEMORY. */
-	assert(NT_SUCCESS(ghci_vm_map_range(&m.adapter,
+	TEST_CHECK(NT_SUCCESS(ghci_vm_map_range(&m.adapter,
 					    vm,
 					    0x1000ULL,
 					    0x1000ULL,
 					    0x1000ULL,
 					    GHCI_VM_FLAG_READ)));
-	assert(ghci_vm_map_range(&m.adapter,
+	TEST_CHECK(ghci_vm_map_range(&m.adapter,
 				 vm,
 				 0x2000ULL,
 				 0x2000ULL,

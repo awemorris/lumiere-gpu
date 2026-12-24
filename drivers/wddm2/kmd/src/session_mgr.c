@@ -10,6 +10,7 @@
  */
 
 #include "ghci_session.h"
+#include "ghci_hw.h"
 #include "ghci_ring.h"
 #include "ghci_pkt_emit.h"
 
@@ -614,8 +615,7 @@ free_vm_pt_allocs(
 	cur = vm->pt_allocs;
 	while (cur != NULL) {
 		next = cur->next;
-		if (a->free_dma_fn != NULL)
-			a->free_dma_fn(a, &cur->buf);
+		ghci_pt_free_mem(a, &cur->buf);
 
 		ghci_kfree(cur);
 		cur = next;
@@ -624,8 +624,8 @@ free_vm_pt_allocs(
 	vm->pt_allocs = NULL;
 
 	/* Frees the initial root page table if one was allocated. */
-	if (vm->init_pt.cpu_va != NULL && a->free_dma_fn != NULL)
-		a->free_dma_fn(a, &vm->init_pt);
+	if (vm->init_pt.dma_pa != 0)
+		ghci_pt_free_mem(a, &vm->init_pt);
 
 	memset(&vm->init_pt, 0, sizeof(vm->init_pt));
 }
@@ -699,7 +699,7 @@ emit_hw_vm_map(
 
 		pkt = ghci_ring_begin_packet(a, dwords);
 		if (pkt == NULL)
-			return STATUS_TIMEOUT;
+			return STATUS_IO_TIMEOUT;
 
 		ghci_pkt_writer_init(&w, pkt, dwords);
 		ghci_pkt_emit_vm_map(&w,
@@ -736,13 +736,14 @@ emit_hw_vm_map(
 			if (req_align < 64u)
 				req_align = 4096u;
 
-			rc = a->alloc_dma_fn(a, req_bytes, req_align, a->host_limit, &pa_node->buf);
+			rc = ghci_pt_alloc_mem(a, req_bytes, req_align, &pa_node->buf);
 			if (rc != 0) {
 				ghci_kfree(pa_node);
 				return STATUS_NO_MEMORY;
 			}
 
-			memset(pa_node->buf.cpu_va, 0, pa_node->buf.size_bytes);
+			if (!pa_node->buf.is_vram && pa_node->buf.cpu_va != NULL)
+				memset(pa_node->buf.cpu_va, 0, pa_node->buf.size_bytes);
 			pa_node->next = vm->pt_allocs;
 			vm->pt_allocs = pa_node;
 			pt_pa = pa_node->buf.dma_pa;
@@ -778,7 +779,7 @@ emit_hw_vm_unmap(
 	/* Submits CMD_VM_UNMAP for the target session and VA range. */
 	pkt = ghci_ring_begin_packet(a, dwords);
 	if (pkt == NULL)
-		return STATUS_TIMEOUT;
+		return STATUS_IO_TIMEOUT;
 
 	ghci_pkt_writer_init(&w, pkt, dwords);
 	ghci_pkt_emit_vm_unmap(&w,
@@ -819,7 +820,7 @@ emit_hw_session_close(
 	/* Submits CMD_SESSION_CLOSE and waits for the slot to drain. */
 	pkt = ghci_ring_begin_packet(a, dwords);
 	if (pkt == NULL)
-		return STATUS_TIMEOUT;
+		return STATUS_IO_TIMEOUT;
 
 	ghci_pkt_writer_init(&w, pkt, dwords);
 	ghci_pkt_emit_session_close(&w, victim->logical_session_id);
@@ -861,29 +862,33 @@ emit_hw_session_open(
 	init_pa = 0;
 	init_bytes = 0;
 
-	/* Allocates the root page table when the hardware MMU is enabled. */
+	/* Allocates the root page table when the hardware MMU is enabled:
+	 * VRAM carveout on discrete, host DMA on UMA (§11.2 l.2455-2458). */
 	if (a->cap_mmu) {
 		align = a->pt_mem_info.init_pt_align;
 		if (align < 64u)
 			align = 4096u;
 
-		rc = a->alloc_dma_fn(a,
-				     a->pt_mem_info.init_pt_bytes,
-				     align,
-				     a->host_limit,
-				     &vm->init_pt);
+		rc = ghci_pt_alloc_mem(a,
+				       a->pt_mem_info.init_pt_bytes,
+				       align,
+				       &vm->init_pt);
 		if (rc != 0)
 			return STATUS_NO_MEMORY;
 
-		memset(vm->init_pt.cpu_va, 0, vm->init_pt.size_bytes);
+		if (!vm->init_pt.is_vram && vm->init_pt.cpu_va != NULL)
+			memset(vm->init_pt.cpu_va, 0, vm->init_pt.size_bytes);
 		init_pa = vm->init_pt.dma_pa;
 		init_bytes = vm->init_pt.size_bytes;
 	}
 
 	/* Emits CMD_SESSION_OPEN and registers the VM at the MRU head. */
 	pkt = ghci_ring_begin_packet(a, dwords);
-	if (pkt == NULL)
-		return STATUS_TIMEOUT;
+	if (pkt == NULL) {
+		if (vm->init_pt.dma_pa != 0)
+			ghci_pt_free_mem(a, &vm->init_pt);
+		return STATUS_IO_TIMEOUT;
+	}
 
 	ghci_pkt_writer_init(&w, pkt, dwords);
 	ghci_pkt_emit_session_open_ex(&w,

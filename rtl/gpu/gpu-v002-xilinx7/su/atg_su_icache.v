@@ -67,16 +67,6 @@ localparam V_SH = (V_SW > 1) ? $clog2(V_SW) : 1;
 localparam N_LEQ = (LA_W + 2) / 3;
 
 wire rst_p = !rst_n;
-	wire [15:0] en_post_ic0 = {16{1'b1}};
-	wire [15:0] en_post_ic1 = {16{1'b1}};
-	wire [15:0] en_post_ic2 = {16{1'b1}};
-	wire [15:0] en_post_ic3 = {16{1'b1}};
-	wire [15:0] en_post_ic4 = {16{1'b1}};
-	wire [15:0] en_post_ic5 = {16{1'b1}};
-	wire [31:0] en_post_cam0 = {32{1'b1}};
-	wire [31:0] en_post_cam1 = {32{1'b1}};
-	wire [15:0] en_post_fwe = {16{1'b1}};
-	wire [3:0] en_post_sresp = {4{1'b1}};
 	reg [1:0] state;
 
 reg [3:0] st_idle_m_r;
@@ -95,8 +85,8 @@ wire rsp_v_ctl, rsp_v_d, rsp_v_tag;
 	assign rsp_v_ctl = rsp_valid;
 	assign rsp_v_d = rsp_valid;
 assign rsp_v_tag = rsp_valid;
-wire rsp_wr_ctl = rsp_write && en_post_ic5[8];
-wire rsp_wr_tag = rsp_write && en_post_ic5[9];
+wire rsp_wr_ctl = rsp_write;
+wire rsp_wr_tag = rsp_write;
 wire st_mwait_nxt = (state == S_MREQ) ? req_ready : ((state == S_MWAIT) ? !(rsp_v_ctl && !rsp_wr_ctl) : 1'b0);
 wire st_mwait_nxt_d, st_mwait_nxt_f0, st_mwait_nxt_f1;
 	assign st_mwait_nxt_d = st_mwait_nxt;
@@ -118,12 +108,10 @@ wire [31:0] ic_addr_ram_lo = ic_addr;
 wire [31:0] ic_addr_ram_hi = ic_addr;
 
 wire [IX_W-1:0] idx_v  = ic_addr_tag[OFF_W-1:LINE_SHIFT];
-wire [TAG_W-1:0] tag = ic_addr_tag[ADDR_W-1:OFF_W];
+	reg [TAG_W-1:0] cam_tag_r1;
+	reg             cam_vld_r1;
 wire [ADDR_W-LINE_SHIFT-1:0] line = ic_addr_tag[ADDR_W-1:LINE_SHIFT];
 wire [WS_W-1:0] wsel = WPL > 1 ? ic_addr_tag[LINE_SHIFT-1:3] : {WS_W{1'b0}};
-wire [NLINES-1:0] line_hit;
-localparam integer N_PAIRS = (NLINES + 1) / 2;
-reg [N_PAIRS-1:0] pair_hit_r;
 reg [LA_W-1:0] last_line_r, cam_line_r1, cam_line_r2;
 reg last_hit_r, cam_v1_r, cam_v2_r, cam_hit_r, fill_match_r;
 	reg [2:0] cam_hit_ll_r, cam_v2_ll_r;
@@ -157,15 +145,10 @@ wire last_line_we_lo, last_line_we_hi;
 	assign inv_v1 = inv;
 	assign last_line_we_lo = (state == S_RESP) && !inv_seen && !inv_ctl && !rsp_err_r;
 	assign last_line_we_hi = (state == S_RESP) && !inv_seen && !inv_ctl && !rsp_err_r;
-wire rsp_err_v = rsp_error && en_post_ic0[8];
-wire rsp_err_d = rsp_error && en_post_ic0[9];
-wire rsp_err_t = rsp_error && en_post_ic0[10];
-wire [3:0] rsp_err_f = {
-		rsp_error && en_post_ic2[11],
-		rsp_error && en_post_ic2[10],
-		rsp_error && en_post_ic2[9],
-		rsp_error && en_post_ic0[12]
-	};
+wire rsp_err_v = rsp_error;
+wire rsp_err_d = rsp_error;
+wire rsp_err_t = rsp_error;
+wire [3:0] rsp_err_f = {4{rsp_error}};
 	genvar gdsl, gsl, grs, gvs, gvi;
 	generate
 		for (gdsl = 0; gdsl < N_DSL; gdsl = gdsl + 1) begin : g_data_sl
@@ -178,12 +161,12 @@ wire [3:0] rsp_err_f = {
 			reg [7:0] fill_wr_pend_d_b;
 
 		reg [IX_W-1:0] m_idx_d_sl;
-		wire rsp_v_dsl  = rsp_valid && en_post_ic5[4 + gdsl];
-		wire rsp_wr_dsl = rsp_write && en_post_ic5[(12 + gdsl) & 15];
+		wire rsp_v_dsl  = rsp_valid;
+		wire rsp_wr_dsl = rsp_write;
 		wire data_we_next_sl = st_mwait_d_sl && rsp_v_dsl && !rsp_wr_dsl && !rsp_err_d && !inv_seen && !((gdsl < (N_DSL / 2)) ? inv_d0 : inv_d1);
 			/* Speculative BRAM read gated only by (ic_req && st_idle_m_r) so tag compare does not feed ENARDEN (Rule 4); rv<=take qualifies use downstream. */
 		wire data_re_sl = ic_req && st_idle_m_r[gdsl % 4];
-		wire [31:0] ic_addr_ram = ((gdsl < 4) ? ic_addr_ram_lo : ic_addr_ram_hi) & {32{en_post_ic2[gdsl]}};
+		wire [31:0] ic_addr_ram = (gdsl < 4) ? ic_addr_ram_lo : ic_addr_ram_hi;
 			always @(posedge clk) begin
 				if (fill_wr_pend_d_b[0]) data_sl[m_idx_d_sl][7:0]   <= fill[gdsl*64 + 0  +: 8];
 				if (fill_wr_pend_d_b[1]) data_sl[m_idx_d_sl][15:8]  <= fill[gdsl*64 + 8  +: 8];
@@ -218,12 +201,12 @@ wire [3:0] rsp_err_f = {
 		reg fill_zero_sl;
 			reg [1:0] fill_zero_pipe_sl_n;
 			reg [3:0] rfill_sl_n;
-		wire rsp_v_fsl  = rsp_valid && en_post_ic3[gsl / 2];
-		wire rsp_wr_fsl = rsp_write && en_post_ic3[(8 + (gsl / 2)) % 16];
+		wire rsp_v_fsl  = rsp_valid;
+		wire rsp_wr_fsl = rsp_write;
 		wire fill_we_sl_raw = st_mwait_f_r[gsl] && rsp_v_fsl && !rsp_wr_fsl;
 		wire fill_we_sl;
 			assign fill_we_sl = fill_we_sl_raw;
-		wire fill_we_lo = fill_we_sl && en_post_fwe[gsl % 16];
+		wire fill_we_lo = fill_we_sl;
 			always @(posedge clk) begin
 				if (fill_we_lo)
 					fill_sl[7:0] <= rsp_rdata[gsl*16 +: 8];
@@ -268,7 +251,7 @@ wire [3:0] rsp_err_f = {
 		for (gvs = 0; gvs < V_SL; gvs = gvs + 1) begin : g_val_sl
 		wire inv_v_sl;
 			assign inv_v_sl = (gvs < (V_SL / 2)) ? inv_v0 : inv_v1;
-		wire [35:0] m_idx_pad = {{(36-IX_W){1'b0}}, mline_m[IX_W-1:0] & {IX_W{en_post_ic2[4 + (gvs / 2)]}}};
+		wire [35:0] m_idx_pad = {{(36-IX_W){1'b0}}, mline_m[IX_W-1:0]};
 			wire v_set_sl = (state == S_MWAIT) && rsp_v_ctl && !rsp_wr_ctl && !rsp_err_v && !inv_seen &&
 				(m_idx_pad[35:V_SH] == gvs);
 			for (gvi = 0; gvi < V_SW; gvi = gvi + 1) begin : g_val_bit
@@ -301,44 +284,15 @@ wire tag_we_hi_next = st_mwait_thi_r && rsp_v_tag && !rsp_wr_tag && !rsp_err_t &
 			fill_wr_pend_thi <= tag_we_hi_next;
 		end
 	end
-wire [IX_W-1:0] idx_v_lo = idx_v & {IX_W{en_post_ic2[14]}};
-wire [IX_W-1:0] idx_v_hi = idx_v & {IX_W{en_post_ic2[15]}};
-localparam N_IC_GRP = (NLINES + 7) / 8;
-wire [IX_W-1:0]  m_idx_lo_g [0:N_IC_GRP-1];
-wire [IX_W-1:0]  m_idx_hi_g [0:N_IC_GRP-1];
-wire [IX_W-1:0]  idx_v_g    [0:N_IC_GRP-1];
-wire [TAG_W-1:0] tag_g      [0:N_IC_GRP-1];
-wire [TAG_W-1:0] mline_g    [0:N_IC_GRP-1];
-wire [N_IC_GRP-1:0] inv_g, tlo_we_g, thi_we_g;
-	genvar gln, gicg, gicb;
-	generate
-		for (gicg = 0; gicg < N_IC_GRP; gicg = gicg + 1) begin : g_ic_mbuf
-			assign inv_g[gicg] = inv_ctl;
-			assign tlo_we_g[gicg] = fill_wr_pend_tlo;
-			assign thi_we_g[gicg] = fill_wr_pend_thi;
-			for (gicb = 0; gicb < IX_W; gicb = gicb + 1) begin : g_bit
-				assign m_idx_lo_g[gicg][gicb] = m_idx_lo[gicb];
-				assign m_idx_hi_g[gicg][gicb] = m_idx_hi[gicb];
-				assign idx_v_g[gicg][gicb] = idx_v[gicb];
-			end
-			for (gicb = 0; gicb < TAG_W; gicb = gicb + 1) begin : g_tbit
-				assign tag_g[gicg][gicb] = tag[gicb];
-				assign mline_g[gicg][gicb] = mline[IX_W + gicb];
-			end
-		end
-		for (gln = 0; gln < NLINES; gln = gln + 1) begin : g_cam
-		reg [TAG_LO-1:0] tlo_r;
-		reg [TAG_HI-1:0] thi_r;
-			always @(posedge clk) begin
-				if (tlo_we_g[gln / 8] && (m_idx_lo_g[gln / 8] == gln[IX_W-1:0]))
-					tlo_r <= mline_g[gln / 8][0 +: TAG_LO];
-				if (thi_we_g[gln / 8] && (m_idx_hi_g[gln / 8] == gln[IX_W-1:0]))
-					thi_r <= mline_g[gln / 8][TAG_LO +: TAG_HI];
-			end
-		assign line_hit[gln] = valid[gln] && (idx_v_g[gln / 8] == gln[IX_W-1:0]) &&
-				({thi_r, tlo_r} == tag_g[gln / 8]);
-		end
-	endgenerate
+	(* ram_style = "distributed" *) reg [TAG_W-1:0] tag_ram [0:NLINES-1];
+	always @(posedge clk) begin
+		if (fill_wr_pend_tlo)
+			tag_ram[m_idx_lo] <= mline[IX_W +: TAG_W];
+	end
+	wire [TAG_W-1:0] cam_tag_rd = tag_ram[idx_v];
+	wire             cam_vld_rd = valid[idx_v];
+	wire             cam_tag_eq = cam_vld_r1 && (cam_tag_r1 == cam_line_r1[LA_W-1:IX_W]);
+	wire unused_tag_w = fill_wr_pend_thi ^ (^m_idx_hi) ^ (^mline_ca) ^ (^mline_cb) ^ (TAG_LO == 0) ^ (TAG_HI == 0);
 
 reg [7:0] m_tag;
 assign req_valid = state == S_MREQ;
@@ -362,7 +316,6 @@ assign miss_m0  = miss_0; assign miss_m1  = miss_1;
 assign miss_ca0 = miss_0; assign miss_ca1 = miss_1;
 assign miss_cb0 = miss_0; assign miss_cb1 = miss_1;
 
-	integer ip_i;
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
 			state <= S_IDLE;
@@ -371,7 +324,8 @@ assign miss_cb0 = miss_0; assign miss_cb1 = miss_1;
 			st_mwait_tlo_r <= 1'b0;
 			st_mwait_thi_r <= 1'b0;
 			miss_pend_r <= 1'b0;
-			pair_hit_r <= {N_PAIRS{1'b0}};
+			cam_tag_r1 <= {TAG_W{1'b0}};
+			cam_vld_r1 <= 1'b0;
 			last_line_r <= {LA_W{1'b0}};
 			cam_line_r1 <= {LA_W{1'b0}};
 			cam_line_r2 <= {LA_W{1'b0}};
@@ -400,16 +354,12 @@ assign miss_cb0 = miss_0; assign miss_cb1 = miss_1;
 			m_tag <= 8'd0;
 			rsp_err_r <= 1'b0;
 		end else begin
-			for (ip_i = 0; ip_i < N_PAIRS; ip_i = ip_i + 1) begin
-				if (ip_i * 2 + 1 < NLINES)
-					pair_hit_r[ip_i] <= line_hit[ip_i*2] || line_hit[ip_i*2 + 1];
-				else
-					pair_hit_r[ip_i] <= line_hit[ip_i*2];
-			end
-			cam_line_r1 <= line;
-			cam_v1_r <= !inv_ctl && st_idle_m_r[0] && ic_req;
-			cam_hit_r    <= !inv_ctl && (|pair_hit_r);
-			cam_hit_ll_r <= {3{!inv_ctl && (|pair_hit_r)}};
+			cam_tag_r1   <= cam_tag_rd;
+			cam_vld_r1   <= cam_vld_rd;
+			cam_line_r1  <= line;
+			cam_v1_r     <= !inv_ctl && st_idle_m_r[0] && ic_req;
+			cam_hit_r    <= !inv_ctl && cam_tag_eq;
+			cam_hit_ll_r <= {3{!inv_ctl && cam_tag_eq}};
 			cam_line_r2 <= cam_line_r1;
 			cam_v2_r    <= !inv_ctl && st_idle_m_r[0] && cam_v1_r;
 			cam_v2_ll_r <= {3{!inv_ctl && st_idle_m_r[0] && cam_v1_r}};
@@ -418,13 +368,11 @@ assign miss_cb0 = miss_0; assign miss_cb1 = miss_1;
 			rv_pipe <= rv;
 			rfill_pipe <= rfill;
 			rsel_pipe <= rsel;
-			if (take) begin
-				rfill <= from_fill;
-				rfill_rep <= {8{from_fill}};
-				rsel <= wsel;
-				rsel_a <= wsel;
-				rsel_b <= wsel;
-			end
+			rfill <= from_fill;
+			rfill_rep <= {8{from_fill}};
+			rsel <= wsel;
+			rsel_a <= wsel;
+			rsel_b <= wsel;
 			if (st_idle_ll_r[0] && cam_v2_ll_r[0] && cam_hit_ll_r[0] && !inv_ctl)
 				last_line_r[8:0]        <= cam_line_r2[8:0];
 			if (st_idle_ll_r[1] && cam_v2_ll_r[1] && cam_hit_ll_r[1] && !inv_ctl)
@@ -498,10 +446,10 @@ assign miss_cb0 = miss_0; assign miss_cb1 = miss_1;
 				end
 			end
 			endcase
-			if (last_line_we_lo && en_post_sresp[0]) last_line_r[6:0]       <= mline[6:0];
-			if (last_line_we_lo && en_post_sresp[1]) last_line_r[13:7]      <= mline[13:7];
-			if (last_line_we_hi && en_post_sresp[2]) last_line_r[20:14]     <= mline[20:14];
-			if (last_line_we_hi && en_post_sresp[3]) last_line_r[LA_W-1:21] <= mline[LA_W-1:21];
+			if (last_line_we_lo) last_line_r[6:0]       <= mline[6:0];
+			if (last_line_we_lo) last_line_r[13:7]      <= mline[13:7];
+			if (last_line_we_hi) last_line_r[20:14]     <= mline[20:14];
+			if (last_line_we_hi) last_line_r[LA_W-1:21] <= mline[LA_W-1:21];
 			if (inv_ctl) begin
 				inv_seen <= 1'b1;
 				last_hit_r <= 1'b0;
@@ -513,7 +461,7 @@ assign miss_cb0 = miss_0; assign miss_cb1 = miss_1;
 	end
 
 wire unused_ok = &{1'b0, rsp_tag, ic_addr[2:0], fill, fill_pipe, rfill_pipe, rsel_pipe, m_idx_d_r, (TAG_W == 0), (N_LEQ == 0),
-		en_post_ic0[11], en_post_ic2[15:14], inv_g};
+		unused_tag_w};
 endmodule
 
 `default_nettype wire

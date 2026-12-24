@@ -132,9 +132,8 @@ wire rst_inv = !rst_n;
 
 reg [50:0] st;
 
-reg [7:0] st_is_idle_crd;
-
-reg [3:0] st_is_idle_wd1;
+(* max_fanout = 64 *) reg st_is_idle_crd;
+reg st_is_idle_wd1;
 	reg [3:0] pas;	/* {column, row, level, slice} */
 	reg [7:0] opr;
 	reg r_op_texb, r_op_texl, r_gather_ctl, r_qlod_ctl, r_nlevq, r_dszq, r_smpq, r_nofetch, r_nofetch_a_op, r_n_lane_op;
@@ -822,133 +821,65 @@ assign ta_bcol_idx = r_dlod_raw[GHCI_TEX_BORDER_IDX +: 4];
 
 	/* Fanout-decoupled slice enables for wide registers crd (640b) and ta_addr/ta_wts/ta_value */
 
-wire [7:0]  idle_ce_g;
+	wire [79:0] idle_ce_s;
+	wire [6:0]  wdesc2_en = {7{st[WAIT_DESC1]}};
+	wire [8:0]  idle_meta_ce = {9{st_is_idle_wd1 && tx_valid && !desc_busy_b[5]}};
+	wire [2:0]  out_rdy_g = {3{st[OUT] && ta_ready}};
 
-wire [79:0] idle_ce_s;
-
-wire [8:0]  idle_meta_ce = {9{st[IDLE] && tx_valid && !desc_busy_b[5]}};
-
-wire [3:0]  wdesc1_en;
-assign wdesc1_en[0] = st_is_idle_wd1[0] && tx_valid && !desc_busy_b[6];
-assign wdesc1_en[1] = st_is_idle_wd1[1] && tx_valid && !desc_busy_b[6];
-assign wdesc1_en[2] = st_is_idle_wd1[2] && tx_valid && !desc_busy_b[6];
-assign wdesc1_en[3] = st_is_idle_wd1[3] && tx_valid && !desc_busy_b[7];
-
-wire [6:0]  wdesc2_en = {7{st[WAIT_DESC1]}};
-
-wire [1:0]  ld_desc_en = {2{st[WAIT_DESC2]}};
-
-wire [1:0]  dec_desc_en = {2{st[LOAD_DESC]}};
-
-wire [1:0]  la1_en = {2{st[LA1A]}};
-
-wire [1:0]  la1b_en = {2{st[LA1BA]}};
-
-wire [1:0]  la2d_en = {2{st[LA2C2]}};
-
-wire [3:0]  lb3_en = {4{st[LB2F]}};
-
-wire [2:0]  out_rdy_g = {3{st[OUT] && ta_ready}};
-
-reg [32:0] wdesc1_ce;
-
-reg [52:0] wdesc2_ce;
-
-reg [31:0] lb3_ce_a;
-
-reg [7:0]  lb3_ce_wts;
-
-reg [7:0]  lb3_ce_val;
-
-reg        lb3_ce_bord;
+	wire [32:0] wdesc1_ce   = {33{st[WAIT_DESC1]}};
+	wire [52:0] wdesc2_ce   = {53{st[WAIT_DESC2]}};
+	wire [31:0] lb3_ce_a    = {32{st[LB3]}};
+	wire [7:0]  lb3_ce_wts  = {8{st[LB3]}};
+	wire [7:0]  lb3_ce_val  = {8{st[LB3]}};
+	wire        lb3_ce_bord = st[LB3];
 	genvar gs;
 	generate
-	for (gs = 0; gs < 8; gs = gs + 1) begin : g_ce_grp
-	assign idle_ce_g[gs] = st_is_idle_crd[gs] && tx_valid && !desc_busy_b[1 + (gs >> 1)];
-	end
 	for (gs = 0; gs < 80; gs = gs + 1) begin : g_idle_ce
-		assign idle_ce_s[gs] = idle_ce_g[gs / 10];
+		assign idle_ce_s[gs] = st_is_idle_crd;
 	end
 	endgenerate
 
-	/* Fanout-decoupled registered state enables (<= 16 FFs per enable flip-flop, dont_touch) */
+	wire [15:0] ld_desc_ce   = {16{st[LOAD_DESC]}};
+	wire [28:0] dec_desc_ce  = {29{st[DECODE_DESC]}};
+	wire [15:0] dec_desc2_ce = {16{st[DECODE_DESC2]}};
 
-reg [15:0] ld_desc_ce;
+	wire [3:0]  cwait_rdy = {4{st[CWAIT] && !c_bsy}};
+	wire [3:0]  cwait_j1_ce = {4{cwait_rdy[0] && (job == 3'd1)}};
+	wire [3:0]  cwait_j2_ce = {4{cwait_rdy[0] && (job == 3'd2)}};
+	wire [3:0]  cwait_l0_ce = {4{cwait_rdy[0] && (job != 3'd1) && (job != 3'd2) && (r_jlane == 2'd0)}};
+	wire [3:0]  cwait_l1_ce = {4{cwait_rdy[1] && (job != 3'd1) && (job != 3'd2) && (r_jlane == 2'd1)}};
+	wire [3:0]  cwait_l2_ce = {4{cwait_rdy[2] && (job != 3'd1) && (job != 3'd2) && (r_jlane == 2'd2)}};
+	wire [3:0]  cwait_l3_ce = {4{cwait_rdy[3] && (job != 3'd1) && (job != 3'd2) && (r_jlane == 2'd3)}};
 
-reg [28:0] dec_desc_ce;
-
-reg [15:0] dec_desc2_ce;
-
-
-wire [3:0]  cwait_rdy = {4{st[CWAIT] && !c_bsy}};
-
-wire [3:0]  cwait_j1_ce = {4{cwait_rdy[0] && (job == 3'd1)}};
-
-wire [3:0]  cwait_j2_ce = {4{cwait_rdy[0] && (job == 3'd2)}};
-
-wire [3:0]  cwait_l0_ce = {4{cwait_rdy[0] && (job != 3'd1) && (job != 3'd2) && (r_jlane == 2'd0)}};
-
-wire [3:0]  cwait_l1_ce = {4{cwait_rdy[1] && (job != 3'd1) && (job != 3'd2) && (r_jlane == 2'd1)}};
-
-wire [3:0]  cwait_l2_ce = {4{cwait_rdy[2] && (job != 3'd1) && (job != 3'd2) && (r_jlane == 2'd2)}};
-
-wire [3:0]  cwait_l3_ce = {4{cwait_rdy[3] && (job != 3'd1) && (job != 3'd2) && (r_jlane == 2'd3)}};
-
-
-reg [4:0]  la0_ce;
-
-wire [1:0]  la0bc_en  = {2{st[LA0BB]}};
-
-reg [7:0]  la0bf_ce;
-
-reg [7:0]  la0bg_ce;
-
-reg [5:0]  la0bh_ce;
-
-reg [1:0]  la0bi_ce;
-
-reg [1:0]  la0bj_ce;
-
-reg        la0bk_ce;
-
-reg [7:0]  la0c_ce;
-
-reg [11:0] la0c2_ce;
-
-reg [7:0]  la0d_ce;
-
-reg [11:0] la0e_ce;
-
-reg [7:0]  la0e2_ce;
-
-reg        la0f_ce;
-
-reg [7:0]  la0g_ce;
-
-reg [7:0]  la0b_hi_ce;
-
-reg [15:0] la0bb_ce;
-
-reg [11:0] la0bc_ce;
-
-reg [11:0] la1a_ce;
-
-reg [15:0] la1_ce;
-
-wire [1:0]  la1ba_g   = {2{st[LA1BA]}};
-
-wire [11:0] la1ba_ce  = {{6{la1ba_g[1]}}, {6{la1ba_g[0]}}};
-
-reg [17:0] la1b_ce;
-
-reg [23:0] la2d_ce;
+	wire [4:0]  la0_ce     = {5{st[LA0]}};
+	wire [7:0]  la0bf_ce   = {8{st[LA0BF]}};
+	wire [7:0]  la0bg_ce   = {8{st[LA0BG]}};
+	wire [5:0]  la0bh_ce   = {6{st[LA0BH]}};
+	wire [1:0]  la0bi_ce   = {2{st[LA0BI]}};
+	wire [1:0]  la0bj_ce   = {2{st[LA0BJ]}};
+	wire        la0bk_ce   = st[LA0BK];
+	wire [7:0]  la0c_ce    = {8{st[LA0C]}};
+	wire [11:0] la0c2_ce   = {12{st[LA0C2]}};
+	wire [7:0]  la0d_ce    = {8{st[LA0D]}};
+	wire [11:0] la0e_ce    = {12{st[LA0E]}};
+	wire [7:0]  la0e2_ce   = {8{st[LA0E2]}};
+	wire        la0f_ce    = st[LA0F];
+	wire [7:0]  la0g_ce    = {8{st[LA0G]}};
+	wire [7:0]  la0b_hi_ce = {8{st[LA0B]}};
+	wire [15:0] la0bb_ce   = {16{st[LA0BB]}};
+	wire [11:0] la0bc_ce   = {12{st[LA0BC]}};
+	wire [11:0] la1a_ce    = {12{st[LA1A]}};
+	wire [15:0] la1_ce     = {16{st[LA1]}};
+	wire [11:0] la1ba_ce   = {12{st[LA1BA]}};
+	wire [17:0] la1b_ce    = {18{st[LA1B]}};
+	wire [23:0] la2d_ce    = {24{st[LA2D]}};
 
 	integer k, si;
 	always @(posedge clk or posedge rst_inv) begin
 		if (rst_inv) begin
 			st <= 51'd1 << IDLE;
-			st_is_idle_crd <= 8'hFF;
-			st_is_idle_wd1 <= 4'hF;
+			st_is_idle_crd <= 1'b1;
+			st_is_idle_wd1 <= 1'b1;
 			opr <= 8'd0;
 			r_op_texb <= 1'b0; r_op_texf <= 10'd0; r_op_texsz <= 5'd0; r_op_texl <= 1'b0; r_op_b1 <= 5'd0;
 			r_gather_ctl <= 1'b0; r_qlod <= 7'd0; r_qlod_ctl <= 1'b0; r_nlevq <= 1'b0; r_dszq <= 1'b0; r_smpq <= 1'b0;
@@ -986,36 +917,6 @@ reg [23:0] la2d_ce;
 			cb_lane <= 1'b0;
 			job <= 3'd0;
 			ta_bord <= 16'd0;
-			wdesc1_ce    <= 33'd0;
-			wdesc2_ce    <= 53'd0;
-			ld_desc_ce   <= 16'd0;
-			dec_desc_ce  <= 29'd0;
-			dec_desc2_ce <= 16'd0;
-			la0_ce       <= 5'd0;
-			la0bf_ce     <= 8'd0;
-			la0bg_ce     <= 8'd0;
-			la0bh_ce     <= 6'd0;
-			la0bi_ce     <= 2'd0;
-			la0bj_ce     <= 2'd0;
-			la0bk_ce     <= 1'b0;
-			la0c_ce      <= 8'd0;
-			la0c2_ce     <= 12'd0;
-			la0d_ce      <= 8'd0;
-			la0e_ce      <= 12'd0;
-			la0e2_ce     <= 8'd0;
-			la0f_ce      <= 1'b0;
-			la0g_ce      <= 8'd0;
-			la0b_hi_ce   <= 8'd0;
-			la0bb_ce     <= 16'd0;
-			la0bc_ce     <= 12'd0;
-			la1a_ce      <= 12'd0;
-			la1_ce       <= 16'd0;
-			la1b_ce      <= 18'd0;
-			la2d_ce      <= 24'd0;
-			lb3_ce_a     <= 32'd0;
-			lb3_ce_wts   <= 8'd0;
-			lb3_ce_val   <= 8'd0;
-			lb3_ce_bord  <= 1'b0;
 		end else begin
 			if (idle_meta_ce[0]) opr[2:0]  <= tx_op[2:0];
 			if (idle_meta_ce[1]) opr[5:3]  <= tx_op[5:3];
@@ -1107,37 +1008,6 @@ reg [23:0] la2d_ce;
 				r_jlane <= jlane;
 			end
 
-			wdesc1_ce    <= {{9{wdesc1_en[3]}}, {8{wdesc1_en[2]}}, {8{wdesc1_en[1]}}, {8{wdesc1_en[0]}}};
-			wdesc2_ce    <= {{11{wdesc2_en[4]}}, {11{wdesc2_en[3]}}, {10{wdesc2_en[2]}}, {10{wdesc2_en[1]}}, {11{wdesc2_en[0]}}};
-			ld_desc_ce   <= {{8{ld_desc_en[1]}}, {8{ld_desc_en[0]}}};
-			dec_desc_ce  <= {{15{dec_desc_en[1]}}, {14{dec_desc_en[0]}}};
-			dec_desc2_ce <= {16{st[DECODE_DESC]}};
-			la0_ce       <= {5{(st[DECODE_DESC2] && !(n_lod || n_lane)) || (st[CWAIT] && cwait_rdy[3] && (r_jnext == 3'd6))}};
-			la0bf_ce     <= {8{st[LA0BE]}};
-			la0bg_ce     <= {8{st[LA0BF]}};
-			la0bh_ce     <= {6{st[LA0BH2]}};
-			la0bi_ce     <= {2{st[LA0BH]}};
-			la0bj_ce     <= {2{st[LA0BI]}};
-			la0bk_ce     <= st[LA0BJ];
-			la0c_ce      <= {8{st[LA0BK]}};
-			la0c2_ce     <= {12{st[LA0C]}};
-			la0d_ce      <= {8{(st[LA0BG] && !r_op_texb) || st[LA0C2]}};
-			la0e_ce      <= {12{st[LA0D]}};
-			la0e2_ce     <= {8{st[LA0E]}};
-			la0f_ce      <= st[LA0E2];
-			la0g_ce      <= {8{st[LA0F]}};
-			la0b_hi_ce   <= {8{st[LA0]}};
-			la0bb_ce     <= {16{st[LA0B]}};
-			la0bc_ce     <= {{6{la0bc_en[1]}}, {6{la0bc_en[0]}}};
-			la1a_ce      <= {12{st[LA0G] || (out_rdy_g[0] && !r_nxt[4])}};
-			la1_ce       <= {{8{la1_en[1]}}, {8{la1_en[0]}}};
-			la1b_ce      <= {{9{la1b_en[1]}}, {9{la1b_en[0]}}};
-			la2d_ce      <= {{12{la2d_en[1]}}, {12{la2d_en[0]}}};
-			lb3_ce_a     <= {{11{lb3_en[2]}}, {11{lb3_en[1]}}, {10{lb3_en[0]}}};
-			lb3_ce_wts   <= {8{lb3_en[3]}};
-			lb3_ce_val   <= {8{lb3_en[3]}};
-			lb3_ce_bord  <= lb3_en[2];
-
 			/* Flat parallel one-hot FSM transitions (no priority mux chain) */
 			st[IDLE]         <= (st[IDLE] && !idle_meta_ce[7]) || (out_rdy_g[1] && r_nxt[4]);
 			st[WAIT_DESC1]   <= idle_meta_ce[7];
@@ -1192,11 +1062,11 @@ reg [23:0] la2d_ce;
 			st[OUT]          <= st[LB3] || (st[OUT] && !ta_ready);
 
 			if (idle_meta_ce[8]) begin
-				st_is_idle_crd <= 8'd0;
-				st_is_idle_wd1 <= 4'd0;
+				st_is_idle_crd <= 1'b0;
+				st_is_idle_wd1 <= 1'b0;
 			end else if (out_rdy_g[2] && r_nxt[4]) begin
-				st_is_idle_crd <= 8'hFF;
-				st_is_idle_wd1 <= 4'hF;
+				st_is_idle_crd <= 1'b1;
+				st_is_idle_wd1 <= 1'b1;
 			end
 
 			if (idle_meta_ce[7]) begin

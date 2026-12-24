@@ -31,10 +31,11 @@ output wire [16:0] w
 wire lt = i[23];
 
 	/* Parallel arithmetic operations directly on inputs i and n (no mode[0] mux before add/sub) */
-wire [16:0] mb0_add, mb0_sub, mb1_add, mb1_sub;
+wire [15:0] mb0_add, mb0_sub, mb1_sub;
+wire [16:0] mb1_add;
 wire [15:0] mir, n1;
 wire [23:0] in_sum, gen_d, ge2n_d;
-wire [8:0] carry_unused;
+wire [5:0] carry_unused;
 
 wire [15:0] n_b, n_c;
 wire [3:0]  n_d;
@@ -59,23 +60,23 @@ assign mode_a0_1 = mode[0];
 wire [15:0] n_a = n;
 wire [2:0] mode_b = mode;
 
-	/* lt_n: i + n < 0 */
+	/* lt_n: i + n < 0 (also provides i + n [15:0] = mb0_add) */
 	am_add #(.W(24)) u_lt_n (.a(i), .b({{8{1'b0}}, n_a}), .ci(1'b0), .s(in_sum), .co(carry_unused[3]));
 wire lt_n_s0 = in_sum[23];
+assign mb0_add = in_sum[15:0];
 
-	/* ge_n: i >= n */
+	/* ge_n: i >= n (also provides i - n [15:0] = mb0_sub) */
 	am_sub #(.W(24)) u_ge_n (.a(i), .b({8'd0, n_a}), .bi(1'b0), .d(gen_d), .bo(carry_unused[4]));
 wire ge_n_s0 = !gen_d[23];
+assign mb0_sub = gen_d[15:0];
 
-	/* ge_2n: i >= 2n (used for mirrored repeat p = 2n) */
+	/* ge_2n: i >= 2n (also provides i - 2n [15:0] = mb1_sub) */
 	am_sub #(.W(24)) u_ge_2n (.a(i), .b({7'd0, n_a, 1'b0}), .bi(1'b0), .d(ge2n_d), .bo(carry_unused[5]));
 wire ge_2n_s0 = !ge2n_d[23];
+assign mb1_sub = ge2n_d[15:0];
 
-	/* u_mb0 / u_mb1: i +/- n and i +/- 2n directly on n (<= 10 cmos3, muxed after Stage 0) */
-	am_add #(.W(17)) u_mb0_add (.a(i[16:0]), .b({1'b0, n_b}), .ci(1'b0), .s(mb0_add), .co(carry_unused[0]));
-	am_sub #(.W(17)) u_mb0_sub (.a(i[16:0]), .b({1'b0, n_b}), .bi(1'b0), .d(mb0_sub), .bo(carry_unused[6]));
-	am_add #(.W(17)) u_mb1_add (.a(i[16:0]), .b({n_b, 1'b0}), .ci(1'b0), .s(mb1_add), .co(carry_unused[7]));
-	am_sub #(.W(17)) u_mb1_sub (.a(i[16:0]), .b({n_b, 1'b0}), .bi(1'b0), .d(mb1_sub), .bo(carry_unused[8]));
+	/* u_mb1_add: i + 2n */
+	am_add #(.W(17)) u_mb1_add (.a(i[16:0]), .b({n_b, 1'b0}), .ci(1'b0), .s(mb1_add), .co(carry_unused[0]));
 
 	/* u_mir: 2n - 1 - i directly in parallel */
 	am_sub #(.W(16)) u_mir (.a({n_c[14:0], 1'b0}), .b(i[15:0]), .bi(1'b1), .d(mir), .bo(carry_unused[1]));
@@ -201,7 +202,7 @@ assign w_out[16] = (sm_top == 3'd3) && (s_lt[12] || s_ge_n[4]);
 assign w = w_out;
 
 wire unused_lat0 = (LAT == 0) ? &{1'b0, clk, en} : 1'b0;
-wire unused_ok = &{1'b0, unused_lat0, mb0_add[16], mb0_sub[16], mb1_add[16], mb1_sub[16], gen_d[22:0], ge2n_d[22:0], in_sum[22:0]};
+wire unused_ok = &{1'b0, unused_lat0, mb1_add[16], gen_d[22:16], ge2n_d[22:16], in_sum[22:16], carry_unused};
 endmodule
 
 `default_nettype wire

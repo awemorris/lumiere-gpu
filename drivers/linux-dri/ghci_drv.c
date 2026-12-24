@@ -34,6 +34,11 @@ static unsigned int ghci_ring_kib = GHCI_RING_BYTES >> 10;
 module_param_named(ring_kib, ghci_ring_kib, uint, 0444);
 MODULE_PARM_DESC(ring_kib, "Command ring size in KiB (a power of two, 4..16384)");
 
+bool ghci_allow_unsafe_flat;
+module_param_named(allow_unsafe_flat, ghci_allow_unsafe_flat, bool, 0444);
+MODULE_PARM_DESC(allow_unsafe_flat,
+		 "Allow unprivileged SUBMIT without GPU MMU or PROT (unsafe, default false)");
+
 static void ghci_debugfs_init(struct drm_minor *minor)
 {
 	struct ghci_device *gdev = to_ghci(minor->dev);

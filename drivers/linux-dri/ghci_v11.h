@@ -20,6 +20,25 @@
 #define GHCI_VERSION_MINOR_1_1			1u
 #endif
 
+/* CPFW Control-Path Window registers (ghci-v003.md §4.3, BOOT_CAPS[4] == 1). */
+#ifndef GHCI_REG_CPFW_CTRL
+#define GHCI_REG_CPFW_CTRL			0x170u
+#define GHCI_CPFW_CTRL_RUN			(1u << 1)
+#endif
+#ifndef GHCI_REG_CPFW_STATUS
+#define GHCI_REG_CPFW_STATUS			0x174u
+#define GHCI_CPFW_STATUS_READY			(1u << 0)
+#define GHCI_CPFW_STATUS_FAULT			(1u << 1)
+#define GHCI_CPFW_STATUS_STOPPED		(1u << 3)
+#define GHCI_CPFW_STATUS_STATE_MASK		0xFF00u
+#endif
+#ifndef GHCI_REG_CPFW_VERSION
+#define GHCI_REG_CPFW_VERSION			0x178u
+#endif
+#ifndef GHCI_CPFW_START_TIMEOUT_MS
+#define GHCI_CPFW_START_TIMEOUT_MS		100u
+#endif
+
 /* GHCI 1.1 capability block sizing (up to 798 dwords -> 3200 B / 800 dwords). */
 #ifndef GHCI_CAPS_V11_MAX_DWORDS
 #define GHCI_CAPS_V11_MAX_DWORDS		800u

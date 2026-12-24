@@ -425,18 +425,70 @@ static void ghci_irq_enable(struct ghci_device *gdev)
 }
 
 /*
- * Sets the ring and CP_HEAP while the CP is idle, then runs it
- * (Appendix A steps 4 to 6).
+ * Starts the CP firmware core when BOOT_CAPS[4] (CAP_BOOT_CPFW) is set
+ * (ghci-v003.md §4.3, §5 recovery step 5). Must be called with CTRL.RUN == 0.
  */
-static void ghci_cp_run(struct ghci_device *gdev)
+static int ghci_hw_start_cpfw(struct ghci_device *gdev)
+{
+	unsigned long deadline;
+	u32 st;
+
+	if (!(gdev->boot_caps & GHCI_BOOT_CAP_CPFW))
+		return 0;
+
+	st = ghci_read(gdev, GHCI_REG_CPFW_STATUS);
+	if (!(st & GHCI_CPFW_STATUS_READY) || (st & GHCI_CPFW_STATUS_FAULT)) {
+		drm_err(&gdev->drm,
+			"CP firmware not runnable before start (CPFW_STATUS %08x)\n",
+			st);
+		return -EIO;
+	}
+
+	/* Write RUN=1 with all other bits 0 per §4.3 step 2. */
+	ghci_write(gdev, GHCI_REG_CPFW_CTRL, GHCI_CPFW_CTRL_RUN);
+	wmb();
+
+	deadline = jiffies + msecs_to_jiffies(GHCI_CPFW_START_TIMEOUT_MS);
+	for (;;) {
+		st = ghci_read(gdev, GHCI_REG_CPFW_STATUS);
+		if (st & GHCI_CPFW_STATUS_FAULT) {
+			drm_err(&gdev->drm,
+				"CP firmware faulted during start (CPFW_STATUS %08x)\n",
+				st);
+			return -EIO;
+		}
+		if (!(st & GHCI_CPFW_STATUS_STOPPED) &&
+		    (st & GHCI_CPFW_STATUS_STATE_MASK) != 0)
+			return 0;
+		if (time_after(jiffies, deadline)) {
+			drm_err(&gdev->drm,
+				"CP firmware did not start within %u ms (CPFW_STATUS %08x)\n",
+				GHCI_CPFW_START_TIMEOUT_MS, st);
+			return -ETIMEDOUT;
+		}
+		usleep_range(100, 500);
+	}
+}
+
+/*
+ * Sets the ring and CP_HEAP while the CP is idle, starts CPFW if present,
+ * then runs the CP (Appendix A steps 6 to 8, §4.3).
+ */
+static int ghci_cp_run(struct ghci_device *gdev)
 {
 	u32 ctrl = GHCI_CTRL_RUN | GHCI_CTRL_WDT_EN;
+	int ret;
 
 	gdev->ring_dwords = gdev->ring_bytes / 4;
 	gdev->wptr = 0;
 	gdev->active_session = 0;
-	gdev->fence_emitted = 0;
-	WRITE_ONCE(*gdev->fence, cpu_to_le64(0));
+	/*
+	 * Keep fence_emitted strictly monotonic across resets (ghci-v003.md
+	 * §9.1, L-14) and write the last emitted sequence to the fence page
+	 * before restarting so the fence location never decreases.
+	 */
+	WRITE_ONCE(*gdev->fence, cpu_to_le64(gdev->fence_emitted));
+	wmb();
 
 	ghci_write(gdev, GHCI_REG_RING_BASE_LO, lower_32_bits(gdev->ring_dma));
 	ghci_write(gdev, GHCI_REG_RING_BASE_HI, upper_32_bits(gdev->ring_dma));
@@ -451,11 +503,21 @@ static void ghci_cp_run(struct ghci_device *gdev)
 		ctrl |= GHCI_CTRL_IRQ_GLOBAL;
 
 	/* The GPU makes no memory access before Bus Master Enable
-	 * (ghci.md 15.2). */
+	 * (ghci.md 15.2); enable bus mastering before starting CPFW so
+	 * firmware boot initialization can access DMA memory if required. */
 	pci_set_master(gdev->pdev);
 	wmb();
+
+	ret = ghci_hw_start_cpfw(gdev);
+	if (ret) {
+		pci_clear_master(gdev->pdev);
+		WRITE_ONCE(gdev->running, false);
+		return ret;
+	}
+
 	ghci_write(gdev, GHCI_REG_CTRL, ctrl);
 	WRITE_ONCE(gdev->running, true);
+	return 0;
 }
 
 void ghci_hw_log_fault(struct ghci_device *gdev, const char *what)
@@ -562,9 +624,17 @@ int ghci_hw_reset_and_restart(struct ghci_device *gdev)
 		return -EIO;
 	}
 
+	/*
+	 * Advance reset_epoch under ring_lock before restarting so any
+	 * pre-reset waiter wakes and sees the reset instead of mistaking
+	 * the monotonic fence writeback for command completion (L-02/L-14).
+	 */
+	atomic64_inc(&gdev->reset_epoch);
 	ghci_hw_setup_prot(gdev);
-	ghci_cp_run(gdev);
+	ret = ghci_cp_run(gdev);
 	mutex_unlock(&gdev->ring_lock);
+	if (ret)
+		return ret;
 
 	if (ghci_has_walker(gdev)) {
 		ghci_pt_free_session(gdev, GHCI_SESSION_ALL, true);
@@ -665,9 +735,10 @@ static void ghci_log_caps(struct ghci_device *gdev)
 		       "DEVICE_CAPS %08x EXT_CAP_FEATURE %08x EXT_CAP_FEATURE2 %08x\n",
 		       dc, feat, gdev->ext_cap_feature2);
 
-	if (ghci_protection(gdev) == DRM_GHCI_PROTECTION_NONE) {
+	if (ghci_protection(gdev) == DRM_GHCI_PROTECTION_NONE ||
+	    ghci_protection(gdev) == DRM_GHCI_PROTECTION_IOMMU) {
 		drm_warn(&gdev->drm,
-			 "neither a GPU MMU nor a system IOMMU: a client of the GPU can reach all host memory below %#llx\n",
+			 "no GPU MMU/PROT isolation: unprivileged SUBMIT requires allow_unsafe_flat=1 or CAP_SYS_ADMIN (host limit %#llx)\n",
 			 gdev->host_limit ? gdev->host_limit : DMA_BIT_MASK(gdev->dma_bits));
 	}
 }
@@ -752,10 +823,12 @@ int ghci_hw_init(struct ghci_device *gdev)
 	spin_lock_init(&gdev->fence_lock);
 	INIT_LIST_HEAD(&gdev->pending_fences);
 	gdev->fence_context = dma_fence_context_alloc(1);
+	atomic64_set(&gdev->reset_epoch, 0);
 
 	mutex_init(&gdev->pt_lock);
 	INIT_LIST_HEAD(&gdev->pt_pages);
 	mutex_init(&gdev->vram_lock);
+	mutex_init(&gdev->vram_clear_lock);
 	mutex_init(&gdev->disp_lock);
 
 	ret = devm_mutex_init(gdev->drm.dev, &gdev->ring_lock);
@@ -813,7 +886,9 @@ int ghci_hw_init(struct ghci_device *gdev)
 		goto fail;
 
 	ghci_hw_setup_prot(gdev);
-	ghci_cp_run(gdev);
+	ret = ghci_cp_run(gdev);
+	if (ret)
+		goto fail;
 
 	/* One fence must be written before anything else is trusted. */
 	ret = ghci_fence_wait(gdev, ghci_ring_emit_fence(gdev),
@@ -907,6 +982,7 @@ fail:
 void ghci_hw_fini(struct ghci_device *gdev)
 {
 	if (ghci_cp_stop(gdev)) {
+		ghci_vm_reap_zombies(gdev);
 		ghci_free_memory(gdev);
 	} else {
 		/* The GPU may still write the ring and the fence page: they

@@ -78,14 +78,8 @@ module am_fp_fma_p #(
 	reg [2:0]  r0a0_rm;
 	reg [11:0] r0a0_ab, r0a0_c150, r0a0_c101, r0a0_c152;
 	reg [31:0] r0a0_c;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
-			r0a0_p <= 48'd0; r0a0_mc <= 24'd0; r0a0_zc <= 1'b0; r0a0_sp <= 1'b0;
-			r0a0_sc <= 1'b0; r0a0_rdn <= 1'b0;
-			r0a0_nan_any <= 1'b0; r0a0_inf_ab <= 1'b0; r0a0_inf_c <= 1'b0; r0a0_za_zb <= 1'b0;
-			r0a0_rm <= 3'd0; r0a0_ab <= 12'd0; r0a0_c150 <= 12'd0; r0a0_c101 <= 12'd0; r0a0_c152 <= 12'd0;
-			r0a0_c <= 32'd0;
-		end else if (en) begin
+	always @(posedge clk) begin
+		if (en) begin
 			r0a0_p <= p; r0a0_mc <= mc; r0a0_zc <= zc; r0a0_sp <= sp;
 			r0a0_sc <= sc; r0a0_rdn <= rdn;
 			r0a0_nan_any <= nan_a || nan_b || nan_c || (inf_a && zb) || (inf_b && za);
@@ -142,13 +136,8 @@ module am_fp_fma_p #(
 	reg [11:0] r0a_ab, r0a_k, r0a_kadj, r0a_kp2;
 	reg [4:0]  r0a_rs;
 	reg [31:0] r0a_spec_res;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
-			r0a_p <= 48'd0; r0a_mc <= 24'd0; r0a_zc <= 1'b0; r0a_sp <= 1'b0;
-			r0a_sc <= 1'b0; r0a_rdn <= 1'b0; r0a_spec_hit <= 1'b0; r0a_rm <= 3'd0;
-			r0a_ab <= 12'd0; r0a_k <= 12'd0; r0a_kadj <= 12'd0; r0a_kp2 <= 12'd0;
-			r0a_rs <= 5'd0; r0a_spec_res <= 32'd0;
-		end else if (en) begin
+	always @(posedge clk) begin
+		if (en) begin
 			r0a_p <= p0a1; r0a_mc <= mc0a1; r0a_zc <= zc0a1; r0a_sp <= sp0a1;
 			r0a_sc <= sc0a1; r0a_rdn <= rdn0a1; r0a_spec_hit <= spec_hit0a1; r0a_rm <= rm0a1;
 			r0a_ab <= ab; r0a_k <= k_c; r0a_kadj <= kadj_c; r0a_kp2 <= kp2_c;
@@ -179,23 +168,15 @@ module am_fp_fma_p #(
 	/* --- Stage 0b0 -> Stage 0b1 Pipeline Register (LAT >= 16) --- */
 	reg [47:0] r0b_cs_p;
 	reg [23:0] r0b_cs_mc;
-	(* keep = "true" *) reg [9:0] r0b_cs_zc_v, r0b_cs_kbig_v, r0b_cs_kright_v, r0b_cs_kleft_cw_v;
+	reg [9:0] r0b_cs_zc_v, r0b_cs_kbig_v, r0b_cs_kright_v, r0b_cs_kleft_cw_v;
 	reg        r0b_cs_zc_adj, r0b_cs_zc_same, r0b_cs_kbig_adj, r0b_cs_kleft_sh, r0b_cs_kleft_amt;
 	reg        r0b_cs_sp, r0b_cs_sc, r0b_cs_rdn, r0b_cs_spec_hit;
 	reg [2:0]  r0b_cs_rm;
 	reg [11:0] r0b_cs_ab, r0b_cs_kadj, r0b_cs_kp2;
 	reg [4:0]  r0b_cs_rs;
 	reg [31:0] r0b_cs_spec_res;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
-			r0b_cs_p <= 48'd0; r0b_cs_mc <= 24'd0;
-			r0b_cs_zc_v <= 10'd0; r0b_cs_kbig_v <= 10'd0; r0b_cs_kright_v <= 10'd0;
-			r0b_cs_zc_adj <= 1'b0; r0b_cs_zc_same <= 1'b0; r0b_cs_kbig_adj <= 1'b0;
-			r0b_cs_kleft_sh <= 1'b0; r0b_cs_kleft_amt <= 1'b0; r0b_cs_kleft_cw_v <= 10'd0;
-			r0b_cs_sp <= 1'b0; r0b_cs_sc <= 1'b0; r0b_cs_rdn <= 1'b0; r0b_cs_spec_hit <= 1'b0;
-			r0b_cs_rm <= 3'd0; r0b_cs_ab <= 12'd0; r0b_cs_kadj <= 12'd0; r0b_cs_kp2 <= 12'd0;
-			r0b_cs_rs <= 5'd0; r0b_cs_spec_res <= 32'd0;
-		end else if (en) begin
+	always @(posedge clk) begin
+		if (en) begin
 			r0b_cs_p <= p0b; r0b_cs_mc <= mc0b;
 			r0b_cs_zc_v <= {10{zc0b}}; r0b_cs_kbig_v <= {10{kbig}}; r0b_cs_kright_v <= {10{kright}};
 			r0b_cs_zc_adj <= zc0b; r0b_cs_zc_same <= zc0b; r0b_cs_kbig_adj <= kbig;
@@ -270,20 +251,8 @@ module am_fp_fma_p #(
 	reg        r0_spec_hit;
 	reg [31:0] r0_spec_res;
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
-			r0_pw       <= 77'd0;
-			r0_cw       <= 77'd0;
-			r0_same     <= 1'b0;
-			r0_sp       <= 1'b0;
-			r0_sc       <= 1'b0;
-			r0_ab       <= 12'd0;
-			r0_adj      <= 12'd0;
-			r0_rm       <= 3'd0;
-			r0_rdn      <= 1'b0;
-			r0_spec_hit <= 1'b0;
-			r0_spec_res <= 32'd0;
-		end else if (en) begin
+	always @(posedge clk) begin
+		if (en) begin
 			r0_pw       <= pw;
 			r0_cw       <= cw;
 			r0_same     <= same;
@@ -332,21 +301,15 @@ module am_fp_fma_p #(
 	wire s0_pge_c = pge_g2_c || (pge_e2_c && (pge_g1_c || (pge_e1_c && pge_g0_c)));
 
 	/* --- Stage 1a0 -> Stage 1a1 Pipeline Register (LAT >= 13) --- */
-	(* keep = "true" *) reg [12:0] r0b_pge_v, r0b_same_v;
+	reg [12:0] r0b_pge_v, r0b_same_v;
 	reg        r0b_pge_sr, r0b_same_sr;
 	reg [76:0] r0b_pw, r0b_cw;
 	reg        r0b_sp, r0b_sc, r0b_rdn, r0b_spec_hit;
 	reg [11:0] r0b_ab, r0b_adj;
 	reg [2:0]  r0b_rm;
 	reg [31:0] r0b_spec_res;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
-			r0b_pge_v <= 13'd0; r0b_same_v <= 13'd0; r0b_pge_sr <= 1'b0; r0b_same_sr <= 1'b0;
-			r0b_pw <= 77'd0; r0b_cw <= 77'd0;
-			r0b_sp <= 1'b0; r0b_sc <= 1'b0; r0b_rdn <= 1'b0;
-			r0b_spec_hit <= 1'b0; r0b_ab <= 12'd0; r0b_adj <= 12'd0; r0b_rm <= 3'd0;
-			r0b_spec_res <= 32'd0;
-		end else if (en) begin
+	always @(posedge clk) begin
+		if (en) begin
 			r0b_pge_v <= {13{s0_pge_c}}; r0b_same_v <= {13{s0_same}};
 			r0b_pge_sr <= s0_pge_c; r0b_same_sr <= s0_same;
 			r0b_pw <= s0_pw; r0b_cw <= s0_cw;
@@ -396,12 +359,8 @@ module am_fp_fma_p #(
 	reg [11:0] r0c_ab, r0c_adj;
 	reg [2:0]  r0c_rm;
 	reg [31:0] r0c_spec_res;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
-			r0c_op_a <= 77'd0; r0c_op_bx <= 77'd0; r0c_ci <= 1'b0; r0c_sr <= 1'b0;
-			r0c_rdn <= 1'b0; r0c_spec_hit <= 1'b0; r0c_ab <= 12'd0; r0c_adj <= 12'd0;
-			r0c_rm <= 3'd0; r0c_spec_res <= 32'd0;
-		end else if (en) begin
+	always @(posedge clk) begin
+		if (en) begin
 			r0c_op_a <= s0_op_a; r0c_op_bx <= s0_op_bx; r0c_ci <= s0_op_sub; r0c_sr <= s0_sr;
 			r0c_rdn <= s0b_rdn; r0c_spec_hit <= s0b_spec_hit; r0c_ab <= s0b_ab; r0c_adj <= s0b_adj;
 			r0c_rm <= s0b_rm; r0c_spec_res <= s0b_spec_res;
@@ -440,12 +399,8 @@ module am_fp_fma_p #(
 			reg [11:0] r1b1_ab, r1b1_adj;
 			reg [2:0]  r1b1_rm;
 			reg [31:0] r1b1_spec_res;
-			always @(posedge clk or negedge rst_n) begin
-				if (!rst_n) begin
-					r1b1_sum0 <= 26'd0; r1b1_c0 <= 1'b0; r1b1_sr <= 1'b0; r1b1_rdn <= 1'b0;
-					r1b1_spec_hit <= 1'b0; r1b1_op_a <= 51'd0; r1b1_op_bx <= 51'd0;
-					r1b1_ab <= 12'd0; r1b1_adj <= 12'd0; r1b1_rm <= 3'd0; r1b1_spec_res <= 32'd0;
-				end else if (en) begin
+			always @(posedge clk) begin
+				if (en) begin
 					r1b1_sum0 <= sum_lo_w; r1b1_c0 <= sum_c0_w; r1b1_sr <= s1a_sr; r1b1_rdn <= s1a_rdn;
 					r1b1_spec_hit <= s1a_spec_hit; r1b1_op_a <= s1a_op_a[76:26]; r1b1_op_bx <= s1a_op_bx[76:26];
 					r1b1_ab <= s1a_ab; r1b1_adj <= s1a_adj; r1b1_rm <= s1a_rm; r1b1_spec_res <= s1a_spec_res;
@@ -464,12 +419,8 @@ module am_fp_fma_p #(
 				reg [11:0] r1b2_ab, r1b2_adj;
 				reg [2:0]  r1b2_rm;
 				reg [31:0] r1b2_spec_res;
-				always @(posedge clk or negedge rst_n) begin
-					if (!rst_n) begin
-						r1b2_sum01 <= 52'd0; r1b2_c1 <= 1'b0; r1b2_sr <= 1'b0; r1b2_rdn <= 1'b0;
-						r1b2_spec_hit <= 1'b0; r1b2_op_a <= 25'd0; r1b2_op_bx <= 25'd0;
-						r1b2_ab <= 12'd0; r1b2_adj <= 12'd0; r1b2_rm <= 3'd0; r1b2_spec_res <= 32'd0;
-					end else if (en) begin
+				always @(posedge clk) begin
+					if (en) begin
 						r1b2_sum01 <= {sum_mid_w, r1b1_sum0}; r1b2_c1 <= sum_c1_w;
 						r1b2_sr <= r1b1_sr; r1b2_rdn <= r1b1_rdn; r1b2_spec_hit <= r1b1_spec_hit;
 						r1b2_op_a <= r1b1_op_a[50:26]; r1b2_op_bx <= r1b1_op_bx[50:26];
@@ -524,17 +475,8 @@ module am_fp_fma_p #(
 	reg        r1_spec_hit;
 	reg [31:0] r1_spec_res;
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
-			r1_sum      <= 77'd0;
-			r1_sr       <= 1'b0;
-			r1_ab       <= 12'd0;
-			r1_adj      <= 12'd0;
-			r1_rm       <= 3'd0;
-			r1_rdn      <= 1'b0;
-			r1_spec_hit <= 1'b0;
-			r1_spec_res <= 32'd0;
-		end else if (en) begin
+	always @(posedge clk) begin
+		if (en) begin
 			r1_sum      <= sum;
 			r1_sr       <= s1c_sr;
 			r1_ab       <= s1c_ab;
@@ -570,12 +512,8 @@ module am_fp_fma_p #(
 	reg [11:0] r1m_t1;
 	reg [2:0]  r1m_rm;
 	reg [31:0] r1m_spec_res;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
-			r1m_sum <= 77'd0; r1m_msb <= 7'd0; r1m_sum_nz <= 1'b0; r1m_sr <= 1'b0;
-			r1m_rdn <= 1'b0; r1m_spec_hit <= 1'b0; r1m_t1 <= 12'd0; r1m_rm <= 3'd0;
-			r1m_spec_res <= 32'd0;
-		end else if (en) begin
+	always @(posedge clk) begin
+		if (en) begin
 			r1m_sum <= s1_sum; r1m_msb <= msb_c; r1m_sum_nz <= sum_nz_c; r1m_sr <= s1_sr;
 			r1m_rdn <= s1_rdn; r1m_spec_hit <= s1_spec_hit; r1m_t1 <= t1_c; r1m_rm <= s1_rm;
 			r1m_spec_res <= s1_spec_res;
@@ -604,12 +542,8 @@ module am_fp_fma_p #(
 	reg        r1b0_sum_nz, r1b0_sr, r1b0_rdn, r1b0_spec_hit;
 	reg [2:0]  r1b0_rm;
 	reg [31:0] r1b0_spec_res;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
-			r1b0_sum <= 77'd0; r1b0_nsh <= 7'd0; r1b0_t2 <= 12'd0; r1b0_sum_nz <= 1'b0;
-			r1b0_sr <= 1'b0; r1b0_rdn <= 1'b0; r1b0_spec_hit <= 1'b0; r1b0_rm <= 3'd0;
-			r1b0_spec_res <= 32'd0;
-		end else if (en) begin
+	always @(posedge clk) begin
+		if (en) begin
 			r1b0_sum <= s1m_sum; r1b0_nsh <= nsh_c; r1b0_t2 <= t2_c; r1b0_sum_nz <= sum_nz;
 			r1b0_sr <= s1m_sr; r1b0_rdn <= s1m_rdn; r1b0_spec_hit <= s1m_spec_hit; r1b0_rm <= s1m_rm;
 			r1b0_spec_res <= s1m_spec_res;
@@ -640,18 +574,8 @@ module am_fp_fma_p #(
 	reg        r1b_spec_hit;
 	reg [31:0] r1b_spec_res;
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
-			r1b_sum      <= 77'd0;
-			r1b_nsh      <= 7'd0;
-			r1b_er       <= 12'd0;
-			r1b_sum_nz   <= 1'b0;
-			r1b_sr       <= 1'b0;
-			r1b_rm       <= 3'd0;
-			r1b_rdn      <= 1'b0;
-			r1b_spec_hit <= 1'b0;
-			r1b_spec_res <= 32'd0;
-		end else if (en) begin
+	always @(posedge clk) begin
+		if (en) begin
 			r1b_sum      <= s1b0_sum;
 			r1b_nsh      <= nsh;
 			r1b_er       <= er;
@@ -689,19 +613,8 @@ module am_fp_fma_p #(
 	reg [31:0] r2_spec_res;
 	reg        r2_sum_nz;
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
-			r2_sr       <= 1'b0;
-			r2_er       <= 12'd0;
-			r2_m        <= 24'd0;
-			r2_g        <= 1'b0;
-			r2_st_part  <= 8'd0;
-			r2_rm       <= 3'd0;
-			r2_rdn      <= 1'b0;
-			r2_spec_hit <= 1'b0;
-			r2_spec_res <= 32'd0;
-			r2_sum_nz   <= 1'b0;
-		end else if (en) begin
+	always @(posedge clk) begin
+		if (en) begin
 			r2_sr       <= s1b_sr;
 			r2_er       <= s1b_er;
 			r2_m        <= nrm[76:53];
@@ -753,12 +666,8 @@ module am_fp_fma_p #(
 			reg [11:0] r3a_er;
 			reg [2:0]  r3a_rm;
 			reg [31:0] r3a_spec_res;
-			always @(posedge clk or negedge rst_n) begin
-				if (!rst_n) begin
-					r3a_up <= 1'b0; r3a_m_carry_lo <= 1'b0; r3a_m_carry_hi <= 1'b0; r3a_sr <= 1'b0; r3a_rdn <= 1'b0;
-					r3a_spec_hit <= 1'b0; r3a_sum_nz <= 1'b0; r3a_m_in <= 24'd0;
-					r3a_er <= 12'd0; r3a_rm <= 3'd0; r3a_spec_res <= 32'd0;
-				end else if (en) begin
+			always @(posedge clk) begin
+				if (en) begin
 					r3a_up <= s3_up_w; r3a_m_carry_lo <= s3_m_carry_w; r3a_m_carry_hi <= s3_m_carry_w; r3a_sr <= s2_sr;
 					r3a_rdn <= s2_rdn; r3a_spec_hit <= s2_spec_hit; r3a_sum_nz <= s2_sum_nz;
 					r3a_m_in <= {s2_m[23:1], s3_lsb_w}; r3a_er <= s2_er; r3a_rm <= s2_rm;
@@ -785,15 +694,10 @@ module am_fp_fma_p #(
 
 			reg [22:0] r3b_mr;
 			reg [7:0]  r3b_er8;
-			(* keep = "true" *) reg [3:0] r3b_ovf_v, r3b_udf_v, r3b_sr_v, r3b_rdn_v, r3b_spec_hit_v, r3b_sum_nz_v, r3b_rnd_max_v;
+			reg [3:0] r3b_ovf_v, r3b_udf_v, r3b_sr_v, r3b_rdn_v, r3b_spec_hit_v, r3b_sum_nz_v, r3b_rnd_max_v;
 			reg [31:0] r3b_spec_res;
-			always @(posedge clk or negedge rst_n) begin
-				if (!rst_n) begin
-					r3b_mr <= 23'd0; r3b_er8 <= 8'd0;
-					r3b_ovf_v <= 4'd0; r3b_udf_v <= 4'd0; r3b_sr_v <= 4'd0; r3b_rdn_v <= 4'd0;
-					r3b_spec_hit_v <= 4'd0; r3b_sum_nz_v <= 4'd0; r3b_rnd_max_v <= 4'd0;
-					r3b_spec_res <= 32'd0;
-				end else if (en) begin
+			always @(posedge clk) begin
+				if (en) begin
 					r3b_mr <= mr_3_w[22:0]; r3b_er8 <= er_3[7:0];
 					r3b_ovf_v <= {4{er3_ovf_w}}; r3b_udf_v <= {4{er3_udf_w}};
 					r3b_sr_v <= {4{r3a_sr}}; r3b_rdn_v <= {4{r3a_rdn}};
@@ -833,10 +737,8 @@ module am_fp_fma_p #(
 
 			if (LAT >= 12) begin : g_out_reg
 				reg [31:0] r3_out;
-				always @(posedge clk or negedge rst_n) begin
-					if (!rst_n)
-						r3_out <= 32'd0;
-					else if (en)
+				always @(posedge clk) begin
+					if (en)
 						r3_out <= res_3;
 				end
 				assign r = r3_out;

@@ -35,6 +35,23 @@ ghcivk_has_gfx(const struct ghci_dev *dev)
    return (ghci_dev_caps(dev, GHCI_CAPS_WORD_FMT_LIMITS) & 0xFu) != 0u;
 }
 
+static bool
+ghcivk_has_bda(const struct ghci_dev *dev)
+{
+   /* GSI1 currently emits 32-bit global addresses (C-05):
+    * - In MMU mode, device->va_heap is clamped to [va_start, min(va_end, 4 GiB)),
+    *   so every GPU VA fits in 32 bits.
+    * - In flat mode, BDA is safe only when all flat-reachable memory fits < 4 GiB. */
+   if (dev->info.address_mode == DRM_GHCI_ADDRESS_MMU)
+      return true;
+   if (dev->info.local_size != 0) {
+      if (dev->info.local_base > (1ULL << 32) ||
+          dev->info.local_size > (1ULL << 32) - dev->info.local_base)
+         return false;
+   }
+   return dev->info.va_end <= (1ULL << 32);
+}
+
 static void
 ghcivk_get_extensions(const struct ghcivk_physical_device *pdev,
                       struct vk_device_extension_table *ext)
@@ -44,12 +61,13 @@ ghcivk_get_extensions(const struct ghcivk_physical_device *pdev,
    uint32_t cap2 = ghci_dev_cap2(dev);
    bool has_gfx = ghcivk_has_gfx(dev);
    bool is_v11 = ghci_dev_is_v11(dev);
+   bool has_bda = ghcivk_has_bda(dev);
 
    *ext = (struct vk_device_extension_table) {
       .KHR_16bit_storage = (cap2 & GHCI_CAP2_STORAGE_16BIT) != 0,
       .KHR_8bit_storage = (cap2 & GHCI_CAP2_STORAGE_8BIT) != 0,
       .KHR_bind_memory2 = true,
-      .KHR_buffer_device_address = true,
+      .KHR_buffer_device_address = has_bda,
       .KHR_copy_commands2 = true,
       .KHR_create_renderpass2 = has_gfx,
       .KHR_dedicated_allocation = true,
@@ -185,7 +203,7 @@ ghcivk_get_features(const struct ghcivk_physical_device *pdev,
          has_gfx && ((cap2 & GHCI_CAP2_SEPARATE_DS_LAYOUTS) != 0),
       .hostQueryReset = true,
       .timelineSemaphore = true,
-      .bufferDeviceAddress = true,
+      .bufferDeviceAddress = ghcivk_has_bda(dev),
       .vulkanMemoryModel = true,
       .vulkanMemoryModelDeviceScope = true,
 

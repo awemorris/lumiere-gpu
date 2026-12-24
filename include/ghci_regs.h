@@ -14,7 +14,11 @@
 #ifndef GHCI_REGS_H
 #define GHCI_REGS_H
 
+#ifdef __KERNEL__
+#include <linux/types.h>
+#else
 #include <stdint.h>
+#endif
 
 /* Per-Format Capability Word Bitfields (Words 32 + id) */
 #define GHCI_FMT_FEAT_OPTIMAL_SAMPLED          (1u << 0)
@@ -48,8 +52,17 @@ extern "C" {
 
 #define GHCI_MAGIC_VALUE         0x47484349u /* "GHCI" */
 #define GHCI_VERSION_MAJOR       1u
-#define GHCI_VERSION_MINOR       0u
+#define GHCI_VERSION_MINOR_1_0   0u
+#define GHCI_VERSION_MINOR_1_1   1u
+#define GHCI_VERSION_MINOR       GHCI_VERSION_MINOR_1_1
 #define GHCI_VERSION_VALUE       ((GHCI_VERSION_MAJOR << 16) | GHCI_VERSION_MINOR)
+
+/* Capability block Word 0 magic ("GCAP", ghci-v003.md §3.2.5) & format versions */
+#define GHCI_CAP_BLOCK_MAGIC     0x50414347u /* "GCAP" */
+#define GHCI_CAPS_BLOCK_VER_1    1u
+#define GHCI_CAPS_BLOCK_VER_2    2u
+#define GHCI_CAPS_V11_MAX_DWORDS 800u
+#define GHCI_CAPS_V11_MAX_BUF_BYTES 3200u
 
 /* FourCCs as read from the ID registers (the first letter in bits 31:24). */
 #define GHCI_FOURCC(a, b, c, d) \
@@ -86,7 +99,7 @@ extern "C" {
 #define GHCI_CAP_WORD_FMT_LIMITS      15u
 #define GHCI_CAP_WORD_FMT_FIRST_REG   16u
 #define GHCI_CAP_WORD_FMT_COUNT       17u
-/* Word 18 is reserved (0) in GHCI 1.0 */
+#define GHCI_CAP_WORD_EXT_CAP_FEATURE2 18u /* GHCI 1.1 extended capabilities (0 in GHCI 1.0) */
 #define GHCI_CAP_WORD_SHADER_STAGES   19u /* Pipeline shader stage capabilities (Geometry, Tess, Mesh, Task) */
 #define GHCI_CAP_WORD_STAGE_LIMITS    20u /* Stage limits */
 #define GHCI_CAP_WORD_DISP_PCLK_MIN_KHZ 21u /* Minimum pixel clock (kHz), 0 if ARBITRARY_PCLK == 0 */
@@ -318,11 +331,25 @@ extern "C" {
 #define GHCI_SESSION_ACTIVE  GHCI_REG_SESSION_ACTIVE
 #define GHCI_FAULT_SESSION   GHCI_REG_FAULT_SESSION
 
-/* CPFW Control-Path Window Ranges (present when BOOT_CAPS[4] CAP_BOOT_CPFW == 1; contents vendor-defined) */
-#define GHCI_CPFW_LO_BASE    0x170u
-#define GHCI_CPFW_LO_SIZE    0x010u /* 0x170..0x17F */
-#define GHCI_CPFW_HI_BASE    0x1A0u
-#define GHCI_CPFW_HI_SIZE    0x020u /* 0x1A0..0x1BF */
+/* CPFW Control-Path Window Ranges & Normative Registers (BOOT_CAPS[4] == 1, §4.3) */
+#define GHCI_CPFW_LO_BASE          0x170u
+#define GHCI_CPFW_LO_SIZE          0x010u /* 0x170..0x17F */
+#define GHCI_CPFW_HI_BASE          0x1A0u
+#define GHCI_CPFW_HI_SIZE          0x020u /* 0x1A0..0x1BF */
+#define GHCI_REG_CPFW_CTRL         0x170u /* RW: [0] LOAD, [1] RUN, [2] HALT */
+#define GHCI_CPFW_CTRL_LOAD        (1u << 0)
+#define GHCI_CPFW_CTRL_RUN         (1u << 1)
+#define GHCI_CPFW_CTRL_HALT        (1u << 2)
+#define GHCI_REG_CPFW_STATUS       0x174u /* RO: [0] READY, [1] FAULT, [2] ALIVE, [3] STOPPED, [4] LOADING, [15:8] STATE */
+#define GHCI_CPFW_STATUS_READY     (1u << 0)
+#define GHCI_CPFW_STATUS_FAULT     (1u << 1)
+#define GHCI_CPFW_STATUS_ALIVE     (1u << 2)
+#define GHCI_CPFW_STATUS_STOPPED   (1u << 3)
+#define GHCI_CPFW_STATUS_LOADING   (1u << 4)
+#define GHCI_CPFW_STATUS_STATE_MASK 0xFF00u
+#define GHCI_REG_CPFW_VERSION      0x178u /* RO: Firmware version */
+#define GHCI_CPFW_START_TIMEOUT_MS 100u
+#define GHCI_CPFW_START_TIMEOUT_US 100000u
 
 /* Capability Block Word 4 (EXT_CAP_FMT0) bits */
 
@@ -418,6 +445,7 @@ extern "C" {
 
 /* Display Capability Block Word 23..25, 28..29 Decoders */
 #define GHCI_DISP_INFO_TOL_PPM(w)      ((w) & 0xFFFFu)
+#define GHCI_DISP_INFO_MAX_PPM(w)      ((w) & 0xFFFFu)
 #define GHCI_DISP_INFO_ARBITRARY_PCLK  (1u << 16)
 #define GHCI_DISP_INFO_TMDS_SCRAMBLE   (1u << 17)
 #define GHCI_DISP_INFO_HAS_CURSOR      (1u << 18)
@@ -425,6 +453,8 @@ extern "C" {
 #define GHCI_DISP_INFO_HAS_I2C         (1u << 20)
 #define GHCI_DISP_INFO_DISPLAY_COUNT(w) (((w) >> 21) & 0x7u)
 #define GHCI_DISP_INFO_FIXED_MODE_COUNT(w) (((w) >> 24) & 0xFFu)
+#define GHCI_DISP_MAX_DISPLAYS         7u
+#define GHCI_HDMI_TMDS_SCRAMBLE_KHZ    340000u
 #define GHCI_DISP_LIMIT_ACTIVE(w)      ((w) & 0xFFFFu)
 #define GHCI_DISP_LIMIT_TOTAL(w)       (((w) >> 16) & 0xFFFFu)
 #define GHCI_DISP_BLANK_FP(w)          ((w) & 0xFFu)
@@ -432,15 +462,95 @@ extern "C" {
 #define GHCI_DISP_BLANK_BP(w)          (((w) >> 16) & 0xFFu)
 #define GHCI_DISP_CURSOR_SIZE          64u /* Plane 1: 64 x 64 BGRA8, 256 bytes per row */
 
-/* Descriptor & Texture Capability Block Words 26, 27, 31 Decoders */
+/* Descriptor & Texture Capability Block Words 15, 26, 27, 31 Decoders */
+#define GHCI_FMT_LIMITS_MAX_COLOR(w)         ((w) & 0xFu)
+#define GHCI_FMT_LIMITS_MAX_VIEWPORTS(w)     ((((w) >> 4) & 0xFu) + 1u)
+#define GHCI_FMT_LIMITS_FMT2_FIRST_REG(w)    (((w) >> 16) & 0xFFFFu)
 #define GHCI_DESC_LIMIT_MAX_SETS(w)          ((w) & 0xFFu)          /* Word 26[7:0]: MAX_DESCRIPTOR_SETS (8) */
 #define GHCI_DESC_LIMIT_CACHE_ENTRIES(w)     (((w) >> 8) & 0xFFu)   /* Word 26[15:8]: DESC_CACHE_ENTRIES */
 #define GHCI_DESC_LIMIT_INDEX_BITS(w)        (((w) >> 16) & 0x0Fu)  /* Word 26[19:16]: INDEX_BITS (13) */
-#define GHCI_DESC_LIMIT_NON_UNIFORM_TEX_IDX  (1u << 20)             /* Word 26[20]: 0 in GHCI 1.0 */
+#define GHCI_DESC_LIMIT_NON_UNIFORM_TEX_IDX  (1u << 20)             /* Word 26[20]: GHCI 1.1 non-uniform descriptor indexing */
 #define GHCI_TEX_LIMIT_MAX_MIP_LEVELS(w)     ((w) & 0x0Fu)          /* Word 27[3:0]: MAX_MIP_LEVELS (1..15) */
 #define GHCI_TEX_LIMIT_MAX_ARRAY_LAYERS_M1(w)(((w) >> 4) & 0x0FFFu) /* Word 27[15:4]: MAX_ARRAY_LAYERS - 1 */
 #define GHCI_TEX_LIMIT_MAX_EXTENT(w)         (((w) >> 16) & 0xFFFFu)/* Word 27[31:16]: MAX_TEX_EXTENT */
 #define GHCI_TEX_LIMIT_MAX_DEPTH_3D(w)       ((w) & 0xFFFFu)        /* Word 31[15:0]: MAX_TEX_DEPTH_3D */
+#define GHCI_TEX_LIMITS_3D_MAX_DEPTH(w)      ((w) & 0xFFFFu)
+#define GHCI_TEX_LIMITS_3D_MAX_FB_LAYERS(w)  ((((w) >> 16) & 0xFFFu) + 1u)
+
+/* Word 18: EXT_CAP_FEATURE2 bits (ghci-v003.md §3.2.2) */
+#define GHCI_CAP2_VK13_PROFILE                  (1u << 0)
+#define GHCI_CAP2_SYNC2                         (1u << 1)
+#define GHCI_CAP2_DEPTH_BOUNDS                  (1u << 2)
+#define GHCI_CAP2_DYNAMIC_RENDERING             (1u << 3)
+#define GHCI_CAP2_BUFFER_DEVICE_ADDRESS         (1u << 4)
+#define GHCI_CAP2_DRAW_INDIRECT_COUNT           (1u << 5)
+#define GHCI_CAP2_MIRROR_CLAMP_TO_EDGE          (1u << 6)
+#define GHCI_CAP2_SEPARATE_DS_LAYOUTS           (1u << 7)
+#define GHCI_CAP2_SHADER_TERMINATE_INVOCATION   (1u << 8)
+#define GHCI_CAP2_SHADER_DEMOTE_HELPER          (1u << 9)
+#define GHCI_CAP2_STORAGE_16BIT                 (1u << 10)
+#define GHCI_CAP2_STORAGE_8BIT                  (1u << 11)
+#define GHCI_CAP2_SHADER_INT8                   (1u << 12)
+#define GHCI_CAP2_SHADER_INT64_ATOMIC           (1u << 13)
+#define GHCI_CAP2_SHADER_INT_DOT_PRODUCT        (1u << 14)
+#define GHCI_CAP2_ASTC_HDR                      (1u << 15)
+#define GHCI_CAP2_SAMPLER_MINMAX                (1u << 16)
+#define GHCI_CAP2_SAMPLER_YCBCR                 (1u << 17)
+#define GHCI_CAP2_INLINE_UNIFORM_BLOCK          (1u << 18)
+#define GHCI_CAP2_ZERO_INIT_WG_MEM              (1u << 19)
+#define GHCI_CAP2_ZERO_INIT_WORKGROUP_MEM       GHCI_CAP2_ZERO_INIT_WG_MEM
+#define GHCI_CAP2_MULTIVIEW                     (1u << 20)
+#define GHCI_CAP2_PROTECTED_MEMORY              (1u << 21)
+#define GHCI_CAP2_VULKAN_MEMORY_MODEL           (1u << 22)
+#define GHCI_CAP2_SUBGROUP_SIZE_CONTROL         (1u << 23)
+#define GHCI_CAP2_DISP_PROTECTED                (1u << 24)
+
+/* 64-bit FMT2[id] extended per-format feature bits (ghci-v003.md §3.2.5) */
+#define GHCI_FMT2_OPT_TRANSFER_SRC              (1ULL << 32)
+#define GHCI_FMT2_OPT_TRANSFER_DST              (1ULL << 33)
+#define GHCI_FMT2_OPT_SAMPLED_FILTER_MINMAX     (1ULL << 34)
+#define GHCI_FMT2_OPT_SAMPLED_DEPTH_COMPARE     (1ULL << 35)
+#define GHCI_FMT2_OPT_STORAGE_READ_NO_FMT       (1ULL << 36)
+#define GHCI_FMT2_OPT_STORAGE_WRITE_NO_FMT      (1ULL << 37)
+#define GHCI_FMT2_OPT_MIDPOINT_CHROMA           (1ULL << 38)
+#define GHCI_FMT2_OPT_COSITED_CHROMA            (1ULL << 39)
+#define GHCI_FMT2_OPT_SAMPLED_YCBCR_LINEAR      (1ULL << 40)
+#define GHCI_FMT2_OPT_DISJOINT                  (1ULL << 41)
+#define GHCI_FMT2_LIN_SHIFT                     12u
+#define GHCI_FMT2_BUF_STORAGE_READ_NO_FMT       (1ULL << 56)
+#define GHCI_FMT2_BUF_STORAGE_WRITE_NO_FMT      (1ULL << 57)
+
+/*
+ * Synthesizes effective EXT_CAP_FEATURE2 on GHCI 1.0 devices per §16.1
+ * ("GHCI 1.1 Driver on a GHCI 1.0 Device").
+ */
+static inline uint32_t
+ghci_v11_effective_cap2(uint32_t version, uint32_t boot_caps,
+			uint32_t dev_caps, uint32_t raw_word18)
+{
+	uint32_t cap2 = 0u;
+	uint32_t num_su;
+	uint32_t va_bits;
+
+	if ((version & 0xFFFFu) >= GHCI_VERSION_MINOR_1_1)
+		return raw_word18;
+
+	num_su = GHCI_DEV_CAP_NUM_SU(dev_caps);
+	va_bits = 30u + GHCI_BOOT_CAP_VA_BITS(boot_caps);
+
+	if ((dev_caps & GHCI_DEV_CAP_INDIRECT_DRAW) != 0u)
+		cap2 |= GHCI_CAP2_DRAW_INDIRECT_COUNT;
+	if (num_su > 0u && va_bits > 32u)
+		cap2 |= GHCI_CAP2_BUFFER_DEVICE_ADDRESS;
+	if (num_su > 0u) {
+		cap2 |= GHCI_CAP2_MIRROR_CLAMP_TO_EDGE |
+			GHCI_CAP2_SEPARATE_DS_LAYOUTS |
+			GHCI_CAP2_SHADER_TERMINATE_INVOCATION |
+			GHCI_CAP2_SHADER_DEMOTE_HELPER |
+			GHCI_CAP2_SUBGROUP_SIZE_CONTROL;
+	}
+	return cap2;
+}
 
 #ifdef __cplusplus
 }

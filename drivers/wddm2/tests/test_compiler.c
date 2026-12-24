@@ -14,11 +14,18 @@
 #include "drivers/gpu/compiler/optimize.h"
 #include "ghci_dxil_compiler.h"
 
-#include <assert.h>
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#define TEST_CHECK(cond) do { \
+	if (!(cond)) { \
+		fprintf(stderr, "TEST_CHECK failed at %s:%d: %s\n", \
+			__FILE__, __LINE__, #cond); \
+		abort(); \
+	} \
+} while (0)
 
 /*
  * Reference SPIR-V 1.0 compute shader fixture retained for header-size checks.
@@ -94,39 +101,39 @@ main(void)
 	memset(&diag, 0, sizeof(diag));
 
 	/* Compiles a minimal SPIR-V compute shader directly to GSI1. */
-	assert(ghci_gsi1_compile(k_spirv_compute_valid,
+	TEST_CHECK(ghci_gsi1_compile(k_spirv_compute_valid,
 				 sizeof(k_spirv_compute_valid) / 4u,
 				 DRV_GPU_STAGE_COMPUTE,
 				 &opts,
 				 &prog,
 				 &diag) == 0);
-	assert(prog != NULL && prog->word_count > 0);
+	TEST_CHECK(prog != NULL && prog->word_count > 0);
 	ghci_gsi1_program_free(prog);
 
 	/* Compiles DXBC SM5.0 vertex and pixel containers to GSI1. */
 	sz = build_dxbc_shex(dxbc_buf, 1u);
 	prog = NULL;
-	assert(ghci_d3d_compile_shader(dxbc_buf, sz, &opts, &bindings, &prog) == 0);
-	assert(prog != NULL && prog->word_count > 0);
+	TEST_CHECK(ghci_d3d_compile_shader(dxbc_buf, sz, &opts, &bindings, &prog) == 0);
+	TEST_CHECK(prog != NULL && prog->word_count > 0);
 	ghci_gsi1_program_free(prog);
 
 	sz = build_dxbc_shex(dxbc_buf, 0u);
 	prog = NULL;
-	assert(ghci_d3d_compile_shader(dxbc_buf, sz, &opts, &bindings, &prog) == 0);
-	assert(prog != NULL && prog->word_count > 0);
+	TEST_CHECK(ghci_d3d_compile_shader(dxbc_buf, sz, &opts, &bindings, &prog) == 0);
+	TEST_CHECK(prog != NULL && prog->word_count > 0);
 	ghci_gsi1_program_free(prog);
 
 	/* Compiles DXIL SM6.0 vertex and pixel containers to GSI1. */
 	sz = build_dxbc_dxil(dxbc_buf, 1u);
 	prog = NULL;
-	assert(ghci_d3d_compile_shader(dxbc_buf, sz, &opts, &bindings, &prog) == 0);
-	assert(prog != NULL && prog->word_count > 0);
+	TEST_CHECK(ghci_d3d_compile_shader(dxbc_buf, sz, &opts, &bindings, &prog) == 0);
+	TEST_CHECK(prog != NULL && prog->word_count > 0);
 	ghci_gsi1_program_free(prog);
 
 	sz = build_dxbc_dxil(dxbc_buf, 0u);
 	prog = NULL;
-	assert(ghci_d3d_compile_shader(dxbc_buf, sz, &opts, &bindings, &prog) == 0);
-	assert(prog != NULL && prog->word_count > 0);
+	TEST_CHECK(ghci_d3d_compile_shader(dxbc_buf, sz, &opts, &bindings, &prog) == 0);
+	TEST_CHECK(prog != NULL && prog->word_count > 0);
 	ghci_gsi1_program_free(prog);
 
 	/* Verifies register spilling and canonical 64/64/128 resource limits. */
@@ -238,9 +245,9 @@ test_ir_spill_and_limits(void)
 	idx = 0;
 
 	/* Verifies canonical ABI texture, sampler, and resource slot limits. */
-	assert(GHCI_GSI1_TEXTURE_SLOTS == 64u);
-	assert(GHCI_GSI1_SAMPLER_SLOTS == 64u);
-	assert(GHCI_GSI1_RESOURCES == 128u);
+	TEST_CHECK(GHCI_GSI1_TEXTURE_SLOTS == 64u);
+	TEST_CHECK(GHCI_GSI1_SAMPLER_SLOTS == 64u);
+	TEST_CHECK(GHCI_GSI1_RESOURCES == 128u);
 
 	/*
 	 * Builds a fragment IR with 20 simultaneous live values and constrains
@@ -298,16 +305,16 @@ test_ir_spill_and_limits(void)
 	memset(&bindings, 0, sizeof(bindings));
 	memset(&diag, 0, sizeof(diag));
 
-	assert(ghci_gsi1_compile_ir(&ir, &opts, &prog, &diag) == 0);
-	assert(prog != NULL);
-	assert(prog->word_count > 0);
-	assert(prog->scratch_bytes > 0);
+	TEST_CHECK(ghci_gsi1_compile_ir(&ir, &opts, &prog, &diag) == 0);
+	TEST_CHECK(prog != NULL);
+	TEST_CHECK(prog->word_count > 0);
+	TEST_CHECK(prog->scratch_bytes > 0);
 	ghci_gsi1_program_free(prog);
 
 	/* Verifies a graceful error when exceeding the texture slot limit. */
 	opts.bindings.texture_count = GHCI_GSI1_TEXTURE_SLOTS + 1u;
 	prog = NULL;
-	assert(ghci_gsi1_compile_ir(&ir, &opts, &prog, &diag) != 0);
+	TEST_CHECK(ghci_gsi1_compile_ir(&ir, &opts, &prog, &diag) != 0);
 }
 
 /* Verifies OPT-01 (LOAD_UBO_INDIRECT) and BUG-11 (>22-bit UBO offset). */
@@ -372,14 +379,14 @@ test_load_ubo_indirect_and_large_offset(void)
 
 	opts.registers = 32u;
 	prog = NULL;
-	assert(ghci_gsi1_compile_ir(&ir, &opts, &prog, &diag) == 0);
-	assert(prog != NULL && prog->word_count > 0u);
+	TEST_CHECK(ghci_gsi1_compile_ir(&ir, &opts, &prog, &diag) == 0);
+	TEST_CHECK(prog != NULL && prog->word_count > 0u);
 	ghci_gsi1_program_free(prog);
 
 	opts.robust_buffer_access = 1u;
 	prog = NULL;
-	assert(ghci_gsi1_compile_ir(&ir, &opts, &prog, &diag) == 0);
-	assert(prog != NULL && prog->word_count > 0u);
+	TEST_CHECK(ghci_gsi1_compile_ir(&ir, &opts, &prog, &diag) == 0);
+	TEST_CHECK(prog != NULL && prog->word_count > 0u);
 	ghci_gsi1_program_free(prog);
 }
 
@@ -443,14 +450,14 @@ test_image_read_predicate_and_bounds(void)
 
 	opts.registers = 32u;
 	prog = NULL;
-	assert(ghci_gsi1_compile_ir(&ir, &opts, &prog, &diag) == 0);
-	assert(prog != NULL && prog->word_count > 0u);
+	TEST_CHECK(ghci_gsi1_compile_ir(&ir, &opts, &prog, &diag) == 0);
+	TEST_CHECK(prog != NULL && prog->word_count > 0u);
 	ghci_gsi1_program_free(prog);
 
 	/* Invalid param count (11) with predicate must be refused, not overflow sources[11]. */
 	insts[4].src[1] = 11u;
 	prog = NULL;
-	assert(ghci_gsi1_compile_ir(&ir, &opts, &prog, &diag) != 0);
+	TEST_CHECK(ghci_gsi1_compile_ir(&ir, &opts, &prog, &diag) != 0);
 }
 
 /* Verifies BUG-07: >32 constant fragment output channels do not exhaust GSI1_SCRATCH_MAX. */
@@ -520,8 +527,8 @@ test_fragment_many_constant_exports(void)
 
 	opts.registers = 32u;
 	prog = NULL;
-	assert(ghci_gsi1_compile_ir(&ir, &opts, &prog, &diag) == 0);
-	assert(prog != NULL && prog->word_count > 0u);
+	TEST_CHECK(ghci_gsi1_compile_ir(&ir, &opts, &prog, &diag) == 0);
+	TEST_CHECK(prog != NULL && prog->word_count > 0u);
 	ghci_gsi1_program_free(prog);
 }
 
@@ -616,8 +623,8 @@ test_loop_end_retire(void)
 	/* With 12 registers and no spilling, failing to retire at LOOP_END would run out. */
 	opts.registers = 12u;
 	prog = NULL;
-	assert(ghci_gsi1_compile_ir(&ir, &opts, &prog, &diag) == 0);
-	assert(prog != NULL && prog->scratch_bytes == 0u);
+	TEST_CHECK(ghci_gsi1_compile_ir(&ir, &opts, &prog, &diag) == 0);
+	TEST_CHECK(prog != NULL && prog->scratch_bytes == 0u);
 	ghci_gsi1_program_free(prog);
 }
 
@@ -678,11 +685,11 @@ test_padded_compute_barrier_and_hw_size(void)
 	opts.registers = 32u;
 	opts.unit_lanes = 64u;
 	prog = NULL;
-	assert(ghci_gsi1_compile_ir(&ir, &opts, &prog, &diag) == 0);
-	assert(prog != NULL);
-	assert(prog->hardware_size[0] == 33u);
-	assert(prog->hardware_size[1] == 1u);
-	assert(prog->hardware_size[2] == 1u);
+	TEST_CHECK(ghci_gsi1_compile_ir(&ir, &opts, &prog, &diag) == 0);
+	TEST_CHECK(prog != NULL);
+	TEST_CHECK(prog->hardware_size[0] == 33u);
+	TEST_CHECK(prog->hardware_size[1] == 1u);
+	TEST_CHECK(prog->hardware_size[2] == 1u);
 
 	/* Prologue must NOT emit exec.and before the loop/barrier. */
 	for (i = 0u; i < prog->instruction_count; i++) {
@@ -699,19 +706,19 @@ test_padded_compute_barrier_and_hw_size(void)
 		if (op == GSI1_OP_CUSTOM3 && f3 == GSI1_F3_EXEC && sub == GSI1_EXEC_AND)
 			found_exec_and_before_bar = 1;
 	}
-	assert(found_bar == 1);
-	assert(found_exec_and_before_bar == 0);
+	TEST_CHECK(found_bar == 1);
+	TEST_CHECK(found_exec_and_before_bar == 0);
 	ghci_gsi1_program_free(prog);
 
 	/* BUG-08: unit_lanes > 1054 must factor hardware_size within <= 1023 per axis. */
 	opts.unit_lanes = 1088u; /* need = 1057 = 7 * 151 */
 	prog = NULL;
-	assert(ghci_gsi1_compile_ir(&ir, &opts, &prog, &diag) == 0);
-	assert(prog != NULL);
-	assert(prog->hardware_size[0] <= 1023u);
-	assert(prog->hardware_size[1] <= 1023u);
-	assert(prog->hardware_size[2] <= 64u);
-	assert((uint64_t)prog->hardware_size[0] * prog->hardware_size[1] * prog->hardware_size[2] >= 1057u);
+	TEST_CHECK(ghci_gsi1_compile_ir(&ir, &opts, &prog, &diag) == 0);
+	TEST_CHECK(prog != NULL);
+	TEST_CHECK(prog->hardware_size[0] <= 1023u);
+	TEST_CHECK(prog->hardware_size[1] <= 1023u);
+	TEST_CHECK(prog->hardware_size[2] <= 64u);
+	TEST_CHECK((uint64_t)prog->hardware_size[0] * prog->hardware_size[1] * prog->hardware_size[2] >= 1057u);
 	ghci_gsi1_program_free(prog);
 }
 
@@ -779,20 +786,20 @@ test_optimize_kill_and_pow2_imul(void)
 	opt_opts.runs_every_block = 1u;
 	opt_opts.simplify = 1u;
 	memset(opt_opts.needed, 1u, sizeof(opt_opts.needed));
-	assert(drv_gpu_shader_optimize(&ir, &opt_opts, &optimized) == 0);
-	assert(optimized.instructions != NULL);
+	TEST_CHECK(drv_gpu_shader_optimize(&ir, &opt_opts, &optimized) == 0);
+	TEST_CHECK(optimized.instructions != NULL);
 	for (i = 0u; i < optimized.instruction_count; i++) {
 		if (optimized.instructions[i].op == DRV_GPU_IR_KILL)
 			found_kill = 1;
 	}
-	assert(found_kill == 1);
+	TEST_CHECK(found_kill == 1);
 	free(optimized.instructions);
 
 	opts.registers = 32u;
 	prog = NULL;
-	assert(ghci_gsi1_compile_ir(&ir, &opts, &prog, &diag) == 0);
-	assert(prog != NULL);
-	assert((prog->flags & GHCI_GSI1_FLAG_DISCARD) != 0u);
+	TEST_CHECK(ghci_gsi1_compile_ir(&ir, &opts, &prog, &diag) == 0);
+	TEST_CHECK(prog != NULL);
+	TEST_CHECK((prog->flags & GHCI_GSI1_FLAG_DISCARD) != 0u);
 	ghci_gsi1_program_free(prog);
 }
 
@@ -845,8 +852,8 @@ test_local_id_move_register(void)
 
 	opts.registers = 32u;
 	prog = NULL;
-	assert(ghci_gsi1_compile_ir(&ir, &opts, &prog, &diag) == 0);
-	assert(prog != NULL && prog->instruction_count > 0u);
+	TEST_CHECK(ghci_gsi1_compile_ir(&ir, &opts, &prog, &diag) == 0);
+	TEST_CHECK(prog != NULL && prog->instruction_count > 0u);
 
 	/* First instruction must copy GSI1_LIDN into r0 (addi r0, lidn, 0). */
 	for (i = 0u; i < prog->instruction_count; i++) {
@@ -862,7 +869,7 @@ test_local_id_move_register(void)
 			break;
 		}
 	}
-	assert(found_lidn_mov == 1);
+	TEST_CHECK(found_lidn_mov == 1);
 	ghci_gsi1_program_free(prog);
 }
 
@@ -930,8 +937,8 @@ test_padded_compute_predicated_load_storage(void)
 	opts.unit_lanes = 64u;
 	opts.robust_buffer_access = 0u;
 	prog = NULL;
-	assert(ghci_gsi1_compile_ir(&ir, &opts, &prog, &diag) == 0);
-	assert(prog != NULL);
+	TEST_CHECK(ghci_gsi1_compile_ir(&ir, &opts, &prog, &diag) == 0);
+	TEST_CHECK(prog != NULL);
 
 	/* Clamping emits minu (GSI1_OP_OP, GSI1_F3_MINU, GSI1_F7_MINMAX). */
 	for (i = 0u; i < prog->instruction_count; i++) {
@@ -945,7 +952,7 @@ test_padded_compute_predicated_load_storage(void)
 			break;
 		}
 	}
-	assert(found_minu == 1);
+	TEST_CHECK(found_minu == 1);
 	ghci_gsi1_program_free(prog);
 }
 
@@ -1008,8 +1015,8 @@ test_padded_compute_barrier_outside_loop(void)
 	opts.unit_lanes = 64u;
 	opts.robust_buffer_access = 0u;
 	prog = NULL;
-	assert(ghci_gsi1_compile_ir(&ir, &opts, &prog, &diag) == 0);
-	assert(prog != NULL);
+	TEST_CHECK(ghci_gsi1_compile_ir(&ir, &opts, &prog, &diag) == 0);
+	TEST_CHECK(prog != NULL);
 
 	for (i = 0u; i < prog->instruction_count; i++) {
 		uint32_t w0 = prog->words[2u * i];
@@ -1024,8 +1031,8 @@ test_padded_compute_barrier_outside_loop(void)
 		if (op == GSI1_OP_OP && f3 == GSI1_F3_MINU && f7 == GSI1_F7_MINMAX)
 			found_minu = 1;
 	}
-	assert(found_exec_and_before_bar == 1);
-	assert(found_minu == 0);
+	TEST_CHECK(found_exec_and_before_bar == 1);
+	TEST_CHECK(found_minu == 0);
 	ghci_gsi1_program_free(prog);
 }
 
@@ -1079,8 +1086,8 @@ test_padded_compute_local_id_modulo(void)
 	opts.registers = 32u;
 	opts.unit_lanes = 64u;
 	prog = NULL;
-	assert(ghci_gsi1_compile_ir(&ir, &opts, &prog, &diag) == 0);
-	assert(prog != NULL);
+	TEST_CHECK(ghci_gsi1_compile_ir(&ir, &opts, &prog, &diag) == 0);
+	TEST_CHECK(prog != NULL);
 
 	/* emit_divide_constant(remainder=1) for pow2 4 emits ANDI(..., 3). */
 	for (i = 0u; i < prog->instruction_count; i++) {
@@ -1094,7 +1101,7 @@ test_padded_compute_local_id_modulo(void)
 			break;
 		}
 	}
-	assert(found_and_mask == 1);
+	TEST_CHECK(found_and_mask == 1);
 	ghci_gsi1_program_free(prog);
 
 	/* 3D group {4, 4, 2} with barrier in loop: z must be masked/modulo'd by 2. */
@@ -1103,8 +1110,8 @@ test_padded_compute_local_id_modulo(void)
 	ir.local_size[2] = 2u;
 	insts[0].component = DRV_GPU_IR_SYSTEM_LOCAL_ID_Z;
 	prog = NULL;
-	assert(ghci_gsi1_compile_ir(&ir, &opts, &prog, &diag) == 0);
-	assert(prog != NULL);
+	TEST_CHECK(ghci_gsi1_compile_ir(&ir, &opts, &prog, &diag) == 0);
+	TEST_CHECK(prog != NULL);
 	found_and_mask = 0;
 	for (i = 0u; i < prog->instruction_count; i++) {
 		uint32_t w0 = prog->words[2u * i];
@@ -1117,7 +1124,7 @@ test_padded_compute_local_id_modulo(void)
 			break;
 		}
 	}
-	assert(found_and_mask == 1);
+	TEST_CHECK(found_and_mask == 1);
 	ghci_gsi1_program_free(prog);
 }
 
@@ -1150,7 +1157,7 @@ test_compute_workgroup_256_limit(void)
 	ir.local_size[1] = 16u;
 	ir.local_size[2] = 1u;
 	prog = NULL;
-	assert(ghci_gsi1_compile_ir(&ir, &opts, &prog, &diag) == 0);
+	TEST_CHECK(ghci_gsi1_compile_ir(&ir, &opts, &prog, &diag) == 0);
 	ghci_gsi1_program_free(prog);
 
 	/* {16, 16, 2} = 512 invocations -> refused. */
@@ -1158,24 +1165,24 @@ test_compute_workgroup_256_limit(void)
 	ir.local_size[1] = 16u;
 	ir.local_size[2] = 2u;
 	prog = NULL;
-	assert(ghci_gsi1_compile_ir(&ir, &opts, &prog, &diag) != 0);
-	assert(prog == NULL);
+	TEST_CHECK(ghci_gsi1_compile_ir(&ir, &opts, &prog, &diag) != 0);
+	TEST_CHECK(prog == NULL);
 
 	/* {1, 1, 65} -> z > 64 -> refused. */
 	ir.local_size[0] = 1u;
 	ir.local_size[1] = 1u;
 	ir.local_size[2] = 65u;
 	prog = NULL;
-	assert(ghci_gsi1_compile_ir(&ir, &opts, &prog, &diag) != 0);
-	assert(prog == NULL);
+	TEST_CHECK(ghci_gsi1_compile_ir(&ir, &opts, &prog, &diag) != 0);
+	TEST_CHECK(prog == NULL);
 
 	/* {257, 1, 1} -> x > 256 -> refused. */
 	ir.local_size[0] = 257u;
 	ir.local_size[1] = 1u;
 	ir.local_size[2] = 1u;
 	prog = NULL;
-	assert(ghci_gsi1_compile_ir(&ir, &opts, &prog, &diag) != 0);
-	assert(prog == NULL);
+	TEST_CHECK(ghci_gsi1_compile_ir(&ir, &opts, &prog, &diag) != 0);
+	TEST_CHECK(prog == NULL);
 }
 
 /* Verifies constant shift amounts >= 32 (and >= 2048) are masked to 5 bits in immediate form. */
@@ -1231,8 +1238,8 @@ test_constant_shift_mask(void)
 
 	opts.registers = 32u;
 	prog = NULL;
-	assert(ghci_gsi1_compile_ir(&ir, &opts, &prog, &diag) == 0);
-	assert(prog != NULL);
+	TEST_CHECK(ghci_gsi1_compile_ir(&ir, &opts, &prog, &diag) == 0);
+	TEST_CHECK(prog != NULL);
 
 	for (i = 0u; i < prog->instruction_count; i++) {
 		uint32_t w0 = prog->words[2u * i];
@@ -1250,9 +1257,9 @@ test_constant_shift_mask(void)
 				found_srai_5 = 1;
 		}
 	}
-	assert(found_slli_5 == 1);
-	assert(found_srli_5 == 1);
-	assert(found_srai_5 == 1);
+	TEST_CHECK(found_slli_5 == 1);
+	TEST_CHECK(found_srli_5 == 1);
+	TEST_CHECK(found_srai_5 == 1);
 	ghci_gsi1_program_free(prog);
 }
 
@@ -1306,8 +1313,8 @@ test_storage_robust_size0_guard(void)
 	opts.registers = 32u;
 	opts.robust_buffer_access = 1u;
 	prog = NULL;
-	assert(ghci_gsi1_compile_ir(&ir, &opts, &prog, &diag) == 0);
-	assert(prog != NULL);
+	TEST_CHECK(ghci_gsi1_compile_ir(&ir, &opts, &prog, &diag) == 0);
+	TEST_CHECK(prog != NULL);
 
 	for (i = 0u; i < prog->instruction_count; i++) {
 		uint32_t w0 = prog->words[2u * i];
@@ -1322,7 +1329,7 @@ test_storage_robust_size0_guard(void)
 		if (op == GSI1_OP_CUSTOM3 && f3 == GSI1_F3_EXEC && sub == GSI1_EXEC_AND)
 			found_exec_and = 1;
 	}
-	assert(found_sltu_4 == 1);
-	assert(found_exec_and == 1);
+	TEST_CHECK(found_sltu_4 == 1);
+	TEST_CHECK(found_exec_and == 1);
 	ghci_gsi1_program_free(prog);
 }

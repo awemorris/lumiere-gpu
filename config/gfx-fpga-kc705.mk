@@ -79,6 +79,7 @@ CONFIG_MC_L2_CACHE_KB          = 0
 CONFIG_MC_L2_WAYS              = 2
 CONFIG_VF_CACHE_LINES          = 2
 CONFIG_DC_ENABLE_CURSOR        = 0
+CONFIG_DC_FIXED_VGA            = 1
 
 # 6. Board (KC705: UMA / no local DDR3 MIG to keep XC7K325T LUT utilization routable,
 #           PCIe Gen2 x4 host memory, 200 MHz gclk)

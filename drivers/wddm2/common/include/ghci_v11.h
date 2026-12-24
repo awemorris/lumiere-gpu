@@ -27,6 +27,30 @@ extern "C" {
 #define GHCI_VERSION_MINOR_1_1			1u
 #endif
 
+/* Capability block Word 0 magic: "GCAP" (ghci-v003.md §3.2.5 l.466). */
+#ifndef GHCI_CAP_BLOCK_MAGIC
+#define GHCI_CAP_BLOCK_MAGIC			0x50414347u
+#endif
+
+/* CPFW Control-Path Window registers (ghci-v003.md §4.3, BOOT_CAPS[4] == 1). */
+#ifndef GHCI_REG_CPFW_CTRL
+#define GHCI_REG_CPFW_CTRL			0x170u
+#define GHCI_CPFW_CTRL_RUN			(1u << 1)
+#endif
+#ifndef GHCI_REG_CPFW_STATUS
+#define GHCI_REG_CPFW_STATUS			0x174u
+#define GHCI_CPFW_STATUS_READY			(1u << 0)
+#define GHCI_CPFW_STATUS_FAULT			(1u << 1)
+#define GHCI_CPFW_STATUS_STOPPED		(1u << 3)
+#define GHCI_CPFW_STATUS_STATE_MASK		0xFF00u
+#endif
+#ifndef GHCI_REG_CPFW_VERSION
+#define GHCI_REG_CPFW_VERSION			0x178u
+#endif
+#ifndef GHCI_CPFW_START_TIMEOUT_US
+#define GHCI_CPFW_START_TIMEOUT_US		100000u
+#endif
+
 #ifndef GHCI_CAPS_V11_MAX_DWORDS
 #define GHCI_CAPS_V11_MAX_DWORDS		800u
 #endif
@@ -199,7 +223,13 @@ extern "C" {
 #define GHCI_DISP_MAX_DISPLAYS			7u
 #endif
 #ifndef GHCI_DISP_INFO_TMDS_SCRAMBLE
-#define GHCI_DISP_INFO_TMDS_SCRAMBLE		(1u << 19)
+#define GHCI_DISP_INFO_TMDS_SCRAMBLE		(1u << 17)
+#endif
+#ifndef GHCI_DISP_COMP_VAL_MASK
+#define GHCI_DISP_COMP_VAL_MASK			0x00FFFFFFFFFFFFFFULL
+#define GHCI_DISP_COMP_STATUS_SHIFT		56u
+#define GHCI_DISP_COMP_STATUS_MASK		0x7Fu
+#define GHCI_DISP_COMP_CANCEL_BIT		(1ULL << 63)
 #endif
 #ifndef GHCI_DISP_ERR_PROTECTED_SCANOUT
 #define GHCI_DISP_ERR_PROTECTED_SCANOUT		5u
