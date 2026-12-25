@@ -756,9 +756,13 @@ module moonphaser_xcku5p_top #(
 	);
 
 	/* Active-low fan PWM on HamGeek XCKU5P (0 = full speed, 1 = stopped/min).
-	 * Force 0 whenever periph_rst_n is low (reset or unlocked MMCM) for thermal fail-safe. */
+	 * Shared mp_fan_pwm_out stage inverts sys_fan_pwm and forces 0 whenever !periph_rst_n. */
 	wire sys_fan_pwm;
-	assign fan_pwm = periph_rst_n ? ~sys_fan_pwm : 1'b0;
+	mp_fan_pwm_out u_fan_pwm_out (
+		.periph_rst_n (periph_rst_n),
+		.sys_fan_pwm_i(sys_fan_pwm),
+		.fan_pwm_o    (fan_pwm)
+	);
 
 	mp_sysregs #(
 		.CLK_FREQ_CPU   (CPU_CLK_HZ),

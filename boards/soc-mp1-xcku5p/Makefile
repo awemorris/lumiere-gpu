@@ -19,6 +19,7 @@ PERIPH_SRCS := \
 	$(PERIPH_DIR)/eth/mp_eth_gmii.v \
 	$(PERIPH_DIR)/uart/mp_uart16550.v \
 	$(PERIPH_DIR)/sysregs/mp_sysregs.v \
+	$(PERIPH_DIR)/sysregs/mp_fan_pwm_out.v \
 	$(PERIPH_DIR)/bootrom/mp_bootrom.v \
 	$(PERIPH_DIR)/bootrom/mp_ocm.v \
 	$(PERIPH_DIR)/axi/mp_soc_xbar.v
@@ -49,6 +50,7 @@ bootrom:
 lint-periph:
 	verilator --lint-only -Wall --top-module mp_uart16550 $(PERIPH_DIR)/uart/mp_uart16550.v
 	verilator --lint-only -Wall --top-module mp_sysregs   $(PERIPH_DIR)/sysregs/mp_sysregs.v
+	verilator --lint-only -Wall --top-module mp_fan_pwm_out $(PERIPH_DIR)/sysregs/mp_fan_pwm_out.v
 	verilator --lint-only -Wall --top-module mp_bootrom   $(PERIPH_DIR)/bootrom/mp_bootrom.v
 	verilator --lint-only -Wall --top-module mp_ocm       $(PERIPH_DIR)/bootrom/mp_ocm.v
 	verilator --lint-only -Wall -Wno-DECLFILENAME --top-module mp_sdio \
