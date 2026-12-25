@@ -23,13 +23,19 @@
  *
  * Register Map:
  *   0x00 CTRL     (RW): [0]=CLK_EN, [1]=BUS_WIDTH_4,
- *                       [2]=SW_RESET(W1P, RO=1 while pending sd_clk LOW edge),
+ *                       [2]=SW_RESET(W1P, RO=1 while pending sd_clk LOW edge;
+ *                                    software performing read-modify-write on CTRL
+ *                                    must clear bit 2 to avoid re-triggering SW_RESET),
  *                       [3]=TX_FIFO_CLR(W1P), [4]=RX_FIFO_CLR(W1P), [5]=INIT_CLKS(W1P),
  *                       [6]=RX_SAMPLE_FALL (0=sample on sd_rise, 1=sample on sd_fall)
  *   0x04 CLKDIV   (RW): [15:0]=DIV (default 124 -> 400 kHz @ 100 MHz)
  *   0x08 CMD      (RW): [5:0]=IDX, [7:6]=RESP_TYPE (0=none,1=48b,2=136b,3->48b),
  *                       [8]=CHECK_CRC, [9]=CHECK_BUSY, [10]=DATA_EN,
- *                       [11]=DATA_WRITE, [15]=START
+ *                       [11]=DATA_WRITE,
+ *                       [15]=START (accepted when CMD_BUSY==0 && DAT_BUSY==0 &&
+ *                                   INIT_BUSY==0, or queued during pending SW_RESET
+ *                                   when no INIT_CLKS/START is already queued;
+ *                                   otherwise dropped with sticky STATUS[15]=1)
  *   0x0C ARG      (RW): [31:0] command argument
  *   0x10 BLKSIZE  (RW): [11:0] bytes per block (default 512)
  *   0x14 BLKCNT   (RW): [15:0] number of blocks (default 1)
@@ -74,7 +80,9 @@
  *   - Parallel DAT Read (Fast Nac): For read commands (DATA_EN=1, DATA_WRITE=0),
  *     the DAT RX sub-FSM arms at the end of CMD TX so fast Nac=2 cards are
  *     captured during response reception. Read TIMEOUT counts from end of CMD TX,
- *     so DAT_TIMEOUT may assert before CMD_DONE while CMD_BUSY=1 continues.
+ *     so both DAT_DONE (e.g., short 8B/64B blocks) and DAT_TIMEOUT may assert
+ *     before CMD_DONE while response reception continues with CMD_BUSY=1 (both
+ *     CMD and DAT results are preserved).
  *     On CMD_TIMEOUT, DAT RX aborts cleanly without needing SW_RESET: prior
  *     pushed words remain in RX FIFO, any partial 1..3-byte word is discarded,
  *     prior DAT_* flags are preserved, and same-edge STATUS[4]/IRQ_STAT[1] agree.
