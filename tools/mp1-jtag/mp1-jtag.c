@@ -572,6 +572,7 @@ static const char *sdh_status_str(uint32_t st)
 	case SDH_ERR_SD_IO:   return "SD_IO_ERROR";
 	case SDH_ERR_BAD_ARG: return "BAD_ARG";
 	case SDH_ERR_VERIFY:  return "READBACK_MISMATCH";
+	case SDH_ERR_CRC:     return "JTAG_CRC32_MISMATCH";
 	default:              return "UNKNOWN";
 	}
 }
@@ -758,6 +759,7 @@ static int cmd_sd_read(jtag_ctx_t *j, int argc, char **argv, int argi)
 
 	double t0 = now_sec();
 	uint64_t done_sec = 0;
+	uint64_t fail_lba = lba;
 	int rc = 0;
 	while (done_sec < sectors) {
 		uint32_t n = (sectors - done_sec > chunk_sectors)
@@ -770,6 +772,7 @@ static int cmd_sd_read(jtag_ctx_t *j, int argc, char **argv, int argi)
 		req.lba      = lba + done_sec;
 		req.count    = n;
 		req.data_off = SDH_DDR_DATA_OFF;
+		fail_lba     = req.lba;
 
 		if (sdh_exec_cmd(j, &seq, &req, &resp) < 0) {
 			rc = 1;
@@ -787,6 +790,13 @@ static int cmd_sd_read(jtag_ctx_t *j, int argc, char **argv, int argi)
 			rc = 1;
 			break;
 		}
+		uint32_t got_crc = sdh_crc32_buf(buf, (uint32_t)nbytes);
+		if (got_crc != resp.crc32) {
+			fprintf(stderr, "ERROR: sd-read JTAG CRC32 mismatch at lba=%llu count=%u (expected 0x%08x, got 0x%08x)\n",
+				(unsigned long long)req.lba, n, resp.crc32, got_crc);
+			rc = 1;
+			break;
+		}
 		if (fwrite(buf, 1, nbytes, fp) != nbytes) {
 			perror(out_path);
 			rc = 1;
@@ -797,7 +807,18 @@ static int cmd_sd_read(jtag_ctx_t *j, int argc, char **argv, int argi)
 
 	double dt = now_sec() - t0;
 	free(buf);
-	fclose(fp);
+	if (rc == 0 && fflush(fp) != 0) {
+		perror(out_path);
+		fail_lba = lba + ((done_sec > 0) ? (done_sec - 1u) : 0u);
+		rc = 1;
+	}
+	if (fclose(fp) != 0) {
+		if (rc == 0) {
+			perror(out_path);
+			fail_lba = lba + ((done_sec > 0) ? (done_sec - 1u) : 0u);
+		}
+		rc = 1;
+	}
 	sdh_cpu_halt(j);
 
 	if (rc == 0) {
@@ -807,6 +828,10 @@ static int cmd_sd_read(jtag_ctx_t *j, int argc, char **argv, int argi)
 			(unsigned long long)lba, (unsigned long long)init_resp.capacity,
 			init_resp.csd_ver + 1u, dt,
 			((double)total_bytes / (1024.0 * 1024.0)) / (dt > 1e-6 ? dt : 1e-6));
+	} else {
+		fprintf(stderr, "ERROR: sd-read incomplete: %llu/%llu sectors completed (failed at LBA %llu)\n",
+			(unsigned long long)done_sec, (unsigned long long)sectors,
+			(unsigned long long)fail_lba);
 	}
 	return rc;
 }
@@ -925,6 +950,7 @@ static int cmd_sd_write(jtag_ctx_t *j, int argc, char **argv, int argi)
 
 	double t0 = now_sec();
 	uint64_t done_sec = 0;
+	uint64_t fail_lba = lba;
 	uint64_t total_nz_sec = 0;
 	uint64_t total_zero_sec = 0;
 	int rc = 0;
@@ -932,6 +958,7 @@ static int cmd_sd_write(jtag_ctx_t *j, int argc, char **argv, int argi)
 	while (done_sec < sectors) {
 		uint32_t n = (sectors - done_sec > chunk_sectors)
 			? chunk_sectors : (uint32_t)(sectors - done_sec);
+		fail_lba = lba + done_sec;
 		size_t nbytes = (size_t)n * SDH_SECTOR_BYTES;
 		if (fread(raw_buf, 1, nbytes, fp) != nbytes) {
 			fprintf(stderr, "ERROR: short read from '%s'\n", in_path);
@@ -973,15 +1000,23 @@ static int cmd_sd_write(jtag_ctx_t *j, int argc, char **argv, int argi)
 		req.flags    = SDH_FLAG_USE_BITMAP;
 		req.data_off = SDH_DDR_DATA_OFF;
 		req.aux_off  = SDH_DDR_BMAP_OFF;
+		req.crc32    = sdh_crc32_write_req(req.lba, req.count, req.flags, bmap, 1u, packed_buf, nz);
 
 		if (sdh_exec_cmd(j, &seq, &req, &resp) < 0) {
 			rc = 1;
 			break;
 		}
 		if (resp.status == SDH_ERR_VERIFY) {
+			fail_lba = resp.aux_lba;
 			fprintf(stderr, "ERROR: sd-write readback mismatch at first LBA %llu (byte offset %u: expected 0x%02x, read 0x%02x)\n",
 				(unsigned long long)resp.aux_lba, resp.aux_off,
 				(resp.aux_val >> 8) & 0xFFu, resp.aux_val & 0xFFu);
+			rc = 1;
+			break;
+		}
+		if (resp.status == SDH_ERR_CRC) {
+			fprintf(stderr, "ERROR: sd-write JTAG CRC32 mismatch at lba=%llu count=%u (host 0x%08x, helper 0x%08x) — aborted before SD write\n",
+				(unsigned long long)req.lba, n, req.crc32, resp.detail);
 			rc = 1;
 			break;
 		}
@@ -1011,6 +1046,10 @@ static int cmd_sd_write(jtag_ctx_t *j, int argc, char **argv, int argi)
 			(unsigned long long)lba, (unsigned long long)total_nz_sec,
 			(unsigned long long)total_zero_sec, (unsigned long long)init_resp.capacity, dt,
 			((double)total_bytes / (1024.0 * 1024.0)) / (dt > 1e-6 ? dt : 1e-6));
+	} else {
+		fprintf(stderr, "ERROR: sd-write incomplete: %llu/%llu sectors completed (failed at LBA %llu)\n",
+			(unsigned long long)done_sec, (unsigned long long)sectors,
+			(unsigned long long)fail_lba);
 	}
 	return rc;
 }
@@ -1242,14 +1281,22 @@ int main(int argc, char **argv)
 		double dt = now_sec() - t0;
 		if (rc == 0) {
 			FILE *fp = fopen(path, "wb");
-			if (!fp || fwrite(buf, 1, len, fp) != len) {
-				if (fp) fclose(fp);
+			if (!fp) {
 				perror(path);
 				rc = 1;
 			} else {
-				fclose(fp);
-				printf("Read %zu bytes from 0x%08x in %.3f s (%.2f MB/s)\n",
-					len, addr, dt, ((double)pad_len / (1024.0 * 1024.0)) / (dt > 1e-6 ? dt : 1e-6));
+				if (fwrite(buf, 1, len, fp) != len || fflush(fp) != 0) {
+					perror(path);
+					rc = 1;
+				}
+				if (fclose(fp) != 0) {
+					if (rc == 0) perror(path);
+					rc = 1;
+				}
+				if (rc == 0) {
+					printf("Read %zu bytes from 0x%08x in %.3f s (%.2f MB/s)\n",
+						len, addr, dt, ((double)pad_len / (1024.0 * 1024.0)) / (dt > 1e-6 ? dt : 1e-6));
+				}
 			}
 		}
 		free(buf);

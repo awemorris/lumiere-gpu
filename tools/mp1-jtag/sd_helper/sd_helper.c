@@ -200,7 +200,7 @@ static uint32_t sd_init_card(uint32_t *detail_out)
 
 	sdio_sw_reset();
 	mmio_w32(SDIO_CLKDIV, SDIO_CLKDIV_INIT); /* 400 kHz @ 100 MHz */
-	mmio_w32(SDIO_TIMEOUT, 5000000u);        /* 300 ms @ 16.7 MHz */
+	mmio_w32(SDIO_TIMEOUT, 10000000u);       /* 600 ms @ 16.7 MHz (SDXC write busy up to 500 ms) */
 	mmio_w32(SDIO_BLKSIZE, SDH_SECTOR_BYTES);
 	mmio_w32(SDIO_BLKCNT, 1u);
 	mmio_w32(SDIO_CTRL, CTRL_CLK_EN | CTRL_TX_FIFO_CLR | CTRL_RX_FIFO_CLR);
@@ -359,16 +359,24 @@ static uint32_t sd_read_sectors(uint64_t lba, uint32_t count, uint32_t *dst, uin
 			break;
 	}
 
-	do {
-		st = mmio_r32(SDIO_STATUS);
-	} while ((st & (ST_CMD_BUSY | ST_DAT_BUSY)) != 0u);
-
-	uint32_t r1 = mmio_r32(SDIO_RESP0);
 	uint32_t err = 0u;
-	if ((st & (ST_CMD_ERR_MASK | ST_DAT_ERR_MASK)) != 0u || got != total_words)
+	if ((st & (ST_CMD_ERR_MASK | ST_DAT_ERR_MASK)) != 0u || got != total_words) {
+		/* Abort active multi-block RX immediately so RX FIFO full cannot freeze sd_clk */
 		err = (1u << 24) | (st & 0xFFFFu);
-	else if ((r1 & R1_ERR_MASK) != 0u)
-		err = (2u << 24) | (r1 & 0xFFFFu);
+		sdio_sw_reset();
+		mmio_w32(SDIO_CLKDIV, SDIO_CLKDIV_RUN);
+		mmio_w32(SDIO_CTRL, sdio_ctrl_base());
+	} else {
+		do {
+			st = mmio_r32(SDIO_STATUS);
+		} while ((st & (ST_CMD_BUSY | ST_DAT_BUSY)) != 0u);
+
+		uint32_t r1 = mmio_r32(SDIO_RESP0);
+		if ((st & (ST_CMD_ERR_MASK | ST_DAT_ERR_MASK)) != 0u)
+			err = (1u << 24) | (st & 0xFFFFu);
+		else if ((r1 & R1_ERR_MASK) != 0u)
+			err = (2u << 24) | (r1 & 0xFFFFu);
+	}
 
 	if (count > 1u) {
 		uint32_t st12 = 0u;
@@ -555,9 +563,18 @@ static uint32_t sd_write_and_verify(uint64_t lba, uint32_t count,
 		}
 	}
 
-	do {
-		st = mmio_r32(SDIO_STATUS);
-	} while ((st & (ST_CMD_BUSY | ST_DAT_BUSY)) != 0u);
+	if (rd_err != 0u) {
+		/* Abort active multi-block readback immediately so RX FIFO full cannot freeze sd_clk */
+		sdio_sw_reset();
+		mmio_w32(SDIO_CLKDIV, SDIO_CLKDIV_RUN);
+		mmio_w32(SDIO_CTRL, sdio_ctrl_base());
+	} else {
+		do {
+			st = mmio_r32(SDIO_STATUS);
+		} while ((st & (ST_CMD_BUSY | ST_DAT_BUSY)) != 0u);
+		if ((st & (ST_CMD_ERR_MASK | ST_DAT_ERR_MASK)) != 0u)
+			rd_err = (7u << 24) | (st & 0xFFFFu);
+	}
 
 	if (count > 1u) {
 		uint32_t st12 = 0u;
@@ -595,6 +612,7 @@ void sd_helper_main(void)
 	resp->aux_val  = 0u;
 	resp->csd_ver  = 0u;
 	resp->rca      = 0u;
+	resp->crc32    = 0u;
 	dcache_flush_range((uintptr_t)resp, sizeof(sdh_resp_t));
 
 	uint32_t last_seq = 0u;
@@ -611,11 +629,13 @@ void sd_helper_main(void)
 		uint32_t flags    = req->flags;
 		uint32_t data_off = req->data_off;
 		uint32_t aux_off  = req->aux_off;
+		uint32_t req_crc  = req->crc32;
 		uint32_t status   = SDH_ERR_BAD_CMD;
 		uint32_t detail   = 0u;
 		uint64_t aux_lba  = 0ULL;
 		uint32_t aux_b    = 0u;
 		uint32_t aux_v    = 0u;
+		uint32_t resp_crc = 0u;
 
 		if (cmd == SDH_CMD_INIT) {
 			status = sd_init_card(&detail);
@@ -632,6 +652,7 @@ void sd_helper_main(void)
 				uint32_t *dst = (uint32_t *)(uintptr_t)(SDH_CPU_DDR_BASE + (uint64_t)data_off);
 				status = sd_read_sectors(lba, count, dst, &detail);
 				if (status == SDH_OK) {
+					resp_crc = sdh_crc32_buf((const uint8_t *)dst, count << 9);
 					/* Flush all dirty L1/L2 lines to DDR before JTAG reads buffer */
 					dcache_flush_range((uintptr_t)dst, count << 9);
 				}
@@ -665,8 +686,16 @@ void sd_helper_main(void)
 					/* Invalidate packed non-zero data lines before CPU reads DDR */
 					dcache_inval_range((uintptr_t)src, nz_sectors << 9);
 				}
-				status = sd_write_and_verify(lba, count, src, bmap, use_bmap,
-				                             &aux_lba, &aux_b, &aux_v, &detail);
+				/* Verify end-to-end JTAG CRC32 over (lba, count, flags, bmap, packed) BEFORE writing SD */
+				uint32_t calc_crc = sdh_crc32_write_req(lba, count, flags, bmap, use_bmap,
+				                                        (const uint8_t *)src, nz_sectors);
+				if (calc_crc != req_crc) {
+					status = SDH_ERR_CRC;
+					detail = calc_crc;
+				} else {
+					status = sd_write_and_verify(lba, count, src, bmap, use_bmap,
+					                             &aux_lba, &aux_b, &aux_v, &detail);
+				}
 			}
 		}
 
@@ -675,6 +704,7 @@ void sd_helper_main(void)
 		resp->aux_lba = aux_lba;
 		resp->aux_off = aux_b;
 		resp->aux_val = aux_v;
+		resp->crc32   = resp_crc;
 		/* Ensure all fields are written before publishing ack_seq */
 		fence_all();
 		resp->ack_seq = seq;

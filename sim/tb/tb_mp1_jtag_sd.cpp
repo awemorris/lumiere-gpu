@@ -127,6 +127,8 @@ struct SdCardModel {
 	uint32_t corrupt_off = 0;
 	uint8_t  corrupt_xor = 0;
 	bool     inject_wr_cmd_err_once = false;
+	bool     crc_err_en = false;
+	uint32_t crc_err_lba = 0;
 
 	void init(uint32_t c_size_val)
 	{
@@ -229,6 +231,8 @@ struct SdCardModel {
 				uint8_t nib = 0;
 				for (int g = 0; g < 4; g++)
 					nib |= (uint8_t)(((crc[g] >> bit) & 1u) << g);
+				if (crc_err_en && lba == crc_err_lba && bit == 0)
+					nib ^= 0x1u; /* corrupt CRC16 on DAT0 */
 				dat_tx_nibbles.push_back(nib);
 			}
 			dat_tx_nibbles.push_back(0xFu); /* stop bit */
@@ -567,6 +571,13 @@ static uint64_t g_jtag_data_wr_bytes = 0;
 static uint32_t g_last_clkdiv_wr_cnt = 0;
 static std::vector<uint16_t> g_clkdiv_writes;
 
+/* JTAG transit 1-bit fault injection (for MUST #3 CRC32 verification) */
+static bool     g_jtag_wr_fault_en = false;
+static uint32_t g_jtag_wr_fault_addr = 0;
+static size_t   g_jtag_wr_fault_off = 0;
+static bool     g_jtag_rd_fault_en = false;
+static size_t   g_jtag_rd_fault_off = 0;
+
 /* DDR4 256-bit AXI4 Slave state */
 struct DdrAxiState {
 	bool     aw_pend = false;
@@ -747,17 +758,32 @@ int sim_jtag_stream_write(jtag_ctx_t *j, uint32_t addr, const uint8_t *buf, size
 {
 	uint8_t fl = 0;
 	uint32_t data = 0;
+	uint32_t ddr_off = addr & 0x3FFFFFFFu;
 	g_jtag_stream_wr_bytes += len;
-	if ((addr & 0x3FFFFFFFu) >= SDH_DDR_DATA_OFF)
+	if (ddr_off >= SDH_DDR_DATA_OFF)
 		g_jtag_data_wr_bytes += len;
 
-	if (sim_jtag_cmd(j, 0x01, addr & 0x3FFFFFFFu, &fl, &data) < 0) return -1;
+	std::vector<uint8_t> tmp(buf, buf + len);
+	if (g_jtag_wr_fault_en && ddr_off == g_jtag_wr_fault_addr && g_jtag_wr_fault_off < len) {
+		bool match_req = true;
+		if (ddr_off == SDH_DDR_REQ_OFF) {
+			/* Only inject into the SDH_CMD_WRITE_VERIFY request (not mailbox zeroing or INIT) */
+			match_req = (len == sizeof(sdh_req_t)) &&
+			            (((const sdh_req_t *)buf)->cmd == SDH_CMD_WRITE_VERIFY);
+		}
+		if (match_req) {
+			tmp[g_jtag_wr_fault_off] ^= 0x01u;
+			g_jtag_wr_fault_en = false; /* one-shot */
+		}
+	}
+
+	if (sim_jtag_cmd(j, 0x01, ddr_off, &fl, &data) < 0) return -1;
 	if (sim_jtag_cmd(j, 0x10, 0, &fl, &data) < 0) return -1;
 
 	jtag_tck_pulse(1, 0, 0, 0); /* Capture-DR */
 	for (size_t i = 0; i < len; i++) {
 		for (int b = 0; b < 8; b++)
-			jtag_tck_pulse(0, 1, 0, (uint8_t)((buf[i] >> b) & 1u));
+			jtag_tck_pulse(0, 1, 0, (uint8_t)((tmp[i] >> b) & 1u));
 	}
 	jtag_tck_pulse(0, 0, 1, 0); /* Update-DR -> disarms stream mode */
 	for (int k = 0; k < 16; k++)
@@ -769,9 +795,10 @@ int sim_jtag_stream_read(jtag_ctx_t *j, uint32_t addr, uint8_t *buf, size_t len)
 {
 	uint8_t fl = 0;
 	uint32_t data = 0;
+	uint32_t ddr_off = addr & 0x3FFFFFFFu;
 	g_jtag_stream_rd_bytes += len;
 
-	if (sim_jtag_cmd(j, 0x01, addr & 0x3FFFFFFFu, &fl, &data) < 0) return -1;
+	if (sim_jtag_cmd(j, 0x01, ddr_off, &fl, &data) < 0) return -1;
 	if (sim_jtag_cmd(j, 0x11, 0, &fl, &data) < 0) return -1;
 	/* 24 idle TCK cycles so DDR4 prefetch completes and sync_ack settles (matches mp1-jtag.c) */
 	for (int k = 0; k < 24; k++)
@@ -789,6 +816,11 @@ int sim_jtag_stream_read(jtag_ctx_t *j, uint32_t addr, uint8_t *buf, size_t len)
 	jtag_tck_pulse(0, 0, 1, 0); /* Update-DR -> disarms stream mode */
 	for (int k = 0; k < 16; k++)
 		jtag_tck_pulse(0, 0, 0, 0); /* RTI idle TCKs for trailing prefetch & sync_ack */
+
+	if (g_jtag_rd_fault_en && ddr_off == SDH_DDR_DATA_OFF && g_jtag_rd_fault_off < len) {
+		buf[g_jtag_rd_fault_off] ^= 0x01u;
+		g_jtag_rd_fault_en = false; /* one-shot */
+	}
 	return 0;
 }
 
@@ -1228,6 +1260,103 @@ int main(int argc, char **argv)
 		errs++;
 	} else {
 		printf("PASS [Test 11]: sd-write CMD error-recovery path returned rc=%d and wrote CLKDIV=[124, 2, 2]!\n", rc11);
+	}
+
+	/* Test 12 (MUST #1): /dev/full fflush/fclose error check on BOTH sd-read AND read */
+	printf("=== [Test 12] MUST #1: /dev/full write error check on sd-read and read ===\n");
+	int rc12a = run_cli({"mp1-jtag", "sd-read", "0", "1", "/dev/full"});
+	int rc12b = run_cli({"mp1-jtag", "read", "0", "512", "/dev/full"});
+	if (rc12a != 1 || rc12b != 1) {
+		fprintf(stderr, "FAIL [Test 12]: expected rc=1 for /dev/full, got sd-read rc=%d, read rc=%d\n", rc12a, rc12b);
+		errs++;
+	} else {
+		printf("PASS [Test 12]: /dev/full returned rc=1 on both sd-read and read!\n");
+	}
+
+	/* Test 13 (MUST #2): Mid-multi-block read CRC error on 2, 4, and 12 sectors (NO hang/timeout!) */
+	printf("=== [Test 13] MUST #2: Mid-multi-block read CRC error (2, 4, 12 sectors; NO hang) ===\n");
+	const uint32_t crc_counts[3] = {2u, 4u, 12u};
+	for (int ci = 0; ci < 3; ci++) {
+		uint32_t cnt = crc_counts[ci];
+		g_sd.crc_err_en  = true;
+		g_sd.crc_err_lba = 5u; /* fail on first block of multi-block read so remaining blocks stay in flight */
+		int rcc = 0;
+		std::string errc;
+		run_cli_capture_stderr({"mp1-jtag", "sd-read", "5", std::to_string(cnt), tmpdir + "/crc_err.bin"},
+		                       tmpdir + "/err13_" + std::to_string(cnt) + ".txt", &rcc, &errc);
+		g_sd.crc_err_en = false;
+		printf("  sd-read %u sectors stderr: %s", cnt, errc.c_str());
+		if (rcc == 0 || errc.find("SD_IO_ERROR") == std::string::npos || errc.find("timed out") != std::string::npos) {
+			fprintf(stderr, "FAIL [Test 13/%u]: expected SD_IO_ERROR without timeout, got rc=%d\n", cnt, rcc);
+			errs++;
+		} else {
+			printf("PASS [Test 13/%u]: mid-read CRC error returned SD_IO_ERROR cleanly (no hang)!\n", cnt);
+		}
+	}
+	/* Also verify mid-readback CRC error during sd-write (4 sectors) does not hang */
+	{
+		g_sd.crc_err_en  = true;
+		g_sd.crc_err_lba = 20u;
+		int rccw = 0;
+		std::string errcw;
+		run_cli_capture_stderr({"mp1-jtag", "sd-write", "20", "4", mixed_path, "--yes-overwrite-sd"},
+		                       tmpdir + "/err13_wr.txt", &rccw, &errcw);
+		g_sd.crc_err_en = false;
+		printf("  sd-write readback 4 sectors stderr: %s", errcw.c_str());
+		if (rccw == 0 || errcw.find("SD_IO_ERROR") == std::string::npos || errcw.find("timed out") != std::string::npos) {
+			fprintf(stderr, "FAIL [Test 13/wr]: expected SD_IO_ERROR without timeout, got rc=%d\n", rccw);
+			errs++;
+		} else {
+			printf("PASS [Test 13/wr]: sd-write mid-readback CRC error returned SD_IO_ERROR cleanly (no hang)!\n");
+		}
+	}
+
+	/* Test 14 (MUST #3): End-to-end JTAG CRC32 — 1-bit faults in data, bitmap, args (LBA & count), and sd-read */
+	printf("=== [Test 14] MUST #3: JTAG transfer CRC32 1-bit fault injection (0 bytes modified on SD) ===\n");
+	struct FaultCase { const char *name; uint32_t addr; size_t off; };
+	const FaultCase fcases[4] = {
+		{"data",  SDH_DDR_DATA_OFF, 17u},
+		{"bmap",  SDH_DDR_BMAP_OFF, 0u},
+		{"lba",   SDH_DDR_REQ_OFF,  8u},
+		{"count", SDH_DDR_REQ_OFF,  16u},
+	};
+	for (int fi = 0; fi < 4; fi++) {
+		std::vector<uint8_t> sd_snap = g_sd.mem;
+		g_sd.reset_stats();
+		g_jtag_wr_fault_en   = true;
+		g_jtag_wr_fault_addr = fcases[fi].addr;
+		g_jtag_wr_fault_off  = fcases[fi].off;
+		int rcf = 0;
+		std::string errf;
+		run_cli_capture_stderr({"mp1-jtag", "sd-write", "20", "4", mixed_path, "--yes-overwrite-sd"},
+		                       tmpdir + "/err14_" + fcases[fi].name + ".txt", &rcf, &errf);
+		g_jtag_wr_fault_en = false;
+		bool sd_unmodified = (g_sd.mem == sd_snap);
+		printf("  sd-write 1-bit fault [%s] stderr: %s", fcases[fi].name, errf.c_str());
+		if (rcf == 0 || !sd_unmodified || g_sd.stat_write_cmds != 0 || errf.find("CRC") == std::string::npos) {
+			fprintf(stderr, "FAIL [Test 14/%s]: rc=%d sd_unmodified=%d write_cmds=%u\n",
+				fcases[fi].name, rcf, (int)sd_unmodified, g_sd.stat_write_cmds);
+			errs++;
+		} else {
+			printf("PASS [Test 14/%s]: 1-bit JTAG fault caught by CRC32, 0 bytes modified on SD!\n", fcases[fi].name);
+		}
+	}
+	/* Also test 1-bit JTAG read fault on sd-read */
+	{
+		g_jtag_rd_fault_en  = true;
+		g_jtag_rd_fault_off = 23u;
+		int rcfr = 0;
+		std::string errfr;
+		run_cli_capture_stderr({"mp1-jtag", "sd-read", "5", "4", tmpdir + "/crc_rd_fault.bin"},
+		                       tmpdir + "/err14_rd.txt", &rcfr, &errfr);
+		g_jtag_rd_fault_en = false;
+		printf("  sd-read 1-bit fault stderr: %s", errfr.c_str());
+		if (rcfr == 0 || errfr.find("CRC") == std::string::npos) {
+			fprintf(stderr, "FAIL [Test 14/sd-read]: expected CRC failure, got rc=%d\n", rcfr);
+			errs++;
+		} else {
+			printf("PASS [Test 14/sd-read]: 1-bit JTAG read fault caught by CRC32!\n");
+		}
 	}
 
 	delete g_dut;
