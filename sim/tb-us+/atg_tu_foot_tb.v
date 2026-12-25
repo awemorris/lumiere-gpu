@@ -42,7 +42,7 @@ module atg_tu_foot_tb;
 
 	atg_tu_foot #(.LAT(5), .ENABLE_BILINEAR(0), .ENABLE_3D_CUBE(0), .ENABLE_BC(0),
 		.ENABLE_ETC2(0), .ENABLE_MSAA(0), .ONE_TAP(0)) ref_u (
-		.clk(clk), .rst_n(rst_n), .en(en), .op(op), .gather(gather), .cube(cube),
+		.clk(clk), .rst_n(rst_n), .row64(1'b0), .tbuf(1'b0), .is1d(1'b0), .texf_ext_oob(1'b0), .bw(4'd4), .bh(4'd4), .en(en), .op(op), .gather(gather), .cube(cube),
 		.is3d(is3d), .tiled(tiled), .lin(lin), .ms(ms), .ms2(ms2), .smp(smp), .psl(psl),
 		.ra(ra), .blk(blk), .row(row), .col(col), .gwi(gwi), .p0(p0), .x(x), .y(y), .z(z),
 		.off(off), .cu(cu), .cv(cv), .cw(cw), .wl(wl), .hl(hl), .dl(dl), .mu(mu), .mv(mv),
@@ -50,7 +50,7 @@ module atg_tu_foot_tb;
 		.addr(r_addr), .bord(r_bord), .fuv(r_fuv), .fw(r_fw));
 	atg_tu_foot #(.LAT(5), .ENABLE_BILINEAR(0), .ENABLE_3D_CUBE(0), .ENABLE_BC(0),
 		.ENABLE_ETC2(0), .ENABLE_MSAA(0), .ONE_TAP(1)) dut (
-		.clk(clk), .rst_n(rst_n), .en(en), .op(op), .gather(gather), .cube(cube),
+		.clk(clk), .rst_n(rst_n), .row64(1'b0), .tbuf(1'b0), .is1d(1'b0), .texf_ext_oob(1'b0), .bw(4'd4), .bh(4'd4), .en(en), .op(op), .gather(gather), .cube(cube),
 		.is3d(is3d), .tiled(tiled), .lin(lin), .ms(ms), .ms2(ms2), .smp(smp), .psl(psl),
 		.ra(ra), .blk(blk), .row(row), .col(col), .gwi(gwi), .p0(p0), .x(x), .y(y), .z(z),
 		.off(off), .cu(cu), .cv(cv), .cw(cw), .wl(wl), .hl(hl), .dl(dl), .mu(mu), .mv(mv),

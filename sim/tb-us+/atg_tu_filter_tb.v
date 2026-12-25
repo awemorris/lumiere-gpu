@@ -48,7 +48,7 @@ module atg_tu_filter_tb;
 	wire [15:0] tr_tag;
 	wire [511:0] tr_data;
 
-	atg_tu_filter dut (.clk(clk), .rst_n(rst_n), .tc_valid(tc_valid), .tc_ready(tc_ready),
+	atg_tu_filter dut (.clk(clk), .rst_n(rst_n), .sess_abort(1'b0), .tc_red_mode(2'd0), .tc_valid(tc_valid), .tc_ready(tc_ready),
 		.tc_texels(tc_texels), .tc_wts(tc_wts), .tc_tag(tc_tag), .tc_mask(tc_mask),
 		.tc_ctl(tc_ctl), .tc_value(tc_value), .tc_last(tc_last), .idle(), .tr_valid(tr_valid),
 		.tr_ready(tr_ready), .tr_tag(tr_tag), .tr_data(tr_data), .tr_last(tr_last));

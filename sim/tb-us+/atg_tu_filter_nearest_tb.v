@@ -41,12 +41,12 @@ module atg_tu_filter_nearest_tb;
 	wire [15:0] r_tr_tag, n_tr_tag;
 	wire [511:0] r_tr_data, n_tr_data;
 
-	atg_tu_filter #(.ENABLE_BILINEAR(0)) ref_u (.clk(clk), .rst_n(rst_n),
+	atg_tu_filter #(.ENABLE_BILINEAR(0)) ref_u (.clk(clk), .rst_n(rst_n), .sess_abort(1'b0), .tc_red_mode(2'd0),
 		.tc_valid(tc_valid), .tc_ready(r_tc_ready), .tc_texels(tc_texels), .tc_wts(tc_wts),
 		.tc_tag(tc_tag), .tc_mask(tc_mask), .tc_ctl(tc_ctl), .tc_value(tc_value),
 		.tc_last(tc_last), .idle(r_idle), .tr_valid(r_tr_valid), .tr_ready(tr_ready),
 		.tr_tag(r_tr_tag), .tr_data(r_tr_data), .tr_last(r_tr_last));
-	atg_tu_filter #(.ENABLE_BILINEAR(0), .NEAREST_ONLY(1)) dut (.clk(clk), .rst_n(rst_n),
+	atg_tu_filter #(.ENABLE_BILINEAR(0), .NEAREST_ONLY(1)) dut (.clk(clk), .rst_n(rst_n), .sess_abort(1'b0), .tc_red_mode(2'd0),
 		.tc_valid(tc_valid), .tc_ready(n_tc_ready), .tc_texels(tc_texels), .tc_wts(tc_wts),
 		.tc_tag(tc_tag), .tc_mask(tc_mask), .tc_ctl(tc_ctl), .tc_value(tc_value),
 		.tc_last(tc_last), .idle(n_idle), .tr_valid(n_tr_valid), .tr_ready(tr_ready),
