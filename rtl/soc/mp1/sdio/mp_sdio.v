@@ -135,10 +135,10 @@ module mp_sdio #(
 	output wire        sd_clk_o,
 	input  wire        sd_cmd_i,
 	(* IOB = "TRUE" *) output reg         sd_cmd_o,
-	(* IOB = "TRUE" *) output reg         sd_cmd_oe,
+	output reg         sd_cmd_oe,
 	input  wire [3:0]  sd_dat_i,
 	(* IOB = "TRUE" *) output reg  [3:0]  sd_dat_o,
-	(* IOB = "TRUE" *) output reg         sd_dat_oe,
+	output reg         sd_dat_oe,
 
 	/* Level Interrupt */
 	output wire        irq_o
