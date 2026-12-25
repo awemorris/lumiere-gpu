@@ -368,6 +368,7 @@ module mp_eth_gmii #(
 	wire [7:0]  rx_ring_head;
 	wire        dma_tx_busy;
 	wire        dma_rx_busy;
+	wire        dma_tx_halt;
 	wire        irq_tx_done;
 	wire        irq_rx_done;
 	wire        irq_rx_crc_err;
@@ -402,6 +403,7 @@ module mp_eth_gmii #(
 		.rx_ring_head_o   (rx_ring_head),
 		.tx_busy_o        (dma_tx_busy),
 		.rx_busy_o        (dma_rx_busy),
+		.tx_halt_o        (dma_tx_halt),
 		.irq_tx_done_o    (irq_tx_done),
 		.irq_rx_done_o    (irq_rx_done),
 		.irq_rx_crc_err_o (irq_rx_crc_err),
@@ -1167,7 +1169,8 @@ module mp_eth_gmii #(
 		rx_speed_valid_q,
 		rx_clk_alive_q,
 		rx_speed_q,
-		11'd0,
+		10'd0,
+		dma_tx_halt,
 		(rx_ring_head == rx_ring_tail_q),
 		(tx_ring_head == tx_ring_tail_q),
 		mdio_busy,

@@ -55,6 +55,7 @@ module mp_eth_dma #(
 	/* Status & Statistics */
 	output wire            tx_busy_o,
 	output wire            rx_busy_o,
+	output wire            tx_halt_o,
 	output reg             irq_tx_done_o,
 	output reg             irq_rx_done_o,
 	output reg             irq_rx_crc_err_o,
@@ -422,6 +423,7 @@ module mp_eth_dma #(
 	reg           cur_trunc_q;
 	reg           cur_tx_err_q;
 	reg           cur_axi_err_q;
+	reg           tx_halt_q;
 	reg [8:0]     cur_words_tot_q;
 	reg [8:0]     cur_word_idx_q;
 	reg [7:0]     cur_burst_rem_q;
@@ -435,6 +437,7 @@ module mp_eth_dma #(
 
 	assign tx_busy_o = tx_send_active_q || (dma_q >= D_TX_DESC_AR);
 	assign rx_busy_o = (|rx_slot_ready_q) || ((dma_q >= D_RX_DESC_AR) && (dma_q <= D_RX_WB_B));
+	assign tx_halt_o = tx_halt_q;
 
 	/* 4 KiB AXI4 burst boundary clipping for both RX writes and TX reads */
 	wire [A_W-1:0] cur_data_addr  = cur_buf_addr_q + {{(A_W-12){1'b0}}, cur_word_idx_q, 3'b000};
@@ -497,6 +500,7 @@ module mp_eth_dma #(
 			cur_trunc_q      <= 1'b0;
 			cur_tx_err_q     <= 1'b0;
 			cur_axi_err_q    <= 1'b0;
+			tx_halt_q        <= 1'b0;
 			cur_words_tot_q  <= 9'd0;
 			cur_word_idx_q   <= 9'd0;
 			cur_burst_rem_q  <= 8'd0;
@@ -547,7 +551,7 @@ module mp_eth_dma #(
 							rx_dma_consume <= 1'b1;
 							rx_drop_cnt_o  <= rx_drop_cnt_o + 32'd1;
 						end
-					end else if (tx_en_i && !tx_send_active_q && (tx_ring_head_o != tx_ring_tail_i)) begin
+					end else if (tx_en_i && !tx_halt_q && !tx_send_active_q && (tx_ring_head_o != tx_ring_tail_i)) begin
 						cur_desc_addr_q <= tx_desc_addr_next;
 						cur_axi_err_q   <= 1'b0;
 						m_axi_araddr    <= tx_desc_addr_next;
@@ -731,8 +735,11 @@ module mp_eth_dma #(
 							desc_beat_q    <= 1'b1;
 						end else begin
 							cur_desc_w1_q <= m_axi_rdata;
-							if (rst_req_now || cur_axi_err_q || (m_axi_rresp != 2'b00)) begin
+							if (rst_req_now) begin
 								dma_q <= D_IDLE;
+							end else if (cur_axi_err_q || (m_axi_rresp != 2'b00)) begin
+								tx_halt_q <= 1'b1;
+								dma_q     <= D_IDLE;
 							end else if (m_axi_rdata[31]) begin
 								if ((m_axi_rdata[15:0] > 16'd0) && (m_axi_rdata[15:0] <= 16'd1536)) begin
 									cur_len_q       <= m_axi_rdata[11:0];
@@ -849,6 +856,9 @@ module mp_eth_dma #(
 					end
 				end
 			endcase
+
+			if (sw_reset_i || !tx_en_i)
+				tx_halt_q <= 1'b0;
 		end
 	end
 
