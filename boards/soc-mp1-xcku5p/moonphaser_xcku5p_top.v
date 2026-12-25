@@ -132,8 +132,9 @@ module moonphaser_xcku5p_top #(
 	output wire [2:0]  hdmi_tmds_n,
 	output wire        hdmi_tmds_clk_p,
 	output wire        hdmi_tmds_clk_n,
-	output wire        hdmi_oe,
-
+	output wire        hdmi_oe
+`ifndef MP1_NO_PCIERP_PORTS
+	,
 	/* PCIe Gen3 x4 Root Port (GTY Quad X0Y15 / PCIE4 X0Y0) */
 	input  wire        pcie_refclk_p,
 	input  wire        pcie_refclk_n,
@@ -142,6 +143,7 @@ module moonphaser_xcku5p_top #(
 	output wire [3:0]  pcie_txn,
 	input  wire [3:0]  pcie_rxp,
 	input  wire [3:0]  pcie_rxn
+`endif
 );
 	/* Elaboration check: CPU_DIVIDE must be >= 1 and evenly divide 1200 MHz VCO */
 	generate
@@ -149,6 +151,15 @@ module moonphaser_xcku5p_top #(
 			INVALID_CPU_DIVIDE_MUST_DIVIDE_1200_MHZ u_invalid_cpu_divide();
 		end
 	endgenerate
+
+`ifdef MP1_NO_PCIERP_PORTS
+	/* Elaboration check: MP1_NO_PCIERP_PORTS requires ENABLE_PCIERP == 0 */
+	generate
+		if (ENABLE_PCIERP != 0) begin : g_invalid_no_pcierp_ports
+			INVALID_MP1_NO_PCIERP_PORTS_REQUIRES_ENABLE_PCIERP_0 u_invalid_no_pcierp_ports();
+		end
+	endgenerate
+`endif
 
 	localparam [31:0] GPU_CLK_HZ    = 32'd300_000_000;
 	localparam [31:0] CPU_CLK_HZ    = 32'd1_200_000_000 / CPU_DIVIDE;
@@ -985,6 +996,7 @@ module moonphaser_xcku5p_top #(
 	/* Lightweight PCIe Gen3 x4 Root Port (Q-34, ENABLE_PCIERP = 1 default) */
 	/* -------------------------------------------------------------------- */
 	generate
+`ifndef MP1_NO_PCIERP_PORTS
 		if (ENABLE_PCIERP != 0) begin : g_pcierp
 			wire        pcie_user_clk, pcie_user_rst_n, pcie_lnk_up_u;
 			wire [7:0]  pcie_msi_u;
@@ -1227,6 +1239,9 @@ module moonphaser_xcku5p_top #(
 		end else begin : g_no_pcierp
 			assign pcie_txp           = 4'd0;
 			assign pcie_txn           = 4'd0;
+`else
+		begin : g_no_pcierp
+`endif
 			assign pcie_rst_eff_p     = 1'b0;
 			assign pcie_lnk_up_p      = 1'b0;
 			assign pcie_irq_p         = 1'b0;
