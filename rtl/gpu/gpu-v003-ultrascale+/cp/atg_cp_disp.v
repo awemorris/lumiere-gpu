@@ -762,6 +762,67 @@ module atg_cp_disp #(
 	reg [NUM_DC-1:0] pending_err_ev;
 	reg [31:0] pending_err_code [0:NUM_DC-1];
 
+	/* Flattened per-DC vectors for @(*) combinational selector (avoids iverilog @* array warnings) */
+	wire [NUM_DC*8-1:0]      active_scanout_fmt_p;
+	wire [NUM_DC*2-1:0]      active_dc_fmt_p;
+	wire [NUM_DC*64-1:0]     active_fb_base_p, active_cursor_base_p;
+	wire [NUM_DC*32-1:0]     active_fb_stride_p, active_cursor_pos_p;
+	wire [NUM_DC*32-1:0]     last_flip_cookie_pri_p, last_flip_cookie_cur_p;
+	wire [NUM_DC*32-1:0]     act_pclk_khz_q_p, act_mode_flags_q_p, act_mode_id_q_p;
+	wire [NUM_DC*16-1:0]     act_hactive_q_p, act_hsync_start_q_p, act_hsync_end_q_p, act_htotal_q_p;
+	wire [NUM_DC*16-1:0]     act_vactive_q_p, act_vsync_start_q_p, act_vsync_end_q_p, act_vtotal_q_p;
+	wire [NUM_DC*4-1:0]      ev_enable_mask_p;
+	wire [NUM_DC*ADDR_W-1:0] ev_ring_pa_p;
+	wire [NUM_DC*16-1:0]     ev_cap_mask_p, ev_wptr_p;
+	wire [NUM_DC*64-1:0]     ev_seq_next_p, last_event_seq_p;
+	wire [NUM_DC*32-1:0]     ev_vs_fc_p, ev_vs_ts_lo_p, ev_vs_ts_hi_p;
+	wire [NUM_DC*32-1:0]     ev_hp_fc_p, ev_hp_ts_lo_p, ev_hp_ts_hi_p;
+	wire [NUM_DC*32-1:0]     ev_uf_fc_p, ev_uf_ts_lo_p, ev_uf_ts_hi_p;
+	wire [NUM_DC*32-1:0]     ev_er_fc_p, ev_er_ts_lo_p, ev_er_ts_hi_p, ev_er_payload_p;
+	genvar gpk;
+	generate
+		for (gpk = 0; gpk < NUM_DC; gpk = gpk + 1) begin : g_dc_pack
+			assign active_scanout_fmt_p[gpk*8 +: 8]       = active_scanout_fmt[gpk];
+			assign active_dc_fmt_p[gpk*2 +: 2]            = active_dc_fmt[gpk];
+			assign active_fb_base_p[gpk*64 +: 64]         = active_fb_base[gpk];
+			assign active_fb_stride_p[gpk*32 +: 32]       = active_fb_stride[gpk];
+			assign active_cursor_base_p[gpk*64 +: 64]     = active_cursor_base[gpk];
+			assign active_cursor_pos_p[gpk*32 +: 32]      = active_cursor_pos[gpk];
+			assign last_flip_cookie_pri_p[gpk*32 +: 32]   = last_flip_cookie_pri[gpk];
+			assign last_flip_cookie_cur_p[gpk*32 +: 32]   = last_flip_cookie_cur[gpk];
+			assign act_pclk_khz_q_p[gpk*32 +: 32]         = act_pclk_khz_q[gpk];
+			assign act_mode_flags_q_p[gpk*32 +: 32]       = act_mode_flags_q[gpk];
+			assign act_mode_id_q_p[gpk*32 +: 32]          = act_mode_id_q[gpk];
+			assign act_hactive_q_p[gpk*16 +: 16]          = act_hactive_q[gpk];
+			assign act_hsync_start_q_p[gpk*16 +: 16]      = act_hsync_start_q[gpk];
+			assign act_hsync_end_q_p[gpk*16 +: 16]        = act_hsync_end_q[gpk];
+			assign act_htotal_q_p[gpk*16 +: 16]           = act_htotal_q[gpk];
+			assign act_vactive_q_p[gpk*16 +: 16]          = act_vactive_q[gpk];
+			assign act_vsync_start_q_p[gpk*16 +: 16]      = act_vsync_start_q[gpk];
+			assign act_vsync_end_q_p[gpk*16 +: 16]        = act_vsync_end_q[gpk];
+			assign act_vtotal_q_p[gpk*16 +: 16]           = act_vtotal_q[gpk];
+			assign ev_enable_mask_p[gpk*4 +: 4]           = ev_enable_mask[gpk];
+			assign ev_ring_pa_p[gpk*ADDR_W +: ADDR_W]     = ev_ring_pa[gpk];
+			assign ev_cap_mask_p[gpk*16 +: 16]            = ev_cap_mask[gpk];
+			assign ev_wptr_p[gpk*16 +: 16]                = ev_wptr[gpk];
+			assign ev_seq_next_p[gpk*64 +: 64]            = ev_seq_next[gpk];
+			assign last_event_seq_p[gpk*64 +: 64]         = last_event_seq[gpk];
+			assign ev_vs_fc_p[gpk*32 +: 32]               = ev_vs_fc[gpk];
+			assign ev_vs_ts_lo_p[gpk*32 +: 32]            = ev_vs_ts_lo[gpk];
+			assign ev_vs_ts_hi_p[gpk*32 +: 32]            = ev_vs_ts_hi[gpk];
+			assign ev_hp_fc_p[gpk*32 +: 32]               = ev_hp_fc[gpk];
+			assign ev_hp_ts_lo_p[gpk*32 +: 32]            = ev_hp_ts_lo[gpk];
+			assign ev_hp_ts_hi_p[gpk*32 +: 32]            = ev_hp_ts_hi[gpk];
+			assign ev_uf_fc_p[gpk*32 +: 32]               = ev_uf_fc[gpk];
+			assign ev_uf_ts_lo_p[gpk*32 +: 32]            = ev_uf_ts_lo[gpk];
+			assign ev_uf_ts_hi_p[gpk*32 +: 32]            = ev_uf_ts_hi[gpk];
+			assign ev_er_fc_p[gpk*32 +: 32]               = ev_er_fc[gpk];
+			assign ev_er_ts_lo_p[gpk*32 +: 32]            = ev_er_ts_lo[gpk];
+			assign ev_er_ts_hi_p[gpk*32 +: 32]            = ev_er_ts_hi[gpk];
+			assign ev_er_payload_p[gpk*32 +: 32]          = ev_er_payload[gpk];
+		end
+	endgenerate
+
 	/* Combinational per-DC selectors (constant-fold to index 0 when NUM_DC == 1) */
 	integer di_c;
 	reg        cur_r_enable, cur_r_test, cur_mode_valid, cur_has_image, cur_has_cursor_image, cur_cursor_visible;
@@ -795,33 +856,33 @@ module atg_cp_disp #(
 		cur_cursor_visible       = cursor_visible[0];
 		cur_underflow_sticky     = underflow_sticky[0];
 		cur_flip_rec_wr_err      = flip_rec_wr_err[0];
-		cur_active_scanout_fmt   = active_scanout_fmt[0];
-		cur_active_dc_fmt        = active_dc_fmt[0];
-		cur_active_fb_base       = active_fb_base[0];
-		cur_active_fb_stride     = active_fb_stride[0];
-		cur_active_cursor_base   = active_cursor_base[0];
-		cur_active_cursor_pos    = active_cursor_pos[0];
-		cur_last_flip_cookie_pri = last_flip_cookie_pri[0];
-		cur_last_flip_cookie_cur = last_flip_cookie_cur[0];
-		cur_act_pclk_khz_q       = act_pclk_khz_q[0];
-		cur_act_mode_flags_q     = act_mode_flags_q[0];
-		cur_act_mode_id_q        = act_mode_id_q[0];
-		cur_act_hactive_q        = act_hactive_q[0];
-		cur_act_hsync_start_q    = act_hsync_start_q[0];
-		cur_act_hsync_end_q      = act_hsync_end_q[0];
-		cur_act_htotal_q         = act_htotal_q[0];
-		cur_act_vactive_q        = act_vactive_q[0];
-		cur_act_vsync_start_q    = act_vsync_start_q[0];
-		cur_act_vsync_end_q      = act_vsync_end_q[0];
-		cur_act_vtotal_q         = act_vtotal_q[0];
+		cur_active_scanout_fmt   = active_scanout_fmt_p[7:0];
+		cur_active_dc_fmt        = active_dc_fmt_p[1:0];
+		cur_active_fb_base       = active_fb_base_p[63:0];
+		cur_active_fb_stride     = active_fb_stride_p[31:0];
+		cur_active_cursor_base   = active_cursor_base_p[63:0];
+		cur_active_cursor_pos    = active_cursor_pos_p[31:0];
+		cur_last_flip_cookie_pri = last_flip_cookie_pri_p[31:0];
+		cur_last_flip_cookie_cur = last_flip_cookie_cur_p[31:0];
+		cur_act_pclk_khz_q       = act_pclk_khz_q_p[31:0];
+		cur_act_mode_flags_q     = act_mode_flags_q_p[31:0];
+		cur_act_mode_id_q        = act_mode_id_q_p[31:0];
+		cur_act_hactive_q        = act_hactive_q_p[15:0];
+		cur_act_hsync_start_q    = act_hsync_start_q_p[15:0];
+		cur_act_hsync_end_q      = act_hsync_end_q_p[15:0];
+		cur_act_htotal_q         = act_htotal_q_p[15:0];
+		cur_act_vactive_q        = act_vactive_q_p[15:0];
+		cur_act_vsync_start_q    = act_vsync_start_q_p[15:0];
+		cur_act_vsync_end_q      = act_vsync_end_q_p[15:0];
+		cur_act_vtotal_q         = act_vtotal_q_p[15:0];
 		cur_ev_ring_en           = ev_ring_en[0];
 		cur_ev_irq_en            = ev_irq_en[0];
 		cur_ev_ring_dma_err      = ev_ring_dma_err[0];
-		cur_ev_ring_pa           = ev_ring_pa[0];
-		cur_ev_cap_mask          = ev_cap_mask[0];
-		cur_ev_wptr              = ev_wptr[0];
-		cur_ev_seq_next          = ev_seq_next[0];
-		cur_last_event_seq       = last_event_seq[0];
+		cur_ev_ring_pa           = ev_ring_pa_p[ADDR_W-1:0];
+		cur_ev_cap_mask          = ev_cap_mask_p[15:0];
+		cur_ev_wptr              = ev_wptr_p[15:0];
+		cur_ev_seq_next          = ev_seq_next_p[63:0];
+		cur_last_event_seq       = last_event_seq_p[63:0];
 		cur_ev_latch_hotplug     = ev_latch_hotplug[0];
 		cur_ev_pend_dc_err_chk   = ev_pend_dc_err_chk[0];
 		cur_d_rdata              = d_rdata[31:0];
@@ -858,33 +919,33 @@ module atg_cp_disp #(
 				cur_cursor_visible       = cursor_visible[di_c];
 				cur_underflow_sticky     = underflow_sticky[di_c];
 				cur_flip_rec_wr_err      = flip_rec_wr_err[di_c];
-				cur_active_scanout_fmt   = active_scanout_fmt[di_c];
-				cur_active_dc_fmt        = active_dc_fmt[di_c];
-				cur_active_fb_base       = active_fb_base[di_c];
-				cur_active_fb_stride     = active_fb_stride[di_c];
-				cur_active_cursor_base   = active_cursor_base[di_c];
-				cur_active_cursor_pos    = active_cursor_pos[di_c];
-				cur_last_flip_cookie_pri = last_flip_cookie_pri[di_c];
-				cur_last_flip_cookie_cur = last_flip_cookie_cur[di_c];
-				cur_act_pclk_khz_q       = act_pclk_khz_q[di_c];
-				cur_act_mode_flags_q     = act_mode_flags_q[di_c];
-				cur_act_mode_id_q        = act_mode_id_q[di_c];
-				cur_act_hactive_q        = act_hactive_q[di_c];
-				cur_act_hsync_start_q    = act_hsync_start_q[di_c];
-				cur_act_hsync_end_q      = act_hsync_end_q[di_c];
-				cur_act_htotal_q         = act_htotal_q[di_c];
-				cur_act_vactive_q        = act_vactive_q[di_c];
-				cur_act_vsync_start_q    = act_vsync_start_q[di_c];
-				cur_act_vsync_end_q      = act_vsync_end_q[di_c];
-				cur_act_vtotal_q         = act_vtotal_q[di_c];
+				cur_active_scanout_fmt   = active_scanout_fmt_p[di_c*8 +: 8];
+				cur_active_dc_fmt        = active_dc_fmt_p[di_c*2 +: 2];
+				cur_active_fb_base       = active_fb_base_p[di_c*64 +: 64];
+				cur_active_fb_stride     = active_fb_stride_p[di_c*32 +: 32];
+				cur_active_cursor_base   = active_cursor_base_p[di_c*64 +: 64];
+				cur_active_cursor_pos    = active_cursor_pos_p[di_c*32 +: 32];
+				cur_last_flip_cookie_pri = last_flip_cookie_pri_p[di_c*32 +: 32];
+				cur_last_flip_cookie_cur = last_flip_cookie_cur_p[di_c*32 +: 32];
+				cur_act_pclk_khz_q       = act_pclk_khz_q_p[di_c*32 +: 32];
+				cur_act_mode_flags_q     = act_mode_flags_q_p[di_c*32 +: 32];
+				cur_act_mode_id_q        = act_mode_id_q_p[di_c*32 +: 32];
+				cur_act_hactive_q        = act_hactive_q_p[di_c*16 +: 16];
+				cur_act_hsync_start_q    = act_hsync_start_q_p[di_c*16 +: 16];
+				cur_act_hsync_end_q      = act_hsync_end_q_p[di_c*16 +: 16];
+				cur_act_htotal_q         = act_htotal_q_p[di_c*16 +: 16];
+				cur_act_vactive_q        = act_vactive_q_p[di_c*16 +: 16];
+				cur_act_vsync_start_q    = act_vsync_start_q_p[di_c*16 +: 16];
+				cur_act_vsync_end_q      = act_vsync_end_q_p[di_c*16 +: 16];
+				cur_act_vtotal_q         = act_vtotal_q_p[di_c*16 +: 16];
 				cur_ev_ring_en           = ev_ring_en[di_c];
 				cur_ev_irq_en            = ev_irq_en[di_c];
 				cur_ev_ring_dma_err      = ev_ring_dma_err[di_c];
-				cur_ev_ring_pa           = ev_ring_pa[di_c];
-				cur_ev_cap_mask          = ev_cap_mask[di_c];
-				cur_ev_wptr              = ev_wptr[di_c];
-				cur_ev_seq_next          = ev_seq_next[di_c];
-				cur_last_event_seq       = last_event_seq[di_c];
+				cur_ev_ring_pa           = ev_ring_pa_p[di_c*ADDR_W +: ADDR_W];
+				cur_ev_cap_mask          = ev_cap_mask_p[di_c*16 +: 16];
+				cur_ev_wptr              = ev_wptr_p[di_c*16 +: 16];
+				cur_ev_seq_next          = ev_seq_next_p[di_c*64 +: 64];
+				cur_last_event_seq       = last_event_seq_p[di_c*64 +: 64];
 				cur_ev_latch_hotplug     = ev_latch_hotplug[di_c];
 				cur_ev_pend_dc_err_chk   = ev_pend_dc_err_chk[di_c];
 				cur_d_rdata              = d_rdata[di_c*32 +: 32];
@@ -912,35 +973,35 @@ module atg_cp_disp #(
 				evchk_did = di_c[2:0];
 			end
 			if (ev_ring_en[di_c] && (
-				(ev_pend_err[di_c] && ev_enable_mask[di_c][3]) ||
-				(ev_pend_hotplug[di_c] && ev_enable_mask[di_c][1]) ||
-				(ev_pend_underflow[di_c] && ev_enable_mask[di_c][2]) ||
-				(ev_pend_vsync[di_c] && ev_enable_mask[di_c][0]))) begin
+				(ev_pend_err[di_c] && ev_enable_mask_p[di_c*4 + 3]) ||
+				(ev_pend_hotplug[di_c] && ev_enable_mask_p[di_c*4 + 1]) ||
+				(ev_pend_underflow[di_c] && ev_enable_mask_p[di_c*4 + 2]) ||
+				(ev_pend_vsync[di_c] && ev_enable_mask_p[di_c*4 + 0]))) begin
 				any_evwr = 1'b1;
 				evwr_did = di_c[2:0];
-				if (ev_pend_err[di_c] && ev_enable_mask[di_c][3]) begin
+				if (ev_pend_err[di_c] && ev_enable_mask_p[di_c*4 + 3]) begin
 					evwr_kind    = 3'd4;
-					evwr_fc      = ev_er_fc[di_c];
-					evwr_ts_lo   = ev_er_ts_lo[di_c];
-					evwr_ts_hi   = ev_er_ts_hi[di_c];
-					evwr_payload = ev_er_payload[di_c];
-				end else if (ev_pend_hotplug[di_c] && ev_enable_mask[di_c][1]) begin
+					evwr_fc      = ev_er_fc_p[di_c*32 +: 32];
+					evwr_ts_lo   = ev_er_ts_lo_p[di_c*32 +: 32];
+					evwr_ts_hi   = ev_er_ts_hi_p[di_c*32 +: 32];
+					evwr_payload = ev_er_payload_p[di_c*32 +: 32];
+				end else if (ev_pend_hotplug[di_c] && ev_enable_mask_p[di_c*4 + 1]) begin
 					evwr_kind    = 3'd2;
-					evwr_fc      = ev_hp_fc[di_c];
-					evwr_ts_lo   = ev_hp_ts_lo[di_c];
-					evwr_ts_hi   = ev_hp_ts_hi[di_c];
+					evwr_fc      = ev_hp_fc_p[di_c*32 +: 32];
+					evwr_ts_lo   = ev_hp_ts_lo_p[di_c*32 +: 32];
+					evwr_ts_hi   = ev_hp_ts_hi_p[di_c*32 +: 32];
 					evwr_payload = {31'd0, qstate_snap_conn[di_c]};
-				end else if (ev_pend_underflow[di_c] && ev_enable_mask[di_c][2]) begin
+				end else if (ev_pend_underflow[di_c] && ev_enable_mask_p[di_c*4 + 2]) begin
 					evwr_kind    = 3'd3;
-					evwr_fc      = ev_uf_fc[di_c];
-					evwr_ts_lo   = ev_uf_ts_lo[di_c];
-					evwr_ts_hi   = ev_uf_ts_hi[di_c];
+					evwr_fc      = ev_uf_fc_p[di_c*32 +: 32];
+					evwr_ts_lo   = ev_uf_ts_lo_p[di_c*32 +: 32];
+					evwr_ts_hi   = ev_uf_ts_hi_p[di_c*32 +: 32];
 					evwr_payload = 32'd0;
 				end else begin
 					evwr_kind    = 3'd1;
-					evwr_fc      = ev_vs_fc[di_c];
-					evwr_ts_lo   = ev_vs_ts_lo[di_c];
-					evwr_ts_hi   = ev_vs_ts_hi[di_c];
+					evwr_fc      = ev_vs_fc_p[di_c*32 +: 32];
+					evwr_ts_lo   = ev_vs_ts_lo_p[di_c*32 +: 32];
+					evwr_ts_hi   = ev_vs_ts_hi_p[di_c*32 +: 32];
 					evwr_payload = 32'd0;
 				end
 			end

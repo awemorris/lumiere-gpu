@@ -1087,16 +1087,18 @@ module atg_blt_rsv_px #(
 		end
 	endgenerate
 
+	wire [31:0] ds_fin_d0 = ds_fin_d[0], ds_fin_d1 = ds_fin_d[1], ds_fin_d2 = ds_fin_d[2], ds_fin_d3 = ds_fin_d[3];
+	wire [7:0]  ds_fin_s0 = ds_fin_s[0], ds_fin_s1 = ds_fin_s[1], ds_fin_s2 = ds_fin_s[2], ds_fin_s3 = ds_fin_s[3];
 	reg [127:0] ds_fin_128;
 	always @(*) begin
 		case (ds_fmt)
-		8'h70: ds_fin_128 = {64'd0, ds_fin_d[3][15:0], ds_fin_d[2][15:0], ds_fin_d[1][15:0], ds_fin_d[0][15:0]};
-		8'h71: ds_fin_128 = {8'd0, ds_fin_d[3][23:0], 8'd0, ds_fin_d[2][23:0], 8'd0, ds_fin_d[1][23:0], 8'd0, ds_fin_d[0][23:0]};
-		8'h72: ds_fin_128 = {ds_fin_d[3], ds_fin_d[2], ds_fin_d[1], ds_fin_d[0]};
-		8'h73: ds_fin_128 = {96'd0, ds_fin_s[3], ds_fin_s[2], ds_fin_s[1], ds_fin_s[0]};
-		8'h74: ds_fin_128 = {ds_fin_s[3], ds_fin_d[3][23:0], ds_fin_s[2], ds_fin_d[2][23:0],
-		                     ds_fin_s[1], ds_fin_d[1][23:0], ds_fin_s[0], ds_fin_d[0][23:0]};
-		8'h75: ds_fin_128 = {24'd0, ds_fin_s[1], ds_fin_d[1], 24'd0, ds_fin_s[0], ds_fin_d[0]};
+		8'h70: ds_fin_128 = {64'd0, ds_fin_d3[15:0], ds_fin_d2[15:0], ds_fin_d1[15:0], ds_fin_d0[15:0]};
+		8'h71: ds_fin_128 = {8'd0, ds_fin_d3[23:0], 8'd0, ds_fin_d2[23:0], 8'd0, ds_fin_d1[23:0], 8'd0, ds_fin_d0[23:0]};
+		8'h72: ds_fin_128 = {ds_fin_d3, ds_fin_d2, ds_fin_d1, ds_fin_d0};
+		8'h73: ds_fin_128 = {96'd0, ds_fin_s3, ds_fin_s2, ds_fin_s1, ds_fin_s0};
+		8'h74: ds_fin_128 = {ds_fin_s3, ds_fin_d3[23:0], ds_fin_s2, ds_fin_d2[23:0],
+		                     ds_fin_s1, ds_fin_d1[23:0], ds_fin_s0, ds_fin_d0[23:0]};
+		8'h75: ds_fin_128 = {24'd0, ds_fin_s1, ds_fin_d1, 24'd0, ds_fin_s0, ds_fin_d0};
 		default: ds_fin_128 = 128'd0;
 		endcase
 	end

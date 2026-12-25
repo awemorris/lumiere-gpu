@@ -2288,9 +2288,14 @@ module atg_rop_wpix #(
 			end
 		end
 	end else begin : g_kcv_dis
-		always @(*) begin
-			kc8_unorm_r = 128'd0;
-			kcv_r = 128'd0;
+		always @(posedge wpix_st_clk or negedge rst_n) begin
+			if (!rst_n) begin
+				kc8_unorm_r <= 128'd0;
+				kcv_r <= 128'd0;
+			end else begin
+				kc8_unorm_r <= 128'd0;
+				kcv_r <= 128'd0;
+			end
 		end
 	end
 	endgenerate
