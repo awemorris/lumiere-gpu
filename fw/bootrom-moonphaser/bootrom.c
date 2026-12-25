@@ -6,15 +6,18 @@
  * Boot sequence:
  *   1. Initialize UART0 (0x1000_0000, 115200 8N1) & print banner.
  *   2. Read SoC SysRegs (0x1001_0000), verify SoC ID ("MPS1"), wait for DDR4 cal_done (bounded).
- *   3. Initialize 4-bit SDIO (0x1002_0000):
- *      80 init clocks (400 kHz) -> CMD0 -> CMD8 -> CMD55/ACMD41 -> CMD2 ->
+ *   3. Initialize 4-bit SDIO (0x1002_0000), up to 3 full retries from SW_RESET:
+ *      160 init clocks (400 kHz) -> CMD0 -> CMD8 -> CMD55/ACMD41 -> CMD2 ->
  *      CMD3 (RCA) -> CMD7 -> CMD55/ACMD6 (4-bit) -> switch to 25 MHz & set 200 ms TIMEOUT.
- *   4. Read LBA 0 into OCM buffer (with retry on transient SD errors):
- *      - If header magic == "MPBT" (0x5442504D), validate {start_lba, num_sectors,
- *        load_addr, entry_addr} strictly inside DDR4 [0x8000_0000 .. 0xC000_0000).
- *      - Otherwise default to loading LBA 1..128 (64 KiB) to 0x8000_0000, refusing raw
- *        execution if LBA 1 carries a GPT header ("EFI PART").
- *   5. Execute fence + fence.i and jump to entry_addr (a0 = hartid 0, a1 = 0).
+ *   4. Search for a valid "MPBT" (0x5442504D) boot header (with retry on transient SD errors):
+ *      - Read LBA 0; if magic == "MPBT" and {start_lba, num_sectors, load_addr, entry_addr}
+ *        pass strict DDR4 [0x8000_0000 .. 0xC000_0000) validation, use it.
+ *      - Otherwise read LBA 64 (behind a 128-entry GPT); if valid "MPBT", use it.
+ *      - Otherwise halt with LED + 1-line UART error:
+ *          0xE5 if LBA 0 had a refused "MPBT" header and LBA 64 is invalid,
+ *          0xE7 otherwise.
+ *   5. Stream num_sectors from start_lba into DDR4, execute fence + fence.i, and jump
+ *      to entry_addr (a0 = hartid 0, a1 = 0).
  */
 
 #include <stdint.h>
@@ -85,17 +88,13 @@
 #define SD_R1_ERR_MASK      0xFDF90000U
 /* 200 ms data/busy timeout at 25 MHz SD clock (2x SDHC/SDXC 100 ms read max) */
 #define SD_TIMEOUT_25MHZ    5000000U
+#define SD_INIT_RETRIES     3U
 #define SD_READ_RETRIES     3U
 
 /* Boot header magic "MPBT" (little-endian) */
 #define MPBT_MAGIC          0x5442504DU
 #define MPBT_MAX_SECTORS    ((uint32_t)((DDR4_END - DDR4_BASE) >> 9))
-#define DEFAULT_START_LBA   1U
-#define DEFAULT_NUM_SECTORS 128U
-
-/* GPT signature "EFI PART" on LBA 1 (little-endian) */
-#define GPT_SIG_LO          0x20494645U
-#define GPT_SIG_HI          0x54524150U
+#define MPBT_FALLBACK_LBA   64U
 
 struct mpbt_header {
 	uint32_t magic;
@@ -259,13 +258,19 @@ static int sd_init(int *out_sdhc)
 	uint32_t rca;
 	uint32_t tries;
 
-	/* Reset SDIO, set 400 kHz init clock (100 MHz / (2 * 125)), send 80 clocks */
+	/* Reset SDIO, wait for clean clock stop, set 400 kHz init clock (100 MHz / (2 * 125)) */
 	mmio_write32(SD_CTRL, SD_CTRL_SW_RST);
+	while ((mmio_read32(SD_CTRL) & SD_CTRL_SW_RST) != 0U)
+		;
 	mmio_write32(SD_CLKDIV, 124U);
 	mmio_write32(SD_TIMEOUT, SD_TIMEOUT_25MHZ);
-	mmio_write32(SD_CTRL, SD_CTRL_CLK_EN | SD_CTRL_INIT_CLKS);
-	while ((mmio_read32(SD_STATUS) & SD_ST_INIT_BUSY) != 0U)
-		;
+
+	/* Send 160 init clocks (2 x 80) to flush any mid-transfer card response after warm reset */
+	for (tries = 0U; tries < 2U; tries++) {
+		mmio_write32(SD_CTRL, SD_CTRL_CLK_EN | SD_CTRL_INIT_CLKS);
+		while ((mmio_read32(SD_STATUS) & SD_ST_INIT_BUSY) != 0U)
+			;
+	}
 
 	/* CMD0: GO_IDLE_STATE */
 	if (sd_cmd(0U | SD_CMD_RESP_NONE, 0U, (uint32_t *)0, 0) != 0)
@@ -317,13 +322,16 @@ static int sd_init(int *out_sdhc)
 	return 0;
 }
 
-static int validate_mpbt(uint32_t num_sectors, uint64_t load_addr, uint64_t entry_addr)
+static int validate_mpbt(uint32_t start_lba, uint32_t num_sectors,
+                         uint64_t load_addr, uint64_t entry_addr)
 {
 	uint64_t load_bytes;
 	uint64_t load_end;
 
 	if (num_sectors == 0U || num_sectors > MPBT_MAX_SECTORS)
 		return -1;
+	if ((uint64_t)start_lba + (uint64_t)num_sectors > 0x100000000ULL)
+		return -6;
 	if ((load_addr & 3UL) != 0UL || (entry_addr & 3UL) != 0UL)
 		return -2;
 	if (load_addr < DDR4_BASE || load_addr >= DDR4_END)
@@ -337,17 +345,55 @@ static int validate_mpbt(uint32_t num_sectors, uint64_t load_addr, uint64_t entr
 	return 0;
 }
 
-static uint32_t sector0_buf[128];
-
-void bootrom_main(void)
+/*
+ * Inspect a 512-byte sector for an "MPBT" boot header.
+ * Returns:
+ *   1  : valid MPBT header (outputs populated)
+ *   0  : no MPBT magic
+ *  -1  : MPBT magic present, but header fields refused by validation
+ */
+static int try_parse_mpbt(const uint32_t *buf, uint32_t *out_start_lba,
+                          uint32_t *out_num_sectors, uint64_t *out_load_addr,
+                          uint64_t *out_entry_addr)
 {
-	uint32_t soc_id;
+	const struct mpbt_header *hdr;
 	uint32_t start_lba;
 	uint32_t num_sectors;
 	uint64_t load_addr;
 	uint64_t entry_addr;
+
+	if (buf[0] != MPBT_MAGIC)
+		return 0;
+
+	hdr         = (const struct mpbt_header *)buf;
+	start_lba   = hdr->start_lba;
+	num_sectors = hdr->num_sectors;
+	load_addr   = ((uint64_t)hdr->load_addr_hi << 32) | (uint64_t)hdr->load_addr_lo;
+	entry_addr  = ((uint64_t)hdr->entry_addr_hi << 32) | (uint64_t)hdr->entry_addr_lo;
+
+	if (validate_mpbt(start_lba, num_sectors, load_addr, entry_addr) != 0)
+		return -1;
+
+	*out_start_lba   = start_lba;
+	*out_num_sectors = num_sectors;
+	*out_load_addr   = load_addr;
+	*out_entry_addr  = entry_addr;
+	return 1;
+}
+
+static uint32_t sector_buf[128];
+
+void bootrom_main(void)
+{
+	uint32_t soc_id;
+	uint32_t start_lba = 0U;
+	uint32_t num_sectors = 0U;
+	uint64_t load_addr = 0UL;
+	uint64_t entry_addr = 0UL;
+	uint32_t hdr_lba = 0U;
 	int is_sdhc = 1;
-	int has_mpbt = 0;
+	int lba0_res;
+	int lba64_res;
 	int rc;
 	uint32_t s;
 	uint32_t polls;
@@ -376,45 +422,56 @@ void bootrom_main(void)
 	uart_puts(" OK\r\n");
 
 	uart_puts("Init SDIO 4-bit...");
-	rc = sd_init(&is_sdhc);
+	rc = -1;
+	for (s = 0U; s < SD_INIT_RETRIES; s++) {
+		rc = sd_init(&is_sdhc);
+		if (rc == 0)
+			break;
+	}
 	if (rc != 0) {
 		uart_puts(" FAIL rc=0x");
 		uart_puthex32((uint32_t)rc);
 		uart_puts("\r\n");
-		boot_halt(0xAAU);
+		boot_halt(0xE4U);
 	}
 	uart_puts(is_sdhc ? " SDHC/SDXC OK\r\n" : " SDSC OK\r\n");
 
-	/* Read LBA 0 and check for "MPBT" boot header */
-	rc = sd_read_sector(0U, is_sdhc, sector0_buf);
+	/* Search for a valid "MPBT" boot header: LBA 0 first, then LBA 64 */
+	rc = sd_read_sector(0U, is_sdhc, sector_buf);
 	if (rc != 0) {
 		uart_puts("SD LBA0 read failed!\r\n");
 		boot_halt(0xE4U);
 	}
 
-	if (sector0_buf[0] == MPBT_MAGIC) {
-		const struct mpbt_header *hdr = (const struct mpbt_header *)sector0_buf;
-		has_mpbt    = 1;
-		start_lba   = hdr->start_lba;
-		num_sectors = hdr->num_sectors;
-		load_addr   = ((uint64_t)hdr->load_addr_hi << 32) | (uint64_t)hdr->load_addr_lo;
-		entry_addr  = ((uint64_t)hdr->entry_addr_hi << 32) | (uint64_t)hdr->entry_addr_lo;
-		uart_puts("MPBT header found: LBA=0x");
-		uart_puthex32(start_lba);
-		uart_puts(" sectors=0x");
-		uart_puthex32(num_sectors);
-		uart_puts("\r\n");
-		if (validate_mpbt(num_sectors, load_addr, entry_addr) != 0) {
-			uart_puts("Invalid MPBT header (load/entry/sectors out of DDR4 range)!\r\n");
-			boot_halt(0xE5U);
-		}
+	lba0_res = try_parse_mpbt(sector_buf, &start_lba, &num_sectors,
+	                          &load_addr, &entry_addr);
+	if (lba0_res == 1) {
+		hdr_lba = 0U;
 	} else {
-		start_lba   = DEFAULT_START_LBA;
-		num_sectors = DEFAULT_NUM_SECTORS;
-		load_addr   = DDR4_BASE;
-		entry_addr  = DDR4_BASE;
-		uart_puts("No MPBT header; loading default LBA 1..128 (64 KiB) to 0x80000000\r\n");
+		rc = sd_read_sector(MPBT_FALLBACK_LBA, is_sdhc, sector_buf);
+		if (rc != 0) {
+			uart_puts("SD LBA64 read failed!\r\n");
+			boot_halt(0xE4U);
+		}
+		lba64_res = try_parse_mpbt(sector_buf, &start_lba, &num_sectors,
+		                           &load_addr, &entry_addr);
+		if (lba64_res == 1) {
+			hdr_lba = MPBT_FALLBACK_LBA;
+		} else if (lba0_res < 0) {
+			uart_puts("ERR 0xE5: Invalid MPBT header at LBA 0 and no valid MPBT at LBA 64!\r\n");
+			boot_halt(0xE5U);
+		} else {
+			uart_puts("ERR 0xE7: No valid MPBT header at LBA 0 or LBA 64!\r\n");
+			boot_halt(0xE7U);
+		}
 	}
+
+	uart_puts(hdr_lba == 0U ? "MPBT header found at LBA 0: LBA=0x"
+	                        : "MPBT header found at LBA 64: LBA=0x");
+	uart_puthex32(start_lba);
+	uart_puts(" sectors=0x");
+	uart_puthex32(num_sectors);
+	uart_puts("\r\n");
 
 	/* Stream sectors into DDR4 */
 	for (s = 0U; s < num_sectors; s++) {
@@ -425,11 +482,6 @@ void bootrom_main(void)
 			uart_puthex32(start_lba + s);
 			uart_puts("\r\n");
 			boot_halt(0xE6U);
-		}
-		/* Refuse to execute a GPT partition header as raw instructions */
-		if (!has_mpbt && s == 0U && dst[0] == GPT_SIG_LO && dst[1] == GPT_SIG_HI) {
-			uart_puts("GPT header detected on LBA1 without MPBT; refusing raw exec!\r\n");
-			boot_halt(0xE7U);
 		}
 	}
 
