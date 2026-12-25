@@ -1642,9 +1642,19 @@ module mp_mem_xbar_256 #(
 	reg [31:0]  w_pack_strb_q;
 	reg [255:0] w_s0_hi_data_q;
 	reg [31:0]  w_s0_hi_strb_q;
+	reg [3:0]   w_drain_q;
+	reg [3:0]   w_drain_b_q;
+	reg         w_drain_id0_q;
+	reg [7:0]   w_drain_id1_q;
+	reg [3:0]   w_drain_id2_q;
+	reg [3:0]   w_drain_id3_q;
 
-	wire [3:0] w_req  = {(s3_awvalid && !s3_in_rst), (s2_awvalid && !s2_in_rst), s1_awvalid, (s0_awvalid && !s0_in_rst)};
-	wire [1:0] w_pick = rr4(w_req, w_rr_last_q);
+	wire [3:0] w_port_busy = w_drain_q | w_drain_b_q | {s3_bvalid, s2_bvalid, s1_bvalid, s0_bvalid};
+	wire [3:0] w_req       = {(s3_awvalid && !s3_in_rst && !w_port_busy[3]),
+	                          (s2_awvalid && !s2_in_rst && !w_port_busy[2]),
+	                          (s1_awvalid               && !w_port_busy[1]),
+	                          (s0_awvalid && !s0_in_rst && !w_port_busy[0])};
+	wire [1:0] w_pick      = rr4(w_req, w_rr_last_q);
 
 	wire w_cur_in_rst = (w_grant_q == 2'd0) ? s0_in_rst :
 	                    ((w_grant_q == 2'd2) ? s2_in_rst :
@@ -1658,16 +1668,20 @@ module mp_mem_xbar_256 #(
 	wire m_w_can_load    = !m_wvalid || m_wready;
 	wire w_not_timed_out = (w_to_cnt_q < W_BEAT_TIMEOUT);
 
-	assign s0_wready = !w_cur_in_rst && (
+	assign s0_wready = !s0_in_rst && (
+		w_drain_q[0] ||
 		((mw_q == MW_S0_LO)    && m_w_can_load && w_not_timed_out) ||
 		((mw_q == MW_DECERR_W) && (w_grant_q == 2'd0) && w_not_timed_out));
-	assign s1_wready = !w_cur_in_rst && (
+	assign s1_wready =
+		w_drain_q[1] ||
 		((mw_q == MW_NARROW)   && (w_grant_q == 2'd1) && m_w_can_load && w_not_timed_out) ||
-		((mw_q == MW_DECERR_W) && (w_grant_q == 2'd1) && w_not_timed_out));
-	assign s2_wready = !w_cur_in_rst && (
+		((mw_q == MW_DECERR_W) && (w_grant_q == 2'd1) && w_not_timed_out);
+	assign s2_wready = !s2_in_rst && (
+		w_drain_q[2] ||
 		((mw_q == MW_NARROW)   && (w_grant_q == 2'd2) && m_w_can_load && w_not_timed_out) ||
 		((mw_q == MW_DECERR_W) && (w_grant_q == 2'd2) && w_not_timed_out));
-	assign s3_wready = !w_cur_in_rst && (
+	assign s3_wready = !s3_in_rst && (
+		w_drain_q[3] ||
 		((mw_q == MW_NARROW)   && (w_grant_q == 2'd3) && m_w_can_load && w_not_timed_out) ||
 		((mw_q == MW_DECERR_W) && (w_grant_q == 2'd3) && w_not_timed_out));
 	assign m_bready  = (mw_q == MW_B);
@@ -1717,6 +1731,12 @@ module mp_mem_xbar_256 #(
 			w_pack_strb_q  <= 32'd0;
 			w_s0_hi_data_q <= 256'd0;
 			w_s0_hi_strb_q <= 32'd0;
+			w_drain_q      <= 4'd0;
+			w_drain_b_q    <= 4'd0;
+			w_drain_id0_q  <= 1'b0;
+			w_drain_id1_q  <= 8'd0;
+			w_drain_id2_q  <= 4'd0;
+			w_drain_id3_q  <= 4'd0;
 			m_awid         <= 4'd0;
 			m_awaddr       <= 30'd0;
 			m_awlen        <= 8'd0;
@@ -1736,6 +1756,69 @@ module mp_mem_xbar_256 #(
 		end else begin
 			if (m_wvalid && m_wready)
 				m_wvalid <= 1'b0;
+
+			/* Per-port W drain & synthetic SLVERR B delivery for timed-out live masters */
+			if (s0_in_rst) begin
+				w_drain_q[0] <= 1'b0;
+				if (w_drain_b_q[0]) begin
+					w_drain_b_q[0] <= 1'b0;
+					s0_bvalid      <= 1'b0;
+				end
+			end else if (w_drain_q[0] && s0_wvalid && s0_wlast) begin
+				w_drain_q[0]   <= 1'b0;
+				w_drain_b_q[0] <= 1'b1;
+				s0_bid         <= w_drain_id0_q;
+				s0_bresp       <= 2'b10; /* SLVERR: write beat timeout */
+				s0_bvalid      <= 1'b1;
+			end else if (w_drain_b_q[0] && s0_bvalid && s0_bready) begin
+				w_drain_b_q[0] <= 1'b0;
+				s0_bvalid      <= 1'b0;
+			end
+
+			if (w_drain_q[1] && s1_wvalid && s1_wlast) begin
+				w_drain_q[1]   <= 1'b0;
+				w_drain_b_q[1] <= 1'b1;
+				s1_bid         <= w_drain_id1_q;
+				s1_bresp       <= 2'b10; /* SLVERR: write beat timeout */
+				s1_bvalid      <= 1'b1;
+			end else if (w_drain_b_q[1] && s1_bvalid && s1_bready) begin
+				w_drain_b_q[1] <= 1'b0;
+				s1_bvalid      <= 1'b0;
+			end
+
+			if (s2_in_rst) begin
+				w_drain_q[2] <= 1'b0;
+				if (w_drain_b_q[2]) begin
+					w_drain_b_q[2] <= 1'b0;
+					s2_bvalid      <= 1'b0;
+				end
+			end else if (w_drain_q[2] && s2_wvalid && s2_wlast) begin
+				w_drain_q[2]   <= 1'b0;
+				w_drain_b_q[2] <= 1'b1;
+				s2_bid         <= w_drain_id2_q;
+				s2_bresp       <= 2'b10; /* SLVERR: write beat timeout */
+				s2_bvalid      <= 1'b1;
+			end else if (w_drain_b_q[2] && s2_bvalid && s2_bready) begin
+				w_drain_b_q[2] <= 1'b0;
+				s2_bvalid      <= 1'b0;
+			end
+
+			if (s3_in_rst) begin
+				w_drain_q[3] <= 1'b0;
+				if (w_drain_b_q[3]) begin
+					w_drain_b_q[3] <= 1'b0;
+					s3_bvalid      <= 1'b0;
+				end
+			end else if (w_drain_q[3] && s3_wvalid && s3_wlast) begin
+				w_drain_q[3]   <= 1'b0;
+				w_drain_b_q[3] <= 1'b1;
+				s3_bid         <= w_drain_id3_q;
+				s3_bresp       <= 2'b10; /* SLVERR: write beat timeout */
+				s3_bvalid      <= 1'b1;
+			end else if (w_drain_b_q[3] && s3_bvalid && s3_bready) begin
+				w_drain_b_q[3] <= 1'b0;
+				s3_bvalid      <= 1'b0;
+			end
 
 			case (mw_q)
 				MW_IDLE: begin
@@ -1840,9 +1923,14 @@ module mp_mem_xbar_256 #(
 				end
 
 				MW_S0_LO: begin
-					if (w_cur_in_rst || (w_to_cnt_q >= W_BEAT_TIMEOUT)) begin
+					if (w_cur_in_rst) begin
 						w_aborted_q <= 1'b1;
 						mw_q        <= MW_ABORT_PAD;
+					end else if (w_to_cnt_q >= W_BEAT_TIMEOUT) begin
+						w_aborted_q   <= 1'b1;
+						w_drain_q[0]  <= 1'b1;
+						w_drain_id0_q <= w_orig_id_q[0];
+						mw_q          <= MW_ABORT_PAD;
 					end else if (s0_wvalid && m_w_can_load) begin
 						w_to_cnt_q     <= 16'd0;
 						m_wvalid       <= 1'b1;
@@ -1890,9 +1978,18 @@ module mp_mem_xbar_256 #(
 				end
 
 				MW_NARROW: begin
-					if (w_cur_in_rst || (w_to_cnt_q >= W_BEAT_TIMEOUT)) begin
+					if (w_cur_in_rst) begin
 						w_aborted_q <= 1'b1;
 						mw_q        <= MW_ABORT_PAD;
+					end else if (w_to_cnt_q >= W_BEAT_TIMEOUT) begin
+						w_aborted_q          <= 1'b1;
+						w_drain_q[w_grant_q] <= 1'b1;
+						case (w_grant_q)
+							2'd1:    w_drain_id1_q <= w_orig_id_q;
+							2'd2:    w_drain_id2_q <= w_orig_id_q[3:0];
+							default: w_drain_id3_q <= w_orig_id_q[3:0];
+						endcase
+						mw_q <= MW_ABORT_PAD;
 					end else if (w_grant_q == 2'd1) begin
 						if (s1_wvalid && m_w_can_load) begin
 							w_to_cnt_q <= 16'd0;
@@ -2000,8 +2097,18 @@ module mp_mem_xbar_256 #(
 				end
 
 				MW_DECERR_W: begin
-					/* Out-of-DDR-range write: drain W beats cleanly and return DECERR */
-					if (w_cur_in_rst || (w_to_cnt_q >= W_BEAT_TIMEOUT)) begin
+					/* Out-of-DDR-range write: drain W beats cleanly and return DECERR;
+					 * on beat timeout (live master), hand off to per-port W drain + SLVERR B. */
+					if (w_cur_in_rst) begin
+						mw_q <= MW_IDLE;
+					end else if (w_to_cnt_q >= W_BEAT_TIMEOUT) begin
+						w_drain_q[w_grant_q] <= 1'b1;
+						case (w_grant_q)
+							2'd0:    w_drain_id0_q <= w_orig_id_q[0];
+							2'd1:    w_drain_id1_q <= w_orig_id_q;
+							2'd2:    w_drain_id2_q <= w_orig_id_q[3:0];
+							default: w_drain_id3_q <= w_orig_id_q[3:0];
+						endcase
 						mw_q <= MW_IDLE;
 					end else if ((w_grant_q == 2'd0 && s0_wvalid) ||
 					             (w_grant_q == 2'd1 && s1_wvalid) ||
@@ -2048,10 +2155,13 @@ module mp_mem_xbar_256 #(
 
 				MW_BRESP: begin
 					if (w_cur_in_rst) begin
-						s0_bvalid <= 1'b0;
-						s2_bvalid <= 1'b0;
-						s3_bvalid <= 1'b0;
-						mw_q      <= MW_IDLE;
+						case (w_grant_q)
+							2'd0: s0_bvalid <= 1'b0;
+							2'd2: s2_bvalid <= 1'b0;
+							2'd3: s3_bvalid <= 1'b0;
+							default: ;
+						endcase
+						mw_q <= MW_IDLE;
 					end else begin
 						case (w_grant_q)
 							2'd0: if (s0_bready) begin s0_bvalid <= 1'b0; mw_q <= MW_IDLE; end
