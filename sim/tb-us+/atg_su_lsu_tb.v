@@ -208,14 +208,15 @@ module atg_su_lsu_tb;
 		end
 		repeat (3) @(posedge clk);
 		rst_n = 1'b1;
-		/* coalesce */
+		/* coalesce (with §5.12 helper/killed lane suppression: side_mask <= EXEC) */
 		for (i = 0; i < 300; i = i + 1) begin
 			imm = ($unsigned($random(seed)) % 16) * 4 - 32;
 			x_mask = $random(seed);
+			x_mask[2*NPHYS-1:NPHYS] = x_mask[2*NPHYS-1:NPHYS] & x_mask[NPHYS-1:0];
 			lines = 0;
 			for (l = 0; l < NPHYS; l = l + 1) begin
 				x_a[l*32 +: 32] = 32'h100 + ($unsigned($random(seed)) % (i % 4 == 0 ? 8 : 96)) * 4 + {$random(seed)} % 4 * 0;
-				if (x_mask[l]) begin
+				if (x_mask[NPHYS + l]) begin
 					want[l*32 +: 32] = shadow[(x_a[l*32 +: 32] + imm) / 4];
 					dup = 1'b0;
 					for (k = 0; k < lines; k = k + 1)
@@ -225,6 +226,8 @@ module atg_su_lsu_tb;
 						seen[lines] = (x_a[l*32 +: 32] + imm) >> 5;
 						lines = lines + 1;
 					end
+				end else begin
+					want[l*32 +: 32] = 32'd0;
 				end
 			end
 			reqs = 0;

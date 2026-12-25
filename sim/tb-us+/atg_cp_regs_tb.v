@@ -64,6 +64,7 @@ module regs_bench #(
 		.MRT_COUNT(4'd4),
 		.VA_BITS(VA_BITS),
 		.PA_BITS(PA_BITS),
+		.NSU(1),
 		.HAS_TU(1),
 		.HAS_ROP(1),
 		.HAS_VF(1),

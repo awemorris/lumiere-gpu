@@ -266,7 +266,7 @@ module atg_su_tex_run #(
 				x_uop[ATG_UOP_THREE] <= three;
 				x_uop[ATG_UOP_IMM +: 32] <= {20'd0, offs};
 				x_uop[ATG_UOP_RD +: 7] <= rd;
-				x_mask <= {{NPHYS{1'b1}}, ex};
+				x_mask <= {ex, ex};
 				@(negedge clk);
 				/* the expected quads and group */
 				lastq = -1;

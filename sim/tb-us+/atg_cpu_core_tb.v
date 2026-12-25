@@ -53,12 +53,23 @@ module atg_cpu_core_tb;
 		.fault(fault), .fault_pc(fault_pc)
 	);
 
-	/* IMEM: 128 KiB, the whole IMEM range of the core. */
+	/* IMEM: 128 KiB, 2-cycle BRAM read latency matching atg_cpu_mem / CPU_2CYC_MEM. */
 	reg [31:0] imem [0:32767];
+	reg [31:0] imem_q = 32'd0;
+	reg i_en_d1 = 1'b0;
+
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
+			i_en_d1 <= 1'b0;
+		else
+			i_en_d1 <= i_en;
+	end
 
 	always @(posedge clk) begin
 		if (i_en)
-			i_rdata <= imem[i_addr[16:2]];
+			imem_q <= imem[i_addr[16:2]];
+		if (i_en_d1)
+			i_rdata <= imem_q;
 	end
 
 	/* Data memory at 0x0002_0000 and the testbench's I/O at 0xF000_0000. */
