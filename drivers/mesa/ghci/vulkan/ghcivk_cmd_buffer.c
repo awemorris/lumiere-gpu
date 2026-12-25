@@ -1619,6 +1619,22 @@ ghcivk_flush_dynamic_graphics(struct ghcivk_cmd_buffer *cmd)
 }
 
 /*
+ * Removes the resolves of a render pass descriptor (a pass that is closed early
+ * leaves them to the last one). A descriptor without a resolve must have every
+ * field of it zero, not only the address: the firmware refuses it otherwise.
+ */
+static void
+ghcivk_rp_desc_drop_resolves(GhciRenderPassDesc *rp, GhciRenderPassDescExt *ext)
+{
+   memset(&rp->resolve, 0, sizeof(rp->resolve));
+   if (ext) {
+      memset(&ext->depth_stencil_resolve, 0, sizeof(ext->depth_stencil_resolve));
+      ext->resolve_layer_stride_bytes = 0;
+      ext->ds_resolve_layer_stride_bytes = 0;
+   }
+}
+
+/*
  * N-M3: When a single long render pass approaches the inline chunk capacity,
  * cleanly close it (patching store ops + deferring resolves), open a new chunk
  * outside the RP (triggering state re-emit), and reopen with LOAD_OP_LOAD.
@@ -1656,12 +1672,9 @@ ghcivk_maybe_split_render_pass(struct ghcivk_cmd_buffer *cmd,
          uint8_t sload = (cur_rp->depth_stencil.ops >> 4) & 0x3u;
          cur_rp->depth_stencil.ops = dload | (0u << 2) | (sload << 4) | (0u << 6);
       }
-      cur_rp->resolve.resolve_va = 0;
-      if (cur_rp->reserved0 & GHCI_RP_FLAG_HAS_EXT) {
-         GhciRenderPassDescExt *cur_ext = cmd->rp.current_rp_cpu;
-         cur_ext->depth_stencil_resolve.resolve_va = 0;
-         cur_ext->depth_stencil_resolve.resolve_modes = 0;
-      }
+      ghcivk_rp_desc_drop_resolves(
+         cur_rp, (cur_rp->reserved0 & GHCI_RP_FLAG_HAS_EXT)
+                    ? cmd->rp.current_rp_cpu : NULL);
    }
 
    GhciCmdEndRenderPass end_pkt = {
@@ -3673,12 +3686,9 @@ ghcivk_CmdClearAttachments(VkCommandBuffer commandBuffer,
          uint8_t sload = (cur->depth_stencil.ops >> 4) & 0x3u;
          cur->depth_stencil.ops = dload | (0u << 2) | (sload << 4) | (0u << 6);
       }
-      cur->resolve.resolve_va = 0;
-      if (cur->reserved0 & GHCI_RP_FLAG_HAS_EXT) {
-         GhciRenderPassDescExt *cur_ext = cmd->rp.current_rp_cpu;
-         cur_ext->depth_stencil_resolve.resolve_va = 0;
-         cur_ext->depth_stencil_resolve.resolve_modes = 0;
-      }
+      ghcivk_rp_desc_drop_resolves(
+         cur, (cur->reserved0 & GHCI_RP_FLAG_HAS_EXT)
+                 ? cmd->rp.current_rp_cpu : NULL);
    }
 
    /* Step 2: Close the active render pass cleanly. */
@@ -3738,7 +3748,7 @@ ghcivk_CmdClearAttachments(VkCommandBuffer commandBuffer,
             (clr_ext ? GHCI_RP_FLAG_HAS_EXT : 0u);
          crp->layers = cur_layers;
          crp->clear_color_table_va = ct_va;
-         crp->resolve.resolve_va = 0;
+         ghcivk_rp_desc_drop_resolves(crp, NULL);
 
          for (uint32_t i = 0; i < cmd->rp.color_count; i++) {
             if (!cmd->rp.color_va[i])
@@ -3761,8 +3771,7 @@ ghcivk_CmdClearAttachments(VkCommandBuffer commandBuffer,
             *ce = cmd->rp.saved_ext;
             ce->base = *crp;
             ce->view_mask = use_mv ? cmd->rp.view_mask : 0u;
-            ce->depth_stencil_resolve.resolve_va = 0;
-            ce->depth_stencil_resolve.resolve_modes = 0;
+            ghcivk_rp_desc_drop_resolves(&ce->base, ce);
          }
 
          GhciCmdBeginRenderPass bpkt = {
