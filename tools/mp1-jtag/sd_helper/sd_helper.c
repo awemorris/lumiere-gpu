@@ -63,6 +63,10 @@
 /* R1 card status error bits (excluding APP_CMD, READY_FOR_DATA, CURRENT_STATE) */
 #define R1_ERR_MASK       0xFDF90008u
 
+/* SDIO clock dividers @ 100 MHz periph_clk: f_sd = 100 MHz / (2 * (DIV + 1)) */
+#define SDIO_CLKDIV_INIT  124u  /* 400 kHz */
+#define SDIO_CLKDIV_RUN   2u    /* 16.7 MHz */
+
 static inline void mmio_w32(uint32_t off, uint32_t val)
 {
 	*(volatile uint32_t *)(uintptr_t)(SDIO_BASE + (uint64_t)off) = val;
@@ -195,8 +199,8 @@ static uint32_t sd_init_card(uint32_t *detail_out)
 	g_capacity = 0;
 
 	sdio_sw_reset();
-	mmio_w32(SDIO_CLKDIV, 124u);       /* 400 kHz @ 100 MHz */
-	mmio_w32(SDIO_TIMEOUT, 5000000u);  /* 200 ms @ 25 MHz */
+	mmio_w32(SDIO_CLKDIV, SDIO_CLKDIV_INIT); /* 400 kHz @ 100 MHz */
+	mmio_w32(SDIO_TIMEOUT, 5000000u);        /* 300 ms @ 16.7 MHz */
 	mmio_w32(SDIO_BLKSIZE, SDH_SECTOR_BYTES);
 	mmio_w32(SDIO_BLKCNT, 1u);
 	mmio_w32(SDIO_CTRL, CTRL_CLK_EN | CTRL_TX_FIFO_CLR | CTRL_RX_FIFO_CLR);
@@ -296,8 +300,8 @@ static uint32_t sd_init_card(uint32_t *detail_out)
 		mmio_w32(SDIO_CTRL, sdio_ctrl_base());
 	}
 
-	/* Switch to 25 MHz data clock (CLKDIV=1 @ 100 MHz) */
-	mmio_w32(SDIO_CLKDIV, 1u);
+	/* Switch to 16.7 MHz data clock (CLKDIV=2 @ 100 MHz) */
+	mmio_w32(SDIO_CLKDIV, SDIO_CLKDIV_RUN);
 	g_inited = 1u;
 	*detail_out = 0u;
 	return SDH_OK;
@@ -442,7 +446,7 @@ static uint32_t sd_write_and_verify(uint64_t lba, uint32_t count,
 	uint32_t r1 = mmio_r32(SDIO_RESP0);
 	if ((st & ST_CMD_ERR_MASK) != 0u || (r1 & R1_ERR_MASK) != 0u) {
 		sdio_sw_reset();
-		mmio_w32(SDIO_CLKDIV, 1u);
+		mmio_w32(SDIO_CLKDIV, SDIO_CLKDIV_RUN);
 		mmio_w32(SDIO_CTRL, sdio_ctrl_base());
 		*detail_out = (1u << 24) | ((st & ST_CMD_ERR_MASK) ? (st & 0xFFFFu) : (r1 & 0xFFFFu));
 		return SDH_ERR_SD_IO;

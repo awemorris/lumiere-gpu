@@ -30,6 +30,10 @@ module mp_jtag_sd_sim_top (
 	output wire [3:0]   sd_dat_o,
 	output wire         sd_dat_oe,
 
+	/* Debug monitors for SDIO_CLKDIV register writes */
+	output reg  [15:0]  dbg_sdio_clkdiv,
+	output reg  [31:0]  dbg_sdio_clkdiv_wr_cnt,
+
 	/* 256-bit AXI4 DDR4 port (connected to C++ DDR4 model) */
 	output wire [3:0]   m_ddr_awid,
 	output wire [29:0]  m_ddr_awaddr,
@@ -570,6 +574,17 @@ module mp_jtag_sd_sim_top (
 				end
 			end
 			endcase
+		end
+	end
+
+	/* Track SDIO_CLKDIV (offset 0x04) writes for testbench verification */
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			dbg_sdio_clkdiv        <= 16'd124;
+			dbg_sdio_clkdiv_wr_cnt <= 32'd0;
+		end else if ((cw_st == CW_SD_RESP) && sd_bvalid && sd_bready && (sd_awaddr[7:2] == 6'd1)) begin
+			dbg_sdio_clkdiv        <= sd_wdata[15:0];
+			dbg_sdio_clkdiv_wr_cnt <= dbg_sdio_clkdiv_wr_cnt + 32'd1;
 		end
 	end
 

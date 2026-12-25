@@ -126,6 +126,7 @@ struct SdCardModel {
 	uint32_t corrupt_lba = 0;
 	uint32_t corrupt_off = 0;
 	uint8_t  corrupt_xor = 0;
+	bool     inject_wr_cmd_err_once = false;
 
 	void init(uint32_t c_size_val)
 	{
@@ -346,7 +347,10 @@ struct SdCardModel {
 		case 24: /* CMD24: WRITE_BLOCK */
 		case 25: /* CMD25: WRITE_MULTIPLE_BLOCK */
 			stat_write_cmds++;
-			if (arg >= capacity_sectors()) {
+			if (inject_wr_cmd_err_once) {
+				inject_wr_cmd_err_once = false;
+				queue_resp48(idx, 0x00080900u, true); /* R1 ERROR bit set */
+			} else if (arg >= capacity_sectors()) {
 				queue_resp48(idx, 0x80000900u, true); /* OUT_OF_RANGE */
 			} else {
 				queue_resp48(idx, 0x00000900u, true);
@@ -560,6 +564,8 @@ static uint64_t g_cycles = 0;
 static uint64_t g_jtag_stream_wr_bytes = 0;
 static uint64_t g_jtag_stream_rd_bytes = 0;
 static uint64_t g_jtag_data_wr_bytes = 0;
+static uint32_t g_last_clkdiv_wr_cnt = 0;
+static std::vector<uint16_t> g_clkdiv_writes;
 
 /* DDR4 256-bit AXI4 Slave state */
 struct DdrAxiState {
@@ -660,6 +666,10 @@ static void step_clk(void)
 	/* Falling edge of clk */
 	g_dut->clk = 0;
 	g_dut->eval();
+	if (g_dut->dbg_sdio_clkdiv_wr_cnt != g_last_clkdiv_wr_cnt) {
+		g_last_clkdiv_wr_cnt = g_dut->dbg_sdio_clkdiv_wr_cnt;
+		g_clkdiv_writes.push_back(g_dut->dbg_sdio_clkdiv);
+	}
 	g_cycles++;
 }
 
@@ -1127,14 +1137,19 @@ int main(int argc, char **argv)
 	memset(&g_sd.mem[20u * 512u], 0xCC, 12u * 512u);
 	g_sd.reset_stats();
 	g_jtag_data_wr_bytes = 0;
+	g_clkdiv_writes.clear();
 	int rc8 = run_cli({"mp1-jtag", "sd-write", "20", "12", mixed_path, "--yes-overwrite-sd", "--chunk-sectors", "4"});
 	bool match8 = (memcmp(&g_sd.mem[20u * 512u], mixed_img.data(), mixed_img.size()) == 0);
-	if (rc8 != 0 || !match8 || g_jtag_data_wr_bytes != 3u * 512u || g_sd.stat_blocks_written != 12u) {
-		fprintf(stderr, "FAIL [Test 8]: rc=%d match=%d jtag_data_wr=%llu (exp 1536) blocks_written=%u\n",
-			rc8, (int)match8, (unsigned long long)g_jtag_data_wr_bytes, g_sd.stat_blocks_written);
+	bool clkdiv8_ok = (g_dut->dbg_sdio_clkdiv == 2u) &&
+	                  (g_clkdiv_writes.size() == 2u) &&
+	                  (g_clkdiv_writes[0] == 124u) && (g_clkdiv_writes[1] == 2u);
+	if (rc8 != 0 || !match8 || g_jtag_data_wr_bytes != 3u * 512u || g_sd.stat_blocks_written != 12u || !clkdiv8_ok) {
+		fprintf(stderr, "FAIL [Test 8]: rc=%d match=%d jtag_data_wr=%llu (exp 1536) blocks_written=%u clkdiv=%u wr_cnt=%zu\n",
+			rc8, (int)match8, (unsigned long long)g_jtag_data_wr_bytes, g_sd.stat_blocks_written,
+			(unsigned)g_dut->dbg_sdio_clkdiv, g_clkdiv_writes.size());
 		errs++;
 	} else {
-		printf("PASS [Test 8]: 12 sectors written & verified, ONLY 1536 bytes (3 non-zero sectors) sent over JTAG, 9 all-zero sectors skipped!\n");
+		printf("PASS [Test 8]: 12 sectors written & verified at CLKDIV=2 (16.7 MHz), ONLY 1536 bytes (3 non-zero sectors) sent over JTAG, 9 all-zero sectors skipped!\n");
 	}
 
 	/* Test 9: Pure all-zero sd-write (0 data payload bytes over JTAG!) */
@@ -1194,6 +1209,25 @@ int main(int argc, char **argv)
 		errs++;
 	} else {
 		printf("PASS [Test 10b]: 1-byte corruption caught, exact first mismatch LBA 29 reported, rc=%d!\n", rc10b);
+	}
+
+	/* Test 11: Verify CLKDIV == 2 is restored in sd-write CMD error-recovery path */
+	printf("=== [Test 11] sd-write CMD error-recovery path restores CLKDIV == 2 ===\n");
+	g_clkdiv_writes.clear();
+	g_sd.inject_wr_cmd_err_once = true;
+	int rc11 = run_cli({"mp1-jtag", "sd-write", "20", "1", mixed_path, "--yes-overwrite-sd"});
+	g_sd.inject_wr_cmd_err_once = false;
+	bool clkdiv11_ok = (g_clkdiv_writes.size() == 3u) &&
+	                   (g_clkdiv_writes[0] == 124u) &&
+	                   (g_clkdiv_writes[1] == 2u) &&
+	                   (g_clkdiv_writes[2] == 2u) &&
+	                   (g_dut->dbg_sdio_clkdiv == 2u);
+	if (rc11 == 0 || !clkdiv11_ok) {
+		fprintf(stderr, "FAIL [Test 11]: expected rc!=0 & CLKDIV writes [124, 2, 2], got rc=%d cnt=%zu last=%u\n",
+			rc11, g_clkdiv_writes.size(), (unsigned)g_dut->dbg_sdio_clkdiv);
+		errs++;
+	} else {
+		printf("PASS [Test 11]: sd-write CMD error-recovery path returned rc=%d and wrote CLKDIV=[124, 2, 2]!\n", rc11);
 	}
 
 	delete g_dut;
