@@ -373,7 +373,7 @@ module atg_mc_prot_tb;
 		.HAS_PROT(1), .RMW_MASK(5'b01000), .PROT_PLB(2), .PROT_PLB_W(1),
 		.PROT_GRANTS(8), .PROT_GIDX_W(3)
 	) dut (
-		.clk(clk), .rst_n(rst_n),
+		.clk(clk), .rst_n(rst_n), .c_req_nocache({N{1'b0}}), .c_req_prot({N{1'b0}}), .dc_prot_allow(1'b0), .disp_prot_chk_valid(1'b0), .disp_prot_chk_pa(32'd0),
 		.c_req_valid(c_req_valid), .c_req_ready(c_req_ready), .c_req_write(c_req_write),
 		.c_req_line(c_req_line), .c_req_be(c_req_be), .c_req_wdata(c_req_wdata),
 		.c_req_tag(c_req_tag), .c_req_chk(c_req_chk), .c_req_tbl(c_req_tbl),
