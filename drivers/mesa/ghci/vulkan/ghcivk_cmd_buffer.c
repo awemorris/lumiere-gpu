@@ -395,12 +395,16 @@ ghcivk_BeginCommandBuffer(VkCommandBuffer commandBuffer,
    return VK_SUCCESS;
 }
 
-/* M-09: Emit cache-invalidation preamble barrier outside any render pass. */
+/* M-09: Emit cache-invalidation preamble barrier outside any render pass.
+ * Never emit from a secondary CB (which may be flattened inside a primary's
+ * active render pass); primary CmdExecuteCommands / CmdBeginRendering flush
+ * preamble invalidation cleanly outside any render pass. */
 static void
 ghcivk_emit_preamble_inval(struct ghcivk_cmd_buffer *cmd,
                            bool need_icache, bool need_data)
 {
-   if (cmd->in_render_pass)
+   if (cmd->in_render_pass ||
+       cmd->vk.level == VK_COMMAND_BUFFER_LEVEL_SECONDARY)
       return;
    bool do_ic = need_icache && cmd->needs_icache_inval;
    bool do_d = need_data && cmd->needs_l1d_inval;

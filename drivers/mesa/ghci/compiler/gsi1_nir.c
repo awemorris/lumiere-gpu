@@ -257,6 +257,46 @@ resolve_dynamic_offset(nir_def *def, unsigned comp,
    }
 }
 
+/* V17-C1: Returns true iff a descriptor handle traces strictly to constant
+ * vulkan_resource_index / vulkan_resource_reindex indices (so the descriptor
+ * slot and its robustly clamped buffer address are guaranteed mapped even in
+ * fragment shader helper lanes). */
+static bool
+desc_is_const_index(nir_def *def, unsigned comp, unsigned depth)
+{
+   if (!def || depth >= 16u)
+      return false;
+
+   nir_instr *instr = nir_def_instr(def);
+   switch (instr->type) {
+   case nir_instr_type_intrinsic: {
+      nir_intrinsic_instr *intr = nir_instr_as_intrinsic(instr);
+      if (intr->intrinsic == nir_intrinsic_vulkan_resource_index)
+         return nir_src_is_const(intr->src[0]);
+      if (intr->intrinsic == nir_intrinsic_vulkan_resource_reindex)
+         return nir_src_is_const(intr->src[1]) &&
+                desc_is_const_index(intr->src[0].ssa, 0u, depth + 1u);
+      return false;
+   }
+   case nir_instr_type_alu: {
+      nir_alu_instr *alu = nir_instr_as_alu(instr);
+      if (alu->op == nir_op_mov)
+         return desc_is_const_index(alu->src[0].src.ssa,
+                                    alu->src[0].swizzle[comp], depth + 1u);
+      if (alu->op == nir_op_vec2 || alu->op == nir_op_vec3 ||
+          alu->op == nir_op_vec4) {
+         if (comp >= nir_op_infos[alu->op].num_inputs)
+            return false;
+         return desc_is_const_index(alu->src[comp].src.ssa,
+                                    alu->src[comp].swizzle[0], depth + 1u);
+      }
+      return false;
+   }
+   default:
+      return false;
+   }
+}
+
 static bool
 lower_descriptor_loads(nir_builder *b, nir_intrinsic_instr *intr, void *data)
 {
@@ -271,7 +311,12 @@ lower_descriptor_loads(nir_builder *b, nir_intrinsic_instr *intr, void *data)
          res = nir_vec2(b, intr->src[0].ssa, nir_imm_int(b, 0));
       } else {
          /* The buffer's address, the first word of its descriptor. */
-         res = nir_load_global(b, 1, 32, intr->src[0].ssa, .align_mul = 4);
+         enum gl_access_qualifier acc =
+            desc_is_const_index(intr->src[0].ssa, 0u, 0u)
+               ? ACCESS_INCLUDE_HELPERS
+               : 0;
+         res = nir_load_global(b, 1, 32, intr->src[0].ssa,
+                               .align_mul = 4, .access = acc);
       }
       break;
    default:
@@ -284,10 +329,12 @@ lower_descriptor_loads(nir_builder *b, nir_intrinsic_instr *intr, void *data)
 
 static nir_def *
 load_buffer_base(nir_builder *b, nir_def *desc_va,
-                 struct gsi1_lower_ctx *ctx)
+                 struct gsi1_lower_ctx *ctx, bool safe_in_helpers)
 {
    const struct gsi1_compile_options *o = ctx->o;
-   nir_def *base = nir_load_global(b, 1, 32, desc_va, .align_mul = 4);
+   enum gl_access_qualifier acc = safe_in_helpers ? ACCESS_INCLUDE_HELPERS : 0;
+   nir_def *base = nir_load_global(b, 1, 32, desc_va,
+                                   .align_mul = 4, .access = acc);
    if (o && o->dynamic_offset_index) {
       nir_instr *visited[16];
       int dyn_idx = -1;
@@ -543,25 +590,34 @@ lower_ubo_ssbo_to_global(nir_builder *b, nir_intrinsic_instr *intr, void *data)
 
    switch (intr->intrinsic) {
    case nir_intrinsic_get_ubo_size:
-   case nir_intrinsic_get_ssbo_size:
+   case nir_intrinsic_get_ssbo_size: {
       /* GhciBufferDescriptor.size_bytes is at byte offset 8. */
+      bool safe_helpers = desc_is_const_index(intr->src[0].ssa, 0u, 0u);
       res = nir_load_global(b, 1, 32, nir_iadd_imm(b, intr->src[0].ssa, 8),
-                            .align_mul = 4);
+                            .align_mul = 4,
+                            .access = safe_helpers ? ACCESS_INCLUDE_HELPERS : 0);
       break;
+   }
    case nir_intrinsic_load_ubo:
    case nir_intrinsic_load_ssbo: {
-      nir_def *base = load_buffer_base(b, intr->src[0].ssa, ctx);
+      enum gl_access_qualifier acc = nir_intrinsic_access(intr);
+      bool safe_helpers = !(acc & ACCESS_NON_UNIFORM) &&
+                          desc_is_const_index(intr->src[0].ssa, 0u, 0u);
+      if (safe_helpers)
+         acc |= ACCESS_INCLUDE_HELPERS;
+      nir_def *base = load_buffer_base(b, intr->src[0].ssa, ctx, safe_helpers);
       nir_def *addr = nir_iadd(b, base, intr->src[1].ssa);
       uint32_t align = nir_intrinsic_align_mul(intr);
       res = nir_load_global(b, intr->def.num_components, intr->def.bit_size,
                             addr,
                             .align_mul = align ? align : 4,
                             .align_offset = nir_intrinsic_align_offset(intr),
-                            .access = nir_intrinsic_access(intr));
+                            .access = acc);
       break;
    }
    case nir_intrinsic_store_ssbo: {
-      nir_def *base = load_buffer_base(b, intr->src[1].ssa, ctx);
+      bool safe_helpers = desc_is_const_index(intr->src[1].ssa, 0u, 0u);
+      nir_def *base = load_buffer_base(b, intr->src[1].ssa, ctx, safe_helpers);
       nir_def *addr = nir_iadd(b, base, intr->src[2].ssa);
       uint32_t align = nir_intrinsic_align_mul(intr);
       nir_store_global(b, intr->src[0].ssa, addr,
@@ -573,14 +629,16 @@ lower_ubo_ssbo_to_global(nir_builder *b, nir_intrinsic_instr *intr, void *data)
       return true;
    }
    case nir_intrinsic_ssbo_atomic: {
-      nir_def *base = load_buffer_base(b, intr->src[0].ssa, ctx);
+      bool safe_helpers = desc_is_const_index(intr->src[0].ssa, 0u, 0u);
+      nir_def *base = load_buffer_base(b, intr->src[0].ssa, ctx, safe_helpers);
       nir_def *addr = nir_iadd(b, base, intr->src[1].ssa);
       res = nir_global_atomic(b, intr->def.bit_size, addr, intr->src[2].ssa,
                               .atomic_op = nir_intrinsic_atomic_op(intr));
       break;
    }
    case nir_intrinsic_ssbo_atomic_swap: {
-      nir_def *base = load_buffer_base(b, intr->src[0].ssa, ctx);
+      bool safe_helpers = desc_is_const_index(intr->src[0].ssa, 0u, 0u);
+      nir_def *base = load_buffer_base(b, intr->src[0].ssa, ctx, safe_helpers);
       nir_def *addr = nir_iadd(b, base, intr->src[1].ssa);
       res = nir_global_atomic_swap(b, intr->def.bit_size, addr,
                                    intr->src[2].ssa, intr->src[3].ssa,
@@ -651,6 +709,7 @@ gsi1_lower_nir(nir_shader *nir, const struct gsi1_compile_options *o)
       .lower_shuffle_to_32bit = true,
       .lower_elect = true,
       .lower_inverse_ballot = true,
+      .lower_quad_broadcast_dynamic = true,
       .lower_quad_broadcast_dynamic_to_const = true,
    };
    NIR_PASS(_, nir, nir_lower_subgroups, &sg_opts);

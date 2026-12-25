@@ -1430,11 +1430,19 @@ int ghci_vm_bind_prepare(struct ghci_vm *vm, struct drm_file *file,
 			if (exec_ops[i].op == DRM_GHCI_VM_BIND_OP_MAP) {
 				u32 s;
 
-				total_pt_pages += op_pages;
+				/*
+				 * V17-L1: Sum per-segment worst-case PT pages
+				 * (matching ghci_pt_reserve_init_for_segs)
+				 * because a batch evaluates later segments
+				 * before retrying an earlier NEED_PT_MEM, so
+				 * shared upper-level tables are requested per
+				 * segment.
+				 */
 				for (s = 0; s < exec_ops[i].num_segs; s++) {
 					u32 sp = ghci_pt_calc_pages(
 						exec_ops[i].segs[s].va,
 						exec_ops[i].segs[s].len);
+					total_pt_pages += sp;
 					if (sp > max_single_pt)
 						max_single_pt = sp;
 				}
@@ -1941,14 +1949,16 @@ static int ghci_emit_vm_map_segs(struct ghci_device *gdev, u32 session_id,
 					dma_rmb();
 					sst = le32_to_cpu(scomp->status);
 					if (sst == GHCI_VM_MAP_NEED_PT_MEM) {
-						ghci_pt_free(gdev, pt_pa, pt_bytes);
+						if (atomic64_read(&gdev->reset_epoch) == (s64)epoch)
+							ghci_pt_free(gdev, pt_pa, pt_bytes);
 						pt_pa = 0;
 						req_bytes = ALIGN(le32_to_cpu(scomp->required_bytes) ?
 							le32_to_cpu(scomp->required_bytes) : tbl_sz, tbl_sz);
 						continue;
 					}
 
-					if (pt_pa && le32_to_cpu(scomp->used_bytes) < pt_bytes) {
+					if (pt_pa && le32_to_cpu(scomp->used_bytes) < pt_bytes &&
+					    atomic64_read(&gdev->reset_epoch) == (s64)epoch) {
 						u32 used_al = ALIGN(le32_to_cpu(scomp->used_bytes), tbl_sz);
 						if (used_al < pt_bytes)
 							ghci_pt_reserve_put_tail(

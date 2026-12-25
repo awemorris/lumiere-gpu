@@ -18,8 +18,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <xf86drm.h>
 
 #include "drm-uapi/ghci_drm.h"
+#include "util/os_time.h"
 #include "util/u_math.h"
 #include "vk_alloc.h"
 #include "vk_drm_syncobj.h"
@@ -63,6 +65,80 @@ ghcivk_submit_add_bo(struct util_dynarray *bos, uint32_t handle, uint32_t flags)
       .flags = flags,
    };
    util_dynarray_append(bos, entry);
+}
+
+/* Progress-aware -EAGAIN backpressure helper (N-M4 / V18): re-arms the 10 s
+ * stall deadline whenever earlier submitted batches retire on progress_syncobj
+ * and aborts immediately if the VM enters a faulted/reset state. */
+static int
+ghcivk_submit_with_backpressure(struct ghcivk_device *device,
+                                struct ghcivk_physical_device *pdev,
+                                const struct drm_ghci_submit_chunk *chunks,
+                                uint32_t chunk_count,
+                                const struct drm_ghci_submit_bo *bos,
+                                uint32_t bo_count,
+                                const struct drm_ghci_sync *in_syncs,
+                                uint32_t in_count,
+                                const struct drm_ghci_sync *out_syncs,
+                                uint32_t out_count)
+{
+   const uint64_t stall_limit_ns = 10ULL * 1000000000ULL;
+   struct util_dynarray batch_out = UTIL_DYNARRAY_INIT;
+   const struct drm_ghci_sync *use_out = out_syncs;
+   uint32_t use_out_count = out_count;
+
+   if (device->progress_syncobj) {
+      for (uint32_t i = 0; i < out_count; i++)
+         util_dynarray_append(&batch_out, out_syncs[i]);
+      struct drm_ghci_sync ps = {
+         .handle = device->progress_syncobj,
+         .flags = 0,
+         .point = ++device->progress_seq,
+      };
+      util_dynarray_append(&batch_out, ps);
+      use_out = util_dynarray_begin(&batch_out);
+      use_out_count =
+         util_dynarray_num_elements(&batch_out, struct drm_ghci_sync);
+   }
+
+   uint64_t last_done = 0;
+   if (device->progress_syncobj)
+      drmSyncobjQuery(pdev->dev.fd, &device->progress_syncobj, &last_done, 1);
+   int64_t stall_start = os_time_get_nano();
+   int ret = 0;
+
+   for (;;) {
+      ret = ghci_submit(&pdev->dev, device->vm_id, 0,
+                        chunks, chunk_count,
+                        bos, bo_count,
+                        in_syncs, in_count,
+                        use_out, use_out_count);
+      if (ret != -EAGAIN)
+         break;
+
+      uint32_t vm_state = DRM_GHCI_VM_USABLE;
+      int st_ret = ghci_vm_get_state(&pdev->dev, device->vm_id, &vm_state);
+      if (st_ret < 0 || vm_state != DRM_GHCI_VM_USABLE) {
+         ret = st_ret < 0 ? st_ret : -EIO;
+         break;
+      }
+
+      int64_t now = os_time_get_nano();
+      if (device->progress_syncobj) {
+         uint64_t done = 0;
+         if (drmSyncobjQuery(pdev->dev.fd, &device->progress_syncobj,
+                             &done, 1) == 0 && done > last_done) {
+            last_done = done;
+            stall_start = now;
+         }
+      }
+      if ((uint64_t)(now - stall_start) >= stall_limit_ns)
+         break;
+      usleep(1000u);
+   }
+
+   util_dynarray_fini(&batch_out);
+   return ret;
 }
 
 static VkResult
@@ -170,16 +246,11 @@ ghcivk_queue_submit(struct vk_queue *queue, struct vk_queue_submit *submit)
    int ret = 0;
 
    if (chunk_count == 0) {
-      for (uint32_t tries = 0; tries < 5000u; tries++) {
-         ret = ghci_submit(&pdev->dev, device->vm_id, 0,
-                           NULL, 0,
-                           util_dynarray_begin(&bos), bo_count,
-                           util_dynarray_begin(&in_syncs), in_count,
-                           util_dynarray_begin(&out_syncs), out_count);
-         if (ret != -EAGAIN)
-            break;
-         usleep(1000u);
-      }
+      ret = ghcivk_submit_with_backpressure(
+         device, pdev, NULL, 0,
+         util_dynarray_begin(&bos), bo_count,
+         util_dynarray_begin(&in_syncs), in_count,
+         util_dynarray_begin(&out_syncs), out_count);
    } else {
       uint32_t pos = 0;
       while (pos < chunk_count && ret == 0) {
@@ -204,18 +275,13 @@ ghcivk_queue_submit(struct vk_queue *queue, struct vk_queue_submit *submit)
          }
          bool is_first = (pos == 0);
          bool is_last = (pos + batch >= chunk_count);
-         for (uint32_t tries = 0; tries < 5000u; tries++) {
-            ret = ghci_submit(&pdev->dev, device->vm_id, 0,
-                              &all_chunks[pos], batch,
-                              util_dynarray_begin(&bos), bo_count,
-                              is_first ? util_dynarray_begin(&in_syncs) : NULL,
-                              is_first ? in_count : 0,
-                              is_last ? util_dynarray_begin(&out_syncs) : NULL,
-                              is_last ? out_count : 0);
-            if (ret != -EAGAIN)
-               break;
-            usleep(1000u);
-         }
+         ret = ghcivk_submit_with_backpressure(
+            device, pdev, &all_chunks[pos], batch,
+            util_dynarray_begin(&bos), bo_count,
+            is_first ? util_dynarray_begin(&in_syncs) : NULL,
+            is_first ? in_count : 0,
+            is_last ? util_dynarray_begin(&out_syncs) : NULL,
+            is_last ? out_count : 0);
          pos += batch;
       }
    }
@@ -362,6 +428,10 @@ ghcivk_CreateDevice(VkPhysicalDevice physicalDevice,
       goto fail_vm;
    memset(device->null_bo.bo.map, 0, 4096u);
 
+   if (drmSyncobjCreate(pdev->dev.fd, 0, &device->progress_syncobj) != 0)
+      device->progress_syncobj = 0;
+   device->progress_seq = 0;
+
    /* One queue family with one queue
     * (ghcivk_GetPhysicalDeviceQueueFamilyProperties2). */
    for (uint32_t i = 0; i < pCreateInfo->queueCreateInfoCount; i++) {
@@ -377,6 +447,10 @@ ghcivk_CreateDevice(VkPhysicalDevice physicalDevice,
    return VK_SUCCESS;
 
 fail_null_bo:
+   if (device->progress_syncobj) {
+      drmSyncobjDestroy(pdev->dev.fd, device->progress_syncobj);
+      device->progress_syncobj = 0;
+   }
    ghcivk_priv_bo_destroy(device, &device->null_bo);
 fail_vm:
    ghci_vm_destroy(&pdev->dev, device->vm_id);
@@ -402,6 +476,11 @@ ghcivk_DestroyDevice(VkDevice _device, const VkAllocationCallbacks *pAllocator)
 
    if (device->queue.vk.base.device)
       vk_queue_finish(&device->queue.vk);
+   if (device->progress_syncobj) {
+      drmSyncobjDestroy(ghcivk_device_physical(device)->dev.fd,
+                        device->progress_syncobj);
+      device->progress_syncobj = 0;
+   }
    ghcivk_priv_bo_destroy(device, &device->null_bo);
    ghci_vm_destroy(&ghcivk_device_physical(device)->dev, device->vm_id);
    if (device->is_mmu)

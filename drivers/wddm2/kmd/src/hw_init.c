@@ -591,10 +591,14 @@ ghci_mmio_read64(
 	return lo | (hi << 32);
 }
 
+static NTSTATUS ghci_hw_reset_wait_ready(GHCI_ADAPTER *a);
+
 /*
  * N-1: Requests CP halt (CTRL.HALT preserving existing CTRL bits) and waits
  * briefly for STATUS.HALTED / STATUS.FAULTED so queued GPU jobs stop before
  * an unmap under reset_required returns STATUS_SUCCESS to the OS.
+ * If HALT does not settle within 100 ms (long active packet), escalate to
+ * hardware CTRL.RESET so DMA to freed OS pages is strictly prevented.
  */
 void
 ghci_hw_halt_cp_best_effort(
@@ -616,9 +620,14 @@ ghci_hw_halt_cp_best_effort(
 		if ((st & (GHCI_STATUS_HALTED | GHCI_STATUS_FAULTED)) != 0)
 			return;
 		if (ghci_monotonic_us() - start_us >= 100000ULL)
-			return;
+			break;
 		GHCI_SLEEP_US(1000u);
 	}
+
+	/* Escalate: force hardware CTRL.RESET and keep reset_required latched. */
+	a->reset_required = 1u;
+	a->hw_running = 0u;
+	(void)ghci_hw_reset_wait_ready(a);
 }
 
 /* Issues a hardware reset and polls with PASSIVE_LEVEL sleeps until MEM_READY (W-54, W-61). */

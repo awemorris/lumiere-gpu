@@ -137,6 +137,10 @@ struct ghcivk_device {
 
    /* Zeroed 4 KiB buffer used for null descriptors (VK_EXT_robustness2). */
    struct ghcivk_priv_bo null_bo;
+
+   /* Progress timeline syncobj for backpressure-aware -EAGAIN submit waits. */
+   uint32_t progress_syncobj;
+   uint64_t progress_seq;
 };
 
 struct ghcivk_event {

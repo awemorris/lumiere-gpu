@@ -333,6 +333,26 @@ exec_warp(const uint64_t *code, unsigned instr_count,
          } else {
             TEST_CHECK(0);
          }
+      } else if (op == GSI1_OP_LOAD) {
+         int32_t loff = dec_imm_i(insn);
+         for (uint32_t l = 0; l < active_lanes; l++) {
+            if (!(exec & (1u << l)))
+               continue;
+            uint32_t addr = read_src(regs, l, rs1) + (uint32_t)loff;
+            TEST_CHECK(lds != NULL && (addr / 4u) < lds_words);
+            uint32_t w = lds[addr / 4u];
+            if (f3 == GSI1_F3_LW) {
+               TEST_CHECK((addr & 3u) == 0u);
+               regs[l][rd] = w;
+            } else if (f3 == GSI1_F3_LBU) {
+               regs[l][rd] = (w >> ((addr & 3u) * 8u)) & 0xffu;
+            } else if (f3 == GSI1_F3_LHU) {
+               regs[l][rd] = (w >> ((addr & 2u) * 8u)) & 0xffffu;
+            } else {
+               TEST_CHECK(0);
+            }
+         }
+         pc++;
       } else if (op == GSI1_OP_CUSTOM0) {
          if (f3 == 0u) { /* LDS / LDSB / LDSBU / LDSH / LDSHU */
             int32_t loff = dec_imm_i(insn);
@@ -375,6 +395,11 @@ exec_warp(const uint64_t *code, unsigned instr_count,
                   TEST_CHECK(0);
                }
             }
+            pc++;
+         } else if (f3 == 2u) { /* LC: push/set constant load (test returns 0) */
+            for (uint32_t l = 0; l < active_lanes; l++)
+               if (exec & (1u << l))
+                  regs[l][rd] = 0u;
             pc++;
          } else if (f3 == 4u) { /* FENCE */
             pc++;
@@ -910,6 +935,118 @@ test_c03_c04_c08_c09_c11_c15(void)
          }
       }
       TEST_CHECK(found_texf && found_plus3 && found_minus2);
+      gsi1_binary_finish(&bin);
+      ralloc_free(b.shader);
+   }
+
+   /* V17-C1(a): GHCI 1.0 FS constant-descriptor UBO load MUST execute in helper
+    * lanes (r6 == 0) so derivatives (dFdx/dFdy) and implicit LOD see real UBO
+    * values instead of 0 at primitive edges! */
+   {
+      nir_builder b = nir_builder_init_simple_shader(MESA_SHADER_FRAGMENT,
+                                                     nir_opts, "v17_c1_ubo");
+      nir_variable *v_out = nir_variable_create(b.shader, nir_var_shader_out,
+                                                glsl_uint_type(), "col");
+      v_out->data.location = FRAG_RESULT_DATA0;
+      nir_def *desc = nir_vulkan_resource_index(&b, 1, 32, nir_imm_int(&b, 0),
+                                                .desc_set = 0, .binding = 0);
+      nir_def *val = nir_load_ubo(&b, 1, 32, desc, nir_imm_int(&b, 0),
+                                  .align_mul = 4, .range_base = 0, .range = 16);
+      /* Quad-swap horizontal pulls helper lane 1's UBO value into covered lane 0. */
+      nir_def *partner = nir_quad_swap_horizontal(&b, val);
+      nir_store_var(&b, v_out, partner, 1);
+
+      struct gsi1_compile_options opts = { .max_regs = 32, .is_v11 = false };
+      TEST_CHECK(gsi1_lower_nir(b.shader, &opts));
+      struct gsi1_binary bin = {0};
+      TEST_CHECK(gsi1_compile(b.shader, &opts, &bin, NULL));
+
+      /* Descriptor at VA 0: base=16, size=16; UBO data at VA 16 = 0xCAFEBABE. */
+      uint32_t mem[8] = { 16u, 0u, 16u, 0u, 0xCAFEBABEu, 0u, 0u, 0u };
+      uint32_t regs[32][128];
+      memset(regs, 0, sizeof(regs));
+      regs[0][GSI1_IN_SAMPLE_MASK] = 1u; /* covered */
+      regs[1][GSI1_IN_SAMPLE_MASK] = 0u; /* helper lane! */
+      regs[2][GSI1_IN_SAMPLE_MASK] = 1u;
+      regs[3][GSI1_IN_SAMPLE_MASK] = 0u;
+      uint32_t exp_out[32] = {0};
+      TEST_CHECK(exec_warp(bin.code, bin.info.instr_count, 4u, 0xFu,
+                           regs, mem, NULL, 8u, exp_out, false, NULL));
+      /* Lane 0 received helper lane 1's loaded UBO value -> MUST be 0xCAFEBABE! */
+      TEST_CHECK(exp_out[0] == 0xCAFEBABEu);
+      TEST_CHECK(exp_out[1] == 0xCAFEBABEu);
+      gsi1_binary_finish(&bin);
+      ralloc_free(b.shader);
+   }
+
+   /* V17-C1(b) / C-07(b): GHCI 1.0 FS unguarded pointer (BDA) load_global MUST
+    * still be guarded against helper lanes (r6 == 0) so garbage addresses in
+    * helper lanes do not fault and instead yield 0. */
+   {
+      nir_builder b = nir_builder_init_simple_shader(MESA_SHADER_FRAGMENT,
+                                                     nir_opts, "v17_c1_bda");
+      nir_variable *v_out = nir_variable_create(b.shader, nir_var_shader_out,
+                                                glsl_uint_type(), "col");
+      v_out->data.location = FRAG_RESULT_DATA0;
+      nir_def *ptr = nir_channel(&b, nir_load_frag_coord(&b), 0);
+      nir_def *val = nir_load_global(&b, 1, 32, ptr, .align_mul = 4);
+      nir_store_var(&b, v_out, val, 1);
+
+      struct gsi1_compile_options opts = { .max_regs = 32, .is_v11 = false };
+      TEST_CHECK(gsi1_lower_nir(b.shader, &opts));
+      struct gsi1_binary bin = {0};
+      TEST_CHECK(gsi1_compile(b.shader, &opts, &bin, NULL));
+
+      uint32_t mem[8] = { 0u, 0u, 0u, 0u, 0x12345678u, 0u, 0u, 0u };
+      uint32_t regs[32][128];
+      memset(regs, 0, sizeof(regs));
+      regs[0][GSI1_IN_SAMPLE_MASK] = 1u;       /* covered */
+      regs[0][GSI1_IN_X]           = 16u;      /* valid VA */
+      regs[1][GSI1_IN_SAMPLE_MASK] = 0u;       /* helper */
+      regs[1][GSI1_IN_X]           = 0xDEADBEEFu; /* unmapped garbage! */
+      uint32_t exp_out[32] = { 0xFFFFFFFFu, 0xFFFFFFFFu };
+      TEST_CHECK(exec_warp(bin.code, bin.info.instr_count, 2u, 0x3u,
+                           regs, mem, NULL, 8u, exp_out, false, NULL));
+      TEST_CHECK(exp_out[0] == 0x12345678u);
+      TEST_CHECK(exp_out[1] == 0u);
+      gsi1_binary_finish(&bin);
+      ralloc_free(b.shader);
+   }
+
+   /* C-17(a) Minor: Dynamic quad_broadcast(val, dyn_idx) lowers via
+    * lower_quad_broadcast_dynamic and executes with exact per-lane results. */
+   {
+      nir_builder b = nir_builder_init_simple_shader(MESA_SHADER_FRAGMENT,
+                                                     nir_opts, "c17_dyn_qb");
+      nir_variable *v_out = nir_variable_create(b.shader, nir_var_shader_out,
+                                                glsl_uint_type(), "col");
+      v_out->data.location = FRAG_RESULT_DATA0;
+      nir_def *fc = nir_load_frag_coord(&b);
+      nir_def *val = nir_channel(&b, fc, 0);
+      nir_def *dyn_idx = nir_iand_imm(&b, nir_channel(&b, fc, 1), 3);
+      nir_def *qb = nir_quad_broadcast(&b, val, dyn_idx);
+      nir_store_var(&b, v_out, qb, 1);
+
+      struct gsi1_compile_options opts = {
+         .max_regs = 32, .is_v11 = true, .has_subgroup = true
+      };
+      TEST_CHECK(gsi1_lower_nir(b.shader, &opts));
+      struct gsi1_binary bin = {0};
+      TEST_CHECK(gsi1_compile(b.shader, &opts, &bin, NULL));
+
+      uint32_t regs[32][128];
+      memset(regs, 0, sizeof(regs));
+      for (uint32_t l = 0; l < 8u; l++) {
+         regs[l][GSI1_IN_X] = 100u + l;
+         regs[l][GSI1_IN_Y] = (l + 1u) & 3u;
+      }
+      uint32_t exp_out[32] = {0};
+      TEST_CHECK(exec_warp(bin.code, bin.info.instr_count, 8u, 0xFFu,
+                           regs, NULL, NULL, 0u, exp_out, false, NULL));
+      for (uint32_t l = 0; l < 8u; l++) {
+         uint32_t partner = (l & ~3u) | ((l + 1u) & 3u);
+         TEST_CHECK(exp_out[l] == 100u + partner);
+      }
       gsi1_binary_finish(&bin);
       ralloc_free(b.shader);
    }

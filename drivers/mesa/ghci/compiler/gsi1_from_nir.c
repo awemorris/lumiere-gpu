@@ -1217,10 +1217,13 @@ emit_load_global(struct ctx *c, nir_intrinsic_instr *intr)
       f3 = GSI1_F3_LHU;
    }
    uint32_t d = def_value(c, &intr->def, 0);
-   if (c->fs_alive != GSI1_NONE) {
-      /* C-07(b) (§16.1 rule 3): On GHCI 1.0 fragment shaders, guard global
-       * loads against helper (r6 == 0) and killed lanes so garbage dynamic
-       * descriptor indices cannot fault, and zero inactive lane results. */
+   if (c->fs_alive != GSI1_NONE &&
+       !(nir_intrinsic_access(intr) & ACCESS_INCLUDE_HELPERS)) {
+      /* C-07(b) / V17-C1 (§16.1 rule 3): On GHCI 1.0 fragment shaders, guard
+       * ONLY global loads whose address is not statically guaranteed mapped in
+       * helper lanes (dynamic descriptor array indices, BDA / pointer loads),
+       * leaving constant-descriptor robust UBO/SSBO loads (ACCESS_INCLUDE_HELPERS)
+       * intact so helper-lane derivatives and implicit texture LOD stay exact. */
       uint32_t saved_ex = new_value(c);
       uint32_t raw = new_value(c);
       emit_c3(c, 1, EXEC_SAVE, saved_ex, GSI1_NONE);
@@ -2596,20 +2599,22 @@ gsi1_compile(nir_shader *nir, const struct gsi1_compile_options *options,
    if (nir->info.stage == MESA_SHADER_FRAGMENT) {
       binary->info.fs_force_early_tests = nir->info.fs.early_fragment_tests;
       if (!options->is_v11) {
-         bool has_global_load = false;
+         bool has_unguarded_global_load = false;
          nir_foreach_block(block, impl) {
             nir_foreach_instr(instr, block) {
-               if (instr->type == nir_instr_type_intrinsic &&
-                   nir_instr_as_intrinsic(instr)->intrinsic ==
-                      nir_intrinsic_load_global) {
-                  has_global_load = true;
-                  break;
+               if (instr->type == nir_instr_type_intrinsic) {
+                  nir_intrinsic_instr *gi = nir_instr_as_intrinsic(instr);
+                  if (gi->intrinsic == nir_intrinsic_load_global &&
+                      !(nir_intrinsic_access(gi) & ACCESS_INCLUDE_HELPERS)) {
+                     has_unguarded_global_load = true;
+                     break;
+                  }
                }
             }
-            if (has_global_load)
+            if (has_unguarded_global_load)
                break;
          }
-         if (has_global_load) {
+         if (has_unguarded_global_load) {
             c.fs_alive = new_value(&c);
             emit_op(&c, GSI1_F3_SLTU, 0, c.fs_alive, GSI1_ZERO,
                     fixed_value(&c, GSI1_IN_SAMPLE_MASK));
