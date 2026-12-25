@@ -46,7 +46,7 @@ module atg_cpu_core_tb;
 	always #5 clk = !clk;
 
 	atg_cpu_core dut (
-		.clk(clk), .rst_n(rst_n), .run(run), .stopped(stopped), .irq(irq),
+		.clk(clk), .rst_n(rst_n), .run_rep({5{run}}), .run(run), .stopped(stopped), .irq(irq),
 		.i_en(i_en), .i_addr(i_addr), .i_rdata(i_rdata),
 		.d_valid(d_valid), .d_write(d_write), .d_addr(d_addr), .d_wdata(d_wdata),
 		.d_be(d_be), .d_ready(d_ready), .d_rdata(d_rdata),

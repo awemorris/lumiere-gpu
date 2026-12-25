@@ -200,7 +200,7 @@ module atg_blt_async_tb;
 		.LINE_SHIFT(LINE_SHIFT)
 	) u_cp_ring (
 		.clk(clk),
-		.rst_n(rst_n),
+		.rst_n(rst_n), .fw_prot_zero_done(1'b1),
 		.core_rst_n(rst_n),
 		.hcr_we(hcr_we),
 		.hcr_widx(hcr_widx),

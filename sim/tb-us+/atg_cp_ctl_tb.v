@@ -68,7 +68,7 @@ module atg_cp_ctl_tb;
 	wire [31:0] ap_base, ap_limit;
 
 	atg_cp_ctl #(.UNITS(8'h03), .DC_CLIENT(8'd5)) dut (
-		.clk(clk), .rst_n(rst_n),
+		.clk(clk), .rst_n(rst_n), .l2_idle(1'b1), .units_busy(1'b0), .mc_bus_stall(1'b0),
 		.mc_fault_prot(1'b0), .mc_fault_mem(1'b0), .mc_fault_tag(8'd0),
 		.mc_fault_req_tag(mc_fault_req_tag), .mc_fault_sess_id(mc_fault_sess_id),
 		.mmu_fault(1'b0), .mmu_fault_kind(4'd0), .mmu_fault_client(8'd0),
@@ -114,7 +114,7 @@ module atg_cp_ctl_tb;
 		.C_SU(7),
 		.DC_CLIENT(8'hFF)
 	) dut_nocpu (
-		.clk(clk), .rst_n(rst_n),
+		.clk(clk), .rst_n(rst_n), .l2_idle(1'b1), .units_busy(1'b0), .mc_bus_stall(1'b0),
 		.mc_fault_prot(1'b0), .mc_fault_mem(1'b0), .mc_fault_tag(8'd0),
 		.mc_fault_req_tag(8'd0), .mc_fault_sess_id(16'd0),
 		.mmu_fault(1'b0), .mmu_fault_kind(4'd0), .mmu_fault_client(8'd0),

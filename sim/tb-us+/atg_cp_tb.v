@@ -144,7 +144,7 @@ module atg_cp_tb;
 	) u_caps_default (
 		.clk(clk),
 		.rst_n(rst_n),
-		.r_idx(9'd0),
+		.r_idx(10'd0),
 		.r_data(),
 		.boot_caps(def_boot_caps),
 		.device_caps(def_cap_dev_caps),
@@ -235,7 +235,7 @@ module atg_cp_tb;
 	) u_caps_custom (
 		.clk(clk),
 		.rst_n(rst_n),
-		.r_idx(9'd0),
+		.r_idx(10'd0),
 		.r_data(),
 		.boot_caps(cust_boot_caps),
 		.device_caps(cust_cap_dev_caps),
@@ -350,7 +350,7 @@ module atg_cp_tb;
 		.HAS_VF(1),
 		.HAS_PROT(1)
 	) u_cp_inst (
-		.clk(clk), .rst_n(rst_n),
+		.clk(clk), .rst_n(rst_n), .disp_prot_chk_ready(1'b1), .disp_prot_chk_hit(1'b0), .wdt_hold_fw(1'b0), .fw_prot_zero_done(1'b1), .sess_protected(16'd0), .mc_bus_stall(1'b0),
 		.reg_wr(cp_reg_wr), .reg_waddr(cp_reg_waddr), .reg_wdata(cp_reg_wdata), .reg_wstrb(cp_reg_wstrb),
 		.reg_rd(cp_reg_rd), .reg_raddr(cp_reg_raddr), .reg_rdata(cp_reg_rdata),
 		.diag_cp_pc(32'd0), .diag_cp_status(32'd0), .diag_pipe_fsm(cp_diag),
