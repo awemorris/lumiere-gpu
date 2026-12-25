@@ -44,7 +44,7 @@ module atg_vf_conv_tb;
 	wire [31:0] vl_data;
 
 	atg_vf_conv dut (.clk(clk), .rst_n(rst_n), .st_we(st_we), .st_idx(st_idx),
-		.st_wdata(st_wdata), .af_valid(af_valid), .af_ready(af_ready), .af_attr(af_attr),
+		.st_wdata(st_wdata), .sess_abort(1'b0), .af_valid(af_valid), .af_ready(af_ready), .af_attr(af_attr),
 		.af_lane(af_lane), .af_raw(af_raw), .af_oob(af_oob), .af_last(af_last),
 		.vb_valid(1'b0), .vb_ready(1'b0), .vb_index(32'd0), .vb_inst(32'd0), .vb_lane(5'd0),
 		.vl_we(vl_we), .vl_reg(vl_reg), .vl_lane(vl_lane), .vl_data(vl_data), .conv_done(conv_done));

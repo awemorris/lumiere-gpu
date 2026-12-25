@@ -634,8 +634,8 @@ module atg_rx_edge (
 	(* dont_touch = "true", extract_reset = "no" *)
 	reg signed [23:0] r_dx1, r_dy1, r_dx2, r_dy2;
 
-	/* bbox: the corners' pixels, max exclusive, ∩ scissor (when SCISSOR_MAX
-	 * != 0) ∩ the viewport's rectangle (vprect, not raw) ∩ RT. */
+	/* bbox: the corners' pixels, max exclusive, ∩ scissor (always enabled)
+	 * ∩ the viewport's rectangle (vprect, not raw) ∩ RT. */
 	function signed [17:0] pix;
 		input [15:0] v;	/* a 15.8 value's integer bits */
 		pix = {{2{v[15]}}, v};
@@ -668,7 +668,7 @@ module atg_rx_edge (
 	am_add #(.W(18)) u_m_y1 (.a(r_my), .b(18'd0), .ci(1'b1), .s(m_y1), .co(carry_unused[20]));
 
 	/* Stage 3 of bbox: scissor, viewport, and RT clamping */
-	(* max_fanout = 16 *) reg r_scis_en;
+	/* scissor is always enabled (SCISSOR_MAX == 0 yields an empty scissor) */
 	(* dont_touch = "true", extract_reset = "no" *)
 	reg signed [17:0] r_scis_rt_min_x, r_scis_rt_max_x;
 	(* dont_touch = "true", extract_reset = "no" *)
@@ -1531,10 +1531,10 @@ module atg_rx_edge (
 	assign we_c2_s = r_we_c2[3:0];
 	always @(posedge clk) begin
 		if (we_c1_s) begin
-			r_sc_minx <= {4{r_scis_en && ($signed({2'b00, smin[15:0]})  > 18'sd0)}};
-			r_sc_maxx <= {4{r_scis_en && ($signed({2'b00, smax[15:0]})  < $signed({2'b00, rts[15:0]}))}};
-			r_sc_miny <= {4{r_scis_en && ($signed({2'b00, smin[31:16]}) > 18'sd0)}};
-			r_sc_maxy <= {4{r_scis_en && ($signed({2'b00, smax[31:16]}) < $signed({2'b00, rts[31:16]}))}};
+			r_sc_minx <= {4{$signed({2'b00, smin[15:0]})  > 18'sd0}};
+			r_sc_maxx <= {4{$signed({2'b00, smax[15:0]})  < $signed({2'b00, rts[15:0]})}};
+			r_sc_miny <= {4{$signed({2'b00, smin[31:16]}) > 18'sd0}};
+			r_sc_maxy <= {4{$signed({2'b00, smax[31:16]}) < $signed({2'b00, rts[31:16]})}};
 		end
 		if (we_c2_s[0]) begin
 			r_scis_rt_min_x[7:0]   <= r_sc_minx[0] ? smin[7:0]  : 8'd0;
@@ -2595,7 +2595,6 @@ module atg_rx_edge (
 		if (!rst_n_l2[1]) begin
 			done <= 1'b0;
 			run <= 1'b0;
-			r_scis_en <= 1'b0;
 			md <= 4'd0;
 			r_ra <= 7'd0;
 			tl[0] <= 1'b0;
@@ -2611,7 +2610,6 @@ module atg_rx_edge (
 				done <= 1'b1;
 			end
 			if (start || (|phase_oh_c[8:0])) r_ra <= start ? 7'd31 : rrv;
-			if (phase_oh[0]) r_scis_en <= (smax != 32'd0);
 			if (r_ph21_tl) begin
 				for (ak = 0; ak < 3; ak = ak + 1) begin : g_tl_s
 					tl[ak] <= (!eA[ak][23] && ((|eA[ak][22:16]) | (|eA[ak][15:8]) | (|eA[ak][7:0]))) ||

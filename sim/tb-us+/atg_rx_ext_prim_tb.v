@@ -18,6 +18,7 @@
 
 module atg_rx_ext_prim_tb;
 	`include "ghci_regs.vh"
+	`include "atg1_regs.vh"
 
 	reg clk = 1'b0;
 	reg rst_n = 1'b0;
@@ -50,10 +51,15 @@ module atg_rx_ext_prim_tb;
 		.st_we(st_we),
 		.st_idx(st_idx),
 		.st_wdata(st_wdata),
+		.sess_abort(1'b0),
 		.cl_valid(cl_valid),
 		.cl_ready(cl_ready),
 		.cl_tri(cl_tri),
-		.cl_prim_id(15'd0),
+		.cl_prim_id(32'd0),
+		.cl_layer(32'd0),
+		.cl_vp_idx(32'd0),
+		.cl_sel_vp(4'd0),
+		.cl_sel_sc(4'd0),
 		.cl_last(cl_last),
 		.mesh_valid(1'b0),
 		.mesh_ready(),
@@ -101,6 +107,7 @@ module atg_rx_ext_prim_tb;
 		.st_idx(st_idx),
 		.st_wdata(st_wdata),
 		.raw_kick(1'b0),
+		.sess_abort(1'b0),
 		.busy(rx_busy),
 		.fsm(rx_fsm),
 		.prim_valid(rx_prim_valid),
@@ -108,6 +115,7 @@ module atg_rx_ext_prim_tb;
 		.prim_vtx(rx_prim_vtx),
 		.prim_free(rx_prim_free),
 		.prim_last(rx_prim_last),
+		.prim_id(32'd0),
 		.pt_rd(pt_rd),
 		.pt_idx(pt_idx),
 		.pt_word(pt_word),
@@ -116,6 +124,7 @@ module atg_rx_ext_prim_tb;
 		.pt_free_idx(pt_free_idx),
 		.fl_req(), .fl_gnt(1'b0), .fl_we(), .fl_reg(), .fl_lane(), .fl_data(),
 		.fl_pw_we(), .fl_pw_addr(), .fl_pw_data(), .fl_go(), .fl_mask(), .fl_info(),
+		.eds_req_ready(1'b0), .eds_rsp_valid(1'b0), .eds_rsp_smask(16'd0),
 		.dx_valid(dx_valid),
 		.dx_ready(dx_ready),
 		.dx_seq(dx_seq),
@@ -236,7 +245,7 @@ module atg_rx_ext_prim_tb;
 		st_put(GHCI_S_VIEWPORT + 4, 32'h3F800000); /* scale z = 1.0 */
 		st_put(GHCI_S_VIEWPORT + 5, 32'h00000000); /* off z = 0.0 */
 		st_put(GHCI_S_SCISSOR_MIN, 32'd0);
-		st_put(GHCI_S_SCISSOR_MAX, 32'd0);
+		st_put(GHCI_S_SCISSOR_MAX, {16'd96, 16'd128});
 		st_put(GHCI_S_CULL, 32'd0);
 		st_put(GHCI_S_RAST_MODE, 32'd0);
 
@@ -447,7 +456,7 @@ module atg_rx_ext_prim_tb;
 		/* Reset viewport to full screen [0, 128]x[0, 96] and scissor disabled */
 		st_put(GHCI_S_VIEWPORT_IDX, 32'd0);
 		st_put(GHCI_S_SCISSOR_MIN, 32'd0);
-		st_put(GHCI_S_SCISSOR_MAX, 32'd0);
+		st_put(GHCI_S_SCISSOR_MAX, {16'd96, 16'd128});
 
 		/* Test depth clamping via pipeline u_rx */
 		/* Setup vertex 0, 1, 2 in PT:

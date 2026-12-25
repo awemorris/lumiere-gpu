@@ -178,8 +178,8 @@ wire we_smin_lo, we_smin_hi, we_smax_lo, we_smax_hi, we_bias_lo, we_bias_hi;
 				for (ini_i = 0; ini_i < 16; ini_i = ini_i + 1) begin
 					smin_array_lo[ini_i] = 16'd0;
 					smin_array_hi[ini_i] = 16'd0;
-					smax_array_lo[ini_i] = 16'h7FFF;
-					smax_array_hi[ini_i] = 16'h7FFF;
+					smax_array_lo[ini_i] = 16'd0;
+					smax_array_hi[ini_i] = 16'd0;
 				end
 			end
 `endif
@@ -288,8 +288,8 @@ wire we_smin_lo, we_smin_hi, we_smax_lo, we_smax_hi, we_bias_lo, we_bias_hi;
 				if (rst_setup_high) begin
 					smin_single_lo <= 16'd0;
 					smin_single_hi <= 16'd0;
-					smax_single_lo <= 16'h7FFF;
-					smax_single_hi <= 16'h7FFF;
+					smax_single_lo <= 16'd0;
+					smax_single_hi <= 16'd0;
 				end else begin
 					if (we_smin_lo) smin_single_lo <= smin_lo_buf;
 					if (we_smin_hi) smin_single_hi <= smin_hi_buf;

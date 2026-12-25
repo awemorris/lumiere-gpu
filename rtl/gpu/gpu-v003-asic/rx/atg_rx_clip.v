@@ -799,8 +799,10 @@ module atg_rx_clip_asic #(
 	assign pt_word = (rd_n == 4'd12) ? 7'd68 :
 		(rd_n == 4'd13) ? 7'd69 :
 		(rd_n == 4'd14) ? 7'd70 : {5'd0, rd_n[1:0]};
-	assign prim_ready = (st == S_IDLE) && !r_sa_out[1];
-	assign busy = (st != S_IDLE);
+	reg raw_kick_pend;
+	wire raw_kick_eff_fsm = raw_kick_v[3] || raw_kick_pend;
+	assign prim_ready = (st == S_IDLE) && !r_sa_out[1] && !raw_kick_eff_fsm;
+	assign busy = (st != S_IDLE) || raw_kick_pend;
 
 	/* Pre-computed next control signals for ld_data and o0/o1/o2 slices */
 	(* keep = "true", dont_touch = "true" *) reg [2:0] st_sl_a0, st_sl_a1, st_sl_a2;
@@ -822,13 +824,13 @@ module atg_rx_clip_asic #(
 
 	wire rk_ent_lo, rk_ent_hi, rk_trig, rk_fsm;
 	wire cr_st, cr_pl, cr_val;
-	assign rk_ent_lo = raw_kick_v[0];
-	assign rk_ent_hi = raw_kick_v[1];
-	assign rk_trig   = raw_kick_v[2];
-	assign rk_fsm    = raw_kick_v[3];
-	(* keep = "true" *) wire rk_trig_a = raw_kick_v[2];
-	(* keep = "true" *) wire rk_trig_b = raw_kick_v[2];
-	(* keep = "true" *) wire rk_trig_c = raw_kick_v[2];
+	assign rk_ent_lo = raw_kick_v[0] || raw_kick_pend;
+	assign rk_ent_hi = raw_kick_v[1] || raw_kick_pend;
+	assign rk_trig   = raw_kick_v[2] || raw_kick_pend;
+	assign rk_fsm    = raw_kick_eff_fsm;
+	(* keep = "true" *) wire rk_trig_a = raw_kick_v[2] || raw_kick_pend;
+	(* keep = "true" *) wire rk_trig_b = raw_kick_v[2] || raw_kick_pend;
+	(* keep = "true" *) wire rk_trig_c = raw_kick_v[2] || raw_kick_pend;
 	assign cr_st = cmd_ready; assign cr_pl = cmd_ready; assign cr_val = cmd_ready;
 
 	(* keep = "true" *) wire out_raw_trig_a = (st_sl_a0 == S_IDLE) && rk_trig_a && !r_sa_out[2];
@@ -1147,6 +1149,18 @@ module atg_rx_clip_asic #(
 	end
 
 	/* Main FSM control registers (split 8 FFs on r_sa_int[31] + 7 FFs on r_sa_int[34]) */
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			raw_kick_pend <= 1'b0;
+		end else if (r_sa_int[34]) begin
+			raw_kick_pend <= 1'b0;
+		end else if (st == S_IDLE && raw_kick_eff_fsm) begin
+			raw_kick_pend <= 1'b0;
+		end else if (st != S_IDLE && raw_kick_v[3]) begin
+			raw_kick_pend <= 1'b1;
+		end
+	end
+
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			triv_step <= 3'd0;

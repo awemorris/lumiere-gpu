@@ -47,7 +47,7 @@ module atg_vf_asm_tb;
 	wire [2:0] prim_free;
 
 	atg_vf_asm dut (.clk(clk), .rst_n(rst_n), .st_we(st_we), .st_idx(st_idx),
-		.st_wdata(st_wdata), .iv_valid(iv_valid), .iv_ready(iv_ready), .iv_index(iv_index),
+		.st_wdata(st_wdata), .sess_abort(1'b0), .iv_valid(iv_valid), .iv_ready(iv_ready), .iv_index(iv_index),
 		.iv_inst(iv_inst), .iv_restart(iv_restart), .iv_last(iv_last),
 		.vb_valid(vb_valid), .vb_ready(vb_ready), .vb_index(vb_index), .vb_inst(vb_inst),
 		.vb_lane(vb_lane), .vb_last(vb_last), .conv_done(conv_done),

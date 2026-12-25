@@ -18,6 +18,7 @@
 
 module atg_rx_ext_prim_tb;
 	`include "ghci_regs.vh"
+	`include "atg1_regs.vh"
 
 	reg clk = 1'b0;
 	reg rst_n = 1'b0;
@@ -236,7 +237,7 @@ module atg_rx_ext_prim_tb;
 		st_put(GHCI_S_VIEWPORT + 4, 32'h3F800000); /* scale z = 1.0 */
 		st_put(GHCI_S_VIEWPORT + 5, 32'h00000000); /* off z = 0.0 */
 		st_put(GHCI_S_SCISSOR_MIN, 32'd0);
-		st_put(GHCI_S_SCISSOR_MAX, 32'd0);
+		st_put(GHCI_S_SCISSOR_MAX, {16'd96, 16'd128});
 		st_put(GHCI_S_CULL, 32'd0);
 		st_put(GHCI_S_RAST_MODE, 32'd0);
 
@@ -447,7 +448,7 @@ module atg_rx_ext_prim_tb;
 		/* Reset viewport to full screen [0, 128]x[0, 96] and scissor disabled */
 		st_put(GHCI_S_VIEWPORT_IDX, 32'd0);
 		st_put(GHCI_S_SCISSOR_MIN, 32'd0);
-		st_put(GHCI_S_SCISSOR_MAX, 32'd0);
+		st_put(GHCI_S_SCISSOR_MAX, {16'd96, 16'd128});
 
 		/* Test depth clamping via pipeline u_rx */
 		/* Setup vertex 0, 1, 2 in PT:

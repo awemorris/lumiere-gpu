@@ -40,9 +40,9 @@ module atg_rx_clip_tb;
 	wire [701:0] cl_tri;
 
 	atg_rx_clip dut (.clk(clk), .rst_n(rst_n), .st_we(st_we), .st_idx(st_idx),
-		.st_wdata(st_wdata), .raw_kick(raw_kick), .prim_valid(prim_valid),
+		.st_wdata(st_wdata), .raw_kick(raw_kick), .sess_abort(1'b0), .prim_valid(prim_valid),
 		.prim_ready(prim_ready), .prim_vtx(prim_vtx), .prim_free(prim_free),
-		.prim_last(prim_last), .pt_rd(pt_rd), .pt_idx(pt_idx), .pt_word(pt_word),
+		.prim_last(prim_last), .prim_id(32'd0), .pt_rd(pt_rd), .pt_idx(pt_idx), .pt_word(pt_word),
 		.pt_rdata(pt_rdata), .pt_busy(pt_busy), .pt_active(), .cl_valid(cl_valid), .cl_ready(cl_ready),
 		.cl_tri(cl_tri), .cl_last(cl_last), .busy(busy));
 
@@ -59,10 +59,10 @@ module atg_rx_clip_tb;
 
 	atg_rx_clip #(.ENABLE_CPOLY(0)) dut_nocpoly (
 		.clk(clk), .rst_n(rst_n), .st_we(st_we), .st_idx(st_idx),
-		.st_wdata(st_wdata), .raw_kick(raw_kick),
+		.st_wdata(st_wdata), .raw_kick(raw_kick), .sess_abort(1'b0),
 		.prim_valid(nc_prim_valid), .prim_ready(nc_prim_ready),
 		.prim_vtx(nc_prim_vtx), .prim_free(nc_prim_free),
-		.prim_last(nc_prim_last), .pt_rd(nc_pt_rd), .pt_idx(nc_pt_idx), .pt_word(nc_pt_word),
+		.prim_last(nc_prim_last), .prim_id(32'd0), .pt_rd(nc_pt_rd), .pt_idx(nc_pt_idx), .pt_word(nc_pt_word),
 		.pt_rdata(nc_pt_rdata), .pt_busy(nc_pt_busy), .pt_active(),
 		.cl_valid(nc_cl_valid), .cl_ready(nc_cl_ready),
 		.cl_tri(nc_cl_tri), .cl_last(nc_cl_last), .busy(nc_busy));

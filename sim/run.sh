@@ -62,11 +62,11 @@ cd "$root" || exit 1
 out=$root/build/sim
 mkdir -p "$out"
 command -v iverilog >/dev/null || { echo "sim: no iverilog" >&2; exit 1; }
-GPU_RTL_DIR=${GPU_RTL_DIR:-rtl/gpu-1.0}
-LIB_RTL_DIR=${LIB_RTL_DIR:-rtl/library}
+GPU_RTL_DIR=${GPU_RTL_DIR:-rtl/gpu/gpu-v003-ultrascale+}
+LIB_RTL_DIR=${LIB_RTL_DIR:-rtl/lib/lib-v003-ultrascale+}
 if [ -z "${SIM_TB_DIR:-}" ]; then
 	case "$GPU_RTL_DIR" in
-		rtl/gpu-us+-1.0|rtl/gpu-us+) SIM_TB_DIR=sim/tb-us+ ;;
+		*ultrascale*|rtl/gpu-us+-1.0|rtl/gpu-us+) SIM_TB_DIR=sim/tb-us+ ;;
 		*) SIM_TB_DIR=sim/tb ;;
 	esac
 fi
@@ -88,7 +88,9 @@ elif [ $# -eq 0 ]; then
 		esac
 	done)
 fi
-rtl=$(find rtl/bsp "$LIB_RTL_DIR" "$GPU_RTL_DIR" sim/models -name '*.v' | grep -v 'rtl/bsp/xilinx7' | { if [ "$LIB_RTL_DIR" = rtl/library ]; then grep -v -E '^rtl/library/(asic|dw)/'; else cat; fi; } | { if [ "$LIB_RTL_DIR" = rtl/library/dw ]; then cat; else grep -v 'sim/models/dw_sim\.v'; fi; } | sort)
+bsp_dir=
+[ -d rtl/bsp ] && bsp_dir=rtl/bsp
+rtl=$(find -L $bsp_dir "$LIB_RTL_DIR" "$GPU_RTL_DIR" sim/models -name '*.v' | grep -v 'rtl/bsp/xilinx7' | { case "$LIB_RTL_DIR" in */dw) cat ;; *) grep -v -E '/dw/' ;; esac; } | { case "$LIB_RTL_DIR" in */dw) cat ;; *) grep -v 'sim/models/dw_sim\.v' ;; esac; } | sort)
 fail=0
 for ent in "$@"; do
 	name=${ent%%:*}

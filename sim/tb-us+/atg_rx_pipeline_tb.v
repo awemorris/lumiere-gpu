@@ -24,6 +24,7 @@
 
 module atg_rx_pipeline_tb;
 	`include "ghci_regs.vh"
+	`include "atg1_regs.vh"
 
 	reg clk = 1'b0;
 	reg rst_n = 1'b0;
@@ -62,7 +63,7 @@ module atg_rx_pipeline_tb;
 	wire [31:0] fl_pw_data;
 	wire fl_go;
 	wire [31:0] fl_mask;
-	wire [63:0] fl_info;
+	wire [95:0] fl_info;
 
 	/* Direct quads */
 	wire dx_valid;
@@ -88,6 +89,7 @@ module atg_rx_pipeline_tb;
 		.st_idx(st_idx),
 		.st_wdata(st_wdata),
 		.raw_kick(raw_kick),
+		.sess_abort(1'b0),
 		.busy(busy),
 		.fsm(fsm),
 		.prim_valid(prim_valid),
@@ -95,6 +97,7 @@ module atg_rx_pipeline_tb;
 		.prim_vtx(prim_vtx),
 		.prim_free(prim_free),
 		.prim_last(prim_last),
+		.prim_id(32'd0),
 		.pt_rd(pt_rd),
 		.pt_idx(pt_idx),
 		.pt_word(pt_word),
@@ -113,6 +116,9 @@ module atg_rx_pipeline_tb;
 		.fl_go(fl_go),
 		.fl_mask(fl_mask),
 		.fl_info(fl_info),
+		.eds_req_ready(1'b0),
+		.eds_rsp_valid(1'b0),
+		.eds_rsp_smask(16'd0),
 		.dx_valid(dx_valid),
 		.dx_ready(dx_ready),
 		.dx_seq(dx_seq),

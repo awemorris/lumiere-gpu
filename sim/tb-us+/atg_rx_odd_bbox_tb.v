@@ -20,6 +20,7 @@
 
 module atg_rx_odd_bbox_tb;
 	`include "ghci_regs.vh"
+	`include "atg1_regs.vh"
 
 	reg clk = 1'b0;
 	reg rst_n = 1'b0;
@@ -46,10 +47,15 @@ module atg_rx_odd_bbox_tb;
 		.st_we(st_we),
 		.st_idx(st_idx),
 		.st_wdata(st_wdata),
+		.sess_abort(1'b0),
 		.cl_valid(cl_valid),
 		.cl_ready(cl_ready),
 		.cl_tri(cl_tri),
-		.cl_prim_id(15'd0),
+		.cl_prim_id(32'd0),
+		.cl_layer(32'd0),
+		.cl_vp_idx(32'd0),
+		.cl_sel_vp(4'd0),
+		.cl_sel_sc(4'd0),
 		.cl_last(cl_last),
 		.mesh_valid(1'b0),
 		.mesh_ready(),
@@ -75,13 +81,15 @@ module atg_rx_odd_bbox_tb;
 
 	atg_rx_scan #(
 		.HAS_SU(1),
-		.COARSE_SCAN(0)
+		.COARSE_SCAN(0),
+		.ENABLE_MSAA(1)
 	) dut_scan_c0 (
 		.clk(clk),
 		.rst_n(rst_n),
 		.st_we(st_we),
 		.st_idx(st_idx),
 		.st_wdata(st_wdata),
+		.sess_abort(1'b0),
 		.sp_valid(sp_valid_c0),
 		.sp_ready(sp_ready_c0),
 		.sp_tri(sp_tri_c0),
@@ -118,13 +126,15 @@ module atg_rx_odd_bbox_tb;
 
 	atg_rx_scan #(
 		.HAS_SU(1),
-		.COARSE_SCAN(1)
+		.COARSE_SCAN(1),
+		.ENABLE_MSAA(1)
 	) dut_scan_c1 (
 		.clk(clk),
 		.rst_n(rst_n),
 		.st_we(st_we),
 		.st_idx(st_idx),
 		.st_wdata(st_wdata),
+		.sess_abort(1'b0),
 		.sp_valid(sp_valid_c1),
 		.sp_ready(sp_ready_c1),
 		.sp_tri(sp_tri_c1),

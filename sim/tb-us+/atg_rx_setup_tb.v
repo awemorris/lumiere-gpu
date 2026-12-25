@@ -39,8 +39,8 @@ module atg_rx_setup_tb;
 	wire [767:0] sp_tri;
 
 	atg_rx_setup dut (.clk(clk), .rst_n(rst_n), .st_we(st_we), .st_idx(st_idx),
-		.st_wdata(st_wdata), .cl_valid(cl_valid), .cl_ready(cl_ready), .cl_tri(cl_tri),
-		.cl_prim_id(15'd0), .cl_last(cl_last),
+		.st_wdata(st_wdata), .sess_abort(1'b0), .cl_valid(cl_valid), .cl_ready(cl_ready), .cl_tri(cl_tri),
+		.cl_prim_id(32'd0), .cl_layer(32'd0), .cl_vp_idx(32'd0), .cl_sel_vp(4'd0), .cl_sel_sc(4'd0), .cl_last(cl_last),
 		.mesh_valid(mesh_valid), .mesh_ready(mesh_ready), .mesh_tri(mesh_tri),
 		.mesh_last(mesh_last), .mesh_id(mesh_id),
 		.sp_valid(sp_valid), .sp_ready(sp_ready), .sp_tri(sp_tri),
@@ -93,7 +93,7 @@ module atg_rx_setup_tb;
 				w[4], w[5], w[6], w[7], w[8], w[9], tv, exp_sp);
 			if (code == 12) begin
 			for (i = 0; i < 10; i = i + 1)
-				st_put(idx[i], w[i]);
+				st_put(idx[i], (i == 7 && w[7] == 32'd0) ? 32'h7FFF7FFF : w[i]);
 			cl_valid <= 1'b1;
 			cl_tri <= {2'd2, tv};
 			cl_last <= n[0];
@@ -170,7 +170,7 @@ module atg_rx_setup_tb;
 			code = $fscanf(fd, "%c", tag);
 			if (tag == "S") begin
 				code = $fscanf(fd, " %h %h\n", sidx, sval);
-				st_put(sidx, sval);
+				st_put(sidx, (sidx == 9'h057 && sval == 32'd0) ? 32'h7FFF7FFF : sval);
 			end else if (tag == "T") begin
 				code = $fscanf(fd, " %d %h %d\n", sect, cv, nout);
 				cl_valid <= 1'b1;

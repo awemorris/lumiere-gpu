@@ -57,16 +57,18 @@ module atg_rx_frag_tb;
 	wire [4:0] fl_lane;
 	wire [31:0] fl_data, fl_pw_data, fl_mask;
 	wire [11:0] fl_pw_addr;
-	wire [63:0] fl_info;
+	wire [95:0] fl_info;
 
 	atg_rx_frag #(.ENABLE_MSAA(1)) dut (.clk(clk), .rst_n(rst_n), .st_we(st_we), .st_idx(st_idx),
-		.st_wdata(st_wdata), .t_load(t_load), .t_tri(t_tri), .t_prim_id(15'd0), .fq_valid(fq_valid),
+		.st_wdata(st_wdata), .sess_abort(1'b0), .t_load(t_load), .t_tri(t_tri),
+		.t_prim_id(32'd0), .t_layer(32'd0), .t_vp_idx(32'd0), .fq_valid(fq_valid),
 		.fq_ready(fq_ready), .fq_xy(fq_xy), .fq_scov(fq_scov), .fq_ccov(fq_ccov), .fq_end(fq_end),
 		.busy(busy),
 		.pt_rd(pt_rd), .pt_idx(pt_idx), .pt_word(pt_word), .pt_rdata(pt_rdata),
 		.pt_busy(pt_busy), .c_pt_busy(1'b0), .fl_req(fl_req), .fl_gnt(fl_gnt), .fl_we(fl_we), .fl_reg(fl_reg),
 		.fl_lane(fl_lane), .fl_data(fl_data), .fl_pw_we(fl_pw_we), .fl_pw_addr(fl_pw_addr),
 		.fl_pw_data(fl_pw_data), .fl_go(fl_go), .fl_mask(fl_mask), .fl_info(fl_info),
+		.eds_req_ready(1'b0), .eds_rsp_valid(1'b0), .eds_rsp_smask(16'd0),
 		.sq_req(sq_req), .sq_seq(seq));
 
 	reg [15:0] qs;

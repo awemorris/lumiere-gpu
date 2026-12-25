@@ -152,6 +152,7 @@ module atg_tu #(
 	parameter ENABLE_ASTC = 0,
 	parameter ENABLE_ASTC_HDR = 0,
 	parameter ENABLE_SAMPLER_MINMAX = 0,
+	parameter ENABLE_MIRROR_CLAMP_TO_EDGE = 1,
 	parameter ENABLE_SAMPLER_YCBCR = 0,
 	parameter ENABLE_NON_UNIFORM_TEX_IDX = 0
 ) (
@@ -645,6 +646,13 @@ module atg_tu #(
 	wire         dt_op_bad_tbuf  = dt_tex_raw[214] && !((dt_op[1:0] == 2'd2 && !dt_op[2] && dt_off == 12'd0) || (dt_op[1:0] == 2'd3));
 	wire         dt_op_bad_ycc   = dt_tex_is_ycbcr && ((dt_op[1:0] == 2'd2) || (dt_op[1:0] == 2'd0 && dt_op[3]) || dt_op[2] ||
 		((dt_op[1:0] != 2'd3) && !dt_samp_raw[123]));
+	wire         dt_fmt_ffilt_ok_w = (ENABLE_FFILT != 0) ||
+		((dt_rsp_raw_w[119:112] >= 8'hD0) && (dt_rsp_raw_w[119:112] <= 8'hD5)) ||
+		(dt_rsp_raw_w[119:112] == 8'h10) || (dt_rsp_raw_w[119:112] == 8'h18) ||
+		(dt_rsp_raw_w[119:112] == 8'h20) || (dt_rsp_raw_w[119:112] == 8'h28);
+	wire         dt_fmt_tiled_ok_w = !dt_rsp_raw_w[208] ||
+		(!dt_fmt_inf_w[14] && ((dt_fmt_inf_w[5:1] == 5'd2) || (dt_fmt_inf_w[5:1] == 5'd4)));
+	wire         dt_op_bad_one_tap = (ONE_TAP != 0) && (dt_op[1:0] == 2'd0) && dt_op[3];
 	wire         dt_op_bad_mm    = dt_op_need_samp && (dt_samp_raw[122:121] != 2'd0) && !dt_fmt_mm_ok_r;
 
 	wire u_ready, f_ready, u_idle, f_idle;
@@ -921,7 +929,8 @@ module atg_tu #(
 				end else begin
 					dt_tex_raw      <= dt_rsp_raw_w;
 					dt_tex_div3_r   <= dt_rsp_div3_w;
-					dt_fmt_ok_r     <= dt_fmt_inf_w[0] && (dt_rsp_raw_w[208] ? dt_fmt_feat_w[0] : dt_fmt_feat_w[9]);
+					dt_fmt_ok_r     <= dt_fmt_inf_w[0] && dt_fmt_ffilt_ok_w && dt_fmt_tiled_ok_w &&
+					                   (dt_rsp_raw_w[208] ? dt_fmt_feat_w[0] : dt_fmt_feat_w[9]);
 					dt_fmt_utb_ok_r <= dt_fmt_feat_w[18];
 					dt_fmt_mm_ok_r  <= dt_rsp_raw_w[208] ? dt_fmt_feat2_w[2] : dt_fmt_feat2_w[14];
 					dt_fmt_is_blk_r <= dt_fmt_inf_w[14];
@@ -1249,7 +1258,9 @@ module atg_tu #(
 					 * drain downstream via DT_NULL without raising a secondary dt_fault. */
 					dt_st <= DT_NULL;
 				end else begin
-					bad_addr = (s_raw[31:24] > 8'd4) || (s_raw[39:32] > 8'd4) || (s_raw[47:40] > 8'd4);
+					bad_addr = (s_raw[31:24] > ((ENABLE_MIRROR_CLAMP_TO_EDGE != 0) ? 8'd4 : 8'd3)) ||
+					           (s_raw[39:32] > ((ENABLE_MIRROR_CLAMP_TO_EDGE != 0) ? 8'd4 : 8'd3)) ||
+					           (s_raw[47:40] > ((ENABLE_MIRROR_CLAMP_TO_EDGE != 0) ? 8'd4 : 8'd3));
 					bad_samp = (|s_raw[7:1]) || (|s_raw[15:9]) || (|s_raw[23:17]) ||
 					           (|s_raw[55:49]) || (|s_raw[63:59]) ||
 					           (|s_raw[111:106]) || (|s_raw[119:116]);
@@ -1359,7 +1370,7 @@ module atg_tu #(
 				dt_st <= DT_OP_CHK;
 			end
 			DT_OP_CHK: begin
-				if (dt_op_bad_tbuf || dt_op_bad_ycc || dt_op_bad_mm) begin
+				if (dt_op_bad_tbuf || dt_op_bad_ycc || dt_op_bad_mm || dt_op_bad_one_tap) begin
 					dt_fault <= 1'b1;
 `ifdef SYNTH_KINTEX_ULTRASCALE
 					dt_fault_addr <= dt_fault_addr_r;

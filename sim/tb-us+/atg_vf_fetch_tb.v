@@ -82,7 +82,7 @@ module atg_vf_fetch_tb;
 
 	atg_vf_fetch #(.ADDR_W(32), .LINE_BYTES(32), .LINE_SHIFT(5)) dut (
 		.clk(clk), .rst_n(rst_n), .st_we(st_we), .st_idx(st_idx),
-		.st_wdata(st_wdata), .vb_valid(vb32_valid), .vb_ready(vb32_ready), .vb_index(vb_index),
+		.st_wdata(st_wdata), .sess_abort(1'b0), .vb_valid(vb32_valid), .vb_ready(vb32_ready), .vb_index(vb_index),
 		.vb_inst(vb_inst), .vb_lane(vb_lane), .vb_last(vb_last), .af_valid(af32_valid),
 		.af_ready(af32_ready), .af_attr(af32_attr), .af_lane(af32_lane), .af_raw(af32_raw),
 		.af_oob(af32_oob), .af_last(af32_last), .busy(busy32),
@@ -100,7 +100,7 @@ module atg_vf_fetch_tb;
 
 	atg_vf_fetch #(.ADDR_W(32), .LINE_BYTES(64), .LINE_SHIFT(6)) dut64 (
 		.clk(clk), .rst_n(rst_n), .st_we(st_we), .st_idx(st_idx),
-		.st_wdata(st_wdata), .vb_valid(vb64_valid), .vb_ready(vb64_ready), .vb_index(vb_index),
+		.st_wdata(st_wdata), .sess_abort(1'b0), .vb_valid(vb64_valid), .vb_ready(vb64_ready), .vb_index(vb_index),
 		.vb_inst(vb_inst), .vb_lane(vb_lane), .vb_last(vb_last), .af_valid(af64_valid),
 		.af_ready(af64_ready), .af_attr(af64_attr), .af_lane(af64_lane), .af_raw(af64_raw),
 		.af_oob(af64_oob), .af_last(af64_last), .busy(busy64),

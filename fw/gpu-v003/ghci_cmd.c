@@ -822,6 +822,8 @@ ghci_apply_vertex_attrs(void)
 			uint32_t off = GHCI_VERTEX_ATTR_OFFSET(raw);
 			uint32_t stride = bound_vb_stride[b];
 			uint32_t limit = (bound_vb_size[b] > off) ? (bound_vb_size[b] - off) : 0u;
+			if (limit >= 0x80000000u)
+				limit = 0x7FFFFFFFu;
 			uint32_t inst = (raw >> 12) & 1u;
 			if (stride == GHCI_STRIDE_FROM_PSO && b < 4u)
 				stride = (bound_pso_strides >> (8u * b)) & 0xFFu;
@@ -829,7 +831,7 @@ ghci_apply_vertex_attrs(void)
 			fw_emit_set(GHCI_S_ATTR + 2u * i, (uint32_t)attr_va);
 			fw_emit_set(GHCI_S_ATTR_BASE_HI + i, (uint32_t)(attr_va >> 32));
 			fw_emit_set(GHCI_S_ATTR + 2u * i + 1u, (stride & 0xFFFu) | (inst ? ((1u << 20) | (1u << 24)) : 0u));
-			fw_emit_set(GHCI_S_ATTR_LIMIT + i, 0x80000000u | (limit & 0x7FFFFFFFu));
+			fw_emit_set(GHCI_S_ATTR_LIMIT + i, 0x80000000u | limit);
 		}
 	}
 }

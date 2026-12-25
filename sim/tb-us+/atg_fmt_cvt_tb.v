@@ -41,12 +41,67 @@ module atg_fmt_cvt_tb;
 	reg [127:0] rr;
 	reg [7:0] f;
 
+	task check_golden;
+		input [7:0]   g_fmt;
+		input [127:0] g_raw;
+		input [1:0]   g_k;
+		input         g_sten;
+		input [31:0]  g_exp;
+		input [1:0]   g_ulp_tol;
+		integer       g_diff;
+		begin
+			raw  <= g_raw;
+			inf  <= atg_fmt_info(g_fmt);
+			k    <= g_k;
+			sten <= g_sten;
+			repeat (LAT) @(posedge clk);
+			#1;
+			g_diff = (val > g_exp) ? (val - g_exp) : (g_exp - val);
+			if (val === 32'bx || (g_ulp_tol == 2'd0 ? (val !== g_exp) : (g_diff > {30'd0, g_ulp_tol}))) begin
+				$display("FAIL atg_fmt_cvt golden fmt=%02h k=%0d sten=%0d: got %08h exp %08h",
+					g_fmt, g_k, g_sten, val, g_exp);
+				errs = errs + 1;
+			end
+		end
+	endtask
+
 	initial begin
 		seed = 1;
 		if ($value$plusargs("seed=%d", seed))
 			seed = seed + 0;
 		errs = 0;
 		n = 0;
+		/* Table-independent specification golden vectors (does not rely on atg_fmt_comp). */
+		check_golden(8'h02, 128'h0000F800, 2'd0, 1'b0, 32'h3F800000, 2'd0); /* R5G6B5 R=1.0 */
+		check_golden(8'h02, 128'h000007E0, 2'd1, 1'b0, 32'h3F800000, 2'd0); /* R5G6B5 G=1.0 */
+		check_golden(8'h02, 128'h0000001F, 2'd2, 1'b0, 32'h3F800000, 2'd0); /* R5G6B5 B=1.0 */
+		check_golden(8'h02, 128'h00000000, 2'd3, 1'b0, 32'h3F800000, 2'd0); /* R5G6B5 A=1.0 */
+		check_golden(8'h01, 128'h000000F0, 2'd0, 1'b0, 32'h3F800000, 2'd0); /* B4G4R4A4 R=1.0 */
+		check_golden(8'h01, 128'h0000F000, 2'd2, 1'b0, 32'h3F800000, 2'd0); /* B4G4R4A4 B=1.0 */
+		check_golden(8'h03, 128'h00008000, 2'd3, 1'b0, 32'h3F800000, 2'd0); /* A1R5G5B5 A=1.0 */
+		check_golden(8'h10, 128'h00000080, 2'd0, 1'b0, 32'h3F008081, 2'd0); /* R8_UNORM 128/255 */
+		check_golden(8'h11, 128'h00000080, 2'd0, 1'b0, 32'hBF800000, 2'd0); /* R8_SNORM -128 -> -1.0 */
+		check_golden(8'h11, 128'h0000007F, 2'd0, 1'b0, 32'h3F800000, 2'd0); /* R8_SNORM +127 -> +1.0 */
+		check_golden(8'h12, 128'h000000AB, 2'd0, 1'b0, 32'h000000AB, 2'd0); /* R8_UINT */
+		check_golden(8'h12, 128'h000000AB, 2'd3, 1'b0, 32'h00000001, 2'd0); /* R8_UINT A=1 */
+		check_golden(8'h13, 128'h00000080, 2'd0, 1'b0, 32'hFFFFFF80, 2'd0); /* R8_SINT -128 */
+		check_golden(8'h20, 128'hFF804000, 2'd3, 1'b0, 32'h3F800000, 2'd0); /* RGBA8_UNORM A=1.0 */
+		check_golden(8'h24, 128'h80808080, 2'd0, 1'b0, 32'h3E5D0A89, 2'd1); /* RGBA8_SRGB R=sRGB(128/255) */
+		check_golden(8'h24, 128'h80808080, 2'd3, 1'b0, 32'h3F008081, 2'd0); /* RGBA8_SRGB A=linear */
+		check_golden(8'h28, 128'hFF0000FF, 2'd0, 1'b0, 32'h00000000, 2'd0); /* BGRA8_UNORM R=0 */
+		check_golden(8'h28, 128'hFF0000FF, 2'd2, 1'b0, 32'h3F800000, 2'd0); /* BGRA8_UNORM B=1.0 */
+		check_golden(8'h44, 128'h7C000400BC003C00, 2'd0, 1'b0, 32'h3F800000, 2'd0); /* RGBA16F +1.0 */
+		check_golden(8'h44, 128'h7C000400BC003C00, 2'd1, 1'b0, 32'hBF800000, 2'd0); /* RGBA16F -1.0 */
+		check_golden(8'h44, 128'h7C000400BC003C00, 2'd2, 1'b0, 32'h38800000, 2'd0); /* RGBA16F 2^-14 */
+		check_golden(8'h44, 128'h7C000400BC003C00, 2'd3, 1'b0, 32'h7F800000, 2'd0); /* RGBA16F +Inf */
+		check_golden(8'h04, 128'hC00003FF, 2'd0, 1'b0, 32'h3F800000, 2'd0); /* A2B10G10R10 R=1.0 */
+		check_golden(8'h04, 128'hC00003FF, 2'd3, 1'b0, 32'h3F800000, 2'd0); /* A2B10G10R10 A=1.0 */
+		check_golden(8'h06, 128'h000003C0, 2'd0, 1'b0, 32'h3F800000, 2'd0); /* B10G11R11F R=1.0 */
+		check_golden(8'h07, 128'h80000100, 2'd0, 1'b0, 32'h3F800000, 2'd0); /* E5B9G9R9 R=1.0 */
+		check_golden(8'h70, 128'h0000FFFF, 2'd0, 1'b0, 32'h3F800000, 2'd0); /* D16_UNORM 1.0 */
+		check_golden(8'h72, 128'h3F000000, 2'd0, 1'b0, 32'h3F000000, 2'd0); /* D32_SFLOAT 0.5 */
+		check_golden(8'h74, 128'hABFFFFFF, 2'd0, 1'b0, 32'h3F800000, 2'd0); /* D24S8 depth=1.0 */
+		check_golden(8'h74, 128'hABFFFFFF, 2'd0, 1'b1, 32'h000000AB, 2'd0); /* D24S8 stencil=0xAB */
 		for (j = 0; j <= LAT; j = j + 1)
 			vq[j] = 1'b0;
 		for (j = 0; j < 400000; j = j + 1) begin

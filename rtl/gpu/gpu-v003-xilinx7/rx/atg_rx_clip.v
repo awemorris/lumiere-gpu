@@ -609,8 +609,10 @@ assign cl_tri[701:672] = r_out_hdr;
 	assign pt_word = (rd_n == 4'd12) ? 7'd68 :
 		(rd_n == 4'd13) ? 7'd69 :
 		(rd_n == 4'd14) ? 7'd70 : {5'd0, rd_n[1:0]};
-	assign prim_ready = (st == S_IDLE) && !sess_abort;
-assign busy = (st != S_IDLE);
+	reg raw_kick_pend;
+	wire raw_kick_eff = raw_kick || raw_kick_pend;
+	assign prim_ready = (st == S_IDLE) && !sess_abort && !raw_kick_eff;
+assign busy = (st != S_IDLE) || raw_kick_pend;
 
 	/* Pre-computed next control signals for ld_data and o0/o1/o2 slices */
 	wire ld_trig_triv = (st == S_TRIV) && (triv_step == 3'd5);
@@ -620,10 +622,10 @@ wire [1:0] ld_sel_nxt = (st == S_TRIV) ? 2'd0 : ((r_ld_idx == 4'd0) ? 2'd1 : 2'd
 
 wire rk_ent_lo, rk_ent_hi, rk_trig, rk_fsm;
 wire cr_st, cr_pl, cr_val;
-	assign rk_ent_lo = raw_kick;
-	assign rk_ent_hi = raw_kick;
-	assign rk_trig = raw_kick;
-	assign rk_fsm = raw_kick;
+	assign rk_ent_lo = raw_kick_eff;
+	assign rk_ent_hi = raw_kick_eff;
+	assign rk_trig = raw_kick_eff;
+	assign rk_fsm = raw_kick_eff;
 	assign cr_st = cmd_ready;
 	assign cr_pl = cmd_ready;
 	assign cr_val = cmd_ready;
@@ -790,6 +792,18 @@ wire hdr_we_hi = (st == S_OUT)  && !(cl_valid && cl_ready);
 			end
 			if (hdr_we_hi)
 				r_out_hdr[29:16] <= {kind, raw, ofl ? fl : 3'd0, ent[23:16]};
+		end
+	end
+
+	always @(posedge clk or posedge rst_sync) begin
+		if (rst_sync) begin
+			raw_kick_pend <= 1'b0;
+		end else if (sess_abort) begin
+			raw_kick_pend <= 1'b0;
+		end else if (st == S_IDLE && raw_kick_eff) begin
+			raw_kick_pend <= 1'b0;
+		end else if (st != S_IDLE && raw_kick) begin
+			raw_kick_pend <= 1'b1;
 		end
 	end
 

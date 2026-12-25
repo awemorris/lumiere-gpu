@@ -51,7 +51,7 @@ module atg_rx_scan_tb;
 	wire [127:0] dx_depth;
 
 	atg_rx_scan #(.HAS_SU(0)) dut (.clk(clk), .rst_n(rst_n), .st_we(1'b0), .st_idx(9'd0),
-		.st_wdata(32'd0), .sp_valid(sp_valid), .sp_ready(sp_ready), .sp_tri(sp_tri),
+		.st_wdata(32'd0), .sess_abort(1'b0), .sp_valid(sp_valid), .sp_ready(sp_ready), .sp_tri(sp_tri),
 		.sp_last(1'b0), .pt_free(pt_free), .pt_free_idx(pt_free_idx),
 		.fq_valid(fq_valid), .fq_ready(1'b1), .fq_xy(fq_xy), .fq_scov(fq_scov), .fq_ccov(fq_ccov), .fq_end(fq_end),
 		.f_busy(1'b0),
@@ -74,7 +74,7 @@ module atg_rx_scan_tb;
 	wire [127:0] w_dx_depth;
 
 	atg_rx_scan #(.HAS_SU(1)) dw (.clk(clk), .rst_n(rst_n), .st_we(w_st_we), .st_idx(w_st_idx),
-		.st_wdata(w_st_wdata), .sp_valid(w_sp_valid), .sp_ready(w_sp_ready), .sp_tri(w_sp_tri),
+		.st_wdata(w_st_wdata), .sess_abort(1'b0), .sp_valid(w_sp_valid), .sp_ready(w_sp_ready), .sp_tri(w_sp_tri),
 		.sp_last(1'b0), .pt_free(w_pt_free), .pt_free_idx(w_pt_free_idx),
 		.fq_valid(w_fq_valid), .fq_ready(w_fq_ready), .fq_xy(w_fq_xy), .fq_scov(w_fq_scov),
 		.fq_ccov(w_fq_ccov), .fq_end(w_fq_end), .f_busy(1'b0),

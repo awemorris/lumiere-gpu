@@ -165,6 +165,7 @@ module atg_cp_caps #(
 	parameter ENABLE_ASTC = 0,
 	parameter ENABLE_ASTC_HDR = 0,
 	parameter ENABLE_SAMPLER_MINMAX = 0,
+	parameter ENABLE_MIRROR_CLAMP_TO_EDGE = 1,
 	parameter ENABLE_SAMPLER_YCBCR = 0,
 	parameter ENABLE_INLINE_UNIFORM_BLOCK = 0,
 	parameter ENABLE_MULTIVIEW = 0,
@@ -357,7 +358,7 @@ localparam [31:0] calc_mem_cache_cfg = eff_mem_cache_cfg;
 		(NSU > 0) ? 1'b1 : 1'b0,                                             /* [9] SHADER_DEMOTE_HELPER */
 		(NSU > 0) ? 1'b1 : 1'b0,                                             /* [8] SHADER_TERMINATE_INVOCATION */
 		((NSU > 0) && (ENABLE_SEPARATE_DS_LAYOUTS != 0)) ? 1'b1 : 1'b0,      /* [7] SEPARATE_DS_LAYOUTS */
-		(NSU > 0) ? 1'b1 : 1'b0,                                             /* [6] MIRROR_CLAMP_TO_EDGE */
+		((NSU > 0) && (ENABLE_MIRROR_CLAMP_TO_EDGE != 0)) ? 1'b1 : 1'b0,     /* [6] MIRROR_CLAMP_TO_EDGE */
 		((HAS_INDIRECT_DRAW != 0) && (HAS_CPU != 0)) ? 1'b1 : 1'b0,          /* [5] DRAW_INDIRECT_COUNT */
 		((NSU > 0) && (VA_BITS > 32)) ? 1'b1 : 1'b0,                         /* [4] BUFFER_DEVICE_ADDRESS */
 		(ENABLE_DYNAMIC_RENDERING != 0) ? 1'b1 : 1'b0,                       /* [3] DYNAMIC_RENDERING */

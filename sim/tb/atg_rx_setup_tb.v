@@ -93,7 +93,7 @@ module atg_rx_setup_tb;
 				w[4], w[5], w[6], w[7], w[8], w[9], tv, exp_sp);
 			if (code == 12) begin
 			for (i = 0; i < 10; i = i + 1)
-				st_put(idx[i], w[i]);
+				st_put(idx[i], (i == 7 && w[7] == 32'd0) ? 32'h7FFF7FFF : w[i]);
 			cl_valid <= 1'b1;
 			cl_tri <= {2'd2, tv};
 			cl_last <= n[0];
@@ -170,7 +170,7 @@ module atg_rx_setup_tb;
 			code = $fscanf(fd, "%c", tag);
 			if (tag == "S") begin
 				code = $fscanf(fd, " %h %h\n", sidx, sval);
-				st_put(sidx, sval);
+				st_put(sidx, (sidx == 9'h057 && sval == 32'd0) ? 32'h7FFF7FFF : sval);
 			end else if (tag == "T") begin
 				code = $fscanf(fd, " %d %h %d\n", sect, cv, nout);
 				cl_valid <= 1'b1;

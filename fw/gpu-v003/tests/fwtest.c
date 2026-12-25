@@ -465,6 +465,38 @@ test_ghci_draw_render(void)
 	v003_bind_valid_gfx_pso(0u, pso_va);
 	host_check(host_fault_count == 0u, "draw: BIND_PIPELINE gfx PSO OK");
 
+	/* Bind vertex buffer: test Q-50 saturation at 0x7FFFFFFF, 0x80000000, 0xFFFFFFFF */
+	{
+		static const uint32_t vb_bounds[3] = { 0x7FFFFFFFu, 0x80000000u, 0xFFFFFFFFu };
+		GhciPipelineState pso_vb;
+		uint32_t pso_vb_va = 0x00280400u;
+		uint32_t bi, ba[2];
+		memset(&pso_vb, 0, sizeof(pso_vb));
+		pso_vb.vs_code_va = 0x00210000ull;
+		pso_vb.fs_code_va = 0x00211000ull;
+		pso_vb.flags = 3u;
+		pso_vb.raster_state = (16u << 6);
+		pso_vb.blend_state = (0xFu << 27);
+		pso_vb.shader_resource_limits = (8u << 0) | (8u << 8);
+		/* attr 0: binding=0, offset=0, format=0x20 (R8G8B8A8_UNORM) */
+		pso_vb.attributes[0] = 0x20u;
+		memcpy(&host_mem[pso_vb_va], &pso_vb, sizeof(pso_vb));
+		ba[0] = pso_vb_va; ba[1] = 0u;
+		host_fault_clear();
+		host_raw(0u, v003_hdr(GHCI_CMD_BIND_PIPELINE, 3u, 0u), ba, 2u);
+		host_check(host_fault_count == 0u, "draw: BIND_PIPELINE attr0 PSO OK");
+		for (bi = 0u; bi < 3u; bi++) {
+			vb[0] = (1u << 16) | 0u; vb[1] = 0x00290000u; vb[2] = 0u;
+			vb[3] = vb_bounds[bi]; vb[4] = 16u;
+			host_fault_clear();
+			host_raw(0u, v003_hdr(GHCI_CMD_BIND_VERTEX_BUFFERS, 6u, 0u), vb, 5u);
+			host_check(host_fault_count == 0u, "draw: BIND_VERTEX_BUFFERS boundary OK");
+			host_check(host_state[GHCI_S_ATTR_LIMIT] == 0xFFFFFFFFu,
+				"draw: BIND_VERTEX_BUFFERS >=2GiB saturates to 0x7FFFFFFF (no unbound wrap)");
+		}
+		v003_bind_valid_gfx_pso(0u, pso_va);
+	}
+
 	/* Bind vertex buffer, index buffer, viewport, scissor, load_const, descriptor table */
 	vb[0] = (1u << 16) | 0u; vb[1] = 0x00290000u; vb[2] = 0u; vb[3] = 16u; vb[4] = 256u;
 	host_fault_clear();
