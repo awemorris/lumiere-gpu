@@ -422,8 +422,10 @@ ghcivk_GetPhysicalDeviceImageFormatProperties2(
    uint32_t max_3d = (tex_limits_3d & 0xFFFFu)
                         ? (tex_limits_3d & 0xFFFFu)
                         : 2048u;
-   /* §3.2.5 / §16.1: on GHCI 1.0 limit image dimensions to 2^(MAX_MIP_LEVELS - 1). */
-   if (!ghci_dev_is_v11(&pdev->dev) && max_mips >= 1u && max_mips < 16u) {
+   /* §3.2.5 / §16.1 (V22-1): on GHCI 1.0 limit image dimensions to
+    * 2^(MAX_MIP_LEVELS - 1) ONLY when MAX_MIP_LEVELS > 1; MAX_MIP_LEVELS == 1
+    * indicates non-mipmapped hardware where MAX_TEX_EXTENT applies directly. */
+   if (!ghci_dev_is_v11(&pdev->dev) && max_mips > 1u && max_mips < 16u) {
       uint32_t mip_cap = 1u << (max_mips - 1u);
       max_tex = MIN2(max_tex, mip_cap);
       max_3d = MIN2(max_3d, mip_cap);
