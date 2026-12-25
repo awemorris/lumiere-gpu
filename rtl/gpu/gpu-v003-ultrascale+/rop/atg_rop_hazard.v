@@ -84,47 +84,23 @@ module atg_rop_hazard #(
 	genvar i, gs, gp;
 
 `ifdef SYNTH_KINTEX7
-	/* 2-LUT-level hazard and full detection for 5nm ASIC lint:
-	 * Level 1: 8 x 6-input LUT6 hit_pair[7:0] (2 entries per LUT6) + 3 x full_g[2:0]
-	 * Level 2: 2 x 6-input LUT6 grp_hit_int/ext[1:0]
-	 */
-	wire [7:0] hit_pair;
 	generate
 	for (i = 0; i < NUM_ENTRIES; i = i + 1) begin : g_cam
 		localparam H_IDX = i / 8;
 		wire i_val = valid[i] && (!rel_v_buf[H_IDX] || (rel_id_buf[H_IDX] != i[3:0]));
 		assign i_val_vec[i] = i_val;
-		assign empty[i] = !valid[i];
-		assign hit_ent[i] = 1'b0;
-	end
-	for (gp = 0; gp < 8; gp = gp + 1) begin : g_hit_pair
-		localparam integer B0 = 4 + 2 * gp;
-		localparam integer B1 = 4 + 2 * gp + 1;
-		assign hit_pair[gp] =
-			(valid[2 * gp]     && (tag[2 * gp][B0]     == alloc_tag[B0])) ||
-			(valid[2 * gp + 1] && (tag[2 * gp + 1][B1] == alloc_tag[B1]));
+		assign empty[i] = !i_val;
+		assign hit_ent[i] = i_val && (tag[i] == alloc_tag_buf[H_IDX]);
 	end
 	endgenerate
 `elsif SYNTH_KINTEX_ULTRASCALE
-	/* 2-LUT-level hazard and full detection for 5nm ASIC lint:
-	 * Level 1: 8 x 6-input LUT6 hit_pair[7:0] (2 entries per LUT6) + 3 x full_g[2:0]
-	 * Level 2: 2 x 6-input LUT6 grp_hit_int/ext[1:0]
-	 */
-	wire [7:0] hit_pair;
 	generate
 	for (i = 0; i < NUM_ENTRIES; i = i + 1) begin : g_cam
 		localparam H_IDX = i / 8;
 		wire i_val = valid[i] && (!rel_v_buf[H_IDX] || (rel_id_buf[H_IDX] != i[3:0]));
 		assign i_val_vec[i] = i_val;
-		assign empty[i] = !valid[i];
-		assign hit_ent[i] = 1'b0;
-	end
-	for (gp = 0; gp < 8; gp = gp + 1) begin : g_hit_pair
-		localparam integer B0 = 4 + 2 * gp;
-		localparam integer B1 = 4 + 2 * gp + 1;
-		assign hit_pair[gp] =
-			(valid[2 * gp]     && (tag[2 * gp][B0]     == alloc_tag[B0])) ||
-			(valid[2 * gp + 1] && (tag[2 * gp + 1][B1] == alloc_tag[B1]));
+		assign empty[i] = !i_val;
+		assign hit_ent[i] = i_val && (tag[i] == alloc_tag_buf[H_IDX]);
 	end
 	endgenerate
 `else
@@ -223,31 +199,25 @@ module atg_rop_hazard #(
 	wire [2:0] grp_hit_int;
 	wire [2:0] grp_hit_ext;
 `ifdef SYNTH_KINTEX7
-	wire full_g0 = &valid[5:0];
-	wire full_g1 = &valid[11:6];
-	wire full_g2 = &valid[15:12];
+	wire cam_full = ~(|grp_has);
 
-	assign grp_hit_int[0] = |hit_pair[5:0];
-	assign grp_hit_int[1] = hit_pair[6] | hit_pair[7] | (full_g0 & full_g1 & full_g2);
-	assign grp_hit_int[2] = 1'b0;
+	assign grp_hit_int[0] = |hit_ent[5:0];
+	assign grp_hit_int[1] = |hit_ent[11:6];
+	assign grp_hit_int[2] = (|hit_ent[15:12]) | cam_full;
 
-	assign grp_hit_ext[0] = |hit_pair[5:0];
-	assign grp_hit_ext[1] = hit_pair[6] | hit_pair[7] | (full_g0 & full_g1 & full_g2);
-	assign grp_hit_ext[2] = 1'b0;
-	wire unused_haz_k7 = &{1'b0, hit_ent};
+	assign grp_hit_ext[0] = |hit_ent[5:0];
+	assign grp_hit_ext[1] = |hit_ent[11:6];
+	assign grp_hit_ext[2] = (|hit_ent[15:12]) | cam_full;
 `elsif SYNTH_KINTEX_ULTRASCALE
-	wire full_g0 = &valid[5:0];
-	wire full_g1 = &valid[11:6];
-	wire full_g2 = &valid[15:12];
+	wire cam_full = ~(|grp_has);
 
-	assign grp_hit_int[0] = |hit_pair[5:0];
-	assign grp_hit_int[1] = hit_pair[6] | hit_pair[7] | (full_g0 & full_g1 & full_g2);
-	assign grp_hit_int[2] = 1'b0;
+	assign grp_hit_int[0] = |hit_ent[5:0];
+	assign grp_hit_int[1] = |hit_ent[11:6];
+	assign grp_hit_int[2] = (|hit_ent[15:12]) | cam_full;
 
-	assign grp_hit_ext[0] = |hit_pair[5:0];
-	assign grp_hit_ext[1] = hit_pair[6] | hit_pair[7] | (full_g0 & full_g1 & full_g2);
-	assign grp_hit_ext[2] = 1'b0;
-	wire unused_haz_k7 = &{1'b0, hit_ent};
+	assign grp_hit_ext[0] = |hit_ent[5:0];
+	assign grp_hit_ext[1] = |hit_ent[11:6];
+	assign grp_hit_ext[2] = (|hit_ent[15:12]) | cam_full;
 `else
 	wire cam_full = ~(|grp_has);
 

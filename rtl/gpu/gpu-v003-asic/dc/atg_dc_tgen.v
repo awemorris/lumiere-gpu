@@ -366,6 +366,7 @@ module atg_dc_tgen #(
 	assign px_ready = running && px_valid && (take || vs_c);
 
 	wire h0_vss = (~(|h)) && (~(|(v ^ vss)));
+	wire v_is_vlast = (~(|(v ^ vlast)));
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			tp <= 1'b0;
@@ -386,7 +387,7 @@ module atg_dc_tgen #(
 				tp_10d <= test_pattern;
 				tp_ctl <= test_pattern;
 			end
-			if (!run_r2 || h0_vss) begin
+			if (!run_r2 || v_is_vlast) begin
 				fmt     <= format;
 				fmt_r0  <= format;
 				fmt_r1  <= format;
@@ -705,6 +706,17 @@ module atg_dc_tgen #(
 	wire [29:0] px_10_c   = convert10(fmt_10c, px_data);
 	wire [29:0] px_10_d   = convert10(fmt_10d, px_data);
 
+	reg uf_seen;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			uf_seen <= 1'b0;
+		end else if (!running || h0_vss) begin
+			uf_seen <= 1'b0;
+		end else if (take && !px_valid) begin
+			uf_seen <= 1'b1;
+		end
+	end
+
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			rgb <= 24'd0;
@@ -787,7 +799,7 @@ module atg_dc_tgen #(
 				vsync_toggle <= !vsync_toggle;
 			if (running && (~(|h)) && (~(|(v ^ vse))))
 				frame_toggle <= !frame_toggle;
-			if (running && take && !px_valid)
+			if (running && take && !px_valid && !uf_seen)
 				underflow_toggle <= !underflow_toggle;
 		end
 	end

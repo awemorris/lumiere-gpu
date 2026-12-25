@@ -39,10 +39,10 @@ module atg_rop_order_tb;
 	wire [511:0] q_color;
 	wire [127:0] q_depth;
 
-	atg_rop_order dut (.clk(clk), .rst_n(rst_n),
+	atg_rop_order dut (.clk(clk), .rst_n(rst_n), .sess_abort(1'b0),
 		.ex_valid(ex_valid), .ex_ready(ex_ready), .ex_seq(ex_seq), .ex_xy(ex_xy),
 		.ex_mask(ex_mask), .ex_color(ex_color), .ex_color1(512'd0), .ex_depth(ex_depth), .ex_last(ex_last),
-		.ex_next(ex_next), .ex_aux({3'd0, 3'b110, 149'd0}),
+		.ex_next(ex_next), .ex_aux({12'd0, 3'd0, 3'b110, 149'd0}),
 		.dx_valid(dx_valid), .dx_ready(dx_ready), .dx_seq(dx_seq), .dx_xy(dx_xy),
 		.dx_mask(dx_mask), .dx_depth(dx_depth), .dx_last(dx_last),
 		.ord_valid(ord_valid), .ord_seq(ord_seq),

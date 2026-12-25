@@ -48,12 +48,14 @@ module atg_rop_ds_tb;
 	wire [7:0] req_tag, rsp_tag;
 	integer seed;
 
-	atg_rop_ds dut (.clk(clk), .rst_n(rst_n), .st_we(st_we), .st_idx(st_idx),
+	atg_rop_ds #(.STENCIL(1), .ENABLE_DEPTH_BOUNDS(1)) dut (.clk(clk), .rst_n(rst_n), .sess_abort(1'b0), .st_we(st_we), .st_idx(st_idx),
 		.st_wdata(st_wdata), .q_valid(q_valid), .q_ready(q_ready), .q_xy(q_xy),
 		.q_smask({3'd0, q_mask[3], 3'd0, q_mask[2], 3'd0, q_mask[1], 3'd0, q_mask[0]}),
 		.q_color(q_color), .q_color1(512'd0),
 		.q_sdepth({96'd0, q_depth[127:96], 96'd0, q_depth[95:64], 96'd0, q_depth[63:32], 96'd0,
-			q_depth[31:0]}), .q_dbg(q_dbg), .q_front(q_front), .q_beat(5'b00001),
+			q_depth[31:0]}), .q_dbg(q_dbg), .q_front(q_front), .q_beat(5'b00001), .q_layer(12'd0),
+		.eds_req_valid(1'b0), .eds_req_xy(32'd0), .eds_req_smask(16'd0),
+		.eds_req_sdepth(512'd0), .eds_req_front(1'b1), .eds_req_layer(12'd0),
 		.d_valid(d_valid), .d_ready(d_ready), .d_xy(d_xy), .d_smask(d_smask),
 		.d_color(d_color), .d_beat(d_beat), .busy(busy),
 		.req_valid(req_valid), .req_ready(req_ready), .req_write(req_write),

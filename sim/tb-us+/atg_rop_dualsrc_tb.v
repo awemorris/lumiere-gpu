@@ -155,7 +155,7 @@ module atg_rop_dualsrc_tb;
 		 * Test 1: Dual Source Blending Factors (15, 16, 17, 18)
 		 * ------------------------------------------------------------- */
 		/* RGBA8 format (code 1), write mask all enabled (0xF) */
-		st_put(9'h072, 32'd1);
+		st_put(9'h07D, 32'h00000020); /* RGBA8 */
 		st_put(9'h07C, 32'h000F);
 		/* Enable dual-source blend in ROP_CTRL bit 7 */
 		st_put(9'h08D, {24'd0, 1'b1, 7'd0});
@@ -359,7 +359,7 @@ module atg_rop_dualsrc_tb;
 		/* -------------------------------------------------------------
 		 * Test 4: Format BGRA8 with Dual Source Blending
 		 * ------------------------------------------------------------- */
-		st_put(9'h072, 32'd0); /* BGRA8 */
+		st_put(9'h07D, 32'h00000028); /* BGRA8 */
 		st_put(9'h07C, 32'h000F);
 
 		for (iter = 0; iter < 40; iter = iter + 1) begin

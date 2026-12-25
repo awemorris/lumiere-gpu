@@ -326,8 +326,7 @@ wire [31:0] kc = {kc_sel_hi ? kcf[31:16] : kc8[31:16], kc_sel_lo ? kcf[15:0] : k
 	if (LAT == 3) begin : g_lat3
 	wire [2:0] sel_b_rt = (MRT_COUNT == 1) ? 3'd0 : b_rt;
 	wire [7:0] fvk = fmts[8 * sel_b_rt +: 8];
-	wire [2:0] fmt_n = sel_b_rt == 3'd0 && fvk == 8'd0 ? (fmt0 == 2'd0 ? F_BGRA8 :
-			fmt0 == 2'd1 ? F_RGBA8 : F_565) : fcode(fvk);
+	wire [2:0] fmt_n = fcode(fvk);
 	wire [26:0] bl_n = bls[(MRT_COUNT == 1) ? 0 : b_rt];
 	wire [3:0] wm_n = wms[4 * sel_b_rt +: 4];
 `ifdef CFG_ROP_ENABLE_LOGICOP
@@ -671,8 +670,8 @@ wire [31:0] kc = {kc_sel_hi ? kcf[31:16] : kc8[31:16], kc_sel_lo ? kcf[15:0] : k
 			(sel_rt == 3'd7), (sel_rt == 3'd6), (sel_rt == 3'd5), (sel_rt == 3'd4),
 			(sel_rt == 3'd3), (sel_rt == 3'd2), (sel_rt == 3'd1), (sel_rt == 3'd0)
 		};
-	wire fmts_0_z = (fmts[7:0] == 8'd0);
-	wire [2:0] fmt_tab0 = fmts_0_z ? fmt0_fcode : fmts_fcode[0];
+	wire [2:0] fmt_tab0 = fmts_fcode[0];
+	wire unused_fmt0_fcode = &{1'b0, fmt0_fcode};
 	wire [2:0] fmt_0a =
 			(sel_rt_oh[0] ? fmt_tab0      : 3'd0) |
 			(sel_rt_oh[1] ? fmts_fcode[1] : 3'd0) |
@@ -1319,7 +1318,7 @@ wire [31:0] kc = {kc_sel_hi ? kcf[31:16] : kc8[31:16], kc_sel_lo ? kcf[15:0] : k
 	end
 	endgenerate
 
-wire unused_ok = &{1'b0, (LAT != 0), (MRT_COUNT != 0), b_has_src1, dual_src_en, st_idx[8:2]};
+wire unused_ok = &{1'b0, (LAT != 0), (MRT_COUNT != 0), b_has_src1, dual_src_en, st_idx[8:2], fmt0};
 endmodule
 
 /*

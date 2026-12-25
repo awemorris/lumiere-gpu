@@ -322,7 +322,7 @@ module atg_dc_tgen_tb;
 		repeat (10) @(negedge clk);
 		px_valid = 1;
 		@(negedge clk);
-		if (n_under - k != 10) fail("underflow toggles", n_under - k, 10);
+		if (n_under - k != 1) fail("underflow toggles (1/frame)", n_under - k, 1);
 		/* The pixel before the gap was coloured, the gap's are black. */
 		px_valid = 0;
 		@(negedge clk);

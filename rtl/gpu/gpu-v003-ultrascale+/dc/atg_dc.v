@@ -431,10 +431,11 @@ module atg_dc #(
 	end
 	endgenerate
 
+	wire [1:0] dma_active_fmt;
 	atg_dc_dma #(.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT), .FIXED_VGA(FIXED_VGA)) dma (
 		.clk(clk_g), .rst_n(rst_n_net), .clear(dc_reset),
 		.enable(enable_b), .frame_start(g_ev_dma[0]), .fb_base(fb_base), .fb_base_hi(fb_base_hi), .fb_stride(fb_stride),
-		.fb_size(fb_size), .format(format_dma),
+		.fb_size(fb_size), .format(format_dma), .active_fmt(dma_active_fmt),
 		.px_valid(dma_px_valid), .px_ready(dma_px_ready), .px_data(dma_px_data),
 		.idle(dma_idle), .done(dma_done), .err(dma_err),
 		.scan_sum(scan_sum), .scan_words(scan_words),
@@ -590,9 +591,10 @@ module atg_dc #(
 	end
 	endgenerate
 
+	wire px_fifo_clr = g_ev_dma[0] || !enable_b || dc_reset;
 	wire [FIFO_LOG2:0] px_fifo_count;
 	atg_dc_fifo #(.W(32), .DEPTH_LOG2(FIFO_LOG2)) pixels (
-		.w_clk(clk_g), .w_rst_n(g_rst_n), .w_valid(px_w_valid), .w_ready(px_w_ready),
+		.w_clk(clk_g), .w_rst_n(g_rst_n), .w_clr(px_fifo_clr), .w_valid(px_w_valid), .w_ready(px_w_ready),
 		.w_data(px_w_data),
 		.r_clk(p_clk), .r_rst_n(p_rst_n), .r_valid(px_r_valid),
 		.r_ready(px_r_ready),
@@ -633,10 +635,16 @@ module atg_dc #(
 	wire [9:0] hdr_out_r, hdr_out_g, hdr_out_b;
 	/* verilator lint_on UNUSEDSIGNAL */
 
+	wire [1:0] p_dma_fmt;
+	am_sync #(.W(2)) sync_dma_fmt (
+		.clk(p_clk), .rst_n(1'b1), .d(dma_active_fmt), .q(p_dma_fmt)
+	);
+	wire unused_fmt_tgen = &{1'b0, format_tgen};
+
 	wire [11:0] p_line_p2 = p_line;
 	atg_dc_tgen #(.FIXED_VGA(FIXED_VGA)) tgen (
 		.clk(p_clk), .rst_n(p_rst_n), .enable(p_enable_q), .test_pattern(test_pattern || blank),
-		.format(format_tgen), .timing(timing),
+		.format(p_dma_fmt), .timing(timing),
 		.px_valid(px_r_valid),
 		.px_ready(px_r_ready), .px_data(px_r_data),
 		.rgb(tgen_rgb), .de(de), .hs(hs), .vs(vs),

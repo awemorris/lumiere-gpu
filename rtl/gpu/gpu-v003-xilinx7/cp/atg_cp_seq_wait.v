@@ -179,15 +179,19 @@ wire [9:0] idx_lc   = pay_lc_ghci ? {1'b0, p_eq_0 ? GHCI_S_LC_OFFSET : GHCI_S_LC
 wire [9:0] idx_flip = {8'b11101110, p[1:0]};
 
 	/* Parallel range checks for s9 (avoids 6-deep comparator chain) */
-wire r_blt    = (s9 < GHCI_S_VF);
-wire r_vf     = (s9 >= GHCI_S_VF)   && (s9 < GHCI_S_RX);
-wire r_rx     = (s9 >= GHCI_S_RX)   && (s9 < GHCI_S_ROP);
-wire r_rop    = ((s9 >= GHCI_S_ROP) && (s9 < GHCI_S_TU)) || (s9 >= 9'h1B0 && s9 <= 9'h1BD);
+wire r_blt    = (s9 < GHCI_S_VF) || (s9 == 9'h1F9);
+wire r_vf     = (s9 >= GHCI_S_VF)   && (s9 < GHCI_S_RX) &&
+                !(s9 >= 9'h02B && s9 <= 9'h02D) && (s9 != 9'h02F);
+wire r_rx     = ((s9 >= GHCI_S_RX)  && (s9 < GHCI_S_ROP)) ||
+                (s9 >= 9'h02B && s9 <= 9'h02D) || (s9 == 9'h1FA);
+wire r_rop    = ((s9 >= GHCI_S_ROP) && (s9 < GHCI_S_TU)) || (s9 >= 9'h1B0 && s9 <= 9'h1BF);
 wire r_tu     = (s9 >= GHCI_S_TU)   && (s9 < GHCI_S_PROG);
-wire r_prog   = (s9 >= GHCI_S_PROG) && (s9 < GHCI_S_SA);
+wire r_prog   = ((s9 >= GHCI_S_PROG) && (s9 < GHCI_S_SA)) ||
+                (s9 == 9'h02F) || (s9 == 9'h1F4) || (s9 == 9'h1F5) || (s9 == 9'h1F8);
 wire r_attr   = (s9 >= GHCI_S_SA)   && (s9[8:5] == GHCI_S_ATTR_DST[8:5]) && (VF_1D != 0 || !s9[4]);
 wire r_lc     = (s9 == GHCI_S_LC_OFFSET || s9 == GHCI_S_LC_DATA);
-wire r_border = (s9 == GHCI_S_BORDER_IDX || s9 == GHCI_S_BORDER_DATA);
+wire r_border = (s9 == GHCI_S_BORDER_IDX || s9 == GHCI_S_BORDER_DATA ||
+                 s9 == 9'h1F6 || s9 == 9'h1F7);
 wire [7:0] wait_set_std = sidx[9] ? B_TUW :
 		(({8{r_blt}}    & B_BLT)   |
 		 ({8{r_vf}}     & B_VF)    |

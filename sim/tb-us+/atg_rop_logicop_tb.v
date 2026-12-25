@@ -112,8 +112,8 @@ module atg_rop_logicop_tb;
 		/* -------------------------------------------------------------
 		 * Test 1: All 16 VkLogicOp operations on RGBA8
 		 * ------------------------------------------------------------- */
-		/* Set RT_FORMAT to RGBA8 (code 1) */
-		st_put(9'h072, 32'd1);
+		/* Set RT_FORMATS[7:0] to RGBA8 (GhciFormat 0x20) */
+		st_put(9'h07D, 32'h00000020);
 		/* All channels write enabled */
 		st_put(9'h07C, 32'h000F);
 
@@ -279,9 +279,8 @@ module atg_rop_logicop_tb;
 		st_put(9'h08E, {27'd0, 4'd7, 1'b1});
 		st_put(9'h07C, 32'hFFFF);
 
-		/* 4.1: BGRA8 (RT_FORMAT 0) */
-		st_put(9'h072, 32'd0);
-		st_put(9'h07D, 32'd0);
+		/* 4.1: BGRA8 (GhciFormat 0x28) */
+		st_put(9'h07D, 32'h00000028);
 		for (iter = 0; iter < 30; iter = iter + 1) begin
 			for (l = 0; l < 4; l = l + 1) begin
 				for (c = 0; c < 4; c = c + 1) begin
@@ -386,8 +385,7 @@ module atg_rop_logicop_tb;
 		 * ------------------------------------------------------------- */
 		/* Test logic op NAND (op 14) configured via ROP_CTRL (0x08D) */
 		/* ROP_CTRL: bit 2 = en, bits [6:3] = op */
-		st_put(9'h072, 32'd1); /* RGBA8 */
-		st_put(9'h07D, 32'd0);
+		st_put(9'h07D, 32'h00000020); /* RGBA8 */
 		st_put(9'h08D, {25'd0, 4'd14, 1'b1, 2'b00});
 
 		for (l = 0; l < 4; l = l + 1) begin

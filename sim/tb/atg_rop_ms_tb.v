@@ -73,13 +73,15 @@ module atg_rop_ms_tbc #(
 		.LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
 		.ENABLE_MSAA(1), .ENABLE_FBLEND(1), .ENABLE_PACK(1)
 	) dut (
-		.clk(clk), .rst_n(rst_n), .st_we(st_we), .st_idx(st_idx), .st_wdata(st_wdata),
+		.clk(clk), .rst_n(rst_n), .sess_abort(1'b0), .st_we(st_we), .st_idx(st_idx), .st_wdata(st_wdata),
 		.busy(busy), .ex_valid(ex_valid), .ex_ready(ex_ready), .ex_seq(ex_seq), .ex_xy(ex_xy),
 		.ex_mask(ex_mask), .ex_color(ex_color), .ex_color1(512'd0), .ex_has_src1(1'b0), .ex_depth(ex_depth), .ex_last(ex_last),
-		.ex_next(ex_next), .ex_aux(ex_aux),
+		.ex_next(ex_next), .ex_aux({12'd0, ex_aux}),
 		.dx_valid(dx_valid), .dx_ready(dx_ready), .dx_seq(dx_seq), .dx_xy(dx_xy),
 		.dx_mask(dx_mask), .dx_depth(dx_depth), .dx_last(dx_last),
 		.ord_valid(1'b0), .ord_seq(16'd0), .occ_count(), .occ_clear(1'b0),
+		.eds_req_valid(1'b0), .eds_req_xy(32'd0), .eds_req_smask(16'd0),
+		.eds_req_sdepth(512'd0), .eds_req_front(1'b1), .eds_req_layer(12'd0),
 		.req_valid(req_valid), .req_ready(req_ready), .req_write(req_write),
 		.req_line(req_line), .req_be(req_be), .req_wdata(req_wdata), .req_tag(req_tag),
 		.rsp_valid(rsp_valid), .rsp_write(rsp_write), .rsp_tag(rsp_tag),
@@ -139,7 +141,7 @@ module atg_rop_ms_tbc #(
 				dsw = 16 * ns * 4 * 8 / 4;
 				st(GHCI_S_MS_CTRL, ctrl);
 				st(GHCI_S_DEPTH, dep);
-				st(GHCI_S_RT_FORMAT, fmt);
+				st(GHCI_S_RT_FORMATS, {24'd0, fmt[1:0] == 2'd0 ? 8'h28 : fmt[1:0] == 2'd1 ? 8'h20 : 8'h02});
 				st(GHCI_S_BLEND, bl);
 				st(GHCI_S_WRITE_MASK, wm);
 				st(GHCI_S_DEBUG_COLOR, dbgc);

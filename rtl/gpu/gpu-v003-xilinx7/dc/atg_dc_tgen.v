@@ -311,9 +311,11 @@ assign px_ready = running && px_valid_ctl && (take || vs_c);
 		if (!rst_n) begin
 			tp <= 1'b0;
 			fmt <= 2'd0;
-		end else if (!running || (h == 12'd0 && v == vss)) begin
-			tp <= test_pattern;
-			fmt <= format;
+		end else begin
+			if (!running || (h == 12'd0 && v == vss))
+				tp <= test_pattern;
+			if (!running || (v == vlast))
+				fmt <= format;
 		end
 	end
 
@@ -528,6 +530,17 @@ assign clr_rgb10_hi = !running || !de_c_rgb10;
 wire [29:0] pattern10 = {{pattern[23:16], pattern[23:22]}, {pattern[15:8], pattern[15:14]}, {pattern[7:0], pattern[7:6]}};
 wire [29:0] px_data10 = convert10(fmt, px_data);
 
+	reg uf_seen;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			uf_seen <= 1'b0;
+		end else if (!running || (h == 12'd0 && v == vss)) begin
+			uf_seen <= 1'b0;
+		end else if (take && !px_valid_ctl) begin
+			uf_seen <= 1'b1;
+		end
+	end
+
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			rgb <= 24'd0;
@@ -575,7 +588,7 @@ wire [29:0] px_data10 = convert10(fmt, px_data);
 				vsync_toggle <= !vsync_toggle;
 			if (running && h == 12'd0 && v == vse)
 				frame_toggle <= !frame_toggle;
-			if (running && take && !px_valid_ctl)
+			if (running && take && !px_valid_ctl && !uf_seen)
 				underflow_toggle <= !underflow_toggle;
 		end
 	end

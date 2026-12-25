@@ -61,6 +61,7 @@ input wire [31:0] fb_base_hi,
 input wire [31:0] fb_stride,
 input wire [31:0] fb_size,
 input wire [1:0] format,
+output wire [1:0] active_fmt,
 output wire px_valid,
 input wire px_ready,
 output wire [31:0] px_data,
@@ -217,9 +218,11 @@ wire [15:0] fb_w_c0, fb_w_c1, fb_w_nl0, fb_w_nl1, fb_w_ff, fb_h_c0, fb_h_c1;
 			assign fb_h_c1[gfb] = fb_size[16 + gfb];
 		end
 	endgenerate
-reg [3:0] epoch;
-reg [3:0] tag_q;
-assign req_tag = {4'd0, tag_q};
+reg [6:0] epoch;
+reg [6:0] tag_q;
+assign req_tag = {1'b0, tag_q};
+reg [1:0] f_fmt;
+assign active_fmt = f_fmt;
 
 	/* The frame's parameters. */
 reg [13:0] f_stride_lo;
@@ -332,7 +335,7 @@ assign idle = !req_valid_idle && inflight == {(LFIFO_LOG2 + 1){1'b0}};
 wire [LFIFO_LOG2:0] infl_inc, infl_dec;
 wire [LFIFO_LOG2:0] infl_next = (take_infl && !rsp_read) ? infl_inc :
 	                                (!take_infl && rsp_read) ? infl_dec : inflight;
-wire [3:0] epoch_inc;
+wire [6:0] epoch_inc;
 wire [15:0] rq_row_inc, calc_h_last, calc_h_m2, rq_k_inc;
 	reg [15:0] f_nl_last, f_nl_m2, f_h_last, f_h_m2;
 wire [AW-1:0] rq_cur_inc;
@@ -343,7 +346,7 @@ assign rq_co_unused[0] = 1'b0;
 		.co(rq_co_unused[1]));
 	am_sub #(.W(LFIFO_LOG2 + 1)) s_infl (.a(inflight), .b({(LFIFO_LOG2 + 1){1'b0}}), .bi(1'b1), .d(infl_dec),
 		.bo(rq_co_unused[2]));
-	am_add #(.W(4)) a_epoch (.a(epoch), .b(4'd0), .ci(1'b1), .s(epoch_inc), .co(rq_co_unused[3]));
+	am_add #(.W(7)) a_epoch (.a(epoch), .b(7'd0), .ci(1'b1), .s(epoch_inc), .co(rq_co_unused[3]));
 assign rq_co_unused[4] = 1'b0;
 
 wire [AW-1:0] nrow_sum_w;
@@ -475,8 +478,9 @@ wire l_pop;
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
-			epoch <= 4'd0;
-			tag_q <= 4'd0;
+			epoch <= 7'd0;
+			tag_q <= 7'd0;
+			f_fmt <= 2'd0;
 			rq_active <= 1'b0;
 			req_valid <= 1'b0;
 			inflight <= {(LFIFO_LOG2 + 1){1'b0}};
@@ -488,8 +492,9 @@ wire l_pop;
 			f_16_hi1 <= 1'b0;
 		end else if (clr_ctl0) begin
 			epoch <= epoch_inc;
+			f_fmt <= format;
 			if (!req_v_ctl || take_ctl) begin
-				tag_q <= 4'd0;
+				tag_q <= 7'd0;
 				req_valid <= 1'b0;
 			end
 			rq_active <= 1'b0;
@@ -502,6 +507,8 @@ wire l_pop;
 			f_16_hi1 <= 1'b0;
 		end else begin
 			inflight <= infl_next;
+			if (!enable)
+				f_fmt <= format;
 			if (abort_ctl) begin
 				epoch <= epoch_inc;
 				rq_active <= 1'b0;
@@ -511,6 +518,7 @@ wire l_pop;
 					req_valid <= 1'b0;
 				rq_active <= fb_w_ff != 16'd0 && fb_h_c0 != 16'd0;
 				f_nl <= 16'd0;
+				f_fmt <= format;
 				f_16 <= fmt_is16_c;
 				f_16_lo0 <= fmt_is16_c;
 				f_16_lo1 <= fmt_is16_c;
@@ -671,7 +679,7 @@ localparam SLICES_PER_GROUP = NUM_L_SLICES / NUM_L_GROUPS;
 wire l_valid;
 wire [LW-1:0] l_data;
 wire l_in_ready = 1'b1;	/* always 1 when a response comes: the requests wait for room */
-wire keep_in = rsp_read && rsp_tag[3:0] == epoch && !abort_rsp_in;
+wire keep_in = rsp_read && rsp_tag[6:0] == epoch && !abort_rsp_in;
 	reg rsp_keep_ctl;
 	reg [NUM_L_SLICES-1:0] rsp_keep_grp;
 	reg [NUM_L_SLICES-1:0] rsp_err_grp;
@@ -1205,7 +1213,7 @@ assign scan_words = {scan_words_hi, scan_words_lo};
 	end
 
 wire unused_ok = &{1'b0, fb_base[LINE_SHIFT-1:0], fb_stride[LINE_SHIFT-1:0],
-		rsp_tag[7:4], l_in_ready, up_idx[5:LINE_SHIFT-1], up_idx_m[5:LINE_SHIFT-1], row_co_unused_v, rq_co_unused,
+		rsp_tag[7], l_in_ready, up_idx[5:LINE_SHIFT-1], up_idx_m[5:LINE_SHIFT-1], row_co_unused_v, rq_co_unused,
 		up_co_unused, acc_co_unused, u_co_unused, rsp_err_ctl, f_nl, f_w, f_h, ppl,
 		abort_rsp_k1, abort_rsp_e1,
 		unused_dma_sum_top, l_fifo_co_unused, nrow_c16_q,

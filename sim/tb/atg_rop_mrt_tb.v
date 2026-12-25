@@ -60,7 +60,7 @@ module atg_rop_mrt_tbc #(
 	wire [7:0] req_tag, rsp_tag;
 
 	atg_rop_wb #(.LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT)) dut (.clk(clk),
-		.rst_n(rst_n), .st_we(st_we), .st_idx(st_idx), .st_wdata(st_wdata),
+		.rst_n(rst_n), .sess_abort(1'b0), .st_we(st_we), .st_idx(st_idx), .st_wdata(st_wdata),
 		.d_valid(d_valid), .d_ready(d_ready), .d_xy(d_xy), .d_smask(d_smask),
 		.d_color(d_color), .d_src1(512'd0), .d_rt(d_rt), .d_nocol(d_nocol), .b_valid(b_valid), .b_src(b_src),
 		.b_dst(b_dst), .b_mask(b_mask), .b_rt(b_rt), .b_rvalid(b_rvalid), .b_pix(b_pix),
@@ -134,7 +134,8 @@ module atg_rop_mrt_tbc #(
 					st_put(GHCI_S_MS_CTRL, ms4[0] ? 32'd2 : 32'd0);
 					st_put(GHCI_S_ROP_CTRL, ctrl);
 					st_put(GHCI_S_RT_FORMATS, {vk_to_ghci(fmts[31:24]), vk_to_ghci(fmts[23:16]),
-						vk_to_ghci(fmts[15:8]), vk_to_ghci(fmts[7:0])});
+						vk_to_ghci(fmts[15:8]),
+						(fmts[7:0] == 8'd0) ? (fmt0[1:0] == 2'd0 ? 8'h28 : fmt0[1:0] == 2'd1 ? 8'h20 : 8'h02) : vk_to_ghci(fmts[7:0])});
 					st_put(GHCI_S_RT_FORMAT, fmt0);
 					st_put(GHCI_S_BLEND, bl[0]);
 					for (k = 1; k < 4; k = k + 1)

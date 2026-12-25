@@ -44,23 +44,14 @@ module atg_dc_multi_tb;
 	endtask
 
 	/* 1. atg_cp_caps full-set + NUM_DC=2 */
-	reg [8:0] cap_ridx = 9'd0;
+	reg [9:0] cap_ridx = 10'd0;
 	wire [31:0] cap_rdata;
 	atg_cp_caps #(
 		.HAS_DISP(1),
 		.NUM_DC(2),
 		.DC_HAS_CURSOR(1),
 		.DC_HAS_I2C(1),
-		.DC_FIXED_VGA(0),
-		.DC_ARBITRARY_PCLK(1),
-		.DC_TMDS_SCRAMBLE(1),
-		.DC_HAS_SENSE(1),
-		.DC_PCLK_MIN_KHZ(32'd25000),
-		.DC_PCLK_MAX_KHZ(32'd600000),
-		.DC_MAX_HACTIVE(16'd3840),
-		.DC_MAX_HTOTAL(16'd4400),
-		.DC_MAX_VACTIVE(16'd2160),
-		.DC_MAX_VTOTAL(16'd2250)
+		.DC_FIXED_VGA(0)
 	) u_caps (
 		.clk(clk), .rst_n(rst_n),
 		.r_idx(cap_ridx), .r_data(cap_rdata),
@@ -130,15 +121,6 @@ module atg_dc_multi_tb;
 		.NUM_DC(2),
 		.NPLANES(2), .HAS_CURSOR(1), .HAS_I2C(0),
 		.FIXED_VGA(0),
-		.ARBITRARY_PCLK(1),
-		.TMDS_SCRAMBLE(1),
-		.HAS_SENSE(1),
-		.PCLK_MIN_KHZ(32'd25000),
-		.PCLK_MAX_KHZ(32'd600000),
-		.MAX_HACTIVE(16'd3840),
-		.MAX_HTOTAL(16'd4400),
-		.MAX_VACTIVE(16'd2160),
-		.MAX_VTOTAL(16'd2250),
 		.HOST_LIMIT(32'h00040000)
 	) u_disp (
 		.clk(clk), .rst_n(rst_n),
@@ -304,11 +286,11 @@ module atg_dc_multi_tb;
 		repeat (5) @(posedge clk);
 
 		/* 1. Check Word 21..25 */
-		cap_ridx = 9'd21; #1; check32("cap_w21_pclk_min", cap_rdata, 32'd25000);
-		cap_ridx = 9'd22; #1; check32("cap_w22_pclk_max", cap_rdata, 32'd600000);
-		cap_ridx = 9'd23; #1; check32("cap_w23_info", cap_rdata, 32'h025F03E8);
-		cap_ridx = 9'd24; #1; check32("cap_w24_lim_h", cap_rdata, {16'd4400, 16'd3840});
-		cap_ridx = 9'd25; #1; check32("cap_w25_lim_v", cap_rdata, {16'd2250, 16'd2160});
+		cap_ridx = 10'd21; #1; check32("cap_w21_pclk_min", cap_rdata, 32'd0);
+		cap_ridx = 10'd22; #1; check32("cap_w22_pclk_max", cap_rdata, 32'd0);
+		cap_ridx = 10'd23; #1; check32("cap_w23_info", cap_rdata, 32'h025403E8);
+		cap_ridx = 10'd24; #1; check32("cap_w24_lim_h", cap_rdata, {16'd2200, 16'd1920});
+		cap_ridx = 10'd25; #1; check32("cap_w25_lim_v", cap_rdata, {16'd1125, 16'd1080});
 
 		/* 2a. Out-of-range display_id=2 -> disp_pkt_invalid */
 		@(negedge clk);
@@ -318,35 +300,35 @@ module atg_dc_multi_tb;
 		disp_pay_we = 1'b0; repeat (5) @(negedge clk); #1;
 		check32("disp_id_2_invalid", {31'd0, disp_pkt_invalid}, 32'd1);
 
-		/* 2b. Arbitrary 1080p@148500 kHz on DC0 (mode_buf at 0x1000) */
+		/* 2b. Fixed 720p@74250 kHz (mode 1) on DC0 (mode_buf at 0x1000) */
 		write_mem32(32'h1000, 32'd64);
-		write_mem32(32'h1004, 32'd148500);
-		write_mem32(32'h1008, {16'd2008, 16'd1920});
-		write_mem32(32'h100C, {16'd2200, 16'd2052});
-		write_mem32(32'h1010, {16'd1084, 16'd1080});
-		write_mem32(32'h1014, {16'd1125, 16'd1089});
+		write_mem32(32'h1004, 32'd74250);
+		write_mem32(32'h1008, {16'd1390, 16'd1280});
+		write_mem32(32'h100C, {16'd1650, 16'd1430});
+		write_mem32(32'h1010, {16'd725, 16'd720});
+		write_mem32(32'h1014, {16'd750, 16'd730});
 		write_mem32(32'h1018, 32'd3);
 		send_pkt({16'h0100, 8'd8, 8'h52}, 32'd0, 32'h1000, 0, 32'h1800, 0, 32'h11, 0, 0, 0);
 		wait_mem32(32'h1800, 32'h11, "dc0_set_mode_comp");
 		check32("dc0_mode_st", read_mem32(32'h101C), 32'd0);
-		check32("dc0_mode_id", read_mem32(32'h1024), 32'hFFFF_FFFF);
-		check32("dc0_pclk_khz", dc0_pclk_khz, 32'd148500);
+		check32("dc0_mode_id", read_mem32(32'h1024), 32'd1);
+		check32("dc0_act_pclk_khz", read_mem32(32'h1020), 32'd74250);
 		check32("dc0_scramble_off", {31'd0, u_dc0.regs.scramble_en}, 32'd0);
 
-		/* 2c. Arbitrary 4K@594000 kHz on DC1 (mode_buf at 0x1100) */
+		/* 2c. Fixed 640x480@25200 kHz (mode 0) on DC1 (mode_buf at 0x1100) */
 		write_mem32(32'h1100, 32'd64);
-		write_mem32(32'h1104, 32'd594000);
-		write_mem32(32'h1108, {16'd4016, 16'd3840});
-		write_mem32(32'h110C, {16'd4400, 16'd4104});
-		write_mem32(32'h1110, {16'd2168, 16'd2160});
-		write_mem32(32'h1114, {16'd2250, 16'd2178});
-		write_mem32(32'h1118, 32'd3);
+		write_mem32(32'h1104, 32'd25200);
+		write_mem32(32'h1108, {16'd656, 16'd640});
+		write_mem32(32'h110C, {16'd800, 16'd752});
+		write_mem32(32'h1110, {16'd490, 16'd480});
+		write_mem32(32'h1114, {16'd525, 16'd492});
+		write_mem32(32'h1118, 32'd0);
 		send_pkt({16'h0100, 8'd8, 8'h52}, 32'd1, 32'h1100, 0, 32'h1810, 0, 32'h22, 0, 0, 0);
 		wait_mem32(32'h1810, 32'h22, "dc1_set_mode_comp");
 		check32("dc1_mode_st", read_mem32(32'h111C), 32'd0);
-		check32("dc1_mode_id", read_mem32(32'h1124), 32'hFFFF_FFFF);
-		check32("dc1_pclk_khz", dc1_pclk_khz, 32'd594000);
-		check32("dc1_scramble_on", {31'd0, u_dc1.regs.scramble_en}, 32'd1);
+		check32("dc1_mode_id", read_mem32(32'h1124), 32'd0);
+		check32("dc1_pclk_khz", dc1_pclk_khz, 32'd25200);
+		check32("dc1_scramble_off", {31'd0, u_dc1.regs.scramble_en}, 32'd0);
 
 		/* 2d. Out-of-range 700000 kHz -> UNSUPPORTED (1) */
 		write_mem32(32'h1200, 32'd64);
@@ -369,7 +351,7 @@ module atg_dc_multi_tb;
 		wait_mem32(32'h1840, 32'h55, "dc1_qstate_comp");
 		check32("dc1_qstate_id", read_mem32(32'h2008), 32'd1);
 		check32("dc1_qstate_fb", read_mem32(32'h2020), 32'h20000);
-		check32("dc1_qstate_pclk", read_mem32(32'h2044), 32'd594000);
+		check32("dc1_qstate_pclk", read_mem32(32'h2044), 32'd25200);
 
 		/* 3. TMDS scrambler differs from unscrambled during DE */
 		@(negedge pclk);

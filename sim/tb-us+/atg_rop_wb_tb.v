@@ -41,7 +41,7 @@ module atg_rop_wb_tb;
 	wire [255:0] req_wdata, rsp_rdata;
 	wire [7:0] req_tag, rsp_tag;
 
-	atg_rop_wb dut (.clk(clk), .rst_n(rst_n), .st_we(st_we), .st_idx(st_idx),
+	atg_rop_wb dut (.clk(clk), .rst_n(rst_n), .sess_abort(1'b0), .st_we(st_we), .st_idx(st_idx),
 		.st_wdata(st_wdata), .d_valid(d_valid), .d_ready(d_ready), .d_xy(d_xy),
 		.d_smask({3'd0, d_mask[3], 3'd0, d_mask[2], 3'd0, d_mask[1], 3'd0, d_mask[0]}),
 		.d_color(d_color), .d_src1(512'd0), .d_rt(3'd0), .d_nocol(1'b0), .b_valid(b_valid), .b_src(b_src),
@@ -125,7 +125,7 @@ module atg_rop_wb_tb;
 				end
 				code = $fscanf(fd, "%c", tag);
 				st_put(9'h071, stride);
-				st_put(9'h072, {28'd0, fmt});
+				st_put(9'h07D, {24'd0, fmt == 4'd0 ? 8'h28 : fmt == 4'd1 ? 8'h20 : 8'h02});
 				st_put(9'h07A, {8'd0, bl});
 				st_put(9'h07B, kc);
 				st_put(9'h07C, {28'd0, wm});

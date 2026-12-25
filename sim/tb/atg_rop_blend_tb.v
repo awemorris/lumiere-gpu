@@ -117,7 +117,7 @@ module atg_rop_blend_tb;
 		rst_n <= 1'b1;
 		@(posedge clk);
 		for (n = 0; n < N; n = n + 1) begin
-			st_put(9'h072, {28'd0, v_fmt[n]});
+			st_put(9'h07D, {24'd0, v_fmt[n] == 4'd0 ? 8'h28 : v_fmt[n] == 4'd1 ? 8'h20 : 8'h02});
 			st_put(9'h07A, {8'd0, v_bl[n]});
 			st_put(9'h07B, v_kc[n]);
 			st_put(9'h07C, {28'd0, v_wm[n]});
@@ -177,10 +177,17 @@ module atg_rop_blend_tb;
 			code = $fscanf(fd, "%c", tag);
 			if (tag == "S") begin
 				code = $fscanf(fd, " %h %h\n", sidx, sval);
-				if (sidx == 9'h07D || sidx == 9'h1BC)
+				if (sidx == 9'h07D)
+					st_put(sidx, {vk_to_ghci(sval[31:24]), vk_to_ghci(sval[23:16]),
+						vk_to_ghci(sval[15:8]),
+						(sval[7:0] == 8'd0) ? (v_fmt[N-1][1:0] == 2'd0 ? 8'h28 : v_fmt[N-1][1:0] == 2'd1 ? 8'h20 : 8'h02) : vk_to_ghci(sval[7:0])});
+				else if (sidx == 9'h1BC)
 					st_put(sidx, {vk_to_ghci(sval[31:24]), vk_to_ghci(sval[23:16]),
 						vk_to_ghci(sval[15:8]), vk_to_ghci(sval[7:0])});
-				else
+				else if (sidx == 9'h072) begin
+					v_fmt[N-1] = sval[3:0];
+					st_put(9'h07D, {24'd0, sval[1:0] == 2'd0 ? 8'h28 : sval[1:0] == 2'd1 ? 8'h20 : 8'h02});
+				end else
 					st_put(sidx, sval);
 			end else if (tag == "Q") begin
 				code = $fscanf(fd, " %d %d", sect, rt);

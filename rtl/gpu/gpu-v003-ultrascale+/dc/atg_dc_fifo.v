@@ -21,6 +21,7 @@ module atg_dc_fifo #(
 	// Write domain (w_clk)
 	input wire w_clk,
 	input wire w_rst_n,
+	input wire w_clr,
 	input wire w_valid,
 	output wire w_ready,
 	input wire [W-1:0] w_data,
@@ -81,7 +82,12 @@ module atg_dc_fifo #(
 	(* max_fanout = 16 *) reg w_ready_r;
 `endif
 
-	wire w_push = w_valid && w_ready_r;
+	reg w_flushing;
+	reg w_clr_tog;
+	(* ASYNC_REG = "TRUE" *) reg w_ack_tog1, w_ack_tog2;
+	reg r_clr_ack_tog;
+
+	wire w_push = w_valid && w_ready_r && !w_clr && !w_flushing;
 	wire [P-1:0] w_bin_p2;
 	wire unused_w_co;
 	am_add #(.W(P)) u_w_bin (
@@ -90,18 +96,9 @@ module atg_dc_fifo #(
 	wire [P-1:0] w_gray_p2 = w_bin_p2 ^ (w_bin_p2 >> 1);
 
 	wire [P-1:0] full_gray = {~w_rgray2[P-1:P-2], w_rgray2[P-3:0]};
-	wire [3:0] w_diff_eq, w_almost_eq;
-	assign w_diff_eq[0] = (w_gray[2:0]   == full_gray[2:0]);
-	assign w_diff_eq[1] = (w_gray[5:3]   == full_gray[5:3]);
-	assign w_diff_eq[2] = (w_gray[8:6]   == full_gray[8:6]);
-	assign w_diff_eq[3] = (w_gray[11:9]  == full_gray[11:9]);
-	assign w_almost_eq[0] = (w_gray_p1[2:0]  == full_gray[2:0]);
-	assign w_almost_eq[1] = (w_gray_p1[5:3]  == full_gray[5:3]);
-	assign w_almost_eq[2] = (w_gray_p1[8:6]  == full_gray[8:6]);
-	assign w_almost_eq[3] = (w_gray_p1[11:9] == full_gray[11:9]);
-	wire w_at_full = &w_diff_eq;
-	wire w_almost_full = &w_almost_eq;
-	assign w_ready = w_ready_r;
+	wire w_at_full = (w_gray == full_gray);
+	wire w_almost_full = (w_gray_p1 == full_gray);
+	assign w_ready = w_ready_r && !w_clr && !w_flushing;
 
 `ifdef SYNTH_KINTEX7
 	wire w_push_lo, w_push_hi, w_push_bin, w_push_bp1, w_push_gray, w_push_gp1;
@@ -181,6 +178,10 @@ module atg_dc_fifo #(
 			w_rgray1  <= {P{1'b0}};
 			w_rgray2  <= {P{1'b0}};
 			w_ready_r <= 1'b1;
+			w_flushing <= 1'b0;
+			w_clr_tog  <= 1'b0;
+			w_ack_tog1 <= 1'b0;
+			w_ack_tog2 <= 1'b0;
 `ifdef SYNTH_ASIC
 			w_ready_s0   <= 1'b1;
 			w_ready_s1   <= 1'b1;
@@ -198,35 +199,68 @@ module atg_dc_fifo #(
 			w_ready_gray <= 1'b1;
 `endif
 		end else begin
-			if (w_push_bin)
-				w_bin     <= w_bin_p1;
-			if (w_push_bp1)
-				w_bin_p1  <= w_bin_p2;
-			if (w_push_gray)
-				w_gray    <= w_gray_p1;
-			if (w_push_gp1)
-				w_gray_p1 <= w_gray_p2;
-			w_rgray1  <= r_gray;
-			w_rgray2  <= w_rgray1;
+			w_rgray1   <= r_gray;
+			w_rgray2   <= w_rgray1;
+			w_ack_tog1 <= r_clr_ack_tog;
+			w_ack_tog2 <= w_ack_tog1;
+			if (w_clr) begin
+				w_bin     <= {P{1'b0}};
+				w_bin_p1  <= {{(P-1){1'b0}}, 1'b1};
+				w_gray    <= {P{1'b0}};
+				w_gray_p1 <= {{(P-1){1'b0}}, 1'b1};
+				w_ready_r <= 1'b0;
+				if (!w_flushing) begin
+					w_flushing <= 1'b1;
+					w_clr_tog  <= !w_clr_tog;
+				end
 `ifdef SYNTH_ASIC
-			w_ready_r    <= next_w_ready;
-			w_ready_s0   <= next_w_ready;
-			w_ready_s1   <= next_w_ready;
-			w_ready_s2   <= next_w_ready;
-			w_ready_s3   <= next_w_ready;
-			w_ready_s4   <= next_w_ready;
-			w_ready_s5   <= next_w_ready;
-			w_ready_s6   <= next_w_ready;
-			w_ready_s7   <= next_w_ready;
-			w_ready_s8   <= next_w_ready;
-			w_ready_s9   <= next_w_ready;
-			w_ready_s10  <= next_w_ready;
-			w_ready_bin  <= next_w_ready;
-			w_ready_bp1  <= next_w_ready;
-			w_ready_gray <= next_w_ready;
-`else
-			w_ready_r <= !(w_at_full || (w_push && w_almost_full));
+				w_ready_s0   <= 1'b0; w_ready_s1   <= 1'b0; w_ready_s2   <= 1'b0;
+				w_ready_s3   <= 1'b0; w_ready_s4   <= 1'b0; w_ready_s5   <= 1'b0;
+				w_ready_s6   <= 1'b0; w_ready_s7   <= 1'b0; w_ready_s8   <= 1'b0;
+				w_ready_s9   <= 1'b0; w_ready_s10  <= 1'b0;
+				w_ready_bin  <= 1'b0; w_ready_bp1  <= 1'b0; w_ready_gray <= 1'b0;
 `endif
+			end else if (w_flushing) begin
+				if (w_ack_tog2 == w_clr_tog) begin
+					w_flushing <= 1'b0;
+					w_ready_r  <= 1'b1;
+`ifdef SYNTH_ASIC
+					w_ready_s0   <= 1'b1; w_ready_s1   <= 1'b1; w_ready_s2   <= 1'b1;
+					w_ready_s3   <= 1'b1; w_ready_s4   <= 1'b1; w_ready_s5   <= 1'b1;
+					w_ready_s6   <= 1'b1; w_ready_s7   <= 1'b1; w_ready_s8   <= 1'b1;
+					w_ready_s9   <= 1'b1; w_ready_s10  <= 1'b1;
+					w_ready_bin  <= 1'b1; w_ready_bp1  <= 1'b1; w_ready_gray <= 1'b1;
+`endif
+				end
+			end else begin
+				if (w_push_bin)
+					w_bin     <= w_bin_p1;
+				if (w_push_bp1)
+					w_bin_p1  <= w_bin_p2;
+				if (w_push_gray)
+					w_gray    <= w_gray_p1;
+				if (w_push_gp1)
+					w_gray_p1 <= w_gray_p2;
+`ifdef SYNTH_ASIC
+				w_ready_r    <= next_w_ready;
+				w_ready_s0   <= next_w_ready;
+				w_ready_s1   <= next_w_ready;
+				w_ready_s2   <= next_w_ready;
+				w_ready_s3   <= next_w_ready;
+				w_ready_s4   <= next_w_ready;
+				w_ready_s5   <= next_w_ready;
+				w_ready_s6   <= next_w_ready;
+				w_ready_s7   <= next_w_ready;
+				w_ready_s8   <= next_w_ready;
+				w_ready_s9   <= next_w_ready;
+				w_ready_s10  <= next_w_ready;
+				w_ready_bin  <= next_w_ready;
+				w_ready_bp1  <= next_w_ready;
+				w_ready_gray <= next_w_ready;
+`else
+				w_ready_r <= !(w_at_full || (w_push && w_almost_full));
+`endif
+			end
 		end
 	end
 
@@ -283,12 +317,10 @@ module atg_dc_fifo #(
 `else
 	wire r_pop = r_valid && r_ready;
 `endif
-	wire [3:0] r_diff_eq;
-	assign r_diff_eq[0] = (r_gray[2:0]  == r_wgray2[2:0]);
-	assign r_diff_eq[1] = (r_gray[5:3]  == r_wgray2[5:3]);
-	assign r_diff_eq[2] = (r_gray[8:6]  == r_wgray2[8:6]);
-	assign r_diff_eq[3] = (r_gray[11:9] == r_wgray2[11:9]);
-	wire bram_has_data = !(&r_diff_eq);
+	(* ASYNC_REG = "TRUE" *) reg r_clr_tog1, r_clr_tog2;
+	reg r_clr_tog3;
+	wire r_do_clr = (r_clr_tog2 != r_clr_tog3);
+	wire bram_has_data = (r_gray != r_wgray2) && !r_do_clr;
 
 	// Zero-bubble space tracking: occ tracks total items fetched from BRAM not yet consumed
 	wire fetch_space = !occ[2] || r_pop;
@@ -365,6 +397,23 @@ module atg_dc_fifo #(
 	end
 	always @(posedge r_clk or posedge r_rst_high) begin
 		if (r_rst_high) begin
+			ram_pipe_valid <= 1'b0;
+`ifdef SYNTH_ASIC
+			ram_pv_b0 <= 1'b0;
+			ram_pv_b1 <= 1'b0;
+			ram_pv_b2 <= 1'b0;
+			ram_pv_b3 <= 1'b0;
+			ram_pv_hi_b0 <= 1'b0;
+			ram_pv_hi_b1 <= 1'b0;
+			ram_pv_hi_b2 <= 1'b0;
+			ram_pv_hi_b3 <= 1'b0;
+			ram_pv_rd_b0 <= 1'b0;
+			ram_pv_rd_b1 <= 1'b0;
+			ram_pv_rd_b2 <= 1'b0;
+			ram_pv_rd_b3 <= 1'b0;
+			ram_pv_ctl2  <= 1'b0;
+`endif
+		end else if (r_do_clr) begin
 			ram_pipe_valid <= 1'b0;
 `ifdef SYNTH_ASIC
 			ram_pv_b0 <= 1'b0;
@@ -524,6 +573,10 @@ module atg_dc_fifo #(
 			r_gray           <= {P{1'b0}};
 			r_wgray1         <= {P{1'b0}};
 			r_wgray2         <= {P{1'b0}};
+			r_clr_tog1       <= 1'b0;
+			r_clr_tog2       <= 1'b0;
+			r_clr_tog3       <= 1'b0;
+			r_clr_ack_tog    <= 1'b0;
 			ram_rvalid       <= 1'b0;
 			f_wptr           <= 2'd0;
 			f_wptr_b0        <= 2'd0;
@@ -567,7 +620,35 @@ module atg_dc_fifo #(
 			occ2_bin         <= 1'b0;
 			occ2_gray        <= 1'b0;
 			occ2_ctl         <= 1'b0;
+		end else if (r_do_clr) begin
+			r_bin            <= {P{1'b0}};
+			r_gray           <= {P{1'b0}};
+			r_wgray1         <= {P{1'b0}};
+			r_wgray2         <= {P{1'b0}};
+			r_clr_tog1       <= w_clr_tog;
+			r_clr_tog2       <= r_clr_tog1;
+			r_clr_tog3       <= r_clr_tog2;
+			r_clr_ack_tog    <= r_clr_tog2;
+			ram_rvalid       <= 1'b0;
+			f_wptr           <= 2'd0;
+			f_wptr_b0        <= 2'd0; f_wptr_b1        <= 2'd0; f_wptr_b2        <= 2'd0; f_wptr_b3        <= 2'd0;
+			f_wptr_hi_b0     <= 2'd0; f_wptr_hi_b1     <= 2'd0; f_wptr_hi_b2     <= 2'd0; f_wptr_hi_b3     <= 2'd0;
+			f_rptr           <= 2'd0;
+			f_rptr_b0        <= 2'd0; f_rptr_b1        <= 2'd0; f_rptr_b2        <= 2'd0; f_rptr_b3        <= 2'd0;
+			f_count          <= 3'd0;
+			f_has_b0         <= 1'b0; f_has_b1         <= 1'b0; f_has_b2         <= 1'b0; f_has_b3         <= 1'b0;
+			f_has_hi_b0      <= 1'b0; f_has_hi_b1      <= 1'b0; f_has_hi_b2      <= 1'b0; f_has_hi_b3      <= 1'b0;
+			f_has_rd_b0      <= 1'b0; f_has_rd_b1      <= 1'b0; f_has_rd_b2      <= 1'b0; f_has_rd_b3      <= 1'b0;
+			f_has_ctl2       <= 1'b0;
+			r_valid_q        <= 1'b0;
+			r_valid_b0       <= 1'b0; r_valid_b1       <= 1'b0; r_valid_b2       <= 1'b0; r_valid_b3       <= 1'b0;
+			r_valid_tgen_q   <= 7'd0;
+			r_valid_ren_m    <= 1'b0; r_valid_ren_bin  <= 1'b0; r_valid_ren_gray <= 1'b0;
+			occ              <= 3'd0;
+			occ2_m           <= 1'b0; occ2_bin         <= 1'b0; occ2_gray        <= 1'b0; occ2_ctl         <= 1'b0;
 		end else begin
+			r_clr_tog1       <= w_clr_tog;
+			r_clr_tog2       <= r_clr_tog1;
 			r_bin            <= r_bin_next;
 			r_gray           <= r_gray_next;
 			r_wgray1         <= w_gray;
@@ -636,12 +717,32 @@ module atg_dc_fifo #(
 			r_gray          <= {P{1'b0}};
 			r_wgray1        <= {P{1'b0}};
 			r_wgray2        <= {P{1'b0}};
+			r_clr_tog1      <= 1'b0;
+			r_clr_tog2      <= 1'b0;
+			r_clr_tog3      <= 1'b0;
+			r_clr_ack_tog   <= 1'b0;
+			ram_rvalid      <= 1'b0;
+			f_wptr          <= 2'd0;
+			f_rptr          <= 2'd0;
+			f_count         <= 3'd0;
+			occ             <= 3'd0;
+		end else if (r_do_clr) begin
+			r_bin           <= {P{1'b0}};
+			r_gray          <= {P{1'b0}};
+			r_wgray1        <= {P{1'b0}};
+			r_wgray2        <= {P{1'b0}};
+			r_clr_tog1      <= w_clr_tog;
+			r_clr_tog2      <= r_clr_tog1;
+			r_clr_tog3      <= r_clr_tog2;
+			r_clr_ack_tog   <= r_clr_tog2;
 			ram_rvalid      <= 1'b0;
 			f_wptr          <= 2'd0;
 			f_rptr          <= 2'd0;
 			f_count         <= 3'd0;
 			occ             <= 3'd0;
 		end else begin
+			r_clr_tog1      <= w_clr_tog;
+			r_clr_tog2      <= r_clr_tog1;
 			r_bin           <= r_bin_next;
 			r_gray          <= r_gray_next;
 			r_wgray1        <= w_gray;

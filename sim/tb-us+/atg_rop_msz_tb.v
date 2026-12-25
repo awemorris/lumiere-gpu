@@ -33,7 +33,7 @@ module atg_rop_msz_tb;
 	wire [15:0] o_smask;
 	wire [511:0] o_color, o_sdepth;
 
-	atg_rop_ms dut (.clk(clk), .rst_n(rst_n), .st_we(st_we), .st_idx(st_idx),
+	atg_rop_ms dut (.clk(clk), .rst_n(rst_n), .sess_abort(1'b0), .st_we(st_we), .st_idx(st_idx),
 		.st_wdata(st_wdata), .i_valid(i_valid), .i_ready(i_ready), .i_xy(32'h00020004),
 		.i_mask(i_mask), .i_color(512'd0), .i_color1(512'd0), .i_depth(i_depth), .i_dbg(1'b0), .i_aux(i_aux),
 		.o_valid(o_valid), .o_ready(o_ready), .o_xy(o_xy), .o_smask(o_smask),

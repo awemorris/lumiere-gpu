@@ -428,8 +428,7 @@ wire we_fmts0_lo, we_fmts0_hi, we_fmts1_lo, we_fmts1_hi, we_kc8_lo, we_kc8_hi;
 	generate
 	for (grt = 0; grt < 8; grt = grt + 1) begin : g_cfg
 	wire [7:0] fsel_k = fmts[8 * grt +: 8];
-	wire [7:0] vk_comb = (grt == 0 && fsel_k == 8'd0) ?
-			(fmt0 == 2'd0 ? 8'h28 : fmt0 == 2'd1 ? 8'h20 : 8'h02) : fsel_k;
+	wire [7:0] vk_comb = fsel_k;
 
 		(* rom_style = "distributed", ram_style = "distributed" *)
 	reg [7:0] r_vk_s0_a;
@@ -448,8 +447,8 @@ wire we_fmts0_lo, we_fmts0_hi, we_fmts1_lo, we_fmts1_hi, we_kc8_lo, we_kc8_hi;
 `endif
 		always @(posedge wpix_st_clk or negedge rst_n) begin
 			if (!rst_n) begin
-				r_vk_s0_a <= 8'h28;
-				r_vk_s0_b <= 8'h28;
+				r_vk_s0_a <= 8'd0;
+				r_vk_s0_b <= 8'd0;
 				r_wm_s0 <= 4'hF;
 				r_bl_s0 <= 27'd0;
 				r_ms4_s0 <= 1'b0;
@@ -1705,10 +1704,10 @@ reg [7:0] p2_hit_rep [0:3];
 
 localparam [31:0] LS32 = LINE_SHIFT;
 `ifdef CFG_ROP_DUAL_SOURCE
-wire unused_ok = &{1'b0, f_idle, unused_yrs_hi, LS32[31:4], bl[22:1], i_idle,
+wire unused_ok = &{1'b0, f_idle, unused_yrs_hi, LS32[31:4], bl[22:1], i_idle, fmt0,
 		b_pix, i_reg_off0, i_reg_off1, i_reg_rt, i_reg_color, i_reg_mask, mk_comb};
 `else
-wire unused_ok = &{1'b0, f_idle, unused_yrs_hi, LS32[31:4], bl[22:1], i_idle, i_src1,
+wire unused_ok = &{1'b0, f_idle, unused_yrs_hi, LS32[31:4], bl[22:1], i_idle, i_src1, fmt0,
 		b_pix, i_reg_off0, i_reg_off1, i_reg_rt, i_reg_color, i_reg_mask, mk_comb};
 `endif
 endmodule

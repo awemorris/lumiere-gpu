@@ -333,40 +333,56 @@ wire [31:0] ms_st_wdata, ds_st_wdata, occ_st_wdata, blend_st_wdata, wb_st_wdata;
 `else
 	wire occ_fire_late = d_valid && d_ready && d_beat[0] && !d_occ_skip;
 `endif
-	wire [15:0] occ_smask_mux = occ_fire_eds ? eds_rsp_smask : d_smask;
+	wire [15:0] occ_eds_m  = occ_fire_eds  ? eds_rsp_smask : 16'd0;
+	wire [15:0] occ_late_m = occ_fire_late ? d_smask       : 16'd0;
 
-	wire [2:0] d_pop4_0 = pop4_lut(occ_smask_mux[3:0]);
-	wire [2:0] d_pop4_1 = pop4_lut(occ_smask_mux[7:4]);
-	wire [2:0] d_pop4_2 = pop4_lut(occ_smask_mux[11:8]);
-	wire [2:0] d_pop4_3 = pop4_lut(occ_smask_mux[15:12]);
-wire [3:0] pop_s01, pop_s23;
-wire [1:0] d_pop_co_unused;
-	am_add #(.W(4)) u_add_pop01 (.a({1'b0, d_pop4_0}), .b({1'b0, d_pop4_1}), .ci(1'b0), .s(pop_s01), .co(d_pop_co_unused[0]));
-	am_add #(.W(4)) u_add_pop23 (.a({1'b0, d_pop4_2}), .b({1'b0, d_pop4_3}), .ci(1'b0), .s(pop_s23), .co(d_pop_co_unused[1]));
+	wire [3:0] eds_s01, eds_s23, late_s01, late_s23;
+	wire [3:0] d_pop_co_unused;
+	am_add #(.W(4)) u_add_epop01 (.a({1'b0, pop4_lut(occ_eds_m[3:0])}),   .b({1'b0, pop4_lut(occ_eds_m[7:4])}),   .ci(1'b0), .s(eds_s01),  .co(d_pop_co_unused[0]));
+	am_add #(.W(4)) u_add_epop23 (.a({1'b0, pop4_lut(occ_eds_m[11:8])}),  .b({1'b0, pop4_lut(occ_eds_m[15:12])}), .ci(1'b0), .s(eds_s23),  .co(d_pop_co_unused[1]));
+	am_add #(.W(4)) u_add_lpop01 (.a({1'b0, pop4_lut(occ_late_m[3:0])}),  .b({1'b0, pop4_lut(occ_late_m[7:4])}),  .ci(1'b0), .s(late_s01), .co(d_pop_co_unused[2]));
+	am_add #(.W(4)) u_add_lpop23 (.a({1'b0, pop4_lut(occ_late_m[11:8])}), .b({1'b0, pop4_lut(occ_late_m[15:12])}),.ci(1'b0), .s(late_s23), .co(d_pop_co_unused[3]));
 
-reg occ_v0, occ_inc_v;
-reg [3:0] occ_p01, occ_p23;
-reg [4:0] occ_inc_n;
-wire [4:0] occ_sum;
-wire occ_sum_co_u;
-	am_add #(.W(5)) u_add_pop16 (.a({1'b0, occ_p01}), .b({1'b0, occ_p23}), .ci(1'b0), .s(occ_sum), .co(occ_sum_co_u));
-wire rop_pop_unused_ok = &{1'b0, d_pop_co_unused, occ_sum_co_u};
+	reg occ_v0, occ_inc_v;
+	reg [3:0] occ_ep01, occ_ep23, occ_lp01, occ_lp23;
+	reg [4:0] occ_inc_n, occ_pend;
+	wire [4:0] occ_esum, occ_lsum, occ_pend_ovf;
+	wire [5:0] occ_both, occ_tot;
+	wire [4:0] occ_sum_co_u;
+	am_add #(.W(5)) u_add_epop16 (.a({1'b0, occ_ep01}), .b({1'b0, occ_ep23}), .ci(1'b0), .s(occ_esum), .co(occ_sum_co_u[0]));
+	am_add #(.W(5)) u_add_lpop16 (.a({1'b0, occ_lp01}), .b({1'b0, occ_lp23}), .ci(1'b0), .s(occ_lsum), .co(occ_sum_co_u[1]));
+	am_add #(.W(6)) u_add_both   (.a({1'b0, occ_esum}), .b({1'b0, occ_lsum}), .ci(1'b0), .s(occ_both), .co(occ_sum_co_u[2]));
+	am_add #(.W(6)) u_add_tot    (.a(occ_both), .b({1'b0, occ_pend}), .ci(1'b0), .s(occ_tot), .co(occ_sum_co_u[3]));
+	am_add #(.W(5)) u_add_ovf    (.a(occ_tot[4:0]), .b(5'd1), .ci(1'b0), .s(occ_pend_ovf), .co(occ_sum_co_u[4]));
+	wire rop_pop_unused_ok = &{1'b0, d_pop_co_unused, occ_sum_co_u};
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			occ_v0 <= 1'b0;
-			occ_p01 <= 4'd0;
-			occ_p23 <= 4'd0;
+			occ_ep01 <= 4'd0;
+			occ_ep23 <= 4'd0;
+			occ_lp01 <= 4'd0;
+			occ_lp23 <= 4'd0;
 			occ_inc_v <= 1'b0;
 			occ_inc_n <= 5'd0;
+			occ_pend <= 5'd0;
 		end else if (sess_abort) begin
 			occ_v0 <= 1'b0;
 			occ_inc_v <= 1'b0;
+			occ_pend <= 5'd0;
 		end else begin
 			occ_v0 <= occ_fire_eds || occ_fire_late;
-			occ_p01 <= pop_s01;
-			occ_p23 <= pop_s23;
-			occ_inc_v <= occ_v0;
-			occ_inc_n <= occ_sum;
+			occ_ep01 <= eds_s01;
+			occ_ep23 <= eds_s23;
+			occ_lp01 <= late_s01;
+			occ_lp23 <= late_s23;
+			occ_inc_v <= occ_v0 || (occ_pend != 5'd0);
+			if (occ_tot[5]) begin
+				occ_inc_n <= 5'd31;
+				occ_pend  <= occ_pend_ovf;
+			end else begin
+				occ_inc_n <= occ_tot[4:0];
+				occ_pend  <= 5'd0;
+			end
 		end
 	end
 

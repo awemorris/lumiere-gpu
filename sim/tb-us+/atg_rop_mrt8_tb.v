@@ -63,6 +63,7 @@ module atg_rop_mrt8_tb;
 	) dut_wb (
 		.clk(clk),
 		.rst_n(rst_n),
+		.sess_abort(1'b0),
 		.st_we(st_we),
 		.st_idx(st_idx),
 		.st_wdata(st_wdata),
