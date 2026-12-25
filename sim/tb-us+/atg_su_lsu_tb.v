@@ -58,7 +58,7 @@ module atg_su_lsu_tb;
 	reg [31:0] at_old = 0;
 
 	atg_su_lsu #(.NPHYS(NPHYS)) dut (
-		.clk(clk), .rst_n(rst_n), .x_valid(x_valid), .x_warp(x_warp),
+		.clk(clk), .rst_n(rst_n), .sess_abort(1'b0), .x_valid(x_valid), .x_warp(x_warp),
 		.warp_stage({(NWARPS*2){1'b0}}), .x_grp(x_grp),
 		.x_last(x_last), .x_sbe(x_sbe), .x_pc(16'd0), .x_uop(x_uop), .x_a(x_a), .x_b(x_b),
 		.x_c(x_c), .x_mask(x_mask), .x_info(32'd0), .x_ready(x_ready),
