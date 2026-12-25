@@ -48,6 +48,7 @@ module mp_fan_pwm_tb;
 	mp_sysregs u_dut (
 		.clk            (clk),
 		.rst_n          (periph_rst_n),
+		.bus_rst_n      (periph_rst_n),
 		.s_axi_awaddr   (awaddr),
 		.s_axi_awprot   (3'b000),
 		.s_axi_awvalid  (awvalid),

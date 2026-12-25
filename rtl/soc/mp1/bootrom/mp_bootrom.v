@@ -20,6 +20,7 @@ module mp_bootrom #(
 ) (
 	input  wire        clk,
 	input  wire        rst_n,
+	input  wire        bus_rst_n,
 
 	/* AXI4-Lite 32-bit Slave */
 	input  wire [14:0] s_axi_awaddr,
@@ -64,32 +65,34 @@ module mp_bootrom #(
 		rdata_q = 32'd0;
 	end
 
+	wire bus_rst_eff_n = rst_n && bus_rst_n;
+
 	/* Read-only write responder: accept AW+W, return SLVERR (2'b10) */
 	reg aw_held;
 	reg w_held;
 
-	assign s_axi_awready = !aw_held && !s_axi_bvalid;
-	assign s_axi_wready  = !w_held  && !s_axi_bvalid;
+	assign s_axi_awready = bus_rst_eff_n && !aw_held && !s_axi_bvalid;
+	assign s_axi_wready  = bus_rst_eff_n && !w_held  && !s_axi_bvalid;
 	assign s_axi_bresp   = 2'b10; /* SLVERR: read-only ROM */
 
 	wire aw_fire = s_axi_awvalid && s_axi_awready;
 	wire w_fire  = s_axi_wvalid  && s_axi_wready;
-	wire wr_do   = (aw_held || aw_fire) && (w_held || w_fire) && !s_axi_bvalid;
+	wire wr_do   = bus_rst_eff_n && (aw_held || aw_fire) && (w_held || w_fire) && !s_axi_bvalid;
 
 	/* Read path: 1-cycle synchronous BRAM latency */
-	assign s_axi_arready = !s_axi_rvalid;
+	assign s_axi_arready = bus_rst_eff_n && !s_axi_rvalid;
 	assign s_axi_rresp   = 2'b00; /* OKAY */
 	assign s_axi_rdata   = rdata_q;
 
-	wire rd_fire = s_axi_arvalid && s_axi_arready;
+	wire rd_fire = bus_rst_eff_n && s_axi_arvalid && s_axi_arready;
 
 	always @(posedge clk) begin
 		if (rd_fire)
 			rdata_q <= rom[s_axi_araddr[AW+1:2]];
 	end
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge clk or negedge bus_rst_eff_n) begin
+		if (!bus_rst_eff_n) begin
 			aw_held      <= 1'b0;
 			w_held       <= 1'b0;
 			s_axi_bvalid <= 1'b0;

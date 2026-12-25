@@ -32,6 +32,7 @@ module mp_uart16550 #(
 ) (
 	input  wire        clk,
 	input  wire        rst_n,
+	input  wire        bus_rst_n,
 
 	/* AXI4-Lite 32-bit Slave */
 	input  wire [11:0] s_axi_awaddr,
@@ -74,21 +75,23 @@ module mp_uart16550 #(
 	reg [31:0] w_data_q;
 	reg [3:0]  w_strb_q;
 
-	assign s_axi_awready = !aw_held && !s_axi_bvalid;
-	assign s_axi_wready  = !w_held  && !s_axi_bvalid;
+	wire bus_rst_eff_n = rst_n && bus_rst_n;
+
+	assign s_axi_awready = bus_rst_eff_n && !aw_held && !s_axi_bvalid;
+	assign s_axi_wready  = bus_rst_eff_n && !w_held  && !s_axi_bvalid;
 	assign s_axi_bresp   = 2'b00; /* OKAY */
 
 	wire aw_fire = s_axi_awvalid && s_axi_awready;
 	wire w_fire  = s_axi_wvalid  && s_axi_wready;
 
-	wire        wr_do   = (aw_held || aw_fire) && (w_held || w_fire) && !s_axi_bvalid;
+	wire        wr_do   = bus_rst_eff_n && (aw_held || aw_fire) && (w_held || w_fire) && !s_axi_bvalid;
 	wire [11:0] wr_addr = aw_held ? aw_addr_q : s_axi_awaddr;
 	wire [31:0] wr_data = w_held  ? w_data_q  : s_axi_wdata;
 	wire [3:0]  wr_strb = w_held  ? w_strb_q  : s_axi_wstrb;
 
-	assign s_axi_arready = !s_axi_rvalid;
+	assign s_axi_arready = bus_rst_eff_n && !s_axi_rvalid;
 	assign s_axi_rresp   = 2'b00; /* OKAY */
-	wire   rd_do         = s_axi_arvalid && s_axi_arready;
+	wire   rd_do         = bus_rst_eff_n && s_axi_arvalid && s_axi_arready;
 
 	/* UART registers */
 	reg [7:0]  ier;
@@ -352,9 +355,9 @@ module mp_uart16550 #(
 	wire [7:0] lsr_val = {1'b0, (tx_empty && !tx_busy), tx_empty, 3'b000, oe_flag, !rx_empty};
 	wire [7:0] rx_head = rx_empty ? 8'h00 : rx_mem[rx_rptr[FIFO_DEPTH_LOG2-1:0]];
 
-	/* AXI4-Lite register write & read logic */
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	/* AXI4-Lite bus interface state (reset on bus_rst_eff_n so mid-MMIO halt never strands RVALID/BVALID) */
+	always @(posedge clk or negedge bus_rst_eff_n) begin
+		if (!bus_rst_eff_n) begin
 			aw_held      <= 1'b0;
 			aw_addr_q    <= 12'd0;
 			w_held       <= 1'b0;
@@ -363,13 +366,7 @@ module mp_uart16550 #(
 			s_axi_bvalid <= 1'b0;
 			s_axi_rvalid <= 1'b0;
 			s_axi_rdata  <= 32'd0;
-			ier          <= 8'h00;
-			lcr          <= 8'h03; /* 8N1 */
-			mcr          <= 8'h00;
-			scr          <= 8'h00;
-			div_q        <= DEFAULT_DIV;
 		end else begin
-			/* Write address / data hold */
 			if (aw_fire && !wr_do) begin
 				aw_held   <= 1'b1;
 				aw_addr_q <= s_axi_awaddr;
@@ -384,23 +381,10 @@ module mp_uart16550 #(
 				aw_held      <= 1'b0;
 				w_held       <= 1'b0;
 				s_axi_bvalid <= 1'b1;
-				if (wr_strb[0]) begin
-					case (wr_addr[4:2])
-						3'd0: if (dlab) div_q[7:0]  <= wr_data[7:0];
-						3'd1: if (dlab) div_q[15:8] <= wr_data[7:0];
-						      else      ier         <= {4'd0, wr_data[3:0]};
-						3'd2: ; /* FCR handled above */
-						3'd3: lcr <= wr_data[7:0];
-						3'd4: mcr <= wr_data[7:0];
-						3'd7: scr <= wr_data[7:0];
-						default: ;
-					endcase
-				end
 			end else if (s_axi_bvalid && s_axi_bready) begin
 				s_axi_bvalid <= 1'b0;
 			end
 
-			/* Read channel */
 			if (rd_do) begin
 				s_axi_rvalid <= 1'b1;
 				case (s_axi_araddr[4:2])
@@ -416,6 +400,28 @@ module mp_uart16550 #(
 			end else if (s_axi_rvalid && s_axi_rready) begin
 				s_axi_rvalid <= 1'b0;
 			end
+		end
+	end
+
+	/* UART configuration registers (preserved across bus_rst_n; reset only on rst_n) */
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			ier   <= 8'h00;
+			lcr   <= 8'h03; /* 8N1 */
+			mcr   <= 8'h00;
+			scr   <= 8'h00;
+			div_q <= DEFAULT_DIV;
+		end else if (wr_do && wr_strb[0]) begin
+			case (wr_addr[4:2])
+				3'd0: if (dlab) div_q[7:0]  <= wr_data[7:0];
+				3'd1: if (dlab) div_q[15:8] <= wr_data[7:0];
+				      else      ier         <= {4'd0, wr_data[3:0]};
+				3'd2: ; /* FCR handled above */
+				3'd3: lcr <= wr_data[7:0];
+				3'd4: mcr <= wr_data[7:0];
+				3'd7: scr <= wr_data[7:0];
+				default: ;
+			endcase
 		end
 	end
 

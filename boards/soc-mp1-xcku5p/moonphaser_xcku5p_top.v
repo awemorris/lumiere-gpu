@@ -813,7 +813,7 @@ module moonphaser_xcku5p_top #(
 	/* -------------------------------------------------------------------- */
 	wire [31:0] bootrom_rdata_raw;
 	mp_bootrom #(.AW(13), .INIT_FILE(BOOTROM_INIT)) u_bootrom (
-		.clk(periph_clk), .rst_n(periph_rst_n),
+		.clk(periph_clk), .rst_n(periph_rst_n), .bus_rst_n(soc_rst_n_p),
 		.s_axi_awaddr(m0_awaddr), .s_axi_awprot(m0_awprot), .s_axi_awvalid(m0_awvalid), .s_axi_awready(m0_awready),
 		.s_axi_wdata (m0_wdata),  .s_axi_wstrb (m0_wstrb),  .s_axi_wvalid (m0_wvalid),  .s_axi_wready (m0_wready),
 		.s_axi_bresp (m0_bresp),  .s_axi_bvalid(m0_bvalid), .s_axi_bready (m0_bready),
@@ -825,8 +825,8 @@ module moonphaser_xcku5p_top #(
 		if (ENABLE_JTAG_DEBUG != 0) begin : g_boot_ddr_trampoline
 			/* RV64-safe 3-instruction DDR4 trampoline (0x10000..0x10008 -> 0x0000_0000_8000_0000) */
 			reg [12:0] boot_ar_q;
-			always @(posedge periph_clk or negedge periph_rst_n) begin
-				if (!periph_rst_n)
+			always @(posedge periph_clk or negedge soc_rst_n_p) begin
+				if (!soc_rst_n_p)
 					boot_ar_q <= 13'd0;
 				else if (m0_arvalid && m0_arready)
 					boot_ar_q <= m0_araddr[14:2];
@@ -851,7 +851,7 @@ module moonphaser_xcku5p_top #(
 	);
 
 	mp_uart16550 #(.DEFAULT_DIV(16'd54), .HAS_RX_INJ(ENABLE_JTAG_DEBUG)) u_uart0 (
-		.clk(periph_clk), .rst_n(periph_rst_n),
+		.clk(periph_clk), .rst_n(periph_rst_n), .bus_rst_n(soc_rst_n_p),
 		.s_axi_awaddr(m2_awaddr), .s_axi_awprot(m2_awprot), .s_axi_awvalid(m2_awvalid), .s_axi_awready(m2_awready),
 		.s_axi_wdata (m2_wdata),  .s_axi_wstrb (m2_wstrb),  .s_axi_wvalid (m2_wvalid),  .s_axi_wready (m2_wready),
 		.s_axi_bresp (m2_bresp),  .s_axi_bvalid(m2_bvalid), .s_axi_bready (m2_bready),
@@ -876,7 +876,7 @@ module moonphaser_xcku5p_top #(
 		.CLK_FREQ_GPU   (GPU_CLK_HZ),
 		.MEM_SIZE_MB    (32'd1024)
 	) u_sysregs (
-		.clk(periph_clk), .rst_n(periph_rst_n),
+		.clk(periph_clk), .rst_n(periph_rst_n), .bus_rst_n(soc_rst_n_p),
 		.s_axi_awaddr(m3_awaddr), .s_axi_awprot(m3_awprot), .s_axi_awvalid(m3_awvalid), .s_axi_awready(m3_awready),
 		.s_axi_wdata (m3_wdata),  .s_axi_wstrb (m3_wstrb),  .s_axi_wvalid (m3_wvalid),  .s_axi_wready (m3_wready),
 		.s_axi_bresp (m3_bresp),  .s_axi_bvalid(m3_bvalid), .s_axi_bready (m3_bready),
@@ -1292,12 +1292,19 @@ module moonphaser_xcku5p_top #(
 
 			always @(posedge periph_clk or negedge periph_rst_n) begin
 				if (!periph_rst_n) begin
+					u2_dlab_q <= 1'b0;
+				end else if (soc_rst_n_p && u2_wr_done && u2_wr_s0 && (u2_wr_addr == 6'h0C)) begin
+					u2_dlab_q <= u2_wr_data[7];
+				end
+			end
+
+			always @(posedge periph_clk or negedge soc_rst_n_p) begin
+				if (!soc_rst_n_p) begin
 					u2_aw_held       <= 1'b0;
 					u2_w_held        <= 1'b0;
 					u2_awaddr_q      <= 6'd0;
 					u2_wdata_q       <= 8'd0;
 					u2_wstrb0_q      <= 1'b0;
-					u2_dlab_q        <= 1'b0;
 					uart_snoop_valid <= 1'b0;
 					uart_snoop_byte  <= 8'd0;
 				end else begin
@@ -1305,8 +1312,6 @@ module moonphaser_xcku5p_top #(
 					if (u2_wr_done) begin
 						u2_aw_held <= 1'b0;
 						u2_w_held  <= 1'b0;
-						if (u2_wr_s0 && (u2_wr_addr == 6'h0C))
-							u2_dlab_q <= u2_wr_data[7];
 						if (u2_wr_s0 && (u2_wr_addr == 6'h00) && !u2_dlab_q) begin
 							uart_snoop_valid <= 1'b1;
 							uart_snoop_byte  <= u2_wr_data;

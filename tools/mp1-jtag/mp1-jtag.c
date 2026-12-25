@@ -475,6 +475,32 @@ static int jtag_stream_read(jtag_ctx_t *j, uint32_t addr, uint8_t *buf, size_t l
 	return 0;
 }
 
+/* Validate & normalize a DDR4 byte range (accepts offset 0..1GiB-1 or CPU phys 0x80000000..0xBFFFFFFF).
+ * Rejects out-of-range addresses, zero length, and 1 GiB overflow instead of wrapping modulo 1 GiB. */
+static int parse_ddr_range(uint64_t addr, uint64_t len, uint32_t *off_out)
+{
+	const uint64_t DDR_SIZE = 0x40000000ULL; /* 1 GiB */
+	const uint64_t CPU_BASE = 0x80000000ULL;
+	uint64_t off;
+
+	if (addr < DDR_SIZE) {
+		off = addr;
+	} else if (addr >= CPU_BASE && addr < CPU_BASE + DDR_SIZE) {
+		off = addr - CPU_BASE;
+	} else {
+		fprintf(stderr, "ERROR: DDR address 0x%llx out of range (valid: 0x0..0x3fffffff or 0x80000000..0xbfffffff)\n",
+			(unsigned long long)addr);
+		return -1;
+	}
+	if (len == 0 || len > DDR_SIZE || off > DDR_SIZE - len) {
+		fprintf(stderr, "ERROR: DDR range [0x%llx, +0x%llx) exceeds 1 GiB DDR4 window\n",
+			(unsigned long long)addr, (unsigned long long)len);
+		return -1;
+	}
+	*off_out = (uint32_t)off;
+	return 0;
+}
+
 static void usage(const char *prog)
 {
 	fprintf(stderr,
@@ -564,17 +590,29 @@ int main(int argc, char **argv)
 		}
 	} else if (strcmp(cmd, "poke") == 0) {
 		if (argi + 2 > argc) { usage(argv[0]); rc = 2; goto out; }
-		uint32_t addr = (uint32_t)strtoul(argv[argi], NULL, 0);
-		uint32_t val  = (uint32_t)strtoul(argv[argi + 1], NULL, 0);
-		if (jtag_cmd(&j, CMD_SET_ADDR, addr & 0x3FFFFFFFu, &fl, &data) < 0 ||
+		uint64_t raw_addr = strtoull(argv[argi], NULL, 0);
+		uint32_t val      = (uint32_t)strtoul(argv[argi + 1], NULL, 0);
+		uint32_t addr     = 0;
+		if ((raw_addr & 3ULL) != 0 || parse_ddr_range(raw_addr, 4ULL, &addr) < 0) {
+			fprintf(stderr, "ERROR: poke address must be 4-byte aligned within 1 GiB DDR4\n");
+			rc = 2; goto out;
+		}
+		if (jtag_cmd(&j, CMD_SET_ADDR, addr, &fl, &data) < 0 ||
 		    jtag_cmd(&j, CMD_WRITE32, val, &fl, &data) < 0 ||
 		    jtag_wait_idle_and_check(&j, "poke") < 0)
 			rc = 1;
 	} else if (strcmp(cmd, "peek") == 0) {
 		if (argi + 1 > argc) { usage(argv[0]); rc = 2; goto out; }
-		uint32_t addr = (uint32_t)strtoul(argv[argi], NULL, 0);
-		if (jtag_cmd(&j, CMD_SET_ADDR, addr & 0x3FFFFFFFu, &fl, &data) < 0 ||
+		uint64_t raw_addr = strtoull(argv[argi], NULL, 0);
+		uint32_t addr     = 0;
+		if ((raw_addr & 3ULL) != 0 || parse_ddr_range(raw_addr, 4ULL, &addr) < 0) {
+			fprintf(stderr, "ERROR: peek address must be 4-byte aligned within 1 GiB DDR4\n");
+			rc = 2; goto out;
+		}
+		if (jtag_cmd(&j, CMD_SET_ADDR, addr, &fl, &data) < 0 ||
 		    jtag_cmd(&j, CMD_READ32, 0, &fl, &data) < 0 ||
+		    jtag_wait_idle_and_check(&j, "peek") < 0 ||
+		    jtag_cmd(&j, CMD_GET_DATA, 0, &fl, &data) < 0 ||
 		    jtag_cmd(&j, CMD_GET_DATA, 0, &fl, &data) < 0) {
 			rc = 1;
 		} else {
@@ -582,11 +620,12 @@ int main(int argc, char **argv)
 		}
 	} else if (strcmp(cmd, "write") == 0) {
 		if (argi + 2 > argc) { usage(argv[0]); rc = 2; goto out; }
-		uint32_t addr = (uint32_t)strtoul(argv[argi], NULL, 0);
-		const char *path = argv[argi + 1];
-		bool verify = (argi + 2 < argc && strcmp(argv[argi + 2], "--verify") == 0);
-		if ((addr & 31u) != 0) {
-			fprintf(stderr, "ERROR: write address 0x%08x must be 32-byte aligned\n", addr);
+		uint64_t raw_addr = strtoull(argv[argi], NULL, 0);
+		const char *path  = argv[argi + 1];
+		bool verify       = (argi + 2 < argc && strcmp(argv[argi + 2], "--verify") == 0);
+		if ((raw_addr & 31ULL) != 0) {
+			fprintf(stderr, "ERROR: write address 0x%llx must be 32-byte aligned\n",
+				(unsigned long long)raw_addr);
 			rc = 2; goto out;
 		}
 		FILE *fp = fopen(path, "rb");
@@ -596,7 +635,11 @@ int main(int argc, char **argv)
 		fseek(fp, 0, SEEK_SET);
 		if (fsz <= 0) { fclose(fp); fprintf(stderr, "Empty file\n"); rc = 1; goto out; }
 		size_t orig_len = (size_t)fsz;
-		size_t pad_len = (orig_len + 31u) & ~(size_t)31u;
+		size_t pad_len  = (orig_len + 31u) & ~(size_t)31u;
+		uint32_t addr   = 0;
+		if (parse_ddr_range(raw_addr, (uint64_t)pad_len, &addr) < 0) {
+			fclose(fp); rc = 2; goto out;
+		}
 		uint8_t *buf = calloc(1, pad_len);
 		if (!buf || fread(buf, 1, orig_len, fp) != orig_len) {
 			fclose(fp); free(buf); fprintf(stderr, "Read failed\n"); rc = 1; goto out;
@@ -635,14 +678,19 @@ int main(int argc, char **argv)
 		free(buf);
 	} else if (strcmp(cmd, "read") == 0) {
 		if (argi + 3 > argc) { usage(argv[0]); rc = 2; goto out; }
-		uint32_t addr = (uint32_t)strtoul(argv[argi], NULL, 0);
-		size_t   len  = (size_t)strtoul(argv[argi + 1], NULL, 0);
-		const char *path = argv[argi + 2];
-		if ((addr & 31u) != 0 || len == 0) {
-			fprintf(stderr, "ERROR: read address must be 32-byte aligned and len > 0\n");
+		uint64_t raw_addr = strtoull(argv[argi], NULL, 0);
+		uint64_t raw_len  = strtoull(argv[argi + 1], NULL, 0);
+		const char *path  = argv[argi + 2];
+		if ((raw_addr & 31ULL) != 0 || raw_len == 0 || raw_len > 0x40000000ULL) {
+			fprintf(stderr, "ERROR: read address must be 32-byte aligned and 0 < len <= 1 GiB\n");
 			rc = 2; goto out;
 		}
+		size_t len     = (size_t)raw_len;
 		size_t pad_len = (len + 31u) & ~(size_t)31u;
+		uint32_t addr  = 0;
+		if (parse_ddr_range(raw_addr, (uint64_t)pad_len, &addr) < 0) {
+			rc = 2; goto out;
+		}
 		uint8_t *buf = malloc(pad_len);
 		if (!buf) { rc = 1; goto out; }
 		double t0 = now_sec();
@@ -686,9 +734,13 @@ int main(int argc, char **argv)
 					rc = 1;
 					break;
 				}
+				/* Print all bytes up to avail AND any trailing non-zero bytes popped after STAT */
 				uint32_t nbytes = (avail >= 4u) ? 4u : avail;
-				for (uint32_t b = 0; b < nbytes; b++)
-					putchar((int)((data >> (b * 8u)) & 0xFFu));
+				for (uint32_t b = 0; b < 4u; b++) {
+					uint8_t ch = (uint8_t)((data >> (b * 8u)) & 0xFFu);
+					if (b < nbytes || ch != 0u)
+						putchar((int)ch);
+				}
 				avail -= nbytes;
 			}
 			fflush(stdout);
@@ -699,7 +751,8 @@ int main(int argc, char **argv)
 		if (argi + 1 > argc) { usage(argv[0]); rc = 2; goto out; }
 		const char *s = argv[argi];
 		for (size_t i = 0; s[i] != '\0'; i++) {
-			if (jtag_cmd(&j, CMD_UART_RX_PUSH, (uint8_t)s[i], &fl, &data) < 0) {
+			if (jtag_cmd(&j, CMD_UART_RX_PUSH, (uint8_t)s[i], &fl, &data) < 0 ||
+			    jtag_wait_idle_and_check(&j, "uart-tx") < 0) {
 				rc = 1;
 				break;
 			}
