@@ -27,7 +27,8 @@
 
 module mp_uart16550 #(
 	parameter [15:0] DEFAULT_DIV = 16'd54,
-	parameter FIFO_DEPTH_LOG2    = 4
+	parameter FIFO_DEPTH_LOG2    = 4,
+	parameter HAS_RX_INJ         = 0
 ) (
 	input  wire        clk,
 	input  wire        rst_n,
@@ -57,7 +58,11 @@ module mp_uart16550 #(
 	/* UART pins & IRQ */
 	output wire        uart_tx_o,
 	input  wire        uart_rx_i,
-	output wire        irq_o
+	output wire        irq_o,
+
+	/* Optional JTAG RX byte injection (active only when HAS_RX_INJ != 0) */
+	input  wire        rx_inj_valid_i,
+	input  wire [7:0]  rx_inj_data_i
 );
 	localparam FIFO_DEPTH = (1 << FIFO_DEPTH_LOG2);
 	localparam PTR_W      = FIFO_DEPTH_LOG2 + 1;
@@ -243,8 +248,17 @@ module mp_uart16550 #(
 				rx_wptr <= {PTR_W{1'b0}};
 				rx_rptr <= {PTR_W{1'b0}};
 				oe_flag <= 1'b0;
-			end else if (rx_pop) begin
-				rx_rptr <= rx_rptr + {{(PTR_W-1){1'b0}}, 1'b1};
+			end else begin
+				if (rx_pop)
+					rx_rptr <= rx_rptr + {{(PTR_W-1){1'b0}}, 1'b1};
+				if ((HAS_RX_INJ != 0) && rx_inj_valid_i) begin
+					if (!rx_full) begin
+						rx_mem[rx_wptr[FIFO_DEPTH_LOG2-1:0]] <= rx_inj_data_i;
+						rx_wptr <= rx_wptr + {{(PTR_W-1){1'b0}}, 1'b1};
+					end else begin
+						oe_flag <= 1'b1;
+					end
+				end
 			end
 
 			if (tick_16x) begin
@@ -407,7 +421,8 @@ module mp_uart16550 #(
 
 	/* verilator lint_off UNUSEDSIGNAL */
 	wire unused_ok = &{1'b0, s_axi_awprot, s_axi_arprot, wr_addr[11:5], wr_addr[1:0],
-	                   s_axi_araddr[11:5], s_axi_araddr[1:0], wr_data[31:8], wr_strb[3:1]};
+	                   s_axi_araddr[11:5], s_axi_araddr[1:0], wr_data[31:8], wr_strb[3:1],
+	                   rx_inj_valid_i, rx_inj_data_i};
 	/* verilator lint_on UNUSEDSIGNAL */
 endmodule
 

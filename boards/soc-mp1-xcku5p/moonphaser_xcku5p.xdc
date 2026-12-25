@@ -23,8 +23,9 @@ set_property IOSTANDARD DIFF_SSTL12 [get_ports ddr4_clk_n]
 ## RTL8211EG GMII RX Clock (125 MHz @ 1000BASE-T, HDGC pin D14, Bank 87, VCCO_87 = +3.3V)
 create_clock -name eth_rx_clk -period 8.000 [get_ports eth_rx_clk]
 
-## JTAG BSCANE2 TCK (30 MHz max)
-create_clock -name tck -period 33.333 [get_pins -hier -filter {NAME =~ *u_jtag/bscan/TCK}]
+## JTAG BSCANE2 TCK (30 MHz max: USER2 GPU debug + USER3 SoC debug when enabled)
+create_clock -name tck     -period 33.333 [get_pins -quiet -hier -filter {NAME =~ *u_jtag/bscan/TCK}]
+create_clock -name tck_dbg -period 33.333 [get_pins -quiet -hier -filter {NAME =~ *u_jtag_dbg/bscan_dbg/TCK}]
 
 ## PCIe Gen3 x4 100 MHz differential reference clock (GTY Quad X0Y15 / PCIE4 X0Y0)
 create_clock -name pcie_refclk -period 10.000 [get_ports pcie_refclk_p]
@@ -40,7 +41,8 @@ set_clock_groups -asynchronous \
 	-group [get_clocks -include_generated_clocks -of_objects [get_pins -hier -filter {NAME =~ *u_clk/mmcm_px_eth/CLKOUT1 || NAME =~ *u_clk/mmcm_px_eth/CLKOUT3}]] \
 	-group [get_clocks -of_objects [get_pins -hier -filter {NAME =~ *u_clk/mmcm_px_eth/CLKOUT2}]] \
 	-group [get_clocks eth_rx_clk] \
-	-group [get_clocks tck]
+	-group [get_clocks -quiet tck] \
+	-group [get_clocks -quiet tck_dbg]
 
 ## HDMI0 TMDS 10:1 DDR serializer multicycle handoff (pclk 25 MHz -> pclk_5x 125 MHz)
 set_multicycle_path -quiet -setup 2 -end \

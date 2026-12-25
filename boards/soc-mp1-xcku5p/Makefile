@@ -22,7 +22,9 @@ PERIPH_SRCS := \
 	$(PERIPH_DIR)/sysregs/mp_fan_pwm_out.v \
 	$(PERIPH_DIR)/bootrom/mp_bootrom.v \
 	$(PERIPH_DIR)/bootrom/mp_ocm.v \
-	$(PERIPH_DIR)/axi/mp_soc_xbar.v
+	$(PERIPH_DIR)/axi/mp_soc_xbar.v \
+	$(PERIPH_DIR)/jtag/mp_jtag_debug.v \
+	$(PERIPH_DIR)/jtag/mp_jtag_ddr_mux.v
 
 PCIERP_SRCS := \
 	$(PERIPH_DIR)/pcierp/mp_pcie_rp_csr.v \
@@ -40,6 +42,7 @@ BOARD_SRCS := \
 	$(CURDIR)/lib/moonphaser_clk.v \
 	$(CURDIR)/lib/moonphaser_mig.v \
 	$(CURDIR)/lib/moonphaser_jtag.v \
+	$(CURDIR)/lib/moonphaser_jtag_dbg.v \
 	$(CURDIR)/moonphaser_xcku5p_top.v
 
 .PHONY: bootrom lint-periph lint-top clean
@@ -60,6 +63,10 @@ lint-periph:
 		$(PERIPH_DIR)/eth/mp_eth_dma.v $(PERIPH_DIR)/eth/mp_eth_gmii.v
 	verilator --lint-only -Wall -Wno-DECLFILENAME --top-module mp_soc_xbar \
 		$(PERIPH_DIR)/axi/mp_soc_xbar.v
+	verilator --lint-only -Wall --top-module mp_jtag_debug \
+		$(LIB_RTL_DIR)/bus/am_sync.v $(PERIPH_DIR)/jtag/mp_jtag_debug.v
+	verilator --lint-only -Wall --top-module mp_jtag_ddr_mux \
+		$(PERIPH_DIR)/jtag/mp_jtag_ddr_mux.v
 	verilator --lint-only -Wall -Wno-DECLFILENAME --top-module mp_pcie_rp_xcku5p \
 		$(PCIERP_SRCS) $(PCIERP_STUB) $(STUBS)
 
