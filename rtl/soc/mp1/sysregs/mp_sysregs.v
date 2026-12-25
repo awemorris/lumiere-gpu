@@ -16,7 +16,8 @@
  *                              [2]=gpu_irq, [3]=sdio_irq, [4]=eth_irq, [5]=uart_irq,
  *                              [6]=pcie_lnk_up, [7]=pcie_irq
  *   0x0C LED_CTRL        (RW): [7:0]=led_sw_val, [8]=led_sw_en (0=HW status, 1=SW)
- *   0x10 FAN_PWM         (RW): [7:0]=duty (0..255, default 255), [8]=en (default 1; 0=fail-safe 100%)
+ *   0x10 FAN_PWM         (RW): [7:0]=duty (0..255, default 255, floor FAN_MIN_DUTY=64),
+ *                              [8]=en (default 1; 0=fail-safe 100%)
  *   0x14 RESET_CTRL      (RW): [0]=gpu_rst_n, [1]=sdio_rst_n, [2]=eth_rst_n,
  *                              [3]=pcie_rst_n (default 4'b1111)
  *   0x18 CLK_FREQ_CPU    (RO): CPU clock frequency in Hz
@@ -38,7 +39,8 @@ module mp_sysregs #(
 	parameter [31:0] CLK_FREQ_CPU    = 32'd200_000_000,
 	parameter [31:0] CLK_FREQ_PERIPH = 32'd100_000_000,
 	parameter [31:0] CLK_FREQ_GPU    = 32'd300_000_000,
-	parameter [31:0] MEM_SIZE_MB     = 32'd1024
+	parameter [31:0] MEM_SIZE_MB     = 32'd1024,
+	parameter [7:0]  FAN_MIN_DUTY    = 8'd64
 ) (
 	input  wire        clk,
 	input  wire        rst_n,
@@ -129,8 +131,9 @@ module mp_sysregs #(
 		end
 	end
 
-	/* Fail-safe: fan_en == 0 forces 100% logical duty (full speed) */
-	assign fan_pwm_o = fan_en ? ((fan_duty == 8'hFF) ? 1'b1 : (pwm_cnt[11:4] < fan_duty)) : 1'b1;
+	/* Fail-safe: fan_en == 0 forces 100% logical duty; effective duty floored at FAN_MIN_DUTY */
+	wire [7:0] fan_duty_eff = (fan_duty < FAN_MIN_DUTY) ? FAN_MIN_DUTY : fan_duty;
+	assign fan_pwm_o = fan_en ? ((fan_duty_eff == 8'hFF) ? 1'b1 : (pwm_cnt[11:4] < fan_duty_eff)) : 1'b1;
 
 	/* Hardware heartbeat + status LEDs when led_sw_en == 0 */
 	wire [7:0] led_hw = {uptime_cnt[26], mmcm_locked_i, ddr4_cal_done_i,

@@ -64,7 +64,8 @@ set_property -dict { PACKAGE_PIN G15 IOSTANDARD LVCMOS18 } [get_ports {led[6]}]
 set_property -dict { PACKAGE_PIN E22 IOSTANDARD LVCMOS18 } [get_ports {led[7]}]
 set_false_path -to [get_ports {led[*]}]
 
-## Cooling fan PWM (LVCMOS18, active-low: 0 = full speed, 1 = stopped)
+## Cooling fan PWM (LVCMOS18, active-low: 0 = full speed, 1 = stopped;
+## XDC PULLDOWN applies post-config; pre-config safety is board HW PUDC_B 2K/+1.8V & R249 20K/GND)
 set_property -dict { PACKAGE_PIN E15 IOSTANDARD LVCMOS18 PULLDOWN TRUE } [get_ports fan_pwm]
 set_false_path -to [get_ports fan_pwm]
 

@@ -37,8 +37,13 @@ module mp_fan_pwm_tb;
 	wire        sys_fan_pwm;
 	wire        gpu_sw_rst_n, sdio_sw_rst_n, eth_sw_rst_n, pcie_sw_rst_n;
 
-	/* Exact board-top polarity and reset-clamp expression */
-	wire        fan_pwm = periph_rst_n ? ~sys_fan_pwm : 1'b0;
+	/* Shared board-top active-low output stage (exact instance used by moonphaser_xcku5p_top) */
+	wire        fan_pwm;
+	mp_fan_pwm_out u_fan_out (
+		.periph_rst_n (periph_rst_n),
+		.sys_fan_pwm_i(sys_fan_pwm),
+		.fan_pwm_o    (fan_pwm)
+	);
 
 	mp_sysregs u_dut (
 		.clk            (clk),
@@ -209,13 +214,29 @@ module mp_fan_pwm_tb;
 			err_cnt = err_cnt + 1;
 		end
 
-		/* 6. fan_en=1, fan_duty=0 -> active-low stopped (fan_pwm==1), then reset clamps back to 0 */
+		/* 6. fan_en=1, fan_duty=0 -> clamped to FAN_MIN_DUTY=64 (25% full-speed floor: 1024/4096 low cycles),
+		 *    while register readback still returns written duty=0; re-reset clamps fan_pwm to 0 */
 		axi_write(16'h0010, 32'h0000_0100);
-		@(posedge clk);
-		#1;
-		if (fan_pwm !== 1'b1) begin
-			$display("FAIL [duty=0]: fan_pwm=%b (expected 1)", fan_pwm);
+		axi_read(16'h0010, rd_val);
+		if (rd_val !== 32'h0000_0100) begin
+			$display("FAIL [duty=0 readback]: FAN_PWM=0x%08x (expected 0x00000100)", rd_val);
 			err_cnt = err_cnt + 1;
+		end
+		low_cnt = 0;
+		for (i = 0; i < 4096; i = i + 1) begin
+			@(posedge clk);
+			#1;
+			if (fan_pwm === 1'b0)
+				low_cnt = low_cnt + 1;
+		end
+		if (low_cnt != 1024) begin
+			$display("FAIL [FAN_MIN_DUTY=64 floor]: low_cnt=%0d (expected 1024)", low_cnt);
+			err_cnt = err_cnt + 1;
+		end
+		/* Wait for a high phase (fan_pwm==1) and verify re-reset immediately clamps to 0 */
+		while (fan_pwm !== 1'b1) begin
+			@(posedge clk);
+			#1;
 		end
 		cpu_reset = 1'b1;
 		#1;
