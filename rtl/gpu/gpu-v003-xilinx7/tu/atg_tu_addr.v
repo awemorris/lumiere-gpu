@@ -47,6 +47,7 @@ input wire st_we,
 input wire [9:0] st_idx,
 input wire [31:0] st_wdata,
 output wire desc_busy,
+output wire addr_busy,
 	/* Requests from the SU (atg_su tx_* /tr_*) */
 input wire tx_valid,
 output wire tx_ready,
@@ -266,6 +267,7 @@ wire [31:0] base_hi;
 	reg        r_row64, r_tbuf, r_is1d;
 	reg [3:0]  r_bw, r_bh;
 	reg [3:0]  r_texf_lod_oob, r_texf_tbuf_oob;
+	reg [3:0]  r_texsz_lod_oob;
 	reg [20:0] r_tfmt;
 	reg [1:0]  r_gwi;
 	reg [31:0] r_dsize_raw, r_image_raw, r_samp_raw, r_dlod_raw;
@@ -800,7 +802,8 @@ wire [47:0] lstr_l [0:3];
 		wire [31:0] val_tbuf   = (smpq || nlevq) ? 32'd1 :
 		                         tbuf_sz_nz ? 32'd0 :
 		                         dszq ? 32'd1 : r_dsize_raw;
-		assign val_l[gl] = (ENABLE_TEXEL_BUFFER != 0 && r_tbuf && r_op_texsz[gl]) ? val_tbuf : {val_hi, val_lo};
+		wire [31:0] val_norm   = (r_op_texsz[gl] && !smpq && !nlevq && r_texsz_lod_oob[gl]) ? 32'd0 : {val_hi, val_lo};
+		assign val_l[gl] = (ENABLE_TEXEL_BUFFER != 0 && r_tbuf && r_op_texsz[gl]) ? val_tbuf : val_norm;
 
 		wire texf_lay_oob = (r_arr_b[gl] || r_cube_lay[gl]) && (r_cw4_neg_lo[gl] || r_sfl_ge_cnt[gl]);
 		wire texf_ext_oob = r_tbuf ? r_texf_tbuf_oob[gl] : (r_texf_lod_oob[gl] || texf_lay_oob);
@@ -845,6 +848,7 @@ wire quad = f32 && r_psl == 3'd4 && r_blk && linq;	/* 16-byte blocks: 4 passes *
 
 wire [7:0] desc_busy_b = {8{desc_busy}};
 	assign tx_ready = st[IDLE] && !desc_busy_b[0] && !sess_abort;
+	assign addr_busy = !st[IDLE];
 assign ta_valid = ta_valid_r;
 
 wire [1:0] tsz = r_legacy ? 2'd0 : r_psl == 3'd0 ? 2'd2 : r_psl == 3'd1 ? 2'd1 : 2'd0;
@@ -1499,6 +1503,8 @@ reg [23:0] la2d_ce;
 			                               : (r_cw2_neg[0] || r_cw2_gt0[0] || (crd[64 +: 4]  > r_maxl));
 			r_texf_lod_oob[1]  <= r_ms_ctl ? (r_cw2_neg[1] || r_cw2_gt0[1] || (r_ms_log2 == 2'd1 ? (crd[224 +: 4] >= 4'd2) : (crd[224 +: 4] >= 4'd4)))
 			                               : (r_cw2_neg[1] || r_cw2_gt0[1] || (crd[224 +: 4] > r_maxl));
+			r_texsz_lod_oob[0] <= (r_cw2_neg[0] || r_cw2_gt0[0] || (crd[64 +: 4]  > r_maxl));
+			r_texsz_lod_oob[1] <= (r_cw2_neg[1] || r_cw2_gt0[1] || (crd[224 +: 4] > r_maxl));
 			r_texf_tbuf_oob[0] <= (r_foot_x[0] >= r_dsize_raw);
 			r_texf_tbuf_oob[1] <= (r_foot_x[1] >= r_dsize_raw);
 	end
@@ -1507,6 +1513,8 @@ reg [23:0] la2d_ce;
 			                               : (r_cw2_neg[2] || r_cw2_gt0[2] || (crd[384 +: 4] > r_maxl));
 			r_texf_lod_oob[3]  <= r_ms_ctl ? (r_cw2_neg[3] || r_cw2_gt0[3] || (r_ms_log2 == 2'd1 ? (crd[544 +: 4] >= 4'd2) : (crd[544 +: 4] >= 4'd4)))
 			                               : (r_cw2_neg[3] || r_cw2_gt0[3] || (crd[544 +: 4] > r_maxl));
+			r_texsz_lod_oob[2] <= (r_cw2_neg[2] || r_cw2_gt0[2] || (crd[384 +: 4] > r_maxl));
+			r_texsz_lod_oob[3] <= (r_cw2_neg[3] || r_cw2_gt0[3] || (crd[544 +: 4] > r_maxl));
 			r_texf_tbuf_oob[2] <= (r_foot_x[2] >= r_dsize_raw);
 			r_texf_tbuf_oob[3] <= (r_foot_x[3] >= r_dsize_raw);
 		end

@@ -33,6 +33,7 @@ module atg_su_div #(
 ) (
 input wire clk,
 input wire rst_n,
+input wire sess_abort,
 	/* Issued instruction, one lane group per cycle (from atg_su_opd, shared by all units) */
 input wire x_valid,
 input wire [WARP_W-1:0] x_warp,
@@ -58,7 +59,8 @@ output wire [NPHYS-1:0] l_lanes,
 output wire l_wr,
 output wire l_last,
 output wire [SBE_W:0] l_sbe,
-output wire [2:0] l_cls
+output wire [2:0] l_cls,
+output wire div_busy
 );
 `include "atg_su_uop.vh"
 
@@ -83,8 +85,9 @@ reg [SBE_W:0] rsbe;
 	reg neg_q, neg_r, lb_zero_r;
 wire [31:0] la_cur_r, lb_cur_r;
 
-	wire mine = x_valid && x_uop[ATG_UOP_UNIT +: 4] == ATG_UNIT_DIV;
+	wire mine = !sess_abort && x_valid && x_uop[ATG_UOP_UNIT +: 4] == ATG_UNIT_DIV;
 assign x_ready = st == IDLE;
+assign div_busy = (st != IDLE);
 
 	/* The next lane in the mask at or after lane n (NPHYS when none). */
 wire [NPHYS-1:0] x_mask_rev;
@@ -551,6 +554,36 @@ wire [11:0] div_ph0_ce;
 			neg_q <= 1'b0;
 			neg_r <= 1'b0;
 			lb_zero_r <= 1'b0;
+		end else if (sess_abort) begin
+			st <= IDLE;
+			st_idle_rep  <= 8'hFF;
+			st_ret_rep   <= 2'd0;
+			st_div_rep   <= 12'd0;
+			st_div_op_v  <= 28'd0;
+			step_ph_op_v <= 28'd0;
+			s_load_op_v  <= 28'hFFFFFFF;
+			s_end_op_v   <= 28'd0;
+			li <= {LW{1'b0}};
+			after_nz_q <= 1'b0;
+			after_nz_q_li <= 1'b0;
+			after_nz_qa0 <= 1'b0;
+			after_nz_qa1 <= 1'b0;
+			after_nz_qb0 <= 1'b0;
+			after_nz_qb1 <= 1'b0;
+			step <= 6'd0;
+			s_load_r <= 1'b1; s_load_r2 <= 1'b1; s_load_r3 <= 1'b1; s_load_r4 <= 1'b1; s_load_r5 <= 1'b1;
+			s_end_r  <= 1'b0; s_end_r2  <= 1'b0;
+			s_load_d0a_v <= 8'hFF; s_load_d0b_v <= 8'hFF; s_load_nb_v <= 8'hFF;
+			s_load_ctl0  <= 1'b1;  s_load_ctl1  <= 1'b1;  s_load_ctl2 <= 1'b1; s_load_ctl3 <= 1'b1; s_load_cur  <= 1'b1;
+			s_end_d0a_v  <= 8'd0;  s_end_d0b_v  <= 8'd0;
+			s_end_ctl0   <= 1'b0;  s_end_ctl1   <= 1'b0;  s_end_ctl2  <= 1'b0; s_end_ctl3  <= 1'b0; s_end_cur   <= 1'b0;
+			step_ph  <= 1'b0;
+			step_ph_b <= 1'b0;
+			step_ph_c <= 1'b0;
+			step_ph_d <= 1'b0;
+			step_ph_s <= 1'b0;
+			step_ph_f0 <= 1'b0; step_ph_f1 <= 1'b0; step_ph_f2 <= 1'b0;
+			step_ph_f3 <= 1'b0; step_ph_f4 <= 1'b0; step_ph_f5 <= 1'b0;
 		end else begin
 			if (st_idle_rep[0] && mine && en_post_div7[6]) begin
 				s_load_d0a_v <= 8'hFF; s_load_ctl0 <= 1'b1; s_load_ctl2 <= 1'b1;
@@ -746,7 +779,7 @@ wire [11:0] div_ph0_ce;
 	end
 
 wire l_valid_buf;
-	assign l_valid_buf = st == RET;
+	assign l_valid_buf = (st == RET) && !sess_abort;
 assign l_valid = l_valid_buf;
 assign l_warp = rwarp;
 assign l_grp = rgrp;

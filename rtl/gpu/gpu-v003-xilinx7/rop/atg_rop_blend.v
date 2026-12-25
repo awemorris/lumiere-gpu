@@ -195,14 +195,11 @@ wire fmts_lo_we0, fmts_lo_we1, fmts_hi_we0, fmts_hi_we1, kc8_we0, kc8_we1;
 		end
 `ifdef CFG_ROP_ENABLE_LOGICOP
 	wire lop_bcast = (st_wdata_bl2[31:8] == 24'd0);
-	wire lop_we_raw = st_we && ((st_idx == GHCI_S_ROP_CTRL) ||
-			((st_idx == GHCI_S_LOGIC_OP) && ((g_bls < 4) || lop_bcast)));
+	wire lop_we_raw = st_we && (st_idx == GHCI_S_LOGIC_OP) && ((g_bls < 4) || lop_bcast);
 	wire lop_we_buf;
 		assign lop_we_buf = lop_we_raw;
-	wire lop_en_nxt = (st_idx == GHCI_S_ROP_CTRL) ? st_wdata_bl2[2] :
-			(lop_bcast || (g_bls >= 4)) ? st_wdata_bl2[0] : st_wdata_bl2[8 * (g_bls % 4)];
-	wire [3:0] lop_op_nxt = (st_idx == GHCI_S_ROP_CTRL) ? st_wdata_bl2[6:3] :
-			(lop_bcast || (g_bls >= 4)) ? st_wdata_bl2[4:1] : st_wdata_bl2[8 * (g_bls % 4) + 1 +: 4];
+	wire lop_en_nxt = (lop_bcast || (g_bls >= 4)) ? st_wdata_bl2[0] : st_wdata_bl2[8 * (g_bls % 4)];
+	wire [3:0] lop_op_nxt = (lop_bcast || (g_bls >= 4)) ? st_wdata_bl2[4:1] : st_wdata_bl2[8 * (g_bls % 4) + 1 +: 4];
 		always @(posedge clk or posedge rst_sync) begin
 			if (rst_sync) begin
 				lop_en[g_bls] <= 1'b0;

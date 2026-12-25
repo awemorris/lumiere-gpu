@@ -61,6 +61,7 @@ input wire d_nocol,	/* a beat without colour */
 	/* atg_rop_blend */
 output wire b_valid,
 output wire [511:0] b_src,
+output wire [511:0] b_src1,
 output wire [127:0] b_dst,
 output wire [3:0] b_mask,
 output wire [2:0] b_rt,
@@ -287,6 +288,9 @@ wire g1_co_unused = 1'b0;
 reg [31:0] xy;
 reg [15:0] mask;
 reg [511:0] color;
+`ifdef CFG_ROP_DUAL_SOURCE
+reg [511:0] src1;
+`endif
 reg [2:0] rt;
 	reg [11:0] cur_layer;
 	reg [31:0] addr;
@@ -405,8 +409,12 @@ wire [LINE_SHIFT-1:0] str_x_p1 = {d_xy_loff[LINE_SHIFT-1:1], 1'b1};
 		str_x_p1;
 
 wire [511:0] p_bsrc;
+wire [511:0] p_bsrc1;
 wire [127:0] p_bdst;
 reg [511:0] r_bsrc;
+`ifdef CFG_ROP_DUAL_SOURCE
+reg [511:0] r_bsrc1;
+`endif
 reg [127:0] r_bdst;
 reg [3:0] r_bmask;
 reg [4*LINE_SHIFT-1:0] r_bsoff;
@@ -443,6 +451,11 @@ wire [31:0] idle_bsrc;
 	generate
 	for (g_bs = 0; g_bs < 32; g_bs = g_bs + 1) begin : g_bs_mux
 	assign b_src[16 * g_bs +: 16] = idle_bsrc[g_bs] ? s1_color[16 * g_bs +: 16] : r_bsrc[16 * g_bs +: 16];
+`ifdef CFG_ROP_DUAL_SOURCE
+	assign b_src1[16 * g_bs +: 16] = idle_bsrc[g_bs] ? d_src1[16 * g_bs +: 16] : r_bsrc1[16 * g_bs +: 16];
+`else
+	assign b_src1[16 * g_bs +: 16] = 16'd0;
+`endif
 	end
 	endgenerate
 
@@ -517,7 +530,11 @@ reg [7:0] pipe_v0_bdst;
 		.ENABLE_PACK(ENABLE_PACK)
 	) wpix (
 		.clk(clk), .rst_n(rst_n), .st_we(st_we), .st_idx(st_idx), .st_wdata(st_wdata),
-		.i_xy(xy), .i_rt(rt), .i_rt_b(rt_wpix_b), .i_rt_s(rt_wpix_s), .i_layer(cur_layer), .i_smask(mask), .i_color(color), .i_src1(d_src1),
+`ifdef CFG_ROP_DUAL_SOURCE
+		.i_xy(xy), .i_rt(rt), .i_rt_b(rt_wpix_b), .i_rt_s(rt_wpix_s), .i_layer(cur_layer), .i_smask(mask), .i_color(color), .i_src1(src1),
+`else
+		.i_xy(xy), .i_rt(rt), .i_rt_b(rt_wpix_b), .i_rt_s(rt_wpix_s), .i_layer(cur_layer), .i_smask(mask), .i_color(color), .i_src1(512'd0),
+`endif
 		.i_r(r), .i_j(j_wpix_buf), .i_g(g),
 		.i_line0(edat0), .i_line1(edat1),
 		.i_off0(off[0]), .i_off1(off[1]),
@@ -526,7 +543,7 @@ reg [7:0] pipe_v0_bdst;
 		.i_reg_rt(rt), .i_reg_color(color), .i_reg_mask(mask),
 		.b_pix(b_pix), .f_go(f_go), .f_done(f_done), .f_take(f_take), .i_idle(idle_grp[2]),
 		.o_addr(p_addr), .o_addr1(p_addr1), .o_nl(p_nl), .o_np(p_np), .o_multi(p_multi), .o_drop(p_drop),
-		.o_read(p_read), .o_path(p_path), .o_lw(p_lw), .o_mask(p_mask), .o_bsrc(p_bsrc),
+		.o_read(p_read), .o_path(p_path), .o_lw(p_lw), .o_mask(p_mask), .o_bsrc(p_bsrc), .o_bsrc1(p_bsrc1),
 		.o_bdst(p_bdst), .o_res(p_res), .o_ent(p_ent), .o_soff(p_soff), .o_ps(p_ps),
 		.o_row_base0(p_row_base0), .o_row_base1(p_row_base1),
 		.o_xoff(p_xoff), .o_xsh(p_xsh),
@@ -1183,8 +1200,12 @@ wire [12:0] tag_x1_prep = (LINE_SHIFT == 5) ?
 
 		/* Buffered S_IDLE miss latches for color, xy, mask (Rule 1 fix: 3 LUTs to CE) */
 		for (l = 0; l < 32; l = l + 1) begin
-			if (eid_leaf[l])
+			if (eid_leaf[l]) begin
 				color[16 * l +: 16] <= s1_color[16 * l +: 16];
+`ifdef CFG_ROP_DUAL_SOURCE
+				src1[16 * l +: 16] <= d_src1[16 * l +: 16];
+`endif
+			end
 		end
 		if (eid_leaf[32])
 			xy[15:0] <= {s1_xy[15:LINE_SHIFT], d_xy_loff, s1_xy[0]};
@@ -1211,8 +1232,12 @@ wire [12:0] tag_x1_prep = (LINE_SHIFT == 5) ?
 
 		/* Buffered S_BLEND latches for r_bsrc, r_bdst, r_bmask, r_bsoff, r_bent, r_bps */
 		for (l = 0; l < 32; l = l + 1) begin
-			if (ebl_leaf[l])
+			if (ebl_leaf[l]) begin
 				r_bsrc[16 * l +: 16] <= p_bsrc[16 * l +: 16];
+`ifdef CFG_ROP_DUAL_SOURCE
+				r_bsrc1[16 * l +: 16] <= p_bsrc1[16 * l +: 16];
+`endif
+			end
 		end
 		for (l = 0; l < 8; l = l + 1) begin
 			if (ebl_leaf[32 + l])
@@ -1736,12 +1761,21 @@ reg r_pipe_v_04_nz;
 			$display("FAIL atg_rop_wb: attachment %0d row at %h crosses a line", rt, wb_addr_comb);
 `endif
 
+`ifdef CFG_ROP_DUAL_SOURCE
 wire unused_ok = &{1'b0, rsp_write, rsp_tag, rsp_error, (MRT_COUNT != 0),
 		wb_rb1_co, wb_addr_co, tag_x0_co, tag_x1_co, off_p1_co_unused, j1_co_unused, g1_co_unused, idle1_co_unused, p_addr, p_addr1, p_row_base1, p_xoff,
 		alloc_ready, release_id, use_stream_res, commit_v_rep, stream_ok, stream_hit_w, lce_mid, xsh_t0[0],
 		p_multi_b, p_read, p_path, p_drop, p_lw,
 		cached_drop, cached_row_base0, cached_row_base1, cached_xsh, cached_multi, cached_np, cached_path, cached_read,
 		cached_tag_x0[LA_W-1:13], cached_tag_x1[LA_W-1:13]};
+`else
+wire unused_ok = &{1'b0, rsp_write, rsp_tag, rsp_error, (MRT_COUNT != 0), d_src1, p_bsrc1,
+		wb_rb1_co, wb_addr_co, tag_x0_co, tag_x1_co, off_p1_co_unused, j1_co_unused, g1_co_unused, idle1_co_unused, p_addr, p_addr1, p_row_base1, p_xoff,
+		alloc_ready, release_id, use_stream_res, commit_v_rep, stream_ok, stream_hit_w, lce_mid, xsh_t0[0],
+		p_multi_b, p_read, p_path, p_drop, p_lw,
+		cached_drop, cached_row_base0, cached_row_base1, cached_xsh, cached_multi, cached_np, cached_path, cached_read,
+		cached_tag_x0[LA_W-1:13], cached_tag_x1[LA_W-1:13]};
+`endif
 endmodule
 
 `default_nettype wire

@@ -92,6 +92,7 @@ module atg_rop_wpix #(
 	output wire o_lw,
 	output wire [3:0] o_mask,
 	output wire [511:0] o_bsrc,
+	output wire [511:0] o_bsrc1,
 	output wire [127:0] o_bdst,
 	output wire [511:0] o_res,
 	output wire [3:0] o_ent,
@@ -136,6 +137,9 @@ module atg_rop_wpix #(
 	reg kc_sel;
 	(* max_fanout = 8 *) reg ms4;
 	(* max_fanout = 8 *) reg ms2;
+`ifdef CFG_ROP_ENABLE_LOGICOP
+	reg [7:0] lop_rd;
+`endif
 	(* keep = "true", dont_touch = "true" *) reg ms4_o [0:3][0:3];
 	(* keep = "true", dont_touch = "true" *) reg ms2_o [0:3][0:3];
 	(* keep = "true", dont_touch = "true" *) reg [1:0] ms4_d1_val;
@@ -152,6 +156,9 @@ module atg_rop_wpix #(
 	(* keep = "true", dont_touch = "true" *) reg [7:0] we_bls_b0, we_bls_b1, we_bls_b2;
 	(* keep = "true", dont_touch = "true" *) reg [3:0] we_kcf_b0, we_kcf_b1, we_kcf_b2, we_kcf_b3;
 	reg we_fmt0_r, we_rop_ctrl_r, we_ms_r;
+`ifdef CFG_ROP_ENABLE_LOGICOP
+	reg we_lop_r;
+`endif
 	(* keep = "true", dont_touch = "true" *) reg [1:0] we_ms_o_r;
 	(* keep = "true", dont_touch = "true" *) reg [3:0] we_fmts0_q, we_fmts1_q, we_kc8_q;
 	(* keep = "true", dont_touch = "true" *) reg [3:0] we_wm0_q, we_wm0_hi_q, we_wm1_q;
@@ -214,6 +221,9 @@ module atg_rop_wpix #(
 			we_wm0_hi_q <= 4'd0;
 			we_wm1_q <= 4'd0;
 			we_ms_r <= 1'b0;
+`ifdef CFG_ROP_ENABLE_LOGICOP
+			we_lop_r <= 1'b0;
+`endif
 			we_ms_o_r <= 2'd0;
 			ms4_d1_val <= 2'd0;
 			ms2_d1_val <= 2'd0;
@@ -337,6 +347,9 @@ module atg_rop_wpix #(
 			we_wm0_hi_q   <= {4{st_we_d1[7] && (st_idx_d1[7] == GHCI_S_WRITE_MASK) && (st_wd_pre[31:16] != 16'd0)}};
 			we_wm1_q      <= {4{st_we_d1[7] && (st_idx_d1[7] == GHCI_S_WRITE_MASK1)}};
 			we_ms_r       <= st_we_d1[6] && (st_idx_d1[6] == GHCI_S_MS_CTRL);
+`ifdef CFG_ROP_ENABLE_LOGICOP
+			we_lop_r      <= st_we_d1[6] && (st_idx_d1[6] == GHCI_S_LOGIC_OP);
+`endif
 			we_ms_o_r     <= {2{st_we_d1[6] && (st_idx_d1[6] == GHCI_S_MS_CTRL)}};
 			ms4_d1_val    <= {2{(ENABLE_MSAA != 0) && (st_wd_pre[3:0] == 4'd2)}};
 			ms2_d1_val    <= {2{(ENABLE_MSAA != 0) && (st_wd_pre[3:0] == 4'd1)}};
@@ -413,6 +426,9 @@ module atg_rop_wpix #(
 			kc_sel <= 1'b0;
 			ms4 <= 1'b0;
 			ms2 <= 1'b0;
+`ifdef CFG_ROP_ENABLE_LOGICOP
+			lop_rd <= 8'd0;
+`endif
 			for (i_mso = 0; i_mso < 4; i_mso = i_mso + 1)
 				for (j_mso = 0; j_mso < 4; j_mso = j_mso + 1) begin
 					ms4_o[i_mso][j_mso] <= 1'b0;
@@ -467,6 +483,21 @@ module atg_rop_wpix #(
 						ms2_o[i_mso][j_mso] <= (ENABLE_MSAA != 0) && (st_wdata[3:0] == 4'd1);
 					end
 			end
+`ifdef CFG_ROP_ENABLE_LOGICOP
+			if (st_idx == GHCI_S_LOGIC_OP) begin : g_lop_sim
+				reg lop_bc;
+				reg [3:0] op_v;
+				reg en_v;
+				lop_bc = (st_wdata[31:8] == 24'd0);
+				for (i = 0; i < 8; i = i + 1) begin
+					if ((i < 4) || lop_bc) begin
+						en_v = (lop_bc || (i >= 4)) ? st_wdata[0] : st_wdata[8 * (i % 4)];
+						op_v = (lop_bc || (i >= 4)) ? st_wdata[4:1] : st_wdata[8 * (i % 4) + 1 +: 4];
+						lop_rd[i] <= en_v && ((op_v[0] ^ op_v[1]) || (op_v[2] ^ op_v[3]));
+					end
+				end
+			end
+`endif
 		end
 	end
 `else
@@ -516,6 +547,9 @@ module atg_rop_wpix #(
 			kc_sel <= 1'b0;
 			ms4 <= 1'b0;
 			ms2 <= 1'b0;
+`ifdef CFG_ROP_ENABLE_LOGICOP
+			lop_rd <= 8'd0;
+`endif
 			for (i_mso = 0; i_mso < 4; i_mso = i_mso + 1)
 				for (j_mso = 0; j_mso < 4; j_mso = j_mso + 1) begin
 					ms4_o[i_mso][j_mso] <= 1'b0;
@@ -566,6 +600,21 @@ module atg_rop_wpix #(
 						ms2_o[i_mso][j_mso] <= ms2_d1_val[1];
 					end
 			end
+`ifdef CFG_ROP_ENABLE_LOGICOP
+			if (we_lop_r) begin : g_lop_asic
+				reg lop_bc;
+				reg [3:0] op_v;
+				reg en_v;
+				lop_bc = (st_wd_c0[31:8] == 24'd0);
+				for (i = 0; i < 8; i = i + 1) begin
+					if ((i < 4) || lop_bc) begin
+						en_v = (lop_bc || (i >= 4)) ? st_wd_c0[0] : st_wd_c0[8 * (i % 4)];
+						op_v = (lop_bc || (i >= 4)) ? st_wd_c0[4:1] : st_wd_c0[8 * (i % 4) + 1 +: 4];
+						lop_rd[i] <= en_v && ((op_v[0] ^ op_v[1]) || (op_v[2] ^ op_v[3]));
+					end
+				end
+			end
+`endif
 		end
 	end
 `endif
@@ -590,6 +639,10 @@ module atg_rop_wpix #(
 		reg r_ms4_s0;
 		(* keep = "true", dont_touch = "true" *)
 		reg r_ms2_s0;
+`ifdef CFG_ROP_ENABLE_LOGICOP
+		(* keep = "true", dont_touch = "true" *)
+		reg r_lop_rd_s0;
+`endif
 		always @(posedge wpix_st_clk or negedge rst_n) begin
 			if (!rst_n) begin
 				r_vk_s0_a <= 8'h28;
@@ -598,6 +651,9 @@ module atg_rop_wpix #(
 				r_bl_s0 <= 27'd0;
 				r_ms4_s0 <= 1'b0;
 				r_ms2_s0 <= 1'b0;
+`ifdef CFG_ROP_ENABLE_LOGICOP
+				r_lop_rd_s0 <= 1'b0;
+`endif
 			end else begin
 				r_vk_s0_a <= vk_comb;
 				r_vk_s0_b <= vk_comb;
@@ -605,6 +661,9 @@ module atg_rop_wpix #(
 				r_bl_s0 <= bls[(MRT_COUNT == 1) ? 0 : grt];
 				r_ms4_s0 <= ms4;
 				r_ms2_s0 <= ms2;
+`ifdef CFG_ROP_ENABLE_LOGICOP
+				r_lop_rd_s0 <= lop_rd[(MRT_COUNT == 1) ? 0 : grt];
+`endif
 			end
 		end
 
@@ -616,6 +675,9 @@ module atg_rop_wpix #(
 		reg [3:0] r_wm_s1, r_wm_s2;
 		reg [26:0] r_bl_s1, r_bl_s2;
 		reg r_ms4_s1, r_ms2_s1, r_ms4_s2, r_ms2_s2;
+`ifdef CFG_ROP_ENABLE_LOGICOP
+		reg r_lop_rd_s1, r_lop_rd_s2;
+`endif
 		always @(posedge wpix_st_clk or negedge rst_n) begin
 			if (!rst_n) begin
 				r_inf_k <= 8'd0;
@@ -632,6 +694,10 @@ module atg_rop_wpix #(
 				r_ms2_s1 <= 1'b0;
 				r_ms4_s2 <= 1'b0;
 				r_ms2_s2 <= 1'b0;
+`ifdef CFG_ROP_ENABLE_LOGICOP
+				r_lop_rd_s1 <= 1'b0;
+				r_lop_rd_s2 <= 1'b0;
+`endif
 			end else begin
 				r_inf_k <= inf_k[8:1];
 				r_inf_k2 <= r_inf_k;
@@ -647,6 +713,10 @@ module atg_rop_wpix #(
 				r_ms2_s1 <= r_ms2_s0;
 				r_ms4_s2 <= r_ms4_s1;
 				r_ms2_s2 <= r_ms2_s1;
+`ifdef CFG_ROP_ENABLE_LOGICOP
+				r_lop_rd_s1 <= r_lop_rd_s0;
+				r_lop_rd_s2 <= r_lop_rd_s1;
+`endif
 			end
 		end
 		wire [4:0] ps_k = r_inf_k2[5:1];
@@ -701,7 +771,11 @@ module atg_rop_wpix #(
 		wire unused_segl_k = &{1'b0, segl_k, inf_k[67:9], inf_k[0], feat_k[22:3], feat_k[1:0]};
 
 		wire drop_k = !r_feat_k2_d || ((r_wm_s2 & cmask_k) == 4'd0);
+`ifdef CFG_ROP_ENABLE_LOGICOP
+		wire read_k = (r_bl_s2[0] && (p_u8_k || p_f32_k)) || (r_lop_rd_s2 && p_u8_k) || ((r_wm_s2 & cmask_k) != cmask_k);
+`else
 		wire read_k = (r_bl_s2[0] && (p_u8_k || p_f32_k)) || ((r_wm_s2 & cmask_k) != cmask_k);
+`endif
 
 		(* rom_style = "distributed", ram_style = "distributed", keep = "true", dont_touch = "true" *)
 		reg [7:0] r_vk;
@@ -1724,6 +1798,9 @@ module atg_rop_wpix #(
 	reg [15:0] slot_en_rep [0:3];
 	reg [3:0] slot_mk_r;
 	reg [127:0] slot_src_r [0:3];
+`ifdef CFG_ROP_DUAL_SOURCE
+	reg [127:0] slot_src1_r [0:3];
+`endif
 	(* keep = "true", dont_touch = "true" *)
 	reg [127:0] slot_dst128_r [0:3];
 	(* keep = "true", dont_touch = "true" *)
@@ -1815,6 +1892,9 @@ module atg_rop_wpix #(
 
 		/* Replicate ln into chunks via ms_ln/eo_ln FF trees so fanout <= 16 */
 		wire [127:0] src_k_comb;
+`ifdef CFG_ROP_DUAL_SOURCE
+		wire [127:0] src1_k_comb;
+`endif
 		for (g_rep = 0; g_rep < 4; g_rep = g_rep + 1) begin : g_src_mux
 			wire [2:0] eo_s = eo_ln[k][g_rep];
 			wire n_lo3_2_s = (eo_s[0] & ((K2[1] & (i_j_k[1] | (K2[0] & i_j_k[0]))) | (i_j_k[1] & K2[0] & i_j_k[0]))) |
@@ -1830,6 +1910,14 @@ module atg_rop_wpix #(
 				wire [3:0] d3 = i_color[{2'd3, B_IDX[4:0], 2'b00} +: 4];
 				assign src_k_comb[4 * B_IDX +: 4] =
 					ln_s[1] ? (ln_s[0] ? d3 : d2) : (ln_s[0] ? d1 : d0);
+`ifdef CFG_ROP_DUAL_SOURCE
+				wire [3:0] s1_0 = i_src1[{2'd0, B_IDX[4:0], 2'b00} +: 4];
+				wire [3:0] s1_1 = i_src1[{2'd1, B_IDX[4:0], 2'b00} +: 4];
+				wire [3:0] s1_2 = i_src1[{2'd2, B_IDX[4:0], 2'b00} +: 4];
+				wire [3:0] s1_3 = i_src1[{2'd3, B_IDX[4:0], 2'b00} +: 4];
+				assign src1_k_comb[4 * B_IDX +: 4] =
+					ln_s[1] ? (ln_s[0] ? s1_3 : s1_2) : (ln_s[0] ? s1_1 : s1_0);
+`endif
 			end
 		end
 
@@ -1866,6 +1954,9 @@ module atg_rop_wpix #(
 				slot_en_rep[k] <= 16'd0;
 				slot_mk_r[k] <= 1'b0;
 				slot_src_r[k] <= 128'd0;
+`ifdef CFG_ROP_DUAL_SOURCE
+				slot_src1_r[k] <= 128'd0;
+`endif
 			end else begin
 				slot_o_r[k] <= o[3:0];
 				for (ir = 0; ir < 16; ir = ir + 1) begin
@@ -1892,6 +1983,9 @@ module atg_rop_wpix #(
 				slot_en_rep[k][15:8] <= {8{en_k_hi}};
 				slot_mk_r[k] <= mk_k;
 				slot_src_r[k] <= src_k_comb;
+`ifdef CFG_ROP_DUAL_SOURCE
+				slot_src1_r[k] <= src1_k_comb;
+`endif
 			end
 		end
 
@@ -1957,6 +2051,11 @@ module atg_rop_wpix #(
 		slot_o_i0[0][0], slot_o_r[0]
 	};
 	assign o_bsrc = {slot_src_r[3], slot_src_r[2], slot_src_r[1], slot_src_r[0]};
+`ifdef CFG_ROP_DUAL_SOURCE
+	assign o_bsrc1 = {slot_src1_r[3], slot_src1_r[2], slot_src1_r[1], slot_src1_r[0]};
+`else
+	assign o_bsrc1 = 512'd0;
+`endif
 	assign o_bdst = {slot_dst32_out[3], slot_dst32_out[2], slot_dst32_out[1], slot_dst32_out[0]};
 
 	wire [255:0] f_dst = {slot_dst_fb[3], slot_dst_fb[2], slot_dst_fb[1], slot_dst_fb[0]};
@@ -2014,7 +2113,7 @@ module atg_rop_wpix #(
 		atg_rop_fblend fblend (
 			.clk(fblend_clk), .rst_n(rst_n),
 			.i_valid(f_go), .i_ready(f_idle),
-			.i_lanes(f_mk), .i_src(f_src), .i_src1(i_src1), .i_dst(f_dst_in),
+			.i_lanes(f_mk), .i_src(f_src), .i_src1(o_bsrc1), .i_dst(f_dst_in),
 			.i_fmt(vk), .i_blend(bl[22:0]), .i_blend_hi(bl[26:23]), .i_const(kcv_r), .i_wm(wm_a),
 			.o_valid(fb_o_valid), .o_ready(fb_o_ready),
 			.o_raw(f_raw), .o_keep(f_keep)
@@ -2259,8 +2358,13 @@ module atg_rop_wpix #(
 	endgenerate
 
 	localparam [31:0] LS32 = LINE_SHIFT;
+`ifdef CFG_ROP_DUAL_SOURCE
 	wire unused_ok = &{1'b0, f_idle, unused_yrs_hi, LS32[31:4], bl[22:1], i_idle,
 		b_pix, i_reg_off0, i_reg_off1, i_reg_rt, i_reg_color, i_reg_mask, mk_comb};
+`else
+	wire unused_ok = &{1'b0, f_idle, unused_yrs_hi, LS32[31:4], bl[22:1], i_idle, i_src1,
+		b_pix, i_reg_off0, i_reg_off1, i_reg_rt, i_reg_color, i_reg_mask, mk_comb};
+`endif
 endmodule
 
 `default_nettype wire

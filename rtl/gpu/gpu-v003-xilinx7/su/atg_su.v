@@ -613,8 +613,10 @@ reg [WARP_W-1:0] r_xr_warp;
 		end
 	end
 	wire sched_busy, sb_busy, cbank_busy, lsu_busy, lds_busy, tex_busy, exp_busy;
+	wire div_busy, xu_busy, fetch_busy, icache_busy, dec_busy;
+	wire front_busy = sch_f_valid || f_valid || fetch_busy || ic_raw_req || icache_busy || ic_rvalid_r || fet_d_valid || skid_d_valid || dec_busy || dec_u_valid || u_valid;
 	wire lds_zero_scrub;
-	wire abort_drain_busy = lsu_busy || tex_busy || exp_busy || lds_busy || cbank_busy;
+	wire abort_drain_busy = lsu_busy || tex_busy || exp_busy || lds_busy || cbank_busy || div_busy || xu_busy || front_busy;
 	/* Multiview S_VIEW_IDX (9'h02B): [4:0] view_idx */
 	reg [4:0] view_idx_r;
 			always @(posedge clk or posedge rst_p) begin
@@ -944,7 +946,8 @@ assign ic_rdata  = ic_rdata_r;
 		.f_valid(f_valid), .f_ready(f_ready), .f_warp(f_warp), .f_pc(f_pc), .f_addr(f_addr), .f_addr_cy(sk_f_addr_cy),
 		.ic_req(fet_ic_req), .ic_warp(fet_ic_warp), .ic_ready(fet_ic_ready), .ic_addr(fet_ic_addr), .ic_addr_cy(fet_ic_addr_cy),
 		.ic_rvalid(ic_rvalid_r), .ic_rdata(ic_rdata_r),
-		.d_valid(fet_d_valid), .d_ready(fet_d_ready), .d_warp(fet_d_warp), .d_pc(fet_d_pc), .d_instr(fet_d_instr)
+		.d_valid(fet_d_valid), .d_ready(fet_d_ready), .d_warp(fet_d_warp), .d_pc(fet_d_pc), .d_instr(fet_d_instr),
+		.busy(fetch_busy)
 	);
 
 	/* Registered skid buffer + return FF stage decoupling fetch from icache tag/fill compare */
@@ -974,7 +977,7 @@ wire ic_hi_co_unused;
 		.clk(clk), .rst_n(rst_n),
 		.ic_req(ic_raw_req), .ic_ready(ic_raw_ready), .ic_addr(ic_raw_addr), .ic_addr_hi(ic_raw_addr_hi), .ic_tag({6'd0, warp_stage[ic_raw_warp]}),
 		.ic_rvalid(ic_raw_rvalid),
-		.ic_rdata(ic_raw_rdata), .inv(inv[3]),
+		.ic_rdata(ic_raw_rdata), .inv(inv[3]), .busy(icache_busy),
 		.req_valid(ic_m_req_valid), .req_ready(ic_m_req_ready), .req_write(ic_m_req_write), .req_line(ic_m_req_line), .req_be(ic_m_req_be), .req_wdata(ic_m_req_wdata), .req_tag(ic_m_req_tag), .rsp_valid(ic_m_rsp_valid), .rsp_write(ic_m_rsp_write), .rsp_tag(ic_m_rsp_tag), .rsp_rdata(ic_m_rsp_rdata), .rsp_error(ic_m_rsp_error)
 	);
 
@@ -1030,7 +1033,8 @@ wire [6:0] dec_nregs_w = (dec_stage_w == 2'd1) ? fs_nregs_r : (dec_stage_w[1]) ?
 		.clk(clk), .rst_n(rst_n),
 		.d_valid(skid_d_valid), .d_ready(skid_d_ready), .d_warp(skid_d_warp), .d_pc(skid_d_pc), .d_instr(skid_d_instr),
 		.d_nregs(dec_nregs_w),
-		.u_valid(dec_u_valid), .u_ready(dec_u_ready), .u_warp(dec_u_warp), .u_pc(dec_u_pc), .u_uop(dec_u_uop)
+		.u_valid(dec_u_valid), .u_ready(dec_u_ready), .u_warp(dec_u_warp), .u_pc(dec_u_pc), .u_uop(dec_u_uop),
+		.busy(dec_busy)
 	);
 
 	/* Registered skid buffer on dec-to-sb interface to break the 5.2ns hazard-check feedback loop */
@@ -1529,15 +1533,17 @@ wire [31:0] mesh_lds_rd_data;
 	generate
 		if (HAS_SFU) begin : g_xu
 			atg_su_xu #(.NPHYS(NPHYS), .NWARPS(NWARPS), .WARP_W(WARP_W), .GRP_W(GRP_W), .SBE_W(SBE_W), .UOP_W(UOP_W)) xu (
-				.clk(clk), .rst_n(rst_n),
+				.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort),
 				.x_valid(x_valid_xu), .x_warp(x_warp_xu), .x_grp(x_grp_xu), .x_last(x_last_xu), .x_sbe(x_sbe_xu),
 				.x_pc(x_pc), .x_uop(x_uop_xu), .x_a(x_a_xu), .x_b(x_b_xu), .x_c(x_c_xu), .x_mask(x_mask_xu),
 				.x_info(x_info), .x_ready(xu_ready),
 				.l_valid(xu_l_valid), .l_ready(xu_l_ready), .l_warp(xu_l_warp),
 				.l_grp(xu_l_grp), .l_rd(xu_l_rd), .l_data(xu_l_data), .l_lanes(xu_l_lanes),
-				.l_wr(xu_l_wr), .l_last(xu_l_last), .l_sbe(xu_l_sbe), .l_cls(xu_l_cls)
+				.l_wr(xu_l_wr), .l_last(xu_l_last), .l_sbe(xu_l_sbe), .l_cls(xu_l_cls),
+				.xu_busy(xu_busy)
 			);
 		end else begin : g_no_xu
+		assign xu_busy = 1'b0;
 		assign xu_ready = 1'b0;
 		assign xu_l_valid = 1'b0;
 		assign xu_l_warp = {WARP_W{1'b0}};
@@ -1554,13 +1560,14 @@ wire [31:0] mesh_lds_rd_data;
 	endgenerate
 
 	atg_su_div #(.NPHYS(NPHYS), .NWARPS(NWARPS), .WARP_W(WARP_W), .GRP_W(GRP_W), .SBE_W(SBE_W), .UOP_W(UOP_W)) div (
-		.clk(clk), .rst_n(rst_n),
+		.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort),
 		.x_valid(x_valid_div), .x_warp(x_warp_div), .x_grp(x_grp_div), .x_last(x_last_div), .x_sbe(x_sbe_div),
 		.x_pc(x_pc), .x_uop(x_uop_div), .x_a(x_a_div), .x_b(x_b_div), .x_c(x_c_div), .x_mask(x_mask_div),
 		.x_info(x_info), .x_ready(div_ready),
 		.l_valid(div_l_valid), .l_ready(div_l_ready), .l_warp(div_l_warp),
 		.l_grp(div_l_grp), .l_rd(div_l_rd), .l_data(div_l_data), .l_lanes(div_l_lanes),
-		.l_wr(div_l_wr), .l_last(div_l_last), .l_sbe(div_l_sbe), .l_cls(div_l_cls)
+		.l_wr(div_l_wr), .l_last(div_l_last), .l_sbe(div_l_sbe), .l_cls(div_l_cls),
+		.div_busy(div_busy)
 	);
 
 	atg_su_dcache #(.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT)) dcache (
@@ -1886,7 +1893,7 @@ reg r_busy;
 		else
 			r_busy <= (!sess_abort && (lc_kick || cs_kick || vl_req || fl_req || vl_go || fl_go)) ||
 				sched_busy || sb_busy || cbank_busy || pt_q_busy ||
-				lsu_busy || tex_busy || exp_busy || lds_busy;
+				lsu_busy || tex_busy || exp_busy || lds_busy || div_busy || xu_busy || front_busy;
 	end
 assign busy = r_busy;
 assign fsm = {scrub_busy, cbank_busy, sb_busy, sched_busy};

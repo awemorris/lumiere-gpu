@@ -42,7 +42,8 @@ module atg_su_fetch #(
 	input wire d_ready,
 	output wire [WARP_W-1:0] d_warp,
 	output wire [15:0] d_pc,
-	output wire [63:0] d_instr
+	output wire [63:0] d_instr,
+	output wire busy
 );
 	/* Four in-flight fetches in order (depth 4, pointer mod 8):
 	 * {warp, pc, addr} buffered at request, issued to I$, instruction
@@ -183,6 +184,7 @@ module atg_su_fetch #(
 	assign h = rp[1:0];
 	(* keep = "true", equivalent_register_removal = "no" *) reg d_valid_r, d_valid_r_ctl, d_valid_r_a, d_valid_r_b, d_valid_r_ha, d_valid_r_hb;
 	assign d_valid = d_valid_r;
+	assign busy = (wp != rp) || d_valid_r || ic_req_r || ic_rv_c_r;
 	assign d_warp = q_warp[h_lo_r];
 	assign d_pc = {q_pc[h_hi_r][15:8], q_pc[h_lo_r][7:0]};
 	wire pop    = d_valid_r_ctl && d_ready;

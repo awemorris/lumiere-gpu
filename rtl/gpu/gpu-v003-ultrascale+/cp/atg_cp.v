@@ -1432,7 +1432,8 @@ module atg_cp #(
 		.HAS_FBLEND(HAS_FBLEND),
 		.TIMESTAMP_INIT(TIMESTAMP_INIT),
 		.MRT_COUNT(MRT_COUNT),
-		.GHCI_MINOR(GHCI_MINOR)
+		.GHCI_MINOR(GHCI_MINOR),
+		.ENABLE_PROTECTED_MEMORY(HAS_PMEM_EFF)
 	) u_regs (
 		.clk(clk), .rst_n(rst_n),
 		.reg_wr(reg_wr), .reg_waddr(reg_waddr_regs), .reg_wdata(reg_wdata_regs), .reg_wstrb(reg_wstrb_regs),

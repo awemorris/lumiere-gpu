@@ -52,7 +52,8 @@ module atg_su_dec #(
 	input wire u_ready,
 	output wire [WARP_W-1:0] u_warp,
 	output wire [15:0] u_pc,
-	output wire [UOP_W-1:0] u_uop
+	output wire [UOP_W-1:0] u_uop,
+	output wire busy
 );
 `include "atg_su_uop.vh"
 
@@ -175,13 +176,14 @@ module atg_su_dec #(
 	wire d_w0_11_bad = (d_w0[1:0] != 2'b11);
 
 	wire [UOP_W-1:0] u_uop_pipe, u_uop_comb;
-	wire u_valid_pipe, u_valid_comb;
+	wire u_valid_pipe, u_valid_comb, busy_pipe;
 	wire [WARP_W-1:0] u_warp_pipe, u_warp_comb;
 	wire [15:0] u_pc_pipe, u_pc_comb;
 	assign u_valid = (PIPE_TAB != 0) ? u_valid_pipe : u_valid_comb;
 	assign u_warp  = (PIPE_TAB != 0) ? u_warp_pipe  : u_warp_comb;
 	assign u_pc    = (PIPE_TAB != 0) ? u_pc_pipe    : u_pc_comb;
 	assign u_uop   = (PIPE_TAB != 0) ? u_uop_pipe   : u_uop_comb;
+	assign busy    = (PIPE_TAB != 0) ? busy_pipe    : u_valid_comb;
 
 	(* keep = "true" *) reg s0_valid;
 	reg [WARP_W-1:0] s0_warp;
@@ -1045,6 +1047,7 @@ module atg_su_dec #(
 			.in_valid(s0_valid), .in_ready(u_sk_in_rdy), .in_data({s0_warp, s0_pc, uop}),
 			.out_valid(u_valid_pipe), .out_ready(u_ready), .out_data({u_warp_pipe, u_pc_pipe, u_uop_pipe})
 		);
+		assign busy_pipe = p0_valid || p1_valid || p2_valid || s0_valid || u_valid_pipe;
 
 		assign tr = 29'd0;
 		assign tc = 29'd0;
@@ -1063,6 +1066,7 @@ module atg_su_dec #(
 	end else begin : g_comb_tab
 		assign u_sk_in_rdy  = 1'b1;
 		assign u_valid_pipe = 1'b0;
+		assign busy_pipe    = 1'b0;
 		assign u_warp_pipe  = {WARP_W{1'b0}};
 		assign u_pc_pipe    = 16'd0;
 		assign u_uop_pipe   = {UOP_W{1'b0}};

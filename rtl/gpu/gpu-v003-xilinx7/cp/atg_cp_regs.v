@@ -89,7 +89,8 @@ module atg_cp_regs #(
 	parameter [31:0] BOOT_DISP_HEIGHT = 32'd0,
 	parameter [31:0] BOOT_DISP_STRIDE = 32'd0,
 	parameter [31:0] BOOT_DISP_FB_OFFSET_LO = 32'd0,
-	parameter [31:0] BOOT_DISP_FB_OFFSET_HI = 32'd0
+	parameter [31:0] BOOT_DISP_FB_OFFSET_HI = 32'd0,
+	parameter ENABLE_PROTECTED_MEMORY = 0
 ) (
 input wire clk,
 input wire rst_n,
@@ -173,6 +174,13 @@ localparam [11:0] MEM_OFF = 12'h100;	/* the MEM capability's registers (GHCI 1.0
 localparam [11:0] A_WINDOW_CTRL = GHCI_REG_MEM_WINDOW_CTRL[11:0];
 localparam [9:0] I_WINDOW_CTRL = A_WINDOW_CTRL[11:2];
 localparam [0:0] HAS_WINDOW = XCAP_MASK[7] && WINDOW_BYTES != 32'd0;
+localparam [63:0] PMEM_LOCAL_BASE_64  = {32'd0, LOCAL_BASE};
+localparam [63:0] PMEM_LOCAL_BYTES_64 = {32'd0, LOCAL_BYTES};
+localparam [63:0] PMEM_TBYTES_RAW     = ((((PMEM_LOCAL_BYTES_64 >> 12) + 64'd7) >> 3) + 64'd4095) & ~64'd4095;
+localparam [0:0]  HAS_FW_VRAM         = XCAP_MASK[7] && (ENABLE_PROTECTED_MEMORY != 0) && (LOCAL_BYTES != 32'd0) &&
+                                        (PMEM_TBYTES_RAW != 64'd0) && (PMEM_TBYTES_RAW <= PMEM_LOCAL_BYTES_64);
+localparam [63:0] FW_VRAM_SIZE_64     = HAS_FW_VRAM ? PMEM_TBYTES_RAW : 64'd0;
+localparam [63:0] FW_VRAM_BASE_64     = HAS_FW_VRAM ? (PMEM_LOCAL_BASE_64 + PMEM_LOCAL_BYTES_64 - PMEM_TBYTES_RAW) : 64'd0;
 
 wire waddr_page0 = (reg_waddr[16:10] == 7'd0);
 wire waddr_in_win = waddr_page0 && !reg_waddr[9] && reg_waddr[8];
@@ -514,10 +522,10 @@ wire [11:0] roff = {ridx_q, 2'b00};
 		GHCI_REG_MEM_VRAM_BASE_HI: own = 32'd0;
 		GHCI_REG_MEM_VRAM_SIZE_LO: own = XCAP_MASK[7] ? LOCAL_BYTES : 32'd0;
 		GHCI_REG_MEM_VRAM_SIZE_HI: own = 32'd0;
-		GHCI_REG_MEM_FW_VRAM_BASE_LO,
-		GHCI_REG_MEM_FW_VRAM_BASE_HI,
-		GHCI_REG_MEM_FW_VRAM_SIZE_LO,
-		GHCI_REG_MEM_FW_VRAM_SIZE_HI: own = 32'd0;
+		GHCI_REG_MEM_FW_VRAM_BASE_LO: own = FW_VRAM_BASE_64[31:0];
+		GHCI_REG_MEM_FW_VRAM_BASE_HI: own = FW_VRAM_BASE_64[63:32];
+		GHCI_REG_MEM_FW_VRAM_SIZE_LO: own = FW_VRAM_SIZE_64[31:0];
+		GHCI_REG_MEM_FW_VRAM_SIZE_HI: own = FW_VRAM_SIZE_64[63:32];
 		GHCI_REG_MEM_HOST_LIMIT_LO: own = XCAP_MASK[7] ? HOST_LIMIT : 32'd0;
 		GHCI_REG_MEM_HOST_LIMIT_HI: own = 32'd0;
 		GHCI_REG_MEM_WINDOW_SIZE_LO: own = XCAP_MASK[7] ? WINDOW_BYTES : 32'd0;
@@ -577,6 +585,10 @@ wire [1:0] prf_idx_lo, prf_idx_hi;
 			GHCI_REG_EXTCAP_PTR: v = 32'd0;
 			GHCI_REG_MEM_VRAM_BASE_LO: v = XCAP_MASK[7] ? LOCAL_BASE : 32'd0;
 			GHCI_REG_MEM_VRAM_SIZE_LO: v = XCAP_MASK[7] ? LOCAL_BYTES : 32'd0;
+			GHCI_REG_MEM_FW_VRAM_BASE_LO: v = FW_VRAM_BASE_64[31:0];
+			GHCI_REG_MEM_FW_VRAM_BASE_HI: v = FW_VRAM_BASE_64[63:32];
+			GHCI_REG_MEM_FW_VRAM_SIZE_LO: v = FW_VRAM_SIZE_64[31:0];
+			GHCI_REG_MEM_FW_VRAM_SIZE_HI: v = FW_VRAM_SIZE_64[63:32];
 			GHCI_REG_MEM_HOST_LIMIT_LO: v = XCAP_MASK[7] ? HOST_LIMIT : 32'd0;
 			GHCI_REG_MEM_WINDOW_SIZE_LO: v = XCAP_MASK[7] ? WINDOW_BYTES : 32'd0;
 			GHCI_REG_MEM_WINDOW_CTRL: v = XCAP_MASK[7] ? {31'd0, win_in} : 32'd0;

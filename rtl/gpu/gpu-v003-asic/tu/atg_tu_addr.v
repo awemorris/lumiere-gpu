@@ -47,6 +47,7 @@ module atg_tu_addr #(
 	input wire [9:0] st_idx,
 	input wire [31:0] st_wdata,
 	output wire desc_busy,
+	output wire addr_busy,
 	/* Requests from the SU (atg_su tx_* /tr_*) */
 	input wire tx_valid,
 	output wire tx_ready,
@@ -280,6 +281,7 @@ module atg_tu_addr #(
 	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [15:0] r_val_tbuf_b;
 	(* max_fanout = 12, extract_reset = "no" *) reg [3:0]  r_bw, r_bh;
 	(* max_fanout = 12, extract_reset = "no" *) reg [3:0]  r_texf_lod_oob, r_texf_tbuf_oob;
+	(* max_fanout = 12, extract_reset = "no" *) reg [3:0]  r_texsz_lod_oob;
 	(* keep = "true", max_fanout = 12 *) reg [20:0] r_tfmt;
 	(* max_fanout = 12, extract_reset = "no" *) reg [1:0]  r_gwi;
 	(* max_fanout = 12, extract_reset = "no" *) reg [31:0] r_dsize_raw, r_image_raw, r_samp_raw, r_dlod_raw;
@@ -811,7 +813,7 @@ module atg_tu_addr #(
 		wire [15:0] val_hi = r_val_texsz_hi[gl] ? r_hl1[gl] :
 		                     r_val_qlod_hi[gl]  ? r_lamp[gl][15:0] :
 		                     r_val_cmp_hi[gl]   ? cw3[31:16] : 16'd0;
-		wire [31:0] val_norm = {val_hi, val_lo};
+		wire [31:0] val_norm = (r_op_texsz[gl] && !smpq && !nlevq && r_texsz_lod_oob[gl]) ? 32'd0 : {val_hi, val_lo};
 		wire [31:0] dsize_tb_l = (gl < 2) ? r_dsize_tb0 : r_dsize_tb1;
 		assign cw2_gt_maxl_w[gl] = (crd[160*gl + 64 +: 4] > r_maxl);
 		if (ENABLE_TEXEL_BUFFER != 0) begin : g_tbuf_val
@@ -880,6 +882,7 @@ module atg_tu_addr #(
 
 	wire [7:0] desc_busy_b = {8{desc_busy}};
 	assign tx_ready = st[IDLE] && !desc_busy_b[0] && !sab_q[44];
+	assign addr_busy = !st[IDLE];
 	assign ta_valid = ta_valid_r;
 
 	wire [1:0] tsz = r_legacy ? 2'd0 : r_psl == 3'd0 ? 2'd2 : r_psl == 3'd1 ? 2'd1 : 2'd0;
@@ -1558,6 +1561,8 @@ module atg_tu_addr #(
 			                               : (r_cw2_neg[0] || r_cw2_gt0[0] || cw2_gt_maxl_w[0]);
 			r_texf_lod_oob[1]  <= r_ms_ctl ? (r_cw2_neg[1] || r_cw2_gt0[1] || (r_ms_log2 == 2'd1 ? (crd[224 +: 4] >= 4'd2) : (crd[224 +: 4] >= 4'd4)))
 			                               : (r_cw2_neg[1] || r_cw2_gt0[1] || cw2_gt_maxl_w[1]);
+			r_texsz_lod_oob[0] <= (r_cw2_neg[0] || r_cw2_gt0[0] || cw2_gt_maxl_w[0]);
+			r_texsz_lod_oob[1] <= (r_cw2_neg[1] || r_cw2_gt0[1] || cw2_gt_maxl_w[1]);
 			r_texf_tbuf_oob[0] <= tbuf_oob_ge[0];
 			r_texf_tbuf_oob[1] <= tbuf_oob_ge[1];
 		end
@@ -1567,6 +1572,8 @@ module atg_tu_addr #(
 			                               : (r_cw2_neg[2] || r_cw2_gt0[2] || cw2_gt_maxl_w[2]);
 			r_texf_lod_oob[3]  <= r_ms_ctl ? (r_cw2_neg[3] || r_cw2_gt0[3] || (r_ms_log2 == 2'd1 ? (crd[544 +: 4] >= 4'd2) : (crd[544 +: 4] >= 4'd4)))
 			                               : (r_cw2_neg[3] || r_cw2_gt0[3] || cw2_gt_maxl_w[3]);
+			r_texsz_lod_oob[2] <= (r_cw2_neg[2] || r_cw2_gt0[2] || cw2_gt_maxl_w[2]);
+			r_texsz_lod_oob[3] <= (r_cw2_neg[3] || r_cw2_gt0[3] || cw2_gt_maxl_w[3]);
 			r_texf_tbuf_oob[2] <= tbuf_oob_ge[2];
 			r_texf_tbuf_oob[3] <= tbuf_oob_ge[3];
 		end

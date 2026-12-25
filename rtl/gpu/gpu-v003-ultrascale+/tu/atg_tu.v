@@ -225,7 +225,7 @@ module atg_tu #(
 	wire [3:0]  ta_ycbcr_idx;
 	wire [127:0] ta_value;
 	wire tc_valid, tc_ready, tc_last;
-	wire desc_busy, cache_busy;
+	wire desc_busy, addr_busy, cache_busy;
 	wire [511:0] tc_texels;
 	wire [127:0] tc_wts;
 	wire [15:0] tc_tag;
@@ -476,6 +476,7 @@ module atg_tu #(
 	endfunction
 
 	wire [15:0] dt_ra_mask = (dt_samples_log2 != 2'd0) ? 16'd1 :
+	                         dt_tex_raw[208] ? 16'd3 :
 	                         dt_tex_raw[215] ? 16'd0 :
 	                         (dt_tex_raw[212:211] == 2'd1) ? 16'd1 :
 	                         (dt_tex_raw[212:211] == 2'd2) ? 16'd3 :
@@ -541,7 +542,8 @@ module atg_tu #(
 	wire [31:0] dt_mip_row_raw = dt_tex_raw[215] ? {dt_mip_row_r64_sum[31:6], 6'd0} : dt_mip_row_base;
 	wire [15:0] dt_h_p3;
 	am_add #(.W(16)) u_dt_hp3 (.a(dt_mip_h), .b(16'd3), .ci(1'b0), .s(dt_h_p3), .co());
-	wire [15:0] dt_h_eff = dt_fmt_is_blk_r ? ((ENABLE_ASTC != 0) ? tu_ceil_div_blk(dt_mip_h, dt_blk_wh[7:4]) : {2'd0, dt_h_p3[15:2]}) : dt_mip_h;
+	wire [15:0] dt_h_eff = dt_fmt_is_blk_r ? ((ENABLE_ASTC != 0) ? tu_ceil_div_blk(dt_mip_h, dt_blk_wh[7:4]) : {2'd0, dt_h_p3[15:2]}) :
+	                       dt_tex_raw[208] ? {dt_h_p3[15:2], 2'b00} : dt_mip_h;
 	wire [47:0] dt_slice_calc;
 	am_mul #(.AW(32), .BW(16), .LAT(3)) u_dt_slice_mul (
 		.clk(clk), .en(1'b1), .a(dt_mip_row_eff_r), .b(dt_h_eff_r), .p(dt_slice_calc)
@@ -549,7 +551,7 @@ module atg_tu #(
 	wire [47:0] dt_mip_plane_64;
 	wire        dt_mip_r64_co;
 	am_add #(.W(48)) u_dt_mip_r64 (.a(dt_slice_calc), .b(48'd63), .ci(1'b0), .s(dt_mip_plane_64), .co(dt_mip_r64_co));
-	wire [47:0] dt_mip_plane_eff = !dt_tex_raw[208] ? {dt_mip_plane_64[47:6], 6'd0} : dt_slice_calc;
+	wire [47:0] dt_mip_plane_eff = {dt_mip_plane_64[47:6], 6'd0};
 	wire [47:0] dt_mip_acc_next;
 	wire        dt_mip_acc_co;
 	am_add #(.W(48)) u_dt_mip_acc (.a(dt_mip_acc_48), .b(dt_mip_plane_eff), .ci(1'b0), .s(dt_mip_acc_next), .co(dt_mip_acc_co));
@@ -888,7 +890,7 @@ module atg_tu #(
 `endif
 `ifdef SYNTH_KINTEX_ULTRASCALE
 			DT_NULL: begin
-				if (!dt_null_rdy_r && !order_out_valid && !ta_valid && !tc_valid && u_idle && f_idle)
+				if (!dt_null_rdy_r && !addr_busy && !cache_busy && !order_out_valid && !ta_valid && !tc_valid && u_idle && f_idle)
 					dt_null_rdy_r <= 1'b1;
 				if (dt_null_rdy_r && tr_ready) begin
 					dt_st <= DT_IDLE;
@@ -897,7 +899,7 @@ module atg_tu #(
 				end
 			end
 `else
-			DT_NULL: if (!order_out_valid && !ta_valid && !tc_valid && u_idle && f_idle && tr_ready)
+			DT_NULL: if (!addr_busy && !cache_busy && !order_out_valid && !ta_valid && !tc_valid && u_idle && f_idle && tr_ready)
 				dt_st <= DT_IDLE;
 `endif
 			DT_TEX_REQ: begin
@@ -928,7 +930,7 @@ module atg_tu #(
 			DT_TEX_CHK: begin : g_dt_tex_chk
 				reg [255:0] raw_v;
 				reg bad_sc, bad_ext, bad_depth, bad_fmt, is_blk_v, is_ycc_v, is_tbuf_v, is_row64_v;
-				reg bad_tbuf, bad_row64, bad_ycc;
+				reg bad_tbuf, bad_row64, bad_ycc, bad_align, bad_swz;
 				raw_v = dt_tex_raw;
 				is_blk_v   = dt_fmt_is_blk_r;
 				is_ycc_v   = (raw_v[119:112] >= 8'hD0) && (raw_v[119:112] <= 8'hD5);
@@ -939,7 +941,12 @@ module atg_tu #(
 				bad_ext    = is_tbuf_v ? (raw_v[95:64] == 32'd0) :
 				             ((raw_v[79:64] == 16'd0) || (raw_v[79:64] > 16'd16384) ||
 				              (raw_v[95:80] == 16'd0) || (raw_v[95:80] > 16'd16384) ||
-				              ((raw_v[207:200] == 8'd0) && (raw_v[95:80] != 16'd1)));
+				              ((raw_v[207:200] == 8'd0) && (raw_v[95:80] != 16'd1)) ||
+				              ((raw_v[207:200] == 8'd3) && (raw_v[79:64] != raw_v[95:80])));
+				bad_align  = !is_tbuf_v && (raw_v[5:0] != 6'd0);
+				bad_swz    = (raw_v[255:236] != 20'd0) ||
+				             (raw_v[226] && raw_v[225]) || (raw_v[229] && raw_v[228]) ||
+				             (raw_v[232] && raw_v[231]) || (raw_v[235] && raw_v[234]);
 				bad_depth = 1'b0;
 				if (raw_v[207:200] == 8'd2) begin
 					if (raw_v[213] || (ENABLE_3D_CUBE == 0) || (raw_v[111:96] == 16'd0) || (raw_v[111:96] > 16'd2048))
@@ -976,8 +983,8 @@ module atg_tu #(
 					raw_v[208] || raw_v[210]
 				);
 				dt_tex_is_null_r <= (raw_v == 256'd0);
-				dt_bad_a_r <= bad_fmt || bad_ext || bad_sc || (raw_v[127:120] == 8'd0) || (raw_v[127:120] > 8'd15);
-				dt_bad_b_r <= bad_depth || (raw_v[207:200] > 8'd3) || (raw_v[223:216] != 8'd0) || raw_v[209] || bad_tbuf || bad_row64 || bad_ycc;
+				dt_bad_a_r <= bad_fmt || bad_ext || bad_sc || bad_align || (raw_v[127:120] == 8'd0) || (raw_v[127:120] > 8'd15);
+				dt_bad_b_r <= bad_depth || bad_swz || (raw_v[207:200] > 8'd3) || (raw_v[223:216] != 8'd0) || raw_v[209] || bad_tbuf || bad_row64 || bad_ycc;
 				dt_bad_c_r <= (raw_v[199:192] != 8'd1) &&
 				              ((ENABLE_MSAA == 0) || (raw_v[127:120] != 8'd1) || (raw_v[207:200] != 8'd1) || raw_v[208] || is_blk_v);
 				dt_st <= DT_TEX_CHK2;
@@ -1233,7 +1240,7 @@ module atg_tu #(
 			end
 			DT_SAMP_RSP: if (rsp_valid && rsp_tag == 8'h81) begin : g_dt_samp_rsp
 				reg [127:0] s_raw;
-				reg bad_addr, bad_mm, bad_ycc;
+				reg bad_addr, bad_mm, bad_ycc, bad_samp;
 				s_raw = dt_rsp_samp128;
 				dt_samp_valid <= 1'b0;
 				if (rsp_error) begin
@@ -1242,13 +1249,16 @@ module atg_tu #(
 					dt_st <= DT_NULL;
 				end else begin
 					bad_addr = (s_raw[31:24] > 8'd4) || (s_raw[39:32] > 8'd4) || (s_raw[47:40] > 8'd4);
+					bad_samp = (|s_raw[7:1]) || (|s_raw[15:9]) || (|s_raw[23:17]) ||
+					           (|s_raw[55:49]) || (|s_raw[63:59]) ||
+					           (|s_raw[111:106]) || (|s_raw[119:116]);
 					bad_mm   = (s_raw[122:121] == 2'd3) ||
 					           ((s_raw[122:121] != 2'd0) && ((ENABLE_SAMPLER_MINMAX == 0) || s_raw[48] || s_raw[123]));
 					bad_ycc  = (s_raw[123] && ((ENABLE_SAMPLER_YCBCR == 0) || (ycbcr_tbl_va == 64'd0) ||
 					            s_raw[48] || (s_raw[122:121] != 2'd0) || s_raw[120] ||
 					            (s_raw[31:24] != 8'd2) || (s_raw[39:32] != 8'd2) || (s_raw[47:40] != 8'd2))) ||
 					           (!s_raw[123] && (s_raw[127:124] != 4'd0));
-					if (bad_addr || bad_mm || bad_ycc) begin
+					if (bad_addr || bad_samp || bad_mm || bad_ycc) begin
 						dt_fault <= 1'b1;
 `ifdef SYNTH_KINTEX_ULTRASCALE
 						dt_fault_addr <= dt_fault_addr_r;
@@ -1404,7 +1414,7 @@ module atg_tu #(
 	) addr (
 		.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort),
 		.st_we(dt_st_we ? 1'b1 : st_we), .st_idx(dt_st_we ? dt_st_idx : st_idx), .st_wdata(dt_st_we ? dt_st_wdata : st_wdata),
-		.desc_busy(desc_busy),
+		.desc_busy(desc_busy), .addr_busy(addr_busy),
 		.tx_valid(addr_tx_valid), .tx_ready(addr_tx_ready), .tx_op((dt_st == DT_ISSUE) ? dt_op : tx_op),
 		.tx_slot((dt_st == DT_ISSUE) ? 6'd0 : tx_slot[5:0]),
 		.tx_samp_slot((dt_st == DT_ISSUE) ? 6'd0 : tx_samp_slot[5:0]),
@@ -1647,7 +1657,7 @@ module atg_tu #(
 `ifdef SYNTH_KINTEX_ULTRASCALE
 	wire dt_null_active = (dt_st == DT_NULL) && dt_null_rdy_r;
 `else
-	wire dt_null_active = (dt_st == DT_NULL) && !order_out_valid && !ta_valid && !tc_valid && u_idle && f_idle;
+	wire dt_null_active = (dt_st == DT_NULL) && !addr_busy && !cache_busy && !order_out_valid && !ta_valid && !tc_valid && u_idle && f_idle;
 `endif
 	wire [511:0] dt_null_data = ((dt_op[1:0] == 2'd3) || (dt_op[1:0] == 2'd1 && dt_op[6])) ?
 		512'd0 : {4{32'h3F800000, 32'd0, 32'd0, 32'd0}};
@@ -1669,7 +1679,7 @@ module atg_tu #(
 	assign f_tr_ready = !dt_null_active && order_out_valid &&  cur_is_f32 && tr_ready;
 	assign order_out_ready = !dt_null_active && tr_fire;
 
-	assign busy = ta_valid || tc_valid || tr_valid || desc_busy || cache_busy || (dt_st != DT_IDLE) ||
+	assign busy = addr_busy || ta_valid || tc_valid || tr_valid || desc_busy || cache_busy || (dt_st != DT_IDLE) ||
 		!u_idle || !f_idle || order_out_valid || f_tr_valid;
 
 	/* Anisotropic filtering engine (Phase 004 / ws002-p004) */

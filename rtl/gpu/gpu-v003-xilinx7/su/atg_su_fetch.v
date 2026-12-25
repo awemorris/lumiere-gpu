@@ -42,7 +42,8 @@ output wire d_valid,
 input wire d_ready,
 output wire [WARP_W-1:0] d_warp,
 output wire [15:0] d_pc,
-output wire [63:0] d_instr
+output wire [63:0] d_instr,
+output wire busy
 );
 	/* Four in-flight fetches in order (depth 4, pointer mod 8):
 	 * {warp, pc, addr} buffered at request, issued to I$, instruction
@@ -190,6 +191,7 @@ wire pop_a  = d_valid_r_a   && d_ready;
 wire pop_b  = d_valid_r_b   && d_ready;
 wire pop_ha = d_valid_r_ha  && d_ready;
 wire pop_hb = d_valid_r_hb  && d_ready;
+assign busy = (wp != rp) || d_valid_r || ic_req_r || ic_rv_c_r;
 wire unused_used_h = &{1'b0, used};
 
 wire [2:0] wp_nxt = push_w ? wp_next : wp;

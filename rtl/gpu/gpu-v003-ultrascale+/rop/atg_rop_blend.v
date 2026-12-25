@@ -250,14 +250,11 @@ module atg_rop_blend #(
 		end
 `ifdef CFG_ROP_ENABLE_LOGICOP
 		wire lop_bcast = (st_wdata_bl2[31:8] == 24'd0);
-		wire lop_we_raw = st_we && ((st_idx == GHCI_S_ROP_CTRL) ||
-			((st_idx == GHCI_S_LOGIC_OP) && ((g_bls < 4) || lop_bcast)));
+		wire lop_we_raw = st_we && (st_idx == GHCI_S_LOGIC_OP) && ((g_bls < 4) || lop_bcast);
 		wire lop_we_buf;
 		LUT1 #(.INIT(2'h2)) u_lop_we (.I0(lop_we_raw), .O(lop_we_buf));
-		wire lop_en_nxt = (st_idx == GHCI_S_ROP_CTRL) ? st_wdata_bl2[2] :
-			(lop_bcast || (g_bls >= 4)) ? st_wdata_bl2[0] : st_wdata_bl2[8 * (g_bls % 4)];
-		wire [3:0] lop_op_nxt = (st_idx == GHCI_S_ROP_CTRL) ? st_wdata_bl2[6:3] :
-			(lop_bcast || (g_bls >= 4)) ? st_wdata_bl2[4:1] : st_wdata_bl2[8 * (g_bls % 4) + 1 +: 4];
+		wire lop_en_nxt = (lop_bcast || (g_bls >= 4)) ? st_wdata_bl2[0] : st_wdata_bl2[8 * (g_bls % 4)];
+		wire [3:0] lop_op_nxt = (lop_bcast || (g_bls >= 4)) ? st_wdata_bl2[4:1] : st_wdata_bl2[8 * (g_bls % 4) + 1 +: 4];
 		always @(posedge clk or posedge rst_sync) begin
 			if (rst_sync) begin
 				lop_en[g_bls] <= 1'b0;
@@ -324,7 +321,7 @@ module atg_rop_blend #(
 `ifndef SYNTH_KINTEX_ULTRASCALE
 	
 `endif
-	reg [3:0]  w_lop_ctrl_r, w_lop_reg_r, w_lop_bc_r;
+	reg [3:0]  w_lop_reg_r, w_lop_bc_r;
 
 	wire dec0_fmts  = st_we && (st_idx == GHCI_S_RT_FORMATS);
 	wire dec0_fmts1 = st_we && (st_idx == GHCI_S_RT_FORMATS1);
@@ -381,14 +378,12 @@ module atg_rop_blend #(
 	wire dec_b03_hit = st_we && ((st_idx == GHCI_S_BLEND) || (st_idx == 9'h084) || (st_idx == 9'h085) || (st_idx == 9'h086));
 	wire dec_b47_hit = st_we && (st_idx[8:2] == 7'b0110111);
 	wire [1:0] dec_b03_rt = (st_idx == GHCI_S_BLEND) ? 2'd0 : {st_idx[1] ^ st_idx[0], ~st_idx[0]};
-	wire dec_lop_ctrl = st_we && (st_idx == GHCI_S_ROP_CTRL);
 	wire dec_lop_reg  = st_we && (st_idx == GHCI_S_LOGIC_OP);
 	integer i_sr;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			w_bls03_r    <= 16'd0;
 			w_bls47_r    <= 16'd0;
-			w_lop_ctrl_r <= 4'd0;
 			w_lop_reg_r  <= 4'd0;
 			w_lop_bc_r   <= 4'd0;
 			for (i_sr = 0; i_sr < 4; i_sr = i_sr + 1) begin
@@ -400,7 +395,6 @@ module atg_rop_blend #(
 		end else begin
 			w_bls03_r    <= {16{dec_b03_hit}};
 			w_bls47_r    <= {16{dec_b47_hit}};
-			w_lop_ctrl_r <= {4{dec_lop_ctrl}};
 			w_lop_reg_r  <= {4{dec_lop_reg}};
 			w_lop_bc_r   <= {4{st_wdata[31:8] == 24'd0}};
 			for (i_sr = 0; i_sr < 4; i_sr = i_sr + 1) begin
@@ -465,14 +459,11 @@ module atg_rop_blend #(
 					end
 				end
 `ifdef CFG_ROP_ENABLE_LOGICOP
-				wire lop_c  = w_lop_ctrl_r[g_bp];
 				wire lop_r  = w_lop_reg_r[g_bp];
 				wire lop_bc = w_lop_bc_r[g_bp];
-				wire we_lop_rt = lop_c || (lop_r && ((RT_I < 4) || lop_bc));
-				wire lop_en_nxt = lop_c ? st_wdata_r[WD_I][2] :
-					(lop_bc || (RT_I >= 4)) ? st_wdata_r[WD_I][0] : st_wdata_r[WD_I][8 * (RT_I % 4)];
-				wire [3:0] lop_op_nxt = lop_c ? st_wdata_r[WD_I][6:3] :
-					(lop_bc || (RT_I >= 4)) ? st_wdata_r[WD_I][4:1] : st_wdata_r[WD_I][8 * (RT_I % 4) + 1 +: 4];
+				wire we_lop_rt = lop_r && ((RT_I < 4) || lop_bc);
+				wire lop_en_nxt = (lop_bc || (RT_I >= 4)) ? st_wdata_r[WD_I][0] : st_wdata_r[WD_I][8 * (RT_I % 4)];
+				wire [3:0] lop_op_nxt = (lop_bc || (RT_I >= 4)) ? st_wdata_r[WD_I][4:1] : st_wdata_r[WD_I][8 * (RT_I % 4) + 1 +: 4];
 				always @(posedge clk or negedge rst_n) begin
 					if (!rst_n) begin
 						lop_en[RT_I] <= 1'b0;

@@ -156,7 +156,7 @@ wire [31:0] d_xy;
 wire [15:0] d_smask;
 wire [511:0] d_color, d_color1, b_src1_skid;
 wire b_valid, b_rvalid;
-wire [511:0] b_src;
+wire [511:0] b_src, b_src1;
 wire [127:0] b_dst, b_pix;
 wire [3:0] b_mask;
 wire [2:0] b_rt;
@@ -397,7 +397,7 @@ reg [511:0] b_src1_s1;
 
 	atg_rop_blend #(.MRT_COUNT(MRT_COUNT), .DST_LATE(1)) blend (
 		.clk(clk), .rst_n(rst_n_net), .st_we(blend_st_we), .st_idx(blend_st_idx), .st_wdata(blend_st_wdata),
-		.b_valid(b_valid), .b_src(b_src), .b_src1(b_src1_s1), .b_has_src1(ex_has_src1),
+		.b_valid(b_valid), .b_src(b_src), .b_src1(b_src1), .b_has_src1(ex_has_src1),
 		.b_dst(b_dst), .b_mask(b_mask), .b_rt(b_rt),
 		.b_rvalid(b_rvalid), .b_pix(b_pix)
 	);
@@ -416,7 +416,7 @@ reg [511:0] b_src1_s1;
 		.st_we(wb_st_we), .st_idx(wb_st_idx), .st_wdata(wb_st_wdata),
 		.d_valid(d_valid), .d_ready(d_ready), .d_skid_ready(wb_d_skid_ready), .d_skid_ready_vec(wb_d_skid_rdy_vec), .d_xy(d_xy), .d_smask(d_smask), .d_color(d_color), .d_src1(b_src1_s1),
 		.d_rt(d_beat[4:2]), .d_nocol(d_beat[1]), .d_layer(d_layer),
-		.b_valid(b_valid), .b_src(b_src),
+		.b_valid(b_valid), .b_src(b_src), .b_src1(b_src1),
 		.b_dst(b_dst), .b_mask(b_mask), .b_rt(b_rt),
 		.b_rvalid(b_rvalid), .b_pix(b_pix), .busy(wb_busy),
 		.req_valid(wb_req_valid), .req_ready(wb_req_ready), .req_write(wb_req_write), .req_line(wb_req_line), .req_be(wb_req_be), .req_wdata(wb_req_wdata), .req_tag(wb_req_tag), .rsp_valid(wb_rsp_valid), .rsp_write(wb_rsp_write), .rsp_tag(wb_rsp_tag), .rsp_rdata(wb_rsp_rdata), .rsp_error(wb_rsp_error)

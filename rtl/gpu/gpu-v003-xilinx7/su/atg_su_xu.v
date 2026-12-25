@@ -47,6 +47,7 @@ module atg_su_xu #(
 ) (
 input wire clk,
 input wire rst_n,
+input wire sess_abort,
 	/* Issued instruction, one lane group per cycle (from atg_su_opd, shared by all units) */
 input wire x_valid,
 input wire [WARP_W-1:0] x_warp,
@@ -72,7 +73,8 @@ output wire [NPHYS-1:0] l_lanes,
 output wire l_wr,
 output wire l_last,
 output wire [SBE_W:0] l_sbe,
-output wire [2:0] l_cls
+output wire [2:0] l_cls,
+output wire xu_busy
 );
 `include "atg_su_uop.vh"
 `include "atg_su_fp.vh"
@@ -136,8 +138,9 @@ reg qneg;		/* sin/cos: the quadrant's sign */
 reg sres;		/* a special result is in res */
 reg [31:0] res;
 
-wire mine = x_valid && x_uop[ATG_UOP_UNIT +: 4] == ATG_UNIT_XU;
+wire mine = !sess_abort && x_valid && x_uop[ATG_UOP_UNIT +: 4] == ATG_UNIT_XU;
 assign x_ready = st == IDLE;
+assign xu_busy = (st != IDLE);
 
 wire [27:0] carry_unused;	/* the adders' carries and borrows */
 
@@ -2145,6 +2148,28 @@ wire tsh_ge40 = !tsh_r[11] && ((|tsh_r[10:6]) || (tsh_r[5] && (tsh_r[4] || tsh_r
 			nr_ep1_r <= 12'd0;
 			nr_up_r <= 1'b0;
 			nr_carry_r <= 1'b0;
+		end else if (sess_abort) begin
+			st <= IDLE;
+			st_cs <= IDLE;
+			st_g <= IDLE;
+			st_d <= IDLE;
+			st_d_step <= IDLE;
+			nsteps_m1_r <= 6'd29;
+			st_idle_rep <= {NPHYS{1'b1}};
+			sub_st <= 4'd0;
+			sub_st_load <= 4'd0;
+			sub_st_load_b <= 4'd0;
+			sub_st_step <= 4'd0;
+			sub_st_fin <= 4'd0;
+			sub_st_fin_b <= 4'd0;
+			step <= 6'd0;
+			step_cordic <= 6'd0;
+			step_tab <= 6'd0;
+			ph <= 1'b0;
+			load_go_step_r <= 1'b0;
+			stk <= 1'b0;
+			sres <= 1'b0;
+			step_is_last_r <= 1'b0;
 		end else begin
 			tp0_r <= tp0;
 			tp1_r <= tp1;
@@ -2386,6 +2411,9 @@ wire tsh_ge40 = !tsh_r[11] && ((|tsh_r[10:6]) || (tsh_r[5] && (tsh_r[4] || tsh_r
 		if (rst_p) begin
 			step_cnt <= 6'd0;
 			step_cnt_b <= 6'd0;
+		end else if (sess_abort) begin
+			step_cnt <= 6'd0;
+			step_cnt_b <= 6'd0;
 		end else begin
 			case (st_d_step)
 			LOAD: case (sub_st_load_b)
@@ -2408,7 +2436,7 @@ wire tsh_ge40 = !tsh_r[11] && ((|tsh_r[10:6]) || (tsh_r[5] && (tsh_r[4] || tsh_r
 	end
 
 wire l_valid_buf;
-	assign l_valid_buf = st == RET;
+	assign l_valid_buf = (st == RET) && !sess_abort;
 
 assign l_valid = l_valid_buf;
 assign l_warp = rwarp;

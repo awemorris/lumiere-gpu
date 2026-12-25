@@ -45,7 +45,8 @@ module atg_su_icache #(
 	input wire rsp_write,
 	input wire [7:0] rsp_tag,
 	input wire [LINE_BYTES*8-1:0] rsp_rdata,
-	input wire rsp_error
+	input wire rsp_error,
+	output wire busy
 );
 	localparam LB = LINE_BYTES * 8;
 	localparam NLINES = IC_BYTES / LINE_BYTES;
@@ -367,6 +368,7 @@ module atg_su_icache #(
 	assign req_be = {LINE_BYTES{1'b0}};
 	assign req_wdata = {LB{1'b0}};
 	assign req_tag = m_tag;
+	assign busy = (state != S_IDLE) || rv || rv_pipe;
 
 	wire cam_miss = st_idle_m_r[0] && !inv_ctl && ic_req && cam_v2_r && !cam_hit_r && (line == cam_line_r2);
 	wire miss_fire = cam_miss;

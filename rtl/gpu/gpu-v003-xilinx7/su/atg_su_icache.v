@@ -33,6 +33,7 @@ input wire [7:0] ic_tag,
 output wire ic_rvalid,
 output wire [63:0] ic_rdata,
 input wire inv,
+output wire busy,
 	/* AMB client port (design §4.1) */
 output wire req_valid,
 input wire req_ready,
@@ -146,6 +147,7 @@ reg rsp_err_r;
 wire [LB-1:0] rline_pipe;
 wire [LB-1:0] fill_pipe;
 assign ic_rvalid = rv_pipe;
+assign busy = (state != S_IDLE) || rv || rv_pipe || miss_pend_r || cam_v1_r || cam_v2_r;
 wire [LB-1:0] src;
 
 wire inv_ctl, inv_d0, inv_d1, inv_v0, inv_v1;

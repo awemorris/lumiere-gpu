@@ -47,6 +47,7 @@ module atg_tu_addr #(
 	input wire [9:0] st_idx,
 	input wire [31:0] st_wdata,
 	output wire desc_busy,
+	output wire addr_busy,
 	/* Requests from the SU (atg_su tx_* /tr_*) */
 	input wire tx_valid,
 	output wire tx_ready,
@@ -275,7 +276,7 @@ module atg_tu_addr #(
 	(* extract_reset = "no" *) reg [1:0]  r_rowa;
 	(* extract_reset = "no" *) reg        r_row64, r_tbuf, r_is1d;
 	(* extract_reset = "no" *) reg [3:0]  r_bw, r_bh;
-	(* extract_reset = "no" *) reg [3:0]  r_texf_lod_oob, r_texf_tbuf_oob;
+	(* extract_reset = "no" *) reg [3:0]  r_texf_lod_oob, r_texf_tbuf_oob, r_texsz_lod_oob;
 	reg [20:0] r_tfmt;
 	(* extract_reset = "no" *) reg [1:0]  r_gwi;
 	(* extract_reset = "no" *) reg [31:0] r_dsize_raw, r_image_raw, r_samp_raw, r_dlod_raw;
@@ -868,7 +869,8 @@ module atg_tu_addr #(
 		wire [31:0] val_tbuf   = (smpq || nlevq) ? 32'd1 :
 		                         tbuf_sz_nz ? 32'd0 :
 		                         dszq ? 32'd1 : r_dsize_raw;
-		assign val_l[gl] = (ENABLE_TEXEL_BUFFER != 0 && r_tbuf && r_op_texsz[gl]) ? val_tbuf : {val_hi, val_lo};
+		wire [31:0] val_norm   = (r_op_texsz[gl] && !smpq && !nlevq && r_texsz_lod_oob[gl]) ? 32'd0 : {val_hi, val_lo};
+		assign val_l[gl] = (ENABLE_TEXEL_BUFFER != 0 && r_tbuf && r_op_texsz[gl]) ? val_tbuf : val_norm;
 
 		wire texf_lay_oob = (r_arr_b[gl] || r_cube_lay[gl]) && (r_cw4_neg_lo[gl] || r_sfl_ge_cnt[gl]);
 		wire texf_ext_oob = r_tbuf ? r_texf_tbuf_oob[gl] : (r_texf_lod_oob[gl] || texf_lay_oob);
@@ -914,6 +916,7 @@ module atg_tu_addr #(
 	wire quad = f32 && r_psl == 3'd4 && r_blk && linq;	/* 16-byte blocks: 4 passes */
 
 	wire [7:0] desc_busy_b = {8{desc_busy}};
+	assign addr_busy = !st[IDLE];
 	assign tx_ready = st[IDLE] && !desc_busy_b[0] && !sess_abort;
 	assign ta_valid = ta_valid_r;
 
@@ -1602,6 +1605,8 @@ module atg_tu_addr #(
 			                               : (r_cw2_neg[1] || r_cw2_gt0[1] || (crd[224 +: 4] > r_maxl));
 			r_texf_tbuf_oob[0] <= (r_foot_x[0] >= r_dsize_raw);
 			r_texf_tbuf_oob[1] <= (r_foot_x[1] >= r_dsize_raw);
+			r_texsz_lod_oob[0] <= (r_tcrd_w0[0][31:4] != 28'd0) || (r_tcrd_w0[0][3:0] > r_maxl);
+			r_texsz_lod_oob[1] <= (r_tcrd_w0[1][31:4] != 28'd0) || (r_tcrd_w0[1][3:0] > r_maxl);
 		end
 		if (dec_desc2_ce[15]) begin
 			r_texf_lod_oob[2]  <= r_ms_ctl ? (r_cw2_neg[2] || r_cw2_gt0[2] || (r_ms_log2 == 2'd1 ? (crd[384 +: 4] >= 4'd2) : (crd[384 +: 4] >= 4'd4)))
@@ -1610,6 +1615,8 @@ module atg_tu_addr #(
 			                               : (r_cw2_neg[3] || r_cw2_gt0[3] || (crd[544 +: 4] > r_maxl));
 			r_texf_tbuf_oob[2] <= (r_foot_x[2] >= r_dsize_raw);
 			r_texf_tbuf_oob[3] <= (r_foot_x[3] >= r_dsize_raw);
+			r_texsz_lod_oob[2] <= (r_tcrd_w0[2][31:4] != 28'd0) || (r_tcrd_w0[2][3:0] > r_maxl);
+			r_texsz_lod_oob[3] <= (r_tcrd_w0[3][31:4] != 28'd0) || (r_tcrd_w0[3][3:0] > r_maxl);
 		end
 		if (dec_desc2_ce[1]) begin
 			r_qlod_lraw     <= r_qlod[3:0];

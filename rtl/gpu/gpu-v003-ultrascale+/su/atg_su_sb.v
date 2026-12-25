@@ -309,13 +309,13 @@ module atg_su_sb #(
 			am_add #(.W(CNT_W)) u_cx_p1 (.a(w_cx), .b(6'd1), .ci(1'b0), .s(w_cx_p1), .co());
 			am_sub #(.W(CNT_W)) u_cx_m1 (.a(w_cx), .b(6'd1), .bi(1'b0), .d(w_cx_m1), .bo());
 
-			assign cm_next[gq*CNT_W +: CNT_W] = (im && !rm) ? w_cm_p1 : (rm && !im) ? w_cm_m1 : w_cm;
-			assign ct_next[gq*CNT_W +: CNT_W] = (it && !rt) ? w_ct_p1 : (rt && !it) ? w_ct_m1 : w_ct;
-			assign cx_next[gq*CNT_W +: CNT_W] = (ix && !rx) ? w_cx_p1 : (rx && !ix) ? w_cx_m1 : w_cx;
+			assign cm_next[gq*CNT_W +: CNT_W] = (im && !rm) ? w_cm_p1 : (rm && !im && (w_cm != {CNT_W{1'b0}})) ? w_cm_m1 : w_cm;
+			assign ct_next[gq*CNT_W +: CNT_W] = (it && !rt) ? w_ct_p1 : (rt && !it && (w_ct != {CNT_W{1'b0}})) ? w_ct_m1 : w_ct;
+			assign cx_next[gq*CNT_W +: CNT_W] = (ix && !rx) ? w_cx_p1 : (rx && !ix && (w_cx != {CNT_W{1'b0}})) ? w_cx_m1 : w_cx;
 
-			assign warp_rcm[gq*CNT_W +: CNT_W] = (FAST_REL != 0 && rm) ? w_cm_m1 : w_cm;
-			assign warp_rct[gq*CNT_W +: CNT_W] = (FAST_REL != 0 && rt) ? w_ct_m1 : w_ct;
-			assign warp_rcx[gq*CNT_W +: CNT_W] = (FAST_REL != 0 && rx) ? w_cx_m1 : w_cx;
+			assign warp_rcm[gq*CNT_W +: CNT_W] = (FAST_REL != 0 && rm && (w_cm != {CNT_W{1'b0}})) ? w_cm_m1 : w_cm;
+			assign warp_rct[gq*CNT_W +: CNT_W] = (FAST_REL != 0 && rt && (w_ct != {CNT_W{1'b0}})) ? w_ct_m1 : w_ct;
+			assign warp_rcx[gq*CNT_W +: CNT_W] = (FAST_REL != 0 && rx && (w_cx != {CNT_W{1'b0}})) ? w_cx_m1 : w_cx;
 		end
 	endgenerate
 
