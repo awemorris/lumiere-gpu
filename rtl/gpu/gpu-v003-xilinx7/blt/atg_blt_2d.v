@@ -916,7 +916,7 @@ assign px_b_next[7:0] = bsl_px_lo ? px_row[7:0] : px_step[7:0];
 	genvar g_bpx;
 	generate
 		for (g_bpx = 0; g_bpx < 9; g_bpx = g_bpx + 1) begin : g_bpx_lut
-		LUT5 #(.INIT(32'hFF00D8D8)) u_bpx_m (.I0(bpx_s10[g_bpx]), .I1(bpx_s11[g_bpx]), .I2(bpx_c0), .I3(px_row[8 + g_bpx]), .I4(bsl_px_hi), .O(px_b_next[8 + g_bpx]));
+		LUT5 #(.INIT(32'hFF00CACA)) u_bpx_m (.I0(bpx_s10[g_bpx]), .I1(bpx_s11[g_bpx]), .I2(bpx_c0), .I3(px_row[8 + g_bpx]), .I4(bsl_px_hi), .O(px_b_next[8 + g_bpx]));
 		end
 	endgenerate
 
@@ -938,7 +938,7 @@ assign spx_b_next[7:0] = bsl_spx_lo ? spx_row[7:0] : spx_step[7:0];
 	genvar g_bsx;
 	generate
 		for (g_bsx = 0; g_bsx < 9; g_bsx = g_bsx + 1) begin : g_bsx_lut
-		LUT5 #(.INIT(32'hFF00D8D8)) u_bsx_m (.I0(bsx_s10[g_bsx]), .I1(bsx_s11[g_bsx]), .I2(bsx_c0), .I3(spx_row[8 + g_bsx]), .I4(bsl_spx_hi), .O(spx_b_next[8 + g_bsx]));
+		LUT5 #(.INIT(32'hFF00CACA)) u_bsx_m (.I0(bsx_s10[g_bsx]), .I1(bsx_s11[g_bsx]), .I2(bsx_c0), .I3(spx_row[8 + g_bsx]), .I4(bsl_spx_hi), .O(spx_b_next[8 + g_bsx]));
 		end
 	endgenerate
 
@@ -3361,11 +3361,13 @@ assign room_next_t3[0] = tile_room_walk[2] ? rem_line_cap3[0] :
 wire [US:0] room_next = bst_tiled ? {{(US - 2){1'b0}}, room_next_t3} : line_pixels_b;
 wire [US:0] room_last = r_room_last;
 wire bsl_room_fast;
-	LUT4 #(.INIT(16'hF800)) u_bsl_room_fast (
+	LUT6 #(.INIT(64'hECFF00EC00000000)) u_bsl_room_fast (
 		.I0(cmp_lo_le),
-		.I1(cmp_hi_eq),
-		.I2(cmp_hi_lt),
-		.I3(rem_b_small_bsl),
+		.I1(cmp_hi_lt),
+		.I2(cmp_hi_eq),
+		.I3(cmp_top_rem),
+		.I4(cmp_top_rm),
+		.I5(rem_b_small_bsl),
 		.O(bsl_room_fast)
 	);
 wire [US:0] room_fallback = r_is_init1 ? r_init_bst_room : r_room_last;
@@ -3608,7 +3610,8 @@ reg done_next_no_clip;
 		end else if (r_st_burst) begin
 			if (burst_drain_done) begin
 				busy_next_no_clip = 1'b0;
-				done_next_no_clip = 1'b1;
+				if (!bst_rd_err)
+					done_next_no_clip = 1'b1;
 			end
 		end else if (r_st_drain) begin
 			if (q_free_fsm && wr_idle && rd_idle && !rsp_valid_fsm) begin
@@ -3889,7 +3892,7 @@ wire ce_ydl_leg = r_st_start || (r_st_wr && !fail_fsm3 && q_free_leg && r_seg_la
 				burst_wr_out <= 5'd0;
 			end
 
-			if (m_burst && rsp_rd_bst && rsp_error) begin
+			if (m_burst && (rsp_rd_bst || rsp_wr_bst) && rsp_error) begin
 				bst_rd_err <= 1'b1;
 			end
 
@@ -4192,7 +4195,8 @@ wire ce_ydl_leg = r_st_start || (r_st_wr && !fail_fsm3 && q_free_leg && r_seg_la
 			if (wg_spx) spx <= sl_spx ? spx_row : r_spx_next;
 			if (wg_rem) rem <= sl_rem ? width   : r_rem_next;
 
-			if (r_st_drain && q_free_fsm && wr_idle && rd_idle && !rsp_valid_fsm && fail_fsm3 && !abort_act) begin
+			if ((r_st_drain && q_free_fsm && wr_idle && rd_idle && !rsp_valid_fsm && fail_fsm3 && !abort_act) ||
+			    (r_st_burst && burst_drain_done && bst_rd_err && !abort_act)) begin
 				error <= 1'b1;
 				error_kind <= GHCI_FAULT_KIND_AXI_ERROR;
 			end

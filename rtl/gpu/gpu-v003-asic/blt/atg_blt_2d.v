@@ -3265,7 +3265,7 @@ module atg_blt_2d #(
 	wire drain_done_ok   = (drain_idle_no_q && !fail_fsm3) && q_free_fsm;
 	wire clip_empty_w    = r_st_clip && (cx_empty || cy_empty);
 	wire burst_done_w    = r_st_burst && burst_drain_done;
-	wire done_d          = drain_done_ok || clip_empty_w || burst_done_w;
+	wire done_d          = drain_done_ok || clip_empty_w || (burst_done_w && !bst_rd_err);
 	wire busy_set_w      = r_st_idle && kick_ok && op_ok;
 	wire busy_clr_w      = clip_empty_w || burst_done_w || (drain_idle_no_q && q_free_fsm);
 	wire busy_d          = busy_set_w || (r_busy_q && !busy_clr_w);
@@ -3413,7 +3413,8 @@ module atg_blt_2d #(
 			if (r_st_dwait && !fail_fsm3 && q_free_leg && rd_idle) begin
 				bl_go <= 1'b1;
 			end
-			if (r_st_drain && q_free_fsm && wr_idle && rd_idle && !rsp_valid_fsm && fail_fsm3 && !ab_act_r[3]) begin
+			if ((r_st_drain && q_free_fsm && wr_idle && rd_idle && !rsp_valid_fsm && fail_fsm3 && !ab_act_r[3]) ||
+			    (r_st_burst && burst_drain_done && bst_rd_err && !ab_act_r[3])) begin
 				error <= 1'b1;
 				error_kind <= GHCI_FAULT_KIND_AXI_ERROR;
 			end
@@ -3429,7 +3430,7 @@ module atg_blt_2d #(
 			r_seg_last <= 1'b0;
 			bst_rd_err <= 1'b0;
 		end else begin
-			if (m_burst && rsp_rd_bst && rsp_error)
+			if (m_burst && (rsp_rd_bst || rsp_wr_bst) && rsp_error)
 				bst_rd_err <= 1'b1;
 			if (r_st_idle && kick_ok)
 				bst_rd_err <= 1'b0;

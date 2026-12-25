@@ -2071,6 +2071,18 @@ test_v003_copy_astc_indirect_query(void)
 	host_fault_clear();
 	host_raw(0u, v003_hdr(GHCI_CMD_COPY_IMAGE, 11u, 0u), ci, 10u);
 	host_check(host_fault_count == 1u && host_last_fault_kind == 1u, "COPY_IMAGE tiled on _BLK INVALID_OP");
+	/* BLT Minor 1: tiled==1 requires 64B alignment on tiled surface base VA */
+	ci[0] = src_va + 4u; ci[1] = 0u; ci[2] = dst_va; ci[3] = 0u;
+	ci[4] = 64u; ci[5] = 64u; ci[6] = 0u; ci[7] = 0u; ci[8] = (4u << 16) | 4u;
+	ci[9] = GHCI_FMT_R8G8B8A8_UNORM | (1u << 8); /* src tiled, unaligned src_va */
+	host_fault_clear();
+	host_raw(0u, v003_hdr(GHCI_CMD_COPY_IMAGE, 11u, 0u), ci, 10u);
+	host_check(host_fault_count == 1u && host_last_fault_kind == 1u, "COPY_IMAGE src tiled unaligned 64B INVALID_OP");
+	ci[0] = src_va; ci[2] = dst_va + 16u;
+	ci[9] = GHCI_FMT_R8G8B8A8_UNORM | (1u << 9); /* dst tiled, unaligned dst_va */
+	host_fault_clear();
+	host_raw(0u, v003_hdr(GHCI_CMD_COPY_IMAGE, 11u, 0u), ci, 10u);
+	host_check(host_fault_count == 1u && host_last_fault_kind == 1u, "COPY_IMAGE dst tiled unaligned 64B INVALID_OP");
 
 	/* COPY_BUFFER_TO_IMAGE: buf_va alignment (including 12B R32G32B32_SFLOAT) & tiled on 16B rejected */
 	cbi[0] = src_va + 4u; cbi[1] = 0u; cbi[2] = dst_va; cbi[3] = 0u;
@@ -2083,6 +2095,55 @@ test_v003_copy_astc_indirect_query(void)
 	host_fault_clear();
 	host_raw(0u, v003_hdr(GHCI_CMD_COPY_BUFFER_TO_IMAGE, 10u, 0u), cbi, 9u);
 	host_check(host_fault_count == 1u && host_last_fault_kind == 1u, "COPY_BUF_IMG tiled on 16B INVALID_OP");
+	/* 0x45 / 0x46 tiled==1 requires 64B alignment on img_va */
+	cbi[0] = src_va; cbi[2] = dst_va + 4u; cbi[4] = 64u; cbi[5] = 64u;
+	cbi[7] = (4u << 16) | 4u; cbi[8] = GHCI_FMT_R8G8B8A8_UNORM | (1u << 8);
+	host_fault_clear();
+	host_raw(0u, v003_hdr(GHCI_CMD_COPY_BUFFER_TO_IMAGE, 10u, 0u), cbi, 9u);
+	host_check(host_fault_count == 1u && host_last_fault_kind == 1u, "COPY_BUF_IMG (0x45) tiled unaligned 64B INVALID_OP");
+	cbi[0] = src_va + 4u; cbi[2] = dst_va;
+	host_fault_clear();
+	host_raw(0u, v003_hdr(GHCI_CMD_COPY_IMAGE_TO_BUFFER, 10u, 0u), cbi, 9u);
+	host_check(host_fault_count == 1u && host_last_fault_kind == 1u, "COPY_IMG_BUF (0x46) tiled unaligned 64B INVALID_OP");
+
+	/* Q-55: GhciRenderPassDesc (va==0) != (format==0) rejected for color & depth/stencil */
+	{
+		GhciRenderPassDesc qrp;
+		uint32_t qrp_va = 0x00270000u, qcol_va = 0x00280000u;
+		uint32_t qbpa[9] = { qrp_va, 0u, 0u, (4u << 16) | 4u, 0u, 0u, 0u, 0u, 0u };
+
+		/* Color va==0 with format!=0 -> INVALID_OP */
+		memset(&qrp, 0, sizeof(qrp));
+		qrp.width = 4u; qrp.height = 4u; qrp.layers = 1u; qrp.samples = 1u;
+		qrp.colors[0].image_va = 0ull; qrp.colors[0].format = GHCI_FMT_R8G8B8A8_UNORM;
+		memcpy(&host_mem[qrp_va], &qrp, sizeof(qrp));
+		host_fault_clear();
+		host_raw(0u, v003_hdr(GHCI_CMD_BEGIN_RENDER_PASS, 10u, 0u), qbpa, 9u);
+		host_check(host_fault_count == 1u && host_last_fault_kind == 1u, "RP color va==0 fmt!=0 -> INVALID_OP");
+
+		/* Color va!=0 with format==0 -> INVALID_OP */
+		qrp.colors[0].image_va = qcol_va; qrp.colors[0].format = 0u;
+		memcpy(&host_mem[qrp_va], &qrp, sizeof(qrp));
+		host_fault_clear();
+		host_raw(0u, v003_hdr(GHCI_CMD_BEGIN_RENDER_PASS, 10u, 0u), qbpa, 9u);
+		host_check(host_fault_count == 1u && host_last_fault_kind == 1u, "RP color va!=0 fmt==0 -> INVALID_OP");
+
+		/* Depth/stencil va==0 with format!=0 -> INVALID_OP */
+		memset(&qrp, 0, sizeof(qrp));
+		qrp.width = 4u; qrp.height = 4u; qrp.layers = 1u; qrp.samples = 1u;
+		qrp.depth_stencil.depth_stencil_va = 0ull; qrp.depth_stencil.format = GHCI_FMT_D24_UNORM_S8_UINT;
+		memcpy(&host_mem[qrp_va], &qrp, sizeof(qrp));
+		host_fault_clear();
+		host_raw(0u, v003_hdr(GHCI_CMD_BEGIN_RENDER_PASS, 10u, 0u), qbpa, 9u);
+		host_check(host_fault_count == 1u && host_last_fault_kind == 1u, "RP ds va==0 fmt!=0 -> INVALID_OP");
+
+		/* Depth/stencil va!=0 with format==0 -> INVALID_OP */
+		qrp.depth_stencil.depth_stencil_va = qcol_va; qrp.depth_stencil.format = 0u;
+		memcpy(&host_mem[qrp_va], &qrp, sizeof(qrp));
+		host_fault_clear();
+		host_raw(0u, v003_hdr(GHCI_CMD_BEGIN_RENDER_PASS, 10u, 0u), qbpa, 9u);
+		host_check(host_fault_count == 1u && host_last_fault_kind == 1u, "RP ds va!=0 fmt==0 -> INVALID_OP");
+	}
 
 	/* CMD_DRAW_INDIRECT with count buffer (flags[1]=1) + stride<=1 rule + query nesting/mismatch */
 	{

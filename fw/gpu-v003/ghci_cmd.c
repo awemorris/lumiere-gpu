@@ -3459,8 +3459,9 @@ fw_cmd_begin_render_pass_packet(
 		    (rp->depth_stencil.depth_stencil_va & 0x3Fu) != 0u ||
 		    rp->depth_stencil.mip_level != 0u || rp->depth_stencil.base_array_layer != 0u ||
 		    !ds_ok ||
+		    ((rp->depth_stencil.depth_stencil_va == 0ull) != (ds_fmt == 0u)) ||
 		    (rp->depth_stencil.depth_stencil_va != 0ull &&
-		     (ds_fmt == 0u || !ghci_rp_pitch_ok(rp->width, rp->samples, ds_fd.bytes, rp->depth_stencil.row_pitch_bytes))) ||
+		     !ghci_rp_pitch_ok(rp->width, rp->samples, ds_fd.bytes, rp->depth_stencil.row_pitch_bytes)) ||
 		    ghci_va_oob(rp->resolve.resolve_va) ||
 		    (rp->resolve.resolve_va & 0x3Fu) != 0u ||
 		    rp->resolve.mip_level != 0u || rp->resolve.base_array_layer != 0u ||
@@ -3486,8 +3487,9 @@ fw_cmd_begin_render_pass_packet(
 		    (rp->colors[i].image_va & 0x3Fu) != 0u ||
 		    rp->colors[i].mip_level != 0u || rp->colors[i].base_array_layer != 0u ||
 		    !c_ok ||
+		    ((rp->colors[i].image_va == 0ull) != (cfmt == 0u)) ||
 		    (rp->colors[i].image_va != 0ull &&
-		     (cfmt == 0u || !ghci_rp_pitch_ok(rp->width, rp->samples, cfd.bytes, rp->colors[i].row_pitch_bytes))) ||
+		     !ghci_rp_pitch_ok(rp->width, rp->samples, cfd.bytes, rp->colors[i].row_pitch_bytes)) ||
 		    (rp->colors[i].ops >> 4) != 0u ||
 		    (rp->colors[i].ops & 3u) == 3u || ((rp->colors[i].ops >> 2) & 3u) >= max_store_op) {
 			command->status = FW_VK_ERROR_UNKNOWN;
@@ -4690,6 +4692,8 @@ fw_cmd_copy_image_packet(
 	    aspect == 3u || samples_l2 == 3u ||
 	    (aspect != 0u && fmt_id != GHCI_FMT_D24_UNORM_S8_UINT && fmt_id != GHCI_FMT_D32_SFLOAT_S8_UINT) ||
 	    ((raw_st || raw_dt) && (fd.is_blk || (tb != 2u && tb != 4u))) ||
+	    (raw_st && (src_va & 0x3Fu) != 0u) ||
+	    (raw_dt && (dst_va & 0x3Fu) != 0u) ||
 	    (samples_l2 != 0u && (raw_st || raw_dt || fd.is_blk)) ||
 	    (extent & 0xFFFFu) == 0u || (extent >> 16) == 0u) {
 		command->status = FW_VK_ERROR_UNKNOWN;
@@ -5054,8 +5058,8 @@ fw_cmd_blit_packet(
 		if (in_render_pass != 0u || !sf_ok || !df_ok || dst_fmt == 0u || !blit_src_ok || !blit_dst_ok ||
 		    ghci_va_oob(src_va) || ghci_va_oob(dst_va) ||
 		    (fmt_flt >> 19) != 0u || w == 0u || h == 0u || sx1 == sx0 || sy1 == sy0 ||
-		    ((src_tiled && (sfd.is_blk || (tb != 2u && tb != 4u))) ||
-		     (dst_tiled && (dfd.is_blk || (dfd.bytes != 2u && dfd.bytes != 4u)))) ||
+		    ((src_tiled && (sfd.is_blk || (tb != 2u && tb != 4u) || (src_va & 0x3Fu) != 0u)) ||
+		     (dst_tiled && (dfd.is_blk || (dfd.bytes != 2u && dfd.bytes != 4u) || (dst_va & 0x3Fu) != 0u))) ||
 		    (lin_flt && sfd.is_int)) {
 			command->status = FW_VK_ERROR_UNKNOWN;
 			return;
@@ -5312,7 +5316,7 @@ ghci_copy_buf_img(
 	    (aspect != 0u && fmt_id != GHCI_FMT_D24_UNORM_S8_UINT && fmt_id != GHCI_FMT_D32_SFLOAT_S8_UINT) ||
 	    ghci_va_oob(src_va) || ghci_va_oob(dst_va) ||
 	    (fmt_flags >> 9) != 0u ||
-	    (((fmt_flags >> 8) & 1u) != 0u && (fd.is_blk || (tb != 2u && tb != 4u))) ||
+	    (((fmt_flags >> 8) & 1u) != 0u && (fd.is_blk || (tb != 2u && tb != 4u) || (img_va & 0x3Fu) != 0u)) ||
 	    !ghci_va_aligned(buf_va, (aspect != 0u) ? 4u : tb) ||
 	    (extent & 0xFFFFu) == 0u || (extent >> 16) == 0u) {
 		command->status = FW_VK_ERROR_UNKNOWN;
