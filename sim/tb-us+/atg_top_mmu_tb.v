@@ -323,8 +323,8 @@ module atg_top_mmu_tb;
 			end
 			if (mem.peek32(FENCES) !== want) begin
 				errors = errors + 1;
-				$display("FAIL atg_top_mmu(%0s): fence mem = %h, expected %h",
-					NAME, mem.peek32(FENCES), want);
+				$display("FAIL atg_top_mmu: fence mem = %h, expected %h",
+					mem.peek32(FENCES), want);
 			end
 		end
 	endtask

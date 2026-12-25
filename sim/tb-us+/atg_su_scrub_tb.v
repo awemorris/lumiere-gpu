@@ -77,14 +77,14 @@ module atg_su_scrub_tb;
 	assign at_old = 32'd0;
 
 	atg_su #(.NPHYS(NPHYS), .GRP_W(GRP_W)) dut (
-		.clk(clk), .rst_n(rst_n), .st_we(1'b0), .st_idx(9'd0), .st_wdata(32'd0),
+		.clk(clk), .rst_n(rst_n), .sess_abort(1'b0), .st_we(1'b0), .st_idx(9'd0), .st_wdata(32'd0),
 		.scrub(scrub), .scrub_busy(scrub_busy),
 		.cs_kick(1'b0), .cs_mesh(1'b0), .lc_kick(1'b0), .inv(4'd0),
 		.vl_req(1'b0), .vl_gnt(), .vl_slot(), .vl_ptbase(), .vl_avail(), .vl_we(1'b0), .vl_reg(6'd0),
 		.vl_lane(5'd0), .vl_data(32'd0), .vl_go(1'b0), .vl_mask(32'd0), .vl_go_ptbase(8'd0),
 		.fl_req(1'b0), .fl_gnt(), .fl_slot(), .fl_avail(), .fl_we(1'b0), .fl_reg(6'd0), .fl_lane(5'd0),
 		.fl_data(32'd0), .fl_pw_we(1'b0), .fl_pw_addr(12'd0), .fl_pw_data(32'd0),
-		.fl_go(1'b0), .fl_mask(32'd0), .fl_info(64'd0),
+		.fl_go(1'b0), .fl_mask(32'd0), .fl_info(96'd0),
 		.pt_rd(1'b0), .pt_idx(8'd0), .pt_word(7'd0), .pt_rdata(), .pt_free(1'b0),
 		.pt_free_idx(8'd0), .pt_done(),
 		.pt_exp_valid(), .pt_exp_ready(1'b1), .pt_exp_end(), .pt_exp_blk(),
@@ -98,7 +98,7 @@ module atg_su_scrub_tb;
 		.d_req_valid(d_req_valid), .d_req_ready(d_req_ready), .d_req_write(d_req_write),
 		.d_req_line(d_req_line), .d_req_be(d_req_be), .d_req_wdata(d_req_wdata),
 		.d_req_tag(d_req_tag), .d_rsp_valid(d_rsp_valid), .d_rsp_write(d_rsp_write),
-		.d_rsp_tag(d_rsp_tag), .d_rsp_rdata(d_rsp_rdata), .d_rsp_error(d_rsp_error),
+		.d_rsp_tag(d_rsp_tag), .d_rsp_rdata(d_rsp_rdata), .d_rsp_error(d_rsp_error), .d_rsp_nocache(1'b0),
 		.i_req_valid(i_req_valid), .i_req_ready(i_req_ready), .i_req_write(i_req_write),
 		.i_req_line(i_req_line), .i_req_be(i_req_be), .i_req_wdata(i_req_wdata),
 		.i_req_tag(i_req_tag), .i_rsp_valid(i_rsp_valid), .i_rsp_write(i_rsp_write),
@@ -140,25 +140,33 @@ module atg_su_scrub_tb;
 		for (g = 0; g < NPHYS; g = g + 1) begin : g_exp
 			always @(fill) begin
 				for (k = 0; k < dut.g_gfx.exp.ROWS * 8; k = k + 1) begin
-					dut.g_gfx.exp.g_bank[g].g_col_sl[0].m0[k] = 8'h1;
-					dut.g_gfx.exp.g_bank[g].g_col_sl[0].m1[k] = 8'h2;
-					dut.g_gfx.exp.g_bank[g].g_col_sl[0].m2[k] = 8'h3;
-					dut.g_gfx.exp.g_bank[g].g_col_sl[0].m3[k] = 8'h4;
+					dut.g_gfx.exp.g_bank[g].g_col_sl[0].m0_lo[k] = 4'h1;
+					dut.g_gfx.exp.g_bank[g].g_col_sl[0].m0_hi[k] = 4'h2;
+					dut.g_gfx.exp.g_bank[g].g_col_sl[0].m1_lo[k] = 4'h3;
+					dut.g_gfx.exp.g_bank[g].g_col_sl[0].m1_hi[k] = 4'h4;
+					dut.g_gfx.exp.g_bank[g].g_col_sl[0].m2_lo[k] = 4'h5;
+					dut.g_gfx.exp.g_bank[g].g_col_sl[0].m2_hi[k] = 4'h6;
+					dut.g_gfx.exp.g_bank[g].g_col_sl[0].m3_lo[k] = 4'h7;
+					dut.g_gfx.exp.g_bank[g].g_col_sl[0].m3_hi[k] = 4'h8;
 				end
 				for (k = 0; k < dut.g_gfx.exp.ROWS; k = k + 1) begin
-					dut.g_gfx.exp.g_bank[g].g_row_sl[0].m4[k] = 16'h5;
-					dut.g_gfx.exp.g_bank[g].g_row_sl[0].mz[k] = 16'h6;
+					dut.g_gfx.exp.g_bank[g].g_row_sl[0].m4[k] = 8'h5;
+					dut.g_gfx.exp.g_bank[g].g_row_sl[0].mz[k] = 8'h6;
 					dut.g_gfx.exp.g_bank[g].m5[k] = 4'h7;
-					dut.g_gfx.exp.g_bank[g].mr6[k] = 4'h8;
+					dut.g_gfx.exp.g_bank[g].mr6_lo[k] = 2'h1;
+					dut.g_gfx.exp.g_bank[g].mr6_hi[k] = 2'h2;
 				end
 			end
 			always @(count) begin
 				for (k = 0; k < dut.g_gfx.exp.ROWS * 8; k = k + 1)
-					nz = nz + (dut.g_gfx.exp.g_bank[g].g_col_sl[0].m0[k] != 0) + (dut.g_gfx.exp.g_bank[g].g_col_sl[0].m1[k] != 0) +
-						(dut.g_gfx.exp.g_bank[g].g_col_sl[0].m2[k] != 0) + (dut.g_gfx.exp.g_bank[g].g_col_sl[0].m3[k] != 0);
+					nz = nz + (dut.g_gfx.exp.g_bank[g].g_col_sl[0].m0_lo[k] != 0) + (dut.g_gfx.exp.g_bank[g].g_col_sl[0].m0_hi[k] != 0) +
+						(dut.g_gfx.exp.g_bank[g].g_col_sl[0].m1_lo[k] != 0) + (dut.g_gfx.exp.g_bank[g].g_col_sl[0].m1_hi[k] != 0) +
+						(dut.g_gfx.exp.g_bank[g].g_col_sl[0].m2_lo[k] != 0) + (dut.g_gfx.exp.g_bank[g].g_col_sl[0].m2_hi[k] != 0) +
+						(dut.g_gfx.exp.g_bank[g].g_col_sl[0].m3_lo[k] != 0) + (dut.g_gfx.exp.g_bank[g].g_col_sl[0].m3_hi[k] != 0);
 				for (k = 0; k < dut.g_gfx.exp.ROWS; k = k + 1)
 					nz = nz + (dut.g_gfx.exp.g_bank[g].g_row_sl[0].m4[k] != 0) + (dut.g_gfx.exp.g_bank[g].g_row_sl[0].mz[k] != 0) +
-						(dut.g_gfx.exp.g_bank[g].m5[k] != 0) + (dut.g_gfx.exp.g_bank[g].mr6[k] != 0);
+						(dut.g_gfx.exp.g_bank[g].m5[k] != 0) + (dut.g_gfx.exp.g_bank[g].mr6_lo[k] != 0) +
+						(dut.g_gfx.exp.g_bank[g].mr6_hi[k] != 0);
 			end
 		end
 		for (g = 0; g < 2; g = g + 1) begin : g_lda

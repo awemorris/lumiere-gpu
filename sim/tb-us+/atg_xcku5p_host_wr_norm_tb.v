@@ -14,7 +14,7 @@
  * reduction, and byte-exact memory equivalence across fence, full-line,
  * sub-word, sparse, and random strobe patterns.
  *
- * sim-sources: boards/xcku5p/lib/atg_xcku5p_host_wr_norm.v
+ * sim-sources: boards/atg1-pcie-dgpu-xcku5p/lib/atg_xcku5p_host_wr_norm.v
  */
 
 `timescale 1ns / 1ps

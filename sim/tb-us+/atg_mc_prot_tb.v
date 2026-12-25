@@ -498,7 +498,11 @@ module atg_mc_prot_tb;
 	always @(posedge clk) begin
 		if (rst_n) begin
 			if (dut.grant.done) begin
+`ifdef SYNTH_ASIC
 				if (dut.grant.g_valid && dut.grant.g_ready && !dut.grant.sel_w) begin
+`else
+				if (dut.grant.g_valid && dut.grant.g_ready && !dut.grant.g_std.sel_w) begin
+`endif
 					d_client = dut.grant.g_user[15:8];
 					d_tag = dut.grant.g_user[7:0];
 				end else begin
@@ -515,13 +519,23 @@ module atg_mc_prot_tb;
 					end
 					last_seq[d_client] = d_client == DC ? d_tag : d_tag[6:0];
 					n_done[d_client] = n_done[d_client] + 1;
+`ifdef SYNTH_ASIC
 					if (dut.grant.p_v && dut.grant.p_walk && d_client != dut.grant.p_client)
+`else
+					if (dut.grant.g_std.p_v && dut.grant.g_std.p_walk && d_client != dut.grant.g_std.p_client)
+`endif
 						park_pass = park_pass + 1;
 				end
 			end
+`ifdef SYNTH_ASIC
 			if (dut.grant.g_valid && dut.grant.g_ready && dut.grant.sel_w)
 				walks = walks + 1;
 			if ((dut.grant.j_v || dut.grant.p_v) && chk_idle) begin
+`else
+			if (dut.grant.g_valid && dut.grant.g_ready && dut.grant.g_std.sel_w)
+				walks = walks + 1;
+			if ((dut.grant.g_std.j_v || dut.grant.g_std.p_v) && chk_idle) begin
+`endif
 				perr = perr + 1;
 				$display("FAIL atg_mc_prot.park: chk_idle with a request in J or P");
 			end
@@ -770,7 +784,11 @@ module atg_mc_prot_tb;
 			begin
 				@(negedge clk);
 				b = 0;
+`ifdef SYNTH_ASIC
 				while (!dut.grant.j_v && b < 2000) begin
+`else
+				while (!dut.grant.g_std.j_v && b < 2000) begin
+`endif
 					@(negedge clk);
 					b = b + 1;
 				end
