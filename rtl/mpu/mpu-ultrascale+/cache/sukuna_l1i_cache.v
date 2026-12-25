@@ -71,6 +71,7 @@ module sukuna_l1i_cache #(
   reg [447:0]           refill_shift_q;
   reg                   refill_req_valid_q;
   reg                   discard_refill_q;
+  reg                   fence_i_flush_q;
   reg                   refill_done_q;
   reg [WAY_BITS-1:0]    victim_ptr_q;
   reg [PADDR_WIDTH-1:2] s2_paddr_w_q;
@@ -87,9 +88,9 @@ module sukuna_l1i_cache #(
   wire [TAG_WIDTH-1:0]   miss_tag     = miss_paddr_w_q[PADDR_WIDTH-1:6+INDEX_BITS];
   wire [2:0]             miss_dw      = miss_paddr_w_q[5:3];
 
-  wire refill_start = miss_busy_q && !ref_wr_busy_q && refill_resp_valid_i && !discard_refill_q && !flush_i && !fence_i_flush_i;
-  wire refill_wr_en = refill_start || (ref_wr_busy_q && !flush_i && !fence_i_flush_i);
-  wire refill_fin   = ref_wr_busy_q && (ref_beat_q == 3'd7) && !flush_i && !fence_i_flush_i;
+  wire refill_start = miss_busy_q && !ref_wr_busy_q && refill_resp_valid_i && !discard_refill_q && !flush_i && !fence_i_flush_q;
+  wire refill_wr_en = refill_start || (ref_wr_busy_q && !flush_i && !fence_i_flush_q);
+  wire refill_fin   = ref_wr_busy_q && (ref_beat_q == 3'd7) && !flush_i && !fence_i_flush_q;
 
   wire [INDEX_BITS+2:0] wr_dw_addr  = {miss_idx, (ref_wr_busy_q ? ref_beat_q : 3'd0)};
   wire [63:0]           wr_dw_data  = ref_wr_busy_q ? refill_shift_q[63:0] : refill_line_data_i[63:0];
@@ -99,6 +100,7 @@ module sukuna_l1i_cache #(
   // --------------------------------------------------------------------------
   wire [TAG_WIDTH-1:0] tag_rdata [0:WAYS-1];
   wire [63:0]          way_dword [0:WAYS-1];
+  wire [WAYS-1:0]      way_tag_hit;
   wire [WAYS-1:0]      way_hit;
 
   genvar w;
@@ -117,8 +119,8 @@ module sukuna_l1i_cache #(
           valid_q      <= {SETS{1'b0}};
           way_vld_s2_q <= 1'b0;
         end else begin
-          way_vld_s2_q <= !fence_i_flush_i && valid_q[look_idx];
-          if (fence_i_flush_i) begin
+          way_vld_s2_q <= !fence_i_flush_q && valid_q[look_idx];
+          if (fence_i_flush_q) begin
             valid_q <= {SETS{1'b0}};
           end else if (way_vld_set) begin
             valid_q[miss_idx] <= 1'b1;
@@ -159,24 +161,44 @@ module sukuna_l1i_cache #(
         .rdata(way_dword[w])
       );
 
-      assign way_hit[w] = req_valid_q && way_vld_s2_q && (tag_rdata[w] == s2_tag);
+      // 1-CARRY8 (24-bit) + parallel high-bit tag compare for 400 MHz
+      wire tag_lo_eq = (tag_rdata[w][23:0] == s2_tag[23:0]);
+      wire tag_hi_eq = (tag_rdata[w][TAG_WIDTH-1:24] == s2_tag[TAG_WIDTH-1:24]);
+      assign way_tag_hit[w] = way_vld_s2_q && tag_hi_eq && tag_lo_eq;
+      assign way_hit[w]     = req_valid_q && way_tag_hit[w];
     end
   endgenerate
 
   wire any_hit = |way_hit;
 
-  reg [63:0] hit_way_inst;
-  integer wi;
-  always @(*) begin
-    hit_way_inst = 64'd0;
-    for (wi = 0; wi < WAYS; wi = wi + 1) begin
-      if (way_hit[wi])
-        hit_way_inst = hit_way_inst | way_dword[wi];
-    end
-  end
+  // Stage 3 Registered Response Outputs (breaks L1I tag/way-mux -> IF2 route @ 400 MHz)
+  reg                     resp_valid_q;
+  reg  [63:0]             resp_inst_q;
 
-  assign fetch_resp_valid_o    = refill_done_q || (!miss_busy_q && any_hit);
-  assign fetch_inst_o          = refill_done_q ? refill_inst64_q : hit_way_inst;
+  // Single-LUT5 3:1 output mux for 2-way VIPT (refill vs way1 vs way0, registered at output)
+  wire [63:0] resp_inst_comb;
+  generate
+    if (WAYS == 2) begin : gen_out_2w
+      (* max_fanout = 16 *) wire way1_data_sel = way_tag_hit[1];
+      assign resp_inst_comb = refill_done_q ? refill_inst64_q :
+                              way1_data_sel ? way_dword[1]    : way_dword[0];
+    end else begin : gen_out_nw
+      reg [63:0] hit_way_inst;
+      integer wi;
+      always @(*) begin
+        hit_way_inst = 64'd0;
+        for (wi = 0; wi < WAYS; wi = wi + 1) begin
+          if (way_hit[wi])
+            hit_way_inst = hit_way_inst | way_dword[wi];
+        end
+      end
+      assign resp_inst_comb = refill_done_q ? refill_inst64_q : hit_way_inst;
+    end
+  endgenerate
+
+  wire resp_valid_comb         = refill_done_q || (!miss_busy_q && any_hit);
+  assign fetch_resp_valid_o    = resp_valid_q;
+  assign fetch_inst_o          = resp_inst_q;
   assign fetch_miss_o          = (miss_busy_q && !refill_done_q) ||
                                  (req_valid_q && !miss_busy_q && !any_hit);
   assign refill_req_valid_o    = refill_req_valid_q;
@@ -199,14 +221,31 @@ module sukuna_l1i_cache #(
       refill_shift_q      <= 448'd0;
       refill_req_valid_q  <= 1'b0;
       discard_refill_q    <= 1'b0;
+      fence_i_flush_q     <= 1'b0;
       refill_done_q       <= 1'b0;
       victim_ptr_q        <= {WAY_BITS{1'b0}};
       s2_paddr_w_q        <= {(PADDR_WIDTH-2){1'b0}};
       miss_paddr_w_q      <= {(PADDR_WIDTH-2){1'b0}};
       refill_inst64_q     <= 64'd0;
+      resp_valid_q        <= 1'b0;
+      resp_inst_q         <= 64'd0;
     end else begin
-      s2_paddr_w_q  <= fetch_paddr_w_i;
-      refill_done_q <= refill_fin;
+      fence_i_flush_q <= fence_i_flush_i;
+      s2_paddr_w_q    <= fetch_paddr_w_i;
+      refill_done_q   <= refill_fin;
+
+      // Stage-3 registered response outputs (pure FF boundary to u_if2)
+      resp_valid_q    <= !(flush_i || fence_i_flush_q) && resp_valid_comb;
+      if (req_valid_q || refill_done_q) begin
+        resp_inst_q   <= resp_inst_comb;
+      end
+
+      // Decouple 448-bit shift register CE from flush_i / fence_i_flush_q!
+      if (ref_wr_busy_q) begin
+        refill_shift_q <= {64'd0, refill_shift_q[447:64]};
+      end else if (miss_busy_q && refill_resp_valid_i) begin
+        refill_shift_q <= refill_line_data_i[511:64];
+      end
 
       if (!miss_busy_q) begin
         miss_paddr_w_q <= s2_paddr_w_q;
@@ -224,7 +263,7 @@ module sukuna_l1i_cache #(
         end
       end else if (ref_wr_busy_q) begin
         req_valid_q <= 1'b0;
-        if (flush_i || fence_i_flush_i) begin
+        if (flush_i || fence_i_flush_q) begin
           // Abort incomplete refill write immediately (valid bit was not set yet)
           ref_wr_busy_q    <= 1'b0;
           miss_busy_q      <= 1'b0;
@@ -239,8 +278,7 @@ module sukuna_l1i_cache #(
             miss_busy_q   <= 1'b0;
             victim_ptr_q  <= victim_ptr_next;
           end else begin
-            ref_beat_q     <= ref_beat_q + 3'd1;
-            refill_shift_q <= {64'd0, refill_shift_q[447:64]};
+            ref_beat_q <= ref_beat_q + 3'd1;
           end
         end
       end else begin
@@ -252,12 +290,11 @@ module sukuna_l1i_cache #(
         if (refill_resp_valid_i) begin
           refill_req_valid_q <= 1'b0;
           discard_refill_q   <= 1'b0;
-          if (!discard_refill_q && !flush_i && !fence_i_flush_i) begin
+          if (!discard_refill_q && !flush_i && !fence_i_flush_q) begin
             // Beat 0 written on this edge; capture if miss_dw==0, shift beats 1..7 on subsequent cycles
             if (miss_dw == 3'd0) begin
               refill_inst64_q <= refill_line_data_i[63:0];
             end
-            refill_shift_q  <= refill_line_data_i[511:64];
             ref_wr_busy_q   <= 1'b1;
             ref_beat_q      <= 3'd1;
           end else begin

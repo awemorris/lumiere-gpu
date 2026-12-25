@@ -62,6 +62,19 @@ module sukuna_mmu #(
   reg  [NUM_CLIENTS*(PADDR_WIDTH-2)-1:0]    refill_paddr_flat;
   reg  [NUM_CLIENTS-1:0]                    refill_fault;
 
+  // Register sfence_flush_i (SFENCE.VMA flushes IF1 on T+1; TLB clears on T+1 before refetch on T+2!)
+  reg  [NUM_HARTS-1:0]                      sfence_flush_q;
+  (* max_fanout = 32 *) reg                 l2_sfence_flush_q;
+  always @(posedge clk_i or negedge rst_ni) begin
+    if (!rst_ni) begin
+      sfence_flush_q    <= {NUM_HARTS{1'b0}};
+      l2_sfence_flush_q <= 1'b0;
+    end else begin
+      sfence_flush_q    <= sfence_flush_i;
+      l2_sfence_flush_q <= |sfence_flush_i;
+    end
+  end
+
   generate
     for (h = 0; h < NUM_HARTS; h = h + 1) begin : gen_tlb_instances
       sukuna_l1_tlb #(
@@ -84,7 +97,7 @@ module sukuna_mmu #(
         .refill_resp_valid_i(refill_resp_valid[h]),
         .refill_paddr_w_i   (refill_paddr_flat[h*(PADDR_WIDTH-2) +: (PADDR_WIDTH-2)]),
         .refill_fault_i     (refill_fault[h]),
-        .flush_i            (sfence_flush_i[h])
+        .flush_i            (sfence_flush_q[h])
       );
 
       sukuna_l1_tlb #(
@@ -107,7 +120,7 @@ module sukuna_mmu #(
         .refill_resp_valid_i(refill_resp_valid[NUM_HARTS + h]),
         .refill_paddr_w_i   (refill_paddr_flat[(NUM_HARTS + h)*(PADDR_WIDTH-2) +: (PADDR_WIDTH-2)]),
         .refill_fault_i     (refill_fault[NUM_HARTS + h]),
-        .flush_i            (sfence_flush_i[h])
+        .flush_i            (sfence_flush_q[h])
       );
     end
   endgenerate
@@ -176,7 +189,7 @@ module sukuna_mmu #(
     .ptw_resp_hart_id_i (ptw_resp_hart_id),
     .ptw_resp_paddr_i   (ptw_resp_paddr),
     .ptw_resp_fault_i   (ptw_resp_fault),
-    .flush_i            (|sfence_flush_i)
+    .flush_i            (l2_sfence_flush_q)
   );
 
   // --------------------------------------------------------------------------

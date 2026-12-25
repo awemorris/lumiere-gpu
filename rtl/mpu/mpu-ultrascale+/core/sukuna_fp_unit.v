@@ -402,13 +402,13 @@ module sukuna_fp_unit #(
       f2i_s2_neg_lo_q    <= 32'd0;
       f2i_s2_lo_zero_q   <= 1'b0;
     end else if (!stall_i) begin
-      if (start_multicyc && is_fcvt_f2i) begin
+      if (state_q == S_IDLE) begin
         f2i_s1_raw_q       <= f2i_shifted;
         f2i_s1_too_small_q <= is_sp ? (exp_a_s < 8'd127)    : (exp_a_d < 11'd1023);
         f2i_s1_too_large_q <= is_sp ? (exp_s_diff >= 8'd63) : (exp_d_diff >= 11'd63);
         f2i_s1_sign_q      <= sign_a;
         f2i_s1_rs2_q       <= rs2_field_i[1:0];
-      end else if (state_q == S_BUSY && step_q == 3'd1 && op5_q == 5'b11000) begin
+      end else if (step_q == 3'd1 && op5_q == 5'b11000) begin
         f2i_s2_pos_lo_q  <= f2i_s1_raw_q[31:0];
         f2i_s2_pos_hi_q  <= f2i_s1_raw_q[63:32];
         f2i_s2_neg_lo_q  <= ~f2i_s1_raw_q[31:0] + 32'd1;
@@ -503,7 +503,7 @@ module sukuna_fp_unit #(
       i2f_s2_clz_q      <= 5'd0;
       i2f_s2_hi_nz_q    <= 1'b0;
     end else if (!stall_i) begin
-      if (start_multicyc && is_fcvt_i2f) begin
+      if (state_q == S_IDLE) begin
         i2f_s1_abs_lo_q   <= i2f_lo_xor + {31'd0, sign_int_comb};
         i2f_s1_hi_xor_q   <= i2f_hi_xor;
         i2f_s1_carry_lo_q <= sign_int_comb && (gpr_src1_i[31:0] == 32'd0);
@@ -613,7 +613,7 @@ module sukuna_fp_unit #(
       add_s3_lzc_q        <= 6'd0;
       add_s3_sum_zero_q   <= 1'b0;
     end else if (!stall_i) begin
-      if (start_multicyc && is_addsub_op) begin
+      if (state_q == S_IDLE) begin
         add_s1_large_exp_q  <= add_large_exp;
         add_s1_exp_diff_q   <= add_exp_diff_c;
         add_s1_large_mant_q <= add_large_mant;
@@ -625,7 +625,7 @@ module sukuna_fp_unit #(
         add_s1_b_zero_q     <= b_zero_comb;
         add_s1_op_a_q       <= op_a_dp;
         add_s1_op_b_q       <= op_b_dp;
-      end else if (state_q == S_BUSY && (op5_q == 5'b00000 || op5_q == 5'b00001)) begin
+      end else if (op5_q == 5'b00000 || op5_q == 5'b00001) begin
         if (step_q == 3'd1) begin
           add_s2_sum_lo_q   <= add_s2_sum_lo[27:0];
           add_s2_carry_lo_q <= add_s2_sum_lo[28];
@@ -667,21 +667,60 @@ module sukuna_fp_unit #(
   end
 
   // ==========================================================================
-  // 5. Configurable-Latency Multiplication: FMUL.S/D (am_mul, LAT = MUL_LAT)
+  // 5. Configurable-Latency Multiplication: FMUL.S/D (4x 27x27 DSP tiles @ 400 MHz)
   // ==========================================================================
   wire [105:0] mul_mant_prod;
-  am_mul #(
-    .AW    (53),
-    .BW    (53),
-    .SIGNED(0),
-    .LAT   (MUL_LAT)
-  ) u_fp_mul (
-    .clk(clk_i),
-    .en (!stall_i),
-    .a  (mant_a_u),
-    .b  (mant_b_u),
-    .p  (mul_mant_prod)
-  );
+  generate
+    if (MUL_LAT >= 4) begin : gen_fp_mul_split
+      wire [25:0] fp_a_lo = mant_a_u[25:0];
+      wire [26:0] fp_a_hi = mant_a_u[52:26];
+      wire [25:0] fp_b_lo = mant_b_u[25:0];
+      wire [26:0] fp_b_hi = mant_b_u[52:26];
+
+      wire [51:0] fp_p_ll;
+      wire [52:0] fp_p_lh, fp_p_hl;
+      wire [53:0] fp_p_hh;
+
+      am_mul #(.AW(26), .BW(26), .SIGNED(0), .LAT(MUL_LAT - 1)) u_fp_mul_ll (
+        .clk(clk_i), .en(!stall_i), .a(fp_a_lo), .b(fp_b_lo), .p(fp_p_ll)
+      );
+      am_mul #(.AW(26), .BW(27), .SIGNED(0), .LAT(MUL_LAT - 1)) u_fp_mul_lh (
+        .clk(clk_i), .en(!stall_i), .a(fp_a_lo), .b(fp_b_hi), .p(fp_p_lh)
+      );
+      am_mul #(.AW(27), .BW(26), .SIGNED(0), .LAT(MUL_LAT - 1)) u_fp_mul_hl (
+        .clk(clk_i), .en(!stall_i), .a(fp_a_hi), .b(fp_b_lo), .p(fp_p_hl)
+      );
+      am_mul #(.AW(27), .BW(27), .SIGNED(0), .LAT(MUL_LAT - 1)) u_fp_mul_hh (
+        .clk(clk_i), .en(!stall_i), .a(fp_a_hi), .b(fp_b_hi), .p(fp_p_hh)
+      );
+
+      reg [53:0]  fp_mul_mid_q;
+      reg [105:0] fp_mul_hilo_q;
+
+      always @(posedge clk_i) begin
+        if (!stall_i) begin
+          fp_mul_mid_q  <= {1'b0, fp_p_lh} + {1'b0, fp_p_hl};
+          fp_mul_hilo_q <= {fp_p_hh, fp_p_ll};
+        end
+      end
+
+      wire [79:0] fp_mul_hi80 = fp_mul_hilo_q[105:26] + {26'd0, fp_mul_mid_q};
+      assign mul_mant_prod = {fp_mul_hi80, fp_mul_hilo_q[25:0]};
+    end else begin : gen_fp_mul_mono
+      am_mul #(
+        .AW    (53),
+        .BW    (53),
+        .SIGNED(0),
+        .LAT   (MUL_LAT)
+      ) u_fp_mul (
+        .clk(clk_i),
+        .en (!stall_i),
+        .a  (mant_a_u),
+        .b  (mant_b_u),
+        .p  (mul_mant_prod)
+      );
+    end
+  endgenerate
 
   reg        mul_sign_q;     /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
   reg        mul_zero_q;     /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
@@ -698,7 +737,7 @@ module sukuna_fp_unit #(
       mul_zero_q     <= 1'b0;
       mul_exp_base_q <= 12'd0;
       mul_exp_p1_q   <= 12'd0;
-    end else if (start_multicyc && is_fmul) begin
+    end else if (!stall_i && (state_q == S_IDLE)) begin
       mul_sign_q     <= sign_a ^ sign_b;
       mul_zero_q     <= a_zero_comb || b_zero_comb;
       mul_exp_base_q <= (mul_exp_sum >= mul_bias)    ? (mul_exp_sum - mul_bias)    : 12'd0;
@@ -743,7 +782,8 @@ module sukuna_fp_unit #(
       div_den_q      <= 54'd0;
       div_quo_q      <= 54'd0;
     end else if (!stall_i) begin
-      if (start_multicyc && is_fdiv) begin
+      // Decouple FDIV register CEs from sfpu_funct7_q (capture on S_IDLE, iterate on S_BUSY)
+      if (state_q == S_IDLE) begin
         div_sign_q     <= sign_a ^ sign_b;
         div_zero_a_q   <= a_zero_comb;
         div_zero_b_q   <= b_zero_comb;
@@ -752,7 +792,7 @@ module sukuna_fp_unit #(
         div_rem_q      <= {1'b0, mant_a_u};
         div_den_q      <= {1'b0, mant_b_u};
         div_quo_q      <= 54'd0;
-      end else if (state_q == S_BUSY && op5_q == 5'b00011) begin
+      end else begin
         div_rem_q <= div_ge ? {div_sub[52:0], 1'b0} : {div_rem_q[52:0], 1'b0};
         div_quo_q <= {div_quo_q[52:0], div_ge};
       end
@@ -828,7 +868,7 @@ module sukuna_fp_unit #(
     end
   end
 
-  wire _unused = &{1'b0, rs2_field_i[4:2], add_s3_sum_hi[28], div_quo_q[53], 1'b0};
+  wire _unused = &{1'b0, is_fdiv, rs2_field_i[4:2], add_s3_sum_hi[28], div_quo_q[53], 1'b0};
 
 endmodule
 

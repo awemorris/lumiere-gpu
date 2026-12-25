@@ -45,20 +45,22 @@ module sukuna_l1_tlb #(
   reg [NUM_ENTRIES-1:0]      entry_valid_q;     /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
   reg [NUM_ENTRIES-1:0]      entry_fault_q;     /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
 
-  localparam CAM_ENTRY_WIDTH = 27 + (PADDR_WIDTH-12) + 16 + 2;
+  localparam CAM_ENTRY_WIDTH = 27 + (PADDR_WIDTH-12) + 16;
   wire [CAM_ENTRY_WIDTH-1:0] cam_entry_rdata [0:NUM_ENTRIES-1];
   wire [NUM_ENTRIES-1:0]     cam_entry_wen;
-  wire [CAM_ENTRY_WIDTH-1:0] cam_entry_wdata = {pending_vaddr_w_q[38:12], refill_paddr_w_i[PADDR_WIDTH-1:12], satp_asid_i, 2'b00};
+  wire [CAM_ENTRY_WIDTH-1:0] cam_entry_wdata = {pending_vaddr_w_q[38:12], refill_paddr_w_i[PADDR_WIDTH-1:12], satp_asid_i};
 
   wire [26:0]                 entry_vpn_q   [0:NUM_ENTRIES-1];
   wire [PADDR_WIDTH-13:0]     entry_ppn_q   [0:NUM_ENTRIES-1];
   wire [15:0]                 entry_asid_q  [0:NUM_ENTRIES-1];
-  wire [1:0]                  entry_psize_q [0:NUM_ENTRIES-1];
+
+  localparam PTR_BITS = (NUM_ENTRIES <= 2) ? 1 :
+                        (NUM_ENTRIES <= 4) ? 2 : 3;
 
   genvar ge;
   generate
     for (ge = 0; ge < NUM_ENTRIES; ge = ge + 1) begin : gen_cam_entries
-      assign cam_entry_wen[ge] = refill_resp_valid_i && refill_busy_q && (repl_ptr_q == ge[2:0]);
+      assign cam_entry_wen[ge] = refill_resp_valid_i && refill_busy_q && (repl_ptr_q == ge[PTR_BITS-1:0]);
       am_reg_wide #(
         .W       (CAM_ENTRY_WIDTH),
         .RST_DATA(1)
@@ -71,14 +73,13 @@ module sukuna_l1_tlb #(
       );
 
       assign entry_vpn_q[ge]   = cam_entry_rdata[ge][CAM_ENTRY_WIDTH-1 : CAM_ENTRY_WIDTH-27];
-      assign entry_ppn_q[ge]   = cam_entry_rdata[ge][CAM_ENTRY_WIDTH-28 : 18];
-      assign entry_asid_q[ge]  = cam_entry_rdata[ge][17:2];
-      assign entry_psize_q[ge] = cam_entry_rdata[ge][1:0];
+      assign entry_ppn_q[ge]   = cam_entry_rdata[ge][CAM_ENTRY_WIDTH-28 : 16];
+      assign entry_asid_q[ge]  = cam_entry_rdata[ge][15:0];
     end
   endgenerate
 
   // Round-robin / FIFO replacement pointer
-  reg [2:0]                  repl_ptr_q;        /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
+  reg [PTR_BITS-1:0]         repl_ptr_q;        /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
 
   // Latch refill request address so refill matches the missed address
   reg [VADDR_WIDTH-1:2]      pending_vaddr_w_q; /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
@@ -96,57 +97,64 @@ module sukuna_l1_tlb #(
   wire        canonical_fault = lookup_valid_i && !is_bare && !canonical_ok;
 
   // --------------------------------------------------------------------------
-  // Parallel Matching (CAM) & Per-Entry Superpage PPN Formatting across 8 entries
+  // Parallel Matching (CAM): 1-CARRY8 (24-bit) + parallel 3-bit LUT6 VPN compare
+  // (PTW/L2-TLB always materialize 4KB-aligned PPNs for 1GB/2MB/4KB Sv39 pages)
   // --------------------------------------------------------------------------
-  wire [NUM_ENTRIES-1:0]  match_vec;
+  (* max_fanout = 8 *) wire [NUM_ENTRIES-1:0]  match_vec;
   wire [PADDR_WIDTH-13:0] entry_paddr_hi [0:NUM_ENTRIES-1];
   genvar i;
   generate
     for (i = 0; i < NUM_ENTRIES; i = i + 1) begin : gen_cam
-      // ASID match: Global mapping ( we encode G=1 as entry_asid_q == 16'h0000 ) or exact ASID match
-      wire asid_match  = (entry_asid_q[i] == 16'h0000) || (entry_asid_q[i] == satp_asid_i);
-      wire vpn4k_match = (entry_psize_q[i] == 2'b00) && (entry_vpn_q[i] == vaddr_full[38:12]);
-      wire vpn2m_match = (entry_psize_q[i] == 2'b01) && (entry_vpn_q[i][26:9] == vaddr_full[38:21]);
-      wire vpn1g_match = (entry_psize_q[i] == 2'b10) && (entry_vpn_q[i][26:18] == vaddr_full[38:30]);
+      // ASID match: Global mapping (G=1 encoded as 16'h0000) or exact ASID match
+      wire asid_match = (entry_asid_q[i] == 16'h0000) || (entry_asid_q[i] == satp_asid_i);
+      wire vpn_lo_eq  = (entry_vpn_q[i][23:0]  == vaddr_full[35:12]);
+      wire vpn_hi_eq  = (entry_vpn_q[i][26:24] == vaddr_full[38:36]);
 
-      assign match_vec[i] = entry_valid_q[i] && asid_match && (vpn4k_match || vpn2m_match || vpn1g_match);
-
-      assign entry_paddr_hi[i] =
-        (entry_psize_q[i] == 2'b01) ? {entry_ppn_q[i][PADDR_WIDTH-13:9],  vaddr_w_i[20:12]} :
-        (entry_psize_q[i] == 2'b10) ? {entry_ppn_q[i][PADDR_WIDTH-13:18], vaddr_w_i[29:12]} :
-                                      entry_ppn_q[i];
+      assign match_vec[i]      = entry_valid_q[i] && asid_match && vpn_hi_eq && vpn_lo_eq;
+      assign entry_paddr_hi[i] = entry_ppn_q[i];
     end
   endgenerate
 
   wire tlb_hit = |match_vec;
 
-  // Direct 1-hot OR-mux across CAM entries (breaks hit_idx binary-encode + fo=56 8:1 mux!)
-  // Entries are only inserted on TLB miss, so match_vec is guaranteed at-most-one-hot.
-  reg [PADDR_WIDTH-13:0] hit_paddr_hi;
-  reg                    hit_entry_fault;
-  integer k;
-  always @(*) begin
-    hit_paddr_hi    = {(PADDR_WIDTH-12){1'b0}};
-    hit_entry_fault = 1'b0;
-    for (k = 0; k < NUM_ENTRIES; k = k + 1) begin
-      if (match_vec[k]) begin
-        hit_paddr_hi    = hit_paddr_hi | entry_paddr_hi[k];
-        hit_entry_fault = hit_entry_fault | entry_fault_q[k];
+  // Parallel 2-level tree + is_bare merge for 4-entry CAM (2 LUT4 levels instead of 3 serial LUTs!)
+  wire [PADDR_WIDTH-13:0] final_paddr_hi;
+  wire                    hit_entry_fault;
+  generate
+    if (NUM_ENTRIES == 4) begin : gen_ppn_4e
+      wire [PADDR_WIDTH-13:0] ppn_pair01 = ({(PADDR_WIDTH-12){match_vec[0]}} & entry_paddr_hi[0]) |
+                                           ({(PADDR_WIDTH-12){match_vec[1]}} & entry_paddr_hi[1]);
+      wire [PADDR_WIDTH-13:0] ppn_pair23 = ({(PADDR_WIDTH-12){match_vec[2]}} & entry_paddr_hi[2]) |
+                                           ({(PADDR_WIDTH-12){match_vec[3]}} & entry_paddr_hi[3]);
+      assign final_paddr_hi  = is_bare ? vaddr_w_i[PADDR_WIDTH-1:12] : (ppn_pair01 | ppn_pair23);
+      assign hit_entry_fault = |(match_vec & entry_fault_q);
+    end else begin : gen_ppn_ne
+      reg [PADDR_WIDTH-13:0] hit_paddr_hi_r;
+      reg                    hit_entry_fault_r;
+      integer k;
+      always @(*) begin
+        hit_paddr_hi_r    = {(PADDR_WIDTH-12){1'b0}};
+        hit_entry_fault_r = 1'b0;
+        for (k = 0; k < NUM_ENTRIES; k = k + 1) begin
+          if (match_vec[k]) begin
+            hit_paddr_hi_r    = hit_paddr_hi_r | entry_paddr_hi[k];
+            hit_entry_fault_r = hit_entry_fault_r | entry_fault_q[k];
+          end
+        end
       end
+      assign final_paddr_hi  = is_bare ? vaddr_w_i[PADDR_WIDTH-1:12] : hit_paddr_hi_r;
+      assign hit_entry_fault = hit_entry_fault_r;
     end
-  end
-
-  // Assemble translated physical address (word-aligned: bits [11:2] are untranslated page offset!)
-  wire [PADDR_WIDTH-1:2] translated_paddr_w = {hit_paddr_hi, vaddr_w_i[11:2]};
+  endgenerate
 
   // --------------------------------------------------------------------------
   // Output Assignments
   // --------------------------------------------------------------------------
   // Hit: in Bare mode, always hit; in Sv39 mode, CAM hit or immediate canonical fault
-  assign hit_o = is_bare ? lookup_valid_i : (lookup_valid_i && (tlb_hit || canonical_fault));
+  assign hit_o = lookup_valid_i && (is_bare || tlb_hit || canonical_fault);
 
   // PADDR: Page offset [11:2] is always vaddr_w_i[11:2]
-  assign paddr_w_o = {is_bare ? vaddr_w_i[PADDR_WIDTH-1:12] : translated_paddr_w[PADDR_WIDTH-1:12], vaddr_w_i[11:2]};
+  assign paddr_w_o = {final_paddr_hi, vaddr_w_i[11:2]};
 
   // Page Fault: canonical address error or entry marked as fault
   assign page_fault_o = lookup_valid_i && !is_bare && (canonical_fault || (tlb_hit && hit_entry_fault));
@@ -162,7 +170,7 @@ module sukuna_l1_tlb #(
     if (!rst_ni) begin
       entry_valid_q     <= {NUM_ENTRIES{1'b0}};
       entry_fault_q     <= {NUM_ENTRIES{1'b0}};
-      repl_ptr_q        <= 3'd0;
+      repl_ptr_q        <= {PTR_BITS{1'b0}};
       pending_vaddr_w_q <= {(VADDR_WIDTH-2){1'b0}};
       refill_busy_q     <= 1'b0;
       refill_req_q      <= 1'b0;

@@ -101,8 +101,9 @@ module sukuna_regfile #(
         .rdata(b1_rdata)
       );
 
-      assign rdata_out[rp] = (raddr_vec[rp] == 5'd0) ? {XLEN{1'b0}} :
-                             (lvt_q[raddr_vec[rp]]   ? b1_rdata : b0_rdata);
+      (* max_fanout = 16 *) wire lvt_sel = lvt_q[raddr_vec[rp]];
+      (* max_fanout = 16 *) wire is_x0   = (raddr_vec[rp] == 5'd0);
+      assign rdata_out[rp] = is_x0 ? {XLEN{1'b0}} : (lvt_sel ? b1_rdata : b0_rdata);
     end
   endgenerate
 

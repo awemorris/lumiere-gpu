@@ -193,11 +193,16 @@ module sukuna_csr_unit #(
   // --------------------------------------------------------------------------
   // Delegation & Trap Destination Determination
   // --------------------------------------------------------------------------
+  reg       interrupt_pending_q; /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
+  reg [5:0] interrupt_cause_q;   /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
+  reg       irq_deleg_q;         /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
+
   wire is_interrupt_trap = exception_cause_i[5]; // Bit 5 denotes interrupt
   wire [3:0] trap_code   = exception_cause_i[3:0];
 
-  wire trap_to_s = (priv_mode_o < 2'b11) &&
-                   (is_interrupt_trap ? mideleg_q[trap_code] : medeleg_q[trap_code]);
+  // Use pre-registered irq_deleg_q for interrupts (removes 16:1 MUXF8 from irq_taken -> mtval/CE!)
+  (* max_fanout = 16 *) wire trap_to_s = (priv_mode_o < 2'b11) &&
+                                         (is_interrupt_trap ? irq_deleg_q : medeleg_q[trap_code]);
 
   assign trap_flush_o   = exception_valid_i || mret_valid_i || sret_valid_i ||
                           sfence_valid_i    || fence_i_valid_i || (csr_commit_wen_i && (csr_commit_addr_i == 12'h180));
@@ -238,9 +243,6 @@ module sukuna_csr_unit #(
      s_pending_masked[5]  ? {1'b1, 5'd5}  : // STIP
      {1'b1, 5'd0});
 
-  reg       interrupt_pending_q; /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
-  reg [5:0] interrupt_cause_q;   /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
-
   assign interrupt_pending_o = interrupt_pending_q;
   assign interrupt_cause_o   = interrupt_cause_q;
 
@@ -272,6 +274,7 @@ module sukuna_csr_unit #(
       wfi_sleep_o         <= 1'b0;
       interrupt_pending_q <= 1'b0;
       interrupt_cause_q   <= 6'd0;
+      irq_deleg_q         <= 1'b0;
     end else begin
       // Pipelined interrupt pending evaluation (cleared for 1 cycle on trap/ret/CSR write)
       if (exception_valid_i || mret_valid_i || sret_valid_i || csr_commit_wen_i) begin
@@ -280,6 +283,7 @@ module sukuna_csr_unit #(
         interrupt_pending_q <= interrupt_pending_d;
       end
       interrupt_cause_q <= interrupt_cause_d;
+      irq_deleg_q       <= mideleg_q[interrupt_cause_d[3:0]];
 
       // WFI sleep management
       if (wfi_valid_i) begin
@@ -288,7 +292,28 @@ module sukuna_csr_unit #(
         wfi_sleep_o <= 1'b0; // Wakeup on any pending & enabled interrupt
       end
 
-      // 1. Trap / Exception / Interrupt Entry
+      // 4. CSR Write / Commit (non-trap CSRs decoupled from exception/mret/sret CE!)
+      if (csr_commit_wen_i) begin
+        case (csr_commit_addr_i)
+          12'h001: fcsr_q[4:0] <= csr_commit_wdata_i[4:0];
+          12'h002: fcsr_q[7:5] <= csr_commit_wdata_i[2:0];
+          12'h003: fcsr_q[7:0] <= csr_commit_wdata_i[7:0];
+          12'h302: medeleg_q   <= csr_commit_wdata_i[15:0];
+          12'h303: mideleg_q   <= csr_commit_wdata_i[15:0];
+          12'h304: mie_q       <= csr_commit_wdata_i[11:0];
+          12'h305: mtvec_q     <= {csr_commit_wdata_i[XLEN-1:2], csr_commit_wdata_i[1:0]};
+          12'h340: mscratch_q  <= csr_commit_wdata_i;
+          12'h344: ssip_q      <= csr_commit_wdata_i[1]; // S-software interrupt
+          12'h104: mie_q       <= (mie_q & ~mideleg_q[11:0]) | (csr_commit_wdata_i[11:0] & mideleg_q[11:0]);
+          12'h105: stvec_q     <= {csr_commit_wdata_i[XLEN-1:2], csr_commit_wdata_i[1:0]};
+          12'h140: sscratch_q  <= csr_commit_wdata_i;
+          12'h144: ssip_q      <= csr_commit_wdata_i[1];
+          12'h180: satp_o      <= csr_commit_wdata_i;
+          default: ;
+        endcase
+      end
+
+      // 1-3. Trap / MRET / SRET + shared trap/status CSR writes (mutually exclusive in WB)
       if (exception_valid_i) begin
         if (trap_to_s) begin
           // S-mode Trap
@@ -309,27 +334,18 @@ module sukuna_csr_unit #(
           mstatus_q[3]     <= 1'b0;              // MIE <= 0
           priv_mode_o      <= 2'b11;             // To M-mode
         end
-      end
-      // 2. MRET Return
-      else if (mret_valid_i && (priv_mode_o == 2'b11)) begin
+      end else if (mret_valid_i && (priv_mode_o == 2'b11)) begin
         priv_mode_o      <= mstatus_q[12:11]; // Restore priv from MPP
         mstatus_q[3]     <= mstatus_q[7];     // MIE <= MPIE
         mstatus_q[7]     <= 1'b1;             // MPIE <= 1
         mstatus_q[12:11] <= 2'b00;            // MPP <= U
-      end
-      // 3. SRET Return
-      else if (sret_valid_i && (priv_mode_o >= 2'b01) && !mstatus_q[22]) begin // TSR check
+      end else if (sret_valid_i && (priv_mode_o >= 2'b01) && !mstatus_q[22]) begin // TSR check
         priv_mode_o      <= {1'b0, mstatus_q[8]}; // Restore priv from SPP
         mstatus_q[1]     <= mstatus_q[5];         // SIE <= SPIE
         mstatus_q[5]     <= 1'b1;                 // SPIE <= 1
         mstatus_q[8]     <= 1'b0;                 // SPP <= U
-      end
-      // 4. CSR Write / Commit
-      else if (csr_commit_wen_i) begin
+      end else if (csr_commit_wen_i) begin
         case (csr_commit_addr_i)
-          12'h001: fcsr_q[4:0] <= csr_commit_wdata_i[4:0];
-          12'h002: fcsr_q[7:5] <= csr_commit_wdata_i[2:0];
-          12'h003: fcsr_q[7:0] <= csr_commit_wdata_i[7:0];
           12'h300: begin // mstatus
             mstatus_q[3]     <= csr_commit_wdata_i[3];     // MIE
             mstatus_q[7]     <= csr_commit_wdata_i[7];     // MPIE
@@ -342,16 +358,9 @@ module sukuna_csr_unit #(
             mstatus_q[21]    <= csr_commit_wdata_i[21];    // TW
             mstatus_q[22]    <= csr_commit_wdata_i[22];    // TSR
           end
-          12'h302: medeleg_q  <= csr_commit_wdata_i[15:0];
-          12'h303: mideleg_q  <= csr_commit_wdata_i[15:0];
-          12'h304: mie_q      <= csr_commit_wdata_i[11:0];
-          12'h305: mtvec_q    <= {csr_commit_wdata_i[XLEN-1:2], csr_commit_wdata_i[1:0]};
-          12'h340: mscratch_q <= csr_commit_wdata_i;
-          12'h341: mepc_q     <= {csr_commit_wdata_i[XLEN-1:1], 1'b0};
-          12'h342: mcause_q   <= csr_commit_wdata_i;
-          12'h343: mtval_q    <= csr_commit_wdata_i;
-          12'h344: ssip_q     <= csr_commit_wdata_i[1]; // S-software interrupt
-
+          12'h341: mepc_q   <= {csr_commit_wdata_i[XLEN-1:1], 1'b0};
+          12'h342: mcause_q <= csr_commit_wdata_i;
+          12'h343: mtval_q  <= csr_commit_wdata_i;
           12'h100: begin // sstatus
             mstatus_q[1]     <= csr_commit_wdata_i[1];  // SIE
             mstatus_q[5]     <= csr_commit_wdata_i[5];  // SPIE
@@ -360,15 +369,9 @@ module sukuna_csr_unit #(
             mstatus_q[18]    <= csr_commit_wdata_i[18]; // SUM
             mstatus_q[19]    <= csr_commit_wdata_i[19]; // MXR
           end
-          12'h104: mie_q      <= (mie_q & ~mideleg_q[11:0]) | (csr_commit_wdata_i[11:0] & mideleg_q[11:0]);
-          12'h105: stvec_q    <= {csr_commit_wdata_i[XLEN-1:2], csr_commit_wdata_i[1:0]};
-          12'h140: sscratch_q <= csr_commit_wdata_i;
-          12'h141: sepc_q     <= {csr_commit_wdata_i[XLEN-1:1], 1'b0};
-          12'h142: scause_q   <= csr_commit_wdata_i;
-          12'h143: stval_q    <= csr_commit_wdata_i;
-          12'h144: ssip_q     <= csr_commit_wdata_i[1];
-          12'h180: satp_o     <= csr_commit_wdata_i;
-
+          12'h141: sepc_q   <= {csr_commit_wdata_i[XLEN-1:1], 1'b0};
+          12'h142: scause_q <= csr_commit_wdata_i;
+          12'h143: stval_q  <= csr_commit_wdata_i;
           default: ;
         endcase
       end

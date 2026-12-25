@@ -41,6 +41,7 @@ module sukuna_stage_wb #(
   input  wire             l1_exc_i,
   input  wire [5:0]       l1_cause_i,
   input  wire [XLEN-1:0]  l1_tval_i,
+  input  wire             l1_writes_fpr_i,
 
   // Slot Age and Asynchronous Interrupt Inputs
   input  wire             slot1_older_i,
@@ -100,13 +101,15 @@ module sukuna_stage_wb #(
   assign rf_waddr_p0_o = l0_rd_i;
   assign rf_wdata_p0_o = l0_data_i;
 
-  // FPR Commit
-  assign fpr_wen_o     = l0_can_commit && l0_writes_fpr_i;
-  assign fpr_waddr_o   = l0_rd_i;
-  assign fpr_wdata_o   = l0_data_i;
+  // FPR Commit (Lane 0 FP ALU or Lane 1 FP Load — mutually exclusive via miss_or_amo_stall)
+  wire l0_fpr_we = l0_can_commit && l0_writes_fpr_i;
+  wire l1_fpr_we = l1_can_commit && l1_writes_fpr_i;
+  assign fpr_wen_o     = l0_fpr_we || l1_fpr_we;
+  assign fpr_waddr_o   = l1_fpr_we ? l1_rd_i   : l0_rd_i;
+  assign fpr_wdata_o   = l1_fpr_we ? l1_data_i : l0_data_i;
 
-  // Port 1: Lane 1 Commit
-  assign rf_wen_p1_o   = l1_can_commit && (l1_rd_i != 5'd0);
+  // Port 1: Lane 1 Commit (suppressed if instruction wrote to FPR)
+  assign rf_wen_p1_o   = l1_can_commit && !l1_writes_fpr_i && (l1_rd_i != 5'd0);
   assign rf_waddr_p1_o = l1_rd_i;
   assign rf_wdata_p1_o = l1_data_i;
 

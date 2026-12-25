@@ -381,7 +381,7 @@ reg [2:0]  dt_mip_wait_cnt;
 	reg [31:0] dt_mip_row_raw_r, dt_mip_row_eff_r, dt_mip_row_ms_r;
 	reg [47:0] dt_mip_acc_48, dt_mip_acc_next_r, dt_total_acc_48, dt_total_acc_next_r;
 	reg [47:0] dt_slice_calc_r, dt_mip_plane_eff_r;
-	reg        dt_mip_r64_co_r, dt_mip_acc_gt_4g_r, dt_total_acc_gt_4g_r, dt_total_mul_gt_4g_r;
+	reg        dt_mip_r64_co_r, dt_mip_acc_gt_4g_r, dt_slice_lt_acc_r, dt_total_acc_gt_4g_r, dt_total_mul_gt_4g_r;
 	reg [7:0]  dt_blk_wh_r;
 	reg [15:0] dt_mip_w_eff_r, dt_wb_eff_r, dt_wb_vp_r, dt_h_vp_r, dt_w_p3_r, dt_h_p3_r;
 	reg [22:0] dt_wb_s1_r, dt_h_s1_r;
@@ -649,6 +649,7 @@ wire order_out_valid, order_out_ready;
 			dt_mip_plane_eff_r <= 48'd0;
 			dt_mip_r64_co_r   <= 1'b0;
 			dt_mip_acc_gt_4g_r <= 1'b0;
+			dt_slice_lt_acc_r <= 1'b0;
 			dt_total_acc_gt_4g_r <= 1'b0;
 			dt_total_mul_gt_4g_r <= 1'b0;
 			dt_blk_wh_r       <= 8'h11;
@@ -943,6 +944,9 @@ wire order_out_valid, order_out_ready;
 					dt_mip_acc_next_r  <= dt_mip_acc_next;
 					dt_mip_acc_gt_4g_r <= dt_mip_acc_gt_4g;
 					dt_mip_wait_cnt    <= 3'd6;
+				end else if (dt_mip_wait_cnt == 3'd6) begin
+					dt_slice_lt_acc_r  <= ({16'd0, dt_tex_raw[191:160]} < dt_mip_acc_next_r);
+					dt_mip_wait_cnt    <= 3'd7;
 				end else begin
 					if (dt_mip_acc_gt_4g_r) begin
 						dt_fault <= 1'b1;
@@ -952,7 +956,7 @@ wire order_out_valid, order_out_ready;
 					end else if (dt_img_type == 3'd2) begin
 						/* 3D image: validate level-0 slice_pitch_bytes and compute plane_l * depth_l */
 						if ((dt_mip_idx == 4'd0) && (dt_tex_raw[191:160] != 32'd0) &&
-						    ((dt_tex_raw[165:160] != 6'd0) || ({16'd0, dt_tex_raw[191:160]} < dt_mip_acc_next_r))) begin
+						    ((dt_tex_raw[165:160] != 6'd0) || dt_slice_lt_acc_r)) begin
 							dt_fault <= 1'b1;
 							dt_fault_addr <= dt_req_addr_r;
 							dt_tex_valid <= 1'b0;
@@ -977,7 +981,7 @@ wire order_out_valid, order_out_ready;
 						dt_mip_idx    <= dt_mip_idx_p1;
 						if ((dt_mip_idx_p1 >= dt_tex_raw[123:120]) || (dt_tex_raw[123:120] == 4'd0)) begin
 							if ((dt_tex_raw[191:160] != 32'd0) &&
-							    ((dt_tex_raw[165:160] != 6'd0) || ({16'd0, dt_tex_raw[191:160]} < dt_mip_acc_next_r))) begin
+							    ((dt_tex_raw[165:160] != 6'd0) || dt_slice_lt_acc_r)) begin
 								dt_fault <= 1'b1;
 								dt_fault_addr <= dt_req_addr_r;
 								dt_tex_valid <= 1'b0;

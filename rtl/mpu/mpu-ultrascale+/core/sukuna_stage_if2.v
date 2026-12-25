@@ -51,12 +51,12 @@ module sukuna_stage_if2 #(
   // Main stage registers (registered L1I response)
   reg              reg_valid0_q; /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
   reg [XLEN-1:0]   reg_pc0_q;    /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
-  reg [31:0]       reg_inst0_q;  /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
+  (* max_fanout = 32 *) reg [31:0] reg_inst0_q; /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
   reg              reg_valid1_q; /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
   reg [XLEN-1:0]   reg_pc1_q;    /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
-  reg [31:0]       reg_inst1_q;  /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
+  (* max_fanout = 32 *) reg [31:0] reg_inst1_q; /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
 
-  // 2-entry holding skid buffer to absorb L1I 1-cycle latency and downstream stalls
+  // 3-entry holding skid buffer to absorb 2-cycle registered L1I latency and downstream stalls
   reg [63:0]       skid0_data_q;  /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
   reg [XLEN-1:0]   skid0_pc_q;    /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
   reg              skid0_odd_q;   /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
@@ -66,6 +66,11 @@ module sukuna_stage_if2 #(
   reg [XLEN-1:0]   skid1_pc_q;    /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
   reg              skid1_odd_q;   /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
   reg              skid1_valid_q; /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
+
+  reg [63:0]       skid2_data_q;  /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
+  reg [XLEN-1:0]   skid2_pc_q;    /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
+  reg              skid2_odd_q;   /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
+  reg              skid2_valid_q; /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
 
   assign if2_stall_req_o = skid0_valid_q;
 
@@ -106,8 +111,13 @@ module sukuna_stage_if2 #(
       skid1_pc_q    <= {XLEN{1'b0}};
       skid1_odd_q   <= 1'b0;
       skid1_valid_q <= 1'b0;
+
+      skid2_data_q  <= 64'd0;
+      skid2_pc_q    <= {XLEN{1'b0}};
+      skid2_odd_q   <= 1'b0;
+      skid2_valid_q <= 1'b0;
     end else begin
-      // Skid datapath updates: decoupled from l1i_resp_valid_i (0 CE/D fanout from L1I tag hit!)
+      // Skid datapath updates: decoupled from l1i_resp_valid_i (0 CE/D fanout from L1I!)
       if (!skid0_valid_q || (!stall_i && (consume_step_i != 2'd1))) begin
         if (skid0_valid_q && skid1_valid_q) begin
           skid0_data_q <= skid1_data_q;
@@ -121,12 +131,24 @@ module sukuna_stage_if2 #(
       end
 
       if (!skid1_valid_q || (!stall_i && (consume_step_i != 2'd1))) begin
-        skid1_data_q <= l1i_inst_i;
-        skid1_pc_q   <= if1_pc_i;
-        skid1_odd_q  <= if1_odd_i;
+        if (skid0_valid_q && skid1_valid_q && skid2_valid_q) begin
+          skid1_data_q <= skid2_data_q;
+          skid1_pc_q   <= skid2_pc_q;
+          skid1_odd_q  <= skid2_odd_q;
+        end else begin
+          skid1_data_q <= l1i_inst_i;
+          skid1_pc_q   <= if1_pc_i;
+          skid1_odd_q  <= if1_odd_i;
+        end
       end
 
-      // Main stage datapath updates: decoupled from l1i_resp_valid_i (0 CE/D fanout from L1I tag hit!)
+      if (!skid2_valid_q || (!stall_i && (consume_step_i != 2'd1))) begin
+        skid2_data_q <= l1i_inst_i;
+        skid2_pc_q   <= if1_pc_i;
+        skid2_odd_q  <= if1_odd_i;
+      end
+
+      // Main stage datapath updates: decoupled from l1i_resp_valid_i
       if (!stall_i) begin
         reg_inst0_q <= next_inst0;
         if (consume_step_i == 2'd1) begin
@@ -142,18 +164,21 @@ module sukuna_stage_if2 #(
         end
       end
 
-      // Valid control bits (only 4 single-bit flip-flops depend on resp_available / l1i_resp_valid_i!)
+      // Valid control bits (5 single-bit flip-flops)
       if (flush_i) begin
         reg_valid0_q  <= 1'b0;
         reg_valid1_q  <= 1'b0;
         skid0_valid_q <= 1'b0;
         skid1_valid_q <= 1'b0;
+        skid2_valid_q <= 1'b0;
       end else if (stall_i) begin
         if (resp_available) begin
           if (!skid0_valid_q) begin
             skid0_valid_q <= 1'b1;
           end else if (!skid1_valid_q) begin
             skid1_valid_q <= 1'b1;
+          end else if (!skid2_valid_q) begin
+            skid2_valid_q <= 1'b1;
           end
         end
       end else if (consume_step_i == 2'd1) begin
@@ -164,12 +189,18 @@ module sukuna_stage_if2 #(
             skid0_valid_q <= 1'b1;
           end else if (!skid1_valid_q) begin
             skid1_valid_q <= 1'b1;
+          end else if (!skid2_valid_q) begin
+            skid2_valid_q <= 1'b1;
           end
         end
       end else if (skid0_valid_q) begin
         reg_valid0_q <= 1'b1;
         reg_valid1_q <= !skid0_odd_q;
-        if (skid1_valid_q) begin
+        if (skid2_valid_q) begin
+          skid0_valid_q <= 1'b1;
+          skid1_valid_q <= 1'b1;
+          skid2_valid_q <= resp_available;
+        end else if (skid1_valid_q) begin
           skid0_valid_q <= 1'b1;
           skid1_valid_q <= resp_available;
         end else begin

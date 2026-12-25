@@ -34,9 +34,11 @@ module sukuna_agu_eu #(
   output wire                   s1_valid_o,
   output wire [4:0]             s1_rd_o,
   output wire                   s1_is_fp_o,
+  output wire                   s1_has_gpr_rd_o,
   output wire                   s2_valid_o,
   output wire [4:0]             s2_rd_o,
   output wire                   s2_is_fp_o,
+  output wire                   s2_has_gpr_rd_o,
   output wire                   miss_or_amo_stall_o,
 
   // Snoop invalidation input (for multi-hart LR/SC reservation clearing)
@@ -159,9 +161,38 @@ module sukuna_agu_eu #(
   reg                     sc_failed_q;       /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
   reg                     sc_success_q;      /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
 
+  // Stage 2 Registers (declared ahead of L1D/snoop references)
+  reg                     s2_valid_q;             /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
+  reg [XLEN-1:0]          s2_pc_q;                /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
+  reg                     s2_is_uncached_q;       /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
+  reg                     s2_uncached_req_sent_q; /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
+  reg                     s2_is_lr_q;             /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
+  reg                     s2_is_alu_amo_q;        /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
+  (* max_fanout = 16 *) reg s2_is_word_amo_q;     /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
+  reg                     s1_rd_gpr_nz_q;
+  reg                     s2_rd_gpr_nz_q;
+  reg                     s2_writes_fpr_q;        /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
+  reg [7:0]               s2_op_q;                /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
+  reg [7:0]               s2_byte_en_q;           /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
+  reg [4:0]               s2_rd_q;                /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
+  reg [2:0]               s2_addr_lsb_q;          /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
+  reg [2:0]               s2_sign_byte_idx_q;     /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
+  reg [1:0]               s2_b0_sel_q;
+  reg [1:0]               s2_b1_sel_q;
+  reg [1:0]               s2_h1_sel_q;
+  reg [1:0]               s2_w1_sel_q;
+  reg [1:0]               s2_b1_hi_sel_q;
+  reg [1:0]               s2_h1_hi_sel_q;
+  reg                     s2_w1_one_q;
+  reg [PADDR_WIDTH-1:2]   s2_paddr_w_q;
+  reg [XLEN-1:0]          s2_wdata_q;
+  reg [XLEN-1:0]          s2_orig_wdata_q;
+  reg                     s2_wait_q;
+
   wire snoop_res_hit = snoop_inv_valid_i && (snoop_inv_paddr_w_i[PADDR_WIDTH-1:6] == res_paddr_w_q[PADDR_WIDTH-1:6]);
   wire snoop_s2_hit  = snoop_inv_valid_i && (snoop_inv_paddr_w_i[PADDR_WIDTH-1:6] == s2_paddr_w_q[PADDR_WIDTH-1:6]);
-  wire snoop_s1_hit  = snoop_inv_valid_i && (snoop_inv_paddr_w_i[PADDR_WIDTH-1:6] == dtlb_paddr_w_i[PADDR_WIDTH-1:6]);
+  // Conservative VIPT index match for S1 LR snoop check (0 DTLB dependency, 0 false negatives)
+  wire snoop_s1_hit  = snoop_inv_valid_i && (snoop_inv_paddr_w_i[11:6] == s1_vaddr_w_q[11:6]);
   wire sc_match      = res_valid_q && !snoop_res_hit && (res_paddr_w_q == store_paddr_w_q);
 
   // Physical Memory Attribute (PMA): RAM is >= 0x8000_0000; Devices / MMIO are < 0x8000_0000
@@ -197,41 +228,17 @@ module sukuna_agu_eu #(
   wire       s1_w1_sign    = s1_l1d_fast && (s1_op_q[1:0] != 2'b11) && !s1_op_q[2] && !s1_is_flw;
   wire       s1_w1_one     = s1_is_flw && !s1_is_sc;
 
-  // Pre-encoded 2-bit MUX selects for MA2
+  // Pre-encoded 2-bit MUX selects for MA2 (00=hi/non_l1d, 01=lo, 10=sign_bit)
   wire [1:0] s1_b0_sel     = !s1_b0_keep                       ? 2'b00 :
                              !s1_addr_lsb_q[2]                 ? 2'b01 : 2'b10;
   wire [1:0] s1_b1_sel     = (s1_b1_keep && !s1_addr_lsb_q[2]) ? 2'b01 :
-                             s1_b1_sign                        ? (s1_sign_byte_idx[2] ? 2'b11 : 2'b10) : 2'b00;
+                             s1_b1_sign                        ? 2'b10 : 2'b00;
   wire [1:0] s1_h1_sel     = (s1_h1_keep && !s1_addr_lsb_q[2]) ? 2'b01 :
-                             s1_h1_sign                        ? (s1_sign_byte_idx[2] ? 2'b11 : 2'b10) : 2'b00;
+                             s1_h1_sign                        ? 2'b10 : 2'b00;
   wire [1:0] s1_w1_sel     = (s1_w1_keep && !s1_addr_lsb_q[2]) ? 2'b01 :
-                             s1_w1_sign                        ? (s1_sign_byte_idx[2] ? 2'b11 : 2'b10) : 2'b00;
+                             s1_w1_sign                        ? 2'b10 : 2'b00;
   wire [1:0] s1_b1_hi_sel  = (s1_b1_keep && s1_addr_lsb_q[2])  ? s1_addr_lsb_q[1:0] : 2'd3;
   wire [1:0] s1_h1_hi_sel  = (s1_h1_keep && s1_addr_lsb_q[2])  ? s1_addr_lsb_q[1:0] : 2'd3;
-
-  reg                     s2_valid_q;             /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
-  reg [XLEN-1:0]          s2_pc_q;                /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
-  reg                     s2_is_uncached_q;       /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
-  reg                     s2_uncached_req_sent_q; /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
-  reg                     s2_is_lr_q;             /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
-  reg                     s2_is_alu_amo_q;        /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
-  reg                     s2_writes_fpr_q;        /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
-  reg [7:0]               s2_op_q;                /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
-  reg [7:0]               s2_byte_en_q;           /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
-  reg [4:0]               s2_rd_q;                /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
-  reg [2:0]               s2_addr_lsb_q;          /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
-  reg [2:0]               s2_sign_byte_idx_q;     /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
-  reg [1:0]               s2_b0_sel_q;
-  reg [1:0]               s2_b1_sel_q;
-  reg [1:0]               s2_h1_sel_q;
-  reg [1:0]               s2_w1_sel_q;
-  reg [1:0]               s2_b1_hi_sel_q;
-  reg [1:0]               s2_h1_hi_sel_q;
-  reg                     s2_w1_one_q;
-  reg [PADDR_WIDTH-1:2]   s2_paddr_w_q;
-  reg [XLEN-1:0]          s2_wdata_q;
-  reg [XLEN-1:0]          s2_orig_wdata_q;
-  reg                     s2_wait_q;
 
   // Dedicated Uncached Request Driving (driven cleanly from MA2 registers)
   assign uncached_req_valid_o   = s2_valid_q && s2_is_uncached_q && !s2_uncached_req_sent_q;
@@ -246,17 +253,23 @@ module sukuna_agu_eu #(
   // --------------------------------------------------------------------------
   wire resp_valid_in = s2_is_uncached_q ? uncached_resp_valid_i : l1d_resp_valid_i;
 
-  wire [1:0] s2_sign_lo_idx = s2_sign_byte_idx_q[1:0];
-  wire [1:0] s2_lsb_lo      = s2_addr_lsb_q[1:0];
+  wire [1:0] s2_lsb_lo = s2_addr_lsb_q[1:0];
 
-  wire s2_sign_lo = (s2_sign_lo_idx == 2'd0) ? l1d_rdata_i[7]  :
-                    (s2_sign_lo_idx == 2'd1) ? l1d_rdata_i[15] :
-                    (s2_sign_lo_idx == 2'd2) ? l1d_rdata_i[23] :
-                                               l1d_rdata_i[31];
-  wire s2_sign_hi = (s2_sign_lo_idx == 2'd0) ? l1d_rdata_i[39] :
-                    (s2_sign_lo_idx == 2'd1) ? l1d_rdata_i[47] :
-                    (s2_sign_lo_idx == 2'd2) ? l1d_rdata_i[55] :
-                                               l1d_rdata_i[63];
+  // Single-slice 8:1 sign bit mux (LUT6 + MUXF7) with fanout cap for 400 MHz
+  reg s2_sign_bit_r;
+  always @(*) begin
+    case (s2_sign_byte_idx_q)
+      3'd0: s2_sign_bit_r = l1d_rdata_i[7];
+      3'd1: s2_sign_bit_r = l1d_rdata_i[15];
+      3'd2: s2_sign_bit_r = l1d_rdata_i[23];
+      3'd3: s2_sign_bit_r = l1d_rdata_i[31];
+      3'd4: s2_sign_bit_r = l1d_rdata_i[39];
+      3'd5: s2_sign_bit_r = l1d_rdata_i[47];
+      3'd6: s2_sign_bit_r = l1d_rdata_i[55];
+      3'd7: s2_sign_bit_r = l1d_rdata_i[63];
+    endcase
+  end
+  (* max_fanout = 16 *) wire s2_sign_bit = s2_sign_bit_r;
 
   wire [7:0] s2_align_b0_lo =
     (s2_lsb_lo == 2'd0) ? l1d_rdata_i[7:0]   :
@@ -334,10 +347,10 @@ module sukuna_agu_eu #(
     endcase
   end
 
-  // AMO ALU Operations (operates on registered amo_rdata_q)
-  wire is_word_amo              = (s2_op_q[1:0] == 2'b10);
-  wire [31:0] amo_word_shifted  = s2_addr_lsb_q[2] ? amo_rdata_q[63:32] : amo_rdata_q[31:0];
-  wire [XLEN-1:0] amo_rdata_fmt = is_word_amo ? {{32{amo_word_shifted[31]}}, amo_word_shifted} : amo_rdata_q;
+  // AMO ALU Operations (amo_rdata_q is pre-formatted & sign-extended on capture!)
+  wire [31:0] l1d_amo_word      = s2_addr_lsb_q[2] ? l1d_rdata_i[63:32] : l1d_rdata_i[31:0];
+  wire [XLEN-1:0] amo_cap_fmt   = s2_is_word_amo_q ? {{32{l1d_amo_word[31]}}, l1d_amo_word} : l1d_rdata_i;
+  wire [XLEN-1:0] amo_rdata_fmt = amo_rdata_q;
 
   wire [63:0] s2_l1d_const_fill = {{32{s2_w1_one_q}}, 32'd0};
   wire [63:0] s2_non_l1d_data =
@@ -364,76 +377,68 @@ module sukuna_agu_eu #(
                                    (s2_b0_sel_q == 2'b10) ? s2_align_b0_hi :
                                                             s2_non_l1d_data[7:0];
   assign s2_next_buf_data[15:8]  = (s2_b1_sel_q == 2'b01) ? s2_align_b1_lo :
-                                   (s2_b1_sel_q == 2'b10) ? {8{s2_sign_lo}} :
-                                   (s2_b1_sel_q == 2'b11) ? {8{s2_sign_hi}} :
+                                   (s2_b1_sel_q == 2'b10) ? {8{s2_sign_bit}} :
                                                             s2_align_b1_hi;
   assign s2_next_buf_data[23:16] = (s2_h1_sel_q == 2'b01) ? s2_align_b2_lo :
-                                   (s2_h1_sel_q == 2'b10) ? {8{s2_sign_lo}} :
-                                   (s2_h1_sel_q == 2'b11) ? {8{s2_sign_hi}} :
+                                   (s2_h1_sel_q == 2'b10) ? {8{s2_sign_bit}} :
                                                             s2_align_b2_hi;
   assign s2_next_buf_data[31:24] = (s2_h1_sel_q == 2'b01) ? s2_align_b3_lo :
-                                   (s2_h1_sel_q == 2'b10) ? {8{s2_sign_lo}} :
-                                   (s2_h1_sel_q == 2'b11) ? {8{s2_sign_hi}} :
+                                   (s2_h1_sel_q == 2'b10) ? {8{s2_sign_bit}} :
                                                             s2_align_b3_hi;
   assign s2_next_buf_data[39:32] = (s2_w1_sel_q == 2'b01) ? s2_align_b4_lo :
-                                   (s2_w1_sel_q == 2'b10) ? {8{s2_sign_lo}} :
-                                   (s2_w1_sel_q == 2'b11) ? {8{s2_sign_hi}} :
+                                   (s2_w1_sel_q == 2'b10) ? {8{s2_sign_bit}} :
                                                             s2_non_l1d_data[39:32];
   assign s2_next_buf_data[47:40] = (s2_w1_sel_q == 2'b01) ? s2_align_b5_lo :
-                                   (s2_w1_sel_q == 2'b10) ? {8{s2_sign_lo}} :
-                                   (s2_w1_sel_q == 2'b11) ? {8{s2_sign_hi}} :
+                                   (s2_w1_sel_q == 2'b10) ? {8{s2_sign_bit}} :
                                                             s2_non_l1d_data[47:40];
   assign s2_next_buf_data[55:48] = (s2_w1_sel_q == 2'b01) ? s2_align_b6_lo :
-                                   (s2_w1_sel_q == 2'b10) ? {8{s2_sign_lo}} :
-                                   (s2_w1_sel_q == 2'b11) ? {8{s2_sign_hi}} :
+                                   (s2_w1_sel_q == 2'b10) ? {8{s2_sign_bit}} :
                                                             s2_non_l1d_data[55:48];
   assign s2_next_buf_data[63:56] = (s2_w1_sel_q == 2'b01) ? s2_align_b7_lo :
-                                   (s2_w1_sel_q == 2'b10) ? {8{s2_sign_lo}} :
-                                   (s2_w1_sel_q == 2'b11) ? {8{s2_sign_hi}} :
+                                   (s2_w1_sel_q == 2'b10) ? {8{s2_sign_bit}} :
                                                             s2_non_l1d_data[63:56];
 
-  // WB Output Holding Registers (Pure FF outputs to WB / EX forwarding)
+  // WB Output Holding Registers (Pure FF outputs to WB / EX forwarding, fanout-capped for EX bypass)
   reg                     buf_valid_q;       /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
   reg [XLEN-1:0]          buf_pc_q;          /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
-  reg [63:0]              buf_raw_data_q;    /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
+  (* max_fanout = 8 *) reg [63:0] buf_raw_data_q; /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
   reg [4:0]               buf_rd_q;          /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
   reg                     buf_writes_fpr_q;  /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
 
-  wire [XLEN-1:0] amo_src1 = amo_rdata_fmt;
+  wire [XLEN-1:0] amo_src1 = amo_rdata_q;
   wire [XLEN-1:0] amo_src2 = s2_orig_wdata_q;
-
-  wire signed [31:0] s32_src1 = amo_src1[31:0];
-  wire signed [31:0] s32_src2 = amo_src2[31:0];
-  wire signed [63:0] s64_src1 = amo_src1;
-  wire signed [63:0] s64_src2 = amo_src2;
 
   wire [63:0] amo_sum = amo_src1 + amo_src2;
 
-  wire signed [63:0] cmp_s1 = is_word_amo ? {{32{s32_src1[31]}}, s32_src1} : s64_src1;
-  wire signed [63:0] cmp_s2 = is_word_amo ? {{32{s32_src2[31]}}, s32_src2} : s64_src2;
-  wire [63:0]        cmp_u1 = is_word_amo ? {32'd0, amo_src1[31:0]} : amo_src1;
-  wire [63:0]        cmp_u2 = is_word_amo ? {32'd0, amo_src2[31:0]} : amo_src2;
+  wire signed [63:0] cmp_s1 = $signed(amo_src1);
+  wire signed [63:0] cmp_s2 = s2_is_word_amo_q ? $signed({{32{amo_src2[31]}}, amo_src2[31:0]}) : $signed(amo_src2);
+  wire [63:0]        cmp_u1 = s2_is_word_amo_q ? {32'd0, amo_src1[31:0]} : amo_src1;
+  wire [63:0]        cmp_u2 = s2_is_word_amo_q ? {32'd0, amo_src2[31:0]} : amo_src2;
 
   wire cmp_gt_s = (cmp_s1 > cmp_s2);
   wire cmp_gt_u = (cmp_u1 > cmp_u2);
 
-  reg [XLEN-1:0] calc_amo_result;
+  wire amo_is_minmax = (s2_op_q[7:4] == `AMO_MAX)  || (s2_op_q[7:4] == `AMO_MIN) ||
+                       (s2_op_q[7:4] == `AMO_MAXU) || (s2_op_q[7:4] == `AMO_MINU);
+  (* max_fanout = 16 *) wire amo_pick_src1 =
+    (s2_op_q[7:4] == `AMO_MAX)  ?  cmp_gt_s :
+    (s2_op_q[7:4] == `AMO_MIN)  ? !cmp_gt_s :
+    (s2_op_q[7:4] == `AMO_MAXU) ?  cmp_gt_u : !cmp_gt_u;
+
+  reg [XLEN-1:0] calc_amo_non_mm;
   always @(*) begin
     case (s2_op_q[7:4])
-      `AMO_SWAP: calc_amo_result = amo_src2;
-      `AMO_ADD:  calc_amo_result = amo_sum;
-      `AMO_AND:  calc_amo_result = amo_src1 & amo_src2;
-      `AMO_OR:   calc_amo_result = amo_src1 | amo_src2;
-      `AMO_XOR:  calc_amo_result = amo_src1 ^ amo_src2;
-      `AMO_MAX:  calc_amo_result = cmp_gt_s ? amo_src1 : amo_src2;
-      `AMO_MIN:  calc_amo_result = !cmp_gt_s ? amo_src1 : amo_src2;
-      `AMO_MAXU: calc_amo_result = cmp_gt_u ? amo_src1 : amo_src2;
-      `AMO_MINU: calc_amo_result = !cmp_gt_u ? amo_src1 : amo_src2;
-      default:   calc_amo_result = amo_src2;
+      `AMO_SWAP: calc_amo_non_mm = amo_src2;
+      `AMO_ADD:  calc_amo_non_mm = amo_sum;
+      `AMO_AND:  calc_amo_non_mm = amo_src1 & amo_src2;
+      `AMO_OR:   calc_amo_non_mm = amo_src1 | amo_src2;
+      `AMO_XOR:  calc_amo_non_mm = amo_src1 ^ amo_src2;
+      default:   calc_amo_non_mm = amo_src2;
     endcase
   end
 
-  wire [XLEN-1:0] amo_wdata_aligned = is_word_amo ? {2{calc_amo_result[31:0]}} : calc_amo_result;
+  wire [XLEN-1:0] calc_amo_result   = amo_is_minmax ? (amo_pick_src1 ? amo_src1 : amo_src2) : calc_amo_non_mm;
+  wire [XLEN-1:0] amo_wdata_aligned = s2_is_word_amo_q ? {2{calc_amo_result[31:0]}} : calc_amo_result;
 
   // Response Signals to WB (0 logic levels: direct flip-flop outputs)
   assign resp_valid_o      = buf_valid_q;
@@ -448,21 +453,24 @@ module sukuna_agu_eu #(
   assign s1_valid_o          = s1_valid_q;
   assign s1_rd_o             = s1_rd_q;
   assign s1_is_fp_o          = (s1_op_q[7:4] == `AMO_FP);
+  assign s1_has_gpr_rd_o     = s1_valid_q && s1_rd_gpr_nz_q;
   assign s2_valid_o          = s2_valid_q;
   assign s2_rd_o             = s2_rd_q;
   assign s2_is_fp_o          = (s2_op_q[7:4] == `AMO_FP);
+  assign s2_has_gpr_rd_o     = s2_valid_q && s2_rd_gpr_nz_q;
   assign miss_or_amo_stall_o = s1_wait_q || s2_wait_q || (agu_state_q != S_AGU_IDLE) || sc_failed_q ||
                                (s1_valid_q && (s1_op_q[7:4] == `AMO_FP) && !s1_op_q[3]) ||
                                (s2_valid_q && s2_writes_fpr_q);
 
-  // Pre-computed datapath clock enables (0 logic levels from l1d_resp_valid_i / req_valid_i)
+  // Pre-computed datapath clock enables (0 logic levels from l1d_resp_valid_i / snoop / req_valid_i)
   wire s1_accept_rdy = (agu_state_q == S_AGU_IDLE) && !s1_valid_q && !s2_valid_q && !sc_failed_q;
   wire s2_load_en    = (agu_state_q == S_AGU_IDLE) && s1_valid_q && !s2_valid_q;
   wire buf_data_en   = (agu_state_q == S_AGU_IDLE) ? (s2_valid_q && !s2_is_alu_amo_q) :
-                       (agu_state_q == S_AGU_SC)   ? !sc_match :
-                                                     (agu_state_q == S_AGU_STORE);
+                                                     (agu_state_q != S_AGU_ALU);
   wire amo_rdata_en  = (agu_state_q == S_AGU_IDLE) && s2_valid_q && s2_is_alu_amo_q;
   wire res_paddr_en  = (agu_state_q == S_AGU_IDLE) && s2_valid_q && s2_is_lr_q;
+  wire s1_launch_s2  = (agu_state_q == S_AGU_IDLE) && !s2_valid_q && s1_valid_q &&
+                       !s1_is_sc && dtlb_hit_i && (is_uncached || l1d_req_ready_i);
 
   // Pre-computed single-LUT3 branches on l1d_resp_valid_i for control flip-flops
   wire res_keep      = res_valid_q && !snoop_res_hit;
@@ -518,6 +526,9 @@ module sukuna_agu_eu #(
       s2_uncached_req_sent_q <= 1'b0;
       s2_is_lr_q             <= 1'b0;
       s2_is_alu_amo_q        <= 1'b0;
+      s2_is_word_amo_q       <= 1'b0;
+      s1_rd_gpr_nz_q         <= 1'b0;
+      s2_rd_gpr_nz_q         <= 1'b0;
       s2_writes_fpr_q        <= 1'b0;
       s2_op_q                <= 8'd0;
       s2_byte_en_q           <= 8'd0;
@@ -560,7 +571,7 @@ module sukuna_agu_eu #(
         buf_raw_data_q <= s2_next_buf_data;
       end
       if (amo_rdata_en) begin
-        amo_rdata_q    <= l1d_rdata_i;
+        amo_rdata_q    <= amo_cap_fmt;
       end
       if (res_paddr_en) begin
         res_paddr_w_q  <= s2_paddr_w_q;
@@ -571,6 +582,8 @@ module sukuna_agu_eu #(
         s2_is_uncached_q   <= is_uncached;
         s2_is_lr_q         <= s1_is_lr;
         s2_is_alu_amo_q    <= s1_is_alu_amo;
+        s2_is_word_amo_q   <= (s1_op_q[1:0] == 2'b10);
+        s2_rd_gpr_nz_q     <= s1_rd_gpr_nz_q;
         s2_writes_fpr_q    <= s1_writes_fpr;
         s2_op_q            <= s1_op_q;
         s2_byte_en_q       <= s1_byte_en_q;
@@ -593,6 +606,7 @@ module sukuna_agu_eu #(
         s1_op_q         <= req_op_i;
         s1_byte_en_q    <= calc_byte_en;
         s1_rd_q         <= req_rd_i;
+        s1_rd_gpr_nz_q  <= (req_op_i[7:4] != `AMO_FP) && (req_rd_i != 5'd0);
         s1_vaddr_w_q    <= calc_vaddr[VADDR_WIDTH-1:2];
         s1_addr_lsb_q   <= calc_vaddr[2:0];
         s1_wdata_q      <= calc_aligned_wdata;
@@ -611,19 +625,17 @@ module sukuna_agu_eu #(
         s2_snoop_hit_q <= snoop_s1_hit;
       end
 
+      // Unconditional D-input updates for s2 control FFs (avoids late dtlb_hit_i -> CE setup penalty)
+      s2_valid_q             <= ((agu_state_q == S_AGU_IDLE) && s2_valid_q) ? !resp_valid_in : s1_launch_s2;
+      s2_wait_q              <= ((agu_state_q == S_AGU_IDLE) && s2_valid_q) ? !resp_valid_in :
+                                (s1_launch_s2 && (is_uncached || s1_is_alu_amo));
+      s2_uncached_req_sent_q <= ((agu_state_q == S_AGU_IDLE) && s2_valid_q && !resp_valid_in) ?
+                                (s2_uncached_req_sent_q || (s2_is_uncached_q && uncached_req_ready_i)) : 1'b0;
+
       case (agu_state_q)
         S_AGU_IDLE: begin
           if (sc_failed_q) begin
             sc_failed_q <= 1'b0;
-          end
-
-          if (s2_valid_q) begin
-            s2_valid_q             <= !resp_valid_in;
-            s2_wait_q              <= !resp_valid_in;
-            s2_uncached_req_sent_q <= resp_valid_in ? 1'b0 :
-                                      (s2_uncached_req_sent_q || (s2_is_uncached_q && uncached_req_ready_i));
-          end else begin
-            s2_wait_q <= 1'b0;
           end
 
           if (s2_load_en) begin
@@ -634,12 +646,9 @@ module sukuna_agu_eu #(
             if (s1_is_sc && dtlb_hit_i && !s2_valid_q) begin
               s1_valid_q <= 1'b0;
               s1_wait_q  <= 1'b0;
-            end else if (!s1_is_sc && dtlb_hit_i && !s2_valid_q && (is_uncached || l1d_req_ready_i)) begin
-              s2_valid_q             <= 1'b1;
-              s2_uncached_req_sent_q <= 1'b0;
-              s2_wait_q              <= is_uncached || s1_is_alu_amo;
-              s1_valid_q             <= 1'b0;
-              s1_wait_q              <= 1'b0;
+            end else if (s1_launch_s2) begin
+              s1_valid_q <= 1'b0;
+              s1_wait_q  <= 1'b0;
             end else begin
               s1_wait_q <= 1'b1;
             end

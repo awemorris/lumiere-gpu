@@ -67,14 +67,15 @@ module sukuna_plic #(
     end
   endgenerate
 
-  // Context Enable RAMs (6 contexts of 32 bits)
+  // Context Enable RAMs (NUM_CONTEXTS contexts of 32 bits, stride 0x80 bytes)
+  localparam [23:0] ENABLE_END = 24'h002000 + (NUM_CONTEXTS[23:0] << 7);
   wire [NUM_SOURCES-1:0] enable_out [0:NUM_CONTEXTS-1];
   wire [NUM_CONTEXTS-1:0] enable_wen;
   genvar gen_en;
   generate
     for (gen_en = 0; gen_en < NUM_CONTEXTS; gen_en = gen_en + 1) begin : gen_enable_ram
       assign enable_wen[gen_en] = req_valid_i && req_write_i &&
-                                  (offset >= 24'h002000 && offset < 24'h002000 + (NUM_CONTEXTS * 32)) &&
+                                  (offset >= 24'h002000 && offset < ENABLE_END) &&
                                   (offset[9:7] == gen_en[2:0]);
       am_reg_wide #(
         .W       (NUM_SOURCES),
@@ -202,7 +203,7 @@ module sukuna_plic #(
     end else if (offset == 24'h001000) begin
       // Pending Bits
       rdata_comb = {32'd0, pending_q};
-    end else if (offset >= 24'h002000 && offset < 24'h002000 + (NUM_CONTEXTS * 32)) begin
+    end else if (offset >= 24'h002000 && offset < ENABLE_END) begin
       // Context Enables: 0x002000 + 0x80 * context
       for (k = 0; k < NUM_CONTEXTS; k = k + 1) begin
         if (offset[9:7] == k[2:0]) rdata_comb = {32'd0, enable_out[k]};

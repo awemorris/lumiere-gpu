@@ -23,16 +23,16 @@
 `define HART_FG           1
 `define HART_BG           2
 
-// Cache Parameters
+// Cache Parameters (8KB 2-way L1I/L1D = 64 sets -> 6-bit index [11:6] = Pure VIPT @ 400 MHz!)
 `define CACHE_LINE_BYTES  64
 `define CACHE_LINE_BITS   512
 
 `ifndef L1I_WAYS
-`define L1I_WAYS          4
+`define L1I_WAYS          2
 `endif
 
 `ifndef L1D_WAYS
-`define L1D_WAYS          4
+`define L1D_WAYS          2
 `endif
 
 `ifndef L2_WAYS
@@ -40,28 +40,28 @@
 `endif
 
 `ifndef L1I_SIZE_BYTES
-`define L1I_SIZE_BYTES    16384
+`define L1I_SIZE_BYTES    8192
 `endif
 
 `ifndef L1D_SIZE_BYTES
-`define L1D_SIZE_BYTES    16384
+`define L1D_SIZE_BYTES    8192
 `endif
 
 `ifndef L2_SIZE_BYTES
 `define L2_SIZE_BYTES     262144
 `endif
 
-// MMU & TLB Parameters
-`define L1_TLB_ENTRIES    8
+// MMU & TLB Parameters (4-entry L1-TLB for 400 MHz single-LUT6 CAM mux + 256-entry 4-way L2-TLB)
+`define L1_TLB_ENTRIES    4
 `define L2_TLB_ENTRIES    256
 
-// Execution Unit Multiplier Latencies (Configurable via build config)
+// Execution Unit Multiplier Latencies (4-cycle 2x2 split DSP tile for 400 MHz closure)
 `ifndef MUL_LAT
-`define MUL_LAT           3
+`define MUL_LAT           4
 `endif
 
 `ifndef FP_MUL_LAT
-`define FP_MUL_LAT        3
+`define FP_MUL_LAT        4
 `endif
 
 // AXI4 Parameters

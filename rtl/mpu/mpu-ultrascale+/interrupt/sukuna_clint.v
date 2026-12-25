@@ -32,8 +32,11 @@ module sukuna_clint #(
   // --------------------------------------------------------------------------
   // CLINT Registers
   // --------------------------------------------------------------------------
+  localparam [15:0] MTIMECMP_END = 16'h4000 + (NUM_HARTS[15:0] << 3);
+  localparam [15:0] MSIP_END     = (NUM_HARTS[15:0] << 2);
+
   // 64-bit global real-time counter
-  reg [63:0] mtime_q;                           /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
+  reg [63:0] mtime_q;
 
   // Per-Hart 64-bit mtimecmp registers (instantiated via am_reg_wide)
   wire [63:0] mtimecmp_q [0:NUM_HARTS-1];
@@ -42,7 +45,7 @@ module sukuna_clint #(
   generate
     for (gh = 0; gh < NUM_HARTS; gh = gh + 1) begin : gen_mtimecmp
       assign mtimecmp_wen[gh] = req_valid_i && req_write_i &&
-                                (offset >= 16'h4000 && offset < 16'h4000 + (NUM_HARTS * 8)) &&
+                                (offset >= 16'h4000 && offset < MTIMECMP_END) &&
                                 (offset[5:3] == gh[2:0]);
       am_reg_wide #(
         .W        (64),
@@ -59,10 +62,10 @@ module sukuna_clint #(
   endgenerate
 
   // Per-Hart 1-bit timer interrupt registers
-  reg [NUM_HARTS-1:0] timer_irq_q;             /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
+  reg [NUM_HARTS-1:0] timer_irq_q;
 
   // Per-Hart 1-bit msip registers
-  reg [NUM_HARTS-1:0] msip_q;                   /* synthesis syn_ramstyle = "registers", syn_srlstyle = "registers" */
+  reg [NUM_HARTS-1:0] msip_q;
 
   // --------------------------------------------------------------------------
   // Interrupt Output Generation
@@ -89,11 +92,11 @@ module sukuna_clint #(
     rdata_comb = 64'd0;
     if (offset == 16'hBFF8) begin
       rdata_comb = mtime_q;
-    end else if (offset >= 16'h4000 && offset < 16'h4000 + (NUM_HARTS * 8)) begin
+    end else if (offset >= 16'h4000 && offset < MTIMECMP_END) begin
       for (r = 0; r < NUM_HARTS; r = r + 1) begin
         if (offset[5:3] == r[2:0]) rdata_comb = mtimecmp_q[r];
       end
-    end else if (offset < (NUM_HARTS * 4)) begin
+    end else if (offset < MSIP_END) begin
       for (r = 0; r < NUM_HARTS; r = r + 1) begin
         if (offset[3:2] == r[1:0]) rdata_comb = {63'd0, msip_q[r]};
       end
@@ -128,7 +131,7 @@ module sukuna_clint #(
       if (req_valid_i && req_write_i) begin
         if (offset == 16'hBFF8) begin
           mtime_q <= req_wdata_i;
-        end else if (offset < (NUM_HARTS * 4)) begin
+        end else if (offset < MSIP_END) begin
           for (i = 0; i < NUM_HARTS; i = i + 1) begin
             if (offset[3:2] == i[1:0]) begin
               msip_q[i] <= req_wdata_i[0];

@@ -1,0 +1,877 @@
+/*
+ * Moonphaser SoC v1 — HamGeek XCKU5P Top Level (xcku5p-ffvb676-2-i)
+ * Copyright (C) 2026 Awe Morris
+ *
+ * SPDX-License-Identifier: Zlib
+ */
+
+/*
+ * Integrates:
+ *   - Sukuna RV64G + Sv39 CPU (`sukuna_top`, RESET_PC = 0x0001_0000, internal CLINT + PLIC)
+ *   - Lumiere GPU (`atg_top`, gpu-v002-ultrascale+, UMA HOST_LIMIT = 0xC000_0000, HDMI0 640x480@60, JTAG)
+ *   - DDR4 MIG 1 GiB UMA (`moonphaser_mig` -> `atg_xcku5p_ddr4`, 0x8000_0000..0xBFFF_FFFF)
+ *   - 4-bit SDIO / SDHC / SDXC Controller (`mp_sdio`, 0x1002_0000, Bank 84 LVCMOS33)
+ *   - RTL8211EG 1000/100M GMII Ethernet MAC (`mp_eth_gmii`, 0x1004_0000, Bank 87 LVCMOS33)
+ *   - NS16550A UART0 (`mp_uart16550`, 0x1000_0000, UART1 Bank 67 LVCMOS18)
+ *   - SoC SysRegs (`mp_sysregs`, 0x1001_0000, LEDs / Fan PWM / DDR4 cal_done / SW reset)
+ *   - 32 KiB BootROM (`mp_bootrom`, 0x0001_0000) + 32 KiB OCM SRAM (`mp_ocm`, 0x0002_0000)
+ *   - 36-bit Interconnect + 256-bit UMA Memory Crossbar (`mp_soc_xbar`, DECERR guards)
+ *
+ * Schematic note (HamGeek XCKU5P, XCKU5P原理图.pdf, 11/10/2025):
+ *   All 24 I/O pins of Bank 87 are occupied by GMII (TXD[7:0], RXD[7:0], GTX_CLK, TXCLK,
+ *   TXEN, TXER, RXCLK, RXDV, RXER, RSTB). RTL8211EG MDC/MDIO (U30 pins 53/54) have 10K
+ *   pull-ups to +3.3V and are NOT routed to any FPGA pin; the PHY uses hardware straps
+ *   (GMII mode, PHYAD=1, Auto-Neg enabled). Define ETH_MDIO_PINS only if fly-wired.
+ */
+
+`timescale 1ns / 1ps
+`default_nettype none
+
+`include "atg_config.vh"
+
+`ifndef CFG_SU_NPHYS
+`define CFG_SU_NPHYS 4
+`endif
+`ifndef CFG_SU_NWARPS
+`define CFG_SU_NWARPS 2
+`endif
+`ifndef CFG_SU_GRP_W
+`define CFG_SU_GRP_W 3
+`endif
+`ifndef CFG_SU_NREGS
+`define CFG_SU_NREGS 32
+`endif
+`ifndef CFG_SU_LDS_KB
+`define CFG_SU_LDS_KB 1
+`endif
+
+module moonphaser_xcku5p_top #(
+	parameter NSU               = 1,
+`ifdef CFG_CP_USE_RV32_CORE
+	parameter HAS_CPU           = (`CFG_CP_USE_RV32_CORE != 0),
+`else
+	parameter HAS_CPU           = 1,
+`endif
+`ifdef CFG_HAS_BLT
+	parameter HAS_BLT           = (`CFG_HAS_BLT != 0),
+`else
+	parameter HAS_BLT           = 0,
+`endif
+`ifdef CFG_MC_L2_CACHE_KB
+	parameter HAS_L2            = (`CFG_MC_L2_CACHE_KB != 0 ? 1 : 0),
+`else
+	parameter HAS_L2            = 0,
+`endif
+	parameter BOOTROM_INIT      = "bootrom.hex",
+	parameter CPU_IMEM_INIT     = "atg1-cp-kc705.imem.hex",
+	parameter CPU_DMEM_INIT     = "atg1-cp-kc705.dmem.hex",
+	parameter CPU_DMEM_INIT_B0  = "atg1-cp-kc705.dmem.b0.hex",
+	parameter CPU_DMEM_INIT_B1  = "atg1-cp-kc705.dmem.b1.hex",
+	parameter CPU_DMEM_INIT_B2  = "atg1-cp-kc705.dmem.b2.hex",
+	parameter CPU_DMEM_INIT_B3  = "atg1-cp-kc705.dmem.b3.hex"
+) (
+	/* Clocks & Reset */
+	input  wire        sys_clk,
+	input  wire        cpu_reset,
+	input  wire        ddr4_clk_p,
+	input  wire        ddr4_clk_n,
+
+	/* DDR4 SDRAM (2x MT40A256M16GE-075E, 32-bit, 1 GiB) */
+	inout  wire [31:0] ddr4_dq,
+	inout  wire [3:0]  ddr4_dqs_p,
+	inout  wire [3:0]  ddr4_dqs_n,
+	inout  wire [3:0]  ddr4_dm_n,
+	output wire [16:0] ddr4_addr,
+	output wire [1:0]  ddr4_ba,
+	output wire [0:0]  ddr4_bg,
+	output wire        ddr4_act_n,
+	output wire        ddr4_reset_n,
+	output wire [0:0]  ddr4_ck_p,
+	output wire [0:0]  ddr4_ck_n,
+	output wire [0:0]  ddr4_cke,
+	output wire [0:0]  ddr4_cs_n,
+	output wire [0:0]  ddr4_odt,
+
+	/* Status LEDs & Cooling Fan PWM */
+	output wire [7:0]  led,
+	output wire        fan_pwm,
+
+	/* UART0 (Board UART1 via CP2105, Bank 67 LVCMOS18) */
+	output wire        uart_tx,
+	input  wire        uart_rx,
+
+	/* 4-bit SDIO MicroSD Slot (Bank 84 LVCMOS33) */
+	output wire        sd_clk,
+	inout  wire        sd_cmd,
+	inout  wire [3:0]  sd_dat,
+
+	/* Realtek RTL8211EG GMII Ethernet (Bank 87 LVCMOS33) */
+	output wire        eth_gtx_clk,
+	input  wire        eth_tx_clk,
+	output wire        eth_tx_en,
+	output wire        eth_tx_er,
+	output wire [7:0]  eth_txd,
+	input  wire        eth_rx_clk,
+	input  wire        eth_rx_dv,
+	input  wire        eth_rx_er,
+	input  wire [7:0]  eth_rxd,
+	output wire        eth_rst_n,
+`ifdef ETH_MDIO_PINS
+	output wire        eth_mdc,
+	inout  wire        eth_mdio,
+`endif
+
+	/* HDMI0 Direct TMDS Output (Bank 65 DIFF_SSTL12 + Bank 84 LVCMOS33 OE) */
+	output wire [2:0]  hdmi_tmds_p,
+	output wire [2:0]  hdmi_tmds_n,
+	output wire        hdmi_tmds_clk_p,
+	output wire        hdmi_tmds_clk_n,
+	output wire        hdmi_oe
+);
+	localparam [31:0] GPU_CLK_HZ    = 32'd300_000_000;
+	localparam [31:0] CPU_CLK_HZ    = 32'd200_000_000;
+	localparam [31:0] PERIPH_CLK_HZ = 32'd100_000_000;
+	localparam [31:0] HOST_LIMIT    = 32'hC000_0000; /* 1 GiB DDR4 UMA at 0x8000_0000..0xBFFF_FFFF */
+
+	/* -------------------------------------------------------------------- */
+	/* Clock & Reset Generation                                             */
+	/* -------------------------------------------------------------------- */
+	wire gpu_clk, gpu_rst_n;
+	wire cpu_clk, cpu_rst_n;
+	wire periph_clk, periph_rst_n;
+	wire eth_gtx_clk_int, eth_gtx_rst_n;
+	wire pclk, pclk_5x, prst_n;
+	wire ref_ibuf, ref_clk, ref_rst_n;
+	wire mmcm_locked;
+
+	moonphaser_clk #(
+		.SOC_VCO_MULT(24.000),
+		.GPU_DIVIDE(4.000),
+		.CPU_DIVIDE(6),
+		.PER_DIVIDE(12)
+	) u_clk (
+		.sys_clk      (sys_clk),
+		.ddr4_clk_p   (ddr4_clk_p),
+		.ddr4_clk_n   (ddr4_clk_n),
+		.cpu_reset    (cpu_reset),
+		.gpu_clk      (gpu_clk),
+		.gpu_rst_n    (gpu_rst_n),
+		.cpu_clk      (cpu_clk),
+		.cpu_rst_n    (cpu_rst_n),
+		.periph_clk   (periph_clk),
+		.periph_rst_n (periph_rst_n),
+		.eth_gtx_clk  (eth_gtx_clk_int),
+		.eth_gtx_rst_n(eth_gtx_rst_n),
+		.pclk         (pclk),
+		.pclk_5x      (pclk_5x),
+		.prst_n       (prst_n),
+		.ref_ibuf     (ref_ibuf),
+		.ref_clk      (ref_clk),
+		.ref_rst_n    (ref_rst_n),
+		.mmcm_locked  (mmcm_locked)
+	);
+
+	/* Buffer Ethernet RX clock onto global clock network */
+	wire eth_rx_clk_ibuf, eth_rx_clk_bufg;
+	IBUF u_eth_rxclk_ibuf (.I(eth_rx_clk), .O(eth_rx_clk_ibuf));
+	BUFG u_eth_rxclk_bufg (.I(eth_rx_clk_ibuf), .O(eth_rx_clk_bufg));
+
+	/* -------------------------------------------------------------------- */
+	/* Interrupt & Control Wires                                            */
+	/* -------------------------------------------------------------------- */
+	wire gpu_irq_g, gpu_irq_p;
+	wire sdio_irq, eth_irq, uart_irq;
+	wire mem_ready_p, mem_ready_g;
+	wire gpu_sw_rst_n, sdio_sw_rst_n, eth_sw_rst_n;
+	wire gpu_sw_rst_g;
+
+	am_sync sync_gpu_irq (.clk(periph_clk), .rst_n(periph_rst_n), .d(gpu_irq_g),    .q(gpu_irq_p));
+	am_sync sync_gpu_rst (.clk(gpu_clk),    .rst_n(gpu_rst_n),    .d(gpu_sw_rst_n), .q(gpu_sw_rst_g));
+
+	/* Sync PLIC external interrupts into cpu_clk domain:
+	 *   IRQ1 = Lumiere GPU, IRQ2 = SDIO, IRQ3 = Ethernet MAC, IRQ4 = UART0
+	 *   IRQ8..15 reserved for future PCIe Root Port */
+	wire [3:0] irq_cpu_sync;
+	am_sync #(.W(4)) sync_plic_irq (
+		.clk  (cpu_clk),
+		.rst_n(cpu_rst_n),
+		.d    ({uart_irq, eth_irq, sdio_irq, gpu_irq_p}),
+		.q    (irq_cpu_sync)
+	);
+	wire [31:0] plic_ext_irq = {27'd0, irq_cpu_sync, 1'b0};
+
+	/* -------------------------------------------------------------------- */
+	/* Sukuna RV64G CPU (cpu_clk) + CDC -> periph_clk                       */
+	/* -------------------------------------------------------------------- */
+	wire        cpu_awvalid, cpu_awready, cpu_wvalid, cpu_wready, cpu_wlast;
+	wire        cpu_bvalid, cpu_bready, cpu_arvalid, cpu_arready, cpu_rvalid, cpu_rready, cpu_rlast;
+	wire [63:0] cpu_awaddr, cpu_araddr;
+	wire [7:0]  cpu_awid, cpu_bid, cpu_arid, cpu_rid;
+	wire [7:0]  cpu_awlen, cpu_arlen;
+	wire [2:0]  cpu_awsize, cpu_arsize, cpu_awprot, cpu_arprot;
+	wire [1:0]  cpu_awburst, cpu_arburst, cpu_bresp, cpu_rresp;
+	wire        cpu_awlock, cpu_arlock;
+	wire [3:0]  cpu_awcache, cpu_arcache, cpu_awqos, cpu_arqos;
+	wire [127:0] cpu_wdata, cpu_rdata;
+	wire [15:0]  cpu_wstrb;
+
+	sukuna_top #(
+		.NUM_SOURCES(32),
+		.RESET_PC   (64'h0000_0000_0001_0000)
+	) u_cpu (
+		.clk_i        (cpu_clk),
+		.rst_ni       (cpu_rst_n),
+		.enable_i     (1'b1),
+		.ext_irq_i    (plic_ext_irq),
+		.m_axi_awvalid(cpu_awvalid), .m_axi_awready(cpu_awready), .m_axi_awaddr (cpu_awaddr),
+		.m_axi_awid   (cpu_awid),    .m_axi_awlen  (cpu_awlen),   .m_axi_awsize (cpu_awsize),
+		.m_axi_awburst(cpu_awburst), .m_axi_awlock (cpu_awlock),  .m_axi_awcache(cpu_awcache),
+		.m_axi_awprot (cpu_awprot),  .m_axi_awqos  (cpu_awqos),
+		.m_axi_wvalid (cpu_wvalid),  .m_axi_wready (cpu_wready),  .m_axi_wdata  (cpu_wdata),
+		.m_axi_wstrb  (cpu_wstrb),   .m_axi_wlast  (cpu_wlast),
+		.m_axi_bvalid (cpu_bvalid),  .m_axi_bready (cpu_bready),  .m_axi_bid    (cpu_bid),
+		.m_axi_bresp  (cpu_bresp),
+		.m_axi_arvalid(cpu_arvalid), .m_axi_arready(cpu_arready), .m_axi_araddr (cpu_araddr),
+		.m_axi_arid   (cpu_arid),    .m_axi_arlen  (cpu_arlen),   .m_axi_arsize (cpu_arsize),
+		.m_axi_arburst(cpu_arburst), .m_axi_arlock (cpu_arlock),  .m_axi_arcache(cpu_arcache),
+		.m_axi_arprot (cpu_arprot),  .m_axi_arqos  (cpu_arqos),
+		.m_axi_rvalid (cpu_rvalid),  .m_axi_rready (cpu_rready),  .m_axi_rid    (cpu_rid),
+		.m_axi_rdata  (cpu_rdata),   .m_axi_rresp  (cpu_rresp),   .m_axi_rlast  (cpu_rlast)
+	);
+
+	/* CDC: cpu_clk (128-bit) -> periph_clk (128-bit, 36-bit addr) */
+	wire [7:0]   xcpu_awid, xcpu_bid, xcpu_arid, xcpu_rid;
+	wire [35:0]  xcpu_awaddr, xcpu_araddr;
+	wire [7:0]   xcpu_awlen, xcpu_arlen;
+	wire [2:0]   xcpu_awsize, xcpu_arsize, xcpu_awprot, xcpu_arprot;
+	wire [1:0]   xcpu_awburst, xcpu_arburst, xcpu_bresp, xcpu_rresp;
+	wire [3:0]   xcpu_awcache, xcpu_arcache;
+	wire         xcpu_awvalid, xcpu_awready, xcpu_wlast, xcpu_wvalid, xcpu_wready, xcpu_bvalid, xcpu_bready;
+	wire         xcpu_arvalid, xcpu_arready, xcpu_rlast, xcpu_rvalid, xcpu_rready;
+	wire [127:0] xcpu_wdata, xcpu_rdata;
+	wire [15:0]  xcpu_wstrb;
+
+	am_axi4_cdc #(
+		.A_W(36), .D_W(128), .ID_W(8), .DEPTH_LOG2(3), .USE_BRAM(0)
+	) u_cpu_cdc (
+		.s_clk(cpu_clk), .s_rst_n(cpu_rst_n),
+		.s_awid(cpu_awid), .s_awaddr(cpu_awaddr[35:0]), .s_awlen(cpu_awlen),
+		.s_awsize(cpu_awsize), .s_awburst(cpu_awburst), .s_awcache(cpu_awcache), .s_awprot(cpu_awprot),
+		.s_awvalid(cpu_awvalid), .s_awready(cpu_awready),
+		.s_wdata(cpu_wdata), .s_wstrb(cpu_wstrb), .s_wlast(cpu_wlast),
+		.s_wvalid(cpu_wvalid), .s_wready(cpu_wready),
+		.s_bid(cpu_bid), .s_bresp(cpu_bresp), .s_bvalid(cpu_bvalid), .s_bready(cpu_bready),
+		.s_arid(cpu_arid), .s_araddr(cpu_araddr[35:0]), .s_arlen(cpu_arlen),
+		.s_arsize(cpu_arsize), .s_arburst(cpu_arburst), .s_arcache(cpu_arcache), .s_arprot(cpu_arprot),
+		.s_arvalid(cpu_arvalid), .s_arready(cpu_arready),
+		.s_rid(cpu_rid), .s_rdata(cpu_rdata), .s_rresp(cpu_rresp),
+		.s_rlast(cpu_rlast), .s_rvalid(cpu_rvalid), .s_rready(cpu_rready),
+		.m_clk(periph_clk), .m_rst_n(periph_rst_n),
+		.m_awid(xcpu_awid), .m_awaddr(xcpu_awaddr), .m_awlen(xcpu_awlen),
+		.m_awsize(xcpu_awsize), .m_awburst(xcpu_awburst), .m_awcache(xcpu_awcache), .m_awprot(xcpu_awprot),
+		.m_awvalid(xcpu_awvalid), .m_awready(xcpu_awready),
+		.m_wdata(xcpu_wdata), .m_wstrb(xcpu_wstrb), .m_wlast(xcpu_wlast),
+		.m_wvalid(xcpu_wvalid), .m_wready(xcpu_wready),
+		.m_bid(xcpu_bid), .m_bresp(xcpu_bresp), .m_bvalid(xcpu_bvalid), .m_bready(xcpu_bready),
+		.m_arid(xcpu_arid), .m_araddr(xcpu_araddr), .m_arlen(xcpu_arlen),
+		.m_arsize(xcpu_arsize), .m_arburst(xcpu_arburst), .m_arcache(xcpu_arcache), .m_arprot(xcpu_arprot),
+		.m_arvalid(xcpu_arvalid), .m_arready(xcpu_arready),
+		.m_rid(xcpu_rid), .m_rdata(xcpu_rdata), .m_rresp(xcpu_rresp),
+		.m_rlast(xcpu_rlast), .m_rvalid(xcpu_rvalid), .m_rready(xcpu_rready)
+	);
+
+	/* -------------------------------------------------------------------- */
+	/* Lumiere GPU (gpu_clk, UMA HOST_LIMIT = 0xC000_0000) + JTAG           */
+	/* -------------------------------------------------------------------- */
+	wire        gpu_rst_eff_n = gpu_rst_n && gpu_sw_rst_g;
+	wire        gpu_win_en;
+	wire [16:0] gs_awaddr, gs_araddr;
+	wire [3:0]  gs_awid, gs_bid, gs_arid, gs_rid;
+	wire [7:0]  gs_wstrb, gs_arlen;
+	wire        gs_awvalid, gs_awready, gs_wlast, gs_wvalid, gs_wready, gs_bvalid, gs_bready;
+	wire        gs_arvalid, gs_arready, gs_rlast, gs_rvalid, gs_rready;
+	wire [63:0] gs_wdata, gs_rdata;
+	wire [1:0]  gs_bresp, gs_rresp;
+
+	wire        gm_awid, gm_bid, gm_arid, gm_rid;
+	wire [63:0] gm_awaddr, gm_araddr;
+	wire [7:0]  gm_awlen, gm_arlen;
+	wire [2:0]  gm_awsize, gm_arsize, gm_awprot, gm_arprot;
+	wire [1:0]  gm_awburst, gm_arburst, gm_bresp, gm_rresp;
+	wire [3:0]  gm_awcache, gm_arcache;
+	wire        gm_awvalid, gm_awready, gm_wlast, gm_wvalid, gm_wready, gm_bvalid, gm_bready;
+	wire        gm_arvalid, gm_arready, gm_rlast, gm_rvalid, gm_rready;
+	wire [511:0] gm_wdata, gm_rdata;
+	wire [63:0]  gm_wstrb;
+
+	wire        j_wr, j_rd, j_busy;
+	wire [16:0] j_waddr, j_raddr;
+	wire [31:0] j_wdata, j_rdata;
+	wire [3:0]  j_wstrb;
+	wire        xr_wr, xr_rd, x_req_ready, x_rsp_valid, x_rsp_write, x_rsp_error;
+	wire [16:0] xr_waddr, xr_raddr;
+	wire [31:0] xr_wdata;
+	wire [3:0]  xr_wstrb;
+	wire [511:0] x_rsp_rdata;
+	wire [7:0]   x_rsp_tag;
+	wire [29:0]  tmds;
+	wire [23:0]  px;
+	wire         px_de_unused, px_hs_unused, px_vs_unused;
+
+	moonphaser_jtag u_jtag (
+		.clk(gpu_clk), .rst_n(gpu_rst_eff_n),
+		.j_wr(j_wr), .j_waddr(j_waddr), .j_wdata(j_wdata), .j_wstrb(j_wstrb),
+		.j_rd(j_rd), .j_raddr(j_raddr), .j_rdata(j_rdata), .j_busy(j_busy)
+	);
+
+	atg_top #(
+		.GCLK_HZ(GPU_CLK_HZ),
+		.S_ID_W(4),
+		.S_LEN_W(8),
+		.LINE_BYTES(64),
+		.LINE_SHIFT(6),
+		.DATA_W(512),
+		.LOCAL_BASE(32'h0000_0000),
+		.LOCAL_BYTES(32'h0000_0000),
+		.WINDOW_BYTES(32'h0000_0000),
+		.HOST_LIMIT(HOST_LIMIT),
+		.SUBSYSTEM_VENDOR(16'h10EE),
+		.SUBSYSTEM_DEVICE(16'h0034),
+		.HAS_CPU(HAS_CPU),
+		.CPU_IMEM_INIT(CPU_IMEM_INIT),
+		.CPU_DMEM_INIT(CPU_DMEM_INIT),
+		.CPU_DMEM_INIT_B0(CPU_DMEM_INIT_B0),
+		.CPU_DMEM_INIT_B1(CPU_DMEM_INIT_B1),
+		.CPU_DMEM_INIT_B2(CPU_DMEM_INIT_B2),
+		.CPU_DMEM_INIT_B3(CPU_DMEM_INIT_B3),
+		.CPU_IMEM_WORDS(32768),
+		.CPU_DMEM_WORDS(16384),
+		.NSU(`ifdef CFG_NSU `CFG_NSU `else NSU `endif),
+		.USE_NOC_FABRIC(`ifdef CFG_USE_NOC_FABRIC (`CFG_USE_NOC_FABRIC != 0) `else 0 `endif),
+		.HAS_VF(`ifdef CFG_HAS_VF (`CFG_HAS_VF != 0) `else 1 `endif),
+		.HAS_RX(`ifdef CFG_HAS_RX (`CFG_HAS_RX != 0) `else 1 `endif),
+		.HAS_TU(`ifdef CFG_HAS_TU (`CFG_HAS_TU != 0) `else 1 `endif),
+		.HAS_ROP(`ifdef CFG_HAS_ROP (`CFG_HAS_ROP != 0) `else 1 `endif),
+		.HAS_BLT(HAS_BLT),
+		.HAS_JTAG(1),
+		.HAS_DISP(`ifdef CFG_HAS_DISP (`CFG_HAS_DISP != 0) `else 1 `endif),
+		.DC_HAS_I2C(0),
+`ifdef CFG_DC_ENABLE_CURSOR
+		.DC_HAS_CURSOR(`CFG_DC_ENABLE_CURSOR != 0),
+`else
+		.DC_HAS_CURSOR(0),
+`endif
+		.DC_FIFO_LOG2(11),
+		.DC_PX_FMT(0),
+		.DC_FIXED_VGA(1),
+		.DC_VGA_PCLK_KHZ(32'd25000),
+		.ROP_STENCIL(1),
+		.RX_ENABLE_CPOLY(0),
+		.TU_NEAREST_ONLY(1),
+		.TU_ONE_TAP(1),
+		.SU_NPHYS(`CFG_SU_NPHYS),
+		.SU_NWARPS(`CFG_SU_NWARPS),
+		.SU_WARP_W($clog2(`CFG_SU_NWARPS)),
+		.SU_GRP_W(`CFG_SU_GRP_W),
+		.SU_NREGS(`CFG_SU_NREGS),
+		.SU_SB_ENTRIES(4),
+		.SU_SBE_W(2),
+`ifdef CFG_ENABLE_FP16
+		.SU_PACKED(1),
+`else
+		.SU_PACKED(0),
+`endif
+`ifdef CFG_ENABLE_SUBGROUP
+		.SU_SUBGROUP(1),
+`else
+		.SU_SUBGROUP(0),
+`endif
+		.SU_FRAG_RESERVE(1),
+		.SU_LDS_BYTES(`CFG_SU_LDS_KB * 1024),
+		.SU_VARY_WORDS(64),
+`ifdef CFG_MC_ENABLE_PROT
+		.HAS_PROT(`CFG_MC_ENABLE_PROT),
+`else
+		.HAS_PROT(0),
+`endif
+		.PROT_SLOTS(31),
+		.PROT_GRANTS(64),
+		.PROT_GIDX_W(6),
+		.PROT_PLB(16),
+		.PROT_PLB_W(4),
+		.HAS_L2(HAS_L2),
+`ifdef CFG_MC_L2_WAYS
+		.L2_WAYS(`CFG_MC_L2_WAYS),
+`else
+		.L2_WAYS(2),
+`endif
+`ifdef CFG_MC_L2_CACHE_KB
+		.L2_SET_W(`CFG_MC_L2_CACHE_KB != 0 ? $clog2(((`CFG_MC_L2_CACHE_KB != 0 ? `CFG_MC_L2_CACHE_KB : 16) * 1024) / (64 * `ifdef CFG_MC_L2_WAYS `CFG_MC_L2_WAYS `else 2 `endif)) : 8)
+`else
+		.L2_SET_W(8)
+`endif
+	) u_gpu (
+		.clk(gpu_clk), .rst_n(gpu_rst_eff_n), .irq(gpu_irq_g),
+		.mem_ready(mem_ready_g), .win_en(gpu_win_en),
+		.s_awaddr(gs_awaddr), .s_awid(gs_awid), .s_awvalid(gs_awvalid), .s_awready(gs_awready),
+		.s_wdata(gs_wdata), .s_wstrb(gs_wstrb), .s_wlast(gs_wlast), .s_wvalid(gs_wvalid),
+		.s_wready(gs_wready), .s_bid(gs_bid), .s_bresp(gs_bresp), .s_bvalid(gs_bvalid),
+		.s_bready(gs_bready), .s_araddr(gs_araddr), .s_arid(gs_arid), .s_arlen(gs_arlen),
+		.s_arvalid(gs_arvalid), .s_arready(gs_arready), .s_rdata(gs_rdata), .s_rid(gs_rid),
+		.s_rresp(gs_rresp), .s_rlast(gs_rlast), .s_rvalid(gs_rvalid), .s_rready(gs_rready),
+		.m_awid(gm_awid), .m_bid(gm_bid), .m_arid(gm_arid), .m_rid(gm_rid),
+		.m_awaddr(gm_awaddr), .m_awlen(gm_awlen), .m_awsize(gm_awsize), .m_awburst(gm_awburst),
+		.m_awcache(gm_awcache), .m_awprot(gm_awprot), .m_awvalid(gm_awvalid), .m_awready(gm_awready),
+		.m_wdata(gm_wdata), .m_wstrb(gm_wstrb), .m_wlast(gm_wlast), .m_wvalid(gm_wvalid),
+		.m_wready(gm_wready), .m_bresp(gm_bresp), .m_bvalid(gm_bvalid), .m_bready(gm_bready),
+		.m_araddr(gm_araddr), .m_arlen(gm_arlen), .m_arsize(gm_arsize), .m_arburst(gm_arburst),
+		.m_arcache(gm_arcache), .m_arprot(gm_arprot), .m_arvalid(gm_arvalid), .m_arready(gm_arready),
+		.m_rdata(gm_rdata), .m_rresp(gm_rresp), .m_rlast(gm_rlast), .m_rvalid(gm_rvalid),
+		.m_rready(gm_rready),
+		.xr_wr(xr_wr), .xr_waddr(xr_waddr), .xr_wdata(xr_wdata), .xr_wstrb(xr_wstrb),
+		.xr_rd(xr_rd), .xr_raddr(xr_raddr), .xr_rdata(32'd0),
+		.x_req_valid(1'b0), .x_req_ready(x_req_ready), .x_req_write(1'b0),
+		.x_req_line(26'd0), .x_req_be(64'd0), .x_req_wdata(512'd0), .x_req_tag(8'd0),
+		.x_rsp_valid(x_rsp_valid), .x_rsp_write(x_rsp_write), .x_rsp_tag(x_rsp_tag),
+		.x_rsp_rdata(x_rsp_rdata), .x_rsp_error(x_rsp_error), .x_vsync(1'b0),
+		.j_wr(j_wr), .j_waddr(j_waddr), .j_wdata(j_wdata), .j_wstrb(j_wstrb),
+		.j_rd(j_rd), .j_raddr(j_raddr), .j_rdata(j_rdata), .j_busy(j_busy),
+		.pclk(pclk), .prst_n(prst_n), .pclk_sel(),
+		.tmds(tmds), .px_rgb(px), .px_de(px_de_unused), .px_hs(px_hs_unused), .px_vs(px_vs_unused),
+		.scl_t(), .scl_i(1'b1), .sda_t(), .sda_i(1'b1)
+	);
+
+	/* GPU BAR0 CDC: periph_clk -> gpu_clk (64-bit AXI4) */
+	wire [16:0] pg_awaddr, pg_araddr;
+	wire [3:0]  pg_awid, pg_bid, pg_arid, pg_rid;
+	wire [7:0]  pg_wstrb, pg_arlen;
+	wire        pg_awvalid, pg_awready, pg_wlast, pg_wvalid, pg_wready, pg_bvalid, pg_bready;
+	wire        pg_arvalid, pg_arready, pg_rlast, pg_rvalid, pg_rready;
+	wire [63:0] pg_wdata, pg_rdata;
+	wire [1:0]  pg_bresp, pg_rresp;
+
+	am_axi_cdc #(.A_W(17), .ID_W(4), .LEN_W(8), .D_W(64), .DEPTH_LOG2(2)) u_gpu_bar0_cdc (
+		.s_clk(periph_clk), .s_rst_n(periph_rst_n),
+		.s_awaddr(pg_awaddr), .s_awid(pg_awid), .s_awvalid(pg_awvalid), .s_awready(pg_awready),
+		.s_wdata(pg_wdata), .s_wstrb(pg_wstrb), .s_wlast(pg_wlast), .s_wvalid(pg_wvalid),
+		.s_wready(pg_wready), .s_bid(pg_bid), .s_bresp(pg_bresp), .s_bvalid(pg_bvalid),
+		.s_bready(pg_bready), .s_araddr(pg_araddr), .s_arid(pg_arid), .s_arlen(pg_arlen),
+		.s_arvalid(pg_arvalid), .s_arready(pg_arready), .s_rdata(pg_rdata), .s_rid(pg_rid),
+		.s_rresp(pg_rresp), .s_rlast(pg_rlast), .s_rvalid(pg_rvalid), .s_rready(pg_rready),
+		.m_clk(gpu_clk), .m_rst_n(gpu_rst_eff_n),
+		.m_awaddr(gs_awaddr), .m_awid(gs_awid), .m_awvalid(gs_awvalid), .m_awready(gs_awready),
+		.m_wdata(gs_wdata), .m_wstrb(gs_wstrb), .m_wlast(gs_wlast), .m_wvalid(gs_wvalid),
+		.m_wready(gs_wready), .m_bid(gs_bid), .m_bresp(gs_bresp), .m_bvalid(gs_bvalid),
+		.m_bready(gs_bready), .m_araddr(gs_araddr), .m_arid(gs_arid), .m_arlen(gs_arlen),
+		.m_arvalid(gs_arvalid), .m_arready(gs_arready), .m_rdata(gs_rdata), .m_rid(gs_rid),
+		.m_rresp(gs_rresp), .m_rlast(gs_rlast), .m_rvalid(gs_rvalid), .m_rready(gs_rready)
+	);
+
+	/* GPU Memory Master CDC: gpu_clk (512-bit) -> periph_clk (512-bit) */
+	wire         xgpu_awid, xgpu_bid, xgpu_arid, xgpu_rid;
+	wire [35:0]  xgpu_awaddr, xgpu_araddr;
+	wire [7:0]   xgpu_awlen, xgpu_arlen;
+	wire [2:0]   xgpu_awsize, xgpu_arsize, xgpu_awprot, xgpu_arprot;
+	wire [1:0]   xgpu_awburst, xgpu_arburst, xgpu_bresp, xgpu_rresp;
+	wire [3:0]   xgpu_awcache, xgpu_arcache;
+	wire         xgpu_awvalid, xgpu_awready, xgpu_wlast, xgpu_wvalid, xgpu_wready, xgpu_bvalid, xgpu_bready;
+	wire         xgpu_arvalid, xgpu_arready, xgpu_rlast, xgpu_rvalid, xgpu_rready;
+	wire [511:0] xgpu_wdata, xgpu_rdata;
+	wire [63:0]  xgpu_wstrb;
+
+	am_axi4_cdc #(
+		.A_W(36), .D_W(512), .ID_W(1), .DEPTH_LOG2(3), .USE_BRAM(0)
+	) u_gpu_mem_cdc (
+		.s_clk(gpu_clk), .s_rst_n(gpu_rst_eff_n),
+		.s_awid(gm_awid), .s_awaddr(gm_awaddr[35:0]), .s_awlen(gm_awlen),
+		.s_awsize(gm_awsize), .s_awburst(gm_awburst), .s_awcache(gm_awcache), .s_awprot(gm_awprot),
+		.s_awvalid(gm_awvalid), .s_awready(gm_awready),
+		.s_wdata(gm_wdata), .s_wstrb(gm_wstrb), .s_wlast(gm_wlast),
+		.s_wvalid(gm_wvalid), .s_wready(gm_wready),
+		.s_bid(gm_bid), .s_bresp(gm_bresp), .s_bvalid(gm_bvalid), .s_bready(gm_bready),
+		.s_arid(gm_arid), .s_araddr(gm_araddr[35:0]), .s_arlen(gm_arlen),
+		.s_arsize(gm_arsize), .s_arburst(gm_arburst), .s_arcache(gm_arcache), .s_arprot(gm_arprot),
+		.s_arvalid(gm_arvalid), .s_arready(gm_arready),
+		.s_rid(gm_rid), .s_rdata(gm_rdata), .s_rresp(gm_rresp),
+		.s_rlast(gm_rlast), .s_rvalid(gm_rvalid), .s_rready(gm_rready),
+		.m_clk(periph_clk), .m_rst_n(periph_rst_n),
+		.m_awid(xgpu_awid), .m_awaddr(xgpu_awaddr), .m_awlen(xgpu_awlen),
+		.m_awsize(xgpu_awsize), .m_awburst(xgpu_awburst), .m_awcache(xgpu_awcache), .m_awprot(xgpu_awprot),
+		.m_awvalid(xgpu_awvalid), .m_awready(xgpu_awready),
+		.m_wdata(xgpu_wdata), .m_wstrb(xgpu_wstrb), .m_wlast(xgpu_wlast),
+		.m_wvalid(xgpu_wvalid), .m_wready(xgpu_wready),
+		.m_bid(xgpu_bid), .m_bresp(xgpu_bresp), .m_bvalid(xgpu_bvalid), .m_bready(xgpu_bready),
+		.m_arid(xgpu_arid), .m_araddr(xgpu_araddr), .m_arlen(xgpu_arlen),
+		.m_arsize(xgpu_arsize), .m_arburst(xgpu_arburst), .m_arcache(xgpu_arcache), .m_arprot(xgpu_arprot),
+		.m_arvalid(xgpu_arvalid), .m_arready(xgpu_arready),
+		.m_rid(xgpu_rid), .m_rdata(xgpu_rdata), .m_rresp(xgpu_rresp),
+		.m_rlast(xgpu_rlast), .m_rvalid(xgpu_rvalid), .m_rready(xgpu_rready)
+	);
+
+	/* -------------------------------------------------------------------- */
+	/* Unified 36-bit Interconnect & 256-bit DDR4 Memory Crossbar           */
+	/* -------------------------------------------------------------------- */
+	/* Ethernet DMA master wires */
+	wire [3:0]  eth_m_awid, eth_m_bid, eth_m_arid, eth_m_rid;
+	wire [35:0] eth_m_awaddr, eth_m_araddr;
+	wire [7:0]  eth_m_awlen, eth_m_arlen;
+	wire [2:0]  eth_m_awsize, eth_m_arsize, eth_m_awprot, eth_m_arprot;
+	wire [1:0]  eth_m_awburst, eth_m_arburst, eth_m_bresp, eth_m_rresp;
+	wire [3:0]  eth_m_awcache, eth_m_arcache;
+	wire        eth_m_awvalid, eth_m_awready, eth_m_wlast, eth_m_wvalid, eth_m_wready, eth_m_bvalid, eth_m_bready;
+	wire        eth_m_arvalid, eth_m_arready, eth_m_rlast, eth_m_rvalid, eth_m_rready;
+	wire [63:0] eth_m_wdata, eth_m_rdata;
+	wire [7:0]  eth_m_wstrb;
+
+	/* DDR4 256-bit master wires */
+	wire [3:0]   ddr_awid, ddr_bid, ddr_arid, ddr_rid;
+	wire [29:0]  ddr_awaddr, ddr_araddr;
+	wire [7:0]   ddr_awlen, ddr_arlen;
+	wire [2:0]   ddr_awsize, ddr_arsize, ddr_awprot, ddr_arprot;
+	wire [1:0]   ddr_awburst, ddr_arburst, ddr_bresp, ddr_rresp;
+	wire [3:0]   ddr_awcache, ddr_arcache;
+	wire         ddr_awvalid, ddr_awready, ddr_wlast, ddr_wvalid, ddr_wready, ddr_bvalid, ddr_bready;
+	wire         ddr_arvalid, ddr_arready, ddr_rlast, ddr_rvalid, ddr_rready;
+	wire [255:0] ddr_wdata, ddr_rdata;
+	wire [31:0]  ddr_wstrb;
+
+	/* MMIO slave wires M0..M5 */
+	wire [14:0] m0_awaddr, m0_araddr, m1_awaddr, m1_araddr;
+	wire [11:0] m2_awaddr, m2_araddr;
+	wire [15:0] m3_awaddr, m3_araddr, m4_awaddr, m4_araddr, m5_awaddr, m5_araddr;
+	wire [2:0]  m0_awprot, m0_arprot, m1_awprot, m1_arprot, m2_awprot, m2_arprot;
+	wire [2:0]  m3_awprot, m3_arprot, m4_awprot, m4_arprot, m5_awprot, m5_arprot;
+	wire        m0_awvalid, m0_awready, m0_wvalid, m0_wready, m0_bvalid, m0_bready, m0_arvalid, m0_arready, m0_rvalid, m0_rready;
+	wire        m1_awvalid, m1_awready, m1_wvalid, m1_wready, m1_bvalid, m1_bready, m1_arvalid, m1_arready, m1_rvalid, m1_rready;
+	wire        m2_awvalid, m2_awready, m2_wvalid, m2_wready, m2_bvalid, m2_bready, m2_arvalid, m2_arready, m2_rvalid, m2_rready;
+	wire        m3_awvalid, m3_awready, m3_wvalid, m3_wready, m3_bvalid, m3_bready, m3_arvalid, m3_arready, m3_rvalid, m3_rready;
+	wire        m4_awvalid, m4_awready, m4_wvalid, m4_wready, m4_bvalid, m4_bready, m4_arvalid, m4_arready, m4_rvalid, m4_rready;
+	wire        m5_awvalid, m5_awready, m5_wvalid, m5_wready, m5_bvalid, m5_bready, m5_arvalid, m5_arready, m5_rvalid, m5_rready;
+	wire [31:0] m0_wdata, m0_rdata, m1_wdata, m1_rdata, m2_wdata, m2_rdata;
+	wire [31:0] m3_wdata, m3_rdata, m4_wdata, m4_rdata, m5_wdata, m5_rdata;
+	wire [3:0]  m0_wstrb, m1_wstrb, m2_wstrb, m3_wstrb, m4_wstrb, m5_wstrb;
+	wire [1:0]  m0_bresp, m0_rresp, m1_bresp, m1_rresp, m2_bresp, m2_rresp;
+	wire [1:0]  m3_bresp, m3_rresp, m4_bresp, m4_rresp, m5_bresp, m5_rresp;
+
+	mp_soc_xbar #(.A_W(36)) u_xbar (
+		.clk          (periph_clk),   .rst_n        (periph_rst_n),
+		.s_cpu_awid   (xcpu_awid),    .s_cpu_awaddr (xcpu_awaddr),  .s_cpu_awlen  (xcpu_awlen),
+		.s_cpu_awsize (xcpu_awsize),  .s_cpu_awburst(xcpu_awburst), .s_cpu_awcache(xcpu_awcache),
+		.s_cpu_awprot (xcpu_awprot),  .s_cpu_awvalid(xcpu_awvalid), .s_cpu_awready(xcpu_awready),
+		.s_cpu_wdata  (xcpu_wdata),   .s_cpu_wstrb  (xcpu_wstrb),   .s_cpu_wlast  (xcpu_wlast),
+		.s_cpu_wvalid (xcpu_wvalid),  .s_cpu_wready (xcpu_wready),  .s_cpu_bid    (xcpu_bid),
+		.s_cpu_bresp  (xcpu_bresp),   .s_cpu_bvalid (xcpu_bvalid),  .s_cpu_bready (xcpu_bready),
+		.s_cpu_arid   (xcpu_arid),    .s_cpu_araddr (xcpu_araddr),  .s_cpu_arlen  (xcpu_arlen),
+		.s_cpu_arsize (xcpu_arsize),  .s_cpu_arburst(xcpu_arburst), .s_cpu_arcache(xcpu_arcache),
+		.s_cpu_arprot (xcpu_arprot),  .s_cpu_arvalid(xcpu_arvalid), .s_cpu_arready(xcpu_arready),
+		.s_cpu_rid    (xcpu_rid),     .s_cpu_rdata  (xcpu_rdata),   .s_cpu_rresp  (xcpu_rresp),
+		.s_cpu_rlast  (xcpu_rlast),   .s_cpu_rvalid (xcpu_rvalid),  .s_cpu_rready (xcpu_rready),
+		.s_gpu_awid   (xgpu_awid),    .s_gpu_awaddr (xgpu_awaddr),  .s_gpu_awlen  (xgpu_awlen),
+		.s_gpu_awsize (xgpu_awsize),  .s_gpu_awburst(xgpu_awburst), .s_gpu_awcache(xgpu_awcache),
+		.s_gpu_awprot (xgpu_awprot),  .s_gpu_awvalid(xgpu_awvalid), .s_gpu_awready(xgpu_awready),
+		.s_gpu_wdata  (xgpu_wdata),   .s_gpu_wstrb  (xgpu_wstrb),   .s_gpu_wlast  (xgpu_wlast),
+		.s_gpu_wvalid (xgpu_wvalid),  .s_gpu_wready (xgpu_wready),  .s_gpu_bid    (xgpu_bid),
+		.s_gpu_bresp  (xgpu_bresp),   .s_gpu_bvalid (xgpu_bvalid),  .s_gpu_bready (xgpu_bready),
+		.s_gpu_arid   (xgpu_arid),    .s_gpu_araddr (xgpu_araddr),  .s_gpu_arlen  (xgpu_arlen),
+		.s_gpu_arsize (xgpu_arsize),  .s_gpu_arburst(xgpu_arburst), .s_gpu_arcache(xgpu_arcache),
+		.s_gpu_arprot (xgpu_arprot),  .s_gpu_arvalid(xgpu_arvalid), .s_gpu_arready(xgpu_arready),
+		.s_gpu_rid    (xgpu_rid),     .s_gpu_rdata  (xgpu_rdata),   .s_gpu_rresp  (xgpu_rresp),
+		.s_gpu_rlast  (xgpu_rlast),   .s_gpu_rvalid (xgpu_rvalid),  .s_gpu_rready (xgpu_rready),
+		.s_eth_awid   (eth_m_awid),   .s_eth_awaddr (eth_m_awaddr), .s_eth_awlen  (eth_m_awlen),
+		.s_eth_awsize (eth_m_awsize), .s_eth_awburst(eth_m_awburst),.s_eth_awcache(eth_m_awcache),
+		.s_eth_awprot (eth_m_awprot), .s_eth_awvalid(eth_m_awvalid),.s_eth_awready(eth_m_awready),
+		.s_eth_wdata  (eth_m_wdata),  .s_eth_wstrb  (eth_m_wstrb),  .s_eth_wlast  (eth_m_wlast),
+		.s_eth_wvalid (eth_m_wvalid), .s_eth_wready (eth_m_wready), .s_eth_bid    (eth_m_bid),
+		.s_eth_bresp  (eth_m_bresp),  .s_eth_bvalid (eth_m_bvalid), .s_eth_bready (eth_m_bready),
+		.s_eth_arid   (eth_m_arid),   .s_eth_araddr (eth_m_araddr), .s_eth_arlen  (eth_m_arlen),
+		.s_eth_arsize (eth_m_arsize), .s_eth_arburst(eth_m_arburst),.s_eth_arcache(eth_m_arcache),
+		.s_eth_arprot (eth_m_arprot), .s_eth_arvalid(eth_m_arvalid),.s_eth_arready(eth_m_arready),
+		.s_eth_rid    (eth_m_rid),    .s_eth_rdata  (eth_m_rdata),  .s_eth_rresp  (eth_m_rresp),
+		.s_eth_rlast  (eth_m_rlast),  .s_eth_rvalid (eth_m_rvalid), .s_eth_rready (eth_m_rready),
+		.m_ddr_awid   (ddr_awid),     .m_ddr_awaddr (ddr_awaddr),   .m_ddr_awlen  (ddr_awlen),
+		.m_ddr_awsize (ddr_awsize),   .m_ddr_awburst(ddr_awburst),  .m_ddr_awcache(ddr_awcache),
+		.m_ddr_awprot (ddr_awprot),   .m_ddr_awvalid(ddr_awvalid),  .m_ddr_awready(ddr_awready),
+		.m_ddr_wdata  (ddr_wdata),    .m_ddr_wstrb  (ddr_wstrb),    .m_ddr_wlast  (ddr_wlast),
+		.m_ddr_wvalid (ddr_wvalid),   .m_ddr_wready (ddr_wready),   .m_ddr_bid    (ddr_bid),
+		.m_ddr_bresp  (ddr_bresp),    .m_ddr_bvalid (ddr_bvalid),   .m_ddr_bready (ddr_bready),
+		.m_ddr_arid   (ddr_arid),     .m_ddr_araddr (ddr_araddr),   .m_ddr_arlen  (ddr_arlen),
+		.m_ddr_arsize (ddr_arsize),   .m_ddr_arburst(ddr_arburst),  .m_ddr_arcache(ddr_arcache),
+		.m_ddr_arprot (ddr_arprot),   .m_ddr_arvalid(ddr_arvalid),  .m_ddr_arready(ddr_arready),
+		.m_ddr_rid    (ddr_rid),      .m_ddr_rdata  (ddr_rdata),    .m_ddr_rresp  (ddr_rresp),
+		.m_ddr_rlast  (ddr_rlast),    .m_ddr_rvalid (ddr_rvalid),   .m_ddr_rready (ddr_rready),
+		.m0_awaddr(m0_awaddr), .m0_awprot(m0_awprot), .m0_awvalid(m0_awvalid), .m0_awready(m0_awready),
+		.m0_wdata (m0_wdata),  .m0_wstrb (m0_wstrb),  .m0_wvalid (m0_wvalid),  .m0_wready (m0_wready),
+		.m0_bresp (m0_bresp),  .m0_bvalid(m0_bvalid), .m0_bready (m0_bready),
+		.m0_araddr(m0_araddr), .m0_arprot(m0_arprot), .m0_arvalid(m0_arvalid), .m0_arready(m0_arready),
+		.m0_rdata (m0_rdata),  .m0_rresp (m0_rresp),  .m0_rvalid (m0_rvalid),  .m0_rready (m0_rready),
+		.m1_awaddr(m1_awaddr), .m1_awprot(m1_awprot), .m1_awvalid(m1_awvalid), .m1_awready(m1_awready),
+		.m1_wdata (m1_wdata),  .m1_wstrb (m1_wstrb),  .m1_wvalid (m1_wvalid),  .m1_wready (m1_wready),
+		.m1_bresp (m1_bresp),  .m1_bvalid(m1_bvalid), .m1_bready (m1_bready),
+		.m1_araddr(m1_araddr), .m1_arprot(m1_arprot), .m1_arvalid(m1_arvalid), .m1_arready(m1_arready),
+		.m1_rdata (m1_rdata),  .m1_rresp (m1_rresp),  .m1_rvalid (m1_rvalid),  .m1_rready (m1_rready),
+		.m2_awaddr(m2_awaddr), .m2_awprot(m2_awprot), .m2_awvalid(m2_awvalid), .m2_awready(m2_awready),
+		.m2_wdata (m2_wdata),  .m2_wstrb (m2_wstrb),  .m2_wvalid (m2_wvalid),  .m2_wready (m2_wready),
+		.m2_bresp (m2_bresp),  .m2_bvalid(m2_bvalid), .m2_bready (m2_bready),
+		.m2_araddr(m2_araddr), .m2_arprot(m2_arprot), .m2_arvalid(m2_arvalid), .m2_arready(m2_arready),
+		.m2_rdata (m2_rdata),  .m2_rresp (m2_rresp),  .m2_rvalid (m2_rvalid),  .m2_rready (m2_rready),
+		.m3_awaddr(m3_awaddr), .m3_awprot(m3_awprot), .m3_awvalid(m3_awvalid), .m3_awready(m3_awready),
+		.m3_wdata (m3_wdata),  .m3_wstrb (m3_wstrb),  .m3_wvalid (m3_wvalid),  .m3_wready (m3_wready),
+		.m3_bresp (m3_bresp),  .m3_bvalid(m3_bvalid), .m3_bready (m3_bready),
+		.m3_araddr(m3_araddr), .m3_arprot(m3_arprot), .m3_arvalid(m3_arvalid), .m3_arready(m3_arready),
+		.m3_rdata (m3_rdata),  .m3_rresp (m3_rresp),  .m3_rvalid (m3_rvalid),  .m3_rready (m3_rready),
+		.m4_awaddr(m4_awaddr), .m4_awprot(m4_awprot), .m4_awvalid(m4_awvalid), .m4_awready(m4_awready),
+		.m4_wdata (m4_wdata),  .m4_wstrb (m4_wstrb),  .m4_wvalid (m4_wvalid),  .m4_wready (m4_wready),
+		.m4_bresp (m4_bresp),  .m4_bvalid(m4_bvalid), .m4_bready (m4_bready),
+		.m4_araddr(m4_araddr), .m4_arprot(m4_arprot), .m4_arvalid(m4_arvalid), .m4_arready(m4_arready),
+		.m4_rdata (m4_rdata),  .m4_rresp (m4_rresp),  .m4_rvalid (m4_rvalid),  .m4_rready (m4_rready),
+		.m5_awaddr(m5_awaddr), .m5_awprot(m5_awprot), .m5_awvalid(m5_awvalid), .m5_awready(m5_awready),
+		.m5_wdata (m5_wdata),  .m5_wstrb (m5_wstrb),  .m5_wvalid (m5_wvalid),  .m5_wready (m5_wready),
+		.m5_bresp (m5_bresp),  .m5_bvalid(m5_bvalid), .m5_bready (m5_bready),
+		.m5_araddr(m5_araddr), .m5_arprot(m5_arprot), .m5_arvalid(m5_arvalid), .m5_arready(m5_arready),
+		.m5_rdata (m5_rdata),  .m5_rresp (m5_rresp),  .m5_rvalid (m5_rvalid),  .m5_rready (m5_rready),
+		.m_gpu_awaddr(pg_awaddr), .m_gpu_awid(pg_awid), .m_gpu_awvalid(pg_awvalid), .m_gpu_awready(pg_awready),
+		.m_gpu_wdata (pg_wdata),  .m_gpu_wstrb(pg_wstrb), .m_gpu_wlast(pg_wlast), .m_gpu_wvalid(pg_wvalid),
+		.m_gpu_wready(pg_wready), .m_gpu_bid(pg_bid), .m_gpu_bresp(pg_bresp), .m_gpu_bvalid(pg_bvalid),
+		.m_gpu_bready(pg_bready), .m_gpu_araddr(pg_araddr), .m_gpu_arid(pg_arid), .m_gpu_arlen(pg_arlen),
+		.m_gpu_arvalid(pg_arvalid), .m_gpu_arready(pg_arready), .m_gpu_rdata(pg_rdata), .m_gpu_rid(pg_rid),
+		.m_gpu_rresp(pg_rresp), .m_gpu_rlast(pg_rlast), .m_gpu_rvalid(pg_rvalid), .m_gpu_rready(pg_rready)
+	);
+
+	/* -------------------------------------------------------------------- */
+	/* Peripherals: BootROM, OCM, UART0, SysRegs, SDIO, Ethernet MAC        */
+	/* -------------------------------------------------------------------- */
+	mp_bootrom #(.AW(13), .INIT_FILE(BOOTROM_INIT)) u_bootrom (
+		.clk(periph_clk), .rst_n(periph_rst_n),
+		.s_axi_awaddr(m0_awaddr), .s_axi_awprot(m0_awprot), .s_axi_awvalid(m0_awvalid), .s_axi_awready(m0_awready),
+		.s_axi_wdata (m0_wdata),  .s_axi_wstrb (m0_wstrb),  .s_axi_wvalid (m0_wvalid),  .s_axi_wready (m0_wready),
+		.s_axi_bresp (m0_bresp),  .s_axi_bvalid(m0_bvalid), .s_axi_bready (m0_bready),
+		.s_axi_araddr(m0_araddr), .s_axi_arprot(m0_arprot), .s_axi_arvalid(m0_arvalid), .s_axi_arready(m0_arready),
+		.s_axi_rdata (m0_rdata),  .s_axi_rresp (m0_rresp),  .s_axi_rvalid (m0_rvalid),  .s_axi_rready (m0_rready)
+	);
+
+	mp_ocm #(.AW(13)) u_ocm (
+		.clk(periph_clk), .rst_n(periph_rst_n),
+		.s_axi_awaddr(m1_awaddr), .s_axi_awprot(m1_awprot), .s_axi_awvalid(m1_awvalid), .s_axi_awready(m1_awready),
+		.s_axi_wdata (m1_wdata),  .s_axi_wstrb (m1_wstrb),  .s_axi_wvalid (m1_wvalid),  .s_axi_wready (m1_wready),
+		.s_axi_bresp (m1_bresp),  .s_axi_bvalid(m1_bvalid), .s_axi_bready (m1_bready),
+		.s_axi_araddr(m1_araddr), .s_axi_arprot(m1_arprot), .s_axi_arvalid(m1_arvalid), .s_axi_arready(m1_arready),
+		.s_axi_rdata (m1_rdata),  .s_axi_rresp (m1_rresp),  .s_axi_rvalid (m1_rvalid),  .s_axi_rready (m1_rready)
+	);
+
+	mp_uart16550 #(.DEFAULT_DIV(16'd54)) u_uart0 (
+		.clk(periph_clk), .rst_n(periph_rst_n),
+		.s_axi_awaddr(m2_awaddr), .s_axi_awprot(m2_awprot), .s_axi_awvalid(m2_awvalid), .s_axi_awready(m2_awready),
+		.s_axi_wdata (m2_wdata),  .s_axi_wstrb (m2_wstrb),  .s_axi_wvalid (m2_wvalid),  .s_axi_wready (m2_wready),
+		.s_axi_bresp (m2_bresp),  .s_axi_bvalid(m2_bvalid), .s_axi_bready (m2_bready),
+		.s_axi_araddr(m2_araddr), .s_axi_arprot(m2_arprot), .s_axi_arvalid(m2_arvalid), .s_axi_arready(m2_arready),
+		.s_axi_rdata (m2_rdata),  .s_axi_rresp (m2_rresp),  .s_axi_rvalid (m2_rvalid),  .s_axi_rready (m2_rready),
+		.uart_tx_o(uart_tx), .uart_rx_i(uart_rx), .irq_o(uart_irq)
+	);
+
+	mp_sysregs #(
+		.CLK_FREQ_CPU   (CPU_CLK_HZ),
+		.CLK_FREQ_PERIPH(PERIPH_CLK_HZ),
+		.CLK_FREQ_GPU   (GPU_CLK_HZ),
+		.MEM_SIZE_MB    (32'd1024)
+	) u_sysregs (
+		.clk(periph_clk), .rst_n(periph_rst_n),
+		.s_axi_awaddr(m3_awaddr), .s_axi_awprot(m3_awprot), .s_axi_awvalid(m3_awvalid), .s_axi_awready(m3_awready),
+		.s_axi_wdata (m3_wdata),  .s_axi_wstrb (m3_wstrb),  .s_axi_wvalid (m3_wvalid),  .s_axi_wready (m3_wready),
+		.s_axi_bresp (m3_bresp),  .s_axi_bvalid(m3_bvalid), .s_axi_bready (m3_bready),
+		.s_axi_araddr(m3_araddr), .s_axi_arprot(m3_arprot), .s_axi_arvalid(m3_arvalid), .s_axi_arready(m3_arready),
+		.s_axi_rdata (m3_rdata),  .s_axi_rresp (m3_rresp),  .s_axi_rvalid (m3_rvalid),  .s_axi_rready (m3_rready),
+		.ddr4_cal_done_i(mem_ready_p),
+		.mmcm_locked_i  (mmcm_locked),
+		.gpu_irq_i      (gpu_irq_p),
+		.sdio_irq_i     (sdio_irq),
+		.eth_irq_i      (eth_irq),
+		.uart_irq_i     (uart_irq),
+		.led_o          (led),
+		.fan_pwm_o      (fan_pwm),
+		.gpu_sw_rst_no  (gpu_sw_rst_n),
+		.sdio_sw_rst_no (sdio_sw_rst_n),
+		.eth_sw_rst_no  (eth_sw_rst_n)
+	);
+
+	/* 4-bit SDIO tri-state pads (inferred IOBUF on UltraScale+ Bank 84 LVCMOS33) */
+	wire       sd_cmd_o_w, sd_cmd_oe_w, sd_dat_oe_w;
+	wire [3:0] sd_dat_o_w;
+	assign sd_cmd = sd_cmd_oe_w ? sd_cmd_o_w : 1'bz;
+	assign sd_dat = sd_dat_oe_w ? sd_dat_o_w : 4'bzzzz;
+
+	mp_sdio #(.DEFAULT_CLKDIV(16'd124)) u_sdio (
+		.clk(periph_clk), .rst_n(periph_rst_n && sdio_sw_rst_n),
+		.s_axi_awaddr(m4_awaddr), .s_axi_awprot(m4_awprot), .s_axi_awvalid(m4_awvalid), .s_axi_awready(m4_awready),
+		.s_axi_wdata (m4_wdata),  .s_axi_wstrb (m4_wstrb),  .s_axi_wvalid (m4_wvalid),  .s_axi_wready (m4_wready),
+		.s_axi_bresp (m4_bresp),  .s_axi_bvalid(m4_bvalid), .s_axi_bready (m4_bready),
+		.s_axi_araddr(m4_araddr), .s_axi_arprot(m4_arprot), .s_axi_arvalid(m4_arvalid), .s_axi_arready(m4_arready),
+		.s_axi_rdata (m4_rdata),  .s_axi_rresp (m4_rresp),  .s_axi_rvalid (m4_rvalid),  .s_axi_rready (m4_rready),
+		.sd_clk_o (sd_clk),
+		.sd_cmd_i (sd_cmd),
+		.sd_cmd_o (sd_cmd_o_w),
+		.sd_cmd_oe(sd_cmd_oe_w),
+		.sd_dat_i (sd_dat),
+		.sd_dat_o (sd_dat_o_w),
+		.sd_dat_oe(sd_dat_oe_w),
+		.irq_o    (sdio_irq)
+	);
+
+	/* Realtek RTL8211EG GMII Ethernet MAC */
+	wire eth_mdc_w, eth_mdio_o_w, eth_mdio_oe_w, eth_mdio_i_w;
+`ifdef ETH_MDIO_PINS
+	assign eth_mdc      = eth_mdc_w;
+	assign eth_mdio     = eth_mdio_oe_w ? eth_mdio_o_w : 1'bz;
+	assign eth_mdio_i_w = eth_mdio;
+`else
+	/* HamGeek XCKU5P schematic leaves RTL8211EG MDC/MDIO pulled up to +3.3V (R137/R138)
+	 * with no FPGA pin connection; tie MDIO idle high. */
+	assign eth_mdio_i_w = 1'b1;
+`endif
+
+	/* Forward 125 MHz GTX_CLK cleanly to PHY pin via ODDRE1 */
+	wire eth_gtx_clk_raw;
+	ODDRE1 #(
+		.IS_C_INVERTED(1'b0),
+		.IS_D1_INVERTED(1'b0),
+		.IS_D2_INVERTED(1'b0),
+		.SRVAL(1'b0)
+	) u_eth_gtx_oddr (
+		.Q(eth_gtx_clk), .C(eth_gtx_clk_raw), .D1(1'b1), .D2(1'b0), .SR(1'b0)
+	);
+
+	mp_eth_gmii #(.A_W(36)) u_eth (
+		.clk(periph_clk), .rst_n(periph_rst_n && eth_sw_rst_n),
+		.s_axi_awaddr(m5_awaddr), .s_axi_awprot(m5_awprot), .s_axi_awvalid(m5_awvalid), .s_axi_awready(m5_awready),
+		.s_axi_wdata (m5_wdata),  .s_axi_wstrb (m5_wstrb),  .s_axi_wvalid (m5_wvalid),  .s_axi_wready (m5_wready),
+		.s_axi_bresp (m5_bresp),  .s_axi_bvalid(m5_bvalid), .s_axi_bready (m5_bready),
+		.s_axi_araddr(m5_araddr), .s_axi_arprot(m5_arprot), .s_axi_arvalid(m5_arvalid), .s_axi_arready(m5_arready),
+		.s_axi_rdata (m5_rdata),  .s_axi_rresp (m5_rresp),  .s_axi_rvalid (m5_rvalid),  .s_axi_rready (m5_rready),
+		.m_axi_awid   (eth_m_awid),   .m_axi_awaddr (eth_m_awaddr), .m_axi_awlen  (eth_m_awlen),
+		.m_axi_awsize (eth_m_awsize), .m_axi_awburst(eth_m_awburst),.m_axi_awcache(eth_m_awcache),
+		.m_axi_awprot (eth_m_awprot), .m_axi_awvalid(eth_m_awvalid),.m_axi_awready(eth_m_awready),
+		.m_axi_wdata  (eth_m_wdata),  .m_axi_wstrb  (eth_m_wstrb),  .m_axi_wlast  (eth_m_wlast),
+		.m_axi_wvalid (eth_m_wvalid), .m_axi_wready (eth_m_wready), .m_axi_bid    (eth_m_bid),
+		.m_axi_bresp  (eth_m_bresp),  .m_axi_bvalid (eth_m_bvalid), .m_axi_bready (eth_m_bready),
+		.m_axi_arid   (eth_m_arid),   .m_axi_araddr (eth_m_araddr), .m_axi_arlen  (eth_m_arlen),
+		.m_axi_arsize (eth_m_arsize), .m_axi_arburst(eth_m_arburst),.m_axi_arcache(eth_m_arcache),
+		.m_axi_arprot (eth_m_arprot), .m_axi_arvalid(eth_m_arvalid),.m_axi_arready(eth_m_arready),
+		.m_axi_rid    (eth_m_rid),    .m_axi_rdata  (eth_m_rdata),  .m_axi_rresp  (eth_m_rresp),
+		.m_axi_rlast  (eth_m_rlast),  .m_axi_rvalid (eth_m_rvalid), .m_axi_rready (eth_m_rready),
+		.eth_gtx_clk_i (eth_gtx_clk_int),
+		.eth_gtx_rst_ni(eth_gtx_rst_n),
+		.eth_gtx_clk_o (eth_gtx_clk_raw),
+		.eth_tx_clk_i  (eth_tx_clk),
+		.eth_tx_en_o   (eth_tx_en),
+		.eth_tx_er_o   (eth_tx_er),
+		.eth_txd_o     (eth_txd),
+		.eth_rx_clk_i  (eth_rx_clk_bufg),
+		.eth_rx_dv_i   (eth_rx_dv),
+		.eth_rx_er_i   (eth_rx_er),
+		.eth_rxd_i     (eth_rxd),
+		.eth_rst_no    (eth_rst_n),
+		.eth_mdc_o     (eth_mdc_w),
+		.eth_mdio_i    (eth_mdio_i_w),
+		.eth_mdio_o    (eth_mdio_o_w),
+		.eth_mdio_oe   (eth_mdio_oe_w),
+		.irq_o         (eth_irq)
+	);
+
+	/* -------------------------------------------------------------------- */
+	/* DDR4 1 GiB UMA Memory Controller (atg_xcku5p_ddr4)                   */
+	/* -------------------------------------------------------------------- */
+	moonphaser_mig u_mig (
+		.clk            (periph_clk),
+		.rst_n          (periph_rst_n),
+		.gpu_clk        (gpu_clk),
+		.gpu_rst_n      (gpu_rst_eff_n),
+		.ref_ibuf       (ref_ibuf),
+		.sys_rst_n      (ref_rst_n),
+		.mem_ready_o    (mem_ready_p),
+		.mem_ready_gpu_o(mem_ready_g),
+		.s_awid(ddr_awid), .s_awaddr(ddr_awaddr), .s_awlen(ddr_awlen),
+		.s_awsize(ddr_awsize), .s_awburst(ddr_awburst), .s_awcache(ddr_awcache), .s_awprot(ddr_awprot),
+		.s_awvalid(ddr_awvalid), .s_awready(ddr_awready),
+		.s_wdata(ddr_wdata), .s_wstrb(ddr_wstrb), .s_wlast(ddr_wlast),
+		.s_wvalid(ddr_wvalid), .s_wready(ddr_wready),
+		.s_bid(ddr_bid), .s_bresp(ddr_bresp), .s_bvalid(ddr_bvalid), .s_bready(ddr_bready),
+		.s_arid(ddr_arid), .s_araddr(ddr_araddr), .s_arlen(ddr_arlen),
+		.s_arsize(ddr_arsize), .s_arburst(ddr_arburst), .s_arcache(ddr_arcache), .s_arprot(ddr_arprot),
+		.s_arvalid(ddr_arvalid), .s_arready(ddr_arready),
+		.s_rid(ddr_rid), .s_rdata(ddr_rdata), .s_rresp(ddr_rresp),
+		.s_rlast(ddr_rlast), .s_rvalid(ddr_rvalid), .s_rready(ddr_rready),
+		.ddr4_dq(ddr4_dq), .ddr4_dqs_p(ddr4_dqs_p), .ddr4_dqs_n(ddr4_dqs_n),
+		.ddr4_dm_n(ddr4_dm_n), .ddr4_addr(ddr4_addr), .ddr4_ba(ddr4_ba), .ddr4_bg(ddr4_bg),
+		.ddr4_act_n(ddr4_act_n), .ddr4_reset_n(ddr4_reset_n), .ddr4_ck_p(ddr4_ck_p),
+		.ddr4_ck_n(ddr4_ck_n), .ddr4_cke(ddr4_cke), .ddr4_cs_n(ddr4_cs_n), .ddr4_odt(ddr4_odt)
+	);
+
+	/* -------------------------------------------------------------------- */
+	/* HDMI0 10:1 DDR TMDS Serializer (pclk 25 MHz -> pclk_5x 125 MHz)      */
+	/* -------------------------------------------------------------------- */
+	reg tmds_tog = 1'b0;
+	always @(posedge pclk or negedge prst_n) begin
+		if (!prst_n)
+			tmds_tog <= 1'b0;
+		else
+			tmds_tog <= !tmds_tog;
+	end
+
+	reg [2:0] tmds_tog_s = 3'd0;
+	reg [2:0] tmds_mod5 = 3'd0;
+	reg [9:0] tmds_sh [0:2];
+	wire tmds_load = (tmds_tog_s[2] ^ tmds_tog_s[1]);
+	always @(posedge pclk_5x) begin
+		tmds_tog_s <= {tmds_tog_s[1:0], tmds_tog};
+		if (tmds_load || tmds_mod5 == 3'd4) begin
+			tmds_mod5  <= 3'd0;
+			tmds_sh[0] <= tmds[9:0];
+			tmds_sh[1] <= tmds[19:10];
+			tmds_sh[2] <= tmds[29:20];
+		end else begin
+			tmds_mod5  <= tmds_mod5 + 3'd1;
+			tmds_sh[0] <= {2'b00, tmds_sh[0][9:2]};
+			tmds_sh[1] <= {2'b00, tmds_sh[1][9:2]};
+			tmds_sh[2] <= {2'b00, tmds_sh[2][9:2]};
+		end
+	end
+
+	genvar g_tmds;
+	generate
+		for (g_tmds = 0; g_tmds < 3; g_tmds = g_tmds + 1) begin : g_hdmi_tx
+			wire tmds_ddr;
+			ODDRE1 #(
+				.IS_C_INVERTED(1'b0),
+				.IS_D1_INVERTED(1'b0),
+				.IS_D2_INVERTED(1'b0),
+				.SRVAL(1'b0)
+			) tmds_oddr (
+				.Q(tmds_ddr), .C(pclk_5x),
+				.D1(tmds_sh[g_tmds][0]), .D2(tmds_sh[g_tmds][1]), .SR(1'b0)
+			);
+			OBUFDS tmds_obuf (.I(tmds_ddr), .O(hdmi_tmds_p[g_tmds]), .OB(hdmi_tmds_n[g_tmds]));
+		end
+	endgenerate
+
+	wire hdmi_clk_ddr;
+	ODDRE1 #(
+		.IS_C_INVERTED(1'b0),
+		.IS_D1_INVERTED(1'b0),
+		.IS_D2_INVERTED(1'b0),
+		.SRVAL(1'b0)
+	) hdmi_clk_out (
+		.Q(hdmi_clk_ddr), .C(pclk), .D1(1'b0), .D2(1'b1), .SR(1'b0)
+	);
+	OBUFDS hdmi_clk_obuf (.I(hdmi_clk_ddr), .O(hdmi_tmds_clk_p), .OB(hdmi_tmds_clk_n));
+	assign hdmi_oe = 1'b1;
+
+	/* verilator lint_off UNUSEDSIGNAL */
+	wire unused_ok = &{1'b0, ref_clk, gpu_win_en, px, px_de_unused, px_hs_unused, px_vs_unused,
+	                   cpu_awaddr[63:36], cpu_araddr[63:36], cpu_awlock, cpu_arlock,
+	                   cpu_awqos, cpu_arqos, gm_awaddr[63:36], gm_araddr[63:36],
+	                   xr_wr, xr_waddr, xr_wdata, xr_wstrb, xr_rd, xr_raddr,
+	                   x_req_ready, x_rsp_valid, x_rsp_write, x_rsp_error, x_rsp_rdata, x_rsp_tag,
+	                   eth_mdc_w, eth_mdio_o_w, eth_mdio_oe_w};
+	/* verilator lint_on UNUSEDSIGNAL */
+endmodule
+
+`default_nettype wire

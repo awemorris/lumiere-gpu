@@ -477,9 +477,10 @@ wire [NS_SK-1:0] sk_lo_b, sk_ls_b, sk_ss_b;
 		end
 	endgenerate
 
-	/* Flat crossbar response path with 1-cycle registered demux */
+	/* Flat crossbar response path with 1-cycle registered demux (replicated per client group for low broadcast fanout) */
+localparam N_RSP_REP = (NX > 6) ? 4 : (NX > 3) ? 2 : 1;
 reg rsp_reg_v;
-reg [RFW-1:0] rsp_reg_data;
+(* equivalent_register_removal = "no" *) reg [RFW-1:0] rsp_reg_data_rep [0:N_RSP_REP-1];
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n)
@@ -489,8 +490,10 @@ reg [RFW-1:0] rsp_reg_data;
 		else
 			rsp_reg_v <= r_rsp_valid;
 	end
+	integer rr_i;
 	always @(posedge clk) begin
-		rsp_reg_data <= r_rsp_data;
+		for (rr_i = 0; rr_i < N_RSP_REP; rr_i = rr_i + 1)
+			rsp_reg_data_rep[rr_i] <= r_rsp_data;
 	end
 
 assign r_rsp_ready = 1'b1;
@@ -499,9 +502,10 @@ assign rsp_idle = !rsp_reg_v && !(|dp_active) && !sk_out_valid && !sk_valid;
 	generate
 	for (j = 0; j < NX; j = j + 1) begin : g_rsp_demux
 	localparam C = (SPLIT_ROOT && j >= ROOT_CLIENT) ? (j + 1) : j;
-	wire match = (rsp_reg_data[10 +: RW] == client_route(C));
+	localparam RGRP = (j * N_RSP_REP) / NX;
+	wire match = (rsp_reg_data_rep[RGRP][10 +: RW] == client_route(C));
 	assign leaf_rsp_valid[j] = rsp_reg_v && match;
-	assign leaf_rsp_data[j*RFW +: RFW] = rsp_reg_data;
+	assign leaf_rsp_data[j*RFW +: RFW] = rsp_reg_data_rep[RGRP];
 	end
 	endgenerate
 

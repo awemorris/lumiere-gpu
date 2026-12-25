@@ -62,7 +62,7 @@ module sukuna_l2_arbiter #(
 );
 
   localparam [3:0] SRC_L1D_BASE = NUM_HARTS[3:0];
-  localparam [3:0] SRC_PTW      = 2 * NUM_HARTS;
+  localparam [3:0] SRC_PTW      = {NUM_HARTS[2:0], 1'b0};
 
   // --------------------------------------------------------------------------
   // 1. Registered Response Distribution

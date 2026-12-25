@@ -37,7 +37,9 @@ module sukuna_hazard_unit (
   assign stall_id_o  = ex_stall_i;
   assign stall_ex_o  = ex_stall_i;
 
-  // Register global_flush into flush_pipe_q to break EX branch -> IF1/IF2 timing path
+  // Register global_flush into flush_pipe_q to break EX branch -> ID/IF2/IF1 path!
+  // On Cycle T+1, flush_pipe_q flushes IF1/IF2/ID and squashes the wrong-path
+  // instruction that entered EX on T+1 via flush_ex_o (0 extra branch penalty cycles).
   wire global_flush = branch_mispredict_i || trap_flush_i;
   reg  flush_pipe_q;
 
@@ -51,7 +53,7 @@ module sukuna_hazard_unit (
 
   assign flush_if1_o = flush_pipe_q;
   assign flush_if2_o = flush_pipe_q;
-  assign flush_id_o  = global_flush || flush_pipe_q;
-  assign flush_ex_o  = trap_flush_i;
+  assign flush_id_o  = flush_pipe_q;
+  assign flush_ex_o  = trap_flush_i || flush_pipe_q;
 
 endmodule

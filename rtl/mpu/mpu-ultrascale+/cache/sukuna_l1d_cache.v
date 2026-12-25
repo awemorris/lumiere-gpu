@@ -146,6 +146,10 @@ module sukuna_l1d_cache #(
   reg                   amo_lock_q;
   reg                   amo_rw_pend_q;
 
+  // Stage 3 Registered Response Outputs (breaks RAMB36E2 + way-mux -> AGU byte-align @ 400 MHz)
+  reg                   resp_valid_q;
+  reg [63:0]            resp_rdata_q;
+
   wire [INDEX_BITS-1:0] req_idx_s2   = req_paddr_w_q[5+INDEX_BITS:6];
   wire [TAG_WIDTH-1:0]  req_tag_s2   = req_paddr_w_q[PADDR_WIDTH-1:6+INDEX_BITS];
   wire [2:0]            req_dw_s2    = req_paddr_w_q[5:3];
@@ -200,7 +204,7 @@ module sukuna_l1d_cache #(
     end
   end
 
-  assign sbuf_empty_o      = sbuf_empty && !req_valid_q && !wr_pipe_busy_q && !store_miss_q;
+  assign sbuf_empty_o      = sbuf_empty && !req_valid_q && !resp_valid_q && !wr_pipe_busy_q && !store_miss_q;
   assign l2_req_valid_o    = (!sbuf_empty) || (state_q == S_REFILL_REQ);
   assign l2_req_write_o    = !sbuf_empty;
   assign l2_line_paddr_w_o = (!sbuf_empty) ? sbuf_head[109:72] : {refill_paddr_w_q[PADDR_WIDTH-1:6], 4'b0000};
@@ -213,7 +217,7 @@ module sukuna_l1d_cache #(
   wire mshr_ready        = (state_q == S_IDLE) && mshr_valid_q && !store_miss_q && sbuf_empty &&
                            !wr_pipe_busy_q && !req_valid_q && !mshr_snoop_cancel;
 
-  assign mem_req_ready_o = (state_q == S_IDLE) && !req_valid_q && !wr_pipe_busy_q && !sbuf_full &&
+  assign mem_req_ready_o = (state_q == S_IDLE) && !req_valid_q && !resp_valid_q && !wr_pipe_busy_q && !sbuf_full &&
                            !mshr_ready && (!is_sc_pipe_q || (sbuf_empty && amo_lock_grant_q));
   wire accept_req = mem_req_valid_i && mem_req_ready_o;
 
@@ -307,35 +311,50 @@ module sukuna_l1d_cache #(
         .rdata(way_dword[w])
       );
 
-      assign way_hit[w] = way_vld_s2_q && (tag_rdata[w] == req_tag_s2);
+      // 1-CARRY8 (24-bit) + parallel high-bit tag compare for 400 MHz
+      wire tag_lo_eq = (tag_rdata[w][23:0] == req_tag_s2[23:0]);
+      wire tag_hi_eq = (tag_rdata[w][TAG_WIDTH-1:24] == req_tag_s2[TAG_WIDTH-1:24]);
+      assign way_hit[w] = way_vld_s2_q && tag_hi_eq && tag_lo_eq;
     end
   endgenerate
 
   wire any_hit = |way_hit;
 
-  reg [63:0] hit_way_dword;
-  integer wi;
-  always @(*) begin
-    hit_way_dword = 64'd0;
-    for (wi = 0; wi < WAYS; wi = wi + 1) begin
-      if (way_hit[wi])
-        hit_way_dword = hit_way_dword | way_dword[wi];
+  // Single-LUT5 3:1 output mux for 2-way VIPT (refill vs way1 vs way0, registered at output)
+  wire [63:0] resp_rdata_comb;
+  generate
+    if (WAYS == 2) begin : gen_dout_2w
+      (* max_fanout = 16 *) wire way1_data_sel = way_hit[1];
+      assign resp_rdata_comb = refill_done_q ? refill_rdata64_q :
+                               way1_data_sel ? way_dword[1]     : way_dword[0];
+    end else begin : gen_dout_nw
+      reg [63:0] hit_way_dword;
+      integer wi;
+      always @(*) begin
+        hit_way_dword = 64'd0;
+        for (wi = 0; wi < WAYS; wi = wi + 1) begin
+          if (way_hit[wi])
+            hit_way_dword = hit_way_dword | way_dword[wi];
+        end
+      end
+      assign resp_rdata_comb = refill_done_q ? refill_rdata64_q : hit_way_dword;
     end
-  end
+  endgenerate
 
   // --------------------------------------------------------------------------
-  // Completion Handshake & Stall Outputs
+  // Completion Handshake & Stall Outputs (FF-registered for 400 MHz closure)
   // --------------------------------------------------------------------------
   wire atomic_ready      = sbuf_empty && !wr_pipe_busy_q && (!req_is_amo_rw || amo_lock_grant_q);
   wire load_can_complete = (state_q == S_IDLE) && req_valid_q && !req_write_q && (!req_is_atomic || atomic_ready);
   wire load_hit_done     = load_can_complete && any_hit;
   wire idle_store_done   = sbuf_push && !req_is_atomic;
   wire amo_drain_done    = (state_q == S_AMO_DRAIN) && sbuf_empty && !wr_pipe_busy_q;
+  wire req_complete_now  = idle_store_done || refill_done_q || amo_drain_done || load_hit_done;
 
   assign amo_lock_req_o   = amo_lock_q;
-  assign mem_resp_valid_o = idle_store_done || refill_done_q || amo_drain_done || load_hit_done;
-  assign mem_rdata_o      = refill_done_q ? refill_rdata64_q : hit_way_dword;
-  assign mem_miss_stall_o = req_valid_q && !mem_resp_valid_o;
+  assign mem_resp_valid_o = resp_valid_q;
+  assign mem_rdata_o      = resp_rdata_q;
+  assign mem_miss_stall_o = req_valid_q && !req_complete_now;
 
   // --------------------------------------------------------------------------
   // MSHR, 8-Beat Refill, and Atomic State Machine
@@ -379,7 +398,14 @@ module sukuna_l1d_cache #(
       mshr_match_req_q   <= 1'b0;
       amo_lock_q         <= 1'b0;
       amo_rw_pend_q      <= 1'b0;
+      resp_valid_q       <= 1'b0;
+      resp_rdata_q       <= 64'd0;
     end else begin
+      // Registered Stage-3 response outputs (pure FF boundary to u_agu_eu)
+      resp_valid_q <= req_complete_now;
+      if (req_valid_q || refill_done_q) begin
+        resp_rdata_q <= resp_rdata_comb;
+      end
       // Pipelined store-hit write to data BRAM (1 cycle after sbuf_push)
       wr_pipe_busy_q <= sbuf_push;
       sw_hit_way_q   <= sbuf_push ? way_hit : {WAYS{1'b0}};
@@ -415,19 +441,15 @@ module sukuna_l1d_cache #(
         amo_lock_q <= 1'b0;
       end
 
-      // Stage 1 -> Stage 2 request capture
+      // Stage 1 -> Stage 2 request capture (single-LUT D-input for req_valid_q)
       if (!req_valid_q) begin
-        if (accept_req) begin
-          req_valid_q   <= 1'b1;
-          req_write_q   <= mem_req_write_i;
-          req_op_q      <= mem_req_op_i;
-          req_byte_en_q <= mem_byte_en_i;
-          req_paddr_w_q <= mem_paddr_w_i;
-          req_wdata_q   <= mem_wdata_i;
-        end
-      end else if (mem_resp_valid_o) begin
-        req_valid_q <= 1'b0;
+        req_write_q   <= mem_req_write_i;
+        req_op_q      <= mem_req_op_i;
+        req_byte_en_q <= mem_byte_en_i;
+        req_paddr_w_q <= mem_paddr_w_i;
+        req_wdata_q   <= mem_wdata_i;
       end
+      req_valid_q <= req_valid_q ? !req_complete_now : accept_req;
 
       // Default clear 1-cycle refill done pulse
       refill_done_q <= 1'b0;

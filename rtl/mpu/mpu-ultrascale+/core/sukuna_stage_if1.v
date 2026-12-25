@@ -24,6 +24,7 @@ module sukuna_stage_if1 #(
 
   // Pipeline flow controls
   input  wire                   stall_i,
+  input  wire                   l1i_miss_i,
   input  wire                   if2_stall_req_i,
   input  wire                   flush_i,
   input  wire [XLEN-1:0]        redirect_pc_i,
@@ -48,11 +49,20 @@ module sukuna_stage_if1 #(
 
   reg [XLEN-1:0] pc_q;
   reg            pend_odd_q;
+  reg            itlb_miss_q;
+  reg [XLEN-1:0] miss_pc_q;
+  reg            miss_odd_q;
+
+  // Stage-A PC tracking (lockstep mirror of L1I Stage-2 tag/BRAM lookup)
+  reg            s1_valid_q;
+  reg [XLEN-1:0] s1_pc_q;
+  reg            s1_odd_q;
 
   // 400 MHz VIPT Zero-MUX fetch address: ITLB & L1I always read directly from pc_q FF!
-  // On flush_i, load redirect_pc_i into pc_q (1-cycle redirect bubble; breaks redirect->ITLB->PC loop!)
+  // On ITLB miss, decouple itlb_hit_i from pc_q CE (fo=64) via 1-cycle rollback from miss_pc_q.
+  // Stage-A (s1_*) -> Stage-B (if1_*_o) aligns PC with L1I's 2-cycle registered hit output.
   wire [XLEN-1:0] pc_plus8   = pc_q + 64'd8;
-  wire            req_active = rst_ni && !flush_i && !if2_stall_req_i && !wfi_sleep_i;
+  wire            req_active = rst_ni && !flush_i && !if2_stall_req_i && !wfi_sleep_i && !itlb_miss_q;
 
   // ITLB translation request (direct from pc_q FF, 0 mux)
   assign itlb_req_valid_o = req_active;
@@ -66,25 +76,46 @@ module sukuna_stage_if1 #(
     if (!rst_ni) begin
       pc_q        <= {RESET_PC[XLEN-1:3], 3'b000};
       pend_odd_q  <= RESET_PC[2];
+      itlb_miss_q <= 1'b0;
+      miss_pc_q   <= {RESET_PC[XLEN-1:3], 3'b000};
+      miss_odd_q  <= RESET_PC[2];
+      s1_valid_q  <= 1'b0;
+      s1_pc_q     <= {RESET_PC[XLEN-1:3], 3'b000};
+      s1_odd_q    <= RESET_PC[2];
       if1_valid_o <= 1'b0;
       if1_pc_o    <= {RESET_PC[XLEN-1:3], 3'b000};
       if1_odd_o   <= RESET_PC[2];
-    end else if (flush_i) begin
-      pc_q        <= {redirect_pc_i[XLEN-1:3], 3'b000};
-      pend_odd_q  <= redirect_pc_i[2];
-      if1_valid_o <= 1'b0;
-    end else if (!stall_i && !wfi_sleep_i) begin
-      if (itlb_hit_i) begin
+    end else begin
+      // Stage-B output registers (lockstep with L1I Stage-3 resp_valid_q / resp_inst_q)
+      if1_valid_o <= !flush_i && s1_valid_q;
+      if1_pc_o    <= s1_pc_q;
+      if1_odd_o   <= s1_odd_q;
+
+      // Stage-A request tracking (lockstep with L1I Stage-2 req_valid_q / miss_busy_q)
+      if (flush_i) begin
+        s1_valid_q <= 1'b0;
+      end else if (!l1i_miss_i) begin
+        s1_valid_q <= l1i_req_valid_o;
+        s1_pc_q    <= pc_q;
+        s1_odd_q   <= pend_odd_q;
+      end
+
+      // Fetch PC generation
+      if (flush_i) begin
+        pc_q        <= {redirect_pc_i[XLEN-1:3], 3'b000};
+        pend_odd_q  <= redirect_pc_i[2];
+        itlb_miss_q <= 1'b0;
+      end else if (itlb_miss_q) begin
+        pc_q        <= miss_pc_q;
+        pend_odd_q  <= miss_odd_q;
+        itlb_miss_q <= 1'b0;
+      end else if (!stall_i && !wfi_sleep_i) begin
         pc_q        <= pc_plus8;
         pend_odd_q  <= 1'b0;
-        if1_valid_o <= 1'b1;
-        if1_pc_o    <= pc_q;
-        if1_odd_o   <= pend_odd_q;
-      end else begin
-        if1_valid_o <= 1'b0;
+        miss_pc_q   <= pc_q;
+        miss_odd_q  <= pend_odd_q;
+        itlb_miss_q <= !itlb_hit_i;
       end
-    end else if (!stall_i) begin
-      if1_valid_o <= 1'b0;
     end
   end
 

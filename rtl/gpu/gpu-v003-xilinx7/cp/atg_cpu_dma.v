@@ -132,10 +132,13 @@ reg st_act;
 reg [1:0] st_slot;
 reg [WS:0] st_w;
 
-	/* Write side: the gathered line. */
+	/* Write side: the gathered line (1-cycle BRAM output capture reg before 16-way wline fanout). */
 reg [LINE_BYTES*8-1:0] wline;
 reg [WS:0] g_w;	/* next word to read */
-reg g_cap;	/* x_rdata holds word g_w - 1 (captured into wline) */
+reg g_cap;	/* x_rdata holds word g_w - 1 (latched into g_rdata_r) */
+reg g_cap2;	/* g_rdata_r holds word g_idx2 - 1 (captured into wline) */
+reg [WS-1:0] g_idx2;
+reg [31:0] g_rdata_r;
 
 reg [WS:0] st_nw_m1_r;
 reg is_idle_r, is_read_r, is_gather_r, is_write_r;
@@ -341,10 +344,11 @@ assign st_word = (st_slot == 2'd0) ? lw0 :
 			2'd3: lbuf3 <= rsp_rdata;
 			endcase
 		end
-		/* The captured word is word g_w - 1 (mod WPL): a constant place per word. */
+		/* Stage 1: capture BRAM output locally (fo=1); Stage 2: fan into wline[k] (0-BRAM Tco). */
+		g_rdata_r <= x_rdata;
 		for (k = 0; k < WPL; k = k + 1)
-			if (g_cap && {{(32 - WS){1'b0}}, g_w[WS-1:0]} == (k + 1) % WPL)
-				wline[k*32 +: 32] <= x_rdata;
+			if (g_cap2 && {{(32 - WS){1'b0}}, g_idx2} == (k + 1) % WPL)
+				wline[k*32 +: 32] <= g_rdata_r;
 	end
 
 wire [63:0] dma_amb_ext = {dma_amb_hi, dma_amb};
@@ -407,6 +411,8 @@ wire go_idle_req = go;
 			x_addr_r <= 32'd0;
 			g_w <= {(WS + 1){1'b0}};
 			g_cap <= 1'b0;
+			g_cap2 <= 1'b0;
+			g_idx2 <= {WS{1'b0}};
 		end else begin
 			ld_done <= 1'b0;
 			st_wr_v_r <= st_we;
@@ -435,7 +441,7 @@ wire go_idle_req = go;
 				wr_out <= wr_out_n;
 			if (req_valid && req_ready)
 				req_valid <= 1'b0;
-			else if (rd_issue || (is_gather_r && !err && !g_cap && g_w[WS] && wr_out != 8'hFF))
+			else if (rd_issue || (is_gather_r && !err && !g_cap && !g_cap2 && g_w[WS] && wr_out != 8'hFF))
 				req_valid <= 1'b1;
 			/* Read side: responses and storing. */
 			if (rd_rsp && s_busy[rsp_tag[1:0]]) begin
@@ -467,7 +473,7 @@ wire go_idle_req = go;
 				s_dst[free_s] <= j_mem;
 				s_nw[free_s] <= words_now;
 				s_nw_m1[free_s] <= words_now_m1;
-			end else if (is_gather_r && !err && !g_cap && g_w[WS] && wr_out != 8'hFF) begin
+			end else if (is_gather_r && !err && !g_cap && !g_cap2 && g_w[WS] && wr_out != 8'hFF) begin
 				req_write <= 1'b1;
 				req_line <= j_line;
 				req_tag <= 8'h80;
@@ -514,7 +520,9 @@ wire go_idle_req = go;
 			end
 
 			/* Write side: gather WPL words, then the request. */
-			g_cap <= g_en;
+			g_cap  <= g_en;
+			g_cap2 <= g_cap;
+			g_idx2 <= g_w[WS-1:0];
 			if (g_en)
 				g_w <= g_w_n;
 			else if (go_idle_req || wr_step_en)
@@ -567,7 +575,7 @@ wire go_idle_req = go;
 					state <= S_IDLE;
 					is_idle_r <= 1'b1;
 					is_gather_r <= 1'b0;
-				end else if (!g_cap && g_w[WS] && wr_out != 8'hFF) begin
+				end else if (!g_cap && !g_cap2 && g_w[WS] && wr_out != 8'hFF) begin
 					state <= S_WRITE;
 					is_gather_r <= 1'b0;
 					is_write_r <= 1'b1;

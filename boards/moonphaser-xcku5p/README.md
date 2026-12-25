@@ -1,0 +1,148 @@
+# Moonphaser SoC v1 — HamGeek XCKU5P (`xcku5p-ffvb676-2-i`)
+
+Standalone RV64G + Lumiere GPU + 1 GiB DDR4 UMA SoC for the **HamGeek XCKU5P** board.
+
+## 1. Architecture Overview
+
+- **CPU**: `sukuna_top` (Sukuna RV64G + Sv39, `RESET_PC = 0x0000_0000_0001_0000`, internal CLINT + PLIC, `cpu_clk = 200 MHz`)
+- **GPU**: `atg_top` (`rtl/gpu/gpu-v002-ultrascale+`, Unified Memory `HOST_LIMIT = 0xC000_0000`, `gpu_clk = 300 MHz`, HDMI0 640×480@60, JTAG `BSCANE2`)
+- **Main Memory**: `moonphaser_mig` → `atg_xcku5p_ddr4` (2× MT40A256M16GE-075E, 32-bit, 2666 MT/s, **1 GiB UMA** at `0x8000_0000..0xBFFF_FFFF`, 256-bit AXI4 @ 333.33 MHz `ui_clk`, 30-bit address)
+- **Interconnect**: `mp_soc_xbar` (`periph_clk = 100 MHz`)
+  - 36-bit internal AXI address space (`64 GiB`) with `DECERR` guards on NULL (`0x0000_0000`) and reserved PCIe windows (`0x3000_0000`, `0x4000_0000`, `0x4_0000_0000`)
+  - 3-Master 256-bit DDR4 crossbar (`mp_mem_xbar_256`): GPU (512→256) + Sukuna CPU (128→256) + Ethernet DMA (64→256) → DDR4 MIG `addr[29:0]`
+- **Peripherals (`periph_clk = 100 MHz`)**:
+  - `mp_bootrom`: 32 KiB BRAM BootROM initialized from `fw/bootrom-moonphaser/bootrom.hex`
+  - `mp_ocm`: 32 KiB On-Chip SRAM (BootROM stack & scratchpad)
+  - `mp_uart16550`: NS16550A-compatible UART0 (115200 8N1 default, 16B TX/RX FIFOs)
+  - `mp_sysregs`: SoC ID (`"MPS1"`), DDR4 calibration status, LEDs, 24 kHz Fan PWM, SW resets, uptime counter
+  - `mp_sdio`: 4-bit SDIO / SDHC & SDXC controller (512B TX/RX FIFOs, HW CRC7 & 4× CRC16, clock divider 400 kHz → 25/50 MHz, clock stretching)
+  - `mp_eth_gmii`: Realtek RTL8211EG 1000/100M GMII Ethernet MAC (TX/RX 16B ring descriptor DMA over 64-bit AXI4 Master, HW IEEE 802.3 CRC-32 FCS, store-and-forward 2 KiB TX/RX buffers, async CDC FIFOs, Clause 22 MDIO master)
+
+## 2. Clock Tree (`moonphaser_clk.v`)
+
+| Source | MMCM | VCO | Output | Freq | Consumer |
+|---|---|---|---|---|---|
+| `sys_clk` (50 MHz, `E18`) | `mmcm_soc` | 1200 MHz (`×24`) | `CLKOUT0 (/4)` | **300 MHz** | `gpu_clk` (`atg_top`) |
+| `sys_clk` | `mmcm_soc` | 1200 MHz | `CLKOUT1 (/6)` | **200 MHz** | `cpu_clk` (`sukuna_top`) |
+| `sys_clk` | `mmcm_soc` | 1200 MHz | `CLKOUT2 (/12)` | **100 MHz** | `periph_clk` (`mp_soc_xbar` + all peripherals) |
+| `sys_clk` | `mmcm_px_eth` | 1500 MHz (`×30`) | `CLKOUT1 (/60)` | **25 MHz** | `pclk` (HDMI0 640×480@60) |
+| `sys_clk` | `mmcm_px_eth` | 1500 MHz | `CLKOUT2 (/12)` | **125 MHz** | `eth_gtx_clk` (RTL8211EG GMII TX) |
+| `sys_clk` | `mmcm_px_eth` | 1500 MHz | `CLKOUT3 (/12)` | **125 MHz** | `pclk_5x` (HDMI0 5× TMDS DDR) |
+| `ddr4_clk_p/n` (100 MHz, `T24/U24`) | MIG PLL | — | `ui_clk` | **333.33 MHz** | `atg_xcku5p_ddr4` |
+| `eth_rx_clk` (`D14`, HDGC) | — | — | `eth_rx_clk_bufg` | **125 / 25 MHz** | `mp_eth_gmii` RX MAC |
+
+## 3. Memory Map (36-bit Internal AXI Address Space)
+
+| Base Address | End Address | Size | Target | Notes |
+|---|---|---|---|---|
+| `0x0_0000_0000` | `0x0_0000_FFFF` | 64 KiB | Unmapped / NULL Guard | Returns AXI `DECERR` (`2'b11`) |
+| `0x0_0001_0000` | `0x0_0001_7FFF` | 32 KiB | **BootROM** (`mp_bootrom`) | `RESET_PC = 0x0001_0000`, RO (`SLVERR` on write) |
+| `0x0_0002_0000` | `0x0_0002_7FFF` | 32 KiB | **OCM SRAM** (`mp_ocm`) | BootROM stack & scratchpad |
+| `0x0_0200_0000` | `0x0_0200_FFFF` | 64 KiB | **CLINT** | Internal to `sukuna_top` |
+| `0x0_0C00_0000` | `0x0_0FFF_FFFF` | 64 MiB | **PLIC** | Internal to `sukuna_top` |
+| `0x0_1000_0000` | `0x0_1000_0FFF` | 4 KiB | **UART0** (`mp_uart16550`) | NS16550A (reg-shift = 2, 115200 8N1) |
+| `0x0_1001_0000` | `0x0_1001_FFFF` | 64 KiB | **SoC SysRegs** (`mp_sysregs`) | SoC ID `"MPS1"`, LEDs, Fan PWM, DDR4 cal_done |
+| `0x0_1002_0000` | `0x0_1002_FFFF` | 64 KiB | **SDIO Controller** (`mp_sdio`) | 4-bit SDIO / SDHC & SDXC |
+| `0x0_1004_0000` | `0x0_1004_FFFF` | 64 KiB | **Ethernet MAC** (`mp_eth_gmii`) | RTL8211EG GMII + Ring DMA |
+| `0x0_2000_0000` | `0x0_200F_FFFF` | 1 MiB | **Lumiere GPU BAR0** (`atg_top`) | GHCI MMIO (`addr[16:0]` via `am_axi_cdc`) |
+| `0x0_3000_0000` | `0x0_3FFF_FFFF` | 256 MiB | Reserved — PCIe ECAM | Returns AXI `DECERR` in v1 |
+| `0x0_4000_0000` | `0x0_5FFF_FFFF` | 512 MiB | Reserved — PCIe 32-bit MMIO | Returns AXI `DECERR` in v1 |
+| `0x0_8000_0000` | `0x0_BFFF_FFFF` | 1 GiB | **Main Memory (DDR4 UMA)** | Shared by CPU, GPU, ETH DMA (`addr[29:0]` to MIG) |
+| `0x4_0000_0000` | `0x7_FFFF_FFFF` | 16 GiB | Reserved — PCIe 64-bit Prefetchable MMIO | Returns AXI `DECERR` in v1 |
+
+## 4. PLIC Interrupt Map (`0x0C00_0000`)
+
+| PLIC Source | `ext_irq_i` bit | Peripheral | Trigger |
+|---|---|---|---|
+| 0 | `[0]` | Reserved (tied 0) | — |
+| **1** | `[1]` | **Lumiere GPU** (`atg_top.irq`) | Level high |
+| **2** | `[2]` | **SDIO Controller** (`mp_sdio.irq_o`) | Level high |
+| **3** | `[3]` | **Ethernet MAC** (`mp_eth_gmii.irq_o`) | Level high |
+| **4** | `[4]` | **UART0** (`mp_uart16550.irq_o`) | Level high |
+| 8..15 | `[15:8]` | Reserved (future PCIe Root Port) | Tied 0 in v1 |
+
+## 5. Peripheral Register Maps
+
+### 5.1 UART0 (`0x1000_0000`, NS16550A, 32-bit word-aligned)
+- `0x00`: `RBR` (RO, DLAB=0) / `THR` (WO, DLAB=0) / `DLL` (RW, DLAB=1, default `54`)
+- `0x04`: `IER` (RW, DLAB=0: `[0]` RX avail, `[1]` THRE) / `DLM` (RW, DLAB=1, default `0`)
+- `0x08`: `IIR` (RO) / `FCR` (WO: `[0]` FIFO_EN, `[1]` RX_CLR, `[2]` TX_CLR)
+- `0x0C`: `LCR` (RW: `[1:0]` WLS=3 8N1, `[7]` DLAB)
+- `0x10`: `MCR` (RW: `[4]` LOOP digital loopback)
+- `0x14`: `LSR` (RO: `[0]` DR, `[1]` OE, `[5]` THRE, `[6]` TEMT)
+- `0x18`: `MSR` (RO: `0xB0`)
+- `0x1C`: `SCR` (RW: 8-bit scratch)
+
+### 5.2 SoC SysRegs (`0x1001_0000`)
+- `0x00` `SOC_ID` (RO): `0x4D505331` (`"MPS1"`)
+- `0x04` `VERSION` (RO): `0x00010000`
+- `0x08` `STATUS` (RO): `[0]` DDR4 `cal_done`, `[1]` `mmcm_locked`, `[2]` GPU IRQ, `[3]` SDIO IRQ, `[4]` ETH IRQ, `[5]` UART IRQ
+- `0x0C` `LED_CTRL` (RW): `[7:0]` SW LED value, `[8]` SW override enable (`0`=HW status/heartbeat)
+- `0x10` `FAN_PWM` (RW): `[7:0]` duty (`0..255`, default `255`), `[8]` enable (`1`)
+- `0x14` `RESET_CTRL` (RW): `[0]` `gpu_rst_n`, `[1]` `sdio_rst_n`, `[2]` `eth_rst_n` (default `3'b111`)
+- `0x18` `CLK_FREQ_CPU` (RO): `200000000`
+- `0x1C` `CLK_FREQ_PERIPH` (RO): `100000000`
+- `0x20` `CLK_FREQ_GPU` (RO): `300000000`
+- `0x24` `MEM_SIZE_MB` (RO): `1024`
+- `0x28` `SCRATCH0` (RW), `0x2C` `SCRATCH1` (RW)
+- `0x30` `UPTIME_LO` (RO), `0x34` `UPTIME_HI` (RO)
+
+### 5.3 4-bit SDIO Controller (`0x1002_0000`)
+- `0x00` `CTRL` (RW): `[0]` `CLK_EN`, `[1]` `BUS_WIDTH_4`, `[2]` `SW_RESET`(W1P), `[3]` `TX_FIFO_CLR`(W1P), `[4]` `RX_FIFO_CLR`(W1P), `[5]` `INIT_CLKS`(W1P, 80 SD clocks)
+- `0x04` `CLKDIV` (RW): `[15:0]` divider (`f_sd = f_periph / (2*(DIV+1))`, default `124` = 400 kHz; `1` = 25 MHz; `0` = 50 MHz)
+- `0x08` `CMD` (RW): `[5:0]` index, `[7:6]` resp (`0`=none, `1`=48b, `2`=136b R2), `[8]` `CHECK_CRC`, `[9]` `CHECK_BUSY`, `[10]` `DATA_EN`, `[11]` `DATA_WRITE`, `[15]` `START`
+- `0x0C` `ARG` (RW): 32-bit command argument
+- `0x10` `BLKSIZE` (RW): `[11:0]` block size in bytes (default `512`)
+- `0x14` `BLKCNT` (RW): `[15:0]` block count (default `1`)
+- `0x18` `STATUS` (RO): `[0]` `CMD_BUSY`, `[1]` `DAT_BUSY`, `[2]` `CARD_BUSY`, `[3]` `CMD_DONE`, `[4]` `DAT_DONE`, `[5]` `CMD_TIMEOUT`, `[6]` `CMD_CRC_ERR`, `[7]` `DAT_TIMEOUT`, `[8]` `DAT_CRC_ERR`, `[9]` `WR_CRC_NAK`, `[10]` `TX_EMPTY`, `[11]` `TX_FULL`, `[12]` `RX_EMPTY`, `[13]` `RX_FULL`, `[14]` `INIT_BUSY`, `[23:16]` `TX_LEVEL`, `[31:24]` `RX_LEVEL`
+- `0x1C` `IRQ_STAT` (RW1C): `[0]` `CMD_DONE`, `[1]` `DAT_DONE`, `[2]` `ERR`
+- `0x20` `IRQ_EN` (RW): `[2:0]` mask
+- `0x24..0x30` `RESP0..RESP3` (RO): response words
+- `0x34` `DATA` (RW): write pushes TX FIFO, read pops RX FIFO (little-endian 32-bit words)
+- `0x38` `TIMEOUT` (RW): `[23:0]` timeout in SD clocks (default `65535`)
+
+### 5.4 Ethernet MAC (`0x1004_0000`, RTL8211EG GMII)
+- `0x00` `CTRL` (RW): `[0]` `TX_EN`, `[1]` `RX_EN`, `[2]` `SPEED_100`, `[3]` `TX_CRC_EN`(1), `[4]` `TX_PAD_EN`(1), `[5]` `RX_DROP_BAD_CRC`(1), `[6]` `RX_STRIP_FCS`(1), `[7]` `PHY_RST_N`(1), `[8]` `LOOPBACK`, `[15]` `SW_RESET`(W1P)
+- `0x04` `STATUS` (RO): `[0]` `TX_BUSY`, `[1]` `RX_BUSY`, `[2]` `MDIO_BUSY`, `[3]` `TX_RING_EMPTY`, `[4]` `RX_RING_EMPTY`
+- `0x08` `IRQ_STAT` (RW1C): `[0]` `TX_DONE`, `[1]` `RX_DONE`, `[2]` `RX_CRC_ERR`, `[3]` `MDIO_DONE`, `[4]` `DMA_ERR`
+- `0x0C` `IRQ_EN` (RW): `[4:0]` mask
+- `0x10` `MAC_LO` (RW), `0x14` `MAC_HI` (RW: `[15:0]` MAC hi, `[31]` `PROMISC` default 1)
+- `0x18/0x1C` `TX_RING_BASE_LO/HI`, `0x20` `TX_RING_LEN`, `0x24` `TX_RING_HEAD` (RO), `0x28` `TX_RING_TAIL` (RW)
+- `0x2C/0x30` `RX_RING_BASE_LO/HI`, `0x34` `RX_RING_LEN`, `0x38` `RX_RING_HEAD` (RO), `0x3C` `RX_RING_TAIL` (RW)
+- `0x40` `MDIO_CTRL` (`[4:0]` REGAD, `[12:8]` PHYAD, `[13]` WRITE, `[15]` START, `[23:16]` CLKDIV), `0x44` `MDIO_WDATA`, `0x48` `MDIO_RDATA` (RO)
+- `0x50` `TX_PKT_CNT`, `0x54` `RX_PKT_CNT`, `0x58` `RX_CRC_ERR_CNT`, `0x5C` `RX_DROP_CNT`
+
+**16-byte Ring Descriptor Format (little-endian, 16-byte aligned in DDR4)**:
+- Word 0 (`+0x00`, 64-bit): `buf_addr[63:0]` (8-byte aligned physical address)
+- Word 1 (`+0x08`, 64-bit): `[15:0]` `len`, `[30]` `INTR`, `[31]` `OWN` (1=MAC owned; cleared by MAC on completion), `[47:32]` `status` (TX: bit 0 `DONE`; RX: bit 0 `OK`, bit 1 `CRC_ERR`, bit 2 `RX_ER`)
+
+## 6. Verified HamGeek XCKU5P Pinout Table (`XCKU5P原理图.pdf`, 11/10/2025)
+
+| Interface | Port | Schematic Net | Pin | Bank | VCCO | IOSTANDARD |
+|---|---|---|---|---|---|---|
+| Clock | `sys_clk` | `CLK_50M` | `E18` | 67 | +1.8V (`+ADJ`) | `LVCMOS18` |
+| Reset | `cpu_reset` | `KEY_PL3` (K4) | `P19` | 65 | +1.2V | `LVCMOS12` |
+| DDR4 RefClk | `ddr4_clk_p/n` | `USER1_CLK_P/N` | `T24` / `U24` | 65 | +1.2V | `DIFF_SSTL12` |
+| UART0 TX | `uart_tx` | `UART1_FPGA2PC` | `G16` | 67 | +1.8V | `LVCMOS18` |
+| UART0 RX | `uart_rx` | `UART1_PC2FPGA` | `H16` | 67 | +1.8V | `LVCMOS18` |
+| SDIO CLK | `sd_clk` | `SD_CLK` | `AE15` | 84 | **+3.3V** | **`LVCMOS33`** |
+| SDIO CMD | `sd_cmd` | `SD_CMD` | `AD15` | 84 | **+3.3V** | **`LVCMOS33`** |
+| SDIO DAT[0..3] | `sd_dat[0..3]` | `SD_DAT0..3` | `AF13`, `AE13`, `AF15`, `AF14` | 84 | **+3.3V** | **`LVCMOS33`** |
+| ETH GTX_CLK | `eth_gtx_clk` | `ETHPL_GTX_CLK` | `E13` | 87 | **+3.3V** | **`LVCMOS33`** |
+| ETH TXCLK | `eth_tx_clk` | `ETHPL_TXCLK` | `C13` | 87 | +3.3V | `LVCMOS33` |
+| ETH TXEN / TXER | `eth_tx_en` / `eth_tx_er` | `ETHPL_TXEN` / `ETHPL_TXER` | `F14` / `A14` | 87 | +3.3V | `LVCMOS33` |
+| ETH TXD[0..7] | `eth_txd[0..7]` | `ETHPL_TXD0..7` | `E12`, `F13`, `C14`, `C12`, `B12`, `A12`, `A13`, `B14` | 87 | +3.3V | `LVCMOS33` |
+| ETH RXCLK | `eth_rx_clk` | `ETHPL_RXCLK` (HDGC) | `D14` | 87 | +3.3V | `LVCMOS33` |
+| ETH RXDV / RXER | `eth_rx_dv` / `eth_rx_er` | `ETHPL_RXDV` / `ETHPL_RXER` | `H12` / `J12` | 87 | +3.3V | `LVCMOS33` |
+| ETH RXD[0..7] | `eth_rxd[0..7]` | `ETHPL_RXD0..7` | `F12`, `G14`, `G12`, `H14`, `J15`, `J14`, `H13`, `J13` | 87 | +3.3V | `LVCMOS33` |
+| ETH RSTB | `eth_rst_n` | `ETHPL_RSTB` | `D13` | 87 | +3.3V | `LVCMOS33` |
+| HDMI0 TMDS | `hdmi_tmds_clk_p/n`, `hdmi_tmds_p/n[0..2]` | `HDMI1_CLK`, `HDMI1_DATA0..2` | `T25/U25`, `N24/P24`, `V24/W24`, `V23/W23` | 65 | +1.2V | `DIFF_SSTL12` |
+| HDMI0 OE | `hdmi_oe` | `HDMI1_OUT_EN` | `Y16` | 84 | +3.3V | `LVCMOS33` |
+| LEDs | `led[0..7]` | `LED0..LED7` | `E16`, `E17`, `F15`, `D15`, `B16`, `D18`, `G15`, `E22` | 67 | +1.8V | `LVCMOS18` |
+| Fan PWM | `fan_pwm` | `FAN_PWM` | `E15` | 67 | +1.8V | `LVCMOS18` |
+
+### Important Hardware & Integration Notes
+1. **Bank 84 SDIO Voltage (`LVCMOS33`)**: The vendor SD SPI example (`XCKU5P_sd/pins.xdc`) mistakenly marked `SD_*` as `LVCMOS18`, but `XCKU5P原理图.pdf` Page 4 (`U0H`) confirms `VCCO_84` (AC15, Y14) is **+3.3V**, MicroSD slot J8 runs at +3.3V with 4.7 kΩ pull-ups, and `HDMI1_OUT_EN` (`Y16`) shares Bank 84 as `LVCMOS33`. Using `LVCMOS33` avoids a Vivado Bank 84 VCCO conflict and matches the physical rail.
+2. **RTL8211EG MDC / MDIO on HamGeek XCKU5P**: All 24 I/O pins of Bank 87 (`U0G`, Page 4) are occupied by GMII (`TXD[7:0]`, `RXD[7:0]`, `GTX_CLK`, `TXCLK`, `TXEN`, `TXER`, `RXCLK`, `RXDV`, `RXER`, `RSTB`). On Page 12 (`U30`), `ETHPL_MDC` (pin 53) and `ETHPL_MDIO` (pin 54) have 10 kΩ pull-ups (`R137`/`R138`) to +3.3V and are **not routed to any FPGA pin**. RTL8211EG uses hardware bootstrap resistors (`R159 = 10 kΩ GND` → GMII mode, `PHYAD = 1`, Auto-Negotiation enabled). `mp_eth_gmii` still includes the full Clause 22 `mp_eth_mdio` master (tested in simulation); compile with `-DETH_MDIO_PINS` if fly-wired to PMOD pins.
+3. **UART2 Availability**: Board UART2 (`CP2105` secondary channel) is routed to Bank 67 `G19` (`UART2_FPGA2PC`) and `H17` (`UART2_PC2FPGA`), `LVCMOS18`, available for future expansion.
+4. **Sukuna CPU External Uncached MMIO Follow-up (WS033)**: In the current `rtl/mpu/sukuna_top.v`, `u_uncached_ctrl`'s `ext_req_*` ports are tied off (`ext_req_ready_i = 1'b0`), while `sukuna_agu_eu.v` classifies data accesses `< 0x8000_0000` as uncached. Instruction fetches from BootROM (`0x0001_0000`) and cached DDR4 accesses traverse `m_axi_*` directly into `mp_soc_xbar`; once WS033 routes `u_uncached_ctrl.ext_req_*` out of `sukuna_top` (either multiplexed into `sukuna_biu_axi4` or as a dedicated MMIO AXI4-Lite port), uncached data loads/stores to OCM/UART/SysRegs/SDIO/ETH/GPU BAR0 will operate end-to-end with zero changes to `mp_soc_xbar`.
