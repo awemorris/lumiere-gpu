@@ -65,7 +65,7 @@ module atg_cp_disp_fixed_tb;
 		.HAS_FMT_SRGB(1), .HAS_FMT_RGB565(0), .DC_TEST_MODE(0),
 		.FIXED_VGA(1), .VGA_PCLK_KHZ(PCLK)
 	) dut (
-		.clk(clk), .rst_n(rst_n),
+		.clk(clk), .rst_n(rst_n), .prot_chk_ready(1'b1), .prot_chk_hit(1'b0),
 		.lc_state(GHCI_LC_RUNNING), .cp_halted(1'b0), .cp_faulted(1'b0),
 		.disp_reset_wait(1'b0), .disp_reset_pulse(1'b0),
 		.disp_reset_busy(disp_reset_busy), .disp_wait(disp_wait),
