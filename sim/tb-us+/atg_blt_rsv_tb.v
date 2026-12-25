@@ -83,7 +83,7 @@ module atg_blt_rsv_tbc #(
 	reg [LBITS-1:0] rsp_rdata = {LBITS{1'b0}};
 
 	atg_blt #(.ADDR_W(32), .LINE_BYTES(LB), .LINE_SHIFT(LINE_SHIFT), .MS4(MS4)) dut (
-		.clk(clk), .rst_n(rst_n), .st_we(st_we), .st_idx(st_idx), .st_wdata(st_wdata),
+		.clk(clk), .rst_n(rst_n), .sess_abort(1'b0), .st_we(st_we), .st_idx(st_idx), .st_wdata(st_wdata),
 		.kick(kick), .busy(busy), .done(done), .error(error), .error_kind(error_kind),
 		.req_valid(req_valid), .req_ready(req_ready), .req_write(req_write),
 		.req_line(req_line), .req_be(req_be), .req_wdata(req_wdata), .req_tag(req_tag),

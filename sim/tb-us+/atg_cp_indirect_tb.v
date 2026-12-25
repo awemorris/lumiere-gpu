@@ -146,7 +146,7 @@ module atg_cp_indirect_tb;
 		.LINE_SHIFT(5)
 	) u_vf_fetch (
 		.clk(clk),
-		.rst_n(rst_n),
+		.rst_n(rst_n), .sess_abort(1'b0),
 		.st_we(vf_st_we),
 		.st_idx(vf_st_idx),
 		.st_wdata(vf_st_wdata),
