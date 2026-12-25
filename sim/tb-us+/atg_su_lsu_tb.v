@@ -227,6 +227,7 @@ module atg_su_lsu_tb;
 						lines = lines + 1;
 					end
 				end else begin
+					/* RTL-specific check (stronger than spec/ghci-v003.md:2812,3040-3041 undefined/0). */
 					want[l*32 +: 32] = 32'd0;
 				end
 			end
