@@ -549,6 +549,8 @@ module mp_eth_gmii #(
 
 	(* ASYNC_REG = "TRUE" *) reg [11:0] tx_eof_g1, tx_eof_g2;
 	reg [11:0] tx_eof_done_bin_q, tx_eof_done_gray_q;
+	reg [11:0] tx_wire_done_bin_q, tx_wire_done_gray_q;
+	reg        tx_mac_active_q;
 	always @(posedge eth_gtx_clk_i) begin
 		if (!tx_mac_rst_n) begin
 			tx_eof_g1 <= 12'd0;
@@ -559,6 +561,23 @@ module mp_eth_gmii #(
 		end
 	end
 	wire tx_frame_ready = (tx_eof_g2 != tx_eof_done_gray_q);
+
+	(* ASYNC_REG = "TRUE" *) reg [11:0] tx_wire_done_g1, tx_wire_done_g2;
+	(* ASYNC_REG = "TRUE" *) reg        tx_mac_busy_s1, tx_mac_busy_s2;
+	always @(posedge clk) begin
+		if (!tx_fifo_rst_n) begin
+			tx_wire_done_g1 <= 12'd0;
+			tx_wire_done_g2 <= 12'd0;
+			tx_mac_busy_s1  <= 1'b0;
+			tx_mac_busy_s2  <= 1'b0;
+		end else begin
+			tx_wire_done_g1 <= tx_wire_done_gray_q;
+			tx_wire_done_g2 <= tx_wire_done_g1;
+			tx_mac_busy_s1  <= tx_mac_active_q;
+			tx_mac_busy_s2  <= tx_mac_busy_s1;
+		end
+	end
+	wire tx_mac_busy = (tx_eof_gray_q != tx_wire_done_g2) || tx_mac_busy_s2;
 
 	mp_eth_afifo #(.W(10), .DEPTH_LOG2(11)) u_tx_cdc (
 		.w_clk  (clk),
@@ -615,23 +634,35 @@ module mp_eth_gmii #(
 		end
 	end
 
-	wire [11:0] tx_done_bin_next  = tx_eof_done_bin_q + 12'd1;
-	wire [11:0] tx_done_gray_next = tx_done_bin_next ^ (tx_done_bin_next >> 1);
+	wire [11:0] tx_done_bin_next      = tx_eof_done_bin_q + 12'd1;
+	wire [11:0] tx_done_gray_next     = tx_done_bin_next ^ (tx_done_bin_next >> 1);
+	wire [11:0] tx_wire_done_bin_next = tx_wire_done_bin_q + 12'd1;
+	wire [11:0] tx_wire_done_gray_next = tx_wire_done_bin_next ^ (tx_wire_done_bin_next >> 1);
 
 	always @(posedge eth_gtx_clk_i) begin
 		if (!tx_mac_rst_n) begin
-			tx_st_q            <= TX_IDLE;
-			tx_cnt_q           <= 5'd0;
-			tx_plen_q          <= 12'd0;
-			tx_crc_q           <= 32'hFFFF_FFFF;
-			tx_fcs_q           <= 32'd0;
-			tx_nib_hi_q        <= 1'b0;
-			tx_hold_hi_q       <= 4'd0;
-			tx_eof_done_bin_q  <= 12'd0;
-			tx_eof_done_gray_q <= 12'd0;
-			eth_tx_en_o        <= 1'b0;
-			eth_tx_er_o        <= 1'b0;
-			eth_txd_o          <= 8'd0;
+			tx_mac_active_q <= 1'b0;
+		end else begin
+			tx_mac_active_q <= (tx_st_q != TX_IDLE) || tx_frame_ready;
+		end
+	end
+
+	always @(posedge eth_gtx_clk_i) begin
+		if (!tx_mac_rst_n) begin
+			tx_st_q             <= TX_IDLE;
+			tx_cnt_q            <= 5'd0;
+			tx_plen_q           <= 12'd0;
+			tx_crc_q            <= 32'hFFFF_FFFF;
+			tx_fcs_q            <= 32'd0;
+			tx_nib_hi_q         <= 1'b0;
+			tx_hold_hi_q        <= 4'd0;
+			tx_eof_done_bin_q   <= 12'd0;
+			tx_eof_done_gray_q  <= 12'd0;
+			tx_wire_done_bin_q  <= 12'd0;
+			tx_wire_done_gray_q <= 12'd0;
+			eth_tx_en_o         <= 1'b0;
+			eth_tx_er_o         <= 1'b0;
+			eth_txd_o           <= 8'd0;
 		end else if (tx_step_en) begin
 			eth_tx_er_o <= 1'b0;
 			case (tx_st_q)
@@ -738,11 +769,13 @@ module mp_eth_gmii #(
 						end
 					end else begin
 						/* Should never happen due to store-and-forward DMA; protect cleanly */
-						eth_tx_en_o        <= 1'b0;
-						eth_txd_o          <= 8'd0;
-						tx_eof_done_bin_q  <= tx_done_bin_next;
-						tx_eof_done_gray_q <= tx_done_gray_next;
-						tx_st_q            <= TX_IDLE;
+						eth_tx_en_o         <= 1'b0;
+						eth_txd_o           <= 8'd0;
+						tx_eof_done_bin_q   <= tx_done_bin_next;
+						tx_eof_done_gray_q  <= tx_done_gray_next;
+						tx_wire_done_bin_q  <= tx_wire_done_bin_next;
+						tx_wire_done_gray_q <= tx_wire_done_gray_next;
+						tx_st_q             <= TX_IDLE;
 					end
 				end
 
@@ -822,10 +855,13 @@ module mp_eth_gmii #(
 				TX_IFG: begin
 					eth_tx_en_o <= 1'b0;
 					eth_txd_o   <= 8'd0;
-					if (tx_cnt_q == 5'd0)
-						tx_st_q <= TX_IDLE;
-					else
+					if (tx_cnt_q == 5'd0) begin
+						tx_wire_done_bin_q  <= tx_wire_done_bin_next;
+						tx_wire_done_gray_q <= tx_wire_done_gray_next;
+						tx_st_q             <= TX_IDLE;
+					end else begin
 						tx_cnt_q <= tx_cnt_q - 5'd1;
+					end
 				end
 
 				default: tx_st_q <= TX_IDLE;
@@ -1193,7 +1229,8 @@ module mp_eth_gmii #(
 		rx_speed_valid_q,
 		rx_clk_alive_q,
 		rx_speed_q,
-		10'd0,
+		9'd0,
+		tx_mac_busy,
 		dma_tx_halt,
 		(rx_ring_head == rx_ring_tail_q),
 		(tx_ring_head == tx_ring_tail_q),
