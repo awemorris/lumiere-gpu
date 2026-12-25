@@ -28,25 +28,35 @@ static const char *ghci_stub_get_timeline_name(struct dma_fence *fence)
 	return "ghci_aborted";
 }
 
+static void ghci_stub_fence_release(struct dma_fence *fence)
+{
+	struct ghci_hw_fence *hf = container_of(fence, struct ghci_hw_fence, base);
+
+	kfree_rcu(hf, base.rcu);
+}
+
 static const struct dma_fence_ops ghci_stub_fence_ops = {
 	.get_driver_name = ghci_stub_get_driver_name,
 	.get_timeline_name = ghci_stub_get_timeline_name,
+	.release = ghci_stub_fence_release,
 };
 
-static struct dma_fence *ghci_make_aborted_fence(struct ghci_device *gdev,
+/*
+ * KMS-3: Initialize a caller-preallocated ghci_hw_fence as an already-signaled
+ * error fence with zero memory allocation inside the dma_fence signalling path.
+ */
+static struct dma_fence *ghci_init_aborted_fence(struct ghci_device *gdev,
+						 struct ghci_hw_fence *hf,
 						 int err)
 {
-	struct dma_fence *fence;
+	if (!hf)
+		return ERR_PTR(err ? err : -ENOMEM);
 
-	fence = kzalloc(sizeof(*fence), GFP_KERNEL);
-	if (!fence)
-		return ERR_PTR(-ENOMEM);
-
-	dma_fence_init(fence, &ghci_stub_fence_ops, &gdev->fence_lock,
+	dma_fence_init(&hf->base, &ghci_stub_fence_ops, &gdev->fence_lock,
 		       gdev->fence_context, 0);
-	dma_fence_set_error(fence, err);
-	dma_fence_signal(fence);
-	return fence;
+	dma_fence_set_error(&hf->base, err);
+	dma_fence_signal(&hf->base);
+	return &hf->base;
 }
 
 static struct dma_fence *ghci_sched_run_job(struct drm_sched_job *sched_job)
@@ -62,15 +72,14 @@ static struct dma_fence *ghci_sched_run_job(struct drm_sched_job *sched_job)
 	u32 i;
 	int ret = 0;
 
+	/* KMS-3: Consume the hw_fence pre-allocated in ghci_job_alloc() so
+	 * run_job() performs zero GFP_KERNEL allocations on any path. */
+	hf = job->hw_fence;
+	job->hw_fence = NULL;
+
 	if (!READ_ONCE(gdev->running) ||
 	    READ_ONCE(vm->state) != DRM_GHCI_VM_USABLE)
-		return ghci_make_aborted_fence(gdev, -ECANCELED);
-
-	/* Pre-allocate hardware fence before taking ring_lock or emitting any
-	 * packet so we can never fail ENOMEM after packets enter the ring. */
-	hf = ghci_hw_fence_alloc();
-	if (!hf)
-		return ghci_make_aborted_fence(gdev, -ENOMEM);
+		return ghci_init_aborted_fence(gdev, hf, -ECANCELED);
 
 	/* L-35: Lock order is vm_comp_lock -> ring_lock so vm_comp_buf is
 	 * serialized across fence waits against concurrent VRAM clears. */
@@ -83,8 +92,7 @@ static struct dma_fence *ghci_sched_run_job(struct drm_sched_job *sched_job)
 		mutex_unlock(&gdev->ring_lock);
 		if (is_bind)
 			mutex_unlock(&gdev->vm_comp_lock);
-		kfree(hf);
-		return ghci_make_aborted_fence(gdev, -ECANCELED);
+		return ghci_init_aborted_fence(gdev, hf, -ECANCELED);
 	}
 	reset_epoch = atomic64_read(&gdev->reset_epoch);
 
@@ -252,38 +260,61 @@ static struct dma_fence *ghci_sched_run_job(struct drm_sched_job *sched_job)
 		mutex_unlock(&gdev->ring_lock);
 		if (is_bind)
 			mutex_unlock(&gdev->vm_comp_lock);
-		kfree(hf);
-		return ghci_make_aborted_fence(gdev, ret);
+		return ghci_init_aborted_fence(gdev, hf, ret);
 	}
 
 	fence = ghci_ring_submit_fence_prealloc_locked(gdev, hf);
 	if (IS_ERR(fence)) {
 		int ferr = PTR_ERR(fence);
 
+		/* KMS-3: On error, ghci_ring_submit_fence_prealloc_locked()
+		 * leaves hf untouched and owned by us — reuse hf directly. */
 		if (unretired_on_ring && READ_ONCE(gdev->running) &&
-		    atomic64_read(&gdev->reset_epoch) == (s64)reset_epoch) {
-			struct ghci_hw_fence *rhf = ghci_hw_fence_alloc();
-
-			if (rhf) {
-				fence = ghci_ring_queue_reset_fence_locked(gdev, rhf,
-									   ferr);
-				mutex_unlock(&gdev->ring_lock);
-				if (is_bind)
-					mutex_unlock(&gdev->vm_comp_lock);
-				ghci_request_reset(gdev, reset_epoch);
-				return fence;
-			}
+		    atomic64_read(&gdev->reset_epoch) == (s64)reset_epoch &&
+		    hf) {
+			fence = ghci_ring_queue_reset_fence_locked(gdev, hf,
+								   ferr);
+			mutex_unlock(&gdev->ring_lock);
+			if (is_bind)
+				mutex_unlock(&gdev->vm_comp_lock);
+			ghci_request_reset(gdev, reset_epoch);
+			return fence;
 		}
 		mutex_unlock(&gdev->ring_lock);
 		if (is_bind)
 			mutex_unlock(&gdev->vm_comp_lock);
-		return ghci_make_aborted_fence(gdev, ferr);
+		return ghci_init_aborted_fence(gdev, hf, ferr);
 	}
 	mutex_unlock(&gdev->ring_lock);
 	if (is_bind)
 		mutex_unlock(&gdev->vm_comp_lock);
 
 	return fence;
+}
+
+static void ghci_sched_stop_poll(struct ghci_device *gdev)
+{
+	unsigned long flags;
+
+	spin_lock_irqsave(&gdev->fence_lock, flags);
+	gdev->poll_stopped = true;
+	spin_unlock_irqrestore(&gdev->fence_lock, flags);
+
+	hrtimer_cancel(&gdev->poll_timer);
+
+	spin_lock_irqsave(&gdev->fence_lock, flags);
+	gdev->poll_running = false;
+	gdev->poll_requested = false;
+	spin_unlock_irqrestore(&gdev->fence_lock, flags);
+}
+
+static void ghci_sched_resume_poll(struct ghci_device *gdev)
+{
+	unsigned long flags;
+
+	spin_lock_irqsave(&gdev->fence_lock, flags);
+	gdev->poll_stopped = false;
+	spin_unlock_irqrestore(&gdev->fence_lock, flags);
 }
 
 static void ghci_recover(struct ghci_device *gdev,
@@ -303,7 +334,7 @@ static void ghci_recover(struct ghci_device *gdev,
 
 	/* L-03: pass bad_job so drm_sched returns it to pending_list for free_job. */
 	drm_sched_stop(&gdev->sched, bad_job);
-	hrtimer_cancel(&gdev->poll_timer);
+	ghci_sched_stop_poll(gdev);
 
 	fault_info = ghci_read(gdev, GHCI_REG_FAULT_INFO);
 	fault_session = GHCI_FAULT_SESSION_ID(ghci_read(gdev, GHCI_REG_FAULT_SESSION));
@@ -353,6 +384,8 @@ static void ghci_recover(struct ghci_device *gdev,
 	ghci_vm_put(offending_vm);
 
 	WRITE_ONCE(gdev->in_recovery, false);
+	if (READ_ONCE(gdev->running))
+		ghci_sched_resume_poll(gdev);
 	drm_sched_start(&gdev->sched);
 	mutex_unlock(&gdev->reset_lock);
 }
@@ -435,6 +468,9 @@ static void ghci_job_cleanup_payload(struct ghci_job *job)
 	for (i = 0; i < job->num_bind_ops; i++)
 		kfree(job->bind_ops[i].segs);
 	kfree(job->bind_ops);
+
+	kfree(job->hw_fence);
+	job->hw_fence = NULL;
 
 	ghci_vm_free_unref_vmas(job);
 }
@@ -596,32 +632,43 @@ static enum hrtimer_restart ghci_poll_timer_fn(struct hrtimer *timer)
 	u32 irq_stat;
 	bool keep_polling;
 
+	/* KMS-2: Clear poll_requested before draining so any concurrent kick
+	 * arriving during this tick keeps the timer armed. */
+	spin_lock_irqsave(&gdev->fence_lock, flags);
+	gdev->poll_requested = false;
+	spin_unlock_irqrestore(&gdev->fence_lock, flags);
+
 	ghci_fence_process(gdev);
 
 	irq_stat = ghci_read(gdev, GHCI_REG_IRQ_STATUS);
+	if (irq_stat) {
+		ghci_write(gdev, GHCI_REG_IRQ_STATUS, irq_stat);
+		(void)ghci_read(gdev, GHCI_REG_IRQ_STATUS);
+	}
 	if (irq_stat & GHCI_IRQ_FENCE) {
-		ghci_write(gdev, GHCI_REG_IRQ_STATUS, GHCI_IRQ_FENCE);
+		ghci_fence_process(gdev);
 		wake_up_all(&gdev->fence_wq);
 	}
 	/* L-19: drain display events and wake disp_wq in polled mode too. */
 	if (irq_stat & GHCI_IRQ_DISPLAY) {
-		ghci_write(gdev, GHCI_REG_IRQ_STATUS, GHCI_IRQ_DISPLAY);
 		ghci_disp_poll_all(gdev);
 		wake_up_all(&gdev->disp_wq);
 	} else if (READ_ONCE(gdev->has_display)) {
 		ghci_disp_poll_all(gdev);
 	}
 	if (irq_stat & (GHCI_IRQ_FAULT | GHCI_IRQ_WATCHDOG)) {
-		ghci_write(gdev, GHCI_REG_IRQ_STATUS,
-			   irq_stat & (GHCI_IRQ_FAULT | GHCI_IRQ_WATCHDOG));
 		wake_up_all(&gdev->fence_wq);
 		wake_up_all(&gdev->disp_wq);
 		ghci_sched_queue_fault(gdev);
 	}
 
 	spin_lock_irqsave(&gdev->fence_lock, flags);
-	keep_polling = !list_empty(&gdev->pending_fences) &&
-		       READ_ONCE(gdev->running);
+	keep_polling = !gdev->poll_stopped &&
+		       READ_ONCE(gdev->running) &&
+		       (!list_empty(&gdev->pending_fences) ||
+			gdev->poll_requested);
+	if (!keep_polling)
+		gdev->poll_running = false;
 	spin_unlock_irqrestore(&gdev->fence_lock, flags);
 
 	if (!keep_polling)
@@ -633,11 +680,27 @@ static enum hrtimer_restart ghci_poll_timer_fn(struct hrtimer *timer)
 
 void ghci_sched_kick_poll(struct ghci_device *gdev)
 {
-	if (gdev->polled && gdev->sched_ready &&
-	    !hrtimer_active(&gdev->poll_timer))
-		hrtimer_start(&gdev->poll_timer,
-			      ns_to_ktime(GHCI_POLL_INTERVAL_NS),
-			      HRTIMER_MODE_REL);
+	unsigned long flags;
+
+	if (!gdev->polled || !READ_ONCE(gdev->sched_ready))
+		return;
+
+	/*
+	 * KMS-2: Coordinate start/stop strictly under fence_lock so a fence
+	 * added after ghci_poll_timer_fn() unlocks fence_lock and before it
+	 * returns HRTIMER_NORESTART never leaves the timer stopped.
+	 */
+	spin_lock_irqsave(&gdev->fence_lock, flags);
+	if (!gdev->poll_stopped && READ_ONCE(gdev->running)) {
+		gdev->poll_requested = true;
+		if (!gdev->poll_running) {
+			gdev->poll_running = true;
+			hrtimer_start(&gdev->poll_timer,
+				      ns_to_ktime(GHCI_POLL_INTERVAL_NS),
+				      HRTIMER_MODE_REL);
+		}
+	}
+	spin_unlock_irqrestore(&gdev->fence_lock, flags);
 }
 
 struct ghci_job *ghci_job_alloc(struct ghci_vm *vm, struct drm_file *file,
@@ -650,9 +713,17 @@ struct ghci_job *ghci_job_alloc(struct ghci_vm *vm, struct drm_file *file,
 	if (!job)
 		return ERR_PTR(-ENOMEM);
 
+	/* KMS-3: Pre-allocate hw_fence in syscall context before run_job(). */
+	job->hw_fence = ghci_hw_fence_alloc();
+	if (!job->hw_fence) {
+		kfree(job);
+		return ERR_PTR(-ENOMEM);
+	}
+
 	job->gdev = vm->gdev;
 	job->vm = ghci_vm_get(vm);
 	if (!job->vm) {
+		kfree(job->hw_fence);
 		kfree(job);
 		return ERR_PTR(-ENOENT);
 	}
@@ -664,6 +735,7 @@ struct ghci_job *ghci_job_alloc(struct ghci_vm *vm, struct drm_file *file,
 				 file->client_id);
 	if (ret) {
 		ghci_vm_put(job->vm);
+		kfree(job->hw_fence);
 		kfree(job);
 		return ERR_PTR(ret);
 	}
@@ -723,8 +795,8 @@ void ghci_sched_fini(struct ghci_device *gdev)
 	if (!gdev->sched_ready)
 		return;
 
-	gdev->sched_ready = false;
-	hrtimer_cancel(&gdev->poll_timer);
+	WRITE_ONCE(gdev->sched_ready, false);
+	ghci_sched_stop_poll(gdev);
 	cancel_work_sync(&gdev->fault_work);
 
 	drm_sched_wqueue_stop(&gdev->sched);

@@ -259,22 +259,38 @@ struct ghci_hw_fence *ghci_hw_fence_alloc(void)
 
 /*
  * Emits a tracked dma_fence using a caller-preallocated ghci_hw_fence.
- * Ownership of hf is always consumed (either returned as dma_fence or freed).
+ * KMS-3: Reserves ring room BEFORE touching hf or pending_fences so an error
+ * return leaves hf uninitialized and still owned by the caller (allowing
+ * run_job() to reuse hf for a reset/aborted fence with zero allocation).
+ * On success, ownership of hf is transferred to the returned dma_fence.
  */
 struct dma_fence *ghci_ring_submit_fence_prealloc_locked(struct ghci_device *gdev,
 							 struct ghci_hw_fence *hf)
 {
 	unsigned long flags;
 	u32 p[6];
+	u32 n = gdev->ring_dwords;
+	u32 need = ARRAY_SIZE(p);
 	u64 seq;
+	u32 i;
 	int ret;
 
 	lockdep_assert_held(&gdev->ring_lock);
+
+	if (!READ_ONCE(gdev->running))
+		return ERR_PTR(-ENODEV);
+	if (n - gdev->wptr < ARRAY_SIZE(p))
+		need += n - gdev->wptr;
+
+	ret = ghci_ring_wait_room_locked(gdev, need);
+	if (ret)
+		return ERR_PTR(ret);
 
 	seq = gdev->fence_emitted + 1;
 	dma_fence_init(&hf->base, &ghci_fence_ops, &gdev->fence_lock,
 		       gdev->fence_context, seq);
 	hf->seq = seq;
+	hf->completed = false;
 	hf->requires_reset = false;
 
 	/*
@@ -287,18 +303,14 @@ struct dma_fence *ghci_ring_submit_fence_prealloc_locked(struct ghci_device *gde
 	spin_unlock_irqrestore(&gdev->fence_lock, flags);
 
 	ghci_fence_packet(gdev, p, seq);
-	ret = ghci_ring_emit_locked(gdev, p, ARRAY_SIZE(p));
-	if (ret) {
-		spin_lock_irqsave(&gdev->fence_lock, flags);
-		if (!hf->completed) {
-			list_del_init(&hf->node);
-			hf->completed = true;
-		}
-		spin_unlock_irqrestore(&gdev->fence_lock, flags);
-		dma_fence_put(&hf->base);
-		dma_fence_put(&hf->base);
-		return ERR_PTR(ret);
-	}
+	if (n - gdev->wptr < ARRAY_SIZE(p))
+		ghci_ring_pad_nowait(gdev);
+	for (i = 0; i < ARRAY_SIZE(p); i++)
+		gdev->ring[gdev->wptr++] = cpu_to_le32(p[i]);
+	if (gdev->wptr == n)
+		gdev->wptr = 0;
+	wmb();
+	ghci_write(gdev, GHCI_REG_RING_WPTR, gdev->wptr);
 
 	gdev->fence_emitted = seq;
 
@@ -323,6 +335,7 @@ struct dma_fence *ghci_ring_queue_reset_fence_locked(struct ghci_device *gdev,
 	dma_fence_init(&hf->base, &ghci_fence_ops, &gdev->fence_lock,
 		       gdev->fence_context, gdev->fence_emitted);
 	hf->seq = U64_MAX;
+	hf->completed = false;
 	hf->requires_reset = true;
 	dma_fence_set_error(&hf->base, err ? err : -ETIMEDOUT);
 
@@ -332,19 +345,6 @@ struct dma_fence *ghci_ring_queue_reset_fence_locked(struct ghci_device *gdev,
 	spin_unlock_irqrestore(&gdev->fence_lock, flags);
 
 	return &hf->base;
-}
-
-/*
- * Allocates and emits a tracked dma_fence for the scheduler.
- * Returns a dma_fence reference owned by the caller, or an ERR_PTR.
- */
-struct dma_fence *ghci_ring_submit_fence_locked(struct ghci_device *gdev)
-{
-	struct ghci_hw_fence *hf = ghci_hw_fence_alloc();
-
-	if (!hf)
-		return ERR_PTR(-ENOMEM);
-	return ghci_ring_submit_fence_prealloc_locked(gdev, hf);
 }
 
 u64 ghci_fence_read(struct ghci_device *gdev)

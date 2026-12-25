@@ -814,8 +814,12 @@ irqreturn_t ghci_irq_handler(int irq, void *arg)
 		return IRQ_NONE;
 
 	/* L-19: W1C clear IRQ_STATUS BEFORE draining display/event rings so
-	 * events arriving during the drain re-assert IRQ_STATUS cleanly. */
+	 * events arriving during the drain re-assert IRQ_STATUS cleanly.
+	 * KMS-1: Read back IRQ_STATUS to flush the posted PCIe W1C write; the
+	 * MMIO read completion guarantees prior device DMA writes are visible
+	 * and subsequent events trigger a clean 0->1 MSI transition. */
 	ghci_write(gdev, GHCI_REG_IRQ_STATUS, status);
+	(void)ghci_read(gdev, GHCI_REG_IRQ_STATUS);
 
 	if (status & GHCI_IRQ_DISPLAY) {
 		ghci_disp_irq(gdev);

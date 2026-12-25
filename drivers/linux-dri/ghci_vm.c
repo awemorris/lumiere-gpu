@@ -209,8 +209,9 @@ struct ghci_pt_page {
 	bool is_root;
 };
 
-int ghci_pt_alloc_session(struct ghci_device *gdev, u32 session_id, bool is_root,
-			  u32 bytes, u32 align, u64 *pa_out)
+static int ghci_pt_alloc_session_gfp(struct ghci_device *gdev, u32 session_id,
+				     bool is_root, u32 bytes, u32 align,
+				     u64 *pa_out, gfp_t gfp)
 {
 	struct ghci_pt_block *blk;
 	u32 page_sz = gdev->table_page_bytes ? gdev->table_page_bytes : PAGE_SIZE;
@@ -224,8 +225,8 @@ int ghci_pt_alloc_session(struct ghci_device *gdev, u32 session_id, bool is_root
 	num_pages = DIV_ROUND_UP(bytes, page_sz);
 	bytes = num_pages * page_sz;
 
-	blk = kzalloc(sizeof(*blk), GFP_KERNEL);
-	pages = kcalloc(num_pages, sizeof(*pages), GFP_KERNEL);
+	blk = kzalloc(sizeof(*blk), gfp);
+	pages = kcalloc(num_pages, sizeof(*pages), gfp);
 	if (!blk || !pages) {
 		kfree(blk);
 		kfree(pages);
@@ -233,7 +234,7 @@ int ghci_pt_alloc_session(struct ghci_device *gdev, u32 session_id, bool is_root
 	}
 
 	for (i = 0; i < num_pages; i++) {
-		pages[i] = kzalloc(sizeof(*pages[i]), GFP_KERNEL);
+		pages[i] = kzalloc(sizeof(*pages[i]), gfp);
 		if (!pages[i]) {
 			while (i--)
 				kfree(pages[i]);
@@ -273,7 +274,7 @@ int ghci_pt_alloc_session(struct ghci_device *gdev, u32 session_id, bool is_root
 			alloc_sz = bytes + eff_align;
 
 		blk->cpu = dma_alloc_coherent(&gdev->pdev->dev, alloc_sz, &dma,
-					      GFP_KERNEL);
+					      gfp);
 		if (!blk->cpu) {
 			for (i = 0; i < num_pages; i++)
 				kfree(pages[i]);
@@ -301,6 +302,13 @@ int ghci_pt_alloc_session(struct ghci_device *gdev, u32 session_id, bool is_root
 	kfree(pages);
 	*pa_out = blk->base_pa;
 	return 0;
+}
+
+int ghci_pt_alloc_session(struct ghci_device *gdev, u32 session_id, bool is_root,
+			  u32 bytes, u32 align, u64 *pa_out)
+{
+	return ghci_pt_alloc_session_gfp(gdev, session_id, is_root, bytes,
+					 align, pa_out, GFP_KERNEL);
 }
 
 int ghci_pt_alloc(struct ghci_device *gdev, u32 bytes, u32 align, u64 *pa_out)
@@ -1475,9 +1483,11 @@ static int ghci_emit_vm_unmap_range(struct ghci_device *gdev, u32 session_id,
 
 			if (req_bytes <= buf_bytes)
 				req_bytes = buf_bytes * 2;
+			/* KMS-3: Avoid direct reclaim (__GFP_DIRECT_RECLAIM)
+			 * while vm_comp_lock is held (reachable from run_job). */
 			new_buf = dma_alloc_coherent(&gdev->pdev->dev,
 						     req_bytes, &new_dma,
-						     GFP_KERNEL);
+						     GFP_ATOMIC);
 			mutex_lock(&gdev->ring_lock);
 			if (!new_buf) {
 				ret = -ENOMEM;
@@ -1504,9 +1514,10 @@ static int ghci_emit_vm_unmap_range(struct ghci_device *gdev, u32 session_id,
 			dma_free_coherent(&gdev->pdev->dev, buf_bytes, comp_buf,
 					  comp_dma);
 		} else {
-			/* L-43(d): Reclaim timed-out temp unmap buffer after CTRL.RESET. */
+			/* L-43(d) / KMS-3: Reclaim timed-out temp unmap buffer
+			 * after CTRL.RESET without direct reclaim. */
 			struct ghci_zombie_comp_buf *zb =
-				kzalloc(sizeof(*zb), GFP_KERNEL);
+				kzalloc(sizeof(*zb), GFP_ATOMIC);
 			if (zb) {
 				zb->cpu = comp_buf;
 				zb->dma = comp_dma;
@@ -1642,9 +1653,15 @@ static int ghci_emit_vm_map_segs(struct ghci_device *gdev, u32 session_id,
 					GhciVmMapComp *scomp = gdev->vm_comp_buf;
 					u32 sst;
 
-					ret = ghci_pt_alloc_session(gdev, session_id,
-								    false, req_bytes,
-								    req_align, &pt_pa);
+					/* KMS-3: Avoid direct reclaim while
+					 * vm_comp_lock is held (run_job path). */
+					ret = ghci_pt_alloc_session_gfp(gdev,
+									session_id,
+									false,
+									req_bytes,
+									req_align,
+									&pt_pa,
+									GFP_ATOMIC);
 					mutex_lock(&gdev->ring_lock);
 					if (ret)
 						return ret;

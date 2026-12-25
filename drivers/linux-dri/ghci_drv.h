@@ -141,6 +141,9 @@ struct ghci_device {
 	struct list_head pending_fences;
 	u64 fence_context;
 	struct hrtimer poll_timer;
+	bool poll_running;		/* KMS-2: timer armed or in callback */
+	bool poll_requested;		/* KMS-2: kick arrived while callback running */
+	bool poll_stopped;		/* KMS-2: suppressed during recover/fini */
 
 	/* GPU scheduler and reset/fault recovery. */
 	struct drm_gpu_scheduler sched;
@@ -310,6 +313,7 @@ struct ghci_job {
 	struct ghci_device *gdev;
 	struct ghci_vm *vm;
 	enum ghci_job_type type;
+	struct ghci_hw_fence *hw_fence;	/* KMS-3: pre-allocated before run_job() */
 
 	/* Referenced GEM objects kept alive until free_job(). */
 	struct drm_gem_object **bos;
@@ -518,7 +522,6 @@ struct dma_fence *ghci_ring_submit_fence_prealloc_locked(struct ghci_device *gde
 struct dma_fence *ghci_ring_queue_reset_fence_locked(struct ghci_device *gdev,
 						     struct ghci_hw_fence *hf,
 						     int err);
-struct dma_fence *ghci_ring_submit_fence_locked(struct ghci_device *gdev);
 
 /* ghci_gem.c */
 struct drm_gem_object *ghci_gem_create_object(struct drm_device *drm,
