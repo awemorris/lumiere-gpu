@@ -1094,10 +1094,19 @@ module moonphaser_xcku5p_top #(
 				.intx_o        (pcie_intx_u)
 			);
 
+			/* Register combined PCIe IRQ in pcie_user_clk before crossing to periph_clk */
+			reg pcie_irq_u_q;
+			always @(posedge pcie_user_clk or negedge pcie_user_rst_n) begin
+				if (!pcie_user_rst_n)
+					pcie_irq_u_q <= 1'b0;
+				else
+					pcie_irq_u_q <= (|pcie_msi_u) || (|pcie_intx_u);
+			end
+
 			/* Sync PCIe status/reset into periph_clk and IRQs into cpu_clk */
 			am_sync sync_pcie_rst_fb (.clk(periph_clk), .rst_n(periph_rst_n), .d(pcie_user_rst_n), .q(pcie_rst_eff_p));
 			am_sync sync_pcie_lnk    (.clk(periph_clk), .rst_n(periph_rst_n), .d(pcie_lnk_up_u),   .q(pcie_lnk_up_p));
-			am_sync sync_pcie_irq_p  (.clk(periph_clk), .rst_n(periph_rst_n), .d((|pcie_msi_u) || (|pcie_intx_u)), .q(pcie_irq_p));
+			am_sync sync_pcie_irq_p  (.clk(periph_clk), .rst_n(periph_rst_n), .d(pcie_irq_u_q),    .q(pcie_irq_p));
 			am_sync #(.W(8)) sync_pcie_msi  (.clk(cpu_clk), .rst_n(cpu_rst_n), .d(pcie_msi_u),  .q(pcie_msi_cpu_sync));
 			am_sync #(.W(4)) sync_pcie_intx (.clk(cpu_clk), .rst_n(cpu_rst_n), .d(pcie_intx_u), .q(pcie_intx_cpu_sync));
 		end else begin : g_no_pcierp
