@@ -1240,7 +1240,7 @@ module moonphaser_xcku5p_top #(
 			assign pcie_txp           = 4'd0;
 			assign pcie_txn           = 4'd0;
 `else
-		begin : g_no_pcierp
+		if (1) begin : g_no_pcierp
 `endif
 			assign pcie_rst_eff_p     = 1'b0;
 			assign pcie_lnk_up_p      = 1'b0;
