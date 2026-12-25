@@ -24,7 +24,7 @@
  *   0x01C  RP_MSI_PENDING      (RW1C) [7:0] MSI vector pending bits
  *   0x020  RP_MSI_STATUS       (RO)   [7:0] msi_pending & msi_enable (= irq_o)
  *   0x024  RP_INTX_STATUS      (RO)   [3:0] live virtual-wire INTA..D (= intx_o)
- *   0x028  RP_CPL_TIMEOUT      (RW)   [23:0] completion timeout cycles (rst 4000000 = 16 ms)
+ *   0x028  RP_CPL_TIMEOUT      (RW)   [23:0] completion timeout cycles (rst 125000 = 500 us)
  *   0x02C  RP_DMA_BASE_LO      (RW)   Inbound UMA base[31:0] (rst 0x8000_0000)
  *   0x030  RP_DMA_BASE_HI      (RW)   Inbound UMA base[63:32] (rst 0x0000_0000)
  *   0x034  RP_DMA_LIMIT_LO     (RW)   Inbound UMA limit[31:0] (rst 0xBFFF_FFFF)
@@ -43,7 +43,7 @@ module mp_pcie_rp_csr #(
 	parameter [63:0] DEFAULT_MSI_ADDR  = 64'h0000_0000_FEE0_0000,
 	parameter [63:0] DEFAULT_DMA_BASE  = 64'h0000_0000_8000_0000,
 	parameter [63:0] DEFAULT_DMA_LIMIT = 64'h0000_0000_BFFF_FFFF,
-	parameter [23:0] DEFAULT_TIMEOUT   = 24'd4_000_000
+	parameter [23:0] DEFAULT_TIMEOUT   = 24'd125_000
 ) (
 	input  wire        clk,
 	input  wire        rst_n,
