@@ -298,7 +298,6 @@ module mp_eth_gmii #(
 	reg        rx_drop_bad_crc_q;
 	reg        rx_strip_fcs_q;
 	reg        phy_rst_n_q;
-	reg        loopback_q;
 
 	reg [4:0]  irq_stat_q;
 	reg [4:0]  irq_en_q;
@@ -884,23 +883,21 @@ module mp_eth_gmii #(
 	end
 	wire rx_mac_rst_n = rx_rst_s2;
 
-	(* ASYNC_REG = "TRUE" *) reg [1:0] rx_cfg_s1, rx_cfg_s2;
+	(* ASYNC_REG = "TRUE" *) reg rx_sp100_s1, rx_sp100_s2;
 	always @(posedge eth_rx_clk_i or negedge rx_mac_rst_n) begin
 		if (!rx_mac_rst_n) begin
-			rx_cfg_s1 <= 2'b00;
-			rx_cfg_s2 <= 2'b00;
+			rx_sp100_s1 <= 1'b0;
+			rx_sp100_s2 <= 1'b0;
 		end else begin
-			rx_cfg_s1 <= {loopback_q, speed_100_q};
-			rx_cfg_s2 <= rx_cfg_s1;
+			rx_sp100_s1 <= speed_100_q;
+			rx_sp100_s2 <= rx_sp100_s1;
 		end
 	end
-	wire rx_sp100_sync = rx_cfg_s2[0];
-	wire rx_lpbk_sync  = rx_cfg_s2[1];
+	wire rx_sp100_sync = rx_sp100_s2;
 
-	/* Optional internal loopback mux (when eth_rx_clk_i is driven or matches gtx_clk) */
-	wire       rxdv_in = rx_lpbk_sync ? eth_tx_en_o : eth_rx_dv_i;
-	wire       rxer_in = rx_lpbk_sync ? eth_tx_er_o : eth_rx_er_i;
-	wire [7:0] rxd_in  = rx_lpbk_sync ? eth_txd_o   : eth_rxd_i;
+	wire       rxdv_in = eth_rx_dv_i;
+	wire       rxer_in = eth_rx_er_i;
+	wire [7:0] rxd_in  = eth_rxd_i;
 
 	localparam [1:0] RX_IDLE     = 2'd0;
 	localparam [1:0] RX_PRE      = 2'd1;
@@ -1213,7 +1210,7 @@ module mp_eth_gmii #(
 
 	wire [31:0] ctrl_word = {
 		23'd0,
-		loopback_q,
+		1'b0, /* bit 8 reserved (loopback removed; use PHY MDIO BMCR[14] or external cable) */
 		phy_rst_n_q,
 		rx_strip_fcs_q,
 		rx_drop_bad_crc_q,
@@ -1258,7 +1255,6 @@ module mp_eth_gmii #(
 			rx_drop_bad_crc_q <= 1'b1;
 			rx_strip_fcs_q    <= 1'b1;
 			phy_rst_n_q       <= 1'b1;
-			loopback_q        <= 1'b0;
 			irq_stat_q        <= 5'd0;
 			irq_en_q          <= 5'd0;
 			mac_lo_q          <= 32'h0011_2233;
@@ -1311,7 +1307,6 @@ module mp_eth_gmii #(
 							rx_strip_fcs_q    <= wr_data[6];
 							phy_rst_n_q       <= wr_data[7];
 						end
-						if (wr_strb[1]) loopback_q <= wr_data[8];
 					end
 					6'd2: begin /* 0x08 IRQ_STAT (RW1C) */
 						if (wr_strb[0])

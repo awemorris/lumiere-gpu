@@ -101,6 +101,10 @@ if {$synth} {
 		[list [file join $topdir $top.v]] \
 		[lsort [glob -nocomplain -directory [file join $topdir lib] *.v]]]
 	read_xdc [file join $topdir $top.xdc]
+	foreach dyn [lsort [glob -nocomplain -directory $topdir *_dyn.tcl]] {
+		puts "vivado-build: reading unmanaged dynamic constraints $dyn"
+		read_xdc -unmanaged $dyn
+	}
 	# The config's `define CFG_NAME lines choose the board's optional parts:
 	# TOP.NAME.xdc (e.g. the XCKU5P's DDR4 ports) and ip.NAME.list.
 	set cfg ""

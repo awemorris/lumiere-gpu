@@ -4,8 +4,11 @@
 ##
 ## Must be loaded with: read_xdc -unmanaged moonphaser_xcku5p_dyn.tcl
 ## Handles all optional blocks (ENABLE_GPU, ENABLE_PCIERP, ENABLE_JTAG_DEBUG,
-## MP1_NO_PCIERP_PORTS) with zero empty-object warnings across all 8 combinations.
+## MP1_NO_PCIERP_PORTS) with zero empty-object warnings across all combinations.
 
+## ============================================================================
+## Conditional Clocks
+## ============================================================================
 ## JTAG BSCANE2 TCK (30 MHz max: USER2 GPU debug + USER3 SoC debug when enabled)
 set _tck_pin [get_pins -quiet -hier -filter {NAME =~ *u_jtag/bscan/TCK}]
 if {[llength $_tck_pin] > 0} {
@@ -22,38 +25,133 @@ if {[llength [get_ports -quiet pcie_refclk_p]] > 0} {
 	set_property PACKAGE_PIN AB7 [get_ports pcie_refclk_p]
 }
 
-## Asynchronous clock domain groups (built dynamically from active clocks only;
-## uses list expansion {*} so Vivado clock collections are never stringified)
-set _cg_args {}
-foreach _grp [list \
-	[get_clocks -quiet -include_generated_clocks ddr4_clk] \
-	[get_clocks -quiet -include_generated_clocks pcie_refclk] \
-	[get_clocks -quiet -of_objects [get_pins -quiet -hier -filter {NAME =~ *u_clk/mmcm_soc/CLKOUT0}]] \
-	[get_clocks -quiet -of_objects [get_pins -quiet -hier -filter {NAME =~ *u_clk/mmcm_soc/CLKOUT1}]] \
-	[get_clocks -quiet -of_objects [get_pins -quiet -hier -filter {NAME =~ *u_clk/mmcm_soc/CLKOUT2}]] \
-	[get_clocks -quiet -include_generated_clocks -of_objects [get_pins -quiet -hier -filter {NAME =~ *u_clk/mmcm_px_eth/CLKOUT1 || NAME =~ *u_clk/mmcm_px_eth/CLKOUT3}]] \
-	[get_clocks -quiet -of_objects [get_pins -quiet -hier -filter {NAME =~ *u_clk/mmcm_px_eth/CLKOUT2}]] \
-	[get_clocks -quiet eth_rx_clk] \
-	[get_clocks -quiet tck] \
-	[get_clocks -quiet tck_dbg] \
-] {
-	if {[llength $_grp] > 0} {
-		lappend _cg_args -group $_grp
+## ============================================================================
+## Bounded CDC Constraints (set_max_delay -datapath_only + 27 Gray set_bus_skew)
+## ============================================================================
+## Active CDC pairs are constrained with clock-to-clock set_max_delay -datapath_only
+## instead of set_clock_groups -asynchronous (which would silently override
+## set_max_delay in Vivado). Gray-coded pointer/counter crossings additionally
+## enforce set_bus_skew strictly below one period of the faster clock.
+
+set _per_clk      [get_clocks -quiet -of_objects [get_pins -quiet -hier -filter {NAME =~ *u_clk/mmcm_soc/CLKOUT2}]]
+set _cpu_clk      [get_clocks -quiet -of_objects [get_pins -quiet -hier -filter {NAME =~ *u_clk/mmcm_soc/CLKOUT1}]]
+set _gpu_clk      [get_clocks -quiet -of_objects [get_pins -quiet -hier -filter {NAME =~ *u_clk/mmcm_soc/CLKOUT0}]]
+set _ui_clk       [get_clocks -quiet mmcm_clkout0]
+set _gtx_clk      [get_clocks -quiet -of_objects [get_pins -quiet -hier -filter {NAME =~ *u_clk/mmcm_px_eth/CLKOUT2}]]
+set _eth_rx_clk   [get_clocks -quiet eth_rx_clk]
+set _pclk_clk     [get_clocks -quiet -of_objects [get_pins -quiet -hier -filter {NAME =~ *u_clk/mmcm_px_eth/CLKOUT1}]]
+set _pclk5_clk    [get_clocks -quiet -of_objects [get_pins -quiet -hier -filter {NAME =~ *u_clk/mmcm_px_eth/CLKOUT3}]]
+set _tck_clk      [get_clocks -quiet tck]
+set _tck_dbg_clk  [get_clocks -quiet tck_dbg]
+set _pcie_ref_clk [get_clocks -quiet pcie_refclk]
+set _pcie_usr_clk [get_clocks -quiet -of_objects [get_pins -quiet -hier -filter {NAME =~ *u_pcie_rp/*user_clk*}]]
+
+## Scale per->cpu max_delay and u_cpu_cdc Gray bus_skew when cpu_raw <= 3.0 ns (400 MHz)
+set _cpu_period 5.000
+if {[llength $_cpu_clk] > 0} {
+	set _cp [get_property -quiet PERIOD [lindex $_cpu_clk 0]]
+	if {$_cp ne ""} {
+		set _cpu_period $_cp
 	}
 }
-if {[llength $_cg_args] >= 4} {
-	set_clock_groups -asynchronous {*}$_cg_args
+set _per_to_cpu_max [expr {$_cpu_period <= 3.0 ? 4.000 : 5.000}]
+set _cpu_cdc_skew   [expr {$_cpu_period <= 3.0 ? 2.500 : 5.000}]
+
+proc _mp1_max_delay {src dst val} {
+	if {[llength $src] > 0 && [llength $dst] > 0} {
+		set_max_delay -datapath_only -from $src -to $dst $val
+	}
 }
 
-## HDMI0 TMDS 10:1 DDR serializer multicycle handoff (pclk 25 MHz -> pclk_5x 125 MHz)
-set _pclk_clk [get_clocks -quiet -of_objects [get_pins -quiet -hier -filter {NAME =~ *u_clk/mmcm_px_eth/CLKOUT1}]]
-set _tmds_sh  [get_cells -quiet -hier -filter {NAME =~ *tmds_sh_reg*}]
+proc _mp1_bus_skew {src_pat dst_pat val} {
+	set _s [get_cells -quiet -hier -filter "NAME =~ $src_pat"]
+	set _d [get_cells -quiet -hier -filter "NAME =~ $dst_pat"]
+	if {[llength $_s] > 0 && [llength $_d] > 0} {
+		set_bus_skew -from $_s -to $_d $val
+	}
+}
+
+## Core active CDC clock pairs
+_mp1_max_delay $_per_clk     $_cpu_clk     $_per_to_cpu_max
+_mp1_max_delay $_cpu_clk     $_per_clk     10.000
+_mp1_max_delay $_per_clk     $_ui_clk       5.000
+_mp1_max_delay $_ui_clk      $_per_clk     10.000
+_mp1_max_delay $_per_clk     $_gtx_clk      8.000
+_mp1_max_delay $_gtx_clk     $_per_clk      8.000
+_mp1_max_delay $_per_clk     $_eth_rx_clk   8.000
+_mp1_max_delay $_eth_rx_clk  $_per_clk      8.000
+_mp1_max_delay $_tck_dbg_clk $_per_clk     10.000
+_mp1_max_delay $_per_clk     $_tck_dbg_clk 10.000
+
+## GPU clock pairs (when ENABLE_GPU=1) or false paths on unused GPU/HDMI clocks (when ENABLE_GPU=0)
+set _has_gpu [expr {[llength [get_cells -quiet -hier -filter {NAME =~ *g_gpu.u_gpu*}]] > 0}]
+if {$_has_gpu} {
+	_mp1_max_delay $_per_clk  $_gpu_clk  5.000
+	_mp1_max_delay $_gpu_clk  $_per_clk 10.000
+	_mp1_max_delay $_gpu_clk  $_pclk_clk 10.000
+	_mp1_max_delay $_pclk_clk $_gpu_clk   5.000
+	_mp1_max_delay $_gpu_clk  $_tck_clk  10.000
+	_mp1_max_delay $_tck_clk  $_gpu_clk  10.000
+} else {
+	if {[llength $_gpu_clk] > 0} {
+		set_false_path -from $_gpu_clk
+		set_false_path -to   $_gpu_clk
+	}
+	if {[llength $_pclk_clk] > 0 && [llength $_per_clk] > 0} {
+		set_false_path -from $_pclk_clk -to $_per_clk
+		set_false_path -from $_per_clk  -to $_pclk_clk
+	}
+	if {[llength $_pclk5_clk] > 0 && [llength $_per_clk] > 0} {
+		set_false_path -from $_pclk5_clk -to $_per_clk
+		set_false_path -from $_per_clk   -to $_pclk5_clk
+	}
+}
+
+## PCIe RP clock pairs (when ENABLE_PCIERP=1) or isolated pcie_refclk group (when unused)
+if {[llength $_pcie_usr_clk] > 0} {
+	_mp1_max_delay $_per_clk      $_pcie_usr_clk  4.000
+	_mp1_max_delay $_pcie_usr_clk $_per_clk      10.000
+	_mp1_max_delay $_pcie_usr_clk $_cpu_clk      $_per_to_cpu_max
+} elseif {[llength $_pcie_ref_clk] > 0} {
+	set_clock_groups -asynchronous -group $_pcie_ref_clk
+}
+
+## 27 Gray-code CDC bus skew constraints
+## 1..10: u_cpu_cdc (5 AXI4 channels x 2 directions, 4-bit Gray; 5.0 ns @ 200M, 2.5 ns @ 400M)
+foreach _ch {aw ar b g_dist.w g_dist.r} {
+	_mp1_bus_skew "u_cpu_cdc/${_ch}/w_gray_reg\[*\]" "u_cpu_cdc/${_ch}/r_wgray1_reg\[*\]" $_cpu_cdc_skew
+	_mp1_bus_skew "u_cpu_cdc/${_ch}/r_gray_reg\[*\]" "u_cpu_cdc/${_ch}/w_rgray1_reg\[*\]" $_cpu_cdc_skew
+}
+
+## 11..20: u_mig/u_cdc (5 AXI4 channels x 2 directions, 5-bit Gray; 3.0 ns)
+foreach _ch {aw ar b g_dist.w g_dist.r} {
+	_mp1_bus_skew "u_mig/u_cdc/${_ch}/w_gray_reg\[*\]" "u_mig/u_cdc/${_ch}/r_wgray1_reg\[*\]" 3.000
+	_mp1_bus_skew "u_mig/u_cdc/${_ch}/r_gray_reg\[*\]" "u_mig/u_cdc/${_ch}/w_rgray1_reg\[*\]" 3.000
+}
+
+## 21..24: u_eth TX & RX async FIFOs (12-bit / 11-bit Gray; 8.0 ns)
+_mp1_bus_skew {u_eth/u_tx_cdc/g_w_srst.w_gray_reg[*]} {u_eth/u_tx_cdc/r_wgray1_reg[*]}          8.000
+_mp1_bus_skew {u_eth/u_tx_cdc/r_gray_reg[*]}          {u_eth/u_tx_cdc/g_w_srst.w_rgray1_reg[*]} 8.000
+_mp1_bus_skew {u_eth/u_rx_cdc/g_w_arst.w_gray_reg[*]} {u_eth/u_rx_cdc/r_wgray1_reg[*]}          8.000
+_mp1_bus_skew {u_eth/u_rx_cdc/r_gray_reg[*]}          {u_eth/u_rx_cdc/g_w_arst.w_rgray1_reg[*]} 8.000
+
+## 25..27: u_eth TX EOF, TX wire-done, and RX speed Gray counters (12-bit / 14-bit; 8.0 ns)
+_mp1_bus_skew {u_eth/tx_eof_gray_q_reg[*]}       {u_eth/tx_eof_g1_reg[*]}       8.000
+_mp1_bus_skew {u_eth/tx_wire_done_gray_q_reg[*]} {u_eth/tx_wire_done_g1_reg[*]} 8.000
+_mp1_bus_skew {u_eth/rx_spd_gray_q_reg[*]}       {u_eth/rx_spd_g1_reg[*]}       8.000
+
+## ============================================================================
+## HDMI0 TMDS 10:1 DDR Serializer Multicycle Handoff (pclk 25 MHz -> pclk_5x 125 MHz)
+## ============================================================================
+set _tmds_sh [get_cells -quiet -hier -filter {NAME =~ *tmds_sh_reg*}]
 if {[llength $_pclk_clk] > 0 && [llength $_tmds_sh] > 0} {
 	set_multicycle_path -setup 2 -end -from $_pclk_clk -to $_tmds_sh
 	set_multicycle_path -hold  1 -end -from $_pclk_clk -to $_tmds_sh
 }
 
-## PCIe Gen3 x4 Root Port physical pins (only when PCIe ports are present)
+## ============================================================================
+## PCIe Gen3 x4 Root Port Physical Pins (only when PCIe ports are present)
+## ============================================================================
 if {[llength [get_ports -quiet pcie_perst_n]] > 0} {
 	set_property -dict { PACKAGE_PIN F22 IOSTANDARD LVCMOS18 PULLUP true } [get_ports pcie_perst_n]
 	set_false_path -from [get_ports pcie_perst_n]
@@ -69,7 +167,9 @@ if {[llength [get_ports -quiet {pcie_txp[0]}]] > 0} {
 	set_property PACKAGE_PIN AF2 [get_ports {pcie_rxp[3]}]
 }
 
-## GPU-only reset & diagnostic false paths (only when ENABLE_GPU=1)
+## ============================================================================
+## GPU-Only Reset & Diagnostic False Paths (only when ENABLE_GPU=1)
+## ============================================================================
 set _gpu_crst [get_cells -quiet -hier -filter {NAME =~ *st_crst_n_r_reg*}]
 if {[llength $_gpu_crst] > 0} {
 	set_false_path -from $_gpu_crst

@@ -3,9 +3,9 @@
 ## SPDX-License-Identifier: Zlib
 ##
 ## Every PACKAGE_PIN and IOSTANDARD below is verified directly against:
-##   - /home/awe/101069/XCKU5P售后资料/0-原理图/XCKU5P原理图.pdf (Date 11/10/2025)
+##   - HamGeek XCKU5P board schematic (XCKU5P原理图.pdf, Date 11/10/2025)
 ##   - boards/xcku5p/atg_xcku5p_top.xdc & atg_xcku5p_top.BOARD_LOCAL_DRAM.xdc
-##   - 8.SD卡读写测试/XCKU5P_sd.zip (pins.xdc)
+##   - Vendor SD card pinout reference (XCKU5P_sd.zip / pins.xdc)
 
 ## ============================================================================
 ## Primary Clocks
@@ -133,7 +133,9 @@ set_property -dict { PACKAGE_PIN D13 IOSTANDARD LVCMOS33 }           [get_ports 
 set_false_path -to   [get_ports eth_rst_n]
 ## eth_tx_clk (25 MHz MII) is synchronized via 2-FF ASYNC_REG in eth_gtx_clk (125 MHz)
 set_false_path -from [get_ports eth_tx_clk]
-## GMII 1000BASE-T I/O timing constraints (RTL8211EG: RX tSU>=2.0ns/tHD>=0.5ns, TX tSU=2.0ns/tHD=0.0ns)
+## GMII 1000BASE-T I/O timing constraints (Realtek RTL8211E(G) Datasheet Rev 1.6,
+## Section 10.6.4 Table 64, p. 62: RX tGSUT>=2.5ns -> max_in=8.0-2.5=5.5ns,
+## RX tGHTT>=0.5ns -> min_in=0.5ns; TX tGSUR>=2.0ns, tGHTR>=0.0ns)
 create_generated_clock -name eth_gtx_clk_out -divide_by 1 \
 	-source [get_pins -quiet -hier -filter {NAME =~ *u_clk/mmcm_px_eth/CLKOUT2}] \
 	[get_ports eth_gtx_clk]

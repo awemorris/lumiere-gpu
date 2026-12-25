@@ -233,6 +233,15 @@ module moonphaser_xcku5p_top #(
 	wire        jtag_uart_rx_valid;
 	wire [7:0]  jtag_uart_rx_byte;
 
+	/* Register combinational peripheral IRQ ORs in periph_clk before crossing to cpu_clk */
+	reg [2:0] periph_irq_q;
+	always @(posedge periph_clk or negedge periph_rst_n) begin
+		if (!periph_rst_n)
+			periph_irq_q <= 3'd0;
+		else
+			periph_irq_q <= {uart_irq, eth_irq, sdio_irq};
+	end
+
 	/* Sync PLIC external interrupts into cpu_clk domain (Q-34):
 	 *   IRQ1     = Lumiere GPU, IRQ2 = SDIO, IRQ3 = Ethernet MAC, IRQ4 = UART0
 	 *   IRQ8..15 = PCIe MSI 0..7
@@ -241,7 +250,7 @@ module moonphaser_xcku5p_top #(
 	am_sync #(.W(4)) sync_plic_irq (
 		.clk  (cpu_clk),
 		.rst_n(cpu_rst_eff_n),
-		.d    ({uart_irq, eth_irq, sdio_irq, gpu_irq_p}),
+		.d    ({periph_irq_q, gpu_irq_p}),
 		.q    (irq_cpu_sync)
 	);
 	wire [31:0] plic_ext_irq = {12'd0, pcie_intx_cpu_sync, pcie_msi_cpu_sync, 3'd0, irq_cpu_sync, 1'b0};
