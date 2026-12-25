@@ -1619,20 +1619,21 @@ module mp_mem_xbar_256 #(
 	assign s2_awready = (mw_q == MW_IDLE) && (|w_req) && (w_pick == 2'd2);
 	assign s3_awready = (mw_q == MW_IDLE) && (|w_req) && (w_pick == 2'd3);
 
-	wire m_w_can_load = !m_wvalid || m_wready;
+	wire m_w_can_load    = !m_wvalid || m_wready;
+	wire w_not_timed_out = (w_to_cnt_q < W_BEAT_TIMEOUT);
 
 	assign s0_wready = !w_cur_in_rst && (
-		((mw_q == MW_S0_LO)    && m_w_can_load) ||
-		((mw_q == MW_DECERR_W) && (w_grant_q == 2'd0)));
+		((mw_q == MW_S0_LO)    && m_w_can_load && w_not_timed_out) ||
+		((mw_q == MW_DECERR_W) && (w_grant_q == 2'd0) && w_not_timed_out));
 	assign s1_wready = !w_cur_in_rst && (
-		((mw_q == MW_NARROW)   && (w_grant_q == 2'd1) && m_w_can_load) ||
-		((mw_q == MW_DECERR_W) && (w_grant_q == 2'd1)));
+		((mw_q == MW_NARROW)   && (w_grant_q == 2'd1) && m_w_can_load && w_not_timed_out) ||
+		((mw_q == MW_DECERR_W) && (w_grant_q == 2'd1) && w_not_timed_out));
 	assign s2_wready = !w_cur_in_rst && (
-		((mw_q == MW_NARROW)   && (w_grant_q == 2'd2) && m_w_can_load) ||
-		((mw_q == MW_DECERR_W) && (w_grant_q == 2'd2)));
+		((mw_q == MW_NARROW)   && (w_grant_q == 2'd2) && m_w_can_load && w_not_timed_out) ||
+		((mw_q == MW_DECERR_W) && (w_grant_q == 2'd2) && w_not_timed_out));
 	assign s3_wready = !w_cur_in_rst && (
-		((mw_q == MW_NARROW)   && (w_grant_q == 2'd3) && m_w_can_load) ||
-		((mw_q == MW_DECERR_W) && (w_grant_q == 2'd3)));
+		((mw_q == MW_NARROW)   && (w_grant_q == 2'd3) && m_w_can_load && w_not_timed_out) ||
+		((mw_q == MW_DECERR_W) && (w_grant_q == 2'd3) && w_not_timed_out));
 	assign m_bready  = (mw_q == MW_B);
 
 	/* Combinational 256-bit write-beat packer for S1 (128b), S2 (64b), and S3 (128b) */
@@ -1822,7 +1823,7 @@ module mp_mem_xbar_256 #(
 								w_s_rem_q <= 8'd0; /* Early wlast: finish HI then pad */
 							mw_q <= MW_S0_HI;
 						end
-					end else begin
+					end else if (m_w_can_load) begin
 						w_to_cnt_q <= w_to_cnt_q + 16'd1;
 					end
 				end
@@ -1882,7 +1883,7 @@ module mp_mem_xbar_256 #(
 								w_pack_strb_q <= s12_next_strb;
 								w_s_rem_q     <= w_s_rem_q - 8'd1;
 							end
-						end else begin
+						end else if (m_w_can_load) begin
 							w_to_cnt_q <= w_to_cnt_q + 16'd1;
 						end
 					end else if (w_grant_q == 2'd2) begin
@@ -1910,7 +1911,7 @@ module mp_mem_xbar_256 #(
 								w_pack_strb_q <= s12_next_strb;
 								w_s_rem_q     <= w_s_rem_q - 8'd1;
 							end
-						end else begin
+						end else if (m_w_can_load) begin
 							w_to_cnt_q <= w_to_cnt_q + 16'd1;
 						end
 					end else begin
@@ -1938,7 +1939,7 @@ module mp_mem_xbar_256 #(
 								w_pack_strb_q <= s12_next_strb;
 								w_s_rem_q     <= w_s_rem_q - 8'd1;
 							end
-						end else begin
+						end else if (m_w_can_load) begin
 							w_to_cnt_q <= w_to_cnt_q + 16'd1;
 						end
 					end
