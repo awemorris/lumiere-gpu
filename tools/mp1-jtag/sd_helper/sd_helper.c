@@ -382,6 +382,199 @@ static uint32_t sd_read_sectors(uint64_t lba, uint32_t count, uint32_t *dst, uin
 	return SDH_OK;
 }
 
+static int sd_wait_card_ready(uint32_t *detail_out)
+{
+	uint32_t tries;
+	for (tries = 0; tries < 50000u; tries++) {
+		uint32_t st = 0u;
+		if (sdio_send_cmd(13u, g_rca << 16, CMD_RESP_48 | CMD_CHECK_CRC, &st) != 0) {
+			*detail_out = (4u << 24) | (st & 0xFFFFu);
+			return -1;
+		}
+		uint32_t r1 = mmio_r32(SDIO_RESP0);
+		if ((r1 & R1_ERR_MASK) != 0u) {
+			*detail_out = (5u << 24) | (r1 & 0xFFFFu);
+			return -1;
+		}
+		uint32_t state = (r1 >> 9) & 0xFu;
+		if (state == 4u && (r1 & (1u << 8)) != 0u)
+			return 0;
+	}
+	*detail_out = (6u << 24) | 0xFFFFu;
+	return -1;
+}
+
+static inline uint32_t bmap_is_nonzero(const uint8_t *bmap, uint32_t sec_idx)
+{
+	return (uint32_t)((bmap[sec_idx >> 3] >> (sec_idx & 7u)) & 1u);
+}
+
+static uint32_t sd_write_and_verify(uint64_t lba, uint32_t count,
+                                    const uint32_t *packed_src, const uint8_t *bmap,
+                                    uint32_t use_bmap,
+                                    uint64_t *mismatch_lba_out,
+                                    uint32_t *mismatch_off_out,
+                                    uint32_t *mismatch_val_out,
+                                    uint32_t *detail_out)
+{
+	uint32_t chk = check_bounds(lba, count);
+	if (chk != SDH_OK) {
+		*detail_out = 0u;
+		return chk;
+	}
+
+	/* 1) Write phase: CMD24 (single) or CMD25 (multi) */
+	mmio_w32(SDIO_CTRL, sdio_ctrl_base() | CTRL_TX_FIFO_CLR | CTRL_RX_FIFO_CLR);
+	mmio_w32(SDIO_BLKSIZE, SDH_SECTOR_BYTES);
+	mmio_w32(SDIO_BLKCNT, count);
+
+	uint32_t arg = g_is_sdhc ? (uint32_t)lba : (uint32_t)(lba << 9);
+	uint32_t idx = (count == 1u) ? 24u : 25u;
+	mmio_w32(SDIO_ARG, arg);
+	mmio_w32(SDIO_CMD, idx | CMD_RESP_48 | CMD_CHECK_CRC | CMD_DATA_EN | CMD_DATA_WRITE | CMD_START);
+
+	/* Wait for error-free CMD_DONE before pushing TX data */
+	uint32_t st;
+	do {
+		st = mmio_r32(SDIO_STATUS);
+	} while ((st & ST_CMD_DONE) == 0u);
+
+	uint32_t r1 = mmio_r32(SDIO_RESP0);
+	if ((st & ST_CMD_ERR_MASK) != 0u || (r1 & R1_ERR_MASK) != 0u) {
+		sdio_sw_reset();
+		mmio_w32(SDIO_CLKDIV, 1u);
+		mmio_w32(SDIO_CTRL, sdio_ctrl_base());
+		*detail_out = (1u << 24) | ((st & ST_CMD_ERR_MASK) ? (st & 0xFFFFu) : (r1 & 0xFFFFu));
+		return SDH_ERR_SD_IO;
+	}
+
+	uint32_t src_sec = 0u;
+	uint32_t sec_i;
+	uint32_t wr_err = 0u;
+	for (sec_i = 0u; sec_i < count && wr_err == 0u; sec_i++) {
+		uint32_t is_nz = use_bmap ? bmap_is_nonzero(bmap, sec_i) : 1u;
+		const uint32_t *sec_ptr = is_nz ? (packed_src + (src_sec << 7)) : (const uint32_t *)0;
+		if (is_nz)
+			src_sec++;
+
+		uint32_t w = 0u;
+		while (w < 128u) {
+			st = mmio_r32(SDIO_STATUS);
+			if ((st & ST_DAT_ERR_MASK) != 0u) {
+				wr_err = (2u << 24) | (st & 0xFFFFu);
+				break;
+			}
+			uint32_t lvl = (st >> 16) & 0xFFu;
+			uint32_t space = (lvl < 128u) ? (128u - lvl) : 0u;
+			while (space > 0u && w < 128u) {
+				mmio_w32(SDIO_DATA, is_nz ? sec_ptr[w] : 0u);
+				w++;
+				space--;
+			}
+		}
+	}
+
+	do {
+		st = mmio_r32(SDIO_STATUS);
+	} while ((st & (ST_CMD_BUSY | ST_DAT_BUSY)) != 0u);
+
+	if (wr_err == 0u && (st & (ST_CMD_ERR_MASK | ST_DAT_ERR_MASK)) != 0u)
+		wr_err = (2u << 24) | (st & 0xFFFFu);
+
+	if (count > 1u) {
+		uint32_t st12 = 0u;
+		if (sdio_send_cmd(12u, 0u, CMD_RESP_48 | CMD_CHECK_CRC | CMD_CHECK_BUSY, &st12) != 0) {
+			if (wr_err == 0u)
+				wr_err = (3u << 24) | (st12 & 0xFFFFu);
+		}
+	}
+	if (wr_err != 0u) {
+		*detail_out = wr_err;
+		return SDH_ERR_SD_IO;
+	}
+	if (sd_wait_card_ready(detail_out) != 0)
+		return SDH_ERR_SD_IO;
+
+	/* 2) Readback & compare EVERY written block against expected data/zeros */
+	mmio_w32(SDIO_CTRL, sdio_ctrl_base() | CTRL_RX_FIFO_CLR);
+	mmio_w32(SDIO_BLKSIZE, SDH_SECTOR_BYTES);
+	mmio_w32(SDIO_BLKCNT, count);
+
+	uint32_t rd_idx = (count == 1u) ? 17u : 18u;
+	mmio_w32(SDIO_ARG, arg);
+	mmio_w32(SDIO_CMD, rd_idx | CMD_RESP_48 | CMD_CHECK_CRC | CMD_DATA_EN | CMD_START);
+
+	uint32_t found_mismatch = 0u;
+	uint32_t rd_err = 0u;
+	src_sec = 0u;
+	for (sec_i = 0u; sec_i < count; sec_i++) {
+		uint32_t is_nz = use_bmap ? bmap_is_nonzero(bmap, sec_i) : 1u;
+		const uint32_t *sec_ptr = is_nz ? (packed_src + (src_sec << 7)) : (const uint32_t *)0;
+		if (is_nz)
+			src_sec++;
+
+		uint32_t w = 0u;
+		while (w < 128u) {
+			st = mmio_r32(SDIO_STATUS);
+			uint32_t avail = (st >> 24) & 0xFFu;
+			while (avail > 0u && w < 128u) {
+				uint32_t got_w = mmio_r32(SDIO_DATA);
+				uint32_t exp_w = is_nz ? sec_ptr[w] : 0u;
+				if (!found_mismatch && got_w != exp_w) {
+					uint32_t b;
+					for (b = 0u; b < 4u; b++) {
+						uint32_t eb = (exp_w >> (b << 3)) & 0xFFu;
+						uint32_t gb = (got_w >> (b << 3)) & 0xFFu;
+						if (eb != gb) {
+							found_mismatch = 1u;
+							*mismatch_lba_out = lba + (uint64_t)sec_i;
+							*mismatch_off_out = (w << 2) + b;
+							*mismatch_val_out = (eb << 8) | gb;
+							break;
+						}
+					}
+				}
+				w++;
+				avail--;
+			}
+			if ((st & (ST_CMD_ERR_MASK | ST_DAT_ERR_MASK)) != 0u) {
+				rd_err = (7u << 24) | (st & 0xFFFFu);
+				break;
+			}
+			if ((st & ST_DAT_BUSY) == 0u && (st & ST_DAT_DONE) != 0u && avail == 0u)
+				break;
+		}
+		if (rd_err != 0u || w != 128u) {
+			if (rd_err == 0u)
+				rd_err = (8u << 24) | (st & 0xFFFFu);
+			break;
+		}
+	}
+
+	do {
+		st = mmio_r32(SDIO_STATUS);
+	} while ((st & (ST_CMD_BUSY | ST_DAT_BUSY)) != 0u);
+
+	if (count > 1u) {
+		uint32_t st12 = 0u;
+		if (sdio_send_cmd(12u, 0u, CMD_RESP_48 | CMD_CHECK_CRC | CMD_CHECK_BUSY, &st12) != 0) {
+			if (rd_err == 0u)
+				rd_err = (9u << 24) | (st12 & 0xFFFFu);
+		}
+	}
+
+	if (rd_err != 0u) {
+		*detail_out = rd_err;
+		return SDH_ERR_SD_IO;
+	}
+	if (found_mismatch) {
+		*detail_out = 0u;
+		return SDH_ERR_VERIFY;
+	}
+	*detail_out = 0u;
+	return SDH_OK;
+}
+
 void sd_helper_main(void)
 {
 	volatile sdh_req_t  *req  = (volatile sdh_req_t  *)(uintptr_t)(SDH_CPU_DDR_BASE + SDH_DDR_REQ_OFF);
@@ -411,9 +604,14 @@ void sd_helper_main(void)
 		uint32_t cmd      = req->cmd;
 		uint64_t lba      = req->lba;
 		uint32_t count    = req->count;
+		uint32_t flags    = req->flags;
 		uint32_t data_off = req->data_off;
+		uint32_t aux_off  = req->aux_off;
 		uint32_t status   = SDH_ERR_BAD_CMD;
 		uint32_t detail   = 0u;
+		uint64_t aux_lba  = 0ULL;
+		uint32_t aux_b    = 0u;
+		uint32_t aux_v    = 0u;
 
 		if (cmd == SDH_CMD_INIT) {
 			status = sd_init_card(&detail);
@@ -434,13 +632,45 @@ void sd_helper_main(void)
 					dcache_flush_range((uintptr_t)dst, count << 9);
 				}
 			}
+		} else if (cmd == SDH_CMD_WRITE_VERIFY) {
+			uint32_t use_bmap = (flags & SDH_FLAG_USE_BITMAP) ? 1u : 0u;
+			uint32_t chk = check_bounds(lba, count);
+			if (chk != SDH_OK) {
+				status = chk;
+			} else if ((data_off & (SDH_CACHE_LINE_BYTES - 1u)) != 0u ||
+			           data_off < SDH_DDR_DATA_OFF || data_off >= 0x3F000000u ||
+			           (use_bmap && ((aux_off & (SDH_CACHE_LINE_BYTES - 1u)) != 0u ||
+			                         aux_off < SDH_DDR_BMAP_OFF || aux_off >= 0x3F000000u))) {
+				status = SDH_ERR_BAD_ARG;
+			} else {
+				const uint8_t *bmap = (const uint8_t *)(uintptr_t)(SDH_CPU_DDR_BASE + (uint64_t)aux_off);
+				const uint32_t *src = (const uint32_t *)(uintptr_t)(SDH_CPU_DDR_BASE + (uint64_t)data_off);
+				uint32_t nz_sectors = count;
+
+				if (use_bmap) {
+					/* Invalidate bitmap cache line so CPU reads fresh JTAG data */
+					dcache_inval_range((uintptr_t)bmap, SDH_BMAP_BYTES);
+					nz_sectors = 0u;
+					uint32_t i;
+					for (i = 0u; i < count; i++) {
+						if (bmap_is_nonzero(bmap, i))
+							nz_sectors++;
+					}
+				}
+				if (nz_sectors > 0u) {
+					/* Invalidate packed non-zero data lines before CPU reads DDR */
+					dcache_inval_range((uintptr_t)src, nz_sectors << 9);
+				}
+				status = sd_write_and_verify(lba, count, src, bmap, use_bmap,
+				                             &aux_lba, &aux_b, &aux_v, &detail);
+			}
 		}
 
 		resp->status  = status;
 		resp->detail  = detail;
-		resp->aux_lba = 0ULL;
-		resp->aux_off = 0u;
-		resp->aux_val = 0u;
+		resp->aux_lba = aux_lba;
+		resp->aux_off = aux_b;
+		resp->aux_val = aux_v;
 		/* Ensure all fields are written before publishing ack_seq */
 		fence_all();
 		resp->ack_seq = seq;

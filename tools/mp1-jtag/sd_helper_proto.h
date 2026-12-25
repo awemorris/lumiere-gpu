@@ -16,10 +16,12 @@
 #define SDH_DDR_STACK_TOP_OFF  0x00010000u  /* Stack grows down from 0x80010000 */
 #define SDH_DDR_REQ_OFF        0x00010000u  /* Host -> CPU request (64B line) */
 #define SDH_DDR_RESP_OFF       0x00010040u  /* CPU -> Host response (64B line) */
+#define SDH_DDR_BMAP_OFF       0x00011000u  /* Non-zero sector bitmap (64B = 512 bits) */
 #define SDH_DDR_DATA_OFF       0x00020000u  /* Data buffer (256 KiB = 512 sectors) */
 
 #define SDH_SECTOR_BYTES       512u
 #define SDH_MAX_CHUNK_SECTORS  512u
+#define SDH_BMAP_BYTES         64u
 #define SDH_CACHE_LINE_BYTES   64u
 
 #define SDH_READY_MAGIC        0x53444831u  /* "SDH1" */
@@ -28,6 +30,10 @@
 #define SDH_CMD_NONE           0u
 #define SDH_CMD_INIT           1u
 #define SDH_CMD_READ           2u
+#define SDH_CMD_WRITE_VERIFY   3u
+
+/* Command flags (sdh_req_t.flags) */
+#define SDH_FLAG_USE_BITMAP    (1u << 0)
 
 /* Status codes (sdh_resp_t.status) */
 #define SDH_OK                 0u
@@ -38,6 +44,7 @@
 #define SDH_ERR_OOB            5u
 #define SDH_ERR_SD_IO          6u
 #define SDH_ERR_BAD_ARG        7u
+#define SDH_ERR_VERIFY         8u
 
 /* Host -> CPU request block (exactly 64 bytes = 1 cache line) */
 typedef struct {

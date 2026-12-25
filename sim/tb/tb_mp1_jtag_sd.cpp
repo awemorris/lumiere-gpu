@@ -14,6 +14,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <unistd.h>
 #include <vector>
 
 #include "Vmp_jtag_sd_sim_top.h"
@@ -558,6 +559,7 @@ static SdCardModel g_sd;
 static uint64_t g_cycles = 0;
 static uint64_t g_jtag_stream_wr_bytes = 0;
 static uint64_t g_jtag_stream_rd_bytes = 0;
+static uint64_t g_jtag_data_wr_bytes = 0;
 
 /* DDR4 256-bit AXI4 Slave state */
 struct DdrAxiState {
@@ -736,6 +738,8 @@ int sim_jtag_stream_write(jtag_ctx_t *j, uint32_t addr, const uint8_t *buf, size
 	uint8_t fl = 0;
 	uint32_t data = 0;
 	g_jtag_stream_wr_bytes += len;
+	if ((addr & 0x3FFFFFFFu) >= SDH_DDR_DATA_OFF)
+		g_jtag_data_wr_bytes += len;
 
 	if (sim_jtag_cmd(j, 0x01, addr & 0x3FFFFFFFu, &fl, &data) < 0) return -1;
 	if (sim_jtag_cmd(j, 0x10, 0, &fl, &data) < 0) return -1;
@@ -914,9 +918,74 @@ static bool test_helper_direct_oob_overflow(void)
 		return false;
 	}
 
+	/* 4) Direct helper WRITE_VERIFY OOB & overflow */
+	memset(&req, 0, sizeof(req));
+	req.cmd = SDH_CMD_WRITE_VERIFY;
+	req.lba = 1023ULL;
+	req.count = 2u;
+	req.flags = SDH_FLAG_USE_BITMAP;
+	req.data_off = SDH_DDR_DATA_OFF;
+	req.aux_off  = SDH_DDR_BMAP_OFF;
+	if (!send_mbox(4, req, resp) || resp.status != SDH_ERR_OOB || g_sd.stat_write_cmds != 0) {
+		fprintf(stderr, "FAIL [direct write OOB]: expected SDH_ERR_OOB (5) & 0 SD writes, got status=%u writes=%u\n",
+			resp.status, g_sd.stat_write_cmds);
+		return false;
+	}
+
+	memset(&req, 0, sizeof(req));
+	req.cmd = SDH_CMD_WRITE_VERIFY;
+	req.lba = UINT64_MAX;
+	req.count = 1u;
+	req.flags = SDH_FLAG_USE_BITMAP;
+	req.data_off = SDH_DDR_DATA_OFF;
+	req.aux_off  = SDH_DDR_BMAP_OFF;
+	if (!send_mbox(5, req, resp) || resp.status != SDH_ERR_OOB || g_sd.stat_write_cmds != 0) {
+		fprintf(stderr, "FAIL [direct write overflow]: expected SDH_ERR_OOB (5) & 0 SD writes, got status=%u writes=%u\n",
+			resp.status, g_sd.stat_write_cmds);
+		return false;
+	}
+
 	/* Halt CPU */
 	sim_jtag_cmd(&j, 0x02, (1u << 3) | 0x05u, &fl, &data);
 	step_clks(20);
+	return true;
+}
+
+static bool write_bin_file(const std::string &path, const std::vector<uint8_t> &buf)
+{
+	FILE *fp = fopen(path.c_str(), "wb");
+	if (!fp) return false;
+	bool ok = (fwrite(buf.data(), 1, buf.size(), fp) == buf.size());
+	fclose(fp);
+	return ok;
+}
+
+static bool run_cli_capture_stderr(const std::vector<std::string> &args,
+                                   const std::string &err_path,
+                                   int *rc_out, std::string *stderr_out)
+{
+	fflush(stderr);
+	int saved_fd = dup(fileno(stderr));
+	if (saved_fd < 0) return false;
+	FILE *efp = fopen(err_path.c_str(), "wb");
+	if (!efp) { close(saved_fd); return false; }
+	dup2(fileno(efp), fileno(stderr));
+	fclose(efp);
+
+	*rc_out = run_cli(args);
+
+	fflush(stderr);
+	dup2(saved_fd, fileno(stderr));
+	close(saved_fd);
+
+	FILE *rfp = fopen(err_path.c_str(), "rb");
+	if (!rfp) return false;
+	stderr_out->clear();
+	char buf[512];
+	size_t n;
+	while ((n = fread(buf, 1, sizeof(buf), rfp)) > 0)
+		stderr_out->append(buf, n);
+	fclose(rfp);
 	return true;
 }
 
@@ -1007,11 +1076,124 @@ int main(int argc, char **argv)
 	}
 
 	/* Test 5: Direct bare-metal helper OOB & overflow rejection */
-	printf("=== [Test 5] Bare-metal helper direct OOB & overflow rejection ===\n");
+	printf("=== [Test 5] Bare-metal helper direct OOB & overflow rejection (read & write) ===\n");
 	if (!test_helper_direct_oob_overflow()) {
 		errs++;
 	} else {
-		printf("PASS [Test 5]: bare-metal helper rejected OOB & overflow with SDH_ERR_OOB and 0 SD reads!\n");
+		printf("PASS [Test 5]: bare-metal helper rejected read/write OOB & overflow with SDH_ERR_OOB!\n");
+	}
+
+	/* Build 12-sector mixed test image: sectors {1, 4, 9} non-zero, other 9 sectors all-zero */
+	std::vector<uint8_t> mixed_img(12u * 512u, 0u);
+	const uint32_t nz_list[3] = {1u, 4u, 9u};
+	for (uint32_t idx : nz_list) {
+		for (uint32_t b = 0; b < 512u; b++)
+			mixed_img[idx * 512u + b] = (uint8_t)((idx * 37u + b * 13u + 0xA5u) & 0xFFu);
+	}
+	std::string mixed_path = tmpdir + "/mixed_12sec.bin";
+	if (!write_bin_file(mixed_path, mixed_img)) {
+		fprintf(stderr, "FAIL: cannot write %s\n", mixed_path.c_str());
+		return 1;
+	}
+
+	/* Test 6: sd-write refused without --yes-overwrite-sd */
+	printf("=== [Test 6] sd-write refuse without --yes-overwrite-sd ===\n");
+	g_sd.reset_stats();
+	int rc6 = run_cli({"mp1-jtag", "sd-write", "20", "12", mixed_path});
+	if (rc6 == 0 || g_sd.stat_write_cmds != 0) {
+		fprintf(stderr, "FAIL [Test 6]: expected refusal & 0 SD writes, got rc=%d writes=%u\n",
+			rc6, g_sd.stat_write_cmds);
+		errs++;
+	} else {
+		printf("PASS [Test 6]: sd-write refused without --yes-overwrite-sd (rc=%d, 0 SD writes)!\n", rc6);
+	}
+
+	/* Test 7: sd-write host CLI OOB & integer overflow rejection */
+	printf("=== [Test 7] sd-write host CLI OOB & overflow rejection ===\n");
+	g_sd.reset_stats();
+	int rc7a = run_cli({"mp1-jtag", "sd-write", "1020", "12", mixed_path, "--yes-overwrite-sd"});
+	int rc7b = run_cli({"mp1-jtag", "sd-write", "0xffffffffffffffff", "2", mixed_path, "--yes-overwrite-sd"});
+	if (rc7a == 0 || rc7b == 0 || g_sd.stat_write_cmds != 0) {
+		fprintf(stderr, "FAIL [Test 7]: expected OOB/overflow rejection & 0 SD writes, got rc7a=%d rc7b=%d writes=%u\n",
+			rc7a, rc7b, g_sd.stat_write_cmds);
+		errs++;
+	} else {
+		printf("PASS [Test 7]: sd-write host CLI rejected OOB (rc=%d) & overflow (rc=%d) with 0 SD writes!\n", rc7a, rc7b);
+	}
+
+	/* Test 8: Mixed non-zero + all-zero block sd-write (verify zero-block JTAG skip + readback PASS) */
+	printf("=== [Test 8] sd-write mixed non-zero (3) + all-zero (9) sectors, chunk=4 ===\n");
+	/* Pre-fill SD sectors 20..31 with 0xCC to prove all-zero blocks are actually written to SD */
+	memset(&g_sd.mem[20u * 512u], 0xCC, 12u * 512u);
+	g_sd.reset_stats();
+	g_jtag_data_wr_bytes = 0;
+	int rc8 = run_cli({"mp1-jtag", "sd-write", "20", "12", mixed_path, "--yes-overwrite-sd", "--chunk-sectors", "4"});
+	bool match8 = (memcmp(&g_sd.mem[20u * 512u], mixed_img.data(), mixed_img.size()) == 0);
+	if (rc8 != 0 || !match8 || g_jtag_data_wr_bytes != 3u * 512u || g_sd.stat_blocks_written != 12u) {
+		fprintf(stderr, "FAIL [Test 8]: rc=%d match=%d jtag_data_wr=%llu (exp 1536) blocks_written=%u\n",
+			rc8, (int)match8, (unsigned long long)g_jtag_data_wr_bytes, g_sd.stat_blocks_written);
+		errs++;
+	} else {
+		printf("PASS [Test 8]: 12 sectors written & verified, ONLY 1536 bytes (3 non-zero sectors) sent over JTAG, 9 all-zero sectors skipped!\n");
+	}
+
+	/* Test 9: Pure all-zero sd-write (0 data payload bytes over JTAG!) */
+	printf("=== [Test 9] sd-write pure all-zero 4 sectors (0 data payload bytes over JTAG) ===\n");
+	std::vector<uint8_t> zero_img(4u * 512u, 0u);
+	std::string zero_path = tmpdir + "/zero_4sec.bin";
+	if (!write_bin_file(zero_path, zero_img)) {
+		fprintf(stderr, "FAIL: cannot write %s\n", zero_path.c_str());
+		return 1;
+	}
+	memset(&g_sd.mem[40u * 512u], 0xEE, 4u * 512u);
+	g_sd.reset_stats();
+	g_jtag_data_wr_bytes = 0;
+	int rc9 = run_cli({"mp1-jtag", "sd-write", "40", "4", zero_path, "--yes-overwrite-sd"});
+	bool match9 = (memcmp(&g_sd.mem[40u * 512u], zero_img.data(), zero_img.size()) == 0);
+	if (rc9 != 0 || !match9 || g_jtag_data_wr_bytes != 0u || g_sd.stat_blocks_written != 4u) {
+		fprintf(stderr, "FAIL [Test 9]: rc=%d match=%d jtag_data_wr=%llu (exp 0) blocks_written=%u\n",
+			rc9, (int)match9, (unsigned long long)g_jtag_data_wr_bytes, g_sd.stat_blocks_written);
+		errs++;
+	} else {
+		printf("PASS [Test 9]: 4 all-zero sectors written & verified with 0 data payload bytes sent over JTAG!\n");
+	}
+
+	/* Test 10a: Negative test — 1-byte corruption in SD model on all-zero sector (LBA 27, off 137) */
+	printf("=== [Test 10a] Negative test: 1-byte SD corruption at LBA 27 (all-zero sector) ===\n");
+	g_sd.corrupt_en  = true;
+	g_sd.corrupt_lba = 27u;
+	g_sd.corrupt_off = 137u;
+	g_sd.corrupt_xor = 0x01u;
+	int rc10a = 0;
+	std::string err10a;
+	run_cli_capture_stderr({"mp1-jtag", "sd-write", "20", "12", mixed_path, "--yes-overwrite-sd", "--chunk-sectors", "4"},
+	                       tmpdir + "/err10a.txt", &rc10a, &err10a);
+	g_sd.corrupt_en = false;
+	printf("  captured stderr: %s", err10a.c_str());
+	if (rc10a == 0 || err10a.find("first LBA 27") == std::string::npos) {
+		fprintf(stderr, "FAIL [Test 10a]: expected non-zero rc & 'first LBA 27', got rc=%d\n", rc10a);
+		errs++;
+	} else {
+		printf("PASS [Test 10a]: 1-byte corruption caught, exact first mismatch LBA 27 reported, rc=%d!\n", rc10a);
+	}
+
+	/* Test 10b: Negative test — 1-byte corruption in SD model on non-zero sector (LBA 29, off 42) */
+	printf("=== [Test 10b] Negative test: 1-byte SD corruption at LBA 29 (non-zero sector) ===\n");
+	g_sd.corrupt_en  = true;
+	g_sd.corrupt_lba = 29u;
+	g_sd.corrupt_off = 42u;
+	g_sd.corrupt_xor = 0x80u;
+	int rc10b = 0;
+	std::string err10b;
+	run_cli_capture_stderr({"mp1-jtag", "sd-write", "20", "12", mixed_path, "--yes-overwrite-sd", "--chunk-sectors", "4"},
+	                       tmpdir + "/err10b.txt", &rc10b, &err10b);
+	g_sd.corrupt_en = false;
+	printf("  captured stderr: %s", err10b.c_str());
+	if (rc10b == 0 || err10b.find("first LBA 29") == std::string::npos) {
+		fprintf(stderr, "FAIL [Test 10b]: expected non-zero rc & 'first LBA 29', got rc=%d\n", rc10b);
+		errs++;
+	} else {
+		printf("PASS [Test 10b]: 1-byte corruption caught, exact first mismatch LBA 29 reported, rc=%d!\n", rc10b);
 	}
 
 	delete g_dut;

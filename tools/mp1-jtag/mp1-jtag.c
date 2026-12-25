@@ -571,6 +571,7 @@ static const char *sdh_status_str(uint32_t st)
 	case SDH_ERR_OOB:     return "OUT_OF_BOUNDS";
 	case SDH_ERR_SD_IO:   return "SD_IO_ERROR";
 	case SDH_ERR_BAD_ARG: return "BAD_ARG";
+	case SDH_ERR_VERIFY:  return "READBACK_MISMATCH";
 	default:              return "UNKNOWN";
 	}
 }
@@ -810,6 +811,210 @@ static int cmd_sd_read(jtag_ctx_t *j, int argc, char **argv, int argi)
 	return rc;
 }
 
+static bool sector_is_all_zero(const uint8_t *sec)
+{
+	for (size_t i = 0; i < SDH_SECTOR_BYTES; i++) {
+		if (sec[i] != 0u)
+			return false;
+	}
+	return true;
+}
+
+static int cmd_sd_write(jtag_ctx_t *j, int argc, char **argv, int argi)
+{
+	if (argi + 3 > argc) {
+		fprintf(stderr, "Usage: sd-write <lba_sectors> <num_sectors> <file> --yes-overwrite-sd [--chunk-sectors <n>]\n");
+		return 2;
+	}
+	uint64_t lba = 0, sectors = 0;
+	if (parse_u64_strict(argv[argi], &lba) < 0 ||
+	    parse_u64_strict(argv[argi + 1], &sectors) < 0) {
+		fprintf(stderr, "ERROR: sd-write requires valid non-negative integer <lba_sectors> and <num_sectors>\n");
+		return 2;
+	}
+	const char *in_path = argv[argi + 2];
+	uint32_t chunk_sectors = SDH_MAX_CHUNK_SECTORS;
+	bool confirmed = false;
+
+	for (int k = argi + 3; k < argc; k++) {
+		if (strcmp(argv[k], "--yes-overwrite-sd") == 0) {
+			confirmed = true;
+		} else if (strcmp(argv[k], "--chunk-sectors") == 0 && k + 1 < argc) {
+			uint64_t cs = 0;
+			if (parse_u64_strict(argv[k + 1], &cs) < 0 || cs == 0 || cs > SDH_MAX_CHUNK_SECTORS) {
+				fprintf(stderr, "ERROR: --chunk-sectors must be 1..%u\n", SDH_MAX_CHUNK_SECTORS);
+				return 2;
+			}
+			chunk_sectors = (uint32_t)cs;
+			k++;
+		} else {
+			fprintf(stderr, "ERROR: unknown sd-write option: %s\n", argv[k]);
+			return 2;
+		}
+	}
+
+	if (!confirmed) {
+		fprintf(stderr, "ERROR: sd-write refused — explicit --yes-overwrite-sd confirmation flag is required\n");
+		return 2;
+	}
+	if (sectors == 0) {
+		fprintf(stderr, "ERROR: sd-write <num_sectors> must be > 0\n");
+		return 2;
+	}
+	if (lba > UINT64_MAX - sectors) {
+		fprintf(stderr, "ERROR: sd-write LBA + sector count overflows 64-bit integer\n");
+		return 2;
+	}
+	if (sectors > (UINT64_MAX / SDH_SECTOR_BYTES)) {
+		fprintf(stderr, "ERROR: sd-write byte length overflows 64-bit integer\n");
+		return 2;
+	}
+
+	FILE *fp = fopen(in_path, "rb");
+	if (!fp) {
+		perror(in_path);
+		return 1;
+	}
+	if (fseeko(fp, 0, SEEK_END) != 0) {
+		perror(in_path);
+		fclose(fp);
+		return 1;
+	}
+	off_t fsz = ftello(fp);
+	if (fsz < 0 || (uint64_t)fsz < sectors * SDH_SECTOR_BYTES) {
+		fprintf(stderr, "ERROR: input file '%s' (%lld bytes) is smaller than requested %llu sectors (%llu bytes)\n",
+			in_path, (long long)fsz, (unsigned long long)sectors,
+			(unsigned long long)(sectors * SDH_SECTOR_BYTES));
+		fclose(fp);
+		return 1;
+	}
+	if (fseeko(fp, 0, SEEK_SET) != 0) {
+		perror(in_path);
+		fclose(fp);
+		return 1;
+	}
+
+	uint32_t seq = 0;
+	sdh_resp_t init_resp;
+	memset(&init_resp, 0, sizeof(init_resp));
+	if (sdh_boot_and_init(j, &seq, &init_resp) < 0) {
+		fclose(fp);
+		sdh_cpu_halt(j);
+		return 1;
+	}
+
+	if (lba >= init_resp.capacity || sectors > init_resp.capacity - lba) {
+		fprintf(stderr, "ERROR: sd-write range [lba=%llu, count=%llu) exceeds SD capacity %llu sectors\n",
+			(unsigned long long)lba, (unsigned long long)sectors,
+			(unsigned long long)init_resp.capacity);
+		fclose(fp);
+		sdh_cpu_halt(j);
+		return 1;
+	}
+
+	uint8_t *raw_buf    = malloc((size_t)chunk_sectors * SDH_SECTOR_BYTES);
+	uint8_t *packed_buf = malloc((size_t)chunk_sectors * SDH_SECTOR_BYTES);
+	if (!raw_buf || !packed_buf) {
+		free(raw_buf);
+		free(packed_buf);
+		fclose(fp);
+		sdh_cpu_halt(j);
+		fprintf(stderr, "OOM\n");
+		return 1;
+	}
+
+	double t0 = now_sec();
+	uint64_t done_sec = 0;
+	uint64_t total_nz_sec = 0;
+	uint64_t total_zero_sec = 0;
+	int rc = 0;
+
+	while (done_sec < sectors) {
+		uint32_t n = (sectors - done_sec > chunk_sectors)
+			? chunk_sectors : (uint32_t)(sectors - done_sec);
+		size_t nbytes = (size_t)n * SDH_SECTOR_BYTES;
+		if (fread(raw_buf, 1, nbytes, fp) != nbytes) {
+			fprintf(stderr, "ERROR: short read from '%s'\n", in_path);
+			rc = 1;
+			break;
+		}
+
+		/* Pack only non-zero 512B blocks; all-zero blocks are never sent over JTAG */
+		uint8_t bmap[SDH_BMAP_BYTES];
+		memset(bmap, 0, sizeof(bmap));
+		uint32_t nz = 0;
+		for (uint32_t i = 0; i < n; i++) {
+			const uint8_t *sec = raw_buf + (size_t)i * SDH_SECTOR_BYTES;
+			if (!sector_is_all_zero(sec)) {
+				bmap[i >> 3] |= (uint8_t)(1u << (i & 7u));
+				memcpy(packed_buf + (size_t)nz * SDH_SECTOR_BYTES, sec, SDH_SECTOR_BYTES);
+				nz++;
+			}
+		}
+
+		if (jtag_stream_write(j, SDH_DDR_BMAP_OFF, bmap, sizeof(bmap)) < 0) {
+			rc = 1;
+			break;
+		}
+		if (nz > 0u) {
+			if (jtag_stream_write(j, SDH_DDR_DATA_OFF, packed_buf, (size_t)nz * SDH_SECTOR_BYTES) < 0) {
+				rc = 1;
+				break;
+			}
+		}
+
+		sdh_req_t req;
+		sdh_resp_t resp;
+		memset(&req, 0, sizeof(req));
+		memset(&resp, 0, sizeof(resp));
+		req.cmd      = SDH_CMD_WRITE_VERIFY;
+		req.lba      = lba + done_sec;
+		req.count    = n;
+		req.flags    = SDH_FLAG_USE_BITMAP;
+		req.data_off = SDH_DDR_DATA_OFF;
+		req.aux_off  = SDH_DDR_BMAP_OFF;
+
+		if (sdh_exec_cmd(j, &seq, &req, &resp) < 0) {
+			rc = 1;
+			break;
+		}
+		if (resp.status == SDH_ERR_VERIFY) {
+			fprintf(stderr, "ERROR: sd-write readback mismatch at first LBA %llu (byte offset %u: expected 0x%02x, read 0x%02x)\n",
+				(unsigned long long)resp.aux_lba, resp.aux_off,
+				(resp.aux_val >> 8) & 0xFFu, resp.aux_val & 0xFFu);
+			rc = 1;
+			break;
+		}
+		if (resp.status != SDH_OK) {
+			fprintf(stderr, "ERROR: sd-write failed at lba=%llu count=%u: %s (detail=0x%08x)\n",
+				(unsigned long long)req.lba, n,
+				sdh_status_str(resp.status), resp.detail);
+			rc = 1;
+			break;
+		}
+
+		total_nz_sec   += nz;
+		total_zero_sec += (n - nz);
+		done_sec       += n;
+	}
+
+	double dt = now_sec() - t0;
+	free(raw_buf);
+	free(packed_buf);
+	fclose(fp);
+	sdh_cpu_halt(j);
+
+	if (rc == 0) {
+		uint64_t total_bytes = sectors * SDH_SECTOR_BYTES;
+		printf("SD wrote & verified %llu sectors (%llu bytes) at LBA %llu (sent=%llu non-zero, skipped=%llu all-zero over JTAG; capacity=%llu sectors) in %.3f s (%.2f MB/s)\n",
+			(unsigned long long)sectors, (unsigned long long)total_bytes,
+			(unsigned long long)lba, (unsigned long long)total_nz_sec,
+			(unsigned long long)total_zero_sec, (unsigned long long)init_resp.capacity, dt,
+			((double)total_bytes / (1024.0 * 1024.0)) / (dt > 1e-6 ? dt : 1e-6));
+	}
+	return rc;
+}
+
 /* Validate & normalize a DDR4 byte range (accepts offset 0..1GiB-1 or CPU phys 0x80000000..0xBFFFFFFF).
  * Rejects out-of-range addresses, zero length, and 1 GiB overflow instead of wrapping modulo 1 GiB. */
 static int parse_ddr_range(uint64_t addr, uint64_t len, uint32_t *off_out)
@@ -855,7 +1060,9 @@ static void usage(const char *prog)
 		"    uart [--follow] [--clear]    Read UART0 TX capture FIFO (4 bytes/scan)\n"
 		"    uart-tx <text>               Inject bytes into UART0 RX FIFO\n"
 		"    sd-read <lba> <sectors> <file> [--chunk-sectors <n>]\n"
-		"                                 Read 512B SD sectors via RV64I SDIO helper\n",
+		"                                 Read 512B SD sectors via RV64I SDIO helper\n"
+		"    sd-write <lba> <sectors> <file> --yes-overwrite-sd [--chunk-sectors <n>]\n"
+		"                                 Write 512B SD sectors (zero-skip + full readback verify)\n",
 		prog);
 }
 
@@ -1096,6 +1303,8 @@ int main(int argc, char **argv)
 		}
 	} else if (strcmp(cmd, "sd-read") == 0) {
 		rc = cmd_sd_read(&j, argc, argv, argi);
+	} else if (strcmp(cmd, "sd-write") == 0) {
+		rc = cmd_sd_write(&j, argc, argv, argi);
 	} else {
 		fprintf(stderr, "Unknown command: %s\n", cmd);
 		usage(argv[0]);
