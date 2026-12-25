@@ -73,7 +73,7 @@ module atg_rx_scan_tb;
 	wire [3:0] w_fq_ccov, w_dx_mask;
 	wire [127:0] w_dx_depth;
 
-	atg_rx_scan #(.HAS_SU(1)) dw (.clk(clk), .rst_n(rst_n), .st_we(w_st_we), .st_idx(w_st_idx),
+	atg_rx_scan #(.HAS_SU(1), .ENABLE_MSAA(1)) dw (.clk(clk), .rst_n(rst_n), .st_we(w_st_we), .st_idx(w_st_idx),
 		.st_wdata(w_st_wdata), .sess_abort(1'b0), .sp_valid(w_sp_valid), .sp_ready(w_sp_ready), .sp_tri(w_sp_tri),
 		.sp_last(1'b0), .pt_free(w_pt_free), .pt_free_idx(w_pt_free_idx),
 		.fq_valid(w_fq_valid), .fq_ready(w_fq_ready), .fq_xy(w_fq_xy), .fq_scov(w_fq_scov),

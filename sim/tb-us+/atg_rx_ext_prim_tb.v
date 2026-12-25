@@ -33,6 +33,7 @@ module atg_rx_ext_prim_tb;
 	reg cl_valid = 1'b0;
 	reg cl_last = 1'b0;
 	reg [701:0] cl_tri = 702'd0;
+	reg [3:0] cl_sel_vp = 4'd0, cl_sel_sc = 4'd0;
 	wire cl_ready;
 
 	/* Setup outputs */
@@ -58,8 +59,8 @@ module atg_rx_ext_prim_tb;
 		.cl_prim_id(32'd0),
 		.cl_layer(32'd0),
 		.cl_vp_idx(32'd0),
-		.cl_sel_vp(4'd0),
-		.cl_sel_sc(4'd0),
+		.cl_sel_vp(cl_sel_vp),
+		.cl_sel_sc(cl_sel_sc),
 		.cl_last(cl_last),
 		.mesh_valid(1'b0),
 		.mesh_ready(),
@@ -426,16 +427,18 @@ module atg_rx_ext_prim_tb;
 		/* Test selection of each viewport entry 0..15 */
 		for (k = 0; k < 16; k = k + 1) begin
 			st_put(GHCI_S_VIEWPORT_IDX, k);
-			if (cur_viewport_idx !== k[3:0]) begin
-				$display("FAIL atg_rx_ext_prim.multi_viewport: cur_viewport_idx got %0d exp %0d",
-					cur_viewport_idx, k);
-				err_count = err_count + 1;
-			end
+			cl_sel_vp <= k[3:0];
+			cl_sel_sc <= k[3:0];
 			/* Send full-screen NDC triangle: scissor[k] should clamp bbox to [k, k, k+20, k+20] */
 			send_raw_prim(2'd2, 32'hBF800000, 32'hBF800000, 32'd0, /* (-1, -1) */
 			                    32'h40400000, 32'hBF800000, 32'd0, /* ( 3, -1) */
 			                    32'hBF800000, 32'h40400000, 32'd0); /* (-1,  3) */
 			wait_sp_out(sp_out0);
+			if (cur_viewport_idx !== k[3:0]) begin
+				$display("FAIL atg_rx_ext_prim.multi_viewport: cur_viewport_idx got %0d exp %0d",
+					cur_viewport_idx, k);
+				err_count = err_count + 1;
+			end
 			bx_min = sp_out0[303:288]; by_min = sp_out0[319:304];
 			bx_max = sp_out0[335:320]; by_max = sp_out0[351:336];
 			if (bx_min !== k[15:0] || by_min !== k[15:0] || bx_max !== k[15:0] + 16'd20 || by_max !== k[15:0] + 16'd20) begin
@@ -453,8 +456,10 @@ module atg_rx_ext_prim_tb;
 		// =================================================================
 		$display("Testing Depth Clamping...");
 
-		/* Reset viewport to full screen [0, 128]x[0, 96] and scissor disabled */
+		/* Reset viewport to full screen [0, 128]x[0, 96] and full-RT scissor */
 		st_put(GHCI_S_VIEWPORT_IDX, 32'd0);
+		cl_sel_vp <= 4'd0;
+		cl_sel_sc <= 4'd0;
 		st_put(GHCI_S_SCISSOR_MIN, 32'd0);
 		st_put(GHCI_S_SCISSOR_MAX, {16'd96, 16'd128});
 
