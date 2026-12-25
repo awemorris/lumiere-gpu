@@ -71,7 +71,7 @@ module atg_tu_addr_tb;
 	wire [49:0] ta_ctl;
 	wire [127:0] ta_value;
 
-	atg_tu_addr dut (.clk(clk), .rst_n(rst_n), .st_we(st_we), .st_idx(st_idx),
+	atg_tu_addr dut (.clk(clk), .rst_n(rst_n), .sess_abort(1'b0), .st_we(st_we), .st_idx(st_idx),
 		.st_wdata(st_wdata), .desc_busy(desc_busy), .tx_valid(tx_valid), .tx_ready(tx_ready),
 		.tx_op(tx_op), .tx_slot(tx_slot), .tx_samp_slot(tx_samp_slot), .tx_vs(tx_vs), .tx_mask(tx_mask), .tx_coord(tx_coord),
 		.tx_off(tx_off), .tx_tag(tx_tag),

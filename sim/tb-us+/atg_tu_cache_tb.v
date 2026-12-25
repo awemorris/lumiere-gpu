@@ -80,7 +80,7 @@ module atg_tu_cache_run #(
 	reg [LB-1:0] rsp_rdata = 0;
 
 	atg_tu_cache #(.ADDR_W(32), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT)) dut (
-		.clk(clk), .rst_n(rst_n), .inv(inv),
+		.clk(clk), .rst_n(rst_n), .sess_abort(1'b0), .ta_tbuf_hi(16'd0), .inv(inv),
 		.ta_valid(ta_valid), .ta_ready(ta_ready), .ta_addr(ta_addr), .ta_base_hi(32'd0), .ta_addr_cy(16'd0), .ta_bord(ta_bord),
 		.ta_wts(ta_wts), .ta_tag(ta_tag), .ta_mask(ta_mask), .ta_ctl(ta_ctl), .ta_value(ta_value),
 		.ta_last(ta_last), .tc_valid(tc_valid), .tc_ready(tc_ready), .tc_texels(tc_texels),
