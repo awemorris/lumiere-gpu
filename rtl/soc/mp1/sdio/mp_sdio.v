@@ -22,7 +22,8 @@
  *     write CRC status token check & card busy wait, level IRQ
  *
  * Register Map:
- *   0x00 CTRL     (RW): [0]=CLK_EN, [1]=BUS_WIDTH_4, [2]=SW_RESET(W1P),
+ *   0x00 CTRL     (RW): [0]=CLK_EN, [1]=BUS_WIDTH_4,
+ *                       [2]=SW_RESET(W1P, RO=1 while pending sd_clk LOW edge),
  *                       [3]=TX_FIFO_CLR(W1P), [4]=RX_FIFO_CLR(W1P), [5]=INIT_CLKS(W1P),
  *                       [6]=RX_SAMPLE_FALL (0=sample on sd_rise, 1=sample on sd_fall)
  *   0x04 CLKDIV   (RW): [15:0]=DIV (default 124 -> 400 kHz @ 100 MHz)
@@ -32,12 +33,17 @@
  *   0x0C ARG      (RW): [31:0] command argument
  *   0x10 BLKSIZE  (RW): [11:0] bytes per block (default 512)
  *   0x14 BLKCNT   (RW): [15:0] number of blocks (default 1)
- *   0x18 STATUS   (RO): [0]=CMD_BUSY, [1]=DAT_BUSY, [2]=CARD_BUSY,
- *                       [3]=CMD_DONE, [4]=DAT_DONE, [5]=CMD_TIMEOUT,
- *                       [6]=CMD_CRC_ERR, [7]=DAT_TIMEOUT, [8]=DAT_CRC_ERR,
- *                       [9]=WR_CRC_NAK, [10]=TX_EMPTY, [11]=TX_FULL,
+ *   0x18 STATUS   (RO): [0]=CMD_BUSY (also 1 during pending SW_RESET, queued START,
+ *                                     and final 8 trailing SD clocks),
+ *                       [1]=DAT_BUSY (1 while DAT RX/TX active or RX FIFO push in flight;
+ *                                     RX_LEVEL never increases after DAT_BUSY==0 is observed),
+ *                       [2]=CARD_BUSY, [3]=CMD_DONE, [4]=DAT_DONE,
+ *                       [5]=CMD_TIMEOUT, [6]=CMD_CRC_ERR, [7]=DAT_TIMEOUT,
+ *                       [8]=DAT_CRC_ERR, [9]=WR_CRC_NAK, [10]=TX_EMPTY, [11]=TX_FULL,
  *                       [12]=RX_EMPTY, [13]=RX_FULL, [14]=INIT_BUSY,
- *                       [15]=CMD_BUSY_DROP (START written while busy),
+ *                       [15]=CMD_BUSY_DROP (set only when START is dropped: busy engine or
+ *                                           queued INIT_CLKS/START; not set for a START
+ *                                           queued during pending SW_RESET),
  *                       [23:16]=TX_LEVEL(words), [31:24]=RX_LEVEL(words)
  *   0x1C IRQ_STAT (RW1C): [0]=CMD_DONE, [1]=DAT_DONE, [2]=ERR
  *   0x20 IRQ_EN   (RW): [2:0] enable mask
@@ -48,7 +54,41 @@
  *   0x34 DATA     (RW): Write -> push TX FIFO; Read -> pop RX FIFO (little-endian)
  *   0x38 TIMEOUT  (RW): [31:0] data/busy timeout in SD clock cycles
  *                       (default 5,000,000 = 200 ms @ 25 MHz / 100 ms @ 50 MHz;
- *                        CMD Ncr response timeout is capped at 256 SD clocks)
+ *                        CMD Ncr response timeout is capped at 256 SD clocks;
+ *                        read DAT timeout starts at end of CMD TX)
+ *
+ * Operational Guarantees & Error Behavior:
+ *   - Clean sd_clk Stop & SW_RESET Escape: Clearing CLK_EN or writing SW_RESET
+ *     while sd_clk is HIGH finishes the active HIGH half-period cleanly before
+ *     stopping LOW (preserving min HIGH/LOW pulse width and period). Regardless
+ *     of simultaneous CLK_EN=0, rx_stall/tx_stall, or any CMD/DAT state, within
+ *     (CLKDIV + 1) plus a few clk cycles after writing SW_RESET, STATUS[0]/[1]/[14]
+ *     and CTRL[2] read 0 and both FIFOs are empty. SW_RESET releases CMD/DAT OE
+ *     immediately, cancels queued START/INIT_CLKS, and overrides same-cycle
+ *     completion/timeout so STATUS result bits and IRQ_STAT clear to 0. CTRL
+ *     writes with bit 2=0 during pending SW_RESET do not cancel the wait or
+ *     truncate clock widths. A START written during pending SW_RESET latches
+ *     ARG/BLKSIZE/BLKCNT at write time and executes once reset completes without
+ *     setting STATUS[15]; a START written while INIT_CLKS is queued is dropped
+ *     with STATUS[15]=1.
+ *   - Parallel DAT Read (Fast Nac): For read commands (DATA_EN=1, DATA_WRITE=0),
+ *     the DAT RX sub-FSM arms at the end of CMD TX so fast Nac=2 cards are
+ *     captured during response reception. Read TIMEOUT counts from end of CMD TX,
+ *     so DAT_TIMEOUT may assert before CMD_DONE while CMD_BUSY=1 continues.
+ *     On CMD_TIMEOUT, DAT RX aborts cleanly without needing SW_RESET: prior
+ *     pushed words remain in RX FIFO, any partial 1..3-byte word is discarded,
+ *     prior DAT_* flags are preserved, and same-edge STATUS[4]/IRQ_STAT[1] agree.
+ *     Software must clear FIFOs (RX_FIFO_CLR/TX_FIFO_CLR or SW_RESET) before the
+ *     next data command (non-data CMD12/CMD13 may be issued directly); leaving
+ *     RX FIFO full on a new read can stall sd_clk via rx_stall and pause CMD
+ *     timeout until drained.
+ *   - Write Response Errors: On CMD_TIMEOUT, DAT TX does not start (0 bits
+ *     driven, DAT_BUSY/DAT_DONE/DAT_TIMEOUT remain 0, pre-loaded TX FIFO words
+ *     remain and must be cleared before the next write). On CMD_CRC_ERR, DAT TX
+ *     still starts (if TX FIFO is empty, tx_stall holds DAT_BUSY=1 until SW_RESET;
+ *     software should verify error-free CMD_DONE before pushing TX data).
+ *     WR_CRC_NAK aborts remaining blocks and sets DAT_DONE=1 (TX FIFO may retain
+ *     remaining words). The final 8 trailing SD clocks hold CMD_BUSY=1, DAT_BUSY=0.
  */
 
 `timescale 1ns / 1ps
@@ -236,17 +276,25 @@ module mp_sdio #(
 	localparam [3:0] ST_CMD_RX_RESP    = 4'd4;
 	localparam [3:0] ST_CMD_WAIT_BUSY  = 4'd5;
 	localparam [3:0] ST_CMD_TRAIL      = 4'd6;
-	localparam [3:0] ST_DAT_RX_WAIT    = 4'd7;
-	localparam [3:0] ST_DAT_RX_DATA    = 4'd8;
-	localparam [3:0] ST_DAT_RX_CRC     = 4'd9;
-	localparam [3:0] ST_DAT_RX_STOP    = 4'd10;
-	localparam [3:0] ST_DAT_TX_WAIT    = 4'd11;
-	localparam [3:0] ST_DAT_TX_DATA    = 4'd12;
-	localparam [3:0] ST_DAT_TX_CRC     = 4'd13;
-	localparam [3:0] ST_DAT_TX_RESP    = 4'd14;
-	localparam [3:0] ST_DAT_TX_BUSY    = 4'd15;
+	localparam [3:0] ST_DAT_RX_HOLD    = 4'd7;
+	localparam [3:0] ST_DAT_TX_WAIT    = 4'd8;
+	localparam [3:0] ST_DAT_TX_DATA    = 4'd9;
+	localparam [3:0] ST_DAT_TX_CRC     = 4'd10;
+	localparam [3:0] ST_DAT_TX_RESP    = 4'd11;
+	localparam [3:0] ST_DAT_TX_BUSY    = 4'd12;
+
+	/* Parallel DAT read sub-FSM (armed at end of ST_CMD_TX for fast Nac cards) */
+	localparam [2:0] DRX_IDLE          = 3'd0;
+	localparam [2:0] DRX_WAIT          = 3'd1;
+	localparam [2:0] DRX_DATA          = 3'd2;
+	localparam [2:0] DRX_CRC           = 3'd3;
+	localparam [2:0] DRX_STOP          = 3'd4;
 
 	reg [3:0]  fsm_q;
+	reg [2:0]  drx_q;
+	reg        sw_rst_pend_q;
+	reg        start_pend_q;
+	reg        init_clks_pend_q;
 	(* IOB = "TRUE" *) reg        sd_clk_q;
 	reg [15:0] div_cnt_q;
 
@@ -256,14 +304,14 @@ module mp_sdio #(
 	reg [2:0]  dat_step_q;
 	reg [11:0] dat_byte_cnt_q;
 
-	wire rx_stall = (fsm_q == ST_DAT_RX_DATA) && rx_full &&
+	wire rx_stall = (drx_q == DRX_DATA) && rx_full &&
 	                (dat_byte_in_word_q == 2'd3) &&
 	                (bus_width4_q ? (dat_step_q == 3'd1) : (dat_step_q == 3'd7));
 	wire tx_stall = ((fsm_q == ST_DAT_TX_WAIT) || (fsm_q == ST_DAT_TX_DATA)) &&
 	                !tx_word_valid_q && tx_empty;
 
-	/* Only freeze clock while sd_clk_q == 0 so we never glitch a high pulse */
-	wire clk_run = clk_en_q && (sd_clk_q || (!rx_stall && !tx_stall));
+	/* Always complete an active HIGH half-period cleanly before stopping or stalling */
+	wire clk_run = sd_clk_q || (clk_en_q && !sw_rst_pend_q && !rx_stall && !tx_stall);
 	wire div_hit = (div_cnt_q == 16'd0);
 	wire sd_rise = clk_run && div_hit && !sd_clk_q;
 	wire sd_fall = clk_run && div_hit &&  sd_clk_q;
@@ -276,12 +324,9 @@ module mp_sdio #(
 		if (!rst_n) begin
 			sd_clk_q  <= 1'b0;
 			div_cnt_q <= DEFAULT_CLKDIV;
-		end else if (sw_reset_pulse) begin
-			sd_clk_q  <= 1'b0;
+		end else if (sw_reset_pulse && !sd_clk_q) begin
 			div_cnt_q <= clkdiv_q;
 		end else if (!clk_run) begin
-			if (!clk_en_q)
-				sd_clk_q <= 1'b0;
 			div_cnt_q <= clkdiv_q;
 		end else if (div_hit) begin
 			sd_clk_q  <= ~sd_clk_q;
@@ -348,6 +393,8 @@ module mp_sdio #(
 	/* Bit/cycle counters and shift registers */
 	reg [7:0]  bit_cnt_q;
 	reg [31:0] to_cnt_q;
+	reg [7:0]  drx_bit_cnt_q;
+	reg [31:0] drx_to_cnt_q;
 	reg [47:0] cmd_tx_shift_q;
 	reg [126:0] resp_shift_q;
 	reg        busy_seen_low_q;
@@ -370,6 +417,14 @@ module mp_sdio #(
 	/* Synchronized busy status for STATUS[2] */
 	wire card_busy_now = !sd_dat_i[0];
 
+	/* Engine idle & parallel DAT RX completion/abort helpers */
+	wire eng_idle          = (fsm_q == ST_IDLE) && (drx_q == DRX_IDLE) && !rx_fifo_push_eng;
+	wire cmd_timeout_abort = (fsm_q == ST_CMD_WAIT_RESP) && sd_sample && sd_cmd_i && (to_cnt_q >= cmd_to_limit);
+	wire drx_start_hit     = bus_width4_q ? (sd_dat_i == 4'h0) : (sd_dat_i[0] == 1'b0);
+	wire drx_finishing_ok  = (drx_q == DRX_STOP) && sd_sample && (c_blkrem_q <= 16'd1);
+	wire drx_finishing_to  = (drx_q == DRX_WAIT) && sd_sample && !drx_start_hit && (drx_to_cnt_q >= timeout_q);
+	wire drx_done_now      = (drx_q == DRX_IDLE) || drx_finishing_ok || drx_finishing_to;
+
 	/* Combinational CRC control pulses */
 	always @(*) begin
 		crc7_clr   = 1'b0;
@@ -379,7 +434,7 @@ module mp_sdio #(
 		crc16_en   = 1'b0;
 		crc16_bits = 4'b0000;
 
-		if (sw_reset_pulse || (fsm_q == ST_IDLE && cmd_start_pulse)) begin
+		if (sw_reset_pulse || sw_rst_pend_q || (eng_idle && cmd_start_pulse)) begin
 			crc7_clr  = 1'b1;
 			crc16_clr = 1'b1;
 		end else begin
@@ -410,10 +465,10 @@ module mp_sdio #(
 				end
 			end
 
-			/* DAT RX CRC16 */
-			if (fsm_q == ST_DAT_RX_WAIT) begin
+			/* DAT RX CRC16 (parallel sub-FSM) */
+			if (drx_q == DRX_WAIT) begin
 				crc16_clr = 1'b1;
-			end else if (fsm_q == ST_DAT_RX_DATA && sd_sample) begin
+			end else if (drx_q == DRX_DATA && sd_sample && !cmd_timeout_abort) begin
 				crc16_en   = 1'b1;
 				crc16_bits = bus_width4_q ? sd_dat_i : {3'b000, sd_dat_i[0]};
 			end
@@ -459,16 +514,22 @@ module mp_sdio #(
 
 	/* Sanitize reserved RESP_TYPE=2'd3 to 48-bit response (2'd1) */
 	wire [1:0] wr_resp_type = (cmd_wr_merged[7:6] == 2'd3) ? 2'd1 : cmd_wr_merged[7:6];
-	wire       cmd_busy_w   = (fsm_q == ST_CMD_TX) || (fsm_q == ST_CMD_WAIT_RESP) ||
+	wire       cmd_busy_w   = sw_rst_pend_q || start_pend_q ||
+	                          (fsm_q == ST_CMD_TX) || (fsm_q == ST_CMD_WAIT_RESP) ||
 	                          (fsm_q == ST_CMD_RX_RESP) || (fsm_q == ST_CMD_WAIT_BUSY) ||
 	                          (fsm_q == ST_CMD_TRAIL);
-	wire       dat_busy_w   = (fsm_q >= ST_DAT_RX_WAIT);
-	wire       init_busy_w  = (fsm_q == ST_INIT_CLKS);
+	wire       dat_busy_w   = (drx_q != DRX_IDLE) || rx_fifo_push_eng ||
+	                          (fsm_q >= ST_DAT_TX_WAIT);
+	wire       init_busy_w  = init_clks_pend_q || (fsm_q == ST_INIT_CLKS);
 
 	/* Main sequential state machine */
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			fsm_q               <= ST_IDLE;
+			drx_q               <= DRX_IDLE;
+			sw_rst_pend_q       <= 1'b0;
+			start_pend_q        <= 1'b0;
+			init_clks_pend_q    <= 1'b0;
 			sd_cmd_o            <= 1'b1;
 			sd_cmd_oe           <= 1'b0;
 			sd_dat_o            <= 4'hF;
@@ -484,6 +545,8 @@ module mp_sdio #(
 			c_blkrem_q          <= 16'd0;
 			bit_cnt_q           <= 8'd0;
 			to_cnt_q            <= 32'd0;
+			drx_bit_cnt_q       <= 8'd0;
+			drx_to_cnt_q        <= 32'd0;
 			cmd_tx_shift_q      <= 48'hFFFF_FFFF_FFFF;
 			resp_shift_q        <= 127'd0;
 			resp0_q             <= 32'd0;
@@ -526,6 +589,10 @@ module mp_sdio #(
 			ev_err              <= 1'b0;
 		end else if (sw_reset_pulse) begin
 			fsm_q               <= ST_IDLE;
+			drx_q               <= DRX_IDLE;
+			sw_rst_pend_q       <= sd_clk_q && !sd_fall;
+			start_pend_q        <= 1'b0;
+			init_clks_pend_q    <= 1'b0;
 			sd_cmd_o            <= 1'b1;
 			sd_cmd_oe           <= 1'b0;
 			sd_dat_o            <= 4'hF;
@@ -544,37 +611,64 @@ module mp_sdio #(
 			ev_cmd_done         <= 1'b0;
 			ev_dat_done         <= 1'b0;
 			ev_err              <= 1'b0;
-		end else begin
-			/* Single-cycle defaults */
+		end else if (sw_rst_pend_q) begin
+			/* Waiting for active sd_clk HIGH half-period to finish cleanly */
 			tx_fifo_pop_eng  <= 1'b0;
 			rx_fifo_push_eng <= 1'b0;
 			ev_cmd_done      <= 1'b0;
 			ev_dat_done      <= 1'b0;
 			ev_err           <= 1'b0;
+			sd_cmd_o         <= 1'b1;
+			sd_cmd_oe        <= 1'b0;
+			sd_dat_o         <= 4'hF;
+			sd_dat_oe        <= 1'b0;
 
-			/* Record if software writes CMD.START while controller is busy */
-			if (cmd_start_pulse && (fsm_q != ST_IDLE))
-				cmd_busy_drop_q <= 1'b1;
-
-			/* Pre-fetch TX word from TX FIFO whenever needed and available */
-			if ((fsm_q == ST_DAT_TX_WAIT || fsm_q == ST_DAT_TX_DATA) &&
-			    !tx_word_valid_q && !tx_empty && !tx_fifo_pop_eng) begin
-				tx_word_q       <= tx_fifo_rdata_eng;
-				tx_byte_q       <= tx_fifo_rdata_eng[7:0];
-				tx_word_valid_q <= 1'b1;
-				tx_fifo_pop_eng <= 1'b1;
-			end
-
-			case (fsm_q)
-				ST_IDLE: begin
-					sd_cmd_oe <= 1'b0;
-					sd_cmd_o  <= 1'b1;
-					sd_dat_oe <= 1'b0;
-					sd_dat_o  <= 4'hF;
-					if (init_clks_pulse) begin
-						bit_cnt_q <= 8'd80;
-						fsm_q     <= ST_INIT_CLKS;
-					end else if (cmd_start_pulse) begin
+			if (sd_fall) begin
+				sw_rst_pend_q <= 1'b0;
+				if (init_clks_pend_q) begin
+					init_clks_pend_q <= 1'b0;
+					bit_cnt_q        <= 8'd80;
+					fsm_q            <= ST_INIT_CLKS;
+					if (cmd_start_pulse)
+						cmd_busy_drop_q <= 1'b1;
+				end else if (start_pend_q) begin
+					start_pend_q <= 1'b0;
+					bit_cnt_q    <= 8'd0;
+					fsm_q        <= ST_CMD_TX;
+					if (cmd_start_pulse)
+						cmd_busy_drop_q <= 1'b1;
+				end else if (init_clks_pulse) begin
+					bit_cnt_q <= 8'd80;
+					fsm_q     <= ST_INIT_CLKS;
+				end else if (cmd_start_pulse) begin
+					c_idx_q         <= cmd_wr_merged[5:0];
+					c_resp_type_q   <= wr_resp_type;
+					c_check_crc_q   <= cmd_wr_merged[8];
+					c_check_busy_q  <= cmd_wr_merged[9];
+					c_data_en_q     <= cmd_wr_merged[10];
+					c_data_wr_q     <= cmd_wr_merged[11];
+					c_arg_q         <= arg_q;
+					c_blksize_q     <= (blksize_q == 12'd0) ? 12'd512 : blksize_q;
+					c_blkrem_q      <= (blkcnt_q  == 16'd0) ? 16'd1   : blkcnt_q;
+					cmd_done_q      <= 1'b0;
+					dat_done_q      <= 1'b0;
+					cmd_timeout_q   <= 1'b0;
+					cmd_crc_err_q   <= 1'b0;
+					dat_timeout_q   <= 1'b0;
+					dat_crc_err_q   <= 1'b0;
+					wr_crc_nak_q    <= 1'b0;
+					cmd_busy_drop_q <= 1'b0;
+					cmd_tx_shift_q  <= {1'b0, 1'b1, cmd_wr_merged[5:0], arg_q, 8'hFF};
+					bit_cnt_q       <= 8'd0;
+					fsm_q           <= ST_CMD_TX;
+				end
+			end else begin
+				if (init_clks_pulse && !init_clks_pend_q && !start_pend_q) begin
+					init_clks_pend_q <= 1'b1;
+				end else if (cmd_start_pulse) begin
+					if (!start_pend_q && !init_clks_pend_q) begin
+						/* Queue START and latch ARG/BLKSIZE/BLKCNT at write time; no CMD_BUSY_DROP */
+						start_pend_q    <= 1'b1;
 						c_idx_q         <= cmd_wr_merged[5:0];
 						c_resp_type_q   <= wr_resp_type;
 						c_check_crc_q   <= cmd_wr_merged[8];
@@ -593,8 +687,179 @@ module mp_sdio #(
 						wr_crc_nak_q    <= 1'b0;
 						cmd_busy_drop_q <= 1'b0;
 						cmd_tx_shift_q  <= {1'b0, 1'b1, cmd_wr_merged[5:0], arg_q, 8'hFF};
-						bit_cnt_q       <= 8'd0;
-						fsm_q           <= ST_CMD_TX;
+					end else begin
+						cmd_busy_drop_q <= 1'b1;
+					end
+				end
+			end
+		end else begin
+			/* Single-cycle defaults */
+			tx_fifo_pop_eng  <= 1'b0;
+			rx_fifo_push_eng <= 1'b0;
+			ev_cmd_done      <= 1'b0;
+			ev_dat_done      <= 1'b0;
+			ev_err           <= 1'b0;
+
+			/* Record if software writes CMD.START while controller is busy */
+			if (cmd_start_pulse && !eng_idle)
+				cmd_busy_drop_q <= 1'b1;
+
+			/* Pre-fetch TX word from TX FIFO whenever needed and available */
+			if ((fsm_q == ST_DAT_TX_WAIT || fsm_q == ST_DAT_TX_DATA) &&
+			    !tx_word_valid_q && !tx_empty && !tx_fifo_pop_eng) begin
+				tx_word_q       <= tx_fifo_rdata_eng;
+				tx_byte_q       <= tx_fifo_rdata_eng[7:0];
+				tx_word_valid_q <= 1'b1;
+				tx_fifo_pop_eng <= 1'b1;
+			end
+
+			/* -------------------------------------------------------- */
+			/* Parallel DAT Read Sub-FSM (1-bit and 4-bit)              */
+			/* -------------------------------------------------------- */
+			if (cmd_timeout_abort) begin
+				/* Abort DAT RX cleanly on CMD timeout; suppress any same-edge push */
+				drx_q <= DRX_IDLE;
+			end else begin
+				case (drx_q)
+					DRX_IDLE: ;
+
+					DRX_WAIT: begin
+						if (sd_sample) begin
+							if (drx_start_hit) begin
+								dat_byte_cnt_q     <= 12'd0;
+								dat_byte_in_word_q <= 2'd0;
+								dat_step_q         <= 3'd0;
+								rx_byte_q          <= 7'd0;
+								rx_word_q          <= 24'd0;
+								drx_q              <= DRX_DATA;
+							end else if (drx_to_cnt_q >= timeout_q) begin
+								dat_timeout_q <= 1'b1;
+								dat_done_q    <= 1'b1;
+								ev_dat_done   <= 1'b1;
+								ev_err        <= 1'b1;
+								drx_q         <= DRX_IDLE;
+							end else begin
+								drx_to_cnt_q <= drx_to_cnt_q + 32'd1;
+							end
+						end
+					end
+
+					DRX_DATA: begin
+						if (sd_sample) begin
+							rx_byte_q <= rx_byte_next[6:0];
+							if (rx_byte_done) begin
+								dat_step_q <= 3'd0;
+								case (dat_byte_in_word_q)
+									2'd0: rx_word_q[7:0]   <= rx_byte_next;
+									2'd1: rx_word_q[15:8]  <= rx_byte_next;
+									2'd2: rx_word_q[23:16] <= rx_byte_next;
+									2'd3: begin
+										rx_fifo_wdata_eng <= {rx_byte_next, rx_word_q[23:0]};
+										rx_fifo_push_eng  <= 1'b1;
+									end
+								endcase
+								dat_byte_in_word_q <= dat_byte_in_word_q + 2'd1;
+								if (dat_byte_cnt_q + 12'd1 >= c_blksize_q) begin
+									/* If block size not multiple of 4, push partial word */
+									if (dat_byte_in_word_q != 2'd3) begin
+										case (dat_byte_in_word_q)
+											2'd0: rx_fifo_wdata_eng <= {24'd0, rx_byte_next};
+											2'd1: rx_fifo_wdata_eng <= {16'd0, rx_byte_next, rx_word_q[7:0]};
+											default: rx_fifo_wdata_eng <= {8'd0, rx_byte_next, rx_word_q[15:0]};
+										endcase
+										rx_fifo_push_eng <= 1'b1;
+									end
+									drx_bit_cnt_q <= 8'd0;
+									drx_q         <= DRX_CRC;
+								end else begin
+									dat_byte_cnt_q <= dat_byte_cnt_q + 12'd1;
+								end
+							end else begin
+								dat_step_q <= dat_step_q + 3'd1;
+							end
+						end
+					end
+
+					DRX_CRC: begin
+						if (sd_sample) begin
+							crc16_rx_shift[0] <= {crc16_rx_shift[0][14:0], sd_dat_i[0]};
+							crc16_rx_shift[1] <= {crc16_rx_shift[1][14:0], sd_dat_i[1]};
+							crc16_rx_shift[2] <= {crc16_rx_shift[2][14:0], sd_dat_i[2]};
+							crc16_rx_shift[3] <= {crc16_rx_shift[3][14:0], sd_dat_i[3]};
+							if (drx_bit_cnt_q == 8'd15) begin
+								drx_q <= DRX_STOP;
+							end else begin
+								drx_bit_cnt_q <= drx_bit_cnt_q + 8'd1;
+							end
+						end
+					end
+
+					DRX_STOP: begin
+						if (sd_sample) begin
+							if (bus_width4_q) begin
+								if ((crc16_rx_shift[0] != crc16_val[0]) ||
+								    (crc16_rx_shift[1] != crc16_val[1]) ||
+								    (crc16_rx_shift[2] != crc16_val[2]) ||
+								    (crc16_rx_shift[3] != crc16_val[3]) ||
+								    (sd_dat_i != 4'hF)) begin
+									dat_crc_err_q <= 1'b1;
+									ev_err        <= 1'b1;
+								end
+							end else begin
+								if ((crc16_rx_shift[0] != crc16_val[0]) || !sd_dat_i[0]) begin
+									dat_crc_err_q <= 1'b1;
+									ev_err        <= 1'b1;
+								end
+							end
+
+							if (c_blkrem_q <= 16'd1) begin
+								dat_done_q  <= 1'b1;
+								ev_dat_done <= 1'b1;
+								drx_q       <= DRX_IDLE;
+							end else begin
+								c_blkrem_q   <= c_blkrem_q - 16'd1;
+								drx_to_cnt_q <= 32'd0;
+								drx_q        <= DRX_WAIT;
+							end
+						end
+					end
+
+					default: drx_q <= DRX_IDLE;
+				endcase
+			end
+
+			case (fsm_q)
+				ST_IDLE: begin
+					sd_cmd_oe <= 1'b0;
+					sd_cmd_o  <= 1'b1;
+					sd_dat_oe <= 1'b0;
+					sd_dat_o  <= 4'hF;
+					if (eng_idle) begin
+						if (init_clks_pulse) begin
+							bit_cnt_q <= 8'd80;
+							fsm_q     <= ST_INIT_CLKS;
+						end else if (cmd_start_pulse) begin
+							c_idx_q         <= cmd_wr_merged[5:0];
+							c_resp_type_q   <= wr_resp_type;
+							c_check_crc_q   <= cmd_wr_merged[8];
+							c_check_busy_q  <= cmd_wr_merged[9];
+							c_data_en_q     <= cmd_wr_merged[10];
+							c_data_wr_q     <= cmd_wr_merged[11];
+							c_arg_q         <= arg_q;
+							c_blksize_q     <= (blksize_q == 12'd0) ? 12'd512 : blksize_q;
+							c_blkrem_q      <= (blkcnt_q  == 16'd0) ? 16'd1   : blkcnt_q;
+							cmd_done_q      <= 1'b0;
+							dat_done_q      <= 1'b0;
+							cmd_timeout_q   <= 1'b0;
+							cmd_crc_err_q   <= 1'b0;
+							dat_timeout_q   <= 1'b0;
+							dat_crc_err_q   <= 1'b0;
+							wr_crc_nak_q    <= 1'b0;
+							cmd_busy_drop_q <= 1'b0;
+							cmd_tx_shift_q  <= {1'b0, 1'b1, cmd_wr_merged[5:0], arg_q, 8'hFF};
+							bit_cnt_q       <= 8'd0;
+							fsm_q           <= ST_CMD_TX;
+						end
 					end
 				end
 
@@ -628,11 +893,36 @@ module mp_sdio #(
 							/* Finished all 48 bits; release CMD line */
 							sd_cmd_oe <= 1'b0;
 							sd_cmd_o  <= 1'b1;
+
+							/* Arm parallel DAT RX immediately at end of CMD TX for fast Nac cards */
+							if (c_data_en_q && !c_data_wr_q) begin
+								drx_to_cnt_q       <= 32'd0;
+								drx_bit_cnt_q      <= 8'd0;
+								dat_byte_cnt_q     <= 12'd0;
+								dat_byte_in_word_q <= 2'd0;
+								dat_step_q         <= 3'd0;
+								rx_word_q          <= 24'd0;
+								rx_byte_q          <= 7'd0;
+								drx_q              <= DRX_WAIT;
+							end
+
 							if (c_resp_type_q == 2'd0) begin
-								bit_cnt_q  <= 8'd8;
-								cmd_done_q <= 1'b1;
+								cmd_done_q  <= 1'b1;
 								ev_cmd_done <= 1'b1;
-								fsm_q      <= ST_CMD_TRAIL;
+								if (c_data_en_q && !c_data_wr_q) begin
+									fsm_q <= ST_DAT_RX_HOLD;
+								end else if (c_data_en_q && c_data_wr_q) begin
+									bit_cnt_q           <= 8'd2;
+									dat_byte_cnt_q      <= 12'd0;
+									dat_byte_in_word_q  <= 2'd0;
+									dat_step_q          <= 3'd0;
+									tx_word_valid_q     <= 1'b0;
+									dat_tx_start_sent_q <= 1'b0;
+									fsm_q               <= ST_DAT_TX_WAIT;
+								end else begin
+									bit_cnt_q <= 8'd8;
+									fsm_q     <= ST_CMD_TRAIL;
+								end
 							end else begin
 								to_cnt_q     <= 32'd0;
 								resp_shift_q <= 127'd0;
@@ -691,14 +981,15 @@ module mp_sdio #(
 
 							if (c_data_en_q) begin
 								if (!c_data_wr_q) begin
-									/* Arm DAT RX immediately so fast Nac cards are never missed */
-									to_cnt_q           <= 32'd0;
-									dat_byte_cnt_q     <= 12'd0;
-									dat_byte_in_word_q <= 2'd0;
-									dat_step_q         <= 3'd0;
-									rx_word_q          <= 24'd0;
-									rx_byte_q          <= 7'd0;
-									fsm_q              <= ST_DAT_RX_WAIT;
+									/* Parallel DAT RX is already armed; hold until it completes */
+									if (!drx_done_now) begin
+										fsm_q <= ST_DAT_RX_HOLD;
+									end else if (drx_finishing_to || dat_timeout_q) begin
+										fsm_q <= ST_IDLE;
+									end else begin
+										bit_cnt_q <= 8'd8;
+										fsm_q     <= ST_CMD_TRAIL;
+									end
 								end else begin
 									/* Write: wait 2 Nwr SD clocks before driving start bit */
 									bit_cnt_q           <= 8'd2;
@@ -753,108 +1044,12 @@ module mp_sdio #(
 					end
 				end
 
-				/* -------------------------------------------------------- */
-				/* DAT Read Path (1-bit and 4-bit)                          */
-				/* -------------------------------------------------------- */
-				ST_DAT_RX_WAIT: begin
-					if (sd_sample) begin
-						if (bus_width4_q ? (sd_dat_i == 4'h0) : (sd_dat_i[0] == 1'b0)) begin
-							dat_byte_cnt_q     <= 12'd0;
-							dat_byte_in_word_q <= 2'd0;
-							dat_step_q         <= 3'd0;
-							rx_byte_q          <= 7'd0;
-							rx_word_q          <= 24'd0;
-							fsm_q              <= ST_DAT_RX_DATA;
-						end else if (to_cnt_q >= timeout_q) begin
-							dat_timeout_q <= 1'b1;
-							dat_done_q    <= 1'b1;
-							ev_dat_done   <= 1'b1;
-							ev_err        <= 1'b1;
-							fsm_q         <= ST_IDLE;
-						end else begin
-							to_cnt_q <= to_cnt_q + 32'd1;
-						end
-					end
-				end
-
-				ST_DAT_RX_DATA: begin
-					if (sd_sample) begin
-						rx_byte_q <= rx_byte_next[6:0];
-						if (rx_byte_done) begin
-							dat_step_q <= 3'd0;
-							case (dat_byte_in_word_q)
-								2'd0: rx_word_q[7:0]   <= rx_byte_next;
-								2'd1: rx_word_q[15:8]  <= rx_byte_next;
-								2'd2: rx_word_q[23:16] <= rx_byte_next;
-								2'd3: begin
-									rx_fifo_wdata_eng <= {rx_byte_next, rx_word_q[23:0]};
-									rx_fifo_push_eng  <= 1'b1;
-								end
-							endcase
-							dat_byte_in_word_q <= dat_byte_in_word_q + 2'd1;
-							if (dat_byte_cnt_q + 12'd1 >= c_blksize_q) begin
-								/* If block size not multiple of 4, push partial word */
-								if (dat_byte_in_word_q != 2'd3) begin
-									case (dat_byte_in_word_q)
-										2'd0: rx_fifo_wdata_eng <= {24'd0, rx_byte_next};
-										2'd1: rx_fifo_wdata_eng <= {16'd0, rx_byte_next, rx_word_q[7:0]};
-										default: rx_fifo_wdata_eng <= {8'd0, rx_byte_next, rx_word_q[15:0]};
-									endcase
-									rx_fifo_push_eng <= 1'b1;
-								end
-								bit_cnt_q <= 8'd0;
-								fsm_q     <= ST_DAT_RX_CRC;
-							end else begin
-								dat_byte_cnt_q <= dat_byte_cnt_q + 12'd1;
-							end
-						end else begin
-							dat_step_q <= dat_step_q + 3'd1;
-						end
-					end
-				end
-
-				ST_DAT_RX_CRC: begin
-					if (sd_sample) begin
-						crc16_rx_shift[0] <= {crc16_rx_shift[0][14:0], sd_dat_i[0]};
-						crc16_rx_shift[1] <= {crc16_rx_shift[1][14:0], sd_dat_i[1]};
-						crc16_rx_shift[2] <= {crc16_rx_shift[2][14:0], sd_dat_i[2]};
-						crc16_rx_shift[3] <= {crc16_rx_shift[3][14:0], sd_dat_i[3]};
-						if (bit_cnt_q == 8'd15) begin
-							fsm_q <= ST_DAT_RX_STOP;
-						end else begin
-							bit_cnt_q <= bit_cnt_q + 8'd1;
-						end
-					end
-				end
-
-				ST_DAT_RX_STOP: begin
-					if (sd_sample) begin
-						if (bus_width4_q) begin
-							if ((crc16_rx_shift[0] != crc16_val[0]) ||
-							    (crc16_rx_shift[1] != crc16_val[1]) ||
-							    (crc16_rx_shift[2] != crc16_val[2]) ||
-							    (crc16_rx_shift[3] != crc16_val[3]) ||
-							    (sd_dat_i != 4'hF)) begin
-								dat_crc_err_q <= 1'b1;
-								ev_err        <= 1'b1;
-							end
-						end else begin
-							if ((crc16_rx_shift[0] != crc16_val[0]) || !sd_dat_i[0]) begin
-								dat_crc_err_q <= 1'b1;
-								ev_err        <= 1'b1;
-							end
-						end
-
-						if (c_blkrem_q <= 16'd1) begin
-							dat_done_q  <= 1'b1;
-							ev_dat_done <= 1'b1;
-							bit_cnt_q   <= 8'd8;
-							fsm_q       <= ST_CMD_TRAIL;
-						end else begin
-							c_blkrem_q <= c_blkrem_q - 16'd1;
-							to_cnt_q   <= 32'd0;
-							fsm_q      <= ST_DAT_RX_WAIT;
-						end
+				ST_DAT_RX_HOLD: begin
+					if (drx_finishing_ok) begin
+						bit_cnt_q <= 8'd8;
+						fsm_q     <= ST_CMD_TRAIL;
+					end else if (drx_finishing_to || (drx_q == DRX_IDLE)) begin
+						fsm_q <= ST_IDLE;
 					end
 				end
 
@@ -1051,6 +1246,7 @@ module mp_sdio #(
 						end
 					end
 				end
+				default: fsm_q <= ST_IDLE;
 			endcase
 		end
 	end
@@ -1113,8 +1309,8 @@ module mp_sdio #(
 				if (ev_err)      irq_stat_q[2] <= 1'b1;
 			end
 
-			/* Self-clear START bit once FSM returns to IDLE */
-			if (fsm_q == ST_IDLE)
+			/* Self-clear START bit on SW_RESET or once engine and pending queue are idle */
+			if (sw_reset_pulse || (eng_idle && !sw_rst_pend_q && !start_pend_q))
 				cmd_reg_q[15] <= 1'b0;
 
 			if (aw_fire && !wr_do) begin
@@ -1147,8 +1343,9 @@ module mp_sdio #(
 						if (wr_strb[0]) cmd_reg_q[7:0]  <= wr_data[7:0];
 						if (wr_strb[1]) begin
 							cmd_reg_q[14:8] <= wr_data[14:8];
-							/* Only latch START when controller is idle */
-							if (fsm_q == ST_IDLE)
+							/* Latch START when idle or when queued during pending SW_RESET */
+							if ((eng_idle && !sw_rst_pend_q) ||
+							    (sw_rst_pend_q && !start_pend_q && !init_clks_pend_q))
 								cmd_reg_q[15] <= wr_data[15];
 						end
 					end
@@ -1188,7 +1385,7 @@ module mp_sdio #(
 			if (rd_do) begin
 				s_axi_rvalid <= 1'b1;
 				case (s_axi_araddr[7:2])
-					6'd0:  s_axi_rdata <= {25'd0, rx_sample_fall_q, 4'd0, bus_width4_q, clk_en_q};
+					6'd0:  s_axi_rdata <= {25'd0, rx_sample_fall_q, 3'd0, sw_rst_pend_q, bus_width4_q, clk_en_q};
 					6'd1:  s_axi_rdata <= {16'd0, clkdiv_q};
 					6'd2:  s_axi_rdata <= {16'd0, cmd_reg_q};
 					6'd3:  s_axi_rdata <= arg_q;
