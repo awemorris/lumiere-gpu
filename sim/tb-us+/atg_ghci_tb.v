@@ -55,7 +55,7 @@ module atg_ghci_tb;
 	wire [31:0] cap_dev_caps, cap_feat, cap_fmt0, cap_res_warps, cap_isa_id;
 	wire [31:0] cap_gclk, cap_vendor_id, cap_device_id, cap_subsystem;
 	wire [31:0] cap_mem_cache_cfg, cap_perf_src;
-	wire [8:0] caps_r_idx;
+	wire [9:0] caps_r_idx;
 	wire [31:0] caps_r_data;
 
 	atg_cp_caps #(
@@ -163,7 +163,7 @@ module atg_ghci_tb;
 
 	atg_cp_seq #(.UNITS(8'hFF)) u_seq (
 		.clk(clk),
-		.rst_n(rst_n),
+		.rst_n(rst_n), .cli_fault_pending(1'b0),
 		.n_valid(seq_valid),
 		.n_ready(seq_ready),
 		.n_data(seq_data),

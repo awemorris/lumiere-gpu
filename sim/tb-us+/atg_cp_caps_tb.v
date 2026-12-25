@@ -71,7 +71,7 @@ module atg_cp_caps_tb;
 	};
 
 	/* Shared read index and query port */
-	reg [8:0] r_idx;
+	reg [9:0] r_idx;
 	reg [7:0] fmt_idx;
 
 	/* DUT 1: Full / default capabilities */
