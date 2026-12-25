@@ -44,6 +44,7 @@ module mp_sysregs #(
 ) (
 	input  wire        clk,
 	input  wire        rst_n,
+	input  wire        bus_rst_n,
 
 	/* AXI4-Lite 32-bit Slave */
 	input  wire [15:0] s_axi_awaddr,
@@ -92,21 +93,23 @@ module mp_sysregs #(
 	reg [31:0] w_data_q;
 	reg [3:0]  w_strb_q;
 
-	assign s_axi_awready = !aw_held && !s_axi_bvalid;
-	assign s_axi_wready  = !w_held  && !s_axi_bvalid;
+	wire bus_rst_eff_n = rst_n && bus_rst_n;
+
+	assign s_axi_awready = bus_rst_eff_n && !aw_held && !s_axi_bvalid;
+	assign s_axi_wready  = bus_rst_eff_n && !w_held  && !s_axi_bvalid;
 	assign s_axi_bresp   = 2'b00;
 
 	wire aw_fire = s_axi_awvalid && s_axi_awready;
 	wire w_fire  = s_axi_wvalid  && s_axi_wready;
 
-	wire        wr_do   = (aw_held || aw_fire) && (w_held || w_fire) && !s_axi_bvalid;
+	wire        wr_do   = bus_rst_eff_n && (aw_held || aw_fire) && (w_held || w_fire) && !s_axi_bvalid;
 	wire [15:0] wr_addr = aw_held ? aw_addr_q : s_axi_awaddr;
 	wire [31:0] wr_data = w_held  ? w_data_q  : s_axi_wdata;
 	wire [3:0]  wr_strb = w_held  ? w_strb_q  : s_axi_wstrb;
 
-	assign s_axi_arready = !s_axi_rvalid;
+	assign s_axi_arready = bus_rst_eff_n && !s_axi_rvalid;
 	assign s_axi_rresp   = 2'b00;
-	wire   rd_do         = s_axi_arvalid && s_axi_arready;
+	wire   rd_do         = bus_rst_eff_n && s_axi_arvalid && s_axi_arready;
 
 	/* Control registers */
 	reg [7:0]  led_sw_val;
@@ -159,8 +162,9 @@ module mp_sysregs #(
 		end
 	endfunction
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
+	/* AXI4-Lite bus interface state (reset on bus_rst_eff_n so mid-MMIO halt never strands RVALID/BVALID) */
+	always @(posedge clk or negedge bus_rst_eff_n) begin
+		if (!bus_rst_eff_n) begin
 			aw_held      <= 1'b0;
 			aw_addr_q    <= 16'd0;
 			w_held       <= 1'b0;
@@ -169,13 +173,6 @@ module mp_sysregs #(
 			s_axi_bvalid <= 1'b0;
 			s_axi_rvalid <= 1'b0;
 			s_axi_rdata  <= 32'd0;
-			led_sw_val   <= 8'h00;
-			led_sw_en    <= 1'b0;
-			fan_duty     <= 8'hFF;
-			fan_en       <= 1'b1;
-			reset_ctrl   <= 4'b1111;
-			scratch0     <= 32'd0;
-			scratch1     <= 32'd0;
 		end else begin
 			if (aw_fire && !wr_do) begin
 				aw_held   <= 1'b1;
@@ -191,22 +188,6 @@ module mp_sysregs #(
 				aw_held      <= 1'b0;
 				w_held       <= 1'b0;
 				s_axi_bvalid <= 1'b1;
-				case (wr_addr[7:2])
-					6'd3: begin /* 0x0C LED_CTRL */
-						if (wr_strb[0]) led_sw_val <= wr_data[7:0];
-						if (wr_strb[1]) led_sw_en  <= wr_data[8];
-					end
-					6'd4: begin /* 0x10 FAN_PWM */
-						if (wr_strb[0]) fan_duty <= wr_data[7:0];
-						if (wr_strb[1]) fan_en   <= wr_data[8];
-					end
-					6'd5: begin /* 0x14 RESET_CTRL */
-						if (wr_strb[0]) reset_ctrl <= wr_data[3:0];
-					end
-					6'd10: scratch0 <= merge_wstrb(scratch0, wr_data, wr_strb);
-					6'd11: scratch1 <= merge_wstrb(scratch1, wr_data, wr_strb);
-					default: ;
-				endcase
 			end else if (s_axi_bvalid && s_axi_bready) begin
 				s_axi_bvalid <= 1'b0;
 			end
@@ -235,6 +216,36 @@ module mp_sysregs #(
 			end else if (s_axi_rvalid && s_axi_rready) begin
 				s_axi_rvalid <= 1'b0;
 			end
+		end
+	end
+
+	/* System control registers (preserved across bus_rst_n so fan_pwm/LEDs/scratch never glitch) */
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			led_sw_val <= 8'h00;
+			led_sw_en  <= 1'b0;
+			fan_duty   <= 8'hFF;
+			fan_en     <= 1'b1;
+			reset_ctrl <= 4'b1111;
+			scratch0   <= 32'd0;
+			scratch1   <= 32'd0;
+		end else if (wr_do) begin
+			case (wr_addr[7:2])
+				6'd3: begin /* 0x0C LED_CTRL */
+					if (wr_strb[0]) led_sw_val <= wr_data[7:0];
+					if (wr_strb[1]) led_sw_en  <= wr_data[8];
+				end
+				6'd4: begin /* 0x10 FAN_PWM */
+					if (wr_strb[0]) fan_duty <= wr_data[7:0];
+					if (wr_strb[1]) fan_en   <= wr_data[8];
+				end
+				6'd5: begin /* 0x14 RESET_CTRL */
+					if (wr_strb[0]) reset_ctrl <= wr_data[3:0];
+				end
+				6'd10: scratch0 <= merge_wstrb(scratch0, wr_data, wr_strb);
+				6'd11: scratch1 <= merge_wstrb(scratch1, wr_data, wr_strb);
+				default: ;
+			endcase
 		end
 	end
 

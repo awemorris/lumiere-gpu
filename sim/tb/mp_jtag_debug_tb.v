@@ -42,7 +42,7 @@ module mp_jtag_debug_tb;
 	wire [1:0]  sys_bresp, sys_rresp;
 
 	mp_sysregs u_sysregs (
-		.clk(clk), .rst_n(rst_n),
+		.clk(clk), .rst_n(rst_n), .bus_rst_n(rst_n),
 		.s_axi_awaddr(16'd0), .s_axi_awprot(3'b000), .s_axi_awvalid(1'b0), .s_axi_awready(sys_awready),
 		.s_axi_wdata(32'd0),  .s_axi_wstrb(4'h0),    .s_axi_wvalid(1'b0),  .s_axi_wready(sys_wready),
 		.s_axi_bresp(sys_bresp), .s_axi_bvalid(sys_bvalid), .s_axi_bready(1'b1),
@@ -119,7 +119,7 @@ module mp_jtag_debug_tb;
 	wire        uart_tx, uart_irq;
 
 	mp_uart16550 #(.DEFAULT_DIV(16'd4), .HAS_RX_INJ(1)) u_uart0 (
-		.clk(clk), .rst_n(rst_n),
+		.clk(clk), .rst_n(rst_n), .bus_rst_n(rst_n),
 		.s_axi_awaddr(u_awaddr), .s_axi_awprot(3'b000), .s_axi_awvalid(u_awvalid), .s_axi_awready(u_awready),
 		.s_axi_wdata (u_wdata),  .s_axi_wstrb (u_wstrb), .s_axi_wvalid (u_wvalid), .s_axi_wready (u_wready),
 		.s_axi_bresp (u_bresp),  .s_axi_bvalid(u_bvalid), .s_axi_bready(u_bready),
@@ -185,7 +185,7 @@ module mp_jtag_debug_tb;
 	wire [1:0]  b_bresp, b_rresp;
 
 	mp_bootrom #(.AW(13), .INIT_FILE("")) u_bootrom (
-		.clk(clk), .rst_n(rst_n),
+		.clk(clk), .rst_n(rst_n), .bus_rst_n(rst_n),
 		.s_axi_awaddr(15'd0), .s_axi_awprot(3'b000), .s_axi_awvalid(1'b0), .s_axi_awready(b_awready),
 		.s_axi_wdata (32'd0), .s_axi_wstrb (4'h0),   .s_axi_wvalid (1'b0), .s_axi_wready (b_wready),
 		.s_axi_bresp (b_bresp), .s_axi_bvalid(b_bvalid), .s_axi_bready(1'b1),
