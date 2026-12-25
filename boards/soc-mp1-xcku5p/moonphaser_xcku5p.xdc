@@ -94,7 +94,9 @@ set_property -dict { PACKAGE_PIN AE13 IOSTANDARD LVCMOS33 SLEW FAST PULLUP true 
 set_property -dict { PACKAGE_PIN AF15 IOSTANDARD LVCMOS33 SLEW FAST PULLUP true } [get_ports {sd_dat[2]}]
 set_property -dict { PACKAGE_PIN AF14 IOSTANDARD LVCMOS33 SLEW FAST PULLUP true } [get_ports {sd_dat[3]}]
 ## SDIO 25 MHz Default Speed timing constraints (SD Physical Layer Spec v3.01 Table 6-5:
-## card output tODLY = 0..14 ns from falling edge; host output tISU = 5 ns, tIH = 5 ns)
+## card output tODLY = 0..14 ns from falling edge; host output tISU = 5 ns, tIH = 5 ns).
+## Valid up to 25 MHz max (CLKDIV >= 1, Default Speed); 50 MHz High Speed (CLKDIV = 0)
+## is not covered by these multicycle constraints.
 create_generated_clock -name sd_clk_out -divide_by 4 \
 	-source [get_pins -quiet -hier -filter {NAME =~ *u_clk/mmcm_soc/CLKOUT2}] \
 	[get_ports sd_clk]
@@ -102,6 +104,23 @@ set_output_delay -clock sd_clk_out -max  5.000 [get_ports {sd_cmd sd_dat[*]}]
 set_output_delay -clock sd_clk_out -min -5.000 [get_ports {sd_cmd sd_dat[*]}]
 set_input_delay  -clock sd_clk_out -clock_fall -max 14.000 [get_ports {sd_cmd sd_dat[*]}]
 set_input_delay  -clock sd_clk_out -clock_fall -min  0.000 [get_ports {sd_cmd sd_dat[*]}]
+## Bidirectional multicycle paths for 25 MHz SDIO (per_raw = 100 MHz / 10 ns, sd_clk_out = 25 MHz / 40 ns):
+##   Input  (sd_clk_out -> per_raw, fast dest): -end moves setup capture from 30ns to 40ns (20ns window)
+##                                              and hold capture from 30ns to 20ns (0ns req).
+##   Output (per_raw -> sd_clk_out, fast src):  -start moves setup launch from 30ns to 20ns (sd_fall, 20ns window)
+##                                              and hold launch to 60ns (next sd_fall, -20ns req).
+set_multicycle_path -setup 2 -end \
+	-from [get_clocks sd_clk_out] \
+	-to   [get_clocks -of_objects [get_pins -hier -filter {NAME =~ *u_clk/mmcm_soc/CLKOUT2}]]
+set_multicycle_path -hold 1 -end \
+	-from [get_clocks sd_clk_out] \
+	-to   [get_clocks -of_objects [get_pins -hier -filter {NAME =~ *u_clk/mmcm_soc/CLKOUT2}]]
+set_multicycle_path -setup 2 -start \
+	-from [get_clocks -of_objects [get_pins -hier -filter {NAME =~ *u_clk/mmcm_soc/CLKOUT2}]] \
+	-to   [get_clocks sd_clk_out]
+set_multicycle_path -hold 3 -start \
+	-from [get_clocks -of_objects [get_pins -hier -filter {NAME =~ *u_clk/mmcm_soc/CLKOUT2}]] \
+	-to   [get_clocks sd_clk_out]
 
 ## ============================================================================
 ## Realtek RTL8211EG 1000/100M GMII Ethernet (Bank 87, VCCO_87 = +3.3V)

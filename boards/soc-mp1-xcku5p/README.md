@@ -99,7 +99,7 @@ Standalone RV64G + Lumiere GPU + 1 GiB DDR4 UMA SoC for the **HamGeek XCKU5P** b
 
 ### 5.3 4-bit SDIO Controller (`0x1002_0000`)
 - `0x00` `CTRL` (RW): `[0]` `CLK_EN`, `[1]` `BUS_WIDTH_4`, `[2]` `SW_RESET`(W1P; reads `1` while completing an active `sd_clk` HIGH half-period — software performing read-modify-write on `CTRL` must clear bit 2 to avoid re-triggering `SW_RESET`), `[3]` `TX_FIFO_CLR`(W1P), `[4]` `RX_FIFO_CLR`(W1P), `[5]` `INIT_CLKS`(W1P, 80 SD clocks), `[6]` `RX_SAMPLE_FALL` (`0`=sample CMD/DAT on rising edge, `1`=falling edge)
-- `0x04` `CLKDIV` (RW): `[15:0]` divider (`f_sd = f_periph / (2*(DIV+1))`, default `124` = 400 kHz; `1` = 25 MHz; `0` = 50 MHz)
+- `0x04` `CLKDIV` (RW): `[15:0]` divider (`f_sd = f_periph / (2*(DIV+1))`, default `124` = 400 kHz; `1` = 25 MHz; `0` = 50 MHz). **Board timing limit**: `moonphaser_xcku5p.xdc` SDIO multicycle timing constraints are valid up to **25 MHz max (`CLKDIV >= 1`, Default Speed)**; `CLKDIV = 0` (50 MHz High Speed) is not timed for board closure. BootROM (`fw/bootrom-moonphaser/bootrom.c`) uses `CLKDIV = 124` (400 kHz init) and `CLKDIV = 1` (25 MHz data transfer), never exceeding 25 MHz.
 - `0x08` `CMD` (RW): `[5:0]` index, `[7:6]` resp (`0`=none, `1`=48b, `2`=136b R2; `3` sanitized to 48b), `[8]` `CHECK_CRC`, `[9]` `CHECK_BUSY`, `[10]` `DATA_EN`, `[11]` `DATA_WRITE`, `[15]` `START` (byte-strobe merged; accepted when `CMD_BUSY==0 && DAT_BUSY==0 && INIT_BUSY==0`, or queued during pending `SW_RESET` when no `INIT_CLKS`/`START` is already queued, latching `ARG`/`BLKSIZE`/`BLKCNT` at write time without setting `STATUS[15]`; otherwise dropped with sticky `STATUS[15]=1`)
 - `0x0C` `ARG` (RW): 32-bit command argument
 - `0x10` `BLKSIZE` (RW): `[11:0]` block size in bytes (default `512`)
