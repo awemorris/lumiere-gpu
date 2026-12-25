@@ -89,8 +89,10 @@ module mp_pcie_rp_rq_arb (
 	wire m_cancel_cur = ((m_port_r == 2'd0) && s0_cancel) ||
 	                    ((m_port_r == 2'd1) && s1_cancel) ||
 	                    ((m_port_r == 2'd2) && s2_cancel);
-	wire m_abort_cur  = ((m_port_r == 2'd0) && s0_abort_mid) ||
-	                    ((m_port_r == 2'd1) && s1_abort_mid);
+	wire m_abort_cur      = ((m_port_r == 2'd0) && s0_abort_mid) ||
+	                        ((m_port_r == 2'd1) && s1_abort_mid);
+	wire locked_abort_cur = ((grant_r  == 2'd0) && s0_abort_mid) ||
+	                        ((grant_r  == 2'd1) && s1_abort_mid);
 
 	/* Combinational round-robin selection when not locked */
 	reg [1:0] sel_port;
@@ -191,6 +193,21 @@ module mp_pcie_rp_rq_arb (
 					locked_r <= 1'b1;
 					grant_r  <= sel_port;
 				end
+			end else if (locked_r && locked_abort_cur) begin
+				/* Mid-packet abort while output is idle/advancing: emit PG213 discontinue + tlast */
+				m_tvalid   <= 1'b1;
+				m_tdata    <= 128'd0;
+				m_tkeep    <= 4'b0001;
+				m_tuser    <= {50'd0, 1'b1, 11'd0};
+				m_tlast    <= 1'b1;
+				m_port_r   <= grant_r;
+				m_is_sop_r <= 1'b0;
+				locked_r   <= 1'b0;
+				case (grant_r)
+					2'd0:    rr_r <= 2'd1;
+					2'd1:    rr_r <= 2'd2;
+					default: rr_r <= 2'd0;
+				endcase
 			end else begin
 				m_tvalid   <= 1'b0;
 				m_is_sop_r <= 1'b0;
