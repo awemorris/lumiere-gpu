@@ -73,7 +73,7 @@ Designed as a compact alternative to Xilinx's `xdma` AXI Bridge in Root Port mod
 - `0x24`..`0x2C`: 64-bit Prefetchable Memory Base / Limit + Upper 32-bit Base / Limit (RW)
 - `0x34`: Capabilities Pointer = `0x40`
 - `0x3C`: Interrupt Line (RW), Interrupt Pin = `0x00` (RP itself generates no legacy INTx), Bridge Control (RW)
-- `0x40`..`0x5C`: PCI Express Capability Structure (`CapID=0x10`, Version 2, Root Port `4'b0100`, DevCap RBER=1 / MPS=128B, Gen3 x4 Link Cap with DLLLA Reporting Capable bit 20, live Link Status decoding PG213 `cfg_current_speed` `00/01/10 -> Gen1/2/3`, Root Capabilities bit 0 = CRS Software Visibility, Root Control bit 4 = CRS SV Enable, Root Status)
+- `0x40`..`0x60`: PCI Express Capability Structure (`CapID=0x10`, Version 2, Root Port `4'b0100`, DevCap RBER=1 / MPS=128B, Gen3 x4 Link Cap with DLLLA Reporting Capable bit 20, live Link Status decoding PG213 `cfg_current_speed` `00/01/10 -> Gen1/2/3`, Root Control/Capabilities at `0x5C` with Root Capabilities bit 0 = CRS Software Visibility & Root Control bit 4 = CRS SV Enable, Root Status at `0x60`)
 
 ---
 
