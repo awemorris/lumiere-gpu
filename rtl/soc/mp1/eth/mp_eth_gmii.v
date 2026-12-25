@@ -149,7 +149,8 @@ module mp_eth_afifo #(
 endmodule
 
 module mp_eth_gmii #(
-	parameter A_W = 36
+	parameter         A_W              = 36,
+	parameter integer SPEED_WIN_CYCLES = 4096
 ) (
 	input  wire            clk,
 	input  wire            rst_n,
@@ -1043,6 +1044,107 @@ module mp_eth_gmii #(
 	);
 
 	/* -------------------------------------------------------------------- */
+	/* RX Clock Frequency / Link Speed Detector (eth_rx_clk_i -> clk CDC)   */
+	/*                                                                      */
+	/* Counts eth_rx_clk_i rising edges via a free-running Gray counter and */
+	/* samples deltas every SPEED_WIN_CYCLES of clk (100 MHz; default 4096  */
+	/* cycles = 40.96 us). Reset only by !rst_n so CTRL.SW_RESET does not   */
+	/* disturb link-speed reporting:                                        */
+	/*   2'b00 = Link Down / RX clock stopped (<  1.25 MHz)                 */
+	/*   2'b01 = 10M  (~  2.5 MHz; 1.25..12.5 MHz — unsupported by MAC)     */
+	/*   2'b10 = 100M (~ 25   MHz; 12.5..75   MHz — set CTRL.SPEED_100=1)   */
+	/*   2'b11 = 1000M(~125   MHz; >= 75      MHz — set CTRL.SPEED_100=0)   */
+	/* -------------------------------------------------------------------- */
+	localparam integer SPD_WIN_W       = ($clog2(SPEED_WIN_CYCLES) < 2) ? 2 : $clog2(SPEED_WIN_CYCLES);
+	localparam integer SPD_CNT_W       = $clog2(SPEED_WIN_CYCLES * 2 + 16);
+	localparam [31:0]  SPD_WIN_LAST_32 = SPEED_WIN_CYCLES - 1;
+	localparam [31:0]  SPD_TH_10M_32   = (SPEED_WIN_CYCLES >= 80) ? (SPEED_WIN_CYCLES / 80) : 1;
+	localparam [31:0]  SPD_TH_100M_32  = (SPEED_WIN_CYCLES >= 8)  ? (SPEED_WIN_CYCLES / 8)  : 2;
+	localparam [31:0]  SPD_TH_1000M_32 = (SPEED_WIN_CYCLES >= 4)  ? ((SPEED_WIN_CYCLES * 3) / 4) : 3;
+
+	localparam [SPD_WIN_W-1:0] SPD_WIN_LAST = SPD_WIN_LAST_32[SPD_WIN_W-1:0];
+	localparam [SPD_CNT_W-1:0] SPD_TH_10M   = SPD_TH_10M_32[SPD_CNT_W-1:0];
+	localparam [SPD_CNT_W-1:0] SPD_TH_100M  = SPD_TH_100M_32[SPD_CNT_W-1:0];
+	localparam [SPD_CNT_W-1:0] SPD_TH_1000M = SPD_TH_1000M_32[SPD_CNT_W-1:0];
+
+	(* ASYNC_REG = "TRUE" *) reg rx_spd_rst_s1, rx_spd_rst_s2;
+	always @(posedge eth_rx_clk_i or negedge rst_n) begin
+		if (!rst_n) begin
+			rx_spd_rst_s1 <= 1'b0;
+			rx_spd_rst_s2 <= 1'b0;
+		end else begin
+			rx_spd_rst_s1 <= 1'b1;
+			rx_spd_rst_s2 <= rx_spd_rst_s1;
+		end
+	end
+
+	reg  [SPD_CNT_W-1:0] rx_spd_bin_q, rx_spd_gray_q;
+	wire [SPD_CNT_W-1:0] rx_spd_bin_next  = rx_spd_bin_q + {{(SPD_CNT_W-1){1'b0}}, 1'b1};
+	wire [SPD_CNT_W-1:0] rx_spd_gray_next = rx_spd_bin_next ^ (rx_spd_bin_next >> 1);
+
+	always @(posedge eth_rx_clk_i or negedge rst_n) begin
+		if (!rst_n) begin
+			rx_spd_bin_q  <= {SPD_CNT_W{1'b0}};
+			rx_spd_gray_q <= {SPD_CNT_W{1'b0}};
+		end else if (rx_spd_rst_s2) begin
+			rx_spd_bin_q  <= rx_spd_bin_next;
+			rx_spd_gray_q <= rx_spd_gray_next;
+		end
+	end
+
+	(* ASYNC_REG = "TRUE" *) reg [SPD_CNT_W-1:0] rx_spd_g1, rx_spd_g2;
+	reg [SPD_CNT_W-1:0] rx_spd_bin_sync;
+	integer spd_gi;
+	always @(*) begin
+		rx_spd_bin_sync[SPD_CNT_W-1] = rx_spd_g2[SPD_CNT_W-1];
+		for (spd_gi = SPD_CNT_W - 2; spd_gi >= 0; spd_gi = spd_gi - 1)
+			rx_spd_bin_sync[spd_gi] = rx_spd_bin_sync[spd_gi + 1] ^ rx_spd_g2[spd_gi];
+	end
+
+	reg  [SPD_WIN_W-1:0] rx_spd_win_cnt_q;
+	reg  [SPD_CNT_W-1:0] rx_spd_prev_q;
+	reg  [1:0]           rx_speed_q;
+	reg                  rx_clk_alive_q;
+	reg                  rx_speed_valid_q;
+	wire [SPD_CNT_W-1:0] rx_spd_delta = rx_spd_bin_sync - rx_spd_prev_q;
+
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			rx_spd_g1        <= {SPD_CNT_W{1'b0}};
+			rx_spd_g2        <= {SPD_CNT_W{1'b0}};
+			rx_spd_win_cnt_q <= {SPD_WIN_W{1'b0}};
+			rx_spd_prev_q    <= {SPD_CNT_W{1'b0}};
+			rx_speed_q       <= 2'b00;
+			rx_clk_alive_q   <= 1'b0;
+			rx_speed_valid_q <= 1'b0;
+		end else begin
+			rx_spd_g1 <= rx_spd_gray_q;
+			rx_spd_g2 <= rx_spd_g1;
+
+			if (rx_spd_win_cnt_q == SPD_WIN_LAST) begin
+				rx_spd_win_cnt_q <= {SPD_WIN_W{1'b0}};
+				rx_spd_prev_q    <= rx_spd_bin_sync;
+				rx_speed_valid_q <= 1'b1;
+				if (rx_spd_delta >= SPD_TH_1000M) begin
+					rx_speed_q     <= 2'b11;
+					rx_clk_alive_q <= 1'b1;
+				end else if (rx_spd_delta >= SPD_TH_100M) begin
+					rx_speed_q     <= 2'b10;
+					rx_clk_alive_q <= 1'b1;
+				end else if (rx_spd_delta >= SPD_TH_10M) begin
+					rx_speed_q     <= 2'b01;
+					rx_clk_alive_q <= 1'b1;
+				end else begin
+					rx_speed_q     <= 2'b00;
+					rx_clk_alive_q <= 1'b0;
+				end
+			end else begin
+				rx_spd_win_cnt_q <= rx_spd_win_cnt_q + {{(SPD_WIN_W-1){1'b0}}, 1'b1};
+			end
+		end
+	end
+
+	/* -------------------------------------------------------------------- */
 	/* AXI4-Lite Register Access                                            */
 	/* -------------------------------------------------------------------- */
 	wire [4:0] irq_events = {irq_dma_err, mdio_done, irq_rx_crc_err, irq_rx_done, irq_tx_done};
@@ -1061,7 +1163,11 @@ module mp_eth_gmii #(
 	};
 
 	wire [31:0] status_word = {
-		27'd0,
+		12'd0,
+		rx_speed_valid_q,
+		rx_clk_alive_q,
+		rx_speed_q,
+		11'd0,
 		(rx_ring_head == rx_ring_tail_q),
 		(tx_ring_head == tx_ring_tail_q),
 		mdio_busy,

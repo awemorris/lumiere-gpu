@@ -338,6 +338,11 @@ exec_warp(const uint64_t *code, unsigned instr_count,
          for (uint32_t l = 0; l < active_lanes; l++) {
             if (!(exec & (1u << l)))
                continue;
+            if (f3 == GSI1_F3_LWC) {
+               /* Constant bank word load: set 0 base = VA 0 in unit tests. */
+               regs[l][rd] = 0u;
+               continue;
+            }
             uint32_t addr = read_src(regs, l, rs1) + (uint32_t)loff;
             TEST_CHECK(lds != NULL && (addr / 4u) < lds_words);
             uint32_t w = lds[addr / 4u];

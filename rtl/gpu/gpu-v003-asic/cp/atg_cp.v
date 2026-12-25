@@ -126,6 +126,7 @@ module atg_cp #(
 	parameter HAS_TEX_3D_CUBE = 1,
 	parameter HAS_SEAMLESS_CUBE = 1,
 	parameter HAS_TEX_TRILINEAR = 1,
+	parameter HAS_TEX_MIPMAP = 1,
 	parameter HAS_FMT_SRGB = 1,
 	parameter HAS_FMT_RGB565 = 1,
 	parameter HAS_PROT = 0,	/* session protection: the PROT capability is listed (atg_cp_prot) */
@@ -774,6 +775,7 @@ module atg_cp #(
 		.HAS_TEX_3D_CUBE(HAS_TEX_3D_CUBE),
 		.HAS_SEAMLESS_CUBE(HAS_SEAMLESS_CUBE),
 		.HAS_TEX_TRILINEAR(HAS_TEX_TRILINEAR),
+		.HAS_TEX_MIPMAP(HAS_TEX_MIPMAP),
 		.HAS_FMT_SRGB(HAS_FMT_SRGB),
 		.HAS_FMT_RGB565(HAS_FMT_RGB565),
 		.HAS_MESH(HAS_MESH),

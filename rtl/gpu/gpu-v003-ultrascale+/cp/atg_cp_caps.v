@@ -104,6 +104,7 @@ module atg_cp_caps #(
 	parameter HAS_TEX_3D_CUBE = 1,
 	parameter HAS_SEAMLESS_CUBE = 1,
 	parameter HAS_TEX_TRILINEAR = 1,
+	parameter HAS_TEX_MIPMAP = 1,
 	parameter HAS_FMT_SRGB = 1,
 	parameter HAS_FMT_RGB565 = 1,
 	parameter HAS_MESH = 0,
@@ -298,7 +299,7 @@ module atg_cp_caps #(
 	/* EXT_CAP_FMT0 (format feature summary register) */
 	localparam [31:0] calc_ext_cap_fmt0 = {
 		9'd0,                                      /* [31:23] reserved */
-		((HAS_TU != 0) && (HAS_TEX_TRILINEAR != 0)) ? 1'b1 : 1'b0, /* [22] TEX_TRILINEAR */
+		((HAS_TU != 0) && (HAS_TEX_MIPMAP != 0) && (HAS_TEX_TRILINEAR != 0)) ? 1'b1 : 1'b0, /* [22] TEX_TRILINEAR */
 		((HAS_TU != 0) && (HAS_TEX_3D_CUBE != 0) && (HAS_SEAMLESS_CUBE != 0)) ? 1'b1 : 1'b0,  /* [21] TEX_CUBE */
 		((HAS_TU != 0) && (HAS_TEX_3D_CUBE != 0)) ? 1'b1 : 1'b0,  /* [20] TEX_3D */
 		((HAS_TU != 0) && (HAS_TEX_ARRAY != 0)) ? 1'b1 : 1'b0,    /* [19] TEX_ARRAY */
@@ -570,7 +571,7 @@ module atg_cp_caps #(
 	localparam [31:0] calc_tex_limits = {
 		((HAS_TU != 0) && (NSU != 0)) ? 16'd16384 : 16'd0,                          /* [31:16] MAX_TEX_EXTENT */
 		((HAS_TU != 0) && (NSU != 0) && (HAS_TEX_ARRAY != 0)) ? 12'd2047 : 12'd0,   /* [15:4] MAX_ARRAY_LAYERS_M1 */
-		((HAS_TU != 0) && (NSU != 0)) ? 4'd15 : 4'd1                                /* [3:0] MAX_MIP_LEVELS */
+		((HAS_TU != 0) && (NSU != 0) && (HAS_TEX_MIPMAP != 0)) ? 4'd15 : 4'd1       /* [3:0] MAX_MIP_LEVELS */
 	};
 	localparam [31:0] calc_timestamp_hz = (TIMESTAMP_HZ != 32'd0) ? TIMESTAMP_HZ : GCLK_HZ;
 	localparam [31:0] calc_tex_limits_3d = {

@@ -239,6 +239,7 @@ wire [127:0] tc_value;
 
 
 	/* GHCI 1.0 / 1.1 Descriptor Table state & memory-fetch FSM */
+	localparam [7:0] DT_MAX_MIP_LEVELS = (ENABLE_MIPMAP != 0) ? 8'd15 : 8'd1;
 	localparam [4:0] DT_IDLE = 5'd0, DT_NULL = 5'd1, DT_TEX_REQ = 5'd2, DT_TEX_RSP = 5'd3,
 		DT_TEX_WR = 5'd4, DT_SAMP_REQ = 5'd5, DT_SAMP_RSP = 5'd6, DT_SAMP_WR = 5'd7,
 		DT_WAIT_DESC = 5'd8, DT_ISSUE = 5'd9, DT_MIP_SUM = 5'd10, DT_TEX_CHK = 5'd11,
@@ -868,7 +869,7 @@ wire order_out_valid, order_out_ready;
 					raw_v[208] || raw_v[210]
 				);
 				dt_tex_is_null_r <= (raw_v == 256'd0);
-				dt_bad_a_r <= bad_fmt || bad_ext || bad_sc || bad_align || bad_swz || (raw_v[127:120] == 8'd0) || (raw_v[127:120] > 8'd15);
+				dt_bad_a_r <= bad_fmt || bad_ext || bad_sc || bad_align || bad_swz || (raw_v[127:120] == 8'd0) || (raw_v[127:120] > DT_MAX_MIP_LEVELS);
 				dt_bad_b_r <= bad_depth || (raw_v[207:200] > 8'd3) || (raw_v[223:216] != 8'd0) || raw_v[209] || bad_tbuf || bad_row64 || bad_ycc;
 				dt_bad_c_r <= (raw_v[199:192] != 8'd1) &&
 				              ((ENABLE_MSAA == 0) || (raw_v[127:120] != 8'd1) || (raw_v[207:200] != 8'd1) || raw_v[208] || is_blk_v);
