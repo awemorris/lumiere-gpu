@@ -1540,7 +1540,7 @@ module atg_su #(
 					.UOP_W(UOP_W), .PT_ENTRIES(PT_ENTRIES), .VARY_WORDS(VARY_WORDS), .SHARED_PT(0)
 				) pt (
 					.scrub(scrub_pt), .scrub_busy(scb_pt),
-					.clk(clk), .rst_n(rst_n),
+					.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort),
 					.x_valid(x_valid_pt), .x_warp(x_warp_pt), .x_grp(x_grp_pt), .x_uop(x_uop_pt_ded), .x_b(x_b_pt),
 					.x_mask(x_mask_pt), .x_info(x_info),
 					.pt_exp_valid(1'b0), .pt_exp_ready(), .pt_exp_end(1'b0),

@@ -39,6 +39,7 @@ module atg_su_pt #(
 ) (
 	input wire clk,
 	input wire rst_n,
+	input wire sess_abort,
 	/* Issued instruction (from atg_su_opd; only exp of vertex warps is taken) */
 	input wire x_valid,
 	input wire [WARP_W-1:0] x_warp,
@@ -236,6 +237,10 @@ module atg_su_pt #(
 			wword_p1   <= {AW{1'b0}};
 			wr_mask_p1 <= {NPHYS{1'b0}};
 			wr_data_p1 <= {(NPHYS*32){1'b0}};
+			for (gwb = 0; gwb < NB; gwb = gwb + 1)
+				wr_hdr_sel_blk[gwb] <= 2'd0;
+		end else if (sess_abort) begin
+			wr_p1      <= 1'b0;
 			for (gwb = 0; gwb < NB; gwb = gwb + 1)
 				wr_hdr_sel_blk[gwb] <= 2'd0;
 		end else begin
@@ -623,6 +628,19 @@ module atg_su_pt #(
 	integer cb_i;
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
+			cnt <= {(NB*6){1'b0}};
+			cnt_z_r <= {NB{1'b1}};
+			pt_ok_r <= 1'b1;
+			own <= {(NB*WARP_W){1'b0}};
+			done <= {NB{1'b0}};
+			last_blk <= {BW{1'b0}};
+			last_blk_d1 <= {BW{1'b0}};
+			vl_go_d1 <= 1'b0;
+			p16_lo_r <= 5'd0;
+			p16_hi_r <= 5'd0;
+			wblk <= {(NWARPS*BW){1'b0}};
+			wv <= {NWARPS{1'b0}};
+		end else if (sess_abort) begin
 			cnt <= {(NB*6){1'b0}};
 			cnt_z_r <= {NB{1'b1}};
 			pt_ok_r <= 1'b1;

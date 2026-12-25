@@ -367,7 +367,12 @@ wire [31:0] ms_st_wdata, ds_st_wdata, occ_st_wdata, blend_st_wdata, wb_st_wdata;
 			occ_pend <= 5'd0;
 		end else if (sess_abort) begin
 			occ_v0 <= 1'b0;
+			occ_ep01 <= 4'd0;
+			occ_ep23 <= 4'd0;
+			occ_lp01 <= 4'd0;
+			occ_lp23 <= 4'd0;
 			occ_inc_v <= 1'b0;
+			occ_inc_n <= 5'd0;
 			occ_pend <= 5'd0;
 		end else begin
 			occ_v0 <= occ_fire_eds || occ_fire_late;

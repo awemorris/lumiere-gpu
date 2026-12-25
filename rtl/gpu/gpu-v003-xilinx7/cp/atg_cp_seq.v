@@ -540,13 +540,17 @@ wire [8:0] post;
 		.post(post)
 	);
 
-	/* All s_wait boundaries (0x020, 0x050, 0x090, 0x190, 0x1B0, 0x1C0) are multiples of 0x010,
-	 * so s_wait_in is a pure function of 6 bits in_data[9:4] (1 LUT6 per bit). */
+	/* Full 10-bit STATE wait decode unified with atg_cp_seq_wait (wait_set_std). */
 reg f_valid_r, f_flush_r;
 	function [7:0] fn_s_wait;
-	input [5:0] s_hi;
-	reg r_5_27, r_30_31, b_632, b_5, b_4, b_2_4, b_28_29;
+	input [9:0] s_idx;
+	reg [5:0] s_hi;
+	reg [3:0] s_lo;
+	reg r_5_27, r_30_31, is_02b_02d, is_02f, is_1f9, is_1fa;
+	reg b_632, b_5, b_4, b_2_4, b_28_29, b_1;
 		begin
+			s_hi = s_idx[9:4];
+			s_lo = s_idx[3:0];
 			/* 5..27 and 30..31 without comparators: s_hi[5]==0 */
 			r_5_27  = !s_hi[5] && (
 				(s_hi[4:3] == 2'b00 && (s_hi[2] && (s_hi[1] || s_hi[0]))) || /* 5..7 */
@@ -554,17 +558,22 @@ reg f_valid_r, f_flush_r;
 				(s_hi[4:3] == 2'b10) || /* 16..23 */
 				(s_hi[4:2] == 3'b110)   /* 24..27 (includes 0x1B0..0x1BF ext MRT) */
 			);
-			r_30_31 = !s_hi[5] && (s_hi[4:1] == 4'b1111); /* 0x1E0..0x1FF (LC/BORDER) */
-			b_632   = s_hi[5] || r_5_27 || r_30_31;
-			b_5     = s_hi[5] || (!s_hi[4] && s_hi[3] && (s_hi[2:0] != 3'd0)) || (s_hi[4] && !s_hi[3]) || (s_hi[4:0] == 5'd24) || (s_hi[4:0] == 5'd31);
-			b_4     = !s_hi[5] && ((!s_hi[4] && ((!s_hi[3] && s_hi[2] && (s_hi[1] || s_hi[0])) || (s_hi[3:0] == 4'd8))) || (s_hi[4:0] == 5'd27));
-			b_2_4   = (s_hi[5:1] == 5'd1) || (s_hi[5:0] == 6'd4);
-			b_28_29 = (s_hi[5:1] == 5'd14);
-			fn_s_wait = {1'b0, b_632, b_5, b_4, b_632, b_632 | b_2_4 | b_28_29, (s_hi[5:1] == 5'd0), 1'b0};
+			r_30_31    = !s_hi[5] && (s_hi[4:1] == 4'b1111); /* 0x1E0..0x1FF (LC/BORDER) */
+			is_02b_02d = (s_hi == 6'h02) && (s_lo == 4'hB || s_lo == 4'hC || s_lo == 4'hD);
+			is_02f     = (s_hi == 6'h02) && (s_lo == 4'hF);
+			is_1f9     = (s_hi == 6'h1F) && (s_lo == 4'h9);
+			is_1fa     = (s_hi == 6'h1F) && (s_lo == 4'hA);
+			b_632      = s_hi[5] || r_5_27 || (r_30_31 && !is_1f9) || is_02b_02d || is_02f;
+			b_5        = s_hi[5] || (!s_hi[4] && s_hi[3] && (s_hi[2:0] != 3'd0)) || (s_hi[4] && !s_hi[3]) || (s_hi[4:0] == 5'd24) || ((s_hi[4:0] == 5'd31) && !is_1f9 && !is_1fa);
+			b_4        = (!s_hi[5] && ((!s_hi[4] && ((!s_hi[3] && s_hi[2] && (s_hi[1] || s_hi[0])) || (s_hi[3:0] == 4'd8))) || (s_hi[4:0] == 5'd27))) || is_02b_02d || is_1fa;
+			b_2_4      = ((s_hi[5:1] == 5'd1) || (s_hi[5:0] == 6'd4)) && !is_02b_02d && !is_02f;
+			b_28_29    = (s_hi[5:1] == 5'd14);
+			b_1        = (s_hi[5:1] == 5'd0) || is_1f9;
+			fn_s_wait  = {1'b0, b_632, b_5, b_4, b_632, b_632 | b_2_4 | b_28_29, b_1, 1'b0};
 		end
 	endfunction
-wire [7:0] s_wait_n  = fn_s_wait(n_data[9:4]);
-wire [7:0] s_wait_fw = fn_s_wait(fw_data[9:4]);
+wire [7:0] s_wait_n  = fn_s_wait(n_data[9:0]);
+wire [7:0] s_wait_fw = fn_s_wait(fw_data[9:0]);
 	wire [7:0] s_wait_in = use_fw ? s_wait_fw : s_wait_n;
 
 wire [8:0] pay_wait_act;

@@ -826,9 +826,10 @@ assign is_locked_fault = f_locked_only_r && f_host_v_r[0] &&
 		!f_mc_v_r[0] && !f_s0_v_r[0] && !f_s1_v_r[0] && !f_s2_v_r[0];
 wire is_nonfatal_fault = is_session_fault || is_locked_fault;
 wire suppress_mmio_fault = fault_log_en && is_session_fault;
-wire take_fault_info = any && (can_fault_r[2] || is_locked_fault) && !fault_info_uncleared && !suppress_mmio_fault;
-wire take_fault_addr = any && (can_fault_r[3] || is_locked_fault) && !fault_info_uncleared && !suppress_mmio_fault;
-assign ev_fault = (take_fault && !suppress_mmio_fault) || fault_log_irq_pulse || axi_stuck_fault_w;
+wire suppress_sess_abort_fault = sess_abort && is_session_fault;
+wire take_fault_info = any && (can_fault_r[2] || is_locked_fault) && !fault_info_uncleared && !suppress_mmio_fault && !suppress_sess_abort_fault;
+wire take_fault_addr = any && (can_fault_r[3] || is_locked_fault) && !fault_info_uncleared && !suppress_mmio_fault && !suppress_sess_abort_fault;
+assign ev_fault = (take_fault && !suppress_mmio_fault && !suppress_sess_abort_fault) || fault_log_irq_pulse || axi_stuck_fault_w;
 assign ev_wdt = f_wdt_only_r && take_fault;
 assign ev_halted = st == S_HALTING && ctrl_halt && halt_ok && !(take_fault && !is_nonfatal_fault) &&
 		!wr_reset;
@@ -844,7 +845,7 @@ reg [7:0] fault_session_tag_r;
 		end else begin
 			fault_session_clear_r <= can_fault_r[0] && is_session_fault;
 			fault_session_tag_r <= win_tag;
-			if (take_fault && is_session_fault && !(f_s0_v_r[0] && f_s0_fw_r) && !(f_mc_v_r[0] && f_mc_is_mmu_r) && (!cli_fault_sess[0] || cli_fault_clr)) begin
+			if (take_fault && is_session_fault && !sess_abort && !(f_s0_v_r[0] && f_s0_fw_r) && !(f_mc_v_r[0] && f_mc_is_mmu_r) && (!cli_fault_sess[0] || cli_fault_clr)) begin
 				cli_fault_info <= {n_info[31:16], 8'd0, n_info[7:4], n_info[3:0]};
 				cli_fault_sess <= {n_fault_sess, 15'd0, 1'b1};
 				cli_fault_addr <= {n_addr_hi, n_addr};
@@ -1239,7 +1240,7 @@ wire submit_inc = submit_pulse && !faulted;
 
 			if (st == S_RS_PULSE)
 				sess_abort <= 1'b0;
-			else if (f_wdt_only_r && take_fault && is_session_fault)
+			else if (take_fault && is_session_fault && !sess_abort)
 				sess_abort <= 1'b1;
 			else if (sess_abort && !units_busy && mc_idle)
 				sess_abort <= 1'b0;

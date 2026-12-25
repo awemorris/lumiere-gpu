@@ -501,7 +501,12 @@ module atg_rop #(
 			occ_pend <= 5'd0;
 		end else if (sess_abort) begin
 			occ_v0 <= 1'b0;
+			occ_ep01 <= 4'd0;
+			occ_ep23 <= 4'd0;
+			occ_lp01 <= 4'd0;
+			occ_lp23 <= 4'd0;
 			occ_inc_v <= 1'b0;
+			occ_inc_n <= 5'd0;
 			occ_pend <= 5'd0;
 		end else begin
 			occ_v0 <= occ_fire_eds || occ_fire_late;

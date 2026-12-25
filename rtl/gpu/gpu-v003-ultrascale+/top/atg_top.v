@@ -3029,6 +3029,9 @@ module atg_top #(
 				if (!core_rst_n) begin
 					spine_vl_wait <= 1'b0;
 					vl_ptbase_hold <= 8'd0;
+				end else if (sess_abort) begin
+					spine_vl_wait <= 1'b0;
+					vl_ptbase_hold <= 8'd0;
 				end else begin
 					if (dist_vl_gnt) begin
 						spine_vl_wait <= 1'b1;
@@ -3047,7 +3050,7 @@ module atg_top #(
 				.NPHYS(SU_NPHYS), .NWARPS(SU_NWARPS), .WARP_W(SU_WARP_W), .GRP_W(SU_GRP_W),
 				.UOP_W(113), .PT_ENTRIES(SU_PT_ENTRIES), .VARY_WORDS(SU_VARY_WORDS), .SHARED_PT(1)
 			) spine_pt (
-				.clk(clk), .rst_n(core_rst_n),
+				.clk(clk), .rst_n(core_rst_n), .sess_abort(sess_abort),
 				.x_valid(1'b0), .x_warp({SU_WARP_W{1'b0}}), .x_grp({SU_GRP_W{1'b0}}),
 				.x_uop(113'd0), .x_b({DW{1'b0}}), .x_mask({(2*SU_NPHYS){1'b0}}), .x_info(32'd0),
 				.pt_exp_valid(sp_pt_exp_valid), .pt_exp_ready(sp_pt_exp_ready),
@@ -3507,6 +3510,9 @@ module atg_top #(
 				if (!core_rst_n) begin
 					spine_vl_wait <= 1'b0;
 					vl_ptbase_hold <= 8'd0;
+				end else if (sess_abort) begin
+					spine_vl_wait <= 1'b0;
+					vl_ptbase_hold <= 8'd0;
 				end else begin
 					if (fab_vl_gnt) begin
 						spine_vl_wait <= 1'b1;
@@ -3533,7 +3539,7 @@ module atg_top #(
 				.NPHYS(SU_NPHYS), .NWARPS(SU_NWARPS), .WARP_W(SU_WARP_W), .GRP_W(SU_GRP_W),
 				.UOP_W(113), .PT_ENTRIES(SU_PT_ENTRIES), .VARY_WORDS(SU_VARY_WORDS), .SHARED_PT(1)
 			) spine_pt (
-				.clk(clk), .rst_n(core_rst_n),
+				.clk(clk), .rst_n(core_rst_n), .sess_abort(sess_abort),
 				.x_valid(1'b0), .x_warp({SU_WARP_W{1'b0}}), .x_grp({SU_GRP_W{1'b0}}),
 				.x_uop(113'd0), .x_b({DW{1'b0}}), .x_mask({(2*SU_NPHYS){1'b0}}), .x_info(32'd0),
 				.pt_exp_valid(fab_pt_exp_valid), .pt_exp_ready(fab_pt_exp_ready),

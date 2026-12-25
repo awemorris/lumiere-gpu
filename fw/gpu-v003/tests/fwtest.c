@@ -1927,6 +1927,59 @@ test_v003_render_pass2_and_scoping(void)
 	host_raw(0u, v003_hdr(GHCI_CMD_BEGIN_RENDER_PASS, 10u, 0u), bpa, 9u);
 	host_check(host_fault_count == 1u && host_last_fault_kind == 1u, "DS_RESOLVE AVERAGE -> INVALID_OP");
 
+	/* V31-3: rp->resolve with resolve_va == 0 requires all other fields == 0 */
+	memset(&rp.depth_stencil_resolve, 0, sizeof(rp.depth_stencil_resolve));
+	memset(&rp.base.resolve, 0, sizeof(rp.base.resolve));
+	rp.resolve_layer_stride_bytes = 0u;
+	rp.ds_resolve_layer_stride_bytes = 0u;
+	memcpy(&host_mem[rp_va], &rp, sizeof(rp));
+	host_fault_clear();
+	host_raw(0u, v003_hdr(GHCI_CMD_BEGIN_RENDER_PASS, 10u, 0u), bpa, 9u);
+	host_raw(0u, v003_hdr(GHCI_CMD_END_RENDER_PASS, 1u, 0u), NULL, 0u);
+	host_check(host_fault_count == 0u, "V31-3: rp->resolve all-zero OK");
+
+	rp.base.resolve.row_pitch_bytes = 64u;
+	memcpy(&host_mem[rp_va], &rp, sizeof(rp));
+	host_fault_clear();
+	host_raw(0u, v003_hdr(GHCI_CMD_BEGIN_RENDER_PASS, 10u, 0u), bpa, 9u);
+	host_check(host_fault_count == 1u && host_last_fault_kind == 1u, "V31-3: resolve_va==0 nonzero pitch -> INVALID_OP");
+	rp.base.resolve.row_pitch_bytes = 0u;
+
+	rp.base.resolve.format = GHCI_FMT_R8G8B8A8_UNORM;
+	memcpy(&host_mem[rp_va], &rp, sizeof(rp));
+	host_fault_clear();
+	host_raw(0u, v003_hdr(GHCI_CMD_BEGIN_RENDER_PASS, 10u, 0u), bpa, 9u);
+	host_check(host_fault_count == 1u && host_last_fault_kind == 1u, "V31-3: resolve_va==0 nonzero format -> INVALID_OP");
+	rp.base.resolve.format = 0u;
+
+	rp.base.resolve.mode = 1u;
+	memcpy(&host_mem[rp_va], &rp, sizeof(rp));
+	host_fault_clear();
+	host_raw(0u, v003_hdr(GHCI_CMD_BEGIN_RENDER_PASS, 10u, 0u), bpa, 9u);
+	host_check(host_fault_count == 1u && host_last_fault_kind == 1u, "V31-3: resolve_va==0 nonzero mode -> INVALID_OP");
+	rp.base.resolve.mode = 0u;
+
+	rp.base.resolve.mip_level = 1u;
+	memcpy(&host_mem[rp_va], &rp, sizeof(rp));
+	host_fault_clear();
+	host_raw(0u, v003_hdr(GHCI_CMD_BEGIN_RENDER_PASS, 10u, 0u), bpa, 9u);
+	host_check(host_fault_count == 1u && host_last_fault_kind == 1u, "V31-3: resolve_va==0 nonzero mip_level -> INVALID_OP");
+	rp.base.resolve.mip_level = 0u;
+
+	rp.base.resolve.base_array_layer = 1u;
+	memcpy(&host_mem[rp_va], &rp, sizeof(rp));
+	host_fault_clear();
+	host_raw(0u, v003_hdr(GHCI_CMD_BEGIN_RENDER_PASS, 10u, 0u), bpa, 9u);
+	host_check(host_fault_count == 1u && host_last_fault_kind == 1u, "V31-3: resolve_va==0 nonzero base_array_layer -> INVALID_OP");
+	rp.base.resolve.base_array_layer = 0u;
+
+	rp.resolve_layer_stride_bytes = 256u;
+	memcpy(&host_mem[rp_va], &rp, sizeof(rp));
+	host_fault_clear();
+	host_raw(0u, v003_hdr(GHCI_CMD_BEGIN_RENDER_PASS, 10u, 0u), bpa, 9u);
+	host_check(host_fault_count == 1u && host_last_fault_kind == 1u, "V31-3: resolve_va==0 nonzero resolve_layer_stride -> INVALID_OP");
+	rp.resolve_layer_stride_bytes = 0u;
+
 	/* CMD_BIND_SESSION with open RP in client session + single fault record per session */
 	{
 		uint32_t ring_pa = 0x002C0000u;

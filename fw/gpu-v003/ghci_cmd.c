@@ -3465,6 +3465,8 @@ fw_cmd_begin_render_pass_packet(
 		    ghci_va_oob(rp->resolve.resolve_va) ||
 		    (rp->resolve.resolve_va & 0x3Fu) != 0u ||
 		    rp->resolve.mip_level != 0u || rp->resolve.base_array_layer != 0u ||
+		    (rp->resolve.resolve_va == 0ull &&
+		     (rp->resolve.row_pitch_bytes != 0u || res_fmt != 0u || rp->resolve.mode != 0u)) ||
 		    (rp->resolve.resolve_va != 0ull &&
 		     (!ghci_fmt_info(res_fmt, &res_fd) || res_fd.is_blk || res_fd.is_ds ||
 		      (res_fd.is_int && (rp->resolve.mode & 3u) == 0u) ||
