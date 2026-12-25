@@ -86,8 +86,8 @@ task wait_fence_mem;
 		end
 		if (mem.peek32(FENCES) !== want) begin
 			errors = errors + 1;
-			$display("FAIL atg_top_prot(%0s): fence mem = %h, expected %h",
-				NAME, mem.peek32(FENCES), want);
+			$display("FAIL atg_top_prot: fence mem = %h, expected %h",
+				mem.peek32(FENCES), want);
 		end
 	end
 endtask

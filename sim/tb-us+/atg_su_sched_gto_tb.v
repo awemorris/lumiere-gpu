@@ -70,7 +70,7 @@ module atg_su_sched_gto_tb;
 		.GTO(1)
 	) u_sched (
 		.clk(clk),
-		.rst_n(rst_n),
+		.rst_n(rst_n), .sess_abort(1'b0), .abort_drain_busy(1'b0), .lds_scrub_busy(1'b0),
 		.st_we(st_we),
 		.st_idx(st_idx),
 		.st_wdata(st_wdata),
@@ -86,7 +86,7 @@ module atg_su_sched_gto_tb;
 		.fl_slot(),
 		.fl_go(1'b0),
 		.fl_mask(32'd0),
-		.fl_info(64'd0),
+		.fl_info(96'd0),
 		.f_valid(f_valid),
 		.f_ready(f_ready),
 		.f_warp(f_warp),

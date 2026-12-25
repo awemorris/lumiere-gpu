@@ -50,7 +50,7 @@ module atg_su_exec_tb;
 	always #5 clk = !clk;
 
 	atg_su_exec #(.NPHYS(NPHYS), .SHORT_LAT(LAT)) dut (
-		.clk(clk), .rst_n(rst_n), .x_valid(x_valid), .x_warp(x_warp), .x_grp(x_grp),
+		.clk(clk), .rst_n(rst_n), .sess_abort(1'b0), .x_valid(x_valid), .x_warp(x_warp), .x_grp(x_grp),
 		.x_last(x_last), .x_sbe(3'd7), .x_pc(x_pc), .x_uop(x_uop), .x_a(x_a),
 		.x_b({DW{1'b0}}), .x_c({DW{1'b0}}), .x_mask(x_mask), .x_info(32'd0),
 		.x_ready(x_ready), .s_valid(s_valid), .s_warp(s_warp), .s_grp(s_grp), .s_rd(s_rd),

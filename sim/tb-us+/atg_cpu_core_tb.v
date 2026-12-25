@@ -46,19 +46,30 @@ module atg_cpu_core_tb;
 	always #5 clk = !clk;
 
 	atg_cpu_core dut (
-		.clk(clk), .rst_n(rst_n), .run(run), .stopped(stopped), .irq(irq),
+		.clk(clk), .rst_n(rst_n), .run_rep({5{run}}), .run(run), .stopped(stopped), .irq(irq),
 		.i_en(i_en), .i_addr(i_addr), .i_rdata(i_rdata),
 		.d_valid(d_valid), .d_write(d_write), .d_addr(d_addr), .d_wdata(d_wdata),
 		.d_be(d_be), .d_ready(d_ready), .d_rdata(d_rdata),
 		.fault(fault), .fault_pc(fault_pc)
 	);
 
-	/* IMEM: 128 KiB, the whole IMEM range of the core. */
+	/* IMEM: 128 KiB, 2-cycle BRAM read latency matching atg_cpu_mem / CPU_2CYC_MEM. */
 	reg [31:0] imem [0:32767];
+	reg [31:0] imem_q = 32'd0;
+	reg i_en_d1 = 1'b0;
+
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
+			i_en_d1 <= 1'b0;
+		else
+			i_en_d1 <= i_en;
+	end
 
 	always @(posedge clk) begin
 		if (i_en)
-			i_rdata <= imem[i_addr[16:2]];
+			imem_q <= imem[i_addr[16:2]];
+		if (i_en_d1)
+			i_rdata <= imem_q;
 	end
 
 	/* Data memory at 0x0002_0000 and the testbench's I/O at 0xF000_0000. */

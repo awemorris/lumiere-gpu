@@ -75,7 +75,7 @@ module atg_cp_disp_tb;
 		.NPLANES(2), .HAS_CURSOR(1), .HAS_I2C(1), .HAS_BOOT_DISP(0),
 		.HAS_FMT_SRGB(1), .HAS_FMT_RGB565(1), .DC_TEST_MODE(0)
 	) dut (
-		.clk(clk), .rst_n(rst_n),
+		.clk(clk), .rst_n(rst_n), .prot_chk_ready(1'b1), .prot_chk_hit(1'b0),
 		.lc_state(lc_state), .cp_halted(cp_halted), .cp_faulted(cp_faulted),
 		.disp_reset_wait(disp_reset_wait), .disp_reset_pulse(disp_reset_pulse),
 		.disp_reset_busy(disp_reset_busy), .disp_wait(disp_wait),
@@ -122,7 +122,7 @@ module atg_cp_disp_tb;
 		.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
 		.NPLANES(1), .HAS_CURSOR(0), .HAS_I2C(0), .HAS_BOOT_DISP(1), .DC_TEST_MODE(0)
 	) dut_bd (
-		.clk(clk), .rst_n(rst_n),
+		.clk(clk), .rst_n(rst_n), .prot_chk_ready(1'b1), .prot_chk_hit(1'b0),
 		.lc_state(GHCI_LC_RUNNING), .cp_halted(1'b0), .cp_faulted(1'b0),
 		.disp_reset_wait(1'b0), .disp_reset_pulse(1'b0),
 		.disp_reset_busy(bd_reset_busy), .disp_wait(bd_wait),

@@ -98,13 +98,13 @@ module atg_su_rf_opt_chk #(
 		.NPHYS(NPHYS), .WARP_W(WARP_W), .GRP_W(GRP_W), .SBE_W(SBE_W), .UOP_W(UOP_W),
 		.WARP_BASE(0)
 	) u_opd (
-		.clk(clk), .rst_n(rst_n),
+		.clk(clk), .rst_n(rst_n), .sess_abort(1'b0), .view_idx(5'd0),
 		.i_valid(i_valid), .i_ready(i_ready), .i_warp(i_warp), .i_pc(i_pc), .i_uop(i_uop),
 		.i_sbe(i_sbe),
 		.r_en(r_en), .r_en_rep(), .r_warp(r_warp), .r_grp(r_grp), .r_regs(r_regs),
 		.r_data({r_data2, r_data1}),
 		.cr_en(), .cr_idx(), .cr_data(96'd0),
-		.a_q_warp(), .a_q_warp_rep(), .q_warp(), .q_info(160'd0), .q_ext(32'd0), .q_exec(32'hFFFFFFFF), .q_killed(32'd0),
+		.a_q_warp(), .a_q_warp_rep(), .q_warp(), .q_info(160'd0), .q_ext(48'd0), .q_exec(32'hFFFFFFFF), .q_killed(32'd0),
 		.exec_last_grp({(NWARPS*GRP_W){1'b1}}), .exec_pend({NWARPS{1'b0}}),
 		.rq_pop(), .rq_data({DW{1'b0}}),
 		.x_valid(x_valid), .x_warp(x_warp), .x_grp(x_grp), .x_last(x_last), .x_sbe(x_sbe),

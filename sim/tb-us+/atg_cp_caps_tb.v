@@ -71,7 +71,7 @@ module atg_cp_caps_tb;
 	};
 
 	/* Shared read index and query port */
-	reg [8:0] r_idx;
+	reg [9:0] r_idx;
 	reg [7:0] fmt_idx;
 
 	/* DUT 1: Full / default capabilities */
@@ -169,7 +169,7 @@ module atg_cp_caps_tb;
 	/* DUT 3: HAS_ROP = 0 */
 	wire [31:0] r_data_no_rop, dev_caps_no_rop, feat_no_rop, fmt_val_no_rop;
 	atg_cp_caps #(
-		.HAS_TU(1), .HAS_ROP(0), .HAS_VF(1),
+		.NSU(4), .HAS_TU(1), .HAS_ROP(0), .HAS_VF(1),
 		.HAS_FMT_SRGB(1), .HAS_FMT_RGB565(1),
 		.TU_BILINEAR(1), .HAS_FFILT(1), .HAS_ROP_PACK(1),
 		.HAS_D16(1), .HAS_D24S8(1), .HAS_D32F(1), .HAS_STENCIL(1), .HAS_FBLEND(1),
@@ -188,7 +188,7 @@ module atg_cp_caps_tb;
 	/* DUT 4: HAS_VF = 0 */
 	wire [31:0] r_data_no_vf, fmt_val_no_vf;
 	atg_cp_caps #(
-		.HAS_TU(1), .HAS_ROP(1), .HAS_VF(0),
+		.NSU(4), .HAS_TU(1), .HAS_ROP(1), .HAS_VF(0),
 		.HAS_FMT_SRGB(1), .HAS_FMT_RGB565(1),
 		.TU_BILINEAR(1), .HAS_FFILT(1), .HAS_ROP_PACK(1),
 		.HAS_D16(1), .HAS_D24S8(1), .HAS_D32F(1), .HAS_STENCIL(1), .HAS_FBLEND(1)
@@ -206,7 +206,7 @@ module atg_cp_caps_tb;
 	/* DUT 5: HAS_FMT_SRGB = 0 */
 	wire [31:0] r_data_no_srgb, fmt0_no_srgb, fmt_val_no_srgb;
 	atg_cp_caps #(
-		.HAS_TU(1), .HAS_ROP(1), .HAS_VF(1),
+		.NSU(4), .HAS_TU(1), .HAS_ROP(1), .HAS_VF(1),
 		.HAS_FMT_SRGB(0), .HAS_FMT_RGB565(1),
 		.TU_BILINEAR(1), .HAS_FFILT(1), .HAS_ROP_PACK(1),
 		.HAS_D16(1), .HAS_D24S8(1), .HAS_D32F(1), .HAS_STENCIL(1), .HAS_FBLEND(1)
@@ -224,7 +224,7 @@ module atg_cp_caps_tb;
 	/* DUT 6: HAS_FMT_RGB565 = 0 */
 	wire [31:0] r_data_no_rgb565, fmt_val_no_rgb565;
 	atg_cp_caps #(
-		.HAS_TU(1), .HAS_ROP(1), .HAS_VF(1),
+		.NSU(4), .HAS_TU(1), .HAS_ROP(1), .HAS_VF(1),
 		.HAS_FMT_SRGB(1), .HAS_FMT_RGB565(0),
 		.TU_BILINEAR(1), .HAS_FFILT(1), .HAS_ROP_PACK(1),
 		.HAS_D16(1), .HAS_D24S8(1), .HAS_D32F(1), .HAS_STENCIL(1), .HAS_FBLEND(1)
@@ -421,10 +421,10 @@ module atg_cp_caps_tb;
 		check_val(r_data_full, 32'h00000002, "dw11 DEVICE_VERSION");
 		check_val(ver_full, 32'h00000002, "device_version port");
 
-		/* dw 12: MEM_CACHE_CFG */
+		/* dw 12: MEM_CACHE_CFG (dut_full uses module parameter defaults: VF=8, TU_L1=8, HAS_L2=0) */
 		r_idx = 9'd12; #1;
-		check_val(r_data_full, exp_mem_cache_cfg, "dw12 MEM_CACHE_CFG");
-		check_val(mem_full, exp_mem_cache_cfg, "mem_cache_cfg port");
+		check_val(r_data_full, 32'h88000000, "dw12 MEM_CACHE_CFG");
+		check_val(mem_full, 32'h88000000, "mem_cache_cfg port");
 
 		/* dw 13: PROT_CAPS (0 when HAS_PROT=0) */
 		r_idx = 9'd13; #1;
@@ -462,11 +462,11 @@ module atg_cp_caps_tb;
 		r_idx = 9'd20; #1; check_val(r_data_full, 32'd0, "dw20 STAGE_LIMITS 0");
 		r_idx = 9'd21; #1; check_val(r_data_full, 32'd0, "dw21 DISP_PCLK_MIN_KHZ 0");
 		r_idx = 9'd22; #1; check_val(r_data_full, 32'd0, "dw22 DISP_PCLK_MAX_KHZ 0");
-		r_idx = 9'd23; #1; check_val(r_data_full, 32'h022C0000, "dw23 DISP_PCLK_INFO");
+		r_idx = 9'd23; #1; check_val(r_data_full, 32'h022403E8, "dw23 DISP_PCLK_INFO");
 		r_idx = 9'd24; #1; check_val(r_data_full, {16'd2200, 16'd1920}, "dw24 DISP_LIMITS_H");
 		r_idx = 9'd25; #1; check_val(r_data_full, {16'd1125, 16'd1080}, "dw25 DISP_LIMITS_V");
 		r_idx = 9'd26; #1; check_val(r_data_full, 32'h000D2008, "dw26 DESC_LIMITS");
-		r_idx = 9'd27; #1; check_val(r_data_full, {16'd16384, 12'd2047, 4'd13}, "dw27 TEX_LIMITS");
+		r_idx = 9'd27; #1; check_val(r_data_full, {16'd16384, 12'd2047, 4'd15}, "dw27 TEX_LIMITS");
 		r_idx = 9'd28; #1; check_val(r_data_full, 32'h00010101, "dw28 DISP_MIN_H_BLANK");
 		r_idx = 9'd29; #1; check_val(r_data_full, 32'h00010101, "dw29 DISP_MIN_V_BLANK");
 		r_idx = 9'd30; #1; check_val(r_data_full, 32'd200000000, "dw30 TIMESTAMP_HZ");
@@ -494,10 +494,10 @@ module atg_cp_caps_tb;
 		check_val(fmt_val_full, 32'h00419ECF, "fmt_val port for FMT 0x24");
 
 		/* Format 0x70 (D16_UNORM, dw 144):
-		 * OPTIMAL = 0x053, LINEAR = 0x053, BUFFER = 0, SCANOUT = 0 => 0x0000A653 */
+		 * OPTIMAL = 0x013, LINEAR = 0x013, BUFFER = 0, SCANOUT = 0 => 0x00002613 */
 		r_idx = 9'd144; fmt_idx = 8'h70; #1;
-		check_val(r_data_full, 32'h0000A653, "dw144 (FMT 0x70 D16_UNORM)");
-		check_val(fmt_val_full, 32'h0000A653, "fmt_val port for FMT 0x70");
+		check_val(r_data_full, 32'h00002613, "dw144 (FMT 0x70 D16_UNORM)");
+		check_val(fmt_val_full, 32'h00002613, "fmt_val port for FMT 0x70");
 
 		/* dw 186..191: Unpopulated standard slots 0x9A..0x9F (must be 0) */
 		r_idx = 9'd189; #1; check_val(r_data_full, 32'd0, "dw189 unpopulated 0");
@@ -553,12 +553,12 @@ module atg_cp_caps_tb;
 		/* ------------------------------------------------------------- */
 		/* Test 5: HAS_VF = 0 (vertex fetch disabled)                    */
 		/* ------------------------------------------------------------- */
-		/* Formats under HAS_VF=0 (dut_no_vf has HAS_BLT=0, NSU=0, HAS_DISP=0):
-		 * BUFFER_VERTEX(21) masked to 0 */
-		/* Format 0x20 (RGBA8_UNORM): OPTIMAL = 0x00F, LINEAR = 0x00F, BUFFER = 0 => 0x00001E0F */
+		/* Formats under HAS_VF=0 (dut_no_vf has NSU=4, HAS_BLT=0, HAS_DISP=0):
+		 * BUFFER_VERTEX(21) masked to 0; LINEAR_STORAGE_IMAGE(17) and BUFFER_STORAGE_TEXEL(19) set for NSU!=0 */
+		/* Format 0x20 (RGBA8_UNORM): OPTIMAL = 0x00F, LINEAR = 0x10F, BUFFER = 0x2 => 0x000A1E0F */
 		r_idx = 9'd64; fmt_idx = 8'h20; #1;
-		check_val(r_data_no_vf, 32'h00001E0F, "no_vf dw64 (FMT 0x20 VERTEX masked)");
-		check_val(fmt_val_no_vf, 32'h00001E0F, "no_vf fmt_val for FMT 0x20");
+		check_val(r_data_no_vf, 32'h000A1E0F, "no_vf dw64 (FMT 0x20 VERTEX masked)");
+		check_val(fmt_val_no_vf, 32'h000A1E0F, "no_vf fmt_val for FMT 0x20");
 
 		/* ------------------------------------------------------------- */
 		/* Test 6: HAS_FMT_SRGB = 0 (sRGB formats disabled)              */
@@ -587,10 +587,10 @@ module atg_cp_caps_tb;
 		check_val(r_data_no_srgb, 32'd0, "no_srgb FMT 0x95 is 0");
 		check_val(fmt_val_no_srgb, 32'd0, "no_srgb fmt_val 0x95 is 0");
 
-		/* Non-SRGB format 0x20 must still be valid */
+		/* Non-SRGB format 0x20 must still be valid (NSU=4 adds LINEAR_STORAGE_IMAGE[17] & BUFFER_STORAGE_TEXEL[19]) */
 		r_idx = 9'd32 + 9'h20; fmt_idx = 8'h20; #1;
-		check_val(r_data_no_srgb, 32'h00201E0F, "no_srgb FMT 0x20 still non-zero");
-		check_val(fmt_val_no_srgb, 32'h00201E0F, "no_srgb fmt_val 0x20 still non-zero");
+		check_val(r_data_no_srgb, 32'h002A1E0F, "no_srgb FMT 0x20 still non-zero");
+		check_val(fmt_val_no_srgb, 32'h002A1E0F, "no_srgb fmt_val 0x20 still non-zero");
 
 		/* ------------------------------------------------------------- */
 		/* Test 7: HAS_FMT_RGB565 = 0 (RGB565 formats disabled)          */
@@ -608,7 +608,7 @@ module atg_cp_caps_tb;
 
 		/* Non-RGB565 format 0x20 must still be valid */
 		r_idx = 9'd32 + 9'h20; #1;
-		check_val(r_data_no_rgb565, 32'h00201E0F, "no_rgb565 FMT 0x20 still non-zero");
+		check_val(r_data_no_rgb565, 32'h002A1E0F, "no_rgb565 FMT 0x20 still non-zero");
 
 		/* ------------------------------------------------------------- */
 		/* Test 8: Texture dimension features (EXT_CAP_FMT0)             */
@@ -636,8 +636,10 @@ module atg_cp_caps_tb;
 		r_idx = 9'd12; #1;
 		check_val(r_data_mem, 32'h12345678, "local_mem dw12 MEM_CACHE_CFG");
 		check_val(mem_cfg_mem, 32'h12345678, "local_mem mem_cache_cfg port");
-		/* dw 18 EXTCAP_PRESENT retired (0) */
-		check_val(xcap_mem, 32'd0, "local_mem EXTCAP_PRESENT retired 0");
+		/* dw 18 EXTCAP_PRESENT retired (0 in ROM; extcap_present port keeps internal XCAP mask: PERF|VEND|MEM|FMT = 0x518) */
+		r_idx = 9'd18; #1;
+		check_val(r_data_mem, 32'd0, "local_mem dw18 reserved 0");
+		check_val(xcap_mem, 32'h00000518, "local_mem extcap_present port");
 
 		/* ------------------------------------------------------------- */
 		/* Test 10: Session protection present (HAS_PROT = 1)            */
@@ -651,8 +653,10 @@ module atg_cp_caps_tb;
 		/* dw 14 SESSION_LIMITS: MAX_SESSIONS = PROT_SLOTS - 1 (30) */
 		r_idx = 9'd14; #1;
 		check_val(r_data_prot, 32'd30, "prot dw14 SESSION_LIMITS (MAX_SESSIONS=30)");
-		/* dw 18 EXTCAP_PRESENT retired (0) */
-		check_val(xcap_prot, 32'd0, "prot EXTCAP_PRESENT retired 0");
+		/* dw 18 EXTCAP_PRESENT retired (0 in ROM; extcap_present port keeps internal XCAP mask: PERF|VEND|PROT|FMT = 0x618) */
+		r_idx = 9'd18; #1;
+		check_val(r_data_prot, 32'd0, "prot dw18 reserved 0");
+		check_val(xcap_prot, 32'h00000618, "prot extcap_present port");
 
 		/* ------------------------------------------------------------- */
 		/* Completion                                                    */

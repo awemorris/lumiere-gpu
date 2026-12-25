@@ -38,6 +38,17 @@ module atg_top_harness #(
 	output integer errors
 );
 	`include "ghci_regs.vh"
+	`include "atg1_regs.vh"
+	localparam [16:0] GHCI_EXTCAP                = 17'h0000C;
+	localparam [16:0] GHCI_GCLK_HZ               = 17'h00018;
+	localparam [16:0] GHCI_NATIVE_ISA_ID         = 17'h00024;
+	localparam [16:0] GHCI_VENDOR_ID             = 17'h00180;
+	localparam [16:0] GHCI_DEVICE_ID             = 17'h00184;
+	localparam GHCI_CTRL_STEP                    = 3;
+	localparam GHCI_STATUS_FAULT                 = GHCI_STATUS_FAULTED;
+	localparam [3:0] GHCI_FAULT_KIND_FENCE_ERROR = GHCI_FAULT_KIND_AXI_ERROR;
+	localparam [8:0] GHCI_CAP_NATIVE_ISA_ID      = GHCI_CAP_WORD_NATIVE_ISA_ID;
+	localparam [8:0] GHCI_CAP_GCLK_HZ            = GHCI_CAP_WORD_GCLK_HZ;
 
 	localparam [3:0] LS4 = LINE_SHIFT;
 	integer seed;

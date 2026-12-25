@@ -18,6 +18,8 @@
  *     during a pending access is dropped (status [1]) and does nothing;
  *   - busy: with bus_busy held the access waits (no strobe), and happens
  *     once after bus_busy falls.
+ *
+ * sim-sources: boards/bsp/generic/am_jtag_regs.v
  */
 
 `timescale 1ns / 1ps

@@ -64,6 +64,7 @@ module regs_bench #(
 		.MRT_COUNT(4'd4),
 		.VA_BITS(VA_BITS),
 		.PA_BITS(PA_BITS),
+		.NSU(1),
 		.HAS_TU(1),
 		.HAS_ROP(1),
 		.HAS_VF(1),
@@ -77,7 +78,7 @@ module regs_bench #(
 		.HAS_ROP_PACK(1)
 	) u_caps (
 		.clk(clk), .rst_n(rst_n),
-		.r_idx(9'd0), .r_data(),
+		.r_idx(10'd0), .r_data(),
 		.boot_caps(boot_caps),
 		.device_caps(cap_dev_caps),
 		.ext_cap_feature(cap_feat),

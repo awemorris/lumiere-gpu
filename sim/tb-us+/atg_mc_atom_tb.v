@@ -62,7 +62,7 @@ module atg_mc_atom_chk #(
 	atg_mc_atom #(
 		.ADDR_W(32), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT), .NATOM(2), .AW(1)
 	) dut (
-		.clk(clk), .rst_n(rst_n),
+		.clk(clk), .rst_n(rst_n), .sess_abort(1'b0),
 		.at_valid(at_valid), .at_ready(at_ready), .at_op(at_op), .at_addr(at_addr),
 		.at_a(at_a), .at_b(at_b), .at_stage(4'd0), .at_rsp_valid(at_rsp_valid), .at_old(at_old),
 		.at_error(at_error), .busy(busy),

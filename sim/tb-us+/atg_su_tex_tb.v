@@ -76,7 +76,7 @@ module atg_su_tex_run #(
 	wire [15:0] tx_tag;
 
 	atg_su_tex #(.NPHYS(NPHYS), .NWARPS(4), .WARP_W(2), .GRP_W(GRP_W), .SBE_W(2)) dut (
-		.clk(clk), .rst_n(rst_n), .x_valid(x_valid), .x_warp(x_warp), .x_grp(x_grp),
+		.clk(clk), .rst_n(rst_n), .sess_abort(1'b0), .x_valid(x_valid), .x_warp(x_warp), .x_grp(x_grp),
 		.x_last(x_last), .x_sbe(x_sbe), .x_pc(16'd0), .x_uop(x_uop), .x_a(x_a), .x_b(x_b),
 		.x_c(x_c), .x_mask(x_mask), .x_info(32'd0), .x_ready(x_ready),
 		.l_valid(l_valid), .l_ready(l_ready), .l_warp(l_warp), .l_grp(l_grp), .l_rd(l_rd),
@@ -266,7 +266,7 @@ module atg_su_tex_run #(
 				x_uop[ATG_UOP_THREE] <= three;
 				x_uop[ATG_UOP_IMM +: 32] <= {20'd0, offs};
 				x_uop[ATG_UOP_RD +: 7] <= rd;
-				x_mask <= {{NPHYS{1'b1}}, ex};
+				x_mask <= {ex, ex};
 				@(negedge clk);
 				/* the expected quads and group */
 				lastq = -1;

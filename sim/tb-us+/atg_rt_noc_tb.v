@@ -85,7 +85,7 @@ module atg_rt_noc_tb;
 	wire [3:0]     out_fault_stage;
 
 	atg_rep #(.FW(FW), .RFW(RFW), .STAGES(2)) u_rep (
-		.clk(clk), .rst_n(rst_n), .core_rst_n(core_rst_n), .flush(flush),
+		.clk(clk), .rst_n(rst_n), .in_sess_abort(1'b0), .core_rst_n(core_rst_n), .flush(flush),
 		.dn_req_valid(q4_req_v), .dn_req_ready(q4_req_r), .dn_req_data(q4_req_d), .dn_req_last(q4_req_l),
 		.up_req_valid(rep_req_v), .up_req_ready(rep_req_r), .up_req_data(rep_req_d), .up_req_last(rep_req_l),
 		.up_rsp_valid(rep_rsp_v), .up_rsp_ready(rep_rsp_r), .up_rsp_data(rep_rsp_d),

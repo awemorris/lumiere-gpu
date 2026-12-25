@@ -39,8 +39,8 @@ module atg_top_fw_harness #(
 	parameter LINE_SHIFT = 5,
 	parameter DATA_W = 64,
 	parameter NAME = "dut",
-	parameter IMEM = "fw/cp/images/atg1-cp-kc705.imem.hex",
-	parameter DMEM = "fw/cp/images/atg1-cp-kc705.dmem.hex",
+	parameter IMEM = "fw/gpu-v003/images/atg1-cp-kc705.imem.hex",
+	parameter DMEM = "fw/gpu-v003/images/atg1-cp-kc705.dmem.hex",
 	parameter IMEM_WORDS = 32768,	/* the KC705's CPU memories (the images' sizes) */
 	parameter DMEM_WORDS = 16384,
 	parameter SEED = 1
@@ -783,7 +783,7 @@ module atg_top_fw_tb;
 	always #5 clk = !clk;
 
 	atg_top_fw_harness #(.LINE_BYTES(64), .LINE_SHIFT(6), .DATA_W(512), .NAME("kc705"),
-		.IMEM("fw/cp/images/atg1-cp-kc705.imem.hex"), .DMEM("fw/cp/images/atg1-cp-kc705.dmem.hex"),
+		.IMEM("fw/gpu-v003/images/atg1-cp-kc705.imem.hex"), .DMEM("fw/gpu-v003/images/atg1-cp-kc705.dmem.hex"),
 		.SEED(6)) kc705 (
 		.clk(clk), .rst_n(rst_n), .finished(done_kc705), .errors(err_kc705)
 	);

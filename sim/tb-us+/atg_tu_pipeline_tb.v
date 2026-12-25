@@ -53,7 +53,7 @@ module atg_tu_pipeline_tb;
 	reg [255:0] rsp_rdata = 0;
 
 	atg_tu #(.ADDR_W(32), .LINE_BYTES(32), .LINE_SHIFT(5)) dut (
-		.clk(clk), .rst_n(rst_n), .st_we(st_we), .st_idx(st_idx), .st_wdata(st_wdata),
+		.clk(clk), .rst_n(rst_n), .sess_abort(1'b0), .st_we(st_we), .st_idx(st_idx), .st_wdata(st_wdata),
 		.inv(1'b0), .busy(busy),
 		.desc_bind_valid(1'b0), .desc_bind_cs(1'b0), .desc_bind_kind(1'b0),
 		.desc_bind_set(3'd0), .desc_bind_va(64'd0), .desc_bind_size(16'd0), .desc_inval(1'b0),

@@ -33,8 +33,8 @@ module atg_top_mmu_tb;
 	localparam [16:0] GHCI_PROT_TABLE            = 17'h00008;
 	localparam [7:0]  GHCI_XCAP_PROT             = 8'd9;
 
-	localparam IMEM = "fw/cp/images/atg1-cp-kc705.imem.hex";
-	localparam DMEM = "fw/cp/images/atg1-cp-kc705.dmem.hex";
+	localparam IMEM = "fw/gpu-v003/images/atg1-cp-kc705.imem.hex";
+	localparam DMEM = "fw/gpu-v003/images/atg1-cp-kc705.dmem.hex";
 
 	localparam [47:0] PA_HI_BASE = 48'h00AB_0000_0000;
 	localparam [31:0] APERTURE   = 32'h00001000;
@@ -323,8 +323,8 @@ module atg_top_mmu_tb;
 			end
 			if (mem.peek32(FENCES) !== want) begin
 				errors = errors + 1;
-				$display("FAIL atg_top_mmu(%0s): fence mem = %h, expected %h",
-					NAME, mem.peek32(FENCES), want);
+				$display("FAIL atg_top_mmu: fence mem = %h, expected %h",
+					mem.peek32(FENCES), want);
 			end
 		end
 	endtask

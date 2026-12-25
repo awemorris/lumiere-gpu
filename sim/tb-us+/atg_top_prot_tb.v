@@ -42,8 +42,8 @@ module atg_top_prot_tb;
 		/* Legacy APERTURE_BASE/LIMIT/FENCE_LAST retired in GHCI 1.0 */
 	localparam [7:0]  GHCI_XCAP_PROT             = 8'd9;
 
-	localparam IMEM = "fw/cp/images/atg1-cp-kc705.imem.hex";
-	localparam DMEM = "fw/cp/images/atg1-cp-kc705.dmem.hex";
+	localparam IMEM = "fw/gpu-v003/images/atg1-cp-kc705.imem.hex";
+	localparam DMEM = "fw/gpu-v003/images/atg1-cp-kc705.dmem.hex";
 
 	/* Memory: the sessions' areas, the driver's (ring, staging, results, table) and the heap. */
 	localparam [31:0] APERTURE = 32'h00001000;

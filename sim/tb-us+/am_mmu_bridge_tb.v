@@ -54,7 +54,7 @@ module am_mmu_bridge_tb;
 	wire [NUM_CLIENTS*2-1:0]          mmu_req_type;
 	wire [NUM_CLIENTS-1:0]            mmu_ack;
 	wire [NUM_CLIENTS*PA_BITS-1:0]    mmu_pa;
-	wire [NUM_CLIENTS*6-1:0]          mmu_flags;
+	wire [NUM_CLIENTS*7-1:0]          mmu_flags;
 	wire [NUM_CLIENTS-1:0]            mmu_fault;
 
 	wire [NUM_CLIENTS-1:0]            m_req_valid;
@@ -108,7 +108,7 @@ module am_mmu_bridge_tb;
 				.mmu_req_type(mmu_req_type[gc*2 +: 2]),
 				.mmu_ack(mmu_ack[gc]),
 				.mmu_pa(mmu_pa[gc*PA_BITS +: PA_BITS]),
-				.mmu_flags(mmu_flags[gc*6 +: 6]),
+				.mmu_flags(mmu_flags[gc*7 +: 6]),
 				.mmu_fault(mmu_fault[gc]),
 				.m_req_valid(m_req_valid[gc]), .m_req_ready(m_req_ready[gc]),
 				.m_req_write(m_req_write[gc]),

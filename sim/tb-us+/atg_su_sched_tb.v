@@ -29,7 +29,7 @@ module atg_su_sched_tb;
 	reg cs_kick = 1'b0;
 	reg vl_req = 0, vl_go = 0, fl_req = 0, fl_go = 0;
 	reg [31:0] vl_mask = 0, fl_mask = 0;
-	reg [63:0] fl_info = 0;
+	reg [95:0] fl_info = 0;
 	wire vl_gnt, fl_gnt;
 	wire [1:0] vl_slot, fl_slot;
 	wire f_valid;
@@ -64,7 +64,7 @@ module atg_su_sched_tb;
 		cyc <= cyc + 1;
 
 	atg_su_sched #(.NPHYS(8), .NWARPS(4), .NSU(1), .SU_INDEX(0), .FRAG_RESERVE(1), .GTO(0)) a (
-		.clk(clk), .rst_n(rst_n), .st_we(st_we), .st_idx(st_idx), .st_wdata(st_wdata),
+		.clk(clk), .rst_n(rst_n), .sess_abort(1'b0), .abort_drain_busy(1'b0), .lds_scrub_busy(1'b0), .st_we(st_we), .st_idx(st_idx), .st_wdata(st_wdata),
 		.cs_kick(cs_kick), .cs_mesh(1'b0), .vl_req(vl_req), .vl_gnt(vl_gnt), .vl_slot(vl_slot),
 		.vl_go(vl_go), .vl_mask(vl_mask), .fl_req(fl_req), .fl_gnt(fl_gnt),
 		.fl_slot(fl_slot), .fl_go(fl_go), .fl_mask(fl_mask), .fl_info(fl_info),
@@ -77,10 +77,10 @@ module atg_su_sched_tb;
 		.busy(busy)
 	);
 	atg_su_sched #(.NPHYS(8), .NWARPS(4), .NSU(2), .SU_INDEX(1), .FRAG_RESERVE(1), .GTO(0)) b (
-		.clk(clk), .rst_n(rst_n), .st_we(st_we), .st_idx(st_idx), .st_wdata(st_wdata),
+		.clk(clk), .rst_n(rst_n), .sess_abort(1'b0), .abort_drain_busy(1'b0), .lds_scrub_busy(1'b0), .st_we(st_we), .st_idx(st_idx), .st_wdata(st_wdata),
 		.cs_kick(cs_kick), .cs_mesh(1'b0), .vl_req(1'b0), .vl_gnt(), .vl_slot(), .vl_go(1'b0),
 		.vl_mask(32'd0), .fl_req(1'b0), .fl_gnt(), .fl_slot(), .fl_go(1'b0),
-		.fl_mask(32'd0), .fl_info(64'd0),
+		.fl_mask(32'd0), .fl_info(96'd0),
 		.f_valid(f_valid_b), .f_ready(1'b0), .f_warp(f_warp_b), .f_pc(f_pc_b),
 		.f_addr(f_addr_b), .fb_valid(1'b0), .fb_warp(2'd0), .fb_kind(2'd0), .wake(4'd0),
 		.warp_ready(4'b1111),

@@ -42,7 +42,7 @@ module atg_su_dcache_tb;
 	wire [7:0] m_req_tag, m_rsp_tag;
 
 	atg_su_dcache dut (
-		.clk(clk), .rst_n(rst_n), .inv(inv),
+		.clk(clk), .rst_n(rst_n), .m_rsp_nocache(1'b0), .inv(inv),
 		.u_req_valid(u_req_valid), .u_req_ready(u_req_ready), .u_req_write(u_req_write),
 		.u_req_line(u_req_line), .u_req_be(u_req_be), .u_req_wdata(u_req_wdata),
 		.u_req_tag(u_req_tag), .u_rsp_valid(u_rsp_valid), .u_rsp_write(u_rsp_write),

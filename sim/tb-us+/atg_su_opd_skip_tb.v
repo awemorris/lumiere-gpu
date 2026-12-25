@@ -67,7 +67,7 @@ module atg_su_opd_skip_tb;
 	wire [WARP_W-1:0] a_q_warp, q_warp;
 	wire [WARP_W*4-1:0] a_q_warp_rep;
 	reg [159:0] w_info [0:NWARPS-1];
-	reg [31:0] q_ext_r = 32'd0;
+	reg [47:0] q_ext_r = 48'd0;
 	wire [31:0] q_exec, q_killed;
 	wire [NWARPS*GRP_W-1:0] exec_last_grp;
 	wire [NWARPS-1:0] exec_pend;
@@ -96,7 +96,7 @@ module atg_su_opd_skip_tb;
 		.NPHYS(NPHYS), .WARP_W(WARP_W), .NWARPS(NWARPS), .GRP_W(GRP_W),
 		.SBE_W(SBE_W), .UOP_W(UOP_W), .WARP_BASE(0), .REG_IO(1), .SKIP_EMPTY(1)
 	) dut (
-		.clk(clk), .rst_n(rst_n),
+		.clk(clk), .rst_n(rst_n), .sess_abort(1'b0), .view_idx(5'd0),
 		.i_valid(i_valid), .i_ready(i_ready), .i_warp(i_warp),
 		.i_pc(i_pc), .i_uop(i_uop), .i_sbe(i_sbe),
 		.r_en(r_en), .r_en_rep(r_en_rep), .r_warp(r_warp), .r_grp(r_grp), .r_regs(r_regs),
@@ -131,7 +131,7 @@ module atg_su_opd_skip_tb;
 		.NPHYS(NPHYS), .NWARPS(NWARPS), .WARP_W(WARP_W), .GRP_W(GRP_W),
 		.SBE_W(SBE_W), .UOP_W(UOP_W), .SHORT_LAT(6)
 	) u_exec (
-		.clk(clk), .rst_n(rst_n),
+		.clk(clk), .rst_n(rst_n), .sess_abort(1'b0),
 		.x_valid(x_valid), .x_warp(x_warp), .x_grp(x_grp), .x_last(x_last),
 		.x_sbe(x_sbe), .x_pc(x_pc), .x_uop(x_uop),
 		.x_a(x_a), .x_b(x_b), .x_c(x_c), .x_mask(x_mask), .x_info(x_info),
@@ -153,14 +153,14 @@ module atg_su_opd_skip_tb;
 		.NPHYS(NPHYS), .WARP_W(WARP_W), .NWARPS(NWARPS), .GRP_W(GRP_W),
 		.SBE_W(SBE_W), .UOP_W(UOP_W), .WARP_BASE(0), .REG_IO(1), .SKIP_EMPTY(0)
 	) dut_noskip (
-		.clk(clk), .rst_n(rst_n),
+		.clk(clk), .rst_n(rst_n), .sess_abort(1'b0), .view_idx(5'd0),
 		.i_valid(i0_valid), .i_ready(i0_ready), .i_warp(i_warp),
 		.i_pc(i_pc), .i_uop(i_uop), .i_sbe(i_sbe),
 		.r_en(), .r_en_rep(), .r_warp(), .r_grp(), .r_regs(),
 		.r_data({(2*DW){1'b0}}),
 		.cr_en(), .cr_idx(), .cr_data(96'd0),
 		.a_q_warp(), .a_q_warp_rep(), .q_warp(),
-		.q_info(w_info[0]), .q_ext(32'd0),
+		.q_info(w_info[0]), .q_ext(48'd0),
 		.q_exec(32'h0000_000F), .q_killed(32'd0),
 		.exec_last_grp({NWARPS{3'd0}}), .exec_pend({NWARPS{1'b0}}),
 		.rq_pop(), .rq_data({DW{1'b0}}),

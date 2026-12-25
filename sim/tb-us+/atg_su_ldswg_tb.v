@@ -67,14 +67,14 @@ module atg_su_ldswg_tb;
 
 	atg_su #(.NPHYS(NPHYS), .NWARPS(2), .GRP_W(GRP_W), .NREGS(NREGS), .SUBGROUP(0),
 		.PACKED(0), .HAS_SFU(1), .HAS_SA(0), .HAS_MESH(0), .LDS_BYTES(1024), .FRAG_RESERVE(1)) dut (
-		.clk(clk), .rst_n(rst_n), .st_we(st_we), .st_idx(st_idx), .st_wdata(st_wdata),
+		.clk(clk), .rst_n(rst_n), .sess_abort(1'b0), .d_rsp_nocache(1'b0), .st_we(st_we), .st_idx(st_idx), .st_wdata(st_wdata),
 		.scrub(1'b0), .scrub_busy(),
 		.cs_kick(cs_kick), .cs_mesh(1'b0), .lc_kick(lc_kick), .inv(4'd0),
 		.vl_req(1'b0), .vl_gnt(), .vl_slot(), .vl_ptbase(), .vl_avail(), .vl_we(1'b0), .vl_reg(6'd0),
 		.vl_lane(5'd0), .vl_data(32'd0), .vl_go(1'b0), .vl_mask(32'd0), .vl_go_ptbase(8'd0),
 		.fl_req(1'b0), .fl_gnt(), .fl_slot(), .fl_avail(), .fl_we(1'b0), .fl_reg(6'd0), .fl_lane(5'd0),
 		.fl_data(32'd0), .fl_pw_we(1'b0), .fl_pw_addr(12'd0), .fl_pw_data(32'd0),
-		.fl_go(1'b0), .fl_mask(32'd0), .fl_info(64'd0),
+		.fl_go(1'b0), .fl_mask(32'd0), .fl_info(96'd0),
 		.pt_rd(1'b0), .pt_idx(8'd0), .pt_word(7'd0), .pt_rdata(), .pt_free(1'b0),
 		.pt_free_idx(8'd0), .pt_done(),
 		.pt_exp_valid(), .pt_exp_ready(1'b1), .pt_exp_end(), .pt_exp_blk(),
@@ -102,7 +102,7 @@ module atg_su_ldswg_tb;
 		.busy(busy), .fault(fault), .fault_addr(fault_addr), .fsm()
 	);
 	atg_mc_atom #(.NATOM(1), .AW(1)) atom (
-		.clk(clk), .rst_n(rst_n),
+		.clk(clk), .rst_n(rst_n), .sess_abort(1'b0),
 		.at_valid(at_valid), .at_stage(2'd0), .at_ready(at_ready), .at_op(at_op), .at_addr(at_addr),
 		.at_a(at_a), .at_b(at_b), .at_rsp_valid(at_rsp_valid), .at_old(at_old),
 		.at_error(at_error), .busy(),

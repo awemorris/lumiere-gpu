@@ -41,7 +41,7 @@ module atg_mc_arb_tb;
 	localparam LB = LINE_BYTES * 8;
 	localparam TREE_L = 3;	/* clog2(5) */
 	localparam RW = 3;
-	localparam RFW = LB + 10 + RW;
+	localparam RFW = LB + 10 + RW + 1;
 
 	/* Client ports */
 	reg [NCLIENT-1:0] c_req_valid = {NCLIENT{1'b0}};
@@ -84,7 +84,7 @@ module atg_mc_arb_tb;
 		.LINE_SHIFT(LINE_SHIFT)
 	) uut (
 		.clk(clk),
-		.rst_n(rst_n),
+		.rst_n(rst_n), .c_req_nocache({NCLIENT{1'b0}}), .c_req_prot({NCLIENT{1'b0}}),
 		.flush(flush),
 		.hold({NCLIENT{1'b0}}),
 		.c_req_valid(c_req_valid),

@@ -24,6 +24,7 @@
 
 module atg_cpu_tb;
 `include "ghci_regs.vh"
+`include "atg1_regs.vh"
 
 	localparam LB = 32;
 	localparam LS = 5;

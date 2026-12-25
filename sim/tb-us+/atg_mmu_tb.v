@@ -36,7 +36,7 @@ module atg_mmu_tb;
 	reg  [NUM_CLIENTS*2-1:0]  client_req_type;
 	wire [NUM_CLIENTS-1:0]    client_ack;
 	wire [NUM_CLIENTS*32-1:0] client_pa;
-	wire [NUM_CLIENTS*6-1:0]  client_flags;
+	wire [NUM_CLIENTS*7-1:0]  client_flags;
 	wire [NUM_CLIENTS-1:0]    client_fault;
 
 	/* In-flight */

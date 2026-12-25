@@ -24,6 +24,7 @@
 `default_nettype none
 
 module atg_su_pt_tb;
+	`include "atg_su_uop.vh"
 	localparam NPHYS = 8, G = 4, NE = 128, NB = 4, VW = 64, WPV = 68;
 	reg clk = 1'b0;
 	reg rst_n = 1'b0;

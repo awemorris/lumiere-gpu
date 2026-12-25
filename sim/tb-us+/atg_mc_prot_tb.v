@@ -373,7 +373,7 @@ module atg_mc_prot_tb;
 		.HAS_PROT(1), .RMW_MASK(5'b01000), .PROT_PLB(2), .PROT_PLB_W(1),
 		.PROT_GRANTS(8), .PROT_GIDX_W(3)
 	) dut (
-		.clk(clk), .rst_n(rst_n),
+		.clk(clk), .rst_n(rst_n), .c_req_nocache({N{1'b0}}), .c_req_prot({N{1'b0}}), .dc_prot_allow(1'b0), .disp_prot_chk_valid(1'b0), .disp_prot_chk_pa(32'd0),
 		.c_req_valid(c_req_valid), .c_req_ready(c_req_ready), .c_req_write(c_req_write),
 		.c_req_line(c_req_line), .c_req_be(c_req_be), .c_req_wdata(c_req_wdata),
 		.c_req_tag(c_req_tag), .c_req_chk(c_req_chk), .c_req_tbl(c_req_tbl),
@@ -498,7 +498,11 @@ module atg_mc_prot_tb;
 	always @(posedge clk) begin
 		if (rst_n) begin
 			if (dut.grant.done) begin
+`ifdef SYNTH_ASIC
 				if (dut.grant.g_valid && dut.grant.g_ready && !dut.grant.sel_w) begin
+`else
+				if (dut.grant.g_valid && dut.grant.g_ready && !dut.grant.g_std.sel_w) begin
+`endif
 					d_client = dut.grant.g_user[15:8];
 					d_tag = dut.grant.g_user[7:0];
 				end else begin
@@ -515,13 +519,23 @@ module atg_mc_prot_tb;
 					end
 					last_seq[d_client] = d_client == DC ? d_tag : d_tag[6:0];
 					n_done[d_client] = n_done[d_client] + 1;
+`ifdef SYNTH_ASIC
 					if (dut.grant.p_v && dut.grant.p_walk && d_client != dut.grant.p_client)
+`else
+					if (dut.grant.g_std.p_v && dut.grant.g_std.p_walk && d_client != dut.grant.g_std.p_client)
+`endif
 						park_pass = park_pass + 1;
 				end
 			end
+`ifdef SYNTH_ASIC
 			if (dut.grant.g_valid && dut.grant.g_ready && dut.grant.sel_w)
 				walks = walks + 1;
 			if ((dut.grant.j_v || dut.grant.p_v) && chk_idle) begin
+`else
+			if (dut.grant.g_valid && dut.grant.g_ready && dut.grant.g_std.sel_w)
+				walks = walks + 1;
+			if ((dut.grant.g_std.j_v || dut.grant.g_std.p_v) && chk_idle) begin
+`endif
 				perr = perr + 1;
 				$display("FAIL atg_mc_prot.park: chk_idle with a request in J or P");
 			end
@@ -770,7 +784,11 @@ module atg_mc_prot_tb;
 			begin
 				@(negedge clk);
 				b = 0;
+`ifdef SYNTH_ASIC
 				while (!dut.grant.j_v && b < 2000) begin
+`else
+				while (!dut.grant.g_std.j_v && b < 2000) begin
+`endif
 					@(negedge clk);
 					b = b + 1;
 				end

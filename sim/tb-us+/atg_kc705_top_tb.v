@@ -32,11 +32,15 @@
  *     of the test pattern (white border, eight bars of 4), and HSYNC and
  *     VSYNC come.
  *
- * sim-sources: boards/kc705/atg_kc705_top.v boards/kc705/lib/atg_kc705_jtag.v
+ * sim-sources: boards/atg1-pcie-dgpu-kc705/atg_kc705_top.v boards/atg1-pcie-dgpu-kc705/lib/atg_kc705_jtag.v boards/bsp/pcie/atg_pcie_msi.v boards/bsp/generic/am_jtag_regs.v
  */
 
 `timescale 1ns / 1ps
 `default_nettype none
+`ifndef CFG_BOARD_LOCAL_DRAM
+`define CFG_BOARD_LOCAL_DRAM 1
+`endif
+`include "atg_config.vh"
 
 module atg_kc705_top_tb;
 	`include "ghci_regs.vh"
@@ -68,19 +72,21 @@ module atg_kc705_top_tb;
 		.NSU(1),
 		.HAS_BLT(1),
 		.HAS_L2(0),
-		.CPU_IMEM_INIT("fw/cp/images/atg1-cp-kc705.imem.hex"),
-		.CPU_DMEM_INIT("fw/cp/images/atg1-cp-kc705.dmem.hex"),
-		.CPU_DMEM_INIT_B0("fw/cp/images/atg1-cp-kc705.dmem.b0.hex"),
-		.CPU_DMEM_INIT_B1("fw/cp/images/atg1-cp-kc705.dmem.b1.hex"),
-		.CPU_DMEM_INIT_B2("fw/cp/images/atg1-cp-kc705.dmem.b2.hex"),
-		.CPU_DMEM_INIT_B3("fw/cp/images/atg1-cp-kc705.dmem.b3.hex")
+		.CPU_IMEM_INIT("fw/gpu-v003/images/atg1-cp-kc705.imem.hex"),
+		.CPU_DMEM_INIT("fw/gpu-v003/images/atg1-cp-kc705.dmem.hex"),
+		.CPU_DMEM_INIT_B0("fw/gpu-v003/images/atg1-cp-kc705.dmem.b0.hex"),
+		.CPU_DMEM_INIT_B1("fw/gpu-v003/images/atg1-cp-kc705.dmem.b1.hex"),
+		.CPU_DMEM_INIT_B2("fw/gpu-v003/images/atg1-cp-kc705.dmem.b2.hex"),
+		.CPU_DMEM_INIT_B3("fw/gpu-v003/images/atg1-cp-kc705.dmem.b3.hex")
 	) dut (
 		.sys_clk_p(sys_clk), .sys_clk_n(!sys_clk), .cpu_reset(cpu_reset),
+`ifdef CFG_BOARD_LOCAL_DRAM
 		.ddr3_dq(ddr3_dq), .ddr3_dqs_p(ddr3_dqs_p), .ddr3_dqs_n(ddr3_dqs_n),
 		.ddr3_addr(ddr3_addr), .ddr3_ba(ddr3_ba), .ddr3_ras_n(ddr3_ras_n),
 		.ddr3_cas_n(ddr3_cas_n), .ddr3_we_n(ddr3_we_n), .ddr3_reset_n(ddr3_reset_n),
 		.ddr3_ck_p(ddr3_ck_p), .ddr3_ck_n(ddr3_ck_n), .ddr3_cke(ddr3_cke),
 		.ddr3_cs_n(ddr3_cs_n), .ddr3_dm(ddr3_dm), .ddr3_odt(ddr3_odt),
+`endif
 		.led(led), .hdmi_d(hdmi_d), .hdmi_de(hdmi_de), .hdmi_hs(hdmi_hs),
 		.hdmi_vs(hdmi_vs), .hdmi_clk(hdmi_clk),
 		.iic_scl(iic_scl), .iic_sda(iic_sda), .iic_mux_reset_n(iic_mux_reset_n),

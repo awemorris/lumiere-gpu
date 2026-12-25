@@ -89,7 +89,7 @@ module atg_su_gfx_chk #(
 	reg [5:0] fl_reg = 0;
 	reg [4:0] fl_lane = 0;
 	reg [31:0] fl_data = 0, fl_mask = 0;
-	reg [63:0] fl_info = 0;
+	reg [95:0] fl_info = 0;
 	wire fl_gnt;
 	wire [1:0] fl_slot;
 	reg pt_rd = 1'b0, pt_free = 1'b0;
@@ -105,7 +105,7 @@ module atg_su_gfx_chk #(
 	wire [3:0] ex_mask;
 	wire [511:0] ex_color;
 	wire [127:0] ex_depth;
-	wire [154:0] ex_aux;
+	wire [166:0] ex_aux;
 	reg [31:0] msexp [0:32];
 	wire i_req_valid, i_req_ready, i_req_write, i_rsp_valid, i_rsp_write, i_rsp_error;
 	wire [26:0] i_req_line;
@@ -140,7 +140,7 @@ module atg_su_gfx_chk #(
 		.FRAG_RESERVE(FRAG_RESERVE), .PACKED(1), .PK_SHARED(PK_SHARED), .SUBGROUP(1),
 		.PT_ENTRIES(PT_ENTRIES),
 		.VARY_WORDS(VARY)) dut (
-		.clk(clk), .rst_n(rst_n), .st_we(st_we), .st_idx(st_idx), .st_wdata(st_wdata),
+		.clk(clk), .rst_n(rst_n), .sess_abort(1'b0), .d_rsp_nocache(1'b0), .st_we(st_we), .st_idx(st_idx), .st_wdata(st_wdata),
 		.scrub(1'b0), .scrub_busy(),
 		.cs_kick(1'b0), .cs_mesh(1'b0), .lc_kick(1'b0), .inv(4'd0),
 		.vl_req(vl_req), .vl_gnt(vl_gnt), .vl_slot(vl_slot), .vl_ptbase(vl_ptbase), .vl_avail(),
@@ -177,7 +177,7 @@ module atg_su_gfx_chk #(
 		.busy(busy), .fault(fault), .fault_addr(fault_addr), .fsm()
 	);
 	atg_mc_atom #(.NATOM(1), .AW(1)) atom (
-		.clk(clk), .rst_n(rst_n), .at_stage(2'd0),
+		.clk(clk), .rst_n(rst_n), .sess_abort(1'b0), .at_stage(2'd0),
 		.at_valid(at_valid), .at_ready(at_ready), .at_op(at_op), .at_addr(at_addr),
 		.at_a(at_a), .at_b(at_b), .at_rsp_valid(at_rsp_valid), .at_old(at_old),
 		.at_error(at_error), .busy(),
@@ -455,7 +455,7 @@ module atg_su_gfx_chk #(
 
 	task fgo;
 		input [31:0] m;
-		input [63:0] info;
+		input [95:0] info;
 		begin
 			@(negedge clk);
 			fl_go = 1'b1;

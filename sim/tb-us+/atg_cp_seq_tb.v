@@ -76,7 +76,7 @@ module atg_cp_seq_tb;
 	reg [39:0] occ_count = 40'h0;
 	wire occ_clear;
 
-	wire [8:0] caps_r_idx;
+	wire [9:0] caps_r_idx;
 	wire [31:0] caps_r_data;
 	atg_cp_caps u_caps (
 		.clk(clk), .rst_n(rst_n),
@@ -86,7 +86,7 @@ module atg_cp_seq_tb;
 	);
 
 	atg_cp_seq #(.UNITS(8'hFF), .HAS_VSYNC(1), .HAS_DISP(1)) dut (
-		.clk(clk), .rst_n(rst_n),
+		.clk(clk), .rst_n(rst_n), .cli_fault_pending(1'b0),
 		.fw_side(7'd0), .u_fw(), .u_side(), .u_req(u_req), .u_ok(u_ok), .u_active(1'b1),
 		.caps_r_idx(caps_r_idx), .caps_r_data(caps_r_data), .caps_fw_stall(1'b0),
 		.n_valid(n_valid), .n_ready(n_ready), .n_data(n_data),
@@ -111,7 +111,7 @@ module atg_cp_seq_tb;
 	wire [31:0] ctl_status;
 
 	atg_cp_ctl #(.UNITS(8'hFF)) u_ctl (
-		.clk(clk), .rst_n(rst_n),
+		.clk(clk), .rst_n(rst_n), .l2_idle(1'b1), .units_busy(1'b0), .mc_bus_stall(1'b0),
 		.hcr_we(1'b0), .hcr_widx(10'd0), .hcr_wdata(32'd0), .hcr_wmask(32'd0),
 		.hcr_ridx(GHCI_REG_STATUS[11:2]), .hcr_ridx_rep(30'd0), .hcr_rdata(ctl_status),
 		.mc_idle(1'b1), .mem_ready(1'b1),
@@ -147,7 +147,7 @@ module atg_cp_seq_tb;
 	reg [31:0] s_data = 0;
 	reg s_valid = 0;
 	atg_cp_seq #(.UNITS(8'h03)) u_small (
-		.clk(clk), .rst_n(rst_n),
+		.clk(clk), .rst_n(rst_n), .cli_fault_pending(1'b0),
 		.fw_side(7'd0), .u_fw(), .u_side(), .u_req(), .u_ok(1'b1), .u_active(1'b1),
 		.caps_r_idx(), .caps_r_data(32'd0), .caps_fw_stall(1'b0),
 		.n_valid(s_valid), .n_ready(s_n_ready), .n_data(s_data),
@@ -178,7 +178,7 @@ module atg_cp_seq_tb;
 			w_staged <= 1'b1;
 	end
 	atg_cp_seq #(.UNITS(8'hFF), .HAS_VSYNC(1), .HAS_DISP(1), .HAS_HW_WALKER(1)) u_walker (
-		.clk(clk), .rst_n(rst_n),
+		.clk(clk), .rst_n(rst_n), .cli_fault_pending(1'b0),
 		.fw_side(7'd0), .u_fw(), .u_side(), .u_req(), .u_ok(1'b1), .u_active(1'b1),
 		.caps_r_idx(), .caps_r_data(32'd0), .caps_fw_stall(1'b0),
 		.n_valid(w_valid), .n_ready(w_n_ready), .n_data(w_data),
