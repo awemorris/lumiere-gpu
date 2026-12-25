@@ -26,9 +26,14 @@ create_clock -name eth_rx_clk -period 8.000 [get_ports eth_rx_clk]
 ## JTAG BSCANE2 TCK (30 MHz max)
 create_clock -name tck -period 33.333 [get_pins -hier -filter {NAME =~ *u_jtag/bscan/TCK}]
 
+## PCIe Gen3 x4 100 MHz differential reference clock (GTY Quad X0Y15 / PCIE4 X0Y0)
+create_clock -name pcie_refclk -period 10.000 [get_ports pcie_refclk_p]
+set_property PACKAGE_PIN AB7 [get_ports pcie_refclk_p]
+
 ## Asynchronous clock domain groups
 set_clock_groups -asynchronous \
 	-group [get_clocks -include_generated_clocks ddr4_clk] \
+	-group [get_clocks -include_generated_clocks pcie_refclk] \
 	-group [get_clocks -of_objects [get_pins -hier -filter {NAME =~ *u_clk/mmcm_soc/CLKOUT0}]] \
 	-group [get_clocks -of_objects [get_pins -hier -filter {NAME =~ *u_clk/mmcm_soc/CLKOUT1}]] \
 	-group [get_clocks -of_objects [get_pins -hier -filter {NAME =~ *u_clk/mmcm_soc/CLKOUT2}]] \
@@ -151,6 +156,20 @@ set_property PACKAGE_PIN V23 [get_ports {hdmi_tmds_p[2]}]
 set_property IOSTANDARD DIFF_SSTL12 [get_ports {hdmi_tmds_p[*] hdmi_tmds_n[*]}]
 set_property -dict { PACKAGE_PIN Y16 IOSTANDARD LVCMOS33 } [get_ports hdmi_oe]
 set_false_path -to [get_ports {hdmi_tmds_p[*] hdmi_tmds_n[*] hdmi_tmds_clk_p hdmi_tmds_clk_n hdmi_oe}]
+
+## ============================================================================
+## PCIe Gen3 x4 Root Port (GTY Quad X0Y15 / PCIE4 X0Y0, HamGeek XCKU5P)
+## ============================================================================
+set_property -dict { PACKAGE_PIN F22 IOSTANDARD LVCMOS18 PULLUP true } [get_ports pcie_perst_n]
+set_false_path -from [get_ports pcie_perst_n]
+set_property PACKAGE_PIN AC5 [get_ports {pcie_txp[0]}]
+set_property PACKAGE_PIN AD7 [get_ports {pcie_txp[1]}]
+set_property PACKAGE_PIN AE9 [get_ports {pcie_txp[2]}]
+set_property PACKAGE_PIN AF7 [get_ports {pcie_txp[3]}]
+set_property PACKAGE_PIN AB2 [get_ports {pcie_rxp[0]}]
+set_property PACKAGE_PIN AD2 [get_ports {pcie_rxp[1]}]
+set_property PACKAGE_PIN AE4 [get_ports {pcie_rxp[2]}]
+set_property PACKAGE_PIN AF2 [get_ports {pcie_rxp[3]}]
 
 ## ============================================================================
 ## DDR4 SDRAM (2x MT40A256M16GE-075E, 32-bit DQ, 1 GiB, Banks 64 & 65 @ 1.2V)

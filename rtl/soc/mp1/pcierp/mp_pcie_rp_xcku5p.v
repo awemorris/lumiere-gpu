@@ -39,6 +39,7 @@ module mp_pcie_rp_xcku5p #(
 	input  wire                   pcie_refclk_p,
 	input  wire                   pcie_refclk_n,
 	input  wire                   pcie_perst_n,
+	input  wire                   sw_rst_ni,
 	output wire [3:0]             pcie_txp,
 	output wire [3:0]             pcie_txn,
 	input  wire [3:0]             pcie_rxp,
@@ -182,7 +183,7 @@ module mp_pcie_rp_xcku5p #(
 	);
 
 	/* Synchronized active-low reset for user_clk domain */
-	wire rst_async_n = pcie_perst_n && !user_reset;
+	wire rst_async_n = pcie_perst_n && !user_reset && sw_rst_ni;
 	(* ASYNC_REG = "TRUE" *) reg [1:0] rst_sync_r;
 	always @(posedge user_clk or negedge rst_async_n) begin
 		if (!rst_async_n)

@@ -13,10 +13,12 @@
  *   0x00 SOC_ID          (RO): 32'h4D505331 ("MPS1")
  *   0x04 VERSION         (RO): 32'h0001_0000 (v1.0.0)
  *   0x08 STATUS          (RO): [0]=ddr4_cal_done, [1]=mmcm_locked,
- *                              [2]=gpu_irq, [3]=sdio_irq, [4]=eth_irq, [5]=uart_irq
+ *                              [2]=gpu_irq, [3]=sdio_irq, [4]=eth_irq, [5]=uart_irq,
+ *                              [6]=pcie_lnk_up, [7]=pcie_irq
  *   0x0C LED_CTRL        (RW): [7:0]=led_sw_val, [8]=led_sw_en (0=HW status, 1=SW)
  *   0x10 FAN_PWM         (RW): [7:0]=duty (0..255, default 255), [8]=en (default 1)
- *   0x14 RESET_CTRL      (RW): [0]=gpu_rst_n, [1]=sdio_rst_n, [2]=eth_rst_n (default 3'b111)
+ *   0x14 RESET_CTRL      (RW): [0]=gpu_rst_n, [1]=sdio_rst_n, [2]=eth_rst_n,
+ *                              [3]=pcie_rst_n (default 4'b1111)
  *   0x18 CLK_FREQ_CPU    (RO): CPU clock frequency in Hz
  *   0x1C CLK_FREQ_PERIPH (RO): Peripheral clock frequency in Hz
  *   0x20 CLK_FREQ_GPU    (RO): GPU clock frequency in Hz
@@ -70,13 +72,16 @@ module mp_sysregs #(
 	input  wire        sdio_irq_i,
 	input  wire        eth_irq_i,
 	input  wire        uart_irq_i,
+	input  wire        pcie_lnk_up_i,
+	input  wire        pcie_irq_i,
 
 	/* Hardware controls */
 	output wire [7:0]  led_o,
 	output wire        fan_pwm_o,
 	output wire        gpu_sw_rst_no,
 	output wire        sdio_sw_rst_no,
-	output wire        eth_sw_rst_no
+	output wire        eth_sw_rst_no,
+	output wire        pcie_sw_rst_no
 );
 	/* AXI4-Lite handshake */
 	reg        aw_held;
@@ -106,7 +111,7 @@ module mp_sysregs #(
 	reg        led_sw_en;
 	reg [7:0]  fan_duty;
 	reg        fan_en;
-	reg [2:0]  reset_ctrl;
+	reg [3:0]  reset_ctrl;
 	reg [31:0] scratch0;
 	reg [31:0] scratch1;
 	reg [63:0] uptime_cnt;
@@ -133,6 +138,7 @@ module mp_sysregs #(
 	assign gpu_sw_rst_no  = reset_ctrl[0];
 	assign sdio_sw_rst_no = reset_ctrl[1];
 	assign eth_sw_rst_no  = reset_ctrl[2];
+	assign pcie_sw_rst_no = reset_ctrl[3];
 
 	/* Byte-masked write helper */
 	function [31:0] merge_wstrb;
@@ -163,7 +169,7 @@ module mp_sysregs #(
 			led_sw_en    <= 1'b0;
 			fan_duty     <= 8'hFF;
 			fan_en       <= 1'b1;
-			reset_ctrl   <= 3'b111;
+			reset_ctrl   <= 4'b1111;
 			scratch0     <= 32'd0;
 			scratch1     <= 32'd0;
 		end else begin
@@ -191,7 +197,7 @@ module mp_sysregs #(
 						if (wr_strb[1]) fan_en   <= wr_data[8];
 					end
 					6'd5: begin /* 0x14 RESET_CTRL */
-						if (wr_strb[0]) reset_ctrl <= wr_data[2:0];
+						if (wr_strb[0]) reset_ctrl <= wr_data[3:0];
 					end
 					6'd10: scratch0 <= merge_wstrb(scratch0, wr_data, wr_strb);
 					6'd11: scratch1 <= merge_wstrb(scratch1, wr_data, wr_strb);
@@ -206,11 +212,12 @@ module mp_sysregs #(
 				case (s_axi_araddr[7:2])
 					6'd0:  s_axi_rdata <= SOC_ID;
 					6'd1:  s_axi_rdata <= SOC_VERSION;
-					6'd2:  s_axi_rdata <= {26'd0, uart_irq_i, eth_irq_i, sdio_irq_i,
+					6'd2:  s_axi_rdata <= {24'd0, pcie_irq_i, pcie_lnk_up_i,
+					                       uart_irq_i, eth_irq_i, sdio_irq_i,
 					                       gpu_irq_i, mmcm_locked_i, ddr4_cal_done_i};
 					6'd3:  s_axi_rdata <= {23'd0, led_sw_en, led_sw_val};
 					6'd4:  s_axi_rdata <= {23'd0, fan_en, fan_duty};
-					6'd5:  s_axi_rdata <= {29'd0, reset_ctrl};
+					6'd5:  s_axi_rdata <= {28'd0, reset_ctrl};
 					6'd6:  s_axi_rdata <= CLK_FREQ_CPU;
 					6'd7:  s_axi_rdata <= CLK_FREQ_PERIPH;
 					6'd8:  s_axi_rdata <= CLK_FREQ_GPU;

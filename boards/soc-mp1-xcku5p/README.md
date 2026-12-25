@@ -8,9 +8,13 @@ Standalone RV64G + Lumiere GPU + 1 GiB DDR4 UMA SoC for the **HamGeek XCKU5P** b
 - **GPU**: `atg_top` (`rtl/gpu/gpu-v002-ultrascale+`, Unified Memory `HOST_LIMIT = 0xC000_0000`, `gpu_clk = 300 MHz`, HDMI0 640×480@60, JTAG `BSCANE2`)
 - **Main Memory**: `moonphaser_mig` → `atg_xcku5p_ddr4` (2× MT40A256M16GE-075E, 32-bit, 2666 MT/s, **1 GiB UMA** at `0x8000_0000..0xBFFF_FFFF`, 256-bit AXI4 @ 333.33 MHz `ui_clk`, 30-bit address)
 - **Interconnect**: `mp_soc_xbar` (`periph_clk = 100 MHz`)
-  - 36-bit internal AXI address space (`64 GiB`) with `DECERR` guards on NULL (`0x0000_0000`), out-of-range DDR4 master accesses, and reserved PCIe windows (`0x3000_0000`, `0x4000_0000`, `0x4_0000_0000`)
-  - Reset-safe `mp_mmio_demux`: immediate `SLVERR` (`2'b10`) for peripherals held in soft reset (`HAS_SLAVE_RST_IN=1`) plus 4096-cycle watchdog timeout & stale-response drain so BootROM/OCM/SysRegs never hang
-  - 3-Master 256-bit DDR4 crossbar (`mp_mem_xbar_256`): GPU (512→256) + Sukuna CPU (128→256) + Ethernet DMA (64→256) → full-width 256-bit 32B-aligned bursts (`AxSIZE=3'b101`, compatible with `C0.DDR4_AxiNarrowBurst=false`) to DDR4 MIG `addr[29:0]`; mid-flight master reset burst abort/zero-strobe padding & R-beat drain
+  - 36-bit internal AXI address space (`64 GiB`) with `DECERR` guards on NULL (`0x0000_0000`), unmapped gaps, and out-of-range DDR4 master accesses
+  - Reset-safe `mp_mmio_demux` (1-to-9) & `mp_cpu_axi128_split`: immediate `SLVERR` (`2'b10`) for peripherals held in soft reset (`HAS_SLAVE_RST_IN=1`, including PCIe RP CSR/ECAM/MMIO32/MMIO64) plus 4096-cycle watchdog timeout & stale-response drain so BootROM/OCM/SysRegs never hang
+  - 4-Master 256-bit DDR4 crossbar (`mp_mem_xbar_256`): GPU (512→256) + Sukuna CPU (128→256) + Ethernet DMA (64→256) + PCIe RP Inbound DMA (128→256) → full-width 256-bit 32B-aligned bursts (`AxSIZE=3'b101`, compatible with `C0.DDR4_AxiNarrowBurst=false`) to DDR4 MIG `addr[29:0]`; mid-flight master reset burst abort/zero-strobe padding & R-beat drain
+- **PCIe Root Port (`ENABLE_PCIERP = 1`, `Q-34`)**:
+  - `mp_pcie_rp_xcku5p` (`rtl/soc/mp1/pcierp/`, lightweight PCIe Gen3 x4 Root Port soft bridge over `pcie4_uscale_plus:1.3` @ 250 MHz `user_clk`, GTY Quad X0Y15 / PCIE4 X0Y0)
+  - Reset-isolating async AXI CDC bridges (`am_axi_cdc` for CSR/ECAM, `am_axi4_cdc` for 128-bit Outbound MMIO32/MMIO64 and 128-bit Inbound DMA) between `periph_clk` (100 MHz) and `pcie_user_clk` (250 MHz)
+  - 8 MSI vectors (`PLIC IRQ 8..15`) + 4 virtual-wire INTx (`PLIC IRQ 16..19`) + `RESET_CTRL[3]` (`pcie_sw_rst_n`)
 - **Peripherals (`periph_clk = 100 MHz`)**:
   - `mp_bootrom`: 32 KiB BRAM BootROM initialized from `fw/bootrom-moonphaser/bootrom.hex` (uninitialized fallback `jal x0, 0`)
   - `mp_ocm`: 32 KiB On-Chip SRAM (BootROM stack & scratchpad; top 32 bytes `0x0002_7FE0..0x0002_7FFF` are FF-backed and cleared on `!rst_n` for warm-reset-safe Hart 1 wakeup mailbox)
@@ -30,6 +34,7 @@ Standalone RV64G + Lumiere GPU + 1 GiB DDR4 UMA SoC for the **HamGeek XCKU5P** b
 | `sys_clk` | `mmcm_px_eth` | 1500 MHz | `CLKOUT2 (/12)` | **125 MHz** | `eth_gtx_clk` (RTL8211EG GMII TX) |
 | `sys_clk` | `mmcm_px_eth` | 1500 MHz | `CLKOUT3 (/12)` | **125 MHz** | `pclk_5x` (HDMI0 5× TMDS DDR) |
 | `ddr4_clk_p/n` (100 MHz, `T24/U24`) | MIG PLL | — | `ui_clk` | **333.33 MHz** | `atg_xcku5p_ddr4` |
+| `pcie_refclk_p/n` (100 MHz, `AB7`) | `pcie4_uscale_plus` | — | `user_clk` | **250 MHz** | `mp_pcie_rp_xcku5p` (`mp_pcie_rp_core`) |
 | `eth_rx_clk` (`D14`, HDGC) | — | — | `eth_rx_clk_bufg` | **125 / 25 MHz** | `mp_eth_gmii` RX MAC |
 
 ## 3. Memory Map (36-bit Internal AXI Address Space)
@@ -45,11 +50,12 @@ Standalone RV64G + Lumiere GPU + 1 GiB DDR4 UMA SoC for the **HamGeek XCKU5P** b
 | `0x0_1001_0000` | `0x0_1001_FFFF` | 64 KiB | **SoC SysRegs** (`mp_sysregs`) | SoC ID `"MPS1"`, LEDs, Fan PWM, DDR4 cal_done |
 | `0x0_1002_0000` | `0x0_1002_FFFF` | 64 KiB | **SDIO Controller** (`mp_sdio`) | 4-bit SDIO / SDHC & SDXC |
 | `0x0_1004_0000` | `0x0_1004_FFFF` | 64 KiB | **Ethernet MAC** (`mp_eth_gmii`) | RTL8211EG GMII + Ring DMA |
+| `0x0_1005_0000` | `0x0_1005_FFFF` | 64 KiB | **PCIe RP CSRs** (`mp_pcie_rp_csr`) | `Q-34` (`addr[11:0]` via `am_axi_cdc`, `DECERR` if `ENABLE_PCIERP=0`) |
 | `0x0_2000_0000` | `0x0_200F_FFFF` | 1 MiB | **Lumiere GPU BAR0** (`atg_top`) | GHCI MMIO (`addr[16:0]` via `am_axi_cdc`) |
-| `0x0_3000_0000` | `0x0_3FFF_FFFF` | 256 MiB | Reserved — PCIe ECAM | Returns AXI `DECERR` in v1 |
-| `0x0_4000_0000` | `0x0_5FFF_FFFF` | 512 MiB | Reserved — PCIe 32-bit MMIO | Returns AXI `DECERR` in v1 |
-| `0x0_8000_0000` | `0x0_BFFF_FFFF` | 1 GiB | **Main Memory (DDR4 UMA)** | Shared by CPU, GPU, ETH DMA (`addr[29:0]` to MIG) |
-| `0x4_0000_0000` | `0x7_FFFF_FFFF` | 16 GiB | Reserved — PCIe 64-bit Prefetchable MMIO | Returns AXI `DECERR` in v1 |
+| `0x0_3000_0000` | `0x0_3FFF_FFFF` | 256 MiB | **PCIe ECAM** (`mp_pcie_rp_ecam`) | `Q-34` 28-bit ECAM (`addr[27:0]` via `am_axi_cdc`, `DECERR` if `ENABLE_PCIERP=0`) |
+| `0x0_4000_0000` | `0x0_5FFF_FFFF` | 512 MiB | **PCIe 32-bit MMIO** (`mp_pcie_rp_out_mmio`) | `Q-34` 128-bit AXI4 via `am_axi4_cdc` (3DW `MRd`/`MWr`, `DECERR` if `ENABLE_PCIERP=0`) |
+| `0x0_8000_0000` | `0x0_BFFF_FFFF` | 1 GiB | **Main Memory (DDR4 UMA)** | Shared by CPU, GPU, ETH DMA, PCIe Inbound DMA (`addr[29:0]` to MIG) |
+| `0x4_0000_0000` | `0x7_FFFF_FFFF` | 16 GiB | **PCIe 64-bit Prefetchable MMIO** (`mp_pcie_rp_out_mmio`) | `Q-34` 128-bit AXI4 via `am_axi4_cdc` (4DW `MRd`/`MWr`, `DECERR` if `ENABLE_PCIERP=0`) |
 
 ## 4. PLIC Interrupt Map (`0x0C00_0000`)
 
@@ -60,7 +66,10 @@ Standalone RV64G + Lumiere GPU + 1 GiB DDR4 UMA SoC for the **HamGeek XCKU5P** b
 | **2** | `[2]` | **SDIO Controller** (`mp_sdio.irq_o`) | Level high |
 | **3** | `[3]` | **Ethernet MAC** (`mp_eth_gmii.irq_o`) | Level high |
 | **4** | `[4]` | **UART0** (`mp_uart16550.irq_o`) | Level high |
-| 8..15 | `[15:8]` | Reserved (future PCIe Root Port) | Tied 0 in v1 |
+| 5..7 | `[7:5]` | Reserved (tied 0) | — |
+| **8..15** | `[15:8]` | **PCIe RP MSI 0..7** (`mp_pcie_rp_xcku5p.irq_o[7:0]`) | Level high (`Q-34`) |
+| **16..19** | `[19:16]` | **PCIe RP INTx INTA..INTD** (`mp_pcie_rp_xcku5p.intx_o[3:0]`) | Level high (`Q-34`) |
+| 20..31 | `[31:20]` | Reserved (tied 0) | — |
 
 ## 5. Peripheral Register Maps
 
@@ -77,10 +86,10 @@ Standalone RV64G + Lumiere GPU + 1 GiB DDR4 UMA SoC for the **HamGeek XCKU5P** b
 ### 5.2 SoC SysRegs (`0x1001_0000`)
 - `0x00` `SOC_ID` (RO): `0x4D505331` (`"MPS1"`)
 - `0x04` `VERSION` (RO): `0x00010000`
-- `0x08` `STATUS` (RO): `[0]` DDR4 `cal_done`, `[1]` `mmcm_locked`, `[2]` GPU IRQ, `[3]` SDIO IRQ, `[4]` ETH IRQ, `[5]` UART IRQ
+- `0x08` `STATUS` (RO): `[0]` DDR4 `cal_done`, `[1]` `mmcm_locked`, `[2]` GPU IRQ, `[3]` SDIO IRQ, `[4]` ETH IRQ, `[5]` UART IRQ, `[6]` PCIe `user_lnk_up`, `[7]` PCIe IRQ (OR of MSI/INTx)
 - `0x0C` `LED_CTRL` (RW): `[7:0]` SW LED value, `[8]` SW override enable (`0`=HW status/heartbeat)
 - `0x10` `FAN_PWM` (RW): `[7:0]` duty (`0..255`, default `255`), `[8]` enable (`1`)
-- `0x14` `RESET_CTRL` (RW): `[0]` `gpu_rst_n`, `[1]` `sdio_rst_n`, `[2]` `eth_rst_n` (default `3'b111`)
+- `0x14` `RESET_CTRL` (RW): `[0]` `gpu_rst_n`, `[1]` `sdio_rst_n`, `[2]` `eth_rst_n`, `[3]` `pcie_rst_n` (default `4'b1111`)
 - `0x18` `CLK_FREQ_CPU` (RO): `200000000`
 - `0x1C` `CLK_FREQ_PERIPH` (RO): `100000000`
 - `0x20` `CLK_FREQ_GPU` (RO): `300000000`
@@ -145,11 +154,15 @@ Standalone RV64G + Lumiere GPU + 1 GiB DDR4 UMA SoC for the **HamGeek XCKU5P** b
 | HDMI0 OE | `hdmi_oe` | `HDMI1_OUT_EN` | `Y16` | 84 | +3.3V | `LVCMOS33` |
 | LEDs | `led[0..7]` | `LED0..LED7` | `E16`, `E17`, `F15`, `D15`, `B16`, `D18`, `G15`, `E22` | 67 | +1.8V | `LVCMOS18` |
 | Fan PWM | `fan_pwm` | `FAN_PWM` | `E15` | 67 | +1.8V | `LVCMOS18` |
+| PCIe RefClk | `pcie_refclk_p/n` | `PCIE_REFCLK_P/N` | `AB7` / `AB6` | 225 (GTY) | MGT | `IBUFDS_GTE4` |
+| PCIe PERST# | `pcie_perst_n` | `PCIE_PERST_N` | `F22` | 67 | +1.8V | `LVCMOS18` (pull-up) |
+| PCIe TX[0..3] | `pcie_txp/n[0..3]` | `PCIE_TX0..3` | `AC5`, `AD7`, `AE9`, `AF7` | 225 (GTY) | MGT | GTY Quad X0Y15 |
+| PCIe RX[0..3] | `pcie_rxp/n[0..3]` | `PCIE_RX0..3` | `AB2`, `AD2`, `AE4`, `AF2` | 225 (GTY) | MGT | GTY Quad X0Y15 |
 
 ### Important Hardware & Integration Notes
 1. **Bank 84 SDIO Voltage (`LVCMOS33`)**: The vendor SD SPI example (`XCKU5P_sd/pins.xdc`) mistakenly marked `SD_*` as `LVCMOS18`, but `XCKU5P原理图.pdf` Page 4 (`U0H`) confirms `VCCO_84` (AC15, Y14) is **+3.3V**, MicroSD slot J8 runs at +3.3V with 4.7 kΩ pull-ups, and `HDMI1_OUT_EN` (`Y16`) shares Bank 84 as `LVCMOS33`. Using `LVCMOS33` avoids a Vivado Bank 84 VCCO conflict and matches the physical rail.
 2. **RTL8211EG MDC / MDIO on HamGeek XCKU5P & MDIO-less Link Speed Detection**: All 24 I/O pins of Bank 87 (`U0G`, Page 4) are occupied by GMII (`TXD[7:0]`, `RXD[7:0]`, `GTX_CLK`, `TXCLK`, `TXEN`, `TXER`, `RXCLK`, `RXDV`, `RXER`, `RSTB`). On Page 12 (`U30`), `ETHPL_MDC` (pin 53) and `ETHPL_MDIO` (pin 54) have 10 kΩ pull-ups (`R137`/`R138`) to +3.3V and are **not routed to any FPGA pin**. RTL8211EG uses hardware bootstrap resistors (`R159 = 10 kΩ GND` → GMII mode, `PHYAD = 1`, Auto-Negotiation enabled). `mp_eth_gmii` still includes the full Clause 22 `mp_eth_mdio` master (tested in simulation); compile with `-DETH_MDIO_PINS` if fly-wired to PMOD pins. Because MDIO is not wired on the stock board, drivers determine `CTRL.SPEED_100` by polling `STATUS[19:16]` once `RX_SPEED_VALID` (`STATUS[19]`) is `1`, reading `RX_SPEED` **twice separated by `>= 50 µs` and adopting only two consecutive matching values** (to ignore any single-window 40.96 µs mid-transition value): `RX_SPEED == 2'b11` → 1000M (`SPEED_100 = 0`), `2'b10` → 100M (`SPEED_100 = 1`), `2'b00` → RX clock stopped (PHY reset / power-down), and `2'b01` (10M / 2.5 MHz) → **unsupported** (do not enable TX/RX). **Important (RTL8211EG `RXCLK` on Link Down)**: Per the Realtek `RTL8211E(G)-VB(VL)-CG` datasheet, `RXC` is a continuous output whose `PHYCR` Reg 16 bit 15 (`Disable RXC`) defaults to `0` (enabled), so `RXCLK` may keep toggling even with no cable connected; therefore `STATUS[17:16]` is strictly for selecting `CTRL.SPEED_100` and `RX_SPEED != 2'b00` (`RX_CLK_ALIVE = 1`) MUST NOT be treated as proof of physical Link Up.
 3. **UART2 Availability**: Board UART2 (`CP2105` secondary channel) is routed to Bank 67 `G19` (`UART2_FPGA2PC`) and `H17` (`UART2_PC2FPGA`), `LVCMOS18`, available for future expansion.
-4. **Software Reset (`RESET_CTRL`) Contract**: `mp_soc_xbar` returns immediate `SLVERR` (`2'b10`) for MMIO accesses to any peripheral held in reset (`gpu_sw_rst_n`, `sdio_sw_rst_n`, `eth_sw_rst_n`) and cleanly pads/drains any in-flight DDR4 burst if GPU or ETH is reset mid-transfer. As a best practice, drivers should still quiesce peripheral DMA (`ETH CTRL.SW_RESET`, `SDIO CTRL.SW_RESET`, or GPU command queue drain) before toggling `RESET_CTRL`, and avoid issuing concurrent MMIO accesses to a block while toggling its reset bit.
+4. **Software Reset (`RESET_CTRL`) Contract**: `mp_soc_xbar` returns immediate `SLVERR` (`2'b10`) for MMIO accesses to any peripheral held in reset (`gpu_sw_rst_n`, `sdio_sw_rst_n`, `eth_sw_rst_n`, `pcie_sw_rst_n` — covering PCIe RP CSR `0x1005_0000`, ECAM `0x3000_0000`, MMIO32 `0x4000_0000`, and MMIO64 `0x4_0000_0000`) and cleanly pads/drains any in-flight DDR4 burst if GPU, ETH, or PCIe Inbound DMA is reset mid-transfer. As a best practice, drivers should still quiesce peripheral DMA (`ETH CTRL.SW_RESET`, `SDIO CTRL.SW_RESET`, PCIe Bus Master Enable, or GPU command queue drain) before toggling `RESET_CTRL`, and avoid issuing concurrent MMIO accesses to a block while toggling its reset bit.
 5. **Secondary Hart Wakeup Mailbox (`0x0002_7FE0..0x0002_7FFF`)**: The top 32 bytes of `mp_ocm` are flip-flop-backed and asynchronously cleared to `0` on warm/cold reset (`!rst_n`). On boot, Hart 0 clears `0x27FF0`/`0x27FF8`/`0x27FE8`, issues `fence w,w`, and writes the 32-bit seal `"MPWK"` (`0x4D50574B`) to `0x0002_7FE0`. Secondary harts wait for `"MPWK"` before polling `0x0002_7FF0` (`entry_pc != 0`, arg at `0x0002_7FF8`) with a backoff loop. OS/bootloader code releasing Hart 1 writes `arg` (`0x27FF8`), executes `fence w,w`, then writes `entry_pc` (`0x27FF0`) — note `0x0002_7FE0..0x0002_7FFF` is reserved for the mailbox and Hart 0's BootROM stack starts at `0x0002_7FE0` growing downward.
 6. **Sukuna CPU External Uncached MMIO (`rtl/soc/mp1/mpu/`)**: WS033 updated `sukuna_biu_axi4.v` to emit exact 1/2/4/8-byte single-beat AXI4 transactions for uncached MMIO (`< 0x8000_0000`), matching `mp_soc_xbar`'s 32-bit MMIO demux cleanly with zero side effects on adjacent registers.

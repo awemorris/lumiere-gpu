@@ -9,13 +9,16 @@
  * mp_soc_xbar.v: Moonphaser SoC v1 36-bit Interconnect & 256-bit Memory Crossbar.
  *
  * Modules provided:
- *   1. mp_mmio_demux       : 36-bit AXI4-Lite 1-to-7 decoder + DECERR guard +
+ *   1. mp_mmio_demux       : 36-bit AXI4-Lite 1-to-9 decoder + DECERR guard +
  *                            per-slave soft-reset SLVERR & watchdog timeout + stale response drain
  *   2. mp_axil32_to_gpu64  : 32-bit AXI4-Lite -> 64-bit AXI4 adapter for Lumiere GPU BAR0
- *   3. mp_cpu_axi128_split : Sukuna 128-bit AXI4 -> DDR4 (0x8000_0000..0xBFFF_FFFF) vs 32-bit MMIO
- *   4. mp_mem_xbar_256     : 3-Master (GPU 512b, CPU 128b, ETH DMA 64b) -> full-width 256-bit
- *                            DDR4 MIG (30b addr, size=3'b101) with DDR range DECERR guard,
- *                            mid-flight reset / beat-stall burst completion, and stale-read drain
+ *   3. mp_cpu_axi128_split : Sukuna 128-bit AXI4 -> DDR4 (0x8000_0000..0xBFFF_FFFF) vs
+ *                            PCIe Outbound MMIO (0x4000_0000..0x5FFF_FFFF, 0x4_0000_0000..0x7_FFFF_FFFF)
+ *                            vs 32-bit AXI4-Lite MMIO
+ *   4. mp_mem_xbar_256     : 4-Master (GPU 512b, CPU 128b, ETH DMA 64b, PCIe Inb DMA 128b) ->
+ *                            full-width 256-bit DDR4 MIG (30b addr, size=3'b101) with DDR range
+ *                            DECERR guard, mid-flight reset / beat-stall burst completion, and
+ *                            stale-read drain
  *   5. mp_soc_xbar         : Integrated SoC interconnect top
  *
  * Master Burst Interface Contracts (m10):
@@ -25,7 +28,9 @@
  *     32-byte beats on m_ddr so DDR4 MIG works with C0.DDR4_AxiNarrowBurst = false).
  *   - S2 (Ethernet DMA, 64-bit): 8-byte aligned INCR bursts (packed to full-width 256-bit
  *     32-byte beats on m_ddr).
- *   - Any S0/S1/S2 access outside 0x0_8000_0000..0x0_BFFF_FFFF returns DECERR (2'b11) without
+ *   - S3 (PCIe RP Inbound DMA, 128-bit): 16-byte aligned INCR bursts (packed to full-width
+ *     256-bit 32-byte beats on m_ddr).
+ *   - Any S0/S1/S2/S3 access outside 0x0_8000_0000..0x0_BFFF_FFFF returns DECERR (2'b11) without
  *     touching DDR4 MIG.
  *
  * Memory Map (36-bit internal AXI address space):
@@ -36,29 +41,31 @@
  *   0x0_1001_0000 - 0x0_1001_FFFF : M3 SoC SysRegs (64 KiB)
  *   0x0_1002_0000 - 0x0_1002_FFFF : M4 SDIO Controller (64 KiB)
  *   0x0_1004_0000 - 0x0_1004_FFFF : M5 Ethernet MAC (64 KiB)
+ *   0x0_1005_0000 - 0x0_1005_FFFF : M7 PCIe RP CSRs (64 KiB; DECERR if ENABLE_PCIERP=0)
  *   0x0_2000_0000 - 0x0_200F_FFFF : M6 Lumiere GPU BAR0 (1 MiB)
- *   0x0_3000_0000 - 0x0_3FFF_FFFF : Reserved PCIe ECAM        -> DECERR (2'b11)
- *   0x0_4000_0000 - 0x0_5FFF_FFFF : Reserved PCIe 32-bit MMIO -> DECERR (2'b11)
+ *   0x0_3000_0000 - 0x0_3FFF_FFFF : M8 PCIe ECAM (256 MiB; DECERR if ENABLE_PCIERP=0)
+ *   0x0_4000_0000 - 0x0_5FFF_FFFF : PCIe 32-bit MMIO (512 MiB; 128b AXI4; DECERR if ENABLE_PCIERP=0)
  *   0x0_8000_0000 - 0x0_BFFF_FFFF : DDR4 MIG UMA (1 GiB, addr[29:0])
- *   0x4_0000_0000 - 0x7_FFFF_FFFF : Reserved PCIe 64-bit MMIO -> DECERR (2'b11)
+ *   0x4_0000_0000 - 0x7_FFFF_FFFF : PCIe 64-bit MMIO (16 GiB; 128b AXI4; DECERR if ENABLE_PCIERP=0)
  */
 
 `timescale 1ns / 1ps
 `default_nettype none
 
 /* ============================================================================
- * 1. mp_mmio_demux: 36-bit AXI4-Lite 1-to-7 Decoder + DECERR/SLVERR Guard
+ * 1. mp_mmio_demux: 36-bit AXI4-Lite 1-to-9 Decoder + DECERR/SLVERR Guard
  * ============================================================================ */
 module mp_mmio_demux #(
 	parameter        A_W              = 36,
 	parameter [15:0] MMIO_TIMEOUT     = 16'd4096,
-	parameter        HAS_SLAVE_RST_IN = 0
+	parameter        HAS_SLAVE_RST_IN = 0,
+	parameter        ENABLE_PCIERP    = 1
 ) (
 	input  wire           clk,
 	input  wire           rst_n,
 
 	/* Optional active-high per-slave reset status (bit k = 1 -> slave M{k} in reset) */
-	input  wire [6:0]     slave_in_rst_i,
+	input  wire [8:0]     slave_in_rst_i,
 
 	/* Upstream 32-bit AXI4-Lite Slave */
 	input  wire [A_W-1:0] s_awaddr,
@@ -129,46 +136,66 @@ module mp_mmio_demux #(
 	output wire [31:0]    m6_wdata,   output wire [3:0] m6_wstrb,  output wire m6_wvalid,  input  wire m6_wready,
 	input  wire [1:0]     m6_bresp,   input  wire       m6_bvalid, output wire m6_bready,
 	output wire [19:0]    m6_araddr,  output wire [2:0] m6_arprot, output wire m6_arvalid, input  wire m6_arready,
-	input  wire [31:0]    m6_rdata,   input  wire [1:0] m6_rresp,  input  wire m6_rvalid,  output wire m6_rready
-);
-	localparam [2:0] SEL_BOOTROM = 3'd0;
-	localparam [2:0] SEL_OCM     = 3'd1;
-	localparam [2:0] SEL_UART    = 3'd2;
-	localparam [2:0] SEL_SYSREGS = 3'd3;
-	localparam [2:0] SEL_SDIO    = 3'd4;
-	localparam [2:0] SEL_ETH     = 3'd5;
-	localparam [2:0] SEL_GPU     = 3'd6;
-	localparam [2:0] SEL_DECERR  = 3'd7;
+	input  wire [31:0]    m6_rdata,   input  wire [1:0] m6_rresp,  input  wire m6_rvalid,  output wire m6_rready,
 
-	wire [6:0] slave_in_rst;
+	/* M7: PCIe RP CSRs (0x1005_0000, 64 KiB) */
+	output wire [15:0]    m7_awaddr,  output wire [2:0] m7_awprot, output wire m7_awvalid, input  wire m7_awready,
+	output wire [31:0]    m7_wdata,   output wire [3:0] m7_wstrb,  output wire m7_wvalid,  input  wire m7_wready,
+	input  wire [1:0]     m7_bresp,   input  wire       m7_bvalid, output wire m7_bready,
+	output wire [15:0]    m7_araddr,  output wire [2:0] m7_arprot, output wire m7_arvalid, input  wire m7_arready,
+	input  wire [31:0]    m7_rdata,   input  wire [1:0] m7_rresp,  input  wire m7_rvalid,  output wire m7_rready,
+
+	/* M8: PCIe ECAM (0x3000_0000, 256 MiB) */
+	output wire [27:0]    m8_awaddr,  output wire [2:0] m8_awprot, output wire m8_awvalid, input  wire m8_awready,
+	output wire [31:0]    m8_wdata,   output wire [3:0] m8_wstrb,  output wire m8_wvalid,  input  wire m8_wready,
+	input  wire [1:0]     m8_bresp,   input  wire       m8_bvalid, output wire m8_bready,
+	output wire [27:0]    m8_araddr,  output wire [2:0] m8_arprot, output wire m8_arvalid, input  wire m8_arready,
+	input  wire [31:0]    m8_rdata,   input  wire [1:0] m8_rresp,  input  wire m8_rvalid,  output wire m8_rready
+);
+	localparam [3:0] SEL_BOOTROM   = 4'd0;
+	localparam [3:0] SEL_OCM       = 4'd1;
+	localparam [3:0] SEL_UART      = 4'd2;
+	localparam [3:0] SEL_SYSREGS   = 4'd3;
+	localparam [3:0] SEL_SDIO      = 4'd4;
+	localparam [3:0] SEL_ETH       = 4'd5;
+	localparam [3:0] SEL_GPU       = 4'd6;
+	localparam [3:0] SEL_PCIE_CSR  = 4'd7;
+	localparam [3:0] SEL_PCIE_ECAM = 4'd8;
+	localparam [3:0] SEL_DECERR    = 4'd15;
+
+	wire [8:0] slave_in_rst;
 	generate
 		if (HAS_SLAVE_RST_IN != 0) begin : g_srst
 			assign slave_in_rst = slave_in_rst_i;
 		end else begin : g_no_srst
-			assign slave_in_rst = 7'd0;
+			assign slave_in_rst = 9'd0;
 			/* verilator lint_off UNUSEDSIGNAL */
 			wire unused_srst = &{1'b0, slave_in_rst_i};
 			/* verilator lint_on UNUSEDSIGNAL */
 		end
 	endgenerate
 
-	function [2:0] decode_addr;
+	function [3:0] decode_addr;
 		input [A_W-1:12] a;
 		begin
-			if (a[35:15] == 21'h00_0002)      /* 0x0_0001_0000 .. 0x0_0001_7FFF */
+			if (a[35:15] == 21'h00_0002)                             /* 0x0_0001_0000 .. 0x0_0001_7FFF */
 				decode_addr = SEL_BOOTROM;
-			else if (a[35:15] == 21'h00_0004) /* 0x0_0002_0000 .. 0x0_0002_7FFF */
+			else if (a[35:15] == 21'h00_0004)                        /* 0x0_0002_0000 .. 0x0_0002_7FFF */
 				decode_addr = SEL_OCM;
-			else if (a[35:12] == 24'h01_0000) /* 0x0_1000_0000 .. 0x0_1000_0FFF */
+			else if (a[35:12] == 24'h01_0000)                        /* 0x0_1000_0000 .. 0x0_1000_0FFF */
 				decode_addr = SEL_UART;
-			else if (a[35:16] == 20'h0_1001)  /* 0x0_1001_0000 .. 0x0_1001_FFFF */
+			else if (a[35:16] == 20'h0_1001)                         /* 0x0_1001_0000 .. 0x0_1001_FFFF */
 				decode_addr = SEL_SYSREGS;
-			else if (a[35:16] == 20'h0_1002)  /* 0x0_1002_0000 .. 0x0_1002_FFFF */
+			else if (a[35:16] == 20'h0_1002)                         /* 0x0_1002_0000 .. 0x0_1002_FFFF */
 				decode_addr = SEL_SDIO;
-			else if (a[35:16] == 20'h0_1004)  /* 0x0_1004_0000 .. 0x0_1004_FFFF */
+			else if (a[35:16] == 20'h0_1004)                         /* 0x0_1004_0000 .. 0x0_1004_FFFF */
 				decode_addr = SEL_ETH;
-			else if (a[35:20] == 16'h0200)    /* 0x0_2000_0000 .. 0x0_200F_FFFF */
+			else if ((ENABLE_PCIERP != 0) && (a[35:16] == 20'h0_1005)) /* 0x0_1005_0000 .. 0x0_1005_FFFF */
+				decode_addr = SEL_PCIE_CSR;
+			else if (a[35:20] == 16'h0200)                           /* 0x0_2000_0000 .. 0x0_200F_FFFF */
 				decode_addr = SEL_GPU;
+			else if ((ENABLE_PCIERP != 0) && (a[35:28] == 8'h03))    /* 0x0_3000_0000 .. 0x0_3FFF_FFFF */
+				decode_addr = SEL_PCIE_ECAM;
 			else
 				decode_addr = SEL_DECERR;
 		end
@@ -181,7 +208,7 @@ module mp_mmio_demux #(
 	localparam [1:0] W_RESP = 2'd3;
 
 	reg [1:0]     wst_q;
-	reg [2:0]     wsel_q;
+	reg [3:0]     wsel_q;
 	reg [A_W-1:0] waddr_q;
 	reg [2:0]     wprot_q;
 	reg [31:0]    wdata_q;
@@ -191,7 +218,7 @@ module mp_mmio_demux #(
 	reg           s_aw_cap_q;
 	reg           s_w_cap_q;
 	reg [15:0]    w_to_cnt_q;
-	reg [6:0]     w_drain_q;
+	reg [8:0]     w_drain_q;
 
 	assign s_awready = (wst_q == W_IDLE) && !s_aw_cap_q;
 	assign s_wready  = (wst_q == W_IDLE) && !s_w_cap_q;
@@ -199,28 +226,30 @@ module mp_mmio_demux #(
 	wire saw_fire = s_awvalid && s_awready;
 	wire sw_fire  = s_wvalid  && s_wready;
 
-	wire [6:0] m_awready_vec = {m6_awready, m5_awready, m4_awready, m3_awready, m2_awready, m1_awready, m0_awready};
-	wire [6:0] m_wready_vec  = {m6_wready,  m5_wready,  m4_wready,  m3_wready,  m2_wready,  m1_wready,  m0_wready};
-	wire [6:0] m_bvalid_vec  = {m6_bvalid,  m5_bvalid,  m4_bvalid,  m3_bvalid,  m2_bvalid,  m1_bvalid,  m0_bvalid};
+	wire [8:0] m_awready_vec = {m8_awready, m7_awready, m6_awready, m5_awready, m4_awready, m3_awready, m2_awready, m1_awready, m0_awready};
+	wire [8:0] m_wready_vec  = {m8_wready,  m7_wready,  m6_wready,  m5_wready,  m4_wready,  m3_wready,  m2_wready,  m1_wready,  m0_wready};
+	wire [8:0] m_bvalid_vec  = {m8_bvalid,  m7_bvalid,  m6_bvalid,  m5_bvalid,  m4_bvalid,  m3_bvalid,  m2_bvalid,  m1_bvalid,  m0_bvalid};
 
 	reg [1:0] cur_m_bresp;
 	always @(*) begin
 		case (wsel_q)
-			SEL_BOOTROM: cur_m_bresp = m0_bresp;
-			SEL_OCM:     cur_m_bresp = m1_bresp;
-			SEL_UART:    cur_m_bresp = m2_bresp;
-			SEL_SYSREGS: cur_m_bresp = m3_bresp;
-			SEL_SDIO:    cur_m_bresp = m4_bresp;
-			SEL_ETH:     cur_m_bresp = m5_bresp;
-			SEL_GPU:     cur_m_bresp = m6_bresp;
-			default:     cur_m_bresp = 2'b11; /* DECERR */
+			SEL_BOOTROM:   cur_m_bresp = m0_bresp;
+			SEL_OCM:       cur_m_bresp = m1_bresp;
+			SEL_UART:      cur_m_bresp = m2_bresp;
+			SEL_SYSREGS:   cur_m_bresp = m3_bresp;
+			SEL_SDIO:      cur_m_bresp = m4_bresp;
+			SEL_ETH:       cur_m_bresp = m5_bresp;
+			SEL_GPU:       cur_m_bresp = m6_bresp;
+			SEL_PCIE_CSR:  cur_m_bresp = m7_bresp;
+			SEL_PCIE_ECAM: cur_m_bresp = m8_bresp;
+			default:       cur_m_bresp = 2'b11; /* DECERR */
 		endcase
 	end
 
-	wire cur_m_awready = (wsel_q < 3'd7) ? m_awready_vec[wsel_q] : 1'b1;
-	wire cur_m_wready  = (wsel_q < 3'd7) ? m_wready_vec[wsel_q]  : 1'b1;
-	wire cur_m_bvalid  = (wsel_q < 3'd7) ? m_bvalid_vec[wsel_q]  : 1'b1;
-	wire cur_w_in_rst  = (wsel_q < 3'd7) ? slave_in_rst[wsel_q]  : 1'b0;
+	wire cur_m_awready = (wsel_q < 4'd9) ? m_awready_vec[wsel_q] : 1'b1;
+	wire cur_m_wready  = (wsel_q < 4'd9) ? m_wready_vec[wsel_q]  : 1'b1;
+	wire cur_m_bvalid  = (wsel_q < 4'd9) ? m_bvalid_vec[wsel_q]  : 1'b1;
+	wire cur_w_in_rst  = (wsel_q < 4'd9) ? slave_in_rst[wsel_q]  : 1'b0;
 
 	wire fwd_aw = (wst_q == W_FWD) && !aw_done_q && !cur_w_in_rst;
 	wire fwd_w  = (wst_q == W_FWD) && !w_done_q  && !cur_w_in_rst;
@@ -254,9 +283,17 @@ module mp_mmio_demux #(
 	assign m6_wdata  = wdata_q;       assign m6_wstrb  = wstrb_q; assign m6_wvalid  = fwd_w  && (wsel_q == SEL_GPU);
 	assign m6_bready = (fwd_b && (wsel_q == SEL_GPU)) || w_drain_q[6];
 
+	assign m7_awaddr = waddr_q[15:0]; assign m7_awprot = wprot_q; assign m7_awvalid = fwd_aw && (wsel_q == SEL_PCIE_CSR);
+	assign m7_wdata  = wdata_q;       assign m7_wstrb  = wstrb_q; assign m7_wvalid  = fwd_w  && (wsel_q == SEL_PCIE_CSR);
+	assign m7_bready = (fwd_b && (wsel_q == SEL_PCIE_CSR)) || w_drain_q[7];
+
+	assign m8_awaddr = waddr_q[27:0]; assign m8_awprot = wprot_q; assign m8_awvalid = fwd_aw && (wsel_q == SEL_PCIE_ECAM);
+	assign m8_wdata  = wdata_q;       assign m8_wstrb  = wstrb_q; assign m8_wvalid  = fwd_w  && (wsel_q == SEL_PCIE_ECAM);
+	assign m8_bready = (fwd_b && (wsel_q == SEL_PCIE_ECAM)) || w_drain_q[8];
+
 	wire [A_W-1:12] eff_waddr_hi = s_aw_cap_q ? waddr_q[A_W-1:12] : s_awaddr[A_W-1:12];
-	wire [2:0]      w_dec_sel    = decode_addr(eff_waddr_hi);
-	wire            w_dec_in_rst = (w_dec_sel < 3'd7) ? slave_in_rst[w_dec_sel] : 1'b0;
+	wire [3:0]      w_dec_sel    = decode_addr(eff_waddr_hi);
+	wire            w_dec_in_rst = (w_dec_sel < 4'd9) ? slave_in_rst[w_dec_sel] : 1'b0;
 
 	integer wi;
 	always @(posedge clk or negedge rst_n) begin
@@ -272,15 +309,15 @@ module mp_mmio_demux #(
 			s_aw_cap_q <= 1'b0;
 			s_w_cap_q  <= 1'b0;
 			w_to_cnt_q <= 16'd0;
-			w_drain_q  <= 7'd0;
+			w_drain_q  <= 9'd0;
 			s_bvalid   <= 1'b0;
 			s_bresp    <= 2'b00;
 		end else begin
 			/* Drain late B responses from timed-out slaves outside W_WAIT */
-			for (wi = 0; wi < 7; wi = wi + 1) begin
+			for (wi = 0; wi < 9; wi = wi + 1) begin
 				if (slave_in_rst[wi])
 					w_drain_q[wi] <= 1'b0;
-				else if (w_drain_q[wi] && m_bvalid_vec[wi] && !(fwd_b && (wsel_q == wi[2:0])))
+				else if (w_drain_q[wi] && m_bvalid_vec[wi] && !(fwd_b && (wsel_q == wi[3:0])))
 					w_drain_q[wi] <= 1'b0;
 			end
 
@@ -329,13 +366,13 @@ module mp_mmio_demux #(
 							w_done_q <= 1'b1;
 						if ((aw_done_q || cur_m_awready) && (w_done_q || cur_m_wready)) begin
 							w_to_cnt_q        <= 16'd0;
-							if (wsel_q < 3'd7)
+							if (wsel_q < 4'd9)
 								w_drain_q[wsel_q] <= 1'b0;
 							wst_q             <= W_WAIT;
 						end else if (w_to_cnt_q >= MMIO_TIMEOUT) begin
 							s_bvalid <= 1'b1;
 							s_bresp  <= 2'b10; /* SLVERR: slave stalled/unresponsive */
-							if ((aw_done_q || w_done_q) && (wsel_q < 3'd7))
+							if ((aw_done_q || w_done_q) && (wsel_q < 4'd9))
 								w_drain_q[wsel_q] <= 1'b1;
 							wst_q    <= W_RESP;
 						end else begin
@@ -356,7 +393,7 @@ module mp_mmio_demux #(
 					end else if (w_to_cnt_q >= MMIO_TIMEOUT) begin
 						s_bvalid <= 1'b1;
 						s_bresp  <= 2'b10; /* SLVERR: B response timeout */
-						if (wsel_q < 3'd7)
+						if (wsel_q < 4'd9)
 							w_drain_q[wsel_q] <= 1'b1;
 						wst_q    <= W_RESP;
 					end else begin
@@ -381,75 +418,79 @@ module mp_mmio_demux #(
 	localparam [1:0] R_RESP = 2'd3;
 
 	reg [1:0]  rst_q;
-	reg [2:0]  rsel_q;
-	reg [19:0] raddr_q;
+	reg [3:0]  rsel_q;
+	reg [27:0] raddr_q;
 	reg [2:0]  rprot_q;
 	reg [15:0] r_to_cnt_q;
-	reg [6:0]  r_drain_q;
+	reg [8:0]  r_drain_q;
 
 	assign s_arready = (rst_q == R_IDLE);
 
-	wire [6:0] m_arready_vec = {m6_arready, m5_arready, m4_arready, m3_arready, m2_arready, m1_arready, m0_arready};
-	wire [6:0] m_rvalid_vec  = {m6_rvalid,  m5_rvalid,  m4_rvalid,  m3_rvalid,  m2_rvalid,  m1_rvalid,  m0_rvalid};
+	wire [8:0] m_arready_vec = {m8_arready, m7_arready, m6_arready, m5_arready, m4_arready, m3_arready, m2_arready, m1_arready, m0_arready};
+	wire [8:0] m_rvalid_vec  = {m8_rvalid,  m7_rvalid,  m6_rvalid,  m5_rvalid,  m4_rvalid,  m3_rvalid,  m2_rvalid,  m1_rvalid,  m0_rvalid};
 
-	wire cur_m_arready = (rsel_q < 3'd7) ? m_arready_vec[rsel_q] : 1'b1;
-	wire cur_m_rvalid  = (rsel_q < 3'd7) ? m_rvalid_vec[rsel_q]  : 1'b1;
-	wire cur_r_in_rst  = (rsel_q < 3'd7) ? slave_in_rst[rsel_q]  : 1'b0;
+	wire cur_m_arready = (rsel_q < 4'd9) ? m_arready_vec[rsel_q] : 1'b1;
+	wire cur_m_rvalid  = (rsel_q < 4'd9) ? m_rvalid_vec[rsel_q]  : 1'b1;
+	wire cur_r_in_rst  = (rsel_q < 4'd9) ? slave_in_rst[rsel_q]  : 1'b0;
 
 	reg [31:0] cur_m_rdata;
 	reg [1:0]  cur_m_rresp;
 	always @(*) begin
 		case (rsel_q)
-			SEL_BOOTROM: begin cur_m_rdata = m0_rdata; cur_m_rresp = m0_rresp; end
-			SEL_OCM:     begin cur_m_rdata = m1_rdata; cur_m_rresp = m1_rresp; end
-			SEL_UART:    begin cur_m_rdata = m2_rdata; cur_m_rresp = m2_rresp; end
-			SEL_SYSREGS: begin cur_m_rdata = m3_rdata; cur_m_rresp = m3_rresp; end
-			SEL_SDIO:    begin cur_m_rdata = m4_rdata; cur_m_rresp = m4_rresp; end
-			SEL_ETH:     begin cur_m_rdata = m5_rdata; cur_m_rresp = m5_rresp; end
-			SEL_GPU:     begin cur_m_rdata = m6_rdata; cur_m_rresp = m6_rresp; end
-			default:     begin cur_m_rdata = 32'hDEAD_BEEF; cur_m_rresp = 2'b11; end
+			SEL_BOOTROM:   begin cur_m_rdata = m0_rdata; cur_m_rresp = m0_rresp; end
+			SEL_OCM:       begin cur_m_rdata = m1_rdata; cur_m_rresp = m1_rresp; end
+			SEL_UART:      begin cur_m_rdata = m2_rdata; cur_m_rresp = m2_rresp; end
+			SEL_SYSREGS:   begin cur_m_rdata = m3_rdata; cur_m_rresp = m3_rresp; end
+			SEL_SDIO:      begin cur_m_rdata = m4_rdata; cur_m_rresp = m4_rresp; end
+			SEL_ETH:       begin cur_m_rdata = m5_rdata; cur_m_rresp = m5_rresp; end
+			SEL_GPU:       begin cur_m_rdata = m6_rdata; cur_m_rresp = m6_rresp; end
+			SEL_PCIE_CSR:  begin cur_m_rdata = m7_rdata; cur_m_rresp = m7_rresp; end
+			SEL_PCIE_ECAM: begin cur_m_rdata = m8_rdata; cur_m_rresp = m8_rresp; end
+			default:       begin cur_m_rdata = 32'hDEAD_BEEF; cur_m_rresp = 2'b11; end
 		endcase
 	end
 
 	wire fwd_ar = (rst_q == R_FWD) && !cur_r_in_rst;
 	wire fwd_r  = (rst_q == R_WAIT);
 
-	assign m0_araddr = raddr_q[14:0]; assign m0_arprot = rprot_q; assign m0_arvalid = fwd_ar && (rsel_q == SEL_BOOTROM); assign m0_rready = (fwd_r && (rsel_q == SEL_BOOTROM)) || r_drain_q[0];
-	assign m1_araddr = raddr_q[14:0]; assign m1_arprot = rprot_q; assign m1_arvalid = fwd_ar && (rsel_q == SEL_OCM);     assign m1_rready = (fwd_r && (rsel_q == SEL_OCM))     || r_drain_q[1];
-	assign m2_araddr = raddr_q[11:0]; assign m2_arprot = rprot_q; assign m2_arvalid = fwd_ar && (rsel_q == SEL_UART);    assign m2_rready = (fwd_r && (rsel_q == SEL_UART))    || r_drain_q[2];
-	assign m3_araddr = raddr_q[15:0]; assign m3_arprot = rprot_q; assign m3_arvalid = fwd_ar && (rsel_q == SEL_SYSREGS); assign m3_rready = (fwd_r && (rsel_q == SEL_SYSREGS)) || r_drain_q[3];
-	assign m4_araddr = raddr_q[15:0]; assign m4_arprot = rprot_q; assign m4_arvalid = fwd_ar && (rsel_q == SEL_SDIO);    assign m4_rready = (fwd_r && (rsel_q == SEL_SDIO))    || r_drain_q[4];
-	assign m5_araddr = raddr_q[15:0]; assign m5_arprot = rprot_q; assign m5_arvalid = fwd_ar && (rsel_q == SEL_ETH);     assign m5_rready = (fwd_r && (rsel_q == SEL_ETH))     || r_drain_q[5];
-	assign m6_araddr = raddr_q[19:0]; assign m6_arprot = rprot_q; assign m6_arvalid = fwd_ar && (rsel_q == SEL_GPU);     assign m6_rready = (fwd_r && (rsel_q == SEL_GPU))     || r_drain_q[6];
+	assign m0_araddr = raddr_q[14:0]; assign m0_arprot = rprot_q; assign m0_arvalid = fwd_ar && (rsel_q == SEL_BOOTROM);   assign m0_rready = (fwd_r && (rsel_q == SEL_BOOTROM))   || r_drain_q[0];
+	assign m1_araddr = raddr_q[14:0]; assign m1_arprot = rprot_q; assign m1_arvalid = fwd_ar && (rsel_q == SEL_OCM);       assign m1_rready = (fwd_r && (rsel_q == SEL_OCM))       || r_drain_q[1];
+	assign m2_araddr = raddr_q[11:0]; assign m2_arprot = rprot_q; assign m2_arvalid = fwd_ar && (rsel_q == SEL_UART);      assign m2_rready = (fwd_r && (rsel_q == SEL_UART))      || r_drain_q[2];
+	assign m3_araddr = raddr_q[15:0]; assign m3_arprot = rprot_q; assign m3_arvalid = fwd_ar && (rsel_q == SEL_SYSREGS);   assign m3_rready = (fwd_r && (rsel_q == SEL_SYSREGS))   || r_drain_q[3];
+	assign m4_araddr = raddr_q[15:0]; assign m4_arprot = rprot_q; assign m4_arvalid = fwd_ar && (rsel_q == SEL_SDIO);      assign m4_rready = (fwd_r && (rsel_q == SEL_SDIO))      || r_drain_q[4];
+	assign m5_araddr = raddr_q[15:0]; assign m5_arprot = rprot_q; assign m5_arvalid = fwd_ar && (rsel_q == SEL_ETH);       assign m5_rready = (fwd_r && (rsel_q == SEL_ETH))       || r_drain_q[5];
+	assign m6_araddr = raddr_q[19:0]; assign m6_arprot = rprot_q; assign m6_arvalid = fwd_ar && (rsel_q == SEL_GPU);       assign m6_rready = (fwd_r && (rsel_q == SEL_GPU))       || r_drain_q[6];
+	assign m7_araddr = raddr_q[15:0]; assign m7_arprot = rprot_q; assign m7_arvalid = fwd_ar && (rsel_q == SEL_PCIE_CSR);  assign m7_rready = (fwd_r && (rsel_q == SEL_PCIE_CSR))  || r_drain_q[7];
+	assign m8_araddr = raddr_q[27:0]; assign m8_arprot = rprot_q; assign m8_arvalid = fwd_ar && (rsel_q == SEL_PCIE_ECAM); assign m8_rready = (fwd_r && (rsel_q == SEL_PCIE_ECAM)) || r_drain_q[8];
 
-	wire [2:0] r_dec_sel    = decode_addr(s_araddr[A_W-1:12]);
-	wire       r_dec_in_rst = (r_dec_sel < 3'd7) ? slave_in_rst[r_dec_sel] : 1'b0;
+	wire [3:0] r_dec_sel    = decode_addr(s_araddr[A_W-1:12]);
+	wire       r_dec_in_rst = (r_dec_sel < 4'd9) ? slave_in_rst[r_dec_sel] : 1'b0;
 
 	integer ri;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			rst_q      <= R_IDLE;
 			rsel_q     <= SEL_DECERR;
-			raddr_q    <= 20'd0;
+			raddr_q    <= 28'd0;
 			rprot_q    <= 3'd0;
 			r_to_cnt_q <= 16'd0;
-			r_drain_q  <= 7'd0;
+			r_drain_q  <= 9'd0;
 			s_rvalid   <= 1'b0;
 			s_rdata    <= 32'd0;
 			s_rresp    <= 2'b00;
 		end else begin
 			/* Drain late R responses from timed-out slaves outside R_WAIT */
-			for (ri = 0; ri < 7; ri = ri + 1) begin
+			for (ri = 0; ri < 9; ri = ri + 1) begin
 				if (slave_in_rst[ri])
 					r_drain_q[ri] <= 1'b0;
-				else if (r_drain_q[ri] && m_rvalid_vec[ri] && !(fwd_r && (rsel_q == ri[2:0])))
+				else if (r_drain_q[ri] && m_rvalid_vec[ri] && !(fwd_r && (rsel_q == ri[3:0])))
 					r_drain_q[ri] <= 1'b0;
 			end
 
 			case (rst_q)
 				R_IDLE: begin
 					if (s_arvalid) begin
-						raddr_q    <= s_araddr[19:0];
+						raddr_q    <= s_araddr[27:0];
 						rprot_q    <= s_arprot;
 						rsel_q     <= r_dec_sel;
 						r_to_cnt_q <= 16'd0;
@@ -477,7 +518,7 @@ module mp_mmio_demux #(
 						rst_q    <= R_RESP;
 					end else if (cur_m_arready) begin
 						r_to_cnt_q        <= 16'd0;
-						if (rsel_q < 3'd7)
+						if (rsel_q < 4'd9)
 							r_drain_q[rsel_q] <= 1'b0;
 						rst_q             <= R_WAIT;
 					end else if (r_to_cnt_q >= MMIO_TIMEOUT) begin
@@ -505,7 +546,7 @@ module mp_mmio_demux #(
 						s_rvalid <= 1'b1;
 						s_rdata  <= 32'hDEAD_BEEF;
 						s_rresp  <= 2'b10; /* SLVERR: R response timeout */
-						if (rsel_q < 3'd7)
+						if (rsel_q < 4'd9)
 							r_drain_q[rsel_q] <= 1'b1;
 						rst_q    <= R_RESP;
 					end else begin
@@ -644,14 +685,20 @@ module mp_axil32_to_gpu64 (
 endmodule
 
 /* ============================================================================
- * 3. mp_cpu_axi128_split: Route Sukuna 128-bit AXI4 to DDR4 vs 32-bit AXI4-Lite
+ * 3. mp_cpu_axi128_split: Route Sukuna 128-bit AXI4 to DDR4 vs PCIe MMIO vs
+ *    32-bit AXI4-Lite MMIO
  * ============================================================================ */
 module mp_cpu_axi128_split #(
-	parameter A_W  = 36,
-	parameter ID_W = 8
+	parameter A_W              = 36,
+	parameter ID_W             = 8,
+	parameter ENABLE_PCIERP    = 1,
+	parameter HAS_SLAVE_RST_IN = 0
 ) (
 	input  wire            clk,
 	input  wire            rst_n,
+
+	/* Optional active-high PCIe RP reset status (enabled when HAS_SLAVE_RST_IN=1) */
+	input  wire            pcie_in_rst_i,
 
 	/* Slave: Sukuna CPU 128-bit AXI4 */
 	input  wire [ID_W-1:0] s_awid,
@@ -745,23 +792,82 @@ module mp_cpu_axi128_split #(
 	input  wire [31:0]     mmio_rdata,
 	input  wire [1:0]      mmio_rresp,
 	input  wire            mmio_rvalid,
-	output wire            mmio_rready
+	output wire            mmio_rready,
+
+	/* Master 2: PCIe Outbound MMIO32/MMIO64 128-bit AXI4
+	 *   MMIO32: 0x0_4000_0000 .. 0x0_5FFF_FFFF (512 MiB)
+	 *   MMIO64: 0x4_0000_0000 .. 0x7_FFFF_FFFF (16 GiB) */
+	output wire [ID_W-1:0] pcie_awid,
+	output wire [A_W-1:0]  pcie_awaddr,
+	output wire [7:0]      pcie_awlen,
+	output wire [2:0]      pcie_awsize,
+	output wire [1:0]      pcie_awburst,
+	output wire [3:0]      pcie_awcache,
+	output wire [2:0]      pcie_awprot,
+	output wire            pcie_awvalid,
+	input  wire            pcie_awready,
+	output wire [127:0]    pcie_wdata,
+	output wire [15:0]     pcie_wstrb,
+	output wire            pcie_wlast,
+	output wire            pcie_wvalid,
+	input  wire            pcie_wready,
+	input  wire [ID_W-1:0] pcie_bid,
+	input  wire [1:0]      pcie_bresp,
+	input  wire            pcie_bvalid,
+	output wire            pcie_bready,
+
+	output wire [ID_W-1:0] pcie_arid,
+	output wire [A_W-1:0]  pcie_araddr,
+	output wire [7:0]      pcie_arlen,
+	output wire [2:0]      pcie_arsize,
+	output wire [1:0]      pcie_arburst,
+	output wire [3:0]      pcie_arcache,
+	output wire [2:0]      pcie_arprot,
+	output wire            pcie_arvalid,
+	input  wire            pcie_arready,
+	input  wire [ID_W-1:0] pcie_rid,
+	input  wire [127:0]    pcie_rdata,
+	input  wire [1:0]      pcie_rresp,
+	input  wire            pcie_rlast,
+	input  wire            pcie_rvalid,
+	output wire            pcie_rready
 );
+	wire pcie_in_rst;
+	generate
+		if (HAS_SLAVE_RST_IN != 0) begin : g_prst
+			assign pcie_in_rst = pcie_in_rst_i;
+		end else begin : g_no_prst
+			assign pcie_in_rst = 1'b0;
+			/* verilator lint_off UNUSEDSIGNAL */
+			wire unused_prst = &{1'b0, pcie_in_rst_i};
+			/* verilator lint_on UNUSEDSIGNAL */
+		end
+	endgenerate
+
 	/* DDR4 window: 0x0_8000_0000 .. 0x0_BFFF_FFFF */
-	wire aw_is_ddr = (s_awaddr[35:30] == 6'b00_0010);
-	wire ar_is_ddr = (s_araddr[35:30] == 6'b00_0010);
+	wire aw_is_ddr  = (s_awaddr[35:30] == 6'b00_0010);
+	wire ar_is_ddr  = (s_araddr[35:30] == 6'b00_0010);
+	/* PCIe Outbound MMIO32 (0x0_4000_0000..0x0_5FFF_FFFF) & MMIO64 (0x4_0000_0000..0x7_FFFF_FFFF) */
+	wire aw_is_pcie = (ENABLE_PCIERP != 0) &&
+	                  ((s_awaddr[35:29] == 7'b000_0010) || (s_awaddr[35:34] == 2'b01));
+	wire ar_is_pcie = (ENABLE_PCIERP != 0) &&
+	                  ((s_araddr[35:29] == 7'b000_0010) || (s_araddr[35:34] == 2'b01));
 
 	/* ---------------- Write Path FSM ---------------- */
-	localparam [2:0] WS_IDLE     = 3'd0;
-	localparam [2:0] WS_DDR_AW   = 3'd1;
-	localparam [2:0] WS_DDR_W    = 3'd2;
-	localparam [2:0] WS_DDR_B    = 3'd3;
-	localparam [2:0] WS_MMIO_W   = 3'd4;
-	localparam [2:0] WS_MMIO_ISS = 3'd5;
-	localparam [2:0] WS_MMIO_B   = 3'd6;
-	localparam [2:0] WS_RESP     = 3'd7;
+	localparam [3:0] WS_IDLE       = 4'd0;
+	localparam [3:0] WS_DDR_AW     = 4'd1;
+	localparam [3:0] WS_DDR_W      = 4'd2;
+	localparam [3:0] WS_DDR_B      = 4'd3;
+	localparam [3:0] WS_MMIO_W     = 4'd4;
+	localparam [3:0] WS_MMIO_ISS   = 4'd5;
+	localparam [3:0] WS_MMIO_B     = 4'd6;
+	localparam [3:0] WS_RESP       = 4'd7;
+	localparam [3:0] WS_PCIE_AW    = 4'd8;
+	localparam [3:0] WS_PCIE_W     = 4'd9;
+	localparam [3:0] WS_PCIE_B     = 4'd10;
+	localparam [3:0] WS_PCIE_RST_W = 4'd11;
 
-	reg [2:0]      ws_q;
+	reg [3:0]      ws_q;
 	reg [ID_W-1:0] wid_q;
 	reg [A_W-1:0]  waddr_q;
 	reg [7:0]      wlen_q;
@@ -776,22 +882,37 @@ module mp_cpu_axi128_split #(
 	reg [1:0]      wsub_end_q;
 	reg [1:0]      wresp_acc_q;
 
-	assign s_awready   = (ws_q == WS_IDLE);
-	assign s_wready    = (ws_q == WS_DDR_W) ? ddr_wready : (ws_q == WS_MMIO_W);
-	assign ddr_awid    = wid_q;
-	assign ddr_awaddr  = waddr_q;
-	assign ddr_awlen   = wlen_q;
-	assign ddr_awsize  = wsize_q;
-	assign ddr_awburst = wburst_q;
-	assign ddr_awcache = wcache_q;
-	assign ddr_awprot  = wprot_q;
-	assign ddr_awvalid = (ws_q == WS_DDR_AW);
-	assign ddr_wdata   = s_wdata;
-	assign ddr_wstrb   = s_wstrb;
-	assign ddr_wlast   = s_wlast;
-	assign ddr_wvalid  = (ws_q == WS_DDR_W) && s_wvalid;
-	assign ddr_bready  = (ws_q == WS_DDR_B);
-	assign mmio_bready = (ws_q == WS_MMIO_B);
+	assign s_awready    = (ws_q == WS_IDLE);
+	assign s_wready     = (ws_q == WS_DDR_W)  ? ddr_wready  :
+	                      (ws_q == WS_PCIE_W) ? (pcie_wready && !pcie_in_rst) :
+	                      ((ws_q == WS_MMIO_W) || (ws_q == WS_PCIE_RST_W));
+	assign ddr_awid     = wid_q;
+	assign ddr_awaddr   = waddr_q;
+	assign ddr_awlen    = wlen_q;
+	assign ddr_awsize   = wsize_q;
+	assign ddr_awburst  = wburst_q;
+	assign ddr_awcache  = wcache_q;
+	assign ddr_awprot   = wprot_q;
+	assign ddr_awvalid  = (ws_q == WS_DDR_AW);
+	assign ddr_wdata    = s_wdata;
+	assign ddr_wstrb    = s_wstrb;
+	assign ddr_wlast    = s_wlast;
+	assign ddr_wvalid   = (ws_q == WS_DDR_W) && s_wvalid;
+	assign ddr_bready   = (ws_q == WS_DDR_B);
+	assign mmio_bready  = (ws_q == WS_MMIO_B);
+	assign pcie_awid    = wid_q;
+	assign pcie_awaddr  = waddr_q;
+	assign pcie_awlen   = wlen_q;
+	assign pcie_awsize  = wsize_q;
+	assign pcie_awburst = wburst_q;
+	assign pcie_awcache = wcache_q;
+	assign pcie_awprot  = wprot_q;
+	assign pcie_awvalid = (ws_q == WS_PCIE_AW) && !pcie_in_rst;
+	assign pcie_wdata   = s_wdata;
+	assign pcie_wstrb   = s_wstrb;
+	assign pcie_wlast   = s_wlast;
+	assign pcie_wvalid  = (ws_q == WS_PCIE_W) && s_wvalid && !pcie_in_rst;
+	assign pcie_bready  = (ws_q == WS_PCIE_B);
 
 	function [31:0] pick_w32;
 		input [127:0] d;
@@ -858,8 +979,47 @@ module mp_cpu_axi128_split #(
 						wresp_acc_q <= 2'b00;
 						if (aw_is_ddr)
 							ws_q <= WS_DDR_AW;
+						else if (aw_is_pcie)
+							ws_q <= pcie_in_rst ? WS_PCIE_RST_W : WS_PCIE_AW;
 						else
 							ws_q <= WS_MMIO_W;
+					end
+				end
+
+				WS_PCIE_AW: begin
+					if (pcie_in_rst)
+						ws_q <= WS_PCIE_RST_W;
+					else if (pcie_awready)
+						ws_q <= WS_PCIE_W;
+				end
+
+				WS_PCIE_W: begin
+					if (pcie_in_rst)
+						ws_q <= WS_PCIE_RST_W;
+					else if (s_wvalid && pcie_wready && s_wlast)
+						ws_q <= WS_PCIE_B;
+				end
+
+				WS_PCIE_B: begin
+					if (pcie_bvalid) begin
+						s_bid    <= pcie_bid;
+						s_bresp  <= pcie_bresp;
+						s_bvalid <= 1'b1;
+						ws_q     <= WS_RESP;
+					end else if (pcie_in_rst) begin
+						s_bid    <= wid_q;
+						s_bresp  <= 2'b10; /* SLVERR: PCIe RP in reset */
+						s_bvalid <= 1'b1;
+						ws_q     <= WS_RESP;
+					end
+				end
+
+				WS_PCIE_RST_W: begin
+					if (s_wvalid && s_wlast) begin
+						s_bid    <= wid_q;
+						s_bresp  <= 2'b10; /* SLVERR: PCIe RP in reset */
+						s_bvalid <= 1'b1;
+						ws_q     <= WS_RESP;
 					end
 				end
 
@@ -944,19 +1104,24 @@ module mp_cpu_axi128_split #(
 						ws_q     <= WS_IDLE;
 					end
 				end
+
+				default: ws_q <= WS_IDLE;
 			endcase
 		end
 	end
 
 	/* ---------------- Read Path FSM ---------------- */
-	localparam [2:0] RS_IDLE     = 3'd0;
-	localparam [2:0] RS_DDR_AR   = 3'd1;
-	localparam [2:0] RS_DDR_R    = 3'd2;
-	localparam [2:0] RS_MMIO_AR  = 3'd3;
-	localparam [2:0] RS_MMIO_R   = 3'd4;
-	localparam [2:0] RS_MMIO_OUT = 3'd5;
+	localparam [3:0] RS_IDLE       = 4'd0;
+	localparam [3:0] RS_DDR_AR     = 4'd1;
+	localparam [3:0] RS_DDR_R      = 4'd2;
+	localparam [3:0] RS_MMIO_AR    = 4'd3;
+	localparam [3:0] RS_MMIO_R     = 4'd4;
+	localparam [3:0] RS_MMIO_OUT   = 4'd5;
+	localparam [3:0] RS_PCIE_AR    = 4'd6;
+	localparam [3:0] RS_PCIE_R     = 4'd7;
+	localparam [3:0] RS_PCIE_RST_R = 4'd8;
 
-	reg [2:0]      rs_q;
+	reg [3:0]      rs_q;
 	reg [ID_W-1:0] rid_q;
 	reg [A_W-1:0]  raddr_q;
 	reg [7:0]      rlen_q;
@@ -969,17 +1134,26 @@ module mp_cpu_axi128_split #(
 	reg [127:0]    rbeat_q;
 	reg [1:0]      rresp_acc_q;
 
-	assign s_arready   = (rs_q == RS_IDLE);
-	assign ddr_arid    = rid_q;
-	assign ddr_araddr  = raddr_q;
-	assign ddr_arlen   = rlen_q;
-	assign ddr_arsize  = rsize_q;
-	assign ddr_arburst = rburst_q;
-	assign ddr_arcache = rcache_q;
-	assign ddr_arprot  = rprot_q;
-	assign ddr_arvalid = (rs_q == RS_DDR_AR);
-	assign ddr_rready  = (rs_q == RS_DDR_R) && (!s_rvalid || s_rready);
-	assign mmio_rready = (rs_q == RS_MMIO_R);
+	assign s_arready    = (rs_q == RS_IDLE);
+	assign ddr_arid     = rid_q;
+	assign ddr_araddr   = raddr_q;
+	assign ddr_arlen    = rlen_q;
+	assign ddr_arsize   = rsize_q;
+	assign ddr_arburst  = rburst_q;
+	assign ddr_arcache  = rcache_q;
+	assign ddr_arprot   = rprot_q;
+	assign ddr_arvalid  = (rs_q == RS_DDR_AR);
+	assign ddr_rready   = (rs_q == RS_DDR_R) && (!s_rvalid || s_rready);
+	assign mmio_rready  = (rs_q == RS_MMIO_R);
+	assign pcie_arid    = rid_q;
+	assign pcie_araddr  = raddr_q;
+	assign pcie_arlen   = rlen_q;
+	assign pcie_arsize  = rsize_q;
+	assign pcie_arburst = rburst_q;
+	assign pcie_arcache = rcache_q;
+	assign pcie_arprot  = rprot_q;
+	assign pcie_arvalid = (rs_q == RS_PCIE_AR) && !pcie_in_rst;
+	assign pcie_rready  = (rs_q == RS_PCIE_R) && (!s_rvalid || s_rready) && !pcie_in_rst;
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
@@ -1004,7 +1178,7 @@ module mp_cpu_axi128_split #(
 			mmio_arprot  <= 3'd0;
 			mmio_arvalid <= 1'b0;
 		end else begin
-			if (s_rvalid && s_rready && (rs_q == RS_DDR_R))
+			if (s_rvalid && s_rready && ((rs_q == RS_DDR_R) || (rs_q == RS_PCIE_R) || (rs_q == RS_PCIE_RST_R)))
 				s_rvalid <= 1'b0;
 
 			case (rs_q)
@@ -1022,6 +1196,8 @@ module mp_cpu_axi128_split #(
 						rresp_acc_q <= 2'b00;
 						if (ar_is_ddr) begin
 							rs_q <= RS_DDR_AR;
+						end else if (ar_is_pcie) begin
+							rs_q <= pcie_in_rst ? RS_PCIE_RST_R : RS_PCIE_AR;
 						end else begin
 							if (s_arsize <= 3'd2) begin
 								rsub_q     <= s_araddr[3:2];
@@ -1035,6 +1211,43 @@ module mp_cpu_axi128_split #(
 							end
 							rs_q <= RS_MMIO_AR;
 						end
+					end
+				end
+
+				RS_PCIE_AR: begin
+					if (pcie_in_rst)
+						rs_q <= RS_PCIE_RST_R;
+					else if (pcie_arready)
+						rs_q <= RS_PCIE_R;
+				end
+
+				RS_PCIE_R: begin
+					if (pcie_in_rst) begin
+						rs_q <= RS_PCIE_RST_R;
+					end else if (pcie_rvalid && pcie_rready) begin
+						s_rid    <= pcie_rid;
+						s_rdata  <= pcie_rdata;
+						s_rresp  <= pcie_rresp;
+						s_rlast  <= pcie_rlast;
+						s_rvalid <= 1'b1;
+						if (pcie_rlast)
+							rs_q <= RS_MMIO_OUT; /* Wait for s_rready on last beat */
+						else if (rlen_q != 8'd0)
+							rlen_q <= rlen_q - 8'd1;
+					end
+				end
+
+				RS_PCIE_RST_R: begin
+					if (!s_rvalid || s_rready) begin
+						s_rid    <= rid_q;
+						s_rdata  <= {4{32'hDEAD_BEEF}};
+						s_rresp  <= 2'b10; /* SLVERR: PCIe RP in reset */
+						s_rlast  <= (rlen_q == 8'd0);
+						s_rvalid <= 1'b1;
+						if (rlen_q == 8'd0)
+							rs_q <= RS_MMIO_OUT;
+						else
+							rlen_q <= rlen_q - 8'd1;
 					end
 				end
 
@@ -1119,7 +1332,7 @@ module mp_cpu_axi128_split #(
 endmodule
 
 /* ============================================================================
- * 4. mp_mem_xbar_256: 3-Master (GPU 512b, CPU 128b, ETH 64b) -> 256b DDR4 MIG
+ * 4. mp_mem_xbar_256: 4-Master (GPU 512b, CPU 128b, ETH 64b, PCIe 128b) -> 256b DDR4 MIG
  *    - Always emits full-width 256-bit (size=3'b101, 32-byte aligned) bursts to MIG
  *    - Enforces DDR4 window [0x0_8000_0000 .. 0x0_BFFF_FFFF] with DECERR (2'b11)
  *    - Protects MIG against mid-flight master resets / abandoned W bursts:
@@ -1134,9 +1347,10 @@ module mp_mem_xbar_256 #(
 	input  wire           clk,
 	input  wire           rst_n,
 
-	/* Optional active-high master reset status (S0=GPU, S2=ETH) */
+	/* Optional active-high master reset status (S0=GPU, S2=ETH, S3=PCIe) */
 	input  wire           s0_in_rst_i,
 	input  wire           s2_in_rst_i,
+	input  wire           s3_in_rst_i,
 
 	/* S0: Lumiere GPU (512-bit AXI4; contract: 64B beats, 64B aligned, len<=127) */
 	input  wire           s0_awid,
@@ -1243,6 +1457,41 @@ module mp_mem_xbar_256 #(
 	output reg            s2_rvalid,
 	input  wire           s2_rready,
 
+	/* S3: PCIe RP Inbound DMA (128-bit AXI4; contract: 16B aligned INCR bursts) */
+	input  wire [3:0]     s3_awid,
+	input  wire [A_W-1:0] s3_awaddr,
+	input  wire [7:0]     s3_awlen,
+	input  wire [2:0]     s3_awsize,
+	input  wire [1:0]     s3_awburst,
+	input  wire [3:0]     s3_awcache,
+	input  wire [2:0]     s3_awprot,
+	input  wire           s3_awvalid,
+	output wire           s3_awready,
+	input  wire [127:0]   s3_wdata,
+	input  wire [15:0]    s3_wstrb,
+	input  wire           s3_wlast,
+	input  wire           s3_wvalid,
+	output wire           s3_wready,
+	output reg  [3:0]     s3_bid,
+	output reg  [1:0]     s3_bresp,
+	output reg            s3_bvalid,
+	input  wire           s3_bready,
+	input  wire [3:0]     s3_arid,
+	input  wire [A_W-1:0] s3_araddr,
+	input  wire [7:0]     s3_arlen,
+	input  wire [2:0]     s3_arsize,
+	input  wire [1:0]     s3_arburst,
+	input  wire [3:0]     s3_arcache,
+	input  wire [2:0]     s3_arprot,
+	input  wire           s3_arvalid,
+	output wire           s3_arready,
+	output reg  [3:0]     s3_rid,
+	output reg  [127:0]   s3_rdata,
+	output reg  [1:0]     s3_rresp,
+	output reg            s3_rlast,
+	output reg            s3_rvalid,
+	input  wire           s3_rready,
+
 	/* Master: DDR4 MIG (30-bit addr, 256-bit full-width data, 4-bit ID) */
 	output reg  [3:0]     m_awid,
 	output reg  [29:0]    m_awaddr,
@@ -1278,29 +1527,32 @@ module mp_mem_xbar_256 #(
 	input  wire           m_rvalid,
 	output wire           m_rready
 );
-	wire s0_in_rst, s2_in_rst;
+	wire s0_in_rst, s2_in_rst, s3_in_rst;
 	generate
 		if (HAS_SLAVE_RST_IN != 0) begin : g_mrst
 			assign s0_in_rst = s0_in_rst_i;
 			assign s2_in_rst = s2_in_rst_i;
+			assign s3_in_rst = s3_in_rst_i;
 		end else begin : g_no_mrst
 			assign s0_in_rst = 1'b0;
 			assign s2_in_rst = 1'b0;
+			assign s3_in_rst = 1'b0;
 			/* verilator lint_off UNUSEDSIGNAL */
-			wire unused_mrst = &{1'b0, s0_in_rst_i, s2_in_rst_i};
+			wire unused_mrst = &{1'b0, s0_in_rst_i, s2_in_rst_i, s3_in_rst_i};
 			/* verilator lint_on UNUSEDSIGNAL */
 		end
 	endgenerate
 
-	/* Round-robin helper for 3 requestors */
-	function [1:0] rr3;
-		input [2:0] req;
+	/* Round-robin helper for 4 requestors */
+	function [1:0] rr4;
+		input [3:0] req;
 		input [1:0] last;
 		begin
 			case (last)
-				2'd0: rr3 = req[1] ? 2'd1 : (req[2] ? 2'd2 : 2'd0);
-				2'd1: rr3 = req[2] ? 2'd2 : (req[0] ? 2'd0 : 2'd1);
-				default: rr3 = req[0] ? 2'd0 : (req[1] ? 2'd1 : 2'd2);
+				2'd0: rr4 = req[1] ? 2'd1 : (req[2] ? 2'd2 : (req[3] ? 2'd3 : 2'd0));
+				2'd1: rr4 = req[2] ? 2'd2 : (req[3] ? 2'd3 : (req[0] ? 2'd0 : 2'd1));
+				2'd2: rr4 = req[3] ? 2'd3 : (req[0] ? 2'd0 : (req[1] ? 2'd1 : 2'd2));
+				default: rr4 = req[0] ? 2'd0 : (req[1] ? 2'd1 : (req[2] ? 2'd2 : 2'd3));
 			endcase
 		end
 	endfunction
@@ -1309,20 +1561,26 @@ module mp_mem_xbar_256 #(
 	wire s0_aw_in_ddr = (s0_awaddr[A_W-1:30] == 6'b00_0010);
 	wire s1_aw_in_ddr = (s1_awaddr[A_W-1:30] == 6'b00_0010);
 	wire s2_aw_in_ddr = (s2_awaddr[A_W-1:30] == 6'b00_0010);
+	wire s3_aw_in_ddr = (s3_awaddr[A_W-1:30] == 6'b00_0010);
 	wire s0_ar_in_ddr = (s0_araddr[A_W-1:30] == 6'b00_0010);
 	wire s1_ar_in_ddr = (s1_araddr[A_W-1:30] == 6'b00_0010);
 	wire s2_ar_in_ddr = (s2_araddr[A_W-1:30] == 6'b00_0010);
+	wire s3_ar_in_ddr = (s3_araddr[A_W-1:30] == 6'b00_0010);
 
 	/* Upsized 256-bit DDR burst length calculations (always exact full-width 32B beats) */
 	wire [8:0] s1_aw_sum    = {8'd0, s1_awaddr[4]}   + {1'b0, s1_awlen};
 	wire [9:0] s2_aw_sum    = {8'd0, s2_awaddr[4:3]} + {2'b0, s2_awlen};
+	wire [8:0] s3_aw_sum    = {8'd0, s3_awaddr[4]}   + {1'b0, s3_awlen};
 	wire [7:0] s1_aw_ddrlen = s1_aw_sum[8:1];
 	wire [7:0] s2_aw_ddrlen = s2_aw_sum[9:2];
+	wire [7:0] s3_aw_ddrlen = s3_aw_sum[8:1];
 
 	wire [8:0] s1_ar_sum    = {8'd0, s1_araddr[4]}   + {1'b0, s1_arlen};
 	wire [9:0] s2_ar_sum    = {8'd0, s2_araddr[4:3]} + {2'b0, s2_arlen};
+	wire [8:0] s3_ar_sum    = {8'd0, s3_araddr[4]}   + {1'b0, s3_arlen};
 	wire [7:0] s1_ar_ddrlen = s1_ar_sum[8:1];
 	wire [7:0] s2_ar_ddrlen = s2_ar_sum[9:2];
+	wire [7:0] s3_ar_ddrlen = s3_ar_sum[8:1];
 
 	/* ---------------- Write Arbiter & Width Adapter ---------------- */
 	localparam [3:0] MW_IDLE      = 4'd0;
@@ -1349,15 +1607,17 @@ module mp_mem_xbar_256 #(
 	reg [255:0] w_s0_hi_data_q;
 	reg [31:0]  w_s0_hi_strb_q;
 
-	wire [2:0] w_req  = {(s2_awvalid && !s2_in_rst), s1_awvalid, (s0_awvalid && !s0_in_rst)};
-	wire [1:0] w_pick = rr3(w_req, w_rr_last_q);
+	wire [3:0] w_req  = {(s3_awvalid && !s3_in_rst), (s2_awvalid && !s2_in_rst), s1_awvalid, (s0_awvalid && !s0_in_rst)};
+	wire [1:0] w_pick = rr4(w_req, w_rr_last_q);
 
 	wire w_cur_in_rst = (w_grant_q == 2'd0) ? s0_in_rst :
-	                    ((w_grant_q == 2'd2) ? s2_in_rst : 1'b0);
+	                    ((w_grant_q == 2'd2) ? s2_in_rst :
+	                    ((w_grant_q == 2'd3) ? s3_in_rst : 1'b0));
 
 	assign s0_awready = (mw_q == MW_IDLE) && (|w_req) && (w_pick == 2'd0);
 	assign s1_awready = (mw_q == MW_IDLE) && (|w_req) && (w_pick == 2'd1);
 	assign s2_awready = (mw_q == MW_IDLE) && (|w_req) && (w_pick == 2'd2);
+	assign s3_awready = (mw_q == MW_IDLE) && (|w_req) && (w_pick == 2'd3);
 
 	wire m_w_can_load = !m_wvalid || m_wready;
 
@@ -1370,21 +1630,26 @@ module mp_mem_xbar_256 #(
 	assign s2_wready = !w_cur_in_rst && (
 		((mw_q == MW_NARROW)   && (w_grant_q == 2'd2) && m_w_can_load) ||
 		((mw_q == MW_DECERR_W) && (w_grant_q == 2'd2)));
+	assign s3_wready = !w_cur_in_rst && (
+		((mw_q == MW_NARROW)   && (w_grant_q == 2'd3) && m_w_can_load) ||
+		((mw_q == MW_DECERR_W) && (w_grant_q == 2'd3)));
 	assign m_bready  = (mw_q == MW_B);
 
-	/* Combinational 256-bit write-beat packer for S1 (128b) and S2 (64b) */
+	/* Combinational 256-bit write-beat packer for S1 (128b), S2 (64b), and S3 (128b) */
+	wire [127:0] s13_wdata = (w_grant_q == 2'd1) ? s1_wdata : s3_wdata;
+	wire [15:0]  s13_wstrb = (w_grant_q == 2'd1) ? s1_wstrb : s3_wstrb;
 	reg [255:0] s12_next_data;
 	reg [31:0]  s12_next_strb;
 	always @(*) begin
 		s12_next_data = w_pack_data_q;
 		s12_next_strb = w_pack_strb_q;
-		if (w_grant_q == 2'd1) begin
+		if ((w_grant_q == 2'd1) || (w_grant_q == 2'd3)) begin
 			if (!w_lane_q[0]) begin
-				s12_next_data[127:0]   = s1_wdata;
-				s12_next_strb[15:0]    = s1_wstrb;
+				s12_next_data[127:0]   = s13_wdata;
+				s12_next_strb[15:0]    = s13_wstrb;
 			end else begin
-				s12_next_data[255:128] = s1_wdata;
-				s12_next_strb[31:16]   = s1_wstrb;
+				s12_next_data[255:128] = s13_wdata;
+				s12_next_strb[31:16]   = s13_wstrb;
 			end
 		end else begin
 			case (w_lane_q)
@@ -1398,6 +1663,7 @@ module mp_mem_xbar_256 #(
 
 	wire s1_emit_256 = (w_lane_q[0] == 1'b1) || (w_s_rem_q == 8'd0) || s1_wlast;
 	wire s2_emit_256 = (w_lane_q == 2'd3)    || (w_s_rem_q == 8'd0) || s2_wlast;
+	wire s3_emit_256 = (w_lane_q[0] == 1'b1) || (w_s_rem_q == 8'd0) || s3_wlast;
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
@@ -1429,6 +1695,7 @@ module mp_mem_xbar_256 #(
 			s0_bid         <= 1'b0; s0_bresp <= 2'b00; s0_bvalid <= 1'b0;
 			s1_bid         <= 8'd0; s1_bresp <= 2'b00; s1_bvalid <= 1'b0;
 			s2_bid         <= 4'd0; s2_bresp <= 2'b00; s2_bvalid <= 1'b0;
+			s3_bid         <= 4'd0; s3_bresp <= 2'b00; s3_bvalid <= 1'b0;
 		end else begin
 			if (m_wvalid && m_wready)
 				m_wvalid <= 1'b0;
@@ -1480,7 +1747,7 @@ module mp_mem_xbar_256 #(
 									mw_q        <= MW_AW;
 								end
 							end
-							default: begin /* ETH DMA 64b -> packed 256b full-width beats */
+							2'd2: begin /* ETH DMA 64b -> packed 256b full-width beats */
 								w_orig_id_q <= {4'd0, s2_awid};
 								w_lane_q    <= s2_awaddr[4:3];
 								w_s_rem_q   <= s2_awlen;
@@ -1496,6 +1763,25 @@ module mp_mem_xbar_256 #(
 									m_awburst   <= s2_awburst;
 									m_awcache   <= s2_awcache;
 									m_awprot    <= s2_awprot;
+									mw_q        <= MW_AW;
+								end
+							end
+							default: begin /* PCIe Inbound DMA 128b -> packed 256b full-width beats */
+								w_orig_id_q <= {4'd0, s3_awid};
+								w_lane_q    <= {1'b0, s3_awaddr[4]};
+								w_s_rem_q   <= s3_awlen;
+								if (!s3_aw_in_ddr) begin
+									mw_q <= MW_DECERR_W;
+								end else begin
+									m_awvalid   <= 1'b1;
+									m_awid      <= {2'd3, s3_awid[1:0]};
+									m_awaddr    <= {s3_awaddr[29:5], 5'b00000};
+									m_awlen     <= s3_aw_ddrlen;
+									w_ddr_rem_q <= s3_aw_ddrlen;
+									m_awsize    <= 3'b101; /* 32 bytes */
+									m_awburst   <= s3_awburst;
+									m_awcache   <= s3_awcache;
+									m_awprot    <= s3_awprot;
 									mw_q        <= MW_AW;
 								end
 							end
@@ -1599,7 +1885,7 @@ module mp_mem_xbar_256 #(
 						end else begin
 							w_to_cnt_q <= w_to_cnt_q + 16'd1;
 						end
-					end else begin
+					end else if (w_grant_q == 2'd2) begin
 						if (s2_wvalid && m_w_can_load) begin
 							w_to_cnt_q <= 16'd0;
 							w_lane_q   <= w_lane_q + 2'd1;
@@ -1615,6 +1901,34 @@ module mp_mem_xbar_256 #(
 								end else begin
 									w_ddr_rem_q <= w_ddr_rem_q - 8'd1;
 									if (s2_wlast || (w_s_rem_q == 8'd0))
+										mw_q <= MW_ABORT_PAD;
+									else
+										w_s_rem_q <= w_s_rem_q - 8'd1;
+								end
+							end else begin
+								w_pack_data_q <= s12_next_data;
+								w_pack_strb_q <= s12_next_strb;
+								w_s_rem_q     <= w_s_rem_q - 8'd1;
+							end
+						end else begin
+							w_to_cnt_q <= w_to_cnt_q + 16'd1;
+						end
+					end else begin
+						if (s3_wvalid && m_w_can_load) begin
+							w_to_cnt_q <= 16'd0;
+							w_lane_q   <= {1'b0, ~w_lane_q[0]};
+							if (s3_emit_256) begin
+								m_wvalid      <= 1'b1;
+								m_wdata       <= s12_next_data;
+								m_wstrb       <= s12_next_strb;
+								m_wlast       <= (w_ddr_rem_q == 8'd0);
+								w_pack_data_q <= 256'd0;
+								w_pack_strb_q <= 32'd0;
+								if (w_ddr_rem_q == 8'd0) begin
+									mw_q <= MW_B;
+								end else begin
+									w_ddr_rem_q <= w_ddr_rem_q - 8'd1;
+									if (s3_wlast || (w_s_rem_q == 8'd0))
 										mw_q <= MW_ABORT_PAD;
 									else
 										w_s_rem_q <= w_s_rem_q - 8'd1;
@@ -1653,16 +1967,19 @@ module mp_mem_xbar_256 #(
 						mw_q <= MW_IDLE;
 					end else if ((w_grant_q == 2'd0 && s0_wvalid) ||
 					             (w_grant_q == 2'd1 && s1_wvalid) ||
-					             (w_grant_q == 2'd2 && s2_wvalid)) begin
+					             (w_grant_q == 2'd2 && s2_wvalid) ||
+					             (w_grant_q == 2'd3 && s3_wvalid)) begin
 						w_to_cnt_q <= 16'd0;
 						if ((w_s_rem_q == 8'd0) ||
 						    (w_grant_q == 2'd0 && s0_wlast) ||
 						    (w_grant_q == 2'd1 && s1_wlast) ||
-						    (w_grant_q == 2'd2 && s2_wlast)) begin
+						    (w_grant_q == 2'd2 && s2_wlast) ||
+						    (w_grant_q == 2'd3 && s3_wlast)) begin
 							case (w_grant_q)
 								2'd0: begin s0_bid <= w_orig_id_q[0];   s0_bresp <= 2'b11; s0_bvalid <= 1'b1; end
 								2'd1: begin s1_bid <= w_orig_id_q;      s1_bresp <= 2'b11; s1_bvalid <= 1'b1; end
-								default: begin s2_bid <= w_orig_id_q[3:0]; s2_bresp <= 2'b11; s2_bvalid <= 1'b1; end
+								2'd2: begin s2_bid <= w_orig_id_q[3:0]; s2_bresp <= 2'b11; s2_bvalid <= 1'b1; end
+								default: begin s3_bid <= w_orig_id_q[3:0]; s3_bresp <= 2'b11; s3_bvalid <= 1'b1; end
 							endcase
 							mw_q <= MW_BRESP;
 						end else begin
@@ -1683,7 +2000,8 @@ module mp_mem_xbar_256 #(
 							case (w_grant_q)
 								2'd0: begin s0_bid <= w_orig_id_q[0];   s0_bresp <= m_bresp; s0_bvalid <= 1'b1; end
 								2'd1: begin s1_bid <= w_orig_id_q;      s1_bresp <= m_bresp; s1_bvalid <= 1'b1; end
-								default: begin s2_bid <= w_orig_id_q[3:0]; s2_bresp <= m_bresp; s2_bvalid <= 1'b1; end
+								2'd2: begin s2_bid <= w_orig_id_q[3:0]; s2_bresp <= m_bresp; s2_bvalid <= 1'b1; end
+								default: begin s3_bid <= w_orig_id_q[3:0]; s3_bresp <= m_bresp; s3_bvalid <= 1'b1; end
 							endcase
 							mw_q <= MW_BRESP;
 						end
@@ -1694,12 +2012,14 @@ module mp_mem_xbar_256 #(
 					if (w_cur_in_rst) begin
 						s0_bvalid <= 1'b0;
 						s2_bvalid <= 1'b0;
+						s3_bvalid <= 1'b0;
 						mw_q      <= MW_IDLE;
 					end else begin
 						case (w_grant_q)
 							2'd0: if (s0_bready) begin s0_bvalid <= 1'b0; mw_q <= MW_IDLE; end
 							2'd1: if (s1_bready) begin s1_bvalid <= 1'b0; mw_q <= MW_IDLE; end
-							default: if (s2_bready) begin s2_bvalid <= 1'b0; mw_q <= MW_IDLE; end
+							2'd2: if (s2_bready) begin s2_bvalid <= 1'b0; mw_q <= MW_IDLE; end
+							default: if (s3_bready) begin s3_bvalid <= 1'b0; mw_q <= MW_IDLE; end
 						endcase
 					end
 				end
@@ -1731,19 +2051,22 @@ module mp_mem_xbar_256 #(
 	reg [1:0]   r_pack_resp_q;
 	reg         r_pack_ddr_last_q;
 
-	wire [2:0] r_req  = {(s2_arvalid && !s2_in_rst), s1_arvalid, (s0_arvalid && !s0_in_rst)};
-	wire [1:0] r_pick = rr3(r_req, r_rr_last_q);
+	wire [3:0] r_req  = {(s3_arvalid && !s3_in_rst), (s2_arvalid && !s2_in_rst), s1_arvalid, (s0_arvalid && !s0_in_rst)};
+	wire [1:0] r_pick = rr4(r_req, r_rr_last_q);
 
 	wire r_cur_in_rst = (r_grant_q == 2'd0) ? s0_in_rst :
-	                    ((r_grant_q == 2'd2) ? s2_in_rst : 1'b0);
+	                    ((r_grant_q == 2'd2) ? s2_in_rst :
+	                    ((r_grant_q == 2'd3) ? s3_in_rst : 1'b0));
 
 	assign s0_arready = (mr_q == MR_IDLE) && (|r_req) && (r_pick == 2'd0);
 	assign s1_arready = (mr_q == MR_IDLE) && (|r_req) && (r_pick == 2'd1);
 	assign s2_arready = (mr_q == MR_IDLE) && (|r_req) && (r_pick == 2'd2);
+	assign s3_arready = (mr_q == MR_IDLE) && (|r_req) && (r_pick == 2'd3);
 
 	wire s0_r_can = !s0_rvalid || s0_rready;
 	wire s1_r_can = !s1_rvalid || s1_rready;
 	wire s2_r_can = !s2_rvalid || s2_rready;
+	wire s3_r_can = !s3_rvalid || s3_rready;
 
 	assign m_rready = (mr_q == MR_S0_LO) ||
 	                  (mr_q == MR_NARROW_FETCH) ||
@@ -1773,10 +2096,12 @@ module mp_mem_xbar_256 #(
 			s0_rid            <= 1'b0; s0_rdata <= 512'd0; s0_rresp <= 2'b00; s0_rlast <= 1'b0; s0_rvalid <= 1'b0;
 			s1_rid            <= 8'd0; s1_rdata <= 128'd0; s1_rresp <= 2'b00; s1_rlast <= 1'b0; s1_rvalid <= 1'b0;
 			s2_rid            <= 4'd0; s2_rdata <= 64'd0;  s2_rresp <= 2'b00; s2_rlast <= 1'b0; s2_rvalid <= 1'b0;
+			s3_rid            <= 4'd0; s3_rdata <= 128'd0; s3_rresp <= 2'b00; s3_rlast <= 1'b0; s3_rvalid <= 1'b0;
 		end else begin
 			if (s0_rvalid && s0_rready) s0_rvalid <= 1'b0;
 			if (s1_rvalid && s1_rready) s1_rvalid <= 1'b0;
 			if (s2_rvalid && s2_rready) s2_rvalid <= 1'b0;
+			if (s3_rvalid && s3_rready) s3_rvalid <= 1'b0;
 
 			case (mr_q)
 				MR_IDLE: begin
@@ -1820,7 +2145,7 @@ module mp_mem_xbar_256 #(
 									mr_q      <= MR_AR;
 								end
 							end
-							default: begin /* ETH DMA 64b -> full-width 256b beats */
+							2'd2: begin /* ETH DMA 64b -> full-width 256b beats */
 								r_orig_id_q <= {4'd0, s2_arid};
 								r_lane_q    <= s2_araddr[4:3];
 								r_s_rem_q   <= s2_arlen;
@@ -1835,6 +2160,24 @@ module mp_mem_xbar_256 #(
 									m_arburst <= s2_arburst;
 									m_arcache <= s2_arcache;
 									m_arprot  <= s2_arprot;
+									mr_q      <= MR_AR;
+								end
+							end
+							default: begin /* PCIe Inbound DMA 128b -> full-width 256b beats */
+								r_orig_id_q <= {4'd0, s3_arid};
+								r_lane_q    <= {1'b0, s3_araddr[4]};
+								r_s_rem_q   <= s3_arlen;
+								if (!s3_ar_in_ddr) begin
+									mr_q <= MR_DECERR_R;
+								end else begin
+									m_arvalid <= 1'b1;
+									m_arid    <= {2'd3, s3_arid[1:0]};
+									m_araddr  <= {s3_araddr[29:5], 5'b00000};
+									m_arlen   <= s3_ar_ddrlen;
+									m_arsize  <= 3'b101;
+									m_arburst <= s3_arburst;
+									m_arcache <= s3_arcache;
+									m_arprot  <= s3_arprot;
 									mr_q      <= MR_AR;
 								end
 							end
@@ -1888,6 +2231,7 @@ module mp_mem_xbar_256 #(
 				MR_NARROW_FETCH: begin
 					if (r_cur_in_rst) begin
 						s2_rvalid <= 1'b0;
+						s3_rvalid <= 1'b0;
 						if (m_rvalid && m_rlast)
 							mr_q <= MR_IDLE;
 						else
@@ -1903,6 +2247,7 @@ module mp_mem_xbar_256 #(
 				MR_NARROW_SEND: begin
 					if (r_cur_in_rst) begin
 						s2_rvalid <= 1'b0;
+						s3_rvalid <= 1'b0;
 						mr_q      <= r_pack_ddr_last_q ? MR_IDLE : MR_DRAIN;
 					end else if (r_grant_q == 2'd1) begin
 						if (s1_r_can) begin
@@ -1923,7 +2268,7 @@ module mp_mem_xbar_256 #(
 								end
 							end
 						end
-					end else begin
+					end else if (r_grant_q == 2'd2) begin
 						if (s2_r_can) begin
 							s2_rid <= r_orig_id_q[3:0];
 							case (r_lane_q)
@@ -1947,6 +2292,25 @@ module mp_mem_xbar_256 #(
 								end
 							end
 						end
+					end else begin
+						if (s3_r_can) begin
+							s3_rid    <= r_orig_id_q[3:0];
+							s3_rdata  <= r_lane_q[0] ? r_pack_buf_q[255:128] : r_pack_buf_q[127:0];
+							s3_rresp  <= r_pack_resp_q;
+							s3_rlast  <= (r_s_rem_q == 8'd0);
+							s3_rvalid <= 1'b1;
+							if (r_s_rem_q == 8'd0) begin
+								mr_q <= MR_WAIT;
+							end else begin
+								r_s_rem_q <= r_s_rem_q - 8'd1;
+								if (r_lane_q[0]) begin
+									r_lane_q <= 2'd0;
+									mr_q     <= MR_NARROW_FETCH;
+								end else begin
+									r_lane_q <= 2'd1;
+								end
+							end
+						end
 					end
 				end
 
@@ -1954,6 +2318,7 @@ module mp_mem_xbar_256 #(
 					/* Drain remaining DDR4 read beats cleanly without forwarding to reset master */
 					s0_rvalid <= 1'b0;
 					s2_rvalid <= 1'b0;
+					s3_rvalid <= 1'b0;
 					if (m_rvalid && m_rlast)
 						mr_q <= MR_IDLE;
 				end
@@ -1963,6 +2328,7 @@ module mp_mem_xbar_256 #(
 					if (r_cur_in_rst) begin
 						s0_rvalid <= 1'b0;
 						s2_rvalid <= 1'b0;
+						s3_rvalid <= 1'b0;
 						mr_q      <= MR_IDLE;
 					end else if (r_grant_q == 2'd0 && s0_r_can) begin
 						s0_rid    <= r_orig_id_q[0];
@@ -1988,6 +2354,14 @@ module mp_mem_xbar_256 #(
 						s2_rvalid <= 1'b1;
 						if (r_s_rem_q == 8'd0) mr_q <= MR_WAIT;
 						else r_s_rem_q <= r_s_rem_q - 8'd1;
+					end else if (r_grant_q == 2'd3 && s3_r_can) begin
+						s3_rid    <= r_orig_id_q[3:0];
+						s3_rdata  <= {4{32'hDEAD_BEEF}};
+						s3_rresp  <= 2'b11;
+						s3_rlast  <= (r_s_rem_q == 8'd0);
+						s3_rvalid <= 1'b1;
+						if (r_s_rem_q == 8'd0) mr_q <= MR_WAIT;
+						else r_s_rem_q <= r_s_rem_q - 8'd1;
 					end
 				end
 
@@ -1995,10 +2369,12 @@ module mp_mem_xbar_256 #(
 					if (r_cur_in_rst) begin
 						s0_rvalid <= 1'b0;
 						s2_rvalid <= 1'b0;
+						s3_rvalid <= 1'b0;
 						mr_q      <= MR_IDLE;
 					end else if ((r_grant_q == 2'd0 && (!s0_rvalid || s0_rready)) ||
 					             (r_grant_q == 2'd1 && (!s1_rvalid || s1_rready)) ||
-					             (r_grant_q == 2'd2 && (!s2_rvalid || s2_rready))) begin
+					             (r_grant_q == 2'd2 && (!s2_rvalid || s2_rready)) ||
+					             (r_grant_q == 2'd3 && (!s3_rvalid || s3_rready))) begin
 						mr_q <= MR_IDLE;
 					end
 				end
@@ -2026,8 +2402,9 @@ module mp_mem_xbar_256 #(
 	wire unused_ok = &{1'b0, s0_awaddr[4:0], s0_araddr[4:0], s0_awlen[7], s0_arlen[7],
 	                   s0_awsize, s0_arsize, s1_awaddr[3:0], s1_araddr[3:0],
 	                   s1_awsize, s1_arsize, s2_awaddr[2:0], s2_araddr[2:0],
-	                   s2_awsize, s2_arsize, s1_aw_sum[0], s2_aw_sum[1:0],
-	                   s1_ar_sum[0], s2_ar_sum[1:0], m_bid, m_rid};
+	                   s2_awsize, s2_arsize, s3_awaddr[3:0], s3_araddr[3:0],
+	                   s3_awsize, s3_arsize, s1_aw_sum[0], s2_aw_sum[1:0], s3_aw_sum[0],
+	                   s1_ar_sum[0], s2_ar_sum[1:0], s3_ar_sum[0], m_bid, m_rid};
 	/* verilator lint_on UNUSEDSIGNAL */
 endmodule
 
@@ -2038,7 +2415,8 @@ module mp_soc_xbar #(
 	parameter        A_W              = 36,
 	parameter [15:0] MMIO_TIMEOUT     = 16'd4096,
 	parameter [15:0] W_BEAT_TIMEOUT   = 16'd128,
-	parameter        HAS_SLAVE_RST_IN = 0
+	parameter        HAS_SLAVE_RST_IN = 0,
+	parameter        ENABLE_PCIERP    = 1
 ) (
 	input  wire           clk,
 	input  wire           rst_n,
@@ -2047,6 +2425,7 @@ module mp_soc_xbar #(
 	input  wire           gpu_in_rst_i,
 	input  wire           sdio_in_rst_i,
 	input  wire           eth_in_rst_i,
+	input  wire           pcie_in_rst_i,
 
 	/* CPU Master (Sukuna RV64G 128-bit AXI4) */
 	input  wire [7:0]     s_cpu_awid,
@@ -2153,6 +2532,41 @@ module mp_soc_xbar #(
 	output wire           s_eth_rvalid,
 	input  wire           s_eth_rready,
 
+	/* PCIe RP Inbound DMA Master (128-bit AXI4) */
+	input  wire [3:0]     s_pcie_awid,
+	input  wire [A_W-1:0] s_pcie_awaddr,
+	input  wire [7:0]     s_pcie_awlen,
+	input  wire [2:0]     s_pcie_awsize,
+	input  wire [1:0]     s_pcie_awburst,
+	input  wire [3:0]     s_pcie_awcache,
+	input  wire [2:0]     s_pcie_awprot,
+	input  wire           s_pcie_awvalid,
+	output wire           s_pcie_awready,
+	input  wire [127:0]   s_pcie_wdata,
+	input  wire [15:0]    s_pcie_wstrb,
+	input  wire           s_pcie_wlast,
+	input  wire           s_pcie_wvalid,
+	output wire           s_pcie_wready,
+	output wire [3:0]     s_pcie_bid,
+	output wire [1:0]     s_pcie_bresp,
+	output wire           s_pcie_bvalid,
+	input  wire           s_pcie_bready,
+	input  wire [3:0]     s_pcie_arid,
+	input  wire [A_W-1:0] s_pcie_araddr,
+	input  wire [7:0]     s_pcie_arlen,
+	input  wire [2:0]     s_pcie_arsize,
+	input  wire [1:0]     s_pcie_arburst,
+	input  wire [3:0]     s_pcie_arcache,
+	input  wire [2:0]     s_pcie_arprot,
+	input  wire           s_pcie_arvalid,
+	output wire           s_pcie_arready,
+	output wire [3:0]     s_pcie_rid,
+	output wire [127:0]   s_pcie_rdata,
+	output wire [1:0]     s_pcie_rresp,
+	output wire           s_pcie_rlast,
+	output wire           s_pcie_rvalid,
+	input  wire           s_pcie_rready,
+
 	/* DDR4 MIG Master (30-bit addr, 256-bit data) */
 	output wire [3:0]     m_ddr_awid,
 	output wire [29:0]    m_ddr_awaddr,
@@ -2255,20 +2669,71 @@ module mp_soc_xbar #(
 	input  wire [1:0]     m_gpu_rresp,
 	input  wire           m_gpu_rlast,
 	input  wire           m_gpu_rvalid,
-	output wire           m_gpu_rready
+	output wire           m_gpu_rready,
+
+	/* M7: PCIe RP CSRs (0x1005_0000, 64 KiB, AXI4-Lite 32-bit) */
+	output wire [15:0]    m7_awaddr,  output wire [2:0] m7_awprot, output wire m7_awvalid, input  wire m7_awready,
+	output wire [31:0]    m7_wdata,   output wire [3:0] m7_wstrb,  output wire m7_wvalid,  input  wire m7_wready,
+	input  wire [1:0]     m7_bresp,   input  wire       m7_bvalid, output wire m7_bready,
+	output wire [15:0]    m7_araddr,  output wire [2:0] m7_arprot, output wire m7_arvalid, input  wire m7_arready,
+	input  wire [31:0]    m7_rdata,   input  wire [1:0] m7_rresp,  input  wire m7_rvalid,  output wire m7_rready,
+
+	/* M8: PCIe ECAM (0x3000_0000, 256 MiB, AXI4-Lite 32-bit) */
+	output wire [27:0]    m8_awaddr,  output wire [2:0] m8_awprot, output wire m8_awvalid, input  wire m8_awready,
+	output wire [31:0]    m8_wdata,   output wire [3:0] m8_wstrb,  output wire m8_wvalid,  input  wire m8_wready,
+	input  wire [1:0]     m8_bresp,   input  wire       m8_bvalid, output wire m8_bready,
+	output wire [27:0]    m8_araddr,  output wire [2:0] m8_arprot, output wire m8_arvalid, input  wire m8_arready,
+	input  wire [31:0]    m8_rdata,   input  wire [1:0] m8_rresp,  input  wire m8_rvalid,  output wire m8_rready,
+
+	/* PCIe Outbound MMIO32/MMIO64 (128-bit AXI4 master -> CDC -> mp_pcie_rp_xcku5p.s_mmio_*) */
+	output wire [7:0]     m_pcie_mmio_awid,
+	output wire [A_W-1:0] m_pcie_mmio_awaddr,
+	output wire [7:0]     m_pcie_mmio_awlen,
+	output wire [2:0]     m_pcie_mmio_awsize,
+	output wire [1:0]     m_pcie_mmio_awburst,
+	output wire [3:0]     m_pcie_mmio_awcache,
+	output wire [2:0]     m_pcie_mmio_awprot,
+	output wire           m_pcie_mmio_awvalid,
+	input  wire           m_pcie_mmio_awready,
+	output wire [127:0]   m_pcie_mmio_wdata,
+	output wire [15:0]    m_pcie_mmio_wstrb,
+	output wire           m_pcie_mmio_wlast,
+	output wire           m_pcie_mmio_wvalid,
+	input  wire           m_pcie_mmio_wready,
+	input  wire [7:0]     m_pcie_mmio_bid,
+	input  wire [1:0]     m_pcie_mmio_bresp,
+	input  wire           m_pcie_mmio_bvalid,
+	output wire           m_pcie_mmio_bready,
+	output wire [7:0]     m_pcie_mmio_arid,
+	output wire [A_W-1:0] m_pcie_mmio_araddr,
+	output wire [7:0]     m_pcie_mmio_arlen,
+	output wire [2:0]     m_pcie_mmio_arsize,
+	output wire [1:0]     m_pcie_mmio_arburst,
+	output wire [3:0]     m_pcie_mmio_arcache,
+	output wire [2:0]     m_pcie_mmio_arprot,
+	output wire           m_pcie_mmio_arvalid,
+	input  wire           m_pcie_mmio_arready,
+	input  wire [7:0]     m_pcie_mmio_rid,
+	input  wire [127:0]   m_pcie_mmio_rdata,
+	input  wire [1:0]     m_pcie_mmio_rresp,
+	input  wire           m_pcie_mmio_rlast,
+	input  wire           m_pcie_mmio_rvalid,
+	output wire           m_pcie_mmio_rready
 );
-	wire gpu_in_rst, sdio_in_rst, eth_in_rst;
+	wire gpu_in_rst, sdio_in_rst, eth_in_rst, pcie_in_rst;
 	generate
 		if (HAS_SLAVE_RST_IN != 0) begin : g_rst_in
 			assign gpu_in_rst  = gpu_in_rst_i;
 			assign sdio_in_rst = sdio_in_rst_i;
 			assign eth_in_rst  = eth_in_rst_i;
+			assign pcie_in_rst = pcie_in_rst_i;
 		end else begin : g_no_rst_in
 			assign gpu_in_rst  = 1'b0;
 			assign sdio_in_rst = 1'b0;
 			assign eth_in_rst  = 1'b0;
+			assign pcie_in_rst = 1'b0;
 			/* verilator lint_off UNUSEDSIGNAL */
-			wire unused_rst_in = &{1'b0, gpu_in_rst_i, sdio_in_rst_i, eth_in_rst_i};
+			wire unused_rst_in = &{1'b0, gpu_in_rst_i, sdio_in_rst_i, eth_in_rst_i, pcie_in_rst_i};
 			/* verilator lint_on UNUSEDSIGNAL */
 		end
 	endgenerate
@@ -2303,8 +2768,14 @@ module mp_soc_xbar #(
 	wire [3:0]     g32_wstrb;
 	wire [1:0]     g32_bresp, g32_rresp;
 
-	mp_cpu_axi128_split #(.A_W(A_W), .ID_W(8)) u_cpu_split (
+	mp_cpu_axi128_split #(
+		.A_W             (A_W),
+		.ID_W            (8),
+		.ENABLE_PCIERP   (ENABLE_PCIERP),
+		.HAS_SLAVE_RST_IN(HAS_SLAVE_RST_IN)
+	) u_cpu_split (
 		.clk          (clk),          .rst_n        (rst_n),
+		.pcie_in_rst_i(pcie_in_rst),
 		.s_awid       (s_cpu_awid),   .s_awaddr     (s_cpu_awaddr), .s_awlen      (s_cpu_awlen),
 		.s_awsize     (s_cpu_awsize), .s_awburst    (s_cpu_awburst),.s_awcache    (s_cpu_awcache),
 		.s_awprot     (s_cpu_awprot), .s_awvalid    (s_cpu_awvalid),.s_awready    (s_cpu_awready),
@@ -2333,16 +2804,34 @@ module mp_soc_xbar #(
 		.mmio_bvalid  (cm_bvalid),    .mmio_bready  (cm_bready),    .mmio_araddr  (cm_araddr),
 		.mmio_arprot  (cm_arprot),    .mmio_arvalid (cm_arvalid),   .mmio_arready (cm_arready),
 		.mmio_rdata   (cm_rdata),     .mmio_rresp   (cm_rresp),     .mmio_rvalid  (cm_rvalid),
-		.mmio_rready  (cm_rready)
+		.mmio_rready  (cm_rready),
+		.pcie_awid    (m_pcie_mmio_awid),    .pcie_awaddr  (m_pcie_mmio_awaddr),
+		.pcie_awlen   (m_pcie_mmio_awlen),   .pcie_awsize  (m_pcie_mmio_awsize),
+		.pcie_awburst (m_pcie_mmio_awburst), .pcie_awcache (m_pcie_mmio_awcache),
+		.pcie_awprot  (m_pcie_mmio_awprot),  .pcie_awvalid (m_pcie_mmio_awvalid),
+		.pcie_awready (m_pcie_mmio_awready), .pcie_wdata   (m_pcie_mmio_wdata),
+		.pcie_wstrb   (m_pcie_mmio_wstrb),   .pcie_wlast   (m_pcie_mmio_wlast),
+		.pcie_wvalid  (m_pcie_mmio_wvalid),  .pcie_wready  (m_pcie_mmio_wready),
+		.pcie_bid     (m_pcie_mmio_bid),     .pcie_bresp   (m_pcie_mmio_bresp),
+		.pcie_bvalid  (m_pcie_mmio_bvalid),  .pcie_bready  (m_pcie_mmio_bready),
+		.pcie_arid    (m_pcie_mmio_arid),    .pcie_araddr  (m_pcie_mmio_araddr),
+		.pcie_arlen   (m_pcie_mmio_arlen),   .pcie_arsize  (m_pcie_mmio_arsize),
+		.pcie_arburst (m_pcie_mmio_arburst), .pcie_arcache (m_pcie_mmio_arcache),
+		.pcie_arprot  (m_pcie_mmio_arprot),  .pcie_arvalid (m_pcie_mmio_arvalid),
+		.pcie_arready (m_pcie_mmio_arready), .pcie_rid     (m_pcie_mmio_rid),
+		.pcie_rdata   (m_pcie_mmio_rdata),   .pcie_rresp   (m_pcie_mmio_rresp),
+		.pcie_rlast   (m_pcie_mmio_rlast),   .pcie_rvalid  (m_pcie_mmio_rvalid),
+		.pcie_rready  (m_pcie_mmio_rready)
 	);
 
 	mp_mmio_demux #(
 		.A_W             (A_W),
 		.MMIO_TIMEOUT    (MMIO_TIMEOUT),
-		.HAS_SLAVE_RST_IN(HAS_SLAVE_RST_IN)
+		.HAS_SLAVE_RST_IN(HAS_SLAVE_RST_IN),
+		.ENABLE_PCIERP   (ENABLE_PCIERP)
 	) u_mmio_demux (
 		.clk           (clk),          .rst_n         (rst_n),
-		.slave_in_rst_i({gpu_in_rst, eth_in_rst, sdio_in_rst, 4'b0000}),
+		.slave_in_rst_i({pcie_in_rst, pcie_in_rst, gpu_in_rst, eth_in_rst, sdio_in_rst, 4'b0000}),
 		.s_awaddr   (cm_awaddr),   .s_awprot   (cm_awprot),   .s_awvalid  (cm_awvalid), .s_awready  (cm_awready),
 		.s_wdata    (cm_wdata),    .s_wstrb    (cm_wstrb),    .s_wvalid   (cm_wvalid),  .s_wready   (cm_wready),
 		.s_bresp    (cm_bresp),    .s_bvalid   (cm_bvalid),   .s_bready   (cm_bready),
@@ -2382,7 +2871,17 @@ module mp_soc_xbar #(
 		.m6_wdata   (g32_wdata),   .m6_wstrb   (g32_wstrb),   .m6_wvalid  (g32_wvalid), .m6_wready  (g32_wready),
 		.m6_bresp   (g32_bresp),   .m6_bvalid  (g32_bvalid),  .m6_bready  (g32_bready),
 		.m6_araddr  (g32_araddr),  .m6_arprot  (g32_arprot),  .m6_arvalid (g32_arvalid),.m6_arready (g32_arready),
-		.m6_rdata   (g32_rdata),   .m6_rresp   (g32_rresp),   .m6_rvalid  (g32_rvalid), .m6_rready  (g32_rready)
+		.m6_rdata   (g32_rdata),   .m6_rresp   (g32_rresp),   .m6_rvalid  (g32_rvalid), .m6_rready  (g32_rready),
+		.m7_awaddr  (m7_awaddr),   .m7_awprot  (m7_awprot),   .m7_awvalid (m7_awvalid), .m7_awready (m7_awready),
+		.m7_wdata   (m7_wdata),    .m7_wstrb   (m7_wstrb),    .m7_wvalid  (m7_wvalid),  .m7_wready  (m7_wready),
+		.m7_bresp   (m7_bresp),    .m7_bvalid  (m7_bvalid),   .m7_bready  (m7_bready),
+		.m7_araddr  (m7_araddr),   .m7_arprot  (m7_arprot),   .m7_arvalid (m7_arvalid), .m7_arready (m7_arready),
+		.m7_rdata   (m7_rdata),    .m7_rresp   (m7_rresp),    .m7_rvalid  (m7_rvalid),  .m7_rready  (m7_rready),
+		.m8_awaddr  (m8_awaddr),   .m8_awprot  (m8_awprot),   .m8_awvalid (m8_awvalid), .m8_awready (m8_awready),
+		.m8_wdata   (m8_wdata),    .m8_wstrb   (m8_wstrb),    .m8_wvalid  (m8_wvalid),  .m8_wready  (m8_wready),
+		.m8_bresp   (m8_bresp),    .m8_bvalid  (m8_bvalid),   .m8_bready  (m8_bready),
+		.m8_araddr  (m8_araddr),   .m8_arprot  (m8_arprot),   .m8_arvalid (m8_arvalid), .m8_arready (m8_arready),
+		.m8_rdata   (m8_rdata),    .m8_rresp   (m8_rresp),    .m8_rvalid  (m8_rvalid),  .m8_rready  (m8_rready)
 	);
 
 	mp_axil32_to_gpu64 u_gpu_bar0 (
@@ -2406,7 +2905,7 @@ module mp_soc_xbar #(
 		.HAS_SLAVE_RST_IN(HAS_SLAVE_RST_IN)
 	) u_mem_xbar (
 		.clk        (clk),          .rst_n      (rst_n),
-		.s0_in_rst_i(gpu_in_rst),   .s2_in_rst_i(eth_in_rst),
+		.s0_in_rst_i(gpu_in_rst),   .s2_in_rst_i(eth_in_rst),   .s3_in_rst_i(pcie_in_rst),
 		.s0_awid    (s_gpu_awid),   .s0_awaddr  (s_gpu_awaddr), .s0_awlen   (s_gpu_awlen),
 		.s0_awsize  (s_gpu_awsize), .s0_awburst (s_gpu_awburst),.s0_awcache (s_gpu_awcache),
 		.s0_awprot  (s_gpu_awprot), .s0_awvalid (s_gpu_awvalid),.s0_awready (s_gpu_awready),
@@ -2440,6 +2939,17 @@ module mp_soc_xbar #(
 		.s2_arprot  (s_eth_arprot), .s2_arvalid (s_eth_arvalid),.s2_arready (s_eth_arready),
 		.s2_rid     (s_eth_rid),    .s2_rdata   (s_eth_rdata),  .s2_rresp   (s_eth_rresp),
 		.s2_rlast   (s_eth_rlast),  .s2_rvalid  (s_eth_rvalid), .s2_rready  (s_eth_rready),
+		.s3_awid    (s_pcie_awid),  .s3_awaddr  (s_pcie_awaddr),.s3_awlen   (s_pcie_awlen),
+		.s3_awsize  (s_pcie_awsize),.s3_awburst (s_pcie_awburst),.s3_awcache(s_pcie_awcache),
+		.s3_awprot  (s_pcie_awprot),.s3_awvalid (s_pcie_awvalid),.s3_awready(s_pcie_awready),
+		.s3_wdata   (s_pcie_wdata), .s3_wstrb   (s_pcie_wstrb), .s3_wlast   (s_pcie_wlast),
+		.s3_wvalid  (s_pcie_wvalid),.s3_wready  (s_pcie_wready),.s3_bid     (s_pcie_bid),
+		.s3_bresp   (s_pcie_bresp), .s3_bvalid  (s_pcie_bvalid),.s3_bready  (s_pcie_bready),
+		.s3_arid    (s_pcie_arid),  .s3_araddr  (s_pcie_araddr),.s3_arlen   (s_pcie_arlen),
+		.s3_arsize  (s_pcie_arsize),.s3_arburst (s_pcie_arburst),.s3_arcache(s_pcie_arcache),
+		.s3_arprot  (s_pcie_arprot),.s3_arvalid (s_pcie_arvalid),.s3_arready(s_pcie_arready),
+		.s3_rid     (s_pcie_rid),   .s3_rdata   (s_pcie_rdata), .s3_rresp   (s_pcie_rresp),
+		.s3_rlast   (s_pcie_rlast), .s3_rvalid  (s_pcie_rvalid),.s3_rready  (s_pcie_rready),
 		.m_awid     (m_ddr_awid),   .m_awaddr   (m_ddr_awaddr), .m_awlen    (m_ddr_awlen),
 		.m_awsize   (m_ddr_awsize), .m_awburst  (m_ddr_awburst),.m_awcache  (m_ddr_awcache),
 		.m_awprot   (m_ddr_awprot), .m_awvalid  (m_ddr_awvalid),.m_awready  (m_ddr_awready),

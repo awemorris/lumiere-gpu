@@ -23,6 +23,18 @@ PERIPH_SRCS := \
 	$(PERIPH_DIR)/bootrom/mp_ocm.v \
 	$(PERIPH_DIR)/axi/mp_soc_xbar.v
 
+PCIERP_SRCS := \
+	$(PERIPH_DIR)/pcierp/mp_pcie_rp_csr.v \
+	$(PERIPH_DIR)/pcierp/mp_pcie_rp_ecam.v \
+	$(PERIPH_DIR)/pcierp/mp_pcie_rp_out_mmio.v \
+	$(PERIPH_DIR)/pcierp/mp_pcie_rp_rq_arb.v \
+	$(PERIPH_DIR)/pcierp/mp_pcie_rp_rc_demux.v \
+	$(PERIPH_DIR)/pcierp/mp_pcie_rp_inb_dma.v \
+	$(PERIPH_DIR)/pcierp/mp_pcie_rp_core.v \
+	$(PERIPH_DIR)/pcierp/mp_pcie_rp_xcku5p.v
+
+PCIERP_STUB := $(PERIPH_DIR)/pcierp/mp_pcie4_uscale_plus_rp_stub.v
+
 BOARD_SRCS := \
 	$(CURDIR)/lib/moonphaser_clk.v \
 	$(CURDIR)/lib/moonphaser_mig.v \
@@ -46,6 +58,8 @@ lint-periph:
 		$(PERIPH_DIR)/eth/mp_eth_dma.v $(PERIPH_DIR)/eth/mp_eth_gmii.v
 	verilator --lint-only -Wall -Wno-DECLFILENAME --top-module mp_soc_xbar \
 		$(PERIPH_DIR)/axi/mp_soc_xbar.v
+	verilator --lint-only -Wall -Wno-DECLFILENAME --top-module mp_pcie_rp_xcku5p \
+		$(PCIERP_SRCS) $(PCIERP_STUB) $(STUBS)
 
 lint-top:
 	verilator --lint-only -Wall -DSYNTH_KINTEX_ULTRASCALE -fno-dedup \
@@ -54,7 +68,7 @@ lint-top:
 		-Wno-UNOPTFLAT \
 		-I$(ROOT)/include -I$(GPU_RTL_DIR)/rop -I$(MPU_RTL_DIR)/include \
 		--top-module $(TOP) \
-		$(BOARD_SRCS) $(PERIPH_SRCS) \
+		$(BOARD_SRCS) $(PERIPH_SRCS) $(PCIERP_SRCS) $(PCIERP_STUB) \
 		$(ROOT)/rtl/soc/mp1/mpu/sukuna_top.v \
 		$(shell find $(MPU_RTL_DIR) -name '*.v' | sort) \
 		$(shell find $(GPU_RTL_DIR) -name '*.v' | sort) \

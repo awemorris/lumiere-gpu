@@ -12,10 +12,12 @@
  *   - DDR4 MIG 1 GiB UMA (`moonphaser_mig` -> `atg_xcku5p_ddr4`, 0x8000_0000..0xBFFF_FFFF)
  *   - 4-bit SDIO / SDHC / SDXC Controller (`mp_sdio`, 0x1002_0000, Bank 84 LVCMOS33)
  *   - RTL8211EG 1000/100M GMII Ethernet MAC (`mp_eth_gmii`, 0x1004_0000, Bank 87 LVCMOS33)
+ *   - Lightweight PCIe Gen3 x4 Root Port (`mp_pcie_rp_xcku5p`, CSR 0x1005_0000, ECAM 0x3000_0000,
+ *     MMIO32 0x4000_0000..0x5FFF_FFFF, MMIO64 0x4_0000_0000..0x7_FFFF_FFFF, Inbound DMA -> DDR4 UMA)
  *   - NS16550A UART0 (`mp_uart16550`, 0x1000_0000, UART1 Bank 67 LVCMOS18)
  *   - SoC SysRegs (`mp_sysregs`, 0x1001_0000, LEDs / Fan PWM / DDR4 cal_done / SW reset)
  *   - 32 KiB BootROM (`mp_bootrom`, 0x0001_0000) + 32 KiB OCM SRAM (`mp_ocm`, 0x0002_0000)
- *   - 36-bit Interconnect + 256-bit UMA Memory Crossbar (`mp_soc_xbar`, DECERR guards)
+ *   - 36-bit Interconnect + 256-bit 4-Master UMA Memory Crossbar (`mp_soc_xbar`, DECERR guards)
  *
  * Schematic note (HamGeek XCKU5P, XCKU5P原理图.pdf, 11/10/2025):
  *   All 24 I/O pins of Bank 87 are occupied by GMII (TXD[7:0], RXD[7:0], GTX_CLK, TXCLK,
@@ -63,6 +65,7 @@ module moonphaser_xcku5p_top #(
 	parameter HAS_L2            = 0,
 `endif
 	parameter BOOTROM_INIT      = "bootrom.hex",
+	parameter ENABLE_PCIERP     = 1,
 	parameter CPU_IMEM_INIT     = "atg1-cp-kc705.imem.hex",
 	parameter CPU_DMEM_INIT     = "atg1-cp-kc705.dmem.hex",
 	parameter CPU_DMEM_INIT_B0  = "atg1-cp-kc705.dmem.b0.hex",
@@ -126,7 +129,16 @@ module moonphaser_xcku5p_top #(
 	output wire [2:0]  hdmi_tmds_n,
 	output wire        hdmi_tmds_clk_p,
 	output wire        hdmi_tmds_clk_n,
-	output wire        hdmi_oe
+	output wire        hdmi_oe,
+
+	/* PCIe Gen3 x4 Root Port (GTY Quad X0Y15 / PCIE4 X0Y0) */
+	input  wire        pcie_refclk_p,
+	input  wire        pcie_refclk_n,
+	input  wire        pcie_perst_n,
+	output wire [3:0]  pcie_txp,
+	output wire [3:0]  pcie_txn,
+	input  wire [3:0]  pcie_rxp,
+	input  wire [3:0]  pcie_rxn
 );
 	localparam [31:0] GPU_CLK_HZ    = 32'd300_000_000;
 	localparam [31:0] CPU_CLK_HZ    = 32'd200_000_000;
@@ -182,17 +194,21 @@ module moonphaser_xcku5p_top #(
 	wire gpu_irq_g, gpu_irq_p;
 	wire sdio_irq, eth_irq, uart_irq;
 	wire mem_ready_p, mem_ready_g;
-	wire gpu_sw_rst_n, sdio_sw_rst_n, eth_sw_rst_n;
+	wire gpu_sw_rst_n, sdio_sw_rst_n, eth_sw_rst_n, pcie_sw_rst_n;
 	wire gpu_sw_rst_g;
 	wire gpu_rst_eff_p;
+	wire pcie_lnk_up_p, pcie_irq_p, pcie_rst_eff_p;
+	wire [7:0] pcie_msi_cpu_sync;
+	wire [3:0] pcie_intx_cpu_sync;
 
 	am_sync sync_gpu_irq    (.clk(periph_clk), .rst_n(periph_rst_n), .d(gpu_irq_g),     .q(gpu_irq_p));
 	am_sync sync_gpu_rst    (.clk(gpu_clk),    .rst_n(gpu_rst_n),    .d(gpu_sw_rst_n),  .q(gpu_sw_rst_g));
 	am_sync sync_gpu_rst_fb (.clk(periph_clk), .rst_n(periph_rst_n), .d(gpu_rst_eff_n), .q(gpu_rst_eff_p));
 
-	/* Sync PLIC external interrupts into cpu_clk domain:
-	 *   IRQ1 = Lumiere GPU, IRQ2 = SDIO, IRQ3 = Ethernet MAC, IRQ4 = UART0
-	 *   IRQ8..15 reserved for future PCIe Root Port */
+	/* Sync PLIC external interrupts into cpu_clk domain (Q-34):
+	 *   IRQ1     = Lumiere GPU, IRQ2 = SDIO, IRQ3 = Ethernet MAC, IRQ4 = UART0
+	 *   IRQ8..15 = PCIe MSI 0..7
+	 *   IRQ16..19= PCIe INTx INTA..INTD */
 	wire [3:0] irq_cpu_sync;
 	am_sync #(.W(4)) sync_plic_irq (
 		.clk  (cpu_clk),
@@ -200,7 +216,7 @@ module moonphaser_xcku5p_top #(
 		.d    ({uart_irq, eth_irq, sdio_irq, gpu_irq_p}),
 		.q    (irq_cpu_sync)
 	);
-	wire [31:0] plic_ext_irq = {27'd0, irq_cpu_sync, 1'b0};
+	wire [31:0] plic_ext_irq = {12'd0, pcie_intx_cpu_sync, pcie_msi_cpu_sync, 3'd0, irq_cpu_sync, 1'b0};
 
 	/* -------------------------------------------------------------------- */
 	/* Sukuna RV64G CPU (cpu_clk) + CDC -> periph_clk                       */
@@ -537,32 +553,63 @@ module moonphaser_xcku5p_top #(
 	wire [255:0] ddr_wdata, ddr_rdata;
 	wire [31:0]  ddr_wstrb;
 
-	/* MMIO slave wires M0..M5 */
+	/* MMIO slave wires M0..M5, M7 (PCIe CSR), M8 (PCIe ECAM) */
 	wire [14:0] m0_awaddr, m0_araddr, m1_awaddr, m1_araddr;
 	wire [11:0] m2_awaddr, m2_araddr;
-	wire [15:0] m3_awaddr, m3_araddr, m4_awaddr, m4_araddr, m5_awaddr, m5_araddr;
+	wire [15:0] m3_awaddr, m3_araddr, m4_awaddr, m4_araddr, m5_awaddr, m5_araddr, m7_awaddr, m7_araddr;
+	wire [27:0] m8_awaddr, m8_araddr;
 	wire [2:0]  m0_awprot, m0_arprot, m1_awprot, m1_arprot, m2_awprot, m2_arprot;
 	wire [2:0]  m3_awprot, m3_arprot, m4_awprot, m4_arprot, m5_awprot, m5_arprot;
+	wire [2:0]  m7_awprot, m7_arprot, m8_awprot, m8_arprot;
 	wire        m0_awvalid, m0_awready, m0_wvalid, m0_wready, m0_bvalid, m0_bready, m0_arvalid, m0_arready, m0_rvalid, m0_rready;
 	wire        m1_awvalid, m1_awready, m1_wvalid, m1_wready, m1_bvalid, m1_bready, m1_arvalid, m1_arready, m1_rvalid, m1_rready;
 	wire        m2_awvalid, m2_awready, m2_wvalid, m2_wready, m2_bvalid, m2_bready, m2_arvalid, m2_arready, m2_rvalid, m2_rready;
 	wire        m3_awvalid, m3_awready, m3_wvalid, m3_wready, m3_bvalid, m3_bready, m3_arvalid, m3_arready, m3_rvalid, m3_rready;
 	wire        m4_awvalid, m4_awready, m4_wvalid, m4_wready, m4_bvalid, m4_bready, m4_arvalid, m4_arready, m4_rvalid, m4_rready;
 	wire        m5_awvalid, m5_awready, m5_wvalid, m5_wready, m5_bvalid, m5_bready, m5_arvalid, m5_arready, m5_rvalid, m5_rready;
+	wire        m7_awvalid, m7_awready, m7_wvalid, m7_wready, m7_bvalid, m7_bready, m7_arvalid, m7_arready, m7_rvalid, m7_rready;
+	wire        m8_awvalid, m8_awready, m8_wvalid, m8_wready, m8_bvalid, m8_bready, m8_arvalid, m8_arready, m8_rvalid, m8_rready;
 	wire [31:0] m0_wdata, m0_rdata, m1_wdata, m1_rdata, m2_wdata, m2_rdata;
 	wire [31:0] m3_wdata, m3_rdata, m4_wdata, m4_rdata, m5_wdata, m5_rdata;
-	wire [3:0]  m0_wstrb, m1_wstrb, m2_wstrb, m3_wstrb, m4_wstrb, m5_wstrb;
+	wire [31:0] m7_wdata, m7_rdata, m8_wdata, m8_rdata;
+	wire [3:0]  m0_wstrb, m1_wstrb, m2_wstrb, m3_wstrb, m4_wstrb, m5_wstrb, m7_wstrb, m8_wstrb;
 	wire [1:0]  m0_bresp, m0_rresp, m1_bresp, m1_rresp, m2_bresp, m2_rresp;
 	wire [1:0]  m3_bresp, m3_rresp, m4_bresp, m4_rresp, m5_bresp, m5_rresp;
+	wire [1:0]  m7_bresp, m7_rresp, m8_bresp, m8_rresp;
+
+	/* PCIe Outbound MMIO (periph_clk 128-bit AXI4) & Inbound DMA (periph_clk 128-bit AXI4) */
+	wire [7:0]   xpm_awid, xpm_bid, xpm_arid, xpm_rid;
+	wire [35:0]  xpm_awaddr, xpm_araddr;
+	wire [7:0]   xpm_awlen, xpm_arlen;
+	wire [2:0]   xpm_awsize, xpm_arsize, xpm_awprot, xpm_arprot;
+	wire [1:0]   xpm_awburst, xpm_arburst, xpm_bresp, xpm_rresp;
+	wire [3:0]   xpm_awcache, xpm_arcache;
+	wire         xpm_awvalid, xpm_awready, xpm_wlast, xpm_wvalid, xpm_wready, xpm_bvalid, xpm_bready;
+	wire         xpm_arvalid, xpm_arready, xpm_rlast, xpm_rvalid, xpm_rready;
+	wire [127:0] xpm_wdata, xpm_rdata;
+	wire [15:0]  xpm_wstrb;
+
+	wire [3:0]   xpd_awid, xpd_bid, xpd_arid, xpd_rid;
+	wire [35:0]  xpd_awaddr, xpd_araddr;
+	wire [7:0]   xpd_awlen, xpd_arlen;
+	wire [2:0]   xpd_awsize, xpd_arsize, xpd_awprot, xpd_arprot;
+	wire [1:0]   xpd_awburst, xpd_arburst, xpd_bresp, xpd_rresp;
+	wire [3:0]   xpd_awcache, xpd_arcache;
+	wire         xpd_awvalid, xpd_awready, xpd_wlast, xpd_wvalid, xpd_wready, xpd_bvalid, xpd_bready;
+	wire         xpd_arvalid, xpd_arready, xpd_rlast, xpd_rvalid, xpd_rready;
+	wire [127:0] xpd_wdata, xpd_rdata;
+	wire [15:0]  xpd_wstrb;
 
 	mp_soc_xbar #(
 		.A_W             (36),
-		.HAS_SLAVE_RST_IN(1)
+		.HAS_SLAVE_RST_IN(1),
+		.ENABLE_PCIERP   (ENABLE_PCIERP)
 	) u_xbar (
 		.clk          (periph_clk),   .rst_n        (periph_rst_n),
 		.gpu_in_rst_i (!gpu_sw_rst_n || !gpu_rst_eff_p),
 		.sdio_in_rst_i(!sdio_sw_rst_n),
 		.eth_in_rst_i (!eth_sw_rst_n),
+		.pcie_in_rst_i(!pcie_sw_rst_n || !pcie_rst_eff_p),
 		.s_cpu_awid   (xcpu_awid),    .s_cpu_awaddr (xcpu_awaddr),  .s_cpu_awlen  (xcpu_awlen),
 		.s_cpu_awsize (xcpu_awsize),  .s_cpu_awburst(xcpu_awburst), .s_cpu_awcache(xcpu_awcache),
 		.s_cpu_awprot (xcpu_awprot),  .s_cpu_awvalid(xcpu_awvalid), .s_cpu_awready(xcpu_awready),
@@ -596,6 +643,17 @@ module moonphaser_xcku5p_top #(
 		.s_eth_arprot (eth_m_arprot), .s_eth_arvalid(eth_m_arvalid),.s_eth_arready(eth_m_arready),
 		.s_eth_rid    (eth_m_rid),    .s_eth_rdata  (eth_m_rdata),  .s_eth_rresp  (eth_m_rresp),
 		.s_eth_rlast  (eth_m_rlast),  .s_eth_rvalid (eth_m_rvalid), .s_eth_rready (eth_m_rready),
+		.s_pcie_awid  (xpd_awid),     .s_pcie_awaddr(xpd_awaddr),   .s_pcie_awlen (xpd_awlen),
+		.s_pcie_awsize(xpd_awsize),   .s_pcie_awburst(xpd_awburst), .s_pcie_awcache(xpd_awcache),
+		.s_pcie_awprot(xpd_awprot),   .s_pcie_awvalid(xpd_awvalid), .s_pcie_awready(xpd_awready),
+		.s_pcie_wdata (xpd_wdata),    .s_pcie_wstrb (xpd_wstrb),    .s_pcie_wlast (xpd_wlast),
+		.s_pcie_wvalid(xpd_wvalid),   .s_pcie_wready(xpd_wready),   .s_pcie_bid   (xpd_bid),
+		.s_pcie_bresp (xpd_bresp),    .s_pcie_bvalid(xpd_bvalid),   .s_pcie_bready(xpd_bready),
+		.s_pcie_arid  (xpd_arid),     .s_pcie_araddr(xpd_araddr),   .s_pcie_arlen (xpd_arlen),
+		.s_pcie_arsize(xpd_arsize),   .s_pcie_arburst(xpd_arburst), .s_pcie_arcache(xpd_arcache),
+		.s_pcie_arprot(xpd_arprot),   .s_pcie_arvalid(xpd_arvalid), .s_pcie_arready(xpd_arready),
+		.s_pcie_rid   (xpd_rid),      .s_pcie_rdata (xpd_rdata),    .s_pcie_rresp (xpd_rresp),
+		.s_pcie_rlast (xpd_rlast),    .s_pcie_rvalid(xpd_rvalid),   .s_pcie_rready(xpd_rready),
 		.m_ddr_awid   (ddr_awid),     .m_ddr_awaddr (ddr_awaddr),   .m_ddr_awlen  (ddr_awlen),
 		.m_ddr_awsize (ddr_awsize),   .m_ddr_awburst(ddr_awburst),  .m_ddr_awcache(ddr_awcache),
 		.m_ddr_awprot (ddr_awprot),   .m_ddr_awvalid(ddr_awvalid),  .m_ddr_awready(ddr_awready),
@@ -642,7 +700,28 @@ module moonphaser_xcku5p_top #(
 		.m_gpu_wready(pg_wready), .m_gpu_bid(pg_bid), .m_gpu_bresp(pg_bresp), .m_gpu_bvalid(pg_bvalid),
 		.m_gpu_bready(pg_bready), .m_gpu_araddr(pg_araddr), .m_gpu_arid(pg_arid), .m_gpu_arlen(pg_arlen),
 		.m_gpu_arvalid(pg_arvalid), .m_gpu_arready(pg_arready), .m_gpu_rdata(pg_rdata), .m_gpu_rid(pg_rid),
-		.m_gpu_rresp(pg_rresp), .m_gpu_rlast(pg_rlast), .m_gpu_rvalid(pg_rvalid), .m_gpu_rready(pg_rready)
+		.m_gpu_rresp(pg_rresp), .m_gpu_rlast(pg_rlast), .m_gpu_rvalid(pg_rvalid), .m_gpu_rready(pg_rready),
+		.m7_awaddr(m7_awaddr), .m7_awprot(m7_awprot), .m7_awvalid(m7_awvalid), .m7_awready(m7_awready),
+		.m7_wdata (m7_wdata),  .m7_wstrb (m7_wstrb),  .m7_wvalid (m7_wvalid),  .m7_wready (m7_wready),
+		.m7_bresp (m7_bresp),  .m7_bvalid(m7_bvalid), .m7_bready (m7_bready),
+		.m7_araddr(m7_araddr), .m7_arprot(m7_arprot), .m7_arvalid(m7_arvalid), .m7_arready(m7_arready),
+		.m7_rdata (m7_rdata),  .m7_rresp (m7_rresp),  .m7_rvalid (m7_rvalid),  .m7_rready (m7_rready),
+		.m8_awaddr(m8_awaddr), .m8_awprot(m8_awprot), .m8_awvalid(m8_awvalid), .m8_awready(m8_awready),
+		.m8_wdata (m8_wdata),  .m8_wstrb (m8_wstrb),  .m8_wvalid (m8_wvalid),  .m8_wready (m8_wready),
+		.m8_bresp (m8_bresp),  .m8_bvalid(m8_bvalid), .m8_bready (m8_bready),
+		.m8_araddr(m8_araddr), .m8_arprot(m8_arprot), .m8_arvalid(m8_arvalid), .m8_arready(m8_arready),
+		.m8_rdata (m8_rdata),  .m8_rresp (m8_rresp),  .m8_rvalid (m8_rvalid),  .m8_rready (m8_rready),
+		.m_pcie_mmio_awid   (xpm_awid),    .m_pcie_mmio_awaddr (xpm_awaddr),  .m_pcie_mmio_awlen  (xpm_awlen),
+		.m_pcie_mmio_awsize (xpm_awsize),  .m_pcie_mmio_awburst(xpm_awburst), .m_pcie_mmio_awcache(xpm_awcache),
+		.m_pcie_mmio_awprot (xpm_awprot),  .m_pcie_mmio_awvalid(xpm_awvalid), .m_pcie_mmio_awready(xpm_awready),
+		.m_pcie_mmio_wdata  (xpm_wdata),   .m_pcie_mmio_wstrb  (xpm_wstrb),   .m_pcie_mmio_wlast  (xpm_wlast),
+		.m_pcie_mmio_wvalid (xpm_wvalid),  .m_pcie_mmio_wready (xpm_wready),  .m_pcie_mmio_bid    (xpm_bid),
+		.m_pcie_mmio_bresp  (xpm_bresp),   .m_pcie_mmio_bvalid (xpm_bvalid),  .m_pcie_mmio_bready (xpm_bready),
+		.m_pcie_mmio_arid   (xpm_arid),    .m_pcie_mmio_araddr (xpm_araddr),  .m_pcie_mmio_arlen  (xpm_arlen),
+		.m_pcie_mmio_arsize (xpm_arsize),  .m_pcie_mmio_arburst(xpm_arburst), .m_pcie_mmio_arcache(xpm_arcache),
+		.m_pcie_mmio_arprot (xpm_arprot),  .m_pcie_mmio_arvalid(xpm_arvalid), .m_pcie_mmio_arready(xpm_arready),
+		.m_pcie_mmio_rid    (xpm_rid),     .m_pcie_mmio_rdata  (xpm_rdata),   .m_pcie_mmio_rresp  (xpm_rresp),
+		.m_pcie_mmio_rlast  (xpm_rlast),   .m_pcie_mmio_rvalid (xpm_rvalid),  .m_pcie_mmio_rready (xpm_rready)
 	);
 
 	/* -------------------------------------------------------------------- */
@@ -694,11 +773,14 @@ module moonphaser_xcku5p_top #(
 		.sdio_irq_i     (sdio_irq),
 		.eth_irq_i      (eth_irq),
 		.uart_irq_i     (uart_irq),
+		.pcie_lnk_up_i  (pcie_lnk_up_p),
+		.pcie_irq_i     (pcie_irq_p),
 		.led_o          (led),
 		.fan_pwm_o      (fan_pwm),
 		.gpu_sw_rst_no  (gpu_sw_rst_n),
 		.sdio_sw_rst_no (sdio_sw_rst_n),
-		.eth_sw_rst_no  (eth_sw_rst_n)
+		.eth_sw_rst_no  (eth_sw_rst_n),
+		.pcie_sw_rst_no (pcie_sw_rst_n)
 	);
 
 	/* 4-bit SDIO tri-state pads (inferred IOBUF on UltraScale+ Bank 84 LVCMOS33) */
@@ -783,6 +865,275 @@ module moonphaser_xcku5p_top #(
 		.eth_mdio_oe   (eth_mdio_oe_w),
 		.irq_o         (eth_irq)
 	);
+
+	/* -------------------------------------------------------------------- */
+	/* Lightweight PCIe Gen3 x4 Root Port (Q-34, ENABLE_PCIERP = 1 default) */
+	/* -------------------------------------------------------------------- */
+	generate
+		if (ENABLE_PCIERP != 0) begin : g_pcierp
+			wire        pcie_user_clk, pcie_user_rst_n, pcie_lnk_up_u;
+			wire [7:0]  pcie_msi_u;
+			wire [3:0]  pcie_intx_u;
+
+			/* RP CSR CDC: periph_clk (100 MHz) -> pcie_user_clk (250 MHz) */
+			wire [11:0] pcie_csr_awaddr, pcie_csr_araddr;
+			wire        pcie_csr_awvalid, pcie_csr_awready, pcie_csr_wvalid, pcie_csr_wready;
+			wire        pcie_csr_bvalid, pcie_csr_bready, pcie_csr_arvalid, pcie_csr_arready;
+			wire        pcie_csr_rvalid, pcie_csr_rready;
+			wire [31:0] pcie_csr_wdata, pcie_csr_rdata;
+			wire [3:0]  pcie_csr_wstrb;
+			wire [1:0]  pcie_csr_bresp, pcie_csr_rresp;
+			wire        pcie_csr_awid_unused, pcie_csr_wlast_unused, pcie_csr_arid_unused, pcie_csr_arlen_unused;
+			wire        m7_bid_unused, m7_rid_unused, m7_rlast_unused;
+
+			am_axi_cdc #(.A_W(12), .ID_W(1), .LEN_W(1), .D_W(32), .DEPTH_LOG2(2)) u_pcie_csr_cdc (
+				.s_clk(periph_clk), .s_rst_n(periph_rst_n),
+				.s_awaddr(m7_awaddr[11:0]), .s_awid(1'b0), .s_awvalid(m7_awvalid), .s_awready(m7_awready),
+				.s_wdata(m7_wdata), .s_wstrb(m7_wstrb), .s_wlast(1'b1), .s_wvalid(m7_wvalid), .s_wready(m7_wready),
+				.s_bid(m7_bid_unused), .s_bresp(m7_bresp), .s_bvalid(m7_bvalid), .s_bready(m7_bready),
+				.s_araddr(m7_araddr[11:0]), .s_arid(1'b0), .s_arlen(1'b0), .s_arvalid(m7_arvalid), .s_arready(m7_arready),
+				.s_rdata(m7_rdata), .s_rid(m7_rid_unused), .s_rresp(m7_rresp), .s_rlast(m7_rlast_unused),
+				.s_rvalid(m7_rvalid), .s_rready(m7_rready),
+				.m_clk(pcie_user_clk), .m_rst_n(pcie_user_rst_n),
+				.m_awaddr(pcie_csr_awaddr), .m_awid(pcie_csr_awid_unused), .m_awvalid(pcie_csr_awvalid), .m_awready(pcie_csr_awready),
+				.m_wdata(pcie_csr_wdata), .m_wstrb(pcie_csr_wstrb), .m_wlast(pcie_csr_wlast_unused),
+				.m_wvalid(pcie_csr_wvalid), .m_wready(pcie_csr_wready),
+				.m_bid(1'b0), .m_bresp(pcie_csr_bresp), .m_bvalid(pcie_csr_bvalid), .m_bready(pcie_csr_bready),
+				.m_araddr(pcie_csr_araddr), .m_arid(pcie_csr_arid_unused), .m_arlen(pcie_csr_arlen_unused),
+				.m_arvalid(pcie_csr_arvalid), .m_arready(pcie_csr_arready),
+				.m_rdata(pcie_csr_rdata), .m_rid(1'b0), .m_rresp(pcie_csr_rresp), .m_rlast(1'b1),
+				.m_rvalid(pcie_csr_rvalid), .m_rready(pcie_csr_rready)
+			);
+
+			/* ECAM CDC: periph_clk (100 MHz) -> pcie_user_clk (250 MHz) */
+			wire [27:0] pcie_ecam_awaddr, pcie_ecam_araddr;
+			wire        pcie_ecam_awvalid, pcie_ecam_awready, pcie_ecam_wvalid, pcie_ecam_wready;
+			wire        pcie_ecam_bvalid, pcie_ecam_bready, pcie_ecam_arvalid, pcie_ecam_arready;
+			wire        pcie_ecam_rvalid, pcie_ecam_rready;
+			wire [31:0] pcie_ecam_wdata, pcie_ecam_rdata;
+			wire [3:0]  pcie_ecam_wstrb;
+			wire [1:0]  pcie_ecam_bresp, pcie_ecam_rresp;
+			wire        pcie_ecam_awid_unused, pcie_ecam_wlast_unused, pcie_ecam_arid_unused, pcie_ecam_arlen_unused;
+			wire        m8_bid_unused, m8_rid_unused, m8_rlast_unused;
+
+			am_axi_cdc #(.A_W(28), .ID_W(1), .LEN_W(1), .D_W(32), .DEPTH_LOG2(2)) u_pcie_ecam_cdc (
+				.s_clk(periph_clk), .s_rst_n(periph_rst_n),
+				.s_awaddr(m8_awaddr), .s_awid(1'b0), .s_awvalid(m8_awvalid), .s_awready(m8_awready),
+				.s_wdata(m8_wdata), .s_wstrb(m8_wstrb), .s_wlast(1'b1), .s_wvalid(m8_wvalid), .s_wready(m8_wready),
+				.s_bid(m8_bid_unused), .s_bresp(m8_bresp), .s_bvalid(m8_bvalid), .s_bready(m8_bready),
+				.s_araddr(m8_araddr), .s_arid(1'b0), .s_arlen(1'b0), .s_arvalid(m8_arvalid), .s_arready(m8_arready),
+				.s_rdata(m8_rdata), .s_rid(m8_rid_unused), .s_rresp(m8_rresp), .s_rlast(m8_rlast_unused),
+				.s_rvalid(m8_rvalid), .s_rready(m8_rready),
+				.m_clk(pcie_user_clk), .m_rst_n(pcie_user_rst_n),
+				.m_awaddr(pcie_ecam_awaddr), .m_awid(pcie_ecam_awid_unused), .m_awvalid(pcie_ecam_awvalid), .m_awready(pcie_ecam_awready),
+				.m_wdata(pcie_ecam_wdata), .m_wstrb(pcie_ecam_wstrb), .m_wlast(pcie_ecam_wlast_unused),
+				.m_wvalid(pcie_ecam_wvalid), .m_wready(pcie_ecam_wready),
+				.m_bid(1'b0), .m_bresp(pcie_ecam_bresp), .m_bvalid(pcie_ecam_bvalid), .m_bready(pcie_ecam_bready),
+				.m_araddr(pcie_ecam_araddr), .m_arid(pcie_ecam_arid_unused), .m_arlen(pcie_ecam_arlen_unused),
+				.m_arvalid(pcie_ecam_arvalid), .m_arready(pcie_ecam_arready),
+				.m_rdata(pcie_ecam_rdata), .m_rid(1'b0), .m_rresp(pcie_ecam_rresp), .m_rlast(1'b1),
+				.m_rvalid(pcie_ecam_rvalid), .m_rready(pcie_ecam_rready)
+			);
+
+			/* Outbound MMIO32/MMIO64 CDC: periph_clk (128-bit) -> pcie_user_clk (128-bit) */
+			wire [7:0]   pcie_mmio_awid, pcie_mmio_bid, pcie_mmio_arid, pcie_mmio_rid;
+			wire [35:0]  pcie_mmio_awaddr, pcie_mmio_araddr;
+			wire [7:0]   pcie_mmio_awlen, pcie_mmio_arlen;
+			wire [2:0]   pcie_mmio_awsize, pcie_mmio_arsize, pcie_mmio_awprot_unused, pcie_mmio_arprot_unused;
+			wire [1:0]   pcie_mmio_awburst, pcie_mmio_arburst, pcie_mmio_bresp, pcie_mmio_rresp;
+			wire [3:0]   pcie_mmio_awcache_unused, pcie_mmio_arcache_unused;
+			wire         pcie_mmio_awvalid, pcie_mmio_awready, pcie_mmio_wlast, pcie_mmio_wvalid, pcie_mmio_wready;
+			wire         pcie_mmio_bvalid, pcie_mmio_bready, pcie_mmio_arvalid, pcie_mmio_arready;
+			wire         pcie_mmio_rlast, pcie_mmio_rvalid, pcie_mmio_rready;
+			wire [127:0] pcie_mmio_wdata, pcie_mmio_rdata;
+			wire [15:0]  pcie_mmio_wstrb;
+
+			am_axi4_cdc #(.A_W(36), .D_W(128), .ID_W(8), .DEPTH_LOG2(3), .USE_BRAM(0)) u_pcie_mmio_cdc (
+				.s_clk(periph_clk), .s_rst_n(periph_rst_n),
+				.s_awid(xpm_awid), .s_awaddr(xpm_awaddr), .s_awlen(xpm_awlen),
+				.s_awsize(xpm_awsize), .s_awburst(xpm_awburst), .s_awcache(xpm_awcache), .s_awprot(xpm_awprot),
+				.s_awvalid(xpm_awvalid), .s_awready(xpm_awready),
+				.s_wdata(xpm_wdata), .s_wstrb(xpm_wstrb), .s_wlast(xpm_wlast),
+				.s_wvalid(xpm_wvalid), .s_wready(xpm_wready),
+				.s_bid(xpm_bid), .s_bresp(xpm_bresp), .s_bvalid(xpm_bvalid), .s_bready(xpm_bready),
+				.s_arid(xpm_arid), .s_araddr(xpm_araddr), .s_arlen(xpm_arlen),
+				.s_arsize(xpm_arsize), .s_arburst(xpm_arburst), .s_arcache(xpm_arcache), .s_arprot(xpm_arprot),
+				.s_arvalid(xpm_arvalid), .s_arready(xpm_arready),
+				.s_rid(xpm_rid), .s_rdata(xpm_rdata), .s_rresp(xpm_rresp),
+				.s_rlast(xpm_rlast), .s_rvalid(xpm_rvalid), .s_rready(xpm_rready),
+				.m_clk(pcie_user_clk), .m_rst_n(pcie_user_rst_n),
+				.m_awid(pcie_mmio_awid), .m_awaddr(pcie_mmio_awaddr), .m_awlen(pcie_mmio_awlen),
+				.m_awsize(pcie_mmio_awsize), .m_awburst(pcie_mmio_awburst),
+				.m_awcache(pcie_mmio_awcache_unused), .m_awprot(pcie_mmio_awprot_unused),
+				.m_awvalid(pcie_mmio_awvalid), .m_awready(pcie_mmio_awready),
+				.m_wdata(pcie_mmio_wdata), .m_wstrb(pcie_mmio_wstrb), .m_wlast(pcie_mmio_wlast),
+				.m_wvalid(pcie_mmio_wvalid), .m_wready(pcie_mmio_wready),
+				.m_bid(pcie_mmio_bid), .m_bresp(pcie_mmio_bresp), .m_bvalid(pcie_mmio_bvalid), .m_bready(pcie_mmio_bready),
+				.m_arid(pcie_mmio_arid), .m_araddr(pcie_mmio_araddr), .m_arlen(pcie_mmio_arlen),
+				.m_arsize(pcie_mmio_arsize), .m_arburst(pcie_mmio_arburst),
+				.m_arcache(pcie_mmio_arcache_unused), .m_arprot(pcie_mmio_arprot_unused),
+				.m_arvalid(pcie_mmio_arvalid), .m_arready(pcie_mmio_arready),
+				.m_rid(pcie_mmio_rid), .m_rdata(pcie_mmio_rdata), .m_rresp(pcie_mmio_rresp),
+				.m_rlast(pcie_mmio_rlast), .m_rvalid(pcie_mmio_rvalid), .m_rready(pcie_mmio_rready)
+			);
+
+			/* Inbound DMA CDC: pcie_user_clk (128-bit) -> periph_clk (128-bit -> mp_mem_xbar_256) */
+			wire [3:0]   pcie_dma_awid, pcie_dma_bid, pcie_dma_arid, pcie_dma_rid;
+			wire [35:0]  pcie_dma_awaddr, pcie_dma_araddr;
+			wire [7:0]   pcie_dma_awlen, pcie_dma_arlen;
+			wire [2:0]   pcie_dma_awsize, pcie_dma_arsize, pcie_dma_awprot, pcie_dma_arprot;
+			wire [1:0]   pcie_dma_awburst, pcie_dma_arburst, pcie_dma_bresp, pcie_dma_rresp;
+			wire [3:0]   pcie_dma_awcache, pcie_dma_arcache;
+			wire         pcie_dma_awvalid, pcie_dma_awready, pcie_dma_wlast, pcie_dma_wvalid, pcie_dma_wready;
+			wire         pcie_dma_bvalid, pcie_dma_bready, pcie_dma_arvalid, pcie_dma_arready;
+			wire         pcie_dma_rlast, pcie_dma_rvalid, pcie_dma_rready;
+			wire [127:0] pcie_dma_wdata, pcie_dma_rdata;
+			wire [15:0]  pcie_dma_wstrb;
+
+			am_axi4_cdc #(.A_W(36), .D_W(128), .ID_W(4), .DEPTH_LOG2(3), .USE_BRAM(0)) u_pcie_dma_cdc (
+				.s_clk(pcie_user_clk), .s_rst_n(pcie_user_rst_n),
+				.s_awid(pcie_dma_awid), .s_awaddr(pcie_dma_awaddr), .s_awlen(pcie_dma_awlen),
+				.s_awsize(pcie_dma_awsize), .s_awburst(pcie_dma_awburst), .s_awcache(pcie_dma_awcache), .s_awprot(pcie_dma_awprot),
+				.s_awvalid(pcie_dma_awvalid), .s_awready(pcie_dma_awready),
+				.s_wdata(pcie_dma_wdata), .s_wstrb(pcie_dma_wstrb), .s_wlast(pcie_dma_wlast),
+				.s_wvalid(pcie_dma_wvalid), .s_wready(pcie_dma_wready),
+				.s_bid(pcie_dma_bid), .s_bresp(pcie_dma_bresp), .s_bvalid(pcie_dma_bvalid), .s_bready(pcie_dma_bready),
+				.s_arid(pcie_dma_arid), .s_araddr(pcie_dma_araddr), .s_arlen(pcie_dma_arlen),
+				.s_arsize(pcie_dma_arsize), .s_arburst(pcie_dma_arburst), .s_arcache(pcie_dma_arcache), .s_arprot(pcie_dma_arprot),
+				.s_arvalid(pcie_dma_arvalid), .s_arready(pcie_dma_arready),
+				.s_rid(pcie_dma_rid), .s_rdata(pcie_dma_rdata), .s_rresp(pcie_dma_rresp),
+				.s_rlast(pcie_dma_rlast), .s_rvalid(pcie_dma_rvalid), .s_rready(pcie_dma_rready),
+				.m_clk(periph_clk), .m_rst_n(periph_rst_n),
+				.m_awid(xpd_awid), .m_awaddr(xpd_awaddr), .m_awlen(xpd_awlen),
+				.m_awsize(xpd_awsize), .m_awburst(xpd_awburst), .m_awcache(xpd_awcache), .m_awprot(xpd_awprot),
+				.m_awvalid(xpd_awvalid), .m_awready(xpd_awready),
+				.m_wdata(xpd_wdata), .m_wstrb(xpd_wstrb), .m_wlast(xpd_wlast),
+				.m_wvalid(xpd_wvalid), .m_wready(xpd_wready),
+				.m_bid(xpd_bid), .m_bresp(xpd_bresp), .m_bvalid(xpd_bvalid), .m_bready(xpd_bready),
+				.m_arid(xpd_arid), .m_araddr(xpd_araddr), .m_arlen(xpd_arlen),
+				.m_arsize(xpd_arsize), .m_arburst(xpd_arburst), .m_arcache(xpd_arcache), .m_arprot(xpd_arprot),
+				.m_arvalid(xpd_arvalid), .m_arready(xpd_arready),
+				.m_rid(xpd_rid), .m_rdata(xpd_rdata), .m_rresp(xpd_rresp),
+				.m_rlast(xpd_rlast), .m_rvalid(xpd_rvalid), .m_rready(xpd_rready)
+			);
+
+			mp_pcie_rp_xcku5p #(
+				.MMIO_DATA_W      (128),
+				.MMIO_ID_W        (8),
+				.DMA_ID_W         (4),
+				.RP_VENDOR_ID     (16'h10EE),
+				.RP_DEVICE_ID     (16'h9134),
+				.DEFAULT_MSI_ADDR (64'h0000_0000_FEE0_0000),
+				.DEFAULT_DMA_BASE (64'h0000_0000_8000_0000),
+				.DEFAULT_DMA_LIMIT(64'h0000_0000_BFFF_FFFF)
+			) u_pcierp (
+				.pcie_refclk_p (pcie_refclk_p),
+				.pcie_refclk_n (pcie_refclk_n),
+				.pcie_perst_n  (pcie_perst_n),
+				.sw_rst_ni     (pcie_sw_rst_n),
+				.pcie_txp      (pcie_txp),
+				.pcie_txn      (pcie_txn),
+				.pcie_rxp      (pcie_rxp),
+				.pcie_rxn      (pcie_rxn),
+				.user_clk_o    (pcie_user_clk),
+				.user_rst_no   (pcie_user_rst_n),
+				.user_lnk_up_o (pcie_lnk_up_u),
+				.s_csr_awaddr  (pcie_csr_awaddr),  .s_csr_awprot (3'b000),
+				.s_csr_awvalid (pcie_csr_awvalid), .s_csr_awready(pcie_csr_awready),
+				.s_csr_wdata   (pcie_csr_wdata),   .s_csr_wstrb  (pcie_csr_wstrb),
+				.s_csr_wvalid  (pcie_csr_wvalid),  .s_csr_wready (pcie_csr_wready),
+				.s_csr_bresp   (pcie_csr_bresp),   .s_csr_bvalid (pcie_csr_bvalid),
+				.s_csr_bready  (pcie_csr_bready),
+				.s_csr_araddr  (pcie_csr_araddr),  .s_csr_arprot (3'b000),
+				.s_csr_arvalid (pcie_csr_arvalid), .s_csr_arready(pcie_csr_arready),
+				.s_csr_rdata   (pcie_csr_rdata),   .s_csr_rresp  (pcie_csr_rresp),
+				.s_csr_rvalid  (pcie_csr_rvalid),  .s_csr_rready (pcie_csr_rready),
+				.s_ecam_awaddr (pcie_ecam_awaddr), .s_ecam_awprot (3'b000),
+				.s_ecam_awvalid(pcie_ecam_awvalid),.s_ecam_awready(pcie_ecam_awready),
+				.s_ecam_wdata  (pcie_ecam_wdata),  .s_ecam_wstrb  (pcie_ecam_wstrb),
+				.s_ecam_wvalid (pcie_ecam_wvalid), .s_ecam_wready (pcie_ecam_wready),
+				.s_ecam_bresp  (pcie_ecam_bresp),  .s_ecam_bvalid (pcie_ecam_bvalid),
+				.s_ecam_bready (pcie_ecam_bready),
+				.s_ecam_araddr (pcie_ecam_araddr), .s_ecam_arprot (3'b000),
+				.s_ecam_arvalid(pcie_ecam_arvalid),.s_ecam_arready(pcie_ecam_arready),
+				.s_ecam_rdata  (pcie_ecam_rdata),  .s_ecam_rresp  (pcie_ecam_rresp),
+				.s_ecam_rvalid (pcie_ecam_rvalid), .s_ecam_rready (pcie_ecam_rready),
+				.s_mmio_awid   (pcie_mmio_awid),   .s_mmio_awaddr (pcie_mmio_awaddr),
+				.s_mmio_awlen  (pcie_mmio_awlen),  .s_mmio_awsize (pcie_mmio_awsize),
+				.s_mmio_awburst(pcie_mmio_awburst),.s_mmio_awvalid(pcie_mmio_awvalid),
+				.s_mmio_awready(pcie_mmio_awready),.s_mmio_wdata  (pcie_mmio_wdata),
+				.s_mmio_wstrb  (pcie_mmio_wstrb),  .s_mmio_wlast  (pcie_mmio_wlast),
+				.s_mmio_wvalid (pcie_mmio_wvalid), .s_mmio_wready (pcie_mmio_wready),
+				.s_mmio_bid    (pcie_mmio_bid),    .s_mmio_bresp  (pcie_mmio_bresp),
+				.s_mmio_bvalid (pcie_mmio_bvalid), .s_mmio_bready (pcie_mmio_bready),
+				.s_mmio_arid   (pcie_mmio_arid),   .s_mmio_araddr (pcie_mmio_araddr),
+				.s_mmio_arlen  (pcie_mmio_arlen),  .s_mmio_arsize (pcie_mmio_arsize),
+				.s_mmio_arburst(pcie_mmio_arburst),.s_mmio_arvalid(pcie_mmio_arvalid),
+				.s_mmio_arready(pcie_mmio_arready),.s_mmio_rid    (pcie_mmio_rid),
+				.s_mmio_rdata  (pcie_mmio_rdata),  .s_mmio_rresp  (pcie_mmio_rresp),
+				.s_mmio_rlast  (pcie_mmio_rlast),  .s_mmio_rvalid (pcie_mmio_rvalid),
+				.s_mmio_rready (pcie_mmio_rready),
+				.m_axi_awid    (pcie_dma_awid),    .m_axi_awaddr  (pcie_dma_awaddr),
+				.m_axi_awlen   (pcie_dma_awlen),   .m_axi_awsize  (pcie_dma_awsize),
+				.m_axi_awburst (pcie_dma_awburst), .m_axi_awcache (pcie_dma_awcache),
+				.m_axi_awprot  (pcie_dma_awprot),  .m_axi_awvalid (pcie_dma_awvalid),
+				.m_axi_awready (pcie_dma_awready), .m_axi_wdata   (pcie_dma_wdata),
+				.m_axi_wstrb   (pcie_dma_wstrb),   .m_axi_wlast   (pcie_dma_wlast),
+				.m_axi_wvalid  (pcie_dma_wvalid),  .m_axi_wready  (pcie_dma_wready),
+				.m_axi_bid     (pcie_dma_bid),     .m_axi_bresp   (pcie_dma_bresp),
+				.m_axi_bvalid  (pcie_dma_bvalid),  .m_axi_bready  (pcie_dma_bready),
+				.m_axi_arid    (pcie_dma_arid),    .m_axi_araddr  (pcie_dma_araddr),
+				.m_axi_arlen   (pcie_dma_arlen),   .m_axi_arsize  (pcie_dma_arsize),
+				.m_axi_arburst (pcie_dma_arburst), .m_axi_arcache (pcie_dma_arcache),
+				.m_axi_arprot  (pcie_dma_arprot),  .m_axi_arvalid (pcie_dma_arvalid),
+				.m_axi_arready (pcie_dma_arready), .m_axi_rid     (pcie_dma_rid),
+				.m_axi_rdata   (pcie_dma_rdata),   .m_axi_rresp   (pcie_dma_rresp),
+				.m_axi_rlast   (pcie_dma_rlast),   .m_axi_rvalid  (pcie_dma_rvalid),
+				.m_axi_rready  (pcie_dma_rready),
+				.irq_o         (pcie_msi_u),
+				.intx_o        (pcie_intx_u)
+			);
+
+			/* Sync PCIe status/reset into periph_clk and IRQs into cpu_clk */
+			am_sync sync_pcie_rst_fb (.clk(periph_clk), .rst_n(periph_rst_n), .d(pcie_user_rst_n), .q(pcie_rst_eff_p));
+			am_sync sync_pcie_lnk    (.clk(periph_clk), .rst_n(periph_rst_n), .d(pcie_lnk_up_u),   .q(pcie_lnk_up_p));
+			am_sync sync_pcie_irq_p  (.clk(periph_clk), .rst_n(periph_rst_n), .d((|pcie_msi_u) || (|pcie_intx_u)), .q(pcie_irq_p));
+			am_sync #(.W(8)) sync_pcie_msi  (.clk(cpu_clk), .rst_n(cpu_rst_n), .d(pcie_msi_u),  .q(pcie_msi_cpu_sync));
+			am_sync #(.W(4)) sync_pcie_intx (.clk(cpu_clk), .rst_n(cpu_rst_n), .d(pcie_intx_u), .q(pcie_intx_cpu_sync));
+		end else begin : g_no_pcierp
+			assign pcie_txp           = 4'd0;
+			assign pcie_txn           = 4'd0;
+			assign pcie_rst_eff_p     = 1'b0;
+			assign pcie_lnk_up_p      = 1'b0;
+			assign pcie_irq_p         = 1'b0;
+			assign pcie_msi_cpu_sync  = 8'd0;
+			assign pcie_intx_cpu_sync = 4'd0;
+
+			assign m7_awready = 1'b0; assign m7_wready = 1'b0;
+			assign m7_bresp   = 2'b11; assign m7_bvalid = 1'b0;
+			assign m7_arready = 1'b0; assign m7_rdata  = 32'd0;
+			assign m7_rresp   = 2'b11; assign m7_rvalid = 1'b0;
+
+			assign m8_awready = 1'b0; assign m8_wready = 1'b0;
+			assign m8_bresp   = 2'b11; assign m8_bvalid = 1'b0;
+			assign m8_arready = 1'b0; assign m8_rdata  = 32'd0;
+			assign m8_rresp   = 2'b11; assign m8_rvalid = 1'b0;
+
+			assign xpm_awready = 1'b0; assign xpm_wready = 1'b0;
+			assign xpm_bid     = 8'd0; assign xpm_bresp  = 2'b11; assign xpm_bvalid = 1'b0;
+			assign xpm_arready = 1'b0; assign xpm_rid    = 8'd0;  assign xpm_rdata  = 128'd0;
+			assign xpm_rresp   = 2'b11; assign xpm_rlast = 1'b0;  assign xpm_rvalid = 1'b0;
+
+			assign xpd_awid    = 4'd0;  assign xpd_awaddr = 36'd0; assign xpd_awlen   = 8'd0;
+			assign xpd_awsize  = 3'd4;  assign xpd_awburst = 2'b01; assign xpd_awcache = 4'd0;
+			assign xpd_awprot  = 3'd0;  assign xpd_awvalid = 1'b0;
+			assign xpd_wdata   = 128'd0; assign xpd_wstrb = 16'd0; assign xpd_wlast   = 1'b0;
+			assign xpd_wvalid  = 1'b0;  assign xpd_bready = 1'b0;
+			assign xpd_arid    = 4'd0;  assign xpd_araddr = 36'd0; assign xpd_arlen   = 8'd0;
+			assign xpd_arsize  = 3'd4;  assign xpd_arburst = 2'b01; assign xpd_arcache = 4'd0;
+			assign xpd_arprot  = 3'd0;  assign xpd_arvalid = 1'b0; assign xpd_rready  = 1'b0;
+		end
+	endgenerate
 
 	/* -------------------------------------------------------------------- */
 	/* DDR4 1 GiB UMA Memory Controller (atg_xcku5p_ddr4)                   */
