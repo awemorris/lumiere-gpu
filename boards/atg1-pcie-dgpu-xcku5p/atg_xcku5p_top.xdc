@@ -64,8 +64,8 @@ set_property -dict { PACKAGE_PIN G15 IOSTANDARD LVCMOS18 } [get_ports {led[6]}]
 set_property -dict { PACKAGE_PIN E22 IOSTANDARD LVCMOS18 } [get_ports {led[7]}]
 set_false_path -to [get_ports {led[*]}]
 
-## Cooling fan PWM (LVCMOS18)
-set_property -dict { PACKAGE_PIN E15 IOSTANDARD LVCMOS18 } [get_ports fan_pwm]
+## Cooling fan PWM (LVCMOS18, active-low: 0 = full speed, 1 = stopped)
+set_property -dict { PACKAGE_PIN E15 IOSTANDARD LVCMOS18 PULLDOWN TRUE } [get_ports fan_pwm]
 set_false_path -to [get_ports fan_pwm]
 
 ## HDMI0 direct TMDS output (Bank 65; the schematic's HDMI1): 100 nF AC

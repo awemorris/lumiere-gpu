@@ -647,7 +647,8 @@ module atg_xcku5p_top #(
 	OBUFDS hdmi_clk_obuf (.I(hdmi_clk_ddr), .O(hdmi_tmds_clk_p), .OB(hdmi_tmds_clk_n));
 
 	assign hdmi_oe = 1'b1;
-	assign fan_pwm = 1'b1;
+	/* Active-low fan PWM on HamGeek XCKU5P: 0 = full speed, 1 = stopped/min */
+	assign fan_pwm = 1'b0;
 
 	reg [26:0] beat = 27'd0;
 	always @(posedge clk or negedge rst_n) begin
