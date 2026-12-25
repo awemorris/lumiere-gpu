@@ -1515,7 +1515,7 @@ module atg_cp_seq #(
 	wire [3:0] pay_term_1 = ({4{st_is_pay_r}} & ((in_valid && !seq_abort) ? pay_go_nx : pay_stall_nx));
 	wire [3:0] pay_term   = pay_hold_n ? pay_term_1 : pay_term_0;
 	wire [3:0] eb_term_pb0 = ({4{st_is_barrier_r}} & Q_BARRIER) | ({4{st_is_exec_r}} & exec_stay_nx);
-	wire [3:0] eb_term_pb1 = ({4{st_is_barrier_r && settle}} & Q_BARRIER) |
+	wire [3:0] eb_term_pb1 = ({4{st_is_barrier_r && (settle || bar_l2_wait_w)}} & Q_BARRIER) |
 		({4{st_is_exec_r}} & (exec_spec_c ? exec_alt_nx : (ego_ok ? exec_done_st_r : Q_EXEC)));
 	wire [3:0] eb_term = pb_all_ok ? eb_term_pb1 : eb_term_pb0;
 	wire [3:0] st_nx_g0_n = ~((idle_term | post_term) | other_term);

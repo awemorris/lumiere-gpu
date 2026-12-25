@@ -46,12 +46,17 @@ fw_f32_fixed(
 	int32_t shift;
 	int64_t result;
 
-	/* NaN, and zero with the denormals. */
+	/* NaN gives 0; zero and denormals clamp 0 to [minimum, maximum]. */
 	exponent = (bits >> 23) & 0xFFu;
 	if (exponent == 0xFFu && (bits & FLT_MANT_MASK) != 0)
 		return 0;
-	if (exponent == 0)
+	if (exponent == 0) {
+		if (minimum > 0)
+			return minimum;
+		if (maximum < 0)
+			return maximum;
 		return 0;
+	}
 
 	/* The magnitude is m x 2^(exponent - 150 + fraction). */
 	mantissa = (bits & FLT_MANT_MASK) | (1u << 23);
@@ -118,6 +123,7 @@ fw_f32_from_int(
 
 /*
  * Adds two fp32 values, rounded to nearest even.
+ * Denormal inputs are treated as signed zero and denormal results flush to zero.
  */
 uint32_t
 fw_f32_add(

@@ -21,8 +21,10 @@
 
 #include "fw.h"
 #include "ghci_cmd.h"
-#include "ghci_frame.h"
 #include "hw.h"
+
+#define PROT_GRANT_READ 1u
+#define PROT_GRANT_WRITE 2u
 
 #define PROT_GRANULE_SHIFT 12u
 #define PROT_GRANULE (1u << PROT_GRANULE_SHIFT)
@@ -103,9 +105,10 @@ static uint32_t prot_cleared;
 static uint8_t prot_line[FW_LINE_BYTES] __attribute__((aligned(FW_LINE_BYTES)));
 
 static struct prot_session *prot_session_of(uint32_t tag);
+static int prot_read_line(uint64_t line);
 static int prot_table_write(uint32_t first, uint32_t count, uint32_t slot, uint32_t value);
-static void prot_invalidate(uint32_t first, uint32_t count);
-static void prot_wait_pending(void);
+static int prot_invalidate(uint32_t first, uint32_t count);
+static int prot_wait_pending(void);
 static void prot_cam_write(uint32_t index, uint32_t slot, uint32_t access, uint32_t first, uint32_t end);
 static int prot_range_of(uint64_t address, uint64_t bytes, uint32_t *first, uint32_t *count);
 
@@ -319,135 +322,10 @@ fw_prot_open(
 }
 
 /*
- * Gives a protected session the range of a memory object it registers
- * (MEMORY): the range's bytes must belong to nobody.
- *
- * Returns 1 when the range is the session's, 0 for a session that is not
- * protected, or -1 when the range is not granule aligned or not free, or
- * the memory refused a line.
+ * Grants a protected session access to a range it does not own.
  */
-int
-fw_prot_own(
-	uint32_t tag,
-	uint32_t address,
-	uint32_t bytes,
-	int read_only)
-{
-	struct prot_session *session;
-	uint32_t first;
-	uint32_t count;
-	uint32_t value;
-	int error;
-
-	/* Only a protected session's memory is in the table. */
-	session = prot_session_of(tag);
-	if (session == NULL)
-		return 0;
-
-	/* Whole granules. */
-	error = prot_range_of(address, bytes, &first, &count);
-	if (error != 0)
-		return -1;
-
-	/* Every byte of the range must be free: the memory is nobody's yet. */
-	error = prot_table_write(first, count, 0, PROT_CHECK);
-	if (error != 0)
-		return -1;
-
-	/* The session owns the range, read-only when asked. */
-	value = session->slot;
-	if (read_only)
-		value |= PROT_READ_ONLY;
-	error = prot_table_write(first, count, 0, value);
-	if (error != 0) {
-		/* Some bytes may say the session: the close sweeps them. */
-		session->sweep = 1;
-		return -1;
-	}
-
-	/* Succeeded: the session's work reaches the range; its release gives it back. */
-	session->granules += count;
-	return 1;
-}
-
-/*
- * Ends a protected session's ownership of a range (a memory object's
- * release, a visible slab or block given back).
- */
-void
-fw_prot_disown(
-	uint32_t tag,
-	uint32_t address,
-	uint32_t bytes)
-{
-	struct prot_session *session;
-	uint32_t first;
-	uint32_t count;
-	int error;
-
-	/* Only a protected session's ranges are in the table. */
-	session = prot_session_of(tag);
-	if (session == NULL)
-		return;
-	error = prot_range_of(address, bytes, &first, &count);
-	if (error != 0)
-		return;
-
-	/*
-	 * The session's bytes of the range become free; a failed write leaves
-	 * the close a sweep (so does a count that does not add up: it is not 0
-	 * at the close).
-	 */
-	prot_cleared = 0;
-	error = prot_table_write(first, count, session->slot, 0);
-	if (error != 0)
-		session->sweep = 1;
-	session->granules -= prot_cleared;
-}
-
-/*
- * Makes a range public: every protected session may read it (the
- * firmware's identity buffer and built-in programs).
- *
- * Returns 0 (also without a table), or -1 when the memory refused a line.
- */
-int
-fw_prot_public(
-	uint32_t address,
-	uint32_t bytes)
-{
-	uint32_t first;
-	uint32_t count;
-	int error;
-
-	/* Nothing to mark without the table (a GPU without the capability reads 0). */
-	if (prot_tbase64() == 0ull)
-		return 0;
-
-	/* Whole granules (the caller keeps the range aligned). */
-	error = prot_range_of(address, bytes, &first, &count);
-	if (error != 0)
-		return -1;
-
-	/* The range's bytes say public. */
-	error = prot_table_write(first, count, 0, PROT_PUBLIC);
-	if (error != 0)
-		return -1;
-
-	/* Succeeded: every protected session reads it. */
-	return 0;
-}
-
-/*
- * Grants a protected session access to a range it does not own
- * (BUFFER_GRANT).  It applies to work after it (a grant needs no drain).
- *
- * Returns 0, -1 when the session is not protected or the range is not
- * granule aligned, or -2 when the CAM is full (its entries are one pool
- * for all the sessions, first come: a session may take every entry).
- */
-int
-fw_prot_grant(
+static int
+prot_grant(
 	uint32_t tag,
 	uint32_t access,
 	uint64_t address,
@@ -459,81 +337,19 @@ fw_prot_grant(
 	uint32_t index;
 	int error;
 
-	/* A grant to a session that is not protected means nothing. */
 	session = prot_session_of(tag);
 	if (session == NULL)
 		return -1;
-
-	/* Whole granules. */
 	error = prot_range_of(address, bytes, &first, &count);
 	if (error != 0)
 		return -1;
-
-	/* A free entry. */
 	for (index = 0; index < prot_grants; index++) {
 		if (prot_cam[index].slot == 0)
 			break;
 	}
-
-	/* The CAM is full. */
 	if (index == prot_grants)
 		return -2;
-
-	/* The entry: from the next request the MC judges, the range is the session's too. */
 	prot_cam_write(index, session->slot, access, first, first + count);
-
-	/* Succeeded: the grant is in the CAM. */
-	return 0;
-}
-
-/*
- * Removes one grant of exactly a range (BUFFER_REVOKE), after the earlier
- * work has finished.
- *
- * Returns 0 (also when no such grant exists), or -1 when the session is not
- * protected or the units did not drain.
- */
-int
-fw_prot_revoke(
-	uint32_t tag,
-	uint64_t address,
-	uint64_t bytes)
-{
-	struct prot_session *session;
-	uint32_t first;
-	uint32_t count;
-	uint32_t index;
-	int error;
-
-	/* Only a protected session has grants. */
-	session = prot_session_of(tag);
-	if (session == NULL)
-		return -1;
-	error = prot_range_of(address, bytes, &first, &count);
-	if (error != 0)
-		return 0;
-
-	/* The work before the revoke keeps its access until it is done. */
-	error = fw_prot_drain();
-	if (error != 0)
-		return -1;
-
-	/* One entry of the range, if any. */
-	for (index = 0; index < prot_grants; index++) {
-		if (prot_cam[index].slot == session->slot &&
-		    prot_cam[index].first == first &&
-		    prot_cam[index].end == first + count)
-			break;
-	}
-
-	/* No such grant: nothing to do. */
-	if (index == prot_grants)
-		return 0;
-
-	/* The entry is invalid in the CAM and free here. */
-	prot_cam_write(index, 0, 0, 0, 0);
-
-	/* Succeeded: the grant is gone. */
 	return 0;
 }
 
@@ -578,14 +394,19 @@ fw_prot_close(
 			if (prot_cam[index].slot == session->slot) {
 				prot_cam_write(index, 0, 0, 0, 0);
 			} else if (tbase != 0ull && (uint64_t)prot_cam[index].first >= g0_64) {
-				uint32_t g;
-				for (g = prot_cam[index].first; g < prot_cam[index].end; g++) {
+				uint32_t g = prot_cam[index].first;
+				uint32_t gend = prot_cam[index].end;
+				int revoked = 0;
+				while (g < gend && !revoked) {
 					uint64_t off = (uint64_t)g - g0_64;
 					uint64_t line = (tbase + off) & ~((uint64_t)FW_LINE_BYTES - 1ull);
-					if (fw_dma_read64(line, prot_line, 1) == 0) {
-						uint8_t entry = prot_line[(uint32_t)((tbase + off) - line)];
-						if ((entry & PROT_OWNER) == 0u) {
+					uint32_t b = (uint32_t)((tbase + off) - line);
+					if (prot_read_line(line) != 0)
+						break;
+					for (; b < FW_LINE_BYTES && g < gend; b++, g++) {
+						if ((prot_line[b] & PROT_OWNER) == 0u) {
 							prot_cam_write(index, 0, 0, 0, 0);
+							revoked = 1;
 							break;
 						}
 					}
@@ -760,8 +581,8 @@ prot_table_write(
 	}
 
 	/* The MC's copy of the range, after the writes' answers (a check wrote none). */
-	if (value != PROT_CHECK)
-		prot_invalidate(first, count);
+	if (value != PROT_CHECK && prot_invalidate(first, count) != 0)
+		return -1;
 
 	/* A refused line. */
 	if (error != 0)
@@ -772,21 +593,23 @@ prot_table_write(
 }
 
 /* Invalidates the MC's copy of the granules, one invalidation at a time. */
-static void
+static int
 prot_invalidate(
 	uint32_t first,
 	uint32_t count)
 {
 	/* The previous invalidation has finished (a walk it made stale was read again). */
-	prot_wait_pending();
+	if (prot_wait_pending() != 0)
+		return -1;
 
 	/* The range; writing the count starts it. */
 	hw_write(HW_PROT_INV_G, first);
 	hw_write(HW_PROT_INV_N, count);
+	return prot_wait_pending();
 }
 
 /* Waits until no invalidation is pending in the MC. */
-static void
+static int
 prot_wait_pending(void)
 {
 	uint32_t info;
@@ -796,8 +619,9 @@ prot_wait_pending(void)
 	for (polls = 0; polls < 0x100000u; polls++) {
 		info = hw_read(HW_PROT_INFO);
 		if ((info & HW_PROT_INFO_PENDING) == 0)
-			return;
+			return 0;
 	}
+	return -1;
 }
 
 /* Writes one CAM entry and the firmware's copy (slot 0: invalid, free). */
@@ -824,9 +648,9 @@ prot_cam_write(
 	control = slot << 8;
 	if (slot != 0) {
 		control |= HW_PROT_GCTL_VALID;
-		if ((access & GHCI_GRANT_READ) != 0)
+		if ((access & PROT_GRANT_READ) != 0)
 			control |= HW_PROT_GCTL_READ;
-		if ((access & GHCI_GRANT_WRITE) != 0)
+		if ((access & PROT_GRANT_WRITE) != 0)
 			control |= HW_PROT_GCTL_WRITE;
 	}
 	hw_write(HW_PROT_GCTL, control);
@@ -1003,14 +827,15 @@ fw_prot_vm_map(
 				(void)fw_dma_mode(mode);
 			}
 		}
-		prot_invalidate(first, count);
+		if (prot_invalidate(first, count) != 0)
+			error = -1;
 		return (error != 0) ? FW_VK_ERROR_DEVICE_LOST : (int)GHCI_VM_MAP_OK;
 	}
 
 	/* Allocate READ-only grant in CAM before mutating any table byte. */
 	if (need_grant) {
-		error = fw_prot_grant(session_id, GHCI_GRANT_READ,
-				      gpu_va, size_bytes);
+		error = prot_grant(session_id, PROT_GRANT_READ,
+				   gpu_va, size_bytes);
 		if (error == -2)
 			return GHCI_VM_MAP_NO_GRANT;
 		if (error != 0)
@@ -1022,40 +847,49 @@ fw_prot_vm_map(
 		(PROT_PUBLIC | PROT_READ_ONLY) :
 		(slot | (write_perm ? 0u : PROT_READ_ONLY));
 	error = 0;
-	index = first - g0;
-	while (index < end && error == 0) {
-		line = (tbase + index) & ~((uint64_t)FW_LINE_BYTES - 1ull);
-		error = prot_read_line(line);
-		if (error != 0)
-			break;
-		changed = 0;
-		for (byte = (uint32_t)((tbase + index) - line); byte < FW_LINE_BYTES && index < end; byte++) {
-			index++;
-			old = prot_line[byte];
-			if (session_id == GHCI_SESSION_ALL) {
-				if (old != val) {
+	{
+		int drained = 0;
+		index = first - g0;
+		while (index < end && error == 0) {
+			line = (tbase + index) & ~((uint64_t)FW_LINE_BYTES - 1ull);
+			error = prot_read_line(line);
+			if (error != 0)
+				break;
+			changed = 0;
+			for (byte = (uint32_t)((tbase + index) - line); byte < FW_LINE_BYTES && index < end; byte++) {
+				index++;
+				old = prot_line[byte];
+				if (session_id == GHCI_SESSION_ALL) {
+					if (old != val) {
+						prot_line[byte] = (uint8_t)val;
+						changed = 1;
+					}
+				} else if (old == 0u) {
+					prot_line[byte] = (uint8_t)val;
+					changed = 1;
+					if (session != NULL)
+						session->granules++;
+				} else if ((old & (PROT_PUBLIC | PROT_OWNER)) == slot && old != val) {
+					if (!drained && (old & PROT_READ_ONLY) == 0u && (val & PROT_READ_ONLY) != 0u) {
+						if (fw_prot_drain() != 0) {
+							error = -1;
+							break;
+						}
+						drained = 1;
+					}
 					prot_line[byte] = (uint8_t)val;
 					changed = 1;
 				}
-			} else if (old == 0u) {
-				prot_line[byte] = (uint8_t)val;
-				changed = 1;
-				if (session != NULL)
-					session->granules++;
-			} else if ((old & (PROT_PUBLIC | PROT_OWNER)) == slot && old != val) {
-				if ((old & PROT_READ_ONLY) == 0u && (val & PROT_READ_ONLY) != 0u)
-					(void)fw_prot_drain();
-				prot_line[byte] = (uint8_t)val;
-				changed = 1;
+			}
+			if (error == 0 && changed) {
+				mode = fw_dma_mode(FW_DMA_TBL | FW_DMA_NOCACHE);
+				error = fw_dma_write64(line, prot_line, 1);
+				(void)fw_dma_mode(mode);
 			}
 		}
-		if (changed) {
-			mode = fw_dma_mode(FW_DMA_TBL | FW_DMA_NOCACHE);
-			error = fw_dma_write64(line, prot_line, 1);
-			(void)fw_dma_mode(mode);
-		}
 	}
-	prot_invalidate(first, count);
+	if (prot_invalidate(first, count) != 0)
+		error = -1;
 	if (error != 0) {
 		if (session != NULL)
 			session->sweep = 1u;
@@ -1154,7 +988,8 @@ fw_prot_vm_unmap(
 		if (session != NULL)
 			prot_cam_revoke_range(session->slot, first, first + count, 0);
 	}
-	prot_invalidate(first, count);
+	if (prot_invalidate(first, count) != 0)
+		error = -1;
 	if (error != 0) {
 		if (session != NULL)
 			session->sweep = 1u;

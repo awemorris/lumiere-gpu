@@ -1097,7 +1097,7 @@ module atg_su_fabric_n128 #(
 	generate
 	if (HAS_GFX != 0) begin : g_n128_gfx
 		atg_warp_dist #(.K(2)) u_wdist_root (
-			.clk(clk), .rst_n(rst_n),
+			.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort),
 			.p_vl_req(vl_req), .p_vl_gnt(vl_gnt), .p_vl_ptbase(vl_ptbase), .p_vl_avail(vl_avail),
 			.p_vl_we(vl_we), .p_vl_reg(vl_reg), .p_vl_lane(vl_lane), .p_vl_data(vl_data),
 			.p_vl_go(vl_go), .p_vl_mask(vl_mask), .p_vl_go_ptbase(vl_go_ptbase),
@@ -1114,7 +1114,7 @@ module atg_su_fabric_n128 #(
 			.c_fl_go(bk_fl_go), .c_fl_mask(w_fl_mask), .c_fl_info(w_fl_info)
 		);
 		atg_warp_dist #(.K(4)) u_wdist_west (
-			.clk(clk), .rst_n(rst_n),
+			.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort),
 			.p_vl_req(bk_vl_req[0]), .p_vl_gnt(bk_vl_gnt[0]), .p_vl_ptbase(bk_vl_ptbase[0*8 +: 8]), .p_vl_avail(bk_vl_avail[0]),
 			.p_vl_we(bk_vl_we[0]), .p_vl_reg(w_vl_reg), .p_vl_lane(w_vl_lane), .p_vl_data(w_vl_data),
 			.p_vl_go(bk_vl_go[0]), .p_vl_mask(w_vl_mask), .p_vl_go_ptbase(w_vl_go_ptbase),
@@ -1131,7 +1131,7 @@ module atg_su_fabric_n128 #(
 			.c_fl_go(c_fl_go[3:0]), .c_fl_mask(b_fl_mask0), .c_fl_info(b_fl_info0)
 		);
 		atg_warp_dist #(.K(4)) u_wdist_east (
-			.clk(clk), .rst_n(rst_n),
+			.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort),
 			.p_vl_req(bk_vl_req[1]), .p_vl_gnt(bk_vl_gnt[1]), .p_vl_ptbase(bk_vl_ptbase[1*8 +: 8]), .p_vl_avail(bk_vl_avail[1]),
 			.p_vl_we(bk_vl_we[1]), .p_vl_reg(w_vl_reg), .p_vl_lane(w_vl_lane), .p_vl_data(w_vl_data),
 			.p_vl_go(bk_vl_go[1]), .p_vl_mask(w_vl_mask), .p_vl_go_ptbase(w_vl_go_ptbase),
@@ -1149,17 +1149,17 @@ module atg_su_fabric_n128 #(
 		);
 
 		atg_pt_exp_rt #(.K(4), .W(PT_W)) u_ptrt_west (
-			.clk(clk), .rst_n(rst_n),
+			.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort),
 			.c_valid(c_pt_exp_v[3:0]), .c_ready(c_pt_exp_r[3:0]), .c_data(c_pt_exp_d[0*PT_W +: 4*PT_W]),
 			.p_valid(bk_pt_exp_v[0]), .p_ready(bk_pt_exp_r[0]), .p_data(bk_pt_exp_d[0*PT_W +: PT_W])
 		);
 		atg_pt_exp_rt #(.K(4), .W(PT_W)) u_ptrt_east (
-			.clk(clk), .rst_n(rst_n),
+			.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort),
 			.c_valid(c_pt_exp_v[7:4]), .c_ready(c_pt_exp_r[7:4]), .c_data(c_pt_exp_d[4*PT_W +: 4*PT_W]),
 			.p_valid(bk_pt_exp_v[1]), .p_ready(bk_pt_exp_r[1]), .p_data(bk_pt_exp_d[1*PT_W +: PT_W])
 		);
 		atg_pt_exp_rt #(.K(2), .W(PT_W)) u_ptrt_root (
-			.clk(clk), .rst_n(rst_n),
+			.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort),
 			.c_valid(bk_pt_exp_v), .c_ready(bk_pt_exp_r), .c_data(bk_pt_exp_d),
 			.p_valid(pt_exp_valid), .p_ready(pt_exp_ready), .p_data(pt_exp_packed)
 		);
@@ -1188,7 +1188,7 @@ module atg_su_fabric_n128 #(
 
 	if (HAS_TU != 0) begin : g_n128_tu
 		atg_tx_rt #(.K(4), .TBIT(13)) u_txrt_west (
-			.clk(clk), .rst_n(rst_n),
+			.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort),
 			.c_tx_valid(c_tx_v[3:0]), .c_tx_ready(c_tx_r[3:0]), .c_tx_op(c_tx_op[0*8 +: 32]),
 			.c_tx_slot(c_tx_slot[0*16 +: 64]), .c_tx_samp_slot(c_tx_samp[0*16 +: 64]), .c_tx_vs(c_tx_vs[3:0]), .c_tx_cs(c_tx_cs[3:0]),
 			.c_tx_mask(c_tx_mask[0*4 +: 16]), .c_tx_coord(c_tx_coord[0*640 +: 4*640]), .c_tx_off(c_tx_off[0*12 +: 48]),
@@ -1203,7 +1203,7 @@ module atg_su_fabric_n128 #(
 			.p_tr_data(bk_tr_data[0*512 +: 512]), .p_tr_last(bk_tr_l[0])
 		);
 		atg_tx_rt #(.K(4), .TBIT(13)) u_txrt_east (
-			.clk(clk), .rst_n(rst_n),
+			.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort),
 			.c_tx_valid(c_tx_v[7:4]), .c_tx_ready(c_tx_r[7:4]), .c_tx_op(c_tx_op[4*8 +: 32]),
 			.c_tx_slot(c_tx_slot[4*16 +: 64]), .c_tx_samp_slot(c_tx_samp[4*16 +: 64]), .c_tx_vs(c_tx_vs[7:4]), .c_tx_cs(c_tx_cs[7:4]),
 			.c_tx_mask(c_tx_mask[4*4 +: 16]), .c_tx_coord(c_tx_coord[4*640 +: 4*640]), .c_tx_off(c_tx_off[4*12 +: 48]),
@@ -1218,7 +1218,7 @@ module atg_su_fabric_n128 #(
 			.p_tr_data(bk_tr_data[1*512 +: 512]), .p_tr_last(bk_tr_l[1])
 		);
 		atg_tx_rt #(.K(2), .TBIT(15)) u_txrt_root (
-			.clk(clk), .rst_n(rst_n),
+			.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort),
 			.c_tx_valid(bk_tx_v), .c_tx_ready(bk_tx_r), .c_tx_op(bk_tx_op),
 			.c_tx_slot(bk_tx_slot), .c_tx_samp_slot(bk_tx_samp), .c_tx_vs(bk_tx_vs), .c_tx_cs(bk_tx_cs),
 			.c_tx_mask(bk_tx_mask), .c_tx_coord(bk_tx_coord), .c_tx_off(bk_tx_off),
@@ -1246,7 +1246,7 @@ module atg_su_fabric_n128 #(
 
 	if (HAS_ROP != 0) begin : g_n128_rop
 		atg_ex_rt #(.K(4)) u_exrt_west (
-			.clk(clk), .rst_n(rst_n),
+			.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort),
 			.c_ex_valid(c_ex_v[3:0]), .c_ex_ready(c_ex_r[3:0]), .c_ex_seq(c_ex_seq[0*16 +: 64]),
 			.c_ex_xy(c_ex_xy[0*32 +: 128]), .c_ex_mask(c_ex_mask[0*4 +: 16]), .c_ex_color(c_ex_col[0*512 +: 4*512]),
 			.c_ex_color1(c_ex_col1[0*512 +: 4*512]), .c_ex_has_src1(c_ex_hs1[3:0]), .c_ex_depth(c_ex_dep[0*128 +: 512]),
@@ -1257,7 +1257,7 @@ module atg_su_fabric_n128 #(
 			.p_ex_last(bk_ex_l[0]), .p_ex_aux(bk_ex_aux[0*167 +: 167]), .p_ex_next(w_ex_next)
 		);
 		atg_ex_rt #(.K(4)) u_exrt_east (
-			.clk(clk), .rst_n(rst_n),
+			.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort),
 			.c_ex_valid(c_ex_v[7:4]), .c_ex_ready(c_ex_r[7:4]), .c_ex_seq(c_ex_seq[4*16 +: 64]),
 			.c_ex_xy(c_ex_xy[4*32 +: 128]), .c_ex_mask(c_ex_mask[4*4 +: 16]), .c_ex_color(c_ex_col[4*512 +: 4*512]),
 			.c_ex_color1(c_ex_col1[4*512 +: 4*512]), .c_ex_has_src1(c_ex_hs1[7:4]), .c_ex_depth(c_ex_dep[4*128 +: 512]),
@@ -1268,7 +1268,7 @@ module atg_su_fabric_n128 #(
 			.p_ex_last(bk_ex_l[1]), .p_ex_aux(bk_ex_aux[1*167 +: 167]), .p_ex_next(w_ex_next)
 		);
 		atg_ex_rt #(.K(2)) u_exrt_root (
-			.clk(clk), .rst_n(rst_n),
+			.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort),
 			.c_ex_valid(bk_ex_v), .c_ex_ready(bk_ex_r), .c_ex_seq(bk_ex_seq),
 			.c_ex_xy(bk_ex_xy), .c_ex_mask(bk_ex_mask), .c_ex_color(bk_ex_col),
 			.c_ex_color1(bk_ex_col1), .c_ex_has_src1(bk_ex_hs1), .c_ex_depth(bk_ex_dep),
@@ -1290,7 +1290,7 @@ module atg_su_fabric_n128 #(
 	endgenerate
 
 	atg_atom_rt #(.K(4), .ATOM_AW(ADDR_W-2)) u_atomrt_west (
-		.clk(clk), .rst_n(rst_n),
+		.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort),
 		.c_at_valid(c_at_v[3:0]), .c_at_ready(c_at_r[3:0]), .c_at_op(c_at_op[0*4 +: 16]),
 		.c_at_addr(c_at_addr[0*(ADDR_W-2) +: 4*(ADDR_W-2)]), .c_at_a(c_at_a[0*32 +: 128]), .c_at_b(c_at_b[0*32 +: 128]), .c_at_stage(c_at_stage[0*2 +: 8]),
 		.c_at_rsp_valid(c_at_rsp_v[3:0]), .c_at_old(bk_at_old[0*32 +: 32]), .c_at_error(bk_at_err[0]),
@@ -1299,7 +1299,7 @@ module atg_su_fabric_n128 #(
 		.p_at_rsp_valid(bk_at_rsp_v[0]), .p_at_old(w_at_old), .p_at_error(w_at_err)
 	);
 	atg_atom_rt #(.K(4), .ATOM_AW(ADDR_W-2)) u_atomrt_east (
-		.clk(clk), .rst_n(rst_n),
+		.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort),
 		.c_at_valid(c_at_v[7:4]), .c_at_ready(c_at_r[7:4]), .c_at_op(c_at_op[4*4 +: 16]),
 		.c_at_addr(c_at_addr[4*(ADDR_W-2) +: 4*(ADDR_W-2)]), .c_at_a(c_at_a[4*32 +: 128]), .c_at_b(c_at_b[4*32 +: 128]), .c_at_stage(c_at_stage[4*2 +: 8]),
 		.c_at_rsp_valid(c_at_rsp_v[7:4]), .c_at_old(bk_at_old[1*32 +: 32]), .c_at_error(bk_at_err[1]),
@@ -1308,7 +1308,7 @@ module atg_su_fabric_n128 #(
 		.p_at_rsp_valid(bk_at_rsp_v[1]), .p_at_old(w_at_old), .p_at_error(w_at_err)
 	);
 	atg_atom_rt #(.K(2), .ATOM_AW(ADDR_W-2)) u_atomrt_root (
-		.clk(clk), .rst_n(rst_n),
+		.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort),
 		.c_at_valid(bk_at_v), .c_at_ready(bk_at_r), .c_at_op(bk_at_op),
 		.c_at_addr(bk_at_addr), .c_at_a(bk_at_a), .c_at_b(bk_at_b), .c_at_stage(bk_at_stage),
 		.c_at_rsp_valid(bk_at_rsp_v), .c_at_old(w_at_old), .c_at_error(w_at_err),

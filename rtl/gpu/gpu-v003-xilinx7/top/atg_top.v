@@ -1992,36 +1992,36 @@ wire [ATOM_PORTS*2-1:0] su_at_stage;
 	/* Inter-module NoC / registered repeaters when USE_NOC_FABRIC != 0 */
 	generate
 		if (USE_NOC_FABRIC != 0) begin : g_noc_inter_rep
-			am_skid #(.WIDTH(62), .RST_DATA(0)) u_prim_rep (
-				.clk(clk), .rst_n(core_rst_n),
+			atg_ex_rt_skid #(.WIDTH(62), .SL_S(7)) u_prim_rep (
+				.clk(clk), .rst_n(core_rst_n), .flush(sess_abort),
 				.in_valid(vf_prim_valid), .in_ready(vf_prim_ready),
 				.in_data({vf_prim_id, vf_prim_vtx, vf_prim_free, vf_prim_last}),
 				.out_valid(prim_valid), .out_ready(prim_ready),
 				.out_data({prim_id, prim_vtx, prim_free, prim_last})
 			);
-			am_skid #(.WIDTH(181), .RST_DATA(0)) u_dx_rep (
-				.clk(clk), .rst_n(core_rst_n),
+			atg_ex_rt_skid #(.WIDTH(181), .SL_S(7)) u_dx_rep (
+				.clk(clk), .rst_n(core_rst_n), .flush(sess_abort),
 				.in_valid(rx_dx_valid), .in_ready(rx_dx_ready),
 				.in_data({rx_dx_seq, rx_dx_xy, rx_dx_mask, rx_dx_depth, rx_dx_last}),
 				.out_valid(dx_valid), .out_ready(dx_ready),
 				.out_data({dx_seq, dx_xy, dx_mask, dx_depth, dx_last})
 			);
-			am_skid #(.WIDTH(715), .RST_DATA(0)) u_tx_rep (
-				.clk(clk), .rst_n(core_rst_n),
+			atg_ex_rt_skid #(.WIDTH(715), .SL_S(7)) u_tx_rep (
+				.clk(clk), .rst_n(core_rst_n), .flush(sess_abort),
 				.in_valid(su_tx_valid), .in_ready(su_tx_ready),
 				.in_data({su_tx_op, su_tx_slot, su_tx_samp_slot, su_tx_vs, su_tx_cs, su_tx_mask, su_tx_coord, su_tx_off, su_tx_tag, su_tx_last}),
 				.out_valid(tx_valid), .out_ready(tx_ready),
 				.out_data({tx_op, tx_slot, tx_samp_slot, tx_vs, tx_cs, tx_mask, tx_coord, tx_off, tx_tag, tx_last})
 			);
-			am_skid #(.WIDTH(529), .RST_DATA(0)) u_tr_rep (
-				.clk(clk), .rst_n(core_rst_n),
+			atg_ex_rt_skid #(.WIDTH(529), .SL_S(7)) u_tr_rep (
+				.clk(clk), .rst_n(core_rst_n), .flush(sess_abort),
 				.in_valid(tu_tr_valid), .in_ready(tu_tr_ready),
 				.in_data({tu_tr_tag, tu_tr_data, tu_tr_last}),
 				.out_valid(tr_valid), .out_ready(tr_ready),
 				.out_data({tr_tag, tr_data, tr_last})
 			);
-			am_skid #(.WIDTH(1373), .RST_DATA(0)) u_ex_rep (
-				.clk(clk), .rst_n(core_rst_n),
+			atg_ex_rt_skid #(.WIDTH(1373), .SL_S(7)) u_ex_rep (
+				.clk(clk), .rst_n(core_rst_n), .flush(sess_abort),
 				.in_valid(su_ex_valid), .in_ready(su_ex_ready),
 				.in_data({su_ex_seq, su_ex_xy, su_ex_mask, su_ex_color, su_ex_color1, su_ex_has_src1, su_ex_depth, su_ex_aux, su_ex_last}),
 				.out_valid(ex_valid), .out_ready(ex_ready),
@@ -2031,6 +2031,8 @@ wire [ATOM_PORTS*2-1:0] su_at_stage;
 			always @(posedge clk or negedge core_rst_n) begin
 				if (!core_rst_n)
 					ex_next_r <= 16'd0;
+				else if (sess_abort)
+					ex_next_r <= 16'd0;
 				else
 					ex_next_r <= rop_ex_next;
 			end
@@ -2038,8 +2040,8 @@ wire [ATOM_PORTS*2-1:0] su_at_stage;
 
 			genvar gat;
 			for (gat = 0; gat < ATOM_PORTS; gat = gat + 1) begin : g_at_rep
-				am_skid #(.WIDTH(70 + ATOM_AW), .RST_DATA(0)) u_at_req_rep (
-					.clk(clk), .rst_n(core_rst_n),
+				atg_ex_rt_skid #(.WIDTH(70 + ATOM_AW), .SL_S(7)) u_at_req_rep (
+					.clk(clk), .rst_n(core_rst_n), .flush(sess_abort),
 					.in_valid(su_at_valid[gat]), .in_ready(su_at_ready[gat]),
 					.in_data({su_at_op[gat*4 +: 4], su_at_addr[gat*ATOM_AW +: ATOM_AW], su_at_a[gat*32 +: 32], su_at_b[gat*32 +: 32], su_at_stage[gat*2 +: 2]}),
 					.out_valid(at_valid[gat]), .out_ready(at_ready[gat]),
@@ -2051,6 +2053,10 @@ wire [ATOM_PORTS*2-1:0] su_at_stage;
 		reg at_error_r;
 			always @(posedge clk or negedge core_rst_n) begin
 				if (!core_rst_n) begin
+					at_rsp_valid_r <= {ATOM_PORTS{1'b0}};
+					at_old_r       <= 32'd0;
+					at_error_r     <= 1'b0;
+				end else if (sess_abort) begin
 					at_rsp_valid_r <= {ATOM_PORTS{1'b0}};
 					at_old_r       <= 32'd0;
 					at_error_r     <= 1'b0;
@@ -2947,7 +2953,7 @@ localparam SU_PT_ENTRIES = (NSU >= 8) ? 256 : ((NSU >= 4) ? 128 : 64);
 				wire [95:0] l1_fl_info;
 
 				atg_warp_dist #(.K(NSU)) u_wdist (
-					.clk(clk), .rst_n(core_rst_n),
+					.clk(clk), .rst_n(core_rst_n), .sess_abort(sess_abort),
 					.p_vl_req(dist_vl_req), .p_vl_gnt(dist_vl_gnt), .p_vl_ptbase(), .p_vl_avail(dist_vl_avail),
 					.p_vl_we(vl_we), .p_vl_reg(vl_reg), .p_vl_lane(vl_lane), .p_vl_data(vl_data),
 					.p_vl_go(vl_go), .p_vl_mask(vl_mask), .p_vl_go_ptbase(vl_ptbase_hold),
@@ -2980,7 +2986,7 @@ localparam SU_PT_ENTRIES = (NSU >= 8) ? 256 : ((NSU >= 4) ? 128 : 64);
 					assign su_fl_info_v[gs*96 +: 96] = l1_fl_info;
 				end
 				atg_pt_exp_rt #(.K(NSU), .W(SU_PT_W)) u_ptrt (
-					.clk(clk), .rst_n(core_rst_n),
+					.clk(clk), .rst_n(core_rst_n), .sess_abort(sess_abort),
 					.c_valid(su_pt_exp_valid_v), .c_ready(su_pt_exp_ready_v), .c_data(su_pt_exp_data_v),
 					.p_valid(sp_pt_exp_valid), .p_ready(sp_pt_exp_ready), .p_data(sp_pt_exp_data)
 				);
@@ -2996,7 +3002,7 @@ localparam SU_PT_ENTRIES = (NSU >= 8) ? 256 : ((NSU >= 4) ? 128 : 64);
 			wire [NG*SU_PT_W-1:0] w_pt_d;
 
 				atg_warp_dist #(.K(NG)) u_wdist_root (
-					.clk(clk), .rst_n(core_rst_n),
+					.clk(clk), .rst_n(core_rst_n), .sess_abort(sess_abort),
 					.p_vl_req(dist_vl_req), .p_vl_gnt(dist_vl_gnt), .p_vl_ptbase(), .p_vl_avail(dist_vl_avail),
 					.p_vl_we(vl_we), .p_vl_reg(vl_reg), .p_vl_lane(vl_lane), .p_vl_data(vl_data),
 					.p_vl_go(vl_go), .p_vl_mask(vl_mask), .p_vl_go_ptbase(vl_ptbase_hold),
@@ -3014,7 +3020,7 @@ localparam SU_PT_ENTRIES = (NSU >= 8) ? 256 : ((NSU >= 4) ? 128 : 64);
 					.c_fl_go(w_fl_go), .c_fl_mask(w_fl_mask), .c_fl_info(w_fl_info)
 				);
 				atg_pt_exp_rt #(.K(NG), .W(SU_PT_W)) u_ptrt_root (
-					.clk(clk), .rst_n(core_rst_n),
+					.clk(clk), .rst_n(core_rst_n), .sess_abort(sess_abort),
 					.c_valid(w_pt_v), .c_ready(w_pt_r), .c_data(w_pt_d),
 					.p_valid(sp_pt_exp_valid), .p_ready(sp_pt_exp_ready), .p_data(sp_pt_exp_data)
 				);
@@ -3055,7 +3061,7 @@ localparam SU_PT_ENTRIES = (NSU >= 8) ? 256 : ((NSU >= 4) ? 128 : 64);
 					wire [5:0] g_fl_reg; wire [4:0] g_fl_lane;
 						wire [31:0] g_fl_data, g_fl_pw_data, g_fl_mask; wire [11:0] g_fl_pw_addr; wire [95:0] g_fl_info;
 						atg_warp_dist #(.K(GS)) u_wdist_l2 (
-							.clk(clk), .rst_n(core_rst_n),
+							.clk(clk), .rst_n(core_rst_n), .sess_abort(sess_abort),
 							.p_vl_req(w_vl_req[gg]), .p_vl_gnt(w_vl_gnt[gg]), .p_vl_ptbase(w_vl_ptbase[gg*8 +: 8]), .p_vl_avail(w_vl_avail[gg]),
 							.p_vl_we(w_vl_we[gg]), .p_vl_reg(w_vl_reg), .p_vl_lane(w_vl_lane), .p_vl_data(w_vl_data),
 							.p_vl_go(w_vl_go[gg]), .p_vl_mask(w_vl_mask), .p_vl_go_ptbase(w_vl_go_ptbase),
@@ -3088,7 +3094,7 @@ localparam SU_PT_ENTRIES = (NSU >= 8) ? 256 : ((NSU >= 4) ? 128 : 64);
 							assign su_fl_info_v[(GB+gl)*96 +: 96] = g_fl_info;
 						end
 						atg_pt_exp_rt #(.K(GS), .W(SU_PT_W)) u_ptrt_l2 (
-							.clk(clk), .rst_n(core_rst_n),
+							.clk(clk), .rst_n(core_rst_n), .sess_abort(sess_abort),
 							.c_valid(su_pt_exp_valid_v[GB +: GS]),
 							.c_ready(su_pt_exp_ready_v[GB +: GS]),
 							.c_data(su_pt_exp_data_v[GB*SU_PT_W +: GS*SU_PT_W]),
@@ -3135,7 +3141,7 @@ localparam SU_PT_ENTRIES = (NSU >= 8) ? 256 : ((NSU >= 4) ? 128 : 64);
 		if (HAS_TU != 0) begin : g_sp_tu
 			if (NG == 1) begin : g_tu_l1
 				atg_tx_rt #(.K(NSU), .TBIT(14)) u_txrt (
-					.clk(clk), .rst_n(core_rst_n),
+					.clk(clk), .rst_n(core_rst_n), .sess_abort(sess_abort),
 					.c_tx_valid(su_tx_valid_v), .c_tx_ready(su_tx_ready_v),
 					.c_tx_op(su_tx_op_v), .c_tx_slot(su_tx_slot_v), .c_tx_samp_slot(su_tx_samp_slot_v),
 					.c_tx_vs(su_tx_vs_v), .c_tx_cs(su_tx_cs_v), .c_tx_mask(su_tx_mask_v), .c_tx_coord(su_tx_coord_v),
@@ -3156,7 +3162,7 @@ localparam SU_PT_ENTRIES = (NSU >= 8) ? 256 : ((NSU >= 4) ? 128 : 64);
 			wire [NG-1:0] w_tr_v, w_tr_r, w_tr_l;
 			wire [NG*16-1:0] w_tr_tag; wire [NG*512-1:0] w_tr_data;
 				atg_tx_rt #(.K(NG), .TBIT(14)) u_txrt_root (
-					.clk(clk), .rst_n(core_rst_n),
+					.clk(clk), .rst_n(core_rst_n), .sess_abort(sess_abort),
 					.c_tx_valid(w_tx_v), .c_tx_ready(w_tx_r), .c_tx_op(w_tx_op), .c_tx_slot(w_tx_slot),
 					.c_tx_samp_slot(w_tx_samp), .c_tx_vs(w_tx_vs), .c_tx_cs(w_tx_cs), .c_tx_mask(w_tx_mask),
 					.c_tx_coord(w_tx_coord), .c_tx_off(w_tx_off), .c_tx_tag(w_tx_tag), .c_tx_last(w_tx_l),
@@ -3191,7 +3197,7 @@ localparam SU_PT_ENTRIES = (NSU >= 8) ? 256 : ((NSU >= 4) ? 128 : 64);
 					assign su_tr_last_v[GB] = w_tr_l[gg];
 					end else begin : g_tgsn
 						atg_tx_rt #(.K(GS), .TBIT(12)) u_txrt_l2 (
-							.clk(clk), .rst_n(core_rst_n),
+							.clk(clk), .rst_n(core_rst_n), .sess_abort(sess_abort),
 							.c_tx_valid(su_tx_valid_v[GB +: GS]), .c_tx_ready(su_tx_ready_v[GB +: GS]),
 							.c_tx_op(su_tx_op_v[GB*8 +: GS*8]), .c_tx_slot(su_tx_slot_v[GB*16 +: GS*16]),
 							.c_tx_samp_slot(su_tx_samp_slot_v[GB*16 +: GS*16]), .c_tx_vs(su_tx_vs_v[GB +: GS]), .c_tx_cs(su_tx_cs_v[GB +: GS]),
@@ -3239,7 +3245,7 @@ localparam SU_PT_ENTRIES = (NSU >= 8) ? 256 : ((NSU >= 4) ? 128 : 64);
 			if (NG == 1) begin : g_rop_l1
 			wire [15:0] c_ex_next_w;
 				atg_ex_rt #(.K(NSU)) u_exrt (
-					.clk(clk), .rst_n(core_rst_n),
+					.clk(clk), .rst_n(core_rst_n), .sess_abort(sess_abort),
 					.c_ex_valid(su_ex_valid_v), .c_ex_ready(su_ex_ready_v),
 					.c_ex_seq(su_ex_seq_v), .c_ex_xy(su_ex_xy_v), .c_ex_mask(su_ex_mask_v),
 					.c_ex_color(su_ex_color_v), .c_ex_color1(su_ex_color1_v),
@@ -3258,7 +3264,7 @@ localparam SU_PT_ENTRIES = (NSU >= 8) ? 256 : ((NSU >= 4) ? 128 : 64);
 				wire [NG*512-1:0] w_ex_col, w_ex_col1; wire [NG*128-1:0] w_ex_dep; wire [NG*167-1:0] w_ex_aux;
 			wire [15:0] w_ex_next;
 				atg_ex_rt #(.K(NG)) u_exrt_root (
-					.clk(clk), .rst_n(core_rst_n),
+					.clk(clk), .rst_n(core_rst_n), .sess_abort(sess_abort),
 					.c_ex_valid(w_ex_v), .c_ex_ready(w_ex_r), .c_ex_seq(w_ex_seq),
 					.c_ex_xy(w_ex_xy), .c_ex_mask(w_ex_mask), .c_ex_color(w_ex_col),
 					.c_ex_color1(w_ex_col1), .c_ex_has_src1(w_ex_hs1), .c_ex_depth(w_ex_dep),
@@ -3287,7 +3293,7 @@ localparam SU_PT_ENTRIES = (NSU >= 8) ? 256 : ((NSU >= 4) ? 128 : 64);
 					end else begin : g_egsn
 					wire [15:0] g_ex_next;
 						atg_ex_rt #(.K(GS)) u_exrt_l2 (
-							.clk(clk), .rst_n(core_rst_n),
+							.clk(clk), .rst_n(core_rst_n), .sess_abort(sess_abort),
 							.c_ex_valid(su_ex_valid_v[GB +: GS]), .c_ex_ready(su_ex_ready_v[GB +: GS]),
 							.c_ex_seq(su_ex_seq_v[GB*16 +: GS*16]), .c_ex_xy(su_ex_xy_v[GB*32 +: GS*32]),
 							.c_ex_mask(su_ex_mask_v[GB*4 +: GS*4]), .c_ex_color(su_ex_color_v[GB*512 +: GS*512]),

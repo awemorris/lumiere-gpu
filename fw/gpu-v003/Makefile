@@ -1,4 +1,4 @@
-# Builds the CP firmware (fw/cp/) into the BRAM init images of atg_cpu:
+# Builds the CP firmware (fw/gpu-v003/) into the BRAM init images of atg_cpu:
 # images/atg1-cp-kc705.imem.hex (32768 words) and .dmem.hex (16384 words),
 # and .dmem.b0.hex .. .dmem.b3.hex (the same DMEM image split into its four
 # byte columns, 16384 lines of two hex digits each; b0 = bits 7:0).
@@ -29,13 +29,13 @@ CFLAGS := --target=riscv32-unknown-elf -march=rv32im -mabi=ilp32 -msmall-data-li
 	-Wall -Wextra -Werror -I$(ROOT)/include -I$(SRC) -DFW_LINE_BYTES=$(LINE_BYTES)u
 LTOFLAGS := -flto
 
-.PHONY: all formats programs clean
+.PHONY: all formats clean
 
 DMEM_COLS := $(foreach n,0 1 2 3,$(IMG)/atg1-cp-$(BOARD).dmem.b$(n).hex)
 
 all: $(IMG)/atg1-cp-$(BOARD).imem.hex $(IMG)/atg1-cp-$(BOARD).dmem.hex $(DMEM_COLS) $(OUT)/atg1-cp-$(BOARD).bin
 
-$(OUT)/%.c.o: %.c fw.h hw.h ghci_v003.h $(ROOT)/include/ghci_frame.h $(ROOT)/include/ghci_layout.h
+$(OUT)/%.c.o: %.c fw.h hw.h ghci_v003.h $(ROOT)/include/ghci_layout.h
 	@mkdir -p $(OUT)
 	timeout 60 $(CLANG) $(CFLAGS) $(LTOFLAGS) -c $< -o $@
 
@@ -44,7 +44,6 @@ $(OUT)/%.S.o: %.S
 	timeout 60 $(CLANG) $(CFLAGS) -c $< -o $@
 
 $(OUT)/format.c.o: formats.inc
-$(OUT)/builtin.c.o: programs.inc
 
 $(OUT)/atg1-cp.elf: $(OBJS) link.ld
 	timeout 60 $(LLD) -T $(SRC)/link.ld --gc-sections --icf=safe -mllvm -enable-machine-outliner $(OBJS) -o $@
@@ -85,9 +84,6 @@ $(IMG)/atg1-cp-$(BOARD).dmem.b%.hex: $(IMG)/atg1-cp-$(BOARD).dmem.hex
 
 formats:
 	python3 -I $(ROOT)/mk/fw-formats.py
-
-programs:
-	python3 -I $(ROOT)/mk/fw-programs.py
 
 clean:
 	rm -rf $(ROOT)/build/fw-gpu-v003

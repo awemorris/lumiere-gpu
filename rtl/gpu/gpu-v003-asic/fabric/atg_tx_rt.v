@@ -24,6 +24,7 @@ module atg_tx_rt #(
 ) (
 	input wire clk,
 	input wire rst_n,
+	input wire sess_abort,
 
 	/* Child SU texture ports (packed, child 0 in low bits) */
 	input wire [K-1:0] c_tx_valid,
@@ -110,7 +111,7 @@ module atg_tx_rt #(
 				c_tx_last[gk]
 			};
 			atg_ex_rt_skid #(.WIDTH(TX_W), .SL_S(7)) u_tx_sk (
-				.clk(clk), .rst_n(rst_n_b[gk]),
+				.clk(clk), .rst_n(rst_n_b[gk]), .flush(sess_abort),
 				.in_valid(c_tx_valid[gk]), .in_ready(c_tx_ready[gk]),
 				.in_data(in_vec),
 				.out_valid(sk_v[gk]), .out_ready(sk_r[gk]),
@@ -200,6 +201,9 @@ module atg_tx_rt #(
 		if (!rst_n_b[2*K+2]) begin
 			g1_v_r  <= 1'b0;
 			g1_oh_r <= {K{1'b0}};
+		end else if (sess_abort) begin
+			g1_v_r  <= 1'b0;
+			g1_oh_r <= {K{1'b0}};
 		end else begin
 			if (!g1_v_r) begin
 				g1_v_r  <= any_cand;
@@ -213,6 +217,9 @@ module atg_tx_rt #(
 	(* keep = "true", equivalent_register_removal = "no" *) reg g1_v_rep_ctl_lo, g1_v_rep_ctl_hi;
 	always @(posedge clk or negedge rst_n_b[2*K+2]) begin
 		if (!rst_n_b[2*K+2]) begin
+			g1_v_rep_ctl_lo <= 1'b0;
+			g1_v_rep_ctl_hi <= 1'b0;
+		end else if (sess_abort) begin
 			g1_v_rep_ctl_lo <= 1'b0;
 			g1_v_rep_ctl_hi <= 1'b0;
 		end else begin
@@ -229,6 +236,8 @@ module atg_tx_rt #(
 
 	always @(posedge clk or negedge rst_n_b[2*K+4]) begin
 		if (!rst_n_b[2*K+4]) begin
+			g1_v_rep <= 16'd0;
+		end else if (sess_abort) begin
 			g1_v_rep <= 16'd0;
 		end else begin
 			if (!g1_v_rep_ctl_lo)
@@ -247,6 +256,10 @@ module atg_tx_rt #(
 			grant_v_r  <= 1'b0;
 			grant_oh_r <= {K{1'b0}};
 			rr_ge_r    <= {K{1'b1}};
+		end else if (sess_abort) begin
+			grant_v_r  <= 1'b0;
+			grant_oh_r <= {K{1'b0}};
+			rr_ge_r    <= {K{1'b1}};
 		end else begin
 			grant_oh_r <= g1_oh_r;
 			if (g1_v_r && !grant_v_r) begin
@@ -259,7 +272,7 @@ module atg_tx_rt #(
 	end
 
 	atg_ex_rt_skid #(.WIDTH(TX_W), .SL_S(7)) u_tx_out_sk (
-		.clk(clk), .rst_n(rst_n_b[2*K]),
+		.clk(clk), .rst_n(rst_n_b[2*K]), .flush(sess_abort),
 		.in_valid(pick_valid), .in_ready(out_in_ready),
 		.in_data(mux_tx),
 		.out_valid(p_tx_valid), .out_ready(p_tx_ready),
@@ -272,7 +285,7 @@ module atg_tx_rt #(
 	wire [TR_W-1:0] pr_d;
 
 	atg_ex_rt_skid #(.WIDTH(TR_W), .SL_S(10)) u_tr_in_sk (
-		.clk(clk), .rst_n(rst_n_b[2*K+1]),
+		.clk(clk), .rst_n(rst_n_b[2*K+1]), .flush(sess_abort),
 		.in_valid(p_tr_valid), .in_ready(p_tr_ready),
 		.in_data({p_tr_tag, p_tr_data, p_tr_last}),
 		.out_valid(pr_v), .out_ready(pr_r),
@@ -288,7 +301,7 @@ module atg_tx_rt #(
 		for (gk = 0; gk < K; gk = gk + 1) begin : g_tr_sk
 			wire [TR_W-1:0] c_out;
 			atg_ex_rt_skid #(.WIDTH(TR_W), .SL_S(10)) u_tr_out_sk (
-				.clk(clk), .rst_n(rst_n_b[K+gk]),
+				.clk(clk), .rst_n(rst_n_b[K+gk]), .flush(sess_abort),
 				.in_valid(pr_v && (dst == gk[KW-1:0])), .in_ready(cr_in_r[gk]),
 				.in_data(pr_d),
 				.out_valid(c_tr_valid[gk]), .out_ready(c_tr_ready[gk]),
@@ -310,6 +323,7 @@ module atg_tx_rt_skid #(
 ) (
 	input wire clk,
 	input wire rst_n,
+	input wire flush,
 	input wire in_valid,
 	output wire in_ready,
 	input wire [WIDTH-1:0] in_data,
@@ -335,6 +349,8 @@ module atg_tx_rt_skid #(
 
 	wire [N_TOP-1:0]   t_skid_rdy, t_pass_ok, t_in_rdy;
 	wire [N_QUAD-1:0]  q_skid_rdy, q_pass_ok, q_in_rdy;
+	(* keep = "true" *) wire [N_TOP-1:0]  t_flush;
+	(* keep = "true" *) wire [N_QUAD-1:0] q_flush;
 	wire [SKID_SL-1:0] s_skid_rdy, s_pass_ok, s_in_rdy;
 	wire [SKID_SL-1:0] load_out_v, load_skid_v;
 
@@ -347,11 +363,16 @@ module atg_tx_rt_skid #(
 				else
 					rst_t[gt] <= 1'b1;
 			end
+			assign t_flush[gt]    = flush;
 			assign t_skid_rdy[gt] = skid_valid_t[gt] && out_ready;
 			assign t_pass_ok[gt]  = out_ready || !out_valid_t[gt];
 			assign t_in_rdy[gt]   = in_valid && in_ready_t[gt];
 			always @(posedge clk or negedge rst_t[gt]) begin
 				if (!rst_t[gt]) begin
+					skid_valid_t[gt] <= 1'b0;
+					out_valid_t[gt]  <= 1'b0;
+					in_ready_t[gt]   <= 1'b1;
+				end else if (t_flush[gt]) begin
 					skid_valid_t[gt] <= 1'b0;
 					out_valid_t[gt]  <= 1'b0;
 					in_ready_t[gt]   <= 1'b1;
@@ -377,11 +398,16 @@ module atg_tx_rt_skid #(
 				else
 					rst_q[gq] <= 1'b1;
 			end
+			assign q_flush[gq]    = t_flush[TIDX];
 			assign q_skid_rdy[gq] = t_skid_rdy[TIDX] && skid_valid_q[gq];
 			assign q_pass_ok[gq]  = t_pass_ok[TIDX] || !out_valid_q[gq];
 			assign q_in_rdy[gq]   = t_in_rdy[TIDX] && in_ready_q[gq];
 			always @(posedge clk or negedge rst_q[gq]) begin
 				if (!rst_q[gq]) begin
+					skid_valid_q[gq] <= 1'b0;
+					out_valid_q[gq]  <= 1'b0;
+					in_ready_q[gq]   <= 1'b1;
+				end else if (q_flush[gq]) begin
 					skid_valid_q[gq] <= 1'b0;
 					out_valid_q[gq]  <= 1'b0;
 					in_ready_q[gq]   <= 1'b1;
@@ -433,6 +459,11 @@ module atg_tx_rt_skid #(
 			end
 			always @(posedge clk or negedge rst_sl[gs]) begin
 				if (!rst_sl[gs]) begin
+					skid_valid_sl_r[gs] <= 1'b0;
+					skid_valid_sl_b[gs] <= 1'b0;
+					out_valid_sl_r[gs]  <= 1'b0;
+					in_ready_sl_r[gs]   <= 1'b1;
+				end else if (q_flush[QIDX]) begin
 					skid_valid_sl_r[gs] <= 1'b0;
 					skid_valid_sl_b[gs] <= 1'b0;
 					out_valid_sl_r[gs]  <= 1'b0;

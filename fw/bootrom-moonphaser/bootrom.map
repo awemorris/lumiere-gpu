@@ -1,11 +1,14 @@
 
 Discarded input sections
 
- .text          0x0000000000000000        0x0 /tmp/ccUcWyRT.o
- .data          0x0000000000000000        0x0 /tmp/ccUcWyRT.o
- .bss           0x0000000000000000        0x0 /tmp/ccUcWyRT.o
- .data          0x0000000000000000        0x0 /tmp/ccWSgmW1.o
- .eh_frame      0x0000000000000000       0x68 /tmp/ccWSgmW1.o
+ .text          0x0000000000000000        0x0 /tmp/ccLpBFmA.o
+ .data          0x0000000000000000        0x0 /tmp/ccLpBFmA.o
+ .bss           0x0000000000000000        0x0 /tmp/ccLpBFmA.o
+ .data          0x0000000000000000        0x0 /tmp/ccux6HJw.o
+ .comment       0x0000000000000000       0x20 /tmp/ccux6HJw.o
+ .note.GNU-stack
+                0x0000000000000000        0x0 /tmp/ccux6HJw.o
+ .eh_frame      0x0000000000000000       0xe8 /tmp/ccux6HJw.o
 
 Memory Configuration
 
@@ -16,66 +19,58 @@ OCM              0x0000000000020000 0x0000000000008000 xrw
 
 Linker script and memory map
 
-LOAD /tmp/ccUcWyRT.o
-LOAD /tmp/ccWSgmW1.o
+LOAD /tmp/ccLpBFmA.o
+LOAD /tmp/ccux6HJw.o
 
-.text           0x0000000000010000      0xc30
+.text           0x0000000000010000     0x10c8
  *(.text.init)
- .text.init     0x0000000000010000       0xc8 /tmp/ccUcWyRT.o
+ .text.init     0x0000000000010000      0x120 /tmp/ccLpBFmA.o
                 0x0000000000010000                _start
-                0x00000000000100c0                _trap_handler
+                0x0000000000010100                _trap_handler
  *(.text .text.*)
- .text          0x00000000000100c8      0xb64 /tmp/ccWSgmW1.o
-                0x00000000000101c4                bootrom_main
-                0x0000000000010c30                . = ALIGN (0x8)
- *fill*         0x0000000000010c2c        0x4 
+ .text          0x0000000000010120      0xfa4 /tmp/ccux6HJw.o
+                0x0000000000010358                bootrom_trap
+                0x00000000000103cc                bootrom_main
+                0x00000000000110c8                . = ALIGN (0x8)
+ *fill*         0x00000000000110c4        0x4 
 
-.rodata         0x0000000000010c30      0x1b8
+.rodata         0x00000000000110c8      0x280
  *(.rodata .rodata.* .srodata .srodata.*)
  .rodata.str1.8
-                0x0000000000010c30      0x19e /tmp/ccWSgmW1.o
- *fill*         0x0000000000010dce        0x2 
- .rodata        0x0000000000010dd0       0x11 /tmp/ccWSgmW1.o
-                0x0000000000010de8                . = ALIGN (0x8)
- *fill*         0x0000000000010de1        0x7 
-                0x0000000000010e0c                _data_lma = LOADADDR (.data)
+                0x00000000000110c8      0x266 /tmp/ccux6HJw.o
+ *fill*         0x000000000001132e        0x2 
+ .rodata        0x0000000000011330       0x11 /tmp/ccux6HJw.o
+                0x0000000000011348                . = ALIGN (0x8)
+ *fill*         0x0000000000011341        0x7 
 
-.note.gnu.build-id
-                0x0000000000010de8       0x24
- .note.gnu.build-id
-                0x0000000000010de8       0x24 /tmp/ccUcWyRT.o
-
-.rela.dyn       0x0000000000010e10        0x0
+.rela.dyn       0x0000000000011348        0x0
  .rela.text.init
-                0x0000000000010e10        0x0 /tmp/ccUcWyRT.o
+                0x0000000000011348        0x0 /tmp/ccLpBFmA.o
 
-.data           0x0000000000020000        0x0 load address 0x0000000000010e0c
+.data           0x0000000000020000        0x0 load address 0x0000000000011348
                 0x0000000000020000                _data_start = .
  *(.data .data.* .sdata .sdata.*)
                 0x0000000000020000                . = ALIGN (0x8)
                 0x0000000000020000                _data_end = .
+                0x0000000000011348                _data_lma = LOADADDR (.data)
 
-.bss            0x0000000000020000      0x200 load address 0x0000000000010e0c
+.bss            0x0000000000020000      0x200 load address 0x0000000000011348
                 0x0000000000020000                _bss_start = .
  *(.bss .bss.* .sbss .sbss.* COMMON)
- .bss           0x0000000000020000      0x200 /tmp/ccWSgmW1.o
+ .bss           0x0000000000020000      0x200 /tmp/ccux6HJw.o
                 0x0000000000020200                . = ALIGN (0x8)
                 0x0000000000020200                _bss_end = .
                 0x0000000000027f00                _stack_top = ((ORIGIN (OCM) + LENGTH (OCM)) - 0x100)
+
+/DISCARD/
+ *(.note.*)
+ *(.comment)
+ *(.eh_frame*)
 OUTPUT(bootrom.elf elf64-littleriscv)
 
 .riscv.attributes
                 0x0000000000000000       0x35
  .riscv.attributes
-                0x0000000000000000       0x33 /tmp/ccUcWyRT.o
+                0x0000000000000000       0x33 /tmp/ccLpBFmA.o
  .riscv.attributes
-                0x0000000000000033       0x35 /tmp/ccWSgmW1.o
-
-.comment        0x0000000000000000       0x1f
- .comment       0x0000000000000000       0x1f /tmp/ccWSgmW1.o
-                                         0x20 (size before relaxing)
-
-.note.GNU-stack
-                0x0000000000000000        0x0
- .note.GNU-stack
-                0x0000000000000000        0x0 /tmp/ccWSgmW1.o
+                0x0000000000000033       0x35 /tmp/ccux6HJw.o

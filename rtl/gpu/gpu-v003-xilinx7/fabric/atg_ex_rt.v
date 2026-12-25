@@ -23,6 +23,7 @@ module atg_ex_rt #(
 ) (
 input wire clk,
 input wire rst_n,
+input wire sess_abort,
 
 	/* Child SU export ports (packed, child 0 in low bits) */
 input wire [K-1:0] c_ex_valid,
@@ -75,7 +76,7 @@ wire [K-1:0] sk_last;
 				c_ex_last[gk]
 			};
 			atg_ex_rt_skid #(.WIDTH(EX_W), .SL_S(10)) u_ex_sk (
-				.clk(clk), .rst_n(rst_n),
+				.clk(clk), .rst_n(rst_n), .flush(sess_abort),
 				.in_valid(c_ex_valid[gk]), .in_ready(c_ex_ready[gk]),
 				.in_data(in_vec),
 				.out_valid(sk_v[gk]), .out_ready(sk_r[gk]),
@@ -179,6 +180,15 @@ wire [EX_W-1:0] mux_ex;
 			grant_oh_r <= {K{1'b0}};
 			rr_ge_r    <= {K{1'b1}};
 			c_ex_next  <= 16'd0;
+		end else if (sess_abort) begin
+			g1_v_r     <= 1'b0;
+			g1_v_rep   <= 4'd0;
+			g1_oh_r    <= {K{1'b0}};
+			g1_oh_top  <= {(N_TOP*K){1'b0}};
+			grant_v_r  <= 1'b0;
+			grant_oh_r <= {K{1'b0}};
+			rr_ge_r    <= {K{1'b1}};
+			c_ex_next  <= 16'd0;
 		end else begin
 			c_ex_next  <= p_ex_next;
 			grant_oh_r <= g1_oh_r;
@@ -202,7 +212,7 @@ wire [EX_W-1:0] mux_ex;
 	end
 
 	atg_ex_rt_skid #(.WIDTH(EX_W), .SL_S(7)) u_ex_out_sk (
-		.clk(clk), .rst_n(rst_n),
+		.clk(clk), .rst_n(rst_n), .flush(sess_abort),
 		.in_valid(pick_valid), .in_ready(out_in_ready),
 		.in_data(mux_ex),
 		.out_valid(p_ex_valid), .out_ready(p_ex_ready),
@@ -219,6 +229,7 @@ module atg_ex_rt_skid #(
 ) (
 input wire clk,
 input wire rst_n,
+input wire flush,
 input wire in_valid,
 	output wire in_ready,
 input wire [WIDTH-1:0] in_data,
@@ -232,10 +243,11 @@ assign out_valid = out_valid_r;
 localparam N_SL = (WIDTH + SL_S - 1) / SL_S;
 localparam N_G1 = (N_SL + 11) / 12;
 localparam N_G0 = (N_G1 + 11) / 12;
-wire [N_G0-1:0] ordy_g0, ival_g0;
-wire [N_G1-1:0] ordy_g1, ival_g1;
+wire [N_G0-1:0] ordy_g0, ival_g0, fl_g0;
+wire [N_G1-1:0] ordy_g1, ival_g1, fl_g1;
 wire [N_SL-1:0] out_ready_g;
 wire [N_SL-1:0] in_valid_g;
+wire [N_SL-1:0] flush_g;
 wire rst_p = !rst_n;
 
 	genvar gg0, gg1, gs;
@@ -243,16 +255,19 @@ wire rst_p = !rst_n;
 		for (gg0 = 0; gg0 < N_G0; gg0 = gg0 + 1) begin : g_sk_g0
 			assign ordy_g0[gg0] = out_ready;
 			assign ival_g0[gg0] = in_valid;
+			assign fl_g0[gg0]   = flush;
 		end
 		for (gg1 = 0; gg1 < N_G1; gg1 = gg1 + 1) begin : g_sk_g1
 			assign ordy_g1[gg1] = ordy_g0[gg1 / 12];
 			assign ival_g1[gg1] = ival_g0[gg1 / 12];
+			assign fl_g1[gg1]   = fl_g0[gg1 / 12];
 		end
 		for (gs = 0; gs < N_SL; gs = gs + 1) begin : g_sk_sl
 		localparam SL_B = gs * SL_S;
 		localparam SL_W = (SL_B + SL_S <= WIDTH) ? SL_S : (WIDTH - SL_B);
 			assign out_ready_g[gs] = ordy_g1[gs / 12];
 			assign in_valid_g[gs] = ival_g1[gs / 12];
+			assign flush_g[gs]    = fl_g1[gs / 12];
 			reg [SL_W-1:0] out_d_sl;
 			reg [SL_W-1:0] skid_d_sl;
 		reg out_v_sl, skid_v_sl, in_r_sl;
@@ -262,6 +277,10 @@ wire rst_p = !rst_n;
 
 			always @(posedge clk or posedge rst_p) begin
 				if (rst_p) begin
+					out_v_sl  <= 1'b0;
+					skid_v_sl <= 1'b0;
+					in_r_sl   <= 1'b1;
+				end else if (flush_g[gs]) begin
 					out_v_sl  <= 1'b0;
 					skid_v_sl <= 1'b0;
 					in_r_sl   <= 1'b1;
@@ -294,6 +313,10 @@ wire rst_p = !rst_n;
 reg skid_valid_r;
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
+			out_valid_r  <= 1'b0;
+			skid_valid_r <= 1'b0;
+			in_ready_r   <= 1'b1;
+		end else if (flush) begin
 			out_valid_r  <= 1'b0;
 			skid_valid_r <= 1'b0;
 			in_ready_r   <= 1'b1;

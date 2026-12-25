@@ -468,6 +468,7 @@ module atg_cp #(
 
 	wire s_run, s_halt, s_step, s_open, s_quiesce, s_mc_flush, s_ctrl_irq_global;
 	wire s_ring_fault, s_seq_fault, s_fence_fault, s_disp_fault;
+	wire fw_active_eff, v_done_ring;
 	wire s_i_rsp_write, s_i_rsp_error;
 `ifdef SYNTH_KINTEX7
 	reg hcr_we_ctl, hcr_we_fence, hcr_we_dbg, hcr_we_disp, hcr_we_irq;
@@ -565,8 +566,8 @@ module atg_cp #(
 	LUT1 #(.INIT(2'h2)) u_xf1_1 (.I0(x_fault[1]), .O(x_fault_b1[1]));
 
 	wire [1:0] fw_act_b;
-	LUT1 #(.INIT(2'h2)) u_fa0 (.I0(fw_active), .O(fw_act_b[0]));
-	LUT1 #(.INIT(2'h2)) u_fa1 (.I0(fw_active), .O(fw_act_b[1]));
+	LUT1 #(.INIT(2'h2)) u_fa0 (.I0(fw_active_eff), .O(fw_act_b[0]));
+	LUT1 #(.INIT(2'h2)) u_fa1 (.I0(fw_active_eff), .O(fw_act_b[1]));
 
 	wire [1:0] ring_fault_b, seq_fault_b;
 	LUT1 #(.INIT(2'h2)) u_rf0 (.I0(s_ring_fault), .O(ring_fault_b[0]));
@@ -678,8 +679,8 @@ module atg_cp #(
 	assign x_fault_b1[1] = x_fault[1];
 
 	wire [1:0] fw_act_b;
-	assign fw_act_b[0] = fw_active;
-	assign fw_act_b[1] = fw_active;
+	assign fw_act_b[0] = fw_active_eff;
+	assign fw_act_b[1] = fw_active_eff;
 
 	wire [1:0] ring_fault_b, seq_fault_b;
 	assign ring_fault_b[0] = s_ring_fault;
@@ -701,7 +702,7 @@ module atg_cp #(
 	wire [2:0] rsp_err_b = {3{s_i_rsp_error}};
 	wire [1:0] x_fault_b0 = {2{x_fault[0]}};
 	wire [1:0] x_fault_b1 = {2{x_fault[1]}};
-	wire [1:0] fw_act_b = {2{fw_active}};
+	wire [1:0] fw_act_b = {2{fw_active_eff}};
 	wire [1:0] ring_fault_b = {2{s_ring_fault}};
 	wire [1:0] seq_fault_b = {2{s_seq_fault}};
 	wire [1:0] fence_fault_b;
@@ -811,7 +812,7 @@ module atg_cp #(
 	wire [2:0] rsp_err_b = {3{s_i_rsp_error}};
 	wire [1:0] x_fault_b0 = {2{x_fault[0]}};
 	wire [1:0] x_fault_b1 = {2{x_fault[1]}};
-	wire [1:0] fw_act_b = {2{fw_active}};
+	wire [1:0] fw_act_b = {2{fw_active_eff}};
 	wire [1:0] ring_fault_b = {2{s_ring_fault}};
 	wire [1:0] seq_fault_b = {2{s_seq_fault}};
 	wire [1:0] fence_fault_b;
@@ -2433,7 +2434,7 @@ module atg_cp #(
 		.run(s_run), .halt(s_halt), .step(s_step), .open(open_ring),
 		.n_valid(s_n_valid_pre), .n_ready(s_n_ready_pre), .n_data(s_n_data_pre), .n_last(s_n_last),
 		.v_valid(v_valid), .v_addr(v_addr), .v_addr_hi(v_addr_hi), .v_dwords(v_dwords), .v_tag(s_ring_v_tag),
-		.v_hdr(v_hdr), .v_done(v_done),
+		.v_hdr(v_hdr), .v_done(v_done_ring),
 		.dma_req_valid(s_dma_req_valid), .dma_req_ready(1'b1),
 		.dma_src_base(s_dma_src_base), .dma_dst_base(s_dma_dst_base),
 		.dma_src_row_stride(s_dma_src_row_stride), .dma_dst_row_stride(s_dma_dst_row_stride),
@@ -2678,20 +2679,20 @@ module atg_cp #(
 	end
 `endif
 `ifdef SYNTH_KINTEX7
-	wire s_seq_halt = lc_halting || s_seq_abort || (lc_halted && !step_active && !s_step);
+	wire s_seq_halt = (lc_halting && !fw_active_eff) || s_seq_abort || (lc_halted && !step_active && !s_step);
 	wire step_hold_n_w = !s_seq_halt;
 	wire s_seq_halt_a_n = !s_seq_halt;
 `elsif SYNTH_KINTEX_ULTRASCALE
-	wire s_seq_halt = lc_halting || s_seq_abort || (lc_halted && !step_active && !s_step);
+	wire s_seq_halt = (lc_halting && !fw_active_eff) || s_seq_abort || (lc_halted && !step_active && !s_step);
 	wire step_hold_n_w = !s_seq_halt;
 	wire s_seq_halt_a_n = !s_seq_halt;
 `else
 	wire step_hold_n_w  = !(lc_halted && !(step_active | s_step));
-	wire s_seq_halt_a_n = !(lc_halting | s_seq_abort);
+	wire s_seq_halt_a_n = !((lc_halting && !fw_active_eff) | s_seq_abort);
 	wire s_seq_halt     = !(s_seq_halt_a_n & step_hold_n_w);
 `endif
 
-	wire s_fw_valid, s_fw_ready;
+	wire s_fw_valid, s_fw_ready, s_fw_skid_valid;
 	wire [31:0] s_fw_data;
 	wire [6:0] s_fw_side;
 
@@ -2760,6 +2761,7 @@ module atg_cp #(
 	end
 	assign fw_ready   = fw_in_ready;
 	assign s_fw_valid = fw_out_valid;
+	assign s_fw_skid_valid = fw_skid_valid;
 	assign s_fw_data  = fw_out_data;
 	assign s_fw_side  = fw_out_side;
 `elsif SYNTH_KINTEX_ULTRASCALE
@@ -2818,6 +2820,7 @@ module atg_cp #(
 	end
 	assign fw_ready   = fw_in_ready;
 	assign s_fw_valid = fw_out_valid;
+	assign s_fw_skid_valid = fw_skid_valid;
 	assign s_fw_data  = fw_out_data;
 	assign s_fw_side  = fw_out_side;
 `elsif SYNTH_ASIC
@@ -2870,6 +2873,7 @@ module atg_cp #(
 	end
 	assign fw_ready   = fw_in_ready;
 	assign s_fw_valid = fw_out_valid_b[0];
+	assign s_fw_skid_valid = fw_skid_valid_b[0];
 	assign s_fw_data  = fw_out_data;
 	assign s_fw_side  = fw_out_side;
 `else
@@ -2903,8 +2907,44 @@ module atg_cp #(
 	end
 	assign fw_ready   = fw_in_ready;
 	assign s_fw_valid = fw_out_valid;
+	assign s_fw_skid_valid = fw_skid_valid;
 	assign s_fw_data  = fw_out_data;
 	assign s_fw_side  = fw_out_side;
+`endif
+
+	/* Hold class-V packet completion until UOP_FIFO, fw skid, and sequencer drain. */
+	reg v_done_pend_r;
+	wire fw_buf_busy   = s_fw_valid || s_fw_skid_valid || fw_valid;
+	wire v_done_req    = (v_done && v_valid) || v_done_pend_r;
+	assign v_done_ring   = v_done_req && !fw_buf_busy && !s_seq_busy;
+	assign fw_active_eff = fw_active || v_done_req;
+`ifdef SYNTH_KINTEX7
+	always @(posedge clk or posedge s_core_rst_inv) begin
+		if (s_core_rst_inv)
+			v_done_pend_r <= 1'b0;
+		else if (v_done_ring)
+			v_done_pend_r <= 1'b0;
+		else if (v_done && v_valid)
+			v_done_pend_r <= 1'b1;
+	end
+`elsif SYNTH_KINTEX_ULTRASCALE
+	always @(posedge clk or posedge s_core_rst_inv) begin
+		if (s_core_rst_inv)
+			v_done_pend_r <= 1'b0;
+		else if (v_done_ring)
+			v_done_pend_r <= 1'b0;
+		else if (v_done && v_valid)
+			v_done_pend_r <= 1'b1;
+	end
+`else
+	always @(posedge clk or negedge s_core_rst_n) begin
+		if (!s_core_rst_n)
+			v_done_pend_r <= 1'b0;
+		else if (v_done_ring)
+			v_done_pend_r <= 1'b0;
+		else if (v_done && v_valid)
+			v_done_pend_r <= 1'b1;
+	end
 `endif
 
 	wire s_seq_cs_mesh;

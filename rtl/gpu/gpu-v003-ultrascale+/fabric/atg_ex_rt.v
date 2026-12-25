@@ -23,6 +23,7 @@ module atg_ex_rt #(
 ) (
 	input wire clk,
 	input wire rst_n,
+	input wire sess_abort,
 
 	/* Child SU export ports (packed, child 0 in low bits) */
 	input wire [K-1:0] c_ex_valid,
@@ -75,7 +76,7 @@ module atg_ex_rt #(
 				c_ex_last[gk]
 			};
 			atg_ex_rt_skid #(.WIDTH(EX_W), .SL_S(10)) u_ex_sk (
-				.clk(clk), .rst_n(rst_n),
+				.clk(clk), .rst_n(rst_n), .flush(sess_abort),
 				.in_valid(c_ex_valid[gk]), .in_ready(c_ex_ready[gk]),
 				.in_data(in_vec),
 				.out_valid(sk_v[gk]), .out_ready(sk_r[gk]),
@@ -179,6 +180,15 @@ module atg_ex_rt #(
 			grant_oh_r <= {K{1'b0}};
 			rr_ge_r    <= {K{1'b1}};
 			c_ex_next  <= 16'd0;
+		end else if (sess_abort) begin
+			g1_v_r     <= 1'b0;
+			g1_v_rep   <= 4'd0;
+			g1_oh_r    <= {K{1'b0}};
+			g1_oh_top  <= {(N_TOP*K){1'b0}};
+			grant_v_r  <= 1'b0;
+			grant_oh_r <= {K{1'b0}};
+			rr_ge_r    <= {K{1'b1}};
+			c_ex_next  <= 16'd0;
 		end else begin
 			c_ex_next  <= p_ex_next;
 			grant_oh_r <= g1_oh_r;
@@ -202,7 +212,7 @@ module atg_ex_rt #(
 	end
 
 	atg_ex_rt_skid #(.WIDTH(EX_W), .SL_S(7)) u_ex_out_sk (
-		.clk(clk), .rst_n(rst_n),
+		.clk(clk), .rst_n(rst_n), .flush(sess_abort),
 		.in_valid(pick_valid), .in_ready(out_in_ready),
 		.in_data(mux_ex),
 		.out_valid(p_ex_valid), .out_ready(p_ex_ready),
@@ -219,6 +229,7 @@ module atg_ex_rt_skid #(
 ) (
 	input wire clk,
 	input wire rst_n,
+	input wire flush,
 	input wire in_valid,
 	 output wire in_ready,
 	input wire [WIDTH-1:0] in_data,
@@ -229,16 +240,41 @@ module atg_ex_rt_skid #(
 `ifdef SYNTH_ASIC
 	generate
 	if (WIDTH <= 840) begin : g_am_skid
-		am_skid_usp #(.WIDTH(WIDTH), .RST_DATA(0)) u_am_skid (
-			.clk(clk),
-			.rst_n(rst_n),
-			.in_valid(in_valid),
-			.in_ready(in_ready),
-			.in_data(in_data),
-			.out_valid(out_valid),
-			.out_ready(out_ready),
-			.out_data(out_data)
-		);
+		reg in_ready_r, out_valid_r, skid_valid_r;
+		(* shreg_extract = "no" *) reg [WIDTH-1:0] out_d_r, skid_d_r;
+		wire load_out  = skid_valid_r ? out_ready : (in_valid && (out_ready || !out_valid_r));
+		wire load_skid = !skid_valid_r && !(out_ready || !out_valid_r) && in_valid && in_ready_r;
+		always @(posedge clk) begin
+			if (load_out)
+				out_d_r <= skid_valid_r ? skid_d_r : in_data;
+			if (load_skid)
+				skid_d_r <= in_data;
+		end
+		always @(posedge clk or negedge rst_n) begin
+			if (!rst_n) begin
+				in_ready_r   <= 1'b1;
+				out_valid_r  <= 1'b0;
+				skid_valid_r <= 1'b0;
+			end else if (flush) begin
+				in_ready_r   <= 1'b1;
+				out_valid_r  <= 1'b0;
+				skid_valid_r <= 1'b0;
+			end else if (skid_valid_r) begin
+				if (out_ready) begin
+					out_valid_r  <= 1'b1;
+					skid_valid_r <= 1'b0;
+					in_ready_r   <= 1'b1;
+				end
+			end else if (out_ready || !out_valid_r) begin
+				out_valid_r <= in_valid;
+			end else if (in_valid && in_ready_r) begin
+				skid_valid_r <= 1'b1;
+				in_ready_r   <= 1'b0;
+			end
+		end
+		assign in_ready  = in_ready_r;
+		assign out_valid = out_valid_r;
+		assign out_data  = out_d_r;
 	end else begin : g_wide_skid
 		localparam integer SL_W   = 6;
 		localparam integer FULL_SL = WIDTH / SL_W;
@@ -257,18 +293,23 @@ module atg_ex_rt_skid #(
 		reg [SKID_SL-1:0] skid_valid_sl, in_ready_sl;
 		(* shreg_extract = "no" *) reg [WIDTH-1:0] out_d_r, skid_d_r;
 
-		wire [N_TOP-1:0]  t_skid_rdy, t_pass_ok, t_in_rdy;
-		wire [N_QUAD-1:0] q_skid_rdy, q_pass_ok, q_in_rdy;
-		wire [N_GRP-1:0]  g_skid_rdy, g_pass_ok, g_in_rdy, g_set_skid, g_clr_skid;
-		wire [SKID_SL-1:0] load_out_v, load_skid_v;
+		wire [N_TOP-1:0]  t_skid_rdy, t_pass_ok, t_in_rdy, t_flush;
+		wire [N_QUAD-1:0] q_skid_rdy, q_pass_ok, q_in_rdy, q_flush;
+		wire [N_GRP-1:0]  g_skid_rdy, g_pass_ok, g_in_rdy, g_set_skid, g_clr_skid, g_flush;
+		wire [SKID_SL-1:0] load_out_v, load_skid_v, sl_flush;
 
 		genvar gt, gq, gg, gs;
 		for (gt = 0; gt < N_TOP; gt = gt + 1) begin : g_top
 			assign t_skid_rdy[gt] = skid_valid_t[gt] && out_ready;
 			assign t_pass_ok[gt]  = out_ready || !out_valid_t[gt];
 			assign t_in_rdy[gt]   = in_valid && in_ready_t[gt];
+			assign t_flush[gt]    = flush;
 			always @(posedge clk or negedge rst_n) begin
 				if (!rst_n) begin
+					skid_valid_t[gt] <= 1'b0;
+					out_valid_t[gt]  <= 1'b0;
+					in_ready_t[gt]   <= 1'b1;
+				end else if (t_flush[gt]) begin
 					skid_valid_t[gt] <= 1'b0;
 					out_valid_t[gt]  <= 1'b0;
 					in_ready_t[gt]   <= 1'b1;
@@ -291,8 +332,13 @@ module atg_ex_rt_skid #(
 			assign q_skid_rdy[gq] = t_skid_rdy[TIDX] && skid_valid_q[gq];
 			assign q_pass_ok[gq]  = t_pass_ok[TIDX] || !out_valid_q[gq];
 			assign q_in_rdy[gq]   = t_in_rdy[TIDX] && in_ready_q[gq];
+			assign q_flush[gq]    = t_flush[TIDX];
 			always @(posedge clk or negedge rst_n) begin
 				if (!rst_n) begin
+					skid_valid_q[gq] <= 1'b0;
+					out_valid_q[gq]  <= 1'b0;
+					in_ready_q[gq]   <= 1'b1;
+				end else if (q_flush[gq]) begin
 					skid_valid_q[gq] <= 1'b0;
 					out_valid_q[gq]  <= 1'b0;
 					in_ready_q[gq]   <= 1'b1;
@@ -317,8 +363,13 @@ module atg_ex_rt_skid #(
 			assign g_in_rdy[gg]   = q_in_rdy[QIDX] && in_ready_g[gg];
 			assign g_set_skid[gg] = !skid_valid_g[gg] && !g_pass_ok[gg] && g_in_rdy[gg];
 			assign g_clr_skid[gg] = g_skid_rdy[gg];
+			assign g_flush[gg]    = q_flush[QIDX];
 			always @(posedge clk or negedge rst_n) begin
 				if (!rst_n) begin
+					skid_valid_g[gg] <= 1'b0;
+					out_valid_g[gg]  <= 1'b0;
+					in_ready_g[gg]   <= 1'b1;
+				end else if (g_flush[gg]) begin
 					skid_valid_g[gg] <= 1'b0;
 					out_valid_g[gg]  <= 1'b0;
 					in_ready_g[gg]   <= 1'b1;
@@ -343,6 +394,7 @@ module atg_ex_rt_skid #(
 			assign load_out_v[gs]  = (g_skid_rdy[GIDX] && skid_valid_sl[gs]) ||
 				(!skid_valid_sl[gs] && g_in_rdy[GIDX] && g_pass_ok[GIDX]);
 			assign load_skid_v[gs] = g_in_rdy[GIDX] && in_ready_sl[gs];
+			assign sl_flush[gs]    = g_flush[GIDX];
 			always @(posedge clk) begin
 				if (load_out_v[gs])
 					out_d_r[B0 +: BW] <= skid_valid_sl[gs] ? skid_d_r[B0 +: BW] : in_data[B0 +: BW];
@@ -351,6 +403,9 @@ module atg_ex_rt_skid #(
 			end
 			always @(posedge clk or negedge rst_n) begin
 				if (!rst_n) begin
+					skid_valid_sl[gs] <= 1'b0;
+					in_ready_sl[gs]   <= 1'b1;
+				end else if (sl_flush[gs]) begin
 					skid_valid_sl[gs] <= 1'b0;
 					in_ready_sl[gs]   <= 1'b1;
 				end else begin
@@ -377,10 +432,11 @@ module atg_ex_rt_skid #(
 	localparam N_SL = (WIDTH + SL_S - 1) / SL_S;
 	localparam N_G1 = (N_SL + 11) / 12;
 	localparam N_G0 = (N_G1 + 11) / 12;
-	wire [N_G0-1:0] ordy_g0, ival_g0;
-	wire [N_G1-1:0] ordy_g1, ival_g1;
+	wire [N_G0-1:0] ordy_g0, ival_g0, fl_g0;
+	wire [N_G1-1:0] ordy_g1, ival_g1, fl_g1;
 	wire [N_SL-1:0] out_ready_g;
 	wire [N_SL-1:0] in_valid_g;
+	wire [N_SL-1:0] flush_g;
 	wire rst_p = !rst_n;
 
 	genvar gg0, gg1, gs;
@@ -389,24 +445,30 @@ module atg_ex_rt_skid #(
 `ifdef SYNTH_KINTEX7
 			LUT1 #(.INIT(2'b10)) u_g0_rdy (.I0(out_ready), .O(ordy_g0[gg0]));
 			LUT1 #(.INIT(2'b10)) u_g0_val (.I0(in_valid),  .O(ival_g0[gg0]));
+			LUT1 #(.INIT(2'b10)) u_g0_fl  (.I0(flush),     .O(fl_g0[gg0]));
 `elsif SYNTH_KINTEX_ULTRASCALE
 			assign ordy_g0[gg0] = out_ready;
 			assign ival_g0[gg0] = in_valid;
+			assign fl_g0[gg0]   = flush;
 `else
 			assign ordy_g0[gg0] = out_ready;
 			assign ival_g0[gg0] = in_valid;
+			assign fl_g0[gg0]   = flush;
 `endif
 		end
 		for (gg1 = 0; gg1 < N_G1; gg1 = gg1 + 1) begin : g_sk_g1
 `ifdef SYNTH_KINTEX7
 			LUT1 #(.INIT(2'b10)) u_g1_rdy (.I0(ordy_g0[gg1 / 12]), .O(ordy_g1[gg1]));
 			LUT1 #(.INIT(2'b10)) u_g1_val (.I0(ival_g0[gg1 / 12]), .O(ival_g1[gg1]));
+			LUT1 #(.INIT(2'b10)) u_g1_fl  (.I0(fl_g0[gg1 / 12]),   .O(fl_g1[gg1]));
 `elsif SYNTH_KINTEX_ULTRASCALE
 			assign ordy_g1[gg1] = ordy_g0[gg1 / 12];
 			assign ival_g1[gg1] = ival_g0[gg1 / 12];
+			assign fl_g1[gg1]   = fl_g0[gg1 / 12];
 `else
 			assign ordy_g1[gg1] = ordy_g0[gg1 / 12];
 			assign ival_g1[gg1] = ival_g0[gg1 / 12];
+			assign fl_g1[gg1]   = fl_g0[gg1 / 12];
 `endif
 		end
 		for (gs = 0; gs < N_SL; gs = gs + 1) begin : g_sk_sl
@@ -415,12 +477,15 @@ module atg_ex_rt_skid #(
 `ifdef SYNTH_KINTEX7
 			LUT1 #(.INIT(2'b10)) u_b_ordy (.I0(ordy_g1[gs / 12]), .O(out_ready_g[gs]));
 			LUT1 #(.INIT(2'b10)) u_b_ival (.I0(ival_g1[gs / 12]), .O(in_valid_g[gs]));
+			LUT1 #(.INIT(2'b10)) u_b_fl   (.I0(fl_g1[gs / 12]),   .O(flush_g[gs]));
 `elsif SYNTH_KINTEX_ULTRASCALE
 			assign out_ready_g[gs] = ordy_g1[gs / 12];
 			assign in_valid_g[gs] = ival_g1[gs / 12];
+			assign flush_g[gs]    = fl_g1[gs / 12];
 `else
 			assign out_ready_g[gs] = ordy_g1[gs / 12];
 			assign in_valid_g[gs]  = ival_g1[gs / 12];
+			assign flush_g[gs]     = fl_g1[gs / 12];
 `endif
 			(* shreg_extract = "no" *) reg [SL_W-1:0] out_d_sl;
 			(* shreg_extract = "no" *) reg [SL_W-1:0] skid_d_sl;
@@ -431,6 +496,10 @@ module atg_ex_rt_skid #(
 
 			always @(posedge clk or posedge rst_p) begin
 				if (rst_p) begin
+					out_v_sl  <= 1'b0;
+					skid_v_sl <= 1'b0;
+					in_r_sl   <= 1'b1;
+				end else if (flush_g[gs]) begin
 					out_v_sl  <= 1'b0;
 					skid_v_sl <= 1'b0;
 					in_r_sl   <= 1'b1;
@@ -463,6 +532,10 @@ module atg_ex_rt_skid #(
 	reg skid_valid_r;
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
+			out_valid_r  <= 1'b0;
+			skid_valid_r <= 1'b0;
+			in_ready_r   <= 1'b1;
+		end else if (flush) begin
 			out_valid_r  <= 1'b0;
 			skid_valid_r <= 1'b0;
 			in_ready_r   <= 1'b1;

@@ -9,7 +9,7 @@ OBJDUMP := $(CROSS)objdump
 CFLAGS  := -march=rv64i_zicsr_zifencei -mabi=lp64 -mcmodel=medany \
            -O2 -Wall -Wextra -nostdlib -nostartfiles -ffreestanding \
            -fno-pic -fno-pie -fno-builtin
-LDFLAGS := -T link.ld -nostdlib -static -no-pie -Wl,--gc-sections -Wl,-Map=bootrom.map
+LDFLAGS := -T link.ld -nostdlib -static -no-pie -Wl,--gc-sections -Wl,--build-id=none -Wl,-Map=bootrom.map
 
 .PHONY: all clean dump
 

@@ -25,6 +25,7 @@ module atg_warp_dist #(
 ) (
 input wire clk,
 input wire rst_n,
+input wire sess_abort,
 
 	/* Upstream VF vertex warp port (from Spine / parent distributor) */
 input wire p_vl_req,
@@ -139,6 +140,14 @@ reg [KW-1:0] vl_pick;
 			c_vl_go        <= {K{1'b0}};
 			c_vl_mask      <= 32'd0;
 			c_vl_go_ptbase <= 8'd0;
+		end else if (sess_abort) begin
+			vl_st          <= V_IDLE;
+			vl_rr_ge_r     <= {K{1'b1}};
+			p_vl_avail     <= 1'b0;
+			p_vl_gnt       <= 1'b0;
+			c_vl_req       <= {K{1'b0}};
+			c_vl_we        <= {K{1'b0}};
+			c_vl_go        <= {K{1'b0}};
 		end else begin
 			p_vl_avail <= |c_vl_avail;
 			p_vl_gnt   <= 1'b0;
@@ -243,6 +252,15 @@ reg [KW-1:0] fl_pick;
 			c_fl_go      <= {K{1'b0}};
 			c_fl_mask    <= 32'd0;
 			c_fl_info    <= 96'd0;
+		end else if (sess_abort) begin
+			fl_st        <= F_IDLE;
+			fl_rr_ge_r   <= {K{1'b1}};
+			p_fl_avail   <= 1'b0;
+			p_fl_gnt     <= 1'b0;
+			c_fl_req     <= {K{1'b0}};
+			c_fl_we      <= {K{1'b0}};
+			c_fl_pw_we   <= {K{1'b0}};
+			c_fl_go      <= {K{1'b0}};
 		end else begin
 			p_fl_avail <= |c_fl_avail;
 			p_fl_gnt   <= 1'b0;

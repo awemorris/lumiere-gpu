@@ -89,8 +89,6 @@ module atg_rep #(
 	localparam CTRL_W = 1 + 9 + 32 + 1 + 1 + 1 + 4 + 1 + 1 + 4; /* 55 bits */
 	localparam STAT_W = 1 + 1 + 1 + 8 + 64 + 4 + 1;             /* 80 bits */
 
-	wire rst_noc_n = rst_n && !flush;
-
 	generate
 	if (STAGES == 0) begin : g_bypass
 		assign up_req_valid    = dn_req_valid;
@@ -120,7 +118,7 @@ module atg_rep #(
 		assign out_fault_addr  = in_fault_addr;
 		assign out_fault_stage = in_fault_stage;
 		assign out_fault_wr    = in_fault_wr;
-		wire unused_byp = &{1'b0, clk, rst_noc_n, core_rst_n};
+		wire unused_byp = &{1'b0, clk, rst_n, core_rst_n, flush};
 	end else begin : g_pipe
 		wire [STAGES:0] req_v, req_r, req_l;
 		wire [FW-1:0]   req_d [0:STAGES];
@@ -153,8 +151,8 @@ module atg_rep #(
 
 		(* keep = "true", equivalent_register_removal = "no" *) reg [STAGES*2-1:0] noc_rst_b;
 		(* keep = "true", equivalent_register_removal = "no" *) reg [STAGES-1:0]   core_rst_s1;
-		always @(posedge clk or negedge rst_noc_n) begin
-			if (!rst_noc_n)
+		always @(posedge clk or negedge rst_n) begin
+			if (!rst_n)
 				noc_rst_b <= {(STAGES*2){1'b0}};
 			else
 				noc_rst_b <= {(STAGES*2){1'b1}};
@@ -169,7 +167,7 @@ module atg_rep #(
 		genvar gs;
 		for (gs = 0; gs < STAGES; gs = gs + 1) begin : g_stg
 			atg_ex_rt_skid #(.WIDTH(FW + 1), .SL_S(7)) u_req_skid (
-				.clk(clk), .rst_n(noc_rst_b[gs*2]),
+				.clk(clk), .rst_n(noc_rst_b[gs*2]), .flush(flush),
 				.in_valid(req_v[gs]), .in_ready(req_r[gs]),
 				.in_data({req_l[gs], req_d[gs]}),
 				.out_valid(req_v[gs+1]), .out_ready(req_r[gs+1]),
@@ -177,7 +175,7 @@ module atg_rep #(
 			);
 
 			atg_ex_rt_skid #(.WIDTH(RFW), .SL_S(7)) u_rsp_skid (
-				.clk(clk), .rst_n(noc_rst_b[gs*2+1]),
+				.clk(clk), .rst_n(noc_rst_b[gs*2+1]), .flush(flush),
 				.in_valid(rsp_v[gs]), .in_ready(rsp_r[gs]),
 				.in_data(rsp_d[gs]),
 				.out_valid(rsp_v[gs+1]), .out_ready(rsp_r[gs+1]),
@@ -250,9 +248,11 @@ module atg_rep #(
 			end
 		end
 
+		wire stat_out_busy;
 		assign {out_st_we, out_st_idx, out_st_wdata, out_cs_kick, out_cs_mesh,
 		        out_lc_kick, out_inv, out_scrub, out_sess_abort, out_session_id} = ctrl_w[STAGES];
-		assign {out_busy, out_scrub_busy, out_fault, out_fault_kind, out_fault_addr, out_fault_stage, out_fault_wr} = stat_w[STAGES];
+		assign {stat_out_busy, out_scrub_busy, out_fault, out_fault_kind, out_fault_addr, out_fault_stage, out_fault_wr} = stat_w[STAGES];
+		assign out_busy = stat_out_busy || (|req_v[STAGES:1]) || (|rsp_v[STAGES:1]);
 	end
 	endgenerate
 endmodule

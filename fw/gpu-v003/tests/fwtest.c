@@ -6,16 +6,15 @@
  */
 
 /*
- * fwtest.c: the CP firmware's host tests (fw/cp/tests/run.sh).  Each case
- * stages commands as the driver does, runs the frame through the
- * firmware built for the host, and checks the result records, the µops,
- * the STATE they leave and the memory the blits wrote.  Prints "PASS
- * fwtest.<case>" per case and "PASS fwtest" at the end; with -t FILE it
- * also writes the scene of the cases to FILE (fwhost.c).
+ * fwtest.c: host test suite for the pure GHCI 1.0/1.1 CP firmware (fw/gpu-v003/).
+ *
+ * Every test exercises the structured GHCI ring command protocol (`host_raw`,
+ * matching RTL `.GHCI_ONLY(1)`) plus unit tests for format.c and float.c.
  */
 
 #include "fwhost.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -23,125 +22,56 @@
 #include "../hw.h"
 #include "../ghci_v003.h"
 #include "ghci_cmd.h"
-#include "ghci_frame.h"
 #include "ghci_packets.h"
 #include "ghci_regs.h"
 #include "atg1_regs.h"
 
-/* The session the cases use, its device and its memory object. */
 #define TAG 5u
-#define DEVICE 0x10ull
-#define MEMORY 0x100ull
-#define MEMORY_BASE 0x01000000u
-#define MEMORY_BYTES 0x00800000u
-
-/* Where the diagnostics write and sum (away from the Verilator harness's ring and fence). */
-#define DIAG_ADDRESS 0x00300000u
-
-/* The protection table of the protected cases: a byte per granule of the 32 MiB memory. */
 #define TABLE_BASE 0x00200000u
-#define TABLE_GRANULES (HOST_MEM_BYTES >> 12)
-
-/* sTypes the staged structures carry (the firmware does not look at most). */
-#define ST_BUFFER 12u
-#define ST_IMAGE 14u
-#define ST_IMAGE_VIEW 15u
-#define ST_SAMPLER 31u
-#define ST_POOL 39u
-#define ST_ALLOCATE 40u
-#define ST_BEGIN 42u
-#define ST_SUBMIT 4u
 
 static int test_case(const char *name, int failures_before);
-static void open_session(void);
-static void open_protected(uint32_t slots);
-static void start_firmware(void);
-static uint32_t table_count(uint32_t slot);
-static void stage_session_memory(uint32_t index, uint64_t id, uint32_t base, uint32_t bytes, uint32_t flags);
-static void ring_grant(uint32_t tag, uint32_t access, uint32_t address, uint32_t bytes);
-static void ring_revoke(uint32_t tag, uint32_t address, uint32_t bytes);
-static void test_protection(void);
-static void stage_memory(uint32_t index);
-static void stage_buffer(uint32_t index, uint64_t id, uint64_t size, uint32_t usage);
-static void stage_bind_buffer(uint32_t index, uint64_t buffer, uint64_t offset);
-static void stage_pool_and_buffer(uint32_t index, uint64_t pool, uint64_t cmdbuf);
-static void stage_begin(uint32_t index, uint64_t cmdbuf);
-static void stage_end(uint32_t index, uint64_t cmdbuf);
-static void stage_submit(uint32_t index, uint64_t cmdbuf);
-static void test_sessions(void);
-static void test_diag(void);
-static void reply_clear(void);
-static uint32_t reply_word(uint32_t index);
-static int reply_zero_from(uint32_t first);
-static void test_buffers(void);
-static void test_images(void);
-static void test_draw(void);
-static void test_compute(int protect);
-static void test_transfer(void);
-static void test_mmu(void);
+static uint32_t v003_hdr(uint32_t op, uint32_t total_dwords, uint32_t flags);
+static void v003_raw_vm_map(uint32_t sid, uint32_t flags, uint64_t gpu_va, uint64_t phys, uint64_t size, uint64_t pt_pa, uint32_t pt_bytes, uint64_t comp_pa);
+static void v003_raw_vm_unmap(uint32_t sid, uint32_t flags, uint64_t gpu_va, uint64_t size, uint64_t comp_pa, uint32_t comp_bytes);
+static void v003_raw_session_open(uint32_t sid, uint32_t flags, uint64_t pt_pa, uint32_t pt_bytes);
+static void v003_raw_session_close(uint32_t sid);
+static void v003_raw_bind_session(uint32_t sid);
+static void v003_raw_mmu_enable(uint64_t pt_pa, uint32_t pt_bytes);
+static void v003_start_flat_vram(void);
+static void v003_start_flat_simple(void);
+static void v003_make_gfx_pso(uint32_t pso_addr);
+static void v003_bind_valid_gfx_pso(uint32_t tag, uint32_t pso_addr);
+
+static void test_ghci_mmu_sessions(void);
+static void test_ghci_prot(void);
 static void test_bind_epoch(void);
+static void test_ghci_draw_render(void);
+static void test_ghci_narrow_writes(void);
+static void test_ghci_transfer_blit_resolve(void);
+static void test_ghci_format_float(void);
 static void test_v003_flat_vram(void);
 static void test_v003_pmem_and_coherence(void);
 static void test_v003_dispatch_and_barrier2(void);
 static void test_v003_dynamic_states_and_pso(void);
 static void test_v003_render_pass2_and_scoping(void);
 static void test_v003_copy_astc_indirect_query(void);
-static void stage_compute_pipeline(uint32_t index, uint64_t id);
-static void stage_image(uint32_t index, uint64_t id, uint32_t format, uint32_t width, uint32_t height, uint32_t usage);
-static void stage_view(uint32_t index, uint64_t id, uint64_t image, uint32_t format);
-static void put_program(uint32_t address, uint32_t stage, const uint32_t *entries, uint32_t count, uint32_t push);
-static void stage_image_barrier(uint64_t cmdbuf, uint64_t image, uint32_t old_layout, uint32_t new_layout);
-static void stage_copy_region(uint32_t width, uint32_t height);
 
 int
-main(
-	int argc,
-	char **argv)
+main(void)
 {
-	int failed;
-	int tracing;
-
-	/* fwtest -t FILE: the scene of the cases to FILE as well. */
-	tracing = 0;
-	if (argc == 3 && strcmp(argv[1], "-t") == 0) {
-		tracing = 1;
-		failed = host_trace_open(argv[2]);
-		if (failed != 0) {
-			printf("FAIL fwtest: cannot write %s\n", argv[2]);
-			return 1;
-		}
-	}
-
-	/* Each case on a fresh bench and firmware. */
-	test_diag();
-	test_sessions();
-	test_buffers();
-	test_images();
-	test_draw();
-	test_compute(0);
-	test_transfer();
-	test_mmu();
-
-	/*
-	 * Session protection: not in the scene (the harness's atg_top has no
-	 * PROT capability).
-	 */
-	if (!tracing) {
-		test_bind_epoch();
-		test_compute(1);
-		test_protection();
-		test_v003_flat_vram();
-		test_v003_pmem_and_coherence();
-		test_v003_dispatch_and_barrier2();
-		test_v003_dynamic_states_and_pso();
-		test_v003_render_pass2_and_scoping();
-		test_v003_copy_astc_indirect_query();
-	}
-	failed = host_trace_close();
-	if (failed != 0) {
-		printf("FAIL fwtest: the trace's writes\n");
-		return 1;
-	}
+	test_ghci_mmu_sessions();
+	test_ghci_prot();
+	test_bind_epoch();
+	test_ghci_draw_render();
+	test_ghci_narrow_writes();
+	test_ghci_transfer_blit_resolve();
+	test_ghci_format_float();
+	test_v003_flat_vram();
+	test_v003_pmem_and_coherence();
+	test_v003_dispatch_and_barrier2();
+	test_v003_dynamic_states_and_pso();
+	test_v003_render_pass2_and_scoping();
+	test_v003_copy_astc_indirect_query();
 
 	if (host_failures != 0) {
 		printf("FAIL fwtest: %d failures\n", host_failures);
@@ -151,2203 +81,17 @@ main(
 	return 0;
 }
 
-/* Prints a case's result. */
 static int
 test_case(
 	const char *name,
 	int failures_before)
 {
-	host_trace_case(name);
 	if (host_failures == failures_before) {
 		printf("PASS fwtest.%s\n", name);
 		return 1;
 	}
 	printf("FAIL fwtest.%s\n", name);
 	return 0;
-}
-
-/* Starts the firmware's state and lends the heap; opens the session. */
-static void
-open_session(void)
-{
-	uint32_t args[9];
-
-	host_reset();
-	start_firmware();
-	args[0] = TAG;
-	args[1] = 0;
-	args[2] = 0;
-	args[3] = 0;
-	host_ring(TAG, GHCI_GPU_OP_SESSION_OPEN, args, 4);
-	host_check(host_ring_result() == 0, "GHCI_SESSION_OPEN");
-}
-
-/*
- * The same on a GPU with session protection (`slots` slots, 64 grants):
- * the driver's order (the table zeroed, PROT_TABLE, GHCI_HEAP), then the
- * session opened PROTECTED.
- */
-static void
-open_protected(
-	uint32_t slots)
-{
-	uint32_t args[9];
-
-	host_reset();
-	host_prot_enable(slots, 64);
-	host_prot_table(TABLE_BASE, 0, TABLE_GRANULES);
-	fw_prot_init();
-	start_firmware();
-	args[0] = TAG;
-	args[1] = 0;
-	args[2] = 0;
-	args[3] = 0;
-	host_ring(TAG, GHCI_GPU_OP_SESSION_OPEN, args, 4);
-	host_check(host_ring_result() == 0, "GHCI_SESSION_OPEN CAP_PROT");
-}
-
-/* The firmware's state from start-up, and the heap lent. */
-static void
-start_firmware(void)
-{
-	uint32_t args[5];
-
-	fw_heap_init();
-	fw_object_init();
-	fw_mmu_init();
-	fw_uop_reset();
-	fw_ghci_bind_epoch_forget();
-	args[0] = HOST_HEAP;
-	args[1] = 0;
-	args[2] = HOST_HEAP_BYTES;
-	args[3] = 0;
-	args[4] = 4;
-	host_ring(0, GHCI_GPU_OP_HEAP, args, 5);
-	host_check(host_ring_result() == 0, "GHCI_HEAP");
-}
-
-/* The table's bytes that name a slot as the owner. */
-static uint32_t
-table_count(
-	uint32_t slot)
-{
-	uint32_t granule;
-	uint32_t count;
-	uint32_t byte;
-
-	count = 0;
-	for (granule = 0; granule < TABLE_GRANULES; granule++) {
-		byte = host_prot_byte(granule << 12);
-		if ((byte & 0x80u) == 0 && (byte & 0x3Fu) == slot)
-			count++;
-	}
-	return count;
-}
-
-/* GHCI_MEMORY of a range. */
-static void
-stage_session_memory(
-	uint32_t index,
-	uint64_t id,
-	uint32_t base,
-	uint32_t bytes,
-	uint32_t flags)
-{
-	host_record(GHCI_GPU_OP_MEMORY, index);
-	host_u64(id);
-	host_u64(base);
-	host_u64(bytes);
-	host_u32(flags);
-}
-
-/* GHCI_BUFFER_GRANT in the ring (session 0's packet). */
-static void
-ring_grant(
-	uint32_t tag,
-	uint32_t access,
-	uint32_t address,
-	uint32_t bytes)
-{
-	uint32_t args[6];
-
-	args[0] = tag;
-	args[1] = access;
-	args[2] = address;
-	args[3] = 0;
-	args[4] = bytes;
-	args[5] = 0;
-	host_ring(0, GHCI_GPU_OP_BUFFER_GRANT, args, 6);
-}
-
-/* GHCI_BUFFER_REVOKE in the ring. */
-static void
-ring_revoke(
-	uint32_t tag,
-	uint32_t address,
-	uint32_t bytes)
-{
-	uint32_t args[5];
-
-	args[0] = tag;
-	args[1] = address;
-	args[2] = 0;
-	args[3] = bytes;
-	args[4] = 0;
-	host_ring(0, GHCI_GPU_OP_BUFFER_REVOKE, args, 5);
-}
-
-/* GHCI_MEMORY of the cases' memory. */
-static void
-stage_memory(
-	uint32_t index)
-{
-	host_record(GHCI_GPU_OP_MEMORY, index);
-	host_u64(MEMORY);
-	host_u64(MEMORY_BASE);
-	host_u64(MEMORY_BYTES);
-	host_u32(0);
-}
-
-/* CREATE_BUFFER. */
-static void
-stage_buffer(
-	uint32_t index,
-	uint64_t id,
-	uint64_t size,
-	uint32_t usage)
-{
-	host_record(GHCI_VK_CREATE_BUFFER, index);
-	host_u64(DEVICE);
-	host_u64(1);
-	host_u32(ST_BUFFER);
-	host_u64(0);
-	host_u32(0);
-	host_u64(size);
-	host_u32(usage);
-	host_u32(0);
-	host_u32(0);
-	host_u64(0);
-	host_u64(0);
-	host_u64(1);
-	host_u64(id);
-}
-
-/* BIND_BUFFER_MEMORY. */
-static void
-stage_bind_buffer(
-	uint32_t index,
-	uint64_t buffer,
-	uint64_t offset)
-{
-	host_record(GHCI_VK_BIND_BUFFER_MEMORY, index);
-	host_u64(DEVICE);
-	host_u64(buffer);
-	host_u64(MEMORY);
-	host_u64(offset);
-}
-
-/* CREATE_COMMAND_POOL and ALLOCATE_COMMAND_BUFFERS of one primary command buffer. */
-static void
-stage_pool_and_buffer(
-	uint32_t index,
-	uint64_t pool,
-	uint64_t cmdbuf)
-{
-	host_record(GHCI_VK_CREATE_COMMAND_POOL, index);
-	host_u64(DEVICE);
-	host_u64(1);
-	host_u32(ST_POOL);
-	host_u64(0);
-	host_u32(0);
-	host_u32(0);
-	host_u64(0);
-	host_u64(1);
-	host_u64(pool);
-	host_record(GHCI_VK_ALLOCATE_COMMAND_BUFFERS, index + 1u);
-	host_u64(DEVICE);
-	host_u64(1);
-	host_u32(ST_ALLOCATE);
-	host_u64(0);
-	host_u64(pool);
-	host_u32(0);
-	host_u32(1);
-	host_u64(1);
-	host_u64(cmdbuf);
-}
-
-/* BEGIN_COMMAND_BUFFER (one-time submit, no inheritance). */
-static void
-stage_begin(
-	uint32_t index,
-	uint64_t cmdbuf)
-{
-	host_record(GHCI_VK_BEGIN_COMMAND_BUFFER, index);
-	host_u64(cmdbuf);
-	host_u64(1);
-	host_u32(ST_BEGIN);
-	host_u64(0);
-	host_u32(1);
-	host_u64(0);
-}
-
-/* END_COMMAND_BUFFER. */
-static void
-stage_end(
-	uint32_t index,
-	uint64_t cmdbuf)
-{
-	host_record(GHCI_VK_END_COMMAND_BUFFER, index);
-	host_u64(cmdbuf);
-}
-
-/* QUEUE_SUBMIT of one command buffer. */
-static void
-stage_submit(
-	uint32_t index,
-	uint64_t cmdbuf)
-{
-	host_record(GHCI_VK_QUEUE_SUBMIT, index);
-	host_u64(0x9);
-	host_u32(1);
-	host_u64(1);
-	host_u32(ST_SUBMIT);
-	host_u64(0);
-	host_u32(0);
-	host_u64(0);
-	host_u64(0);
-	host_u32(1);
-	host_u64(1);
-	host_u64(cmdbuf);
-	host_u32(0);
-	host_u64(0);
-	host_u64(0);
-}
-
-/* The ring-only gpu-ops and the session rules (docs/ghci.md sections 7.2, 11.6). */
-static void
-test_sessions(void)
-{
-	uint32_t args[5];
-	uint32_t status;
-	int before;
-
-	before = host_failures;
-	open_session();
-
-	/* A second open of the session fails; a flag (PROTECTED) is not present. */
-	args[0] = TAG;
-	args[1] = 0;
-	args[2] = 0;
-	args[3] = 0;
-	host_ring(TAG, GHCI_GPU_OP_SESSION_OPEN, args, 4);
-	host_check(host_ring_result() == FW_VK_ERROR_INITIALIZATION_FAILED, "a second SESSION_OPEN");
-	args[0] = 6;
-	args[1] = GHCI_SESSION_PROTECTED;
-	host_ring(6, GHCI_GPU_OP_SESSION_OPEN, args, 4);
-	host_check(host_ring_result() == FW_VK_ERROR_FEATURE_NOT_PRESENT, "SESSION_OPEN PROTECTED");
-
-	/* The heap cannot change while a session is open. */
-	args[0] = HOST_HEAP;
-	args[1] = 0;
-	args[2] = HOST_HEAP_BYTES;
-	args[3] = 0;
-	args[4] = 4;
-	host_ring(0, GHCI_GPU_OP_HEAP, args, 5);
-	host_check(host_ring_result() == FW_VK_ERROR_INITIALIZATION_FAILED, "GHCI_HEAP with a session open");
-
-	/* SESSION_OPEN, SESSION_CLOSE, GRANT inside a frame end it. */
-	host_frame_begin();
-	stage_memory(0);
-	host_record(GHCI_GPU_OP_SESSION_CLOSE, 1);
-	host_u32(TAG);
-	stage_buffer(2, 0x200, 64, 3);
-	status = host_frame_run(TAG, 3);
-	host_check(status == (uint32_t)FW_VK_ERROR_FEATURE_NOT_PRESENT, "SESSION_CLOSE in a frame: the frame's status");
-	host_check(host_peek(HOST_FRAME_RESULT + 4u) == 2, "SESSION_CLOSE in a frame: decoded records");
-	host_check(host_result(0) == 0 && host_result(1) == FW_VK_ERROR_FEATURE_NOT_PRESENT, "the records");
-	host_check(fw_session_is_open(TAG), "the session is still open");
-	host_frame_begin();
-	host_record(GHCI_GPU_OP_BUFFER_GRANT, 0);
-	host_u32(TAG);
-	host_u32(1);
-	host_u64(0);
-	host_u64(0);
-	status = host_frame_run(TAG, 1);
-	host_check(status == (uint32_t)FW_VK_ERROR_FEATURE_NOT_PRESENT, "BUFFER_GRANT");
-
-	/* A frame of an unopened session makes no object. */
-	host_frame_begin();
-	stage_buffer(0, 0x300, 64, 3);
-	(void)host_frame_run(9, 1);
-	host_check(host_result(0) == FW_VK_ERROR_INITIALIZATION_FAILED, "an object of a closed session");
-
-	/* Closing returns every object: the heap is whole again. */
-	host_frame_begin();
-	stage_memory(0);
-	stage_pool_and_buffer(1, 0x500, 0x600);
-	stage_begin(3, 0x600);
-	(void)host_frame_run(TAG, 4);
-	host_check(fw_object_find(TAG, 0x600, FW_OBJ_CMDBUF) != NULL, "the command buffer exists");
-	args[0] = TAG;
-	host_ring(TAG, GHCI_GPU_OP_SESSION_CLOSE, args, 1);
-	host_check(fw_object_find(TAG, 0x600, FW_OBJ_CMDBUF) == NULL, "SESSION_CLOSE returned the objects");
-	host_check(fw_heap_alloc(TAG, 64) == 0, "a closed session has no heap");
-	args[0] = HOST_HEAP;
-	args[1] = 0;
-	args[2] = HOST_HEAP_BYTES;
-	args[3] = 0;
-	args[4] = 4;
-	host_ring(0, GHCI_GPU_OP_HEAP, args, 5);
-	host_check(host_ring_result() == 0, "GHCI_HEAP after the close");
-	(void)test_case("sessions", before);
-}
-
-/*
- * GHCI_INIT and the diagnostics: the reply's words, the features before and
- * after the heap, another protocol, the echo, a pattern written and summed
- * in memory, the ranges refused, and INIT refused inside a frame.
- */
-static void
-test_diag(void)
-{
-	uint32_t args[16];
-	uint32_t index;
-	uint32_t word;
-	uint32_t plain;
-	uint32_t weighted;
-	uint32_t status;
-	int zero;
-	int same;
-	int before;
-
-	before = host_failures;
-	host_reset();
-	fw_heap_init();
-	fw_object_init();
-	fw_uop_reset();
-
-	/* INIT before the heap: the token, its complement, the firmware, where the packet was. */
-	reply_clear();
-	args[0] = 0x12345678u;
-	args[1] = GHCI_INIT_PROTOCOL;
-	host_ring(0, GHCI_GPU_OP_INIT, args, 2);
-	host_check(host_ring_result() == 0, "INIT: VK_SUCCESS");
-	host_check(reply_word(1) == 0x12345678u, "INIT: the token");
-	host_check(reply_word(GHCI_INIT_NOT_TOKEN) == ~0x12345678u, "INIT: NOT token");
-	host_check(reply_word(GHCI_INIT_VERSION) == FW_VERSION, "INIT: the version");
-	host_check(reply_word(GHCI_INIT_PROTOCOL_WORD) == GHCI_INIT_PROTOCOL, "INIT: the protocol");
-	host_check(reply_word(GHCI_INIT_FEATURES) == (GHCI_INIT_F_DIAG | GHCI_INIT_F_VULKAN), "INIT: the features without a heap");
-	host_check(reply_word(GHCI_INIT_LINE) == FW_LINE_BYTES, "INIT: the line");
-	host_check(reply_word(GHCI_INIT_SESSIONS) == FW_SESSIONS, "INIT: the sessions");
-	host_check(reply_word(GHCI_INIT_PACKET) == HOST_PACKET, "INIT: where the packet was read");
-	zero = reply_zero_from(GHCI_INIT_PACKET + 1u);
-	host_check(zero, "INIT: the other words are 0");
-
-	/* Another major version of the protocol: refused, with the rest of the reply. */
-	reply_clear();
-	args[0] = 0xCAFE0001u;
-	args[1] = 0x00020000u;
-	host_ring(0, GHCI_GPU_OP_INIT, args, 2);
-	host_check(host_ring_result() == FW_VK_ERROR_INCOMPATIBLE_DRIVER, "INIT of protocol 2: refused");
-	host_check(reply_word(1) == 0xCAFE0001u && reply_word(GHCI_INIT_NOT_TOKEN) == ~0xCAFE0001u, "INIT of protocol 2: the token");
-	host_check(reply_word(GHCI_INIT_VERSION) == FW_VERSION, "INIT of protocol 2: the version");
-
-	/* After the heap, INIT says it is lent. */
-	start_firmware();
-	reply_clear();
-	args[0] = 0x0BADF00Du;
-	args[1] = GHCI_INIT_PROTOCOL;
-	host_ring(0, GHCI_GPU_OP_INIT, args, 2);
-	host_check(host_ring_result() == 0, "INIT after the heap");
-	host_check(reply_word(GHCI_INIT_FEATURES) == (GHCI_INIT_F_DIAG | GHCI_INIT_F_VULKAN | GHCI_INIT_F_HEAP), "INIT: the features with the heap");
-
-	/* The echo of three words, and of more than the reply holds. */
-	reply_clear();
-	args[0] = 3;
-	args[1] = 0x11111111u;
-	args[2] = 0x22222222u;
-	args[3] = 0xFFFFFFFFu;
-	host_ring(0, GHCI_GPU_OP_DIAG_ECHO, args, 4);
-	host_check(host_ring_result() == 0 && reply_word(1) == 3, "ECHO: the count");
-	host_check(reply_word(2) == 0x11111111u && reply_word(3) == 0x22222222u && reply_word(4) == 0xFFFFFFFFu, "ECHO: the words");
-	zero = reply_zero_from(5);
-	host_check(zero, "ECHO: the other words are 0");
-	reply_clear();
-	args[0] = GHCI_DIAG_ECHO_WORDS + 1u;
-	for (index = 1; index < 16; index++)
-		args[index] = index;
-	host_ring(0, GHCI_GPU_OP_DIAG_ECHO, args, 16);
-	host_check(host_ring_result() == FW_VK_ERROR_INITIALIZATION_FAILED && reply_word(1) == 0, "ECHO of 15 words: refused");
-	zero = reply_zero_from(2);
-	host_check(zero, "ECHO of 15 words: no word");
-
-	/* A pattern of 4 KiB and a line in memory, the words around it untouched. */
-	for (index = 0; index < 0x1100u; index += 4u)
-		host_poke(DIAG_ADDRESS - 0x40u + index, 0xEEEEEEEEu);
-	reply_clear();
-	args[0] = DIAG_ADDRESS;
-	args[1] = 0;
-	args[2] = 0x1000u;
-	args[3] = 0xA5000000u;
-	args[4] = 3;
-	host_ring(0, GHCI_GPU_OP_DIAG_WRITE, args, 5);
-	host_check(host_ring_result() == 0 && reply_word(1) == 0x1000u, "WRITE: the bytes written");
-	zero = reply_zero_from(2);
-	host_check(zero, "WRITE: the other words are 0");
-	same = 1;
-	for (index = 0; index < 0x400u; index++) {
-		word = host_peek(DIAG_ADDRESS + index * 4u);
-		if (word != 0xA5000000u + index * 3u)
-			same = 0;
-	}
-	host_check(same, "WRITE: the pattern");
-	host_check(host_peek(DIAG_ADDRESS - 4u) == 0xEEEEEEEEu && host_peek(DIAG_ADDRESS + 0x1000u) == 0xEEEEEEEEu, "WRITE: nothing around it");
-
-	/* Its sums, as the driver works them out. */
-	plain = 0;
-	weighted = 0;
-	for (index = 0; index < 0x400u; index++) {
-		word = 0xA5000000u + index * 3u;
-		plain += word;
-		weighted += (index + 1u) * word;
-	}
-	reply_clear();
-	args[0] = DIAG_ADDRESS;
-	args[1] = 0;
-	args[2] = 0x1000u;
-	host_ring(0, GHCI_GPU_OP_DIAG_SUM, args, 3);
-	host_check(host_ring_result() == 0 && reply_word(1) == 0x1000u, "SUM: the bytes read");
-	host_check(reply_word(GHCI_DIAG_SUM_PLAIN) == plain, "SUM: the sum");
-	host_check(reply_word(GHCI_DIAG_SUM_WEIGHTED) == weighted, "SUM: the weighted sum");
-	host_check(reply_word(GHCI_DIAG_SUM_FIRST) == 0xA5000000u && reply_word(GHCI_DIAG_SUM_FIRST + 3u) == 0xA5000009u, "SUM: the first words");
-	host_check(reply_word(GHCI_DIAG_SUM_LAST) == 0xA5000000u + 0x3FFu * 3u, "SUM: the last word");
-	zero = reply_zero_from(GHCI_DIAG_SUM_LAST + 1u);
-	host_check(zero, "SUM: the other words are 0");
-
-	/* A fill of one line (step 0), summed. */
-	args[0] = DIAG_ADDRESS + 0x40u;
-	args[1] = 0;
-	args[2] = FW_LINE_BYTES;
-	args[3] = 0x5A5A5A5Au;
-	args[4] = 0;
-	host_ring(0, GHCI_GPU_OP_DIAG_WRITE, args, 5);
-	host_check(host_ring_result() == 0 && host_peek(DIAG_ADDRESS + 0x40u + FW_LINE_BYTES - 4u) == 0x5A5A5A5Au, "WRITE: a fill of a line");
-	reply_clear();
-	args[2] = FW_LINE_BYTES;
-	host_ring(0, GHCI_GPU_OP_DIAG_SUM, args, 3);
-	host_check(reply_word(GHCI_DIAG_SUM_PLAIN) == 0x5A5A5A5Au * (FW_LINE_BYTES / 4u), "SUM: a line of the fill");
-
-	/* Ranges that are not whole lines change nothing and are refused. */
-	reply_clear();
-	args[0] = DIAG_ADDRESS + 4u;
-	args[1] = 0;
-	args[2] = FW_LINE_BYTES;
-	args[3] = 0;
-	args[4] = 0;
-	host_ring(0, GHCI_GPU_OP_DIAG_WRITE, args, 5);
-	host_check(host_ring_result() == FW_VK_ERROR_INITIALIZATION_FAILED && reply_word(1) == 0, "WRITE at an unaligned address: refused");
-	args[0] = DIAG_ADDRESS;
-	args[2] = 0;
-	host_ring(0, GHCI_GPU_OP_DIAG_WRITE, args, 5);
-	host_check(host_ring_result() == FW_VK_ERROR_INITIALIZATION_FAILED, "WRITE of no bytes: refused");
-	args[2] = 100;
-	host_ring(0, GHCI_GPU_OP_DIAG_SUM, args, 3);
-	host_check(host_ring_result() == FW_VK_ERROR_INITIALIZATION_FAILED, "SUM of part of a line: refused");
-	args[2] = GHCI_DIAG_BYTES_MAX + FW_LINE_BYTES;
-	host_ring(0, GHCI_GPU_OP_DIAG_SUM, args, 3);
-	host_check(host_ring_result() == FW_VK_ERROR_INITIALIZATION_FAILED, "SUM of more than 1 MiB: refused");
-	host_check(host_peek(DIAG_ADDRESS) == 0xA5000000u, "the refused writes changed nothing");
-
-	/* INIT is a packet in the ring only: inside a frame it ends the frame. */
-	host_frame_begin();
-	host_record(GHCI_GPU_OP_INIT, 0);
-	host_u32(1);
-	host_u32(GHCI_INIT_PROTOCOL);
-	status = host_frame_run(0, 1);
-	host_check(status == (uint32_t)FW_VK_ERROR_FEATURE_NOT_PRESENT, "INIT in a frame");
-	(void)test_case("diag", before);
-}
-
-/* Fills the reply of the next ring packet with a word the firmware never writes. */
-static void
-reply_clear(void)
-{
-	uint32_t index;
-
-	/* Every word of the reply. */
-	for (index = 0; index < GHCI_REPLY_WORDS; index++)
-		host_poke(HOST_FRAME_RESULT + 16u + index * 4u, 0xCCCCCCCCu);
-}
-
-/* A word of the last ring packet's reply. */
-static uint32_t
-reply_word(
-	uint32_t index)
-{
-	return host_peek(HOST_FRAME_RESULT + 16u + index * 4u);
-}
-
-/* Reports whether the reply's words from `first` to the end are 0: 1 when they are. */
-static int
-reply_zero_from(
-	uint32_t first)
-{
-	uint32_t index;
-
-	/* Each word to the end of the reply. */
-	for (index = first; index < GHCI_REPLY_WORDS; index++) {
-		if (reply_word(index) != 0)
-			return 0;
-	}
-
-	/* Succeeded: the firmware wrote 0 there. */
-	return 1;
-}
-
-/* vkCmdFillBuffer, vkCmdCopyBuffer (odd sizes), vkCmdUpdateBuffer, through a submit. */
-static void
-test_buffers(void)
-{
-	uint32_t index;
-	uint32_t uops;
-	uint32_t base_a;
-	uint32_t base_b;
-	uint32_t ok;
-	int before;
-
-	before = host_failures;
-	open_session();
-	for (index = 0; index < 0x4000u; index++)
-		host_mem[MEMORY_BASE + index] = (uint8_t)(index * 7u + 3u);
-
-	/* Two buffers, a command buffer recording fill, copy, update. */
-	host_frame_begin();
-	stage_memory(0);
-	stage_buffer(1, 0x200, 0x2000, 3);
-	stage_buffer(2, 0x201, 0x2000, 3);
-	stage_bind_buffer(3, 0x200, 0);
-	stage_bind_buffer(4, 0x201, 0x2000);
-	stage_pool_and_buffer(5, 0x300, 0x400);
-	stage_begin(7, 0x400);
-	host_cmd(GHCI_VK_CMD_FILL_BUFFER);
-	host_u64(0x400);
-	host_u64(0x200);
-	host_u64(0x10);
-	host_u64(5200);
-	host_u32(0xC0DE1234u);
-	host_cmd(GHCI_VK_CMD_COPY_BUFFER);
-	host_u64(0x400);
-	host_u64(0x200);
-	host_u64(0x201);
-	host_u32(1);
-	host_u64(1);
-	host_u64(3);
-	host_u64(1);
-	host_u64(4097);
-	host_cmd(GHCI_VK_CMD_UPDATE_BUFFER);
-	host_u64(0x400);
-	host_u64(0x201);
-	host_u64(0x1800);
-	host_u64(1200);
-	host_u64(1200);
-	for (index = 0; index < 300u; index++)
-		host_u32(0xAB000000u | index);
-	stage_end(8, 0x400);
-	stage_submit(9, 0x400);
-	host_check(host_frame_run(TAG, 13) == 0, "the frame's status");
-	host_check(host_peek(HOST_FRAME_RESULT + 4u) == 13, "every record decoded");
-	for (index = 0; index < 10u; index++) {
-		if (host_result(index) != 0) {
-			printf("  record %u: %d\n", index, host_result(index));
-			host_check(0, "a record failed");
-		}
-	}
-
-	/* The memory: the fill, then the copy of 4097 bytes from A+3 to B+1, then the update. */
-	base_a = MEMORY_BASE;
-	base_b = MEMORY_BASE + 0x2000u;
-	ok = 1;
-	for (index = 0x10; index < 0x10u + 5200u; index += 4u) {
-		if (host_peek(base_a + index) != 0xC0DE1234u)
-			ok = 0;
-	}
-	host_check(ok, "the fill");
-	host_check(host_mem[base_a + 0x0F] == (uint8_t)(0x0Fu * 7u + 3u), "the fill's start");
-	ok = 1;
-	for (index = 0; index < 4097u; index++) {
-		if (host_mem[base_b + 1u + index] != host_mem[base_a + 3u + index])
-			ok = 0;
-	}
-	host_check(ok, "the copy of bytes");
-	host_check(host_mem[base_b] == (uint8_t)(0x2000u * 7u + 3u), "the copy's start");
-	ok = 1;
-	for (index = 0; index < 300u; index++) {
-		if (host_peek(base_b + 0x1800u + index * 4u) != (0xAB000000u | index))
-			ok = 0;
-	}
-	host_check(ok, "the update");
-	host_check(host_uops_of(GHCI_OP_BLIT) >= 4u, "blits went to the FIFO");
-	host_check(host_dones == 3, "DONE after each packet");
-
-	/* The one-time command buffer cannot be submitted again. */
-	host_frame_begin();
-	stage_submit(0, 0x400);
-	(void)host_frame_run(TAG, 1);
-	host_check(host_result(0) == FW_VK_ERROR_UNKNOWN, "a one-time command buffer submitted twice");
-
-	/* As libvulkan sends them: begin alone, the records with the end, the submit, the reset. */
-	host_frame_begin();
-	stage_begin(0, 0x400);
-	(void)host_frame_run(TAG, 1);
-	host_check(host_result(0) == 0, "begin in a frame of its own");
-	host_frame_begin();
-	host_cmd(GHCI_VK_CMD_FILL_BUFFER);
-	host_u64(0x400);
-	host_u64(0x200);
-	host_u64(0x10);
-	host_u64(64);
-	host_u32(0xC0DE5678u);
-	stage_end(0, 0x400);
-	(void)host_frame_run(TAG, 2);
-	host_check(host_result(0) == 0, "records and end in a frame");
-	host_frame_begin();
-	stage_submit(0, 0x400);
-	uops = host_uop_count;
-	(void)host_frame_run(TAG, 1);
-	host_check(host_result(0) == 0, "submit in a frame of its own");
-	host_check(host_uop_find(GHCI_OP_BLIT, uops) != host_uop_count, "the replay of the submit");
-	host_check(host_peek(MEMORY_BASE + 0x10u) == 0xC0DE5678u, "the fill of the replay");
-
-	/* A record after a submit in its frame sees the submit's work: the replay runs before it. */
-	host_frame_begin();
-	host_record(GHCI_VK_RESET_COMMAND_BUFFER, 0);
-	host_u64(0x400);
-	host_u32(0);
-	stage_begin(1, 0x400);
-	host_cmd(GHCI_VK_CMD_FILL_BUFFER);
-	host_u64(0x400);
-	host_u64(0x200);
-	host_u64(0x10);
-	host_u64(64);
-	host_u32(0xC0DE9ABCu);
-	stage_end(2, 0x400);
-	stage_submit(3, 0x400);
-	uops = host_uop_count;
-	host_record(GHCI_VK_RESET_COMMAND_BUFFER, 4);
-	host_u64(0x400);
-	host_u32(0);
-	(void)host_frame_run(TAG, 6);
-	host_check(host_result(3) == 0 && host_result(4) == 0, "submit, then a reset in its frame");
-	host_check(host_uop_find(GHCI_OP_BLIT, uops) != host_uop_count, "the replay before the next record");
-	host_check(host_peek(MEMORY_BASE + 0x10u) == 0xC0DE9ABCu, "the fill of the replay before the reset");
-
-	/* A reset of the spent command buffer, in a frame of its own, then a destroy. */
-	host_frame_begin();
-	host_record(GHCI_VK_RESET_COMMAND_BUFFER, 0);
-	host_u64(0x400);
-	host_u32(0);
-	(void)host_frame_run(TAG, 1);
-	host_check(host_result(0) == 0, "reset after a one-time submit");
-	host_frame_begin();
-	host_record(GHCI_VK_DESTROY_BUFFER, 0);
-	host_u64(DEVICE);
-	host_u64(0x201);
-	host_u64(0);
-	(void)host_frame_run(TAG, 1);
-	host_check(host_result(0) == 0, "destroy after the reset");
-	(void)test_case("buffers", before);
-}
-
-/* Images, views and samplers: the layout and the texture slot's words. */
-static void
-test_images(void)
-{
-	struct fw_object *view;
-	struct fw_object *sampler;
-	struct fw_object *image;
-	uint32_t words[16];
-	int before;
-
-	before = host_failures;
-	open_session();
-	host_frame_begin();
-	stage_memory(0);
-
-	/* A 2D RGBA8 image of 100 x 50 with 3 levels and 2 layers, sampled and an attachment. */
-	host_record(GHCI_VK_CREATE_IMAGE, 1);
-	host_u64(DEVICE);
-	host_u64(1);
-	host_u32(ST_IMAGE);
-	host_u64(0);
-	host_u32(0);
-	host_u32(1);
-	host_u32(FW_VK_FORMAT_R8G8B8A8_UNORM);
-	host_u32(101);
-	host_u32(50);
-	host_u32(1);
-	host_u32(3);
-	host_u32(2);
-	host_u32(1);
-	host_u32(0);
-	host_u32(0x14);
-	host_u32(0);
-	host_u32(0);
-	host_u64(0);
-	host_u32(0);
-	host_u64(0);
-	host_u64(1);
-	host_u64(0x700);
-	host_record(GHCI_VK_BIND_IMAGE_MEMORY, 2);
-	host_u64(DEVICE);
-	host_u64(0x700);
-	host_u64(MEMORY);
-	host_u64(0x10000);
-
-	/* A view of level 1, layer 1, swizzled B G R A. */
-	host_record(GHCI_VK_CREATE_IMAGE_VIEW, 3);
-	host_u64(DEVICE);
-	host_u64(1);
-	host_u32(ST_IMAGE_VIEW);
-	host_u64(0);
-	host_u32(0);
-	host_u64(0x700);
-	host_u32(1);
-	host_u32(FW_VK_FORMAT_R8G8B8A8_UNORM);
-	host_u32(5);
-	host_u32(4);
-	host_u32(3);
-	host_u32(6);
-	host_u32(FW_ASPECT_COLOR);
-	host_u32(1);
-	host_u32(0xFFFFFFFFu);
-	host_u32(1);
-	host_u32(1);
-	host_u64(0);
-	host_u64(1);
-	host_u64(0x800);
-
-	/* A sampler: linear, clamp to edge, compare less, lod 0.5 to 4.25, bias -1.5. */
-	host_record(GHCI_VK_CREATE_SAMPLER, 4);
-	host_u64(DEVICE);
-	host_u64(1);
-	host_u32(ST_SAMPLER);
-	host_u64(0);
-	host_u32(0);
-	host_u32(1);
-	host_u32(1);
-	host_u32(1);
-	host_u32(2);
-	host_u32(2);
-	host_u32(0);
-	host_u32(0xBFC00000u);
-	host_u32(0);
-	host_u32(0x3F800000u);
-	host_u32(1);
-	host_u32(1);
-	host_u32(0x3F000000u);
-	host_u32(0x40880000u);
-	host_u32(3);
-	host_u32(0);
-	host_u64(0);
-	host_u64(1);
-	host_u64(0x900);
-
-	/* A sampler: minLod 0.1, the W axis mirror-clamp-to-edge (4), maxLod 4.25. */
-	host_record(GHCI_VK_CREATE_SAMPLER, 5);
-	host_u64(DEVICE);
-	host_u64(1);
-	host_u32(ST_SAMPLER);
-	host_u64(0);
-	host_u32(0);
-	host_u32(1);
-	host_u32(1);
-	host_u32(1);
-	host_u32(2);
-	host_u32(2);
-	host_u32(4);
-	host_u32(0xBFC00000u);
-	host_u32(0);
-	host_u32(0x3F800000u);
-	host_u32(1);
-	host_u32(1);
-	host_u32(0x3DCCCCCDu);
-	host_u32(0x40880000u);
-	host_u32(3);
-	host_u32(0);
-	host_u64(0);
-	host_u64(1);
-	host_u64(0xA00);
-	host_check(host_frame_run(TAG, 6) == 0, "the frame's status");
-
-	/*
-	 * The image: rows of 102 texels at level 0 (an attachment rounds the
-	 * width to even): 408 x 50 = 20400 -> 20416; level 1 50 x 25: 5000 ->
-	 * 5056; level 2 25 -> 26 x 12: 1248 -> 1280; the layer 26752.
-	 */
-	image = fw_object_find(TAG, 0x700, FW_OBJ_IMAGE);
-	host_check(image != NULL && image->a == MEMORY_BASE + 0x10000u, "the bound image");
-	if (image != NULL) {
-		memcpy(words, &host_mem[image->block], 64);
-		host_check(words[13] == 20416u + 5056u + 1280u, "the layer stride");
-	}
-	view = fw_object_find(TAG, 0x800, FW_OBJ_IMAGE_VIEW);
-	host_check(view != NULL, "the view");
-	if (view != NULL) {
-		memcpy(words, &host_mem[view->block], 64);
-		host_check(words[0] == MEMORY_BASE + 0x10000u + 26752u + 20416u, "the view's base");
-		host_check(words[1] == 50u * 4u, "the view's row");
-		host_check(words[9] == (25u << 16 | 50u), "TEX_SIZE");
-		host_check(words[10] == (GHCI_IMG_LEVELS(2) | GHCI_IMG_TYPE(GHCI_IMG_TYPE_2D)), "TEX_IMAGE");
-		host_check(words[11] == (GHCI_TFMT_VKFORMAT(37) | GHCI_TFMT_SWIZZLE(5, 4, 3, 6)), "TEX_FORMAT");
-	}
-	sampler = fw_object_find(TAG, 0x900, FW_OBJ_SAMPLER);
-	host_check(sampler != NULL, "the sampler");
-	if (sampler != NULL) {
-		host_check(sampler->a == (GHCI_SAMP_WRAP_U(2) | GHCI_SAMP_WRAP_V(2) | GHCI_SAMP_MAG_LINEAR |
-		    GHCI_SAMP_MIN_LINEAR | GHCI_SAMP_MIP_LINEAR | GHCI_SAMP_COMPARE | GHCI_SAMP_COMPARE_OP(1) |
-		    GHCI_SAMP_BORDER(3) | GHCI_SAMP_LOD_BIAS((uint32_t)-384)), "TEX_SAMPLER");
-		host_check(sampler->b == GHCI_TEX_LOD_VAL(8, 1088), "TEX_LOD");
-	}
-	sampler = fw_object_find(TAG, 0xA00, FW_OBJ_SAMPLER);
-	host_check(sampler != NULL, "the mirror-clamp sampler");
-	if (sampler != NULL) {
-		host_check(sampler->a == (GHCI_SAMP_WRAP_U(2) | GHCI_SAMP_WRAP_V(2) | GHCI_SAMP_MAG_LINEAR |
-		    GHCI_SAMP_MIN_LINEAR | GHCI_SAMP_MIP_LINEAR | GHCI_SAMP_COMPARE | GHCI_SAMP_COMPARE_OP(1) |
-		    GHCI_SAMP_BORDER(3) | GHCI_SAMP_LOD_BIAS((uint32_t)-384)), "TEX_SAMPLER (mirror clamp)");
-		host_check(sampler->b == (GHCI_TEX_LOD_VAL(2, 1088) | GHCI_TEX_LOD_MCE(4)), "TEX_LOD (mirror clamp)");
-	}
-	(void)test_case("images", before);
-}
-
-/* CREATE_IMAGE of a 2D image with one level and layer, and BIND_IMAGE_MEMORY at its offset. */
-static void
-stage_image(
-	uint32_t index,
-	uint64_t id,
-	uint32_t format,
-	uint32_t width,
-	uint32_t height,
-	uint32_t usage)
-{
-	host_record(GHCI_VK_CREATE_IMAGE, index);
-	host_u64(DEVICE);
-	host_u64(1);
-	host_u32(ST_IMAGE);
-	host_u64(0);
-	host_u32(0);
-	host_u32(1);
-	host_u32(format);
-	host_u32(width);
-	host_u32(height);
-	host_u32(1);
-	host_u32(1);
-	host_u32(1);
-	host_u32(1);
-	host_u32(0);
-	host_u32(usage);
-	host_u32(0);
-	host_u32(0);
-	host_u64(0);
-	host_u32(0);
-	host_u64(0);
-	host_u64(1);
-	host_u64(id);
-}
-
-/* CREATE_IMAGE_VIEW of a whole 2D image, identity swizzle. */
-static void
-stage_view(
-	uint32_t index,
-	uint64_t id,
-	uint64_t image,
-	uint32_t format)
-{
-	host_record(GHCI_VK_CREATE_IMAGE_VIEW, index);
-	host_u64(DEVICE);
-	host_u64(1);
-	host_u32(ST_IMAGE_VIEW);
-	host_u64(0);
-	host_u32(0);
-	host_u64(image);
-	host_u32(1);
-	host_u32(format);
-	host_u32(0);
-	host_u32(0);
-	host_u32(0);
-	host_u32(0);
-	host_u32(FW_ASPECT_COLOR);
-	host_u32(0);
-	host_u32(1);
-	host_u32(0);
-	host_u32(1);
-	host_u64(0);
-	host_u64(1);
-	host_u64(id);
-}
-
-/* A GSI1 binary at an address: the header, the interface entries, one `end`. */
-static void
-put_program(
-	uint32_t address,
-	uint32_t stage,
-	const uint32_t *entries,
-	uint32_t count,
-	uint32_t push)
-{
-	uint32_t header[16];
-	uint32_t index;
-
-	memset(header, 0, sizeof(header));
-	header[0] = 0x47534931u;
-	header[1] = 1;
-	header[2] = stage;
-	header[4] = 2;
-	header[5] = 16u + 4u * count;
-	header[6] = 8;
-	header[9] = 8;
-	header[10] = 16;
-	header[11] = count;
-	header[13] = 1;
-	header[14] = push;
-	for (index = 0; index < 16u; index++)
-		host_poke(address + index * 4u, header[index]);
-	for (index = 0; index < 4u * count; index++)
-		host_poke(address + 64u + index * 4u, entries[index]);
-	host_poke(address + 64u + 16u * count, 0x0000700Bu);
-	host_poke(address + 68u + 16u * count, 0);
-}
-
-/*
- * A draw in the command sequence of a frame of userland's vkdemo: the
- * texture's upload between two barriers, a render pass that clears a
- * 64x32 RGBA8 target, a pipeline of a vertex program (one attribute, a
- * uniform block, push constants) and a fragment program (a sampled
- * image), a descriptor set, a vertex buffer, then a barrier and the
- * target's readback: the STATE the draw leaves, the constant bank, the
- * clear, the upload and the readback.
- */
-static void
-test_draw(void)
-{
-	static const uint32_t vs_entries[] = {
-		1, 0, 0, 0x0400u,			/* attribute: location 0, r0, 4 components */
-		4, 0, 0, 4u | 4u << 8,			/* uniform block: set 0, binding 0, bank 4, 4 words */
-		7, 0, 0, 0,				/* push constants at bank 0 */
-		3, 0, 0, 0x0400u,			/* output: location 0, word 0, 4 components */
-	};
-	static const uint32_t fs_entries[] = {
-		2, 0, 0, 0x0400u,			/* input: location 0 */
-		5, 0, 1, 0,				/* sampled image: set 0, binding 1, slot 0 */
-		3, 0, 0, 0x100u | 0xFu << 16,		/* output: attachment 0 */
-	};
-	uint32_t index;
-	uint32_t uop;
-	uint32_t bank;
-	uint32_t base;
-	uint32_t ok;
-	struct fw_object *view;
-	uint32_t view_words[16];
-	int before;
-
-	before = host_failures;
-	open_session();
-
-	/* The programs, in the memory object (the driver puts them there). */
-	put_program(MEMORY_BASE + 0x700000u, 0, vs_entries, 4, 16);
-	put_program(MEMORY_BASE + 0x701000u, 1, fs_entries, 3, 0);
-	for (index = 0; index < 4u; index++)
-		host_poke(MEMORY_BASE + 0x8000u + index * 4u, 0x51000000u | index);
-
-	/* Frame 1: memory, the target and a texture, buffers, the sampler. */
-	host_frame_begin();
-	stage_memory(0);
-	stage_image(1, 0x700, FW_VK_FORMAT_R8G8B8A8_UNORM, 64, 32, 0x14);
-	host_record(GHCI_VK_BIND_IMAGE_MEMORY, 2);
-	host_u64(DEVICE);
-	host_u64(0x700);
-	host_u64(MEMORY);
-	host_u64(0x100000);
-	stage_view(3, 0x701, 0x700, FW_VK_FORMAT_R8G8B8A8_UNORM);
-	stage_image(4, 0x710, FW_VK_FORMAT_B8G8R8A8_UNORM, 16, 16, 0x4);
-	host_record(GHCI_VK_BIND_IMAGE_MEMORY, 5);
-	host_u64(DEVICE);
-	host_u64(0x710);
-	host_u64(MEMORY);
-	host_u64(0x200000);
-	stage_view(6, 0x711, 0x710, FW_VK_FORMAT_B8G8R8A8_UNORM);
-	stage_buffer(7, 0x720, 0x1000, 0x80);
-	stage_bind_buffer(8, 0x720, 0x4000);
-	stage_buffer(9, 0x721, 0x100, 0x10);
-	stage_bind_buffer(10, 0x721, 0x8000);
-	host_record(GHCI_VK_CREATE_SAMPLER, 11);
-	host_u64(DEVICE);
-	host_u64(1);
-	host_u32(ST_SAMPLER);
-	host_u64(0);
-	for (index = 0; index < 16u; index++)
-		host_u32(0);
-	host_u64(0);
-	host_u64(1);
-	host_u64(0x730);
-	stage_buffer(12, 0x722, 0x400, 0x1);
-	stage_bind_buffer(13, 0x722, 0x10000);
-	stage_buffer(14, 0x723, 0x2000, 0x2);
-	stage_bind_buffer(15, 0x723, 0x12000);
-	host_check(host_frame_run(TAG, 16) == 0, "frame 1");
-	for (index = 0; index < 16u; index++) {
-		if (host_result(index) != 0) {
-			printf("  frame 1 record %u: %d\n", index, host_result(index));
-			host_check(0, "a record failed");
-		}
-	}
-
-	/* Frame 2: the set layout, pool, set and its update; the pipeline layout; render pass; framebuffer. */
-	host_frame_begin();
-	host_record(GHCI_VK_CREATE_DESCRIPTOR_SET_LAYOUT, 0);
-	host_u64(DEVICE);
-	host_u64(1);
-	host_u32(32);
-	host_u64(0);
-	host_u32(0);
-	host_u32(2);
-	host_u64(2);
-	host_u32(0);
-	host_u32(6);
-	host_u32(1);
-	host_u32(1);
-	host_u64(0);
-	host_u32(1);
-	host_u32(1);
-	host_u32(1);
-	host_u32(0x10);
-	host_u64(0);
-	host_u64(0);
-	host_u64(1);
-	host_u64(0x740);
-	host_record(GHCI_VK_CREATE_DESCRIPTOR_POOL, 1);
-	host_u64(DEVICE);
-	host_u64(1);
-	host_u32(33);
-	host_u64(0);
-	host_u32(0);
-	host_u32(4);
-	host_u32(1);
-	host_u64(1);
-	host_u32(6);
-	host_u32(16);
-	host_u64(0);
-	host_u64(1);
-	host_u64(0x741);
-	host_record(GHCI_VK_ALLOCATE_DESCRIPTOR_SETS, 2);
-	host_u64(DEVICE);
-	host_u64(1);
-	host_u32(34);
-	host_u64(0);
-	host_u64(0x741);
-	host_u32(1);
-	host_u64(1);
-	host_u64(0x740);
-	host_u64(1);
-	host_u64(0x742);
-	host_record(GHCI_VK_UPDATE_DESCRIPTOR_SETS, 3);
-	host_u64(DEVICE);
-	host_u32(2);
-	host_u64(2);
-	host_u32(35);
-	host_u64(0);
-	host_u64(0x742);
-	host_u32(0);
-	host_u32(0);
-	host_u32(1);
-	host_u32(6);
-	host_u64(0);
-	host_u64(1);
-	host_u64(0x721);
-	host_u64(0);
-	host_u64(~0ull);
-	host_u64(0);
-	host_u32(35);
-	host_u64(0);
-	host_u64(0x742);
-	host_u32(1);
-	host_u32(0);
-	host_u32(1);
-	host_u32(1);
-	host_u64(1);
-	host_u64(0x730);
-	host_u64(0x711);
-	host_u32(5);
-	host_u64(0);
-	host_u64(0);
-	host_u32(0);
-	host_u64(0);
-	host_record(GHCI_VK_CREATE_PIPELINE_LAYOUT, 4);
-	host_u64(DEVICE);
-	host_u64(1);
-	host_u32(30);
-	host_u64(0);
-	host_u32(0);
-	host_u32(1);
-	host_u64(1);
-	host_u64(0x740);
-	host_u32(1);
-	host_u64(1);
-	host_u32(1);
-	host_u32(0);
-	host_u32(16);
-	host_u64(0);
-	host_u64(1);
-	host_u64(0x750);
-	host_record(GHCI_VK_CREATE_RENDER_PASS, 5);
-	host_u64(DEVICE);
-	host_u64(1);
-	host_u32(38);
-	host_u64(0);
-	host_u32(0);
-	host_u32(1);
-	host_u64(1);
-	host_u32(0);
-	host_u32(FW_VK_FORMAT_R8G8B8A8_UNORM);
-	host_u32(1);
-	host_u32(1);
-	host_u32(0);
-	host_u32(2);
-	host_u32(1);
-	host_u32(0);
-	host_u32(2);
-	host_u32(1);
-	host_u64(1);
-	host_u32(0);
-	host_u32(0);
-	host_u32(0);
-	host_u64(0);
-	host_u32(1);
-	host_u64(1);
-	host_u32(0);
-	host_u32(2);
-	host_u64(0);
-	host_u64(0);
-	host_u32(0);
-	host_u64(0);
-	host_u32(0);
-	host_u64(0);
-	host_u64(0);
-	host_u64(1);
-	host_u64(0x760);
-	host_record(GHCI_VK_CREATE_FRAMEBUFFER, 6);
-	host_u64(DEVICE);
-	host_u64(1);
-	host_u32(37);
-	host_u64(0);
-	host_u32(0);
-	host_u64(0x760);
-	host_u32(1);
-	host_u64(1);
-	host_u64(0x701);
-	host_u32(64);
-	host_u32(32);
-	host_u32(1);
-	host_u64(0);
-	host_u64(1);
-	host_u64(0x761);
-
-	/* The two programs, then the pipeline. */
-	host_record(GHCI_GPU_OP_PROGRAM, 7);
-	host_u64(0x770);
-	host_u32(0);
-	host_u32(0x47534931u);
-	host_u64(MEMORY_BASE + 0x700000u);
-	host_u32(0x1000);
-	host_u32(0);
-	host_record(GHCI_GPU_OP_PROGRAM, 8);
-	host_u64(0x770);
-	host_u32(1);
-	host_u32(0x47534931u);
-	host_u64(MEMORY_BASE + 0x701000u);
-	host_u32(0x1000);
-	host_u32(0);
-	host_record(GHCI_VK_CREATE_GRAPHICS_PIPELINES, 9);
-	host_u64(DEVICE);
-	host_u64(0);
-	host_u32(1);
-	host_u64(1);
-	host_u32(28);
-	host_u64(0);
-	host_u32(0);
-	host_u32(2);
-	host_u64(2);
-	for (index = 0; index < 2u; index++) {
-		host_u32(18);
-		host_u64(0);
-		host_u32(0);
-		host_u32(index == 0 ? 1u : 0x10u);
-		host_u64(0x100 + index);
-		host_u64(5);
-		host_u32(0x6E69616Du);
-		host_u32(0);
-		host_u64(0);
-	}
-	host_u64(1);
-	host_u32(19);
-	host_u64(0);
-	host_u32(0);
-	host_u32(1);
-	host_u64(1);
-	host_u32(0);
-	host_u32(16);
-	host_u32(0);
-	host_u32(1);
-	host_u64(1);
-	host_u32(0);
-	host_u32(0);
-	host_u32(109);
-	host_u32(0);
-	host_u64(1);
-	host_u32(20);
-	host_u64(0);
-	host_u32(0);
-	host_u32(3);
-	host_u32(0);
-	host_u64(0);
-	host_u64(1);
-	host_u32(22);
-	host_u64(0);
-	host_u32(0);
-	host_u32(1);
-	host_u64(1);
-	host_u32(0);
-	host_u32(0);
-	host_u32(0x42800000u);
-	host_u32(0x42000000u);
-	host_u32(0);
-	host_u32(0x3F800000u);
-	host_u32(1);
-	host_u64(1);
-	host_u32(0);
-	host_u32(0);
-	host_u32(64);
-	host_u32(32);
-	host_u64(1);
-	host_u32(23);
-	host_u64(0);
-	for (index = 0; index < 11u; index++)
-		host_u32(index == 10u ? 0x3F800000u : (index == 4u ? 2u : 0u));
-	host_u64(1);
-	host_u32(24);
-	host_u64(0);
-	host_u32(0);
-	host_u32(1);
-	host_u32(0);
-	host_u32(0);
-	host_u64(0);
-	host_u32(0);
-	host_u32(0);
-	host_u64(0);
-	host_u64(1);
-	host_u32(26);
-	host_u64(0);
-	host_u32(0);
-	host_u32(0);
-	host_u32(3);
-	host_u32(1);
-	host_u64(1);
-	for (index = 0; index < 8u; index++)
-		host_u32(index == 7u ? 0xFu : 0u);
-	host_u64(4);
-	for (index = 0; index < 4u; index++)
-		host_u32(0);
-	host_u64(0);
-	host_u64(0x750);
-	host_u64(0x760);
-	host_u32(0);
-	host_u64(0);
-	host_u32(0xFFFFFFFFu);
-	host_u64(0);
-	host_u64(1);
-	host_u64(0x770);
-	host_check(host_frame_run(TAG, 10) == 0, "frame 2");
-	for (index = 0; index < 10u; index++) {
-		if (host_result(index) != 0) {
-			printf("  frame 2 record %u: %d\n", index, host_result(index));
-			host_check(0, "a record failed");
-		}
-	}
-
-	/* Frame 3: the recording and its submit; first the texture's upload. */
-	for (index = 0; index < 16u * 16u; index++)
-		host_poke(MEMORY_BASE + 0x10000u + index * 4u, 0x77000000u + index);
-	host_frame_begin();
-	stage_pool_and_buffer(0, 0x780, 0x781);
-	stage_begin(2, 0x781);
-	stage_image_barrier(0x781, 0x710, 0, 7);
-	host_cmd(GHCI_VK_CMD_COPY_BUFFER_TO_IMAGE);
-	host_u64(0x781);
-	host_u64(0x722);
-	host_u64(0x710);
-	host_u32(7);
-	stage_copy_region(16, 16);
-	stage_image_barrier(0x781, 0x710, 7, 5);
-	host_cmd(GHCI_VK_CMD_BEGIN_RENDER_PASS);
-	host_u64(0x781);
-	host_u64(1);
-	host_u32(43);
-	host_u64(0);
-	host_u64(0x760);
-	host_u64(0x761);
-	host_u32(0);
-	host_u32(0);
-	host_u32(64);
-	host_u32(32);
-	host_u32(1);
-	host_u64(1);
-	host_u32(0);
-	host_u32(2);
-	host_u64(4);
-	host_u32(0x3F800000u);
-	host_u32(0);
-	host_u32(0);
-	host_u32(0x3F800000u);
-	host_u32(0);
-	host_cmd(GHCI_VK_CMD_BIND_PIPELINE);
-	host_u64(0x781);
-	host_u32(0);
-	host_u64(0x770);
-	host_cmd(GHCI_VK_CMD_BIND_DESCRIPTOR_SETS);
-	host_u64(0x781);
-	host_u32(0);
-	host_u64(0x750);
-	host_u32(0);
-	host_u32(1);
-	host_u64(1);
-	host_u64(0x742);
-	host_u32(0);
-	host_u64(0);
-	host_cmd(GHCI_VK_CMD_BIND_VERTEX_BUFFERS);
-	host_u64(0x781);
-	host_u32(0);
-	host_u32(1);
-	host_u64(1);
-	host_u64(0x720);
-	host_u64(1);
-	host_u64(0x40);
-	host_cmd(GHCI_VK_CMD_PUSH_CONSTANTS);
-	host_u64(0x781);
-	host_u64(0x750);
-	host_u32(1);
-	host_u32(0);
-	host_u32(16);
-	host_u64(16);
-	for (index = 0; index < 4u; index++)
-		host_u32(0xC0000000u | index);
-	host_cmd(GHCI_VK_CMD_DRAW);
-	host_u64(0x781);
-	host_u32(3);
-	host_u32(1);
-	host_u32(0);
-	host_u32(0);
-	host_cmd(GHCI_VK_CMD_END_RENDER_PASS);
-	host_u64(0x781);
-
-	/* The readback of the target. */
-	stage_image_barrier(0x781, 0x700, 2, 6);
-	host_cmd(GHCI_VK_CMD_COPY_IMAGE_TO_BUFFER);
-	host_u64(0x781);
-	host_u64(0x700);
-	host_u32(6);
-	host_u64(0x723);
-	stage_copy_region(64, 32);
-	stage_end(15, 0x781);
-	stage_submit(16, 0x781);
-	host_check(host_frame_run(TAG, 17) == 0, "frame 3");
-	for (index = 0; index < 17u; index++) {
-		if (host_result(index) != 0 && host_result(index) != -1) {
-			printf("  frame 3 record %u: %d\n", index, host_result(index));
-			host_check(0, "a record failed");
-		}
-	}
-
-	/* The clear: every texel of the target R = 1, A = 1. */
-	ok = 1;
-	for (index = 0; index < 64u * 32u; index++) {
-		if (host_peek(MEMORY_BASE + 0x100000u + index * 4u) != 0xFF0000FFu)
-			ok = 0;
-	}
-	host_check(ok, "the render pass's clear");
-
-	/* The upload into the texture and the readback of the target. */
-	ok = 1;
-	for (index = 0; index < 16u * 16u; index++) {
-		if (host_peek(MEMORY_BASE + 0x200000u + index * 4u) != 0x77000000u + index)
-			ok = 0;
-	}
-	host_check(ok, "the texture's upload");
-	ok = 1;
-	for (index = 0; index < 64u * 32u; index++) {
-		if (host_peek(MEMORY_BASE + 0x12000u + index * 4u) != 0xFF0000FFu)
-			ok = 0;
-	}
-	host_check(ok, "the target's readback");
-
-	/* The render target, the pipeline's words, the attribute, the texture slot, the viewport. */
-	view = fw_object_find(TAG, 0x711, FW_OBJ_IMAGE_VIEW);
-	memset(view_words, 0, sizeof(view_words));
-	if (view != NULL)
-		memcpy(view_words, &host_mem[view->block], 64);
-	host_check(host_state[GHCI_S_RT_BASE] == MEMORY_BASE + 0x100000u, "RT_BASE");
-	host_check(host_state[GHCI_S_RT_STRIDE] == 256u, "RT_STRIDE");
-	host_check(host_state[GHCI_S_RT_SIZE] == (32u << 16 | 64u), "RT_SIZE");
-	host_check(host_state[GHCI_S_RT_FORMATS] == FW_VK_FORMAT_R8G8B8A8_UNORM, "RT_FORMATS");
-	host_check(host_state[GHCI_S_WRITE_MASK] == 0xFu, "WRITE_MASK");
-	host_check(host_state[GHCI_S_TOPOLOGY] == 3u, "TOPOLOGY");
-	host_check(host_state[GHCI_S_CULL] == (2u | 4u), "CULL");
-	host_check(host_state[GHCI_S_VS_BASE] == MEMORY_BASE + 0x700000u + 64u + 64u, "VS_BASE");
-	host_check(host_state[GHCI_S_FS_BASE] == MEMORY_BASE + 0x701000u + 64u + 48u, "FS_BASE");
-	host_check(host_state[GHCI_S_ATTR_DST] == (0u | 3u << 6 | 109u << 24), "ATTR_DST[0]");
-	host_check(host_state[GHCI_S_ATTR] == MEMORY_BASE + 0x4000u + 0x40u, "ATTR_BASE[0]");
-	host_check(host_state[GHCI_S_ATTR + 1u] == 16u, "ATTR_DESC[0]");
-	host_check(host_state[GHCI_S_ATTR_LIMIT] == (0x80000000u | (0x1000u - 0x40u)), "ATTR_LIMIT[0]");
-	host_check(host_state[GHCI_S_TEX(0, GHCI_TEX_BASE)] == view_words[0], "TEX_BASE");
-	host_check(host_state[GHCI_S_TEX(0, GHCI_TEX_SIZE)] == (16u << 16 | 16u), "TEX_SIZE");
-	host_check(host_state[GHCI_S_TEX(0, GHCI_TEX_FORMAT)] == FW_VK_FORMAT_B8G8R8A8_UNORM, "TEX_FORMAT");
-	host_check(host_state[GHCI_S_VIEWPORT + 0u] == 0x42000000u, "VIEWPORT x scale");
-	host_check(host_state[GHCI_S_VIEWPORT + 1u] == 0x41800000u, "VIEWPORT y scale");
-	host_check(host_state[GHCI_S_VIEWPORT + 2u] == 0x42000000u, "VIEWPORT x offset");
-	host_check(host_state[GHCI_S_VIEWPORT + 3u] == 0x41800000u, "VIEWPORT y offset");
-	host_check(host_state[GHCI_S_VIEWPORT + 4u] == 0x3F800000u, "VIEWPORT z scale");
-	host_check(host_state[GHCI_S_SCISSOR_MAX] == (32u << 16 | 64u), "SCISSOR_MAX");
-	host_check(host_state[GHCI_S_COUNT] == 3u && host_state[GHCI_S_INSTANCE_COUNT] == 1u, "COUNT");
-	host_check(host_uops_of(GHCI_OP_DRAW) == 1u, "one DRAW");
-
-	/* The bank: push constants at 0-3, the uniform block's words at 4-7 (copied by a blit). */
-	uop = host_uop_find(GHCI_OP_LOAD_CONST, 0);
-	host_check(uop < host_uop_count, "LOAD_CONST");
-	if (uop < host_uop_count) {
-		bank = host_uops[uop + 2u];
-		host_check(host_uops[uop + 3u] == 8u, "LOAD_CONST words");
-		ok = 1;
-		for (index = 0; index < 4u; index++) {
-			if (host_peek(bank + index * 4u) != (0xC0000000u | index))
-				ok = 0;
-			if (host_peek(bank + 16u + index * 4u) != (0x51000000u | index))
-				ok = 0;
-		}
-		host_check(ok, "the bank's words");
-	}
-	base = 0;
-	(void)base;
-	(void)test_case("draw", before);
-}
-
-/* CMD_PIPELINE_BARRIER of all commands with one image barrier of the whole colour image. */
-static void
-stage_image_barrier(
-	uint64_t cmdbuf,
-	uint64_t image,
-	uint32_t old_layout,
-	uint32_t new_layout)
-{
-	host_cmd(GHCI_VK_CMD_PIPELINE_BARRIER);
-	host_u64(cmdbuf);
-	host_u32(0x10000u);
-	host_u32(0x10000u);
-	host_u32(0);
-	host_u32(0);
-	host_u64(0);
-	host_u32(0);
-	host_u64(0);
-	host_u32(1);
-	host_u64(1);
-	host_u32(45);
-	host_u64(0);
-	host_u32(0);
-	host_u32(0);
-	host_u32(old_layout);
-	host_u32(new_layout);
-	host_u32(0xFFFFFFFFu);
-	host_u32(0xFFFFFFFFu);
-	host_u64(image);
-	host_u32(FW_ASPECT_COLOR);
-	host_u32(0);
-	host_u32(1);
-	host_u32(0);
-	host_u32(1);
-}
-
-/* One VkBufferImageCopy of a whole 2D colour image, the buffer packed from offset 0. */
-static void
-stage_copy_region(
-	uint32_t width,
-	uint32_t height)
-{
-	host_u32(1);
-	host_u64(1);
-	host_u64(0);
-	host_u32(0);
-	host_u32(0);
-	host_u32(FW_ASPECT_COLOR);
-	host_u32(0);
-	host_u32(0);
-	host_u32(1);
-	host_u32(0);
-	host_u32(0);
-	host_u32(0);
-	host_u32(width);
-	host_u32(height);
-	host_u32(1);
-}
-
-/* CREATE_COMPUTE_PIPELINES of one pipeline (its program came with GHCI_PROGRAM). */
-static void
-stage_compute_pipeline(
-	uint32_t index,
-	uint64_t id)
-{
-	host_record(GHCI_VK_CREATE_COMPUTE_PIPELINES, index);
-	host_u64(DEVICE);
-	host_u64(0);
-	host_u32(1);
-	host_u64(1);
-	host_u32(29);
-	host_u64(0);
-	host_u32(0);
-	host_u32(18);
-	host_u64(0);
-	host_u32(0);
-	host_u32(0x20);
-	host_u64(0x100);
-	host_u64(5);
-	host_u32(0x6E69616Du);
-	host_u32(0);
-	host_u64(0);
-	host_u64(0x750);
-	host_u64(0);
-	host_u32(0xFFFFFFFFu);
-	host_u64(0);
-	host_u64(1);
-	host_u64(id);
-}
-
-/*
- * A dispatch, an indirect dispatch, an event, an occlusion query and the
- * copy of its result: the program range, the bank (a storage buffer, push
- * constants, scratch memory), the indirect parameters, the event's word
- * and the query's copy.
- */
-static void
-test_compute(
-	int protect)
-{
-	static const uint32_t cs_entries[] = {
-		6, 0, 0, 0,		/* storage buffer: set 0, binding 0, bank 0 */
-		7, 0, 0, 2,		/* push constants at bank 2 */
-		14, 0, 4, 128,		/* scratch: bank word 4, 128 bytes per warp */
-	};
-	uint32_t index;
-	uint32_t uop;
-	uint32_t bank;
-	uint32_t event;
-	uint32_t pool;
-	uint32_t slot;
-	uint32_t scratch;
-	uint32_t selfs;
-	uint32_t args[1];
-	int before;
-
-	before = host_failures;
-	bank = 0;
-	scratch = 0;
-	if (protect) {
-		open_protected(31);
-	} else {
-		open_session();
-	}
-	put_program(MEMORY_BASE + 0x700000u, 2, cs_entries, 3, 8);
-	host_poke(MEMORY_BASE + 0x700000u + 32u, 64);
-	host_poke(MEMORY_BASE + 0x6010u, 3);
-	host_poke(MEMORY_BASE + 0x6014u, 2);
-	host_poke(MEMORY_BASE + 0x6018u, 1);
-
-	/* The objects. */
-	host_frame_begin();
-	stage_memory(0);
-	stage_buffer(1, 0x720, 0x1000, 0x20);
-	stage_bind_buffer(2, 0x720, 0x4000);
-	stage_buffer(3, 0x721, 0x100, 0x100);
-	stage_bind_buffer(4, 0x721, 0x6000);
-	host_record(GHCI_VK_CREATE_DESCRIPTOR_SET_LAYOUT, 5);
-	host_u64(DEVICE);
-	host_u64(1);
-	host_u32(32);
-	host_u64(0);
-	host_u32(0);
-	host_u32(1);
-	host_u64(1);
-	host_u32(0);
-	host_u32(7);
-	host_u32(1);
-	host_u32(0x20);
-	host_u64(0);
-	host_u64(0);
-	host_u64(1);
-	host_u64(0x740);
-	host_record(GHCI_VK_CREATE_DESCRIPTOR_POOL, 6);
-	host_u64(DEVICE);
-	host_u64(1);
-	host_u32(33);
-	host_u64(0);
-	host_u32(1);
-	host_u32(4);
-	host_u32(1);
-	host_u64(1);
-	host_u32(7);
-	host_u32(4);
-	host_u64(0);
-	host_u64(1);
-	host_u64(0x741);
-	host_record(GHCI_VK_ALLOCATE_DESCRIPTOR_SETS, 7);
-	host_u64(DEVICE);
-	host_u64(1);
-	host_u32(34);
-	host_u64(0);
-	host_u64(0x741);
-	host_u32(1);
-	host_u64(1);
-	host_u64(0x740);
-	host_u64(1);
-	host_u64(0x742);
-	host_record(GHCI_VK_UPDATE_DESCRIPTOR_SETS, 8);
-	host_u64(DEVICE);
-	host_u32(1);
-	host_u64(1);
-	host_u32(35);
-	host_u64(0);
-	host_u64(0x742);
-	host_u32(0);
-	host_u32(0);
-	host_u32(1);
-	host_u32(7);
-	host_u64(0);
-	host_u64(1);
-	host_u64(0x720);
-	host_u64(0x100);
-	host_u64(0x200);
-	host_u64(0);
-	host_u32(0);
-	host_u64(0);
-	host_record(GHCI_VK_CREATE_PIPELINE_LAYOUT, 9);
-	host_u64(DEVICE);
-	host_u64(1);
-	host_u32(30);
-	host_u64(0);
-	host_u32(0);
-	host_u32(1);
-	host_u64(1);
-	host_u64(0x740);
-	host_u32(1);
-	host_u64(1);
-	host_u32(0x20);
-	host_u32(0);
-	host_u32(8);
-	host_u64(0);
-	host_u64(1);
-	host_u64(0x750);
-	host_record(GHCI_GPU_OP_PROGRAM, 10);
-	host_u64(0x800);
-	host_u32(2);
-	host_u32(0x47534931u);
-	host_u64(MEMORY_BASE + 0x700000u);
-	host_u32(0x1000);
-	host_u32(0);
-	stage_compute_pipeline(11, 0x800);
-	host_record(GHCI_VK_CREATE_EVENT, 12);
-	host_u64(DEVICE);
-	host_u64(1);
-	host_u32(10);
-	host_u64(0);
-	host_u32(0);
-	host_u64(0);
-	host_u64(1);
-	host_u64(0x810);
-	host_record(GHCI_VK_CREATE_QUERY_POOL, 13);
-	host_u64(DEVICE);
-	host_u64(1);
-	host_u32(11);
-	host_u64(0);
-	host_u32(0);
-	host_u32(0);
-	host_u32(2);
-	host_u32(0);
-	host_u64(0);
-	host_u64(1);
-	host_u64(0x820);
-	host_check(host_frame_run(TAG, 14) == 0, "the objects' frame");
-	for (index = 0; index < 14u; index++) {
-		if (host_result(index) != 0) {
-			printf("  record %u: %d\n", index, host_result(index));
-			host_check(0, "a record failed");
-		}
-	}
-	event = host_result_aux(12);
-	pool = host_result_aux(13);
-
-	/* The recording: dispatch, indirect dispatch, event, query and its copy. */
-	host_frame_begin();
-	stage_pool_and_buffer(0, 0x780, 0x781);
-	stage_begin(2, 0x781);
-	host_cmd(GHCI_VK_CMD_BIND_PIPELINE);
-	host_u64(0x781);
-	host_u32(1);
-	host_u64(0x800);
-	host_cmd(GHCI_VK_CMD_BIND_DESCRIPTOR_SETS);
-	host_u64(0x781);
-	host_u32(1);
-	host_u64(0x750);
-	host_u32(0);
-	host_u32(1);
-	host_u64(1);
-	host_u64(0x742);
-	host_u32(0);
-	host_u64(0);
-	host_cmd(GHCI_VK_CMD_PUSH_CONSTANTS);
-	host_u64(0x781);
-	host_u64(0x750);
-	host_u32(0x20);
-	host_u32(0);
-	host_u32(8);
-	host_u64(8);
-	host_u32(0xAAAA0001u);
-	host_u32(0xAAAA0002u);
-	host_cmd(GHCI_VK_CMD_DISPATCH);
-	host_u64(0x781);
-	host_u32(4);
-	host_u32(1);
-	host_u32(1);
-	host_cmd(GHCI_VK_CMD_DISPATCH_INDIRECT);
-	host_u64(0x781);
-	host_u64(0x721);
-	host_u64(0x10);
-	host_cmd(GHCI_VK_CMD_SET_EVENT);
-	host_u64(0x781);
-	host_u64(0x810);
-	host_u32(1);
-	host_cmd(GHCI_VK_CMD_RESET_QUERY_POOL);
-	host_u64(0x781);
-	host_u64(0x820);
-	host_u32(0);
-	host_u32(2);
-	host_cmd(GHCI_VK_CMD_BEGIN_QUERY);
-	host_u64(0x781);
-	host_u64(0x820);
-	host_u32(1);
-	host_u32(0);
-	host_cmd(GHCI_VK_CMD_END_QUERY);
-	host_u64(0x781);
-	host_u64(0x820);
-	host_u32(1);
-	host_cmd(GHCI_VK_CMD_COPY_QUERY_POOL_RESULTS);
-	host_u64(0x781);
-	host_u64(0x820);
-	host_u32(0);
-	host_u32(2);
-	host_u64(0x721);
-	host_u64(0x40);
-	host_u64(16);
-	host_u32(1u | 4u);
-	stage_end(13, 0x781);
-	stage_submit(14, 0x781);
-	host_check(host_frame_run(TAG, 15) == 0, "the recording's frame");
-	for (index = 0; index < 15u; index++) {
-		if (host_result(index) != 0 && host_result(index) != -1) {
-			printf("  record %u: %d\n", index, host_result(index));
-			host_check(0, "a record failed");
-		}
-	}
-
-	/* The program range and the two dispatches. */
-	host_check(host_state[GHCI_S_CS_BASE] == MEMORY_BASE + 0x700000u + 64u + 48u, "CS_BASE");
-	host_check(host_state[GHCI_S_WG_SIZE] == 64u, "WG_SIZE");
-	uop = host_uop_find(GHCI_OP_DISPATCH, 0);
-	host_check(uop < host_uop_count && host_uops[uop + 1u] == 4u, "the first DISPATCH");
-	uop = host_uop_find(GHCI_OP_DISPATCH, uop + 1u);
-	host_check(uop < host_uop_count && host_uops[uop + 1u] == 3u && host_uops[uop + 2u] == 2u &&
-		   host_uops[uop + 3u] == 1u, "the indirect DISPATCH");
-
-	/* The bank: {address, bytes} of the storage buffer, the push words, scratch. */
-	uop = host_uop_find(GHCI_OP_LOAD_CONST, 0);
-	host_check(uop < host_uop_count, "LOAD_CONST");
-	if (uop < host_uop_count) {
-		bank = host_uops[uop + 2u];
-		host_check(host_peek(bank) == MEMORY_BASE + 0x4100u && host_peek(bank + 4u) == 0x200u, "the storage buffer's words");
-		host_check(host_peek(bank + 8u) == 0xAAAA0001u && host_peek(bank + 12u) == 0xAAAA0002u, "the push words");
-		host_check(host_peek(bank + 16u) != 0 && (host_peek(bank + 16u) & 63u) == 0, "the scratch address");
-		scratch = host_peek(bank + 16u);
-	}
-
-	/* The event is set; the query's {count, availability} copied. */
-	host_check(event != 0 && host_peek(event) == 1u, "the event's word");
-	host_check(pool != 0, "the query pool's slots");
-	host_check(host_peek(MEMORY_BASE + 0x6040u + 16u) == 7u && host_peek(MEMORY_BASE + 0x6040u + 24u) == 1u,
-		   "the query's copy");
-	host_check(host_peek(MEMORY_BASE + 0x6040u + 8u) == 0u, "the unavailable query's availability");
-	if (!protect) {
-		(void)test_case("compute", before);
-		return;
-	}
-
-	/*
-	 * Protected: the session's memory, the slabs of the event and the
-	 * pool, the recording's data chunk (the bank) and the scratch block
-	 * are the slot's; the program's, the indirect parameters' and the
-	 * copy's DMA were checked and none refused; the built-in part is public.
-	 */
-	slot = host_prot_slot(TAG);
-	host_check(slot != 0, "the session's slot");
-	host_check(host_prot_byte(MEMORY_BASE) == slot && host_prot_byte(MEMORY_BASE + MEMORY_BYTES - 1u) == slot,
-		   "the memory's granules");
-	host_check(host_prot_byte(event) == slot && host_prot_byte(pool) == slot, "the event's and the pool's slab");
-	host_check(host_prot_byte(bank) == slot, "the data chunk");
-	host_check(host_prot_byte(scratch) == slot, "the scratch block");
-	host_check(host_prot_checked >= 4u && host_prot_refused == 0, "checked DMA, none refused");
-	host_check(host_prot_byte(HOST_HEAP) == 0x80u && host_prot_byte(HOST_HEAP + FW_BUILTIN_PUBLIC_BYTES - 1u) == 0x80u,
-		   "the built-in part is public");
-	host_check(host_prot_byte(HOST_HEAP + FW_BUILTIN_PUBLIC_BYTES) == 0, "the wait word's granule is private");
-
-	/* The close drains, and every byte of the slot is free; the tag is unmapped. */
-	selfs = host_prot_selfs;
-	args[0] = TAG;
-	host_ring(0, GHCI_GPU_OP_SESSION_CLOSE, args, 1);
-	host_check(host_prot_selfs > selfs, "the close's drain");
-	host_check(table_count(slot) == 0, "no byte of the slot after the close");
-	host_check(host_prot_slot(TAG) == 0, "SLOT_MAP after the close");
-	(void)test_case("prot.compute", before);
-}
-
-/*
- * The transfers of images: a depth/stencil clear, the stencil aspect to a
- * buffer (the built-in compute program), a scaled blit (the built-in
- * draw), a copy into an image.
- */
-static void
-test_transfer(void)
-{
-	uint32_t index;
-	uint32_t ok;
-	uint32_t words;
-	uint32_t code;
-	struct fw_object *image;
-	int before;
-
-	before = host_failures;
-	open_session();
-	host_frame_begin();
-	stage_memory(0);
-	stage_image(1, 0x700, FW_VK_FORMAT_D24_UNORM_S8_UINT, 16, 8, 0x23);
-	host_record(GHCI_VK_BIND_IMAGE_MEMORY, 2);
-	host_u64(DEVICE);
-	host_u64(0x700);
-	host_u64(MEMORY);
-	host_u64(0x100000);
-	stage_image(3, 0x701, FW_VK_FORMAT_R8G8B8A8_UNORM, 32, 16, 0x7);
-	host_record(GHCI_VK_BIND_IMAGE_MEMORY, 4);
-	host_u64(DEVICE);
-	host_u64(0x701);
-	host_u64(MEMORY);
-	host_u64(0x200000);
-	stage_image(5, 0x702, FW_VK_FORMAT_B8G8R8A8_UNORM, 64, 32, 0x16);
-	host_record(GHCI_VK_BIND_IMAGE_MEMORY, 6);
-	host_u64(DEVICE);
-	host_u64(0x702);
-	host_u64(MEMORY);
-	host_u64(0x300000);
-	stage_buffer(7, 0x720, 0x10000, 3);
-	stage_bind_buffer(8, 0x720, 0x400000);
-	stage_pool_and_buffer(9, 0x780, 0x781);
-	stage_begin(11, 0x781);
-	host_cmd(GHCI_VK_CMD_CLEAR_DEPTH_STENCIL_IMAGE);
-	host_u64(0x781);
-	host_u64(0x700);
-	host_u32(7);
-	host_u64(1);
-	host_u32(0x3F800000u);
-	host_u32(5);
-	host_u32(1);
-	host_u64(1);
-	host_u32(FW_ASPECT_DEPTH | FW_ASPECT_STENCIL);
-	host_u32(0);
-	host_u32(1);
-	host_u32(0);
-	host_u32(1);
-	host_cmd(GHCI_VK_CMD_COPY_IMAGE_TO_BUFFER);
-	host_u64(0x781);
-	host_u64(0x700);
-	host_u32(6);
-	host_u64(0x720);
-	host_u32(1);
-	host_u64(1);
-	host_u64(0x100);
-	host_u32(0);
-	host_u32(0);
-	host_u32(FW_ASPECT_STENCIL);
-	host_u32(0);
-	host_u32(0);
-	host_u32(1);
-	host_u32(0);
-	host_u32(0);
-	host_u32(0);
-	host_u32(16);
-	host_u32(8);
-	host_u32(1);
-	host_cmd(GHCI_VK_CMD_COPY_BUFFER_TO_IMAGE);
-	host_u64(0x781);
-	host_u64(0x720);
-	host_u64(0x701);
-	host_u32(7);
-	host_u32(1);
-	host_u64(1);
-	host_u64(0x1000);
-	host_u32(0);
-	host_u32(0);
-	host_u32(FW_ASPECT_COLOR);
-	host_u32(0);
-	host_u32(0);
-	host_u32(1);
-	host_u32(0);
-	host_u32(0);
-	host_u32(0);
-	host_u32(32);
-	host_u32(16);
-	host_u32(1);
-	host_cmd(GHCI_VK_CMD_BLIT_IMAGE);
-	host_u64(0x781);
-	host_u64(0x701);
-	host_u32(6);
-	host_u64(0x702);
-	host_u32(7);
-	host_u32(1);
-	host_u64(1);
-	host_u32(FW_ASPECT_COLOR);
-	host_u32(0);
-	host_u32(0);
-	host_u32(1);
-	host_u64(2);
-	host_u32(0);
-	host_u32(0);
-	host_u32(0);
-	host_u32(32);
-	host_u32(16);
-	host_u32(1);
-	host_u32(FW_ASPECT_COLOR);
-	host_u32(0);
-	host_u32(0);
-	host_u32(1);
-	host_u64(2);
-	host_u32(64);
-	host_u32(0);
-	host_u32(0);
-	host_u32(0);
-	host_u32(32);
-	host_u32(1);
-	host_u32(1);
-	stage_end(16, 0x781);
-	stage_submit(17, 0x781);
-	for (index = 0; index < 32u * 16u; index++)
-		host_poke(MEMORY_BASE + 0x401000u + index * 4u, 0x01020300u + index);
-	host_check(host_frame_run(TAG, 18) == 0, "the frame");
-	for (index = 0; index < 18u; index++) {
-		if (host_result(index) != 0 && host_result(index) != -1) {
-			printf("  record %u: %d\n", index, host_result(index));
-			host_check(0, "a record failed");
-		}
-	}
-
-	/* The clear: depth 1.0 (0xFFFFFF) and stencil 5 in every texel (rows of 16). */
-	image = fw_object_find(TAG, 0x700, FW_OBJ_IMAGE);
-	ok = image != NULL;
-	for (index = 0; ok && index < 16u * 8u; index++) {
-		if (host_peek(image->a + index * 4u) != 0x05FFFFFFu)
-			ok = 0;
-	}
-	host_check(ok, "the depth/stencil clear");
-
-	/* The stencil copy is the built-in compute program; the blit the built-in draw. */
-	code = fw_builtin_program(FW_PROGRAM_S8_FROM_IMAGE, &words);
-	host_check(host_uops_of(GHCI_OP_DISPATCH) == 1u, "one DISPATCH");
-	host_check(host_state[GHCI_S_CS_BASE] == code, "the stencil program");
-	code = fw_builtin_program(FW_PROGRAM_BLIT_VS, &words);
-	host_check(host_uops_of(GHCI_OP_DRAW) == 1u, "one DRAW for the blit");
-	host_check(host_state[GHCI_S_VS_BASE] == code, "the blit's vertex program");
-	host_check(host_state[GHCI_S_RT_FORMATS] == FW_VK_FORMAT_B8G8R8A8_UNORM, "the blit's target format");
-	host_check(host_state[GHCI_S_TEX(0, GHCI_TEX_FORMAT)] == FW_VK_FORMAT_R8G8B8A8_UNORM, "the blit's source format");
-	host_check((host_state[GHCI_S_TEX(0, GHCI_TEX_SAMPLER)] & (GHCI_SAMP_UNNORM | GHCI_SAMP_MAG_LINEAR)) ==
-		   (GHCI_SAMP_UNNORM | GHCI_SAMP_MAG_LINEAR), "the blit's sampler");
-
-	/* The copy into the colour image. */
-	image = fw_object_find(TAG, 0x701, FW_OBJ_IMAGE);
-	ok = image != NULL;
-	for (index = 0; ok && index < 32u * 16u; index++) {
-		if (host_peek(image->a + index * 4u) != 0x01020300u + index)
-			ok = 0;
-	}
-	host_check(ok, "the copy into the image");
-	(void)test_case("transfer", before);
-}
-
-/*
- * Autonomous MMU: VM_MAP, VM_UNMAP, and SESSION_CLOSE cleanup.
- */
-static void
-test_mmu(void)
-{
-	uint32_t args[9];
-	int before;
-
-	before = host_failures;
-	open_session();
-
-	/* 0. Flat physical mode (CAP_MMU=0, CAP_PROT=0): VM_MAP/VM_UNMAP accepted (W01 0xFFFF no-op), SESSION_OPEN absent. */
-	host_walker_enable(0);
-	fw_mmu_init();
-
-	args[0] = TAG;
-	args[1] = GHCI_VM_FLAG_READ | GHCI_VM_FLAG_WRITE;
-	args[2] = 0; /* reserved */
-	args[3] = 0x40000000u;
-	args[4] = 0;
-	args[5] = 0x40000000u;
-	args[6] = 0;
-	args[7] = 0x2000u;
-	args[8] = 0;
-	host_ring(TAG, GHCI_GPU_OP_VM_MAP, args, 9);
-	host_check(host_ring_result() == FW_VK_ERROR_INITIALIZATION_FAILED &&
-		   host_peek(HOST_FRAME_RESULT + 20u) == GHCI_VM_MAP_INVALID_SESSION, "VM_MAP flat invalid session");
-
-	args[0] = GHCI_SESSION_ALL;
-	host_ring(0, GHCI_GPU_OP_VM_MAP, args, 9);
-	host_check(host_ring_result() == 0, "VM_MAP flat 0xFFFF no-op");
-
-	args[0] = TAG;
-	args[1] = 0;
-	args[2] = 0;
-	args[3] = 0x40001000u;
-	args[4] = 0;
-	args[5] = 0x1000u;
-	args[6] = 0;
-	host_ring(TAG, GHCI_GPU_OP_VM_UNMAP, args, 7);
-	host_check(host_ring_result() == FW_VK_ERROR_INITIALIZATION_FAILED &&
-		   host_peek(HOST_FRAME_RESULT + 20u) == GHCI_VM_UNMAP_INVALID_SESSION, "VM_UNMAP flat invalid session");
-
-	args[0] = GHCI_SESSION_ALL;
-	host_ring(0, GHCI_GPU_OP_VM_UNMAP, args, 7);
-	host_check(host_ring_result() == 0, "VM_UNMAP flat 0xFFFF no-op");
-
-	args[0] = 6;
-	args[1] = 0;
-	args[2] = 0;
-	args[3] = 0;
-	host_ring(6, GHCI_GPU_OP_SESSION_OPEN, args, 4);
-	host_check(host_ring_result() == FW_VK_ERROR_FEATURE_NOT_PRESENT, "SESSION_OPEN absent");
-
-	/* Restore HW_WALKER present */
-	host_walker_enable(1);
-	fw_mmu_init();
-	fw_mmu_set_pt_mem(0x01800000u, 0x40000u);
-
-	/* W25: reject 0x0000 and 0xFFFF in SESSION_OPEN / SESSION_CLOSE */
-	args[0] = GHCI_SESSION_KERNEL;
-	args[1] = 0;
-	args[2] = 0;
-	args[3] = 0;
-	host_ring(0, GHCI_GPU_OP_SESSION_OPEN, args, 4);
-	host_check(host_ring_result() == FW_VK_ERROR_FEATURE_NOT_PRESENT, "SESSION_OPEN 0x0000 rejected");
-	args[0] = GHCI_SESSION_ALL;
-	host_ring(0, GHCI_GPU_OP_SESSION_OPEN, args, 4);
-	host_check(host_ring_result() == FW_VK_ERROR_FEATURE_NOT_PRESENT, "SESSION_OPEN 0xFFFF rejected");
-	args[0] = GHCI_SESSION_KERNEL;
-	host_ring(0, GHCI_GPU_OP_SESSION_CLOSE, args, 1);
-	host_check(host_ring_result() == FW_VK_ERROR_FEATURE_NOT_PRESENT, "SESSION_CLOSE 0x0000 rejected");
-	args[0] = GHCI_SESSION_ALL;
-	host_ring(0, GHCI_GPU_OP_SESSION_CLOSE, args, 1);
-	host_check(host_ring_result() == FW_VK_ERROR_FEATURE_NOT_PRESENT, "SESSION_CLOSE 0xFFFF rejected");
-
-	/* 1. Map 2 pages (8 KiB) at GPU VA 0x40000000 -> PA 0x10000000 */
-	args[0] = TAG;
-	args[1] = GHCI_VM_FLAG_READ | GHCI_VM_FLAG_WRITE;
-	args[2] = 0; /* reserved */
-	args[3] = 0x40000000u;
-	args[4] = 0;
-	args[5] = 0x10000000u;
-	args[6] = 0;
-	args[7] = 0x2000u;
-	args[8] = 0;
-	host_ring(TAG, GHCI_GPU_OP_VM_MAP, args, 9);
-	host_check(host_ring_result() == 0, "VM_MAP 8KiB");
-
-	/* 2. Map 1 page at GPU VA 0x40002000 -> PA 0x10002000 (same L2 table) */
-	args[0] = TAG;
-	args[1] = GHCI_VM_FLAG_READ;
-	args[2] = 0;
-	args[3] = 0x40002000u;
-	args[4] = 0;
-	args[5] = 0x10002000u;
-	args[6] = 0;
-	args[7] = 0x1000u;
-	args[8] = 0;
-	host_ring(TAG, GHCI_GPU_OP_VM_MAP, args, 9);
-	host_check(host_ring_result() == 0, "VM_MAP second page");
-
-	/* 3. Unmap 1 page at GPU VA 0x40001000 */
-	args[0] = TAG;
-	args[1] = 0;
-	args[2] = 0;
-	args[3] = 0x40001000u;
-	args[4] = 0;
-	args[5] = 0x1000u;
-	args[6] = 0;
-	host_ring(TAG, GHCI_GPU_OP_VM_UNMAP, args, 7);
-	host_check(host_ring_result() == 0, "VM_UNMAP 4KiB");
-
-	/* 4. Close session: frees L2 page tables and root page table */
-	args[0] = TAG;
-	host_ring(0, GHCI_GPU_OP_SESSION_CLOSE, args, 1);
-	host_check(host_ring_result() == 0, "SESSION_CLOSE frees MMU tables");
-
-	/* 5. W25 + W01: 16-bit logical session ID (0x1234) and 0xFFFF all-sessions VM_MAP/VM_UNMAP */
-	args[0] = 0x1234u;
-	args[1] = 0;
-	args[2] = 0;
-	args[3] = 0;
-	host_ring(0, GHCI_GPU_OP_SESSION_OPEN, args, 4);
-	host_check(host_ring_result() == 0 && fw_mmu_hw_slot(0x1234u) != 0u, "SESSION_OPEN 16-bit ID 0x1234");
-	args[0] = GHCI_SESSION_ALL;
-	args[1] = GHCI_VM_FLAG_READ | GHCI_VM_FLAG_WRITE;
-	args[2] = 0;
-	args[3] = 0x40010000u;
-	args[4] = 0;
-	args[5] = 0x10010000u;
-	args[6] = 0;
-	args[7] = 0x1000u;
-	args[8] = 0;
-	host_ring(0, GHCI_GPU_OP_VM_MAP, args, 9);
-	host_check(host_ring_result() == 0, "VM_MAP 0xFFFF all-sessions");
-	args[0] = 0x1234u;
-	args[3] = 0x40020000u;
-	args[5] = 0x10020000u;
-	host_ring(0, GHCI_GPU_OP_VM_MAP, args, 9);
-	host_check(host_ring_result() == 0, "VM_MAP 16-bit ID 0x1234");
-	args[0] = GHCI_SESSION_ALL;
-	args[1] = 0;
-	args[2] = 0;
-	args[3] = 0x40010000u;
-	args[4] = 0;
-	args[5] = 0x1000u;
-	args[6] = 0;
-	host_ring(0, GHCI_GPU_OP_VM_UNMAP, args, 7);
-	host_check(host_ring_result() == 0, "VM_UNMAP 0xFFFF all-sessions");
-	args[0] = 0x1234u;
-	host_ring(0, GHCI_GPU_OP_SESSION_CLOSE, args, 1);
-	host_check(host_ring_result() == 0 && fw_mmu_hw_slot(0x1234u) == 0u, "SESSION_CLOSE 16-bit ID 0x1234");
-
-	(void)test_case("mmu", before);
 }
 
 /* Whether a SET_REG from the µop `from` on wrote a STATE word in [low, high). */
@@ -2357,11 +101,10 @@ set_reg_since(
 	uint32_t low,
 	uint32_t high)
 {
-	uint32_t index;
-	uint32_t word;
+	uint32_t index = host_uop_find(GHCI_OP_SET_REG, from);
 
-	index = host_uop_find(GHCI_OP_SET_REG, from);
 	while (index < host_uop_count) {
+		uint32_t word;
 		for (word = index + 1u; word + 1u <= index + (host_uops[index] & 0xFFu); word += 2u) {
 			if (host_uops[word] >= low && host_uops[word] < high)
 				return 1;
@@ -2371,7 +114,6 @@ set_reg_since(
 	return 0;
 }
 
-/* Whether the firmware's state was reset (its base registers written), or the TU's slot windows written. */
 static int
 state_reset_since(
 	uint32_t from)
@@ -2383,10 +125,10 @@ static int
 tu_window_since(
 	uint32_t from)
 {
-	return set_reg_since(from, GHCI_S_TU, GHCI_S_TU + 256u) || set_reg_since(from, GHCI_S_TU_VS, GHCI_S_TU_VS + 256u);
+	return set_reg_since(from, GHCI_S_TU, GHCI_S_TU + 256u) ||
+	       set_reg_since(from, GHCI_S_TU_VS, GHCI_S_TU_VS + 256u);
 }
 
-/* A raw GHCI barrier and draw (they take the session's state in first). */
 static void
 raw_barrier_draw(void)
 {
@@ -2403,7 +145,6 @@ raw_barrier_draw(void)
 	host_raw(TAG, GHCI_CMD_DRAW | 5u << 8, args, 4);
 }
 
-/* A raw BIND_SESSION of the kernel's session (no MMU, no protection). */
 static void
 raw_bind(void)
 {
@@ -2413,41 +154,221 @@ raw_bind(void)
 	host_raw(TAG, GHCI_CMD_BIND_SESSION | 2u << 8, args, 1);
 }
 
-/* A firmware start over the flat physical mode, the hardware's bind counter at `epoch`. */
 static void
-start_flat(
+start_flat_epoch(
 	uint32_t epoch)
 {
 	host_reset();
 	host_walker_enable(0);
+	fw_heap_init();
+	fw_prot_init();
 	fw_mmu_init();
+	fw_pmem_boot_init();
+	fw_uop_reset();
 	host_bind_epoch_set(epoch);
-	start_firmware();
+	fw_ghci_bind_epoch_forget();
 }
 
 /*
- * The firmware's session state and the bind counter: the counter at the
- * firmware's start, a bind the counter has not caught up with, and the
- * firmware's own bind, reset nothing the firmware did not bind itself
- * and never write the TU's slot windows (that would put the TU in the
- * legacy descriptor mode).
+ * 1. Autonomous MMU sessions, O(N) unmap (M1), write/exec-only maps (M3),
+ *    zero-prot fast close (m6), header/reader BAD_REG & §7.1 priority (m8a/m8c),
+ *    and global unmap TLB flush (m10).
+ */
+static void
+test_ghci_mmu_sessions(void)
+{
+	uint32_t pt_kern = 0x00100000u;
+	uint32_t pt_s1 = 0x00101000u;
+	uint32_t pt_s2 = 0x00102000u;
+	uint32_t pt_pool = 0x00110000u;
+	uint32_t comp_pa = 0x00200000u;
+	uint32_t unmap_comp = 0x00200100u;
+	uint32_t qinfo_pa = 0x00200200u;
+	uint32_t qa[4];
+	uint32_t ops, tlb_before;
+	uint64_t pa = 0ull;
+	int before = host_failures;
+
+	host_reset();
+	host_walker_enable(1);
+	host_set_boot_va_pa(32u, 40u);
+	fw_heap_init();
+	fw_prot_init();
+	fw_mmu_init();
+	fw_pmem_boot_init();
+
+	/* Legacy/zero opcode rejected with BAD_REG (3) */
+	host_fault_clear();
+	host_raw(0u, 0u, qa, 0u);
+	host_check(host_fault_count == 1u && host_last_fault_kind == 3u, "zero header rejected BAD_REG");
+
+	/* §7.1 priority (m8c): MMU==OFF returns INVALID_OP before KICK_ABSENT on PROTECTED */
+	host_cap_set(GHCI_CAP_W_EXT_CAP_FEATURE2, 0u);
+	fw_mmu_init();
+	v003_raw_vm_map(1u, GHCI_VM_FLAG_READ | GHCI_VM_FLAG_PROTECTED,
+			0x00400000ull, 0x00400000ull, 4096ull, pt_pool, 0x4000u, comp_pa);
+	host_check(host_fault_count == 1u && host_last_fault_kind == 1u, "MMU==OFF VM_MAP -> INVALID_OP before KICK_ABSENT");
+	v003_raw_session_open(1u, GHCI_SESSION_FLAG_PROTECTED, pt_s1, 4096u);
+	host_check(host_fault_count == 1u && host_last_fault_kind == 1u, "MMU==OFF SESSION_OPEN -> INVALID_OP before KICK_ABSENT");
+	host_set_v11_caps(1);
+	fw_mmu_init();
+
+	/* Truncated payload -> BAD_REG (m8a) */
+	host_fault_clear();
+	host_raw(0u, v003_hdr(GHCI_CMD_MMU_ENABLE, 6u, 0u), qa, 2u);
+	host_check(host_fault_count == 1u && host_last_fault_kind == 3u, "truncated packet -> BAD_REG");
+
+	/* CMD_VM_QUERY_PT_MEM */
+	qa[0] = qinfo_pa; qa[1] = 0u; qa[2] = 64u; qa[3] = 0u;
+	host_fault_clear();
+	host_raw(0u, v003_hdr(GHCI_CMD_VM_QUERY_PT_MEM, 5u, 0u), qa, 4u);
+	host_check(host_fault_count == 0u && host_peek(qinfo_pa) >= 2u, "VM_QUERY_PT_MEM OK");
+
+	/* Enable MMU & open sessions */
+	v003_raw_mmu_enable(pt_kern, 4096u);
+	host_check(host_fault_count == 0u, "MMU_ENABLE OK");
+	v003_raw_session_open(1u, 0u, pt_s1, 4096u);
+	host_check(host_fault_count == 0u, "SESSION_OPEN sid=1 OK");
+	v003_raw_session_open(2u, 0u, pt_s2, 4096u);
+	host_check(host_fault_count == 0u, "SESSION_OPEN sid=2 OK");
+
+	/* M3: CAP_MMU==1 permits WRITE-only and EXEC-only mappings (spec §7.3.1:1024) */
+	v003_raw_vm_map(1u, GHCI_VM_FLAG_WRITE,
+			0x00400000ull, 0x00800000ull, 4096ull, pt_pool, 0x4000u, comp_pa);
+	host_check(host_fault_count == 0u && host_peek(comp_pa) == 0u, "M3: WRITE-only VM_MAP succeeds under MMU");
+	host_check(fw_mmu_translate_write(1u, 0x00400000ull, &pa) == 0 && pa == 0x00800000ull,
+		   "M3: WRITE-only mapping translates for write");
+	host_check(fw_mmu_translate_read(1u, 0x00400000ull, &pa) == -2,
+		   "M3: WRITE-only mapping denies read (PERM_FAULT)");
+
+	v003_raw_vm_map(1u, GHCI_VM_FLAG_EXEC,
+			0x00401000ull, 0x00801000ull, 4096ull, pt_pool + 0x4000u, 0x4000u, comp_pa);
+	host_check(host_fault_count == 0u && host_peek(comp_pa) == 0u, "M3: EXEC-only VM_MAP succeeds under MMU");
+
+	/* M1: 2 MiB (512 pages, full leaf table) map & O(N) unmap */
+	v003_raw_vm_map(1u, GHCI_VM_FLAG_READ | GHCI_VM_FLAG_WRITE,
+			0x00600000ull, 0x00A00000ull, 0x00200000ull, pt_pool + 0x8000u, 0x10000u, comp_pa);
+	host_check(host_fault_count == 0u && host_peek(comp_pa) == 0u, "M1: 2 MiB VM_MAP OK");
+	host_dma_counts_clear();
+	v003_raw_vm_unmap(1u, 0u, 0x00600000ull, 0x00200000ull, unmap_comp, 4096u);
+	ops = host_dma_read_cnt + host_dma_write_cnt;
+	host_check(host_fault_count == 0u && host_peek(unmap_comp) == 0u && host_peek(unmap_comp + 4u) >= 1u,
+		   "M1: 2 MiB VM_UNMAP OK & reports freed leaf");
+	host_check(ops < 100u, "M1: 2 MiB VM_UNMAP runs in O(N) (<100 DMAs)");
+
+	/* M1: Empty 1 GiB range unmap does not scan nonexistent pages */
+	host_dma_counts_clear();
+	v003_raw_vm_unmap(1u, 0u, 0x40000000ull, 0x40000000ull, unmap_comp, 4096u);
+	ops = host_dma_read_cnt + host_dma_write_cnt;
+	host_check(host_fault_count == 0u && host_peek(unmap_comp) == 0u && host_peek(unmap_comp + 4u) == 0u,
+		   "M1: empty 1 GiB VM_UNMAP OK");
+	host_check(ops < 64u, "M1: empty 1 GiB VM_UNMAP skips empty PDEs (<64 DMAs)");
+
+	/* m10: GHCI_SESSION_ALL global map & unmap invalidates TLB after unmapping global root */
+	v003_raw_vm_map(GHCI_SESSION_ALL, GHCI_VM_FLAG_READ,
+			0x00C00000ull, 0x00C00000ull, 0x2000ull, pt_pool + 0x20000u, 0x10000u, comp_pa);
+	host_check(host_fault_count == 0u && host_peek(comp_pa) == 0u, "global 0xFFFF VM_MAP OK");
+	tlb_before = host_mmu_tlb_invs;
+	v003_raw_vm_unmap(GHCI_SESSION_ALL, 0u, 0x00C00000ull, 0x2000ull, unmap_comp, 4096u);
+	host_check(host_fault_count == 0u && host_peek(unmap_comp) == 0u && host_mmu_tlb_invs > tlb_before,
+		   "m10: global 0xFFFF VM_UNMAP flushes TLB");
+
+	/* m6: Closing unprotected session does zero PT tree-walk DMAs */
+	host_dma_counts_clear();
+	v003_raw_session_close(1u);
+	host_check(host_fault_count == 0u && (host_dma_read_cnt + host_dma_write_cnt) <= 2u,
+		   "m6: unprotected SESSION_CLOSE skips PT walk");
+	v003_raw_session_close(2u);
+	host_check(host_fault_count == 0u, "SESSION_CLOSE sid=2 OK");
+
+	(void)test_case("ghci.mmu_sessions", before);
+}
+
+/*
+ * 2. CAP_PROT physical-range protection via structured GHCI commands
+ *    (M3 READ-required under CAP_MMU==0, RW->RO single drain m11, CAM grant, close).
+ */
+static void
+test_ghci_prot(void)
+{
+	uint32_t comp_pa = 0x00180000u;
+	uint32_t unmap_comp = 0x00180100u;
+	uint32_t s1, s2;
+	int before = host_failures;
+
+	host_reset();
+	host_prot_enable(4u, 8u);
+	host_set_mem_layout(0u, 0u, 0x01000000u);
+	host_prot_table(TABLE_BASE, 0u, 0x01000000u >> 12);
+	fw_heap_init();
+	fw_prot_init();
+	fw_mmu_init();
+	fw_pmem_boot_init();
+
+	v003_raw_session_open(1u, 0u, 0ull, 0u);
+	host_check(host_fault_count == 0u, "PROT SESSION_OPEN sid=1 OK");
+	v003_raw_session_open(2u, 0u, 0ull, 0u);
+	host_check(host_fault_count == 0u, "PROT SESSION_OPEN sid=2 OK");
+	s1 = host_prot_slot(1u);
+	s2 = host_prot_slot(2u);
+	host_check(s1 != 0u && s2 != 0u && s1 != s2, "PROT assigns distinct slots");
+
+	/* M3: CAP_MMU==0 requires READ permission */
+	v003_raw_vm_map(1u, GHCI_VM_FLAG_WRITE,
+			0x00400000ull, 0x00400000ull, 0x4000ull, 0ull, 0u, comp_pa);
+	host_check(host_fault_count == 1u && host_last_fault_kind == 1u,
+		   "M3: CAP_PROT rejects WRITE-only without READ");
+
+	/* RW map owned by sid=1 */
+	v003_raw_vm_map(1u, GHCI_VM_FLAG_READ | GHCI_VM_FLAG_WRITE,
+			0x00400000ull, 0x00400000ull, 0x4000ull, 0ull, 0u, comp_pa);
+	host_check(host_fault_count == 0u && host_peek(comp_pa) == 0u, "PROT sid=1 RW map OK");
+	host_check(host_prot_allowed(s1, 0x00400000u, 1) && !host_prot_allowed(s2, 0x00400000u, 0),
+		   "PROT enforces ownership");
+
+	/* m11: RW -> RO downgrade across 4 granules succeeds & drains once */
+	v003_raw_vm_map(1u, GHCI_VM_FLAG_READ,
+			0x00400000ull, 0x00400000ull, 0x4000ull, 0ull, 0u, comp_pa);
+	host_check(host_fault_count == 0u && host_peek(comp_pa) == 0u, "m11: PROT RW->RO downgrade OK");
+	host_check(host_prot_allowed(s1, 0x00400000u, 0) && !host_prot_allowed(s1, 0x00400000u, 1),
+		   "m11: downgraded range is read-only");
+
+	/* Cross-session RO grant into CAM for sid=2; RW collision rejected */
+	v003_raw_vm_map(2u, GHCI_VM_FLAG_READ,
+			0x00400000ull, 0x00400000ull, 0x4000ull, 0ull, 0u, comp_pa);
+	host_check(host_fault_count == 0u && host_peek(comp_pa) == 0u && host_prot_cam(s2, 0x00400000u, 0x4000u) == 1u,
+		   "PROT cross-session RO CAM grant OK");
+	v003_raw_vm_map(2u, GHCI_VM_FLAG_READ | GHCI_VM_FLAG_WRITE,
+			0x00400000ull, 0x00400000ull, 0x4000ull, 0ull, 0u, comp_pa);
+	host_check(host_fault_count == 0u && host_peek(comp_pa) == GHCI_VM_MAP_COLLISION,
+		   "PROT cross-session RW returns COLLISION");
+
+	/* Close sid=1 & sid=2 reclaims table bytes and CAM entries cleanly */
+	v003_raw_vm_unmap(1u, 0u, 0x00400000ull, 0x4000ull, unmap_comp, 64u);
+	host_check(host_fault_count == 0u && host_peek(unmap_comp) == 0u, "PROT unmap OK");
+	v003_raw_session_close(2u);
+	v003_raw_session_close(1u);
+	host_check(host_prot_byte(0x00400000u) == 0u && host_prot_cam(0u, 0u, 0u) == 0u,
+		   "PROT close clears table bytes and CAM");
+
+	(void)test_case("ghci.prot", before);
+}
+
+/*
+ * 3. Bind epoch synchronization & m7 implicit RP close fault-log ordering.
  */
 static void
 test_bind_epoch(void)
 {
 	uint32_t mark;
-	int before;
+	int before = host_failures;
 
-	before = host_failures;
-
-	/* The counter is not zero at the start (a board reset left it so): no reset of the state. */
-	start_flat(5);
+	start_flat_epoch(5);
 	mark = host_uop_count;
 	raw_barrier_draw();
 	host_check(!state_reset_since(mark), "no reset at the start with the counter at 5");
 	host_check(!tu_window_since(mark), "no TU window write at the start");
 
-	/* A bind the firmware did not issue: the state is reset, still not the TU's windows. */
 	host_bind_epoch_set(6);
 	mark = host_uop_count;
 	raw_barrier_draw();
@@ -2457,8 +378,7 @@ test_bind_epoch(void)
 	raw_barrier_draw();
 	host_check(!state_reset_since(mark), "the reset happens once");
 
-	/* The counter has not caught up with the firmware's bind: the next commands do not reset. */
-	start_flat(5);
+	start_flat_epoch(5);
 	raw_barrier_draw();
 	host_bind_epoch_hold(1);
 	raw_bind();
@@ -2472,8 +392,7 @@ test_bind_epoch(void)
 	raw_barrier_draw();
 	host_check(!state_reset_since(mark), "no reset when the bind has run");
 
-	/* The first command after the start is a bind (the counter at 5): the next command does not reset. */
-	start_flat(5);
+	start_flat_epoch(5);
 	host_bind_epoch_hold(1);
 	raw_bind();
 	host_bind_epoch_hold(0);
@@ -2481,8 +400,7 @@ test_bind_epoch(void)
 	raw_barrier_draw();
 	host_check(!state_reset_since(mark), "no reset after a first bind");
 
-	/* The firmware's own bind: the session register, no TU window, nothing more after it. */
-	start_flat(0);
+	start_flat_epoch(0);
 	mark = host_uop_count;
 	raw_bind();
 	host_check(set_reg_since(mark, 0x1FCu, 0x1FDu), "the bind writes the session register");
@@ -2491,295 +409,440 @@ test_bind_epoch(void)
 	raw_barrier_draw();
 	host_check(!state_reset_since(mark), "no reset after the bind");
 
-	(void)test_case("bind_epoch", before);
+	/* m7: Implicit render pass close on BIND_SESSION records fault log BEFORE fault µop */
+	{
+		uint32_t pt_kern = 0x00100000u, pt_s1 = 0x00101000u, pt_s2 = 0x00102000u, pt_pool = 0x00110000u;
+		uint32_t comp_pa = 0x00200000u, flog_pa = 0x00210000u, rp_va = 0x00300000u, col_va = 0x00310000u;
+		uint32_t fl[6] = { flog_pa, 0u, 16u, 0u, comp_pa, 0u };
+		uint32_t bpa[9] = { rp_va, 0u, 0u, (4u << 16) | 4u, 0u, 0u, 0u, 0u, 0u };
+		GhciRenderPassDesc rp;
+
+		host_reset();
+		host_walker_enable(1);
+		fw_heap_init();
+		fw_prot_init();
+		fw_mmu_init();
+		fw_pmem_boot_init();
+		v003_raw_mmu_enable(pt_kern, 4096u);
+		v003_raw_session_open(1u, 0u, pt_s1, 4096u);
+		v003_raw_session_open(2u, 0u, pt_s2, 4096u);
+		v003_raw_vm_map(1u, GHCI_VM_FLAG_READ | GHCI_VM_FLAG_WRITE,
+				rp_va, rp_va, 0x20000ull, pt_pool, 0x10000u, comp_pa);
+		host_raw(0u, v003_hdr(GHCI_CMD_FAULT_LOG_SETUP, 7u, 1u), fl, 6u);
+		host_check(host_fault_count == 0u && host_fault_log_en == 1u, "m7: FAULT_LOG_SETUP OK");
+		v003_raw_bind_session(1u);
+		memset(&rp, 0, sizeof(rp));
+		rp.colors[0].image_va = col_va; rp.colors[0].row_pitch_bytes = 64u;
+		rp.colors[0].format = GHCI_FMT_R8G8B8A8_UNORM;
+		rp.width = 4u; rp.height = 4u; rp.layers = 1u; rp.samples = 1u;
+		memcpy(&host_mem[rp_va], &rp, sizeof(rp));
+		host_raw(1u, v003_hdr(GHCI_CMD_BEGIN_RENDER_PASS, 10u, 0u), bpa, 9u);
+		host_check(host_fault_count == 0u, "m7: sid=1 BEGIN_RENDER_PASS OK");
+		v003_raw_bind_session(2u);
+		host_check(host_fault_count == 1u && host_last_fault_syndrome == 0x0002u && host_fault_log_irqs >= 1u,
+			   "m7: implicit RP close writes fault log & raises fault");
+	}
+
+	(void)test_case("ghci.bind_epoch", before);
 }
 
 /*
- * Session protection (docs/ghci.md section 11.6, design §17.15): the
- * PROTECTED open's failures, MEMORY's table bytes (READ_ONLY, unaligned,
- * another session's range, IMPORTED, FREE_MEMORY), the grants (two of a
- * range, the session's share of the CAM, REVOKE after a drain), the
- * slabs (zeros, then the slot; an empty slab goes back), a PROGRAM in
- * another session's memory (the checked DMA is refused), and the close.
+ * 4. Structured GHCI graphics pipeline, draws, secondary CB, and B1 MSAA D32S8 single-aspect clear.
  */
 static void
-test_protection(void)
+test_ghci_draw_render(void)
 {
-	static const uint32_t entries[] = { 7, 0, 0, 2 };
-	uint32_t args[9];
-	uint32_t slot;
-	uint32_t other;
-	uint32_t index;
-	uint32_t event;
-	uint32_t second;
-	uint32_t selfs;
-	uint32_t invs;
-	uint32_t refused;
-	int zero;
-	int before;
+	uint32_t pso_va = 0x00240000u;
+	uint32_t rp_va = 0x00250000u;
+	uint32_t col_va = 0x00260000u;
+	uint32_t ds_va = 0x00270000u;
+	uint32_t sec_va = 0x00280000u;
+	uint32_t vb[5], ib[3], draw[5], vp[7], sc[4], lc[4], dt[3], sec[3], bpa[9];
+	uint32_t mark;
+	int before = host_failures;
 
-	before = host_failures;
+	v003_start_flat_simple();
+	v003_bind_valid_gfx_pso(0u, pso_va);
+	host_check(host_fault_count == 0u, "draw: BIND_PIPELINE gfx PSO OK");
 
-	/* No table: the open fails (INITIALIZATION_FAILED); flags[0] reserved; tag 0/0xFFFF never open. */
-	host_reset();
-	host_prot_enable(2, 64);
-	fw_prot_init();
-	start_firmware();
-	args[0] = TAG;
-	args[1] = 1u; /* reserved bit 0 must be rejected */
-	args[2] = 0;
-	args[3] = 0;
-	host_ring(0, GHCI_GPU_OP_SESSION_OPEN, args, 4);
-	host_check(host_ring_result() == FW_VK_ERROR_FEATURE_NOT_PRESENT, "SESSION_OPEN flags[0] reserved");
-	args[1] = 0;
-	host_ring(0, GHCI_GPU_OP_SESSION_OPEN, args, 4);
-	host_check(host_ring_result() == FW_VK_ERROR_INITIALIZATION_FAILED, "PROTECTED without the table");
-	host_check(!fw_session_is_open(TAG), "the session is not open");
-	host_prot_table(TABLE_BASE, 0, TABLE_GRANULES);
-	args[0] = 0;
-	host_ring(0, GHCI_GPU_OP_SESSION_OPEN, args, 4);
-	host_check(host_ring_result() == FW_VK_ERROR_FEATURE_NOT_PRESENT, "PROTECTED session 0");
+	/* Bind vertex buffer, index buffer, viewport, scissor, load_const, descriptor table */
+	vb[0] = (1u << 16) | 0u; vb[1] = 0x00290000u; vb[2] = 0u; vb[3] = 16u; vb[4] = 256u;
+	host_fault_clear();
+	host_raw(0u, v003_hdr(GHCI_CMD_BIND_VERTEX_BUFFERS, 6u, 0u), vb, 5u);
+	host_check(host_fault_count == 0u, "draw: BIND_VERTEX_BUFFERS OK");
 
-	/* Two slots: the third protected session finds none. */
-	for (index = 0; index < 3u; index++) {
-		args[0] = TAG + index;
-		host_ring(0, GHCI_GPU_OP_SESSION_OPEN, args, 4);
-		if (index < 2u)
-			host_check(host_ring_result() == 0, "a protected session");
+	ib[0] = 0x00291000u; ib[1] = 0u; ib[2] = 1u; /* UINT32 */
+	host_fault_clear();
+	host_raw(0u, v003_hdr(GHCI_CMD_BIND_INDEX_BUFFER, 4u, 0u), ib, 3u);
+	host_check(host_fault_count == 0u, "draw: BIND_INDEX_BUFFER OK");
+
+	vp[0] = 0u; vp[1] = 0u; vp[2] = 0x42800000u; vp[3] = 0x42800000u; vp[4] = 0u; vp[5] = 0x3F800000u;
+	host_fault_clear();
+	host_raw(0u, v003_hdr(GHCI_CMD_SET_VIEWPORT, 7u, 0u), vp, 6u);
+	host_check(host_fault_count == 0u, "draw: SET_VIEWPORT OK");
+
+	sc[0] = 0u; sc[1] = 0u; sc[2] = 64u; sc[3] = 64u;
+	host_fault_clear();
+	host_raw(0u, v003_hdr(GHCI_CMD_SET_SCISSOR, 5u, 0u), sc, 4u);
+	host_check(host_fault_count == 0u, "draw: SET_SCISSOR OK");
+
+	lc[0] = 0u; lc[1] = 2u; lc[2] = 0x12345678u; lc[3] = 0x9ABCDEF0u;
+	host_fault_clear();
+	host_raw(0u, v003_hdr(GHCI_CMD_LOAD_CONST, 5u, 0u), lc, 4u);
+	host_check(host_fault_count == 0u, "draw: primary LOAD_CONST validated OK");
+
+	dt[0] = 0x00292000u; dt[1] = 0u; dt[2] = (16u << 16) | 0u;
+	host_fault_clear();
+	host_raw(0u, v003_hdr(GHCI_CMD_BIND_DESCRIPTOR_TABLE, 4u, 0u), dt, 3u);
+	host_check(host_fault_count == 0u, "draw: BIND_DESCRIPTOR_TABLE OK");
+
+	/* Render pass with DRAW, DRAW_INDEXED, and CMD_EXECUTE_COMMANDS secondary CB */
+	{
+		GhciRenderPassDesc rp;
+		memset(&rp, 0, sizeof(rp));
+		rp.colors[0].image_va = col_va; rp.colors[0].row_pitch_bytes = 256u;
+		rp.colors[0].format = GHCI_FMT_R8G8B8A8_UNORM;
+		rp.width = 64u; rp.height = 64u; rp.layers = 1u; rp.samples = 1u;
+		memcpy(&host_mem[rp_va], &rp, sizeof(rp));
+		bpa[0] = rp_va; bpa[1] = 0u; bpa[2] = 0u; bpa[3] = (64u << 16) | 64u;
+		bpa[4] = bpa[5] = bpa[6] = bpa[7] = bpa[8] = 0u;
+		host_fault_clear();
+		host_raw(0u, v003_hdr(GHCI_CMD_BEGIN_RENDER_PASS, 10u, 0u), bpa, 9u);
+		host_check(host_fault_count == 0u, "draw: BEGIN_RENDER_PASS OK");
+
+		mark = host_uop_count;
+		draw[0] = 3u; draw[1] = 1u; draw[2] = 0u; draw[3] = 0u;
+		host_raw(0u, v003_hdr(GHCI_CMD_DRAW, 5u, 0u), draw, 4u);
+		host_check(host_fault_count == 0u && host_uop_find(GHCI_OP_DRAW, mark) < host_uop_count,
+			   "draw: CMD_DRAW emits DRAW uop");
+
+		mark = host_uop_count;
+		draw[0] = 6u; draw[1] = 1u; draw[2] = 0u; draw[3] = 0u; draw[4] = 0u;
+		host_raw(0u, v003_hdr(GHCI_CMD_DRAW_INDEXED, 6u, 0u), draw, 5u);
+		host_check(host_fault_count == 0u && host_uop_find(GHCI_OP_DRAW, mark) < host_uop_count,
+			   "draw: CMD_DRAW_INDEXED emits DRAW uop");
+
+		/* Secondary CB containing CMD_LOAD_CONST (5 dwords) + CMD_DRAW (5 dwords) */
+		host_poke(sec_va + 0u, v003_hdr(GHCI_CMD_LOAD_CONST, 5u, 0u));
+		host_poke(sec_va + 4u, 0u);
+		host_poke(sec_va + 8u, 2u);
+		host_poke(sec_va + 12u, 0x12345678u);
+		host_poke(sec_va + 16u, 0x9ABCDEF0u);
+		host_poke(sec_va + 20u, v003_hdr(GHCI_CMD_DRAW, 5u, 0u));
+		host_poke(sec_va + 24u, 3u);
+		host_poke(sec_va + 28u, 2u);
+		host_poke(sec_va + 32u, 0u);
+		host_poke(sec_va + 36u, 0u);
+		sec[0] = sec_va; sec[1] = 0u; sec[2] = 10u;
+		mark = host_uop_count;
+		host_fault_clear();
+		host_raw(0u, v003_hdr(GHCI_CMD_EXECUTE_COMMANDS, 4u, 0u), sec, 3u);
+		host_check(host_fault_count == 0u && host_uop_find(GHCI_OP_DRAW, mark) < host_uop_count &&
+			   host_lc_bank[0] == 0x12345678u && host_lc_bank[1] == 0x9ABCDEF0u,
+			   "draw: CMD_EXECUTE_COMMANDS executes secondary LOAD_CONST + DRAW");
+
+		host_raw(0u, v003_hdr(GHCI_CMD_END_RENDER_PASS, 1u, 0u), NULL, 0u);
+		host_check(host_fault_count == 0u, "draw: END_RENDER_PASS OK");
 	}
-	host_check(host_ring_result() == FW_VK_ERROR_OUT_OF_DEVICE_MEMORY, "no slot left");
-	host_check(host_prot_slot(TAG) != host_prot_slot(TAG + 1u) && host_prot_slot(TAG + 2u) == 0, "SLOT_MAP");
-	slot = host_prot_slot(TAG);
-	other = host_prot_slot(TAG + 1u);
 
-	/* MEMORY: the slot's bytes, READ_ONLY's bit; unaligned and another session's are refused. */
-	invs = host_prot_invs;
-	host_frame_begin();
-	stage_session_memory(0, 0x100, MEMORY_BASE, 0x2000, 0);
-	stage_session_memory(1, 0x101, MEMORY_BASE + 0x2000u, 0x1000, GHCI_MEMORY_READ_ONLY);
-	stage_session_memory(2, 0x102, MEMORY_BASE + 0x3000u, 0x800, 0);
-	stage_session_memory(3, 0x103, MEMORY_BASE + 0x10000u, 0x1000, GHCI_MEMORY_IMPORTED);
-	(void)host_frame_run(TAG, 4);
-	host_check(host_result(0) == 0 && host_result(1) == 0, "MEMORY");
-	host_check(host_result(2) == FW_VK_ERROR_INITIALIZATION_FAILED, "MEMORY not granule aligned");
-	host_check(host_result(3) == 0, "MEMORY IMPORTED");
-	host_check(host_prot_byte(MEMORY_BASE) == slot && host_prot_byte(MEMORY_BASE + 0x1000u) == slot, "the bytes");
-	host_check(host_prot_byte(MEMORY_BASE + 0x2000u) == (slot | 0x40u), "the READ_ONLY byte");
-	host_check(host_prot_byte(MEMORY_BASE + 0x3000u) == 0 && host_prot_byte(MEMORY_BASE + 0x10000u) == 0,
-		   "no bytes for the refused or the imported range");
-	host_check(host_prot_invs > invs, "the MC's copy invalidated");
-	host_frame_begin();
-	stage_session_memory(0, 0x200, MEMORY_BASE + 0x1000u, 0x1000, 0);
-	stage_session_memory(1, 0x201, MEMORY_BASE + 0x20000u, 0x1000, 0);
-	(void)host_frame_run(TAG + 1u, 2);
-	host_check(host_result(0) == FW_VK_ERROR_INITIALIZATION_FAILED, "MEMORY of another session's range");
-	host_check(host_result(1) == 0 && host_prot_byte(MEMORY_BASE + 0x20000u) == other, "the other session's MEMORY");
-	host_check(host_prot_byte(MEMORY_BASE + 0x1000u) == slot, "the first session's byte is kept");
-	host_check(host_prot_allowed(slot, MEMORY_BASE, 1) && !host_prot_allowed(other, MEMORY_BASE, 0) &&
-		   !host_prot_allowed(slot, MEMORY_BASE + 0x2000u, 1) && host_prot_allowed(slot, MEMORY_BASE + 0x2000u, 0),
-		   "the judgement of the bytes");
+	/* B1: MSAA 4x D32_SFLOAT_S8_UINT depth-only clear preserves stencil across all 4 samples,
+	 *     and stencil-only clear preserves depth across all 4 samples! */
+	{
+		GhciRenderPassDesc rp;
+		uint32_t px, s, ok;
+		memset(&rp, 0, sizeof(rp));
+		rp.depth_stencil.depth_stencil_va = ds_va;
+		rp.depth_stencil.row_pitch_bytes = 256u; /* 4px * 4 samples * 8B = 128B, rounded to 256B */
+		rp.depth_stencil.format = GHCI_FMT_D32_SFLOAT_S8_UINT;
+		rp.depth_stencil.ops = 1u; /* DepthLoad=CLEAR(1), StencilLoad=LOAD(0) */
+		rp.width = 4u; rp.height = 2u; rp.layers = 1u; rp.samples = 4u;
+		memcpy(&host_mem[rp_va], &rp, sizeof(rp));
 
-	/* FREE_MEMORY: the bytes are free. */
-	host_frame_begin();
-	host_record(GHCI_VK_FREE_MEMORY, 0);
-	host_u64(DEVICE);
-	host_u64(0x100);
-	host_u64(0);
-	(void)host_frame_run(TAG, 1);
-	host_check(host_prot_byte(MEMORY_BASE) == 0 && host_prot_byte(MEMORY_BASE + 0x1000u) == 0, "FREE_MEMORY");
+		/* Seed all 4 pixels x 4 samples with distinct depth & stencil */
+		for (px = 0u; px < 4u; px++) {
+			for (s = 0u; s < 4u; s++) {
+				uint32_t off = (px * 4u + s) * 8u;
+				host_poke(ds_va + off + 0u, 0x3F000000u + off);
+				host_poke(ds_va + off + 4u, 0xA0u + px * 4u + s);
+			}
+		}
+		bpa[0] = rp_va; bpa[1] = 0u; bpa[2] = 0u; bpa[3] = (2u << 16) | 4u;
+		bpa[4] = 0u; bpa[5] = 0x3F800000u; bpa[6] = 0x99u; bpa[7] = 0u; bpa[8] = 0u;
+		host_fault_clear();
+		host_raw(0u, v003_hdr(GHCI_CMD_BEGIN_RENDER_PASS, 10u, 0u), bpa, 9u);
+		ok = (host_fault_count == 0u);
+		for (px = 0u; px < 4u; px++) {
+			for (s = 0u; s < 4u; s++) {
+				uint32_t off = (px * 4u + s) * 8u;
+				if (host_peek(ds_va + off + 0u) != 0x3F800000u)
+					ok = 0u;
+				if (host_peek(ds_va + off + 4u) != (0xA0u + px * 4u + s))
+					ok = 0u;
+			}
+		}
+		host_check(ok != 0u, "B1: MSAA 4x D32S8 depth-only clear clears all 4 depths & preserves all 4 stencils");
+		host_raw(0u, v003_hdr(GHCI_CMD_END_RENDER_PASS, 1u, 0u), NULL, 0u);
 
-	/* GRANT: two of a range are two entries; the 64 entries are one pool, one session may take them all. */
-	ring_grant(TAG, GHCI_GRANT_READ, MEMORY_BASE + 0x20000u, 0x1000);
-	host_check(host_ring_result() == 0, "BUFFER_GRANT");
-	ring_grant(TAG, GHCI_GRANT_READ, MEMORY_BASE + 0x20000u, 0x1000);
-	host_check(host_prot_cam(slot, MEMORY_BASE + 0x20000u, 0x1000) == 2u, "two entries");
-	host_check(host_prot_allowed(slot, MEMORY_BASE + 0x20000u, 0) && !host_prot_allowed(slot, MEMORY_BASE + 0x20000u, 1),
-		   "a read grant");
-	for (index = 2; index < 64u; index++) {
-		ring_grant(TAG, GHCI_GRANT_READ, MEMORY_BASE + 0x20000u, 0x1000);
-		if (host_ring_result() != 0)
-			break;
+		/* Now stencil-only clear: preserves all 4 depths, clears all 4 stencils to 0x5A */
+		rp.depth_stencil.ops = (1u << 4); /* DepthLoad=LOAD(0), StencilLoad=CLEAR(1) */
+		memcpy(&host_mem[rp_va], &rp, sizeof(rp));
+		bpa[6] = 0x5Au;
+		host_fault_clear();
+		host_raw(0u, v003_hdr(GHCI_CMD_BEGIN_RENDER_PASS, 10u, 0u), bpa, 9u);
+		ok = (host_fault_count == 0u);
+		for (px = 0u; px < 4u; px++) {
+			for (s = 0u; s < 4u; s++) {
+				uint32_t off = (px * 4u + s) * 8u;
+				if (host_peek(ds_va + off + 0u) != 0x3F800000u)
+					ok = 0u;
+				if ((host_peek(ds_va + off + 4u) & 0xFFu) != 0x5Au)
+					ok = 0u;
+			}
+		}
+		host_check(ok != 0u, "B1: MSAA 4x D32S8 stencil-only clear clears all 4 stencils & preserves all 4 depths");
+		host_raw(0u, v003_hdr(GHCI_CMD_END_RENDER_PASS, 1u, 0u), NULL, 0u);
 	}
-	host_check(index == 64u && host_prot_cam(slot, 0, 0) == 64u, "one session takes every entry");
-	ring_grant(TAG, GHCI_GRANT_READ, MEMORY_BASE + 0x20000u, 0x1000);
-	host_check(host_ring_result() == FW_VK_ERROR_OUT_OF_DEVICE_MEMORY, "no entry left");
-	ring_grant(TAG + 1u, GHCI_GRANT_READ, MEMORY_BASE + 0x20000u, 0x1000);
-	host_check(host_ring_result() == FW_VK_ERROR_OUT_OF_DEVICE_MEMORY, "none for another session either");
-	ring_grant(TAG, GHCI_GRANT_READ, MEMORY_BASE + 0x20800u, 0x1000);
-	host_check(host_ring_result() == FW_VK_ERROR_INITIALIZATION_FAILED, "a grant not granule aligned");
 
-	/* REVOKE: after a drain (the firmware's SELF wait), one entry goes; none: nothing. */
-	selfs = host_prot_selfs;
-	ring_revoke(TAG, MEMORY_BASE + 0x20000u, 0x1000);
-	host_check(host_ring_result() == 0 && host_prot_selfs > selfs, "BUFFER_REVOKE drains");
-	host_check(host_prot_cam(slot, MEMORY_BASE + 0x20000u, 0x1000) == 63u, "one entry revoked");
-	ring_grant(TAG + 1u, GHCI_GRANT_READ, MEMORY_BASE, 0x1000);
-	host_check(host_ring_result() == 0 && host_prot_cam(other, MEMORY_BASE, 0x1000) == 1u,
-		   "the freed entry to another session");
-	ring_revoke(TAG, MEMORY_BASE + 0x30000u, 0x1000);
-	host_check(host_ring_result() == 0, "REVOKE of no grant");
+	(void)test_case("ghci.draw_render", before);
+}
 
-	/* A slab: zeros over the heap's old bytes, then the slot; two events share it. */
-	memset(&host_mem[HOST_HEAP + FW_BUILTIN_BYTES], 0xA5, 0x40000);
-	host_frame_begin();
-	for (index = 0; index < 2u; index++) {
-		host_record(GHCI_VK_CREATE_EVENT, index);
-		host_u64(DEVICE);
-		host_u64(1);
-		host_u32(10);
-		host_u64(0);
-		host_u32(0);
-		host_u64(0);
-		host_u64(1);
-		host_u64(0x810u + index);
+/*
+ * 5. Narrow 4B/8B non-RMW writes (M2), WRITE_TIMESTAMP invalid PA (m8b),
+ *    and WRITE_MEM stage=TOP non-wait (m9).
+ */
+static void
+test_ghci_narrow_writes(void)
+{
+	uint32_t line_base = 0x00300000u;
+	uint32_t ts[3], wm[4], qa[3];
+	uint32_t mark;
+	int before = host_failures;
+
+	v003_start_flat_simple();
+	host_set_mem_layout(0u, 0u, 0x01000000u);
+
+	/* Seed cache line with sentinel neighbor values */
+	host_poke(line_base + 0u, 0xAAAAAAAAu);
+	host_poke(line_base + 4u, 0xBBBBBBBBu);
+	host_poke(line_base + 8u, 0u);
+	host_poke(line_base + 12u, 0u);
+	host_poke(line_base + 16u, 0xCCCCCCCCu);
+
+	/* M2: WRITE_TIMESTAMP (PA mode, flags=1) uses OP_RESULT -> 0 line DMA writes, neighbor preserved */
+	host_dma_counts_clear();
+	ts[0] = line_base + 8u; ts[1] = 0u; ts[2] = 0u; /* stage=TOP */
+	host_fault_clear();
+	host_raw(0u, v003_hdr(GHCI_CMD_WRITE_TIMESTAMP, 4u, 1u), ts, 3u);
+	host_check(host_fault_count == 0u && host_dma_write_cnt == 0u,
+		   "M2: WRITE_TIMESTAMP PA performs 0 DMA writes (no 64B RMW)");
+	host_check(host_peek(line_base + 0u) == 0xAAAAAAAAu && host_peek(line_base + 4u) == 0xBBBBBBBBu &&
+		   host_peek(line_base + 8u) != 0u && host_peek(line_base + 16u) == 0xCCCCCCCCu,
+		   "M2: WRITE_TIMESTAMP PA writes 8B & preserves neighbors");
+
+	/* M2 + m9: WRITE_MEM (32-bit, stage=TOP) uses 1x1 BLT_FILL, 0 DMA writes, no WAIT_IDLE */
+	host_dma_counts_clear();
+	mark = host_uop_count;
+	wm[0] = line_base + 4u; wm[1] = 0u; wm[2] = 0x11223344u; wm[3] = 0u;
+	host_fault_clear();
+	host_raw(0u, v003_hdr(GHCI_CMD_WRITE_MEM, 5u, GHCI_WRITE_MEM_STAGE_TOP), wm, 4u);
+	host_check(host_fault_count == 0u && host_dma_write_cnt == 0u,
+		   "M2: WRITE_MEM 32b performs 0 DMA writes (1x1 BLT_FILL)");
+	host_check(host_peek(line_base + 0u) == 0xAAAAAAAAu && host_peek(line_base + 4u) == 0x11223344u,
+		   "M2: WRITE_MEM 32b updates target & preserves neighbor");
+	host_check(host_uop_find(GHCI_OP_WAIT_IDLE, mark) == host_uop_count,
+		   "m9: WRITE_MEM stage=TOP skips WAIT_IDLE");
+
+	/* m9: WRITE_MEM (64-bit, stage=BOTTOM) DOES emit WAIT_IDLE and performs 0 DMA writes */
+	host_dma_counts_clear();
+	mark = host_uop_count;
+	wm[0] = line_base + 24u; wm[1] = 0u; wm[2] = 0xDEADBEEFu; wm[3] = 0xCAFEBABEu;
+	host_fault_clear();
+	host_raw(0u, v003_hdr(GHCI_CMD_WRITE_MEM, 5u, GHCI_WRITE_MEM_STAGE_BOTTOM | GHCI_WRITE_MEM_FLAG_64), wm, 4u);
+	host_check(host_fault_count == 0u && host_dma_write_cnt == 0u &&
+		   host_peek(line_base + 24u) == 0xDEADBEEFu && host_peek(line_base + 28u) == 0xCAFEBABEu,
+		   "M2: WRITE_MEM 64b BOTTOM writes 8B with 0 DMA writes");
+	host_check(host_uop_find(GHCI_OP_WAIT_IDLE, mark) < host_uop_count,
+		   "m9: WRITE_MEM stage=BOTTOM emits WAIT_IDLE");
+
+	/* M2: END_QUERY with avail bit (bit 25 of idx_flags) writes availability word without DMA RMW */
+	{
+		uint32_t qpool = 0x00301000u;
+		host_poke(qpool + 16u, 0x55AA55AAu);
+		qa[0] = qpool; qa[1] = 0u; qa[2] = (1u << 25);
+		host_fault_clear();
+		host_raw(0u, v003_hdr(GHCI_CMD_BEGIN_QUERY, 4u, 0u), qa, 3u);
+		host_dma_counts_clear();
+		host_raw(0u, v003_hdr(GHCI_CMD_END_QUERY, 4u, 0u), qa, 3u);
+		host_check(host_fault_count == 0u && host_dma_write_cnt == 0u &&
+			   host_peek(qpool + 8u) == 1u && host_peek(qpool + 16u) == 0x55AA55AAu,
+			   "M2: END_QUERY availability word written with 0 DMA writes");
 	}
-	(void)host_frame_run(TAG, 2);
-	event = host_result_aux(0);
-	second = host_result_aux(1);
-	host_check(host_result(0) == 0 && host_result(1) == 0, "CREATE_EVENT");
-	host_check((event & 0xFFFu) == 0 && (second & ~0xFFFu) == event, "two events in one slab");
-	host_check(host_prot_byte(event) == slot, "the slab's byte");
-	zero = 1;
-	for (index = 0; index < 4096u; index += 4u) {
-		if (host_peek(event + index) != 0)
-			zero = 0;
+
+	/* m8b: WRITE_TIMESTAMP invalid PA returns INVALID_OP (1), not AXI_ERROR (5) */
+	ts[0] = 0x01800000u; ts[1] = 0u; ts[2] = 0u;
+	host_fault_clear();
+	host_raw(0u, v003_hdr(GHCI_CMD_WRITE_TIMESTAMP, 4u, 1u), ts, 3u);
+	host_check(host_fault_count == 1u && host_last_fault_kind == 1u,
+		   "m8b: WRITE_TIMESTAMP invalid PA -> INVALID_OP (1)");
+	host_fault_clear();
+	host_raw(0u, v003_hdr(GHCI_CMD_WRITE_TIMESTAMP, 4u, 0u), ts, 3u);
+	host_check(host_fault_count == 1u && host_last_fault_kind == 1u,
+		   "m8b: WRITE_TIMESTAMP VA invalid PA -> INVALID_OP (1)");
+
+	(void)test_case("ghci.narrow_writes", before);
+}
+
+/*
+ * 6. Structured GHCI transfers, Major 2 sRGB blit, B2 HDR linear blit, B4 HW resolve, Minor 1 wide MSAA fill.
+ */
+static void
+test_ghci_transfer_blit_resolve(void)
+{
+	uint32_t src_va = 0x00310000u;
+	uint32_t dst_va = 0x00320000u;
+	uint32_t fb[4], bl[11], rs[10];
+	int before = host_failures;
+
+	v003_start_flat_simple();
+
+	/* CMD_FILL_BUFFER */
+	fb[0] = dst_va; fb[1] = 0u; fb[2] = 16u; fb[3] = 0x13579BDFu;
+	host_fault_clear();
+	host_raw(0u, v003_hdr(GHCI_CMD_FILL_BUFFER, 5u, 0u), fb, 4u);
+	host_check(host_fault_count == 0u && host_peek(dst_va) == 0x13579BDFu && host_peek(dst_va + 12u) == 0x13579BDFu,
+		   "transfer: CMD_FILL_BUFFER fills 16 bytes");
+
+	/* Major 2: CMD_BLIT linear filter on uniform R8G8B8A8_SRGB code 180 preserves 180 (0 error!) */
+	{
+		uint32_t c180 = 0xFF000000u | (180u << 16) | (180u << 8) | 180u;
+		uint32_t i;
+		for (i = 0u; i < 4u; i++)
+			host_poke(src_va + i * 4u, c180);
+		host_poke(dst_va, 0u);
+		bl[0] = src_va; bl[1] = 0u; bl[2] = dst_va; bl[3] = 0u;
+		bl[4] = 8u; bl[5] = 4u;
+		bl[6] = 0u; bl[7] = (2u << 16) | 2u;
+		bl[8] = 0u; bl[9] = (1u << 16) | 1u;
+		bl[10] = GHCI_FMT_R8G8B8A8_SRGB | (GHCI_FMT_R8G8B8A8_SRGB << 8) | (1u << 16);
+		host_fault_clear();
+		host_raw(0u, v003_hdr(GHCI_CMD_BLIT, 12u, 0u), bl, 11u);
+		host_check(host_fault_count == 0u && host_peek(dst_va) == c180,
+			   "Major 2: CMD_BLIT linear R8G8B8A8_SRGB preserves uniform code 180");
 	}
-	host_check(zero, "the slab is zero");
-	host_frame_begin();
-	for (index = 0; index < 2u; index++) {
-		host_record(GHCI_VK_DESTROY_EVENT, index);
-		host_u64(DEVICE);
-		host_u64(0x810u + index);
-		host_u64(0);
+
+	/* B2: CMD_BLIT linear filter on HDR R32G32B32A32_SFLOAT (0.0 vs 500.0) has no 32-bit overflow */
+	{
+		/* 2x1 -> 2x1 linear blit: x0=0.0, x1=500.0 (0x43FA0000) */
+		uint32_t p0[4] = { 0u, 0u, 0u, 0x3F800000u };
+		uint32_t p1[4] = { 0x43FA0000u, 0x43FA0000u, 0x43FA0000u, 0x3F800000u };
+		float r0;
+		uint32_t r0_bits;
+		memcpy(&host_mem[src_va], p0, 16u);
+		memcpy(&host_mem[src_va + 16u], p1, 16u);
+		memset(&host_mem[dst_va], 0, 32u);
+		bl[0] = src_va; bl[1] = 0u; bl[2] = dst_va; bl[3] = 0u;
+		bl[4] = 32u; bl[5] = 16u;
+		bl[6] = 0u; bl[7] = (1u << 16) | 2u;
+		bl[8] = 0u; bl[9] = (1u << 16) | 1u;
+		bl[10] = GHCI_FMT_R32G32B32A32_SFLOAT | (GHCI_FMT_R32G32B32A32_SFLOAT << 8) | (1u << 16);
+		host_fault_clear();
+		host_raw(0u, v003_hdr(GHCI_CMD_BLIT, 12u, 0u), bl, 11u);
+		r0_bits = host_peek(dst_va);
+		memcpy(&r0, &r0_bits, 4u);
+		host_check(host_fault_count == 0u && r0 > 240.0f && r0 < 260.0f,
+			   "B2: CMD_BLIT linear HDR 0..500 averages ~250 without int32 overflow");
 	}
-	(void)host_frame_run(TAG, 2);
-	host_check(host_prot_byte(event) == 0, "an empty slab goes back");
 
-	/* A PROGRAM in the other session's memory (not granted): the checked read is refused. */
-	put_program(MEMORY_BASE + 0x40000u, 2, entries, 1, 8);
-	refused = host_prot_refused;
-	host_frame_begin();
-	stage_session_memory(0, 0x202, MEMORY_BASE + 0x40000u, 0x1000, GHCI_MEMORY_READ_ONLY);
-	host_record(GHCI_GPU_OP_PROGRAM, 1);
-	host_u64(0x900);
-	host_u32(2);
-	host_u32(0x47534931u);
-	host_u64(MEMORY_BASE + 0x40000u);
-	host_u32(0x1000);
-	host_u32(0);
-	(void)host_frame_run(TAG + 1u, 2);
-	host_check(host_result(0) == 0 && host_result(1) == 0 && host_prot_refused == refused,
-		   "PROGRAM in the session's memory");
-	host_frame_begin();
-	host_record(GHCI_GPU_OP_PROGRAM, 0);
-	host_u64(0x900);
-	host_u32(2);
-	host_u32(0x47534931u);
-	host_u64(MEMORY_BASE + 0x40000u);
-	host_u32(0x1000);
-	host_u32(0);
-	(void)host_frame_run(TAG, 1);
-	host_check(host_result(0) == FW_VK_ERROR_INITIALIZATION_FAILED && host_prot_refused > refused,
-		   "PROGRAM in another session's memory");
-
-	/* The close: no byte of the slot, no entry, the slot unmapped; the other session keeps its own. */
-	args[0] = TAG;
-	host_ring(0, GHCI_GPU_OP_SESSION_CLOSE, args, 1);
-	host_check(table_count(slot) == 0 && host_prot_cam(slot, 0, 0) == 0 && host_prot_slot(TAG) == 0, "the close");
-	host_check(host_prot_byte(MEMORY_BASE + 0x20000u) == other, "the other session's byte");
-
-	/* The slot comes back last: open 16-bit logical session 0x1234 and test W01 PROT VM_MAP / VM_UNMAP. */
-	args[0] = 0x1234u;
-	args[1] = 0;
-	args[2] = 0;
-	args[3] = 0;
-	host_ring(0, GHCI_GPU_OP_SESSION_OPEN, args, 4);
-	host_check(host_ring_result() == 0 && host_prot_slot(0x1234u) == slot, "the freed slot reused for 0x1234");
-
-	/* W01 PROT VM_MAP: claim own writable range */
-	args[0] = 0x1234u;
-	args[1] = GHCI_VM_FLAG_READ | GHCI_VM_FLAG_WRITE;
-	args[2] = 0;
-	args[3] = MEMORY_BASE + 0x50000u;
-	args[4] = 0;
-	args[5] = MEMORY_BASE + 0x50000u;
-	args[6] = 0;
-	args[7] = 0x1000u;
-	args[8] = 0;
-	host_ring(0, GHCI_GPU_OP_VM_MAP, args, 9);
-	host_check(host_ring_result() == 0 && host_prot_byte(MEMORY_BASE + 0x50000u) == slot,
-		   "PROT VM_MAP own WRITE");
-
-	/* W01 PROT VM_MAP 0xFFFF READ-only -> PUBLIC | READ_ONLY; WRITE -> COLLISION */
-	args[0] = GHCI_SESSION_ALL;
-	args[1] = GHCI_VM_FLAG_READ | GHCI_VM_FLAG_WRITE;
-	args[3] = MEMORY_BASE + 0x51000u;
-	args[5] = MEMORY_BASE + 0x51000u;
-	host_ring(0, GHCI_GPU_OP_VM_MAP, args, 9);
-	host_check(host_ring_result() == FW_VK_ERROR_INITIALIZATION_FAILED &&
-		   host_peek(HOST_FRAME_RESULT + 20u) == 0u, "PROT VM_MAP 0xFFFF WRITE invalid");
-	args[1] = GHCI_VM_FLAG_READ;
-	host_ring(0, GHCI_GPU_OP_VM_MAP, args, 9);
-	host_check(host_ring_result() == 0 && host_prot_byte(MEMORY_BASE + 0x51000u) == 0xC0u,
-		   "PROT VM_MAP 0xFFFF PUBLIC");
-
-	/* W01 foreign WRITE collision, then foreign READ-only grant, then NO_GRANT = 4 when CAM full */
-	args[0] = TAG + 1u;
-	args[1] = GHCI_VM_FLAG_READ | GHCI_VM_FLAG_WRITE;
-	args[3] = MEMORY_BASE + 0x50000u;
-	args[5] = MEMORY_BASE + 0x50000u;
-	host_ring(0, GHCI_GPU_OP_VM_MAP, args, 9);
-	host_check(host_ring_result() == FW_VK_ERROR_INITIALIZATION_FAILED &&
-		   host_peek(HOST_FRAME_RESULT + 20u) == GHCI_VM_MAP_COLLISION, "PROT VM_MAP foreign WRITE collision");
-	args[1] = GHCI_VM_FLAG_READ;
-	host_ring(0, GHCI_GPU_OP_VM_MAP, args, 9);
-	host_check(host_ring_result() == 0 && host_prot_cam(other, MEMORY_BASE + 0x50000u, 0x1000) == 1u,
-		   "PROT VM_MAP foreign READ grant");
-
-	/* Fill all remaining CAM entries (63 free out of 64) and verify NO_GRANT == 4 */
-	for (index = 0u; index < 63u; index++) {
-		args[0] = TAG + 1u;
-		args[1] = GHCI_VM_FLAG_READ;
-		args[3] = MEMORY_BASE + 0x50000u;
-		args[5] = MEMORY_BASE + 0x50000u;
-		host_ring(0, GHCI_GPU_OP_VM_MAP, args, 9);
-		if (host_ring_result() != 0)
-			break;
+	/* B4: CMD_RESOLVE_IMAGE on R5G6B5_UNORM uses hardware BLT_RESOLVE */
+	{
+		uint32_t kicks_before = host_color_resolve_kicks;
+		host_poke(src_va + 0u, 0xF800F800u);
+		host_poke(src_va + 4u, 0xF800F800u);
+		host_poke(dst_va, 0u);
+		rs[0] = src_va; rs[1] = 0u; rs[2] = dst_va; rs[3] = 0u;
+		rs[4] = 64u; rs[5] = 64u;
+		rs[6] = 0u; rs[7] = 0u; rs[8] = (1u << 16) | 1u;
+		rs[9] = GHCI_FMT_R5G6B5_UNORM_P16 | (2u << 10); /* AVERAGE(0), 4x(2) */
+		host_fault_clear();
+		host_raw(0u, v003_hdr(GHCI_CMD_RESOLVE_IMAGE, 11u, 0u), rs, 10u);
+		host_check(host_fault_count == 0u && host_color_resolve_kicks > kicks_before,
+			   "B4: CMD_RESOLVE_IMAGE R5G6B5 uses hardware BLT_RESOLVE");
 	}
-	host_check(index == 63u && host_prot_cam(0, 0, 0) == 64u, "CAM filled to 64 grants");
-	args[0] = TAG + 1u;
-	args[1] = GHCI_VM_FLAG_READ;
-	args[3] = MEMORY_BASE + 0x50000u;
-	args[5] = MEMORY_BASE + 0x50000u;
-	host_ring(0, GHCI_GPU_OP_VM_MAP, args, 9);
-	host_check(host_ring_result() == FW_VK_ERROR_OUT_OF_DEVICE_MEMORY &&
-		   host_peek(HOST_FRAME_RESULT + 20u) == GHCI_VM_MAP_NO_GRANT, "PROT VM_MAP NO_GRANT=4");
 
-	/* Invalid session ID in VM_MAP */
-	args[0] = 0x9999u;
-	args[1] = GHCI_VM_FLAG_READ;
-	host_ring(0, GHCI_GPU_OP_VM_MAP, args, 9);
-	host_check(host_ring_result() == FW_VK_ERROR_INITIALIZATION_FAILED &&
-		   host_peek(HOST_FRAME_RESULT + 20u) == GHCI_VM_MAP_INVALID_SESSION, "PROT VM_MAP INVALID_SESSION");
+	/* Minor 1: fw_blt_fill_rect with x*samples > 65535 advances BLT_DST_BASE instead of wrapping */
+	{
+		uint32_t rect[4] = { 16384u, 0u, 2u, 1u };
+		uint32_t raw[4] = { 0xCAFE1234u, 0u, 0u, 0u };
+		uint32_t expected_pa = 0x00400000u + 16384u * 4u * 4u;
+		host_poke(expected_pa, 0u);
+		host_poke(0x00400000u, 0x77777777u);
+		fw_emit_begin_hw(0u);
+		fw_blt_fill_rect(0x00400000ull, 0x80000u, 4u, 4u, rect, raw, 0u);
+		(void)fw_emit_end();
+		host_check(host_peek(expected_pa) == 0xCAFE1234u && host_peek(0x00400000u) == 0x77777777u,
+			   "Minor 1: fw_blt_fill_rect advances dst_base when x*samples > 65535");
+	}
 
-	/* PROT VM_UNMAP clears 0xFFFF PUBLIC and own range */
-	args[0] = GHCI_SESSION_ALL;
-	args[1] = 0;
-	args[2] = 0;
-	args[3] = MEMORY_BASE + 0x51000u;
-	args[4] = 0;
-	args[5] = 0x1000u;
-	args[6] = 0;
-	host_ring(0, GHCI_GPU_OP_VM_UNMAP, args, 7);
-	host_check(host_ring_result() == 0 && host_prot_byte(MEMORY_BASE + 0x51000u) == 0u,
-		   "PROT VM_UNMAP 0xFFFF");
-	args[0] = 0x1234u;
-	args[3] = MEMORY_BASE + 0x50000u;
-	host_ring(0, GHCI_GPU_OP_VM_UNMAP, args, 7);
-	host_check(host_ring_result() == 0 && host_prot_byte(MEMORY_BASE + 0x50000u) == 0u,
-		   "PROT VM_UNMAP own");
+	(void)test_case("ghci.transfer_blit_resolve", before);
+}
 
-	(void)test_case("prot", before);
+/*
+ * 7. Unit tests for format.c and float.c (Major 2 sRGB exact curve & 0/256 round-trip,
+ *    Minor 2 pack_depth zeroing, Minor 4 resolve_average widths, Minor 5/6 float).
+ */
+static void
+test_ghci_format_float(void)
+{
+	uint32_t c;
+	uint32_t changed = 0u;
+	double max_err = 0.0;
+	int before = host_failures;
+
+	/* Major 2: verify all 256 sRGB8 codes against IEC 61966-2-1 EOTF & unpack->pack round-trip */
+	for (c = 0u; c < 256u; c++) {
+		uint32_t in_raw[4] = { 0xFF000000u | (c << 16) | (c << 8) | c, 0u, 0u, 0u };
+		uint32_t col[4] = { 0u, 0u, 0u, 0u };
+		uint32_t out_raw[4] = { 0u, 0u, 0u, 0u };
+		float got;
+		double s = (double)c / 255.0;
+		double expected = (s <= 0.04045) ? (s / 12.92) : pow((s + 0.055) / 1.055, 2.4);
+		double err;
+		(void)fw_format_unpack_color(FW_VK_FORMAT_R8G8B8A8_SRGB, in_raw, col);
+		memcpy(&got, &col[0], 4u);
+		err = fabs((double)got - expected);
+		if (err > max_err)
+			max_err = err;
+		(void)fw_format_pack_color(FW_VK_FORMAT_R8G8B8A8_SRGB, col, out_raw);
+		if ((out_raw[0] & 0xFFu) != c)
+			changed++;
+	}
+	host_check(changed == 0u && max_err < 1e-6, "Major 2: sRGB8 unpack->pack 0/256 diff & <1e-6 linear error");
+
+	/* Minor 2: fw_format_pack_depth zeroes raw[1..3] */
+	{
+		uint32_t raw[4] = { 0xDEADBEEFu, 0xDEADBEEFu, 0xDEADBEEFu, 0xDEADBEEFu };
+		uint32_t keep = 0u;
+		host_check(fw_format_pack_depth(FW_VK_FORMAT_D24_UNORM_S8_UINT, 0x3F800000u, 0xABu,
+						FW_ASPECT_DEPTH | FW_ASPECT_STENCIL, raw, &keep) == 0 &&
+			   raw[1] == 0u && raw[2] == 0u && raw[3] == 0u,
+			   "Minor 2: fw_format_pack_depth clears raw[1..3]");
+	}
+
+	/* Minor 4: fw_resolve_average validates component widths */
+	host_check(fw_resolve_average(FW_VK_FORMAT_R8G8B8A8_UNORM) == 0u, "Minor 4: RGBA8_UNORM avg=0");
+	host_check(fw_resolve_average(FW_VK_FORMAT_R8G8B8A8_SRGB) == 3u, "Minor 4: RGBA8_SRGB avg=3");
+	host_check(fw_resolve_average(FW_VK_FORMAT_R5G6B5_UNORM_PACK16) == 1u, "Minor 4: R5G6B5 avg=1");
+	host_check(fw_resolve_average(77u) == 2u, "Minor 4: R16G16_UNORM (77) falls back to sample 0 (2)");
+
+	/* Minor 6: fw_f32_fixed clamps 0 and denormal into [min, max] */
+	host_check(fw_f32_fixed(0u, 16u, 100, 200) == 100, "Minor 6: fw_f32_fixed(0, [100,200]) == 100");
+	host_check(fw_f32_fixed(0x00000001u, 16u, -200, -100) == -100, "Minor 6: fw_f32_fixed(denorm, [-200,-100]) == -100");
+
+	/* Minor 5/15: fw_f32_from_int and fw_f32_add spot checks */
+	host_check(fw_f32_from_int(-2147483647 - 1) == 0xCF000000u, "float: fw_f32_from_int(INT32_MIN)");
+	host_check(fw_f32_add(0x3F800000u, 0x40000000u) == 0x40400000u, "float: fw_f32_add(1.0 + 2.0 == 3.0)");
+
+	(void)test_case("ghci.format_float", before);
 }
 
 /* ---------------- GHCI 1.1 / v003 Helpers & Test Suites ---------------- */
@@ -2888,7 +951,6 @@ v003_start_flat_vram(void)
 	host_set_boot_va_pa(32u, 40u);
 	host_set_mem_layout(0x01000000u, 0x00800000u, 0x00800000u);
 	fw_heap_init();
-	fw_object_init();
 	fw_prot_init();
 	fw_mmu_init();
 	fw_pmem_boot_init();
@@ -2903,7 +965,6 @@ v003_start_flat_simple(void)
 	host_walker_enable(0);
 	host_set_boot_va_pa(32u, 40u);
 	fw_heap_init();
-	fw_object_init();
 	fw_prot_init();
 	fw_mmu_init();
 	fw_pmem_boot_init();
@@ -3029,7 +1090,6 @@ test_v003_flat_vram(void)
 	host_set_mem_layout(0u, 0u, 0x00800000u);
 	host_prot_table(TABLE_BASE, 0u, 0x00800000u >> 12);
 	fw_heap_init();
-	fw_object_init();
 	fw_prot_init();
 	fw_mmu_init();
 	v003_raw_session_open(1u, 0u, 0ull, 0u);
@@ -3073,7 +1133,6 @@ test_v003_pmem_and_coherence(void)
 	host_set_boot_va_pa(32u, 40u);
 	host_set_mem_layout(vram_base, vram_size, 0x00800000u);
 	fw_heap_init();
-	fw_object_init();
 	fw_prot_init();
 	fw_mmu_init();
 	fw_pmem_boot_init();
@@ -3141,17 +1200,28 @@ test_v003_pmem_and_coherence(void)
 			0x00201000ull, host_norm_page, 4096ull, pt_pool + 0x10000u, 0x4000u, comp_pa);
 	host_check(host_fault_count == 0u && host_peek(comp_pa) == 0u, "sid=2 maps unprotected page");
 
-	/* Bind sid=2: write to PROTECTED+COHERENT page succeeds and sets DMA_GO_PROT | DMA_GO_NOCACHE */
+	/* Bind sid=2: HAS_BLT=1 narrow BLT_FILL write to PROTECTED+COHERENT page avoids 64B DMA RMW */
 	v003_raw_bind_session(2u);
-	prot_dma_before = host_dma_prot_cnt;
-	nc_before = host_dma_nocache_cnt;
+	host_poke(vram_prot_page + 4u, 0xA5A5A5A5u);
+	host_dma_counts_clear();
 	wmem[0] = 0x00200000u; wmem[1] = 0u; wmem[2] = 0xDEADBEEFu; wmem[3] = 0u;
 	host_fault_clear();
 	host_raw(2u, v003_hdr(GHCI_CMD_WRITE_MEM, 5u, 0u), wmem, 4u);
-	host_check(host_fault_count == 0u && host_peek(vram_prot_page) == 0xDEADBEEFu,
-		   "sid=2 WRITE_MEM to protected page OK");
-	host_check(host_dma_prot_cnt > prot_dma_before && host_dma_nocache_cnt > nc_before,
-		   "protected+coherent VA access sets DMA_GO_PROT & DMA_GO_NOCACHE");
+	host_check(host_fault_count == 0u && host_peek(vram_prot_page) == 0xDEADBEEFu &&
+		   host_peek(vram_prot_page + 4u) == 0xA5A5A5A5u && host_dma_write_cnt == 0u,
+		   "M2: sid=2 WRITE_MEM (HAS_BLT=1) uses narrow BLT_FILL with 0 DMA RMW");
+
+	/* Compute-only fallback (HAS_BLT=0) sets DMA_GO_PROT & DMA_GO_NOCACHE */
+	host_set_units(0x7Du);
+	prot_dma_before = host_dma_prot_cnt;
+	nc_before = host_dma_nocache_cnt;
+	wmem[0] = 0x00200008u; wmem[1] = 0u; wmem[2] = 0x11223344u; wmem[3] = 0u;
+	host_fault_clear();
+	host_raw(2u, v003_hdr(GHCI_CMD_WRITE_MEM, 5u, 0u), wmem, 4u);
+	host_check(host_fault_count == 0u && host_peek(vram_prot_page + 8u) == 0x11223344u &&
+		   host_dma_prot_cnt > prot_dma_before && host_dma_nocache_cnt > nc_before,
+		   "protected+coherent VA fallback (HAS_BLT=0) sets DMA_GO_PROT & DMA_GO_NOCACHE");
+	host_set_units(0x7Fu);
 
 	/* 4-step unmap of protected page: L2 flush + zero page + clear bitmap + PLB/TLB inval */
 	l2_before = host_l2_flushes;
@@ -3193,7 +1263,22 @@ test_v003_pmem_and_coherence(void)
 			0x00300000ull, vram_prot_page, 4096ull, pt_pool + 0x18000u, 0x4000u, comp_pa);
 	host_poke(vram_prot_page, 0x5EC2E701u);
 	host_poke(vram_prot_page + 4092u, 0x5EC2E702u);
+
+	/* m4: Failed DMA during post-reset scrub preserves bitmap bit & raises ASYNC_FAULT without zero_done */
+	host_set_dma_fail_addr(vram_prot_page);
 	host_soft_reset();
+	host_check(host_prot_zero_done == 0u && host_async_faults >= 1u && host_last_async_fault_kind == 5u,
+		   "m4: failed post-reset scrub suppresses zero_done & raises ASYNC_FAULT(5)");
+	{
+		uint32_t pg = (vram_prot_page - vram_base) >> 12;
+		uint8_t bm = host_mem[host_pmem_tbase + (pg >> 3)];
+		host_check(((bm >> (pg & 7u)) & 1u) == 1u, "m4: failed scrub preserves PMEM bitmap bit");
+	}
+	host_set_dma_fail_addr(~0ull);
+
+	/* M5: Successful post-CTRL.RESET scrub reports FW_STATE_SCRUB and clears page + bitmap */
+	host_soft_reset();
+	host_check(host_fw_status_scrub_seen >= 2u, "M5: post-CTRL.RESET scrub emits FW_STATE_SCRUB heartbeats");
 	host_check(host_prot_zero_done == 1u, "post-CTRL.RESET sets prot_zero_done");
 	host_check(host_peek(vram_prot_page) == 0u && host_peek(vram_prot_page + 4092u) == 0u,
 		   "post-CTRL.RESET zeroes retained protected VRAM page");
@@ -3820,7 +1905,7 @@ test_v003_render_pass2_and_scoping(void)
 
 		host_reset();
 		host_walker_enable(1);
-		fw_heap_init(); fw_object_init(); fw_prot_init(); fw_mmu_init(); fw_pmem_boot_init();
+		fw_heap_init(); fw_prot_init(); fw_mmu_init(); fw_pmem_boot_init();
 		v003_raw_mmu_enable(pt_k, 4096u);
 		host_raw(0u, v003_hdr(GHCI_CMD_FAULT_LOG_SETUP, 7u, 1u), fsetup, 6u);
 		host_check(host_fault_count == 0u && host_fault_log_en == 1u, "FAULT_LOG_SETUP enable OK");

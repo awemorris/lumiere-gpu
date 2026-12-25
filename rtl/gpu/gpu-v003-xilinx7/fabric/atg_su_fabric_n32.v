@@ -1069,7 +1069,7 @@ wire [3:0] rt2_rsp_idle;
 	generate
 	if (HAS_GFX != 0) begin : g_n32_gfx
 		atg_warp_dist #(.K(4)) u_wdist_root (
-			.clk(clk), .rst_n(rst_n),
+			.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort),
 			.p_vl_req(vl_req), .p_vl_gnt(vl_gnt), .p_vl_ptbase(vl_ptbase), .p_vl_avail(vl_avail),
 			.p_vl_we(vl_we), .p_vl_reg(vl_reg), .p_vl_lane(vl_lane), .p_vl_data(vl_data),
 			.p_vl_go(vl_go), .p_vl_mask(vl_mask), .p_vl_go_ptbase(vl_go_ptbase),
@@ -1086,7 +1086,7 @@ wire [3:0] rt2_rsp_idle;
 			.c_fl_go(p_fl_go), .c_fl_mask(w_fl_mask), .c_fl_info(w_fl_info)
 		);
 		atg_warp_dist #(.K(2)) u_wdist_wn (
-			.clk(clk), .rst_n(rst_n),
+			.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort),
 			.p_vl_req(p_vl_req[0]), .p_vl_gnt(p_vl_gnt[0]), .p_vl_ptbase(p_vl_ptbase[0*8 +: 8]), .p_vl_avail(p_vl_avail[0]),
 			.p_vl_we(p_vl_we[0]), .p_vl_reg(w_vl_reg), .p_vl_lane(w_vl_lane), .p_vl_data(w_vl_data),
 			.p_vl_go(p_vl_go[0]), .p_vl_mask(w_vl_mask), .p_vl_go_ptbase(w_vl_go_ptbase),
@@ -1103,7 +1103,7 @@ wire [3:0] rt2_rsp_idle;
 			.c_fl_go(c_fl_go[1:0]), .c_fl_mask(p_fl_mask0), .c_fl_info(p_fl_info0)
 		);
 		atg_warp_dist #(.K(2)) u_wdist_en (
-			.clk(clk), .rst_n(rst_n),
+			.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort),
 			.p_vl_req(p_vl_req[1]), .p_vl_gnt(p_vl_gnt[1]), .p_vl_ptbase(p_vl_ptbase[1*8 +: 8]), .p_vl_avail(p_vl_avail[1]),
 			.p_vl_we(p_vl_we[1]), .p_vl_reg(w_vl_reg), .p_vl_lane(w_vl_lane), .p_vl_data(w_vl_data),
 			.p_vl_go(p_vl_go[1]), .p_vl_mask(w_vl_mask), .p_vl_go_ptbase(w_vl_go_ptbase),
@@ -1120,7 +1120,7 @@ wire [3:0] rt2_rsp_idle;
 			.c_fl_go(c_fl_go[5:4]), .c_fl_mask(p_fl_mask1), .c_fl_info(p_fl_info1)
 		);
 		atg_warp_dist #(.K(2)) u_wdist_ws (
-			.clk(clk), .rst_n(rst_n),
+			.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort),
 			.p_vl_req(p_vl_req[2]), .p_vl_gnt(p_vl_gnt[2]), .p_vl_ptbase(p_vl_ptbase[2*8 +: 8]), .p_vl_avail(p_vl_avail[2]),
 			.p_vl_we(p_vl_we[2]), .p_vl_reg(w_vl_reg), .p_vl_lane(w_vl_lane), .p_vl_data(w_vl_data),
 			.p_vl_go(p_vl_go[2]), .p_vl_mask(w_vl_mask), .p_vl_go_ptbase(w_vl_go_ptbase),
@@ -1137,7 +1137,7 @@ wire [3:0] rt2_rsp_idle;
 			.c_fl_go(c_fl_go[3:2]), .c_fl_mask(p_fl_mask2), .c_fl_info(p_fl_info2)
 		);
 		atg_warp_dist #(.K(2)) u_wdist_es (
-			.clk(clk), .rst_n(rst_n),
+			.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort),
 			.p_vl_req(p_vl_req[3]), .p_vl_gnt(p_vl_gnt[3]), .p_vl_ptbase(p_vl_ptbase[3*8 +: 8]), .p_vl_avail(p_vl_avail[3]),
 			.p_vl_we(p_vl_we[3]), .p_vl_reg(w_vl_reg), .p_vl_lane(w_vl_lane), .p_vl_data(w_vl_data),
 			.p_vl_go(p_vl_go[3]), .p_vl_mask(w_vl_mask), .p_vl_go_ptbase(w_vl_go_ptbase),
@@ -1155,27 +1155,27 @@ wire [3:0] rt2_rsp_idle;
 		);
 
 		atg_pt_exp_rt #(.K(2), .W(PT_W)) u_ptrt_wn (
-			.clk(clk), .rst_n(rst_n),
+			.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort),
 			.c_valid(c_pt_exp_v[1:0]), .c_ready(c_pt_exp_r[1:0]), .c_data(c_pt_exp_d[0*PT_W +: 2*PT_W]),
 			.p_valid(p_pt_exp_v[0]), .p_ready(p_pt_exp_r[0]), .p_data(p_pt_exp_d[0*PT_W +: PT_W])
 		);
 		atg_pt_exp_rt #(.K(2), .W(PT_W)) u_ptrt_en (
-			.clk(clk), .rst_n(rst_n),
+			.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort),
 			.c_valid(c_pt_exp_v[5:4]), .c_ready(c_pt_exp_r[5:4]), .c_data(c_pt_exp_d[4*PT_W +: 2*PT_W]),
 			.p_valid(p_pt_exp_v[1]), .p_ready(p_pt_exp_r[1]), .p_data(p_pt_exp_d[1*PT_W +: PT_W])
 		);
 		atg_pt_exp_rt #(.K(2), .W(PT_W)) u_ptrt_ws (
-			.clk(clk), .rst_n(rst_n),
+			.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort),
 			.c_valid(c_pt_exp_v[3:2]), .c_ready(c_pt_exp_r[3:2]), .c_data(c_pt_exp_d[2*PT_W +: 2*PT_W]),
 			.p_valid(p_pt_exp_v[2]), .p_ready(p_pt_exp_r[2]), .p_data(p_pt_exp_d[2*PT_W +: PT_W])
 		);
 		atg_pt_exp_rt #(.K(2), .W(PT_W)) u_ptrt_es (
-			.clk(clk), .rst_n(rst_n),
+			.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort),
 			.c_valid(c_pt_exp_v[7:6]), .c_ready(c_pt_exp_r[7:6]), .c_data(c_pt_exp_d[6*PT_W +: 2*PT_W]),
 			.p_valid(p_pt_exp_v[3]), .p_ready(p_pt_exp_r[3]), .p_data(p_pt_exp_d[3*PT_W +: PT_W])
 		);
 		atg_pt_exp_rt #(.K(4), .W(PT_W)) u_ptrt_root (
-			.clk(clk), .rst_n(rst_n),
+			.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort),
 			.c_valid(p_pt_exp_v), .c_ready(p_pt_exp_r), .c_data(p_pt_exp_d),
 			.p_valid(pt_exp_valid), .p_ready(pt_exp_ready), .p_data(pt_exp_packed)
 		);
@@ -1209,7 +1209,7 @@ wire [3:0] rt2_rsp_idle;
 
 	if (HAS_TU != 0) begin : g_n32_tu
 		atg_tx_rt #(.K(2), .TBIT(13)) u_txrt_wn (
-			.clk(clk), .rst_n(rst_n),
+			.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort),
 			.c_tx_valid(c_tx_v[1:0]), .c_tx_ready(c_tx_r[1:0]), .c_tx_op(c_tx_op[0*16 +: 16]),
 			.c_tx_slot(c_tx_slot[0*16 +: 32]), .c_tx_samp_slot(c_tx_samp[0*16 +: 32]), .c_tx_vs(c_tx_vs[1:0]), .c_tx_cs(c_tx_cs[1:0]),
 			.c_tx_mask(c_tx_mask[0*8 +: 8]), .c_tx_coord(c_tx_coord[0*640 +: 2*640]), .c_tx_off(c_tx_off[0*24 +: 24]),
@@ -1224,7 +1224,7 @@ wire [3:0] rt2_rsp_idle;
 			.p_tr_data(p_tr_data[0*512 +: 512]), .p_tr_last(p_tr_l[0])
 		);
 		atg_tx_rt #(.K(2), .TBIT(13)) u_txrt_en (
-			.clk(clk), .rst_n(rst_n),
+			.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort),
 			.c_tx_valid(c_tx_v[5:4]), .c_tx_ready(c_tx_r[5:4]), .c_tx_op(c_tx_op[4*8 +: 16]),
 			.c_tx_slot(c_tx_slot[4*16 +: 32]), .c_tx_samp_slot(c_tx_samp[4*16 +: 32]), .c_tx_vs(c_tx_vs[5:4]), .c_tx_cs(c_tx_cs[5:4]),
 			.c_tx_mask(c_tx_mask[4*4 +: 8]), .c_tx_coord(c_tx_coord[4*640 +: 2*640]), .c_tx_off(c_tx_off[4*12 +: 24]),
@@ -1239,7 +1239,7 @@ wire [3:0] rt2_rsp_idle;
 			.p_tr_data(p_tr_data[1*512 +: 512]), .p_tr_last(p_tr_l[1])
 		);
 		atg_tx_rt #(.K(2), .TBIT(13)) u_txrt_ws (
-			.clk(clk), .rst_n(rst_n),
+			.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort),
 			.c_tx_valid(c_tx_v[3:2]), .c_tx_ready(c_tx_r[3:2]), .c_tx_op(c_tx_op[2*8 +: 16]),
 			.c_tx_slot(c_tx_slot[2*16 +: 32]), .c_tx_samp_slot(c_tx_samp[2*16 +: 32]), .c_tx_vs(c_tx_vs[3:2]), .c_tx_cs(c_tx_cs[3:2]),
 			.c_tx_mask(c_tx_mask[2*4 +: 8]), .c_tx_coord(c_tx_coord[2*640 +: 2*640]), .c_tx_off(c_tx_off[2*12 +: 24]),
@@ -1254,7 +1254,7 @@ wire [3:0] rt2_rsp_idle;
 			.p_tr_data(p_tr_data[2*512 +: 512]), .p_tr_last(p_tr_l[2])
 		);
 		atg_tx_rt #(.K(2), .TBIT(13)) u_txrt_es (
-			.clk(clk), .rst_n(rst_n),
+			.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort),
 			.c_tx_valid(c_tx_v[7:6]), .c_tx_ready(c_tx_r[7:6]), .c_tx_op(c_tx_op[6*8 +: 16]),
 			.c_tx_slot(c_tx_slot[6*16 +: 32]), .c_tx_samp_slot(c_tx_samp[6*16 +: 32]), .c_tx_vs(c_tx_vs[7:6]), .c_tx_cs(c_tx_cs[7:6]),
 			.c_tx_mask(c_tx_mask[6*4 +: 8]), .c_tx_coord(c_tx_coord[6*640 +: 2*640]), .c_tx_off(c_tx_off[6*12 +: 24]),
@@ -1269,7 +1269,7 @@ wire [3:0] rt2_rsp_idle;
 			.p_tr_data(p_tr_data[3*512 +: 512]), .p_tr_last(p_tr_l[3])
 		);
 		atg_tx_rt #(.K(4), .TBIT(14)) u_txrt_root (
-			.clk(clk), .rst_n(rst_n),
+			.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort),
 			.c_tx_valid(p_tx_v), .c_tx_ready(p_tx_r), .c_tx_op(p_tx_op),
 			.c_tx_slot(p_tx_slot), .c_tx_samp_slot(p_tx_samp), .c_tx_vs(p_tx_vs), .c_tx_cs(p_tx_cs),
 			.c_tx_mask(p_tx_mask), .c_tx_coord(p_tx_coord), .c_tx_off(p_tx_off),
@@ -1297,7 +1297,7 @@ wire [3:0] rt2_rsp_idle;
 
 	if (HAS_ROP != 0) begin : g_n32_rop
 		atg_ex_rt #(.K(2)) u_exrt_wn (
-			.clk(clk), .rst_n(rst_n),
+			.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort),
 			.c_ex_valid(c_ex_v[1:0]), .c_ex_ready(c_ex_r[1:0]), .c_ex_seq(c_ex_seq[0*16 +: 32]),
 			.c_ex_xy(c_ex_xy[0*32 +: 64]), .c_ex_mask(c_ex_mask[0*4 +: 8]), .c_ex_color(c_ex_col[0*512 +: 2*512]),
 			.c_ex_color1(c_ex_col1[0*512 +: 2*512]), .c_ex_has_src1(c_ex_hs1[1:0]), .c_ex_depth(c_ex_dep[0*128 +: 256]),
@@ -1308,7 +1308,7 @@ wire [3:0] rt2_rsp_idle;
 			.p_ex_last(p_ex_l[0]), .p_ex_aux(p_ex_aux[0*167 +: 167]), .p_ex_next(w_ex_next)
 		);
 		atg_ex_rt #(.K(2)) u_exrt_en (
-			.clk(clk), .rst_n(rst_n),
+			.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort),
 			.c_ex_valid(c_ex_v[5:4]), .c_ex_ready(c_ex_r[5:4]), .c_ex_seq(c_ex_seq[4*16 +: 32]),
 			.c_ex_xy(c_ex_xy[4*32 +: 64]), .c_ex_mask(c_ex_mask[4*4 +: 8]), .c_ex_color(c_ex_col[4*512 +: 2*512]),
 			.c_ex_color1(c_ex_col1[4*512 +: 2*512]), .c_ex_has_src1(c_ex_hs1[5:4]), .c_ex_depth(c_ex_dep[4*128 +: 256]),
@@ -1319,7 +1319,7 @@ wire [3:0] rt2_rsp_idle;
 			.p_ex_last(p_ex_l[1]), .p_ex_aux(p_ex_aux[1*167 +: 167]), .p_ex_next(w_ex_next)
 		);
 		atg_ex_rt #(.K(2)) u_exrt_ws (
-			.clk(clk), .rst_n(rst_n),
+			.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort),
 			.c_ex_valid(c_ex_v[3:2]), .c_ex_ready(c_ex_r[3:2]), .c_ex_seq(c_ex_seq[2*16 +: 32]),
 			.c_ex_xy(c_ex_xy[2*32 +: 64]), .c_ex_mask(c_ex_mask[2*4 +: 8]), .c_ex_color(c_ex_col[2*512 +: 2*512]),
 			.c_ex_color1(c_ex_col1[2*512 +: 2*512]), .c_ex_has_src1(c_ex_hs1[3:2]), .c_ex_depth(c_ex_dep[2*128 +: 256]),
@@ -1330,7 +1330,7 @@ wire [3:0] rt2_rsp_idle;
 			.p_ex_last(p_ex_l[2]), .p_ex_aux(p_ex_aux[2*167 +: 167]), .p_ex_next(w_ex_next)
 		);
 		atg_ex_rt #(.K(2)) u_exrt_es (
-			.clk(clk), .rst_n(rst_n),
+			.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort),
 			.c_ex_valid(c_ex_v[7:6]), .c_ex_ready(c_ex_r[7:6]), .c_ex_seq(c_ex_seq[6*16 +: 32]),
 			.c_ex_xy(c_ex_xy[6*32 +: 64]), .c_ex_mask(c_ex_mask[6*4 +: 8]), .c_ex_color(c_ex_col[6*512 +: 2*512]),
 			.c_ex_color1(c_ex_col1[6*512 +: 2*512]), .c_ex_has_src1(c_ex_hs1[7:6]), .c_ex_depth(c_ex_dep[6*128 +: 256]),
@@ -1341,7 +1341,7 @@ wire [3:0] rt2_rsp_idle;
 			.p_ex_last(p_ex_l[3]), .p_ex_aux(p_ex_aux[3*167 +: 167]), .p_ex_next(w_ex_next)
 		);
 		atg_ex_rt #(.K(4)) u_exrt_root (
-			.clk(clk), .rst_n(rst_n),
+			.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort),
 			.c_ex_valid(p_ex_v), .c_ex_ready(p_ex_r), .c_ex_seq(p_ex_seq),
 			.c_ex_xy(p_ex_xy), .c_ex_mask(p_ex_mask), .c_ex_color(p_ex_col),
 			.c_ex_color1(p_ex_col1), .c_ex_has_src1(p_ex_hs1), .c_ex_depth(p_ex_dep),
@@ -1363,7 +1363,7 @@ wire [3:0] rt2_rsp_idle;
 	endgenerate
 
 	atg_atom_rt #(.K(2), .ATOM_AW(ADDR_W-2)) u_atomrt_wn (
-		.clk(clk), .rst_n(rst_n),
+		.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort),
 		.c_at_valid(c_at_v[1:0]), .c_at_ready(c_at_r[1:0]), .c_at_op(c_at_op[0*4 +: 8]),
 		.c_at_addr(c_at_addr[0*(ADDR_W-2) +: 2*(ADDR_W-2)]), .c_at_a(c_at_a[0*32 +: 64]), .c_at_b(c_at_b[0*32 +: 64]), .c_at_stage(c_at_stage[0*2 +: 4]),
 		.c_at_rsp_valid(c_at_rsp_v[1:0]), .c_at_old(p_at_old[0*32 +: 32]), .c_at_error(p_at_err[0]),
@@ -1372,7 +1372,7 @@ wire [3:0] rt2_rsp_idle;
 		.p_at_rsp_valid(p_at_rsp_v[0]), .p_at_old(w_at_old), .p_at_error(w_at_err)
 	);
 	atg_atom_rt #(.K(2), .ATOM_AW(ADDR_W-2)) u_atomrt_en (
-		.clk(clk), .rst_n(rst_n),
+		.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort),
 		.c_at_valid(c_at_v[5:4]), .c_at_ready(c_at_r[5:4]), .c_at_op(c_at_op[4*4 +: 8]),
 		.c_at_addr(c_at_addr[4*(ADDR_W-2) +: 2*(ADDR_W-2)]), .c_at_a(c_at_a[4*32 +: 64]), .c_at_b(c_at_b[4*32 +: 64]), .c_at_stage(c_at_stage[4*2 +: 4]),
 		.c_at_rsp_valid(c_at_rsp_v[5:4]), .c_at_old(p_at_old[1*32 +: 32]), .c_at_error(p_at_err[1]),
@@ -1381,7 +1381,7 @@ wire [3:0] rt2_rsp_idle;
 		.p_at_rsp_valid(p_at_rsp_v[1]), .p_at_old(w_at_old), .p_at_error(w_at_err)
 	);
 	atg_atom_rt #(.K(2), .ATOM_AW(ADDR_W-2)) u_atomrt_ws (
-		.clk(clk), .rst_n(rst_n),
+		.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort),
 		.c_at_valid(c_at_v[3:2]), .c_at_ready(c_at_r[3:2]), .c_at_op(c_at_op[2*4 +: 8]),
 		.c_at_addr(c_at_addr[2*(ADDR_W-2) +: 2*(ADDR_W-2)]), .c_at_a(c_at_a[2*32 +: 64]), .c_at_b(c_at_b[2*32 +: 64]), .c_at_stage(c_at_stage[2*2 +: 4]),
 		.c_at_rsp_valid(c_at_rsp_v[3:2]), .c_at_old(p_at_old[2*32 +: 32]), .c_at_error(p_at_err[2]),
@@ -1390,7 +1390,7 @@ wire [3:0] rt2_rsp_idle;
 		.p_at_rsp_valid(p_at_rsp_v[2]), .p_at_old(w_at_old), .p_at_error(w_at_err)
 	);
 	atg_atom_rt #(.K(2), .ATOM_AW(ADDR_W-2)) u_atomrt_es (
-		.clk(clk), .rst_n(rst_n),
+		.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort),
 		.c_at_valid(c_at_v[7:6]), .c_at_ready(c_at_r[7:6]), .c_at_op(c_at_op[6*4 +: 8]),
 		.c_at_addr(c_at_addr[6*(ADDR_W-2) +: 2*(ADDR_W-2)]), .c_at_a(c_at_a[6*32 +: 64]), .c_at_b(c_at_b[6*32 +: 64]), .c_at_stage(c_at_stage[6*2 +: 4]),
 		.c_at_rsp_valid(c_at_rsp_v[7:6]), .c_at_old(p_at_old[3*32 +: 32]), .c_at_error(p_at_err[3]),
@@ -1399,7 +1399,7 @@ wire [3:0] rt2_rsp_idle;
 		.p_at_rsp_valid(p_at_rsp_v[3]), .p_at_old(w_at_old), .p_at_error(w_at_err)
 	);
 	atg_atom_rt #(.K(4), .ATOM_AW(ADDR_W-2)) u_atomrt_root (
-		.clk(clk), .rst_n(rst_n),
+		.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort),
 		.c_at_valid(p_at_v), .c_at_ready(p_at_r), .c_at_op(p_at_op),
 		.c_at_addr(p_at_addr), .c_at_a(p_at_a), .c_at_b(p_at_b), .c_at_stage(p_at_stage),
 		.c_at_rsp_valid(p_at_rsp_v), .c_at_old(w_at_old), .c_at_error(w_at_err),

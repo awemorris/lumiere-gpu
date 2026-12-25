@@ -44,7 +44,7 @@
 #define HW_ASYNC_FAULT 0x17u	/* W: trigger async Session 0 fault (bits [3:0] = fault kind) */
 #define HW_CLI_FAULT_ADDR_HI 0x18u	/* R: faulting address [63:32] */
 #define HW_FW_PMEM_CTL 0x18u		/* W: [0] wdt_hold_fw, [1] fw_prot_zero_done */
-#define HW_FAULT_SYNDROME 0x19u	/* W: [11:0] syndrome for next UOP_LAST fault */
+#define HW_FAULT_SYNDROME 0x19u	/* W: [15:0] syndrome for next UOP_LAST fault */
 #define HW_TS_HI 0x19u	/* R: monotonic timestamp [63:32] */
 #define HW_LOCAL_BASE 0x1Au	/* R: local VRAM physical base [31:0] */
 #define HW_LOCAL_BYTES 0x1Bu	/* R: local VRAM size in bytes [31:0] */

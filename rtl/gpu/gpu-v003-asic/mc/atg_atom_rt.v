@@ -25,6 +25,7 @@ module atg_atom_rt #(
 ) (
 	input wire clk,
 	input wire rst_n,
+	input wire sess_abort,
 
 	/* Child atomic ports (packed, child 0 in low bits) */
 	input wire [K-1:0] c_at_valid,
@@ -96,32 +97,32 @@ module atg_atom_rt #(
 				c_at_b[gk*32 +: 32],
 				c_at_stage[gk*2 +: 2]
 			};
-			atg_mc_skid #(.WIDTH(W_Q), .RST_DATA(0)) u_skid0 (
-				.clk(clk), .rst_n(rst_s1_q[gk * 3 + 0]), .flush(1'b0),
-				.in_valid(c_at_valid[gk]), .in_ready(c_at_ready[gk]), .in_ready_b(), .in_ready_c(),
+			atg_atom_rt_skid #(.WIDTH(W_Q)) u_skid0 (
+				.clk(clk), .rst_n(rst_s1_q[gk * 3 + 0]), .flush(sess_abort),
+				.in_valid(c_at_valid[gk]), .in_ready(c_at_ready[gk]),
 				.in_data(c_in[0 +: W_Q]),
-				.out_valid(sk_v0[gk]), .out_valid_b(), .out_ready(sk_r0[gk]),
+				.out_valid(sk_v0[gk]), .out_ready(sk_r0[gk]),
 				.out_data(sk_d_flat[gk*REQ_W + 0 +: W_Q])
 			);
-			atg_mc_skid #(.WIDTH(W_Q), .RST_DATA(0)) u_skid1 (
-				.clk(clk), .rst_n(rst_s1_q[gk * 3 + 1]), .flush(1'b0),
-				.in_valid(c_at_valid[gk]), .in_ready(unused_rdy1[gk]), .in_ready_b(), .in_ready_c(),
+			atg_atom_rt_skid #(.WIDTH(W_Q)) u_skid1 (
+				.clk(clk), .rst_n(rst_s1_q[gk * 3 + 1]), .flush(sess_abort),
+				.in_valid(c_at_valid[gk]), .in_ready(unused_rdy1[gk]),
 				.in_data(c_in[W_Q +: W_Q]),
-				.out_valid(sk_v1[gk]), .out_valid_b(), .out_ready(sk_r1[gk]),
+				.out_valid(sk_v1[gk]), .out_ready(sk_r1[gk]),
 				.out_data(sk_d_flat[gk*REQ_W + W_Q +: W_Q])
 			);
-			atg_mc_skid #(.WIDTH(W_Q), .RST_DATA(0)) u_skid2 (
-				.clk(clk), .rst_n(rst_s1_q[gk * 3 + 2]), .flush(1'b0),
-				.in_valid(c_at_valid[gk]), .in_ready(unused_rdy2[gk]), .in_ready_b(), .in_ready_c(),
+			atg_atom_rt_skid #(.WIDTH(W_Q)) u_skid2 (
+				.clk(clk), .rst_n(rst_s1_q[gk * 3 + 2]), .flush(sess_abort),
+				.in_valid(c_at_valid[gk]), .in_ready(unused_rdy2[gk]),
 				.in_data(c_in[2*W_Q +: W_Q]),
-				.out_valid(sk_v2[gk]), .out_valid_b(), .out_ready(sk_r2[gk]),
+				.out_valid(sk_v2[gk]), .out_ready(sk_r2[gk]),
 				.out_data(sk_d_flat[gk*REQ_W + 2*W_Q +: W_Q])
 			);
-			atg_mc_skid #(.WIDTH(W_Q3), .RST_DATA(0)) u_skid3 (
-				.clk(clk), .rst_n(rst_s1_q[12 + (gk / 2)]), .flush(1'b0),
-				.in_valid(c_at_valid[gk]), .in_ready(unused_rdy3[gk]), .in_ready_b(), .in_ready_c(),
+			atg_atom_rt_skid #(.WIDTH(W_Q3)) u_skid3 (
+				.clk(clk), .rst_n(rst_s1_q[12 + (gk / 2)]), .flush(sess_abort),
+				.in_valid(c_at_valid[gk]), .in_ready(unused_rdy3[gk]),
 				.in_data(c_in[3*W_Q +: W_Q3]),
-				.out_valid(sk_v3[gk]), .out_valid_b(), .out_ready(sk_r3[gk]),
+				.out_valid(sk_v3[gk]), .out_ready(sk_r3[gk]),
 				.out_data(sk_d_flat[gk*REQ_W + 3*W_Q +: W_Q3])
 			);
 		end
@@ -254,6 +255,12 @@ module atg_atom_rt #(
 			last_won_fb <= {KW{1'b0}};
 			last_won_fc <= {KW{1'b0}};
 			last_won_fd <= {KW{1'b0}};
+		end else if (sess_abort) begin
+			last_won    <= {KW{1'b0}};
+			last_won_fa <= {KW{1'b0}};
+			last_won_fb <= {KW{1'b0}};
+			last_won_fc <= {KW{1'b0}};
+			last_won_fd <= {KW{1'b0}};
 		end else begin
 			if (fire_f0a) last_won_fa <= pick0;
 			if (fire_f0b) last_won_fb <= pick0;
@@ -265,6 +272,9 @@ module atg_atom_rt #(
 
 	always @(posedge clk or negedge rst_lw1) begin
 		if (!rst_lw1) begin
+			for (li_a = 0; li_a < N_AGRP; li_a = li_a + 1)
+				last_won_g[li_a] <= {KW{1'b0}};
+		end else if (sess_abort) begin
 			for (li_a = 0; li_a < N_AGRP; li_a = li_a + 1)
 				last_won_g[li_a] <= {KW{1'b0}};
 		end else begin
@@ -281,6 +291,11 @@ module atg_atom_rt #(
 
 	always @(posedge clk or negedge rst_lw2) begin
 		if (!rst_lw2) begin
+			for (li_a = 0; li_a < K; li_a = li_a + 1) begin
+				last_won_skr0[li_a] <= {KW{1'b0}};
+				last_won_skr1[li_a] <= {KW{1'b0}};
+			end
+		end else if (sess_abort) begin
 			for (li_a = 0; li_a < K; li_a = li_a + 1) begin
 				last_won_skr0[li_a] <= {KW{1'b0}};
 				last_won_skr1[li_a] <= {KW{1'b0}};
@@ -303,6 +318,11 @@ module atg_atom_rt #(
 				last_won_skr2[li_a] <= {KW{1'b0}};
 				last_won_skr3[li_a] <= {KW{1'b0}};
 			end
+		end else if (sess_abort) begin
+			for (li_a = 0; li_a < K; li_a = li_a + 1) begin
+				last_won_skr2[li_a] <= {KW{1'b0}};
+				last_won_skr3[li_a] <= {KW{1'b0}};
+			end
 		end else begin
 			if (fire_f2) begin
 				for (li_a = 0; li_a < K; li_a = li_a + 1)
@@ -315,21 +335,64 @@ module atg_atom_rt #(
 		end
 	end
 
-	wire rst_out  = rst_s1_q[15];
+	wire rst_out0 = rst_s1_q[15];
+	wire rst_out1 = rst_s1_q[21];
+	wire rst_out2 = rst_s1_q[22];
+	wire rst_out3 = rst_s1_q[23];
 	wire rst_fifo = rst_s1_q[16];
 	wire rst_rsp  = rst_s1_q[17];
-	atg_mc_skid #(.WIDTH(REQ_W), .RST_DATA(0)) u_out_skid (
-		.clk(clk), .rst_n(rst_out), .flush(1'b0),
-		.in_valid(pick_valid0 && fifo_in_ready), .in_ready(out_in_ready), .in_ready_b(), .in_ready_c(),
-		.in_data(mux_req),
-		.out_valid(p_at_valid), .out_valid_b(), .out_ready(p_at_ready),
-		.out_data({p_at_op, p_at_addr, p_at_a, p_at_b, p_at_stage})
+	wire out_in_v = pick_valid0 && fifo_in_ready;
+	wire [REQ_W-1:0] out_req_d;
+	wire out_rdy1_unused, out_rdy2_unused, out_rdy3_unused;
+	wire out_v1_unused, out_v2_unused, out_v3_unused;
+	atg_atom_rt_skid #(.WIDTH(W_Q)) u_out_skid0 (
+		.clk(clk), .rst_n(rst_out0), .flush(sess_abort),
+		.in_valid(out_in_v), .in_ready(out_in_ready),
+		.in_data(mux_req[0 +: W_Q]),
+		.out_valid(p_at_valid), .out_ready(p_at_ready),
+		.out_data(out_req_d[0 +: W_Q])
 	);
+	atg_atom_rt_skid #(.WIDTH(W_Q)) u_out_skid1 (
+		.clk(clk), .rst_n(rst_out1), .flush(sess_abort),
+		.in_valid(out_in_v), .in_ready(out_rdy1_unused),
+		.in_data(mux_req[W_Q +: W_Q]),
+		.out_valid(out_v1_unused), .out_ready(p_at_ready),
+		.out_data(out_req_d[W_Q +: W_Q])
+	);
+	atg_atom_rt_skid #(.WIDTH(W_Q)) u_out_skid2 (
+		.clk(clk), .rst_n(rst_out2), .flush(sess_abort),
+		.in_valid(out_in_v), .in_ready(out_rdy2_unused),
+		.in_data(mux_req[2*W_Q +: W_Q]),
+		.out_valid(out_v2_unused), .out_ready(p_at_ready),
+		.out_data(out_req_d[2*W_Q +: W_Q])
+	);
+	atg_atom_rt_skid #(.WIDTH(W_Q3)) u_out_skid3 (
+		.clk(clk), .rst_n(rst_out3), .flush(sess_abort),
+		.in_valid(out_in_v), .in_ready(out_rdy3_unused),
+		.in_data(mux_req[3*W_Q +: W_Q3]),
+		.out_valid(out_v3_unused), .out_ready(p_at_ready),
+		.out_data(out_req_d[3*W_Q +: W_Q3])
+	);
+	assign {p_at_op, p_at_addr, p_at_a, p_at_b, p_at_stage} = out_req_d;
 
 	/* 8-entry FF-based ownership FIFO (zero $mem_v2, zero MemRd/MemIn, <= 6 cmos3) */
 	reg [8*KW-1:0] own_mem_v;
 	reg [2:0]      own_wp, own_rp, own_rp_b;
 	reg [8:0]      own_occ;
+	reg [3:0]      fifo_cnt;
+	always @(*) begin
+		case (own_occ)
+			9'b000000001: fifo_cnt = 4'd0;
+			9'b000000010: fifo_cnt = 4'd1;
+			9'b000000100: fifo_cnt = 4'd2;
+			9'b000001000: fifo_cnt = 4'd3;
+			9'b000010000: fifo_cnt = 4'd4;
+			9'b000100000: fifo_cnt = 4'd5;
+			9'b001000000: fifo_cnt = 4'd6;
+			9'b010000000: fifo_cnt = 4'd7;
+			default:      fifo_cnt = 4'd8;
+		endcase
+	end
 	wire [2:0]     own_wp_n = {own_wp[2] ^ (own_wp[1] & own_wp[0]), own_wp[1] ^ own_wp[0], ~own_wp[0]};
 	wire [2:0]     own_rp_n = {own_rp[2] ^ (own_rp[1] & own_rp[0]), own_rp[1] ^ own_rp[0], ~own_rp[0]};
 	assign fifo_in_ready  = !own_occ[8];
@@ -342,6 +405,11 @@ module atg_atom_rt #(
 
 	always @(posedge clk or negedge rst_fifo) begin
 		if (!rst_fifo) begin
+			own_wp   <= 3'd0;
+			own_rp   <= 3'd0;
+			own_rp_b <= 3'd0;
+			own_occ  <= 9'b000000001;
+		end else if (sess_abort) begin
 			own_wp   <= 3'd0;
 			own_rp   <= 3'd0;
 			own_rp_b <= 3'd0;
@@ -363,11 +431,16 @@ module atg_atom_rt #(
 				own_mem_v[omi*KW +: KW] <= pick3;
 		end
 	end
-	wire unused_ok = &{1'b0, unused_rdy1, unused_rdy2, unused_rdy3};
+	wire unused_ok = &{1'b0, unused_rdy1, unused_rdy2, unused_rdy3,
+		out_rdy1_unused, out_rdy2_unused, out_rdy3_unused,
+		out_v1_unused, out_v2_unused, out_v3_unused, fifo_cnt};
 
 	/* Registered 1-cycle response fanout back to originating child (unconditional data) */
 	always @(posedge clk or negedge rst_rsp) begin
 		if (!rst_rsp) begin
+			c_at_rsp_valid <= {K{1'b0}};
+			c_at_error     <= 1'b0;
+		end else if (sess_abort) begin
 			c_at_rsp_valid <= {K{1'b0}};
 			c_at_error     <= 1'b0;
 		end else begin
@@ -380,6 +453,70 @@ module atg_atom_rt #(
 	always @(posedge clk) begin
 		c_at_old <= p_at_old;
 	end
+endmodule
+
+/* Fanout-bounded 2-entry skid buffer with 0-cycle synchronous flush. */
+module atg_atom_rt_skid #(
+	parameter WIDTH = 25,
+	parameter SL_W  = 8
+) (
+	input wire clk,
+	input wire rst_n,
+	input wire flush,
+	input wire in_valid,
+	output wire in_ready,
+	input wire [WIDTH-1:0] in_data,
+	output wire out_valid,
+	input wire out_ready,
+	output wire [WIDTH-1:0] out_data
+);
+	localparam integer N_SL = (WIDTH + SL_W - 1) / SL_W;
+	(* keep = "true", equivalent_register_removal = "no" *) reg [N_SL-1:0] skid_valid_sl, out_valid_sl, in_ready_sl;
+	(* shreg_extract = "no" *) reg [WIDTH-1:0] out_d_r, skid_d_r;
+
+	genvar gs;
+	generate
+		for (gs = 0; gs < N_SL; gs = gs + 1) begin : g_sl
+			localparam integer B0 = gs * SL_W;
+			localparam integer BW = (B0 + SL_W <= WIDTH) ? SL_W : (WIDTH - B0);
+			wire skid_rdy  = skid_valid_sl[gs] && out_ready;
+			wire pass_ok   = out_ready || !out_valid_sl[gs];
+			wire in_fire   = in_valid && in_ready_sl[gs];
+			wire load_out  = !flush && (skid_rdy || (!skid_valid_sl[gs] && in_fire && pass_ok));
+			wire load_skid = !flush && (!skid_valid_sl[gs] && in_fire && !pass_ok);
+			always @(posedge clk) begin
+				if (load_out)
+					out_d_r[B0 +: BW] <= skid_valid_sl[gs] ? skid_d_r[B0 +: BW] : in_data[B0 +: BW];
+				if (load_skid)
+					skid_d_r[B0 +: BW] <= in_data[B0 +: BW];
+			end
+			always @(posedge clk or negedge rst_n) begin
+				if (!rst_n) begin
+					skid_valid_sl[gs] <= 1'b0;
+					out_valid_sl[gs]  <= 1'b0;
+					in_ready_sl[gs]   <= 1'b1;
+				end else if (flush) begin
+					skid_valid_sl[gs] <= 1'b0;
+					out_valid_sl[gs]  <= 1'b0;
+					in_ready_sl[gs]   <= 1'b1;
+				end else begin
+					if (skid_rdy) begin
+						out_valid_sl[gs]  <= 1'b1;
+						skid_valid_sl[gs] <= 1'b0;
+						in_ready_sl[gs]   <= 1'b1;
+					end else if (!skid_valid_sl[gs] && pass_ok) begin
+						out_valid_sl[gs] <= in_valid;
+					end else if (!skid_valid_sl[gs] && in_fire) begin
+						skid_valid_sl[gs] <= 1'b1;
+						in_ready_sl[gs]   <= 1'b0;
+					end
+				end
+			end
+		end
+	endgenerate
+	assign out_valid = out_valid_sl[0];
+	assign in_ready  = in_ready_sl[0];
+	assign out_data  = out_d_r;
 endmodule
 
 `default_nettype wire

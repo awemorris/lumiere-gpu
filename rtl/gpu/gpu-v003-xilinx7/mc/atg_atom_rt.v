@@ -25,6 +25,7 @@ module atg_atom_rt #(
 ) (
 input wire clk,
 input wire rst_n,
+input wire sess_abort,
 
 	/* Child atomic ports (packed, child 0 in low bits) */
 input wire [K-1:0] c_at_valid,
@@ -70,29 +71,29 @@ wire [K*REQ_W-1:0] sk_d_flat;
 				c_at_b[gk*32 +: 32],
 				c_at_stage[gk*2 +: 2]
 			};
-			am_skid #(.WIDTH(W_Q), .RST_DATA(0)) u_skid0 (
-				.clk(clk), .rst_n(rst_n),
+			atg_atom_rt_skid #(.WIDTH(W_Q)) u_skid0 (
+				.clk(clk), .rst_n(rst_n), .flush(sess_abort),
 				.in_valid(c_at_valid[gk]), .in_ready(c_at_ready[gk]),
 				.in_data(c_in[0 +: W_Q]),
 				.out_valid(sk_v0[gk]), .out_ready(sk_r0[gk]),
 				.out_data(sk_d_flat[gk*REQ_W + 0 +: W_Q])
 			);
-			am_skid #(.WIDTH(W_Q), .RST_DATA(0)) u_skid1 (
-				.clk(clk), .rst_n(rst_n),
+			atg_atom_rt_skid #(.WIDTH(W_Q)) u_skid1 (
+				.clk(clk), .rst_n(rst_n), .flush(sess_abort),
 				.in_valid(c_at_valid[gk]), .in_ready(unused_rdy1[gk]),
 				.in_data(c_in[W_Q +: W_Q]),
 				.out_valid(sk_v1[gk]), .out_ready(sk_r1[gk]),
 				.out_data(sk_d_flat[gk*REQ_W + W_Q +: W_Q])
 			);
-			am_skid #(.WIDTH(W_Q), .RST_DATA(0)) u_skid2 (
-				.clk(clk), .rst_n(rst_n),
+			atg_atom_rt_skid #(.WIDTH(W_Q)) u_skid2 (
+				.clk(clk), .rst_n(rst_n), .flush(sess_abort),
 				.in_valid(c_at_valid[gk]), .in_ready(unused_rdy2[gk]),
 				.in_data(c_in[2*W_Q +: W_Q]),
 				.out_valid(sk_v2[gk]), .out_ready(sk_r2[gk]),
 				.out_data(sk_d_flat[gk*REQ_W + 2*W_Q +: W_Q])
 			);
-			am_skid #(.WIDTH(W_Q3), .RST_DATA(0)) u_skid3 (
-				.clk(clk), .rst_n(rst_n),
+			atg_atom_rt_skid #(.WIDTH(W_Q3)) u_skid3 (
+				.clk(clk), .rst_n(rst_n), .flush(sess_abort),
 				.in_valid(c_at_valid[gk]), .in_ready(unused_rdy3[gk]),
 				.in_data(c_in[3*W_Q +: W_Q3]),
 				.out_valid(sk_v3[gk]), .out_ready(sk_r3[gk]),
@@ -208,16 +209,30 @@ wire [REQ_W-1:0] mux_req;
 		end
 	endgenerate
 
-wire fire_f0a = (|sk_v0) && out_in_ready && fifo_in_ready && (last_won_fa == last_won_fa);
-wire fire_f0b = (|sk_v0) && out_in_ready && fifo_in_ready && (last_won_fb == last_won_fb);
-wire fire_f1a = (|sk_v1) && out_in_ready && fifo_in_ready && (last_won_fc == last_won_fc);
-wire fire_f1b = (|sk_v1) && out_in_ready && fifo_in_ready && (last_won_fd == last_won_fd);
-wire fire_f2  = (|sk_v2) && out_in_ready && fifo_in_ready && (last_won == last_won);
-wire fire_f3  = (|sk_v3) && out_in_ready && fifo_in_ready && (last_won_skr3[0] == last_won_skr3[0]);
+wire fire_f0a = !sess_abort && (|sk_v0) && out_in_ready && fifo_in_ready && (last_won_fa == last_won_fa);
+wire fire_f0b = !sess_abort && (|sk_v0) && out_in_ready && fifo_in_ready && (last_won_fb == last_won_fb);
+wire fire_f1a = !sess_abort && (|sk_v1) && out_in_ready && fifo_in_ready && (last_won_fc == last_won_fc);
+wire fire_f1b = !sess_abort && (|sk_v1) && out_in_ready && fifo_in_ready && (last_won_fd == last_won_fd);
+wire fire_f2  = !sess_abort && (|sk_v2) && out_in_ready && fifo_in_ready && (last_won == last_won);
+wire fire_f3  = !sess_abort && (|sk_v3) && out_in_ready && fifo_in_ready && (last_won_skr3[0] == last_won_skr3[0]);
 
 	integer li_a;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
+			last_won    <= {KW{1'b0}};
+			last_won_fa <= {KW{1'b0}};
+			last_won_fb <= {KW{1'b0}};
+			last_won_fc <= {KW{1'b0}};
+			last_won_fd <= {KW{1'b0}};
+			for (li_a = 0; li_a < N_AGRP; li_a = li_a + 1)
+				last_won_g[li_a] <= {KW{1'b0}};
+			for (li_a = 0; li_a < K; li_a = li_a + 1) begin
+				last_won_skr0[li_a] <= {KW{1'b0}};
+				last_won_skr1[li_a] <= {KW{1'b0}};
+				last_won_skr2[li_a] <= {KW{1'b0}};
+				last_won_skr3[li_a] <= {KW{1'b0}};
+			end
+		end else if (sess_abort) begin
 			last_won    <= {KW{1'b0}};
 			last_won_fa <= {KW{1'b0}};
 			last_won_fb <= {KW{1'b0}};
@@ -264,21 +279,66 @@ wire fire_f3  = (|sk_v3) && out_in_ready && fifo_in_ready && (last_won_skr3[0] =
 		end
 	end
 
-	am_skid #(.WIDTH(REQ_W), .RST_DATA(0)) u_out_skid (
-		.clk(clk), .rst_n(rst_n),
-		.in_valid(pick_valid0 && fifo_in_ready), .in_ready(out_in_ready),
+	atg_atom_rt_skid #(.WIDTH(REQ_W)) u_out_skid (
+		.clk(clk), .rst_n(rst_n), .flush(sess_abort),
+		.in_valid(pick_valid0 && fifo_in_ready && !sess_abort), .in_ready(out_in_ready),
 		.in_data(mux_req),
 		.out_valid(p_at_valid), .out_ready(p_at_ready),
 		.out_data({p_at_op, p_at_addr, p_at_a, p_at_b, p_at_stage})
 	);
 
-wire [3:0] fifo_cnt;
-	am_fifo #(.W(KW), .DEPTH_LOG2(3)) u_own_fifo (
-		.clk(clk), .rst_n(rst_n),
-		.in_valid(pick_valid1 && out_in_ready), .in_ready(fifo_in_ready), .in_data(pick3),
-		.out_valid(fifo_out_valid), .out_ready(p_at_rsp_valid), .out_data(fifo_out_owner),
-		.count(fifo_cnt)
-	);
+	/* 8-entry FF-based ownership FIFO with synchronous sess_abort clear */
+	reg [8*KW-1:0] own_mem_v;
+	reg [2:0]      own_wp, own_rp;
+	reg [8:0]      own_occ;
+	wire [2:0]     own_wp_n = {own_wp[2] ^ (own_wp[1] & own_wp[0]), own_wp[1] ^ own_wp[0], ~own_wp[0]};
+	wire [2:0]     own_rp_n = {own_rp[2] ^ (own_rp[1] & own_rp[0]), own_rp[1] ^ own_rp[0], ~own_rp[0]};
+	assign fifo_in_ready  = !own_occ[8];
+	assign fifo_out_valid = !own_occ[0];
+	assign fifo_out_owner = own_mem_v[own_rp*KW +: KW];
+
+	wire own_push = !sess_abort && pick_valid1 && out_in_ready && fifo_in_ready;
+	wire own_pop  = !sess_abort && p_at_rsp_valid && fifo_out_valid;
+
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			own_wp  <= 3'd0;
+			own_rp  <= 3'd0;
+			own_occ <= 9'b000000001;
+		end else if (sess_abort) begin
+			own_wp  <= 3'd0;
+			own_rp  <= 3'd0;
+			own_occ <= 9'b000000001;
+		end else begin
+			if (own_push) own_wp <= own_wp_n;
+			if (own_pop)  own_rp <= own_rp_n;
+			if (own_push && !own_pop)
+				own_occ <= {own_occ[7:0], 1'b0};
+			else if (!own_push && own_pop)
+				own_occ <= {1'b0, own_occ[8:1]};
+		end
+	end
+	integer omi;
+	always @(posedge clk) begin
+		for (omi = 0; omi < 8; omi = omi + 1) begin
+			if (own_push && (own_wp == omi[2:0]))
+				own_mem_v[omi*KW +: KW] <= pick3;
+		end
+	end
+	reg [3:0] fifo_cnt;
+	always @(*) begin
+		case (own_occ)
+		9'b000000001: fifo_cnt = 4'd0;
+		9'b000000010: fifo_cnt = 4'd1;
+		9'b000000100: fifo_cnt = 4'd2;
+		9'b000001000: fifo_cnt = 4'd3;
+		9'b000010000: fifo_cnt = 4'd4;
+		9'b000100000: fifo_cnt = 4'd5;
+		9'b001000000: fifo_cnt = 4'd6;
+		9'b010000000: fifo_cnt = 4'd7;
+		default:      fifo_cnt = 4'd8;
+		endcase
+	end
 wire unused_ok = &{1'b0, fifo_cnt, unused_rdy1, unused_rdy2, unused_rdy3};
 
 	/* Registered 1-cycle response fanout back to originating child (unconditional data) */
@@ -287,12 +347,71 @@ wire unused_ok = &{1'b0, fifo_cnt, unused_rdy1, unused_rdy2, unused_rdy3};
 			c_at_rsp_valid <= {K{1'b0}};
 			c_at_old       <= 32'd0;
 			c_at_error     <= 1'b0;
+		end else if (sess_abort) begin
+			c_at_rsp_valid <= {K{1'b0}};
+			c_at_error     <= 1'b0;
 		end else begin
 			c_at_rsp_valid <= {K{1'b0}};
 			c_at_old       <= p_at_old;
 			c_at_error     <= p_at_error;
 			if (p_at_rsp_valid && fifo_out_valid)
 				c_at_rsp_valid[fifo_out_owner] <= 1'b1;
+		end
+	end
+endmodule
+
+/* 2-entry registered skid buffer with 0-cycle synchronous flush. */
+module atg_atom_rt_skid #(
+	parameter WIDTH = 32
+) (
+	input wire clk,
+	input wire rst_n,
+	input wire flush,
+	input wire in_valid,
+	output reg in_ready,
+	input wire [WIDTH-1:0] in_data,
+	output reg out_valid,
+	input wire out_ready,
+	output reg [WIDTH-1:0] out_data
+);
+	reg [WIDTH-1:0] skid_data;
+	reg skid_valid;
+
+	wire load_out  = skid_valid ? out_ready : (in_valid && (out_ready || !out_valid));
+	wire load_skid = !skid_valid && !(out_ready || !out_valid) && in_valid && in_ready;
+	wire [WIDTH-1:0] next_out = skid_valid ? skid_data : in_data;
+
+	always @(posedge clk) begin
+		if (load_out)
+			out_data <= next_out;
+		if (load_skid)
+			skid_data <= in_data;
+	end
+
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			in_ready   <= 1'b1;
+			out_valid  <= 1'b0;
+			skid_valid <= 1'b0;
+		end else if (flush) begin
+			in_ready   <= 1'b1;
+			out_valid  <= 1'b0;
+			skid_valid <= 1'b0;
+		end else begin
+			if (skid_valid) begin
+				if (out_ready) begin
+					out_valid  <= 1'b1;
+					skid_valid <= 1'b0;
+					in_ready   <= 1'b1;
+				end
+			end else begin
+				if (out_ready || !out_valid) begin
+					out_valid <= in_valid;
+				end else if (in_valid && in_ready) begin
+					skid_valid <= 1'b1;
+					in_ready   <= 1'b0;
+				end
+			end
 		end
 	end
 endmodule

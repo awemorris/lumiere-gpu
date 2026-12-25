@@ -23,6 +23,7 @@ module atg_pt_exp_rt #(
 ) (
 	input wire clk,
 	input wire rst_n,
+	input wire sess_abort,
 
 	input wire [K-1:0] c_valid,
 	output wire [K-1:0] c_ready,
@@ -49,7 +50,7 @@ module atg_pt_exp_rt #(
 	generate
 		for (gk = 0; gk < K; gk = gk + 1) begin : g_sk
 			atg_ex_rt_skid #(.WIDTH(W), .SL_S(7)) u_sk (
-				.clk(clk), .rst_n(rst_n_b[gk]),
+				.clk(clk), .rst_n(rst_n_b[gk]), .flush(sess_abort),
 				.in_valid(c_valid[gk]), .in_ready(c_ready[gk]),
 				.in_data(c_data[gk*W +: W]),
 				.out_valid(sk_v[gk]), .out_ready(sk_r[gk]),
@@ -135,6 +136,10 @@ module atg_pt_exp_rt #(
 			g1_v_r   <= 1'b0;
 			g1_v_rep <= 4'd0;
 			g1_oh_r  <= {K{1'b0}};
+		end else if (sess_abort) begin
+			g1_v_r   <= 1'b0;
+			g1_v_rep <= 4'd0;
+			g1_oh_r  <= {K{1'b0}};
 		end else begin
 			if (!g1_v_r) begin
 				g1_v_r   <= any_cand;
@@ -152,6 +157,10 @@ module atg_pt_exp_rt #(
 			grant_v_r  <= 1'b0;
 			grant_oh_r <= {K{1'b0}};
 			rr_ge_r    <= {K{1'b1}};
+		end else if (sess_abort) begin
+			grant_v_r  <= 1'b0;
+			grant_oh_r <= {K{1'b0}};
+			rr_ge_r    <= {K{1'b1}};
 		end else begin
 			grant_oh_r <= g1_oh_r;
 			if (g1_v_r && !grant_v_r) begin
@@ -165,7 +174,7 @@ module atg_pt_exp_rt #(
 	wire unused_kw = (KW != 0);
 
 	atg_ex_rt_skid #(.WIDTH(W), .SL_S(7)) u_out_sk (
-		.clk(clk), .rst_n(rst_n_b[K+2]),
+		.clk(clk), .rst_n(rst_n_b[K+2]), .flush(sess_abort),
 		.in_valid(pick_valid), .in_ready(out_in_ready),
 		.in_data(mux_data),
 		.out_valid(p_valid), .out_ready(p_ready),

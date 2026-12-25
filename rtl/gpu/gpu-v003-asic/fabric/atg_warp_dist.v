@@ -25,6 +25,7 @@ module atg_warp_dist #(
 ) (
 	input wire clk,
 	input wire rst_n,
+	input wire sess_abort,
 
 	/* Upstream VF vertex warp port (from Spine / parent distributor) */
 	input wire p_vl_req,
@@ -165,6 +166,10 @@ module atg_warp_dist #(
 			vl_st     <= V_IDLE;
 			vl_st_out <= V_IDLE;
 			vl_st_we  <= V_IDLE;
+		end else if (sess_abort) begin
+			vl_st     <= V_IDLE;
+			vl_st_out <= V_IDLE;
+			vl_st_we  <= V_IDLE;
 		end else begin
 			case (vl_st)
 			V_IDLE: begin
@@ -207,6 +212,11 @@ module atg_warp_dist #(
 			vl_owner_b0  <= {KW{1'b0}};
 			vl_owner_pb0 <= {KW{1'b0}};
 			vl_owner_pb1 <= {KW{1'b0}};
+		end else if (sess_abort) begin
+			vl_owner     <= {KW{1'b0}};
+			vl_owner_b0  <= {KW{1'b0}};
+			vl_owner_pb0 <= {KW{1'b0}};
+			vl_owner_pb1 <= {KW{1'b0}};
 		end else if (vl_st == V_IDLE && vl_any) begin
 			vl_owner     <= vl_pick;
 			vl_owner_b0  <= vl_pick;
@@ -218,12 +228,18 @@ module atg_warp_dist #(
 	always @(posedge clk or negedge rst_n_v0b) begin
 		if (!rst_n_v0b)
 			vl_rr_ge_r <= {K{1'b1}};
+		else if (sess_abort)
+			vl_rr_ge_r <= {K{1'b1}};
 		else if (vl_st == V_IDLE && p_vl_req && vl_any)
 			vl_rr_ge_r <= vl_nrr_ge;
 	end
 
 	always @(posedge clk or negedge rst_n_v1) begin
 		if (!rst_n_v1) begin
+			p_vl_avail  <= 1'b0;
+			p_vl_gnt    <= 1'b0;
+			c_vl_req    <= {K{1'b0}};
+		end else if (sess_abort) begin
 			p_vl_avail  <= 1'b0;
 			p_vl_gnt    <= 1'b0;
 			c_vl_req    <= {K{1'b0}};
@@ -252,12 +268,17 @@ module atg_warp_dist #(
 	always @(posedge clk or negedge rst_n_pt) begin
 		if (!rst_n_pt)
 			p_vl_ptbase <= 8'd0;
+		else if (sess_abort)
+			p_vl_ptbase <= 8'd0;
 		else if (vl_st_out == V_WAIT_GNT && c_vl_gnt[vl_owner])
 			p_vl_ptbase <= {vl_ptbase_hi, vl_ptbase_lo};
 	end
 
 	always @(posedge clk or negedge rst_n_v2) begin
 		if (!rst_n_v2) begin
+			c_vl_we <= {K{1'b0}};
+			c_vl_go <= {K{1'b0}};
+		end else if (sess_abort) begin
 			c_vl_we <= {K{1'b0}};
 			c_vl_go <= {K{1'b0}};
 		end else begin
@@ -319,6 +340,10 @@ module atg_warp_dist #(
 			fl_st     <= F_IDLE;
 			fl_st_out <= F_IDLE;
 			fl_st_we  <= F_IDLE;
+		end else if (sess_abort) begin
+			fl_st     <= F_IDLE;
+			fl_st_out <= F_IDLE;
+			fl_st_we  <= F_IDLE;
 		end else begin
 			case (fl_st)
 			F_IDLE: begin
@@ -359,6 +384,9 @@ module atg_warp_dist #(
 		if (!rst_n_f0b) begin
 			fl_owner    <= {KW{1'b0}};
 			fl_owner_b0 <= {KW{1'b0}};
+		end else if (sess_abort) begin
+			fl_owner    <= {KW{1'b0}};
+			fl_owner_b0 <= {KW{1'b0}};
 		end else if (fl_st == F_IDLE && fl_any) begin
 			fl_owner    <= fl_pick;
 			fl_owner_b0 <= fl_pick;
@@ -368,12 +396,18 @@ module atg_warp_dist #(
 	always @(posedge clk or negedge rst_n_f0b) begin
 		if (!rst_n_f0b)
 			fl_rr_ge_r <= {K{1'b1}};
+		else if (sess_abort)
+			fl_rr_ge_r <= {K{1'b1}};
 		else if (fl_st == F_IDLE && p_fl_req && fl_any)
 			fl_rr_ge_r <= fl_nrr_ge;
 	end
 
 	always @(posedge clk or negedge rst_n_f1) begin
 		if (!rst_n_f1) begin
+			p_fl_avail <= 1'b0;
+			p_fl_gnt   <= 1'b0;
+			c_fl_req   <= {K{1'b0}};
+		end else if (sess_abort) begin
 			p_fl_avail <= 1'b0;
 			p_fl_gnt   <= 1'b0;
 			c_fl_req   <= {K{1'b0}};
@@ -401,6 +435,10 @@ module atg_warp_dist #(
 
 	always @(posedge clk or negedge rst_n_f2) begin
 		if (!rst_n_f2) begin
+			c_fl_we    <= {K{1'b0}};
+			c_fl_pw_we <= {K{1'b0}};
+			c_fl_go    <= {K{1'b0}};
+		end else if (sess_abort) begin
 			c_fl_we    <= {K{1'b0}};
 			c_fl_pw_we <= {K{1'b0}};
 			c_fl_go    <= {K{1'b0}};

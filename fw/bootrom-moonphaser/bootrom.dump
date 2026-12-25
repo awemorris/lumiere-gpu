@@ -8,791 +8,1091 @@ Disassembly of section .text:
    10000:	30401073          	csrw	mie,zero
    10004:	34401073          	csrw	mip,zero
    10008:	00000297          	auipc	t0,0x0
-   1000c:	0b828293          	addi	t0,t0,184 # 100c0 <_trap_handler>
+   1000c:	0f828293          	addi	t0,t0,248 # 10100 <_trap_handler>
    10010:	30529073          	csrw	mtvec,t0
    10014:	f14022f3          	csrr	t0,mhartid
-   10018:	06029c63          	bnez	t0,10090 <_secondary_park>
-   1001c:	00018117          	auipc	sp,0x18
-   10020:	ee410113          	addi	sp,sp,-284 # 27f00 <_stack_top>
-   10024:	00001297          	auipc	t0,0x1
-   10028:	de828293          	addi	t0,t0,-536 # 10e0c <_data_lma>
-   1002c:	00010317          	auipc	t1,0x10
-   10030:	fd430313          	addi	t1,t1,-44 # 20000 <sector0_buf>
-   10034:	00010397          	auipc	t2,0x10
-   10038:	fcc38393          	addi	t2,t2,-52 # 20000 <sector0_buf>
-   1003c:	00737c63          	bgeu	t1,t2,10054 <_start+0x54>
-   10040:	0002be03          	ld	t3,0(t0)
-   10044:	01c33023          	sd	t3,0(t1)
-   10048:	00828293          	addi	t0,t0,8
-   1004c:	00830313          	addi	t1,t1,8
-   10050:	fedff06f          	j	1003c <_start+0x3c>
+   10018:	08029863          	bnez	t0,100a8 <_secondary_park>
+   1001c:	000282b7          	lui	t0,0x28
+   10020:	fe02829b          	addiw	t0,t0,-32 # 27fe0 <_stack_top+0xe0>
+   10024:	0002b823          	sd	zero,16(t0)
+   10028:	0002bc23          	sd	zero,24(t0)
+   1002c:	0002b423          	sd	zero,8(t0)
+   10030:	0330000f          	fence	rw,rw
+   10034:	4d505337          	lui	t1,0x4d505
+   10038:	74b3031b          	addiw	t1,t1,1867 # 4d50574b <_stack_top+0x4d4dd84b>
+   1003c:	0062b023          	sd	t1,0(t0)
+   10040:	0330000f          	fence	rw,rw
+   10044:	00018117          	auipc	sp,0x18
+   10048:	ebc10113          	addi	sp,sp,-324 # 27f00 <_stack_top>
+   1004c:	00001297          	auipc	t0,0x1
+   10050:	2fc28293          	addi	t0,t0,764 # 11348 <_data_lma>
    10054:	00010317          	auipc	t1,0x10
    10058:	fac30313          	addi	t1,t1,-84 # 20000 <sector0_buf>
    1005c:	00010397          	auipc	t2,0x10
-   10060:	1a438393          	addi	t2,t2,420 # 20200 <_bss_end>
-   10064:	00737863          	bgeu	t1,t2,10074 <_start+0x74>
-   10068:	00033023          	sd	zero,0(t1)
-   1006c:	00830313          	addi	t1,t1,8
-   10070:	ff5ff06f          	j	10064 <_start+0x64>
-   10074:	000282b7          	lui	t0,0x28
-   10078:	ff02829b          	addiw	t0,t0,-16 # 27ff0 <_stack_top+0xf0>
-   1007c:	0002b023          	sd	zero,0(t0)
-   10080:	0002b423          	sd	zero,8(t0)
-   10084:	140000ef          	jal	101c4 <bootrom_main>
+   10060:	fa438393          	addi	t2,t2,-92 # 20000 <sector0_buf>
+   10064:	00737c63          	bgeu	t1,t2,1007c <_start+0x7c>
+   10068:	0002be03          	ld	t3,0(t0)
+   1006c:	01c33023          	sd	t3,0(t1)
+   10070:	00828293          	addi	t0,t0,8
+   10074:	00830313          	addi	t1,t1,8
+   10078:	fedff06f          	j	10064 <_start+0x64>
+   1007c:	00010317          	auipc	t1,0x10
+   10080:	f8430313          	addi	t1,t1,-124 # 20000 <sector0_buf>
+   10084:	00010397          	auipc	t2,0x10
+   10088:	17c38393          	addi	t2,t2,380 # 20200 <_bss_end>
+   1008c:	00737863          	bgeu	t1,t2,1009c <_start+0x9c>
+   10090:	00033023          	sd	zero,0(t1)
+   10094:	00830313          	addi	t1,t1,8
+   10098:	ff5ff06f          	j	1008c <_start+0x8c>
+   1009c:	330000ef          	jal	103cc <bootrom_main>
 
-0000000000010088 <_halt>:
-   10088:	10500073          	wfi
-   1008c:	ffdff06f          	j	10088 <_halt>
+00000000000100a0 <_halt>:
+   100a0:	10500073          	wfi
+   100a4:	ffdff06f          	j	100a0 <_halt>
 
-0000000000010090 <_secondary_park>:
-   10090:	00028337          	lui	t1,0x28
-   10094:	ff03031b          	addiw	t1,t1,-16 # 27ff0 <_stack_top+0xf0>
-   10098:	10500073          	wfi
-   1009c:	00033383          	ld	t2,0(t1)
-   100a0:	fe038ce3          	beqz	t2,10098 <_secondary_park+0x8>
-   100a4:	f1402573          	csrr	a0,mhartid
-   100a8:	00833583          	ld	a1,8(t1)
-   100ac:	0330000f          	fence	rw,rw
-   100b0:	0000100f          	fence.i
-   100b4:	00038067          	jr	t2
-   100b8:	00000013          	nop
-   100bc:	00000013          	nop
+00000000000100a8 <_secondary_park>:
+   100a8:	00028337          	lui	t1,0x28
+   100ac:	fe03031b          	addiw	t1,t1,-32 # 27fe0 <_stack_top+0xe0>
+   100b0:	4d505e37          	lui	t3,0x4d505
+   100b4:	74be0e1b          	addiw	t3,t3,1867 # 4d50574b <_stack_top+0x4d4dd84b>
+   100b8:	10500073          	wfi
+   100bc:	04000e93          	li	t4,64
+   100c0:	fffe8e93          	addi	t4,t4,-1
+   100c4:	fe0e9ee3          	bnez	t4,100c0 <_secondary_park+0x18>
+   100c8:	00033383          	ld	t2,0(t1)
+   100cc:	ffc396e3          	bne	t2,t3,100b8 <_secondary_park+0x10>
+   100d0:	10500073          	wfi
+   100d4:	04000e93          	li	t4,64
+   100d8:	fffe8e93          	addi	t4,t4,-1
+   100dc:	fe0e9ee3          	bnez	t4,100d8 <_secondary_park+0x30>
+   100e0:	01033383          	ld	t2,16(t1)
+   100e4:	fe0386e3          	beqz	t2,100d0 <_secondary_park+0x28>
+   100e8:	f1402573          	csrr	a0,mhartid
+   100ec:	01833583          	ld	a1,24(t1)
+   100f0:	0330000f          	fence	rw,rw
+   100f4:	0000100f          	fence.i
+   100f8:	00038067          	jr	t2
+   100fc:	00000013          	nop
 
-00000000000100c0 <_trap_handler>:
-   100c0:	10500073          	wfi
-   100c4:	ffdff06f          	j	100c0 <_trap_handler>
+0000000000010100 <_trap_handler>:
+   10100:	00018117          	auipc	sp,0x18
+   10104:	e0010113          	addi	sp,sp,-512 # 27f00 <_stack_top>
+   10108:	34202573          	csrr	a0,mcause
+   1010c:	341025f3          	csrr	a1,mepc
+   10110:	248000ef          	jal	10358 <bootrom_trap>
+   10114:	10500073          	wfi
+   10118:	ffdff06f          	j	10114 <_trap_handler+0x14>
+   1011c:	00000013          	nop
 
-00000000000100c8 <sd_read_sector>:
-   100c8:	00059463          	bnez	a1,100d0 <sd_read_sector+0x8>
-   100cc:	0095151b          	slliw	a0,a0,0x9
-   100d0:	100206b7          	lui	a3,0x10020
-   100d4:	0006a783          	lw	a5,0(a3) # 10020000 <_stack_top+0xfff8100>
-   100d8:	00068713          	mv	a4,a3
-   100dc:	01870713          	addi	a4,a4,24
-   100e0:	0037f793          	andi	a5,a5,3
-   100e4:	0107e793          	ori	a5,a5,16
-   100e8:	00f6a023          	sw	a5,0(a3)
-   100ec:	20000693          	li	a3,512
-   100f0:	fed72c23          	sw	a3,-8(a4)
-   100f4:	00100693          	li	a3,1
-   100f8:	fed72e23          	sw	a3,-4(a4)
-   100fc:	00072783          	lw	a5,0(a4)
-   10100:	0037f793          	andi	a5,a5,3
-   10104:	fe079ce3          	bnez	a5,100fc <sd_read_sector+0x34>
-   10108:	100207b7          	lui	a5,0x10020
-   1010c:	00700713          	li	a4,7
-   10110:	00e7ae23          	sw	a4,28(a5) # 1002001c <_stack_top+0xfff811c>
-   10114:	00008737          	lui	a4,0x8
-   10118:	00a7a623          	sw	a0,12(a5)
-   1011c:	55170713          	addi	a4,a4,1361 # 8551 <_start-0x7aaf>
-   10120:	00e7a423          	sw	a4,8(a5)
-   10124:	01878693          	addi	a3,a5,24
-   10128:	0006a783          	lw	a5,0(a3)
-   1012c:	0017f713          	andi	a4,a5,1
-   10130:	0007879b          	sext.w	a5,a5
-   10134:	fe071ae3          	bnez	a4,10128 <sd_read_sector+0x60>
-   10138:	0607f793          	andi	a5,a5,96
-   1013c:	06079c63          	bnez	a5,101b4 <sd_read_sector+0xec>
-   10140:	100206b7          	lui	a3,0x10020
-   10144:	00068513          	mv	a0,a3
-   10148:	20060813          	addi	a6,a2,512
-   1014c:	01868693          	addi	a3,a3,24 # 10020018 <_stack_top+0xfff8118>
-   10150:	03450513          	addi	a0,a0,52
-   10154:	000015b7          	lui	a1,0x1
-   10158:	0080006f          	j	10160 <sd_read_sector+0x98>
-   1015c:	04079863          	bnez	a5,101ac <sd_read_sector+0xe4>
-   10160:	0006a783          	lw	a5,0(a3)
-   10164:	00b7f733          	and	a4,a5,a1
-   10168:	0007879b          	sext.w	a5,a5
-   1016c:	1807f793          	andi	a5,a5,384
-   10170:	fe0716e3          	bnez	a4,1015c <sd_read_sector+0x94>
-   10174:	00052783          	lw	a5,0(a0)
-   10178:	00460613          	addi	a2,a2,4
-   1017c:	fef62e23          	sw	a5,-4(a2)
-   10180:	ff0610e3          	bne	a2,a6,10160 <sd_read_sector+0x98>
-   10184:	100206b7          	lui	a3,0x10020
-   10188:	01868693          	addi	a3,a3,24 # 10020018 <_stack_top+0xfff8118>
-   1018c:	0006a783          	lw	a5,0(a3)
-   10190:	0027f713          	andi	a4,a5,2
-   10194:	0007879b          	sext.w	a5,a5
-   10198:	fe071ae3          	bnez	a4,1018c <sd_read_sector+0xc4>
-   1019c:	1807f793          	andi	a5,a5,384
-   101a0:	00079e63          	bnez	a5,101bc <sd_read_sector+0xf4>
-   101a4:	00000513          	li	a0,0
-   101a8:	00008067          	ret
-   101ac:	ffe00513          	li	a0,-2
-   101b0:	00008067          	ret
-   101b4:	fff00513          	li	a0,-1
-   101b8:	00008067          	ret
-   101bc:	ffd00513          	li	a0,-3
-   101c0:	00008067          	ret
+0000000000010120 <uart_puts>:
+   10120:	00054683          	lbu	a3,0(a0)
+   10124:	02068863          	beqz	a3,10154 <uart_puts+0x34>
+   10128:	10000737          	lui	a4,0x10000
+   1012c:	01470713          	addi	a4,a4,20 # 10000014 <_stack_top+0xffd8114>
+   10130:	10000637          	lui	a2,0x10000
+   10134:	00150513          	addi	a0,a0,1
+   10138:	00072783          	lw	a5,0(a4)
+   1013c:	0207f793          	andi	a5,a5,32
+   10140:	fe078ce3          	beqz	a5,10138 <uart_puts+0x18>
+   10144:	0006869b          	sext.w	a3,a3
+   10148:	00d62023          	sw	a3,0(a2) # 10000000 <_stack_top+0xffd8100>
+   1014c:	00054683          	lbu	a3,0(a0)
+   10150:	fe0692e3          	bnez	a3,10134 <uart_puts+0x14>
+   10154:	00008067          	ret
 
-00000000000101c4 <bootrom_main>:
-   101c4:	fc010113          	addi	sp,sp,-64
-   101c8:	10000737          	lui	a4,0x10000
-   101cc:	02113c23          	sd	ra,56(sp)
-   101d0:	02813823          	sd	s0,48(sp)
-   101d4:	02913423          	sd	s1,40(sp)
-   101d8:	03213023          	sd	s2,32(sp)
-   101dc:	01313c23          	sd	s3,24(sp)
-   101e0:	01413823          	sd	s4,16(sp)
-   101e4:	01513423          	sd	s5,8(sp)
-   101e8:	00072223          	sw	zero,4(a4) # 10000004 <_stack_top+0xffd8104>
-   101ec:	08300693          	li	a3,131
-   101f0:	00d72623          	sw	a3,12(a4)
-   101f4:	03600693          	li	a3,54
-   101f8:	00d72023          	sw	a3,0(a4)
-   101fc:	00072223          	sw	zero,4(a4)
-   10200:	00300693          	li	a3,3
-   10204:	00d72623          	sw	a3,12(a4)
-   10208:	00700693          	li	a3,7
-   1020c:	00d72423          	sw	a3,8(a4)
-   10210:	00070593          	mv	a1,a4
-   10214:	00d00693          	li	a3,13
-   10218:	01470713          	addi	a4,a4,20
-   1021c:	00001617          	auipc	a2,0x1
-   10220:	a1460613          	addi	a2,a2,-1516 # 10c30 <bootrom_main+0xa6c>
-   10224:	00160613          	addi	a2,a2,1
-   10228:	00072783          	lw	a5,0(a4)
-   1022c:	0207f793          	andi	a5,a5,32
-   10230:	fe078ce3          	beqz	a5,10228 <bootrom_main+0x64>
-   10234:	0006869b          	sext.w	a3,a3
-   10238:	00d5a023          	sw	a3,0(a1) # 1000 <_start-0xf000>
-   1023c:	00064683          	lbu	a3,0(a2)
-   10240:	fe0692e3          	bnez	a3,10224 <bootrom_main+0x60>
-   10244:	100107b7          	lui	a5,0x10010
-   10248:	0007a583          	lw	a1,0(a5) # 10010000 <_stack_top+0xffe8100>
-   1024c:	10000737          	lui	a4,0x10000
-   10250:	01470713          	addi	a4,a4,20 # 10000014 <_stack_top+0xffd8114>
-   10254:	0005859b          	sext.w	a1,a1
-   10258:	05300693          	li	a3,83
-   1025c:	00001617          	auipc	a2,0x1
-   10260:	a1c60613          	addi	a2,a2,-1508 # 10c78 <bootrom_main+0xab4>
-   10264:	10000537          	lui	a0,0x10000
-   10268:	00160613          	addi	a2,a2,1
-   1026c:	00072783          	lw	a5,0(a4)
-   10270:	0207f793          	andi	a5,a5,32
-   10274:	fe078ce3          	beqz	a5,1026c <bootrom_main+0xa8>
-   10278:	0006869b          	sext.w	a3,a3
-   1027c:	00d52023          	sw	a3,0(a0) # 10000000 <_stack_top+0xffd8100>
-   10280:	00064683          	lbu	a3,0(a2)
-   10284:	fe0692e3          	bnez	a3,10268 <bootrom_main+0xa4>
-   10288:	10000737          	lui	a4,0x10000
-   1028c:	01470713          	addi	a4,a4,20 # 10000014 <_stack_top+0xffd8114>
-   10290:	01c00693          	li	a3,28
-   10294:	00001417          	auipc	s0,0x1
-   10298:	b3c40413          	addi	s0,s0,-1220 # 10dd0 <hex.0>
-   1029c:	10000837          	lui	a6,0x10000
-   102a0:	ffc00513          	li	a0,-4
-   102a4:	00d5d7bb          	srlw	a5,a1,a3
-   102a8:	00f7f793          	andi	a5,a5,15
-   102ac:	00f407b3          	add	a5,s0,a5
-   102b0:	0007c603          	lbu	a2,0(a5)
-   102b4:	00072783          	lw	a5,0(a4)
-   102b8:	0207f793          	andi	a5,a5,32
-   102bc:	fe078ce3          	beqz	a5,102b4 <bootrom_main+0xf0>
-   102c0:	0006079b          	sext.w	a5,a2
-   102c4:	00f82023          	sw	a5,0(a6) # 10000000 <_stack_top+0xffd8100>
-   102c8:	ffc6869b          	addiw	a3,a3,-4
-   102cc:	fca69ce3          	bne	a3,a0,102a4 <bootrom_main+0xe0>
-   102d0:	10000737          	lui	a4,0x10000
-   102d4:	01470713          	addi	a4,a4,20 # 10000014 <_stack_top+0xffd8114>
-   102d8:	00d00693          	li	a3,13
-   102dc:	00001617          	auipc	a2,0x1
-   102e0:	9ac60613          	addi	a2,a2,-1620 # 10c88 <bootrom_main+0xac4>
-   102e4:	100005b7          	lui	a1,0x10000
-   102e8:	00160613          	addi	a2,a2,1
-   102ec:	00072783          	lw	a5,0(a4)
-   102f0:	0207f793          	andi	a5,a5,32
-   102f4:	fe078ce3          	beqz	a5,102ec <bootrom_main+0x128>
-   102f8:	0006869b          	sext.w	a3,a3
-   102fc:	00d5a023          	sw	a3,0(a1) # 10000000 <_stack_top+0xffd8100>
-   10300:	00064683          	lbu	a3,0(a2)
-   10304:	fe0692e3          	bnez	a3,102e8 <bootrom_main+0x124>
-   10308:	100107b7          	lui	a5,0x10010
-   1030c:	00878793          	addi	a5,a5,8 # 10010008 <_stack_top+0xffe8108>
-   10310:	0007a483          	lw	s1,0(a5)
-   10314:	0014f493          	andi	s1,s1,1
-   10318:	fe048ce3          	beqz	s1,10310 <bootrom_main+0x14c>
-   1031c:	10000737          	lui	a4,0x10000
-   10320:	01470713          	addi	a4,a4,20 # 10000014 <_stack_top+0xffd8114>
-   10324:	02000693          	li	a3,32
-   10328:	00001617          	auipc	a2,0x1
-   1032c:	98860613          	addi	a2,a2,-1656 # 10cb0 <bootrom_main+0xaec>
-   10330:	100005b7          	lui	a1,0x10000
-   10334:	00160613          	addi	a2,a2,1
-   10338:	00072783          	lw	a5,0(a4)
-   1033c:	0207f793          	andi	a5,a5,32
-   10340:	fe078ce3          	beqz	a5,10338 <bootrom_main+0x174>
-   10344:	0006869b          	sext.w	a3,a3
-   10348:	00d5a023          	sw	a3,0(a1) # 10000000 <_stack_top+0xffd8100>
-   1034c:	00064683          	lbu	a3,0(a2)
-   10350:	fe0692e3          	bnez	a3,10334 <bootrom_main+0x170>
-   10354:	10000737          	lui	a4,0x10000
-   10358:	01470713          	addi	a4,a4,20 # 10000014 <_stack_top+0xffd8114>
-   1035c:	04900693          	li	a3,73
-   10360:	00001617          	auipc	a2,0x1
-   10364:	95860613          	addi	a2,a2,-1704 # 10cb8 <bootrom_main+0xaf4>
-   10368:	100005b7          	lui	a1,0x10000
-   1036c:	00160613          	addi	a2,a2,1
-   10370:	00072783          	lw	a5,0(a4)
-   10374:	0207f793          	andi	a5,a5,32
-   10378:	fe078ce3          	beqz	a5,10370 <bootrom_main+0x1ac>
-   1037c:	0006869b          	sext.w	a3,a3
-   10380:	00d5a023          	sw	a3,0(a1) # 10000000 <_stack_top+0xffd8100>
-   10384:	00064683          	lbu	a3,0(a2)
-   10388:	fe0692e3          	bnez	a3,1036c <bootrom_main+0x1a8>
-   1038c:	100206b7          	lui	a3,0x10020
-   10390:	00400713          	li	a4,4
-   10394:	00e6a023          	sw	a4,0(a3) # 10020000 <_stack_top+0xfff8100>
-   10398:	00e687b3          	add	a5,a3,a4
-   1039c:	07c00713          	li	a4,124
-   103a0:	00e7a023          	sw	a4,0(a5)
-   103a4:	02100793          	li	a5,33
-   103a8:	00f6a023          	sw	a5,0(a3)
-   103ac:	01868713          	addi	a4,a3,24
-   103b0:	000046b7          	lui	a3,0x4
-   103b4:	00072783          	lw	a5,0(a4)
-   103b8:	00d7f7b3          	and	a5,a5,a3
-   103bc:	fe079ce3          	bnez	a5,103b4 <bootrom_main+0x1f0>
-   103c0:	10020737          	lui	a4,0x10020
-   103c4:	01870713          	addi	a4,a4,24 # 10020018 <_stack_top+0xfff8118>
-   103c8:	00072783          	lw	a5,0(a4)
-   103cc:	0037f793          	andi	a5,a5,3
-   103d0:	fe079ce3          	bnez	a5,103c8 <bootrom_main+0x204>
-   103d4:	100207b7          	lui	a5,0x10020
-   103d8:	00700693          	li	a3,7
-   103dc:	00d7ae23          	sw	a3,28(a5) # 1002001c <_stack_top+0xfff811c>
-   103e0:	0007a623          	sw	zero,12(a5)
-   103e4:	00008737          	lui	a4,0x8
-   103e8:	00e7a423          	sw	a4,8(a5)
-   103ec:	01878693          	addi	a3,a5,24
-   103f0:	0006a783          	lw	a5,0(a3) # 4000 <_start-0xc000>
-   103f4:	0017f713          	andi	a4,a5,1
-   103f8:	0007879b          	sext.w	a5,a5
-   103fc:	fe071ae3          	bnez	a4,103f0 <bootrom_main+0x22c>
-   10400:	0607f793          	andi	a5,a5,96
-   10404:	7e079863          	bnez	a5,10bf4 <bootrom_main+0xa30>
-   10408:	10020737          	lui	a4,0x10020
-   1040c:	01870713          	addi	a4,a4,24 # 10020018 <_stack_top+0xfff8118>
-   10410:	00072783          	lw	a5,0(a4)
-   10414:	0037f793          	andi	a5,a5,3
-   10418:	fe079ce3          	bnez	a5,10410 <bootrom_main+0x24c>
-   1041c:	100207b7          	lui	a5,0x10020
-   10420:	00700713          	li	a4,7
-   10424:	00e7ae23          	sw	a4,28(a5) # 1002001c <_stack_top+0xfff811c>
-   10428:	1aa00613          	li	a2,426
-   1042c:	00008737          	lui	a4,0x8
-   10430:	00c7a623          	sw	a2,12(a5)
-   10434:	14870713          	addi	a4,a4,328 # 8148 <_start-0x7eb8>
-   10438:	00e7a423          	sw	a4,8(a5)
-   1043c:	01878693          	addi	a3,a5,24
-   10440:	0006a783          	lw	a5,0(a3)
-   10444:	0017f713          	andi	a4,a5,1
-   10448:	0007879b          	sext.w	a5,a5
-   1044c:	fe071ae3          	bnez	a4,10440 <bootrom_main+0x27c>
-   10450:	10020337          	lui	t1,0x10020
-   10454:	02432703          	lw	a4,36(t1) # 10020024 <_stack_top+0xfff8124>
-   10458:	0607f793          	andi	a5,a5,96
-   1045c:	02430313          	addi	t1,t1,36
-   10460:	0007071b          	sext.w	a4,a4
-   10464:	78079c63          	bnez	a5,10bfc <bootrom_main+0xa38>
-   10468:	03471793          	slli	a5,a4,0x34
-   1046c:	0347d793          	srli	a5,a5,0x34
-   10470:	1aa00713          	li	a4,426
-   10474:	76e79c63          	bne	a5,a4,10bec <bootrom_main+0xa28>
-   10478:	10020737          	lui	a4,0x10020
-   1047c:	00008e37          	lui	t3,0x8
-   10480:	00070813          	mv	a6,a4
-   10484:	00070513          	mv	a0,a4
-   10488:	00070593          	mv	a1,a4
-   1048c:	000e0e93          	mv	t4,t3
-   10490:	01870713          	addi	a4,a4,24 # 10020018 <_stack_top+0xfff8118>
-   10494:	01c80813          	addi	a6,a6,28
-   10498:	00c50513          	addi	a0,a0,12
-   1049c:	00858593          	addi	a1,a1,8
-   104a0:	177e0e13          	addi	t3,t3,375 # 8177 <_start-0x7e89>
-   104a4:	069e8e93          	addi	t4,t4,105
-   104a8:	7d000613          	li	a2,2000
-   104ac:	00700893          	li	a7,7
-   104b0:	40300f37          	lui	t5,0x40300
-   104b4:	00072783          	lw	a5,0(a4)
-   104b8:	0037f793          	andi	a5,a5,3
-   104bc:	fe079ce3          	bnez	a5,104b4 <bootrom_main+0x2f0>
-   104c0:	01182023          	sw	a7,0(a6)
-   104c4:	00052023          	sw	zero,0(a0)
-   104c8:	01c5a023          	sw	t3,0(a1)
+0000000000010158 <uart_puthex32>:
+   10158:	10000737          	lui	a4,0x10000
+   1015c:	01470713          	addi	a4,a4,20 # 10000014 <_stack_top+0xffd8114>
+   10160:	01c00693          	li	a3,28
+   10164:	00001897          	auipc	a7,0x1
+   10168:	1cc88893          	addi	a7,a7,460 # 11330 <hex.0>
+   1016c:	10000837          	lui	a6,0x10000
+   10170:	ffc00593          	li	a1,-4
+   10174:	00d557bb          	srlw	a5,a0,a3
+   10178:	00f7f793          	andi	a5,a5,15
+   1017c:	00f887b3          	add	a5,a7,a5
+   10180:	0007c603          	lbu	a2,0(a5)
+   10184:	00072783          	lw	a5,0(a4)
+   10188:	0207f793          	andi	a5,a5,32
+   1018c:	fe078ce3          	beqz	a5,10184 <uart_puthex32+0x2c>
+   10190:	0006079b          	sext.w	a5,a2
+   10194:	00f82023          	sw	a5,0(a6) # 10000000 <_stack_top+0xffd8100>
+   10198:	ffc6869b          	addiw	a3,a3,-4
+   1019c:	fcb69ce3          	bne	a3,a1,10174 <uart_puthex32+0x1c>
+   101a0:	00008067          	ret
+
+00000000000101a4 <sd_read_sector>:
+   101a4:	fb010113          	addi	sp,sp,-80
+   101a8:	04913023          	sd	s1,64(sp)
+   101ac:	100204b7          	lui	s1,0x10020
+   101b0:	00048713          	mv	a4,s1
+   101b4:	00048393          	mv	t2,s1
+   101b8:	00048293          	mv	t0,s1
+   101bc:	00048f93          	mv	t6,s1
+   101c0:	00048e93          	mv	t4,s1
+   101c4:	00048e13          	mv	t3,s1
+   101c8:	04813423          	sd	s0,72(sp)
+   101cc:	00008f37          	lui	t5,0x8
+   101d0:	00048413          	mv	s0,s1
+   101d4:	03213c23          	sd	s2,56(sp)
+   101d8:	03313823          	sd	s3,48(sp)
+   101dc:	03413423          	sd	s4,40(sp)
+   101e0:	03513023          	sd	s5,32(sp)
+   101e4:	01613c23          	sd	s6,24(sp)
+   101e8:	01713823          	sd	s7,16(sp)
+   101ec:	01813423          	sd	s8,8(sp)
+   101f0:	00050313          	mv	t1,a0
+   101f4:	00951b9b          	slliw	s7,a0,0x9
+   101f8:	20060913          	addi	s2,a2,512
+   101fc:	01048493          	addi	s1,s1,16 # 10020010 <_stack_top+0xfff8110>
+   10200:	01440413          	addi	s0,s0,20
+   10204:	01870713          	addi	a4,a4,24
+   10208:	01c38393          	addi	t2,t2,28
+   1020c:	00c28293          	addi	t0,t0,12
+   10210:	008f8f93          	addi	t6,t6,8
+   10214:	551f0f13          	addi	t5,t5,1361 # 8551 <_start-0x7aaf>
+   10218:	024e8e93          	addi	t4,t4,36
+   1021c:	034e0e13          	addi	t3,t3,52
+   10220:	00300893          	li	a7,3
+   10224:	10020837          	lui	a6,0x10020
+   10228:	20000b13          	li	s6,512
+   1022c:	00100a93          	li	s5,1
+   10230:	00700a13          	li	s4,7
+   10234:	fdf909b7          	lui	s3,0xfdf90
+   10238:	000016b7          	lui	a3,0x1
+   1023c:	00030513          	mv	a0,t1
+   10240:	00059463          	bnez	a1,10248 <sd_read_sector+0xa4>
+   10244:	000b8513          	mv	a0,s7
+   10248:	00082783          	lw	a5,0(a6) # 10020000 <_stack_top+0xfff8100>
+   1024c:	0437f793          	andi	a5,a5,67
+   10250:	0107e793          	ori	a5,a5,16
+   10254:	00f82023          	sw	a5,0(a6)
+   10258:	0164a023          	sw	s6,0(s1)
+   1025c:	01542023          	sw	s5,0(s0)
+   10260:	00072783          	lw	a5,0(a4)
+   10264:	0037f793          	andi	a5,a5,3
+   10268:	fe079ce3          	bnez	a5,10260 <sd_read_sector+0xbc>
+   1026c:	0143a023          	sw	s4,0(t2)
+   10270:	00a2a023          	sw	a0,0(t0)
+   10274:	01efa023          	sw	t5,0(t6)
+   10278:	00072783          	lw	a5,0(a4)
+   1027c:	0017f513          	andi	a0,a5,1
+   10280:	0007879b          	sext.w	a5,a5
+   10284:	fe051ae3          	bnez	a0,10278 <sd_read_sector+0xd4>
+   10288:	000ea503          	lw	a0,0(t4)
+   1028c:	0607f793          	andi	a5,a5,96
+   10290:	01357533          	and	a0,a0,s3
+   10294:	00a7e7b3          	or	a5,a5,a0
+   10298:	0a079863          	bnez	a5,10348 <sd_read_sector+0x1a4>
+   1029c:	00060c13          	mv	s8,a2
+   102a0:	0080006f          	j	102a8 <sd_read_sector+0x104>
+   102a4:	06079c63          	bnez	a5,1031c <sd_read_sector+0x178>
+   102a8:	00072783          	lw	a5,0(a4)
+   102ac:	00d7f533          	and	a0,a5,a3
+   102b0:	0007879b          	sext.w	a5,a5
+   102b4:	1807f793          	andi	a5,a5,384
+   102b8:	fe0516e3          	bnez	a0,102a4 <sd_read_sector+0x100>
+   102bc:	000e2783          	lw	a5,0(t3)
+   102c0:	004c0c13          	addi	s8,s8,4
+   102c4:	fefc2e23          	sw	a5,-4(s8)
+   102c8:	ff2c10e3          	bne	s8,s2,102a8 <sd_read_sector+0x104>
+   102cc:	10020c37          	lui	s8,0x10020
+   102d0:	018c0c13          	addi	s8,s8,24 # 10020018 <_stack_top+0xfff8118>
+   102d4:	000c2783          	lw	a5,0(s8)
+   102d8:	0027f513          	andi	a0,a5,2
+   102dc:	0007879b          	sext.w	a5,a5
+   102e0:	fe051ae3          	bnez	a0,102d4 <sd_read_sector+0x130>
+   102e4:	1807f793          	andi	a5,a5,384
+   102e8:	06079463          	bnez	a5,10350 <sd_read_sector+0x1ac>
+   102ec:	00000513          	li	a0,0
+   102f0:	04813403          	ld	s0,72(sp)
+   102f4:	04013483          	ld	s1,64(sp)
+   102f8:	03813903          	ld	s2,56(sp)
+   102fc:	03013983          	ld	s3,48(sp)
+   10300:	02813a03          	ld	s4,40(sp)
+   10304:	02013a83          	ld	s5,32(sp)
+   10308:	01813b03          	ld	s6,24(sp)
+   1030c:	01013b83          	ld	s7,16(sp)
+   10310:	00813c03          	ld	s8,8(sp)
+   10314:	05010113          	addi	sp,sp,80
+   10318:	00008067          	ret
+   1031c:	ffe00513          	li	a0,-2
+   10320:	00072783          	lw	a5,0(a4)
+   10324:	0037f793          	andi	a5,a5,3
+   10328:	fe079ce3          	bnez	a5,10320 <sd_read_sector+0x17c>
+   1032c:	00082783          	lw	a5,0(a6)
+   10330:	fff8889b          	addiw	a7,a7,-1
+   10334:	0437f793          	andi	a5,a5,67
+   10338:	0107e793          	ori	a5,a5,16
+   1033c:	00f82023          	sw	a5,0(a6)
+   10340:	ee089ee3          	bnez	a7,1023c <sd_read_sector+0x98>
+   10344:	fadff06f          	j	102f0 <sd_read_sector+0x14c>
+   10348:	fff00513          	li	a0,-1
+   1034c:	fd5ff06f          	j	10320 <sd_read_sector+0x17c>
+   10350:	ffd00513          	li	a0,-3
+   10354:	fcdff06f          	j	10320 <sd_read_sector+0x17c>
+
+0000000000010358 <bootrom_trap>:
+   10358:	fe010113          	addi	sp,sp,-32
+   1035c:	00913423          	sd	s1,8(sp)
+   10360:	00050493          	mv	s1,a0
+   10364:	00001517          	auipc	a0,0x1
+   10368:	d6450513          	addi	a0,a0,-668 # 110c8 <bootrom_main+0xcfc>
+   1036c:	00113c23          	sd	ra,24(sp)
+   10370:	00813823          	sd	s0,16(sp)
+   10374:	00058413          	mv	s0,a1
+   10378:	da9ff0ef          	jal	10120 <uart_puts>
+   1037c:	4204d513          	srai	a0,s1,0x20
+   10380:	dd9ff0ef          	jal	10158 <uart_puthex32>
+   10384:	0004851b          	sext.w	a0,s1
+   10388:	dd1ff0ef          	jal	10158 <uart_puthex32>
+   1038c:	00001517          	auipc	a0,0x1
+   10390:	d5450513          	addi	a0,a0,-684 # 110e0 <bootrom_main+0xd14>
+   10394:	d8dff0ef          	jal	10120 <uart_puts>
+   10398:	42045513          	srai	a0,s0,0x20
+   1039c:	dbdff0ef          	jal	10158 <uart_puthex32>
+   103a0:	0004051b          	sext.w	a0,s0
+   103a4:	db5ff0ef          	jal	10158 <uart_puthex32>
+   103a8:	00001517          	auipc	a0,0x1
+   103ac:	d4850513          	addi	a0,a0,-696 # 110f0 <bootrom_main+0xd24>
+   103b0:	d71ff0ef          	jal	10120 <uart_puts>
+   103b4:	100107b7          	lui	a5,0x10010
+   103b8:	1e100713          	li	a4,481
+   103bc:	00e7a623          	sw	a4,12(a5) # 1001000c <_stack_top+0xffe810c>
+   103c0:	10500073          	wfi
+   103c4:	10500073          	wfi
+   103c8:	ff9ff06f          	j	103c0 <bootrom_trap+0x68>
+
+00000000000103cc <bootrom_main>:
+   103cc:	fa010113          	addi	sp,sp,-96
+   103d0:	10000737          	lui	a4,0x10000
+   103d4:	04113c23          	sd	ra,88(sp)
+   103d8:	04813823          	sd	s0,80(sp)
+   103dc:	04913423          	sd	s1,72(sp)
+   103e0:	05213023          	sd	s2,64(sp)
+   103e4:	03313c23          	sd	s3,56(sp)
+   103e8:	03413823          	sd	s4,48(sp)
+   103ec:	03513423          	sd	s5,40(sp)
+   103f0:	03613023          	sd	s6,32(sp)
+   103f4:	01713c23          	sd	s7,24(sp)
+   103f8:	01813823          	sd	s8,16(sp)
+   103fc:	01913423          	sd	s9,8(sp)
+   10400:	00072223          	sw	zero,4(a4) # 10000004 <_stack_top+0xffd8104>
+   10404:	08300693          	li	a3,131
+   10408:	00d72623          	sw	a3,12(a4)
+   1040c:	03600693          	li	a3,54
+   10410:	00d72023          	sw	a3,0(a4)
+   10414:	00072223          	sw	zero,4(a4)
+   10418:	00300693          	li	a3,3
+   1041c:	00d72623          	sw	a3,12(a4)
+   10420:	00700693          	li	a3,7
+   10424:	00d72423          	sw	a3,8(a4)
+   10428:	00070593          	mv	a1,a4
+   1042c:	00d00693          	li	a3,13
+   10430:	01470713          	addi	a4,a4,20
+   10434:	00001617          	auipc	a2,0x1
+   10438:	cc460613          	addi	a2,a2,-828 # 110f8 <bootrom_main+0xd2c>
+   1043c:	00160613          	addi	a2,a2,1
+   10440:	00072783          	lw	a5,0(a4)
+   10444:	0207f793          	andi	a5,a5,32
+   10448:	fe078ce3          	beqz	a5,10440 <bootrom_main+0x74>
+   1044c:	0006869b          	sext.w	a3,a3
+   10450:	00d5a023          	sw	a3,0(a1)
+   10454:	00064683          	lbu	a3,0(a2)
+   10458:	fe0692e3          	bnez	a3,1043c <bootrom_main+0x70>
+   1045c:	100107b7          	lui	a5,0x10010
+   10460:	0007a583          	lw	a1,0(a5) # 10010000 <_stack_top+0xffe8100>
+   10464:	10000737          	lui	a4,0x10000
+   10468:	01470713          	addi	a4,a4,20 # 10000014 <_stack_top+0xffd8114>
+   1046c:	0005859b          	sext.w	a1,a1
+   10470:	05300693          	li	a3,83
+   10474:	00001617          	auipc	a2,0x1
+   10478:	ccc60613          	addi	a2,a2,-820 # 11140 <bootrom_main+0xd74>
+   1047c:	10000537          	lui	a0,0x10000
+   10480:	00160613          	addi	a2,a2,1
+   10484:	00072783          	lw	a5,0(a4)
+   10488:	0207f793          	andi	a5,a5,32
+   1048c:	fe078ce3          	beqz	a5,10484 <bootrom_main+0xb8>
+   10490:	0006869b          	sext.w	a3,a3
+   10494:	00d52023          	sw	a3,0(a0) # 10000000 <_stack_top+0xffd8100>
+   10498:	00064683          	lbu	a3,0(a2)
+   1049c:	fe0692e3          	bnez	a3,10480 <bootrom_main+0xb4>
+   104a0:	10000737          	lui	a4,0x10000
+   104a4:	01470713          	addi	a4,a4,20 # 10000014 <_stack_top+0xffd8114>
+   104a8:	01c00693          	li	a3,28
+   104ac:	00001497          	auipc	s1,0x1
+   104b0:	e8448493          	addi	s1,s1,-380 # 11330 <hex.0>
+   104b4:	10000837          	lui	a6,0x10000
+   104b8:	ffc00513          	li	a0,-4
+   104bc:	00d5d7bb          	srlw	a5,a1,a3
+   104c0:	00f7f793          	andi	a5,a5,15
+   104c4:	00f487b3          	add	a5,s1,a5
+   104c8:	0007c603          	lbu	a2,0(a5)
    104cc:	00072783          	lw	a5,0(a4)
-   104d0:	0017f693          	andi	a3,a5,1
-   104d4:	0007879b          	sext.w	a5,a5
-   104d8:	fe069ae3          	bnez	a3,104cc <bootrom_main+0x308>
-   104dc:	0607f793          	andi	a5,a5,96
-   104e0:	6e079e63          	bnez	a5,10bdc <bootrom_main+0xa18>
-   104e4:	00072783          	lw	a5,0(a4)
-   104e8:	0037f793          	andi	a5,a5,3
-   104ec:	fe079ce3          	bnez	a5,104e4 <bootrom_main+0x320>
-   104f0:	01182023          	sw	a7,0(a6)
-   104f4:	01e52023          	sw	t5,0(a0)
-   104f8:	01d5a023          	sw	t4,0(a1)
-   104fc:	00072783          	lw	a5,0(a4)
-   10500:	0017f693          	andi	a3,a5,1
-   10504:	0007879b          	sext.w	a5,a5
-   10508:	fe069ae3          	bnez	a3,104fc <bootrom_main+0x338>
-   1050c:	00032683          	lw	a3,0(t1)
-   10510:	0607f793          	andi	a5,a5,96
-   10514:	0006869b          	sext.w	a3,a3
-   10518:	6c079663          	bnez	a5,10be4 <bootrom_main+0xa20>
-   1051c:	0c06cc63          	bltz	a3,105f4 <bootrom_main+0x430>
-   10520:	fff6061b          	addiw	a2,a2,-1
-   10524:	f80618e3          	bnez	a2,104b4 <bootrom_main+0x2f0>
-   10528:	ffa00593          	li	a1,-6
-   1052c:	10000737          	lui	a4,0x10000
-   10530:	01470713          	addi	a4,a4,20 # 10000014 <_stack_top+0xffd8114>
-   10534:	02000693          	li	a3,32
-   10538:	00000617          	auipc	a2,0x0
-   1053c:	79860613          	addi	a2,a2,1944 # 10cd0 <bootrom_main+0xb0c>
-   10540:	10000537          	lui	a0,0x10000
-   10544:	00160613          	addi	a2,a2,1
-   10548:	00072783          	lw	a5,0(a4)
-   1054c:	0207f793          	andi	a5,a5,32
-   10550:	fe078ce3          	beqz	a5,10548 <bootrom_main+0x384>
-   10554:	0006869b          	sext.w	a3,a3
-   10558:	00d52023          	sw	a3,0(a0) # 10000000 <_stack_top+0xffd8100>
-   1055c:	00064683          	lbu	a3,0(a2)
-   10560:	fe0692e3          	bnez	a3,10544 <bootrom_main+0x380>
-   10564:	10000737          	lui	a4,0x10000
-   10568:	01470713          	addi	a4,a4,20 # 10000014 <_stack_top+0xffd8114>
-   1056c:	01c00693          	li	a3,28
-   10570:	10000837          	lui	a6,0x10000
-   10574:	ffc00513          	li	a0,-4
-   10578:	00d5d7bb          	srlw	a5,a1,a3
-   1057c:	00f7f793          	andi	a5,a5,15
-   10580:	00f407b3          	add	a5,s0,a5
-   10584:	0007c603          	lbu	a2,0(a5)
-   10588:	00072783          	lw	a5,0(a4)
-   1058c:	0207f793          	andi	a5,a5,32
-   10590:	fe078ce3          	beqz	a5,10588 <bootrom_main+0x3c4>
-   10594:	0006079b          	sext.w	a5,a2
-   10598:	00f82023          	sw	a5,0(a6) # 10000000 <_stack_top+0xffd8100>
-   1059c:	ffc6869b          	addiw	a3,a3,-4
-   105a0:	fca69ce3          	bne	a3,a0,10578 <bootrom_main+0x3b4>
+   104d0:	0207f793          	andi	a5,a5,32
+   104d4:	fe078ce3          	beqz	a5,104cc <bootrom_main+0x100>
+   104d8:	0006079b          	sext.w	a5,a2
+   104dc:	00f82023          	sw	a5,0(a6) # 10000000 <_stack_top+0xffd8100>
+   104e0:	ffc6869b          	addiw	a3,a3,-4 # ffc <_start-0xf004>
+   104e4:	fca69ce3          	bne	a3,a0,104bc <bootrom_main+0xf0>
+   104e8:	4d5057b7          	lui	a5,0x4d505
+   104ec:	10000737          	lui	a4,0x10000
+   104f0:	33178793          	addi	a5,a5,817 # 4d505331 <_stack_top+0x4d4dd431>
+   104f4:	01470713          	addi	a4,a4,20 # 10000014 <_stack_top+0xffd8114>
+   104f8:	04f58663          	beq	a1,a5,10544 <bootrom_main+0x178>
+   104fc:	02000693          	li	a3,32
+   10500:	00001617          	auipc	a2,0x1
+   10504:	c5060613          	addi	a2,a2,-944 # 11150 <bootrom_main+0xd84>
+   10508:	100005b7          	lui	a1,0x10000
+   1050c:	00160613          	addi	a2,a2,1
+   10510:	00072783          	lw	a5,0(a4)
+   10514:	0207f793          	andi	a5,a5,32
+   10518:	fe078ce3          	beqz	a5,10510 <bootrom_main+0x144>
+   1051c:	0006869b          	sext.w	a3,a3
+   10520:	00d5a023          	sw	a3,0(a1) # 10000000 <_stack_top+0xffd8100>
+   10524:	00064683          	lbu	a3,0(a2)
+   10528:	fe0692e3          	bnez	a3,1050c <bootrom_main+0x140>
+   1052c:	100107b7          	lui	a5,0x10010
+   10530:	1e200713          	li	a4,482
+   10534:	00e7a623          	sw	a4,12(a5) # 1001000c <_stack_top+0xffe810c>
+   10538:	10500073          	wfi
+   1053c:	10500073          	wfi
+   10540:	ff9ff06f          	j	10538 <bootrom_main+0x16c>
+   10544:	00d00693          	li	a3,13
+   10548:	00001617          	auipc	a2,0x1
+   1054c:	c1860613          	addi	a2,a2,-1000 # 11160 <bootrom_main+0xd94>
+   10550:	100005b7          	lui	a1,0x10000
+   10554:	00160613          	addi	a2,a2,1
+   10558:	00072783          	lw	a5,0(a4)
+   1055c:	0207f793          	andi	a5,a5,32
+   10560:	fe078ce3          	beqz	a5,10558 <bootrom_main+0x18c>
+   10564:	0006869b          	sext.w	a3,a3
+   10568:	00d5a023          	sw	a3,0(a1) # 10000000 <_stack_top+0xffd8100>
+   1056c:	00064683          	lbu	a3,0(a2)
+   10570:	fe0692e3          	bnez	a3,10554 <bootrom_main+0x188>
+   10574:	00989737          	lui	a4,0x989
+   10578:	100106b7          	lui	a3,0x10010
+   1057c:	68070713          	addi	a4,a4,1664 # 989680 <_stack_top+0x961780>
+   10580:	00868693          	addi	a3,a3,8 # 10010008 <_stack_top+0xffe8108>
+   10584:	0080006f          	j	1058c <bootrom_main+0x1c0>
+   10588:	00070a63          	beqz	a4,1059c <bootrom_main+0x1d0>
+   1058c:	0006a783          	lw	a5,0(a3)
+   10590:	fff7071b          	addiw	a4,a4,-1
+   10594:	0017f793          	andi	a5,a5,1
+   10598:	fe0788e3          	beqz	a5,10588 <bootrom_main+0x1bc>
+   1059c:	100107b7          	lui	a5,0x10010
+   105a0:	0087a403          	lw	s0,8(a5) # 10010008 <_stack_top+0xffe8108>
    105a4:	10000737          	lui	a4,0x10000
    105a8:	01470713          	addi	a4,a4,20 # 10000014 <_stack_top+0xffd8114>
-   105ac:	00d00693          	li	a3,13
-   105b0:	00000617          	auipc	a2,0x0
-   105b4:	73060613          	addi	a2,a2,1840 # 10ce0 <bootrom_main+0xb1c>
-   105b8:	100005b7          	lui	a1,0x10000
-   105bc:	00160613          	addi	a2,a2,1
-   105c0:	00072783          	lw	a5,0(a4)
-   105c4:	0207f793          	andi	a5,a5,32
-   105c8:	fe078ce3          	beqz	a5,105c0 <bootrom_main+0x3fc>
-   105cc:	0006869b          	sext.w	a3,a3
-   105d0:	00d5a023          	sw	a3,0(a1) # 10000000 <_stack_top+0xffd8100>
-   105d4:	00064683          	lbu	a3,0(a2)
-   105d8:	fe0692e3          	bnez	a3,105bc <bootrom_main+0x3f8>
-   105dc:	100107b7          	lui	a5,0x10010
-   105e0:	1aa00713          	li	a4,426
-   105e4:	00e7a623          	sw	a4,12(a5) # 1001000c <_stack_top+0xffe810c>
-   105e8:	10500073          	wfi
-   105ec:	10500073          	wfi
-   105f0:	ff9ff06f          	j	105e8 <bootrom_main+0x424>
-   105f4:	10020737          	lui	a4,0x10020
-   105f8:	01870713          	addi	a4,a4,24 # 10020018 <_stack_top+0xfff8118>
-   105fc:	00072783          	lw	a5,0(a4)
-   10600:	0037f793          	andi	a5,a5,3
-   10604:	fe079ce3          	bnez	a5,105fc <bootrom_main+0x438>
-   10608:	100207b7          	lui	a5,0x10020
-   1060c:	00700713          	li	a4,7
-   10610:	00e7ae23          	sw	a4,28(a5) # 1002001c <_stack_top+0xfff811c>
-   10614:	00008737          	lui	a4,0x8
-   10618:	0007a623          	sw	zero,12(a5)
-   1061c:	18270713          	addi	a4,a4,386 # 8182 <_start-0x7e7e>
-   10620:	00e7a423          	sw	a4,8(a5)
-   10624:	01878613          	addi	a2,a5,24
-   10628:	00062783          	lw	a5,0(a2)
-   1062c:	0017f713          	andi	a4,a5,1
-   10630:	0007879b          	sext.w	a5,a5
-   10634:	fe071ae3          	bnez	a4,10628 <bootrom_main+0x464>
-   10638:	0607f793          	andi	a5,a5,96
-   1063c:	5c079463          	bnez	a5,10c04 <bootrom_main+0xa40>
-   10640:	10020737          	lui	a4,0x10020
-   10644:	01870713          	addi	a4,a4,24 # 10020018 <_stack_top+0xfff8118>
-   10648:	00072783          	lw	a5,0(a4)
-   1064c:	0037f793          	andi	a5,a5,3
-   10650:	fe079ce3          	bnez	a5,10648 <bootrom_main+0x484>
-   10654:	100207b7          	lui	a5,0x10020
-   10658:	00700713          	li	a4,7
-   1065c:	00e7ae23          	sw	a4,28(a5) # 1002001c <_stack_top+0xfff811c>
-   10660:	00008737          	lui	a4,0x8
-   10664:	0007a623          	sw	zero,12(a5)
-   10668:	14370713          	addi	a4,a4,323 # 8143 <_start-0x7ebd>
-   1066c:	00e7a423          	sw	a4,8(a5)
-   10670:	01878613          	addi	a2,a5,24
-   10674:	00062783          	lw	a5,0(a2)
-   10678:	0017f713          	andi	a4,a5,1
-   1067c:	0007879b          	sext.w	a5,a5
-   10680:	fe071ae3          	bnez	a4,10674 <bootrom_main+0x4b0>
-   10684:	10020737          	lui	a4,0x10020
-   10688:	02472583          	lw	a1,36(a4) # 10020024 <_stack_top+0xfff8124>
-   1068c:	0607f793          	andi	a5,a5,96
-   10690:	0005859b          	sext.w	a1,a1
-   10694:	56079c63          	bnez	a5,10c0c <bootrom_main+0xa48>
-   10698:	ffff07b7          	lui	a5,0xffff0
-   1069c:	10020737          	lui	a4,0x10020
-   106a0:	00f5f5b3          	and	a1,a1,a5
+   105ac:	00147413          	andi	s0,s0,1
+   105b0:	02000693          	li	a3,32
+   105b4:	04041463          	bnez	s0,105fc <bootrom_main+0x230>
+   105b8:	00001617          	auipc	a2,0x1
+   105bc:	bd060613          	addi	a2,a2,-1072 # 11188 <bootrom_main+0xdbc>
+   105c0:	100005b7          	lui	a1,0x10000
+   105c4:	00160613          	addi	a2,a2,1
+   105c8:	00072783          	lw	a5,0(a4)
+   105cc:	0207f793          	andi	a5,a5,32
+   105d0:	fe078ce3          	beqz	a5,105c8 <bootrom_main+0x1fc>
+   105d4:	0006869b          	sext.w	a3,a3
+   105d8:	00d5a023          	sw	a3,0(a1) # 10000000 <_stack_top+0xffd8100>
+   105dc:	00064683          	lbu	a3,0(a2)
+   105e0:	fe0692e3          	bnez	a3,105c4 <bootrom_main+0x1f8>
+   105e4:	100107b7          	lui	a5,0x10010
+   105e8:	1e300713          	li	a4,483
+   105ec:	00e7a623          	sw	a4,12(a5) # 1001000c <_stack_top+0xffe810c>
+   105f0:	10500073          	wfi
+   105f4:	10500073          	wfi
+   105f8:	ff9ff06f          	j	105f0 <bootrom_main+0x224>
+   105fc:	00001617          	auipc	a2,0x1
+   10600:	b9c60613          	addi	a2,a2,-1124 # 11198 <bootrom_main+0xdcc>
+   10604:	100005b7          	lui	a1,0x10000
+   10608:	00160613          	addi	a2,a2,1
+   1060c:	00072783          	lw	a5,0(a4)
+   10610:	0207f793          	andi	a5,a5,32
+   10614:	fe078ce3          	beqz	a5,1060c <bootrom_main+0x240>
+   10618:	0006869b          	sext.w	a3,a3
+   1061c:	00d5a023          	sw	a3,0(a1) # 10000000 <_stack_top+0xffd8100>
+   10620:	00064683          	lbu	a3,0(a2)
+   10624:	fe0692e3          	bnez	a3,10608 <bootrom_main+0x23c>
+   10628:	10000737          	lui	a4,0x10000
+   1062c:	01470713          	addi	a4,a4,20 # 10000014 <_stack_top+0xffd8114>
+   10630:	04900693          	li	a3,73
+   10634:	00001617          	auipc	a2,0x1
+   10638:	b6c60613          	addi	a2,a2,-1172 # 111a0 <bootrom_main+0xdd4>
+   1063c:	100005b7          	lui	a1,0x10000
+   10640:	00160613          	addi	a2,a2,1
+   10644:	00072783          	lw	a5,0(a4)
+   10648:	0207f793          	andi	a5,a5,32
+   1064c:	fe078ce3          	beqz	a5,10644 <bootrom_main+0x278>
+   10650:	0006869b          	sext.w	a3,a3
+   10654:	00d5a023          	sw	a3,0(a1) # 10000000 <_stack_top+0xffd8100>
+   10658:	00064683          	lbu	a3,0(a2)
+   1065c:	fe0692e3          	bnez	a3,10640 <bootrom_main+0x274>
+   10660:	10020637          	lui	a2,0x10020
+   10664:	00400793          	li	a5,4
+   10668:	00f62023          	sw	a5,0(a2) # 10020000 <_stack_top+0xfff8100>
+   1066c:	00f606b3          	add	a3,a2,a5
+   10670:	07c00593          	li	a1,124
+   10674:	004c5737          	lui	a4,0x4c5
+   10678:	00b6a023          	sw	a1,0(a3)
+   1067c:	b4070713          	addi	a4,a4,-1216 # 4c4b40 <_stack_top+0x49cc40>
+   10680:	02e62c23          	sw	a4,56(a2)
+   10684:	02100793          	li	a5,33
+   10688:	00f62023          	sw	a5,0(a2)
+   1068c:	01860713          	addi	a4,a2,24
+   10690:	000046b7          	lui	a3,0x4
+   10694:	00072783          	lw	a5,0(a4)
+   10698:	00d7f7b3          	and	a5,a5,a3
+   1069c:	fe079ce3          	bnez	a5,10694 <bootrom_main+0x2c8>
+   106a0:	10020737          	lui	a4,0x10020
    106a4:	01870713          	addi	a4,a4,24 # 10020018 <_stack_top+0xfff8118>
    106a8:	00072783          	lw	a5,0(a4)
    106ac:	0037f793          	andi	a5,a5,3
-   106b0:	fe079ce3          	bnez	a5,106a8 <bootrom_main+0x4e4>
+   106b0:	fe079ce3          	bnez	a5,106a8 <bootrom_main+0x2dc>
    106b4:	100207b7          	lui	a5,0x10020
-   106b8:	00700713          	li	a4,7
-   106bc:	00e7ae23          	sw	a4,28(a5) # 1002001c <_stack_top+0xfff811c>
-   106c0:	00008737          	lui	a4,0x8
-   106c4:	00b7a623          	sw	a1,12(a5)
-   106c8:	34770713          	addi	a4,a4,839 # 8347 <_start-0x7cb9>
-   106cc:	00e7a423          	sw	a4,8(a5)
-   106d0:	01878613          	addi	a2,a5,24
-   106d4:	00062783          	lw	a5,0(a2)
-   106d8:	0017f713          	andi	a4,a5,1
-   106dc:	0007879b          	sext.w	a5,a5
-   106e0:	fe071ae3          	bnez	a4,106d4 <bootrom_main+0x510>
-   106e4:	0607f793          	andi	a5,a5,96
-   106e8:	52079663          	bnez	a5,10c14 <bootrom_main+0xa50>
-   106ec:	10020737          	lui	a4,0x10020
-   106f0:	01870713          	addi	a4,a4,24 # 10020018 <_stack_top+0xfff8118>
-   106f4:	00072783          	lw	a5,0(a4)
-   106f8:	0037f793          	andi	a5,a5,3
-   106fc:	fe079ce3          	bnez	a5,106f4 <bootrom_main+0x530>
-   10700:	100207b7          	lui	a5,0x10020
-   10704:	00700713          	li	a4,7
-   10708:	00e7ae23          	sw	a4,28(a5) # 1002001c <_stack_top+0xfff811c>
-   1070c:	00008737          	lui	a4,0x8
-   10710:	00b7a623          	sw	a1,12(a5)
-   10714:	17770713          	addi	a4,a4,375 # 8177 <_start-0x7e89>
-   10718:	00e7a423          	sw	a4,8(a5)
-   1071c:	01878613          	addi	a2,a5,24
-   10720:	00062783          	lw	a5,0(a2)
-   10724:	0017f713          	andi	a4,a5,1
-   10728:	0007879b          	sext.w	a5,a5
-   1072c:	fe071ae3          	bnez	a4,10720 <bootrom_main+0x55c>
-   10730:	0607f793          	andi	a5,a5,96
-   10734:	4e079463          	bnez	a5,10c1c <bootrom_main+0xa58>
-   10738:	10020737          	lui	a4,0x10020
-   1073c:	01870713          	addi	a4,a4,24 # 10020018 <_stack_top+0xfff8118>
-   10740:	00072783          	lw	a5,0(a4)
-   10744:	0037f793          	andi	a5,a5,3
-   10748:	fe079ce3          	bnez	a5,10740 <bootrom_main+0x57c>
-   1074c:	100207b7          	lui	a5,0x10020
-   10750:	00700713          	li	a4,7
-   10754:	00e7ae23          	sw	a4,28(a5) # 1002001c <_stack_top+0xfff811c>
-   10758:	00200593          	li	a1,2
-   1075c:	00008737          	lui	a4,0x8
-   10760:	00b7a623          	sw	a1,12(a5)
-   10764:	14670713          	addi	a4,a4,326 # 8146 <_start-0x7eba>
-   10768:	00e7a423          	sw	a4,8(a5)
-   1076c:	01878613          	addi	a2,a5,24
-   10770:	100205b7          	lui	a1,0x10020
-   10774:	00062783          	lw	a5,0(a2)
-   10778:	0017f713          	andi	a4,a5,1
-   1077c:	0007879b          	sext.w	a5,a5
-   10780:	fe071ae3          	bnez	a4,10774 <bootrom_main+0x5b0>
-   10784:	0607f793          	andi	a5,a5,96
-   10788:	48079e63          	bnez	a5,10c24 <bootrom_main+0xa60>
-   1078c:	00300713          	li	a4,3
-   10790:	100207b7          	lui	a5,0x10020
-   10794:	00e5a023          	sw	a4,0(a1) # 10020000 <_stack_top+0xfff8100>
-   10798:	00100913          	li	s2,1
-   1079c:	0127a223          	sw	s2,4(a5) # 10020004 <_stack_top+0xfff8104>
-   107a0:	02169793          	slli	a5,a3,0x21
-   107a4:	00000617          	auipc	a2,0x0
-   107a8:	55460613          	addi	a2,a2,1364 # 10cf8 <bootrom_main+0xb34>
-   107ac:	0007c863          	bltz	a5,107bc <bootrom_main+0x5f8>
-   107b0:	00000913          	li	s2,0
-   107b4:	00000617          	auipc	a2,0x0
-   107b8:	53460613          	addi	a2,a2,1332 # 10ce8 <bootrom_main+0xb24>
-   107bc:	10000737          	lui	a4,0x10000
-   107c0:	01470713          	addi	a4,a4,20 # 10000014 <_stack_top+0xffd8114>
-   107c4:	02000693          	li	a3,32
-   107c8:	100005b7          	lui	a1,0x10000
-   107cc:	00160613          	addi	a2,a2,1
-   107d0:	00072783          	lw	a5,0(a4)
-   107d4:	0207f793          	andi	a5,a5,32
-   107d8:	fe078ce3          	beqz	a5,107d0 <bootrom_main+0x60c>
-   107dc:	0006869b          	sext.w	a3,a3
-   107e0:	00d5a023          	sw	a3,0(a1) # 10000000 <_stack_top+0xffd8100>
-   107e4:	00064683          	lbu	a3,0(a2)
-   107e8:	fe0692e3          	bnez	a3,107cc <bootrom_main+0x608>
-   107ec:	00010617          	auipc	a2,0x10
-   107f0:	81460613          	addi	a2,a2,-2028 # 20000 <sector0_buf>
-   107f4:	00090593          	mv	a1,s2
-   107f8:	00000513          	li	a0,0
-   107fc:	8cdff0ef          	jal	100c8 <sd_read_sector>
-   10800:	38051c63          	bnez	a0,10b98 <bootrom_main+0x9d4>
-   10804:	0000f517          	auipc	a0,0xf
-   10808:	7fc52503          	lw	a0,2044(a0) # 20000 <sector0_buf>
-   1080c:	544257b7          	lui	a5,0x54425
-   10810:	10000737          	lui	a4,0x10000
-   10814:	04d78793          	addi	a5,a5,77 # 5442504d <_stack_top+0x543fd14d>
-   10818:	01470713          	addi	a4,a4,20 # 10000014 <_stack_top+0xffd8114>
-   1081c:	04e00693          	li	a3,78
-   10820:	00000617          	auipc	a2,0x0
-   10824:	53060613          	addi	a2,a2,1328 # 10d50 <bootrom_main+0xb8c>
-   10828:	100005b7          	lui	a1,0x10000
-   1082c:	10f50c63          	beq	a0,a5,10944 <bootrom_main+0x780>
-   10830:	00160613          	addi	a2,a2,1
-   10834:	00072783          	lw	a5,0(a4)
-   10838:	0207f793          	andi	a5,a5,32
-   1083c:	fe078ce3          	beqz	a5,10834 <bootrom_main+0x670>
-   10840:	0006869b          	sext.w	a3,a3
-   10844:	00d5a023          	sw	a3,0(a1) # 10000000 <_stack_top+0xffd8100>
-   10848:	00064683          	lbu	a3,0(a2)
-   1084c:	fe0692e3          	bnez	a3,10830 <bootrom_main+0x66c>
-   10850:	00100993          	li	s3,1
-   10854:	01f99993          	slli	s3,s3,0x1f
-   10858:	00098a13          	mv	s4,s3
-   1085c:	08000693          	li	a3,128
-   10860:	00d48abb          	addw	s5,s1,a3
-   10864:	0100006f          	j	10874 <bootrom_main+0x6b0>
-   10868:	0014849b          	addiw	s1,s1,1
-   1086c:	200a0a13          	addi	s4,s4,512
-   10870:	23548e63          	beq	s1,s5,10aac <bootrom_main+0x8e8>
-   10874:	000a0613          	mv	a2,s4
-   10878:	00090593          	mv	a1,s2
-   1087c:	00048513          	mv	a0,s1
-   10880:	849ff0ef          	jal	100c8 <sd_read_sector>
-   10884:	fe0502e3          	beqz	a0,10868 <bootrom_main+0x6a4>
-   10888:	10000737          	lui	a4,0x10000
-   1088c:	01470713          	addi	a4,a4,20 # 10000014 <_stack_top+0xffd8114>
-   10890:	05300693          	li	a3,83
-   10894:	00000617          	auipc	a2,0x0
-   10898:	50460613          	addi	a2,a2,1284 # 10d98 <bootrom_main+0xbd4>
-   1089c:	100005b7          	lui	a1,0x10000
-   108a0:	00160613          	addi	a2,a2,1
-   108a4:	00072783          	lw	a5,0(a4)
-   108a8:	0207f793          	andi	a5,a5,32
-   108ac:	fe078ce3          	beqz	a5,108a4 <bootrom_main+0x6e0>
-   108b0:	0006869b          	sext.w	a3,a3
-   108b4:	00d5a023          	sw	a3,0(a1) # 10000000 <_stack_top+0xffd8100>
-   108b8:	00064683          	lbu	a3,0(a2)
-   108bc:	fe0692e3          	bnez	a3,108a0 <bootrom_main+0x6dc>
-   108c0:	10000737          	lui	a4,0x10000
-   108c4:	01470713          	addi	a4,a4,20 # 10000014 <_stack_top+0xffd8114>
-   108c8:	01c00693          	li	a3,28
-   108cc:	10000537          	lui	a0,0x10000
-   108d0:	ffc00593          	li	a1,-4
-   108d4:	00d4d7bb          	srlw	a5,s1,a3
-   108d8:	00f7f793          	andi	a5,a5,15
-   108dc:	00f407b3          	add	a5,s0,a5
-   108e0:	0007c603          	lbu	a2,0(a5)
-   108e4:	00072783          	lw	a5,0(a4)
-   108e8:	0207f793          	andi	a5,a5,32
-   108ec:	fe078ce3          	beqz	a5,108e4 <bootrom_main+0x720>
-   108f0:	0006079b          	sext.w	a5,a2
-   108f4:	00f52023          	sw	a5,0(a0) # 10000000 <_stack_top+0xffd8100>
-   108f8:	ffc6869b          	addiw	a3,a3,-4
-   108fc:	fcb69ce3          	bne	a3,a1,108d4 <bootrom_main+0x710>
-   10900:	10000737          	lui	a4,0x10000
-   10904:	01470713          	addi	a4,a4,20 # 10000014 <_stack_top+0xffd8114>
-   10908:	00d00693          	li	a3,13
-   1090c:	00000617          	auipc	a2,0x0
-   10910:	3d460613          	addi	a2,a2,980 # 10ce0 <bootrom_main+0xb1c>
-   10914:	100005b7          	lui	a1,0x10000
-   10918:	00160613          	addi	a2,a2,1
-   1091c:	00072783          	lw	a5,0(a4)
-   10920:	0207f793          	andi	a5,a5,32
-   10924:	fe078ce3          	beqz	a5,1091c <bootrom_main+0x758>
-   10928:	0006869b          	sext.w	a3,a3
-   1092c:	00d5a023          	sw	a3,0(a1) # 10000000 <_stack_top+0xffd8100>
-   10930:	00064683          	lbu	a3,0(a2)
-   10934:	fe0692e3          	bnez	a3,10918 <bootrom_main+0x754>
-   10938:	10500073          	wfi
-   1093c:	10500073          	wfi
-   10940:	ff9ff06f          	j	10938 <bootrom_main+0x774>
-   10944:	0000fa17          	auipc	s4,0xf
-   10948:	6cca6a03          	lwu	s4,1740(s4) # 20010 <sector0_buf+0x10>
-   1094c:	0000f997          	auipc	s3,0xf
-   10950:	6cc9e983          	lwu	s3,1740(s3) # 20018 <sector0_buf+0x18>
-   10954:	0000f617          	auipc	a2,0xf
-   10958:	6b866603          	lwu	a2,1720(a2) # 2000c <sector0_buf+0xc>
-   1095c:	0000f797          	auipc	a5,0xf
-   10960:	6b87e783          	lwu	a5,1720(a5) # 20014 <sector0_buf+0x14>
-   10964:	0000f497          	auipc	s1,0xf
-   10968:	6a04a483          	lw	s1,1696(s1) # 20004 <sector0_buf+0x4>
-   1096c:	0000f697          	auipc	a3,0xf
-   10970:	69c6a683          	lw	a3,1692(a3) # 20008 <sector0_buf+0x8>
-   10974:	020a1a13          	slli	s4,s4,0x20
-   10978:	02099993          	slli	s3,s3,0x20
-   1097c:	00ca6a33          	or	s4,s4,a2
-   10980:	01458713          	addi	a4,a1,20
-   10984:	00f9e9b3          	or	s3,s3,a5
-   10988:	04d00613          	li	a2,77
-   1098c:	00000597          	auipc	a1,0x0
-   10990:	39458593          	addi	a1,a1,916 # 10d20 <bootrom_main+0xb5c>
-   10994:	10000537          	lui	a0,0x10000
-   10998:	00158593          	addi	a1,a1,1
-   1099c:	00072783          	lw	a5,0(a4)
-   109a0:	0207f793          	andi	a5,a5,32
-   109a4:	fe078ce3          	beqz	a5,1099c <bootrom_main+0x7d8>
-   109a8:	0006061b          	sext.w	a2,a2
-   109ac:	00c52023          	sw	a2,0(a0) # 10000000 <_stack_top+0xffd8100>
-   109b0:	0005c603          	lbu	a2,0(a1)
-   109b4:	fe0612e3          	bnez	a2,10998 <bootrom_main+0x7d4>
-   109b8:	10000737          	lui	a4,0x10000
-   109bc:	01470713          	addi	a4,a4,20 # 10000014 <_stack_top+0xffd8114>
-   109c0:	01c00613          	li	a2,28
-   109c4:	10000837          	lui	a6,0x10000
-   109c8:	ffc00513          	li	a0,-4
-   109cc:	00c4d7bb          	srlw	a5,s1,a2
-   109d0:	00f7f793          	andi	a5,a5,15
-   109d4:	00f407b3          	add	a5,s0,a5
-   109d8:	0007c583          	lbu	a1,0(a5)
-   109dc:	00072783          	lw	a5,0(a4)
-   109e0:	0207f793          	andi	a5,a5,32
-   109e4:	fe078ce3          	beqz	a5,109dc <bootrom_main+0x818>
-   109e8:	0005879b          	sext.w	a5,a1
-   109ec:	00f82023          	sw	a5,0(a6) # 10000000 <_stack_top+0xffd8100>
-   109f0:	ffc6061b          	addiw	a2,a2,-4
-   109f4:	fca61ce3          	bne	a2,a0,109cc <bootrom_main+0x808>
-   109f8:	10000737          	lui	a4,0x10000
-   109fc:	01470713          	addi	a4,a4,20 # 10000014 <_stack_top+0xffd8114>
-   10a00:	02000613          	li	a2,32
-   10a04:	00000597          	auipc	a1,0x0
-   10a08:	33c58593          	addi	a1,a1,828 # 10d40 <bootrom_main+0xb7c>
-   10a0c:	10000537          	lui	a0,0x10000
-   10a10:	00158593          	addi	a1,a1,1
+   106b8:	00700693          	li	a3,7
+   106bc:	00d7ae23          	sw	a3,28(a5) # 1002001c <_stack_top+0xfff811c>
+   106c0:	0007a623          	sw	zero,12(a5)
+   106c4:	00008737          	lui	a4,0x8
+   106c8:	00e7a423          	sw	a4,8(a5)
+   106cc:	01878693          	addi	a3,a5,24
+   106d0:	0006a783          	lw	a5,0(a3) # 4000 <_start-0xc000>
+   106d4:	0017f713          	andi	a4,a5,1
+   106d8:	0007879b          	sext.w	a5,a5
+   106dc:	fe071ae3          	bnez	a4,106d0 <bootrom_main+0x304>
+   106e0:	10020737          	lui	a4,0x10020
+   106e4:	02470713          	addi	a4,a4,36 # 10020024 <_stack_top+0xfff8124>
+   106e8:	00072703          	lw	a4,0(a4)
+   106ec:	0607f793          	andi	a5,a5,96
+   106f0:	1c0796e3          	bnez	a5,110bc <bootrom_main+0xcf0>
+   106f4:	10020737          	lui	a4,0x10020
+   106f8:	01870713          	addi	a4,a4,24 # 10020018 <_stack_top+0xfff8118>
+   106fc:	00072783          	lw	a5,0(a4)
+   10700:	0037f793          	andi	a5,a5,3
+   10704:	fe079ce3          	bnez	a5,106fc <bootrom_main+0x330>
+   10708:	100207b7          	lui	a5,0x10020
+   1070c:	00700713          	li	a4,7
+   10710:	00e7ae23          	sw	a4,28(a5) # 1002001c <_stack_top+0xfff811c>
+   10714:	1aa00613          	li	a2,426
+   10718:	00008737          	lui	a4,0x8
+   1071c:	00c7a623          	sw	a2,12(a5)
+   10720:	14870713          	addi	a4,a4,328 # 8148 <_start-0x7eb8>
+   10724:	00e7a423          	sw	a4,8(a5)
+   10728:	01878693          	addi	a3,a5,24
+   1072c:	0006a783          	lw	a5,0(a3)
+   10730:	0017f713          	andi	a4,a5,1
+   10734:	0007879b          	sext.w	a5,a5
+   10738:	fe071ae3          	bnez	a4,1072c <bootrom_main+0x360>
+   1073c:	100205b7          	lui	a1,0x10020
+   10740:	0245a703          	lw	a4,36(a1) # 10020024 <_stack_top+0xfff8124>
+   10744:	0607f793          	andi	a5,a5,96
+   10748:	02458593          	addi	a1,a1,36
+   1074c:	0007071b          	sext.w	a4,a4
+   10750:	160792e3          	bnez	a5,110b4 <bootrom_main+0xce8>
+   10754:	03471793          	slli	a5,a4,0x34
+   10758:	0347d793          	srli	a5,a5,0x34
+   1075c:	1aa00713          	li	a4,426
+   10760:	12e792e3          	bne	a5,a4,11084 <bootrom_main+0xcb8>
+   10764:	10020737          	lui	a4,0x10020
+   10768:	00008e37          	lui	t3,0x8
+   1076c:	00070893          	mv	a7,a4
+   10770:	00070813          	mv	a6,a4
+   10774:	00070513          	mv	a0,a4
+   10778:	000e0e93          	mv	t4,t3
+   1077c:	01870713          	addi	a4,a4,24 # 10020018 <_stack_top+0xfff8118>
+   10780:	01c88893          	addi	a7,a7,28
+   10784:	00c80813          	addi	a6,a6,12
+   10788:	00850513          	addi	a0,a0,8
+   1078c:	177e0e13          	addi	t3,t3,375 # 8177 <_start-0x7e89>
+   10790:	069e8e93          	addi	t4,t4,105
+   10794:	7d000613          	li	a2,2000
+   10798:	00700313          	li	t1,7
+   1079c:	fdf90f37          	lui	t5,0xfdf90
+   107a0:	40300fb7          	lui	t6,0x40300
+   107a4:	00072783          	lw	a5,0(a4)
+   107a8:	0037f793          	andi	a5,a5,3
+   107ac:	fe079ce3          	bnez	a5,107a4 <bootrom_main+0x3d8>
+   107b0:	0068a023          	sw	t1,0(a7)
+   107b4:	00082023          	sw	zero,0(a6)
+   107b8:	01c52023          	sw	t3,0(a0)
+   107bc:	00072783          	lw	a5,0(a4)
+   107c0:	0017f693          	andi	a3,a5,1
+   107c4:	0007879b          	sext.w	a5,a5
+   107c8:	fe069ae3          	bnez	a3,107bc <bootrom_main+0x3f0>
+   107cc:	0005a683          	lw	a3,0(a1)
+   107d0:	0607f793          	andi	a5,a5,96
+   107d4:	01e6f6b3          	and	a3,a3,t5
+   107d8:	00d7e7b3          	or	a5,a5,a3
+   107dc:	08079ce3          	bnez	a5,11074 <bootrom_main+0xca8>
+   107e0:	00072783          	lw	a5,0(a4)
+   107e4:	0037f793          	andi	a5,a5,3
+   107e8:	fe079ce3          	bnez	a5,107e0 <bootrom_main+0x414>
+   107ec:	0068a023          	sw	t1,0(a7)
+   107f0:	01f82023          	sw	t6,0(a6)
+   107f4:	01d52023          	sw	t4,0(a0)
+   107f8:	00072783          	lw	a5,0(a4)
+   107fc:	0017f693          	andi	a3,a5,1
+   10800:	0007879b          	sext.w	a5,a5
+   10804:	fe069ae3          	bnez	a3,107f8 <bootrom_main+0x42c>
+   10808:	0005a683          	lw	a3,0(a1)
+   1080c:	0607f793          	andi	a5,a5,96
+   10810:	0006869b          	sext.w	a3,a3
+   10814:	060794e3          	bnez	a5,1107c <bootrom_main+0xcb0>
+   10818:	0c06cc63          	bltz	a3,108f0 <bootrom_main+0x524>
+   1081c:	fff6061b          	addiw	a2,a2,-1
+   10820:	f80612e3          	bnez	a2,107a4 <bootrom_main+0x3d8>
+   10824:	ffa00593          	li	a1,-6
+   10828:	10000737          	lui	a4,0x10000
+   1082c:	01470713          	addi	a4,a4,20 # 10000014 <_stack_top+0xffd8114>
+   10830:	02000693          	li	a3,32
+   10834:	00001617          	auipc	a2,0x1
+   10838:	98460613          	addi	a2,a2,-1660 # 111b8 <bootrom_main+0xdec>
+   1083c:	10000537          	lui	a0,0x10000
+   10840:	00160613          	addi	a2,a2,1
+   10844:	00072783          	lw	a5,0(a4)
+   10848:	0207f793          	andi	a5,a5,32
+   1084c:	fe078ce3          	beqz	a5,10844 <bootrom_main+0x478>
+   10850:	0006869b          	sext.w	a3,a3
+   10854:	00d52023          	sw	a3,0(a0) # 10000000 <_stack_top+0xffd8100>
+   10858:	00064683          	lbu	a3,0(a2)
+   1085c:	fe0692e3          	bnez	a3,10840 <bootrom_main+0x474>
+   10860:	10000737          	lui	a4,0x10000
+   10864:	01470713          	addi	a4,a4,20 # 10000014 <_stack_top+0xffd8114>
+   10868:	01c00693          	li	a3,28
+   1086c:	10000837          	lui	a6,0x10000
+   10870:	ffc00513          	li	a0,-4
+   10874:	00d5d7bb          	srlw	a5,a1,a3
+   10878:	00f7f793          	andi	a5,a5,15
+   1087c:	00f487b3          	add	a5,s1,a5
+   10880:	0007c603          	lbu	a2,0(a5)
+   10884:	00072783          	lw	a5,0(a4)
+   10888:	0207f793          	andi	a5,a5,32
+   1088c:	fe078ce3          	beqz	a5,10884 <bootrom_main+0x4b8>
+   10890:	0006079b          	sext.w	a5,a2
+   10894:	00f82023          	sw	a5,0(a6) # 10000000 <_stack_top+0xffd8100>
+   10898:	ffc6869b          	addiw	a3,a3,-4
+   1089c:	fca69ce3          	bne	a3,a0,10874 <bootrom_main+0x4a8>
+   108a0:	10000737          	lui	a4,0x10000
+   108a4:	01470713          	addi	a4,a4,20 # 10000014 <_stack_top+0xffd8114>
+   108a8:	00d00693          	li	a3,13
+   108ac:	00001617          	auipc	a2,0x1
+   108b0:	84460613          	addi	a2,a2,-1980 # 110f0 <bootrom_main+0xd24>
+   108b4:	100005b7          	lui	a1,0x10000
+   108b8:	00160613          	addi	a2,a2,1
+   108bc:	00072783          	lw	a5,0(a4)
+   108c0:	0207f793          	andi	a5,a5,32
+   108c4:	fe078ce3          	beqz	a5,108bc <bootrom_main+0x4f0>
+   108c8:	0006869b          	sext.w	a3,a3
+   108cc:	00d5a023          	sw	a3,0(a1) # 10000000 <_stack_top+0xffd8100>
+   108d0:	00064683          	lbu	a3,0(a2)
+   108d4:	fe0692e3          	bnez	a3,108b8 <bootrom_main+0x4ec>
+   108d8:	100107b7          	lui	a5,0x10010
+   108dc:	1aa00713          	li	a4,426
+   108e0:	00e7a623          	sw	a4,12(a5) # 1001000c <_stack_top+0xffe810c>
+   108e4:	10500073          	wfi
+   108e8:	10500073          	wfi
+   108ec:	ff9ff06f          	j	108e4 <bootrom_main+0x518>
+   108f0:	10020737          	lui	a4,0x10020
+   108f4:	01870713          	addi	a4,a4,24 # 10020018 <_stack_top+0xfff8118>
+   108f8:	00072783          	lw	a5,0(a4)
+   108fc:	0037f793          	andi	a5,a5,3
+   10900:	fe079ce3          	bnez	a5,108f8 <bootrom_main+0x52c>
+   10904:	100207b7          	lui	a5,0x10020
+   10908:	00700713          	li	a4,7
+   1090c:	00e7ae23          	sw	a4,28(a5) # 1002001c <_stack_top+0xfff811c>
+   10910:	00008737          	lui	a4,0x8
+   10914:	0007a623          	sw	zero,12(a5)
+   10918:	18270713          	addi	a4,a4,386 # 8182 <_start-0x7e7e>
+   1091c:	00e7a423          	sw	a4,8(a5)
+   10920:	01878613          	addi	a2,a5,24
+   10924:	00062783          	lw	a5,0(a2)
+   10928:	0017f713          	andi	a4,a5,1
+   1092c:	0007879b          	sext.w	a5,a5
+   10930:	fe071ae3          	bnez	a4,10924 <bootrom_main+0x558>
+   10934:	10020737          	lui	a4,0x10020
+   10938:	02470713          	addi	a4,a4,36 # 10020024 <_stack_top+0xfff8124>
+   1093c:	00072703          	lw	a4,0(a4)
+   10940:	0607f793          	andi	a5,a5,96
+   10944:	74079463          	bnez	a5,1108c <bootrom_main+0xcc0>
+   10948:	10020737          	lui	a4,0x10020
+   1094c:	01870713          	addi	a4,a4,24 # 10020018 <_stack_top+0xfff8118>
+   10950:	00072783          	lw	a5,0(a4)
+   10954:	0037f793          	andi	a5,a5,3
+   10958:	fe079ce3          	bnez	a5,10950 <bootrom_main+0x584>
+   1095c:	100207b7          	lui	a5,0x10020
+   10960:	00700713          	li	a4,7
+   10964:	00e7ae23          	sw	a4,28(a5) # 1002001c <_stack_top+0xfff811c>
+   10968:	00008737          	lui	a4,0x8
+   1096c:	0007a623          	sw	zero,12(a5)
+   10970:	14370713          	addi	a4,a4,323 # 8143 <_start-0x7ebd>
+   10974:	00e7a423          	sw	a4,8(a5)
+   10978:	01878613          	addi	a2,a5,24
+   1097c:	00062783          	lw	a5,0(a2)
+   10980:	0017f713          	andi	a4,a5,1
+   10984:	0007879b          	sext.w	a5,a5
+   10988:	fe071ae3          	bnez	a4,1097c <bootrom_main+0x5b0>
+   1098c:	10020737          	lui	a4,0x10020
+   10990:	02472583          	lw	a1,36(a4) # 10020024 <_stack_top+0xfff8124>
+   10994:	0607f793          	andi	a5,a5,96
+   10998:	0005859b          	sext.w	a1,a1
+   1099c:	70079063          	bnez	a5,1109c <bootrom_main+0xcd0>
+   109a0:	ffff07b7          	lui	a5,0xffff0
+   109a4:	10020737          	lui	a4,0x10020
+   109a8:	00f5f5b3          	and	a1,a1,a5
+   109ac:	01870713          	addi	a4,a4,24 # 10020018 <_stack_top+0xfff8118>
+   109b0:	00072783          	lw	a5,0(a4)
+   109b4:	0037f793          	andi	a5,a5,3
+   109b8:	fe079ce3          	bnez	a5,109b0 <bootrom_main+0x5e4>
+   109bc:	100207b7          	lui	a5,0x10020
+   109c0:	00700713          	li	a4,7
+   109c4:	00e7ae23          	sw	a4,28(a5) # 1002001c <_stack_top+0xfff811c>
+   109c8:	00008737          	lui	a4,0x8
+   109cc:	00b7a623          	sw	a1,12(a5)
+   109d0:	34770713          	addi	a4,a4,839 # 8347 <_start-0x7cb9>
+   109d4:	00e7a423          	sw	a4,8(a5)
+   109d8:	01878613          	addi	a2,a5,24
+   109dc:	00062783          	lw	a5,0(a2)
+   109e0:	0017f713          	andi	a4,a5,1
+   109e4:	0007879b          	sext.w	a5,a5
+   109e8:	fe071ae3          	bnez	a4,109dc <bootrom_main+0x610>
+   109ec:	10020737          	lui	a4,0x10020
+   109f0:	02470713          	addi	a4,a4,36 # 10020024 <_stack_top+0xfff8124>
+   109f4:	00072703          	lw	a4,0(a4)
+   109f8:	fdf90637          	lui	a2,0xfdf90
+   109fc:	0e07f793          	andi	a5,a5,224
+   10a00:	00c77733          	and	a4,a4,a2
+   10a04:	00f767b3          	or	a5,a4,a5
+   10a08:	68079663          	bnez	a5,11094 <bootrom_main+0xcc8>
+   10a0c:	10020737          	lui	a4,0x10020
+   10a10:	01870713          	addi	a4,a4,24 # 10020018 <_stack_top+0xfff8118>
    10a14:	00072783          	lw	a5,0(a4)
-   10a18:	0207f793          	andi	a5,a5,32
-   10a1c:	fe078ce3          	beqz	a5,10a14 <bootrom_main+0x850>
-   10a20:	0006061b          	sext.w	a2,a2
-   10a24:	00c52023          	sw	a2,0(a0) # 10000000 <_stack_top+0xffd8100>
-   10a28:	0005c603          	lbu	a2,0(a1)
-   10a2c:	fe0612e3          	bnez	a2,10a10 <bootrom_main+0x84c>
-   10a30:	10000737          	lui	a4,0x10000
-   10a34:	01470713          	addi	a4,a4,20 # 10000014 <_stack_top+0xffd8114>
-   10a38:	01c00613          	li	a2,28
-   10a3c:	10000837          	lui	a6,0x10000
-   10a40:	ffc00513          	li	a0,-4
-   10a44:	00c6d7bb          	srlw	a5,a3,a2
-   10a48:	00f7f793          	andi	a5,a5,15
-   10a4c:	00f407b3          	add	a5,s0,a5
-   10a50:	0007c583          	lbu	a1,0(a5)
-   10a54:	00072783          	lw	a5,0(a4)
-   10a58:	0207f793          	andi	a5,a5,32
-   10a5c:	fe078ce3          	beqz	a5,10a54 <bootrom_main+0x890>
-   10a60:	0005879b          	sext.w	a5,a1
-   10a64:	00f82023          	sw	a5,0(a6) # 10000000 <_stack_top+0xffd8100>
-   10a68:	ffc6061b          	addiw	a2,a2,-4
-   10a6c:	fca61ce3          	bne	a2,a0,10a44 <bootrom_main+0x880>
-   10a70:	10000737          	lui	a4,0x10000
-   10a74:	01470713          	addi	a4,a4,20 # 10000014 <_stack_top+0xffd8114>
-   10a78:	00d00613          	li	a2,13
-   10a7c:	00000597          	auipc	a1,0x0
-   10a80:	26458593          	addi	a1,a1,612 # 10ce0 <bootrom_main+0xb1c>
-   10a84:	10000537          	lui	a0,0x10000
-   10a88:	00158593          	addi	a1,a1,1
-   10a8c:	00072783          	lw	a5,0(a4)
-   10a90:	0207f793          	andi	a5,a5,32
-   10a94:	fe078ce3          	beqz	a5,10a8c <bootrom_main+0x8c8>
-   10a98:	0006061b          	sext.w	a2,a2
-   10a9c:	00c52023          	sw	a2,0(a0) # 10000000 <_stack_top+0xffd8100>
-   10aa0:	0005c603          	lbu	a2,0(a1)
-   10aa4:	fe0612e3          	bnez	a2,10a88 <bootrom_main+0x8c4>
-   10aa8:	da069ce3          	bnez	a3,10860 <bootrom_main+0x69c>
-   10aac:	10000737          	lui	a4,0x10000
-   10ab0:	01470713          	addi	a4,a4,20 # 10000014 <_stack_top+0xffd8114>
-   10ab4:	04200693          	li	a3,66
-   10ab8:	00000617          	auipc	a2,0x0
-   10abc:	30060613          	addi	a2,a2,768 # 10db8 <bootrom_main+0xbf4>
-   10ac0:	100005b7          	lui	a1,0x10000
-   10ac4:	00160613          	addi	a2,a2,1
-   10ac8:	00072783          	lw	a5,0(a4)
-   10acc:	0207f793          	andi	a5,a5,32
-   10ad0:	fe078ce3          	beqz	a5,10ac8 <bootrom_main+0x904>
-   10ad4:	0006869b          	sext.w	a3,a3
-   10ad8:	00d5a023          	sw	a3,0(a1) # 10000000 <_stack_top+0xffd8100>
-   10adc:	00064683          	lbu	a3,0(a2)
-   10ae0:	fe0692e3          	bnez	a3,10ac4 <bootrom_main+0x900>
-   10ae4:	10000737          	lui	a4,0x10000
-   10ae8:	01470713          	addi	a4,a4,20 # 10000014 <_stack_top+0xffd8114>
-   10aec:	0009881b          	sext.w	a6,s3
-   10af0:	01c00693          	li	a3,28
-   10af4:	10000537          	lui	a0,0x10000
-   10af8:	ffc00593          	li	a1,-4
-   10afc:	00d857bb          	srlw	a5,a6,a3
-   10b00:	00f7f793          	andi	a5,a5,15
-   10b04:	00f407b3          	add	a5,s0,a5
-   10b08:	0007c603          	lbu	a2,0(a5)
-   10b0c:	00072783          	lw	a5,0(a4)
-   10b10:	0207f793          	andi	a5,a5,32
-   10b14:	fe078ce3          	beqz	a5,10b0c <bootrom_main+0x948>
-   10b18:	0006079b          	sext.w	a5,a2
-   10b1c:	00f52023          	sw	a5,0(a0) # 10000000 <_stack_top+0xffd8100>
-   10b20:	ffc6869b          	addiw	a3,a3,-4
-   10b24:	fcb69ce3          	bne	a3,a1,10afc <bootrom_main+0x938>
-   10b28:	10000737          	lui	a4,0x10000
-   10b2c:	01470713          	addi	a4,a4,20 # 10000014 <_stack_top+0xffd8114>
-   10b30:	02e00693          	li	a3,46
-   10b34:	00000617          	auipc	a2,0x0
-   10b38:	29460613          	addi	a2,a2,660 # 10dc8 <bootrom_main+0xc04>
-   10b3c:	100005b7          	lui	a1,0x10000
-   10b40:	00160613          	addi	a2,a2,1
-   10b44:	00072783          	lw	a5,0(a4)
-   10b48:	0207f793          	andi	a5,a5,32
-   10b4c:	fe078ce3          	beqz	a5,10b44 <bootrom_main+0x980>
-   10b50:	0006869b          	sext.w	a3,a3
-   10b54:	00d5a023          	sw	a3,0(a1) # 10000000 <_stack_top+0xffd8100>
-   10b58:	00064683          	lbu	a3,0(a2)
-   10b5c:	fe0692e3          	bnez	a3,10b40 <bootrom_main+0x97c>
-   10b60:	0330000f          	fence	rw,rw
-   10b64:	0000100f          	fence.i
-   10b68:	03013403          	ld	s0,48(sp)
-   10b6c:	03813083          	ld	ra,56(sp)
-   10b70:	02813483          	ld	s1,40(sp)
-   10b74:	02013903          	ld	s2,32(sp)
-   10b78:	01013a03          	ld	s4,16(sp)
-   10b7c:	00813a83          	ld	s5,8(sp)
-   10b80:	00098793          	mv	a5,s3
-   10b84:	01813983          	ld	s3,24(sp)
-   10b88:	00000593          	li	a1,0
-   10b8c:	00000513          	li	a0,0
-   10b90:	04010113          	addi	sp,sp,64
-   10b94:	00078067          	jr	a5
-   10b98:	10000737          	lui	a4,0x10000
-   10b9c:	01470713          	addi	a4,a4,20 # 10000014 <_stack_top+0xffd8114>
-   10ba0:	05300693          	li	a3,83
-   10ba4:	00000617          	auipc	a2,0x0
-   10ba8:	16460613          	addi	a2,a2,356 # 10d08 <bootrom_main+0xb44>
-   10bac:	100005b7          	lui	a1,0x10000
-   10bb0:	00160613          	addi	a2,a2,1
-   10bb4:	00072783          	lw	a5,0(a4)
-   10bb8:	0207f793          	andi	a5,a5,32
-   10bbc:	fe078ce3          	beqz	a5,10bb4 <bootrom_main+0x9f0>
-   10bc0:	0006869b          	sext.w	a3,a3
-   10bc4:	00d5a023          	sw	a3,0(a1) # 10000000 <_stack_top+0xffd8100>
-   10bc8:	00064683          	lbu	a3,0(a2)
-   10bcc:	fe0692e3          	bnez	a3,10bb0 <bootrom_main+0x9ec>
-   10bd0:	10500073          	wfi
-   10bd4:	10500073          	wfi
-   10bd8:	ff9ff06f          	j	10bd0 <bootrom_main+0xa0c>
-   10bdc:	ffc00593          	li	a1,-4
-   10be0:	94dff06f          	j	1052c <bootrom_main+0x368>
-   10be4:	ffb00593          	li	a1,-5
-   10be8:	945ff06f          	j	1052c <bootrom_main+0x368>
-   10bec:	ffd00593          	li	a1,-3
-   10bf0:	93dff06f          	j	1052c <bootrom_main+0x368>
-   10bf4:	fff00593          	li	a1,-1
-   10bf8:	935ff06f          	j	1052c <bootrom_main+0x368>
-   10bfc:	ffe00593          	li	a1,-2
-   10c00:	92dff06f          	j	1052c <bootrom_main+0x368>
-   10c04:	ff900593          	li	a1,-7
-   10c08:	925ff06f          	j	1052c <bootrom_main+0x368>
-   10c0c:	ff800593          	li	a1,-8
-   10c10:	91dff06f          	j	1052c <bootrom_main+0x368>
-   10c14:	ff700593          	li	a1,-9
-   10c18:	915ff06f          	j	1052c <bootrom_main+0x368>
-   10c1c:	ff600593          	li	a1,-10
-   10c20:	90dff06f          	j	1052c <bootrom_main+0x368>
-   10c24:	ff500593          	li	a1,-11
-   10c28:	905ff06f          	j	1052c <bootrom_main+0x368>
-   10c2c:	0000                	.insn	2, 0x0000
+   10a18:	0037f793          	andi	a5,a5,3
+   10a1c:	fe079ce3          	bnez	a5,10a14 <bootrom_main+0x648>
+   10a20:	100207b7          	lui	a5,0x10020
+   10a24:	00700713          	li	a4,7
+   10a28:	00e7ae23          	sw	a4,28(a5) # 1002001c <_stack_top+0xfff811c>
+   10a2c:	00008737          	lui	a4,0x8
+   10a30:	00b7a623          	sw	a1,12(a5)
+   10a34:	17770713          	addi	a4,a4,375 # 8177 <_start-0x7e89>
+   10a38:	00e7a423          	sw	a4,8(a5)
+   10a3c:	01878613          	addi	a2,a5,24
+   10a40:	00062783          	lw	a5,0(a2) # fffffffffdf90000 <_stack_top+0xfffffffffdf68100>
+   10a44:	0017f713          	andi	a4,a5,1
+   10a48:	0007879b          	sext.w	a5,a5
+   10a4c:	fe071ae3          	bnez	a4,10a40 <bootrom_main+0x674>
+   10a50:	10020737          	lui	a4,0x10020
+   10a54:	02470713          	addi	a4,a4,36 # 10020024 <_stack_top+0xfff8124>
+   10a58:	00072703          	lw	a4,0(a4)
+   10a5c:	fdf90637          	lui	a2,0xfdf90
+   10a60:	0607f793          	andi	a5,a5,96
+   10a64:	00c77733          	and	a4,a4,a2
+   10a68:	00e7e7b3          	or	a5,a5,a4
+   10a6c:	64079063          	bnez	a5,110ac <bootrom_main+0xce0>
+   10a70:	10020737          	lui	a4,0x10020
+   10a74:	01870713          	addi	a4,a4,24 # 10020018 <_stack_top+0xfff8118>
+   10a78:	00072783          	lw	a5,0(a4)
+   10a7c:	0037f793          	andi	a5,a5,3
+   10a80:	fe079ce3          	bnez	a5,10a78 <bootrom_main+0x6ac>
+   10a84:	100207b7          	lui	a5,0x10020
+   10a88:	00700713          	li	a4,7
+   10a8c:	00e7ae23          	sw	a4,28(a5) # 1002001c <_stack_top+0xfff811c>
+   10a90:	00200593          	li	a1,2
+   10a94:	00008737          	lui	a4,0x8
+   10a98:	00b7a623          	sw	a1,12(a5)
+   10a9c:	14670713          	addi	a4,a4,326 # 8146 <_start-0x7eba>
+   10aa0:	00e7a423          	sw	a4,8(a5)
+   10aa4:	01878613          	addi	a2,a5,24
+   10aa8:	100205b7          	lui	a1,0x10020
+   10aac:	00062783          	lw	a5,0(a2) # fffffffffdf90000 <_stack_top+0xfffffffffdf68100>
+   10ab0:	0017f713          	andi	a4,a5,1
+   10ab4:	0007879b          	sext.w	a5,a5
+   10ab8:	fe071ae3          	bnez	a4,10aac <bootrom_main+0x6e0>
+   10abc:	10020737          	lui	a4,0x10020
+   10ac0:	02470713          	addi	a4,a4,36 # 10020024 <_stack_top+0xfff8124>
+   10ac4:	00072703          	lw	a4,0(a4)
+   10ac8:	fdf90637          	lui	a2,0xfdf90
+   10acc:	0607f793          	andi	a5,a5,96
+   10ad0:	00c77733          	and	a4,a4,a2
+   10ad4:	00e7eab3          	or	s5,a5,a4
+   10ad8:	5c0a9663          	bnez	s5,110a4 <bootrom_main+0xcd8>
+   10adc:	00300793          	li	a5,3
+   10ae0:	10020637          	lui	a2,0x10020
+   10ae4:	00f5a023          	sw	a5,0(a1) # 10020000 <_stack_top+0xfff8100>
+   10ae8:	00100913          	li	s2,1
+   10aec:	004c5737          	lui	a4,0x4c5
+   10af0:	01262223          	sw	s2,4(a2) # 10020004 <_stack_top+0xfff8104>
+   10af4:	b4070713          	addi	a4,a4,-1216 # 4c4b40 <_stack_top+0x49cc40>
+   10af8:	02e62c23          	sw	a4,56(a2)
+   10afc:	02169793          	slli	a5,a3,0x21
+   10b00:	00000617          	auipc	a2,0x0
+   10b04:	6d860613          	addi	a2,a2,1752 # 111d8 <bootrom_main+0xe0c>
+   10b08:	0007c863          	bltz	a5,10b18 <bootrom_main+0x74c>
+   10b0c:	00000913          	li	s2,0
+   10b10:	00000617          	auipc	a2,0x0
+   10b14:	6b860613          	addi	a2,a2,1720 # 111c8 <bootrom_main+0xdfc>
+   10b18:	10000737          	lui	a4,0x10000
+   10b1c:	01470713          	addi	a4,a4,20 # 10000014 <_stack_top+0xffd8114>
+   10b20:	02000693          	li	a3,32
+   10b24:	100005b7          	lui	a1,0x10000
+   10b28:	00160613          	addi	a2,a2,1
+   10b2c:	00072783          	lw	a5,0(a4)
+   10b30:	0207f793          	andi	a5,a5,32
+   10b34:	fe078ce3          	beqz	a5,10b2c <bootrom_main+0x760>
+   10b38:	0006869b          	sext.w	a3,a3
+   10b3c:	00d5a023          	sw	a3,0(a1) # 10000000 <_stack_top+0xffd8100>
+   10b40:	00064683          	lbu	a3,0(a2)
+   10b44:	fe0692e3          	bnez	a3,10b28 <bootrom_main+0x75c>
+   10b48:	0000f617          	auipc	a2,0xf
+   10b4c:	4b860613          	addi	a2,a2,1208 # 20000 <sector0_buf>
+   10b50:	00090593          	mv	a1,s2
+   10b54:	00000513          	li	a0,0
+   10b58:	e4cff0ef          	jal	101a4 <sd_read_sector>
+   10b5c:	00050b93          	mv	s7,a0
+   10b60:	30051063          	bnez	a0,10e60 <bootrom_main+0xa94>
+   10b64:	0000f517          	auipc	a0,0xf
+   10b68:	49c52503          	lw	a0,1180(a0) # 20000 <sector0_buf>
+   10b6c:	544257b7          	lui	a5,0x54425
+   10b70:	10000737          	lui	a4,0x10000
+   10b74:	04d78793          	addi	a5,a5,77 # 5442504d <_stack_top+0x543fd14d>
+   10b78:	01470713          	addi	a4,a4,20 # 10000014 <_stack_top+0xffd8114>
+   10b7c:	04e00693          	li	a3,78
+   10b80:	00000617          	auipc	a2,0x0
+   10b84:	6f060613          	addi	a2,a2,1776 # 11270 <bootrom_main+0xea4>
+   10b88:	100005b7          	lui	a1,0x10000
+   10b8c:	0cf50c63          	beq	a0,a5,10c64 <bootrom_main+0x898>
+   10b90:	00160613          	addi	a2,a2,1
+   10b94:	00072783          	lw	a5,0(a4)
+   10b98:	0207f793          	andi	a5,a5,32
+   10b9c:	fe078ce3          	beqz	a5,10b94 <bootrom_main+0x7c8>
+   10ba0:	0006869b          	sext.w	a3,a3
+   10ba4:	00d5a023          	sw	a3,0(a1) # 10000000 <_stack_top+0xffd8100>
+   10ba8:	00064683          	lbu	a3,0(a2)
+   10bac:	fe0692e3          	bnez	a3,10b90 <bootrom_main+0x7c4>
+   10bb0:	00100993          	li	s3,1
+   10bb4:	01f99993          	slli	s3,s3,0x1f
+   10bb8:	00098c13          	mv	s8,s3
+   10bbc:	08000a13          	li	s4,128
+   10bc0:	20494cb7          	lui	s9,0x20494
+   10bc4:	645c8c93          	addi	s9,s9,1605 # 20494645 <_stack_top+0x2046c745>
+   10bc8:	00c0006f          	j	10bd4 <bootrom_main+0x808>
+   10bcc:	200c0c13          	addi	s8,s8,512
+   10bd0:	2f5a0063          	beq	s4,s5,10eb0 <bootrom_main+0xae4>
+   10bd4:	01540b3b          	addw	s6,s0,s5
+   10bd8:	000b0513          	mv	a0,s6
+   10bdc:	000c0613          	mv	a2,s8
+   10be0:	00090593          	mv	a1,s2
+   10be4:	dc0ff0ef          	jal	101a4 <sd_read_sector>
+   10be8:	015be7b3          	or	a5,s7,s5
+   10bec:	0007879b          	sext.w	a5,a5
+   10bf0:	001a8a9b          	addiw	s5,s5,1
+   10bf4:	3a051c63          	bnez	a0,10fac <bootrom_main+0xbe0>
+   10bf8:	fc079ae3          	bnez	a5,10bcc <bootrom_main+0x800>
+   10bfc:	000c2783          	lw	a5,0(s8)
+   10c00:	fd9796e3          	bne	a5,s9,10bcc <bootrom_main+0x800>
+   10c04:	004c2703          	lw	a4,4(s8)
+   10c08:	545247b7          	lui	a5,0x54524
+   10c0c:	15078793          	addi	a5,a5,336 # 54524150 <_stack_top+0x544fc250>
+   10c10:	faf71ee3          	bne	a4,a5,10bcc <bootrom_main+0x800>
+   10c14:	100006b7          	lui	a3,0x10000
+   10c18:	01468693          	addi	a3,a3,20 # 10000014 <_stack_top+0xffd8114>
+   10c1c:	04700793          	li	a5,71
+   10c20:	00000717          	auipc	a4,0x0
+   10c24:	6b870713          	addi	a4,a4,1720 # 112d8 <bootrom_main+0xf0c>
+   10c28:	100005b7          	lui	a1,0x10000
+   10c2c:	00170713          	addi	a4,a4,1
+   10c30:	0006a603          	lw	a2,0(a3)
+   10c34:	02067613          	andi	a2,a2,32
+   10c38:	fe060ce3          	beqz	a2,10c30 <bootrom_main+0x864>
+   10c3c:	0007879b          	sext.w	a5,a5
+   10c40:	00f5a023          	sw	a5,0(a1) # 10000000 <_stack_top+0xffd8100>
+   10c44:	00074783          	lbu	a5,0(a4)
+   10c48:	fe0792e3          	bnez	a5,10c2c <bootrom_main+0x860>
+   10c4c:	100107b7          	lui	a5,0x10010
+   10c50:	1e700713          	li	a4,487
+   10c54:	00e7a623          	sw	a4,12(a5) # 1001000c <_stack_top+0xffe810c>
+   10c58:	10500073          	wfi
+   10c5c:	10500073          	wfi
+   10c60:	ff9ff06f          	j	10c58 <bootrom_main+0x88c>
+   10c64:	0000fc17          	auipc	s8,0xf
+   10c68:	3acc6c03          	lwu	s8,940(s8) # 20010 <sector0_buf+0x10>
+   10c6c:	0000f997          	auipc	s3,0xf
+   10c70:	3ac9e983          	lwu	s3,940(s3) # 20018 <sector0_buf+0x18>
+   10c74:	0000f697          	auipc	a3,0xf
+   10c78:	3986e683          	lwu	a3,920(a3) # 2000c <sector0_buf+0xc>
+   10c7c:	0000f797          	auipc	a5,0xf
+   10c80:	3987e783          	lwu	a5,920(a5) # 20014 <sector0_buf+0x14>
+   10c84:	0000f417          	auipc	s0,0xf
+   10c88:	38042403          	lw	s0,896(s0) # 20004 <sector0_buf+0x4>
+   10c8c:	0000fa17          	auipc	s4,0xf
+   10c90:	37ca2a03          	lw	s4,892(s4) # 20008 <sector0_buf+0x8>
+   10c94:	020c1c13          	slli	s8,s8,0x20
+   10c98:	02099993          	slli	s3,s3,0x20
+   10c9c:	00dc6c33          	or	s8,s8,a3
+   10ca0:	00f9e9b3          	or	s3,s3,a5
+   10ca4:	01458713          	addi	a4,a1,20
+   10ca8:	04d00693          	li	a3,77
+   10cac:	00000617          	auipc	a2,0x0
+   10cb0:	55460613          	addi	a2,a2,1364 # 11200 <bootrom_main+0xe34>
+   10cb4:	00160613          	addi	a2,a2,1
+   10cb8:	00072783          	lw	a5,0(a4)
+   10cbc:	0207f793          	andi	a5,a5,32
+   10cc0:	fe078ce3          	beqz	a5,10cb8 <bootrom_main+0x8ec>
+   10cc4:	0006869b          	sext.w	a3,a3
+   10cc8:	00d5a023          	sw	a3,0(a1)
+   10ccc:	00064683          	lbu	a3,0(a2)
+   10cd0:	fe0692e3          	bnez	a3,10cb4 <bootrom_main+0x8e8>
+   10cd4:	10000737          	lui	a4,0x10000
+   10cd8:	01470713          	addi	a4,a4,20 # 10000014 <_stack_top+0xffd8114>
+   10cdc:	01c00693          	li	a3,28
+   10ce0:	10000537          	lui	a0,0x10000
+   10ce4:	ffc00593          	li	a1,-4
+   10ce8:	00d457bb          	srlw	a5,s0,a3
+   10cec:	00f7f793          	andi	a5,a5,15
+   10cf0:	00f487b3          	add	a5,s1,a5
+   10cf4:	0007c603          	lbu	a2,0(a5)
+   10cf8:	00072783          	lw	a5,0(a4)
+   10cfc:	0207f793          	andi	a5,a5,32
+   10d00:	fe078ce3          	beqz	a5,10cf8 <bootrom_main+0x92c>
+   10d04:	0006079b          	sext.w	a5,a2
+   10d08:	00f52023          	sw	a5,0(a0) # 10000000 <_stack_top+0xffd8100>
+   10d0c:	ffc6869b          	addiw	a3,a3,-4
+   10d10:	fcb69ce3          	bne	a3,a1,10ce8 <bootrom_main+0x91c>
+   10d14:	10000737          	lui	a4,0x10000
+   10d18:	01470713          	addi	a4,a4,20 # 10000014 <_stack_top+0xffd8114>
+   10d1c:	02000693          	li	a3,32
+   10d20:	00000617          	auipc	a2,0x0
+   10d24:	50060613          	addi	a2,a2,1280 # 11220 <bootrom_main+0xe54>
+   10d28:	100005b7          	lui	a1,0x10000
+   10d2c:	00160613          	addi	a2,a2,1
+   10d30:	00072783          	lw	a5,0(a4)
+   10d34:	0207f793          	andi	a5,a5,32
+   10d38:	fe078ce3          	beqz	a5,10d30 <bootrom_main+0x964>
+   10d3c:	0006869b          	sext.w	a3,a3
+   10d40:	00d5a023          	sw	a3,0(a1) # 10000000 <_stack_top+0xffd8100>
+   10d44:	00064683          	lbu	a3,0(a2)
+   10d48:	fe0692e3          	bnez	a3,10d2c <bootrom_main+0x960>
+   10d4c:	10000737          	lui	a4,0x10000
+   10d50:	01470713          	addi	a4,a4,20 # 10000014 <_stack_top+0xffd8114>
+   10d54:	01c00693          	li	a3,28
+   10d58:	10000537          	lui	a0,0x10000
+   10d5c:	ffc00593          	li	a1,-4
+   10d60:	00da57bb          	srlw	a5,s4,a3
+   10d64:	00f7f793          	andi	a5,a5,15
+   10d68:	00f487b3          	add	a5,s1,a5
+   10d6c:	0007c603          	lbu	a2,0(a5)
+   10d70:	00072783          	lw	a5,0(a4)
+   10d74:	0207f793          	andi	a5,a5,32
+   10d78:	fe078ce3          	beqz	a5,10d70 <bootrom_main+0x9a4>
+   10d7c:	0006079b          	sext.w	a5,a2
+   10d80:	00f52023          	sw	a5,0(a0) # 10000000 <_stack_top+0xffd8100>
+   10d84:	ffc6869b          	addiw	a3,a3,-4
+   10d88:	fcb69ce3          	bne	a3,a1,10d60 <bootrom_main+0x994>
+   10d8c:	10000737          	lui	a4,0x10000
+   10d90:	01470713          	addi	a4,a4,20 # 10000014 <_stack_top+0xffd8114>
+   10d94:	00d00693          	li	a3,13
+   10d98:	00000617          	auipc	a2,0x0
+   10d9c:	35860613          	addi	a2,a2,856 # 110f0 <bootrom_main+0xd24>
+   10da0:	100005b7          	lui	a1,0x10000
+   10da4:	00160613          	addi	a2,a2,1
+   10da8:	00072783          	lw	a5,0(a4)
+   10dac:	0207f793          	andi	a5,a5,32
+   10db0:	fe078ce3          	beqz	a5,10da8 <bootrom_main+0x9dc>
+   10db4:	0006869b          	sext.w	a3,a3
+   10db8:	00d5a023          	sw	a3,0(a1) # 10000000 <_stack_top+0xffd8100>
+   10dbc:	00064683          	lbu	a3,0(a2)
+   10dc0:	fe0692e3          	bnez	a3,10da4 <bootrom_main+0x9d8>
+   10dc4:	fffa079b          	addiw	a5,s4,-1
+   10dc8:	00200737          	lui	a4,0x200
+   10dcc:	04e7f263          	bgeu	a5,a4,10e10 <bootrom_main+0xa44>
+   10dd0:	013c67b3          	or	a5,s8,s3
+   10dd4:	0037f793          	andi	a5,a5,3
+   10dd8:	02079c63          	bnez	a5,10e10 <bootrom_main+0xa44>
+   10ddc:	800007b7          	lui	a5,0x80000
+   10de0:	00fc07b3          	add	a5,s8,a5
+   10de4:	40000737          	lui	a4,0x40000
+   10de8:	02e7f463          	bgeu	a5,a4,10e10 <bootrom_main+0xa44>
+   10dec:	020a1713          	slli	a4,s4,0x20
+   10df0:	01775793          	srli	a5,a4,0x17
+   10df4:	00300713          	li	a4,3
+   10df8:	018787b3          	add	a5,a5,s8
+   10dfc:	01e71713          	slli	a4,a4,0x1e
+   10e00:	00f76863          	bltu	a4,a5,10e10 <bootrom_main+0xa44>
+   10e04:	0189e663          	bltu	s3,s8,10e10 <bootrom_main+0xa44>
+   10e08:	00100b93          	li	s7,1
+   10e0c:	daf9eae3          	bltu	s3,a5,10bc0 <bootrom_main+0x7f4>
+   10e10:	10000737          	lui	a4,0x10000
+   10e14:	04900693          	li	a3,73
+   10e18:	00000617          	auipc	a2,0x0
+   10e1c:	41860613          	addi	a2,a2,1048 # 11230 <bootrom_main+0xe64>
+   10e20:	01470713          	addi	a4,a4,20 # 10000014 <_stack_top+0xffd8114>
+   10e24:	100005b7          	lui	a1,0x10000
+   10e28:	00160613          	addi	a2,a2,1
+   10e2c:	00072783          	lw	a5,0(a4)
+   10e30:	0207f793          	andi	a5,a5,32
+   10e34:	fe078ce3          	beqz	a5,10e2c <bootrom_main+0xa60>
+   10e38:	0006869b          	sext.w	a3,a3
+   10e3c:	00d5a023          	sw	a3,0(a1) # 10000000 <_stack_top+0xffd8100>
+   10e40:	00064683          	lbu	a3,0(a2)
+   10e44:	fe0692e3          	bnez	a3,10e28 <bootrom_main+0xa5c>
+   10e48:	100107b7          	lui	a5,0x10010
+   10e4c:	1e500713          	li	a4,485
+   10e50:	00e7a623          	sw	a4,12(a5) # 1001000c <_stack_top+0xffe810c>
+   10e54:	10500073          	wfi
+   10e58:	10500073          	wfi
+   10e5c:	ff9ff06f          	j	10e54 <bootrom_main+0xa88>
+   10e60:	10000737          	lui	a4,0x10000
+   10e64:	01470713          	addi	a4,a4,20 # 10000014 <_stack_top+0xffd8114>
+   10e68:	05300693          	li	a3,83
+   10e6c:	00000617          	auipc	a2,0x0
+   10e70:	37c60613          	addi	a2,a2,892 # 111e8 <bootrom_main+0xe1c>
+   10e74:	100005b7          	lui	a1,0x10000
+   10e78:	00160613          	addi	a2,a2,1
+   10e7c:	00072783          	lw	a5,0(a4)
+   10e80:	0207f793          	andi	a5,a5,32
+   10e84:	fe078ce3          	beqz	a5,10e7c <bootrom_main+0xab0>
+   10e88:	0006869b          	sext.w	a3,a3
+   10e8c:	00d5a023          	sw	a3,0(a1) # 10000000 <_stack_top+0xffd8100>
+   10e90:	00064683          	lbu	a3,0(a2)
+   10e94:	fe0692e3          	bnez	a3,10e78 <bootrom_main+0xaac>
+   10e98:	100107b7          	lui	a5,0x10010
+   10e9c:	1e400713          	li	a4,484
+   10ea0:	00e7a623          	sw	a4,12(a5) # 1001000c <_stack_top+0xffe810c>
+   10ea4:	10500073          	wfi
+   10ea8:	10500073          	wfi
+   10eac:	ff9ff06f          	j	10ea4 <bootrom_main+0xad8>
+   10eb0:	10000737          	lui	a4,0x10000
+   10eb4:	01470713          	addi	a4,a4,20 # 10000014 <_stack_top+0xffd8114>
+   10eb8:	04200693          	li	a3,66
+   10ebc:	00000617          	auipc	a2,0x0
+   10ec0:	45c60613          	addi	a2,a2,1116 # 11318 <bootrom_main+0xf4c>
+   10ec4:	100005b7          	lui	a1,0x10000
+   10ec8:	00160613          	addi	a2,a2,1
+   10ecc:	00072783          	lw	a5,0(a4)
+   10ed0:	0207f793          	andi	a5,a5,32
+   10ed4:	fe078ce3          	beqz	a5,10ecc <bootrom_main+0xb00>
+   10ed8:	0006869b          	sext.w	a3,a3
+   10edc:	00d5a023          	sw	a3,0(a1) # 10000000 <_stack_top+0xffd8100>
+   10ee0:	00064683          	lbu	a3,0(a2)
+   10ee4:	fe0692e3          	bnez	a3,10ec8 <bootrom_main+0xafc>
+   10ee8:	10000737          	lui	a4,0x10000
+   10eec:	01470713          	addi	a4,a4,20 # 10000014 <_stack_top+0xffd8114>
+   10ef0:	0009881b          	sext.w	a6,s3
+   10ef4:	01c00693          	li	a3,28
+   10ef8:	10000537          	lui	a0,0x10000
+   10efc:	ffc00593          	li	a1,-4
+   10f00:	00d857bb          	srlw	a5,a6,a3
+   10f04:	00f7f793          	andi	a5,a5,15
+   10f08:	00f487b3          	add	a5,s1,a5
+   10f0c:	0007c603          	lbu	a2,0(a5)
+   10f10:	00072783          	lw	a5,0(a4)
+   10f14:	0207f793          	andi	a5,a5,32
+   10f18:	fe078ce3          	beqz	a5,10f10 <bootrom_main+0xb44>
+   10f1c:	0006079b          	sext.w	a5,a2
+   10f20:	00f52023          	sw	a5,0(a0) # 10000000 <_stack_top+0xffd8100>
+   10f24:	ffc6869b          	addiw	a3,a3,-4
+   10f28:	fcb69ce3          	bne	a3,a1,10f00 <bootrom_main+0xb34>
+   10f2c:	10000737          	lui	a4,0x10000
+   10f30:	01470713          	addi	a4,a4,20 # 10000014 <_stack_top+0xffd8114>
+   10f34:	02e00693          	li	a3,46
+   10f38:	00000617          	auipc	a2,0x0
+   10f3c:	3f060613          	addi	a2,a2,1008 # 11328 <bootrom_main+0xf5c>
+   10f40:	100005b7          	lui	a1,0x10000
+   10f44:	00160613          	addi	a2,a2,1
+   10f48:	00072783          	lw	a5,0(a4)
+   10f4c:	0207f793          	andi	a5,a5,32
+   10f50:	fe078ce3          	beqz	a5,10f48 <bootrom_main+0xb7c>
+   10f54:	0006869b          	sext.w	a3,a3
+   10f58:	00d5a023          	sw	a3,0(a1) # 10000000 <_stack_top+0xffd8100>
+   10f5c:	00064683          	lbu	a3,0(a2)
+   10f60:	fe0692e3          	bnez	a3,10f44 <bootrom_main+0xb78>
+   10f64:	0330000f          	fence	rw,rw
+   10f68:	0000100f          	fence.i
+   10f6c:	05013403          	ld	s0,80(sp)
+   10f70:	05813083          	ld	ra,88(sp)
+   10f74:	04813483          	ld	s1,72(sp)
+   10f78:	04013903          	ld	s2,64(sp)
+   10f7c:	03013a03          	ld	s4,48(sp)
+   10f80:	02813a83          	ld	s5,40(sp)
+   10f84:	02013b03          	ld	s6,32(sp)
+   10f88:	01813b83          	ld	s7,24(sp)
+   10f8c:	01013c03          	ld	s8,16(sp)
+   10f90:	00813c83          	ld	s9,8(sp)
+   10f94:	00098793          	mv	a5,s3
+   10f98:	03813983          	ld	s3,56(sp)
+   10f9c:	00000593          	li	a1,0
+   10fa0:	00000513          	li	a0,0
+   10fa4:	06010113          	addi	sp,sp,96
+   10fa8:	00078067          	jr	a5
+   10fac:	10000737          	lui	a4,0x10000
+   10fb0:	01470713          	addi	a4,a4,20 # 10000014 <_stack_top+0xffd8114>
+   10fb4:	05300693          	li	a3,83
+   10fb8:	00000617          	auipc	a2,0x0
+   10fbc:	30060613          	addi	a2,a2,768 # 112b8 <bootrom_main+0xeec>
+   10fc0:	100005b7          	lui	a1,0x10000
+   10fc4:	00160613          	addi	a2,a2,1
+   10fc8:	00072783          	lw	a5,0(a4)
+   10fcc:	0207f793          	andi	a5,a5,32
+   10fd0:	fe078ce3          	beqz	a5,10fc8 <bootrom_main+0xbfc>
+   10fd4:	0006869b          	sext.w	a3,a3
+   10fd8:	00d5a023          	sw	a3,0(a1) # 10000000 <_stack_top+0xffd8100>
+   10fdc:	00064683          	lbu	a3,0(a2)
+   10fe0:	fe0692e3          	bnez	a3,10fc4 <bootrom_main+0xbf8>
+   10fe4:	10000737          	lui	a4,0x10000
+   10fe8:	01470713          	addi	a4,a4,20 # 10000014 <_stack_top+0xffd8114>
+   10fec:	01c00693          	li	a3,28
+   10ff0:	10000537          	lui	a0,0x10000
+   10ff4:	ffc00593          	li	a1,-4
+   10ff8:	00db57bb          	srlw	a5,s6,a3
+   10ffc:	00f7f793          	andi	a5,a5,15
+   11000:	00f487b3          	add	a5,s1,a5
+   11004:	0007c603          	lbu	a2,0(a5)
+   11008:	00072783          	lw	a5,0(a4)
+   1100c:	0207f793          	andi	a5,a5,32
+   11010:	fe078ce3          	beqz	a5,11008 <bootrom_main+0xc3c>
+   11014:	0006079b          	sext.w	a5,a2
+   11018:	00f52023          	sw	a5,0(a0) # 10000000 <_stack_top+0xffd8100>
+   1101c:	ffc6869b          	addiw	a3,a3,-4
+   11020:	fcb69ce3          	bne	a3,a1,10ff8 <bootrom_main+0xc2c>
+   11024:	10000737          	lui	a4,0x10000
+   11028:	01470713          	addi	a4,a4,20 # 10000014 <_stack_top+0xffd8114>
+   1102c:	00d00693          	li	a3,13
+   11030:	00000617          	auipc	a2,0x0
+   11034:	0c060613          	addi	a2,a2,192 # 110f0 <bootrom_main+0xd24>
+   11038:	100005b7          	lui	a1,0x10000
+   1103c:	00160613          	addi	a2,a2,1
+   11040:	00072783          	lw	a5,0(a4)
+   11044:	0207f793          	andi	a5,a5,32
+   11048:	fe078ce3          	beqz	a5,11040 <bootrom_main+0xc74>
+   1104c:	0006869b          	sext.w	a3,a3
+   11050:	00d5a023          	sw	a3,0(a1) # 10000000 <_stack_top+0xffd8100>
+   11054:	00064683          	lbu	a3,0(a2)
+   11058:	fe0692e3          	bnez	a3,1103c <bootrom_main+0xc70>
+   1105c:	100107b7          	lui	a5,0x10010
+   11060:	1e600713          	li	a4,486
+   11064:	00e7a623          	sw	a4,12(a5) # 1001000c <_stack_top+0xffe810c>
+   11068:	10500073          	wfi
+   1106c:	10500073          	wfi
+   11070:	ff9ff06f          	j	11068 <bootrom_main+0xc9c>
+   11074:	ffc00593          	li	a1,-4
+   11078:	fb0ff06f          	j	10828 <bootrom_main+0x45c>
+   1107c:	ffb00593          	li	a1,-5
+   11080:	fa8ff06f          	j	10828 <bootrom_main+0x45c>
+   11084:	ffd00593          	li	a1,-3
+   11088:	fa0ff06f          	j	10828 <bootrom_main+0x45c>
+   1108c:	ff900593          	li	a1,-7
+   11090:	f98ff06f          	j	10828 <bootrom_main+0x45c>
+   11094:	ff700593          	li	a1,-9
+   11098:	f90ff06f          	j	10828 <bootrom_main+0x45c>
+   1109c:	ff800593          	li	a1,-8
+   110a0:	f88ff06f          	j	10828 <bootrom_main+0x45c>
+   110a4:	ff500593          	li	a1,-11
+   110a8:	f80ff06f          	j	10828 <bootrom_main+0x45c>
+   110ac:	ff600593          	li	a1,-10
+   110b0:	f78ff06f          	j	10828 <bootrom_main+0x45c>
+   110b4:	ffe00593          	li	a1,-2
+   110b8:	f70ff06f          	j	10828 <bootrom_main+0x45c>
+   110bc:	fff00593          	li	a1,-1
+   110c0:	f68ff06f          	j	10828 <bootrom_main+0x45c>
+   110c4:	0000                	.insn	2, 0x0000
 	...

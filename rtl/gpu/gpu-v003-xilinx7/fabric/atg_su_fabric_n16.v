@@ -587,7 +587,7 @@ wire u_r0_idle, u_r1_idle, u_r2_idle, u_r3_idle;
 	generate
 	if (HAS_GFX != 0) begin : g_n16_gfx
 		atg_warp_dist #(.K(4)) u_wdist_root (
-			.clk(clk), .rst_n(rst_n),
+			.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort),
 			.p_vl_req(vl_req), .p_vl_gnt(vl_gnt), .p_vl_ptbase(vl_ptbase), .p_vl_avail(vl_avail),
 			.p_vl_we(vl_we), .p_vl_reg(vl_reg), .p_vl_lane(vl_lane), .p_vl_data(vl_data),
 			.p_vl_go(vl_go), .p_vl_mask(vl_mask), .p_vl_go_ptbase(vl_go_ptbase),
@@ -604,7 +604,7 @@ wire u_r0_idle, u_r1_idle, u_r2_idle, u_r3_idle;
 			.c_fl_go(c_fl_go), .c_fl_mask(w_fl_mask), .c_fl_info(w_fl_info)
 		);
 		atg_pt_exp_rt #(.K(4), .W(PT_W)) u_ptrt_root (
-			.clk(clk), .rst_n(rst_n),
+			.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort),
 			.c_valid(c_pt_exp_v), .c_ready(c_pt_exp_r), .c_data(c_pt_exp_d),
 			.p_valid(pt_exp_valid), .p_ready(pt_exp_ready), .p_data(pt_exp_packed)
 		);
@@ -640,7 +640,7 @@ wire u_r0_idle, u_r1_idle, u_r2_idle, u_r3_idle;
 
 	if (HAS_TU != 0) begin : g_n16_tu
 		atg_tx_rt #(.K(4), .TBIT(14)) u_txrt_root (
-			.clk(clk), .rst_n(rst_n),
+			.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort),
 			.c_tx_valid(c_tx_v), .c_tx_ready(c_tx_r), .c_tx_op(c_tx_op),
 			.c_tx_slot(c_tx_slot), .c_tx_samp_slot(c_tx_samp), .c_tx_vs(c_tx_vs), .c_tx_cs(c_tx_cs),
 			.c_tx_mask(c_tx_mask), .c_tx_coord(c_tx_coord), .c_tx_off(c_tx_off),
@@ -676,7 +676,7 @@ wire u_r0_idle, u_r1_idle, u_r2_idle, u_r3_idle;
 
 	if (HAS_ROP != 0) begin : g_n16_rop
 		atg_ex_rt #(.K(4)) u_exrt_root (
-			.clk(clk), .rst_n(rst_n),
+			.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort),
 			.c_ex_valid(c_ex_v), .c_ex_ready(c_ex_r), .c_ex_seq(c_ex_seq),
 			.c_ex_xy(c_ex_xy), .c_ex_mask(c_ex_mask), .c_ex_color(c_ex_col),
 			.c_ex_color1(c_ex_col1), .c_ex_has_src1(c_ex_hs1), .c_ex_depth(c_ex_dep),
@@ -703,7 +703,7 @@ wire u_r0_idle, u_r1_idle, u_r2_idle, u_r3_idle;
 	endgenerate
 
 	atg_atom_rt #(.K(4), .ATOM_AW(ADDR_W-2)) u_atomrt_root (
-		.clk(clk), .rst_n(rst_n),
+		.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort),
 		.c_at_valid(c_at_v), .c_at_ready(c_at_r), .c_at_op(c_at_op),
 		.c_at_addr(c_at_addr), .c_at_a(c_at_a), .c_at_b(c_at_b), .c_at_stage(c_at_stage),
 		.c_at_rsp_valid(c_at_rsp_v), .c_at_old(w_at_old), .c_at_error(w_at_err),

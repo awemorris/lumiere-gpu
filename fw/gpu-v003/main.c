@@ -44,10 +44,9 @@ main(void)
 	uint32_t irq;
 	uint32_t polls;
 
-	/* No heap, no object, no half-written µop packet. */
+	/* Clean session table, protection/MMU state, and µop FIFO state. */
 	main_state(FW_STATE_BOOT);
 	fw_heap_init();
-	fw_object_init();
 	fw_prot_init();
 	fw_mmu_init();
 	fw_uop_reset();
@@ -56,10 +55,10 @@ main(void)
 	hw_write(HW_FW_VERSION, FW_VERSION);
 	hw_write(HW_MBOX0 + 3u, main_data_check);
 	main_data_check = ~FW_DATA_CHECK;
-	main_state(FW_STATE_IDLE);
 
-	/* Zero any retained protected VRAM pages before releasing ring fetch. */
+	/* Zero any retained protected VRAM pages (reporting SCRUB / ALIVE) before IDLE. */
 	fw_pmem_boot_init();
+	main_state(FW_STATE_IDLE);
 
 	/* Packets, halts and the heartbeat, for ever. */
 	polls = 0;

@@ -541,9 +541,10 @@ wire [1:0] x_fault_b0, x_fault_b1;
 	assign x_fault_b1[0] = x_fault[1];
 	assign x_fault_b1[1] = x_fault[1];
 
+wire fw_active_eff, v_done_ring;
 wire [1:0] fw_act_b;
-	assign fw_act_b[0] = fw_active;
-	assign fw_act_b[1] = fw_active;
+	assign fw_act_b[0] = fw_active_eff;
+	assign fw_act_b[1] = fw_active_eff;
 
 wire [1:0] ring_fault_b, seq_fault_b;
 	assign ring_fault_b[0] = s_ring_fault;
@@ -1408,7 +1409,7 @@ assign v_tag = (v_hdr[7:0] != 8'd0) ? {3'd0, active_slot_5} : s_ring_v_tag;
 		.run(s_run), .halt(s_halt), .step(s_step), .open(open_ring),
 		.n_valid(s_n_valid_raw), .n_ready(s_n_ready_raw), .n_data(s_n_data_raw), .n_last(s_n_last),
 		.v_valid(v_valid), .v_addr(v_addr), .v_addr_hi(v_addr_hi), .v_dwords(v_dwords), .v_tag(s_ring_v_tag),
-		.v_hdr(v_hdr), .v_done(v_done),
+		.v_hdr(v_hdr), .v_done(v_done_ring),
 		.dma_req_valid(s_dma_req_valid), .dma_req_ready(1'b1),
 		.dma_src_base(s_dma_src_base), .dma_dst_base(s_dma_dst_base),
 		.dma_src_row_stride(s_dma_src_row_stride), .dma_dst_row_stride(s_dma_dst_row_stride),
@@ -1511,11 +1512,11 @@ reg step_active;
 				step_active <= 1'b0;
 		end
 	end
-wire s_seq_halt = lc_halting || s_seq_abort || (lc_halted && !step_active && !s_step);
+wire s_seq_halt = (lc_halting && !fw_active_eff) || s_seq_abort || (lc_halted && !step_active && !s_step);
 wire step_hold_n_w = !s_seq_halt;
 wire s_seq_halt_a_n = !s_seq_halt;
 
-wire s_fw_valid, s_fw_ready;
+wire s_fw_valid, s_fw_ready, s_fw_skid_valid;
 wire [31:0] s_fw_data;
 wire [6:0] s_fw_side;
 
@@ -1583,8 +1584,24 @@ wire [31:0] fw_out_next;
 	end
 assign fw_ready   = fw_in_ready;
 assign s_fw_valid = fw_out_valid;
+assign s_fw_skid_valid = fw_skid_valid;
 assign s_fw_data  = fw_out_data;
 assign s_fw_side  = fw_out_side;
+
+/* Hold class-V packet completion until UOP_FIFO, fw skid, and sequencer drain. */
+reg v_done_pend_r;
+wire fw_buf_busy   = s_fw_valid || s_fw_skid_valid || fw_valid;
+wire v_done_req    = (v_done && v_valid) || v_done_pend_r;
+assign v_done_ring   = v_done_req && !fw_buf_busy && !s_seq_busy;
+assign fw_active_eff = fw_active || v_done_req;
+	always @(posedge clk or posedge s_core_rst_inv) begin
+		if (s_core_rst_inv)
+			v_done_pend_r <= 1'b0;
+		else if (v_done_ring)
+			v_done_pend_r <= 1'b0;
+		else if (v_done && v_valid)
+			v_done_pend_r <= 1'b1;
+	end
 
 wire s_seq_cs_mesh;
 wire s_disp_pkt_clr, s_disp_pay_we, s_disp_enq_valid, s_disp_enq_ready;

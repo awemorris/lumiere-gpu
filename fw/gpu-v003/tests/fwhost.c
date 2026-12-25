@@ -6,23 +6,7 @@
  */
 
 /*
- * fwhost.c: the host side of the firmware's test bench (fwhost.h): the
- * control window, the line DMA and a model of the sequencer for the µops
- * the tests look at (SET_REG into STATE, BLIT of linear FILL, COPY and
- * the KEEP mask on the memory, the others only kept), and the writing of
- * frames as the driver stages them, and a model of session protection
- * (host_prot_enable: the window's PROT registers, SLOT_MAP, the grant
- * CAM and the MC's judgement of the DMA's checked lines and of writes to
- * the table).  With a trace file (host_trace_open)
- * each packet the firmware runs becomes a step of a scene for the
- * Verilator firmware harness (sim/verilator/fw_harness.cpp):
- *   C              a case starts (the GPU and its memory from reset)
- *   W addr n w...  n memory words the host wrote since the last step
- *   V tag n w...   the class V packet of n dwords (the ring's payload)
- *   U n w...       the µop words the firmware gave in the step
- *   E addr w       a result word the step left
- *   S idx w        at the case's end: a STATE word a SET_REG wrote
- *   N name         the case ends
+ * fwhost.c: host test bench for the pure GHCI 1.0/1.1 CP firmware (fw/gpu-v003/).
  */
 
 #include "fwhost.h"
@@ -34,7 +18,6 @@
 #include "../fw.h"
 #include "../hw.h"
 #include "../ghci_v003.h"
-#include "ghci_frame.h"
 #include "ghci_packets.h"
 #include "ghci_regs.h"
 #include "atg1_regs.h"
@@ -43,43 +26,23 @@ uint8_t host_mem[HOST_MEM_BYTES];
 uint32_t host_uops[HOST_UOP_WORDS];
 uint32_t host_uop_count;
 uint32_t host_state[HOST_STATE_WORDS];
-uint32_t host_results;
-uint32_t host_result_uops;
 uint32_t host_dones;
 int host_failures;
 
-/* The packet the window shows (PKT_ADDR, PKT_DWORDS). */
 static uint64_t host_pkt_addr;
 static uint32_t host_pkt_dwords;
-
-/* The ring packet's dword0 (PKT_HDR): 0 for a class V packet (host_ring). */
 static uint32_t host_pkt_hdr;
 
-/*
- * BIND_EPOCH: counts the SET_REGs of the session register the sequencer
- * has run.  While held, a SET_REG only counts as pending: the counter moves
- * when the hold is released.
- */
 #define HOST_REG_SESSION 0x1FCu
 static uint32_t host_bind_epoch;
 static uint32_t host_bind_pending;
 static int host_bind_hold;
 
-/* The µop packet being collected from the FIFO: where it starts in host_uops. */
 static uint32_t host_uop_start;
-
-/* The staging's write pointer, in words. */
-static uint32_t host_sp;
-
-/* The trace (NULL: none), the memory as the last step left it, the µops already traced. */
-static FILE *host_trace;
-static uint8_t *host_shadow;
-static uint32_t host_traced_uops;
-
-/* The STATE words a SET_REG wrote in the case. */
 static uint8_t host_state_set[HOST_STATE_WORDS];
+static uint32_t host_state_sel;
 
-/* What session protection did (host_prot_enable). */
+/* CAP_PROT telemetry */
 uint32_t host_prot_invs;
 uint32_t host_prot_selfs;
 uint32_t host_prot_checked;
@@ -87,6 +50,10 @@ uint32_t host_prot_refused;
 uint32_t host_prot_fault;
 
 /* v003 / GHCI 1.1 hardware telemetry & fault capture */
+uint32_t host_dma_read_cnt;
+uint32_t host_dma_write_cnt;
+uint32_t host_dma_read_lines;
+uint32_t host_dma_write_lines;
 uint32_t host_dma_nocache_cnt;
 uint32_t host_dma_prot_cnt;
 uint32_t host_dma_tbl_cnt;
@@ -98,6 +65,9 @@ uint64_t host_pmem_tbase;
 uint32_t host_pmem_invs;
 uint32_t host_mmu_tlb_invs;
 uint8_t  host_mmu_slot_prot[16];
+uint32_t host_fw_status_last;
+uint32_t host_fw_status_writes;
+uint32_t host_fw_status_scrub_seen;
 uint32_t host_fault_count;
 uint32_t host_last_fault_kind;
 uint32_t host_last_fault_tag;
@@ -112,9 +82,10 @@ uint32_t host_scissors[16][2];
 uint32_t host_rt_layer_stride[8];
 uint32_t host_lc_bank[512];
 uint32_t host_ds_resolve_kicks;
+uint32_t host_color_resolve_kicks;
 uint32_t host_l2_flushes;
 
-/* v003 hardware config state */
+/* Hardware config registers */
 static uint32_t host_caps_idx;
 static uint32_t host_caps_rom[1024];
 static uint32_t host_dev_caps_extra;
@@ -133,11 +104,6 @@ static uint32_t host_query_val;
 static uint32_t host_lc_ptr;
 static uint64_t host_ts_counter;
 
-/*
- * The protection model: the capability, the table (PROT_TABLE and the
- * granules it covers), SLOT_MAP, the CAM and the entry being written, and
- * the slot of the packet being run (latched when it is taken).
- */
 struct host_grant {
 	uint32_t valid;
 	uint32_t slot;
@@ -162,9 +128,6 @@ static uint32_t host_packet_slot;
 
 static void host_run_uop(const uint32_t *packet, uint32_t count);
 static void host_blit(void);
-static void host_step(uint32_t tag);
-static void host_trace_memory(void);
-static void host_trace_results(void);
 static int host_prot_dma(uint64_t address, uint32_t lines, uint32_t go);
 
 void
@@ -179,10 +142,10 @@ host_set_v11_caps(
 		host_caps_rom[GHCI_CAP_W_EXT_CAP_FEATURE] =
 			GHCI_CAP_FEAT_DUAL_SOURCE | GHCI_CAP_FEAT_DYNAMIC_BLEND |
 			GHCI_CAP_FEAT_INDIRECT_DRAW | GHCI_CAP_FEAT_SECONDARY_RING |
-			GHCI_CAP_FEAT_BLT_SCALE | (16u << 20); /* 16 KiB LDS */
+			GHCI_CAP_FEAT_BLT_SCALE | (16u << 20);
 		host_caps_rom[GHCI_CAP_W_EXT_CAP_FMT0] = GHCI_CAP_FMT0_ASTC;
 		host_caps_rom[GHCI_CAP_W_RESIDENT_WARPS] = 8u;
-		host_caps_rom[GHCI_CAP_W_FMT_LIMITS] = (246u << 16) | (15u << 4); /* 16 viewports */
+		host_caps_rom[GHCI_CAP_W_FMT_LIMITS] = (246u << 16) | (15u << 4);
 		host_caps_rom[GHCI_CAP_W_FMT_COUNT] = 214u;
 		host_caps_rom[GHCI_CAP_W_EXT_CAP_FEATURE2] =
 			GHCI_CAP2_VK13_PROFILE | GHCI_CAP2_SYNC2 | GHCI_CAP2_DEPTH_BOUNDS |
@@ -195,7 +158,7 @@ host_set_v11_caps(
 			GHCI_CAP2_MULTIVIEW | GHCI_CAP2_PROTECTED_MEMORY |
 			GHCI_CAP2_VULKAN_MEMORY_MODEL | GHCI_CAP2_SUBGROUP_SIZE_CONTROL;
 		host_caps_rom[GHCI_CAP_W_SHADER_STAGES] = GHCI_CAP_STAGE_MESH;
-		host_caps_rom[GHCI_CAP_W_TEX_LIMITS_3D] = (255u << 16) | 255u; /* 256 FB layers */
+		host_caps_rom[GHCI_CAP_W_TEX_LIMITS_3D] = (255u << 16) | 255u;
 		for (i = 0u; i < 0x76u; i++) {
 			if (i == 0x20u || i == 0x24u || i == 0x28u || i == 0x2Cu ||
 			    i == 0x10u || i == 0x18u || i == 0x34u || i == 0x3Cu ||
@@ -280,6 +243,18 @@ host_set_query_val(
 }
 
 void
+host_dma_counts_clear(void)
+{
+	host_dma_read_cnt = 0;
+	host_dma_write_cnt = 0;
+	host_dma_read_lines = 0;
+	host_dma_write_lines = 0;
+	host_dma_nocache_cnt = 0;
+	host_dma_prot_cnt = 0;
+	host_dma_tbl_cnt = 0;
+}
+
+void
 host_fault_clear(void)
 {
 	host_fault_count = 0;
@@ -300,20 +275,26 @@ host_soft_reset(void)
 {
 	memset(host_state, 0, sizeof(host_state));
 	memset(host_state_set, 0, sizeof(host_state_set));
+	host_state_sel = 0;
 	host_uop_count = 0;
 	host_uop_start = 0;
 	host_wdt_hold = 0;
 	host_prot_zero_done = 0;
+	host_fw_status_last = 0;
+	host_fw_status_writes = 0;
+	host_fw_status_scrub_seen = 0;
 	host_fault_log_en = 0;
 	host_fault_log_irqs = 0;
 	host_fault_clear();
+	host_dma_counts_clear();
 	memset(host_mmu_slot_prot, 0, sizeof(host_mmu_slot_prot));
+	fw_uop_reset();
 	fw_ghci_reset_state();
+	fw_ghci_bind_epoch_forget();
 	fw_mmu_init();
 	fw_pmem_boot_init();
 }
 
-/* Enables or disables the simulated HW_WALKER capability. */
 void
 host_walker_enable(
 	int enable)
@@ -321,19 +302,16 @@ host_walker_enable(
 	host_walker_has = enable ? 1 : 0;
 }
 
-/* Empties the memory, the µops and the STATE; no session protection. */
 void
 host_reset(void)
 {
 	memset(host_mem, 0, sizeof(host_mem));
 	memset(host_state, 0, sizeof(host_state));
+	memset(host_state_set, 0, sizeof(host_state_set));
+	host_state_sel = 0;
 	host_uop_count = 0;
 	host_uop_start = 0;
-	host_results = 0;
-	host_result_uops = 0;
 	host_dones = 0;
-	memset(host_state_set, 0, sizeof(host_state_set));
-	host_traced_uops = 0;
 	host_pkt_hdr = 0;
 	host_bind_epoch = 0;
 	host_bind_pending = 0;
@@ -351,9 +329,7 @@ host_reset(void)
 	host_prot_checked = 0;
 	host_prot_refused = 0;
 	host_prot_fault = 0;
-	host_dma_nocache_cnt = 0;
-	host_dma_prot_cnt = 0;
-	host_dma_tbl_cnt = 0;
+	host_dma_counts_clear();
 	host_last_dma_go = 0;
 	host_wdt_hold = 0;
 	host_wdt_hold_ever = 0;
@@ -362,6 +338,9 @@ host_reset(void)
 	host_pmem_invs = 0;
 	host_mmu_tlb_invs = 0;
 	memset(host_mmu_slot_prot, 0, sizeof(host_mmu_slot_prot));
+	host_fw_status_last = 0;
+	host_fw_status_writes = 0;
+	host_fw_status_scrub_seen = 0;
 	host_fault_log_en = 0;
 	host_fault_log_irqs = 0;
 	host_fault_clear();
@@ -370,12 +349,13 @@ host_reset(void)
 	memset(host_rt_layer_stride, 0, sizeof(host_rt_layer_stride));
 	memset(host_lc_bank, 0, sizeof(host_lc_bank));
 	host_ds_resolve_kicks = 0;
+	host_color_resolve_kicks = 0;
 	host_l2_flushes = 0;
 	host_caps_idx = 0;
 	host_dev_caps_extra = GHCI_CAP_BLT | GHCI_CAP_MSAA | (1u << 28) | (1u << 16) |
-			      (1u << 5) | (1u << 4) | (1u << 3); /* BLT, MSAA, MESH, NUM_SU=1, DUAL_SRC, SEC_RING, INDIRECT */
+			      (1u << 5) | (1u << 4) | (1u << 3);
 	host_units_mask = (1u << 6) | (1u << 5) | (1u << 4) | (1u << 3) | (1u << 2) | (1u << 1) | 1u;
-	host_su_caps_val = (63u << 16) | 8u; /* 63 regs, 8 resident warps */
+	host_su_caps_val = (63u << 16) | 8u;
 	host_va_bits_cfg = 32u;
 	host_pa_bits_cfg = 40u;
 	host_local_base = 0;
@@ -386,63 +366,11 @@ host_reset(void)
 	host_lc_ptr = 0u;
 	host_ts_counter = 1000ull;
 	host_set_v11_caps(1);
+	fw_uop_reset();
 	fw_ghci_reset_state();
-	if (host_trace == NULL)
-		return;
-	memset(host_shadow, 0, HOST_MEM_BYTES);
-	fprintf(host_trace, "C\n");
+	fw_ghci_bind_epoch_forget();
 }
 
-/* Writes the scene of the following cases to a file; gives 0, or -1 when it cannot. */
-int
-host_trace_open(
-	const char *path)
-{
-	host_shadow = calloc(HOST_MEM_BYTES, 1);
-	if (host_shadow == NULL)
-		return -1;
-	host_trace = fopen(path, "w");
-	if (host_trace == NULL)
-		return -1;
-	return 0;
-}
-
-/* Ends the trace's case: the STATE words the case set, then its name. */
-void
-host_trace_case(
-	const char *name)
-{
-	uint32_t index;
-
-	if (host_trace == NULL)
-		return;
-	for (index = 0; index < HOST_STATE_WORDS; index++) {
-		if (host_state_set[index] != 0)
-			fprintf(host_trace, "S %x %x\n", index, host_state[index]);
-	}
-	fprintf(host_trace, "N %s\n", name);
-}
-
-/* Closes the trace; gives 0, or -1 when a write failed. */
-int
-host_trace_close(void)
-{
-	int failed;
-
-	if (host_trace == NULL)
-		return 0;
-	failed = ferror(host_trace);
-	if (fclose(host_trace) != 0)
-		failed = 1;
-	host_trace = NULL;
-	free(host_shadow);
-	host_shadow = NULL;
-	if (failed)
-		return -1;
-	return 0;
-}
-
-/* Reads a word of the memory. */
 uint32_t
 host_peek(
 	uint32_t address)
@@ -453,7 +381,6 @@ host_peek(
 	return value;
 }
 
-/* Writes a word of the memory. */
 void
 host_poke(
 	uint32_t address,
@@ -462,7 +389,6 @@ host_poke(
 	memcpy(&host_mem[address], &value, 4);
 }
 
-/* The window: the registers the firmware reads. */
 uint32_t
 hw_read(
 	uint32_t index)
@@ -482,6 +408,8 @@ hw_read(
 		return 64;
 	case HW_DMA_STATUS:
 		return 0;
+	case HW_STATE_DATA:
+		return (host_state_sel < HOST_STATE_WORDS) ? host_state[host_state_sel] : 0u;
 	case HW_PROT_INFO:
 		if (!host_prot_has)
 			return 0;
@@ -531,13 +459,21 @@ hw_read(
 	}
 }
 
-/* The window: the registers the firmware writes. */
 void
 hw_write(
 	uint32_t index,
 	uint32_t value)
 {
 	switch (index) {
+	case HW_FW_STATUS:
+		host_fw_status_last = value;
+		host_fw_status_writes++;
+		if (((value >> 8) & 0xFFu) == FW_STATE_SCRUB)
+			host_fw_status_scrub_seen++;
+		return;
+	case HW_STATE_IDX:
+		host_state_sel = value & 0x3FFu;
+		return;
 	case HW_UOP:
 	case HW_UOP_LAST:
 		if (host_uop_count == HOST_UOP_WORDS) {
@@ -646,7 +582,6 @@ hw_write(
 	}
 }
 
-/* Gives the bench the PROT capability (the firmware reads it at fw_prot_init). */
 void
 host_prot_enable(
 	uint32_t slots,
@@ -658,7 +593,6 @@ host_prot_enable(
 	host_prot_grants = grants;
 }
 
-/* The driver writes PROT_TABLE: the table at tbase for the granules [g0, g1), zeroed. */
 void
 host_prot_table(
 	uint32_t tbase,
@@ -671,27 +605,23 @@ host_prot_table(
 	memset(&host_mem[tbase], 0, host_prot_table_bytes());
 }
 
-/* PROT_TABLE_BYTES: a byte per granule, in whole 4 KiB. */
 uint32_t
 host_prot_table_bytes(void)
 {
 	return (host_prot_g1 - host_prot_g0 + 4095u) & ~4095u;
 }
 
-/* The table's byte of an address's granule (0 outside it). */
 uint32_t
 host_prot_byte(
 	uint32_t address)
 {
-	uint32_t granule;
+	uint32_t granule = address >> 12;
 
-	granule = address >> 12;
 	if (host_prot_tbase == 0 || granule < host_prot_g0 || granule >= host_prot_g1)
 		return 0;
 	return host_mem[host_prot_tbase + granule - host_prot_g0];
 }
 
-/* A tag's slot in SLOT_MAP. */
 uint32_t
 host_prot_slot(
 	uint32_t tag)
@@ -707,7 +637,6 @@ host_prot_slot(
 	return 0u;
 }
 
-/* The valid CAM entries of a slot (0: of every slot) for exactly [address, address + bytes). */
 uint32_t
 host_prot_cam(
 	uint32_t slot,
@@ -715,9 +644,8 @@ host_prot_cam(
 	uint32_t bytes)
 {
 	uint32_t index;
-	uint32_t found;
+	uint32_t found = 0;
 
-	found = 0;
 	for (index = 0; index < HOST_PROT_CAM; index++) {
 		if (!host_cam[index].valid)
 			continue;
@@ -730,22 +658,17 @@ host_prot_cam(
 	return found;
 }
 
-/*
- * The MC's judgement of one access (docs/ghci.md section 11.6, design
- * §17.3): 1 when a checked request of the slot may make it.
- */
 int
 host_prot_allowed(
 	uint32_t slot,
 	uint32_t address,
 	int write)
 {
-	uint32_t granule;
+	uint32_t granule = address >> 12;
 	uint32_t byte;
 	uint32_t index;
 	struct host_grant *grant;
 
-	granule = address >> 12;
 	if (host_prot_tbase == 0 || granule < host_prot_g0 || granule >= host_prot_g1)
 		return 0;
 	byte = host_mem[host_prot_tbase + granule - host_prot_g0];
@@ -763,7 +686,6 @@ host_prot_allowed(
 	return 0;
 }
 
-/* The MC's checks of a DMA's lines; 0, or -1 when a line is refused. */
 static int
 host_prot_dma(
 	uint64_t address,
@@ -796,7 +718,6 @@ host_prot_dma(
 	return 0;
 }
 
-/* The line DMA on the memory. */
 int
 hw_host_dma(
 	uint64_t address,
@@ -809,6 +730,14 @@ hw_host_dma(
 	int error;
 
 	host_last_dma_go = go;
+	write = (go & HW_DMA_GO_WRITE) != 0;
+	if (write) {
+		host_dma_write_cnt++;
+		host_dma_write_lines += lines;
+	} else {
+		host_dma_read_cnt++;
+		host_dma_read_lines += lines;
+	}
 	if ((go & HW_DMA_GO_NOCACHE) != 0u)
 		host_dma_nocache_cnt++;
 	if ((go & HW_DMA_GO_PROT) != 0u)
@@ -829,116 +758,22 @@ hw_host_dma(
 		host_check(0, "a DMA outside the memory");
 		return -1;
 	}
-	write = (go & HW_DMA_GO_WRITE) != 0;
 	error = host_prot_dma(address, lines, go);
 	if (error != 0) {
 		if (!write)
 			memset(dmem, 0, bytes);
 		return -1;
 	}
-	if (write) {
+	if (write)
 		memcpy(&host_mem[address], dmem, bytes);
-	} else {
+	else
 		memcpy(dmem, &host_mem[address], bytes);
-	}
 	return 0;
 }
 
-/* Starts a frame in the staging. */
-void
-host_frame_begin(void)
-{
-	host_sp = 0;
-	memset(&host_mem[HOST_RESULTS], 0xFF, 0x1000);
-}
-
-/* A staged word. */
-void
-host_u32(
-	uint32_t value)
-{
-	host_poke(HOST_STAGING + host_sp * 4u, value);
-	host_sp++;
-}
-
-/* A staged u64, low word first. */
-void
-host_u64(
-	uint64_t value)
-{
-	host_u32((uint32_t)value);
-	host_u32((uint32_t)(value >> 32));
-}
-
-/* A staged command's envelope with a result record. */
-void
-host_record(
-	uint32_t number,
-	uint32_t index)
-{
-	host_u32(number);
-	host_u32(GHCI_V_REPLY);
-	host_u32(index);
-}
-
-/* A staged recorded command's envelope (no result). */
-void
-host_cmd(
-	uint32_t number)
-{
-	host_u32(number);
-	host_u32(0);
-	host_u32(GHCI_FRAME_NO_RESULT);
-}
-
-/* Runs the staged frame as one GHCI_FRAME packet; gives the frame's status. */
-uint32_t
-host_frame_run(
-	uint32_t tag,
-	uint32_t records)
-{
-	uint32_t packet[8];
-	uint32_t index;
-
-	packet[0] = GHCI_GPU_OP_FRAME;
-	packet[1] = GHCI_V_RESULT;
-	packet[2] = HOST_FRAME_RESULT;
-	packet[3] = HOST_STAGING;
-	packet[4] = 0;
-	packet[5] = host_sp * 4u;
-	packet[6] = HOST_RESULTS;
-	packet[7] = records;
-	for (index = 0; index < 8u; index++)
-		host_poke(HOST_PACKET + index * 4u, packet[index]);
-	host_pkt_addr = HOST_PACKET;
-	host_pkt_dwords = 8;
-	host_step(tag);
-	return host_peek(HOST_FRAME_RESULT);
-}
-
-/* Runs one ring packet of a gpu-op with its arguments; its result goes to HOST_FRAME_RESULT + 16. */
-void
-host_ring(
-	uint32_t tag,
-	uint32_t number,
-	const uint32_t *args,
-	uint32_t count)
-{
-	uint32_t index;
-
-	host_poke(HOST_PACKET, number);
-	host_poke(HOST_PACKET + 4u, GHCI_V_RESULT);
-	host_poke(HOST_PACKET + 8u, HOST_FRAME_RESULT + 16u);
-	for (index = 0; index < count; index++)
-		host_poke(HOST_PACKET + 12u + index * 4u, args[index]);
-	host_pkt_addr = HOST_PACKET;
-	host_pkt_dwords = 3u + count;
-	host_step(tag);
-}
-
 /*
- * Runs a raw ring packet (a GHCI command of `hdr`: its opcode, size and
- * flags) with the dwords after the header.
+ * Runs a structured GHCI ring packet (`hdr`: opcode [7:0], total dwords [15:8],
+ * flags [31:16]) with `count` payload dwords after the header.
  */
 void
 host_raw(
@@ -954,11 +789,11 @@ host_raw(
 	host_pkt_addr = HOST_PACKET;
 	host_pkt_dwords = count;
 	host_pkt_hdr = hdr;
-	host_step(tag);
+	host_packet_slot = host_prot_slot(tag);
+	fw_packet_run(tag);
 	host_pkt_hdr = 0;
 }
 
-/* Sets the BIND_EPOCH the hardware shows (a board reset, or a bind that is not the firmware's). */
 void
 host_bind_epoch_set(
 	uint32_t value)
@@ -967,7 +802,6 @@ host_bind_epoch_set(
 	host_bind_pending = 0;
 }
 
-/* Holds the counter (the session SET_REGs are pending) or releases it: the pending ones count. */
 void
 host_bind_epoch_hold(
 	int hold)
@@ -979,7 +813,6 @@ host_bind_epoch_hold(
 	}
 }
 
-/* Whether a SET_REG wrote the STATE word in the case. */
 int
 host_state_written(
 	uint32_t index)
@@ -987,134 +820,6 @@ host_state_written(
 	return index < HOST_STATE_WORDS && host_state_set[index] != 0;
 }
 
-/* Runs the packet the window shows; with a trace, as a step of the scene. */
-static void
-host_step(
-	uint32_t tag)
-{
-	uint32_t index;
-
-	/* The packet's slot, as the CP latches it when the firmware takes the packet. */
-	host_packet_slot = host_prot_slot(tag);
-
-	if (host_trace == NULL) {
-		fw_packet_run(tag);
-		return;
-	}
-
-	/* What the host wrote, then the packet. */
-	host_trace_memory();
-	fprintf(host_trace, "V %x %x", tag, host_pkt_dwords);
-	for (index = 0; index < host_pkt_dwords; index++)
-		fprintf(host_trace, " %x", host_peek(host_pkt_addr + index * 4u));
-	fprintf(host_trace, "\n");
-
-	fw_packet_run(tag);
-
-	/* The µops of the step, the results, and the memory as the step left it. */
-	fprintf(host_trace, "U %x", host_uop_count - host_traced_uops);
-	for (index = host_traced_uops; index < host_uop_count; index++)
-		fprintf(host_trace, " %x", host_uops[index]);
-	fprintf(host_trace, "\n");
-	host_traced_uops = host_uop_count;
-	host_trace_results();
-	memcpy(host_shadow, host_mem, HOST_MEM_BYTES);
-}
-
-/* The trace's W lines: the runs of words that differ from the shadow. */
-static void
-host_trace_memory(void)
-{
-	uint32_t address;
-	uint32_t end;
-	uint32_t run;
-	int changed;
-
-	address = 0;
-	while (address < HOST_MEM_BYTES) {
-		/* The next word that differs. */
-		changed = memcmp(&host_mem[address], &host_shadow[address], 4);
-		if (changed == 0) {
-			address += 4u;
-			continue;
-		}
-
-		/* Its run, to 64 words. */
-		end = address + 4u;
-		while (end < HOST_MEM_BYTES && end - address < 256u) {
-			changed = memcmp(&host_mem[end], &host_shadow[end], 4);
-			if (changed == 0)
-				break;
-			end += 4u;
-		}
-		fprintf(host_trace, "W %x %x", address, (end - address) / 4u);
-		for (run = address; run < end; run += 4u)
-			fprintf(host_trace, " %x", host_peek(run));
-		fprintf(host_trace, "\n");
-		address = end;
-	}
-}
-
-/* The trace's E lines: the packet's result record and a frame's records. */
-static void
-host_trace_results(void)
-{
-	uint32_t number;
-	uint32_t result;
-	uint32_t records;
-	uint32_t base;
-	uint32_t index;
-
-	number = host_peek(host_pkt_addr);
-	if ((host_peek(host_pkt_addr + 4u) & GHCI_V_RESULT) == 0)
-		return;
-	result = host_peek(host_pkt_addr + 8u);
-	fprintf(host_trace, "E %x %x\nE %x %x\n", result, host_peek(result), result + 4u, host_peek(result + 4u));
-
-	/* INIT's and the diagnostics' reply; not where INIT's packet was, which the harness's ring decides. */
-	if (number == GHCI_GPU_OP_INIT ||
-	    number == GHCI_GPU_OP_DIAG_ECHO ||
-	    number == GHCI_GPU_OP_DIAG_WRITE ||
-	    number == GHCI_GPU_OP_DIAG_SUM) {
-		for (index = 2u; index < GHCI_REPLY_WORDS; index++) {
-			if (number == GHCI_GPU_OP_INIT && index == GHCI_INIT_PACKET)
-				continue;
-			fprintf(host_trace, "E %x %x\n", result + index * 4u, host_peek(result + index * 4u));
-		}
-		return;
-	}
-	if (number != GHCI_GPU_OP_FRAME)
-		return;
-	base = host_peek(host_pkt_addr + 24u);
-	records = host_peek(host_pkt_addr + 28u);
-	for (index = 0; index < records * 2u; index++)
-		fprintf(host_trace, "E %x %x\n", base + index * 4u, host_peek(base + index * 4u));
-}
-
-/* A staged command's result status. */
-int32_t
-host_result(
-	uint32_t index)
-{
-	return (int32_t)host_peek(HOST_RESULTS + index * 8u);
-}
-
-/* A staged command's result aux word. */
-uint32_t
-host_result_aux(
-	uint32_t index)
-{
-	return host_peek(HOST_RESULTS + index * 8u + 4u);
-}
-
-/* The last ring packet's status. */
-int32_t
-host_ring_result(void)
-{
-	return (int32_t)host_peek(HOST_FRAME_RESULT + 16u);
-}
-
-/* Counts a failed check. */
 void
 host_check(
 	int condition,
@@ -1126,20 +831,21 @@ host_check(
 	printf("  FAIL %s\n", what);
 }
 
-/* The index of the next µop packet header of an op (class 0) from a word, or the count. */
 uint32_t
 host_uop_find(
 	uint32_t op,
 	uint32_t from)
 {
-	uint32_t index;
-	uint32_t word;
+	uint32_t index = 0;
 
-	index = 0;
 	while (index < host_uop_count) {
-		word = host_uops[index];
+		uint32_t word = host_uops[index];
 		if (word == 0x00000633u) {
 			index += 6u;
+			continue;
+		}
+		if (word == 0x0004053Cu) {
+			index += 5u;
 			continue;
 		}
 		if (index >= from && GHCI_PKT_GET_CLASS(word) == GHCI_PKT_CLASS_STD && ((word >> 24) & 0x3Fu) == op)
@@ -1149,16 +855,13 @@ host_uop_find(
 	return host_uop_count;
 }
 
-/* The number of µop packets of an op. */
 uint32_t
 host_uops_of(
 	uint32_t op)
 {
-	uint32_t index;
-	uint32_t count;
+	uint32_t count = 0;
+	uint32_t index = host_uop_find(op, 0);
 
-	count = 0;
-	index = host_uop_find(op, 0);
 	while (index < host_uop_count) {
 		count++;
 		index = host_uop_find(op, index + 1u);
@@ -1166,7 +869,6 @@ host_uops_of(
 	return count;
 }
 
-/* The sequencer's model of one µop packet. */
 static void
 host_run_uop(
 	const uint32_t *packet,
@@ -1179,6 +881,16 @@ host_run_uop(
 		host_l2_flushes++;
 		return;
 	}
+	if (packet[0] == 0x0004053Cu && count == 5u) {
+		uint64_t pa = ((uint64_t)packet[2] << 32) | packet[1];
+		if (pa + 8ull <= HOST_MEM_BYTES) {
+			host_poke((uint32_t)pa, packet[3]);
+			host_poke((uint32_t)pa + 4u, packet[4]);
+		} else {
+			host_check(0, "CMD_WRITE_MEM64 outside host_mem");
+		}
+		return;
+	}
 	if (GHCI_PKT_GET_CLASS(packet[0]) != GHCI_PKT_CLASS_STD) {
 		host_check(0, "a µop packet of another class in the FIFO");
 		return;
@@ -1188,6 +900,13 @@ host_run_uop(
 		return;
 	}
 	op = (packet[0] >> 24) & 0x3Fu;
+	/* Check non-collision with atg_cp_seq.v GHCI-header decode (Minor 13). */
+	if (op != 0x3Fu) {
+		uint32_t n = packet[0] & 0xFFu;
+		uint32_t fl = (packet[0] >> 8) & 0xFFu;
+		if (fl != 0u && ((n >= 0x10u && n <= 0x18u) || (n >= 0x20u && n <= 0x46u)))
+			host_check(0, "class-0 uop collides with GHCI header decode");
+	}
 	if (op == 0x3Fu) {
 		host_fault_count++;
 		host_last_fault_tag = (packet[0] >> 16) & 0xFFu;
@@ -1239,14 +958,24 @@ host_run_uop(
 	if (op == GHCI_OP_BLIT)
 		host_blit();
 
-	/* RESULT and QUERY write their words (the counter of the model is host_query_val). */
 	if (op == GHCI_OP_RESULT && count == 4u) {
-		host_poke(packet[1], packet[2]);
-		host_poke(packet[1] + 4u, packet[3]);
+		if ((uint64_t)packet[1] + 8ull <= HOST_MEM_BYTES) {
+			host_poke(packet[1], packet[2]);
+			host_poke(packet[1] + 4u, packet[3]);
+		} else {
+			host_check(0, "OP_RESULT outside host_mem");
+		}
 	}
 	if (op == GHCI_OP_QUERY && (count == 2u || count == 3u) && (packet[0] & 0x100u) == 0) {
-		host_poke(packet[1], host_query_val);
-		host_poke(packet[1] + 4u, 0);
+		uint64_t qpa = (uint64_t)packet[1];
+		if (host_walker_has && host_state[0x1FBu] != 0u) {
+			if (fw_mmu_translate_ex(ghci_bound_session(), qpa, 1, &qpa, NULL) != 0)
+				return;
+		}
+		if (qpa + 8ull <= HOST_MEM_BYTES) {
+			host_poke((uint32_t)qpa, host_query_val);
+			host_poke((uint32_t)qpa + 4u, 0);
+		}
 	}
 }
 
@@ -1256,48 +985,63 @@ host_f32_ord(uint32_t f)
 	return (f & 0x80000000u) ? ~f : (f | 0x80000000u);
 }
 
-/* The blitter's model: linear FILL, COPY (with KEEP), and GHCI 1.1 DS_RESOLVE. */
+static int
+host_blit_xlate(
+	uint64_t va,
+	uint32_t bytes,
+	int is_write,
+	uint64_t *pa_out)
+{
+	uint64_t pa = va;
+
+	if (host_walker_has && host_state[0x1FBu] != 0u) {
+		if (fw_mmu_translate_ex(ghci_bound_session(), va, is_write, &pa, NULL) != 0)
+			return -1;
+	}
+	if (pa >= HOST_MEM_BYTES || bytes > HOST_MEM_BYTES - pa)
+		return -1;
+	*pa_out = pa;
+	return 0;
+}
+
 static void
 host_blit(void)
 {
-	uint32_t op;
-	uint32_t ps;
-	uint32_t width;
-	uint32_t height;
-	uint32_t x;
-	uint32_t y;
-	uint32_t byte;
-	uint32_t keep;
-	uint32_t dst;
-	uint32_t src;
+	uint32_t op = host_state[GHCI_S_BLT_OP];
+	uint32_t kind = op & 7u;
+	uint32_t ps = 4u;
+	uint32_t keep = (op >> 16) & 0xFu;
+	uint32_t width = host_state[GHCI_S_BLT_SIZE] & 0xFFFFu;
+	uint32_t height = host_state[GHCI_S_BLT_SIZE] >> 16;
+	uint64_t dst_base = ((uint64_t)host_state[GHCI_S_BLT_DST_BASE_HI] << 32) | host_state[GHCI_S_BLT_DST_BASE];
+	uint64_t src_base = ((uint64_t)host_state[GHCI_S_BLT_SRC_BASE_HI] << 32) | host_state[GHCI_S_BLT_SRC_BASE];
+	uint32_t dst_stride = host_state[GHCI_S_BLT_DST_STRIDE];
+	uint32_t src_stride = host_state[GHCI_S_BLT_SRC_STRIDE];
+	uint32_t dst_x0 = host_state[GHCI_S_BLT_DST_XY] & 0xFFFFu;
+	uint32_t dst_y0 = host_state[GHCI_S_BLT_DST_XY] >> 16;
+	uint32_t src_x0 = host_state[GHCI_S_BLT_SRC_XY] & 0xFFFFu;
+	uint32_t src_y0 = host_state[GHCI_S_BLT_SRC_XY] >> 16;
+	uint32_t x, y, byte;
 	uint8_t pixel[16];
-	uint8_t *to;
 
-	op = host_state[GHCI_S_BLT_OP];
-	ps = 4;
 	switch ((op >> 8) & 3u) {
-	case 1:
-		ps = 2;
-		break;
-	case 2:
-		ps = 8;
-		break;
-	case 3:
-		ps = 1;
-		break;
+	case 1: ps = 2u; break;
+	case 2: ps = 8u; break;
+	case 3: ps = 1u; break;
 	default:
 		if ((op >> 13) & 1u)
-			ps = 16;
+			ps = 16u;
 		break;
 	}
-	keep = (op >> 16) & 0xFu;
-	width = host_state[GHCI_S_BLT_SIZE] & 0xFFFFu;
-	height = host_state[GHCI_S_BLT_SIZE] >> 16;
+	if (keep != 0u && ps != 4u && ps != 8u) {
+		host_check(0, "BLT KEEP on non-4B/8B pixel");
+		return;
+	}
 	memcpy(pixel, &host_state[GHCI_S_BLT_COLOR], 4);
 	memcpy(pixel + 4, &host_state[0x00C], 12);
 
-	/* GHCI 1.1 hardware DS resolve emulation (S_BLT_DS_RESOLVE 0x1F9) */
-	if ((op & 7u) == GHCI_BLT_RESOLVE && (host_state[GHCI_S_BLT_DS_RESOLVE] & (1u << 31)) != 0u) {
+	/* Hardware DS resolve emulation (S_BLT_DS_RESOLVE 0x1F9) */
+	if (kind == GHCI_BLT_RESOLVE && (host_state[GHCI_S_BLT_DS_RESOLVE] & (1u << 31)) != 0u) {
 		uint32_t dsr = host_state[GHCI_S_BLT_DS_RESOLVE];
 		uint32_t dm = dsr & 7u;
 		uint32_t sm = (dsr >> 4) & 7u;
@@ -1308,14 +1052,17 @@ host_blit(void)
 		host_ds_resolve_kicks++;
 		for (y = 0u; y < height; y++) {
 			for (x = 0u; x < width; x++) {
-				uint32_t s_off = host_state[GHCI_S_BLT_SRC_BASE] +
-					(y + (host_state[GHCI_S_BLT_SRC_XY] >> 16)) * host_state[GHCI_S_BLT_SRC_STRIDE] +
-					(x + (host_state[GHCI_S_BLT_SRC_XY] & 0xFFFFu)) * nsamp * ps;
-				uint32_t d_off = host_state[GHCI_S_BLT_DST_BASE] +
-					(y + (host_state[GHCI_S_BLT_DST_XY] >> 16)) * host_state[GHCI_S_BLT_DST_STRIDE] +
-					(x + (host_state[GHCI_S_BLT_DST_XY] & 0xFFFFu)) * ps;
-				uint8_t *sp = &host_mem[s_off];
-				uint8_t *dp = &host_mem[d_off];
+				uint64_t s_va = src_base + (uint64_t)(y + src_y0) * src_stride + (uint64_t)(x + src_x0) * nsamp * ps;
+				uint64_t d_va = dst_base + (uint64_t)(y + dst_y0) * dst_stride + (uint64_t)(x + dst_x0) * ps;
+				uint64_t s_pa, d_pa;
+				uint8_t *sp, *dp;
+				if (host_blit_xlate(s_va, nsamp * ps, 0, &s_pa) != 0 ||
+				    host_blit_xlate(d_va, ps, 1, &d_pa) != 0) {
+					host_check(0, "DS resolve outside memory");
+					return;
+				}
+				sp = &host_mem[s_pa];
+				dp = &host_mem[d_pa];
 				if (fmt == GHCI_FMT_D16_UNORM) {
 					uint16_t v0;
 					memcpy(&v0, sp, 2u);
@@ -1374,29 +1121,66 @@ host_blit(void)
 		}
 		return;
 	}
-	if ((op & 7u) > 1u)
+
+	/* Hardware color MSAA resolve (atg_blt_rsv.v) */
+	if (kind == GHCI_BLT_RESOLVE) {
+		uint32_t rsv = host_state[GHCI_S_BLT_RESOLVE];
+		uint32_t nsamp = ((rsv & 0xFu) == 1u) ? 2u : 4u;
+		uint32_t avg = (rsv >> 4) & 0xFu;
+		uint32_t i;
+		host_color_resolve_kicks++;
+		for (y = 0u; y < height; y++) {
+			for (x = 0u; x < width; x++) {
+				uint64_t s_va = src_base + (uint64_t)(y + src_y0) * src_stride + (uint64_t)(x + src_x0) * nsamp * ps;
+				uint64_t d_va = dst_base + (uint64_t)(y + dst_y0) * dst_stride + (uint64_t)(x + dst_x0) * ps;
+				uint64_t s_pa, d_pa;
+				uint8_t *sp, *dp;
+				if (host_blit_xlate(s_va, nsamp * ps, 0, &s_pa) != 0 ||
+				    host_blit_xlate(d_va, ps, 1, &d_pa) != 0) {
+					host_check(0, "color resolve outside memory");
+					return;
+				}
+				sp = &host_mem[s_pa];
+				dp = &host_mem[d_pa];
+				if (avg == 0u && ps <= 4u) {
+					for (byte = 0u; byte < ps; byte++) {
+						uint32_t sum = 0u;
+						for (i = 0u; i < nsamp; i++)
+							sum += sp[i * ps + byte];
+						dp[byte] = (uint8_t)((sum + (nsamp >> 1)) / nsamp);
+					}
+				} else {
+					memcpy(dp, sp, ps);
+				}
+			}
+		}
 		return;
+	}
+
+	if (kind > 1u)
+		return;
+
 	for (y = 0; y < height; y++) {
 		for (x = 0; x < width; x++) {
-			dst = host_state[GHCI_S_BLT_DST_BASE] +
-			    (y + (host_state[GHCI_S_BLT_DST_XY] >> 16)) * host_state[GHCI_S_BLT_DST_STRIDE] +
-			    (x + (host_state[GHCI_S_BLT_DST_XY] & 0xFFFFu)) * ps;
-			src = host_state[GHCI_S_BLT_SRC_BASE] +
-			    (y + (host_state[GHCI_S_BLT_SRC_XY] >> 16)) * host_state[GHCI_S_BLT_SRC_STRIDE] +
-			    (x + (host_state[GHCI_S_BLT_SRC_XY] & 0xFFFFu)) * ps;
-			if (dst + ps > HOST_MEM_BYTES || src + ps > HOST_MEM_BYTES) {
-				host_check(0, "a blit outside the memory");
+			uint64_t d_va = dst_base + (uint64_t)(y + dst_y0) * dst_stride + (uint64_t)(x + dst_x0) * ps;
+			uint64_t d_pa, s_pa = 0ull;
+			uint8_t *to;
+			if (host_blit_xlate(d_va, ps, 1, &d_pa) != 0) {
+				host_check(0, "a blit dst outside the memory");
 				return;
 			}
-			to = &host_mem[dst];
+			if (kind != GHCI_BLT_FILL) {
+				uint64_t s_va = src_base + (uint64_t)(y + src_y0) * src_stride + (uint64_t)(x + src_x0) * ps;
+				if (host_blit_xlate(s_va, ps, 0, &s_pa) != 0) {
+					host_check(0, "a blit src outside the memory");
+					return;
+				}
+			}
+			to = &host_mem[d_pa];
 			for (byte = 0; byte < ps; byte++) {
 				if (ps == 4u && ((keep >> byte) & 1u) != 0)
 					continue;
-				if ((op & 7u) == GHCI_BLT_FILL) {
-					to[byte] = pixel[byte];
-				} else {
-					to[byte] = host_mem[src + byte];
-				}
+				to[byte] = (kind == GHCI_BLT_FILL) ? pixel[byte] : host_mem[s_pa + byte];
 			}
 		}
 	}

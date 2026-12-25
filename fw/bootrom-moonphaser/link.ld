@@ -1,7 +1,7 @@
 /*
  * Moonphaser SoC v1 BootROM Linker Script
  *   BootROM : 0x0001_0000 - 0x0001_7FFF (32 KiB, RESET_PC = 0x0001_0000)
- *   OCM     : 0x0002_0000 - 0x0002_7FFF (32 KiB, stack + scratchpad)
+ *   OCM     : 0x0002_0000 - 0x0002_7FFF (32 KiB, stack + scratchpad + reset-cleared mailbox)
  */
 
 OUTPUT_ARCH(riscv)
@@ -15,26 +15,27 @@ MEMORY
 
 SECTIONS
 {
-	.text : {
+	.text : ALIGN(8) {
 		*(.text.init)
 		*(.text .text.*)
 		. = ALIGN(8);
 	} > ROM
 
-	.rodata : {
+	.rodata : ALIGN(8) {
 		*(.rodata .rodata.* .srodata .srodata.*)
 		. = ALIGN(8);
 	} > ROM
 
-	_data_lma = LOADADDR(.data);
-	.data : {
+	.data : ALIGN(8) {
 		_data_start = .;
 		*(.data .data.* .sdata .sdata.*)
 		. = ALIGN(8);
 		_data_end = .;
 	} > OCM AT > ROM
 
-	.bss (NOLOAD) : {
+	_data_lma = LOADADDR(.data);
+
+	.bss (NOLOAD) : ALIGN(8) {
 		_bss_start = .;
 		*(.bss .bss.* .sbss .sbss.* COMMON)
 		. = ALIGN(8);
@@ -42,4 +43,10 @@ SECTIONS
 	} > OCM
 
 	_stack_top = ORIGIN(OCM) + LENGTH(OCM) - 0x100;
+
+	/DISCARD/ : {
+		*(.note.*)
+		*(.comment)
+		*(.eh_frame*)
+	}
 }

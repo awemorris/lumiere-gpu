@@ -2610,15 +2610,30 @@ module atg_mc_prot #(
 	reg [LB-1:0] p_data;
 	reg [LA_W-1:0] p_line;
 
-	/* Stage 1 pipeline registers (decouples J/P muxing from PLB & CAM lookup) */
+	/* Stage 1a/1b/1c pipeline registers (matches 2-cycle PLB & CAM lookup latency) */
 	reg s1_v, s1_src_p, s1_p_err, s1_rng, s1_write, s1_nc;
 	reg [HPW-1:0] s1_head;
 	reg [LB-1:0] s1_data;
 	reg [LA_W-1:0] s1_line;
 	reg [GW-1:0] s1_idx;
 
-	/* Stage 0->1 invalidation & w_valid skid tracking */
-	reg inv_v_r, p_chk_inv_r;
+	reg s1b_v, s1b_src_p, s1b_p_err, s1b_rng, s1b_write, s1b_nc;
+	reg [HPW-1:0] s1b_head;
+	reg [LB-1:0] s1b_data;
+	reg [LA_W-1:0] s1b_line;
+	reg [GW-1:0] s1b_idx;
+
+	reg s1c_v, s1c_src_p, s1c_p_err, s1c_rng, s1c_write, s1c_nc, s1c_cap;
+	reg [HPW-1:0] s1c_head;
+	reg [LB-1:0] s1c_data;
+	reg [LA_W-1:0] s1c_line;
+	reg [GW-1:0] s1c_idx;
+	reg [7:0] s1c_b;
+	reg s1c_hit, s1c_cam;
+
+	/* 2-cycle invalidation, CAM write, fill, & w_valid skid tracking */
+	reg inv_v_r, inv_v_r2, p_chk_inv_r, p_chk_inv_r2;
+	reg gw_v_r, gw_v_r2, fill_raw_r;
 	reg w_hld_v, w_hld_err;
 	reg [LB-1:0] w_hld_data;
 
@@ -2642,12 +2657,15 @@ module atg_mc_prot #(
 	wire [7:0] j_client = j_head[19:12];
 	wire [7:0] p_client = p_head[19:12];
 	wire [7:0] s1_client = s1_head[19:12];
+	wire [7:0] s1b_client = s1b_head[19:12];
+	wire [7:0] s1c_client = s1c_head[19:12];
 	wire [7:0] j2_client = j2_head[19:12];
 
 	/* Stage 1 arbiter: P when ready, else J. */
-	wire j1_has_p = p_v && !p_walk && !(s1_v && s1_src_p) && !(j2_v && j2_src_p);
-	wire j_blocked = (p_v && p_client == j_client) || (s1_v && s1_src_p && s1_client == j_client);
-	wire j1_has_j = j_v && !j_blocked && !(s1_v && !s1_src_p) && !(j2_v && !j2_src_p);
+	wire j1_has_p = p_v && !p_walk && !(s1_v && s1_src_p) && !(s1b_v && s1b_src_p) && !(s1c_v && s1c_src_p) && !(j2_v && j2_src_p);
+	wire j_blocked = (p_v && p_client == j_client) || (s1_v && s1_src_p && s1_client == j_client) ||
+		(s1b_v && s1b_src_p && s1b_client == j_client) || (s1c_v && s1c_src_p && s1c_client == j_client);
+	wire j1_has_j = j_v && !j_blocked && !(s1_v && !s1_src_p) && !(s1b_v && !s1b_src_p) && !(s1c_v && !s1c_src_p) && !(j2_v && !j2_src_p);
 	wire src_p = j1_has_p;
 	wire j1_valid = P && (j1_has_p || j1_has_j);
 
@@ -2671,7 +2689,8 @@ module atg_mc_prot #(
 	wire fill, fill_raw;
 	wire s_cam;
 
-	wire w_v_eff = !inv_valid && (w_valid || w_hld_v);
+	wire inv_busy = inv_valid || inv_v_r;
+	wire w_v_eff = !inv_busy && (w_valid || w_hld_v);
 	wire w_err_eff = w_hld_v ? w_hld_err : w_error;
 	wire [LB-1:0] w_rdata_eff = w_hld_v ? w_hld_data : w_rdata;
 
@@ -2725,8 +2744,8 @@ module atg_mc_prot #(
 	wire chg = 1'b0;
 	wire chg_rev = 1'b0;
 `else
-	wire chg_rev = inv_valid || inv_v_r || gw_valid;
-	wire chg = fill_raw || chg_rev;
+	wire chg_rev = inv_valid || inv_v_r || inv_v_r2 || gw_valid || gw_v_r || gw_v_r2;
+	wire chg = fill_raw || fill_raw_r || chg_rev;
 `endif
 
 	wire x_valid = P && !chg && j2_v;
@@ -2738,6 +2757,7 @@ module atg_mc_prot #(
 	wire j_to_p = x_valid && !j2_src_p && s_miss && !p_v;
 
 	wire a_blocked = (j_v && j_client == a_client) || (s1_v && s1_client == a_client) ||
+		(s1b_v && s1b_client == a_client) || (s1c_v && s1c_client == a_client) ||
 		(p_v && p_client == a_client) || (j2_v && j2_client == a_client);
 	wire a_axi = a_valid && a_direct && !a_isbad && !a_blocked;
 	wire a_bad = a_valid && a_direct && a_isbad && !a_blocked;
@@ -2790,8 +2810,9 @@ module atg_mc_prot #(
 	assign done_chk = fired_x || fired_a && a_chk;
 
 	wire j2_done = fired_x || (g_fire && sel_w) || j_to_p;
-	wire s1_advance = s1_v && !chg && (!j2_v || j2_done);
-	wire j1_advance = j1_valid && !chg && (!s1_v || s1_advance);
+	wire s1c_advance = s1c_v && !chg && (!j2_v || j2_done);
+	wire s1a_advance = s1_v && !chg && !s1b_v && !s1c_v;
+	wire j1_advance = j1_valid && !chg && (!s1_v || s1a_advance);
 
 	wire j_leave = fired_x && !j2_src_p || j_to_p;
 	wire a_to_j = P && a_valid && !a_direct && !j_v;
@@ -2800,8 +2821,8 @@ module atg_mc_prot #(
 	/* ------------------------------------------- invalidation */
 
 	assign fill_raw = P && w_v_eff && !w_err_eff && !p_stale;
-	wire w_stale = p_stale || (inv_v_r && p_inv);
-	assign fill = fill_raw && !(inv_v_r && p_inv);
+	wire w_stale = p_stale || (inv_v_r2 && p_inv);
+	assign fill = fill_raw && !(inv_v_r2 && p_inv);
 	assign inv_pending = inv_pend;
 
 	/* ------------------------------------------- Pipeline control */
@@ -2809,38 +2830,78 @@ module atg_mc_prot #(
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			s1_v <= 1'b0;
+			s1b_v <= 1'b0;
+			s1c_v <= 1'b0;
+			s1c_cap <= 1'b0;
 			j2_v <= 1'b0;
 			inv_v_r <= 1'b0;
+			inv_v_r2 <= 1'b0;
 			p_chk_inv_r <= 1'b0;
+			p_chk_inv_r2 <= 1'b0;
+			gw_v_r <= 1'b0;
+			gw_v_r2 <= 1'b0;
+			fill_raw_r <= 1'b0;
 			w_hld_v <= 1'b0;
 			w_hld_err <= 1'b0;
 		end else if (flush || !P) begin
 			s1_v <= 1'b0;
+			s1b_v <= 1'b0;
+			s1c_v <= 1'b0;
+			s1c_cap <= 1'b0;
 			j2_v <= 1'b0;
 			inv_v_r <= 1'b0;
+			inv_v_r2 <= 1'b0;
 			p_chk_inv_r <= 1'b0;
+			p_chk_inv_r2 <= 1'b0;
+			gw_v_r <= 1'b0;
+			gw_v_r2 <= 1'b0;
+			fill_raw_r <= 1'b0;
 			w_hld_v <= 1'b0;
 		end else begin
 			inv_v_r <= inv_valid;
+			inv_v_r2 <= inv_v_r;
 			p_chk_inv_r <= p_walk && inv_valid;
-			if (inv_valid && w_valid) begin
+			p_chk_inv_r2 <= p_chk_inv_r;
+			gw_v_r <= gw_valid;
+			gw_v_r2 <= gw_v_r;
+			fill_raw_r <= fill_raw;
+			if (inv_busy && w_valid && !w_hld_v) begin
 				w_hld_v <= 1'b1;
 				w_hld_err <= w_error;
-			end else if (w_hld_v) begin
+			end else if (!inv_busy && w_hld_v) begin
 				w_hld_v <= 1'b0;
 			end
 
 			if (chg) begin
 				s1_v <= 1'b0;
-			end else if (j1_advance) begin
-				s1_v <= 1'b1;
-			end else if (s1_advance) begin
-				s1_v <= 1'b0;
+				s1b_v <= 1'b0;
+				s1c_v <= 1'b0;
+				s1c_cap <= 1'b0;
+			end else begin
+				if (j1_advance)
+					s1_v <= 1'b1;
+				else if (s1a_advance)
+					s1_v <= 1'b0;
+
+				if (s1a_advance)
+					s1b_v <= 1'b1;
+				else if (s1b_v)
+					s1b_v <= 1'b0;
+
+				if (s1b_v) begin
+					s1c_v <= 1'b1;
+					s1c_cap <= 1'b0;
+				end else if (s1c_advance) begin
+					s1c_v <= 1'b0;
+					s1c_cap <= 1'b0;
+				end else if (s1c_v && !s1c_cap) begin
+					s1c_cap <= 1'b1;
+				end
 			end
 
-			if (j2_v && (chg_rev || (fill_raw && !(s_ok || s_refuse)))) begin
+			if (j2_v && (chg_rev || ((fill_raw || fill_raw_r) && !(s_ok || s_refuse)))) begin
 				j2_v <= 1'b0;
-			end else if (s1_advance) begin
+			end else if (s1c_advance) begin
 				j2_v <= 1'b1;
 			end else if (j2_done) begin
 				j2_v <= 1'b0;
@@ -2848,7 +2909,7 @@ module atg_mc_prot #(
 		end
 	end
 
-	/* Stage 1/2 payload: data, qualified by s1_v / j2_v (no reset) */
+	/* Stage 1a/1b/1c/2 payload: data, qualified by valid bits (no reset) */
 	always @(posedge clk) begin
 		if (!flush && j1_advance) begin
 			s1_src_p <= src_p;
@@ -2861,24 +2922,51 @@ module atg_mc_prot #(
 			s1_write <= j1_write;
 			s1_nc    <= src_p ? p_nc_r : j_nc_r;
 		end
-		if (!flush && s1_advance) begin
-			j2_src_p   <= s1_src_p;
-			j2_p_err   <= s1_p_err;
-			j2_write_r <= s1_write;
-			j2_nc      <= s1_nc;
-			j2_head    <= s1_head;
-			j2_data    <= s1_data;
-			j2_line    <= s1_line;
-			j2_idx     <= s1_idx;
-			j2_rng     <= s1_rng;
-			j2_b       <= s_b;
-			j2_hit     <= pl_hit;
-			j2_cam     <= s_cam;
+		if (!flush && s1a_advance) begin
+			s1b_src_p <= s1_src_p;
+			s1b_p_err <= s1_p_err;
+			s1b_head  <= s1_head;
+			s1b_data  <= s1_data;
+			s1b_line  <= s1_line;
+			s1b_idx   <= s1_idx;
+			s1b_rng   <= s1_rng;
+			s1b_write <= s1_write;
+			s1b_nc    <= s1_nc;
+		end
+		if (!flush && s1b_v && !chg) begin
+			s1c_src_p <= s1b_src_p;
+			s1c_p_err <= s1b_p_err;
+			s1c_head  <= s1b_head;
+			s1c_data  <= s1b_data;
+			s1c_line  <= s1b_line;
+			s1c_idx   <= s1b_idx;
+			s1c_rng   <= s1b_rng;
+			s1c_write <= s1b_write;
+			s1c_nc    <= s1b_nc;
+		end
+		if (!flush && s1c_v && !s1c_cap && !s1c_advance && !chg) begin
+			s1c_b   <= s_b;
+			s1c_hit <= pl_hit;
+			s1c_cam <= s_cam;
+		end
+		if (!flush && s1c_advance) begin
+			j2_src_p   <= s1c_src_p;
+			j2_p_err   <= s1c_p_err;
+			j2_write_r <= s1c_write;
+			j2_nc      <= s1c_nc;
+			j2_head    <= s1c_head;
+			j2_data    <= s1c_data;
+			j2_line    <= s1c_line;
+			j2_idx     <= s1c_idx;
+			j2_rng     <= s1c_rng;
+			j2_b       <= s1c_cap ? s1c_b : s_b;
+			j2_hit     <= s1c_cap ? s1c_hit : pl_hit;
+			j2_cam     <= s1c_cap ? s1c_cam : s_cam;
 		end
 	end
 
 	always @(posedge clk) begin
-		if (inv_valid && w_valid)
+		if (inv_busy && w_valid && !w_hld_v)
 			w_hld_data <= w_rdata;
 	end
 
@@ -2918,10 +3006,10 @@ module atg_mc_prot #(
 			end
 			if (p_walk && inv_valid) begin
 				inv_pend <= 1'b1;
-			end else if (p_chk_inv_r) begin
+			end else if (p_chk_inv_r2) begin
 				if (p_inv)
 					p_stale <= 1'b1;
-				else if (!p_stale && !(fired_x && j2_src_p) && !(w_v_eff && !w_stale))
+				else if (!p_stale && !p_chk_inv_r && !(fired_x && j2_src_p) && !(w_v_eff && !w_stale))
 					inv_pend <= 1'b0;
 			end
 			if (w_v_eff) begin
@@ -2954,10 +3042,10 @@ module atg_mc_prot #(
 		end
 	end
 
-	wire unused_ok = &{1'b0, a_head, d_head, g_head, b_head, j_head, s1_head, lim_up, tgran,
-		p_idx, tend, a_idx_bo, w_line_co, lim_up_co, g_diff_bo, tgran_co, tend_co,
-		j2_head, j2_idx, aperture_base[11:0], inv_v_r, dc_prot_allow, disp_prot_chk_pa,
-		LOCAL_BASE, LOCAL_BYTES};
+	wire unused_ok = &{1'b0, a_head, d_head, g_head, b_head, j_head, s1_head, s1b_head, s1c_head,
+		lim_up, tgran, p_idx, tend, a_idx_bo, w_line_co, lim_up_co, g_diff_bo, tgran_co, tend_co,
+		j2_head, j2_idx, aperture_base[11:0], inv_v_r, inv_v_r2, gw_v_r, gw_v_r2, fill_raw_r,
+		dc_prot_allow, disp_prot_chk_pa, LOCAL_BASE, LOCAL_BYTES};
 	end
 	endgenerate
 endmodule
