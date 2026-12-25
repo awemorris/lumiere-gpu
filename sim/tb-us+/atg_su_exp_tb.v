@@ -39,6 +39,7 @@
 `default_nettype none
 
 module atg_su_exp_tb;
+	`include "atg_su_uop.vh"
 	localparam NPHYS = 8, G = 4;
 	reg clk = 1'b0;
 	reg rst_n = 1'b0;
@@ -57,11 +58,11 @@ module atg_su_exp_tb;
 	reg [5:0] fl_reg = 0;
 	reg [4:0] fl_lane = 0;
 	reg [31:0] fl_data = 0;
-	reg [63:0] fl_info = 0;
+	reg [95:0] fl_info = 0;
 	reg fl_pw_we = 1'b0;
 	reg [11:0] fl_pw_addr = 0;
 	reg [31:0] fl_pw_data = 0;
-	wire [154:0] ex_aux;
+	wire [166:0] ex_aux;
 	wire x_ready, ex_valid, ex_last, xr_valid;
 	wire [15:0] ex_seq;
 	wire [31:0] ex_xy;
@@ -71,7 +72,7 @@ module atg_su_exp_tb;
 	wire [1:0] xr_warp;
 
 	atg_su_exp #(.NPHYS(NPHYS)) dut (
-		.clk(clk), .rst_n(rst_n), .x_valid(x_valid), .x_warp(x_warp), .x_grp(x_grp),
+		.clk(clk), .rst_n(rst_n), .sess_abort(1'b0), .x_valid(x_valid), .x_warp(x_warp), .x_grp(x_grp),
 		.scrub(1'b0), .scrub_busy(),
 		.x_last(1'b0), .x_sbe(3'd7), .x_pc(16'd0), .x_uop(x_uop), .x_a({NPHYS{32'd0}}),
 		.x_b(x_b), .x_c({NPHYS{32'd0}}), .x_mask(x_mask), .x_info(x_info), .x_is_mesh(1'b0), .x_ready(x_ready),

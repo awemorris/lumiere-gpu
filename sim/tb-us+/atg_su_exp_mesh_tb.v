@@ -20,6 +20,7 @@
 `default_nettype none
 
 module atg_su_exp_mesh_tb;
+	`include "atg_su_uop.vh"
 
 	localparam AW = 10;
 	localparam DATA_W = 32;
@@ -84,7 +85,7 @@ module atg_su_exp_mesh_tb;
 		.LDS_BYTES(4096)
 	) u_lds (
 		.clk(clk),
-		.rst_n(rst_n),
+		.rst_n(rst_n), .sess_abort(1'b0),
 		.x_valid(1'b0),
 		.x_warp(2'd0),
 		.x_grp(2'd0),
