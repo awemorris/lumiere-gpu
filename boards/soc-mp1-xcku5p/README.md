@@ -4,7 +4,7 @@ Standalone RV64G + Lumiere GPU + 1 GiB DDR4 UMA SoC for the **HamGeek XCKU5P** b
 
 ## 1. Architecture Overview
 
-- **CPU**: `sukuna_top` (Sukuna RV64G + Sv39, `RESET_PC = 0x0000_0000_0001_0000`, internal CLINT + PLIC, `cpu_clk = 200 MHz`)
+- **CPU**: `sukuna_top` (Sukuna RV64G + Sv39, `RESET_PC = 0x0000_0000_0001_0000`, internal CLINT + PLIC, `cpu_clk = 200 MHz` default [`CPU_DIVIDE = 6`])
 - **GPU**: `atg_top` (`rtl/gpu/gpu-v002-ultrascale+`, Unified Memory `HOST_LIMIT = 0xC000_0000`, `gpu_clk = 300 MHz`, HDMI0 640×480@60, JTAG `BSCANE2`)
 - **Main Memory**: `moonphaser_mig` → `atg_xcku5p_ddr4` (2× MT40A256M16GE-075E, 32-bit, 2666 MT/s, **1 GiB UMA** at `0x8000_0000..0xBFFF_FFFF`, 256-bit AXI4 @ 333.33 MHz `ui_clk`, 30-bit address)
 - **Interconnect**: `mp_soc_xbar` (`periph_clk = 100 MHz`)
@@ -28,7 +28,7 @@ Standalone RV64G + Lumiere GPU + 1 GiB DDR4 UMA SoC for the **HamGeek XCKU5P** b
 | Source | MMCM | VCO | Output | Freq | Consumer |
 |---|---|---|---|---|---|
 | `sys_clk` (50 MHz, `E18`) | `mmcm_soc` | 1200 MHz (`×24`) | `CLKOUT0 (/4)` | **300 MHz** | `gpu_clk` (`atg_top`) |
-| `sys_clk` | `mmcm_soc` | 1200 MHz | `CLKOUT1 (/6)` | **200 MHz** | `cpu_clk` (`sukuna_top`) |
+| `sys_clk` | `mmcm_soc` | 1200 MHz | `CLKOUT1 (/CPU_DIVIDE, default /6)` | **200 MHz** (default) | `cpu_clk` (`sukuna_top`, `1200 / CPU_DIVIDE` MHz) |
 | `sys_clk` | `mmcm_soc` | 1200 MHz | `CLKOUT2 (/12)` | **100 MHz** | `periph_clk` (`mp_soc_xbar` + all peripherals) |
 | `sys_clk` | `mmcm_px_eth` | 1500 MHz (`×30`) | `CLKOUT1 (/60)` | **25 MHz** | `pclk` (HDMI0 640×480@60) |
 | `sys_clk` | `mmcm_px_eth` | 1500 MHz | `CLKOUT2 (/12)` | **125 MHz** | `eth_gtx_clk` (RTL8211EG GMII TX) |
@@ -90,7 +90,7 @@ Standalone RV64G + Lumiere GPU + 1 GiB DDR4 UMA SoC for the **HamGeek XCKU5P** b
 - `0x0C` `LED_CTRL` (RW): `[7:0]` SW LED value, `[8]` SW override enable (`0`=HW status/heartbeat)
 - `0x10` `FAN_PWM` (RW): `[7:0]` duty (`0..255`, default `255`), `[8]` enable (`1`)
 - `0x14` `RESET_CTRL` (RW): `[0]` `gpu_rst_n`, `[1]` `sdio_rst_n`, `[2]` `eth_rst_n`, `[3]` `pcie_rst_n` (default `4'b1111`)
-- `0x18` `CLK_FREQ_CPU` (RO): `200000000`
+- `0x18` `CLK_FREQ_CPU` (RO): `1_200_000_000 / CPU_DIVIDE` (default `200000000` for `CPU_DIVIDE = 6`)
 - `0x1C` `CLK_FREQ_PERIPH` (RO): `100000000`
 - `0x20` `CLK_FREQ_GPU` (RO): `300000000`
 - `0x24` `MEM_SIZE_MB` (RO): `1024`
