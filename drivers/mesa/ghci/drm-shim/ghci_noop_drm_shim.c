@@ -79,7 +79,10 @@ struct ghci_shim_syncobj {
 struct ghci_shim_vm_state {
    bool used;
    bool viewport_set;
+   bool viewport_zero;     /* N-M1: tracks if last SET_VIEWPORT had width == 0 */
    bool scissor_set;
+   bool gfx_pso_bound;     /* N-M2: graphics PSO bound in current submit */
+   bool cs_pso_bound;      /* N-M2: compute PSO bound in current submit */
    bool in_render_pass;
    bool active_query;
    uint32_t active_query_flags;
@@ -1145,9 +1148,15 @@ ghci_shim_check_semantics(uint32_t vm_id, const uint32_t *pkts, uint32_t dwords)
             st->saw_l2_inval = true;
          break;
       }
-      case GHCI_CMD_SET_VIEWPORT:
+      case GHCI_CMD_SET_VIEWPORT: {
          st->viewport_set = true;
+         /* N-M1: Detect static viewport overwritten with 0.0 width after chunk split. */
+         uint32_t w_bits = (flags == 0u) ? pkts[pos + 3] : pkts[pos + 4];
+         float w_val = 0.0f;
+         memcpy(&w_val, &w_bits, sizeof(w_val));
+         st->viewport_zero = (w_val == 0.0f);
          break;
+      }
       case GHCI_CMD_SET_SCISSOR:
          st->scissor_set = true;
          break;
@@ -1156,12 +1165,17 @@ ghci_shim_check_semantics(uint32_t vm_id, const uint32_t *pkts, uint32_t dwords)
          GhciPipelineState pso;
          if (ghci_shim_gpu_read(vm_id, pso_va, &pso, sizeof(pso))) {
             bool is_compute = (pso.cs_code_va != 0 && pso.vs_code_va == 0);
-            bool rast_discard = (pso.flags & (1u << 14)) != 0;
+            /* N-M9: rasterizer_discard is bit 14 of raster_state, NOT pso.flags! */
+            bool rast_discard = (pso.raster_state & (1u << 14)) != 0;
             /* M-07: Non-discard graphics pipeline MUST provide non-zero fs_code_va. */
             if (!is_compute && !rast_discard && pso.fs_code_va == 0) {
                mesa_loge("ghci drm-shim: M-07 graphics PSO has fs_code_va == 0");
                return -EINVAL;
             }
+            if (is_compute)
+               st->cs_pso_bound = true;
+            else
+               st->gfx_pso_bound = true;
          }
          break;
       }
@@ -1235,9 +1249,14 @@ ghci_shim_check_semantics(uint32_t vm_id, const uint32_t *pkts, uint32_t dwords)
             mesa_loge("ghci drm-shim: draw outside render pass");
             return -EPERM;
          }
-         /* M-01: Viewport and scissor must have been set before drawing. */
-         if (!st->viewport_set || !st->scissor_set) {
-            mesa_loge("ghci drm-shim: M-01 draw without viewport/scissor");
+         /* N-M2: Graphics PSO must be bound in this submit before drawing. */
+         if (!st->gfx_pso_bound) {
+            mesa_loge("ghci drm-shim: N-M2 draw without bound graphics PSO");
+            return -EINVAL;
+         }
+         /* M-01 / N-M1: Viewport (non-zero width) and scissor must be set before drawing. */
+         if (!st->viewport_set || st->viewport_zero || !st->scissor_set) {
+            mesa_loge("ghci drm-shim: M-01/N-M1 draw without valid viewport/scissor");
             return -EINVAL;
          }
          /* M-09: Preamble I$/L1D (+L2 on UMA 1.1) invalidation must precede work. */
@@ -1253,6 +1272,11 @@ ghci_shim_check_semantics(uint32_t vm_id, const uint32_t *pkts, uint32_t dwords)
          if (st->in_render_pass) {
             mesa_loge("ghci drm-shim: dispatch inside render pass");
             return -EPERM;
+         }
+         /* N-M2: Compute PSO must be bound in this submit before dispatching. */
+         if (!st->cs_pso_bound) {
+            mesa_loge("ghci drm-shim: N-M2 dispatch without bound compute PSO");
+            return -EINVAL;
          }
          if (!st->saw_icache_inval || !st->saw_l1d_inval ||
              (ghci_shim_v11 && ghci_shim_uma && !st->saw_l2_inval)) {
@@ -1378,7 +1402,10 @@ ghci_shim_submit(int fd, unsigned long request, void *arg)
    {
       struct ghci_shim_vm_state *st = &ghci_shim_vms[req->vm_id];
       st->viewport_set = false;
+      st->viewport_zero = false;
       st->scissor_set = false;
+      st->gfx_pso_bound = false;
+      st->cs_pso_bound = false;
       st->in_render_pass = false;
       st->active_query = false;
       st->active_query_flags = 0;

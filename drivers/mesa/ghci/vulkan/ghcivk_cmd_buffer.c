@@ -106,7 +106,6 @@ ghcivk_cmd_new_chunk(struct ghcivk_cmd_buffer *cmd, uint32_t min_dwords)
       default_cap = MIN2(default_cap, pdev->dev.info.max_chunk_dwords);
    uint32_t cap = MAX2(min_dwords, default_cap);
    bool split_outside_rp =
-      !device->use_secondary_ring &&
       util_dynarray_num_elements(&cmd->chunks, struct ghcivk_cmd_chunk) > 0 &&
       !cmd->in_render_pass && !cmd->has_active_query;
    struct ghcivk_cmd_chunk chunk = {
@@ -134,9 +133,11 @@ ghcivk_cmd_new_chunk(struct ghcivk_cmd_buffer *cmd, uint32_t min_dwords)
 
    util_dynarray_append(&cmd->chunks, chunk);
    if (split_outside_rp) {
-      /* M-35 / Q-9: If ghcivk_queue_submit() splits across this chunk boundary,
-       * kernel CMD_BIND_SESSION resets all HW pipeline/descriptor/dynamic state.
-       * Mark state dirty so the next work command cleanly re-emits it. */
+      /* M-35 / M-19 / N-M1: If ghcivk_queue_submit() splits across this chunk
+       * boundary, kernel CMD_BIND_SESSION resets all HW state. Mark ONLY
+       * dynamic states actually set by the app (dyn->set, filtered by
+       * pipeline->dynamic on flush) dirty so static pipeline state is NEVER
+       * clobbered with defaults (N-M1). */
       if (cmd->gfx.pipeline)
          cmd->reemit_gfx_pso = true;
       if (cmd->compute.pipeline)
@@ -148,10 +149,34 @@ ghcivk_cmd_new_chunk(struct ghcivk_cmd_buffer *cmd, uint32_t min_dwords)
       cmd->disp_base_loaded = false;
       cmd->needs_icache_inval = true;
       cmd->needs_l1d_inval = true;
-      BITSET_SET_RANGE(cmd->vk.dynamic_graphics_state.dirty, 0,
-                       MESA_VK_DYNAMIC_GRAPHICS_STATE_ENUM_MAX - 1);
+      BITSET_OR(cmd->vk.dynamic_graphics_state.dirty,
+                cmd->vk.dynamic_graphics_state.dirty,
+                cmd->vk.dynamic_graphics_state.set);
    }
    return util_dynarray_top_ptr(&cmd->chunks, struct ghcivk_cmd_chunk);
+}
+
+/*
+ * N-M2: Reserve room for an entire atomic work item (state re-emit + flush +
+ * work packet) BEFORE flushing so chunk switches happen prior to state
+ * emission rather than mid-flush or right before CMD_DISPATCH / CMD_BEGIN_QUERY.
+ */
+static void
+ghcivk_cmd_reserve_space(struct ghcivk_cmd_buffer *cmd, uint32_t max_dwords)
+{
+   if (cmd->vk.record_result != VK_SUCCESS ||
+       cmd->in_render_pass || cmd->has_active_query)
+      return;
+   if (util_dynarray_num_elements(&cmd->chunks, struct ghcivk_cmd_chunk) == 0)
+      return;
+
+   struct ghcivk_cmd_chunk *cur =
+      util_dynarray_top_ptr(&cmd->chunks, struct ghcivk_cmd_chunk);
+   if (cmd->seal_chunk ||
+       (cur->dwords > 0 && cur->dwords + max_dwords > cur->cap_dwords)) {
+      cmd->seal_chunk = false;
+      (void)ghcivk_cmd_new_chunk(cmd, max_dwords);
+   }
 }
 
 static void
@@ -213,6 +238,8 @@ ghcivk_cmd_reset_storage(struct ghcivk_cmd_buffer *cmd)
 
    memset(&cmd->gfx, 0, sizeof(cmd->gfx));
    memset(&cmd->compute, 0, sizeof(cmd->compute));
+   cmd->has_prev_gfx_pipeline = false;
+   BITSET_ZERO(cmd->prev_gfx_dynamic);
    memset(cmd->push_constants, 0, sizeof(cmd->push_constants));
    cmd->push_dirty = false;
    cmd->last_bind_point = 0;
@@ -545,6 +572,10 @@ ghcivk_CmdBindPipeline(VkCommandBuffer commandBuffer,
    ghcivk_cmd_buffer_add_bo(cmd, pipeline->bo.bo.handle,
                             DRM_GHCI_SUBMIT_BO_READ);
 
+   /* N-M8: Emit preamble L1/I$/L2 invalidation before PSO fetch when outside RP. */
+   if (!cmd->in_render_pass)
+      ghcivk_emit_preamble_inval(cmd, true, true);
+
    GhciCmdBindPipeline pkt = {
       .header = GHCI_MAKE_HEADER(GHCI_CMD_BIND_PIPELINE, 3u, 0),
       .pso_gpu_va_lo = (uint32_t)pipeline->pso_va,
@@ -557,6 +588,19 @@ ghcivk_CmdBindPipeline(VkCommandBuffer commandBuffer,
       cmd->reemit_gfx_pso = false;
 
    if (pipelineBindPoint == VK_PIPELINE_BIND_POINT_GRAPHICS) {
+      struct vk_dynamic_graphics_state *dyn_sw = &cmd->vk.dynamic_graphics_state;
+      /* N-M6: On static -> dynamic transitions (or first bind after secondary CB),
+       * re-dirty any dynamic state previously set by the app so Mesa's
+       * deduplication in SET_DYN_ARRAY does not leave the previous pipeline's
+       * static HW state active. */
+      for (unsigned s = 0; s < MESA_VK_DYNAMIC_GRAPHICS_STATE_ENUM_MAX; s++) {
+         if (BITSET_TEST(pipeline->dynamic, s) && BITSET_TEST(dyn_sw->set, s) &&
+             (!cmd->has_prev_gfx_pipeline ||
+              !BITSET_TEST(cmd->prev_gfx_dynamic, s)))
+            BITSET_SET(dyn_sw->dirty, s);
+      }
+      BITSET_COPY(cmd->prev_gfx_dynamic, pipeline->dynamic);
+      cmd->has_prev_gfx_pipeline = true;
       for (uint32_t vb = 0; vb < 16u; vb++) {
          if (!cmd->vb_state[vb].needs_pso_stride)
             continue;
@@ -867,6 +911,7 @@ ghcivk_CmdBindVertexBuffers2(VkCommandBuffer commandBuffer,
                      : 0u;
       cmd->vb_state[firstBinding + i].va = va;
       cmd->vb_state[firstBinding + i].size = size;
+      cmd->vb_state[firstBinding + i].stride = stride;
       cmd->vb_state[firstBinding + i].needs_pso_stride = (pStrides == NULL);
       cmd->vb_state[firstBinding + i].concrete_stride =
          (stride != GHCI_STRIDE_FROM_PSO);
@@ -969,7 +1014,9 @@ ghcivk_flush_descriptors(struct ghcivk_cmd_buffer *cmd,
             if (!cmd->vb_state[vb].va && !cmd->vb_state[vb].size)
                continue;
             uint32_t stride = GHCI_STRIDE_FROM_PSO;
-            if (cmd->vb_state[vb].concrete_stride && cmd->gfx.pipeline)
+            if (!cmd->vb_state[vb].needs_pso_stride)
+               stride = cmd->vb_state[vb].stride;
+            else if (cmd->vb_state[vb].concrete_stride && cmd->gfx.pipeline)
                stride = cmd->gfx.pipeline->vi_strides[vb];
             uint32_t vbpkt[6] = {
                GHCI_MAKE_HEADER(GHCI_CMD_BIND_VERTEX_BUFFERS, 6u, 0),
@@ -1293,29 +1340,37 @@ ghcivk_flush_dynamic_graphics(struct ghcivk_cmd_buffer *cmd)
    bool is_v11 = ghci_dev_is_v11(&pdev->dev);
    uint32_t cap2 = ghci_dev_cap2(&pdev->dev);
    struct vk_dynamic_graphics_state *dyn = &cmd->vk.dynamic_graphics_state;
+   const struct ghcivk_pipeline *pl = cmd->gfx.pipeline;
 
-   bool vp_dirty = BITSET_TEST(dyn->dirty, MESA_VK_DYNAMIC_VP_VIEWPORTS);
+   /* N-M1: Only emit a dynamic state if the bound graphics pipeline actually
+    * declared it dynamic; static pipeline state comes from PSO / CmdBindPipeline
+    * and MUST NEVER be overwritten with zero/default dyn values after a split. */
+#define GHCIVK_IS_DYN(bit) (!pl || BITSET_TEST(pl->dynamic, (bit)))
+
+   bool vp_dirty = BITSET_TEST(dyn->dirty, MESA_VK_DYNAMIC_VP_VIEWPORTS) &&
+                   GHCIVK_IS_DYN(MESA_VK_DYNAMIC_VP_VIEWPORTS);
    bool vp_cnt_dirty =
-      BITSET_TEST(dyn->dirty, MESA_VK_DYNAMIC_VP_VIEWPORT_COUNT);
+      BITSET_TEST(dyn->dirty, MESA_VK_DYNAMIC_VP_VIEWPORT_COUNT) &&
+      GHCIVK_IS_DYN(MESA_VK_DYNAMIC_VP_VIEWPORT_COUNT);
    uint32_t vp_count = dyn->vp.viewport_count;
-   if (vp_count == 0 && cmd->gfx.pipeline &&
-       !BITSET_TEST(cmd->gfx.pipeline->dynamic,
-                    MESA_VK_DYNAMIC_VP_VIEWPORT_COUNT))
-      vp_count = cmd->gfx.pipeline->vp.viewport_count;
+   if (vp_count == 0 && pl &&
+       !BITSET_TEST(pl->dynamic, MESA_VK_DYNAMIC_VP_VIEWPORT_COUNT))
+      vp_count = pl->vp.viewport_count;
    if (vp_dirty && vp_count > 0) {
       ghcivk_emit_viewports(cmd, 0, vp_count, dyn->vp.viewports,
                             is_v11 && (vp_cnt_dirty || vp_count > 1));
       vp_cnt_dirty = false;
    }
 
-   bool sc_dirty = BITSET_TEST(dyn->dirty, MESA_VK_DYNAMIC_VP_SCISSORS);
+   bool sc_dirty = BITSET_TEST(dyn->dirty, MESA_VK_DYNAMIC_VP_SCISSORS) &&
+                   GHCIVK_IS_DYN(MESA_VK_DYNAMIC_VP_SCISSORS);
    bool sc_cnt_dirty =
-      BITSET_TEST(dyn->dirty, MESA_VK_DYNAMIC_VP_SCISSOR_COUNT);
+      BITSET_TEST(dyn->dirty, MESA_VK_DYNAMIC_VP_SCISSOR_COUNT) &&
+      GHCIVK_IS_DYN(MESA_VK_DYNAMIC_VP_SCISSOR_COUNT);
    uint32_t sc_count = dyn->vp.scissor_count;
-   if (sc_count == 0 && cmd->gfx.pipeline &&
-       !BITSET_TEST(cmd->gfx.pipeline->dynamic,
-                    MESA_VK_DYNAMIC_VP_SCISSOR_COUNT))
-      sc_count = cmd->gfx.pipeline->vp.scissor_count;
+   if (sc_count == 0 && pl &&
+       !BITSET_TEST(pl->dynamic, MESA_VK_DYNAMIC_VP_SCISSOR_COUNT))
+      sc_count = pl->vp.scissor_count;
    if (sc_dirty && sc_count > 0) {
       ghcivk_emit_scissors(cmd, 0, sc_count, dyn->vp.scissors,
                            is_v11 && (sc_cnt_dirty || sc_count > 1));
@@ -1335,7 +1390,8 @@ ghcivk_flush_dynamic_graphics(struct ghcivk_cmd_buffer *cmd)
       pkt.data.raw_payload[1] = (vpc & 0xFFu) | ((scc & 0xFFu) << 8);
       ghcivk_cmd_emit_pkt(cmd, &pkt, 6u);
    }
-   if (BITSET_TEST(dyn->dirty, MESA_VK_DYNAMIC_RS_DEPTH_BIAS_FACTORS)) {
+   if (BITSET_TEST(dyn->dirty, MESA_VK_DYNAMIC_RS_DEPTH_BIAS_FACTORS) &&
+       GHCIVK_IS_DYN(MESA_VK_DYNAMIC_RS_DEPTH_BIAS_FACTORS)) {
       GhciCmdSetDynamicState pkt = {
          .header = GHCI_MAKE_HEADER(GHCI_CMD_SET_DYNAMIC_STATE, 6u, 0),
          .state_id = GHCI_DYNAMIC_STATE_DEPTH_BIAS,
@@ -1347,7 +1403,8 @@ ghcivk_flush_dynamic_graphics(struct ghcivk_cmd_buffer *cmd)
       };
       ghcivk_cmd_emit_pkt(cmd, &pkt, 6u);
    }
-   if (BITSET_TEST(dyn->dirty, MESA_VK_DYNAMIC_CB_BLEND_CONSTANTS)) {
+   if (BITSET_TEST(dyn->dirty, MESA_VK_DYNAMIC_CB_BLEND_CONSTANTS) &&
+       GHCIVK_IS_DYN(MESA_VK_DYNAMIC_CB_BLEND_CONSTANTS)) {
       GhciCmdSetDynamicState pkt = {
          .header = GHCI_MAKE_HEADER(GHCI_CMD_SET_DYNAMIC_STATE, 6u, 0),
          .state_id = GHCI_DYNAMIC_STATE_BLEND_CONSTANTS,
@@ -1356,9 +1413,12 @@ ghcivk_flush_dynamic_graphics(struct ghcivk_cmd_buffer *cmd)
              sizeof(pkt.data.blend_constants.rgba));
       ghcivk_cmd_emit_pkt(cmd, &pkt, 6u);
    }
-   if (BITSET_TEST(dyn->dirty, MESA_VK_DYNAMIC_DS_STENCIL_COMPARE_MASK) ||
-       BITSET_TEST(dyn->dirty, MESA_VK_DYNAMIC_DS_STENCIL_WRITE_MASK) ||
-       BITSET_TEST(dyn->dirty, MESA_VK_DYNAMIC_DS_STENCIL_REFERENCE)) {
+   if ((BITSET_TEST(dyn->dirty, MESA_VK_DYNAMIC_DS_STENCIL_COMPARE_MASK) &&
+        GHCIVK_IS_DYN(MESA_VK_DYNAMIC_DS_STENCIL_COMPARE_MASK)) ||
+       (BITSET_TEST(dyn->dirty, MESA_VK_DYNAMIC_DS_STENCIL_WRITE_MASK) &&
+        GHCIVK_IS_DYN(MESA_VK_DYNAMIC_DS_STENCIL_WRITE_MASK)) ||
+       (BITSET_TEST(dyn->dirty, MESA_VK_DYNAMIC_DS_STENCIL_REFERENCE) &&
+        GHCIVK_IS_DYN(MESA_VK_DYNAMIC_DS_STENCIL_REFERENCE))) {
       GhciCmdSetDynamicState pkt = {
          .header = GHCI_MAKE_HEADER(GHCI_CMD_SET_DYNAMIC_STATE, 6u, 0),
          .state_id = GHCI_DYNAMIC_STATE_STENCIL_PARAMS,
@@ -1373,7 +1433,8 @@ ghcivk_flush_dynamic_graphics(struct ghcivk_cmd_buffer *cmd)
       };
       ghcivk_cmd_emit_pkt(cmd, &pkt, 6u);
    }
-   if (BITSET_TEST(dyn->dirty, MESA_VK_DYNAMIC_RS_LINE_WIDTH)) {
+   if (BITSET_TEST(dyn->dirty, MESA_VK_DYNAMIC_RS_LINE_WIDTH) &&
+       GHCIVK_IS_DYN(MESA_VK_DYNAMIC_RS_LINE_WIDTH)) {
       float lw = dyn->rs.line.width;
       if (!(lw >= 1.0f))
          lw = 1.0f;
@@ -1389,9 +1450,11 @@ ghcivk_flush_dynamic_graphics(struct ghcivk_cmd_buffer *cmd)
 
    if (is_v11) {
       bool db_bounds =
-         BITSET_TEST(dyn->dirty, MESA_VK_DYNAMIC_DS_DEPTH_BOUNDS_TEST_BOUNDS);
+         BITSET_TEST(dyn->dirty, MESA_VK_DYNAMIC_DS_DEPTH_BOUNDS_TEST_BOUNDS) &&
+         GHCIVK_IS_DYN(MESA_VK_DYNAMIC_DS_DEPTH_BOUNDS_TEST_BOUNDS);
       bool db_en =
-         BITSET_TEST(dyn->dirty, MESA_VK_DYNAMIC_DS_DEPTH_BOUNDS_TEST_ENABLE);
+         BITSET_TEST(dyn->dirty, MESA_VK_DYNAMIC_DS_DEPTH_BOUNDS_TEST_ENABLE) &&
+         GHCIVK_IS_DYN(MESA_VK_DYNAMIC_DS_DEPTH_BOUNDS_TEST_ENABLE);
       if (db_bounds || db_en) {
          bool en = dyn->ds.depth.bounds_test.enable &&
                    ((cap2 & GHCI_CAP2_DEPTH_BOUNDS) != 0);
@@ -1412,22 +1475,26 @@ ghcivk_flush_dynamic_graphics(struct ghcivk_cmd_buffer *cmd)
 
       uint32_t rmask = 0;
       uint32_t rvals = 0;
-      if (BITSET_TEST(dyn->dirty, MESA_VK_DYNAMIC_RS_CULL_MODE)) {
+      if (BITSET_TEST(dyn->dirty, MESA_VK_DYNAMIC_RS_CULL_MODE) &&
+          GHCIVK_IS_DYN(MESA_VK_DYNAMIC_RS_CULL_MODE)) {
          rmask |= (1u << 0);
          rvals |= ((uint32_t)dyn->rs.cull_mode & 0x3u);
       }
-      if (BITSET_TEST(dyn->dirty, MESA_VK_DYNAMIC_RS_FRONT_FACE)) {
+      if (BITSET_TEST(dyn->dirty, MESA_VK_DYNAMIC_RS_FRONT_FACE) &&
+          GHCIVK_IS_DYN(MESA_VK_DYNAMIC_RS_FRONT_FACE)) {
          rmask |= (1u << 1);
          if (dyn->rs.front_face == VK_FRONT_FACE_CLOCKWISE)
             rvals |= (1u << 2);
       }
       if (BITSET_TEST(dyn->dirty,
-                      MESA_VK_DYNAMIC_RS_RASTERIZER_DISCARD_ENABLE)) {
+                      MESA_VK_DYNAMIC_RS_RASTERIZER_DISCARD_ENABLE) &&
+          GHCIVK_IS_DYN(MESA_VK_DYNAMIC_RS_RASTERIZER_DISCARD_ENABLE)) {
          rmask |= (1u << 2);
          if (dyn->rs.rasterizer_discard_enable)
             rvals |= (1u << 14);
       }
-      if (BITSET_TEST(dyn->dirty, MESA_VK_DYNAMIC_RS_DEPTH_BIAS_ENABLE)) {
+      if (BITSET_TEST(dyn->dirty, MESA_VK_DYNAMIC_RS_DEPTH_BIAS_ENABLE) &&
+          GHCIVK_IS_DYN(MESA_VK_DYNAMIC_RS_DEPTH_BIAS_ENABLE)) {
          rmask |= (1u << 3);
          if (dyn->rs.depth_bias.enable)
             rvals |= (1u << 5);
@@ -1444,12 +1511,14 @@ ghcivk_flush_dynamic_graphics(struct ghcivk_cmd_buffer *cmd)
 
       uint32_t pmask = 0;
       uint32_t pvals = 0;
-      if (BITSET_TEST(dyn->dirty, MESA_VK_DYNAMIC_IA_PRIMITIVE_TOPOLOGY)) {
+      if (BITSET_TEST(dyn->dirty, MESA_VK_DYNAMIC_IA_PRIMITIVE_TOPOLOGY) &&
+          GHCIVK_IS_DYN(MESA_VK_DYNAMIC_IA_PRIMITIVE_TOPOLOGY)) {
          pmask |= (1u << 0);
          pvals |= ghcivk_dyn_hw_topology(dyn->ia.primitive_topology) & 0x7u;
       }
       if (BITSET_TEST(dyn->dirty,
-                      MESA_VK_DYNAMIC_IA_PRIMITIVE_RESTART_ENABLE)) {
+                      MESA_VK_DYNAMIC_IA_PRIMITIVE_RESTART_ENABLE) &&
+          GHCIVK_IS_DYN(MESA_VK_DYNAMIC_IA_PRIMITIVE_RESTART_ENABLE)) {
          pmask |= (1u << 1);
          if (dyn->ia.primitive_restart_enable)
             pvals |= (1u << 3);
@@ -1466,17 +1535,20 @@ ghcivk_flush_dynamic_graphics(struct ghcivk_cmd_buffer *cmd)
 
       uint32_t dmask = 0;
       uint32_t dvals = 0;
-      if (BITSET_TEST(dyn->dirty, MESA_VK_DYNAMIC_DS_DEPTH_TEST_ENABLE)) {
+      if (BITSET_TEST(dyn->dirty, MESA_VK_DYNAMIC_DS_DEPTH_TEST_ENABLE) &&
+          GHCIVK_IS_DYN(MESA_VK_DYNAMIC_DS_DEPTH_TEST_ENABLE)) {
          dmask |= (1u << 0);
          if (dyn->ds.depth.test_enable)
             dvals |= (1u << 0);
       }
-      if (BITSET_TEST(dyn->dirty, MESA_VK_DYNAMIC_DS_DEPTH_WRITE_ENABLE)) {
+      if (BITSET_TEST(dyn->dirty, MESA_VK_DYNAMIC_DS_DEPTH_WRITE_ENABLE) &&
+          GHCIVK_IS_DYN(MESA_VK_DYNAMIC_DS_DEPTH_WRITE_ENABLE)) {
          dmask |= (1u << 1);
          if (dyn->ds.depth.write_enable)
             dvals |= (1u << 1);
       }
-      if (BITSET_TEST(dyn->dirty, MESA_VK_DYNAMIC_DS_DEPTH_COMPARE_OP)) {
+      if (BITSET_TEST(dyn->dirty, MESA_VK_DYNAMIC_DS_DEPTH_COMPARE_OP) &&
+          GHCIVK_IS_DYN(MESA_VK_DYNAMIC_DS_DEPTH_COMPARE_OP)) {
          dmask |= (1u << 2);
          dvals |= ((uint32_t)dyn->ds.depth.compare_op & 0x7u) << 2;
       }
@@ -1492,12 +1564,14 @@ ghcivk_flush_dynamic_graphics(struct ghcivk_cmd_buffer *cmd)
 
       uint32_t smask = 0;
       uint32_t svals = 0;
-      if (BITSET_TEST(dyn->dirty, MESA_VK_DYNAMIC_DS_STENCIL_TEST_ENABLE)) {
+      if (BITSET_TEST(dyn->dirty, MESA_VK_DYNAMIC_DS_STENCIL_TEST_ENABLE) &&
+          GHCIVK_IS_DYN(MESA_VK_DYNAMIC_DS_STENCIL_TEST_ENABLE)) {
          smask |= (1u << 0);
          if (dyn->ds.stencil.test_enable)
             svals |= (1u << 5);
       }
-      if (BITSET_TEST(dyn->dirty, MESA_VK_DYNAMIC_DS_STENCIL_OP)) {
+      if (BITSET_TEST(dyn->dirty, MESA_VK_DYNAMIC_DS_STENCIL_OP) &&
+          GHCIVK_IS_DYN(MESA_VK_DYNAMIC_DS_STENCIL_OP)) {
          smask |= (1u << 1) | (1u << 2);
          svals |= ((uint32_t)dyn->ds.stencil.front.op.fail & 0x7u) << 6;
          svals |= ((uint32_t)dyn->ds.stencil.front.op.pass & 0x7u) << 9;
@@ -1518,7 +1592,8 @@ ghcivk_flush_dynamic_graphics(struct ghcivk_cmd_buffer *cmd)
          ghcivk_cmd_emit_pkt(cmd, &pkt, 6u);
       }
 
-      if (BITSET_TEST(dyn->dirty, MESA_VK_DYNAMIC_VI_BINDING_STRIDES)) {
+      if (BITSET_TEST(dyn->dirty, MESA_VK_DYNAMIC_VI_BINDING_STRIDES) &&
+          GHCIVK_IS_DYN(MESA_VK_DYNAMIC_VI_BINDING_STRIDES)) {
          for (uint32_t vb = 0; vb < 16u; vb++) {
             if (!(dyn->vi_binding_strides[vb] <= 4095u))
                continue;
@@ -1535,7 +1610,112 @@ ghcivk_flush_dynamic_graphics(struct ghcivk_cmd_buffer *cmd)
       }
    }
 
+#undef GHCIVK_IS_DYN
    BITSET_ZERO(dyn->dirty);
+}
+
+/*
+ * N-M3: When a single long render pass approaches the inline chunk capacity,
+ * cleanly close it (patching store ops + deferring resolves), open a new chunk
+ * outside the RP (triggering state re-emit), and reopen with LOAD_OP_LOAD.
+ */
+static void
+ghcivk_maybe_split_render_pass(struct ghcivk_cmd_buffer *cmd,
+                               uint32_t draw_dwords)
+{
+   struct ghcivk_device *device =
+      container_of(cmd->vk.base.device, struct ghcivk_device, vk);
+
+   if (cmd->vk.record_result != VK_SUCCESS || !cmd->in_render_pass ||
+       cmd->rp_skipped || cmd->has_active_query ||
+       cmd->vk.level != VK_COMMAND_BUFFER_LEVEL_PRIMARY ||
+       device->use_secondary_ring)
+      return;
+   if (util_dynarray_num_elements(&cmd->chunks, struct ghcivk_cmd_chunk) == 0)
+      return;
+
+   struct ghcivk_cmd_chunk *cur =
+      util_dynarray_top_ptr(&cmd->chunks, struct ghcivk_cmd_chunk);
+   /* Keep >= 1 dword for CMD_END_RENDER_PASS and room for next draw+flush. */
+   uint32_t margin = 128u + draw_dwords;
+   if (cur->cap_dwords <= margin + 128u || cur->dwords + margin <= cur->cap_dwords)
+      return;
+
+   if (cmd->rp.current_rp_cpu) {
+      GhciRenderPassDesc *cur_rp = cmd->rp.current_rp_cpu;
+      for (uint32_t i = 0; i < cmd->rp.color_count; i++) {
+         if (cmd->rp.color_va[i])
+            cur_rp->colors[i].ops = (cur_rp->colors[i].ops & 0x3u) | (0u << 2);
+      }
+      if (cmd->rp.ds_va) {
+         uint8_t dload = cur_rp->depth_stencil.ops & 0x3u;
+         uint8_t sload = (cur_rp->depth_stencil.ops >> 4) & 0x3u;
+         cur_rp->depth_stencil.ops = dload | (0u << 2) | (sload << 4) | (0u << 6);
+      }
+      cur_rp->resolve.resolve_va = 0;
+      if (cur_rp->reserved0 & GHCI_RP_FLAG_HAS_EXT) {
+         GhciRenderPassDescExt *cur_ext = cmd->rp.current_rp_cpu;
+         cur_ext->depth_stencil_resolve.resolve_va = 0;
+         cur_ext->depth_stencil_resolve.resolve_modes = 0;
+      }
+   }
+
+   GhciCmdEndRenderPass end_pkt = {
+      .header = GHCI_MAKE_HEADER(GHCI_CMD_END_RENDER_PASS, 1u, 0),
+   };
+   ghcivk_cmd_emit_pkt(cmd, &end_pkt, 1u);
+   /* Mark cur chunk closed outside RP before opening the next chunk. */
+   cmd->in_render_pass = false;
+   cur = util_dynarray_top_ptr(&cmd->chunks, struct ghcivk_cmd_chunk);
+   cur->ends_in_render_pass = false;
+
+   if (!ghcivk_cmd_new_chunk(cmd, 0u)) {
+      cmd->in_render_pass = true;
+      return;
+   }
+   ghcivk_emit_preamble_inval(cmd, true, true);
+
+   bool orig_ext = (cmd->rp.saved_desc.reserved0 & GHCI_RP_FLAG_HAS_EXT) != 0;
+   size_t reopen_sz = orig_ext ? sizeof(GhciRenderPassDescExt)
+                               : sizeof(GhciRenderPassDesc);
+   void *reopen_cpu = NULL;
+   uint64_t reopen_va = 0;
+   if (ghcivk_cmd_alloc_upload(cmd, reopen_sz, 64u, &reopen_cpu, &reopen_va) !=
+       VK_SUCCESS) {
+      cmd->in_render_pass = true;
+      return;
+   }
+
+   if (orig_ext)
+      memcpy(reopen_cpu, &cmd->rp.saved_ext, sizeof(GhciRenderPassDescExt));
+   else
+      memcpy(reopen_cpu, &cmd->rp.saved_desc, sizeof(GhciRenderPassDesc));
+
+   GhciRenderPassDesc *rrp = reopen_cpu;
+   rrp->clear_color_table_va = 0;
+   for (uint32_t i = 0; i < cmd->rp.color_count; i++) {
+      if (cmd->rp.color_va[i])
+         rrp->colors[i].ops = 0u | (rrp->colors[i].ops & 0xCu);
+   }
+   if (cmd->rp.ds_va) {
+      uint8_t dstore = (rrp->depth_stencil.ops >> 2) & 0x3u;
+      uint8_t sstore = (rrp->depth_stencil.ops >> 6) & 0x3u;
+      rrp->depth_stencil.ops = 0u | (dstore << 2) | (0u << 4) | (sstore << 6);
+   }
+   cmd->rp.current_rp_cpu = reopen_cpu;
+   cmd->in_render_pass = true;
+
+   GhciCmdBeginRenderPass rpkt = {
+      .header = GHCI_MAKE_HEADER(GHCI_CMD_BEGIN_RENDER_PASS, 10u, 0),
+      .render_pass_desc_va_lo = (uint32_t)reopen_va,
+      .render_pass_desc_va_hi = (uint32_t)(reopen_va >> 32),
+      .render_area_offset =
+         ((uint32_t)cmd->rp.off_x) | (((uint32_t)cmd->rp.off_y) << 16),
+      .render_area_extent =
+         ((uint32_t)cmd->rp.ext_w) | (((uint32_t)cmd->rp.ext_h) << 16),
+      .flags = 0,
+   };
+   ghcivk_cmd_emit_pkt(cmd, &rpkt, 10u);
 }
 
 static uint32_t
@@ -1636,15 +1816,17 @@ ghcivk_CmdBeginRendering(VkCommandBuffer commandBuffer,
    }
    cmd->rp_skipped = false;
 
-   /* M-35: On inline-submit devices, seal a half-full chunk before entering a
-    * render pass so the render pass starts cleanly with maximum inline budget. */
+   /* M-35 / N-M2: On inline-submit devices, seal a half-full chunk (or one
+    * lacking room for RP begin + initial state flush) BEFORE entering RP. */
    if (!device->use_secondary_ring && !cmd->has_active_query &&
        util_dynarray_num_elements(&cmd->chunks, struct ghcivk_cmd_chunk) > 0) {
       struct ghcivk_cmd_chunk *cur =
          util_dynarray_top_ptr(&cmd->chunks, struct ghcivk_cmd_chunk);
-      if (cur->dwords >= cur->cap_dwords / 2u)
+      if (cur->dwords >= cur->cap_dwords / 2u ||
+          cur->dwords + 256u > cur->cap_dwords)
          cmd->seal_chunk = true;
    }
+   ghcivk_cmd_reserve_space(cmd, 256u);
 
    /* M-09: Flush I$ / L1D / T$ / Descriptor (+L2 on UMA) before entering RP. */
    ghcivk_emit_preamble_inval(cmd, true, true);
@@ -2042,6 +2224,7 @@ ghcivk_CmdDraw(VkCommandBuffer commandBuffer, uint32_t vertexCount,
    if (cmd->rp_skipped)
       return;
 
+   ghcivk_maybe_split_render_pass(cmd, 16u);
    ghcivk_flush_descriptors(cmd, &cmd->gfx);
    ghcivk_flush_dynamic_graphics(cmd);
 
@@ -2112,6 +2295,7 @@ ghcivk_CmdDrawIndexed(VkCommandBuffer commandBuffer, uint32_t indexCount,
    if (cmd->rp_skipped)
       return;
 
+   ghcivk_maybe_split_render_pass(cmd, 16u);
    ghcivk_flush_descriptors(cmd, &cmd->gfx);
    ghcivk_flush_dynamic_graphics(cmd);
 
@@ -2208,6 +2392,7 @@ ghcivk_CmdDrawIndirect(VkCommandBuffer commandBuffer, VkBuffer _buffer,
 
    if (cmd->rp_skipped)
       return;
+   ghcivk_maybe_split_render_pass(cmd, 8u);
    ghcivk_flush_descriptors(cmd, &cmd->gfx);
    ghcivk_flush_dynamic_graphics(cmd);
    if (buf->mem)
@@ -2235,6 +2420,7 @@ ghcivk_CmdDrawIndexedIndirect(VkCommandBuffer commandBuffer, VkBuffer _buffer,
 
    if (cmd->rp_skipped)
       return;
+   ghcivk_maybe_split_render_pass(cmd, 8u);
    ghcivk_flush_descriptors(cmd, &cmd->gfx);
    ghcivk_flush_dynamic_graphics(cmd);
    if (buf->mem)
@@ -2265,6 +2451,7 @@ ghcivk_CmdDrawIndirectCount(VkCommandBuffer commandBuffer, VkBuffer _buffer,
 
    if (cmd->rp_skipped)
       return;
+   ghcivk_maybe_split_render_pass(cmd, 8u);
    ghcivk_flush_descriptors(cmd, &cmd->gfx);
    ghcivk_flush_dynamic_graphics(cmd);
    if (buf->mem)
@@ -2302,6 +2489,7 @@ ghcivk_CmdDrawIndexedIndirectCount(VkCommandBuffer commandBuffer,
 
    if (cmd->rp_skipped)
       return;
+   ghcivk_maybe_split_render_pass(cmd, 8u);
    ghcivk_flush_descriptors(cmd, &cmd->gfx);
    ghcivk_flush_dynamic_graphics(cmd);
    if (buf->mem)
@@ -2337,6 +2525,7 @@ ghcivk_CmdDispatch(VkCommandBuffer commandBuffer, uint32_t groupCountX,
    struct ghcivk_physical_device *pdev = ghcivk_device_physical(device);
    bool is_v11 = ghci_dev_is_v11(&pdev->dev);
 
+   ghcivk_cmd_reserve_space(cmd, 128u);
    ghcivk_emit_preamble_inval(cmd, true, true);
    ghcivk_flush_descriptors(cmd, &cmd->compute);
 
@@ -2369,6 +2558,7 @@ ghcivk_CmdDispatchBase(VkCommandBuffer commandBuffer,
       container_of(cmd->vk.base.device, struct ghcivk_device, vk);
    struct ghcivk_physical_device *pdev = ghcivk_device_physical(device);
 
+   ghcivk_cmd_reserve_space(cmd, 128u);
    ghcivk_emit_preamble_inval(cmd, true, true);
    ghcivk_flush_descriptors(cmd, &cmd->compute);
 
@@ -2412,6 +2602,7 @@ ghcivk_CmdDispatchIndirect(VkCommandBuffer commandBuffer, VkBuffer _buffer,
       container_of(cmd->vk.base.device, struct ghcivk_device, vk);
    struct ghcivk_physical_device *pdev = ghcivk_device_physical(device);
 
+   ghcivk_cmd_reserve_space(cmd, 128u);
    ghcivk_emit_preamble_inval(cmd, true, true);
    ghcivk_flush_descriptors(cmd, &cmd->compute);
    if (!ghci_dev_is_v11(&pdev->dev) &&
@@ -2525,6 +2716,8 @@ ghcivk_CmdFillBuffer(VkCommandBuffer commandBuffer, VkBuffer _dstBuffer,
    VK_FROM_HANDLE(ghcivk_cmd_buffer, cmd, commandBuffer);
    VK_FROM_HANDLE(ghcivk_buffer, dst, _dstBuffer);
 
+   ghcivk_emit_preamble_inval(cmd, false, true);
+
    if (dst->mem)
       ghcivk_cmd_buffer_add_bo(cmd, dst->mem->bo.handle,
                                DRM_GHCI_SUBMIT_BO_WRITE);
@@ -2554,6 +2747,8 @@ ghcivk_CmdUpdateBuffer(VkCommandBuffer commandBuffer, VkBuffer _dstBuffer,
 
    if (!dataSize)
       return;
+
+   ghcivk_emit_preamble_inval(cmd, false, true);
 
    void *cpu = NULL;
    uint64_t src_va = 0;
@@ -3948,10 +4143,9 @@ ghcivk_CmdBeginQuery(VkCommandBuffer commandBuffer, VkQueryPool _queryPool,
    if (flags & VK_QUERY_CONTROL_PRECISE_BIT)
       qf |= 1u << 24;
 
-   /* M-06: Remember begin flags so CMD_END_QUERY matches them verbatim. */
-   cmd->has_active_query = true;
-   cmd->active_query_flags = qf;
-   cmd->active_query_type = (uint32_t)pool->type;
+   /* N-M2: Reserve room for BEGIN_QUERY before setting has_active_query so an
+    * overflow at the boundary opens a clean new chunk with split_outside_rp=true. */
+   ghcivk_cmd_reserve_space(cmd, 16u);
 
    GhciCmdQuery pkt = {
       .header = GHCI_MAKE_HEADER(GHCI_CMD_BEGIN_QUERY, 4u, 0),
@@ -3960,6 +4154,16 @@ ghcivk_CmdBeginQuery(VkCommandBuffer commandBuffer, VkQueryPool _queryPool,
       .query_index_and_flags = qf,
    };
    ghcivk_cmd_emit_pkt(cmd, &pkt, 4u);
+
+   /* M-06: Remember begin flags so CMD_END_QUERY matches them verbatim. */
+   cmd->has_active_query = true;
+   cmd->active_query_flags = qf;
+   cmd->active_query_type = (uint32_t)pool->type;
+   if (util_dynarray_num_elements(&cmd->chunks, struct ghcivk_cmd_chunk) > 0) {
+      struct ghcivk_cmd_chunk *cur =
+         util_dynarray_top_ptr(&cmd->chunks, struct ghcivk_cmd_chunk);
+      cur->ends_in_query = true;
+   }
 }
 
 VKAPI_ATTR void VKAPI_CALL
@@ -4077,6 +4281,37 @@ ghcivk_CmdWriteTimestamp2(VkCommandBuffer commandBuffer,
       .value_hi = 0u,
    };
    ghcivk_cmd_emit_pkt(cmd, &avail, 5u);
+
+   /* N-M7 (spec §7.3 l.1500): Under multiview, HW writes only slot 0; fill the
+    * remaining popcount(view_mask) - 1 consecutive query slots with value=0 and
+    * avail=1 via CMD_WRITE_MEM so vkGetQueryPoolResults(WAIT) never hangs. */
+   if (cmd->in_render_pass && cmd->rp.view_mask != 0u) {
+      uint32_t views = (uint32_t)util_bitcount(cmd->rp.view_mask);
+      for (uint32_t v = 1u; v < views; v++) {
+         uint64_t vva =
+            pool->bo.gpu_va + (uint64_t)(query + v) * pool->stride_bytes;
+         GhciCmdWriteMem zval = {
+            .header = GHCI_MAKE_HEADER(
+               GHCI_CMD_WRITE_MEM, 5u,
+               GHCI_WRITE_MEM_STAGE_BOTTOM | GHCI_WRITE_MEM_FLAG_64),
+            .dst_va_lo = (uint32_t)vva,
+            .dst_va_hi = (uint32_t)(vva >> 32),
+            .value_lo = 0u,
+            .value_hi = 0u,
+         };
+         GhciCmdWriteMem vav = {
+            .header = GHCI_MAKE_HEADER(
+               GHCI_CMD_WRITE_MEM, 5u,
+               GHCI_WRITE_MEM_STAGE_BOTTOM | GHCI_WRITE_MEM_FLAG_64),
+            .dst_va_lo = (uint32_t)(vva + 8u),
+            .dst_va_hi = (uint32_t)((vva + 8u) >> 32),
+            .value_lo = 1u,
+            .value_hi = 0u,
+         };
+         ghcivk_cmd_emit_pkt(cmd, &zval, 5u);
+         ghcivk_cmd_emit_pkt(cmd, &vav, 5u);
+      }
+   }
 }
 
 VKAPI_ATTR void VKAPI_CALL
@@ -4142,6 +4377,11 @@ ghcivk_CmdExecuteCommands(VkCommandBuffer commandBuffer,
                           const VkCommandBuffer *pCommandBuffers)
 {
    VK_FROM_HANDLE(ghcivk_cmd_buffer, cmd, commandBuffer);
+   /* M-22: Skip secondary draws inside a zero-area skipped render pass. */
+   if (cmd->in_render_pass && cmd->rp_skipped)
+      return;
+   /* N-M8: Flush primary preamble invalidation before executing secondary CBs. */
+   ghcivk_emit_preamble_inval(cmd, true, true);
    /* Secondary CBs are flattened into the primary stream because hardware
     * prohibits nested CMD_EXECUTE_COMMANDS when primary CBs are themselves
     * submitted via CMD_EXECUTE_COMMANDS in MMU mode. */
@@ -4183,5 +4423,14 @@ ghcivk_CmdExecuteCommands(VkCommandBuffer commandBuffer,
             ghcivk_cmd_emit_dwords(cmd, chunk->cpu, chunk->dwords);
          }
       }
+   }
+
+   /* N-M6: Secondary CBs may have changed HW dynamic/pipeline state; ensure
+    * primary re-emits any dynamic state previously set if reused afterward. */
+   if (commandBufferCount > 0) {
+      cmd->has_prev_gfx_pipeline = false;
+      BITSET_OR(cmd->vk.dynamic_graphics_state.dirty,
+                cmd->vk.dynamic_graphics_state.dirty,
+                cmd->vk.dynamic_graphics_state.set);
    }
 }

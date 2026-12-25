@@ -38,11 +38,13 @@ reg_hi(uint32_t r)
    return r == GSI1_NONE ? 0 : (r >> 5) & 0x3;
 }
 
-/* C-15: An I, S or B immediate must fit 22-bit signed: [-2^21, 2^21 - 1]. */
+/* C-15 / N-C1: An I, S or B immediate encoded as
+ * sext12(imm12) + (sext10(imm_hi10) << 12) has exact representable range
+ * [GSI1_IMM_MIN, GSI1_IMM_MAX] = [-2099200, 2095103] (-0x200800 .. 0x1FF7FF). */
 static bool
 imm22_fits(int32_t imm)
 {
-   return imm >= -(1 << 21) && imm < (1 << 21);
+   return imm >= (int32_t)GSI1_IMM_MIN && imm <= (int32_t)GSI1_IMM_MAX;
 }
 
 /* An I, S or B immediate: sext(imm[11:0]) + (sext(imm_hi[9:0]) << 12). */

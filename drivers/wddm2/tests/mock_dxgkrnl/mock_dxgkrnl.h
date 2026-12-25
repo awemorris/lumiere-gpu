@@ -101,6 +101,7 @@ typedef struct MockGhciHwConfig {
 	uint32_t reject_mode_pclk_khz;
 	uint8_t cancel_next_flip;
 	uint32_t fail_s0_map_after_n; /* Fail N-th S0 CMD_VM_MAP with COLLISION (W-43) */
+	uint32_t paced_job_us;        /* W-54(a): per-EXECUTE_COMMANDS simulated execution duration */
 } MockGhciHwConfig;
 
 typedef struct MockS0Mapping {
@@ -147,6 +148,9 @@ typedef struct MockGhciHw {
 	MockS0Mapping client_maps[MOCK_HW_MAX_CLIENT_MAPS];
 	uint32_t s0_map_call_count;
 	uint64_t sim_time_us;
+	uint64_t ring_resume_us;
+	uint32_t ts_stages[8];
+	uint32_t ts_stage_count;
 
 	/* Hardware-owned page-table pages tracked for reuse/leak checks (W-38..W-41, W-49). */
 	MockOwnedPt owned_pt[MOCK_HW_MAX_OWNED_PT];
@@ -240,6 +244,7 @@ typedef struct MockDxgkrnl {
 	uint32_t vsync_events;
 	uint32_t alloc_max_pa_violations;
 	uint32_t alloc_count;
+	uint32_t free_count;
 } MockDxgkrnl;
 
 /* Global active mock HW pointer for MMIO hooks. */

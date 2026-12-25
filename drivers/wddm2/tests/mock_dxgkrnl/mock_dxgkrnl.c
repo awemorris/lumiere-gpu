@@ -110,12 +110,16 @@ mock_free_dma(
 	GHCI_ADAPTER *a,
 	GHCI_DMA_BUF *buf)
 {
-	(void)a;
+	MockDxgkrnl *m;
 
 	/* Frees the host heap block and clears the descriptor. */
 	if (buf != NULL && buf->cpu_va != NULL) {
 		free(buf->cpu_va);
 		memset(buf, 0, sizeof(*buf));
+		if (a != NULL) {
+			m = (MockDxgkrnl *)((uint8_t *)a - offsetof(MockDxgkrnl, adapter));
+			m->free_count++;
+		}
 	}
 }
 

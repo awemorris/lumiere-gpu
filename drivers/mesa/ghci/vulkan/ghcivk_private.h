@@ -429,6 +429,8 @@ struct ghcivk_cmd_buffer {
    bool reemit_gfx_pso;     /* M-35: re-bind graphics PSO after chunk split */
    bool reemit_cs_pso;      /* M-35: re-bind compute PSO after chunk split */
    bool reemit_vb_ib;       /* M-35: re-bind VB/IB after chunk split */
+   bool has_prev_gfx_pipeline;
+   BITSET_DECLARE(prev_gfx_dynamic, MESA_VK_DYNAMIC_GRAPHICS_STATE_ENUM_MAX);
 
    struct ghcivk_cmd_bind_state gfx;
    struct ghcivk_cmd_bind_state compute;
@@ -483,6 +485,7 @@ struct ghcivk_cmd_buffer {
    struct {
       uint64_t va;
       uint32_t size;
+      uint32_t stride;         /* N-M5: explicit stride from vkCmdBindVertexBuffers2 */
       bool needs_pso_stride;
       bool concrete_stride;
    } vb_state[16];

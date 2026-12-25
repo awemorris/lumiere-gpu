@@ -76,10 +76,15 @@ static struct dma_fence *ghci_sched_run_job(struct drm_sched_job *sched_job)
 	 * run_job() performs zero GFP_KERNEL allocations on any path. */
 	hf = job->hw_fence;
 	job->hw_fence = NULL;
+	if (WARN_ON_ONCE(!hf))
+		return ERR_PTR(-ENOMEM);
 
 	if (!READ_ONCE(gdev->running) ||
-	    READ_ONCE(vm->state) != DRM_GHCI_VM_USABLE)
+	    READ_ONCE(vm->state) != DRM_GHCI_VM_USABLE) {
+		if (is_bind)
+			job->bind_failed = true;
 		return ghci_init_aborted_fence(gdev, hf, -ECANCELED);
+	}
 
 	/* L-35: Lock order is vm_comp_lock -> ring_lock so vm_comp_buf is
 	 * serialized across fence waits against concurrent VRAM clears. */
@@ -89,6 +94,8 @@ static struct dma_fence *ghci_sched_run_job(struct drm_sched_job *sched_job)
 	mutex_lock(&gdev->ring_lock);
 	if (!READ_ONCE(gdev->running) ||
 	    READ_ONCE(vm->state) != DRM_GHCI_VM_USABLE) {
+		if (is_bind)
+			job->bind_failed = true;
 		mutex_unlock(&gdev->ring_lock);
 		if (is_bind)
 			mutex_unlock(&gdev->vm_comp_lock);
@@ -111,9 +118,10 @@ static struct dma_fence *ghci_sched_run_job(struct drm_sched_job *sched_job)
 		bool need_bind = ghci_has_sessions(gdev) && job->num_chunks &&
 				 gdev->active_session != vm->session_id;
 		bool need_end_rp = need_bind && gdev->active_session != 0;
-		bool need_inval = job->num_chunks &&
-				  (xchg(&vm->needs_cache_inval, false) &&
-				   (!need_bind || !ghci_is_v11(gdev)));
+		bool pending_inval = job->num_chunks &&
+				     READ_ONCE(vm->needs_cache_inval);
+		bool need_inval = pending_inval &&
+				  (!need_bind || !ghci_is_v11(gdev));
 		bool need_v10_tail = !ghci_is_v11(gdev) &&
 				     ghci_has_sessions(gdev) &&
 				     job->num_chunks && gdev->cp_heap;
@@ -154,6 +162,9 @@ static struct dma_fence *ghci_sched_run_job(struct drm_sched_job *sched_job)
 			if (!ret) {
 				gdev->active_session = vm->session_id;
 				unretired_on_ring = true;
+				/* On GHCI 1.1, CMD_BIND_SESSION already invalidates unit caches. */
+				if (pending_inval && ghci_is_v11(gdev))
+					WRITE_ONCE(vm->needs_cache_inval, false);
 			}
 		}
 
@@ -182,8 +193,11 @@ static struct dma_fence *ghci_sched_run_job(struct drm_sched_job *sched_job)
 				 GHCI_BARRIER_FLAG_INVAL_DESCRIPTOR;
 
 			ret = ghci_ring_emit_locked(gdev, bar, ARRAY_SIZE(bar));
-			if (!ret)
+			if (!ret) {
 				unretired_on_ring = true;
+				/* Clear only after barrier is actually emitted (N-2 addendum). */
+				WRITE_ONCE(vm->needs_cache_inval, false);
+			}
 		}
 
 		if (use_sec) {
@@ -215,9 +229,10 @@ static struct dma_fence *ghci_sched_run_job(struct drm_sched_job *sched_job)
 		}
 
 		/*
-		 * L-07: GHCI 1.0 fault-vs-fence sequence (§10 l.2375): emit
-		 * two host-PA CMD_WRITE_TIMESTAMP packets before the job fence
-		 * so asynchronous gpu-1.0 faults latch before fence completion.
+		 * L-07 / N-5: GHCI 1.0 fault-vs-fence sequence (§10 l.2388):
+		 * emit BOTTOM-of-pipe (stage = 2) then TOP-of-pipe (stage = 0)
+		 * host-PA CMD_WRITE_TIMESTAMP packets before the job fence so
+		 * rendering drains and asynchronous faults latch before fence.
 		 */
 		if (!ret && need_v10_tail) {
 			u64 ts_pa = gdev->cp_heap_dma + 128u;
@@ -226,12 +241,12 @@ static struct dma_fence *ghci_sched_run_job(struct drm_sched_job *sched_job)
 						 GHCI_TIMESTAMP_FLAG_HOST_PA),
 				lower_32_bits(ts_pa),
 				upper_32_bits(ts_pa),
-				0,
+				GHCI_TIMESTAMP_STAGE_BOTTOM,
 				GHCI_MAKE_HEADER(GHCI_CMD_WRITE_TIMESTAMP, 4,
 						 GHCI_TIMESTAMP_FLAG_HOST_PA),
 				lower_32_bits(ts_pa + 8u),
 				upper_32_bits(ts_pa + 8u),
-				0,
+				GHCI_TIMESTAMP_STAGE_TOP,
 			};
 
 			ret = ghci_ring_emit_locked(gdev, ts, ARRAY_SIZE(ts));
@@ -270,8 +285,7 @@ static struct dma_fence *ghci_sched_run_job(struct drm_sched_job *sched_job)
 		/* KMS-3: On error, ghci_ring_submit_fence_prealloc_locked()
 		 * leaves hf untouched and owned by us — reuse hf directly. */
 		if (unretired_on_ring && READ_ONCE(gdev->running) &&
-		    atomic64_read(&gdev->reset_epoch) == (s64)reset_epoch &&
-		    hf) {
+		    atomic64_read(&gdev->reset_epoch) == (s64)reset_epoch) {
 			fence = ghci_ring_queue_reset_fence_locked(gdev, hf,
 								   ferr);
 			mutex_unlock(&gdev->ring_lock);
@@ -317,8 +331,9 @@ static void ghci_sched_resume_poll(struct ghci_device *gdev)
 	spin_unlock_irqrestore(&gdev->fence_lock, flags);
 }
 
-static void ghci_recover(struct ghci_device *gdev,
-			 struct drm_sched_job *bad_job)
+static void ghci_recover_impl(struct ghci_device *gdev,
+			      struct drm_sched_job *bad_job,
+			      bool check_epoch, u64 expected_epoch)
 {
 	struct ghci_vm *offending_vm = NULL;
 	struct drm_sched_job *s_job;
@@ -327,6 +342,11 @@ static void ghci_recover(struct ghci_device *gdev,
 	int ret;
 
 	mutex_lock(&gdev->reset_lock);
+	if (check_epoch &&
+	    atomic64_read(&gdev->reset_epoch) != (s64)expected_epoch) {
+		mutex_unlock(&gdev->reset_lock);
+		return;
+	}
 	/* L-39: Mark recovery active so ghci_vm_release() called from free_job
 	 * during drm_sched_stop() defers straight to zombie_vm_list without
 	 * stalling on CMD_SESSION_CLOSE or queueing a duplicate second reset. */
@@ -371,15 +391,22 @@ static void ghci_recover(struct ghci_device *gdev,
 	ret = ghci_hw_reset_and_restart(gdev);
 	/* L-39: Clear any reset request targeting the now-superseded epoch. */
 	atomic64_set(&gdev->force_reset_epoch, -1);
+
+	/*
+	 * N-3: Abort/signal all pre-reset fences immediately after CTRL.RESET
+	 * completes (BEFORE ghci_vm_replay_all's GFP_KERNEL allocations) so
+	 * memory reclaim during replay can never block waiting on an old fence
+	 * while preserving L-02 (fences signal only after CTRL.RESET finishes).
+	 */
+	ghci_fence_abort_all(gdev, -EIO);
+	wake_up_all(&gdev->fence_wq);
+
 	if (ret) {
 		drm_err(&gdev->drm, "GPU recovery reset failed (%d)\n", ret);
 	} else {
 		ghci_vm_reap_zombies(gdev);
 		ghci_vm_replay_all(gdev);
 	}
-
-	ghci_fence_abort_all(gdev, -EIO);
-	wake_up_all(&gdev->fence_wq);
 
 	ghci_vm_put(offending_vm);
 
@@ -390,9 +417,21 @@ static void ghci_recover(struct ghci_device *gdev,
 	mutex_unlock(&gdev->reset_lock);
 }
 
+static void ghci_recover(struct ghci_device *gdev,
+			 struct drm_sched_job *bad_job)
+{
+	ghci_recover_impl(gdev, bad_job, false, 0);
+}
+
 void ghci_sched_recover(struct ghci_device *gdev)
 {
-	ghci_recover(gdev, NULL);
+	ghci_recover_impl(gdev, NULL, false, 0);
+}
+
+void ghci_sched_recover_epoch(struct ghci_device *gdev, u64 epoch)
+{
+	/* L-39: Skip redundant recovery if another path already reset past epoch. */
+	ghci_recover_impl(gdev, NULL, true, epoch);
 }
 
 static enum drm_gpu_sched_stat ghci_sched_timedout_job(struct drm_sched_job *sched_job)
@@ -471,6 +510,9 @@ static void ghci_job_cleanup_payload(struct ghci_job *job)
 
 	kfree(job->hw_fence);
 	job->hw_fence = NULL;
+
+	if (job->gdev)
+		ghci_vm_release_job_resources(job->gdev, job);
 
 	ghci_vm_free_unref_vmas(job);
 }

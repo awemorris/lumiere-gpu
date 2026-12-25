@@ -193,11 +193,14 @@ ghci_d3d12_cmdlist_barrier2(
 					      cache_flags);
 	}
 
-	/* Lower 64-bit Sync2 masks onto CMD_BARRIER (0x31) per spec §7.3 l.1518/1525 (W-34). */
+	/* Lower 64-bit Sync2 masks onto CMD_BARRIER (0x31) per spec §7.3 l.1425/1538 (W-34, N-5). */
 	{
 		uint32_t s31 = 0, d31 = 0;
-		uint32_t f31 = info->has_v11 ? (cache_flags & 0x1FFu) : (cache_flags & 0x7Fu);
-		uint32_t pre_rast = GHCI_STAGE_VS;
+		/* N-5: Translate BARRIER2 bit 8 (INVAL_L2 = 0x100) -> CMD_BARRIER bit 7 (0x80)
+		 * and strip BARRIER2 bit 7 (AUTO_CACHE_OPS = 0x80, reserved/different in 0x31). */
+		uint32_t f31 = cache_flags & 0x7Fu;
+		uint32_t pre_rast = GHCI_STAGE_VS | GHCI_STAGE_TCS |
+				    GHCI_STAGE_TES | GHCI_STAGE_GS | GHCI_STAGE_MS;
 		uint64_t any_gpu_w = GHCI_ACCESS2_SHADER_STORAGE_WRITE |
 				     GHCI_ACCESS2_COLOR_ATTACHMENT_WRITE |
 				     GHCI_ACCESS2_DEPTH_STENCIL_WRITE |
@@ -205,24 +208,21 @@ ghci_d3d12_cmdlist_barrier2(
 				     GHCI_ACCESS2_MEMORY_WRITE;
 		uint64_t any_w = any_gpu_w | GHCI_ACCESS2_HOST_WRITE;
 
-		if (info->has_v11)
-			pre_rast |= GHCI_STAGE_TCS | GHCI_STAGE_TES |
-				    GHCI_STAGE_GS | GHCI_STAGE_MS;
+		if (info->has_v11 && (cache_flags & GHCI_BARRIER2_FLAG_INVAL_L2) != 0)
+			f31 |= GHCI_BARRIER_FLAG_INVAL_L2;
 
 		if (src_stage & (GHCI_STAGE2_VF | GHCI_STAGE2_INDEX_INPUT | GHCI_STAGE2_VERTEX_ATTR_INPUT | GHCI_STAGE2_ALL_GRAPHICS | GHCI_STAGE2_ALL_COMMANDS))
 			s31 |= GHCI_STAGE_VF;
 		if (src_stage & (GHCI_STAGE2_VS | GHCI_STAGE2_PRE_RASTER_SHADERS | GHCI_STAGE2_ALL_GRAPHICS | GHCI_STAGE2_ALL_COMMANDS))
 			s31 |= pre_rast;
-		if (info->has_v11) {
-			if (src_stage & GHCI_STAGE2_TCS)
-				s31 |= GHCI_STAGE_TCS;
-			if (src_stage & GHCI_STAGE2_TES)
-				s31 |= GHCI_STAGE_TES;
-			if (src_stage & GHCI_STAGE2_GS)
-				s31 |= GHCI_STAGE_GS;
-			if (src_stage & GHCI_STAGE2_MS)
-				s31 |= GHCI_STAGE_MS;
-		}
+		if (src_stage & GHCI_STAGE2_TCS)
+			s31 |= GHCI_STAGE_TCS;
+		if (src_stage & GHCI_STAGE2_TES)
+			s31 |= GHCI_STAGE_TES;
+		if (src_stage & GHCI_STAGE2_GS)
+			s31 |= GHCI_STAGE_GS;
+		if (src_stage & GHCI_STAGE2_MS)
+			s31 |= GHCI_STAGE_MS;
 		if (src_stage & (GHCI_STAGE2_FS | GHCI_STAGE2_EARLY_Z | GHCI_STAGE2_LATE_Z | GHCI_STAGE2_CLEAR | GHCI_STAGE2_ALL_GRAPHICS | GHCI_STAGE2_ALL_COMMANDS))
 			s31 |= GHCI_STAGE_FS;
 		if (src_stage & (GHCI_STAGE2_ROP | GHCI_STAGE2_EARLY_Z | GHCI_STAGE2_LATE_Z | GHCI_STAGE2_CLEAR | GHCI_STAGE2_ALL_GRAPHICS | GHCI_STAGE2_ALL_COMMANDS))
@@ -236,16 +236,14 @@ ghci_d3d12_cmdlist_barrier2(
 			d31 |= GHCI_STAGE_VF;
 		if (dst_stage & (GHCI_STAGE2_VS | GHCI_STAGE2_PRE_RASTER_SHADERS | GHCI_STAGE2_ALL_GRAPHICS | GHCI_STAGE2_ALL_COMMANDS))
 			d31 |= pre_rast;
-		if (info->has_v11) {
-			if (dst_stage & GHCI_STAGE2_TCS)
-				d31 |= GHCI_STAGE_TCS;
-			if (dst_stage & GHCI_STAGE2_TES)
-				d31 |= GHCI_STAGE_TES;
-			if (dst_stage & GHCI_STAGE2_GS)
-				d31 |= GHCI_STAGE_GS;
-			if (dst_stage & GHCI_STAGE2_MS)
-				d31 |= GHCI_STAGE_MS;
-		}
+		if (dst_stage & GHCI_STAGE2_TCS)
+			d31 |= GHCI_STAGE_TCS;
+		if (dst_stage & GHCI_STAGE2_TES)
+			d31 |= GHCI_STAGE_TES;
+		if (dst_stage & GHCI_STAGE2_GS)
+			d31 |= GHCI_STAGE_GS;
+		if (dst_stage & GHCI_STAGE2_MS)
+			d31 |= GHCI_STAGE_MS;
 		if (dst_stage & (GHCI_STAGE2_FS | GHCI_STAGE2_EARLY_Z | GHCI_STAGE2_LATE_Z | GHCI_STAGE2_CLEAR | GHCI_STAGE2_ALL_GRAPHICS | GHCI_STAGE2_ALL_COMMANDS))
 			d31 |= GHCI_STAGE_FS;
 		if (dst_stage & (GHCI_STAGE2_ROP | GHCI_STAGE2_EARLY_Z | GHCI_STAGE2_LATE_Z | GHCI_STAGE2_CLEAR | GHCI_STAGE2_ALL_GRAPHICS | GHCI_STAGE2_ALL_COMMANDS))

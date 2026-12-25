@@ -182,8 +182,14 @@
 #define GSI1_W1_TEX_DU_SHIFT 22u	/* texture R forms: texel offsets */
 #define GSI1_W1_TEX_DV_SHIFT 26u
 #define GSI1_W1_TEX_DW_SHIFT 10u
-#define GSI1_IMM_MIN (-(1L << 21))	/* the 22-bit signed offsets of I, S, B */
-#define GSI1_IMM_MAX ((1L << 21) - 1)
+/*
+ * Representable range of I/S/B immediates encoded as
+ * sext12(imm12) + (sext10(imm_hi10) << 12):
+ *   min = (-512 << 12) + (-2048) = -2099200 (-0x200800)
+ *   max = ( 511 << 12) + (+2047) = +2095103 (+0x1FF7FF)
+ */
+#define GSI1_IMM_MIN (-2099200L)
+#define GSI1_IMM_MAX (2095103L)
 
 /*
  * Major opcodes (word0[6:0]) and their funct values.

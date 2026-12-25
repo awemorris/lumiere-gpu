@@ -15,7 +15,10 @@
 #include "ghci_ring.h"
 #include "ghci_pkt_emit.h"
 
-#define GHCI_DISP_COMP_WAIT_US		1000000u
+#define GHCI_DISP_COMP_WAIT_US		1000000ULL
+/* W-54(a): Progress-stall limit while primary ring still has client work ahead
+ * of CMD_DISP_* (> 2 s WDT so long single jobs do not falsely reset the GPU). */
+#define GHCI_DISP_RING_STALL_WAIT_US	5000000ULL
 
 /* Allocates a non-zero 56-bit DSQ completion token (caller holds d->cmd_mutex, W-47). */
 static uint64_t
@@ -50,16 +53,24 @@ ghci_disp_wait_comp(
 	uint8_t is_event_setup,
 	uint64_t *out_word)
 {
-	uint64_t start_us;
+	uint64_t stall_start_us;
+	uint32_t last_rptr;
+	uint64_t last_comp;
 
 	if (a == NULL || comp_ptr == NULL)
 		return STATUS_INVALID_PARAMETER;
 
-	start_us = ghci_monotonic_us();
+	stall_start_us = ghci_monotonic_us();
+	last_rptr = GHCI_MMIO_READ32(a->mmio_base, GHCI_REG_RING_RPTR);
+	last_comp = ghci_ring_completed_seq(a);
 	for (;;) {
 		uint32_t snap = ghci_event_snapshot(&a->disp_event);
 		uint64_t word;
 		uint32_t hw_st;
+		uint32_t cur_rptr;
+		uint64_t cur_comp;
+		uint64_t now_us;
+		uint64_t limit_us;
 		uint64_t elapsed;
 
 		ghci_mem_barrier();
@@ -95,13 +106,32 @@ ghci_disp_wait_comp(
 			return STATUS_DEVICE_HUNG;
 		}
 
-		elapsed = ghci_monotonic_us() - start_us;
-		if (elapsed >= (uint64_t)GHCI_DISP_COMP_WAIT_US)
+		/*
+		 * W-54(a): Progress-aware wait — re-arm stall deadline whenever
+		 * primary ring RPTR or completed fence advances. While the ring
+		 * still has queued work ahead of CMD_DISP_* (cur_rptr != wptr),
+		 * use GHCI_DISP_RING_STALL_WAIT_US (5 s > 2 s WDT) so a single
+		 * legitimate long client job never triggers a false GPU reset.
+		 */
+		cur_rptr = GHCI_MMIO_READ32(a->mmio_base, GHCI_REG_RING_RPTR);
+		cur_comp = ghci_ring_completed_seq(a);
+		now_us = ghci_monotonic_us();
+		if (cur_rptr != last_rptr || cur_comp != last_comp) {
+			last_rptr = cur_rptr;
+			last_comp = cur_comp;
+			stall_start_us = now_us;
+		}
+
+		limit_us = (cur_rptr != a->ring.wptr)
+			   ? GHCI_DISP_RING_STALL_WAIT_US
+			   : GHCI_DISP_COMP_WAIT_US;
+		elapsed = now_us - stall_start_us;
+		if (elapsed >= limit_us)
 			break;
 
 		{
-			uint64_t rem = (uint64_t)GHCI_DISP_COMP_WAIT_US - elapsed;
-			uint32_t wait_us = (rem > 50000ULL) ? 50000u : (uint32_t)rem;
+			uint64_t rem = limit_us - elapsed;
+			uint32_t wait_us = (rem > 20000ULL) ? 20000u : (uint32_t)rem;
 
 			ghci_event_wait_since_us(&a->disp_event, snap, wait_us);
 		}
@@ -405,11 +435,16 @@ ghci_disp_init(
 	if (!NT_SUCCESS(st))
 		return st;
 
-	/* W-30: Cache fixed mode list when ARBITRARY_PCLK == 0 so validate_mode checks it. */
+	/* W-30: Cache fixed mode list per DC when ARBITRARY_PCLK == 0. */
 	if (!d->arbitrary_pclk) {
-		uint32_t cnt = 0;
-		if (NT_SUCCESS(ghci_disp_query_modes(a, 0u, d->fixed_modes, GHCI_DISP_MAX_MODES, &cnt)))
-			d->fixed_mode_count = cnt;
+		for (dc = 0; dc < d->display_count; dc++) {
+			uint32_t cnt = 0;
+			if (NT_SUCCESS(ghci_disp_query_modes(a, dc, d->dc[dc].fixed_modes,
+							     GHCI_DISP_MAX_MODES, &cnt)))
+				d->dc[dc].fixed_mode_count = cnt;
+		}
+		memcpy(d->fixed_modes, d->dc[0].fixed_modes, sizeof(d->fixed_modes));
+		d->fixed_mode_count = d->dc[0].fixed_mode_count;
 	}
 
 	return STATUS_SUCCESS;
@@ -446,12 +481,16 @@ ghci_disp_reinit_after_reset(
 		if ((dst.event_status & 2u) != 0)
 			d->dc[dc].event_write_errors++;
 
-		/* W-59: Synchronize surviving scanout/mode state from HW (§13.2 l.3527). */
+		/* W-59 / N-3: Synchronize surviving scanout/mode/stride/format from HW (§13.2 l.3527). */
 		d->dc[dc].enabled = ((dst.state_flags & 1u) != 0) ? 1u : 0u;
 		if (dst.active_mode.hactive != 0 && dst.active_mode.vactive != 0) {
 			d->dc[dc].active_mode = dst.active_mode;
 			if (dst.active_fb_base != 0)
 				d->dc[dc].active_fb_pa = dst.active_fb_base;
+			if (dst.active_fb_stride_bytes != 0)
+				d->dc[dc].active_stride = dst.active_fb_stride_bytes;
+			if (dst.scanout_format != 0)
+				d->dc[dc].active_format = dst.scanout_format;
 			d->dc[dc].mode_valid = 1u;
 		}
 	}
@@ -464,25 +503,32 @@ ghci_disp_reinit_after_reset(
 /*
  * Disables cursor planes and display scanout on all DCs and waits for
  * completion BEFORE CTRL.RESET / DMA free (W-14, W-33, §13.2).
+ * Sets d->disable_succeeded = 1 ONLY if every DC disabled cleanly; otherwise
+ * ghci_disp_fini() retains cursor/flip DMA buffers rather than causing UAF.
  */
-void
+NTSTATUS
 ghci_disp_disable_all(
 	GHCI_ADAPTER *a)
 {
 	GHCI_DISP_STATE *d;
 	uint32_t dc;
+	NTSTATUS final_st = STATUS_SUCCESS;
 
-	if (a == NULL || a->disp == NULL || !a->hw_running ||
-	    a->device_faulted || a->reset_required)
-		return;
+	if (a == NULL || a->disp == NULL)
+		return STATUS_SUCCESS;
 
 	d = a->disp;
+	d->disable_succeeded = 0u;
+	if (!a->hw_running || a->device_faulted || a->reset_required)
+		return STATUS_DEVICE_HUNG;
+
 	ghci_mutex_acquire(&d->cmd_mutex);
 	for (dc = 0; dc < d->display_count; dc++) {
 		volatile uint64_t *comp_ptr = (volatile uint64_t *)d->dc[dc].comp_buf.cpu_va;
 		uint64_t comp_val;
 		uint32_t *pkt = NULL;
 		GhciPktWriter w;
+		NTSTATUS st;
 
 		if (d->has_cursor &&
 		    NT_SUCCESS(ghci_ring_lock_with_space(a, (sizeof(GhciCmdDispSetCursor) / 4u) * 2u))) {
@@ -500,7 +546,8 @@ ghci_disp_disable_all(
 		ghci_mem_barrier();
 
 		pkt = NULL;
-		if (NT_SUCCESS(ghci_ring_lock_with_space(a, (sizeof(GhciCmdDispSet) / 4u) * 2u))) {
+		st = ghci_ring_lock_with_space(a, (sizeof(GhciCmdDispSet) / 4u) * 2u);
+		if (NT_SUCCESS(st)) {
 			pkt = ghci_ring_reserve_locked(a, sizeof(GhciCmdDispSet) / 4u);
 			if (pkt != NULL) {
 				ghci_pkt_writer_init(&w, pkt, sizeof(GhciCmdDispSet) / 4u);
@@ -514,12 +561,19 @@ ghci_disp_disable_all(
 			}
 			ghci_lock_release(&a->ring.lock);
 			if (pkt != NULL)
-				(void)ghci_disp_wait_comp(a, comp_ptr, comp_val, 0, NULL);
+				st = ghci_disp_wait_comp(a, comp_ptr, comp_val, 0, NULL);
+			else
+				st = STATUS_INSUFFICIENT_RESOURCES;
 		}
-
-		d->dc[dc].enabled = 0u;
+		if (!NT_SUCCESS(st))
+			final_st = st;
+		else
+			d->dc[dc].enabled = 0u;
 	}
+	if (NT_SUCCESS(final_st))
+		d->disable_succeeded = 1u;
 	ghci_mutex_release(&d->cmd_mutex);
+	return final_st;
 }
 
 /*
@@ -542,7 +596,10 @@ ghci_disp_fini(
 		for (dc = 0; dc < GHCI_DISP_MAX_DISPLAYS; dc++) {
 			a->free_dma_fn(a, &d->dc[dc].event_ring_buf);
 			a->free_dma_fn(a, &d->dc[dc].event_comp_buf);
-			a->free_dma_fn(a, &d->dc[dc].flip_record_buf);
+			/* W-14: Scanout/cursor/accepted flips survive CTRL.RESET (§13.2 l.3527);
+			 * only free flip_record_buf and cursor_buf if disable_all succeeded. */
+			if (d->disable_succeeded)
+				a->free_dma_fn(a, &d->dc[dc].flip_record_buf);
 			a->free_dma_fn(a, &d->dc[dc].comp_buf);
 		}
 		memset(&d->event_ring_buf, 0, sizeof(d->event_ring_buf));
@@ -553,7 +610,8 @@ ghci_disp_fini(
 		a->free_dma_fn(a, &d->modes_list_buf);
 		a->free_dma_fn(a, &d->state_buf);
 		a->free_dma_fn(a, &d->i2c_buf);
-		a->free_dma_fn(a, &d->cursor_buf);
+		if (d->disable_succeeded)
+			a->free_dma_fn(a, &d->cursor_buf);
 	}
 
 	ghci_kfree(d);
@@ -806,11 +864,12 @@ ghci_disp_validate_stride(
 }
 
 /*
- * Validates a free HDMI / display timing descriptor against DSQ limits (§13.2, W-30).
+ * Validates a free HDMI / display timing descriptor against DSQ limits for display_id (§13.2, W-30).
  */
 NTSTATUS
-ghci_disp_validate_mode(
+ghci_disp_validate_mode_dc(
 	const GHCI_ADAPTER *a,
+	uint32_t display_id,
 	const GhciDisplayModeDesc *mode)
 {
 	const GHCI_DISP_STATE *d;
@@ -861,27 +920,51 @@ ghci_disp_validate_mode(
 	if (mode->pixel_clock_khz > 340000u && !d->tmds_scramble)
 		return STATUS_NOT_SUPPORTED;
 
-	/* W-30: When ARBITRARY_PCLK == 0 and fixed modes exist, require a match. */
-	if (!d->arbitrary_pclk && d->fixed_mode_count > 0u) {
-		uint32_t i;
-		uint8_t matched = 0u;
+	/* W-30: When ARBITRARY_PCLK == 0 and fixed modes exist for display_id,
+	 * require exact match on ALL timing fields and flags (§13.2 l.3519). */
+	if (!d->arbitrary_pclk) {
+		const GhciDisplayModeDesc *fmodes = d->fixed_modes;
+		uint32_t fcnt = d->fixed_mode_count;
 
-		for (i = 0; i < d->fixed_mode_count; i++) {
-			const GhciDisplayModeDesc *fm = &d->fixed_modes[i];
-			if (fm->pixel_clock_khz == mode->pixel_clock_khz &&
-			    fm->hactive == mode->hactive &&
-			    fm->vactive == mode->vactive &&
-			    fm->htotal == mode->htotal &&
-			    fm->vtotal == mode->vtotal) {
-				matched = 1u;
-				break;
-			}
+		if (display_id < d->display_count &&
+		    d->dc[display_id].fixed_mode_count > 0u) {
+			fmodes = d->dc[display_id].fixed_modes;
+			fcnt = d->dc[display_id].fixed_mode_count;
 		}
-		if (!matched)
-			return STATUS_NOT_SUPPORTED;
+		if (fcnt > 0u) {
+			uint32_t i;
+			uint8_t matched = 0u;
+
+			for (i = 0; i < fcnt; i++) {
+				const GhciDisplayModeDesc *fm = &fmodes[i];
+				if (fm->pixel_clock_khz == mode->pixel_clock_khz &&
+				    fm->hactive == mode->hactive &&
+				    fm->hsync_start == mode->hsync_start &&
+				    fm->hsync_end == mode->hsync_end &&
+				    fm->htotal == mode->htotal &&
+				    fm->vactive == mode->vactive &&
+				    fm->vsync_start == mode->vsync_start &&
+				    fm->vsync_end == mode->vsync_end &&
+				    fm->vtotal == mode->vtotal &&
+				    fm->flags == mode->flags) {
+					matched = 1u;
+					break;
+				}
+			}
+			if (!matched)
+				return STATUS_NOT_SUPPORTED;
+		}
 	}
 
 	return STATUS_SUCCESS;
+}
+
+NTSTATUS
+ghci_disp_validate_mode(
+	const GHCI_ADAPTER *a,
+	const GhciDisplayModeDesc *mode)
+{
+	return ghci_disp_validate_mode_dc(a, 0u, mode);
 }
 
 /* Helper: programs mode + SCDC (if >340 MHz) + flip + enable while disabled (W-13, W-30, W-46). */
@@ -1076,7 +1159,7 @@ ghci_disp_commit_mode(
 	if ((stride_bytes & 63u) != 0 || (fb_pa & 63u) != 0)
 		return STATUS_INVALID_PARAMETER;
 
-	st = ghci_disp_validate_mode(a, mode);
+	st = ghci_disp_validate_mode_dc(a, display_id, mode);
 	if (!NT_SUCCESS(st))
 		return st;
 
@@ -1334,16 +1417,27 @@ ghci_disp_flip(
 					   d->dc[display_id].flip_record_buf.dma_pa);
 			ghci_ring_commit(a);
 			ghci_lock_release(&a->ring.lock);
+			/* N-3: Keep active scanout FB metadata current so a later failed
+			 * mode-commit rollback never restores an older/freed framebuffer. */
+			d->dc[display_id].active_fb_pa = fb_pa;
+			d->dc[display_id].active_stride = stride_bytes;
+			d->dc[display_id].active_format = format;
 			break;
 		}
 
-		/* W-30 / W-54: Close boot window ONLY after takeover flip record completes (§13.3). */
+		/* W-30 / W-54(a): Progress-aware takeover flip wait (§13.3). */
 		if (!d->takeover_done) {
-			uint64_t start_us = ghci_monotonic_us();
+			uint64_t stall_start_us = ghci_monotonic_us();
+			uint32_t last_rptr = GHCI_MMIO_READ32(a->mmio_base, GHCI_REG_RING_RPTR);
+			uint64_t last_comp = ghci_ring_completed_seq(a);
 
 			for (;;) {
 				uint32_t snap = ghci_event_snapshot(&a->disp_event);
 				uint32_t v;
+				uint32_t cur_rptr;
+				uint64_t cur_comp;
+				uint64_t now_us;
+				uint64_t limit_us;
 				uint64_t elapsed;
 
 				ghci_mem_barrier();
@@ -1355,12 +1449,23 @@ ghci_disp_flip(
 					}
 					break;
 				}
-				elapsed = ghci_monotonic_us() - start_us;
-				if (elapsed >= (uint64_t)GHCI_DISP_COMP_WAIT_US)
+				cur_rptr = GHCI_MMIO_READ32(a->mmio_base, GHCI_REG_RING_RPTR);
+				cur_comp = ghci_ring_completed_seq(a);
+				now_us = ghci_monotonic_us();
+				if (cur_rptr != last_rptr || cur_comp != last_comp) {
+					last_rptr = cur_rptr;
+					last_comp = cur_comp;
+					stall_start_us = now_us;
+				}
+				limit_us = (cur_rptr != a->ring.wptr)
+					   ? GHCI_DISP_RING_STALL_WAIT_US
+					   : GHCI_DISP_COMP_WAIT_US;
+				elapsed = now_us - stall_start_us;
+				if (elapsed >= limit_us)
 					break;
 				{
-					uint64_t rem = (uint64_t)GHCI_DISP_COMP_WAIT_US - elapsed;
-					uint32_t wait_us = (rem > 50000ULL) ? 50000u : (uint32_t)rem;
+					uint64_t rem = limit_us - elapsed;
+					uint32_t wait_us = (rem > 20000ULL) ? 20000u : (uint32_t)rem;
 
 					ghci_event_wait_since_us(&a->disp_event, snap, wait_us);
 				}
@@ -1561,10 +1666,18 @@ ghci_disp_control_vsync(
 			return st;
 		}
 
-		d->dc[display_id].vsync_enabled = (enable != 0) ? 1u : 0u;
-		if (display_id == 0u)
-			d->vsync_enabled = d->dc[0].vsync_enabled;
-		d->dc[display_id].setup_next_seq = comp_word & GHCI_DISP_COMP_VAL_MASK;
+		{
+			uint64_t next_seq = comp_word & GHCI_DISP_COMP_VAL_MASK;
+
+			d->dc[display_id].vsync_enabled = (enable != 0) ? 1u : 0u;
+			if (display_id == 0u)
+				d->vsync_enabled = d->dc[0].vsync_enabled;
+			d->dc[display_id].setup_next_seq = next_seq;
+			/* Align last_event_seq to setup_next_seq - 1 so next event maps to slot 0. */
+			d->dc[display_id].last_event_seq = (next_seq > 0u) ? (next_seq - 1u) : 0u;
+			if (display_id == 0u)
+				d->last_event_seq = d->dc[0].last_event_seq;
+		}
 	}
 
 	ghci_mutex_release(&d->cmd_mutex);

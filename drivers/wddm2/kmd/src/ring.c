@@ -156,7 +156,9 @@ ghci_ring_reserve_locked(
 	return slot;
 }
 
-#define GHCI_RING_STALL_TIMEOUT_US	2000000ULL /* 2 s progress-stall timeout (W-54) */
+/* W-54(b): Progress-stall timeout strictly > 2 s WDT/TDR so per-session WDT
+ * fault fires before driver escalates to whole-device reset. */
+#define GHCI_RING_STALL_TIMEOUT_US	5000000ULL
 
 /*
  * Acquires a->ring.lock atomically with >= needed_dwords guaranteed free
@@ -388,7 +390,7 @@ ghci_ring_emit_fence_and_wait(
 	GHCI_ADAPTER *a,
 	uint64_t *out_seq)
 {
-	return ghci_ring_emit_fence_and_wait_ms(a, 2000u, out_seq);
+	return ghci_ring_emit_fence_and_wait_ms(a, 5000u, out_seq);
 }
 
 /* Computes available free dwords in a ring buffer of capacity cap. */

@@ -184,16 +184,19 @@ ghci_submit_virtual(
 		ghci_pkt_writer_init(&w, pkt, sizeof(GhciCmdExecuteCommands) / 4u);
 		ghci_pkt_emit_execute_commands(&w, cmd_gpu_va, cmd_dwords);
 
-		/* W-31: GHCI 1.0 end-of-session timestamp-timestamp drain (§10 l.2375). */
+		/* W-31 / N-4: GHCI 1.0 end-of-session BOTTOM (stage 2) + TOP (stage 0)
+		 * timestamp drain (§10 l.2388) so faults latch before fence completion. */
 		if (!a->is_v11 && a->ts_scratch_buf.dma_pa != 0) {
 			pkt = ghci_ring_reserve_locked(a, 8u);
 			if (pkt == NULL)
 				goto retry_virt;
 			ghci_pkt_writer_init(&w, pkt, 8u);
 			ghci_pkt_emit_write_timestamp(&w, GHCI_TIMESTAMP_FLAG_HOST_PA,
-						      a->ts_scratch_buf.dma_pa, 0u);
+						      a->ts_scratch_buf.dma_pa,
+						      GHCI_TIMESTAMP_STAGE_BOTTOM);
 			ghci_pkt_emit_write_timestamp(&w, GHCI_TIMESTAMP_FLAG_HOST_PA,
-						      a->ts_scratch_buf.dma_pa + 8ULL, 0u);
+						      a->ts_scratch_buf.dma_pa + 8ULL,
+						      GHCI_TIMESTAMP_STAGE_TOP);
 		}
 
 		hw_seq = a->ring.next_hw_seq++;
@@ -387,9 +390,11 @@ ghci_submit_virtual_inline(
 				goto retry_inline;
 			ghci_pkt_writer_init(&w, pkt, 8u);
 			ghci_pkt_emit_write_timestamp(&w, GHCI_TIMESTAMP_FLAG_HOST_PA,
-						      a->ts_scratch_buf.dma_pa, 0u);
+						      a->ts_scratch_buf.dma_pa,
+						      GHCI_TIMESTAMP_STAGE_BOTTOM);
 			ghci_pkt_emit_write_timestamp(&w, GHCI_TIMESTAMP_FLAG_HOST_PA,
-						      a->ts_scratch_buf.dma_pa + 8ULL, 0u);
+						      a->ts_scratch_buf.dma_pa + 8ULL,
+						      GHCI_TIMESTAMP_STAGE_TOP);
 		}
 
 		hw_seq = a->ring.next_hw_seq++;
@@ -608,9 +613,9 @@ ghci_signal_monitored_fence(
 	if (ctx->invalidated || vm->guilty_fault || a->device_faulted || a->reset_required)
 		return STATUS_DEVICE_HUNG;
 
-	need_dw = (sizeof(GhciCmdBindSession) +
-		   sizeof(GhciCmdWriteMem) +
-		   sizeof(GhciCmdFence)) / 4u;
+	need_dw = 1u + (sizeof(GhciCmdBindSession) +
+			sizeof(GhciCmdWriteMem) +
+			sizeof(GhciCmdFence)) / 4u;
 
 	ghci_mutex_acquire(&a->vm_op_mutex);
 
@@ -620,11 +625,13 @@ ghci_signal_monitored_fence(
 		return st;
 	}
 
-	/* W-53: Loop wait+reserve until packets fit under ring.lock. */
+	/* W-53 / W-31: Loop wait+reserve, close any open RP on GHCI 1.0 session switch,
+	 * and maintain a->active_session consistently. */
 	for (;;) {
 		uint32_t saved_wptr;
 		uint64_t saved_seq;
 		uint32_t saved_nop;
+		uint32_t saved_sess;
 
 		st = ghci_ring_lock_with_space(a, need_dw * 2u);
 		if (!NT_SUCCESS(st)) {
@@ -635,12 +642,22 @@ ghci_signal_monitored_fence(
 		saved_wptr = a->ring.wptr;
 		saved_seq = a->ring.next_hw_seq;
 		saved_nop = a->ring.nop_pad_count;
+		saved_sess = a->active_session;
+
+		if (!a->is_v11 && a->active_session != 0u) {
+			pkt = ghci_ring_reserve_locked(a, 1u);
+			if (pkt == NULL)
+				goto retry_sig;
+			ghci_pkt_writer_init(&w, pkt, 1u);
+			ghci_pkt_emit_end_render_pass(&w);
+		}
 
 		pkt = ghci_ring_reserve_locked(a, sizeof(GhciCmdBindSession) / 4u);
 		if (pkt == NULL)
 			goto retry_sig;
 		ghci_pkt_writer_init(&w, pkt, sizeof(GhciCmdBindSession) / 4u);
 		ghci_pkt_emit_bind_session(&w, vm->logical_session_id);
+		a->active_session = vm->logical_session_id;
 
 		pkt = ghci_ring_reserve_locked(a, sizeof(GhciCmdWriteMem) / 4u);
 		if (pkt == NULL)
@@ -673,6 +690,7 @@ retry_sig:
 		a->ring.wptr = saved_wptr;
 		a->ring.next_hw_seq = saved_seq;
 		a->ring.nop_pad_count = saved_nop;
+		a->active_session = saved_sess;
 		ghci_lock_release(&a->ring.lock);
 	}
 	ghci_mutex_release(&a->vm_op_mutex);

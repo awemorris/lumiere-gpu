@@ -58,6 +58,48 @@ ghci_fmt_bytes_per_pixel(
 	}
 }
 
+/* Computes row byte stride for uncompressed and BC/ETC2/ASTC compressed formats (W-34). */
+static uint64_t
+ghci_fmt_row_bytes(
+	uint32_t fmt,
+	uint32_t width)
+{
+	/* BC1 / BC4 / ETC2-8B (4x4 blocks, 8 bytes/block). */
+	switch (fmt) {
+	case GHCI_FMT_BC1_RGB_UNORM_BLK:
+	case GHCI_FMT_BC1_RGB_SRGB_BLK:
+	case GHCI_FMT_BC1_RGBA_UNORM_BLK:
+	case GHCI_FMT_BC1_RGBA_SRGB_BLK:
+	case GHCI_FMT_BC4_UNORM_BLK:
+	case GHCI_FMT_BC4_SNORM_BLK:
+	case GHCI_FMT_ETC2_R8G8B8_UNORM_BLK:
+	case GHCI_FMT_ETC2_R8G8B8_SRGB_BLK:
+	case GHCI_FMT_ETC2_R8G8B8A1_UNORM_BLK:
+	case GHCI_FMT_ETC2_R8G8B8A1_SRGB_BLK:
+	case GHCI_FMT_EAC_R11_UNORM_BLK:
+	case GHCI_FMT_EAC_R11_SNORM_BLK:
+		return ((uint64_t)width + 3ULL) / 4ULL * 8ULL;
+	/* BC2 / BC3 / BC5 / BC6H / BC7 / ETC2-16B (4x4 blocks, 16 bytes/block). */
+	case GHCI_FMT_BC2_UNORM_BLK:
+	case GHCI_FMT_BC2_SRGB_BLK:
+	case GHCI_FMT_BC3_UNORM_BLK:
+	case GHCI_FMT_BC3_SRGB_BLK:
+	case GHCI_FMT_BC5_UNORM_BLK:
+	case GHCI_FMT_BC5_SNORM_BLK:
+	case GHCI_FMT_BC6H_UFLOAT_BLK:
+	case GHCI_FMT_BC6H_SFLOAT_BLK:
+	case GHCI_FMT_BC7_UNORM_BLK:
+	case GHCI_FMT_BC7_SRGB_BLK:
+	case GHCI_FMT_ETC2_R8G8B8A8_UNORM_BLK:
+	case GHCI_FMT_ETC2_R8G8B8A8_SRGB_BLK:
+	case GHCI_FMT_EAC_R11G11_UNORM_BLK:
+	case GHCI_FMT_EAC_R11G11_SNORM_BLK:
+		return ((uint64_t)width + 3ULL) / 4ULL * 16ULL;
+	default:
+		return (uint64_t)width * (uint64_t)ghci_fmt_bytes_per_pixel(fmt);
+	}
+}
+
 /*
  * Creates a D3D12 buffer or texture resource descriptor with 64-byte stride alignment.
  */
@@ -77,7 +119,7 @@ ghci_d3d12_resource_create(
 	if (dev == NULL || out_res == NULL || size_bytes == 0)
 		return -1;
 
-	row_bytes = (uint64_t)width * (uint64_t)ghci_fmt_bytes_per_pixel(format);
+	row_bytes = ghci_fmt_row_bytes(format, width);
 	if (row_bytes > (uint64_t)UINT32_MAX - 63ULL)
 		return -1;
 

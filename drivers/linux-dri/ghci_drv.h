@@ -293,6 +293,24 @@ struct ghci_vm_map_seg {
 	u64 len;
 };
 
+struct ghci_pt_chunk {
+	u64 pa;
+	u32 bytes;
+};
+
+struct ghci_pt_reserve {
+	struct ghci_pt_chunk *chunks;
+	u32 count;
+	u32 cur;
+};
+
+struct ghci_unmap_buf {
+	void *cpu;
+	dma_addr_t dma;
+	u32 bytes;
+	struct ghci_zombie_comp_buf *zombie;
+};
+
 struct ghci_vm_bind_op_exec {
 	u32 op;
 	u32 vm_flags;		/* GHCI_VM_FLAG_* */
@@ -331,6 +349,8 @@ struct ghci_job {
 	bool bind_failed;
 	struct ghci_vma **prealloc_vmas;
 	u32 num_prealloc_vmas;
+	struct ghci_pt_reserve pt_res;		/* N-1: pre-allocated PT pages */
+	struct ghci_unmap_buf unmap_buf;	/* N-1: pre-allocated >4K unmap comp */
 	struct list_head added_vmas;
 	struct list_head unref_vmas;
 };
@@ -487,7 +507,8 @@ static inline u32 ghci_first_fence_timeout_ms(const struct ghci_device *gdev)
 		u64 mib = DIV_ROUND_UP_ULL(gdev->local_size, 1024ULL * 1024ULL);
 		u64 ms = mib * 10ULL + 2000ULL;
 
-		return (u32)clamp_t(u64, ms, 10000ULL, 120000ULL);
+		/* L-38: Do not cap below 10 ms/MiB on >12 GiB VRAM configs. */
+		return (u32)min_t(u64, max_t(u64, ms, 10000ULL), U32_MAX);
 	}
 	return max_t(u32, gdev->halt_wait_ms, 1000u);
 }
@@ -538,6 +559,8 @@ int ghci_vm_init_dev(struct ghci_device *gdev);
 void ghci_vm_drain_entities(struct ghci_device *gdev);
 void ghci_vm_reap_zombies(struct ghci_device *gdev);
 void ghci_vm_free_unref_vmas(struct ghci_job *job);
+void ghci_vm_release_job_resources(struct ghci_device *gdev,
+				   struct ghci_job *job);
 void ghci_bo_map_unref(struct ghci_bo *bo, bool is_prot);
 struct ghci_vm *ghci_vm_create(struct ghci_file *gfile, u32 flags,
 			       int *err_out);
@@ -575,6 +598,7 @@ void ghci_sched_kick_poll(struct ghci_device *gdev);
 void ghci_sched_queue_fault(struct ghci_device *gdev);
 void ghci_sched_process_fault(struct ghci_device *gdev);
 void ghci_sched_recover(struct ghci_device *gdev);
+void ghci_sched_recover_epoch(struct ghci_device *gdev, u64 epoch);
 struct ghci_job *ghci_job_alloc(struct ghci_vm *vm, struct drm_file *file,
 				enum ghci_job_type type);
 void ghci_job_free_partial(struct ghci_job *job);

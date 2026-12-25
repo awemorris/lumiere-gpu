@@ -392,23 +392,36 @@ ghci_vm_unmap_range_locked(
 	}
 	if (needs_split) {
 		spare_tail = (GHCI_VMA_EXTENT *)ghci_kalloc(sizeof(*spare_tail));
-		if (spare_tail == NULL)
-			return STATUS_NO_MEMORY;
+		if (spare_tail == NULL) {
+			/*
+			 * N-2: OS cannot accept unmap failure; on split-node OOM,
+			 * latch reset_required + halt CP and drop the entire
+			 * straddling extent from shadow VMA so post-reset replay
+			 * never remaps freed pages.
+			 */
+			a->reset_required = 1u;
+			ghci_hw_halt_cp_best_effort(a);
+		}
 	}
 
 	/*
-	 * Propagate to HW when healthy and open; if HW unmap fails or times out,
-	 * latch a->reset_required (blocking all further GPU execution until
-	 * CTRL.RESET wipes HW PTEs) and STILL remove the range from shadow VMA
-	 * below so post-reset replay never remaps OS-freed pages (W-50).
+	 * Propagate to HW when healthy and open; if HW unmap fails/times out or
+	 * adapter is already reset_required/faulted, halt CP (N-1) so queued
+	 * client jobs cannot access OS-reassigned pages before CTRL.RESET, and
+	 * STILL remove the range from shadow VMA (W-50).
 	 */
-	if (vm->hw_session_open && !vm->guilty_fault &&
-	    !a->device_faulted && !a->reset_required) {
-		st = emit_hw_vm_unmap_locked(a, vm, gpu_va, size);
-		if (!NT_SUCCESS(st))
-			a->reset_required = 1u;
-		else
-			vm->needs_cache_inval = 1u;
+	if (vm->hw_session_open && !vm->guilty_fault) {
+		if (!a->device_faulted && !a->reset_required) {
+			st = emit_hw_vm_unmap_locked(a, vm, gpu_va, size);
+			if (!NT_SUCCESS(st)) {
+				a->reset_required = 1u;
+				ghci_hw_halt_cp_best_effort(a);
+			} else {
+				vm->needs_cache_inval = 1u;
+			}
+		} else {
+			ghci_hw_halt_cp_best_effort(a);
+		}
 	}
 
 	prev = NULL;
@@ -437,6 +450,17 @@ ghci_vm_unmap_range_locked(
 			cur = next;
 			continue;
 		} else if (cur->gpu_va < gpu_va && cur_end > end) {
+			if (spare_tail == NULL) {
+				/* N-2 OOM fallback: drop entire straddling extent. */
+				if (prev != NULL)
+					prev->next = next;
+				else
+					vm->vma_head = next;
+				ghci_kfree(cur);
+				vm->vma_count--;
+				cur = next;
+				continue;
+			}
 			GHCI_VMA_EXTENT *tail = spare_tail;
 
 			spare_tail = NULL;

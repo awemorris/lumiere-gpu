@@ -80,6 +80,22 @@ ghcivk_unbind_bo_va(struct ghcivk_device *device, uint64_t va, uint64_t size)
    ghcivk_va_free(device, va, size);
 }
 
+static void
+ghcivk_bo_handle_ref_locked(struct ghcivk_device *device, uint32_t handle)
+{
+   if (!handle)
+      return;
+
+   util_dynarray_foreach(&device->bo_handles, struct ghcivk_bo_handle_ref, e) {
+      if (e->handle == handle) {
+         e->refcount++;
+         return;
+      }
+   }
+   struct ghcivk_bo_handle_ref entry = { .handle = handle, .refcount = 1u };
+   util_dynarray_append(&device->bo_handles, entry);
+}
+
 void
 ghcivk_bo_handle_ref(struct ghcivk_device *device, uint32_t handle)
 {
@@ -87,26 +103,16 @@ ghcivk_bo_handle_ref(struct ghcivk_device *device, uint32_t handle)
       return;
 
    simple_mtx_lock(&device->bo_handle_lock);
-   util_dynarray_foreach(&device->bo_handles, struct ghcivk_bo_handle_ref, e) {
-      if (e->handle == handle) {
-         e->refcount++;
-         simple_mtx_unlock(&device->bo_handle_lock);
-         return;
-      }
-   }
-   struct ghcivk_bo_handle_ref entry = { .handle = handle, .refcount = 1u };
-   util_dynarray_append(&device->bo_handles, entry);
+   ghcivk_bo_handle_ref_locked(device, handle);
    simple_mtx_unlock(&device->bo_handle_lock);
 }
 
-/* Returns true when refcount reached 0 and caller MUST close the GEM handle (M-18). */
-bool
-ghcivk_bo_handle_unref(struct ghcivk_device *device, uint32_t handle)
+static bool
+ghcivk_bo_handle_unref_locked(struct ghcivk_device *device, uint32_t handle)
 {
    if (!handle)
       return false;
 
-   simple_mtx_lock(&device->bo_handle_lock);
    unsigned n = util_dynarray_num_elements(&device->bo_handles,
                                            struct ghcivk_bo_handle_ref);
    struct ghcivk_bo_handle_ref *arr = util_dynarray_begin(&device->bo_handles);
@@ -114,18 +120,44 @@ ghcivk_bo_handle_unref(struct ghcivk_device *device, uint32_t handle)
       if (arr[i].handle == handle) {
          if (arr[i].refcount > 1u) {
             arr[i].refcount--;
-            simple_mtx_unlock(&device->bo_handle_lock);
             return false;
          }
          arr[i] = arr[n - 1u];
          (void)util_dynarray_pop(&device->bo_handles,
                                  struct ghcivk_bo_handle_ref);
-         simple_mtx_unlock(&device->bo_handle_lock);
          return true;
       }
    }
-   simple_mtx_unlock(&device->bo_handle_lock);
    return true;
+}
+
+/* Returns true when refcount reached 0 and caller MUST close the GEM handle (M-18). */
+bool
+ghcivk_bo_handle_unref(struct ghcivk_device *device, uint32_t handle)
+{
+   bool close_now;
+   if (!handle)
+      return false;
+   simple_mtx_lock(&device->bo_handle_lock);
+   close_now = ghcivk_bo_handle_unref_locked(device, handle);
+   simple_mtx_unlock(&device->bo_handle_lock);
+   return close_now;
+}
+
+/* N-M10: Hold bo_handle_lock across table removal AND DRM_IOCTL_GEM_CLOSE so a
+ * concurrent dma-buf import cannot obtain the handle right before GEM_CLOSE. */
+static void
+ghcivk_bo_handle_unref_and_close(struct ghcivk_device *device,
+                                 struct ghci_bo *bo)
+{
+   struct ghcivk_physical_device *pdev = ghcivk_device_physical(device);
+   if (!bo->handle)
+      return;
+   ghci_bo_unmap(bo);
+   simple_mtx_lock(&device->bo_handle_lock);
+   if (ghcivk_bo_handle_unref_locked(device, bo->handle))
+      ghci_bo_close(&pdev->dev, bo);
+   simple_mtx_unlock(&device->bo_handle_lock);
 }
 
 VkResult
@@ -226,20 +258,28 @@ ghcivk_AllocateMemory(VkDevice _device,
          return vk_error(device, VK_ERROR_INVALID_EXTERNAL_HANDLE);
       }
 
+      /* N-M10: Hold bo_handle_lock across import + table insert so a concurrent
+       * FreeMemory cannot GEM_CLOSE the same handle between import and ref++. */
+      simple_mtx_lock(&device->bo_handle_lock);
       if (ghci_bo_import_fd(&pdev->dev, fd_info->fd, &mem->bo) < 0) {
+         simple_mtx_unlock(&device->bo_handle_lock);
          vk_device_memory_destroy(&device->vk, pAllocator, &mem->vk);
          return vk_error(device, VK_ERROR_INVALID_EXTERNAL_HANDLE);
       }
-      ghcivk_bo_handle_ref(device, mem->bo.handle);
+      ghcivk_bo_handle_ref_locked(device, mem->bo.handle);
+      simple_mtx_unlock(&device->bo_handle_lock);
       /* M-37: Defer close(fd) until allocation succeeds (Vulkan spec). */
       imported_fd = fd_info->fd;
       alloc_size = align64(MAX2(mem->bo.size, alloc_size), 4096u);
    } else {
+      simple_mtx_lock(&device->bo_handle_lock);
       if (ghci_bo_create(&pdev->dev, alloc_size, bo_flags, &mem->bo) < 0) {
+         simple_mtx_unlock(&device->bo_handle_lock);
          vk_device_memory_destroy(&device->vk, pAllocator, &mem->vk);
          return vk_error(device, VK_ERROR_OUT_OF_DEVICE_MEMORY);
       }
-      ghcivk_bo_handle_ref(device, mem->bo.handle);
+      ghcivk_bo_handle_ref_locked(device, mem->bo.handle);
+      simple_mtx_unlock(&device->bo_handle_lock);
    }
 
    if (device->is_mmu) {
@@ -250,8 +290,7 @@ ghcivk_AllocateMemory(VkDevice _device,
           ghcivk_bind_bo_va(device, mem->bo.handle, mem->gpu_va, alloc_size,
                             vm_flags) < 0) {
          ghcivk_va_free(device, mem->gpu_va, alloc_size);
-         if (ghcivk_bo_handle_unref(device, mem->bo.handle))
-            ghci_bo_close(&pdev->dev, &mem->bo);
+         ghcivk_bo_handle_unref_and_close(device, &mem->bo);
          vk_device_memory_destroy(&device->vk, pAllocator, &mem->vk);
          return vk_error(device, VK_ERROR_OUT_OF_DEVICE_MEMORY);
       }
@@ -259,8 +298,7 @@ ghcivk_AllocateMemory(VkDevice _device,
       /* Enforce < 4 GiB for shader-reachable flat allocations (C-05). */
       if (mem->bo.gpu_addr > (1ULL << 32) ||
           alloc_size > (1ULL << 32) - mem->bo.gpu_addr) {
-         if (ghcivk_bo_handle_unref(device, mem->bo.handle))
-            ghci_bo_close(&pdev->dev, &mem->bo);
+         ghcivk_bo_handle_unref_and_close(device, &mem->bo);
          vk_device_memory_destroy(&device->vk, pAllocator, &mem->vk);
          return vk_error(device, VK_ERROR_OUT_OF_DEVICE_MEMORY);
       }
@@ -284,13 +322,10 @@ ghcivk_FreeMemory(VkDevice _device, VkDeviceMemory _mem,
    if (!mem)
       return;
 
-   struct ghcivk_physical_device *pdev = ghcivk_device_physical(device);
    if (device->is_mmu)
       ghcivk_unbind_bo_va(device, mem->gpu_va, mem->bo.size);
-   ghci_bo_unmap(&mem->bo);
-   /* M-18: Only close GEM handle when the last VkDeviceMemory sharing it frees. */
-   if (ghcivk_bo_handle_unref(device, mem->bo.handle))
-      ghci_bo_close(&pdev->dev, &mem->bo);
+   /* M-18 / N-M10: Atomic refcount decrement + GEM_CLOSE under bo_handle_lock. */
+   ghcivk_bo_handle_unref_and_close(device, &mem->bo);
    vk_device_memory_destroy(&device->vk, pAllocator, &mem->vk);
 }
 
@@ -372,14 +407,26 @@ ghcivk_GetMemoryFdPropertiesKHR(
    VK_FROM_HANDLE(ghcivk_device, device, _device);
    struct ghcivk_physical_device *pdev = ghcivk_device_physical(device);
 
-   if (handleType != VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT &&
-       handleType != VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT)
+   /* M-33 (VUID-vkGetMemoryFdPropertiesKHR-handleType-00674): OPAQUE_FD is
+    * disallowed here; only DMA_BUF is valid. Probe BO_INFO under bo_handle_lock
+    * so local-VRAM dma-bufs report device-local memory type 1 instead of 0. */
+   if (handleType != VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT)
       return vk_error(device, VK_ERROR_INVALID_EXTERNAL_HANDLE);
 
-   /* M-33: Opaque FDs from our driver may reside in host or local VRAM;
-    * foreign dma-buf FDs reside in host-visible type 0. */
-   if (handleType == VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT)
-      pMemoryFdProperties->memoryTypeBits = (1u << pdev->memory_type_count) - 1u;
+   struct ghci_bo probe = {0};
+   simple_mtx_lock(&device->bo_handle_lock);
+   if (ghci_bo_import_fd(&pdev->dev, fd, &probe) < 0) {
+      simple_mtx_unlock(&device->bo_handle_lock);
+      return vk_error(device, VK_ERROR_INVALID_EXTERNAL_HANDLE);
+   }
+   ghcivk_bo_handle_ref_locked(device, probe.handle);
+   uint32_t bo_flags = probe.flags;
+   if (ghcivk_bo_handle_unref_locked(device, probe.handle))
+      ghci_bo_close(&pdev->dev, &probe);
+   simple_mtx_unlock(&device->bo_handle_lock);
+
+   if ((bo_flags & DRM_GHCI_BO_LOCAL) && pdev->memory_type_count > 1u)
+      pMemoryFdProperties->memoryTypeBits = (1u << 1);
    else
       pMemoryFdProperties->memoryTypeBits = 1u;
    return VK_SUCCESS;

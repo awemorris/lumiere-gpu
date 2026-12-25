@@ -232,11 +232,11 @@ main(int argc, char **argv)
    VkPhysicalDeviceProperties props;
    GetPhysicalDeviceProperties(pdev, &props);
    CHECK(VK_VERSION_MAJOR(props.apiVersion) == 1);
-   /* M-20: Vulkan 1.3 requires CAP2_VK13_PROFILE; without it drop to 1.2. */
-   if (no_profile)
-      CHECK(VK_VERSION_MINOR(props.apiVersion) == 2);
-   else
-      CHECK(VK_VERSION_MINOR(props.apiVersion) == 3);
+   /* Q-33 / M-20: Advertised Vulkan apiVersion is temporarily capped at 1.0
+    * on both GHCI 1.0 and GHCI 1.1 until U-06 completes all mandatory 1.2/1.3
+    * profile limits (at which point CAP2_VK13_PROFILE will advertise 1.3). */
+   (void)no_profile;
+   CHECK(VK_VERSION_MINOR(props.apiVersion) == 0);
    CHECK(props.limits.maxViewports == 16);
    CHECK(props.limits.maxFramebufferLayers == 256);
    CHECK(props.limits.maxColorAttachments == 8);

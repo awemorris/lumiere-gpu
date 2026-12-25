@@ -1252,6 +1252,94 @@ main(int argc, char **argv)
       FreeCommandBuffers(dev, cpool, 1, &big_cb);
    }
 
+   /* M-38 / N-M1 / N-M2 / N-M3: Graphics pipeline with STATIC viewport/scissor
+    * across multiple chunk boundaries (both across render passes and inside a
+    * single long render pass), plus boundary compute dispatches. */
+   {
+      const VkViewport static_vp = { 0.0f, 0.0f, 64.0f, 64.0f, 0.0f, 1.0f };
+      const VkRect2D static_sc = { { 0, 0 }, { 64, 64 } };
+      const VkPipelineViewportStateCreateInfo static_vps = {
+         .sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO,
+         .viewportCount = 1,
+         .pViewports = &static_vp,
+         .scissorCount = 1,
+         .pScissors = &static_sc,
+      };
+      VkGraphicsPipelineCreateInfo static_gpci = gpci;
+      static_gpci.pViewportState = &static_vps;
+      static_gpci.pDynamicState = NULL;
+
+      VkPipeline static_gfx_pipe = VK_NULL_HANDLE;
+      CHECK(CreateGraphicsPipelines(dev, VK_NULL_HANDLE, 1, &static_gpci, NULL,
+                                    &static_gfx_pipe) == VK_SUCCESS);
+
+      VkCommandBuffer gfx_split_cb = VK_NULL_HANDLE;
+      const VkCommandBufferAllocateInfo gbai = {
+         .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
+         .commandPool = cpool,
+         .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY,
+         .commandBufferCount = 1,
+      };
+      CHECK(AllocateCommandBuffers(dev, &gbai, &gfx_split_cb) == VK_SUCCESS);
+      CHECK(BeginCommandBuffer(gfx_split_cb, &p_cbbi) == VK_SUCCESS);
+
+      /* N-M1: Bind static-viewport pipeline once, then cross chunk boundaries
+       * via fills + multiple render passes. Zero-width dynamic viewport must
+       * NOT overwrite the static PSO viewport on chunk reopen. */
+      CmdBindPipeline(gfx_split_cb, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                      static_gfx_pipe);
+      CmdBindDescriptorSets(gfx_split_cb, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                            gfx_pl, 0, 1, &dsets[0], 1, &dyn_off);
+      CmdBindVertexBuffers(gfx_split_cb, 0, 1, &buf_a, &voff);
+      for (uint32_t rp_i = 0; rp_i < 6u; rp_i++) {
+         for (uint32_t f = 0; f < 30u; f++)
+            CmdFillBuffer(gfx_split_cb, buf_b, 0, 16, rp_i * 30u + f);
+         CmdBeginRendering(gfx_split_cb, &rend);
+         CmdDraw(gfx_split_cb, 3, 1, 0, 0);
+         CmdEndRendering(gfx_split_cb);
+      }
+
+      /* N-M3: Single render pass with 160 draws so GHCI_SHIM_MAX_INLINE_DW=512
+       * must cleanly split and reopen the render pass across chunks. */
+      CmdBeginRendering(gfx_split_cb, &rend);
+      for (uint32_t d = 0; d < 160u; d++)
+         CmdDraw(gfx_split_cb, 3, 1, 0, 0);
+      CmdEndRendering(gfx_split_cb);
+
+      /* N-M2: Sweeping fill counts before Dispatch to hit chunk-end edges
+       * without splitting BIND_PIPELINE from DISPATCH. */
+      CmdBindPipeline(gfx_split_cb, VK_PIPELINE_BIND_POINT_COMPUTE, cs_pipe);
+      CmdBindDescriptorSets(gfx_split_cb, VK_PIPELINE_BIND_POINT_COMPUTE,
+                            cs_pl, 0, 1, &dsets[1], 0, NULL);
+      for (uint32_t step = 0; step < 40u; step++) {
+         for (uint32_t f = 0; f < 8u; f++)
+            CmdFillBuffer(gfx_split_cb, buf_b, 0, 16, step * 8u + f);
+         CmdDispatch(gfx_split_cb, 1, 1, 1);
+      }
+
+      CHECK(EndCommandBuffer(gfx_split_cb) == VK_SUCCESS);
+
+      const VkSubmitInfo gfx_split_si = {
+         .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
+         .commandBufferCount = 1,
+         .pCommandBuffers = &gfx_split_cb,
+      };
+      CHECK(QueueSubmit(queue, 1, &gfx_split_si, VK_NULL_HANDLE) == VK_SUCCESS);
+      CHECK(QueueWaitIdle(queue) == VK_SUCCESS);
+      FreeCommandBuffers(dev, cpool, 1, &gfx_split_cb);
+      DestroyPipeline(dev, static_gfx_pipe, NULL);
+   }
+
+   /* M-33: GetMemoryFdPropertiesKHR must reject OPAQUE_FD (VUID-00674). */
+   {
+      VkMemoryFdPropertiesKHR bad_fd_props = {
+         .sType = VK_STRUCTURE_TYPE_MEMORY_FD_PROPERTIES_KHR,
+      };
+      CHECK(GetMemoryFdPropertiesKHR(
+               dev, VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT, 0,
+               &bad_fd_props) == VK_ERROR_INVALID_EXTERNAL_HANDLE);
+   }
+
    /* M-36: GetDeviceImageMemoryRequirements / SubresourceLayout on > 4 GiB
     * image must report true 64-bit size (4 GiB), never 0. */
    {

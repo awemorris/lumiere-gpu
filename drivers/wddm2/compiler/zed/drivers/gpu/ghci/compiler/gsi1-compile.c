@@ -51,7 +51,8 @@
 #define GSI1_WORDS_PER_INSTRUCTION	2U
 
 /* The instructions of the fragment program of a pipeline without a fragment stage. */
-#define GSI1_EMPTY_FRAGMENT_INSTRUCTIONS 3U
+/* 3 body instructions + 8 trailing NOPs (64B padding per §12.3, C-12). */
+#define GSI1_EMPTY_FRAGMENT_INSTRUCTIONS 11U
 
 /* All ones: the Boolean true of the IR and of GSI1. */
 #define GSI1_TRUE			UINT32_MAX
@@ -336,6 +337,8 @@ ghci_gsi1_empty_fragment(
 	code[0] = gsi1_encode_i(GSI1_OP_OPIMM, GSI1_F3_ADD, 0U, GSI1_ZERO, -1, 0U);
 	code[1] = gsi1_encode_s(GSI1_OP_CUSTOM1, GSI1_F3_EXP, 0U, 0U, (int32_t)GSI1_EXP_SAMPLE_MASK);
 	code[2] = gsi1_encode_r(GSI1_OP_CUSTOM0, GSI1_F3_END, 0U, 0U, 0U, 0U, &extra);
+	for (index = 3U; index < GSI1_EMPTY_FRAGMENT_INSTRUCTIONS; index++)
+		code[index] = gsi1_encode_r(GSI1_OP_CUSTOM3, GSI1_F3_NOP, 0U, 0U, 0U, 0U, &extra);
 
 	/* The code, word0 then word1 of each instruction. */
 	for (index = 0U; index < GSI1_EMPTY_FRAGMENT_INSTRUCTIONS; index++) {
@@ -3788,8 +3791,9 @@ resolve_branches(
  * and what the pipeline state and the executor take from the compile.
  */
 /*
- * Factors a padded compute workgroup size in [need, unit] into hw[3] with
- * hw[0] <= 256, hw[1] <= 256 and hw[2] <= 64 (spec §8.6 l.2305, C-09);
+ * Factors a padded compute workgroup size in [need, min(unit, 256)] into hw[3]
+ * with hw[0] <= 256, hw[1] <= 256, hw[2] <= 64 and hw[0]*hw[1]*hw[2] <= 256
+ * (GHCI 1.0 fw/gpu-v001/ghci_cmd.c:745 & spec §8.6 l.2305, C-09);
  * returns 0 on success or -1 if no valid factoring exists.
  */
 static int
@@ -3798,42 +3802,14 @@ factor_hardware_size(
 	uint32_t unit,
 	uint32_t hw[3])
 {
-	uint32_t lanes;
+	uint32_t lim = (unit < 256U) ? unit : 256U;
 
-	if (need <= 256U) {
-		hw[0] = need;
-		hw[1] = 1U;
-		hw[2] = 1U;
-		return 0;
-	}
-	for (lanes = need; lanes <= unit; lanes++) {
-		uint32_t rem = lanes;
-		uint32_t x = 1U;
-		uint32_t y = 1U;
-		uint32_t f;
-
-		for (f = (rem < 256U ? rem : 256U); f >= 1U; f--) {
-			if (rem % f == 0U) {
-				x = f;
-				rem /= f;
-				break;
-			}
-		}
-		for (f = (rem < 256U ? rem : 256U); f >= 1U; f--) {
-			if (rem % f == 0U) {
-				y = f;
-				rem /= f;
-				break;
-			}
-		}
-		if (rem <= 64U) {
-			hw[0] = x;
-			hw[1] = y;
-			hw[2] = rem;
-			return 0;
-		}
-	}
-	return -1;
+	if (need > lim)
+		return -1;
+	hw[0] = need;
+	hw[1] = 1U;
+	hw[2] = 1U;
+	return 0;
 }
 
 static int

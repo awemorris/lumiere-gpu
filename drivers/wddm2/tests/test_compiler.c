@@ -752,16 +752,17 @@ test_padded_compute_barrier_and_hw_size(void)
 	TEST_CHECK(found_exec_and_before_bar == 0);
 	ghci_gsi1_program_free(prog);
 
-	/* C-09: GHCI 1.0 padded workgroup factoring must fit hardware <= 256 per axis (§8.6). */
+	/* C-09: GHCI 1.0 padded workgroup factoring must fit product <= 256 (fw/gpu-v001). */
 	opts.ghci_minor = 0u;
-	opts.unit_lanes = 1088u; /* need = 1057 = 7 * 151 <= 256 */
+	opts.unit_lanes = 256u; /* gpu-v001 max 8 warps/SU: need = 225 <= 256 */
 	prog = NULL;
 	TEST_CHECK(ghci_gsi1_compile_ir(&ir, &opts, &prog, &diag) == 0);
 	TEST_CHECK(prog != NULL);
 	TEST_CHECK(prog->hardware_size[0] <= 256u);
 	TEST_CHECK(prog->hardware_size[1] <= 256u);
 	TEST_CHECK(prog->hardware_size[2] <= 64u);
-	TEST_CHECK((uint64_t)prog->hardware_size[0] * prog->hardware_size[1] * prog->hardware_size[2] >= 1057u);
+	TEST_CHECK((uint64_t)prog->hardware_size[0] * prog->hardware_size[1] * prog->hardware_size[2] >= 225u);
+	TEST_CHECK((uint64_t)prog->hardware_size[0] * prog->hardware_size[1] * prog->hardware_size[2] <= 256u);
 
 	/* C-12: Program ends with `end` followed by 8 `nop` (64B padding per §12.3). */
 	TEST_CHECK(prog->instruction_count >= 9u);
@@ -782,6 +783,32 @@ test_padded_compute_barrier_and_hw_size(void)
 	}
 	ghci_gsi1_program_free(prog);
 
+	/* C-12: ghci_gsi1_empty_fragment() must ALSO include 8 trailing NOPs (64B). */
+	{
+		struct ghci_gsi1_program *ef = NULL;
+		uint32_t pad;
+
+		TEST_CHECK(ghci_gsi1_empty_fragment(&ef) == 0 && ef != NULL);
+		TEST_CHECK(ef->instruction_count == 11u);
+		TEST_CHECK((ef->words[2u * 2u] & 0x7fu) == GSI1_OP_CUSTOM0);
+		TEST_CHECK(((ef->words[2u * 2u] >> 12) & 0x7u) == GSI1_F3_END);
+		for (pad = 0u; pad < 8u; pad++) {
+			uint32_t nw0 = ef->words[2u * (3u + pad)];
+			uint32_t nw1 = ef->words[2u * (3u + pad) + 1u];
+			TEST_CHECK((nw0 & 0x7fu) == GSI1_OP_CUSTOM3);
+			TEST_CHECK(((nw0 >> 12) & 0x7u) == GSI1_F3_NOP);
+			TEST_CHECK(nw1 == 0u);
+		}
+		ghci_gsi1_program_free(ef);
+	}
+
+	/* C-09: GHCI 1.0 with unit_lanes = 1088 cannot fit product <= 256 -> refused. */
+	opts.ghci_minor = 0u;
+	opts.unit_lanes = 1088u;
+	prog = NULL;
+	TEST_CHECK(ghci_gsi1_compile_ir(&ir, &opts, &prog, &diag) != 0);
+	TEST_CHECK(prog == NULL);
+
 	/* C-09: GHCI 1.1+ must NOT pad compute workgroups even when unit_lanes > local_size. */
 	opts.ghci_minor = 1u;
 	opts.unit_lanes = 1088u;
@@ -792,6 +819,81 @@ test_padded_compute_barrier_and_hw_size(void)
 	TEST_CHECK(prog->hardware_size[1] == 1u);
 	TEST_CHECK(prog->hardware_size[2] == 1u);
 	ghci_gsi1_program_free(prog);
+
+	/* N-C1: Boundary constants 0x1FF7FF (addi), 0x1FF800..0x1FFFFF (must use movi,
+	 * never wrap by -2^22!), -2099200 (addi), -2099201 (movi). */
+	{
+		static const uint32_t k_imm_vals[] = {
+			0x001FF7FFu, 0x001FF800u, 0x001FFFFFu,
+			(uint32_t)-2099200, (uint32_t)-2099201
+		};
+		static const int k_expect_movi[] = { 0, 1, 1, 0, 1 };
+		size_t ci;
+
+		for (ci = 0; ci < sizeof(k_imm_vals) / sizeof(k_imm_vals[0]); ci++) {
+			struct drv_gpu_shader_ir cir;
+			struct drv_gpu_shader_ir_uniform cssbo;
+			struct drv_gpu_shader_ir_inst cinsts[3];
+			struct ghci_gsi1_options copts;
+			struct ghci_gsi1_program *cprog = NULL;
+			uint32_t idx;
+			int saw_exact = 0;
+
+			memset(&cir, 0, sizeof(cir));
+			memset(&cssbo, 0, sizeof(cssbo));
+			memset(cinsts, 0, sizeof(cinsts));
+			memset(&copts, 0, sizeof(copts));
+			cssbo.set = 0u;
+			cssbo.binding = 0u;
+			cssbo.kind = DRV_GPU_IR_UNIFORM_STORAGE;
+			cinsts[0].op = DRV_GPU_IR_CONST;
+			cinsts[0].dst = 1u;
+			cinsts[0].immediate = k_imm_vals[ci];
+			cinsts[1].op = DRV_GPU_IR_CONST;
+			cinsts[1].dst = 2u;
+			cinsts[1].immediate = 0u;
+			cinsts[2].op = DRV_GPU_IR_STORE_STORAGE;
+			cinsts[2].location = 0u;
+			cinsts[2].src[0] = 2u;
+			cinsts[2].src[1] = 1u;
+			cir.stage = DRV_GPU_STAGE_COMPUTE;
+			cir.local_size[0] = 1u;
+			cir.local_size[1] = 1u;
+			cir.local_size[2] = 1u;
+			cir.value_count = 3u;
+			cir.uniform_count = 1u;
+			cir.uniforms = &cssbo;
+			cir.instruction_count = 3u;
+			cir.instructions = cinsts;
+			copts.registers = 32u;
+			copts.ghci_minor = 1u;
+
+			TEST_CHECK(ghci_gsi1_compile_ir(&cir, &copts, &cprog, &diag) == 0 && cprog != NULL);
+			for (idx = 0u; idx < cprog->instruction_count; idx++) {
+				uint32_t w0 = cprog->words[2u * idx];
+				uint32_t w1 = cprog->words[2u * idx + 1u];
+				uint32_t op = w0 & 0x7fu;
+				if (k_expect_movi[ci]) {
+					if (op == GSI1_OP_LUI) {
+						uint32_t dec = (w0 & ~0xfffu) | ((w1 >> GSI1_W1_MOVI_SHIFT) & 0xfffu);
+						if (dec == k_imm_vals[ci])
+							saw_exact = 1;
+					}
+				} else if (op == GSI1_OP_OPIMM && ((w0 >> 12) & 0x7u) == GSI1_F3_ADD) {
+					int32_t lo = (int32_t)((w0 >> 20) & 0xfffu);
+					int32_t hi = (int32_t)((w1 >> 22) & 0x3ffu);
+					if (lo >= 0x800)
+						lo -= 0x1000;
+					if (hi >= 0x200)
+						hi -= 0x400;
+					if ((uint32_t)(lo + (hi << 12)) == k_imm_vals[ci])
+						saw_exact = 1;
+				}
+			}
+			TEST_CHECK(saw_exact == 1);
+			ghci_gsi1_program_free(cprog);
+		}
+	}
 
 	/* C-15: Program exceeding 2^pc_bits instructions is refused cleanly. */
 	opts.pc_bits = 3u; /* 2^3 = 8 instructions, cannot fit end + 8 nop */

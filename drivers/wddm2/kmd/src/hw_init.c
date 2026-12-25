@@ -326,9 +326,11 @@ ghci_hw_fini(
 		return;
 
 	/* W-14: Disable cursor & display scanout BEFORE CTRL.RESET and DMA free (§13.2). */
-	if (a->hw_running && !a->device_faulted && !a->reset_required &&
-	    a->cap_disp && a->disp != NULL) {
-		ghci_disp_disable_all(a);
+	if (a->cap_disp && a->disp != NULL) {
+		if (a->hw_running && !a->device_faulted && !a->reset_required)
+			(void)ghci_disp_disable_all(a);
+		else
+			a->disp->disable_succeeded = 0u;
 	}
 
 	/* Stops the command processor and resets hardware before freeing DMA (W-45, W-57). */
@@ -587,6 +589,36 @@ ghci_mmio_read64(
 
 	/* Succeeded: returns the combined 64-bit register value. */
 	return lo | (hi << 32);
+}
+
+/*
+ * N-1: Requests CP halt (CTRL.HALT preserving existing CTRL bits) and waits
+ * briefly for STATUS.HALTED / STATUS.FAULTED so queued GPU jobs stop before
+ * an unmap under reset_required returns STATUS_SUCCESS to the OS.
+ */
+void
+ghci_hw_halt_cp_best_effort(
+	GHCI_ADAPTER *a)
+{
+	uint32_t ctrl;
+	uint64_t start_us;
+
+	if (a == NULL || a->mmio_base == NULL || !a->hw_running)
+		return;
+
+	ctrl = GHCI_MMIO_READ32(a->mmio_base, GHCI_REG_CTRL);
+	GHCI_MMIO_WRITE32(a->mmio_base, GHCI_REG_CTRL, ctrl | GHCI_CTRL_HALT);
+	ghci_mem_barrier();
+
+	start_us = ghci_monotonic_us();
+	for (;;) {
+		uint32_t st = GHCI_MMIO_READ32(a->mmio_base, GHCI_REG_STATUS);
+		if ((st & (GHCI_STATUS_HALTED | GHCI_STATUS_FAULTED)) != 0)
+			return;
+		if (ghci_monotonic_us() - start_us >= 100000ULL)
+			return;
+		GHCI_SLEEP_US(1000u);
+	}
 }
 
 /* Issues a hardware reset and polls with PASSIVE_LEVEL sleeps until MEM_READY (W-54, W-61). */
@@ -1055,8 +1087,9 @@ ghci_hw_first_fence_timeout_ms(
 		scrub_ms = mib * 10ULL;
 		if (scrub_ms < 10000ULL)
 			scrub_ms = 10000ULL;
-		if (scrub_ms > 120000ULL)
-			scrub_ms = 120000ULL;
+		/* W-58: Do not cap below 10 ms/MiB on >12 GiB VRAM configs. */
+		if (scrub_ms > (uint64_t)(UINT32_MAX - 2000u))
+			scrub_ms = (uint64_t)(UINT32_MAX - 2000u);
 	}
 
 	return (uint32_t)(scrub_ms ? (scrub_ms + 2000ULL) : 2000ULL);

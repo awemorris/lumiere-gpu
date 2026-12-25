@@ -26,9 +26,13 @@
 
 #include "ghci_drv.h"
 
-#define GHCI_VM_OPEN_WAIT_MS	5000u
+/* L-37(b): Stall threshold kept strictly above GHCI_JOB_TIMEOUT_MS (5 s) / WDT. */
+#define GHCI_VM_OPEN_WAIT_MS	10000u
 #define GHCI_KVA_CLEAR_BASE	GHCI_VA_START
 #define GHCI_KVA_CLEAR_CHUNK	(16ULL << 20)
+/* N-1: Cap MMU map segments to 32 MiB so each segment's worst-case contiguous
+ * PT allocation is <= 21 pages (84 KiB), cleanly satisfiable with GFP_KERNEL. */
+#define GHCI_MAP_SEG_MAX_BYTES	(32ULL << 20)
 
 /*
  * Per-BO protected-mapping state tracking (L-05): a BO cannot simultaneously
@@ -207,11 +211,12 @@ struct ghci_pt_page {
 	u32 bytes;
 	u32 session_id;
 	bool is_root;
+	bool reserved;		/* N-1: owned by prealloc reserve, not yet given to HW */
 };
 
-static int ghci_pt_alloc_session_gfp(struct ghci_device *gdev, u32 session_id,
-				     bool is_root, u32 bytes, u32 align,
-				     u64 *pa_out, gfp_t gfp)
+static int ghci_pt_alloc_impl(struct ghci_device *gdev, u32 session_id,
+			      bool is_root, bool reserved, u32 bytes, u32 align,
+			      u64 *pa_out)
 {
 	struct ghci_pt_block *blk;
 	u32 page_sz = gdev->table_page_bytes ? gdev->table_page_bytes : PAGE_SIZE;
@@ -225,8 +230,8 @@ static int ghci_pt_alloc_session_gfp(struct ghci_device *gdev, u32 session_id,
 	num_pages = DIV_ROUND_UP(bytes, page_sz);
 	bytes = num_pages * page_sz;
 
-	blk = kzalloc(sizeof(*blk), gfp);
-	pages = kcalloc(num_pages, sizeof(*pages), gfp);
+	blk = kzalloc(sizeof(*blk), GFP_KERNEL);
+	pages = kcalloc(num_pages, sizeof(*pages), GFP_KERNEL);
 	if (!blk || !pages) {
 		kfree(blk);
 		kfree(pages);
@@ -234,7 +239,7 @@ static int ghci_pt_alloc_session_gfp(struct ghci_device *gdev, u32 session_id,
 	}
 
 	for (i = 0; i < num_pages; i++) {
-		pages[i] = kzalloc(sizeof(*pages[i]), gfp);
+		pages[i] = kzalloc(sizeof(*pages[i]), GFP_KERNEL);
 		if (!pages[i]) {
 			while (i--)
 				kfree(pages[i]);
@@ -274,7 +279,7 @@ static int ghci_pt_alloc_session_gfp(struct ghci_device *gdev, u32 session_id,
 			alloc_sz = bytes + eff_align;
 
 		blk->cpu = dma_alloc_coherent(&gdev->pdev->dev, alloc_sz, &dma,
-					      gfp);
+					      GFP_KERNEL);
 		if (!blk->cpu) {
 			for (i = 0; i < num_pages; i++)
 				kfree(pages[i]);
@@ -295,6 +300,7 @@ static int ghci_pt_alloc_session_gfp(struct ghci_device *gdev, u32 session_id,
 		pages[i]->bytes = page_sz;
 		pages[i]->session_id = session_id;
 		pages[i]->is_root = is_root;
+		pages[i]->reserved = reserved;
 		list_add(&pages[i]->node, &gdev->pt_pages);
 	}
 	mutex_unlock(&gdev->pt_lock);
@@ -307,8 +313,167 @@ static int ghci_pt_alloc_session_gfp(struct ghci_device *gdev, u32 session_id,
 int ghci_pt_alloc_session(struct ghci_device *gdev, u32 session_id, bool is_root,
 			  u32 bytes, u32 align, u64 *pa_out)
 {
-	return ghci_pt_alloc_session_gfp(gdev, session_id, is_root, bytes,
-					 align, pa_out, GFP_KERNEL);
+	return ghci_pt_alloc_impl(gdev, session_id, is_root, false, bytes,
+				  align, pa_out);
+}
+
+static void ghci_pt_set_range_owner(struct ghci_device *gdev, u64 pa, u32 bytes,
+				    u32 session_id, bool reserved)
+{
+	struct ghci_pt_page *pg;
+	u64 end = pa + bytes;
+
+	if (!pa || !bytes)
+		return;
+	mutex_lock(&gdev->pt_lock);
+	list_for_each_entry(pg, &gdev->pt_pages, node) {
+		if (pg->pa >= pa && pg->pa < end) {
+			pg->session_id = session_id;
+			pg->reserved = reserved;
+		}
+	}
+	mutex_unlock(&gdev->pt_lock);
+}
+
+static u32 ghci_pt_calc_pages(u64 va, u64 size)
+{
+	u64 end, leaf, mid, top;
+
+	if (!size)
+		return 0;
+	end = va + size - 1ULL;
+	/* Conservative 4-level Sv48/Sv39/32b upper bound (2 MiB / 1 GiB / 512 GiB). */
+	leaf = (end >> 21) - (va >> 21) + 1ULL;
+	mid  = (end >> 30) - (va >> 30) + 1ULL;
+	top  = (end >> 39) - (va >> 39) + 1ULL;
+	return (u32)min_t(u64, leaf + mid + top, U32_MAX / PAGE_SIZE);
+}
+
+static void ghci_pt_reserve_free(struct ghci_device *gdev,
+				 struct ghci_pt_reserve *res)
+{
+	u32 i;
+
+	if (!res || !res->chunks)
+		return;
+	for (i = 0; i < res->count; i++) {
+		if (res->chunks[i].pa && res->chunks[i].bytes)
+			ghci_pt_free(gdev, res->chunks[i].pa,
+				     res->chunks[i].bytes);
+	}
+	kfree(res->chunks);
+	res->chunks = NULL;
+	res->count = 0;
+	res->cur = 0;
+}
+
+static int ghci_pt_reserve_alloc_pages(struct ghci_device *gdev,
+				       u32 total_pages, u32 max_single_pages,
+				       struct ghci_pt_reserve *res)
+{
+	u32 tbl_sz = gdev->table_page_bytes ? gdev->table_page_bytes : PAGE_SIZE;
+	u32 tbl_al = gdev->table_page_align ? gdev->table_page_align : PAGE_SIZE;
+	u32 chunk_pages, nchunks, i;
+	int ret;
+
+	memset(res, 0, sizeof(*res));
+	if (!ghci_has_walker(gdev) || !total_pages)
+		return 0;
+
+	if (!max_single_pages)
+		max_single_pages = 1;
+	if (total_pages < max_single_pages)
+		total_pages = max_single_pages;
+
+	if (total_pages <= 32u) {
+		chunk_pages = total_pages;
+		nchunks = 1u;
+	} else {
+		chunk_pages = max_t(u32, max_single_pages * 2u, 32u);
+		nchunks = DIV_ROUND_UP(total_pages, max_single_pages) + 1u;
+	}
+
+	res->chunks = kcalloc(nchunks, sizeof(*res->chunks), GFP_KERNEL);
+	if (!res->chunks)
+		return -ENOMEM;
+
+	for (i = 0; i < nchunks; i++) {
+		u32 bytes = chunk_pages * tbl_sz;
+		u64 pa = 0;
+
+		ret = ghci_pt_alloc_impl(gdev, GHCI_SESSION_KERNEL, false, true,
+					 bytes, tbl_al, &pa);
+		if (ret) {
+			ghci_pt_reserve_free(gdev, res);
+			return ret;
+		}
+		res->chunks[res->count].pa = pa;
+		res->chunks[res->count].bytes = bytes;
+		res->count++;
+	}
+	return 0;
+}
+
+static int ghci_pt_reserve_init_for_segs(struct ghci_device *gdev,
+					 const struct ghci_vm_map_seg *segs,
+					 u32 num_segs,
+					 struct ghci_pt_reserve *res)
+{
+	u32 total_pages = 0;
+	u32 max_single = 0;
+	u32 i;
+
+	if (!ghci_has_walker(gdev) || !num_segs) {
+		memset(res, 0, sizeof(*res));
+		return 0;
+	}
+	for (i = 0; i < num_segs; i++) {
+		u32 p = ghci_pt_calc_pages(segs[i].va, segs[i].len);
+
+		total_pages += p;
+		if (p > max_single)
+			max_single = p;
+	}
+	return ghci_pt_reserve_alloc_pages(gdev, total_pages, max_single, res);
+}
+
+static int ghci_pt_reserve_take(struct ghci_pt_reserve *res, u32 req_bytes,
+				u64 *pa_out, u32 *bytes_out)
+{
+	if (!res)
+		return -ENOMEM;
+	while (res->cur < res->count) {
+		struct ghci_pt_chunk *ch = &res->chunks[res->cur];
+
+		if (ch->pa && ch->bytes >= req_bytes) {
+			*pa_out = ch->pa;
+			*bytes_out = ch->bytes;
+			ch->pa = 0;
+			ch->bytes = 0;
+			return 0;
+		}
+		res->cur++;
+	}
+	return -ENOMEM;
+}
+
+static void ghci_pt_reserve_put_tail(struct ghci_device *gdev,
+				     struct ghci_pt_reserve *res,
+				     u64 tail_pa, u32 tail_bytes)
+{
+	u32 tbl_al = gdev->table_page_align ? gdev->table_page_align : PAGE_SIZE;
+
+	if (!tail_pa || !tail_bytes)
+		return;
+	if (res && res->cur < res->count && res->chunks[res->cur].bytes == 0 &&
+	    IS_ALIGNED(tail_pa, tbl_al)) {
+		ghci_pt_set_range_owner(gdev, tail_pa, tail_bytes,
+					GHCI_SESSION_KERNEL, true);
+		res->chunks[res->cur].pa = tail_pa;
+		res->chunks[res->cur].bytes = tail_bytes;
+		return;
+	}
+	ghci_pt_free(gdev, tail_pa, tail_bytes);
 }
 
 int ghci_pt_alloc(struct ghci_device *gdev, u32 bytes, u32 align, u64 *pa_out)
@@ -380,6 +545,8 @@ void ghci_pt_free_session(struct ghci_device *gdev, u32 session_id,
 	list_for_each_entry_safe(pg, tmp, &gdev->pt_pages, node) {
 		struct ghci_pt_block *blk = pg->block;
 
+		if (pg->reserved)
+			continue;
 		if (session_id != GHCI_SESSION_ALL &&
 		    pg->session_id != session_id)
 			continue;
@@ -520,8 +687,8 @@ static int ghci_hw_session_open_impl(struct ghci_device *gdev,
 			return -EIO;
 		}
 		if (ret == -ETIMEDOUT && lock_reset) {
-			/* Escalate to whole-device reset before releasing. */
-			ghci_sched_recover(gdev);
+			/* Escalate to whole-device reset before releasing (L-39: epoch-guarded). */
+			ghci_sched_recover_epoch(gdev, epoch);
 			if (can_release_hw)
 				*can_release_hw = !READ_ONCE(gdev->reset_failed);
 		}
@@ -570,7 +737,7 @@ static int ghci_hw_session_open_impl(struct ghci_device *gdev,
 				if (can_release_hw)
 					*can_release_hw = true;
 			} else if (lock_reset) {
-				ghci_sched_recover(gdev);
+				ghci_sched_recover_epoch(gdev, epoch);
 				if (can_release_hw)
 					*can_release_hw = !READ_ONCE(gdev->reset_failed);
 			}
@@ -899,6 +1066,21 @@ void ghci_vm_drain_entities(struct ghci_device *gdev)
 	}
 }
 
+void ghci_vm_release_job_resources(struct ghci_device *gdev,
+				   struct ghci_job *job)
+{
+	ghci_pt_reserve_free(gdev, &job->pt_res);
+	if (job->unmap_buf.cpu) {
+		dma_free_coherent(&gdev->pdev->dev, job->unmap_buf.bytes,
+				  job->unmap_buf.cpu, job->unmap_buf.dma);
+		job->unmap_buf.cpu = NULL;
+		job->unmap_buf.dma = 0;
+		job->unmap_buf.bytes = 0;
+	}
+	kfree(job->unmap_buf.zombie);
+	job->unmap_buf.zombie = NULL;
+}
+
 void ghci_vm_free_unref_vmas(struct ghci_job *job)
 {
 	struct ghci_vma *vma, *tmp;
@@ -997,7 +1179,10 @@ static int ghci_build_map_segs(struct ghci_device *gdev, struct ghci_bo *bo,
 		skip = 0;
 		if (len > rem)
 			len = rem;
-		count++;
+		if (ghci_has_walker(gdev))
+			count += (u32)DIV_ROUND_UP_ULL(len, GHCI_MAP_SEG_MAX_BYTES);
+		else
+			count++;
 		rem -= len;
 		if (!rem)
 			break;
@@ -1026,10 +1211,25 @@ static int ghci_build_map_segs(struct ghci_device *gdev, struct ghci_bo *bo,
 		if (len > rem)
 			len = rem;
 
-		segs[idx].va = cur_va;
-		segs[idx].phys = dma_addr;
-		segs[idx].len = len;
-		idx++;
+		if (ghci_has_walker(gdev)) {
+			u64 off = 0;
+
+			while (off < len) {
+				u64 piece = min_t(u64, len - off,
+						  GHCI_MAP_SEG_MAX_BYTES);
+
+				segs[idx].va = cur_va + off;
+				segs[idx].phys = dma_addr + off;
+				segs[idx].len = piece;
+				idx++;
+				off += piece;
+			}
+		} else {
+			segs[idx].va = cur_va;
+			segs[idx].phys = dma_addr;
+			segs[idx].len = len;
+			idx++;
+		}
 
 		cur_va += len;
 		rem -= len;
@@ -1211,6 +1411,63 @@ int ghci_vm_bind_prepare(struct ghci_vm *vm, struct drm_file *file,
 		}
 	}
 
+	/*
+	 * N-1: Pre-allocate worst-case PT pages and >4 KiB unmap completion
+	 * buffer (plus zombie record) in ioctl GFP_KERNEL context so run_job()
+	 * performs zero allocations (no GFP_ATOMIC, no post-ioctl -ENOMEM).
+	 */
+	if (ghci_has_walker(gdev)) {
+		u32 total_pt_pages = 0;
+		u32 max_single_pt = 0;
+		u32 max_unmap_pages = 0;
+
+		for (i = 0; i < num_ops; i++) {
+			u32 op_pages = ghci_pt_calc_pages(exec_ops[i].va,
+							  exec_ops[i].size);
+
+			if (op_pages > max_unmap_pages)
+				max_unmap_pages = op_pages;
+			if (exec_ops[i].op == DRM_GHCI_VM_BIND_OP_MAP) {
+				u32 s;
+
+				total_pt_pages += op_pages;
+				for (s = 0; s < exec_ops[i].num_segs; s++) {
+					u32 sp = ghci_pt_calc_pages(
+						exec_ops[i].segs[s].va,
+						exec_ops[i].segs[s].len);
+					if (sp > max_single_pt)
+						max_single_pt = sp;
+				}
+			}
+		}
+
+		ret = ghci_pt_reserve_alloc_pages(gdev, total_pt_pages,
+						  max_single_pt, &job->pt_res);
+		if (ret)
+			goto err;
+
+		if (max_unmap_pages > (PAGE_SIZE - 16u) / 16u) {
+			u32 req_bytes = ALIGN(16u + 16u * max_unmap_pages,
+					      PAGE_SIZE);
+
+			job->unmap_buf.zombie =
+				kzalloc(sizeof(*job->unmap_buf.zombie),
+					GFP_KERNEL);
+			if (!job->unmap_buf.zombie) {
+				ret = -ENOMEM;
+				goto err;
+			}
+			job->unmap_buf.cpu = dma_alloc_coherent(
+				&gdev->pdev->dev, req_bytes,
+				&job->unmap_buf.dma, GFP_KERNEL);
+			if (!job->unmap_buf.cpu) {
+				ret = -ENOMEM;
+				goto err;
+			}
+			job->unmap_buf.bytes = req_bytes;
+		}
+	}
+
 	job->bind_ops = exec_ops;
 	job->num_bind_ops = num_ops;
 	job->bind_committed = false;
@@ -1221,6 +1478,7 @@ int ghci_vm_bind_prepare(struct ghci_vm *vm, struct drm_file *file,
 	return 0;
 
 err:
+	ghci_vm_release_job_resources(gdev, job);
 	{
 		u32 m = 0;
 
@@ -1392,13 +1650,14 @@ void ghci_vm_bind_detach_added(struct ghci_vm *vm, struct ghci_job *job)
 }
 
 static int ghci_emit_vm_unmap_range(struct ghci_device *gdev, u32 session_id,
-				    u64 va, u64 size, bool *unretired_on_ring)
+				    u64 va, u64 size,
+				    struct ghci_unmap_buf *prealloc_ubuf,
+				    bool *unretired_on_ring)
 {
 	u32 buf_bytes = PAGE_SIZE;
 	void *comp_buf = NULL;
 	dma_addr_t comp_dma = 0;
-	bool temp_buf = false;
-	bool temp_in_flight = false;
+	bool using_prealloc = false;
 	int ret = 0;
 
 	lockdep_assert_held(&gdev->vm_comp_lock);
@@ -1425,10 +1684,18 @@ static int ghci_emit_vm_unmap_range(struct ghci_device *gdev, u32 session_id,
 		return ret;
 	}
 
-	comp_buf = gdev->vm_comp_buf;
-	comp_dma = gdev->vm_comp_dma;
+	if (prealloc_ubuf && prealloc_ubuf->cpu &&
+	    prealloc_ubuf->bytes >= PAGE_SIZE) {
+		comp_buf = prealloc_ubuf->cpu;
+		comp_dma = prealloc_ubuf->dma;
+		buf_bytes = prealloc_ubuf->bytes;
+		using_prealloc = true;
+	} else {
+		comp_buf = gdev->vm_comp_buf;
+		comp_dma = gdev->vm_comp_dma;
+	}
 
-	for (;;) {
+	{
 		GhciVmUnmapComp *comp = comp_buf;
 		u32 p[12 + 6];
 		u64 seq;
@@ -1454,7 +1721,7 @@ static int ghci_emit_vm_unmap_range(struct ghci_device *gdev, u32 session_id,
 		ghci_fence_packet(gdev, &p[12], seq);
 		ret = ghci_ring_emit_locked(gdev, p, ARRAY_SIZE(p));
 		if (ret)
-			break;
+			return ret;
 		gdev->fence_emitted = seq;
 		mutex_unlock(&gdev->ring_lock);
 
@@ -1463,99 +1730,71 @@ static int ghci_emit_vm_unmap_range(struct ghci_device *gdev, u32 session_id,
 			/* L-02 & L-36: only -ETIMEDOUT leaves commands unretired on ring. */
 			if (ret == -ETIMEDOUT && unretired_on_ring)
 				*unretired_on_ring = true;
-			if (temp_buf && ret == -ETIMEDOUT)
-				temp_in_flight = true;
+			if (using_prealloc && ret == -ETIMEDOUT &&
+			    prealloc_ubuf->zombie) {
+				/* L-43(d) / N-1: Transfer pre-allocated unmap buffer
+				 * to zombie list with zero allocation. */
+				struct ghci_zombie_comp_buf *zb = prealloc_ubuf->zombie;
+
+				zb->cpu = prealloc_ubuf->cpu;
+				zb->dma = prealloc_ubuf->dma;
+				zb->bytes = prealloc_ubuf->bytes;
+				prealloc_ubuf->cpu = NULL;
+				prealloc_ubuf->dma = 0;
+				prealloc_ubuf->bytes = 0;
+				prealloc_ubuf->zombie = NULL;
+				mutex_lock(&gdev->vm_list_lock);
+				list_add_tail(&zb->node, &gdev->zombie_comp_bufs);
+				mutex_unlock(&gdev->vm_list_lock);
+			}
 			mutex_lock(&gdev->ring_lock);
-			break;
+			return ret;
 		}
 		/* Fence retired cleanly: no unmap packets remain unretired on ring. */
 		if (unretired_on_ring)
 			*unretired_on_ring = false;
 
+		dma_rmb();
 		for (j = 0; j < comp->written_count; j++)
 			ghci_pt_free(gdev, comp->entries[j].pa,
 				     comp->entries[j].bytes);
 
-		if (comp->status == GHCI_VM_UNMAP_NEED_BUF) {
-			u32 req_bytes = ALIGN(comp->required_bytes, PAGE_SIZE);
-			void *new_buf;
-			dma_addr_t new_dma = 0;
-
-			if (req_bytes <= buf_bytes)
-				req_bytes = buf_bytes * 2;
-			/* KMS-3: Avoid direct reclaim (__GFP_DIRECT_RECLAIM)
-			 * while vm_comp_lock is held (reachable from run_job). */
-			new_buf = dma_alloc_coherent(&gdev->pdev->dev,
-						     req_bytes, &new_dma,
-						     GFP_ATOMIC);
-			mutex_lock(&gdev->ring_lock);
-			if (!new_buf) {
-				ret = -ENOMEM;
-				break;
-			}
-			if (temp_buf)
-				dma_free_coherent(&gdev->pdev->dev, buf_bytes,
-						  comp_buf, comp_dma);
-			comp_buf = new_buf;
-			comp_dma = new_dma;
-			buf_bytes = req_bytes;
-			temp_buf = true;
-			continue;
-		}
-
 		mutex_lock(&gdev->ring_lock);
-		if (comp->status != GHCI_VM_UNMAP_OK)
+		if (comp->status == GHCI_VM_UNMAP_NEED_BUF)
+			ret = -ENOMEM;
+		else if (comp->status != GHCI_VM_UNMAP_OK)
 			ret = -EINVAL;
-		break;
-	}
-
-	if (temp_buf) {
-		if (!temp_in_flight) {
-			dma_free_coherent(&gdev->pdev->dev, buf_bytes, comp_buf,
-					  comp_dma);
-		} else {
-			/* L-43(d) / KMS-3: Reclaim timed-out temp unmap buffer
-			 * after CTRL.RESET without direct reclaim. */
-			struct ghci_zombie_comp_buf *zb =
-				kzalloc(sizeof(*zb), GFP_ATOMIC);
-			if (zb) {
-				zb->cpu = comp_buf;
-				zb->dma = comp_dma;
-				zb->bytes = buf_bytes;
-				mutex_lock(&gdev->vm_list_lock);
-				list_add_tail(&zb->node, &gdev->zombie_comp_bufs);
-				mutex_unlock(&gdev->vm_list_lock);
-			}
-		}
 	}
 	return ret;
 }
 
 /*
- * L-06 + L-24 + L-35 + L-36: Batches multiple CMD_VM_MAP segments under a
- * single fence (one 32-byte GhciVmMapComp slot per segment inside the 4 KiB
- * vm_comp_buf, serialized by vm_comp_lock across fence waits), and checks
- * completion status for BOTH MMU and PROT models.
+ * L-06 + L-24 + L-35 + L-36 + N-1 + N-4:
+ * Batches up to max_batch (127) CMD_VM_MAP segments under one fence while
+ * reserving slot max_batch (index 127) exclusively for individual NEED_PT_MEM
+ * retries so batch results comps[0..batch-1] are NEVER overwritten and already-
+ * mapped segments are NEVER re-emitted into COLLISION (N-4). PT pages are
+ * drawn exclusively from caller-preallocated GFP_KERNEL reserve pt_res (N-1).
  */
 static int ghci_emit_vm_map_segs(struct ghci_device *gdev, u32 session_id,
 				 u32 vm_flags,
 				 const struct ghci_vm_map_seg *segs,
-				 u32 num_segs, bool *unretired_on_ring)
+				 u32 num_segs,
+				 struct ghci_pt_reserve *pt_res,
+				 bool *unretired_on_ring)
 {
-	const u32 max_batch = (u32)(PAGE_SIZE / sizeof(GhciVmMapComp));
+	const u32 max_batch = (u32)(PAGE_SIZE / sizeof(GhciVmMapComp)) - 1u;
 	u32 i = 0;
 
 	lockdep_assert_held(&gdev->vm_comp_lock);
 	lockdep_assert_held(&gdev->ring_lock);
 
 	while (i < num_segs) {
-		/*
-		 * Fast-path batch: pack up to max_batch (128) segments without
-		 * pre-supplied PT memory under one fence. If a segment reports
-		 * NEED_PT_MEM, handle that segment individually and resume!
-		 */
 		u32 batch = min_t(u32, num_segs - i, max_batch);
 		GhciVmMapComp *comps = gdev->vm_comp_buf;
+		GhciVmMapComp *scomp = &comps[max_batch];
+		dma_addr_t scomp_dma = gdev->vm_comp_dma +
+				       (dma_addr_t)max_batch * sizeof(GhciVmMapComp);
 		u64 seq;
 		u64 epoch;
 		u32 b;
@@ -1628,7 +1867,8 @@ static int ghci_emit_vm_map_segs(struct ghci_device *gdev, u32 session_id,
 			*unretired_on_ring = false;
 
 		dma_rmb();
-		/* Inspect completion record for every segment in the batch (L-06, L-24). */
+		/* Inspect EVERY segment in the batch; N-4: comps[0..batch-1] is
+		 * preserved untouched while individual retries use scomp (slot 127). */
 		for (b = 0; b < batch; b++) {
 			u32 st = le32_to_cpu(comps[b].status);
 
@@ -1638,35 +1878,26 @@ static int ghci_emit_vm_map_segs(struct ghci_device *gdev, u32 session_id,
 			if (st == GHCI_VM_MAP_NEED_PT_MEM && ghci_has_walker(gdev)) {
 				u32 tbl_sz = gdev->table_page_bytes ?
 					gdev->table_page_bytes : PAGE_SIZE;
-				u32 tbl_al = gdev->table_page_align ?
-					gdev->table_page_align : PAGE_SIZE;
 				u32 req_bytes = ALIGN(le32_to_cpu(comps[b].required_bytes) ?
 					le32_to_cpu(comps[b].required_bytes) : tbl_sz, tbl_sz);
-				u32 req_align = le32_to_cpu(comps[b].required_align) ?
-					le32_to_cpu(comps[b].required_align) : tbl_al;
 				u64 pt_pa = 0;
 				u32 pt_bytes = 0;
 
-				/* Handle segment i + b synchronously with PT allocation, then retry from i + b + 1. */
 				for (;;) {
 					u32 p[16 + 6];
-					GhciVmMapComp *scomp = gdev->vm_comp_buf;
 					u32 sst;
 
-					/* KMS-3: Avoid direct reclaim while
-					 * vm_comp_lock is held (run_job path). */
-					ret = ghci_pt_alloc_session_gfp(gdev,
-									session_id,
-									false,
-									req_bytes,
-									req_align,
-									&pt_pa,
-									GFP_ATOMIC);
-					mutex_lock(&gdev->ring_lock);
-					if (ret)
+					/* N-1: Zero-allocation consume from pre-allocated PT reserve. */
+					ret = ghci_pt_reserve_take(pt_res, req_bytes,
+								   &pt_pa, &pt_bytes);
+					if (ret) {
+						mutex_lock(&gdev->ring_lock);
 						return ret;
-					pt_bytes = req_bytes;
+					}
+					ghci_pt_set_range_owner(gdev, pt_pa, pt_bytes,
+								session_id, false);
 
+					mutex_lock(&gdev->ring_lock);
 					memset(scomp, 0, sizeof(*scomp));
 					p[0] = GHCI_MAKE_HEADER(GHCI_CMD_VM_MAP, 16, 0);
 					p[1] = session_id;
@@ -1682,8 +1913,8 @@ static int ghci_emit_vm_map_segs(struct ghci_device *gdev, u32 session_id,
 					p[11] = upper_32_bits(pt_pa);
 					p[12] = pt_bytes;
 					p[13] = 0;
-					p[14] = lower_32_bits(gdev->vm_comp_dma);
-					p[15] = upper_32_bits(gdev->vm_comp_dma);
+					p[14] = lower_32_bits(scomp_dma);
+					p[15] = upper_32_bits(scomp_dma);
 
 					epoch = atomic64_read(&gdev->reset_epoch);
 					seq = gdev->fence_emitted + 1;
@@ -1714,16 +1945,16 @@ static int ghci_emit_vm_map_segs(struct ghci_device *gdev, u32 session_id,
 						pt_pa = 0;
 						req_bytes = ALIGN(le32_to_cpu(scomp->required_bytes) ?
 							le32_to_cpu(scomp->required_bytes) : tbl_sz, tbl_sz);
-						req_align = le32_to_cpu(scomp->required_align) ?
-							le32_to_cpu(scomp->required_align) : tbl_al;
 						continue;
 					}
 
 					if (pt_pa && le32_to_cpu(scomp->used_bytes) < pt_bytes) {
 						u32 used_al = ALIGN(le32_to_cpu(scomp->used_bytes), tbl_sz);
 						if (used_al < pt_bytes)
-							ghci_pt_free(gdev, pt_pa + used_al,
-								     pt_bytes - used_al);
+							ghci_pt_reserve_put_tail(
+								gdev, pt_res,
+								pt_pa + used_al,
+								pt_bytes - used_al);
 					}
 
 					if (sst != GHCI_VM_MAP_OK) {
@@ -1736,10 +1967,8 @@ static int ghci_emit_vm_map_segs(struct ghci_device *gdev, u32 session_id,
 					}
 					break;
 				}
-				/* Resume batching cleanly after i + b (subsequent entries in comps were overwritten). */
-				i += b + 1u;
-				mutex_lock(&gdev->ring_lock);
-				goto next_batch;
+				/* N-4: Continue scanning remaining batch entries in comps[b+1..batch-1]. */
+				continue;
 			}
 
 			mutex_lock(&gdev->ring_lock);
@@ -1752,8 +1981,6 @@ static int ghci_emit_vm_map_segs(struct ghci_device *gdev, u32 session_id,
 
 		i += batch;
 		mutex_lock(&gdev->ring_lock);
-next_batch:
-		;
 	}
 
 	return 0;
@@ -1765,7 +1992,7 @@ int ghci_vm_emit_bind_locked(struct ghci_device *gdev, struct ghci_job *job,
 	struct ghci_vm *vm = job->vm;
 	bool did_unmap = false;
 	u32 i;
-	int ret;
+	int ret = 0;
 
 	lockdep_assert_held(&gdev->ring_lock);
 
@@ -1779,29 +2006,94 @@ int ghci_vm_emit_bind_locked(struct ghci_device *gdev, struct ghci_job *job,
 						       vm->session_id,
 						       op->va,
 						       op->size,
+						       &job->unmap_buf,
 						       emitted_any);
 			if (ret)
-				return ret;
+				break;
 			did_unmap = true;
 			ret = ghci_emit_vm_map_segs(gdev, vm->session_id,
 						    op->vm_flags, op->segs,
-						    op->num_segs, emitted_any);
+						    op->num_segs, &job->pt_res,
+						    emitted_any);
 		} else {
 			ret = ghci_emit_vm_unmap_range(gdev, vm->session_id,
 						       op->va, op->size,
+						       &job->unmap_buf,
 						       emitted_any);
 			did_unmap = true;
 		}
 
 		if (ret)
-			return ret;
+			break;
 	}
 
-	/* L-07: flag VM so next submit invalidates unit caches before using remapped VAs. */
+	/*
+	 * N-2: On a non-reset failure, unmap EVERY VA range touched by this job
+	 * before returning so neither partially-mapped new BOs (rolled back by
+	 * ghci_vm_bind_rollback) nor removed old BOs (put by ghci_vm_free_unref_vmas)
+	 * can ever remain mapped in HW after their BO references are dropped!
+	 * If any cleanup unmap fails, escalate to whole-device reset (*emitted_any
+	 * = true) so free_job() waits until CTRL.RESET wipes all page tables.
+	 */
+	if (ret && (!emitted_any || !*emitted_any)) {
+		bool cleanup_failed = false;
+		u32 j;
+
+		for (j = 0; j < job->num_bind_ops; j++) {
+			const struct ghci_vm_bind_op_exec *op = &job->bind_ops[j];
+			int cret;
+
+			cret = ghci_emit_vm_unmap_range(gdev, vm->session_id,
+							op->va, op->size,
+							&job->unmap_buf,
+							emitted_any);
+			did_unmap = true;
+			if (cret) {
+				cleanup_failed = true;
+				break;
+			}
+		}
+
+		/* On CAP_PROT (no walker), ghci_emit_vm_unmap_range emits
+		 * CMD_VM_UNMAP without waiting for a fence; drain them now so
+		 * HW completes every cleanup unmap before BO refs are dropped
+		 * and without falsely escalating a clean error to GPU reset. */
+		if (!cleanup_failed && !ghci_has_walker(gdev) &&
+		    job->num_bind_ops > 0) {
+			u32 fp[6];
+			u64 epoch = atomic64_read(&gdev->reset_epoch);
+			u64 seq = gdev->fence_emitted + 1;
+			int fret;
+
+			ghci_fence_packet(gdev, fp, seq);
+			fret = ghci_ring_emit_locked(gdev, fp, ARRAY_SIZE(fp));
+			if (!fret) {
+				gdev->fence_emitted = seq;
+				mutex_unlock(&gdev->ring_lock);
+				fret = ghci_fence_wait_epoch(gdev, seq, epoch,
+							     GHCI_VM_OPEN_WAIT_MS);
+				mutex_lock(&gdev->ring_lock);
+			}
+			if (fret) {
+				cleanup_failed = true;
+			} else if (emitted_any) {
+				*emitted_any = false;
+			}
+		}
+
+		if (cleanup_failed) {
+			if (emitted_any)
+				*emitted_any = true;
+			WRITE_ONCE(vm->state, DRM_GHCI_VM_GUILTY);
+		}
+	}
+
+	/* L-07 / N-2 addendum: Always flag cache invalidation if any op unmapped,
+	 * including on partial-failure rollback paths. */
 	if (did_unmap)
 		WRITE_ONCE(vm->needs_cache_inval, true);
 
-	return 0;
+	return ret;
 }
 
 /*
@@ -1811,6 +2103,7 @@ int ghci_vm_emit_bind_locked(struct ghci_device *gdev, struct ghci_job *job,
 int ghci_vm_clear_vram(struct ghci_device *gdev, u64 vram_pa, u64 size)
 {
 	u64 off = 0;
+	u64 clear_epoch = atomic64_read(&gdev->reset_epoch);
 	int ret = 0;
 
 	if (!size)
@@ -1827,9 +2120,18 @@ int ghci_vm_clear_vram(struct ghci_device *gdev, u64 vram_pa, u64 size)
 				.phys = vram_pa + off,
 				.len = chunk,
 			};
+			struct ghci_pt_reserve clear_res;
 			u32 p[1 + 2 + 5];
 			u32 idx = 0;
 			u64 map_epoch;
+
+			/* N-1: Pre-allocate worst-case PT pages with GFP_KERNEL
+			 * OUTSIDE vm_comp_lock so clear never uses GFP_ATOMIC
+			 * and never triggers reclaim while vm_comp_lock is held. */
+			ret = ghci_pt_reserve_init_for_segs(gdev, &seg, 1,
+							    &clear_res);
+			if (ret)
+				break;
 
 			/* L-35: Serialize vm_comp_buf against concurrent VM_BIND
 			 * and replay via vm_comp_lock -> ring_lock. */
@@ -1838,24 +2140,28 @@ int ghci_vm_clear_vram(struct ghci_device *gdev, u64 vram_pa, u64 size)
 			if (!READ_ONCE(gdev->running)) {
 				mutex_unlock(&gdev->ring_lock);
 				mutex_unlock(&gdev->vm_comp_lock);
+				ghci_pt_reserve_free(gdev, &clear_res);
 				ret = -ENODEV;
 				break;
 			}
+			clear_epoch = atomic64_read(&gdev->reset_epoch);
 
 			/* L-43(b): Clear any stale Session 0 KVA mapping first so a
 			 * prior failed unmap never permanently wedges BO_CREATE. */
 			(void)ghci_emit_vm_unmap_range(gdev, GHCI_SESSION_KERNEL,
 						       GHCI_KVA_CLEAR_BASE,
 						       GHCI_KVA_CLEAR_CHUNK,
-						       &unretired);
+						       NULL, &unretired);
 			map_epoch = atomic64_read(&gdev->reset_epoch);
 			ret = ghci_emit_vm_map_segs(gdev, GHCI_SESSION_KERNEL,
 						    GHCI_VM_FLAG_READ |
 						    GHCI_VM_FLAG_WRITE,
-						    &seg, 1, &unretired);
+						    &seg, 1, &clear_res,
+						    &unretired);
 			if (ret) {
 				mutex_unlock(&gdev->ring_lock);
 				mutex_unlock(&gdev->vm_comp_lock);
+				ghci_pt_reserve_free(gdev, &clear_res);
 				break;
 			}
 
@@ -1865,6 +2171,7 @@ int ghci_vm_clear_vram(struct ghci_device *gdev, u64 vram_pa, u64 size)
 			    atomic64_read(&gdev->reset_epoch) != (s64)map_epoch) {
 				mutex_unlock(&gdev->ring_lock);
 				mutex_unlock(&gdev->vm_comp_lock);
+				ghci_pt_reserve_free(gdev, &clear_res);
 				ret = -ECANCELED;
 				break;
 			}
@@ -1885,16 +2192,19 @@ int ghci_vm_clear_vram(struct ghci_device *gdev, u64 vram_pa, u64 size)
 				ret = ghci_emit_vm_unmap_range(gdev,
 							       GHCI_SESSION_KERNEL,
 							       GHCI_KVA_CLEAR_BASE,
-							       chunk, &unretired);
+							       chunk, NULL,
+							       &unretired);
 			} else {
 				/* Best-effort unmap of the Session 0 mapping. */
 				ghci_emit_vm_unmap_range(gdev,
 							 GHCI_SESSION_KERNEL,
 							 GHCI_KVA_CLEAR_BASE,
-							 chunk, &unretired);
+							 chunk, NULL,
+							 &unretired);
 			}
 			mutex_unlock(&gdev->ring_lock);
 			mutex_unlock(&gdev->vm_comp_lock);
+			ghci_pt_reserve_free(gdev, &clear_res);
 			if (ret)
 				break;
 		} else {
@@ -1909,6 +2219,7 @@ int ghci_vm_clear_vram(struct ghci_device *gdev, u64 vram_pa, u64 size)
 				break;
 			}
 			epoch = atomic64_read(&gdev->reset_epoch);
+			clear_epoch = epoch;
 			seq = gdev->fence_emitted + 1;
 
 			p[0] = GHCI_MAKE_HEADER(GHCI_CMD_END_RENDER_PASS, 1, 0);
@@ -1937,7 +2248,8 @@ int ghci_vm_clear_vram(struct ghci_device *gdev, u64 vram_pa, u64 size)
 	mutex_unlock(&gdev->vram_clear_lock);
 
 	if (ret == -ETIMEDOUT) {
-		ghci_sched_recover(gdev);
+		/* L-39: Guard against redundant reset if epoch already advanced. */
+		ghci_sched_recover_epoch(gdev, clear_epoch);
 		ret = -EIO;
 	}
 	return ret;
@@ -1982,6 +2294,7 @@ int ghci_vm_replay_all(struct ghci_device *gdev)
 			struct ghci_vma *vma = rb_entry(node, struct ghci_vma,
 							node);
 			struct ghci_vm_map_seg *segs = NULL;
+			struct ghci_pt_reserve vma_res;
 			u32 num_segs = 0;
 
 			ret = ghci_build_map_segs(gdev, to_ghci_bo(vma->obj),
@@ -1990,13 +2303,23 @@ int ghci_vm_replay_all(struct ghci_device *gdev)
 			if (ret)
 				break;
 
+			/* N-1: Pre-allocate worst-case PT pages with GFP_KERNEL
+			 * outside vm_comp_lock (safe after N-3 fence abort). */
+			ret = ghci_pt_reserve_init_for_segs(gdev, segs,
+							    num_segs, &vma_res);
+			if (ret) {
+				kfree(segs);
+				break;
+			}
+
 			mutex_lock(&gdev->vm_comp_lock);
 			mutex_lock(&gdev->ring_lock);
 			ret = ghci_emit_vm_map_segs(gdev, vm->session_id,
 						    vma->vm_flags, segs,
-						    num_segs, NULL);
+						    num_segs, &vma_res, NULL);
 			mutex_unlock(&gdev->ring_lock);
 			mutex_unlock(&gdev->vm_comp_lock);
+			ghci_pt_reserve_free(gdev, &vma_res);
 			kfree(segs);
 			if (ret)
 				break;

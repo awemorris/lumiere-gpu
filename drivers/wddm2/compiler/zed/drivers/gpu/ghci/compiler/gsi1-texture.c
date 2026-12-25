@@ -222,22 +222,45 @@ gsi1_texture_lower(
 				   sample.slot, limit, GSI1_ZERO);
 			gsi1_emit_alu(lowering, GSI1_F3_SLTU, GSI1_F7_BASE, ok, rs2, limit);
 
-			/* Query width/height at level (0 for MSAA). */
-			level_reg = ms ? GSI1_ZERO : rs2;
-			emit_texsz(lowering, GSI1_TEXSZ_SIZE, sample.slot, size, level_reg);
-			gsi1_emit_alu_immediate(lowering, GSI1_F3_AND, dim, size, 0xffff);
-			gsi1_emit_alu(lowering, GSI1_F3_SLTU, GSI1_F7_BASE, tmp, block, dim);
-			gsi1_emit_alu(lowering, GSI1_F3_AND, GSI1_F7_BASE, ok, ok, tmp);
+			/* Query width/height at level (0 for MSAA).
+			 * N-2 (§12.9 l.3109): Bounds apply AFTER adding constant
+			 * texel offsets on non-cube spatial axes (x, y, and 3D z). */
+			{
+				uint32_t kind = sample.shape & DRV_GPU_IR_IMAGE_KIND_MASK;
+				int apply_off = (kind != DRV_GPU_IR_IMAGE_CUBE);
+				uint32_t coord_reg;
 
-			if (sample.dimensions >= 2U) {
-				gsi1_emit(lowering, gsi1_encode_shift(GSI1_F3_SRL, GSI1_F7_BASE, dim, size, 16U));
-				gsi1_emit_alu(lowering, GSI1_F3_SLTU, GSI1_F7_BASE, tmp, block + 1U, dim);
+				level_reg = ms ? GSI1_ZERO : rs2;
+				emit_texsz(lowering, GSI1_TEXSZ_SIZE, sample.slot, size, level_reg);
+				gsi1_emit_alu_immediate(lowering, GSI1_F3_AND, dim, size, 0xffff);
+				coord_reg = block;
+				if (apply_off && sample.offset[0] != 0) {
+					gsi1_emit_alu_immediate(lowering, GSI1_F3_ADD, tmp, block, sample.offset[0]);
+					coord_reg = tmp;
+				}
+				gsi1_emit_alu(lowering, GSI1_F3_SLTU, GSI1_F7_BASE, tmp, coord_reg, dim);
 				gsi1_emit_alu(lowering, GSI1_F3_AND, GSI1_F7_BASE, ok, ok, tmp);
-			}
-			if (sample.three != 0) {
-				emit_texsz(lowering, GSI1_TEXSZ_DEPTH, sample.slot, dim, level_reg);
-				gsi1_emit_alu(lowering, GSI1_F3_SLTU, GSI1_F7_BASE, tmp, block + 2U, dim);
-				gsi1_emit_alu(lowering, GSI1_F3_AND, GSI1_F7_BASE, ok, ok, tmp);
+
+				if (sample.dimensions >= 2U) {
+					gsi1_emit(lowering, gsi1_encode_shift(GSI1_F3_SRL, GSI1_F7_BASE, dim, size, 16U));
+					coord_reg = block + 1U;
+					if (apply_off && sample.offset[1] != 0) {
+						gsi1_emit_alu_immediate(lowering, GSI1_F3_ADD, tmp, block + 1U, sample.offset[1]);
+						coord_reg = tmp;
+					}
+					gsi1_emit_alu(lowering, GSI1_F3_SLTU, GSI1_F7_BASE, tmp, coord_reg, dim);
+					gsi1_emit_alu(lowering, GSI1_F3_AND, GSI1_F7_BASE, ok, ok, tmp);
+				}
+				if (sample.three != 0) {
+					emit_texsz(lowering, GSI1_TEXSZ_DEPTH, sample.slot, dim, level_reg);
+					coord_reg = block + 2U;
+					if (kind == DRV_GPU_IR_IMAGE_3D && sample.offset[2] != 0) {
+						gsi1_emit_alu_immediate(lowering, GSI1_F3_ADD, tmp, block + 2U, sample.offset[2]);
+						coord_reg = tmp;
+					}
+					gsi1_emit_alu(lowering, GSI1_F3_SLTU, GSI1_F7_BASE, tmp, coord_reg, dim);
+					gsi1_emit_alu(lowering, GSI1_F3_AND, GSI1_F7_BASE, ok, ok, tmp);
+				}
 			}
 
 			error = gsi1_narrow_exec(lowering, &save, ok);

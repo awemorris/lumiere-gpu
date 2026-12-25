@@ -76,6 +76,7 @@ struct ctx {
    uint8_t attr_comps[16];
 
    uint32_t padded_active;
+   uint32_t fs_alive;
    uint32_t sample_mask_ref;
    bool wrote_sample_mask;
    char *error;
@@ -1216,6 +1217,20 @@ emit_load_global(struct ctx *c, nir_intrinsic_instr *intr)
       f3 = GSI1_F3_LHU;
    }
    uint32_t d = def_value(c, &intr->def, 0);
+   if (c->fs_alive != GSI1_NONE) {
+      /* C-07(b) (§16.1 rule 3): On GHCI 1.0 fragment shaders, guard global
+       * loads against helper (r6 == 0) and killed lanes so garbage dynamic
+       * descriptor indices cannot fault, and zero inactive lane results. */
+      uint32_t saved_ex = new_value(c);
+      uint32_t raw = new_value(c);
+      emit_c3(c, 1, EXEC_SAVE, saved_ex, GSI1_NONE);
+      emit_exec(c, EXEC_AND, c->fs_alive);
+      emit_i(c, GSI1_OP_LOAD, f3, raw, src_ref(c, intr->src[0], 0), 0, 0);
+      emit_exec(c, EXEC_SET, saved_ex);
+      /* fs_alive is a GSI1 Boolean (0xFFFFFFFF or 0x00000000 per §12.2). */
+      emit_op(c, GSI1_F3_AND, 0, d, raw, c->fs_alive);
+      return;
+   }
    emit_i(c, GSI1_OP_LOAD, f3, d, src_ref(c, intr->src[0], 0), 0, 0);
 }
 
@@ -1575,29 +1590,47 @@ emit_intrinsic(struct ctx *c, nir_intrinsic_instr *intr)
          return;
       }
       uint32_t qidx = nir_src_as_uint(intr->src[1]) & 3u;
+      if (qidx == 0u) {
+         for (unsigned i = 0; i < intr->def.num_components; i++) {
+            uint32_t s = src_ref(c, intr->src[0], i);
+            uint32_t d = def_value(c, &intr->def, i);
+            emit_r(c, GSI1_OP_CUSTOM1, GSI1_F3_QD, 0, d, s, GSI1_NONE,
+                   SUB(GSI1_QD_BCAST));
+         }
+         return;
+      }
+      /* C-11 / N-3 (§12.2 l.2822, §12.5 l.2927): Never modify EXEC (avoids
+       * reading stale inactive registers or enabling non-existent lanes).
+       * qswap1..3 read partner lane (lane ^ N) regardless of EXEC; select
+       * according to k = (lane & 3) ^ qidx so every active lane receives
+       * s[(lane & ~3) | qidx]. */
+      uint32_t k = new_value(c);
+      uint32_t sh0 = new_value(c);
+      uint32_t m0 = new_value(c);
+      uint32_t sh1 = new_value(c);
+      uint32_t m1 = new_value(c);
+      emit_i(c, GSI1_OP_OPIMM, GSI1_F3_XOR, k, GSI1_LANE, (int32_t)qidx, 0);
+      emit_shift_imm(c, GSI1_F3_SLL, 0, sh0, k, 31u);
+      emit_shift_imm(c, GSI1_F3_SRL, GSI1_F7_ALT, m0, sh0, 31u);
+      emit_shift_imm(c, GSI1_F3_SLL, 0, sh1, k, 30u);
+      emit_shift_imm(c, GSI1_F3_SRL, GSI1_F7_ALT, m1, sh1, 31u);
       for (unsigned i = 0; i < intr->def.num_components; i++) {
          uint32_t s = src_ref(c, intr->src[0], i);
-         if (qidx != 0u) {
-            /* C-11 (§12.7 l.2913): qswap writes only lanes in EXEC, so if
-             * lane 0 of a quad is inactive its temp would stay stale before
-             * qbcast. Temporarily enable all lanes for the single qswap into
-             * a fresh value, then restore EXEC before qbcast. */
-            uint32_t saved_ex = new_value(c);
-            uint32_t all_lanes = imm32(c, ~0u);
-            uint32_t swapped = new_value(c);
-            unsigned qsub = (qidx == 1u) ? GSI1_QD_SWAP1
-                                         : (qidx == 2u ? GSI1_QD_SWAP2
-                                                       : GSI1_QD_SWAP3);
-            emit_c3(c, 1, EXEC_SAVE, saved_ex, GSI1_NONE);
-            emit_exec(c, EXEC_SET, all_lanes);
-            emit_r(c, GSI1_OP_CUSTOM1, GSI1_F3_QD, 0, swapped, s, GSI1_NONE,
-                   SUB(qsub));
-            emit_exec(c, EXEC_SET, saved_ex);
-            s = swapped;
-         }
+         uint32_t t1 = new_value(c);
+         uint32_t t2 = new_value(c);
+         uint32_t t3 = new_value(c);
+         uint32_t lo = new_value(c);
+         uint32_t hi = new_value(c);
          uint32_t d = def_value(c, &intr->def, i);
-         emit_r(c, GSI1_OP_CUSTOM1, GSI1_F3_QD, 0, d, s, GSI1_NONE,
-                SUB(GSI1_QD_BCAST));
+         emit_r(c, GSI1_OP_CUSTOM1, GSI1_F3_QD, 0, t1, s, GSI1_NONE,
+                SUB(GSI1_QD_SWAP1));
+         emit_r(c, GSI1_OP_CUSTOM1, GSI1_F3_QD, 0, t2, s, GSI1_NONE,
+                SUB(GSI1_QD_SWAP2));
+         emit_r(c, GSI1_OP_CUSTOM1, GSI1_F3_QD, 0, t3, s, GSI1_NONE,
+                SUB(GSI1_QD_SWAP3));
+         emit_r4(c, GSI1_OP_CUSTOM3, 0, lo, m0, t1, s, 0);
+         emit_r4(c, GSI1_OP_CUSTOM3, 0, hi, m0, t3, t2, 0);
+         emit_r4(c, GSI1_OP_CUSTOM3, 0, d, m1, hi, lo, 0);
       }
       return;
    }
@@ -1875,12 +1908,22 @@ emit_intrinsic(struct ctx *c, nir_intrinsic_instr *intr)
    case nir_intrinsic_demote:
       c->info->fs_discard = true;
       emit_c3(c, 2, 0, GSI1_NONE, GSI1_ONEI);
+      if (c->fs_alive != GSI1_NONE)
+         emit_mov(c, c->fs_alive, GSI1_ZERO);
       return;
    case nir_intrinsic_terminate_if:
-   case nir_intrinsic_demote_if:
+   case nir_intrinsic_demote_if: {
+      uint32_t cond = src_ref(c, intr->src[0], 0);
       c->info->fs_discard = true;
-      emit_c3(c, 2, 0, GSI1_NONE, src_ref(c, intr->src[0], 0));
+      emit_c3(c, 2, 0, GSI1_NONE, cond);
+      if (c->fs_alive != GSI1_NONE) {
+         uint32_t killed_nz = new_value(c);
+         emit_op(c, GSI1_F3_SLTU, 0, killed_nz, GSI1_ZERO, cond);
+         emit_op(c, GSI1_F3_AND, GSI1_F7_ALT, c->fs_alive, c->fs_alive,
+                 killed_nz);
+      }
       return;
+   }
 
    default:
       fail(c, "gsi1: intrinsic %s", nir_intrinsic_infos[intr->intrinsic].name);
@@ -2064,6 +2107,13 @@ emit_tex(struct ctx *c, nir_tex_instr *tex)
                                                              : lod_ref);
       break;
    case nir_texop_tg4:
+      /* C-17(b): textureGatherOffsets (4 explicit per-channel offsets) is not
+       * supported by single-offset GSI1 texg; refuse cleanly instead of
+       * silently dropping the offsets. */
+      if (nir_tex_instr_has_explicit_tg4_offsets(tex)) {
+         fail(c, "gsi1: textureGatherOffsets is not supported");
+         return;
+      }
       f3 = GSI1_F3_TEXL;
       f7 |= GSI1_TEX_F7_GATHER |
             ((tex->component & 3u) << GSI1_TEX_F7_COMPONENT_SHIFT);
@@ -2140,10 +2190,19 @@ emit_tex(struct ctx *c, nir_tex_instr *tex)
              is_ms ? GSI1_TEXSZ_SAMPLES : GSI1_TEXSZ_LEVELS, slot_w1);
       emit_op(c, GSI1_F3_SLTU, 0, ok, rs2, lim);
 
+      /* N-2 (§12.9 l.3109): Bounds apply AFTER adding constant texel offsets
+       * (for non-cube spatial axes x, y, and 3D z — never array layer). */
+      bool apply_off = (tex->sampler_dim != GLSL_SAMPLER_DIM_CUBE &&
+                        tex->sampler_dim != GLSL_SAMPLER_DIM_BUF);
+      uint32_t cx = coord_vals[0];
+      if (apply_off && du != 0) {
+         cx = new_value(c);
+         emit_i(c, GSI1_OP_OPIMM, GSI1_F3_ADD, cx, coord_vals[0], du, 0);
+      }
       emit_i(c, GSI1_OP_CUSTOM1, GSI1_F3_TEXSZ, wh, level_q,
              GSI1_TEXSZ_SIZE, slot_w1);
       emit_i(c, GSI1_OP_OPIMM, GSI1_F3_AND, w_dim, wh, 0xffff, 0);
-      emit_op(c, GSI1_F3_SLTU, 0, cmp, coord_vals[0], w_dim);
+      emit_op(c, GSI1_F3_SLTU, 0, cmp, cx, w_dim);
       emit_op(c, GSI1_F3_AND, 0, ok2, ok, cmp);
       ok = ok2;
 
@@ -2151,8 +2210,13 @@ emit_tex(struct ctx *c, nir_tex_instr *tex)
          uint32_t h_dim = new_value(c);
          uint32_t hcmp = new_value(c);
          uint32_t ok3 = new_value(c);
+         uint32_t cy = coord_vals[1];
+         if (apply_off && dv != 0) {
+            cy = new_value(c);
+            emit_i(c, GSI1_OP_OPIMM, GSI1_F3_ADD, cy, coord_vals[1], dv, 0);
+         }
          emit_shift_imm(c, GSI1_F3_SRL, 0, h_dim, wh, 16u);
-         emit_op(c, GSI1_F3_SLTU, 0, hcmp, coord_vals[1], h_dim);
+         emit_op(c, GSI1_F3_SLTU, 0, hcmp, cy, h_dim);
          emit_op(c, GSI1_F3_AND, 0, ok3, ok, hcmp);
          ok = ok3;
       }
@@ -2160,9 +2224,14 @@ emit_tex(struct ctx *c, nir_tex_instr *tex)
          uint32_t d_dim = new_value(c);
          uint32_t dcmp = new_value(c);
          uint32_t ok4 = new_value(c);
+         uint32_t cz = coord_vals[2];
+         if (tex->sampler_dim == GLSL_SAMPLER_DIM_3D && dw != 0) {
+            cz = new_value(c);
+            emit_i(c, GSI1_OP_OPIMM, GSI1_F3_ADD, cz, coord_vals[2], dw, 0);
+         }
          emit_i(c, GSI1_OP_CUSTOM1, GSI1_F3_TEXSZ, d_dim, level_q,
                 GSI1_TEXSZ_DEPTH, slot_w1);
-         emit_op(c, GSI1_F3_SLTU, 0, dcmp, coord_vals[2], d_dim);
+         emit_op(c, GSI1_F3_SLTU, 0, dcmp, cz, d_dim);
          emit_op(c, GSI1_F3_AND, 0, ok4, ok, dcmp);
          ok = ok4;
       }
@@ -2440,16 +2509,21 @@ compute_barrier_in_loop(const nir_shader *nir)
 }
 
 static bool
-factor_hardware_size(uint32_t need, uint32_t unit, uint16_t hw[3])
+factor_hardware_size(uint32_t need, uint32_t unit, uint32_t max_inv,
+                     uint16_t hw[3])
 {
-   /* C-09 (§8.6 l.2305): Hardware limit is {256, 256, 64}. */
+   /* C-09 (§8.6 l.2305, fw/gpu-v001/ghci_cmd.c:745): Hardware limit is
+    * {256, 256, 64} AND product lx*ly*lz <= max_inv (256 on GHCI 1.0). */
+   uint32_t lim = MIN2(unit, max_inv);
+   if (need > lim)
+      return false;
    if (need <= 256u) {
       hw[0] = (uint16_t)need;
       hw[1] = 1;
       hw[2] = 1;
       return true;
    }
-   for (uint32_t lanes = need; lanes <= unit; lanes++) {
+   for (uint32_t lanes = need; lanes <= lim; lanes++) {
       uint32_t rem = lanes;
       uint32_t x = 1u, y = 1u;
       for (uint32_t f = (rem < 256u ? rem : 256u); f >= 1u; f--) {
@@ -2488,6 +2562,7 @@ gsi1_compile(nir_shader *nir, const struct gsi1_compile_options *options,
       .o = options,
       .info = &binary->info,
       .padded_active = GSI1_NONE,
+      .fs_alive = GSI1_NONE,
       .sample_mask_ref = GSI1_NONE,
    };
    const unsigned max_regs =
@@ -2518,8 +2593,29 @@ gsi1_compile(nir_shader *nir, const struct gsi1_compile_options *options,
 
    if (nir->info.stage == MESA_SHADER_VERTEX)
       setup_attributes(&c);
-   if (nir->info.stage == MESA_SHADER_FRAGMENT)
+   if (nir->info.stage == MESA_SHADER_FRAGMENT) {
       binary->info.fs_force_early_tests = nir->info.fs.early_fragment_tests;
+      if (!options->is_v11) {
+         bool has_global_load = false;
+         nir_foreach_block(block, impl) {
+            nir_foreach_instr(instr, block) {
+               if (instr->type == nir_instr_type_intrinsic &&
+                   nir_instr_as_intrinsic(instr)->intrinsic ==
+                      nir_intrinsic_load_global) {
+                  has_global_load = true;
+                  break;
+               }
+            }
+            if (has_global_load)
+               break;
+         }
+         if (has_global_load) {
+            c.fs_alive = new_value(&c);
+            emit_op(&c, GSI1_F3_SLTU, 0, c.fs_alive, GSI1_ZERO,
+                    fixed_value(&c, GSI1_IN_SAMPLE_MASK));
+         }
+      }
+   }
    if (nir->info.stage == MESA_SHADER_COMPUTE) {
       uint32_t lds = nir->info.shared_size;
       if (lds != 0u) {
@@ -2554,8 +2650,9 @@ gsi1_compile(nir_shader *nir, const struct gsi1_compile_options *options,
                        inv <= (uint64_t)(unit - GSI1_UNIT_WARP_LANES));
       if (need_pad) {
          if (!factor_hardware_size(unit - GSI1_UNIT_WARP_LANES + 1u, unit,
-                                   binary->info.hardware_size)) {
-            fail(&c, "gsi1: padded workgroup size does not fit hardware 256x256x64 limit");
+                                   max_inv, binary->info.hardware_size)) {
+            fail(&c, "gsi1: padded workgroup size does not fit hardware 256x256x64 / %u invocations limit",
+                 max_inv);
             goto out;
          }
       }

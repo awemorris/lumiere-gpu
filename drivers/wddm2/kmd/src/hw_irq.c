@@ -44,10 +44,15 @@ ghci_process_irq_or_poll(
 		GHCI_MMIO_WRITE32(a->mmio_base, GHCI_REG_IRQ_STATUS, irq_st);
 
 	/*
-	 * W-56 (c): Drain fault telemetry and per-session fault log records
-	 * BEFORE retiring/notifying fence completions so guilty sessions are
-	 * marked before upper layers observe subsequent fences (spec §10.2 l.2380).
+	 * W-56 (c): Snapshot completed fence BEFORE draining fault telemetry /
+	 * per-session fault log records, followed by a memory barrier, then retire
+	 * inflight fences up to that earlier snapshot. Any concurrent fault + fence
+	 * arriving after this snapshot waits for the next IRQ instead of retiring
+	 * without its fault record processed (spec §10.2 l.2380).
 	 */
+	comp_seq = ghci_ring_completed_seq(a);
+	ghci_mem_barrier();
+
 	if ((irq_st & (GHCI_IRQ_FAULT | GHCI_IRQ_WATCHDOG)) != 0 ||
 	    a->fault_log_ring.cpu_va != NULL) {
 		uint8_t fault_log_active =
@@ -150,8 +155,8 @@ ghci_process_irq_or_poll(
 		}
 	}
 
-	/* Retires completed in-flight fences in strict FIFO order under inflight_lock (W-26). */
-	comp_seq = ghci_ring_completed_seq(a);
+	/* Retires completed in-flight fences in strict FIFO order up to the
+	 * pre-fault-drain comp_seq snapshot under inflight_lock (W-26, W-56c). */
 	ghci_lock_acquire(&a->inflight_lock);
 	while (a->inflight_count > 0) {
 		GHCI_INFLIGHT_FENCE *f = &a->inflight[a->inflight_tail];

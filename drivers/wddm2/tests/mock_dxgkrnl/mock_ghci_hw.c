@@ -111,6 +111,8 @@ ghci_mock_monotonic_us(void)
 	return g_fallback_time_us;
 }
 
+static void drain_ring(MockGhciHw *hw);
+
 void
 ghci_mock_sleep_us(
 	uint32_t us)
@@ -118,6 +120,11 @@ ghci_mock_sleep_us(
 	if (g_active_hw != NULL) {
 		uint32_t tick = g_active_hw->cfg.sim_tick_us ? g_active_hw->cfg.sim_tick_us : 1000u;
 		g_active_hw->sim_time_us += tick;
+		if (g_active_hw->cfg.paced_job_us > 0u &&
+		    !g_active_hw->cfg.stall_ring &&
+		    (g_active_hw->regs[GHCI_REG_STATUS / 4u] & GHCI_STATUS_RUNNING) != 0 &&
+		    g_active_hw->sim_time_us >= g_active_hw->ring_resume_us)
+			drain_ring(g_active_hw);
 		mock_tick_dsq(g_active_hw);
 	} else {
 		g_fallback_time_us += (us ? us : 1000u);
@@ -514,6 +521,11 @@ ghci_mock_udelay(
 {
 	if (g_active_hw != NULL) {
 		g_active_hw->sim_time_us += (us ? us : 1u);
+		if (g_active_hw->cfg.paced_job_us > 0u &&
+		    !g_active_hw->cfg.stall_ring &&
+		    (g_active_hw->regs[GHCI_REG_STATUS / 4u] & GHCI_STATUS_RUNNING) != 0 &&
+		    g_active_hw->sim_time_us >= g_active_hw->ring_resume_us)
+			drain_ring(g_active_hw);
 		mock_tick_dsq(g_active_hw);
 	} else {
 		g_fallback_time_us += (us ? us : 1u);
@@ -1713,6 +1725,11 @@ process_packet(
 		hw->cnt_barrier2++;
 		break;
 
+	case GHCI_CMD_WRITE_TIMESTAMP:
+		if (hw->ts_stage_count < 8u && dwords >= 4u)
+			hw->ts_stages[hw->ts_stage_count++] = pkt[3];
+		break;
+
 	case GHCI_CMD_DISPATCH_BASE:
 		hw->cnt_dispatch_base++;
 		break;
@@ -1789,6 +1806,8 @@ drain_ring(
 	while (rptr != wptr) {
 		if ((hw->regs[GHCI_REG_STATUS / 4u] & GHCI_STATUS_FAULTED) != 0)
 			break;
+		if (hw->cfg.paced_job_us > 0u && hw->sim_time_us < hw->ring_resume_us)
+			break;
 		hdr = ring[rptr];
 		dw = GHCI_HEADER_DWORDS(hdr);
 		op = GHCI_HEADER_OPCODE(hdr);
@@ -1802,6 +1821,10 @@ drain_ring(
 
 		process_packet(hw, &ring[rptr], dw);
 		rptr = (rptr + dw) % cap;
+		if (hw->cfg.paced_job_us > 0u && op == GHCI_CMD_EXECUTE_COMMANDS) {
+			hw->ring_resume_us = hw->sim_time_us + hw->cfg.paced_job_us;
+			break;
+		}
 	}
 
 	hw->regs[GHCI_REG_RING_RPTR / 4u] = rptr;

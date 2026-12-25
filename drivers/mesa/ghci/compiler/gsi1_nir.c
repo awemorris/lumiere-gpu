@@ -361,8 +361,14 @@ resolve_tex_deref(nir_deref_instr *deref, unsigned *set_out,
       *set_out = path.path[0]->var->data.descriptor_set;
       *binding_out = path.path[0]->var->data.binding;
       *arr_out = 0;
-      if (path.path[1] && path.path[1]->deref_type == nir_deref_type_array &&
-          nir_src_is_const(path.path[1]->arr.index)) {
+      if (path.path[1]) {
+         /* C-10: Refuse non-constant or non-array texture/sampler derefs
+          * instead of silently aliasing element 0. */
+         if (path.path[1]->deref_type != nir_deref_type_array ||
+             !nir_src_is_const(path.path[1]->arr.index)) {
+            nir_deref_path_finish(&path);
+            return false;
+         }
          *arr_out = nir_src_as_uint(path.path[1]->arr.index);
       }
       ok = true;
@@ -627,6 +633,27 @@ gsi1_lower_nir(nir_shader *nir, const struct gsi1_compile_options *o)
       .global_id_is_32bit = true,
    };
    NIR_PASS(_, nir, nir_lower_compute_system_values, &csv);
+
+   /* C-17(a): Lower subgroup intrinsics (uvec4 ballot, vote_feq/ieq,
+    * read_first_invocation, elect, masks, dynamic quad_broadcast) to the
+    * scalar 32-bit primitives the GSI1 backend emits. */
+   const nir_lower_subgroups_options sg_opts = {
+      .subgroup_size = 32,
+      .ballot_bit_size = 32,
+      .ballot_components = 1,
+      .lower_to_scalar = true,
+      .lower_vote_feq = true,
+      .lower_vote_ieq = true,
+      .lower_vote_bool_eq = true,
+      .lower_first_invocation_to_ballot = true,
+      .lower_read_first_invocation = true,
+      .lower_subgroup_masks = true,
+      .lower_shuffle_to_32bit = true,
+      .lower_elect = true,
+      .lower_inverse_ballot = true,
+      .lower_quad_broadcast_dynamic_to_const = true,
+   };
+   NIR_PASS(_, nir, nir_lower_subgroups, &sg_opts);
 
    /* Textures. */
    const nir_lower_tex_options tex_opts = {

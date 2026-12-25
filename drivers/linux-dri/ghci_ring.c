@@ -26,8 +26,10 @@
 
 #include "ghci_drv.h"
 
-/* L-37: Stall timeout (no RPTR / fence progress) while waiting for ring room. */
-#define GHCI_RING_ROOM_MS	5000u
+/* L-37(b): Stall timeout (no RPTR / fence progress) while waiting for ring room.
+ * Kept strictly above GHCI_JOB_TIMEOUT_MS (5 s) and WDT so per-job / per-session
+ * timeouts fire before a ring-room wait triggers whole-device recovery. */
+#define GHCI_RING_ROOM_MS	10000u
 
 static const char *ghci_fence_get_driver_name(struct dma_fence *fence)
 {

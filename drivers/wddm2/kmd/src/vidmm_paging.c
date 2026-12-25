@@ -404,13 +404,14 @@ ghci_vidmm_paging_transfer(
 			}
 			a->s0_dst_mapped_size = dst_map_sz;
 
-			/* Bind Session 0 (+ optional UMA L2 invalidate, W-44) and copy (W-53). */
-			need_dw = (sizeof(GhciCmdBindSession) +
-				   sizeof(GhciCmdCopyBuffer) +
-				   (emit_inval_l2 ? sizeof(GhciCmdBarrier) : 0u)) / 4u;
+			/* Bind Session 0 (+ GHCI 1.0 END_RENDER_PASS W-31 + optional UMA L2 invalidate W-44) and copy (W-53). */
+			need_dw = 1u + (sizeof(GhciCmdBindSession) +
+					sizeof(GhciCmdCopyBuffer) +
+					(emit_inval_l2 ? sizeof(GhciCmdBarrier) : 0u)) / 4u;
 			for (;;) {
 				uint32_t saved_wptr;
 				uint32_t saved_nop;
+				uint32_t saved_sess;
 
 				status = ghci_ring_lock_with_space(a, need_dw * 2u);
 				if (!NT_SUCCESS(status))
@@ -418,17 +419,33 @@ ghci_vidmm_paging_transfer(
 
 				saved_wptr = a->ring.wptr;
 				saved_nop = a->ring.nop_pad_count;
+				saved_sess = a->active_session;
+
+				if (!a->is_v11 && a->active_session != 0u) {
+					pkt = ghci_ring_reserve_locked(a, 1u);
+					if (pkt == NULL) {
+						a->ring.wptr = saved_wptr;
+						a->ring.nop_pad_count = saved_nop;
+						a->active_session = saved_sess;
+						ghci_lock_release(&a->ring.lock);
+						continue;
+					}
+					ghci_pkt_writer_init(&w, pkt, 1u);
+					ghci_pkt_emit_end_render_pass(&w);
+				}
 
 				dwords = sizeof(GhciCmdBindSession) / 4u;
 				pkt = ghci_ring_reserve_locked(a, dwords);
 				if (pkt == NULL) {
 					a->ring.wptr = saved_wptr;
 					a->ring.nop_pad_count = saved_nop;
+					a->active_session = saved_sess;
 					ghci_lock_release(&a->ring.lock);
 					continue;
 				}
 				ghci_pkt_writer_init(&w, pkt, dwords);
 				ghci_pkt_emit_bind_session(&w, GHCI_SESSION_KERNEL);
+				a->active_session = GHCI_SESSION_KERNEL;
 
 				if (emit_inval_l2) {
 					dwords = sizeof(GhciCmdBarrier) / 4u;
@@ -436,6 +453,7 @@ ghci_vidmm_paging_transfer(
 					if (pkt == NULL) {
 						a->ring.wptr = saved_wptr;
 						a->ring.nop_pad_count = saved_nop;
+						a->active_session = saved_sess;
 						ghci_lock_release(&a->ring.lock);
 						continue;
 					}
@@ -452,6 +470,7 @@ ghci_vidmm_paging_transfer(
 				if (pkt == NULL) {
 					a->ring.wptr = saved_wptr;
 					a->ring.nop_pad_count = saved_nop;
+					a->active_session = saved_sess;
 					ghci_lock_release(&a->ring.lock);
 					continue;
 				}

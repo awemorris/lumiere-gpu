@@ -1073,6 +1073,233 @@ test_wave_b_and_v6_regressions(void)
 	mock_dxgkrnl_fini(&m);
 }
 
+/*
+ * 7. Version 11 regression tests:
+ *  - W-54(a): 12x100 ms advancing jobs AND single 1.2 s job ahead of EDID both
+ *    succeed without false STATUS_IO_TIMEOUT / reset_required!
+ *  - N-3: ghci_disp_flip updates active_fb_pa so failed commit rolls back to
+ *    the flipped FB (not the earlier commit FB).
+ *  - W-30: Fixed-mode matching checks sync positions and flags.
+ *  - N-4: GHCI 1.0 fault-vs-fence emits BOTTOM (2) then TOP (0) timestamp stages.
+ *  - N-5 / W-34: BARRIER2 lowering translates INVAL_L2 (0x100 -> 0x80), strips
+ *    AUTO_CACHE_OPS (0x80), and preserves TCS/TES/GS/MS on GHCI 1.0.
+ *  - N-1: Unmap while reset_required writes CTRL.HALT before returning SUCCESS.
+ *  - W-14: ghci_hw_fini while reset_required retains cursor/flip DMA safely.
+ */
+static void
+test_v11_recheck_regressions(void)
+{
+	MockDxgkrnl m;
+	MockGhciHwConfig cfg;
+	GHCI_PROCESS_VM *vm = NULL;
+	GHCI_DEVICE dev;
+	GHCI_CONTEXT ctx;
+	uint8_t edid[128];
+	uint32_t j;
+
+	/* W-54(a) + N-3 + W-30 + W-14 */
+	memset(&cfg, 0, sizeof(cfg));
+	cfg.ghci_minor = 1;
+	cfg.cap_mmu = 1;
+	cfg.cap_mem = 1;
+	cfg.cap_disp = 1;
+	cfg.display_count = 2;
+	cfg.pclk_min_khz = 25000u;
+	cfg.pclk_max_khz = 600000u;
+	cfg.max_sessions = 4;
+	cfg.sim_tick_us = 10000u; /* 10 ms tick */
+	TEST_CHECK(mock_dxgkrnl_init(&m, &cfg) == 0);
+	TEST_CHECK(NT_SUCCESS(ghci_vm_create(&m.adapter, 0, &vm)));
+	dev.adapter = &m.adapter;
+	dev.vm = vm;
+	ctx.device = &dev;
+	ctx.node_ordinal = 0;
+	ctx.invalidated = 0;
+	TEST_CHECK(NT_SUCCESS(ghci_vidmm_update_page_table(&m.adapter, vm,
+							   0x100000ULL, 0x20000000ULL, 0x4000ULL,
+							   GHCI_VM_FLAG_READ | GHCI_VM_FLAG_WRITE, 1)));
+
+	/* W-54(a) Case 1: 12 x 100 ms advancing jobs ahead of EDID -> MUST succeed! */
+	m.hw.cfg.paced_job_us = 100000u;
+	m.hw.ring_resume_us = m.hw.sim_time_us;
+	for (j = 0; j < 12u; j++)
+		TEST_CHECK(NT_SUCCESS(ghci_submit_virtual(&ctx, 0x100000ULL, 8u, 0, 10u + j)));
+	TEST_CHECK(ghci_disp_read_edid(&m.adapter, 0, edid) == STATUS_SUCCESS);
+	TEST_CHECK(m.adapter.reset_required == 0u);
+
+	/* W-54(a) Case 2: 1 x 1200 ms job ahead of EDID -> MUST succeed (< 5 s ring stall)! */
+	m.hw.cfg.paced_job_us = 1200000u;
+	m.hw.ring_resume_us = m.hw.sim_time_us;
+	TEST_CHECK(NT_SUCCESS(ghci_submit_virtual(&ctx, 0x100000ULL, 8u, 0, 30u)));
+	TEST_CHECK(ghci_disp_read_edid(&m.adapter, 0, edid) == STATUS_SUCCESS);
+	TEST_CHECK(m.adapter.reset_required == 0u);
+	m.hw.cfg.paced_job_us = 0u;
+
+	/* N-3: commit(FB0) -> flip(FB1) -> failed commit(alt, FB2) rolls back to FB1! */
+	{
+		GhciDisplayModeDesc mode_ok;
+		GhciDisplayModeDesc mode_alt;
+
+		memset(&mode_ok, 0, sizeof(mode_ok));
+		mode_ok.struct_bytes = sizeof(mode_ok);
+		mode_ok.pixel_clock_khz = 148500u;
+		mode_ok.hactive = 1920u;
+		mode_ok.hsync_start = 2008u;
+		mode_ok.hsync_end = 2052u;
+		mode_ok.htotal = 2200u;
+		mode_ok.vactive = 1080u;
+		mode_ok.vsync_start = 1084u;
+		mode_ok.vsync_end = 1089u;
+		mode_ok.vtotal = 1125u;
+		mode_alt = mode_ok;
+		mode_alt.pixel_clock_khz = 74250u;
+		mode_alt.hactive = 1280u;
+		mode_alt.hsync_start = 1390u;
+		mode_alt.hsync_end = 1430u;
+		mode_alt.htotal = 1650u;
+		mode_alt.vactive = 720u;
+		mode_alt.vsync_start = 725u;
+		mode_alt.vsync_end = 730u;
+		mode_alt.vtotal = 750u;
+
+		TEST_CHECK(NT_SUCCESS(ghci_disp_commit_mode(&m.adapter, 0, &mode_ok,
+							    0x1000000000ULL, 1920u * 4u,
+							    GHCI_FMT_B8G8R8A8_UNORM)));
+		TEST_CHECK(NT_SUCCESS(ghci_disp_flip(&m.adapter, 0, 0x1000400000ULL,
+						     1920u * 4u, GHCI_FMT_B8G8R8A8_UNORM, 0)));
+		TEST_CHECK(m.adapter.disp->dc[0].active_fb_pa == 0x1000400000ULL);
+		m.hw.cfg.cancel_next_flip = 1;
+		TEST_CHECK(ghci_disp_commit_mode(&m.adapter, 0, &mode_alt,
+						 0x1000800000ULL, 1280u * 4u,
+						 GHCI_FMT_B8G8R8A8_UNORM) == STATUS_ACCESS_VIOLATION);
+		/* Must restore FB1 (0x1000400000), NOT old FB0 (0x1000000000)! */
+		TEST_CHECK(m.hw.disp_dc_fb_pa[0] == 0x1000400000ULL);
+
+		/* W-30: Fixed-mode match checks sync positions & flags. */
+		m.adapter.disp->arbitrary_pclk = 0u;
+		m.adapter.disp->dc[0].fixed_modes[0] = mode_ok;
+		m.adapter.disp->dc[0].fixed_mode_count = 1u;
+		TEST_CHECK(ghci_disp_validate_mode_dc(&m.adapter, 0, &mode_ok) == STATUS_SUCCESS);
+		{
+			GhciDisplayModeDesc bad_sync = mode_ok;
+			bad_sync.hsync_start += 4u;
+			TEST_CHECK(ghci_disp_validate_mode_dc(&m.adapter, 0, &bad_sync) == STATUS_NOT_SUPPORTED);
+			bad_sync = mode_ok;
+			bad_sync.flags ^= 1u;
+			TEST_CHECK(ghci_disp_validate_mode_dc(&m.adapter, 0, &bad_sync) == STATUS_NOT_SUPPORTED);
+		}
+		m.adapter.disp->arbitrary_pclk = 1u;
+	}
+
+	/* N-1: Unmap while reset_required == 1 halts CP (STATUS.HALTED) before returning SUCCESS! */
+	m.adapter.reset_required = 1u;
+	TEST_CHECK((m.hw.regs[GHCI_REG_STATUS / 4u] & GHCI_STATUS_HALTED) == 0u);
+	TEST_CHECK(ghci_vidmm_update_page_table(&m.adapter, vm,
+						0x100000ULL, 0ULL, 0x4000ULL, 0u, 0) == STATUS_SUCCESS);
+	TEST_CHECK((m.hw.regs[GHCI_REG_STATUS / 4u] & GHCI_STATUS_HALTED) != 0u);
+
+	/* W-14: ghci_hw_fini while reset_required retains cursor & flip DMA buffers (no UAF). */
+	ghci_vm_destroy(&m.adapter, vm);
+	{
+		void *kept_cursor = m.adapter.disp->cursor_buf.cpu_va;
+		void *kept_flip0 = m.adapter.disp->dc[0].flip_record_buf.cpu_va;
+		void *kept_flip1 = m.adapter.disp->dc[1].flip_record_buf.cpu_va;
+		uint32_t live_before = m.alloc_count - m.free_count;
+
+		ghci_hw_fini(&m.adapter);
+		/* cursor_buf + 2 DC flip_record_bufs remain unfreed safely (other DMA freed). */
+		TEST_CHECK((m.alloc_count - m.free_count) == 3u);
+		TEST_CHECK(live_before > 3u);
+		free(kept_cursor);
+		free(kept_flip0);
+		free(kept_flip1);
+	}
+	mock_dxgkrnl_fini(&m);
+
+	/* N-4: GHCI 1.0 submit emits BOTTOM (stage=2) then TOP (stage=0) CMD_WRITE_TIMESTAMP. */
+	memset(&cfg, 0, sizeof(cfg));
+	cfg.ghci_minor = 0;
+	cfg.cap_mmu = 1;
+	cfg.cap_mem = 1;
+	cfg.max_sessions = 4;
+	TEST_CHECK(mock_dxgkrnl_init(&m, &cfg) == 0);
+	TEST_CHECK(ghci_vm_create(&m.adapter, 0, &vm) == STATUS_SUCCESS);
+	dev.adapter = &m.adapter;
+	dev.vm = vm;
+	ctx.device = &dev;
+	ctx.node_ordinal = 0;
+	ctx.invalidated = 0;
+	TEST_CHECK(NT_SUCCESS(ghci_vidmm_update_page_table(&m.adapter, vm,
+							   0x100000ULL, 0x20000000ULL, 0x4000ULL,
+							   GHCI_VM_FLAG_READ | GHCI_VM_FLAG_WRITE, 1)));
+	m.hw.ts_stage_count = 0u;
+	TEST_CHECK(NT_SUCCESS(ghci_submit_virtual(&ctx, 0x100000ULL, 8u, 0, 1u)));
+	TEST_CHECK(m.hw.ts_stage_count == 2u);
+	TEST_CHECK(m.hw.ts_stages[0] == GHCI_TIMESTAMP_STAGE_BOTTOM);
+	TEST_CHECK(m.hw.ts_stages[1] == GHCI_TIMESTAMP_STAGE_TOP);
+	ghci_vm_destroy(&m.adapter, vm);
+	mock_dxgkrnl_fini(&m);
+
+	/* N-5 / W-34: BARRIER2 lowering translates INVAL_L2 (0x100 -> 0x80), strips AUTO_CACHE_OPS (0x80),
+	 * and keeps TCS/TES/GS/MS stages on GHCI 1.0. */
+	{
+		GhciUmdAdapterInfo info;
+		GhciD3dAdapter *adp = NULL;
+		GhciD3d12Device *umd_dev = NULL;
+		GhciD3d12CmdList *cl = NULL;
+
+		memset(&info, 0, sizeof(info));
+		info.magic = GHCI_UMD_IFACE_MAGIC;
+		info.version = GHCI_UMD_IFACE_VERSION;
+		info.has_v11 = 1u;
+		info.ext_cap_feature2 = 0u; /* CAP2_SYNC2 == 0 -> lowers to CMD_BARRIER */
+		TEST_CHECK(ghci_d3d12_open_adapter(&info, &adp) == 0);
+		TEST_CHECK(ghci_d3d12_device_create(adp, &umd_dev) == 0);
+		TEST_CHECK(ghci_d3d12_cmdlist_create(umd_dev, 64u, &cl) == 0);
+		TEST_CHECK(ghci_d3d12_cmdlist_barrier2(cl,
+						       GHCI_STAGE2_CS, GHCI_STAGE2_FS,
+						       0ULL, 0ULL,
+						       GHCI_BARRIER2_FLAG_INVAL_L2 |
+						       GHCI_BARRIER2_FLAG_AUTO_CACHE_OPS) == 0);
+		TEST_CHECK(GHCI_HEADER_OPCODE(cl->storage[0]) == GHCI_CMD_BARRIER);
+		/* Bit 7 (0x80 = GHCI_BARRIER_FLAG_INVAL_L2) MUST be set; bit 8 (0x100) MUST be 0! */
+		TEST_CHECK(cl->storage[3] == GHCI_BARRIER_FLAG_INVAL_L2);
+		ghci_d3d12_cmdlist_destroy(cl);
+
+		/* Also verify AUTO_CACHE_OPS alone does NOT turn into INVAL_L2! */
+		cl = NULL;
+		TEST_CHECK(ghci_d3d12_cmdlist_create(umd_dev, 64u, &cl) == 0);
+		TEST_CHECK(ghci_d3d12_cmdlist_barrier2(cl,
+						       GHCI_STAGE2_CS, GHCI_STAGE2_FS,
+						       0ULL, 0ULL,
+						       GHCI_BARRIER2_FLAG_AUTO_CACHE_OPS) == 0);
+		TEST_CHECK(cl->storage[3] == 0u);
+		ghci_d3d12_cmdlist_destroy(cl);
+		ghci_d3d12_device_destroy(umd_dev);
+		ghci_d3d12_close_adapter(adp);
+
+		/* GHCI 1.0 preserves TCS/TES/GS/MS stage bits in CMD_BARRIER lowering. */
+		info.has_v11 = 0u;
+		adp = NULL;
+		umd_dev = NULL;
+		cl = NULL;
+		TEST_CHECK(ghci_d3d12_open_adapter(&info, &adp) == 0);
+		TEST_CHECK(ghci_d3d12_device_create(adp, &umd_dev) == 0);
+		TEST_CHECK(ghci_d3d12_cmdlist_create(umd_dev, 64u, &cl) == 0);
+		TEST_CHECK(ghci_d3d12_cmdlist_barrier2(cl,
+						       GHCI_STAGE2_TCS | GHCI_STAGE2_GS,
+						       GHCI_STAGE2_TES | GHCI_STAGE2_MS,
+						       0ULL, 0ULL, 0u) == 0);
+		TEST_CHECK((cl->storage[1] & (GHCI_STAGE_TCS | GHCI_STAGE_GS)) ==
+			   (GHCI_STAGE_TCS | GHCI_STAGE_GS));
+		TEST_CHECK((cl->storage[2] & (GHCI_STAGE_TES | GHCI_STAGE_MS)) ==
+			   (GHCI_STAGE_TES | GHCI_STAGE_MS));
+		ghci_d3d12_cmdlist_destroy(cl);
+		ghci_d3d12_device_destroy(umd_dev);
+		ghci_d3d12_close_adapter(adp);
+	}
+}
+
 int
 main(void)
 {
@@ -1083,6 +1310,7 @@ main(void)
 	test_umd_d3d12_v11_vs_v10_lowering();
 	test_wave_a_bringup_fixes();
 	test_wave_b_and_v6_regressions();
+	test_v11_recheck_regressions();
 
 	printf("test_ghci_v11: ALL PASSED\n");
 	return 0;

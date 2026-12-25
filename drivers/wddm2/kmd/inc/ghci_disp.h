@@ -36,6 +36,9 @@ typedef struct GHCI_DISP_DC_STATE {
 	uint64_t last_event_seq;
 	uint32_t protected_scanout_errors;
 	uint32_t event_write_errors;
+	/* W-30: Per-DC fixed mode list when ARBITRARY_PCLK == 0. */
+	GhciDisplayModeDesc fixed_modes[GHCI_DISP_MAX_MODES];
+	uint32_t fixed_mode_count;
 } GHCI_DISP_DC_STATE;
 
 /*
@@ -51,6 +54,7 @@ typedef struct GHCI_DISP_STATE {
 	uint8_t tmds_scramble;
 	uint8_t vsync_enabled;
 	uint8_t takeover_done;
+	uint8_t disable_succeeded;	/* W-14: 1 iff scanout+cursor disable completed cleanly */
 
 	uint32_t pclk_min_khz;
 	uint32_t pclk_max_khz;
@@ -91,7 +95,7 @@ typedef struct GHCI_DISP_STATE {
 
 NTSTATUS ghci_disp_init(GHCI_ADAPTER *a);
 NTSTATUS ghci_disp_reinit_after_reset(GHCI_ADAPTER *a);
-void ghci_disp_disable_all(GHCI_ADAPTER *a);
+NTSTATUS ghci_disp_disable_all(GHCI_ADAPTER *a);
 void ghci_disp_fini(GHCI_ADAPTER *a);
 
 /* EDID and mode enumeration. */
@@ -101,6 +105,7 @@ NTSTATUS ghci_disp_query_modes(GHCI_ADAPTER *a, uint32_t display_id, GhciDisplay
 
 /* VidPn commit and scanout. */
 NTSTATUS ghci_disp_validate_stride(uint32_t width, uint32_t bpp, uint32_t stride_bytes);
+NTSTATUS ghci_disp_validate_mode_dc(const GHCI_ADAPTER *a, uint32_t display_id, const GhciDisplayModeDesc *mode);
 NTSTATUS ghci_disp_validate_mode(const GHCI_ADAPTER *a, const GhciDisplayModeDesc *mode);
 NTSTATUS ghci_disp_commit_mode(GHCI_ADAPTER *a, uint32_t display_id, const GhciDisplayModeDesc *mode, uint64_t fb_pa, uint32_t stride_bytes, uint32_t format);
 NTSTATUS ghci_disp_flip(GHCI_ADAPTER *a, uint32_t display_id, uint64_t fb_pa, uint32_t stride_bytes, uint32_t format, uint8_t immediate);

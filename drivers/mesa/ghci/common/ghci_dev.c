@@ -9,6 +9,7 @@
 
 #include <errno.h>
 #include <string.h>
+#include <sys/ioctl.h>
 #include <sys/mman.h>
 
 #include <xf86drm.h>
@@ -17,6 +18,18 @@ static int
 ghci_ioctl(int fd, unsigned long request, void *arg)
 {
    return drmIoctl(fd, request, arg) ? -errno : 0;
+}
+
+/* N-M4: Unlike drmIoctl() which busy-spins on EAGAIN, retry ONLY EINTR so
+ * callers (ghcivk_queue_submit) handle kernel -EAGAIN with bounded sleep. */
+static int
+ghci_ioctl_no_eagain(int fd, unsigned long request, void *arg)
+{
+   int ret;
+   do {
+      ret = ioctl(fd, request, arg);
+   } while (ret == -1 && errno == EINTR);
+   return ret ? -errno : 0;
 }
 
 static int
@@ -351,5 +364,5 @@ ghci_submit(struct ghci_dev *dev, uint32_t vm_id, uint32_t flags,
          .array = (uint64_t)(uintptr_t)out_syncs,
       },
    };
-   return ghci_ioctl(dev->fd, DRM_IOCTL_GHCI_SUBMIT, &req);
+   return ghci_ioctl_no_eagain(dev->fd, DRM_IOCTL_GHCI_SUBMIT, &req);
 }

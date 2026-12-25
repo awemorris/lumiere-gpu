@@ -324,18 +324,13 @@ ghcivk_get_properties(const struct ghcivk_physical_device *pdev,
                 VK_SUBGROUP_FEATURE_QUAD_BIT;
    }
 
-   /* M-20 (§16.2): Report Vulkan 1.3 ONLY when CAP2_VK13_PROFILE is set and
-    * device meets Vulkan 1.3 minimums; report 1.2 on 1.1 without profile or
-    * full-featured 1.0, and 1.0 on constrained partial devices. */
-   uint32_t api_version;
-   if (is_v11 && (cap2 & GHCI_CAP2_VK13_PROFILE) &&
-       has_gfx && max_mrt >= 4u && max_fb_layers >= 256u) {
-      api_version = VK_MAKE_API_VERSION(0, 1, 3, VK_HEADER_VERSION);
-   } else if (has_gfx && max_mrt >= 4u && sg_ops != 0) {
-      api_version = VK_MAKE_API_VERSION(0, 1, 2, VK_HEADER_VERSION);
-   } else {
-      api_version = VK_MAKE_API_VERSION(0, 1, 0, VK_HEADER_VERSION);
-   }
+   /* Q-33 / M-20: Temporarily cap advertised Vulkan apiVersion at 1.0 on both
+    * GHCI 1.0 and GHCI 1.1 until U-06 satisfies all mandatory Vulkan 1.2/1.3
+    * descriptor/image limits (storage images >= 4, input attachments >= 4,
+    * descriptor-set samplers/sampled images >= 96). Promote GHCI 1.1
+    * (CAP2_VK13_PROFILE) back to Vulkan 1.3 once U-06 lands. */
+   (void)cap2;
+   uint32_t api_version = VK_MAKE_API_VERSION(0, 1, 0, VK_HEADER_VERSION);
 
    *p = (struct vk_properties) {
       .apiVersion = api_version,

@@ -105,6 +105,301 @@ dec_imm_u(uint64_t insn)
    return (w0 & ~0xfffu) | ((w1 >> GSI1_W1_MOVI_SHIFT) & 0xfffu);
 }
 
+static uint32_t
+dec_rs3(uint64_t insn)
+{
+   uint32_t w0 = (uint32_t)insn;
+   uint32_t w1 = (uint32_t)(insn >> 32);
+   return ((w0 >> GSI1_W0_RS3_SHIFT) & 0x1fu) |
+          (((w1 >> GSI1_W1_RS3_SHIFT) & 0x3u) << 5);
+}
+
+static uint32_t
+read_src(const uint32_t regs[32][128], uint32_t l, uint32_t r)
+{
+   if (r == GSI1_ZERO)
+      return 0u;
+   if (r == GSI1_ONEI)
+      return 1u;
+   if (r == GSI1_ONE)
+      return 0x3f800000u;
+   if (r == GSI1_HALF)
+      return 0x3f000000u;
+   return regs[l][r];
+}
+
+/*
+ * General single-warp GSI1 interpreter matching spec §12.4..§12.7:
+ *  - EXEC_SAVE writes per-lane Boolean (1 if lane in EXEC else 0) to ALL 32 lanes.
+ *  - EXEC_SET reads per-lane Boolean from ALL 32 lanes (and asserts non-existent
+ *    lanes >= active_lanes are never enabled, §12.2 l.2822).
+ *  - Distinguishes ADD vs SUB (funct7), SLL/SRL/SRA, XOR/AND/OR/SLT/SLTU,
+ *    SEL, QD (qswap1..3, qbcast), LDS/STS/STSB/STSH, BRANCH, EXP, END.
+ */
+static bool
+exec_warp(const uint64_t *code, unsigned instr_count,
+          uint32_t active_lanes, uint32_t init_exec,
+          uint32_t regs[32][128],
+          uint32_t *lds, uint32_t *written, uint32_t lds_words,
+          uint32_t *exp_out, bool stop_at_bar, uint32_t *final_exec)
+{
+   uint32_t exec = init_exec;
+   unsigned pc = 0;
+   unsigned steps = 0;
+   bool stopped = false;
+
+   for (uint32_t l = 0; l < 32u; l++)
+      regs[l][GSI1_LANE] = l;
+
+   while (pc < instr_count && steps++ < 8192u) {
+      uint64_t insn = code[pc];
+      uint32_t w0 = (uint32_t)insn;
+      uint32_t w1 = (uint32_t)(insn >> 32);
+      uint32_t op = w0 & 0x7fu;
+      uint32_t f3 = (w0 >> 12) & 0x7u;
+      uint32_t f7 = (w0 >> GSI1_W0_FUNCT7_SHIFT) & 0x7fu;
+      uint32_t sub = (w1 >> GSI1_W1_SUB_SHIFT) & 0x1fu;
+      uint32_t rd = dec_rd(insn);
+      uint32_t rs1 = dec_rs1(insn);
+      uint32_t rs2 = dec_rs2(insn);
+
+      if (op == GSI1_OP_LUI) {
+         uint32_t imm = dec_imm_u(insn);
+         for (uint32_t l = 0; l < active_lanes; l++)
+            if (exec & (1u << l))
+               regs[l][rd] = imm;
+         pc++;
+      } else if (op == GSI1_OP_OPIMM) {
+         int32_t imm = dec_imm_i(insn);
+         uint32_t sh = (w0 >> GSI1_W0_IMM_SHIFT) & 0x1fu;
+         for (uint32_t l = 0; l < active_lanes; l++) {
+            if (!(exec & (1u << l)))
+               continue;
+            uint32_t a = read_src(regs, l, rs1);
+            if (f3 == GSI1_F3_ADD)
+               regs[l][rd] = a + (uint32_t)imm;
+            else if (f3 == GSI1_F3_SLL)
+               regs[l][rd] = a << sh;
+            else if (f3 == GSI1_F3_SRL)
+               regs[l][rd] = (f7 == GSI1_F7_ALT) ? (uint32_t)((int32_t)a >> sh)
+                                                 : (a >> sh);
+            else if (f3 == GSI1_F3_SLT)
+               regs[l][rd] = ((int32_t)a < imm) ? 0xFFFFFFFFu : 0u;
+            else if (f3 == GSI1_F3_SLTU)
+               regs[l][rd] = (a < (uint32_t)imm) ? 0xFFFFFFFFu : 0u;
+            else if (f3 == GSI1_F3_XOR)
+               regs[l][rd] = a ^ (uint32_t)imm;
+            else if (f3 == GSI1_F3_OR)
+               regs[l][rd] = a | (uint32_t)imm;
+            else if (f3 == GSI1_F3_AND)
+               regs[l][rd] = a & (uint32_t)imm;
+            else
+               TEST_CHECK(0);
+         }
+         pc++;
+      } else if (op == GSI1_OP_OP) {
+         for (uint32_t l = 0; l < active_lanes; l++) {
+            if (!(exec & (1u << l)))
+               continue;
+            uint32_t a = read_src(regs, l, rs1);
+            uint32_t bv = read_src(regs, l, rs2);
+            if (f7 == GSI1_F7_MULDIV) {
+               if (f3 == GSI1_F3_MUL)
+                  regs[l][rd] = a * bv;
+               else
+                  TEST_CHECK(0);
+            } else if (f3 == GSI1_F3_ADD)
+               regs[l][rd] = (f7 == GSI1_F7_ALT) ? (a - bv) : (a + bv);
+            else if (f3 == GSI1_F3_SLT)
+               regs[l][rd] = ((int32_t)a < (int32_t)bv) ? 0xFFFFFFFFu : 0u;
+            else if (f3 == GSI1_F3_SLTU)
+               regs[l][rd] = (a < bv) ? 0xFFFFFFFFu : 0u;
+            else if (f3 == GSI1_F3_XOR)
+               regs[l][rd] = (f7 == GSI1_F7_ALT) ? ~(a ^ bv) : (a ^ bv);
+            else if (f3 == GSI1_F3_OR)
+               regs[l][rd] = (f7 == GSI1_F7_ALT) ? (a | ~bv) : (a | bv);
+            else if (f3 == GSI1_F3_AND)
+               regs[l][rd] = (f7 == GSI1_F7_ALT) ? (a & ~bv) : (a & bv);
+            else if (f3 == GSI1_F3_SLL)
+               regs[l][rd] = a << (bv & 31u);
+            else if (f3 == GSI1_F3_SRL)
+               regs[l][rd] = (f7 == GSI1_F7_ALT)
+                                ? (uint32_t)((int32_t)a >> (bv & 31u))
+                                : (a >> (bv & 31u));
+            else
+               TEST_CHECK(0);
+         }
+         pc++;
+      } else if (op == GSI1_OP_CUSTOM2) {
+         /* Packed / byte sign/zero extend (sext.b / zext.b). */
+         TEST_CHECK(f3 == 7u && (f7 == 3u || f7 == 4u));
+         unsigned byte_lane = sub & 3u;
+         for (uint32_t l = 0; l < active_lanes; l++) {
+            if (!(exec & (1u << l)))
+               continue;
+            uint32_t a = read_src(regs, l, rs1);
+            uint8_t bv = (uint8_t)((a >> (byte_lane * 8u)) & 0xffu);
+            regs[l][rd] = (f7 == 3u) ? (uint32_t)(int32_t)(int8_t)bv : (uint32_t)bv;
+         }
+         pc++;
+      } else if (op == GSI1_OP_CUSTOM1) {
+         if (f3 == GSI1_F3_QD) {
+            uint32_t snap[32];
+            for (uint32_t l = 0; l < 32u; l++)
+               snap[l] = read_src(regs, l, rs1);
+            for (uint32_t l = 0; l < active_lanes; l++) {
+               if (!(exec & (1u << l)))
+                  continue;
+               if (sub == GSI1_QD_SWAP1)
+                  regs[l][rd] = snap[l ^ 1u];
+               else if (sub == GSI1_QD_SWAP2)
+                  regs[l][rd] = snap[l ^ 2u];
+               else if (sub == GSI1_QD_SWAP3)
+                  regs[l][rd] = snap[l ^ 3u];
+               else if (sub == GSI1_QD_BCAST)
+                  regs[l][rd] = snap[l & ~3u];
+               else
+                  TEST_CHECK(0);
+            }
+            pc++;
+         } else if (f3 == GSI1_F3_EXP) {
+            int32_t target = dec_imm_s(insn);
+            if (exp_out && target == (int32_t)GSI1_EXP_COLOR(0, 0)) {
+               for (uint32_t l = 0; l < active_lanes; l++)
+                  if (exec & (1u << l))
+                     exp_out[l] = read_src(regs, l, rs2);
+            }
+            pc++;
+         } else {
+            TEST_CHECK(0);
+         }
+      } else if (op == GSI1_OP_CUSTOM3) {
+         if (f3 == 0u) { /* SEL: bitwise (rs1 & rs2) | (~rs1 & rs3) */
+            uint32_t rs3 = dec_rs3(insn);
+            for (uint32_t l = 0; l < active_lanes; l++) {
+               if (!(exec & (1u << l)))
+                  continue;
+               uint32_t m = read_src(regs, l, rs1);
+               uint32_t a = read_src(regs, l, rs2);
+               uint32_t b = read_src(regs, l, rs3);
+               regs[l][rd] = (m & a) | (~m & b);
+            }
+         } else if (f3 == 1u) {
+            if (sub == 3u) { /* EXEC_SAVE: per-lane Boolean (0xFFFFFFFF / 0) to ALL 32 lanes */
+               for (uint32_t l = 0; l < 32u; l++)
+                  regs[l][rd] = (exec & (1u << l)) ? 0xFFFFFFFFu : 0u;
+            } else if (sub == 0u) { /* EXEC_SET: per-lane Boolean read from ALL 32 lanes */
+               uint32_t mask = 0u;
+               for (uint32_t l = 0; l < 32u; l++) {
+                  if (read_src(regs, l, rs1) != 0u) {
+                     /* §12.2 l.2822: MUST NOT enable non-existent lanes. */
+                     TEST_CHECK(l < active_lanes);
+                     mask |= (1u << l);
+                  }
+               }
+               exec = mask;
+            } else if (sub == 1u) { /* EXEC_AND: reads EXEC lanes */
+               uint32_t mask = 0u;
+               for (uint32_t l = 0; l < active_lanes; l++)
+                  if ((exec & (1u << l)) && read_src(regs, l, rs1) != 0u)
+                     mask |= (1u << l);
+               exec &= mask;
+            } else if (sub == 2u) { /* EXEC_OR: reads all 32 lanes */
+               uint32_t mask = 0u;
+               for (uint32_t l = 0; l < 32u; l++) {
+                  if (read_src(regs, l, rs1) != 0u) {
+                     TEST_CHECK(l < active_lanes);
+                     mask |= (1u << l);
+                  }
+               }
+               exec |= mask;
+            } else {
+               TEST_CHECK(0);
+            }
+         } else if (f3 == 7u) { /* NOP */
+            /* no-op */
+         } else {
+            TEST_CHECK(0);
+         }
+         pc++;
+      } else if (op == GSI1_OP_BRANCH) {
+         int32_t boff = dec_imm_b(insn);
+         if (f3 == GSI1_F3_BEXZ) {
+            pc = (exec == 0u) ? (unsigned)((int32_t)pc + boff) : (pc + 1u);
+         } else if (f3 == GSI1_F3_BEXNZ) {
+            pc = (exec != 0u) ? (unsigned)((int32_t)pc + boff) : (pc + 1u);
+         } else if (f3 == GSI1_F3_J) {
+            pc = (unsigned)((int32_t)pc + boff);
+         } else {
+            TEST_CHECK(0);
+         }
+      } else if (op == GSI1_OP_CUSTOM0) {
+         if (f3 == 0u) { /* LDS / LDSB / LDSBU / LDSH / LDSHU */
+            int32_t loff = dec_imm_i(insn);
+            for (uint32_t l = 0; l < active_lanes; l++) {
+               if (!(exec & (1u << l)))
+                  continue;
+               uint32_t addr = read_src(regs, l, rs1) + (uint32_t)loff;
+               TEST_CHECK(lds != NULL && addr / 4u < lds_words);
+               uint32_t w = lds[addr / 4u];
+               if (sub == 0u) {
+                  TEST_CHECK((addr & 3u) == 0u);
+                  regs[l][rd] = w;
+               } else if (sub == 1u || sub == 2u) {
+                  uint8_t bv = (uint8_t)((w >> ((addr & 3u) * 8u)) & 0xffu);
+                  regs[l][rd] = (sub == 1u) ? (uint32_t)(int32_t)(int8_t)bv : (uint32_t)bv;
+               } else {
+                  TEST_CHECK(0);
+               }
+            }
+            pc++;
+         } else if (f3 == 1u) { /* STS / STSB / STSH */
+            int32_t soff = dec_imm_s(insn);
+            for (uint32_t l = 0; l < active_lanes; l++) {
+               if (!(exec & (1u << l)))
+                  continue;
+               uint32_t addr = read_src(regs, l, rs1) + (uint32_t)soff;
+               uint32_t v = read_src(regs, l, rs2);
+               TEST_CHECK(lds != NULL && addr / 4u < lds_words);
+               if (sub == 0u) {
+                  TEST_CHECK((addr & 3u) == 0u);
+                  lds[addr / 4u] = v;
+                  if (written)
+                     written[addr / 4u]++;
+               } else if (sub == 1u) {
+                  uint32_t sh = (addr & 3u) * 8u;
+                  lds[addr / 4u] = (lds[addr / 4u] & ~(0xffu << sh)) | ((v & 0xffu) << sh);
+                  if (written)
+                     written[addr / 4u]++;
+               } else {
+                  TEST_CHECK(0);
+               }
+            }
+            pc++;
+         } else if (f3 == 4u) { /* FENCE */
+            pc++;
+         } else if (f3 == 5u) { /* BAR */
+            if (stop_at_bar) {
+               stopped = true;
+               break;
+            }
+            pc++;
+         } else if (f3 == 7u) { /* END */
+            stopped = true;
+            break;
+         } else {
+            TEST_CHECK(0);
+         }
+      } else {
+         TEST_CHECK(0);
+      }
+   }
+
+   if (final_exec)
+      *final_exec = exec;
+   return stopped;
+}
+
 /*
  * C-01 / C-19 regression test: software zero_initialize_shared_memory prologue
  * must:
@@ -245,7 +540,8 @@ test_c01_zero_init_workgroup_mem(uint32_t wg_x, uint32_t wg_y, uint32_t wg_z,
    for (uint32_t w = 0; w < lds_words; w++)
       lds[w] = 0xDEADBEEFu;
 
-   /* Simulate warp-by-warp (32 lanes/warp) so SIMT exec & bexz match HW. */
+   /* Simulate warp-by-warp (32 lanes/warp) using spec-exact per-lane Boolean
+    * EXEC_SAVE/EXEC_SET semantics so SIMT exec & bexz match HW. */
    for (uint32_t wbase = 0; wbase < hw_lanes; wbase += 32u) {
       uint32_t active_lanes = MIN2(32u, hw_lanes - wbase);
       uint32_t init_exec = (active_lanes == 32u) ? 0xFFFFFFFFu : ((1u << active_lanes) - 1u);
@@ -254,111 +550,13 @@ test_c01_zero_init_workgroup_mem(uint32_t wg_x, uint32_t wg_y, uint32_t wg_z,
       for (uint32_t l = 0; l < active_lanes; l++)
          regs[l][GSI1_LIDN] = wbase + l;
 
-      uint32_t exec = init_exec;
-      unsigned pc = 0;
-      unsigned steps = 0;
-      bool reached_bar = false;
-      while (pc < bin.info.instr_count && steps++ < 4096u) {
-         uint64_t insn = bin.code[pc];
-         uint32_t w0 = (uint32_t)insn;
-         uint32_t w1 = (uint32_t)(insn >> 32);
-         uint32_t op = w0 & 0x7fu;
-         uint32_t f3 = (w0 >> 12) & 0x7u;
-         uint32_t rd = dec_rd(insn);
-         uint32_t rs1 = dec_rs1(insn);
-         uint32_t rs2 = dec_rs2(insn);
-
-         if (op == GSI1_OP_LUI) {
-            uint32_t imm = dec_imm_u(insn);
-            for (uint32_t l = 0; l < active_lanes; l++)
-               if (exec & (1u << l))
-                  regs[l][rd] = imm;
-            pc++;
-         } else if (op == GSI1_OP_OPIMM) {
-            int32_t imm = dec_imm_i(insn);
-            uint32_t sh = (w0 >> GSI1_W0_IMM_SHIFT) & 0x1fu;
-            for (uint32_t l = 0; l < active_lanes; l++) {
-               if (!(exec & (1u << l)))
-                  continue;
-               uint32_t a = (rs1 == GSI1_ZERO) ? 0u : regs[l][rs1];
-               if (f3 == GSI1_F3_ADD)
-                  regs[l][rd] = a + (uint32_t)imm;
-               else if (f3 == GSI1_F3_SLL)
-                  regs[l][rd] = a << sh;
-               else if (f3 == GSI1_F3_SLTU)
-                  regs[l][rd] = (a < (uint32_t)imm) ? 1u : 0u;
-               else
-                  TEST_CHECK(0);
-            }
-            pc++;
-         } else if (op == GSI1_OP_OP) {
-            for (uint32_t l = 0; l < active_lanes; l++) {
-               if (!(exec & (1u << l)))
-                  continue;
-               uint32_t a = (rs1 == GSI1_ZERO) ? 0u : regs[l][rs1];
-               uint32_t bv = (rs2 == GSI1_ZERO) ? 0u : regs[l][rs2];
-               if (f3 == GSI1_F3_ADD)
-                  regs[l][rd] = a + bv;
-               else if (f3 == GSI1_F3_SLTU)
-                  regs[l][rd] = (a < bv) ? 1u : 0u;
-               else
-                  TEST_CHECK(0);
-            }
-            pc++;
-         } else if (op == GSI1_OP_CUSTOM3) {
-            uint32_t sub = (w1 >> GSI1_W1_SUB_SHIFT) & 0x1fu;
-            TEST_CHECK(f3 == 1u);
-            if (sub == 3u) { /* EXEC_SAVE */
-               for (uint32_t l = 0; l < active_lanes; l++)
-                  regs[l][rd] = exec;
-            } else if (sub == 0u) { /* EXEC_SET */
-               exec = regs[0][rs1];
-            } else if (sub == 1u) { /* EXEC_AND */
-               uint32_t mask = 0u;
-               for (uint32_t l = 0; l < active_lanes; l++)
-                  if (regs[l][rs1] != 0u)
-                     mask |= (1u << l);
-               exec &= mask;
-            } else {
-               TEST_CHECK(0);
-            }
-            pc++;
-         } else if (op == GSI1_OP_BRANCH) {
-            int32_t boff = dec_imm_b(insn);
-            if (f3 == GSI1_F3_BEXZ) {
-               pc = (exec == 0u) ? (unsigned)((int32_t)pc + boff) : (pc + 1u);
-            } else if (f3 == GSI1_F3_J) {
-               pc = (unsigned)((int32_t)pc + boff);
-            } else {
-               TEST_CHECK(0);
-            }
-         } else if (op == GSI1_OP_CUSTOM0) {
-            if (f3 == 1u) { /* STS */
-               int32_t soff = dec_imm_s(insn);
-               for (uint32_t l = 0; l < active_lanes; l++) {
-                  if (!(exec & (1u << l)))
-                     continue;
-                  uint32_t addr = regs[l][rs1] + (uint32_t)soff;
-                  uint32_t v = (rs2 == GSI1_ZERO) ? 0u : regs[l][rs2];
-                  TEST_CHECK((addr & 3u) == 0u && addr / 4u < lds_words);
-                  lds[addr / 4u] = v;
-                  written[addr / 4u]++;
-               }
-               pc++;
-            } else if (f3 == 4u) { /* FENCE */
-               pc++;
-            } else if (f3 == 5u) { /* BAR */
-               reached_bar = true;
-               break;
-            } else {
-               TEST_CHECK(0);
-            }
-         } else {
-            TEST_CHECK(0);
-         }
-      }
+      uint32_t final_exec = 0u;
+      bool reached_bar = exec_warp(bin.code, bin.info.instr_count,
+                                   active_lanes, init_exec, regs,
+                                   lds, written, lds_words,
+                                   NULL, true, &final_exec);
       TEST_CHECK(reached_bar);
-      TEST_CHECK(exec == init_exec);
+      TEST_CHECK(final_exec == init_exec);
    }
 
    for (uint32_t w = 0; w < lds_words; w++) {
@@ -373,9 +571,10 @@ test_c01_zero_init_workgroup_mem(uint32_t wg_x, uint32_t wg_y, uint32_t wg_z,
 }
 
 /*
- * C-02 regression test: a value defined inside a loop that crosses the loop
- * end (used after the loop) must stay live over the ENTIRE loop so an earlier
- * all-lane writer (exec.save) cannot share its register.
+ * C-02 / N-4 regression test: execute a divergent loop where even lanes break
+ * on iteration 0 and odd lanes continue to iteration 1 (running an inner if /
+ * exec.save earlier in the loop body), verifying every lane's post-loop value
+ * stored to shared[lane] is uncorrupted.
  */
 static void
 test_c02_loop_exit_live_range(void)
@@ -386,28 +585,35 @@ test_c02_loop_exit_live_range(void)
    b.shader->info.workgroup_size[0] = 32;
    b.shader->info.workgroup_size[1] = 1;
    b.shader->info.workgroup_size[2] = 1;
-   b.shader->info.shared_size = 64;
+   b.shader->info.shared_size = 256;
 
+   nir_variable *v_iter = nir_local_variable_create(b.impl, glsl_uint_type(), "iter");
    nir_variable *v_out = nir_local_variable_create(b.impl, glsl_uint_type(), "out");
+   nir_store_var(&b, v_iter, nir_imm_int(&b, 0), 1);
    nir_store_var(&b, v_out, nir_imm_int(&b, 0), 1);
-   nir_def *lid = nir_channel(&b, nir_load_local_invocation_id(&b), 0);
+   nir_def *lid = nir_load_local_invocation_index(&b);
 
    nir_loop *loop = nir_push_loop(&b);
-   /* Inner if before x is defined -> generates exec.save inside the loop. */
-   nir_push_if(&b, nir_ieq_imm(&b, nir_iand_imm(&b, lid, 1), 0));
-   nir_store_shared(&b, lid, nir_imm_int(&b, 0), .write_mask = 1);
+   nir_def *it = nir_load_var(&b, v_iter);
+   /* Inner if before x is defined -> generates exec.save at top of loop. */
+   nir_push_if(&b, nir_ieq_imm(&b, nir_iand_imm(&b, lid, 2), 0));
+   nir_store_shared(&b, it, nir_imm_int(&b, 128), .write_mask = 1);
    nir_pop_if(&b, NULL);
 
-   /* x defined inside loop, used after loop via break. */
-   nir_def *x = nir_iadd_imm(&b, lid, 7);
+   /* x defined inside loop, saved to v_out on break. */
+   nir_def *x = nir_iadd(&b, nir_iadd_imm(&b, lid, 100), nir_imul_imm(&b, it, 1000));
+   nir_def *even = nir_ieq_imm(&b, nir_iand_imm(&b, lid, 1), 0);
+   nir_def *done = nir_ior(&b, even, nir_ige_imm(&b, it, 1));
+   nir_push_if(&b, done);
    nir_store_var(&b, v_out, x, 1);
-   nir_push_if(&b, nir_ine_imm(&b, x, 0));
    nir_jump(&b, nir_jump_break);
    nir_pop_if(&b, NULL);
+
+   nir_store_var(&b, v_iter, nir_iadd_imm(&b, it, 1), 1);
    nir_pop_loop(&b, loop);
 
    nir_def *res = nir_load_var(&b, v_out);
-   nir_store_shared(&b, res, nir_imm_int(&b, 4), .write_mask = 1);
+   nir_store_shared(&b, res, nir_ishl_imm(&b, lid, 2), .write_mask = 1);
 
    struct gsi1_compile_options opts = {
       .max_regs = 32,
@@ -419,6 +625,20 @@ test_c02_loop_exit_live_range(void)
    char *err = NULL;
    TEST_CHECK(gsi1_compile(b.shader, &opts, &bin, &err));
    TEST_CHECK(bin.code != NULL && bin.info.instr_count > 8);
+
+   uint32_t lds[64];
+   memset(lds, 0, sizeof(lds));
+   uint32_t regs[32][128];
+   memset(regs, 0, sizeof(regs));
+   for (uint32_t l = 0; l < 32u; l++)
+      regs[l][GSI1_LIDN] = l;
+   TEST_CHECK(exec_warp(bin.code, bin.info.instr_count, 32u, 0xFFFFFFFFu,
+                        regs, lds, NULL, 64u, NULL, false, NULL));
+   for (uint32_t l = 0; l < 32u; l++) {
+      uint32_t expected = (l + 100u) + ((l & 1u) ? 1000u : 0u);
+      TEST_CHECK(lds[l] == expected);
+   }
+
    gsi1_binary_finish(&bin);
    ralloc_free(b.shader);
 }
@@ -466,7 +686,8 @@ test_c03_c04_c08_c09_c11_c15(void)
       ralloc_free(b.shader);
    }
 
-   /* C-09: GHCI 1.1 does NOT pad workgroups; GHCI 1.0 pads within 256x256x64. */
+   /* C-09: GHCI 1.1 does NOT pad workgroups; GHCI 1.0 pads within product <= 256
+    * (fw/gpu-v001/ghci_cmd.c:745) and refuses unit_lanes > 288 when padding. */
    {
       nir_builder b = nir_builder_init_simple_shader(MESA_SHADER_COMPUTE,
                                                      nir_opts, "c09_pad");
@@ -489,26 +710,35 @@ test_c03_c04_c08_c09_c11_c15(void)
       TEST_CHECK(bin11.info.hardware_size[0] == 16);
       gsi1_binary_finish(&bin11);
 
+      /* GHCI 1.0 with unit_lanes = 256 (gpu-v001 max 8 warps/SU) pads to 225 <= 256. */
       opts.is_v11 = false;
+      opts.unit_lanes = 256;
       struct gsi1_binary bin10 = {0};
       TEST_CHECK(gsi1_compile(b.shader, &opts, &bin10, NULL));
-      TEST_CHECK(bin10.info.hardware_size[0] <= 256);
-      TEST_CHECK(bin10.info.hardware_size[1] <= 256);
-      TEST_CHECK(bin10.info.hardware_size[2] <= 64);
+      uint32_t prod10 = (uint32_t)bin10.info.hardware_size[0] *
+                        (uint32_t)bin10.info.hardware_size[1] *
+                        (uint32_t)bin10.info.hardware_size[2];
+      TEST_CHECK(prod10 >= 225u && prod10 <= 256u);
       gsi1_binary_finish(&bin10);
+
+      /* GHCI 1.0 with unit_lanes = 1088 cannot satisfy product <= 256 -> must fail cleanly. */
+      opts.unit_lanes = 1088;
+      struct gsi1_binary bin10_fail = {0};
+      TEST_CHECK(!gsi1_compile(b.shader, &opts, &bin10_fail, NULL));
       ralloc_free(b.shader);
    }
 
-   /* C-11: quad_broadcast(val, 2) must save EXEC, set all lanes for qswap, restore EXEC. */
-   {
+   /* C-11 / N-3: quad_broadcast(val, 0..3) executes WITHOUT touching EXEC and
+    * returns exact partner lane values even when lane 0 of every quad is OFF! */
+   for (uint32_t qidx = 0u; qidx < 4u; qidx++) {
       nir_builder b = nir_builder_init_simple_shader(MESA_SHADER_FRAGMENT,
                                                      nir_opts, "c11_qbcast");
       nir_variable *v_out = nir_variable_create(b.shader, nir_var_shader_out,
-                                                glsl_vec4_type(), "col");
+                                                glsl_uint_type(), "col");
       v_out->data.location = FRAG_RESULT_DATA0;
       nir_def *fc = nir_channel(&b, nir_load_frag_coord(&b), 0);
-      nir_def *qb = nir_quad_broadcast(&b, fc, nir_imm_int(&b, 2));
-      nir_store_var(&b, v_out, nir_vec4(&b, qb, qb, qb, qb), 0xf);
+      nir_def *qb = nir_quad_broadcast(&b, fc, nir_imm_int(&b, (int)qidx));
+      nir_store_var(&b, v_out, qb, 1);
 
       struct gsi1_compile_options opts = {
          .max_regs = 32, .is_v11 = true, .has_subgroup = true
@@ -517,37 +747,53 @@ test_c03_c04_c08_c09_c11_c15(void)
       struct gsi1_binary bin = {0};
       TEST_CHECK(gsi1_compile(b.shader, &opts, &bin, NULL));
 
-      /* Verify exec.save -> exec.set -> qswap2 -> exec.set -> qbcast sequence exists. */
-      bool found_exec_set_before_qswap = false;
-      for (unsigned i = 1; i + 2 < bin.info.instr_count; i++) {
+      /* Must NOT emit EXEC_SET at all (never enables inactive/non-existent lanes). */
+      for (unsigned i = 0; i < bin.info.instr_count; i++) {
          uint32_t w0 = (uint32_t)bin.code[i];
          uint32_t w1 = (uint32_t)(bin.code[i] >> 32);
-         if ((w0 & 0x7fu) == GSI1_OP_CUSTOM1 &&
-             ((w0 >> 12) & 0x7u) == GSI1_F3_QD &&
-             ((w1 >> GSI1_W1_SUB_SHIFT) & 0x1fu) == GSI1_QD_SWAP2) {
-            uint32_t pw0 = (uint32_t)bin.code[i - 1];
-            uint32_t nw0 = (uint32_t)bin.code[i + 1];
-            if ((pw0 & 0x7fu) == GSI1_OP_CUSTOM3 &&
-                (nw0 & 0x7fu) == GSI1_OP_CUSTOM3)
-               found_exec_set_before_qswap = true;
+         if ((w0 & 0x7fu) == GSI1_OP_CUSTOM3 &&
+             ((w0 >> 12) & 0x7u) == 1u &&
+             ((w1 >> GSI1_W1_SUB_SHIFT) & 0x1fu) == 0u)
+            TEST_CHECK(0);
+      }
+
+      /* Execute with lane 0 of every quad INACTIVE (0xEEEEEEEE) and only 20 active lanes. */
+      uint32_t regs[32][128];
+      memset(regs, 0, sizeof(regs));
+      for (uint32_t l = 0; l < 32u; l++)
+         regs[l][GSI1_IN_X] = 0x1000u + l * 17u;
+      uint32_t exp_out[32];
+      memset(exp_out, 0, sizeof(exp_out));
+      uint32_t init_exec = 0x000EEEEEu;
+      uint32_t final_exec = 0u;
+      TEST_CHECK(exec_warp(bin.code, bin.info.instr_count, 20u, init_exec,
+                           regs, NULL, NULL, 0u, exp_out, false, &final_exec));
+      TEST_CHECK(final_exec == init_exec);
+      for (uint32_t l = 0; l < 20u; l++) {
+         if (init_exec & (1u << l)) {
+            uint32_t partner = (l & ~3u) | qidx;
+            TEST_CHECK(exp_out[l] == 0x1000u + partner * 17u);
          }
       }
-      TEST_CHECK(found_exec_set_before_qswap);
       gsi1_binary_finish(&bin);
       ralloc_free(b.shader);
    }
 
-   /* C-03: 8-bit signed compare (int8_t(-1) < 0) must compile with sign-extend. */
+   /* C-03 / N-4: 8-bit signed compare (int8_t(-1) < 0) executed in interpreter:
+    * byte 0xFF must evaluate to 1 (true), byte 0x01 must evaluate to 0 (false). */
    {
       nir_builder b = nir_builder_init_simple_shader(MESA_SHADER_COMPUTE,
                                                      nir_opts, "c03_int8");
-      b.shader->info.workgroup_size[0] = 1;
+      b.shader->info.workgroup_size[0] = 2;
       b.shader->info.workgroup_size[1] = 1;
       b.shader->info.workgroup_size[2] = 1;
       b.shader->info.shared_size = 16;
-      nir_def *raw = nir_load_shared(&b, 1, 8, nir_imm_int(&b, 0));
+      nir_def *lid = nir_load_local_invocation_index(&b);
+      nir_def *raw = nir_load_shared(&b, 1, 8, lid);
       nir_def *cmp = nir_ilt(&b, raw, nir_imm_intN_t(&b, 0, 8));
-      nir_store_shared(&b, nir_b2i32(&b, cmp), nir_imm_int(&b, 4), .write_mask = 1);
+      nir_store_shared(&b, nir_b2i32(&b, cmp),
+                       nir_iadd_imm(&b, nir_ishl_imm(&b, lid, 2), 4),
+                       .write_mask = 1);
 
       struct gsi1_compile_options opts = {
          .max_regs = 32, .is_v11 = true, .has_storage_8bit = true,
@@ -556,6 +802,114 @@ test_c03_c04_c08_c09_c11_c15(void)
       TEST_CHECK(gsi1_lower_nir(b.shader, &opts));
       struct gsi1_binary bin = {0};
       TEST_CHECK(gsi1_compile(b.shader, &opts, &bin, NULL));
+
+      uint32_t lds[4] = { 0x000001FFu, 0u, 0u, 0u }; /* byte0 = -1 (0xFF), byte1 = +1 (0x01) */
+      uint32_t regs[32][128];
+      memset(regs, 0, sizeof(regs));
+      regs[0][GSI1_LIDN] = 0u;
+      regs[1][GSI1_LIDN] = 1u;
+      TEST_CHECK(exec_warp(bin.code, bin.info.instr_count, 2u, 0x3u,
+                           regs, lds, NULL, 4u, NULL, false, NULL));
+      TEST_CHECK(lds[1] == 1u); /* int8_t(-1) < 0 == true */
+      TEST_CHECK(lds[2] == 0u); /* int8_t(+1) < 0 == false */
+      gsi1_binary_finish(&bin);
+      ralloc_free(b.shader);
+   }
+
+   /* N-C1: Boundary immediates around 0x1FF7FF..0x1FFFFF and -2099201..-2099200.
+    * 0x1FF800..0x1FFFFF must NOT wrap by -2^22 when used in ALU ops! */
+   {
+      const uint32_t cases[] = {
+         0x001FF7FFu, /* GSI1_IMM_MAX: fits I-form */
+         0x001FF800u, /* first value above GSI1_IMM_MAX: must use movi + OP */
+         0x001FFFFFu, /* 21-bit mask: must NOT wrap to 0xFFDFFFFF */
+         (uint32_t)-2099200, /* GSI1_IMM_MIN: fits I-form */
+         (uint32_t)-2099201, /* below GSI1_IMM_MIN: must use movi + OP */
+      };
+      for (unsigned ci = 0; ci < ARRAY_SIZE(cases); ci++) {
+         nir_builder b = nir_builder_init_simple_shader(MESA_SHADER_COMPUTE,
+                                                        nir_opts, "nc1_imm");
+         b.shader->info.workgroup_size[0] = 1;
+         b.shader->info.workgroup_size[1] = 1;
+         b.shader->info.workgroup_size[2] = 1;
+         b.shader->info.shared_size = 16;
+         nir_def *in = nir_load_shared(&b, 1, 32, nir_imm_int(&b, 0));
+         nir_def *masked = nir_iand_imm(&b, in, cases[ci]);
+         nir_def *summed = nir_iadd_imm(&b, in, cases[ci]);
+         nir_store_shared(&b, masked, nir_imm_int(&b, 4), .write_mask = 1);
+         nir_store_shared(&b, summed, nir_imm_int(&b, 8), .write_mask = 1);
+
+         struct gsi1_compile_options opts = {
+            .max_regs = 32, .is_v11 = true, .max_wg_invocations = 256,
+         };
+         TEST_CHECK(gsi1_lower_nir(b.shader, &opts));
+         struct gsi1_binary bin = {0};
+         TEST_CHECK(gsi1_compile(b.shader, &opts, &bin, NULL));
+
+         uint32_t lds[4] = { 0xFFFFFFFFu, 0u, 0u, 0u };
+         uint32_t regs[32][128];
+         memset(regs, 0, sizeof(regs));
+         TEST_CHECK(exec_warp(bin.code, bin.info.instr_count, 1u, 1u,
+                              regs, lds, NULL, 4u, NULL, false, NULL));
+         TEST_CHECK(lds[1] == (0xFFFFFFFFu & cases[ci]));
+         TEST_CHECK(lds[2] == (0xFFFFFFFFu + cases[ci]));
+         gsi1_binary_finish(&bin);
+         ralloc_free(b.shader);
+      }
+   }
+
+   /* N-2: GHCI 1.0 texf bounds check must add constant texel offset BEFORE SLTU. */
+   {
+      nir_builder b = nir_builder_init_simple_shader(MESA_SHADER_COMPUTE,
+                                                     nir_opts, "n2_texf_off");
+      b.shader->info.workgroup_size[0] = 1;
+      b.shader->info.workgroup_size[1] = 1;
+      b.shader->info.workgroup_size[2] = 1;
+      b.shader->info.shared_size = 16;
+
+      nir_tex_instr *tex = nir_tex_instr_create(b.shader, 3);
+      tex->op = nir_texop_txf;
+      tex->sampler_dim = GLSL_SAMPLER_DIM_2D;
+      tex->dest_type = nir_type_float32;
+      tex->coord_components = 2;
+      tex->texture_index = 0;
+      tex->sampler_index = 0;
+      tex->src[0] = nir_tex_src_for_ssa(nir_tex_src_coord,
+                                        nir_vec2(&b, nir_load_shared(&b, 1, 32, nir_imm_int(&b, 0)),
+                                                 nir_load_shared(&b, 1, 32, nir_imm_int(&b, 4))));
+      tex->src[1] = nir_tex_src_for_ssa(nir_tex_src_lod, nir_imm_int(&b, 0));
+      tex->src[2] = nir_tex_src_for_ssa(nir_tex_src_offset,
+                                        nir_vec2(&b, nir_imm_int(&b, 3), nir_imm_int(&b, -2)));
+      nir_def_init(&tex->instr, &tex->def, 4, 32);
+      nir_builder_instr_insert(&b, &tex->instr);
+      nir_store_shared(&b, nir_channel(&b, &tex->def, 0), nir_imm_int(&b, 8), .write_mask = 1);
+
+      struct gsi1_compile_options opts = {
+         .max_regs = 32, .is_v11 = false, .max_wg_invocations = 256,
+      };
+      TEST_CHECK(gsi1_lower_nir(b.shader, &opts));
+      struct gsi1_binary bin = {0};
+      TEST_CHECK(gsi1_compile(b.shader, &opts, &bin, NULL));
+
+      /* Verify addi +3 and addi -2 appear before the TEXF instruction. */
+      bool found_plus3 = false, found_minus2 = false, found_texf = false;
+      for (unsigned i = 0; i < bin.info.instr_count; i++) {
+         uint32_t w0 = (uint32_t)bin.code[i];
+         uint32_t op = w0 & 0x7fu;
+         uint32_t f3 = (w0 >> 12) & 0x7u;
+         if (op == GSI1_OP_CUSTOM1 && f3 == GSI1_F3_TEXF) {
+            found_texf = true;
+            break;
+         }
+         if (op == GSI1_OP_OPIMM && f3 == GSI1_F3_ADD) {
+            int32_t imm = dec_imm_i(bin.code[i]);
+            if (imm == 3)
+               found_plus3 = true;
+            if (imm == -2)
+               found_minus2 = true;
+         }
+      }
+      TEST_CHECK(found_texf && found_plus3 && found_minus2);
       gsi1_binary_finish(&bin);
       ralloc_free(b.shader);
    }
