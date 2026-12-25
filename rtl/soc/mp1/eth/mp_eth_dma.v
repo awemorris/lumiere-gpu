@@ -55,6 +55,7 @@ module mp_eth_dma #(
 	/* Status & Statistics */
 	output wire            tx_busy_o,
 	output wire            rx_busy_o,
+	output wire            tx_halt_o,
 	output reg             irq_tx_done_o,
 	output reg             irq_rx_done_o,
 	output reg             irq_rx_crc_err_o,
@@ -421,6 +422,8 @@ module mp_eth_dma #(
 	reg [11:0]    cur_len_q;
 	reg           cur_trunc_q;
 	reg           cur_tx_err_q;
+	reg           cur_axi_err_q;
+	reg           tx_halt_q;
 	reg [8:0]     cur_words_tot_q;
 	reg [8:0]     cur_word_idx_q;
 	reg [7:0]     cur_burst_rem_q;
@@ -434,6 +437,7 @@ module mp_eth_dma #(
 
 	assign tx_busy_o = tx_send_active_q || (dma_q >= D_TX_DESC_AR);
 	assign rx_busy_o = (|rx_slot_ready_q) || ((dma_q >= D_RX_DESC_AR) && (dma_q <= D_RX_WB_B));
+	assign tx_halt_o = tx_halt_q;
 
 	/* 4 KiB AXI4 burst boundary clipping for both RX writes and TX reads */
 	wire [A_W-1:0] cur_data_addr  = cur_buf_addr_q + {{(A_W-12){1'b0}}, cur_word_idx_q, 3'b000};
@@ -495,6 +499,8 @@ module mp_eth_dma #(
 			cur_len_q        <= 12'd0;
 			cur_trunc_q      <= 1'b0;
 			cur_tx_err_q     <= 1'b0;
+			cur_axi_err_q    <= 1'b0;
+			tx_halt_q        <= 1'b0;
 			cur_words_tot_q  <= 9'd0;
 			cur_word_idx_q   <= 9'd0;
 			cur_burst_rem_q  <= 8'd0;
@@ -534,6 +540,7 @@ module mp_eth_dma #(
 					end else if (rx_cur_ready && !rx_dma_consume) begin
 						if (rx_en_i && (rx_ring_head_o != rx_ring_tail_i)) begin
 							cur_desc_addr_q <= rx_desc_addr_next;
+							cur_axi_err_q   <= 1'b0;
 							m_axi_araddr    <= rx_desc_addr_next;
 							m_axi_arlen     <= 8'd1; /* 2 beats = 16-byte descriptor */
 							m_axi_arvalid   <= 1'b1;
@@ -544,8 +551,9 @@ module mp_eth_dma #(
 							rx_dma_consume <= 1'b1;
 							rx_drop_cnt_o  <= rx_drop_cnt_o + 32'd1;
 						end
-					end else if (tx_en_i && !tx_send_active_q && (tx_ring_head_o != tx_ring_tail_i)) begin
+					end else if (tx_en_i && !tx_halt_q && !tx_send_active_q && (tx_ring_head_o != tx_ring_tail_i)) begin
 						cur_desc_addr_q <= tx_desc_addr_next;
+						cur_axi_err_q   <= 1'b0;
 						m_axi_araddr    <= tx_desc_addr_next;
 						m_axi_arlen     <= 8'd1; /* 2 beats = 16-byte descriptor */
 						m_axi_arvalid   <= 1'b1;
@@ -564,8 +572,10 @@ module mp_eth_dma #(
 
 				D_RX_DESC_R: begin
 					if (m_axi_rvalid) begin
-						if (m_axi_rresp != 2'b00 && !rst_req_now)
+						if (m_axi_rresp != 2'b00 && !rst_req_now) begin
 							irq_dma_err_o <= 1'b1;
+							cur_axi_err_q <= 1'b1;
+						end
 						if (!desc_beat_q) begin
 							/* Mask low 3 bits to enforce 8-byte aligned buffer address */
 							cur_buf_addr_q <= {m_axi_rdata[A_W-1:3], 3'b000};
@@ -574,6 +584,10 @@ module mp_eth_dma #(
 							cur_desc_w1_q <= m_axi_rdata;
 							if (rst_req_now) begin
 								dma_q <= D_IDLE;
+							end else if (cur_axi_err_q || (m_axi_rresp != 2'b00)) begin
+								rx_dma_consume <= 1'b1;
+								rx_drop_cnt_o  <= rx_drop_cnt_o + 32'd1;
+								dma_q          <= D_IDLE;
 							end else if (m_axi_rdata[31]) begin
 								/* OWN == 1: clamp to descriptor buffer length and DMA payload */
 								cur_len_q       <= rx_eff_len;
@@ -644,9 +658,11 @@ module mp_eth_dma #(
 						if (rst_req_now) begin
 							dma_q <= D_IDLE;
 						end else begin
-							if (m_axi_bresp != 2'b00)
+							if (m_axi_bresp != 2'b00) begin
 								irq_dma_err_o <= 1'b1;
-							if (cur_word_idx_q >= cur_words_tot_q) begin
+								cur_axi_err_q <= 1'b1;
+							end
+							if ((m_axi_bresp != 2'b00) || (cur_word_idx_q >= cur_words_tot_q)) begin
 								/* Write back RX descriptor Word 1 (+0x08) */
 								m_axi_awaddr  <= cur_desc_addr_q + {{(A_W-4){1'b0}}, 4'h8};
 								m_axi_awlen   <= 8'd0;
@@ -665,7 +681,7 @@ module mp_eth_dma #(
 						m_axi_wvalid  <= 1'b1;
 						m_axi_wdata   <= {
 							16'd0,
-							12'd0, cur_trunc_q, rx_cur_rxer, rx_cur_bad, (!rx_cur_bad && !cur_trunc_q),
+							12'd0, cur_trunc_q, rx_cur_rxer, rx_cur_bad, (!rx_cur_bad && !cur_trunc_q && !cur_axi_err_q),
 							1'b0, cur_desc_w1_q[30], 14'd0,
 							4'd0, cur_len_q
 						};
@@ -710,8 +726,10 @@ module mp_eth_dma #(
 
 				D_TX_DESC_R: begin
 					if (m_axi_rvalid) begin
-						if (m_axi_rresp != 2'b00 && !rst_req_now)
+						if (m_axi_rresp != 2'b00 && !rst_req_now) begin
 							irq_dma_err_o <= 1'b1;
+							cur_axi_err_q <= 1'b1;
+						end
 						if (!desc_beat_q) begin
 							cur_buf_addr_q <= {m_axi_rdata[A_W-1:3], 3'b000};
 							desc_beat_q    <= 1'b1;
@@ -719,6 +737,9 @@ module mp_eth_dma #(
 							cur_desc_w1_q <= m_axi_rdata;
 							if (rst_req_now) begin
 								dma_q <= D_IDLE;
+							end else if (cur_axi_err_q || (m_axi_rresp != 2'b00)) begin
+								tx_halt_q <= 1'b1;
+								dma_q     <= D_IDLE;
 							end else if (m_axi_rdata[31]) begin
 								if ((m_axi_rdata[15:0] > 16'd0) && (m_axi_rdata[15:0] <= 16'd1536)) begin
 									cur_len_q       <= m_axi_rdata[11:0];
@@ -762,13 +783,22 @@ module mp_eth_dma #(
 
 				D_TX_DATA_R: begin
 					if (m_axi_rvalid) begin
-						if (m_axi_rresp != 2'b00 && !rst_req_now)
+						if (m_axi_rresp != 2'b00 && !rst_req_now) begin
 							irq_dma_err_o <= 1'b1;
+							cur_axi_err_q <= 1'b1;
+						end
 						tx_buf[cur_word_idx_q[7:0]] <= m_axi_rdata;
 						cur_word_idx_q <= cur_word_idx_q + 9'd1;
 						if (m_axi_rlast) begin
 							if (rst_req_now) begin
 								dma_q <= D_IDLE;
+							end else if (cur_axi_err_q || (m_axi_rresp != 2'b00)) begin
+								/* Abort wire TX on AXI read error; write back ERR+DONE */
+								cur_tx_err_q  <= 1'b1;
+								m_axi_awaddr  <= cur_desc_addr_q + {{(A_W-4){1'b0}}, 4'h8};
+								m_axi_awlen   <= 8'd0;
+								m_axi_awvalid <= 1'b1;
+								dma_q         <= D_TX_WB_AW;
 							end else if ((cur_word_idx_q + 9'd1) >= cur_words_tot_q) begin
 								/* Kick TX streamer into GMII TX CDC FIFO */
 								tx_send_len_q <= cur_len_q;
@@ -826,6 +856,9 @@ module mp_eth_dma #(
 					end
 				end
 			endcase
+
+			if (sw_reset_i || !tx_en_i)
+				tx_halt_q <= 1'b0;
 		end
 	end
 

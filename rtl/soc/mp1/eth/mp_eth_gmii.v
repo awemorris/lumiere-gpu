@@ -24,8 +24,9 @@
 `default_nettype none
 
 module mp_eth_afifo #(
-	parameter W          = 10,
-	parameter DEPTH_LOG2 = 11
+	parameter W           = 10,
+	parameter DEPTH_LOG2  = 11,
+	parameter ASYNC_W_RST = 0
 ) (
 	input  wire         w_clk,
 	input  wire         w_rst_n,
@@ -62,19 +63,37 @@ module mp_eth_afifo #(
 			mem[w_bin[DEPTH_LOG2-1:0]] <= w_data;
 	end
 
-	always @(posedge w_clk) begin
-		if (!w_rst_n) begin
-			w_bin    <= {P{1'b0}};
-			w_gray   <= {P{1'b0}};
-			w_rgray1 <= {P{1'b0}};
-			w_rgray2 <= {P{1'b0}};
-		end else begin
-			w_bin    <= w_bin_next;
-			w_gray   <= w_gray_next;
-			w_rgray1 <= r_gray;
-			w_rgray2 <= w_rgray1;
+	generate
+		if (ASYNC_W_RST != 0) begin : g_w_arst
+			always @(posedge w_clk or negedge w_rst_n) begin
+				if (!w_rst_n) begin
+					w_bin    <= {P{1'b0}};
+					w_gray   <= {P{1'b0}};
+					w_rgray1 <= {P{1'b0}};
+					w_rgray2 <= {P{1'b0}};
+				end else begin
+					w_bin    <= w_bin_next;
+					w_gray   <= w_gray_next;
+					w_rgray1 <= r_gray;
+					w_rgray2 <= w_rgray1;
+				end
+			end
+		end else begin : g_w_srst
+			always @(posedge w_clk) begin
+				if (!w_rst_n) begin
+					w_bin    <= {P{1'b0}};
+					w_gray   <= {P{1'b0}};
+					w_rgray1 <= {P{1'b0}};
+					w_rgray2 <= {P{1'b0}};
+				end else begin
+					w_bin    <= w_bin_next;
+					w_gray   <= w_gray_next;
+					w_rgray1 <= r_gray;
+					w_rgray2 <= w_rgray1;
+				end
+			end
 		end
-	end
+	endgenerate
 
 	/* Synchronous-read BRAM + 2-entry FWFT output stage (zero bubbles, 100% throughput) */
 	reg         ram_v;
@@ -311,6 +330,7 @@ module mp_eth_gmii #(
 	reg [4:0] sw_rst_cnt_q;
 	reg       clk_cdc_rst_nq;
 	reg       phy_cdc_rst_nq;
+	reg       rx_cdc_rst_nq;
 	wire      sw_rst_active = (sw_rst_cnt_q != 5'd0);
 
 	always @(posedge clk or negedge rst_n) begin
@@ -318,17 +338,21 @@ module mp_eth_gmii #(
 			sw_rst_cnt_q   <= 5'd0;
 			clk_cdc_rst_nq <= 1'b0;
 			phy_cdc_rst_nq <= 1'b0;
+			rx_cdc_rst_nq  <= 1'b0;
 		end else if (sw_reset_pulse) begin
 			sw_rst_cnt_q   <= 5'd24;
 			clk_cdc_rst_nq <= 1'b0;
 			phy_cdc_rst_nq <= 1'b0;
+			rx_cdc_rst_nq  <= 1'b0;
 		end else if (sw_rst_cnt_q != 5'd0) begin
 			sw_rst_cnt_q   <= sw_rst_cnt_q - 5'd1;
 			clk_cdc_rst_nq <= (sw_rst_cnt_q <= 5'd9);
 			phy_cdc_rst_nq <= (sw_rst_cnt_q == 5'd1);
+			rx_cdc_rst_nq  <= (sw_rst_cnt_q == 5'd1);
 		end else begin
 			clk_cdc_rst_nq <= 1'b1;
 			phy_cdc_rst_nq <= 1'b1;
+			rx_cdc_rst_nq  <= 1'b1;
 		end
 	end
 
@@ -368,6 +392,7 @@ module mp_eth_gmii #(
 	wire [7:0]  rx_ring_head;
 	wire        dma_tx_busy;
 	wire        dma_rx_busy;
+	wire        dma_tx_halt;
 	wire        irq_tx_done;
 	wire        irq_rx_done;
 	wire        irq_rx_crc_err;
@@ -402,6 +427,7 @@ module mp_eth_gmii #(
 		.rx_ring_head_o   (rx_ring_head),
 		.tx_busy_o        (dma_tx_busy),
 		.rx_busy_o        (dma_rx_busy),
+		.tx_halt_o        (dma_tx_halt),
 		.irq_tx_done_o    (irq_tx_done),
 		.irq_rx_done_o    (irq_rx_done),
 		.irq_rx_crc_err_o (irq_rx_crc_err),
@@ -458,7 +484,7 @@ module mp_eth_gmii #(
 	reg        tx_mac_ready;
 	wire [9:0] tx_mac_data;
 
-	wire tx_fifo_rst_n = rst_n && clk_cdc_rst_nq;
+	wire tx_fifo_rst_n = clk_cdc_rst_nq;
 	(* ASYNC_REG = "TRUE" *) reg tx_rst_s1, tx_rst_s2;
 	always @(posedge eth_gtx_clk_i or negedge eth_gtx_rst_ni) begin
 		if (!eth_gtx_rst_ni) begin
@@ -523,6 +549,8 @@ module mp_eth_gmii #(
 
 	(* ASYNC_REG = "TRUE" *) reg [11:0] tx_eof_g1, tx_eof_g2;
 	reg [11:0] tx_eof_done_bin_q, tx_eof_done_gray_q;
+	reg [11:0] tx_wire_done_bin_q, tx_wire_done_gray_q;
+	reg        tx_mac_active_q;
 	always @(posedge eth_gtx_clk_i) begin
 		if (!tx_mac_rst_n) begin
 			tx_eof_g1 <= 12'd0;
@@ -533,6 +561,23 @@ module mp_eth_gmii #(
 		end
 	end
 	wire tx_frame_ready = (tx_eof_g2 != tx_eof_done_gray_q);
+
+	(* ASYNC_REG = "TRUE" *) reg [11:0] tx_wire_done_g1, tx_wire_done_g2;
+	(* ASYNC_REG = "TRUE" *) reg        tx_mac_busy_s1, tx_mac_busy_s2;
+	always @(posedge clk) begin
+		if (!tx_fifo_rst_n) begin
+			tx_wire_done_g1 <= 12'd0;
+			tx_wire_done_g2 <= 12'd0;
+			tx_mac_busy_s1  <= 1'b0;
+			tx_mac_busy_s2  <= 1'b0;
+		end else begin
+			tx_wire_done_g1 <= tx_wire_done_gray_q;
+			tx_wire_done_g2 <= tx_wire_done_g1;
+			tx_mac_busy_s1  <= tx_mac_active_q;
+			tx_mac_busy_s2  <= tx_mac_busy_s1;
+		end
+	end
+	wire tx_mac_busy = (tx_eof_gray_q != tx_wire_done_g2) || tx_mac_busy_s2;
 
 	mp_eth_afifo #(.W(10), .DEPTH_LOG2(11)) u_tx_cdc (
 		.w_clk  (clk),
@@ -589,23 +634,35 @@ module mp_eth_gmii #(
 		end
 	end
 
-	wire [11:0] tx_done_bin_next  = tx_eof_done_bin_q + 12'd1;
-	wire [11:0] tx_done_gray_next = tx_done_bin_next ^ (tx_done_bin_next >> 1);
+	wire [11:0] tx_done_bin_next      = tx_eof_done_bin_q + 12'd1;
+	wire [11:0] tx_done_gray_next     = tx_done_bin_next ^ (tx_done_bin_next >> 1);
+	wire [11:0] tx_wire_done_bin_next = tx_wire_done_bin_q + 12'd1;
+	wire [11:0] tx_wire_done_gray_next = tx_wire_done_bin_next ^ (tx_wire_done_bin_next >> 1);
 
 	always @(posedge eth_gtx_clk_i) begin
 		if (!tx_mac_rst_n) begin
-			tx_st_q            <= TX_IDLE;
-			tx_cnt_q           <= 5'd0;
-			tx_plen_q          <= 12'd0;
-			tx_crc_q           <= 32'hFFFF_FFFF;
-			tx_fcs_q           <= 32'd0;
-			tx_nib_hi_q        <= 1'b0;
-			tx_hold_hi_q       <= 4'd0;
-			tx_eof_done_bin_q  <= 12'd0;
-			tx_eof_done_gray_q <= 12'd0;
-			eth_tx_en_o        <= 1'b0;
-			eth_tx_er_o        <= 1'b0;
-			eth_txd_o          <= 8'd0;
+			tx_mac_active_q <= 1'b0;
+		end else begin
+			tx_mac_active_q <= (tx_st_q != TX_IDLE) || tx_frame_ready;
+		end
+	end
+
+	always @(posedge eth_gtx_clk_i) begin
+		if (!tx_mac_rst_n) begin
+			tx_st_q             <= TX_IDLE;
+			tx_cnt_q            <= 5'd0;
+			tx_plen_q           <= 12'd0;
+			tx_crc_q            <= 32'hFFFF_FFFF;
+			tx_fcs_q            <= 32'd0;
+			tx_nib_hi_q         <= 1'b0;
+			tx_hold_hi_q        <= 4'd0;
+			tx_eof_done_bin_q   <= 12'd0;
+			tx_eof_done_gray_q  <= 12'd0;
+			tx_wire_done_bin_q  <= 12'd0;
+			tx_wire_done_gray_q <= 12'd0;
+			eth_tx_en_o         <= 1'b0;
+			eth_tx_er_o         <= 1'b0;
+			eth_txd_o           <= 8'd0;
 		end else if (tx_step_en) begin
 			eth_tx_er_o <= 1'b0;
 			case (tx_st_q)
@@ -712,11 +769,13 @@ module mp_eth_gmii #(
 						end
 					end else begin
 						/* Should never happen due to store-and-forward DMA; protect cleanly */
-						eth_tx_en_o        <= 1'b0;
-						eth_txd_o          <= 8'd0;
-						tx_eof_done_bin_q  <= tx_done_bin_next;
-						tx_eof_done_gray_q <= tx_done_gray_next;
-						tx_st_q            <= TX_IDLE;
+						eth_tx_en_o         <= 1'b0;
+						eth_txd_o           <= 8'd0;
+						tx_eof_done_bin_q   <= tx_done_bin_next;
+						tx_eof_done_gray_q  <= tx_done_gray_next;
+						tx_wire_done_bin_q  <= tx_wire_done_bin_next;
+						tx_wire_done_gray_q <= tx_wire_done_gray_next;
+						tx_st_q             <= TX_IDLE;
 					end
 				end
 
@@ -796,10 +855,13 @@ module mp_eth_gmii #(
 				TX_IFG: begin
 					eth_tx_en_o <= 1'b0;
 					eth_txd_o   <= 8'd0;
-					if (tx_cnt_q == 5'd0)
-						tx_st_q <= TX_IDLE;
-					else
+					if (tx_cnt_q == 5'd0) begin
+						tx_wire_done_bin_q  <= tx_wire_done_bin_next;
+						tx_wire_done_gray_q <= tx_wire_done_gray_next;
+						tx_st_q             <= TX_IDLE;
+					end else begin
 						tx_cnt_q <= tx_cnt_q - 5'd1;
+					end
 				end
 
 				default: tx_st_q <= TX_IDLE;
@@ -811,19 +873,19 @@ module mp_eth_gmii #(
 	/* GMII / MII RX MAC (eth_rx_clk_i domain) + 36-bit RX Async CDC FIFO   */
 	/* -------------------------------------------------------------------- */
 	(* ASYNC_REG = "TRUE" *) reg rx_rst_s1, rx_rst_s2;
-	always @(posedge eth_rx_clk_i or negedge rst_n) begin
-		if (!rst_n) begin
+	always @(posedge eth_rx_clk_i or negedge rx_cdc_rst_nq) begin
+		if (!rx_cdc_rst_nq) begin
 			rx_rst_s1 <= 1'b0;
 			rx_rst_s2 <= 1'b0;
 		end else begin
-			rx_rst_s1 <= phy_cdc_rst_nq;
+			rx_rst_s1 <= 1'b1;
 			rx_rst_s2 <= rx_rst_s1;
 		end
 	end
-	wire rx_mac_rst_n = rst_n && rx_rst_s2;
+	wire rx_mac_rst_n = rx_rst_s2;
 
 	(* ASYNC_REG = "TRUE" *) reg [1:0] rx_cfg_s1, rx_cfg_s2;
-	always @(posedge eth_rx_clk_i) begin
+	always @(posedge eth_rx_clk_i or negedge rx_mac_rst_n) begin
 		if (!rx_mac_rst_n) begin
 			rx_cfg_s1 <= 2'b00;
 			rx_cfg_s2 <= 2'b00;
@@ -887,7 +949,7 @@ module mp_eth_gmii #(
 		rx_is_rxer  ? {2'b11, 2'b01, eof_rem_eff, 5'd0, rx_oversize_q, eof_tail_eff} :
 		              {2'b11, 2'b00, eof_rem_eff, 5'd0, rx_oversize_q, eof_tail_eff};
 
-	always @(posedge eth_rx_clk_i) begin
+	always @(posedge eth_rx_clk_i or negedge rx_mac_rst_n) begin
 		if (!rx_mac_rst_n) begin
 			rx_st_q         <= RX_IDLE;
 			rx_sof_q        <= 1'b0;
@@ -1030,7 +1092,7 @@ module mp_eth_gmii #(
 		end
 	end
 
-	mp_eth_afifo #(.W(36), .DEPTH_LOG2(10)) u_rx_cdc (
+	mp_eth_afifo #(.W(36), .DEPTH_LOG2(10), .ASYNC_W_RST(1)) u_rx_cdc (
 		.w_clk  (eth_rx_clk_i),
 		.w_rst_n(rx_mac_rst_n),
 		.w_valid(rx_cdc_w_valid),
@@ -1167,7 +1229,9 @@ module mp_eth_gmii #(
 		rx_speed_valid_q,
 		rx_clk_alive_q,
 		rx_speed_q,
-		11'd0,
+		9'd0,
+		tx_mac_busy,
+		dma_tx_halt,
 		(rx_ring_head == rx_ring_tail_q),
 		(tx_ring_head == tx_ring_tail_q),
 		mdio_busy,

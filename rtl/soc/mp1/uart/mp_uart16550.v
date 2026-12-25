@@ -136,7 +136,7 @@ module mp_uart16550 #(
 	reg [8:0] tx_shift;
 	reg       tx_line;
 
-	wire tx_pop = !tx_busy && !tx_empty;
+	wire tx_pop = !tx_busy && !tx_empty && !tx_clr;
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin

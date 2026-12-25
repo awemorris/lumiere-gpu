@@ -139,7 +139,7 @@ module mp_pcie_rp_ecam #(
 	reg [15:0] cfg_br_ctrl_r;    /* 0x3C [31:16] */
 	reg [15:0] cfg_dev_ctrl_r;   /* 0x48 [15:0]  */
 	reg [15:0] cfg_lnk_ctrl_r;   /* 0x50 [15:0]  */
-	reg [15:0] cfg_root_ctrl_r;  /* 0x58 [15:0]  */
+	reg [15:0] cfg_root_ctrl_r;  /* 0x5C [15:0]  */
 
 	assign cfg_mse_o = cfg_cmd_r[1];
 	assign cfg_bme_o = cfg_cmd_r[2];
@@ -293,14 +293,14 @@ module mp_pcie_rp_ecam #(
 			10'h00B: local_rd_val = cfg_pmem_lu_r;
 			10'h00D: local_rd_val = 32'h0000_0040;                   /* Cap Ptr -> 0x40 */
 			10'h00F: local_rd_val = {cfg_br_ctrl_r, 8'h00, cfg_int_line_r}; /* IntPin=0 (none) */
-			/* PCIe Capability Structure at 0x40 (DW 0x10..0x17) */
-			10'h010: local_rd_val = 32'h0042_0010;                   /* CapID=0x10, v2, RP=4 */
-			10'h011: local_rd_val = 32'h0000_8000;                   /* DevCap: RBER=1, MPS=128B */
-			10'h012: local_rd_val = {16'h0000, cfg_dev_ctrl_r};
-			10'h013: local_rd_val = 32'h0110_0043;                   /* LnkCap: Port1, DLLLA=1, x4, Gen3 */
-			10'h014: local_rd_val = {cfg_lnk_status_w, cfg_lnk_ctrl_r};
-			10'h016: local_rd_val = {16'h0001, cfg_root_ctrl_r};     /* RootCap[0]=CRS_SV */
-			10'h017: local_rd_val = 32'h0000_0000;                   /* RootStatus */
+			/* PCIe Capability Structure at 0x40 (DW 0x10..0x18) */
+			10'h010: local_rd_val = 32'h0042_0010;                   /* 0x40: CapID=0x10, v2, RP=4 */
+			10'h011: local_rd_val = 32'h0000_8000;                   /* 0x44: DevCap: RBER=1, MPS=128B */
+			10'h012: local_rd_val = {16'h0000, cfg_dev_ctrl_r};      /* 0x48: DevCtrl / DevStatus */
+			10'h013: local_rd_val = 32'h0110_0043;                   /* 0x4C: LnkCap: Port1, DLLLA=1, x4, Gen3 */
+			10'h014: local_rd_val = {cfg_lnk_status_w, cfg_lnk_ctrl_r}; /* 0x50: LnkCtrl / LnkStatus */
+			10'h017: local_rd_val = {16'h0001, cfg_root_ctrl_r};     /* 0x5C: RootCap[0]=CRS_SV, RootCtrl */
+			10'h018: local_rd_val = 32'h0000_0000;                   /* 0x60: RootStatus */
 			default: local_rd_val = 32'h0000_0000;
 		endcase
 	end
@@ -463,7 +463,7 @@ module mp_pcie_rp_ecam #(
 									if (eff_wstrb[0]) cfg_lnk_ctrl_r[7:0]  <= eff_wdata[7:0];
 									if (eff_wstrb[1]) cfg_lnk_ctrl_r[15:8] <= eff_wdata[15:8];
 								end
-								10'h016: begin /* PCIe Root Control */
+								10'h017: begin /* 0x5C: PCIe Root Control */
 									if (eff_wstrb[0]) cfg_root_ctrl_r[7:0]  <= eff_wdata[7:0];
 									if (eff_wstrb[1]) cfg_root_ctrl_r[15:8] <= eff_wdata[15:8];
 								end

@@ -35,7 +35,7 @@ module mp_pcie_rp_core #(
 	parameter [63:0]  DEFAULT_MSI_ADDR  = 64'h0000_0000_FEE0_0000,
 	parameter [63:0]  DEFAULT_DMA_BASE  = 64'h0000_0000_8000_0000,
 	parameter [63:0]  DEFAULT_DMA_LIMIT = 64'h0000_0000_BFFF_FFFF,
-	parameter [23:0]  DEFAULT_TIMEOUT   = 24'd4_000_000
+	parameter [23:0]  DEFAULT_TIMEOUT   = 24'd125_000
 ) (
 	input  wire                   clk,
 	input  wire                   rst_n,

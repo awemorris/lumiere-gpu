@@ -49,7 +49,7 @@ Designed as a compact alternative to Xilinx's `xdma` AXI Bridge in Root Port mod
 | `0x01C` | `RP_MSI_PENDING` | RW1C | `0x0000_0000` | `[7:0]` MSI vector pending bits (write 1 to clear; HW set wins on same cycle) |
 | `0x020` | `RP_MSI_STATUS` | RO | `0x0000_0000` | `[7:0]` `msi_pending & msi_enable` (drives `irq_o[7:0]`) |
 | `0x024` | `RP_INTX_STATUS` | RO | `0x0000_0000` | `[3:0]` Live virtual-wire `INTA..D` status (auto-cleared on `!user_lnk_up`; drives `intx_o[3:0]`) |
-| `0x028` | `RP_CPL_TIMEOUT` | RW | `0x003D_0900` | `[23:0]` Completion timeout in `user_clk` cycles (default `4,000,000` = 16 ms @ 250 MHz, PCIe Range A) |
+| `0x028` | `RP_CPL_TIMEOUT` | RW | `0x0001_E848` | `[23:0]` Completion timeout in `user_clk` cycles (default `125,000` = 500 us @ 250 MHz, PCIe Range A; worst-case ECAM `36T + 2048` = 18.0 ms < 20 ms demux timeout) |
 | `0x02C` | `RP_DMA_BASE_LO` | RW | `0x8000_0000` | Inbound DDR4 UMA window base `[31:0]` |
 | `0x030` | `RP_DMA_BASE_HI` | RW | `0x0000_0000` | Inbound DDR4 UMA window base `[63:32]` |
 | `0x034` | `RP_DMA_LIMIT_LO` | RW | `0xBFFF_FFFF` | Inbound DDR4 UMA window inclusive limit `[31:0]` |
@@ -73,7 +73,7 @@ Designed as a compact alternative to Xilinx's `xdma` AXI Bridge in Root Port mod
 - `0x24`..`0x2C`: 64-bit Prefetchable Memory Base / Limit + Upper 32-bit Base / Limit (RW)
 - `0x34`: Capabilities Pointer = `0x40`
 - `0x3C`: Interrupt Line (RW), Interrupt Pin = `0x00` (RP itself generates no legacy INTx), Bridge Control (RW)
-- `0x40`..`0x5C`: PCI Express Capability Structure (`CapID=0x10`, Version 2, Root Port `4'b0100`, DevCap RBER=1 / MPS=128B, Gen3 x4 Link Cap with DLLLA Reporting Capable bit 20, live Link Status decoding PG213 `cfg_current_speed` `00/01/10 -> Gen1/2/3`, Root Capabilities bit 0 = CRS Software Visibility, Root Control bit 4 = CRS SV Enable, Root Status)
+- `0x40`..`0x60`: PCI Express Capability Structure (`CapID=0x10`, Version 2, Root Port `4'b0100`, DevCap RBER=1 / MPS=128B, Gen3 x4 Link Cap with DLLLA Reporting Capable bit 20, live Link Status decoding PG213 `cfg_current_speed` `00/01/10 -> Gen1/2/3`, Root Control/Capabilities at `0x5C` with Root Capabilities bit 0 = CRS Software Visibility & Root Control bit 4 = CRS SV Enable, Root Status at `0x60`)
 
 ---
 
