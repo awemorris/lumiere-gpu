@@ -136,7 +136,7 @@ set_false_path -from [get_ports eth_tx_clk]
 ## GMII 1000BASE-T I/O timing constraints (Realtek RTL8211E(G) Datasheet Rev 1.6,
 ## Section 10.6.4 Table 64, p. 62: RX tGSUT>=2.5ns -> max_in=8.0-2.5=5.5ns,
 ## RX tGHTT>=0.5ns -> min_in=0.5ns; TX tGSUR>=2.0ns, tGHTR>=0.0ns)
-create_generated_clock -name eth_gtx_clk_out -divide_by 1 \
+create_generated_clock -name eth_gtx_clk_out -divide_by 1 -invert \
 	-source [get_pins -quiet -hier -filter {NAME =~ *u_clk/mmcm_px_eth/CLKOUT2}] \
 	[get_ports eth_gtx_clk]
 set_output_delay -clock eth_gtx_clk_out -max 2.000 [get_ports {eth_tx_en eth_tx_er eth_txd[*]}]

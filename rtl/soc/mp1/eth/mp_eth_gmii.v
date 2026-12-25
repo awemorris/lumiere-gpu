@@ -895,9 +895,26 @@ module mp_eth_gmii #(
 	end
 	wire rx_sp100_sync = rx_sp100_s2;
 
-	wire       rxdv_in = eth_rx_dv_i;
-	wire       rxer_in = eth_rx_er_i;
-	wire [7:0] rxd_in  = eth_rxd_i;
+	/* 1-stage input register in eth_rx_clk domain (no IOB attribute: HDIO bank has
+	 * no IDELAY, so free placement balances setup and hold across the 8 ns window). */
+	reg        rxdv_in_q;
+	reg        rxer_in_q;
+	reg [7:0]  rxd_in_q;
+	always @(posedge eth_rx_clk_i or negedge rx_mac_rst_n) begin
+		if (!rx_mac_rst_n) begin
+			rxdv_in_q <= 1'b0;
+			rxer_in_q <= 1'b0;
+			rxd_in_q  <= 8'd0;
+		end else begin
+			rxdv_in_q <= eth_rx_dv_i;
+			rxer_in_q <= eth_rx_er_i;
+			rxd_in_q  <= eth_rxd_i;
+		end
+	end
+
+	wire       rxdv_in = rxdv_in_q;
+	wire       rxer_in = rxer_in_q;
+	wire [7:0] rxd_in  = rxd_in_q;
 
 	localparam [1:0] RX_IDLE     = 2'd0;
 	localparam [1:0] RX_PRE      = 2'd1;

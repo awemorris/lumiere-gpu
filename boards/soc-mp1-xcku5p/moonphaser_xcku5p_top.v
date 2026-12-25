@@ -953,7 +953,8 @@ module moonphaser_xcku5p_top #(
 	assign eth_mdio_i_w = 1'b1;
 `endif
 
-	/* Forward 125 MHz GTX_CLK cleanly to PHY pin via ODDRE1 */
+	/* Forward 180-deg inverted 125 MHz GTX_CLK to PHY pin via ODDRE1 (D1=0, D2=1)
+	 * so GTX_CLK rises at the midpoint (+4.0 ns) of the 8 ns TX data valid window. */
 	wire eth_gtx_clk_raw;
 	ODDRE1 #(
 		.IS_C_INVERTED(1'b0),
@@ -961,7 +962,7 @@ module moonphaser_xcku5p_top #(
 		.IS_D2_INVERTED(1'b0),
 		.SRVAL(1'b0)
 	) u_eth_gtx_oddr (
-		.Q(eth_gtx_clk), .C(eth_gtx_clk_raw), .D1(1'b1), .D2(1'b0), .SR(1'b0)
+		.Q(eth_gtx_clk), .C(eth_gtx_clk_raw), .D1(1'b0), .D2(1'b1), .SR(1'b0)
 	);
 
 	mp_eth_gmii #(.A_W(36)) u_eth (
