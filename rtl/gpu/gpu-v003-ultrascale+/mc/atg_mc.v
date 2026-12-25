@@ -1127,9 +1127,11 @@ module atg_mc #(
 
 	/* Downstream AXI request/response wires */
 	wire axi_req_valid, axi_req_ready, axi_req_write, axi_req_id;
+`ifndef SYNTH_KINTEX7
 `ifdef SYNTH_KINTEX_ULTRASCALE
 	wire ax_rd_ok_0, ax_rd_ok_1, ax_wr_ok_0, ax_wr_ok_1;
 	wire ax_q_id;
+`endif
 `endif
 	wire [LA_W-1:0] axi_req_line;
 	wire [LINE_BYTES-1:0] axi_req_be;
