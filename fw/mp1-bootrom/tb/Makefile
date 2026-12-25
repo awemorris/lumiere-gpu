@@ -6,7 +6,7 @@ MPU  := $(ROOT)/rtl/soc/mp1/mpu/mpu-ultrascale+
 LIB  := $(ROOT)/rtl/lib/lib-v003-ultrascale+
 LIBY := $(shell find $(LIB) -type d | sed 's/^/-y /')
 WORK := $(ROOT)/build/tmp/bootrom-blk64-tb
-HEX  := $(ROOT)/fw/bootrom-moonphaser/bootrom.hex
+HEX  := $(ROOT)/fw/mp1-bootrom/bootrom.hex
 
 .PHONY: all run
 

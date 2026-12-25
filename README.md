@@ -370,7 +370,7 @@ To demonstrate Lumiere GPU in a self-contained, full-stack open hardware system 
 | **Sukuna RISC CPU** | [`rtl/soc/mp1/mpu/`](rtl/soc/mp1/mpu/design.md) | 2-Hart SMT 5-stage RV64G (`IMAFD`, Sv39 MMU, M/S/U modes, CLINT + PLIC) + standard RISC-V **`Zicbom`** (64B `cbo.clean`/`flush`/`inval`, `menvcfg.CBIE=2'b11` for software-coherent DMA) + hardware IEEE-754 `FMA`/`FSQRT`. XCKU5P OOC **400.0 MHz** closed (`34,082` LUT / `15.71%`, `76` BRAM, `48` DSP, `WNS=+0.002 ns`). |
 | **Lumiere GPU (UMA)** | `rtl/gpu/gpu-v003-ultrascale+/` | Integrated via AXI4 master into the shared 256-bit DDR4 crossbar (`atg_dc` HDMI scanout + GHCI 1.1 MMIO at `0x1002_0000`, PLIC IRQ 1). |
 | **Custom PCIe Gen3 x4 RP** | [`rtl/soc/mp1/pcierp/`](rtl/soc/mp1/pcierp/) | Lightweight custom PCIe Root Port (`5,244` LUT / `2.42%`, `0` BRAM / `0` DSP, 250 MHz OOC `WNS=+0.559 ns`): CSR (`0x1005_0000`), ECAM (`0x3000_0000`), Outbound MMIO32/64, Inbound 256-bit DDR4 DMA, PLIC MSI (`IRQ 8..15`) & INTx (`IRQ 16..19`). |
-| **Storage, Network & I/O** | `rtl/soc/mp1/{sdio,eth,uart,sysregs,bootrom,axi}/` | 4-bit SDIO controller (`LVCMOS33`), RTL8211EG GMII Gigabit/100M Ethernet MAC (with MDIO-less `RXCLK` speed detection), 16550-compatible UART, RV64I BootROM (`fw/bootrom-moonphaser/`), `mp_soc_xbar` + 4-master 256-bit `mp_mem_xbar_256` feeding 1 GiB DDR4 MIG (`0x8000_0000..0xBFFF_FFFF`). |
+| **Storage, Network & I/O** | `rtl/soc/mp1/{sdio,eth,uart,sysregs,bootrom,axi}/` | 4-bit SDIO controller (`LVCMOS33`), RTL8211EG GMII Gigabit/100M Ethernet MAC (with MDIO-less `RXCLK` speed detection), 16550-compatible UART, RV64I BootROM (`fw/mp1-bootrom/`), `mp_soc_xbar` + 4-master 256-bit `mp_mem_xbar_256` feeding 1 GiB DDR4 MIG (`0x8000_0000..0xBFFF_FFFF`). |
 
 - **Target OS:** **zedBSD** (RISC-V 64-bit, Sv39, `Zicbom` DMA cache maintenance, native GHCI GPU driver + SDIO/Ethernet/PCIe bring-up).
 - **Single-FPGA Budget (`xcku5p-ffvb676-2-i`, 216,960 LUTs):** Lumiere GPU (`~116.6k`) + Sukuna 2-Hart 400 MHz (`~34.1k`) + DDR4 MIG (`~15.1k`) + Custom PCIe RP (`~5.2k`) + SDIO/ETH/UART/Crossbar (`~6k`) ≈ **`~177k` LUTs (`~81.6%`)**.
@@ -549,7 +549,7 @@ lumiere-gpu/
 ├── fw/                           # Firmware Images & Sources
 │   ├── gpu-v001/, gpu-v002/      # GHCI 1.0 Command Processor Firmware (RV32IM)
 │   ├── gpu-v003/                 # GHCI 1.1 / Vulkan 1.3 Command Processor Firmware (RV32IM)
-│   └── bootrom-moonphaser/       # RV64I BootROM for Moonphaser SoC v1 (SDIO Boot)
+│   └── mp1-bootrom/              # RV64I BootROM for Moonphaser SoC v1 (SDIO Boot)
 ├── drivers/                      # Unified GHCI 1.0 + 1.1 Software Drivers
 │   ├── linux-dri/                # Linux DRM/KMS Kernel Driver
 │   ├── mesa/                     # Mesa Vulkan User-Mode Driver & GSI1 Shader Compiler

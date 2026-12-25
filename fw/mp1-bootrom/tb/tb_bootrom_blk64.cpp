@@ -3,7 +3,7 @@
  * Copyright (C) 2026 Awe Morris
  * SPDX-License-Identifier: Zlib
  *
- * Executes the compiled BootROM (fw/bootrom-moonphaser/bootrom.hex) on the
+ * Executes the compiled BootROM (fw/mp1-bootrom/bootrom.hex) on the
  * actual Sukuna RV64G CPU RTL (sukuna_top, RESET_PC = 0x0001_0000) with
  * cycle-accurate AXI4 peripherals (BootROM, OCM, UART0, SysRegs, SDIO+SDHC,
  * sparse DDR4) across 11 test cases:
