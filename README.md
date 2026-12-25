@@ -3,7 +3,7 @@ Lumiere GPU
 
 [![CI](https://github.com/awemorris/lumiere-gpu/actions/workflows/ci.yml/badge.svg)](https://github.com/awemorris/lumiere-gpu/actions/workflows/ci.yml)
 [![License: Zlib](https://img.shields.io/badge/License-Zlib-blue.svg)](https://opensource.org/licenses/Zlib)
-[![GHCI Standard: v001 / v003](https://img.shields.io/badge/GHCI-v001%20%7C%20v003-indigo.svg)](ghci-v003.md)
+[![GHCI Standard: v001 / v003](https://img.shields.io/badge/GHCI-v001%20%7C%20v003-indigo.svg)](spec/ghci-v003.md)
 [![Target: Xilinx KC705 / XCKU5P](https://img.shields.io/badge/Target-KC705%20200MHz%20%7C%20XCKU5P%20400MHz-emerald.svg)](boards/)
 
 Gonna illuminate the world!
@@ -11,20 +11,21 @@ Gonna illuminate the world!
 ---
 
 `Lumiere GPU` is an open-source GPU hardware implementation
-(Verilog RTL) and accompanying driver software for Windows and Linux.
+(Verilog RTL), Command Processor firmware, and accompanying driver software for Linux (DRM/KMS + Mesa Vulkan), Windows (WDDM2), and **zedBSD**.
 It features the core paradigms and capability sets of Vulkan,
 DirectX 12, and Metal. Lumiere also proposes the `GPU Host Controller Interface`
 (GHCI) with `Shader ISA (GSI1)`:
-- **GHCI Specifications:** [`ghci-v001.md`](ghci-v001.md) (GHCI 1.0 / Vulkan 1.0) and [`ghci-v003.md`](ghci-v003.md) (GHCI 1.1 / Vulkan 1.3).
-- **LSI Microarchitecture Specification (from v003):** [`atg1-v003.md`](atg1-v003.md) documents the internal LSI hardware design itself, separately from the GHCI host interface.
+- **GHCI Specifications:** [`spec/ghci-v001.md`](spec/ghci-v001.md) (GHCI 1.0 / Vulkan 1.0) and [`spec/ghci-v003.md`](spec/ghci-v003.md) (GHCI 1.1 / Vulkan 1.3).
+- **LSI Microarchitecture Specification (from v003):** [`spec/atg1-v003.md`](spec/atg1-v003.md) documents the internal LSI hardware design itself, separately from the GHCI host interface.
+- **Demonstration SoC (`Moonphaser SoC v1` / `mp1`):** Alongside standalone PCIe discrete GPU targets, this repository also builds **Moonphaser SoC v1** ([`boards/soc-mp1-xcku5p/`](boards/soc-mp1-xcku5p/README.md), [`rtl/soc/mp1/`](rtl/soc/mp1/)), a single-FPGA demonstration SoC on XCKU5P combining **Lumiere GPU** with the **Sukuna RISC** (RV64GC-less RV64G + `Zicbom` + Sv39) 2-Hart CPU, 1 GiB DDR4, SDIO, Gigabit Ethernet, HDMI, and a lightweight PCIe Gen3 x4 Root Port — designed to boot and run **zedBSD**.
 
 ### RTL Versions (`v001` / `v002` / `v003`)
 
 | Version | Date / Status | API / Spec | Directory | Description |
 | :--- | :--- | :--- | :--- | :--- |
-| **`v001`** | 2026-12-22 (frozen) | Vulkan 1.0 ([`ghci-v001.md`](ghci-v001.md)) | `rtl/gpu/gpu-v001/` | Unified single-tree RTL combining ASIC, Xilinx 7-Series, and UltraScale+ via preprocessor macro switches. |
-| **`v002`** | Verified (200 / 400 MHz) | Vulkan 1.0 ([`ghci-v001.md`](ghci-v001.md)) | `rtl/gpu/gpu-v002-asic/`<br>`rtl/gpu/gpu-v002-xilinx7/`<br>`rtl/gpu/gpu-v002-ultrascale+/` | Target-separated RTL for ASIC, Xilinx 7-Series, and UltraScale+ with target-specific FPGA optimizations. Full-chip Vivado P&R timing closure verified at **200 MHz on KC705** (`gfx-fpga-kc705`) and **400 MHz on XCKU5P** (`gfx-fpga-xcku5p`). |
-| **`v003`** | Under debug | Vulkan 1.3 ([`ghci-v003.md`](ghci-v003.md), [`atg1-v003.md`](atg1-v003.md)) | `rtl/gpu/gpu-v003-asic/`<br>`rtl/gpu/gpu-v003-xilinx7/`<br>`rtl/gpu/gpu-v003-ultrascale+/` | Target-separated Vulkan 1.3 RTL with per-target optimizations for ASIC, Xilinx 7-Series, and UltraScale+ (currently under bring-up / debug). |
+| **`v001`** | 2026-12-22 (frozen) | Vulkan 1.0 ([`spec/ghci-v001.md`](spec/ghci-v001.md)) | `rtl/gpu/gpu-v001/` | Unified single-tree RTL combining ASIC, Xilinx 7-Series, and UltraScale+ via preprocessor macro switches. |
+| **`v002`** | Verified (200 / 400 MHz) | Vulkan 1.0 ([`spec/ghci-v001.md`](spec/ghci-v001.md)) | `rtl/gpu/gpu-v002-asic/`<br>`rtl/gpu/gpu-v002-xilinx7/`<br>`rtl/gpu/gpu-v002-ultrascale+/` | Target-separated RTL for ASIC, Xilinx 7-Series, and UltraScale+ with target-specific FPGA optimizations. Full-chip Vivado P&R timing closure verified at **200 MHz on KC705** (`gfx-fpga-kc705`, `65.51%` LUT after WS032 opt) and **400 MHz on XCKU5P** (`gfx-fpga-xcku5p`, `58.98%` LUT). |
+| **`v003`** | Active verification & audit | Vulkan 1.3 ([`spec/ghci-v003.md`](spec/ghci-v003.md), [`spec/atg1-v003.md`](spec/atg1-v003.md)) | `rtl/gpu/gpu-v003-asic/`<br>`rtl/gpu/gpu-v003-xilinx7/`<br>`rtl/gpu/gpu-v003-ultrascale+/` | Target-separated Vulkan 1.3 RTL with per-target optimizations for ASIC, Xilinx 7-Series, and UltraScale+. KC705 full-chip **200 MHz P&R PASS** (`76.53%` LUT); ASIC 13 FO4 / `FO<=16` / `arith-lint=0` verified; undergoing block-by-block formal/adversarial audit alongside `fw/gpu-v003/` and unified GHCI 1.0+1.1 drivers. |
 
 **Silicon & Microarchitectural Targets:**
 - **5nm ASIC version**
@@ -132,11 +133,12 @@ Table of Contents
    - [Render Output Backend (ROP)](#render-output-backend-rop)
    - [Texture Unit (TU)](#texture-unit-tu)
    - [Memory Hierarchy & Display Subsystem](#memory-hierarchy--display-subsystem)
-5. [Building, Simulation & Toolchain](#5-building-simulation--toolchain)
+5. [Moonphaser Demonstration SoC (`mp1`: Sukuna RISC + Lumiere GPU for zedBSD)](#5-moonphaser-demonstration-soc-mp1-sukuna-risc--lumiere-gpu-for-zedbsd)
+6. [Building, Simulation & Toolchain](#6-building-simulation--toolchain)
    - [Verification & Linting Tools](#verification--linting-tools)
    - [FPGA Synthesis & P&R Results (`v002`: KC705 200 MHz & XCKU5P 400 MHz)](#fpga-synthesis--pr-results-v002-kc705-200-mhz--xcku5p-400-mhz)
-6. [Repository Structure](#6-repository-structure)
-7. [Misc & Trivia](#7-misc--trivia)
+7. [Repository Structure](#7-repository-structure)
+8. [Misc & Trivia](#8-misc--trivia)
 
 ---
 
@@ -205,9 +207,9 @@ DRAM Framebuffer ──> MC Priority Arbiter ──> Dual-Clock CDC AFIFO ──
 ----------------------------------------------
 
 Lumiere GPU implements the **GHCI (GPU Host Controller
-Interface)** specification ([`ghci-v001.md`](ghci-v001.md) for GHCI 1.0 / Vulkan 1.0,
-and [`ghci-v003.md`](ghci-v003.md) for GHCI 1.1 / Vulkan 1.3; internal LSI design for
-v003 is documented in [`atg1-v003.md`](atg1-v003.md)). GHCI
+Interface)** specification ([`spec/ghci-v001.md`](spec/ghci-v001.md) for GHCI 1.0 / Vulkan 1.0,
+and [`spec/ghci-v003.md`](spec/ghci-v003.md) for GHCI 1.1 / Vulkan 1.3; internal LSI design for
+v003 is documented in [`spec/atg1-v003.md`](spec/atg1-v003.md)). GHCI
 defines an AHCI/xHCI-style unified programming interface for
 high-efficiency graphics and parallel compute GPUs.
 
@@ -356,7 +358,26 @@ The Texture Unit (`atg_tu`) services sampling instructions (`texl`, `texb`, `tex
 
 ---
 
-5. Building, Simulation & Toolchain
+5. Moonphaser Demonstration SoC (`mp1`: Sukuna RISC + Lumiere GPU for zedBSD)
+-----------------------------------------------------------------------------
+
+To demonstrate Lumiere GPU in a self-contained, full-stack open hardware system — and to boot and run **zedBSD** natively on a single FPGA — this repository includes **Moonphaser SoC v1 (`mp1`)** targeting the HamGeek XCKU5P (`xcku5p-ffvb676-2-i`) board ([`boards/soc-mp1-xcku5p/`](boards/soc-mp1-xcku5p/README.md), [`rtl/soc/mp1/`](rtl/soc/mp1/)).
+
+### SoC Subsystems (`rtl/soc/mp1/`)
+
+| Subsystem | Directory | Key Features & Verified Status |
+| :--- | :--- | :--- |
+| **Sukuna RISC CPU** | [`rtl/soc/mp1/mpu/`](rtl/soc/mp1/mpu/design.md) | 2-Hart SMT 5-stage RV64G (`IMAFD`, Sv39 MMU, M/S/U modes, CLINT + PLIC) + standard RISC-V **`Zicbom`** (64B `cbo.clean`/`flush`/`inval`, `menvcfg.CBIE=2'b11` for software-coherent DMA) + hardware IEEE-754 `FMA`/`FSQRT`. XCKU5P OOC **400.0 MHz** closed (`34,082` LUT / `15.71%`, `76` BRAM, `48` DSP, `WNS=+0.002 ns`). |
+| **Lumiere GPU (UMA)** | `rtl/gpu/gpu-v003-ultrascale+/` | Integrated via AXI4 master into the shared 256-bit DDR4 crossbar (`atg_dc` HDMI scanout + GHCI 1.1 MMIO at `0x1002_0000`, PLIC IRQ 1). |
+| **Custom PCIe Gen3 x4 RP** | [`rtl/soc/mp1/pcierp/`](rtl/soc/mp1/pcierp/) | Lightweight custom PCIe Root Port (`5,244` LUT / `2.42%`, `0` BRAM / `0` DSP, 250 MHz OOC `WNS=+0.559 ns`): CSR (`0x1005_0000`), ECAM (`0x3000_0000`), Outbound MMIO32/64, Inbound 256-bit DDR4 DMA, PLIC MSI (`IRQ 8..15`) & INTx (`IRQ 16..19`). |
+| **Storage, Network & I/O** | `rtl/soc/mp1/{sdio,eth,uart,sysregs,bootrom,axi}/` | 4-bit SDIO controller (`LVCMOS33`), RTL8211EG GMII Gigabit/100M Ethernet MAC (with MDIO-less `RXCLK` speed detection), 16550-compatible UART, RV64I BootROM (`fw/bootrom-moonphaser/`), `mp_soc_xbar` + 4-master 256-bit `mp_mem_xbar_256` feeding 1 GiB DDR4 MIG (`0x8000_0000..0xBFFF_FFFF`). |
+
+- **Target OS:** **zedBSD** (RISC-V 64-bit, Sv39, `Zicbom` DMA cache maintenance, native GHCI GPU driver + SDIO/Ethernet/PCIe bring-up).
+- **Single-FPGA Budget (`xcku5p-ffvb676-2-i`, 216,960 LUTs):** Lumiere GPU (`~116.6k`) + Sukuna 2-Hart 400 MHz (`~34.1k`) + DDR4 MIG (`~15.1k`) + Custom PCIe RP (`~5.2k`) + SDIO/ETH/UART/Crossbar (`~6k`) ≈ **`~177k` LUTs (`~81.6%`)**.
+
+---
+
+6. Building, Simulation & Toolchain
 -----------------------------------
 
 Running `make` lists all supported build and simulation targets:
@@ -381,7 +402,7 @@ make oxc           # Run openXC7 (Yosys + nextpnr) open-source FPGA flow
 ### Verification & Linting Tools
 
 - **Verilator Lint:** `mk/lint.sh` enforces strict `-Wall -lint-only` compliance with **0 warnings**.
-- **Arithmetic Linter:** Verification ensures all signal arithmetic operators (`+`, `-`, `*`, etc.) remain strictly confined to `rtl/library/arith/`, guaranteeing DSP primitive mapping and 0 bare operators.
+- **Arithmetic Linter:** `plan/tools/arith-lint.py` verifies that all signal arithmetic operators (`+`, `-`, `*`, etc.) remain strictly confined to `rtl/lib/lib-v*/.../arith/`, guaranteeing DSP / ASIC primitive mapping and **0 bare operators**.
 - **Diagram Verification:** `python3 docs/svg/generate_svgs.py` generates and validates all architecture SVG diagrams with 100% compliant XML parsing.
 
 ### FPGA Synthesis & P&R Results (`v002`: KC705 200 MHz & XCKU5P 400 MHz)
@@ -399,9 +420,10 @@ Both `v002` FPGA targets achieve **full-chip Vivado 2026.1 (`Default` strategy) 
 
 #### 1. Xilinx 7-Series — KC705 200 MHz (`v002`, `config/gfx-fpga-kc705.mk`)
 
-- **Board Top / RTL:** [`boards/kc705/atg_kc705_top.v`](boards/kc705/atg_kc705_top.v), `rtl/gpu/gpu-v002-xilinx7/`, `rtl/library-xilinx7/`
+- **Board Top / RTL:** [`boards/atg1-pcie-dgpu-kc705/atg_kc705_top.v`](boards/atg1-pcie-dgpu-kc705/atg_kc705_top.v), `rtl/gpu/gpu-v002-xilinx7/`, `rtl/lib/lib-v002-xilinx7/`
 - **Tool / Strategy:** Vivado 2026.1 (Build 6511674), `VIVADO_STRATEGY=Default`, `xc7k325tffg900-2`
 - **Bitstream:** `atg_kc705_top.bit` (`11,443,817 B`, 0 Critical Warnings, 0 DRC Errors)
+- **Note (WS032 further optimization):** Backporting WS006 optimizations and lightweight DC (`CONFIG_DC_FIXED_VGA=1`) further reduced KC705 `v002` Post-Route utilization to **`133,508` LUTs (`65.51%`, `-31,095` LUT)**, `109` DSP48E1, with **WNS `+0.097 ns`** (`WHS +0.033 ns`). `v003` (`gpu-v003-xilinx7/`) also closes KC705 200 MHz P&R at **`155,959` LUTs (`76.53%`)**, **WNS `+0.043 ns`**.
 
 **Synthesis vs. Post-Route Utilization (`xc7k325tffg900-2`):**
 
@@ -445,7 +467,7 @@ Both `v002` FPGA targets achieve **full-chip Vivado 2026.1 (`Default` strategy) 
 
 #### 2. Xilinx UltraScale+ — XCKU5P 400 MHz (`v002`, `config/gfx-fpga-xcku5p.mk`)
 
-- **Board Top / RTL:** [`boards/xcku5p/atg_xcku5p_top.v`](boards/xcku5p/atg_xcku5p_top.v), `rtl/gpu/gpu-v002-ultrascale+/`, `rtl/library-us+/`
+- **Board Top / RTL:** [`boards/atg1-pcie-dgpu-xcku5p/atg_xcku5p_top.v`](boards/atg1-pcie-dgpu-xcku5p/atg_xcku5p_top.v), `rtl/gpu/gpu-v002-ultrascale+/`, `rtl/lib/lib-v002-ultrascale+/`
 - **Tool / Strategy:** Vivado 2026.1 (Build 6511674), `VIVADO_STRATEGY=Default`, `xcku5p-ffvb676-2-i`
 - **Bitstream:** `atg_xcku5p_top.bit` (`12,824,502 B`, 0 Critical Warnings, 0 DRC Errors)
 
@@ -490,42 +512,58 @@ Both `v002` FPGA targets achieve **full-chip Vivado 2026.1 (`Default` strategy) 
 
 ---
 
-6. Repository Structure
+7. Repository Structure
 -----------------------
 
 ```
 lumiere-gpu/
-├── ghci-v001.md                  # GHCI 1.0 Specification & GSI1 Shader ISA (Vulkan 1.0)
-├── ghci-v003.md                  # GHCI 1.1 Specification & GSI1 Shader ISA (Vulkan 1.3)
-├── atg1-v003.md                  # ATG1 v003 LSI Microarchitecture Design Specification
+├── spec/                         # Architecture & Interface Specifications
+│   ├── ghci-v001.md              # GHCI 1.0 Specification & GSI1 Shader ISA (Vulkan 1.0)
+│   ├── ghci-v003.md              # GHCI 1.1 Specification & GSI1 Shader ISA (Vulkan 1.3)
+│   └── atg1-v003.md              # ATG1 v003 LSI Microarchitecture Design Specification
 ├── config/                       # Preset Build Configurations (gfx-fpga-kc705.mk, gfx-fpga-xcku5p.mk, ...)
-├── rtl/                          # Complete Verilog-2005 Synthesizable RTL
-│   ├── bsp/                      # Board Support Packages (generic, xilinx7, pcie)
-│   ├── library/                  # Base Reusable Hardware Infrastructure (arith, bus, fp, mem)
-│   ├── library-asic/             # ASIC-Optimized Library Primitives
-│   ├── library-dw/               # Synopsys DesignWare Wrapper Library
-│   ├── library-xilinx7/          # Xilinx 7-Series Library Primitives (DSP48E1, CARRY4, RAMB36E1)
-│   ├── library-us+/              # Xilinx UltraScale+ Library Primitives (DSP48E2, CARRY8, RAMB36E2)
-│   ├── mpu/                      # RISC-V RV64G 3-SMT CPU Subsystem for FPGA SoC Integration
-│   └── gpu/                      # Versioned & Target-Separated GPU Core RTL
-│       ├── gpu-v001/             # 2026-12-22 Vulkan 1.0 RTL (macro-switched ASIC/7-Series/US+)
-│       ├── gpu-v002-asic/        # Vulkan 1.0 ASIC-Dedicated RTL (13 FO4, FO<=16, SRAM lat=2)
-│       ├── gpu-v002-xilinx7/     # Vulkan 1.0 Xilinx 7-Series RTL (KC705 200 MHz verified)
-│       ├── gpu-v002-ultrascale+/ # Vulkan 1.0 Xilinx UltraScale+ RTL (XCKU5P 400 MHz verified)
-│       ├── gpu-v003-asic/        # Vulkan 1.3 ASIC-Dedicated RTL (under debug)
-│       ├── gpu-v003-xilinx7/     # Vulkan 1.3 Xilinx 7-Series RTL (under debug)
-│       └── gpu-v003-ultrascale+/ # Vulkan 1.3 Xilinx UltraScale+ RTL (under debug)
-├── boards/                       # Board Top-Level Wrappers & Constraints (Xilinx KC705, XCKU5P, ZCU106)
+├── rtl/                          # Synthesizable Verilog-2005 RTL
+│   ├── gpu/                      # Versioned & Target-Separated GPU Core RTL
+│   │   ├── gpu-v001/             # 2026-12-22 Vulkan 1.0 RTL (macro-switched ASIC/7-Series/US+)
+│   │   ├── gpu-v002-{asic,xilinx7,ultrascale+}/  # Vulkan 1.0 Target-Dedicated RTL (200/400 MHz verified)
+│   │   └── gpu-v003-{asic,xilinx7,ultrascale+}/  # Vulkan 1.3 Target-Dedicated RTL
+│   ├── lib/                      # Versioned & Target-Separated Primitive Libraries
+│   │   ├── lib-v001/             # v001 Shared Primitive Library
+│   │   ├── lib-v002-{asic,xilinx7,ultrascale+}/  # v002 Target Libraries (arith, bus, fp, mem, dw)
+│   │   └── lib-v003-{asic,xilinx7,ultrascale+}/  # v003 Target Libraries (also used by Sukuna RISC)
+│   └── soc/mp1/                  # Moonphaser SoC v1 (Demonstration SoC for zedBSD)
+│       ├── mpu/                  # Sukuna RISC RV64G + Zicbom + HW FMA/FSQRT 2-Hart CPU (400 MHz)
+│       ├── pcierp/               # Lightweight Custom PCIe Gen3 x4 Root Port (250 MHz)
+│       ├── axi/                  # SoC MMIO Crossbar & 256-bit DDR4 Memory Crossbar
+│       ├── sdio/                 # 4-bit SDIO Host Controller
+│       ├── eth/                  # RTL8211EG GMII Gigabit/100M Ethernet MAC
+│       ├── uart/                 # 16550-Compatible UART
+│       ├── sysregs/              # Reset, Boot, Clocks & Status Registers
+│       └── bootrom/              # On-Chip BootROM Wrapper
+├── boards/                       # Board Top-Level Wrappers, Constraints & BSPs
+│   ├── bsp/                      # Shared Board Support Packages (generic, xilinx7, pcie)
+│   ├── atg1-pcie-dgpu-kc705/     # Standalone PCIe dGPU on Xilinx KC705 (200 MHz verified)
+│   ├── atg1-pcie-dgpu-xcku5p/    # Standalone PCIe dGPU on HamGeek XCKU5P (400 MHz verified)
+│   ├── atg1-pcie-dgpu-zcu106/    # Standalone PCIe dGPU on Xilinx ZCU106
+│   └── soc-mp1-xcku5p/           # Moonphaser SoC v1 (Sukuna RISC + Lumiere GPU) on XCKU5P
+├── fw/                           # Firmware Images & Sources
+│   ├── gpu-v001/, gpu-v002/      # GHCI 1.0 Command Processor Firmware (RV32IM)
+│   ├── gpu-v003/                 # GHCI 1.1 / Vulkan 1.3 Command Processor Firmware (RV32IM)
+│   └── bootrom-moonphaser/       # RV64I BootROM for Moonphaser SoC v1 (SDIO Boot)
+├── drivers/                      # Unified GHCI 1.0 + 1.1 Software Drivers
+│   ├── linux-dri/                # Linux DRM/KMS Kernel Driver
+│   ├── mesa/                     # Mesa Vulkan User-Mode Driver & GSI1 Shader Compiler
+│   └── wddm2/                    # Windows WDDM2 Display / Render Driver
 ├── docs/                         # Architectural Notes, Coding Standards & Vector Diagrams (SVGs)
-├── fw/cp/                        # Command Processor Firmware (C / Assembly for RV32IM)
+├── hls/                          # Google XLS (DSLX) Functional Models & Experiments
 ├── include/                      # Shared RTL Verilog Headers & C Definitions
 ├── mk/                           # Build, Linting, Configuration, and Firmware Tools
 ├── sim/                          # Testbenches & Simulation Harnesses (Icarus Verilog & Verilator)
-└── spec/                         # Formal Module Specifications (One per RTL module)
+└── tools/                        # Auxiliary Verification & Regression Scripts
 ```
 
 ---
 
-## 7. Misc & Trivia
+## 8. Misc & Trivia
 
 Lumiere GPU is formerly known as Amaterrace GPU.
