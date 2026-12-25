@@ -38,6 +38,7 @@ module atg_top_harness #(
 	output integer errors
 );
 	`include "ghci_regs.vh"
+	`include "atg1_regs.vh"
 
 	localparam [3:0] LS4 = LINE_SHIFT;
 	integer seed;

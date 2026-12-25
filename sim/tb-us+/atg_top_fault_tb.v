@@ -40,6 +40,7 @@
 
 module atg_top_fault_tb;
 	`include "ghci_regs.vh"
+	`include "atg1_regs.vh"
 
 	localparam LINE_BYTES = 64;
 	localparam LINE_SHIFT = 6;
