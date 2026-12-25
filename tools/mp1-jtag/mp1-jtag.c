@@ -11,7 +11,10 @@
  */
 
 #include <errno.h>
+#include <limits.h>
+#ifndef MP1_JTAG_SIM
 #include <libusb-1.0/libusb.h>
+#endif
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -19,6 +22,9 @@
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
+
+#include "sd_helper_proto.h"
+#include "sd_helper_blob.h"
 
 #define FTDI_VID            0x0403
 #define FTDI_PID_232H       0x6014
@@ -57,6 +63,33 @@
 /* 32 KiB per streaming DR chunk (1024 x 256-bit words; fits in single 64 KiB MPSSE op) */
 #define STREAM_CHUNK_BYTES  32768u
 
+#ifdef MP1_JTAG_SIM
+typedef struct {
+	int unused;
+} jtag_ctx_t;
+
+int  sim_jtag_open(jtag_ctx_t *j, const char *serial, uint32_t tck_hz);
+void sim_jtag_close(jtag_ctx_t *j);
+int  sim_jtag_select_user3(jtag_ctx_t *j);
+int  sim_jtag_cmd(jtag_ctx_t *j, uint8_t op, uint32_t arg, uint8_t *flags_out, uint32_t *data_out);
+int  sim_jtag_stream_write(jtag_ctx_t *j, uint32_t addr, const uint8_t *buf, size_t len);
+int  sim_jtag_stream_read(jtag_ctx_t *j, uint32_t addr, uint8_t *buf, size_t len);
+void sim_jtag_idle_tick(void);
+
+#define jtag_open         sim_jtag_open
+#define jtag_close        sim_jtag_close
+#define jtag_select_user3 sim_jtag_select_user3
+#define jtag_cmd          sim_jtag_cmd
+#define jtag_stream_write sim_jtag_stream_write
+#define jtag_stream_read  sim_jtag_stream_read
+
+static double now_sec(void)
+{
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (double)ts.tv_sec + (double)ts.tv_nsec * 1e-9;
+}
+#else
 typedef struct {
 	libusb_context       *ctx;
 	libusb_device_handle *dev;
@@ -323,6 +356,17 @@ static int jtag_cmd(jtag_ctx_t *j, uint8_t op, uint32_t arg, uint8_t *flags_out,
 	}
 	return 0;
 }
+#endif /* !MP1_JTAG_SIM */
+
+static void poll_delay_us(unsigned int us)
+{
+#ifdef MP1_JTAG_SIM
+	(void)us;
+	sim_jtag_idle_tick();
+#else
+	usleep(us);
+#endif
+}
 
 static int jtag_check_status(jtag_ctx_t *j, uint8_t *flags_out, uint32_t *magic_out)
 {
@@ -360,11 +404,13 @@ static int jtag_wait_idle_and_check(jtag_ctx_t *j, const char *ctx_name)
 		}
 		if ((fl & FLAG_BUSY) == 0)
 			return 0;
-		usleep(100);
+		poll_delay_us(100);
 	}
 	fprintf(stderr, "ERROR [%s]: timed out waiting for JTAG bridge idle\n", ctx_name);
 	return -1;
 }
+
+#ifndef MP1_JTAG_SIM
 
 /* High-speed streaming write of len bytes (must be 32-byte aligned addr & multiple of 32 bytes) */
 static int jtag_stream_write(jtag_ctx_t *j, uint32_t addr, const uint8_t *buf, size_t len)
@@ -474,6 +520,295 @@ static int jtag_stream_read(jtag_ctx_t *j, uint32_t addr, uint8_t *buf, size_t l
 	free(rx);
 	return 0;
 }
+#endif /* !MP1_JTAG_SIM */
+
+static int jtag_poke32(jtag_ctx_t *j, uint32_t addr, uint32_t val)
+{
+	uint8_t fl = 0;
+	uint32_t data = 0;
+	if (jtag_cmd(j, CMD_SET_ADDR, addr & 0x3FFFFFFFu, &fl, &data) < 0 ||
+	    jtag_cmd(j, CMD_WRITE32, val, &fl, &data) < 0 ||
+	    jtag_wait_idle_and_check(j, "poke32") < 0)
+		return -1;
+	return 0;
+}
+
+static int jtag_peek32(jtag_ctx_t *j, uint32_t addr, uint32_t *val_out)
+{
+	uint8_t fl = 0;
+	uint32_t data = 0;
+	if (jtag_cmd(j, CMD_SET_ADDR, addr & 0x3FFFFFFFu, &fl, &data) < 0 ||
+	    jtag_cmd(j, CMD_READ32, 0, &fl, &data) < 0 ||
+	    jtag_wait_idle_and_check(j, "peek32") < 0 ||
+	    jtag_cmd(j, CMD_GET_DATA, 0, &fl, &data) < 0 ||
+	    jtag_cmd(j, CMD_GET_DATA, 0, &fl, &data) < 0)
+		return -1;
+	*val_out = data;
+	return 0;
+}
+
+static int parse_u64_strict(const char *s, uint64_t *out)
+{
+	if (!s || s[0] == '\0' || s[0] == '-' || s[0] == '+')
+		return -1;
+	errno = 0;
+	char *end = NULL;
+	unsigned long long v = strtoull(s, &end, 0);
+	if (errno != 0 || end == s || *end != '\0')
+		return -1;
+	*out = (uint64_t)v;
+	return 0;
+}
+
+static const char *sdh_status_str(uint32_t st)
+{
+	switch (st) {
+	case SDH_OK:          return "OK";
+	case SDH_ERR_BAD_CMD: return "BAD_CMD";
+	case SDH_ERR_NOT_INIT:return "NOT_INIT";
+	case SDH_ERR_SD_INIT: return "SD_INIT_FAILED";
+	case SDH_ERR_CSD:     return "CSD_PARSE_FAILED";
+	case SDH_ERR_OOB:     return "OUT_OF_BOUNDS";
+	case SDH_ERR_SD_IO:   return "SD_IO_ERROR";
+	case SDH_ERR_BAD_ARG: return "BAD_ARG";
+	default:              return "UNKNOWN";
+	}
+}
+
+static int sdh_cpu_halt(jtag_ctx_t *j)
+{
+	uint8_t fl = 0;
+	uint32_t data = 0;
+	if (jtag_cmd(j, CMD_SET_CTRL, (1u << 3) | 0x05u, &fl, &data) < 0 ||
+	    jtag_wait_idle_and_check(j, "sdh_halt") < 0)
+		return -1;
+	return 0;
+}
+
+static int sdh_cpu_run(jtag_ctx_t *j)
+{
+	uint8_t fl = 0;
+	uint32_t data = 0;
+	if (jtag_cmd(j, CMD_SET_CTRL, (1u << 3) | 0x04u, &fl, &data) < 0 ||
+	    jtag_wait_idle_and_check(j, "sdh_run") < 0)
+		return -1;
+	return 0;
+}
+
+static int sdh_exec_cmd(jtag_ctx_t *j, uint32_t *seq_io, const sdh_req_t *req_in, sdh_resp_t *resp_out)
+{
+	sdh_req_t req = *req_in;
+	uint32_t next_seq = *seq_io + 1u;
+	req.seq = *seq_io; /* keep old seq while writing payload */
+
+	if (jtag_stream_write(j, SDH_DDR_REQ_OFF, (const uint8_t *)&req, sizeof(req)) < 0)
+		return -1;
+	/* Ring doorbell LAST so CPU never observes partial fields */
+	if (jtag_poke32(j, SDH_DDR_REQ_OFF, next_seq) < 0)
+		return -1;
+	*seq_io = next_seq;
+
+	for (int tries = 0; tries < 20000; tries++) {
+		uint32_t ack = 0;
+		if (jtag_peek32(j, SDH_DDR_RESP_OFF + 4u, &ack) < 0)
+			return -1;
+		if (ack == next_seq) {
+			if (jtag_stream_read(j, SDH_DDR_RESP_OFF, (uint8_t *)resp_out, sizeof(*resp_out)) < 0)
+				return -1;
+			return 0;
+		}
+		poll_delay_us(500);
+	}
+	fprintf(stderr, "ERROR: timed out waiting for SDIO helper response (seq=%u cmd=%u)\n",
+		next_seq, req.cmd);
+	return -1;
+}
+
+static int sdh_boot_and_init(jtag_ctx_t *j, uint32_t *seq_out, sdh_resp_t *init_resp_out)
+{
+	if (sdh_cpu_halt(j) < 0)
+		return -1;
+
+	/* Load RV64I SDIO helper binary into DDR at 0x0000_0000 (32-byte padded) */
+	size_t blob_len = sizeof(sd_helper_blob);
+	size_t pad_len = (blob_len + 31u) & ~(size_t)31u;
+	uint8_t *code = calloc(1, pad_len);
+	if (!code) {
+		fprintf(stderr, "OOM\n");
+		return -1;
+	}
+	memcpy(code, sd_helper_blob, blob_len);
+	int rc = jtag_stream_write(j, SDH_DDR_CODE_OFF, code, pad_len);
+	free(code);
+	if (rc < 0)
+		return -1;
+
+	/* Clear request & response mailbox cache lines (128 bytes) */
+	uint8_t zeros[128];
+	memset(zeros, 0, sizeof(zeros));
+	if (jtag_stream_write(j, SDH_DDR_REQ_OFF, zeros, sizeof(zeros)) < 0)
+		return -1;
+
+	/* Release CPU (boots from DDR 0x8000_0000 via boot_ddr trampoline) */
+	if (sdh_cpu_run(j) < 0)
+		return -1;
+
+	/* Wait for helper ready magic */
+	bool ready = false;
+	for (int tries = 0; tries < 5000; tries++) {
+		uint32_t magic = 0;
+		if (jtag_peek32(j, SDH_DDR_RESP_OFF, &magic) < 0)
+			return -1;
+		if (magic == SDH_READY_MAGIC) {
+			ready = true;
+			break;
+		}
+		poll_delay_us(500);
+	}
+	if (!ready) {
+		fprintf(stderr, "ERROR: SDIO helper did not become ready in DDR\n");
+		return -1;
+	}
+
+	/* Initialize SD card and query CSD capacity */
+	*seq_out = 0u;
+	sdh_req_t req;
+	memset(&req, 0, sizeof(req));
+	req.cmd = SDH_CMD_INIT;
+	if (sdh_exec_cmd(j, seq_out, &req, init_resp_out) < 0)
+		return -1;
+	if (init_resp_out->status != SDH_OK) {
+		fprintf(stderr, "ERROR: SD card init failed: %s (detail=0x%08x)\n",
+			sdh_status_str(init_resp_out->status), init_resp_out->detail);
+		return -1;
+	}
+	return 0;
+}
+
+static int cmd_sd_read(jtag_ctx_t *j, int argc, char **argv, int argi)
+{
+	if (argi + 3 > argc) {
+		fprintf(stderr, "Usage: sd-read <lba_sectors> <num_sectors> <file> [--chunk-sectors <n>]\n");
+		return 2;
+	}
+	uint64_t lba = 0, sectors = 0;
+	if (parse_u64_strict(argv[argi], &lba) < 0 ||
+	    parse_u64_strict(argv[argi + 1], &sectors) < 0) {
+		fprintf(stderr, "ERROR: sd-read requires valid non-negative integer <lba_sectors> and <num_sectors>\n");
+		return 2;
+	}
+	const char *out_path = argv[argi + 2];
+	uint32_t chunk_sectors = SDH_MAX_CHUNK_SECTORS;
+
+	for (int k = argi + 3; k < argc; k++) {
+		if (strcmp(argv[k], "--chunk-sectors") == 0 && k + 1 < argc) {
+			uint64_t cs = 0;
+			if (parse_u64_strict(argv[k + 1], &cs) < 0 || cs == 0 || cs > SDH_MAX_CHUNK_SECTORS) {
+				fprintf(stderr, "ERROR: --chunk-sectors must be 1..%u\n", SDH_MAX_CHUNK_SECTORS);
+				return 2;
+			}
+			chunk_sectors = (uint32_t)cs;
+			k++;
+		} else {
+			fprintf(stderr, "ERROR: unknown sd-read option: %s\n", argv[k]);
+			return 2;
+		}
+	}
+
+	if (sectors == 0) {
+		fprintf(stderr, "ERROR: sd-read <num_sectors> must be > 0\n");
+		return 2;
+	}
+	if (lba > UINT64_MAX - sectors) {
+		fprintf(stderr, "ERROR: sd-read LBA + sector count overflows 64-bit integer\n");
+		return 2;
+	}
+
+	uint32_t seq = 0;
+	sdh_resp_t init_resp;
+	memset(&init_resp, 0, sizeof(init_resp));
+	if (sdh_boot_and_init(j, &seq, &init_resp) < 0) {
+		sdh_cpu_halt(j);
+		return 1;
+	}
+
+	if (lba >= init_resp.capacity || sectors > init_resp.capacity - lba) {
+		fprintf(stderr, "ERROR: sd-read range [lba=%llu, count=%llu) exceeds SD capacity %llu sectors\n",
+			(unsigned long long)lba, (unsigned long long)sectors,
+			(unsigned long long)init_resp.capacity);
+		sdh_cpu_halt(j);
+		return 1;
+	}
+
+	FILE *fp = fopen(out_path, "wb");
+	if (!fp) {
+		perror(out_path);
+		sdh_cpu_halt(j);
+		return 1;
+	}
+
+	uint8_t *buf = malloc((size_t)chunk_sectors * SDH_SECTOR_BYTES);
+	if (!buf) {
+		fclose(fp);
+		sdh_cpu_halt(j);
+		fprintf(stderr, "OOM\n");
+		return 1;
+	}
+
+	double t0 = now_sec();
+	uint64_t done_sec = 0;
+	int rc = 0;
+	while (done_sec < sectors) {
+		uint32_t n = (sectors - done_sec > chunk_sectors)
+			? chunk_sectors : (uint32_t)(sectors - done_sec);
+		sdh_req_t req;
+		sdh_resp_t resp;
+		memset(&req, 0, sizeof(req));
+		memset(&resp, 0, sizeof(resp));
+		req.cmd      = SDH_CMD_READ;
+		req.lba      = lba + done_sec;
+		req.count    = n;
+		req.data_off = SDH_DDR_DATA_OFF;
+
+		if (sdh_exec_cmd(j, &seq, &req, &resp) < 0) {
+			rc = 1;
+			break;
+		}
+		if (resp.status != SDH_OK) {
+			fprintf(stderr, "ERROR: sd-read failed at lba=%llu count=%u: %s (detail=0x%08x)\n",
+				(unsigned long long)req.lba, n,
+				sdh_status_str(resp.status), resp.detail);
+			rc = 1;
+			break;
+		}
+		size_t nbytes = (size_t)n * SDH_SECTOR_BYTES;
+		if (jtag_stream_read(j, SDH_DDR_DATA_OFF, buf, nbytes) < 0) {
+			rc = 1;
+			break;
+		}
+		if (fwrite(buf, 1, nbytes, fp) != nbytes) {
+			perror(out_path);
+			rc = 1;
+			break;
+		}
+		done_sec += n;
+	}
+
+	double dt = now_sec() - t0;
+	free(buf);
+	fclose(fp);
+	sdh_cpu_halt(j);
+
+	if (rc == 0) {
+		uint64_t total_bytes = sectors * SDH_SECTOR_BYTES;
+		printf("SD read %llu sectors (%llu bytes) from LBA %llu (card capacity=%llu sectors, CSDv%u) in %.3f s (%.2f MB/s)\n",
+			(unsigned long long)sectors, (unsigned long long)total_bytes,
+			(unsigned long long)lba, (unsigned long long)init_resp.capacity,
+			init_resp.csd_ver + 1u, dt,
+			((double)total_bytes / (1024.0 * 1024.0)) / (dt > 1e-6 ? dt : 1e-6));
+	}
+	return rc;
+}
 
 /* Validate & normalize a DDR4 byte range (accepts offset 0..1GiB-1 or CPU phys 0x80000000..0xBFFFFFFF).
  * Rejects out-of-range addresses, zero length, and 1 GiB overflow instead of wrapping modulo 1 GiB. */
@@ -518,7 +853,9 @@ static void usage(const char *prog)
 		"    poke <addr> <val32>          Single 32-bit DDR4 write\n"
 		"    peek <addr>                  Single 32-bit DDR4 read\n"
 		"    uart [--follow] [--clear]    Read UART0 TX capture FIFO (4 bytes/scan)\n"
-		"    uart-tx <text>               Inject bytes into UART0 RX FIFO\n",
+		"    uart-tx <text>               Inject bytes into UART0 RX FIFO\n"
+		"    sd-read <lba> <sectors> <file> [--chunk-sectors <n>]\n"
+		"                                 Read 512B SD sectors via RV64I SDIO helper\n",
 		prog);
 }
 
@@ -757,6 +1094,8 @@ int main(int argc, char **argv)
 				break;
 			}
 		}
+	} else if (strcmp(cmd, "sd-read") == 0) {
+		rc = cmd_sd_read(&j, argc, argv, argi);
 	} else {
 		fprintf(stderr, "Unknown command: %s\n", cmd);
 		usage(argv[0]);

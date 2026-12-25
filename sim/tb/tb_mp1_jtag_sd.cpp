@@ -1,0 +1,1025 @@
+/*
+ * Moonphaser SoC v1 — End-to-End Verilator Testbench for mp1-jtag sd-read / sd-write
+ * Copyright (C) 2026 Awe Morris
+ *
+ * SPDX-License-Identifier: Zlib
+ *
+ * Instantiates actual RTL: sukuna_top + mp_sdio + mp_jtag_debug + mp_jtag_ddr_mux,
+ * connected to a 2 MiB DDR4 AXI4 model and a behavioral 4-bit SDHC/SDXC card model,
+ * and drives the real tools/mp1-jtag/mp1-jtag.c CLI via its JTAG TAP backend.
+ */
+
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <vector>
+
+#include "Vmp_jtag_sd_sim_top.h"
+#include "verilated.h"
+
+extern "C" {
+#include "sd_helper_proto.h"
+
+typedef struct {
+	int unused;
+} jtag_ctx_t;
+
+int  mp1_jtag_main(int argc, char **argv);
+int  sim_jtag_open(jtag_ctx_t *j, const char *serial, uint32_t tck_hz);
+void sim_jtag_close(jtag_ctx_t *j);
+int  sim_jtag_select_user3(jtag_ctx_t *j);
+int  sim_jtag_cmd(jtag_ctx_t *j, uint8_t op, uint32_t arg, uint8_t *flags_out, uint32_t *data_out);
+int  sim_jtag_stream_write(jtag_ctx_t *j, uint32_t addr, const uint8_t *buf, size_t len);
+int  sim_jtag_stream_read(jtag_ctx_t *j, uint32_t addr, uint8_t *buf, size_t len);
+void sim_jtag_idle_tick(void);
+}
+
+/* ========================================================================= */
+/* CRC7 and CRC16-CCITT (matching SD Physical Layer Spec & mp_sdio_crc.v)    */
+/* ========================================================================= */
+static uint8_t sd_crc7(const uint8_t *data, size_t len)
+{
+	uint8_t crc = 0;
+	for (size_t i = 0; i < len; i++) {
+		uint8_t b = data[i];
+		for (int bit = 7; bit >= 0; bit--) {
+			uint8_t in = (uint8_t)((b >> bit) & 1u);
+			uint8_t fb = (uint8_t)(((crc >> 6) & 1u) ^ in);
+			crc = (uint8_t)((crc << 1) & 0x7Fu);
+			if (fb)
+				crc ^= 0x09u;
+		}
+	}
+	return crc;
+}
+
+static uint16_t sd_crc16_bit(uint16_t crc, uint8_t bit)
+{
+	uint8_t fb = (uint8_t)(((crc >> 15) & 1u) ^ (bit & 1u));
+	crc = (uint16_t)(crc << 1);
+	if (fb)
+		crc ^= 0x1021u;
+	return crc;
+}
+
+/* ========================================================================= */
+/* Behavioral 4-bit SDHC/SDXC Card Model (CSD v2.0)                          */
+/* ========================================================================= */
+struct SdCardModel {
+	uint32_t c_size = 0; /* (0 + 1) * 1024 = 1024 sectors (512 KiB) */
+	uint32_t capacity_sectors() const { return (c_size + 1u) * 1024u; }
+
+	std::vector<uint8_t> mem;
+	bool     bus4 = false;
+	bool     app_cmd = false;
+	uint16_t rca = 0x1234u;
+	uint8_t  prev_clk = 0;
+
+	/* CMD receiver */
+	bool     cmd_rx_active = false;
+	uint64_t cmd_shift = 0;
+	int      cmd_bits = 0;
+
+	/* CMD responder */
+	std::vector<uint8_t> cmd_tx_bits;
+	size_t   cmd_tx_pos = 0;
+	int      cmd_tx_delay = 0;
+
+	/* DAT read transmitter (card -> host) */
+	bool     rd_active = false;
+	bool     rd_multi = false;
+	uint32_t rd_lba = 0;
+	std::vector<uint8_t> dat_tx_nibbles;
+	size_t   dat_tx_pos = 0;
+	int      dat_tx_delay = 0;
+
+	/* DAT write receiver (host -> card) */
+	bool     wr_active = false;
+	bool     wr_multi = false;
+	uint32_t wr_lba = 0;
+	enum WrState { WR_WAIT_START, WR_DATA, WR_CRC, WR_STOP, WR_TOKEN, WR_BUSY } wr_state = WR_WAIT_START;
+	uint8_t  wr_buf[512];
+	int      wr_byte_idx = 0;
+	int      wr_step = 0;
+	uint8_t  wr_cur_byte = 0;
+	uint16_t wr_crc_calc[4] = {0, 0, 0, 0};
+	uint16_t wr_crc_rx[4] = {0, 0, 0, 0};
+	int      wr_bit_cnt = 0;
+	bool     wr_crc_ok = true;
+	int      wr_busy_cnt = 0;
+
+	/* Card output pin state (updated on falling edge of sd_clk) */
+	uint8_t  out_cmd_oe = 0;
+	uint8_t  out_cmd = 1;
+	uint8_t  out_dat_oe = 0;
+	uint8_t  out_dat = 0xFu;
+
+	/* Stats & fault injection */
+	uint32_t stat_read_cmds = 0;
+	uint32_t stat_write_cmds = 0;
+	uint32_t stat_blocks_read = 0;
+	uint32_t stat_blocks_written = 0;
+	bool     corrupt_en = false;
+	uint32_t corrupt_lba = 0;
+	uint32_t corrupt_off = 0;
+	uint8_t  corrupt_xor = 0;
+
+	void init(uint32_t c_size_val)
+	{
+		c_size = c_size_val;
+		mem.assign((size_t)capacity_sectors() * 512u, 0u);
+		reset_state();
+	}
+
+	void reset_state()
+	{
+		bus4 = false;
+		app_cmd = false;
+		prev_clk = 0;
+		cmd_rx_active = false;
+		cmd_shift = 0;
+		cmd_bits = 0;
+		cmd_tx_bits.clear();
+		cmd_tx_pos = 0;
+		cmd_tx_delay = 0;
+		rd_active = false;
+		rd_multi = false;
+		dat_tx_nibbles.clear();
+		dat_tx_pos = 0;
+		dat_tx_delay = 0;
+		wr_active = false;
+		wr_multi = false;
+		wr_state = WR_WAIT_START;
+		out_cmd_oe = 0;
+		out_cmd = 1;
+		out_dat_oe = 0;
+		out_dat = 0xFu;
+	}
+
+	void reset_stats()
+	{
+		stat_read_cmds = 0;
+		stat_write_cmds = 0;
+		stat_blocks_read = 0;
+		stat_blocks_written = 0;
+	}
+
+	void queue_resp48(uint8_t cmd_idx, uint32_t payload, bool with_crc)
+	{
+		uint8_t frame[6];
+		frame[0] = (uint8_t)(cmd_idx & 0x3Fu); /* start=0, dir=0, idx[5:0] */
+		frame[1] = (uint8_t)(payload >> 24);
+		frame[2] = (uint8_t)(payload >> 16);
+		frame[3] = (uint8_t)(payload >> 8);
+		frame[4] = (uint8_t)(payload);
+		uint8_t crc = with_crc ? sd_crc7(frame, 5) : 0x7Fu;
+		frame[5] = (uint8_t)((crc << 1) | 1u);
+
+		cmd_tx_bits.clear();
+		for (int i = 0; i < 6; i++)
+			for (int b = 7; b >= 0; b--)
+				cmd_tx_bits.push_back((uint8_t)((frame[i] >> b) & 1u));
+		cmd_tx_pos = 0;
+		cmd_tx_delay = 2;
+	}
+
+	void queue_resp136(const uint8_t payload15[15])
+	{
+		uint8_t crc = sd_crc7(payload15, 15);
+		cmd_tx_bits.clear();
+		/* Header byte: start=0, dir=0, reserved=6'b111111 -> 0x3F */
+		for (int b = 7; b >= 0; b--)
+			cmd_tx_bits.push_back((uint8_t)((0x3Fu >> b) & 1u));
+		for (int i = 0; i < 15; i++)
+			for (int b = 7; b >= 0; b--)
+				cmd_tx_bits.push_back((uint8_t)((payload15[i] >> b) & 1u));
+		uint8_t last = (uint8_t)((crc << 1) | 1u);
+		for (int b = 7; b >= 0; b--)
+			cmd_tx_bits.push_back((uint8_t)((last >> b) & 1u));
+		cmd_tx_pos = 0;
+		cmd_tx_delay = 2;
+	}
+
+	void prepare_read_block(uint32_t lba)
+	{
+		dat_tx_nibbles.clear();
+		dat_tx_pos = 0;
+		dat_tx_delay = 4;
+
+		uint16_t crc[4] = {0, 0, 0, 0};
+		const uint8_t *blk = &mem[(size_t)lba * 512u];
+
+		if (bus4) {
+			dat_tx_nibbles.push_back(0x0u); /* start bit on DAT[3:0] */
+			for (int i = 0; i < 512; i++) {
+				uint8_t hi = (uint8_t)((blk[i] >> 4) & 0xFu);
+				uint8_t lo = (uint8_t)(blk[i] & 0xFu);
+				dat_tx_nibbles.push_back(hi);
+				for (int g = 0; g < 4; g++)
+					crc[g] = sd_crc16_bit(crc[g], (uint8_t)((hi >> g) & 1u));
+				dat_tx_nibbles.push_back(lo);
+				for (int g = 0; g < 4; g++)
+					crc[g] = sd_crc16_bit(crc[g], (uint8_t)((lo >> g) & 1u));
+			}
+			for (int bit = 15; bit >= 0; bit--) {
+				uint8_t nib = 0;
+				for (int g = 0; g < 4; g++)
+					nib |= (uint8_t)(((crc[g] >> bit) & 1u) << g);
+				dat_tx_nibbles.push_back(nib);
+			}
+			dat_tx_nibbles.push_back(0xFu); /* stop bit */
+		} else {
+			dat_tx_nibbles.push_back(0xEu); /* start bit on DAT0 */
+			for (int i = 0; i < 512; i++) {
+				for (int bit = 7; bit >= 0; bit--) {
+					uint8_t b = (uint8_t)((blk[i] >> bit) & 1u);
+					dat_tx_nibbles.push_back((uint8_t)(0xEu | b));
+					crc[0] = sd_crc16_bit(crc[0], b);
+				}
+			}
+			for (int bit = 15; bit >= 0; bit--) {
+				uint8_t b = (uint8_t)((crc[0] >> bit) & 1u);
+				dat_tx_nibbles.push_back((uint8_t)(0xEu | b));
+			}
+			dat_tx_nibbles.push_back(0xFu); /* stop bit */
+		}
+		stat_blocks_read++;
+	}
+
+	void handle_command(uint8_t idx, uint32_t arg)
+	{
+		bool was_app = app_cmd;
+		app_cmd = false;
+
+		if (was_app) {
+			switch (idx) {
+			case 41: /* ACMD41: SD_SEND_OP_COND -> Ready + CCS=1 (SDHC/SDXC) */
+				queue_resp48(0x3Fu, 0xC0FF8000u, false);
+				return;
+			case 6:  /* ACMD6: SET_BUS_WIDTH */
+				bus4 = (arg == 2u);
+				queue_resp48(6u, 0x00000920u, true);
+				return;
+			default:
+				queue_resp48(idx, 0x00000900u, true);
+				return;
+			}
+		}
+
+		switch (idx) {
+		case 0: /* CMD0: GO_IDLE_STATE */
+			bus4 = false;
+			rd_active = false;
+			wr_active = false;
+			break;
+		case 8: /* CMD8: SEND_IF_COND */
+			queue_resp48(8u, arg & 0xFFFu, true);
+			break;
+		case 55: /* CMD55: APP_CMD */
+			app_cmd = true;
+			queue_resp48(55u, 0x00000920u, true);
+			break;
+		case 2: { /* CMD2: ALL_SEND_CID */
+			uint8_t cid[15] = {0x03, 'M', 'P', 'S', 'D', '1', 0x10, 0x01, 0x23, 0x45, 0x67, 0x00, 0x19, 0x01, 0x00};
+			queue_resp136(cid);
+			break;
+		}
+		case 3: /* CMD3: SEND_RELATIVE_ADDR */
+			queue_resp48(3u, ((uint32_t)rca << 16) | 0x0500u, true);
+			break;
+		case 9: { /* CMD9: SEND_CSD (CSD v2.0, C_SIZE in CSD[69:48]) */
+			uint8_t csd[15];
+			memset(csd, 0, sizeof(csd));
+			csd[0] = 0x40u; /* CSD_STRUCTURE = 1 (v2.0) in bits [127:126] */
+			csd[1] = 0x0Eu; /* TAAC */
+			csd[2] = 0x00u; /* NSAC */
+			csd[3] = 0x32u; /* TRAN_SPEED = 25 MHz */
+			csd[4] = 0x5Bu; /* CCC[11:4] */
+			csd[5] = 0x59u; /* CCC[3:0]=5, READ_BL_LEN=9 (512B) */
+			csd[6] = 0x00u;
+			/* CSD[69:48] = c_size: csd[7][5:0] = c_size[21:16], csd[8] = c_size[15:8], csd[9] = c_size[7:0] */
+			csd[7] = (uint8_t)((c_size >> 16) & 0x3Fu);
+			csd[8] = (uint8_t)((c_size >> 8) & 0xFFu);
+			csd[9] = (uint8_t)(c_size & 0xFFu);
+			csd[10] = 0x7Fu;
+			csd[11] = 0x80u;
+			csd[12] = 0x0Au;
+			csd[13] = 0x40u;
+			csd[14] = 0x00u;
+			queue_resp136(csd);
+			break;
+		}
+		case 7: /* CMD7: SELECT_CARD */
+			queue_resp48(7u, 0x00000900u, true);
+			break;
+		case 12: /* CMD12: STOP_TRANSMISSION */
+			rd_active = false;
+			rd_multi = false;
+			dat_tx_nibbles.clear();
+			wr_active = false;
+			wr_multi = false;
+			wr_state = WR_WAIT_START;
+			queue_resp48(12u, 0x00000900u, true);
+			break;
+		case 13: /* CMD13: SEND_STATUS */
+			queue_resp48(13u, 0x00000900u, true);
+			break;
+		case 16: /* CMD16: SET_BLOCKLEN */
+			queue_resp48(16u, 0x00000900u, true);
+			break;
+		case 17: /* CMD17: READ_SINGLE_BLOCK */
+		case 18: /* CMD18: READ_MULTIPLE_BLOCK */
+			stat_read_cmds++;
+			if (arg >= capacity_sectors()) {
+				queue_resp48(idx, 0x80000900u, true); /* OUT_OF_RANGE */
+			} else {
+				queue_resp48(idx, 0x00000900u, true);
+				rd_active = true;
+				rd_multi = (idx == 18);
+				rd_lba = arg;
+				prepare_read_block(rd_lba);
+			}
+			break;
+		case 24: /* CMD24: WRITE_BLOCK */
+		case 25: /* CMD25: WRITE_MULTIPLE_BLOCK */
+			stat_write_cmds++;
+			if (arg >= capacity_sectors()) {
+				queue_resp48(idx, 0x80000900u, true); /* OUT_OF_RANGE */
+			} else {
+				queue_resp48(idx, 0x00000900u, true);
+				wr_active = true;
+				wr_multi = (idx == 25);
+				wr_lba = arg;
+				wr_state = WR_WAIT_START;
+			}
+			break;
+		default:
+			queue_resp48(idx, 0x00000900u, true);
+			break;
+		}
+	}
+
+	void step(uint8_t sd_clk, uint8_t cmd_o, uint8_t cmd_oe, uint8_t dat_o, uint8_t dat_oe)
+	{
+		bool rising  = (prev_clk == 0 && sd_clk == 1);
+		bool falling = (prev_clk == 1 && sd_clk == 0);
+		prev_clk = sd_clk;
+
+		uint8_t cmd_line = cmd_oe ? cmd_o : 1u;
+		uint8_t dat_line = dat_oe ? (dat_o & 0xFu) : 0xFu;
+
+		if (rising) {
+			/* Sample host CMD line */
+			if (cmd_oe) {
+				if (!cmd_rx_active) {
+					if (cmd_line == 0u) {
+						cmd_rx_active = true;
+						cmd_shift = 0;
+						cmd_bits = 1;
+					}
+				} else {
+					cmd_shift = (cmd_shift << 1) | (uint64_t)(cmd_line & 1u);
+					cmd_bits++;
+					if (cmd_bits == 48) {
+						cmd_rx_active = false;
+						uint8_t idx = (uint8_t)((cmd_shift >> 40) & 0x3Fu);
+						uint32_t arg = (uint32_t)((cmd_shift >> 8) & 0xFFFFFFFFu);
+						handle_command(idx, arg);
+					}
+				}
+			}
+
+			/* Sample host DAT line during writes */
+			if (wr_active) {
+				switch (wr_state) {
+				case WR_WAIT_START:
+					if (dat_oe && ((bus4 && dat_line == 0x0u) || (!bus4 && (dat_line & 1u) == 0u))) {
+						wr_state = WR_DATA;
+						wr_byte_idx = 0;
+						wr_step = 0;
+						wr_cur_byte = 0;
+						for (int g = 0; g < 4; g++) {
+							wr_crc_calc[g] = 0;
+							wr_crc_rx[g] = 0;
+						}
+					}
+					break;
+				case WR_DATA:
+					if (bus4) {
+						for (int g = 0; g < 4; g++)
+							wr_crc_calc[g] = sd_crc16_bit(wr_crc_calc[g], (uint8_t)((dat_line >> g) & 1u));
+						if (wr_step == 0) {
+							wr_cur_byte = (uint8_t)(dat_line << 4);
+							wr_step = 1;
+						} else {
+							wr_buf[wr_byte_idx++] = (uint8_t)(wr_cur_byte | dat_line);
+							wr_step = 0;
+							if (wr_byte_idx == 512) {
+								wr_bit_cnt = 0;
+								wr_state = WR_CRC;
+							}
+						}
+					} else {
+						uint8_t b = dat_line & 1u;
+						wr_crc_calc[0] = sd_crc16_bit(wr_crc_calc[0], b);
+						wr_cur_byte = (uint8_t)((wr_cur_byte << 1) | b);
+						wr_step++;
+						if (wr_step == 8) {
+							wr_buf[wr_byte_idx++] = wr_cur_byte;
+							wr_step = 0;
+							if (wr_byte_idx == 512) {
+								wr_bit_cnt = 0;
+								wr_state = WR_CRC;
+							}
+						}
+					}
+					break;
+				case WR_CRC:
+					for (int g = 0; g < 4; g++)
+						wr_crc_rx[g] = (uint16_t)((wr_crc_rx[g] << 1) | ((dat_line >> g) & 1u));
+					wr_bit_cnt++;
+					if (wr_bit_cnt == 16)
+						wr_state = WR_STOP;
+					break;
+				case WR_STOP: {
+					bool ok = (wr_crc_rx[0] == wr_crc_calc[0]);
+					if (bus4) {
+						ok = ok && (wr_crc_rx[1] == wr_crc_calc[1])
+						        && (wr_crc_rx[2] == wr_crc_calc[2])
+						        && (wr_crc_rx[3] == wr_crc_calc[3])
+						        && (dat_line == 0xFu);
+					} else {
+						ok = ok && ((dat_line & 1u) == 1u);
+					}
+					wr_crc_ok = ok;
+					if (ok && wr_lba < capacity_sectors()) {
+						memcpy(&mem[(size_t)wr_lba * 512u], wr_buf, 512u);
+						if (corrupt_en && wr_lba == corrupt_lba && corrupt_off < 512u)
+							mem[(size_t)wr_lba * 512u + corrupt_off] ^= corrupt_xor;
+						stat_blocks_written++;
+					}
+					wr_bit_cnt = 0;
+					wr_state = WR_TOKEN;
+					break;
+				}
+				default:
+					break;
+				}
+			}
+		}
+
+		if (falling) {
+			/* Drive CMD response on falling edge */
+			if (cmd_tx_pos < cmd_tx_bits.size()) {
+				if (cmd_tx_delay > 0) {
+					cmd_tx_delay--;
+					out_cmd_oe = 0;
+					out_cmd = 1;
+				} else {
+					out_cmd_oe = 1;
+					out_cmd = cmd_tx_bits[cmd_tx_pos++];
+				}
+			} else {
+				out_cmd_oe = 0;
+				out_cmd = 1;
+			}
+
+			/* Drive DAT output on falling edge (read data OR write CRC token/busy) */
+			if (rd_active) {
+				if (dat_tx_delay > 0) {
+					dat_tx_delay--;
+					out_dat_oe = 0;
+					out_dat = 0xFu;
+				} else if (dat_tx_pos < dat_tx_nibbles.size()) {
+					out_dat_oe = 1;
+					out_dat = dat_tx_nibbles[dat_tx_pos++];
+					if (dat_tx_pos == dat_tx_nibbles.size()) {
+						if (rd_multi && (rd_lba + 1u) < capacity_sectors()) {
+							rd_lba++;
+							prepare_read_block(rd_lba);
+						} else {
+							rd_active = false;
+						}
+					}
+				} else {
+					out_dat_oe = 0;
+					out_dat = 0xFu;
+				}
+			} else if (wr_active && wr_state == WR_TOKEN) {
+				/* Wait 2 SD clocks, then send 5-bit CRC status token {0, 010/101, 1} on DAT0 */
+				static const uint8_t tok_ok[5]  = {0, 0, 1, 0, 1};
+				static const uint8_t tok_err[5] = {0, 1, 0, 1, 1};
+				if (wr_bit_cnt < 2) {
+					out_dat_oe = 0;
+					out_dat = 0xFu;
+				} else if (wr_bit_cnt < 7) {
+					uint8_t b = wr_crc_ok ? tok_ok[wr_bit_cnt - 2] : tok_err[wr_bit_cnt - 2];
+					out_dat_oe = 1;
+					out_dat = (uint8_t)(0xEu | b);
+				}
+				wr_bit_cnt++;
+				if (wr_bit_cnt == 7) {
+					wr_busy_cnt = 4;
+					wr_state = WR_BUSY;
+				}
+			} else if (wr_active && wr_state == WR_BUSY) {
+				if (wr_busy_cnt > 0) {
+					wr_busy_cnt--;
+					out_dat_oe = 1;
+					out_dat = 0xEu; /* DAT0 = 0 (busy) */
+				} else {
+					out_dat_oe = 0;
+					out_dat = 0xFu;
+					if (wr_multi && wr_crc_ok) {
+						wr_lba++;
+						wr_state = WR_WAIT_START;
+					} else {
+						wr_active = false;
+						wr_state = WR_WAIT_START;
+					}
+				}
+			} else {
+				out_dat_oe = 0;
+				out_dat = 0xFu;
+			}
+		}
+	}
+};
+
+/* ========================================================================= */
+/* Global Simulation Harness State (DUT + 2 MiB DDR4 + SD Card Model)        */
+/* ========================================================================= */
+static const size_t SIM_DDR_BYTES = 2u * 1024u * 1024u;
+static Vmp_jtag_sd_sim_top *g_dut = nullptr;
+static std::vector<uint8_t> g_ddr;
+static SdCardModel g_sd;
+static uint64_t g_cycles = 0;
+static uint64_t g_jtag_stream_wr_bytes = 0;
+static uint64_t g_jtag_stream_rd_bytes = 0;
+
+/* DDR4 256-bit AXI4 Slave state */
+struct DdrAxiState {
+	bool     aw_pend = false;
+	uint32_t aw_addr = 0;
+	uint8_t  aw_id = 0;
+	bool     b_valid = false;
+	uint8_t  b_id = 0;
+
+	bool     r_valid = false;
+	uint8_t  r_id = 0;
+	uint32_t r_data[8] = {0};
+} g_axi;
+
+static void step_clk(void)
+{
+	/* Drive SD card inputs into DUT */
+	g_dut->sd_cmd_i = g_sd.out_cmd_oe ? g_sd.out_cmd : 1u;
+	g_dut->sd_dat_i = g_sd.out_dat_oe ? g_sd.out_dat : 0xFu;
+
+	/* Drive DDR4 AXI4 slave responses */
+	g_dut->m_ddr_awready = (!g_axi.aw_pend && !g_axi.b_valid) ? 1u : 0u;
+	g_dut->m_ddr_wready  = (g_axi.aw_pend && !g_axi.b_valid) ? 1u : 0u;
+	g_dut->m_ddr_bvalid  = g_axi.b_valid ? 1u : 0u;
+	g_dut->m_ddr_bid     = g_axi.b_id;
+	g_dut->m_ddr_bresp   = 0u;
+
+	g_dut->m_ddr_arready = (!g_axi.r_valid) ? 1u : 0u;
+	g_dut->m_ddr_rvalid  = g_axi.r_valid ? 1u : 0u;
+	g_dut->m_ddr_rid     = g_axi.r_id;
+	g_dut->m_ddr_rresp   = 0u;
+	g_dut->m_ddr_rlast   = g_axi.r_valid ? 1u : 0u;
+	for (int i = 0; i < 8; i++)
+		g_dut->m_ddr_rdata[i] = g_axi.r_data[i];
+
+	g_dut->eval();
+
+	/* Capture AXI4 handshakes before rising edge */
+	bool aw_hs = g_dut->m_ddr_awvalid && g_dut->m_ddr_awready;
+	bool w_hs  = g_dut->m_ddr_wvalid  && g_dut->m_ddr_wready;
+	bool b_hs  = g_dut->m_ddr_bvalid  && g_dut->m_ddr_bready;
+	bool ar_hs = g_dut->m_ddr_arvalid && g_dut->m_ddr_arready;
+	bool r_hs  = g_dut->m_ddr_rvalid  && g_dut->m_ddr_rready;
+
+	uint32_t cap_awaddr = g_dut->m_ddr_awaddr & ~31u;
+	uint8_t  cap_awid   = g_dut->m_ddr_awid;
+	uint32_t cap_wdata[8];
+	for (int i = 0; i < 8; i++) cap_wdata[i] = g_dut->m_ddr_wdata[i];
+	uint32_t cap_wstrb  = g_dut->m_ddr_wstrb;
+	uint32_t cap_araddr = g_dut->m_ddr_araddr & ~31u;
+	uint8_t  cap_arid   = g_dut->m_ddr_arid;
+
+	/* Rising edge of clk */
+	g_dut->clk = 1;
+	g_dut->eval();
+
+	/* Update AXI4 DDR4 model */
+	if (b_hs)
+		g_axi.b_valid = false;
+	if (aw_hs) {
+		g_axi.aw_pend = true;
+		g_axi.aw_addr = cap_awaddr;
+		g_axi.aw_id   = cap_awid;
+	}
+	if (w_hs) {
+		uint32_t base = g_axi.aw_addr;
+		if (base + 32u <= SIM_DDR_BYTES) {
+			for (int b = 0; b < 32; b++) {
+				if ((cap_wstrb >> b) & 1u) {
+					uint8_t v = (uint8_t)((cap_wdata[b / 4] >> ((b % 4) * 8)) & 0xFFu);
+					g_ddr[base + (uint32_t)b] = v;
+				}
+			}
+		}
+		g_axi.aw_pend = false;
+		g_axi.b_valid = true;
+		g_axi.b_id    = g_axi.aw_id;
+	}
+	if (r_hs)
+		g_axi.r_valid = false;
+	if (ar_hs) {
+		uint32_t base = cap_araddr;
+		for (int w = 0; w < 8; w++) {
+			uint32_t val = 0;
+			if (base + 32u <= SIM_DDR_BYTES) {
+				for (int b = 0; b < 4; b++)
+					val |= (uint32_t)g_ddr[base + (uint32_t)(w * 4 + b)] << (b * 8);
+			}
+			g_axi.r_data[w] = val;
+		}
+		g_axi.r_id    = cap_arid;
+		g_axi.r_valid = true;
+	}
+
+	/* Step behavioral SD card model */
+	g_sd.step(g_dut->sd_clk_o, g_dut->sd_cmd_o, g_dut->sd_cmd_oe, g_dut->sd_dat_o, g_dut->sd_dat_oe);
+
+	/* Falling edge of clk */
+	g_dut->clk = 0;
+	g_dut->eval();
+	g_cycles++;
+}
+
+static void step_clks(int n)
+{
+	for (int i = 0; i < n; i++)
+		step_clk();
+}
+
+/* Drive 1 JTAG TCK pulse (4 periph_clk cycles per TCK -> 25 MHz TCK @ 100 MHz clk) */
+static uint8_t jtag_tck_pulse(uint8_t cap, uint8_t sh, uint8_t upd, uint8_t tdi_bit)
+{
+	g_dut->sel     = 1;
+	g_dut->capture = cap;
+	g_dut->shift   = sh;
+	g_dut->update  = upd;
+	g_dut->tdi     = tdi_bit & 1u;
+	g_dut->tck     = 0;
+	step_clks(2);
+	uint8_t tdo_sample = g_dut->tdo;
+	g_dut->tck     = 1;
+	step_clks(2);
+	g_dut->tck     = 0;
+	g_dut->capture = 0;
+	g_dut->shift   = 0;
+	g_dut->update  = 0;
+	return tdo_sample;
+}
+
+/* ========================================================================= */
+/* MP1_JTAG_SIM Backend (called directly by tools/mp1-jtag/mp1-jtag.c)       */
+/* ========================================================================= */
+extern "C" {
+
+int sim_jtag_open(jtag_ctx_t *j, const char *serial, uint32_t tck_hz)
+{
+	(void)serial;
+	(void)tck_hz;
+	memset(j, 0, sizeof(*j));
+	return 0;
+}
+
+void sim_jtag_close(jtag_ctx_t *j)
+{
+	(void)j;
+}
+
+int sim_jtag_select_user3(jtag_ctx_t *j)
+{
+	(void)j;
+	step_clks(8);
+	return 0;
+}
+
+int sim_jtag_cmd(jtag_ctx_t *j, uint8_t op, uint32_t arg, uint8_t *flags_out, uint32_t *data_out)
+{
+	(void)j;
+	uint64_t tx = (uint64_t)op | ((uint64_t)arg << 8);
+	uint64_t rx = 0;
+
+	jtag_tck_pulse(1, 0, 0, 0); /* Capture-DR */
+	for (int b = 0; b < 40; b++) {
+		uint8_t tdo = jtag_tck_pulse(0, 1, 0, (uint8_t)((tx >> b) & 1u));
+		rx |= ((uint64_t)tdo << b);
+	}
+	jtag_tck_pulse(0, 0, 1, 0); /* Update-DR */
+	step_clks(8);
+
+	if (flags_out) *flags_out = (uint8_t)(rx & 0xFFu);
+	if (data_out)  *data_out  = (uint32_t)((rx >> 8) & 0xFFFFFFFFu);
+	return 0;
+}
+
+int sim_jtag_stream_write(jtag_ctx_t *j, uint32_t addr, const uint8_t *buf, size_t len)
+{
+	uint8_t fl = 0;
+	uint32_t data = 0;
+	g_jtag_stream_wr_bytes += len;
+
+	if (sim_jtag_cmd(j, 0x01, addr & 0x3FFFFFFFu, &fl, &data) < 0) return -1;
+	if (sim_jtag_cmd(j, 0x10, 0, &fl, &data) < 0) return -1;
+
+	jtag_tck_pulse(1, 0, 0, 0); /* Capture-DR */
+	for (size_t i = 0; i < len; i++) {
+		for (int b = 0; b < 8; b++)
+			jtag_tck_pulse(0, 1, 0, (uint8_t)((buf[i] >> b) & 1u));
+	}
+	jtag_tck_pulse(0, 0, 1, 0); /* Update-DR -> disarms stream mode */
+	for (int k = 0; k < 16; k++)
+		jtag_tck_pulse(0, 0, 0, 0); /* RTI idle TCKs for sync_ack */
+	return 0;
+}
+
+int sim_jtag_stream_read(jtag_ctx_t *j, uint32_t addr, uint8_t *buf, size_t len)
+{
+	uint8_t fl = 0;
+	uint32_t data = 0;
+	g_jtag_stream_rd_bytes += len;
+
+	if (sim_jtag_cmd(j, 0x01, addr & 0x3FFFFFFFu, &fl, &data) < 0) return -1;
+	if (sim_jtag_cmd(j, 0x11, 0, &fl, &data) < 0) return -1;
+	/* 24 idle TCK cycles so DDR4 prefetch completes and sync_ack settles (matches mp1-jtag.c) */
+	for (int k = 0; k < 24; k++)
+		jtag_tck_pulse(0, 0, 0, 0);
+
+	jtag_tck_pulse(1, 0, 0, 0); /* Capture-DR */
+	for (size_t i = 0; i < len; i++) {
+		uint8_t byte_val = 0;
+		for (int b = 0; b < 8; b++) {
+			uint8_t tdo = jtag_tck_pulse(0, 1, 0, 0);
+			byte_val |= (uint8_t)(tdo << b);
+		}
+		buf[i] = byte_val;
+	}
+	jtag_tck_pulse(0, 0, 1, 0); /* Update-DR -> disarms stream mode */
+	for (int k = 0; k < 16; k++)
+		jtag_tck_pulse(0, 0, 0, 0); /* RTI idle TCKs for trailing prefetch & sync_ack */
+	return 0;
+}
+
+void sim_jtag_idle_tick(void)
+{
+	/* Advance CPU & SDIO by 2000 cycles while host polls */
+	step_clks(2000);
+}
+
+} /* extern "C" */
+
+/* ========================================================================= */
+/* Test Helpers                                                              */
+/* ========================================================================= */
+static int run_cli(const std::vector<std::string> &args)
+{
+	std::vector<char *> argv;
+	for (const auto &s : args)
+		argv.push_back(const_cast<char *>(s.c_str()));
+	return mp1_jtag_main((int)argv.size(), argv.data());
+}
+
+static bool verify_file_matches_sd(const std::string &path, uint32_t lba, uint32_t sectors)
+{
+	FILE *fp = fopen(path.c_str(), "rb");
+	if (!fp) {
+		fprintf(stderr, "FAIL: cannot open %s\n", path.c_str());
+		return false;
+	}
+	size_t expected_len = (size_t)sectors * 512u;
+	std::vector<uint8_t> got(expected_len);
+	size_t n = fread(got.data(), 1, expected_len, fp);
+	int extra = fgetc(fp);
+	fclose(fp);
+	if (n != expected_len || extra != EOF) {
+		fprintf(stderr, "FAIL: file size mismatch (got %zu, expected %zu)\n", n, expected_len);
+		return false;
+	}
+	const uint8_t *ref = &g_sd.mem[(size_t)lba * 512u];
+	for (size_t i = 0; i < expected_len; i++) {
+		if (got[i] != ref[i]) {
+			fprintf(stderr, "FAIL: data mismatch at byte %zu (lba=%u off=%zu): got 0x%02x expected 0x%02x\n",
+				i, lba + (uint32_t)(i / 512u), i % 512u, got[i], ref[i]);
+			return false;
+		}
+	}
+	return true;
+}
+
+/* Direct mailbox test to prove bare-metal helper itself rejects OOB and overflow */
+static bool test_helper_direct_oob_overflow(void)
+{
+	jtag_ctx_t j;
+	sim_jtag_open(&j, nullptr, 0);
+	sim_jtag_select_user3(&j);
+
+	/* Boot helper by running a 1-sector read or direct boot via JTAG */
+	uint8_t fl = 0;
+	uint32_t data = 0;
+
+	/* Release CPU (helper binary is already in DDR from prior test) */
+	uint8_t zeros[128] = {0};
+	sim_jtag_stream_write(&j, SDH_DDR_REQ_OFF, zeros, sizeof(zeros));
+	sim_jtag_cmd(&j, 0x02, (1u << 3) | 0x04u, &fl, &data); /* run */
+
+	bool ready = false;
+	for (int t = 0; t < 2000; t++) {
+		sim_jtag_cmd(&j, 0x01, SDH_DDR_RESP_OFF, &fl, &data);
+		sim_jtag_cmd(&j, 0x04, 0, &fl, &data);
+		step_clks(20);
+		sim_jtag_cmd(&j, 0x05, 0, &fl, &data);
+		sim_jtag_cmd(&j, 0x05, 0, &fl, &data);
+		if (data == SDH_READY_MAGIC) { ready = true; break; }
+		sim_jtag_idle_tick();
+	}
+	if (!ready) {
+		fprintf(stderr, "FAIL [direct OOB]: helper not ready\n");
+		return false;
+	}
+
+	auto send_mbox = [&](uint32_t seq, const sdh_req_t &req_in, sdh_resp_t &resp_out) -> bool {
+		sdh_req_t r = req_in;
+		r.seq = seq - 1u;
+		sim_jtag_stream_write(&j, SDH_DDR_REQ_OFF, (const uint8_t *)&r, sizeof(r));
+		sim_jtag_cmd(&j, 0x01, SDH_DDR_REQ_OFF, &fl, &data);
+		sim_jtag_cmd(&j, 0x03, seq, &fl, &data);
+		for (int t = 0; t < 5000; t++) {
+			sim_jtag_cmd(&j, 0x01, SDH_DDR_RESP_OFF + 4u, &fl, &data);
+			sim_jtag_cmd(&j, 0x04, 0, &fl, &data);
+			step_clks(20);
+			sim_jtag_cmd(&j, 0x05, 0, &fl, &data);
+			sim_jtag_cmd(&j, 0x05, 0, &fl, &data);
+			if (data == seq) {
+				sim_jtag_stream_read(&j, SDH_DDR_RESP_OFF, (uint8_t *)&resp_out, sizeof(resp_out));
+				return true;
+			}
+			sim_jtag_idle_tick();
+		}
+		return false;
+	};
+
+	sdh_req_t req;
+	sdh_resp_t resp;
+
+	/* 1) INIT */
+	memset(&req, 0, sizeof(req));
+	req.cmd = SDH_CMD_INIT;
+	if (!send_mbox(1, req, resp) || resp.status != SDH_OK || resp.capacity != 1024ULL) {
+		fprintf(stderr, "FAIL [direct OOB]: INIT failed (status=%u cap=%llu)\n",
+			resp.status, (unsigned long long)resp.capacity);
+		return false;
+	}
+
+	g_sd.reset_stats();
+
+	/* 2) Direct helper OOB: lba=1023, count=2 -> lba+count=1025 > 1024 */
+	memset(&req, 0, sizeof(req));
+	req.cmd = SDH_CMD_READ;
+	req.lba = 1023ULL;
+	req.count = 2u;
+	req.data_off = SDH_DDR_DATA_OFF;
+	if (!send_mbox(2, req, resp) || resp.status != SDH_ERR_OOB || g_sd.stat_read_cmds != 0) {
+		fprintf(stderr, "FAIL [direct OOB]: expected SDH_ERR_OOB (5) & 0 SD cmds, got status=%u cmds=%u\n",
+			resp.status, g_sd.stat_read_cmds);
+		return false;
+	}
+
+	/* 3) Direct helper integer overflow: lba=UINT64_MAX, count=1 */
+	memset(&req, 0, sizeof(req));
+	req.cmd = SDH_CMD_READ;
+	req.lba = UINT64_MAX;
+	req.count = 1u;
+	req.data_off = SDH_DDR_DATA_OFF;
+	if (!send_mbox(3, req, resp) || resp.status != SDH_ERR_OOB || g_sd.stat_read_cmds != 0) {
+		fprintf(stderr, "FAIL [direct overflow]: expected SDH_ERR_OOB (5) & 0 SD cmds, got status=%u cmds=%u\n",
+			resp.status, g_sd.stat_read_cmds);
+		return false;
+	}
+
+	/* Halt CPU */
+	sim_jtag_cmd(&j, 0x02, (1u << 3) | 0x05u, &fl, &data);
+	step_clks(20);
+	return true;
+}
+
+int main(int argc, char **argv)
+{
+	Verilated::commandArgs(argc, argv);
+	std::string tmpdir = "build/tmp";
+	for (int i = 1; i < argc; i++) {
+		if (strncmp(argv[i], "--tmpdir=", 9) == 0)
+			tmpdir = argv[i] + 9;
+	}
+
+	g_ddr.assign(SIM_DDR_BYTES, 0xAAu); /* Pre-poison DDR to catch cache coherence bugs */
+	g_sd.init(0u); /* CSD v2.0 C_SIZE=0 -> 1024 sectors (512 KiB) */
+
+	/* Populate SD card with deterministic LBA-tagged pattern */
+	for (uint32_t s = 0; s < g_sd.capacity_sectors(); s++) {
+		uint8_t *p = &g_sd.mem[(size_t)s * 512u];
+		for (uint32_t b = 0; b < 512u; b++) {
+			p[b] = (uint8_t)(((s * 131u) ^ (b * 17u) ^ (s >> 3) ^ 0x5Au) & 0xFFu);
+		}
+	}
+
+	g_dut = new Vmp_jtag_sd_sim_top;
+	g_dut->clk     = 0;
+	g_dut->rst_n   = 0;
+	g_dut->tck     = 0;
+	g_dut->tdi     = 0;
+	g_dut->sel     = 0;
+	g_dut->capture = 0;
+	g_dut->shift   = 0;
+	g_dut->update  = 0;
+	g_dut->sd_cmd_i = 1;
+	g_dut->sd_dat_i = 0xF;
+	step_clks(20);
+	g_dut->rst_n = 1;
+	step_clks(20);
+
+	int errs = 0;
+
+	/* Test 1: Multi-block & multi-chunk sd-read (12 sectors in 3x4-sector chunks, LBA 5..16) */
+	printf("=== [Test 1] sd-read multi-block + multi-chunk + cache coherence (LBA 5, 12 sectors, chunk=4) ===\n");
+	std::string out1 = tmpdir + "/sd_read_t1.bin";
+	g_sd.reset_stats();
+	int rc1 = run_cli({"mp1-jtag", "sd-read", "5", "12", out1, "--chunk-sectors", "4"});
+	if (rc1 != 0 || !verify_file_matches_sd(out1, 5, 12) || g_sd.stat_blocks_read < 12) {
+		fprintf(stderr, "FAIL [Test 1]: rc=%d blocks_read=%u\n", rc1, g_sd.stat_blocks_read);
+		errs++;
+	} else {
+		printf("PASS [Test 1]: 12 sectors (3 chunks) matched byte-for-byte!\n");
+	}
+
+	/* Test 2: Single-block sd-read at exact last sector (LBA 1023, 1 sector) */
+	printf("=== [Test 2] sd-read single-block at end-of-card boundary (LBA 1023, 1 sector) ===\n");
+	std::string out2 = tmpdir + "/sd_read_t2.bin";
+	g_sd.reset_stats();
+	int rc2 = run_cli({"mp1-jtag", "sd-read", "1023", "1", out2});
+	if (rc2 != 0 || !verify_file_matches_sd(out2, 1023, 1) || g_sd.stat_blocks_read != 1) {
+		fprintf(stderr, "FAIL [Test 2]: rc=%d blocks_read=%u\n", rc2, g_sd.stat_blocks_read);
+		errs++;
+	} else {
+		printf("PASS [Test 2]: LBA 1023 matched byte-for-byte!\n");
+	}
+
+	/* Test 3: Host CLI OOB rejection (LBA 1020 + 10 = 1030 > 1024) */
+	printf("=== [Test 3] sd-read host CLI OOB rejection (LBA 1020, 10 sectors > 1024) ===\n");
+	std::string out3 = tmpdir + "/sd_read_t3.bin";
+	g_sd.reset_stats();
+	int rc3 = run_cli({"mp1-jtag", "sd-read", "1020", "10", out3});
+	if (rc3 == 0 || g_sd.stat_read_cmds != 0) {
+		fprintf(stderr, "FAIL [Test 3]: expected non-zero rc & 0 SD reads, got rc=%d reads=%u\n",
+			rc3, g_sd.stat_read_cmds);
+		errs++;
+	} else {
+		printf("PASS [Test 3]: host CLI rejected OOB with rc=%d and 0 SD read commands!\n", rc3);
+	}
+
+	/* Test 4: Host CLI integer overflow rejection (LBA UINT64_MAX, count 2) */
+	printf("=== [Test 4] sd-read host CLI integer overflow rejection ===\n");
+	g_sd.reset_stats();
+	int rc4 = run_cli({"mp1-jtag", "sd-read", "0xffffffffffffffff", "2", out3});
+	if (rc4 == 0 || g_sd.stat_read_cmds != 0) {
+		fprintf(stderr, "FAIL [Test 4]: expected non-zero rc & 0 SD reads, got rc=%d reads=%u\n",
+			rc4, g_sd.stat_read_cmds);
+		errs++;
+	} else {
+		printf("PASS [Test 4]: host CLI rejected overflow with rc=%d and 0 SD read commands!\n", rc4);
+	}
+
+	/* Test 5: Direct bare-metal helper OOB & overflow rejection */
+	printf("=== [Test 5] Bare-metal helper direct OOB & overflow rejection ===\n");
+	if (!test_helper_direct_oob_overflow()) {
+		errs++;
+	} else {
+		printf("PASS [Test 5]: bare-metal helper rejected OOB & overflow with SDH_ERR_OOB and 0 SD reads!\n");
+	}
+
+	delete g_dut;
+
+	if (errs == 0) {
+		printf("ALL TESTS PASSED (cycles=%llu)\n", (unsigned long long)g_cycles);
+		return 0;
+	}
+	fprintf(stderr, "FAILED (%d errors)\n", errs);
+	return 1;
+}
