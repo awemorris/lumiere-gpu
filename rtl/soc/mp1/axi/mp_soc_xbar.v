@@ -56,10 +56,11 @@
  * 1. mp_mmio_demux: 36-bit AXI4-Lite 1-to-9 Decoder + DECERR/SLVERR Guard
  * ============================================================================ */
 module mp_mmio_demux #(
-	parameter        A_W              = 36,
-	parameter [15:0] MMIO_TIMEOUT     = 16'd4096,
-	parameter        HAS_SLAVE_RST_IN = 0,
-	parameter        ENABLE_PCIERP    = 1
+	parameter        A_W               = 36,
+	parameter [21:0] MMIO_TIMEOUT      = 22'd4096,
+	parameter [21:0] PCIE_MMIO_TIMEOUT = 22'd2_000_000,
+	parameter        HAS_SLAVE_RST_IN  = 0,
+	parameter        ENABLE_PCIERP     = 1
 ) (
 	input  wire           clk,
 	input  wire           rst_n,
@@ -217,7 +218,7 @@ module mp_mmio_demux #(
 	reg           w_done_q;
 	reg           s_aw_cap_q;
 	reg           s_w_cap_q;
-	reg [15:0]    w_to_cnt_q;
+	reg [21:0]    w_to_cnt_q;
 	reg [8:0]     w_drain_q;
 
 	assign s_awready = (wst_q == W_IDLE) && !s_aw_cap_q;
@@ -246,13 +247,16 @@ module mp_mmio_demux #(
 		endcase
 	end
 
-	wire cur_m_awready = (wsel_q < 4'd9) ? m_awready_vec[wsel_q] : 1'b1;
-	wire cur_m_wready  = (wsel_q < 4'd9) ? m_wready_vec[wsel_q]  : 1'b1;
-	wire cur_m_bvalid  = (wsel_q < 4'd9) ? m_bvalid_vec[wsel_q]  : 1'b1;
-	wire cur_w_in_rst  = (wsel_q < 4'd9) ? slave_in_rst[wsel_q]  : 1'b0;
+	wire cur_m_awready  = (wsel_q < 4'd9) ? m_awready_vec[wsel_q] : 1'b1;
+	wire cur_m_wready   = (wsel_q < 4'd9) ? m_wready_vec[wsel_q]  : 1'b1;
+	wire cur_m_bvalid   = (wsel_q < 4'd9) ? m_bvalid_vec[wsel_q]  : 1'b1;
+	wire cur_w_in_rst   = (wsel_q < 4'd9) ? slave_in_rst[wsel_q]  : 1'b0;
+	wire cur_w_draining = (wsel_q < 4'd9) ? w_drain_q[wsel_q]     : 1'b0;
+	wire [21:0] cur_w_timeout = ((wsel_q == SEL_PCIE_CSR) || (wsel_q == SEL_PCIE_ECAM))
+		? PCIE_MMIO_TIMEOUT : MMIO_TIMEOUT;
 
-	wire fwd_aw = (wst_q == W_FWD) && !aw_done_q && !cur_w_in_rst;
-	wire fwd_w  = (wst_q == W_FWD) && !w_done_q  && !cur_w_in_rst;
+	wire fwd_aw = (wst_q == W_FWD) && !aw_done_q && !cur_w_in_rst && !cur_w_draining;
+	wire fwd_w  = (wst_q == W_FWD) && !w_done_q  && !cur_w_in_rst && !cur_w_draining;
 	wire fwd_b  = (wst_q == W_WAIT);
 
 	assign m0_awaddr = waddr_q[14:0]; assign m0_awprot = wprot_q; assign m0_awvalid = fwd_aw && (wsel_q == SEL_BOOTROM);
@@ -308,7 +312,7 @@ module mp_mmio_demux #(
 			w_done_q   <= 1'b0;
 			s_aw_cap_q <= 1'b0;
 			s_w_cap_q  <= 1'b0;
-			w_to_cnt_q <= 16'd0;
+			w_to_cnt_q <= 22'd0;
 			w_drain_q  <= 9'd0;
 			s_bvalid   <= 1'b0;
 			s_bresp    <= 2'b00;
@@ -339,7 +343,7 @@ module mp_mmio_demux #(
 						wsel_q     <= w_dec_sel;
 						aw_done_q  <= 1'b0;
 						w_done_q   <= 1'b0;
-						w_to_cnt_q <= 16'd0;
+						w_to_cnt_q <= 22'd0;
 						if (w_dec_sel == SEL_DECERR) begin
 							s_bvalid <= 1'b1;
 							s_bresp  <= 2'b11; /* DECERR */
@@ -360,23 +364,21 @@ module mp_mmio_demux #(
 						s_bresp  <= 2'b10; /* SLVERR: reset during forward */
 						wst_q    <= W_RESP;
 					end else begin
-						if (!aw_done_q && cur_m_awready)
+						if (!cur_w_draining && !aw_done_q && cur_m_awready)
 							aw_done_q <= 1'b1;
-						if (!w_done_q && cur_m_wready)
+						if (!cur_w_draining && !w_done_q && cur_m_wready)
 							w_done_q <= 1'b1;
-						if ((aw_done_q || cur_m_awready) && (w_done_q || cur_m_wready)) begin
-							w_to_cnt_q        <= 16'd0;
-							if (wsel_q < 4'd9)
-								w_drain_q[wsel_q] <= 1'b0;
-							wst_q             <= W_WAIT;
-						end else if (w_to_cnt_q >= MMIO_TIMEOUT) begin
+						if (!cur_w_draining && (aw_done_q || cur_m_awready) && (w_done_q || cur_m_wready)) begin
+							w_to_cnt_q <= 22'd0;
+							wst_q      <= W_WAIT;
+						end else if (w_to_cnt_q >= cur_w_timeout) begin
 							s_bvalid <= 1'b1;
 							s_bresp  <= 2'b10; /* SLVERR: slave stalled/unresponsive */
 							if ((aw_done_q || w_done_q) && (wsel_q < 4'd9))
 								w_drain_q[wsel_q] <= 1'b1;
 							wst_q    <= W_RESP;
 						end else begin
-							w_to_cnt_q <= w_to_cnt_q + 16'd1;
+							w_to_cnt_q <= w_to_cnt_q + 22'd1;
 						end
 					end
 				end
@@ -390,14 +392,14 @@ module mp_mmio_demux #(
 						s_bvalid <= 1'b1;
 						s_bresp  <= 2'b10; /* SLVERR: target entered reset */
 						wst_q    <= W_RESP;
-					end else if (w_to_cnt_q >= MMIO_TIMEOUT) begin
+					end else if (w_to_cnt_q >= cur_w_timeout) begin
 						s_bvalid <= 1'b1;
 						s_bresp  <= 2'b10; /* SLVERR: B response timeout */
 						if (wsel_q < 4'd9)
 							w_drain_q[wsel_q] <= 1'b1;
 						wst_q    <= W_RESP;
 					end else begin
-						w_to_cnt_q <= w_to_cnt_q + 16'd1;
+						w_to_cnt_q <= w_to_cnt_q + 22'd1;
 					end
 				end
 
@@ -421,7 +423,7 @@ module mp_mmio_demux #(
 	reg [3:0]  rsel_q;
 	reg [27:0] raddr_q;
 	reg [2:0]  rprot_q;
-	reg [15:0] r_to_cnt_q;
+	reg [21:0] r_to_cnt_q;
 	reg [8:0]  r_drain_q;
 
 	assign s_arready = (rst_q == R_IDLE);
@@ -429,9 +431,12 @@ module mp_mmio_demux #(
 	wire [8:0] m_arready_vec = {m8_arready, m7_arready, m6_arready, m5_arready, m4_arready, m3_arready, m2_arready, m1_arready, m0_arready};
 	wire [8:0] m_rvalid_vec  = {m8_rvalid,  m7_rvalid,  m6_rvalid,  m5_rvalid,  m4_rvalid,  m3_rvalid,  m2_rvalid,  m1_rvalid,  m0_rvalid};
 
-	wire cur_m_arready = (rsel_q < 4'd9) ? m_arready_vec[rsel_q] : 1'b1;
-	wire cur_m_rvalid  = (rsel_q < 4'd9) ? m_rvalid_vec[rsel_q]  : 1'b1;
-	wire cur_r_in_rst  = (rsel_q < 4'd9) ? slave_in_rst[rsel_q]  : 1'b0;
+	wire cur_m_arready  = (rsel_q < 4'd9) ? m_arready_vec[rsel_q] : 1'b1;
+	wire cur_m_rvalid   = (rsel_q < 4'd9) ? m_rvalid_vec[rsel_q]  : 1'b1;
+	wire cur_r_in_rst   = (rsel_q < 4'd9) ? slave_in_rst[rsel_q]  : 1'b0;
+	wire cur_r_draining = (rsel_q < 4'd9) ? r_drain_q[rsel_q]     : 1'b0;
+	wire [21:0] cur_r_timeout = ((rsel_q == SEL_PCIE_CSR) || (rsel_q == SEL_PCIE_ECAM))
+		? PCIE_MMIO_TIMEOUT : MMIO_TIMEOUT;
 
 	reg [31:0] cur_m_rdata;
 	reg [1:0]  cur_m_rresp;
@@ -450,7 +455,7 @@ module mp_mmio_demux #(
 		endcase
 	end
 
-	wire fwd_ar = (rst_q == R_FWD) && !cur_r_in_rst;
+	wire fwd_ar = (rst_q == R_FWD) && !cur_r_in_rst && !cur_r_draining;
 	wire fwd_r  = (rst_q == R_WAIT);
 
 	assign m0_araddr = raddr_q[14:0]; assign m0_arprot = rprot_q; assign m0_arvalid = fwd_ar && (rsel_q == SEL_BOOTROM);   assign m0_rready = (fwd_r && (rsel_q == SEL_BOOTROM))   || r_drain_q[0];
@@ -473,7 +478,7 @@ module mp_mmio_demux #(
 			rsel_q     <= SEL_DECERR;
 			raddr_q    <= 28'd0;
 			rprot_q    <= 3'd0;
-			r_to_cnt_q <= 16'd0;
+			r_to_cnt_q <= 22'd0;
 			r_drain_q  <= 9'd0;
 			s_rvalid   <= 1'b0;
 			s_rdata    <= 32'd0;
@@ -493,7 +498,7 @@ module mp_mmio_demux #(
 						raddr_q    <= s_araddr[27:0];
 						rprot_q    <= s_arprot;
 						rsel_q     <= r_dec_sel;
-						r_to_cnt_q <= 16'd0;
+						r_to_cnt_q <= 22'd0;
 						if (r_dec_sel == SEL_DECERR) begin
 							s_rvalid <= 1'b1;
 							s_rdata  <= 32'hDEAD_BEEF;
@@ -516,18 +521,16 @@ module mp_mmio_demux #(
 						s_rdata  <= 32'hDEAD_BEEF;
 						s_rresp  <= 2'b10; /* SLVERR */
 						rst_q    <= R_RESP;
-					end else if (cur_m_arready) begin
-						r_to_cnt_q        <= 16'd0;
-						if (rsel_q < 4'd9)
-							r_drain_q[rsel_q] <= 1'b0;
-						rst_q             <= R_WAIT;
-					end else if (r_to_cnt_q >= MMIO_TIMEOUT) begin
+					end else if (!cur_r_draining && cur_m_arready) begin
+						r_to_cnt_q <= 22'd0;
+						rst_q      <= R_WAIT;
+					end else if (r_to_cnt_q >= cur_r_timeout) begin
 						s_rvalid <= 1'b1;
 						s_rdata  <= 32'hDEAD_BEEF;
 						s_rresp  <= 2'b10; /* SLVERR: AR stalled/unresponsive */
 						rst_q    <= R_RESP;
 					end else begin
-						r_to_cnt_q <= r_to_cnt_q + 16'd1;
+						r_to_cnt_q <= r_to_cnt_q + 22'd1;
 					end
 				end
 
@@ -542,7 +545,7 @@ module mp_mmio_demux #(
 						s_rdata  <= 32'hDEAD_BEEF;
 						s_rresp  <= 2'b10; /* SLVERR: target entered reset */
 						rst_q    <= R_RESP;
-					end else if (r_to_cnt_q >= MMIO_TIMEOUT) begin
+					end else if (r_to_cnt_q >= cur_r_timeout) begin
 						s_rvalid <= 1'b1;
 						s_rdata  <= 32'hDEAD_BEEF;
 						s_rresp  <= 2'b10; /* SLVERR: R response timeout */
@@ -550,7 +553,7 @@ module mp_mmio_demux #(
 							r_drain_q[rsel_q] <= 1'b1;
 						rst_q    <= R_RESP;
 					end else begin
-						r_to_cnt_q <= r_to_cnt_q + 16'd1;
+						r_to_cnt_q <= r_to_cnt_q + 22'd1;
 					end
 				end
 
@@ -2413,11 +2416,12 @@ endmodule
  * 5. mp_soc_xbar: Unified Moonphaser SoC Interconnect Top
  * ============================================================================ */
 module mp_soc_xbar #(
-	parameter        A_W              = 36,
-	parameter [15:0] MMIO_TIMEOUT     = 16'd4096,
-	parameter [15:0] W_BEAT_TIMEOUT   = 16'd128,
-	parameter        HAS_SLAVE_RST_IN = 0,
-	parameter        ENABLE_PCIERP    = 1
+	parameter        A_W               = 36,
+	parameter [21:0] MMIO_TIMEOUT      = 22'd4096,
+	parameter [21:0] PCIE_MMIO_TIMEOUT = 22'd2_000_000,
+	parameter [15:0] W_BEAT_TIMEOUT    = 16'd128,
+	parameter        HAS_SLAVE_RST_IN  = 0,
+	parameter        ENABLE_PCIERP     = 1
 ) (
 	input  wire           clk,
 	input  wire           rst_n,
@@ -2826,10 +2830,11 @@ module mp_soc_xbar #(
 	);
 
 	mp_mmio_demux #(
-		.A_W             (A_W),
-		.MMIO_TIMEOUT    (MMIO_TIMEOUT),
-		.HAS_SLAVE_RST_IN(HAS_SLAVE_RST_IN),
-		.ENABLE_PCIERP   (ENABLE_PCIERP)
+		.A_W              (A_W),
+		.MMIO_TIMEOUT     (MMIO_TIMEOUT),
+		.PCIE_MMIO_TIMEOUT(PCIE_MMIO_TIMEOUT),
+		.HAS_SLAVE_RST_IN (HAS_SLAVE_RST_IN),
+		.ENABLE_PCIERP    (ENABLE_PCIERP)
 	) u_mmio_demux (
 		.clk           (clk),          .rst_n         (rst_n),
 		.slave_in_rst_i({pcie_in_rst, pcie_in_rst, gpu_in_rst, eth_in_rst, sdio_in_rst, 4'b0000}),
