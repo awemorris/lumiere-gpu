@@ -135,8 +135,13 @@ module mp_jtag_ddr_mux (
 	input  wire         m_rvalid,
 	output wire         m_rready
 );
-	/* Gate S0 grants whenever reset is requested or active */
-	wire s0_en = !soc_rst_req_i && soc_rst_n_o;
+	/* Latch halt request until soc_rst_n_o has asserted 0 for >= 4 cycles */
+	reg       soc_rst_latched;
+	reg [1:0] rst_min_cnt;
+	wire      rst_pend = soc_rst_req_i || soc_rst_latched;
+
+	/* Gate S0 grants whenever reset is requested, latched, or active */
+	wire s0_en = !rst_pend && soc_rst_n_o;
 
 	/* --------------------------------------------------------------------
 	 * Write Channel Arbiter (1 transaction in flight + S0 stall pad/drain)
@@ -197,11 +202,13 @@ module mp_jtag_ddr_mux (
 						w_state <= W_RESP;
 					else if (w_beats_rem != 8'd0)
 						w_beats_rem <= w_beats_rem - 8'd1;
-				end else if (!w_sel && soc_rst_req_i && !w_pad_mode) begin
+				end else if (!w_sel && !s0_wvalid && rst_pend && !w_pad_mode) begin
 					if (w_stall_cnt == 7'd64)
 						w_pad_mode <= 1'b1;
 					else
 						w_stall_cnt <= w_stall_cnt + 7'd1;
+				end else if (s0_wvalid) begin
+					w_stall_cnt <= 7'd0;
 				end
 			end
 			default: begin /* W_RESP */
@@ -302,26 +309,41 @@ module mp_jtag_ddr_mux (
 	assign s0_rdata   = m_rdata;
 	assign s0_rresp   = m_rresp;
 	assign s0_rlast   = m_rlast;
-	assign s0_rvalid  = (r_state == R_DATA) && !r_sel && !soc_rst_req_i && m_rvalid;
+	assign s0_rvalid  = (r_state == R_DATA) && !r_sel && !rst_pend && m_rvalid;
 	assign s1_rid     = m_rid;
 	assign s1_rdata   = m_rdata;
 	assign s1_rresp   = m_rresp;
 	assign s1_rlast   = m_rlast;
 	assign s1_rvalid  = (r_state == R_DATA) &&  r_sel && m_rvalid;
-	assign m_rready   = (r_state == R_DATA) && (r_sel ? s1_rready : (soc_rst_req_i || s0_rready));
+	assign m_rready   = (r_state == R_DATA) && (r_sel ? s1_rready : (rst_pend || s0_rready));
 
 	/* --------------------------------------------------------------------
 	 * Clean SoC Reset Output (holds u_cpu + u_cpu_cdc + u_xbar in reset
-	 * once all in-flight S0 DDR4 transactions have drained)
+	 * once all in-flight S0 DDR4 transactions have drained; latches early
+	 * halt pulses so a fast halt->run always asserts soc_rst_n_o == 0 for
+	 * at least 4 periph_clk cycles = 8 cpu_clk cycles)
 	 * -------------------------------------------------------------------- */
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
-			soc_rst_n_o <= 1'b0;
-		end else if (soc_rst_req_i) begin
-			if (!s0_wr_active && !s0_rd_active)
-				soc_rst_n_o <= 1'b0;
+			soc_rst_n_o     <= 1'b0;
+			soc_rst_latched <= 1'b0;
+			rst_min_cnt     <= 2'd3;
 		end else begin
-			soc_rst_n_o <= 1'b1;
+			if (soc_rst_n_o) begin
+				if (soc_rst_req_i)
+					soc_rst_latched <= 1'b1;
+				if (rst_pend && !s0_wr_active && !s0_rd_active) begin
+					soc_rst_n_o     <= 1'b0;
+					soc_rst_latched <= 1'b0;
+					rst_min_cnt     <= 2'd3;
+				end
+			end else begin
+				if (rst_min_cnt != 2'd0) begin
+					rst_min_cnt <= rst_min_cnt - 2'd1;
+				end else if (!soc_rst_req_i && !soc_rst_latched) begin
+					soc_rst_n_o <= 1'b1;
+				end
+			end
 		end
 	end
 endmodule

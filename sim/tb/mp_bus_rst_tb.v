@@ -34,7 +34,10 @@ module mp_bus_rst_tb #(
 	wire [1:0]  u_bresp, u_rresp;
 	wire        u_tx, u_irq;
 
-	mp_uart16550 #(.DEFAULT_DIV(16'd4), .HAS_RX_INJ(0)) u_uart (
+	reg         u_rx_inj_valid;
+	reg  [7:0]  u_rx_inj_data;
+
+	mp_uart16550 #(.DEFAULT_DIV(16'd4), .HAS_RX_INJ(1)) u_uart (
 		.clk(clk), .rst_n(periph_rst_n), .bus_rst_n(bus_rst_n),
 		.s_axi_awaddr(u_awaddr), .s_axi_awprot(3'b000), .s_axi_awvalid(u_awvalid), .s_axi_awready(u_awready),
 		.s_axi_wdata (u_wdata),  .s_axi_wstrb (u_wstrb), .s_axi_wvalid (u_wvalid), .s_axi_wready (u_wready),
@@ -42,7 +45,7 @@ module mp_bus_rst_tb #(
 		.s_axi_araddr(u_araddr), .s_axi_arprot(3'b000), .s_axi_arvalid(u_arvalid), .s_axi_arready(u_arready),
 		.s_axi_rdata (u_rdata),  .s_axi_rresp (u_rresp), .s_axi_rvalid (u_rvalid), .s_axi_rready (u_rready),
 		.uart_tx_o(u_tx), .uart_rx_i(1'b1), .irq_o(u_irq),
-		.rx_inj_valid_i(1'b0), .rx_inj_data_i(8'd0)
+		.rx_inj_valid_i(u_rx_inj_valid), .rx_inj_data_i(u_rx_inj_data)
 	);
 
 	/* ---- BootROM + boot_ddr trampoline ---- */
@@ -144,6 +147,7 @@ module mp_bus_rst_tb #(
 		soc_rst_n    = 1'b0;
 		u_awaddr = 12'd0; u_araddr = 12'd0; u_wdata = 32'd0; u_wstrb = 4'h0;
 		u_awvalid = 1'b0; u_wvalid = 1'b0; u_bready = 1'b0; u_arvalid = 1'b0; u_rready = 1'b0;
+		u_rx_inj_valid = 1'b0; u_rx_inj_data = 8'd0;
 		b_araddr  = 15'd0; b_arvalid = 1'b0; b_rready = 1'b0;
 		s_awaddr = 16'd0; s_araddr = 16'd0; s_wdata = 32'd0; s_wstrb = 4'h0;
 		s_awvalid = 1'b0; s_wvalid = 1'b0; s_bready = 1'b0; s_arvalid = 1'b0; s_rready = 1'b0;
@@ -283,6 +287,54 @@ module mp_bus_rst_tb #(
 				end
 			end
 		end
+
+		/* ================================================================
+		 * Explicit v106 Scenarios (AW-only / W-only no-mix, UART RBR RREADY halt,
+		 * and mid-write sysregs fan_pwm==0)
+		 * ================================================================ */
+		/* S1: AW-only to SCRATCH1 (0x2C) -> halt -> write SCRATCH0 (0x28)=0x11223344 -> SCRATCH1 must stay 0 */
+		@(negedge clk);
+		s_awaddr = 16'h002C; s_awvalid = 1'b1; s_wvalid = 1'b0;
+		@(posedge clk); while (!s_awready) @(posedge clk);
+		do_halt_run;
+		/* Now W-only with bogus data 0xDEAD_0000 -> halt -> clean write SCRATCH0=0x11223344 */
+		@(negedge clk);
+		s_awvalid = 1'b0; s_wdata = 32'hDEAD_0000; s_wstrb = 4'hF; s_wvalid = 1'b1;
+		@(posedge clk); while (!s_wready) @(posedge clk);
+		do_halt_run;
+		@(negedge clk);
+		s_awaddr = 16'h0028; s_awvalid = 1'b1; s_wdata = 32'h1122_3344; s_wstrb = 4'hF; s_wvalid = 1'b1; s_bready = 1'b1;
+		@(posedge clk); while (!s_awready || !s_wready) @(posedge clk);
+		@(negedge clk); s_awvalid = 1'b0; s_wvalid = 1'b0;
+		@(posedge clk); while (!s_bvalid) @(posedge clk);
+		@(negedge clk); s_bready = 1'b0;
+		/* Verify SCRATCH0 == 0x11223344 and SCRATCH1 == 0 (no cross-mix!) */
+		@(negedge clk); s_araddr = 16'h0028; s_arvalid = 1'b1; s_rready = 1'b1;
+		@(posedge clk); while (!s_arready) @(posedge clk);
+		@(negedge clk); s_arvalid = 1'b0;
+		@(posedge clk); while (!s_rvalid) @(posedge clk);
+		if (s_rdata !== 32'h1122_3344) begin $display("FAIL [v106 AW/W mix SCR0]: 0x%08x", s_rdata); err_cnt = err_cnt + 1; end
+		@(negedge clk); s_rready = 1'b0;
+		@(negedge clk); s_araddr = 16'h002C; s_arvalid = 1'b1; s_rready = 1'b1;
+		@(posedge clk); while (!s_arready) @(posedge clk);
+		@(negedge clk); s_arvalid = 1'b0;
+		@(posedge clk); while (!s_rvalid) @(posedge clk);
+		if (s_rdata !== 32'h0000_0000) begin $display("FAIL [v106 AW/W mix SCR1]: 0x%08x", s_rdata); err_cnt = err_cnt + 1; end
+		@(negedge clk); s_rready = 1'b0;
+
+		/* S2: UART RBR read waiting on RREADY -> halt -> next read returns byte #2 (0x42), NOT stale 0x41 */
+		@(negedge clk); u_rx_inj_valid = 1'b1; u_rx_inj_data = 8'h41; @(posedge clk);
+		@(negedge clk); u_rx_inj_valid = 1'b1; u_rx_inj_data = 8'h42; @(posedge clk);
+		@(negedge clk); u_rx_inj_valid = 1'b0;
+		@(negedge clk); u_araddr = 12'h000; u_arvalid = 1'b1; u_rready = 1'b0;
+		@(posedge clk); while (!u_arready) @(posedge clk);
+		do_halt_run;
+		@(negedge clk); u_araddr = 12'h000; u_arvalid = 1'b1; u_rready = 1'b1;
+		@(posedge clk); while (!u_arready) @(posedge clk);
+		@(negedge clk); u_arvalid = 1'b0;
+		@(posedge clk); while (!u_rvalid) @(posedge clk);
+		if (u_rdata[7:0] !== 8'h42) begin $display("FAIL [v106 UART RBR]: got 0x%02x (expected 0x42)", u_rdata[7:0]); err_cnt = err_cnt + 1; end
+		@(negedge clk); u_rready = 1'b0;
 
 		if (fan_err_cnt != 0) begin
 			$display("FAIL: fan_pwm != 0 on %0d cycles!", fan_err_cnt);
