@@ -34,8 +34,9 @@ module mp_mmio_demux_pcie_err_tb;
 
 	/* M7/M8 slave handshake controls:
 	 *   M7: never accepts AW/W/AR (FWD timeout)
-	 *   M8: accepts AW/W/AR, never returns B/R (WAIT timeout) */
-	reg m8_accept = 1'b1;
+	 *   M8: accepts AW/W/AR; returns B/R only when m8_resp_en=1 */
+	reg m8_accept  = 1'b1;
+	reg m8_resp_en = 1'b0;
 
 	/* Unused slave outputs */
 	wire [14:0] d0_m0_aw, d0_m0_ar, d0_m1_aw, d0_m1_ar;
@@ -119,9 +120,9 @@ module mp_mmio_demux_pcie_err_tb;
 
 		.m8_awaddr(d0_m8_aw), .m8_awprot(d0_p8), .m8_awvalid(d0_awv8), .m8_awready(m8_accept),
 		.m8_wdata(d0_w8), .m8_wstrb(d0_ws8), .m8_wvalid(d0_wv8), .m8_wready(m8_accept),
-		.m8_bresp(2'b00), .m8_bvalid(1'b0), .m8_bready(d0_br8),
+		.m8_bresp(2'b00), .m8_bvalid(m8_resp_en), .m8_bready(d0_br8),
 		.m8_araddr(d0_m8_ar), .m8_arprot(d0_rp8), .m8_arvalid(d0_arv8), .m8_arready(m8_accept),
-		.m8_rdata(32'd0), .m8_rresp(2'b00), .m8_rvalid(1'b0), .m8_rready(d0_rr8)
+		.m8_rdata(32'hCAFE_BABE), .m8_rresp(2'b00), .m8_rvalid(m8_resp_en), .m8_rready(d0_rr8)
 	);
 
 	wire [14:0] d1_m0_aw, d1_m0_ar, d1_m1_aw, d1_m1_ar;
@@ -205,9 +206,9 @@ module mp_mmio_demux_pcie_err_tb;
 
 		.m8_awaddr(d1_m8_aw), .m8_awprot(d1_p8), .m8_awvalid(d1_awv8), .m8_awready(m8_accept),
 		.m8_wdata(d1_w8), .m8_wstrb(d1_ws8), .m8_wvalid(d1_wv8), .m8_wready(m8_accept),
-		.m8_bresp(2'b00), .m8_bvalid(1'b0), .m8_bready(d1_br8),
+		.m8_bresp(2'b00), .m8_bvalid(m8_resp_en), .m8_bready(d1_br8),
 		.m8_araddr(d1_m8_ar), .m8_arprot(d1_rp8), .m8_arvalid(d1_arv8), .m8_arready(m8_accept),
-		.m8_rdata(32'd0), .m8_rresp(2'b00), .m8_rvalid(1'b0), .m8_rready(d1_rr8)
+		.m8_rdata(32'hCAFE_BABE), .m8_rresp(2'b00), .m8_rvalid(m8_resp_en), .m8_rready(d1_rr8)
 	);
 
 	integer errs = 0;
@@ -362,50 +363,80 @@ module mp_mmio_demux_pcie_err_tb;
 			errs = errs + 1;
 		end
 
-		/* 2. Release reset -> test FWD timeout (M7) and WAIT timeout (M8) */
-		srst0 = 9'd0;
-		srst1 = 9'd0;
+		/* 2. Release reset -> test FWD timeout (M7), WAIT timeout (M8), and sticky fault until reset */
+		srst0      = 9'd0;
+		srst1      = 9'd0;
+		m8_resp_en = 1'b0;
 		@(negedge clk);
 
+		/* First timeout on M7 takes >= 24 cycles; subsequent write & read return immediately (sticky fault) */
 		do_rd0(36'h0_1005_0000, rd, rr, cy);
-		if (rr !== 2'b00 || rd !== 32'hFFFF_FFFF) begin
-			$display("FAIL okay M7 to rd: rresp=%b rdata=%h", rr, rd);
+		if (rr !== 2'b00 || rd !== 32'hFFFF_FFFF || cy < 24) begin
+			$display("FAIL okay M7 to rd: rresp=%b rdata=%h cy=%0d", rr, rd, cy);
 			errs = errs + 1;
 		end
 		do_wr0(36'h0_1005_0008, 32'h1234_5678, br, cy);
-		if (br !== 2'b00) begin
-			$display("FAIL okay M7 to wr: bresp=%b", br);
+		if (br !== 2'b00 || cy > 2) begin
+			$display("FAIL okay M7 sticky wr: bresp=%b cy=%0d (exp <=2)", br, cy);
 			errs = errs + 1;
 		end
-		do_rd0(36'h0_3000_0000, rd, rr, cy);
-		if (rr !== 2'b00 || rd !== 32'hFFFF_FFFF) begin
-			$display("FAIL okay M8 to rd: rresp=%b rdata=%h", rr, rd);
-			errs = errs + 1;
-		end
-		do_wr0(36'h0_3000_0004, 32'h1234_5678, br, cy);
-		if (br !== 2'b00) begin
-			$display("FAIL okay M8 to wr: bresp=%b", br);
+		do_rd0(36'h0_1005_0000, rd, rr, cy);
+		if (rr !== 2'b00 || rd !== 32'hFFFF_FFFF || cy > 2) begin
+			$display("FAIL okay M7 sticky rd: rresp=%b rdata=%h cy=%0d (exp <=2)", rr, rd, cy);
 			errs = errs + 1;
 		end
 
+		/* First timeout on M8 takes >= 24 cycles; subsequent write & read return immediately (sticky fault) */
+		do_rd0(36'h0_3000_0000, rd, rr, cy);
+		if (rr !== 2'b00 || rd !== 32'hFFFF_FFFF || cy < 24) begin
+			$display("FAIL okay M8 to rd: rresp=%b rdata=%h cy=%0d", rr, rd, cy);
+			errs = errs + 1;
+		end
+		do_wr0(36'h0_3000_0004, 32'h1234_5678, br, cy);
+		if (br !== 2'b00 || cy > 2) begin
+			$display("FAIL okay M8 sticky wr: bresp=%b cy=%0d (exp <=2)", br, cy);
+			errs = errs + 1;
+		end
+		/* Even if M8 becomes responsive again, sticky fault stays latched until slave_in_rst */
+		m8_resp_en = 1'b1;
+		@(negedge clk);
+		do_rd0(36'h0_3000_0000, rd, rr, cy);
+		if (rr !== 2'b00 || rd !== 32'hFFFF_FFFF || cy > 2) begin
+			$display("FAIL okay M8 sticky latched rd: rresp=%b rdata=%h cy=%0d", rr, rd, cy);
+			errs = errs + 1;
+		end
+		/* Pulse M8 reset -> sticky fault clears and M8 responds normally */
+		srst0 = 9'b1_0000_0000;
+		repeat (2) @(negedge clk);
+		srst0 = 9'd0;
+		@(negedge clk);
+		do_rd0(36'h0_3000_0000, rd, rr, cy);
+		if (rr !== 2'b00 || rd !== 32'hCAFE_BABE) begin
+			$display("FAIL okay M8 post-rst recovery: rresp=%b rdata=%h (exp CAFE_BABE)", rr, rd);
+			errs = errs + 1;
+		end
+		m8_resp_en = 1'b0;
+		@(negedge clk);
+
+		/* dut_slverr: M7/M8 timeout + sticky fault */
 		do_rd1(36'h0_1005_0000, rd, rr, cy);
-		if (rr !== 2'b10 || rd !== 32'hDEAD_BEEF) begin
-			$display("FAIL slverr M7 to rd: rresp=%b rdata=%h", rr, rd);
+		if (rr !== 2'b10 || rd !== 32'hDEAD_BEEF || cy < 24) begin
+			$display("FAIL slverr M7 to rd: rresp=%b rdata=%h cy=%0d", rr, rd, cy);
 			errs = errs + 1;
 		end
 		do_wr1(36'h0_1005_0008, 32'h1234_5678, br, cy);
-		if (br !== 2'b10) begin
-			$display("FAIL slverr M7 to wr: bresp=%b", br);
+		if (br !== 2'b10 || cy > 2) begin
+			$display("FAIL slverr M7 sticky wr: bresp=%b cy=%0d (exp <=2)", br, cy);
 			errs = errs + 1;
 		end
 		do_rd1(36'h0_3000_0000, rd, rr, cy);
-		if (rr !== 2'b10 || rd !== 32'hDEAD_BEEF) begin
-			$display("FAIL slverr M8 to rd: rresp=%b rdata=%h", rr, rd);
+		if (rr !== 2'b10 || rd !== 32'hDEAD_BEEF || cy < 24) begin
+			$display("FAIL slverr M8 to rd: rresp=%b rdata=%h cy=%0d", rr, rd, cy);
 			errs = errs + 1;
 		end
 		do_wr1(36'h0_3000_0004, 32'h1234_5678, br, cy);
-		if (br !== 2'b10) begin
-			$display("FAIL slverr M8 to wr: bresp=%b", br);
+		if (br !== 2'b10 || cy > 2) begin
+			$display("FAIL slverr M8 sticky wr: bresp=%b cy=%0d (exp <=2)", br, cy);
 			errs = errs + 1;
 		end
 

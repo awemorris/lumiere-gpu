@@ -15,7 +15,7 @@ module mp_eth_dma_axi_err_tb;
 	reg         sw_reset_i = 0, tx_en_i = 0, rx_en_i = 0;
 	reg  [7:0]  tx_ring_tail_i = 0, rx_ring_tail_i = 0;
 	wire [7:0]  tx_ring_head_o, rx_ring_head_o;
-	wire        tx_busy_o, rx_busy_o, irq_tx_done_o, irq_rx_done_o, irq_rx_crc_err_o, irq_dma_err_o;
+	wire        tx_busy_o, rx_busy_o, tx_halt_o, irq_tx_done_o, irq_rx_done_o, irq_rx_crc_err_o, irq_dma_err_o;
 	wire [31:0] tx_pkt_cnt_o, rx_pkt_cnt_o, rx_crc_err_cnt_o, rx_drop_cnt_o;
 	wire        tx_strm_valid_o;
 	wire [9:0]  tx_strm_data_o;
@@ -45,7 +45,7 @@ module mp_eth_dma_axi_err_tb;
 		.mac_addr_i(48'h0200_0011_2233),
 		.tx_ring_base_i(36'h0_8000_0000), .tx_ring_len_i(9'd16), .tx_ring_tail_i(tx_ring_tail_i), .tx_ring_head_o(tx_ring_head_o),
 		.rx_ring_base_i(36'h0_8000_1000), .rx_ring_len_i(9'd16), .rx_ring_tail_i(rx_ring_tail_i), .rx_ring_head_o(rx_ring_head_o),
-		.tx_busy_o(tx_busy_o), .rx_busy_o(rx_busy_o),
+		.tx_busy_o(tx_busy_o), .rx_busy_o(rx_busy_o), .tx_halt_o(tx_halt_o),
 		.irq_tx_done_o(irq_tx_done_o), .irq_rx_done_o(irq_rx_done_o),
 		.irq_rx_crc_err_o(irq_rx_crc_err_o), .irq_dma_err_o(irq_dma_err_o),
 		.tx_pkt_cnt_o(tx_pkt_cnt_o), .rx_pkt_cnt_o(rx_pkt_cnt_o),
@@ -210,14 +210,30 @@ module mp_eth_dma_axi_err_tb;
 	endtask
 
 	initial begin
-		/* Mode 1: TX descriptor read DECERR -> must halt after 1 desc read (no infinite re-read) */
+		/* Mode 1: TX descriptor read DECERR -> must halt after 1 desc read (no infinite re-read),
+		 *         then resume cleanly when TX_EN toggles 0 -> 1 after fault clears */
 		reset_scenario(1);
 		tx_ring_tail_i = 8'd3;
 		tx_en_i        = 1'b1;
 		repeat (600) @(negedge clk);
-		if (descrd != 1 || dmaerr != 2 || tx_ring_head_o != 8'd0 || strm != 0) begin
-			$display("FAIL mode1 (TX desc read err): descrd=%0d (exp 1) dmaerr=%0d (exp 2) txhead=%0d strm=%0d",
-			         descrd, dmaerr, tx_ring_head_o, strm);
+		if (descrd != 1 || dmaerr != 2 || tx_ring_head_o != 8'd0 || strm != 0 || tx_halt_o !== 1'b1) begin
+			$display("FAIL mode1 (TX desc read err): descrd=%0d (exp 1) dmaerr=%0d (exp 2) txhead=%0d strm=%0d txhalt=%b",
+			         descrd, dmaerr, tx_ring_head_o, strm, tx_halt_o);
+			errs = errs + 1;
+		end
+		/* Clear error condition and toggle TX_EN 0 -> 1 to resume */
+		mode    = 0;
+		tx_en_i = 1'b0;
+		repeat (4) @(negedge clk);
+		if (tx_halt_o !== 1'b0) begin
+			$display("FAIL mode1 resume (TX_EN=0): tx_halt_o=%b (exp 0)", tx_halt_o);
+			errs = errs + 1;
+		end
+		tx_en_i = 1'b1;
+		repeat (800) @(negedge clk);
+		if (tx_ring_head_o != 8'd3 || txd != 3 || strm != 195 || tx_halt_o !== 1'b0) begin
+			$display("FAIL mode1 resume (TX_EN=1): txhead=%0d (exp 3) txd=%0d (exp 3) strm=%0d (exp 195) txhalt=%b",
+			         tx_ring_head_o, txd, strm, tx_halt_o);
 			errs = errs + 1;
 		end
 
@@ -275,7 +291,7 @@ module mp_eth_dma_axi_err_tb;
 			$display("FAIL mp_eth_dma_axi_err_tb: %0d scenarios failed", errs);
 			$fatal(1);
 		end
-		$display("PASS mp_eth_dma_axi_err_tb: all 5 AXI error scenarios (TX desc, RX desc, TX data, RX data, TX wb) passed");
+		$display("PASS mp_eth_dma_axi_err_tb: all AXI error scenarios + TX_EN 0->1 resume passed");
 		$finish;
 	end
 
