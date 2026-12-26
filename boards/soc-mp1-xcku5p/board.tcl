@@ -19,6 +19,15 @@ if {![info exists ::env(VIVADO_OPT_DIRECTIVE)] || $::env(VIVADO_OPT_DIRECTIVE) e
 set ::MP1_RESET_FANOUT_LIMIT 150
 set ::MP1_RESET_MAX_REPLICAS 900
 
+# Active state and thresholds for place-to-route setup margin on the CPU clock.
+set ::MP1_ROUTE_MARGIN_TOL_NS 0.002
+set ::MP1_WNS_MARGIN_MIN_NS 0.150
+set ::mp1_route_margin_active 0
+set ::mp1_route_margin_ps 0
+set ::mp1_route_margin_clk_name ""
+set ::mp1_route_margin_s0 ""
+set ::mp1_route_margin_h0 ""
+
 proc _mp1_env_or {name default} {
 	if {[info exists ::env($name)] && $::env($name) ne ""} {
 		return $::env($name)
@@ -29,6 +38,15 @@ proc _mp1_env_or {name default} {
 proc _mp1_require_int {name val} {
 	if {![string is integer -strict $val]} {
 		error "soc-mp1-xcku5p/board.tcl: $name must be an integer, got '$val'"
+	}
+	return $val
+}
+
+proc _mp1_get_route_margin_ps {} {
+	set raw [_mp1_env_or VIVADO_ROUTE_MARGIN_PS 150]
+	set val [_mp1_require_int VIVADO_ROUTE_MARGIN_PS $raw]
+	if {$val < 0 || $val > 500} {
+		error "soc-mp1-xcku5p/board.tcl: VIVADO_ROUTE_MARGIN_PS must be in 0..500, got '$val'"
 	}
 	return $val
 }
@@ -56,6 +74,7 @@ proc board_get_params {} {
 	set default_no_pcie_ports [expr {$enable_pcierp == 0 ? 1 : 0}]
 	set no_pcierp_ports   [_mp1_require_int MP1_NO_PCIERP_PORTS [_mp1_env_or MP1_NO_PCIERP_PORTS $default_no_pcie_ports]]
 	set reset_replicate   [_mp1_require_int VIVADO_RESET_REPLICATE [_mp1_env_or VIVADO_RESET_REPLICATE 1]]
+	set route_margin_ps   [_mp1_get_route_margin_ps]
 	return [dict create \
 		ENABLE_GPU             $enable_gpu \
 		ENABLE_PCIERP          $enable_pcierp \
@@ -64,7 +83,8 @@ proc board_get_params {} {
 		CPU_DIVIDE             $cpu_divide \
 		PER_DIVIDE             $per_divide \
 		MP1_NO_PCIERP_PORTS    $no_pcierp_ports \
-		VIVADO_RESET_REPLICATE $reset_replicate]
+		VIVADO_RESET_REPLICATE $reset_replicate \
+		VIVADO_ROUTE_MARGIN_PS $route_margin_ps]
 }
 
 proc board_rtl_files {root topdir top} {
@@ -184,7 +204,7 @@ proc board_print_log_header {root topdir top part rtl_count} {
 	set ip_sha      [_mp1_env_or VIVADO_META_IP_SHA256 "none"]
 
 	puts "vivado-build: header board=soc-mp1-xcku5p top=$top part=$part"
-	puts [format "vivado-build: header params ENABLE_GPU=%d ENABLE_PCIERP=%d ENABLE_ETH=%d ENABLE_JTAG_DEBUG=%d CPU_DIVIDE=%d PER_DIVIDE=%d MP1_NO_PCIERP_PORTS=%d VIVADO_RESET_REPLICATE=%d" \
+	puts [format "vivado-build: header params ENABLE_GPU=%d ENABLE_PCIERP=%d ENABLE_ETH=%d ENABLE_JTAG_DEBUG=%d CPU_DIVIDE=%d PER_DIVIDE=%d MP1_NO_PCIERP_PORTS=%d VIVADO_RESET_REPLICATE=%d VIVADO_ROUTE_MARGIN_PS=%d" \
 		[dict get $params ENABLE_GPU] \
 		[dict get $params ENABLE_PCIERP] \
 		[dict get $params ENABLE_ETH] \
@@ -192,7 +212,8 @@ proc board_print_log_header {root topdir top part rtl_count} {
 		[dict get $params CPU_DIVIDE] \
 		[dict get $params PER_DIVIDE] \
 		[dict get $params MP1_NO_PCIERP_PORTS] \
-		[dict get $params VIVADO_RESET_REPLICATE]]
+		[dict get $params VIVADO_RESET_REPLICATE] \
+		[dict get $params VIVADO_ROUTE_MARGIN_PS]]
 	puts "vivado-build: header git_sha=$git_sha git_status=$git_status"
 	puts "vivado-build: header rtl_file_count=$rtl_count"
 	puts "vivado-build: header bootrom_sha256=$bootrom_sha"
@@ -504,6 +525,323 @@ proc _mp1_check_per_reset_tree {stage} {
 	puts "vivado-build: per reset $stage PASS sync_ffs=2 pipe_regs=[llength $pipes] s2_loads=[llength $s2_loads]"
 }
 
+# Derive the CPU clock name from the CPU reset synchronizer register's C pin.
+proc _mp1_get_cpu_clock_name {} {
+	set regs [get_cells -quiet -hier -filter {NAME =~ *u_cpu/u_rst_sync/s2_reg* && IS_SEQUENTIAL}]
+	if {[llength $regs] != 1} {
+		error "vivado-build: ERROR: route margin: expected 1 *u_cpu/u_rst_sync/s2_reg* cell, found [llength $regs]"
+	}
+	set c_pins [get_pins -quiet -of_objects $regs -filter {NAME =~ */C}]
+	if {[llength $c_pins] != 1} {
+		error "vivado-build: ERROR: route margin: expected 1 C pin on '[get_property -quiet NAME $regs]', found [llength $c_pins]"
+	}
+	set clks [get_clocks -quiet -of_objects $c_pins]
+	if {[llength $clks] != 1} {
+		error "vivado-build: ERROR: route margin: expected 1 clock on CPU reset register C pin '[get_property -quiet NAME $c_pins]', found [llength $clks]"
+	}
+	set clk_name [get_property -quiet NAME [lindex $clks 0]]
+	if {$clk_name eq ""} {
+		error "vivado-build: ERROR: route margin: empty clock NAME on CPU reset register C pin"
+	}
+	return $clk_name
+}
+
+# Obtain a fresh clock object from a clock name (avoids collection shimmering).
+proc _mp1_get_clock_obj {clk_name stage} {
+	set clk_obj [get_clocks -quiet $clk_name]
+	if {[llength $clk_obj] != 1} {
+		error "vivado-build: ERROR: route margin ($stage): expected 1 clock object for '$clk_name', found [llength $clk_obj]"
+	}
+	return $clk_obj
+}
+
+# Pair of helpers for adding and removing setup-only clock uncertainty.
+proc _mp1_add_setup_margin {clk_name margin_ns} {
+	set clk_obj [_mp1_get_clock_obj $clk_name add]
+	set_clock_uncertainty -setup $margin_ns $clk_obj
+}
+
+proc _mp1_remove_setup_margin {clk_name} {
+	set clk_obj [_mp1_get_clock_obj $clk_name remove]
+	set_clock_uncertainty -setup 0 $clk_obj
+}
+
+# Read UNCERTAINTY and USER_UNCERTAINTY on the worst setup or hold path of a clock.
+proc _mp1_read_path_unc {clk_name kind stage} {
+	set clk_obj [_mp1_get_clock_obj $clk_name $stage]
+	set paths [get_timing_paths -quiet -max_paths 1 -nworst 1 -$kind -from $clk_obj -to $clk_obj]
+	if {[llength $paths] < 1} {
+		if {$kind eq "hold"} {
+			return [list "" ""]
+		}
+		error "vivado-build: ERROR: route margin ($stage): no $kind timing path found on clock '$clk_name'"
+	}
+	set p [lindex $paths 0]
+	set unc  [get_property -quiet UNCERTAINTY $p]
+	set uunc [get_property -quiet USER_UNCERTAINTY $p]
+	if {$kind eq "setup"} {
+		if {$unc eq "" || ![string is double -strict $unc]} {
+			error "vivado-build: ERROR: route margin ($stage): empty or non-numeric setup UNCERTAINTY on clock '$clk_name' (got '$unc')"
+		}
+	} else {
+		if {$unc ne "" && ![string is double -strict $unc]} {
+			error "vivado-build: ERROR: route margin ($stage): non-numeric hold UNCERTAINTY on clock '$clk_name' (got '$unc')"
+		}
+	}
+	return [list $unc $uunc]
+}
+
+proc _mp1_hold_unc_equal {h0 h1} {
+	if {$h0 eq "" && $h1 eq ""} {
+		return 1
+	}
+	if {$h0 eq "" || $h1 eq ""} {
+		return 0
+	}
+	return [expr {abs($h1 - $h0) <= $::MP1_ROUTE_MARGIN_TOL_NS}]
+}
+
+proc _mp1_user_unc_is_zero_or_empty {u} {
+	if {$u eq ""} {
+		return 1
+	}
+	if {![string is double -strict $u]} {
+		return 0
+	}
+	return [expr {abs($u) <= 1e-9}]
+}
+
+# Add setup-only clock uncertainty on the CPU clock after opt_design (before place_design).
+proc board_post_opt {root topdir top out} {
+	set margin_ps [_mp1_get_route_margin_ps]
+	set clk_name [_mp1_get_cpu_clock_name]
+	lassign [_mp1_read_path_unc $clk_name setup pre_add] s0 u_s0
+	lassign [_mp1_read_path_unc $clk_name hold pre_add] h0 u_h0
+	set ::mp1_route_margin_clk_name $clk_name
+	set ::mp1_route_margin_s0 $s0
+	set ::mp1_route_margin_h0 $h0
+	puts "vivado-build: route margin pre_add clock='$clk_name' UNCERTAINTY(setup=$s0,hold=$h0) USER_UNCERTAINTY(setup=$u_s0,hold=$u_h0)"
+
+	if {$margin_ps == 0} {
+		set ::mp1_route_margin_active 0
+		set ::mp1_route_margin_ps 0
+		puts "vivado-build: route margin disabled (VIVADO_ROUTE_MARGIN_PS=0)"
+		return
+	}
+	if {![_mp1_user_unc_is_zero_or_empty $u_s0] || ![_mp1_user_unc_is_zero_or_empty $u_h0]} {
+		error "vivado-build: ERROR: route margin (pre_add): pre-existing USER_UNCERTAINTY on clock '$clk_name' (setup='$u_s0', hold='$u_h0'); refusing to overwrite"
+	}
+	set margin_ns [format "%.3f" [expr {$margin_ps / 1000.0}]]
+	_mp1_add_setup_margin $clk_name $margin_ns
+	lassign [_mp1_read_path_unc $clk_name setup post_add] s1 u_s1
+	lassign [_mp1_read_path_unc $clk_name hold post_add] h1 u_h1
+	puts "vivado-build: route margin post_add clock='$clk_name' UNCERTAINTY(setup=$s1,hold=$h1) USER_UNCERTAINTY(setup=$u_s1,hold=$u_h1)"
+	set exp_s1 [expr {$s0 + $margin_ns}]
+	if {abs($s1 - $exp_s1) > $::MP1_ROUTE_MARGIN_TOL_NS} {
+		error "vivado-build: ERROR: route margin (post_add): setup UNCERTAINTY mismatch on clock '$clk_name' (got $s1 ns, expected [format "%.3f" $exp_s1] ns, tol=$::MP1_ROUTE_MARGIN_TOL_NS)"
+	}
+	if {![_mp1_hold_unc_equal $h0 $h1]} {
+		error "vivado-build: ERROR: route margin (post_add): hold UNCERTAINTY changed on clock '$clk_name' (got '$h1', expected '$h0')"
+	}
+	set ::mp1_route_margin_active 1
+	set ::mp1_route_margin_ps $margin_ps
+	puts "vivado-build: route margin added setup=${margin_ns} ns (${margin_ps} ps) on clock '$clk_name'"
+}
+
+# Remove setup clock uncertainty immediately after route_design and verify setup/hold match baseline.
+proc board_post_route_early {root topdir top out} {
+	set margin_ps [_mp1_get_route_margin_ps]
+	set clk_name [_mp1_get_cpu_clock_name]
+	if {$::mp1_route_margin_clk_name eq ""} {
+		error "vivado-build: ERROR: route margin (post_remove): missing baseline clock name"
+	}
+	if {$clk_name ne $::mp1_route_margin_clk_name} {
+		error "vivado-build: ERROR: route margin (post_remove): CPU clock name changed from '$::mp1_route_margin_clk_name' to '$clk_name'"
+	}
+	if {$margin_ps > 0} {
+		_mp1_remove_setup_margin $clk_name
+		set ::mp1_route_margin_active 0
+	}
+	lassign [_mp1_read_path_unc $clk_name setup post_remove] s2 u_s2
+	lassign [_mp1_read_path_unc $clk_name hold post_remove] h2 u_h2
+	puts "vivado-build: route margin post_remove clock='$clk_name' UNCERTAINTY(setup=$s2,hold=$h2) USER_UNCERTAINTY(setup=$u_s2,hold=$u_h2)"
+	if {$::mp1_route_margin_s0 eq ""} {
+		error "vivado-build: ERROR: route margin (post_remove): missing baseline setup UNCERTAINTY S0"
+	}
+	if {abs($s2 - $::mp1_route_margin_s0) > $::MP1_ROUTE_MARGIN_TOL_NS} {
+		error "vivado-build: ERROR: route margin (post_remove): setup UNCERTAINTY mismatch on clock '$clk_name' (got $s2 ns, expected S0=$::mp1_route_margin_s0 ns, tol=$::MP1_ROUTE_MARGIN_TOL_NS)"
+	}
+	if {![_mp1_hold_unc_equal $::mp1_route_margin_h0 $h2]} {
+		error "vivado-build: ERROR: route margin (post_remove): hold UNCERTAINTY mismatch on clock '$clk_name' (got '$h2', expected H0='$::mp1_route_margin_h0')"
+	}
+	if {$margin_ps > 0} {
+		if {![_mp1_user_unc_is_zero_or_empty $u_s2]} {
+			error "vivado-build: ERROR: route margin (post_remove): non-zero setup USER_UNCERTAINTY ('$u_s2') remains on clock '$clk_name'"
+		}
+		if {![_mp1_user_unc_is_zero_or_empty $u_h2]} {
+			error "vivado-build: ERROR: route margin (post_remove): non-zero hold USER_UNCERTAINTY ('$u_h2') found on clock '$clk_name'"
+		}
+	}
+	puts "vivado-build: route margin removed and verified PASS (clock='$clk_name' S0=$::mp1_route_margin_s0 S2=$s2 H0='$::mp1_route_margin_h0' H2='$h2')"
+}
+
+# Parse a set_clock_uncertainty line from post_route_constraints.xdc.
+proc _mp1_parse_xdc_unc_line {line} {
+	set target ""
+	set start [string first "\[get_clocks" $line]
+	if {$start >= 0} {
+		set depth 0
+		set end -1
+		for {set i $start} {$i < [string length $line]} {incr i} {
+			set ch [string index $line $i]
+			if {$ch eq "\["} {
+				incr depth
+			} elseif {$ch eq "\]"} {
+				incr depth -1
+				if {$depth == 0} {
+					set end $i
+					break
+				}
+			}
+		}
+		if {$end > $start} {
+			set target [string range $line $start $end]
+		}
+	}
+	set clean $line
+	while {[regsub -all {\[[^\[\]]*\]} $clean "" clean]} {}
+	set has_setup 0
+	set has_hold 0
+	set val ""
+	set toks [split $clean]
+	for {set i 1} {$i < [llength $toks]} {incr i} {
+		set t [lindex $toks $i]
+		if {$t eq ""} continue
+		if {$t eq "-setup"} {
+			set has_setup 1
+			continue
+		}
+		if {$t eq "-hold"} {
+			set has_hold 1
+			continue
+		}
+		if {[string index $t 0] eq "-"} {
+			if {$t in {-from -to -rise_from -fall_from -rise_to -fall_to}} {
+				incr i
+			}
+			continue
+		}
+		if {[string is double -strict $t]} {
+			set val $t
+			break
+		}
+	}
+	return [list $has_setup $has_hold $val $target]
+}
+
+# Verify post_route_constraints.xdc set_clock_uncertainty lines match expected margin state.
+proc _mp1_check_post_route_xdc_uncertainty {out} {
+	set xdc_path [file join $out post_route_constraints.xdc]
+	if {![file exists $xdc_path]} {
+		error "vivado-build: ERROR: route margin xdc check: missing $xdc_path"
+	}
+	set fh [open $xdc_path r]
+	set lines [split [read $fh] "\n"]
+	close $fh
+	set unc_lines [list]
+	foreach line $lines {
+		set trimmed [string trim $line]
+		if {$trimmed eq "" || [string index $trimmed 0] eq "#"} {
+			continue
+		}
+		if {[regexp {^set_clock_uncertainty\y} $trimmed]} {
+			lappend unc_lines $trimmed
+		}
+	}
+	set margin_ps [_mp1_get_route_margin_ps]
+	if {$margin_ps == 0} {
+		if {[llength $unc_lines] != 0} {
+			error "vivado-build: ERROR: route margin xdc check: expected 0 set_clock_uncertainty lines when VIVADO_ROUTE_MARGIN_PS=0, found [llength $unc_lines]"
+		}
+		puts "vivado-build: post_route_constraints.xdc set_clock_uncertainty check PASS (lines=0)"
+		return
+	}
+	if {[llength $unc_lines] != 2} {
+		error "vivado-build: ERROR: route margin xdc check: expected 2 set_clock_uncertainty lines in post_route_constraints.xdc, found [llength $unc_lines]"
+	}
+	lassign [_mp1_parse_xdc_unc_line [lindex $unc_lines 0]] su1 hd1 val1 tgt1
+	lassign [_mp1_parse_xdc_unc_line [lindex $unc_lines 1]] su2 hd2 val2 tgt2
+	if {!$su1 || $hd1 || !$su2 || $hd2} {
+		error "vivado-build: ERROR: route margin xdc check: set_clock_uncertainty lines must have -setup and no -hold"
+	}
+	if {$tgt1 eq "" || $tgt2 eq ""} {
+		error "vivado-build: ERROR: route margin xdc check: missing \[get_clocks ...\] target in post_route_constraints.xdc"
+	}
+	if {$tgt1 ne $tgt2} {
+		error "vivado-build: ERROR: route margin xdc check: mismatched clock targets ('$tgt1' vs '$tgt2')"
+	}
+	if {[regexp {^\[get_clocks\s+(?:-quiet\s+)?([^\s\[\]-]+)\]$} $tgt1 -> simple_clk]} {
+		if {$::mp1_route_margin_clk_name ne "" && $simple_clk ne $::mp1_route_margin_clk_name} {
+			error "vivado-build: ERROR: route margin xdc check: target clock '$simple_clk' does not match CPU clock '$::mp1_route_margin_clk_name'"
+		}
+	}
+	if {$val1 eq "" || $val2 eq ""} {
+		error "vivado-build: ERROR: route margin xdc check: missing numeric value in set_clock_uncertainty lines"
+	}
+	set exp_ns [expr {$margin_ps / 1000.0}]
+	if {abs($val1 - $exp_ns) > $::MP1_ROUTE_MARGIN_TOL_NS} {
+		error "vivado-build: ERROR: route margin xdc check: line 1 value ($val1 ns) does not match margin ([format "%.3f" $exp_ns] ns)"
+	}
+	if {abs($val2) > 1e-9} {
+		error "vivado-build: ERROR: route margin xdc check: line 2 value ($val2 ns) is non-zero (expected 0)"
+	}
+	puts "vivado-build: post_route_constraints.xdc set_clock_uncertainty check PASS (lines=2, setup=${val1}->${val2}, target=$tgt1)"
+}
+
+# Post-timing check for [Route 35-39] and post-removal WNS margin threshold.
+proc board_post_timing_check {root topdir top out wns whs wpws tpws_fe} {
+	if {![string is double -strict $wns]} {
+		error "vivado-build: ERROR: post-timing check: non-numeric WNS '$wns'"
+	}
+	flush stdout
+	set has_route_35_39 0
+	if {[info commands get_msg_config] ne "" && [get_msg_config -id {Route 35-39} -count] > 0} {
+		set has_route_35_39 1
+	}
+	set log_path [file join $out vivado.log]
+	if {!$has_route_35_39 && [file exists $log_path]} {
+		set lfh [open $log_path r]
+		set log_txt [read $lfh]
+		close $lfh
+		if {[regexp -line {^CRITICAL WARNING: \[Route 35-39\]} $log_txt]} {
+			set has_route_35_39 1
+		}
+	}
+	if {$wns >= 0 && $has_route_35_39} {
+		puts "vivado-build: ERROR: stopped due to insufficient route margin (\[Route 35-39\] CRITICAL WARNING); actual post-removal WNS=$wns ns. DCP and reports kept."
+		exit 1
+	}
+	if {$wns >= 0 && $wns < $::MP1_WNS_MARGIN_MIN_NS} {
+		if {[info exists ::env(VIVADO_NO_BITSTREAM)] && $::env(VIVADO_NO_BITSTREAM) ne "" && $::env(VIVADO_NO_BITSTREAM) != 0} {
+			return
+		}
+		if {[info exists ::env(VIVADO_FORCE_BITSTREAM)] && $::env(VIVADO_FORCE_BITSTREAM) ne "" && $::env(VIVADO_FORCE_BITSTREAM) != 0} {
+			puts "vivado-build: WARNING: Post-removal WNS ($wns ns) is below margin threshold ($::MP1_WNS_MARGIN_MIN_NS ns). Proceeding with bitstream generation (VIVADO_FORCE_BITSTREAM=1)."
+		} else {
+			puts "vivado-build: ERROR: Post-removal WNS ($wns ns) is below margin threshold ($::MP1_WNS_MARGIN_MIN_NS ns). Keeping DCP and reports; aborting bitstream generation."
+			exit 1
+		}
+	}
+}
+
+# Annotation appended to intermediate post-place and post-phys-opt WNS lines while margin is active.
+proc board_wns_note {} {
+	if {$::mp1_route_margin_active && $::mp1_route_margin_ps > 0} {
+		return " (includes ${::mp1_route_margin_ps} ps setup margin)"
+	}
+	return ""
+}
+
 # Replicate high-fanout CPU reset pipeline nets after phys_opt_design and verify.
 proc board_post_phys_opt {root topdir top out} {
 	set params [board_get_params]
@@ -565,6 +903,7 @@ proc board_post_route_check {root topdir top out} {
 	set n_before [expr {[info exists ::mp1_reset_replicas_before] ? $::mp1_reset_replicas_before : [llength $replicas]}]
 	puts "vivado-build: cpu reset post_route PASS replicas_before=$n_before replicas_after=[llength $replicas] total_loads=$total_after top3=\[[_mp1_reset_top3_str $items_after]\] slack_s2_to_rep=$slk_s2_rep slack_rep_to_load=$slk_rep_load"
 	_mp1_check_per_reset_tree post_route
+	_mp1_check_post_route_xdc_uncertainty $out
 }
 
 proc board_pre_bitstream_check {root topdir top out} {

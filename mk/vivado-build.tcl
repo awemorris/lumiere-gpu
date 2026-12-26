@@ -345,6 +345,9 @@ if {[env_or VIVADO_STRIP_DONT_TOUCH 0]} {
 set opt_cmd [list opt_design -directive $d_opt]
 eval $opt_cmd
 report_utilization -file [file join $out post_opt_util.rpt]
+if {[info procs board_post_opt] ne ""} {
+	board_post_opt $root $topdir $top $out
+}
 place_design -directive $d_place
 
 if {[file exists [file join $topdir verify_constraints.tcl]]} {
@@ -355,7 +358,8 @@ if {[file exists [file join $topdir verify_constraints.tcl]]} {
 }
 
 set place_wns [get_property -quiet SLACK [get_timing_paths -max_paths 1 -nworst 1 -setup]]
-puts "vivado-build: post-place WNS $place_wns ns"
+set wns_note [expr {[info procs board_wns_note] ne "" ? [board_wns_note] : ""}]
+puts "vivado-build: post-place WNS $place_wns ns$wns_note"
 report_design_analysis -congestion -file [file join $out place_congestion.rpt]
 report_timing_summary -max_paths 10 -file [file join $out place_timing_summary.rpt]
 puts "vivado-build: post-place reports written"
@@ -363,13 +367,17 @@ puts "vivado-build: post-place reports written"
 phys_opt_design -directive $d_phys
 
 set phys_wns [get_property -quiet SLACK [get_timing_paths -max_paths 1 -nworst 1 -setup]]
-puts "vivado-build: post-phys-opt WNS $phys_wns ns"
+set wns_note [expr {[info procs board_wns_note] ne "" ? [board_wns_note] : ""}]
+puts "vivado-build: post-phys-opt WNS $phys_wns ns$wns_note"
 
 if {[info procs board_post_phys_opt] ne ""} {
 	board_post_phys_opt $root $topdir $top $out
 }
 
 route_design -directive $d_route
+if {[info procs board_post_route_early] ne ""} {
+	board_post_route_early $root $topdir $top $out
+}
 report_dsp_cells [file join $out dsp_cells.rpt] "Post-Route"
 
 if {[file exists [file join $topdir verify_constraints.tcl]]} {
@@ -405,6 +413,10 @@ set whs [get_property SLACK [get_timing_paths -max_paths 1 -nworst 1 -hold]]
 set ts_str [report_timing_summary -no_detailed_paths -return_string]
 lassign [vivado_parse_wpws $ts_str] wpws tpws_fe
 puts "vivado-build: $top on $part WNS $wns ns WHS $whs ns WPWS $wpws ns (TPWS_FE=$tpws_fe)"
+
+if {[info procs board_post_timing_check] ne ""} {
+	board_post_timing_check $root $topdir $top $out $wns $whs $wpws $tpws_fe
+}
 
 if {[env_or VIVADO_NO_BITSTREAM 0]} {
 	puts "vivado-build: P&R completed (VIVADO_NO_BITSTREAM=1)"
