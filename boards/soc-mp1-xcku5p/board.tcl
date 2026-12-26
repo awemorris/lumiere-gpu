@@ -5,6 +5,9 @@
 #   - Sourced by mk/vivado-build.tcl during Vivado batch builds.
 #   - Defaults VIVADO_OPT_DIRECTIVE to NoBramPowerOpt when unset or empty
 #     (overrides VIVADO_STRATEGY; a caller-supplied value is preserved).
+#   - Configures place-to-route setup margin on the CPU clock via
+#     VIVADO_ROUTE_MARGIN_PS (decimal integer in picoseconds, default 150,
+#     range 0..500; 0 disables adding and removing clock uncertainty).
 #   - Queried by mk/vivado-build.sh via:
 #       tclsh boards/soc-mp1-xcku5p/board.tcl shell-config ROOT TOPDIR TOP
 #       tclsh boards/soc-mp1-xcku5p/board.tcl check-log LOGFILE [LOGFILE ...]
@@ -44,9 +47,12 @@ proc _mp1_require_int {name val} {
 
 proc _mp1_get_route_margin_ps {} {
 	set raw [_mp1_env_or VIVADO_ROUTE_MARGIN_PS 150]
-	set val [_mp1_require_int VIVADO_ROUTE_MARGIN_PS $raw]
+	if {![regexp {^(0|-?[1-9][0-9]*)$} $raw]} {
+		error "soc-mp1-xcku5p/board.tcl: VIVADO_ROUTE_MARGIN_PS must be a decimal integer without leading zeros, got '$raw'"
+	}
+	set val [scan $raw %d]
 	if {$val < 0 || $val > 500} {
-		error "soc-mp1-xcku5p/board.tcl: VIVADO_ROUTE_MARGIN_PS must be in 0..500, got '$val'"
+		error "soc-mp1-xcku5p/board.tcl: VIVADO_ROUTE_MARGIN_PS must be in 0..500, got '$raw'"
 	}
 	return $val
 }
@@ -546,7 +552,7 @@ proc _mp1_get_cpu_clock_name {} {
 	return $clk_name
 }
 
-# Obtain a fresh clock object from a clock name (avoids collection shimmering).
+# Obtain a clock object from a clock name.
 proc _mp1_get_clock_obj {clk_name stage} {
 	set clk_obj [get_clocks -quiet $clk_name]
 	if {[llength $clk_obj] != 1} {
@@ -803,6 +809,9 @@ proc board_post_timing_check {root topdir top out wns whs wpws tpws_fe} {
 	if {![string is double -strict $wns]} {
 		error "vivado-build: ERROR: post-timing check: non-numeric WNS '$wns'"
 	}
+	if {![string is double -strict $whs] || ![string is double -strict $wpws] || ![string is integer -strict $tpws_fe]} {
+		error "vivado-build: ERROR: post-timing check: non-numeric timing metric (WHS='$whs', WPWS='$wpws', TPWS_FE='$tpws_fe')"
+	}
 	flush stdout
 	set has_route_35_39 0
 	if {[info commands get_msg_config] ne "" && [get_msg_config -id {Route 35-39} -count] > 0} {
@@ -817,12 +826,14 @@ proc board_post_timing_check {root topdir top out wns whs wpws tpws_fe} {
 			set has_route_35_39 1
 		}
 	}
-	if {$wns >= 0 && $has_route_35_39} {
+	set timing_met [expr {$wns >= 0 && $whs >= 0 && $wpws >= 0 && $tpws_fe == 0}]
+	if {$timing_met && $has_route_35_39} {
 		puts "vivado-build: ERROR: stopped due to insufficient route margin (\[Route 35-39\] CRITICAL WARNING); actual post-removal WNS=$wns ns. DCP and reports kept."
 		exit 1
 	}
 	if {$wns >= 0 && $wns < $::MP1_WNS_MARGIN_MIN_NS} {
 		if {[info exists ::env(VIVADO_NO_BITSTREAM)] && $::env(VIVADO_NO_BITSTREAM) ne "" && $::env(VIVADO_NO_BITSTREAM) != 0} {
+			puts "vivado-build: WARNING: Post-removal WNS ($wns ns) is below margin threshold ($::MP1_WNS_MARGIN_MIN_NS ns) (VIVADO_NO_BITSTREAM=1)."
 			return
 		}
 		if {[info exists ::env(VIVADO_FORCE_BITSTREAM)] && $::env(VIVADO_FORCE_BITSTREAM) ne "" && $::env(VIVADO_FORCE_BITSTREAM) != 0} {
