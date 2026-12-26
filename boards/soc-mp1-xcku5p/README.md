@@ -96,6 +96,12 @@ Standalone RV64G + Lumiere GPU + 1 GiB DDR4 UMA SoC for the **HamGeek XCKU5P** b
 - `0x24` `MEM_SIZE_MB` (RO): `1024`
 - `0x28` `SCRATCH0` (RW), `0x2C` `SCRATCH1` (RW)
 - `0x30` `UPTIME_LO` (RO), `0x34` `UPTIME_HI` (RO)
+- `0x40` `CAPS` (RO): `[0]` `MMIO_FAULT` present, `[1]` `MEMERR_*` + crossbar W-drain SLVERR present (wired from `mp_soc_xbar`), `[2]` soft reset present (`0`), `[3]` PLIC IRQ 5 wired (`0`). Value `0x00000003`.
+- `0x44` `MMIO_FAULT` (RO): `[8:0]` sticky write timeout flags (`M0..M8`), `[24:16]` sticky read timeout flags (`M0..M8`). M0–M3 clear on `soc_rst_n_p`; M4–M8 clear on their `RESET_CTRL` bit or `soc_rst_n_p`.
+- `0x48` `MEMERR_STAT` (W1C/RO): `[0]` `VALID` (W1C), `[1]` `MORE` (W1C), `[4]` `KIND` (RO: `0`=writeback, `1`=refill read), `[9:8]` `RESP` (RO: `2`=SLVERR, `3`=DECERR), `[31:16]` `COUNT` (RO, total recorded DDR errors, saturates at `0xFFFF`). Persists across JTAG reset-hold; cleared by `periph_rst_n` or JTAG `ERR_STAT` clear while `soc_rst_n_p=0`.
+- `0x4C` `MEMERR_ADDR_LO` (RO): physical address `[31:6]` (`[5:0]=0`)
+- `0x50` `MEMERR_ADDR_HI` (RO): physical address `[35:32]` in `[3:0]` (upper bits `0`)
+- `0x54..0x5C`: reserved (reads `0`)
 
 ### 5.3 4-bit SDIO Controller (`0x1002_0000`)
 - `0x00` `CTRL` (RW): `[0]` `CLK_EN`, `[1]` `BUS_WIDTH_4`, `[2]` `SW_RESET`(W1P; reads `1` while completing an active `sd_clk` HIGH half-period — software performing read-modify-write on `CTRL` must clear bit 2 to avoid re-triggering `SW_RESET`), `[3]` `TX_FIFO_CLR`(W1P), `[4]` `RX_FIFO_CLR`(W1P), `[5]` `INIT_CLKS`(W1P, 80 SD clocks), `[6]` `RX_SAMPLE_FALL` (`0`=sample CMD/DAT on rising edge, `1`=falling edge)
