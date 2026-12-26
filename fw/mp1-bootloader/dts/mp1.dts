@@ -53,7 +53,7 @@
 	 * waits in the boot ROM for an address in the on-chip memory.
 	 *
 	 * Values referenced: boards/soc-mp1-xcku5p/README.md (2. Clock Tree) and
-	 * fw/bootrom-moonphaser/boot.S (_secondary_park)
+	 * fw/mp1-bootrom/boot.S (_secondary_park)
 	 */
 	cpus {
 		#address-cells = <1>;

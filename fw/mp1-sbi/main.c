@@ -423,7 +423,7 @@ mailbox_usable(
  * every expected hart, and closes the door on the late ones.
  *
  * Procedure referenced:
- * fw/bootrom-moonphaser/boot.S (a waiting hart polls the mailbox's entry
+ * fw/mp1-bootrom/boot.S (a waiting hart polls the mailbox's entry
  * word and jumps there with the word after it in a1).
  */
 static void

@@ -22,7 +22,7 @@
 /*
  * The devices of the SoC that the loader touches.
  *
- * Values referenced: fw/bootrom-moonphaser/bootrom.c
+ * Values referenced: fw/mp1-bootrom/bootrom.c
  * (UART0_BASE, SYSREGS_BASE, SDIO_BASE),
  * rtl/soc/mp1/sysregs/mp_sysregs.v (the register map) and
  * rtl/soc/mp1/mpu/mpu-ultrascale+/interrupt/sukuna_clint.v (the mtime offset,

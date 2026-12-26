@@ -293,7 +293,7 @@ mp1_sd_result_name(
 /*
  * Brings the card from any state to four bits wide at the transfer clock.
  *
- * Procedure referenced: fw/bootrom-moonphaser/bootrom.c
+ * Procedure referenced: fw/mp1-bootrom/bootrom.c
  * (sd_init), and SD Physical Layer Simplified Specification (the card
  * identification and data transfer modes).
  */
