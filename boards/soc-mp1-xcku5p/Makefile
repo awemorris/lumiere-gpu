@@ -46,7 +46,7 @@ BOARD_SRCS := \
 	$(CURDIR)/lib/moonphaser_jtag_dbg.v \
 	$(CURDIR)/moonphaser_xcku5p_top.v
 
-.PHONY: all synth bootrom lint-periph lint-top lint-board-tcl test-error-regs clean
+.PHONY: all synth bootrom lint-periph lint-top lint-board-tcl test-error-regs test-ddr-alias clean
 
 all:
 	$(ROOT)/mk/vivado-build.sh soc-mp1-xcku5p $(TOP)
@@ -189,6 +189,45 @@ test-error-regs: lint-periph lint-board-tcl
 		$(PERIPH_DIR)/jtag/mp_jtag_ddr_mux.v $(ROOT)/rtl/soc/mp1/mpu/sukuna_top.v \
 		$(shell find $(MPU_RTL_DIR) $(LIB_RTL_DIR) -name '*.v' | sort)
 	$(ROOT)/build/sim/obj_mp_noeth_err_top/Vmp_noeth_err_top_tb
+
+DDR_ALIAS_WIN_BASE ?= 0x1080000000
+DDR_ALIAS_TRUNC    ?= 0
+DDR_ALIAS_MASK     ?= 0x3e
+DDR_ALIAS_SEEDS    ?= 10
+DDR_ALIAS_ITERS    ?= 6000
+
+test-ddr-alias:
+	mkdir -p $(ROOT)/build/sim
+	riscv64-linux-gnu-gcc -march=rv64g_zicbom -mabi=lp64d -O2 -ffreestanding -fno-builtin -Wall -Wextra -Werror \
+		-nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--no-warn-rwx-segments \
+		-Wl,-T$(ROOT)/rtl/soc/mp1/mpu/tb/sw/ddr_alias.ld \
+		-o $(ROOT)/build/sim/ddr_alias_test.elf \
+		$(ROOT)/rtl/soc/mp1/mpu/tb/sw/ddr_alias_crt0.S \
+		$(ROOT)/rtl/soc/mp1/mpu/tb/sw/ddr_alias_test.c
+	riscv64-linux-gnu-objcopy -O binary \
+		$(ROOT)/build/sim/ddr_alias_test.elf \
+		$(ROOT)/build/sim/ddr_alias_test.bin
+	verilator --cc --exe --build -j 1 -O2 \
+		-Wno-fatal -Wno-lint -Wno-PINMISSING \
+		--x-assign 0 --x-initial 0 \
+		-GTRUNC_HIGH_TO_UNMAPPED=$(DDR_ALIAS_TRUNC) \
+		-I$(MPU_RTL_DIR)/include \
+		--top-module mp_ddr_alias_sim_top \
+		--Mdir $(ROOT)/build/sim/obj_mp_ddr_alias \
+		-o ../tb_mp_ddr_alias \
+		-CFLAGS "-O2 -Wall -Wextra -Werror" \
+		$(ROOT)/sim/tb/mp_ddr_alias_sim_top.v \
+		$(PERIPH_DIR)/axi/mp_soc_xbar.v \
+		$(PERIPH_DIR)/sysregs/mp_sysregs.v \
+		$(ROOT)/rtl/soc/mp1/mpu/sukuna_top.v \
+		$(shell find $(MPU_RTL_DIR) $(LIB_RTL_DIR) -name '*.v' | sort) \
+		$(ROOT)/sim/tb/tb_mp_ddr_alias.cpp
+	$(ROOT)/build/sim/tb_mp_ddr_alias \
+		+bin=$(ROOT)/build/sim/ddr_alias_test.bin \
+		+win_base=$(DDR_ALIAS_WIN_BASE) \
+		+mask=$(DDR_ALIAS_MASK) \
+		+seeds=$(DDR_ALIAS_SEEDS) \
+		+iters=$(DDR_ALIAS_ITERS)
 
 clean:
 	$(MAKE) -C $(ROOT)/fw/mp1-bootrom clean
