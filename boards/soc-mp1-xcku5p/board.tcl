@@ -384,6 +384,7 @@ proc _mp1_check_cpu_reset_tree {stage expected_total_loads check_count_and_total
 		# Strict 2-level reset tree check: s2 -> core_rst_l1_q_reg* -> core_rst_pipe_q_reg*
 		array set l1_set {}
 		array set l1_q_pins_map {}
+		set l1_q_pins_list [list]
 		foreach l1 $l1_regs {
 			set l1_set($l1) 1
 			set l1_ref [get_property -quiet REF_NAME $l1]
@@ -438,6 +439,7 @@ proc _mp1_check_cpu_reset_tree {stage expected_total_loads check_count_and_total
 				error "vivado-build: ERROR: cpu reset check ($stage): L1 replica '$l1' missing Q pin"
 			}
 			set l1_q_pins_map([lindex $q_pins 0]) $l1
+			lappend l1_q_pins_list [lindex $q_pins 0]
 		}
 		set s2_loads [get_pins -quiet -leaf -of_objects $s2_q_net -filter {DIRECTION == IN}]
 		foreach lp $s2_loads {
@@ -499,7 +501,7 @@ proc _mp1_check_cpu_reset_tree {stage expected_total_loads check_count_and_total
 			}
 		}
 		set l1_total_loads 0
-		foreach q_pin [array names l1_q_pins_map] {
+		foreach q_pin $l1_q_pins_list {
 			set q_net [lindex [get_nets -quiet -of_objects $q_pin] 0]
 			set l1_loads [get_pins -quiet -leaf -of_objects $q_net -filter {DIRECTION == IN}]
 			foreach lp $l1_loads {
