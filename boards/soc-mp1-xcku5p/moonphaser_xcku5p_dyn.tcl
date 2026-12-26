@@ -160,12 +160,28 @@ if {$_has_eth} {
 ## GPU clock pairs (when ENABLE_GPU=1) or false paths on unused GPU/HDMI clocks (when ENABLE_GPU=0)
 set _has_gpu [expr {[llength [get_cells -quiet -hier -filter {NAME =~ *g_gpu.u_gpu*}]] > 0}]
 if {$_has_gpu} {
-	_mp1_max_delay $_per_clk  $_gpu_clk  5.000
-	_mp1_max_delay $_gpu_clk  $_per_clk $_per_period
-	_mp1_max_delay $_gpu_clk  $_pclk_clk 10.000
-	_mp1_max_delay $_pclk_clk $_gpu_clk   5.000
-	_mp1_max_delay $_gpu_clk  $_tck_clk  10.000
-	_mp1_max_delay $_tck_clk  $_gpu_clk  10.000
+	set _gpu_period  [_mp1_req_period $_gpu_clk  "gpu_clk"]
+	set _pclk_period [_mp1_req_period $_pclk_clk "pclk"]
+	set _tck_period  [_mp1_req_period $_tck_clk  "tck"]
+
+	set _fast_gpu_per  [expr {$_gpu_period < $_per_period  ? $_gpu_period : $_per_period}]
+	set _fast_gpu_pclk [expr {$_gpu_period < $_pclk_period ? $_gpu_period : $_pclk_period}]
+	set _fast_gpu_tck  [expr {$_gpu_period < $_tck_period  ? $_gpu_period : $_tck_period}]
+
+	set _gpu_cdc_skew   [format "%.3f" [expr {$_fast_gpu_per  * 0.75}]]
+	set _dc_cdc_skew    [format "%.3f" [expr {$_fast_gpu_pclk * 0.75}]]
+	set _per_to_gpu_max [format "%.3f" [expr {$_fast_gpu_per  * 0.90}]]
+	set _gpu_pclk_max   [format "%.3f" [expr {$_fast_gpu_pclk * 0.90}]]
+	set _gpu_tck_max    [format "%.3f" [expr {$_fast_gpu_tck  * 0.90}]]
+
+	puts "INFO: \[moonphaser_xcku5p_dyn.tcl\] has_gpu=1, gpu=${_gpu_period}ns, pclk=${_pclk_period}ns, tck=${_tck_period}ns, per_to_gpu=${_per_to_gpu_max}ns, gpu_to_per=${_to_per_max}ns, gpu_pclk=${_gpu_pclk_max}ns, gpu_tck=${_gpu_tck_max}ns, gpu_skew=${_gpu_cdc_skew}ns, dc_skew=${_dc_cdc_skew}ns"
+
+	_mp1_max_delay $_per_clk  $_gpu_clk  $_per_to_gpu_max
+	_mp1_max_delay $_gpu_clk  $_per_clk  $_to_per_max
+	_mp1_max_delay $_gpu_clk  $_pclk_clk $_gpu_pclk_max
+	_mp1_max_delay $_pclk_clk $_gpu_clk  $_gpu_pclk_max
+	_mp1_max_delay $_gpu_clk  $_tck_clk  $_gpu_tck_max
+	_mp1_max_delay $_tck_clk  $_gpu_clk  $_gpu_tck_max
 } else {
 	if {[llength $_gpu_clk] > 0} {
 		set_false_path -from $_gpu_clk
@@ -218,6 +234,22 @@ if {$_has_eth} {
 	_mp1_bus_skew {g_eth.u_eth/rx_spd_gray_q_reg[*]}       {g_eth.u_eth/rx_spd_g1_reg[*]}       $_eth_cdc_skew
 }
 
+if {$_has_gpu} {
+	## GPU Gray-code CDC bus skew constraints (22 pairs: 10 BAR0 + 10 MEM + 2 DC pixel FIFO; all 0.75x fast clock period)
+	foreach _ch {aw w b ar r} {
+		_mp1_bus_skew "g_gpu.u_gpu_bar0_cdc/${_ch}/w_gray_reg\[*\]" "g_gpu.u_gpu_bar0_cdc/${_ch}/r_wgray1_reg\[*\]" $_gpu_cdc_skew
+		_mp1_bus_skew "g_gpu.u_gpu_bar0_cdc/${_ch}/r_gray_reg\[*\]" "g_gpu.u_gpu_bar0_cdc/${_ch}/w_rgray1_reg\[*\]" $_gpu_cdc_skew
+	}
+	foreach _ch {aw ar b g_dist.w g_dist.r} {
+		_mp1_bus_skew "g_gpu.u_gpu_mem_cdc/${_ch}/w_gray_reg\[*\]" "g_gpu.u_gpu_mem_cdc/${_ch}/r_wgray1_reg\[*\]" $_gpu_cdc_skew
+		_mp1_bus_skew "g_gpu.u_gpu_mem_cdc/${_ch}/r_gray_reg\[*\]" "g_gpu.u_gpu_mem_cdc/${_ch}/w_rgray1_reg\[*\]" $_gpu_cdc_skew
+	}
+	if {[llength [get_cells -quiet -hier -filter {NAME =~ *g_gpu.u_gpu/g_dc.dc/pixels*}]] > 0} {
+		_mp1_bus_skew {g_gpu.u_gpu/g_dc.dc/pixels/w_gray_reg[*]} {g_gpu.u_gpu/g_dc.dc/pixels/r_wgray1_reg[*]} $_dc_cdc_skew
+		_mp1_bus_skew {g_gpu.u_gpu/g_dc.dc/pixels/r_gray_reg[*]} {g_gpu.u_gpu/g_dc.dc/pixels/w_rgray1_reg[*]} $_dc_cdc_skew
+	}
+}
+
 ## ============================================================================
 ## HDMI0 TMDS 10:1 DDR Serializer Multicycle Handoff (pclk 25 MHz -> pclk_5x 125 MHz)
 ## ============================================================================
@@ -259,4 +291,7 @@ if {[llength $_gpu_diag1] > 0} {
 set _gpu_diag2 [get_cells -quiet -hier -filter {NAME =~ *diag_pfsm_p_reg* && IS_SEQUENTIAL}]
 if {[llength $_gpu_diag2] > 0} {
 	set_false_path -to $_gpu_diag2
+}
+if {$_has_gpu} {
+	puts "INFO: \[moonphaser_xcku5p_dyn.tcl\] gpu_fp_cells st_crst_n_r=[llength $_gpu_crst] diag_pipe_fsm_r=[llength $_gpu_diag1] diag_pfsm_p=[llength $_gpu_diag2]"
 }

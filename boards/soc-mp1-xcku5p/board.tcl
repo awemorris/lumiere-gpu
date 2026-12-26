@@ -194,6 +194,40 @@ proc board_synth_extra_args {root topdir top part} {
 	return $args
 }
 
+proc _mp1_read_gpu_config {root} {
+	set cfg [dict create \
+		NSU              1 \
+		HAS_VF           1 \
+		HAS_RX           1 \
+		HAS_TU           1 \
+		HAS_ROP          1 \
+		HAS_BLT          0 \
+		HAS_DISP         1 \
+		CP_USE_RV32_CORE 1]
+	set vh [file join $root include atg_config.vh]
+	if {![file exists $vh]} {
+		return $cfg
+	}
+	set fh [open $vh r]
+	set text [read $fh]
+	close $fh
+	foreach {key defname} {
+		NSU              CFG_NSU
+		HAS_VF           CFG_HAS_VF
+		HAS_RX           CFG_HAS_RX
+		HAS_TU           CFG_HAS_TU
+		HAS_ROP          CFG_HAS_ROP
+		HAS_BLT          CFG_HAS_BLT
+		HAS_DISP         CFG_HAS_DISP
+		CP_USE_RV32_CORE CFG_CP_USE_RV32_CORE
+	} {
+		if {[regexp -line "^\\s*`define\\s+${defname}\\s+(\[0-9\]+)" $text -> val]} {
+			dict set cfg $key [expr {$val + 0}]
+		}
+	}
+	return $cfg
+}
+
 proc board_prepare_init_files {root topdir out} {
 	set bootrom [file join $out bootrom.hex]
 	if {![file exists $bootrom] || [file size $bootrom] == 0} {
@@ -201,7 +235,12 @@ proc board_prepare_init_files {root topdir out} {
 	}
 	set params [board_get_params]
 	if {[dict get $params ENABLE_GPU] != 0} {
-		vivado_copy_cp_images $root [_mp1_gpu_rtl_dir] $out
+		set gcfg [_mp1_read_gpu_config $root]
+		if {[dict get $gcfg CP_USE_RV32_CORE] != 0} {
+			vivado_copy_cp_images $root [_mp1_gpu_rtl_dir] $out
+		} else {
+			puts "vivado-build: skipping CP firmware images (CFG_CP_USE_RV32_CORE=0)"
+		}
 	}
 }
 
@@ -223,6 +262,18 @@ proc board_print_log_header {root topdir top part rtl_count} {
 		[dict get $params MP1_NO_PCIERP_PORTS] \
 		[dict get $params VIVADO_RESET_REPLICATE] \
 		[dict get $params VIVADO_ROUTE_MARGIN_PS]]
+	if {[dict get $params ENABLE_GPU] != 0} {
+		set gcfg [_mp1_read_gpu_config $root]
+		puts [format "vivado-build: header gpu_units NSU=%d HAS_VF=%d HAS_RX=%d HAS_TU=%d HAS_ROP=%d HAS_BLT=%d HAS_DISP=%d CP_USE_RV32_CORE=%d" \
+			[dict get $gcfg NSU] \
+			[dict get $gcfg HAS_VF] \
+			[dict get $gcfg HAS_RX] \
+			[dict get $gcfg HAS_TU] \
+			[dict get $gcfg HAS_ROP] \
+			[dict get $gcfg HAS_BLT] \
+			[dict get $gcfg HAS_DISP] \
+			[dict get $gcfg CP_USE_RV32_CORE]]
+	}
 	puts "vivado-build: header git_sha=$git_sha git_status=$git_status"
 	puts "vivado-build: header rtl_file_count=$rtl_count"
 	puts "vivado-build: header bootrom_sha256=$bootrom_sha"

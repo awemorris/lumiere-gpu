@@ -181,7 +181,7 @@ proc _mp1_arg_matches_clk {arg tokens} {
 ## Canonical list of MP1 Gray CDC set_bus_skew specs with STRICT upper bounds:
 ##   {key src_sub dst_sub strict_bound}
 ## Requirement must satisfy 0.0 < req < strict_bound (strict_bound = min(src_period, dst_period)).
-proc _mp1_canonical_bus_skew_specs {has_eth cpu_period per_period ui_period gtx_period eth_rx_period} {
+proc _mp1_canonical_bus_skew_specs {has_eth cpu_period per_period ui_period gtx_period eth_rx_period {has_gpu 0} {has_dc 0} {gpu_period 0.0} {pclk_period 0.0}} {
 	set cpu_bound [_mp1_min2 $cpu_period $per_period]
 	set mig_bound [_mp1_min2 $ui_period  $per_period]
 	set specs [list]
@@ -203,6 +203,22 @@ proc _mp1_canonical_bus_skew_specs {has_eth cpu_period per_period ui_period gtx_
 		lappend specs [list "eth_tx_eof"   "u_eth/tx_eof_gray_q_reg"            "u_eth/tx_eof_g1_reg"                  $tx_bound]
 		lappend specs [list "eth_tx_wdone" "u_eth/tx_wire_done_gray_q_reg"      "u_eth/tx_wire_done_g1_reg"            $tx_bound]
 		lappend specs [list "eth_rx_spd"   "u_eth/rx_spd_gray_q_reg"            "u_eth/rx_spd_g1_reg"                  $rx_bound]
+	}
+	if {$has_gpu} {
+		set gpu_bound [_mp1_min2 $gpu_period $per_period]
+		foreach ch {aw w b ar r} {
+			lappend specs [list "gpu_bar0_${ch}_wr" "g_gpu.u_gpu_bar0_cdc/${ch}/w_gray_reg" "g_gpu.u_gpu_bar0_cdc/${ch}/r_wgray1_reg" $gpu_bound]
+			lappend specs [list "gpu_bar0_${ch}_rd" "g_gpu.u_gpu_bar0_cdc/${ch}/r_gray_reg" "g_gpu.u_gpu_bar0_cdc/${ch}/w_rgray1_reg" $gpu_bound]
+		}
+		foreach ch {aw ar b g_dist.w g_dist.r} {
+			lappend specs [list "gpu_mem_${ch}_wr"  "g_gpu.u_gpu_mem_cdc/${ch}/w_gray_reg"  "g_gpu.u_gpu_mem_cdc/${ch}/r_wgray1_reg"  $gpu_bound]
+			lappend specs [list "gpu_mem_${ch}_rd"  "g_gpu.u_gpu_mem_cdc/${ch}/r_gray_reg"  "g_gpu.u_gpu_mem_cdc/${ch}/w_rgray1_reg"  $gpu_bound]
+		}
+		if {$has_dc} {
+			set dc_bound [_mp1_min2 $gpu_period $pclk_period]
+			lappend specs [list "gpu_dc_px_wr" "g_gpu.u_gpu/g_dc.dc/pixels/w_gray_reg" "g_gpu.u_gpu/g_dc.dc/pixels/r_wgray1_reg" $dc_bound]
+			lappend specs [list "gpu_dc_px_rd" "g_gpu.u_gpu/g_dc.dc/pixels/r_gray_reg" "g_gpu.u_gpu/g_dc.dc/pixels/w_rgray1_reg" $dc_bound]
+		}
 	}
 	return $specs
 }
@@ -284,11 +300,52 @@ proc _mp1_exact_clk_arg {arg tokens} {
 	return 0
 }
 
+## Helper: verify that a [get_cells ...] expression targets ONLY cells matching
+## the required substring — accepting either Vivado's preserved `-filter` form
+## (`[get_cells -quiet -hier -filter {NAME =~ *<req_sub>* (&& IS_SEQUENTIAL)}]`,
+## rejecting `||` OR clauses) or an expanded cell list where every token contains
+## `<req_sub>`.
+proc _mp1_exact_cells_match {arg req_sub} {
+	if {![regexp {^\[get_cells\s+(.+)\]$} [string trim $arg] -> body]} {
+		return 0
+	}
+	if {[regexp {\[[a-zA-Z_]} $body]} {
+		return 0
+	}
+	set fidx [string first "-filter" $body]
+	if {$fidx >= 0} {
+		set rest [string trim [string range $body [expr {$fidx + 7}] end]]
+		if {[string index $rest 0] ne "\{" || [string index $rest end] ne "\}"} {
+			return 0
+		}
+		set fexpr [string trim [string range $rest 1 end-1]]
+		if {[string first "||" $fexpr] >= 0} {
+			return 0
+		}
+		if {[regexp {^NAME\s*=~\s*\*([A-Za-z0-9_./\[\]]+)\*(?:\s*&&\s*IS_SEQUENTIAL)?$} $fexpr -> pat]} {
+			return [expr {$pat eq $req_sub}]
+		}
+		return 0
+	}
+	regsub -all -- {-(?:quiet|hier|hierarchical)\M} $body "" body
+	set norm [string map {"\{" " " "\}" " "} $body]
+	set toks [regexp -all -inline {\S+} $norm]
+	if {[llength $toks] == 0} {
+		return 0
+	}
+	foreach t $toks {
+		if {[string first $req_sub $t] < 0} {
+			return 0
+		}
+	}
+	return 1
+}
+
 ## Classify a top-level set_false_path line by EXACT target name & target set.
 ## Rejects extra targets on the same line, missing targets (e.g. led[0] instead of
 ## led[*]), -through clauses, or any SDIO reference.
-## Returns one of the 14 canonical board/dyn keys, "FORBIDDEN_SDIO", or "".
-proc _mp1_classify_false_path {line has_eth per_toks gpu_toks pclk_toks pclk5_toks gtx_toks} {
+## Returns one of the canonical board/dyn/gpu keys, "FORBIDDEN_SDIO", or "".
+proc _mp1_classify_false_path {line has_eth per_toks gpu_toks pclk_toks pclk5_toks gtx_toks {has_gpu 0}} {
 	if {[regexp {\m(?:sd_cmd|sd_dat|sd_clk|sd_clk_out|u_sdio)\M} $line]} {
 		return "FORBIDDEN_SDIO"
 	}
@@ -341,24 +398,37 @@ proc _mp1_classify_false_path {line has_eth per_toks gpu_toks pclk_toks pclk5_to
 		return "board_hdmi"
 	}
 
-	## 6 unused GPU/HDMI clock false paths (moonphaser_xcku5p_dyn.tcl when ENABLE_GPU=0)
-	if {$to_arg eq "" && [_mp1_exact_clk_arg $from_arg $gpu_toks]} {
-		return "unused_gpu_from"
-	}
-	if {$from_arg eq "" && [_mp1_exact_clk_arg $to_arg $gpu_toks]} {
-		return "unused_gpu_to"
-	}
-	if {[_mp1_exact_clk_arg $from_arg $pclk_toks] && [_mp1_exact_clk_arg $to_arg $per_toks]} {
-		return "unused_pclk_to_per"
-	}
-	if {[_mp1_exact_clk_arg $from_arg $per_toks] && [_mp1_exact_clk_arg $to_arg $pclk_toks]} {
-		return "unused_per_to_pclk"
-	}
-	if {[_mp1_exact_clk_arg $from_arg $pclk5_toks] && [_mp1_exact_clk_arg $to_arg $per_toks]} {
-		return "unused_pclk5_to_per"
-	}
-	if {[_mp1_exact_clk_arg $from_arg $per_toks] && [_mp1_exact_clk_arg $to_arg $pclk5_toks]} {
-		return "unused_per_to_pclk5"
+	## 6 unused GPU/HDMI clock false paths (only when ENABLE_GPU=0; forbidden when ENABLE_GPU=1)
+	if {!$has_gpu} {
+		if {$to_arg eq "" && [_mp1_exact_clk_arg $from_arg $gpu_toks]} {
+			return "unused_gpu_from"
+		}
+		if {$from_arg eq "" && [_mp1_exact_clk_arg $to_arg $gpu_toks]} {
+			return "unused_gpu_to"
+		}
+		if {[_mp1_exact_clk_arg $from_arg $pclk_toks] && [_mp1_exact_clk_arg $to_arg $per_toks]} {
+			return "unused_pclk_to_per"
+		}
+		if {[_mp1_exact_clk_arg $from_arg $per_toks] && [_mp1_exact_clk_arg $to_arg $pclk_toks]} {
+			return "unused_per_to_pclk"
+		}
+		if {[_mp1_exact_clk_arg $from_arg $pclk5_toks] && [_mp1_exact_clk_arg $to_arg $per_toks]} {
+			return "unused_pclk5_to_per"
+		}
+		if {[_mp1_exact_clk_arg $from_arg $per_toks] && [_mp1_exact_clk_arg $to_arg $pclk5_toks]} {
+			return "unused_per_to_pclk5"
+		}
+	} else {
+		## GPU-only reset & diagnostic false paths (only when ENABLE_GPU=1)
+		if {$from_arg ne "" && $to_arg eq "" && [_mp1_exact_cells_match $from_arg "st_crst_n_r_reg"]} {
+			return "gpu_fp_crst"
+		}
+		if {$from_arg eq "" && $to_arg ne "" && [_mp1_exact_cells_match $to_arg "diag_pipe_fsm_r_reg"]} {
+			return "gpu_fp_diag1"
+		}
+		if {$from_arg eq "" && $to_arg ne "" && [_mp1_exact_cells_match $to_arg "diag_pfsm_p_reg"]} {
+			return "gpu_fp_diag2"
+		}
 	}
 
 	## 2 ETH port (ENABLE_ETH=1) or unused gtx_clk (ENABLE_ETH=0) false paths
@@ -493,15 +563,17 @@ proc mp1_check_constraints {stage out} {
 		lappend errs "Common 17-1548 count=$cnt_1548 (expected 0)"
 	}
 
-	## 2. Detect optional blocks; ABORT immediately if GPU or PCIe is enabled (checks not yet implemented)
+	## 2. Detect optional blocks; ABORT immediately if PCIe is enabled (checks not yet implemented)
 	set has_gpu      [expr {[llength [get_cells -quiet -hier -filter {NAME =~ *g_gpu.u_gpu*}]] > 0}]
 	set has_pcierp   [expr {[llength [get_cells -quiet -hier -filter {NAME =~ *g_pcierp.u_pcierp* || NAME =~ *u_pcie_rp*}]] > 0 || [llength [get_ports -quiet pcie_refclk_p]] > 0}]
-	if {$has_gpu || $has_pcierp} {
-		error "vivado-build: ERROR: verify_constraints.tcl does not yet implement GPU/PCIe CDC checks (has_gpu=$has_gpu has_pcierp=$has_pcierp); extend verify_constraints.tcl before enabling GPU or PCIe"
+	if {$has_pcierp} {
+		error "vivado-build: ERROR: verify_constraints.tcl does not yet implement PCIe CDC checks (has_pcierp=$has_pcierp); extend verify_constraints.tcl before enabling PCIe"
 	}
 
 	set has_eth      [expr {[llength [get_cells -quiet -hier -filter {NAME =~ *g_eth.u_eth* || NAME =~ u_eth}]] > 0}]
 	set has_jtag_dbg [expr {[llength [get_pins  -quiet -hier -filter {NAME =~ *u_jtag_dbg/bscan_dbg/TCK}]] > 0}]
+	set has_dc       [expr {$has_gpu && [llength [get_cells -quiet -hier -filter {NAME =~ *g_gpu.u_gpu/g_dc.dc/pixels*}]] > 0}]
+	set has_tmds_sh  [expr {$has_gpu && [llength [get_cells -quiet -hier -filter {NAME =~ *tmds_sh_reg*}]] > 0}]
 
 	lassign [_mp1_req_clk_period_by_pin {*u_clk/mmcm_soc/CLKOUT2} "periph_clk"] per_name per_period
 	lassign [_mp1_req_clk_period_by_pin {*u_clk/mmcm_soc/CLKOUT1} "cpu_clk"]    cpu_name cpu_period
@@ -521,19 +593,31 @@ proc mp1_check_constraints {stage out} {
 		set gtx_name [_mp1_clk_name_of_pin {*u_clk/mmcm_px_eth/CLKOUT2}]
 	}
 
-	set gpu_name   [_mp1_clk_name_of_pin {*u_clk/mmcm_soc/CLKOUT0}]
-	set pclk_name  [_mp1_clk_name_of_pin {*u_clk/mmcm_px_eth/CLKOUT1}]
+	set gpu_name    ""
+	set gpu_period  0.0
+	set pclk_name   ""
+	set pclk_period 0.0
+	set tck_period  0.0
+	if {$has_gpu} {
+		lassign [_mp1_req_clk_period_by_pin {*u_clk/mmcm_soc/CLKOUT0}    "gpu_clk"] gpu_name  gpu_period
+		lassign [_mp1_req_clk_period_by_pin {*u_clk/mmcm_px_eth/CLKOUT1} "pclk"]    pclk_name pclk_period
+		set tck_period [_mp1_req_clk_period_by_name "tck" "tck"]
+	} else {
+		set gpu_name  [_mp1_clk_name_of_pin {*u_clk/mmcm_soc/CLKOUT0}]
+		set pclk_name [_mp1_clk_name_of_pin {*u_clk/mmcm_px_eth/CLKOUT1}]
+	}
 	set pclk5_name [_mp1_clk_name_of_pin {*u_clk/mmcm_px_eth/CLKOUT3}]
 
-	set per_toks    [list "u_clk/mmcm_soc/CLKOUT2"    $per_name]
-	set cpu_toks    [list "u_clk/mmcm_soc/CLKOUT1"    $cpu_name]
-	set gpu_toks    [list "u_clk/mmcm_soc/CLKOUT0"    $gpu_name]
-	set pclk_toks   [list "u_clk/mmcm_px_eth/CLKOUT1" $pclk_name]
-	set gtx_toks    [list "u_clk/mmcm_px_eth/CLKOUT2" $gtx_name]
-	set pclk5_toks  [list "u_clk/mmcm_px_eth/CLKOUT3" $pclk5_name]
-	set ui_toks     [list "mmcm_clkout0"]
-	set tck_toks    [list "tck_dbg"]
-	set eth_rx_toks [list "eth_rx_clk"]
+	set per_toks     [list "u_clk/mmcm_soc/CLKOUT2"    $per_name]
+	set cpu_toks     [list "u_clk/mmcm_soc/CLKOUT1"    $cpu_name]
+	set gpu_toks     [list "u_clk/mmcm_soc/CLKOUT0"    $gpu_name]
+	set pclk_toks    [list "u_clk/mmcm_px_eth/CLKOUT1" $pclk_name]
+	set gtx_toks     [list "u_clk/mmcm_px_eth/CLKOUT2" $gtx_name]
+	set pclk5_toks   [list "u_clk/mmcm_px_eth/CLKOUT3" $pclk5_name]
+	set ui_toks      [list "mmcm_clkout0"]
+	set tck_toks     [list "tck_dbg"]
+	set tck_gpu_toks [list "tck"]
+	set eth_rx_toks  [list "eth_rx_clk"]
 
 	## 3. Dump active constraints with write_xdc and inspect them directly
 	set xdc_path [file join $out "${stage}_constraints.xdc"]
@@ -544,12 +628,30 @@ proc mp1_check_constraints {stage out} {
 	set xdc_lines [split $xdc_text "\n"]
 
 	## 4. Strict exception count & target-name checks:
-	##    set_clock_groups (0), set_disable_timing (0), set_multicycle_path (4),
-	##    and non-dbg_hub set_false_path (28: 14 named board/dyn + 14 MIG IP).
+	##    set_clock_groups (0), set_disable_timing (0), set_multicycle_path (4 or 6 with GPU TMDS),
+	##    and non-dbg_hub set_false_path (28 for GPU=0; 14 MIG + 6 board + 2 ETH/gtx + matched GPU FPs for GPU=1).
 	set expected_fp_keys [list \
-		board_cpu_reset board_led board_fan_pwm board_uart_tx board_uart_rx board_hdmi \
-		unused_gpu_from unused_gpu_to unused_pclk_to_per unused_per_to_pclk \
-		unused_pclk5_to_per unused_per_to_pclk5]
+		board_cpu_reset board_led board_fan_pwm board_uart_tx board_uart_rx board_hdmi]
+	if {!$has_gpu} {
+		lappend expected_fp_keys \
+			unused_gpu_from unused_gpu_to unused_pclk_to_per unused_per_to_pclk \
+			unused_pclk5_to_per unused_per_to_pclk5
+	} else {
+		set n_fp_crst  [llength [get_cells -quiet -hier -filter {NAME =~ *st_crst_n_r_reg*}]]
+		set n_fp_diag1 [llength [get_cells -quiet -hier -filter {NAME =~ *diag_pipe_fsm_r_reg* && IS_SEQUENTIAL}]]
+		set n_fp_diag2 [llength [get_cells -quiet -hier -filter {NAME =~ *diag_pfsm_p_reg* && IS_SEQUENTIAL}]]
+		puts [format "vivado-build: GPU false-path netlist cells (%s): st_crst_n_r=%d diag_pipe_fsm_r=%d diag_pfsm_p=%d" \
+			$stage $n_fp_crst $n_fp_diag1 $n_fp_diag2]
+		if {$n_fp_crst > 0} {
+			lappend expected_fp_keys gpu_fp_crst
+		}
+		if {$n_fp_diag1 > 0} {
+			lappend expected_fp_keys gpu_fp_diag1
+		}
+		if {$n_fp_diag2 > 0} {
+			lappend expected_fp_keys gpu_fp_diag2
+		}
+	}
 	if {$has_eth} {
 		lappend expected_fp_keys eth_rst_n eth_tx_clk
 	} else {
@@ -609,13 +711,16 @@ proc mp1_check_constraints {stage out} {
 					if {[string match "*u_clk/mmcm_px_eth/CLKOUT2*" $line]} {
 						incr cnt_fp_gtx
 					}
-					set fp_cls [_mp1_classify_false_path $line $has_eth $per_toks $gpu_toks $pclk_toks $pclk5_toks $gtx_toks]
+					set fp_cls [_mp1_classify_false_path $line $has_eth $per_toks $gpu_toks $pclk_toks $pclk5_toks $gtx_toks $has_gpu]
 					if {$fp_cls eq "FORBIDDEN_SDIO"} {
 						incr cnt_fp_unk
 						lappend errs "forbidden SDIO set_false_path: [string trim $line]"
 					} elseif {$fp_cls eq ""} {
 						incr cnt_fp_unk
 						lappend errs "unknown/substituted set_false_path target: [string trim $line]"
+					} elseif {![info exists fp_seen($fp_cls)]} {
+						incr cnt_fp_unk
+						lappend errs "unexpected set_false_path '$fp_cls' (netlist cell count 0 or disallowed): [string trim $line]"
 					} else {
 						incr fp_seen($fp_cls)
 						if {$fp_seen($fp_cls) > 1} {
@@ -635,12 +740,14 @@ proc mp1_check_constraints {stage out} {
 	if {$cnt_dt_all != 0} {
 		lappend errs "unexpected set_disable_timing count=$cnt_dt_all (expected 0)"
 	}
-	if {$cnt_mc_all != 4} {
-		lappend errs "unexpected total set_multicycle_path count=$cnt_mc_all (expected 4)"
+	set exp_mc_all [expr {($has_gpu && $has_tmds_sh) ? 6 : 4}]
+	if {$cnt_mc_all != $exp_mc_all} {
+		lappend errs "unexpected total set_multicycle_path count=$cnt_mc_all (expected $exp_mc_all)"
 	}
-	## Non-dbg_hub set_false_path = 14 MIG + 6 board static + 6 unused GPU/HDMI + 2 ETH/gtx = 28
-	if {$cnt_fp_non != 28} {
-		lappend errs "unexpected non-dbg_hub set_false_path count=$cnt_fp_non (expected 28)"
+	## Non-dbg_hub set_false_path = 14 MIG + expected top-level FPs (28 when GPU=0)
+	set exp_fp_non [expr {14 + [llength $expected_fp_keys]}]
+	if {$cnt_fp_non != $exp_fp_non} {
+		lappend errs "unexpected non-dbg_hub set_false_path count=$cnt_fp_non (expected $exp_fp_non)"
 	}
 	if {$cnt_fp_mig != 14} {
 		lappend errs "unexpected MIG IP set_false_path count=$cnt_fp_mig (expected 14)"
@@ -665,9 +772,21 @@ proc mp1_check_constraints {stage out} {
 		lappend errs "unused gtx_clk set_false_path count=$cnt_fp_gtx (expected $exp_fp_gtx)"
 	}
 
-	## 5. Verify all 27 (ETH=1) or 20 (ETH=0) unique MP1 Gray set_bus_skew IDs,
-	##    STRICT -from/-to direction match, and STRICT `< period` bound
-	set bs_specs [_mp1_canonical_bus_skew_specs $has_eth $cpu_period $per_period $ui_period $gtx_period $eth_rx_period]
+	## 5. Verify all unique MP1 Gray set_bus_skew IDs (27 ETH=1/GPU=0, 20 ETH=0/GPU=0, +22 when GPU=1+DC=1),
+	##    STRICT -from/-to direction match, netlist cell existence, and STRICT `< period` bound
+	set bs_specs [_mp1_canonical_bus_skew_specs $has_eth $cpu_period $per_period $ui_period $gtx_period $eth_rx_period $has_gpu $has_dc $gpu_period $pclk_period]
+	if {$has_gpu} {
+		foreach sp $bs_specs {
+			lassign $sp key src_sub dst_sub _sb
+			if {[string match "gpu_*" $key]} {
+				set ns [llength [get_cells -quiet -hier -filter "NAME =~ *${src_sub}*"]]
+				set nd [llength [get_cells -quiet -hier -filter "NAME =~ *${dst_sub}*"]]
+				if {$ns == 0 || $nd == 0} {
+					lappend errs "GPU bus_skew '$key' netlist hierarchy unmatched (src '$src_sub'=$ns, dst '$dst_sub'=$nd)"
+				}
+			}
+		}
+	}
 	array set bs_seen {}
 	foreach sp $bs_specs {
 		set bs_seen([lindex $sp 0]) 0
@@ -748,6 +867,25 @@ proc mp1_check_constraints {stage out} {
 			[list $gtx_name    $per_name    $gtx_lim "gtx->per"] \
 			[list $per_name    "eth_rx_clk" $rx_lim  "per->eth_rx"] \
 			[list "eth_rx_clk" $per_name    $rx_lim  "eth_rx->per"]
+	}
+	if {$has_gpu} {
+		set per_to_gpu_lim [_mp1_min2 $per_period $gpu_period]
+		set gpu_pclk_lim   [_mp1_min2 $gpu_period $pclk_period]
+		set gpu_tck_lim    [_mp1_min2 $gpu_period $tck_period]
+		lappend req_pairs \
+			[list $per_toks     $gpu_toks     $per_to_gpu_lim "per->gpu"] \
+			[list $gpu_toks     $per_toks     $per_period     "gpu->per"] \
+			[list $gpu_toks     $pclk_toks    $gpu_pclk_lim   "gpu->pclk"] \
+			[list $pclk_toks    $gpu_toks     $gpu_pclk_lim   "pclk->gpu"] \
+			[list $gpu_toks     $tck_gpu_toks $gpu_tck_lim    "gpu->tck"] \
+			[list $tck_gpu_toks $gpu_toks     $gpu_tck_lim    "tck->gpu"]
+		lappend req_ci_pairs \
+			[list $per_name  $gpu_name  $per_to_gpu_lim "per->gpu"] \
+			[list $gpu_name  $per_name  $per_period     "gpu->per"] \
+			[list $gpu_name  $pclk_name $gpu_pclk_lim   "gpu->pclk"] \
+			[list $pclk_name $gpu_name  $gpu_pclk_lim   "pclk->gpu"] \
+			[list $gpu_name  "tck"      $gpu_tck_lim    "gpu->tck"] \
+			[list "tck"      $gpu_name  $gpu_tck_lim    "tck->gpu"]
 	}
 
 	array set md_seen {}
@@ -840,6 +978,7 @@ proc mp1_check_constraints {stage out} {
 	set sd_in_max 0; set sd_in_min 0; set sd_in_cnt 0
 	set sd_out_max 0; set sd_out_min 0; set sd_out_cnt 0
 	set sd_mc_se 0; set sd_mc_he 0; set sd_mc_ss 0; set sd_mc_hs 0; set sd_mc_cnt 0
+	set tmds_mc_se 0; set tmds_mc_he 0; set tmds_mc_cnt 0
 	set eth_in_max 0; set eth_in_min 0; set eth_in_cnt 0
 	set eth_out_max 0; set eth_out_min 0; set eth_out_cnt 0
 
@@ -909,6 +1048,17 @@ proc mp1_check_constraints {stage out} {
 				} else {
 					lappend errs "SDIO set_multicycle_path value mismatch: [string trim $line]"
 				}
+			} elseif {[string match "*tmds_sh_reg*" $line]} {
+				incr tmds_mc_cnt
+				set mc_val ""
+				regexp {(\d+)\s*$} $line -> mc_val
+				if {[regexp -- {-setup\M} $line] && [regexp -- {-end\M} $line] && $mc_val eq "2"} {
+					incr tmds_mc_se
+				} elseif {[regexp -- {-hold\M} $line] && [regexp -- {-end\M} $line] && $mc_val eq "1"} {
+					incr tmds_mc_he
+				} else {
+					lappend errs "HDMI TMDS set_multicycle_path value mismatch: [string trim $line]"
+				}
 			}
 		}
 	}
@@ -920,6 +1070,11 @@ proc mp1_check_constraints {stage out} {
 	}
 	if {$sd_mc_cnt != 4 || $sd_mc_se != 1 || $sd_mc_he != 1 || $sd_mc_ss != 1 || $sd_mc_hs != 1} {
 		lappend errs "SDIO set_multicycle_path invalid (cnt=$sd_mc_cnt se2=$sd_mc_se he1=$sd_mc_he ss2=$sd_mc_ss hs3=$sd_mc_hs; expected 4/1/1/1/1)"
+	}
+	set exp_tmds_mc [expr {($has_gpu && $has_tmds_sh) ? 2 : 0}]
+	set exp_tmds_ea [expr {($has_gpu && $has_tmds_sh) ? 1 : 0}]
+	if {$tmds_mc_cnt != $exp_tmds_mc || $tmds_mc_se != $exp_tmds_ea || $tmds_mc_he != $exp_tmds_ea} {
+		lappend errs "HDMI TMDS set_multicycle_path invalid (cnt=$tmds_mc_cnt se2=$tmds_mc_se he1=$tmds_mc_he; expected $exp_tmds_mc/$exp_tmds_ea/$exp_tmds_ea)"
 	}
 	set exp_eth_io [expr {$has_eth ? 2 : 0}]
 	set exp_eth_ea [expr {$has_eth ? 1 : 0}]
@@ -936,6 +1091,9 @@ proc mp1_check_constraints {stage out} {
 	}
 	if {$has_jtag_dbg && [llength [get_clocks -quiet tck_dbg]] != 1} {
 		lappend errs "tck_dbg clock missing"
+	}
+	if {$has_gpu && [llength [get_clocks -quiet tck]] != 1} {
+		lappend errs "tck clock missing"
 	}
 	set exp_eth_clk [expr {$has_eth ? 1 : 0}]
 	if {[llength [get_clocks -quiet eth_rx_clk]] != $exp_eth_clk} {
@@ -965,11 +1123,12 @@ proc mp1_check_constraints {stage out} {
 proc mp1_check_bus_skew_slack {out} {
 	set has_gpu    [expr {[llength [get_cells -quiet -hier -filter {NAME =~ *g_gpu.u_gpu*}]] > 0}]
 	set has_pcierp [expr {[llength [get_cells -quiet -hier -filter {NAME =~ *g_pcierp.u_pcierp* || NAME =~ *u_pcie_rp*}]] > 0 || [llength [get_ports -quiet pcie_refclk_p]] > 0}]
-	if {$has_gpu || $has_pcierp} {
-		error "vivado-build: ERROR: mp1_check_bus_skew_slack does not yet support GPU/PCIe (has_gpu=$has_gpu has_pcierp=$has_pcierp)"
+	if {$has_pcierp} {
+		error "vivado-build: ERROR: mp1_check_bus_skew_slack does not yet support PCIe (has_pcierp=$has_pcierp)"
 	}
 
 	set has_eth [expr {[llength [get_cells -quiet -hier -filter {NAME =~ *g_eth.u_eth* || NAME =~ u_eth}]] > 0}]
+	set has_dc  [expr {$has_gpu && [llength [get_cells -quiet -hier -filter {NAME =~ *g_gpu.u_gpu/g_dc.dc/pixels*}]] > 0}]
 	lassign [_mp1_req_clk_period_by_pin {*u_clk/mmcm_soc/CLKOUT2} "periph_clk"] per_name per_period
 	lassign [_mp1_req_clk_period_by_pin {*u_clk/mmcm_soc/CLKOUT1} "cpu_clk"]    cpu_name cpu_period
 	set ui_period [_mp1_req_clk_period_by_name "mmcm_clkout0" "ddr4_ui_clk"]
@@ -979,8 +1138,14 @@ proc mp1_check_bus_skew_slack {out} {
 		lassign [_mp1_req_clk_period_by_pin {*u_clk/mmcm_px_eth/CLKOUT2} "eth_gtx_clk"] gtx_name gtx_period
 		set eth_rx_period [_mp1_req_clk_period_by_name "eth_rx_clk" "eth_rx_clk"]
 	}
+	set gpu_period  0.0
+	set pclk_period 0.0
+	if {$has_gpu} {
+		lassign [_mp1_req_clk_period_by_pin {*u_clk/mmcm_soc/CLKOUT0}    "gpu_clk"] _gn gpu_period
+		lassign [_mp1_req_clk_period_by_pin {*u_clk/mmcm_px_eth/CLKOUT1} "pclk"]    _pn pclk_period
+	}
 
-	set bs_specs   [_mp1_canonical_bus_skew_specs $has_eth $cpu_period $per_period $ui_period $gtx_period $eth_rx_period]
+	set bs_specs   [_mp1_canonical_bus_skew_specs $has_eth $cpu_period $per_period $ui_period $gtx_period $eth_rx_period $has_gpu $has_dc $gpu_period $pclk_period]
 	set exp_bs_mp1 [llength $bs_specs]
 	set rpt_path   [file join $out bus_skew.rpt]
 	set rpt_txt    [report_bus_skew -file $rpt_path -return_string]

@@ -46,7 +46,7 @@ BOARD_SRCS := \
 	$(CURDIR)/lib/moonphaser_jtag_dbg.v \
 	$(CURDIR)/moonphaser_xcku5p_top.v
 
-.PHONY: all synth bootrom lint-periph lint-top lint-board-tcl test-error-regs test-ddr-alias test-ddr-alias-top clean
+.PHONY: all synth bootrom lint-periph lint-top lint-board-tcl test-error-regs test-ddr-alias test-ddr-alias-top test-disp-only clean
 
 all:
 	$(ROOT)/mk/vivado-build.sh soc-mp1-xcku5p $(TOP)
@@ -261,6 +261,44 @@ test-ddr-alias-top:
 		$(shell find $(MPU_RTL_DIR) $(LIB_RTL_DIR) -name '*.v' | sort)
 	$(ROOT)/build/sim/obj_mp_ddr_alias_top/Vmp_ddr_alias_top_tb \
 		+hex=$(ROOT)/build/sim/ddr_alias_top_test.hex
+
+DISP_ONLY_MUT ?= none
+
+test-disp-only:
+	$(MAKE) -B -C $(ROOT) CFG=soc-mp1-disp-only include/atg_config.vh >/dev/null
+	mkdir -p $(ROOT)/build/sim
+	riscv64-linux-gnu-gcc -march=rv64g_zicbom -mabi=lp64d -O2 -ffreestanding -fno-builtin -Wall -Wextra -Werror \
+		-nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--no-warn-rwx-segments \
+		-I$(ROOT)/include -Wl,-T$(ROOT)/sim/tb/mp_disp_only.ld \
+		-o $(ROOT)/build/sim/mp_disp_only_sw.elf \
+		$(ROOT)/sim/tb/mp_disp_only_crt0.S \
+		$(ROOT)/sim/tb/mp_disp_only_sw.c
+	riscv64-linux-gnu-objcopy -O binary \
+		$(ROOT)/build/sim/mp_disp_only_sw.elf \
+		$(ROOT)/build/sim/mp_disp_only_sw.bin
+	python3 -c 'import struct,sys; d=open(sys.argv[1],"rb").read(); d+=b"\x00"*((4-len(d)%4)%4); open(sys.argv[2],"w").write("\n".join(f"{w:08x}" for (w,) in struct.iter_unpack("<I",d))+"\n")' \
+		$(ROOT)/build/sim/mp_disp_only_sw.bin $(ROOT)/build/sim/mp_disp_only_sw.hex
+	verilator --binary --timing -j 4 -O2 -Mdir $(ROOT)/build/sim/obj_mp_disp_only_top \
+		-DSYNTH_KINTEX_ULTRASCALE -DMP1_NO_PCIERP_PORTS -fno-dedup \
+		-Wno-DECLFILENAME -Wno-PINCONNECTEMPTY -Wno-PINMISSING -Wno-UNUSED \
+		-Wno-UNDRIVEN -Wno-VARHIDDEN -Wno-WIDTHEXPAND -Wno-WIDTHTRUNC -Wno-SYNCASYNCNET \
+		-Wno-UNOPTFLAT -Wno-TIMESCALEMOD -Wno-BLKSEQ -Wno-INITIALDLY -Wno-CASEINCOMPLETE \
+		-I$(ROOT)/include -I$(GPU_RTL_DIR)/rop -I$(MPU_RTL_DIR)/include \
+		--top-module mp_disp_only_top_tb \
+		$(ROOT)/sim/tb/mp_disp_only_top_tb.v \
+		$(CURDIR)/lib/moonphaser_clk.v $(CURDIR)/lib/moonphaser_mig.v \
+		$(CURDIR)/lib/moonphaser_jtag.v $(CURDIR)/lib/moonphaser_jtag_dbg.v \
+		$(CURDIR)/moonphaser_xcku5p_top.v \
+		$(PERIPH_DIR)/sdio/mp_sdio_crc.v $(PERIPH_DIR)/sdio/mp_sdio.v \
+		$(PERIPH_DIR)/uart/mp_uart16550.v $(PERIPH_DIR)/sysregs/mp_sysregs.v \
+		$(PERIPH_DIR)/sysregs/mp_ddr_err_rec.v $(PERIPH_DIR)/sysregs/mp_fan_pwm_out.v \
+		$(PERIPH_DIR)/bootrom/mp_bootrom.v $(PERIPH_DIR)/bootrom/mp_ocm.v \
+		$(PERIPH_DIR)/axi/mp_soc_xbar.v $(PERIPH_DIR)/jtag/mp_jtag_debug.v \
+		$(PERIPH_DIR)/jtag/mp_jtag_ddr_mux.v $(ROOT)/rtl/soc/mp1/mpu/sukuna_top.v \
+		$(BSP_DIR)/generic/am_jtag_regs.v \
+		$(shell find $(MPU_RTL_DIR) $(GPU_RTL_DIR) $(LIB_RTL_DIR) -name '*.v' | sort)
+	$(ROOT)/build/sim/obj_mp_disp_only_top/Vmp_disp_only_top_tb \
+		+hex=$(ROOT)/build/sim/mp_disp_only_sw.hex +mut=$(DISP_ONLY_MUT)
 
 clean:
 	$(MAKE) -C $(ROOT)/fw/mp1-bootrom clean
