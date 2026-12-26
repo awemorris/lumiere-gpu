@@ -107,7 +107,7 @@ sbi_boot(
 	record->flags = SBI_HART_ARRIVED;
 
 	/* Says which hart boots. */
-	sbi_uart_puts("SBI: zedBSD firmware, boot hart ");
+	sbi_uart_puts("SBI: Moonphaser firmware, boot hart ");
 	sbi_uart_puthex(hart);
 	sbi_uart_puts("\n");
 
