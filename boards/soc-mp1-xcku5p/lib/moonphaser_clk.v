@@ -18,7 +18,7 @@
  *   mmcm_soc (VCO = 50 MHz * 24 = 1200 MHz):
  *     CLKOUT0 (/4)  -> gpu_clk    = 300.0 MHz (configurable via GPU_DIVIDE)
  *     CLKOUT1 (/6)  -> cpu_clk    = 200.0 MHz (configurable via CPU_DIVIDE)
- *     CLKOUT2 (/12) -> periph_clk = 100.0 MHz (UART / SDIO / ETH regs / SysRegs / XBar)
+ *     CLKOUT2 (/12) -> periph_clk = 100.0 MHz (configurable via PER_DIVIDE; UART / SDIO / ETH regs / SysRegs / XBar)
  *   mmcm_px_eth (VCO = 50 MHz * 30 = 1500 MHz):
  *     CLKOUT1 (/60) -> pclk        = 25.0 MHz  (HDMI0 640x480@60 pixel clock)
  *     CLKOUT2 (/12) -> eth_gtx_clk = 125.0 MHz (RTL8211EG GMII TX clock)
