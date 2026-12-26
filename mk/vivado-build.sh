@@ -30,6 +30,7 @@ topdir=$root/boards/$board
 board_tcl=$topdir/board.tcl
 BOARD_PART=
 BOARD_XDC=$top.xdc
+BOARD_TIMEOUT=
 BOARD_REQUIRE_EMPTY_OUT=0
 BOARD_STRICT_LOG_CHECK=0
 BOARD_GENERATE_IP=0
@@ -97,13 +98,14 @@ if [ -n "${VIVADO_IP:-}" ]; then
 	fi
 fi
 start=$(date +%s)
+vivado_timeout=${VIVADO_TIMEOUT:-${BOARD_TIMEOUT:-1800}}
 if [ "$BOARD_GENERATE_IP" = "1" ]; then
 	if [ -z "${VIVADO_FROM_SYNTH:-}" ]; then
 		if [ -z "${VIVADO_IP:-}" ]; then
 			VIVADO_IP=$out/ip
 			mkdir -p "$VIVADO_IP"
 			ip_rc=0
-			(cd "$out" && timeout "${VIVADO_TIMEOUT:-1800}" "$root/mk/vivado-cmd.sh" -mode batch -nojournal \
+			(cd "$out" && timeout "$vivado_timeout" "$root/mk/vivado-cmd.sh" -mode batch -nojournal \
 				-log ip.log -source "$board_tcl" -tclargs gen_ip "$VIVADO_IP" </dev/null >/dev/null) || ip_rc=$?
 			sync
 			if [ $ip_rc -ne 0 ]; then
@@ -165,7 +167,7 @@ if [ -f "$board_tcl" ]; then
 fi
 rc=0
 # Vivado writes its .Xil scratch into the current directory.
-(cd "$out" && timeout "${VIVADO_TIMEOUT:-1800}" "$root/mk/vivado-cmd.sh" -mode batch -nojournal \
+(cd "$out" && timeout "$vivado_timeout" "$root/mk/vivado-cmd.sh" -mode batch -nojournal \
 	-log vivado.log -source "$root/mk/vivado-build.tcl" \
 	-tclargs "$root" "$topdir" "$top" "$out" "$part" "${VIVADO_IP:-}" </dev/null >/dev/null) || rc=$?
 sync

@@ -276,6 +276,7 @@ if {![info exists ::vivado_build_board_sourcing]} {
 		shell-config {
 			puts "BOARD_PART='xcku5p-ffvb676-2-i'"
 			puts "BOARD_XDC='moonphaser_xcku5p.xdc'"
+			puts "BOARD_TIMEOUT=7200"
 			puts "BOARD_REQUIRE_EMPTY_OUT=1"
 			puts "BOARD_STRICT_LOG_CHECK=1"
 			puts "BOARD_GENERATE_IP=1"

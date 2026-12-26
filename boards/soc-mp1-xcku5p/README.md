@@ -188,6 +188,8 @@ VIVADO_SYNTH_ONLY=1 VIVADO_OUT=build/vivado/mp1_synth \
 
 Omit `VIVADO_SYNTH_ONLY=1` to run full place-and-route, post-route verification, and bitstream generation. Equivalent targets `make -C boards/soc-mp1-xcku5p synth` and `make -C boards/soc-mp1-xcku5p all` invoke the same command.
 
+Typical wall time is roughly 12 minutes for synthesis-only (`VIVADO_SYNTH_ONLY=1`) and roughly 40 minutes for a full build through bitstream generation. The board default timeout is `7200` seconds (overridable via `VIVADO_TIMEOUT`).
+
 ### Build Parameters and Defaults
 
 The RTL top (`moonphaser_xcku5p_top.v`) defaults to the full-SoC configuration with JTAG debug disabled. The default build configuration in `board.tcl` selects the Bitstream #1 bring-up profile (no GPU, no PCIe root port, JTAG debug enabled, PCIe ports omitted via `MP1_NO_PCIERP_PORTS`). Every parameter can be overridden via environment variables:
