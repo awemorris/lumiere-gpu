@@ -9,6 +9,7 @@
 #
 #     make                     builds OUT/sbi.bin with riscv64-linux-gnu-gcc
 #     make TOOLCHAIN=clang     builds it with clang
+#     make check               runs the host test, which writes under OUT/check
 #     make clean
 #
 # The other settings are described in ../mp1-common/toolchain.mk.
@@ -32,7 +33,7 @@ OBJS := \
 	$(OBJ_DIR)/dtb.c.o \
 	$(OBJ_DIR)/common/fdt-walk.c.o
 
-.PHONY: all clean
+.PHONY: all check clean
 all: $(OUT)/sbi.bin
 
 $(OUT)/sbi.elf: MP1_LDFLAGS := --gc-sections --no-relax -nostdlib
@@ -41,6 +42,9 @@ $(OUT)/sbi.elf: $(OBJS) link.ld $(MP1_COMMON_DIR)/no-compressed.py
 
 $(OUT)/sbi.bin: $(OUT)/sbi.elf
 	$(MP1_FLATTEN)
+
+check:
+	sh tests/sbi-pmp-host-test.sh $(abspath $(OUT))/check/pmp
 
 clean:
 	rm -f $(OBJS) $(OBJS:.o=.d) $(MP1_FLAGS_STAMP) $(MP1_FLAGS_STAMP).new $(OUT)/sbi.elf $(OUT)/sbi.bin

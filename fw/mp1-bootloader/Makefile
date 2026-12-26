@@ -11,6 +11,7 @@
 #                              riscv64-linux-gnu-gcc; stage2.bin has its header
 #                              filled in, as the card holds it
 #     make TOOLCHAIN=clang     builds them with clang
+#     make check               runs the host tests, which write under OUT/check
 #     make clean
 #
 # The other settings are described in ../mp1-common/toolchain.mk.
@@ -51,7 +52,7 @@ OBJS := $(sort $(STAGE1_OBJS) $(STAGE2_OBJS))
 # The files the card takes from this directory.
 IMAGES := $(OUT)/stage1.bin $(OUT)/stage2.bin
 
-.PHONY: all clean
+.PHONY: all check clean
 all: $(IMAGES)
 
 $(OUT)/stage1.elf: $(STAGE1_OBJS) stage1.ld $(MP1_COMMON_DIR)/no-compressed.py
@@ -70,6 +71,13 @@ $(OUT)/stage2.raw: $(OUT)/stage2.elf
 $(OUT)/stage2.bin: $(OUT)/stage2.raw tools/mp1-stage.py
 	$(PYTHON) tools/mp1-stage.py seal $< $@.tmp
 	@mv -f $@.tmp $@
+
+# The tests need the host's gcc and clang, dtc and mtools besides the tools for
+# the SoC; CROSS and CLANG_BIN reach them through the environment.
+check:
+	$(PYTHON) -B tests/mp1-stage-host-test.py $(abspath $(OUT))/check/stage
+	sh tests/mp1-stage2-host-test.sh $(abspath $(OUT))/check/stage2
+	sh tests/boot-fat32-host-test.sh $(abspath $(OUT))/check/fat32
 
 clean:
 	rm -f $(OBJS) $(OBJS:.o=.d) $(MP1_FLAGS_STAMP) $(MP1_FLAGS_STAMP).new \
