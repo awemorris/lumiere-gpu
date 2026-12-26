@@ -373,78 +373,214 @@ proc _mp1_check_cpu_reset_tree {stage expected_total_loads check_count_and_total
 	}
 	set common_clk [lindex $s2_c_nets 0]
 
+	set l1_regs [get_cells -quiet -hier -filter {NAME =~ *u_cpu/core_rst_l1_q_reg* && IS_SEQUENTIAL}]
 	set replicas [get_cells -quiet -hier -filter {NAME =~ *u_cpu/core_rst_pipe_q_reg* && IS_SEQUENTIAL}]
 	if {[llength $replicas] == 0} {
 		error "vivado-build: ERROR: cpu reset check ($stage): no *u_cpu/core_rst_pipe_q_reg* registers found"
 	}
 	array set rep_set {}
 	set common_clr_drv ""
-	foreach r $replicas {
-		set rep_set($r) 1
-		set r_ref [get_property -quiet REF_NAME $r]
-		if {$r_ref ne "FDCE"} {
-			error "vivado-build: ERROR: cpu reset check ($stage): replica '$r' has REF_NAME='$r_ref' (expected FDCE)"
+	if {[llength $l1_regs] > 0} {
+		# Strict 2-level reset tree check: s2 -> core_rst_l1_q_reg* -> core_rst_pipe_q_reg*
+		array set l1_set {}
+		array set l1_q_pins_map {}
+		foreach l1 $l1_regs {
+			set l1_set($l1) 1
+			set l1_ref [get_property -quiet REF_NAME $l1]
+			if {$l1_ref ne "FDCE"} {
+				error "vivado-build: ERROR: cpu reset check ($stage): L1 replica '$l1' has REF_NAME='$l1_ref' (expected FDCE)"
+			}
+			set d_pins [get_pins -quiet -of_objects $l1 -filter {NAME =~ */D}]
+			if {[llength $d_pins] != 1} {
+				error "vivado-build: ERROR: cpu reset check ($stage): L1 replica '$l1' missing D pin"
+			}
+			set d_nets [get_nets -quiet -of_objects [lindex $d_pins 0]]
+			if {[llength $d_nets] != 1} {
+				error "vivado-build: ERROR: cpu reset check ($stage): L1 replica '$l1' D pin unconnected"
+			}
+			set d_drvs [get_pins -quiet -leaf -of_objects [lindex $d_nets 0] -filter {DIRECTION == OUT}]
+			if {[llength $d_drvs] != 1} {
+				error "vivado-build: ERROR: cpu reset check ($stage): L1 replica '$l1' D net has [llength $d_drvs] drivers (expected 1)"
+			}
+			set d_drv_pin [lindex $d_drvs 0]
+			set d_drv_cell [lindex [get_cells -quiet -of_objects $d_drv_pin] 0]
+			if {$d_drv_cell ne $s2 || $d_drv_pin ne $s2_q_pin} {
+				error "vivado-build: ERROR: cpu reset check ($stage): L1 replica '$l1' D pin is not driven directly by s2/Q (driver='$d_drv_pin', cell='$d_drv_cell')"
+			}
+			set c_pins [get_pins -quiet -of_objects $l1 -filter {NAME =~ */C}]
+			if {[llength $c_pins] != 1} {
+				error "vivado-build: ERROR: cpu reset check ($stage): L1 replica '$l1' missing C pin"
+			}
+			set c_nets [get_nets -quiet -segments -top_net_of_hierarchical_group -of_objects [lindex $c_pins 0]]
+			if {[llength $c_nets] != 1 || [lindex $c_nets 0] ne $common_clk} {
+				error "vivado-build: ERROR: cpu reset check ($stage): L1 replica '$l1' clock mismatch (expected '$common_clk')"
+			}
+			set clr_pins [get_pins -quiet -of_objects $l1 -filter {NAME =~ */CLR}]
+			if {[llength $clr_pins] != 1} {
+				error "vivado-build: ERROR: cpu reset check ($stage): L1 replica '$l1' missing CLR pin"
+			}
+			set clr_nets [get_nets -quiet -of_objects [lindex $clr_pins 0]]
+			if {[llength $clr_nets] != 1} {
+				error "vivado-build: ERROR: cpu reset check ($stage): L1 replica '$l1' CLR pin unconnected"
+			}
+			set clr_drvs [get_pins -quiet -leaf -of_objects [lindex $clr_nets 0] -filter {DIRECTION == OUT}]
+			if {[llength $clr_drvs] != 1} {
+				error "vivado-build: ERROR: cpu reset check ($stage): L1 replica '$l1' CLR net has [llength $clr_drvs] drivers (expected 1)"
+			}
+			set clr_drv [lindex $clr_drvs 0]
+			if {$common_clr_drv eq ""} {
+				set common_clr_drv $clr_drv
+			} elseif {$clr_drv ne $common_clr_drv} {
+				error "vivado-build: ERROR: cpu reset check ($stage): L1 replica '$l1' has different CLR driver '$clr_drv' (expected '$common_clr_drv')"
+			}
+			set q_pins [get_pins -quiet -of_objects $l1 -filter {NAME =~ */Q}]
+			if {[llength $q_pins] != 1} {
+				error "vivado-build: ERROR: cpu reset check ($stage): L1 replica '$l1' missing Q pin"
+			}
+			set l1_q_pins_map([lindex $q_pins 0]) $l1
 		}
-		set d_pins [get_pins -quiet -of_objects $r -filter {NAME =~ */D}]
-		if {[llength $d_pins] != 1} {
-			error "vivado-build: ERROR: cpu reset check ($stage): replica '$r' missing D pin"
+		set s2_loads [get_pins -quiet -leaf -of_objects $s2_q_net -filter {DIRECTION == IN}]
+		foreach lp $s2_loads {
+			set lc [lindex [get_cells -quiet -of_objects $lp] 0]
+			if {![info exists l1_set($lc)] || ![string match "*/D" $lp]} {
+				set lref [get_property -quiet REF_NAME $lc]
+				error "vivado-build: ERROR: cpu reset check ($stage): s2/Q has unexpected non-L1 load pin '$lp' (cell='$lc', ref='$lref')"
+			}
 		}
-		set d_nets [get_nets -quiet -of_objects [lindex $d_pins 0]]
-		if {[llength $d_nets] != 1} {
-			error "vivado-build: ERROR: cpu reset check ($stage): replica '$r' D pin unconnected"
+		if {[llength $s2_loads] != [llength $l1_regs]} {
+			error "vivado-build: ERROR: cpu reset check ($stage): s2/Q load count [llength $s2_loads] does not match L1 replica count [llength $l1_regs]"
 		}
-		set d_drvs [get_pins -quiet -leaf -of_objects [lindex $d_nets 0] -filter {DIRECTION == OUT}]
-		if {[llength $d_drvs] != 1} {
-			error "vivado-build: ERROR: cpu reset check ($stage): replica '$r' D net has [llength $d_drvs] drivers (expected 1)"
+		foreach r $replicas {
+			set rep_set($r) 1
+			set r_ref [get_property -quiet REF_NAME $r]
+			if {$r_ref ne "FDCE"} {
+				error "vivado-build: ERROR: cpu reset check ($stage): replica '$r' has REF_NAME='$r_ref' (expected FDCE)"
+			}
+			set d_pins [get_pins -quiet -of_objects $r -filter {NAME =~ */D}]
+			if {[llength $d_pins] != 1} {
+				error "vivado-build: ERROR: cpu reset check ($stage): replica '$r' missing D pin"
+			}
+			set d_nets [get_nets -quiet -of_objects [lindex $d_pins 0]]
+			if {[llength $d_nets] != 1} {
+				error "vivado-build: ERROR: cpu reset check ($stage): replica '$r' D pin unconnected"
+			}
+			set d_drvs [get_pins -quiet -leaf -of_objects [lindex $d_nets 0] -filter {DIRECTION == OUT}]
+			if {[llength $d_drvs] != 1} {
+				error "vivado-build: ERROR: cpu reset check ($stage): replica '$r' D net has [llength $d_drvs] drivers (expected 1)"
+			}
+			set d_drv_pin [lindex $d_drvs 0]
+			if {![info exists l1_q_pins_map($d_drv_pin)]} {
+				set d_drv_cell [lindex [get_cells -quiet -of_objects $d_drv_pin] 0]
+				error "vivado-build: ERROR: cpu reset check ($stage): replica '$r' D pin is not driven directly by an L1 replica Q pin (driver='$d_drv_pin', cell='$d_drv_cell')"
+			}
+			set c_pins [get_pins -quiet -of_objects $r -filter {NAME =~ */C}]
+			if {[llength $c_pins] != 1} {
+				error "vivado-build: ERROR: cpu reset check ($stage): replica '$r' missing C pin"
+			}
+			set c_nets [get_nets -quiet -segments -top_net_of_hierarchical_group -of_objects [lindex $c_pins 0]]
+			if {[llength $c_nets] != 1 || [lindex $c_nets 0] ne $common_clk} {
+				error "vivado-build: ERROR: cpu reset check ($stage): replica '$r' has different clock net (expected '$common_clk')"
+			}
+			set clr_pins [get_pins -quiet -of_objects $r -filter {NAME =~ */CLR}]
+			if {[llength $clr_pins] != 1} {
+				error "vivado-build: ERROR: cpu reset check ($stage): replica '$r' missing CLR pin"
+			}
+			set clr_nets [get_nets -quiet -of_objects [lindex $clr_pins 0]]
+			if {[llength $clr_nets] != 1} {
+				error "vivado-build: ERROR: cpu reset check ($stage): replica '$r' CLR pin unconnected"
+			}
+			set clr_drvs [get_pins -quiet -leaf -of_objects [lindex $clr_nets 0] -filter {DIRECTION == OUT}]
+			if {[llength $clr_drvs] != 1} {
+				error "vivado-build: ERROR: cpu reset check ($stage): replica '$r' CLR net has [llength $clr_drvs] drivers (expected 1)"
+			}
+			set clr_drv [lindex $clr_drvs 0]
+			if {$clr_drv ne $common_clr_drv} {
+				error "vivado-build: ERROR: cpu reset check ($stage): replica '$r' has different CLR driver '$clr_drv' (expected '$common_clr_drv')"
+			}
 		}
-		set d_drv_pin [lindex $d_drvs 0]
-		set d_drv_cell [lindex [get_cells -quiet -of_objects $d_drv_pin] 0]
-		set d_drv_ref [get_property -quiet REF_NAME $d_drv_cell]
-		if {$d_drv_cell ne $s2 || $d_drv_pin ne $s2_q_pin} {
-			error "vivado-build: ERROR: cpu reset check ($stage): replica '$r' D pin is not driven directly by s2/Q (driver='$d_drv_pin', cell='$d_drv_cell', ref='$d_drv_ref')"
+		set l1_total_loads 0
+		foreach q_pin [array names l1_q_pins_map] {
+			set q_net [lindex [get_nets -quiet -of_objects $q_pin] 0]
+			set l1_loads [get_pins -quiet -leaf -of_objects $q_net -filter {DIRECTION == IN}]
+			foreach lp $l1_loads {
+				set lc [lindex [get_cells -quiet -of_objects $lp] 0]
+				if {![info exists rep_set($lc)] || ![string match "*/D" $lp]} {
+					error "vivado-build: ERROR: cpu reset check ($stage): L1 Q pin '$q_pin' has unexpected non-leaf load '$lp' (cell='$lc')"
+				}
+			}
+			incr l1_total_loads [llength $l1_loads]
 		}
-		set c_pins [get_pins -quiet -of_objects $r -filter {NAME =~ */C}]
-		if {[llength $c_pins] != 1} {
-			error "vivado-build: ERROR: cpu reset check ($stage): replica '$r' missing C pin"
+		if {$l1_total_loads != [llength $replicas]} {
+			error "vivado-build: ERROR: cpu reset check ($stage): L1 total load count $l1_total_loads does not match leaf replica count [llength $replicas]"
 		}
-		set c_nets [get_nets -quiet -segments -top_net_of_hierarchical_group -of_objects [lindex $c_pins 0]]
-		if {[llength $c_nets] != 1} {
-			error "vivado-build: ERROR: cpu reset check ($stage): replica '$r' C pin unconnected"
+	} else {
+		foreach r $replicas {
+			set rep_set($r) 1
+			set r_ref [get_property -quiet REF_NAME $r]
+			if {$r_ref ne "FDCE"} {
+				error "vivado-build: ERROR: cpu reset check ($stage): replica '$r' has REF_NAME='$r_ref' (expected FDCE)"
+			}
+			set d_pins [get_pins -quiet -of_objects $r -filter {NAME =~ */D}]
+			if {[llength $d_pins] != 1} {
+				error "vivado-build: ERROR: cpu reset check ($stage): replica '$r' missing D pin"
+			}
+			set d_nets [get_nets -quiet -of_objects [lindex $d_pins 0]]
+			if {[llength $d_nets] != 1} {
+				error "vivado-build: ERROR: cpu reset check ($stage): replica '$r' D pin unconnected"
+			}
+			set d_drvs [get_pins -quiet -leaf -of_objects [lindex $d_nets 0] -filter {DIRECTION == OUT}]
+			if {[llength $d_drvs] != 1} {
+				error "vivado-build: ERROR: cpu reset check ($stage): replica '$r' D net has [llength $d_drvs] drivers (expected 1)"
+			}
+			set d_drv_pin [lindex $d_drvs 0]
+			set d_drv_cell [lindex [get_cells -quiet -of_objects $d_drv_pin] 0]
+			set d_drv_ref [get_property -quiet REF_NAME $d_drv_cell]
+			if {$d_drv_cell ne $s2 || $d_drv_pin ne $s2_q_pin} {
+				error "vivado-build: ERROR: cpu reset check ($stage): replica '$r' D pin is not driven directly by s2/Q (driver='$d_drv_pin', cell='$d_drv_cell', ref='$d_drv_ref')"
+			}
+			set c_pins [get_pins -quiet -of_objects $r -filter {NAME =~ */C}]
+			if {[llength $c_pins] != 1} {
+				error "vivado-build: ERROR: cpu reset check ($stage): replica '$r' missing C pin"
+			}
+			set c_nets [get_nets -quiet -segments -top_net_of_hierarchical_group -of_objects [lindex $c_pins 0]]
+			if {[llength $c_nets] != 1} {
+				error "vivado-build: ERROR: cpu reset check ($stage): replica '$r' C pin unconnected"
+			}
+			set c_net [lindex $c_nets 0]
+			if {$c_net ne $common_clk} {
+				error "vivado-build: ERROR: cpu reset check ($stage): replica '$r' has different clock net '$c_net' (expected '$common_clk')"
+			}
+			set clr_pins [get_pins -quiet -of_objects $r -filter {NAME =~ */CLR}]
+			if {[llength $clr_pins] != 1} {
+				error "vivado-build: ERROR: cpu reset check ($stage): replica '$r' missing CLR pin"
+			}
+			set clr_nets [get_nets -quiet -of_objects [lindex $clr_pins 0]]
+			if {[llength $clr_nets] != 1} {
+				error "vivado-build: ERROR: cpu reset check ($stage): replica '$r' CLR pin unconnected"
+			}
+			set clr_drvs [get_pins -quiet -leaf -of_objects [lindex $clr_nets 0] -filter {DIRECTION == OUT}]
+			if {[llength $clr_drvs] != 1} {
+				error "vivado-build: ERROR: cpu reset check ($stage): replica '$r' CLR net has [llength $clr_drvs] drivers (expected 1)"
+			}
+			set clr_drv [lindex $clr_drvs 0]
+			if {$common_clr_drv eq ""} {
+				set common_clr_drv $clr_drv
+			} elseif {$clr_drv ne $common_clr_drv} {
+				error "vivado-build: ERROR: cpu reset check ($stage): replica '$r' has different CLR driver '$clr_drv' (expected '$common_clr_drv')"
+			}
 		}
-		set c_net [lindex $c_nets 0]
-		if {$c_net ne $common_clk} {
-			error "vivado-build: ERROR: cpu reset check ($stage): replica '$r' has different clock net '$c_net' (expected '$common_clk')"
-		}
-		set clr_pins [get_pins -quiet -of_objects $r -filter {NAME =~ */CLR}]
-		if {[llength $clr_pins] != 1} {
-			error "vivado-build: ERROR: cpu reset check ($stage): replica '$r' missing CLR pin"
-		}
-		set clr_nets [get_nets -quiet -of_objects [lindex $clr_pins 0]]
-		if {[llength $clr_nets] != 1} {
-			error "vivado-build: ERROR: cpu reset check ($stage): replica '$r' CLR pin unconnected"
-		}
-		set clr_drvs [get_pins -quiet -leaf -of_objects [lindex $clr_nets 0] -filter {DIRECTION == OUT}]
-		if {[llength $clr_drvs] != 1} {
-			error "vivado-build: ERROR: cpu reset check ($stage): replica '$r' CLR net has [llength $clr_drvs] drivers (expected 1)"
-		}
-		set clr_drv [lindex $clr_drvs 0]
-		if {$common_clr_drv eq ""} {
-			set common_clr_drv $clr_drv
-		} elseif {$clr_drv ne $common_clr_drv} {
-			error "vivado-build: ERROR: cpu reset check ($stage): replica '$r' has different CLR driver '$clr_drv' (expected '$common_clr_drv')"
-		}
-	}
 
-	set s2_loads [get_pins -quiet -leaf -of_objects $s2_q_net -filter {DIRECTION == IN}]
-	foreach lp $s2_loads {
-		set lc [lindex [get_cells -quiet -of_objects $lp] 0]
-		if {![info exists rep_set($lc)] || ![string match "*/D" $lp]} {
-			set lref [get_property -quiet REF_NAME $lc]
-			error "vivado-build: ERROR: cpu reset check ($stage): s2/Q has unexpected non-replica load pin '$lp' (cell='$lc', ref='$lref')"
+		set s2_loads [get_pins -quiet -leaf -of_objects $s2_q_net -filter {DIRECTION == IN}]
+		foreach lp $s2_loads {
+			set lc [lindex [get_cells -quiet -of_objects $lp] 0]
+			if {![info exists rep_set($lc)] || ![string match "*/D" $lp]} {
+				set lref [get_property -quiet REF_NAME $lc]
+				error "vivado-build: ERROR: cpu reset check ($stage): s2/Q has unexpected non-replica load pin '$lp' (cell='$lc', ref='$lref')"
+			}
 		}
-	}
-	if {[llength $s2_loads] != [llength $replicas]} {
-		error "vivado-build: ERROR: cpu reset check ($stage): s2/Q load count [llength $s2_loads] does not match replica count [llength $replicas]"
+		if {[llength $s2_loads] != [llength $replicas]} {
+			error "vivado-build: ERROR: cpu reset check ($stage): s2/Q load count [llength $s2_loads] does not match replica count [llength $replicas]"
+		}
 	}
 
 	lassign [_mp1_reset_collect_loads $replicas] total_loads items
@@ -890,6 +1026,24 @@ proc board_post_phys_opt {root topdir top out} {
 		}
 		puts "vivado-build: cpu reset replication: forcing replication on [llength $high_net_objs] net(s) exceeding fanout $::MP1_RESET_FANOUT_LIMIT"
 		phys_opt_design -force_replication_on_nets $high_net_objs
+	}
+
+	# Replicate L1 reset pipeline nets if any exceed fanout 64 after leaf replication
+	set l1_regs [get_cells -quiet -hier -filter {NAME =~ *u_cpu/core_rst_l1_q_reg* && IS_SEQUENTIAL}]
+	if {[llength $l1_regs] > 0} {
+		lassign [_mp1_reset_collect_loads $l1_regs] _l1_tot l1_items
+		set l1_high_q [list]
+		foreach item $l1_items {
+			lassign $item cnt _q_net _reg q_pin
+			if {$cnt > 64} {
+				lappend l1_high_q $q_pin
+			}
+		}
+		if {[llength $l1_high_q] > 0} {
+			set l1_high_nets [get_nets -quiet -of_objects $l1_high_q]
+			puts "vivado-build: cpu reset L1 replication: forcing replication on [llength $l1_high_nets] L1 net(s) exceeding fanout 64"
+			phys_opt_design -force_replication_on_nets $l1_high_nets
+		}
 	}
 
 	lassign [_mp1_check_cpu_reset_tree post_phys_opt $total_before 1] _s2 replicas_after total_after items_after

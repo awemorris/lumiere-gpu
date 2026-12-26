@@ -160,12 +160,16 @@ if {$_has_eth} {
 ## GPU clock pairs (when ENABLE_GPU=1) or false paths on unused GPU/HDMI clocks (when ENABLE_GPU=0)
 set _has_gpu [expr {[llength [get_cells -quiet -hier -filter {NAME =~ *g_gpu.u_gpu*}]] > 0}]
 if {$_has_gpu} {
+	set _gpu_period    [_mp1_req_period $_gpu_clk "gpu_clk"]
+	set _fast_ui_gpu   [expr {$_ui_period < $_gpu_period ? $_ui_period : $_gpu_period}]
+	set _ui_to_gpu_max [format "%.3f" [expr {$_fast_ui_gpu * 0.90}]]
 	_mp1_max_delay $_per_clk  $_gpu_clk  5.000
 	_mp1_max_delay $_gpu_clk  $_per_clk $_per_period
 	_mp1_max_delay $_gpu_clk  $_pclk_clk 10.000
 	_mp1_max_delay $_pclk_clk $_gpu_clk   5.000
 	_mp1_max_delay $_gpu_clk  $_tck_clk  10.000
 	_mp1_max_delay $_tck_clk  $_gpu_clk  10.000
+	_mp1_max_delay $_ui_clk   $_gpu_clk  $_ui_to_gpu_max
 } else {
 	if {[llength $_gpu_clk] > 0} {
 		set_false_path -from $_gpu_clk
