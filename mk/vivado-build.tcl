@@ -415,6 +415,14 @@ if {[expr {$wns < 0 || $whs < 0 || $wpws < 0 || $tpws_fe > 0}]} {
 if {$has_board_tcl} {
 	flush stdout
 	flush stderr
+	if {[info commands get_msg_config] ne "" && [llength [board_log_allowlist]] == 0} {
+		set pre_bit_err_cnt [get_msg_config -severity ERROR -count]
+		set pre_bit_cw_cnt  [get_msg_config -severity {CRITICAL WARNING} -count]
+		if {$pre_bit_err_cnt > 0 || $pre_bit_cw_cnt > 0} {
+			puts "vivado-build: ERROR: pre-bitstream message count check failed (ERROR=$pre_bit_err_cnt, CRITICAL WARNING=$pre_bit_cw_cnt)"
+			exit 1
+		}
+	}
 	set pre_bit_log [file join $out vivado.log]
 	set pre_bit_failures [board_check_log_files [list $pre_bit_log]]
 	if {[llength $pre_bit_failures] > 0} {
@@ -423,7 +431,7 @@ if {$has_board_tcl} {
 		}
 		exit 1
 	}
-	write_bitstream -force [file join $out $top.bit.unchecked]
+	write_bitstream -force [file join $out $top.unchecked.bit]
 } else {
 	write_bitstream -force [file join $out $top.bit]
 }
