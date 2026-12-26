@@ -24,6 +24,7 @@ import os
 import random
 import re
 import shutil
+import stat
 import struct
 import subprocess
 import sys
@@ -563,6 +564,28 @@ def load_tool():
     return module
 
 
+def test_changed_input(work):
+    """An input that is not of the size it had when it was opened is refused."""
+    module = load_tool()
+    given = os.path.join(work, "changed.bin")
+    write(given, bytes(1000))
+    real = os.fstat
+    for change in (-1, 1):
+        def fstat(descriptor):
+            status = list(real(descriptor))
+            status[stat.ST_SIZE] += change
+            return os.stat_result(status)
+
+        os.fstat = fstat
+        try:
+            module.read_input(given, 4096, "stage 1 image")
+            expect(False, "changed input: taken with a size off by %d" % change)
+        except module.ToolError as error:
+            expect("changed its size" in str(error), "changed input: %s" % error)
+        finally:
+            os.fstat = real
+
+
 def test_order(work, stage1_path, sealed):
     """The slot holding a good stage 2 is written last, block 0 last of all, and only what differs."""
     module = load_tool()
@@ -914,6 +937,7 @@ def main():
     built = {name: build(name, work) for name in names}
     test_crc32(work)
     test_sd_model(work)
+    test_changed_input(work)
     for name, stages in built.items():
         if stages is None:
             continue

@@ -74,9 +74,11 @@ never arrived or has stopped for good, `system_reset` reports "failed".
 ## Replacing it
 
 Another SBI firmware can take its place by taking its file's place on the card:
-replace `sbi.bin` with one of at most 1 MiB that is built to run at
-0x80000000, takes the hart in `a0` and the device tree in `a1`, and enters the
-kernel at 0x80200000.
+replace `sbi.bin` with one that is built without compressed instructions to
+run at 0x80000000, takes the hart in `a0` and the device tree in `a1`, and
+enters the kernel at 0x80200000.  Its code and data, and while it runs its bss,
+stacks and heap, must stay within 1 MiB: the device tree lies right after
+that.  The loader checks only the size of the file.
 
 ## What Linux needs
 

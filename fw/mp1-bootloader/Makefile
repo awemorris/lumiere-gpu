@@ -76,6 +76,13 @@ HELLO_OBJS := \
 	$(OBJ_DIR)/hello/start.S.o \
 	$(OBJ_DIR)/hello/payload.c.o
 
+# A card without a kernel is refused before anything is built.
+ifneq ($(filter card,$(MAKECMDGOALS)),)
+ifeq ($(KERNEL),)
+$(error card needs KERNEL=FILE, the kernel's ELF file)
+endif
+endif
+
 .PHONY: all card hello-card check clean
 all: $(IMAGES)
 
@@ -118,7 +125,6 @@ $(OUT)/sbi.bin: FORCE
 	$(MAKE) -C ../mp1-sbi OUT=$(SBI_OUT)
 
 card: $(CARD_FILES)
-	$(if $(KERNEL),,$(error card needs KERNEL=FILE, the kernel's ELF file))
 	$(CARD_TOOL) --kernel '$(KERNEL)' $(if $(CONFIG),--config '$(CONFIG)') \
 		$(if $(RAMDISK),--ramdisk '$(RAMDISK)') \
 		$(foreach partition,$(PARTITIONS),--partition '$(partition)') '$(CARD)'

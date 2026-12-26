@@ -37,14 +37,16 @@ The card, in 512-byte blocks:
                       one before
   the last 33 blocks  the backup GPT, 1 MiB or more after the last partition
 
-Errors are one line on the standard error and exit status 1, the output is
-left as it was and no half-written file stays.
+An OUT, or the OUT.partial it is written to first, that is one of the input
+files is refused.  Each input is read as far as the size it had when it was
+looked at, and one that has grown or shrunk since is refused.  Errors are one
+line on the standard error and exit status 1, the output is left as it was and
+no half-written file stays.
 """
 
 from __future__ import annotations
 
 import argparse
-import io
 import os
 import re
 import shutil
@@ -174,6 +176,26 @@ def input_size(path: Path, what: str, limit: int | None = None) -> int:
     return status.st_size
 
 
+def changed_size(path: Path) -> ToolError:
+    """Returns the failure of an input that no longer has its measured size."""
+    return ToolError("%s: the file changed its size while it was read" % path)
+
+
+def input_chunks(path: Path, size: int):
+    """Yields, a part at a time, the size bytes of an input file that was
+    measured to have them, refusing one that has grown or shrunk since."""
+    with path.open("rb") as stream:
+        left = size
+        while left and os.fstat(stream.fileno()).st_size == size:
+            chunk = stream.read(min(MIB, left))
+            if not chunk:
+                break
+            left -= len(chunk)
+            yield chunk
+        if left or os.fstat(stream.fileno()).st_size != size:
+            raise changed_size(path)
+
+
 def whole_sectors(path: Path, what: str) -> int:
     """Returns the size of a partition's image, which is in whole sectors."""
     size = input_size(path, what)
@@ -198,12 +220,11 @@ def replace_output(output: Path) -> Path:
     return partial
 
 
-def copy_into(image, path: Path, offset: int) -> None:
-    """Writes the file path into the open image at offset."""
+def copy_into(image, chunks, offset: int) -> None:
+    """Writes the chunks into the open image from offset."""
     image.seek(offset)
-    with path.open("rb") as payload:
-        while chunk := payload.read(MIB):
-            image.write(chunk)
+    for chunk in chunks:
+        image.write(chunk)
 
 
 # The GPT of the card.
@@ -282,7 +303,7 @@ def check_config(path: Path) -> int:
     this tool writes, vmunix.
     """
     size = input_size(path, "the configuration", CONFIG_MAX)
-    content = path.read_bytes()
+    content = b"".join(input_chunks(path, size))
     lines = content.split(b"\n")
     if content.endswith(b"\n"):
         lines.pop()
@@ -358,11 +379,10 @@ def parse_partition(text: str) -> Extra:
     if len(fields) != 3 or not fields[2]:
         raise ToolError("--partition %s is not NAME,TYPE,FILE" % text)
     name, type_text, file = fields
-    # A GPT holds a name of 36 units of UTF-16.
-    try:
-        units = len(name.encode("utf-16-le")) // 2
-    except UnicodeEncodeError:
-        raise ToolError("--partition %r: the name is not text" % text)
+    # The name is shown in messages, and a GPT holds 36 units of UTF-16.
+    if not name.isprintable():
+        raise ToolError("--partition %r: the name has a character that cannot be printed" % text)
+    units = len(name.encode("utf-16-le")) // 2
     if not 1 <= units <= GPT_NAME_UNITS:
         raise ToolError("--partition %s: the name is not 1 to %d characters" % (text, GPT_NAME_UNITS))
     if type_text == "linux":
@@ -417,14 +437,9 @@ def boot_files(args: argparse.Namespace) -> list[tuple[str, Path | bytes]]:
     return files
 
 
-def source_size(source: Path | bytes) -> int:
-    """Returns the size of a file of the boot partition."""
-    return len(source) if isinstance(source, bytes) else os.stat(source).st_size
-
-
-def open_source(source: Path | bytes):
-    """Returns a stream that reads a file of the boot partition."""
-    return io.BytesIO(source) if isinstance(source, bytes) else source.open("rb")
+def source_chunks(source: Path | bytes, size: int):
+    """Returns the size bytes of a file of the boot partition, in parts."""
+    return [source] if isinstance(source, bytes) else input_chunks(source, size)
 
 
 def source_name(source: Path | bytes) -> str:
@@ -441,21 +456,23 @@ def plan(args: argparse.Namespace) -> dict:
         raise ToolError("at most %d --partition, as the loader takes %d partitions of a card"
                         % (PARTITIONS_MAX - 1, PARTITIONS_MAX))
     extras = [parse_partition(text) for text in args.partition]
-    input_size(args.stage1, "stage 1", STAGE1_BYTES)
-    if input_size(args.stage2, "stage 2", STAGE2_MAX) <= STAGE2_HEADER_BYTES:
+    stage1_size = input_size(args.stage1, "stage 1", STAGE1_BYTES)
+    stage2_size = input_size(args.stage2, "stage 2", STAGE2_MAX)
+    if stage2_size <= STAGE2_HEADER_BYTES:
         raise ToolError("%s: stage 2 has nothing behind its %d byte header" % (args.stage2, STAGE2_HEADER_BYTES))
-    sizes = [input_size(args.sbi, "the SBI firmware", SBI_MAX),
-             check_device_tree(args.dtb),
-             check_kernel(args.kernel),
-             len(DEFAULT_CONFIG) if args.config is None else check_config(args.config)]
+    # The size of each file of the boot partition, by its name on it.
+    sizes = {"sbi.bin": input_size(args.sbi, "the SBI firmware", SBI_MAX),
+             "mp1.dtb": check_device_tree(args.dtb),
+             "vmunix": check_kernel(args.kernel),
+             "zedbsd.cfg": len(DEFAULT_CONFIG) if args.config is None else check_config(args.config)}
     if args.ramdisk is not None:
-        sizes.append(input_size(args.ramdisk, "the ramdisk", RAMDISK_MAX))
+        sizes["ramdisk.img"] = input_size(args.ramdisk, "the ramdisk", RAMDISK_MAX)
     extra_sizes = [whole_sectors(extra.file, "partition %s" % extra.label) for extra in extras]
 
     if args.boot_mib < FAT_MINIMUM_MIB:
         raise ToolError("the boot partition must be at least %d MiB for FAT32, not %d; use --boot-mib"
                         % (FAT_MINIMUM_MIB, args.boot_mib))
-    check_fit(args.boot_mib, sizes)
+    check_fit(args.boot_mib, list(sizes.values()))
 
     # The partitions follow one another, each from a MiB boundary, and the
     # backup GPT ends the MiB after the last.  Partition n's GUID is the boot
@@ -470,7 +487,8 @@ def plan(args: argparse.Namespace) -> dict:
     total = partitions[-1].first + partitions[-1].sectors + SECTORS_PER_MIB
     if total > DISK_MAX_SECTORS:
         raise ToolError("the image is larger than the loader can read")
-    return {"partitions": partitions, "extras": extras, "sectors": total}
+    return {"partitions": partitions, "extras": extras, "sectors": total, "sizes": sizes,
+            "extra_sizes": extra_sizes, "stage_sizes": (stage1_size, stage2_size)}
 
 
 def card_gpt(layout: dict) -> tuple[bytes, bytes]:
@@ -486,14 +504,19 @@ def tools_environment() -> dict:
     return dict(os.environ, SOURCE_DATE_EPOCH=MTOOLS_TIME, TZ="UTC0")
 
 
-def run_command(arguments: list[str], what: str, environment: dict, data: bytes | None = None) -> bytes:
-    """Runs a program, giving it data on its standard input, and returns its
-    output, reporting a failure as one line."""
-    result = subprocess.run(arguments, capture_output=True, env=environment, input=data)
+def failed(what: str, status: int, errors: bytes) -> ToolError:
+    """Returns the failure of a program, by the last line it wrote."""
+    lines = errors.decode(errors="replace").strip().splitlines()
+    reason = lines[-1] if lines else "status %d" % status
+    return ToolError("%s failed: %s" % (what, reason.removeprefix("mp1-stage: ")))
+
+
+def run_command(arguments: list[str], what: str, environment: dict) -> bytes:
+    """Runs a program and returns its output, reporting a failure as one
+    line."""
+    result = subprocess.run(arguments, capture_output=True, env=environment)
     if result.returncode != 0:
-        lines = result.stderr.decode(errors="replace").strip().splitlines()
-        reason = lines[-1] if lines else "status %d" % result.returncode
-        raise ToolError("%s failed: %s" % (what, reason.removeprefix("mp1-stage: ")))
+        raise failed(what, result.returncode, result.stderr)
     return result.stdout
 
 
@@ -502,13 +525,50 @@ def volume(image: Path) -> str:
     return "%s@@%d" % (image, PARTITION_LBA * SECTOR)
 
 
+def copy_to_boot(image: Path, name: str, chunks, environment: dict) -> None:
+    """Writes a file into the boot partition.  mcopy reads it from its standard
+    input, so that it writes what this tool has read and no more."""
+    command = ["mcopy", "-i", volume(image), "-", "::/" + name]
+    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                          stderr=subprocess.PIPE, env=environment) as process:
+        taken = True
+        try:
+            for chunk in chunks:
+                process.stdin.write(chunk)
+        except BrokenPipeError:
+            taken = False
+        errors = process.communicate()[1]
+    if process.returncode != 0 or not taken:
+        raise failed("mcopy", process.returncode, errors)
+
+
+def check_not_input(args: argparse.Namespace, layout: dict, partial: Path) -> None:
+    """Refuses an output, or the file it is written to first, that is one of the
+    inputs, also by another name: writing it would destroy the input, and a
+    partition copied from itself grows without end."""
+    inputs = [args.stage1, args.stage2, args.sbi, args.dtb, args.kernel, args.config, args.ramdisk]
+    inputs += [extra.file for extra in layout["extras"]]
+    for written in (args.output, partial):
+        if not os.path.exists(written):
+            continue
+        for given in inputs:
+            if given is not None and os.path.samefile(written, given):
+                raise ToolError("%s: the same file as the input %s, not written" % (written, given))
+
+
 def make_disk(args: argparse.Namespace) -> None:
     """Writes the card image."""
     layout = plan(args)
     environment = tools_environment()
     partial = replace_output(args.output)
+    # Before the try, which removes partial.
+    check_not_input(args, layout, partial)
     try:
         write_card(args, layout, environment, partial)
+        # mp1-stage.py opens the stages by itself: they must still be those planned.
+        for path, size in zip((args.stage1, args.stage2), layout["stage_sizes"]):
+            if os.stat(path).st_size != size:
+                raise changed_size(path)
         os.replace(partial, args.output)
     finally:
         partial.unlink(missing_ok=True)
@@ -523,22 +583,18 @@ def write_card(args: argparse.Namespace, layout: dict, environment: dict, partia
         image.seek((layout["sectors"] - GPT_BACKUP_SECTORS) * SECTOR)
         image.write(backup)
 
-    # The boot partition's file system and files; mcopy reads the bytes the
-    # tool makes from its standard input.
+    # The boot partition's file system and files.
     boot_sectors = layout["partitions"][0].sectors
     run_command(["mformat", "-i", volume(partial), "-F", "-T", str(boot_sectors),
                  "-H", str(PARTITION_LBA), "-h", "64", "-s", "32",
                  "-c", str(FAT_SECTORS_PER_CLUSTER), "-N", FAT_SERIAL, "-v", args.volume_label, "::"],
                 "mformat", environment)
     for name, source in boot_files(args):
-        if isinstance(source, bytes):
-            run_command(["mcopy", "-i", volume(partial), "-", "::/" + name], "mcopy", environment, source)
-        else:
-            run_command(["mcopy", "-i", volume(partial), str(source), "::/" + name], "mcopy", environment)
+        copy_to_boot(partial, name, source_chunks(source, layout["sizes"][name]), environment)
 
     with partial.open("r+b") as image:
-        for extra, partition in zip(layout["extras"], layout["partitions"][1:]):
-            copy_into(image, extra.file, partition.first * SECTOR)
+        for extra, partition, size in zip(layout["extras"], layout["partitions"][1:], layout["extra_sizes"]):
+            copy_into(image, input_chunks(extra.file, size), partition.first * SECTOR)
 
     # The boot ROM's header and the loader, and a look at them.
     stage = [sys.executable, str(STAGE_TOOL)]
@@ -547,51 +603,60 @@ def write_card(args: argparse.Namespace, layout: dict, environment: dict, partia
     run_command(stage + ["check", str(partial)], "mp1-stage.py check", environment)
 
 
-def differ_at(image, offset: int, source: Path, length: int) -> int | None:
-    """Returns the first byte where the image from offset is not the file
-    source followed by zeros up to length, or None."""
+def padded(chunks, length: int):
+    """Yields the chunks and then zeros, up to length bytes in all."""
+    done = 0
+    for chunk in chunks:
+        done += len(chunk)
+        yield chunk
+    while done < length:
+        chunk = bytes(min(MIB, length - done))
+        done += len(chunk)
+        yield chunk
+
+
+def differ_at(image, offset: int, chunks, length: int) -> int | None:
+    """Returns the first byte where the image from offset is not the chunks
+    followed by zeros up to length, or None."""
     image.seek(offset)
-    with source.open("rb") as payload:
-        done = 0
-        while done < length:
-            count = min(MIB, length - done)
-            expected = payload.read(count).ljust(count, b"\0")
-            found = image.read(count)
-            if found != expected:
-                for index in range(count):
-                    if index >= len(found) or found[index] != expected[index]:
-                        return offset + done + index
-            done += count
+    done = 0
+    for expected in padded(chunks, length):
+        found = image.read(len(expected))
+        if found != expected:
+            for index in range(len(expected)):
+                if index >= len(found) or found[index] != expected[index]:
+                    return offset + done + index
+        done += len(expected)
     return None
 
 
-def check_region(image, what: str, offset: int, source: Path, length: int) -> None:
-    """Compares a part of the image with a file and reports it."""
-    at = differ_at(image, offset, source, length)
+def check_region(image, what: str, offset: int, source: Path, size: int, length: int) -> None:
+    """Compares a part of the image with a file of size bytes and reports it."""
+    at = differ_at(image, offset, input_chunks(source, size), length)
     if at is not None:
         raise ToolError("%s differs from %s at byte %d of the image" % (what, source, at))
     print("ok %s" % what)
 
 
-def check_file(image: Path, name: str, source: Path | bytes, environment: dict) -> None:
+def check_file(image: Path, name: str, source: Path | bytes, size: int, environment: dict) -> None:
     """Takes a file out of the boot partition and compares it with its input."""
     command = ["mcopy", "-n", "-i", volume(image), "::/" + name, "-"]
     with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=environment) as process:
         at = None
         done = 0
-        with open_source(source) as payload:
-            while True:
-                expected = payload.read(MIB)
-                found = process.stdout.read(len(expected)) if expected else process.stdout.read(1)
-                if found != expected:
-                    matching = 0
-                    while matching < min(len(found), len(expected)) and found[matching] == expected[matching]:
-                        matching += 1
-                    at = done + matching
-                    break
-                if not expected:
-                    break
-                done += len(expected)
+        for expected in source_chunks(source, size):
+            found = process.stdout.read(len(expected))
+            if found != expected:
+                matching = 0
+                while matching < min(len(found), len(expected)) and found[matching] == expected[matching]:
+                    matching += 1
+                at = done + matching
+                break
+            done += len(expected)
+        else:
+            # mcopy must have no more than the input.
+            if process.stdout.read(1):
+                at = done
 
         # Takes the rest of the output, so that mcopy can end.
         while process.stdout.read(MIB):
@@ -634,7 +699,7 @@ def check_boot_sector(image, sectors: int) -> None:
     print("ok boot sector")
 
 
-def check_entries(image, sectors: int, files: dict) -> None:
+def check_entries(image, sectors: int, sizes: dict) -> None:
     """Checks each file's size in the directory, and that its cluster chain
     ends where the size does, as the loader expects."""
     clusters, fat_sectors = fat_layout(sectors // SECTORS_PER_MIB)
@@ -652,14 +717,14 @@ def check_entries(image, sectors: int, files: dict) -> None:
         if not entry[11] & 0x18:
             entries[entry[:11]] = entry
 
-    for name, source in files.items():
+    for name, expected in sizes.items():
         base, _, extension = name.upper().partition(".")
         entry = entries.get((base.ljust(8) + extension.ljust(3)).encode("ascii"))
         if entry is None:
             raise ToolError("%s has no entry in the boot partition's directory" % name)
         size = struct.unpack_from("<I", entry, 28)[0]
-        if size != source_size(source):
-            raise ToolError("%s is %d bytes in the directory, not %d" % (name, size, source_size(source)))
+        if size != expected:
+            raise ToolError("%s is %d bytes in the directory, not %d" % (name, size, expected))
         cluster = struct.unpack_from("<H", entry, 20)[0] << 16 | struct.unpack_from("<H", entry, 26)[0]
         for _ in range((size + FAT_CLUSTER - 1) // FAT_CLUSTER):
             if not 2 <= cluster < clusters + 2:
@@ -710,25 +775,25 @@ def check_disk(args: argparse.Namespace) -> None:
                          "mp1-stage.py check", environment)
     sys.stdout.write(report.decode(errors="replace"))
 
-    stage2_size = input_size(args.stage2, "stage 2")
+    stage1_size, stage2_size = layout["stage_sizes"]
     stage2_blocks = (stage2_size + SECTOR - 1) // SECTOR * SECTOR
     with args.output.open("rb") as image:
         check_tables(image, layout)
 
-        check_region(image, "stage 1", STAGE1_LBA * SECTOR, args.stage1, STAGE1_BYTES)
-        check_region(image, "stage 2", STAGE2_LBA * SECTOR, args.stage2, stage2_blocks)
-        check_region(image, "stage 2 copy", STAGE2_COPY_LBA * SECTOR, args.stage2, stage2_blocks)
+        check_region(image, "stage 1", STAGE1_LBA * SECTOR, args.stage1, stage1_size, STAGE1_BYTES)
+        check_region(image, "stage 2", STAGE2_LBA * SECTOR, args.stage2, stage2_size, stage2_blocks)
+        check_region(image, "stage 2 copy", STAGE2_COPY_LBA * SECTOR, args.stage2, stage2_size, stage2_blocks)
 
         files = dict(boot_files(args))
         check_boot_sector(image, layout["partitions"][0].sectors)
-        check_entries(image, layout["partitions"][0].sectors, files)
+        check_entries(image, layout["partitions"][0].sectors, layout["sizes"])
 
     # The files the loader reads, in its order.
     sys.stdout.flush()
     order = ["zedbsd.cfg", "mp1.dtb", "sbi.bin", "vmunix", "ramdisk.img"]
     for name in order:
         if name in files:
-            check_file(args.output, name, files[name], environment)
+            check_file(args.output, name, files[name], layout["sizes"][name], environment)
     if args.ramdisk is None:
         found = subprocess.run(["mdir", "-i", volume(args.output), "::/ramdisk.img"],
                                capture_output=True, env=environment)
@@ -736,8 +801,8 @@ def check_disk(args: argparse.Namespace) -> None:
             raise ToolError("the boot partition has a ramdisk.img, but none was given")
 
     with args.output.open("rb") as image:
-        for extra, partition in zip(layout["extras"], layout["partitions"][1:]):
-            check_region(image, partition.label, partition.first * SECTOR, extra.file,
+        for extra, partition, size in zip(layout["extras"], layout["partitions"][1:], layout["extra_sizes"]):
+            check_region(image, partition.label, partition.first * SECTOR, extra.file, size,
                          partition.sectors * SECTOR)
 
 

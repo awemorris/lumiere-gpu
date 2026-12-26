@@ -162,7 +162,8 @@ GPT type GUID or `linux`; each file of `PARTITIONS` is the contents of one
 partition, in whole sectors, for example an ext4 file system made with
 `mke2fs -t ext4 -d DIR FILE 512M`.  `tools/mp1-card.py` takes more options
 (`--boot-mib`, `--volume-label`), and `mp1-card.py check` compares an image
-with its inputs.
+with its inputs.  On Debian `mke2fs` and `sgdisk` are in `/usr/sbin`, which
+may not be in an ordinary user's `PATH`.
 
 Copy the image to a card with `dd`.  After writing it to a larger card, run
 `sgdisk -e` (or let `parted` fix the table): the backup GPT moves to the end
@@ -216,7 +217,7 @@ When none of several partitions of a GPT can be used, stage 2 writes one line
 for each and shows the code of the first one's reason, which may be 0xC1 or
 0xC3.
 
-The boot ROM's own codes are 0xAA and 0xE2 to 0xE7.
+The boot ROM's own codes are 0xAA and 0xE1 to 0xE7.
 
 How the stages work
 -------------------

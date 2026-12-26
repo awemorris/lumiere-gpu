@@ -20,10 +20,15 @@ skipped when sgdisk is not there.  The last line is PASS or FAIL; the status is
 /usr/bin/python3.
 """
 
+import contextlib
 import hashlib
+import importlib.util
+import io
 import os
 import random
+import resource
 import shutil
+import stat
 import struct
 import subprocess
 import sys
@@ -38,6 +43,11 @@ PYTHON = "/usr/bin/python3"
 SFDISK = "/usr/sbin/sfdisk"
 SGDISK = "/usr/sbin/sgdisk"
 MIB = 1048576
+
+# No file that the test or a tool it runs makes may pass this, so that a tool
+# that copies without end cannot fill the disk.  The largest the test makes is
+# a card of about 1 GiB, most of it a hole.
+FILE_LIMIT = 2 << 30
 
 # GUIDs as their 16 bytes lie in a GPT: the first three fields little-endian.
 TYPE_BASIC_DATA = "a2a0d0ebe5b9334487c068b6b72699c7"
@@ -576,6 +586,7 @@ def test_refusals(work, inputs, ramdisk):
         ("a type of zeros", ["--partition", "a,%s,%s" % ("0" * 32, part)], "unused entry"),
         ("an empty name", ["--partition", ",linux,%s" % part], "1 to 36 characters"),
         ("a name of 37 characters", ["--partition", "%s,linux,%s" % ("n" * 37, part)], "1 to 36 characters"),
+        ("a name of two lines", ["--partition", "a\nb,linux,%s" % part], "cannot be printed"),
         ("16 partitions after the boot partition", ["--partition", "a,linux,%s" % part] * 14, "at most 15 --partition"),
         ("a label of 12 characters", ["--volume-label", "ABCDEFGHIJKL"], "1 to 11"),
         ("a label with a blank", ["--volume-label", "A B"], "1 to 11"),
@@ -593,6 +604,138 @@ def test_refusals(work, inputs, ramdisk):
     expect_status(result, 1, "disk into a name with @@")
     check("@@" in result.stderr.decode(), "refusals: %s" % result.stderr.decode())
     check(not output.exists() and not (files / "a@@1.img.partial").exists(), "refusals: nothing with @@")
+
+
+def test_same_file(work, inputs):
+    """Refuses an output, or its .partial file, that is one of the inputs, and
+    leaves the input as it was."""
+    files = work / "same"
+    files.mkdir()
+
+    def refused(what, key, given, output):
+        """Runs disk with the input key at given and expects it to stay."""
+        before = digest(given)
+        result = tool("disk", *card_arguments(inputs, **{key: given}), output)
+        expect_status(result, 1, "disk with %s" % what)
+        check("same file" in result.stderr.decode(), "%s: %s" % (what, result.stderr.decode()))
+        check(len(result.stderr.decode().splitlines()) == 1, "same: one line with %s" % what)
+        check(given.exists() and digest(given) == before, "same: the input is unchanged with %s" % what)
+
+    def copy(name, key):
+        """Returns a copy of the input key of its own."""
+        return write(files / name, inputs[key].read_bytes())
+
+    kernel = copy("kernel.elf", "kernel")
+    refused("the kernel as the output", "kernel", kernel, kernel)
+
+    given = copy("made.img.partial", "kernel")
+    refused("an input at the output's .partial", "kernel", given, files / "made.img")
+    check(not (files / "made.img").exists(), "same: no image beside the .partial input")
+
+    # A partition is copied by the tool itself, which would read for ever what
+    # it writes, so the hard link at .partial is of the kernel.
+    for number, (key, suffix) in enumerate((("root", ""), ("kernel", ".partial"))):
+        given = copy("linked%d" % number, key)
+        output = files / ("out%d.img" % number)
+        os.link(given, files / (output.name + suffix))
+        refused("a hard link of an input at OUT%s" % suffix, key, given, output)
+
+    target = copy("target.bin", "sbi")
+    link = files / "link.bin"
+    link.symlink_to(target)
+    refused("a link to the output as an input", "sbi", link, target)
+
+
+def load_tool():
+    """Returns the tool as a module, to change what it sees."""
+    spec = importlib.util.spec_from_file_location("mp1_card", TOOL)
+    module = importlib.util.module_from_spec(spec)
+    sys.dont_write_bytecode = True
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_changed_input(work, inputs):
+    """Refuses an input that has grown or shrunk since the tool measured it,
+    also while it is read.  The tool runs in this process, and a file is changed
+    as soon as it has been measured."""
+    files = work / "changed"
+    files.mkdir()
+    module = load_tool()
+    real = module.input_size
+    cases = (("stage1", 4), ("sbi", 100), ("dtb", -100), ("kernel", 100), ("kernel", -100), ("config", 8),
+             ("ramdisk", MIB), ("ramdisk", -512), ("root", MIB), ("root", -512))
+    for number, (key, change) in enumerate(cases):
+        given = write(files / ("input%d" % number), inputs[key].read_bytes())
+        size = given.stat().st_size
+
+        def input_size(path, *rest):
+            measured = real(path, *rest)
+            if path == given:
+                os.truncate(given, size + change)
+            return measured
+
+        output = write(files / ("out%d.img" % number), b"untouched")
+        ramdisk = given if key == "ramdisk" else None
+        arguments = card_arguments(inputs, ramdisk, **({} if key == "ramdisk" else {key: given}))
+        message = io.StringIO()
+        module.input_size = input_size
+        try:
+            with contextlib.redirect_stderr(message):
+                status = module.main([str(value) for value in ["disk", *arguments, output]])
+        finally:
+            module.input_size = real
+        what = "%s changed by %d bytes" % (key, change)
+        check(status == 1, "disk with %s: status %d" % (what, status))
+        check("changed its size" in message.getvalue(), "%s: %s" % (what, message.getvalue()))
+        check(len(message.getvalue().splitlines()) == 1, "changed: one line with %s" % what)
+        check(output.read_bytes() == b"untouched", "changed: OUT is unchanged with %s" % what)
+        check(not output.with_name(output.name + ".partial").exists(), "changed: no .partial with %s" % what)
+
+    # Changed after the first part has been read.
+    reader = getattr(module, "input_chunks", None)
+    check(reader is not None, "changed: the tool reads no input by its measured size")
+    for what, size in (("grows", 3 * MIB), ("shrinks", MIB)) if reader else ():
+        given = write(files / what, bytes(2 * MIB))
+        chunks = reader(given, 2 * MIB)
+        taken = len(next(chunks))
+        os.truncate(given, size)
+        try:
+            taken += sum(len(chunk) for chunk in chunks)
+            check(False, "changed: a file that %s while it is read is taken" % what)
+        except module.ToolError as error:
+            check("changed its size" in str(error), "changed: %s" % error)
+        check(taken <= 2 * MIB, "changed: %d bytes read of a file that %s" % (taken, what))
+
+
+def test_device(work, inputs):
+    """Refuses an output, or its .partial file, that is a block device.  No
+    device is opened: the tool runs in this process, and lstat is made to say
+    that a plain file is one."""
+    files = work / "device"
+    files.mkdir()
+    module = load_tool()
+    real = os.lstat
+    block = os.stat_result((stat.S_IFBLK | 0o660, 0, 0, 1, 0, 0, 0, 0, 0, 0))
+
+    for number, suffix in enumerate(("", ".partial")):
+        output = files / ("out%d.img" % number)
+        device = write(files / (output.name + suffix), b"untouched")
+
+        def lstat(path, *rest, **named):
+            return block if os.fspath(path) == str(device) else real(path, *rest, **named)
+
+        message = io.StringIO()
+        os.lstat = lstat
+        try:
+            with contextlib.redirect_stderr(message):
+                status = module.main([str(value) for value in ["disk", *card_arguments(inputs), output]])
+        finally:
+            os.lstat = real
+        what = "a block device at OUT%s" % suffix
+        check(status == 1, "disk with %s: status %d" % (what, status))
+        check("not a regular file, not written" in message.getvalue(), "%s: %s" % (what, message.getvalue()))
+        check(device.read_bytes() == b"untouched", "device: nothing is written with %s" % what)
 
 
 def test_damage(inputs, image, ramdisk):
@@ -797,6 +940,9 @@ def main():
     work = Path(tempfile.mkdtemp(prefix="run-", dir=top))
     os.environ["TMPDIR"] = str(work)
     os.umask(0o022)
+    soft, hard = resource.getrlimit(resource.RLIMIT_FSIZE)
+    if soft == resource.RLIM_INFINITY or soft > FILE_LIMIT:
+        resource.setrlimit(resource.RLIMIT_FSIZE, (FILE_LIMIT, hard))
 
     inputs = make_inputs(work)
     ramdisk = inputs["ramdisk"]
@@ -814,6 +960,9 @@ def main():
     test_refusals(work, inputs, ramdisk)
     test_limits(work, inputs, ramdisk)
     test_fit(work, inputs)
+    test_same_file(work, inputs)
+    test_device(work, inputs)
+    test_changed_input(work, inputs)
     test_damage(inputs, images[(True, True)], ramdisk)
     test_partitions(work, program, images[(True, True)], work / "place-ramdisk")
     test_options(work, program, inputs)
