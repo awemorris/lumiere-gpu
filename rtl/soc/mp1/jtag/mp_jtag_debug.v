@@ -382,12 +382,19 @@ module mp_jtag_debug #(
 
 	reg [7:0]            uart_mem [0:UART_DEPTH-1];
 	reg [UART_PTR_W-1:0] uart_wptr;
+	reg [UART_PTR_W-1:0] uart_wptr_d1;
 	reg [UART_PTR_W-1:0] uart_rptr;
 	reg                  uart_clr_en;
 
-	wire [UART_PTR_W-1:0] uart_count = uart_wptr - uart_rptr;
-	wire                  uart_empty = (uart_wptr == uart_rptr);
-	wire                  uart_full  = (uart_count == UART_DEPTH[UART_PTR_W-1:0]);
+	/*
+	 * Write-side full uses uart_wptr; read-side empty/count use the 1-cycle
+	 * delayed write pointer so a newly written byte is present in the
+	 * registered BRAM read output before it becomes visible to readers.
+	 */
+	wire [UART_PTR_W-1:0] uart_wr_count = uart_wptr - uart_rptr;
+	wire [UART_PTR_W-1:0] uart_count    = uart_wptr_d1 - uart_rptr;
+	wire                  uart_empty    = (uart_wptr_d1 == uart_rptr);
+	wire                  uart_full     = (uart_wr_count == UART_DEPTH[UART_PTR_W-1:0]);
 	assign uart_nonempty_p = !uart_empty;
 
 	/* Registered read for BRAM inference (reads uart_rptr_next on pop) */
@@ -458,6 +465,7 @@ module mp_jtag_debug #(
 			rdata32_p           <= 32'd0;
 			rdata256_p          <= 256'd0;
 			uart_wptr           <= {UART_PTR_W{1'b0}};
+			uart_wptr_d1        <= {UART_PTR_W{1'b0}};
 			uart_rptr           <= {UART_PTR_W{1'b0}};
 			uart_clr_en         <= 1'b0;
 			uart_rx_inj_valid_o <= 1'b0;
@@ -477,9 +485,11 @@ module mp_jtag_debug #(
 
 			/* UART FIFO pointer updates */
 			if (uart_clr_en) begin
-				uart_wptr <= {UART_PTR_W{1'b0}};
-				uart_rptr <= {UART_PTR_W{1'b0}};
+				uart_wptr    <= {UART_PTR_W{1'b0}};
+				uart_wptr_d1 <= {UART_PTR_W{1'b0}};
+				uart_rptr    <= {UART_PTR_W{1'b0}};
 			end else begin
+				uart_wptr_d1 <= uart_wptr;
 				if (uart_snoop_valid_i) begin
 					if (!uart_full)
 						uart_wptr <= uart_wptr + {{(UART_PTR_W-1){1'b0}}, 1'b1};
