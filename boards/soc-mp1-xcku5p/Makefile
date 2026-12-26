@@ -45,7 +45,13 @@ BOARD_SRCS := \
 	$(CURDIR)/lib/moonphaser_jtag_dbg.v \
 	$(CURDIR)/moonphaser_xcku5p_top.v
 
-.PHONY: bootrom lint-periph lint-top clean
+.PHONY: all synth bootrom lint-periph lint-top clean
+
+all:
+	$(ROOT)/mk/vivado-build.sh soc-mp1-xcku5p $(TOP)
+
+synth:
+	VIVADO_SYNTH_ONLY=1 $(ROOT)/mk/vivado-build.sh soc-mp1-xcku5p $(TOP)
 
 bootrom:
 	$(MAKE) -C $(ROOT)/fw/mp1-bootrom all

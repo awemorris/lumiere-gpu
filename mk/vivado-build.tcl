@@ -66,6 +66,13 @@ proc apply_msg_settings {topdir} {
 }
 apply_msg_settings $topdir
 
+set has_board_tcl [file exists [file join $topdir board.tcl]]
+if {$has_board_tcl} {
+	set ::vivado_build_board_sourcing 1
+	source [file join $topdir board.tcl]
+	unset ::vivado_build_board_sourcing
+}
+
 if {[env_or VIVADO_FROM_SYNTH ""] ne "" && [env_or VIVADO_SYNTH_ONLY 0]} {
 	error "vivado-build: VIVADO_FROM_SYNTH and VIVADO_SYNTH_ONLY=1 cannot be used together"
 }
@@ -89,85 +96,119 @@ set gpu_rtl_dir [env_or GPU_RTL_DIR "rtl/gpu/gpu-v001"]
 set lib_rtl_dir [env_or LIB_RTL_DIR "rtl/library"]
 set synth [expr {![info exists ::env(VIVADO_FROM_SYNTH)] || $::env(VIVADO_FROM_SYNTH) eq ""}]
 if {$synth} {
-	set lib_files {}
-	foreach f [rtl_files [file join $root $lib_rtl_dir]] {
-		if {$lib_rtl_dir eq "rtl/library" && ([string match "*/rtl/library/asic/*" $f] || [string match "*/rtl/library/dw/*" $f])} continue
-		lappend lib_files $f
-	}
-	read_verilog [concat \
-		[rtl_files [file join $root rtl bsp]] \
-		$lib_files \
-		[rtl_files [file join $root $gpu_rtl_dir]] \
-		[list [file join $topdir $top.v]] \
-		[lsort [glob -nocomplain -directory [file join $topdir lib] *.v]]]
-	read_xdc [file join $topdir $top.xdc]
-	foreach dyn [lsort [glob -nocomplain -directory $topdir *_dyn.tcl]] {
-		puts "vivado-build: reading unmanaged dynamic constraints $dyn"
-		read_xdc -unmanaged $dyn
-	}
-	# The config's `define CFG_NAME lines choose the board's optional parts:
-	# TOP.NAME.xdc (e.g. the XCKU5P's DDR4 ports) and ip.NAME.list.
-	set cfg ""
-	set cfgvh [file join $root include atg_config.vh]
-	if {[file exists $cfgvh]} {
-		set fh [open $cfgvh r]
-		set cfg [read $fh]
-		close $fh
-	}
-	proc cfg_defined {cfg name} {
-		return [regexp -line "^`define CFG_${name}( |\$)" $cfg]
-	}
-	foreach x [lsort [glob -nocomplain -directory $topdir $top.*.xdc]] {
-		set name [lindex [split [file tail $x] .] 1]
-		if {[cfg_defined $cfg $name]} {
-			puts "vivado-build: reading $x"
-			read_xdc $x
-		}
-	}
-	# IPDIR holds the generated cores of the whole board.  A board with
-	# TOP_DIR/ip.list reads only the cores named there (one name per line,
-	# '#' starts a comment) and those of ip.NAME.list whose `define
-	# CFG_NAME the config keeps: a core the design does not instantiate
-	# would only leave constraints that find no cell.
-	if {[info exists ipdir] && $ipdir ne ""} {
-		set lists [list]
-		if {[file exists [file join $topdir ip.list]]} {
-			lappend lists [file join $topdir ip.list]
-			foreach l [lsort [glob -nocomplain -directory $topdir ip.*.list]] {
-				if {[cfg_defined $cfg [lindex [split [file tail $l] .] 1]]} {
-					lappend lists $l
-				}
+	if {$has_board_tcl} {
+		set all_rtl [board_rtl_files $root $topdir $top]
+		board_print_log_header $root $topdir $top $part [llength $all_rtl]
+		board_prepare_init_files $root $topdir $out
+		read_verilog $all_rtl
+		lassign [board_xdc_files $root $topdir $top] managed_xdcs unmanaged_xdcs
+		set board_ips [board_ip_files $root $topdir $out $ipdir]
+		if {[board_load_order] eq "ip_before_xdc"} {
+			foreach xci $board_ips {
+				read_ip $xci
 			}
-		}
-		if {[llength $lists] == 0} {
-			foreach xci [lsort [glob -directory $ipdir */*.xci]] {
+			foreach x $managed_xdcs {
+				read_xdc $x
+			}
+			foreach dyn $unmanaged_xdcs {
+				puts "vivado-build: reading unmanaged dynamic constraints $dyn"
+				read_xdc -unmanaged $dyn
+			}
+		} else {
+			foreach x $managed_xdcs {
+				read_xdc $x
+			}
+			foreach dyn $unmanaged_xdcs {
+				puts "vivado-build: reading unmanaged dynamic constraints $dyn"
+				read_xdc -unmanaged $dyn
+			}
+			foreach xci $board_ips {
 				read_ip $xci
 			}
 		}
-		foreach l $lists {
-			puts "vivado-build: reading IP list $l"
-			set fh [open $l r]
-			set lines [split [read $fh] "\n"]
+	} else {
+		set lib_files {}
+		foreach f [rtl_files [file join $root $lib_rtl_dir]] {
+			if {$lib_rtl_dir eq "rtl/library" && ([string match "*/rtl/library/asic/*" $f] || [string match "*/rtl/library/dw/*" $f])} continue
+			lappend lib_files $f
+		}
+		read_verilog [concat \
+			[rtl_files [file join $root rtl bsp]] \
+			$lib_files \
+			[rtl_files [file join $root $gpu_rtl_dir]] \
+			[list [file join $topdir $top.v]] \
+			[lsort [glob -nocomplain -directory [file join $topdir lib] *.v]]]
+		read_xdc [file join $topdir $top.xdc]
+		foreach dyn [lsort [glob -nocomplain -directory $topdir *_dyn.tcl]] {
+			puts "vivado-build: reading unmanaged dynamic constraints $dyn"
+			read_xdc -unmanaged $dyn
+		}
+		# The config's `define CFG_NAME lines choose the board's optional parts:
+		# TOP.NAME.xdc (e.g. the XCKU5P's DDR4 ports) and ip.NAME.list.
+		set cfg ""
+		set cfgvh [file join $root include atg_config.vh]
+		if {[file exists $cfgvh]} {
+			set fh [open $cfgvh r]
+			set cfg [read $fh]
 			close $fh
-			foreach line $lines {
-				set name [string trim [lindex [split $line "#"] 0]]
-				if {$name eq ""} {
-					continue
-				}
-				set xci [file join $ipdir $name $name.xci]
-				if {![file exists $xci]} {
-					error "vivado-build: $l names $name but $xci does not exist"
-				}
-				read_ip $xci
+		}
+		proc cfg_defined {cfg name} {
+			return [regexp -line "^`define CFG_${name}( |\$)" $cfg]
+		}
+		foreach x [lsort [glob -nocomplain -directory $topdir $top.*.xdc]] {
+			set name [lindex [split [file tail $x] .] 1]
+			if {[cfg_defined $cfg $name]} {
+				puts "vivado-build: reading $x"
+				read_xdc $x
 			}
 		}
-	}
+		# IPDIR holds the generated cores of the whole board.  A board with
+		# TOP_DIR/ip.list reads only the cores named there (one name per line,
+		# '#' starts a comment) and those of ip.NAME.list whose `define
+		# CFG_NAME the config keeps: a core the design does not instantiate
+		# would only leave constraints that find no cell.
+		if {[info exists ipdir] && $ipdir ne ""} {
+			set lists [list]
+			if {[file exists [file join $topdir ip.list]]} {
+				lappend lists [file join $topdir ip.list]
+				foreach l [lsort [glob -nocomplain -directory $topdir ip.*.list]] {
+					if {[cfg_defined $cfg [lindex [split [file tail $l] .] 1]]} {
+						lappend lists $l
+					}
+				}
+			}
+			if {[llength $lists] == 0} {
+				foreach xci [lsort [glob -directory $ipdir */*.xci]] {
+					read_ip $xci
+				}
+			}
+			foreach l $lists {
+				puts "vivado-build: reading IP list $l"
+				set fh [open $l r]
+				set lines [split [read $fh] "\n"]
+				close $fh
+				foreach line $lines {
+					set name [string trim [lindex [split $line "#"] 0]]
+					if {$name eq ""} {
+						continue
+					}
+					set xci [file join $ipdir $name $name.xci]
+					if {![file exists $xci]} {
+						error "vivado-build: $l names $name but $xci does not exist"
+					}
+					read_ip $xci
+				}
+			}
+		}
 
-	# The CP firmware's BRAM images ($readmemh in atg_cpu_mem): the run reads
-	# them from its directory.
-	foreach image [glob -nocomplain -directory [file join $root fw cp images] *.hex] {
-		file copy -force $image $out
+		# The CP firmware's BRAM images ($readmemh in atg_cpu_mem): the run reads
+		# them from its directory.
+		foreach image [glob -nocomplain -directory [file join $root fw cp images] *.hex] {
+			file copy -force $image $out
+		}
 	}
+} elseif {$has_board_tcl} {
+	board_print_log_header $root $topdir $top $part 0
 }
 
 array set strategies {
@@ -212,6 +253,13 @@ if {$from_synth ne ""} {
 	close_project -quiet
 	open_checkpoint $from_synth
 	apply_msg_settings $topdir
+
+set has_board_tcl [file exists [file join $topdir board.tcl]]
+if {$has_board_tcl} {
+	set ::vivado_build_board_sourcing 1
+	source [file join $topdir board.tcl]
+	unset ::vivado_build_board_sourcing
+}
 	if {[info exists ::env(VIVADO_EXTRA_XDC)] && $::env(VIVADO_EXTRA_XDC) ne ""} {
 		puts "vivado-build: reading extra XDC $::env(VIVADO_EXTRA_XDC)"
 		read_xdc $::env(VIVADO_EXTRA_XDC)
@@ -234,7 +282,15 @@ if {$from_synth ne ""} {
 	} elseif {[string match "*ku*" $part] || [string match "*xcku5p*" $topdir]} {
 		set synth_define "SYNTH_KINTEX_ULTRASCALE"
 	}
-	set synth_cmd [list synth_design -top $top -part $part -verilog_define $synth_define -include_dirs [list [file join $root $gpu_rtl_dir rop] [file join $root include]]]
+	if {$has_board_tcl} {
+		set synth_cmd [list synth_design -top $top -part $part -verilog_define $synth_define]
+		foreach arg [board_synth_extra_args $root $topdir $top $part] {
+			lappend synth_cmd $arg
+		}
+		lappend synth_cmd -include_dirs [board_include_dirs $root $topdir]
+	} else {
+		set synth_cmd [list synth_design -top $top -part $part -verilog_define $synth_define -include_dirs [list [file join $root $gpu_rtl_dir rop] [file join $root include]]]
+	}
 	if {[info exists ::env(VIVADO_SYNTH_DIRECTIVE)] && $::env(VIVADO_SYNTH_DIRECTIVE) ne ""} {
 		lappend synth_cmd -directive $::env(VIVADO_SYNTH_DIRECTIVE)
 	}

@@ -174,3 +174,36 @@ Standalone RV64G + Lumiere GPU + 1 GiB DDR4 UMA SoC for the **HamGeek XCKU5P** b
 7. **Cooling Fan PWM Polarity (`fan_pwm`, Pin `E15`, Active-Low)**: On the HamGeek XCKU5P board, the fan control stage is **active-low**: `fan_pwm == 0` drives the cooling fan at **full speed**, whereas `fan_pwm == 1` stops/minimizes the fan. `mp_sysregs` outputs positive logical duty (`255 = full speed`, `fan_en == 0 = full speed` fail-safe, minimum duty floor `FAN_MIN_DUTY = 64` so `fan_en == 1, duty == 0` can never stop the fan while register readback returns the written `fan_duty`). `moonphaser_xcku5p_top` instantiates `mp_fan_pwm_out` to invert `sys_fan_pwm` and clamp `fan_pwm = 1'b0` whenever `!periph_rst_n` (reset or unlocked MMCM). The XDC `PULLDOWN TRUE` on `E15` applies post-configuration; pre-configuration full-speed safety is provided by board hardware (`PUDC_B` 2 kΩ to +1.8V, `R249` 20 kΩ to GND on `FAN_PWM`).
 8. **JTAG Debug (`ENABLE_JTAG_DEBUG`, default `0`)**: When enabled (`ENABLE_JTAG_DEBUG=1`), `BSCANE2` Chain 3 (`USER3`, IR `0x22`) provides DDR4 read/write, clean CPU+CDC+XBAR reset-hold (`cpu_hold_rst`, default `1`), a zero-SD RV64 DDR4 boot trampoline (`boot_ddr`, default `1`), UART0 TX capture FIFO, and UART0 RX injection. Note that reading DDR4 after `halt` does **not** flush dirty CPU L1/L2 cache lines; bare-metal/OS test programs should execute `cbo.clean`/`cbo.flush` + `fence` before printing a completion marker on UART.
 9. **Optional Ethernet MAC (`ENABLE_ETH`, default `1`)**: Setting `ENABLE_ETH = 0` omits `mp_eth_gmii`, `eth_rx_clk`'s `IBUF`/`BUFG`, and `ODDRE1 u_eth_gtx_oddr` while keeping all top-level Bank 87 ports and `PACKAGE_PIN`/`IOSTANDARD` constraints intact. Output pins are driven to safe idle/reset states (`eth_rst_n = 0` holding PHY in reset, `eth_tx_en = 0`, `eth_tx_er = 0`, `eth_txd = 8'h00`, `eth_gtx_clk = 0`), ETH DMA master valids and PLIC IRQ 3 are tied `0`, and `u_xbar.eth_in_rst_i` is tied `1` so reads/writes to `0x1004_0000..0x1004_FFFF` complete immediately without hanging (`SLVERR` `2'b10`, read data `32'hDEAD_BEEF`). Ethernet timing constraints in `moonphaser_xcku5p_dyn.tcl` are automatically omitted when `ENABLE_ETH = 0`.
+
+## 7. Vivado Batch Build
+
+All board-specific build definitions (RTL source list, IP generation, constraints, generics, defines, and strict log checks) are centralized in `boards/soc-mp1-xcku5p/board.tcl`.
+
+From an empty output directory (`VIVADO_OUT`), a single command runs DDR4 IP generation, BootROM `bootrom.hex` build, synthesis, and post-synthesis constraint verification:
+
+```sh
+VIVADO_SYNTH_ONLY=1 VIVADO_OUT=build/vivado/mp1_synth \
+    mk/vivado-build.sh soc-mp1-xcku5p moonphaser_xcku5p_top
+```
+
+Omit `VIVADO_SYNTH_ONLY=1` to run full place-and-route, post-route verification, and bitstream generation. Equivalent targets `make -C boards/soc-mp1-xcku5p synth` and `make -C boards/soc-mp1-xcku5p all` invoke the same command.
+
+### Build Parameters and Defaults
+
+The RTL top (`moonphaser_xcku5p_top.v`) defaults to the full-SoC configuration with JTAG debug disabled. The default build configuration in `board.tcl` selects the Bitstream #1 bring-up profile (no GPU, no PCIe root port, JTAG debug enabled, PCIe ports omitted via `MP1_NO_PCIERP_PORTS`). Every parameter can be overridden via environment variables:
+
+| Parameter / Define | RTL Top Default | Default Build (`board.tcl`, Bitstream #1) | Override Env Var |
+|---|---|---|---|
+| `ENABLE_GPU` | `1` | `0` | `ENABLE_GPU=0\|1` |
+| `ENABLE_PCIERP` | `1` | `0` | `ENABLE_PCIERP=0\|1` |
+| `ENABLE_ETH` | `1` | `1` | `ENABLE_ETH=0\|1` |
+| `ENABLE_JTAG_DEBUG` | `0` | `1` | `ENABLE_JTAG_DEBUG=0\|1` |
+| `CPU_DIVIDE` | `6` (200 MHz) | `6` (200 MHz) | `CPU_DIVIDE=<int>` |
+| `PER_DIVIDE` | `12` (100 MHz) | `12` (100 MHz) | `PER_DIVIDE=<int>` |
+| `MP1_NO_PCIERP_PORTS` | undefined | defined (`1` when `ENABLE_PCIERP=0`, `0` otherwise) | `MP1_NO_PCIERP_PORTS=0\|1` |
+
+### Output Directory Protection and Stop Conditions
+
+- **Empty output directory required**: `VIVADO_OUT` must not exist or must be empty. If existing files are present, the build aborts with a non-zero exit code without deleting any files.
+- **Log header metadata**: The top of `vivado.log` records the resolved parameters, git commit SHA and working-tree status (`clean`/`dirty`), loaded RTL file count, and SHA-256 digests of `bootrom.hex` and generated IP files.
+- **Strict log checking**: Any `ERROR` or `CRITICAL WARNING` in `ip.log` or `vivado.log` aborts the build with a non-zero exit code unless both the message ID and full message text match an explicit entry in `board_log_allowlist`. Tcl errors, IP generation failures, and missing or empty `bootrom.hex` also abort with a non-zero exit code.
