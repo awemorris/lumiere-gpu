@@ -126,6 +126,24 @@ test-error-regs: lint-periph lint-board-tcl
 		$(LIB_RTL_DIR)/bus/am_sync.v $(PERIPH_DIR)/jtag/mp_jtag_debug.v \
 		$(ROOT)/sim/tb/tb_mp1_jtag_errs_rtl.cpp
 	$(ROOT)/build/sim/tb_mp1_jtag_errs_rtl
+	rm -f $(ROOT)/build/sim/tb_mp_jtag_rst_replay
+	verilator --cc --exe --build -j 2 -Wall --top-module mp_jtag_debug \
+		--Mdir $(ROOT)/build/sim/obj_mp_jtag_rst_replay \
+		-o ../tb_mp_jtag_rst_replay \
+		-CFLAGS "-O2 -Wall -Wextra -Werror" \
+		$(LIB_RTL_DIR)/bus/am_sync.v $(PERIPH_DIR)/jtag/mp_jtag_debug.v \
+		$(ROOT)/sim/tb/tb_mp_jtag_rst_replay.cpp
+	$(ROOT)/build/sim/tb_mp_jtag_rst_replay
+	rm -f $(ROOT)/build/sim/tb_mp1_jtag_ctrl_old_rtl $(ROOT)/build/sim/mp_jtag_debug_1e7302d3.v
+	git -C $(ROOT) show 1e7302d3:rtl/soc/mp1/jtag/mp_jtag_debug.v > $(ROOT)/build/sim/mp_jtag_debug_1e7302d3.v
+	verilator --cc --exe --build -j 2 -Wall -Wno-DECLFILENAME --top-module mp_jtag_debug \
+		--Mdir $(ROOT)/build/sim/obj_mp1_jtag_ctrl_old_rtl \
+		-o ../tb_mp1_jtag_ctrl_old_rtl \
+		-CFLAGS "-O2 -Wall -Wextra -Werror -I$(ROOT)/tools/mp1-jtag" \
+		-LDFLAGS "$(ROOT)/build/sim/mp1_jtag_sim.o" \
+		$(LIB_RTL_DIR)/bus/am_sync.v $(ROOT)/build/sim/mp_jtag_debug_1e7302d3.v \
+		$(ROOT)/sim/tb/tb_mp1_jtag_ctrl_old_rtl.cpp
+	$(ROOT)/build/sim/tb_mp1_jtag_ctrl_old_rtl
 
 clean:
 	$(MAKE) -C $(ROOT)/fw/mp1-bootrom clean

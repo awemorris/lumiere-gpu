@@ -416,12 +416,14 @@ module mp_jtag_debug #(
 
 	reg [2:0]  p_state;
 	reg        req_seen;
+	reg        rst_sync_q;
 	reg [3:0]  cur_op_p;
 	reg [2:0]  cur_lane_p;
 	reg [1:0]  pop_idx_p;
 
 	/* Combinational same-edge MEMERR clear pulse (active only while SoC is in reset) */
 	assign err_memerr_clr_o = (p_state == P_IDLE) &&
+	                          !rst_sync_q &&
 	                          (req_p != req_seen) &&
 	                          (req_op_t == OP_ERR_STAT) &&
 	                          (req_wdata_t[2:0] == 3'd2) &&
@@ -444,6 +446,7 @@ module mp_jtag_debug #(
 		if (!rst_n) begin
 			p_state             <= P_IDLE;
 			req_seen            <= 1'b0;
+			rst_sync_q          <= 1'b1;
 			ack_p               <= 1'b0;
 			cur_op_p            <= 4'd0;
 			cur_lane_p          <= 3'd0;
@@ -489,7 +492,11 @@ module mp_jtag_debug #(
 
 			case (p_state)
 			P_IDLE: begin
-				if (req_p != req_seen) begin
+				if (rst_sync_q) begin
+					rst_sync_q <= 1'b0;
+					req_seen   <= req_p;
+					ack_p      <= req_p;
+				end else if (req_p != req_seen) begin
 					req_seen   <= req_p;
 					cur_op_p   <= req_op_t;
 					cur_lane_p <= req_addr_t[4:2];

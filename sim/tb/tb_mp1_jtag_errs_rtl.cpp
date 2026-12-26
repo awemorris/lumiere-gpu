@@ -256,55 +256,73 @@ int main(int argc, char **argv)
 		errs++;
 	}
 
-	/* Sweep 1: MEMERR present while running; inject peripheral reset at EVERY scan position */
+	/* Sweep 1: MEMERR present while running; inject peripheral reset at EVERY scan position
+	 * across BOTH even (0) and odd (1) prior request parities. */
 	int memerr_false_pass = 0;
-	for (int s = 0; s <= total_scans + 2; s++) {
-		reset_dut();
-		if (run_cli({"mp1-jtag", "run"}) != 0) {
-			fprintf(stderr, "FAIL [memerr_sweep scan=%d]: run failed\n", s);
-			errs++;
-			continue;
-		}
-		g_memerr_stat = 0x00010201u;
-		g_memerr_lo   = 0x80001000u;
-		g_memerr_hi   = 0x00000000u;
-		step_periph_clk(2);
+	for (int prior_parity = 0; prior_parity < 2; prior_parity++) {
+		for (int s = 0; s <= total_scans + 2; s++) {
+			reset_dut();
+			if (prior_parity == 1) {
+				jtag_ctx_t dummy{};
+				sim_jtag_cmd(&dummy, 0x08u /* CMD_UART_STAT */, 0u, nullptr, nullptr);
+			}
+			if (run_cli({"mp1-jtag", "run"}) != 0) {
+				fprintf(stderr, "FAIL [memerr_sweep p=%d scan=%d]: run failed\n", prior_parity, s);
+				errs++;
+				continue;
+			}
+			g_memerr_stat = 0x00010201u;
+			g_memerr_lo   = 0x80001000u;
+			g_memerr_hi   = 0x00000000u;
+			step_periph_clk(2);
 
-		g_inject_periph_rst = s;
-		g_periph_rst_fired  = false;
-		int rc = run_cli({"mp1-jtag", "errs"});
-		if (rc == 0) {
-			fprintf(stderr, "FAIL [memerr_periph_rst_sweep scan=%d]: MEMERR disappeared on peripheral reset but errs returned exit 0\n", s);
-			memerr_false_pass++;
-			errs++;
-		} else if (!g_periph_rst_fired && rc != 3) {
-			fprintf(stderr, "FAIL [memerr_periph_rst_sweep scan=%d]: reset did not fire, expected rc=3 got rc=%d\n", s, rc);
-			errs++;
+			g_inject_periph_rst = s;
+			g_periph_rst_fired  = false;
+			int rc = run_cli({"mp1-jtag", "errs"});
+			if (rc == 0) {
+				fprintf(stderr, "FAIL [memerr_periph_rst_sweep p=%d scan=%d]: MEMERR disappeared on peripheral reset but errs returned exit 0\n",
+					prior_parity, s);
+				memerr_false_pass++;
+				errs++;
+			} else if (!g_periph_rst_fired && rc != 3) {
+				fprintf(stderr, "FAIL [memerr_periph_rst_sweep p=%d scan=%d]: reset did not fire, expected rc=3 got rc=%d\n",
+					prior_parity, s, rc);
+				errs++;
+			}
 		}
 	}
 
-	/* Sweep 2: MMIO_FAULT present while running; inject peripheral reset at EVERY scan position */
+	/* Sweep 2: MMIO_FAULT present while running; inject peripheral reset at EVERY scan position
+	 * across BOTH even (0) and odd (1) prior request parities. */
 	int mmio_false_pass = 0;
-	for (int s = 0; s <= total_scans + 2; s++) {
-		reset_dut();
-		if (run_cli({"mp1-jtag", "run"}) != 0) {
-			fprintf(stderr, "FAIL [mmio_sweep scan=%d]: run failed\n", s);
-			errs++;
-			continue;
-		}
-		g_mmio_fault = 0x00000080u;
-		step_periph_clk(2);
+	for (int prior_parity = 0; prior_parity < 2; prior_parity++) {
+		for (int s = 0; s <= total_scans + 2; s++) {
+			reset_dut();
+			if (prior_parity == 1) {
+				jtag_ctx_t dummy{};
+				sim_jtag_cmd(&dummy, 0x08u /* CMD_UART_STAT */, 0u, nullptr, nullptr);
+			}
+			if (run_cli({"mp1-jtag", "run"}) != 0) {
+				fprintf(stderr, "FAIL [mmio_sweep p=%d scan=%d]: run failed\n", prior_parity, s);
+				errs++;
+				continue;
+			}
+			g_mmio_fault = 0x00000080u;
+			step_periph_clk(2);
 
-		g_inject_periph_rst = s;
-		g_periph_rst_fired  = false;
-		int rc = run_cli({"mp1-jtag", "errs"});
-		if (rc == 0) {
-			fprintf(stderr, "FAIL [mmio_periph_rst_sweep scan=%d]: MMIO_FAULT disappeared on peripheral reset but errs returned exit 0\n", s);
-			mmio_false_pass++;
-			errs++;
-		} else if (!g_periph_rst_fired && rc != 3) {
-			fprintf(stderr, "FAIL [mmio_periph_rst_sweep scan=%d]: reset did not fire, expected rc=3 got rc=%d\n", s, rc);
-			errs++;
+			g_inject_periph_rst = s;
+			g_periph_rst_fired  = false;
+			int rc = run_cli({"mp1-jtag", "errs"});
+			if (rc == 0) {
+				fprintf(stderr, "FAIL [mmio_periph_rst_sweep p=%d scan=%d]: MMIO_FAULT disappeared on peripheral reset but errs returned exit 0\n",
+					prior_parity, s);
+				mmio_false_pass++;
+				errs++;
+			} else if (!g_periph_rst_fired && rc != 3) {
+				fprintf(stderr, "FAIL [mmio_periph_rst_sweep p=%d scan=%d]: reset did not fire, expected rc=3 got rc=%d\n",
+					prior_parity, s, rc);
+				errs++;
+			}
 		}
 	}
 
