@@ -745,15 +745,15 @@ module mp_err_intg_tb;
 		cpu_mmio_read(36'h0_1001_0048, rval, resp);
 		check32(rval, 32'h0000_0000, "wdrain_127_cnt0");
 
-		/* 1b. 140-cycle stall (>=128) -> SLVERR after wlast, COUNT=1, KIND=0, ADDR=0x8000_2000 */
-		cpu_ddr_wr_stall(36'h0_8000_2000, 140, 128'h1111_2222_3333_4444, resp);
-		check32({30'd0, resp}, 32'd2, "wdrain_140_slverr");
+		/* 1b. Exact 128-cycle stall -> SLVERR after wlast, COUNT=1, KIND=0, ADDR=0x8000_2000 */
+		cpu_ddr_wr_stall(36'h0_8000_2000, 128, 128'h1111_2222_3333_4444, resp);
+		check32({30'd0, resp}, 32'd2, "wdrain_128_slverr");
 		cpu_mmio_read(36'h0_1001_0048, rval, resp);
-		check32(rval, 32'h0001_0201, "wdrain_140_stat");
+		check32(rval, 32'h0001_0201, "wdrain_128_stat");
 		cpu_mmio_read(36'h0_1001_004C, rval, resp);
-		check32(rval, 32'h8000_2000, "wdrain_140_addr_lo");
+		check32(rval, 32'h8000_2000, "wdrain_128_addr_lo");
 		cpu_mmio_read(36'h0_1001_0050, rval, resp);
-		check32(rval, 32'h0000_0000, "wdrain_140_addr_hi");
+		check32(rval, 32'h0000_0000, "wdrain_128_addr_hi");
 
 		/* 1c. Subsequent normal write -> OKAY, data intact, COUNT stays 1 */
 		cpu_ddr_wr_stall(36'h0_8000_3000, 0, 128'h5555_6666_7777_8888, resp);
@@ -840,6 +840,35 @@ module mp_err_intg_tb;
 		jtag_err_read(32'h434C_000A, jval);
 		jtag_err_read(32'd2, jval);
 		check32(jval, 32'h0001_0201, "clr_nonzero_mid_persist");
+
+		/* Clear magic on any word other than word 2 must NOT clear */
+		for (k = 0; k < 8; k = k + 1) begin
+			if (k != 2) begin
+				jtag_err_read(32'h434C_0000 | k[31:0], jval);
+				jtag_err_read(32'd2, jval);
+				check32(jval, 32'h0001_0201, "clr_wrong_word_persist");
+			end
+		end
+
+		/* ERR_STAT arriving while JTAG debug is busy must be dropped */
+		jtag_scan40(8'h01, 32'h0000_0024, fl, jval); /* SET_ADDR */
+		jtag_scan40(8'h03, 32'hBEEF_1234, fl, jval); /* WRITE32 */
+		jtag_scan40(8'h00, 32'd0, fl, jval);
+		while (fl[0]) jtag_scan40(8'h00, 32'd0, fl, jval);
+		ddr_stall_all = 1'b1;
+		jtag_scan40(8'h01, 32'h0000_0024, fl, jval); /* SET_ADDR */
+		jtag_scan40(8'h04, 32'd0, fl, jval);         /* READ32 -> hangs in P_RD_ADDR */
+		jtag_scan40(8'h09, 32'h434C_0002, fl, jval); /* ERR_STAT clear while busy -> MUST drop */
+		if (!fl[0]) begin
+			$display("FAIL [err_stat_busy_drop]: expected busy flag=1 during stalled READ32");
+			errs = errs + 1;
+		end
+		ddr_stall_all = 1'b0;
+		jtag_scan40(8'h05, 32'd0, fl, jval);
+		while (fl[0]) jtag_scan40(8'h05, 32'd0, fl, jval);
+		check32(jval, 32'hBEEF_1234, "err_stat_busy_drop_rdata");
+		jtag_err_read(32'd2, jval);
+		check32(jval, 32'h0001_0201, "err_stat_busy_drop_no_clr");
 
 		/* Valid clear in soc_rst: returns pre-clear STAT, then Word 2 == 0 */
 		jtag_err_read(32'h434C_0002, jval);

@@ -329,11 +329,19 @@ module mp_ddr_err_rec_tb;
 		/* Uncached DDR write/read error -> ignored */
 		send_wr(36'h0_8000_0040, 4'b0000, 2'b10);
 		send_rd_burst4(36'h0_8000_0080, 4'b0000, 2'b11, 2'b00, 2'b00, 2'b00);
-		/* BootROM / MMIO / out-of-DDR-range cacheable error -> ignored */
+		/* BootROM / MMIO / out-of-DDR-range cacheable write error -> ignored */
 		send_wr(36'h0_0001_0000, 4'b0011, 2'b10);
 		send_wr(36'h0_1001_0000, 4'b0011, 2'b10);
+		send_wr(36'h0_7FFF_FFC0, 4'b0011, 2'b10);
 		send_wr(36'h0_C000_0000, 4'b0011, 2'b10);
 		send_wr(36'h1_8000_0000, 4'b0011, 2'b10);
+		/* Out-of-DDR-range cacheable read error -> ignored (below base, above end, upper bits differ) */
+		send_rd_burst4(36'h0_7FFF_FFC0, 4'b0011, 2'b10, 2'b00, 2'b00, 2'b00);
+		check_eq32(memerr_stat, 32'h0000_0000, "rd_below_ddr_base_ignored");
+		send_rd_burst4(36'h0_C000_0000, 4'b0011, 2'b11, 2'b00, 2'b00, 2'b00);
+		check_eq32(memerr_stat, 32'h0000_0000, "rd_above_ddr_end_ignored");
+		send_rd_burst4(36'h1_8000_0000, 4'b0011, 2'b10, 2'b00, 2'b00, 2'b00);
+		check_eq32(memerr_stat, 32'h0000_0000, "rd_upper_bits_ignored");
 		/* Normal OKAY DDR write/read -> ignored */
 		send_wr(36'h0_8000_1000, 4'b0011, 2'b00);
 		send_rd_burst4(36'h0_8000_1040, 4'b0011, 2'b00, 2'b00, 2'b00, 2'b00);
@@ -357,6 +365,43 @@ module mp_ddr_err_rec_tb;
 		send_rd_burst4(36'h0_BF00_00C0, 4'b0011, 2'b11, 2'b10, 2'b00, 2'b00);
 		check_eq32(memerr_stat, 32'h0001_0311, "burst_decerr_first");
 		check_eq32(memerr_addr_lo, 32'hBF00_00C0, "burst_decerr_lo");
+
+		/* Error on last beat only -> must record */
+		drv_jtag_clr = 1; tick(); drv_jtag_clr = 0;
+		send_rd_burst4(36'h0_8200_0040, 4'b0011, 2'b00, 2'b00, 2'b00, 2'b10);
+		check_eq32(memerr_stat, 32'h0001_0211, "burst_last_beat_err");
+		check_eq32(memerr_addr_lo, 32'h8200_0040, "burst_last_beat_lo");
+		check_eq32(memerr_addr_hi, 32'h0000_0000, "burst_last_beat_hi");
+
+		/* Second read error while VALID=1 must NOT overwrite first recorded error */
+		send_rd_burst4(36'h0_8300_0080, 4'b0011, 2'b11, 2'b00, 2'b00, 2'b00);
+		check_eq32(memerr_stat, 32'h0002_0213, "second_rd_err_keeps_first_stat");
+		check_eq32(memerr_addr_lo, 32'h8200_0040, "second_rd_err_keeps_first_lo");
+		check_eq32(memerr_addr_hi, 32'h0000_0000, "second_rd_err_keeps_first_hi");
+
+		/* Changing awaddr/awcache before B arrives preserves address latched at AW handshake */
+		drv_jtag_clr = 1; tick(); drv_jtag_clr = 0;
+		awaddr = 36'h0_8012_3400; awcache = 4'b0011; awvalid = 1; awready = 1; tick();
+		awvalid = 0; awready = 0;
+		awaddr = 36'h0_8099_9900; awcache = 4'b0000;
+		tick(); tick();
+		bresp = 2'b10; bvalid = 1; bready = 1; tick();
+		bvalid = 0; bready = 0;
+		check_eq32(memerr_stat, 32'h0001_0201, "awaddr_latched_stat");
+		check_eq32(memerr_addr_lo, 32'h8012_3400, "awaddr_latched_lo");
+		check_eq32(memerr_addr_hi, 32'h0000_0000, "awaddr_latched_hi");
+
+		/* Changing araddr/arcache before R arrives preserves address latched at AR handshake */
+		drv_jtag_clr = 1; tick(); drv_jtag_clr = 0;
+		araddr = 36'h0_8056_7800; arcache = 4'b0011; arvalid = 1; arready = 1; tick();
+		arvalid = 0; arready = 0;
+		araddr = 36'h0_8077_7700; arcache = 4'b0000;
+		tick();
+		rvalid = 1; rready = 1; rresp = 2'b11; rlast = 1; tick();
+		rvalid = 0; rready = 0; rlast = 0;
+		check_eq32(memerr_stat, 32'h0001_0311, "araddr_latched_stat");
+		check_eq32(memerr_addr_lo, 32'h8056_7800, "araddr_latched_lo");
+		check_eq32(memerr_addr_hi, 32'h0000_0000, "araddr_latched_hi");
 
 		/* ================================================================= */
 		/* 3. All 7 simultaneous-conflict rows of §3.3 (§8-4)                */
@@ -506,12 +551,33 @@ module mp_ddr_err_rec_tb;
 		sr_read(16'h005C, rtmp); check_eq32(rtmp, 32'h0000_0000, "sysregs_rsv_5c");
 
 		send_wr(36'h0_8000_A000, 4'b0011, 2'b10);
-		/* Byte-strobe 4'b1110 masks byte 0 -> VALID must NOT clear */
+		send_wr(36'h0_8000_A040, 4'b0011, 2'b11); /* VALID=1, MORE=1, COUNT=2 */
+		/* Byte-strobe 4'b1110 masks byte 0 -> VALID/MORE must NOT clear */
 		sr_write(16'h0048, 32'h0000_0003, 4'b1110);
-		sr_read(16'h0048, rtmp); check_eq32(rtmp, 32'h0001_0201, "wstrb_masked_no_clr");
-		/* Byte-strobe 4'b0001 clears VALID, preserves COUNT */
+		sr_read(16'h0048, rtmp); check_eq32(rtmp, 32'h0002_0203, "wstrb_masked_no_clr");
+		/* Writes to RO registers (CAPS, MMIO_FAULT, ADDR_LO, ADDR_HI, reserved) clear nothing */
+		sr_write(16'h0040, 32'hFFFF_FFFF, 4'b1111);
+		sr_write(16'h0044, 32'hFFFF_FFFF, 4'b1111);
+		sr_write(16'h004C, 32'hFFFF_FFFF, 4'b1111);
+		sr_write(16'h0050, 32'hFFFF_FFFF, 4'b1111);
+		sr_write(16'h0054, 32'hFFFF_FFFF, 4'b1111);
+		sr_write(16'h0058, 32'hFFFF_FFFF, 4'b1111);
+		sr_write(16'h005C, 32'hFFFF_FFFF, 4'b1111);
+		sr_read(16'h0048, rtmp); check_eq32(rtmp, 32'h0002_0203, "ro_addr_writes_no_clr_stat");
+		sr_read(16'h004C, rtmp); check_eq32(rtmp, 32'h8000_A000, "ro_addr_writes_no_clr_lo");
+		sr_read(16'h0050, rtmp); check_eq32(rtmp, 32'h0000_0000, "ro_addr_writes_no_clr_hi");
+		/* Clear MORE only (bit 1) -> VALID stays 1, MORE becomes 0 */
+		sr_write(16'h0048, 32'h0000_0002, 4'b0001);
+		sr_read(16'h0048, rtmp); check_eq32(rtmp, 32'h0002_0201, "w1c_clr_more_only");
+		/* Set MORE again with another error -> VALID=1, MORE=1, COUNT=3 */
+		send_wr(36'h0_8000_A080, 4'b0011, 2'b10);
+		sr_read(16'h0048, rtmp); check_eq32(rtmp, 32'h0003_0203, "w1c_re_set_more");
+		/* Clear VALID only (bit 0) -> VALID becomes 0, MORE stays 1, COUNT preserved */
 		sr_write(16'h0048, 32'h0000_0001, 4'b0001);
-		sr_read(16'h0048, rtmp); check_eq32(rtmp, 32'h0001_0200, "w1c_clr_valid_keep_cnt");
+		sr_read(16'h0048, rtmp); check_eq32(rtmp, 32'h0003_0202, "w1c_clr_valid_keeps_more");
+		/* Clear remaining MORE */
+		sr_write(16'h0048, 32'h0000_0002, 4'b0001);
+		sr_read(16'h0048, rtmp); check_eq32(rtmp, 32'h0003_0200, "w1c_clr_more_after_valid");
 
 		/* §8-5 Address consistency: STAT1 -> LO -> HI -> STAT2 with mid-read clear+err */
 		for (i = 0; i < 3; i = i + 1) begin
