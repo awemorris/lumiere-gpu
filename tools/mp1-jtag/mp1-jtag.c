@@ -969,23 +969,30 @@ static bool sector_is_all_zero(const uint8_t *sec)
 	return true;
 }
 
-static int cmd_sd_write(jtag_ctx_t *j, int argc, char **argv, int argi)
+typedef struct {
+	uint64_t    lba;
+	uint64_t    sectors;
+	const char *in_path;
+	uint32_t    chunk_sectors;
+	uint64_t    expect_cap;
+} sd_write_args_t;
+
+static int parse_sd_write_args(int argc, char **argv, int argi, sd_write_args_t *out)
 {
+	memset(out, 0, sizeof(*out));
 	if (argi + 3 > argc) {
-		fprintf(stderr, "Usage: sd-write <lba_sectors> <num_sectors> <file> --yes-overwrite-sd [--chunk-sectors <n>] [--expect-capacity <sectors>]\n");
+		fprintf(stderr, "Usage: sd-write <lba_sectors> <num_sectors> <file> --yes-overwrite-sd --expect-capacity <sectors> [--chunk-sectors <n>]\n");
 		return 2;
 	}
-	uint64_t lba = 0, sectors = 0;
-	if (parse_u64_strict(argv[argi], &lba) < 0 ||
-	    parse_u64_strict(argv[argi + 1], &sectors) < 0) {
+	if (parse_u64_strict(argv[argi], &out->lba) < 0 ||
+	    parse_u64_strict(argv[argi + 1], &out->sectors) < 0) {
 		fprintf(stderr, "ERROR: sd-write requires valid non-negative integer <lba_sectors> and <num_sectors>\n");
 		return 2;
 	}
-	const char *in_path = argv[argi + 2];
-	uint32_t chunk_sectors = SDH_MAX_CHUNK_SECTORS;
-	bool confirmed = false;
-	bool has_expect_cap = false;
-	uint64_t expect_cap = 0;
+	out->in_path       = argv[argi + 2];
+	out->chunk_sectors = SDH_MAX_CHUNK_SECTORS;
+	bool confirmed     = false;
+	bool has_expect    = false;
 
 	for (int k = argi + 3; k < argc; k++) {
 		if (strcmp(argv[k], "--yes-overwrite-sd") == 0) {
@@ -996,14 +1003,14 @@ static int cmd_sd_write(jtag_ctx_t *j, int argc, char **argv, int argi)
 				fprintf(stderr, "ERROR: --chunk-sectors must be 1..%u\n", SDH_MAX_CHUNK_SECTORS);
 				return 2;
 			}
-			chunk_sectors = (uint32_t)cs;
+			out->chunk_sectors = (uint32_t)cs;
 			k++;
 		} else if (strcmp(argv[k], "--expect-capacity") == 0 && k + 1 < argc) {
-			if (parse_u64_strict(argv[k + 1], &expect_cap) < 0 || expect_cap == 0) {
+			if (parse_u64_strict(argv[k + 1], &out->expect_cap) < 0 || out->expect_cap == 0) {
 				fprintf(stderr, "ERROR: --expect-capacity must be a positive integer\n");
 				return 2;
 			}
-			has_expect_cap = true;
+			has_expect = true;
 			k++;
 		} else {
 			fprintf(stderr, "ERROR: unknown sd-write option: %s\n", argv[k]);
@@ -1015,18 +1022,32 @@ static int cmd_sd_write(jtag_ctx_t *j, int argc, char **argv, int argi)
 		fprintf(stderr, "ERROR: sd-write refused — explicit --yes-overwrite-sd confirmation flag is required\n");
 		return 2;
 	}
-	if (sectors == 0) {
+	if (!has_expect) {
+		fprintf(stderr, "ERROR: sd-write refused — --expect-capacity <sectors> is required (first inspect card capacity with 'sd-read', then pass --expect-capacity <sectors>)\n");
+		return 2;
+	}
+	if (out->sectors == 0) {
 		fprintf(stderr, "ERROR: sd-write <num_sectors> must be > 0\n");
 		return 2;
 	}
-	if (lba > UINT64_MAX - sectors) {
+	if (out->lba > UINT64_MAX - out->sectors) {
 		fprintf(stderr, "ERROR: sd-write LBA + sector count overflows 64-bit integer\n");
 		return 2;
 	}
-	if (sectors > (UINT64_MAX / SDH_SECTOR_BYTES)) {
+	if (out->sectors > (UINT64_MAX / SDH_SECTOR_BYTES)) {
 		fprintf(stderr, "ERROR: sd-write byte length overflows 64-bit integer\n");
 		return 2;
 	}
+	return 0;
+}
+
+static int cmd_sd_write(jtag_ctx_t *j, const sd_write_args_t *args)
+{
+	uint64_t lba           = args->lba;
+	uint64_t sectors       = args->sectors;
+	const char *in_path    = args->in_path;
+	uint32_t chunk_sectors = args->chunk_sectors;
+	uint64_t expect_cap    = args->expect_cap;
 
 	FILE *fp = fopen(in_path, "rb");
 	if (!fp) {
@@ -1061,7 +1082,7 @@ static int cmd_sd_write(jtag_ctx_t *j, int argc, char **argv, int argi)
 		return 1;
 	}
 
-	if (has_expect_cap && init_resp.capacity != expect_cap) {
+	if (init_resp.capacity != expect_cap) {
 		fprintf(stderr, "ERROR: SD capacity mismatch: card reports %llu sectors, expected %llu sectors (--expect-capacity)\n",
 			(unsigned long long)init_resp.capacity, (unsigned long long)expect_cap);
 		fclose(fp);
@@ -1261,7 +1282,7 @@ static void usage(const char *prog)
 		"    uart-tx <text>               Inject bytes into UART0 RX FIFO\n"
 		"    sd-read <lba> <sectors> <file> [--chunk-sectors <n>] [--expect-capacity <sec>]\n"
 		"                                 Read 512B SD sectors via RV64I SDIO helper\n"
-		"    sd-write <lba> <sectors> <file> --yes-overwrite-sd [--chunk-sectors <n>] [--expect-capacity <sec>]\n"
+		"    sd-write <lba> <sectors> <file> --yes-overwrite-sd --expect-capacity <sec> [--chunk-sectors <n>]\n"
 		"                                 Write 512B SD sectors (zero-skip + full readback verify)\n",
 		prog);
 }
@@ -1293,6 +1314,16 @@ int main(int argc, char **argv)
 		return 2;
 	}
 	const char *cmd = argv[argi++];
+
+	/* Pre-validate sd-write CLI args (including mandatory --yes-overwrite-sd and --expect-capacity)
+	 * BEFORE opening JTAG so missing safety flags send zero traffic over JTAG. */
+	sd_write_args_t sd_wr_args;
+	memset(&sd_wr_args, 0, sizeof(sd_wr_args));
+	if (strcmp(cmd, "sd-write") == 0) {
+		int prc = parse_sd_write_args(argc, argv, argi, &sd_wr_args);
+		if (prc != 0)
+			return prc;
+	}
 
 	jtag_ctx_t j;
 	if (jtag_open(&j, serial, tck_hz) < 0)
@@ -1512,7 +1543,7 @@ int main(int argc, char **argv)
 	} else if (strcmp(cmd, "sd-read") == 0) {
 		rc = cmd_sd_read(&j, argc, argv, argi);
 	} else if (strcmp(cmd, "sd-write") == 0) {
-		rc = cmd_sd_write(&j, argc, argv, argi);
+		rc = cmd_sd_write(&j, &sd_wr_args);
 	} else {
 		fprintf(stderr, "Unknown command: %s\n", cmd);
 		usage(argv[0]);

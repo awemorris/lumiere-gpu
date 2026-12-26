@@ -577,6 +577,8 @@ static Vmp_jtag_sd_sim_top *g_dut = nullptr;
 static std::vector<uint8_t> g_ddr;
 static SdCardModel g_sd;
 static uint64_t g_cycles = 0;
+static uint64_t g_jtag_open_cnt = 0;
+static uint64_t g_jtag_cmd_cnt = 0;
 static uint64_t g_jtag_stream_wr_bytes = 0;
 static uint64_t g_jtag_stream_rd_bytes = 0;
 static uint64_t g_jtag_data_wr_bytes = 0;
@@ -740,6 +742,7 @@ int sim_jtag_open(jtag_ctx_t *j, const char *serial, uint32_t tck_hz)
 {
 	(void)serial;
 	(void)tck_hz;
+	g_jtag_open_cnt++;
 	memset(j, 0, sizeof(*j));
 	return 0;
 }
@@ -759,6 +762,7 @@ int sim_jtag_select_user3(jtag_ctx_t *j)
 int sim_jtag_cmd(jtag_ctx_t *j, uint8_t op, uint32_t arg, uint8_t *flags_out, uint32_t *data_out)
 {
 	(void)j;
+	g_jtag_cmd_cnt++;
 	uint64_t tx = (uint64_t)op | ((uint64_t)arg << 8);
 	uint64_t rx = 0;
 
@@ -1191,23 +1195,37 @@ int main(int argc, char **argv)
 		return 1;
 	}
 
-	/* Test 6: sd-write refused without --yes-overwrite-sd */
-	printf("=== [Test 6] sd-write refuse without --yes-overwrite-sd ===\n");
+	/* Test 6: sd-write refused without --yes-overwrite-sd OR without --expect-capacity (0 JTAG traffic!) */
+	printf("=== [Test 6] sd-write refuse without --yes-overwrite-sd or --expect-capacity (0 JTAG traffic) ===\n");
 	g_sd.reset_stats();
-	int rc6 = run_cli({"mp1-jtag", "sd-write", "20", "12", mixed_path});
-	if (rc6 == 0 || g_sd.stat_write_cmds != 0) {
-		fprintf(stderr, "FAIL [Test 6]: expected refusal & 0 SD writes, got rc=%d writes=%u\n",
-			rc6, g_sd.stat_write_cmds);
+	g_jtag_open_cnt = 0; g_jtag_cmd_cnt = 0;
+	int rc6a = run_cli({"mp1-jtag", "sd-write", "20", "12", mixed_path, "--expect-capacity", "1024"});
+	if (rc6a == 0 || g_sd.stat_write_cmds != 0 || g_jtag_open_cnt != 0 || g_jtag_cmd_cnt != 0) {
+		fprintf(stderr, "FAIL [Test 6a]: expected refusal & 0 JTAG traffic, got rc=%d open=%llu cmd=%llu writes=%u\n",
+			rc6a, (unsigned long long)g_jtag_open_cnt, (unsigned long long)g_jtag_cmd_cnt, g_sd.stat_write_cmds);
 		errs++;
 	} else {
-		printf("PASS [Test 6]: sd-write refused without --yes-overwrite-sd (rc=%d, 0 SD writes)!\n", rc6);
+		printf("PASS [Test 6a]: sd-write refused without --yes-overwrite-sd (rc=%d, 0 JTAG calls)!\n", rc6a);
+	}
+	g_jtag_open_cnt = 0; g_jtag_cmd_cnt = 0;
+	int rc6b = 0; std::string err6b;
+	run_cli_capture_stderr({"mp1-jtag", "sd-write", "20", "12", mixed_path, "--yes-overwrite-sd"},
+	                       tmpdir + "/err6b.txt", &rc6b, &err6b);
+	printf("  [Test 6b] stderr: %s", err6b.c_str());
+	if (rc6b == 0 || g_sd.stat_write_cmds != 0 || g_jtag_open_cnt != 0 || g_jtag_cmd_cnt != 0 ||
+	    err6b.find("sd-read") == std::string::npos || err6b.find("--expect-capacity") == std::string::npos) {
+		fprintf(stderr, "FAIL [Test 6b]: expected refusal & 0 JTAG traffic, got rc=%d open=%llu cmd=%llu writes=%u\n",
+			rc6b, (unsigned long long)g_jtag_open_cnt, (unsigned long long)g_jtag_cmd_cnt, g_sd.stat_write_cmds);
+		errs++;
+	} else {
+		printf("PASS [Test 6b]: sd-write refused without --expect-capacity (rc=%d, 0 JTAG calls, prompted sd-read)!\n", rc6b);
 	}
 
 	/* Test 7: sd-write host CLI OOB & integer overflow rejection */
 	printf("=== [Test 7] sd-write host CLI OOB & overflow rejection ===\n");
 	g_sd.reset_stats();
-	int rc7a = run_cli({"mp1-jtag", "sd-write", "1020", "12", mixed_path, "--yes-overwrite-sd"});
-	int rc7b = run_cli({"mp1-jtag", "sd-write", "0xffffffffffffffff", "2", mixed_path, "--yes-overwrite-sd"});
+	int rc7a = run_cli({"mp1-jtag", "sd-write", "1020", "12", mixed_path, "--yes-overwrite-sd", "--expect-capacity", "1024"});
+	int rc7b = run_cli({"mp1-jtag", "sd-write", "0xffffffffffffffff", "2", mixed_path, "--yes-overwrite-sd", "--expect-capacity", "1024"});
 	if (rc7a == 0 || rc7b == 0 || g_sd.stat_write_cmds != 0) {
 		fprintf(stderr, "FAIL [Test 7]: expected OOB/overflow rejection & 0 SD writes, got rc7a=%d rc7b=%d writes=%u\n",
 			rc7a, rc7b, g_sd.stat_write_cmds);
@@ -1223,7 +1241,7 @@ int main(int argc, char **argv)
 	g_sd.reset_stats();
 	g_jtag_data_wr_bytes = 0;
 	g_clkdiv_writes.clear();
-	int rc8 = run_cli({"mp1-jtag", "sd-write", "20", "12", mixed_path, "--yes-overwrite-sd", "--chunk-sectors", "4"});
+	int rc8 = run_cli({"mp1-jtag", "sd-write", "20", "12", mixed_path, "--yes-overwrite-sd", "--expect-capacity", "1024", "--chunk-sectors", "4"});
 	bool match8 = (memcmp(&g_sd.mem[20u * 512u], mixed_img.data(), mixed_img.size()) == 0);
 	bool clkdiv8_ok = (g_dut->dbg_sdio_clkdiv == 2u) &&
 	                  (g_dut->dbg_sdio_timeout >= 8350000u) &&
@@ -1250,7 +1268,7 @@ int main(int argc, char **argv)
 	memset(&g_sd.mem[40u * 512u], 0xEE, 4u * 512u);
 	g_sd.reset_stats();
 	g_jtag_data_wr_bytes = 0;
-	int rc9 = run_cli({"mp1-jtag", "sd-write", "40", "4", zero_path, "--yes-overwrite-sd"});
+	int rc9 = run_cli({"mp1-jtag", "sd-write", "40", "4", zero_path, "--yes-overwrite-sd", "--expect-capacity", "1024"});
 	bool match9 = (memcmp(&g_sd.mem[40u * 512u], zero_img.data(), zero_img.size()) == 0);
 	if (rc9 != 0 || !match9 || g_jtag_data_wr_bytes != 0u || g_sd.stat_blocks_written != 4u) {
 		fprintf(stderr, "FAIL [Test 9]: rc=%d match=%d jtag_data_wr=%llu (exp 0) blocks_written=%u\n",
@@ -1268,7 +1286,7 @@ int main(int argc, char **argv)
 	g_sd.corrupt_xor = 0x01u;
 	int rc10a = 0;
 	std::string err10a;
-	run_cli_capture_stderr({"mp1-jtag", "sd-write", "20", "12", mixed_path, "--yes-overwrite-sd", "--chunk-sectors", "4"},
+	run_cli_capture_stderr({"mp1-jtag", "sd-write", "20", "12", mixed_path, "--yes-overwrite-sd", "--expect-capacity", "1024", "--chunk-sectors", "4"},
 	                       tmpdir + "/err10a.txt", &rc10a, &err10a);
 	g_sd.corrupt_en = false;
 	printf("  captured stderr: %s", err10a.c_str());
@@ -1287,7 +1305,7 @@ int main(int argc, char **argv)
 	g_sd.corrupt_xor = 0x80u;
 	int rc10b = 0;
 	std::string err10b;
-	run_cli_capture_stderr({"mp1-jtag", "sd-write", "20", "12", mixed_path, "--yes-overwrite-sd", "--chunk-sectors", "4"},
+	run_cli_capture_stderr({"mp1-jtag", "sd-write", "20", "12", mixed_path, "--yes-overwrite-sd", "--expect-capacity", "1024", "--chunk-sectors", "4"},
 	                       tmpdir + "/err10b.txt", &rc10b, &err10b);
 	g_sd.corrupt_en = false;
 	printf("  captured stderr: %s", err10b.c_str());
@@ -1302,7 +1320,7 @@ int main(int argc, char **argv)
 	printf("=== [Test 11] sd-write CMD error-recovery path restores CLKDIV == 2 ===\n");
 	g_clkdiv_writes.clear();
 	g_sd.inject_wr_cmd_err_once = true;
-	int rc11 = run_cli({"mp1-jtag", "sd-write", "20", "1", mixed_path, "--yes-overwrite-sd"});
+	int rc11 = run_cli({"mp1-jtag", "sd-write", "20", "1", mixed_path, "--yes-overwrite-sd", "--expect-capacity", "1024"});
 	g_sd.inject_wr_cmd_err_once = false;
 	bool clkdiv11_ok = (g_clkdiv_writes.size() == 3u) &&
 	                   (g_clkdiv_writes[0] == 124u) &&
@@ -1354,7 +1372,7 @@ int main(int argc, char **argv)
 		g_sd.crc_err_lba = 20u;
 		int rccw = 0;
 		std::string errcw;
-		run_cli_capture_stderr({"mp1-jtag", "sd-write", "20", "4", mixed_path, "--yes-overwrite-sd"},
+		run_cli_capture_stderr({"mp1-jtag", "sd-write", "20", "4", mixed_path, "--yes-overwrite-sd", "--expect-capacity", "1024"},
 		                       tmpdir + "/err13_wr.txt", &rccw, &errcw);
 		g_sd.crc_err_en = false;
 		printf("  sd-write readback 4 sectors stderr: %s", errcw.c_str());
@@ -1385,7 +1403,7 @@ int main(int argc, char **argv)
 		g_jtag_wr_fault_cmd_filter = SDH_CMD_WRITE_VERIFY;
 		int rcf = 0;
 		std::string errf;
-		run_cli_capture_stderr({"mp1-jtag", "sd-write", "20", "4", mixed_path, "--yes-overwrite-sd"},
+		run_cli_capture_stderr({"mp1-jtag", "sd-write", "20", "4", mixed_path, "--yes-overwrite-sd", "--expect-capacity", "1024"},
 		                       tmpdir + "/err14_" + fcases[fi].name + ".txt", &rcf, &errf);
 		g_jtag_wr_fault_en = false;
 		bool sd_unmodified = (g_sd.mem == sd_snap);
@@ -1431,7 +1449,7 @@ int main(int argc, char **argv)
 		g_jtag_wr_fault_mask       = 0x01u;
 		g_jtag_wr_fault_cmd_filter = SDH_CMD_WRITE_VERIFY;
 		int rc15a = 0; std::string err15a;
-		run_cli_capture_stderr({"mp1-jtag", "sd-write", "20", "4", mixed_path, "--yes-overwrite-sd"},
+		run_cli_capture_stderr({"mp1-jtag", "sd-write", "20", "4", mixed_path, "--yes-overwrite-sd", "--expect-capacity", "1024"},
 		                       tmpdir + "/err15a.txt", &rc15a, &err15a);
 		g_jtag_wr_fault_en = false;
 		if (rc15a == 0 || g_sd.mem != sd_snap || g_sd.stat_write_cmds != 0 || g_sd.stat_read_cmds != 0) {
@@ -1467,7 +1485,7 @@ int main(int argc, char **argv)
 		g_jtag_wr_fault_mask       = 0x01u;
 		g_jtag_wr_fault_cmd_filter = 0u;
 		int rc15c = 0; std::string err15c;
-		run_cli_capture_stderr({"mp1-jtag", "sd-write", "20", "4", mixed_path, "--yes-overwrite-sd"},
+		run_cli_capture_stderr({"mp1-jtag", "sd-write", "20", "4", mixed_path, "--yes-overwrite-sd", "--expect-capacity", "1024"},
 		                       tmpdir + "/err15c.txt", &rc15c, &err15c);
 		g_jtag_wr_fault_en = false;
 		if (rc15c == 0 || g_sd.stat_write_cmds != 0 || err15c.find("pre-run") == std::string::npos) {
@@ -1481,7 +1499,7 @@ int main(int argc, char **argv)
 		memset(&g_sd.mem[20u * 512u], 0xCC, 4u * 512u);
 		g_jtag_peek_glitch_en  = true;
 		g_jtag_peek_glitch_val = 2u;
-		int rc15d = run_cli({"mp1-jtag", "sd-write", "20", "4", mixed_path, "--yes-overwrite-sd"});
+		int rc15d = run_cli({"mp1-jtag", "sd-write", "20", "4", mixed_path, "--yes-overwrite-sd", "--expect-capacity", "1024"});
 		g_jtag_peek_glitch_en = false;
 		bool match15d = (memcmp(&g_sd.mem[20u * 512u], mixed_img.data(), 4u * 512u) == 0);
 		if (rc15d != 0 || !match15d) {
@@ -1498,7 +1516,7 @@ int main(int argc, char **argv)
 		g_jtag_rd_fault_mask    = 0x01u;
 		g_jtag_rd_fault_persist = true;
 		int rc15e = 0; std::string err15e;
-		run_cli_capture_stderr({"mp1-jtag", "sd-write", "20", "4", mixed_path, "--yes-overwrite-sd"},
+		run_cli_capture_stderr({"mp1-jtag", "sd-write", "20", "4", mixed_path, "--yes-overwrite-sd", "--expect-capacity", "1024"},
 		                       tmpdir + "/err15e.txt", &rc15e, &err15e);
 		g_jtag_rd_fault_en = false;
 		g_jtag_rd_fault_persist = false;
@@ -1639,7 +1657,7 @@ int main(int argc, char **argv)
 				g_jtag_rd_fault_mask    = 0x01u;
 				g_jtag_rd_fault_persist = true;
 				int rcr = 0; std::string errr;
-				run_cli_capture_stderr({"mp1-jtag", "sd-write", "20", "1", mixed_path, "--yes-overwrite-sd"},
+				run_cli_capture_stderr({"mp1-jtag", "sd-write", "20", "1", mixed_path, "--yes-overwrite-sd", "--expect-capacity", "1024"},
 				                       tmpdir + "/err16b.txt", &rcr, &errr);
 				g_jtag_rd_fault_en = false;
 				g_jtag_rd_fault_persist = false;
@@ -1665,7 +1683,7 @@ int main(int argc, char **argv)
 				g_jtag_wr_fault_mask       = mask;
 				g_jtag_wr_fault_cmd_filter = 0u;
 				int rck = 0; std::string errk;
-				run_cli_capture_stderr({"mp1-jtag", "sd-write", "20", "1", mixed_path, "--yes-overwrite-sd"},
+				run_cli_capture_stderr({"mp1-jtag", "sd-write", "20", "1", mixed_path, "--yes-overwrite-sd", "--expect-capacity", "1024"},
 				                       tmpdir + "/err16c.txt", &rck, &errk);
 				g_jtag_wr_fault_en = false;
 				if (rck == 0) code_bad++;
@@ -1693,7 +1711,7 @@ int main(int argc, char **argv)
 		g_sd.ocr_xor = (1u << 30);
 		int rc17w = 0, rc17r = 0;
 		std::string err17w, err17r;
-		run_cli_capture_stderr({"mp1-jtag", "sd-write", "20", "4", mixed_path, "--yes-overwrite-sd"},
+		run_cli_capture_stderr({"mp1-jtag", "sd-write", "20", "4", mixed_path, "--yes-overwrite-sd", "--expect-capacity", "1024"},
 		                       tmpdir + "/err17w.txt", &rc17w, &err17w);
 		run_cli_capture_stderr({"mp1-jtag", "sd-read", "20", "4", tmpdir + "/out17r.bin"},
 		                       tmpdir + "/err17r.txt", &rc17r, &err17r);
@@ -1778,7 +1796,7 @@ int main(int argc, char **argv)
 		g_sd.step(0, 1, 0, 0xF, 0);
 		/* Immediately run a normal sd-write + sd-read retry without calling g_sd.reset_state() */
 		memset(&g_sd.mem[20u * 512u], 0xCC, 4u * 512u);
-		int rc20 = run_cli({"mp1-jtag", "sd-write", "20", "4", mixed_path, "--yes-overwrite-sd"});
+		int rc20 = run_cli({"mp1-jtag", "sd-write", "20", "4", mixed_path, "--yes-overwrite-sd", "--expect-capacity", "1024"});
 		bool match20 = (memcmp(&g_sd.mem[20u * 512u], mixed_img.data(), 4u * 512u) == 0);
 		if (rc20 != 0 || !match20) {
 			fprintf(stderr, "FAIL [Test 20]: post-mid-CMD-abort retry failed rc=%d match=%d\n", rc20, (int)match20);
