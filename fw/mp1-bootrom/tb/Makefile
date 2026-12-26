@@ -3,12 +3,14 @@
 
 ROOT := $(abspath $(CURDIR)/../../..)
 MPU  := $(ROOT)/rtl/soc/mp1/mpu/mpu-ultrascale+
+UART := $(ROOT)/rtl/soc/mp1/uart
+SDIO := $(ROOT)/rtl/soc/mp1/sdio
 LIB  := $(ROOT)/rtl/lib/lib-v003-ultrascale+
 LIBY := $(shell find $(LIB) -type d | sed 's/^/-y /')
 WORK := $(ROOT)/build/tmp/bootrom-blk64-tb
 HEX  := $(ROOT)/fw/mp1-bootrom/bootrom.hex
 
-.PHONY: all run
+.PHONY: all run dynclk
 
 all: run
 
@@ -23,3 +25,17 @@ $(WORK)/obj/Vsukuna_top: tb_bootrom_blk64.cpp $(MPU)/../sukuna_top.v
 
 run: $(WORK)/obj/Vsukuna_top $(HEX)
 	$(WORK)/obj/Vsukuna_top +hex=$(HEX)
+
+$(WORK)/obj_dynclk/Vbootrom_dynclk_harness: tb_bootrom_dynclk.cpp bootrom_dynclk_harness.v \
+	$(MPU)/../sukuna_top.v $(UART)/mp_uart16550.v $(SDIO)/mp_sdio.v $(SDIO)/mp_sdio_crc.v
+	@mkdir -p $(WORK)
+	verilator --cc --exe --build -j 1 -O2 -Wno-fatal -Wno-lint -Wno-PINMISSING \
+	  --x-assign 0 --x-initial 0 \
+	  -I$(MPU)/include -y $(MPU)/core -y $(MPU)/mmu -y $(MPU)/cache -y $(MPU)/bus -y $(MPU)/interrupt \
+	  -y $(UART) -y $(SDIO) $(LIBY) \
+	  --top-module bootrom_dynclk_harness --Mdir $(WORK)/obj_dynclk -CFLAGS "-O2 -std=c++17" \
+	  bootrom_dynclk_harness.v $(MPU)/../sukuna_top.v $(UART)/mp_uart16550.v \
+	  $(SDIO)/mp_sdio.v $(SDIO)/mp_sdio_crc.v tb_bootrom_dynclk.cpp
+
+dynclk: $(WORK)/obj_dynclk/Vbootrom_dynclk_harness $(HEX)
+	$(WORK)/obj_dynclk/Vbootrom_dynclk_harness +hex=$(HEX) $(if $(BEFORE_HEX),+before=$(BEFORE_HEX),)

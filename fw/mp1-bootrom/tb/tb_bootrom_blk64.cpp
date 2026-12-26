@@ -376,6 +376,7 @@ static SimResult run_bootrom_sim(const std::vector<uint8_t> &rom,
             case 0x04: return 0x00010000u;
             case 0x08: return 0x00000003u; /* DDR cal_done | mmcm_locked */
             case 0x0C: return sys_led_ctrl;
+            case 0x1C: return 100000000u;  /* CLK_FREQ_PERIPH = 100 MHz */
             case 0x28: return sys_scratch0;
             case 0x2C: return sys_scratch1;
             default: return 0;
