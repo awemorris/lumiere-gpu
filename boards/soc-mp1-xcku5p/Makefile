@@ -144,6 +144,15 @@ test-error-regs: lint-periph lint-board-tcl
 		$(LIB_RTL_DIR)/bus/am_sync.v $(ROOT)/build/sim/mp_jtag_debug_1e7302d3.v \
 		$(ROOT)/sim/tb/tb_mp1_jtag_ctrl_old_rtl.cpp
 	$(ROOT)/build/sim/tb_mp1_jtag_ctrl_old_rtl
+	rm -f $(ROOT)/build/sim/tb_mp1_jtag_errs_old_rtl
+	verilator --cc --exe --build -j 1 -Wall -Wno-DECLFILENAME --top-module mp_jtag_debug \
+		--Mdir $(ROOT)/build/sim/obj_mp1_jtag_errs_old_rtl \
+		-o ../tb_mp1_jtag_errs_old_rtl \
+		-CFLAGS "-O2 -Wall -Wextra -Werror -I$(ROOT)/tools/mp1-jtag" \
+		-LDFLAGS "$(ROOT)/build/sim/mp1_jtag_sim.o" \
+		$(LIB_RTL_DIR)/bus/am_sync.v $(ROOT)/build/sim/mp_jtag_debug_1e7302d3.v \
+		$(ROOT)/sim/tb/tb_mp1_jtag_errs_old_rtl.cpp
+	$(ROOT)/build/sim/tb_mp1_jtag_errs_old_rtl
 	rm -f $(ROOT)/build/sim/tb_mp_jtag_uart_fifo_old $(ROOT)/build/sim/mp_jtag_uart_ovf_1e7302d3.txt
 	verilator --cc --exe --build -j 1 -Wall -Wno-DECLFILENAME --top-module mp_jtag_debug \
 		--Mdir $(ROOT)/build/sim/obj_mp_jtag_uart_fifo_old \
