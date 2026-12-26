@@ -44,7 +44,7 @@ BOARD_SRCS := \
 .PHONY: bootrom lint-periph lint-top clean
 
 bootrom:
-	$(MAKE) -C $(ROOT)/fw/bootrom-moonphaser all
+	$(MAKE) -C $(ROOT)/fw/mp1-bootrom all
 
 lint-periph:
 	verilator --lint-only -Wall --top-module mp_uart16550 $(PERIPH_DIR)/uart/mp_uart16550.v
@@ -77,4 +77,4 @@ lint-top:
 		$(STUBS)
 
 clean:
-	$(MAKE) -C $(ROOT)/fw/bootrom-moonphaser clean
+	$(MAKE) -C $(ROOT)/fw/mp1-bootrom clean

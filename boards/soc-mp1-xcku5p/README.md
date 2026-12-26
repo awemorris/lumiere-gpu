@@ -16,7 +16,7 @@ Standalone RV64G + Lumiere GPU + 1 GiB DDR4 UMA SoC for the **HamGeek XCKU5P** b
   - Reset-isolating async AXI CDC bridges (`am_axi_cdc` for CSR/ECAM, `am_axi4_cdc` for 128-bit Outbound MMIO32/MMIO64 and 128-bit Inbound DMA) between `periph_clk` (100 MHz) and `pcie_user_clk` (250 MHz)
   - 8 MSI vectors (`PLIC IRQ 8..15`) + 4 virtual-wire INTx (`PLIC IRQ 16..19`) + `RESET_CTRL[3]` (`pcie_sw_rst_n`)
 - **Peripherals (`periph_clk = 100 MHz`)**:
-  - `mp_bootrom`: 32 KiB BRAM BootROM initialized from `fw/bootrom-moonphaser/bootrom.hex` (uninitialized fallback `jal x0, 0`)
+  - `mp_bootrom`: 32 KiB BRAM BootROM initialized from `fw/mp1-bootrom/bootrom.hex` (uninitialized fallback `jal x0, 0`)
   - `mp_ocm`: 32 KiB On-Chip SRAM (BootROM stack & scratchpad; top 32 bytes `0x0002_7FE0..0x0002_7FFF` are FF-backed and cleared on `!rst_n` for warm-reset-safe Hart 1 wakeup mailbox)
   - `mp_uart16550`: NS16550A-compatible UART0 (115200 8N1 default, 16B TX/RX FIFOs, IIR-read-clearing THRE IRQ latch)
   - `mp_sysregs`: SoC ID (`"MPS1"`), DDR4 calibration status, LEDs, 24 kHz Fan PWM, SW resets, uptime counter
