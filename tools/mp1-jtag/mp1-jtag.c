@@ -1609,6 +1609,17 @@ static int cmd_errs(jtag_ctx_t *j, int argc, char **argv, int argi)
 			fprintf(stderr, "ERROR: JTAG link integrity check failed (CAPS mismatch)\n");
 			return 1;
 		}
+		/* Trailing Word 5 consistency check (detect mid-clear reset/hold state change) */
+		uint32_t w5_end = 0;
+		if (err_read_word(j, 5u, MAX_TRIES, &w5_end, &fl) < 0) {
+			fprintf(stderr, "ERROR: JTAG link error re-reading SoC reset status\n");
+			return 1;
+		}
+		if (w5_end != w5) {
+			fprintf(stderr, "ERROR: SoC reset/hold state changed during clear (word5 0x%08x -> 0x%08x)\n",
+				w5, w5_end);
+			return 1;
+		}
 
 		uint32_t pre_count  = stat >> 16;
 		uint32_t axi_err    = (fl & FLAG_AXI_ERR)    ? 1u : 0u;
@@ -1652,6 +1663,17 @@ static int cmd_errs(jtag_ctx_t *j, int argc, char **argv, int argi)
 	uint32_t caps_end = 0;
 	if (err_read_word(j, 0u, MAX_TRIES, &caps_end, &fl) < 0 || caps_end != caps) {
 		fprintf(stderr, "ERROR: JTAG link integrity check failed (CAPS mismatch)\n");
+		return 1;
+	}
+	/* Trailing Word 5 consistency check (detect peripheral reset or hold-state change mid-read) */
+	uint32_t w5_end = 0;
+	if (err_read_word(j, 5u, MAX_TRIES, &w5_end, &fl) < 0) {
+		fprintf(stderr, "ERROR: JTAG link error re-reading SoC reset status\n");
+		return 1;
+	}
+	if (w5_end != w5) {
+		fprintf(stderr, "ERROR: SoC reset/hold state changed during read (word5 0x%08x -> 0x%08x; possible peripheral reset)\n",
+			w5, w5_end);
 		return 1;
 	}
 
@@ -1716,6 +1738,11 @@ static int jtag_set_ctrl_verified(jtag_ctx_t *j, uint32_t ctrl_arg, bool expect_
 	if (jtag_cmd(j, CMD_SET_CTRL, ctrl_arg, &fl, &data) < 0)
 		return -1;
 	if (jtag_wait_idle_and_check(j, ctx_name) < 0)
+		return -1;
+	/* Overwrite TCK-domain req_op_t with a benign read-only op so a subsequent
+	 * peripheral reset cannot replay OP_CTRL (e.g. un-halting the CPU). */
+	if (jtag_cmd(j, CMD_UART_STAT, 0u, &fl, &data) < 0 ||
+	    jtag_wait_idle_and_check(j, ctx_name) < 0)
 		return -1;
 	/* Verify cpu_hold flag matches desired state */
 	if (jtag_check_status(j, &fl, &magic) < 0 || (fl & FLAG_SIG) == 0 || magic != MAGIC_ID) {
