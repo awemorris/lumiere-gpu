@@ -46,25 +46,27 @@ set _tck_dbg_clk  [get_clocks -quiet tck_dbg]
 set _pcie_ref_clk [get_clocks -quiet pcie_refclk]
 set _pcie_usr_clk [get_clocks -quiet -of_objects [get_pins -quiet -hier -filter {NAME =~ *u_pcie_rp/*user_clk*}]]
 
-## Scale per->cpu max_delay and u_cpu_cdc Gray bus_skew when cpu_raw <= 3.0 ns (400 MHz)
-set _cpu_period 5.000
-if {[llength $_cpu_clk] > 0} {
-	set _cp [get_property -quiet PERIOD [lindex $_cpu_clk 0]]
-	if {$_cp ne ""} {
-		set _cpu_period $_cp
+## Read required MMCM clock periods; abort build if any clock period cannot be resolved
+proc _mp1_req_period {clk_obj name} {
+	if {[llength $clk_obj] == 0} {
+		error "moonphaser_xcku5p_dyn.tcl: failed to resolve clock '$name' (get_clocks returned empty)"
 	}
+	set _p [get_property -quiet PERIOD [lindex $clk_obj 0]]
+	if {$_p eq "" || ![string is double -strict $_p] || $_p <= 0.0} {
+		error "moonphaser_xcku5p_dyn.tcl: failed to read valid PERIOD for clock '$name' (got '$_p')"
+	}
+	return [format "%.3f" $_p]
 }
-set _per_to_cpu_max [expr {$_cpu_period <= 3.0 ? 4.000 : 5.000}]
-set _cpu_cdc_skew   [expr {$_cpu_period <= 3.0 ? 2.500 : 5.000}]
 
-## Derive periph_clk-destination CDC max_delay from $_per_clk PERIOD (10.000 ns at PER_DIVIDE=12)
-set _per_period 10.000
-if {[llength $_per_clk] > 0} {
-	set _pp [get_property -quiet PERIOD [lindex $_per_clk 0]]
-	if {$_pp ne ""} {
-		set _per_period [format "%.3f" $_pp]
-	}
-}
+set _cpu_period [_mp1_req_period $_cpu_clk "cpu_clk"]
+set _per_period [_mp1_req_period $_per_clk "periph_clk"]
+
+## Scale per->cpu max_delay and u_cpu_cdc Gray bus_skew from $_cpu_period
+## (_cpu_cdc_skew = min($_cpu_period, 5.000): 5.000 ns @ 200 MHz, 3.333 ns @ 300 MHz, 2.500 ns @ 400 MHz)
+set _per_to_cpu_max [expr {$_cpu_period <= 3.0 ? 4.000 : 5.000}]
+set _cpu_cdc_skew   [format "%.3f" [expr {$_cpu_period < 5.000 ? $_cpu_period : 5.000}]]
+
+puts "INFO: \[moonphaser_xcku5p_dyn.tcl\] cpu_clk=${_cpu_period} ns, periph_clk=${_per_period} ns, per_to_cpu_max=${_per_to_cpu_max} ns, cpu_cdc_skew=${_cpu_cdc_skew} ns"
 
 proc _mp1_max_delay {src dst val} {
 	if {[llength $src] > 0 && [llength $dst] > 0} {
@@ -126,7 +128,7 @@ if {[llength $_pcie_usr_clk] > 0} {
 }
 
 ## 27 Gray-code CDC bus skew constraints
-## 1..10: u_cpu_cdc (5 AXI4 channels x 2 directions, 4-bit Gray; 5.0 ns @ 200M, 2.5 ns @ 400M)
+## 1..10: u_cpu_cdc (5 AXI4 channels x 2 directions, 4-bit Gray; min(cpu_period, 5.000) ns)
 foreach _ch {aw ar b g_dist.w g_dist.r} {
 	_mp1_bus_skew "u_cpu_cdc/${_ch}/w_gray_reg\[*\]" "u_cpu_cdc/${_ch}/r_wgray1_reg\[*\]" $_cpu_cdc_skew
 	_mp1_bus_skew "u_cpu_cdc/${_ch}/r_gray_reg\[*\]" "u_cpu_cdc/${_ch}/w_rgray1_reg\[*\]" $_cpu_cdc_skew

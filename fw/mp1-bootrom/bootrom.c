@@ -49,7 +49,12 @@
 #define EXPECTED_SOC_ID     0x4D505331U /* "MPS1" */
 #define DDR4_CAL_MAX_POLLS  10000000U
 
-/* Peripheral clock bounds & divider targets */
+/* Peripheral clock bounds & divider targets
+ * UART 115200 baud error <= 3% for ALL periph_hz >= 30,412,800 Hz:
+ *   div = (periph_hz + UART_BAUD_16X/2) / UART_BAUD_16X, UART_BAUD_16X = 1,843,200 Hz.
+ *   At 30,412,799 Hz: div = 16, error = 921,599 / 29,491,200 = 3.125% (> 3%).
+ *   At 30,412,800 Hz (= 16.5 * 1,843,200): div = 17, max error = 0.5 / 17 = 2.941% (<= 3%).
+ *   Every periph_hz >= 30,412,800 Hz (up to PERIPH_CLK_MAX) has div >= 17 and error <= 2.941%. */
 #define PERIPH_CLK_DEFAULT  100000000U
 #define PERIPH_CLK_MIN      10000000U
 #define PERIPH_CLK_MAX      1000000000U
