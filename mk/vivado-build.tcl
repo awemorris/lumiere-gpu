@@ -412,6 +412,9 @@ if {[expr {$wns < 0 || $whs < 0 || $wpws < 0 || $tpws_fe > 0}]} {
 	}
 }
 
+if {[info procs board_pre_bitstream_check] ne ""} {
+	board_pre_bitstream_check $root $topdir $top $out
+}
 if {$has_board_tcl} {
 	flush stdout
 	flush stderr

@@ -240,6 +240,74 @@ proc board_check_log_files {logfiles {allowlist_override ""}} {
 	return $failures
 }
 
+proc board_pre_bitstream_check {root topdir top out} {
+	set ports [get_ports -quiet fan_pwm]
+	if {[llength $ports] != 1} {
+		error "vivado-build: ERROR: fan_pwm safety check failed: expected 1 fan_pwm port, found [llength $ports]"
+	}
+	set port [lindex $ports 0]
+	set dir [get_property -quiet DIRECTION $port]
+	if {$dir ne "OUT"} {
+		error "vivado-build: ERROR: fan_pwm safety check failed: DIRECTION='$dir' (expected OUT)"
+	}
+	set pin   [get_property -quiet PACKAGE_PIN $port]
+	set iostd [get_property -quiet IOSTANDARD $port]
+	set pd    [string toupper [get_property -quiet PULLDOWN $port]]
+	if {$pin ne "E15"} {
+		error "vivado-build: ERROR: fan_pwm safety check failed: PACKAGE_PIN='$pin' (expected E15)"
+	}
+	if {$iostd ne "LVCMOS18"} {
+		error "vivado-build: ERROR: fan_pwm safety check failed: IOSTANDARD='$iostd' (expected LVCMOS18)"
+	}
+	if {$pd ne "1" && $pd ne "TRUE"} {
+		error "vivado-build: ERROR: fan_pwm safety check failed: PULLDOWN='$pd' (expected 1 or TRUE)"
+	}
+	set port_nets [get_nets -quiet -of_objects $port]
+	if {[llength $port_nets] != 1} {
+		error "vivado-build: ERROR: fan_pwm safety check failed: expected 1 net on fan_pwm port, found [llength $port_nets]"
+	}
+	set obuf_out_pins [get_pins -quiet -leaf -of_objects [lindex $port_nets 0] -filter {DIRECTION == OUT}]
+	if {[llength $obuf_out_pins] != 1} {
+		error "vivado-build: ERROR: fan_pwm safety check failed: expected 1 leaf driver pin on fan_pwm net, found [llength $obuf_out_pins]"
+	}
+	set obuf_cells [get_cells -quiet -of_objects [lindex $obuf_out_pins 0]]
+	if {[llength $obuf_cells] != 1} {
+		error "vivado-build: ERROR: fan_pwm safety check failed: could not resolve driver cell for fan_pwm"
+	}
+	set obuf_cell [lindex $obuf_cells 0]
+	set obuf_ref [get_property -quiet REF_NAME $obuf_cell]
+	if {$obuf_ref ne "OBUF"} {
+		error "vivado-build: ERROR: fan_pwm safety check failed: driver cell '$obuf_cell' has REF_NAME='$obuf_ref' (expected OBUF)"
+	}
+	set obuf_in_pins [get_pins -quiet -of_objects $obuf_cell -filter {DIRECTION == IN}]
+	if {[llength $obuf_in_pins] != 1} {
+		error "vivado-build: ERROR: fan_pwm safety check failed: expected 1 input pin on OBUF '$obuf_cell', found [llength $obuf_in_pins]"
+	}
+	set in_nets [get_nets -quiet -of_objects [lindex $obuf_in_pins 0]]
+	if {[llength $in_nets] != 1} {
+		error "vivado-build: ERROR: fan_pwm safety check failed: OBUF '$obuf_cell' input pin is floating (nets=[llength $in_nets])"
+	}
+	set in_net [lindex $in_nets 0]
+	set in_net_type [string toupper [get_property -quiet TYPE $in_net]]
+	if {$in_net_type eq "GROUND" || $in_net_type eq "POWER"} {
+		error "vivado-build: ERROR: fan_pwm safety check failed: OBUF input net '$in_net' has constant TYPE='$in_net_type'"
+	}
+	set drv_pins [get_pins -quiet -leaf -of_objects $in_net -filter {DIRECTION == OUT}]
+	if {[llength $drv_pins] != 1} {
+		error "vivado-build: ERROR: fan_pwm safety check failed: expected 1 leaf driver pin on OBUF input net '$in_net', found [llength $drv_pins]"
+	}
+	set drv_cells [get_cells -quiet -of_objects [lindex $drv_pins 0]]
+	if {[llength $drv_cells] != 1} {
+		error "vivado-build: ERROR: fan_pwm safety check failed: could not resolve leaf logic driver cell for OBUF input net '$in_net'"
+	}
+	set drv_cell [lindex $drv_cells 0]
+	set drv_ref [string toupper [get_property -quiet REF_NAME $drv_cell]]
+	if {$drv_ref eq "" || $drv_ref eq "GND" || $drv_ref eq "VCC"} {
+		error "vivado-build: ERROR: fan_pwm safety check failed: OBUF input driven by constant/invalid cell '$drv_cell' (REF_NAME='$drv_ref')"
+	}
+	puts "vivado-build: fan_pwm pre-bitstream safety check PASS (port=fan_pwm pin=$pin iostd=$iostd pulldown=$pd obuf=$obuf_cell driver=$drv_cell ref=$drv_ref)"
+}
+
 proc board_generate_ip {ip_out} {
 	set_param general.maxThreads [expr {[info exists ::env(VIVADO_THREADS)] && $::env(VIVADO_THREADS) ne "" ? $::env(VIVADO_THREADS) : 4}]
 	catch {set_param synth.maxThreads [expr {[info exists ::env(VIVADO_SYNTH_THREADS)] && $::env(VIVADO_SYNTH_THREADS) ne "" ? $::env(VIVADO_SYNTH_THREADS) : 1}]}
