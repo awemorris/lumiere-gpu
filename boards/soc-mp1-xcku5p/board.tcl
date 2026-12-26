@@ -168,7 +168,7 @@ proc board_print_log_header {root topdir top part rtl_count} {
 	set params [board_get_params]
 	set git_sha     [_mp1_env_or VIVADO_META_GIT_SHA "unknown"]
 	set git_status  [_mp1_env_or VIVADO_META_GIT_STATUS "unknown"]
-	set bootrom_sha [_mp1_env_or VIVADO_META_BOOTROM_SHA256 "none"]
+	set bootrom_sha [_mp1_env_or VIVADO_META_INIT_SHA256 "none"]
 	set ip_sha      [_mp1_env_or VIVADO_META_IP_SHA256 "none"]
 
 	puts "vivado-build: header board=soc-mp1-xcku5p top=$top part=$part"
@@ -241,6 +241,8 @@ proc board_check_log_files {logfiles {allowlist_override ""}} {
 }
 
 proc board_generate_ip {ip_out} {
+	set_param general.maxThreads [expr {[info exists ::env(VIVADO_THREADS)] && $::env(VIVADO_THREADS) ne "" ? $::env(VIVADO_THREADS) : 4}]
+	catch {set_param synth.maxThreads [expr {[info exists ::env(VIVADO_SYNTH_THREADS)] && $::env(VIVADO_SYNTH_THREADS) ne "" ? $::env(VIVADO_SYNTH_THREADS) : 1}]}
 	set out [file normalize $ip_out]
 	file mkdir $out
 	create_project -in_memory -part xcku5p-ffvb676-2-i
@@ -278,8 +280,10 @@ if {![info exists ::vivado_build_board_sourcing]} {
 			puts "BOARD_STRICT_LOG_CHECK=1"
 			puts "BOARD_GENERATE_IP=1"
 			puts "BOARD_IP_NAMES='atg_xcku5p_ddr4'"
-			puts "BOARD_BOOTROM_MAKE_DIR='fw/mp1-bootrom'"
-			puts "BOARD_BOOTROM_HEX='fw/mp1-bootrom/bootrom.hex'"
+			puts "BOARD_INIT_MAKE_DIR='fw/mp1-bootrom'"
+			puts "BOARD_INIT_MAKE_TARGET='bootrom.hex'"
+			puts "BOARD_INIT_SRC='fw/mp1-bootrom/bootrom.hex'"
+			puts "BOARD_INIT_DEST='bootrom.hex'"
 			puts "BOARD_GEN_CONFIG_VH=1"
 		}
 		gen_ip {

@@ -34,11 +34,19 @@ BOARD_REQUIRE_EMPTY_OUT=0
 BOARD_STRICT_LOG_CHECK=0
 BOARD_GENERATE_IP=0
 BOARD_IP_NAMES=
-BOARD_BOOTROM_MAKE_DIR=
-BOARD_BOOTROM_HEX=
+BOARD_INIT_MAKE_DIR=
+BOARD_INIT_MAKE_TARGET=
+BOARD_INIT_SRC=
+BOARD_INIT_DEST=
 BOARD_GEN_CONFIG_VH=0
 if [ -f "$board_tcl" ]; then
 	eval "$(tclsh "$board_tcl" shell-config "$root" "$topdir" "$top")"
+	VIVADO_META_GIT_SHA=$(git -C "$root" rev-parse HEAD 2>/dev/null || echo unknown)
+	if [ -z "$(git -C "$root" status --porcelain 2>/dev/null)" ]; then
+		VIVADO_META_GIT_STATUS=clean
+	else
+		VIVADO_META_GIT_STATUS=dirty
+	fi
 fi
 [ -f "$topdir/$top.v" ] && [ -f "$topdir/$BOARD_XDC" ] || {
 	echo "vivado-build: no $topdir/$top.v or $BOARD_XDC" >&2
@@ -80,6 +88,14 @@ if [ "$BOARD_REQUIRE_EMPTY_OUT" = "1" ] && [ -d "$out" ]; then
 	fi
 fi
 mkdir -p "$out"
+out=$(cd "$out" && pwd)
+if [ -n "${VIVADO_IP:-}" ]; then
+	if [ -d "$VIVADO_IP" ]; then
+		VIVADO_IP=$(cd "$VIVADO_IP" && pwd)
+	elif [ -d "$(dirname -- "$VIVADO_IP")" ]; then
+		VIVADO_IP=$(cd "$(dirname -- "$VIVADO_IP")" && pwd)/$(basename -- "$VIVADO_IP")
+	fi
+fi
 start=$(date +%s)
 if [ "$BOARD_GENERATE_IP" = "1" ]; then
 	if [ -z "${VIVADO_FROM_SYNTH:-}" ]; then
@@ -119,27 +135,21 @@ if [ "$BOARD_GEN_CONFIG_VH" = "1" ] && [ -z "${VIVADO_FROM_SYNTH:-}" ]; then
 		make -C "$root" include/atg_config.vh >/dev/null
 	fi
 fi
-if [ -n "$BOARD_BOOTROM_HEX" ] && [ -z "${VIVADO_FROM_SYNTH:-}" ]; then
-	if [ -n "$BOARD_BOOTROM_MAKE_DIR" ] && [ "${VIVADO_SKIP_BOOTROM_BUILD:-0}" != "1" ]; then
-		make -C "$root/$BOARD_BOOTROM_MAKE_DIR" bootrom.hex
+if [ -n "$BOARD_INIT_SRC" ] && [ -z "${VIVADO_FROM_SYNTH:-}" ]; then
+	if [ -n "$BOARD_INIT_MAKE_DIR" ] && [ -n "$BOARD_INIT_MAKE_TARGET" ] && [ "${VIVADO_SKIP_INIT_BUILD:-0}" != "1" ]; then
+		make -C "$root/$BOARD_INIT_MAKE_DIR" "$BOARD_INIT_MAKE_TARGET"
 	fi
-	if [ ! -s "$root/$BOARD_BOOTROM_HEX" ]; then
-		echo "vivado-build: ERROR: missing or empty bootrom hex: $root/$BOARD_BOOTROM_HEX" >&2
+	if [ ! -s "$root/$BOARD_INIT_SRC" ]; then
+		echo "vivado-build: ERROR: missing or empty init file: $root/$BOARD_INIT_SRC" >&2
 		exit 1
 	fi
-	cp "$root/$BOARD_BOOTROM_HEX" "$out/bootrom.hex"
+	cp "$root/$BOARD_INIT_SRC" "$out/$BOARD_INIT_DEST"
 fi
 if [ -f "$board_tcl" ]; then
-	VIVADO_META_GIT_SHA=$(git -C "$root" rev-parse HEAD 2>/dev/null || echo unknown)
-	if [ -z "$(git -C "$root" status --porcelain 2>/dev/null)" ]; then
-		VIVADO_META_GIT_STATUS=clean
+	if [ -n "$BOARD_INIT_DEST" ] && [ -f "$out/$BOARD_INIT_DEST" ]; then
+		VIVADO_META_INIT_SHA256=$(sha256sum "$out/$BOARD_INIT_DEST" | awk '{print $1}')
 	else
-		VIVADO_META_GIT_STATUS=dirty
-	fi
-	if [ -f "$out/bootrom.hex" ]; then
-		VIVADO_META_BOOTROM_SHA256=$(sha256sum "$out/bootrom.hex" | awk '{print $1}')
-	else
-		VIVADO_META_BOOTROM_SHA256=none
+		VIVADO_META_INIT_SHA256=none
 	fi
 	VIVADO_META_IP_SHA256=none
 	if [ -n "${VIVADO_IP:-}" ] && [ -d "$VIVADO_IP" ]; then
@@ -151,7 +161,7 @@ if [ -f "$board_tcl" ]; then
 			VIVADO_META_IP_SHA256=${ip_hashes% }
 		fi
 	fi
-	export VIVADO_META_GIT_SHA VIVADO_META_GIT_STATUS VIVADO_META_BOOTROM_SHA256 VIVADO_META_IP_SHA256
+	export VIVADO_META_GIT_SHA VIVADO_META_GIT_STATUS VIVADO_META_INIT_SHA256 VIVADO_META_IP_SHA256
 fi
 rc=0
 # Vivado writes its .Xil scratch into the current directory.
