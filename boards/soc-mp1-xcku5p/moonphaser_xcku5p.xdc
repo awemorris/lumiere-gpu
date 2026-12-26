@@ -71,10 +71,10 @@ set_property -dict { PACKAGE_PIN AF14 IOSTANDARD LVCMOS33 SLEW FAST PULLUP true 
 ##     card launches CMD/DAT on the falling edge of sd_clk (-clock_fall).
 ##   - Host output: t_ISU = 5.000 ns (-max 5.000), t_IH = 5.000 ns (-min -5.000).
 ##   - Card input delay (-clock_fall):
-##       max_in = t_ODLY_max (14.000 ns) + t_board_rt_max (1.000 ns, provisional/仮) = 15.000 ns
-##       min_in = t_OH_min   ( 0.000 ns) + t_board_rt_min (0.000 ns, conservative/仮) =  0.000 ns
+##       max_in = t_ODLY_max (14.000 ns) + t_board_rt_max (1.000 ns, provisional) = 15.000 ns
+##       min_in = t_ODLY_min ( 0.000 ns) + t_board_rt_min (0.000 ns, conservative provisional) =  0.000 ns
 ##     Note: PCB trace-length documentation does not exist for this board; the 1.000 ns
-##     round-trip trace delay (t_pcb_clk + t_pcb_dat, ~7-8 cm one-way FR4) is provisional (仮),
+##     round-trip trace delay (t_pcb_clk + t_pcb_dat, ~7-8 cm one-way FR4) is provisional,
 ##     and min_in uses 0.000 ns (conservative lower bound without assuming positive trace delay).
 create_generated_clock -name sd_clk_out -divide_by 4 \
 	-source [get_pins -quiet -hier -filter {NAME =~ *u_clk/mmcm_soc/CLKOUT2}] \

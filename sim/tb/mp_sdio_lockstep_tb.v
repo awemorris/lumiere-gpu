@@ -468,7 +468,10 @@ module mp_sdio_lockstep_tb;
 	wire        dut_sd_clk, dut_sd_cmd_o, dut_sd_cmd_oe, dut_sd_dat_oe, dut_irq;
 	wire [3:0]  dut_sd_dat_o;
 	wire        dut_sd_cmd_i;
-	wire [3:0]  dut_sd_dat_i;
+	wire [3:0]  dut_sd_dat_i_card;
+	reg         busy_ovr_en  = 1'b0;
+	reg         busy_ovr_val = 1'b1;
+	wire [3:0]  dut_sd_dat_i = busy_ovr_en ? {3'b111, busy_ovr_val} : dut_sd_dat_i_card;
 
 	wire        ref_awready, ref_wready, ref_bvalid, ref_arready, ref_rvalid;
 	wire [1:0]  ref_bresp, ref_rresp;
@@ -476,7 +479,8 @@ module mp_sdio_lockstep_tb;
 	wire        ref_sd_clk, ref_sd_cmd_o, ref_sd_cmd_oe, ref_sd_dat_oe, ref_irq;
 	wire [3:0]  ref_sd_dat_o;
 	wire        ref_sd_cmd_i;
-	wire [3:0]  ref_sd_dat_i;
+	wire [3:0]  ref_sd_dat_i_card;
+	wire [3:0]  ref_sd_dat_i = busy_ovr_en ? {3'b111, busy_ovr_val} : ref_sd_dat_i_card;
 
 	mp_sdio #(
 		.DEFAULT_CLKDIV (16'd1),
@@ -569,7 +573,7 @@ module mp_sdio_lockstep_tb;
 		.sd_cmd_i        (dut_sd_cmd_i),
 		.sd_dat_o        (dut_sd_dat_o),
 		.sd_dat_oe       (dut_sd_dat_oe),
-		.sd_dat_i        (dut_sd_dat_i),
+		.sd_dat_i        (dut_sd_dat_i_card),
 		.cfg_bus4        (cfg_bus4),
 		.cfg_resp_mode   (cfg_resp_mode),
 		.cfg_resp_payload(cfg_resp_payload),
@@ -591,7 +595,7 @@ module mp_sdio_lockstep_tb;
 		.sd_cmd_i        (ref_sd_cmd_i),
 		.sd_dat_o        (ref_sd_dat_o),
 		.sd_dat_oe       (ref_sd_dat_oe),
-		.sd_dat_i        (ref_sd_dat_i),
+		.sd_dat_i        (ref_sd_dat_i_card),
 		.cfg_bus4        (cfg_bus4),
 		.cfg_resp_mode   (cfg_resp_mode),
 		.cfg_resp_payload(cfg_resp_payload),
@@ -878,6 +882,72 @@ module mp_sdio_lockstep_tb;
 		end
 		axi_wr(REG_CTRL, 32'h0000_0004); /* SW_RESET */
 		wait_both_idle();
+
+		/* ============================================================ */
+		/* Part 1b: STATUS[2] (CARD_BUSY) polarity & post-FF latency    */
+		/* ============================================================ */
+		/* Must reflect !sd_dat_in_q[0] (1-cycle registered after pad):
+		 *   - Idle (DAT0=1): STATUS[2] == 0 (catches inverted busy)
+		 *   - Same-edge 1->0 transition: ref sees 1 immediately, dut MUST
+		 *     still read 0 on that edge (catches pre-FF bypass!) and 1
+		 *     on the following cycle.
+		 *   - Same-edge 0->1 release: ref sees 0 immediately, dut MUST
+		 *     still read 1 on that edge and 0 on the following cycle. */
+		busy_ovr_en  = 1'b1;
+		busy_ovr_val = 1'b1;
+		repeat (3) @(posedge clk);
+		axi_rd_both(REG_STATUS, d_st, r_st);
+		if (d_st[2] !== 1'b0 || r_st[2] !== 1'b0) begin
+			$display("FAIL [card_busy_idle]: dut_busy=%b ref_busy=%b (exp 0/0)", d_st[2], r_st[2]);
+			errors = errors + 1;
+		end
+
+		/* Drive DAT0=0 at negedge clk and read STATUS on the exact next posedge clk */
+		@(negedge clk);
+		busy_ovr_val = 1'b0;
+		araddr       = REG_STATUS;
+		arvalid      = 1'b1;
+		@(posedge clk);
+		@(negedge clk);
+		arvalid = 1'b0;
+		while (!(dut_rvalid && ref_rvalid)) @(negedge clk);
+		if (dut_rdata[2] !== 1'b0 || ref_rdata[2] !== 1'b1) begin
+			$display("FAIL [card_busy_fall_edge]: dut_busy=%b (exp 0 post-FF) ref_busy=%b (exp 1 pre-FF)",
+				dut_rdata[2], ref_rdata[2]);
+			errors = errors + 1;
+		end
+		@(posedge clk);
+
+		/* Next cycle: dut must now read 1 (registered in sd_dat_in_q[0]) */
+		axi_rd_both(REG_STATUS, d_st, r_st);
+		if (d_st[2] !== 1'b1 || r_st[2] !== 1'b1) begin
+			$display("FAIL [card_busy_asserted]: dut_busy=%b ref_busy=%b (exp 1/1)", d_st[2], r_st[2]);
+			errors = errors + 1;
+		end
+
+		/* Drive DAT0=1 at negedge clk and read STATUS on the exact next posedge clk */
+		@(negedge clk);
+		busy_ovr_val = 1'b1;
+		araddr       = REG_STATUS;
+		arvalid      = 1'b1;
+		@(posedge clk);
+		@(negedge clk);
+		arvalid = 1'b0;
+		while (!(dut_rvalid && ref_rvalid)) @(negedge clk);
+		if (dut_rdata[2] !== 1'b1 || ref_rdata[2] !== 1'b0) begin
+			$display("FAIL [card_busy_rise_edge]: dut_busy=%b (exp 1 post-FF) ref_busy=%b (exp 0 pre-FF)",
+				dut_rdata[2], ref_rdata[2]);
+			errors = errors + 1;
+		end
+		@(posedge clk);
+
+		/* Next cycle: dut must now read 0 */
+		axi_rd_both(REG_STATUS, d_st, r_st);
+		if (d_st[2] !== 1'b0 || r_st[2] !== 1'b0) begin
+			$display("FAIL [card_busy_released]: dut_busy=%b ref_busy=%b (exp 0/0)", d_st[2], r_st[2]);
+			errors = errors + 1;
+		end
+		busy_ovr_en = 1'b0;
 
 		/* ============================================================ */
 		/* Part 2: Lockstep matrix CLKDIV 1..3 x RX_SAMPLE_FALL 0/1     */

@@ -178,7 +178,9 @@ module mp_sdio_phase_tb;
 		end
 	endtask
 
-	/* Drive 48-bit R1 response with configurable phase_ns after negedge sd_clk_o */
+	/* Drive 48-bit R1 response with configurable phase_ns after negedge sd_clk_o.
+	 * Before phase_ns elapses, drive inverted next bit so any premature sampling
+	 * (e.g. missing sd_sample_d1 delay) fails cleanly once phase_ns > 10 ns. */
 	task card_send_r1;
 		input [5:0]  cmd_idx;
 		input [31:0] payload;
@@ -198,11 +200,17 @@ module mp_sdio_phase_tb;
 			@(negedge sd_clk_o);
 			for (k = 47; k >= 0; k = k - 1) begin
 				@(negedge sd_clk_o);
-				#(phase_ns);
+				if (phase_ns > 0.0) begin
+					sd_cmd_i = ~rsp[k];
+					#(phase_ns);
+				end
 				sd_cmd_i = rsp[k];
 			end
 			@(negedge sd_clk_o);
-			#(phase_ns);
+			if (phase_ns > 0.0) begin
+				sd_cmd_i = 1'b0;
+				#(phase_ns);
+			end
 			sd_cmd_i = 1'b1;
 		end
 	endtask
@@ -210,7 +218,8 @@ module mp_sdio_phase_tb;
 	reg [31:0] rx_buf [0:127];
 	reg [31:0] tx_cap [0:127];
 
-	/* 4-bit 512B read responder with configurable phase_ns after negedge sd_clk_o */
+	/* 4-bit 512B read responder with configurable phase_ns after negedge sd_clk_o
+	 * and inverted pre-transition data before phase_ns. */
 	task card_send_read_block;
 		input integer nwords;
 		integer w, b, i;
@@ -223,7 +232,10 @@ module mp_sdio_phase_tb;
 			while (sd_cmd_oe)  @(posedge sd_clk_o);
 			@(negedge sd_clk_o);
 			@(negedge sd_clk_o);
-			#(phase_ns);
+			if (phase_ns > 0.0) begin
+				sd_dat_i = 4'hF;
+				#(phase_ns);
+			end
 			sd_dat_i = 4'h0; /* start bit */
 
 			for (w = 0; w < nwords; w = w + 1) begin
@@ -235,8 +247,11 @@ module mp_sdio_phase_tb;
 						default: cb = rx_buf[w][31:24];
 					endcase
 					@(negedge sd_clk_o);
-					#(phase_ns);
 					nib = cb[7:4];
+					if (phase_ns > 0.0) begin
+						sd_dat_i = ~nib;
+						#(phase_ns);
+					end
 					sd_dat_i = nib;
 					c0 = crc16_step(c0, nib[0]);
 					c1 = crc16_step(c1, nib[1]);
@@ -244,8 +259,11 @@ module mp_sdio_phase_tb;
 					c3 = crc16_step(c3, nib[3]);
 
 					@(negedge sd_clk_o);
-					#(phase_ns);
 					nib = cb[3:0];
+					if (phase_ns > 0.0) begin
+						sd_dat_i = ~nib;
+						#(phase_ns);
+					end
 					sd_dat_i = nib;
 					c0 = crc16_step(c0, nib[0]);
 					c1 = crc16_step(c1, nib[1]);
@@ -255,11 +273,18 @@ module mp_sdio_phase_tb;
 			end
 			for (i = 15; i >= 0; i = i - 1) begin
 				@(negedge sd_clk_o);
-				#(phase_ns);
-				sd_dat_i = {c3[i], c2[i], c1[i], c0[i]};
+				nib = {c3[i], c2[i], c1[i], c0[i]};
+				if (phase_ns > 0.0) begin
+					sd_dat_i = ~nib;
+					#(phase_ns);
+				end
+				sd_dat_i = nib;
 			end
 			@(negedge sd_clk_o);
-			#(phase_ns);
+			if (phase_ns > 0.0) begin
+				sd_dat_i = 4'h0;
+				#(phase_ns);
+			end
 			sd_dat_i = 4'hF;
 		end
 	endtask

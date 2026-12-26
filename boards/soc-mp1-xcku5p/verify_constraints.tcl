@@ -223,68 +223,133 @@ proc _mp1_match_bus_skew_dir {from_text to_text specs} {
 	return ""
 }
 
-## Classify a top-level set_false_path line by exact target name.
+## Helper: verify that a get_ports expression contains ONLY the exact expected
+## port set (no extra ports/cells, no missing ports, no second command).
+proc _mp1_exact_ports_match {arg allowed_sets} {
+	if {![regexp {^\[get_ports\s+(.+)\]$} [string trim $arg] -> body]} {
+		return 0
+	}
+	## Reject any nested command invocation (e.g., [get_cells ...] or [get_pins ...])
+	if {[regexp {\[[a-zA-Z_]} $body]} {
+		return 0
+	}
+	## Normalize braces and whitespace into a sorted list of port tokens
+	set norm [string map {"\{" " " "\}" " "} $body]
+	set toks [lsort [regexp -all -inline {\S+} $norm]]
+	if {[llength $toks] == 0} {
+		return 0
+	}
+	foreach exp $allowed_sets {
+		if {$toks eq [lsort $exp]} {
+			return 1
+		}
+	}
+	return 0
+}
+
+## Helper: verify that a clock option arg is a single [get_clocks ...] matching tokens
+## (no extra get_ports/get_cells/get_nets).
+proc _mp1_exact_clk_arg {arg tokens} {
+	set s [string trim $arg]
+	if {![string match {\[get_clocks *} $s] || [string index $s end] ne "\]"} {
+		return 0
+	}
+	if {[regexp {\mget_(?:ports|cells|nets)\M} $s]} {
+		return 0
+	}
+	return [_mp1_arg_matches_clk $s $tokens]
+}
+
+## Classify a top-level set_false_path line by EXACT target name & target set.
+## Rejects extra targets on the same line, missing targets (e.g. led[0] instead of
+## led[*]), -through clauses, or any SDIO reference.
 ## Returns one of the 14 canonical board/dyn keys, "FORBIDDEN_SDIO", or "".
 proc _mp1_classify_false_path {line has_eth per_toks gpu_toks pclk_toks pclk5_toks gtx_toks} {
 	if {[regexp {\m(?:sd_cmd|sd_dat|sd_clk|sd_clk_out|u_sdio)\M} $line]} {
 		return "FORBIDDEN_SDIO"
 	}
+	if {[regexp -- {-through\M} $line]} {
+		return ""
+	}
 	set from_arg [_mp1_extract_opt_arg $line "-from"]
 	set to_arg   [_mp1_extract_opt_arg $line "-to"]
 
+	## Reject trailing/extra tokens outside the matched -from / -to options
+	set rem $line
+	regsub {^\s*set_false_path\s+} $rem "" rem
+	if {$from_arg ne ""} {
+		set idx [string first "-from" $rem]
+		if {$idx < 0} { return "" }
+		set end_idx [expr {[string first $from_arg $rem $idx] + [string length $from_arg]}]
+		set rem "[string range $rem 0 [expr {$idx - 1}]] [string range $rem $end_idx end]"
+	}
+	if {$to_arg ne ""} {
+		set idx [string first "-to" $rem]
+		if {$idx < 0} { return "" }
+		set end_idx [expr {[string first $to_arg $rem $idx] + [string length $to_arg]}]
+		set rem "[string range $rem 0 [expr {$idx - 1}]] [string range $rem $end_idx end]"
+	}
+	if {[string trim $rem] ne ""} {
+		return ""
+	}
+
 	## 6 static board false paths (moonphaser_xcku5p.xdc)
-	if {$from_arg ne "" && $to_arg eq "" && [regexp {\mcpu_reset\M} $from_arg]} {
+	if {$from_arg ne "" && $to_arg eq "" && [_mp1_exact_ports_match $from_arg [list {cpu_reset}]]} {
 		return "board_cpu_reset"
 	}
-	if {$from_arg eq "" && $to_arg ne "" && [regexp {\mled(?:\[|\M)} $to_arg]} {
+	if {$from_arg eq "" && $to_arg ne "" && [_mp1_exact_ports_match $to_arg [list \
+		{led[*]} \
+		{led[0] led[1] led[2] led[3] led[4] led[5] led[6] led[7]}]]} {
 		return "board_led"
 	}
-	if {$from_arg eq "" && $to_arg ne "" && [regexp {\mfan_pwm\M} $to_arg]} {
+	if {$from_arg eq "" && $to_arg ne "" && [_mp1_exact_ports_match $to_arg [list {fan_pwm}]]} {
 		return "board_fan_pwm"
 	}
-	if {$from_arg eq "" && $to_arg ne "" && [regexp {\muart_tx\M} $to_arg]} {
+	if {$from_arg eq "" && $to_arg ne "" && [_mp1_exact_ports_match $to_arg [list {uart_tx}]]} {
 		return "board_uart_tx"
 	}
-	if {$from_arg ne "" && $to_arg eq "" && [regexp {\muart_rx\M} $from_arg]} {
+	if {$from_arg ne "" && $to_arg eq "" && [_mp1_exact_ports_match $from_arg [list {uart_rx}]]} {
 		return "board_uart_rx"
 	}
-	if {$from_arg eq "" && $to_arg ne "" && ([regexp {\mhdmi_tmds_p\M} $to_arg] || [regexp {\mhdmi_oe\M} $to_arg])} {
+	if {$from_arg eq "" && $to_arg ne "" && [_mp1_exact_ports_match $to_arg [list \
+		{hdmi_tmds_p[*] hdmi_tmds_n[*] hdmi_tmds_clk_p hdmi_tmds_clk_n hdmi_oe} \
+		{hdmi_tmds_p[0] hdmi_tmds_p[1] hdmi_tmds_p[2] hdmi_tmds_n[0] hdmi_tmds_n[1] hdmi_tmds_n[2] hdmi_tmds_clk_p hdmi_tmds_clk_n hdmi_oe}]]} {
 		return "board_hdmi"
 	}
 
 	## 6 unused GPU/HDMI clock false paths (moonphaser_xcku5p_dyn.tcl when ENABLE_GPU=0)
-	if {$to_arg eq "" && [_mp1_arg_matches_clk $from_arg $gpu_toks]} {
+	if {$to_arg eq "" && [_mp1_exact_clk_arg $from_arg $gpu_toks]} {
 		return "unused_gpu_from"
 	}
-	if {$from_arg eq "" && [_mp1_arg_matches_clk $to_arg $gpu_toks]} {
+	if {$from_arg eq "" && [_mp1_exact_clk_arg $to_arg $gpu_toks]} {
 		return "unused_gpu_to"
 	}
-	if {[_mp1_arg_matches_clk $from_arg $pclk_toks] && [_mp1_arg_matches_clk $to_arg $per_toks]} {
+	if {[_mp1_exact_clk_arg $from_arg $pclk_toks] && [_mp1_exact_clk_arg $to_arg $per_toks]} {
 		return "unused_pclk_to_per"
 	}
-	if {[_mp1_arg_matches_clk $from_arg $per_toks] && [_mp1_arg_matches_clk $to_arg $pclk_toks]} {
+	if {[_mp1_exact_clk_arg $from_arg $per_toks] && [_mp1_exact_clk_arg $to_arg $pclk_toks]} {
 		return "unused_per_to_pclk"
 	}
-	if {[_mp1_arg_matches_clk $from_arg $pclk5_toks] && [_mp1_arg_matches_clk $to_arg $per_toks]} {
+	if {[_mp1_exact_clk_arg $from_arg $pclk5_toks] && [_mp1_exact_clk_arg $to_arg $per_toks]} {
 		return "unused_pclk5_to_per"
 	}
-	if {[_mp1_arg_matches_clk $from_arg $per_toks] && [_mp1_arg_matches_clk $to_arg $pclk5_toks]} {
+	if {[_mp1_exact_clk_arg $from_arg $per_toks] && [_mp1_exact_clk_arg $to_arg $pclk5_toks]} {
 		return "unused_per_to_pclk5"
 	}
 
 	## 2 ETH port (ENABLE_ETH=1) or unused gtx_clk (ENABLE_ETH=0) false paths
 	if {$has_eth} {
-		if {$from_arg eq "" && $to_arg ne "" && [regexp {\meth_rst_n\M} $to_arg]} {
+		if {$from_arg eq "" && $to_arg ne "" && [_mp1_exact_ports_match $to_arg [list {eth_rst_n}]]} {
 			return "eth_rst_n"
 		}
-		if {$from_arg ne "" && $to_arg eq "" && [regexp {\meth_tx_clk\M} $from_arg]} {
+		if {$from_arg ne "" && $to_arg eq "" && [_mp1_exact_ports_match $from_arg [list {eth_tx_clk}]]} {
 			return "eth_tx_clk"
 		}
 	} else {
-		if {$to_arg eq "" && [_mp1_arg_matches_clk $from_arg $gtx_toks]} {
+		if {$to_arg eq "" && [_mp1_exact_clk_arg $from_arg $gtx_toks]} {
 			return "unused_gtx_from"
 		}
-		if {$from_arg eq "" && [_mp1_arg_matches_clk $to_arg $gtx_toks]} {
+		if {$from_arg eq "" && [_mp1_exact_clk_arg $to_arg $gtx_toks]} {
 			return "unused_gtx_to"
 		}
 	}
@@ -997,33 +1062,47 @@ proc mp1_check_bus_skew_slack {out} {
 	puts [format "vivado-build: mp1_check_bus_skew_slack PASSED (mp1=%d/%d dbg_hub=%d total=%d min_slack=%.3f ns > 0)" $mp1_total $exp_bs_mp1 $dbg_rows $total_rows $min_slack]
 }
 
-## Verify post-place / post-route IOB SITE placement of the 5 SDIO input FFs:
+## Verify post-place / post-route IOB SITE and BEL placement of the 5 SDIO input FFs:
 ##   u_sdio/sd_cmd_in_q_reg and u_sdio/sd_dat_in_q_reg[0..3].
-## Aborts with `error` if any FF is missing, replicated, unplaced, or placed in a SLICE
-## (or any non-IOB/HDIOLOGIC site).
+## Aborts with `error` if any FF is missing, replicated, unplaced, placed outside
+## `HDIOLOGIC*`, or not packed into a `*.IPFF` BEL.
 proc mp1_check_sdio_iob {stage out} {
 	set expected_ffs [list \
-		[list {sd_cmd_in_q}    {*u_sdio/sd_cmd_in_q_reg}] \
-		[list {sd_dat_in_q[0]} {*u_sdio/sd_dat_in_q_reg\[0\]}] \
-		[list {sd_dat_in_q[1]} {*u_sdio/sd_dat_in_q_reg\[1\]}] \
-		[list {sd_dat_in_q[2]} {*u_sdio/sd_dat_in_q_reg\[2\]}] \
-		[list {sd_dat_in_q[3]} {*u_sdio/sd_dat_in_q_reg\[3\]}]]
+		[list {sd_cmd_in_q}    {u_sdio/sd_cmd_in_q_reg}] \
+		[list {sd_dat_in_q[0]} {u_sdio/sd_dat_in_q_reg[0]}] \
+		[list {sd_dat_in_q[1]} {u_sdio/sd_dat_in_q_reg[1]}] \
+		[list {sd_dat_in_q[2]} {u_sdio/sd_dat_in_q_reg[2]}] \
+		[list {sd_dat_in_q[3]} {u_sdio/sd_dat_in_q_reg[3]}]]
+
+	## Query all candidate sequential cells using bracket-free wildcards (Vivado 2026.1
+	## `-filter {NAME =~ ...}` treats `[0]` literally and rejects `\[0\]`), then match
+	## exact target cell names in Tcl.
+	set all_cand [concat \
+		[get_cells -quiet -hier -filter {IS_SEQUENTIAL && NAME =~ *u_sdio/sd_cmd_in_q_reg}] \
+		[get_cells -quiet -hier -filter {IS_SEQUENTIAL && NAME =~ *u_sdio/sd_dat_in_q_reg*}]]
 
 	set errs [list]
 	set rpt_lines [list "=== SDIO Input FF IOB Placement Check ($stage) ==="]
 	set ok_cnt 0
 
 	foreach spec $expected_ffs {
-		lassign $spec label pat
-		set cells [get_cells -quiet -hier -filter "IS_SEQUENTIAL && NAME =~ $pat"]
+		lassign $spec label suffix
+		set cells [list]
+		foreach c $all_cand {
+			set cn [get_property -quiet NAME $c]
+			if {$cn eq ""} { set cn $c }
+			if {$cn eq $suffix || [string match "*/$suffix" $cn]} {
+				lappend cells $c
+			}
+		}
 		set n [llength $cells]
 		if {$n == 0} {
-			lappend errs "$label ($pat) not found"
-			lappend rpt_lines [format "%-16s MISSING (pattern=%s)" $label $pat]
+			lappend errs "$label ($suffix) not found"
+			lappend rpt_lines [format "%-16s MISSING (target=%s)" $label $suffix]
 			continue
 		}
 		if {$n != 1} {
-			lappend errs "$label ($pat) matched $n cells (expected 1)"
+			lappend errs "$label ($suffix) matched $n cells (expected 1)"
 			lappend rpt_lines [format "%-16s MULTIPLE (%d cells)" $label $n]
 			continue
 		}
@@ -1037,17 +1116,13 @@ proc mp1_check_sdio_iob {stage out} {
 		set site [get_property -quiet SITE $cell]
 		set bel  [get_property -quiet BEL $cell]
 
-		set is_iob_site [expr {
+		set is_hdio_ipff [expr {
 			$site ne "" &&
-			![string match "SLICE*" $site] &&
-			([string match "HDIOLOGIC*" $site] ||
-			 [string match "IOB*"       $site] ||
-			 [string match "IOLOGIC*"   $site] ||
-			 [string match "ILOGIC*"    $site] ||
-			 [string match "BITSLICE*"  $site])
+			[string match "HDIOLOGIC*" $site] &&
+			[string match "*.IPFF"     $bel]
 		}]
-		if {!$is_iob_site} {
-			lappend errs "$label ($cname) placed at non-IOB SITE='$site' BEL='$bel'"
+		if {!$is_hdio_ipff} {
+			lappend errs "$label ($cname) placed at invalid SITE='$site' BEL='$bel' (expected HDIOLOGIC* / *.IPFF)"
 			lappend rpt_lines [format "%-16s FAIL  cell=%-32s ref=%-6s IOB=%-5s SITE=%-20s BEL=%s" $label $cname $ref $iob $site $bel]
 		} else {
 			incr ok_cnt
@@ -1065,5 +1140,5 @@ proc mp1_check_sdio_iob {stage out} {
 	if {[llength $errs] > 0} {
 		error "vivado-build: ERROR: mp1_check_sdio_iob ($stage) FAILED: [join $errs {; }]"
 	}
-	puts [format "vivado-build: mp1_check_sdio_iob (%s) PASSED (%d/5 SDIO input FFs placed in IOB/HDIOLOGIC sites)" $stage $ok_cnt]
+	puts [format "vivado-build: mp1_check_sdio_iob (%s) PASSED (%d/5 SDIO input FFs placed in HDIOLOGIC*/*.IPFF)" $stage $ok_cnt]
 }
