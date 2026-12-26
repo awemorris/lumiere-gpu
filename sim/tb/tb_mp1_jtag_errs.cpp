@@ -14,7 +14,7 @@
  *   - axi_err / stream_err / uart_ovf flags readable without early abort -> exit 3
  *   - errs --clear sends clear command EXACTLY ONCE on the wire
  *   - halt/run/reset-run pre-read warning & busy=0 / cpu_hold verification
- *   - All 4 §5 / §8-8 false-pass rejection scenarios
+ *   - All 4 false-pass rejection scenarios (UART markers, errs, --held)
  */
 
 #include <cstdint>
@@ -195,7 +195,7 @@ static int run_cli(std::vector<const char *> args) {
 	return mp1_jtag_main((int)argv.size(), argv.data());
 }
 
-/* Helper modeling §5 pass rule: (a) UART start/end markers 1x each, (b) errs==0, (c) halt + errs --held==0 */
+/* Helper modeling the pass rule: (a) UART start/end markers 1x each, (b) errs==0, (c) halt + errs --held==0 */
 static bool evaluate_test_pass(const std::string &uart_log, int rc_b, int rc_c) {
 	auto count_sub = [&](const std::string &needle) {
 		size_t n = 0, pos = 0;
@@ -345,7 +345,7 @@ int main() {
 	g_m.fail_hold_ack = true;
 	expect_rc("halt_verify_fail", run_cli({"mp1-jtag", "halt"}), 1);
 
-	/* 14. Four §5 / §8-8 false-pass scenarios MUST all be rejected! */
+	/* 14. Four false-pass scenarios MUST all be rejected! */
 	/* (i) CPU stops mid-program (no TEST_PASS) */
 	g_m.reset();
 	if (evaluate_test_pass("TEST_START\nrunning...\n", run_cli({"mp1-jtag", "errs"}), 0)) {
