@@ -272,7 +272,8 @@ Building with other options
     make TOOLCHAIN=clang CLANG_BIN=DIR       # those of DIR
     make OUT=DIR                             # outputs elsewhere
 
-`OUT` is one path without spaces.  The same settings work in `../mp1-sbi`,
+`OUT` is one path without spaces; make stops before it does anything else when
+it is empty or has a space, a tab or a newline.  The same settings work in `../mp1-sbi`,
 and what the two Makefiles share is in `../mp1-common`.
 
 Testing

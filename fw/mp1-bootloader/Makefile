@@ -137,6 +137,7 @@ hello-card: $(CARD_FILES) $(OUT)/hello.elf
 # the SoC; CROSS and CLANG_BIN reach them through the environment.
 check:
 	$(MP1_CHECK_PATHS)
+	$(PYTHON) -B tests/mp1-out-host-test.py $(abspath $(OUT))/check/out
 	$(PYTHON) -B tests/mp1-stage-host-test.py $(abspath $(OUT))/check/stage
 	$(PYTHON) -B tests/mp1-card-host-test.py $(abspath $(OUT))/check/card
 	sh tests/mp1-stage2-host-test.sh $(abspath $(OUT))/check/stage2
