@@ -771,13 +771,32 @@ static int sdh_boot_and_init(jtag_ctx_t *j, uint32_t *seq_out, sdh_resp_t *init_
 			sdh_status_str(init_resp_out->status), init_resp_out->detail);
 		return -1;
 	}
+
+	uint32_t periph_hz   = (uint32_t)(init_resp_out->aux_lba >> 32);
+	uint32_t clkdiv_init = (uint32_t)((init_resp_out->aux_lba >> 16) & 0xFFFFu);
+	uint32_t clkdiv_run  = (uint32_t)(init_resp_out->aux_lba & 0xFFFFu);
+	uint32_t sd_init_hz  = periph_hz / (2u * (clkdiv_init + 1u));
+	uint32_t sd_run_hz   = periph_hz / (2u * (clkdiv_run + 1u));
+	if (periph_hz < 10000000u || periph_hz > 1000000000u ||
+	    sd_init_hz == 0u || sd_init_hz > 400000u ||
+	    sd_run_hz == 0u || sd_run_hz > 17000000u) {
+		fprintf(stderr, "ERROR: invalid SDIO clock config reported by helper (periph=%u Hz, clkdiv_init=%u, clkdiv_run=%u)\n",
+			periph_hz, clkdiv_init, clkdiv_run);
+		return -1;
+	}
+	printf("SD card ready: capacity=%llu sectors (%.1f MiB), CSDv%u, RCA=0x%04x, periph_clk=%u Hz, clkdiv=%u (%.2f MHz)\n",
+		(unsigned long long)init_resp_out->capacity,
+		(double)init_resp_out->capacity * 512.0 / (1024.0 * 1024.0),
+		((init_resp_out->detail >> 16) & 0xFFFFu) + 1u,
+		init_resp_out->detail & 0xFFFFu,
+		periph_hz, clkdiv_run, (double)sd_run_hz / 1e6);
 	return 0;
 }
 
 static int cmd_sd_read(jtag_ctx_t *j, int argc, char **argv, int argi)
 {
 	if (argi + 3 > argc) {
-		fprintf(stderr, "Usage: sd-read <lba_sectors> <num_sectors> <file> [--chunk-sectors <n>]\n");
+		fprintf(stderr, "Usage: sd-read <lba_sectors> <num_sectors> <file> [--chunk-sectors <n>] [--expect-capacity <sectors>]\n");
 		return 2;
 	}
 	uint64_t lba = 0, sectors = 0;
@@ -788,6 +807,8 @@ static int cmd_sd_read(jtag_ctx_t *j, int argc, char **argv, int argi)
 	}
 	const char *out_path = argv[argi + 2];
 	uint32_t chunk_sectors = SDH_MAX_CHUNK_SECTORS;
+	bool has_expect_cap = false;
+	uint64_t expect_cap = 0;
 
 	for (int k = argi + 3; k < argc; k++) {
 		if (strcmp(argv[k], "--chunk-sectors") == 0 && k + 1 < argc) {
@@ -797,6 +818,13 @@ static int cmd_sd_read(jtag_ctx_t *j, int argc, char **argv, int argi)
 				return 2;
 			}
 			chunk_sectors = (uint32_t)cs;
+			k++;
+		} else if (strcmp(argv[k], "--expect-capacity") == 0 && k + 1 < argc) {
+			if (parse_u64_strict(argv[k + 1], &expect_cap) < 0 || expect_cap == 0) {
+				fprintf(stderr, "ERROR: --expect-capacity must be a positive integer\n");
+				return 2;
+			}
+			has_expect_cap = true;
 			k++;
 		} else {
 			fprintf(stderr, "ERROR: unknown sd-read option: %s\n", argv[k]);
@@ -817,6 +845,13 @@ static int cmd_sd_read(jtag_ctx_t *j, int argc, char **argv, int argi)
 	sdh_resp_t init_resp;
 	memset(&init_resp, 0, sizeof(init_resp));
 	if (sdh_boot_and_init(j, &seq, &init_resp) < 0) {
+		sdh_cpu_halt(j);
+		return 1;
+	}
+
+	if (has_expect_cap && init_resp.capacity != expect_cap) {
+		fprintf(stderr, "ERROR: SD capacity mismatch: card reports %llu sectors, expected %llu sectors (--expect-capacity)\n",
+			(unsigned long long)init_resp.capacity, (unsigned long long)expect_cap);
 		sdh_cpu_halt(j);
 		return 1;
 	}
@@ -907,6 +942,8 @@ static int cmd_sd_read(jtag_ctx_t *j, int argc, char **argv, int argi)
 		rc = 1;
 	}
 	sdh_cpu_halt(j);
+	if (rc != 0)
+		(void)sdh_verify_code_in_ddr(j, "post-error");
 
 	if (rc == 0) {
 		uint64_t total_bytes = sectors * SDH_SECTOR_BYTES;
@@ -935,7 +972,7 @@ static bool sector_is_all_zero(const uint8_t *sec)
 static int cmd_sd_write(jtag_ctx_t *j, int argc, char **argv, int argi)
 {
 	if (argi + 3 > argc) {
-		fprintf(stderr, "Usage: sd-write <lba_sectors> <num_sectors> <file> --yes-overwrite-sd [--chunk-sectors <n>]\n");
+		fprintf(stderr, "Usage: sd-write <lba_sectors> <num_sectors> <file> --yes-overwrite-sd [--chunk-sectors <n>] [--expect-capacity <sectors>]\n");
 		return 2;
 	}
 	uint64_t lba = 0, sectors = 0;
@@ -947,6 +984,8 @@ static int cmd_sd_write(jtag_ctx_t *j, int argc, char **argv, int argi)
 	const char *in_path = argv[argi + 2];
 	uint32_t chunk_sectors = SDH_MAX_CHUNK_SECTORS;
 	bool confirmed = false;
+	bool has_expect_cap = false;
+	uint64_t expect_cap = 0;
 
 	for (int k = argi + 3; k < argc; k++) {
 		if (strcmp(argv[k], "--yes-overwrite-sd") == 0) {
@@ -958,6 +997,13 @@ static int cmd_sd_write(jtag_ctx_t *j, int argc, char **argv, int argi)
 				return 2;
 			}
 			chunk_sectors = (uint32_t)cs;
+			k++;
+		} else if (strcmp(argv[k], "--expect-capacity") == 0 && k + 1 < argc) {
+			if (parse_u64_strict(argv[k + 1], &expect_cap) < 0 || expect_cap == 0) {
+				fprintf(stderr, "ERROR: --expect-capacity must be a positive integer\n");
+				return 2;
+			}
+			has_expect_cap = true;
 			k++;
 		} else {
 			fprintf(stderr, "ERROR: unknown sd-write option: %s\n", argv[k]);
@@ -1010,6 +1056,14 @@ static int cmd_sd_write(jtag_ctx_t *j, int argc, char **argv, int argi)
 	sdh_resp_t init_resp;
 	memset(&init_resp, 0, sizeof(init_resp));
 	if (sdh_boot_and_init(j, &seq, &init_resp) < 0) {
+		fclose(fp);
+		sdh_cpu_halt(j);
+		return 1;
+	}
+
+	if (has_expect_cap && init_resp.capacity != expect_cap) {
+		fprintf(stderr, "ERROR: SD capacity mismatch: card reports %llu sectors, expected %llu sectors (--expect-capacity)\n",
+			(unsigned long long)init_resp.capacity, (unsigned long long)expect_cap);
 		fclose(fp);
 		sdh_cpu_halt(j);
 		return 1;
@@ -1139,8 +1193,8 @@ static int cmd_sd_write(jtag_ctx_t *j, int argc, char **argv, int argi)
 	fclose(fp);
 	sdh_cpu_halt(j);
 
-	/* Second helper code readback check after sd-write completes */
-	if (rc == 0 && sdh_verify_code_in_ddr(j, "post-sd-write") < 0) {
+	/* Second helper code readback check after sd-write (on both success and error paths) */
+	if (sdh_verify_code_in_ddr(j, rc == 0 ? "post-sd-write" : "post-error") < 0) {
 		fprintf(stderr, "ERROR: sd-write post-run helper code integrity failed — written range is unknown\n");
 		fail_lba = lba;
 		rc = 1;
@@ -1205,9 +1259,9 @@ static void usage(const char *prog)
 		"    peek <addr>                  Single 32-bit DDR4 read\n"
 		"    uart [--follow] [--clear]    Read UART0 TX capture FIFO (4 bytes/scan)\n"
 		"    uart-tx <text>               Inject bytes into UART0 RX FIFO\n"
-		"    sd-read <lba> <sectors> <file> [--chunk-sectors <n>]\n"
+		"    sd-read <lba> <sectors> <file> [--chunk-sectors <n>] [--expect-capacity <sec>]\n"
 		"                                 Read 512B SD sectors via RV64I SDIO helper\n"
-		"    sd-write <lba> <sectors> <file> --yes-overwrite-sd [--chunk-sectors <n>]\n"
+		"    sd-write <lba> <sectors> <file> --yes-overwrite-sd [--chunk-sectors <n>] [--expect-capacity <sec>]\n"
 		"                                 Write 512B SD sectors (zero-skip + full readback verify)\n",
 		prog);
 }

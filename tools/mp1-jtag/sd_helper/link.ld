@@ -19,17 +19,30 @@ SECTIONS
 
 	.rodata : ALIGN(8) {
 		*(.rodata*)
+		*(.srodata*)
+		*(.got*)
 	}
 
-	.data : ALIGN(8) {
+	/* Keep mutable globals completely isolated from the immutable code blob */
+	. = 0x80007000;
+
+	.data : ALIGN(64) {
 		*(.data*)
+		*(.sdata*)
 	}
 
-	.bss : ALIGN(8) {
+	.bss (NOLOAD) : ALIGN(64) {
 		__bss_start = .;
 		*(.bss*)
+		*(.sbss*)
 		*(COMMON)
 		. = ALIGN(8);
 		__bss_end = .;
+	}
+
+	/DISCARD/ : {
+		*(.eh_frame*)
+		*(.comment*)
+		*(.note*)
 	}
 }

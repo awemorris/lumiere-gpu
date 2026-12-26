@@ -129,6 +129,7 @@ struct SdCardModel {
 	bool     inject_wr_cmd_err_once = false;
 	bool     crc_err_en = false;
 	uint32_t crc_err_lba = 0;
+	uint32_t ocr_xor = 0u;
 
 	void init(uint32_t c_size_val)
 	{
@@ -262,7 +263,7 @@ struct SdCardModel {
 		if (was_app) {
 			switch (idx) {
 			case 41: /* ACMD41: SD_SEND_OP_COND -> Ready + CCS=1 (SDHC/SDXC) */
-				queue_resp48(0x3Fu, 0xC0FF8000u, false);
+				queue_resp48(0x3Fu, 0xC0FF8000u ^ ocr_xor, false);
 				return;
 			case 6:  /* ACMD6: SET_BUS_WIDTH */
 				bus4 = (arg == 2u);
@@ -380,20 +381,31 @@ struct SdCardModel {
 		uint8_t dat_line = dat_oe ? (dat_o & 0xFu) : 0xFu;
 
 		if (rising) {
-			/* Sample host CMD line */
-			if (cmd_oe) {
-				if (!cmd_rx_active) {
-					if (cmd_line == 0u) {
-						cmd_rx_active = true;
-						cmd_shift = 0;
-						cmd_bits = 1;
-					}
-				} else {
-					cmd_shift = (cmd_shift << 1) | (uint64_t)(cmd_line & 1u);
-					cmd_bits++;
-					if (cmd_bits == 48) {
-						cmd_rx_active = false;
-						uint8_t idx = (uint8_t)((cmd_shift >> 40) & 0x3Fu);
+			/* Sample CMD line (regardless of cmd_oe once started; check framing & CRC7 at 48 bits) */
+			if (!cmd_rx_active) {
+				if (cmd_oe && cmd_line == 0u) {
+					cmd_rx_active = true;
+					cmd_shift = 0;
+					cmd_bits = 1;
+				}
+			} else {
+				cmd_shift = (cmd_shift << 1) | (uint64_t)(cmd_line & 1u);
+				cmd_bits++;
+				if (cmd_bits == 48) {
+					cmd_rx_active = false;
+					uint8_t frame[5];
+					frame[0] = (uint8_t)((cmd_shift >> 40) & 0xFFu);
+					frame[1] = (uint8_t)((cmd_shift >> 32) & 0xFFu);
+					frame[2] = (uint8_t)((cmd_shift >> 24) & 0xFFu);
+					frame[3] = (uint8_t)((cmd_shift >> 16) & 0xFFu);
+					frame[4] = (uint8_t)((cmd_shift >> 8)  & 0xFFu);
+					uint8_t rx_crc  = (uint8_t)((cmd_shift >> 1) & 0x7Fu);
+					uint8_t rx_stop = (uint8_t)(cmd_shift & 1u);
+					bool valid_cmd  = ((frame[0] & 0xC0u) == 0x40u) &&
+					                  (rx_stop == 1u) &&
+					                  (sd_crc7(frame, 5) == rx_crc);
+					if (valid_cmd) {
+						uint8_t idx = (uint8_t)(frame[0] & 0x3Fu);
 						uint32_t arg = (uint32_t)((cmd_shift >> 8) & 0xFFFFFFFFu);
 						handle_command(idx, arg);
 					}
@@ -1670,6 +1682,109 @@ int main(int argc, char **argv)
 			errs++;
 		} else {
 			printf("PASS [Test 16]: 1,224/1,224 exhaustive 1-bit flips (512 req + 512 resp + 200 code) -> 0 silent rc=0!\n");
+		}
+	}
+
+	/* Test 17 (Mandatory #1): ACMD41 R3 CCS bit 30 corruption rejected via CSD cross-check */
+	printf("=== [Test 17] ACMD41 R3 CCS 1-bit flip rejected via CSD cross-check (0 SD writes/reads) ===\n");
+	{
+		std::vector<uint8_t> sd_snap = g_sd.mem;
+		g_sd.reset_stats();
+		g_sd.ocr_xor = (1u << 30);
+		int rc17w = 0, rc17r = 0;
+		std::string err17w, err17r;
+		run_cli_capture_stderr({"mp1-jtag", "sd-write", "20", "4", mixed_path, "--yes-overwrite-sd"},
+		                       tmpdir + "/err17w.txt", &rc17w, &err17w);
+		run_cli_capture_stderr({"mp1-jtag", "sd-read", "20", "4", tmpdir + "/out17r.bin"},
+		                       tmpdir + "/err17r.txt", &rc17r, &err17r);
+		g_sd.ocr_xor = 0u;
+		if (rc17w == 0 || rc17r == 0 || g_sd.mem != sd_snap ||
+		    g_sd.stat_write_cmds != 0 || g_sd.stat_read_cmds != 0 ||
+		    err17w.find("CSD_PARSE_FAILED") == std::string::npos ||
+		    err17r.find("CSD_PARSE_FAILED") == std::string::npos) {
+			fprintf(stderr, "FAIL [Test 17]: rc17w=%d rc17r=%d wr=%u rd=%u\n",
+				rc17w, rc17r, g_sd.stat_write_cmds, g_sd.stat_read_cmds);
+			errs++;
+		} else {
+			printf("PASS [Test 17]: ACMD41 R3 CCS 1-bit flip rejected on both sd-write & sd-read (0 SD ops)!\n");
+		}
+	}
+
+	/* Test 18 (Mandatory #2): Multi-chunk 512-sector x 2 chunks (= 1024 sectors = 512 KiB) write + verify */
+	printf("=== [Test 18] 2 x 512-sector (1024 sectors = 512 KiB) sd-write + post-write code verify ===\n");
+	{
+		std::vector<uint8_t> big_img(1024u * 512u, 0u);
+		/* Populate 32 non-zero sectors spread across both 512-sector chunks + all-zero sectors */
+		for (uint32_t s = 0; s < 1024u; s += 32u) {
+			for (uint32_t b = 0; b < 512u; b++)
+				big_img[(size_t)s * 512u + b] = (uint8_t)(((s * 73u) ^ (b * 29u) ^ 0xA5u) & 0xFFu);
+		}
+		std::string big_path = tmpdir + "/big_1024sec.bin";
+		if (!write_bin_file(big_path, big_img)) {
+			fprintf(stderr, "FAIL [Test 18]: cannot write %s\n", big_path.c_str());
+			errs++;
+		} else {
+			memset(g_sd.mem.data(), 0x55, g_sd.mem.size());
+			g_sd.reset_stats();
+			int rc18 = run_cli({"mp1-jtag", "sd-write", "0", "1024", big_path, "--yes-overwrite-sd", "--expect-capacity", "1024"});
+			bool match18 = (g_sd.mem == big_img);
+			if (rc18 != 0 || !match18 || g_sd.stat_blocks_written != 1024u) {
+				fprintf(stderr, "FAIL [Test 18]: rc=%d match=%d written=%u\n",
+					rc18, (int)match18, g_sd.stat_blocks_written);
+				errs++;
+			} else {
+				printf("PASS [Test 18]: 2 x 512-sector (1024 sectors) written, verified, and post-write code intact!\n");
+			}
+		}
+	}
+
+	/* Test 19 (Recommended a/b/c): --expect-capacity mismatch refusal & post-error code verify */
+	printf("=== [Test 19] --expect-capacity check & post-error code verify ===\n");
+	{
+		std::vector<uint8_t> sd_snap = g_sd.mem;
+		g_sd.reset_stats();
+		int rc19w = 0, rc19r = 0;
+		std::string err19w, err19r;
+		run_cli_capture_stderr({"mp1-jtag", "sd-write", "20", "4", mixed_path, "--yes-overwrite-sd", "--expect-capacity", "999"},
+		                       tmpdir + "/err19w.txt", &rc19w, &err19w);
+		run_cli_capture_stderr({"mp1-jtag", "sd-read", "20", "4", tmpdir + "/out19r.bin", "--expect-capacity", "999"},
+		                       tmpdir + "/err19r.txt", &rc19r, &err19r);
+		if (rc19w == 0 || rc19r == 0 || g_sd.mem != sd_snap ||
+		    g_sd.stat_write_cmds != 0 || g_sd.stat_read_cmds != 0 ||
+		    err19w.find("capacity mismatch") == std::string::npos ||
+		    err19r.find("capacity mismatch") == std::string::npos) {
+			fprintf(stderr, "FAIL [Test 19/cap]: rc19w=%d rc19r=%d wr=%u rd=%u\n",
+				rc19w, rc19r, g_sd.stat_write_cmds, g_sd.stat_read_cmds);
+			errs++;
+		} else {
+			printf("PASS [Test 19/cap]: --expect-capacity mismatch rejected on sd-write & sd-read (0 SD ops)!\n");
+		}
+	}
+
+	/* Test 20: Mid-CMD host abort (cmd_oe released mid-frame) -> immediate clean retry succeeds */
+	printf("=== [Test 20] Mid-CMD host abort -> SD card model recovers cleanly on next retry ===\n");
+	{
+		/* Simulate host driving a truncated 12-bit CMD frame then releasing CMD line (e.g. halt/reset mid-CMD) */
+		for (int bit = 0; bit < 12; bit++) {
+			uint8_t cbit = (bit == 0) ? 0u : ((bit == 1) ? 1u : (uint8_t)(bit & 1u));
+			g_sd.step(0, cbit, 1, 0xF, 0);
+			g_sd.step(1, cbit, 1, 0xF, 0);
+		}
+		/* Host releases CMD line (cmd_oe=0) and clocks 40 idle clocks; model must finish 48-bit count & drop bad CRC7 */
+		for (int k = 0; k < 40; k++) {
+			g_sd.step(0, 1, 0, 0xF, 0);
+			g_sd.step(1, 1, 0, 0xF, 0);
+		}
+		g_sd.step(0, 1, 0, 0xF, 0);
+		/* Immediately run a normal sd-write + sd-read retry without calling g_sd.reset_state() */
+		memset(&g_sd.mem[20u * 512u], 0xCC, 4u * 512u);
+		int rc20 = run_cli({"mp1-jtag", "sd-write", "20", "4", mixed_path, "--yes-overwrite-sd"});
+		bool match20 = (memcmp(&g_sd.mem[20u * 512u], mixed_img.data(), 4u * 512u) == 0);
+		if (rc20 != 0 || !match20) {
+			fprintf(stderr, "FAIL [Test 20]: post-mid-CMD-abort retry failed rc=%d match=%d\n", rc20, (int)match20);
+			errs++;
+		} else {
+			printf("PASS [Test 20]: SD card model recovered from mid-CMD host abort and immediate retry succeeded!\n");
 		}
 	}
 

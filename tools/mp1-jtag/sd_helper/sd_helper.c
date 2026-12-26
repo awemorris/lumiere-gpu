@@ -100,15 +100,17 @@ static uint32_t ceil_div32(uint32_t num, uint32_t den)
 	return (r != 0u) ? (q + 1u) : q;
 }
 
-static uint32_t g_clkdiv_init  = 124u;
-static uint32_t g_clkdiv_run   = 2u;
-static uint32_t g_timeout_clks = 10000000u;
+static uint32_t g_periph_hz;
+static uint32_t g_clkdiv_init;
+static uint32_t g_clkdiv_run;
+static uint32_t g_timeout_clks;
 
 static void sd_compute_timing_from_sysregs(void)
 {
 	uint32_t f_periph = *(volatile uint32_t *)(uintptr_t)SYSREGS_CLK_PERIPH_ADDR;
 	if (f_periph < PERIPH_CLK_MIN_HZ || f_periph > PERIPH_CLK_MAX_HZ)
 		f_periph = PERIPH_CLK_DEFAULT_HZ;
+	g_periph_hz = f_periph;
 
 	/* f_sd = f_periph / (2 * (div + 1)) <= target_hz */
 	uint32_t c_init = ceil_div32(f_periph, SD_INIT_MAX_HZ << 1);
@@ -333,6 +335,14 @@ static uint32_t sd_init_card(uint32_t *detail_out)
 	uint32_t r1 = mmio_r32(SDIO_RESP1);
 	if (parse_csd_capacity(r3, r2, r1, &g_capacity, &g_csd_ver) != 0 || g_capacity == 0ULL) {
 		*detail_out = (8u << 24) | g_csd_ver;
+		return SDH_ERR_CSD;
+	}
+
+	/* Cross-check CRC-less ACMD41 R3 CCS (bit 30) against CRC7-protected CSD version:
+	 * CSD v1.0 (0) => byte-addressed SDSC (CCS must be 0);
+	 * CSD v2.0/v3.0 (1/2) => block-addressed SDHC/SDXC/SDUC (CCS must be 1). */
+	if ((g_csd_ver == 0u && g_is_sdhc != 0u) || (g_csd_ver != 0u && g_is_sdhc == 0u)) {
+		*detail_out = (8u << 24) | (g_is_sdhc << 8) | g_csd_ver;
 		return SDH_ERR_CSD;
 	}
 
@@ -721,8 +731,12 @@ void sd_helper_main(void)
 			detail = calc_req_crc;
 		} else if (ru.s.cmd == SDH_CMD_INIT) {
 			status = sd_init_card(&detail);
-			if (status == SDH_OK)
-				detail = (g_csd_ver << 16) | (g_rca & 0xFFFFu);
+			if (status == SDH_OK) {
+				detail  = (g_csd_ver << 16) | (g_rca & 0xFFFFu);
+				aux_lba = ((uint64_t)g_periph_hz << 32) |
+				          ((uint64_t)(g_clkdiv_init & 0xFFFFu) << 16) |
+				          (uint64_t)(g_clkdiv_run & 0xFFFFu);
+			}
 		} else if (ru.s.cmd == SDH_CMD_READ) {
 			if ((ru.s.data_off & (SDH_CACHE_LINE_BYTES - 1u)) != 0u ||
 			    ru.s.data_off < SDH_DDR_DATA_OFF ||
