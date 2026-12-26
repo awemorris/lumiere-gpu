@@ -104,17 +104,21 @@ class Parser(argparse.ArgumentParser):
 
 
 def read_input(path, limit, what):
-    """Reads a whole input file, refusing one larger than limit before reading it."""
+    """Reads a whole input file, refusing one larger than limit before reading
+    it, and one that does not have the size it had when it was opened."""
     try:
         with open(path, "rb") as stream:
-            size = os.fstat(stream.fileno()).st_size
+            status = os.fstat(stream.fileno())
+            if not stat.S_ISREG(status.st_mode):
+                raise ToolError("%s: %s is not a regular file" % (path, what))
+            size = status.st_size
             if size > limit:
                 raise ToolError("%s: %s is %d bytes, at most %d" % (path, what, size, limit))
-            data = stream.read(limit + 1)
+            data = stream.read(size + 1)
     except OSError as error:
         raise ToolError("%s: %s" % (path, error.strerror))
-    if len(data) > limit:
-        raise ToolError("%s: %s is larger than %d bytes" % (path, what, limit))
+    if len(data) != size:
+        raise ToolError("%s: the file changed its size while it was read" % path)
     return data
 
 

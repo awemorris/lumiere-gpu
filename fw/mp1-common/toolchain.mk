@@ -23,13 +23,18 @@ MP1_COMMON_DIR := $(patsubst %/,%,$(dir $(lastword $(MAKEFILE_LIST))))
 
 OUT ?= ../../build/mp1
 
-# The files are listed by their paths as words, so that a path with a space, or
-# an empty one, would name other files, which clean would then remove.
-ifneq ($(words $(OUT)),1)
+# The files are listed by their paths as words, so that an empty OUT, or one
+# with a space, a tab or a newline anywhere, would name other files, which clean
+# would then remove.  The letters around OUT keep the blanks at its ends.
+ifneq ($(words x$(OUT)x),1)
+$(error OUT must be one path without spaces)
+endif
+ifeq ($(OUT),)
 $(error OUT must be one path without spaces)
 endif
 
-OBJ_DIR := $(OUT)/obj/$(MP1_COMPONENT)
+# Always under OUT, so that clean removes nothing elsewhere.
+override OBJ_DIR := $(OUT)/obj/$(MP1_COMPONENT)
 
 PYTHON ?= /usr/bin/python3
 TOOLCHAIN ?= gcc
