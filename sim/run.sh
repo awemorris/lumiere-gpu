@@ -130,9 +130,9 @@ for ent in "$@"; do
 	[ -f "$tb" ] || tb=sim/tb/${name}_tb.v
 	[ -f "$tb" ] || { echo "sim: no $tb" >&2; fail=1; continue; }
 	t0=$(date +%s)
-	if [ "$name" = mp_noeth_top ]; then
+	if [ "$name" = mp_noeth_top ] || [ "$name" = mp_sdio_soc ]; then
 		command -v verilator >/dev/null || { echo "sim: no verilator for $name" >&2; fail=1; continue; }
-		vobj="$out/obj_${name}"
+		vobj="$out/obj_${name}${tag:+_$tag}"
 		mp_srcs="boards/soc-mp1-xcku5p/lib/moonphaser_clk.v boards/soc-mp1-xcku5p/lib/moonphaser_mig.v boards/soc-mp1-xcku5p/lib/moonphaser_jtag_dbg.v boards/soc-mp1-xcku5p/moonphaser_xcku5p_top.v \
 			rtl/soc/mp1/sdio/mp_sdio_crc.v rtl/soc/mp1/sdio/mp_sdio.v \
 			rtl/soc/mp1/uart/mp_uart16550.v rtl/soc/mp1/sysregs/mp_sysregs.v rtl/soc/mp1/sysregs/mp_fan_pwm_out.v \
@@ -141,26 +141,26 @@ for ent in "$@"; do
 			rtl/soc/mp1/mpu/sukuna_top.v \
 			$(find rtl/soc/mp1/mpu/mpu-ultrascale+ "$LIB_RTL_DIR" -name '*.v' | sort)"
 		if ! verilator --binary --timing -j 1 -O2 -Mdir "$vobj" \
-			-DSYNTH_KINTEX_ULTRASCALE -DMP1_NO_PCIERP_PORTS -fno-dedup \
+			-DSYNTH_KINTEX_ULTRASCALE -DMP1_NO_PCIERP_PORTS -fno-dedup $defines $args \
 			-Wno-DECLFILENAME -Wno-PINCONNECTEMPTY -Wno-PINMISSING -Wno-UNUSED \
 			-Wno-UNDRIVEN -Wno-VARHIDDEN -Wno-WIDTHEXPAND -Wno-WIDTHTRUNC -Wno-SYNCASYNCNET \
 			-Wno-UNOPTFLAT -Wno-TIMESCALEMOD -Wno-BLKSEQ -Wno-INITIALDLY -Wno-CASEINCOMPLETE \
 			-Iinclude -Irtl/soc/mp1/mpu/mpu-ultrascale+/include \
-			--top-module mp_noeth_top_tb "$tb" $mp_srcs >"$out/$name.build" 2>&1; then
+			--top-module "${name}_tb" "$tb" $mp_srcs >"$out/$name${tag:+.$tag}.build" 2>&1; then
 			sync
-			cat "$out/$name.build" >&2
-			echo "FAIL $name (verilator build)"
+			cat "$out/$name${tag:+.$tag}.build" >&2
+			echo "FAIL $name${tag:+ ($tag)} (verilator build)"
 			fail=1
 			continue
 		fi
-		timeout "${SIM_TIMEOUT:-1500}" "$vobj/Vmp_noeth_top_tb" >"$log" 2>&1
+		timeout "${SIM_TIMEOUT:-1500}" "$vobj/V${name}_tb" >"$log" 2>&1
 		sync
 		t=$(($(date +%s) - t0))
 		if grep -Eq "^PASS ${name}(_tb)?($|[: ])" "$log" && ! grep -q 'FAIL\|ERROR' "$log"; then
-			echo "PASS $name (${t} s)"
+			echo "PASS $name${tag:+ ($tag)} (${t} s)"
 		else
 			grep 'FAIL\|ERROR' "$log" | head -20
-			echo "FAIL $name (${t} s, log $log)"
+			echo "FAIL $name${tag:+ ($tag)} (${t} s, log $log)"
 			fail=1
 		fi
 		continue

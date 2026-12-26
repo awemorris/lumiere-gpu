@@ -66,16 +66,22 @@ set_property -dict { PACKAGE_PIN AF13 IOSTANDARD LVCMOS33 SLEW FAST PULLUP true 
 set_property -dict { PACKAGE_PIN AE13 IOSTANDARD LVCMOS33 SLEW FAST PULLUP true } [get_ports {sd_dat[1]}]
 set_property -dict { PACKAGE_PIN AF15 IOSTANDARD LVCMOS33 SLEW FAST PULLUP true } [get_ports {sd_dat[2]}]
 set_property -dict { PACKAGE_PIN AF14 IOSTANDARD LVCMOS33 SLEW FAST PULLUP true } [get_ports {sd_dat[3]}]
-## SDIO 25 MHz Default Speed timing constraints (SD Physical Layer Spec v3.01 Table 6-5:
-## card output tODLY = 0..14 ns from falling edge; host output tISU = 5 ns, tIH = 5 ns).
-## Valid up to 25 MHz max (CLKDIV >= 1, Default Speed); 50 MHz High Speed (CLKDIV = 0)
-## is not covered by these multicycle constraints.
+## SDIO 25 MHz Default Speed timing constraints (SD Physical Layer Spec v3.01 Table 6-5):
+##   - Clock launch: host drives sd_clk from per_raw (CLKDIV >= 1 -> 25 MHz max, 40 ns period);
+##     card launches CMD/DAT on the falling edge of sd_clk (-clock_fall).
+##   - Host output: t_ISU = 5.000 ns (-max 5.000), t_IH = 5.000 ns (-min -5.000).
+##   - Card input delay (-clock_fall):
+##       max_in = t_ODLY_max (14.000 ns) + t_board_rt_max (1.000 ns, provisional/仮) = 15.000 ns
+##       min_in = t_OH_min   ( 0.000 ns) + t_board_rt_min (0.000 ns, conservative/仮) =  0.000 ns
+##     Note: PCB trace-length documentation does not exist for this board; the 1.000 ns
+##     round-trip trace delay (t_pcb_clk + t_pcb_dat, ~7-8 cm one-way FR4) is provisional (仮),
+##     and min_in uses 0.000 ns (conservative lower bound without assuming positive trace delay).
 create_generated_clock -name sd_clk_out -divide_by 4 \
 	-source [get_pins -quiet -hier -filter {NAME =~ *u_clk/mmcm_soc/CLKOUT2}] \
 	[get_ports sd_clk]
 set_output_delay -clock sd_clk_out -max  5.000 [get_ports {sd_cmd sd_dat[*]}]
 set_output_delay -clock sd_clk_out -min -5.000 [get_ports {sd_cmd sd_dat[*]}]
-set_input_delay  -clock sd_clk_out -clock_fall -max 14.000 [get_ports {sd_cmd sd_dat[*]}]
+set_input_delay  -clock sd_clk_out -clock_fall -max 15.000 [get_ports {sd_cmd sd_dat[*]}]
 set_input_delay  -clock sd_clk_out -clock_fall -min  0.000 [get_ports {sd_cmd sd_dat[*]}]
 ## Bidirectional multicycle paths for 25 MHz SDIO (per_raw = 100 MHz / 10 ns, sd_clk_out = 25 MHz / 40 ns):
 ##   Input  (sd_clk_out -> per_raw, fast dest): -end moves setup capture from 30ns to 40ns (20ns window)

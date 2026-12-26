@@ -291,6 +291,13 @@ eval $opt_cmd
 report_utilization -file [file join $out post_opt_util.rpt]
 place_design -directive $d_place
 
+if {[file exists [file join $topdir verify_constraints.tcl]]} {
+	if {[info procs mp1_check_sdio_iob] eq ""} {
+		source [file join $topdir verify_constraints.tcl]
+	}
+	mp1_check_sdio_iob post_place $out
+}
+
 set place_wns [get_property -quiet SLACK [get_timing_paths -max_paths 1 -nworst 1 -setup]]
 puts "vivado-build: post-place WNS $place_wns ns"
 report_design_analysis -congestion -file [file join $out place_congestion.rpt]
@@ -310,6 +317,7 @@ if {[file exists [file join $topdir verify_constraints.tcl]]} {
 		source [file join $topdir verify_constraints.tcl]
 	}
 	mp1_check_constraints post_route $out
+	mp1_check_sdio_iob post_route $out
 	mp1_check_bus_skew_slack $out
 }
 

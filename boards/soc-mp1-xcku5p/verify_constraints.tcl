@@ -549,7 +549,7 @@ proc mp1_check_constraints {stage out} {
 				if {![_mp1_sdio_ports_complete $line]} {
 					lappend errs "SDIO set_input_delay missing sd_cmd or sd_dat\[*\]: [string trim $line]"
 				}
-				if {[regexp -- {-max\s+([-+]?[0-9]+(?:\.[0-9]+)?)\M} $line -> v] && [expr {abs($v - 14.000) <= 0.001}]} {
+				if {[regexp -- {-max\s+([-+]?[0-9]+(?:\.[0-9]+)?)\M} $line -> v] && [expr {abs($v - 15.000) <= 0.001}]} {
 					incr sd_in_max
 				} elseif {[regexp -- {-min\s+([-+]?[0-9]+(?:\.[0-9]+)?)\M} $line -> v] && [expr {abs($v - 0.000) <= 0.001}]} {
 					incr sd_in_min
@@ -609,7 +609,7 @@ proc mp1_check_constraints {stage out} {
 		}
 	}
 	if {$sd_in_cnt != 2 || $sd_in_max != 1 || $sd_in_min != 1} {
-		lappend errs "SDIO set_input_delay invalid (cnt=$sd_in_cnt max14=$sd_in_max min0=$sd_in_min; expected 2/1/1)"
+		lappend errs "SDIO set_input_delay invalid (cnt=$sd_in_cnt max15=$sd_in_max min0=$sd_in_min; expected 2/1/1)"
 	}
 	if {$sd_out_cnt != 2 || $sd_out_max != 1 || $sd_out_min != 1} {
 		lappend errs "SDIO set_output_delay invalid (cnt=$sd_out_cnt max5=$sd_out_max min-5=$sd_out_min; expected 2/1/1)"
@@ -780,4 +780,75 @@ proc mp1_check_bus_skew_slack {out} {
 		error "vivado-build: ERROR: bus_skew slack <= 0.0 ns on [join $bad_rows {, }] (see $rpt_path)"
 	}
 	puts [format "vivado-build: mp1_check_bus_skew_slack PASSED (mp1=%d/%d dbg_hub=%d total=%d min_slack=%.3f ns > 0)" $mp1_total $exp_bs_mp1 $dbg_rows $total_rows $min_slack]
+}
+
+## Verify post-place / post-route IOB SITE placement of the 5 SDIO input FFs:
+##   u_sdio/sd_cmd_in_q_reg and u_sdio/sd_dat_in_q_reg[0..3].
+## Aborts with `error` if any FF is missing, replicated, unplaced, or placed in a SLICE
+## (or any non-IOB/HDIOLOGIC site).
+proc mp1_check_sdio_iob {stage out} {
+	set expected_ffs [list \
+		[list {sd_cmd_in_q}    {*u_sdio/sd_cmd_in_q_reg}] \
+		[list {sd_dat_in_q[0]} {*u_sdio/sd_dat_in_q_reg\[0\]}] \
+		[list {sd_dat_in_q[1]} {*u_sdio/sd_dat_in_q_reg\[1\]}] \
+		[list {sd_dat_in_q[2]} {*u_sdio/sd_dat_in_q_reg\[2\]}] \
+		[list {sd_dat_in_q[3]} {*u_sdio/sd_dat_in_q_reg\[3\]}]]
+
+	set errs [list]
+	set rpt_lines [list "=== SDIO Input FF IOB Placement Check ($stage) ==="]
+	set ok_cnt 0
+
+	foreach spec $expected_ffs {
+		lassign $spec label pat
+		set cells [get_cells -quiet -hier -filter "IS_SEQUENTIAL && NAME =~ $pat"]
+		set n [llength $cells]
+		if {$n == 0} {
+			lappend errs "$label ($pat) not found"
+			lappend rpt_lines [format "%-16s MISSING (pattern=%s)" $label $pat]
+			continue
+		}
+		if {$n != 1} {
+			lappend errs "$label ($pat) matched $n cells (expected 1)"
+			lappend rpt_lines [format "%-16s MULTIPLE (%d cells)" $label $n]
+			continue
+		}
+		set cell  [lindex $cells 0]
+		set cname [get_property -quiet NAME $cell]
+		if {$cname eq ""} {
+			set cname $cell
+		}
+		set ref  [get_property -quiet REF_NAME $cell]
+		set iob  [get_property -quiet IOB $cell]
+		set site [get_property -quiet SITE $cell]
+		set bel  [get_property -quiet BEL $cell]
+
+		set is_iob_site [expr {
+			$site ne "" &&
+			![string match "SLICE*" $site] &&
+			([string match "HDIOLOGIC*" $site] ||
+			 [string match "IOB*"       $site] ||
+			 [string match "IOLOGIC*"   $site] ||
+			 [string match "ILOGIC*"    $site] ||
+			 [string match "BITSLICE*"  $site])
+		}]
+		if {!$is_iob_site} {
+			lappend errs "$label ($cname) placed at non-IOB SITE='$site' BEL='$bel'"
+			lappend rpt_lines [format "%-16s FAIL  cell=%-32s ref=%-6s IOB=%-5s SITE=%-20s BEL=%s" $label $cname $ref $iob $site $bel]
+		} else {
+			incr ok_cnt
+			lappend rpt_lines [format "%-16s OK    cell=%-32s ref=%-6s IOB=%-5s SITE=%-20s BEL=%s" $label $cname $ref $iob $site $bel]
+		}
+	}
+
+	if {$out ne ""} {
+		set rpt_path [file join $out "${stage}_sdio_iob.rpt"]
+		set fh [open $rpt_path w]
+		puts $fh [join $rpt_lines "\n"]
+		close $fh
+	}
+
+	if {[llength $errs] > 0} {
+		error "vivado-build: ERROR: mp1_check_sdio_iob ($stage) FAILED: [join $errs {; }]"
+	}
+	puts [format "vivado-build: mp1_check_sdio_iob (%s) PASSED (%d/5 SDIO input FFs placed in IOB/HDIOLOGIC sites)" $stage $ok_cnt]
 }

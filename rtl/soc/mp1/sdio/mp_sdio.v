@@ -12,7 +12,8 @@
  * Features:
  *   - 1-bit (DAT0) and 4-bit (DAT[3:0]) bus widths
  *   - Programmable SD clock divider: f_sd = f_clk / (2 * (CLKDIV + 1))
- *     (default 124 @ 100 MHz -> 400 kHz init; 1 -> 25 MHz; 0 -> 50 MHz)
+ *     (default 124 @ 100 MHz -> 400 kHz init; minimum effective CLKDIV is 1 -> 25 MHz;
+ *      writing 0 is treated as 1 and reads back 1)
  *   - Hardware 80-clock power-up initialization pulse sequence
  *   - Hardware CRC7 generation & verification on CMD (48-bit & 136-bit R2)
  *   - 4 parallel hardware CRC16-CCITT engines on DAT[3:0]
@@ -28,7 +29,10 @@
  *                                    must clear bit 2 to avoid re-triggering SW_RESET),
  *                       [3]=TX_FIFO_CLR(W1P), [4]=RX_FIFO_CLR(W1P), [5]=INIT_CLKS(W1P),
  *                       [6]=RX_SAMPLE_FALL (0=sample on sd_rise, 1=sample on sd_fall)
- *   0x04 CLKDIV   (RW): [15:0]=DIV (default 124 -> 400 kHz @ 100 MHz)
+ *   0x04 CLKDIV   (RW): [15:0]=DIV (default 124 -> 400 kHz @ 100 MHz;
+ *                       effective divider and readback are max(1, written 16-bit);
+ *                       writing 0 is treated as 1 and reads back 1; raw register is
+ *                       not clamped on write so byte-wise writes work cleanly)
  *   0x08 CMD      (RW): [5:0]=IDX, [7:6]=RESP_TYPE (0=none,1=48b,2=136b,3->48b),
  *                       [8]=CHECK_CRC, [9]=CHECK_BUSY, [10]=DATA_EN,
  *                       [11]=DATA_WRITE,
@@ -59,7 +63,7 @@
  *   0x30 RESP3    (RO): Long R2 [127:96]
  *   0x34 DATA     (RW): Write -> push TX FIFO; Read -> pop RX FIFO (little-endian)
  *   0x38 TIMEOUT  (RW): [31:0] data/busy timeout in SD clock cycles
- *                       (default 5,000,000 = 200 ms @ 25 MHz / 100 ms @ 50 MHz;
+ *                       (default 5,000,000 = 200 ms @ 25 MHz;
  *                        CMD Ncr response timeout is capped at 256 SD clocks;
  *                        read DAT timeout starts at end of CMD TX)
  *
@@ -335,22 +339,51 @@ module mp_sdio #(
 	wire div_hit = (div_cnt_q == 16'd0);
 	wire sd_rise = clk_run && div_hit && !sd_clk_q;
 	wire sd_fall = clk_run && div_hit &&  sd_clk_q;
+	/* Effective divider: clamp 0 -> 1 (requires CLKDIV >= 1 for 1-stage input FF).
+	 * Raw clkdiv_q is not clamped on write so byte-wise AXI writes are preserved. */
+	wire [15:0] clkdiv_eff = (clkdiv_q == 16'd0) ? 16'd1 : clkdiv_q;
+
 	/* Selectable input sampling edge (CTRL[6]: 0=sd_rise default, 1=sd_fall) */
 	wire sd_sample = rx_sample_fall_q ? sd_fall : sd_rise;
+
+	/* 1-stage pad-side input FFs (HDIOLOGIC IPFF via IOB="TRUE") + 1-cycle
+	 * delayed sample strobe. Requires CLKDIV >= 1 (f_sdclk <= f_periph/4)
+	 * and fanout=1 from CMD/DAT input pads so Vivado packs into IPFF. */
+	(* IOB = "TRUE" *) reg       sd_cmd_in_q;
+	(* IOB = "TRUE" *) reg [3:0] sd_dat_in_q;
+	reg                          sd_sample_d1;
+
+	wire sd_sample_tx_exit = (fsm_q == ST_CMD_TX && bit_cnt_q >= 8'd48) ||
+	                         (fsm_q == ST_DAT_TX_CRC && bit_cnt_q >= 8'd17);
+
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			sd_cmd_in_q  <= 1'b1;
+			sd_dat_in_q  <= 4'hF;
+			sd_sample_d1 <= 1'b0;
+		end else begin
+			sd_cmd_in_q  <= sd_cmd_i;
+			sd_dat_in_q  <= sd_dat_i;
+			if (sw_reset_pulse || sw_rst_pend_q)
+				sd_sample_d1 <= 1'b0;
+			else
+				sd_sample_d1 <= sd_sample && !(rx_sample_fall_q && sd_sample_tx_exit);
+		end
+	end
 
 	assign sd_clk_o = sd_clk_q;
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			sd_clk_q  <= 1'b0;
-			div_cnt_q <= DEFAULT_CLKDIV;
+			div_cnt_q <= (DEFAULT_CLKDIV == 16'd0) ? 16'd1 : DEFAULT_CLKDIV;
 		end else if (sw_reset_pulse && !sd_clk_q) begin
-			div_cnt_q <= clkdiv_q;
+			div_cnt_q <= clkdiv_eff;
 		end else if (!clk_run) begin
-			div_cnt_q <= clkdiv_q;
+			div_cnt_q <= clkdiv_eff;
 		end else if (div_hit) begin
 			sd_clk_q  <= ~sd_clk_q;
-			div_cnt_q <= clkdiv_q;
+			div_cnt_q <= clkdiv_eff;
 		end else begin
 			div_cnt_q <= div_cnt_q - 16'd1;
 		end
@@ -434,15 +467,15 @@ module mp_sdio #(
 	reg        wr_resp_started_q;
 	reg        dat_tx_start_sent_q;
 
-	/* Synchronized busy status for STATUS[2] */
-	wire card_busy_now = !sd_dat_i[0];
+	/* Synchronized busy status for STATUS[2] (after input FF to keep pad fanout=1) */
+	wire card_busy_now = !sd_dat_in_q[0];
 
 	/* Engine idle & parallel DAT RX completion/abort helpers */
 	wire eng_idle          = (fsm_q == ST_IDLE) && (drx_q == DRX_IDLE) && !rx_fifo_push_eng;
-	wire cmd_timeout_abort = (fsm_q == ST_CMD_WAIT_RESP) && sd_sample && sd_cmd_i && (to_cnt_q >= cmd_to_limit);
-	wire drx_start_hit     = bus_width4_q ? (sd_dat_i == 4'h0) : (sd_dat_i[0] == 1'b0);
-	wire drx_finishing_ok  = (drx_q == DRX_STOP) && sd_sample && (c_blkrem_q <= 16'd1);
-	wire drx_finishing_to  = (drx_q == DRX_WAIT) && sd_sample && !drx_start_hit && (drx_to_cnt_q >= timeout_q);
+	wire cmd_timeout_abort = (fsm_q == ST_CMD_WAIT_RESP) && sd_sample_d1 && sd_cmd_in_q && (to_cnt_q >= cmd_to_limit);
+	wire drx_start_hit     = bus_width4_q ? (sd_dat_in_q == 4'h0) : (sd_dat_in_q[0] == 1'b0);
+	wire drx_finishing_ok  = (drx_q == DRX_STOP) && sd_sample_d1 && (c_blkrem_q <= 16'd1);
+	wire drx_finishing_to  = (drx_q == DRX_WAIT) && sd_sample_d1 && !drx_start_hit && (drx_to_cnt_q >= timeout_q);
 	wire drx_done_now      = (drx_q == DRX_IDLE) || drx_finishing_ok || drx_finishing_to;
 
 	/* Combinational CRC control pulses */
@@ -464,7 +497,7 @@ module mp_sdio #(
 				crc7_bit = cmd_tx_shift_q[47];
 			end
 			/* CMD RX: clear before start bit, feed response bits into CRC7 */
-			if (fsm_q == ST_CMD_WAIT_RESP && sd_sample && !sd_cmd_i) begin
+			if (fsm_q == ST_CMD_WAIT_RESP && sd_sample_d1 && !sd_cmd_in_q) begin
 				if (c_resp_type_q == 2'd1) begin
 					/* 48-bit response: start bit (0) is bit 0 of CRC7 */
 					crc7_en  = 1'b1;
@@ -473,24 +506,24 @@ module mp_sdio #(
 					/* 136-bit R2: CRC7 covers ONLY bits [127:8] (indices 8..127) */
 					crc7_clr = 1'b1;
 				end
-			end else if (fsm_q == ST_CMD_WAIT_RESP && !sd_sample) begin
+			end else if (fsm_q == ST_CMD_WAIT_RESP && !sd_sample_d1) begin
 				crc7_clr = 1'b1;
-			end else if (fsm_q == ST_CMD_RX_RESP && sd_sample) begin
+			end else if (fsm_q == ST_CMD_RX_RESP && sd_sample_d1) begin
 				if (c_resp_type_q == 2'd1 && bit_cnt_q < 8'd40) begin
 					crc7_en  = 1'b1;
-					crc7_bit = sd_cmd_i;
+					crc7_bit = sd_cmd_in_q;
 				end else if (c_resp_type_q == 2'd2 && bit_cnt_q >= 8'd8 && bit_cnt_q < 8'd128) begin
 					crc7_en  = 1'b1;
-					crc7_bit = sd_cmd_i;
+					crc7_bit = sd_cmd_in_q;
 				end
 			end
 
 			/* DAT RX CRC16 (parallel sub-FSM) */
 			if (drx_q == DRX_WAIT) begin
 				crc16_clr = 1'b1;
-			end else if (drx_q == DRX_DATA && sd_sample && !cmd_timeout_abort) begin
+			end else if (drx_q == DRX_DATA && sd_sample_d1 && !cmd_timeout_abort) begin
 				crc16_en   = 1'b1;
-				crc16_bits = bus_width4_q ? sd_dat_i : {3'b000, sd_dat_i[0]};
+				crc16_bits = bus_width4_q ? sd_dat_in_q : {3'b000, sd_dat_in_q[0]};
 			end
 
 			/* DAT TX CRC16 */
@@ -509,8 +542,8 @@ module mp_sdio #(
 
 	/* Next-byte helpers for DAT RX */
 	wire [7:0] rx_byte_next = bus_width4_q
-		? {rx_byte_q[3:0], sd_dat_i}
-		: {rx_byte_q[6:0], sd_dat_i[0]};
+		? {rx_byte_q[3:0], sd_dat_in_q}
+		: {rx_byte_q[6:0], sd_dat_in_q[0]};
 	wire rx_byte_done = bus_width4_q ? (dat_step_q == 3'd1) : (dat_step_q == 3'd7);
 
 	/* Next-byte selector from tx_word_q (little-endian) */
@@ -744,7 +777,7 @@ module mp_sdio #(
 					DRX_IDLE: ;
 
 					DRX_WAIT: begin
-						if (sd_sample) begin
+						if (sd_sample_d1) begin
 							if (drx_start_hit) begin
 								dat_byte_cnt_q     <= 12'd0;
 								dat_byte_in_word_q <= 2'd0;
@@ -765,7 +798,7 @@ module mp_sdio #(
 					end
 
 					DRX_DATA: begin
-						if (sd_sample) begin
+						if (sd_sample_d1) begin
 							rx_byte_q <= rx_byte_next[6:0];
 							if (rx_byte_done) begin
 								dat_step_q <= 3'd0;
@@ -801,11 +834,11 @@ module mp_sdio #(
 					end
 
 					DRX_CRC: begin
-						if (sd_sample) begin
-							crc16_rx_shift[0] <= {crc16_rx_shift[0][14:0], sd_dat_i[0]};
-							crc16_rx_shift[1] <= {crc16_rx_shift[1][14:0], sd_dat_i[1]};
-							crc16_rx_shift[2] <= {crc16_rx_shift[2][14:0], sd_dat_i[2]};
-							crc16_rx_shift[3] <= {crc16_rx_shift[3][14:0], sd_dat_i[3]};
+						if (sd_sample_d1) begin
+							crc16_rx_shift[0] <= {crc16_rx_shift[0][14:0], sd_dat_in_q[0]};
+							crc16_rx_shift[1] <= {crc16_rx_shift[1][14:0], sd_dat_in_q[1]};
+							crc16_rx_shift[2] <= {crc16_rx_shift[2][14:0], sd_dat_in_q[2]};
+							crc16_rx_shift[3] <= {crc16_rx_shift[3][14:0], sd_dat_in_q[3]};
 							if (drx_bit_cnt_q == 8'd15) begin
 								drx_q <= DRX_STOP;
 							end else begin
@@ -815,18 +848,18 @@ module mp_sdio #(
 					end
 
 					DRX_STOP: begin
-						if (sd_sample) begin
+						if (sd_sample_d1) begin
 							if (bus_width4_q) begin
 								if ((crc16_rx_shift[0] != crc16_val[0]) ||
 								    (crc16_rx_shift[1] != crc16_val[1]) ||
 								    (crc16_rx_shift[2] != crc16_val[2]) ||
 								    (crc16_rx_shift[3] != crc16_val[3]) ||
-								    (sd_dat_i != 4'hF)) begin
+								    (sd_dat_in_q != 4'hF)) begin
 									dat_crc_err_q <= 1'b1;
 									ev_err        <= 1'b1;
 								end
 							end else begin
-								if ((crc16_rx_shift[0] != crc16_val[0]) || !sd_dat_i[0]) begin
+								if ((crc16_rx_shift[0] != crc16_val[0]) || !sd_dat_in_q[0]) begin
 									dat_crc_err_q <= 1'b1;
 									ev_err        <= 1'b1;
 								end
@@ -953,8 +986,8 @@ module mp_sdio #(
 				end
 
 				ST_CMD_WAIT_RESP: begin
-					if (sd_sample) begin
-						if (!sd_cmd_i) begin
+					if (sd_sample_d1) begin
+						if (!sd_cmd_in_q) begin
 							/* Detected response start bit (0) */
 							resp_shift_q <= 127'd0;
 							bit_cnt_q    <= 8'd1;
@@ -972,25 +1005,25 @@ module mp_sdio #(
 				end
 
 				ST_CMD_RX_RESP: begin
-					if (sd_sample) begin
-						resp_shift_q <= {resp_shift_q[125:0], sd_cmd_i};
+					if (sd_sample_d1) begin
+						resp_shift_q <= {resp_shift_q[125:0], sd_cmd_in_q};
 						if ((c_resp_type_q == 2'd1 && bit_cnt_q == 8'd47) ||
 						    (c_resp_type_q == 2'd2 && bit_cnt_q == 8'd135)) begin
-							/* Last bit (stop bit) captured in sd_cmd_i */
+							/* Last bit (stop bit) captured in sd_cmd_in_q */
 							if (c_resp_type_q == 2'd1) begin
 								/* 48-bit response: resp_shift_q[38:7] = payload[31:0], [6:0] = crc7 */
 								resp0_q <= resp_shift_q[38:7];
-								if (c_check_crc_q && (resp_shift_q[6:0] != crc7_val || !sd_cmd_i)) begin
+								if (c_check_crc_q && (resp_shift_q[6:0] != crc7_val || !sd_cmd_in_q)) begin
 									cmd_crc_err_q <= 1'b1;
 									ev_err        <= 1'b1;
 								end
 							end else begin
-								/* 136-bit R2 response: [126:0], stop=sd_cmd_i */
+								/* 136-bit R2 response: [126:0], stop=sd_cmd_in_q */
 								resp3_q <= resp_shift_q[126:95];
 								resp2_q <= resp_shift_q[94:63];
 								resp1_q <= resp_shift_q[62:31];
-								resp0_q <= {resp_shift_q[30:0], sd_cmd_i};
-								if (c_check_crc_q && (resp_shift_q[6:0] != crc7_val || !sd_cmd_i)) begin
+								resp0_q <= {resp_shift_q[30:0], sd_cmd_in_q};
+								if (c_check_crc_q && (resp_shift_q[6:0] != crc7_val || !sd_cmd_in_q)) begin
 									cmd_crc_err_q <= 1'b1;
 									ev_err        <= 1'b1;
 								end
@@ -1035,8 +1068,8 @@ module mp_sdio #(
 				end
 
 				ST_CMD_WAIT_BUSY: begin
-					if (sd_sample) begin
-						if (!sd_dat_i[0]) begin
+					if (sd_sample_d1) begin
+						if (!sd_dat_in_q[0]) begin
 							busy_seen_low_q <= 1'b1;
 							if (to_cnt_q >= timeout_q) begin
 								dat_timeout_q <= 1'b1;
@@ -1201,9 +1234,9 @@ module mp_sdio #(
 				end
 
 				ST_DAT_TX_RESP: begin
-					if (sd_sample) begin
+					if (sd_sample_d1) begin
 						if (!wr_resp_started_q) begin
-							if (!sd_dat_i[0]) begin
+							if (!sd_dat_in_q[0]) begin
 								wr_resp_started_q <= 1'b1;
 								wr_resp_shift_q   <= 3'd0;
 								bit_cnt_q         <= 8'd1;
@@ -1217,10 +1250,10 @@ module mp_sdio #(
 								to_cnt_q <= to_cnt_q + 32'd1;
 							end
 						end else begin
-							wr_resp_shift_q <= {wr_resp_shift_q[1:0], sd_dat_i[0]};
+							wr_resp_shift_q <= {wr_resp_shift_q[1:0], sd_dat_in_q[0]};
 							if (bit_cnt_q == 8'd4) begin
 								/* Token bits: {start=0, status[2:0], end=1}; 3'b010 = CRC OK */
-								if (wr_resp_shift_q[2:0] != 3'b010 || !sd_dat_i[0]) begin
+								if (wr_resp_shift_q[2:0] != 3'b010 || !sd_dat_in_q[0]) begin
 									wr_crc_nak_q <= 1'b1;
 									ev_err       <= 1'b1;
 								end
@@ -1235,8 +1268,8 @@ module mp_sdio #(
 				end
 
 				ST_DAT_TX_BUSY: begin
-					if (sd_sample) begin
-						if (!sd_dat_i[0]) begin
+					if (sd_sample_d1) begin
+						if (!sd_dat_in_q[0]) begin
 							busy_seen_low_q <= 1'b1;
 							if (to_cnt_q >= timeout_q) begin
 								dat_timeout_q <= 1'b1;
@@ -1406,7 +1439,7 @@ module mp_sdio #(
 				s_axi_rvalid <= 1'b1;
 				case (s_axi_araddr[7:2])
 					6'd0:  s_axi_rdata <= {25'd0, rx_sample_fall_q, 3'd0, sw_rst_pend_q, bus_width4_q, clk_en_q};
-					6'd1:  s_axi_rdata <= {16'd0, clkdiv_q};
+					6'd1:  s_axi_rdata <= {16'd0, clkdiv_eff};
 					6'd2:  s_axi_rdata <= {16'd0, cmd_reg_q};
 					6'd3:  s_axi_rdata <= arg_q;
 					6'd4:  s_axi_rdata <= {20'd0, blksize_q};
