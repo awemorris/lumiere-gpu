@@ -598,7 +598,7 @@ module mp_noeth_err_top_tb;
 		prog[  9] = 32'h00000993; /* 0x024: addi s3, x0, 0 */
 		prog[ 10] = 32'h04042283; /* 0x028: lw t0, 0x40(s0) (CAPS) */
 		prog[ 11] = 32'h00028513; /* 0x02C: mv a0, t0 */
-		prog[ 12] = 32'h00300593; /* 0x030: addi a1, x0, 3 */
+		prog[ 12] = 32'h01300593; /* 0x030: addi a1, x0, 0x13 */
 		prog[ 13] = 32'h00100613; /* 0x034: addi a2, x0, 1 */
 		prog[ 14] = 32'h340000EF; /* 0x038: jal ra, check_eq */
 		prog[ 15] = 32'h04442283; /* 0x03C: lw t0, 0x44(s0) (MMIO_FAULT) */
@@ -911,7 +911,7 @@ module mp_noeth_err_top_tb;
 		wait_cpu_stage(32'h1000_0002);
 		jtag_err_stat_rd(32'd0, j_caps);
 		jtag_err_stat_rd(32'd1, j_mmio);
-		check_jtag_eq("jtag_caps_s1", j_caps, 32'h0000_0003);
+		check_jtag_eq("jtag_caps_s1", j_caps, 32'h0000_0013);
 		check_jtag_eq("jtag_wfault",  j_mmio, 32'h0000_0010);
 		release dut.m4_awready;
 		send_cpu_go;

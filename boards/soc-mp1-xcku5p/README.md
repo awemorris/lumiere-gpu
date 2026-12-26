@@ -56,6 +56,7 @@ Standalone RV64G + Lumiere GPU + 1 GiB DDR4 UMA SoC for the **HamGeek XCKU5P** b
 | `0x0_4000_0000` | `0x0_5FFF_FFFF` | 512 MiB | **PCIe 32-bit MMIO** (`mp_pcie_rp_out_mmio`) | `Q-34` 128-bit AXI4 via `am_axi4_cdc` (3DW `MRd`/`MWr`, `DECERR` if `ENABLE_PCIERP=0`) |
 | `0x0_8000_0000` | `0x0_BFFF_FFFF` | 1 GiB | **Main Memory (DDR4 UMA)** | Shared by CPU, GPU, ETH DMA, PCIe Inbound DMA (`addr[29:0]` to MIG) |
 | `0x4_0000_0000` | `0x7_FFFF_FFFF` | 16 GiB | **PCIe 64-bit Prefetchable MMIO** (`mp_pcie_rp_out_mmio`) | `Q-34` 128-bit AXI4 via `am_axi4_cdc` (4DW `MRd`/`MWr`, `DECERR` if `ENABLE_PCIERP=0`) |
+| `0x8_4000_0000` | `0x8_7FFF_FFFF` | 1 GiB | **Uncached DDR4 Alias** (CPU only) | 1:1 alias of `0x0_8000_0000..0x0_BFFF_FFFF` for CPU `AxCACHE==4'b0000` accesses (`DECERR` for `AxCACHE!=4'b0000` and non-CPU masters) |
 
 ## 4. PLIC Interrupt Map (`0x0C00_0000`)
 
@@ -96,7 +97,7 @@ Standalone RV64G + Lumiere GPU + 1 GiB DDR4 UMA SoC for the **HamGeek XCKU5P** b
 - `0x24` `MEM_SIZE_MB` (RO): `1024`
 - `0x28` `SCRATCH0` (RW), `0x2C` `SCRATCH1` (RW)
 - `0x30` `UPTIME_LO` (RO), `0x34` `UPTIME_HI` (RO)
-- `0x40` `CAPS` (RO): `[0]` `MMIO_FAULT` present, `[1]` `MEMERR_*` + crossbar W-drain SLVERR present (wired from `mp_soc_xbar`), `[2]` soft reset present (`0`), `[3]` PLIC IRQ 5 wired (`0`). Value `0x00000003`.
+- `0x40` `CAPS` (RO): `[0]` `MMIO_FAULT` present, `[1]` `MEMERR_*` + crossbar W-drain SLVERR present (wired from `mp_soc_xbar`), `[2]` soft reset present (`0`), `[3]` PLIC IRQ 5 wired (`0`), `[4]` uncached DDR4 alias window (`0x8_4000_0000..0x8_7FFF_FFFF`) present (`1`). Value `0x00000013`.
 - `0x44` `MMIO_FAULT` (RO): `[8:0]` sticky write timeout flags (`M0..M8`), `[24:16]` sticky read timeout flags (`M0..M8`). M0–M3 clear on `soc_rst_n_p`; M4–M8 clear on their `RESET_CTRL` bit or `soc_rst_n_p`.
 - `0x48` `MEMERR_STAT` (W1C/RO): `[0]` `VALID` (W1C), `[1]` `MORE` (W1C), `[4]` `KIND` (RO: `0`=writeback, `1`=refill read), `[9:8]` `RESP` (RO: `2`=SLVERR, `3`=DECERR), `[31:16]` `COUNT` (RO, total recorded DDR errors, saturates at `0xFFFF`). Persists across JTAG reset-hold; cleared by `periph_rst_n` or JTAG `ERR_STAT` clear while `soc_rst_n_p=0`.
 - `0x4C` `MEMERR_ADDR_LO` (RO): physical address `[31:6]` (`[5:0]=0`)
