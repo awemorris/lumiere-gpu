@@ -331,7 +331,7 @@ proc _mp1_check_cpu_reset_tree {stage expected_total_loads check_count_and_total
 	if {[llength $s2_c_pins] != 1} {
 		error "vivado-build: ERROR: cpu reset check ($stage): expected 1 C pin on s2 '$s2', found [llength $s2_c_pins]"
 	}
-	set s2_c_nets [get_nets -quiet -top_net_of_hierarchical_group -of_objects [lindex $s2_c_pins 0]]
+	set s2_c_nets [get_nets -quiet -segments -top_net_of_hierarchical_group -of_objects [lindex $s2_c_pins 0]]
 	if {[llength $s2_c_nets] != 1} {
 		error "vivado-build: ERROR: cpu reset check ($stage): expected 1 top clock net on s2 '$s2', found [llength $s2_c_nets]"
 	}
@@ -371,7 +371,7 @@ proc _mp1_check_cpu_reset_tree {stage expected_total_loads check_count_and_total
 		if {[llength $c_pins] != 1} {
 			error "vivado-build: ERROR: cpu reset check ($stage): replica '$r' missing C pin"
 		}
-		set c_nets [get_nets -quiet -top_net_of_hierarchical_group -of_objects [lindex $c_pins 0]]
+		set c_nets [get_nets -quiet -segments -top_net_of_hierarchical_group -of_objects [lindex $c_pins 0]]
 		if {[llength $c_nets] != 1} {
 			error "vivado-build: ERROR: cpu reset check ($stage): replica '$r' C pin unconnected"
 		}
