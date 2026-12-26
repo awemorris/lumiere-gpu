@@ -63,9 +63,65 @@
 /* R1 card status error bits (excluding APP_CMD, READY_FOR_DATA, CURRENT_STATE) */
 #define R1_ERR_MASK       0xFDF90008u
 
-/* SDIO clock dividers @ 100 MHz periph_clk: f_sd = 100 MHz / (2 * (DIV + 1)) */
-#define SDIO_CLKDIV_INIT  124u  /* 400 kHz */
-#define SDIO_CLKDIV_RUN   2u    /* 16.7 MHz */
+/* SoC SysRegs CLK_FREQ_PERIPH (RO, Hz) */
+#define SYSREGS_CLK_PERIPH_ADDR  0x1001001CULL
+#define PERIPH_CLK_MIN_HZ        10000000u
+#define PERIPH_CLK_MAX_HZ        1000000000u
+#define PERIPH_CLK_DEFAULT_HZ    100000000u
+#define SD_INIT_MAX_HZ           400000u
+#define SD_XFER_MAX_HZ           17000000u
+
+static uint32_t udiv32(uint32_t num, uint32_t den)
+{
+	uint32_t q = 0u, r = 0u;
+	int i;
+	for (i = 31; i >= 0; i--) {
+		r = (r << 1) | ((num >> i) & 1u);
+		if (r >= den) {
+			r -= den;
+			q |= (1u << i);
+		}
+	}
+	return q;
+}
+
+static uint32_t ceil_div32(uint32_t num, uint32_t den)
+{
+	uint32_t q = udiv32(num, den);
+	/* Check remainder without hardware multiply by computing q*den via shift-add?
+	 * Simpler: binary division with exact remainder check. */
+	uint32_t r = 0u;
+	int i;
+	for (i = 31; i >= 0; i--) {
+		r = (r << 1) | ((num >> i) & 1u);
+		if (r >= den)
+			r -= den;
+	}
+	return (r != 0u) ? (q + 1u) : q;
+}
+
+static uint32_t g_clkdiv_init  = 124u;
+static uint32_t g_clkdiv_run   = 2u;
+static uint32_t g_timeout_clks = 10000000u;
+
+static void sd_compute_timing_from_sysregs(void)
+{
+	uint32_t f_periph = *(volatile uint32_t *)(uintptr_t)SYSREGS_CLK_PERIPH_ADDR;
+	if (f_periph < PERIPH_CLK_MIN_HZ || f_periph > PERIPH_CLK_MAX_HZ)
+		f_periph = PERIPH_CLK_DEFAULT_HZ;
+
+	/* f_sd = f_periph / (2 * (div + 1)) <= target_hz */
+	uint32_t c_init = ceil_div32(f_periph, SD_INIT_MAX_HZ << 1);
+	g_clkdiv_init = (c_init > 0u) ? (c_init - 1u) : 0u;
+
+	uint32_t c_run = ceil_div32(f_periph, SD_XFER_MAX_HZ << 1);
+	g_clkdiv_run = (c_run > 0u) ? (c_run - 1u) : 0u;
+
+	/* 600 ms SDXC busy timeout (>= 500 ms spec): ceil(f_sd_run * 0.6) = 3 * ceil(f_periph / (10 * (div_run + 1))) */
+	uint32_t den10 = ((g_clkdiv_run + 1u) << 3) + ((g_clkdiv_run + 1u) << 1); /* 10 * (div_run + 1) */
+	uint32_t q = ceil_div32(f_periph, den10);
+	g_timeout_clks = (q << 1) + q;
+}
 
 static inline void mmio_w32(uint32_t off, uint32_t val)
 {
@@ -198,9 +254,10 @@ static uint32_t sd_init_card(uint32_t *detail_out)
 	g_csd_ver = 0;
 	g_capacity = 0;
 
+	sd_compute_timing_from_sysregs();
 	sdio_sw_reset();
-	mmio_w32(SDIO_CLKDIV, SDIO_CLKDIV_INIT); /* 400 kHz @ 100 MHz */
-	mmio_w32(SDIO_TIMEOUT, 10000000u);       /* 600 ms @ 16.7 MHz (SDXC write busy up to 500 ms) */
+	mmio_w32(SDIO_CLKDIV, g_clkdiv_init);
+	mmio_w32(SDIO_TIMEOUT, g_timeout_clks);
 	mmio_w32(SDIO_BLKSIZE, SDH_SECTOR_BYTES);
 	mmio_w32(SDIO_BLKCNT, 1u);
 	mmio_w32(SDIO_CTRL, CTRL_CLK_EN | CTRL_TX_FIFO_CLR | CTRL_RX_FIFO_CLR);
@@ -300,8 +357,8 @@ static uint32_t sd_init_card(uint32_t *detail_out)
 		mmio_w32(SDIO_CTRL, sdio_ctrl_base());
 	}
 
-	/* Switch to 16.7 MHz data clock (CLKDIV=2 @ 100 MHz) */
-	mmio_w32(SDIO_CLKDIV, SDIO_CLKDIV_RUN);
+	/* Switch to transfer clock (<= 17 MHz; CLKDIV=2 @ 100 MHz) */
+	mmio_w32(SDIO_CLKDIV, g_clkdiv_run);
 	g_inited = 1u;
 	*detail_out = 0u;
 	return SDH_OK;
@@ -364,7 +421,7 @@ static uint32_t sd_read_sectors(uint64_t lba, uint32_t count, uint32_t *dst, uin
 		/* Abort active multi-block RX immediately so RX FIFO full cannot freeze sd_clk */
 		err = (1u << 24) | (st & 0xFFFFu);
 		sdio_sw_reset();
-		mmio_w32(SDIO_CLKDIV, SDIO_CLKDIV_RUN);
+		mmio_w32(SDIO_CLKDIV, g_clkdiv_run);
 		mmio_w32(SDIO_CTRL, sdio_ctrl_base());
 	} else {
 		do {
@@ -427,6 +484,7 @@ static uint32_t sd_write_and_verify(uint64_t lba, uint32_t count,
                                     uint64_t *mismatch_lba_out,
                                     uint32_t *mismatch_off_out,
                                     uint32_t *mismatch_val_out,
+                                    uint32_t *rb_crc_out,
                                     uint32_t *detail_out)
 {
 	uint32_t chk = check_bounds(lba, count);
@@ -454,7 +512,7 @@ static uint32_t sd_write_and_verify(uint64_t lba, uint32_t count,
 	uint32_t r1 = mmio_r32(SDIO_RESP0);
 	if ((st & ST_CMD_ERR_MASK) != 0u || (r1 & R1_ERR_MASK) != 0u) {
 		sdio_sw_reset();
-		mmio_w32(SDIO_CLKDIV, SDIO_CLKDIV_RUN);
+		mmio_w32(SDIO_CLKDIV, g_clkdiv_run);
 		mmio_w32(SDIO_CTRL, sdio_ctrl_base());
 		*detail_out = (1u << 24) | ((st & ST_CMD_ERR_MASK) ? (st & 0xFFFFu) : (r1 & 0xFFFFu));
 		return SDH_ERR_SD_IO;
@@ -518,6 +576,7 @@ static uint32_t sd_write_and_verify(uint64_t lba, uint32_t count,
 
 	uint32_t found_mismatch = 0u;
 	uint32_t rd_err = 0u;
+	uint32_t rb_crc = 0xFFFFFFFFu;
 	src_sec = 0u;
 	for (sec_i = 0u; sec_i < count; sec_i++) {
 		uint32_t is_nz = use_bmap ? bmap_is_nonzero(bmap, sec_i) : 1u;
@@ -531,6 +590,13 @@ static uint32_t sd_write_and_verify(uint64_t lba, uint32_t count,
 			uint32_t avail = (st >> 24) & 0xFFu;
 			while (avail > 0u && w < 128u) {
 				uint32_t got_w = mmio_r32(SDIO_DATA);
+				uint8_t wb[4];
+				wb[0] = (uint8_t)(got_w & 0xFFu);
+				wb[1] = (uint8_t)((got_w >> 8) & 0xFFu);
+				wb[2] = (uint8_t)((got_w >> 16) & 0xFFu);
+				wb[3] = (uint8_t)((got_w >> 24) & 0xFFu);
+				rb_crc = sdh_crc32_update(rb_crc, wb, 4u);
+
 				uint32_t exp_w = is_nz ? sec_ptr[w] : 0u;
 				if (!found_mismatch && got_w != exp_w) {
 					uint32_t b;
@@ -566,7 +632,7 @@ static uint32_t sd_write_and_verify(uint64_t lba, uint32_t count,
 	if (rd_err != 0u) {
 		/* Abort active multi-block readback immediately so RX FIFO full cannot freeze sd_clk */
 		sdio_sw_reset();
-		mmio_w32(SDIO_CLKDIV, SDIO_CLKDIV_RUN);
+		mmio_w32(SDIO_CLKDIV, g_clkdiv_run);
 		mmio_w32(SDIO_CTRL, sdio_ctrl_base());
 	} else {
 		do {
@@ -592,123 +658,142 @@ static uint32_t sd_write_and_verify(uint64_t lba, uint32_t count,
 		*detail_out = 0u;
 		return SDH_ERR_VERIFY;
 	}
+	*rb_crc_out = rb_crc ^ 0xFFFFFFFFu;
 	*detail_out = 0u;
 	return SDH_OK;
 }
 
+static void publish_resp(volatile sdh_resp_t *resp, const uint32_t src32[16])
+{
+	volatile uint32_t *dst32 = (volatile uint32_t *)resp;
+	uint32_t i;
+	/* Write all fields except ack_seq (word 1) first, then fence, then ack_seq, then flush */
+	for (i = 0u; i < 16u; i++) {
+		if (i != 1u)
+			dst32[i] = src32[i];
+	}
+	fence_all();
+	dst32[1] = src32[1];
+	dcache_flush_range((uintptr_t)resp, sizeof(sdh_resp_t));
+}
+
 void sd_helper_main(void)
 {
-	volatile sdh_req_t  *req  = (volatile sdh_req_t  *)(uintptr_t)(SDH_CPU_DDR_BASE + SDH_DDR_REQ_OFF);
-	volatile sdh_resp_t *resp = (volatile sdh_resp_t *)(uintptr_t)(SDH_CPU_DDR_BASE + SDH_DDR_RESP_OFF);
+	volatile sdh_req_t  *req   = (volatile sdh_req_t  *)(uintptr_t)(SDH_CPU_DDR_BASE + SDH_DDR_REQ_OFF);
+	volatile sdh_resp_t *resp  = (volatile sdh_resp_t *)(uintptr_t)(SDH_CPU_DDR_BASE + SDH_DDR_RESP_OFF);
+	volatile uint32_t   *dbell = (volatile uint32_t *)(uintptr_t)(SDH_CPU_DDR_BASE + SDH_DDR_DBELL_OFF);
 
 	/* Announce helper ready in response mailbox and flush to DDR */
-	resp->magic    = SDH_READY_MAGIC;
-	resp->ack_seq  = 0u;
-	resp->status   = SDH_OK;
-	resp->detail   = 0u;
-	resp->capacity = 0ULL;
-	resp->aux_lba  = 0ULL;
-	resp->aux_off  = 0u;
-	resp->aux_val  = 0u;
-	resp->csd_ver  = 0u;
-	resp->rca      = 0u;
-	resp->crc32    = 0u;
-	dcache_flush_range((uintptr_t)resp, sizeof(sdh_resp_t));
+	union { sdh_resp_t s; uint32_t w[16]; } out;
+	uint32_t zi;
+	for (zi = 0u; zi < 16u; zi++)
+		out.w[zi] = 0u;
+	out.s.magic = SDH_READY_MAGIC;
+	out.s.crc32 = sdh_resp_calc_crc(&out.s);
+	publish_resp(resp, out.w);
 
 	uint32_t last_seq = 0u;
 	for (;;) {
-		/* Invalidate request cache line so we see fresh JTAG writes in DDR */
-		dcache_inval_range((uintptr_t)req, sizeof(sdh_req_t));
-		uint32_t seq = req->seq;
-		if (seq == last_seq)
+		/* Invalidate doorbell cache line and wait for new sequence number */
+		dcache_inval_range((uintptr_t)dbell, SDH_CACHE_LINE_BYTES);
+		uint32_t dbell_seq = *dbell;
+		if (dbell_seq == last_seq)
 			continue;
 
-		uint32_t cmd      = req->cmd;
-		uint64_t lba      = req->lba;
-		uint32_t count    = req->count;
-		uint32_t flags    = req->flags;
-		uint32_t data_off = req->data_off;
-		uint32_t aux_off  = req->aux_off;
-		uint32_t req_crc  = req->crc32;
-		uint32_t status   = SDH_ERR_BAD_CMD;
-		uint32_t detail   = 0u;
-		uint64_t aux_lba  = 0ULL;
-		uint32_t aux_b    = 0u;
-		uint32_t aux_v    = 0u;
-		uint32_t resp_crc = 0u;
+		/* Invalidate and snapshot full 64-byte request BEFORE any cmd dispatch */
+		dcache_inval_range((uintptr_t)req, sizeof(sdh_req_t));
+		union { sdh_req_t s; uint32_t w[16]; } ru;
+		const volatile uint32_t *q32 = (const volatile uint32_t *)req;
+		for (zi = 0u; zi < 16u; zi++)
+			ru.w[zi] = q32[zi];
 
-		if (cmd == SDH_CMD_INIT) {
+		uint32_t status     = SDH_ERR_BAD_CMD;
+		uint32_t detail     = 0u;
+		uint64_t aux_lba    = 0ULL;
+		uint32_t aux_b      = 0u;
+		uint32_t aux_v      = 0u;
+		uint32_t data_crc32 = 0u;
+
+		/* Unified pre-dispatch gate: magic + doorbell seq match + unified request CRC32 */
+		uint32_t calc_req_crc = sdh_req_calc_crc(&ru.s);
+		if (ru.s.magic != SDH_REQ_MAGIC || ru.s.req_seq != dbell_seq || calc_req_crc != ru.s.crc32) {
+			status = SDH_ERR_CRC;
+			detail = calc_req_crc;
+		} else if (ru.s.cmd == SDH_CMD_INIT) {
 			status = sd_init_card(&detail);
-			resp->capacity = g_capacity;
-			resp->csd_ver  = g_csd_ver;
-			resp->rca      = g_rca;
-		} else if (cmd == SDH_CMD_READ) {
-			/* Validate data_off within safe DDR buffer region */
-			if ((data_off & (SDH_CACHE_LINE_BYTES - 1u)) != 0u ||
-			    data_off < SDH_DDR_DATA_OFF ||
-			    data_off >= 0x3F000000u) {
+			if (status == SDH_OK)
+				detail = (g_csd_ver << 16) | (g_rca & 0xFFFFu);
+		} else if (ru.s.cmd == SDH_CMD_READ) {
+			if ((ru.s.data_off & (SDH_CACHE_LINE_BYTES - 1u)) != 0u ||
+			    ru.s.data_off < SDH_DDR_DATA_OFF ||
+			    ru.s.data_off >= 0x3F000000u) {
 				status = SDH_ERR_BAD_ARG;
 			} else {
-				uint32_t *dst = (uint32_t *)(uintptr_t)(SDH_CPU_DDR_BASE + (uint64_t)data_off);
-				status = sd_read_sectors(lba, count, dst, &detail);
+				uint32_t *dst = (uint32_t *)(uintptr_t)(SDH_CPU_DDR_BASE + (uint64_t)ru.s.data_off);
+				status = sd_read_sectors(ru.s.lba, ru.s.count, dst, &detail);
 				if (status == SDH_OK) {
-					resp_crc = sdh_crc32_buf((const uint8_t *)dst, count << 9);
+					data_crc32 = sdh_crc32_buf((const uint8_t *)dst, ru.s.count << 9);
 					/* Flush all dirty L1/L2 lines to DDR before JTAG reads buffer */
-					dcache_flush_range((uintptr_t)dst, count << 9);
+					dcache_flush_range((uintptr_t)dst, ru.s.count << 9);
 				}
 			}
-		} else if (cmd == SDH_CMD_WRITE_VERIFY) {
-			uint32_t use_bmap = (flags & SDH_FLAG_USE_BITMAP) ? 1u : 0u;
-			uint32_t chk = check_bounds(lba, count);
+		} else if (ru.s.cmd == SDH_CMD_WRITE_VERIFY) {
+			uint32_t use_bmap = (ru.s.flags & SDH_FLAG_USE_BITMAP) ? 1u : 0u;
+			uint32_t chk = check_bounds(ru.s.lba, ru.s.count);
 			if (chk != SDH_OK) {
 				status = chk;
-			} else if ((data_off & (SDH_CACHE_LINE_BYTES - 1u)) != 0u ||
-			           data_off < SDH_DDR_DATA_OFF || data_off >= 0x3F000000u ||
-			           (use_bmap && ((aux_off & (SDH_CACHE_LINE_BYTES - 1u)) != 0u ||
-			                         aux_off < SDH_DDR_BMAP_OFF || aux_off >= 0x3F000000u))) {
+			} else if ((ru.s.data_off & (SDH_CACHE_LINE_BYTES - 1u)) != 0u ||
+			           ru.s.data_off < SDH_DDR_DATA_OFF || ru.s.data_off >= 0x3F000000u ||
+			           (use_bmap && ((ru.s.aux_off & (SDH_CACHE_LINE_BYTES - 1u)) != 0u ||
+			                         ru.s.aux_off < SDH_DDR_BMAP_OFF || ru.s.aux_off >= 0x3F000000u))) {
 				status = SDH_ERR_BAD_ARG;
 			} else {
-				const uint8_t *bmap = (const uint8_t *)(uintptr_t)(SDH_CPU_DDR_BASE + (uint64_t)aux_off);
-				const uint32_t *src = (const uint32_t *)(uintptr_t)(SDH_CPU_DDR_BASE + (uint64_t)data_off);
-				uint32_t nz_sectors = count;
+				const uint8_t *bmap = (const uint8_t *)(uintptr_t)(SDH_CPU_DDR_BASE + (uint64_t)ru.s.aux_off);
+				const uint32_t *src = (const uint32_t *)(uintptr_t)(SDH_CPU_DDR_BASE + (uint64_t)ru.s.data_off);
+				uint32_t nz_sectors = ru.s.count;
 
 				if (use_bmap) {
-					/* Invalidate bitmap cache line so CPU reads fresh JTAG data */
 					dcache_inval_range((uintptr_t)bmap, SDH_BMAP_BYTES);
 					nz_sectors = 0u;
 					uint32_t i;
-					for (i = 0u; i < count; i++) {
+					for (i = 0u; i < ru.s.count; i++) {
 						if (bmap_is_nonzero(bmap, i))
 							nz_sectors++;
 					}
 				}
-				if (nz_sectors > 0u) {
-					/* Invalidate packed non-zero data lines before CPU reads DDR */
+				if (nz_sectors > 0u)
 					dcache_inval_range((uintptr_t)src, nz_sectors << 9);
-				}
-				/* Verify end-to-end JTAG CRC32 over (lba, count, flags, bmap, packed) BEFORE writing SD */
-				uint32_t calc_crc = sdh_crc32_write_req(lba, count, flags, bmap, use_bmap,
-				                                        (const uint8_t *)src, nz_sectors);
-				if (calc_crc != req_crc) {
+
+				/* Verify payload (bitmap + packed data) CRC32 BEFORE writing a single byte to SD */
+				uint32_t calc_pay_crc = sdh_crc32_payload(bmap, use_bmap,
+				                                          (const uint8_t *)src, nz_sectors);
+				if (calc_pay_crc != ru.s.payload_crc) {
 					status = SDH_ERR_CRC;
-					detail = calc_crc;
+					detail = calc_pay_crc;
 				} else {
-					status = sd_write_and_verify(lba, count, src, bmap, use_bmap,
-					                             &aux_lba, &aux_b, &aux_v, &detail);
+					status = sd_write_and_verify(ru.s.lba, ru.s.count, src, bmap, use_bmap,
+					                             &aux_lba, &aux_b, &aux_v, &data_crc32, &detail);
 				}
 			}
 		}
 
-		resp->status  = status;
-		resp->detail  = detail;
-		resp->aux_lba = aux_lba;
-		resp->aux_off = aux_b;
-		resp->aux_val = aux_v;
-		resp->crc32   = resp_crc;
-		/* Ensure all fields are written before publishing ack_seq */
-		fence_all();
-		resp->ack_seq = seq;
-		dcache_flush_range((uintptr_t)resp, sizeof(sdh_resp_t));
-		last_seq = seq;
+		/* Build full CRC32-signed response */
+		for (zi = 0u; zi < 16u; zi++)
+			out.w[zi] = 0u;
+		out.s.magic       = SDH_RESP_MAGIC;
+		out.s.ack_seq     = dbell_seq;
+		out.s.cmd         = ru.s.cmd;
+		out.s.count       = ru.s.count;
+		out.s.lba         = ru.s.lba;
+		out.s.status      = status;
+		out.s.detail      = detail;
+		out.s.capacity    = g_capacity;
+		out.s.aux_lba     = aux_lba;
+		out.s.aux_off_val = ((aux_b & 0xFFFFu) << 16) | (aux_v & 0xFFFFu);
+		out.s.data_crc32  = data_crc32;
+		out.s.rsvd        = 0u;
+		out.s.crc32       = sdh_resp_calc_crc(&out.s);
+		publish_resp(resp, out.w);
+		last_seq = dbell_seq;
 	}
 }

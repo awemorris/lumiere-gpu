@@ -597,33 +597,110 @@ static int sdh_cpu_run(jtag_ctx_t *j)
 	return 0;
 }
 
+static int sdh_verify_code_in_ddr(jtag_ctx_t *j, const char *stage)
+{
+	size_t blob_len = sizeof(sd_helper_blob);
+	size_t pad_len  = (blob_len + 31u) & ~(size_t)31u;
+	uint8_t *exp = calloc(1, pad_len);
+	uint8_t *got = malloc(pad_len);
+	if (!exp || !got) {
+		free(exp);
+		free(got);
+		fprintf(stderr, "OOM\n");
+		return -1;
+	}
+	memcpy(exp, sd_helper_blob, blob_len);
+	int rc = jtag_stream_read(j, SDH_DDR_CODE_OFF, got, pad_len);
+	if (rc == 0) {
+		for (size_t i = 0; i < pad_len; i++) {
+			if (got[i] != exp[i]) {
+				fprintf(stderr, "ERROR: SDIO helper code readback mismatch (%s) at offset 0x%zx: expected 0x%02x, read 0x%02x\n",
+					stage, i, exp[i], got[i]);
+				rc = -1;
+				break;
+			}
+		}
+	}
+	free(exp);
+	free(got);
+	return rc;
+}
+
 static int sdh_exec_cmd(jtag_ctx_t *j, uint32_t *seq_io, const sdh_req_t *req_in, sdh_resp_t *resp_out)
 {
 	sdh_req_t req = *req_in;
 	uint32_t next_seq = *seq_io + 1u;
-	req.seq = *seq_io; /* keep old seq while writing payload */
+	req.magic   = SDH_REQ_MAGIC;
+	req.req_seq = next_seq;
+	req.crc32   = sdh_req_calc_crc(&req);
 
 	if (jtag_stream_write(j, SDH_DDR_REQ_OFF, (const uint8_t *)&req, sizeof(req)) < 0)
 		return -1;
-	/* Ring doorbell LAST so CPU never observes partial fields */
-	if (jtag_poke32(j, SDH_DDR_REQ_OFF, next_seq) < 0)
+	/* Ring separate doorbell cache line LAST so CPU never observes partial request */
+	if (jtag_poke32(j, SDH_DDR_DBELL_OFF, next_seq) < 0)
 		return -1;
 	*seq_io = next_seq;
 
+	int bad_resp_reads = 0;
 	for (int tries = 0; tries < 20000; tries++) {
 		uint32_t ack = 0;
+		/* seq peek is completion doorbell detection ONLY */
 		if (jtag_peek32(j, SDH_DDR_RESP_OFF + 4u, &ack) < 0)
-			return -1;
+			return -2;
 		if (ack == next_seq) {
-			if (jtag_stream_read(j, SDH_DDR_RESP_OFF, (uint8_t *)resp_out, sizeof(*resp_out)) < 0)
-				return -1;
+			/* Bounded retry on full 64-byte response read + CRC32 verification */
+			bool got_valid = false;
+			bool premature_peek = false;
+			for (int rtry = 0; rtry < 3; rtry++) {
+				sdh_resp_t tmp;
+				if (jtag_stream_read(j, SDH_DDR_RESP_OFF, (uint8_t *)&tmp, sizeof(tmp)) < 0)
+					continue;
+				uint32_t calc_crc = sdh_resp_calc_crc(&tmp);
+				if (calc_crc != tmp.crc32)
+					continue;
+				if (tmp.ack_seq != next_seq) {
+					/* Valid response from prior seq/boot: peek32 glitched early */
+					premature_peek = true;
+					break;
+				}
+				if (tmp.magic != SDH_RESP_MAGIC)
+					continue;
+				*resp_out = tmp;
+				got_valid = true;
+				break;
+			}
+			if (premature_peek) {
+				poll_delay_us(500);
+				continue;
+			}
+			if (!got_valid) {
+				bad_resp_reads++;
+				if (bad_resp_reads >= 3) {
+					fprintf(stderr, "ERROR: SDIO helper response CRC32 invalid after retries (seq=%u cmd=%u)\n",
+						next_seq, req.cmd);
+					return -2;
+				}
+				poll_delay_us(500);
+				continue;
+			}
+			/* For non-CRC-error responses, verify all echoed request fields */
+			if (resp_out->status != SDH_ERR_CRC) {
+				if (resp_out->cmd != req.cmd ||
+				    resp_out->lba != req.lba ||
+				    resp_out->count != req.count) {
+					fprintf(stderr, "ERROR: SDIO helper response field mismatch (req cmd=%u lba=%llu count=%u vs resp cmd=%u lba=%llu count=%u)\n",
+						req.cmd, (unsigned long long)req.lba, req.count,
+						resp_out->cmd, (unsigned long long)resp_out->lba, resp_out->count);
+					return -2;
+				}
+			}
 			return 0;
 		}
 		poll_delay_us(500);
 	}
 	fprintf(stderr, "ERROR: timed out waiting for SDIO helper response (seq=%u cmd=%u)\n",
 		next_seq, req.cmd);
-	return -1;
+	return -2;
 }
 
 static int sdh_boot_and_init(jtag_ctx_t *j, uint32_t *seq_out, sdh_resp_t *init_resp_out)
@@ -645,8 +722,12 @@ static int sdh_boot_and_init(jtag_ctx_t *j, uint32_t *seq_out, sdh_resp_t *init_
 	if (rc < 0)
 		return -1;
 
-	/* Clear request & response mailbox cache lines (128 bytes) */
-	uint8_t zeros[128];
+	/* Readback-verify uploaded helper code byte-for-byte BEFORE releasing CPU */
+	if (sdh_verify_code_in_ddr(j, "pre-run") < 0)
+		return -1;
+
+	/* Clear request, response, and doorbell mailbox cache lines (192 bytes) */
+	uint8_t zeros[192];
 	memset(zeros, 0, sizeof(zeros));
 	if (jtag_stream_write(j, SDH_DDR_REQ_OFF, zeros, sizeof(zeros)) < 0)
 		return -1;
@@ -655,15 +736,21 @@ static int sdh_boot_and_init(jtag_ctx_t *j, uint32_t *seq_out, sdh_resp_t *init_
 	if (sdh_cpu_run(j) < 0)
 		return -1;
 
-	/* Wait for helper ready magic */
+	/* Wait for CRC-valid helper ready magic */
 	bool ready = false;
 	for (int tries = 0; tries < 5000; tries++) {
 		uint32_t magic = 0;
 		if (jtag_peek32(j, SDH_DDR_RESP_OFF, &magic) < 0)
 			return -1;
 		if (magic == SDH_READY_MAGIC) {
-			ready = true;
-			break;
+			sdh_resp_t rdy;
+			if (jtag_stream_read(j, SDH_DDR_RESP_OFF, (uint8_t *)&rdy, sizeof(rdy)) == 0 &&
+			    rdy.magic == SDH_READY_MAGIC &&
+			    rdy.ack_seq == 0u &&
+			    sdh_resp_calc_crc(&rdy) == rdy.crc32) {
+				ready = true;
+				break;
+			}
 		}
 		poll_delay_us(500);
 	}
@@ -791,9 +878,9 @@ static int cmd_sd_read(jtag_ctx_t *j, int argc, char **argv, int argi)
 			break;
 		}
 		uint32_t got_crc = sdh_crc32_buf(buf, (uint32_t)nbytes);
-		if (got_crc != resp.crc32) {
+		if (got_crc != resp.data_crc32) {
 			fprintf(stderr, "ERROR: sd-read JTAG CRC32 mismatch at lba=%llu count=%u (expected 0x%08x, got 0x%08x)\n",
-				(unsigned long long)req.lba, n, resp.crc32, got_crc);
+				(unsigned long long)req.lba, n, resp.data_crc32, got_crc);
 			rc = 1;
 			break;
 		}
@@ -826,7 +913,7 @@ static int cmd_sd_read(jtag_ctx_t *j, int argc, char **argv, int argi)
 		printf("SD read %llu sectors (%llu bytes) from LBA %llu (card capacity=%llu sectors, CSDv%u) in %.3f s (%.2f MB/s)\n",
 			(unsigned long long)sectors, (unsigned long long)total_bytes,
 			(unsigned long long)lba, (unsigned long long)init_resp.capacity,
-			init_resp.csd_ver + 1u, dt,
+			((init_resp.detail >> 16) & 0xFFFFu) + 1u, dt,
 			((double)total_bytes / (1024.0 * 1024.0)) / (dt > 1e-6 ? dt : 1e-6));
 	} else {
 		fprintf(stderr, "ERROR: sd-read incomplete: %llu/%llu sectors completed (failed at LBA %llu)\n",
@@ -994,29 +1081,34 @@ static int cmd_sd_write(jtag_ctx_t *j, int argc, char **argv, int argi)
 		sdh_resp_t resp;
 		memset(&req, 0, sizeof(req));
 		memset(&resp, 0, sizeof(resp));
-		req.cmd      = SDH_CMD_WRITE_VERIFY;
-		req.lba      = lba + done_sec;
-		req.count    = n;
-		req.flags    = SDH_FLAG_USE_BITMAP;
-		req.data_off = SDH_DDR_DATA_OFF;
-		req.aux_off  = SDH_DDR_BMAP_OFF;
-		req.crc32    = sdh_crc32_write_req(req.lba, req.count, req.flags, bmap, 1u, packed_buf, nz);
+		req.cmd         = SDH_CMD_WRITE_VERIFY;
+		req.lba         = lba + done_sec;
+		req.count       = n;
+		req.flags       = SDH_FLAG_USE_BITMAP;
+		req.data_off    = SDH_DDR_DATA_OFF;
+		req.aux_off     = SDH_DDR_BMAP_OFF;
+		req.payload_crc = sdh_crc32_payload(bmap, 1u, packed_buf, nz);
 
-		if (sdh_exec_cmd(j, &seq, &req, &resp) < 0) {
+		int exec_rc = sdh_exec_cmd(j, &seq, &req, &resp);
+		if (exec_rc < 0) {
+			fprintf(stderr, "ERROR: sd-write response unreadable or CRC invalid at lba=%llu count=%u — written range is unknown\n",
+				(unsigned long long)req.lba, n);
 			rc = 1;
 			break;
 		}
 		if (resp.status == SDH_ERR_VERIFY) {
 			fail_lba = resp.aux_lba;
+			uint32_t m_off = (resp.aux_off_val >> 16) & 0xFFFFu;
+			uint32_t m_exp = (resp.aux_off_val >> 8) & 0xFFu;
+			uint32_t m_got = resp.aux_off_val & 0xFFu;
 			fprintf(stderr, "ERROR: sd-write readback mismatch at first LBA %llu (byte offset %u: expected 0x%02x, read 0x%02x)\n",
-				(unsigned long long)resp.aux_lba, resp.aux_off,
-				(resp.aux_val >> 8) & 0xFFu, resp.aux_val & 0xFFu);
+				(unsigned long long)resp.aux_lba, m_off, m_exp, m_got);
 			rc = 1;
 			break;
 		}
 		if (resp.status == SDH_ERR_CRC) {
-			fprintf(stderr, "ERROR: sd-write JTAG CRC32 mismatch at lba=%llu count=%u (host 0x%08x, helper 0x%08x) — aborted before SD write\n",
-				(unsigned long long)req.lba, n, req.crc32, resp.detail);
+			fprintf(stderr, "ERROR: sd-write JTAG CRC32 mismatch at lba=%llu count=%u (detail=0x%08x) — aborted before SD write\n",
+				(unsigned long long)req.lba, n, resp.detail);
 			rc = 1;
 			break;
 		}
@@ -1024,6 +1116,14 @@ static int cmd_sd_write(jtag_ctx_t *j, int argc, char **argv, int argi)
 			fprintf(stderr, "ERROR: sd-write failed at lba=%llu count=%u: %s (detail=0x%08x)\n",
 				(unsigned long long)req.lba, n,
 				sdh_status_str(resp.status), resp.detail);
+			rc = 1;
+			break;
+		}
+		/* Verify full-range readback CRC32 (including all zero-skipped sectors) against host input */
+		uint32_t exp_full_crc = sdh_crc32_buf(raw_buf, (uint32_t)nbytes);
+		if (resp.data_crc32 != exp_full_crc) {
+			fprintf(stderr, "ERROR: sd-write full-range readback CRC32 mismatch at lba=%llu count=%u (expected 0x%08x, helper 0x%08x) — written range is unknown\n",
+				(unsigned long long)req.lba, n, exp_full_crc, resp.data_crc32);
 			rc = 1;
 			break;
 		}
@@ -1038,6 +1138,13 @@ static int cmd_sd_write(jtag_ctx_t *j, int argc, char **argv, int argi)
 	free(packed_buf);
 	fclose(fp);
 	sdh_cpu_halt(j);
+
+	/* Second helper code readback check after sd-write completes */
+	if (rc == 0 && sdh_verify_code_in_ddr(j, "post-sd-write") < 0) {
+		fprintf(stderr, "ERROR: sd-write post-run helper code integrity failed — written range is unknown\n");
+		fail_lba = lba;
+		rc = 1;
+	}
 
 	if (rc == 0) {
 		uint64_t total_bytes = sectors * SDH_SECTOR_BYTES;

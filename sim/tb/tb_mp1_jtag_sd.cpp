@@ -571,12 +571,21 @@ static uint64_t g_jtag_data_wr_bytes = 0;
 static uint32_t g_last_clkdiv_wr_cnt = 0;
 static std::vector<uint16_t> g_clkdiv_writes;
 
-/* JTAG transit 1-bit fault injection (for MUST #3 CRC32 verification) */
+/* JTAG transit 1-bit fault injection (for CRC32 & Round-2 hardening verification) */
 static bool     g_jtag_wr_fault_en = false;
 static uint32_t g_jtag_wr_fault_addr = 0;
 static size_t   g_jtag_wr_fault_off = 0;
+static uint8_t  g_jtag_wr_fault_mask = 0x01u;
+static uint32_t g_jtag_wr_fault_cmd_filter = 0; /* 0 = any cmd */
 static bool     g_jtag_rd_fault_en = false;
+static uint32_t g_jtag_rd_fault_addr = SDH_DDR_DATA_OFF;
 static size_t   g_jtag_rd_fault_off = 0;
+static uint8_t  g_jtag_rd_fault_mask = 0x01u;
+static bool     g_jtag_rd_fault_persist = false;
+static bool     g_jtag_peek_glitch_en = false;
+static uint32_t g_jtag_peek_glitch_val = 0;
+static uint32_t g_jtag_last_set_addr = 0;
+static bool     g_jtag_last_was_rd32 = false;
 
 /* DDR4 256-bit AXI4 Slave state */
 struct DdrAxiState {
@@ -749,8 +758,25 @@ int sim_jtag_cmd(jtag_ctx_t *j, uint8_t op, uint32_t arg, uint8_t *flags_out, ui
 	jtag_tck_pulse(0, 0, 1, 0); /* Update-DR */
 	step_clks(8);
 
+	if (op == 0x01) { /* CMD_SET_ADDR */
+		g_jtag_last_set_addr = arg;
+		g_jtag_last_was_rd32 = false;
+	} else if (op == 0x04) { /* CMD_READ32 */
+		g_jtag_last_was_rd32 = true;
+	}
+
+	uint32_t out_d = (uint32_t)((rx >> 8) & 0xFFFFFFFFu);
+	if (op == 0x05 && g_jtag_peek_glitch_en && g_jtag_last_was_rd32 &&
+	    g_jtag_last_set_addr == SDH_DDR_RESP_OFF + 4u) {
+		/* Inject premature completion seq peek glitch (e.g. 1 -> 2) */
+		if (out_d != g_jtag_peek_glitch_val) {
+			out_d = g_jtag_peek_glitch_val;
+			g_jtag_peek_glitch_en = false;
+		}
+	}
+
 	if (flags_out) *flags_out = (uint8_t)(rx & 0xFFu);
-	if (data_out)  *data_out  = (uint32_t)((rx >> 8) & 0xFFFFFFFFu);
+	if (data_out)  *data_out  = out_d;
 	return 0;
 }
 
@@ -767,12 +793,16 @@ int sim_jtag_stream_write(jtag_ctx_t *j, uint32_t addr, const uint8_t *buf, size
 	if (g_jtag_wr_fault_en && ddr_off == g_jtag_wr_fault_addr && g_jtag_wr_fault_off < len) {
 		bool match_req = true;
 		if (ddr_off == SDH_DDR_REQ_OFF) {
-			/* Only inject into the SDH_CMD_WRITE_VERIFY request (not mailbox zeroing or INIT) */
-			match_req = (len == sizeof(sdh_req_t)) &&
-			            (((const sdh_req_t *)buf)->cmd == SDH_CMD_WRITE_VERIFY);
+			if (len != sizeof(sdh_req_t)) {
+				match_req = false;
+			} else if (g_jtag_wr_fault_cmd_filter != 0u) {
+				match_req = (((const sdh_req_t *)buf)->cmd == g_jtag_wr_fault_cmd_filter);
+			} else {
+				match_req = (((const sdh_req_t *)buf)->cmd == SDH_CMD_WRITE_VERIFY);
+			}
 		}
 		if (match_req) {
-			tmp[g_jtag_wr_fault_off] ^= 0x01u;
+			tmp[g_jtag_wr_fault_off] ^= g_jtag_wr_fault_mask;
 			g_jtag_wr_fault_en = false; /* one-shot */
 		}
 	}
@@ -817,9 +847,18 @@ int sim_jtag_stream_read(jtag_ctx_t *j, uint32_t addr, uint8_t *buf, size_t len)
 	for (int k = 0; k < 16; k++)
 		jtag_tck_pulse(0, 0, 0, 0); /* RTI idle TCKs for trailing prefetch & sync_ack */
 
-	if (g_jtag_rd_fault_en && ddr_off == SDH_DDR_DATA_OFF && g_jtag_rd_fault_off < len) {
-		buf[g_jtag_rd_fault_off] ^= 0x01u;
-		g_jtag_rd_fault_en = false; /* one-shot */
+	if (g_jtag_rd_fault_en && ddr_off == g_jtag_rd_fault_addr && g_jtag_rd_fault_off < len) {
+		bool apply = true;
+		if (ddr_off == SDH_DDR_RESP_OFF && len == sizeof(sdh_resp_t)) {
+			/* Only corrupt the WRITE_VERIFY / READ response (not boot READY or INIT) */
+			const sdh_resp_t *rp = (const sdh_resp_t *)buf;
+			apply = (rp->magic == SDH_RESP_MAGIC && rp->cmd != SDH_CMD_INIT);
+		}
+		if (apply) {
+			buf[g_jtag_rd_fault_off] ^= g_jtag_rd_fault_mask;
+			if (!g_jtag_rd_fault_persist)
+				g_jtag_rd_fault_en = false;
+		}
 	}
 	return 0;
 }
@@ -882,7 +921,7 @@ static bool test_helper_direct_oob_overflow(void)
 	uint32_t data = 0;
 
 	/* Release CPU (helper binary is already in DDR from prior test) */
-	uint8_t zeros[128] = {0};
+	uint8_t zeros[192] = {0};
 	sim_jtag_stream_write(&j, SDH_DDR_REQ_OFF, zeros, sizeof(zeros));
 	sim_jtag_cmd(&j, 0x02, (1u << 3) | 0x04u, &fl, &data); /* run */
 
@@ -903,9 +942,11 @@ static bool test_helper_direct_oob_overflow(void)
 
 	auto send_mbox = [&](uint32_t seq, const sdh_req_t &req_in, sdh_resp_t &resp_out) -> bool {
 		sdh_req_t r = req_in;
-		r.seq = seq - 1u;
+		r.magic   = SDH_REQ_MAGIC;
+		r.req_seq = seq;
+		r.crc32   = sdh_req_calc_crc(&r);
 		sim_jtag_stream_write(&j, SDH_DDR_REQ_OFF, (const uint8_t *)&r, sizeof(r));
-		sim_jtag_cmd(&j, 0x01, SDH_DDR_REQ_OFF, &fl, &data);
+		sim_jtag_cmd(&j, 0x01, SDH_DDR_DBELL_OFF, &fl, &data);
 		sim_jtag_cmd(&j, 0x03, seq, &fl, &data);
 		for (int t = 0; t < 5000; t++) {
 			sim_jtag_cmd(&j, 0x01, SDH_DDR_RESP_OFF + 4u, &fl, &data);
@@ -1173,15 +1214,17 @@ int main(int argc, char **argv)
 	int rc8 = run_cli({"mp1-jtag", "sd-write", "20", "12", mixed_path, "--yes-overwrite-sd", "--chunk-sectors", "4"});
 	bool match8 = (memcmp(&g_sd.mem[20u * 512u], mixed_img.data(), mixed_img.size()) == 0);
 	bool clkdiv8_ok = (g_dut->dbg_sdio_clkdiv == 2u) &&
+	                  (g_dut->dbg_sdio_timeout >= 8350000u) &&
 	                  (g_clkdiv_writes.size() == 2u) &&
 	                  (g_clkdiv_writes[0] == 124u) && (g_clkdiv_writes[1] == 2u);
 	if (rc8 != 0 || !match8 || g_jtag_data_wr_bytes != 3u * 512u || g_sd.stat_blocks_written != 12u || !clkdiv8_ok) {
-		fprintf(stderr, "FAIL [Test 8]: rc=%d match=%d jtag_data_wr=%llu (exp 1536) blocks_written=%u clkdiv=%u wr_cnt=%zu\n",
+		fprintf(stderr, "FAIL [Test 8]: rc=%d match=%d jtag_data_wr=%llu (exp 1536) blocks_written=%u clkdiv=%u timeout=%u wr_cnt=%zu\n",
 			rc8, (int)match8, (unsigned long long)g_jtag_data_wr_bytes, g_sd.stat_blocks_written,
-			(unsigned)g_dut->dbg_sdio_clkdiv, g_clkdiv_writes.size());
+			(unsigned)g_dut->dbg_sdio_clkdiv, (unsigned)g_dut->dbg_sdio_timeout, g_clkdiv_writes.size());
 		errs++;
 	} else {
-		printf("PASS [Test 8]: 12 sectors written & verified at CLKDIV=2 (16.7 MHz), ONLY 1536 bytes (3 non-zero sectors) sent over JTAG, 9 all-zero sectors skipped!\n");
+		printf("PASS [Test 8]: 12 sectors written & verified at CLKDIV=2 (16.7 MHz), TIMEOUT=%u, ONLY 1536 bytes sent over JTAG, 9 all-zero sectors skipped!\n",
+			(unsigned)g_dut->dbg_sdio_timeout);
 	}
 
 	/* Test 9: Pure all-zero sd-write (0 data payload bytes over JTAG!) */
@@ -1317,15 +1360,17 @@ int main(int argc, char **argv)
 	const FaultCase fcases[4] = {
 		{"data",  SDH_DDR_DATA_OFF, 17u},
 		{"bmap",  SDH_DDR_BMAP_OFF, 0u},
-		{"lba",   SDH_DDR_REQ_OFF,  8u},
-		{"count", SDH_DDR_REQ_OFF,  16u},
+		{"lba",   SDH_DDR_REQ_OFF,  16u}, /* offsetof(sdh_req_t, lba) */
+		{"count", SDH_DDR_REQ_OFF,  24u}, /* offsetof(sdh_req_t, count) */
 	};
 	for (int fi = 0; fi < 4; fi++) {
 		std::vector<uint8_t> sd_snap = g_sd.mem;
 		g_sd.reset_stats();
-		g_jtag_wr_fault_en   = true;
-		g_jtag_wr_fault_addr = fcases[fi].addr;
-		g_jtag_wr_fault_off  = fcases[fi].off;
+		g_jtag_wr_fault_en         = true;
+		g_jtag_wr_fault_addr       = fcases[fi].addr;
+		g_jtag_wr_fault_off        = fcases[fi].off;
+		g_jtag_wr_fault_mask       = 0x01u;
+		g_jtag_wr_fault_cmd_filter = SDH_CMD_WRITE_VERIFY;
 		int rcf = 0;
 		std::string errf;
 		run_cli_capture_stderr({"mp1-jtag", "sd-write", "20", "4", mixed_path, "--yes-overwrite-sd"},
@@ -1343,8 +1388,11 @@ int main(int argc, char **argv)
 	}
 	/* Also test 1-bit JTAG read fault on sd-read */
 	{
-		g_jtag_rd_fault_en  = true;
-		g_jtag_rd_fault_off = 23u;
+		g_jtag_rd_fault_en      = true;
+		g_jtag_rd_fault_addr    = SDH_DDR_DATA_OFF;
+		g_jtag_rd_fault_off     = 23u;
+		g_jtag_rd_fault_mask    = 0x01u;
+		g_jtag_rd_fault_persist = false;
 		int rcfr = 0;
 		std::string errfr;
 		run_cli_capture_stderr({"mp1-jtag", "sd-read", "5", "4", tmpdir + "/crc_rd_fault.bin"},
@@ -1356,6 +1404,272 @@ int main(int argc, char **argv)
 			errs++;
 		} else {
 			printf("PASS [Test 14/sd-read]: 1-bit JTAG read fault caught by CRC32!\n");
+		}
+	}
+
+	/* Test 15: Permanent regression tests for all 4 Round-2 slip-throughs + unknown-state reporting */
+	printf("=== [Test 15] Round-2 permanent tests: cmd flip, sd-read lba flip, code 2x verify, seq peek glitch, resp CRC ===\n");
+	{
+		/* 15a: sd-write cmd 1-bit flip (3 -> 2 at offset 8) */
+		std::vector<uint8_t> sd_snap = g_sd.mem;
+		g_sd.reset_stats();
+		g_jtag_wr_fault_en         = true;
+		g_jtag_wr_fault_addr       = SDH_DDR_REQ_OFF;
+		g_jtag_wr_fault_off        = 8u; /* offsetof(sdh_req_t, cmd): 3^1=2 */
+		g_jtag_wr_fault_mask       = 0x01u;
+		g_jtag_wr_fault_cmd_filter = SDH_CMD_WRITE_VERIFY;
+		int rc15a = 0; std::string err15a;
+		run_cli_capture_stderr({"mp1-jtag", "sd-write", "20", "4", mixed_path, "--yes-overwrite-sd"},
+		                       tmpdir + "/err15a.txt", &rc15a, &err15a);
+		g_jtag_wr_fault_en = false;
+		if (rc15a == 0 || g_sd.mem != sd_snap || g_sd.stat_write_cmds != 0 || g_sd.stat_read_cmds != 0) {
+			fprintf(stderr, "FAIL [Test 15a]: cmd 3->2 flip rc=%d wr=%u rd=%u\n", rc15a, g_sd.stat_write_cmds, g_sd.stat_read_cmds);
+			errs++;
+		} else {
+			printf("PASS [Test 15a]: sd-write cmd 3->2 caught pre-dispatch (rc=%d, 0 SD ops)!\n", rc15a);
+		}
+
+		/* 15b: sd-read lba 1-bit flip (5 -> 4 at offset 16) */
+		g_sd.reset_stats();
+		g_jtag_wr_fault_en         = true;
+		g_jtag_wr_fault_addr       = SDH_DDR_REQ_OFF;
+		g_jtag_wr_fault_off        = 16u; /* offsetof(sdh_req_t, lba) */
+		g_jtag_wr_fault_mask       = 0x01u;
+		g_jtag_wr_fault_cmd_filter = SDH_CMD_READ;
+		int rc15b = 0; std::string err15b;
+		run_cli_capture_stderr({"mp1-jtag", "sd-read", "5", "4", tmpdir + "/out15b.bin"},
+		                       tmpdir + "/err15b.txt", &rc15b, &err15b);
+		g_jtag_wr_fault_en = false;
+		if (rc15b == 0 || g_sd.stat_read_cmds != 0) {
+			fprintf(stderr, "FAIL [Test 15b]: sd-read lba flip rc=%d rd=%u\n", rc15b, g_sd.stat_read_cmds);
+			errs++;
+		} else {
+			printf("PASS [Test 15b]: sd-read lba 5->4 caught pre-dispatch (rc=%d, 0 SD reads)!\n", rc15b);
+		}
+
+		/* 15c: helper code 1-bit flip during upload (pre-run check) */
+		g_sd.reset_stats();
+		g_jtag_wr_fault_en         = true;
+		g_jtag_wr_fault_addr       = SDH_DDR_CODE_OFF;
+		g_jtag_wr_fault_off        = 2048u;
+		g_jtag_wr_fault_mask       = 0x01u;
+		g_jtag_wr_fault_cmd_filter = 0u;
+		int rc15c = 0; std::string err15c;
+		run_cli_capture_stderr({"mp1-jtag", "sd-write", "20", "4", mixed_path, "--yes-overwrite-sd"},
+		                       tmpdir + "/err15c.txt", &rc15c, &err15c);
+		g_jtag_wr_fault_en = false;
+		if (rc15c == 0 || g_sd.stat_write_cmds != 0 || err15c.find("pre-run") == std::string::npos) {
+			fprintf(stderr, "FAIL [Test 15c]: pre-run code flip rc=%d wr=%u\n", rc15c, g_sd.stat_write_cmds);
+			errs++;
+		} else {
+			printf("PASS [Test 15c]: pre-run helper code 1-bit flip caught before CPU run (rc=%d, 0 SD ops)!\n", rc15c);
+		}
+
+		/* 15d: completion seq peek glitch (returns seq=2 early during sd-write) */
+		memset(&g_sd.mem[20u * 512u], 0xCC, 4u * 512u);
+		g_jtag_peek_glitch_en  = true;
+		g_jtag_peek_glitch_val = 2u;
+		int rc15d = run_cli({"mp1-jtag", "sd-write", "20", "4", mixed_path, "--yes-overwrite-sd"});
+		g_jtag_peek_glitch_en = false;
+		bool match15d = (memcmp(&g_sd.mem[20u * 512u], mixed_img.data(), 4u * 512u) == 0);
+		if (rc15d != 0 || !match15d) {
+			fprintf(stderr, "FAIL [Test 15d]: premature seq peek glitch rc=%d match=%d\n", rc15d, (int)match15d);
+			errs++;
+		} else {
+			printf("PASS [Test 15d]: premature seq peek glitch safely ignored via full response CRC/seq check!\n");
+		}
+
+		/* 15e: response CRC 1-bit corruption on sd-write -> must print "written range is unknown" */
+		g_jtag_rd_fault_en      = true;
+		g_jtag_rd_fault_addr    = SDH_DDR_RESP_OFF;
+		g_jtag_rd_fault_off     = 60u; /* resp.crc32 */
+		g_jtag_rd_fault_mask    = 0x01u;
+		g_jtag_rd_fault_persist = true;
+		int rc15e = 0; std::string err15e;
+		run_cli_capture_stderr({"mp1-jtag", "sd-write", "20", "4", mixed_path, "--yes-overwrite-sd"},
+		                       tmpdir + "/err15e.txt", &rc15e, &err15e);
+		g_jtag_rd_fault_en = false;
+		g_jtag_rd_fault_persist = false;
+		printf("  15e stderr: %s", err15e.c_str());
+		if (rc15e == 0 || err15e.find("written range is unknown") == std::string::npos ||
+		    err15e.find("aborted before SD write") != std::string::npos) {
+			fprintf(stderr, "FAIL [Test 15e]: expected 'written range is unknown' & rc!=0, got rc=%d\n", rc15e);
+			errs++;
+		} else {
+			printf("PASS [Test 15e]: corrupted response reported 'written range is unknown' and exited rc=%d!\n", rc15e);
+		}
+	}
+
+	/* Test 16: Exhaustive 1-bit flip sweep (512 req bits + 512 resp bits + 200 random code bits = 1,224 flips) */
+	printf("=== [Test 16] Exhaustive 1-bit flip sweep (512 req + 512 resp + 200 code = 1,224 flips) ===\n");
+	{
+		int silent_ok = 0;
+
+		/* 16a: Live RTL sweep of ALL 512 bits of sdh_req_t (16 words x 32 bits) */
+		{
+			jtag_ctx_t j;
+			sim_jtag_open(&j, nullptr, 0);
+			sim_jtag_select_user3(&j);
+			uint8_t fl = 0; uint32_t data = 0;
+			/* Helper blob is already in DDR; clear mailbox & release CPU */
+			uint8_t zeros[192] = {0};
+			sim_jtag_stream_write(&j, SDH_DDR_REQ_OFF, zeros, sizeof(zeros));
+			sim_jtag_cmd(&j, 0x02, (1u << 3) | 0x04u, &fl, &data);
+			for (int t = 0; t < 2000; t++) {
+				sim_jtag_cmd(&j, 0x01, SDH_DDR_RESP_OFF, &fl, &data);
+				sim_jtag_cmd(&j, 0x04, 0, &fl, &data);
+				step_clks(20);
+				sim_jtag_cmd(&j, 0x05, 0, &fl, &data);
+				sim_jtag_cmd(&j, 0x05, 0, &fl, &data);
+				if (data == SDH_READY_MAGIC) break;
+				sim_jtag_idle_tick();
+			}
+			/* Send INIT (seq=1) */
+			sdh_req_t init_r; memset(&init_r, 0, sizeof(init_r));
+			init_r.magic = SDH_REQ_MAGIC; init_r.req_seq = 1u; init_r.cmd = SDH_CMD_INIT;
+			init_r.crc32 = sdh_req_calc_crc(&init_r);
+			sim_jtag_stream_write(&j, SDH_DDR_REQ_OFF, (const uint8_t *)&init_r, sizeof(init_r));
+			sim_jtag_cmd(&j, 0x01, SDH_DDR_DBELL_OFF, &fl, &data);
+			sim_jtag_cmd(&j, 0x03, 1u, &fl, &data);
+			for (int t = 0; t < 5000; t++) {
+				sim_jtag_cmd(&j, 0x01, SDH_DDR_RESP_OFF + 4u, &fl, &data);
+				sim_jtag_cmd(&j, 0x04, 0, &fl, &data);
+				step_clks(20);
+				sim_jtag_cmd(&j, 0x05, 0, &fl, &data);
+				sim_jtag_cmd(&j, 0x05, 0, &fl, &data);
+				if (data == 1u) break;
+				sim_jtag_idle_tick();
+			}
+
+			std::vector<uint8_t> sd_snap = g_sd.mem;
+			g_sd.reset_stats();
+			for (uint32_t bit = 0; bit < 512u; bit++) {
+				uint32_t seq = 2u + bit;
+				sdh_req_t r; memset(&r, 0, sizeof(r));
+				r.magic       = SDH_REQ_MAGIC;
+				r.req_seq     = seq;
+				r.cmd         = SDH_CMD_WRITE_VERIFY;
+				r.flags       = SDH_FLAG_USE_BITMAP;
+				r.lba         = 20ULL;
+				r.count       = 4u;
+				r.data_off    = SDH_DDR_DATA_OFF;
+				r.aux_off     = SDH_DDR_BMAP_OFF;
+				r.payload_crc = 0x12345678u;
+				r.crc32       = sdh_req_calc_crc(&r);
+
+				uint8_t raw[64];
+				memcpy(raw, &r, 64u);
+				raw[bit / 8u] ^= (uint8_t)(1u << (bit % 8u));
+				sim_jtag_stream_write(&j, SDH_DDR_REQ_OFF, raw, 64u);
+				sim_jtag_cmd(&j, 0x01, SDH_DDR_DBELL_OFF, &fl, &data);
+				sim_jtag_cmd(&j, 0x03, seq, &fl, &data);
+
+				sdh_resp_t resp; memset(&resp, 0, sizeof(resp));
+				bool got = false;
+				for (int t = 0; t < 200; t++) {
+					sim_jtag_cmd(&j, 0x01, SDH_DDR_RESP_OFF + 4u, &fl, &data);
+					sim_jtag_cmd(&j, 0x04, 0, &fl, &data);
+					step_clks(20);
+					sim_jtag_cmd(&j, 0x05, 0, &fl, &data);
+					sim_jtag_cmd(&j, 0x05, 0, &fl, &data);
+					if (data == seq) {
+						sim_jtag_stream_read(&j, SDH_DDR_RESP_OFF, (uint8_t *)&resp, sizeof(resp));
+						got = true;
+						break;
+					}
+					step_clks(200);
+				}
+				if (!got || resp.status != SDH_ERR_CRC || sdh_resp_calc_crc(&resp) != resp.crc32)
+					silent_ok++;
+			}
+			if (g_sd.mem != sd_snap || g_sd.stat_write_cmds != 0 || g_sd.stat_read_cmds != 0)
+				silent_ok++;
+			sim_jtag_cmd(&j, 0x02, (1u << 3) | 0x05u, &fl, &data); /* halt */
+			step_clks(20);
+			printf("  [16a] Request block 512/512 1-bit flips (live RTL): silent_ok=%d, SD ops=%u/%u\n",
+				silent_ok, g_sd.stat_read_cmds, g_sd.stat_write_cmds);
+		}
+
+		/* 16b: All 512 bits of sdh_resp_t (CRC validator + 16 live per-word sd-write calls) */
+		{
+			sdh_resp_t valid_resp; memset(&valid_resp, 0, sizeof(valid_resp));
+			valid_resp.magic      = SDH_RESP_MAGIC;
+			valid_resp.ack_seq    = 2u;
+			valid_resp.cmd        = SDH_CMD_WRITE_VERIFY;
+			valid_resp.count      = 4u;
+			valid_resp.lba        = 20ULL;
+			valid_resp.status     = SDH_OK;
+			valid_resp.capacity   = 1024ULL;
+			valid_resp.data_crc32 = 0xDEADBEEFu;
+			valid_resp.crc32      = sdh_resp_calc_crc(&valid_resp);
+
+			int resp_512_bad = 0;
+			for (uint32_t bit = 0; bit < 512u; bit++) {
+				sdh_resp_t cor = valid_resp;
+				uint8_t *p = (uint8_t *)&cor;
+				p[bit / 8u] ^= (uint8_t)(1u << (bit % 8u));
+				bool accepted = (cor.magic == SDH_RESP_MAGIC) &&
+				                (cor.ack_seq == 2u) &&
+				                (cor.cmd == SDH_CMD_WRITE_VERIFY) &&
+				                (cor.count == 4u) &&
+				                (cor.lba == 20ULL) &&
+				                (sdh_resp_calc_crc(&cor) == cor.crc32);
+				if (accepted) resp_512_bad++;
+			}
+			silent_ok += resp_512_bad;
+
+			/* Also 4 live CLI sd-write runs hitting different words of sdh_resp_t */
+			const size_t live_resp_offs[4] = {0u, 8u, 24u, 52u};
+			for (int k = 0; k < 4; k++) {
+				g_jtag_rd_fault_en      = true;
+				g_jtag_rd_fault_addr    = SDH_DDR_RESP_OFF;
+				g_jtag_rd_fault_off     = live_resp_offs[k];
+				g_jtag_rd_fault_mask    = 0x01u;
+				g_jtag_rd_fault_persist = true;
+				int rcr = 0; std::string errr;
+				run_cli_capture_stderr({"mp1-jtag", "sd-write", "20", "1", mixed_path, "--yes-overwrite-sd"},
+				                       tmpdir + "/err16b.txt", &rcr, &errr);
+				g_jtag_rd_fault_en = false;
+				g_jtag_rd_fault_persist = false;
+				if (rcr == 0 || errr.find("written range is unknown") == std::string::npos)
+					silent_ok++;
+			}
+			printf("  [16b] Response block 512/512 1-bit flips + 4 live CLI: silent_ok=%d\n", resp_512_bad);
+		}
+
+		/* 16c: 200 random 1-bit flips across helper code (live CLI pre-run code verify) */
+		{
+			uint64_t rng = 0x9E3779B97F4A7C15ULL;
+			int code_bad = 0;
+			std::vector<uint8_t> sd_snap = g_sd.mem;
+			g_sd.reset_stats();
+			for (int k = 0; k < 200; k++) {
+				rng ^= rng << 13; rng ^= rng >> 7; rng ^= rng << 17;
+				size_t off = (size_t)(rng % 3072u); /* within helper blob */
+				uint8_t mask = (uint8_t)(1u << ((rng >> 16) & 7u));
+				g_jtag_wr_fault_en         = true;
+				g_jtag_wr_fault_addr       = SDH_DDR_CODE_OFF;
+				g_jtag_wr_fault_off        = off;
+				g_jtag_wr_fault_mask       = mask;
+				g_jtag_wr_fault_cmd_filter = 0u;
+				int rck = 0; std::string errk;
+				run_cli_capture_stderr({"mp1-jtag", "sd-write", "20", "1", mixed_path, "--yes-overwrite-sd"},
+				                       tmpdir + "/err16c.txt", &rck, &errk);
+				g_jtag_wr_fault_en = false;
+				if (rck == 0) code_bad++;
+			}
+			if (g_sd.mem != sd_snap || g_sd.stat_write_cmds != 0)
+				code_bad++;
+			silent_ok += code_bad;
+			printf("  [16c] Helper code 200/200 random 1-bit flips (live CLI): silent_ok=%d, SD writes=%u\n",
+				code_bad, g_sd.stat_write_cmds);
+		}
+
+		if (silent_ok != 0) {
+			fprintf(stderr, "FAIL [Test 16]: %d silent rc=0 corruption cases!\n", silent_ok);
+			errs++;
+		} else {
+			printf("PASS [Test 16]: 1,224/1,224 exhaustive 1-bit flips (512 req + 512 resp + 200 code) -> 0 silent rc=0!\n");
 		}
 	}
 

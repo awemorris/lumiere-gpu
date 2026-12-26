@@ -30,9 +30,10 @@ module mp_jtag_sd_sim_top (
 	output wire [3:0]   sd_dat_o,
 	output wire         sd_dat_oe,
 
-	/* Debug monitors for SDIO_CLKDIV register writes */
+	/* Debug monitors for SDIO_CLKDIV & SDIO_TIMEOUT register writes */
 	output reg  [15:0]  dbg_sdio_clkdiv,
 	output reg  [31:0]  dbg_sdio_clkdiv_wr_cnt,
+	output reg  [31:0]  dbg_sdio_timeout,
 
 	/* 256-bit AXI4 DDR4 port (connected to C++ DDR4 model) */
 	output wire [3:0]   m_ddr_awid,
@@ -260,18 +261,21 @@ module mp_jtag_sd_sim_top (
 	/* -------------------------------------------------------------------- */
 	/* Lightweight CPU AXI4 128-bit -> Boot Trampoline / mp_sdio / DDR S0   */
 	/* -------------------------------------------------------------------- */
-	localparam [1:0] TGT_DDR  = 2'd0;
-	localparam [1:0] TGT_SDIO = 2'd1;
-	localparam [1:0] TGT_BOOT = 2'd2;
-	localparam [1:0] TGT_ERR  = 2'd3;
+	localparam [2:0] TGT_DDR     = 3'd0;
+	localparam [2:0] TGT_SDIO    = 3'd1;
+	localparam [2:0] TGT_BOOT    = 3'd2;
+	localparam [2:0] TGT_SYSREGS = 3'd3;
+	localparam [2:0] TGT_ERR     = 3'd4;
 
-	function [1:0] decode_tgt;
+	function [2:0] decode_tgt;
 		input [63:0] a;
 		begin
 			if (a >= 64'h0000_0000_8000_0000 && a < 64'h0000_0000_C000_0000)
 				decode_tgt = TGT_DDR;
 			else if (a >= 64'h0000_0000_1002_0000 && a < 64'h0000_0000_1003_0000)
 				decode_tgt = TGT_SDIO;
+			else if (a >= 64'h0000_0000_1001_0000 && a < 64'h0000_0000_1002_0000)
+				decode_tgt = TGT_SYSREGS;
 			else if (a >= 64'h0000_0000_0001_0000 && a < 64'h0000_0000_0001_8000)
 				decode_tgt = TGT_BOOT;
 			else
@@ -289,7 +293,7 @@ module mp_jtag_sd_sim_top (
 	localparam [2:0] CW_B_SEND    = 3'd6;
 
 	reg [2:0]  cw_st;
-	reg [1:0]  cw_tgt;
+	reg [2:0]  cw_tgt;
 	reg [63:0] cw_addr;
 	reg [7:0]  cw_id;
 	reg [1:0]  cw_resp;
@@ -438,7 +442,7 @@ module mp_jtag_sd_sim_top (
 	localparam [2:0] CR_R_SEND   = 3'd5;
 
 	reg [2:0]  cr_st;
-	reg [1:0]  cr_tgt;
+	reg [2:0]  cr_tgt;
 	reg [63:0] cr_addr;
 	reg [7:0]  cr_id;
 	reg [7:0]  cr_rem;
@@ -493,6 +497,16 @@ module mp_jtag_sd_sim_top (
 					TGT_BOOT: begin
 						cpu_rid    <= cpu_arid;
 						cpu_rdata  <= (cpu_araddr[14:4] == 11'd0) ? boot_trampoline_128 : 128'd0;
+						cpu_rresp  <= 2'b00;
+						cpu_rlast  <= (cpu_arlen == 8'd0);
+						cpu_rvalid <= 1'b1;
+						cr_st      <= CR_R_SEND;
+					end
+					TGT_SYSREGS: begin
+						cpu_rid    <= cpu_arid;
+						/* 0x1001_001C = CLK_FREQ_PERIPH (100 MHz); 0x1001_0000 = SOC_ID ("MPS1") */
+						cpu_rdata  <= (cpu_araddr[7:2] == 6'd7) ? {4{32'd100_000_000}} :
+						              (cpu_araddr[7:2] == 6'd0) ? {4{32'h4D50_5331}} : 128'd0;
 						cpu_rresp  <= 2'b00;
 						cpu_rlast  <= (cpu_arlen == 8'd0);
 						cpu_rvalid <= 1'b1;
@@ -577,14 +591,19 @@ module mp_jtag_sd_sim_top (
 		end
 	end
 
-	/* Track SDIO_CLKDIV (offset 0x04) writes for testbench verification */
+	/* Track SDIO_CLKDIV (0x04) & SDIO_TIMEOUT (0x38) writes for testbench verification */
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			dbg_sdio_clkdiv        <= 16'd124;
 			dbg_sdio_clkdiv_wr_cnt <= 32'd0;
-		end else if ((cw_st == CW_SD_RESP) && sd_bvalid && sd_bready && (sd_awaddr[7:2] == 6'd1)) begin
-			dbg_sdio_clkdiv        <= sd_wdata[15:0];
-			dbg_sdio_clkdiv_wr_cnt <= dbg_sdio_clkdiv_wr_cnt + 32'd1;
+			dbg_sdio_timeout       <= 32'd5_000_000;
+		end else if ((cw_st == CW_SD_RESP) && sd_bvalid && sd_bready) begin
+			if (sd_awaddr[7:2] == 6'd1) begin
+				dbg_sdio_clkdiv        <= sd_wdata[15:0];
+				dbg_sdio_clkdiv_wr_cnt <= dbg_sdio_clkdiv_wr_cnt + 32'd1;
+			end else if (sd_awaddr[7:2] == 6'd14) begin
+				dbg_sdio_timeout       <= sd_wdata;
+			end
 		end
 	end
 
