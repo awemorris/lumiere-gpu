@@ -20,10 +20,8 @@ set_property PACKAGE_PIN T24 [get_ports ddr4_clk_p]
 set_property IOSTANDARD DIFF_SSTL12 [get_ports ddr4_clk_p]
 set_property IOSTANDARD DIFF_SSTL12 [get_ports ddr4_clk_n]
 
-## RTL8211EG GMII RX Clock (125 MHz @ 1000BASE-T, HDGC pin D14, Bank 87, VCCO_87 = +3.3V)
-create_clock -name eth_rx_clk -period 8.000 [get_ports eth_rx_clk]
-
-## Conditional JTAG clocks (tck, tck_dbg), pcie_refclk, dynamic set_clock_groups,
+## Conditional Ethernet clocks (eth_rx_clk, eth_gtx_clk_out) & GMII I/O timing,
+## JTAG clocks (tck, tck_dbg), pcie_refclk, dynamic CDC constraints,
 ## HDMI TMDS multicycle, PCIe pins, and GPU false paths live in the companion
 ## unmanaged Tcl file: moonphaser_xcku5p_dyn.tcl (loaded via read_xdc -unmanaged).
 
@@ -130,19 +128,9 @@ set_property -dict { PACKAGE_PIN H13 IOSTANDARD LVCMOS33 }           [get_ports 
 set_property -dict { PACKAGE_PIN J13 IOSTANDARD LVCMOS33 }           [get_ports {eth_rxd[7]}]
 
 set_property -dict { PACKAGE_PIN D13 IOSTANDARD LVCMOS33 }           [get_ports eth_rst_n]
-set_false_path -to   [get_ports eth_rst_n]
-## eth_tx_clk (25 MHz MII) is synchronized via 2-FF ASYNC_REG in eth_gtx_clk (125 MHz)
-set_false_path -from [get_ports eth_tx_clk]
-## GMII 1000BASE-T I/O timing constraints (Realtek RTL8211E(G) Datasheet Rev 1.6,
-## Section 10.6.4 Table 64, p. 62: RX tGSUT>=2.5ns -> max_in=8.0-2.5=5.5ns,
-## RX tGHTT>=0.5ns -> min_in=0.5ns; TX tGSUR>=2.0ns, tGHTR>=0.0ns)
-create_generated_clock -name eth_gtx_clk_out -divide_by 1 -invert \
-	-source [get_pins -quiet -hier -filter {NAME =~ *u_clk/mmcm_px_eth/CLKOUT2}] \
-	[get_ports eth_gtx_clk]
-set_output_delay -clock eth_gtx_clk_out -max 2.000 [get_ports {eth_tx_en eth_tx_er eth_txd[*]}]
-set_output_delay -clock eth_gtx_clk_out -min 0.000 [get_ports {eth_tx_en eth_tx_er eth_txd[*]}]
-set_input_delay  -clock eth_rx_clk -max 5.500 [get_ports {eth_rx_dv eth_rx_er eth_rxd[*]}]
-set_input_delay  -clock eth_rx_clk -min 0.500 [get_ports {eth_rx_dv eth_rx_er eth_rxd[*]}]
+## Ethernet clocks (eth_rx_clk, eth_gtx_clk_out), GMII I/O delays, and eth_rst_n /
+## eth_tx_clk false paths are applied conditionally in moonphaser_xcku5p_dyn.tcl
+## only when ENABLE_ETH=1.
 
 ## ============================================================================
 ## HDMI0 Direct TMDS Output (Bank 65 DIFF_SSTL12 @ 1.2V + Bank 84 LVCMOS33 OE)

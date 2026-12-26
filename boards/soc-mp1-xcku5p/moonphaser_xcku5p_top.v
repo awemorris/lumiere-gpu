@@ -67,6 +67,7 @@ module moonphaser_xcku5p_top #(
 	parameter BOOTROM_INIT      = "bootrom.hex",
 	parameter ENABLE_PCIERP     = 1,
 	parameter ENABLE_GPU        = 1,
+	parameter ENABLE_ETH        = 1,
 	parameter ENABLE_JTAG_DEBUG = 0,
 	parameter integer CPU_DIVIDE = 6,
 	parameter integer PER_DIVIDE = 12,
@@ -212,11 +213,6 @@ module moonphaser_xcku5p_top #(
 		.ref_rst_n    (ref_rst_n),
 		.mmcm_locked  (mmcm_locked)
 	);
-
-	/* Buffer Ethernet RX clock onto global clock network */
-	wire eth_rx_clk_ibuf, eth_rx_clk_bufg;
-	IBUF u_eth_rxclk_ibuf (.I(eth_rx_clk), .O(eth_rx_clk_ibuf));
-	BUFG u_eth_rxclk_bufg (.I(eth_rx_clk_ibuf), .O(eth_rx_clk_bufg));
 
 	/* -------------------------------------------------------------------- */
 	/* Interrupt & Control Wires                                            */
@@ -721,7 +717,7 @@ module moonphaser_xcku5p_top #(
 		.clk          (periph_clk),   .rst_n        (soc_rst_n_p),
 		.gpu_in_rst_i ((ENABLE_GPU == 0) || !gpu_sw_rst_n || !gpu_rst_eff_p),
 		.sdio_in_rst_i(!sdio_sw_rst_n),
-		.eth_in_rst_i (!eth_sw_rst_n),
+		.eth_in_rst_i ((ENABLE_ETH == 0) || !eth_sw_rst_n),
 		.pcie_in_rst_i(!pcie_sw_rst_n || !pcie_rst_eff_p),
 		.s_cpu_awid   (xcpu_awid),    .s_cpu_awaddr (xcpu_awaddr),  .s_cpu_awlen  (xcpu_awlen),
 		.s_cpu_awsize (xcpu_awsize),  .s_cpu_awburst(xcpu_awburst), .s_cpu_awcache(xcpu_awcache),
@@ -950,7 +946,7 @@ module moonphaser_xcku5p_top #(
 		.irq_o    (sdio_irq)
 	);
 
-	/* Realtek RTL8211EG GMII Ethernet MAC */
+	/* Realtek RTL8211EG GMII Ethernet MAC (ENABLE_ETH = 1 default) */
 	wire eth_mdc_w, eth_mdio_o_w, eth_mdio_oe_w, eth_mdio_i_w;
 `ifdef ETH_MDIO_PINS
 	assign eth_mdc      = eth_mdc_w;
@@ -962,54 +958,119 @@ module moonphaser_xcku5p_top #(
 	assign eth_mdio_i_w = 1'b1;
 `endif
 
-	/* Forward 180-deg inverted 125 MHz GTX_CLK to PHY pin via ODDRE1 (D1=0, D2=1)
-	 * so GTX_CLK rises at the midpoint (+4.0 ns) of the 8 ns TX data valid window. */
-	wire eth_gtx_clk_raw;
-	ODDRE1 #(
-		.IS_C_INVERTED(1'b0),
-		.IS_D1_INVERTED(1'b0),
-		.IS_D2_INVERTED(1'b0),
-		.SRVAL(1'b0)
-	) u_eth_gtx_oddr (
-		.Q(eth_gtx_clk), .C(eth_gtx_clk_raw), .D1(1'b0), .D2(1'b1), .SR(1'b0)
-	);
+	generate
+		if (ENABLE_ETH != 0) begin : g_eth
+			/* Buffer Ethernet RX clock onto global clock network */
+			wire eth_rx_clk_ibuf, eth_rx_clk_bufg;
+			IBUF u_eth_rxclk_ibuf (.I(eth_rx_clk), .O(eth_rx_clk_ibuf));
+			BUFG u_eth_rxclk_bufg (.I(eth_rx_clk_ibuf), .O(eth_rx_clk_bufg));
 
-	mp_eth_gmii #(.A_W(36)) u_eth (
-		.clk(periph_clk), .rst_n(soc_rst_n_p && eth_sw_rst_n),
-		.s_axi_awaddr(m5_awaddr), .s_axi_awprot(m5_awprot), .s_axi_awvalid(m5_awvalid), .s_axi_awready(m5_awready),
-		.s_axi_wdata (m5_wdata),  .s_axi_wstrb (m5_wstrb),  .s_axi_wvalid (m5_wvalid),  .s_axi_wready (m5_wready),
-		.s_axi_bresp (m5_bresp),  .s_axi_bvalid(m5_bvalid), .s_axi_bready (m5_bready),
-		.s_axi_araddr(m5_araddr), .s_axi_arprot(m5_arprot), .s_axi_arvalid(m5_arvalid), .s_axi_arready(m5_arready),
-		.s_axi_rdata (m5_rdata),  .s_axi_rresp (m5_rresp),  .s_axi_rvalid (m5_rvalid),  .s_axi_rready (m5_rready),
-		.m_axi_awid   (eth_m_awid),   .m_axi_awaddr (eth_m_awaddr), .m_axi_awlen  (eth_m_awlen),
-		.m_axi_awsize (eth_m_awsize), .m_axi_awburst(eth_m_awburst),.m_axi_awcache(eth_m_awcache),
-		.m_axi_awprot (eth_m_awprot), .m_axi_awvalid(eth_m_awvalid),.m_axi_awready(eth_m_awready),
-		.m_axi_wdata  (eth_m_wdata),  .m_axi_wstrb  (eth_m_wstrb),  .m_axi_wlast  (eth_m_wlast),
-		.m_axi_wvalid (eth_m_wvalid), .m_axi_wready (eth_m_wready), .m_axi_bid    (eth_m_bid),
-		.m_axi_bresp  (eth_m_bresp),  .m_axi_bvalid (eth_m_bvalid), .m_axi_bready (eth_m_bready),
-		.m_axi_arid   (eth_m_arid),   .m_axi_araddr (eth_m_araddr), .m_axi_arlen  (eth_m_arlen),
-		.m_axi_arsize (eth_m_arsize), .m_axi_arburst(eth_m_arburst),.m_axi_arcache(eth_m_arcache),
-		.m_axi_arprot (eth_m_arprot), .m_axi_arvalid(eth_m_arvalid),.m_axi_arready(eth_m_arready),
-		.m_axi_rid    (eth_m_rid),    .m_axi_rdata  (eth_m_rdata),  .m_axi_rresp  (eth_m_rresp),
-		.m_axi_rlast  (eth_m_rlast),  .m_axi_rvalid (eth_m_rvalid), .m_axi_rready (eth_m_rready),
-		.eth_gtx_clk_i (eth_gtx_clk_int),
-		.eth_gtx_rst_ni(eth_gtx_rst_n),
-		.eth_gtx_clk_o (eth_gtx_clk_raw),
-		.eth_tx_clk_i  (eth_tx_clk),
-		.eth_tx_en_o   (eth_tx_en),
-		.eth_tx_er_o   (eth_tx_er),
-		.eth_txd_o     (eth_txd),
-		.eth_rx_clk_i  (eth_rx_clk_bufg),
-		.eth_rx_dv_i   (eth_rx_dv),
-		.eth_rx_er_i   (eth_rx_er),
-		.eth_rxd_i     (eth_rxd),
-		.eth_rst_no    (eth_rst_n),
-		.eth_mdc_o     (eth_mdc_w),
-		.eth_mdio_i    (eth_mdio_i_w),
-		.eth_mdio_o    (eth_mdio_o_w),
-		.eth_mdio_oe   (eth_mdio_oe_w),
-		.irq_o         (eth_irq)
-	);
+			/* Forward 180-deg inverted 125 MHz GTX_CLK to PHY pin via ODDRE1 (D1=0, D2=1)
+			 * so GTX_CLK rises at the midpoint (+4.0 ns) of the 8 ns TX data valid window. */
+			wire eth_gtx_clk_raw;
+			ODDRE1 #(
+				.IS_C_INVERTED(1'b0),
+				.IS_D1_INVERTED(1'b0),
+				.IS_D2_INVERTED(1'b0),
+				.SRVAL(1'b0)
+			) u_eth_gtx_oddr (
+				.Q(eth_gtx_clk), .C(eth_gtx_clk_raw), .D1(1'b0), .D2(1'b1), .SR(1'b0)
+			);
+
+			mp_eth_gmii #(.A_W(36)) u_eth (
+				.clk(periph_clk), .rst_n(soc_rst_n_p && eth_sw_rst_n),
+				.s_axi_awaddr(m5_awaddr), .s_axi_awprot(m5_awprot), .s_axi_awvalid(m5_awvalid), .s_axi_awready(m5_awready),
+				.s_axi_wdata (m5_wdata),  .s_axi_wstrb (m5_wstrb),  .s_axi_wvalid (m5_wvalid),  .s_axi_wready (m5_wready),
+				.s_axi_bresp (m5_bresp),  .s_axi_bvalid(m5_bvalid), .s_axi_bready (m5_bready),
+				.s_axi_araddr(m5_araddr), .s_axi_arprot(m5_arprot), .s_axi_arvalid(m5_arvalid), .s_axi_arready(m5_arready),
+				.s_axi_rdata (m5_rdata),  .s_axi_rresp (m5_rresp),  .s_axi_rvalid (m5_rvalid),  .s_axi_rready (m5_rready),
+				.m_axi_awid   (eth_m_awid),   .m_axi_awaddr (eth_m_awaddr), .m_axi_awlen  (eth_m_awlen),
+				.m_axi_awsize (eth_m_awsize), .m_axi_awburst(eth_m_awburst),.m_axi_awcache(eth_m_awcache),
+				.m_axi_awprot (eth_m_awprot), .m_axi_awvalid(eth_m_awvalid),.m_axi_awready(eth_m_awready),
+				.m_axi_wdata  (eth_m_wdata),  .m_axi_wstrb  (eth_m_wstrb),  .m_axi_wlast  (eth_m_wlast),
+				.m_axi_wvalid (eth_m_wvalid), .m_axi_wready (eth_m_wready), .m_axi_bid    (eth_m_bid),
+				.m_axi_bresp  (eth_m_bresp),  .m_axi_bvalid (eth_m_bvalid), .m_axi_bready (eth_m_bready),
+				.m_axi_arid   (eth_m_arid),   .m_axi_araddr (eth_m_araddr), .m_axi_arlen  (eth_m_arlen),
+				.m_axi_arsize (eth_m_arsize), .m_axi_arburst(eth_m_arburst),.m_axi_arcache(eth_m_arcache),
+				.m_axi_arprot (eth_m_arprot), .m_axi_arvalid(eth_m_arvalid),.m_axi_arready(eth_m_arready),
+				.m_axi_rid    (eth_m_rid),    .m_axi_rdata  (eth_m_rdata),  .m_axi_rresp  (eth_m_rresp),
+				.m_axi_rlast  (eth_m_rlast),  .m_axi_rvalid (eth_m_rvalid), .m_axi_rready (eth_m_rready),
+				.eth_gtx_clk_i (eth_gtx_clk_int),
+				.eth_gtx_rst_ni(eth_gtx_rst_n),
+				.eth_gtx_clk_o (eth_gtx_clk_raw),
+				.eth_tx_clk_i  (eth_tx_clk),
+				.eth_tx_en_o   (eth_tx_en),
+				.eth_tx_er_o   (eth_tx_er),
+				.eth_txd_o     (eth_txd),
+				.eth_rx_clk_i  (eth_rx_clk_bufg),
+				.eth_rx_dv_i   (eth_rx_dv),
+				.eth_rx_er_i   (eth_rx_er),
+				.eth_rxd_i     (eth_rxd),
+				.eth_rst_no    (eth_rst_n),
+				.eth_mdc_o     (eth_mdc_w),
+				.eth_mdio_i    (eth_mdio_i_w),
+				.eth_mdio_o    (eth_mdio_o_w),
+				.eth_mdio_oe   (eth_mdio_oe_w),
+				.irq_o         (eth_irq)
+			);
+		end else begin : g_no_eth
+			/* Hold PHY in reset and drive GMII TX outputs & clock to safe idle low */
+			assign eth_rst_n     = 1'b0;
+			assign eth_tx_en     = 1'b0;
+			assign eth_tx_er     = 1'b0;
+			assign eth_txd       = 8'd0;
+			assign eth_gtx_clk   = 1'b0;
+			assign eth_mdc_w     = 1'b0;
+			assign eth_mdio_o_w  = 1'b0;
+			assign eth_mdio_oe_w = 1'b0;
+			assign eth_irq       = 1'b0;
+
+			/* ETH MMIO window (0x1004_0000) is intercepted by u_xbar via eth_in_rst_i=1,
+			 * returning immediate SLVERR (2'b10) and read data 32'hDEAD_BEEF without hanging. */
+			assign m5_awready = 1'b0;
+			assign m5_wready  = 1'b0;
+			assign m5_bresp   = 2'b11;
+			assign m5_bvalid  = 1'b0;
+			assign m5_arready = 1'b0;
+			assign m5_rdata   = 32'd0;
+			assign m5_rresp   = 2'b11;
+			assign m5_rvalid  = 1'b0;
+
+			/* Tie off ETH DMA AXI4 master port cleanly */
+			assign eth_m_awid    = 4'd0;
+			assign eth_m_awaddr  = 36'd0;
+			assign eth_m_awlen   = 8'd0;
+			assign eth_m_awsize  = 3'd3;
+			assign eth_m_awburst = 2'b01;
+			assign eth_m_awcache = 4'd0;
+			assign eth_m_awprot  = 3'd0;
+			assign eth_m_awvalid = 1'b0;
+			assign eth_m_wdata   = 64'd0;
+			assign eth_m_wstrb   = 8'd0;
+			assign eth_m_wlast   = 1'b0;
+			assign eth_m_wvalid  = 1'b0;
+			assign eth_m_bready  = 1'b0;
+			assign eth_m_arid    = 4'd0;
+			assign eth_m_araddr  = 36'd0;
+			assign eth_m_arlen   = 8'd0;
+			assign eth_m_arsize  = 3'd3;
+			assign eth_m_arburst = 2'b01;
+			assign eth_m_arcache = 4'd0;
+			assign eth_m_arprot  = 3'd0;
+			assign eth_m_arvalid = 1'b0;
+			assign eth_m_rready  = 1'b0;
+
+			/* verilator lint_off UNUSEDSIGNAL */
+			wire unused_no_eth = &{1'b0, eth_gtx_clk_int, eth_gtx_rst_n, eth_sw_rst_n,
+			                       eth_tx_clk, eth_rx_clk, eth_rx_dv, eth_rx_er, eth_rxd, eth_mdio_i_w,
+			                       m5_awaddr, m5_awprot, m5_awvalid, m5_wdata, m5_wstrb, m5_wvalid,
+			                       m5_bready, m5_araddr, m5_arprot, m5_arvalid, m5_rready,
+			                       eth_m_awready, eth_m_wready, eth_m_bid, eth_m_bresp, eth_m_bvalid,
+			                       eth_m_arready, eth_m_rid, eth_m_rdata, eth_m_rresp, eth_m_rlast,
+			                       eth_m_rvalid};
+			/* verilator lint_on UNUSEDSIGNAL */
+		end
+	endgenerate
 
 	/* -------------------------------------------------------------------- */
 	/* Lightweight PCIe Gen3 x4 Root Port (Q-34, ENABLE_PCIERP = 1 default) */

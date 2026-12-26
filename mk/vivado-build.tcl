@@ -251,6 +251,10 @@ if {$from_synth ne ""} {
 		return
 	}
 	eval $synth_cmd
+	if {[file exists [file join $topdir verify_constraints.tcl]]} {
+		source [file join $topdir verify_constraints.tcl]
+		mp1_check_constraints post_synth $out
+	}
 	write_checkpoint -force [file join $out ${top}_synth.dcp]
 }
 report_dsp_cells [file join $out dsp_cells.rpt] "Post-Synthesis"
@@ -301,6 +305,14 @@ puts "vivado-build: post-phys-opt WNS $phys_wns ns"
 route_design -directive $d_route
 report_dsp_cells [file join $out dsp_cells.rpt] "Post-Route"
 
+if {[file exists [file join $topdir verify_constraints.tcl]]} {
+	if {[info procs mp1_check_constraints] eq ""} {
+		source [file join $topdir verify_constraints.tcl]
+	}
+	mp1_check_constraints post_route $out
+	mp1_check_bus_skew_slack $out
+}
+
 report_utilization -file [file join $out utilization.rpt]
 report_utilization -hierarchical -hierarchical_depth 3 -file [file join $out utilization_hier.rpt]
 report_timing_summary -max_paths 10 -file [file join $out timing_summary.rpt]
@@ -310,19 +322,28 @@ report_drc -file [file join $out drc.rpt]
 report_methodology -file [file join $out methodology.rpt]
 write_checkpoint -force [file join $out $top.dcp]
 
+proc vivado_parse_wpws {ts_str} {
+	if {[regexp {WPWS\(ns\)\s+TPWS\(ns\)\s+TPWS Failing Endpoints[^\n]*\n\s*-+[^\n]*\n\s*[-0-9.]+\s+[-0-9.]+\s+[0-9]+\s+[0-9]+\s+[-0-9.]+\s+[-0-9.]+\s+[0-9]+\s+[0-9]+\s+([-0-9.]+)\s+[-0-9.]+\s+([0-9]+)} $ts_str -> wpws tpws_fe]} {
+		return [list $wpws $tpws_fe]
+	}
+	error "vivado-build: ERROR: failed to parse WPWS / TPWS Failing Endpoints from timing summary"
+}
+
 set wns [get_property SLACK [get_timing_paths -max_paths 1 -nworst 1 -setup]]
 set whs [get_property SLACK [get_timing_paths -max_paths 1 -nworst 1 -hold]]
-puts "vivado-build: $top on $part WNS $wns ns WHS $whs ns"
+set ts_str [report_timing_summary -no_detailed_paths -return_string]
+lassign [vivado_parse_wpws $ts_str] wpws tpws_fe
+puts "vivado-build: $top on $part WNS $wns ns WHS $whs ns WPWS $wpws ns (TPWS_FE=$tpws_fe)"
 
 if {[env_or VIVADO_NO_BITSTREAM 0]} {
 	puts "vivado-build: P&R completed (VIVADO_NO_BITSTREAM=1)"
 	return
 }
-if {[expr {$wns < 0 || $whs < 0}]} {
+if {[expr {$wns < 0 || $whs < 0 || $wpws < 0 || $tpws_fe > 0}]} {
 	if {[env_or VIVADO_FORCE_BITSTREAM 0]} {
-		puts "vivado-build: WARNING: Timing constraints not met! WNS $wns ns, WHS $whs ns. Proceeding with bitstream generation (VIVADO_FORCE_BITSTREAM=1)."
+		puts "vivado-build: WARNING: Timing constraints not met! WNS $wns ns, WHS $whs ns, WPWS $wpws ns (TPWS_FE=$tpws_fe). Proceeding with bitstream generation (VIVADO_FORCE_BITSTREAM=1)."
 	} else {
-		puts "vivado-build: ERROR: Timing constraints not met! WNS $wns ns, WHS $whs ns. Aborting bitstream generation."
+		puts "vivado-build: ERROR: Timing constraints not met! WNS $wns ns, WHS $whs ns, WPWS $wpws ns (TPWS_FE=$tpws_fe). Aborting bitstream generation."
 		exit 1
 	}
 }
