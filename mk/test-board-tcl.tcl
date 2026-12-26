@@ -1452,11 +1452,14 @@ set ::vc_cells [list \
 if {$::vc_has_gpu} {
 	lappend ::vc_cells \
 		g_gpu.u_gpu \
-		g_gpu.u_gpu/g_dc.dc/pixels \
+		g_gpu.u_gpu/g_dc.dc \
 		tmds_sh_reg \
 		g_gpu.u_gpu/cp/ctl/st_crst_n_r_reg \
 		g_gpu.u_gpu/diag_pipe_fsm_r_reg \
 		g_gpu.u_gpu/cp/regs/diag_pfsm_p_reg
+	if {$mode ne "gpu_dc_missing_pixels"} {
+		lappend ::vc_cells g_gpu.u_gpu/g_dc.dc/pixels
+	}
 	foreach ch {aw w b ar r} {
 		lappend ::vc_cells \
 			"g_gpu.u_gpu_bar0_cdc/${ch}/w_gray_reg\[0\]" \
@@ -1471,7 +1474,7 @@ if {$::vc_has_gpu} {
 			"g_gpu.u_gpu_mem_cdc/${ch}/r_gray_reg\[0\]" \
 			"g_gpu.u_gpu_mem_cdc/${ch}/w_rgray1_reg\[0\]"
 	}
-	if {$mode ne "gpu_hier_unmatched"} {
+	if {$mode ne "gpu_hier_unmatched" && $mode ne "gpu_dc_missing_pixels"} {
 		lappend ::vc_cells \
 			{g_gpu.u_gpu/g_dc.dc/pixels/w_gray_reg[0]} \
 			{g_gpu.u_gpu/g_dc.dc/pixels/r_wgray1_reg[0]} \
@@ -1647,7 +1650,7 @@ proc write_xdc {args} {
 		}
 		puts $fh "set_bus_skew -from \[get_cells g_gpu.u_gpu/g_dc.dc/pixels/r_gray_reg\] -to \[get_cells g_gpu.u_gpu/g_dc.dc/pixels/w_rgray1_reg\] 2.500"
 	}
-	# Max delays: 10 core+ETH + (6 GPU if has_gpu)
+	# Max delays: 10 core+ETH + (7 GPU if has_gpu)
 	puts $fh "set_max_delay -datapath_only -from \[get_clocks per_clk\] -to \[get_clocks cpu_clk\] 4.500"
 	puts $fh "set_max_delay -datapath_only -from \[get_clocks cpu_clk\] -to \[get_clocks per_clk\] 9.000"
 	puts $fh "set_max_delay -datapath_only -from \[get_clocks per_clk\] -to \[get_clocks mmcm_clkout0\] 2.700"
@@ -1672,6 +1675,9 @@ proc write_xdc {args} {
 		puts $fh "set_max_delay -datapath_only -from \[get_clocks pclk\] -to \[get_clocks gpu_clk\] 3.000"
 		puts $fh "set_max_delay -datapath_only -from \[get_clocks gpu_clk\] -to \[get_clocks tck\] 3.000"
 		puts $fh "set_max_delay -datapath_only -from \[get_clocks tck\] -to \[get_clocks gpu_clk\] 3.000"
+		if {$::mode ne "mut_md_drop_ui_gpu"} {
+			puts $fh "set_max_delay -datapath_only -from \[get_clocks mmcm_clkout0\] -to \[get_clocks gpu_clk\] 2.700"
+		}
 	}
 	close $fh
 }
@@ -1696,7 +1702,8 @@ proc report_clock_interaction {args} {
 			"gpu_clk      pclk         rise - rise  1.000  0.000  0  10  3.000  Max Delay Datapath Only" \
 			"pclk         gpu_clk      rise - rise  1.000  0.000  0  10  3.000  Max Delay Datapath Only" \
 			"gpu_clk      tck          rise - rise  1.000  0.000  0  10  3.000  Max Delay Datapath Only" \
-			"tck          gpu_clk      rise - rise  1.000  0.000  0  10  3.000  Max Delay Datapath Only"
+			"tck          gpu_clk      rise - rise  1.000  0.000  0  10  3.000  Max Delay Datapath Only" \
+			"mmcm_clkout0 gpu_clk      rise - rise  1.000  0.000  0  10  2.700  Max Delay Datapath Only"
 	}
 	return [join $rows "\n"]
 }
@@ -1727,25 +1734,27 @@ if {$rc == 0 && [string match "*mp1_bus_skew=27/27*max_delay_xdc=10/10*fp=28+0db
 	fail "verify_constraints: ENABLE_GPU=0 baseline" "rc=$rc\n$out"
 }
 
-# 5b. ENABLE_GPU=1 valid (mp1_bus_skew=49/49, max_delay=16/16, fp=25, mc=6)
+# 5b. ENABLE_GPU=1 valid (mp1_bus_skew=49/49, max_delay=17/17, fp=25, mc=6)
 lassign [run_vc_mock gpu1_valid] rc out
-if {$rc == 0 && [string match "*mp1_bus_skew=49/49*max_delay_xdc=16/16*fp=25+0dbg mc=6*" $out]} {
-	pass "verify_constraints: ENABLE_GPU=1 valid (bs=49, md=16, fp=25, mc=6)"
+if {$rc == 0 && [string match "*mp1_bus_skew=49/49*max_delay_xdc=17/17*ci_pairs=17/17*fp=25+0dbg mc=6*" $out]} {
+	pass "verify_constraints: ENABLE_GPU=1 valid (bs=49, md=17, fp=25, mc=6)"
 } else {
 	fail "verify_constraints: ENABLE_GPU=1 valid" "rc=$rc\n$out"
 }
 
-# 5c. PCIe still rejected + 3 mutation classes (drop pair, reverse direction, increase value) + unused GPU FP + unmatched hier
+# 5c. PCIe still rejected + 3 mutation classes (drop pair, reverse direction, increase value) + ui->gpu drop + missing pixels + unused GPU FP + unmatched hier
 foreach vneg {
-	{pcierp_reject      "verify_constraints-neg: PCIe still rejected"                   "*does not yet implement PCIe CDC checks*"}
-	{mut_bs_drop        "verify_constraints-mut: drop 1 GPU bus_skew pair"              "*missing set_bus_skew 'gpu_dc_px_wr'*"}
-	{mut_md_drop        "verify_constraints-mut: drop 1 GPU max_delay pair"             "*missing set_max_delay -datapath_only pair gpu->pclk*"}
-	{mut_bs_reverse     "verify_constraints-mut: reverse GPU bus_skew direction"        "*unexpected or reversed-direction set_bus_skew count=1*"}
-	{mut_md_reverse     "verify_constraints-mut: reverse GPU max_delay direction"       "*duplicate set_max_delay pair per->gpu*missing set_max_delay -datapath_only pair gpu->per*"}
-	{mut_bs_large       "verify_constraints-mut: increase GPU bus_skew >= period"       "*not strictly < clock-period bound*"}
-	{mut_md_large       "verify_constraints-mut: increase GPU max_delay >= bound"       "*set_max_delay pair per->gpu val=5.0*ns not strictly < bound*"}
-	{gpu_unused_fp      "verify_constraints-neg: unused GPU clock FP forbidden in GPU=1" "*unknown/substituted set_false_path target*"}
-	{gpu_hier_unmatched "verify_constraints-neg: unmatched GPU bus_skew netlist hier"   "*GPU bus_skew 'gpu_dc_px_wr' netlist hierarchy unmatched*"}
+	{pcierp_reject         "verify_constraints-neg: PCIe still rejected"                         "*does not yet implement PCIe CDC checks*"}
+	{mut_bs_drop           "verify_constraints-mut: drop 1 GPU bus_skew pair"                    "*missing set_bus_skew 'gpu_dc_px_wr'*"}
+	{mut_md_drop           "verify_constraints-mut: drop 1 GPU max_delay pair"                   "*missing set_max_delay -datapath_only pair gpu->pclk*"}
+	{mut_md_drop_ui_gpu    "verify_constraints-mut: drop ui->gpu max_delay pair"                 "*missing set_max_delay -datapath_only pair ui->gpu*"}
+	{mut_bs_reverse        "verify_constraints-mut: reverse GPU bus_skew direction"              "*unexpected or reversed-direction set_bus_skew count=1*"}
+	{mut_md_reverse        "verify_constraints-mut: reverse GPU max_delay direction"             "*duplicate set_max_delay pair per->gpu*missing set_max_delay -datapath_only pair gpu->per*"}
+	{mut_bs_large          "verify_constraints-mut: increase GPU bus_skew >= period"             "*not strictly < clock-period bound*"}
+	{mut_md_large          "verify_constraints-mut: increase GPU max_delay >= bound"             "*set_max_delay pair per->gpu val=5.0*ns not strictly < bound*"}
+	{gpu_unused_fp         "verify_constraints-neg: unused GPU clock FP forbidden in GPU=1"      "*unknown/substituted set_false_path target*"}
+	{gpu_hier_unmatched    "verify_constraints-neg: unmatched GPU bus_skew netlist hier"         "*GPU bus_skew 'gpu_dc_px_wr' netlist hierarchy unmatched*"}
+	{gpu_dc_missing_pixels "verify_constraints-neg: g_dc present without pixels FIFO must fail"  "*display controller (*g_gpu.u_gpu/g_dc*) present but pixel FIFO (*g_gpu.u_gpu/g_dc.dc/pixels*) not found*"}
 } {
 	lassign $vneg vmode vlabel vpat
 	lassign [run_vc_mock $vmode] rc out

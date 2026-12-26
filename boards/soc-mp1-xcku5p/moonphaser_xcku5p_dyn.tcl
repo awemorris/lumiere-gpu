@@ -167,14 +167,16 @@ if {$_has_gpu} {
 	set _fast_gpu_per  [expr {$_gpu_period < $_per_period  ? $_gpu_period : $_per_period}]
 	set _fast_gpu_pclk [expr {$_gpu_period < $_pclk_period ? $_gpu_period : $_pclk_period}]
 	set _fast_gpu_tck  [expr {$_gpu_period < $_tck_period  ? $_gpu_period : $_tck_period}]
+	set _fast_ui_gpu   [expr {$_ui_period  < $_gpu_period  ? $_ui_period  : $_gpu_period}]
 
 	set _gpu_cdc_skew   [format "%.3f" [expr {$_fast_gpu_per  * 0.75}]]
 	set _dc_cdc_skew    [format "%.3f" [expr {$_fast_gpu_pclk * 0.75}]]
 	set _per_to_gpu_max [format "%.3f" [expr {$_fast_gpu_per  * 0.90}]]
 	set _gpu_pclk_max   [format "%.3f" [expr {$_fast_gpu_pclk * 0.90}]]
 	set _gpu_tck_max    [format "%.3f" [expr {$_fast_gpu_tck  * 0.90}]]
+	set _ui_to_gpu_max  [format "%.3f" [expr {$_fast_ui_gpu   * 0.90}]]
 
-	puts "INFO: \[moonphaser_xcku5p_dyn.tcl\] has_gpu=1, gpu=${_gpu_period}ns, pclk=${_pclk_period}ns, tck=${_tck_period}ns, per_to_gpu=${_per_to_gpu_max}ns, gpu_to_per=${_to_per_max}ns, gpu_pclk=${_gpu_pclk_max}ns, gpu_tck=${_gpu_tck_max}ns, gpu_skew=${_gpu_cdc_skew}ns, dc_skew=${_dc_cdc_skew}ns"
+	puts "INFO: \[moonphaser_xcku5p_dyn.tcl\] has_gpu=1, gpu=${_gpu_period}ns, pclk=${_pclk_period}ns, tck=${_tck_period}ns, per_to_gpu=${_per_to_gpu_max}ns, gpu_to_per=${_to_per_max}ns, gpu_pclk=${_gpu_pclk_max}ns, gpu_tck=${_gpu_tck_max}ns, ui_to_gpu=${_ui_to_gpu_max}ns, gpu_skew=${_gpu_cdc_skew}ns, dc_skew=${_dc_cdc_skew}ns"
 
 	_mp1_max_delay $_per_clk  $_gpu_clk  $_per_to_gpu_max
 	_mp1_max_delay $_gpu_clk  $_per_clk  $_to_per_max
@@ -182,6 +184,7 @@ if {$_has_gpu} {
 	_mp1_max_delay $_pclk_clk $_gpu_clk  $_gpu_pclk_max
 	_mp1_max_delay $_gpu_clk  $_tck_clk  $_gpu_tck_max
 	_mp1_max_delay $_tck_clk  $_gpu_clk  $_gpu_tck_max
+	_mp1_max_delay $_ui_clk   $_gpu_clk  $_ui_to_gpu_max
 } else {
 	if {[llength $_gpu_clk] > 0} {
 		set_false_path -from $_gpu_clk

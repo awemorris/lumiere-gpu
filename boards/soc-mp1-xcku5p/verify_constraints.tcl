@@ -572,7 +572,11 @@ proc mp1_check_constraints {stage out} {
 
 	set has_eth      [expr {[llength [get_cells -quiet -hier -filter {NAME =~ *g_eth.u_eth* || NAME =~ u_eth}]] > 0}]
 	set has_jtag_dbg [expr {[llength [get_pins  -quiet -hier -filter {NAME =~ *u_jtag_dbg/bscan_dbg/TCK}]] > 0}]
+	set has_dc_block [expr {$has_gpu && [llength [get_cells -quiet -hier -filter {NAME =~ *g_gpu.u_gpu/g_dc*}]] > 0}]
 	set has_dc       [expr {$has_gpu && [llength [get_cells -quiet -hier -filter {NAME =~ *g_gpu.u_gpu/g_dc.dc/pixels*}]] > 0}]
+	if {$has_dc_block && !$has_dc} {
+		error "vivado-build: ERROR: mp1_check_constraints ($stage): display controller (*g_gpu.u_gpu/g_dc*) present but pixel FIFO (*g_gpu.u_gpu/g_dc.dc/pixels*) not found"
+	}
 	set has_tmds_sh  [expr {$has_gpu && [llength [get_cells -quiet -hier -filter {NAME =~ *tmds_sh_reg*}]] > 0}]
 
 	lassign [_mp1_req_clk_period_by_pin {*u_clk/mmcm_soc/CLKOUT2} "periph_clk"] per_name per_period
@@ -872,20 +876,23 @@ proc mp1_check_constraints {stage out} {
 		set per_to_gpu_lim [_mp1_min2 $per_period $gpu_period]
 		set gpu_pclk_lim   [_mp1_min2 $gpu_period $pclk_period]
 		set gpu_tck_lim    [_mp1_min2 $gpu_period $tck_period]
+		set ui_to_gpu_lim  [_mp1_min2 $ui_period  $gpu_period]
 		lappend req_pairs \
 			[list $per_toks     $gpu_toks     $per_to_gpu_lim "per->gpu"] \
 			[list $gpu_toks     $per_toks     $per_period     "gpu->per"] \
 			[list $gpu_toks     $pclk_toks    $gpu_pclk_lim   "gpu->pclk"] \
 			[list $pclk_toks    $gpu_toks     $gpu_pclk_lim   "pclk->gpu"] \
 			[list $gpu_toks     $tck_gpu_toks $gpu_tck_lim    "gpu->tck"] \
-			[list $tck_gpu_toks $gpu_toks     $gpu_tck_lim    "tck->gpu"]
+			[list $tck_gpu_toks $gpu_toks     $gpu_tck_lim    "tck->gpu"] \
+			[list $ui_toks      $gpu_toks     $ui_to_gpu_lim  "ui->gpu"]
 		lappend req_ci_pairs \
-			[list $per_name  $gpu_name  $per_to_gpu_lim "per->gpu"] \
-			[list $gpu_name  $per_name  $per_period     "gpu->per"] \
-			[list $gpu_name  $pclk_name $gpu_pclk_lim   "gpu->pclk"] \
-			[list $pclk_name $gpu_name  $gpu_pclk_lim   "pclk->gpu"] \
-			[list $gpu_name  "tck"      $gpu_tck_lim    "gpu->tck"] \
-			[list "tck"      $gpu_name  $gpu_tck_lim    "tck->gpu"]
+			[list $per_name      $gpu_name  $per_to_gpu_lim "per->gpu"] \
+			[list $gpu_name      $per_name  $per_period     "gpu->per"] \
+			[list $gpu_name      $pclk_name $gpu_pclk_lim   "gpu->pclk"] \
+			[list $pclk_name     $gpu_name  $gpu_pclk_lim   "pclk->gpu"] \
+			[list $gpu_name      "tck"      $gpu_tck_lim    "gpu->tck"] \
+			[list "tck"          $gpu_name  $gpu_tck_lim    "tck->gpu"] \
+			[list "mmcm_clkout0" $gpu_name  $ui_to_gpu_lim  "ui->gpu"]
 	}
 
 	array set md_seen {}
@@ -1127,8 +1134,12 @@ proc mp1_check_bus_skew_slack {out} {
 		error "vivado-build: ERROR: mp1_check_bus_skew_slack does not yet support PCIe (has_pcierp=$has_pcierp)"
 	}
 
-	set has_eth [expr {[llength [get_cells -quiet -hier -filter {NAME =~ *g_eth.u_eth* || NAME =~ u_eth}]] > 0}]
-	set has_dc  [expr {$has_gpu && [llength [get_cells -quiet -hier -filter {NAME =~ *g_gpu.u_gpu/g_dc.dc/pixels*}]] > 0}]
+	set has_eth      [expr {[llength [get_cells -quiet -hier -filter {NAME =~ *g_eth.u_eth* || NAME =~ u_eth}]] > 0}]
+	set has_dc_block [expr {$has_gpu && [llength [get_cells -quiet -hier -filter {NAME =~ *g_gpu.u_gpu/g_dc*}]] > 0}]
+	set has_dc       [expr {$has_gpu && [llength [get_cells -quiet -hier -filter {NAME =~ *g_gpu.u_gpu/g_dc.dc/pixels*}]] > 0}]
+	if {$has_dc_block && !$has_dc} {
+		error "vivado-build: ERROR: mp1_check_bus_skew_slack: display controller (*g_gpu.u_gpu/g_dc*) present but pixel FIFO (*g_gpu.u_gpu/g_dc.dc/pixels*) not found"
+	}
 	lassign [_mp1_req_clk_period_by_pin {*u_clk/mmcm_soc/CLKOUT2} "periph_clk"] per_name per_period
 	lassign [_mp1_req_clk_period_by_pin {*u_clk/mmcm_soc/CLKOUT1} "cpu_clk"]    cpu_name cpu_period
 	set ui_period [_mp1_req_clk_period_by_name "mmcm_clkout0" "ddr4_ui_clk"]
