@@ -34,6 +34,9 @@
  *                                 rdata32 = {b3, b2, b1, b0} (LSB = earliest byte)
  *            0x07 UART_RX_PUSH  : inject arg[7:0] into UART0 RX FIFO
  *            0x08 UART_STAT     : latch {20'd0, uart_count[11:0]} into rdata32
+ *            0x09 ERR_STAT      : read error/status word selected by arg[2:0] into rdata32;
+ *                                 word 2 with arg[31:16]=0x434C, arg[15:3]=0, !soc_rst_n_i
+ *                                 clears MEMERR_* on the same edge (returns pre-clear STAT)
  *            0x10 STREAM_WR_ARM : arm continuous 256-bit streaming write from cur_addr
  *                                 (32-byte aligned); next SHIFT-DR streams TDI bits and
  *                                 issues one 256-bit AXI4 write every 256 TCK cycles
@@ -68,8 +71,17 @@ module mp_jtag_debug #(
 
 	/* SoC status & CPU-only reset-hold + boot_ddr trampoline (periph_clk domain) */
 	input  wire         ddr_cal_done_i,
+	input  wire         soc_rst_n_i,
 	output reg          cpu_hold_rst_o,
 	output reg          boot_ddr_o,
+
+	/* Direct error register taps & clear pulse (periph_clk domain) */
+	input  wire [31:0]  err_caps_i,
+	input  wire [31:0]  err_mmio_fault_i,
+	input  wire [31:0]  err_memerr_stat_i,
+	input  wire [31:0]  err_memerr_addr_lo_i,
+	input  wire [31:0]  err_memerr_addr_hi_i,
+	output wire         err_memerr_clr_o,
 
 	/* UART0 TX snoop input & RX inject output (periph_clk domain) */
 	input  wire         uart_snoop_valid_i,
@@ -124,6 +136,7 @@ module mp_jtag_debug #(
 	localparam [7:0] CMD_UART_POP4     = 8'h06;
 	localparam [7:0] CMD_UART_RX_PUSH  = 8'h07;
 	localparam [7:0] CMD_UART_STAT     = 8'h08;
+	localparam [7:0] CMD_ERR_STAT      = 8'h09;
 	localparam [7:0] CMD_STREAM_WR_ARM = 8'h10;
 	localparam [7:0] CMD_STREAM_RD_ARM = 8'h11;
 
@@ -131,14 +144,15 @@ module mp_jtag_debug #(
 	localparam [1:0] MODE_STREAM_WR    = 2'd1;
 	localparam [1:0] MODE_STREAM_RD    = 2'd2;
 
-	localparam [2:0] OP_WRITE32        = 3'd0;
-	localparam [2:0] OP_READ32         = 3'd1;
-	localparam [2:0] OP_WRITE256       = 3'd2;
-	localparam [2:0] OP_READ256        = 3'd3;
-	localparam [2:0] OP_UART_POP4      = 3'd4;
-	localparam [2:0] OP_CTRL           = 3'd5;
-	localparam [2:0] OP_UART_RX_PUSH   = 3'd6;
-	localparam [2:0] OP_UART_STAT      = 3'd7;
+	localparam [3:0] OP_WRITE32        = 4'd0;
+	localparam [3:0] OP_READ32         = 4'd1;
+	localparam [3:0] OP_WRITE256       = 4'd2;
+	localparam [3:0] OP_READ256        = 4'd3;
+	localparam [3:0] OP_UART_POP4      = 4'd4;
+	localparam [3:0] OP_CTRL           = 4'd5;
+	localparam [3:0] OP_UART_RX_PUSH   = 4'd6;
+	localparam [3:0] OP_UART_STAT      = 4'd7;
+	localparam [3:0] OP_ERR_STAT       = 4'd8;
 
 	/* Constant AXI4 master attributes (full-width 256-bit single-beat) */
 	assign m_ddr_awid    = 4'd0;
@@ -168,7 +182,7 @@ module mp_jtag_debug #(
 	reg         stream_err_t = 1'b0;
 
 	reg         req_t        = 1'b0;
-	reg [2:0]   req_op_t     = 3'd0;
+	reg [3:0]   req_op_t     = 4'd0;
 	reg [31:0]  req_addr_t   = 32'd0;
 	reg [255:0] req_wdata_t  = 256'd0;
 
@@ -328,6 +342,14 @@ module mp_jtag_debug #(
 						req_t       <= !req_t;
 					end
 				end
+				CMD_ERR_STAT: begin
+					if (!busy_t) begin
+						req_op_t          <= OP_ERR_STAT;
+						req_wdata_t[31:0] <= cmd_arg_in;
+						sel_rdata_t       <= 1'b1;
+						req_t             <= !req_t;
+					end
+				end
 				CMD_STREAM_WR_ARM: begin
 					mode_t      <= MODE_STREAM_WR;
 					bit_cnt     <= 8'd0;
@@ -394,9 +416,18 @@ module mp_jtag_debug #(
 
 	reg [2:0]  p_state;
 	reg        req_seen;
-	reg [2:0]  cur_op_p;
+	reg [3:0]  cur_op_p;
 	reg [2:0]  cur_lane_p;
 	reg [1:0]  pop_idx_p;
+
+	/* Combinational same-edge MEMERR clear pulse (active only while SoC is in reset) */
+	assign err_memerr_clr_o = (p_state == P_IDLE) &&
+	                          (req_p != req_seen) &&
+	                          (req_op_t == OP_ERR_STAT) &&
+	                          (req_wdata_t[2:0] == 3'd2) &&
+	                          (req_wdata_t[31:16] == 16'h434C) &&
+	                          (req_wdata_t[15:3] == 13'd0) &&
+	                          !soc_rst_n_i;
 
 	/* Helper for 32-bit lane shift */
 	wire [255:0] wdata32_shifted = {224'd0, req_wdata_t[31:0]} << {req_addr_t[4:2], 5'd0};
@@ -414,7 +445,7 @@ module mp_jtag_debug #(
 			p_state             <= P_IDLE;
 			req_seen            <= 1'b0;
 			ack_p               <= 1'b0;
-			cur_op_p            <= 3'd0;
+			cur_op_p            <= 4'd0;
 			cur_lane_p          <= 3'd0;
 			pop_idx_p           <= 2'd0;
 			cpu_hold_rst_o      <= 1'b1;
@@ -500,6 +531,18 @@ module mp_jtag_debug #(
 					OP_UART_STAT: begin
 						rdata32_p <= {20'd0, uart_cnt_12};
 						p_state   <= P_DONE;
+					end
+					OP_ERR_STAT: begin
+						case (req_wdata_t[2:0])
+							3'd0: rdata32_p <= err_caps_i;
+							3'd1: rdata32_p <= err_mmio_fault_i;
+							3'd2: rdata32_p <= err_memerr_stat_i;
+							3'd3: rdata32_p <= err_memerr_addr_lo_i;
+							3'd4: rdata32_p <= err_memerr_addr_hi_i;
+							3'd5: rdata32_p <= {30'd0, cpu_hold_rst_o, !soc_rst_n_i};
+							default: rdata32_p <= 32'd0;
+						endcase
+						p_state <= P_DONE;
 					end
 					OP_CTRL: begin
 						cpu_hold_rst_o <= req_wdata_t[0];

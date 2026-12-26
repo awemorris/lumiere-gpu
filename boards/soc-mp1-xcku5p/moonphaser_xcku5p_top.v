@@ -719,7 +719,7 @@ module moonphaser_xcku5p_top #(
 	wire [31:0] memerr_addr_hi;
 	wire        memerr_cpu_clr_valid;
 	wire        memerr_cpu_clr_more;
-	wire        jtag_memerr_clr = 1'b0;
+	wire        jtag_memerr_clr;
 
 	/* Passive CPU DDR error recorder (periph_clk, post-u_cpu_cdc) */
 	mp_ddr_err_rec u_ddr_err_rec (
@@ -1500,9 +1500,16 @@ module moonphaser_xcku5p_top #(
 			moonphaser_jtag_dbg #(.UART_FIFO_LOG2(11)) u_jtag_dbg (
 				.clk                (periph_clk),
 				.rst_n              (periph_rst_n),
-				.ddr_cal_done_i     (mem_ready_p),
-				.cpu_hold_rst_o     (jtag_cpu_hold_rst),
-				.boot_ddr_o         (jtag_boot_ddr),
+				.ddr_cal_done_i      (mem_ready_p),
+				.soc_rst_n_i         (soc_rst_n_p),
+				.cpu_hold_rst_o      (jtag_cpu_hold_rst),
+				.boot_ddr_o          (jtag_boot_ddr),
+				.err_caps_i          (sys_caps),
+				.err_mmio_fault_i    (sys_mmio_fault),
+				.err_memerr_stat_i   (memerr_stat),
+				.err_memerr_addr_lo_i(memerr_addr_lo),
+				.err_memerr_addr_hi_i(memerr_addr_hi),
+				.err_memerr_clr_o    (jtag_memerr_clr),
 				.uart_snoop_valid_i (uart_snoop_valid),
 				.uart_snoop_byte_i  (uart_snoop_byte),
 				.uart_rx_inj_valid_o(jtag_uart_rx_valid),
@@ -1573,6 +1580,7 @@ module moonphaser_xcku5p_top #(
 			assign soc_rst_n_p        = periph_rst_n;
 			assign cpu_rst_eff_n      = cpu_rst_n;
 			assign jtag_boot_ddr      = 1'b0;
+			assign jtag_memerr_clr    = 1'b0;
 			assign jtag_uart_rx_valid = 1'b0;
 			assign jtag_uart_rx_byte  = 8'd0;
 
