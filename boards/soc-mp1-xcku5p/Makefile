@@ -117,6 +117,15 @@ test-error-regs: lint-periph lint-board-tcl
 		$(ROOT)/sim/tb/tb_mp1_jtag_errs.cpp $(ROOT)/build/sim/mp1_jtag_sim.o \
 		-o $(ROOT)/build/sim/tb_mp1_jtag_errs
 	$(ROOT)/build/sim/tb_mp1_jtag_errs
+	rm -f $(ROOT)/build/sim/tb_mp1_jtag_errs_rtl
+	verilator --cc --exe --build -j 2 -Wall --top-module mp_jtag_debug \
+		--Mdir $(ROOT)/build/sim/obj_mp1_jtag_errs_rtl \
+		-o ../tb_mp1_jtag_errs_rtl \
+		-CFLAGS "-O2 -Wall -Wextra -Werror -I$(ROOT)/tools/mp1-jtag" \
+		-LDFLAGS "$(ROOT)/build/sim/mp1_jtag_sim.o" \
+		$(LIB_RTL_DIR)/bus/am_sync.v $(PERIPH_DIR)/jtag/mp_jtag_debug.v \
+		$(ROOT)/sim/tb/tb_mp1_jtag_errs_rtl.cpp
+	$(ROOT)/build/sim/tb_mp1_jtag_errs_rtl
 
 clean:
 	$(MAKE) -C $(ROOT)/fw/mp1-bootrom clean
