@@ -9,6 +9,10 @@
 #   - Invoked under Vivado to generate board IP via:
 #       vivado -mode batch -source boards/soc-mp1-xcku5p/board.tcl -tclargs gen_ip IP_OUT
 
+# Fan-out limit and maximum replica count for CPU reset replication.
+set ::MP1_RESET_FANOUT_LIMIT 150
+set ::MP1_RESET_MAX_REPLICAS 900
+
 proc _mp1_env_or {name default} {
 	if {[info exists ::env($name)] && $::env($name) ne ""} {
 		return $::env($name)
@@ -45,14 +49,16 @@ proc board_get_params {} {
 	set per_divide        [_mp1_require_int PER_DIVIDE        [_mp1_env_or PER_DIVIDE 12]]
 	set default_no_pcie_ports [expr {$enable_pcierp == 0 ? 1 : 0}]
 	set no_pcierp_ports   [_mp1_require_int MP1_NO_PCIERP_PORTS [_mp1_env_or MP1_NO_PCIERP_PORTS $default_no_pcie_ports]]
+	set reset_replicate   [_mp1_require_int VIVADO_RESET_REPLICATE [_mp1_env_or VIVADO_RESET_REPLICATE 1]]
 	return [dict create \
-		ENABLE_GPU          $enable_gpu \
-		ENABLE_PCIERP       $enable_pcierp \
-		ENABLE_ETH          $enable_eth \
-		ENABLE_JTAG_DEBUG   $enable_jtag_debug \
-		CPU_DIVIDE          $cpu_divide \
-		PER_DIVIDE          $per_divide \
-		MP1_NO_PCIERP_PORTS $no_pcierp_ports]
+		ENABLE_GPU             $enable_gpu \
+		ENABLE_PCIERP          $enable_pcierp \
+		ENABLE_ETH             $enable_eth \
+		ENABLE_JTAG_DEBUG      $enable_jtag_debug \
+		CPU_DIVIDE             $cpu_divide \
+		PER_DIVIDE             $per_divide \
+		MP1_NO_PCIERP_PORTS    $no_pcierp_ports \
+		VIVADO_RESET_REPLICATE $reset_replicate]
 }
 
 proc board_rtl_files {root topdir top} {
@@ -172,14 +178,15 @@ proc board_print_log_header {root topdir top part rtl_count} {
 	set ip_sha      [_mp1_env_or VIVADO_META_IP_SHA256 "none"]
 
 	puts "vivado-build: header board=soc-mp1-xcku5p top=$top part=$part"
-	puts [format "vivado-build: header params ENABLE_GPU=%d ENABLE_PCIERP=%d ENABLE_ETH=%d ENABLE_JTAG_DEBUG=%d CPU_DIVIDE=%d PER_DIVIDE=%d MP1_NO_PCIERP_PORTS=%d" \
+	puts [format "vivado-build: header params ENABLE_GPU=%d ENABLE_PCIERP=%d ENABLE_ETH=%d ENABLE_JTAG_DEBUG=%d CPU_DIVIDE=%d PER_DIVIDE=%d MP1_NO_PCIERP_PORTS=%d VIVADO_RESET_REPLICATE=%d" \
 		[dict get $params ENABLE_GPU] \
 		[dict get $params ENABLE_PCIERP] \
 		[dict get $params ENABLE_ETH] \
 		[dict get $params ENABLE_JTAG_DEBUG] \
 		[dict get $params CPU_DIVIDE] \
 		[dict get $params PER_DIVIDE] \
-		[dict get $params MP1_NO_PCIERP_PORTS]]
+		[dict get $params MP1_NO_PCIERP_PORTS] \
+		[dict get $params VIVADO_RESET_REPLICATE]]
 	puts "vivado-build: header git_sha=$git_sha git_status=$git_status"
 	puts "vivado-build: header rtl_file_count=$rtl_count"
 	puts "vivado-build: header bootrom_sha256=$bootrom_sha"
@@ -238,6 +245,228 @@ proc board_check_log_files {logfiles {allowlist_override ""}} {
 		close $fh
 	}
 	return $failures
+}
+
+# Collect Q-net leaf input load counts for CPU reset pipeline registers.
+proc _mp1_reset_collect_loads {regs} {
+	set total 0
+	set items [list]
+	foreach r $regs {
+		set q_pins [get_pins -quiet -of_objects $r -filter {NAME =~ */Q}]
+		if {[llength $q_pins] != 1} {
+			error "vivado-build: ERROR: cpu reset: expected 1 Q pin on '$r', found [llength $q_pins]"
+		}
+		set q_nets [get_nets -quiet -of_objects [lindex $q_pins 0]]
+		if {[llength $q_nets] != 1} {
+			error "vivado-build: ERROR: cpu reset: expected 1 Q net on '$r', found [llength $q_nets]"
+		}
+		set q_net [lindex $q_nets 0]
+		set loads [get_pins -quiet -leaf -of_objects $q_net -filter {DIRECTION == IN}]
+		set cnt [llength $loads]
+		incr total $cnt
+		lappend items [list $cnt $q_net $r]
+	}
+	return [list $total $items]
+}
+
+proc _mp1_reset_top3_str {items} {
+	set sorted [lsort -integer -decreasing -index 0 $items]
+	set top [lrange $sorted 0 2]
+	set parts [list]
+	foreach item $top {
+		lassign $item cnt q_net _reg
+		lappend parts "${q_net}=${cnt}"
+	}
+	return [join $parts ", "]
+}
+
+# Verify CPU reset synchronizer and replica tree invariants.
+proc _mp1_check_cpu_reset_tree {stage expected_total_loads check_count_and_total} {
+	set s1_cells [get_cells -quiet -hier -filter {NAME =~ *u_cpu/u_rst_sync/s1_reg* && IS_SEQUENTIAL}]
+	set s2_cells [get_cells -quiet -hier -filter {NAME =~ *u_cpu/u_rst_sync/s2_reg* && IS_SEQUENTIAL}]
+	set sync_all [get_cells -quiet -hier -filter {NAME =~ *u_cpu/u_rst_sync/* && IS_SEQUENTIAL}]
+	if {[llength $s1_cells] != 1 || [llength $s2_cells] != 1 || [llength $sync_all] != 2} {
+		error "vivado-build: ERROR: cpu reset check ($stage): synchronizer FF count mismatch (s1=[llength $s1_cells], s2=[llength $s2_cells], total=[llength $sync_all]; expected 1/1/2)"
+	}
+	set s1 [lindex $s1_cells 0]
+	set s2 [lindex $s2_cells 0]
+	foreach ff [list $s1 $s2] {
+		set ar [string toupper [get_property -quiet ASYNC_REG $ff]]
+		if {$ar ne "1" && $ar ne "TRUE"} {
+			error "vivado-build: ERROR: cpu reset check ($stage): synchronizer FF '$ff' missing ASYNC_REG (got '$ar')"
+		}
+	}
+
+	set s1_q_pins [get_pins -quiet -of_objects $s1 -filter {NAME =~ */Q}]
+	if {[llength $s1_q_pins] != 1} {
+		error "vivado-build: ERROR: cpu reset check ($stage): expected 1 Q pin on s1 '$s1', found [llength $s1_q_pins]"
+	}
+	set s1_q_nets [get_nets -quiet -of_objects [lindex $s1_q_pins 0]]
+	if {[llength $s1_q_nets] != 1} {
+		error "vivado-build: ERROR: cpu reset check ($stage): expected 1 Q net on s1 '$s1', found [llength $s1_q_nets]"
+	}
+	set s1_loads [get_pins -quiet -leaf -of_objects [lindex $s1_q_nets 0] -filter {DIRECTION == IN}]
+	if {[llength $s1_loads] != 1} {
+		error "vivado-build: ERROR: cpu reset check ($stage): s1/Q must drive only s2/D (found [llength $s1_loads] loads)"
+	}
+	set s1_load_pin [lindex $s1_loads 0]
+	set s1_load_cell [lindex [get_cells -quiet -of_objects $s1_load_pin] 0]
+	if {$s1_load_cell ne $s2 || ![string match "*/D" $s1_load_pin]} {
+		error "vivado-build: ERROR: cpu reset check ($stage): s1/Q load '$s1_load_pin' (cell '$s1_load_cell') is not s2/D"
+	}
+
+	set s2_q_pins [get_pins -quiet -of_objects $s2 -filter {NAME =~ */Q}]
+	if {[llength $s2_q_pins] != 1} {
+		error "vivado-build: ERROR: cpu reset check ($stage): expected 1 Q pin on s2 '$s2', found [llength $s2_q_pins]"
+	}
+	set s2_q_pin [lindex $s2_q_pins 0]
+	set s2_q_nets [get_nets -quiet -of_objects $s2_q_pin]
+	if {[llength $s2_q_nets] != 1} {
+		error "vivado-build: ERROR: cpu reset check ($stage): expected 1 Q net on s2 '$s2', found [llength $s2_q_nets]"
+	}
+	set s2_q_net [lindex $s2_q_nets 0]
+
+	set replicas [get_cells -quiet -hier -filter {NAME =~ *u_cpu/core_rst_pipe_q_reg* && IS_SEQUENTIAL}]
+	if {[llength $replicas] == 0} {
+		error "vivado-build: ERROR: cpu reset check ($stage): no *u_cpu/core_rst_pipe_q_reg* registers found"
+	}
+	array set rep_set {}
+	set common_clk ""
+	set common_clr_drv ""
+	foreach r $replicas {
+		set rep_set($r) 1
+		set r_ref [get_property -quiet REF_NAME $r]
+		if {$r_ref ne "FDCE"} {
+			error "vivado-build: ERROR: cpu reset check ($stage): replica '$r' has REF_NAME='$r_ref' (expected FDCE)"
+		}
+		set d_pins [get_pins -quiet -of_objects $r -filter {NAME =~ */D}]
+		if {[llength $d_pins] != 1} {
+			error "vivado-build: ERROR: cpu reset check ($stage): replica '$r' missing D pin"
+		}
+		set d_nets [get_nets -quiet -of_objects [lindex $d_pins 0]]
+		if {[llength $d_nets] != 1} {
+			error "vivado-build: ERROR: cpu reset check ($stage): replica '$r' D pin unconnected"
+		}
+		set d_drvs [get_pins -quiet -leaf -of_objects [lindex $d_nets 0] -filter {DIRECTION == OUT}]
+		if {[llength $d_drvs] != 1} {
+			error "vivado-build: ERROR: cpu reset check ($stage): replica '$r' D net has [llength $d_drvs] drivers (expected 1)"
+		}
+		set d_drv_pin [lindex $d_drvs 0]
+		set d_drv_cell [lindex [get_cells -quiet -of_objects $d_drv_pin] 0]
+		set d_drv_ref [get_property -quiet REF_NAME $d_drv_cell]
+		if {$d_drv_cell ne $s2 || $d_drv_pin ne $s2_q_pin} {
+			error "vivado-build: ERROR: cpu reset check ($stage): replica '$r' D pin is not driven directly by s2/Q (driver='$d_drv_pin', cell='$d_drv_cell', ref='$d_drv_ref')"
+		}
+		set c_pins [get_pins -quiet -of_objects $r -filter {NAME =~ */C}]
+		if {[llength $c_pins] != 1} {
+			error "vivado-build: ERROR: cpu reset check ($stage): replica '$r' missing C pin"
+		}
+		set c_nets [get_nets -quiet -of_objects [lindex $c_pins 0]]
+		if {[llength $c_nets] != 1} {
+			error "vivado-build: ERROR: cpu reset check ($stage): replica '$r' C pin unconnected"
+		}
+		set c_net [lindex $c_nets 0]
+		if {$common_clk eq ""} {
+			set common_clk $c_net
+		} elseif {$c_net ne $common_clk} {
+			error "vivado-build: ERROR: cpu reset check ($stage): replica '$r' has different clock net '$c_net' (expected '$common_clk')"
+		}
+		set clr_pins [get_pins -quiet -of_objects $r -filter {NAME =~ */CLR}]
+		if {[llength $clr_pins] != 1} {
+			error "vivado-build: ERROR: cpu reset check ($stage): replica '$r' missing CLR pin"
+		}
+		set clr_nets [get_nets -quiet -of_objects [lindex $clr_pins 0]]
+		if {[llength $clr_nets] != 1} {
+			error "vivado-build: ERROR: cpu reset check ($stage): replica '$r' CLR pin unconnected"
+		}
+		set clr_drvs [get_pins -quiet -leaf -of_objects [lindex $clr_nets 0] -filter {DIRECTION == OUT}]
+		if {[llength $clr_drvs] != 1} {
+			error "vivado-build: ERROR: cpu reset check ($stage): replica '$r' CLR net has [llength $clr_drvs] drivers (expected 1)"
+		}
+		set clr_drv [lindex $clr_drvs 0]
+		if {$common_clr_drv eq ""} {
+			set common_clr_drv $clr_drv
+		} elseif {$clr_drv ne $common_clr_drv} {
+			error "vivado-build: ERROR: cpu reset check ($stage): replica '$r' has different CLR driver '$clr_drv' (expected '$common_clr_drv')"
+		}
+	}
+
+	set s2_loads [get_pins -quiet -leaf -of_objects $s2_q_net -filter {DIRECTION == IN}]
+	foreach lp $s2_loads {
+		set lc [lindex [get_cells -quiet -of_objects $lp] 0]
+		if {![info exists rep_set($lc)] || ![string match "*/D" $lp]} {
+			set lref [get_property -quiet REF_NAME $lc]
+			error "vivado-build: ERROR: cpu reset check ($stage): s2/Q has unexpected non-replica load pin '$lp' (cell='$lc', ref='$lref')"
+		}
+	}
+	if {[llength $s2_loads] != [llength $replicas]} {
+		error "vivado-build: ERROR: cpu reset check ($stage): s2/Q load count [llength $s2_loads] does not match replica count [llength $replicas]"
+	}
+
+	lassign [_mp1_reset_collect_loads $replicas] total_loads items
+	if {$check_count_and_total} {
+		if {[llength $replicas] > $::MP1_RESET_MAX_REPLICAS} {
+			error "vivado-build: ERROR: cpu reset check ($stage): replica count [llength $replicas] exceeds limit $::MP1_RESET_MAX_REPLICAS"
+		}
+		if {$expected_total_loads >= 0 && $total_loads != $expected_total_loads} {
+			error "vivado-build: ERROR: cpu reset check ($stage): total load count mismatch (after=$total_loads, before=$expected_total_loads)"
+		}
+	}
+	return [list $s2 $replicas $total_loads $items]
+}
+
+# Replicate high-fanout CPU reset pipeline nets after phys_opt_design and verify.
+proc board_post_phys_opt {root topdir top out} {
+	set params [board_get_params]
+	set regs_before [get_cells -quiet -hier -filter {NAME =~ *u_cpu/core_rst_pipe_q_reg* && IS_SEQUENTIAL}]
+	if {[llength $regs_before] == 0} {
+		error "vivado-build: ERROR: cpu reset: no *u_cpu/core_rst_pipe_q_reg* registers found"
+	}
+	lassign [_mp1_reset_collect_loads $regs_before] total_before items_before
+	set ::mp1_reset_replicas_before [llength $regs_before]
+	set ::mp1_reset_total_loads_before $total_before
+
+	if {[dict get $params VIVADO_RESET_REPLICATE] == 0} {
+		puts "vivado-build: cpu reset replication disabled (VIVADO_RESET_REPLICATE=0) replicas_before=$::mp1_reset_replicas_before total_loads=$total_before"
+		_mp1_check_cpu_reset_tree post_phys_opt -1 0
+		return
+	}
+
+	set high_nets [list]
+	foreach item $items_before {
+		lassign $item cnt q_net _reg
+		if {$cnt > $::MP1_RESET_FANOUT_LIMIT} {
+			lappend high_nets $q_net
+		}
+	}
+	if {[llength $high_nets] == 0} {
+		puts "vivado-build: cpu reset replication: no nets exceed fanout limit $::MP1_RESET_FANOUT_LIMIT; no replication performed (replicas=$::mp1_reset_replicas_before)"
+	} else {
+		puts "vivado-build: cpu reset replication: forcing replication on [llength $high_nets] net(s) exceeding fanout $::MP1_RESET_FANOUT_LIMIT"
+		phys_opt_design -force_replication_on_nets [get_nets $high_nets]
+	}
+
+	lassign [_mp1_check_cpu_reset_tree post_phys_opt $total_before 1] _s2 replicas_after total_after items_after
+	puts "vivado-build: cpu reset post_phys_opt PASS replicas_before=$::mp1_reset_replicas_before replicas_after=[llength $replicas_after] total_loads=$total_after top3=\[[_mp1_reset_top3_str $items_after]\]"
+}
+
+# Re-verify CPU reset tree after route_design and report worst setup slacks.
+proc board_post_route_check {root topdir top out} {
+	set params [board_get_params]
+	if {[dict get $params VIVADO_RESET_REPLICATE] == 0} {
+		set exp_total -1
+		set check_ct 0
+	} else {
+		set exp_total [expr {[info exists ::mp1_reset_total_loads_before] ? $::mp1_reset_total_loads_before : -1}]
+		set check_ct 1
+	}
+	lassign [_mp1_check_cpu_reset_tree post_route $exp_total $check_ct] s2 replicas total_after items_after
+	set p_s2_rep [get_timing_paths -quiet -max_paths 1 -nworst 1 -setup -from $s2 -to $replicas]
+	set slk_s2_rep [expr {[llength $p_s2_rep] > 0 ? [get_property -quiet SLACK [lindex $p_s2_rep 0]] : "NA"}]
+	set p_rep_load [get_timing_paths -quiet -max_paths 1 -nworst 1 -setup -from $replicas]
+	set slk_rep_load [expr {[llength $p_rep_load] > 0 ? [get_property -quiet SLACK [lindex $p_rep_load 0]] : "NA"}]
+	set n_before [expr {[info exists ::mp1_reset_replicas_before] ? $::mp1_reset_replicas_before : [llength $replicas]}]
+	puts "vivado-build: cpu reset post_route PASS replicas_before=$n_before replicas_after=[llength $replicas] total_loads=$total_after top3=\[[_mp1_reset_top3_str $items_after]\] slack_s2_to_rep=$slk_s2_rep slack_rep_to_load=$slk_rep_load"
 }
 
 proc board_pre_bitstream_check {root topdir top out} {

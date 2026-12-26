@@ -365,6 +365,10 @@ phys_opt_design -directive $d_phys
 set phys_wns [get_property -quiet SLACK [get_timing_paths -max_paths 1 -nworst 1 -setup]]
 puts "vivado-build: post-phys-opt WNS $phys_wns ns"
 
+if {[info procs board_post_phys_opt] ne ""} {
+	board_post_phys_opt $root $topdir $top $out
+}
+
 route_design -directive $d_route
 report_dsp_cells [file join $out dsp_cells.rpt] "Post-Route"
 
@@ -375,6 +379,9 @@ if {[file exists [file join $topdir verify_constraints.tcl]]} {
 	mp1_check_constraints post_route $out
 	mp1_check_sdio_iob post_route $out
 	mp1_check_bus_skew_slack $out
+}
+if {[info procs board_post_route_check] ne ""} {
+	board_post_route_check $root $topdir $top $out
 }
 
 report_utilization -file [file join $out utilization.rpt]
