@@ -12,8 +12,8 @@
  * adds the reservation of its own memory, and reads the few facts it needs:
  * the memory, the UART, the CLINT, the time base, the harts and the reset
  * devices.  The walk itself is fw/mp1-common/fdt-walk, which stays
- * inside the blocks the header describes.  The code is pure and also runs in
- * the host tests.
+ * inside the blocks the header describes.  The code is pure, so it can also be
+ * run on a host.
  */
 
 #include "../mp1-common/fdt-walk.h"

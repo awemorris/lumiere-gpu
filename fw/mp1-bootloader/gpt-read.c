@@ -6,7 +6,7 @@
  */
 
 /*
- * The boot loaders' read-only reader of a GUID partition table.
+ * The boot loader's read-only reader of a GUID partition table.
  *
  * Block 0 holds the protective MBR, block 1 the primary header, its table
  * follows, and the backup header and table lie at the end of the disk.  The
@@ -85,7 +85,7 @@
  * The shapes of a table the loader takes.  An entry is 128 bytes times a power
  * of two, and the table is at most 1 MiB, which bounds the time it takes.  The
  * header's table must leave room for 32 blocks of entries before the usable
- * blocks (the primary) or before the header (the backup), as the kernel asks.
+ * blocks (the primary) or before the header (the backup), as the zedBSD kernel asks.
  */
 #define GPT_ENTRY_MIN_BYTES 128U
 #define GPT_ENTRY_MAX_BYTES 4096U
@@ -159,7 +159,7 @@ static int type_may_be_fat(const uint8_t *type);
 /*
  * Reports whether block 0 says that the disk has a GPT.
  *
- * The kernel chooses the same way: the boot signature and any entry of the
+ * The zedBSD kernel chooses the same way: the boot signature and any entry of the
  * protective type, whatever other blocks hold.
  */
 int

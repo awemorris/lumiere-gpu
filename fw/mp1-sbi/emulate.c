@@ -12,7 +12,7 @@
  * then traps as an illegal instruction, and the firmware carries it out.
  * The functions here only compute: they read the instruction through a
  * caller's reader of RAM, change the saved registers and report what to do,
- * so the host tests run them as they are.
+ * so they can also be run on a host.
  */
 
 #include "sbi.h"

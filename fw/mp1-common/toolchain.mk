@@ -6,7 +6,8 @@
 #
 # What the Makefiles of the Moonphaser SoC v1 boot loader and SBI share: the
 # tools, the flags and the compile rules.  A Makefile sets MP1_COMPONENT, the
-# name of its directory of objects, and then includes this file.
+# name of its directory of objects, and MP1_LDFLAGS, what its links take besides
+# the linker script, and then includes this file.
 #
 #     CROSS=riscv64-linux-gnu-   the prefix of the gcc cross tools (default);
 #                                riscv64-unknown-elf- works as well
@@ -21,6 +22,13 @@
 MP1_COMMON_DIR := $(patsubst %/,%,$(dir $(lastword $(MAKEFILE_LIST))))
 
 OUT ?= ../../build/mp1
+
+# The files are listed by their paths as words, so that a path with a space, or
+# an empty one, would name other files, which clean would then remove.
+ifneq ($(words $(OUT)),1)
+$(error OUT must be one path without spaces)
+endif
+
 OBJ_DIR := $(OUT)/obj/$(MP1_COMPONENT)
 
 PYTHON ?= /usr/bin/python3
@@ -52,8 +60,8 @@ MP1_CFLAGS := -march=rv64ima_zicsr_zifencei -mabi=lp64 -mcmodel=medany -mno-rela
 # the option that stops the warning is given to a linker that knows it.
 MP1_LD_QUIET := $(shell $(LD) --help 2>/dev/null | grep -q -e --no-warn-rwx-segments && echo --no-warn-rwx-segments)
 
-# The objects follow the compile command: the record is written every time and
-# replaced only when the command changes.
+# The objects, and with them the images, follow the commands: the record is
+# written every time and replaced only when a command changes.
 MP1_FLAGS_STAMP := $(OBJ_DIR)/.flags
 
 .PHONY: FORCE
@@ -61,7 +69,7 @@ FORCE:
 
 $(MP1_FLAGS_STAMP): FORCE
 	@mkdir -p $(dir $@)
-	@printf '%s\n' '$(CC) $(MP1_CFLAGS)' > $@.new
+	@printf '%s\n' '$(CC) $(MP1_CFLAGS)' '$(LD) $(MP1_LDFLAGS) $(MP1_LD_QUIET)' '$(OBJCOPY)' > $@.new
 	@cmp -s $@.new $@ || cp $@.new $@
 
 # An object keeps its source's suffix, as trap.c and trap.S, or stage1.c and
@@ -78,8 +86,12 @@ $(OBJ_DIR)/common/%.c.o: $(MP1_COMMON_DIR)/%.c $(MP1_FLAGS_STAMP)
 	@mkdir -p $(dir $@)
 	$(CC) $(MP1_CFLAGS) -MMD -MP -c $< -o $@
 
+# The first line of a check recipe: the host tests take their paths as words of
+# a command line.
+MP1_CHECK_PATHS = $(if $(filter 1,$(words $(CURDIR))),,$(error the tests need a path without spaces))
+
 # Links the objects among the prerequisites by the linker script among them,
-# with MP1_LDFLAGS of the target, and looks for compressed instructions.
+# with MP1_LDFLAGS, and looks for compressed instructions.
 define MP1_LINK
 @mkdir -p $(dir $@)
 $(LD) -m elf64lriscv $(MP1_LDFLAGS) $(MP1_LD_QUIET) -T $(filter %.ld,$^) $(filter %.o,$^) -o $@.tmp

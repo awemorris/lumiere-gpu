@@ -6,7 +6,7 @@
  */
 
 /*
- * Host test of the boot loaders' FAT32 reader
+ * Host test of the boot loader's FAT32 reader
  * (fat32-read.c, linked as it is built, with fat-directory.c).
  *
  * tests/boot-fat32-host-test.sh runs it twice: "generate DIR" writes the

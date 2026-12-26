@@ -19,6 +19,7 @@
 #
 
 MP1_COMPONENT := bootloader
+MP1_LDFLAGS :=
 include ../mp1-common/toolchain.mk
 
 # What both stages are linked with.
@@ -75,12 +76,15 @@ $(OUT)/stage2.bin: $(OUT)/stage2.raw tools/mp1-stage.py
 # The tests need the host's gcc and clang, dtc and mtools besides the tools for
 # the SoC; CROSS and CLANG_BIN reach them through the environment.
 check:
+	$(MP1_CHECK_PATHS)
 	$(PYTHON) -B tests/mp1-stage-host-test.py $(abspath $(OUT))/check/stage
 	sh tests/mp1-stage2-host-test.sh $(abspath $(OUT))/check/stage2
 	sh tests/boot-fat32-host-test.sh $(abspath $(OUT))/check/fat32
 
 clean:
 	rm -f $(OBJS) $(OBJS:.o=.d) $(MP1_FLAGS_STAMP) $(MP1_FLAGS_STAMP).new \
-		$(OUT)/stage1.elf $(OUT)/stage1.bin $(OUT)/stage2.elf $(OUT)/stage2.raw $(IMAGES)
+		$(OUT)/stage1.elf $(OUT)/stage1.bin $(OUT)/stage2.elf $(OUT)/stage2.raw $(IMAGES) \
+		$(OUT)/stage1.elf.tmp $(OUT)/stage1.bin.tmp $(OUT)/stage2.elf.tmp $(OUT)/stage2.raw.tmp \
+		$(OUT)/stage2.bin.tmp
 
 -include $(OBJS:.o=.d)

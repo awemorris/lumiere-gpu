@@ -38,8 +38,10 @@ NO_COMPRESSED = os.path.join(SOURCE, os.pardir, "mp1-common", "no-compressed.py"
 CROSS = os.environ.get("CROSS", "riscv64-linux-gnu-")
 CLANG_BIN = os.environ.get("CLANG_BIN", "")
 
-FLAGS = ["-march=rv64ima_zicsr_zifencei", "-mabi=lp64", "-mcmodel=medany",
-         "-ffreestanding", "-fno-pic", "-Os", "-Wall", "-Wextra", "-Werror"]
+# The flags of the loader's Makefile (MP1_CFLAGS of mp1-common/toolchain.mk).
+FLAGS = ["-march=rv64ima_zicsr_zifencei", "-mabi=lp64", "-mcmodel=medany", "-mno-relax",
+         "-ffreestanding", "-fno-pic", "-fno-pie", "-fno-stack-protector", "-fno-asynchronous-unwind-tables",
+         "-Os", "-Wall", "-Wextra", "-Werror"]
 
 COMMON_C = ["sd", "uart", "crc32", "stop"]
 STAGE_OBJECTS = {
@@ -872,7 +874,7 @@ def test_agreement(work):
         expect(loader == expected, "agreement: %s: the loader says %s" % (label, loader))
         expect((said is None) == (expected == "primary"), "agreement: %s: check says %s" % (label, said))
 
-    generator = random.Random(488)
+    generator = random.Random(1)
     good = 0
     bad = 0
     for number in range(600):

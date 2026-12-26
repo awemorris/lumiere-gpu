@@ -6,13 +6,13 @@
  */
 
 /*
- * Bounded FAT directory-name matching for native BIOS loaders.
+ * Bounded FAT directory-name matching.
  */
 
 #ifndef KERN_BOOTLOADER_BIOS_FAT_DIRECTORY_H
 #define KERN_BOOTLOADER_BIOS_FAT_DIRECTORY_H
 
-/* The size of the search state, which the assembly loaders reserve by number. */
+/* The size of the search state. */
 #define ZBL_BIOS_FAT_DIRECTORY_STATE_SIZE 264U
 
 #ifndef __ASSEMBLER__

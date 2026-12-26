@@ -16,6 +16,7 @@
 #
 
 MP1_COMPONENT := sbi
+MP1_LDFLAGS := --gc-sections --no-relax -nostdlib
 include ../mp1-common/toolchain.mk
 
 # The order of the objects is the order of the image.
@@ -36,7 +37,6 @@ OBJS := \
 .PHONY: all check clean
 all: $(OUT)/sbi.bin
 
-$(OUT)/sbi.elf: MP1_LDFLAGS := --gc-sections --no-relax -nostdlib
 $(OUT)/sbi.elf: $(OBJS) link.ld $(MP1_COMMON_DIR)/no-compressed.py
 	$(MP1_LINK)
 
@@ -44,9 +44,11 @@ $(OUT)/sbi.bin: $(OUT)/sbi.elf
 	$(MP1_FLATTEN)
 
 check:
+	$(MP1_CHECK_PATHS)
 	sh tests/sbi-pmp-host-test.sh $(abspath $(OUT))/check/pmp
 
 clean:
-	rm -f $(OBJS) $(OBJS:.o=.d) $(MP1_FLAGS_STAMP) $(MP1_FLAGS_STAMP).new $(OUT)/sbi.elf $(OUT)/sbi.bin
+	rm -f $(OBJS) $(OBJS:.o=.d) $(MP1_FLAGS_STAMP) $(MP1_FLAGS_STAMP).new $(OUT)/sbi.elf $(OUT)/sbi.bin \
+		$(OUT)/sbi.elf.tmp $(OUT)/sbi.bin.tmp
 
 -include $(OBJS:.o=.d)

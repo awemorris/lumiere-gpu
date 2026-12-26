@@ -6,7 +6,7 @@
  */
 
 /*
- * The boot loaders' read-only reader of a GUID partition table.
+ * The boot loader's read-only reader of a GUID partition table.
  *
  * It checks the protective MBR, takes the primary table, or a backup when the
  * primary cannot be used, and then hands out, one at a time and in the table's
@@ -15,7 +15,7 @@
  * nothing is allocated.
  *
  * A table is used only when every one of its used entries is good, as the
- * kernel's reader of the same table also asks, so that the loader does not
+ * zedBSD kernel's reader of the same table also asks, so that the loader does not
  * start a disk whose partitions the kernel then cannot see.
  *
  * The outcomes are those of the FAT32 reader, which the caller goes on with.

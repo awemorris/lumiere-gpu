@@ -2214,7 +2214,7 @@ test_damage(void)
 
 	signal(SIGALRM, alarm_handler);
 	memset(outcome, 0, sizeof(outcome));
-	srand(488);
+	srand(1);
 	for (iteration = 0; iteration < FUZZ_ITERATIONS; iteration++) {
 		changes = 1U + (unsigned)rand() % 4U;
 		for (change = 0; change < changes; change++) {

@@ -6,8 +6,7 @@
  */
 
 /*
- * The kernel image placement contract shared by the riscv64 UEFI loader
- * and the riscv64 HAL.
+ * Where the zedBSD kernel for riscv64 is linked and where it may be placed.
  */
 
 #ifndef KERN_BOOTLOADER_RISCV64_KERNEL_IMAGE_H
@@ -16,9 +15,8 @@
 /*
  * The kernel is linked at one fixed virtual address (zedBSD's platform/riscv64/
  * vmunix.ld) for the physical address RISCV64_KERNEL_LINK_PHYS_START, the
- * first megapage after the firmware's on the emulator's board.  Every
- * section keeps the same distance from the virtual base as from the
- * physical start:
+ * first megapage after the SBI firmware's.  Every section keeps the same
+ * distance from the virtual base as from the physical start:
  *
  *     virtual = RISCV64_KERNEL_LINK_VIRT_BASE
  *               + (linked physical - RISCV64_KERNEL_LINK_PHYS_START)
@@ -34,18 +32,19 @@
 #define RISCV64_KERNEL_LINK_PHYS_START	0x80200000ULL
 
 /*
- * Largest image any placement supports: the HAL's image window maps the
- * first 16 MiB of the image in megapages.  zedBSD's platform/riscv64/vmunix.ld
- * asserts the same size.
+ * Largest image any placement supports: the kernel's first page table maps
+ * the first 16 MiB of the image in megapages.  zedBSD's
+ * platform/riscv64/vmunix.ld asserts the same size.
  */
 #define RISCV64_KERNEL_MAX_BYTES	0x01000000ULL
 
-/* The image starts on a megapage, which the HAL's image window maps. */
+/* The image starts on a megapage, which the kernel's first page table maps. */
 #define RISCV64_KERNEL_PHYS_ALIGN	0x00200000ULL
 
 /*
- * The image lies inside the low 256 GiB of physical space, which the HAL's
- * boot table maps as it is while the image moves to its linked address.
+ * The image lies inside the low 256 GiB of physical space, which the
+ * kernel's boot table maps as it is while the image moves to its linked
+ * address.
  */
 #define RISCV64_KERNEL_PHYS_LIMIT	0x0000004000000000ULL
 

@@ -26,7 +26,7 @@
 /* The length of a FAT volume serial in XXXX-XXXX form. */
 #define ZBL_KERN_CONFIG_FAT_UUID_LENGTH			9
 
-/* The result's layout, which the BIOS loaders' assembly reads by offset. */
+/* The result's layout: the kernel's path, then the record. */
 #define ZBL_KERN_CONFIG_PARAMETER_RECORD_OFFSET 	ZBL_KERN_CONFIG_KERNEL_PATH_STORAGE_SIZE
 #define ZBL_KERN_CONFIG_RESULT_SIZE			(ZBL_KERN_CONFIG_PARAMETER_RECORD_OFFSET + KERN_BOOT_PARAMETER_RECORD_SIZE)
 
@@ -41,7 +41,7 @@
  * holds either a complete result or nothing.
  */
 struct zbl_uefi_kern_config {
-	/* A validated path relative to the selected SimpleFS root. */
+	/* A validated path relative to the root of the boot volume. */
 	char kernel_path[ZBL_KERN_CONFIG_KERNEL_PATH_STORAGE_SIZE];
 	struct kern_boot_parameter_record parameter_record;
 };

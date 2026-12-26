@@ -6,7 +6,7 @@
  */
 
 /*
- * Bounded FAT directory-name matching for native BIOS loaders.
+ * Bounded FAT directory-name matching.
  */
 
 #include "fat-directory.h"

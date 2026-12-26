@@ -6,7 +6,7 @@
  */
 
 /*
- * The restricted ELF64 validation shared by the UEFI loader.
+ * The restricted ELF64 validation of the kernel.
  */
 
 #include "elf64.h"
@@ -16,7 +16,7 @@
  *
  * The window physical address is the linked physical address that the
  * virtual base corresponds to: the linked physical start.  A segment need
- * not start on a page: the HAL maps the image's whole range in one
+ * not start on a page: the kernel maps the image's whole range in one
  * window, so only the image's start is aligned.
  *
  * Values referenced: the System V ABI's ELF machine numbers, 243 for

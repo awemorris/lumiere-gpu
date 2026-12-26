@@ -6,8 +6,7 @@
  */
 
 /*
- * The bounded zedbsd.cfg parsing and boot-parameter assembly shared by the
- * UEFI and the BIOS loaders.
+ * The bounded zedbsd.cfg parsing and boot-parameter assembly.
  */
 
 #include "zedbsd-config.h"

@@ -5,17 +5,18 @@
 # SPDX-License-Identifier: Zlib
 #
 # Tests stage 2 of the Moonphaser SoC v1 boot loader on the host
-# (tests/mp1-stage2-host-test.c and tests/mp1-place.c), and links it for the
-# SoC with the gcc cross tools (CROSS names their prefix, riscv64-linux-gnu-
-# by default) and with clang and LLVM's tools (from CLANG_BIN or the PATH),
-# each when it is there.
+# (tests/mp1-stage2-host-test.c and tests/mp1-place.c), and builds it for the
+# SoC by the loader's Makefile, with the gcc cross tools (CROSS names their
+# prefix, riscv64-linux-gnu- by default) and with clang and LLVM's tools (from
+# CLANG_BIN or the PATH), each when it is there; the files it makes are the
+# ones checked and put on a card.
 #
 #     sh tests/mp1-stage2-host-test.sh WORKDIR
 #
 # WORKDIR is made if it is missing and nothing is removed from it.  The last
 # line is PASS or FAIL; the status is 77 when a tool is missing.  It needs
-# gcc, clang, dtc, mtools, /usr/bin/python3 and at least one of the two sets
-# of tools for the SoC.
+# gcc, clang, make, dtc, mtools, /usr/bin/python3 and at least one of the two
+# sets of tools for the SoC.
 
 set -u
 
@@ -32,7 +33,7 @@ cross=${CROSS:-riscv64-linux-gnu-}
 llvm=${CLANG_BIN:+$CLANG_BIN/}
 export TMPDIR="$work"
 
-for tool in gcc clang dtc mformat mmd mcopy truncate /usr/bin/python3; do
+for tool in gcc clang make dtc mformat mmd mcopy truncate /usr/bin/python3; do
 	if ! command -v "$tool" >/dev/null 2>&1; then
 		echo "SKIP: no $tool"
 		exit 77
@@ -97,7 +98,7 @@ def put(name, data):
         stream.write(data)
 
 
-generator = random.Random(488)
+generator = random.Random(1)
 put("sbi.bin", generator.randbytes(30001))
 ramdisk = generator.randbytes(100003)
 put("ramdisk.img", ramdisk)
@@ -305,55 +306,30 @@ cat >"$out/layout.expected" <<EOF
 EOF
 cmp "$out/out/layout.txt" "$out/layout.expected" || fail "place: layout.txt"
 
-# Links stage 2 and stage 1 for the SoC with each set of tools that is here.
+# Builds both stages for the SoC by the loader's Makefile with each set of tools
+# that is here, checks the files it made and puts the ones the card takes onto a
+# card.  A build that goes well says nothing.
 scanner="$shared_dir/no-compressed.py"
-target_flags="-march=rv64ima_zicsr_zifencei -mabi=lp64 -mcmodel=medany -ffreestanding -fno-pic -Os -Wall -Wextra -Werror -I $loader"
-shared="$loader/fat32-read.c $loader/gpt-read.c $loader/fat-directory.c $shared_dir/fdt-walk.c \
-$loader/zedbsd-config.c $loader/elf64.c"
-common="$loader/sd.c $loader/uart.c $loader/crc32.c $loader/stop.c"
 for name in $found; do
 	out="$work/riscv-$name"
 	mkdir -p "$out" || exit 2
 	if [ "$name" = gcc ]; then
-		compile="${cross}gcc"
-		link="${cross}ld -m elf64lriscv"
-		objcopy="${cross}objcopy"
 		nm="${cross}nm"
 	else
-		compile="${llvm}clang --target=riscv64-unknown-elf"
-		link="${llvm}ld.lld -m elf64lriscv"
-		objcopy="${llvm}llvm-objcopy"
 		nm="${llvm}llvm-nm"
 	fi
-	# GNU ld warns of stage 2's segment that can be written and executed.
-	if $link --help 2>/dev/null | grep -q -e --no-warn-rwx-segments; then
-		link="$link --no-warn-rwx-segments"
-	fi
+	messages=$(timeout 900 env -u MAKEFLAGS -u MFLAGS make -s --no-print-directory -C "$loader" OUT="$out" TOOLCHAIN="$name" 2>&1) \
+		|| fail "$name: build: $messages"
+	[ -z "$messages" ] || fail "$name: messages of the build: $messages"
 	for stage in stage1 stage2; do
-		if [ "$stage" = stage1 ]; then
-			sources="$loader/stage1.S $loader/stage1.c $common"
-		else
-			sources="$loader/stage2.S $loader/stage2.c $loader/boot-plan.c $loader/fdt-fill.c $common $shared"
-		fi
-		objects=""
-		for source in $sources; do
-			object="$out/$stage-$(basename "$source" | tr . -).o"
-			messages=$(timeout 300 $compile $target_flags -c "$source" -o "$object" 2>&1) || fail "$name: compile $source"
-			[ -z "$messages" ] || fail "$name: warnings in $source: $messages"
-			objects="$objects $object"
-		done
-		messages=$(timeout 300 $link -T "$loader/$stage.ld" -o "$out/$stage.elf" $objects 2>&1) || fail "$name: link $stage"
-		[ -z "$messages" ] || fail "$name: link messages of $stage: $messages"
-		timeout 60 $objcopy -O binary "$out/$stage.elf" "$out/$stage.bin" || fail "$name: flatten $stage"
-		undefined=$(timeout 60 $nm -u "$out/$stage.elf")
+		undefined=$(timeout 60 $nm -u "$out/$stage.elf") || fail "$name: nm $stage"
 		[ -z "$undefined" ] || fail "$name: $stage has undefined symbols: $undefined"
-		timeout 60 /usr/bin/python3 -B "$scanner" "$out/$stage.elf" >"$out/$stage.scan" || fail "$name: $stage has compressed instructions"
+		timeout 60 /usr/bin/python3 -B "$scanner" "$out/$stage.elf" || fail "$name: $stage has compressed instructions"
 		echo "$name: $stage is $(stat -c %s "$out/$stage.bin") bytes"
 	done
 	[ "$(stat -c %s "$out/stage2.bin")" -le 491520 ] || fail "$name: stage 2 is too large"
-	timeout 60 /usr/bin/python3 -B "$loader/tools/mp1-stage.py" seal "$out/stage2.bin" "$out/stage2.sealed" || fail "$name: seal"
 	cp --sparse=always "$work/disk.img" "$out/card.img" || fail "$name: copy the card"
-	timeout 120 /usr/bin/python3 -B "$loader/tools/mp1-stage.py" install --stage1 "$out/stage1.bin" --stage2 "$out/stage2.sealed" \
+	timeout 120 /usr/bin/python3 -B "$loader/tools/mp1-stage.py" install --stage1 "$out/stage1.bin" --stage2 "$out/stage2.bin" \
 		"$out/card.img" || fail "$name: install"
 	timeout 120 /usr/bin/python3 -B "$loader/tools/mp1-stage.py" check "$out/card.img" || fail "$name: check"
 done

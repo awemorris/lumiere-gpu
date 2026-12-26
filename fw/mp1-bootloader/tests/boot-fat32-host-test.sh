@@ -7,14 +7,16 @@
 #
 # The riscv64 build is made with the gcc cross compiler (CROSS names its
 # prefix, riscv64-linux-gnu- by default) and also with clang (CLANG, by
-# default clang of CLANG_BIN or of the PATH).  Without clang it runs the rest
-# and exits 77.
-# The FAT32 images are made with mtools (mformat, mmd, mcopy); without them,
-# or without the riscv64 cross compiler, it says so and exits 77.  Nothing is
-# removed: without an OUTDIR a new directory is made under build/tmp each
-# run, and its path is printed; with one, its files are rewritten.  The host
-# build runs with gcc and with clang, both with the address and undefined
-# behaviour sanitizers.  The last line is "PASS" or "FAIL".
+# default clang of CLANG_BIN or of the PATH).  Without that clang it runs the
+# rest and exits 77.
+# The FAT32 images are made with mtools (mformat, mmd, mcopy).  Without them,
+# without the host's gcc or clang, or without the riscv64 cross tools, nothing
+# is run: it says so and exits 77.
+# Nothing is removed: without an OUTDIR a new directory is made under
+# build/tmp each run, and its path is printed; with one, its files are
+# rewritten.  The host build runs with gcc and with clang, both with the
+# address and undefined behaviour sanitizers.  The last line is "PASS" or
+# "FAIL".
 # Copyright (C) 2026 Awe Morris; SPDX-License-Identifier: Zlib
 set -u
 LOADER=$(cd "$(dirname -- "$0")/.." && pwd)
@@ -77,7 +79,10 @@ for cc in gcc clang; do
 done
 
 # The reader and the name search link into one object that needs nothing else.
-RVFLAGS="-march=rv64ima_zicsr_zifencei -mabi=lp64 -ffreestanding -Os -Wall -Wextra -Werror -I$LOADER"
+# They are compiled with the flags of the loader's Makefile, which also turn off
+# what a compiler may do by default.
+RVFLAGS="-march=rv64ima_zicsr_zifencei -mabi=lp64 -mcmodel=medany -mno-relax -ffreestanding -fno-pic -fno-pie"
+RVFLAGS="$RVFLAGS -fno-stack-protector -fno-asynchronous-unwind-tables -Os -Wall -Wextra -Werror -I$LOADER"
 
 # Builds the reader and the name search with one compiler: NAME COMPILER...
 riscv_build() {
@@ -96,8 +101,6 @@ riscv_build() {
 
 riscv_build gcc ${RISCV}gcc
 
-# The loaders are built without position independence and reach anywhere.
-RVFLAGS="$RVFLAGS -mcmodel=medany -fno-pic"
 if command -v "$CLANG" >/dev/null 2>&1; then
     riscv_build clang "$CLANG" --target=riscv64-unknown-elf
 else

@@ -6,7 +6,7 @@
  */
 
 /*
- * The boot loaders' read-only FAT32 reader.
+ * The boot loader's read-only FAT32 reader.
  *
  * It finds the first FAT32 partition of an MBR disk, finds a regular file
  * by its path and reads its bytes.  It is freestanding: the caller supplies

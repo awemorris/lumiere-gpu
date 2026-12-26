@@ -6,7 +6,7 @@
  */
 
 /*
- * The boot loaders' read-only FAT32 reader.
+ * The boot loader's read-only FAT32 reader.
  *
  * It takes a volume apart the way the FAT32 format lays it out: a boot
  * sector that describes it, one or two FATs that chain the clusters, and a
@@ -232,7 +232,7 @@ zbl_fat32_open(
  * Writes a volume's serial in the form XXXX-XXXX.
  *
  * A volume whose boot sector does not mark its serial has none, as the
- * kernel also takes it, so nothing could find the volume by the text.
+ * zedBSD kernel also takes it, so nothing could find the volume by the text.
  */
 enum zbl_fat32_result
 zbl_fat32_uuid(
