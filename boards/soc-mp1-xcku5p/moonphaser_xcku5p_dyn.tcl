@@ -81,16 +81,36 @@ proc _mp1_req_period {clk_obj name} {
 
 set _cpu_period [_mp1_req_period $_cpu_clk "cpu_clk"]
 set _per_period [_mp1_req_period $_per_clk "periph_clk"]
+set _ui_period  [_mp1_req_period $_ui_clk  "ddr4_ui_clk"]
 
-## Continuously scale per->cpu max_delay and u_cpu_cdc Gray bus_skew from real clock periods:
-##   _per_to_cpu_max = min(cpu_period, 5.000): 5.000 ns @ 200 MHz, 3.333 ns @ 300 MHz, 2.500 ns @ 400 MHz
-##   _cpu_cdc_skew   = min(5.000, min(cpu_period, per_period) * 0.75):
-##                     3.750 ns @ 200 MHz, 2.500 ns @ 300 MHz, 1.875 ns @ 400 MHz (strictly < fast clk period)
+## Continuously scale CDC max_delay (0.9x bound, strictly < bound) and Gray bus_skew
+## (0.75x faster clock period, strictly < fast_clk_period):
+##   _cpu_cdc_skew   = min(5.000, min(cpu_period, per_period) * 0.75)
+##                     -> 3.750 ns @ 200 MHz, 2.500 ns @ 300 MHz, 1.875 ns @ 400 MHz
+##   _mig_cdc_skew   = min(ui_period, per_period) * 0.75 -> 2.250 ns @ 333.33 MHz ui_clk
+##   _eth_cdc_skew   = min(8.000, per_period) * 0.75     -> 6.000 ns @ 125 MHz GMII
+##   _per_to_cpu_max = min(min(cpu_period, per_period) * 0.9, 4.500)
+##                     -> 4.500 ns @ 200 MHz, 3.000 ns @ 300 MHz, 2.250 ns @ 400 MHz
+##   _to_per_max     = per_period * 0.9                  -> 9.000 ns @ 100 MHz
+##   _per_to_ui_max  = min(per_period, ui_period) * 0.9  -> 2.700 ns @ 333.33 MHz ui_clk
+##   _eth_max_delay  = min(per_period, 8.000) * 0.9      -> 7.200 ns @ 125 MHz GMII
+##   _per_to_tck_max = min(per_period, 33.333) * 0.9     -> 9.000 ns @ 100 MHz
 set _fast_cpu_per   [expr {$_cpu_period < $_per_period ? $_cpu_period : $_per_period}]
-set _per_to_cpu_max [format "%.3f" [expr {$_cpu_period < 5.000 ? $_cpu_period : 5.000}]]
-set _cpu_cdc_skew   [format "%.3f" [expr {($_fast_cpu_per * 0.75) < 5.000 ? ($_fast_cpu_per * 0.75) : 5.000}]]
+set _fast_ui_per    [expr {$_ui_period  < $_per_period ? $_ui_period  : $_per_period}]
+set _fast_eth_per   [expr {8.000        < $_per_period ? 8.000        : $_per_period}]
+set _fast_tck_per   [expr {33.333       < $_per_period ? 33.333       : $_per_period}]
 
-puts "INFO: \[moonphaser_xcku5p_dyn.tcl\] has_eth=${_has_eth}, cpu_clk=${_cpu_period} ns, periph_clk=${_per_period} ns, per_to_cpu_max=${_per_to_cpu_max} ns, cpu_cdc_skew=${_cpu_cdc_skew} ns"
+set _cpu_cdc_skew   [format "%.3f" [expr {($_fast_cpu_per * 0.75) < 5.000 ? ($_fast_cpu_per * 0.75) : 5.000}]]
+set _mig_cdc_skew   [format "%.3f" [expr {$_fast_ui_per  * 0.75}]]
+set _eth_cdc_skew   [format "%.3f" [expr {$_fast_eth_per * 0.75}]]
+
+set _per_to_cpu_max [format "%.3f" [expr {($_fast_cpu_per * 0.90) < 4.500 ? ($_fast_cpu_per * 0.90) : 4.500}]]
+set _to_per_max     [format "%.3f" [expr {$_per_period   * 0.90}]]
+set _per_to_ui_max  [format "%.3f" [expr {$_fast_ui_per  * 0.90}]]
+set _eth_max_delay  [format "%.3f" [expr {$_fast_eth_per * 0.90}]]
+set _per_to_tck_max [format "%.3f" [expr {$_fast_tck_per * 0.90}]]
+
+puts "INFO: \[moonphaser_xcku5p_dyn.tcl\] has_eth=${_has_eth}, cpu=${_cpu_period}ns, per=${_per_period}ns, ui=${_ui_period}ns, per_to_cpu=${_per_to_cpu_max}ns, to_per=${_to_per_max}ns, per_to_ui=${_per_to_ui_max}ns, cpu_skew=${_cpu_cdc_skew}ns, mig_skew=${_mig_cdc_skew}ns, eth_skew=${_eth_cdc_skew}ns"
 
 proc _mp1_max_delay {src dst val} {
 	if {[llength $src] > 0 && [llength $dst] > 0} {
@@ -106,20 +126,20 @@ proc _mp1_bus_skew {src_pat dst_pat val} {
 	}
 }
 
-## Core active CDC clock pairs
+## Core active CDC clock pairs (strictly < domain period bound)
 _mp1_max_delay $_per_clk     $_cpu_clk     $_per_to_cpu_max
-_mp1_max_delay $_cpu_clk     $_per_clk     $_per_period
-_mp1_max_delay $_per_clk     $_ui_clk       5.000
-_mp1_max_delay $_ui_clk      $_per_clk     $_per_period
-_mp1_max_delay $_tck_dbg_clk $_per_clk     $_per_period
-_mp1_max_delay $_per_clk     $_tck_dbg_clk 10.000
+_mp1_max_delay $_cpu_clk     $_per_clk     $_to_per_max
+_mp1_max_delay $_per_clk     $_ui_clk      $_per_to_ui_max
+_mp1_max_delay $_ui_clk      $_per_clk     $_to_per_max
+_mp1_max_delay $_tck_dbg_clk $_per_clk     $_to_per_max
+_mp1_max_delay $_per_clk     $_tck_dbg_clk $_per_to_tck_max
 
 ## Ethernet CDC clock pairs (when ENABLE_ETH=1) or false path on unused gtx_clk (when ENABLE_ETH=0)
 if {$_has_eth} {
-	_mp1_max_delay $_per_clk     $_gtx_clk      8.000
-	_mp1_max_delay $_gtx_clk     $_per_clk      8.000
-	_mp1_max_delay $_per_clk     $_eth_rx_clk   8.000
-	_mp1_max_delay $_eth_rx_clk  $_per_clk      8.000
+	_mp1_max_delay $_per_clk     $_gtx_clk      $_eth_max_delay
+	_mp1_max_delay $_gtx_clk     $_per_clk      $_eth_max_delay
+	_mp1_max_delay $_per_clk     $_eth_rx_clk   $_eth_max_delay
+	_mp1_max_delay $_eth_rx_clk  $_per_clk      $_eth_max_delay
 } else {
 	if {[llength $_gtx_clk] > 0} {
 		set_false_path -from $_gtx_clk
@@ -160,30 +180,30 @@ if {[llength $_pcie_usr_clk] > 0} {
 	set_clock_groups -asynchronous -group $_pcie_ref_clk
 }
 
-## 27 Gray-code CDC bus skew constraints
-## 1..10: u_cpu_cdc (5 AXI4 channels x 2 directions, 4-bit Gray; min(cpu_period, 5.000) ns)
+## Gray-code CDC bus skew constraints (20 core + 7 ETH when ENABLE_ETH=1; all 0.75x fast clock period)
+## 1..10: u_cpu_cdc (5 AXI4 channels x 2 directions, 4-bit Gray; _cpu_cdc_skew = min(5.0, fast_cpu_per*0.75))
 foreach _ch {aw ar b g_dist.w g_dist.r} {
 	_mp1_bus_skew "u_cpu_cdc/${_ch}/w_gray_reg\[*\]" "u_cpu_cdc/${_ch}/r_wgray1_reg\[*\]" $_cpu_cdc_skew
 	_mp1_bus_skew "u_cpu_cdc/${_ch}/r_gray_reg\[*\]" "u_cpu_cdc/${_ch}/w_rgray1_reg\[*\]" $_cpu_cdc_skew
 }
 
-## 11..20: u_mig/u_cdc (5 AXI4 channels x 2 directions, 5-bit Gray; 3.0 ns)
+## 11..20: u_mig/u_cdc (5 AXI4 channels x 2 directions, 5-bit Gray; _mig_cdc_skew = fast_ui_per*0.75 = 2.250 ns)
 foreach _ch {aw ar b g_dist.w g_dist.r} {
-	_mp1_bus_skew "u_mig/u_cdc/${_ch}/w_gray_reg\[*\]" "u_mig/u_cdc/${_ch}/r_wgray1_reg\[*\]" 3.000
-	_mp1_bus_skew "u_mig/u_cdc/${_ch}/r_gray_reg\[*\]" "u_mig/u_cdc/${_ch}/w_rgray1_reg\[*\]" 3.000
+	_mp1_bus_skew "u_mig/u_cdc/${_ch}/w_gray_reg\[*\]" "u_mig/u_cdc/${_ch}/r_wgray1_reg\[*\]" $_mig_cdc_skew
+	_mp1_bus_skew "u_mig/u_cdc/${_ch}/r_gray_reg\[*\]" "u_mig/u_cdc/${_ch}/w_rgray1_reg\[*\]" $_mig_cdc_skew
 }
 
 if {$_has_eth} {
-	## 21..24: g_eth.u_eth TX & RX async FIFOs (12-bit / 11-bit Gray; 8.0 ns)
-	_mp1_bus_skew {g_eth.u_eth/u_tx_cdc/g_w_srst.w_gray_reg[*]} {g_eth.u_eth/u_tx_cdc/r_wgray1_reg[*]}          8.000
-	_mp1_bus_skew {g_eth.u_eth/u_tx_cdc/r_gray_reg[*]}          {g_eth.u_eth/u_tx_cdc/g_w_srst.w_rgray1_reg[*]} 8.000
-	_mp1_bus_skew {g_eth.u_eth/u_rx_cdc/g_w_arst.w_gray_reg[*]} {g_eth.u_eth/u_rx_cdc/r_wgray1_reg[*]}          8.000
-	_mp1_bus_skew {g_eth.u_eth/u_rx_cdc/r_gray_reg[*]}          {g_eth.u_eth/u_rx_cdc/g_w_arst.w_rgray1_reg[*]} 8.000
+	## 21..24: g_eth.u_eth TX & RX async FIFOs (12-bit / 11-bit Gray; _eth_cdc_skew = fast_eth_per*0.75 = 6.000 ns)
+	_mp1_bus_skew {g_eth.u_eth/u_tx_cdc/g_w_srst.w_gray_reg[*]} {g_eth.u_eth/u_tx_cdc/r_wgray1_reg[*]}          $_eth_cdc_skew
+	_mp1_bus_skew {g_eth.u_eth/u_tx_cdc/r_gray_reg[*]}          {g_eth.u_eth/u_tx_cdc/g_w_srst.w_rgray1_reg[*]} $_eth_cdc_skew
+	_mp1_bus_skew {g_eth.u_eth/u_rx_cdc/g_w_arst.w_gray_reg[*]} {g_eth.u_eth/u_rx_cdc/r_wgray1_reg[*]}          $_eth_cdc_skew
+	_mp1_bus_skew {g_eth.u_eth/u_rx_cdc/r_gray_reg[*]}          {g_eth.u_eth/u_rx_cdc/g_w_arst.w_rgray1_reg[*]} $_eth_cdc_skew
 
-	## 25..27: g_eth.u_eth TX EOF, TX wire-done, and RX speed Gray counters (12-bit / 14-bit; 8.0 ns)
-	_mp1_bus_skew {g_eth.u_eth/tx_eof_gray_q_reg[*]}       {g_eth.u_eth/tx_eof_g1_reg[*]}       8.000
-	_mp1_bus_skew {g_eth.u_eth/tx_wire_done_gray_q_reg[*]} {g_eth.u_eth/tx_wire_done_g1_reg[*]} 8.000
-	_mp1_bus_skew {g_eth.u_eth/rx_spd_gray_q_reg[*]}       {g_eth.u_eth/rx_spd_g1_reg[*]}       8.000
+	## 25..27: g_eth.u_eth TX EOF, TX wire-done, and RX speed Gray counters (12-bit / 14-bit; _eth_cdc_skew = 6.000 ns)
+	_mp1_bus_skew {g_eth.u_eth/tx_eof_gray_q_reg[*]}       {g_eth.u_eth/tx_eof_g1_reg[*]}       $_eth_cdc_skew
+	_mp1_bus_skew {g_eth.u_eth/tx_wire_done_gray_q_reg[*]} {g_eth.u_eth/tx_wire_done_g1_reg[*]} $_eth_cdc_skew
+	_mp1_bus_skew {g_eth.u_eth/rx_spd_gray_q_reg[*]}       {g_eth.u_eth/rx_spd_g1_reg[*]}       $_eth_cdc_skew
 }
 
 ## ============================================================================

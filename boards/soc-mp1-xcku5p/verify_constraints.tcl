@@ -6,28 +6,27 @@
 ## build Tcl) — NOT via read_xdc -unmanaged — so any `error` immediately aborts
 ## the Vivado build with a non-zero exit code.
 ##
-## Design principle (Independent Invariant Checking):
-##   This script does NOT duplicate constraint-generation formulas from
-##   moonphaser_xcku5p_dyn.tcl. Instead, it resolves actual clock periods directly
-##   from the synthesized/routed design (`get_clocks` / `get_property PERIOD`,
-##   aborting immediately if any required clock is missing) and enforces the
-##   independent hardware CDC invariants:
-##     - Gray CDC bus_skew: 0 < req <= min(src_period, dst_period) (and slack > 0
-##       post-route, guaranteeing actual_skew < min(src_period, dst_period))
-##     - Bounded CDC max_delay -datapath_only: 0 < req <= dst/domain bound,
-##       verified in BOTH write_xdc and report_clock_interaction
-##       ("Max Delay Datapath Only", not overridden by false_path/clock_groups)
-##     - SDIO & ETH I/O delays and SDIO multicycle: exact counts AND exact values
-##     - DDR4 MIG ui_clk (`mmcm_clkout0`) and `per <-> ui` pairs are unconditionally
-##       mandatory (never silently skipped if DDR clock name changes)
-##     - `get_msg_config -id {Common 17-1548} -count` == 0 (errors never swallowed)
-##
-## Note on future GPU / PCIe builds:
-##   Current verification covers CPU + DDR4 + SDIO + JTAG + optional ETH
-##   (ENABLE_GPU=0, ENABLE_PCIERP=0). Before running any ENABLE_GPU=1 or
-##   ENABLE_PCIERP=1 bitstream build, extend this file with GPU (per<->gpu,
-##   gpu<->pclk, gpu<->tck, HDMI TMDS multicycle) and PCIe (per<->pcie_usr,
-##   pcie_usr->cpu) clock-pair and bus-skew checks.
+## Design principle (Strict Independent Invariant Checking):
+##   Does NOT duplicate constraint-generation formulas from moonphaser_xcku5p_dyn.tcl.
+##   Resolves actual clock periods directly from the design (`get_clocks` /
+##   `get_property PERIOD`, aborting immediately if any required clock is missing)
+##   and enforces strict hardware invariants:
+##     1. GPU/PCIe guard: immediately aborts if ENABLE_GPU=1 or ENABLE_PCIERP=1
+##        (extend this script before enabling GPU or PCIe builds).
+##     2. Exception count guard: exact counts for set_clock_groups (0),
+##        set_multicycle_path (4), and non-dbg_hub set_false_path (28), plus
+##        ETH-specific false-path polarity (eth_rst_n/eth_tx_clk vs gtx_clk).
+##     3. Gray CDC set_bus_skew: all 27 (ETH=1) or 20 (ETH=0) unique canonical IDs,
+##        strict -from/-to direction match (rejects swapped src/dst), 0 duplicates,
+##        0 unknown rows (dbg_hub permitted post-route), and STRICT `< period`
+##        (`0 < req < min(src_period, dst_period)`, equality `==` is an error!).
+##     4. Bounded CDC set_max_delay -datapath_only: all 10 (ETH=1) or 6 (ETH=0)
+##        clock pairs (DDR4 `per <-> ui` unconditionally mandatory), STRICT `< bound`
+##        (`req >= bound` is an error!) in BOTH write_xdc and report_clock_interaction
+##        ("Max Delay Datapath Only", endpoints > 0, and WNS >= 0 post-route).
+##     5. SDIO & ETH I/O delays and SDIO multicycle: exact counts, exact values,
+##        per-port coverage (`sd_cmd` + `sd_dat[*]`), and `-clock_fall` on SDIO input.
+##     6. `get_msg_config -id {Common 17-1548} -count` == 0 (never swallows errors).
 
 proc _mp1_clk_name_of_pin {pat} {
 	set pins [get_pins -quiet -hier -filter "NAME =~ $pat"]
@@ -41,7 +40,6 @@ proc _mp1_clk_name_of_pin {pat} {
 	return [get_property -quiet NAME [lindex $clks 0]]
 }
 
-## Resolve required clock object and its real PERIOD; abort immediately on failure.
 proc _mp1_req_clk_period_by_pin {pat label} {
 	set pins [get_pins -quiet -hier -filter "NAME =~ $pat"]
 	if {[llength $pins] == 0} {
@@ -118,6 +116,42 @@ proc _mp1_extract_opt_arg {line opt} {
 	return [string range $line $start [expr {$pos - 1}]]
 }
 
+## Extract the Nth (0-indexed) balanced [get_cells ...] expression from a multi-line block.
+proc _mp1_extract_nth_bracket {text nth} {
+	set len [string length $text]
+	set pos 0
+	set found 0
+	while {$pos < $len} {
+		set idx [string first "\[get_cells" $text $pos]
+		if {$idx < 0} {
+			return ""
+		}
+		set p $idx
+		set depth 0
+		while {$p < $len} {
+			set c [string index $text $p]
+			if {$c eq "\["} {
+				incr depth
+			} elseif {$c eq "\]"} {
+				incr depth -1
+				if {$depth == 0} {
+					if {$found == $nth} {
+						return [string range $text $idx $p]
+					}
+					incr found
+					set pos [expr {$p + 1}]
+					break
+				}
+			}
+			incr p
+		}
+		if {$depth != 0} {
+			return ""
+		}
+	}
+	return ""
+}
+
 proc _mp1_arg_matches_clk {arg tokens} {
 	if {$arg eq ""} {
 		return 0
@@ -141,9 +175,9 @@ proc _mp1_arg_matches_clk {arg tokens} {
 	return 0
 }
 
-## Canonical list of MP1 Gray CDC set_bus_skew specs with INDEPENDENT upper bounds:
-##   {key src_sub dst_sub max_allowed_skew}
-## where max_allowed_skew = min(src_clk_period, dst_clk_period).
+## Canonical list of MP1 Gray CDC set_bus_skew specs with STRICT upper bounds:
+##   {key src_sub dst_sub strict_bound}
+## Requirement must satisfy 0.0 < req < strict_bound (strict_bound = min(src_period, dst_period)).
 proc _mp1_canonical_bus_skew_specs {has_eth cpu_period per_period ui_period gtx_period eth_rx_period} {
 	set cpu_bound [_mp1_min2 $cpu_period $per_period]
 	set mig_bound [_mp1_min2 $ui_period  $per_period]
@@ -170,22 +204,22 @@ proc _mp1_canonical_bus_skew_specs {has_eth cpu_period per_period ui_period gtx_
 	return $specs
 }
 
-## Match a set_bus_skew line or bus_skew.rpt block against canonical specs.
-## Returns {key max_allowed_skew} if matched, "dbg_hub" if dbg_hub, or "" if unknown.
-proc _mp1_match_bus_skew_spec {text specs} {
+## Direction-sensitive match of separate from_text and to_text against canonical specs.
+## Returns {key strict_bound} if matched, "dbg_hub" if dbg_hub, or "" if unknown/reversed.
+proc _mp1_match_bus_skew_dir {from_text to_text specs} {
 	foreach sp $specs {
-		lassign $sp key src_sub dst_sub max_bound
-		if {[string first $src_sub $text] >= 0 && [string first $dst_sub $text] >= 0} {
-			return [list $key $max_bound]
+		lassign $sp key src_sub dst_sub strict_bound
+		if {[string first $src_sub $from_text] >= 0 && [string first $dst_sub $to_text] >= 0} {
+			return [list $key $strict_bound]
 		}
 	}
-	if {[string match "*BSCANID.u_xsdbm_id*" $text] || [string match "*dbg_hub*" $text]} {
+	if {([string match "*BSCANID.u_xsdbm_id*" $from_text] || [string match "*dbg_hub*" $from_text]) &&
+	    ([string match "*BSCANID.u_xsdbm_id*" $to_text]   || [string match "*dbg_hub*" $to_text])} {
 		return "dbg_hub"
 	}
 	return ""
 }
 
-## Find matching set_max_delay -datapath_only in XDC and return its numeric value (or "" if missing).
 proc _mp1_xdc_max_delay_val {xdc_lines src_tokens dst_tokens} {
 	foreach line $xdc_lines {
 		if {![regexp {^\s*set_max_delay\M} $line]} continue
@@ -203,9 +237,18 @@ proc _mp1_xdc_max_delay_val {xdc_lines src_tokens dst_tokens} {
 	return ""
 }
 
+## Check that a get_ports expression covers sd_cmd AND sd_dat[*] (or all 4 sd_dat[0..3]).
+proc _mp1_sdio_ports_complete {line} {
+	set has_cmd [regexp {\msd_cmd\M} $line]
+	set has_dat_wild [regexp {sd_dat\[\*\]} $line]
+	set has_dat_all [expr {[regexp {sd_dat\[0\]} $line] && [regexp {sd_dat\[1\]} $line] &&
+	                       [regexp {sd_dat\[2\]} $line] && [regexp {sd_dat\[3\]} $line]}]
+	return [expr {$has_cmd && ($has_dat_wild || $has_dat_all)}]
+}
+
 ## Verify report_clock_interaction table for all expected CDC clock pairs:
 ##   - Every pair present with Inter-Clock Constraints == "Max Delay Datapath Only"
-##   - 0.0 < req <= max_allowed_req (independent clock-period bound)
+##   - STRICT 0.0 < req < strict_bound (equality `==` is an error!)
 ##   - Endpoints > 0; at post_route: WNS >= 0.0 and failing endpoints == 0.
 proc mp1_check_clock_interaction {stage out req_ci_pairs has_eth gtx_name} {
 	set ci_path [file join $out "${stage}_clock_interaction.rpt"]
@@ -232,7 +275,7 @@ proc mp1_check_clock_interaction {stage out req_ci_pairs has_eth gtx_name} {
 
 	set checked 0
 	foreach p $req_ci_pairs {
-		lassign $p src_clk dst_clk max_req label
+		lassign $p src_clk dst_clk strict_bound label
 		set k "${src_clk}|${dst_clk}"
 		if {![info exists ci_rows($k)]} {
 			lappend errs "clock_interaction missing pair $label ($src_clk -> $dst_clk)"
@@ -243,8 +286,8 @@ proc mp1_check_clock_interaction {stage out req_ci_pairs has_eth gtx_name} {
 			lappend errs "clock_interaction pair $label ($src_clk -> $dst_clk) is NOT 'Max Delay Datapath Only' (row: [string trim $rest])"
 			continue
 		}
-		if {$req <= 0.0 || [expr {$req > ($max_req + 0.01)}]} {
-			lappend errs "clock_interaction pair $label req=${req}ns exceeds bound ${max_req}ns"
+		if {$req <= 0.0 || [expr {$req >= $strict_bound}]} {
+			lappend errs "clock_interaction pair $label req=${req}ns not strictly < bound ${strict_bound}ns"
 		}
 		if {$tot_ep <= 0} {
 			lappend errs "clock_interaction pair $label has 0 endpoints"
@@ -289,14 +332,18 @@ proc mp1_check_constraints {stage out} {
 		lappend errs "Common 17-1548 count=$cnt_1548 (expected 0)"
 	}
 
-	## 2. Detect optional blocks & resolve ALL required clock periods independently (no silent fallback!)
-	set has_eth      [expr {[llength [get_cells -quiet -hier -filter {NAME =~ *g_eth.u_eth* || NAME =~ u_eth}]] > 0}]
+	## 2. Detect optional blocks; ABORT immediately if GPU or PCIe is enabled (checks not yet implemented)
 	set has_gpu      [expr {[llength [get_cells -quiet -hier -filter {NAME =~ *g_gpu.u_gpu*}]] > 0}]
+	set has_pcierp   [expr {[llength [get_cells -quiet -hier -filter {NAME =~ *g_pcierp.u_pcierp* || NAME =~ *u_pcie_rp*}]] > 0 || [llength [get_ports -quiet pcie_refclk_p]] > 0}]
+	if {$has_gpu || $has_pcierp} {
+		error "vivado-build: ERROR: verify_constraints.tcl does not yet implement GPU/PCIe CDC checks (has_gpu=$has_gpu has_pcierp=$has_pcierp); extend verify_constraints.tcl before enabling GPU or PCIe"
+	}
+
+	set has_eth      [expr {[llength [get_cells -quiet -hier -filter {NAME =~ *g_eth.u_eth* || NAME =~ u_eth}]] > 0}]
 	set has_jtag_dbg [expr {[llength [get_pins  -quiet -hier -filter {NAME =~ *u_jtag_dbg/bscan_dbg/TCK}]] > 0}]
 
 	lassign [_mp1_req_clk_period_by_pin {*u_clk/mmcm_soc/CLKOUT2} "periph_clk"] per_name per_period
 	lassign [_mp1_req_clk_period_by_pin {*u_clk/mmcm_soc/CLKOUT1} "cpu_clk"]    cpu_name cpu_period
-	## DDR4 MIG ui_clk (`mmcm_clkout0`) is unconditionally mandatory (never silently skipped!)
 	set ui_period [_mp1_req_clk_period_by_name "mmcm_clkout0" "ddr4_ui_clk"]
 
 	set tck_dbg_period 0.0
@@ -321,7 +368,58 @@ proc mp1_check_constraints {stage out} {
 	close $fh
 	set xdc_lines [split $xdc_text "\n"]
 
-	## 4. Verify all 27 (ETH=1) or 20 (ETH=0) unique MP1 Gray set_bus_skew IDs & independent bounds
+	## 4. Strict exception count checks (set_clock_groups, set_multicycle_path, set_false_path)
+	set cnt_cg_all   0
+	set cnt_mc_all   0
+	set cnt_fp_non   0
+	set cnt_fp_dbg   0
+	set cnt_fp_eth_p 0
+	set cnt_fp_gtx   0
+	foreach line $xdc_lines {
+		if {[regexp {^\s*set_clock_groups\M} $line]} {
+			incr cnt_cg_all
+		} elseif {[regexp {^\s*set_multicycle_path\M} $line]} {
+			incr cnt_mc_all
+		} elseif {[regexp {^\s*set_false_path\M} $line]} {
+			if {[string match "*BSCANID.u_xsdbm_id*" $line] ||
+			    [string match "*SUBCORE_FIFO.*rdfifo_inst*" $line] ||
+			    [string match "*SUBCORE_FIFO.*wrfifo_inst*" $line]} {
+				incr cnt_fp_dbg
+			} else {
+				incr cnt_fp_non
+				if {[regexp {\m(?:eth_rst_n|eth_tx_clk)\M} $line]} {
+					incr cnt_fp_eth_p
+				}
+				if {[string match "*u_clk/mmcm_px_eth/CLKOUT2*" $line]} {
+					incr cnt_fp_gtx
+				}
+			}
+		}
+	}
+	if {$cnt_cg_all != 0} {
+		lappend errs "unexpected set_clock_groups count=$cnt_cg_all (expected 0)"
+	}
+	if {$cnt_mc_all != 4} {
+		lappend errs "unexpected total set_multicycle_path count=$cnt_mc_all (expected 4)"
+	}
+	## Non-dbg_hub set_false_path = 14 MIG + 6 board static + 6 unused GPU/HDMI + 2 ETH/gtx = 28
+	if {$cnt_fp_non != 28} {
+		lappend errs "unexpected non-dbg_hub set_false_path count=$cnt_fp_non (expected 28)"
+	}
+	if {$stage eq "post_synth" && $cnt_fp_dbg != 0} {
+		lappend errs "unexpected dbg_hub set_false_path at post_synth count=$cnt_fp_dbg (expected 0)"
+	}
+	set exp_fp_eth_p [expr {$has_eth ? 2 : 0}]
+	set exp_fp_gtx   [expr {$has_eth ? 0 : 2}]
+	if {$cnt_fp_eth_p != $exp_fp_eth_p} {
+		lappend errs "ETH port set_false_path count=$cnt_fp_eth_p (expected $exp_fp_eth_p)"
+	}
+	if {$cnt_fp_gtx != $exp_fp_gtx} {
+		lappend errs "unused gtx_clk set_false_path count=$cnt_fp_gtx (expected $exp_fp_gtx)"
+	}
+
+	## 5. Verify all 27 (ETH=1) or 20 (ETH=0) unique MP1 Gray set_bus_skew IDs,
+	##    STRICT -from/-to direction match, and STRICT `< period` bound
 	set bs_specs [_mp1_canonical_bus_skew_specs $has_eth $cpu_period $per_period $ui_period $gtx_period $eth_rx_period]
 	array set bs_seen {}
 	foreach sp $bs_specs {
@@ -331,21 +429,23 @@ proc mp1_check_constraints {stage out} {
 	set cnt_bs_unk 0
 	foreach line $xdc_lines {
 		if {![regexp {^\s*set_bus_skew\M} $line]} continue
-		set m [_mp1_match_bus_skew_spec $line $bs_specs]
+		set from_arg [_mp1_extract_opt_arg $line "-from"]
+		set to_arg   [_mp1_extract_opt_arg $line "-to"]
+		set m [_mp1_match_bus_skew_dir $from_arg $to_arg $bs_specs]
 		if {$m eq "dbg_hub"} {
 			incr cnt_bs_dbg
 		} elseif {$m eq ""} {
 			incr cnt_bs_unk
 		} else {
-			lassign $m key max_bound
+			lassign $m key strict_bound
 			incr bs_seen($key)
 			if {$bs_seen($key) > 1} {
 				lappend errs "duplicate set_bus_skew '$key' (count=$bs_seen($key))"
 			}
 			if {![regexp {([-+]?[0-9]+(?:\.[0-9]+)?)\s*$} $line -> req_val]} {
 				lappend errs "set_bus_skew '$key' missing numeric requirement"
-			} elseif {$req_val <= 0.0 || [expr {$req_val > ($max_bound + 0.001)}]} {
-				lappend errs "set_bus_skew '$key' req=${req_val}ns exceeds clock-period bound ${max_bound}ns"
+			} elseif {$req_val <= 0.0 || [expr {$req_val >= $strict_bound}]} {
+				lappend errs "set_bus_skew '$key' req=${req_val}ns not strictly < clock-period bound ${strict_bound}ns"
 			}
 		}
 	}
@@ -360,10 +460,10 @@ proc mp1_check_constraints {stage out} {
 	}
 	set exp_bs_mp1 [llength $bs_specs]
 	if {$cnt_bs_unk != 0} {
-		lappend errs "unexpected non-MP1/non-dbg_hub set_bus_skew count=$cnt_bs_unk (expected 0)"
+		lappend errs "unexpected or reversed-direction set_bus_skew count=$cnt_bs_unk (expected 0)"
 	}
 
-	## 5. Check set_max_delay -datapath_only directed clock pairs against independent period bounds
+	## 6. Check set_max_delay -datapath_only directed clock pairs with STRICT `< bound`
 	set per_toks    [list "u_clk/mmcm_soc/CLKOUT2"    $per_name]
 	set cpu_toks    [list "u_clk/mmcm_soc/CLKOUT1"    $cpu_name]
 	set gtx_toks    [list "u_clk/mmcm_px_eth/CLKOUT2" $gtx_name]
@@ -372,9 +472,8 @@ proc mp1_check_constraints {stage out} {
 	set eth_rx_toks [list "eth_rx_clk"]
 
 	set per_to_cpu_lim [_mp1_min2 $cpu_period $per_period]
-	set per_to_ui_lim  [_mp1_min2 $per_period 5.000]
+	set per_to_ui_lim  [_mp1_min2 $per_period $ui_period]
 
-	## Core + DDR4 MIG pairs are unconditionally mandatory
 	set req_pairs [list \
 		[list $per_toks $cpu_toks $per_to_cpu_lim "per->cpu"] \
 		[list $cpu_toks $per_toks $per_period     "cpu->per"] \
@@ -412,12 +511,12 @@ proc mp1_check_constraints {stage out} {
 
 	set matched_pairs 0
 	foreach p $req_pairs {
-		lassign $p s_toks d_toks max_val label
+		lassign $p s_toks d_toks strict_bound label
 		set got_val [_mp1_xdc_max_delay_val $xdc_lines $s_toks $d_toks]
 		if {$got_val eq ""} {
 			lappend errs "missing set_max_delay -datapath_only pair $label"
-		} elseif {![string is double -strict $got_val] || $got_val <= 0.0 || [expr {$got_val > ($max_val + 0.01)}]} {
-			lappend errs "set_max_delay pair $label val=${got_val}ns exceeds bound ${max_val}ns"
+		} elseif {![string is double -strict $got_val] || $got_val <= 0.0 || [expr {$got_val >= $strict_bound}]} {
+			lappend errs "set_max_delay pair $label val=${got_val}ns not strictly < bound ${strict_bound}ns"
 		} else {
 			incr matched_pairs
 		}
@@ -432,7 +531,8 @@ proc mp1_check_constraints {stage out} {
 		}
 	}
 
-	## 6. Verify set_input_delay, set_output_delay, and set_multicycle_path COUNTS AND VALUES
+	## 7. Verify SDIO & ETH set_input_delay / set_output_delay / set_multicycle_path:
+	##    exact counts, exact values, per-port coverage (sd_cmd + sd_dat[*]), and -clock_fall
 	set sd_in_max 0; set sd_in_min 0; set sd_in_cnt 0
 	set sd_out_max 0; set sd_out_min 0; set sd_out_cnt 0
 	set sd_mc_se 0; set sd_mc_he 0; set sd_mc_ss 0; set sd_mc_hs 0; set sd_mc_cnt 0
@@ -443,6 +543,12 @@ proc mp1_check_constraints {stage out} {
 		if {[regexp {^\s*set_input_delay\M} $line]} {
 			if {[regexp -- {-clock\s+\{?sd_clk_out\}?\M} $line]} {
 				incr sd_in_cnt
+				if {![regexp -- {-clock_fall\M} $line]} {
+					lappend errs "SDIO set_input_delay missing -clock_fall: [string trim $line]"
+				}
+				if {![_mp1_sdio_ports_complete $line]} {
+					lappend errs "SDIO set_input_delay missing sd_cmd or sd_dat\[*\]: [string trim $line]"
+				}
 				if {[regexp -- {-max\s+([-+]?[0-9]+(?:\.[0-9]+)?)\M} $line -> v] && [expr {abs($v - 14.000) <= 0.001}]} {
 					incr sd_in_max
 				} elseif {[regexp -- {-min\s+([-+]?[0-9]+(?:\.[0-9]+)?)\M} $line -> v] && [expr {abs($v - 0.000) <= 0.001}]} {
@@ -463,6 +569,9 @@ proc mp1_check_constraints {stage out} {
 		} elseif {[regexp {^\s*set_output_delay\M} $line]} {
 			if {[regexp -- {-clock\s+\{?sd_clk_out\}?\M} $line]} {
 				incr sd_out_cnt
+				if {![_mp1_sdio_ports_complete $line]} {
+					lappend errs "SDIO set_output_delay missing sd_cmd or sd_dat\[*\]: [string trim $line]"
+				}
 				if {[regexp -- {-max\s+([-+]?[0-9]+(?:\.[0-9]+)?)\M} $line -> v] && [expr {abs($v - 5.000) <= 0.001}]} {
 					incr sd_out_max
 				} elseif {[regexp -- {-min\s+([-+]?[0-9]+(?:\.[0-9]+)?)\M} $line -> v] && [expr {abs($v - (-5.000)) <= 0.001}]} {
@@ -517,7 +626,7 @@ proc mp1_check_constraints {stage out} {
 		lappend errs "ETH set_output_delay invalid (cnt=$eth_out_cnt max2=$eth_out_max min0=$eth_out_min; expected $exp_eth_io/$exp_eth_ea/$exp_eth_ea)"
 	}
 
-	## 7. Verify SDIO, JTAG, and ETH clock presence/absence
+	## 8. Verify SDIO, JTAG, and ETH clock presence/absence
 	if {[llength [get_clocks -quiet sd_clk_out]] != 1} {
 		lappend errs "sd_clk_out clock missing"
 	}
@@ -542,15 +651,21 @@ proc mp1_check_constraints {stage out} {
 		error "vivado-build: ERROR: mp1_check_constraints ($stage) FAILED: [join $errs {; }]"
 	}
 
-	## 8. Verify report_clock_interaction (Max Delay Datapath Only, independent bounds, WNS >= 0 post-route)
+	## 9. Verify report_clock_interaction (Max Delay Datapath Only, STRICT < bound, WNS >= 0 post-route)
 	set ci_ok [mp1_check_clock_interaction $stage $out $req_ci_pairs $has_eth $gtx_name]
 
-	puts [format "vivado-build: mp1_check_constraints (%s) PASSED (has_eth=%d cpu=%.3fns per=%.3fns ui=%.3fns mp1_bus_skew=%d/%d dbg_hub=%d max_delay_xdc=%d/%d ci_pairs=%d/%d sd_io=%d/%d/%d eth_io=%d/%d Common_17-1548=%d)" \
-		$stage $has_eth $cpu_period $per_period $ui_period $cnt_bs_mp1 $exp_bs_mp1 $cnt_bs_dbg $matched_pairs $exp_pairs $ci_ok $exp_pairs $sd_in_cnt $sd_out_cnt $sd_mc_cnt $eth_in_cnt $eth_out_cnt $cnt_1548]
+	puts [format "vivado-build: mp1_check_constraints (%s) PASSED (has_eth=%d cpu=%.3fns per=%.3fns ui=%.3fns mp1_bus_skew=%d/%d dbg_hub=%d max_delay_xdc=%d/%d ci_pairs=%d/%d fp=%d+%ddbg mc=%d cg=%d sd_io=%d/%d/%d eth_io=%d/%d Common_17-1548=%d)" \
+		$stage $has_eth $cpu_period $per_period $ui_period $cnt_bs_mp1 $exp_bs_mp1 $cnt_bs_dbg $matched_pairs $exp_pairs $ci_ok $exp_pairs $cnt_fp_non $cnt_fp_dbg $cnt_mc_all $cnt_cg_all $sd_in_cnt $sd_out_cnt $sd_mc_cnt $eth_in_cnt $eth_out_cnt $cnt_1548]
 }
 
 proc mp1_check_bus_skew_slack {out} {
-	set has_eth    [expr {[llength [get_cells -quiet -hier -filter {NAME =~ *g_eth.u_eth* || NAME =~ u_eth}]] > 0}]
+	set has_gpu    [expr {[llength [get_cells -quiet -hier -filter {NAME =~ *g_gpu.u_gpu*}]] > 0}]
+	set has_pcierp [expr {[llength [get_cells -quiet -hier -filter {NAME =~ *g_pcierp.u_pcierp* || NAME =~ *u_pcie_rp*}]] > 0 || [llength [get_ports -quiet pcie_refclk_p]] > 0}]
+	if {$has_gpu || $has_pcierp} {
+		error "vivado-build: ERROR: mp1_check_bus_skew_slack does not yet support GPU/PCIe (has_gpu=$has_gpu has_pcierp=$has_pcierp)"
+	}
+
+	set has_eth [expr {[llength [get_cells -quiet -hier -filter {NAME =~ *g_eth.u_eth* || NAME =~ u_eth}]] > 0}]
 	lassign [_mp1_req_clk_period_by_pin {*u_clk/mmcm_soc/CLKOUT2} "periph_clk"] per_name per_period
 	lassign [_mp1_req_clk_period_by_pin {*u_clk/mmcm_soc/CLKOUT1} "cpu_clk"]    cpu_name cpu_period
 	set ui_period [_mp1_req_clk_period_by_name "mmcm_clkout0" "ddr4_ui_clk"]
@@ -617,19 +732,21 @@ proc mp1_check_bus_skew_slack {out} {
 			if {$slack_val <= 0.0} {
 				lappend bad_rows "id=$cur_id slack=${slack_val}ns"
 			}
-			set m [_mp1_match_bus_skew_spec $cur_block $bs_specs]
+			set from_col [_mp1_extract_nth_bracket $cur_block 0]
+			set to_col   [_mp1_extract_nth_bracket $cur_block 1]
+			set m [_mp1_match_bus_skew_dir $from_col $to_col $bs_specs]
 			if {$m eq "dbg_hub"} {
 				incr dbg_rows
 			} elseif {$m eq ""} {
 				incr unk_rows
 			} else {
-				lassign $m key max_bound
+				lassign $m key strict_bound
 				incr bs_seen($key)
 				if {$bs_seen($key) > 1} {
 					lappend dup_errs "${key}(id=$cur_id)"
 				}
-				if {$req <= 0.0 || [expr {$req > ($max_bound + 0.001)}]} {
-					lappend req_errs "${key}(id=$cur_id req=${req}ns>bound=${max_bound}ns)"
+				if {$req <= 0.0 || [expr {$req >= $strict_bound}]} {
+					lappend req_errs "${key}(id=$cur_id req=${req}ns>=bound=${strict_bound}ns)"
 				}
 			}
 			set cur_id    ""
@@ -657,7 +774,7 @@ proc mp1_check_bus_skew_slack {out} {
 		error "vivado-build: ERROR: report_bus_skew integrity failed (mp1=$mp1_total/$exp_bs_mp1 missing=[join $miss_keys ,] dup=[join $dup_errs ,] req_err=[join $req_errs ,]) (see $rpt_path)"
 	}
 	if {$unk_rows != 0} {
-		error "vivado-build: ERROR: report_bus_skew found $unk_rows unexpected non-MP1/non-dbg_hub row(s) (see $rpt_path)"
+		error "vivado-build: ERROR: report_bus_skew found $unk_rows unexpected or reversed-direction row(s) (see $rpt_path)"
 	}
 	if {[llength $bad_rows] > 0} {
 		error "vivado-build: ERROR: bus_skew slack <= 0.0 ns on [join $bad_rows {, }] (see $rpt_path)"

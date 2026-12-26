@@ -130,6 +130,41 @@ for ent in "$@"; do
 	[ -f "$tb" ] || tb=sim/tb/${name}_tb.v
 	[ -f "$tb" ] || { echo "sim: no $tb" >&2; fail=1; continue; }
 	t0=$(date +%s)
+	if [ "$name" = mp_noeth_top ]; then
+		command -v verilator >/dev/null || { echo "sim: no verilator for $name" >&2; fail=1; continue; }
+		vobj="$out/obj_${name}"
+		mp_srcs="boards/soc-mp1-xcku5p/lib/moonphaser_clk.v boards/soc-mp1-xcku5p/lib/moonphaser_mig.v boards/soc-mp1-xcku5p/lib/moonphaser_jtag_dbg.v boards/soc-mp1-xcku5p/moonphaser_xcku5p_top.v \
+			rtl/soc/mp1/sdio/mp_sdio_crc.v rtl/soc/mp1/sdio/mp_sdio.v \
+			rtl/soc/mp1/uart/mp_uart16550.v rtl/soc/mp1/sysregs/mp_sysregs.v rtl/soc/mp1/sysregs/mp_fan_pwm_out.v \
+			rtl/soc/mp1/bootrom/mp_bootrom.v rtl/soc/mp1/bootrom/mp_ocm.v rtl/soc/mp1/axi/mp_soc_xbar.v \
+			rtl/soc/mp1/jtag/mp_jtag_debug.v rtl/soc/mp1/jtag/mp_jtag_ddr_mux.v \
+			rtl/soc/mp1/mpu/sukuna_top.v \
+			$(find rtl/soc/mp1/mpu/mpu-ultrascale+ "$LIB_RTL_DIR" -name '*.v' | sort)"
+		if ! verilator --binary --timing -j 1 -O2 -Mdir "$vobj" \
+			-DSYNTH_KINTEX_ULTRASCALE -DMP1_NO_PCIERP_PORTS -fno-dedup \
+			-Wno-DECLFILENAME -Wno-PINCONNECTEMPTY -Wno-PINMISSING -Wno-UNUSED \
+			-Wno-UNDRIVEN -Wno-VARHIDDEN -Wno-WIDTHEXPAND -Wno-WIDTHTRUNC -Wno-SYNCASYNCNET \
+			-Wno-UNOPTFLAT -Wno-TIMESCALEMOD -Wno-BLKSEQ -Wno-INITIALDLY -Wno-CASEINCOMPLETE \
+			-Iinclude -Irtl/soc/mp1/mpu/mpu-ultrascale+/include \
+			--top-module mp_noeth_top_tb "$tb" $mp_srcs >"$out/$name.build" 2>&1; then
+			sync
+			cat "$out/$name.build" >&2
+			echo "FAIL $name (verilator build)"
+			fail=1
+			continue
+		fi
+		timeout "${SIM_TIMEOUT:-1500}" "$vobj/Vmp_noeth_top_tb" >"$log" 2>&1
+		sync
+		t=$(($(date +%s) - t0))
+		if grep -Eq "^PASS ${name}(_tb)?($|[: ])" "$log" && ! grep -q 'FAIL\|ERROR' "$log"; then
+			echo "PASS $name (${t} s)"
+		else
+			grep 'FAIL\|ERROR' "$log" | head -20
+			echo "FAIL $name (${t} s, log $log)"
+			fail=1
+		fi
+		continue
+	fi
 	extra=$(sed -n 's/^ \* sim-sources: //p' "$tb")
 	vvp_bin="$out/$name${tag:+.$tag}.vvp"
 	wflags=
