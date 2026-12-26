@@ -709,6 +709,46 @@ module moonphaser_xcku5p_top #(
 	wire [127:0] xpd_wdata, xpd_rdata;
 	wire [15:0]  xpd_wstrb;
 
+	wire [8:0]  xbar_mmio_w_fault;
+	wire [8:0]  xbar_mmio_r_fault;
+	wire        xbar_w_drain_cap;
+	wire [31:0] sys_caps;
+	wire [31:0] sys_mmio_fault;
+	wire [31:0] memerr_stat;
+	wire [31:0] memerr_addr_lo;
+	wire [31:0] memerr_addr_hi;
+	wire        memerr_cpu_clr_valid;
+	wire        memerr_cpu_clr_more;
+	wire        jtag_memerr_clr = 1'b0;
+
+	/* Passive CPU DDR error recorder (periph_clk, post-u_cpu_cdc) */
+	mp_ddr_err_rec u_ddr_err_rec (
+		.clk             (periph_clk),
+		.rst_n           (periph_rst_n),
+		.bus_rst_n       (soc_rst_n_p),
+		.awaddr_i        (xcpu_awaddr),
+		.awcache_i       (xcpu_awcache),
+		.awvalid_i       (xcpu_awvalid),
+		.awready_i       (xcpu_awready),
+		.bresp_i         (xcpu_bresp),
+		.bvalid_i        (xcpu_bvalid),
+		.bready_i        (xcpu_bready),
+		.araddr_i        (xcpu_araddr),
+		.arcache_i       (xcpu_arcache),
+		.arvalid_i       (xcpu_arvalid),
+		.arready_i       (xcpu_arready),
+		.rresp_i         (xcpu_rresp),
+		.rlast_i         (xcpu_rlast),
+		.rvalid_i        (xcpu_rvalid),
+		.rready_i        (xcpu_rready),
+		.cpu_clr_valid_i (memerr_cpu_clr_valid),
+		.cpu_clr_more_i  (memerr_cpu_clr_more),
+		.jtag_clr_i      (jtag_memerr_clr),
+		.memerr_stat_o   (memerr_stat),
+		.memerr_addr_lo_o(memerr_addr_lo),
+		.memerr_addr_hi_o(memerr_addr_hi)
+	);
+
 	mp_soc_xbar #(
 		.A_W             (36),
 		.HAS_SLAVE_RST_IN(1),
@@ -830,7 +870,10 @@ module moonphaser_xcku5p_top #(
 		.m_pcie_mmio_arsize (xpm_arsize),  .m_pcie_mmio_arburst(xpm_arburst), .m_pcie_mmio_arcache(xpm_arcache),
 		.m_pcie_mmio_arprot (xpm_arprot),  .m_pcie_mmio_arvalid(xpm_arvalid), .m_pcie_mmio_arready(xpm_arready),
 		.m_pcie_mmio_rid    (xpm_rid),     .m_pcie_mmio_rdata  (xpm_rdata),   .m_pcie_mmio_rresp  (xpm_rresp),
-		.m_pcie_mmio_rlast  (xpm_rlast),   .m_pcie_mmio_rvalid (xpm_rvalid),  .m_pcie_mmio_rready (xpm_rready)
+		.m_pcie_mmio_rlast  (xpm_rlast),   .m_pcie_mmio_rvalid (xpm_rvalid),  .m_pcie_mmio_rready (xpm_rready),
+		.mmio_w_fault_o     (xbar_mmio_w_fault),
+		.mmio_r_fault_o     (xbar_mmio_r_fault),
+		.w_drain_cap_o      (xbar_w_drain_cap)
 	);
 
 	/* -------------------------------------------------------------------- */
@@ -920,7 +963,17 @@ module moonphaser_xcku5p_top #(
 		.gpu_sw_rst_no  (gpu_sw_rst_n),
 		.sdio_sw_rst_no (sdio_sw_rst_n),
 		.eth_sw_rst_no  (eth_sw_rst_n),
-		.pcie_sw_rst_no (pcie_sw_rst_n)
+		.pcie_sw_rst_no (pcie_sw_rst_n),
+		.xbar_w_drain_cap_i    (xbar_w_drain_cap),
+		.mmio_w_fault_i        (xbar_mmio_w_fault),
+		.mmio_r_fault_i        (xbar_mmio_r_fault),
+		.memerr_stat_i         (memerr_stat),
+		.memerr_addr_lo_i      (memerr_addr_lo),
+		.memerr_addr_hi_i      (memerr_addr_hi),
+		.memerr_cpu_clr_valid_o(memerr_cpu_clr_valid),
+		.memerr_cpu_clr_more_o (memerr_cpu_clr_more),
+		.caps_o                (sys_caps),
+		.mmio_fault_o          (sys_mmio_fault)
 	);
 
 	/* 4-bit SDIO tri-state pads (inferred IOBUF on UltraScale+ Bank 84 LVCMOS33) */

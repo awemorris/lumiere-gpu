@@ -135,7 +135,7 @@ for ent in "$@"; do
 		vobj="$out/obj_${name}${tag:+_$tag}"
 		mp_srcs="boards/soc-mp1-xcku5p/lib/moonphaser_clk.v boards/soc-mp1-xcku5p/lib/moonphaser_mig.v boards/soc-mp1-xcku5p/lib/moonphaser_jtag_dbg.v boards/soc-mp1-xcku5p/moonphaser_xcku5p_top.v \
 			rtl/soc/mp1/sdio/mp_sdio_crc.v rtl/soc/mp1/sdio/mp_sdio.v \
-			rtl/soc/mp1/uart/mp_uart16550.v rtl/soc/mp1/sysregs/mp_sysregs.v rtl/soc/mp1/sysregs/mp_fan_pwm_out.v \
+			rtl/soc/mp1/uart/mp_uart16550.v rtl/soc/mp1/sysregs/mp_sysregs.v rtl/soc/mp1/sysregs/mp_ddr_err_rec.v rtl/soc/mp1/sysregs/mp_fan_pwm_out.v \
 			rtl/soc/mp1/bootrom/mp_bootrom.v rtl/soc/mp1/bootrom/mp_ocm.v rtl/soc/mp1/axi/mp_soc_xbar.v \
 			rtl/soc/mp1/jtag/mp_jtag_debug.v rtl/soc/mp1/jtag/mp_jtag_ddr_mux.v \
 			rtl/soc/mp1/mpu/sukuna_top.v \
