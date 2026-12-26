@@ -412,4 +412,18 @@ if {[expr {$wns < 0 || $whs < 0 || $wpws < 0 || $tpws_fe > 0}]} {
 	}
 }
 
-write_bitstream -force [file join $out $top.bit]
+if {$has_board_tcl} {
+	flush stdout
+	flush stderr
+	set pre_bit_log [file join $out vivado.log]
+	set pre_bit_failures [board_check_log_files [list $pre_bit_log]]
+	if {[llength $pre_bit_failures] > 0} {
+		foreach f $pre_bit_failures {
+			puts "vivado-build: ERROR: pre-bitstream strict log check failed: $f"
+		}
+		exit 1
+	}
+	write_bitstream -force [file join $out $top.bit.unchecked]
+} else {
+	write_bitstream -force [file join $out $top.bit]
+}

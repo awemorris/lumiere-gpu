@@ -179,6 +179,9 @@ if [ "$BOARD_STRICT_LOG_CHECK" = "1" ]; then
 		echo "vivado-build: strict log check failed (log $out/vivado.log)" >&2
 		exit 1
 	fi
+	if [ -f "$out/$top.bit.unchecked" ]; then
+		mv "$out/$top.bit.unchecked" "$out/$top.bit"
+	fi
 fi
 grep -E '^\| (Slice LUTs|Slice Registers|Block RAM Tile|DSPs|Bonded IOB|BUFGCTRL) ' \
 	"$out/utilization.rpt" | head -8
