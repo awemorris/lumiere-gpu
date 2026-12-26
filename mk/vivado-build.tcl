@@ -66,6 +66,52 @@ proc apply_msg_settings {topdir} {
 }
 apply_msg_settings $topdir
 
+set ::VIVADO_CP_IMAGE_NAMES {
+	atg1-cp-kc705.imem.hex
+	atg1-cp-kc705.dmem.hex
+	atg1-cp-kc705.dmem.b0.hex
+	atg1-cp-kc705.dmem.b1.hex
+	atg1-cp-kc705.dmem.b2.hex
+	atg1-cp-kc705.dmem.b3.hex
+}
+
+proc vivado_cp_image_dir {root gpu_rtl_dir} {
+	set norm [file normalize [file join $root $gpu_rtl_dir]]
+	set base [file tail $norm]
+	if {![regexp {^(gpu-v[0-9]+)(?:$|[-_])} $base -> ver]} {
+		error "vivado-build: ERROR: cannot determine GPU firmware version from GPU RTL directory '$gpu_rtl_dir'"
+	}
+	return [file join $root fw $ver images]
+}
+
+proc vivado_copy_cp_images {root gpu_rtl_dir out {expected_names ""}} {
+	if {$expected_names eq ""} {
+		set expected_names $::VIVADO_CP_IMAGE_NAMES
+	}
+	set img_dir [vivado_cp_image_dir $root $gpu_rtl_dir]
+	if {![file isdirectory $img_dir]} {
+		error "vivado-build: ERROR: missing CP firmware image directory '$img_dir' (expected: [join $expected_names {, }])"
+	}
+	set missing [list]
+	foreach name $expected_names {
+		set src [file join $img_dir $name]
+		if {![file isfile $src] || [file size $src] == 0} {
+			lappend missing $name
+		}
+	}
+	if {[llength $missing] > 0} {
+		error "vivado-build: ERROR: missing or empty CP firmware image(s) in '$img_dir': [join $missing {, }]"
+	}
+	set images [lsort [glob -nocomplain -directory $img_dir *.hex]]
+	if {[llength $images] == 0} {
+		error "vivado-build: ERROR: no CP firmware *.hex images found in '$img_dir' (expected: [join $expected_names {, }])"
+	}
+	foreach image $images {
+		file copy -force $image $out
+	}
+	puts "vivado-build: copied [llength $images] CP firmware image(s) from $img_dir to $out"
+}
+
 set has_board_tcl [file exists [file join $topdir board.tcl]]
 if {$has_board_tcl} {
 	set ::vivado_build_board_sourcing 1
@@ -203,9 +249,7 @@ if {$synth} {
 
 		# The CP firmware's BRAM images ($readmemh in atg_cpu_mem): the run reads
 		# them from its directory.
-		foreach image [glob -nocomplain -directory [file join $root fw cp images] *.hex] {
-			file copy -force $image $out
-		}
+		vivado_copy_cp_images $root $gpu_rtl_dir $out
 	}
 } elseif {$has_board_tcl} {
 	board_print_log_header $root $topdir $top $part 0

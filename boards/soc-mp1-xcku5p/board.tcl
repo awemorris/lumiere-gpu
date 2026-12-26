@@ -93,9 +93,13 @@ proc board_get_params {} {
 		VIVADO_ROUTE_MARGIN_PS $route_margin_ps]
 }
 
+proc _mp1_gpu_rtl_dir {} {
+	return [file join rtl gpu gpu-v002-ultrascale+]
+}
+
 proc board_rtl_files {root topdir top} {
 	set params [board_get_params]
-	set gpu_dir    [file join $root rtl gpu gpu-v002-ultrascale+]
+	set gpu_dir    [file join $root [_mp1_gpu_rtl_dir]]
 	set mpu_dir    [file join $root rtl soc mp1 mpu mpu-ultrascale+]
 	set lib_dir    [file join $root rtl lib lib-v003-ultrascale+]
 	set periph_dir [file join $root rtl soc mp1]
@@ -174,7 +178,7 @@ proc board_xdc_files {root topdir top} {
 proc board_include_dirs {root topdir} {
 	return [list \
 		[file join $root include] \
-		[file join $root rtl gpu gpu-v002-ultrascale+ rop] \
+		[file join $root [_mp1_gpu_rtl_dir] rop] \
 		[file join $root rtl soc mp1 mpu mpu-ultrascale+ include]]
 }
 
@@ -197,9 +201,7 @@ proc board_prepare_init_files {root topdir out} {
 	}
 	set params [board_get_params]
 	if {[dict get $params ENABLE_GPU] != 0} {
-		foreach image [glob -nocomplain -directory [file join $root fw cp images] *.hex] {
-			file copy -force $image $out
-		}
+		vivado_copy_cp_images $root [_mp1_gpu_rtl_dir] $out
 	}
 }
 

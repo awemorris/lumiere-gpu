@@ -706,13 +706,18 @@ set mp1_ipdir [file join $scratch_root mp1_ip]
 file mkdir [file join $mp1_ipdir atg_xcku5p_ddr4]
 close [open [file join $mp1_ipdir atg_xcku5p_ddr4 atg_xcku5p_ddr4.xci] w]
 
-proc run_mock {board top part env_dict {build_tcl ""}} {
+proc run_mock {board top part env_dict {build_tcl ""} {root_override ""} {out_var ""}} {
 	global root scratch_root runner mp1_ipdir
 	if {$build_tcl eq ""} {
 		set build_tcl [file join $root mk vivado-build.tcl]
 	}
+	set use_root [expr {$root_override ne "" ? $root_override : $root}]
 	set out [file join $scratch_root "out_[incr ::run_seq]"]
 	file mkdir $out
+	if {$out_var ne ""} {
+		upvar 1 $out_var out_dir
+		set out_dir $out
+	}
 	if {$board eq "soc-mp1-xcku5p"} {
 		set bh [open [file join $out bootrom.hex] w]
 		puts $bh "00000013"
@@ -723,14 +728,14 @@ proc run_mock {board top part env_dict {build_tcl ""}} {
 		set ipdir ""
 	}
 	set env_cmd [list env]
-	foreach k {VIVADO_OPT_DIRECTIVE VIVADO_PLACE_DIRECTIVE VIVADO_PHYS_DIRECTIVE VIVADO_ROUTE_DIRECTIVE VIVADO_STRATEGY VIVADO_FROM_SYNTH VIVADO_SYNTH_ONLY VIVADO_RTL_ONLY VIVADO_NO_BITSTREAM VIVADO_FORCE_BITSTREAM VIVADO_RESET_REPLICATE VIVADO_ROUTE_MARGIN_PS MOCK_SCENARIO MOCK_BOARD_TCL_OVERRIDE} {
+	foreach k {VIVADO_OPT_DIRECTIVE VIVADO_PLACE_DIRECTIVE VIVADO_PHYS_DIRECTIVE VIVADO_ROUTE_DIRECTIVE VIVADO_STRATEGY VIVADO_FROM_SYNTH VIVADO_SYNTH_ONLY VIVADO_RTL_ONLY VIVADO_NO_BITSTREAM VIVADO_FORCE_BITSTREAM VIVADO_RESET_REPLICATE VIVADO_ROUTE_MARGIN_PS ENABLE_GPU GPU_RTL_DIR MOCK_SCENARIO MOCK_BOARD_TCL_OVERRIDE} {
 		lappend env_cmd -u $k
 	}
 	dict for {k v} $env_dict {
 		lappend env_cmd "${k}=${v}"
 	}
-	set topdir [file join $root boards $board]
-	set rc [catch {exec {*}$env_cmd [info nameofexecutable] $runner $build_tcl $root $topdir $top $out $part $ipdir 2>@1} output]
+	set topdir [file join $use_root boards $board]
+	set rc [catch {exec {*}$env_cmd [info nameofexecutable] $runner $build_tcl $use_root $topdir $top $out $part $ipdir 2>@1} output]
 	return [list $rc $output]
 }
 
@@ -1126,6 +1131,202 @@ if {$rc == 0 \
 	fail "item3: 0 <= WNS < 0.150 NO_BITSTREAM" "rc=$rc\n$out"
 }
 
+# --- CP firmware image staging tests ---
+set expected_cp_hex {
+	atg1-cp-kc705.imem.hex
+	atg1-cp-kc705.dmem.hex
+	atg1-cp-kc705.dmem.b0.hex
+	atg1-cp-kc705.dmem.b1.hex
+	atg1-cp-kc705.dmem.b2.hex
+	atg1-cp-kc705.dmem.b3.hex
+}
+
+proc read_file_bytes {path} {
+	set fh [open $path rb]
+	set data [read $fh]
+	close $fh
+	return $data
+}
+
+proc make_fake_root {dst} {
+	global root
+	file mkdir $dst
+	foreach sub {boards rtl include mk} {
+		file link -symbolic [file join $dst $sub] [file join $root $sub]
+	}
+	file mkdir [file join $dst fw]
+}
+
+# 4a. soc-mp1-xcku5p with ENABLE_GPU=0: does not copy CP firmware images
+lassign [run_mock soc-mp1-xcku5p moonphaser_xcku5p_top xcku5p-ffvb676-2-i [dict create ENABLE_GPU 0] "" "" out_gpu0] rc out
+set copied_gpu0 [lsort [glob -nocomplain -tails -directory $out_gpu0 *.hex]]
+if {$rc == 0 && $copied_gpu0 eq {bootrom.hex} && ![string match "*CP firmware image*" $out]} {
+	pass "cp-images: soc-mp1-xcku5p ENABLE_GPU=0 copies only bootrom.hex"
+} else {
+	fail "cp-images: soc-mp1-xcku5p ENABLE_GPU=0" "rc=$rc copied=$copied_gpu0\n$out"
+}
+
+# 4b. soc-mp1-xcku5p with ENABLE_GPU=1 and images present: copies all 6 gpu-v002 images
+lassign [run_mock soc-mp1-xcku5p moonphaser_xcku5p_top xcku5p-ffvb676-2-i [dict create ENABLE_GPU 1] "" "" out_gpu1] rc out
+set cp_ok 1
+set cp_err ""
+if {$rc != 0} {
+	set cp_ok 0
+	set cp_err "rc=$rc"
+} else {
+	foreach fname $expected_cp_hex {
+		set dst_f [file join $out_gpu1 $fname]
+		set src_f [file join $root fw gpu-v002 images $fname]
+		if {![file exists $dst_f]} {
+			set cp_ok 0
+			append cp_err "missing $fname; "
+		} elseif {[read_file_bytes $dst_f] ne [read_file_bytes $src_f]} {
+			set cp_ok 0
+			append cp_err "content mismatch for $fname; "
+		}
+	}
+}
+if {$cp_ok} {
+	pass "cp-images: soc-mp1-xcku5p ENABLE_GPU=1 copies all 6 gpu-v002 CP images"
+} else {
+	fail "cp-images: soc-mp1-xcku5p ENABLE_GPU=1 present" "$cp_err\n$out"
+}
+
+# 4c. soc-mp1-xcku5p with ENABLE_GPU=1 and images directory missing: aborts with expected names and path
+set fake_missing_dir [file join $scratch_root fake_root_missing_dir]
+make_fake_root $fake_missing_dir
+set missing_path [file join $fake_missing_dir fw gpu-v002 images]
+lassign [run_mock soc-mp1-xcku5p moonphaser_xcku5p_top xcku5p-ffvb676-2-i [dict create ENABLE_GPU 1] "" $fake_missing_dir out_miss_dir] rc out
+if {$rc != 0 \
+	&& [string first $missing_path $out] >= 0 \
+	&& [string first "atg1-cp-kc705.imem.hex" $out] >= 0 \
+	&& ![string match "*CMD: synth_design*" $out] \
+	&& ![string match "*CMD: write_bitstream*" $out]} {
+	pass "cp-images: soc-mp1-xcku5p ENABLE_GPU=1 missing image dir aborts with name and path"
+} else {
+	fail "cp-images: soc-mp1-xcku5p ENABLE_GPU=1 missing dir" "rc=$rc\n$out"
+}
+
+# 4d. soc-mp1-xcku5p with ENABLE_GPU=1 and one expected .hex file missing: aborts naming missing file and path
+set fake_partial [file join $scratch_root fake_root_partial]
+make_fake_root $fake_partial
+set partial_dir [file join $fake_partial fw gpu-v002 images]
+file mkdir $partial_dir
+foreach fname $expected_cp_hex {
+	if {$fname eq "atg1-cp-kc705.dmem.b3.hex"} continue
+	file copy [file join $root fw gpu-v002 images $fname] [file join $partial_dir $fname]
+}
+lassign [run_mock soc-mp1-xcku5p moonphaser_xcku5p_top xcku5p-ffvb676-2-i [dict create ENABLE_GPU 1] "" $fake_partial out_partial] rc out
+if {$rc != 0 \
+	&& [string first $partial_dir $out] >= 0 \
+	&& [string first "atg1-cp-kc705.dmem.b3.hex" $out] >= 0 \
+	&& ![string match "*CMD: synth_design*" $out] \
+	&& ![string match "*CMD: write_bitstream*" $out]} {
+	pass "cp-images: soc-mp1-xcku5p ENABLE_GPU=1 partial images aborts naming missing file and path"
+} else {
+	fail "cp-images: soc-mp1-xcku5p ENABLE_GPU=1 partial images" "rc=$rc\n$out"
+}
+
+# 4e. Non-board.tcl board with GPU_RTL_DIR=rtl/gpu/gpu-v003-ultrascale+: copies gpu-v003 images (distinct from gpu-v002)
+lassign [run_mock atg1-pcie-dgpu-kc705 atg_kc705_top xc7k325tffg900-2 [dict create GPU_RTL_DIR rtl/gpu/gpu-v003-ultrascale+] "" "" out_v3] rc out
+set v3_ok 1
+set v3_err ""
+if {$rc != 0} {
+	set v3_ok 0
+	set v3_err "rc=$rc"
+} else {
+	foreach fname $expected_cp_hex {
+		set dst_f [file join $out_v3 $fname]
+		set src_f [file join $root fw gpu-v003 images $fname]
+		if {![file exists $dst_f]} {
+			set v3_ok 0
+			append v3_err "missing $fname; "
+		} elseif {[read_file_bytes $dst_f] ne [read_file_bytes $src_f]} {
+			set v3_ok 0
+			append v3_err "content mismatch for $fname; "
+		}
+	}
+}
+if {$v3_ok} {
+	pass "cp-images: non-board.tcl board selects fw/gpu-v003/images for gpu-v003-ultrascale+"
+} else {
+	fail "cp-images: non-board.tcl gpu-v003" "$v3_err\n$out"
+}
+
+# 4f. Non-board.tcl board with missing images: aborts with expected names and path
+set fake_kc705_miss [file join $scratch_root fake_root_kc705_miss]
+make_fake_root $fake_kc705_miss
+set kc705_miss_path [file join $fake_kc705_miss fw gpu-v002 images]
+lassign [run_mock atg1-pcie-dgpu-kc705 atg_kc705_top xc7k325tffg900-2 [dict create GPU_RTL_DIR rtl/gpu/gpu-v002-xilinx7] "" $fake_kc705_miss out_kc_miss] rc out
+if {$rc != 0 \
+	&& [string first $kc705_miss_path $out] >= 0 \
+	&& [string first "atg1-cp-kc705.imem.hex" $out] >= 0 \
+	&& ![string match "*CMD: synth_design*" $out]} {
+	pass "cp-images: non-board.tcl board missing images aborts with name and path"
+} else {
+	fail "cp-images: non-board.tcl missing images" "rc=$rc\n$out"
+}
+
+# 4g. Non-board.tcl board with unrecognizable GPU_RTL_DIR version (even from a gpu-v002-* cwd): aborts cleanly
+set trap_cwd [file join $scratch_root gpu-v002-cwd-trap]
+file mkdir $trap_cwd
+set saved_cwd [pwd]
+cd $trap_cwd
+lassign [run_mock atg1-pcie-dgpu-xcku5p atg_xcku5p_top xcku5p-ffvb676-2-i [dict create GPU_RTL_DIR rtl/gpu-us+-1.0]] rc out
+cd $saved_cwd
+if {$rc != 0 \
+	&& [string first "rtl/gpu-us+-1.0" $out] >= 0 \
+	&& [string first "cannot determine GPU firmware version" $out] >= 0 \
+	&& ![string match "*CMD: synth_design*" $out]} {
+	pass "cp-images: unrecognized GPU_RTL_DIR aborts cleanly even from gpu-v002-* cwd"
+} else {
+	fail "cp-images: unrecognized GPU_RTL_DIR (cwd trap)" "rc=$rc\n$out"
+}
+
+# 4h. All boards invariance vs 31954779
+set base_mp1_vb [file join $scratch_root base_31954779_vivado_build.tcl]
+set base_mp1_bt [file join $scratch_root base_31954779_board.tcl]
+if {[catch {
+	exec git -C $root show 31954779:mk/vivado-build.tcl > $base_mp1_vb
+	exec git -C $root show 31954779:boards/soc-mp1-xcku5p/board.tcl > $base_mp1_bt
+} err]} {
+	fail "cp-images: extract 31954779 scripts" $err
+} else {
+	lassign [run_mock soc-mp1-xcku5p moonphaser_xcku5p_top xcku5p-ffvb676-2-i [dict create ENABLE_GPU 0 MOCK_BOARD_TCL_OVERRIDE $base_mp1_bt] $base_mp1_vb] rc0 out0
+	lassign [run_mock soc-mp1-xcku5p moonphaser_xcku5p_top xcku5p-ffvb676-2-i [dict create ENABLE_GPU 0]] rc1 out1
+	regsub -all {out_[0-9]+} $out0 {out_N} n0
+	regsub -all {out_[0-9]+} $out1 {out_N} n1
+	if {$rc0 == 0 && $rc1 == 0 && $n0 eq $n1} {
+		pass "cp-images: soc-mp1-xcku5p ENABLE_GPU=0 identical to 31954779 (0 diff)"
+	} else {
+		fail "cp-images: soc-mp1-xcku5p ENABLE_GPU=0 invariance" "rc0=$rc0 rc1=$rc1 diff detected"
+	}
+
+	foreach bspec {
+		{atg1-pcie-dgpu-kc705  atg_kc705_top  xc7k325tffg900-2}
+		{atg1-pcie-dgpu-zcu106 atg_zcu106_top xczu7ev-ffvc1156-2-e}
+		{atg1-pcie-dgpu-xcku5p atg_xcku5p_top xcku5p-ffvb676-2-i}
+	} {
+		lassign $bspec bname btop bpart
+		lassign [run_mock $bname $btop $bpart [dict create] $base_mp1_vb] rc0 out0
+		lassign [run_mock $bname $btop $bpart [dict create]] rc1 out1
+		regsub -all {out_[0-9]+} $out0 {out_N} n0
+		regsub -all {out_[0-9]+} $out1 {out_N} n1
+		set cp_line_pat "vivado-build: copied 6 CP firmware image(s) from [file join $root fw gpu-v001 images] to "
+		set has_cp_line [expr {[string first $cp_line_pat $n1] >= 0}]
+		set n1_filtered [list]
+		foreach line [split $n1 "\n"] {
+			if {[string first $cp_line_pat $line] == 0} continue
+			lappend n1_filtered $line
+		}
+		if {$rc0 == 0 && $rc1 == 0 && $has_cp_line && $n0 eq [join $n1_filtered "\n"]} {
+			pass "cp-images: $bname identical to 31954779 except CP image copy line"
+		} else {
+			fail "cp-images: $bname vs 31954779" "rc0=$rc0 rc1=$rc1 has_cp_line=$has_cp_line diff detected"
+		}
+	}
+}
+
 # --- Other 3 boards invariance check ---
 set base_tcl [file join $scratch_root base_vivado_build.tcl]
 if {[catch {exec git -C $root show 7d4ec0ba:mk/vivado-build.tcl > $base_tcl} err]} {
@@ -1142,10 +1343,18 @@ if {[catch {exec git -C $root show 7d4ec0ba:mk/vivado-build.tcl > $base_tcl} err
 		# Normalize per-run output directory names before comparing.
 		regsub -all {out_[0-9]+} $out0 {out_N} n0
 		regsub -all {out_[0-9]+} $out1 {out_N} n1
-		if {$rc0 == 0 && $rc1 == 0 && $n0 eq $n1} {
-			pass "other-boards: $bname identical to 7d4ec0ba"
+		set cp_line_pat "vivado-build: copied 6 CP firmware image(s) from [file join $root fw gpu-v001 images] to "
+		set has_cp_line [expr {[string first $cp_line_pat $n1] >= 0}]
+		set n1_filtered [list]
+		foreach line [split $n1 "\n"] {
+			if {[string first $cp_line_pat $line] == 0} continue
+			lappend n1_filtered $line
+		}
+		set n1_stripped [join $n1_filtered "\n"]
+		if {$rc0 == 0 && $rc1 == 0 && $has_cp_line && $n0 eq $n1_stripped} {
+			pass "other-boards: $bname identical to 7d4ec0ba except CP image copy line"
 		} else {
-			fail "other-boards: $bname" "rc0=$rc0 rc1=$rc1 diff detected"
+			fail "other-boards: $bname" "rc0=$rc0 rc1=$rc1 has_cp_line=$has_cp_line diff detected"
 		}
 	}
 }
