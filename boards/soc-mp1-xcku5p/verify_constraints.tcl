@@ -247,17 +247,41 @@ proc _mp1_exact_ports_match {arg allowed_sets} {
 	return 0
 }
 
-## Helper: verify that a clock option arg is a single [get_clocks ...] matching tokens
-## (no extra get_ports/get_cells/get_nets).
+## Helper: verify that a clock option arg is a single [get_clocks ...] matching
+## EXACTLY one expected clock (no extra ports/cells/nets, no multi-clock list
+## like [get_clocks {gpu_raw cpu_raw}], and no compound `||` pin filter).
 proc _mp1_exact_clk_arg {arg tokens} {
 	set s [string trim $arg]
-	if {![string match {\[get_clocks *} $s] || [string index $s end] ne "\]"} {
+	if {![regexp {^\[get_clocks\s+(.+)\]$} $s -> body]} {
 		return 0
 	}
-	if {[regexp {\mget_(?:ports|cells|nets)\M} $s]} {
+	if {[regexp {\mget_(?:ports|cells|nets)\M} $body]} {
 		return 0
 	}
-	return [_mp1_arg_matches_clk $s $tokens]
+	if {[regexp -- {-of_objects\M} $body]} {
+		## Pin-derived form: must contain a single [get_pins ...] with no `||` OR clause
+		if {[string first "||" $body] >= 0} {
+			return 0
+		}
+		if {[regexp -all {\[get_pins\M} $body] != 1} {
+			return 0
+		}
+		return [_mp1_arg_matches_clk $s $tokens]
+	}
+	## Direct clock-name form: strip optional -quiet and braces; must be EXACTLY 1 token
+	regsub -all -- {-quiet\M} $body "" body
+	set norm [string map {"\{" " " "\}" " "} $body]
+	set toks [regexp -all -inline {\S+} $norm]
+	if {[llength $toks] != 1} {
+		return 0
+	}
+	set cname [lindex $toks 0]
+	foreach tok $tokens {
+		if {$tok ne "" && $cname eq $tok} {
+			return 1
+		}
+	}
+	return 0
 }
 
 ## Classify a top-level set_false_path line by EXACT target name & target set.
@@ -1087,11 +1111,13 @@ proc mp1_check_sdio_iob {stage out} {
 
 	foreach spec $expected_ffs {
 		lassign $spec label suffix
+		set slash_suf "/$suffix"
+		set slen      [string length $slash_suf]
 		set cells [list]
 		foreach c $all_cand {
 			set cn [get_property -quiet NAME $c]
 			if {$cn eq ""} { set cn $c }
-			if {$cn eq $suffix || [string match "*/$suffix" $cn]} {
+			if {$cn eq $suffix || ([string length $cn] >= $slen && [string range $cn end-[expr {$slen - 1}] end] eq $slash_suf)} {
 				lappend cells $c
 			}
 		}
