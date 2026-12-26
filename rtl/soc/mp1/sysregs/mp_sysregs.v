@@ -28,6 +28,14 @@
  *   0x2C SCRATCH1        (RW): 32-bit general purpose scratch register 1
  *   0x30 UPTIME_LO       (RO): Free-running periph_clk cycle counter [31:0]
  *   0x34 UPTIME_HI       (RO): Free-running periph_clk cycle counter [63:32]
+ *   0x40 CAPS            (RO): [0]=MMIO_FAULT present, [1]=MEMERR_* + xbar W-drain present,
+ *                              [2]=soft reset present (0), [3]=PLIC IRQ 5 wired (0)
+ *   0x44 MMIO_FAULT      (RO): [8:0]=write timeout flags (M0..M8), [24:16]=read timeout flags (M0..M8)
+ *   0x48 MEMERR_STAT   (W1C/RO): [0]=VALID (W1C), [1]=MORE (W1C), [4]=KIND (RO, 0=WB/1=refill),
+ *                              [9:8]=RESP (RO, 2=SLVERR/3=DECERR), [31:16]=COUNT (RO, saturating)
+ *   0x4C MEMERR_ADDR_LO  (RO): Physical address [31:6], [5:0]=0
+ *   0x50 MEMERR_ADDR_HI  (RO): Physical address [35:32] in [3:0], others 0
+ *   0x54..0x5C Reserved  (RO): 0
  */
 
 `timescale 1ns / 1ps
@@ -84,7 +92,19 @@ module mp_sysregs #(
 	output wire        gpu_sw_rst_no,
 	output wire        sdio_sw_rst_no,
 	output wire        eth_sw_rst_no,
-	output wire        pcie_sw_rst_no
+	output wire        pcie_sw_rst_no,
+
+	/* Error & capability inputs/outputs (periph_clk domain) */
+	input  wire        xbar_w_drain_cap_i,
+	input  wire [8:0]  mmio_w_fault_i,
+	input  wire [8:0]  mmio_r_fault_i,
+	input  wire [31:0] memerr_stat_i,
+	input  wire [31:0] memerr_addr_lo_i,
+	input  wire [31:0] memerr_addr_hi_i,
+	output wire        memerr_cpu_clr_valid_o,
+	output wire        memerr_cpu_clr_more_o,
+	output wire [31:0] caps_o,
+	output wire [31:0] mmio_fault_o
 );
 	/* AXI4-Lite handshake */
 	reg        aw_held;
@@ -146,6 +166,14 @@ module mp_sysregs #(
 	assign sdio_sw_rst_no = reset_ctrl[1];
 	assign eth_sw_rst_no  = reset_ctrl[2];
 	assign pcie_sw_rst_no = reset_ctrl[3];
+
+	/* Error registers and capability wiring */
+	assign caps_o       = {30'd0, xbar_w_drain_cap_i, 1'b1};
+	assign mmio_fault_o = {7'd0, mmio_r_fault_i, 7'd0, mmio_w_fault_i};
+
+	wire memerr_stat_wr = wr_do && (wr_addr[7:2] == 6'd18) && wr_strb[0];
+	assign memerr_cpu_clr_valid_o = memerr_stat_wr && wr_data[0];
+	assign memerr_cpu_clr_more_o  = memerr_stat_wr && wr_data[1];
 
 	/* Byte-masked write helper */
 	function [31:0] merge_wstrb;
@@ -211,6 +239,11 @@ module mp_sysregs #(
 					6'd11: s_axi_rdata <= scratch1;
 					6'd12: s_axi_rdata <= uptime_cnt[31:0];
 					6'd13: s_axi_rdata <= uptime_cnt[63:32];
+					6'd16: s_axi_rdata <= caps_o;
+					6'd17: s_axi_rdata <= mmio_fault_o;
+					6'd18: s_axi_rdata <= memerr_stat_i;
+					6'd19: s_axi_rdata <= memerr_addr_lo_i;
+					6'd20: s_axi_rdata <= memerr_addr_hi_i;
 					default: s_axi_rdata <= 32'd0;
 				endcase
 			end else if (s_axi_rvalid && s_axi_rready) begin

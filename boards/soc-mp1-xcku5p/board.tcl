@@ -78,6 +78,7 @@ proc board_rtl_files {root topdir top} {
 		[file join $periph_dir eth mp_eth_gmii.v] \
 		[file join $periph_dir uart mp_uart16550.v] \
 		[file join $periph_dir sysregs mp_sysregs.v] \
+		[file join $periph_dir sysregs mp_ddr_err_rec.v] \
 		[file join $periph_dir sysregs mp_fan_pwm_out.v] \
 		[file join $periph_dir bootrom mp_bootrom.v] \
 		[file join $periph_dir bootrom mp_ocm.v] \

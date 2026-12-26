@@ -152,7 +152,11 @@ module mp_mmio_demux #(
 	output wire [31:0]    m8_wdata,   output wire [3:0] m8_wstrb,  output wire m8_wvalid,  input  wire m8_wready,
 	input  wire [1:0]     m8_bresp,   input  wire       m8_bvalid, output wire m8_bready,
 	output wire [27:0]    m8_araddr,  output wire [2:0] m8_arprot, output wire m8_arvalid, input  wire m8_arready,
-	input  wire [31:0]    m8_rdata,   input  wire [1:0] m8_rresp,  input  wire m8_rvalid,  output wire m8_rready
+	input  wire [31:0]    m8_rdata,   input  wire [1:0] m8_rresp,  input  wire m8_rvalid,  output wire m8_rready,
+
+	/* Sticky per-slave timeout fault flags (M0..M8; NOT drain flags) */
+	output wire [8:0]     w_fault_o,
+	output wire [8:0]     r_fault_o
 );
 	localparam [3:0] SEL_BOOTROM   = 4'd0;
 	localparam [3:0] SEL_OCM       = 4'd1;
@@ -224,6 +228,8 @@ module mp_mmio_demux #(
 	reg [8:0]     w_fault_q;
 	reg [8:0]     r_fault_q;
 	wire [8:0]    slave_fault = w_fault_q | r_fault_q;
+	assign w_fault_o = w_fault_q;
+	assign r_fault_o = r_fault_q;
 
 	assign s_awready = (wst_q == W_IDLE) && !s_aw_cap_q;
 	assign s_wready  = (wst_q == W_IDLE) && !s_w_cap_q;
@@ -2868,8 +2874,14 @@ module mp_soc_xbar #(
 	input  wire [1:0]     m_pcie_mmio_rresp,
 	input  wire           m_pcie_mmio_rlast,
 	input  wire           m_pcie_mmio_rvalid,
-	output wire           m_pcie_mmio_rready
+	output wire           m_pcie_mmio_rready,
+
+	/* Error status & capability outputs -> SysRegs */
+	output wire [8:0]     mmio_w_fault_o,
+	output wire [8:0]     mmio_r_fault_o,
+	output wire           w_drain_cap_o
 );
+	assign w_drain_cap_o = 1'b1;
 	wire gpu_in_rst, sdio_in_rst, eth_in_rst, pcie_in_rst;
 	generate
 		if (HAS_SLAVE_RST_IN != 0) begin : g_rst_in
@@ -3055,7 +3067,9 @@ module mp_soc_xbar #(
 		.m8_wdata   (m8_wdata),    .m8_wstrb   (m8_wstrb),    .m8_wvalid  (m8_wvalid),  .m8_wready  (m8_wready),
 		.m8_bresp   (m8_bresp),    .m8_bvalid  (m8_bvalid),   .m8_bready  (m8_bready),
 		.m8_araddr  (m8_araddr),   .m8_arprot  (m8_arprot),   .m8_arvalid (m8_arvalid), .m8_arready (m8_arready),
-		.m8_rdata   (m8_rdata),    .m8_rresp   (m8_rresp),    .m8_rvalid  (m8_rvalid),  .m8_rready  (m8_rready)
+		.m8_rdata   (m8_rdata),    .m8_rresp   (m8_rresp),    .m8_rvalid  (m8_rvalid),  .m8_rready  (m8_rready),
+		.w_fault_o  (mmio_w_fault_o),
+		.r_fault_o  (mmio_r_fault_o)
 	);
 
 	mp_axil32_to_gpu64 u_gpu_bar0 (

@@ -82,7 +82,17 @@ module mp_fan_pwm_tb;
 		.gpu_sw_rst_no  (gpu_sw_rst_n),
 		.sdio_sw_rst_no (sdio_sw_rst_n),
 		.eth_sw_rst_no  (eth_sw_rst_n),
-		.pcie_sw_rst_no (pcie_sw_rst_n)
+		.pcie_sw_rst_no (pcie_sw_rst_n),
+		.xbar_w_drain_cap_i    (1'b0),
+		.mmio_w_fault_i        (9'd0),
+		.mmio_r_fault_i        (9'd0),
+		.memerr_stat_i         (32'd0),
+		.memerr_addr_lo_i      (32'd0),
+		.memerr_addr_hi_i      (32'd0),
+		.memerr_cpu_clr_valid_o(),
+		.memerr_cpu_clr_more_o (),
+		.caps_o                (),
+		.mmio_fault_o          ()
 	);
 
 	wire _unused_ok = &{1'b0, bresp, rresp, led, gpu_sw_rst_n, sdio_sw_rst_n,

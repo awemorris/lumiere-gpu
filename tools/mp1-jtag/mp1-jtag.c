@@ -46,8 +46,11 @@
 #define CMD_UART_POP4       0x06
 #define CMD_UART_RX_PUSH    0x07
 #define CMD_UART_STAT       0x08
+#define CMD_ERR_STAT        0x09
 #define CMD_STREAM_WR_ARM   0x10
 #define CMD_STREAM_RD_ARM   0x11
+
+#define ERR_CLR_MAGIC       0x434Cu
 
 #define FLAG_BUSY           (1u << 0)
 #define FLAG_DDR_CAL        (1u << 1)
@@ -1271,6 +1274,7 @@ static void usage(const char *prog)
 		"    -f <hz>       JTAG TCK frequency in Hz (default: 15000000, max: 30000000)\n"
 		"  Commands:\n"
 		"    status                       Read JTAG bridge status & link signature\n"
+		"    errs [--clear | --held]      Read (or clear while held) MMIO_FAULT and MEMERR_* registers\n"
 		"    halt [--boot-rom]            Hold CPU+CDC+XBAR in reset (boot_ddr=1 unless --boot-rom)\n"
 		"    run [--boot-rom]             Release CPU from reset\n"
 		"    reset-run [--boot-rom]       Pulse halt then run\n"
@@ -1285,6 +1289,446 @@ static void usage(const char *prog)
 		"    sd-write <lba> <sectors> <file> --yes-overwrite-sd --expect-capacity <sec> [--chunk-sectors <n>]\n"
 		"                                 Write 512B SD sectors (zero-skip + full readback verify)\n",
 		prog);
+}
+
+static int err_scan(jtag_ctx_t *j, uint8_t op, uint32_t arg, uint8_t *fl_out, uint32_t *data_out)
+{
+	uint8_t fl = 0;
+	uint32_t data = 0;
+	if (jtag_cmd(j, op, arg, &fl, &data) < 0)
+		return -1;
+	if ((fl & FLAG_SIG) == 0)
+		return -1;
+	if (fl_out)   *fl_out   = fl;
+	if (data_out) *data_out = data;
+	return 0;
+}
+
+static int err_wait_busy_clear_nop(jtag_ctx_t *j, int max_tries, uint8_t *fl_out, uint32_t *magic_out)
+{
+	uint8_t fl = 0;
+	uint32_t data = 0;
+	if (err_scan(j, CMD_NOP, 0, &fl, &data) < 0)
+		return -1;
+	for (int i = 0; i < max_tries; i++) {
+		if (err_scan(j, CMD_NOP, 0, &fl, &data) < 0)
+			return -1;
+		if ((fl & FLAG_BUSY) == 0) {
+			if (fl_out)    *fl_out    = fl;
+			if (magic_out) *magic_out = data;
+			return 0;
+		}
+		poll_delay_us(100);
+	}
+	return -1;
+}
+
+static int err_wait_busy_clear_getdata(jtag_ctx_t *j, int max_tries, uint8_t *fl_out, uint32_t *data_out)
+{
+	uint8_t fl = 0;
+	uint32_t data = 0;
+	for (int i = 0; i < max_tries; i++) {
+		if (err_scan(j, CMD_GET_DATA, 0, &fl, &data) < 0)
+			return -1;
+		if ((fl & FLAG_BUSY) == 0) {
+			if (fl_out)   *fl_out   = fl;
+			if (data_out) *data_out = data;
+			return 0;
+		}
+		poll_delay_us(100);
+	}
+	return -1;
+}
+
+/* Detect ERR_STAT capability without using GET_DATA.
+ * Returns: 0=ok (caps_out valid), 4=old/unsupported bitstream, 1=link error. */
+static int err_detect_caps(jtag_ctx_t *j, int max_tries, uint32_t *caps_out, uint8_t *fl_out)
+{
+	uint8_t fl = 0;
+	uint32_t magic = 0;
+	if (err_wait_busy_clear_nop(j, max_tries, &fl, &magic) < 0 || magic != MAGIC_ID)
+		return 1;
+
+	/* Send ERR_STAT(0) once, then repeat ERR_STAT(0) until busy==0 (no GET_DATA) */
+	uint32_t w0 = 0;
+	if (err_scan(j, CMD_ERR_STAT, 0u, &fl, &w0) < 0)
+		return 1;
+	bool got = false;
+	for (int i = 0; i < max_tries; i++) {
+		if (err_scan(j, CMD_ERR_STAT, 0u, &fl, &w0) < 0)
+			return 1;
+		if ((fl & FLAG_BUSY) == 0) {
+			got = true;
+			break;
+		}
+		poll_delay_us(100);
+	}
+	if (!got)
+		return 1;
+
+	/* Check MAGIC_ID BEFORE CAPS[0] (MAGIC_ID has bit 0 == 1) */
+	if (w0 == MAGIC_ID)
+		return 4;
+	if (w0 == 0xFFFFFFFFu || (w0 & 1u) == 0u)
+		return 1;
+	if ((w0 & 3u) == 1u)
+		return 4;
+
+	/* Drain the trailing ERR_STAT(0) request started on the last scan */
+	uint32_t dummy = 0;
+	if (err_wait_busy_clear_getdata(j, max_tries, &fl, &dummy) < 0)
+		return 1;
+
+	if (caps_out) *caps_out = w0;
+	if (fl_out)   *fl_out   = fl;
+	return 0;
+}
+
+static int err_read_word(jtag_ctx_t *j, uint32_t word_idx, int max_tries, uint32_t *val_out, uint8_t *fl_out)
+{
+	uint8_t fl = 0;
+	uint32_t data = 0;
+	if (err_scan(j, CMD_ERR_STAT, word_idx & 7u, &fl, &data) < 0)
+		return -1;
+	if (err_wait_busy_clear_getdata(j, max_tries, &fl, &data) < 0)
+		return -1;
+	if (val_out) *val_out = data;
+	if (fl_out)  *fl_out  = fl;
+	return 0;
+}
+
+static int err_read_mmio_consistent(jtag_ctx_t *j, int max_tries, uint32_t *mmio_out, uint8_t *fl_out)
+{
+	uint32_t a = 0, b = 0;
+	for (int tries = 0; tries < 3; tries++) {
+		if (err_read_word(j, 1u, max_tries, &a, fl_out) < 0)
+			return -1;
+		if (err_read_word(j, 1u, max_tries, &b, fl_out) < 0)
+			return -1;
+		if (a == b) {
+			*mmio_out = a;
+			return 0;
+		}
+	}
+	*mmio_out = b;
+	return 1; /* unstable */
+}
+
+static int err_read_memerr_consistent(jtag_ctx_t *j, int max_tries,
+	uint32_t *stat_out, uint32_t *lo_out, uint32_t *hi_out, uint8_t *fl_out)
+{
+	uint32_t s1 = 0, lo = 0, hi = 0, s2 = 0;
+	for (int tries = 0; tries < 3; tries++) {
+		if (err_read_word(j, 2u, max_tries, &s1, fl_out) < 0) return -1;
+		if (err_read_word(j, 3u, max_tries, &lo, fl_out) < 0) return -1;
+		if (err_read_word(j, 4u, max_tries, &hi, fl_out) < 0) return -1;
+		if (err_read_word(j, 2u, max_tries, &s2, fl_out) < 0) return -1;
+		if ((s1 >> 16) == (s2 >> 16)) {
+			*stat_out = s1;
+			*lo_out   = lo;
+			*hi_out   = hi;
+			return 0;
+		}
+	}
+	*stat_out = s2;
+	*lo_out   = lo;
+	*hi_out   = hi;
+	return 1; /* unstable */
+}
+
+static void print_mmio_fault_details(FILE *fp, uint32_t mmio)
+{
+	static const char *const names[9] = {
+		"M0:BootROM", "M1:OCM", "M2:UART0", "M3:SysRegs",
+		"M4:SDIO", "M5:ETH", "M6:GPU", "M7:PCIe_CSR", "M8:PCIe_ECAM"
+	};
+	bool first = true;
+	for (int i = 0; i < 9; i++) {
+		bool wf = ((mmio >> i) & 1u) != 0u;
+		bool rf = ((mmio >> (16 + i)) & 1u) != 0u;
+		if (wf || rf) {
+			fprintf(fp, "%s%s(%s%s%s)", first ? "" : ",",
+				names[i], wf ? "W" : "", (wf && rf) ? "/" : "", rf ? "R" : "");
+			first = false;
+		}
+	}
+}
+
+static const char *memerr_resp_str(uint32_t resp)
+{
+	switch (resp) {
+	case 2u: return "SLVERR";
+	case 3u: return "DECERR";
+	default: return "OTHER";
+	}
+}
+
+/* Bounded pre-read warning before halting a running CPU (never changes exit code) */
+static void warn_errs_before_halt(jtag_ctx_t *j)
+{
+	const int PRE_TRIES = 50;
+	uint8_t fl = 0;
+	uint32_t caps = 0;
+	int drc = err_detect_caps(j, PRE_TRIES, &caps, &fl);
+	if (drc != 0)
+		return; /* old bitstream or unreachable: proceed silently */
+
+	uint32_t w5 = 0;
+	if (err_read_word(j, 5u, PRE_TRIES, &w5, &fl) < 0)
+		return;
+	uint32_t soc_rst  = w5 & 1u;
+	uint32_t cpu_hold = (w5 >> 1) & 1u;
+	if (cpu_hold || soc_rst)
+		return; /* already held */
+
+	uint32_t mmio = 0, stat = 0, lo = 0, hi = 0;
+	int mrc = err_read_mmio_consistent(j, PRE_TRIES, &mmio, &fl);
+	int erc = err_read_memerr_consistent(j, PRE_TRIES, &stat, &lo, &hi, &fl);
+	if (mrc < 0 || erc < 0)
+		return;
+
+	uint32_t caps_end = 0;
+	if (err_read_word(j, 0u, PRE_TRIES, &caps_end, &fl) < 0 || caps_end != caps)
+		return;
+
+	uint32_t count = stat >> 16;
+	uint32_t axi_err    = (fl & FLAG_AXI_ERR)    ? 1u : 0u;
+	uint32_t stream_err = (fl & FLAG_STREAM_ERR) ? 1u : 0u;
+	uint32_t uart_ovf   = (fl & FLAG_UART_OVF)   ? 1u : 0u;
+	if (mmio != 0u || count != 0u || axi_err || stream_err || uart_ovf) {
+		fprintf(stderr, "WARNING: errors present before halt: mmio_fault=0x%08x memerr_stat=0x%08x count=%u axi_err=%u stream_err=%u uart_ovf=%u\n",
+			mmio, stat, count, axi_err, stream_err, uart_ovf);
+	}
+}
+
+static int cmd_errs(jtag_ctx_t *j, int argc, char **argv, int argi)
+{
+	bool opt_clear = false;
+	bool opt_held  = false;
+	for (int k = argi; k < argc; k++) {
+		if (strcmp(argv[k], "--clear") == 0) {
+			opt_clear = true;
+		} else if (strcmp(argv[k], "--held") == 0) {
+			opt_held = true;
+		} else {
+			fprintf(stderr, "ERROR: unknown errs option: %s\n", argv[k]);
+			return 2;
+		}
+	}
+	if (opt_clear && opt_held) {
+		fprintf(stderr, "ERROR: --clear and --held are mutually exclusive\n");
+		return 2;
+	}
+
+	const int MAX_TRIES = 200;
+	uint32_t caps = 0;
+	uint8_t fl = 0;
+	int drc = err_detect_caps(j, MAX_TRIES, &caps, &fl);
+	if (drc == 4) {
+		fprintf(stderr, "ERROR: bitstream does not support ERR_STAT / MEMERR_*\n");
+		return 4;
+	}
+	if (drc != 0) {
+		fprintf(stderr, "ERROR: JTAG link error while probing ERR_STAT\n");
+		return 1;
+	}
+
+	uint32_t w5 = 0;
+	if (err_read_word(j, 5u, MAX_TRIES, &w5, &fl) < 0) {
+		fprintf(stderr, "ERROR: JTAG link error reading SoC reset status\n");
+		return 1;
+	}
+	uint32_t soc_rst  = w5 & 1u;
+	uint32_t cpu_hold = (w5 >> 1) & 1u;
+
+	if (opt_clear || opt_held) {
+		if (!cpu_hold) {
+			fprintf(stderr, "ERROR: errs %s requires CPU to be held in reset (run 'halt' first)\n",
+				opt_clear ? "--clear" : "--held");
+			return 2;
+		}
+		if (!soc_rst) {
+			bool got_rst = false;
+			for (int i = 0; i < 1000; i++) {
+				if (err_read_word(j, 5u, MAX_TRIES, &w5, &fl) < 0) {
+					fprintf(stderr, "ERROR: JTAG link error waiting for SoC reset\n");
+					return 1;
+				}
+				soc_rst  = w5 & 1u;
+				cpu_hold = (w5 >> 1) & 1u;
+				if (soc_rst) {
+					got_rst = true;
+					break;
+				}
+				poll_delay_us(100);
+			}
+			if (!got_rst) {
+				fprintf(stderr, "ERROR: SoC reset did not assert (DDR may be stalled)\n");
+				return 1;
+			}
+		}
+	}
+
+	uint32_t mmio = 0, stat = 0, lo = 0, hi = 0;
+	bool unstable = false;
+
+	if (opt_clear) {
+		/* Read LO/HI before clear (for display if pre-clear VALID=1), then single-shot clear */
+		if (err_read_word(j, 3u, MAX_TRIES, &lo, &fl) < 0 ||
+		    err_read_word(j, 4u, MAX_TRIES, &hi, &fl) < 0) {
+			fprintf(stderr, "ERROR: JTAG link error reading MEMERR address\n");
+			return 1;
+		}
+
+		/* Single-shot clear: send ERR_STAT(0x434C0002) EXACTLY ONCE */
+		uint32_t dummy = 0;
+		if (err_scan(j, CMD_ERR_STAT, (ERR_CLR_MAGIC << 16) | 2u, &fl, &dummy) < 0) {
+			fprintf(stderr, "ERROR: JTAG link error sending MEMERR clear\n");
+			return 1;
+		}
+		/* Wait busy==0 with NOP, then fetch pre-clear STAT with GET_DATA x2 */
+		uint32_t magic = 0;
+		if (err_wait_busy_clear_nop(j, MAX_TRIES, &fl, &magic) < 0) {
+			fprintf(stderr, "ERROR: JTAG link error waiting after MEMERR clear\n");
+			return 1;
+		}
+		if (err_scan(j, CMD_GET_DATA, 0u, &fl, &dummy) < 0 ||
+		    err_scan(j, CMD_GET_DATA, 0u, &fl, &stat) < 0) {
+			fprintf(stderr, "ERROR: JTAG link error reading pre-clear MEMERR_STAT\n");
+			return 1;
+		}
+		/* Verify cleared with a plain Word 2 read (no clear magic) */
+		uint32_t post_stat = 0;
+		if (err_read_word(j, 2u, MAX_TRIES, &post_stat, &fl) < 0) {
+			fprintf(stderr, "ERROR: JTAG link error verifying MEMERR clear\n");
+			return 1;
+		}
+		/* Trailing Word 0 consistency check */
+		uint32_t caps_end = 0;
+		if (err_read_word(j, 0u, MAX_TRIES, &caps_end, &fl) < 0 || caps_end != caps) {
+			fprintf(stderr, "ERROR: JTAG link integrity check failed (CAPS mismatch)\n");
+			return 1;
+		}
+
+		uint32_t pre_count  = stat >> 16;
+		uint32_t axi_err    = (fl & FLAG_AXI_ERR)    ? 1u : 0u;
+		uint32_t stream_err = (fl & FLAG_STREAM_ERR) ? 1u : 0u;
+		uint32_t uart_ovf   = (fl & FLAG_UART_OVF)   ? 1u : 0u;
+
+		printf("caps=0x%08x mmio_fault=n/a (cpu held) memerr_stat=0x%08x count=%u cpu_hold=%u soc_rst=%u axi_err=%u stream_err=%u uart_ovf=%u\n",
+			caps, stat, pre_count, cpu_hold, soc_rst, axi_err, stream_err, uart_ovf);
+		if ((stat & 1u) != 0u) {
+			uint64_t addr = ((uint64_t)(hi & 0xFu) << 32) | (uint64_t)(lo & ~0x3Fu);
+			printf("  pre-clear memerr: addr=0x%09llx kind=%s resp=%s%s\n",
+				(unsigned long long)addr,
+				((stat >> 4) & 1u) ? "refill" : "writeback",
+				memerr_resp_str((stat >> 8) & 3u),
+				(pre_count == 0xFFFFu) ? " (addr approximate: count saturated)" : "");
+		}
+		if (post_stat != 0u || axi_err || stream_err || uart_ovf)
+			return 3;
+		return 0;
+	}
+
+	/* Normal errs or errs --held */
+	if (!soc_rst) {
+		int mrc = err_read_mmio_consistent(j, MAX_TRIES, &mmio, &fl);
+		if (mrc < 0) {
+			fprintf(stderr, "ERROR: JTAG link error reading MMIO_FAULT\n");
+			return 1;
+		}
+		if (mrc > 0)
+			unstable = true;
+	}
+	int erc = err_read_memerr_consistent(j, MAX_TRIES, &stat, &lo, &hi, &fl);
+	if (erc < 0) {
+		fprintf(stderr, "ERROR: JTAG link error reading MEMERR_*\n");
+		return 1;
+	}
+	if (erc > 0)
+		unstable = true;
+
+	/* Trailing Word 0 consistency check */
+	uint32_t caps_end = 0;
+	if (err_read_word(j, 0u, MAX_TRIES, &caps_end, &fl) < 0 || caps_end != caps) {
+		fprintf(stderr, "ERROR: JTAG link integrity check failed (CAPS mismatch)\n");
+		return 1;
+	}
+
+	uint32_t count      = stat >> 16;
+	uint32_t axi_err    = (fl & FLAG_AXI_ERR)    ? 1u : 0u;
+	uint32_t stream_err = (fl & FLAG_STREAM_ERR) ? 1u : 0u;
+	uint32_t uart_ovf   = (fl & FLAG_UART_OVF)   ? 1u : 0u;
+
+	if (soc_rst) {
+		printf("caps=0x%08x mmio_fault=n/a (cpu held) memerr_stat=0x%08x count=%u cpu_hold=%u soc_rst=%u axi_err=%u stream_err=%u uart_ovf=%u\n",
+			caps, stat, count, cpu_hold, soc_rst, axi_err, stream_err, uart_ovf);
+	} else if (cpu_hold) {
+		printf("caps=0x%08x mmio_fault=0x%08x (halt pending) memerr_stat=0x%08x count=%u cpu_hold=%u soc_rst=%u axi_err=%u stream_err=%u uart_ovf=%u\n",
+			caps, mmio, stat, count, cpu_hold, soc_rst, axi_err, stream_err, uart_ovf);
+	} else {
+		printf("caps=0x%08x mmio_fault=0x%08x memerr_stat=0x%08x count=%u cpu_hold=%u soc_rst=%u axi_err=%u stream_err=%u uart_ovf=%u\n",
+			caps, mmio, stat, count, cpu_hold, soc_rst, axi_err, stream_err, uart_ovf);
+	}
+
+	if (unstable)
+		printf("  WARNING: registers changed during read (showing last values)\n");
+
+	bool has_memerr = ((stat & 1u) != 0u) || (count > 0u);
+	bool has_mmio   = (!soc_rst && mmio != 0u);
+	if (has_memerr || has_mmio) {
+		printf("  details:");
+		if ((stat & 1u) != 0u) {
+			uint64_t addr = ((uint64_t)(hi & 0xFu) << 32) | (uint64_t)(lo & ~0x3Fu);
+			printf(" memerr_addr=0x%09llx kind=%s resp=%s%s",
+				(unsigned long long)addr,
+				((stat >> 4) & 1u) ? "refill" : "writeback",
+				memerr_resp_str((stat >> 8) & 3u),
+				(count == 0xFFFFu) ? " (addr approximate)" : "");
+		}
+		if (has_mmio) {
+			printf(" mmio=");
+			print_mmio_fault_details(stdout, mmio);
+		}
+		printf("\n");
+	}
+
+	/* Exit code priority: 1 > 4 > 3 > 5 > 0 */
+	if (unstable)
+		return 1;
+	if (count > 0u || has_mmio || axi_err || stream_err || uart_ovf)
+		return 3;
+	if (!opt_held && (cpu_hold || soc_rst))
+		return 5;
+	return 0;
+}
+
+static int jtag_set_ctrl_verified(jtag_ctx_t *j, uint32_t ctrl_arg, bool expect_hold, const char *ctx_name)
+{
+	uint8_t fl = 0;
+	uint32_t magic = 0;
+	/* Wait busy==0 BEFORE SET_CTRL so SET_CTRL is never silently dropped */
+	if (err_wait_busy_clear_nop(j, 1000, &fl, &magic) < 0 || magic != MAGIC_ID) {
+		fprintf(stderr, "ERROR [%s]: JTAG bridge busy or link invalid before SET_CTRL\n", ctx_name);
+		return -1;
+	}
+	uint32_t data = 0;
+	if (jtag_cmd(j, CMD_SET_CTRL, ctrl_arg, &fl, &data) < 0)
+		return -1;
+	if (jtag_wait_idle_and_check(j, ctx_name) < 0)
+		return -1;
+	/* Verify cpu_hold flag matches desired state */
+	if (jtag_check_status(j, &fl, &magic) < 0 || (fl & FLAG_SIG) == 0 || magic != MAGIC_ID) {
+		fprintf(stderr, "ERROR [%s]: failed to verify status after SET_CTRL\n", ctx_name);
+		return -1;
+	}
+	bool got_hold = (fl & FLAG_CPU_HOLD) != 0u;
+	if (got_hold != expect_hold) {
+		fprintf(stderr, "ERROR [%s]: cpu_hold=%u after SET_CTRL (expected %u)\n",
+			ctx_name, got_hold ? 1u : 0u, expect_hold ? 1u : 0u);
+		return -1;
+	}
+	return 0;
 }
 
 int main(int argc, char **argv)
@@ -1352,16 +1796,19 @@ int main(int argc, char **argv)
 			if ((fl & FLAG_SIG) == 0 || data != MAGIC_ID)
 				rc = 1;
 		}
+	} else if (strcmp(cmd, "errs") == 0) {
+		rc = cmd_errs(&j, argc, argv, argi);
 	} else if (strcmp(cmd, "halt") == 0 || strcmp(cmd, "run") == 0 || strcmp(cmd, "reset-run") == 0) {
 		bool boot_rom = (argi < argc && strcmp(argv[argi], "--boot-rom") == 0);
 		uint32_t bddr = boot_rom ? 0u : (1u << 3);
 		if (strcmp(cmd, "halt") == 0 || strcmp(cmd, "reset-run") == 0) {
-			rc = jtag_cmd(&j, CMD_SET_CTRL, bddr | 0x05u, &fl, &data); /* hold=1, clear errs */
-			if (rc == 0) rc = jtag_wait_idle_and_check(&j, "halt");
+			warn_errs_before_halt(&j);
+			if (jtag_set_ctrl_verified(&j, bddr | 0x05u, true, "halt") < 0)
+				rc = 1;
 		}
 		if (rc == 0 && (strcmp(cmd, "run") == 0 || strcmp(cmd, "reset-run") == 0)) {
-			rc = jtag_cmd(&j, CMD_SET_CTRL, bddr | 0x04u, &fl, &data); /* hold=0, clear errs */
-			if (rc == 0) rc = jtag_wait_idle_and_check(&j, "run");
+			if (jtag_set_ctrl_verified(&j, bddr | 0x04u, false, "run") < 0)
+				rc = 1;
 		}
 	} else if (strcmp(cmd, "poke") == 0) {
 		if (argi + 2 > argc) { usage(argv[0]); rc = 2; goto out; }

@@ -54,7 +54,11 @@ module mp_jtag_debug_tb;
 		.pcie_lnk_up_i(1'b0), .pcie_irq_i(1'b0),
 		.led_o(sys_led_unused), .fan_pwm_o(sys_fan_pwm),
 		.gpu_sw_rst_no(sys_rst0), .sdio_sw_rst_no(sys_rst1),
-		.eth_sw_rst_no(sys_rst2), .pcie_sw_rst_no(sys_rst3)
+		.eth_sw_rst_no(sys_rst2), .pcie_sw_rst_no(sys_rst3),
+		.xbar_w_drain_cap_i(1'b0), .mmio_w_fault_i(9'd0), .mmio_r_fault_i(9'd0),
+		.memerr_stat_i(32'd0), .memerr_addr_lo_i(32'd0), .memerr_addr_hi_i(32'd0),
+		.memerr_cpu_clr_valid_o(), .memerr_cpu_clr_more_o(),
+		.caps_o(), .mmio_fault_o()
 	);
 
 	mp_fan_pwm_out u_fan_out (
@@ -218,9 +222,16 @@ module mp_jtag_debug_tb;
 		.capture            (capture),
 		.shift              (shift),
 		.update             (update),
-		.ddr_cal_done_i     (1'b1),
-		.cpu_hold_rst_o     (cpu_hold_rst),
-		.boot_ddr_o         (boot_ddr),
+		.ddr_cal_done_i      (1'b1),
+		.soc_rst_n_i         (soc_rst_n),
+		.cpu_hold_rst_o      (cpu_hold_rst),
+		.boot_ddr_o          (boot_ddr),
+		.err_caps_i          (32'd0),
+		.err_mmio_fault_i    (32'd0),
+		.err_memerr_stat_i   (32'd0),
+		.err_memerr_addr_lo_i(32'd0),
+		.err_memerr_addr_hi_i(32'd0),
+		.err_memerr_clr_o    (),
 		.uart_snoop_valid_i (uart_snoop_valid),
 		.uart_snoop_byte_i  (uart_snoop_byte),
 		.uart_rx_inj_valid_o(uart_rx_inj_valid),

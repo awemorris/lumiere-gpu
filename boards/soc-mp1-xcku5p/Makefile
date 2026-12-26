@@ -19,6 +19,7 @@ PERIPH_SRCS := \
 	$(PERIPH_DIR)/eth/mp_eth_gmii.v \
 	$(PERIPH_DIR)/uart/mp_uart16550.v \
 	$(PERIPH_DIR)/sysregs/mp_sysregs.v \
+	$(PERIPH_DIR)/sysregs/mp_ddr_err_rec.v \
 	$(PERIPH_DIR)/sysregs/mp_fan_pwm_out.v \
 	$(PERIPH_DIR)/bootrom/mp_bootrom.v \
 	$(PERIPH_DIR)/bootrom/mp_ocm.v \
@@ -45,7 +46,7 @@ BOARD_SRCS := \
 	$(CURDIR)/lib/moonphaser_jtag_dbg.v \
 	$(CURDIR)/moonphaser_xcku5p_top.v
 
-.PHONY: all synth bootrom lint-periph lint-top clean
+.PHONY: all synth bootrom lint-periph lint-top lint-board-tcl test-error-regs clean
 
 all:
 	$(ROOT)/mk/vivado-build.sh soc-mp1-xcku5p $(TOP)
@@ -59,6 +60,8 @@ bootrom:
 lint-periph:
 	verilator --lint-only -Wall --top-module mp_uart16550 $(PERIPH_DIR)/uart/mp_uart16550.v
 	verilator --lint-only -Wall --top-module mp_sysregs   $(PERIPH_DIR)/sysregs/mp_sysregs.v
+	verilator --lint-only -Wall --top-module mp_ddr_err_rec \
+		$(LIB_RTL_DIR)/arith/am_add.v $(PERIPH_DIR)/sysregs/mp_ddr_err_rec.v
 	verilator --lint-only -Wall --top-module mp_fan_pwm_out $(PERIPH_DIR)/sysregs/mp_fan_pwm_out.v
 	verilator --lint-only -Wall --top-module mp_bootrom   $(PERIPH_DIR)/bootrom/mp_bootrom.v
 	verilator --lint-only -Wall --top-module mp_ocm       $(PERIPH_DIR)/bootrom/mp_ocm.v
@@ -90,6 +93,30 @@ lint-top:
 		$(shell find $(LIB_RTL_DIR) -name '*.v' | sort) \
 		$(BSP_DIR)/generic/am_jtag_regs.v \
 		$(STUBS)
+
+lint-board-tcl:
+	@set -e; \
+	$(MAKE) -C $(ROOT) include/atg_config.vh >/dev/null; \
+	files=$$(printf 'set ::vivado_build_board_sourcing 1; source board.tcl; puts [join [board_rtl_files %s %s %s] " "]\n' "$(ROOT)" "$(CURDIR)" "$(TOP)" | tclsh); \
+	incdirs=$$(printf 'set ::vivado_build_board_sourcing 1; source board.tcl; set out {}; foreach d [board_include_dirs %s %s] { lappend out "-I$$d" }; puts [join $$out " "]\n' "$(ROOT)" "$(CURDIR)" | tclsh); \
+	extras=$$(printf 'set ::vivado_build_board_sourcing 1; source board.tcl; set out {}; set a [board_synth_extra_args %s %s %s xcku5p]; for {set i 0} {$$i < [llength $$a]} {incr i} { set k [lindex $$a $$i]; if {$$k eq "-verilog_define"} { incr i; lappend out "-D[lindex $$a $$i]" } elseif {$$k eq "-generic"} { incr i; lappend out "-G[lindex $$a $$i]" } }; puts [join $$out " "]\n' "$(ROOT)" "$(CURDIR)" "$(TOP)" | tclsh); \
+	verilator --lint-only -DSYNTH_KINTEX_ULTRASCALE -fno-dedup \
+		-Wno-DECLFILENAME -Wno-PINCONNECTEMPTY -Wno-PINMISSING -Wno-UNUSED \
+		-Wno-UNDRIVEN -Wno-VARHIDDEN -Wno-WIDTHEXPAND -Wno-WIDTHTRUNC -Wno-SYNCASYNCNET \
+		-Wno-UNOPTFLAT -Wno-BLKSEQ -Wno-INITIALDLY -Wno-CASEINCOMPLETE \
+		$$incdirs $$extras --top-module $(TOP) $$files $(STUBS)
+
+test-error-regs: lint-periph lint-board-tcl
+	python3 $(ROOT)/hls/arith_lint.py $(PERIPH_DIR)/sysregs/mp_ddr_err_rec.v
+	cd $(ROOT) && ./sim/run.sh mp_ddr_err_rec mp_err_intg
+	mkdir -p $(ROOT)/build/sim
+	gcc -O2 -Wall -Wextra -Werror -DMP1_JTAG_SIM -Dmain=mp1_jtag_main \
+		-I$(ROOT)/tools/mp1-jtag -c $(ROOT)/tools/mp1-jtag/mp1-jtag.c \
+		-o $(ROOT)/build/sim/mp1_jtag_sim.o
+	g++ -O2 -Wall -Wextra -Werror -I$(ROOT)/tools/mp1-jtag \
+		$(ROOT)/sim/tb/tb_mp1_jtag_errs.cpp $(ROOT)/build/sim/mp1_jtag_sim.o \
+		-o $(ROOT)/build/sim/tb_mp1_jtag_errs
+	$(ROOT)/build/sim/tb_mp1_jtag_errs
 
 clean:
 	$(MAKE) -C $(ROOT)/fw/mp1-bootrom clean
