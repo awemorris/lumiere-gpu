@@ -730,11 +730,11 @@ module mp_err_intg_tb;
 		jtag_set_ctrl(32'h0000_0008); /* hold=0, boot_ddr=1 */
 		repeat (10) tick();
 
-		/* Verify CAPS == 3 via CPU and JTAG */
+		/* Verify CAPS == 0x13 via CPU and JTAG */
 		cpu_mmio_read(36'h0_1001_0040, rval, resp);
-		check32(rval, 32'h0000_0003, "cpu_caps");
+		check32(rval, 32'h0000_0013, "cpu_caps");
 		jtag_err_read(32'd0, jval);
-		check32(jval, 32'h0000_0003, "jtag_caps");
+		check32(jval, 32'h0000_0013, "jtag_caps");
 
 		/* ================================================================= */
 		/* Suite 1 (xbar W-drain timeout SLVERR + DDR error recording)       */
@@ -794,7 +794,7 @@ module mp_err_intg_tb;
 			if (f == 1) tck_half_ns = 33;  /* 15 MHz */
 			if (f == 2) tck_half_ns = 17;  /* ~30 MHz */
 			#3; /* shift phase relative to periph_clk */
-			jtag_err_read(32'd0, jval); check32(jval, 32'h0000_0003, "tck_w0");
+			jtag_err_read(32'd0, jval); check32(jval, 32'h0000_0013, "tck_w0");
 			jtag_err_read(32'd1, jval); check32(jval, 32'h0000_0000, "tck_w1");
 			jtag_err_read(32'd2, jval); check32(jval, 32'h0001_0201, "tck_w2");
 			jtag_err_read(32'd3, jval); check32(jval, 32'h8000_2000, "tck_w3");

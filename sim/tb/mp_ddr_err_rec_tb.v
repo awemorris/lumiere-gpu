@@ -545,7 +545,7 @@ module mp_ddr_err_rec_tb;
 		/* ================================================================= */
 		reset_all();
 		use_sysregs_clr = 1'b1;
-		sr_read(16'h0040, rtmp); check_eq32(rtmp, 32'h0000_0003, "sysregs_caps");
+		sr_read(16'h0040, rtmp); check_eq32(rtmp, 32'h0000_0013, "sysregs_caps");
 		sr_read(16'h0054, rtmp); check_eq32(rtmp, 32'h0000_0000, "sysregs_rsv_54");
 		sr_read(16'h0058, rtmp); check_eq32(rtmp, 32'h0000_0000, "sysregs_rsv_58");
 		sr_read(16'h005C, rtmp); check_eq32(rtmp, 32'h0000_0000, "sysregs_rsv_5c");

@@ -887,8 +887,11 @@ module mp_cpu_axi128_split #(
 	localparam [127:0] PCIE_RST_RDATA = (PCIE_ERR_SLVERR == 0) ? {4{32'hFFFF_FFFF}} : {4{32'hDEAD_BEEF}};
 
 	/* DDR4 window: 0x0_8000_0000 .. 0x0_BFFF_FFFF */
-	wire aw_is_ddr  = (s_awaddr[35:30] == 6'b00_0010);
-	wire ar_is_ddr  = (s_araddr[35:30] == 6'b00_0010);
+	/* Uncached DDR4 alias window: 0x8_4000_0000 .. 0x8_7FFF_FFFF (AxCACHE == 4'b0000 only) */
+	wire aw_is_ddr_alias = (s_awaddr[35:30] == 6'b10_0001) && (s_awcache == 4'b0000);
+	wire ar_is_ddr_alias = (s_araddr[35:30] == 6'b10_0001) && (s_arcache == 4'b0000);
+	wire aw_is_ddr       = (s_awaddr[35:30] == 6'b00_0010) || aw_is_ddr_alias;
+	wire ar_is_ddr       = (s_araddr[35:30] == 6'b00_0010) || ar_is_ddr_alias;
 	/* PCIe Outbound MMIO32 (0x0_4000_0000..0x0_5FFF_FFFF) & MMIO64 (0x4_0000_0000..0x7_FFFF_FFFF) */
 	wire aw_is_pcie = (ENABLE_PCIERP != 0) &&
 	                  ((s_awaddr[35:29] == 7'b000_0010) || (s_awaddr[35:34] == 2'b01));
@@ -1012,7 +1015,7 @@ module mp_cpu_axi128_split #(
 				WS_IDLE: begin
 					if (s_awvalid) begin
 						wid_q       <= s_awid;
-						waddr_q     <= s_awaddr;
+						waddr_q     <= aw_is_ddr_alias ? {6'b00_0010, s_awaddr[29:0]} : s_awaddr;
 						wlen_q      <= s_awlen;
 						wsize_q     <= s_awsize;
 						wburst_q    <= s_awburst;
@@ -1228,7 +1231,7 @@ module mp_cpu_axi128_split #(
 					s_rvalid <= 1'b0;
 					if (s_arvalid) begin
 						rid_q       <= s_arid;
-						raddr_q     <= s_araddr;
+						raddr_q     <= ar_is_ddr_alias ? {6'b00_0010, s_araddr[29:0]} : s_araddr;
 						rlen_q      <= s_arlen;
 						rsize_q     <= s_arsize;
 						rburst_q    <= s_arburst;

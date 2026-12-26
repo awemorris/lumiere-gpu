@@ -29,7 +29,8 @@
  *   0x30 UPTIME_LO       (RO): Free-running periph_clk cycle counter [31:0]
  *   0x34 UPTIME_HI       (RO): Free-running periph_clk cycle counter [63:32]
  *   0x40 CAPS            (RO): [0]=MMIO_FAULT present, [1]=MEMERR_* + xbar W-drain present,
- *                              [2]=soft reset present (0), [3]=PLIC IRQ 5 wired (0)
+ *                              [2]=soft reset present (0), [3]=PLIC IRQ 5 wired (0),
+ *                              [4]=uncached DDR4 alias window (0x8_4000_0000..0x8_7FFF_FFFF) present (1)
  *   0x44 MMIO_FAULT      (RO): [8:0]=write timeout flags (M0..M8), [24:16]=read timeout flags (M0..M8)
  *   0x48 MEMERR_STAT   (W1C/RO): [0]=VALID (W1C), [1]=MORE (W1C), [4]=KIND (RO, 0=WB/1=refill),
  *                              [9:8]=RESP (RO, 2=SLVERR/3=DECERR), [31:16]=COUNT (RO, saturating)
@@ -168,7 +169,7 @@ module mp_sysregs #(
 	assign pcie_sw_rst_no = reset_ctrl[3];
 
 	/* Error registers and capability wiring */
-	assign caps_o       = {30'd0, xbar_w_drain_cap_i, 1'b1};
+	assign caps_o       = {27'd0, 1'b1, 2'd0, xbar_w_drain_cap_i, 1'b1};
 	assign mmio_fault_o = {7'd0, mmio_r_fault_i, 7'd0, mmio_w_fault_i};
 
 	wire memerr_stat_wr = wr_do && (wr_addr[7:2] == 6'd18) && wr_strb[0];

@@ -311,17 +311,21 @@ module moonphaser_xcku5p_top #(
 	wire [127:0] xcpu_wdata, xcpu_rdata;
 	wire [15:0]  xcpu_wstrb;
 
+	/* Map CPU addresses with [63:36] != 0 to an unmapped 36-bit DECERR region */
+	wire [35:0]  cpu_awaddr_36 = (|cpu_awaddr[63:36]) ? {6'b11_1111, cpu_awaddr[29:0]} : cpu_awaddr[35:0];
+	wire [35:0]  cpu_araddr_36 = (|cpu_araddr[63:36]) ? {6'b11_1111, cpu_araddr[29:0]} : cpu_araddr[35:0];
+
 	am_axi4_cdc #(
 		.A_W(36), .D_W(128), .ID_W(8), .DEPTH_LOG2(3), .USE_BRAM(0)
 	) u_cpu_cdc (
 		.s_clk(cpu_clk), .s_rst_n(cpu_rst_eff_n),
-		.s_awid(cpu_awid), .s_awaddr(cpu_awaddr[35:0]), .s_awlen(cpu_awlen),
+		.s_awid(cpu_awid), .s_awaddr(cpu_awaddr_36), .s_awlen(cpu_awlen),
 		.s_awsize(cpu_awsize), .s_awburst(cpu_awburst), .s_awcache(cpu_awcache), .s_awprot(cpu_awprot),
 		.s_awvalid(cpu_awvalid), .s_awready(cpu_awready),
 		.s_wdata(cpu_wdata), .s_wstrb(cpu_wstrb), .s_wlast(cpu_wlast),
 		.s_wvalid(cpu_wvalid), .s_wready(cpu_wready),
 		.s_bid(cpu_bid), .s_bresp(cpu_bresp), .s_bvalid(cpu_bvalid), .s_bready(cpu_bready),
-		.s_arid(cpu_arid), .s_araddr(cpu_araddr[35:0]), .s_arlen(cpu_arlen),
+		.s_arid(cpu_arid), .s_araddr(cpu_araddr_36), .s_arlen(cpu_arlen),
 		.s_arsize(cpu_arsize), .s_arburst(cpu_arburst), .s_arcache(cpu_arcache), .s_arprot(cpu_arprot),
 		.s_arvalid(cpu_arvalid), .s_arready(cpu_arready),
 		.s_rid(cpu_rid), .s_rdata(cpu_rdata), .s_rresp(cpu_rresp),

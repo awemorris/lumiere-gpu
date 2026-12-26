@@ -46,7 +46,7 @@ BOARD_SRCS := \
 	$(CURDIR)/lib/moonphaser_jtag_dbg.v \
 	$(CURDIR)/moonphaser_xcku5p_top.v
 
-.PHONY: all synth bootrom lint-periph lint-top lint-board-tcl test-error-regs test-ddr-alias clean
+.PHONY: all synth bootrom lint-periph lint-top lint-board-tcl test-error-regs test-ddr-alias test-ddr-alias-top clean
 
 all:
 	$(ROOT)/mk/vivado-build.sh soc-mp1-xcku5p $(TOP)
@@ -190,9 +190,9 @@ test-error-regs: lint-periph lint-board-tcl
 		$(shell find $(MPU_RTL_DIR) $(LIB_RTL_DIR) -name '*.v' | sort)
 	$(ROOT)/build/sim/obj_mp_noeth_err_top/Vmp_noeth_err_top_tb
 
-DDR_ALIAS_WIN_BASE ?= 0x1080000000
-DDR_ALIAS_TRUNC    ?= 0
-DDR_ALIAS_MASK     ?= 0x3e
+DDR_ALIAS_WIN_BASE ?= 0x840000000
+DDR_ALIAS_TRUNC    ?= 1
+DDR_ALIAS_MASK     ?= 0x3fe
 DDR_ALIAS_SEEDS    ?= 10
 DDR_ALIAS_ITERS    ?= 6000
 
@@ -228,6 +228,39 @@ test-ddr-alias:
 		+mask=$(DDR_ALIAS_MASK) \
 		+seeds=$(DDR_ALIAS_SEEDS) \
 		+iters=$(DDR_ALIAS_ITERS)
+
+test-ddr-alias-top:
+	$(MAKE) -C $(ROOT) include/atg_config.vh >/dev/null
+	mkdir -p $(ROOT)/build/sim
+	riscv64-linux-gnu-gcc -march=rv64g_zicbom -mabi=lp64d -O2 -ffreestanding -fno-builtin \
+		-nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--no-warn-rwx-segments \
+		-Wl,-T$(ROOT)/rtl/soc/mp1/mpu/tb/sw/ddr_alias.ld \
+		-o $(ROOT)/build/sim/ddr_alias_top_test.elf \
+		$(ROOT)/rtl/soc/mp1/mpu/tb/sw/ddr_alias_top_test.S
+	riscv64-linux-gnu-objcopy -O binary \
+		$(ROOT)/build/sim/ddr_alias_top_test.elf \
+		$(ROOT)/build/sim/ddr_alias_top_test.bin
+	python3 -c 'import struct,sys; d=open(sys.argv[1],"rb").read(); d+=b"\x00"*((4-len(d)%4)%4); open(sys.argv[2],"w").write("\n".join(f"{w:08x}" for (w,) in struct.iter_unpack("<I",d))+"\n")' \
+		$(ROOT)/build/sim/ddr_alias_top_test.bin $(ROOT)/build/sim/ddr_alias_top_test.hex
+	verilator --binary --timing -j 1 -O2 -Mdir $(ROOT)/build/sim/obj_mp_ddr_alias_top \
+		-DSYNTH_KINTEX_ULTRASCALE -DMP1_NO_PCIERP_PORTS -fno-dedup \
+		-Wno-DECLFILENAME -Wno-PINCONNECTEMPTY -Wno-PINMISSING -Wno-UNUSED \
+		-Wno-UNDRIVEN -Wno-VARHIDDEN -Wno-WIDTHEXPAND -Wno-WIDTHTRUNC -Wno-SYNCASYNCNET \
+		-Wno-UNOPTFLAT -Wno-TIMESCALEMOD -Wno-BLKSEQ -Wno-INITIALDLY -Wno-CASEINCOMPLETE \
+		-I$(ROOT)/include -I$(MPU_RTL_DIR)/include \
+		--top-module mp_ddr_alias_top_tb \
+		$(ROOT)/sim/tb/tb_mp_ddr_alias_top.v \
+		$(CURDIR)/lib/moonphaser_clk.v $(CURDIR)/lib/moonphaser_mig.v \
+		$(CURDIR)/lib/moonphaser_jtag_dbg.v $(CURDIR)/moonphaser_xcku5p_top.v \
+		$(PERIPH_DIR)/sdio/mp_sdio_crc.v $(PERIPH_DIR)/sdio/mp_sdio.v \
+		$(PERIPH_DIR)/uart/mp_uart16550.v $(PERIPH_DIR)/sysregs/mp_sysregs.v \
+		$(PERIPH_DIR)/sysregs/mp_ddr_err_rec.v $(PERIPH_DIR)/sysregs/mp_fan_pwm_out.v \
+		$(PERIPH_DIR)/bootrom/mp_bootrom.v $(PERIPH_DIR)/bootrom/mp_ocm.v \
+		$(PERIPH_DIR)/axi/mp_soc_xbar.v $(PERIPH_DIR)/jtag/mp_jtag_debug.v \
+		$(PERIPH_DIR)/jtag/mp_jtag_ddr_mux.v $(ROOT)/rtl/soc/mp1/mpu/sukuna_top.v \
+		$(shell find $(MPU_RTL_DIR) $(LIB_RTL_DIR) -name '*.v' | sort)
+	$(ROOT)/build/sim/obj_mp_ddr_alias_top/Vmp_ddr_alias_top_tb \
+		+hex=$(ROOT)/build/sim/ddr_alias_top_test.hex
 
 clean:
 	$(MAKE) -C $(ROOT)/fw/mp1-bootrom clean

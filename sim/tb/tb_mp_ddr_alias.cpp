@@ -36,7 +36,13 @@ enum {
 	CMD_S2_WRITE_U64   = 8,
 	CMD_T5_START_SEED  = 9,
 	CMD_T5_VERIFY_SEED = 10,
-	CMD_T5_STOP_STALLS = 11
+	CMD_T5_STOP_STALLS = 11,
+	CMD_READ_DDR_U64   = 12,
+	CMD_S0_READ_WIN    = 13,
+	CMD_S0_WRITE_WIN   = 14,
+	CMD_S2_READ_WIN    = 15,
+	CMD_S2_WRITE_WIN   = 16,
+	CMD_SET_DDR_SLVERR = 17
 };
 
 static uint64_t xorshift64(uint64_t *s) {
@@ -52,6 +58,8 @@ static uint8_t *ddr_mem = nullptr;
 
 struct DdrSlave {
 	bool     random_stalls = false;
+	bool     slverr_en = false;
+	uint32_t slverr_off = 0;
 	uint64_t rng = 0x123456789ABCDEF0ULL;
 
 	/* Write channel */
@@ -129,7 +137,7 @@ struct DdrSlave {
 				if (u->ddr_wlast) {
 					wready = false;
 					bwait  = rand_delay(5);
-					bresp  = 0; /* OKAY */
+					bresp  = (slverr_en && ((waddr & ~31U) == (slverr_off & ~31U))) ? 2 : 0;
 					if (bwait == 0) {
 						bvalid = true;
 						wstate = 3;
@@ -193,7 +201,7 @@ struct DdrSlave {
 						}
 						rdata[w] = v;
 					}
-					rresp  = 0; /* OKAY */
+					rresp  = (slverr_en && ((raddr & ~31U) == (slverr_off & ~31U))) ? 2 : 0;
 					rvalid = true;
 					rlast  = (rbeat == rlen);
 					rbeat++;
@@ -547,6 +555,28 @@ int main(int argc, char **argv) {
 						cmd_req = 0;
 					} else if (wv == CMD_T5_STOP_STALLS) {
 						ddr.random_stalls = false;
+						cmd_req = 0;
+					} else if (wv == CMD_READ_DDR_U64) {
+						uint64_t v = 0;
+						for (uint32_t b = 0; b < 8; b++) {
+							v |= (uint64_t)ddr_mem[(cmd_arg0 + b) & (DDR_SIZE - 1U)] << (8 * b);
+						}
+						cmd_res0 = (uint32_t)(v & 0xFFFFFFFFULL);
+						cmd_res1 = (uint32_t)(v >> 32);
+						cmd_req = 0;
+					} else if (wv == CMD_S0_READ_WIN) {
+						me.start_s0_read(win_base + cmd_arg0, 0);
+					} else if (wv == CMD_S0_WRITE_WIN) {
+						uint64_t v = ((uint64_t)cmd_arg2 << 32) | (uint64_t)cmd_arg1;
+						me.start_s0_write(win_base + cmd_arg0, v);
+					} else if (wv == CMD_S2_READ_WIN) {
+						me.start_s2_read(win_base + cmd_arg0);
+					} else if (wv == CMD_S2_WRITE_WIN) {
+						uint64_t v = ((uint64_t)cmd_arg2 << 32) | (uint64_t)cmd_arg1;
+						me.start_s2_write(win_base + cmd_arg0, v);
+					} else if (wv == CMD_SET_DDR_SLVERR) {
+						ddr.slverr_en  = (cmd_arg0 != 0);
+						ddr.slverr_off = cmd_arg1;
 						cmd_req = 0;
 					}
 					break;
