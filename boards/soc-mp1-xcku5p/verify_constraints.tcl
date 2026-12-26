@@ -223,8 +223,8 @@ proc _mp1_match_bus_skew_dir {from_text to_text specs} {
 	return ""
 }
 
-## Classify a non-dbg_hub set_false_path line by exact target name.
-## Returns one of the 14 canonical board/dyn keys, "mig_ip", "FORBIDDEN_SDIO", or "".
+## Classify a top-level set_false_path line by exact target name.
+## Returns one of the 14 canonical board/dyn keys, "FORBIDDEN_SDIO", or "".
 proc _mp1_classify_false_path {line has_eth per_toks gpu_toks pclk_toks pclk5_toks gtx_toks} {
 	if {[regexp {\m(?:sd_cmd|sd_dat|sd_clk|sd_clk_out|u_sdio)\M} $line]} {
 		return "FORBIDDEN_SDIO"
@@ -287,12 +287,6 @@ proc _mp1_classify_false_path {line has_eth per_toks gpu_toks pclk_toks pclk5_to
 		if {$from_arg eq "" && [_mp1_arg_matches_clk $to_arg $gtx_toks]} {
 			return "unused_gtx_to"
 		}
-	}
-
-	## 14 MIG DDR4 IP internal false paths
-	if {[regexp {\m(?:u_mig|u_ddr4|c0_ddr4|ddr4_0|u_ddr4_infrastructure|u_ddr4_mem_intfc)\M} $line] ||
-	    [string match "*u_mig/*" $line] || [string match "*ddr4*" $line]} {
-		return "mig_ip"
 	}
 
 	return ""
@@ -477,6 +471,7 @@ proc mp1_check_constraints {stage out} {
 		set fp_seen($fk) 0
 	}
 
+	set cur_inst     ""
 	set cnt_cg_all   0
 	set cnt_dt_all   0
 	set cnt_mc_all   0
@@ -487,40 +482,60 @@ proc mp1_check_constraints {stage out} {
 	set cnt_fp_eth_p 0
 	set cnt_fp_gtx   0
 	foreach line $xdc_lines {
+		if {[regexp {^\s*current_instance\s+-quiet(?:\s|$)} $line]} {
+			set cur_inst ""
+			continue
+		} elseif {[regexp {^\s*current_instance\s+(\S+)} $line -> inst_arg]} {
+			set cur_inst [string trim $inst_arg "\{\}\""]
+			continue
+		} elseif {[regexp {^\s*current_instance\s*$} $line]} {
+			set cur_inst ""
+			continue
+		}
+
 		if {[regexp {^\s*set_clock_groups\M} $line]} {
 			incr cnt_cg_all
 		} elseif {[regexp {^\s*set_disable_timing\M} $line]} {
 			incr cnt_dt_all
-			lappend errs "unexpected set_disable_timing: [string trim $line]"
+			lappend errs "unexpected set_disable_timing (scope='$cur_inst'): [string trim $line]"
 		} elseif {[regexp {^\s*set_multicycle_path\M} $line]} {
 			incr cnt_mc_all
 		} elseif {[regexp {^\s*set_false_path\M} $line]} {
-			if {[string match "*BSCANID.u_xsdbm_id*" $line] ||
+			if {[string match "dbg_hub*" $cur_inst] ||
+			    [string match "*BSCANID.u_xsdbm_id*" $line] ||
 			    [string match "*SUBCORE_FIFO.*rdfifo_inst*" $line] ||
 			    [string match "*SUBCORE_FIFO.*wrfifo_inst*" $line]} {
 				incr cnt_fp_dbg
 			} else {
 				incr cnt_fp_non
-				if {[regexp {\m(?:eth_rst_n|eth_tx_clk)\M} $line]} {
-					incr cnt_fp_eth_p
-				}
-				if {[string match "*u_clk/mmcm_px_eth/CLKOUT2*" $line]} {
-					incr cnt_fp_gtx
-				}
-				set fp_cls [_mp1_classify_false_path $line $has_eth $per_toks $gpu_toks $pclk_toks $pclk5_toks $gtx_toks]
-				if {$fp_cls eq "FORBIDDEN_SDIO"} {
+				if {[regexp {\m(?:sd_cmd|sd_dat|sd_clk|sd_clk_out|u_sdio)\M} $line]} {
 					incr cnt_fp_unk
-					lappend errs "forbidden SDIO set_false_path: [string trim $line]"
-				} elseif {$fp_cls eq "mig_ip"} {
+					lappend errs "forbidden SDIO set_false_path (scope='$cur_inst'): [string trim $line]"
+				} elseif {[string match "u_mig/u_ddr4*" $cur_inst]} {
 					incr cnt_fp_mig
-				} elseif {$fp_cls eq ""} {
-					incr cnt_fp_unk
-					lappend errs "unknown/substituted set_false_path target: [string trim $line]"
-				} else {
-					incr fp_seen($fp_cls)
-					if {$fp_seen($fp_cls) > 1} {
-						lappend errs "duplicate set_false_path '$fp_cls' (count=$fp_seen($fp_cls))"
+				} elseif {$cur_inst eq ""} {
+					if {[regexp {\m(?:eth_rst_n|eth_tx_clk)\M} $line]} {
+						incr cnt_fp_eth_p
 					}
+					if {[string match "*u_clk/mmcm_px_eth/CLKOUT2*" $line]} {
+						incr cnt_fp_gtx
+					}
+					set fp_cls [_mp1_classify_false_path $line $has_eth $per_toks $gpu_toks $pclk_toks $pclk5_toks $gtx_toks]
+					if {$fp_cls eq "FORBIDDEN_SDIO"} {
+						incr cnt_fp_unk
+						lappend errs "forbidden SDIO set_false_path: [string trim $line]"
+					} elseif {$fp_cls eq ""} {
+						incr cnt_fp_unk
+						lappend errs "unknown/substituted set_false_path target: [string trim $line]"
+					} else {
+						incr fp_seen($fp_cls)
+						if {$fp_seen($fp_cls) > 1} {
+							lappend errs "duplicate set_false_path '$fp_cls' (count=$fp_seen($fp_cls))"
+						}
+					}
+				} else {
+					incr cnt_fp_unk
+					lappend errs "unexpected scoped set_false_path (scope='$cur_inst'): [string trim $line]"
 				}
 			}
 		}
@@ -650,12 +665,39 @@ proc mp1_check_constraints {stage out} {
 	foreach p $req_pairs {
 		set md_seen([lindex $p 3]) 0
 	}
+	set cur_inst     ""
+	set cnt_md_mig   0
+	set cnt_md_dbg   0
 	set cnt_md_stray 0
 	foreach line $xdc_lines {
+		if {[regexp {^\s*current_instance\s+-quiet(?:\s|$)} $line]} {
+			set cur_inst ""
+			continue
+		} elseif {[regexp {^\s*current_instance\s+(\S+)} $line -> inst_arg]} {
+			set cur_inst [string trim $inst_arg "\{\}\""]
+			continue
+		} elseif {[regexp {^\s*current_instance\s*$} $line]} {
+			set cur_inst ""
+			continue
+		}
+
 		if {![regexp {^\s*set_max_delay\M} $line]} continue
 		if {![regexp -- {-datapath_only\M} $line]} {
 			incr cnt_md_stray
-			lappend errs "stray set_max_delay without -datapath_only: [string trim $line]"
+			lappend errs "stray set_max_delay without -datapath_only (scope='$cur_inst'): [string trim $line]"
+			continue
+		}
+		if {[string match "dbg_hub*" $cur_inst] || [string match "*BSCANID.u_xsdbm_id*" $line]} {
+			incr cnt_md_dbg
+			continue
+		}
+		if {[string match "u_mig/u_ddr4*" $cur_inst]} {
+			incr cnt_md_mig
+			continue
+		}
+		if {$cur_inst ne ""} {
+			incr cnt_md_stray
+			lappend errs "stray scoped set_max_delay (scope='$cur_inst'): [string trim $line]"
 			continue
 		}
 		set from_arg [_mp1_extract_opt_arg $line "-from"]
@@ -694,6 +736,12 @@ proc mp1_check_constraints {stage out} {
 		}
 	}
 	set exp_pairs [llength $req_pairs]
+	if {$cnt_md_mig != 23} {
+		lappend errs "unexpected MIG IP set_max_delay count=$cnt_md_mig (expected 23)"
+	}
+	if {$stage eq "post_synth" && $cnt_md_dbg != 0} {
+		lappend errs "unexpected dbg_hub set_max_delay at post_synth count=$cnt_md_dbg (expected 0)"
+	}
 	if {$cnt_md_stray != 0} {
 		lappend errs "unexpected stray set_max_delay count=$cnt_md_stray (expected 0)"
 	}
@@ -821,8 +869,8 @@ proc mp1_check_constraints {stage out} {
 	## 9. Verify report_clock_interaction (Max Delay Datapath Only, STRICT < bound, WNS >= 0 post-route)
 	set ci_ok [mp1_check_clock_interaction $stage $out $req_ci_pairs $has_eth $gtx_name]
 
-	puts [format "vivado-build: mp1_check_constraints (%s) PASSED (has_eth=%d cpu=%.3fns per=%.3fns ui=%.3fns mp1_bus_skew=%d/%d dbg_hub=%d max_delay_xdc=%d/%d stray_md=%d ci_pairs=%d/%d fp=%d+%ddbg mc=%d cg=%d dt=%d sd_io=%d/%d/%d eth_io=%d/%d Common_17-1548=%d)" \
-		$stage $has_eth $cpu_period $per_period $ui_period $cnt_bs_mp1 $exp_bs_mp1 $cnt_bs_dbg $matched_pairs $exp_pairs $cnt_md_stray $ci_ok $exp_pairs $cnt_fp_non $cnt_fp_dbg $cnt_mc_all $cnt_cg_all $cnt_dt_all $sd_in_cnt $sd_out_cnt $sd_mc_cnt $eth_in_cnt $eth_out_cnt $cnt_1548]
+	puts [format "vivado-build: mp1_check_constraints (%s) PASSED (has_eth=%d cpu=%.3fns per=%.3fns ui=%.3fns mp1_bus_skew=%d/%d dbg_hub=%d max_delay_xdc=%d/%d+%dmig+%ddbg stray_md=%d ci_pairs=%d/%d fp=%d+%ddbg mc=%d cg=%d dt=%d sd_io=%d/%d/%d eth_io=%d/%d Common_17-1548=%d)" \
+		$stage $has_eth $cpu_period $per_period $ui_period $cnt_bs_mp1 $exp_bs_mp1 $cnt_bs_dbg $matched_pairs $exp_pairs $cnt_md_mig $cnt_md_dbg $cnt_md_stray $ci_ok $exp_pairs $cnt_fp_non $cnt_fp_dbg $cnt_mc_all $cnt_cg_all $cnt_dt_all $sd_in_cnt $sd_out_cnt $sd_mc_cnt $eth_in_cnt $eth_out_cnt $cnt_1548]
 }
 
 proc mp1_check_bus_skew_slack {out} {
