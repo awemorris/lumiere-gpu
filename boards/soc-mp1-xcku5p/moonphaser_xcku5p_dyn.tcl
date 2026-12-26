@@ -81,7 +81,17 @@ proc _mp1_req_period {clk_obj name} {
 
 set _cpu_period [_mp1_req_period $_cpu_clk "cpu_clk"]
 set _per_period [_mp1_req_period $_per_clk "periph_clk"]
-set _ui_period  [_mp1_req_period $_ui_clk  "ddr4_ui_clk"]
+set _ddr4_cells [get_cells -quiet -hier -filter {NAME =~ *u_mig/u_ddr4}]
+if {[llength $_ddr4_cells] != 1} {
+	error "moonphaser_xcku5p_dyn.tcl: expected exactly 1 DDR4 IP cell (*u_mig/u_ddr4), found [llength $_ddr4_cells]"
+}
+set _ddr4_is_bb [expr {[llength $_ui_clk] == 0 && [get_property -quiet IS_BLACKBOX [lindex $_ddr4_cells 0]] eq "1"}]
+if {$_ddr4_is_bb} {
+	puts "INFO: \[moonphaser_xcku5p_dyn.tcl\] DDR4 IP cell [lindex $_ddr4_cells 0] is a blackbox; deferring ddr4_ui_clk constraints until IP link"
+	set _ui_period $_per_period
+} else {
+	set _ui_period [_mp1_req_period $_ui_clk "ddr4_ui_clk"]
+}
 
 ## Continuously scale CDC max_delay (0.9x bound, strictly < bound) and Gray bus_skew
 ## (0.75x faster clock period, strictly < fast_clk_period):
@@ -188,9 +198,11 @@ foreach _ch {aw ar b g_dist.w g_dist.r} {
 }
 
 ## 11..20: u_mig/u_cdc (5 AXI4 channels x 2 directions, 5-bit Gray; _mig_cdc_skew = fast_ui_per*0.75 = 2.250 ns)
-foreach _ch {aw ar b g_dist.w g_dist.r} {
-	_mp1_bus_skew "u_mig/u_cdc/${_ch}/w_gray_reg\[*\]" "u_mig/u_cdc/${_ch}/r_wgray1_reg\[*\]" $_mig_cdc_skew
-	_mp1_bus_skew "u_mig/u_cdc/${_ch}/r_gray_reg\[*\]" "u_mig/u_cdc/${_ch}/w_rgray1_reg\[*\]" $_mig_cdc_skew
+if {!$_ddr4_is_bb} {
+	foreach _ch {aw ar b g_dist.w g_dist.r} {
+		_mp1_bus_skew "u_mig/u_cdc/${_ch}/w_gray_reg\[*\]" "u_mig/u_cdc/${_ch}/r_wgray1_reg\[*\]" $_mig_cdc_skew
+		_mp1_bus_skew "u_mig/u_cdc/${_ch}/r_gray_reg\[*\]" "u_mig/u_cdc/${_ch}/w_rgray1_reg\[*\]" $_mig_cdc_skew
+	}
 }
 
 if {$_has_eth} {
