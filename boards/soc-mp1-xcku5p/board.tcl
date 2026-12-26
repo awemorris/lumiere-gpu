@@ -256,7 +256,8 @@ proc _mp1_reset_collect_loads {regs} {
 		if {[llength $q_pins] != 1} {
 			error "vivado-build: ERROR: cpu reset: expected 1 Q pin on '$r', found [llength $q_pins]"
 		}
-		set q_nets [get_nets -quiet -of_objects [lindex $q_pins 0]]
+		set q_pin [lindex $q_pins 0]
+		set q_nets [get_nets -quiet -of_objects $q_pin]
 		if {[llength $q_nets] != 1} {
 			error "vivado-build: ERROR: cpu reset: expected 1 Q net on '$r', found [llength $q_nets]"
 		}
@@ -264,7 +265,7 @@ proc _mp1_reset_collect_loads {regs} {
 		set loads [get_pins -quiet -leaf -of_objects $q_net -filter {DIRECTION == IN}]
 		set cnt [llength $loads]
 		incr total $cnt
-		lappend items [list $cnt $q_net $r]
+		lappend items [list $cnt $q_net $r $q_pin]
 	}
 	return [list $total $items]
 }
@@ -274,7 +275,7 @@ proc _mp1_reset_top3_str {items} {
 	set top [lrange $sorted 0 2]
 	set parts [list]
 	foreach item $top {
-		lassign $item cnt q_net _reg
+		lassign $item cnt q_net _reg _qpin
 		lappend parts "${q_net}=${cnt}"
 	}
 	return [join $parts ", "]
@@ -326,12 +327,21 @@ proc _mp1_check_cpu_reset_tree {stage expected_total_loads check_count_and_total
 	}
 	set s2_q_net [lindex $s2_q_nets 0]
 
+	set s2_c_pins [get_pins -quiet -of_objects $s2 -filter {NAME =~ */C}]
+	if {[llength $s2_c_pins] != 1} {
+		error "vivado-build: ERROR: cpu reset check ($stage): expected 1 C pin on s2 '$s2', found [llength $s2_c_pins]"
+	}
+	set s2_c_nets [get_nets -quiet -top_net_of_hierarchical_group -of_objects [lindex $s2_c_pins 0]]
+	if {[llength $s2_c_nets] != 1} {
+		error "vivado-build: ERROR: cpu reset check ($stage): expected 1 top clock net on s2 '$s2', found [llength $s2_c_nets]"
+	}
+	set common_clk [lindex $s2_c_nets 0]
+
 	set replicas [get_cells -quiet -hier -filter {NAME =~ *u_cpu/core_rst_pipe_q_reg* && IS_SEQUENTIAL}]
 	if {[llength $replicas] == 0} {
 		error "vivado-build: ERROR: cpu reset check ($stage): no *u_cpu/core_rst_pipe_q_reg* registers found"
 	}
 	array set rep_set {}
-	set common_clk ""
 	set common_clr_drv ""
 	foreach r $replicas {
 		set rep_set($r) 1
@@ -361,14 +371,12 @@ proc _mp1_check_cpu_reset_tree {stage expected_total_loads check_count_and_total
 		if {[llength $c_pins] != 1} {
 			error "vivado-build: ERROR: cpu reset check ($stage): replica '$r' missing C pin"
 		}
-		set c_nets [get_nets -quiet -of_objects [lindex $c_pins 0]]
+		set c_nets [get_nets -quiet -top_net_of_hierarchical_group -of_objects [lindex $c_pins 0]]
 		if {[llength $c_nets] != 1} {
 			error "vivado-build: ERROR: cpu reset check ($stage): replica '$r' C pin unconnected"
 		}
 		set c_net [lindex $c_nets 0]
-		if {$common_clk eq ""} {
-			set common_clk $c_net
-		} elseif {$c_net ne $common_clk} {
+		if {$c_net ne $common_clk} {
 			error "vivado-build: ERROR: cpu reset check ($stage): replica '$r' has different clock net '$c_net' (expected '$common_clk')"
 		}
 		set clr_pins [get_pins -quiet -of_objects $r -filter {NAME =~ */CLR}]
@@ -432,18 +440,22 @@ proc board_post_phys_opt {root topdir top out} {
 		return
 	}
 
-	set high_nets [list]
+	set high_q_pins [list]
 	foreach item $items_before {
-		lassign $item cnt q_net _reg
+		lassign $item cnt _q_net _reg q_pin
 		if {$cnt > $::MP1_RESET_FANOUT_LIMIT} {
-			lappend high_nets $q_net
+			lappend high_q_pins $q_pin
 		}
 	}
-	if {[llength $high_nets] == 0} {
+	if {[llength $high_q_pins] == 0} {
 		puts "vivado-build: cpu reset replication: no nets exceed fanout limit $::MP1_RESET_FANOUT_LIMIT; no replication performed (replicas=$::mp1_reset_replicas_before)"
 	} else {
-		puts "vivado-build: cpu reset replication: forcing replication on [llength $high_nets] net(s) exceeding fanout $::MP1_RESET_FANOUT_LIMIT"
-		phys_opt_design -force_replication_on_nets [get_nets $high_nets]
+		set high_net_objs [get_nets -quiet -of_objects $high_q_pins]
+		if {[llength $high_net_objs] != [llength $high_q_pins]} {
+			error "vivado-build: ERROR: cpu reset replication: resolved [llength $high_net_objs] net(s) for [llength $high_q_pins] high-fanout Q pin(s)"
+		}
+		puts "vivado-build: cpu reset replication: forcing replication on [llength $high_net_objs] net(s) exceeding fanout $::MP1_RESET_FANOUT_LIMIT"
+		phys_opt_design -force_replication_on_nets $high_net_objs
 	}
 
 	lassign [_mp1_check_cpu_reset_tree post_phys_opt $total_before 1] _s2 replicas_after total_after items_after
@@ -460,10 +472,12 @@ proc board_post_route_check {root topdir top out} {
 		set exp_total [expr {[info exists ::mp1_reset_total_loads_before] ? $::mp1_reset_total_loads_before : -1}]
 		set check_ct 1
 	}
-	lassign [_mp1_check_cpu_reset_tree post_route $exp_total $check_ct] s2 replicas total_after items_after
-	set p_s2_rep [get_timing_paths -quiet -max_paths 1 -nworst 1 -setup -from $s2 -to $replicas]
+	lassign [_mp1_check_cpu_reset_tree post_route $exp_total $check_ct] _s2 replicas total_after items_after
+	set s2_objs  [get_cells -quiet -hier -filter {NAME =~ *u_cpu/u_rst_sync/s2_reg* && IS_SEQUENTIAL}]
+	set rep_objs [get_cells -quiet -hier -filter {NAME =~ *u_cpu/core_rst_pipe_q_reg* && IS_SEQUENTIAL}]
+	set p_s2_rep [get_timing_paths -quiet -max_paths 1 -nworst 1 -setup -from $s2_objs -to $rep_objs]
 	set slk_s2_rep [expr {[llength $p_s2_rep] > 0 ? [get_property -quiet SLACK [lindex $p_s2_rep 0]] : "NA"}]
-	set p_rep_load [get_timing_paths -quiet -max_paths 1 -nworst 1 -setup -from $replicas]
+	set p_rep_load [get_timing_paths -quiet -max_paths 1 -nworst 1 -setup -from $rep_objs]
 	set slk_rep_load [expr {[llength $p_rep_load] > 0 ? [get_property -quiet SLACK [lindex $p_rep_load 0]] : "NA"}]
 	set n_before [expr {[info exists ::mp1_reset_replicas_before] ? $::mp1_reset_replicas_before : [llength $replicas]}]
 	puts "vivado-build: cpu reset post_route PASS replicas_before=$n_before replicas_after=[llength $replicas] total_loads=$total_after top3=\[[_mp1_reset_top3_str $items_after]\] slack_s2_to_rep=$slk_s2_rep slack_rep_to_load=$slk_rep_load"
