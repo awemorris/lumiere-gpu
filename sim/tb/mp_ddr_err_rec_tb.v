@@ -323,7 +323,7 @@ module mp_ddr_err_rec_tb;
 
 	initial begin
 		/* ================================================================= */
-		/* 1. Basic filtering (§8-2 & §8-3)                                  */
+		/* 1. Basic filtering (DDR L2-only vs uncached/non-DDR)              */
 		/* ================================================================= */
 		reset_all();
 		/* Uncached DDR write/read error -> ignored */
@@ -352,7 +352,7 @@ module mp_ddr_err_rec_tb;
 		check_eq32(memerr_stat, 32'h0000_0000, "filter_no_false_rec");
 
 		/* ================================================================= */
-		/* 2. Burst mid-beat error & mixed SLVERR/DECERR (§8-2, §8-4)        */
+		/* 2. Burst mid-beat error & mixed SLVERR/DECERR (first error wins)  */
 		/* ================================================================= */
 		/* Beat 1 SLVERR, Beat 2 DECERR -> must record FIRST non-zero (SLVERR=2) once on rlast */
 		send_rd_burst4(36'h0_8123_4580, 4'b0011, 2'b00, 2'b10, 2'b11, 2'b00);
@@ -404,7 +404,7 @@ module mp_ddr_err_rec_tb;
 		check_eq32(memerr_addr_hi, 32'h0000_0000, "araddr_latched_hi");
 
 		/* ================================================================= */
-		/* 3. All 7 simultaneous-conflict rows of §3.3 (§8-4)                */
+		/* 3. All 7 same-cycle clear/error conflict priority cases           */
 		/* ================================================================= */
 		/* Row 1: CPU clears VALID + error -> VALID=1, new addr, MORE kept, COUNT+1 */
 		reset_all();
@@ -541,7 +541,7 @@ module mp_ddr_err_rec_tb;
 		check_eq32(memerr_stat[31:16], 32'h0000_FFFF, "sat_ffff_plus1");
 
 		/* ================================================================= */
-		/* 6. SysRegs W1C byte-strobe & Address consistency (§8-5)           */
+		/* 6. SysRegs W1C byte-strobe & STAT/LO/HI/STAT address consistency  */
 		/* ================================================================= */
 		reset_all();
 		use_sysregs_clr = 1'b1;
@@ -579,7 +579,7 @@ module mp_ddr_err_rec_tb;
 		sr_write(16'h0048, 32'h0000_0002, 4'b0001);
 		sr_read(16'h0048, rtmp); check_eq32(rtmp, 32'h0003_0200, "w1c_clr_more_after_valid");
 
-		/* §8-5 Address consistency: STAT1 -> LO -> HI -> STAT2 with mid-read clear+err */
+		/* Address consistency: STAT1 -> LO -> HI -> STAT2 with mid-read clear+err */
 		for (i = 0; i < 3; i = i + 1) begin
 			drv_jtag_clr = 1; tick(); drv_jtag_clr = 0;
 			send_wr(36'h0_8000_B000, 4'b0011, 2'b10);

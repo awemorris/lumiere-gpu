@@ -55,7 +55,7 @@ module mp_err_intg_tb;
 	wire [1:0]   cpu_bresp, cpu_rresp;
 	wire [127:0] cpu_rdata;
 
-	/* Ethernet DMA master (S2) for §8-3 non-CPU DMA error test */
+	/* Ethernet DMA master (S2) for non-CPU DMA error filtering test */
 	reg  [35:0]  eth_awaddr = 36'd0;
 	reg          eth_awvalid = 1'b0, eth_wvalid = 1'b0, eth_wlast = 1'b0;
 	wire         eth_awready, eth_wready, eth_bvalid;
@@ -105,7 +105,7 @@ module mp_err_intg_tb;
 	wire [7:0]  mg_wstrb;
 	wire        mg_awvalid, mg_wlast, mg_wvalid, mg_bready, mg_arvalid, mg_rready;
 
-	/* Per-slave stall injection masks for §8-1 (bit k = 1 -> slave k hangs) */
+	/* Per-slave stall injection masks for MMIO timeout fault tests (bit k = 1 -> slave k hangs) */
 	reg [8:0] stall_wr = 9'd0;
 	reg [8:0] stall_rd = 9'd0;
 
@@ -737,7 +737,7 @@ module mp_err_intg_tb;
 		check32(jval, 32'h0000_0003, "jtag_caps");
 
 		/* ================================================================= */
-		/* Suite 1 (§8-2 W-drain + §8-10 synthesis gate)                     */
+		/* Suite 1 (xbar W-drain timeout SLVERR + DDR error recording)       */
 		/* ================================================================= */
 		/* 1a. 127-cycle stall -> OKAY, COUNT=0 */
 		cpu_ddr_wr_stall(36'h0_8000_1000, 127, 128'hAAAA_BBBB_CCCC_DDDD, resp);
@@ -765,7 +765,7 @@ module mp_err_intg_tb;
 			errs = errs + 1;
 		end
 
-		/* 1d. §8-3 Ethernet DMA DDR SLVERR does NOT increment MEMERR_STAT */
+		/* 1d. Ethernet DMA DDR SLVERR does NOT increment MEMERR_STAT */
 		ddr_inj_bresp = 2'b10;
 		eth_awaddr = 36'h0_8000_3800; eth_awvalid = 1'b1; eth_wvalid = 1'b1; eth_wlast = 1'b1;
 		begin : eth_hs
@@ -787,7 +787,7 @@ module mp_err_intg_tb;
 		check32(rval, 32'h0001_0201, "dma_err_ignored");
 
 		/* ================================================================= */
-		/* Suite 2 (§8-8 JTAG ERR_STAT at 1/15/30 MHz + Clear + 11 cmds)     */
+		/* Suite 2 (JTAG ERR_STAT at 1/15/30 MHz + Clear + 11 cmds)          */
 		/* ================================================================= */
 		for (f = 0; f < 3; f = f + 1) begin
 			if (f == 0) tck_half_ns = 500; /* 1 MHz */
@@ -901,7 +901,7 @@ module mp_err_intg_tb;
 		repeat (10) tick();
 
 		/* ================================================================= */
-		/* Suite 3 (§8-1 MMIO_FAULT all 18 bits + RESET_CTRL + M3 + PCIe)    */
+		/* Suite 3 (MMIO_FAULT all 18 bits + RESET_CTRL + M3 + PCIe)         */
 		/* ================================================================= */
 		/* Test M4, M5, M6, M7, M8 W+R faults and selective RESET_CTRL clear */
 		for (k = 4; k <= 8; k = k + 1) begin
@@ -982,7 +982,7 @@ module mp_err_intg_tb;
 		end
 
 		/* Test M3 (SysRegs) self-fault: CPU gets SLVERR, JTAG reads exact bit! */
-		/* Also seed a DDR error first so we verify §8-6 (halt->run preserves MEMERR, clears MMIO_FAULT) */
+		/* Also seed a DDR error first to verify hold->run preserves MEMERR and clears MMIO_FAULT */
 		cpu_ddr_wr_stall(36'h0_8000_2400, 140, 128'h9999_AAAA_BBBB_CCCC, resp);
 		stall_wr = (9'd1 << 3);
 		cpu_mmio_write(36'h0_1001_0028, 32'h5A5A_5A5A, resp);
@@ -997,7 +997,7 @@ module mp_err_intg_tb;
 
 		/* Also test M3 read fault after halt->run */
 		jtag_set_ctrl(32'h0000_0009); repeat (10) tick();
-		/* §8-6: while held, MMIO_FAULT == 0, MEMERR_* still 1! */
+		/* Lifetime check: while held, MMIO_FAULT == 0, MEMERR_* still 1 */
 		jtag_err_read(32'd1, jval); check32(jval, 32'h0000_0000, "hold_clears_mmio");
 		jtag_err_read(32'd2, jval); check32(jval, 32'h0001_0201, "hold_keeps_memerr");
 		jtag_set_ctrl(32'h0000_0008); repeat (10) tick();
@@ -1013,7 +1013,7 @@ module mp_err_intg_tb;
 		jtag_set_ctrl(32'h0000_0008); repeat (10) tick();
 
 		/* ================================================================= */
-		/* Suite 4 (§8-2: 20,000-cycle unresumed W stall -> no B, no record) */
+		/* Suite 4 (20,000-cycle unresumed W stall -> no B, no record)       */
 		/* ================================================================= */
 		cpu_awaddr = 36'h0_8000_4000; cpu_awlen = 8'd3; cpu_awsize = 3'b100; cpu_awcache = 4'b0011;
 		cpu_awvalid = 1'b1;

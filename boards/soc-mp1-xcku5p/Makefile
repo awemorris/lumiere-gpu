@@ -144,6 +144,15 @@ test-error-regs: lint-periph lint-board-tcl
 		$(LIB_RTL_DIR)/bus/am_sync.v $(ROOT)/build/sim/mp_jtag_debug_1e7302d3.v \
 		$(ROOT)/sim/tb/tb_mp1_jtag_ctrl_old_rtl.cpp
 	$(ROOT)/build/sim/tb_mp1_jtag_ctrl_old_rtl
+	rm -f $(ROOT)/build/sim/tb_mp1_jtag_errs_old_rtl
+	verilator --cc --exe --build -j 1 -Wall -Wno-DECLFILENAME --top-module mp_jtag_debug \
+		--Mdir $(ROOT)/build/sim/obj_mp1_jtag_errs_old_rtl \
+		-o ../tb_mp1_jtag_errs_old_rtl \
+		-CFLAGS "-O2 -Wall -Wextra -Werror -I$(ROOT)/tools/mp1-jtag" \
+		-LDFLAGS "$(ROOT)/build/sim/mp1_jtag_sim.o" \
+		$(LIB_RTL_DIR)/bus/am_sync.v $(ROOT)/build/sim/mp_jtag_debug_1e7302d3.v \
+		$(ROOT)/sim/tb/tb_mp1_jtag_errs_old_rtl.cpp
+	$(ROOT)/build/sim/tb_mp1_jtag_errs_old_rtl
 	rm -f $(ROOT)/build/sim/tb_mp_jtag_uart_fifo_old $(ROOT)/build/sim/mp_jtag_uart_ovf_1e7302d3.txt
 	verilator --cc --exe --build -j 1 -Wall -Wno-DECLFILENAME --top-module mp_jtag_debug \
 		--Mdir $(ROOT)/build/sim/obj_mp_jtag_uart_fifo_old \
@@ -162,6 +171,24 @@ test-error-regs: lint-periph lint-board-tcl
 		$(ROOT)/sim/tb/tb_mp_jtag_uart_fifo.cpp
 	$(ROOT)/build/sim/tb_mp_jtag_uart_fifo \
 		--check-ovf $(ROOT)/build/sim/mp_jtag_uart_ovf_1e7302d3.txt
+	verilator --binary --timing -j 1 -O2 -Mdir $(ROOT)/build/sim/obj_mp_noeth_err_top \
+		-DSYNTH_KINTEX_ULTRASCALE -DMP1_NO_PCIERP_PORTS -fno-dedup \
+		-Wno-DECLFILENAME -Wno-PINCONNECTEMPTY -Wno-PINMISSING -Wno-UNUSED \
+		-Wno-UNDRIVEN -Wno-VARHIDDEN -Wno-WIDTHEXPAND -Wno-WIDTHTRUNC -Wno-SYNCASYNCNET \
+		-Wno-UNOPTFLAT -Wno-TIMESCALEMOD -Wno-BLKSEQ -Wno-INITIALDLY -Wno-CASEINCOMPLETE \
+		-I$(ROOT)/include -I$(MPU_RTL_DIR)/include \
+		--top-module mp_noeth_err_top_tb \
+		$(ROOT)/sim/tb/mp_noeth_err_top_tb.v \
+		$(CURDIR)/lib/moonphaser_clk.v $(CURDIR)/lib/moonphaser_mig.v \
+		$(CURDIR)/lib/moonphaser_jtag_dbg.v $(CURDIR)/moonphaser_xcku5p_top.v \
+		$(PERIPH_DIR)/sdio/mp_sdio_crc.v $(PERIPH_DIR)/sdio/mp_sdio.v \
+		$(PERIPH_DIR)/uart/mp_uart16550.v $(PERIPH_DIR)/sysregs/mp_sysregs.v \
+		$(PERIPH_DIR)/sysregs/mp_ddr_err_rec.v $(PERIPH_DIR)/sysregs/mp_fan_pwm_out.v \
+		$(PERIPH_DIR)/bootrom/mp_bootrom.v $(PERIPH_DIR)/bootrom/mp_ocm.v \
+		$(PERIPH_DIR)/axi/mp_soc_xbar.v $(PERIPH_DIR)/jtag/mp_jtag_debug.v \
+		$(PERIPH_DIR)/jtag/mp_jtag_ddr_mux.v $(ROOT)/rtl/soc/mp1/mpu/sukuna_top.v \
+		$(shell find $(MPU_RTL_DIR) $(LIB_RTL_DIR) -name '*.v' | sort)
+	$(ROOT)/build/sim/obj_mp_noeth_err_top/Vmp_noeth_err_top_tb
 
 clean:
 	$(MAKE) -C $(ROOT)/fw/mp1-bootrom clean
