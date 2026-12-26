@@ -3,6 +3,7 @@
  * Copyright (C) 2026 Awe Morris
  *
  * SPDX-License-Identifier: Zlib
+ * sim-sources: rtl/soc/mp1/sysregs/mp_sysregs.v rtl/soc/mp1/sysregs/mp_fan_pwm_out.v
  */
 
 `timescale 1ns / 1ps
@@ -247,7 +248,7 @@ module mp_fan_pwm_tb;
 		end
 
 		if (err_cnt == 0)
-			$display("PASS: mp_fan_pwm_tb (all fail-safe & active-low PWM checks passed)");
+			$display("PASS mp_fan_pwm_tb: (all fail-safe & active-low PWM checks passed)");
 		else
 			$fatal(1, "FAIL: mp_fan_pwm_tb (%0d errors)", err_cnt);
 

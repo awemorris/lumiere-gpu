@@ -293,7 +293,29 @@ module mp_pcie_rp_xcku5p #(
 		.cfg_power_state_change_ack      (1'b0),
 		.cfg_err_cor_in                  (1'b0),
 		.cfg_err_uncor_in                (1'b0),
-		.cfg_flr_done                    (4'd0)
+		.cfg_flr_done                    (4'd0),
+		.cfg_vf_flr_func_num             (8'd0),
+		.cfg_vf_flr_done                 (1'b0),
+
+		/* Unused pcie4_cfg_mesg_tx / cfg_fc / cfg_interrupt / cfg_msi / cfg_pm inputs */
+		.cfg_msg_transmit                             (1'b0),
+		.cfg_msg_transmit_type                        (3'd0),
+		.cfg_msg_transmit_data                        (32'd0),
+		.cfg_fc_sel                                   (3'd0),
+		.cfg_interrupt_int                            (4'd0),
+		.cfg_interrupt_pending                        (4'd0),
+		.cfg_interrupt_msi_select                     (2'd0),
+		.cfg_interrupt_msi_int                        (32'd0),
+		.cfg_interrupt_msi_pending_status             (32'd0),
+		.cfg_interrupt_msi_pending_status_data_enable (1'b0),
+		.cfg_interrupt_msi_pending_status_function_num(2'd0),
+		.cfg_interrupt_msi_attr                       (3'd0),
+		.cfg_interrupt_msi_tph_present                (1'b0),
+		.cfg_interrupt_msi_tph_type                   (2'd0),
+		.cfg_interrupt_msi_tph_st_tag                 (8'd0),
+		.cfg_interrupt_msi_function_number            (8'd0),
+		.cfg_pm_aspm_l1_entry_reject                  (1'b0),
+		.cfg_pm_aspm_tx_l0s_entry_disable             (1'b0)
 	);
 
 	mp_pcie_rp_core #(

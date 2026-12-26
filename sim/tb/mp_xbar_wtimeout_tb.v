@@ -3,6 +3,7 @@
  * Copyright (C) 2026 Awe Morris
  *
  * SPDX-License-Identifier: Zlib
+ * sim-sources: rtl/soc/mp1/axi/mp_soc_xbar.v
  */
 
 `timescale 1ns / 1ps

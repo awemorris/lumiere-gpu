@@ -724,7 +724,8 @@ module mp_cpu_axi128_split #(
 	parameter A_W              = 36,
 	parameter ID_W             = 8,
 	parameter ENABLE_PCIERP    = 1,
-	parameter HAS_SLAVE_RST_IN = 0
+	parameter HAS_SLAVE_RST_IN = 0,
+	parameter PCIE_ERR_SLVERR  = 0
 ) (
 	input  wire            clk,
 	input  wire            rst_n,
@@ -875,6 +876,9 @@ module mp_cpu_axi128_split #(
 			/* verilator lint_on UNUSEDSIGNAL */
 		end
 	endgenerate
+
+	localparam [1:0]   PCIE_RST_RESP  = (PCIE_ERR_SLVERR == 0) ? 2'b00 : 2'b10;
+	localparam [127:0] PCIE_RST_RDATA = (PCIE_ERR_SLVERR == 0) ? {4{32'hFFFF_FFFF}} : {4{32'hDEAD_BEEF}};
 
 	/* DDR4 window: 0x0_8000_0000 .. 0x0_BFFF_FFFF */
 	wire aw_is_ddr  = (s_awaddr[35:30] == 6'b00_0010);
@@ -1040,7 +1044,7 @@ module mp_cpu_axi128_split #(
 						ws_q     <= WS_RESP;
 					end else if (pcie_in_rst) begin
 						s_bid    <= wid_q;
-						s_bresp  <= 2'b10; /* SLVERR: PCIe RP in reset */
+						s_bresp  <= PCIE_RST_RESP; /* PCIe RP in reset */
 						s_bvalid <= 1'b1;
 						ws_q     <= WS_RESP;
 					end
@@ -1049,7 +1053,7 @@ module mp_cpu_axi128_split #(
 				WS_PCIE_RST_W: begin
 					if (s_wvalid && s_wlast) begin
 						s_bid    <= wid_q;
-						s_bresp  <= 2'b10; /* SLVERR: PCIe RP in reset */
+						s_bresp  <= PCIE_RST_RESP; /* PCIe RP in reset */
 						s_bvalid <= 1'b1;
 						ws_q     <= WS_RESP;
 					end
@@ -1272,8 +1276,8 @@ module mp_cpu_axi128_split #(
 				RS_PCIE_RST_R: begin
 					if (!s_rvalid || s_rready) begin
 						s_rid    <= rid_q;
-						s_rdata  <= {4{32'hDEAD_BEEF}};
-						s_rresp  <= 2'b10; /* SLVERR: PCIe RP in reset */
+						s_rdata  <= PCIE_RST_RDATA;
+						s_rresp  <= PCIE_RST_RESP; /* PCIe RP in reset */
 						s_rlast  <= (rlen_q == 8'd0);
 						s_rvalid <= 1'b1;
 						if (rlen_q == 8'd0)
@@ -1861,20 +1865,19 @@ module mp_mem_xbar_256 #(
 				end
 
 				MW_S0_HI: begin
+					if (w_cur_in_rst)
+						w_aborted_q <= 1'b1;
 					if (m_w_can_load) begin
 						m_wvalid <= 1'b1;
 						m_wdata  <= w_s0_hi_data_q;
-						m_wstrb  <= w_cur_in_rst ? 32'd0 : w_s0_hi_strb_q;
+						m_wstrb  <= (w_aborted_q || w_cur_in_rst) ? 32'd0 : w_s0_hi_strb_q;
 						m_wlast  <= (w_ddr_rem_q == 8'd0);
 						if (w_ddr_rem_q == 8'd0) begin
-							if (w_cur_in_rst)
-								w_aborted_q <= 1'b1;
 							mw_q <= MW_B;
 						end else begin
 							w_ddr_rem_q <= w_ddr_rem_q - 8'd1;
-							if (w_cur_in_rst) begin
-								w_aborted_q <= 1'b1;
-								mw_q        <= MW_ABORT_PAD;
+							if (w_aborted_q || w_cur_in_rst) begin
+								mw_q <= MW_ABORT_PAD;
 							end else if (w_s_rem_q == 8'd0) begin
 								mw_q <= MW_ABORT_PAD;
 							end else begin
@@ -1980,6 +1983,8 @@ module mp_mem_xbar_256 #(
 				MW_ABORT_PAD: begin
 					/* Flush any already-accepted partial narrow beat, then pad remaining
 					 * DDR beats with WSTRB=0 so MIG always sees exact awlen + wlast. */
+					if (w_cur_in_rst)
+						w_aborted_q <= 1'b1;
 					if (m_w_can_load) begin
 						m_wvalid      <= 1'b1;
 						m_wdata       <= w_pack_data_q;
@@ -2758,10 +2763,31 @@ module mp_soc_xbar #(
 	wire gpu_in_rst, sdio_in_rst, eth_in_rst, pcie_in_rst;
 	generate
 		if (HAS_SLAVE_RST_IN != 0) begin : g_rst_in
-			assign gpu_in_rst  = gpu_in_rst_i;
+			/* Delay deassertion of async-domain resets (GPU, PCIe) by 4 cycles
+			 * so downstream CDC FIFO reset synchronizers always deassert first.
+			 * Assertion remains immediate. */
+			reg [3:0] gpu_rst_rel_q;
+			reg [3:0] pcie_rst_rel_q;
+			always @(posedge clk or negedge rst_n) begin
+				if (!rst_n) begin
+					gpu_rst_rel_q  <= 4'b0000;
+					pcie_rst_rel_q <= 4'b0000;
+				end else begin
+					if (gpu_in_rst_i)
+						gpu_rst_rel_q <= 4'b0000;
+					else
+						gpu_rst_rel_q <= {gpu_rst_rel_q[2:0], 1'b1};
+
+					if (pcie_in_rst_i)
+						pcie_rst_rel_q <= 4'b0000;
+					else
+						pcie_rst_rel_q <= {pcie_rst_rel_q[2:0], 1'b1};
+				end
+			end
+			assign gpu_in_rst  = gpu_in_rst_i  || !gpu_rst_rel_q[3];
 			assign sdio_in_rst = sdio_in_rst_i;
 			assign eth_in_rst  = eth_in_rst_i;
-			assign pcie_in_rst = pcie_in_rst_i;
+			assign pcie_in_rst = pcie_in_rst_i || !pcie_rst_rel_q[3];
 		end else begin : g_no_rst_in
 			assign gpu_in_rst  = 1'b0;
 			assign sdio_in_rst = 1'b0;
@@ -2807,7 +2833,8 @@ module mp_soc_xbar #(
 		.A_W             (A_W),
 		.ID_W            (8),
 		.ENABLE_PCIERP   (ENABLE_PCIERP),
-		.HAS_SLAVE_RST_IN(HAS_SLAVE_RST_IN)
+		.HAS_SLAVE_RST_IN(HAS_SLAVE_RST_IN),
+		.PCIE_ERR_SLVERR (PCIE_ERR_SLVERR)
 	) u_cpu_split (
 		.clk          (clk),          .rst_n        (rst_n),
 		.pcie_in_rst_i(pcie_in_rst),

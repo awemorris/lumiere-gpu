@@ -3,6 +3,7 @@
  * Copyright (C) 2026 Awe Morris
  *
  * SPDX-License-Identifier: Zlib
+ * sim-sources: rtl/soc/mp1/jtag/mp_jtag_ddr_mux.v
  *
  * Verifies:
  *   1. W-stall timeout does NOT fire while s0_wvalid==1 && m_wready==0 (100-cycle WREADY stall)
@@ -229,7 +230,7 @@ module mp_ddr_mux_edge_tb;
 		end
 
 		if (err_cnt == 0)
-			$display("PASS: mp_ddr_mux_edge_tb (1/100 WREADY stall + early-run latched reset, rst_low_cycles=%0d)", rst_low_cycles);
+			$display("PASS mp_ddr_mux_edge_tb: (1/100 WREADY stall + early-run latched reset, rst_low_cycles=%0d)", rst_low_cycles);
 		else
 			$fatal(1, "FAIL: mp_ddr_mux_edge_tb (%0d errors)", err_cnt);
 

@@ -3,6 +3,7 @@
  * Copyright (C) 2026 Awe Morris
  *
  * SPDX-License-Identifier: Zlib
+ * sim-sources: rtl/soc/mp1/uart/mp_uart16550.v
  */
 
 `timescale 1ns / 1ps
@@ -22,12 +23,13 @@ module mp_uart_tx_clr_tb;
 	wire        uart_tx, irq;
 
 	mp_uart16550 #(.DEFAULT_DIV(16'd2)) dut (
-		.clk(clk), .rst_n(rst_n),
+		.clk(clk), .rst_n(rst_n), .bus_rst_n(rst_n),
 		.s_axi_awaddr(awaddr), .s_axi_awprot(3'd0), .s_axi_awvalid(awvalid), .s_axi_awready(awready),
 		.s_axi_wdata(wdata), .s_axi_wstrb(wstrb), .s_axi_wvalid(wvalid), .s_axi_wready(wready),
 		.s_axi_bresp(bresp), .s_axi_bvalid(bvalid), .s_axi_bready(bready),
 		.s_axi_araddr(araddr), .s_axi_arprot(3'd0), .s_axi_arvalid(arvalid), .s_axi_arready(arready),
 		.s_axi_rdata(rdata), .s_axi_rresp(rresp), .s_axi_rvalid(rvalid), .s_axi_rready(rready),
+		.rx_inj_valid_i(1'b0), .rx_inj_data_i(8'd0),
 		.uart_tx_o(uart_tx), .uart_rx_i(1'b1), .irq_o(irq)
 	);
 

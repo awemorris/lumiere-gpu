@@ -93,7 +93,7 @@ module mp_eth_dma #(
 	output reg             m_axi_awvalid,
 	input  wire            m_axi_awready,
 
-	output reg  [63:0]     m_axi_wdata,
+	output wire [63:0]     m_axi_wdata,
 	output reg  [7:0]      m_axi_wstrb,
 	output reg             m_axi_wlast,
 	output reg             m_axi_wvalid,
@@ -152,7 +152,7 @@ module mp_eth_dma #(
 	endfunction
 
 	/* -------------------------------------------------------------------- */
-	/* Packet Buffers (BRAM-friendly):                                      */
+	/* Packet Buffers (Simple Dual-Port Synchronous BRAMs):                 */
 	/*   tx_buf: 2048B (256 x 64-bit)                                       */
 	/*   rx_buf: 2 x 2048B ping-pong slots (512 x 64-bit = 1 RAMB36E2)      */
 	/* -------------------------------------------------------------------- */
@@ -257,8 +257,6 @@ module mp_eth_dma #(
 							end
 							if (!rx_byte_cnt_q[2]) begin
 								rx_lo_word_q <= rx_w32;
-							end else begin
-								rx_buf[{rx_wr_slot_q, rx_byte_cnt_q[10:3]}] <= {rx_w32, rx_lo_word_q};
 							end
 							rx_byte_cnt_q <= rx_byte_cnt_q + 12'd4;
 						end
@@ -267,14 +265,6 @@ module mp_eth_dma #(
 					2'b10: begin /* EOF_OK */
 						if (rx_in_frame_q) begin
 							rx_in_frame_q <= 1'b0;
-							/* Flush trailing partial 64-bit word */
-							if (rx_byte_cnt_q < 12'd2048) begin
-								if (rx_byte_cnt_q[2]) begin
-									rx_buf[{rx_wr_slot_q, rx_byte_cnt_q[10:3]}] <= {8'd0, eof_tail, rx_lo_word_q};
-								end else if (eof_rem_ok != 2'd0) begin
-									rx_buf[{rx_wr_slot_q, rx_byte_cnt_q[10:3]}] <= {40'd0, eof_tail};
-								end
-							end
 							if (rx_en_i && rx_mac_match && (eof_tot_ok >= 12'd14)) begin
 								rx_slot_ready_q[rx_wr_slot_q] <= 1'b1;
 								rx_slot_bad_q[rx_wr_slot_q]   <= 1'b0;
@@ -298,12 +288,6 @@ module mp_eth_dma #(
 								rx_crc_err_cnt_o <= rx_crc_err_cnt_o + 32'd1;
 								irq_rx_crc_err_o <= 1'b1;
 								if (!rx_drop_bad_crc_i && rx_in_frame_q) begin
-									if (rx_byte_cnt_q < 12'd2048) begin
-										if (rx_byte_cnt_q[2])
-											rx_buf[{rx_wr_slot_q, rx_byte_cnt_q[10:3]}] <= {8'd0, eof_tail, rx_lo_word_q};
-										else if (eof_rem_err != 2'd0)
-											rx_buf[{rx_wr_slot_q, rx_byte_cnt_q[10:3]}] <= {40'd0, eof_tail};
-									end
 									rx_slot_ready_q[rx_wr_slot_q] <= 1'b1;
 									rx_slot_bad_q[rx_wr_slot_q]   <= 1'b1;
 									rx_slot_rxer_q[rx_wr_slot_q]  <= (rx_meta == 2'b01);
@@ -354,7 +338,6 @@ module mp_eth_dma #(
 			tx_send_active_q <= 1'b0;
 			tx_send_pos_q    <= 12'd0;
 			tx_send_eof_q    <= 1'b0;
-			tx_send_word_q   <= 64'd0;
 			tx_strm_valid_o  <= 1'b0;
 			tx_strm_data_o   <= 10'd0;
 		end else if (sw_reset_i) begin
@@ -367,7 +350,6 @@ module mp_eth_dma #(
 					tx_send_active_q <= 1'b1;
 					tx_send_pos_q    <= 12'd0;
 					tx_send_eof_q    <= 1'b0;
-					tx_send_word_q   <= tx_buf[8'd0];
 				end
 			end else begin
 				if (!tx_strm_valid_o || tx_strm_ready_i) begin
@@ -386,8 +368,6 @@ module mp_eth_dma #(
 							sel_u64_byte(tx_send_word_q, tx_send_pos_q[2:0])
 						};
 						tx_send_pos_q <= tx_send_pos_q + 12'd1;
-						if (tx_send_pos_q[2:0] == 3'd7)
-							tx_send_word_q <= tx_buf[tx_send_pos_q[10:3] + 8'd1];
 					end
 				end
 			end
@@ -428,6 +408,10 @@ module mp_eth_dma #(
 	reg [8:0]     cur_word_idx_q;
 	reg [7:0]     cur_burst_rem_q;
 	reg           desc_beat_q;
+	reg [63:0]    m_axi_wdata_wb_q;
+	reg [63:0]    rx_buf_rdata_q;
+
+	assign m_axi_wdata = (dma_q == D_RX_DATA_W) ? rx_buf_rdata_q : m_axi_wdata_wb_q;
 
 	wire rx_cur_ready = rx_slot_ready_q[rx_rd_slot_q];
 	wire [11:0] rx_cur_len   = rx_slot_len_q[rx_rd_slot_q];
@@ -478,6 +462,87 @@ module mp_eth_dma #(
 
 	wire rst_req_now = sw_reset_i || sw_rst_pend_q;
 
+	/* -------------------------------------------------------------------- */
+	/* Synchronous Simple Dual-Port BRAM Processes (no async reset)         */
+	/* -------------------------------------------------------------------- */
+	wire        tx_buf_we       = (dma_q == D_TX_DATA_R) && m_axi_rvalid;
+	wire [7:0]  tx_buf_waddr    = cur_word_idx_q[7:0];
+	wire [63:0] tx_buf_wdata    = m_axi_rdata;
+	wire        tx_buf_re_start = !sw_reset_i && !tx_send_active_q && tx_send_start;
+	wire        tx_buf_re_next  = !sw_reset_i && tx_send_active_q &&
+	                              (!tx_strm_valid_o || tx_strm_ready_i) &&
+	                              !tx_send_eof_q && (tx_send_pos_q < tx_send_len_q) &&
+	                              (tx_send_pos_q[2:0] == 3'd7);
+	wire        tx_buf_re       = tx_buf_re_start || tx_buf_re_next;
+	wire [7:0]  tx_buf_raddr    = tx_buf_re_start ? 8'd0 : (tx_send_pos_q[10:3] + 8'd1);
+
+	always @(posedge clk) begin
+		if (tx_buf_we)
+			tx_buf[tx_buf_waddr] <= tx_buf_wdata;
+	end
+
+	always @(posedge clk) begin
+		if (tx_buf_re)
+			tx_send_word_q <= tx_buf[tx_buf_raddr];
+	end
+
+	reg         rx_buf_we;
+	reg  [63:0] rx_buf_wdata;
+	wire [8:0]  rx_buf_waddr = {rx_wr_slot_q, rx_byte_cnt_q[10:3]};
+
+	always @(*) begin
+		rx_buf_we    = 1'b0;
+		rx_buf_wdata = 64'd0;
+		if (!sw_reset_i && rx_fire && rx_in_frame_q && (rx_byte_cnt_q < 12'd2048)) begin
+			case (rx_tag)
+				2'b00: begin
+					if (rx_byte_cnt_q[2]) begin
+						rx_buf_we    = 1'b1;
+						rx_buf_wdata = {rx_w32, rx_lo_word_q};
+					end
+				end
+				2'b10: begin
+					if (rx_byte_cnt_q[2]) begin
+						rx_buf_we    = 1'b1;
+						rx_buf_wdata = {8'd0, eof_tail, rx_lo_word_q};
+					end else if (eof_rem_ok != 2'd0) begin
+						rx_buf_we    = 1'b1;
+						rx_buf_wdata = {40'd0, eof_tail};
+					end
+				end
+				2'b11: begin
+					if (rx_en_i && ((rx_meta == 2'b00) || (rx_meta == 2'b01)) && !rx_drop_bad_crc_i) begin
+						if (rx_byte_cnt_q[2]) begin
+							rx_buf_we    = 1'b1;
+							rx_buf_wdata = {8'd0, eof_tail, rx_lo_word_q};
+						end else if (eof_rem_err != 2'd0) begin
+							rx_buf_we    = 1'b1;
+							rx_buf_wdata = {40'd0, eof_tail};
+						end
+					end
+				end
+				default: ;
+			endcase
+		end
+	end
+
+	wire        rx_buf_re_aw = (dma_q == D_RX_DATA_AW) && !m_axi_awvalid && !rst_req_now;
+	wire        rx_buf_re_w  = (dma_q == D_RX_DATA_W)  && m_axi_wready && (cur_burst_rem_q != 8'd0);
+	wire        rx_buf_re    = rx_buf_re_aw || rx_buf_re_w;
+	wire [8:0]  rx_buf_raddr = rx_buf_re_aw
+		? {rx_rd_slot_q, cur_word_idx_q[7:0]}
+		: {rx_rd_slot_q, cur_word_idx_q[7:0] + 8'd1};
+
+	always @(posedge clk) begin
+		if (rx_buf_we)
+			rx_buf[rx_buf_waddr] <= rx_buf_wdata;
+	end
+
+	always @(posedge clk) begin
+		if (rx_buf_re)
+			rx_buf_rdata_q <= rx_buf[rx_buf_raddr];
+	end
+
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			dma_q            <= D_IDLE;
@@ -508,7 +573,7 @@ module mp_eth_dma #(
 			m_axi_awaddr     <= {A_W{1'b0}};
 			m_axi_awlen      <= 8'd0;
 			m_axi_awvalid    <= 1'b0;
-			m_axi_wdata      <= 64'd0;
+			m_axi_wdata_wb_q <= 64'd0;
 			m_axi_wstrb      <= 8'd0;
 			m_axi_wlast      <= 1'b0;
 			m_axi_wvalid     <= 1'b0;
@@ -625,7 +690,6 @@ module mp_eth_dma #(
 					end else if (m_axi_awready) begin
 						m_axi_awvalid <= 1'b0;
 						m_axi_wvalid  <= 1'b1;
-						m_axi_wdata   <= rx_buf[{rx_rd_slot_q, cur_word_idx_q[7:0]}];
 						m_axi_wstrb   <= rst_req_now ? 8'h00 :
 							(((cur_word_idx_q + 9'd1) == cur_words_tot_q)
 								? last_word_strb(cur_len_q[2:0]) : 8'hFF);
@@ -644,7 +708,6 @@ module mp_eth_dma #(
 						end else begin
 							cur_burst_rem_q <= cur_burst_rem_q - 8'd1;
 							cur_word_idx_q  <= cur_word_idx_q + 9'd1;
-							m_axi_wdata     <= rx_buf[{rx_rd_slot_q, cur_word_idx_q[7:0] + 8'd1}];
 							m_axi_wstrb     <= rst_req_now ? 8'h00 :
 								(((cur_word_idx_q + 9'd2) == cur_words_tot_q)
 									? last_word_strb(cur_len_q[2:0]) : 8'hFF);
@@ -677,17 +740,17 @@ module mp_eth_dma #(
 
 				D_RX_WB_AW: begin
 					if (m_axi_awready) begin
-						m_axi_awvalid <= 1'b0;
-						m_axi_wvalid  <= 1'b1;
-						m_axi_wdata   <= {
+						m_axi_awvalid    <= 1'b0;
+						m_axi_wvalid     <= 1'b1;
+						m_axi_wdata_wb_q <= {
 							16'd0,
 							12'd0, cur_trunc_q, rx_cur_rxer, rx_cur_bad, (!rx_cur_bad && !cur_trunc_q && !cur_axi_err_q),
 							1'b0, cur_desc_w1_q[30], 14'd0,
 							4'd0, cur_len_q
 						};
-						m_axi_wstrb   <= rst_req_now ? 8'h00 : 8'hFF;
-						m_axi_wlast   <= 1'b1;
-						dma_q         <= D_RX_WB_W;
+						m_axi_wstrb      <= rst_req_now ? 8'h00 : 8'hFF;
+						m_axi_wlast      <= 1'b1;
+						dma_q            <= D_RX_WB_W;
 					end
 				end
 
@@ -787,7 +850,6 @@ module mp_eth_dma #(
 							irq_dma_err_o <= 1'b1;
 							cur_axi_err_q <= 1'b1;
 						end
-						tx_buf[cur_word_idx_q[7:0]] <= m_axi_rdata;
 						cur_word_idx_q <= cur_word_idx_q + 9'd1;
 						if (m_axi_rlast) begin
 							if (rst_req_now) begin
@@ -817,17 +879,17 @@ module mp_eth_dma #(
 
 				D_TX_WB_AW: begin
 					if (m_axi_awready) begin
-						m_axi_awvalid <= 1'b0;
-						m_axi_wvalid  <= 1'b1;
-						m_axi_wdata   <= {
+						m_axi_awvalid    <= 1'b0;
+						m_axi_wvalid     <= 1'b1;
+						m_axi_wdata_wb_q <= {
 							16'd0,
 							14'd0, cur_tx_err_q, 1'b1, /* [33]=ERR, [32]=DONE */
 							1'b0, cur_desc_w1_q[30], 14'd0,
 							4'd0, cur_len_q
 						};
-						m_axi_wstrb   <= rst_req_now ? 8'h00 : 8'hFF;
-						m_axi_wlast   <= 1'b1;
-						dma_q         <= D_TX_WB_W;
+						m_axi_wstrb      <= rst_req_now ? 8'h00 : 8'hFF;
+						m_axi_wlast      <= 1'b1;
+						dma_q            <= D_TX_WB_W;
 					end
 				end
 

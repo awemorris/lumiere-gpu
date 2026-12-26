@@ -70,7 +70,27 @@ module mp_pcie4_uscale_plus_rp (
 	input  wire         cfg_power_state_change_ack,
 	input  wire         cfg_err_cor_in,
 	input  wire         cfg_err_uncor_in,
-	input  wire [3:0]   cfg_flr_done
+	input  wire [3:0]   cfg_flr_done,
+	input  wire [7:0]   cfg_vf_flr_func_num,
+	input  wire [0:0]   cfg_vf_flr_done,
+	input  wire         cfg_msg_transmit,
+	input  wire [2:0]   cfg_msg_transmit_type,
+	input  wire [31:0]  cfg_msg_transmit_data,
+	input  wire [2:0]   cfg_fc_sel,
+	input  wire [3:0]   cfg_interrupt_int,
+	input  wire [3:0]   cfg_interrupt_pending,
+	input  wire [1:0]   cfg_interrupt_msi_select,
+	input  wire [31:0]  cfg_interrupt_msi_int,
+	input  wire [31:0]  cfg_interrupt_msi_pending_status,
+	input  wire         cfg_interrupt_msi_pending_status_data_enable,
+	input  wire [1:0]   cfg_interrupt_msi_pending_status_function_num,
+	input  wire [2:0]   cfg_interrupt_msi_attr,
+	input  wire         cfg_interrupt_msi_tph_present,
+	input  wire [1:0]   cfg_interrupt_msi_tph_type,
+	input  wire [7:0]   cfg_interrupt_msi_tph_st_tag,
+	input  wire [7:0]   cfg_interrupt_msi_function_number,
+	input  wire         cfg_pm_aspm_l1_entry_reject,
+	input  wire         cfg_pm_aspm_tx_l0s_entry_disable
 );
 	assign pci_exp_txp          = 4'd0;
 	assign pci_exp_txn          = 4'd0;

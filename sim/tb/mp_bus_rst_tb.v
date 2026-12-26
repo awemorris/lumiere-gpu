@@ -3,6 +3,7 @@
  * Copyright (C) 2026 Awe Morris
  *
  * SPDX-License-Identifier: Zlib
+ * sim-sources: rtl/soc/mp1/uart/mp_uart16550.v rtl/soc/mp1/bootrom/mp_bootrom.v rtl/soc/mp1/sysregs/mp_sysregs.v rtl/soc/mp1/sysregs/mp_fan_pwm_out.v
  *
  * Proves that randomized-cycle mid-MMIO halt+run (>=200 iterations each on
  * mp_uart16550, mp_bootrom + boot_ddr trampoline, and mp_sysregs):
@@ -342,7 +343,7 @@ module mp_bus_rst_tb #(
 		end
 		k = 0;
 		if (err_cnt == 0 && k == 0)
-			$display("PASS: mp_bus_rst_tb (USE_BUS_RST=%0d, 660 randomized mid-MMIO halt+run iterations passed, fan_pwm==0 every cycle)", USE_BUS_RST);
+			$display("PASS mp_bus_rst_tb: (USE_BUS_RST=%0d, 660 randomized mid-MMIO halt+run iterations passed, fan_pwm==0 every cycle)", USE_BUS_RST);
 		else
 			$fatal(1, "FAIL: mp_bus_rst_tb (USE_BUS_RST=%0d, %0d errors)", USE_BUS_RST, err_cnt);
 

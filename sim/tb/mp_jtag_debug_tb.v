@@ -4,6 +4,7 @@
  * Copyright (C) 2026 Awe Morris
  *
  * SPDX-License-Identifier: Zlib
+ * sim-sources: rtl/lib/lib-v003-ultrascale+/bus/am_sync.v rtl/soc/mp1/sysregs/mp_sysregs.v rtl/soc/mp1/sysregs/mp_fan_pwm_out.v rtl/soc/mp1/uart/mp_uart16550.v rtl/soc/mp1/bootrom/mp_bootrom.v rtl/soc/mp1/jtag/mp_jtag_debug.v rtl/soc/mp1/jtag/mp_jtag_ddr_mux.v
  */
 
 `timescale 1ns / 1ps
@@ -812,7 +813,7 @@ module mp_jtag_debug_tb;
 		end
 
 		if (err_cnt == 0)
-			$display("PASS: mp_jtag_debug_tb (all 7 suites: status, W32/R32, 256b stream, stream_err, boot_ddr, UART POP4/RX_PUSH, 20x randomized-halt + 0 MIG proto err + fan_pwm==0 every cycle)");
+			$display("PASS mp_jtag_debug_tb: (all 7 suites: status, W32/R32, 256b stream, stream_err, boot_ddr, UART POP4/RX_PUSH, 20x randomized-halt + 0 MIG proto err + fan_pwm==0 every cycle)");
 		else
 			$fatal(1, "FAIL: mp_jtag_debug_tb (%0d errors)", err_cnt);
 

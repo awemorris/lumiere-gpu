@@ -214,8 +214,10 @@ module mp_sdio #(
 	assign irq_o = |(irq_stat_q & irq_en_q);
 
 	/* -------------------------------------------------------------------- */
-	/* 512-byte (128 x 32-bit) TX and RX FIFOs                              */
+	/* 512-byte (128 x 32-bit) TX and RX FIFOs (SDP Distributed LUTRAM)     */
 	/* -------------------------------------------------------------------- */
+	(* ram_style = "distributed" *)
+	/* synthesis syn_ramstyle = "distributed" */
 	reg [31:0] tx_fifo [0:127];
 	reg [7:0]  tx_wptr;
 	reg [7:0]  tx_rptr;
@@ -223,6 +225,8 @@ module mp_sdio #(
 	wire       tx_empty = (tx_wptr == tx_rptr);
 	wire       tx_full  = (tx_level == 8'd128);
 
+	(* ram_style = "distributed" *)
+	/* synthesis syn_ramstyle = "distributed" */
 	reg [31:0] rx_fifo [0:127];
 	reg [7:0]  rx_wptr;
 	reg [7:0]  rx_rptr;
@@ -234,10 +238,24 @@ module mp_sdio #(
 	wire rx_fifo_pop_cpu  = rd_do && (s_axi_araddr[7:2] == 6'd13) && !rx_empty;
 
 	/* Internal FIFO pop/push from DAT engine */
-	reg        tx_fifo_pop_eng;
-	reg        rx_fifo_push_eng;
-	reg [31:0] rx_fifo_wdata_eng;
+	reg         tx_fifo_pop_eng;
+	reg         rx_fifo_push_eng;
+	reg  [31:0] rx_fifo_wdata_eng;
+	wire        tx_fifo_we        = !(sw_reset_pulse || tx_fifo_clr_pulse) && tx_fifo_push_cpu;
+	wire        rx_fifo_we        = !(sw_reset_pulse || rx_fifo_clr_pulse) && rx_fifo_push_eng && !rx_full;
 	wire [31:0] tx_fifo_rdata_eng = tx_fifo[tx_rptr[6:0]];
+	wire [31:0] rx_fifo_rdata_cpu = rx_fifo[rx_rptr[6:0]];
+
+	/* Synchronous RAM writes without async reset for LUTRAM inference */
+	always @(posedge clk) begin
+		if (tx_fifo_we)
+			tx_fifo[tx_wptr[6:0]] <= wr_data;
+	end
+
+	always @(posedge clk) begin
+		if (rx_fifo_we)
+			rx_fifo[rx_wptr[6:0]] <= rx_fifo_wdata_eng;
+	end
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
@@ -250,26 +268,20 @@ module mp_sdio #(
 				tx_wptr <= 8'd0;
 				tx_rptr <= 8'd0;
 			end else begin
-				if (tx_fifo_push_cpu) begin
-					tx_fifo[tx_wptr[6:0]] <= wr_data;
+				if (tx_fifo_push_cpu)
 					tx_wptr <= tx_wptr + 8'd1;
-				end
-				if (tx_fifo_pop_eng && !tx_empty) begin
+				if (tx_fifo_pop_eng && !tx_empty)
 					tx_rptr <= tx_rptr + 8'd1;
-				end
 			end
 
 			if (sw_reset_pulse || rx_fifo_clr_pulse) begin
 				rx_wptr <= 8'd0;
 				rx_rptr <= 8'd0;
 			end else begin
-				if (rx_fifo_push_eng && !rx_full) begin
-					rx_fifo[rx_wptr[6:0]] <= rx_fifo_wdata_eng;
+				if (rx_fifo_push_eng && !rx_full)
 					rx_wptr <= rx_wptr + 8'd1;
-				end
-				if (rx_fifo_pop_cpu) begin
+				if (rx_fifo_pop_cpu)
 					rx_rptr <= rx_rptr + 8'd1;
-				end
 			end
 		end
 	end
@@ -1406,7 +1418,7 @@ module mp_sdio #(
 					6'd10: s_axi_rdata <= resp1_q;
 					6'd11: s_axi_rdata <= resp2_q;
 					6'd12: s_axi_rdata <= resp3_q;
-					6'd13: s_axi_rdata <= rx_empty ? 32'd0 : rx_fifo[rx_rptr[6:0]];
+					6'd13: s_axi_rdata <= rx_empty ? 32'd0 : rx_fifo_rdata_cpu;
 					6'd14: s_axi_rdata <= timeout_q;
 					default: s_axi_rdata <= 32'd0;
 				endcase

@@ -3,6 +3,7 @@
  * Copyright (C) 2026 Awe Morris
  *
  * SPDX-License-Identifier: Zlib
+ * sim-sources: rtl/soc/mp1/pcierp/mp_pcie_rp_rq_arb.v
  */
 
 `timescale 1ns / 1ps

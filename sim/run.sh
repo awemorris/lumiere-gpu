@@ -71,6 +71,10 @@ if [ -z "${SIM_TB_DIR:-}" ]; then
 	esac
 fi
 all=$(ls "$SIM_TB_DIR"/*_tb.v | sed 's|.*/||; s|_tb\.v$||')
+if [ "$SIM_TB_DIR" != "sim/tb" ]; then
+	soc_tbs=$(ls sim/tb/mp_*_tb.v sim/tb/sukuna_*_tb.v 2>/dev/null | sed 's|.*/||; s|_tb\.v$||')
+	all="$all $soc_tbs"
+fi
 LONG="atg_su_ids atg_su_ldswg atg_top_shade atg_top_cs atg_top_tex atg_top_msaa atg_top_core atg_top_raster atg_dc_tgen atg_top_fw atg_dc_fixed"
 QUICK="atg_top_tex atg_top_cs atg_top_fw atg_dc_tgen:+quick atg_top_core:+fmt_only"
 if [ "${1:-}" = -q ]; then
@@ -123,12 +127,19 @@ for ent in "$@"; do
 		log=$out/$name.${tag:-quick}.log
 	fi
 	tb=$SIM_TB_DIR/${name}_tb.v
+	[ -f "$tb" ] || tb=sim/tb/${name}_tb.v
 	[ -f "$tb" ] || { echo "sim: no $tb" >&2; fail=1; continue; }
 	t0=$(date +%s)
 	extra=$(sed -n 's/^ \* sim-sources: //p' "$tb")
 	vvp_bin="$out/$name${tag:+.$tag}.vvp"
-	if ! iverilog -g2005 -Wall -Wno-timescale -I"$GPU_RTL_DIR/rop" -Iinclude -I"$SIM_TB_DIR" $defines -s "${name}_tb" \
-		-o "$vvp_bin" "$tb" $rtl $extra 2>"$out/$name.build"; then
+	wflags=
+	case "$name" in
+		mp_*)     src_list="$extra" ;;
+		sukuna_*) src_list="$extra"; wflags="-Wno-sensitivity-entire-array" ;;
+		*)        src_list="$rtl $extra" ;;
+	esac
+	if ! iverilog -g2005 -Wall -Wno-timescale $wflags -I"$GPU_RTL_DIR/rop" -Iinclude -I"$SIM_TB_DIR" -Irtl/soc/mp1/mpu/mpu-ultrascale+/include $defines -s "${name}_tb" \
+		-o "$vvp_bin" "$tb" $src_list 2>"$out/$name.build"; then
 		sync
 		cat "$out/$name.build" >&2
 		echo "FAIL $name (build)"
@@ -149,7 +160,7 @@ for ent in "$@"; do
 	t=$(($(date +%s) - t0))
 	disp_args="${defines:+$defines }${args}"
 	disp_args=$(echo "$disp_args" | sed 's/^[ ]*//; s/[ ]*$//')
-	if grep -q "^PASS $name\$" "$log" && ! grep -q 'FAIL\|ERROR' "$log"; then
+	if grep -Eq "^PASS ${name}(_tb)?($|[: ])" "$log" && ! grep -q 'FAIL\|ERROR' "$log"; then
 		echo "PASS $name${disp_args:+ ($disp_args)} (${t} s)"
 	else
 		grep 'FAIL\|ERROR' "$log" | head -20
