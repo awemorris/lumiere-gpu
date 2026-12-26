@@ -366,6 +366,28 @@ module mp_ddr_err_rec_tb;
 		check_eq32(memerr_stat, 32'h0001_0311, "burst_decerr_first");
 		check_eq32(memerr_addr_lo, 32'hBF00_00C0, "burst_decerr_lo");
 
+		/* Earlier beat error + different error on rlast: SLVERR -> DECERR (first wins) */
+		drv_jtag_clr = 1; tick(); drv_jtag_clr = 0;
+		send_rd_burst4(36'h0_8123_45C0, 4'b0011, 2'b10, 2'b00, 2'b00, 2'b11);
+		check_eq32(memerr_stat, 32'h0001_0211, "burst_slverr_to_rlast_decerr");
+		check_eq32(memerr_addr_lo, 32'h8123_45C0, "burst_slverr_to_rlast_lo");
+		check_eq32(memerr_addr_hi, 32'h0000_0000, "burst_slverr_to_rlast_hi");
+
+		/* Earlier beat error + different error on rlast: DECERR -> SLVERR (first wins) */
+		drv_jtag_clr = 1; tick(); drv_jtag_clr = 0;
+		send_rd_burst4(36'h0_BF00_0100, 4'b0011, 2'b11, 2'b00, 2'b00, 2'b10);
+		check_eq32(memerr_stat, 32'h0001_0311, "burst_decerr_to_rlast_slverr");
+		check_eq32(memerr_addr_lo, 32'hBF00_0100, "burst_decerr_to_rlast_lo");
+		check_eq32(memerr_addr_hi, 32'h0000_0000, "burst_decerr_to_rlast_hi");
+
+		/* Consecutive penultimate + rlast beats: SLVERR -> DECERR and DECERR -> SLVERR */
+		drv_jtag_clr = 1; tick(); drv_jtag_clr = 0;
+		send_rd_burst4(36'h0_8123_4600, 4'b0011, 2'b00, 2'b00, 2'b10, 2'b11);
+		check_eq32(memerr_stat, 32'h0001_0211, "burst_b2_slverr_b3_decerr");
+		drv_jtag_clr = 1; tick(); drv_jtag_clr = 0;
+		send_rd_burst4(36'h0_BF00_0140, 4'b0011, 2'b00, 2'b00, 2'b11, 2'b10);
+		check_eq32(memerr_stat, 32'h0001_0311, "burst_b2_decerr_b3_slverr");
+
 		/* Error on last beat only -> must record */
 		drv_jtag_clr = 1; tick(); drv_jtag_clr = 0;
 		send_rd_burst4(36'h0_8200_0040, 4'b0011, 2'b00, 2'b00, 2'b00, 2'b10);
