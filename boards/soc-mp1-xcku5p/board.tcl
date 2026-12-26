@@ -429,6 +429,81 @@ proc _mp1_check_cpu_reset_tree {stage expected_total_loads check_count_and_total
 	return [list $s2 $replicas $total_loads $items]
 }
 
+# Verify peripheral reset synchronizer (u_clk/sync_per) invariants.
+proc _mp1_check_per_reset_tree {stage} {
+	set s1_cells [get_cells -quiet -hier -filter {NAME =~ *u_clk/sync_per/s1_reg* && IS_SEQUENTIAL}]
+	set s2_cells [get_cells -quiet -hier -filter {NAME =~ *u_clk/sync_per/s2_reg* && IS_SEQUENTIAL}]
+	set sync_all [get_cells -quiet -hier -filter {NAME =~ *u_clk/sync_per/* && IS_SEQUENTIAL}]
+	if {[llength $s1_cells] != 1 || [llength $s2_cells] != 1 || [llength $sync_all] != 2} {
+		error "vivado-build: ERROR: per reset check ($stage): synchronizer FF count mismatch (s1=[llength $s1_cells], s2=[llength $s2_cells], total=[llength $sync_all]; expected 1/1/2)"
+	}
+	set s1 [lindex $s1_cells 0]
+	set s2 [lindex $s2_cells 0]
+	foreach ff [list $s1 $s2] {
+		set ar [string toupper [get_property -quiet ASYNC_REG $ff]]
+		if {$ar ne "1" && $ar ne "TRUE"} {
+			error "vivado-build: ERROR: per reset check ($stage): synchronizer FF '$ff' missing ASYNC_REG (got '$ar')"
+		}
+	}
+
+	set s1_q_pins [get_pins -quiet -of_objects $s1 -filter {NAME =~ */Q}]
+	if {[llength $s1_q_pins] != 1} {
+		error "vivado-build: ERROR: per reset check ($stage): expected 1 Q pin on s1 '$s1', found [llength $s1_q_pins]"
+	}
+	set s1_q_nets [get_nets -quiet -of_objects [lindex $s1_q_pins 0]]
+	if {[llength $s1_q_nets] != 1} {
+		error "vivado-build: ERROR: per reset check ($stage): expected 1 Q net on s1 '$s1', found [llength $s1_q_nets]"
+	}
+	set s1_loads [get_pins -quiet -leaf -of_objects [lindex $s1_q_nets 0] -filter {DIRECTION == IN}]
+	if {[llength $s1_loads] != 1} {
+		error "vivado-build: ERROR: per reset check ($stage): s1/Q must drive only s2/D (found [llength $s1_loads] loads)"
+	}
+	set s1_load_pin [lindex $s1_loads 0]
+	set s1_load_cell [lindex [get_cells -quiet -of_objects $s1_load_pin] 0]
+	if {$s1_load_cell ne $s2 || ![string match "*/D" $s1_load_pin]} {
+		error "vivado-build: ERROR: per reset check ($stage): s1/Q load '$s1_load_pin' (cell '$s1_load_cell') is not s2/D"
+	}
+
+	set s2_q_pins [get_pins -quiet -of_objects $s2 -filter {NAME =~ */Q}]
+	if {[llength $s2_q_pins] != 1} {
+		error "vivado-build: ERROR: per reset check ($stage): expected 1 Q pin on s2 '$s2', found [llength $s2_q_pins]"
+	}
+	set s2_q_nets [get_nets -quiet -of_objects [lindex $s2_q_pins 0]]
+	if {[llength $s2_q_nets] != 1} {
+		error "vivado-build: ERROR: per reset check ($stage): expected 1 Q net on s2 '$s2', found [llength $s2_q_nets]"
+	}
+	set s2_q_net [lindex $s2_q_nets 0]
+
+	set pipes [get_cells -quiet -hier -filter {NAME =~ *u_clk/per_rst_pipe_reg* && IS_SEQUENTIAL}]
+	if {[llength $pipes] == 0} {
+		error "vivado-build: ERROR: per reset check ($stage): no *u_clk/per_rst_pipe_reg* registers found"
+	}
+	array set pipe_set {}
+	foreach p $pipes {
+		set pipe_set($p) 1
+		set p_ref [get_property -quiet REF_NAME $p]
+		if {$p_ref ne "FDCE"} {
+			error "vivado-build: ERROR: per reset check ($stage): next-stage register '$p' has REF_NAME='$p_ref' (expected FDCE)"
+		}
+	}
+
+	set s2_loads [get_pins -quiet -leaf -of_objects $s2_q_net -filter {DIRECTION == IN}]
+	if {[llength $s2_loads] == 0} {
+		error "vivado-build: ERROR: per reset check ($stage): s2/Q has no loads"
+	}
+	foreach lp $s2_loads {
+		set lc [lindex [get_cells -quiet -of_objects $lp] 0]
+		if {![info exists pipe_set($lc)] || ![string match "*/D" $lp]} {
+			set lref [get_property -quiet REF_NAME $lc]
+			error "vivado-build: ERROR: per reset check ($stage): s2/Q drives non-D or unexpected pin '$lp' (cell='$lc', ref='$lref')"
+		}
+	}
+	if {[llength $s2_loads] != [llength $pipes]} {
+		error "vivado-build: ERROR: per reset check ($stage): s2/Q load count [llength $s2_loads] does not match pipe register count [llength $pipes]"
+	}
+	puts "vivado-build: per reset $stage PASS sync_ffs=2 pipe_regs=[llength $pipes] s2_loads=[llength $s2_loads]"
+}
+
 # Replicate high-fanout CPU reset pipeline nets after phys_opt_design and verify.
 proc board_post_phys_opt {root topdir top out} {
 	set params [board_get_params]
@@ -443,6 +518,7 @@ proc board_post_phys_opt {root topdir top out} {
 	if {[dict get $params VIVADO_RESET_REPLICATE] == 0} {
 		puts "vivado-build: cpu reset replication disabled (VIVADO_RESET_REPLICATE=0) replicas_before=$::mp1_reset_replicas_before total_loads=$total_before"
 		_mp1_check_cpu_reset_tree post_phys_opt -1 0
+		_mp1_check_per_reset_tree post_phys_opt
 		return
 	}
 
@@ -466,9 +542,10 @@ proc board_post_phys_opt {root topdir top out} {
 
 	lassign [_mp1_check_cpu_reset_tree post_phys_opt $total_before 1] _s2 replicas_after total_after items_after
 	puts "vivado-build: cpu reset post_phys_opt PASS replicas_before=$::mp1_reset_replicas_before replicas_after=[llength $replicas_after] total_loads=$total_after top3=\[[_mp1_reset_top3_str $items_after]\]"
+	_mp1_check_per_reset_tree post_phys_opt
 }
 
-# Re-verify CPU reset tree after route_design and report worst setup slacks.
+# Re-verify CPU and peripheral reset trees after route_design.
 proc board_post_route_check {root topdir top out} {
 	set params [board_get_params]
 	if {[dict get $params VIVADO_RESET_REPLICATE] == 0} {
@@ -487,6 +564,7 @@ proc board_post_route_check {root topdir top out} {
 	set slk_rep_load [expr {[llength $p_rep_load] > 0 ? [get_property -quiet SLACK [lindex $p_rep_load 0]] : "NA"}]
 	set n_before [expr {[info exists ::mp1_reset_replicas_before] ? $::mp1_reset_replicas_before : [llength $replicas]}]
 	puts "vivado-build: cpu reset post_route PASS replicas_before=$n_before replicas_after=[llength $replicas] total_loads=$total_after top3=\[[_mp1_reset_top3_str $items_after]\] slack_s2_to_rep=$slk_s2_rep slack_rep_to_load=$slk_rep_load"
+	_mp1_check_per_reset_tree post_route
 }
 
 proc board_pre_bitstream_check {root topdir top out} {

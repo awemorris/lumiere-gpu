@@ -136,6 +136,57 @@ array set ::mock_net_type {
 	net_fan_pwm_in SIGNAL
 }
 
+# Apply scenario mutations to the mock netlist.
+switch -- $mock_scenario {
+	valid {}
+	per_bram_en {
+		lappend ::mock_cells u_ocm/mem_reg
+		set ::mock_cell_props(u_ocm/mem_reg,IS_SEQUENTIAL) 1
+		set ::mock_cell_props(u_ocm/mem_reg,REF_NAME) RAMB36E2
+		set ::mock_pin_cell(u_ocm/mem_reg/ENARDEN) u_ocm/mem_reg
+		lappend ::mock_net_in_pins(net_per_s2_q) u_ocm/mem_reg/ENARDEN
+	}
+	per_lut_in {
+		lappend ::mock_cells u_per/rst_lut
+		set ::mock_cell_props(u_per/rst_lut,IS_SEQUENTIAL) 0
+		set ::mock_cell_props(u_per/rst_lut,REF_NAME) LUT2
+		set ::mock_pin_cell(u_per/rst_lut/I0) u_per/rst_lut
+		lappend ::mock_net_in_pins(net_per_s2_q) u_per/rst_lut/I0
+	}
+	per_ce {
+		set ::mock_pin_cell(u_clk/per_rst_pipe_reg/CE) u_clk/per_rst_pipe_reg
+		lappend ::mock_net_in_pins(net_per_s2_q) u_clk/per_rst_pipe_reg/CE
+	}
+	per_3ffs {
+		lappend ::mock_cells u_clk/sync_per/s2_reg_replica
+		set ::mock_cell_props(u_clk/sync_per/s2_reg_replica,IS_SEQUENTIAL) 1
+		set ::mock_cell_props(u_clk/sync_per/s2_reg_replica,ASYNC_REG) TRUE
+		set ::mock_cell_props(u_clk/sync_per/s2_reg_replica,REF_NAME) FDCE
+	}
+	per_no_async_reg {
+		set ::mock_cell_props(u_clk/sync_per/s2_reg,ASYNC_REG) FALSE
+	}
+	per_missing_sync {
+		set new_cells [list]
+		foreach c $::mock_cells {
+			if {![string match "*u_clk/sync_per/*" $c]} {
+				lappend new_cells $c
+			}
+		}
+		set ::mock_cells $new_cells
+	}
+	per_missing_pipe {
+		set new_cells [list]
+		foreach c $::mock_cells {
+			if {$c ne "u_clk/per_rst_pipe_reg"} {
+				lappend new_cells $c
+			}
+		}
+		set ::mock_cells $new_cells
+	}
+	per_post_route_bram {}
+}
+
 proc _log_cmd {args} {
 	lappend ::mock_cmd_log $args
 	puts "CMD: [join $args { }]"
@@ -154,7 +205,16 @@ proc synth_design {args} { _log_cmd synth_design {*}$args }
 proc opt_design {args} { _log_cmd opt_design {*}$args }
 proc place_design {args} { _log_cmd place_design {*}$args }
 proc phys_opt_design {args} { _log_cmd phys_opt_design {*}$args }
-proc route_design {args} { _log_cmd route_design {*}$args }
+proc route_design {args} {
+	_log_cmd route_design {*}$args
+	if {$::mock_scenario eq "per_post_route_bram"} {
+		lappend ::mock_cells u_ocm/mem_reg
+		set ::mock_cell_props(u_ocm/mem_reg,IS_SEQUENTIAL) 1
+		set ::mock_cell_props(u_ocm/mem_reg,REF_NAME) RAMB36E2
+		set ::mock_pin_cell(u_ocm/mem_reg/ENARDEN) u_ocm/mem_reg
+		lappend ::mock_net_in_pins(net_per_s2_q) u_ocm/mem_reg/ENARDEN
+	}
+}
 proc write_checkpoint {args} { _log_cmd write_checkpoint {*}$args }
 proc write_bitstream {args} { _log_cmd write_bitstream {*}$args }
 proc set_property {args} { _log_cmd set_property {*}$args }
@@ -406,6 +466,43 @@ if {$rc == 0 && [string match "*strategy Area_Explore opt NoBramPowerOpt *" $out
 	pass "item1: VIVADO_FROM_SYNTH uses NoBramPowerOpt default"
 } else {
 	fail "item1: VIVADO_FROM_SYNTH" "rc=$rc\n$out"
+}
+
+# --- Item 2 tests: peripheral reset synchronizer (u_clk/sync_per) ---
+# 2a. Valid case (default VIVADO_RESET_REPLICATE=1)
+lassign [run_mock soc-mp1-xcku5p moonphaser_xcku5p_top xcku5p-ffvb676-2-i [dict create]] rc out
+if {$rc == 0 && [string match "*per reset post_phys_opt PASS*" $out] && [string match "*per reset post_route PASS*" $out]} {
+	pass "item2: valid u_clk/sync_per passes at post_phys_opt and post_route"
+} else {
+	fail "item2: valid u_clk/sync_per" "rc=$rc\n$out"
+}
+
+# 2b. Valid case with VIVADO_RESET_REPLICATE=0 (must still run both CPU and per checks)
+lassign [run_mock soc-mp1-xcku5p moonphaser_xcku5p_top xcku5p-ffvb676-2-i [dict create VIVADO_RESET_REPLICATE 0]] rc out
+if {$rc == 0 && [string match "*per reset post_phys_opt PASS*" $out] && [string match "*per reset post_route PASS*" $out] && [string match "*cpu reset post_route PASS*" $out]} {
+	pass "item2: VIVADO_RESET_REPLICATE=0 still runs u_clk/sync_per and CPU checks"
+} else {
+	fail "item2: VIVADO_RESET_REPLICATE=0" "rc=$rc\n$out"
+}
+
+# 2c. Negative cases (each must abort with its specific reason string)
+foreach neg {
+	{per_bram_en      "item2-neg: s2/Q drives BRAM enable"      "*per reset check (post_phys_opt): s2/Q drives non-D or unexpected pin 'u_ocm/mem_reg/ENARDEN'*"}
+	{per_lut_in       "item2-neg: s2/Q drives LUT input"        "*per reset check (post_phys_opt): s2/Q drives non-D or unexpected pin 'u_per/rst_lut/I0'*"}
+	{per_ce           "item2-neg: s2/Q drives CE pin"           "*per reset check (post_phys_opt): s2/Q drives non-D or unexpected pin 'u_clk/per_rst_pipe_reg/CE'*"}
+	{per_3ffs         "item2-neg: 3 sync FFs"                   "*per reset check (post_phys_opt): synchronizer FF count mismatch (s1=1, s2=2, total=3; expected 1/1/2)*"}
+	{per_no_async_reg "item2-neg: missing ASYNC_REG"            "*per reset check (post_phys_opt): synchronizer FF 'u_clk/sync_per/s2_reg' missing ASYNC_REG*"}
+	{per_missing_sync "item2-neg: sync_per register not found"  "*per reset check (post_phys_opt): synchronizer FF count mismatch (s1=0, s2=0, total=0; expected 1/1/2)*"}
+	{per_missing_pipe "item2-neg: per_rst_pipe_reg not found"   "*per reset check (post_phys_opt): no *u_clk/per_rst_pipe_reg* registers found*"}
+	{per_post_route_bram "item2-neg: post_route catches BRAM enable" "*per reset check (post_route): s2/Q drives non-D or unexpected pin 'u_ocm/mem_reg/ENARDEN'*"}
+} {
+	lassign $neg scen label pat
+	lassign [run_mock soc-mp1-xcku5p moonphaser_xcku5p_top xcku5p-ffvb676-2-i [dict create MOCK_SCENARIO $scen]] rc out
+	if {$rc != 0 && [string match $pat $out]} {
+		pass $label
+	} else {
+		fail $label "rc=$rc expected=$pat\n$out"
+	}
 }
 
 # --- Other 3 boards invariance check ---
