@@ -29,7 +29,7 @@ Standalone RV64G + Lumiere GPU + 1 GiB DDR4 UMA SoC for the **HamGeek XCKU5P** b
 |---|---|---|---|---|---|
 | `sys_clk` (50 MHz, `E18`) | `mmcm_soc` | 1200 MHz (`×24`) | `CLKOUT0 (/4)` | **300 MHz** | `gpu_clk` (`atg_top`) |
 | `sys_clk` | `mmcm_soc` | 1200 MHz | `CLKOUT1 (/CPU_DIVIDE, default /6)` | **200 MHz** (default) | `cpu_clk` (`sukuna_top`, `1200 / CPU_DIVIDE` MHz) |
-| `sys_clk` | `mmcm_soc` | 1200 MHz | `CLKOUT2 (/12)` | **100 MHz** | `periph_clk` (`mp_soc_xbar` + all peripherals) |
+| `sys_clk` | `mmcm_soc` | 1200 MHz | `CLKOUT2 (/PER_DIVIDE, default /12)` | **100 MHz** (default) | `periph_clk` (`mp_soc_xbar` + all peripherals, `1200 / PER_DIVIDE` MHz) |
 | `sys_clk` | `mmcm_px_eth` | 1500 MHz (`×30`) | `CLKOUT1 (/60)` | **25 MHz** | `pclk` (HDMI0 640×480@60) |
 | `sys_clk` | `mmcm_px_eth` | 1500 MHz | `CLKOUT2 (/12)` | **125 MHz** | `eth_gtx_clk` (RTL8211EG GMII TX) |
 | `sys_clk` | `mmcm_px_eth` | 1500 MHz | `CLKOUT3 (/12)` | **125 MHz** | `pclk_5x` (HDMI0 5× TMDS DDR) |
@@ -91,7 +91,7 @@ Standalone RV64G + Lumiere GPU + 1 GiB DDR4 UMA SoC for the **HamGeek XCKU5P** b
 - `0x10` `FAN_PWM` (RW): `[7:0]` duty (`0..255`, default `255`), `[8]` enable (`1`)
 - `0x14` `RESET_CTRL` (RW): `[0]` `gpu_rst_n`, `[1]` `sdio_rst_n`, `[2]` `eth_rst_n`, `[3]` `pcie_rst_n` (default `4'b1111`)
 - `0x18` `CLK_FREQ_CPU` (RO): `1_200_000_000 / CPU_DIVIDE` (default `200000000` for `CPU_DIVIDE = 6`)
-- `0x1C` `CLK_FREQ_PERIPH` (RO): `100000000`
+- `0x1C` `CLK_FREQ_PERIPH` (RO): `1_200_000_000 / PER_DIVIDE` (default `100000000` for `PER_DIVIDE = 12`)
 - `0x20` `CLK_FREQ_GPU` (RO): `300000000`
 - `0x24` `MEM_SIZE_MB` (RO): `1024`
 - `0x28` `SCRATCH0` (RW), `0x2C` `SCRATCH1` (RW)

@@ -69,6 +69,7 @@ module moonphaser_xcku5p_top #(
 	parameter ENABLE_GPU        = 1,
 	parameter ENABLE_JTAG_DEBUG = 0,
 	parameter integer CPU_DIVIDE = 6,
+	parameter integer PER_DIVIDE = 12,
 	parameter CPU_IMEM_INIT     = "atg1-cp-kc705.imem.hex",
 	parameter CPU_DMEM_INIT     = "atg1-cp-kc705.dmem.hex",
 	parameter CPU_DMEM_INIT_B0  = "atg1-cp-kc705.dmem.b0.hex",
@@ -152,6 +153,13 @@ module moonphaser_xcku5p_top #(
 		end
 	endgenerate
 
+	/* Elaboration check: PER_DIVIDE must be >= 1 and evenly divide 1200 MHz VCO */
+	generate
+		if ((PER_DIVIDE < 1) || ((1200 % PER_DIVIDE) != 0)) begin : g_invalid_per_divide
+			INVALID_PER_DIVIDE_MUST_DIVIDE_1200_MHZ u_invalid_per_divide();
+		end
+	endgenerate
+
 `ifdef MP1_NO_PCIERP_PORTS
 	/* Elaboration check: MP1_NO_PCIERP_PORTS requires ENABLE_PCIERP == 0 */
 	generate
@@ -161,9 +169,10 @@ module moonphaser_xcku5p_top #(
 	endgenerate
 `endif
 
-	localparam [31:0] GPU_CLK_HZ    = 32'd300_000_000;
-	localparam [31:0] CPU_CLK_HZ    = 32'd1_200_000_000 / CPU_DIVIDE;
-	localparam [31:0] PERIPH_CLK_HZ = 32'd100_000_000;
+	localparam integer GPU_DIVIDE    = 4;
+	localparam [31:0]  GPU_CLK_HZ    = 32'd1_200_000_000 / GPU_DIVIDE;
+	localparam [31:0]  CPU_CLK_HZ    = 32'd1_200_000_000 / CPU_DIVIDE;
+	localparam [31:0]  PERIPH_CLK_HZ = 32'd1_200_000_000 / PER_DIVIDE;
 	localparam [31:0] HOST_LIMIT    = 32'hC000_0000; /* 1 GiB DDR4 UMA at 0x8000_0000..0xBFFF_FFFF */
 
 	/* -------------------------------------------------------------------- */
@@ -179,9 +188,9 @@ module moonphaser_xcku5p_top #(
 
 	moonphaser_clk #(
 		.SOC_VCO_MULT(24.000),
-		.GPU_DIVIDE(4.000),
+		.GPU_DIVIDE(GPU_DIVIDE * 1.0),
 		.CPU_DIVIDE(CPU_DIVIDE),
-		.PER_DIVIDE(12)
+		.PER_DIVIDE(PER_DIVIDE)
 	) u_clk (
 		.sys_clk      (sys_clk),
 		.ddr4_clk_p   (ddr4_clk_p),

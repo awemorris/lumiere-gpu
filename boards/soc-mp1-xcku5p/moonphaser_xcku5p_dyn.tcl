@@ -57,6 +57,15 @@ if {[llength $_cpu_clk] > 0} {
 set _per_to_cpu_max [expr {$_cpu_period <= 3.0 ? 4.000 : 5.000}]
 set _cpu_cdc_skew   [expr {$_cpu_period <= 3.0 ? 2.500 : 5.000}]
 
+## Derive periph_clk-destination CDC max_delay from $_per_clk PERIOD (10.000 ns at PER_DIVIDE=12)
+set _per_period 10.000
+if {[llength $_per_clk] > 0} {
+	set _pp [get_property -quiet PERIOD [lindex $_per_clk 0]]
+	if {$_pp ne ""} {
+		set _per_period [format "%.3f" $_pp]
+	}
+}
+
 proc _mp1_max_delay {src dst val} {
 	if {[llength $src] > 0 && [llength $dst] > 0} {
 		set_max_delay -datapath_only -from $src -to $dst $val
@@ -73,21 +82,21 @@ proc _mp1_bus_skew {src_pat dst_pat val} {
 
 ## Core active CDC clock pairs
 _mp1_max_delay $_per_clk     $_cpu_clk     $_per_to_cpu_max
-_mp1_max_delay $_cpu_clk     $_per_clk     10.000
+_mp1_max_delay $_cpu_clk     $_per_clk     $_per_period
 _mp1_max_delay $_per_clk     $_ui_clk       5.000
-_mp1_max_delay $_ui_clk      $_per_clk     10.000
+_mp1_max_delay $_ui_clk      $_per_clk     $_per_period
 _mp1_max_delay $_per_clk     $_gtx_clk      8.000
 _mp1_max_delay $_gtx_clk     $_per_clk      8.000
 _mp1_max_delay $_per_clk     $_eth_rx_clk   8.000
 _mp1_max_delay $_eth_rx_clk  $_per_clk      8.000
-_mp1_max_delay $_tck_dbg_clk $_per_clk     10.000
+_mp1_max_delay $_tck_dbg_clk $_per_clk     $_per_period
 _mp1_max_delay $_per_clk     $_tck_dbg_clk 10.000
 
 ## GPU clock pairs (when ENABLE_GPU=1) or false paths on unused GPU/HDMI clocks (when ENABLE_GPU=0)
 set _has_gpu [expr {[llength [get_cells -quiet -hier -filter {NAME =~ *g_gpu.u_gpu*}]] > 0}]
 if {$_has_gpu} {
 	_mp1_max_delay $_per_clk  $_gpu_clk  5.000
-	_mp1_max_delay $_gpu_clk  $_per_clk 10.000
+	_mp1_max_delay $_gpu_clk  $_per_clk $_per_period
 	_mp1_max_delay $_gpu_clk  $_pclk_clk 10.000
 	_mp1_max_delay $_pclk_clk $_gpu_clk   5.000
 	_mp1_max_delay $_gpu_clk  $_tck_clk  10.000
@@ -110,7 +119,7 @@ if {$_has_gpu} {
 ## PCIe RP clock pairs (when ENABLE_PCIERP=1) or isolated pcie_refclk group (when unused)
 if {[llength $_pcie_usr_clk] > 0} {
 	_mp1_max_delay $_per_clk      $_pcie_usr_clk  4.000
-	_mp1_max_delay $_pcie_usr_clk $_per_clk      10.000
+	_mp1_max_delay $_pcie_usr_clk $_per_clk      $_per_period
 	_mp1_max_delay $_pcie_usr_clk $_cpu_clk      $_per_to_cpu_max
 } elseif {[llength $_pcie_ref_clk] > 0} {
 	set_clock_groups -asynchronous -group $_pcie_ref_clk
