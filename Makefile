@@ -102,7 +102,7 @@ BOARD_SRC := boards/$(BOARD)/$(TOP).v $(sort $(wildcard boards/$(BOARD)/lib/*.v)
 XDC := boards/$(BOARD)/$(TOP).xdc
 FW_IMAGES := $(wildcard fw/cp/images/*.hex)
 
-.PHONY: help menuconfig mesa linux-module preset-minimal preset-balanced preset-high-perf test-ghci-presets fw lint sim sim-quick verilator check oxc-synth oxc-core oxc vivado prog-oxc prog-vivado clean replace-synopsis
+.PHONY: help menuconfig mesa linux-module preset-minimal preset-balanced preset-high-perf test-ghci-presets fw lint lint-board-tcl sim sim-quick verilator check oxc-synth oxc-core oxc vivado prog-oxc prog-vivado clean replace-synopsis
 .DEFAULT_GOAL := help
 
 help:
@@ -518,6 +518,9 @@ endif
 
 lint: include/atg_config.vh
 	mk/lint.sh
+
+lint-board-tcl:
+	tclsh mk/test-board-tcl.tcl
 
 sim: include/atg_config.vh
 	sim/run.sh

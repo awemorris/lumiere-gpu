@@ -3,11 +3,17 @@
 #
 # Single board-specific definition file for boards/soc-mp1-xcku5p:
 #   - Sourced by mk/vivado-build.tcl during Vivado batch builds.
+#   - Defaults VIVADO_OPT_DIRECTIVE to NoBramPowerOpt when unset or empty
+#     (overrides VIVADO_STRATEGY; a caller-supplied value is preserved).
 #   - Queried by mk/vivado-build.sh via:
 #       tclsh boards/soc-mp1-xcku5p/board.tcl shell-config ROOT TOPDIR TOP
 #       tclsh boards/soc-mp1-xcku5p/board.tcl check-log LOGFILE [LOGFILE ...]
 #   - Invoked under Vivado to generate board IP via:
 #       vivado -mode batch -source boards/soc-mp1-xcku5p/board.tcl -tclargs gen_ip IP_OUT
+
+if {![info exists ::env(VIVADO_OPT_DIRECTIVE)] || $::env(VIVADO_OPT_DIRECTIVE) eq ""} {
+	set ::env(VIVADO_OPT_DIRECTIVE) NoBramPowerOpt
+}
 
 # Fan-out limit and maximum replica count for CPU reset replication.
 set ::MP1_RESET_FANOUT_LIMIT 150
