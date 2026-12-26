@@ -153,8 +153,11 @@ set ::mock_user_unc_always_empty 0
 set ::mock_ignore_add_unc 0
 set ::mock_xdc_mode "history"
 set ::mock_post_route_wns "0.250"
+set ::mock_post_route_whs "0.050"
 set ::mock_route_35_39 0
 set ::mock_route_35_39_msg_count 0
+set ::mock_hold_changes_post_remove 0
+set ::mock_uunc_nonzero_only_post_remove 0
 set ::mock_known_clocks {clk_cpu_mmcm clk_other}
 
 # Apply scenario mutations to the mock netlist.
@@ -251,6 +254,16 @@ switch -- $mock_scenario {
 	}
 	route_35_39_msg_count_only {
 		set ::mock_route_35_39_msg_count 1
+	}
+	route_35_39_neg_whs {
+		set ::mock_route_35_39 1
+		set ::mock_post_route_whs "-0.020"
+	}
+	hold_changes_post_remove {
+		set ::mock_hold_changes_post_remove 1
+	}
+	uunc_nonzero_only_post_remove {
+		set ::mock_uunc_nonzero_only_post_remove 1
 	}
 }
 
@@ -432,6 +445,7 @@ proc get_cells {args} {
 		return [list]
 	}
 	if {[string match "*DSP48*" $filter]} {
+		_log_cmd get_cells_dsp48
 		return [list]
 	}
 	if {[regexp {NAME =~ ([^ ]+)} $filter -> pat]} {
@@ -565,6 +579,9 @@ proc get_property {args} {
 		if {$::mock_after_route && $::mock_setup_unc_empty_post_route && [string match "*_setup" $obj]} {
 			return ""
 		}
+		if {$::mock_after_route && $::mock_hold_changes_post_remove && [string match "*_hold" $obj]} {
+			return "0.050"
+		}
 		if {[regexp {^path_(.+)_(setup|hold)$} $obj -> clk kind]} {
 			if {![info exists ::mock_base_unc($clk,$kind)]} {
 				return ""
@@ -583,6 +600,9 @@ proc get_property {args} {
 		return ""
 	}
 	if {$prop eq "USER_UNCERTAINTY"} {
+		if {$::mock_after_route && $::mock_uunc_nonzero_only_post_remove && [string match "*_setup" $obj]} {
+			return "0.025"
+		}
 		if {$::mock_user_unc_always_empty} {
 			return ""
 		}
@@ -594,7 +614,10 @@ proc get_property {args} {
 		return ""
 	}
 	if {$prop eq "SLACK"} {
-		if {$obj eq "path_hold"} { return "0.050" }
+		if {$obj eq "path_hold"} {
+			if {$::mock_after_route} { return $::mock_post_route_whs }
+			return "0.050"
+		}
 		if {$::mock_after_route} { return $::mock_post_route_wns }
 		return "0.250"
 	}
@@ -826,6 +849,21 @@ if {$rc == 0 && $ord_err eq "" && ![string match "*set_clock_uncertainty*-hold*"
 	fail "item3: default 150 ps" "rc=$rc ord_err=$ord_err\n$out"
 }
 
+# 3a1. Very next Vivado command immediately after route_design MUST be removal set_clock_uncertainty
+set cmd_lines [list]
+foreach ln [split $out "\n"] {
+	if {[string match "CMD: *" $ln]} {
+		lappend cmd_lines $ln
+	}
+}
+set ridx [lsearch -glob $cmd_lines "CMD: route_design *"]
+set next_cmd [expr {$ridx >= 0 ? [lindex $cmd_lines [expr {$ridx + 1}]] : ""}]
+if {$ridx >= 0 && $next_cmd eq "CMD: set_clock_uncertainty -setup 0 CLKOBJ:clk_cpu_mmcm"} {
+	pass "item3: very next Vivado command after route_design is removal set_clock_uncertainty"
+} else {
+	fail "item3: immediate post-route command" "ridx=$ridx next_cmd='$next_cmd'"
+}
+
 # 3a2. Positive: USER_UNCERTAINTY empty and hold UNCERTAINTY empty across all 3 points
 lassign [run_mock soc-mp1-xcku5p moonphaser_xcku5p_top xcku5p-ffvb676-2-i [dict create MOCK_SCENARIO user_unc_empty_ok]] rc out
 if {$rc == 0 && [string match "*route margin removed and verified PASS (clock='clk_cpu_mmcm' S0=0.065 S2=0.065 H0='' H2='')*" $out]} {
@@ -848,11 +886,13 @@ if {$rc == 0 \
 	fail "item3: VIVADO_ROUTE_MARGIN_PS=0" "rc=$rc\n$out"
 }
 
-# 3c. Out-of-range and non-integer values
+# 3c. Out-of-range, non-integer, and leading-zero values
 foreach bad {
-	{-1  "item3-neg: VIVADO_ROUTE_MARGIN_PS=-1"  "*VIVADO_ROUTE_MARGIN_PS must be in 0..500, got '-1'*"}
-	{501 "item3-neg: VIVADO_ROUTE_MARGIN_PS=501" "*VIVADO_ROUTE_MARGIN_PS must be in 0..500, got '501'*"}
-	{abc "item3-neg: VIVADO_ROUTE_MARGIN_PS=abc" "*VIVADO_ROUTE_MARGIN_PS must be an integer, got 'abc'*"}
+	{-1   "item3-neg: VIVADO_ROUTE_MARGIN_PS=-1"   "*VIVADO_ROUTE_MARGIN_PS must be in 0..500, got '-1'*"}
+	{501  "item3-neg: VIVADO_ROUTE_MARGIN_PS=501"  "*VIVADO_ROUTE_MARGIN_PS must be in 0..500, got '501'*"}
+	{abc  "item3-neg: VIVADO_ROUTE_MARGIN_PS=abc"  "*VIVADO_ROUTE_MARGIN_PS must be a decimal integer without leading zeros, got 'abc'*"}
+	{0150 "item3-neg: VIVADO_ROUTE_MARGIN_PS=0150" "*VIVADO_ROUTE_MARGIN_PS must be a decimal integer without leading zeros, got '0150'*"}
+	{00   "item3-neg: VIVADO_ROUTE_MARGIN_PS=00"   "*VIVADO_ROUTE_MARGIN_PS must be a decimal integer without leading zeros, got '00'*"}
 } {
 	lassign $bad val label pat
 	lassign [run_mock soc-mp1-xcku5p moonphaser_xcku5p_top xcku5p-ffvb676-2-i [dict create VIVADO_ROUTE_MARGIN_PS $val]] rc out
@@ -983,6 +1023,22 @@ if {$rc != 0 && [string match "*route margin (post_remove): empty or non-numeric
 	fail "item3-neg: empty setup UNCERTAINTY" "rc=$rc\n$out"
 }
 
+# 3i2. Hold UNCERTAINTY changes ONLY after removal -> aborts with hold mismatch reason
+lassign [run_mock soc-mp1-xcku5p moonphaser_xcku5p_top xcku5p-ffvb676-2-i [dict create MOCK_SCENARIO hold_changes_post_remove]] rc out
+if {$rc != 0 && [string match "*route margin (post_remove): hold UNCERTAINTY mismatch on clock 'clk_cpu_mmcm' (got '0.050', expected H0='')*" $out]} {
+	pass "item3-neg: hold UNCERTAINTY changing only post-remove aborts with hold mismatch reason"
+} else {
+	fail "item3-neg: hold_changes_post_remove" "rc=$rc\n$out"
+}
+
+# 3i3. Post-removal UNCERTAINTY returns to S0 while ONLY USER_UNCERTAINTY is non-zero -> aborts with USER_UNCERTAINTY reason
+lassign [run_mock soc-mp1-xcku5p moonphaser_xcku5p_top xcku5p-ffvb676-2-i [dict create MOCK_SCENARIO uunc_nonzero_only_post_remove]] rc out
+if {$rc != 0 && [string match "*route margin (post_remove): non-zero setup USER_UNCERTAINTY ('0.025') remains on clock 'clk_cpu_mmcm'*" $out]} {
+	pass "item3-neg: non-zero USER_UNCERTAINTY with restored S0 aborts with USER_UNCERTAINTY reason"
+} else {
+	fail "item3-neg: uunc_nonzero_only_post_remove" "rc=$rc\n$out"
+}
+
 # 3j. Aborts even under VIVADO_FORCE_BITSTREAM=1 and VIVADO_NO_BITSTREAM=1
 foreach flag {VIVADO_FORCE_BITSTREAM VIVADO_NO_BITSTREAM} {
 	lassign [run_mock soc-mp1-xcku5p moonphaser_xcku5p_top xcku5p-ffvb676-2-i [dict create MOCK_SCENARIO unc_unreadable_post_route $flag 1]] rc out
@@ -1028,6 +1084,17 @@ if {$rc != 0 \
 	fail "item3-neg: Route 35-39 msg_count_only" "rc=$rc\n$out"
 }
 
+# 3k3. WNS >= 0, WHS < 0, and [Route 35-39]: does NOT print insufficient-margin msg, stops via negative-slack path
+lassign [run_mock soc-mp1-xcku5p moonphaser_xcku5p_top xcku5p-ffvb676-2-i [dict create MOCK_SCENARIO route_35_39_neg_whs]] rc out
+if {$rc != 0 \
+	&& [string first "stopped due to insufficient route margin" $out] < 0 \
+	&& [string match "*ERROR: Timing constraints not met! WNS 0.250 ns, WHS -0.020 ns*Aborting bitstream generation.*" $out] \
+	&& ![string match "*CMD: write_bitstream*" $out]} {
+	pass "item3-neg: WNS>=0 + WHS<0 + Route 35-39 omits insufficient-margin msg and stops via negative-slack path"
+} else {
+	fail "item3-neg: route_35_39_neg_whs" "rc=$rc\n$out"
+}
+
 # 3l. 0 <= WNS < 0.150 ns: stops without bitstream (keeps DCP/reports); VIVADO_FORCE_BITSTREAM=1 warns and proceeds
 lassign [run_mock soc-mp1-xcku5p moonphaser_xcku5p_top xcku5p-ffvb676-2-i [dict create MOCK_SCENARIO wns_below_margin]] rc out
 if {$rc != 0 \
@@ -1046,6 +1113,17 @@ if {$rc == 0 \
 	pass "item3: 0 <= WNS < 0.150 with VIVADO_FORCE_BITSTREAM=1 warns and writes bitstream"
 } else {
 	fail "item3: 0 <= WNS < 0.150 FORCE" "rc=$rc\n$out"
+}
+
+# 3l2. 0 <= WNS < 0.150 ns with VIVADO_NO_BITSTREAM=1 emits WARNING with actual WNS before returning
+lassign [run_mock soc-mp1-xcku5p moonphaser_xcku5p_top xcku5p-ffvb676-2-i [dict create MOCK_SCENARIO wns_below_margin VIVADO_NO_BITSTREAM 1]] rc out
+if {$rc == 0 \
+	&& [string match "*WARNING: Post-removal WNS (0.100 ns) is below margin threshold (0.150 ns) (VIVADO_NO_BITSTREAM=1).*" $out] \
+	&& [string match "*P&R completed (VIVADO_NO_BITSTREAM=1)*" $out] \
+	&& ![string match "*CMD: write_bitstream*" $out]} {
+	pass "item3: 0 <= WNS < 0.150 with VIVADO_NO_BITSTREAM=1 emits WARNING and returns"
+} else {
+	fail "item3: 0 <= WNS < 0.150 NO_BITSTREAM" "rc=$rc\n$out"
 }
 
 # --- Other 3 boards invariance check ---
