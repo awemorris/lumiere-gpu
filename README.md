@@ -321,7 +321,7 @@ The Shader Unit (`atg_su`) executes the standard GSI1 64-bit ISA. It implements 
 
 - **Parameterizable Physical Lanes (`NPHYS`):** The physical execution width is configurable at synthesis (`NPHYS = 1, 2, 4, 8, 16, or 32` lanes, with RTL default `NPHYS = 8`). A 32-thread logical warp executes across physical lanes in $G = 32 / \text{NPHYS}$ time cycles.
 - **Scalar Processing Elements (Scalar PEs):** Each physical lane is an independent scalar PE (`atg_su_lane`), comprising:
-  - **Thread Register File:** 63 general-purpose 32-bit registers (`r0..r62`, dynamically allocated via PSO dw13 `used_regs`) plus operand 63, a reserved register, with 32 or 64 physical 32-bit registers per thread depending on hardware configuration.
+  - **Thread Register File:** 63 general-purpose 32-bit registers (`r0..r62`, dynamically allocated via PSO dw13 `used_regs`), with 32 or 64 physical 32-bit registers per thread depending on hardware configuration.
   - **Integer ALU:** 32-bit add, sub, bitwise logic, shifts, and comparisons (`atg_su_alu`).
   - **Single-Precision FP32 FMA:** Full IEEE-754 single-precision floating-point arithmetic mapped directly to FPGA DSP primitives (`atg_su_fpu`, instantiating DSP48E1 blocks).
   - **FP16×2 Packed Math Unit:** Native half-precision dual operations (`fadd2`, `fsub2`, `fmul2`, `ffma2`, `fmin2`, `fmax2`) alongside conversions (`packh`, `unpackh`, `swaph`) (`atg_su_pk`).

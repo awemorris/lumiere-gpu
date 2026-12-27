@@ -1667,7 +1667,7 @@ def generate_atg_su_architecture():
             <g transform="translate(10, 48)">
                 <rect width="200" height="48" rx="4" fill="#ffffff" stroke="#fcd34d" stroke-width="1"/>
                 <text class="card-title" x="10" y="18" font-size="11.5">Register File (GPR)</text>
-                <text class="card-body" x="10" y="34" font-size="10">32/64 GPRs (r0..r62, rq)</text>
+                <text class="card-body" x="10" y="34" font-size="10">32/64 GPRs (r0..r62)</text>
             </g>
             <g transform="translate(10, 102)">
                 <rect width="200" height="52" rx="4" fill="#ffffff" stroke="#fcd34d" stroke-width="1"/>
@@ -1698,7 +1698,7 @@ def generate_atg_su_architecture():
             <g transform="translate(10, 48)">
                 <rect width="200" height="48" rx="4" fill="#ffffff" stroke="#fcd34d" stroke-width="1"/>
                 <text class="card-title" x="10" y="18" font-size="11.5">Register File (GPR)</text>
-                <text class="card-body" x="10" y="34" font-size="10">32/64 GPRs (r0..r62, rq)</text>
+                <text class="card-body" x="10" y="34" font-size="10">32/64 GPRs (r0..r62)</text>
             </g>
             <g transform="translate(10, 102)">
                 <rect width="200" height="52" rx="4" fill="#ffffff" stroke="#fcd34d" stroke-width="1"/>
@@ -1735,7 +1735,7 @@ def generate_atg_su_architecture():
             <g transform="translate(10, 48)">
                 <rect width="200" height="48" rx="4" fill="#ffffff" stroke="#fcd34d" stroke-width="1"/>
                 <text class="card-title" x="10" y="18" font-size="11.5">Register File (GPR)</text>
-                <text class="card-body" x="10" y="34" font-size="10">32/64 GPRs (r0..r62, rq)</text>
+                <text class="card-body" x="10" y="34" font-size="10">32/64 GPRs (r0..r62)</text>
             </g>
             <g transform="translate(10, 102)">
                 <rect width="200" height="52" rx="4" fill="#ffffff" stroke="#fcd34d" stroke-width="1"/>
