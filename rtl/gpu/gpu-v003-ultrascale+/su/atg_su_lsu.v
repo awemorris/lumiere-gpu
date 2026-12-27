@@ -1162,7 +1162,11 @@ module atg_su_lsu #(
 		end
 	endgenerate
 
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	wire at_cap_ce_raw = ((st == PREP2) && (lanes != {NPHYS{1'b0}}) && ratom) || (st == AWAIT);
+`else
 	wire at_cap_ce_raw = ((st == PREP) && (lanes != {NPHYS{1'b0}}) && ratom) || (st == AWAIT);
+`endif
 	wire at_ad_ce_lo, at_ad_ce_hi, at_a_ce_lo, at_a_ce_hi, at_b_ce_b0, at_b_ce_b1, at_b_ce_b2, at_b_ce_b3;
 `ifdef SYNTH_KINTEX7
 	LUT1 #(.INIT(2'b10)) u_atad_lo (.I0(at_cap_ce_raw), .O(at_ad_ce_lo));

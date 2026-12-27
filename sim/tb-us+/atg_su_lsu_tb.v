@@ -57,6 +57,46 @@ module atg_su_lsu_tb;
 	wire [31:0] at_a, at_b;
 	reg [31:0] at_old = 0;
 
+	/* 40-bit address atomic test instance (ADDR_W=40, NPHYS=4) */
+	reg a40_x_valid = 1'b0;
+	reg [ATG_UOP_W-1:0] a40_x_uop = 0;
+	reg [127:0] a40_x_a = 0, a40_x_b = 0, a40_x_c = 0;
+	reg [7:0] a40_x_mask = 0;
+	wire a40_x_ready, a40_l_valid, a40_at_valid;
+	wire [37:0] a40_at_addr;
+	wire [3:0] a40_at_op;
+	wire [31:0] a40_at_a, a40_at_b;
+	reg a40_at_rsp = 1'b0;
+
+	atg_su_lsu #(.NPHYS(4), .NWARPS(2), .WARP_W(1), .GRP_W(3), .ADDR_W(40), .LINE_BYTES(64), .LINE_SHIFT(6)) dut_a40 (
+		.clk(clk), .rst_n(rst_n), .sess_abort(1'b0),
+		.x_valid(a40_x_valid), .x_warp(1'b0), .warp_stage(4'd0), .x_grp(3'd0),
+		.x_last(1'b1), .x_sbe(3'd0), .x_pc(16'd0), .x_uop(a40_x_uop),
+		.x_a(a40_x_a), .x_b(a40_x_b), .x_c(a40_x_c), .x_mask(a40_x_mask),
+		.x_info(32'd0), .x_ready(a40_x_ready),
+		.l_valid(a40_l_valid), .l_ready(1'b1),
+		.dc_req_ready(1'b1), .dc_rsp_valid(1'b0), .dc_rsp_write(1'b0),
+		.dc_rsp_tag(8'd0), .dc_rsp_rdata(512'd0), .dc_rsp_error(1'b0),
+		.at_valid(a40_at_valid), .at_ready(1'b1), .at_op(a40_at_op),
+		.at_addr(a40_at_addr), .at_a(a40_at_a), .at_b(a40_at_b),
+		.at_rsp_valid(a40_at_rsp), .at_old(32'd7), .at_error(1'b0)
+	);
+
+	integer a40_n = 0, a40_err = 0;
+	reg [7:0] a40_want_hi = 8'h12;
+	always @(posedge clk) begin
+		a40_at_rsp <= 1'b0;
+		if (a40_at_valid) begin
+			if ({a40_at_addr, 2'b00} !== {a40_want_hi, 28'h000_0100, a40_n[1:0], 2'b00}) begin
+				$display("FAIL atg_su_lsu.atom40: beat %0d addr %h want %h",
+					a40_n, {a40_at_addr, 2'b00}, {a40_want_hi, 28'h000_0100, a40_n[1:0], 2'b00});
+				a40_err = a40_err + 1;
+			end
+			a40_n = a40_n + 1;
+			a40_at_rsp <= 1'b1;
+		end
+	end
+
 	atg_su_lsu #(.NPHYS(NPHYS)) dut (
 		.clk(clk), .rst_n(rst_n), .sess_abort(1'b0), .x_valid(x_valid), .x_warp(x_warp),
 		.warp_stage({(NWARPS*2){1'b0}}), .x_grp(x_grp),
@@ -335,11 +375,55 @@ module atg_su_lsu_tb;
 			$display("FAIL atg_su_lsu: fence");
 			err_e = err_e + 1;
 		end
+		/* 40-bit address atom.a64 upper-address capture */
+		a40_x_uop = 0;
+		a40_x_uop[ATG_UOP_UNIT +: 4] = ATG_UNIT_LSU;
+		a40_x_uop[ATG_UOP_OP +: 8] = ATG_LSU_ATOM64;
+		a40_x_uop[ATG_UOP_CLS +: 3] = ATG_CLS_M;
+		a40_x_uop[ATG_UOP_WRD] = 1'b1;
+		a40_x_uop[ATG_UOP_SUB +: 5] = 5'd4;
+		a40_want_hi = 8'h12;
+		a40_n = 0;
+		for (l = 0; l < 4; l = l + 1) begin
+			a40_x_a[l*32 +: 32] = 32'h1000 + 4 * l;
+			a40_x_b[l*32 +: 32] = 32'd1;
+			a40_x_c[l*32 +: 32] = 32'h12;
+		end
+		a40_x_mask = 8'hFF;
+		@(negedge clk);
+		a40_x_valid = 1'b1;
+		@(posedge clk);
+		while (!a40_x_ready) @(posedge clk);
+		@(negedge clk);
+		a40_x_valid = 1'b0;
+		while (!a40_l_valid) @(posedge clk);
+		@(posedge clk);
+		if (a40_n != 4) begin
+			$display("FAIL atg_su_lsu.atom40: first op count %0d want 4", a40_n);
+			a40_err = a40_err + 1;
+		end
+		a40_want_hi = 8'h34;
+		a40_n = 0;
+		for (l = 0; l < 4; l = l + 1)
+			a40_x_c[l*32 +: 32] = 32'h34;
+		@(negedge clk);
+		a40_x_valid = 1'b1;
+		@(posedge clk);
+		while (!a40_x_ready) @(posedge clk);
+		@(negedge clk);
+		a40_x_valid = 1'b0;
+		while (!a40_l_valid) @(posedge clk);
+		@(posedge clk);
+		if (a40_n != 4) begin
+			$display("FAIL atg_su_lsu.atom40: second op count %0d want 4", a40_n);
+			a40_err = a40_err + 1;
+		end
 		if (err_c == 0) $display("PASS atg_su_lsu.coalesce");
 		if (err_s == 0) $display("PASS atg_su_lsu.store");
 		if (err_a == 0) $display("PASS atg_su_lsu.atom");
 		if (err_e == 0) $display("PASS atg_su_lsu.empty");
-		if (err_c + err_s + err_a + err_e == 0) $display("PASS atg_su_lsu");
+		if (a40_err == 0) $display("PASS atg_su_lsu.atom40");
+		if (err_c + err_s + err_a + err_e + a40_err == 0) $display("PASS atg_su_lsu");
 		$finish;
 	end
 

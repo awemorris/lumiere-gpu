@@ -895,7 +895,7 @@ module atg_su_lsu #(
 		end
 	endgenerate
 
-	wire at_cap_ce_raw = ((st == PREP) && (lanes != {NPHYS{1'b0}}) && ratom) || (st == AWAIT);
+	wire at_cap_ce_raw = ((st == PREP4) && (lanes != {NPHYS{1'b0}}) && ratom) || (st == AWAIT);
 	wire at_ad_ce_lo, at_ad_ce_hi, at_a_ce_lo, at_a_ce_hi, at_b_ce_b0, at_b_ce_b1, at_b_ce_b2, at_b_ce_b3;
 	assign at_ad_ce_lo = at_cap_ce_raw && en_post_lsu0[8];
 	assign at_ad_ce_hi = at_cap_ce_raw && en_post_lsu0[9];
