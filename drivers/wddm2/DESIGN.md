@@ -1,10 +1,10 @@
 # GHCI 1.0 Windows WDDM 2.x Display & GPU Driver Architecture (`drivers/wddm2`)
 
 - **Document Status**: Finalized Architecture Design (Aligned with GHCI 1.0 Step 2a Headers & Spec)
-- **Target Hardware**: Lumiere / Amaterrace GPU implementing **GHCI Version 1.0** (`0x00010000`, [ghci.md](../../ghci.md), [include/ghci_regs.h](../../include/ghci_regs.h), [include/ghci_cmd.h](../../include/ghci_cmd.h), [include/gsi1_isa.h](../../include/gsi1_isa.h))
+- **Target Hardware**: Lumiere / Amaterrace GPU implementing **GHCI Version 1.0** (`0x00010000`, [ghci.md](../../spec/ghci-1.0.md), [include/ghci_regs.h](../../include/ghci_regs.h), [include/ghci_cmd.h](../../include/ghci_cmd.h), [include/gsi1_isa.h](../../include/gsi1_isa.h))
 - **Target OS / Driver Model**: Windows 10 / Windows 11 x64 (`DXGKDDI_INTERFACE_VERSION_WDDM2_0` minimum, targeting `WDDM2_4`–`WDDM3_0` optional hooks)
 - **Reference Implementations**:
-  - Linux DRM/KMS KMD: [drivers/linux/](../linux/) (`ghci_drv.h`, `ghci_hw.c`, `ghci_vm.c`, `ghci_sched.c`, `ghci_disp.c`, `ghci_ioctl.c`)
+  - Linux DRM/KMS KMD: [drivers/linux-dri/](../linux-dri/) (`ghci_drv.h`, `ghci_hw.c`, `ghci_vm.c`, `ghci_sched.c`, `ghci_disp.c`, `ghci_ioctl.c`)
   - Mesa User-Mode Vulkan (Linux reference only): [drivers/mesa/ghci/](../mesa/ghci/) (`common/ghci_dev.c`, `vulkan/ghcivk_private.h`). Its NIR-based `compiler/gsi1*` is **not** used on Windows.
   - Windows Shader Compiler (ported, zero Mesa/NIR dependency): zedBSD `src/drivers/gpu/compiler/` (`ir.h`, `spirv.c`/`spirv.h` + `spirv-*.inc` lowering, `optimize.c`/`optimize.h`) and `src/drivers/gpu/ghci/compiler/` (`gsi1-compile.c`/`.h`, `gsi1-abi.h`, `gsi1-spill.c`, `gsi1-schedule.c`, `gsi1-encode.c`, `gsi1-texture.c`, `gsi1-image.c`, `gsi1-memory.c`, `gsi1-io.c`) — see §4.1.
   - Command Wire Basis: GHCI 1.0 packet format ([include/ghci_cmd.h](../../include/ghci_cmd.h)) is modeled on **Venus Wire** command serialization — see §1.3.
@@ -193,7 +193,7 @@ drivers/wddm2/
 ### 3.1 Device Bring-Up, BAR Mapping & Memory Segments
 
 #### 3.1.1 Identification & `DxgkDdiStartDevice` Initialization Sequence
-Matching [ghci.md §15.2](../../ghci.md) and [drivers/linux/ghci_hw.c](../linux/ghci_hw.c):
+Matching [ghci.md §15.2](../../spec/ghci-1.0.md) and [drivers/linux-dri/ghci_hw.c](../linux-dri/ghci_hw.c):
 1. **PCIe Matching & Verification**:
    - INF binds PCIe functions (initially `PCI\VEN_10EE&DEV_7024` for Xilinx KC705 Gen2x4, plus vendor-assigned IDs).
    - `DxgkDdiStartDevice` translates PCI resources (`CM_RESOURCE_TYPE_MEMORY` for BAR0, optional BAR2, and `CM_RESOURCE_TYPE_INTERRUPT` for MSI/MSI-X/INTx).
@@ -249,7 +249,7 @@ Matching [ghci.md §15.2](../../ghci.md) and [drivers/linux/ghci_hw.c](../linux/
   - **When `CAP_PROT == 0`**: `CMD_SESSION_OPEN` / `CMD_SESSION_CLOSE` / `CMD_FAULT_LOG_SETUP` are absent (`KICK_ABSENT`); `CMD_BIND_SESSION` accepts only `GHCI_SESSION_KERNEL` (`0x0000`). Per W01, `CMD_VM_MAP` with `GHCI_SESSION_ALL` (`0xFFFF`) and `READ|WRITE` is accepted as a no-op.
   - **When `CAP_PROT == 1`**: The protection table (`0x1D0..0x1DF`) is **CP-owned** — KMD allocates `GHCI_REG_PROT_TABLE_BYTES` (4 KiB-aligned, zeroed), enables `GHCI_REG_PROT_TABLE_LO.ENABLE`, and manages client sessions (`1..MaxSessions`) via `CMD_SESSION_OPEN` (`init_pt_pa = 0`, `init_pt_bytes = 0`). Per W01, `CMD_VM_MAP` with `gpu_va == phys`, `pt_mem_* = 0` records PROT ownership; a `READ`-only map of another session's range consumes a PROT grant entry (returning `GHCI_VM_MAP_NO_GRANT = 4` if grants are exhausted), and `GHCI_SESSION_ALL` `READ`-only marks a range `PUBLIC`. `CMD_VM_UNMAP` removes ownership/grants (`freed_count = 0`).
 - **Submission Path (`DxgkDdiRender` / `DxgkDdiPatch` / `DxgkDdiSubmitCommand`)**:
-  - **Command Validation**: Because there is no MMU translation, KMD **must copy and validate** user command buffers in `DxgkDdiRender` / `DxgkDdiSubmitCommand` (mirroring `ghci_validate_flat_packets` in [drivers/linux/ghci_ioctl.c](../linux/ghci_ioctl.c#L594-L635)):
+  - **Command Validation**: Because there is no MMU translation, KMD **must copy and validate** user command buffers in `DxgkDdiRender` / `DxgkDdiSubmitCommand` (mirroring `ghci_validate_packets_ctx` in [drivers/linux-dri/ghci_validate.h](../linux-dri/ghci_validate.h)):
     - Verify packet header `dwords > 0` and exact bounds within buffer length.
     - Reject privileged opcodes with `STATUS_INVALID_PARAMETER` / `STATUS_PRIVILEGE_NOT_HELD`: `CMD_VM_MAP` (`0x10`), `CMD_VM_UNMAP` (`0x11`), `CMD_SESSION_OPEN` (`0x12`), `CMD_SESSION_CLOSE` (`0x13`), `CMD_BIND_SESSION` (`0x14`), `CMD_QUERY_CAPS` (`0x15`), `CMD_FAULT_LOG_SETUP` (`0x16`), `CMD_VM_QUERY_PT_MEM` (`0x17`), `CMD_MMU_ENABLE` (`0x18`), `CMD_FENCE` (`0x33`), `CMD_WAIT_FENCE` (`0x34`), all DSQ display commands `0x50..0x57` (`CMD_DISP_SET`..`CMD_DISP_I2C_XFER`), and `CMD_WRITE_TIMESTAMP` (`0x35`) when `flags[0] == 1`.
   - **Address Patching (`DxgkDdiPatch`)**: KMD walks the `DXGKARG_PATCH::pPatchLocationList` to patch `AllocationOffset + PhysicalAddress` (64-bit split `lo`/`hi`) directly into the kernel-copied DMA buffer, then emits the validated dwords inline into the primary ring (or via `CMD_EXECUTE_COMMANDS` when `GHCI_DEV_CAP_SECONDARY_RING == 1` with physical address patching).
@@ -263,7 +263,7 @@ Matching [ghci.md §15.2](../../ghci.md) and [drivers/linux/ghci_hw.c](../linux/
   - **Solution — Shadow VMA + Virtualized `BuildPagingBuffer` Translation**:
     1. **Paging-Level Interception**: In `DXGK_GPUMMUCAPS`, KMD configures `PageTableLevelCount = 2` (for 32-bit VA) or `3` (for 40-bit VA) with 4 KiB page tables (`PageSize = 4096`) and sets `DXGK_PAGETABLEUPDATE_CPU_VIRTUAL` / `GPUMMU` update mode (`UpdatePageTable` via `DxgkDdiBuildPagingBuffer`, with `PageTable` allocations placed in a dummy/shadow system segment or `ZeroSize` backing where `VidMm` invokes `DxgkDdiBuildPagingBuffer(DXGK_OPERATION_UPDATE_PAGE_TABLE)` rather than writing VRAM directly).
     2. **Coalescing `UPDATE_PAGE_TABLE` -> `CMD_VM_MAP` / `CMD_VM_UNMAP`**:
-       - Inside `DxgkDdiCreateProcess`, KMD creates an unlimited logical `GHCI_PROCESS_VM` struct (owning an AVL/RB-tree of `GHCI_VMA_RANGE { gpu_va, size, phys_or_iova, vm_flags }`, analogous to [drivers/linux/ghci_vm.c](../linux/ghci_vm.c)).
+       - Inside `DxgkDdiCreateProcess`, KMD creates an unlimited logical `GHCI_PROCESS_VM` struct (owning an AVL/RB-tree of `GHCI_VMA_RANGE { gpu_va, size, phys_or_iova, vm_flags }`, analogous to [drivers/linux-dri/ghci_vm.c](../linux-dri/ghci_vm.c)).
        - When `VidMm` issues `DXGK_OPERATION_UPDATE_PAGE_TABLE` (for a `hContext` or `hProcess` root/leaf update), KMD inspects the `DXGK_BUILDPAGINGBUFFER_UPDATEPAGETABLE` entries (`Flags.Valid`, `PageAddress`, `SegmentId`):
          - Contiguous valid pages with identical attributes (`ReadOnly`, `Executable`, `CacheCoherent -> GHCI_VM_FLAG_COHERENT`, `WriteCombined -> GHCI_VM_FLAG_WC`) are coalesced into `(gpu_va, phys, size, vm_flags)` extents in the process's **Shadow VMA Tree** (target memory type is determined by `phys` per `ghci.md §11.3`).
          - Invalidated pages (`Valid == 0`) remove/split extents in the Shadow VMA Tree.
@@ -287,7 +287,7 @@ Matching [ghci.md §15.2](../../ghci.md) and [drivers/linux/ghci_hw.c](../linux/
 | Concurrent open client sessions | `MAX_SESSIONS` reported by `CMD_QUERY_CAPS` Word 14 (`GHCI_CAP_WORD_SESSION_LIMITS[15:0]`, `0` if `!CAP_MMU && !CAP_PROT`); opening more -> `INVALID_OP`. |
 | `GHCI_REG_SESSION_ACTIVE` (`0x058`) | `[15:0]` **count** of open, non-faulted client sessions (`0..MAX_SESSIONS`); KMD tracks the active ID set in software. |
 
-A standard Windows 10/11 desktop routinely has **20–40+ concurrent GPU-using processes** (`dwm.exe`, `csrss.exe`, `explorer.exe`, `ShellExperienceHost.exe`, `SearchHost.exe`, `msedgewebview2.exe`, browsers, UWP apps, terminals). Unlike Linux (where [drivers/linux/ghci_vm.c](../linux/ghci_vm.c) returns `-ENOSPC` past the hardware count), `DxgkDdiCreateProcess` must never fail for lack of a session, so KMD implements **Software Session-Slot Virtualization (Demand-Paged LRU Hardware Session Multiplexing)** whose capacity is read from hardware, not hard-coded:
+A standard Windows 10/11 desktop routinely has **20–40+ concurrent GPU-using processes** (`dwm.exe`, `csrss.exe`, `explorer.exe`, `ShellExperienceHost.exe`, `SearchHost.exe`, `msedgewebview2.exe`, browsers, UWP apps, terminals). Unlike Linux (where [drivers/linux-dri/ghci_vm.c](../linux-dri/ghci_vm.c) returns `-ENOSPC` past the hardware count), `DxgkDdiCreateProcess` must never fail for lack of a session, so KMD implements **Software Session-Slot Virtualization (Demand-Paged LRU Hardware Session Multiplexing)** whose capacity is read from hardware, not hard-coded:
 
 ```
   Unlimited Logical Processes (VidMm)       MAX_SESSIONS Open HW Sessions (PT Pool / PROT)
@@ -370,7 +370,7 @@ WDDM 2.0 **Monitored Fences** (`DXGK_MONITOREDFENCE_SUPPORT = 1`) use 64-bit mon
   - If `GHCI_IRQ_FENCE` (`bit 0`), reads `*fence_cpu`, notifies `DXGK_INTERRUPT_DMA_COMPLETED` for all newly retired fences, and calls `DxgkCbQueueDpc`.
   - If `GHCI_IRQ_FAULT` (`bit 1`) or `GHCI_IRQ_WATCHDOG` (`bit 2`), latches `GHCI_REG_FAULT_INFO`, `GHCI_REG_FAULT_SESSION`, and `GHCI_REG_FAULT_ADDR_LO/HI` and queues DPC for fault isolation / TDR.
 - **No-IRQ Boards (e.g., KC705 FPGA PCIe IP without MSI/INTx, or `PollMode` registry override)**:
-  - Mirrors `gdev->polled` in [drivers/linux/ghci_drv.c](../linux/ghci_drv.c): keep `GHCI_REG_IRQ_ENABLE = 0`, run a high-resolution `EX_TIMER` / `KeSetTimerEx` (e.g., 500 µs period) that fires a polling DPC to read `*fence_cpu` and call `DxgkCbNotifyInterrupt` at `DISPATCH_LEVEL` (via `KeSynchronizeExecution` / `DxgkCbSynchronizeExecution` as required by WDDM) and poll DSQ events / VSync.
+  - Mirrors `gdev->polled` in [drivers/linux-dri/ghci_drv.c](../linux-dri/ghci_drv.c): keep `GHCI_REG_IRQ_ENABLE = 0`, run a high-resolution `EX_TIMER` / `KeSetTimerEx` (e.g., 500 µs period) that fires a polling DPC to read `*fence_cpu` and call `DxgkCbNotifyInterrupt` at `DISPATCH_LEVEL` (via `KeSynchronizeExecution` / `DxgkCbSynchronizeExecution` as required by WDDM) and poll DSQ events / VSync.
 
 ---
 

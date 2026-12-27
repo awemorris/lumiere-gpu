@@ -464,7 +464,7 @@ make oxc           # Run openXC7 (Yosys + nextpnr) open-source FPGA flow
 ### Verification & Linting Tools
 
 - **Verilator Lint:** `mk/lint.sh` enforces strict `-Wall -lint-only` compliance with **0 warnings**.
-- **Arithmetic Linter:** `hls/arith_lint.py` verifies that all signal arithmetic operators (`+`, `-`, `*`, etc.) remain strictly confined to `rtl/lib/lib-v*/.../arith/`, guaranteeing DSP / ASIC primitive mapping and **0 bare operators**.
+- **Arithmetic Linter:** `mk/arith_lint.py` verifies that all signal arithmetic operators (`+`, `-`, `*`, etc.) remain strictly confined to `rtl/lib/lib-v*/.../arith/`, guaranteeing DSP / ASIC primitive mapping and **0 bare operators**.
 - **Diagram Verification:** `python3 docs/svg/generate_svgs.py` generates and validates all architecture SVG diagrams with 100% compliant XML parsing.
 
 ### FPGA Results
@@ -525,7 +525,6 @@ lumiere-gpu/
 │   ├── mesa/                     # Mesa Vulkan User-Mode Driver & GSI1 Shader Compiler
 │   └── wddm2/                    # Windows WDDM2 Display / Render Driver
 ├── docs/                         # Architectural Notes, Coding Standards & Vector Diagrams (SVGs)
-├── hls/                          # Google XLS (DSLX) Functional Models & Experiments
 ├── include/                      # Shared RTL Verilog Headers & C Definitions
 ├── mk/                           # Build, Linting, Configuration, and Firmware Tools
 ├── sim/                          # Testbenches & Simulation Harnesses (Icarus Verilog & Verilator)
