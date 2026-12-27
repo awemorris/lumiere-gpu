@@ -12,6 +12,8 @@
 
 #include "mp1.h"
 
+static void stage1_quiet_devices(void);
+static void stage1_delay(uint32_t milliseconds);
 static const char *stage1_load(struct mp1_sd_card *card, uint32_t lba);
 static const char *stage1_check_header(const struct mp1_stage2_header *header);
 
@@ -30,6 +32,9 @@ mp1_stage1_main(void)
 	const char *failure;
 	uint32_t copy;
 	int error;
+
+	/* Nothing may write to memory by itself while it is filled. */
+	stage1_quiet_devices();
 
 	/* The card is started over, because the ROM hands over nothing of it. */
 	error = mp1_sd_init(&card);
@@ -62,6 +67,50 @@ mp1_stage1_main(void)
 	/* Enters the image just checked. */
 	header = (const struct mp1_stage2_header *)MP1_STAGE2_LOAD;
 	mp1_jump(record, MP1_STAGE2_LOAD + header->entry);
+}
+
+/*
+ * Puts the GPU and the Ethernet MAC through their reset.
+ *
+ * The restart after a panic sends the processors back to the boot ROM while
+ * both still run with the memory of the kernel before it: a frame that
+ * arrives, or a drawing that goes on, would be written over what is loaded
+ * now.  (A halt over JTAG resets the MAC but not the GPU.)  After this both
+ * are as they are at power-on, where neither accesses memory; the bus finishes
+ * the transfers that the reset cuts.  A SoC built without one of them ignores
+ * its bit.  The PCIe root port is left alone: its reset would open its window
+ * to memory again.
+ */
+static void
+stage1_quiet_devices(void)
+{
+	uint32_t running;
+
+	/* Holds both in reset; the read back makes sure the write has arrived. */
+	running = mp1_read32(MP1_SYSREGS_RESET);
+	mp1_write32(MP1_SYSREGS_RESET, running & ~(MP1_RESET_GPU | MP1_RESET_ETHERNET));
+	(void)mp1_read32(MP1_SYSREGS_RESET);
+	stage1_delay(MP1_RESET_HOLD_MS);
+
+	/* Lets them go again, for the drivers of the kernel to find. */
+	mp1_write32(MP1_SYSREGS_RESET, running | MP1_RESET_GPU | MP1_RESET_ETHERNET);
+	(void)mp1_read32(MP1_SYSREGS_RESET);
+	stage1_delay(MP1_RESET_HOLD_MS);
+}
+
+/* Waits for a number of milliseconds. */
+static void
+stage1_delay(
+	uint32_t milliseconds)
+{
+	uint64_t deadline;
+	uint64_t now;
+
+	/* Spins on the counter until the time has come. */
+	deadline = mp1_time() + mp1_ticks(milliseconds);
+	do {
+		now = mp1_time();
+	} while (now < deadline);
 }
 
 /* Reads one stage 2 slot into memory and checks it; returns why it is bad, or NULL. */
