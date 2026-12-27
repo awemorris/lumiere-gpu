@@ -67,11 +67,7 @@ module atg_kc705_top #(
 `else
 	parameter HAS_CPU = 1,
 `endif
-`ifdef CFG_HAS_BLT
 	parameter HAS_BLT = (`CFG_HAS_BLT != 0),
-`else
-	parameter HAS_BLT = 0,
-`endif
 `ifdef CFG_MC_L2_CACHE_KB
 	parameter HAS_L2 = (`CFG_MC_L2_CACHE_KB != 0 ? 1 : 0),
 `else

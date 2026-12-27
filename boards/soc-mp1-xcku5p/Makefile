@@ -107,7 +107,7 @@ lint-board-tcl:
 		$$incdirs $$extras --top-module $(TOP) $$files $(STUBS)
 
 test-error-regs: lint-periph lint-board-tcl
-	python3 $(ROOT)/hls/arith_lint.py $(PERIPH_DIR)/sysregs/mp_ddr_err_rec.v
+	python3 $(ROOT)/mk/arith_lint.py $(PERIPH_DIR)/sysregs/mp_ddr_err_rec.v
 	cd $(ROOT) && ./sim/run.sh mp_ddr_err_rec mp_err_intg
 	mkdir -p $(ROOT)/build/sim
 	gcc -O2 -Wall -Wextra -Werror -DMP1_JTAG_SIM -Dmain=mp1_jtag_main \

@@ -813,7 +813,9 @@ proc mp1_check_constraints {stage out} {
 	}
 	set cnt_bs_dbg 0
 	set cnt_bs_unk 0
-	foreach line $xdc_lines {
+	## write_xdc folds a long cell list with a backslash at the end of each line
+	regsub -all {\\\n\s*} $xdc_text { } bs_text
+	foreach line [split $bs_text "\n"] {
 		if {![regexp {^\s*set_bus_skew\M} $line]} continue
 		set from_arg [_mp1_extract_opt_arg $line "-from"]
 		set to_arg   [_mp1_extract_opt_arg $line "-to"]

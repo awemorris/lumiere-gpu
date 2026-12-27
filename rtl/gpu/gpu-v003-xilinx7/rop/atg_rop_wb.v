@@ -556,10 +556,12 @@ localparam integer T_HI = TAG_CMP_BITS - 1;
 wire [1:0] xsh_t0 = cached_xsh_rep[1];
 wire [1:0] xsh_t1 = cached_xsh_rep[2];
 wire [31:0] sh_xy_cand;
-assign sh_xy_cand[15:0]  = idle_grp[8] ? di_xy[15:0]  : s1_xy[15:0];
-assign sh_xy_cand[31:16] = idle_grp[9] ? di_xy[31:16] : s1_xy[31:16];
-wire [2:0] sh_rt_cand = idle_grp[9] ? di_rt : s1_rt;
-	wire [11:0] sh_layer_cand = (MAX_FB_LAYERS <= 1) ? 12'd0 : (idle_grp[9] ? di_layer : s1_layer);
+wire sh_sel_di_lo = idle_grp[8] || !s1_v;
+wire sh_sel_di_hi = idle_grp[9] || !s1_v;
+assign sh_xy_cand[15:0]  = sh_sel_di_lo ? di_xy[15:0]  : s1_xy[15:0];
+assign sh_xy_cand[31:16] = sh_sel_di_hi ? di_xy[31:16] : s1_xy[31:16];
+wire [2:0] sh_rt_cand = sh_sel_di_hi ? di_rt : s1_rt;
+	wire [11:0] sh_layer_cand = (MAX_FB_LAYERS <= 1) ? 12'd0 : (sh_sel_di_hi ? di_layer : s1_layer);
 	wire [7:0] t01_eq;
 assign t01_eq[0] = ((!xsh_t0[1]) || ((sh_xy_cand[LINE_SHIFT - 2] == cached_tag_x0[0]) && (sh_xy_cand[LINE_SHIFT - 2] == cached_tag_x1[0]))) &&
 	                   (sh_xy_cand[31] == line_y[15]);

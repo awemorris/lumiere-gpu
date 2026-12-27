@@ -64,8 +64,7 @@ work goes here, and it is the GPU of the Moonphaser SoC.
 - To keep a copy that will not change: **ATG1**.
 
 The internal design is described separately from the host interface in
-[`spec/atg3.md`](spec/atg3.md) (it covers the `v001` RTL and the `v003`
-updates).
+[`spec/atg3.md`](spec/atg3.md) (it describes ATG3).
 
 ### Moonphaser SoC
 
@@ -276,7 +275,7 @@ Per GHCI §11.3, discrete memory is indicated by `LOCAL_SIZE > 0`:
 - **Identical Programming Model:** Both UMA and Discrete configurations expose the identical Page 0 MMIO register layout (256 bytes, offsets `0x000`–`0x0FC`, 31 registers) and Extended Capabilities (`0x100`–`0x2BC`, within the first 1 KiB / 4 KiB page), command ring structures, fence/interrupt models, and GSI1 ISA.
 - **Dedicated Local VRAM:** Render targets, depth/stencil buffers, pipeline state objects, and high-frequency textures reside in dedicated local VRAM.
 - **Asynchronous DMA Copy Engine:** The GPU's DMA engine stages assets between host DRAM and dedicated local VRAM across PCIe using explicit copy commands (`COPY`).
-- **Optional Local Window (BAR1):** An optional host aperture allows firmware (e.g., UEFI GOP or boot console) to write directly to a boot framebuffer without an active driver.
+- **Optional Local Window (BAR2):** An optional host aperture allows firmware (e.g., UEFI GOP or boot console) to write directly to a boot framebuffer without an active driver.
 
 ### MMIO & In-Memory Pipeline State Objects (PSO)
 
@@ -422,7 +421,16 @@ still under development. The board files, memory map and build are described in
 6. Building, Simulation & Toolchain
 -----------------------------------
 
-Running `make` lists all supported build and simulation targets:
+Running `make` lists all supported build and simulation targets.
+
+The RTL is configured by `include/atg_config.vh`, which no target writes from
+defaults.  Generate it first from one of the configurations of `config/` (or
+from your own `config.mk`); lint, simulation and synthesis stop without it.
+`<name>` is a file of `config/` without its `.mk`:
+
+```bash
+make include/atg_config.vh CFG=<name>
+```
 
 > **Note:** Simulation targets (`lint`, `sim`, `verilator`) are for behavioral
 > verification.  Before running synthesis or generating bitstreams (`make vivado`,
@@ -437,14 +445,13 @@ make sim           # Comprehensive Icarus Verilog regression suite
 make verilator     # System-level cycle-accurate Verilator simulation producing raster output
 make check         # Run lint, sim-quick, and verilator in sequence
 make vivado        # Run Vivado batch synthesis, place & route, and bitstream generation
-                   # (FPGA target config: make include/atg_config.vh CFG=atg3-gfx-vk10-fpga-xcku5p)
 make oxc           # Run openXC7 (Yosys + nextpnr) open-source FPGA flow
 ```
 
 ### Verification & Linting Tools
 
 - **Verilator Lint:** `mk/lint.sh` enforces strict `-Wall -lint-only` compliance with **0 warnings**.
-- **Arithmetic Linter:** `hls/arith_lint.py` verifies that all signal arithmetic operators (`+`, `-`, `*`, etc.) remain strictly confined to `rtl/lib/lib-v*/.../arith/`, guaranteeing DSP / ASIC primitive mapping and **0 bare operators**.
+- **Arithmetic Linter:** `mk/arith_lint.py` verifies that all signal arithmetic operators (`+`, `-`, `*`, etc.) remain strictly confined to `rtl/lib/lib-v*/.../arith/`, guaranteeing DSP / ASIC primitive mapping and **0 bare operators**.
 - **Diagram Verification:** `python3 docs/svg/generate_svgs.py` generates and validates all architecture SVG diagrams with 100% compliant XML parsing.
 
 ### FPGA Results
@@ -505,7 +512,6 @@ lumiere-gpu/
 │   ├── mesa/                     # Mesa Vulkan User-Mode Driver & GSI1 Shader Compiler
 │   └── wddm2/                    # Windows WDDM2 Display / Render Driver
 ├── docs/                         # Architectural Notes, Coding Standards & Vector Diagrams (SVGs)
-├── hls/                          # Google XLS (DSLX) Functional Models & Experiments
 ├── include/                      # Shared RTL Verilog Headers & C Definitions
 ├── mk/                           # Build, Linting, Configuration, and Firmware Tools
 ├── sim/                          # Testbenches & Simulation Harnesses (Icarus Verilog & Verilator)

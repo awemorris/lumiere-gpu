@@ -483,7 +483,7 @@ output wire fault_wr
 	/* The memories' scrubs (session protection). */
 wire rst_p = !rst_n;
 wire scrub_rf, scrub_lda, scrub_lds, scrub_cbank, scrub_exp, scrub_pt;
-wire fl_go_sch, fl_go_ws, fl_go_exp, vl_go_sch, vl_go_ws, vl_go_pt;
+wire fl_go_sch, fl_go_exp, vl_go_sch, vl_go_ws, vl_go_pt;
 wire [4:0] fl_lane_exp, fl_lane_exp_w, fl_lane_wb;
 wire [31:0] fl_data_exp, fl_data_wb;
 wire [WARP_W-1:0] fl_slot_rf, fl_slot_exp, fl_slot_wb, vl_slot_rf, vl_slot_wb;
@@ -494,7 +494,6 @@ wire [WARP_W-1:0] fl_slot_rf, fl_slot_exp, fl_slot_wb, vl_slot_rf, vl_slot_wb;
 	assign scrub_exp = scrub;
 	assign scrub_pt = scrub;
 	assign fl_go_sch = fl_go;
-	assign fl_go_ws = fl_go;
 	assign fl_go_exp = fl_go;
 	assign vl_go_sch = vl_go;
 	assign vl_go_ws = vl_go;
@@ -579,6 +578,9 @@ wire [31:0] q_exec, q_killed;
 wire init_valid;
 wire [WARP_W-1:0] init_warp;
 wire [31:0] init_mask;
+wire fl_init_valid;
+wire [WARP_W-1:0] fl_init_warp;
+wire [31:0] fl_init_mask;
 wire pt_ok, xr_valid;
 wire [WARP_W-1:0] xr_warp;
 reg r_xr_valid;
@@ -842,8 +844,11 @@ wire cs_is_mesh_act;
 		if (rst_p) begin
 			for (wsi = 0; wsi < NWARPS; wsi = wsi + 1)
 				warp_stage[wsi] <= 2'd0;
-		end else if (init_valid) begin
-			warp_stage[init_warp] <= vl_go_ws ? 2'd0 : (fl_go_ws ? 2'd1 : (cs_is_mesh_act ? 2'd3 : 2'd2));
+		end else begin
+			if (init_valid)
+				warp_stage[init_warp] <= vl_go_ws ? 2'd0 : (cs_is_mesh_act ? 2'd3 : 2'd2);
+			if (fl_init_valid)
+				warp_stage[fl_init_warp] <= 2'd1;
 		end
 	end
 
@@ -886,6 +891,7 @@ wire [31:0] sch_vs_base_hi, sch_fs_base_hi, sch_cs_base_hi;
 		.wc_valid(sch_wc_valid), .wc_warp(sch_wc_warp), .wc_op(sch_wc_op), .wc_pc(wc_pc),
 		.q_warp(a_q_warp), .q_warp_rep(a_q_warp_rep), .q_info(q_info), .q_ext(q_ext),
 		.init_valid(init_valid), .init_warp(init_warp), .init_mask(init_mask),
+		.fl_init_valid(fl_init_valid), .fl_init_warp(fl_init_warp), .fl_init_mask(fl_init_mask),
 		.pt_ok(pt_ok), .xr_valid(r_xr_valid), .xr_warp(r_xr_warp), .busy(sched_busy)
 	);
 
@@ -1387,7 +1393,8 @@ wire [GRP_W-1:0] x_grp_pt = x_grp_grp[13*GRP_W +: GRP_W];
 		.wc_valid(wc_valid), .wc_warp(wc_warp), .wc_op(wc_op), .wc_pc(wc_pc),
 		.q_warp(q_warp), .q_exec(q_exec), .q_killed(q_killed),
 		.exec_last_grp(exec_last_grp), .exec_pend(exec_pend),
-		.init_valid(init_valid), .init_warp(init_warp), .init_mask(init_mask)
+		.init_valid(init_valid), .init_warp(init_warp), .init_mask(init_mask),
+		.fl_init_valid(fl_init_valid), .fl_init_warp(fl_init_warp), .fl_init_mask(fl_init_mask)
 	);
 
 wire [7:0] lsu_fault_kind;

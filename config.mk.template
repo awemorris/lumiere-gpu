@@ -5,7 +5,8 @@
 # ==============================================================================
 # Copy this file to `config.mk` and customize it for your target board,
 # simulation parameters, or FPGA resource budget.
-# `include/atg_config.vh` is generated automatically from `config.mk`.
+# `include/atg_config.vh` is generated from `config.mk`, or from the
+# configuration named with `CFG=`; it is never generated from this file.
 # ==============================================================================
 
 # Target Board Preset: kc705, zcu106, minimal_sim

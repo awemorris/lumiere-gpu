@@ -834,7 +834,7 @@ Every memory address inside a command packet belongs to one of three strictly de
 5. **Direct Pipeline Configuration:** The CP configures the execution pipeline
    (VF, SU, RX, TU, ROP) without generating register bus cycles.
 6. **Geometry & Rasterization:** VF streams vertices to the Shader Unit
-   (SU); SU feeds primitives to the Rasterizer (RX) for triangle setup, coarse
+   (SU); VF feeds primitives, whose vertices SU has shaded, to the Rasterizer (RX) for triangle setup, coarse
    scan, optional hierarchical early-Z culling (only when `fs_force_early_tests == 1`, §12.10.3), and 2x2 quad generation.
 7. **Shading & Output:** SU executes fragment warps, querying textures via TU,
    and streams fragment quads to ROP for tile-buffered depth/stencil tests and
@@ -1134,8 +1134,12 @@ Binds one or more contiguous vertex attribute stream buffers.
   - `dword 2 + 4*i`: `buffer_va[31:0]`
   - `dword 3 + 4*i`: `buffer_va[63:32]`
   - `dword 4 + 4*i`: `size_bytes`
-  - `dword 5 + 4*i`: `stride_bytes` (32-bit dynamic stride in bytes, $0..4095$; `> 4095` and `!= 0xFFFFFFFF` raises `INVALID_OP`). Stride $0$ is explicitly valid (all vertices read the same attribute element). Setting `stride_bytes = 0xFFFFFFFF` (`GHCI_STRIDE_FROM_PSO`) instructs the vertex fetcher to take the static default stride from the currently bound `ACTIVE_GRAPHICS_PSO.vertex_strides[first_binding + i]` for bindings $0..3$ (resolved at draw time so a subsequent graphics `CMD_BIND_PIPELINE` updates `FROM_PSO` slots); using `GHCI_STRIDE_FROM_PSO` on binding `>= 4` raises `GHCI_FAULT_KIND_INVALID_OP` (Kind 1).
+  - `dword 5 + 4*i`: `stride_bytes` (32-bit dynamic stride in bytes, $0..4095$; `> 4095` and `!= 0xFFFFFFFF` raises `INVALID_OP`). Stride $0$ is explicitly valid (all vertices read the same attribute element). Setting `stride_bytes = 0xFFFFFFFF` (`GHCI_STRIDE_FROM_PSO`) makes the binding take the static default stride from the currently bound `ACTIVE_GRAPHICS_PSO.vertex_strides[first_binding + i]` for bindings $0..3$ (resolved at draw time so a subsequent graphics `CMD_BIND_PIPELINE` updates `FROM_PSO` slots); using `GHCI_STRIDE_FROM_PSO` on binding `>= 4` raises `GHCI_FAULT_KIND_INVALID_OP` (Kind 1).
 - *Out-of-Bounds Vertex Fetch*: Vertex fetch operations that exceed a binding's `size_bytes` bound return `(0, 0, 0, 1)` (component 3 is `1.0f` [`0x3F800000`] for floating-point/normalized formats and `1` for integer formats; components `0..2` are `0`, matching Vulkan `robustBufferAccess`) to the shader registers without triggering a GPU MMU fault or halting execution.
+  - The test covers the whole element: with `off = attribute offset + stride * n` (computed without 32-bit wrap), the element is out of bounds when `off + element_bytes > size_bytes`, even if only its last byte is outside. No byte of an out-of-bounds element is read from memory. A binding with `size_bytes == 0`, or one that was never bound, is out of bounds for every element.
+  - Only the components that the format has are written (§12.10.3), so the fourth value `1` is visible only for a four-component format.
+- *Element Selection*: `n` is the vertex index (operand `120`, §12.10.3) for a per-vertex attribute and the instance index including `first_instance` (operand `121`) for a per-instance attribute. A per-instance attribute advances once per instance; there is no other divisor.
+- *Alignment*: `buffer_va`, the attribute offset, and the stride need no alignment; an element may start at any byte.
 
 #### `CMD_BIND_INDEX_BUFFER` (0x22)
 Binds the index buffer for indexed draw calls.
@@ -1145,6 +1149,7 @@ Binds the index buffer for indexed draw calls.
 - `dword 2`: `buffer_va[63:32]`
 - `dword 3`: `[15:0] index_type` (`0` = UINT16, `1` = UINT32; values `>= 2` raise `INVALID_OP`), `[31:16] reserved` (`0`)
 - *Out-of-Bounds Index Fetch*: `CMD_BIND_INDEX_BUFFER` does not carry a `size_bytes` bound; out-of-bounds index fetches are undefined (no fault guarantee).
+  - An index is read at `buffer_va + (first_index + n) * index_bytes`. `(first_index + index_count) * index_bytes` must not exceed `2^32`; beyond that the address that is read is undefined, but it stays a read by the bound session through its own address translation or protection.
 
 #### `CMD_BIND_DESCRIPTOR_TABLE` (0x23)
 Binds a texture (`32`-byte entries) or sampler (`16`-byte entries) descriptor table for graphics or compute draws/dispatches (4 dwords, 16 bytes) (§8.4, [`include/ghci_cmd.h`](../include/ghci_cmd.h)):
@@ -1322,6 +1327,9 @@ Issues draw calls to the graphics pipeline.
   - `dword 3`: `first_index`
   - `dword 4`: `vertex_offset` (signed 32-bit offset added to index values)
   - `dword 5`: `first_instance`
+- **Vertex and Instance Numbers**: Instances are drawn in order, and inside an instance the vertices (or indices) are taken in order. `first_vertex + n`, `index + vertex_offset`, and `first_instance + i` are 32-bit sums that wrap. `UINT16` indices are zero-extended before `vertex_offset` is added.
+- **Empty Draws**: `vertex_count == 0`, `index_count == 0`, or `instance_count == 0` is a no-op without a fault. A draw that has vertices but completes no primitive also ends normally and draws nothing.
+- **Primitive Assembly**: §8.2 defines how the vertices form primitives and how primitive restart works.
 
 #### `CMD_DRAW_INDIRECT` (0x29)
 Executes hardware indirect draws (`CAP_INDIRECT_DRAW == 1`) with arguments read by the CP from GPU memory without host CPU intervention:
@@ -1862,6 +1870,21 @@ When `flags[16]` (`has_ext_stages`) is 1, the Command Processor fetches a 256-by
 
 **State Encodings (include/ghci_cmd.h):**
 - **Topology (`flags[2:0]`)**: `0`: `POINT`, `1`: `LINE`, `2`: `LINE_STRIP`, `3`: `TRIANGLE`, `4`: `TRIANGLE_STRIP`, `5`: `TRIANGLE_FAN` (triangle `i` = `v[i+1], v[i+2], v[0]`, provoking vertex `v[i+1]`, with primitive restart), `7`: `PATCH_LIST` (tessellation patch primitive). Value `6` raises `GHCI_FAULT_KIND_INVALID_OP`. Geometry shader adjacency topologies (lines/triangles with adjacency) are configured authoritatively via `GhciPipelineStateExt.gs_state.input_topology`.
+- **Primitive Assembly**: Let `v[0], v[1], ...` be the vertices of one *run*. A run starts at the first vertex of each instance and after each restart index. Primitives are formed only from vertices of the same run:
+
+  | Topology | Primitive `i` of a run (vertex `0`, `1`, `2`) | Vertices that are dropped |
+  | --- | --- | --- |
+  | `POINT` | `v[i]` | none |
+  | `LINE` | `v[2i], v[2i+1]` | a last single vertex |
+  | `LINE_STRIP` | `v[i], v[i+1]` | a run of one vertex |
+  | `TRIANGLE` | `v[3i], v[3i+1], v[3i+2]` | the last one or two vertices |
+  | `TRIANGLE_STRIP`, `i` even | `v[i], v[i+1], v[i+2]` | a run of one or two vertices |
+  | `TRIANGLE_STRIP`, `i` odd | `v[i], v[i+2], v[i+1]` | as above |
+  | `TRIANGLE_FAN` | `v[i+1], v[i+2], v[0]` | a run of one or two vertices |
+
+  `i` starts at `0` in every run, so the first triangle of a strip after a restart is an even one. Primitives are drawn in this order, run after run and instance after instance. Whether the vertex shader runs for a vertex that no primitive uses, and how many times it runs for a vertex that several primitives share, is not defined.
+- **Primitive Restart (`flags[3]`, dynamic state `0x12`)**: Applies to indexed draws only, and to every topology including the lists. The restart index is the largest value of the index type (`0xFFFF` for `UINT16`, `0xFFFFFFFF` for `UINT32`); it is compared before `vertex_offset` is added. A restart index ends the run, drops the vertices of an unfinished primitive, and is not a vertex itself. Consecutive, leading, and trailing restart indices draw nothing. When restart is disabled, the same index value is an ordinary index.
+- **Primitive Number**: The primitive number that the fragment shader sees when no shader exports `PRIMITIVE_ID` counts the primitives of an instance from `0` in the order above. It is not reset by a restart, and dropped vertices do not advance it. Culled and clipped primitives are counted.
 - **Logic Operations (`flags[9:6]`)**: `0`: `CLEAR`, `1`: `AND`, `2`: `AND_REVERSE`, `3`: `COPY`, `4`: `AND_INVERTED`, `5`: `NO_OP`, `6`: `XOR`, `7`: `OR`, `8`: `NOR`, `9`: `EQUIV`, `10`: `INVERT`, `11`: `OR_REVERSE`, `12`: `COPY_INVERTED`, `13`: `OR_INVERTED`, `14`: `NAND`, `15`: `SET`.
 - **Cull Mode (`raster_state[1:0]`)**: `0`: `NONE`, `1`: `FRONT`, `2`: `BACK`, `3`: `FRONT_AND_BACK`.
 - **Front Face (`raster_state[2]`)**: `0`: `CCW`, `1`: `CW`.
@@ -2790,7 +2813,7 @@ When `CAP_PROT == 1` (`BOOT_CAPS[2]` and `DEVICE_CAPS[24]`, permitted only when 
   - Texture view / `.3` coordinate forms follow `EXT_CAP_FMT0` (`CMD_QUERY_CAPS` Word 4): 1D/2D array `.3` sampling requires `EXT_CAP_FMT0[19]` (`CAP_TEX_ARRAY == 1`), 3D `.3` sampling requires `EXT_CAP_FMT0[20]` (`CAP_TEX_3D == 1`), and cubemap `.3` sampling requires `EXT_CAP_FMT0[21]` (`CAP_TEX_CUBE == 1`). Depth compare `.c` and gather `texg` are standard TU operations (`NUM_SU > 0`, `GHCI_CAP_GSI1 == 1`). `DEVICE_CAPS[25]` (`CAP_TEX_FFILT`) indicates whether floating-point linear filtering is supported in hardware; when `CAP_TEX_FFILT == 0`, UNORM8 bilinear filtering is performed (if `CAP_TU_BILINEAR == 1`), while FP16/FP32 textures fall back to nearest point-sampling.
   - Multisampling queries (`texsz.s`): governed by `DEVICE_CAPS[31]` (`CAP_MSAA`).
   - ROP format packing: governed by `DEVICE_CAPS[26]` (`CAP_ROP_PACK`).
-  - Systolic-array instructions (`rq`, `sactl`): reserved in GHCI 1.0/1.1 (executing them raises `GHCI_FAULT_KIND_INVALID_OP`). Special operand `126` is `view_idx` (`ViewIndex`, §8.4, §12.3); operand `127` is reserved (reads `0`).
+  - Special operand `126` is `view_idx` (`ViewIndex`, §8.4, §12.3); operand `127` is reserved (reads `0`).
 - Reference implementation: `mk/gsi1asm.py` (the assembler and the
   decode table), `mk/gsi1dis.py` (the disassembler), together with the
   reference execution model (`gsi1model`) and bit-exact arithmetic model
@@ -2802,7 +2825,7 @@ When `CAP_PROT == 1` (`BOOT_CAPS[2]` and `DEVICE_CAPS[24]`, permitted only when 
   implementation. An implementation may execute a warp in groups of
   physical lanes; results do not depend on that.
 - Each lane has general registers r0-r62 of 32 bits. A program declares
-  how many it uses via `used_regs` in PSO dw13 (1..63, allocating `r0..r(used_regs-1)`). r0 is an ordinary register. Operand 63 is the reserved systolic array queue `rq`.
+  how many it uses via `used_regs` in PSO dw13 (1..63, allocating `r0..r(used_regs-1)`). r0 is an ordinary register.
 - Warp state: **PC** (an instruction index), **EXEC** (a 32-bit lane mask
   that the program manages with `exec.*`), and **KILLED** (sticky per lane,
   for fragment discard).
@@ -2832,7 +2855,7 @@ Operand numbers have 7 bits:
 | Number | Operand |
 | --- | --- |
 | 0-62 | r0-r62 |
-| 63 | `rq`, the systolic array's queue (reserved; an ISA fault without a systolic array) |
+| 63 | reserved |
 | 64-95 | c0-c31, the first 32 words of the constant bank (sources only) |
 | 96 | `zero` |
 | 97 | `one` (1.0) |
@@ -2917,7 +2940,7 @@ word1 (bits 63:32):
 | 0001011 custom-0 | funct3 `000` `lds rd, imm(rs1)` (`sub = 0` 32-bit; `sub = 1..2` `ldsb`/`ldsbu` gated by `CAP_STORAGE_8BIT`; `sub = 3..4` `ldsh`/`ldshu` gated by `CAP_STORAGE_16BIT`; `w1[16:15] = 01` `.acq` gated by `CAP_VULKAN_MEMORY_MODEL`), `001` `sts rs2, imm(rs1)` (`sub = 0` 32-bit; `sub = 1` `stsb` gated by `CAP_STORAGE_8BIT`; `sub = 2` `stsh` gated by `CAP_STORAGE_16BIT`; `w1[16:15] = 10` `.rel` gated by `CAP_VULKAN_MEMORY_MODEL`), `010` `atom.<op>` (`fmt = 00`: 32-bit data) / `atom64.<op>` (`fmt = 01`: 64-bit data `{rd+1,rd}`, `{rs2+1,rs2}`, `{rs3+1,rs3}`, gated by `CAP_SHADER_INT64_ATOMIC`) (R4, 32-bit EA; `sub[4] == 1` selects shared memory `atoms`/`atoms64`; `w1[16:15]` memory order `00` relaxed, `01` `.acq`, `10` `.rel`, `11` `.acq_rel` gated by `CAP_VULKAN_MEMORY_MODEL`), `011` `atom.<op>.a64` (`fmt = 00`) / `atom64.<op>.a64` (`fmt = 01`, gated by `CAP_SHADER_INT64_ATOMIC`) (R4, 64-bit EA `{rs1+1, rs1}`, global only; `w1[16:15]` memory order), `100` `fence imm`, `101` `bar`, `110` `wait cm, ct, cx` (I: imm[3:0] cm, [7:4] ct, [11:8] cx), `111` `end` |
 | 0101011 custom-1 | funct3 000 `texl`, 001 `texb`, 010 `texf` (rd..rd+3; rs1, rs1+1 coordinates; single 6-bit `.idx` encoding §12.9: `w1[21] I/R`, `tex_field = {w1[15:14], w1[20:17]}`, `samp_field = {w1[30], w1[16], w1[9:6]}`, `w1[31] = 0`; funct7 modifiers: `texl`/`texb` [0] `.c` (Dref after the coordinates), `texl` [1] gather `texg` with the component in [3:2], `texb` 0010000 `texqlod`, [5] `.3` (a third coordinate in rs1+2); word1 [25:22] du, [29:26] dv, [13:10] dw texel offsets), 011 `texsz` (I; immediate 1: `texsz.l`, 2: `texsz.d`, 3: `texsz.s`; uses `tex_field` with single 6-bit `.idx` encoding; the I-form `imm_hi` `w1[31:22]` overlaps `samp_field[5]` (`w1[30]`) and MUST be `0` in full, as must `w1[16]` and `w1[9:6]`; non-zero raises `INVALID_OP`, §12.6), 100 `exp rs2, target` (S), 101 `lda rd, imm(rs1)` (I; sub[0] dynamic index flag, imm layout §12.10.3), 110 `qd` (sub 0 qdx, 1 qdy, 2-4 qswap1-3, 5 qbcast), 111 `shfl` (sub 0 idx, 1 xor, 2 up, 3 down, 4 rot) |
 | 1011011 custom-2 (packed) | funct3 `000` `fadd2`, `001` `fsub2`, `010` `fmul2`, `011` `ffma2` (`fmt = 00`, R4, `CAP_FP16`) / integer dot product (`fmt = 01`, R4, `CAP_SHADER_INT_DOT_PRODUCT`: `sub = 0..5` `sdot4`/`udot4`/`sudot4`/`sdot2`/`udot2`/`sudot2` `rd = rs3 + dot(rs1, rs2)` with `rs1` signed and `rs2` unsigned on `sudot*`, exact >=34-bit intermediate, `w1[14] sat = 1` saturates), `100` `fmin2`/`fmax2` (funct7 0/1, `CAP_FP16`), `101` `iadd2`/`isub2`/`imul2` (funct7 0..2, `CAP_FP16`) / `iadd4`/`isub4`/`imul4`/`imin4`/`imax4`/`umin4`/`umax4` (funct7 3..9, 4×8-bit wraparound/min/max, `CAP_SHADER_INT8`), `110` `fcmp2.lt/ge/eq/ne` (funct7 0..3, `CAP_FP16`) / `icmp4.lt/ge/eq/ne/ult/uge` (funct7 4..9, 4×8-bit per-byte `0xFF`/`0x00`, `CAP_SHADER_INT8`), `111`: funct7 `0` `packh`, `1` `unpackh` (sub 0 low, 1 high), `2` `swaph` (`CAP_FP16`), `3` `sext.b`, `4` `zext.b` (byte lane `sub[1:0]`, `rs2 == 0`), `5` `packb4` (`{rs2[15:0], rs1[15:0]}`) (`CAP_SHADER_INT8`) |
-| 1111011 custom-3 | funct3 000 `sel rd, rs1, rs2, rs3` (R4, bitwise: (rs1 & rs2) \| (~rs1 & rs3)), 001 `exec.set rs1` / `exec.and rs1` / `exec.or rs1` / `exec.save rd` (sub 0-3; `exec.set`/`exec.or` read all 32 lanes, `exec.and` reads `EXEC` lanes, `exec.save` writes `Boolean(EXEC bit)`), 010 `kill rs1` (`KILLED \|= rs1 & EXEC`), 011 transcendental (sub 0 `rcp`, 1 `rsq`, 2 `exp2`, 3 `log2`, 4 `sin`, 5 `cos`, 6 `fract`), 100 `vote.any/all rd, rs1` (sub 0/1), 101 `ballot rd, rs1`, 110 `sactl rs1` (reserved), 111 `nop` |
+| 1111011 custom-3 | funct3 000 `sel rd, rs1, rs2, rs3` (R4, bitwise: (rs1 & rs2) \| (~rs1 & rs3)), 001 `exec.set rs1` / `exec.and rs1` / `exec.or rs1` / `exec.save rd` (sub 0-3; `exec.set`/`exec.or` read all 32 lanes, `exec.and` reads `EXEC` lanes, `exec.save` writes `Boolean(EXEC bit)`), 010 `kill rs1` (`KILLED \|= rs1 & EXEC`), 011 transcendental (sub 0 `rcp`, 1 `rsq`, 2 `exp2`, 3 `log2`, 4 `sin`, 5 `cos`, 6 `fract`), 100 `vote.any/all rd, rs1` (sub 0/1), 101 `ballot rd, rs1`, 111 `nop` |
 | 0000111 0100111 0001111 1110011 1010111 1110111 | Vendor extensions (not GSI1) |
 
 - **Atomic operations** (`atom` sub[3:0]): 0 and, 1 or, 2 xor, 3 xchg, 4 add,
@@ -2945,8 +2968,7 @@ word1 (bits 63:32):
       the mask equals EXEC (true for an empty EXEC).
     - `vote` and `ballot` write the same value to every lane.
 - **Optional instructions:** packed FP16/Int16 arithmetic in `custom-2` (`funct3 = 0..2`, `funct3 = 3` `fmt = 00`, `funct3 = 4`, `funct3 = 5` `funct7 = 0..2`, `funct3 = 6` `funct7 = 0..3`, `funct3 = 7` `funct7 = 2`) needs `DEVICE_CAPS[6]` / `EXT_CAP_FEATURE[28]` (`CAP_FP16`); `packh`/`unpackh` (`funct3 = 7` `funct7 = 0..1`) are mandatory; Int8 ops (`funct3 = 5` `funct7 = 3..9`, `funct3 = 6` `funct7 = 4..9`, `funct3 = 7` `funct7 = 3..5`) need `EXT_CAP_FEATURE2[12]` (`CAP_SHADER_INT8`); integer dot-product ops (`funct3 = 3` `fmt = 01`) need `EXT_CAP_FEATURE2[14]` (`CAP_SHADER_INT_DOT_PRODUCT`); `shfl`, `vote` and
-  `ballot` need `EXT_CAP_FEATURE[29]` (`CAP_SUBGROUP`); 8/16-bit load/store ops need `CAP_STORAGE_8BIT`/`CAP_STORAGE_16BIT`; `atom64`/`atoms64` (`fmt = 01`) need `CAP_SHADER_INT64_ATOMIC`; Vulkan Memory Model `fence` & `.acq`/`.rel`/`.acq_rel` modifiers need `CAP_VULKAN_MEMORY_MODEL`; systolic instructions
-  (`rq`, `sactl`) are reserved and raise `GHCI_FAULT_KIND_INVALID_OP`.
+  `ballot` need `EXT_CAP_FEATURE[29]` (`CAP_SUBGROUP`); 8/16-bit load/store ops need `CAP_STORAGE_8BIT`/`CAP_STORAGE_16BIT`; `atom64`/`atoms64` (`fmt = 01`) need `CAP_SHADER_INT64_ATOMIC`; Vulkan Memory Model `fence` & `.acq`/`.rel`/`.acq_rel` modifiers need `CAP_VULKAN_MEMORY_MODEL`.
 
 ### 12.6 ISA faults
 
@@ -2961,6 +2983,7 @@ The warp stops, and the GPU reports an ISA execution fault:
   - `FAULT_SESSION[15:0]` (or `GhciFaultRecord.session_id[15:0]` when the fault log ring is enabled) identifies the 16-bit `session_id`.
 
 - an undefined opcode, funct3, funct7 or sub; word0[1:0] other than 11;
+- operand `63` as a source or destination that the instruction uses;
 - non-zero Word-1 reserved bits on non-texture forms (`hsel` `w1[16:15]` except `custom-2` and `CAP_VULKAN_MEMORY_MODEL` `lds`/`sts`/`atom`/`atom64`, `sat` except float / `custom-2 f3=3 fmt=01`, `n/a`, `rs3[6:5]`, `imm_hi`, U-form `w1[31:14]`, R4 `fmt` except `custom-0 f3=2..3` and `custom-2 f3=3`) are must-be-zero (MBZ) and raise `GHCI_FAULT_KIND_INVALID_OP`;
 - a rounding mode 5 or 6; `fround.s` with rm above 3; an R4 fmt other than
   00 (except `atom` `custom-0 f3=2..3` and `custom-2 f3=3` where `fmt == 01` is valid when `CAP_SHADER_INT64_ATOMIC` / `CAP_SHADER_INT_DOT_PRODUCT` is `1`);
@@ -3181,7 +3204,7 @@ In GHCI 1.x, shader programs are submitted as **pure, raw executable machine cod
   - Instructions are 64-bit little-endian, strictly 8-byte aligned in memory.
 - **Pipeline & Execution Configuration via PSO / Commands**:
   - All metadata previously stored in container headers is now statically configured through the Pipeline State Object (`GhciPipelineState`, §8.2, dw13–15):
-    - **General Register Count (`used_regs`)**: Configured per stage in `GhciPipelineState.shader_resource_limits` (dw13: `used_regs_vs`, `used_regs_fs`, `used_regs_cs`). General register pool provides 63 general-purpose registers (`r0..r62`, operand 63 is reserved `rq`). Valid `used_regs` values are 1..63. For Mesh shaders (`ms_code_va`), register count is governed by `used_regs_cs`.
+    - **General Register Count (`used_regs`)**: Configured per stage in `GhciPipelineState.shader_resource_limits` (dw13: `used_regs_vs`, `used_regs_fs`, `used_regs_cs`). General register pool provides 63 general-purpose registers (`r0..r62`). Valid `used_regs` values are 1..63. For Mesh shaders (`ms_code_va`), register count is governed by `used_regs_cs`.
     - **Workgroup Dimensions ($X, Y, Z$)**: For compute shaders, local workgroup sizes are encoded in `GhciPipelineState.compute_local_size` (dw14: `[9:0] x`, `[19:10] y`, `[29:20] z`). Hardware physical limits are `min({256, 256, 64}, max_invocations)` and `max_invocations = min(256, 32 * floor(RESIDENT_WARPS / NUM_SU))`.
     - **LDS Allocation**: Shared memory size allocated per workgroup is configured in `GhciPipelineState.compute_lds_and_flags` (dw15: `[15:0] lds_bytes`, `0` or power of two `<= min(32768, CAP_LDS_SIZE_KB * 1024)`).
     - **Execution Flags**: Pipeline features (`[16] fs_centroid`, `[17] fs_depth_export`, `[18] fs_discard`, `[19] fs_side_effects`, `[20] fs_force_early_tests`) are specified in dw15.
@@ -3212,10 +3235,12 @@ The Vertex Fetcher (VF) automatically fetches enabled vertex attributes and deli
   - The Pipeline State Object (`GhciPipelineState.attributes[16]`, §8.2 dw16–31) configures up to 16 attribute slots ($i = 0..15$).
   - An attribute slot is enabled when `format != 0` (`GHCI_FMT_NONE = 0x00` indicates an unused/disabled slot; disabled slots perform no memory fetches and write no registers).
   - **Consecutive Register Allocation ABI**:
-    - For each enabled attribute slot $i$, vertex attribute data is loaded into $C_i$ consecutive registers starting at base register $base_i$, where $C_i \in [1, 4]$ is the component count defined by the format, and $base_i$ is the cumulative component count of preceding enabled slots:
+    - For each enabled attribute slot $i$, vertex attribute data is loaded into $C_i$ consecutive registers starting at base register $base_i$, where $C_i \in [1, 4]$ is the component count defined by the format (the number of colour components in the format name: `4` for `A2B10G10R10_*` and `B8G8R8A8_*`, `3` for `B10G11R11_UFLOAT_P32`; always written in the order R, G, B, A, whatever the order in memory), and $base_i$ is the cumulative component count of preceding enabled slots:
       $$base_0 = 0, \quad base_{i+1} = base_i + C_i \quad (\text{for enabled slots } i)$$
       - The valid components of slot $i$ occupy registers $r[base_i \dots base_i + C_i - 1]$ (mapped via `GHCI_VS_REG_ATTR_COMP(base_i, comp)` / `GHCI_VS_REG_ATTR(base_i, comp)` in `include/ghci_cmd.h`).
       - Unused components for vector types (e.g. padding to `vec4` with default $1.0$ or $0.0$) are synthesized by the shader compiler if required; the hardware VF writes only the $C_i$ valid format components into the register file.
+      - **Conversion**: An n-bit `UNORM` component `x` becomes the fp32 value nearest to `x / (2^n - 1)`, and `SNORM` becomes the one nearest to `max(x / (2^(n-1) - 1), -1.0)` (ties to even). `UINT` is zero-extended and `SINT` sign-extended to 32 bits. 16-, 11-, and 10-bit floats convert exactly, including denormals; infinities stay infinities and every NaN becomes `0x7FC00000`. 32-bit components, including `SFLOAT` denormals and NaNs, are copied bit for bit.
+      - **Formats without `VERTEX_BUFFER`**: The driver must use an attribute format only when `FMT[id].VERTEX_BUFFER` (§3.2.5) is `1`. With any other nonzero format the bind and the draw are not rejected, but the value of the attribute and the registers of the attributes in the slots after it are undefined, and the device may read the element from the buffer as it does for a valid format (with the same faults).
       - Total register allocation for VF-delivered attributes must satisfy $\sum C_i \le 60$ ($r0..r59$), and `used_regs_vs >= sum(Ci)` (and `used_regs_fs >= 7`, or `>= 10` when `fs_centroid == 1`, when `fs_code_va != 0`), validated at `CMD_BIND_PIPELINE` (`GHCI_FAULT_KIND_INVALID_OP` otherwise). When a vertex shader requires more than 60 attribute components (up to 16 attributes × vec4 = 64 components), the compiler fetches attributes beyond 60 components in the vertex program via `lw` ("vertex pulling", using buffer addresses and strides passed through the constant bank and `vtx_idx`/`inst_idx`; vertex buffer slots with `attribute.format == 0` remain bindable via `CMD_BIND_VERTEX_BUFFERS`). Because register bases depend on all enabled attribute formats, vertex shaders are compiled per pipeline.
   - **Autonomous Hardware Configuration**:
     - When executing `CMD_BIND_PIPELINE`, the Command Processor (CP) scans `PSO.attributes[0..15]`, calculates $base_i$ and $C_i$ for each enabled slot, and autonomously configures the hardware per-attribute destination register and component count state ($base_i, C_i$). Drivers never emit internal state-register writes directly.
@@ -3228,9 +3253,8 @@ The Vertex Fetcher (VF) automatically fetches enabled vertex attributes and deli
     - **Operand 121 (`inst_idx`)**: Instance index (`uint32`)
       - Instance sequence value: $\text{first\_instance} + i$
   - **Fixed-Register Compatibility Delivery**:
-    - Hardware VF also delivers `vtx_idx` to $r60$ (`GHCI_VS_REG_VERTEX_INDEX`) and `inst_idx` to $r61$ (`GHCI_VS_REG_INSTANCE_INDEX`) when `PSO.shader_resource_limits[7:0]` (`used_regs_vs`) $\ge 62$. If `used_regs_vs < 62`, VF skips register delivery.
+    - Hardware VF also delivers `vtx_idx` to $r60$ (`GHCI_VS_REG_VERTEX_INDEX`) and `inst_idx` to $r61$ (`GHCI_VS_REG_INSTANCE_INDEX`) when `PSO.shader_resource_limits[7:0]` (`used_regs_vs`) $\ge 62$. If `used_regs_vs < 62`, `r60` and `r61` are not written, and only operands `120` and `121` give the values.
   - **`r62`**: Reserved exclusively for compiler scratchpad / temporary computation (`GHCI_VS_REG_SCRATCH`). Hardware never writes to $r62$.
-  - **`r63`**: `rq` (Systolic Array Queue operand / hardware reserved).
 
 ##### 2. Vertex Shader Output / Export Interface
 Vertex shaders write output values to the Post-Transform Buffer (PT) using the `exp rs2, target` instruction. The target operand specifies the 12-bit destination slot in the PT:
@@ -3592,8 +3616,13 @@ Pre-OS firmware display handover via `BOOT_DISP` (`0x140..0x15F`) is defined **e
   - `0x150` `BOOT_DISP_STRIDE`: Scanline stride in bytes (64-byte aligned).
   - `0x154`: Reserved (reads `0`).
   - `0x158/0x15C` `BOOT_DISP_FB_OFFSET_LO/HI`: 64-bit byte offset of the boot framebuffer from `MEM_VRAM_BASE` (identical to the offset from the start of the BAR2 local window, which maps `MEM_VRAM_BASE`; §11.3, §15.2), residing within `[MEM_FW_VRAM_BASE, MEM_FW_VRAM_BASE + MEM_FW_VRAM_SIZE)` and satisfying `BOOT_DISP_FB_OFFSET + BOOT_DISP_STRIDE * BOOT_DISP_HEIGHT <= MEM_WINDOW_SIZE` (when `MEM_WINDOW_SIZE > 0`).
+- **Boot Framebuffer Placement**:
+  - When `BOOT_CAPS[5] == 1`, firmware-reserved VRAM starts at the start of local VRAM: `MEM_FW_VRAM_BASE == MEM_VRAM_BASE`. The whole boot framebuffer extent is therefore reachable through the BAR2 local window even when `MEM_WINDOW_SIZE < MEM_VRAM_SIZE`.
+  - `MEM_FW_VRAM` is one contiguous range. An implementation that also reserves VRAM for other device structures (for example the protected-page table of §11.6) places them in the same range, outside the boot framebuffer extent. A driver does not assume their position and does not derive the framebuffer position from `MEM_FW_VRAM_BASE`; it reads `BOOT_DISP_FB_OFFSET_LO/HI`.
 - **Boot Firmware / EDID & GOP Protocol**:
   - Upon **POR, PCIe conventional reset (including hot reset and link down), or PCIe Function-Level Reset (FLR)**, dedicated boot display logic (independent of the CP firmware core `CPFW`, §4.3) configures scanout on Display 0 in firmware VRAM (`MEM_FW_VRAM`) using the sink's preferred mode when the implementation reads EDID via I2C, otherwise a fixed default such as **`640x480@60`** (`pixel_clock_khz = 25175`), and sets `BOOT_DISP_STATUS[1]` (`DONE = 1`) within a bounded startup window (<= 1 second), setting `ACTIVE = 1` when scanout is active. Host-memory boot framebuffers are not defined in GHCI 1.x.
+  - **Bring-up Order**: The boot display logic (1) waits until local VRAM is initialized (for example, until DRAM training completes), (2) writes `0` to every byte of `BOOT_DISP_STRIDE * BOOT_DISP_HEIGHT` of the boot framebuffer, (3) starts scanout, and (4) sets `ACTIVE = 1` and `DONE = 1`. The display controller does not read the boot framebuffer before step (2) has completed, so earlier VRAM contents are never shown. When `DONE` and `ACTIVE` both read `1`, the `BOOT_DISP_*` geometry is valid and the framebuffer accepts writes.
+  - **Bring-up Failure**: If scanout cannot start within the startup window (for example, local VRAM does not initialize), the logic sets `DONE = 1` with `ACTIVE = 0`, leaves `BOOT_DISP_FORMAT`, `BOOT_DISP_WIDTH`, `BOOT_DISP_HEIGHT`, `BOOT_DISP_STRIDE`, and `BOOT_DISP_FB_OFFSET_LO/HI` at `0`, and does not start the boot display until the next reset of the kinds listed above. GOP then proceeds as having no boot display; the OS driver attaches as usual.
   - `CTRL.RESET` does **not** re-run firmware boot display initialization: `BOOT_DISP_STATUS.ACTIVE` and `BOOT_DISP_STATUS.DONE` (and any active pre-takeover `BOOT_DISP_*` geometry) remain untouched across `CTRL.RESET`.
   - **EFI GOP Driver Constraint**: The PCIe Expansion ROM GOP driver uses **ONLY MMIO and the BAR2 local window**: it reads `BOOT_CAPS[5]`, polls `BOOT_DISP_STATUS.DONE == 1` (if `DONE` does not become `1` within the 1-second startup timeout, GOP proceeds as having no boot display), checks `ACTIVE == 1`, verifies `MEM_WINDOW_CTRL.ENABLE == 1`, reads `BOOT_DISP_FORMAT/WIDTH/HEIGHT/STRIDE/FB_OFFSET`, and renders console pixels into BAR2 (`FB_OFFSET`). GOP does NOT touch `RING_*`, `CMD_QUERY_CAPS`, `CMD_FLIP`, or interrupts.
 - **OS Driver Takeover & Memory Reclamation**:
