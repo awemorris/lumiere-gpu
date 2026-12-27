@@ -177,7 +177,7 @@ reg [3:0] kill;
 			ms4 <= (ENABLE_MSAA != 0) && ((st_wdata[3:0] == 4'd1) || (st_wdata[3:0] == 4'd2));
 			ms2 <= (ENABLE_MSAA != 0) && (st_wdata[3:0] == 4'd1);
 		end else if (st_we && st_idx == GHCI_S_SAMPLE_KILL)
-			kill <= (ENABLE_MSAA != 0) ? st_wdata[3:0] : 4'd0;
+			kill <= st_wdata[3:0];
 
 	/* Coarse Tile Rasterizer Interface */
 reg coarse_tri_valid;
