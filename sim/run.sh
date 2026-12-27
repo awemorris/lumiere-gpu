@@ -88,14 +88,16 @@ if [ "${1:-}" = -q ]; then
 	set -- $(for n in $all; do
 		case " $LONG " in *" $n "*) ;; *)
 			echo "$n"
-			if [ "$n" = atg_su_opd_skip ]; then echo atg_su_opd_skip:ku; fi
+			case "$n" in
+				atg_su_opd_skip|atg_rx_frag_vz|atg_rx_frag_eds) echo "$n:ku" ;;
+			esac
 		;; esac
 	done) $QUICK
 elif [ $# -eq 0 ]; then
 	set -- $(for n in $all; do
 		echo "$n"
 		case "$n" in
-			atg_su_ids|atg_su_opd_skip) echo "$n:ku" ;;
+			atg_su_ids|atg_su_opd_skip|atg_rx_frag_vz|atg_rx_frag_eds) echo "$n:ku" ;;
 		esac
 	done)
 fi

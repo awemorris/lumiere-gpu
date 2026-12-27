@@ -54,7 +54,12 @@ module atg_rx_bary_tb;
 		.o_b1(o_b1),
 		.o_b2(o_b2),
 		.o_z(o_z),
-		.o_ds(o_ds)
+		.o_ds(o_ds),
+		.i_ext_fa_v(1'b0),
+		.i_ext_fa_a(32'd0),
+		.i_ext_fa_b(32'd0),
+		.o_ext_fa_v(),
+		.o_ext_fa_r()
 	);
 
 	integer errors = 0;
