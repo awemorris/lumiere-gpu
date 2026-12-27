@@ -216,7 +216,8 @@ module atg_cp_seq_wait #(
 			({9{pay_disp_set}}                 & B_DISP)              |
 			({9{pay_set_std}}                  & {1'b0, wait_set_std})|
 			({9{pay_raw}}                      & {1'b0, B_RX})        |
-			({9{pay_disp || pay_lc}}           & {1'b0, B_SU});
+			({9{pay_disp}}                     & {1'b0, B_SU})        |
+			({9{pay_lc}}                       & {1'b0, B_LCPRE});
 	end
 
 	wire flags_z = (flags == 8'd0);
