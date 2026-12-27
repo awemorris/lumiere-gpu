@@ -6,35 +6,15 @@ set -eu
 
 trap 'sync' EXIT
 
-if ! command -v vivado >/dev/null 2>&1; then
-	settings=${VIVADO:-$HOME/opt/amd/2026.1/Vivado/settings64.sh}
-	[ -f "$settings" ] || { echo "vivado-cmd: no vivado on PATH and no $settings" >&2; exit 1; }
-	. "$settings"
-fi
-
-if [ -z "${XILINXD_LICENSE_FILE:-}" ] && [ -f "$HOME/Xilinx.lic" ]; then
-	XILINXD_LICENSE_FILE=$HOME/Xilinx.lic
-	export XILINXD_LICENSE_FILE
-fi
-
-VIVADO_BIN=$(command -v vivado || true)
-if [ -z "$VIVADO_BIN" ] || [ ! -x "$VIVADO_BIN" ]; then
-	echo "vivado-cmd: vivado binary not found" >&2
+if [ "${VIVADO_CMD_ACTIVE:-0}" = "1" ]; then
+	echo "vivado-cmd: PATH vivado loops back into this script; set VIVADO to settings64.sh" >&2
 	exit 1
 fi
+export VIVADO_CMD_ACTIVE=1
 
-VIVADO_REAL=$(readlink -f "$VIVADO_BIN" 2>/dev/null || echo "$VIVADO_BIN")
-if [ -z "${XILINX_VIVADO:-}" ]; then
-	vivado_root=$(dirname -- "$(dirname -- "$VIVADO_REAL")")
-	if [ -f "$vivado_root/settings64.sh" ] || [ -d "$vivado_root/lib/lnx64.o" ]; then
-		XILINX_VIVADO=$vivado_root
-		export XILINX_VIVADO
-	fi
-fi
-if [ -n "${XILINX_VIVADO:-}" ] && ! /sbin/ldconfig -p | grep -q 'libncurses\.so\.5 ' && [ -d "$XILINX_VIVADO/lib/lnx64.o/Ubuntu/24" ]; then
-	LD_LIBRARY_PATH=$XILINX_VIVADO/lib/lnx64.o/Ubuntu/24${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
-	export LD_LIBRARY_PATH
-fi
+root=$(cd -- "$(dirname -- "$0")/.." && pwd)
+VIVADO_CALLER=vivado-cmd
+. "$root/mk/vivado-env.sh"
 
 export VIVADO_THREADS="${VIVADO_THREADS:-4}"
 export VIVADO_MAX_THREADS="${VIVADO_MAX_THREADS:-4}"

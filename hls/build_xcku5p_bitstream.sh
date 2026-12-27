@@ -92,28 +92,8 @@ if {\$wns >= 0.0 && \$whs >= 0.0} {
 }
 EOF
 
-if ! command -v vivado >/dev/null 2>&1; then
-  settings="${VIVADO:-$HOME/opt/amd/2026.1/Vivado/settings64.sh}"
-  [[ -f "${settings}" ]] || { echo "build_xcku5p_bitstream: no vivado on PATH and no ${settings}" >&2; exit 1; }
-  set +u
-  . "${settings}"
-  set -u
-fi
-VIVADO_BIN="$(command -v vivado || true)"
-[[ -n "${VIVADO_BIN}" && -x "${VIVADO_BIN}" ]] || { echo "build_xcku5p_bitstream: vivado binary not found" >&2; exit 1; }
-VIVADO_REAL="$(readlink -f "${VIVADO_BIN}" 2>/dev/null || echo "${VIVADO_BIN}")"
-if [[ -z "${XILINX_VIVADO:-}" ]]; then
-  vivado_root="$(dirname -- "$(dirname -- "${VIVADO_REAL}")")"
-  if [[ -f "${vivado_root}/settings64.sh" || -d "${vivado_root}/lib/lnx64.o" ]]; then
-    export XILINX_VIVADO="${vivado_root}"
-  fi
-fi
-if [[ -n "${XILINX_VIVADO:-}" ]] && ! /sbin/ldconfig -p | grep -q 'libncurses\.so\.5 ' && [[ -d "${XILINX_VIVADO}/lib/lnx64.o/Ubuntu/24" ]]; then
-  export LD_LIBRARY_PATH="${XILINX_VIVADO}/lib/lnx64.o/Ubuntu/24${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
-fi
-if [[ -z "${XILINXD_LICENSE_FILE:-}" && -f "$HOME/Xilinx.lic" ]]; then
-  export XILINXD_LICENSE_FILE="$HOME/Xilinx.lic"
-fi
+VIVADO_CALLER=build_xcku5p_bitstream
+. "${ROOT}/mk/vivado-env.sh"
 
 (cd "${OUT_DIR}" && "${VIVADO_BIN}" -mode batch -nojournal -log "${OUT_DIR}/vivado.log" -source "${TCL}" </dev/null >/dev/null)
 sync
