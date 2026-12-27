@@ -282,6 +282,59 @@ module atg_su_pt_tb;
 		if (errors == e0)
 			$display("PASS atg_su_pt.alloc");
 
+		/* hdr: LAYER(68)/VIEWPORT(69)/PRIMITIVE_ID(70) write, reuse clear, and same-cycle take+write */
+		e0 = errors;
+		for (t = 0; t < NB; t = t + 1)
+			while (cnt[t] > 0)
+				free1(t * 32);
+		take(2'd0);
+		/* Write LAYER (tg=5 -> word 68), VIEWPORT (tg=6 -> word 69), PRIMITIVE_ID (tg=7 -> word 70) */
+		exp_grp(2'd0, 2'd0, 32'd5, 2'd0, 8'hFF);
+		exp_grp(2'd0, 2'd0, 32'd6, 2'd0, 8'hAA);
+		exp_grp(2'd0, 2'd0, 32'd7, 2'd0, 8'h55);
+		tick;
+		/* Free block 0 and retake it: all hdr words in block 0 must read back 0 */
+		go(32'd0, 2'd0);
+		take(2'd1);
+		for (i = 0; i < NPHYS; i = i + 1) begin
+			for (j = 68; j <= 70; j = j + 1) begin
+				pt_rd = 1'b1; pt_idx = i[7:0]; pt_word = j[6:0];
+				tick;
+				pt_rd = 1'b0;
+				tick;
+				tick;
+				if (pt_rdata !== 32'd0) begin
+					errors = errors + 1;
+					$display("FAIL atg_su_pt.hdr: reused entry %0d word %0d = %h want 0", i, j, pt_rdata);
+				end
+			end
+		end
+		/* Same-cycle pt_take + hdr write collision on block 0: pt_take clear takes priority */
+		go(32'd0, 2'd1);
+		x_valid = 1'b1; x_warp = 2'd1; x_grp = 2'd0;
+		x_uop = {ATG_UOP_W{1'b0}}; x_uop[3:0] = 4'd10; x_uop[40 +: 32] = 32'd5;
+		x_info = 32'd0; x_mask = {8'hFF, 8'hFF};
+		for (i = 0; i < NPHYS; i = i + 1)
+			x_b[32 * i +: 32] = 32'hCAFE_0000 + i;
+		tick;
+		x_valid = 1'b0;
+		pt_take = 1'b1; pt_warp = 2'd2;
+		tick;
+		pt_take = 1'b0;
+		for (i = 0; i < NPHYS; i = i + 1) begin
+			pt_rd = 1'b1; pt_idx = i[7:0]; pt_word = 7'd68;
+			tick;
+			pt_rd = 1'b0;
+			tick;
+			tick;
+			if (pt_rdata !== 32'd0) begin
+				errors = errors + 1;
+				$display("FAIL atg_su_pt.hdr: same-cycle take+write entry %0d = %h want 0", i, pt_rdata);
+			end
+		end
+		if (errors == e0)
+			$display("PASS atg_su_pt.hdr");
+
 		if (errors == 0)
 			$display("PASS atg_su_pt");
 		else
