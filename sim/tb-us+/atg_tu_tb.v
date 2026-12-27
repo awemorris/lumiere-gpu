@@ -132,9 +132,9 @@ module atg_tu_tb_run #(
 				w0 = sz[15:0];
 				h0 = sz[31:16];
 				gfmt = tf[7:0];
-				sten = tf[8];
-				swz = tf[20:9];
 				inf = atg_fmt_info_v3(gfmt);
+				sten = tf[8] && inf[13];
+				swz = tf[20:9];
 				is_int = (gfmt != 8'd0) && (sten || inf[11:9] == ATG_FMT_UINT || inf[11:9] == ATG_FMT_SINT);
 				one_w = is_int ? 32'd1 : 32'h3F800000;
 				for (gl = 0; gl < 4; gl = gl + 1) begin
@@ -166,11 +166,11 @@ module atg_tu_tb_run #(
 							for (c = 0; c < 4; c = c + 1) begin
 								sc = swz[c*3 +: 3];
 								case (sc)
-								3'd0: v3_expect[gl*128 + c*32 +: 32] = (c == 3) ? one_w : 32'd0;
 								3'd1: v3_expect[gl*128 + c*32 +: 32] = 32'd0;
 								3'd2: v3_expect[gl*128 + c*32 +: 32] = one_w;
+								3'd3, 3'd4, 3'd5: v3_expect[gl*128 + c*32 +: 32] = 32'd0;
 								3'd6: v3_expect[gl*128 + c*32 +: 32] = one_w;
-								default: v3_expect[gl*128 + c*32 +: 32] = 32'd0;
+								default: v3_expect[gl*128 + c*32 +: 32] = (c == 3) ? one_w : 32'd0;
 								endcase
 							end
 						end
@@ -194,6 +194,9 @@ module atg_tu_tb_run #(
 	reg tx_last = 1'b0;
 	reg tr_ready = 1'b0;
 	wire tx_ready, tr_valid, tr_last, busy;
+	reg tx_hs = 1'b0;
+	always @(posedge clk)
+		tx_hs <= rst_n && tx_valid && tx_ready;
 	wire [15:0] tr_tag;
 	wire [511:0] tr_data;
 	wire req_valid, req_write;
@@ -343,7 +346,7 @@ module atg_tu_tb_run #(
 			$finish;
 		end
 		@(posedge rst_n);
-		@(posedge clk);
+		@(negedge clk);
 		while (!$feof(fd) && (qmax == 0 || nq < qmax)) begin
 			code = $fscanf(fd, "%s", kind);
 			if (code != 1) begin
@@ -352,14 +355,14 @@ module atg_tu_tb_run #(
 				code = $fscanf(fd, "%h %h\n", sidx, sval);
 				/* STATE changes only between quads (the CP waits for the TU). */
 				while (nr < nx || busy)
-					@(posedge clk);
-				st_we <= 1'b1;
-				st_idx <= sidx;
+					@(negedge clk);
+				st_we = 1'b1;
+				st_idx = sidx;
 				if (((sidx >= 10'h090 && sidx < 10'h190) ||
 				     (sidx >= 10'h200 && sidx < 10'h300)) && sidx[3:0] == 4'h6)
-					st_wdata <= {sval[31:8], vk_to_ghci(sval[7:0])};
+					st_wdata = {sval[31:8], vk_to_ghci(sval[7:0])};
 				else
-					st_wdata <= sval;
+					st_wdata = sval;
 				if (sidx >= 10'h090 && sidx < 10'h190) begin
 					case (sidx[3:0])
 					4'h1: d_size[(sidx - 10'h090) >> 4] = sval;
@@ -377,36 +380,36 @@ module atg_tu_tb_run #(
 					default: ;
 					endcase
 				end
-				@(posedge clk);
-				st_we <= 1'b0;
+				@(negedge clk);
+				st_we = 1'b0;
 			end else if (kind == "Q") begin
 				code = $fscanf(fd, "%h %h %h %h %h %h\n", op, slot, mask, off, crd, data);
 				while (nx - nr >= 2000)
-					@(posedge clk);
+					@(negedge clk);
 				x_data[nx % 2048] = v3_expect(op, slot, mask, off, crd, data);
 				x_last[nx % 2048] = $random(seed);
 				while (($random(seed) & 3) == 0)
-					@(posedge clk);
-				tx_valid <= 1'b1;
-				tx_op <= op;
-				tx_slot <= {2'd0, slot[3:0]};
-				tx_samp_slot <= {2'd0, slot[3:0]};
-				tx_vs <= slot[4];
-				tx_mask <= mask;
-				tx_coord <= crd;
-				tx_off <= off;
-				tx_tag <= nx[15:0];
-				tx_last <= x_last[nx % 2048];
+					@(negedge clk);
+				tx_valid = 1'b1;
+				tx_op = op;
+				tx_slot = {2'd0, slot[3:0]};
+				tx_samp_slot = {2'd0, slot[3:0]};
+				tx_vs = slot[4];
+				tx_mask = mask;
+				tx_coord = crd;
+				tx_off = off;
+				tx_tag = nx[15:0];
+				tx_last = x_last[nx % 2048];
 				nx = nx + 1;
-				@(posedge clk);
-				while (!tx_ready)
-					@(posedge clk);
-				tx_valid <= 1'b0;
+				@(negedge clk);
+				while (!tx_hs)
+					@(negedge clk);
+				tx_valid = 1'b0;
 				nq = nq + 1;
 			end else if (kind == "P") begin
 				code = $fscanf(fd, "%s\n", gname);
 				while (nr < nx)
-					@(posedge clk);
+					@(negedge clk);
 				if (gerrs == 0)
 					$display("PASS atg_tu.%0s (%0d)", gname, LINE_BYTES);
 				errs = errs + gerrs;
@@ -415,7 +418,7 @@ module atg_tu_tb_run #(
 		end
 		if (qmax != 0) begin
 			while (nr < nx)
-				@(posedge clk);
+				@(negedge clk);
 			errs = errs + gerrs;
 			gerrs = 0;
 		end
@@ -447,6 +450,20 @@ module atg_tu_tb_oob (
 	wire [15:0] tr_tag;
 	wire [511:0] tr_data;
 	wire req_valid;
+	reg tx_hs = 1'b0;
+	reg tr_hs = 1'b0;
+	reg tr_last_r = 1'b0;
+	reg [15:0] tr_tag_r = 16'd0;
+	reg [511:0] tr_data_r = 512'd0;
+	always @(posedge clk) begin
+		tx_hs <= rst_n && tx_valid && tx_ready;
+		tr_hs <= rst_n && tr_valid && tr_ready;
+		if (rst_n && tr_valid && tr_ready) begin
+			tr_last_r <= tr_last;
+			tr_tag_r  <= tr_tag;
+			tr_data_r <= tr_data;
+		end
+	end
 
 	atg_tu #(
 		.ADDR_W(32),
@@ -492,38 +509,38 @@ module atg_tu_tb_oob (
 
 	task quad(input [7:0] op, input [15:0] slot, input [15:0] samp, input [15:0] tag);
 		begin
-			tx_valid <= 1'b1;
-			tx_op <= op;
-			tx_slot <= slot;
-			tx_samp_slot <= samp;
-			tx_tag <= tag;
-			@(posedge clk);
+			tx_valid = 1'b1;
+			tx_op = op;
+			tx_slot = slot;
+			tx_samp_slot = samp;
+			tx_tag = tag;
+			@(negedge clk);
 			t = 0;
-			while (!tx_ready && t < 200) begin
-				@(posedge clk);
+			while (!tx_hs && t < 200) begin
+				@(negedge clk);
 				t = t + 1;
 			end
-			if (!tx_ready) begin
+			if (!tx_hs) begin
 				$display("FAIL atg_tu.oob: op %0d slot %0d samp %0d not accepted", op, slot, samp);
 				errs = errs + 1;
 			end
-			tx_valid <= 1'b0;
-			got = 1'b0;
+			tx_valid = 1'b0;
+			got = tr_hs;
 			t = 0;
 			while (!got && t < 200) begin
-				@(posedge clk);
+				@(negedge clk);
 				t = t + 1;
-				if (tr_valid && tr_ready) got = 1'b1;
+				if (tr_hs) got = 1'b1;
 			end
 			if (!got) begin
 				$display("FAIL atg_tu.oob: op %0d slot %0d samp %0d: no return", op, slot, samp);
 				errs = errs + 1;
-			end else if (tr_data !== ((op[1:0] == 2'd3) ? 512'd0 : ONE_W) || tr_tag !== tag || tr_last !== 1'b1) begin
+			end else if (tr_data_r !== ((op[1:0] == 2'd3) ? 512'd0 : ONE_W) || tr_tag_r !== tag || tr_last_r !== 1'b1) begin
 				$display("FAIL atg_tu.oob: op %0d slot %0d samp %0d: %h tag %h last %b",
-					op, slot, samp, tr_data, tr_tag, tr_last);
+					op, slot, samp, tr_data_r, tr_tag_r, tr_last_r);
 				errs = errs + 1;
 			end
-			repeat (4) @(posedge clk);
+			repeat (4) @(negedge clk);
 		end
 	endtask
 
@@ -531,12 +548,12 @@ module atg_tu_tb_oob (
 		done = 1'b0;
 		errs = 0;
 		@(posedge rst_n);
-		repeat (2) @(posedge clk);
-		st_we <= 1'b1;
-		st_idx <= 10'h090;
-		@(posedge clk);
-		st_we <= 1'b0;
-		repeat (4) @(posedge clk);
+		repeat (2) @(negedge clk);
+		st_we = 1'b1;
+		st_idx = 10'h090;
+		@(negedge clk);
+		st_we = 1'b0;
+		repeat (4) @(negedge clk);
 		/* ops: 0 and 1 need a sampler, 2 and 3 do not (3 is the size query). */
 		quad(8'd0, 16'd16, 16'd0, 16'h0101);
 		quad(8'd0, 16'd0, 16'd16, 16'h0102);
