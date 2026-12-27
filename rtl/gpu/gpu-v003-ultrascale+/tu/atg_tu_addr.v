@@ -1599,20 +1599,16 @@ module atg_tu_addr #(
 			r_max_lt_min    <= max_lt_min_bo;
 		end
 		if (dec_desc2_ce[14]) begin
-			r_texf_lod_oob[0]  <= r_ms_ctl ? (r_cw2_neg[0] || r_cw2_gt0[0] || (r_ms_log2 == 2'd1 ? (crd[64 +: 4]  >= 4'd2) : (crd[64 +: 4]  >= 4'd4)))
-			                               : (r_cw2_neg[0] || r_cw2_gt0[0] || (crd[64 +: 4]  > r_maxl));
-			r_texf_lod_oob[1]  <= r_ms_ctl ? (r_cw2_neg[1] || r_cw2_gt0[1] || (r_ms_log2 == 2'd1 ? (crd[224 +: 4] >= 4'd2) : (crd[224 +: 4] >= 4'd4)))
-			                               : (r_cw2_neg[1] || r_cw2_gt0[1] || (crd[224 +: 4] > r_maxl));
+			r_texf_lod_oob[0]  <= !r_ms_ctl && (r_cw2_neg[0] || r_cw2_gt0[0] || (crd[64 +: 4]  > r_maxl));
+			r_texf_lod_oob[1]  <= !r_ms_ctl && (r_cw2_neg[1] || r_cw2_gt0[1] || (crd[224 +: 4] > r_maxl));
 			r_texf_tbuf_oob[0] <= (r_foot_x[0] >= r_dsize_raw);
 			r_texf_tbuf_oob[1] <= (r_foot_x[1] >= r_dsize_raw);
 			r_texsz_lod_oob[0] <= (r_tcrd_w0[0][31:4] != 28'd0) || (r_tcrd_w0[0][3:0] > r_maxl);
 			r_texsz_lod_oob[1] <= (r_tcrd_w0[1][31:4] != 28'd0) || (r_tcrd_w0[1][3:0] > r_maxl);
 		end
 		if (dec_desc2_ce[15]) begin
-			r_texf_lod_oob[2]  <= r_ms_ctl ? (r_cw2_neg[2] || r_cw2_gt0[2] || (r_ms_log2 == 2'd1 ? (crd[384 +: 4] >= 4'd2) : (crd[384 +: 4] >= 4'd4)))
-			                               : (r_cw2_neg[2] || r_cw2_gt0[2] || (crd[384 +: 4] > r_maxl));
-			r_texf_lod_oob[3]  <= r_ms_ctl ? (r_cw2_neg[3] || r_cw2_gt0[3] || (r_ms_log2 == 2'd1 ? (crd[544 +: 4] >= 4'd2) : (crd[544 +: 4] >= 4'd4)))
-			                               : (r_cw2_neg[3] || r_cw2_gt0[3] || (crd[544 +: 4] > r_maxl));
+			r_texf_lod_oob[2]  <= !r_ms_ctl && (r_cw2_neg[2] || r_cw2_gt0[2] || (crd[384 +: 4] > r_maxl));
+			r_texf_lod_oob[3]  <= !r_ms_ctl && (r_cw2_neg[3] || r_cw2_gt0[3] || (crd[544 +: 4] > r_maxl));
 			r_texf_tbuf_oob[2] <= (r_foot_x[2] >= r_dsize_raw);
 			r_texf_tbuf_oob[3] <= (r_foot_x[3] >= r_dsize_raw);
 			r_texsz_lod_oob[2] <= (r_tcrd_w0[2][31:4] != 28'd0) || (r_tcrd_w0[2][3:0] > r_maxl);
