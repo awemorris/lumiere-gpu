@@ -4,8 +4,8 @@
 #   mk/vivado-build.sh BOARD TOP     e.g. mk/vivado-build.sh kc705 atg_kc705_top
 # BOARD is a directory of boards/ with TOP.v and TOP.xdc; the part is the
 # board's (kc705: xc7k325tffg900-2; PART overrides).
-# VIVADO is the installation's settings64.sh (default
-# $HOME/opt/amd/2026.1/Vivado/settings64.sh).  Vivado 2026.1 needs a
+# VIVADO is the installation's settings64.sh (takes precedence over PATH when set;
+# default $HOME/opt/amd/2026.1/Vivado/settings64.sh).  Vivado 2026.1 needs a
 # license file even for the free parts: XILINXD_LICENSE_FILE, by default
 # $HOME/Xilinx.lic when it exists.  Debian 13 has no libncurses.so.5,
 # which Vivado's Tcl start-up loads; the installation's Ubuntu/24 directory
@@ -65,21 +65,8 @@ xcku5p) part=${PART:-xcku5p-ffvb676-2-i} ;;
 	fi
 	;;
 esac
-# A vivado on PATH is used as it is; otherwise VIVADO names settings64.sh.
-if ! command -v vivado >/dev/null 2>&1; then
-	settings=${VIVADO:-$HOME/opt/amd/2026.1/Vivado/settings64.sh}
-	[ -f "$settings" ] || { echo "vivado-build: no vivado on PATH and no $settings" >&2; exit 1; }
-	. "$settings"
-fi
-if [ -z "${XILINXD_LICENSE_FILE:-}" ] && [ -f "$HOME/Xilinx.lic" ]; then
-	XILINXD_LICENSE_FILE=$HOME/Xilinx.lic
-	export XILINXD_LICENSE_FILE
-fi
-: "${XILINX_VIVADO:=$(dirname -- "$(dirname -- "$(command -v vivado)")")}"
-if ! /sbin/ldconfig -p | grep -q 'libncurses\.so\.5 '; then
-	LD_LIBRARY_PATH=$XILINX_VIVADO/lib/lnx64.o/Ubuntu/24${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
-	export LD_LIBRARY_PATH
-fi
+VIVADO_CALLER=vivado-build
+. "$root/mk/vivado-env.sh"
 out=${VIVADO_OUT:-$root/build/vivado/$top}
 if [ "$BOARD_REQUIRE_EMPTY_OUT" = "1" ] && [ -d "$out" ]; then
 	if [ -n "$(ls -A "$out" 2>/dev/null)" ]; then
