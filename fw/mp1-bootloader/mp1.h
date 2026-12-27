@@ -37,8 +37,8 @@
 #define MP1_CLINT_MTIME			0x0200BFF8UL
 
 /*
- * The blocks of the reset register that write to memory by themselves and
- * that the loader does not use.  A set bit lets its block run.
+ * The bits of the reset register for the GPU and the Ethernet MAC, which write
+ * to memory by themselves.  A set bit lets its block run.
  */
 #define MP1_RESET_GPU			0x1U
 #define MP1_RESET_ETHERNET		0x4U

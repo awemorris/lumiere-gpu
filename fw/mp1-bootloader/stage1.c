@@ -72,11 +72,14 @@ mp1_stage1_main(void)
 /*
  * Puts the GPU and the Ethernet MAC through their reset.
  *
- * A reset of the processors alone leaves both running with the memory of the
- * kernel before it: a frame that arrives, or a drawing that goes on, would be
- * written over what is loaded now.  After it both are as they are at power-on,
- * where neither accesses memory.  A SoC built without one of them ignores its
- * bit.
+ * The restart after a panic sends the processors back to the boot ROM while
+ * both still run with the memory of the kernel before it: a frame that
+ * arrives, or a drawing that goes on, would be written over what is loaded
+ * now.  (A halt over JTAG resets the MAC but not the GPU.)  After this both
+ * are as they are at power-on, where neither accesses memory; the bus finishes
+ * the transfers that the reset cuts.  A SoC built without one of them ignores
+ * its bit.  The PCIe root port is left alone: its reset would open its window
+ * to memory again.
  */
 static void
 stage1_quiet_devices(void)
@@ -100,14 +103,14 @@ static void
 stage1_delay(
 	uint32_t milliseconds)
 {
-	uint64_t start;
-	uint64_t ticks;
+	uint64_t deadline;
+	uint64_t now;
 
-	/* The counter runs on whatever the devices do. */
-	ticks = mp1_ticks(milliseconds);
-	start = mp1_time();
-	while (mp1_time() - start < ticks)
-		continue;
+	/* Spins on the counter until the time has come. */
+	deadline = mp1_time() + mp1_ticks(milliseconds);
+	do {
+		now = mp1_time();
+	} while (now < deadline);
 }
 
 /* Reads one stage 2 slot into memory and checks it; returns why it is bad, or NULL. */
