@@ -349,6 +349,7 @@ wire fq_take = fq_valid_eff && fq_ready_int;
 	endfunction
 
 `ifndef SYNTHESIS
+	/* verilator lint_off BLKSEQ */
 	function [31:0] clamp_eds_z_ref;
 		input [31:0] zin;
 		input [1:0]  dc_in;
@@ -375,6 +376,7 @@ wire fq_take = fq_valid_eff && fq_ready_int;
 			end
 		end
 	endfunction
+	/* verilator lint_on BLKSEQ */
 `endif
 
 	/* Buffered fq_xy for 8 quad array entries (fanout 8) */
