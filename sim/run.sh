@@ -89,7 +89,7 @@ if [ "${1:-}" = -q ]; then
 		case " $LONG " in *" $n "*) ;; *)
 			echo "$n"
 			case "$n" in
-				atg_su_opd_skip|atg_rx_frag_vz|atg_rx_frag_eds) echo "$n:ku" ;;
+				atg_su_opd_skip|atg_rx_frag_vz|atg_rx_frag_eds|atg_cp_lc_order|atg_su_cbank_rdy) echo "$n:ku" ;;
 			esac
 		;; esac
 	done) $QUICK
@@ -97,7 +97,7 @@ elif [ $# -eq 0 ]; then
 	set -- $(for n in $all; do
 		echo "$n"
 		case "$n" in
-			atg_su_ids|atg_su_opd_skip|atg_rx_frag_vz|atg_rx_frag_eds) echo "$n:ku" ;;
+			atg_su_ids|atg_su_opd_skip|atg_rx_frag_vz|atg_rx_frag_eds|atg_cp_lc_order|atg_su_cbank_rdy) echo "$n:ku" ;;
 		esac
 	done)
 fi
@@ -176,13 +176,14 @@ for ent in "$@"; do
 			continue
 		fi
 		timeout "${SIM_TIMEOUT:-1500}" "$vobj/V${name}_tb" >"$log" 2>&1
+		rc=$?
 		sync
 		t=$(($(date +%s) - t0))
-		if grep -Eq "^PASS ${name}(_tb)?($|[: ])" "$log" && ! grep -q 'FAIL\|ERROR' "$log"; then
+		if [ "$rc" -eq 0 ] && grep -Eq "^PASS ${name}(_tb)?($|[: ])" "$log" && ! grep -q 'FAIL\|ERROR' "$log"; then
 			echo "PASS $name${tag:+ ($tag)} (${t} s)"
 		else
 			grep 'FAIL\|ERROR' "$log" | head -20
-			echo "FAIL $name${tag:+ ($tag)} (${t} s, log $log)"
+			echo "FAIL $name${tag:+ ($tag)} (rc=$rc, ${t} s, log $log)"
 			fail=1
 		fi
 		continue
@@ -213,15 +214,16 @@ for ent in "$@"; do
 	# $args is split on purpose: one word per plusarg.
 	timeout "${SIM_TIMEOUT:-1500}" vvp -n "$vvp_bin" +seed="${SEED:-1}" $args \
 		>"$log" 2>&1
+	rc=$?
 	sync
 	t=$(($(date +%s) - t0))
 	disp_args="${defines:+$defines }${args}"
 	disp_args=$(echo "$disp_args" | sed 's/^[ ]*//; s/[ ]*$//')
-	if grep -Eq "^PASS ${name}(_tb)?($|[: ])" "$log" && ! grep -q 'FAIL\|ERROR' "$log"; then
+	if [ "$rc" -eq 0 ] && grep -Eq "^PASS ${name}(_tb)?($|[: ])" "$log" && ! grep -q 'FAIL\|ERROR' "$log"; then
 		echo "PASS $name${disp_args:+ ($disp_args)} (${t} s)"
 	else
 		grep 'FAIL\|ERROR' "$log" | head -20
-		echo "FAIL $name${disp_args:+ ($disp_args)} (${t} s, log $log)"
+		echo "FAIL $name${disp_args:+ ($disp_args)} (rc=$rc, ${t} s, log $log)"
 		fail=1
 	fi
 done
