@@ -836,8 +836,8 @@ module atg_cp_seq #(
 	wire [8:0] pw_d;
 	assign pw_d[0] = 1'b0;
 	assign pw_d[1] = st_is_pay_r && is_set_r && !p[0] && s_wait_in[1];
-	assign pw_d[2] = st_is_pay_r && is_set_r && !p[0] && s_wait_in[2];
-	assign pw_d[3] = is_draw_raw_r || (st_is_pay_r && is_set_r && !p[0] && s_wait_in[3]);
+	assign pw_d[2] = (is_load_const_r && p_is_0_r) || (st_is_pay_r && is_set_r && !p[0] && s_wait_in[2]);
+	assign pw_d[3] = is_draw_raw_r || (is_load_const_r && p_is_0_r) || (st_is_pay_r && is_set_r && !p[0] && s_wait_in[3]);
 	assign pw_d[4] = st_is_pay_r && is_set_r && !p[0] && s_wait_in[4];
 	assign pw_d[5] = st_is_pay_r && is_set_r && !p[0] && s_wait_in[5];
 	assign pw_d[6] = ((is_dispatch_r || is_load_const_r) && p_is_0_r) || (st_is_pay_r && is_set_r && !p[0] && s_wait_in[6]);
@@ -877,12 +877,12 @@ module atg_cp_seq #(
 		((is_dispatch_r || is_load_const_r) && p_is_0_rep[0]) || (is_set_rep[0] && !p[0] && s_wait_in[6]),
 		is_set_rep[0] && !p[0] && s_wait_in[5],
 		is_set_rep[0] && !p[0] && s_wait_in[4],
-		is_draw_raw_r || (is_set_rep[0] && !p[0] && s_wait_in[3]),
-		is_set_rep[0] && !p[0] && s_wait_in[2],
+		is_draw_raw_r || (is_load_const_r && p_is_0_rep[0]) || (is_set_rep[0] && !p[0] && s_wait_in[3]),
+		(is_load_const_r && p_is_0_rep[0]) || (is_set_rep[0] && !p[0] && s_wait_in[2]),
 		is_set_rep[0] && !p[0] && s_wait_in[1],
 		1'b0
 	};
-	wire [8:0] pw_d_dec2 = {2'b00, (is_dispatch_r || is_load_const_r) && p_is_0_rep[0], 2'b00, is_draw_raw_r, 3'b000};
+	wire [8:0] pw_d_dec2 = {2'b00, (is_dispatch_r || is_load_const_r) && p_is_0_rep[0], 2'b00, is_draw_raw_r || (is_load_const_r && p_is_0_rep[0]), is_load_const_r && p_is_0_rep[0], 2'b00};
 	integer g_pwi;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
@@ -911,12 +911,12 @@ module atg_cp_seq #(
 		((is_dispatch_r || is_load_const_r) && p_is_0_r) || (is_set_r && !p[0] && s_wait_in[6]),
 		is_set_r && !p[0] && s_wait_in[5],
 		is_set_r && !p[0] && s_wait_in[4],
-		is_draw_raw_r || (is_set_r && !p[0] && s_wait_in[3]),
-		is_set_r && !p[0] && s_wait_in[2],
+		is_draw_raw_r || (is_load_const_r && p_is_0_r) || (is_set_r && !p[0] && s_wait_in[3]),
+		(is_load_const_r && p_is_0_r) || (is_set_r && !p[0] && s_wait_in[2]),
 		is_set_r && !p[0] && s_wait_in[1],
 		1'b0
 	};
-	wire [8:0] pw_d_dec2 = {2'b00, (is_dispatch_r || is_load_const_r) && p_is_0_r, 2'b00, is_draw_raw_r, 3'b000};
+	wire [8:0] pw_d_dec2 = {2'b00, (is_dispatch_r || is_load_const_r) && p_is_0_r, 2'b00, is_draw_raw_r || (is_load_const_r && p_is_0_r), is_load_const_r && p_is_0_r, 2'b00};
 	always @(posedge clk or posedge seq_rst_high) begin
 		if (seq_rst_high) begin
 			pay_wait_r <= 9'd0;
