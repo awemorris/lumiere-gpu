@@ -186,9 +186,9 @@ module atg_su_cbank #(
 	reg [4:0] cw_wa_r;
 	reg [31:0] b_wd_r;
 
-	wire mine = x_valid && x_uop[ATG_UOP_UNIT +: 4] == ATG_UNIT_CBANK;
-	wire mine_r0 = x_valid && (x_uop[ATG_UOP_UNIT +: 4] == ATG_UNIT_CBANK);
-	wire mine_r1 = x_valid && (x_uop[ATG_UOP_UNIT +: 4] == ATG_UNIT_CBANK);
+	wire mine = x_valid && (x_uop[ATG_UOP_UNIT +: 4] == ATG_UNIT_CBANK) && !lc_kick && !b_we_r;
+	wire mine_r0 = x_valid && (x_uop[ATG_UOP_UNIT +: 4] == ATG_UNIT_CBANK) && !lc_kick && !b_we_r;
+	wire mine_r1 = x_valid && (x_uop[ATG_UOP_UNIT +: 4] == ATG_UNIT_CBANK) && !lc_kick && !b_we_r;
 	wire [31:0] imm = x_uop[ATG_UOP_IMM +: 32];
 	wire [WW-1:0] lwo = ladr[2 +: WW];
 	wire [31:0] lword;
@@ -1025,6 +1025,51 @@ module atg_su_cbank #(
 
 	wire unused_ok = &{1'b0, x_pc, x_b, x_c, x_mask[2*NPHYS-1:NPHYS], x_info, x_uop, imm, x_a,
 		rsp_write, rsp_tag, sc_a_co_unused, wr_bo_unused, lc_off_co_unused, (NWARPS != 0), ladr[1:0], s_addr[1:0], cw_we_r, cw_wa_r};
+
+`ifndef SYNTHESIS
+	reg cb_hold_v_q;
+	reg [UOP_W-1:0] cb_hold_uop_q;
+	reg [2*NPHYS-1:0] cb_hold_mask_q;
+	reg [WARP_W-1:0] cb_hold_warp_q;
+	reg [GRP_W-1:0] cb_hold_grp_q;
+	reg cb_hold_last_q;
+	reg [SBE_W:0] cb_hold_sbe_q;
+	wire cb_req_any = x_valid && (x_uop[ATG_UOP_UNIT +: 4] == ATG_UNIT_CBANK);
+	wire cb_acc_raw = (st == IDLE) && !lc_pend && mine;
+	always @(posedge clk or posedge rst_p) begin
+		if (rst_p) begin
+			cb_hold_v_q <= 1'b0;
+			cb_hold_uop_q <= {UOP_W{1'b0}};
+			cb_hold_mask_q <= {(2*NPHYS){1'b0}};
+			cb_hold_warp_q <= {WARP_W{1'b0}};
+			cb_hold_grp_q <= {GRP_W{1'b0}};
+			cb_hold_last_q <= 1'b0;
+			cb_hold_sbe_q <= {(SBE_W+1){1'b0}};
+		end else begin
+			if (cb_acc_raw && !x_ready) begin
+				$display("ERROR [atg_su_cbank]: accepted lwc while x_ready=0");
+				$fatal(1);
+			end
+			if (cb_hold_v_q) begin
+				if (!x_valid || (x_uop !== cb_hold_uop_q) || (x_mask !== cb_hold_mask_q) ||
+				    (x_warp !== cb_hold_warp_q) || (x_grp !== cb_hold_grp_q) ||
+				    (x_last !== cb_hold_last_q) || (x_sbe !== cb_hold_sbe_q)) begin
+					$display("ERROR [atg_su_cbank]: sender did not hold stalled cbank request");
+					$fatal(1);
+				end
+			end
+			cb_hold_v_q <= cb_req_any && !x_ready;
+			if (cb_req_any && !x_ready) begin
+				cb_hold_uop_q <= x_uop;
+				cb_hold_mask_q <= x_mask;
+				cb_hold_warp_q <= x_warp;
+				cb_hold_grp_q <= x_grp;
+				cb_hold_last_q <= x_last;
+				cb_hold_sbe_q <= x_sbe;
+			end
+		end
+	end
+`endif
 endmodule
 
 `default_nettype wire
