@@ -113,7 +113,7 @@ for _v, _n, _t in ((98, 'UINT', UINT), (99, 'SINT', SINT), (100, 'SFLOAT', SFLOA
     _add(_v + 3, 'R32G32_' + _n, 8, _t, _rgba(32, 2), _f)
     _add(_v + 6, 'R32G32B32_' + _n, 12, _t, _rgba(32, 3), '|V')
     _add(_v + 9, 'R32G32B32A32_' + _n, 16, _t, _rgba(32, 4), _f)
-_add(122, 'B10G11R11_UFLOAT_PACK32', 4, UFLOAT, [(0, 11), (11, 11), (22, 10)], 'SF')
+_add(122, 'B10G11R11_UFLOAT_PACK32', 4, UFLOAT, [(0, 11), (11, 11), (22, 10)], 'SF|V')
 _add(123, 'E5B9G9R9_UFLOAT_PACK32', 4, E5, [(0, 9), (9, 9), (18, 9)], 'SF')
 _add(124, 'D16_UNORM', 2, UNORM, [(0, 16)], 'SFD', depth=True)
 _add(125, 'X8_D24_UNORM_PACK32', 4, UNORM, [(0, 24)], 'SFD', depth=True)
