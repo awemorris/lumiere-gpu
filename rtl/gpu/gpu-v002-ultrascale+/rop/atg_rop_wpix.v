@@ -453,14 +453,14 @@ module atg_rop_wpix #(
 			we_base_r[7]   <= (MRT_COUNT > 7) && st_we && (st_idx == (GHCI_S_RT_EXT + 9'd6));
 			we_stride_r[7] <= (MRT_COUNT > 7) && st_we && (st_idx == (GHCI_S_RT_EXT + 9'd7));
 
-			we_bls_r[0] <= (ENABLE_FBLEND != 0 || ENABLE_PACK != 0) && st_we && (st_idx == GHCI_S_BLEND);
-			we_bls_r[1] <= (ENABLE_FBLEND != 0 || ENABLE_PACK != 0) && (MRT_COUNT > 1) && st_we && (st_idx == (GHCI_S_BLEND1 + 9'd0));
-			we_bls_r[2] <= (ENABLE_FBLEND != 0 || ENABLE_PACK != 0) && (MRT_COUNT > 2) && st_we && (st_idx == (GHCI_S_BLEND1 + 9'd1));
-			we_bls_r[3] <= (ENABLE_FBLEND != 0 || ENABLE_PACK != 0) && (MRT_COUNT > 3) && st_we && (st_idx == (GHCI_S_BLEND1 + 9'd2));
-			we_bls_r[4] <= (ENABLE_FBLEND != 0 || ENABLE_PACK != 0) && (MRT_COUNT > 4) && st_we && (st_idx == (GHCI_S_BLEND4 + 9'd0));
-			we_bls_r[5] <= (ENABLE_FBLEND != 0 || ENABLE_PACK != 0) && (MRT_COUNT > 5) && st_we && (st_idx == (GHCI_S_BLEND4 + 9'd1));
-			we_bls_r[6] <= (ENABLE_FBLEND != 0 || ENABLE_PACK != 0) && (MRT_COUNT > 6) && st_we && (st_idx == (GHCI_S_BLEND4 + 9'd2));
-			we_bls_r[7] <= (ENABLE_FBLEND != 0 || ENABLE_PACK != 0) && (MRT_COUNT > 7) && st_we && (st_idx == (GHCI_S_BLEND4 + 9'd3));
+			we_bls_r[0] <= st_we && (st_idx == GHCI_S_BLEND);
+			we_bls_r[1] <= (MRT_COUNT > 1) && st_we && (st_idx == (GHCI_S_BLEND1 + 9'd0));
+			we_bls_r[2] <= (MRT_COUNT > 2) && st_we && (st_idx == (GHCI_S_BLEND1 + 9'd1));
+			we_bls_r[3] <= (MRT_COUNT > 3) && st_we && (st_idx == (GHCI_S_BLEND1 + 9'd2));
+			we_bls_r[4] <= (MRT_COUNT > 4) && st_we && (st_idx == (GHCI_S_BLEND4 + 9'd0));
+			we_bls_r[5] <= (MRT_COUNT > 5) && st_we && (st_idx == (GHCI_S_BLEND4 + 9'd1));
+			we_bls_r[6] <= (MRT_COUNT > 6) && st_we && (st_idx == (GHCI_S_BLEND4 + 9'd2));
+			we_bls_r[7] <= (MRT_COUNT > 7) && st_we && (st_idx == (GHCI_S_BLEND4 + 9'd3));
 
 			we_kcf_r[0] <= (ENABLE_FBLEND != 0) && st_we && (st_idx == (GHCI_S_BLEND_CONST_R + 9'd0));
 			we_kcf_r[1] <= (ENABLE_FBLEND != 0) && st_we && (st_idx == (GHCI_S_BLEND_CONST_R + 9'd1));
