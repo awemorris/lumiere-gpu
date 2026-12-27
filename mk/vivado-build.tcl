@@ -366,7 +366,11 @@ if {$has_board_tcl} {
 	eval $synth_cmd
 	if {[file exists [file join $topdir verify_constraints.tcl]]} {
 		source [file join $topdir verify_constraints.tcl]
-		mp1_check_constraints post_synth $out
+		if {[catch {mp1_check_constraints post_synth $out} check_error]} {
+			# The netlist is kept, so that a wrong constraint costs no second synthesis.
+			write_checkpoint -force [file join $out ${top}_synth.dcp]
+			error $check_error
+		}
 	}
 	write_checkpoint -force [file join $out ${top}_synth.dcp]
 }
