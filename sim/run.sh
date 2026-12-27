@@ -175,14 +175,19 @@ for ent in "$@"; do
 			fail=1
 			continue
 		fi
-		timeout "${SIM_TIMEOUT:-1500}" "$vobj/V${name}_tb" >"$log" 2>&1
+		rc=0
+		timeout "${SIM_TIMEOUT:-1500}" "$vobj/V${name}_tb" >"$log" 2>&1 || rc=$?
 		sync
 		t=$(($(date +%s) - t0))
-		if grep -Eq "^PASS ${name}(_tb)?($|[: ])" "$log" && ! grep -q 'FAIL\|ERROR' "$log"; then
+		if [ "$rc" -eq 0 ] && grep -Eq "^PASS ${name}(_tb)?($|[: ])" "$log" && ! grep -q 'FAIL\|ERROR' "$log"; then
 			echo "PASS $name${tag:+ ($tag)} (${t} s)"
 		else
-			grep 'FAIL\|ERROR' "$log" | head -20
-			echo "FAIL $name${tag:+ ($tag)} (${t} s, log $log)"
+			grep 'FAIL\|ERROR\|FATAL' "$log" | head -20
+			if [ "$rc" -eq 124 ]; then
+				echo "FAIL $name${tag:+ ($tag)} (TIMEOUT, rc=$rc, ${t} s, log $log)"
+			else
+				echo "FAIL $name${tag:+ ($tag)} (rc=$rc, ${t} s, log $log)"
+			fi
 			fail=1
 		fi
 		continue
@@ -211,17 +216,22 @@ for ent in "$@"; do
 		continue
 	fi
 	# $args is split on purpose: one word per plusarg.
+	rc=0
 	timeout "${SIM_TIMEOUT:-1500}" vvp -n "$vvp_bin" +seed="${SEED:-1}" $args \
-		>"$log" 2>&1
+		>"$log" 2>&1 || rc=$?
 	sync
 	t=$(($(date +%s) - t0))
 	disp_args="${defines:+$defines }${args}"
 	disp_args=$(echo "$disp_args" | sed 's/^[ ]*//; s/[ ]*$//')
-	if grep -Eq "^PASS ${name}(_tb)?($|[: ])" "$log" && ! grep -q 'FAIL\|ERROR' "$log"; then
+	if [ "$rc" -eq 0 ] && grep -Eq "^PASS ${name}(_tb)?($|[: ])" "$log" && ! grep -q 'FAIL\|ERROR' "$log"; then
 		echo "PASS $name${disp_args:+ ($disp_args)} (${t} s)"
 	else
-		grep 'FAIL\|ERROR' "$log" | head -20
-		echo "FAIL $name${disp_args:+ ($disp_args)} (${t} s, log $log)"
+		grep 'FAIL\|ERROR\|FATAL' "$log" | head -20
+		if [ "$rc" -eq 124 ]; then
+			echo "FAIL $name${disp_args:+ ($disp_args)} (TIMEOUT, rc=$rc, ${t} s, log $log)"
+		else
+			echo "FAIL $name${disp_args:+ ($disp_args)} (rc=$rc, ${t} s, log $log)"
+		fi
 		fail=1
 	fi
 done
