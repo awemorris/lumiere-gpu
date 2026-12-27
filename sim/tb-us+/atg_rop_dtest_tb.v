@@ -7,7 +7,8 @@
 
 /*
  * atg_rop_dtest_tb: atg_rop_dtest (combinational) against the model of
- * the reference model rxmodel (dtest; sim/vec/rop_dtest.txt from rop-vectors):
+ * the reference model rxmodel (dtest; sim/vec/ghci-1.1/rop_dtest.txt from
+ * rop-vectors; the depth is written only with the test and the write enabled):
  * D24S8 with the stencil test (every op and compare op, both faces, random
  * masks and references, the clamp and wrap edges), D16 (codes next to the
  * new depth's), depth bounds of the three formats (at the bounds, NaN), and
@@ -42,9 +43,9 @@ module atg_rop_dtest_tb;
 		for (i = 0; i < 4; i = i + 1)
 			e_s[i] = 0;
 		n = 0;
-		fd = $fopen("sim/vec/rop_dtest.txt", "r");
+		fd = $fopen("sim/vec/ghci-1.1/rop_dtest.txt", "r");
 		if (fd == 0) begin
-			$display("FAIL atg_rop_dtest: no sim/vec/rop_dtest.txt");
+			$display("FAIL atg_rop_dtest: no sim/vec/ghci-1.1/rop_dtest.txt");
 			$finish;
 		end
 		code = 1;
@@ -55,10 +56,6 @@ module atg_rop_dtest_tb;
 					v_sf, v_sb, v_sops, bmin, bmax, v_cov, v_front, zf, stored, x_pass, x_word,
 					x_be);
 				depth = v_depth[9:0];
-				/* The model writes the depth with the test off; the RTL needs the
-				 * test on, so such a case runs as a test that always passes. */
-				if (!depth[0] && depth[1])
-					depth = depth | 10'h01D;
 				sfront = v_sf[26:0];
 				sback = v_sb[26:0];
 				sops = v_sops[24:0];
