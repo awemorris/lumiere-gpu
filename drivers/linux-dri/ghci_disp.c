@@ -6,7 +6,7 @@
 
 /*
  * ghci_disp.c: GHCI 1.0/1.1 Display Service Queue (DSQ) multi-DC support
- * (spec/ghci-v003.md §7.3, §13.2).
+ * (spec/ghci-1.1.md §7.3, §13.2).
  */
 
 #include <linux/delay.h>
@@ -172,7 +172,7 @@ void ghci_disp_poll_all(struct ghci_device *gdev)
 
 /*
  * Validates a free HDMI / arbitrary timing descriptor against capability block
- * Words 21..25 and 28..29 (ghci-v003.md §3.2.5, §13.2).
+ * Words 21..25 and 28..29 (ghci-1.1.md §3.2.5, §13.2).
  */
 int ghci_disp_validate_mode(const struct ghci_device *gdev,
 			    const GhciDisplayModeDesc *mode)

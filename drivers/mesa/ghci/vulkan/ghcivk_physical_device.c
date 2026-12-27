@@ -342,7 +342,7 @@ ghcivk_get_properties(const struct ghcivk_physical_device *pdev,
                        ? VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU
                        : VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU,
 
-      /* ghci-v003.md §8.6 */
+      /* ghci-1.1.md §8.6 */
       .maxImageDimension1D = max_tex_extent,
       .maxImageDimension2D = max_tex_extent,
       .maxImageDimension3D = max_tex_3d,

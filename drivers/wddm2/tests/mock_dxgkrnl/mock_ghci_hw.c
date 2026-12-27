@@ -132,7 +132,7 @@ ghci_mock_sleep_us(
 }
 
 /*
- * Independent spec constants transcribed from spec/ghci-v003.md so the mock
+ * Independent spec constants transcribed from spec/ghci-1.1.md so the mock
  * does not hide driver header bugs (W-23, W-49).
  */
 #define MOCK_SPEC_GCAP_MAGIC			0x50414347u /* §3.2.5 l.466 "GCAP" */

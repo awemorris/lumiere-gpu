@@ -16,7 +16,7 @@
  *   - 0xD0..0xD5 (Y'CbCr 422 packed / 420 & 422 multi-planar)
  *   - GHCI 1.1 OPTIMAL.STORAGE_IMAGE, OPTIMAL.STORAGE_ATOMIC,
  *     BUFFER.UNIFORM_TEXEL_BUFFER, LINEAR >= OPTIMAL invariant
- *   - 64-bit FMT2[id] upper word [63:32] (ghci-v003.md §3.2.5)
+ *   - 64-bit FMT2[id] upper word [63:32] (ghci-1.1.md §3.2.5)
  */
 
 /* verilator lint_off UNUSED */
@@ -175,7 +175,7 @@ function [31:0] atg_fmt_feat_v3;
 			f[5] = 1'b0;
 		end
 
-		/* GHCI 1.1: BUFFER.UNIFORM_TEXEL_BUFFER ([18]) per ghci-v003.md §8.5.1 */
+		/* GHCI 1.1: BUFFER.UNIFORM_TEXEL_BUFFER ([18]) per ghci-1.1.md §8.5.1 */
 		is_utb = 1'b0;
 		case (fi_fmt)
 		8'h04, 8'h05, 8'h06,
@@ -205,7 +205,7 @@ function [31:0] atg_fmt_feat_v3;
 endfunction
 
 /*
- * GHCI 1.1 FMT2[id] upper 32 bits ([63:32], ghci-v003.md §3.2.5):
+ * GHCI 1.1 FMT2[id] upper 32 bits ([63:32], ghci-1.1.md §3.2.5):
  *   [11:0]  (FMT2[43:32]) OPTIMAL extended bits:
  *     [0]  OPT_TRANSFER_SRC
  *     [1]  OPT_TRANSFER_DST

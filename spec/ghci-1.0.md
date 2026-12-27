@@ -60,7 +60,7 @@ Contents
 
 ### 1.2 Overview
 
-![GHCI 1.0 GPU Architecture](docs/svg/ghci_gpu_architecture.svg)
+![GHCI 1.0 GPU Architecture](../docs/svg/ghci_gpu_architecture.svg)
 
 ```
             Host                                       GPU
@@ -141,24 +141,24 @@ earlier work has completed.
 
 ### 1.5 Related files
 
-- [`include/ghci_regs.h`](include/ghci_regs.h) (C) and
-  [`include/ghci_regs.vh`](include/ghci_regs.vh) (Verilog) hold the
+- [`include/ghci_regs.h`](../include/ghci_regs.h) (C) and
+  [`include/ghci_regs.vh`](../include/ghci_regs.vh) (Verilog) hold the
   register values of this document. An operating-system driver copies the
   C header.
-- [`include/ghci_cmd.h`](include/ghci_cmd.h) (C) holds the structured
+- [`include/ghci_cmd.h`](../include/ghci_cmd.h) (C) holds the structured
   command packets, pipeline state objects, descriptors, and display
   structures of sections 7, 8, 11, and 13.
-- [`include/ghci_layout.h`](include/ghci_layout.h) (C) holds the
+- [`include/ghci_layout.h`](../include/ghci_layout.h) (C) holds the
   normative linear image layout calculations (section 8.5).
-- [`include/gsi1_isa.h`](include/gsi1_isa.h) (C) holds the GSI1 shader
+- [`include/gsi1_isa.h`](../include/gsi1_isa.h) (C) holds the GSI1 shader
   ISA encodings, operand numbers, and export targets (section 12).
-- [`include/atg_fmt_info.vh`](include/atg_fmt_info.vh) (Verilog) holds
+- [`include/atg_fmt_info.vh`](../include/atg_fmt_info.vh) (Verilog) holds
   the format property and per-format capability word table (section 8.5).
-- [`include/atg1_regs.h`](include/atg1_regs.h) (C) and
-  [`include/atg1_regs.vh`](include/atg1_regs.vh) (Verilog) hold
+- [`include/atg1_regs.h`](../include/atg1_regs.h) (C) and
+  [`include/atg1_regs.vh`](../include/atg1_regs.vh) (Verilog) hold
   vendor/implementation-internal ATG1 register definitions.
-- [`include/ghci_frame.h`](include/ghci_frame.h) and
-  [`include/ghci_packets.h`](include/ghci_packets.h) are legacy pre-1.0
+- [`include/ghci_frame.h`](../include/ghci_frame.h) and
+  [`include/ghci_packets.h`](../include/ghci_packets.h) are legacy pre-1.0
   / internal CP-firmware headers and are **non-normative** for GHCI 1.0.
 - `mk/gsi1asm.py`, `mk/gsi1dis.py`, and the reference execution and
   bit-exact arithmetic models (`gsi1model` and `gsi1fp`) cover the
@@ -693,7 +693,7 @@ register-write commands per draw call, the driver writes compact command packets
 that reference immutable, pre-baked `GhciPipelineState` objects and flat
 descriptor arrays located in shared memory.
 
-![GHCI 1.0 Command Flow](docs/svg/ghci_command_flow.svg)
+![GHCI 1.0 Command Flow](../docs/svg/ghci_command_flow.svg)
 
 ### 6.0 Command Execution Lifecycle
 
@@ -741,7 +741,7 @@ Every memory address inside a command packet belongs to one of three strictly de
 - If the kernel driver submits render or compute operations under Session 0, any referenced PSOs, descriptors, or buffers must be mapped into Session 0's GPU VA space via `CMD_VM_MAP(session_id = 0x0000, ...)` (or for all sessions via `session_id = 0xFFFF`). Before mapping, accesses to unmapped addresses in Session 0 trigger `kind 9 PAGE_FAULT`.
 - **Without an MMU (`CAP_MMU == 0`)**: Any configuration with `MEM_VRAM_SIZE != 0` MUST set `CAP_MMU == 1` (flat physical mode with local VRAM is not permitted in GHCI 1.0). When `CAP_MMU == 0` (`MEM_VRAM_SIZE == 0`), there is no `MMU == OFF` bringup phase; Session 0 exists from reset, and graphics, compute, transfer, query, `CMD_WRITE_MEM`, `CMD_WRITE_TIMESTAMP`, and `CMD_EXECUTE_COMMANDS` (when `CAP_SECONDARY_RING == 1`) are accepted immediately using flat physical addresses in $[0, \min(2^{\max(\text{VA\_BITS}, 32)}, \text{MEM\_HOST\_LIMIT}))$ when `MEM_HOST_LIMIT != 0`, or $[0, 2^{\max(\text{VA\_BITS}, 32)})$ when `MEM_HOST_LIMIT == 0` (§11.2). `CMD_VM_MAP` / `CMD_VM_UNMAP` (`0x10`, `0x11`) are accepted with `gpu_va == phys` (their meaning depends on `CAP_PROT`, §7.3, §11.6). `CMD_SESSION_OPEN`, `CMD_SESSION_CLOSE`, and `CMD_FAULT_LOG_SETUP` (`0x12`, `0x13`, `0x16`) are accepted when `CAP_PROT == 1` and raise `GHCI_FAULT_KIND_KICK_ABSENT` (Kind 2) when `CAP_PROT == 0` (no client session and no session fault exists). `CMD_VM_QUERY_PT_MEM` and `CMD_MMU_ENABLE` (`0x17`, `0x18`) always raise `KICK_ABSENT`. When `CAP_PROT == 0`, `CMD_BIND_SESSION` accepts `session_id == 0x0000` only (others raise `INVALID_OP`). Secondary command buffers submitted via `CMD_EXECUTE_COMMANDS` obey the exact same nesting, forbidden-command, alignment, and fault-discard rules as with the MMU (§11.6).
 
-![GHCI Command Execution Sequence](docs/svg/ghci_command_sequence.svg)
+![GHCI Command Execution Sequence](../docs/svg/ghci_command_sequence.svg)
 
 1. **State Baking:** Host shader/pipeline software compiles shader binaries into GSI1 ISA and builds immutable
    `GhciPipelineState` structures (128 bytes) and descriptor tables directly
@@ -829,7 +829,7 @@ packet). Packets are processed in strict in-order sequence by the Command Proces
 
 ### 7.2 Structured Command Opcodes (include/ghci_cmd.h)
 
-The canonical GHCI 1.0 structured command set is defined authoritatively by this specification (`ghci.md`), and mirrored in exact binary equivalence by [`include/ghci_cmd.h`](include/ghci_cmd.h):
+The canonical GHCI 1.0 structured command set is defined authoritatively by this specification (`ghci.md`), and mirrored in exact binary equivalence by [`include/ghci_cmd.h`](../include/ghci_cmd.h):
 
 | Opcode | Name | Size (dw) | Guard / Capability | Description |
 |:---:|:---|:---:|:---|:---|
@@ -886,7 +886,7 @@ The canonical GHCI 1.0 structured command set is defined authoritatively by this
 ### 7.3 Detailed Command Binary Specifications
 
 #### `CMD_QUERY_CAPS` (0x15)
-Writes up to `CAP_DWORDS` little-endian 32-bit capability dwords (`4 * CAP_DWORDS` bytes, where `CAP_DWORDS = 32 + FMT_COUNT`, §3.2.5) to host physical memory (5 dwords, 20 bytes, primary ring only), matching `GhciCmdQueryCaps` ([`include/ghci_cmd.h`](include/ghci_cmd.h)):
+Writes up to `CAP_DWORDS` little-endian 32-bit capability dwords (`4 * CAP_DWORDS` bytes, where `CAP_DWORDS = 32 + FMT_COUNT`, §3.2.5) to host physical memory (5 dwords, 20 bytes, primary ring only), matching `GhciCmdQueryCaps` ([`include/ghci_cmd.h`](../include/ghci_cmd.h)):
 - `dword 0`: Header (`opcode = 0x15`, `dwords = 5`, `flags = 0`)
 - `dword 1`: `dst_pa_lo` (64-bit host physical address or IOVA [31:0]; strictly 64-byte aligned, `[5:0] == 0`)
 - `dword 2`: `dst_pa_hi` (64-bit host physical address or IOVA [63:32])
@@ -934,7 +934,7 @@ Binds the index buffer for indexed draw calls.
 - *Out-of-Bounds Index Fetch*: `CMD_BIND_INDEX_BUFFER` does not carry a `size_bytes` bound; out-of-bounds index fetches are undefined (no fault guarantee).
 
 #### `CMD_BIND_DESCRIPTOR_TABLE` (0x23)
-Binds a texture (`32`-byte entries) or sampler (`16`-byte entries) descriptor table for graphics or compute draws/dispatches (4 dwords, 16 bytes) (§8.4, [`include/ghci_cmd.h`](include/ghci_cmd.h)):
+Binds a texture (`32`-byte entries) or sampler (`16`-byte entries) descriptor table for graphics or compute draws/dispatches (4 dwords, 16 bytes) (§8.4, [`include/ghci_cmd.h`](../include/ghci_cmd.h)):
 
 - `dword 0`: Header (`opcode = 0x23`, `dwords = 4`, `flags`: `[0]` `BIND_POINT` (`0 = Graphics`, `1 = Compute`), `[1]` `INVAL_CACHE` (`1` = invalidate TU descriptor cache before subsequent draws/dispatches), `[2]` `TABLE_KIND` (`0` = Texture descriptor table with 32B elements, `1` = Sampler descriptor table with 16B elements), `[15:3]` reserved `0`)
 - `dword 1`: `table_va[31:0]` (64-bit session GPU VA; 32B aligned when `TABLE_KIND == 0`, 16B aligned when `TABLE_KIND == 1`; `0` unbinds)
@@ -947,7 +947,7 @@ Binds a texture (`32`-byte entries) or sampler (`16`-byte entries) descriptor ta
   - Descriptor cache invalidation after modifying descriptor memory MUST use `CMD_BARRIER` with `GHCI_BARRIER_FLAG_INVAL_DESCRIPTOR` (`flags[5] == 1`) or `CMD_BIND_DESCRIPTOR_TABLE` with `flags[1] INVAL_CACHE == 1` (`CMD_FENCE` has no cache-invalidation flag). `CMD_SESSION_CLOSE(s)` invalidates entries for session `s`, and `CTRL.RESET` invalidates all entries.
 
 #### `CMD_SET_VIEWPORT` (0x24) & `CMD_SET_SCISSOR` (0x25)
-Dynamic state updates without pipeline recompilation, exactly matching `GhciCmdSetViewport` and `GhciCmdSetScissor` ([`include/ghci_cmd.h`](include/ghci_cmd.h)):
+Dynamic state updates without pipeline recompilation, exactly matching `GhciCmdSetViewport` and `GhciCmdSetScissor` ([`include/ghci_cmd.h`](../include/ghci_cmd.h)):
 
 - `CMD_SET_VIEWPORT` (7 dwords, 28 bytes):
   - `dword 0`: Header (`opcode = 0x24`, `dwords = 7`)
@@ -967,7 +967,7 @@ Dynamic state updates without pipeline recompilation, exactly matching `GhciCmdS
   - *Note*: GHCI 1.0 supports single-scissor rasterization (scissor index `0`).
 
 #### `CMD_SET_DYNAMIC_STATE` (0x26)
-Overrides fine-grained dynamic pipeline parameters using tagged state IDs (6 dwords, 24 bytes) ([`include/ghci_cmd.h`](include/ghci_cmd.h)):
+Overrides fine-grained dynamic pipeline parameters using tagged state IDs (6 dwords, 24 bytes) ([`include/ghci_cmd.h`](../include/ghci_cmd.h)):
 
 - `dword 0`: Header (`opcode = 0x26`, `dwords = 6`)
 - `dword 1`: `state_id` (`GHCI_DYNAMIC_STATE_*`)
@@ -1047,7 +1047,7 @@ Dispatches compute workgroups using parameters read from GPU memory (6 dwords, 2
 - `dword 5`: Reserved (0)
 
 #### `CMD_BEGIN_RENDER_PASS` (0x2B)
-Configures framebuffer attachments and hardware clear operations for a render pass (10 dwords, 40 bytes), matching `GhciCmdBeginRenderPass` ([`include/ghci_cmd.h`](include/ghci_cmd.h)):
+Configures framebuffer attachments and hardware clear operations for a render pass (10 dwords, 40 bytes), matching `GhciCmdBeginRenderPass` ([`include/ghci_cmd.h`](../include/ghci_cmd.h)):
 
 - `dword 0`: Header (`opcode = 0x2B`, `dwords = 10`)
 - `dword 1`: `render_pass_desc_va_lo` (64-bit GPU virtual address of `GhciRenderPassDesc` [31:0], 64-byte aligned)
@@ -1131,7 +1131,7 @@ CP pauses ring execution until memory fence value satisfies condition (5 dwords,
   The CP re-reads the waited memory address (bypassing GPU L1/L2 caches) at a minimum interval of `64` `GCLK` cycles (implementations may back off to longer intervals to reduce bus traffic). The awaited memory value MUST be written before the doorbell (`RING_WPTR`) update or by an earlier completed packet in the same primary ring. Waiting on a value to be written by a subsequent packet in the same ring stalls the ring permanently; because the watchdog pauses (`wdt_hold`) during `CMD_WAIT_FENCE` (§10), the hardware watchdog will not fire, and recovery relies on host kernel driver timeout detection and `CTRL.RESET`.
 
 #### `CMD_WRITE_TIMESTAMP` (0x35)
-Latches the 64-bit constant-rate `TIMESTAMP` counter (whose frequency is reported in `CMD_QUERY_CAPS` Word 30 `TIMESTAMP_HZ`) to memory at a designated pipeline stage (4 dwords, 16 bytes), matching `GhciCmdWriteTimestamp` ([`include/ghci_cmd.h`](include/ghci_cmd.h)):
+Latches the 64-bit constant-rate `TIMESTAMP` counter (whose frequency is reported in `CMD_QUERY_CAPS` Word 30 `TIMESTAMP_HZ`) to memory at a designated pipeline stage (4 dwords, 16 bytes), matching `GhciCmdWriteTimestamp` ([`include/ghci_cmd.h`](../include/ghci_cmd.h)):
 
 - `dword 0`: Header (`opcode = 0x35`, `dwords = 4`, `flags[0]`: `0` = session GPU VA, `1` = host physical DMA address [primary ring only, forbidden in secondary buffer])
 - `dword 1`: `dst_addr[31:0]` (64-bit address [31:0], 8-byte aligned)
@@ -1244,7 +1244,7 @@ Transfers an image surface slice to a linear buffer (10 dwords, 40 bytes):
 - `dword 9`: `format_and_flags` (`[7:0] format` (`GhciFormat`), `[8] tiled` (1 = optimal tiled, 0 = linear), `[31:9] reserved (0)`)
 
 #### `CMD_VM_MAP` (0x10)
-Maps backing physical/IOVA pages into a session's GPU virtual address space, or into the address space of every session; without an MMU it records the session ownership of a physical range in the `PROT` table (16 dwords, 64 bytes, primary ring only) ([`include/ghci_cmd.h`](include/ghci_cmd.h)):
+Maps backing physical/IOVA pages into a session's GPU virtual address space, or into the address space of every session; without an MMU it records the session ownership of a physical range in the `PROT` table (16 dwords, 64 bytes, primary ring only) ([`include/ghci_cmd.h`](../include/ghci_cmd.h)):
 - `dword 0`: Header (`opcode = 0x10`, `dwords = 16`, `flags = 0`)
 - `dword 1`: `session_id` (`[15:0]`: `0x0000` Session 0, `0x0001..0xFFFE` client session, `0xFFFF` (`GHCI_SESSION_ALL`) all sessions; `[31:16]` reserved `0` — non-zero raises `GHCI_FAULT_KIND_INVALID_OP`)
 - `dword 2`: `flags` (`[4:0]`: `GHCI_VM_FLAG_*` (`[0]` Read, `[1]` Write, `[2]` Exec, `[3]` Coherent, `[4]` WC); `[31:5]` reserved `0` — non-zero raises `GHCI_FAULT_KIND_INVALID_OP`; target memory is determined solely by `phys` per §11.3)
@@ -1322,7 +1322,7 @@ Sets active session context for subsequent draw/dispatch commands in ring (2 dwo
 - **State Reset & Render Pass Rule**: `CMD_BIND_SESSION` resets all bound pipeline/draw state (active graphics/compute PSOs, vertex/index buffers, descriptor tables, viewport, scissor, dynamic state, constant bank `= 0`, and any active query) to reset defaults; the driver re-emits state after every `CMD_BIND_SESSION`. Issuing `CMD_BIND_SESSION` inside an open render pass (between `CMD_BEGIN_RENDER_PASS` and `CMD_END_RENDER_PASS`) raises `GHCI_FAULT_KIND_INVALID_OP` (Kind 1).
 
 #### `CMD_FAULT_LOG_SETUP` (0x16)
-Configures or disables the 32-byte client session fault log ring (7 dwords, 28 bytes, primary ring only; requires `CAP_MMU == 1 || CAP_PROT == 1`, otherwise `KICK_ABSENT`, since without either there are no session faults) ([`include/ghci_cmd.h`](include/ghci_cmd.h)):
+Configures or disables the 32-byte client session fault log ring (7 dwords, 28 bytes, primary ring only; requires `CAP_MMU == 1 || CAP_PROT == 1`, otherwise `KICK_ABSENT`, since without either there are no session faults) ([`include/ghci_cmd.h`](../include/ghci_cmd.h)):
 - `dword 0`: Header (`opcode = 0x16`, `dwords = 7`, `flags`: `[0]` `ENABLE`, `[8]` `COMP_WRITE`, others `0`)
 - `dword 1-2`: `ring_pa[63:0]` (32-byte aligned host PA / IOVA; ignored when `ENABLE == 0`)
 - `dword 3`: `capacity_entries` (power of 2 `>= 2` when `ENABLE == 1`; `0` when `ENABLE == 0`)
@@ -1368,7 +1368,7 @@ Loads constant dwords directly into on-chip shader constant bank $c[0..511]$ (3+
 - The constant bank is a single bank shared by the graphics and compute bind points (it is not per bind point; §8.4). `CMD_LOAD_CONST` affects only draws and dispatches submitted after it; earlier draws and dispatches, even if still executing, observe the values from before the load.
 
 #### `CMD_BEGIN_QUERY` (0x36) & `CMD_END_QUERY` (0x37)
-Controls hardware occlusion query sample counting (4 dwords, 16 bytes), matching `GhciCmdQuery` ([`include/ghci_cmd.h`](include/ghci_cmd.h)):
+Controls hardware occlusion query sample counting (4 dwords, 16 bytes), matching `GhciCmdQuery` ([`include/ghci_cmd.h`](../include/ghci_cmd.h)):
 - `dword 0`: Header (`opcode = 0x36` or `0x37`, `dwords = 4`)
 - `dword 1`: `query_pool_va_lo` (64-bit session GPU virtual address of query result pool [31:0], 8-byte aligned)
 - `dword 2`: `query_pool_va_hi` (64-bit session GPU virtual address [63:32])
@@ -1382,7 +1382,7 @@ Controls hardware occlusion query sample counting (4 dwords, 16 bytes), matching
   2. **Cross-Session Reset Rule**: Any intervening session switch while a query is active resets the active query state to prevent cross-session data leakage; the resulting sample count reported by `CMD_END_QUERY` for an interrupted query is 0 or undefined.
 
 #### `CMD_WRITE_MEM` (0x3C)
-Writes a 32-bit or 64-bit immediate value to a session GPU virtual address (5 dwords, 20 bytes; valid in both the primary ring and secondary command buffers), matching `GhciCmdWriteMem` ([`include/ghci_cmd.h`](include/ghci_cmd.h)):
+Writes a 32-bit or 64-bit immediate value to a session GPU virtual address (5 dwords, 20 bytes; valid in both the primary ring and secondary command buffers), matching `GhciCmdWriteMem` ([`include/ghci_cmd.h`](../include/ghci_cmd.h)):
 - `dword 0`: Header (`opcode = 0x3C`, `dwords = 5`, `flags = hdr[31:16]`):
   - `flags[1:0]` `stage`:
     - `0` (`GHCI_WRITE_MEM_STAGE_TOP`): Executes at top of pipe, after the bus write responses for all prior CP-issued memory writes (`CMD_WRITE_TIMESTAMP`, `CMD_END_QUERY`, earlier `CMD_WRITE_MEM`, and `CMD_FENCE`) have completed.
@@ -1417,7 +1417,7 @@ Configures display enable, soft-reset, and test-pattern state (6 dwords, 24 byte
 - `dword 4-5`: `comp_val[63:0]` (`comp_val[63:56]` must be `0` if `COMP_WRITE == 1`)
 
 ##### `CMD_FLIP` (0x51)
-Queues a Plane 0 (primary scanout) or Plane 1 (hardware cursor) framebuffer flip (10 dwords, 40 bytes, DSQ control/flip queues) ([`include/ghci_cmd.h`](include/ghci_cmd.h)):
+Queues a Plane 0 (primary scanout) or Plane 1 (hardware cursor) framebuffer flip (10 dwords, 40 bytes, DSQ control/flip queues) ([`include/ghci_cmd.h`](../include/ghci_cmd.h)):
 - `dword 0`: Header (`opcode = 0x51`, `dwords = 10`, `flags = 0`)
 - `dword 1`: `display_id`
 - `dword 2-3`: `base[63:0]` (64-byte aligned physical scanout address: `[5:0] == 0`, in local VRAM or `< HOST_LIMIT`; non-64B-aligned raises `INVALID_OP` at decode)
@@ -1538,7 +1538,7 @@ immutable data structures**:
 ### 8.2 Immutable Pipeline State Object (`GhciPipelineState`)
 
 The `GhciPipelineState` structure is exactly 128 bytes (aligned to 64 or 128
-bytes) ([`include/ghci_cmd.h`](include/ghci_cmd.h)):
+bytes) ([`include/ghci_cmd.h`](../include/ghci_cmd.h)):
 
 | Byte Offset | Dword | Field Name | Type | Description |
 | --- | :---: | --- | --- | --- |
@@ -1601,7 +1601,7 @@ Each attribute entry (`GhciVertexAttribute`, 4 bytes / 32 bits) is packed as fol
 - `[12] input_rate`: Input rate (`0` = Per-Vertex, `1` = Per-Instance).
 - `[31:13] offset`: Byte offset within vertex buffer (0..524,287 bytes, 512 KiB range).
 
-Helper macro (`GHCI_VERTEX_ATTR_PACK`, with `GHCI_MAKE_VERTEX_ATTR` as an alias in [`include/ghci_cmd.h`](include/ghci_cmd.h)):
+Helper macro (`GHCI_VERTEX_ATTR_PACK`, with `GHCI_MAKE_VERTEX_ATTR` as an alias in [`include/ghci_cmd.h`](../include/ghci_cmd.h)):
 ```c
 #define GHCI_MAKE_VERTEX_ATTR(fmt, bind, rate, off) \
     GHCI_VERTEX_ATTR_PACK(fmt, bind, rate, off)
@@ -1856,7 +1856,7 @@ Textures are configured through `GhciTextureDescriptor.dimension` (`0x19`) and l
 - **Mipmaps:** Supports `1` to `MAX_MIP_LEVELS` (`CMD_QUERY_CAPS` Word 27`[3:0]`; `0` or `> MAX_MIP_LEVELS` raises `GHCI_FAULT_KIND_INVALID_OP`). Each level $l$ extent is $\max(1, \text{size} \gg l)$.
 - **Multisampling (MSAA):** Supports 1, 2, and 4 samples per texel (`sample_count`). Any texture with `sample_count > 1` requires `CAP_MSAA == 1`, `mip_levels == 1`, `dimension == 1` (2D), `TILED == 0` (linear), and a non-block format (`_BLK` forbidden), raising `GHCI_FAULT_KIND_INVALID_OP` otherwise. MSAA rows interleave all samples per texel across an even-aligned width: $\text{row\_bytes} = \text{roundup}(\text{width}, 2) \times \text{sample\_count} \times \text{ps}$.
 - **Tiling Layouts:**
-  - `flags[0] = 0` is **Linear** (normative packed-texel row layout, matching [`include/ghci_layout.h`](include/ghci_layout.h)):
+  - `flags[0] = 0` is **Linear** (normative packed-texel row layout, matching [`include/ghci_layout.h`](../include/ghci_layout.h)):
     - Uncompressed single-sample level $l$: $\text{row\_bytes}_l = \text{roundup}(w_l, 2^{\text{ROW\_ALIGN\_LOG2}}) \times \text{ps}$ (where `ROW_ALIGN_LOG2` is in texels; attachments use `ROW_ALIGN_LOG2 >= 1` for 2-texel quad alignment).
     - Block-compressed (`4x4` `_BLK`) level $l$: $\text{row\_bytes}_l = \lceil w_l / 4 \rceil \times B$ bytes per block row, with $\lceil h_l / 4 \rceil$ block rows.
     - Plane (one 2D slice of level $l$): $\text{plane\_bytes}_l = \text{roundup}(\text{rows}_l \times \text{row\_bytes}_l, 64)$.
@@ -1865,7 +1865,7 @@ Textures are configured through `GhciTextureDescriptor.dimension` (`0x19`) and l
 - **Subresource Placement:** Stored contiguously by array layer (1D/2D/Cube arrays): Layer 0 contains Mip 0, Mip 1, Mip 2... back-to-back, followed by Layer 1 at `slice_pitch_bytes` (the sum of all levels' bytes in one layer). For 3D images, each level's $d_l$ slices are stored contiguously back-to-back.
 - **Depth/Stencil Formats:** Interleaved packed pixels. D24S8 is 32-bit (depth in `[23:0]`, stencil in `[31:24]`). D32S8 is 64-bit (float32 depth in `[31:0]`, uint8 stencil in `[39:32]`).
 - **Memory Alignment:** Image base addresses and each 2D slice/plane are aligned to 64 bytes (`GHCI_LAYOUT_ALIGN = 64`).
-- **Normative Source:** This section and [`include/ghci_layout.h`](include/ghci_layout.h) together form the normative definition of linear image layout for drivers and hardware.
+- **Normative Source:** This section and [`include/ghci_layout.h`](../include/ghci_layout.h) together form the normative definition of linear image layout for drivers and hardware.
 
 ### 8.6 Hardware Limits and Standard Architectural Constants
 
@@ -2077,7 +2077,7 @@ single physical DRAM pool over an AXI4-coherent interconnect. The GPU Command
 Processor integrates an autonomous hardware page table walker and unified L1/L2
 TLBs, enabling complete zero-copy resource sharing:
 
-![GHCI UMA System Architecture](docs/svg/ghci_uma_system.svg)
+![GHCI UMA System Architecture](../docs/svg/ghci_uma_system.svg)
 
 - **Zero-Copy Pipeline Objects:** Pipeline state structures (`GhciPipelineState`),
   descriptor tables, and vertex buffers are shared directly without staging copies.
@@ -2093,7 +2093,7 @@ TLBs, enabling complete zero-copy resource sharing:
 On discrete GPU platforms, the GPU operates as a PCIe endpoint device with
 dedicated high-bandwidth local memory (VRAM):
 
-![GHCI Discrete System Architecture](docs/svg/ghci_discrete_system.svg)
+![GHCI Discrete System Architecture](../docs/svg/ghci_discrete_system.svg)
 
 - **BAR0 MMIO Window:** 128 KiB physical window (with all control-path registers and fixed-offset windows `0x000..0x1FF` residing entirely within the first 4 KiB host physical page) mapped into host physical address space for doorbells, configuration, and interrupt control.
 - **Bus Master DMA:** The GPU's autonomous DMA engine fetches ring packets and
