@@ -43,7 +43,7 @@ output reg pair,
 output reg side,
 output reg need_pk,
 output reg need_sg,
-output reg need_sa,
+output reg resv,
 output reg tex	/* texl/texb/texf: four destinations */
 );
 `include "atg_su_uop.vh"
@@ -78,7 +78,7 @@ wire rm_ok = f3 != 3'd5 && f3 != 3'd6;
 		side = 1'b0;
 		need_pk = 1'b0;
 		need_sg = 1'b0;
-		need_sa = 1'b0;
+		resv = 1'b0;
 		tex = 1'b0;
 		case (opc)
 		7'b0110011: if (OTHER_ONLY == 0) begin	/* OP */

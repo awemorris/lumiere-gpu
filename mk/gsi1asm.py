@@ -5,7 +5,7 @@
 #   gsi1asm.py SRC.s -o OUT.hex          one 32-bit word per line (word0, word1, ...),
 #                                        for $readmemh; code only, no header
 #   gsi1asm.py SRC.s -o OUT.bin --bin    the GHCI_PROGRAM binary (§3.4.4 header + code)
-#   gsi1asm.py --dec-table OUT           the decode vectors of sim/tb/atg_su_dec_tb.v
+#   gsi1asm.py --dec-table OUT           the decode vectors of sim/tb-us+/atg_su_dec_tb.v
 #
 # As a module: encode(text) -> list of 64-bit words, decode(word, cfg) -> uop.
 # The op codes and uop field positions are those of include/atg_su_uop.vh.
@@ -182,7 +182,7 @@ def bits(v, lo, n):
 
 
 # ---------------------------------------------------------------------------
-# Decode (the reference for atg_su_dec).  cfg = dict(NREGS, PACKED, SUBGROUP, HAS_SA).
+# Decode (the reference for atg_su_dec).  cfg = dict(NREGS, PACKED, SUBGROUP, MS4).
 
 def decode_fields(w):
     """The instruction's fields that do not depend on the opcode."""
@@ -338,7 +338,7 @@ def decode(w, cfg):
             ill = True
         if e.get("ms4") and not cfg["MS4"]:
             ill = True
-        if e["unit"] == U_RQ and not cfg["HAS_SA"]:
+        if e["unit"] == U_RQ:
             ill = True
         srcs = [s for s, u in ((d["rs1"], u1), (d["rs2"], u2), (d["rs3"], u3)) if u]
         if pair:
@@ -350,8 +350,7 @@ def decode(w, cfg):
         rqs = any(s == 63 for s in srcs)
         for s in srcs:
             if s == 63:
-                if not cfg["HAS_SA"]:
-                    ill = True
+                ill = True
             elif s < 64 and s >= cfg["NREGS"]:
                 ill = True
         ndst = e.get("ndst", 1) if wrd else 0
@@ -360,8 +359,7 @@ def decode(w, cfg):
             if d["rd"] >= 64:
                 ill = True
             elif d["rd"] == 63:
-                if not cfg["HAS_SA"] or e["cls"] != C_A or ndst != 1:
-                    ill = True
+                ill = True
             elif d["rd"] + ndst > cfg["NREGS"] or d["rd"] + ndst > 63:
                 ill = True
     if ill:
@@ -648,10 +646,10 @@ def header(words, stage=2, nregs=32):
 
 
 # ---------------------------------------------------------------------------
-# The decode table for sim/tb/atg_su_dec_tb.v.
+# The decode table for sim/tb-us+/atg_su_dec_tb.v.
 
-CFGS = [dict(NREGS=32, PACKED=0, SUBGROUP=0, HAS_SA=0, MS4=0),
-        dict(NREGS=64, PACKED=1, SUBGROUP=1, HAS_SA=1, MS4=1)]
+CFGS = [dict(NREGS=32, PACKED=0, SUBGROUP=0, MS4=0),
+        dict(NREGS=64, PACKED=1, SUBGROUP=1, MS4=1)]
 
 
 def dec_table(path, seed=1):

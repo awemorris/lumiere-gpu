@@ -72,7 +72,6 @@ run "atg_top (KC705 raster/compute, 4 SUs)" --top-module atg_top $kc $kcsu -GNSU
 # The SU of NPHYS 8 (the ASIC's and a larger FPGA's) in the same shape.
 kcsu8=$(echo "$kcsu" | sed 's/-GSU_NPHYS=4 -GSU_GRP_W=3/-GSU_NPHYS=8 -GSU_GRP_W=2/')
 run "atg_top (KC705, 1 SU of NPHYS 8)" --top-module atg_top $kc $kcsu8 -GNSU=1
-run "atg_top (SA reserved: 1 SU + atg_sa)" --top-module atg_top $kc -GNSU=1 -GHAS_SA=1
 # The board tops, with lint-only stand-ins for the Xilinx primitives
 # (sim/lint/xilinx_stubs.v).  PINMISSING: primitive pins left open on
 # purpose; PINCONNECTEMPTY: atg_top outputs a board does not use.

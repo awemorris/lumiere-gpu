@@ -30,7 +30,6 @@ module atg_su_fabric_n1 #(
 	parameter PACKED = 0,
 	parameter PK_SHARED = 0,
 	parameter SUBGROUP = 0,
-	parameter HAS_SA = 0,
 	parameter MS4 = 0,
 	parameter HAS_MESH = 0,
 	parameter LDS_BYTES = 4096,
@@ -175,23 +174,12 @@ module atg_su_fabric_n1 #(
 	input wire [31:0] at_old,
 	input wire at_error,
 
-	/* Mesh / SA (SU 0) */
+	/* Mesh (SU 0) */
 	output wire su0_mesh_valid,
 	input wire su0_mesh_ready,
 	output wire [701:0] su0_mesh_tri,
 	output wire su0_mesh_last,
 	output wire [15:0] su0_mesh_id,
-	output wire su0_sa_push_valid,
-	input wire su0_sa_push_ready,
-	output wire [NPHYS*32-1:0] su0_sa_push_data,
-	input wire su0_sa_pop_valid,
-	output wire su0_sa_pop_ready,
-	input wire [NPHYS*32-1:0] su0_sa_pop_data,
-	output wire su0_sa_ctl_valid,
-	output wire [31:0] su0_sa_ctl_data,
-	input wire [31:0] su0_sa_qstat,
-	input wire [31:0] su0_sa_stat,
-	input wire [31:0] su0_sa_qtag,
 
 	/* Status */
 	output wire busy,
@@ -249,7 +237,7 @@ module atg_su_fabric_n1 #(
 		.NPHYS(NPHYS), .NWARPS(NWARPS), .WARP_W(WARP_W), .GRP_W(GRP_W),
 		.NREGS(NREGS), .SB_ENTRIES(SB_ENTRIES), .SBE_W(SBE_W), .NSU(1),
 		.SU_INDEX(0), .FRAG_RESERVE(FRAG_RESERVE), .PACKED(PACKED),
-		.PK_SHARED(PK_SHARED), .SUBGROUP(SUBGROUP), .HAS_SA(HAS_SA), .MS4(MS4),
+		.PK_SHARED(PK_SHARED), .SUBGROUP(SUBGROUP), .MS4(MS4),
 		.HAS_MESH(HAS_MESH), .LDS_BYTES(LDS_BYTES), .PT_ENTRIES(PT_ENTRIES),
 		.VARY_WORDS(VARY_WORDS), .ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES),
 		.LINE_SHIFT(LINE_SHIFT), .MRT_COUNT(MRT_COUNT), .DUAL_SOURCE(DUAL_SOURCE),
@@ -296,12 +284,6 @@ module atg_su_fabric_n1 #(
 		.at_valid(at_valid), .at_stage(at_stage), .at_ready(at_ready),
 		.at_op(at_op), .at_addr(at_addr), .at_a(at_a), .at_b(at_b),
 		.at_rsp_valid(at_rsp_valid), .at_old(at_old), .at_error(at_error),
-		.sa_push_valid(su0_sa_push_valid), .sa_push_ready(su0_sa_push_ready),
-		.sa_push_data(su0_sa_push_data),
-		.sa_pop_valid(su0_sa_pop_valid), .sa_pop_ready(su0_sa_pop_ready),
-		.sa_pop_data(su0_sa_pop_data),
-		.sa_ctl_valid(su0_sa_ctl_valid), .sa_ctl_data(su0_sa_ctl_data),
-		.sa_qstat(su0_sa_qstat), .sa_stat(su0_sa_stat), .sa_qtag(su0_sa_qtag),
 		.busy(t_busy), .scrub_busy(t_scrub_busy), .fault(t_fault),
 		.fault_kind(t_fault_kind), .fault_addr(t_fault_addr), .fault_stage(t_fault_stage), .fault_wr(t_fault_wr), .fsm(fsm0)
 	);

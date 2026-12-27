@@ -30,7 +30,6 @@ module atg_su_fabric_n2 #(
 	parameter PACKED = 0,
 	parameter PK_SHARED = 0,
 	parameter SUBGROUP = 0,
-	parameter HAS_SA = 0,
 	parameter MS4 = 0,
 	parameter HAS_MESH = 0,
 	parameter LDS_BYTES = 4096,
@@ -174,23 +173,12 @@ input wire at_rsp_valid,
 input wire [31:0] at_old,
 input wire at_error,
 
-	/* Mesh / SA (SU 0) */
+	/* Mesh (SU 0) */
 output wire su0_mesh_valid,
 input wire su0_mesh_ready,
 output wire [701:0] su0_mesh_tri,
 output wire su0_mesh_last,
 output wire [15:0] su0_mesh_id,
-output wire su0_sa_push_valid,
-input wire su0_sa_push_ready,
-output wire [NPHYS*32-1:0] su0_sa_push_data,
-input wire su0_sa_pop_valid,
-output wire su0_sa_pop_ready,
-input wire [NPHYS*32-1:0] su0_sa_pop_data,
-output wire su0_sa_ctl_valid,
-output wire [31:0] su0_sa_ctl_data,
-input wire [31:0] su0_sa_qstat,
-input wire [31:0] su0_sa_stat,
-input wire [31:0] su0_sa_qtag,
 
 	/* Status */
 output wire busy,
@@ -280,16 +268,13 @@ wire w_at_err;
 wire u_m1_v, u_m1_l;
 wire [701:0] u_m1_t;
 wire [15:0] u_m1_i;
-wire u_sa1_pv, u_sa1_pr, u_sa1_cv;
-wire [NPHYS*32-1:0] u_sa1_pd;
-wire [31:0] u_sa1_cd;
 
 	/* SU 0 (West) */
 	atg_su_tile #(
 		.NPHYS(NPHYS), .NWARPS(NWARPS), .WARP_W(WARP_W), .GRP_W(GRP_W),
 		.NREGS(NREGS), .SB_ENTRIES(SB_ENTRIES), .SBE_W(SBE_W), .NSU(2),
 		.SU_INDEX(0), .FRAG_RESERVE(FRAG_RESERVE), .PACKED(PACKED),
-		.PK_SHARED(PK_SHARED), .SUBGROUP(SUBGROUP), .HAS_SA(HAS_SA), .MS4(MS4),
+		.PK_SHARED(PK_SHARED), .SUBGROUP(SUBGROUP), .MS4(MS4),
 		.HAS_MESH(HAS_MESH), .LDS_BYTES(LDS_BYTES), .PT_ENTRIES(PT_ENTRIES),
 		.VARY_WORDS(VARY_WORDS), .ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES),
 		.LINE_SHIFT(LINE_SHIFT), .MRT_COUNT(MRT_COUNT), .DUAL_SOURCE(DUAL_SOURCE),
@@ -335,10 +320,6 @@ wire [31:0] u_sa1_cd;
 		.at_op(c_at_op[0*4 +: 4]), .at_addr(c_at_addr[0*(ADDR_W-2) +: (ADDR_W-2)]),
 		.at_a(c_at_a[0*32 +: 32]), .at_b(c_at_b[0*32 +: 32]),
 		.at_rsp_valid(c_at_rsp_v[0]), .at_old(w_at_old), .at_error(w_at_err),
-		.sa_push_valid(su0_sa_push_valid), .sa_push_ready(su0_sa_push_ready), .sa_push_data(su0_sa_push_data),
-		.sa_pop_valid(su0_sa_pop_valid), .sa_pop_ready(su0_sa_pop_ready), .sa_pop_data(su0_sa_pop_data),
-		.sa_ctl_valid(su0_sa_ctl_valid), .sa_ctl_data(su0_sa_ctl_data),
-		.sa_qstat(su0_sa_qstat), .sa_stat(su0_sa_stat), .sa_qtag(su0_sa_qtag),
 		.busy(s_busy[0]), .scrub_busy(s_scrub_busy[0]), .fault(s_fault[0]),
 		.fault_kind(s_fkind0), .fault_addr(s_faddr0), .fault_stage(s_fstage0), .fault_wr(s_fwr[0]), .fsm(fsm0)
 	);
@@ -348,7 +329,7 @@ wire [31:0] u_sa1_cd;
 		.NPHYS(NPHYS), .NWARPS(NWARPS), .WARP_W(WARP_W), .GRP_W(GRP_W),
 		.NREGS(NREGS), .SB_ENTRIES(SB_ENTRIES), .SBE_W(SBE_W), .NSU(2),
 		.SU_INDEX(1), .FRAG_RESERVE(FRAG_RESERVE), .PACKED(PACKED),
-		.PK_SHARED(PK_SHARED), .SUBGROUP(SUBGROUP), .HAS_SA(HAS_SA), .MS4(MS4),
+		.PK_SHARED(PK_SHARED), .SUBGROUP(SUBGROUP), .MS4(MS4),
 		.HAS_MESH(HAS_MESH), .LDS_BYTES(LDS_BYTES), .PT_ENTRIES(PT_ENTRIES),
 		.VARY_WORDS(VARY_WORDS), .ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES),
 		.LINE_SHIFT(LINE_SHIFT), .MRT_COUNT(MRT_COUNT), .DUAL_SOURCE(DUAL_SOURCE),
@@ -393,10 +374,6 @@ wire [31:0] u_sa1_cd;
 		.at_op(c_at_op[1*4 +: 4]), .at_addr(c_at_addr[1*(ADDR_W-2) +: (ADDR_W-2)]),
 		.at_a(c_at_a[1*32 +: 32]), .at_b(c_at_b[1*32 +: 32]),
 		.at_rsp_valid(c_at_rsp_v[1]), .at_old(w_at_old), .at_error(w_at_err),
-		.sa_push_valid(u_sa1_pv), .sa_push_ready(1'b0), .sa_push_data(u_sa1_pd),
-		.sa_pop_valid(1'b0), .sa_pop_ready(u_sa1_pr), .sa_pop_data({(NPHYS*32){1'b0}}),
-		.sa_ctl_valid(u_sa1_cv), .sa_ctl_data(u_sa1_cd),
-		.sa_qstat(32'd0), .sa_stat(32'd0), .sa_qtag(32'd0),
 		.busy(s_busy[1]), .scrub_busy(s_scrub_busy[1]), .fault(s_fault[1]),
 		.fault_kind(s_fkind1), .fault_addr(s_faddr1), .fault_stage(s_fstage1), .fault_wr(s_fwr[1]), .fsm(fsm1_unused)
 	);
@@ -599,7 +576,7 @@ assign fault_wr = b_fault[0] ? b_fwr[0] : (b_fault[1] ? b_fwr[1] : 1'b0);
 
 wire unused_ok = &{1'b0, pt_rd, pt_idx, pt_word, pt_free, pt_free_idx,
 		u_rep0_idle, u_rep1_idle, u_rt2_idle, fsm1_unused,
-		u_m1_v, u_m1_l, u_m1_t, u_m1_i, u_sa1_pv, u_sa1_pr, u_sa1_pd, u_sa1_cv, u_sa1_cd};
+		u_m1_v, u_m1_l, u_m1_t, u_m1_i};
 endmodule
 
 `default_nettype wire

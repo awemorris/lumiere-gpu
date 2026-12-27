@@ -58,10 +58,6 @@ CONFIG_SU_ENABLE_SFU     ?= 1
 # CONFIG_SU_LDS_KB: Workgroup Local Data Share (shared memory) size in KB: 0, 1, 2, 4, 16. Default: 4.
 CONFIG_SU_LDS_KB         ?= 4
 
-# CONFIG_SU_ENABLE_SA: Systolic Tensor Accelerator attachment.
-#   1: Enabled (AI/GEMM coprocessor attached to SU), 0: Disabled.
-CONFIG_SU_ENABLE_SA      ?= 0
-
 # CONFIG_SU_ENABLE_MESH: VK_EXT_mesh_shader capability (Task & Mesh Shaders).
 #   1: Enabled, 0: Disabled.
 CONFIG_SU_ENABLE_MESH    ?= 0

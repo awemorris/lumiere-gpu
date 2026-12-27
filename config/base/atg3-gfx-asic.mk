@@ -22,7 +22,6 @@ CONFIG_SU_ENABLE_FP16          = 1
 CONFIG_SU_ENABLE_SUBGROUP      = 1
 CONFIG_SU_ENABLE_SFU           = 1
 CONFIG_SU_LDS_KB               = 16
-CONFIG_SU_ENABLE_SA            = 0
 CONFIG_SU_ENABLE_MESH          = 0
 
 # 2. Rasterizer (RX)

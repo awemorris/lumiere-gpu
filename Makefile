@@ -223,9 +223,6 @@ ifeq ($(CONFIG_SU_ENABLE_SFU),1)
 	@echo "\`define CFG_ENABLE_SFU 1" >> $@
 endif
 	@echo "\`define CFG_SU_LDS_KB $(CONFIG_SU_LDS_KB)" >> $@
-ifeq ($(CONFIG_SU_ENABLE_SA),1)
-	@echo "\`define CFG_ENABLE_SA 1" >> $@
-endif
 ifeq ($(CONFIG_SU_ENABLE_MESH),1)
 	@echo "\`define CFG_ENABLE_MESH 1" >> $@
 endif

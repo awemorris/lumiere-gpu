@@ -62,7 +62,6 @@ module atg_cp_ctl #(
 	parameter C_TU = 4,
 	parameter C_ROP = 5,
 	parameter C_ATOM = 6,
-	parameter C_SA = 7,
 	parameter C_DC = 8'hFF,
 	parameter C_SU = 8,
 	parameter HAS_PROT = 0,
@@ -583,8 +582,7 @@ module atg_cp_ctl #(
 			c_vf     = (C_VF != C_TU) && (client == C_VF[7:0]);
 			c_tu     = (C_TU != C_ROP) && (client == C_TU[7:0]);
 			c_rop    = (C_ROP != C_ATOM) && (client == C_ROP[7:0]);
-			c_pre_su = ((C_ATOM != C_SA) && (client == C_ATOM[7:0])) ||
-			           ((C_SA != C_DC) && (client == C_SA[7:0]));
+			c_pre_su = (C_ATOM != C_DC) && (client == C_ATOM[7:0]);
 			c_dc     = (DC_CLIENT != 8'hFF) && (client == DC_CLIENT[7:0]);
 			u_blt    = !c0 && c1;
 			u_vf     = !c0 && !c1 && !c_cpu && c_vf;
@@ -880,8 +878,7 @@ module atg_cp_ctl #(
 	wire mmu_cup_c  = ((C_VF != C_TU) && (mmu_fault_client == C_VF[7:0])) ||
 		((C_TU != C_ROP) && (mmu_fault_client == C_TU[7:0])) ||
 		((C_ROP != C_ATOM) && (mmu_fault_client == C_ROP[7:0])) ||
-		((C_ATOM != C_SA) && (mmu_fault_client == C_ATOM[7:0])) ||
-		((C_SA != C_DC) && (mmu_fault_client == C_SA[7:0]));
+		((C_ATOM != C_DC) && (mmu_fault_client == C_ATOM[7:0]));
 	wire mmu_cdc_c  = (DC_CLIENT != 8'hFF) && (mmu_fault_client == DC_CLIENT[7:0]);
 	wire mmu_unit_nz_c = !mmu_c0_c && (mmu_c1_c || (!mmu_ccpu_c && (mmu_cup_c || !mmu_cdc_c)));
 	wire f_mc_nz_c = mmu_flt_b[0] ?

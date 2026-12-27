@@ -7,7 +7,7 @@
 
 /*
  * atg_kc705_top: The KC705 board top configuration (design §3.6,
- * §3.7; no SA): CP with CPU, NSU SUs (NPHYS 8, NREGS 64), VF, RX, TU,
+ * §3.7): CP with CPU, NSU SUs (NPHYS 8, NREGS 64), VF, RX, TU,
  * ROP, BLT, MC on MIG DDR3, the DC inside the GPU (atg_top's HAS_DISP,
  * ADV7511 parallel output), the JTAG register bridge, and the PCIe
  * endpoint (docs/ghci.md section 15.2): BAR0 the register

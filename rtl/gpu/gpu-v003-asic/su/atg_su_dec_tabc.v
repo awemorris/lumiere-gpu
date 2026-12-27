@@ -46,7 +46,7 @@ module atg_su_dec_tabc #(
 	output reg side,
 	output reg need_pk,
 	output reg need_sg,
-	output reg need_sa,
+	output reg resv,
 	output reg tex	/* texl/texb/texf: four destinations */
 );
 `include "atg_su_uop.vh"
@@ -161,7 +161,7 @@ module atg_su_dec_tabc #(
 		side = 1'b0;
 		need_pk = 1'b0;
 		need_sg = 1'b0;
-		need_sa = 1'b0;
+		resv = 1'b0;
 		tex = 1'b0;
 		case (opc)
 		7'b0001011: begin	/* custom-0: memory, synchronisation */
@@ -436,7 +436,7 @@ module atg_su_dec_tabc #(
 				unit = ATG_UNIT_RQ;
 				op = ATG_RQ_SACTL;
 				use1 = 1'b1;
-				need_sa = 1'b1;
+				resv = 1'b1;
 			end
 			default: ;	/* nop */
 			endcase

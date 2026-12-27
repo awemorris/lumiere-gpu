@@ -409,7 +409,6 @@ module atg_zcu106_top #(
 		.HAS_TU(`ifdef CFG_HAS_TU (`CFG_HAS_TU != 0) `else 1 `endif),
 		.HAS_ROP(`ifdef CFG_HAS_ROP (`CFG_HAS_ROP != 0) `else 1 `endif),
 		.HAS_BLT(`ifdef CFG_HAS_BLT (`CFG_HAS_BLT != 0) `else 0 `endif),
-		.HAS_SA(0),
 		.EXT_CLIENT(0),
 		.HAS_JTAG(0),
 		.HAS_DISP(`ifdef CFG_HAS_DISP (`CFG_HAS_DISP != 0) `else 1 `endif),

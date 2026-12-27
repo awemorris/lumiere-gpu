@@ -386,7 +386,7 @@ module atg_su_opd #(
 	 * every cycle's a_last is just (a_is_last_r && a_pass_done) — shallower
 	 * than comparing a_grp_b_r == G-1 — with zero combinational path from q_exec.
 	 * Guarded instructions (EXEC unit, subgroup ops shfl/vote/ballot, mesh export
-	 * imm[9], rq/SA ops) or instructions loaded while an EXEC update for the same
+	 * imm[9], rq ops) or instructions loaded while an EXEC update for the same
 	 * warp is still in Stage A/B or atg_su_exec s1..s3 (exec_pend) run all G
 	 * groups 0..G-1.
 	 * Note on warp launch: in atg_su, init_valid -> first i_valid for that warp
