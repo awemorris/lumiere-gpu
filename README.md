@@ -64,8 +64,7 @@ work goes here, and it is the GPU of the Moonphaser SoC.
 - To keep a copy that will not change: **ATG1**.
 
 The internal design is described separately from the host interface in
-[`spec/atg3.md`](spec/atg3.md) (it covers the `v001` RTL and the `v003`
-updates).
+[`spec/atg3.md`](spec/atg3.md) (it describes ATG3).
 
 ### Moonphaser SoC
 
