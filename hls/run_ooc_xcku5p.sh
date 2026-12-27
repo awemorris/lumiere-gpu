@@ -66,11 +66,26 @@ EOF
   echo "puts \"=== OOC_DONE ${MOD} ===\""
 } > "${TCL}"
 
-set +u
-. "$HOME/opt/amd/2026.1/Vivado/settings64.sh"
-set -u
-export LD_LIBRARY_PATH="$HOME/opt/amd/2026.1/Vivado/lib/lnx64.o/Ubuntu/24:${LD_LIBRARY_PATH:-}"
-"${VIVADO:-vivado}" -mode batch -nojournal -nolog -source "${TCL}" > "${OUT_DIR}/vivado.log" 2>&1
+if ! command -v vivado >/dev/null 2>&1; then
+  settings="${VIVADO:-$HOME/opt/amd/2026.1/Vivado/settings64.sh}"
+  [[ -f "${settings}" ]] || { echo "run_ooc_xcku5p: no vivado on PATH and no ${settings}" >&2; exit 1; }
+  set +u
+  . "${settings}"
+  set -u
+fi
+VIVADO_BIN="$(command -v vivado || true)"
+[[ -n "${VIVADO_BIN}" && -x "${VIVADO_BIN}" ]] || { echo "run_ooc_xcku5p: vivado binary not found" >&2; exit 1; }
+VIVADO_REAL="$(readlink -f "${VIVADO_BIN}" 2>/dev/null || echo "${VIVADO_BIN}")"
+if [[ -z "${XILINX_VIVADO:-}" ]]; then
+  vivado_root="$(dirname -- "$(dirname -- "${VIVADO_REAL}")")"
+  if [[ -f "${vivado_root}/settings64.sh" || -d "${vivado_root}/lib/lnx64.o" ]]; then
+    export XILINX_VIVADO="${vivado_root}"
+  fi
+fi
+if [[ -n "${XILINX_VIVADO:-}" ]] && ! /sbin/ldconfig -p | grep -q 'libncurses\.so\.5 ' && [[ -d "${XILINX_VIVADO}/lib/lnx64.o/Ubuntu/24" ]]; then
+  export LD_LIBRARY_PATH="${XILINX_VIVADO}/lib/lnx64.o/Ubuntu/24${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
+fi
+"${VIVADO_BIN}" -mode batch -nojournal -nolog -source "${TCL}" > "${OUT_DIR}/vivado.log" 2>&1
 sync
 
 OPT_WNS=$(grep -A 6 "Design Timing Summary" "${OUT_DIR}/timing_opt.rpt" | tail -n 1 | awk '{print $1}')
