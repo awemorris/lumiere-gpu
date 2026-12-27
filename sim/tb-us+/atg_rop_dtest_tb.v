@@ -55,6 +55,10 @@ module atg_rop_dtest_tb;
 					v_sf, v_sb, v_sops, bmin, bmax, v_cov, v_front, zf, stored, x_pass, x_word,
 					x_be);
 				depth = v_depth[9:0];
+				/* The model writes the depth with the test off; the RTL needs the
+				 * test on, so such a case runs as a test that always passes. */
+				if (!depth[0] && depth[1])
+					depth = depth | 10'h01D;
 				sfront = v_sf[26:0];
 				sback = v_sb[26:0];
 				sops = v_sops[24:0];

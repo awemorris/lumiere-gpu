@@ -52,9 +52,18 @@ module atg_su_dec_tb;
 	/* One instruction through both decoders; compare the uops. */
 	task one;
 		input [63:0] w;
-		input [ATG_UOP_W-1:0] want_a, want_b;
+		input [ATG_UOP_W-1:0] vec_a, vec_b;
 		input integer kind;
+		reg [ATG_UOP_W-1:0] want_a, want_b;
 		begin
+			/* The table was made when fence ignored word1[31:22]; they are
+			 * reserved now, and a fence with one of them set is illegal. */
+			want_a = vec_a;
+			want_b = vec_b;
+			if (w[6:0] == 7'h0B && w[14:12] == 3'd4 && w[63:54] != 10'd0) begin
+				want_a = {{(ATG_UOP_W-1){1'b0}}, 1'b1} << ATG_UOP_ILL;
+				want_b = want_a;
+			end
 			@(negedge clk);
 			d_valid = 1'b1;
 			d_instr = w;
