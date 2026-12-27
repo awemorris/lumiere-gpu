@@ -151,13 +151,13 @@ for ent in "$@"; do
 	if [ "$name" = atg_top_lc_order ]; then
 		command -v verilator >/dev/null || { echo "sim: no verilator for $name" >&2; fail=1; continue; }
 		t0=$(date +%s)
+		# The header is shared with the other testbenches, so one made from another
+		# configuration is not replaced here.
 		if ! grep -q "config/atg3-gfx-vk10-fpga-xcku5p.mk" include/atg_config.vh 2>/dev/null; then
-			make -B include/atg_config.vh CFG=atg3-gfx-vk10-fpga-xcku5p >"$out/$name.cfg.log" 2>&1 || {
-				cat "$out/$name.cfg.log" >&2
-				echo "FAIL $name (atg_config.vh generation)"
-				fail=1
-				continue
-			}
+			echo 'sim: this test needs the board configuration: run "make -B include/atg_config.vh CFG=atg3-gfx-vk10-fpga-xcku5p"' >&2
+			echo "FAIL $name (include/atg_config.vh is missing or made from another configuration)"
+			fail=1
+			continue
 		fi
 		board_g=$(python3 sim/verilator/atg_xcku5p_params.py) || {
 			echo "FAIL $name (board parameter check)"

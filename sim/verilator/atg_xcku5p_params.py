@@ -25,6 +25,20 @@ BOARD_PARAMS = [
     "SU_FRAG_RESERVE", "SU_LDS_BYTES", "SU_VARY_WORDS",
 ]
 
+# Parameters of the board that the test does not take over: the bus, the host
+# window, the firmware image and the display belong to the harness, and it runs
+# without memory protection and the L2 cache.
+OTHER_PARAMS = [
+    "GCLK_HZ", "S_ID_W", "S_LEN_W", "LOCAL_BASE", "LOCAL_BYTES",
+    "WINDOW_BYTES", "HOST_LIMIT", "SUBSYSTEM_VENDOR", "SUBSYSTEM_DEVICE",
+    "HAS_CPU", "CPU_IMEM_INIT", "CPU_DMEM_INIT",
+    "CPU_DMEM_INIT_B0", "CPU_DMEM_INIT_B1", "CPU_DMEM_INIT_B2", "CPU_DMEM_INIT_B3",
+    "HAS_JTAG", "HAS_DISP", "DC_HAS_I2C", "DC_HAS_CURSOR", "DC_FIFO_LOG2",
+    "DC_PX_FMT", "DC_FIXED_VGA", "DC_VGA_PCLK_KHZ",
+    "HAS_PROT", "PROT_SLOTS", "PROT_GRANTS", "PROT_GIDX_W", "PROT_PLB", "PROT_PLB_W",
+    "L2_WAYS", "L2_SET_W",
+]
+
 
 def parse_config_vh(path):
     if not os.path.isfile(path):
@@ -148,11 +162,18 @@ def extract_atg_top_params(board_path, defs):
                 pexpr = pexpr[:-1].strip()
         raw_params[pname] = pexpr
 
+    unknown = sorted(set(raw_params) - set(BOARD_PARAMS) - set(OTHER_PARAMS))
+    if unknown:
+        sys.exit(f"atg_xcku5p_params: {board_path} sets parameters this test does not know: {unknown}")
+
     out = {}
     for pname in BOARD_PARAMS:
         if pname not in raw_params:
             sys.exit(f"atg_xcku5p_params: parameter .{pname}(...) missing in {board_path}")
         out[pname] = eval_expr(raw_params[pname], defs, board_defs)
+
+    if out["HAS_L2"] != 0:
+        sys.exit("atg_xcku5p_params: the board has an L2 cache, which this test does not model")
 
     # Sanity checks on coupled SU parameters
     if out["SU_FRAG_RESERVE"] >= out["SU_NWARPS"]:
