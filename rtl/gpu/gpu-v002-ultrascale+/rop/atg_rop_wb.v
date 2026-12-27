@@ -1126,8 +1126,8 @@ module atg_rop_wb #(
 		.pre_tag({di_rt, di_xy[31:17], di_xy[15:1]}),
 		.pre_tag_b({di_rt, di_xy[31:17], di_xy[15:1]}),
 `elsif SYNTH_KINTEX_ULTRASCALE
-		.pre_tag({di_rt, di_xy[31:17], di_xy[15:1]}),
-		.pre_tag_b({di_rt, di_xy[31:17], di_xy[15:1]}),
+		.pre_tag({(MRT_COUNT == 1) ? 3'd0 : di_rt, di_xy[31:17], di_xy[15:1]}),
+		.pre_tag_b({(MRT_COUNT == 1) ? 3'd0 : di_rt, di_xy[31:17], di_xy[15:1]}),
 `else
 		.pre_tag({di_rt, di_xy[31:17], di_xy[15:1]}),
 		.pre_tag_b({di_rt_h, di_xy_h[31:17], di_xy_h[15:1]}),
