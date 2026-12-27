@@ -774,12 +774,12 @@ module mp_noeth_err_top_tb;
 		prog[185] = 32'h0C068693; /* 0x2E4: addi a3, a3, 192 */
 		prog[186] = 32'h02069693; /* 0x2E8: slli a3, a3, 32 */
 		prog[187] = 32'h0206D693; /* 0x2EC: srli a3, a3, 32 */
-		prog[188] = 32'h777792B7; /* 0x2F0: lui t0, 0x77779 */
-		prog[189] = 32'h88828293; /* 0x2F4: addi t0, t0, -1912 */
-		prog[190] = 32'h0056A023; /* 0x2F8: sw t0, 0(a3) (store miss refill) */
-		prog[191] = 32'h0330000F; /* 0x2FC: fence rw, rw */
-		prog[192] = 32'h04842283; /* 0x300: lw t0, 0x48(s0) */
-		prog[193] = 32'h00028513; /* 0x304: mv a0, t0 */
+		prog[188] = 32'h77700293; /* 0x2F0: addi t0, x0, 1911 */
+		prog[189] = 32'h0056A023; /* 0x2F4: sw t0, 0(a3) (store miss refill) */
+		prog[190] = 32'h0330000F; /* 0x2F8: fence rw, rw */
+		prog[191] = 32'h0056A023; /* 0x2FC: sw t0, 0(a3) (a second one: MORE) */
+		prog[192] = 32'h0330000F; /* 0x300: fence rw, rw */
+		prog[193] = 32'h04842503; /* 0x304: lw a0, 0x48(s0) */
 		prog[194] = 32'h000505B7; /* 0x308: lui a1, 0x00050 */
 		prog[195] = 32'h31358593; /* 0x30C: addi a1, a1, 787 */
 		prog[196] = 32'h01500613; /* 0x310: addi a2, x0, 21 */
@@ -958,7 +958,7 @@ module mp_noeth_err_top_tb;
 		check_jtag_eq("jtag_evict_hi",   j_hi,   32'h0000_0000);
 		send_cpu_go;
 
-		/* Stage 6: Store-miss refill DDR read error at 0x8001_40C0 (DECERR) */
+		/* Stage 6: two store-miss refills with a DDR read error at 0x8001_40C0 (DECERR); the second sets MORE */
 		wait_cpu_stage(32'h1000_0008);
 		jtag_err_stat_rd(32'd2, j_stat);
 		jtag_err_stat_rd(32'd3, j_lo);
