@@ -66,7 +66,10 @@ module atg_su_exec #(
 	output wire [NWARPS-1:0] exec_pend,
 	input wire init_valid,
 	input wire [WARP_W-1:0] init_warp,
-	input wire [31:0] init_mask
+	input wire [31:0] init_mask,
+	input wire fl_init_valid,
+	input wire [WARP_W-1:0] fl_init_warp,
+	input wire [31:0] fl_init_mask
 );
 `include "atg_su_uop.vh"
 
@@ -564,13 +567,18 @@ module atg_su_exec #(
 			wire [NPHYS-1:0] bt_ex_w = s2_bt_ex_w[gw*NPHYS +: NPHYS];
 			wire init_vg = init_valid && en_post_exec2[(12 + gw) & 15];
 			wire [WARP_W-1:0] init_wg = init_warp & {WARP_W{en_post_exec3[gw]}};
+			wire fl_init_vg = fl_init_valid && en_post_exec2[(12 + gw) & 15];
+			wire [WARP_W-1:0] fl_init_wg = fl_init_warp & {WARP_W{en_post_exec3[gw]}};
+			wire w_init_vc = init_vg && (init_wg == gw[WARP_W-1:0]);
+			wire w_init_fl = fl_init_vg && (fl_init_wg == gw[WARP_W-1:0]);
+			wire w_init_any = w_init_vc || w_init_fl;
 			wire sa_w_kl = ((gw < (NWARPS / 2)) ? sa_l1[2] : sa_l1[3]) && en_post_exec7[gw & 7];
 			wire sa_w_ex = ((gw < (NWARPS / 2)) ? sa_l1[2] : sa_l1[3]) && en_post_exec7[8 + (gw & 7)];
 
 			for (gg = 0; gg < 32/NPHYS; gg = gg + 1) begin : g_grp_state
 				localparam integer WG_I = gw * (32 / NPHYS) + gg;
-				wire w_init_kl = init_vg && (init_wg == gw[WARP_W-1:0]) && en_post_exec3[4 + gg];
-				wire w_init_ex = init_vg && (init_wg == gw[WARP_W-1:0]) && en_post_exec3[8 + gg];
+				wire w_init_kl = w_init_any && en_post_exec3[4 + gg];
+				wire w_init_ex = w_init_any && en_post_exec3[8 + gg];
 				wire sa_kl_g   = sa_w_kl && en_post_exec3[12 + (gg & 3)];
 				wire sa_ex_g   = sa_w_ex && en_post_exec6[14 + (gg & 1)];
 				wire s2_kl_hit = s2_valid_kl && s2_wg_1h_kl[WG_I];
@@ -596,7 +604,9 @@ module atg_su_exec #(
 				always @(*) begin
 					if (sa_ex_g)
 						exec_d = {NPHYS{1'b0}};
-					else if (w_init_ex)
+					else if (w_init_fl)
+						exec_d = fl_init_mask[gg*NPHYS +: NPHYS];
+					else if (w_init_vc)
 						exec_d = init_mask[gg*NPHYS +: NPHYS];
 					else if (s2_kill_term_d[WG_I])
 						exec_d = cur_exec & ~bt_kt_w;
@@ -701,10 +711,12 @@ module atg_su_exec #(
 	endgenerate
 
 	wire [NWARPS-1:0] init_warp_1h;
+	wire [NWARPS-1:0] fl_init_warp_1h;
 	genvar giw1h;
 	generate
 		for (giw1h = 0; giw1h < NWARPS; giw1h = giw1h + 1) begin : g_iw1h
 			assign init_warp_1h[giw1h] = (init_warp == giw1h[WARP_W-1:0]);
+			assign fl_init_warp_1h[giw1h] = (fl_init_warp == giw1h[WARP_W-1:0]);
 		end
 	endgenerate
 	wire [NWARPS-1:0] exec_pend_s1_raw = (s1_valid && (s1_is_exec_op || s1_kill_term)) ? s1_warp_1h : {NWARPS{1'b0}};
@@ -719,10 +731,21 @@ module atg_su_exec #(
 			exec_pend_s3_r <= {NWARPS{1'b0}};
 		end else begin
 			exec_pend_s2_r <= exec_pend_s1;
-			exec_pend_s3_r <= exec_pend_s2_r | (init_valid ? init_warp_1h : {NWARPS{1'b0}});
+			exec_pend_s3_r <= exec_pend_s2_r |
+				(init_valid ? init_warp_1h : {NWARPS{1'b0}}) |
+				(fl_init_valid ? fl_init_warp_1h : {NWARPS{1'b0}});
 		end
 	end
 	assign exec_pend = !sess_abort_pend_r ? (exec_pend_s1_raw | exec_pend_s2_r | exec_pend_s3_r) : {NWARPS{1'b0}};
+
+`ifndef SYNTHESIS
+	always @(posedge clk) begin
+		if (rst_n && !sess_abort && init_valid && fl_init_valid && (init_warp == fl_init_warp)) begin
+			$display("FATAL atg_su_exec: simultaneous init on warp %0d", init_warp);
+			$fatal(1);
+		end
+	end
+`endif
 
 	wire [EW-2:0] o = pipe_d[LAT_REM-1];
 	assign s_valid = pipe_v[LAT_REM-1];
