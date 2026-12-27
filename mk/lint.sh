@@ -103,6 +103,8 @@ run "atg_top (KC705 raster/compute, 4 SUs)" --top-module atg_top $kc $kcsu -GNSU
 kcsu8=$(echo "$kcsu" | sed 's/-GSU_NPHYS=4 -GSU_GRP_W=3/-GSU_NPHYS=8 -GSU_GRP_W=2/')
 run "atg_top (KC705, 1 SU of NPHYS 8)" --top-module atg_top $kc $kcsu8 -GNSU=1
 run "atg_top (SA reserved: 1 SU + atg_sa)" --top-module atg_top $kc -GNSU=1 -GHAS_SA=1
+main_gpu=$GPU_RTL_DIR
+main_srcs=$srcs
 # The board tops, with lint-only stand-ins for the Xilinx primitives
 # (sim/lint/xilinx_stubs.v).  PINMISSING: primitive pins left open on
 # purpose; PINCONNECTEMPTY: atg_top outputs a board does not use.
@@ -131,6 +133,8 @@ for f in boards/*/*.v; do
 	fi
 	extra_def=
 	extra_inc=
+	GPU_RTL_DIR=$main_gpu
+	srcs=$main_srcs
 	if [ "$t" = "atg_xcku5p_top" ]; then
 		extra_def=-DSYNTH_KINTEX_ULTRASCALE
 		sed -E \
@@ -145,7 +149,10 @@ for f in boards/*/*.v; do
 			include/atg_config.vh > "$lint_tmp/atg_config.vh"
 		extra_inc="-I$lint_tmp"
 	elif [ "$t" = "atg_kc705_top" ]; then
+		# The board builds the xilinx7 trees (its Makefile), so lint those.
 		extra_def=-DSYNTH_KINTEX7
+		GPU_RTL_DIR=rtl/gpu/gpu-v003-xilinx7
+		srcs=$(find boards/bsp rtl/lib/lib-v003-xilinx7 "$GPU_RTL_DIR" -name '*.v' | grep -v 'boards/bsp/xilinx7' | grep -v 'am_jtag_bscan' | sort)
 	fi
 	LINT_PRE_INC=$extra_inc run "$t (board top)" $extra_def --top-module "$t" -Wno-PINMISSING -Wno-PINCONNECTEMPTY -fno-dedup \
 		"$f" $(ls "$b"/lib/*.v 2>/dev/null) sim/lint/xilinx_stubs.v
