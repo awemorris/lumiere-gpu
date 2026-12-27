@@ -1395,10 +1395,17 @@ if {[catch {
 	regsub -all {out_[0-9]+} $out0 {out_N} n0
 	regsub -all {out_[0-9]+} $out1 {out_N} n1
 	regsub -all {gpu-v002-ultrascale\+} $n0 {gpu-v003-ultrascale+} n0
-	if {$rc0 == 0 && $rc1 == 0 && $n0 eq $n1} {
-		pass "cp-images: soc-mp1-xcku5p ENABLE_GPU=0 identical to 31954779 except gpu-v003 include dir"
+	set msg_limit_line "CMD: set_param messaging.defaultLimit 100000"
+	set has_msg_limit [expr {[string first $msg_limit_line $n1] >= 0}]
+	set n1_filtered [list]
+	foreach line [split $n1 "\n"] {
+		if {$line eq $msg_limit_line} continue
+		lappend n1_filtered $line
+	}
+	if {$rc0 == 0 && $rc1 == 0 && $has_msg_limit && $n0 eq [join $n1_filtered "\n"]} {
+		pass "cp-images: soc-mp1-xcku5p ENABLE_GPU=0 identical to 31954779 except gpu-v003 include dir and msg limit"
 	} else {
-		fail "cp-images: soc-mp1-xcku5p ENABLE_GPU=0 invariance" "rc0=$rc0 rc1=$rc1 diff detected"
+		fail "cp-images: soc-mp1-xcku5p ENABLE_GPU=0 invariance" "rc0=$rc0 rc1=$rc1 has_msg_limit=$has_msg_limit diff detected"
 	}
 
 	foreach bspec {
@@ -2021,6 +2028,36 @@ foreach tcase {
 	} else {
 		fail "synth-reg-check: Common 17-14 ${tid}" "got=[llength $tfails] exp=${texp}"
 	}
+}
+
+# ip.log skips Common 17-14 truncation checks; vivado.log fails on the same line
+set trunc_dir [file join $scratch_root trunc_per_file]
+file mkdir $trunc_dir
+set ip_trunc_log [file join $trunc_dir ip.log]
+set viv_trunc_log [file join $trunc_dir vivado.log]
+set trunc_line "INFO: \[Common 17-14\] Message 'Synth 8-6014' appears 100 times and further instances of the messages will be disabled."
+foreach tf [list $ip_trunc_log $viv_trunc_log] {
+	set fh [open $tf w]
+	puts $fh $trunc_line
+	close $fh
+}
+set ip_tfails [board_check_log_files [list $ip_trunc_log] "" [list]]
+if {[llength $ip_tfails] == 0} {
+	pass "synth-reg-check: Common 17-14 Synth 8-6014 in ip.log passes"
+} else {
+	fail "synth-reg-check: Common 17-14 Synth 8-6014 in ip.log" [join $ip_tfails "\n"]
+}
+set viv_tfails [board_check_log_files [list $viv_trunc_log] "" [list]]
+if {[llength $viv_tfails] == 1 && [string first "\[synth-reg-check:truncated:Synth 8-6014\]" [lindex $viv_tfails 0]] >= 0} {
+	pass "synth-reg-check: Common 17-14 Synth 8-6014 in vivado.log fails"
+} else {
+	fail "synth-reg-check: Common 17-14 Synth 8-6014 in vivado.log" [join $viv_tfails "\n"]
+}
+set both_tfails [board_check_log_files [list $ip_trunc_log $viv_trunc_log] "" [list]]
+if {[llength $both_tfails] == 1 && [string first "vivado.log:1:" [lindex $both_tfails 0]] >= 0} {
+	pass "synth-reg-check: consecutive ip.log then vivado.log fails only vivado.log"
+} else {
+	fail "synth-reg-check: consecutive ip.log then vivado.log" [join $both_tfails "\n"]
 }
 
 # Unused allowlist entry warning check (capture stderr via subprocess)

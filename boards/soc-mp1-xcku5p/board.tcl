@@ -18,6 +18,12 @@ if {![info exists ::env(VIVADO_OPT_DIRECTIVE)] || $::env(VIVADO_OPT_DIRECTIVE) e
 	set ::env(VIVADO_OPT_DIRECTIVE) NoBramPowerOpt
 }
 
+# The log check needs every message of an ID, not Vivado's first 100.
+if {![info exists ::env(VIVADO_MSG_LIMIT)] || $::env(VIVADO_MSG_LIMIT) eq ""} {
+	set ::env(VIVADO_MSG_LIMIT) 100000
+	catch {set_param messaging.defaultLimit $::env(VIVADO_MSG_LIMIT)}
+}
+
 # Fan-out limit and maximum replica count for CPU reset replication.
 set ::MP1_RESET_FANOUT_LIMIT 150
 set ::MP1_RESET_MAX_REPLICAS 900
@@ -636,19 +642,21 @@ proc board_check_log_files {logfiles {allowlist_override ""} {synth_reg_allowlis
 			lappend failures "${lf}:0: log file does not exist"
 			continue
 		}
+		# The generated IP is the vendor's: only its errors count, not its registers.
+		set is_ip_log [expr {[file tail $lf] eq "ip.log"}]
 		set fh [open $lf r]
 		set lineno 0
 		while {[gets $fh line] >= 0} {
 			incr lineno
 			set clean_line [string trimright $line "\r"]
-			if {!$saw_gpu_synth && [regexp {(?:atg_cpu_core|atg_rop|ENABLE_GPU=1)} $clean_line]} {
+			if {!$is_ip_log && !$saw_gpu_synth && [regexp {(?:atg_cpu_core|atg_rop|ENABLE_GPU=1)} $clean_line]} {
 				set saw_gpu_synth 1
 			}
 			if {[regexp {^(ERROR|CRITICAL WARNING):} $clean_line]} {
 				if {![board_log_line_allowed $clean_line $allowlist]} {
 					lappend failures "${lf}:${lineno}: ${clean_line}"
 				}
-			} else {
+			} elseif {!$is_ip_log} {
 				if {[regexp {Common 17-14\] Message '(Synth 8-(?:6014|3848|3332))'} $clean_line -> trunc_id]} {
 					lappend failures "${lf}:${lineno}: \[synth-reg-check:truncated:${trunc_id}\] ${clean_line}"
 				} elseif {[regexp {Common 17-14\] Message '(Synth 8-(?:3333|3886))'} $clean_line -> trunc_id]} {
