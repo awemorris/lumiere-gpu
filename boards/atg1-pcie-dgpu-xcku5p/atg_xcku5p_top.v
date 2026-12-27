@@ -47,6 +47,7 @@
 
 module atg_xcku5p_top #(
 	parameter NSU = 1,
+	parameter integer GCLK_DIV = 3,	/* the core clock: 1200 MHz / GCLK_DIV */
 `ifdef CFG_CP_USE_RV32_CORE
 	parameter HAS_CPU = (`CFG_CP_USE_RV32_CORE != 0),
 `else
@@ -115,8 +116,8 @@ module atg_xcku5p_top #(
 `endif
 	localparam [31:0] HOST_LIMIT = 32'h80000000;
 	localparam real VCO_MULT = 24.000;		/* 50 MHz * 24 = 1200 MHz VCO (mmcm_g) */
-	localparam real GCLK_DIVIDE = 3.000;		/* 1200 MHz / 3 = 400 MHz */
-	localparam [31:0] GCLK_HZ = 32'd400000000;
+	localparam real GCLK_DIVIDE = GCLK_DIV * 1.0;	/* 1200 MHz / 3 = 400 MHz */
+	localparam [31:0] GCLK_HZ = 32'd1200000000 / GCLK_DIV;
 
 	wire clk, rst_n, ref_ibuf, ref_clk, ref_rst_n, pclk, pclk_5x, prst_n, mem_ready, irq;
 	wire [16:0] s_awaddr, s_araddr;

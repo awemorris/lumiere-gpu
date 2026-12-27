@@ -11,4 +11,11 @@ Target device: `xcku5p-ffvb676-2-i` (Kintex UltraScale+ KU5P, -2 industrial).
 ## Current Status
 - Pinout, clocks, DDR4, PCIe, and HDMI0 constraints verified against HamGeek XCKU5P schematic and reference projects.
 - Verilator `--lint-only` clean against `sim/lint/xilinx_stubs.v`.
-- Vivado P&R for `xcku5p` requires Kintex UltraScale+ device data installed in Vivado (`make -C boards/xcku5p ip && make -C boards/xcku5p`).
+- Vivado P&R for `xcku5p` requires Kintex UltraScale+ device data installed in Vivado (`make -C boards/atg1-pcie-dgpu-xcku5p ip && make -C boards/atg1-pcie-dgpu-xcku5p`; `GCLK_DIV=4` builds the 300 MHz core).
+- ATG3 (Vulkan 1.0) at 300 MHz draws on the board: 640x480 on HDMI, a textured model for ten minutes without a fault, and the GPU attaches again after a restart of the host alone. To build it, from the top of the repository:
+
+```bash
+make include/atg_config.vh CFG=atg3-gfx-vk10-fpga-xcku5p
+make -C boards/atg1-pcie-dgpu-xcku5p ip
+make -C boards/atg1-pcie-dgpu-xcku5p GCLK_DIV=4 VIVADO_TIMEOUT=28800
+```
