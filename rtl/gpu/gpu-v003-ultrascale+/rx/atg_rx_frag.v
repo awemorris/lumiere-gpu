@@ -334,7 +334,41 @@ module atg_rx_frag #(
 		end
 	endfunction
 
-	function [31:0] clamp_eds_z;
+	function [31:0] clamp_eds_z1;
+		input [31:0] zin;
+		input        dc_no_unit;
+		reg z_nan, z_gt1;
+		begin
+			z_nan = (&zin[30:23]) && (|zin[22:0]);
+			z_gt1 = zin[30] || ((&zin[29:23]) && (|zin[22:0]));
+			if (!dc_no_unit) begin
+				if (zin[31] || z_nan) clamp_eds_z1 = 32'd0;
+				else if (z_gt1)       clamp_eds_z1 = ONE;
+				else                  clamp_eds_z1 = zin;
+			end else begin
+				clamp_eds_z1 = zin;
+			end
+		end
+	endfunction
+
+	function [31:0] clamp_eds_z2;
+		input [31:0] z1;
+		input        dc_clamp;
+		input [31:0] zmin_in;
+		input [31:0] zmax_in;
+		begin
+			if (dc_clamp) begin
+				if (fp32_le_fn(z1, zmin_in, 1'b1))      clamp_eds_z2 = zmin_in;
+				else if (fp32_le_fn(zmax_in, z1, 1'b0)) clamp_eds_z2 = zmax_in;
+				else                                     clamp_eds_z2 = z1;
+			end else begin
+				clamp_eds_z2 = z1;
+			end
+		end
+	endfunction
+
+`ifndef SYNTHESIS
+	function [31:0] clamp_eds_z_ref;
 		input [31:0] zin;
 		input [1:0]  dc_in;
 		input [31:0] zmin_in;
@@ -352,14 +386,15 @@ module atg_rx_frag #(
 				z1 = zin;
 			end
 			if (dc_in[0]) begin
-				if (fp32_le_fn(z1, zmin_in, 1'b1))      clamp_eds_z = zmin_in;
-				else if (fp32_le_fn(zmax_in, z1, 1'b0)) clamp_eds_z = zmax_in;
-				else                                     clamp_eds_z = z1;
+				if (fp32_le_fn(z1, zmin_in, 1'b1))      clamp_eds_z_ref = zmin_in;
+				else if (fp32_le_fn(zmax_in, z1, 1'b0)) clamp_eds_z_ref = zmax_in;
+				else                                     clamp_eds_z_ref = z1;
 			end else begin
-				clamp_eds_z = z1;
+				clamp_eds_z_ref = z1;
 			end
 		end
 	endfunction
+`endif
 
 	/* Buffered fq_xy for 8 quad array entries (fanout 8) */
 	wire [31:0] fq_xy_b;
@@ -538,7 +573,12 @@ module atg_rx_frag #(
 
 	wire eds_vz_we = (ENABLE_EARLY_DS != 0) && st_we &&
 		((st_idx == GHCI_S_VIEWPORT + 9'd4) || (st_idx == GHCI_S_VIEWPORT + 9'd5));
-	wire [31:0] eds_z_clamped = clamp_eds_z(eds_z_pre_r, dc, zmin, zmax);
+	wire [31:0] eds_z1_in_1x  = clamp_eds_z1(oz[32 * eds_z_cnt[1:0] +: 32], dc[1]);
+	wire [31:0] eds_z1_in_ms  = clamp_eds_z1(eds_fa_r, dc[1]);
+	wire [31:0] eds_z_clamped = clamp_eds_z2(eds_z_pre_r, dc[0], zmin, zmax);
+`ifndef SYNTHESIS
+	reg [31:0] eds_z_pre_raw_sh;
+`endif
 	wire eds_vzo_le_far = fp32_le_fn(vzo, eds_fa_r, 1'b1);
 	always @(posedge clk or posedge rst_sync) begin
 		if (rst_sync) begin
@@ -553,6 +593,9 @@ module atg_rx_frag #(
 			eds_z_pre_r   <= 32'd0;
 			eds_z_pre_v   <= 1'b0;
 			eds_z_pre_idx <= 4'd0;
+`ifndef SYNTHESIS
+			eds_z_pre_raw_sh <= 32'd0;
+`endif
 			r_eds_sdepth  <= 512'd0;
 		end else begin
 			eds_vz_trig <= eds_vz_we;
@@ -571,7 +614,10 @@ module atg_rx_frag #(
 			end else if (st == S_EDS_Z) begin
 				if (!ms4) begin
 					if (eds_z_cnt < 5'd4) begin
-						eds_z_pre_r   <= oz[32 * eds_z_cnt[1:0] +: 32];
+						eds_z_pre_r   <= eds_z1_in_1x;
+`ifndef SYNTHESIS
+						eds_z_pre_raw_sh <= oz[32 * eds_z_cnt[1:0] +: 32];
+`endif
 						eds_z_pre_v   <= 1'b1;
 						eds_z_pre_idx <= {2'd0, eds_z_cnt[1:0]};
 						eds_z_cnt     <= eds_z_cnt + 5'd1;
@@ -579,6 +625,14 @@ module atg_rx_frag #(
 						eds_z_pre_v   <= 1'b0;
 					end
 					if (eds_z_pre_v) begin
+`ifndef SYNTHESIS
+						if (eds_z_clamped !== clamp_eds_z_ref(eds_z_pre_raw_sh, dc, zmin, zmax)) begin
+							$display("FAIL atg_rx_frag: 1x clamp mismatch got=%h exp=%h raw=%h dc=%b zmin=%h zmax=%h",
+								eds_z_clamped, clamp_eds_z_ref(eds_z_pre_raw_sh, dc, zmin, zmax),
+								eds_z_pre_raw_sh, dc, zmin, zmax);
+							$fatal(1);
+						end
+`endif
 						r_eds_sdepth[32 * (4 * eds_z_pre_idx[1:0] + 0) +: 32] <= eds_z_clamped;
 						r_eds_sdepth[32 * (4 * eds_z_pre_idx[1:0] + 1) +: 32] <= 32'd0;
 						r_eds_sdepth[32 * (4 * eds_z_pre_idx[1:0] + 2) +: 32] <= 32'd0;
@@ -589,7 +643,10 @@ module atg_rx_frag #(
 						eds_z_cnt <= eds_z_cnt + 5'd1;
 					end
 					if (eds_fa_o && !eds_vz_pend) begin
-						eds_z_pre_r   <= eds_fa_r;
+						eds_z_pre_r   <= eds_z1_in_ms;
+`ifndef SYNTHESIS
+						eds_z_pre_raw_sh <= eds_fa_r;
+`endif
 						eds_z_pre_v   <= 1'b1;
 						eds_z_pre_idx <= eds_wr_idx;
 						eds_wr_idx    <= eds_wr_idx + 4'd1;
@@ -597,6 +654,14 @@ module atg_rx_frag #(
 						eds_z_pre_v   <= 1'b0;
 					end
 					if (eds_z_pre_v) begin
+`ifndef SYNTHESIS
+						if (eds_z_clamped !== clamp_eds_z_ref(eds_z_pre_raw_sh, dc, zmin, zmax)) begin
+							$display("FAIL atg_rx_frag: ms clamp mismatch got=%h exp=%h raw=%h dc=%b zmin=%h zmax=%h",
+								eds_z_clamped, clamp_eds_z_ref(eds_z_pre_raw_sh, dc, zmin, zmax),
+								eds_z_pre_raw_sh, dc, zmin, zmax);
+							$fatal(1);
+						end
+`endif
 						r_eds_sdepth[32 * eds_z_pre_idx +: 32] <= eds_z_clamped;
 					end
 				end

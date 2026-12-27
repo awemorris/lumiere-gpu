@@ -348,6 +348,35 @@ wire fq_take = fq_valid_eff && fq_ready_int;
 		end
 	endfunction
 
+`ifndef SYNTHESIS
+	function [31:0] clamp_eds_z_ref;
+		input [31:0] zin;
+		input [1:0]  dc_in;
+		input [31:0] zmin_in;
+		input [31:0] zmax_in;
+		reg z_nan, z_gt1;
+		reg [31:0] z1;
+		begin
+			z_nan = (&zin[30:23]) && (|zin[22:0]);
+			z_gt1 = zin[30] || ((&zin[29:23]) && (|zin[22:0]));
+			if (!dc_in[1]) begin
+				if (zin[31] || z_nan) z1 = 32'd0;
+				else if (z_gt1)       z1 = ONE;
+				else                  z1 = zin;
+			end else begin
+				z1 = zin;
+			end
+			if (dc_in[0]) begin
+				if (fp32_le_fn(z1, zmin_in, 1'b1))      clamp_eds_z_ref = zmin_in;
+				else if (fp32_le_fn(zmax_in, z1, 1'b0)) clamp_eds_z_ref = zmax_in;
+				else                                     clamp_eds_z_ref = z1;
+			end else begin
+				clamp_eds_z_ref = z1;
+			end
+		end
+	endfunction
+`endif
+
 	/* Buffered fq_xy for 8 quad array entries (fanout 8) */
 wire [31:0] fq_xy_b;
 	generate
@@ -504,6 +533,9 @@ wire [127:0] ob0, ob1, ob2, oz, ods;
 	wire [31:0] eds_z1_in_1x = clamp_eds_z1(oz[32 * eds_z_cnt[1:0] +: 32], dc[1]);
 	wire [31:0] eds_z1_in_ms = clamp_eds_z1(eds_fa_r, dc[1]);
 	wire [31:0] eds_z2_clamped = clamp_eds_z2(eds_z1_val, dc[0], zmin, zmax);
+`ifndef SYNTHESIS
+	reg [31:0] eds_z1_raw_sh;
+`endif
 	wire eds_vzo_le_far = fp32_le_fn(vzo, eds_fa_r, 1'b1);
 	reg eds_vz_trig;
 	always @(posedge clk or posedge rst_sync) begin
@@ -523,6 +555,9 @@ wire [127:0] ob0, ob1, ob2, oz, ods;
 			eds_z1_ms4  <= 1'b0;
 			eds_z1_idx  <= 4'd0;
 			eds_z1_val  <= 32'd0;
+`ifndef SYNTHESIS
+			eds_z1_raw_sh <= 32'd0;
+`endif
 			r_eds_sdepth <= 512'd0;
 		end else begin
 			eds_vz_trig <= eds_vz_we;
@@ -535,6 +570,14 @@ wire [127:0] ob0, ob1, ob2, oz, ods;
 				eds_wr_idx <= 4'd0;
 			end else if (st == S_EDS_Z) begin
 				if (eds_z1_v) begin
+`ifndef SYNTHESIS
+					if (eds_z2_clamped !== clamp_eds_z_ref(eds_z1_raw_sh, dc, zmin, zmax)) begin
+						$display("FAIL atg_rx_frag: clamp mismatch got=%h exp=%h raw=%h dc=%b zmin=%h zmax=%h",
+							eds_z2_clamped, clamp_eds_z_ref(eds_z1_raw_sh, dc, zmin, zmax),
+							eds_z1_raw_sh, dc, zmin, zmax);
+						$fatal(1);
+					end
+`endif
 					if (!eds_z1_ms4) begin
 						r_eds_sdepth[32 * {eds_z1_idx[3:2], 2'b00} +: 32] <= eds_z2_clamped;
 						r_eds_sdepth[32 * {eds_z1_idx[3:2], 2'b01} +: 32] <= 32'd0;
@@ -550,6 +593,9 @@ wire [127:0] ob0, ob1, ob2, oz, ods;
 						eds_z1_ms4 <= 1'b0;
 						eds_z1_idx <= {eds_z_cnt[1:0], 2'b00};
 						eds_z1_val <= eds_z1_in_1x;
+`ifndef SYNTHESIS
+						eds_z1_raw_sh <= oz[32 * eds_z_cnt[1:0] +: 32];
+`endif
 						eds_z_cnt  <= eds_z_cnt + 5'd1;
 					end
 				end else begin
@@ -564,6 +610,9 @@ wire [127:0] ob0, ob1, ob2, oz, ods;
 						eds_z1_ms4 <= 1'b1;
 						eds_z1_idx <= eds_wr_idx;
 						eds_z1_val <= eds_z1_in_ms;
+`ifndef SYNTHESIS
+						eds_z1_raw_sh <= eds_fa_r;
+`endif
 						eds_wr_idx <= eds_wr_idx + 4'd1;
 					end
 				end
