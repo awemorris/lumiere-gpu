@@ -275,7 +275,7 @@ module atg_xcku5p_top #(
 `ifdef CFG_BOARD_LOCAL_DRAM
 		.ddr4_clk_p(ddr4_clk_p), .ddr4_clk_n(ddr4_clk_n),
 `endif
-		.cpu_reset(cpu_reset),
+		.cpu_reset(cpu_reset), .ext_rst_n(user_rst_n),
 		.gclk(clk), .grst_n(rst_n), .ref_ibuf(ref_ibuf), .ref_clk(ref_clk), .ref_rst_n(ref_rst_n),
 		.pclk(pclk), .pclk_5x(pclk_5x), .prst_n(prst_n)
 	);

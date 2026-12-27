@@ -211,7 +211,7 @@ The RTL top (`moonphaser_xcku5p_top.v`) defaults to the full-SoC configuration w
 | `GPU_DIVIDE` | `4` (300 MHz) | `4` (300 MHz) | `GPU_DIVIDE=<int>` |
 | `PER_DIVIDE` | `12` (100 MHz) | `12` (100 MHz) | `PER_DIVIDE=<int>` |
 | `MP1_NO_PCIERP_PORTS` | undefined | defined (`1` when `ENABLE_PCIERP=0`, `0` otherwise) | `MP1_NO_PCIERP_PORTS=0\|1` |
-| `CFG` (GPU preset) | `config.mk.template` | n/a (`ENABLE_GPU=0`); `soc-mp1-disp-only` for display-only GPU (`NSU=0`, `HAS_DISP=1`, `CP_USE_RV32_CORE=0`, no CP firmware images required) | `make CFG=soc-mp1-disp-only include/atg_config.vh` |
+| `CFG` (GPU preset) | `config.mk.template` | n/a (`ENABLE_GPU=0`); `boards/soc-mp1-xcku5p/disp-only.mk` for display-only GPU (`NSU=0`, `HAS_DISP=1`, `CP_USE_RV32_CORE=0`, no CP firmware images required) | `make CFG=boards/soc-mp1-xcku5p/disp-only.mk include/atg_config.vh` |
 
 ### Output Directory Protection and Stop Conditions
 

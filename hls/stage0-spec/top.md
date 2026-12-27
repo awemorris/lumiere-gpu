@@ -1,7 +1,7 @@
 # ATG1 (Lumiere GPU) — XCKU5P Top-Level Architecture (`top.md`)
 
 > **Status**: Stage 0 Agreed Specification (2026-12-23)
-> **Sources**: `ghci-1.1.md`, `atg1.md`, `config/gfx-fpga-xcku5p.mk`, `boards/xcku5p/atg_xcku5p_top.v`
+> **Sources**: `ghci-1.1.md`, `atg1.md`, `config/gfx-fpga-xcku5p.mk` (as of commit 2b80f4f5), `boards/xcku5p/atg_xcku5p_top.v`
 
 ---
 

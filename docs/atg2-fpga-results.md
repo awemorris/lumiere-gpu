@@ -2,6 +2,7 @@ ATG2 FPGA Synthesis & P&R Results
 =================================
 
 ATG2 is the `v002` RTL tree. See the [README](../README.md) for the GPU generations.
+The configuration files named here are those of commit `d37afdb2`.
 
 Both `v002` FPGA targets achieve **full-chip Vivado 2026.1 (`Default` strategy) timing closure and bitstream generation** with **0 Critical Warnings** and **0 DRC Errors** in UMA configuration (`CONFIG_BOARD_LOCAL_DRAM = 0`, integrating `atg_top`, PCIe bridge, Display Controller, JTAG bridge, and CDC/AXI infrastructure).
 
@@ -9,8 +10,8 @@ Both `v002` FPGA targets achieve **full-chip Vivado 2026.1 (`Default` strategy) 
 
 | Target | Device | Config | RTL Tree | Target Clock | Post-Synth LUTs / FFs | Post-Route LUTs / FFs | BRAM / DSP | P&R WNS ($F_{\max}$) | WHS / WPWS | Failing Endpoints |
 | :--- | :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **KC705** (`atg_kc705_top`) | `xc7k325tffg900-2` | [`config/gfx-fpga-kc705.mk`](../config/gfx-fpga-kc705.mk) | `rtl/gpu/gpu-v002-xilinx7/` | **200 MHz** (`5.000 ns`) | `170,067` (83.45%) / `162,740` (39.93%) | `164,603` (80.77%) / `164,171` (40.28%) | `145.5` (32.70%) / `128` (15.24%) | **+0.043 ns** (`201.7 MHz`) | `+0.016 ns` / `0.000 ns` | **0 / 389,630** |
-| **XCKU5P** (`atg_xcku5p_top`) | `xcku5p-ffvb676-2-i` | [`config/gfx-fpga-xcku5p.mk`](../config/gfx-fpga-xcku5p.mk) | `rtl/gpu/gpu-v002-ultrascale+/` | **400 MHz** (`2.500 ns`) | `130,305` (60.06%) / `147,663` (34.03%) | `127,956` (58.98%) / `149,848` (34.53%) | `158.0` (32.92%) / `109` (5.98%) | **+0.020 ns** (`403.2 MHz`) | `+0.010 ns` / `0.000 ns` | **0 / 371,268** |
+| **KC705** (`atg_kc705_top`) | `xc7k325tffg900-2` | [`config/gfx-fpga-kc705.mk`](https://github.com/awemorris/lumiere-gpu/blob/d37afdb20619a40800c730880f4032d60ffe096a/config/gfx-fpga-kc705.mk) | `rtl/gpu/gpu-v002-xilinx7/` | **200 MHz** (`5.000 ns`) | `170,067` (83.45%) / `162,740` (39.93%) | `164,603` (80.77%) / `164,171` (40.28%) | `145.5` (32.70%) / `128` (15.24%) | **+0.043 ns** (`201.7 MHz`) | `+0.016 ns` / `0.000 ns` | **0 / 389,630** |
+| **XCKU5P** (`atg_xcku5p_top`) | `xcku5p-ffvb676-2-i` | [`config/gfx-fpga-xcku5p.mk`](https://github.com/awemorris/lumiere-gpu/blob/d37afdb20619a40800c730880f4032d60ffe096a/config/gfx-fpga-xcku5p.mk) | `rtl/gpu/gpu-v002-ultrascale+/` | **400 MHz** (`2.500 ns`) | `130,305` (60.06%) / `147,663` (34.03%) | `127,956` (58.98%) / `149,848` (34.53%) | `158.0` (32.92%) / `109` (5.98%) | **+0.020 ns** (`403.2 MHz`) | `+0.010 ns` / `0.000 ns` | **0 / 371,268** |
 
 ---
 

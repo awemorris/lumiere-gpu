@@ -1,5 +1,5 @@
 # ==============================================================================
-# Base Preset: Vulkan 1.3 Core + Compute (GHCI 1.1, ASIC Unified Fat-Tree NoC)
+# Base Preset: atg3-gfx-suN-asic, Vulkan 1.3 Core + Compute (GHCI 1.1, ASIC Unified Fat-Tree NoC)
 # ==============================================================================
 
 TARGET_PRESET                  = kc705

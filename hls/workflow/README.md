@@ -217,7 +217,7 @@ All Stage 6–10 agents operate on standard `.v`/`.sdc`/`.upf`/`.lib`/`.lef`/`.d
   - Dispatches native structural optimizations per `fpga.family`: **Xilinx UltraScale+** (`LUT6`+`MUXF7`/`MUXF8`, `CARRY8`, `DSP48E2` `27x18`/`26x17` `PCOUT->PCIN`, `RAM32M16`/`RAM64M8`/`SRL16E`, `RAMB18E2` `DO_REG=1`, `hw_skid_usp`), **Xilinx 7-Series** (`LUT6`, `CARRY4`, `DSP48E1`, `RAMB18E1`), **Intel Stratix 10 / Agilex / Arria 10** (`ALM`, `MLAB`, `M20K`, `Variable Precision DSP`, reset-free `HyperFlex` retiming), or generic FPGA inference.
   - Removes ASIC over-constraints (`DONT_TOUCH`, `keep`, `max_fanout=16`, `shreg_extract="no"`, `en_post_*`) and performs bidirectional pipeline retiming (updating `Class F` callers simultaneously).
 - **Multi-FPGA Partitioning (AI Alternative to Commercial HAPS / ProtoCompiler)**:
-  - For full configurations exceeding a single FPGA's CLB/BRAM capacity (e.g., `gfx-all-su4`, ~8.5M Yosys `cmos3` cells), Stage 3 partitions without commercial tools:
+  - For full configurations exceeding a single FPGA's CLB/BRAM capacity (e.g., `gfx-all-su4` as of commit 2a781041, ~8.5M Yosys `cmos3` cells), Stage 3 partitions without commercial tools:
     1. **Strict Cut-Boundary Discipline**: Only **`Class E (valid/ready)` elastic NoC boundaries** (`atg_su_fabric_n4` / `atg_mc_ring` router links, `atg_cp` ↔ `atg_su`, `atg_tu`/`atg_rop` ↔ `atg_mc` `AmbReq`/`AmbRsp`) are eligible cut edges—preventing combinational loops and MHz collapse. The LLM combines OOC resource estimates with channel affinity to refine hypergraph min-cut outputs into `partition_plan.json`.
     2. **Automated TDM & High-Speed Serial Bridges**: Inserts **LVDS Parallel TDM Bridges** (4:1 / 8:1 time-division multiplexing for low-latency control/coherency) or **GTY/GTH Serial Packet Bridges** (virtual channels over 10–25 Gbps lanes with `hw_fifo` credit flow control for `atg_mc`/NoC bulk data).
     3. **Latency-Insensitive vs. Cycle-Exact**: `Class E` boundaries remain functionally invariant under link latency (enabling 100–200 MHz real-driver execution); optional global stall-token gating is generated only when strict cycle-exactness is required.
@@ -227,7 +227,7 @@ All Stage 6–10 agents operate on standard `.v`/`.sdc`/`.upf`/`.lib`/`.lef`/`.d
 
 | Attribute | Specification |
 | :--- | :--- |
-| **Inputs** | Stage 3 FPGA RTL (`hls/stage3-fpga-rtl/`), FPGA lib, `rtl/bsp/`, board top & constraints (`boards/xcku5p/atg_xcku5p_top.v`, `.xdc`, `waive.tcl`), config (`CFG=gfx-fpga-xcku5p`) |
+| **Inputs** | Stage 3 FPGA RTL (`hls/stage3-fpga-rtl/`), FPGA lib, `rtl/bsp/`, board top & constraints (`boards/xcku5p/atg_xcku5p_top.v`, `.xdc`, `waive.tcl`), config (`CFG=atg3-gfx-vk10-fpga-xcku5p`) |
 | **Outputs** | `hls/stage4-fpga-rtl-signoff/` (signed-off bitstream `.bit`/`.sof`, 11-report summary, hardware emulation test report) |
 | **Verification Gates** | (1) All modules OOC 400 MHz PASS, (2) Clean full-chip build (`VIVADO_STRATEGY=Default`, no incremental) with **`WNS >= 0.000 ns`, `WHS >= 0.000 ns`, `WPWS >= 0.000 ns`**, (3) 0 `LUTAR-1`/`DPIR-2`/`SYNTH-6`/`ULMTCS-1`/`Unsafe CDC`, (4) `./mk/lint.sh`, `arith-lint=0`, `./sim/run.sh -q`, `./sim/verilator/run.sh` PASS, (5) Hardware board test suite PASS |
 | **Tools** | `workflow/tools/build-hls-xcku5p.sh`, `mk/vivado-build.sh`, `mk/vivado-cmd.sh` (exclusive lock, thread cap, trailing `sync`), 11-report strategy loop, physical FPGA board (PCIe / JTAG / UART / host driver) |
@@ -478,7 +478,7 @@ Unified Python Protocol methods:
 ### 6.2 R&D Roadmap
 
 - **Phase A — Stages 1–5 Consolidation + `PhysicalContext` & Mock Backend**: Standardize all blocks across Stages 1–5; implement `PhysicalContext` JSON schema and `MockPhysicalBackend` to unit-test Stages 6–10 intent generation and fault-injected Stage 5 feedback without a PDK.
-- **Phase B — Track A (`ASAP7` + OpenROAD / OpenSTA / Yosys EQY) Closed Loop + Multi-FPGA Prototype**: Connect `SurrogateASAP7Backend` to close the real physical loop (`Stage 5 → Stages 6–10 → Yosys EQY → Stage 5 feedback`) on `atg_fmt` → `atg_blt` → `atg_su` → `atg_top`, calibrate `scale_factors`, and validate Stage 3 2-FPGA partitioning on `gfx-all-su4`.
+- **Phase B — Track A (`ASAP7` + OpenROAD / OpenSTA / Yosys EQY) Closed Loop + Multi-FPGA Prototype**: Connect `SurrogateASAP7Backend` to close the real physical loop (`Stage 5 → Stages 6–10 → Yosys EQY → Stage 5 feedback`) on `atg_fmt` → `atg_blt` → `atg_su` → `atg_top`, calibrate `scale_factors`, and validate Stage 3 2-FPGA partitioning on `atg3-gfx-su4-asic`.
 - **Phase C — Track B Commercial 5nm EDA Adapter & NDA Sanitization**: Plug `CommercialEDABackend` (Synopsys / Cadence Tcl drivers) under `PhysicalContext` with zero prompt changes, plus an **NDA / Air-Gap Sanitizer** stripping proprietary cell/layer names and raw dimensions before external LLM inference (or switching to on-prem/air-gapped endpoints).
 - **Phase D — Self-Improving Spec-to-GDSII Co-Optimization**: Accumulate structured design intent, report trajectories, ECOs, and reverse-feedback patterns across `ghci-1.1+` extensions so Stage 1/5 designs anticipate 5nm 1.7 GHz physical convergence and 400 MHz FPGA routability from day one.
 

@@ -43,7 +43,7 @@ pub const LOCAL_END: u40 = u40:0x00_C000_0000;     // 1 GiB DDR4 exclusive end
 pub const WINDOW_BYTES: u40 = u40:0x00_0400_0000;  // 64 MiB BAR2 window
 pub const HOST_LIMIT: u40 = u40:0x00_8000_0000;    // Host memory below 2 GiB
 
-// Unit-level configuration (gfx-fpga-xcku5p.mk + atg_xcku5p_top.v overrides)
+// Unit-level configuration (gfx-fpga-xcku5p.mk as of commit 2b80f4f5 + atg_xcku5p_top.v overrides)
 pub const CFG_SU_NPHYS: u32 = u32:4;               // 4 SIMD lanes
 pub const CFG_SU_NWARPS: u32 = u32:2;              // 2 warp slots
 pub const CFG_SU_NREGS: u32 = u32:32;              // 32 GPRs/thread
