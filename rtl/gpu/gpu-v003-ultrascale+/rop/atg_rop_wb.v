@@ -967,24 +967,28 @@ module atg_rop_wb #(
 	wire [1:0] xsh_t1 = cached_xsh_rep[2];
 `ifdef SYNTH_KINTEX7
 	wire [31:0] sh_xy_cand;
-	assign sh_xy_cand[15:0]  = idle_grp[8] ? di_xy[15:0]  : s1_xy[15:0];
-	assign sh_xy_cand[31:16] = idle_grp[9] ? di_xy[31:16] : s1_xy[31:16];
-	wire [2:0] sh_rt_cand = idle_grp[9] ? di_rt : s1_rt;
-	wire [11:0] sh_layer_cand = (MAX_FB_LAYERS <= 1) ? 12'd0 : (idle_grp[9] ? di_layer : s1_layer);
+	wire sh_sel_di_lo = idle_grp[8] || !s1_v;
+	wire sh_sel_di_hi = idle_grp[9] || !s1_v;
+	assign sh_xy_cand[15:0]  = sh_sel_di_lo ? di_xy[15:0]  : s1_xy[15:0];
+	assign sh_xy_cand[31:16] = sh_sel_di_hi ? di_xy[31:16] : s1_xy[31:16];
+	wire [2:0] sh_rt_cand = sh_sel_di_hi ? di_rt : s1_rt;
+	wire [11:0] sh_layer_cand = (MAX_FB_LAYERS <= 1) ? 12'd0 : (sh_sel_di_hi ? di_layer : s1_layer);
 `elsif SYNTH_KINTEX_ULTRASCALE
 	wire [31:0] sh_xy_cand;
-	assign sh_xy_cand[15:0]  = idle_grp[8] ? di_xy[15:0]  : s1_xy[15:0];
-	assign sh_xy_cand[31:16] = idle_grp[9] ? di_xy[31:16] : s1_xy[31:16];
-	wire [2:0] sh_rt_cand = (MRT_COUNT == 1) ? 3'd0 : (idle_grp[9] ? di_rt : s1_rt);
-	wire [11:0] sh_layer_cand = (MAX_FB_LAYERS <= 1) ? 12'd0 : (idle_grp[9] ? di_layer : s1_layer);
+	wire sh_sel_di_lo = idle_grp[8] || !s1_v;
+	wire sh_sel_di_hi = idle_grp[9] || !s1_v;
+	assign sh_xy_cand[15:0]  = sh_sel_di_lo ? di_xy[15:0]  : s1_xy[15:0];
+	assign sh_xy_cand[31:16] = sh_sel_di_hi ? di_xy[31:16] : s1_xy[31:16];
+	wire [2:0] sh_rt_cand = (MRT_COUNT == 1) ? 3'd0 : (sh_sel_di_hi ? di_rt : s1_rt);
+	wire [11:0] sh_layer_cand = (MAX_FB_LAYERS <= 1) ? 12'd0 : (sh_sel_di_hi ? di_layer : s1_layer);
 `else
 	wire [31:0] sh_xy_cand;
-	assign sh_xy_cand[7:0]   = idle_grp_r[0] ? di_xy[7:0]   : s1_xy[7:0];
-	assign sh_xy_cand[15:8]  = idle_grp_r[1] ? di_xy[15:8]  : s1_xy[15:8];
-	assign sh_xy_cand[23:16] = idle_grp_r[2] ? di_xy[23:16] : s1_xy[23:16];
-	assign sh_xy_cand[31:24] = idle_grp_r[3] ? di_xy[31:24] : s1_xy[31:24];
-	wire [2:0] sh_rt_cand    = idle_grp_r[4] ? di_rt        : s1_rt;
-	wire [11:0] sh_layer_cand = (MAX_FB_LAYERS <= 1) ? 12'd0 : (idle_grp_r[4] ? di_layer : s1_layer);
+	assign sh_xy_cand[7:0]   = (idle_grp_r[0] || !s1_v) ? di_xy[7:0]   : s1_xy[7:0];
+	assign sh_xy_cand[15:8]  = (idle_grp_r[1] || !s1_v) ? di_xy[15:8]  : s1_xy[15:8];
+	assign sh_xy_cand[23:16] = (idle_grp_r[2] || !s1_v) ? di_xy[23:16] : s1_xy[23:16];
+	assign sh_xy_cand[31:24] = (idle_grp_r[3] || !s1_v) ? di_xy[31:24] : s1_xy[31:24];
+	wire [2:0] sh_rt_cand    = (idle_grp_r[4] || !s1_v) ? di_rt        : s1_rt;
+	wire [11:0] sh_layer_cand = (MAX_FB_LAYERS <= 1) ? 12'd0 : ((idle_grp_r[4] || !s1_v) ? di_layer : s1_layer);
 `endif
 	wire [7:0] t01_eq;
 	assign t01_eq[0] = ((!xsh_t0[1]) || ((sh_xy_cand[LINE_SHIFT - 2] == cached_tag_x0[0]) && (sh_xy_cand[LINE_SHIFT - 2] == cached_tag_x1[0]))) &&
