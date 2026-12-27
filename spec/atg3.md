@@ -1,4 +1,5 @@
-# ATG1 (Lumiere GPU) Hardware Microarchitecture Specification
+Hardware Microarchitecture Specification for Lumiere GPU ATG3
+=============================================================
 
 > **Document Scope**: Implementation-dependent hardware specification for **Stage 1** XLS (DSLX) generation, synthesizing the `gpu-1.0` RTL (`rtl/gpu/gpu-v001/`), block specifications (`spec/gpu/`), build configuration (`config/`, `Makefile`, `include/atg_config.vh`), and **GHCI 1.1 / Vulkan 1.3** target updates (`ghci-v003.md`, `ghci-1.1-diff.md`) on top of the GHCI 1.0 baseline (`ghci-v001.md`). Where this document and `ghci-v003.md` disagree, `ghci-v003.md` is right. Interface details that this document leaves out are in `spec/gpu/<unit>/`, which describes `gpu-1.0`; the differences that GHCI 1.1 requires are in §5.12 of this document.
 >
@@ -63,7 +64,7 @@ atg_top
    - Placed on the `st_we`, `st_idx`, `st_wdata`, `ctrl` broadcast and `core_rst_n` to `blt`, `vf`, `rx`, `tu` (`IDX_W=10`), `rop`, `sa`, and each `su` (`CTRL_W=8`). All units except `tu` use `IDX_W = 9` and receive `st_we && !st_idx[9]`. (When `SU_NOC_ACTIVE=1`, `u_noc_st_pipe` leaves `noc_rst_n_u` unused and passes `core_rst_n` directly to `u_fab`.)
    - Registers a local copy (`r_we`, `r_idx`, `r_wdata`, `r_ctrl`, `r_rst_n` with `clock_buffer_type = "none"`, `max_fanout = 32`) next to each unit to prevent high-fanout combinational state/reset paths.
 4. **Session Abort (Watchdog Expiry)**:
-   - When the watchdog expires with a client session bound, `atg_cp_ctl` asserts `sess_abort` until every unit reports idle. `atg_vf`, `atg_rx`, `atg_su`, `atg_tu`, `atg_rop`, and `atg_blt` drop the work of that session (warps are killed, queues emptied, outstanding memory responses received and discarded). Writes that were already issued stay. The MC is not flushed, no other session's state changes, and the ring advances. When the abort ends, nothing stays allocated to the aborted work, and the next packet of any session executes as if the aborted command had completed; no `CTRL.RESET` is needed. (`atg_cpu` asserts `wdt_hold` during valid firmware software-transfer loops [`CMD_BLIT`, `DS_RESOLVE`, `CMD_COPY_BUFFER`, protected-page zeroing]; this hold is an ATG1 addition to the pause cases of `ghci-v003.md` §10 and applies although that list does not name it, so a valid `CMD_BLIT`, `CMD_COPY_BUFFER`, or resolve of any size completes without a watchdog fault.)
+   - When the watchdog expires with a client session bound, `atg_cp_ctl` asserts `sess_abort` until every unit reports idle. `atg_vf`, `atg_rx`, `atg_su`, `atg_tu`, `atg_rop`, and `atg_blt` drop the work of that session (warps are killed, queues emptied, outstanding memory responses received and discarded). Writes that were already issued stay. The MC is not flushed, no other session's state changes, and the ring advances. When the abort ends, nothing stays allocated to the aborted work, and the next packet of any session executes as if the aborted command had completed; no `CTRL.RESET` is needed. (`atg_cpu` asserts `wdt_hold` during valid firmware software-transfer loops [`CMD_BLIT`, `DS_RESOLVE`, `CMD_COPY_BUFFER`, protected-page zeroing]; this hold is an ATG3 addition to the pause cases of `ghci-v003.md` §10 and applies although that list does not name it, so a valid `CMD_BLIT`, `CMD_COPY_BUFFER`, or resolve of any size completes without a watchdog fault.)
 
 ### 1.4 Pipeline Dataflow
 
@@ -131,7 +132,7 @@ Build parameters are defined in `config/*.mk` (base presets in `config/base/*.mk
 | `CONFIG_RX_ENABLE_EARLY_Z` | `CFG_ENABLE_EARLY_Z` | `RX_ENABLE_EARLY_Z` | `0, 1` | `1` (`0` bare) | Hierarchical Hi-Z RAM (`atg_rx_hiz`; `hiz_cull` tied `0` in v1). |
 | `CONFIG_RX_COARSE_SCAN` | `CFG_COARSE_SCAN` | `RX_COARSE_SCAN` | `0, 1` | `1` (`0` bare) | 8x8 coarse tile traversal before fine scan. |
 | `CONFIG_RX_ENABLE_CPOLY` | `CFG_RX_ENABLE_CPOLY` | `RX_ENABLE_CPOLY` | `0, 1` | `1` | Sutherland-Hodgman polygon clipper (`0` = guard-band bypass). |
-| — | — | `RX_ENABLE_MULTIVIEWPORT` | `0, 1` | `0` | Derived in ATG1 as `RX_ENABLE_MULTIVIEWPORT = (CFG_MAX_VIEWPORTS > 1)` (`Makefile` never emits `CFG_ENABLE_MULTIVIEWPORT`). |
+| — | — | `RX_ENABLE_MULTIVIEWPORT` | `0, 1` | `0` | Derived in ATG3 as `RX_ENABLE_MULTIVIEWPORT = (CFG_MAX_VIEWPORTS > 1)` (`Makefile` never emits `CFG_ENABLE_MULTIVIEWPORT`). |
 | `CONFIG_TU_ENABLE_BC` | `CFG_ENABLE_BC` | `TU_ENABLE_BC` | `0, 1` | `0` (`1` bare) | BC1–BC7 block decompression (requires `CFG_TU_ENABLE_FFILT == 1`; otherwise capability and `FMT` bits are `0`). |
 | `CONFIG_TU_ENABLE_ETC2` | `CFG_ENABLE_ETC2` | `HAS_ETC` | `0, 1` | `0` | ETC2/EAC (`GhciFormat` `0x90..0x99`); requires `CFG_TU_ENABLE_FFILT == 1`. |
 | `CONFIG_TU_ENABLE_ANISO` | `CFG_ENABLE_ANISO` | `TU_ENABLE_ANISO` | `0, 1` | `0` (`1` bare) | Up to 16x EWA anisotropic filtering (`atg_tu_aniso`). |
@@ -391,7 +392,7 @@ Active when `PROT = (HAS_PROT != 0) && (HAS_CPU != 0) && (HAS_HW_WALKER == 0) &&
 ### 5.8 `BLT` — 2D & MSAA Resolve Blitter (`atg_blt`)
 
 - **Hardware (`atg_blt_2d`, `atg_blt_rsv`)**: `FILL`, `COPY`, `TILE`, `UNTILE` of same-format rectangles with 1-, 2-, 4-, 8-, or 16-byte pixels (`TILE` / `UNTILE`: 2 and 4 bytes; blend-over: 4 bytes; `KEEP`: 4 and 8 bytes, e.g. `D24_UNORM_S8_UINT` and `D32_SFLOAT_S8_UINT` aspect-masked copies/clears; `atg_blt_cfg`, `atg_blt_acc`, `atg_blt_align`, `atg_blt_blend`, `atg_blt_seg`, `atg_blt_port`), and `RESOLVE` of 4x sources (`MS4=1` in `atg_blt_rsv` with `atg_blt_rsv_px` wrapping `atg_blt_avg` / `atg_blt_favg`).
-- **CP Firmware (`fw/cp/ghci_cmd.c`)**: Scaled, mirrored, filtered, or converting `CMD_BLIT` (ATG1 reports `CAP_BLT_SCALE = 1` whenever `HAS_BLT == 1 && HAS_CPU == 1` with `CONFIG_BLT_ENABLE_SCALE = 1`); `MIN` / `MAX` and 2x resolves; byte-granular `CMD_COPY_BUFFER`; `aspect`-masked `D32_SFLOAT_S8_UINT` (8-byte element) copies/blits (`D24_UNORM_S8_UINT` 4-byte `aspect` copies use `atg_blt_2d` `KEEP`); `samples_log2` validation (multiplying pixel X/width by `2^samples_log2` in firmware before kicking `atg_blt_2d`); and automatic colour resolve + `DS_RESOLVE` at `CMD_END_RENDER_PASS`, each running once per active layer or view and limited to `render_area` (with combined D/S when one aspect is `NONE` handled in CP firmware because `atg_blt_rsv` refuses `KEEP`).
+- **CP Firmware (`fw/cp/ghci_cmd.c`)**: Scaled, mirrored, filtered, or converting `CMD_BLIT` (ATG3 reports `CAP_BLT_SCALE = 1` whenever `HAS_BLT == 1 && HAS_CPU == 1` with `CONFIG_BLT_ENABLE_SCALE = 1`); `MIN` / `MAX` and 2x resolves; byte-granular `CMD_COPY_BUFFER`; `aspect`-masked `D32_SFLOAT_S8_UINT` (8-byte element) copies/blits (`D24_UNORM_S8_UINT` 4-byte `aspect` copies use `atg_blt_2d` `KEEP`); `samples_log2` validation (multiplying pixel X/width by `2^samples_log2` in firmware before kicking `atg_blt_2d`); and automatic colour resolve + `DS_RESOLVE` at `CMD_END_RENDER_PASS`, each running once per active layer or view and limited to `render_area` (with combined D/S when one aspect is `NONE` handled in CP firmware because `atg_blt_rsv` refuses `KEEP`).
 - **GHCI 1.1 Overlay**: `CAP_BLT == 1` and `CAP_BLT_TILE == 1` are mandatory when `CAP_VK13_PROFILE == 1`. `CMD_COPY_IMAGE` `dw10[13:10]` is handled by firmware + `atg_blt`. Depth/stencil resolve modes are `0` None, `1` SampleZero, `3` Min, `4` Max (`2` and `5..7` raise `INVALID_OP`), chosen per aspect, with the bytes of an aspect in mode `0` unchanged.
 
 ### 5.9 `DC` — Display Controller (`atg_dc[0..NUM_DC-1]`)
@@ -411,7 +412,7 @@ Active when `PROT = (HAS_PROT != 0) && (HAS_CPU != 0) && (HAS_HW_WALKER == 0) &&
 
 ### 5.12 Differences from `rtl/gpu/gpu-v001/` Required by GHCI 1.1
 
-All errata/bug fixes in this table apply unconditionally across every ATG1 build regardless of `GHCI_MINOR` (except the 1.1-only opcodes/states `0x2F`, `0x38`, `PSO.dw15[20]`, which raise `INVALID_OP` when `GHCI_MINOR == 0`).
+All errata/bug fixes in this table apply unconditionally across every ATG3 build regardless of `GHCI_MINOR` (except the 1.1-only opcodes/states `0x2F`, `0x38`, `PSO.dw15[20]`, which raise `INVALID_OP` when `GHCI_MINOR == 0`).
 
 | Rule | Owner | `ghci-v003.md` Reference |
 | --- | --- | --- |
