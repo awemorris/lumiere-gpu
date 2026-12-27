@@ -3,6 +3,9 @@
 # Usage: ./tools/openxc7-atg-cp/build.sh [out_dir]
 set -euo pipefail
 
+echo "error: there is no KC705 configuration at present; it will be added after the Xilinx 7-Series optimization" >&2
+exit 1
+
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 TOOL_DIR="$ROOT/tools/openxc7-atg-cp"
 OUT_DIR="${1:-$ROOT/build/openxc7-atg-cp}"
@@ -11,7 +14,8 @@ YOSYS="${YOSYS:-yosys}"
 mkdir -p "$OUT_DIR"
 
 if [ ! -f "$ROOT/include/atg_config.vh" ]; then
-    make -C "$ROOT" preset-gfx-fpga-kc705
+    echo "error: generate include/atg_config.vh from a KC705 configuration first" >&2
+    exit 1
 fi
 
 {

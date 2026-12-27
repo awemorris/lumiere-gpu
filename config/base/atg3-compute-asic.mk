@@ -1,5 +1,5 @@
 # ==============================================================================
-# Base Preset: Vulkan Compute-Only (ASIC Unified Fat-Tree NoC, No 3D/DISP)
+# Base Preset: atg3-compute-suN-asic, Vulkan Compute-Only (ASIC Unified Fat-Tree NoC, No 3D/DISP)
 # ==============================================================================
 
 TARGET_PRESET                  = kc705

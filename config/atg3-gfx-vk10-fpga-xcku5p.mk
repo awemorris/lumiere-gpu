@@ -1,8 +1,8 @@
 # ==============================================================================
-# Preset: FPGA Minimal Graphics Test (KC705, Flat Crossbar, NSU=1)
+# Preset: atg3-gfx-vk10-fpga-xcku5p (XCKU5P FPGA, Flat Crossbar, NSU=1, Graphics)
 # ==============================================================================
 
-TARGET_PRESET                  = kc705
+TARGET_PRESET                  = xcku5p
 CONFIG_TARGET_PLATFORM         = fpga
 CONFIG_USE_NOC_FABRIC          = 0
 CONFIG_NSU                     = 1
@@ -32,7 +32,7 @@ CONFIG_RX_ENABLE_MSAA          = 0
 CONFIG_RX_MSAA_SAMPLES         = 1
 CONFIG_RX_ENABLE_EARLY_Z       = 0
 CONFIG_RX_COARSE_SCAN          = 0
-CONFIG_RX_ENABLE_CPOLY         = 1
+CONFIG_RX_ENABLE_CPOLY         = 0
 
 # 3. Texture Unit (TU)
 CONFIG_TU_ENABLE_BC            = 0
