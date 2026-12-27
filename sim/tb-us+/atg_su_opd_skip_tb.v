@@ -140,7 +140,8 @@ module atg_su_opd_skip_tb;
 		.wc_valid(), .wc_warp(), .wc_op(), .wc_pc(),
 		.q_warp(q_warp), .q_exec(q_exec), .q_killed(q_killed),
 		.exec_last_grp(exec_last_grp), .exec_pend(exec_pend),
-		.init_valid(init_valid), .init_warp(init_warp), .init_mask(init_mask)
+		.init_valid(init_valid), .init_warp(init_warp), .init_mask(init_mask),
+		.fl_init_valid(1'b0), .fl_init_warp({WARP_W{1'b0}}), .fl_init_mask(32'd0)
 	);
 
 	/* Second instance: SKIP_EMPTY=0 sanity check */
