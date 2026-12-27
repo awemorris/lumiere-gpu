@@ -712,7 +712,10 @@ module atg_cp_disp_tb;
 				@(posedge clk);
 				rt = rt + 1;
 			end
-			if (rt >= 2000) fail("wait_rst timeout");
+			if (rt >= 2000) begin
+				$display("FAIL atg_cp_disp.wait_rst: timeout");
+				errors = errors + 1;
+			end
 		end
 		@(negedge clk); disp_reset_pulse = 1'b1; disp_reset_wait = 1'b0;
 		@(negedge clk); disp_reset_pulse = 1'b0; cp_faulted = 1'b0; lc_state = GHCI_LC_RUNNING;
