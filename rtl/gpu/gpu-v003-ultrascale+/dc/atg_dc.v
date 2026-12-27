@@ -597,6 +597,9 @@ module atg_dc #(
 		.w_clk(clk_g), .w_rst_n(g_rst_n), .w_clr(px_fifo_clr), .w_valid(px_w_valid), .w_ready(px_w_ready),
 		.w_data(px_w_data),
 		.r_clk(p_clk), .r_rst_n(p_rst_n), .r_valid(px_r_valid),
+`ifdef SYNTH_ASIC
+		.r_valid_vec(),
+`endif
 		.r_ready(px_r_ready),
 		.r_data(px_r_data),
 		.r_count(px_fifo_count)
