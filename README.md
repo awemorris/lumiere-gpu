@@ -466,6 +466,7 @@ make oxc           # Run openXC7 (Yosys + nextpnr) open-source FPGA flow
 | ATG2 | KC705 (`xc7k325tffg900-2`) | [`config/gfx-fpga-kc705.mk`](https://github.com/awemorris/lumiere-gpu/blob/d37afdb20619a40800c730880f4032d60ffe096a/config/gfx-fpga-kc705.mk) | 200 MHz | 164,603 (80.77%) | Routed, WNS +0.043 ns |
 | ATG2 | XCKU5P (`xcku5p-ffvb676-2-i`) | [`config/gfx-fpga-xcku5p.mk`](https://github.com/awemorris/lumiere-gpu/blob/d37afdb20619a40800c730880f4032d60ffe096a/config/gfx-fpga-xcku5p.mk) | 400 MHz | 127,956 (58.98%) | Routed, WNS +0.020 ns |
 | ATG3 | KC705 (`xc7k325tffg900-2`) | [`config/gfx-fpga-kc705.mk`](https://github.com/awemorris/lumiere-gpu/blob/3ee11fdc91ace5c90a1ce5fc9a02c66ba03a05f6/config/gfx-fpga-kc705.mk) | 200 MHz | 155,959 (76.53%) | Routed, WNS +0.043 ns |
+| ATG3 | XCKU5P (`xcku5p-ffvb676-2-i`) | [`config/atg3-gfx-vk10-fpga-xcku5p.mk`](config/atg3-gfx-vk10-fpga-xcku5p.mk) | 300 MHz | 161,084 (74.25%) | Routed, WNS +0.047 ns; renders on the board as a PCIe GPU with GPU RTL [`78e9a405`](https://github.com/awemorris/lumiere-gpu/tree/78e9a405) |
 | ATG3 | XCKU5P (`xcku5p-ffvb676-2-i`) | — | 400 MHz (target) | — | Timing closure in progress |
 
 The full ATG2 reports (utilization, timing and per-block breakdown) are in
