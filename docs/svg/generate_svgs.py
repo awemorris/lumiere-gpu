@@ -1304,7 +1304,7 @@ def generate_atg_top_architecture():
 
 def generate_atg_data_paths():
     """7. docs/svg/atg_data_paths.svg"""
-    width, height = 1040, 770
+    width, height = 1040, 630
     return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" width="{width}" height="{height}">
     <style>{COMMON_STYLE}</style>
     {DEFS_COMMON}
@@ -1316,7 +1316,7 @@ def generate_atg_data_paths():
     <!-- Header Block -->
     <g transform="translate(30, 22)">
         <text class="title" x="0" y="20">Amaterrace GPU Execution Data Paths</text>
-        <text class="subtitle" x="0" y="38">Hardware Streaming Dataflow: 3D Graphics, 2D Blit, Systolic Matrix Acceleration, and Display Scanout</text>
+        <text class="subtitle" x="0" y="38">Hardware Streaming Dataflow: 3D Graphics, 2D Blit, and Display Scanout</text>
         <rect x="760" y="4" width="220" height="26" rx="13" fill="#1e293b" opacity="0.08"/>
         <text x="870" y="21" text-anchor="middle" font-size="11" font-weight="700" fill="#0f172a">EXECUTION DATAPATHS</text>
     </g>
@@ -1514,97 +1514,11 @@ def generate_atg_data_paths():
         </g>
     </g>
 
-    <!-- 3. SYSTOLIC MATRIX & TENSOR ACCELERATOR PIPELINE -->
+    <!-- 3. DISPLAY CONTROLLER SCANOUT & PREEMPTION PATH -->
     <g transform="translate(25, 477)">
-        <rect width="990" height="130" rx="8" fill="#faf5ff" stroke="#e9d5ff" stroke-width="1.5" filter="url(#shadow-sm)"/>
-        <path d="M 0 8 Q 0 0 8 0 L 982 0 Q 990 0 990 8 L 990 26 L 0 26 Z" fill="#7c3aed"/>
-        <text class="sec-title" x="15" y="18" fill="#ffffff">3. Systolic Matrix Multiplication &amp; Tensor Accelerator Pipeline (Streaming Compute)</text>
-
-        <!-- Block 1: CP -->
-        <g transform="translate(15, 36)">
-            <rect width="135" height="82" rx="6" fill="#ffffff" stroke="#c084fc" stroke-width="1.2"/>
-            <rect x="0" y="0" width="135" height="20" rx="6" fill="#faf5ff"/>
-            <text class="card-title" x="67" y="14" text-anchor="middle" fill="#6b21a8">CP (Tensor Dispatch)</text>
-            <text class="card-desc" x="67" y="35" text-anchor="middle">• Compute Queue</text>
-            <text class="card-desc" x="67" y="50" text-anchor="middle">• Tensor Descriptor Parse</text>
-            <text class="card-desc" x="67" y="65" text-anchor="middle">• Matrix Shape / Strides</text>
-        </g>
-
-        <!-- Arrow CP -> VF/DMA -->
-        <path fill="none" d="M 150 77 L 183 77" stroke="#7c3aed" stroke-width="2" marker-end="url(#arrow-purple)"/>
-        <text class="flow-label" x="166" y="70" text-anchor="middle">Shape</text>
-
-        <!-- Block 2: VF/DMA -->
-        <g transform="translate(185, 36)">
-            <rect width="130" height="82" rx="6" fill="#ffffff" stroke="#c084fc" stroke-width="1.2"/>
-            <rect x="0" y="0" width="130" height="20" rx="6" fill="#faf5ff"/>
-            <text class="card-title" x="65" y="14" text-anchor="middle" fill="#6b21a8">VF / Stream DMA</text>
-            <text class="card-desc" x="65" y="35" text-anchor="middle">• High-Bandwidth Fetch</text>
-            <text class="card-desc" x="65" y="50" text-anchor="middle">• FP16 / BF16 / INT8</text>
-            <text class="card-desc" x="65" y="65" text-anchor="middle">• Weight Matrix Stream</text>
-        </g>
-
-        <!-- Arrow VF -> SU Scheduler -->
-        <path fill="none" d="M 315 77 L 348 77" stroke="#7c3aed" stroke-width="2" marker-end="url(#arrow-purple)"/>
-        <text class="flow-label" x="331" y="70" text-anchor="middle">Weights</text>
-
-        <!-- Block 3: SU Scheduler -->
-        <g transform="translate(350, 36)">
-            <rect width="145" height="82" rx="6" fill="#ffffff" stroke="#c084fc" stroke-width="1.2"/>
-            <rect x="0" y="0" width="145" height="20" rx="6" fill="#faf5ff"/>
-            <text class="card-title" x="72" y="14" text-anchor="middle" fill="#6b21a8">SU (Warp Scheduler)</text>
-            <text class="card-desc" x="72" y="35" text-anchor="middle">• Multi-Bank Shared LDS</text>
-            <text class="card-desc" x="72" y="50" text-anchor="middle">• Activation Staging</text>
-            <text class="card-desc" x="72" y="65" text-anchor="middle">• Systolic Orchestrator</text>
-        </g>
-
-        <!-- Arrow SU -> SA -->
-        <path fill="none" d="M 495 77 L 528 77" stroke="#7c3aed" stroke-width="2" marker-end="url(#arrow-purple)"/>
-        <text class="flow-label" x="511" y="70" text-anchor="middle">A Stream</text>
-
-        <!-- Block 4: SA (Systolic Array) -->
-        <g transform="translate(530, 36)">
-            <rect width="190" height="82" rx="6" fill="#ffffff" stroke="#c084fc" stroke-width="1.2"/>
-            <rect x="0" y="0" width="190" height="20" rx="6" fill="#faf5ff"/>
-            <text class="card-title" x="95" y="14" text-anchor="middle" fill="#6b21a8">SA (Systolic Array)</text>
-            <text class="card-desc" x="95" y="35" text-anchor="middle">• 2D Grid of Processing Elements</text>
-            <text class="card-desc" x="95" y="50" text-anchor="middle" fill="#7c3aed" font-weight="700">MAC Processing Units</text>
-            <text class="card-desc" x="95" y="65" text-anchor="middle">• Scalable Multi-Tile Integration</text>
-        </g>
-
-        <!-- Arrow SA -> SU Norm -->
-        <path fill="none" d="M 720 77 L 753 77" stroke="#7c3aed" stroke-width="2" marker-end="url(#arrow-purple)"/>
-        <text class="flow-label" x="736" y="70" text-anchor="middle">Partial Sums</text>
-
-        <!-- Block 5: SU Norm/Act -->
-        <g transform="translate(755, 36)">
-            <rect width="115" height="82" rx="6" fill="#ffffff" stroke="#c084fc" stroke-width="1.2"/>
-            <rect x="0" y="0" width="115" height="20" rx="6" fill="#faf5ff"/>
-            <text class="card-title" x="57" y="14" text-anchor="middle" fill="#6b21a8">SU (Post-Process)</text>
-            <text class="card-desc" x="57" y="35" text-anchor="middle">• LayerNorm / RMSNorm</text>
-            <text class="card-desc" x="57" y="50" text-anchor="middle">• SiLU / GELU / ReLU</text>
-            <text class="card-desc" x="57" y="65" text-anchor="middle">• Quantize / Output</text>
-        </g>
-
-        <!-- Arrow SU Norm -> L2C -->
-        <path fill="none" d="M 870 77 L 903 77" stroke="#7c3aed" stroke-width="2" marker-end="url(#arrow-purple)"/>
-        <text class="flow-label" x="886" y="70" text-anchor="middle">Results</text>
-
-        <!-- Block 6: L2C & MC -->
-        <g transform="translate(905, 36)">
-            <rect width="70" height="82" rx="6" fill="#ffffff" stroke="#c084fc" stroke-width="1.2"/>
-            <rect x="0" y="0" width="70" height="20" rx="6" fill="#faf5ff"/>
-            <text class="card-title" x="35" y="14" text-anchor="middle" fill="#6b21a8">L2C / MC</text>
-            <text class="card-desc" x="35" y="42" text-anchor="middle">• LLC</text>
-            <text class="card-desc" x="35" y="58" text-anchor="middle">• DRAM</text>
-        </g>
-    </g>
-
-    <!-- 4. DISPLAY CONTROLLER SCANOUT & PREEMPTION PATH -->
-    <g transform="translate(25, 617)">
         <rect width="990" height="135" rx="8" fill="#fffbeb" stroke="#fde68a" stroke-width="1.5" filter="url(#shadow-sm)"/>
         <path d="M 0 8 Q 0 0 8 0 L 982 0 Q 990 0 990 8 L 990 26 L 0 26 Z" fill="#d97706"/>
-        <text class="sec-title" x="15" y="18" fill="#ffffff">4. Display Controller (DC) Scanout &amp; Multi-Level Watermark Preemption Path (Tear-Free Display)</text>
+        <text class="sec-title" x="15" y="18" fill="#ffffff">3. Display Controller (DC) Scanout &amp; Multi-Level Watermark Preemption Path (Tear-Free Display)</text>
 
         <!-- Block 1: Framebuffer -->
         <g transform="translate(15, 36)">
