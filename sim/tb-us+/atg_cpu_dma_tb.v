@@ -14,7 +14,8 @@
  * memory, the write counter rises and falls to 0 on the responses.
  * load: an image load of a word count that is not a whole number of
  * lines into IMEM and into DMEM.  error: an error response stops a read,
- * a write and a load and reports it.
+ * a write and a load and reports it.  RDY_AFTER_VALID = 1 selects a memory
+ * that raises req_ready only while req_valid is high, which the AMB allows.
  */
 
 `timescale 1ns / 1ps
@@ -22,7 +23,8 @@
 
 module atg_cpu_dma_harness #(
 	parameter LB = 32,
-	parameter LS = 5
+	parameter LS = 5,
+	parameter RDY_AFTER_VALID = 0
 ) (
 	input wire clk,
 	input wire [31:0] seed0,
@@ -182,7 +184,7 @@ module atg_cpu_dma_harness #(
 	end
 
 	always @(negedge clk)
-		req_ready = ($random(seed) & 3) != 0;
+		req_ready = ($random(seed) & 3) != 0 && (RDY_AFTER_VALID == 0 || req_valid);
 
 	/* Sub-bus access like atg_cpu_win. */
 	task sbw;
@@ -437,9 +439,9 @@ endmodule
 module atg_cpu_dma_tb;
 	reg clk = 1'b0;
 	integer seed = 1;
-	wire done32, done64;
-	wire [31:0] f32, f64;
-	wire [3:0] p32, p64;
+	wire done32, done64, done64v;
+	wire [31:0] f32, f64, f64v;
+	wire [3:0] p32, p64, p64v;
 	reg [31:0] s32, s64;
 
 	always #5 clk = !clk;
@@ -448,22 +450,24 @@ module atg_cpu_dma_tb;
 		.fails(f32), .passed(p32));
 	atg_cpu_dma_harness #(.LB(64), .LS(6)) h64 (.clk(clk), .seed0(s64), .done(done64),
 		.fails(f64), .passed(p64));
+	atg_cpu_dma_harness #(.LB(64), .LS(6), .RDY_AFTER_VALID(1)) h64v (.clk(clk), .seed0(s64),
+		.done(done64v), .fails(f64v), .passed(p64v));
 
 	initial begin
 		if ($value$plusargs("seed=%d", seed))
 			;
 		s32 = seed;
 		s64 = seed + 1000;
-		wait (done32 && done64);
-		if (p32[0] && p64[0])
+		wait (done32 && done64 && done64v);
+		if (p32[0] && p64[0] && p64v[0])
 			$display("PASS atg_cpu_dma.read");
-		if (p32[1] && p64[1])
+		if (p32[1] && p64[1] && p64v[1])
 			$display("PASS atg_cpu_dma.write");
-		if (p32[2] && p64[2])
+		if (p32[2] && p64[2] && p64v[2])
 			$display("PASS atg_cpu_dma.load");
-		if (p32[3] && p64[3])
+		if (p32[3] && p64[3] && p64v[3])
 			$display("PASS atg_cpu_dma.error");
-		if (f32 == 0 && f64 == 0 && (&p32) && (&p64))
+		if (f32 == 0 && f64 == 0 && f64v == 0 && (&p32) && (&p64) && (&p64v))
 			$display("PASS atg_cpu_dma");
 		$finish;
 	end
