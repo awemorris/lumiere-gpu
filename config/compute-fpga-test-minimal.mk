@@ -13,7 +13,7 @@ CONFIG_HAS_RX                  = 0
 CONFIG_HAS_TU                  = 0
 CONFIG_HAS_ROP                 = 0
 CONFIG_HAS_DISP                = 0
-CONFIG_HAS_BLT                 = 0
+CONFIG_HAS_BLT                 = 1
 
 # 1. Shader Unit (SU)
 CONFIG_SU_NPHYS                = 4
