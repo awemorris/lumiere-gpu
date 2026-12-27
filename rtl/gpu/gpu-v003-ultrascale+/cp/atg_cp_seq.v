@@ -3636,10 +3636,17 @@ module atg_cp_seq #(
 				(exec_go_b[1] && !seq_abort && !nop_r && inv_inv_dec_r && flags[4]);
 			if (pay_hold_n && (pay_pre_go && is_bind_desc_r && p_is_1_r))
 				bd_va_zero_r <= (a0 == 32'd0) && (in_data == 32'd0);
+`ifndef SYNTHESIS
+			if ((pay_pre_go && is_barrier_r && !vendor && is_ghci_wt_w && (op == CMD_BARRIER) && p_is_2_r) !==
+			    (pay_take_b[0] && is_barrier_r && !vendor && is_ghci_wt_w && (op == CMD_BARRIER) && p_is_2_r)) begin
+				$display("FAIL atg_cp_seq: CMD_BARRIER word 2 pay_hold_n=%b", pay_hold_n);
+				$fatal(1);
+			end
+`endif
 `ifdef SYNTH_KINTEX7
 			if (pay_take_b[0] && is_barrier_r && !vendor && is_ghci_wt_w && (op == CMD_BARRIER) && p_is_2_r) begin
 `elsif SYNTH_KINTEX_ULTRASCALE
-			if (pay_take_b[0] && is_barrier_r && !vendor && is_ghci_wt_w && (op == CMD_BARRIER) && p_is_2_r) begin
+			if (pay_pre_go && is_barrier_r && !vendor && is_ghci_wt_w && (op == CMD_BARRIER) && p_is_2_r) begin
 `else
 			if (pay_hold_n && (pay_pre_go && is_barrier_r && !vendor && is_ghci_wt_w && (op == CMD_BARRIER) && p_is_2_r)) begin
 `endif
