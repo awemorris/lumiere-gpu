@@ -113,7 +113,7 @@ Build parameters are defined in `config/*.mk` (base presets in `config/base/*.mk
 | `CONFIG_SU_NPHYS` | `CFG_SU_NPHYS` | `SU_NPHYS` | `4, 8, 16, 32` | `8` | Physical SIMD lanes per SU (`32 / NPHYS` cycles/inst). |
 | — | `CFG_SU_GRP_W` | `SU_GRP_W` | `1, 2, 3` | `2` | `max(1, log2(32 / SU_NPHYS))` (`1` for 32/16, `2` for 8, `3` for 4). |
 | `CONFIG_SU_NWARPS` | `CFG_SU_NWARPS` | `SU_NWARPS` | `2, 4, 8` | `4` | Concurrent resident warp slots per SU (`SU_WARP_W = 2` or `3`). |
-| `CONFIG_SU_NREGS` | `CFG_SU_NREGS` | `SU_NREGS` | `32, 64` | `32` | GPRs per thread (`r0..r62`; `r63` is `rq`). Reported in caps `Word 5[23:16]`. |
+| `CONFIG_SU_NREGS` | `CFG_SU_NREGS` | `SU_NREGS` | `32, 64` | `32` | GPRs per thread (`r0..r62`). Reported in caps `Word 5[23:16]`. |
 | `CONFIG_SU_ENABLE_FP16` | `CFG_ENABLE_FP16` | `SU_PACKED` | `0, 1` | `1` (`0` bare) | Packed FP16x2 arithmetic (`EXT_CAP_FEATURE[28]`, `DEVICE_CAPS[6]`). `SU_PK_SHARED=0`. |
 | `CONFIG_SU_ENABLE_SUBGROUP` | `CFG_ENABLE_SUBGROUP` | `SU_SUBGROUP` | `0, 1` | `1` (`0` bare) | Optional `shfl`/`vote`/`ballot` (`EXT_CAP_FEATURE[29]`). `SUBGROUP_BASIC` is always enabled in 1.1. |
 | `CONFIG_SU_ENABLE_SFU` | `CFG_ENABLE_SFU` | — | `0, 1` | `1` | Hardware SFU (`rcp`, `rsq`, `sin`, `cos`, `exp2`, `log2`, `fsqrt`). Mandatory `1` for GHCI. |
@@ -361,7 +361,7 @@ Active when `PROT = (HAS_PROT != 0) && (HAS_CPU != 0) && (HAS_HW_WALKER == 0) &&
 
 ### 5.4 `SU` — Shader Unit (`atg_su`)
 
-- **Organization**: `NPHYS` (`4/8/16/32`) physical SIMD lanes executing 32-thread warps over `32/NPHYS` cycles; `NWARPS` (`2/4/8`) warp slots (`FRAG_RESERVE` reserved for fragment warps on SU 0); `NREGS` (`32/64`) GPRs/thread (`r63` = `rq`); `UOP_W = 113` (`ATG_UOP_W`); `SHORT_LAT = 9` cycles; `SB_ENTRIES = 4/8`.
+- **Organization**: `NPHYS` (`4/8/16/32`) physical SIMD lanes executing 32-thread warps over `32/NPHYS` cycles; `NWARPS` (`2/4/8`) warp slots (`FRAG_RESERVE` reserved for fragment warps on SU 0); `NREGS` (`32/64`) GPRs/thread; `UOP_W = 113` (`ATG_UOP_W`); `SHORT_LAT = 9` cycles; `SB_ENTRIES = 4/8`.
 - **Execution Units**: `atg_su_alu`, `atg_su_fpu`, `atg_su_pk` (FP16x2), `atg_su_lane`, `atg_su_lda` (per-warp primitive table read by `lda`; raw words, no interpolation; `lda` of PT words 68 and 69 returns full 32-bit `LAYER` and `VIEWPORT_INDEX`), `atg_su_exec` (warp control; keeps `EXEC` and `KILLED` masks per warp, no divergence stack), `atg_su_lsu` + `atg_su_dcache`, `atg_su_lds` (`SU_LDS_BYTES`), `atg_su_cbank`, `atg_su_tex` + `atg_su_tex_ret`, `atg_su_xu` (SFU: `rcp`, `rsq`, `sin`, `cos`, `exp2`, `log2`, `fsqrt`), `atg_su_div`, `atg_su_exp` (fragment export buffer, drained to `ROP`, returning `layer[11:0]` in `ex_aux[166:155]` with each exported quad), `atg_su_pt` (post-transform buffer; takes vertex `exp` directly, `64/128/256` entries, `SU_VARY_WORDS=64`), `atg_su_wb`.
 - **GHCI 1.1 Overlays**:
   - **GHCI 1.1 Base & Option-Gated Extensions**: `SUBGROUP_BASIC` (`lane` `102`, `exec.*`, `fence`, `qd*`; `CAP_SUBGROUP` `EXT_CAP_FEATURE[29]` gates only `shfl`/`vote.*`/`ballot`), `TERMINATE_INVOCATION`, `DEMOTE_HELPER` (both map to base `kill`, always implemented when `NSU > 0`), `CMD_DISPATCH_BASE` (`wgx/wgy/wgz` `106..108` = `base_group_* + g_*`, `nwgx/nwgy/nwgz` `115..117` = `group_count_*`), and `OPTIMAL.STORAGE_IMAGE` linear-backed atomics/accesses.

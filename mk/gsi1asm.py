@@ -10,9 +10,9 @@
 # As a module: encode(text) -> list of 64-bit words, decode(word, cfg) -> uop.
 # The op codes and uop field positions are those of include/atg_su_uop.vh.
 # Syntax: one instruction per line, '#' or ';' comments, "label:" lines.
-# Operands: r0-r62, rq, c0-c31, the special names of §3.2 (zero one onei half
+# Operands: r0-r62, c0-c31, the special names of §3.2 (zero one onei half
 # two mone lane warp exec killed wgx wgy wgz lidx lidy lidz lidn prim front
-# nwgx nwgy nwgz oneh2 mask qstat sastat qtag), or o<n> for operand number n.
+# nwgx nwgy nwgz oneh2 mask), or o<n> for operand number n.
 # Float sources take "-x", "|x|", "-|x|"; ".sat" on a float mnemonic saturates.
 # Rounding: an optional last operand rne/rtz/rdn/rup/rmm/dyn (default rne; dyn
 # is rm 7, which GSI1 runs as RNE).  Half select (word1[16:15], packed): a last
@@ -36,7 +36,7 @@ MAGIC = 0x47534931      # "GSI1", word 0 of a program binary
 
 # Units, classes (include/atg_su_uop.vh).
 U_NONE, U_ALU, U_FPU, U_PK, U_XU, U_DIV, U_LSU, U_LDS, U_CBANK, U_TEX, U_EXP, U_LDA, \
-    U_LANE, U_EXEC, U_CTL, U_RQ = range(16)
+    U_LANE, U_EXEC, U_CTL = range(15)
 C_A, C_F, C_M, C_T, C_X = range(5)
 ALU_IMMB = 0x80
 
@@ -44,7 +44,7 @@ ALU_IMMB = 0x80
 F = dict(UNIT=(0, 4), OP=(4, 8), RD=(12, 7), RS1=(19, 7), RS2=(26, 7), RS3=(33, 7),
          IMM=(40, 32), MOD=(72, 7), HSEL=(79, 2), SUB=(81, 5), RM=(86, 3), CLS=(89, 3),
          NDST=(92, 3), USE1=(95, 1), USE2=(96, 1), USE3=(97, 1), WRD=(98, 1), PAIR=(99, 1),
-         ILL=(100, 1), RQS=(101, 1), RQD=(102, 1), SIDE=(103, 1), SAMP_SLOT=(104, 6),
+         ILL=(100, 1), SIDE=(103, 1), SAMP_SLOT=(104, 6),
          TEX_HI=(110, 2), THREE=(112, 1))
 UOP_W = 113
 
@@ -166,7 +166,6 @@ ins("fract", "R", OPC["C3"], 3, 0, U_FPU, 19, C_F, "d1", fp=True, subv=6)
 ins("vote.any", "R", OPC["C3"], 4, 0, U_LANE, 2, C_A, "d1", subv=0, subgroup=True)
 ins("vote.all", "R", OPC["C3"], 4, 0, U_LANE, 2, C_A, "d1", subv=1, subgroup=True)
 ins("ballot", "R", OPC["C3"], 5, 0, U_LANE, 3, C_A, "d1", subgroup=True)
-ins("sactl", "R", OPC["C3"], 6, 0, U_RQ, 0, C_A, "1t")
 ins("nop", "R", OPC["C3"], 7, 0, U_NONE, 0, C_A, "", subv=0)
 
 ATOMS = ["and", "or", "xor", "xchg", "add", "sub", "smax", "smin", "umax", "umin", "cmpxchg"]
@@ -338,8 +337,6 @@ def decode(w, cfg):
             ill = True
         if e.get("ms4") and not cfg["MS4"]:
             ill = True
-        if e["unit"] == U_RQ:
-            ill = True
         srcs = [s for s, u in ((d["rs1"], u1), (d["rs2"], u2), (d["rs3"], u3)) if u]
         if pair:
             if d["rs1"] < 64:
@@ -347,14 +344,12 @@ def decode(w, cfg):
                     ill = True
             elif d["rs1"] in (95, 126, 127):
                 ill = True
-        rqs = any(s == 63 for s in srcs)
         for s in srcs:
             if s == 63:
                 ill = True
             elif s < 64 and s >= cfg["NREGS"]:
                 ill = True
         ndst = e.get("ndst", 1) if wrd else 0
-        rqd = wrd and d["rd"] == 63
         if wrd:
             if d["rd"] >= 64:
                 ill = True
@@ -368,8 +363,8 @@ def decode(w, cfg):
              IMM=imm_of(e, d) & 0xFFFFFFFF, MOD=d["mod"], HSEL=d["hsel"],
              SUB=d["sub"],
              RM=d["f3"] if e["fmt"] != "U" else 0, CLS=e["cls"], NDST=ndst, USE1=int(u1),
-             USE2=int(u2), USE3=int(u3), WRD=int(wrd), PAIR=int(pair), ILL=0, RQS=int(rqs),
-             RQD=int(rqd), SIDE=int(bool(e.get("side"))),
+             USE2=int(u2), USE3=int(u3), WRD=int(wrd), PAIR=int(pair), ILL=0,
+             SIDE=int(bool(e.get("side"))),
              SAMP_SLOT=samp_field if e.get("pair") else 0,
              TEX_HI=bits(d["w1"], 14, 2) if e["unit"] == U_TEX else 0,
              THREE=int(bool(e.get("three"))))
@@ -387,8 +382,6 @@ def decode(w, cfg):
 
 def reg_num(t):
     t = t.strip()
-    if t == "rq":
-        return 63
     if re.fullmatch(r"r\d+", t) and int(t[1:]) <= 62:
         return int(t[1:])
     if re.fullmatch(r"c\d+", t) and int(t[1:]) <= 31:

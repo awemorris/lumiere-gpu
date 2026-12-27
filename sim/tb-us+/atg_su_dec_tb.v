@@ -135,11 +135,15 @@ module atg_su_dec_tb;
 				errors = errors + 1;
 			end
 		end
-		/* The reserved forms fault in both: sactl r1; r63 as a source
-		 * (add r1, r63, r2) and as the destination (add r63, r1, r2). */
+		/* Illegal in both: custom-3 funct3 110, and operand 63 as rs1, rs2,
+		 * rs3 or rd. */
 		one({32'd0, 32'h0000e07b}, ({{(ATG_UOP_W-1){1'b0}}, 1'b1} << ATG_UOP_ILL),
 			({{(ATG_UOP_W-1){1'b0}}, 1'b1} << ATG_UOP_ILL), 2);
 		one({32'h00000004, 32'h002f80b3}, ({{(ATG_UOP_W-1){1'b0}}, 1'b1} << ATG_UOP_ILL),
+			({{(ATG_UOP_W-1){1'b0}}, 1'b1} << ATG_UOP_ILL), 2);
+		one({32'h00000010, 32'h01f100b3}, ({{(ATG_UOP_W-1){1'b0}}, 1'b1} << ATG_UOP_ILL),
+			({{(ATG_UOP_W-1){1'b0}}, 1'b1} << ATG_UOP_ILL), 2);
+		one({32'h00000040, 32'hf83100c3}, ({{(ATG_UOP_W-1){1'b0}}, 1'b1} << ATG_UOP_ILL),
 			({{(ATG_UOP_W-1){1'b0}}, 1'b1} << ATG_UOP_ILL), 2);
 		one({32'h00000001, 32'h00208fb3}, ({{(ATG_UOP_W-1){1'b0}}, 1'b1} << ATG_UOP_ILL),
 			({{(ATG_UOP_W-1){1'b0}}, 1'b1} << ATG_UOP_ILL), 2);

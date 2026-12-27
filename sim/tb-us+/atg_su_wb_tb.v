@@ -45,10 +45,10 @@ module atg_su_wb_tb;
 	reg [11:0] in_reg = 0;
 	reg [9:0] in_lane = 0;
 	reg [63:0] in_data = 0;
-	wire w_en, rel_valid, rq_push, wb_stall;
+	wire w_en, rel_valid, wb_stall;
 	wire [1:0] w_warp, w_grp, rel_warp;
 	wire [5:0] w_reg;
-	wire [DW-1:0] w_data, rq_data;
+	wire [DW-1:0] w_data;
 	wire [NPHYS-1:0] w_lanes;
 	wire [2:0] rel_sbe, rel_cls;
 	integer seed = 1;
@@ -65,7 +65,7 @@ module atg_su_wb_tb;
 		.in_we(in_we), .in_warp(in_warp), .in_reg(in_reg), .in_lane(in_lane),
 		.in_data(in_data), .w_en(w_en), .w_warp(w_warp), .w_grp(w_grp), .w_reg(w_reg),
 		.w_data(w_data), .w_lanes(w_lanes), .rel_valid(rel_valid), .rel_warp(rel_warp),
-		.rel_sbe(rel_sbe), .rel_cls(rel_cls), .rq_push(rq_push), .rq_data(rq_data),
+		.rel_sbe(rel_sbe), .rel_cls(rel_cls),
 		.wb_stall(wb_stall)
 	);
 

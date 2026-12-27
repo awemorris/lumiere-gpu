@@ -257,7 +257,7 @@ struct gsi1_lowering {
 	/* Each IR instruction whose results nothing reads and that has no other effect: it is not lowered. */
 	uint8_t *dead;
 
-	/* The registers a lane has (at most 63: r63 is the systolic queue), which are taken, and one past the highest ever taken. */
+	/* The registers a lane has (at most 63: r0 to r62), which are taken, and one past the highest ever taken. */
 	uint32_t register_limit;
 	uint8_t taken[GSI1_REGISTERS_MAX];
 	uint32_t register_highest;

@@ -37,7 +37,7 @@ def reg_name(n):
     if n <= 62:
         return "r%d" % n
     if n == 63:
-        return "rq"
+        return "o63"
     if n < 96:
         return "c%d" % (n - 64)
     if n - 96 < len(A.SPECIAL):

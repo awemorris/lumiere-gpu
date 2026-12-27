@@ -8,7 +8,7 @@
 /*
  * atg_su_wb: Write-back arbitration: one RF write port shared by the short
  * pipeline (one result per cycle), the long units' beats, and the VF/RX
- * input writes; pushes rq results; releases scoreboard entries.
+ * input writes; releases scoreboard entries.
  *
  * The behaviour, and where it differs from
  * the design: spec/gpu/su/atg_su_wb.md (§10 Status).
@@ -167,8 +167,6 @@ output wire rel_valid,
 output wire [WARP_W-1:0] rel_warp,
 output wire [SBE_W:0] rel_sbe,
 output wire [2:0] rel_cls,
-output wire rq_push,
-output wire [NPHYS*32-1:0] rq_data,
 output wire wb_stall
 );
 `include "atg_su_uop.vh"
@@ -537,11 +535,9 @@ wire [31:0] fe_grp_c0 = {27'd0, fe_lane_c0} / NPHYS;
 	wire [NL-1:0] lk_s_one = win_fast;
 
 	wire [NL-1:0] lk_we_in;
-	wire [NL-1:0] lk_rq_in;
 		genvar gwe;
 		for (gwe = 0; gwe < NL; gwe = gwe + 1) begin : g_lk_we
 		assign lk_we_in[gwe] = lk_valid[gwe] && lk_wr[gwe] && (lk_rd[gwe*7 +: 7] != 7'd63);
-		assign lk_rq_in[gwe] = lk_valid[gwe] && lk_wr[gwe] && (lk_rd[gwe*7 +: 7] == 7'd63);
 		end
 
 	wire [NL-1:0] lk_one_c0 = lk_s_one & {NL{en_post_wb17[10]}};
@@ -553,7 +549,6 @@ wire [31:0] fe_grp_c0 = {27'd0, fe_lane_c0} / NPHYS;
 	reg [NPHYS-1:0]  lk_s_lanes;
 	reg              lk_s_wr;
 	reg              lk_s_we;
-	reg              lk_s_rq;
 	reg              lk_s_last;
 	reg [SBE_W:0]    lk_s_sbe;
 	reg [2:0]        lk_s_cls;
@@ -565,7 +560,6 @@ wire [31:0] fe_grp_c0 = {27'd0, fe_lane_c0} / NPHYS;
 			lk_s_lanes = {NPHYS{1'b0}};
 			lk_s_wr    = 1'b0;
 			lk_s_we    = 1'b0;
-			lk_s_rq    = 1'b0;
 			lk_s_last  = 1'b0;
 			lk_s_sbe   = {(SBE_W+1){1'b0}};
 			lk_s_cls   = 3'd0;
@@ -578,7 +572,6 @@ wire [31:0] fe_grp_c0 = {27'd0, fe_lane_c0} / NPHYS;
 				end
 				if (lk_one_c1[mk]) begin
 					lk_s_we    = lk_s_we    | lk_we_in[mk];
-					lk_s_rq    = lk_s_rq    | lk_rq_in[mk];
 					lk_s_last  = lk_s_last  | lk_last[mk];
 					lk_s_sbe   = lk_s_sbe   | lk_sbe[mk*(SBE_W+1) +: (SBE_W+1)];
 					lk_s_cls   = lk_s_cls   | lk_cls[mk*3 +: 3];
@@ -602,7 +595,6 @@ wire [31:0] fe_grp_c0 = {27'd0, fe_lane_c0} / NPHYS;
 
 	reg lq1_wr_1, lq1_wr_2;
 	reg              lq1_we;
-	reg              lq1_rq;
 	reg              lq1_last;
 	reg [SBE_W:0]    lq1_sbe;
 	reg [2:0]        lq1_cls;
@@ -616,7 +608,6 @@ wire [31:0] fe_grp_c0 = {27'd0, fe_lane_c0} / NPHYS;
 		reg [NPHYS-1:0]  lq_lanes;
 		reg lq_wr;
 		reg lq_we;
-		reg lq_rq;
 		reg              lq_last;
 		reg [SBE_W:0]    lq_sbe;
 		reg [2:0]        lq_cls;
@@ -701,13 +692,9 @@ wire [31:0] fe_grp_c0 = {27'd0, fe_lane_c0} / NPHYS;
 				s_valid_sel) & {NS{en_lqd_b}};
 		wire en_sel_w    = (glqd < 16) ? en_post_wb5[glqd % 16]  : en_post_wb6[glqd % 16];
 		wire en_sel_w_hi = (glqd < 16) ? en_post_wb19[glqd % 16] : en_post_wb20[glqd % 16];
-		wire en_sel_r    = (glqd < 16) ? en_post_wb13[glqd % 16] : en_post_wb14[glqd % 16];
-		wire en_sel_r_hi = (glqd < 16) ? en_post_wb21[glqd % 16] : en_post_wb22[glqd % 16];
 		wire en_sel_ld = (glqd < 16) ? en_post_wb15[glqd % 16] : en_post_wb16[glqd % 16];
 		wire [NS-1:0] sv_lqd_w_lo = sv_lqd & {NS{en_sel_w}};
 		wire [NS-1:0] sv_lqd_w_hi = sv_lqd & {NS{en_sel_w_hi}};
-		wire [NS-1:0] sv_lqd_r_lo = sv_lqd & {NS{en_sel_r}};
-		wire [NS-1:0] sv_lqd_r_hi = sv_lqd & {NS{en_sel_r_hi}};
 		wire [NS-1:0] sv_lqd_ld = sv_lqd & {NS{en_sel_ld}};
 		wire sv_lqd_any = |sv_lqd_ld;
 		wire lq_ld_s = !lq_valid_sl[glqd] || !lq_wr_sl[glqd] || (!sv_lqd_any && !fq_valid_sl_ld[glqd]);
@@ -715,10 +702,6 @@ wire [31:0] fe_grp_c0 = {27'd0, fe_lane_c0} / NPHYS;
 		wire wb_sel0_w_lo = !(sv_lqd_w_lo[0] || sv_lqd_w_lo[1]) && (sv_lqd_w_lo[2] || sv_lqd_w_lo[3] || !(sv_lqd_w_lo[4] || sv_lqd_w_lo[5]));
 		wire wb_sel1_w_hi = !(sv_lqd_w_hi[0] || sv_lqd_w_hi[1] || sv_lqd_w_hi[2] || sv_lqd_w_hi[3]);
 		wire wb_sel0_w_hi = !(sv_lqd_w_hi[0] || sv_lqd_w_hi[1]) && (sv_lqd_w_hi[2] || sv_lqd_w_hi[3] || !(sv_lqd_w_hi[4] || sv_lqd_w_hi[5]));
-		wire wb_sel1_r_lo = !(sv_lqd_r_lo[0] || sv_lqd_r_lo[1] || sv_lqd_r_lo[2] || sv_lqd_r_lo[3]);
-		wire wb_sel0_r_lo = !(sv_lqd_r_lo[0] || sv_lqd_r_lo[1]) && (sv_lqd_r_lo[2] || sv_lqd_r_lo[3] || !(sv_lqd_r_lo[4] || sv_lqd_r_lo[5]));
-		wire wb_sel1_r_hi = !(sv_lqd_r_hi[0] || sv_lqd_r_hi[1] || sv_lqd_r_hi[2] || sv_lqd_r_hi[3]);
-		wire wb_sel0_r_hi = !(sv_lqd_r_hi[0] || sv_lqd_r_hi[1]) && (sv_lqd_r_hi[2] || sv_lqd_r_hi[3] || !(sv_lqd_r_hi[4] || sv_lqd_r_hi[5]));
 
 		wire [NL-1:0] lk_one_h;
 			genvar ghb;
@@ -749,10 +732,6 @@ wire [31:0] fe_grp_c0 = {27'd0, fe_lane_c0} / NPHYS;
 				(wb_sel0_w_lo ? sd_23_bus[glqd*8 +: 4] : sd_01_bus[glqd*8 +: 4]);
 		assign w_data[glqd*8+4 +: 4] = wb_sel1_w_hi ? (wb_sel0_w_hi ? sd_fl_hi : sd_45_bus[glqd*8+4 +: 4]) :
 				(wb_sel0_w_hi ? sd_23_bus[glqd*8+4 +: 4] : sd_01_bus[glqd*8+4 +: 4]);
-		assign rq_data[glqd*8 +: 4]  = wb_sel1_r_lo ? (wb_sel0_r_lo ? lq_d_sl[3:0] : sd_45_bus[glqd*8 +: 4]) :
-				(wb_sel0_r_lo ? sd_23_bus[glqd*8 +: 4] : sd_01_bus[glqd*8 +: 4]);
-		assign rq_data[glqd*8+4 +: 4] = wb_sel1_r_hi ? (wb_sel0_r_hi ? lq_d_sl[7:4] : sd_45_bus[glqd*8+4 +: 4]) :
-				(wb_sel0_r_hi ? sd_23_bus[glqd*8+4 +: 4] : sd_01_bus[glqd*8+4 +: 4]);
 		end
 
 		integer gisl;
@@ -769,7 +748,6 @@ wire [31:0] fe_grp_c0 = {27'd0, fe_lane_c0} / NPHYS;
 				lq1_wr_1      <= 1'b0;
 				lq1_wr_2      <= 1'b0;
 				lq1_we        <= 1'b0;
-				lq1_rq        <= 1'b0;
 				lq1_last      <= 1'b0;
 				lq1_sbe       <= {(SBE_W+1){1'b0}};
 				lq1_cls       <= 3'd0;
@@ -785,7 +763,6 @@ wire [31:0] fe_grp_c0 = {27'd0, fe_lane_c0} / NPHYS;
 				fq_valid_lq_hw <= 4'd0;
 				lq_wr_sl      <= {(DW/8){1'b0}};
 				lq_we         <= 1'b0;
-				lq_rq         <= 1'b0;
 				lq_last       <= 1'b0;
 				lq_sbe        <= {(SBE_W+1){1'b0}};
 				lq_cls        <= 3'd0;
@@ -811,7 +788,6 @@ wire [31:0] fe_grp_c0 = {27'd0, fe_lane_c0} / NPHYS;
 				end
 				if (lq1_ctl_we0b) begin
 					lq1_we    <= lk_s_we;
-					lq1_rq    <= lk_s_rq;
 					lq1_last  <= lk_s_last;
 					lq1_sbe   <= lk_s_sbe;
 					lq1_cls   <= lk_s_cls;
@@ -831,7 +807,6 @@ wire [31:0] fe_grp_c0 = {27'd0, fe_lane_c0} / NPHYS;
 				end
 				if (lq_head_we_d0b) begin
 					lq_we    <= lq1_we;
-					lq_rq    <= lq1_rq;
 					lq_last  <= lq1_last;
 					lq_sbe   <= lq1_sbe;
 					lq_cls   <= lq1_cls;
@@ -930,12 +905,10 @@ wire [31:0] fe_grp_c0 = {27'd0, fe_lane_c0} / NPHYS;
 			end
 		end
 
-	wire sv_ctl, sv_w_m0, sv_w_m1, sv_rq;
+	wire sv_ctl, sv_w_m0, sv_w_m1;
 	assign sv_ctl  = sv && en_post_wb2[13];
 	assign sv_w_m0 = sv && en_post_wb2[14];
 	assign sv_w_m1 = sv && en_post_wb2[15];
-	assign sv_rq   = sv && en_post_wb5[15];
-	wire s_rq = sv_rq && !s_we_pre;
 	wire non_s_we = fq_valid_m1b ? 1'b1 : (lq_valid && lq_we);
 
 	assign w_en    = s_we_012 || s_we_345 || (!sv_ctl && non_s_we);
@@ -943,7 +916,6 @@ wire [31:0] fe_grp_c0 = {27'd0, fe_lane_c0} / NPHYS;
 	assign w_grp   = sv_w_m0 ? sg       : (fq_valid_m0  ? fq_grp   : lq_grp);
 	assign w_reg   = sv_w_m0 ? srd[5:0] : (fq_valid_m0b ? fq_reg   : lq_reg);
 	assign w_lanes = sv_w_m1 ? sl       : (fq_valid_m1  ? fq_lanes : lq_lanes);
-	assign rq_push = sv_rq   ? s_rq     : (!fq_valid_m1b && lq_valid && lq_rq);
 	wire unused_wb_post = &{1'b0, ksel_v, rr_ge_r, fi_valid, en_post_wb2[12], en_post_wb5[10:9], en_post_wb5[15], en_post_wb11[15:14], unused_co_wait};
 	end else begin : g_comb_long
 		reg [LP_W-1:0] rr;
@@ -1040,8 +1012,6 @@ wire [31:0] fe_grp_c0 = {27'd0, fe_lane_c0} / NPHYS;
 
 	wire fi_has = |fi_valid;
 	wire lw_free = lsel_free_v && l_wr[lsel_free];
-	wire s_rq = sv && !s_we_pre;
-	wire l_rq_free = lw_free && (lrd_free == 7'd63);
 
 	wire sv_ctl, sv_w0, sv_w1;
 		assign sv_ctl = sv;
@@ -1055,8 +1025,6 @@ wire [31:0] fe_grp_c0 = {27'd0, fe_lane_c0} / NPHYS;
 	assign w_reg   = sv_w0  ? srd[5:0] : (fi_has ? fe[42:37]          : lrd_free[5:0]);
 	assign w_data  = sv ? sd           : (fi_has ? fe_data            : l_s_data_free);
 	assign w_lanes = sv_w1  ? sl       : (fi_has ? fe_lanes           : l_s_lanes_free);
-	assign rq_push = sv_ctl ? s_rq     : (!fi_has && l_rq_free);
-	assign rq_data = sv_ctl ? sd       : l_s_data_free;
 
 	wire [LP_W-1:0] lsel_p1;
 	wire unused_co_lsel;
