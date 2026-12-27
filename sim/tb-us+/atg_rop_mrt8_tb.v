@@ -6,7 +6,7 @@
  */
 
 /*
- * atg_rop_mrt8_tb: Unit test for MRT 8 attachments (Phase 003, CAPS[30]).
+ * atg_rop_mrt8_tb: Unit test for MRT 8 attachments (CAPS[30]).
  *
  * Verifies:
  *   1. 8-attachment configuration via STATE registers (0x070-0x08D and 0x1B0-0x1BD).

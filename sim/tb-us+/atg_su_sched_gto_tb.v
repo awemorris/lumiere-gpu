@@ -7,7 +7,7 @@
 
 /*
  * atg_su_sched_gto_tb: Tests the GTO (Greedy-Then-Oldest) warp scheduling
- * policy and the scoreboard feedback warp_ready mechanism (Phase 012).
+ * policy and the scoreboard feedback warp_ready mechanism.
  *
  * Verifies:
  *   1. Greedy: consecutive execution of the same ready warp.

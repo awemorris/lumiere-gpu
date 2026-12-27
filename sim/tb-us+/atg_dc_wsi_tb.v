@@ -7,7 +7,7 @@
 
 /*
  * atg_dc_wsi_tb: Comprehensive testbench for WSI Advanced Display Features
- * (ws002-p010: HDR10, Multi-Plane Overlay, Variable Refresh Rate).
+ * (HDR10, Multi-Plane Overlay, Variable Refresh Rate).
  *
  * Verifies:
  * 1. 10-bit / HDR10 pipeline (atg_dc_hdr):

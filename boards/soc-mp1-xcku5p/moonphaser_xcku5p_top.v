@@ -247,7 +247,7 @@ module moonphaser_xcku5p_top #(
 			periph_irq_q <= {uart_irq, eth_irq, sdio_irq};
 	end
 
-	/* Sync PLIC external interrupts into cpu_clk domain (Q-34):
+	/* Sync PLIC external interrupts into cpu_clk domain:
 	 *   IRQ1     = Lumiere GPU, IRQ2 = SDIO, IRQ3 = Ethernet MAC, IRQ4 = UART0
 	 *   IRQ8..15 = PCIe MSI 0..7
 	 *   IRQ16..19= PCIe INTx INTA..INTD */
@@ -1136,7 +1136,7 @@ module moonphaser_xcku5p_top #(
 	endgenerate
 
 	/* -------------------------------------------------------------------- */
-	/* Lightweight PCIe Gen3 x4 Root Port (Q-34, ENABLE_PCIERP = 1 default) */
+	/* Lightweight PCIe Gen3 x4 Root Port (ENABLE_PCIERP = 1 default) */
 	/* -------------------------------------------------------------------- */
 	generate
 `ifndef MP1_NO_PCIERP_PORTS

@@ -6,7 +6,7 @@
  */
 
 /*
- * atg_cp_indirect_tb: Unit test for Indirect Drawing & Instancing (Phase 008, ws002-p008).
+ * atg_cp_indirect_tb: Unit test for Indirect Drawing & Instancing.
  *
  * Verifies:
  *   1. Non-indexed VkDrawIndirectCommand fetching and unpacking.

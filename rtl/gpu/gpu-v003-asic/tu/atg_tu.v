@@ -1675,7 +1675,7 @@ module atg_tu #(
 	assign busy = addr_busy || ta_valid || tc_valid || tr_valid || desc_busy || cache_busy || (dt_st != DT_IDLE) ||
 		!u_idle || !f_idle || order_out_valid || f_tr_valid || (abort_drain_cnt != 3'd0);
 
-	/* Anisotropic filtering engine (Phase 004 / ws002-p004) */
+	/* Anisotropic filtering engine */
 	wire aniso_req_ready;
 	wire aniso_samp_valid;
 	wire [31:0] aniso_samp_u, aniso_samp_v;

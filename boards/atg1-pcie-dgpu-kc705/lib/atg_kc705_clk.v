@@ -14,7 +14,7 @@
  * SYSCLK goes through IBUFDS.  Its output, sys_cc, goes straight to the
  * MIG's PLL (the MIG's system clock "No Buffer": the dedicated route from
  * the clock-capable pin AD12 to the CMT of bank 33, as the MIG's own
- * IBUFGDS has in the KC705 reference; ws288 p024: with a BUFG in front
+ * IBUFGDS has in the KC705 reference; with a BUFG in front
  * the calibration failed, the suspected cause) and to a BUFG: that is ref_clk (200 MHz,
  * the MIG's IDELAYCTRL reference, "No Buffer") and the input of three
  * clock managers:
@@ -22,7 +22,7 @@
  *   gclk, MMCM: DIVCLK 1, MULT 5: VCO 1000 MHz, O0 GCLK_DIVIDE (2 to
  *          128; the board top gives it, with GCLK_HZ to match).  The
  *          default 50 (20 MHz) is a placeholder, not the target: the
- *          clock is chosen in the timing work (ws288 p025).
+ *          clock is chosen in the timing work.
  *   sel 0 (640x480), PLL: DIVCLK 5, MULT 34: VCO 1360 MHz (PFD 40),
  *          O0 54 -> 25.185 MHz (VESA 25.175: +0.04 %).
  *   sel 1 (720p), MMCM: DIVCLK 10, MULT 59.375: VCO 1187.5 MHz (PFD 20),

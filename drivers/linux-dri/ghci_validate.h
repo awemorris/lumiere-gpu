@@ -7,7 +7,7 @@
 /*
  * ghci_validate.h: Shared GHCI 1.0/1.1 primary-ring packet validator used by
  * the Linux kernel driver (ghci_ioctl.c) and compiled directly into the
- * userspace unit test (tests/test_ghci_validate.c, L-04/L-27/L-32).
+ * userspace unit test (tests/test_ghci_validate.c).
  */
 
 #ifndef GHCI_VALIDATE_H

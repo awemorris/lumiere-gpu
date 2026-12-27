@@ -57,7 +57,7 @@
 /* Word 0 of the capability block, "GCAP" (ghci.md 3.2.5). */
 #define GHCI_CAPS_MAGIC		0x50414347u
 
-/* Scratch DMA page for CMD_VM_QUERY_PT_MEM & 1.0 timestamp fence (L-25). */
+/* Scratch DMA page for CMD_VM_QUERY_PT_MEM & 1.0 timestamp fence. */
 #define GHCI_CP_HEAP_BYTES	PAGE_SIZE
 
 /* First GPU virtual address user space may bind (64 KiB guard at VA 0). */
@@ -70,7 +70,7 @@
 /* The command chunks of one job, and the dwords of one chunk. */
 #define GHCI_MAX_CHUNKS		64u
 #define GHCI_MAX_CHUNK_DWORDS	(1u << 20)
-/* L-28: per-VM cap on queued kernel-copied inline command bytes (4 MiB). */
+/* per-VM cap on queued kernel-copied inline command bytes (4 MiB). */
 #define GHCI_MAX_VM_INLINE_BYTES	(4u << 20)
 
 struct ghci_vm;
@@ -151,8 +151,8 @@ struct ghci_device {
 	struct work_struct fault_work;
 	struct mutex reset_lock;
 	atomic64_t reset_epoch;
-	atomic64_t force_reset_epoch;	/* L-39: epoch-tagged reset request (-1 = none) */
-	bool in_recovery;		/* L-39: true while ghci_recover stops/resets */
+	atomic64_t force_reset_epoch;	/* epoch-tagged reset request (-1 = none) */
+	bool in_recovery;		/* true while ghci_recover stops/resets */
 	bool sched_ready;
 
 	/* Client session allocation (1..max_client_sessions) for MMU devices. */
@@ -166,7 +166,7 @@ struct ghci_device {
 	struct mutex vm_list_lock;
 	struct list_head vm_list;
 	struct list_head zombie_vm_list;
-	struct list_head zombie_comp_bufs;	/* L-43(d) */
+	struct list_head zombie_comp_bufs;	/* (d) */
 
 	/* The buffer CMD_QUERY_CAPS writes. */
 	void *caps_buf;
@@ -175,7 +175,7 @@ struct ghci_device {
 	/* CP_HEAP and MMU/PROT PT & VRAM management. */
 	void *cp_heap;
 	dma_addr_t cp_heap_dma;
-	struct mutex vm_comp_lock;	/* L-35: serializes vm_comp_buf across fence waits */
+	struct mutex vm_comp_lock;	/* serializes vm_comp_buf across fence waits */
 	void *vm_comp_buf;
 	dma_addr_t vm_comp_dma;
 	void *prot_table;
@@ -207,7 +207,7 @@ struct ghci_device {
 	int irq;
 	u32 irq_mask;
 
-	/* Display state (DSQ multi-DC, §13.2, L-13, L-19). */
+	/* Display state (DSQ multi-DC, §13.2). */
 	bool has_display;
 	u32 display_count;
 	void *disp_scratch;
@@ -247,13 +247,13 @@ struct ghci_vm {
 	bool destroyed;
 	bool entity_destroyed;
 	bool session_closed;
-	bool needs_cache_inval;	/* L-07: unmap occurred; emit 4-cache barrier */
-	u64 min_fault_seq;	/* L-20: ignore older gpu-1.0 fault records */
+	bool needs_cache_inval;	/* unmap occurred; emit 4-cache barrier */
+	u64 min_fault_seq;	/* ignore older gpu-1.0 fault records */
 	struct mutex submit_lock; /* serializes job arm/push vs entity destroy */
 	struct mutex lock;	/* protects vma_root */
 	struct rb_root vma_root;
 	struct drm_sched_entity entity;
-	atomic64_t inline_queued_bytes;	/* L-28: queued kernel inline copy cap */
+	atomic64_t inline_queued_bytes;	/* queued kernel inline copy cap */
 	u64 init_pt_pa;
 	u32 init_pt_bytes;
 };
@@ -270,7 +270,7 @@ struct ghci_bo {
 	struct sg_table *dma_sgt;
 	bool gpu_mapped;
 	u64 gpu_addr;
-	/* Protected-mapping tracking (L-05), serialized by bo->lock. */
+	/* Protected-mapping tracking, serialized by bo->lock. */
 	u32 prot_maps;
 	u32 unprot_maps;
 	struct mutex lock;
@@ -349,8 +349,8 @@ struct ghci_job {
 	bool bind_failed;
 	struct ghci_vma **prealloc_vmas;
 	u32 num_prealloc_vmas;
-	struct ghci_pt_reserve pt_res;		/* N-1: pre-allocated PT pages */
-	struct ghci_unmap_buf unmap_buf;	/* N-1: pre-allocated >4K unmap comp */
+	struct ghci_pt_reserve pt_res;		/* pre-allocated PT pages */
+	struct ghci_unmap_buf unmap_buf;	/* pre-allocated >4K unmap comp */
 	struct list_head added_vmas;
 	struct list_head unref_vmas;
 };
@@ -415,7 +415,7 @@ static inline bool ghci_use_secondary_ring(const struct ghci_device *gdev)
 }
 
 /*
- * L-28 / L-02: maximum total dwords per inline SUBMIT job so every inline job
+ * maximum total dwords per inline SUBMIT job so every inline job
  * fits atomically in the primary ring (reserving room for wrap padding + fence)
  * and cannot pin arbitrary kernel memory.
  */
@@ -496,7 +496,7 @@ u32 ghci_protection(const struct ghci_device *gdev);
 static inline u32 ghci_first_fence_timeout_ms(const struct ghci_device *gdev)
 {
 	/*
-	 * L-38 / S-7: Post-reset protected-VRAM scrub completes in <= 10 ms/MiB
+	 * Post-reset protected-VRAM scrub completes in <= 10 ms/MiB
 	 * of MEM_VRAM_SIZE. Before CMD_QUERY_CAPS (cold attach) or whenever
 	 * CAP_PROTECTED_MEMORY is set with local VRAM, size the first-fence
 	 * timeout from local_size rather than a fixed 1000 ms.
@@ -507,7 +507,7 @@ static inline u32 ghci_first_fence_timeout_ms(const struct ghci_device *gdev)
 		u64 mib = DIV_ROUND_UP_ULL(gdev->local_size, 1024ULL * 1024ULL);
 		u64 ms = mib * 10ULL + 2000ULL;
 
-		/* L-38: Do not cap below 10 ms/MiB on >12 GiB VRAM configs. */
+		/* Do not cap below 10 ms/MiB on >12 GiB VRAM configs. */
 		return (u32)min_t(u64, max_t(u64, ms, 10000ULL), U32_MAX);
 	}
 	return max_t(u32, gdev->halt_wait_ms, 1000u);
@@ -517,7 +517,7 @@ void ghci_sched_queue_fault(struct ghci_device *gdev);
 
 static inline void ghci_request_reset(struct ghci_device *gdev, u64 epoch)
 {
-	/* L-39: Only record a reset request for the current reset_epoch. */
+	/* Only record a reset request for the current reset_epoch. */
 	if (atomic64_read(&gdev->reset_epoch) == (s64)epoch)
 		atomic64_set(&gdev->force_reset_epoch, (s64)epoch);
 	ghci_sched_queue_fault(gdev);

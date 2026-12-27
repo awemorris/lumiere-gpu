@@ -10,7 +10,7 @@
 - **Goal**: Implement ATG1 (Lumiere GPU) from specification through Google XLS (DSLX), human-readable Verilog-2005, and Xilinx UltraScale+ FPGA optimization to achieve **400 MHz (`2.500 ns` period)** timing closure on **HamGeek XCKU5P (`xcku5p-ffvb676-2-i`)**.
 - **Target Flow**: `fpga_only` (`xilinx_ultrascale_plus`, single-FPGA).
 - **Acceptance Criteria**:
-  1. Stage 1 DSLX `typecheck` and `test` pass with 0 failures + `Gemini Neon (XHigh)` `APPROVE`.
+  1. Stage 1 DSLX `typecheck` and `test` pass with 0 failures + architectural reviewer `APPROVE`.
   2. Stage 2 Base/HR RTL passes `check_ir_equivalence_main`, `arith-lint = 0`, `Verilator -Wall` 0 warnings, and `iverilog` cycle-exact simulation.
   3. Stage 3 OOC timing passes **`OPT_WNS > 0` and `PLACE_WNS > 0` at 400 MHz (`PERIOD = 2.500 ns`)** for every module.
   4. Stage 4 full-chip `Default`-strategy Vivado build closes timing at 400 MHz (`WNS >= 0`, `WHS >= 0`) and **renders a desktop end-to-end on the XCKU5P board over PCIe**.

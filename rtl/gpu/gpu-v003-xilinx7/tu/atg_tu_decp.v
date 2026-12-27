@@ -6,7 +6,7 @@
  */
 
 /*
- * atg_tu_decp: Unified texture block decompression pipeline (Phase 006 / ws002-p006).
+ * atg_tu_decp: Unified texture block decompression pipeline.
  *
  * Integrates desktop Block Compression (BC1..BC7) via atg_tu_bc and
  * mobile ETC2/EAC decompression into a single unified decompression stage.

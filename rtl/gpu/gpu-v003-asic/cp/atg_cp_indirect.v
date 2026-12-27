@@ -6,7 +6,7 @@
  */
 
 /*
- * atg_cp_indirect: Indirect draw and multiDrawIndirect argument fetcher (Phase 008).
+ * atg_cp_indirect: Indirect draw and multiDrawIndirect argument fetcher.
  *
  * Fetches draw command argument structures from GPU memory without CPU intervention:
  * - VkDrawIndirectCommand (16 bytes: vertexCount, instanceCount, firstVertex, firstInstance)

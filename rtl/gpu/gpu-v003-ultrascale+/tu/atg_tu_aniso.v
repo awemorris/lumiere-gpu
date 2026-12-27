@@ -7,7 +7,7 @@
 
 /*
  * atg_tu_aniso: Anisotropic filtering unit with Elliptical Weighted Average (EWA)
- * loop (Phase 004 / ws002-p004).
+ * loop.
  *
  * Features:
  * - Up to 16x anisotropic filtering ratio.

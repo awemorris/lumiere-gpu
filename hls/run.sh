@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-XLS_DIR="${XLS_DIR:-/home/awe/tools/xls}"
+XLS_DIR="${XLS_DIR:-$(dirname "$(command -v interpreter_main 2>/dev/null || echo ./xls/interpreter_main)")}"
 STDLIB="${XLS_DIR}/xls/dslx/stdlib"
 STAGE1_DIR="${STAGE1_DIR:-${ROOT}/hls/stage1-xls}"
 DSLX_PATH="${STAGE1_DIR}:${ROOT}/hls"

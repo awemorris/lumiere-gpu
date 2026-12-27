@@ -55,7 +55,7 @@ module atg_rop_wb #(
 	input wire [15:0] d_smask,	/* bit 4 l + s: sample s of lane l */
 	input wire [511:0] d_color,
 	input wire [511:0] d_src1,
-	input wire [2:0] d_rt,	/* the beat's attachment (Phase 003: MRT 8) */
+	input wire [2:0] d_rt,	/* the beat's attachment (MRT 8) */
 	input wire d_nocol,	/* a beat without colour */
 	input wire [11:0] d_layer,
 	/* atg_rop_blend */

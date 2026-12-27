@@ -17,7 +17,7 @@
  * and the clip rectangle.  Other combinations are refused with an error
  * of kind OPCODE.
  *
- * Streaming burst DMA architecture (Phase 030):
+ * Streaming burst DMA architecture:
  * For COPY, TILE, UNTILE and FILL without blend/RAW smear, a 1 KiB ping-pong
  * buffer (Bank 0 / Bank 1, 512B each) and decoupled prefetch walk decouple
  * source burst reads from destination pipeline writes. Source lines are

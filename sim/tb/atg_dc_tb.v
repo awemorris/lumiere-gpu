@@ -356,7 +356,7 @@ module atg_dc_tb;
 		else
 			$display("PASS atg_dc.afifo_bram (2048-word AFIFO zero underflow verified)");
 
-		/* Watermark preemption verification (ws001-p039) */
+		/* Watermark preemption verification */
 		if (!saw_panic || !saw_urgent || !saw_normal)
 			fail("watermark levels not observed", {29'd0, saw_panic, saw_urgent, saw_normal}, 32'd7);
 		else

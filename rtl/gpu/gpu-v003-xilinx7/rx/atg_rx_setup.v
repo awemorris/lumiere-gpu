@@ -6,7 +6,7 @@
  */
 
 /*
- * atg_rx_setup: Stream Setup Engine (Phase 022):
+ * atg_rx_setup: Stream Setup Engine:
  * Fully-pipelined hardware setup engine replacing the microcoded FSM.
  * Direct feedforward sequencing for perspective divide, viewport mapping,
  * integer edge calculation (atg_rx_edge), plane equations, and depth bias.

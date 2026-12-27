@@ -7,7 +7,7 @@
 
 /*
  * atg_top_mesh_tb: End-to-end integration testbench for the Shader-Integrated
- * Mesh Shading pipeline (WS004 Phase 003).
+ * Mesh Shading pipeline.
  *
  * Pipeline flow:
  *   1. Host configures render state (viewport, RT, DS, depth test) and CS state.

@@ -5,7 +5,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 RTL_DIR="${ROOT}/hls/stage4-fpga-rtl-signoff"
 LIB_US="${ROOT}/workflow/library/fpga/ultrascale_plus"
 BOARD_DIR="${ROOT}/boards/xcku5p"
-IP_DIR="/home/awe/work/lumiere-gpu/build/vivado/xcku5p_ip"
+IP_DIR="${IP_DIR:-$(cd "$(dirname "$0")/.." && pwd)/build/vivado/xcku5p_ip}"
 OUT_DIR="${ROOT}/build/vivado/atg_xcku5p_top"
 mkdir -p "${OUT_DIR}"
 
@@ -100,6 +100,6 @@ if [[ -f "$HOME/Xilinx.lic" ]]; then
   export XILINXD_LICENSE_FILE="$HOME/Xilinx.lic"
 fi
 
-(cd "${OUT_DIR}" && /home/awe/opt/amd/2026.1/Vivado/bin/vivado -mode batch -nojournal -log "${OUT_DIR}/vivado.log" -source "${TCL}" </dev/null >/dev/null)
+(cd "${OUT_DIR}" && "${VIVADO:-vivado}" -mode batch -nojournal -log "${OUT_DIR}/vivado.log" -source "${TCL}" </dev/null >/dev/null)
 sync
 grep -E "FULL_CHIP_TIMING|BITSTREAM_OK|TIMING_NOT_MET" "${OUT_DIR}/vivado.log" | tail -n 5

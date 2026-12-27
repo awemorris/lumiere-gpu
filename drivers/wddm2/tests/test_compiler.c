@@ -359,7 +359,7 @@ test_ir_spill_and_limits(void)
 	TEST_CHECK(ghci_gsi1_compile_ir(&ir, &opts, &prog, &diag) != 0);
 }
 
-/* Verifies OPT-01 (LOAD_UBO_INDIRECT) and BUG-11 (>22-bit UBO offset). */
+/* Verifies LOAD_UBO_INDIRECT and >22-bit UBO offset handling. */
 static void
 test_load_ubo_indirect_and_large_offset(void)
 {
@@ -432,7 +432,7 @@ test_load_ubo_indirect_and_large_offset(void)
 	ghci_gsi1_program_free(prog);
 }
 
-/* Verifies BUG-02: predicated IMAGE_READ with src[1]=3 succeeds and src[1]=11 is rejected cleanly. */
+/* Verifies predicated IMAGE_READ with src[1]=3 succeeds and src[1]=11 is rejected cleanly. */
 static void
 test_image_read_predicate_and_bounds(void)
 {
@@ -502,7 +502,7 @@ test_image_read_predicate_and_bounds(void)
 	TEST_CHECK(ghci_gsi1_compile_ir(&ir, &opts, &prog, &diag) != 0);
 }
 
-/* Verifies BUG-07: >32 constant fragment output channels do not exhaust GSI1_SCRATCH_MAX. */
+/* Verifies >32 constant fragment output channels do not exhaust GSI1_SCRATCH_MAX. */
 static void
 test_fragment_many_constant_exports(void)
 {
@@ -574,7 +574,7 @@ test_fragment_many_constant_exports(void)
 	ghci_gsi1_program_free(prog);
 }
 
-/* Verifies BUG-04: registers extended by extend_body() are retired at LOOP_END. */
+/* Verifies registers extended by extend_body() are retired at LOOP_END. */
 static void
 test_loop_end_retire(void)
 {
@@ -670,7 +670,7 @@ test_loop_end_retire(void)
 	ghci_gsi1_program_free(prog);
 }
 
-/* Verifies BUG-01 (padded compute with barrier keeps EXEC alive) and BUG-08 (hardware_size factoring). */
+/* Verifies padded compute with barrier keeps EXEC alive and hardware_size factoring. */
 static void
 test_padded_compute_barrier_and_hw_size(void)
 {
@@ -964,7 +964,7 @@ test_padded_compute_barrier_and_hw_size(void)
 	}
 }
 
-/* Verifies OPT-04 (KILL kept, IMUL/IEQ/SIN optimized) and OPT-06 (large pow2 IMUL -> slli). */
+/* Verifies KILL preservation, IMUL/IEQ/SIN optimization, and large pow2 IMUL -> slli. */
 static void
 test_optimize_kill_and_pow2_imul(void)
 {

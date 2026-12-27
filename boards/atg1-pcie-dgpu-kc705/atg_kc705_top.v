@@ -10,16 +10,16 @@
  * §3.7; no SA): CP with CPU, NSU SUs (NPHYS 8, NREGS 64), VF, RX, TU,
  * ROP, BLT, MC on MIG DDR3, the DC inside the GPU (atg_top's HAS_DISP,
  * ADV7511 parallel output), the JTAG register bridge, and the PCIe
- * endpoint (ws288 p013, docs/ghci.md section 15.2): BAR0 the register
+ * endpoint (docs/ghci.md section 15.2): BAR0 the register
  * window (atg_kc705_pcie's m0_* through am_axi_cdc into atg_top's s_*,
  * beside the JTAG bridge; the DC's DISP2 window is in it), BAR2 the
  * 64 MiB local window (m2_* to the MIG's second port, not through the
  * MC, through am_axi_gate: while the MEM capability's WINDOW_CTRL.ENABLE
  * (atg_top's win_en, synchronised to user_clk) is 0 the gate answers BAR2
- * itself, writes dropped and reads 0, ws288 p040, docs/ghci.md section
+ * itself, writes dropped and reads 0,, docs/ghci.md section
  * 11.1), one MSI vector for GHCI's interrupt line by atg_pcie_msi (the
  * DC's events are bits of IRQ_STATUS).  The GPU's memory port (atg_top
- * m_*) goes through am_axi_split (ws288 p039, docs/ghci.md section 11.2):
+ * m_*) goes through am_axi_split (docs/ghci.md section 11.2):
  * local memory [LOCAL_BASE, + LOCAL_BYTES) (the MC's AXI ID 0) to the
  * MIG's GPU port, the host window [0, HOST_LIMIT) (ID 1) to
  * atg_kc705_pcie's GPU -> host port, DECERR elsewhere.  The MIG's GPU port

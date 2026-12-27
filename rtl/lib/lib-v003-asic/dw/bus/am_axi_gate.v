@@ -7,7 +7,7 @@
 
 /*
  * am_axi_gate: an AXI4 path (s_* to m_*) that a level input opens and
- * closes (ws288 p040; spec/library/bus/am_axi_gate.md).  Open, the transactions
+ * closes (spec/library/bus/am_axi_gate.md). Open, the transactions
  * pass through unchanged (combinational, no added cycle).  Closed, they
  * are answered here and m_* sees nothing: a write takes its beats and
  * answers B OKAY after WLAST, a read answers AxLEN + 1 beats of zeros with

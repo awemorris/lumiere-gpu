@@ -38,7 +38,7 @@ module atg_dc #(
 	parameter ADDR_W = 32,	/* GPU address width */
 	parameter LINE_BYTES = 32,	/* AMB line size: 32 or 64 (KC705) */
 	parameter LINE_SHIFT = 5,	/* log2(LINE_BYTES) */
-	parameter FIFO_LOG2 = 11,	/* Pixel FIFO depth (2048 words, ws001-p038: 13.8 us margin at 1080p@60Hz) */
+	parameter FIFO_LOG2 = 11,	/* Pixel FIFO depth (2048 words, 13.8 us margin at 1080p@60Hz) */
 	parameter PX_FMT = 0,	/* The parallel output: 0 RGB888 (px_rgb = {r, g, b}), 1 YCbCr 4:2:2 16-bit (px_rgb = {8'd0, C, Y}, the KC705's ADV7511, atg_dc_ycc) */
 	parameter TEST_MODE = 0,	/* 1: a simulation's one small mode instead of the board's two (atg_dc_mode) */
 	parameter FIXED_VGA = 0,	/* 1: only 640x480@60, 32 bpp: no mode table, HDR, plane 2, VRR, RGB565 (DVI board) */
@@ -76,7 +76,7 @@ output wire ev_hotplug,
 output wire irq_display,
 output wire pclk_sel,
 output wire [31:0] pclk_khz,
-	/* Watermark preemption signals to MC (ws001-p039) */
+	/* Watermark preemption signals to MC */
 output wire dc_urgent,
 output wire dc_panic,
 	/* AMB client port (design §4.1) */

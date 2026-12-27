@@ -6,7 +6,7 @@
  */
 
 /*
- * atg_mc_coalesce_tb: Unit testbench for AXI Burst Coalescer (ws001-p027).
+ * atg_mc_coalesce_tb: Unit testbench for AXI Burst Coalescer.
  *
  * Tests:
  *   1. 8 consecutive read requests -> single ARLEN=7 (256B) burst.
