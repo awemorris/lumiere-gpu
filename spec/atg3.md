@@ -1,4 +1,5 @@
-# ATG1 (Lumiere GPU) Hardware Microarchitecture Specification
+Hardware Microarchitecture Specification for Lumiere GPU ATG3
+=============================================================
 
 > **Document Scope**: Implementation-dependent hardware specification for **Stage 1** XLS (DSLX) generation, synthesizing the `gpu-1.0` RTL (`rtl/gpu/gpu-v001/`), block specifications (`spec/gpu/`), build configuration (`config/`, `Makefile`, `include/atg_config.vh`), and **GHCI 1.1 / Vulkan 1.3** target updates (`ghci-v003.md`, `ghci-1.1-diff.md`) on top of the GHCI 1.0 baseline (`ghci-v001.md`). Where this document and `ghci-v003.md` disagree, `ghci-v003.md` is right. Interface details that this document leaves out are in `spec/gpu/<unit>/`, which describes `gpu-1.0`; the differences that GHCI 1.1 requires are in §5.12 of this document.
 >
@@ -34,7 +35,6 @@ atg_top
 ├── g_rx.rx (atg_rx)                          Rasterizer (clip/cpoly, setup, scan/coarse/cov/hiz, frag, order; HAS_RX=1)
 ├── g_tu.tu (atg_tu)                          Texture Unit (addr, cache, aniso, filter, ffilt; HAS_TU=1)
 ├── g_rop.rop (atg_rop)                       Render Output (order, ms, ds, occ, blend, wb/wpix/fblend/hazard; HAS_ROP=1)
-├── g_sa.sa (atg_sa)                          Systolic Array (reserved stub in v1, HAS_SA=0)
 ├── g_dc.g_dc_inst[0..NUM_DC-1].dc            Display Controller(s) atg_dc (HAS_DISP=1, NUM_DC=1..7)
 ├── g_su_legacy_xbar.g_su[0..NSU-1].su        Shader Units when !SU_NOC_ACTIVE (or g_su_noc_fabric.g_fab_n*.u_fab)
 │   └── SU Fabric / Spine                     atg_su_pt / atg_warp_dist / atg_pt_exp_rt / atg_tx_rt / atg_ex_rt / atg_atom_rt
@@ -46,7 +46,7 @@ atg_top
 
 | Clock | Domain / Usage | CDC Mechanism |
 | --- | --- | --- |
-| `clk` (`gclk`) | Core GPU clock: `atg_cp`, `atg_cpu`, `atg_mmu`, `atg_mc`, `atg_blt`, `atg_vf`, `atg_rx`, `atg_tu`, `atg_rop`, `atg_su`, `atg_sa`, `atg_dc` (registers, DMA, cursor, I2C). | Primary synchronous domain. |
+| `clk` (`gclk`) | Core GPU clock: `atg_cp`, `atg_cpu`, `atg_mmu`, `atg_mc`, `atg_blt`, `atg_vf`, `atg_rx`, `atg_tu`, `atg_rop`, `atg_su`, `atg_dc` (registers, DMA, cursor, I2C). | Primary synchronous domain. |
 | `pclk[NUM_DC-1:0]` | Per-DC pixel clock (`25.2 MHz` / `74.25 MHz` or `DC_VGA_PCLK_KHZ` / arbitrary HDMI). | `atg_dc_fifo` (pixel FIFO, `2^DC_FIFO_LOG2` words) + `am_sync` (`ENABLE`, `dc_reset`, event toggles, line number, `dc_urgent`, `dc_panic`). |
 | `clk_ddr` (`mclk`) | Board-level memory controller clock (e.g., KC705 MIG DDR3/DDR4 clock). | Crossed outside `atg_top` in board top via `am_afifo` on `m_*` AXI4 port. |
 | `clk_pcie` | Board-level PCIe / host root-complex clock. | Crossed outside `atg_top` in board top on `s_*` AXI4/AXI3 slave port. |
@@ -57,13 +57,13 @@ atg_top
    - Resets `am_axi_regs`, `atg_mc` (and `atg_mc_l2`, `am_axi_master`), `atg_dc` (and `atg_cp_disp`), `atg_cp_regs` (`MEM_WINDOW_CTRL`, `RING_BASE_LO/HI`, `RING_SIZE`, `IRQ_ENABLE`, `WDT_CYCLES`, `PROT_TABLE_LO[31:12]`/`PROT_TABLE_HI`), `atg_cp_ctl`, and the control of `atg_cp_state` (the `STATE` RAM content is undefined after `rst_n` until written, and `CTRL.RESET` replays it as it is).
    - `prst_n[NUM_DC-1:0]` resets each `atg_dc` `pclk` domain (synchronized by the board; `atg_dc` also generates a 32-cycle `dc_reset` pulse on the DC's own reset [`CMD_DISP_SET`]; `CTRL.RESET` never resets `atg_dc`).
 2. **Core Software Reset (`core_rst_n`, 1-cycle active-low pulse from `atg_cp_ctl` during `CTRL.RESET`; also low during `rst_n`)**:
-   - Resets `atg_cp` execution logic (`atg_cp_ring` pointers, `atg_cp_seq`, `atg_cp_fence`, `atg_cp_dbg`, `IRQ_STATUS`), `atg_cpu`, `atg_cp_prot`, `atg_cp_mmu`, `atg_mmu` (session roots, L1 and L2 TLBs, walker), every `am_mmu_bridge`, `atg_mc_atom`, the SU spine and fabric routers (`atg_su_pt`, `atg_warp_dist`, `atg_pt_exp_rt`, `atg_tx_rt`, `atg_ex_rt`, `atg_atom_rt`), `atg_blt`, `atg_vf`, `atg_rx`, `atg_tu`, `atg_rop`, `atg_sa`, and `atg_su[0..NSU-1]`.
+   - Resets `atg_cp` execution logic (`atg_cp_ring` pointers, `atg_cp_seq`, `atg_cp_fence`, `atg_cp_dbg`, `IRQ_STATUS`), `atg_cpu`, `atg_cp_prot`, `atg_cp_mmu`, `atg_mmu` (session roots, L1 and L2 TLBs, walker), every `am_mmu_bridge`, `atg_mc_atom`, the SU spine and fabric routers (`atg_su_pt`, `atg_warp_dist`, `atg_pt_exp_rt`, `atg_tx_rt`, `atg_ex_rt`, `atg_atom_rt`), `atg_blt`, `atg_vf`, `atg_rx`, `atg_tu`, `atg_rop`, and `atg_su[0..NSU-1]`.
    - **RESET Sequence**: `atg_cp_ctl` asserts `mc_quiesce = 1` -> `atg_cp_disp` receives `disp_reset_wait`, cancels its queued flips, and then drops `disp_reset_busy` -> `S_RS_WAIT` waits for `mc_idle == 1 && l2_idle == 1 && !disp_reset_busy` (`mc_idle` counts every client except the kept root client, the DC; Client 0 is exempt from the quiesce hold but is counted; waiting for `l2_idle` guarantees no pre-reset L2 eviction write is open on AXI, and DC bypass reads take a bypass path outside `atg_mc_l2`'s FSM [or `l2_idle` ignores DC bypass states] so active display scanout never delays `S_RS_WAIT` or `IDLE`; `STATUS.AXI_STUCK` [`4 x WDT_CYCLES`] covers `!(mc_idle && l2_idle && !disp_reset_busy)`, including any active L2 flush scan and display queue cancel writes) -> pulses `core_rst_n = 0` and `mc_flush = 1` for 1 cycle (`S_RS_PULSE`, which clears `PROT_TABLE_LO.ENABLE` bit 0 and synchronously flash-clears all L2 valid and dirty bits without writeback per §3.4) -> replays `STATE[0..767]` (`0x000..0x2FF`, 769 cycles default / 770 ASIC / 771 K7+US+) via `st_we/st_idx/st_wdata` -> transitions to `IDLE` once `!replay_busy && l2_idle`. The **10,000 core `clk` cycles** count from the moment `mc_idle && l2_idle && !disp_reset_busy` are all true; from the write of `CTRL.RESET = 1`, the driver waits at most `4 x WDT_CYCLES + 10,000` cycles.
 3. **Per-Block State/Reset Pipeline (`atg_cp_st_pipe`)**:
    - Placed on the `st_we`, `st_idx`, `st_wdata`, `ctrl` broadcast and `core_rst_n` to `blt`, `vf`, `rx`, `tu` (`IDX_W=10`), `rop`, `sa`, and each `su` (`CTRL_W=8`). All units except `tu` use `IDX_W = 9` and receive `st_we && !st_idx[9]`. (When `SU_NOC_ACTIVE=1`, `u_noc_st_pipe` leaves `noc_rst_n_u` unused and passes `core_rst_n` directly to `u_fab`.)
    - Registers a local copy (`r_we`, `r_idx`, `r_wdata`, `r_ctrl`, `r_rst_n` with `clock_buffer_type = "none"`, `max_fanout = 32`) next to each unit to prevent high-fanout combinational state/reset paths.
 4. **Session Abort (Watchdog Expiry)**:
-   - When the watchdog expires with a client session bound, `atg_cp_ctl` asserts `sess_abort` until every unit reports idle. `atg_vf`, `atg_rx`, `atg_su`, `atg_tu`, `atg_rop`, and `atg_blt` drop the work of that session (warps are killed, queues emptied, outstanding memory responses received and discarded). Writes that were already issued stay. The MC is not flushed, no other session's state changes, and the ring advances. When the abort ends, nothing stays allocated to the aborted work, and the next packet of any session executes as if the aborted command had completed; no `CTRL.RESET` is needed. (`atg_cpu` asserts `wdt_hold` during valid firmware software-transfer loops [`CMD_BLIT`, `DS_RESOLVE`, `CMD_COPY_BUFFER`, protected-page zeroing]; this hold is an ATG1 addition to the pause cases of `ghci-v003.md` §10 and applies although that list does not name it, so a valid `CMD_BLIT`, `CMD_COPY_BUFFER`, or resolve of any size completes without a watchdog fault.)
+   - When the watchdog expires with a client session bound, `atg_cp_ctl` asserts `sess_abort` until every unit reports idle. `atg_vf`, `atg_rx`, `atg_su`, `atg_tu`, `atg_rop`, and `atg_blt` drop the work of that session (warps are killed, queues emptied, outstanding memory responses received and discarded). Writes that were already issued stay. The MC is not flushed, no other session's state changes, and the ring advances. When the abort ends, nothing stays allocated to the aborted work, and the next packet of any session executes as if the aborted command had completed; no `CTRL.RESET` is needed. (`atg_cpu` asserts `wdt_hold` during valid firmware software-transfer loops [`CMD_BLIT`, `DS_RESOLVE`, `CMD_COPY_BUFFER`, protected-page zeroing]; this hold is an ATG3 addition to the pause cases of `ghci-v003.md` §10 and applies although that list does not name it, so a valid `CMD_BLIT`, `CMD_COPY_BUFFER`, or resolve of any size completes without a watchdog fault.)
 
 ### 1.4 Pipeline Dataflow
 
@@ -118,7 +118,6 @@ Build parameters are defined in `config/*.mk` (base presets in `config/base/*.mk
 | `CONFIG_SU_ENABLE_SUBGROUP` | `CFG_ENABLE_SUBGROUP` | `SU_SUBGROUP` | `0, 1` | `1` (`0` bare) | Optional `shfl`/`vote`/`ballot` (`EXT_CAP_FEATURE[29]`). `SUBGROUP_BASIC` is always enabled in 1.1. |
 | `CONFIG_SU_ENABLE_SFU` | `CFG_ENABLE_SFU` | — | `0, 1` | `1` | Hardware SFU (`rcp`, `rsq`, `sin`, `cos`, `exp2`, `log2`, `fsqrt`). Mandatory `1` for GHCI. |
 | `CONFIG_SU_LDS_KB` | `CFG_SU_LDS_KB` | `SU_LDS_BYTES` | `0, 1, 2, 4, 16` | `4` (`0` bare) | LDS bytes = `CFG_SU_LDS_KB * 1024`. Must be `>= 16` for `CAP_VK13_PROFILE`. |
-| `CONFIG_SU_ENABLE_SA` | `CFG_ENABLE_SA` | `HAS_SA` | `0` (v1) | `0` | Hardcoded `0` in `atg_top.v` (v1). |
 | `CONFIG_SU_ENABLE_MESH` | `CFG_ENABLE_MESH` | `HAS_MESH` | `0, 1` | `0` | `VK_EXT_mesh_shader` (`DEVICE_CAPS[28]`). |
 | — | — | `SU_SKIP_EMPTY`, `SU_VARY_WORDS`, `SU_SB_ENTRIES`/`SBE_W`, `SU_FRAG_RESERVE` | `0..1`, `16..64`, `4`/`2`, `1..2` | `1`, `64`, `4`/`2`, `1` | Empty-lane skip (`Makefile` never emits `CFG_SU_SKIP_EMPTY`), varying words (`>= 64` for `CORE1`), scoreboard, fragment reserve. |
 
@@ -131,7 +130,7 @@ Build parameters are defined in `config/*.mk` (base presets in `config/base/*.mk
 | `CONFIG_RX_ENABLE_EARLY_Z` | `CFG_ENABLE_EARLY_Z` | `RX_ENABLE_EARLY_Z` | `0, 1` | `1` (`0` bare) | Hierarchical Hi-Z RAM (`atg_rx_hiz`; `hiz_cull` tied `0` in v1). |
 | `CONFIG_RX_COARSE_SCAN` | `CFG_COARSE_SCAN` | `RX_COARSE_SCAN` | `0, 1` | `1` (`0` bare) | 8x8 coarse tile traversal before fine scan. |
 | `CONFIG_RX_ENABLE_CPOLY` | `CFG_RX_ENABLE_CPOLY` | `RX_ENABLE_CPOLY` | `0, 1` | `1` | Sutherland-Hodgman polygon clipper (`0` = guard-band bypass). |
-| — | — | `RX_ENABLE_MULTIVIEWPORT` | `0, 1` | `0` | Derived in ATG1 as `RX_ENABLE_MULTIVIEWPORT = (CFG_MAX_VIEWPORTS > 1)` (`Makefile` never emits `CFG_ENABLE_MULTIVIEWPORT`). |
+| — | — | `RX_ENABLE_MULTIVIEWPORT` | `0, 1` | `0` | Derived in ATG3 as `RX_ENABLE_MULTIVIEWPORT = (CFG_MAX_VIEWPORTS > 1)` (`Makefile` never emits `CFG_ENABLE_MULTIVIEWPORT`). |
 | `CONFIG_TU_ENABLE_BC` | `CFG_ENABLE_BC` | `TU_ENABLE_BC` | `0, 1` | `0` (`1` bare) | BC1–BC7 block decompression (requires `CFG_TU_ENABLE_FFILT == 1`; otherwise capability and `FMT` bits are `0`). |
 | `CONFIG_TU_ENABLE_ETC2` | `CFG_ENABLE_ETC2` | `HAS_ETC` | `0, 1` | `0` | ETC2/EAC (`GhciFormat` `0x90..0x99`); requires `CFG_TU_ENABLE_FFILT == 1`. |
 | `CONFIG_TU_ENABLE_ANISO` | `CFG_ENABLE_ANISO` | `TU_ENABLE_ANISO` | `0, 1` | `0` (`1` bare) | Up to 16x EWA anisotropic filtering (`atg_tu_aniso`). |
@@ -238,7 +237,6 @@ Every memory-issuing unit connects to `atg_mc` via an AMB client port (`c_req_*`
   - `C_TU`: `atg_tu` (when `HAS_TU=1`).
   - `C_ROP`: `atg_rop` (when `HAS_ROP=1`).
   - `C_ATOM`: `atg_mc_atom` (when `NSU > 0`; `RMW_MASK[C_ATOM] = 1`).
-  - `C_SA`: `atg_sa` (when `HAS_SA=1`).
   - `C_EXT` / `C_DC`: A single `ROOT_CLIENT` port (`C_DC`) on `atg_mc` when `HAS_DISP=1` (when `NUM_DC > 1`, `atg_top` merges the `NUM_DC` `atg_dc` AMB ports via a round-robin `am_amb_mux` into `C_DC`), or `EXT_CLIENT` when `HAS_DISP=0 && EXT_CLIENT=1`. Because all DCs share `C_DC`, `RC`, `HIGH_MASK`, `QUIESCE_EXEMPT`, `KEEP_MASK`, `ROOT_SPLIT`, and `~((1 << RC) | 1)` cover all DCs automatically; their MMU/PROT side-band signals (`c_req_chk`, `c_req_tbl`, `c_req_slot`, `c_req_session`, `c_req_exec_type`, `c_req_prot`) are driven to `0`.
   - `C_SU`: Shader Units (`2 * NSU` clients for `D$` and `I$+const` when `!SU_NOC_ACTIVE`, or `SU_TRUNKS` trunks when `SU_NOC_ACTIVE=1`: `1` trunk for `NSU <= 4`, `2` for `NSU == 8`, `4` for `NSU in 16..64`, `8` for `NSU >= 128`).
 - **AMB Client Port Signals**:
@@ -283,7 +281,7 @@ Every memory-issuing unit connects to `atg_mc` via an AMB client port (`c_req_*`
 
 ### 4.1 Hardware MMU (`CAP_MMU=1`, `HAS_HW_WALKER=1`)
 
-- **Top-Level Integration**: `atg_mmu` + `atg_cp_mmu` + per-client `am_mmu_bridge` (`g_mmu_port[*].g_u.g_brg.u_brg`, placed on `MMU_NCLIENTS` unit clients: `BLT`, `VF`, `TU`, `ROP`, `ATOM`, `SA`, `SU` trunks; `CP` (`0`), `CPU` (`C_CPU`), and `DC`/`EXT` (`C_EXT`) bypass the MMU).
+- **Top-Level Integration**: `atg_mmu` + `atg_cp_mmu` + per-client `am_mmu_bridge` (`g_mmu_port[*].g_u.g_brg.u_brg`, placed on `MMU_NCLIENTS` unit clients: `BLT`, `VF`, `TU`, `ROP`, `ATOM`, `SU` trunks; `CP` (`0`), `CPU` (`C_CPU`), and `DC`/`EXT` (`C_EXT`) bypass the MMU).
 - **Per-Client L1 TLB (`atg_tlb_l1`, instantiated inside `atg_mmu`)**:
   - 16-entry, **2-way set-associative** (`8 sets x 2 ways`), **1-cycle** combinational hit.
   - Tag: `{req_session[3:0], req_vpn[VPN_BITS-1:3]}`.
@@ -391,7 +389,7 @@ Active when `PROT = (HAS_PROT != 0) && (HAS_CPU != 0) && (HAS_HW_WALKER == 0) &&
 ### 5.8 `BLT` — 2D & MSAA Resolve Blitter (`atg_blt`)
 
 - **Hardware (`atg_blt_2d`, `atg_blt_rsv`)**: `FILL`, `COPY`, `TILE`, `UNTILE` of same-format rectangles with 1-, 2-, 4-, 8-, or 16-byte pixels (`TILE` / `UNTILE`: 2 and 4 bytes; blend-over: 4 bytes; `KEEP`: 4 and 8 bytes, e.g. `D24_UNORM_S8_UINT` and `D32_SFLOAT_S8_UINT` aspect-masked copies/clears; `atg_blt_cfg`, `atg_blt_acc`, `atg_blt_align`, `atg_blt_blend`, `atg_blt_seg`, `atg_blt_port`), and `RESOLVE` of 4x sources (`MS4=1` in `atg_blt_rsv` with `atg_blt_rsv_px` wrapping `atg_blt_avg` / `atg_blt_favg`).
-- **CP Firmware (`fw/cp/ghci_cmd.c`)**: Scaled, mirrored, filtered, or converting `CMD_BLIT` (ATG1 reports `CAP_BLT_SCALE = 1` whenever `HAS_BLT == 1 && HAS_CPU == 1` with `CONFIG_BLT_ENABLE_SCALE = 1`); `MIN` / `MAX` and 2x resolves; byte-granular `CMD_COPY_BUFFER`; `aspect`-masked `D32_SFLOAT_S8_UINT` (8-byte element) copies/blits (`D24_UNORM_S8_UINT` 4-byte `aspect` copies use `atg_blt_2d` `KEEP`); `samples_log2` validation (multiplying pixel X/width by `2^samples_log2` in firmware before kicking `atg_blt_2d`); and automatic colour resolve + `DS_RESOLVE` at `CMD_END_RENDER_PASS`, each running once per active layer or view and limited to `render_area` (with combined D/S when one aspect is `NONE` handled in CP firmware because `atg_blt_rsv` refuses `KEEP`).
+- **CP Firmware (`fw/cp/ghci_cmd.c`)**: Scaled, mirrored, filtered, or converting `CMD_BLIT` (ATG3 reports `CAP_BLT_SCALE = 1` whenever `HAS_BLT == 1 && HAS_CPU == 1` with `CONFIG_BLT_ENABLE_SCALE = 1`); `MIN` / `MAX` and 2x resolves; byte-granular `CMD_COPY_BUFFER`; `aspect`-masked `D32_SFLOAT_S8_UINT` (8-byte element) copies/blits (`D24_UNORM_S8_UINT` 4-byte `aspect` copies use `atg_blt_2d` `KEEP`); `samples_log2` validation (multiplying pixel X/width by `2^samples_log2` in firmware before kicking `atg_blt_2d`); and automatic colour resolve + `DS_RESOLVE` at `CMD_END_RENDER_PASS`, each running once per active layer or view and limited to `render_area` (with combined D/S when one aspect is `NONE` handled in CP firmware because `atg_blt_rsv` refuses `KEEP`).
 - **GHCI 1.1 Overlay**: `CAP_BLT == 1` and `CAP_BLT_TILE == 1` are mandatory when `CAP_VK13_PROFILE == 1`. `CMD_COPY_IMAGE` `dw10[13:10]` is handled by firmware + `atg_blt`. Depth/stencil resolve modes are `0` None, `1` SampleZero, `3` Min, `4` Max (`2` and `5..7` raise `INVALID_OP`), chosen per aspect, with the bytes of an aspect in mode `0` unchanged.
 
 ### 5.9 `DC` — Display Controller (`atg_dc[0..NUM_DC-1]`)
@@ -405,13 +403,9 @@ Active when `PROT = (HAS_PROT != 0) && (HAS_CPU != 0) && (HAS_HW_WALKER == 0) &&
 
 - **Submodules**: Interconnect (`atg_mc_noc` | `atg_mc_tree` | `atg_mc_ring`), `atg_mc_asm` (root header+data assembly + `ROOT_SPLIT` dedicated DC entry), `atg_mc_aper` (aperture check), `atg_mc_prot` (`PROT` grant/walk + PA-level `PROTECTED` check), `atg_mc_cnt` (in-flight tracking for `axi_idle` / `unit_idle` / `chk_idle`), `atg_mc_l2` (optional shared L2), `am_axi_master` (AXI4 master with `m_awid`/`m_arid` destination ID ordering). (`atg_mc_atom` is instantiated in `atg_top` as client `C_ATOM`.)
 
-### 5.11 `SA` — Systolic Array (`atg_sa`)
-
-- **Status**: Reserved port-only stub in `gpu-1.0` (`HAS_SA = 0`). Exposes `atg_top` / `atg_su` `rq` interface (`push_*`, `pop_*` of `NPHYS*32` bits, `ctl_*`, `qstat`, `sastat`, `qtag`), HCR `0x140..0x14F`, STATE `0x1B0..0x1BF`, and an AMB client port (`C_SA`); all outputs tied to `0`.
-
 ### 5.12 Differences from `rtl/gpu/gpu-v001/` Required by GHCI 1.1
 
-All errata/bug fixes in this table apply unconditionally across every ATG1 build regardless of `GHCI_MINOR` (except the 1.1-only opcodes/states `0x2F`, `0x38`, `PSO.dw15[20]`, which raise `INVALID_OP` when `GHCI_MINOR == 0`).
+All errata/bug fixes in this table apply unconditionally across every ATG3 build regardless of `GHCI_MINOR` (except the 1.1-only opcodes/states `0x2F`, `0x38`, `PSO.dw15[20]`, which raise `INVALID_OP` when `GHCI_MINOR == 0`).
 
 | Rule | Owner | `ghci-v003.md` Reference |
 | --- | --- | --- |
