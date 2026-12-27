@@ -68,7 +68,117 @@ module atg_tu_tb_run #(
 	output reg [31:0] nq
 );
 	`include "atg_vk_to_ghci.vh"
+	`include "atg_fmt_info.vh"
+	`include "atg_fmt_v003.vh"
 	localparam LB = LINE_BYTES * 8;
+
+	reg [31:0] d_size [0:31];
+	reg [31:0] d_img  [0:31];
+	reg [31:0] d_fmt  [0:31];
+	reg [31:0] d_row  [0:31];
+	integer di, qmax;
+	reg quick;
+
+	function [511:0] v3_expect;
+		input [7:0] f_op;
+		input [4:0] f_slot;
+		input [3:0] f_mask;
+		input [11:0] f_off;
+		input [639:0] f_crd;
+		input [511:0] f_data;
+		reg [31:0] sz, img, tf, rw;
+		reg [3:0] nlev, maxl, lvl;
+		reg [2:0] traw;
+		reg tiled, arr, is3d, cube, ms, is1d, tbuf;
+		reg [1:0] ms_log2;
+		reg [15:0] w0, h0, cnt, wl, hl, dl;
+		reg [7:0] gfmt;
+		reg sten, is_int;
+		reg [11:0] swz;
+		reg [67:0] inf;
+		reg [31:0] one_w, lw0, lx, ly, lz, lw4;
+		reg signed [31:0] sx, sy, sz3;
+		reg lod_oob, lay_oob, x_oob, y_oob, z_oob, oob;
+		reg [2:0] sc;
+		integer gl, c;
+		begin
+			v3_expect = f_data;
+			sz  = d_size[f_slot];
+			img = d_img[f_slot];
+			tf  = d_fmt[f_slot];
+			rw  = d_row[f_slot];
+			nlev = (img[3:0] == 4'd0) ? 4'd1 : img[3:0];
+			maxl = nlev - 4'd1;
+			tbuf = rw[3];
+			is1d = rw[4];
+			if (f_op[1:0] == 2'd3 && !f_op[6] && !tbuf) begin
+				for (gl = 0; gl < 4; gl = gl + 1) begin
+					if (f_mask[gl]) begin
+						lw0 = f_crd[gl*160 +: 32];
+						if (lw0[31:4] != 28'd0 || lw0[3:0] > maxl)
+							v3_expect[gl*128 +: 32] = 32'd0;
+					end
+				end
+			end else if (f_op[1:0] == 2'd2) begin
+				traw = img[11:9];
+				tiled = img[8];
+				ms_log2 = (!tiled && img[15:12] == 4'd2) ? 2'd2 :
+				          (!tiled && img[15:12] == 4'd1) ? 2'd1 : 2'd0;
+				ms = (ms_log2 != 2'd0);
+				arr = (traw == 3'd1);
+				is3d = (traw == 3'd2);
+				cube = (traw == 3'd3);
+				cnt = (img[31:16] == 16'd0) ? 16'd1 : img[31:16];
+				w0 = sz[15:0];
+				h0 = sz[31:16];
+				gfmt = tf[7:0];
+				sten = tf[8];
+				swz = tf[20:9];
+				inf = atg_fmt_info_v3(gfmt);
+				is_int = (gfmt != 8'd0) && (sten || inf[11:9] == ATG_FMT_UINT || inf[11:9] == ATG_FMT_SINT);
+				one_w = is_int ? 32'd1 : 32'h3F800000;
+				for (gl = 0; gl < 4; gl = gl + 1) begin
+					if (f_mask[gl]) begin
+						lx  = f_crd[gl*160 +   0 +: 32];
+						ly  = f_crd[gl*160 +  32 +: 32];
+						lz  = f_crd[gl*160 +  64 +: 32];
+						lw4 = f_crd[gl*160 + 128 +: 32];
+						sx  = $signed(lx)  + $signed({{28{f_off[3]}},  f_off[3:0]});
+						sy  = $signed(ly)  + $signed({{28{f_off[7]}},  f_off[7:4]});
+						sz3 = $signed(lw4) + $signed({{28{f_off[11]}}, f_off[11:8]});
+						if (tbuf) begin
+							oob = (lx >= sz);
+						end else begin
+							lod_oob = ms ? (lz[31] || lz[30:4] != 27'd0 ||
+								(ms_log2 == 2'd1 ? (lz[3:0] >= 4'd2) : (lz[3:0] >= 4'd4)))
+								: (lz[31] || lz[30:4] != 27'd0 || (lz[3:0] > maxl));
+							lay_oob = (arr || cube) && (lw4[31] || (lw4[30:0] >= {15'd0, cnt}));
+							lvl = (ms || lod_oob) ? 4'd0 : lz[3:0];
+							wl = ((w0 >> lvl) == 16'd0) ? 16'd1 : (w0 >> lvl);
+							hl = ((h0 >> lvl) == 16'd0) ? 16'd1 : (h0 >> lvl);
+							dl = ((cnt >> lvl) == 16'd0) ? 16'd1 : (cnt >> lvl);
+							x_oob = sx[31] || ($unsigned(sx) >= {16'd0, wl});
+							y_oob = !is1d && (sy[31] || ($unsigned(sy) >= {16'd0, hl}));
+							z_oob = is3d && (sz3[31] || ($unsigned(sz3) >= {16'd0, dl}));
+							oob = lod_oob || lay_oob || x_oob || y_oob || z_oob;
+						end
+						if (oob) begin
+							for (c = 0; c < 4; c = c + 1) begin
+								sc = swz[c*3 +: 3];
+								case (sc)
+								3'd0: v3_expect[gl*128 + c*32 +: 32] = (c == 3) ? one_w : 32'd0;
+								3'd1: v3_expect[gl*128 + c*32 +: 32] = 32'd0;
+								3'd2: v3_expect[gl*128 + c*32 +: 32] = one_w;
+								3'd6: v3_expect[gl*128 + c*32 +: 32] = one_w;
+								default: v3_expect[gl*128 + c*32 +: 32] = 32'd0;
+								endcase
+							end
+						end
+					end
+				end
+			end
+		end
+	endfunction
 
 	reg st_we = 1'b0;
 	reg [9:0] st_idx = 0;
@@ -219,6 +329,14 @@ module atg_tu_tb_run #(
 		nq = 0;
 		nx = 0;
 		nr = 0;
+		quick = $test$plusargs("quick");
+		qmax = quick ? 50 : 0;
+		for (di = 0; di < 32; di = di + 1) begin
+			d_size[di] = 32'd0;
+			d_img[di]  = 32'd0;
+			d_fmt[di]  = 32'd0;
+			d_row[di]  = 32'd0;
+		end
 		fd = $fopen("sim/vec/tu_quad.txt", "r");
 		if (fd == 0) begin
 			$display("FAIL atg_tu: no sim/vec/tu_quad.txt");
@@ -226,7 +344,7 @@ module atg_tu_tb_run #(
 		end
 		@(posedge rst_n);
 		@(posedge clk);
-		while (!$feof(fd)) begin
+		while (!$feof(fd) && (qmax == 0 || nq < qmax)) begin
 			code = $fscanf(fd, "%s", kind);
 			if (code != 1) begin
 				/* end of file */
@@ -242,13 +360,30 @@ module atg_tu_tb_run #(
 					st_wdata <= {sval[31:8], vk_to_ghci(sval[7:0])};
 				else
 					st_wdata <= sval;
+				if (sidx >= 10'h090 && sidx < 10'h190) begin
+					case (sidx[3:0])
+					4'h1: d_size[(sidx - 10'h090) >> 4] = sval;
+					4'h2: d_img [(sidx - 10'h090) >> 4] = sval;
+					4'h6: d_fmt [(sidx - 10'h090) >> 4] = {sval[31:8], vk_to_ghci(sval[7:0])};
+					4'h7: d_row [(sidx - 10'h090) >> 4] = sval;
+					default: ;
+					endcase
+				end else if (sidx >= 10'h200 && sidx < 10'h300) begin
+					case (sidx[3:0])
+					4'h1: d_size[16 + sidx[7:4]] = sval;
+					4'h2: d_img [16 + sidx[7:4]] = sval;
+					4'h6: d_fmt [16 + sidx[7:4]] = {sval[31:8], vk_to_ghci(sval[7:0])};
+					4'h7: d_row [16 + sidx[7:4]] = sval;
+					default: ;
+					endcase
+				end
 				@(posedge clk);
 				st_we <= 1'b0;
 			end else if (kind == "Q") begin
 				code = $fscanf(fd, "%h %h %h %h %h %h\n", op, slot, mask, off, crd, data);
 				while (nx - nr >= 2000)
 					@(posedge clk);
-				x_data[nx % 2048] = data;
+				x_data[nx % 2048] = v3_expect(op, slot, mask, off, crd, data);
 				x_last[nx % 2048] = $random(seed);
 				while (($random(seed) & 3) == 0)
 					@(posedge clk);
@@ -277,6 +412,12 @@ module atg_tu_tb_run #(
 				errs = errs + gerrs;
 				gerrs = 0;
 			end
+		end
+		if (qmax != 0) begin
+			while (nr < nx)
+				@(posedge clk);
+			errs = errs + gerrs;
+			gerrs = 0;
 		end
 		$fclose(fd);
 		done = 1'b1;
@@ -427,7 +568,8 @@ module atg_tu_tb;
 		repeat (3) @(posedge clk);
 		rst_n <= 1'b1;
 		wait (d32 && d64 && dob);
-		if (e32 == 0 && e64 == 0 && eob == 0 && n32 > 1000 && n64 > 1000)
+		if (e32 == 0 && e64 == 0 && eob == 0 &&
+		    ($test$plusargs("quick") ? (n32 >= 50 && n64 >= 50) : (n32 > 1000 && n64 > 1000)))
 			$display("PASS atg_tu");
 		else
 			$display("FAIL atg_tu: %0d / %0d / %0d errors, %0d / %0d quads", e32, e64, eob, n32, n64);
