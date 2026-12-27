@@ -6,7 +6,7 @@
  */
 
 /*
- * atg_rx_pipeline_tb: Unit testbench for RX 6-stage stream pipeline integration (ws001-p025).
+ * atg_rx_pipeline_tb: Unit testbench for RX 6-stage stream pipeline integration.
  * Tests multi-primitive stream execution across:
  *   ST0: Prune & Cull (atg_rx_clip) -> am_skid
  *   ST1: Stream Setup (atg_rx_setup)

@@ -1897,7 +1897,7 @@ wire s_disp_irq;
 	end
 	endgenerate
 
-	/* Indirect draw fetcher (Phase 008, ws002-p008) */
+	/* Indirect draw fetcher */
 wire ind_cmd_valid = 1'b0;
 wire ind_cmd_ready;
 wire [31:0] ind_arg_buffer_addr = 32'd0;

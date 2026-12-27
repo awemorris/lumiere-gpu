@@ -310,7 +310,7 @@ module atg_vf #(
 		.conv_done(conv_done)
 	);
 
-	/* Post-Transform Vertex Cache (Phase 033) */
+	/* Post-Transform Vertex Cache */
 	wire vc_hit;
 	wire [511:0] vc_hit_vdata;
 	wire [4:0] vc_hit_slot;

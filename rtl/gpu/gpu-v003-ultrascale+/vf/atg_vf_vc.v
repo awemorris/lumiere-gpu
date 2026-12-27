@@ -6,7 +6,7 @@
  */
 
 /*
- * atg_vf_vc: Post-Transform Vertex Cache (PT-VC, Phase 033):
+ * atg_vf_vc: Post-Transform Vertex Cache (PT-VC):
  * 32-entry fully-associative post-transform vertex cache for indexed draws.
  * Caches transformed vertex clip positions and varying attributes to eliminate
  * redundant vertex shader execution for shared vertices in index meshes.

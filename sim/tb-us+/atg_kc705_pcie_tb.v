@@ -20,12 +20,12 @@
  *     those bytes, a 64-byte burst written and read back; the GPU reads
  *     the same word at LOCAL_BASE + offset (DBG_ADDR/DBG_DATA through
  *     BAR0, aperture over the window);
- *   - window (ws288 p040): the MEM capability's WINDOW_CTRL (0x1F0: MEM
+ *   - window: the MEM capability's WINDOW_CTRL (0x1F0: MEM
  *     at 0x1E0) reads 1 after reset; written 0, a BAR2 write is answered
  *     OKAY and leaves the DDR3 model as it was (a beat and a burst), a
  *     BAR2 read returns 0 with OKAY (a beat and a burst); written 1 again,
  *     BAR2 reads the DDR3's bytes again;
- *   - host (ws288 p039): the GPU reads a word that the host put in its
+ *   - host: the GPU reads a word that the host put in its
  *     memory at bus address 0x1_2000 and writes one at 0x1_2040
  *     (DBG_ADDR/DBG_DATA, aperture [0x1_0000, 0x8010_0000)): through
  *     am_axi_split and the GPU -> host port into the model's host memory,

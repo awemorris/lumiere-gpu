@@ -26,7 +26,7 @@
 
 #include "ghci_drv.h"
 
-/* L-37(b): Stall timeout (no RPTR / fence progress) while waiting for ring room.
+/* Stall timeout (no RPTR / fence progress) while waiting for ring room.
  * Kept strictly above GHCI_JOB_TIMEOUT_MS (5 s) and WDT so per-job / per-session
  * timeouts fire before a ring-room wait triggers whole-device recovery. */
 #define GHCI_RING_ROOM_MS	10000u
@@ -75,7 +75,7 @@ int ghci_ring_wait_room_locked(struct ghci_device *gdev, u32 need)
 	if (need >= gdev->ring_dwords)
 		return -EINVAL;
 
-	/* L-37: Progress-based wait — re-arm stall deadline whenever RPTR or
+	/* Progress-based wait — re-arm stall deadline whenever RPTR or
 	 * completed fence advances so legitimate long queues never false-timeout. */
 	while (ghci_ring_room(gdev) < need) {
 		u32 cur_rptr;
@@ -111,7 +111,7 @@ static void ghci_ring_pad_nowait(struct ghci_device *gdev)
 
 /*
  * Writes whole packets to the ring and rings the doorbell.  All-or-nothing
- * for any batch that fits in the ring (L-02): validates every packet header
+ * for any batch that fits in the ring: validates every packet header
  * and waits for the full batch's room (including wrap padding) BEFORE
  * modifying gdev->ring, gdev->wptr, or RING_WPTR, so a timeout never
  * publishes a partial batch.
@@ -324,7 +324,7 @@ struct dma_fence *ghci_ring_submit_fence_prealloc_locked(struct ghci_device *gde
 
 /*
  * Queues an unsignaled fence that will ONLY be signaled by ghci_fence_abort_all
- * after CTRL.RESET completes (L-02). Consumes hf.
+ * after CTRL.RESET completes. Consumes hf.
  */
 struct dma_fence *ghci_ring_queue_reset_fence_locked(struct ghci_device *gdev,
 						     struct ghci_hw_fence *hf,
@@ -420,7 +420,7 @@ int ghci_fence_wait_epoch(struct ghci_device *gdev, u64 seq, u64 epoch,
 		step_jiffies = 1;
 
 	/*
-	 * L-37: Progress-based fence wait — re-arm the stall timeout whenever
+	 * Progress-based fence wait — re-arm the stall timeout whenever
 	 * RING_RPTR or completed fence sequence advances so privileged ops
 	 * queued behind legitimate long client workloads do not false-reset.
 	 */
@@ -446,7 +446,7 @@ int ghci_fence_wait_epoch(struct ghci_device *gdev, u64 seq, u64 epoch,
 			last_fence = cur_fence;
 			stall_end = jiffies + stall_jiffies;
 		} else if (time_after(jiffies, stall_end)) {
-			/* L-30: final post-deadline check before reporting timeout. */
+			/* final post-deadline check before reporting timeout. */
 			if (atomic64_read(&gdev->reset_epoch) != (s64)epoch)
 				return -ECANCELED;
 			if (ghci_fence_passed(gdev, seq)) {

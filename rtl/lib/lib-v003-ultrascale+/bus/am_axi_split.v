@@ -7,7 +7,7 @@
 
 /*
  * am_axi_split: one AXI4 slave (s_*) to two AXI4 masters (m0_*, m1_*) by
- * address (ws288 p039; spec/library/bus/am_axi_split.md).  A burst whose start
+ * address (spec/library/bus/am_axi_split.md). A burst whose start
  * address is in [BASE0, BASE0 + SIZE0) goes to m0, else one in [BASE1,
  * BASE1 + SIZE1) to m1 (range 0 first; SIZE 0 = no range); any other is
  * answered here with DECERR (a write after its last beat, a read with

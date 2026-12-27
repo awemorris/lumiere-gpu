@@ -62,7 +62,7 @@ CONFIG_SU_LDS_KB         ?= 4
 #   1: Enabled (AI/GEMM coprocessor attached to SU), 0: Disabled.
 CONFIG_SU_ENABLE_SA      ?= 0
 
-# CONFIG_SU_ENABLE_MESH: VK_EXT_mesh_shader capability (Task & Mesh Shaders, WS004).
+# CONFIG_SU_ENABLE_MESH: VK_EXT_mesh_shader capability (Task & Mesh Shaders).
 #   1: Enabled, 0: Disabled.
 CONFIG_SU_ENABLE_MESH    ?= 0
 

@@ -6,7 +6,7 @@
 
 /*
  * ghci_disp.c: GHCI 1.0/1.1 Display Service Queue (DSQ) multi-DC support
- * (spec/ghci-v003.md §7.3, §13.2; L-13, L-19, L-20, L-21).
+ * (spec/ghci-v003.md §7.3, §13.2).
  */
 
 #include <linux/delay.h>
@@ -26,11 +26,11 @@
 /* Scratch layout inside 4 KiB disp_scratch DMA page. */
 #define GHCI_DISP_SCRATCH_MODE_OFF	0x000u	/* 64B GhciDisplayModeDesc */
 #define GHCI_DISP_SCRATCH_COMP_OFF	0x100u	/* 8B completion value */
-/* L-21: per-DC flip record slot (up to GHCI_DISP_MAX_DISPLAYS * 16B). */
+/* per-DC flip record slot (up to GHCI_DISP_MAX_DISPLAYS * 16B). */
 #define GHCI_DISP_SCRATCH_FLIP_OFF	0x140u
 
 /*
- * L-13: Waits for an asynchronous DSQ COMP_WRITE writeback word (never relies
+ * Waits for an asynchronous DSQ COMP_WRITE writeback word (never relies
  * on a ring CMD_FENCE for DSQ completion, spec §13.2 l.3463/l.3491/l.1757).
  */
 static int ghci_disp_wait_comp(struct ghci_device *gdev, __le64 *comp,
@@ -86,7 +86,7 @@ static int ghci_disp_wait_comp(struct ghci_device *gdev, __le64 *comp,
 }
 
 /*
- * L-19 + L-20: Drains display events for DC dc using the spec slot formula
+ * Drains display events for DC dc using the spec slot formula
  * (seq - setup_next_seq) % capacity, with resynchronization on ring overflow.
  */
 static void ghci_disp_poll_ring(struct ghci_device *gdev, u32 dc)
@@ -108,7 +108,7 @@ static void ghci_disp_poll_ring(struct ghci_device *gdev, u32 dc)
 		u32 payload;
 
 		if (seq != expected) {
-			/* L-20: resync if ring wrapped past expected. */
+			/* resync if ring wrapped past expected. */
 			if (seq > expected) {
 				u64 max_seq = seq;
 				u32 k;
@@ -299,7 +299,7 @@ int ghci_disp_set_mode(struct ghci_device *gdev, u32 display_id,
 
 		ret = ghci_ring_emit(gdev, p, ARRAY_SIZE(p));
 		if (!ret)
-			/* L-13: wait for DSQ COMP_WRITE completion word, NOT ring fence. */
+			/* wait for DSQ COMP_WRITE completion word, NOT ring fence. */
 			ret = ghci_disp_wait_comp(gdev, comp, comp_val, false, NULL);
 
 		if (!ret && out_status) {
@@ -314,7 +314,7 @@ int ghci_disp_set_mode(struct ghci_device *gdev, u32 display_id,
 }
 
 /*
- * Queues a multi-DC CMD_FLIP (L-21): uses a privileged CMD_FENCE(HOST_FLUSH)
+ * Queues a multi-DC CMD_FLIP: uses a privileged CMD_FENCE(HOST_FLUSH)
  * instead of a client-session CMD_BARRIER (so a faulted bound session cannot
  * drop the flush as a NOP), sets WAIT_GPU_IDLE, and uses a per-DC flip record.
  */
@@ -354,7 +354,7 @@ int ghci_disp_flip(struct ghci_device *gdev, u32 display_id, u64 base_pa,
 	}
 
 	mutex_lock(&gdev->ring_lock);
-	/* Privileged HOST_FLUSH fence always drains & flushes L1/L2 (L-21). */
+	/* Privileged HOST_FLUSH fence always drains & flushes L1/L2. */
 	seq = gdev->fence_emitted + 1u;
 	ghci_fence_packet(gdev, &pkt[count], seq);
 	count += 6u;
@@ -380,7 +380,7 @@ int ghci_disp_flip(struct ghci_device *gdev, u32 display_id, u64 base_pa,
 
 /*
  * Configures or disables a DC's event ring and waits for the DSQ COMP_WRITE
- * completion word (L-13, L-19). Caller holds gdev->disp_lock.
+ * completion word. Caller holds gdev->disp_lock.
  */
 static int ghci_disp_setup_event_ring_locked(struct ghci_device *gdev, u32 dc,
 					     bool enable)
@@ -422,10 +422,10 @@ static int ghci_disp_setup_event_ring_locked(struct ghci_device *gdev, u32 dc,
 	if (ret)
 		return ret;
 
-	/* L-13: ALWAYS wait for DSQ completion on both enable and disable! */
+	/* ALWAYS wait for DSQ completion on both enable and disable! */
 	ret = ghci_disp_wait_comp(gdev, comp, 0, true, &comp_word);
 	if (!ret && enable) {
-		/* L-19: mask cancel bit [63] and store setup_next_seq for slot math. */
+		/* mask cancel bit [63] and store setup_next_seq for slot math. */
 		u64 next_seq = comp_word & GHCI_DISP_COMP_VAL_MASK;
 
 		if (!next_seq)
@@ -528,7 +528,7 @@ void ghci_disp_fini(struct ghci_device *gdev)
 	bool disable_ok = true;
 	u32 dc;
 
-	/* L-13: disable each event ring and wait for DSQ COMP_WRITE before freeing! */
+	/* disable each event ring and wait for DSQ COMP_WRITE before freeing! */
 	if (gdev->disp_scratch && READ_ONCE(gdev->running)) {
 		mutex_lock(&gdev->disp_lock);
 		for (dc = 0; dc < gdev->display_count; dc++) {
@@ -544,12 +544,12 @@ void ghci_disp_fini(struct ghci_device *gdev)
 	if (READ_ONCE(gdev->running))
 		ghci_hw_update_irq_mask(gdev);
 
-	/* L-19: wait for any in-flight IRQ handler to leave ghci_disp_irq(). */
+	/* wait for any in-flight IRQ handler to leave ghci_disp_irq. */
 	if (!gdev->polled && gdev->irq > 0)
 		synchronize_irq(gdev->irq);
 
 	/*
-	 * Unified timeout policy (L-13): if DSQ disable timed out while the
+	 * Unified timeout policy: if DSQ disable timed out while the
 	 * device is still running, DO NOT free event rings / scratch memory
 	 * while the DSQ may still DMA into them.
 	 */

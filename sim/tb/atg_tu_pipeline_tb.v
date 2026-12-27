@@ -7,7 +7,7 @@
 
 /*
  * atg_tu_pipeline_tb: verification of TU filtering pipeline interleaving
- * and removal of mutual exclusion wait (ws001-p019).
+ * and removal of mutual exclusion wait.
  *
  * Interleaves UNORM8 (slot 0) and FP16 (slot 1) texture sampling requests
  * back-to-back across multiple quads, verifying:

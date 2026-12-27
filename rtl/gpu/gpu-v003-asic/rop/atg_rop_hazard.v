@@ -9,7 +9,7 @@
  * atg_rop_hazard: Pixel Lock CAM and RAW Hazard Tracker for ROP pipeline.
  *
  * Tracks in-flight quad coordinates {RT[2:0], Y[15:1], X[15:1]} across the
- * ROP pipeline (Phase 003: MRT 8 attachments).
+ * ROP pipeline (MRT 8 attachments).
  * High-frequency 5nm ASIC implementation:
  * - Pure-LUT equality slices (0 CARRY4s, 3 LUT6 levels to o_grp_hit, 4 LUT6 levels to alloc_ready/valid).
  * - 2-level priority tree for empty slot selection (<= 3 LUT6 levels).

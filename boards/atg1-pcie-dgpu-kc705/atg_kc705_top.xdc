@@ -101,7 +101,7 @@ set_property -dict { PACKAGE_PIN K18 IOSTANDARD LVCMOS25 } [get_ports hdmi_clk]
 set_property IOB TRUE [get_ports {hdmi_d[*] hdmi_de hdmi_hs hdmi_vs}]
 set_false_path -to [get_ports {hdmi_d[*] hdmi_de hdmi_hs hdmi_vs hdmi_clk}]
 
-## CFGBVS / CONFIG_VOLTAGE (ws288 p024, 2026-10-26): bank 0 at 2.5 V with
+## CFGBVS / CONFIG_VOLTAGE: bank 0 at 2.5 V with
 ## CFGBVS strapped to VCCO_0, the usual 7-series 2.5 V setting (UG912's
 ## CFGBVS and CONFIG_VOLTAGE).  The KC705's strap is not checked against
 ## UG810 or the schematic (Unverified).  Both only feed the DRC (CFGBVS-1)
@@ -109,7 +109,7 @@ set_false_path -to [get_ports {hdmi_d[*] hdmi_de hdmi_hs hdmi_vs hdmi_clk}]
 set_property CFGBVS VCCO [current_design]
 set_property CONFIG_VOLTAGE 2.5 [current_design]
 
-## PCIe (ws288 p013): the edge connector's 100 MHz reference clock, PERST#
+## PCIe: the edge connector's 100 MHz reference clock, PERST#
 ## and lanes 0-3 (Gen2 x4), pins from Vivado 2026.1's KC705 board file
 ## (data/xhub/boards/.../kc705/1.7/part0_pins.xml).  The GT locations of the
 ## bridge's lanes come with the IP (XLNX_REF_BOARD KC705_REVC).  Not yet

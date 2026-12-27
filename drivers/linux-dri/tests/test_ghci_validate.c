@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: Zlib */
 /*
  * Userspace unit test compiling the exact Linux kernel primary-ring packet
- * validator (ghci_validate.h) for L-04 / L-27 / L-32.
+ * validator (ghci_validate.h).
  */
 
 #include <stdio.h>
@@ -44,7 +44,7 @@ static struct ghci_validate_ctx make_v11_ctx(void)
 	return ctx;
 }
 
-/* L-04, L-27, L-32, L-45: Verify EVERY whitelisted opcode accepts a valid
+/* Verify EVERY whitelisted opcode accepts a valid
  * minimal payload at expected_len (returns 0), AND rejects the exact same
  * payload at expected_len - 1 (when > 1) and expected_len + 1 (-EINVAL). */
 static void test_wrong_lengths_all_opcodes(void)

@@ -6,7 +6,7 @@
  */
 
 /*
- * atg_mc_arb_tb: Unit testbench for MC Flat Crossbar & QoS Arbiter (ws001-p028).
+ * atg_mc_arb_tb: Unit testbench for MC Flat Crossbar & QoS Arbiter.
  *
  * Tests:
  *   1. Latency verification:

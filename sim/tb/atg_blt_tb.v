@@ -188,7 +188,7 @@ module atg_blt_tb_run #(
 		end
 	endtask
 
-	/* Phase 030: 64 KiB Streaming DMA Throughput Verification */
+	/* 64 KiB Streaming DMA Throughput Verification */
 	task run_throughput_test;
 		integer t_k, t_cyc, t_mbps;
 		reg t_bad;
@@ -247,7 +247,7 @@ module atg_blt_tb_run #(
 		end
 	endtask
 
-	/* Phase 030: 2D Sub-Rectangle Stride Copy Verification */
+	/* 2D Sub-Rectangle Stride Copy Verification */
 	task run_2d_subrect_test;
 		integer r_x, r_y, r_k;
 		reg r_bad;
@@ -386,10 +386,10 @@ module atg_blt_tb_run #(
 		end
 		$fclose(fd);
 
-		/* Phase 030: 64 KiB Streaming DMA Throughput Verification */
+		/* 64 KiB Streaming DMA Throughput Verification */
 		run_throughput_test;
 
-		/* Phase 030: 2D Sub-Rectangle Stride Copy Verification */
+		/* 2D Sub-Rectangle Stride Copy Verification */
 		run_2d_subrect_test;
 
 		done_all = 1'b1;

@@ -61,7 +61,7 @@
  * gave the MC has been answered (counted from the leaf to the response).
  * A refused read returns zeros.
  *
- * Destinations (ws288 p039, docs/ghci.md section 11.2): a granted request
+ * Destinations (docs/ghci.md section 11.2): a granted request
  * (a walk too) whose line is in [LOCAL_BASE, LOCAL_BASE + LOCAL_BYTES) is
  * local and goes out with AXI ID 0; every other is a host access with ID 1
  * (LOCAL_BYTES = 0: everything is ID 0).  The board routes by the address
@@ -159,7 +159,7 @@ module atg_mc #(
 	output wire chk_idle,
 	output wire unit_idle,
 	output wire [3:0] fsm,
-	/* Display Controller watermark preemption signals (ws001-p039) */
+	/* Display Controller watermark preemption signals */
 	input wire dc_urgent,
 	input wire dc_panic,
 

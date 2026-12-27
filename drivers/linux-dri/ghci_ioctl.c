@@ -561,7 +561,7 @@ static int ghci_ioctl_vm_bind(struct drm_device *drm, void *data,
 	if (ret)
 		goto out_job;
 
-	/* L-10: serialize VM_BIND commit/arm/push against VM_DESTROY. */
+	/* serialize VM_BIND commit/arm/push against VM_DESTROY. */
 	mutex_lock(&vm->submit_lock);
 	if (vm->destroyed || vm->entity_destroyed) {
 		mutex_unlock(&vm->submit_lock);
@@ -591,7 +591,7 @@ static int ghci_ioctl_vm_bind(struct drm_device *drm, void *data,
 		long wret = dma_fence_wait(finished, true);
 
 		if (wret < 0) {
-			/* L-23: already past point-of-no-return; convert
+			/* already past point-of-no-return; convert
 			 * -ERESTARTSYS to -EINTR so syscall restart never
 			 * applies the VM_BIND ops a second time. */
 			ret = (wret == -ERESTARTSYS) ? -EINTR : (int)wret;
@@ -719,12 +719,12 @@ static int ghci_prepare_submit_chunks(struct ghci_device *gdev,
 			s64 queued;
 			u32 *kbuf;
 
-			/* L-28: cap total inline dwords per job to ring budget. */
+			/* cap total inline dwords per job to ring budget. */
 			total_inline_dw += in[i].dwords;
 			if (total_inline_dw > max_inline_dw)
 				return -EINVAL;
 
-			/* L-28 & L-44 / M-35: cap total queued inline kernel bytes per VM.
+			/* & / M-35: cap total queued inline kernel bytes per VM.
 			 * Return -EAGAIN (transient backpressure) so userspace can wait
 			 * and retry without marking the Vulkan queue lost. */
 			queued = atomic64_add_return(bytes,
@@ -863,7 +863,7 @@ static int ghci_ioctl_submit(struct drm_device *drm, void *data,
 		return -EINVAL;
 
 	/*
-	 * L-12: Without GPU MMU or PROT, client command streams can address
+	 * Without GPU MMU or PROT, client command streams can address
 	 * arbitrary host physical memory (or all clients' IOVA mappings under
 	 * IOMMU). Require CAP_SYS_ADMIN unless allow_unsafe_flat=1 was set.
 	 */
@@ -956,7 +956,7 @@ static int ghci_ioctl_submit(struct drm_device *drm, void *data,
 		}
 	}
 
-	/* L-10: serialize SUBMIT arm/push against VM_DESTROY. */
+	/* serialize SUBMIT arm/push against VM_DESTROY. */
 	mutex_lock(&vm->submit_lock);
 	if (vm->destroyed || vm->entity_destroyed) {
 		mutex_unlock(&vm->submit_lock);

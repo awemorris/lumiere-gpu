@@ -7,7 +7,7 @@
 
 /*
  * atg_tu_cube_edge: Cube map boundary (Face Edge) texel coordinate remapping
- * for seamless filtering (Phase 005 / ws002-p005).
+ * for seamless filtering.
  *
  * Remaps out-of-bound texel coordinates across the 12 edges of a cube map
  * to the corresponding adjacent face and rotated coordinates.

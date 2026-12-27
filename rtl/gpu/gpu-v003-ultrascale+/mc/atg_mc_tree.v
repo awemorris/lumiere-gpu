@@ -7,7 +7,7 @@
  */
 
 /*
- * atg_mc_tree: Memory Controller Flat Crossbar & QoS Arbiter (ws001-p028).
+ * atg_mc_tree: Memory Controller Flat Crossbar & QoS Arbiter.
  *
  * Replaces the multi-hop binary tree of atg_rt routers with a 2-stage flat
  * matrix crossbar and QoS priority arbiter, reducing roundtrip latency from
@@ -1063,7 +1063,7 @@ endmodule
  */
 
 /*
- * atg_mc_tree: Memory Controller Flat Crossbar & QoS Arbiter (ws001-p028).
+ * atg_mc_tree: Memory Controller Flat Crossbar & QoS Arbiter.
  *
  * Replaces the multi-hop binary tree of atg_rt routers with a 2-stage flat
  * matrix crossbar and QoS priority arbiter, reducing roundtrip latency from

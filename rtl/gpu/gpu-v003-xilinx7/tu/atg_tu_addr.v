@@ -1675,7 +1675,7 @@ reg [23:0] la2d_ce;
 		end
 	end
 
-	/* Cube seamless edge mapping reference (Phase 005 / ws002-p005) */
+	/* Cube seamless edge mapping reference */
 wire [2:0] cube_edge_fout;
 wire [15:0] cube_edge_uout, cube_edge_vout;
 	generate

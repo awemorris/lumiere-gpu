@@ -20,7 +20,7 @@
  *   - 2-stage Skid Buffer for full wire-speed throughput and backpressure handling.
  *   - Zero additional Block RAM overhead (shares existing LDS).
  *
- * See spec/gpu/su/atg_su_exp.md and plan/ws004/phase001/mesh_shader_proposal.md.
+ * See spec/gpu/su/atg_su_exp.md.
  */
 
 `timescale 1ns / 1ps

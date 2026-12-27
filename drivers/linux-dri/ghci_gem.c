@@ -171,7 +171,7 @@ static int ghci_bo_vram_mmap(struct drm_gem_object *obj,
 
 static struct sg_table *ghci_bo_vram_get_sg_table(struct drm_gem_object *obj)
 {
-	/* L-26: local VRAM is not CPU-mappable/PRIME-exportable; return clean error. */
+	/* local VRAM is not CPU-mappable/PRIME-exportable; return clean error. */
 	return ERR_PTR(-EOPNOTSUPP);
 }
 
@@ -229,7 +229,7 @@ static struct ghci_bo *ghci_bo_create_vram(struct ghci_device *gdev,
 		return ERR_PTR(-ERANGE);
 	}
 
-	/* L-09: zero-clear newly allocated local VRAM before handing it out. */
+	/* zero-clear newly allocated local VRAM before handing it out. */
 	ret = ghci_vm_clear_vram(gdev, bo->gpu_addr, size);
 	if (ret) {
 		drm_gem_object_put(&bo->base.base);
@@ -333,7 +333,7 @@ struct ghci_bo *ghci_bo_create(struct ghci_device *gdev, size_t size,
 		return ghci_bo_create_vram(gdev, aligned_size, flags);
 
 	/*
-	 * L-08: without a system IOMMU, shmem pages above DMA_BIT_MASK(dma_bits)
+	 * without a system IOMMU, shmem pages above DMA_BIT_MASK(dma_bits)
 	 * (e.g. KC705 MEM_HOST_LIMIT = 2 GiB on hosts with >2 GiB RAM) would be
 	 * silently swiotlb-bounced with no cache/bounce sync between CPU and GPU.
 	 * Use coherent DMA allocations below the device mask directly instead.
@@ -565,7 +565,7 @@ int ghci_bo_get_sgt(struct ghci_device *gdev, struct ghci_bo *bo,
 		goto out;
 	}
 
-	/* L-08 / L-11: verify every mapped DMA segment lies below host_limit. */
+	/* verify every mapped DMA segment lies below host_limit. */
 	if (gdev->host_limit) {
 		struct scatterlist *sg;
 		unsigned int i;

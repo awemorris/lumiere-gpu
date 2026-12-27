@@ -125,7 +125,7 @@ set_property -dict [list \
 
 ## XCKU5P OOC Synthesis & Routed Timing Results (`250 MHz` = `4.000 ns`)
 
-Measured with **Vivado 2026.1 (SW Build 6511674)**, `VIVADO_STRATEGY=Default`, target **`xcku5p-ffvb676-2-i`**, OOC mode (`mp_pcie_rp_core`, `MMIO_DATA_W=128`, `clk = 250 MHz / 4.000 ns`), output in `build/vivado/ws035_pcie_rp_ooc/`:
+Measured with **Vivado 2026.1 (SW Build 6511674)**, `VIVADO_STRATEGY=Default`, target **`xcku5p-ffvb676-2-i`**, OOC mode (`mp_pcie_rp_core`, `MMIO_DATA_W=128`, `clk = 250 MHz / 4.000 ns`), output in `build/vivado/pcie_rp_ooc/`:
 
 | Metric | `mp_pcie_rp_core` (This RTL) | XCKU5P Util% | Reference: Vivado `xdma` RP |
 | --- | ---: | ---: | ---: |

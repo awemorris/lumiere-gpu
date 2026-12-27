@@ -7,7 +7,7 @@
 
 /*
  * atg_cp_tb: Verification testbench for CP & GHCI Capability Registers
- * (Phase 006 / ws003-p006).
+ *.
  *
  * Verifies dynamic hardware capability reflection from atg_config.vh macros
  * to MMIO registers:

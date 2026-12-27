@@ -7,7 +7,7 @@
 
 /*
  * atg_tu_bc: Desktop texture block compression decoder for BC1..BC7
- * (Phase 006 / ws002-p006).
+ *.
  *
  * Supported formats:
  * - fmt_bc = 1: BC1 (DXT1, RGB565 + 1-bit alpha / 4-color or 3-color mode)

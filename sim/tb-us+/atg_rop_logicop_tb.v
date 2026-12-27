@@ -7,7 +7,7 @@
 
 /*
  * atg_rop_logicop_tb: Unit testbench for ROP Logic Op (16 VkLogicOp operations)
- * and Independent Blend per RT (ws002-p001).
+ * and Independent Blend per RT.
  *
  * Checks:
  *   1. All 16 VkLogicOp operations against reference truth table.
