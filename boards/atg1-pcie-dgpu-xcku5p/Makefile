@@ -9,19 +9,24 @@ CABLE        ?= digilent
 FTDI_SERIAL  ?=
 LOADER        = openFPGALoader -c $(CABLE) $(if $(FTDI_SERIAL),--ftdi-serial $(FTDI_SERIAL))
 
-GPU_RTL_DIR  ?= rtl/gpu-us+-1.0
+BOARD        := atg1-pcie-dgpu-xcku5p
+GCLK_DIV     ?= 3
+GPU_RTL_DIR  ?= rtl/gpu/gpu-v003-ultrascale+
 export GPU_RTL_DIR
 VIVADO_IP    ?= $(abspath ../..)/build/vivado/xcku5p_ip
 export VIVADO_IP
+VIVADO_GENERICS ?= GCLK_DIV=$(GCLK_DIV)
+export VIVADO_GENERICS
+export PART         ?= xcku5p-ffvb676-2-i
 
 .PHONY: all ip prog
 
 all:
-	$(ROOT)/mk/vivado-build.sh xcku5p $(TOP)
+	$(ROOT)/mk/vivado-build.sh $(BOARD) $(TOP)
 
 ip:
 	$(ROOT)/mk/vivado-cmd.sh -mode batch -nojournal -log $(ROOT)/build/vivado/xcku5p_ip/ip.log \
-		-source $(ROOT)/boards/xcku5p/ip.tcl -tclargs $(ROOT)/build/vivado/xcku5p_ip
+		-source $(ROOT)/boards/$(BOARD)/ip.tcl -tclargs $(ROOT)/build/vivado/xcku5p_ip
 
 prog:
 	$(LOADER) $(ROOT)/build/vivado/$(TOP)/$(TOP).bit
