@@ -398,6 +398,9 @@ module atg_tu #(
 	reg          dt_st_we_r;
 	reg [9:0]    dt_st_idx_r;
 	reg [31:0]   dt_st_wdata_r;
+`ifndef SYNTHESIS
+	reg [31:0]   dt_st_wdata_sh;
+`endif
 	reg          dt_null_rdy_r;
 	wire         dt_st_we    = dt_st_we_r;
 	wire [9:0]   dt_st_idx   = dt_st_idx_r;
@@ -599,6 +602,30 @@ module atg_tu #(
 			end
 		end
 	end
+`else
+	always @(posedge clk) begin
+		case (dt_st)
+		DT_TEX_WR: case (dt_wr_cnt)
+			3'd0: dt_st_wdata_r <= dt_tex_raw[95:64];
+			3'd1: dt_st_wdata_r <= dt_word_img;
+			3'd2: dt_st_wdata_r <= dt_slice_pitch;
+			3'd3: dt_st_wdata_r <= dt_word_fmt;
+			3'd4: dt_st_wdata_r <= dt_word_row;
+			default: dt_st_wdata_r <= dt_tex_raw[63:32];
+		endcase
+		DT_SAMP_RSP:  dt_st_wdata_r <= dt_word_samp_from_rsp;
+		DT_YCBCR_RSP: dt_st_wdata_r <= dt_word_samp;
+		DT_SAMP_WR:   dt_st_wdata_r <= dt_word_lod;
+		default:      dt_st_wdata_r <= dt_tex_raw[31:0];
+		endcase
+`ifndef SYNTHESIS
+		if (rst_n && dt_st_we_r && (dt_st_wdata_r !== dt_st_wdata_sh)) begin
+			$display("FAIL atg_tu: dt_st_wdata_r=%h sh=%h st=%0d cnt=%0d",
+				dt_st_wdata_r, dt_st_wdata_sh, dt_st, dt_wr_cnt);
+			$fatal(1);
+		end
+`endif
+	end
 `endif
 
 	integer dt_bp, dt_s;
@@ -734,7 +761,9 @@ module atg_tu #(
 			dt_fault_addr_r   <= 64'd0;
 			dt_st_we_r        <= 1'b0;
 			dt_st_idx_r       <= 10'd0;
-			dt_st_wdata_r     <= 32'd0;
+`ifndef SYNTHESIS
+			dt_st_wdata_sh    <= 32'd0;
+`endif
 			dt_null_rdy_r     <= 1'b0;
 `endif
 			dt_mip_idx        <= 4'd0;
@@ -1054,7 +1083,9 @@ module atg_tu #(
 `ifdef SYNTH_KINTEX_ULTRASCALE
 						dt_st_we_r    <= 1'b1;
 						dt_st_idx_r   <= {dt_slot0_base[9:4], 4'd0};
-						dt_st_wdata_r <= dt_tex_raw[31:0];
+`ifndef SYNTHESIS
+						dt_st_wdata_sh <= dt_tex_raw[31:0];
+`endif
 `endif
 					end else begin
 						dt_st <= DT_MIP_SUM;
@@ -1165,7 +1196,9 @@ module atg_tu #(
 `ifdef SYNTH_KINTEX_ULTRASCALE
 								dt_st_we_r    <= 1'b1;
 								dt_st_idx_r   <= {dt_slot0_base[9:4], 4'd0};
-								dt_st_wdata_r <= dt_tex_raw[31:0];
+`ifndef SYNTHESIS
+								dt_st_wdata_sh <= dt_tex_raw[31:0];
+`endif
 `endif
 							end else begin
 								/* Check eff_slice_pitch * layers <= 2^32 bytes */
@@ -1209,7 +1242,9 @@ module atg_tu #(
 `ifdef SYNTH_KINTEX_ULTRASCALE
 							dt_st_we_r    <= 1'b1;
 							dt_st_idx_r   <= {dt_slot0_base[9:4], 4'd0};
-							dt_st_wdata_r <= dt_tex_raw[31:0];
+`ifndef SYNTHESIS
+							dt_st_wdata_sh <= dt_tex_raw[31:0];
+`endif
 `endif
 						end else begin
 							dt_st <= DT_MIP_SUM;
@@ -1231,7 +1266,9 @@ module atg_tu #(
 `ifdef SYNTH_KINTEX_ULTRASCALE
 						dt_st_we_r    <= 1'b1;
 						dt_st_idx_r   <= {dt_slot0_base[9:4], 4'd0};
-						dt_st_wdata_r <= dt_tex_raw[31:0];
+`ifndef SYNTHESIS
+						dt_st_wdata_sh <= dt_tex_raw[31:0];
+`endif
 `endif
 					end
 				end
@@ -1256,12 +1293,12 @@ module atg_tu #(
 `ifdef SYNTH_KINTEX_ULTRASCALE
 					dt_st_we_r <= 1'b1;
 					case (dt_wr_cnt)
-					3'd0: begin dt_st_idx_r <= {dt_slot0_base[9:4], 4'd1}; dt_st_wdata_r <= dt_tex_raw[95:64]; end
-					3'd1: begin dt_st_idx_r <= {dt_slot0_base[9:4], 4'd2}; dt_st_wdata_r <= dt_word_img; end
-					3'd2: begin dt_st_idx_r <= {dt_slot0_base[9:4], 4'd3}; dt_st_wdata_r <= dt_slice_pitch; end
-					3'd3: begin dt_st_idx_r <= {dt_slot0_base[9:4], 4'd6}; dt_st_wdata_r <= dt_word_fmt; end
-					3'd4: begin dt_st_idx_r <= {dt_slot0_base[9:4], 4'd7}; dt_st_wdata_r <= dt_word_row; end
-					default: begin dt_st_idx_r <= {dt_slot0_base[9:4], GHCI_TEX_BASE_HI}; dt_st_wdata_r <= dt_tex_raw[63:32]; end
+					3'd0: begin dt_st_idx_r <= {dt_slot0_base[9:4], 4'd1}; `ifndef SYNTHESIS dt_st_wdata_sh <= dt_tex_raw[95:64]; `endif end
+					3'd1: begin dt_st_idx_r <= {dt_slot0_base[9:4], 4'd2}; `ifndef SYNTHESIS dt_st_wdata_sh <= dt_word_img; `endif end
+					3'd2: begin dt_st_idx_r <= {dt_slot0_base[9:4], 4'd3}; `ifndef SYNTHESIS dt_st_wdata_sh <= dt_slice_pitch; `endif end
+					3'd3: begin dt_st_idx_r <= {dt_slot0_base[9:4], 4'd6}; `ifndef SYNTHESIS dt_st_wdata_sh <= dt_word_fmt; `endif end
+					3'd4: begin dt_st_idx_r <= {dt_slot0_base[9:4], 4'd7}; `ifndef SYNTHESIS dt_st_wdata_sh <= dt_word_row; `endif end
+					default: begin dt_st_idx_r <= {dt_slot0_base[9:4], GHCI_TEX_BASE_HI}; `ifndef SYNTHESIS dt_st_wdata_sh <= dt_tex_raw[63:32]; `endif end
 					endcase
 `endif
 				end
@@ -1328,7 +1365,9 @@ module atg_tu #(
 `ifdef SYNTH_KINTEX_ULTRASCALE
 						dt_st_we_r    <= 1'b1;
 						dt_st_idx_r   <= {dt_slot0_base[9:4], 4'd4};
-						dt_st_wdata_r <= dt_word_samp_from_rsp;
+`ifndef SYNTHESIS
+						dt_st_wdata_sh <= dt_word_samp_from_rsp;
+`endif
 `endif
 					end
 				end
@@ -1373,7 +1412,9 @@ module atg_tu #(
 `ifdef SYNTH_KINTEX_ULTRASCALE
 						dt_st_we_r     <= 1'b1;
 						dt_st_idx_r    <= {dt_slot0_base[9:4], 4'd4};
-						dt_st_wdata_r  <= dt_word_samp;
+`ifndef SYNTHESIS
+						dt_st_wdata_sh <= dt_word_samp;
+`endif
 `endif
 					end
 				end
@@ -1389,7 +1430,9 @@ module atg_tu #(
 `ifdef SYNTH_KINTEX_ULTRASCALE
 					dt_st_we_r    <= 1'b1;
 					dt_st_idx_r   <= {dt_slot0_base[9:4], 4'd5};
-					dt_st_wdata_r <= dt_word_lod;
+`ifndef SYNTHESIS
+					dt_st_wdata_sh <= dt_word_lod;
+`endif
 `endif
 				end
 			end
