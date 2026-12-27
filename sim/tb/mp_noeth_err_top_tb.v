@@ -17,8 +17,9 @@
  *   4. Real CPU L2 dirty cache eviction DDR SLVERR at 0x8001_3000 (KIND=0).
  *   5. Real CPU store-miss refill DDR DECERR at 0x8001_40C0 (KIND=1).
  *   6. All DDR write/read errors verified at distinct addresses via both CPU
- *      (SysRegs 0x48..0x50) and JTAG (ERR_STAT words 0..5), followed by JTAG
- *      hold retention and JTAG clear.
+ *      (SysRegs 0x48..0x50) and JTAG (ERR_STAT words 0..5), followed by
+ *      separate CPU VALID-only and MORE-only W1C clears, JTAG hold retention,
+ *      and JTAG clear.
  */
 
 `timescale 1ns / 1ps
@@ -577,7 +578,7 @@ module mp_noeth_err_top_tb;
 		end
 	endtask
 
-	localparam integer PROG_WORDS = 240;
+	localparam integer PROG_WORDS = 280;
 	reg [31:0] prog [0:PROG_WORDS-1];
 	reg [7:0]  jf;
 	reg [31:0] jd;
@@ -797,7 +798,7 @@ module mp_noeth_err_top_tb;
 		prog[209] = 32'h10000537; /* 0x344: lui a0, 0x10000 */
 		prog[210] = 32'h00850513; /* 0x348: addi a0, a0, 8 */
 		prog[211] = 32'h014000EF; /* 0x34C: jal ra, sync_tb */
-		prog[212] = 32'hCAFEC2B7; /* 0x350: lui t0, 0xcafec */
+		prog[212] = 32'h0700006F; /* 0x350: j extra_w1c_tests */
 		prog[213] = 32'hABE28293; /* 0x354: addi t0, t0, -1346 */
 		prog[214] = 32'h02542423; /* 0x358: sw t0, 0x28(s0) (PASS) */
 		prog[215] = 32'h0000006F; /* 0x35C: j done_spin */
@@ -825,6 +826,46 @@ module mp_noeth_err_top_tb;
 		prog[237] = 32'h004E8E93; /* 0x3B4: addi t4, t4, 4 */
 		prog[238] = 32'h341E9073; /* 0x3B8: csrw mepc, t4 */
 		prog[239] = 32'h30200073; /* 0x3BC: mret */
+		prog[240] = 32'h00100293; /* 0x3C0: addi t0, x0, 1 */
+		prog[241] = 32'h04542423; /* 0x3C4: sw t0, 0x48(s0) (W1C VALID only) */
+		prog[242] = 32'h04842283; /* 0x3C8: lw t0, 0x48(s0) */
+		prog[243] = 32'h00028513; /* 0x3CC: mv a0, t0 */
+		prog[244] = 32'h000505B7; /* 0x3D0: lui a1, 0x00050 */
+		prog[245] = 32'h31258593; /* 0x3D4: addi a1, a1, 786 (VALID=0, MORE=1) */
+		prog[246] = 32'h01800613; /* 0x3D8: addi a2, x0, 24 */
+		prog[247] = 32'hF9DFF0EF; /* 0x3DC: jal ra, check_eq */
+		prog[248] = 32'h10000537; /* 0x3E0: lui a0, 0x10000 */
+		prog[249] = 32'h00950513; /* 0x3E4: addi a0, a0, 9 */
+		prog[250] = 32'hF79FF0EF; /* 0x3E8: jal ra, sync_tb */
+		prog[251] = 32'h800116B7; /* 0x3EC: lui a3, 0x80011 */
+		prog[252] = 32'h04068693; /* 0x3F0: addi a3, a3, 64 */
+		prog[253] = 32'h02069693; /* 0x3F4: slli a3, a3, 32 */
+		prog[254] = 32'h0206D693; /* 0x3F8: srli a3, a3, 32 */
+		prog[255] = 32'h222232B7; /* 0x3FC: lui t0, 0x22223 */
+		prog[256] = 32'h0056A023; /* 0x400: sw t0, 0(a3) */
+		prog[257] = 32'h0016A00F; /* 0x404: cbo.clean 0(a3) */
+		prog[258] = 32'h0330000F; /* 0x408: fence rw, rw */
+		prog[259] = 32'h04842283; /* 0x40C: lw t0, 0x48(s0) */
+		prog[260] = 32'h00028513; /* 0x410: mv a0, t0 */
+		prog[261] = 32'h000605B7; /* 0x414: lui a1, 0x00060 */
+		prog[262] = 32'h20358593; /* 0x418: addi a1, a1, 515 (VALID=1, MORE=1) */
+		prog[263] = 32'h01900613; /* 0x41C: addi a2, x0, 25 */
+		prog[264] = 32'hF59FF0EF; /* 0x420: jal ra, check_eq */
+		prog[265] = 32'h00200293; /* 0x424: addi t0, x0, 2 */
+		prog[266] = 32'h04542423; /* 0x428: sw t0, 0x48(s0) (W1C MORE only) */
+		prog[267] = 32'h04842283; /* 0x42C: lw t0, 0x48(s0) */
+		prog[268] = 32'h00028513; /* 0x430: mv a0, t0 */
+		prog[269] = 32'h000605B7; /* 0x434: lui a1, 0x00060 */
+		prog[270] = 32'h20158593; /* 0x438: addi a1, a1, 513 (VALID=1, MORE=0) */
+		prog[271] = 32'h01A00613; /* 0x43C: addi a2, x0, 26 */
+		prog[272] = 32'hF39FF0EF; /* 0x440: jal ra, check_eq */
+		prog[273] = 32'h10000537; /* 0x444: lui a0, 0x10000 */
+		prog[274] = 32'h00A50513; /* 0x448: addi a0, a0, 10 */
+		prog[275] = 32'hF15FF0EF; /* 0x44C: jal ra, sync_tb */
+		prog[276] = 32'hCAFEC2B7; /* 0x450: lui t0, 0xcafec */
+		prog[277] = 32'hABE28293; /* 0x454: addi t0, t0, -1346 */
+		prog[278] = 32'h02542423; /* 0x458: sw t0, 0x28(s0) (PASS) */
+		prog[279] = 32'hF01FF06F; /* 0x45C: j done_spin */
 
 		/* Release board reset and wait for MMCM lock + DDR4 calib */
 		cpu_reset = 1'b1;
@@ -927,6 +968,22 @@ module mp_noeth_err_top_tb;
 		check_jtag_eq("jtag_smiss_hi",   j_hi,   32'h0000_0000);
 		send_cpu_go;
 
+		/* Stage 7: CPU VALID-only W1C clear (VALID=0, MORE=1 preserved) */
+		wait_cpu_stage(32'h1000_0009);
+		jtag_err_stat_rd(32'd2, j_stat);
+		check_jtag_eq("jtag_clr_v_only", j_stat, 32'h0005_0312);
+		send_cpu_go;
+
+		/* Stage 8: Re-triggered VALID+MORE, then CPU MORE-only W1C clear (VALID=1, MORE=0) */
+		wait_cpu_stage(32'h1000_000A);
+		jtag_err_stat_rd(32'd2, j_stat);
+		jtag_err_stat_rd(32'd3, j_lo);
+		jtag_err_stat_rd(32'd4, j_hi);
+		check_jtag_eq("jtag_clr_m_only", j_stat, 32'h0006_0201);
+		check_jtag_eq("jtag_clr_m_lo",   j_lo,   32'h8001_1040);
+		check_jtag_eq("jtag_clr_m_hi",   j_hi,   32'h0000_0000);
+		send_cpu_go;
+
 		/* Wait for CPU completion marker 0xCAFE_BABE */
 		wait_cpu_stage(32'hCAFE_BABE);
 
@@ -939,13 +996,13 @@ module mp_noeth_err_top_tb;
 		jtag_err_stat_rd(32'd3, j_lo);
 		jtag_err_stat_rd(32'd4, j_hi);
 		check_jtag_eq("jtag_hold_w5",   j_w5,   32'h0000_0003);
-		check_jtag_eq("jtag_hold_stat", j_stat, 32'h0005_0313);
-		check_jtag_eq("jtag_hold_lo",   j_lo,   32'h8001_40C0);
+		check_jtag_eq("jtag_hold_stat", j_stat, 32'h0006_0201);
+		check_jtag_eq("jtag_hold_lo",   j_lo,   32'h8001_1040);
 		check_jtag_eq("jtag_hold_hi",   j_hi,   32'h0000_0000);
 
 		/* Clear via JTAG ERR_STAT magic (0x434C_0002) */
 		jtag_err_stat_rd(32'h434C_0002, j_stat);
-		check_jtag_eq("jtag_clr_pre",   j_stat, 32'h0005_0313);
+		check_jtag_eq("jtag_clr_pre",   j_stat, 32'h0006_0201);
 		jtag_err_stat_rd(32'd2, j_stat);
 		jtag_err_stat_rd(32'd3, j_lo);
 		jtag_err_stat_rd(32'd4, j_hi);
@@ -953,7 +1010,7 @@ module mp_noeth_err_top_tb;
 		check_jtag_eq("jtag_clr_lo",    j_lo,   32'h0000_0000);
 		check_jtag_eq("jtag_clr_hi",    j_hi,   32'h0000_0000);
 
-		$display("PASS mp_noeth_err_top_tb: W-fault, R-fault, cbo.clean, cbo.flush, L2 eviction, store-miss refill (CPU + JTAG)");
+		$display("PASS mp_noeth_err_top_tb: W-fault, R-fault, cbo.clean, cbo.flush, L2 eviction, store-miss refill, separate VALID/MORE W1C (CPU + JTAG)");
 		$finish;
 	end
 endmodule

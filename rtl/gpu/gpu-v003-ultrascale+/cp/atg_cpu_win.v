@@ -593,12 +593,8 @@ module atg_cpu_win #(
 				if (ack_g[5] && !stall)
 					is_idle_g[7:0] <= 8'hFF;
 				if (state == S_DMEM) begin
-`ifdef SYNTH_ASIC
 				end else if (state == S_DMEM2) begin
 					ack_g[3:0] <= 4'hF;
-`else
-					ack_g[3:0] <= 4'hF;
-`endif
 				end else if (sub_rd_g[1]) begin
 					ack_g[3:0] <= 4'hF;
 				end else if (ack_g[6] && !stall) begin
@@ -611,12 +607,8 @@ module atg_cpu_win #(
 				sub_rd_g <= 4'd0;
 			end else begin
 				if (state == S_DMEM) begin
-`ifdef SYNTH_ASIC
 				end else if (state == S_DMEM2) begin
 					ack_g[7:4] <= 4'hF;
-`else
-					ack_g[7:4] <= 4'hF;
-`endif
 				end else if (sub_rd_g[1]) begin
 					ack_g[7:4] <= 4'hF;
 				end else if (ack_g[7] && !stall) begin
@@ -656,19 +648,12 @@ module atg_cpu_win #(
 				end
 			end
 			S_DMEM: begin
-`ifdef SYNTH_ASIC
 				state <= S_DMEM2;
-`else
-				state <= S_ACK;
-				ack_r <= 1'b1;
-`endif
 			end
-`ifdef SYNTH_ASIC
 			S_DMEM2: begin
 				state <= S_ACK;
 				ack_r <= 1'b1;
 			end
-`endif
 			S_SUB: begin
 				state <= S_SUB2;
 				sub_cap_r <= 1'b0;

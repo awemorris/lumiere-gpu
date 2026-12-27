@@ -1376,7 +1376,7 @@ static int err_detect_caps(jtag_ctx_t *j, int max_tries, uint32_t *caps_out, uin
 
 	/* Drain the trailing ERR_STAT(0) request started on the last scan */
 	uint32_t dummy = 0;
-	if (err_wait_busy_clear_getdata(j, max_tries, &fl, &dummy) < 0)
+	if (err_wait_busy_clear_getdata(j, max_tries, &fl, &dummy) < 0 || dummy != w0)
 		return 1;
 
 	if (caps_out) *caps_out = w0;
@@ -1758,6 +1758,269 @@ static int jtag_set_ctrl_verified(jtag_ctx_t *j, uint32_t ctrl_arg, bool expect_
 	return 0;
 }
 
+typedef struct {
+	bool     has_err_stat;
+	uint32_t caps;
+	uint32_t w5_before;
+	bool     cpu_hold_before;
+} reset_guard_t;
+
+static int reset_guard_begin(jtag_ctx_t *j, const char *ctx_name, reset_guard_t *g)
+{
+	memset(g, 0, sizeof(*g));
+	uint8_t fl = 0;
+	uint32_t magic = 0;
+	const int MAX_TRIES = 200;
+
+	int drc = err_detect_caps(j, MAX_TRIES, &g->caps, &fl);
+	if (drc == 1) {
+		fprintf(stderr, "ERROR [%s]: JTAG link error or peripheral reset during pre-command probe\n",
+			ctx_name);
+		return -1;
+	}
+	if (drc == 0) {
+		g->has_err_stat = true;
+		if (err_read_word(j, 5u, MAX_TRIES, &g->w5_before, &fl) < 0) {
+			fprintf(stderr, "ERROR [%s]: JTAG link error reading SoC reset status\n", ctx_name);
+			return -1;
+		}
+		/* Prime rdata32_p with non-zero CAPS (0x00000003) as a peripheral-reset canary.
+		 * Neither OP_WRITE32 nor OP_UART_RX_PUSH modifies rdata32_p, while !rst_n clears it to 0. */
+		uint32_t caps_prime = 0;
+		if (err_read_word(j, 0u, MAX_TRIES, &caps_prime, &fl) < 0 || caps_prime != g->caps) {
+			fprintf(stderr, "ERROR [%s]: peripheral reset or link error while priming reset canary\n",
+				ctx_name);
+			return -1;
+		}
+		g->cpu_hold_before = (fl & FLAG_CPU_HOLD) != 0u;
+		return 0;
+	}
+
+	/* Bitstream without ERR_STAT: still enforce idle pre-check and cpu_hold tracking */
+	g->has_err_stat = false;
+	if (jtag_wait_idle_and_check(j, ctx_name) < 0)
+		return -1;
+	if (jtag_check_status(j, &fl, &magic) < 0 || (fl & FLAG_SIG) == 0 || magic != MAGIC_ID) {
+		fprintf(stderr, "ERROR [%s]: invalid JTAG link status before command\n", ctx_name);
+		return -1;
+	}
+	g->cpu_hold_before = (fl & FLAG_CPU_HOLD) != 0u;
+	return 0;
+}
+
+static int reset_guard_check_pre_issue(const reset_guard_t *g, uint8_t fl, uint32_t data,
+	const char *ctx_name)
+{
+	if ((fl & FLAG_SIG) == 0) {
+		fprintf(stderr, "ERROR [%s]: invalid JTAG link signature (flags=0x%02x); completion cannot be verified (not retried)\n",
+			ctx_name, fl);
+		return -1;
+	}
+	if ((fl & FLAG_BUSY) != 0) {
+		fprintf(stderr, "ERROR [%s]: JTAG bridge busy before command issue (flags=0x%02x); completion is uncertain and cannot be verified (not retried)\n",
+			ctx_name, fl);
+		return -1;
+	}
+	bool cur_hold = (fl & FLAG_CPU_HOLD) != 0u;
+	if (cur_hold != g->cpu_hold_before) {
+		fprintf(stderr, "ERROR [%s]: CPU hold state changed before command issue (%u -> %u; possible peripheral reset); completion is uncertain and cannot be verified (not retried)\n",
+			ctx_name, g->cpu_hold_before ? 1u : 0u, cur_hold ? 1u : 0u);
+		return -1;
+	}
+	if (g->has_err_stat && data != g->caps) {
+		fprintf(stderr, "ERROR [%s]: peripheral reset detected before command issue (canary 0x%08x -> 0x%08x); completion is uncertain and cannot be verified (not retried)\n",
+			ctx_name, g->caps, data);
+		return -1;
+	}
+	return 0;
+}
+
+static int reset_guard_check_canary_post(jtag_ctx_t *j, const reset_guard_t *g, const char *ctx_name)
+{
+	uint8_t fl = 0;
+	uint32_t data = 0;
+	if (g->has_err_stat) {
+		if (jtag_cmd(j, CMD_GET_DATA, 0u, &fl, &data) < 0 ||
+		    jtag_cmd(j, CMD_GET_DATA, 0u, &fl, &data) < 0)
+			return -1;
+		if ((fl & FLAG_SIG) == 0) {
+			fprintf(stderr, "ERROR [%s]: invalid JTAG link signature after command (flags=0x%02x); completion cannot be verified (not retried)\n",
+				ctx_name, fl);
+			return -1;
+		}
+		if (data != g->caps) {
+			fprintf(stderr, "ERROR [%s]: peripheral reset overlapped command (canary 0x%08x -> 0x%08x); completion is uncertain and cannot be verified (not retried)\n",
+				ctx_name, g->caps, data);
+			return -1;
+		}
+		bool cur_hold = (fl & FLAG_CPU_HOLD) != 0u;
+		if (cur_hold != g->cpu_hold_before) {
+			fprintf(stderr, "ERROR [%s]: CPU hold state changed during command (%u -> %u; possible peripheral reset); completion is uncertain and cannot be verified (not retried)\n",
+				ctx_name, g->cpu_hold_before ? 1u : 0u, cur_hold ? 1u : 0u);
+			return -1;
+		}
+		return 0;
+	}
+
+	uint32_t magic = 0;
+	if (jtag_check_status(j, &fl, &magic) < 0 || (fl & FLAG_SIG) == 0 || magic != MAGIC_ID) {
+		fprintf(stderr, "ERROR [%s]: invalid JTAG link status after command; completion cannot be verified (not retried)\n",
+			ctx_name);
+		return -1;
+	}
+	bool cur_hold = (fl & FLAG_CPU_HOLD) != 0u;
+	if (cur_hold != g->cpu_hold_before) {
+		fprintf(stderr, "ERROR [%s]: CPU hold state changed during command (%u -> %u; possible peripheral reset); completion is uncertain and cannot be verified (not retried)\n",
+			ctx_name, g->cpu_hold_before ? 1u : 0u, cur_hold ? 1u : 0u);
+		return -1;
+	}
+	return 0;
+}
+
+static int reset_guard_check_w5_post(jtag_ctx_t *j, const reset_guard_t *g, const char *ctx_name)
+{
+	if (!g->has_err_stat)
+		return 0;
+	uint8_t fl = 0;
+	uint32_t w5_after = 0;
+	if (err_read_word(j, 5u, 200, &w5_after, &fl) < 0) {
+		fprintf(stderr, "ERROR [%s]: JTAG link error re-reading SoC reset status; completion cannot be verified (not retried)\n",
+			ctx_name);
+		return -1;
+	}
+	if (w5_after != g->w5_before) {
+		fprintf(stderr, "ERROR [%s]: SoC reset/hold state changed during command (word5 0x%08x -> 0x%08x; possible peripheral reset); completion is uncertain and cannot be verified (not retried)\n",
+			ctx_name, g->w5_before, w5_after);
+		return -1;
+	}
+	return 0;
+}
+
+static int cmd_poke(jtag_ctx_t *j, uint32_t addr, uint32_t val)
+{
+	reset_guard_t g;
+	if (reset_guard_begin(j, "poke", &g) < 0)
+		return 1;
+
+	uint8_t fl = 0;
+	uint32_t data = 0;
+	if (jtag_cmd(j, CMD_SET_ADDR, addr, &fl, &data) < 0 ||
+	    reset_guard_check_pre_issue(&g, fl, data, "poke") < 0)
+		return 1;
+	if (jtag_cmd(j, CMD_WRITE32, val, &fl, &data) < 0 ||
+	    reset_guard_check_pre_issue(&g, fl, data, "poke") < 0)
+		return 1;
+	if (jtag_wait_idle_and_check(j, "poke") < 0)
+		return 1;
+	if (reset_guard_check_canary_post(j, &g, "poke") < 0)
+		return 1;
+	if (reset_guard_check_w5_post(j, &g, "poke") < 0)
+		return 1;
+	return 0;
+}
+
+static int cmd_peek(jtag_ctx_t *j, uint32_t addr, uint32_t *val_out)
+{
+	reset_guard_t g;
+	if (reset_guard_begin(j, "peek", &g) < 0)
+		return 1;
+
+	uint8_t fl = 0;
+	uint32_t data = 0;
+	if (jtag_cmd(j, CMD_SET_ADDR, addr, &fl, &data) < 0 ||
+	    reset_guard_check_pre_issue(&g, fl, data, "peek") < 0)
+		return 1;
+	if (jtag_cmd(j, CMD_READ32, 0u, &fl, &data) < 0 ||
+	    reset_guard_check_pre_issue(&g, fl, data, "peek") < 0)
+		return 1;
+	if (jtag_wait_idle_and_check(j, "peek") < 0)
+		return 1;
+	if (jtag_cmd(j, CMD_GET_DATA, 0u, &fl, &data) < 0 ||
+	    jtag_cmd(j, CMD_GET_DATA, 0u, &fl, &data) < 0)
+		return 1;
+	if ((fl & FLAG_SIG) == 0) {
+		fprintf(stderr, "ERROR [peek]: invalid JTAG link signature reading data (flags=0x%02x)\n", fl);
+		return 1;
+	}
+	bool cur_hold = (fl & FLAG_CPU_HOLD) != 0u;
+	if (cur_hold != g.cpu_hold_before) {
+		fprintf(stderr, "ERROR [peek]: CPU hold state changed during peek (%u -> %u; possible peripheral reset); read result cannot be verified\n",
+			g.cpu_hold_before ? 1u : 0u, cur_hold ? 1u : 0u);
+		return 1;
+	}
+	uint32_t val = data;
+
+	if (reset_guard_check_w5_post(j, &g, "peek") < 0)
+		return 1;
+	if (g.has_err_stat) {
+		uint32_t caps_after = 0;
+		if (err_read_word(j, 0u, 200, &caps_after, &fl) < 0 || caps_after != g.caps) {
+			fprintf(stderr, "ERROR [peek]: JTAG link integrity check failed (CAPS mismatch)\n");
+			return 1;
+		}
+	}
+
+	/* While CPU is already held (cpu_hold=1), a peripheral reset clears rdata32_p to 0
+	 * without changing word5 (0x3). Cross-check a 0x00000000 DDR4 read once (read-only)
+	 * and fail on mismatch rather than silently returning the second value. */
+	if (val == 0u && (g.cpu_hold_before || (g.has_err_stat && g.w5_before == 3u))) {
+		uint32_t val2 = 0;
+		if (jtag_cmd(j, CMD_SET_ADDR, addr, &fl, &data) < 0 ||
+		    reset_guard_check_pre_issue(&g, fl, data, "peek") < 0 ||
+		    jtag_cmd(j, CMD_READ32, 0u, &fl, &data) < 0 ||
+		    reset_guard_check_pre_issue(&g, fl, data, "peek") < 0 ||
+		    jtag_wait_idle_and_check(j, "peek") < 0 ||
+		    jtag_cmd(j, CMD_GET_DATA, 0u, &fl, &data) < 0 ||
+		    jtag_cmd(j, CMD_GET_DATA, 0u, &fl, &val2) < 0)
+			return 1;
+		if ((fl & FLAG_SIG) == 0 || ((fl & FLAG_CPU_HOLD) != 0u) != g.cpu_hold_before) {
+			fprintf(stderr, "ERROR [peek]: JTAG link or hold state unstable during zero-read cross-check\n");
+			return 1;
+		}
+		if (reset_guard_check_w5_post(j, &g, "peek") < 0)
+			return 1;
+		if (val2 != 0u) {
+			fprintf(stderr, "ERROR [peek]: read value changed (0x00000000 -> 0x%08x; peripheral reset overlapped peek); read result cannot be verified\n",
+				val2);
+			return 1;
+		}
+	}
+
+	*val_out = val;
+	return 0;
+}
+
+static int cmd_uart_tx(jtag_ctx_t *j, const char *s)
+{
+	if (s[0] == '\0')
+		return 0;
+
+	reset_guard_t g;
+	if (reset_guard_begin(j, "uart-tx", &g) < 0)
+		return 1;
+
+	uint8_t fl = 0;
+	uint32_t data = 0;
+	for (size_t i = 0; s[i] != '\0'; i++) {
+		if (jtag_cmd(j, CMD_UART_RX_PUSH, (uint8_t)s[i], &fl, &data) < 0 ||
+		    reset_guard_check_pre_issue(&g, fl, data, "uart-tx") < 0) {
+			fprintf(stderr, "ERROR [uart-tx]: aborted at byte %zu (not retried)\n", i);
+			return 1;
+		}
+		if (jtag_wait_idle_and_check(j, "uart-tx") < 0) {
+			fprintf(stderr, "ERROR [uart-tx]: aborted at byte %zu (not retried)\n", i);
+			return 1;
+		}
+		if (reset_guard_check_canary_post(j, &g, "uart-tx") < 0) {
+			fprintf(stderr, "ERROR [uart-tx]: aborted at byte %zu (not retried)\n", i);
+			return 1;
+		}
+	}
+	if (reset_guard_check_w5_post(j, &g, "uart-tx") < 0)
+		return 1;
+	return 0;
+}
+
 int main(int argc, char **argv)
 {
 	const char *serial = NULL;
@@ -1846,10 +2109,7 @@ int main(int argc, char **argv)
 			fprintf(stderr, "ERROR: poke address must be 4-byte aligned within 1 GiB DDR4\n");
 			rc = 2; goto out;
 		}
-		if (jtag_cmd(&j, CMD_SET_ADDR, addr, &fl, &data) < 0 ||
-		    jtag_cmd(&j, CMD_WRITE32, val, &fl, &data) < 0 ||
-		    jtag_wait_idle_and_check(&j, "poke") < 0)
-			rc = 1;
+		rc = cmd_poke(&j, addr, val);
 	} else if (strcmp(cmd, "peek") == 0) {
 		if (argi + 1 > argc) { usage(argv[0]); rc = 2; goto out; }
 		uint64_t raw_addr = strtoull(argv[argi], NULL, 0);
@@ -1858,15 +2118,10 @@ int main(int argc, char **argv)
 			fprintf(stderr, "ERROR: peek address must be 4-byte aligned within 1 GiB DDR4\n");
 			rc = 2; goto out;
 		}
-		if (jtag_cmd(&j, CMD_SET_ADDR, addr, &fl, &data) < 0 ||
-		    jtag_cmd(&j, CMD_READ32, 0, &fl, &data) < 0 ||
-		    jtag_wait_idle_and_check(&j, "peek") < 0 ||
-		    jtag_cmd(&j, CMD_GET_DATA, 0, &fl, &data) < 0 ||
-		    jtag_cmd(&j, CMD_GET_DATA, 0, &fl, &data) < 0) {
-			rc = 1;
-		} else {
-			printf("0x%08x\n", data);
-		}
+		uint32_t val = 0;
+		rc = cmd_peek(&j, addr, &val);
+		if (rc == 0)
+			printf("0x%08x\n", val);
 	} else if (strcmp(cmd, "write") == 0) {
 		if (argi + 2 > argc) { usage(argv[0]); rc = 2; goto out; }
 		uint64_t raw_addr = strtoull(argv[argi], NULL, 0);
@@ -2006,14 +2261,7 @@ int main(int argc, char **argv)
 		} while (follow && rc == 0);
 	} else if (strcmp(cmd, "uart-tx") == 0) {
 		if (argi + 1 > argc) { usage(argv[0]); rc = 2; goto out; }
-		const char *s = argv[argi];
-		for (size_t i = 0; s[i] != '\0'; i++) {
-			if (jtag_cmd(&j, CMD_UART_RX_PUSH, (uint8_t)s[i], &fl, &data) < 0 ||
-			    jtag_wait_idle_and_check(&j, "uart-tx") < 0) {
-				rc = 1;
-				break;
-			}
-		}
+		rc = cmd_uart_tx(&j, argv[argi]);
 	} else if (strcmp(cmd, "sd-read") == 0) {
 		rc = cmd_sd_read(&j, argc, argv, argi);
 	} else if (strcmp(cmd, "sd-write") == 0) {

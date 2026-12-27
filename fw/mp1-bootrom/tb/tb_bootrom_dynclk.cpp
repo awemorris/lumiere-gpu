@@ -850,8 +850,11 @@ int main(int argc, char **argv)
         DynClkResult r = run_dynclk_sim(rom_after, e.reg_val, fast_stop, 30000000ull);
         uint32_t got_uart_div = (r.uart_dlm << 8) | r.uart_dll;
         uint64_t exp_uart_bit = 16ull * e.exp_uart_div;
-        uint64_t exp_init_per = 2ull * (e.exp_init_div + 1ull);
-        uint64_t exp_xfer_per = 2ull * (e.exp_xfer_div + 1ull);
+        /* mp_sdio clamps CLKDIV == 0 to effective divider 1 (clkdiv_eff). */
+        uint64_t exp_init_eff = (e.exp_init_div == 0u) ? 1ull : e.exp_init_div;
+        uint64_t exp_xfer_eff = (e.exp_xfer_div == 0u) ? 1ull : e.exp_xfer_div;
+        uint64_t exp_init_per = 2ull * (exp_init_eff + 1ull);
+        uint64_t exp_xfer_per = 2ull * (exp_xfer_eff + 1ull);
         bool ok = r.completed && !r.timed_out
                && r.saw_uart_dll && r.saw_uart_dlm
                && got_uart_div == e.exp_uart_div

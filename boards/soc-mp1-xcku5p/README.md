@@ -5,7 +5,7 @@ Standalone RV64G + Lumiere GPU + 1 GiB DDR4 UMA SoC for the **HamGeek XCKU5P** b
 ## 1. Architecture Overview
 
 - **CPU**: `sukuna_top` (Sukuna RV64G + Sv39, `RESET_PC = 0x0000_0000_0001_0000`, internal CLINT + PLIC, `cpu_clk = 200 MHz` default [`CPU_DIVIDE = 6`])
-- **GPU**: `atg_top` (`rtl/gpu/gpu-v002-ultrascale+`, Unified Memory `HOST_LIMIT = 0xC000_0000`, `gpu_clk = 300 MHz`, HDMI0 640×480@60, JTAG `BSCANE2`)
+- **GPU**: `atg_top` (`rtl/gpu/gpu-v003-ultrascale+`, Unified Memory `HOST_LIMIT = 0xC000_0000`, `gpu_clk = 300 MHz`, HDMI0 640×480@60, JTAG `BSCANE2`)
 - **Main Memory**: `moonphaser_mig` → `atg_xcku5p_ddr4` (2× MT40A256M16GE-075E, 32-bit, 2666 MT/s, **1 GiB UMA** at `0x8000_0000..0xBFFF_FFFF`, 256-bit AXI4 @ 333.33 MHz `ui_clk`, 30-bit address)
 - **Interconnect**: `mp_soc_xbar` (`periph_clk = 100 MHz`)
   - 36-bit internal AXI address space (`64 GiB`) with `DECERR` guards on NULL (`0x0000_0000`), unmapped gaps, and out-of-range DDR4 master accesses
@@ -210,6 +210,7 @@ The RTL top (`moonphaser_xcku5p_top.v`) defaults to the full-SoC configuration w
 | `CPU_DIVIDE` | `6` (200 MHz) | `6` (200 MHz) | `CPU_DIVIDE=<int>` |
 | `PER_DIVIDE` | `12` (100 MHz) | `12` (100 MHz) | `PER_DIVIDE=<int>` |
 | `MP1_NO_PCIERP_PORTS` | undefined | defined (`1` when `ENABLE_PCIERP=0`, `0` otherwise) | `MP1_NO_PCIERP_PORTS=0\|1` |
+| `CFG` (GPU preset) | `config.mk.template` | n/a (`ENABLE_GPU=0`); `soc-mp1-disp-only` for display-only GPU (`NSU=0`, `HAS_DISP=1`, `CP_USE_RV32_CORE=0`, no CP firmware images required) | `make CFG=soc-mp1-disp-only include/atg_config.vh` |
 
 ### Output Directory Protection and Stop Conditions
 

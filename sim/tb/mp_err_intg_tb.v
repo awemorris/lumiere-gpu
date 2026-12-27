@@ -465,9 +465,11 @@ module mp_err_intg_tb;
 
 	/* Behavioral 256-bit DDR4 MIG slave (4 KiB = 128 x 32B words, stall & error injection) */
 	reg [255:0] ddr_mem [0:511];
-	reg         ddr_stall_all   = 1'b0;
-	reg [1:0]   ddr_inj_bresp   = 2'b00;
-	reg [1:0]   ddr_inj_rresp   = 2'b00;
+	reg         ddr_stall_all      = 1'b0;
+	reg [1:0]   ddr_inj_bresp      = 2'b00;
+	reg [1:0]   ddr_inj_rresp      = 2'b00;
+	reg [1:0]   ddr_inj_rresp_last = 2'b00;
+	reg         ddr_inj_rresp_mix  = 1'b0;
 
 	reg         mw_active = 1'b0;
 	reg [3:0]   mw_id = 4'd0;
@@ -538,7 +540,7 @@ module mp_err_intg_tb;
 				mr_valid_q <= 1'b1;
 				mr_id_q    <= mr_id;
 				mr_data_q  <= ddr_mem[mr_idx];
-				mr_resp_q  <= ddr_inj_rresp;
+				mr_resp_q  <= (ddr_inj_rresp_mix && (mr_rem == 8'd0)) ? ddr_inj_rresp_last : ddr_inj_rresp;
 				mr_last_q  <= (mr_rem == 8'd0);
 				mr_idx     <= mr_idx + 9'd1;
 				if (mr_rem == 8'd0)
@@ -693,6 +695,29 @@ module mp_err_intg_tb;
 		end
 	endtask
 
+	/* CPU 4-beat (64B) cacheable DDR read, capturing per-beat RRESP */
+	task cpu_ddr_rd_burst4;
+		input  [35:0] addr;
+		output [1:0]  r0, r1, r2, r3;
+		integer b;
+		begin
+			cpu_araddr = addr; cpu_arlen = 8'd3; cpu_arsize = 3'b100; cpu_arcache = 4'b0011;
+			cpu_arvalid = 1'b1;
+			while (!cpu_arready) tick();
+			tick();
+			cpu_arvalid = 1'b0;
+			r0 = 2'b00; r1 = 2'b00; r2 = 2'b00; r3 = 2'b00;
+			for (b = 0; b < 4; b = b + 1) begin
+				while (!cpu_rvalid) tick();
+				if (b == 0) r0 = cpu_rresp;
+				if (b == 1) r1 = cpu_rresp;
+				if (b == 2) r2 = cpu_rresp;
+				if (b == 3) r3 = cpu_rresp;
+				tick();
+			end
+		end
+	endtask
+
 	task check32;
 		input [31:0] got, exp;
 		input [8*48-1:0] lbl;
@@ -705,7 +730,7 @@ module mp_err_intg_tb;
 	endtask
 
 	reg [31:0] rval, jval, cpu_v;
-	reg [1:0]  resp;
+	reg [1:0]  resp, rb0, rb1, rb2, rb3;
 	reg [7:0]  fl;
 	reg [35:0] mmio_base [0:8];
 	integer k, f;
@@ -1036,8 +1061,50 @@ module mp_err_intg_tb;
 		jtag_err_read(32'd2, jval);
 		check32(jval, 32'h0001_0201, "wdrain_20k_no_record");
 
+		/* ================================================================= */
+		/* Suite 5 (Single read burst with mixed error RESPs: first wins)    */
+		/* ================================================================= */
+		/* Reset bus & clear MEMERR via JTAG so Suite 5 starts cleanly */
+		jtag_set_ctrl(32'h0000_0009); repeat (10) tick();
+		jtag_err_read(32'h434C_0002, jval);
+		jtag_set_ctrl(32'h0000_0008); repeat (10) tick();
+
+		/* 5a. SLVERR on first MIG beat -> DECERR on last MIG beat: SLVERR wins */
+		ddr_inj_rresp_mix  = 1'b1;
+		ddr_inj_rresp      = 2'b10;
+		ddr_inj_rresp_last = 2'b11;
+		cpu_ddr_rd_burst4(36'h0_8000_5000, rb0, rb1, rb2, rb3);
+		check32({30'd0, rb0}, 32'd2, "mix_rd_s2d_b0");
+		check32({30'd0, rb3}, 32'd3, "mix_rd_s2d_b3");
+		cpu_mmio_read(36'h0_1001_0048, rval, resp);
+		check32(rval, 32'h0001_0211, "mix_rd_s2d_stat");
+		cpu_mmio_read(36'h0_1001_004C, rval, resp);
+		check32(rval, 32'h8000_5000, "mix_rd_s2d_lo");
+		jtag_err_read(32'd2, jval);
+		check32(jval, 32'h0001_0211, "mix_rd_s2d_jtag");
+
+		/* Clear VALID+MORE via CPU W1C */
+		cpu_mmio_write(36'h0_1001_0048, 32'h0000_0003, resp);
+
+		/* 5b. DECERR on first MIG beat -> SLVERR on last MIG beat: DECERR wins */
+		ddr_inj_rresp      = 2'b11;
+		ddr_inj_rresp_last = 2'b10;
+		cpu_ddr_rd_burst4(36'h0_8000_5040, rb0, rb1, rb2, rb3);
+		check32({30'd0, rb0}, 32'd3, "mix_rd_d2s_b0");
+		check32({30'd0, rb3}, 32'd2, "mix_rd_d2s_b3");
+		cpu_mmio_read(36'h0_1001_0048, rval, resp);
+		check32(rval, 32'h0002_0311, "mix_rd_d2s_stat");
+		cpu_mmio_read(36'h0_1001_004C, rval, resp);
+		check32(rval, 32'h8000_5040, "mix_rd_d2s_lo");
+		jtag_err_read(32'd2, jval);
+		check32(jval, 32'h0002_0311, "mix_rd_d2s_jtag");
+
+		ddr_inj_rresp_mix  = 1'b0;
+		ddr_inj_rresp      = 2'b00;
+		ddr_inj_rresp_last = 2'b00;
+
 		if (errs == 0)
-			$display("PASS mp_err_intg_tb: all MMIO_FAULT 18b, W-drain 127/140/20k, JTAG ERR_STAT 1/15/30MHz, clear, lifetime & existing-cmd checks passed");
+			$display("PASS mp_err_intg_tb: all MMIO_FAULT 18b, W-drain 127/140/20k, JTAG ERR_STAT 1/15/30MHz, clear, lifetime, mixed-RRESP & existing-cmd checks passed");
 		else
 			$fatal(1, "FAIL mp_err_intg_tb: %0d errors", errs);
 		$finish;

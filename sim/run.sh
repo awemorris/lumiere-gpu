@@ -64,6 +64,13 @@ mkdir -p "$out"
 command -v iverilog >/dev/null || { echo "sim: no iverilog" >&2; exit 1; }
 GPU_RTL_DIR=${GPU_RTL_DIR:-rtl/gpu/gpu-v003-ultrascale+}
 LIB_RTL_DIR=${LIB_RTL_DIR:-rtl/lib/lib-v003-ultrascale+}
+board_tcl=boards/soc-mp1-xcku5p/board.tcl
+if [ -f "$board_tcl" ]; then
+	board_gpu_rtl_dir=$(sed -n '/^proc _mp1_gpu_rtl_dir/,/^}/s/.*\[file join \([^]]*\)\].*/\1/p' "$board_tcl" | head -n 1 | tr ' ' '/')
+	if [ -n "$board_gpu_rtl_dir" ] && [ "$GPU_RTL_DIR" != "$board_gpu_rtl_dir" ]; then
+		echo "sim: WARNING: GPU_RTL_DIR=$GPU_RTL_DIR differs from $board_tcl ($board_gpu_rtl_dir)" >&2
+	fi
+fi
 if [ -z "${SIM_TB_DIR:-}" ]; then
 	case "$GPU_RTL_DIR" in
 		*ultrascale*|rtl/gpu-us+-1.0|rtl/gpu-us+) SIM_TB_DIR=sim/tb-us+ ;;
@@ -126,6 +133,19 @@ for ent in "$@"; do
 		done
 		log=$out/$name.${tag:-quick}.log
 	fi
+	case "$name" in
+		mp_*|sukuna_*) ;;
+		*)
+			case "$GPU_RTL_DIR" in
+				*ultrascale*)
+					case " $defines " in
+						*" -DSYNTH_KINTEX_ULTRASCALE "*) ;;
+						*) echo "sim: WARNING: $name running without -DSYNTH_KINTEX_ULTRASCALE (board synthesis defines it); pass $name:ku" >&2 ;;
+					esac
+					;;
+			esac
+			;;
+	esac
 	tb=$SIM_TB_DIR/${name}_tb.v
 	[ -f "$tb" ] || tb=sim/tb/${name}_tb.v
 	[ -f "$tb" ] || { echo "sim: no $tb" >&2; fail=1; continue; }
