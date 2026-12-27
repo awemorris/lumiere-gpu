@@ -66,11 +66,9 @@ EOF
   echo "puts \"=== OOC_DONE ${MOD} ===\""
 } > "${TCL}"
 
-set +u
-. "$HOME/opt/amd/2026.1/Vivado/settings64.sh"
-set -u
-export LD_LIBRARY_PATH="$HOME/opt/amd/2026.1/Vivado/lib/lnx64.o/Ubuntu/24:${LD_LIBRARY_PATH:-}"
-"${VIVADO:-vivado}" -mode batch -nojournal -nolog -source "${TCL}" > "${OUT_DIR}/vivado.log" 2>&1
+VIVADO_CALLER=run_ooc_xcku5p
+. "${ROOT}/mk/vivado-env.sh"
+"${VIVADO_BIN}" -mode batch -nojournal -nolog -source "${TCL}" > "${OUT_DIR}/vivado.log" 2>&1
 sync
 
 OPT_WNS=$(grep -A 6 "Design Timing Summary" "${OUT_DIR}/timing_opt.rpt" | tail -n 1 | awk '{print $1}')
