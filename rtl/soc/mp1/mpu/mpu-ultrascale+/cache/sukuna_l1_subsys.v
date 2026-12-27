@@ -20,13 +20,15 @@ module sukuna_l1_subsys #(
 
   // Fetch Interfaces from 3 Harts (Word-aligned: bits [1:0] omitted, 64-bit pair)
   input  wire [NUM_HARTS-1:0]                   fetch_req_valid_i,
-  input  wire [NUM_HARTS-1:0]                   fetch_stall_i,
+  input  wire [NUM_HARTS-1:0]                   fetch_adv_en_i,
   input  wire [NUM_HARTS-1:0]                   fetch_flush_i,
   input  wire [NUM_HARTS*(PADDR_WIDTH-2)-1:0]   fetch_paddr_w_i,
   output wire [NUM_HARTS-1:0]                   fetch_resp_valid_o,
   output wire [NUM_HARTS*64-1:0]                fetch_inst_o,
+  output wire [NUM_HARTS*5-1:0]                 fetch_meta_o,
   output wire [NUM_HARTS-1:0]                   fetch_err_o,
   output wire [NUM_HARTS-1:0]                   fetch_miss_o,
+  output wire [NUM_HARTS-1:0]                   fetch_is_miss_o,
 
   // AGU/MA Interfaces from 3 Harts (Word-aligned address & byte enable)
   input  wire [NUM_HARTS-1:0]                   mem_req_valid_i,
@@ -123,14 +125,16 @@ module sukuna_l1_subsys #(
       ) u_l1i (
         .clk_i                (clk_i),
         .rst_ni               (rst_ni),
-        .stall_i              (fetch_stall_i[h]),
+        .adv_en_i             (fetch_adv_en_i[h]),
         .flush_i              (fetch_flush_i[h]),
         .fetch_req_valid_i    (fetch_req_valid_i[h]),
         .fetch_paddr_w_i      (fetch_paddr_w_i[h*(PADDR_WIDTH-2) +: (PADDR_WIDTH-2)]),
         .fetch_resp_valid_o   (fetch_resp_valid_o[h]),
         .fetch_inst_o         (fetch_inst_o[h*64 +: 64]),
+        .fetch_meta_o         (fetch_meta_o[h*5 +: 5]),
         .fetch_err_o          (fetch_err_o[h]),
         .fetch_miss_o         (fetch_miss_o[h]),
+        .fetch_is_miss_o      (fetch_is_miss_o[h]),
         .refill_req_valid_o   (l1i_refill_req_valid[h]),
         .refill_line_paddr_w_o(l1i_refill_line_paddr_w[h*(PADDR_WIDTH-2) +: (PADDR_WIDTH-2)]),
         .refill_req_ready_i   (l1i_refill_req_ready[h]),

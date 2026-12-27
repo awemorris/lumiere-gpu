@@ -28,6 +28,7 @@ module sukuna_l1_tlb #(
 
   // Pipeline Translation Interface (Word-aligned: bits [1:0] omitted)
   input  wire                   lookup_valid_i,
+  input  wire                   lookup_valid_nostall_i,
   input  wire                   is_store_i,       // DTLB: 1 for Store/AMO/SC, 0 for Load/LR
   input  wire [VADDR_WIDTH-1:2] vaddr_w_i,
   output wire                   hit_o,
@@ -203,7 +204,7 @@ module sukuna_l1_tlb #(
   // --------------------------------------------------------------------------
   // Hit: bare mode, CAM hit, canonical fault, or transient PTW fault hold
   wire hit_core = is_bare || tlb_hit || !canonical_ok || fault_hold_match;
-  assign hit_o = lookup_valid_i && hit_core;
+  assign hit_o = lookup_valid_nostall_i && hit_core;
 
   // PADDR: Page offset [11:2] is always vaddr_w_i[11:2]
   assign paddr_w_o = {final_paddr_hi, vaddr_w_i[11:2]};
@@ -235,9 +236,9 @@ module sukuna_l1_tlb #(
   endgenerate
 
   // Page Fault / PTW Access Fault (acc_fault_o is subset of page_fault_o when PTW bus error occurred)
-  assign page_fault_o = lookup_valid_i && !is_bare &&
+  assign page_fault_o = lookup_valid_nostall_i && !is_bare &&
                         (!canonical_ok || fault_hold_match || (|match_fault_vec));
-  assign acc_fault_o  = lookup_valid_i && !is_bare && fault_hold_match && refill_acc_fault_hold_q;
+  assign acc_fault_o  = lookup_valid_nostall_i && !is_bare && fault_hold_match && refill_acc_fault_hold_q;
 
   // Refill request to L2-TLB on Sv39 miss (level-held while refill_busy_q=1 so concurrent multi-hart misses never drop!)
   assign refill_req_o     = refill_busy_q;
@@ -345,6 +346,18 @@ module sukuna_l1_tlb #(
         $fatal(1, "l1_tlb cached_ok_o equivalence monitor failed");
       end
       if (lookup_valid_i) begin
+        if (!lookup_valid_nostall_i) begin
+          $fatal(1, "l1_tlb: lookup_valid_i without lookup_valid_nostall_i");
+        end
+        if (hit_o !== (lookup_valid_i && hit_core)) begin
+          $fatal(1, "l1_tlb: hit_o mismatch on active lookup");
+        end
+        if (page_fault_o !== (lookup_valid_i && !is_bare && (!canonical_ok || fault_hold_match || (|match_fault_vec)))) begin
+          $fatal(1, "l1_tlb: page_fault_o mismatch on active lookup");
+        end
+        if (acc_fault_o !== (lookup_valid_i && !is_bare && fault_hold_match && refill_acc_fault_hold_q)) begin
+          $fatal(1, "l1_tlb: acc_fault_o mismatch on active lookup");
+        end
         eq_tlb_lkp_checks_q <= eq_tlb_lkp_checks_q + 64'd1;
         if (cached_ok_o !== eq_cached_ok_lkp) begin
           eq_tlb_mismatches_q <= eq_tlb_mismatches_q + 64'd1;

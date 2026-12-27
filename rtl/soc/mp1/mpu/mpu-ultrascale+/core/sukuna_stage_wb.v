@@ -18,6 +18,9 @@ module sukuna_stage_wb #(
   input  wire             l0_hold_i,
   input  wire [XLEN-1:0]  l0_pc_i,
   input  wire [4:0]       l0_rd_i,
+  input  wire             l0_hold_cap_i,
+  input  wire [4:0]       l0_rd_hold_i,
+  input  wire [4:0]       l0_rd_nonhold_i,
   input  wire [XLEN-1:0]  l0_data_i,
   input  wire             l0_exc_i,
   input  wire [5:0]       l0_cause_i,
@@ -103,7 +106,6 @@ module sukuna_stage_wb #(
   wire older_is_l1    = slot1_older_i;
   wire lane0_has_trap = l0_exc_i;
   wire lane1_has_trap = l1_exc_i;
-  wire older_has_trap = older_is_l1 ? lane1_has_trap : lane0_has_trap;
 
   // Async IRQ acceptance is registered in EX (l0_force_irq_i) after draining MA & WB CSR writes.
   // Eliminates ma_busy_i -> irq_ready -> irq_taken -> trap_flush -> flush_ex critical path.
@@ -134,9 +136,12 @@ module sukuna_stage_wb #(
   assign fp_fflags_wen_o = l0_can_commit && l0_fp_fflags_wen_i;
   assign fp_fflags_o     = l0_fp_fflags_i;
 
-  // Port 1: Lane 1 Commit (suppressed if instruction wrote to FPR, OR same-rd WAW when Lane 1 is older — Condition 5)
+  // Port 1: Lane 1 Commit (parallel same-rd compare for hold and non-hold rd)
+  wire same_rd_hold     = (l0_rd_hold_i == l1_rd_i);
+  wire same_rd_nonhold  = (l0_rd_nonhold_i == l1_rd_i);
+  wire same_rd_match    = l0_hold_cap_i ? same_rd_hold : same_rd_nonhold;
   wire same_rd_l1_older = l0_can_commit && l1_can_commit && older_is_l1 &&
-                          !l0_writes_fpr_i && !l1_writes_fpr_i && (l0_rd_i == l1_rd_i);
+                          !l0_writes_fpr_i && !l1_writes_fpr_i && same_rd_match;
   assign rf_wen_p1_o   = l1_can_commit && !l1_writes_fpr_i && (l1_rd_i != 5'd0) && !same_rd_l1_older;
   assign rf_waddr_p1_o = l1_rd_i;
   assign rf_wdata_p1_o = l1_data_i;
@@ -153,8 +158,8 @@ module sukuna_stage_wb #(
   assign sfence_valid_o  = !l0_exc_i && !irq_taken && l0_sfence_i;
   assign fence_i_valid_o = !l0_exc_i && !irq_taken && l0_fence_i_i;
 
-  // Trap / Flush PC generation (l1_exc_i always implies older_is_l1=1 -> decouples br_misal_q from medeleg_q!)
-  wire [5:0] exc_cause_only = l1_exc_i ? l1_cause_i : l0_cause_i;
+  // Trap / Flush PC generation (l0_exc_i and l1_exc_i are mutually exclusive)
+  wire [5:0] exc_cause_only = lane1_has_trap ? l1_cause_i : l0_cause_i;
   assign trap_valid_o     = lane0_has_trap || lane1_has_trap || irq_taken;
   assign trap_is_irq_o    = irq_taken;
   assign trap_irq_deleg_o = l0_force_irq_i ? l0_force_irq_deleg_i : interrupt_deleg_i;
@@ -163,11 +168,10 @@ module sukuna_stage_wb #(
   assign trap_cause_o    = l0_force_irq_i ? l0_force_irq_cause_i :
                            irq_taken      ? interrupt_cause_i :
                                             exc_cause_only;
-  wire trap_pc_sel_l1 = !irq_taken && lane1_has_trap && (!lane0_has_trap || older_is_l1);
+  wire trap_pc_sel_l1 = !irq_taken && lane1_has_trap;
   assign trap_pc_o    = trap_pc_sel_l1 ? l1_pc_i : inst_pc;
   assign trap_tval_o  = irq_taken ? {XLEN{1'b0}} :
-                        (older_has_trap ? (older_is_l1 ? l1_tval_i : l0_tval_i) :
-                                          (older_is_l1 ? l0_tval_i : l1_tval_i));
+                        (lane1_has_trap ? l1_tval_i : l0_tval_i);
 
   wire _unused_wb_eq = &{1'b0, eq_wb_commit_ok, 1'b0};
 
@@ -192,10 +196,33 @@ module sukuna_stage_wb #(
         $display("ERROR [stage_wb] invariant violated: l0_hold_i=1 with ma_busy_i=0");
         $fatal(1, "stage_wb l0_hold_i without ma_busy_i failed");
       end
-      if (l1_exc_i && !older_is_l1) begin
+      if (l0_exc_i && l1_exc_i) begin
         eq_wb_mismatches_q <= eq_wb_mismatches_q + 64'd1;
-        $display("ERROR [stage_wb] invariant violated: l1_exc_i=1 with older_is_l1=0");
-        $fatal(1, "stage_wb l1_exc_i without older_is_l1 failed");
+        $display("ERROR [stage_wb] simultaneous l0_exc_i and l1_exc_i");
+        $fatal(1, "stage_wb simultaneous lane exceptions");
+      end
+      if (l0_force_irq_i && (l0_exc_i || l1_exc_i)) begin
+        eq_wb_mismatches_q <= eq_wb_mismatches_q + 64'd1;
+        $display("ERROR [stage_wb] simultaneous l0_force_irq_i and lane exception");
+        $fatal(1, "stage_wb simultaneous irq and exception");
+      end
+      if (lane0_has_trap || lane1_has_trap || irq_taken) begin : chk_trap_eq
+        reg       ref_older_has_trap;
+        reg [5:0] ref_exc_cause;
+        reg [XLEN-1:0] ref_trap_pc;
+        reg [XLEN-1:0] ref_trap_tval;
+        ref_older_has_trap = older_is_l1 ? lane1_has_trap : lane0_has_trap;
+        ref_exc_cause      = (lane1_has_trap && (!lane0_has_trap || older_is_l1)) ? l1_cause_i : l0_cause_i;
+        ref_trap_pc        = (!irq_taken && lane1_has_trap && (!lane0_has_trap || older_is_l1)) ? l1_pc_i : inst_pc;
+        ref_trap_tval      = irq_taken ? {XLEN{1'b0}} :
+                             (ref_older_has_trap ? (older_is_l1 ? l1_tval_i : l0_tval_i) :
+                                                   (older_is_l1 ? l0_tval_i : l1_tval_i));
+        if (exc_cause_only !== ref_exc_cause || trap_pc_o !== ref_trap_pc || trap_tval_o !== ref_trap_tval) begin
+          eq_wb_mismatches_q <= eq_wb_mismatches_q + 64'd1;
+          $display("ERROR [stage_wb] trap mux mismatch: cause=%h/%h pc=%h/%h tval=%h/%h",
+                   exc_cause_only, ref_exc_cause, trap_pc_o, ref_trap_pc, trap_tval_o, ref_trap_tval);
+          $fatal(1, "stage_wb trap mux equivalence failed");
+        end
       end
     end
   end
