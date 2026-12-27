@@ -20,7 +20,7 @@
  *   of 4 beats (64 bytes).  resp in bar2_resp.
  *   MSI (one vector): msi_ack answers msi_req after MSI_DELAY cycles (a
  *   pulse); msi_count counts the messages.
- *   The GPU -> host slave (s_*, 512-bit, in s_clk; ws288 p039) is the
+ *   The GPU -> host slave (s_*, 512-bit, in s_clk) is the
  *   host's memory: bus addresses below 0x8000_0000 (the bridge's AXI BAR)
  *   are HOST_BYTES of memory (the address modulo HOST_BYTES; OKAY),
  *   others answer DECERR (writes not done).  One burst at a time each way,

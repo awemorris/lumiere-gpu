@@ -6,7 +6,7 @@
  */
 
 /*
- * atg_tu_bc_tb: Testbench for BC1..BC7 hardware decoder (Phase 006 / ws002-p006).
+ * atg_tu_bc_tb: Testbench for BC1..BC7 hardware decoder.
  *
  * Verifies:
  * 1. BC1 (DXT1): 4-color and 3-color+transparent modes.

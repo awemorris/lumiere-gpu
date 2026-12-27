@@ -1,5 +1,5 @@
 # The KC705's IP cores of the PCIe endpoint and of the memory's second
-# port (ws288 p013), generated from scratch (nothing generated is
+# port, generated from scratch (nothing generated is
 # committed):
 #   vivado -mode batch -source boards/kc705/ip.tcl -tclargs OUT
 # OUT/<name>/<name>.xci and the generated sources (instantiation template
@@ -18,7 +18,7 @@
 #                       0 not yet regenerated with Vivado), no INTx;
 #                       class 03 80 00, vendor
 #                       10EE, device 7024; AXI -> PCIe (S_AXI, the GPU's
-#                       host accesses, ws288 p039) 0x0000_0000 -
+#                       host accesses) 0x0000_0000 -
 #                       0x7FFF_FFFF to bus addresses 1:1 (MEM HOST_LIMIT
 #                       0x8000_0000, docs/ghci.md section 11.2).
 #   atg_kc705_bar_xbar  AXI Crossbar, the bridge's master (128 bit) to two:
@@ -36,7 +36,7 @@
 #                       master, 512 bit, gclk.
 #   atg_kc705_axi_cc    AXI Clock Converter, 512 bit, ID 5: gclk ->
 #                       the MIG's ui_clk (atg_kc705_mig).
-#   atg_kc705_ddr3      MIG 7 Series (ws288 p024) from atg_kc705_ddr3.prj
+#   atg_kc705_ddr3 MIG 7 Series from atg_kc705_ddr3.prj
 #                       beside this script: the KC705 board file's DDR3
 #                       preset (1 GB SODIMM, 64 bit, 800 MHz, 4:1, ui_clk
 #                       200 MHz) with the AXI4 interface (data 512,

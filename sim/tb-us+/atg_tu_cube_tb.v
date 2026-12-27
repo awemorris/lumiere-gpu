@@ -7,7 +7,7 @@
 
 /*
  * atg_tu_cube_tb: Verification for seamless cube map edge remapping
- * and filtering (Phase 005 / ws002-p005).
+ * and filtering.
  *
  * Verifies:
  * 1. All 24 edge boundary mappings across all 6 cube faces (+X, -X, +Y, -Y, +Z, -Z).

@@ -2,7 +2,7 @@
 
 A unified 11-stage workflow translating raw hardware specifications (`ghci*.md`, `spec/*.md`, architecture docs) through **Stage 0 Spec Refinement & Target/Protocol Agreement** (`hls/stage0-spec/`), Google XLS (DSLX), human-readable Verilog-2005 RTL, Target-FPGA prototyping/emulation, and 5nm 1.7 GHz (`588 ps`) ASIC RTL-to-Signoff.
 
-- Original 5-stage pilot study: [WS015](../plan/ws015/ws.md)
+- Reference specs: `hls/stage0-spec/` and `spec/`
 
 ---
 
@@ -19,7 +19,7 @@ In advanced process nodes (5nm / 3nm), frontend architectural decisions—pipeli
 This 10-stage architecture resolves these bottlenecks through four core design principles:
 
 - **Principle 1 — Agreed Spec Contract (Stage 0) + Single Source of Truth (Stage 1) + Human-Readable Common Baseline (Stage 2)**: Stage 0 locks block boundaries, latency-insensitive `chan<>` bit-packing, `library_mode`, and FPGA/ASIC targets in `hls/stage0-spec/project_manifest.yaml`. Functional specification is centralized in Google XLS (DSLX) in Stage 1. Stage 2 completes arithmetic library separation (`arith-lint=0`, or auto-generates libraries when `library_mode: auto_generate`), AMBA NoC wrapping, and human-readable Verilog-2005 refactoring. Both the FPGA track (Stages 3–4) and the ASIC track (Stages 5–10) branch from this clean, maintainable RTL baseline.
-- **Principle 2 — Strict Role Separation (LLM = Intent, Structure, Diagnosis; EDA = Deterministic Physics)**: LLM agents (implementation agents + `Gemini Neon (XHigh)` strategic reviewer) handle architectural transforms, constraint intent (Floorplan/Power/CTS/Routing/ECO intent), cross-report diagnosis, and RTL reverse feedback. Numerical solvers, detailed placement/routing, 5nm EUV DRC, RC extraction, MCMM STA, and LVS/EM/IR remain strictly behind a **Hard EDA Boundary** executed by deterministic EDA engines.
+- **Principle 2 — Strict Role Separation (LLM = Intent, Structure, Diagnosis; EDA = Deterministic Physics)**: LLM agents (implementation agents + strategic reviewer) handle architectural transforms, constraint intent (Floorplan/Power/CTS/Routing/ECO intent), cross-report diagnosis, and RTL reverse feedback. Numerical solvers, detailed placement/routing, 5nm EUV DRC, RC extraction, MCMM STA, and LVS/EM/IR remain strictly behind a **Hard EDA Boundary** executed by deterministic EDA engines.
 - **Principle 3 — Structural Reverse Feedback from Physical Design to RTL**: Structural defects identified in Stages 6–10 that cannot be absorbed by P&R are emitted as structured feedback packets back to Stage 5 (ASIC RTL) or Stage 2 (common architecture), enabling true RTL–Physical co-optimization.
 - **Principle 4 — Stages 1–5 100% OSS Process (Zlib-Publishable RTL) + Stages 6–10 EDA & PDK Mandatory (Dual-Track `PhysicalContext`)**:
   - **Stages 1, 2, and 5** use 100% open-source tools (`Google XLS`, `Verilator`, `Icarus Verilog`, `Yosys`, `arith-lint.py`) with zero commercial EDA or PDK dependencies, producing clean, technology-neutral, Zlib-publishable Verilog-2005 RTL. *(Stages 3–4 target Xilinx Vivado for physical FPGA prototyping and hardware emulation.)*
@@ -42,7 +42,7 @@ flowchart TD
         S1["Stage 1: Spec -> XLS (DSLX) + Functional Sim (hls/stage1-xls/)"]
         S2["Stage 2: XLS -> Base RTL + HR Transform + Cond. Lib Gen (hls/stage2-base-rtl/)"]
         S0 -->|"User Agreement + project_manifest.yaml"| S1
-        S1 -->|"typecheck/test=0 & Neon APPROVE"| S2
+        S1 -->|"typecheck/test=0 & Review APPROVE"| S2
     end
 
     S2 -->|"FPGA Track"| S3
@@ -52,7 +52,7 @@ flowchart TD
         S3["Stage 3: Target-FPGA Arch Opt / Multi-FPGA Partitioning (hls/stage3-fpga-rtl/)"]
         S4["Stage 4: FPGA Timing Closure + HW Emulation (hls/stage4-fpga-rtl-signoff/)"]
         S3 -->|"OOC WNS>0 & arith-lint=0"| S4
-        S4 -.->|"11-Report + Neon Strategy Loop"| S3
+        S4 -.->|"11-Report Strategy Loop"| S3
     end
 
     S4 -.->|"HW Workload & Driver Bug Feedback to Spec"| S0
@@ -86,10 +86,10 @@ flowchart TD
 | Stage | Name | Prompt | Primary Inputs | Primary Outputs | Key Verification Gate | LLM vs. EDA Axis |
 | :---: | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Stage 0** | Spec Refinement, Block Split & Target/Protocol Agreement | [stage0_spec_refinement.md](prompts/stage0_spec_refinement.md) | Raw `ghci*.md`, `spec/*.md`, arch docs | `hls/stage0-spec/{top.md, protocols.md, project_manifest.yaml, blocks/*.md}` | 5-item User-Agreement Checklist complete, 0 `TBD`s, `chan<>` bit-packing locked | LLM-driven + Human agreement |
-| **Stage 1** | Spec → XLS (DSLX) + Functional Sim | [stage1_spec_to_xls.md](prompts/stage1_spec_to_xls.md) | `hls/stage0-spec/` (or `ghci*.md`, `atg1.md`) | `hls/stage1-xls/` *(or override `hls/gpu-1.1/`)*, `#[test]`/`#[test_proc]` | `./hls/run.sh typecheck` & `test` (0 failures) + `Neon` `APPROVE` | LLM-driven + XLS interpreter |
+| **Stage 1** | Spec → XLS (DSLX) + Functional Sim | [stage1_spec_to_xls.md](prompts/stage1_spec_to_xls.md) | `hls/stage0-spec/` (or `ghci*.md`, `atg1.md`) | `hls/stage1-xls/` *(or override `hls/gpu-1.1/`)*, `#[test]`/`#[test_proc]` | `./hls/run.sh typecheck` & `test` (0 failures) + reviewer `APPROVE` | LLM-driven + XLS interpreter |
 | **Stage 2** | XLS → Base RTL + HR Transform + Cond. Lib Gen | [stage2_xls_to_rtl_hr.md](prompts/stage2_xls_to_rtl_hr.md) | `hls/stage1-xls/`, `project_manifest.yaml`, `protocols.md` | `hls/stage2-base-rtl/*.v`, `atg_<mod>_amb_wrap.v`, *(opt. `library/`)* | `check_ir_equivalence_main`, `arith-lint=0`, `Verilator -Wall` 0 warn, `iverilog` cycle-exact, 0 SSA artifacts | XLS codegen + Python tools + LLM refactoring |
 | **Stage 3** | Target-FPGA Arch Optimization & Multi-FPGA Partitioning | [stage3_fpga_lut6_and_partition.md](prompts/stage3_fpga_lut6_and_partition.md) | `hls/stage2-base-rtl/`, `project_manifest.yaml` (`fpga.*`) | `hls/stage3-fpga-rtl/`, Partitioned RTL + TDM/GTY bridges | `tools/rtl-check.sh`, `sim/run.sh :ku`, OOC (`OPT_WNS>0`, `PLACE_WNS>0`), multi-FPGA co-sim | LLM arch opt + hypergraph partition + FPGA OOC |
-| **Stage 4** | FPGA Timing Closure & HW Emulation | [stage4_fpga_timing_closure.md](prompts/stage4_fpga_timing_closure.md) | `hls/stage3-fpga-rtl/`, FPGA lib, `rtl/bsp/`, `boards/` | `hls/stage4-fpga-rtl-signoff/` (`.bit`/`.sof`, 11-report summary, HW logs) | All OOC PASS, Full-Chip `Default` `WNS>=0`/`WHS>=0`, DRC=0, regression + HW emulation PASS | Vendor P&R + `Neon` 11-report strategy loop |
+| **Stage 4** | FPGA Timing Closure & HW Emulation | [stage4_fpga_timing_closure.md](prompts/stage4_fpga_timing_closure.md) | `hls/stage3-fpga-rtl/`, FPGA lib, `rtl/bsp/`, `boards/` | `hls/stage4-fpga-rtl-signoff/` (`.bit`/`.sof`, 11-report summary, HW logs) | All OOC PASS, Full-Chip `Default` `WNS>=0`/`WHS>=0`, DRC=0, regression + HW emulation PASS | Vendor P&R + 11-report strategy loop |
 | **Stage 5** | ASIC Design Rules (5nm 1.7 GHz) + ICG & DFT Hooks | [stage5_asic_design_rules.md](prompts/stage5_asic_design_rules.md) | `hls/stage2-base-rtl/`, `project_manifest.yaml` (`asic.*`) | `hls/stage5-asic-rtl/` (`asic` & `dw` compatible) | Yosys `cmos3 <= 12` (13 FO4), `FO<=16`, `Feedthrough=0`, `MemRd>0=0`, `MemIn>2=0`, `RstInD/EN=0`, `arith-lint=0`, `hw_icg`/DFT hooks | LLM pipeline split + Yosys `cmos3` audit |
 | **Stage 6** | ASIC Floorplan & Power Planning *(EDA + PDK)* | [stage6_asic_floorplan.md](prompts/stage6_asic_floorplan.md) | `hls/stage5-asic-rtl/`, `.lib`/`.lef`, macro list | `hls/stage6-asic-floorplan/` (`.def`, `.upf`, `.sdc`, `.syn.v`, PG mesh, IR-drop) | 0 macro overlap/halo violations, 55–68% util, PDN connectivity & IR-drop within budget, UPF clean | LLM topology/intent + EDA legalize/PDN solver |
 | **Stage 7** | ASIC Placement *(EDA + PDK)* | [stage7_asic_placement.md](prompts/stage7_asic_placement.md) | `hls/stage6-asic-floorplan/`, `.lib`/`.lef` | `hls/stage7-asic-placement/` (Placed `.def`, opt `.v`, congestion/timing) | `check_legality` 0 errors, Well-Tap/Endcap 100%, congestion & pre-CTS timing within budget | EDA analytical placer + LLM congestion/bound control |
@@ -172,10 +172,10 @@ All Stage 6–10 agents operate on standard `.v`/`.sdc`/`.upf`/`.lib`/`.lef`/`.d
 
 | Attribute | Specification |
 | :--- | :--- |
-| **Inputs** | `hls/stage0-spec/` (`project_manifest.yaml`, `top.md`, `blocks/*.md`, `protocols.md`) or direct specs (`ghci.md`, `ghci-1.1.md`, `atg1.md`), `plan/dslx-style.md` |
-| **Outputs** | Synthesizable DSLX model (`hls/stage1-xls/<block>/<block>.x`, or override e.g. `hls/gpu-1.1/`), exhaustive `#[test]` / `#[test_proc]` suite, `Gemini Neon (XHigh)` approval log (`APPROVE`) |
-| **Verification Gates** | `./hls/run.sh typecheck` (0 errors), `./hls/run.sh test` (0 failures, full-tree regression), `Gemini Neon (XHigh)` Adversarial Review `APPROVE` |
-| **Tools** | Google XLS DSLX toolchain (`/home/awe/tools/xls/`, `interpreter_main` via `./hls/run.sh`), `Gemini Neon (XHigh)` |
+| **Inputs** | `hls/stage0-spec/` (`project_manifest.yaml`, `top.md`, `blocks/*.md`, `protocols.md`) or direct specs (`ghci.md`, `ghci-1.1.md`, `atg1.md`) |
+| **Outputs** | Synthesizable DSLX model (`hls/stage1-xls/<block>/<block>.x`, or override e.g. `hls/gpu-1.1/`), exhaustive `#[test]` / `#[test_proc]` suite, reviewer approval log (`APPROVE`) |
+| **Verification Gates** | `./hls/run.sh typecheck` (0 errors), `./hls/run.sh test` (0 failures, full-tree regression), Adversarial Review `APPROVE` |
+| **Tools** | Google XLS DSLX toolchain (`$XLS_DIR/`, `interpreter_main` via `./hls/run.sh`) |
 | **Prompt** | [stage1_spec_to_xls.md](prompts/stage1_spec_to_xls.md) |
 
 - **Architectural Discipline (Prerequisites for Stages 2–10)**:
@@ -189,8 +189,8 @@ All Stage 6–10 agents operate on standard `.v`/`.sdc`/`.upf`/`.lib`/`.lef`/`.d
 | :--- | :--- |
 | **Inputs** | Stage 1 approved DSLX (`hls/stage1-xls/` or override `hls/gpu-<ver>/`), `hls/stage0-spec/{project_manifest.yaml, protocols.md}`, NoC/protocol spec |
 | **Outputs** | Intermediate Base RTL (`build/xls/` or `rtl/gpu-base-<ver>/`) transformed into **Human-Readable Verilog-2005 Common RTL** (`hls/stage2-base-rtl/<block>/atg_<mod>_{core,}.v`, `atg_<mod>_amb_wrap.v`) + optional `hls/stage2-base-rtl/library/` when `library_mode: auto_generate` |
-| **Verification Gates** | (1) `check_ir_equivalence_main` (SMT formal equivalence), (2) `plan/tools/arith-lint.py` (**`arith-lint = 0`**), (3) `Verilator --lint-only -Wall` (0 warnings) + Yosys `holdreg`/`multiproc` (`tools/rtl-check.sh`), (4) `iverilog -g2005 -Wall` + `vvp` cycle-exact match, (5) XLS SSA artifact audit (0 occurrences of `____state`, `one_hot_sel`, `ffi_`, `*_squeezed*`, etc.) |
-| **Tools** | `ir_converter_main`, `opt_main --enable_resource_sharing`, `check_ir_equivalence_main`, `codegen_main --use_system_verilog=false`, `workflow/tools/xls-arith-rewrite.py`, `workflow/tools/xls-v2005-post.py`, `workflow/tools/xls-noc-wrap-gen.py`, `Verilator`, `iverilog`/`vvp`, `Yosys`, `plan/tools/arith-lint.py` |
+| **Verification Gates** | (1) `check_ir_equivalence_main` (SMT formal equivalence), (2) `hls/arith_lint.py` (**`arith-lint = 0`**), (3) `Verilator --lint-only -Wall` (0 warnings) + Yosys `holdreg`/`multiproc` (`tools/rtl-check.sh`), (4) `iverilog -g2005 -Wall` + `vvp` cycle-exact match, (5) XLS SSA artifact audit (0 occurrences of `____state`, `one_hot_sel`, `ffi_`, `*_squeezed*`, etc.) |
+| **Tools** | `ir_converter_main`, `opt_main --enable_resource_sharing`, `check_ir_equivalence_main`, `codegen_main --use_system_verilog=false`, `workflow/tools/xls-arith-rewrite.py`, `workflow/tools/xls-v2005-post.py`, `workflow/tools/xls-noc-wrap-gen.py`, `Verilator`, `iverilog`/`vvp`, `Yosys`, `hls/arith_lint.py` |
 | **Prompt** | [stage2_xls_to_rtl_hr.md](prompts/stage2_xls_to_rtl_hr.md) |
 
 - **Why Human-Readable Transform is Integrated into Stage 2**:
@@ -230,11 +230,11 @@ All Stage 6–10 agents operate on standard `.v`/`.sdc`/`.upf`/`.lib`/`.lef`/`.d
 | **Inputs** | Stage 3 FPGA RTL (`hls/stage3-fpga-rtl/`), FPGA lib, `rtl/bsp/`, board top & constraints (`boards/xcku5p/atg_xcku5p_top.v`, `.xdc`, `waive.tcl`), config (`CFG=gfx-fpga-xcku5p`) |
 | **Outputs** | `hls/stage4-fpga-rtl-signoff/` (signed-off bitstream `.bit`/`.sof`, 11-report summary, hardware emulation test report) |
 | **Verification Gates** | (1) All modules OOC 400 MHz PASS, (2) Clean full-chip build (`VIVADO_STRATEGY=Default`, no incremental) with **`WNS >= 0.000 ns`, `WHS >= 0.000 ns`, `WPWS >= 0.000 ns`**, (3) 0 `LUTAR-1`/`DPIR-2`/`SYNTH-6`/`ULMTCS-1`/`Unsafe CDC`, (4) `./mk/lint.sh`, `arith-lint=0`, `./sim/run.sh -q`, `./sim/verilator/run.sh` PASS, (5) Hardware board test suite PASS |
-| **Tools** | `workflow/tools/build-hls-xcku5p.sh`, `mk/vivado-build.sh`, `mk/vivado-cmd.sh` (exclusive lock, thread cap, trailing `sync`), `Gemini Neon (XHigh)` strategy loop, physical FPGA board (PCIe / JTAG / UART / host driver) |
+| **Tools** | `workflow/tools/build-hls-xcku5p.sh`, `mk/vivado-build.sh`, `mk/vivado-cmd.sh` (exclusive lock, thread cap, trailing `sync`), 11-report strategy loop, physical FPGA board (PCIe / JTAG / UART / host driver) |
 | **Prompt** | [stage4_fpga_timing_closure.md](prompts/stage4_fpga_timing_closure.md) |
 
-- **Two-Tier `Neon (XHigh)` Strategy Loop & `Default` Strategy Discipline**:
-  - Never mask structural flaws with heavy Vivado exploration strategies (`Performance_Explore`, etc.). Keep `VIVADO_STRATEGY=Default` and submit all 11 physical reports (`timing_summary`, `timing_worst20`, `design_analysis`, `utilization`/`utilization_hier`, `control_sets`, `high_fanout`, `place_congestion`, `dsp_cells`, `drc`/`methodology`, `clock_interaction`) to `Gemini Neon (XHigh)`, returning 3–5 atomic structural fixes (CLB saturation relief, `BUFGCE` reset globalization, 2-cycle BRAM, LUTRAM conversion) per iteration.
+- **Two-Tier Strategy Loop & `Default` Strategy Discipline**:
+  - Never mask structural flaws with heavy Vivado exploration strategies (`Performance_Explore`, etc.). Keep `VIVADO_STRATEGY=Default` and analyze all 11 physical reports (`timing_summary`, `timing_worst20`, `design_analysis`, `utilization`/`utilization_hier`, `control_sets`, `high_fanout`, `place_congestion`, `dsp_cells`, `drc`/`methodology`, `clock_interaction`), returning 3–5 atomic structural fixes (CLB saturation relief, `BUFGCE` reset globalization, 2-cycle BRAM, LUTRAM conversion) per iteration.
 - **Value of Hardware Emulation**:
   - Full-frame Vulkan rendering, ZedBSD/Linux kernel driver PCIe DMA stress, MMU page-fault recovery, and multi-queue contention run at 400 MHz (billions to trillions of cycles). Any specification ambiguity or deadlock uncovered here is fed back immediately to Stage 1 (`ghci*.md` / DSLX) before entering costly ASIC physical design.
 
@@ -245,7 +245,7 @@ All Stage 6–10 agents operate on standard `.v`/`.sdc`/`.upf`/`.lib`/`.lef`/`.d
 | **Inputs** | Stage 2 Human-Readable RTL (`hls/stage2-base-rtl/`), `hls/stage0-spec/project_manifest.yaml` (default: **5nm / 1.7 GHz / `588 ps`**), ASIC cell libraries (`rtl/library/{asic,dw}/` or `hls/stage2-base-rtl/library/{asic,dw}/`) |
 | **Outputs** | ASIC-optimized Zlib-publishable RTL (`hls/stage5-asic-rtl/` or override `hls/gpu-<ver>-rtl-asic/`), Yosys `cmos3` audit report (Before → After), `Class E`/`Class F` latency contract update table |
 | **Verification Gates** | Yosys 0.52 `cmos3` audit: **`Depth <= 12` (13 FO4)**, **`FO <= 16` (max 24)**, **`Feedthrough = 0`**, **`MemRd>0 = 0` & `MemIn>2 = 0` (SRAM lat=2)**, **`RstInD/EN = 0`**, **`arith-lint = 0`**, `Verilator -Wall` 0 warnings, **100% unit & parent sim PASS on both `rtl/library/asic` and `rtl/library/dw`**, `hw_icg` & Scan/MBIST DFT hooks verified |
-| **Tools** | Yosys 0.52 (`abc -fast -g cmos3` audit), `plan/tools/arith-lint.py`, `Verilator`, `iverilog`/`vvp` (`./sim/run.sh <TB>:asic`) |
+| **Tools** | Yosys 0.52 (`abc -fast -g cmos3` audit), `hls/arith_lint.py`, `Verilator`, `iverilog`/`vvp` (`./sim/run.sh <TB>:asic`) |
 | **Prompt** | [stage5_asic_design_rules.md](prompts/stage5_asic_design_rules.md) |
 
 #### Process- and Clock-Linked Timing Budget (5nm 1.7 GHz = `588 ps`)
@@ -281,7 +281,7 @@ All Stage 6–10 agents interact exclusively through the **`PhysicalContext`** a
 
 ```mermaid
 flowchart LR
-    subgraph AGENTS["Stage 6-10 LLM Agent Layer + Neon (XHigh) Strategy Loop"]
+    subgraph AGENTS["Stage 6-10 LLM Agent Layer + Strategy Loop"]
         A6["Stage 6 Agent: Floorplan / Power"]
         A7["Stage 7 Agent: Placement"]
         A8["Stage 8 Agent: CTS"]
@@ -464,10 +464,10 @@ Unified Python Protocol methods:
 | Stage | AI / LLM Agent Responsibilities (Structure, Intent, Diagnosis) | Deterministic EDA / Script Responsibilities (Compute, Geometry, Proof) | Human-in-the-Loop Approval Gate | Fail-Closed Safety Discipline (Anti-Hallucination) |
 | :---: | :--- | :--- | :--- | :--- |
 | **Stage 0** | Spec gap/ambiguity audit, block decomposition, `chan<>` bit-packing lock, `project_manifest.yaml` authoring | Schema/manifest consistency check | **Mandatory 5-item user-agreement signoff** | Blocked from Stage 1 until user confirms all 5 checklist items |
-| **Stage 1** | Spec (`hls/stage0-spec/` / `ghci*.md`) interpretation, DSLX design, pure `fn` vs. `proc` split, externalization boundaries, corner/fault tests, `Neon` review | `typecheck`, `interpreter_main` execution (0 failures enforced) | New ISA/register spec changes, externalization architecture | Blocked if any test fails or `Neon` returns `REQUEST_CHANGES` |
+| **Stage 1** | Spec (`hls/stage0-spec/` / `ghci*.md`) interpretation, DSLX design, pure `fn` vs. `proc` split, externalization boundaries, corner/fault tests, adversarial review | `typecheck`, `interpreter_main` execution (0 failures enforced) | New ISA/register spec changes, externalization architecture | Blocked if any test fails or review returns `REQUEST_CHANGES` |
 | **Stage 2** | Human-readable refactoring (SSA removal, struct unpack, FSM/`case` recovery, comments), NoC wiring spec, conditional `auto_generate` library wrappers | XLS `opt_main`/`codegen_main`, `check_ir_equivalence_main` (SMT), `xls-arith-rewrite.py`, `arith-lint.py`, `Verilator`/`iverilog` | Freeze of common RTL `Class E`/`Class F` contracts | Blocked on `arith-lint > 0`, any lint warning, cycle mismatch, or SSA artifacts |
 | **Stage 3** | Target-FPGA arch opt (UltraScale+/7-Series/Intel ALM/HyperFlex), pipeline retiming, Multi-FPGA cut selection & TDM/SerDes bridge generation | `tools/rtl-check.sh`, `sim/run.sh :ku`, FPGA OOC (`mk/ooc-us+.sh`), hypergraph partitioner | Multi-FPGA topology & fixed-latency contract changes | Blocked from Stage 4 if OOC `OPT_WNS <= 0` or `PLACE_WNS <= 0` |
-| **Stage 4** | Cross-report diagnosis across 11 Vivado reports (`Neon` loop), CLB/control-set/BRAM structural fixes | Vivado Full-Chip P&R (`VIVADO_STRATEGY=Default` locked), DRC/Methodology, full regression sim, HW board run | Bitstream release, spec updates for HW-discovered bugs | Forbidden to escape `Default` strategy or report unmeasured numbers |
+| **Stage 4** | Cross-report diagnosis across 11 Vivado reports (strategy loop), CLB/control-set/BRAM structural fixes | Vivado Full-Chip P&R (`VIVADO_STRATEGY=Default` locked), DRC/Methodology, full regression sim, HW board run | Bitstream release, spec updates for HW-discovered bugs | Forbidden to escape `Default` strategy or report unmeasured numbers |
 | **Stage 5** | Process/clock-linked (5nm 1.7 GHz `588 ps`) pipelining, `FO<=16` replication, `SRAM lat=2`, `RstInD/EN=0`, `hw_icg` & DFT hooks | Yosys `cmos3` 5-metric audit, `arith-lint=0`, `Verilator`, dual `rtl/library/{asic,dw}` simulation | Frequency/area/latency trade-off approval (ASIC RTL freeze) | All 5 Yosys metrics + both `asic` and `dw` sims must PASS |
 | **Stage 6** | Dataflow-driven Floorplan Intent, UPF/power intent, initial SDC, Stage 5 SRAM/repeater reverse feedback | Grid snapping, macro legalization & halo DRC, PDN synthesis, IR-drop solver, UPF verification | Die size, aspect ratio, power domains, top-level bus spec | `fidelity_flags` enforced; Mock/ASAP7 metrics never reported as 5nm silicon |
 | **Stage 7** | Congestion hierarchy diagnosis, Density Screen / Cell Padding / Bound tuning, MBFF guide, Stage 6/5 rollback | Analytical global placement, legalization, 5nm Well-Tap/Endcap rules, `place_opt` sizing/buffering | Approval of area-increasing or RTL-changing feedback | `check_legality` 0 errors and raw EDA report attachment mandatory |
@@ -501,7 +501,7 @@ Unified Python Protocol methods:
 
 ### `prompts/` — Canonical 11-Stage LLM Agent Instructions
 - [stage0_spec_refinement.md](prompts/stage0_spec_refinement.md): Stage 0 — Spec Refinement, Block Decomposition & Target/Protocol Agreement (`hls/stage0-spec/`) *(5-item User-Agreement Gate)*.
-- [stage1_spec_to_xls.md](prompts/stage1_spec_to_xls.md): Stage 1 — Spec → Google XLS DSLX (`hls/stage1-xls/`) + functional sim + `Gemini Neon (XHigh)` review *(100% OSS)*.
+- [stage1_spec_to_xls.md](prompts/stage1_spec_to_xls.md): Stage 1 — Spec → Google XLS DSLX (`hls/stage1-xls/`) + functional sim + adversarial review *(100% OSS)*.
 - [stage2_xls_to_rtl_hr.md](prompts/stage2_xls_to_rtl_hr.md): Stage 2 — XLS → Base RTL + Human-Readable Verilog-2005 Transform + Conditional Library Auto-Gen (`hls/stage2-base-rtl/`) *(100% OSS)*.
 - [stage3_fpga_lut6_and_partition.md](prompts/stage3_fpga_lut6_and_partition.md): Stage 3 — Target-FPGA Architecture Optimization (UltraScale+/7-Series/Intel ALM/HyperFlex) + Multi-FPGA partitioning (`hls/stage3-fpga-rtl/`).
 - [stage4_fpga_timing_closure.md](prompts/stage4_fpga_timing_closure.md): Stage 4 — FPGA Timing Closure (`Default` strategy) + HW emulation verification (`hls/stage4-fpga-rtl-signoff/`).

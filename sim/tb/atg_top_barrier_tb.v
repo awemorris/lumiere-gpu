@@ -8,7 +8,7 @@
 /*
  * atg_top_barrier_tb: verification testbench for fine-grained pipeline barriers,
  * 64-bit timeline semaphores, ROP dual-source blending / logic ops, and VF MDI
- * (Phase 006 / ws001-p006).
+ *.
  */
 
 `timescale 1ns / 1ps

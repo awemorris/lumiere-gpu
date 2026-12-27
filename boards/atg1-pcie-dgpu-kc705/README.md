@@ -8,12 +8,12 @@ converter, 64-byte lines), the display controller inside the GPU
 ADV7511's 16-bit YCbCr 4:2:2 input, its I2C registers for the ADV7511), and the JTAG register bridge (`am_jtag_regs`
 on BSCANE2 USER2), with `atg_kc705_top.xdc`.
 
-The PCIe endpoint (`lib/atg_kc705_pcie.v`, ws288 p013): the AXI Memory
+The PCIe endpoint (`lib/atg_kc705_pcie.v`): the AXI Memory
 Mapped To PCI Express bridge, Gen2 x4: BAR0 the GHCI register window
 (through `am_axi_cdc` into atg_top), BAR2 the 64 MiB local window (into
 the MIG wrapper's second port, not through the MC), one MSI vector for
 GHCI's interrupt line, the DC's events included (`atg_pcie_msi`), and the
-GPU's host accesses (ws288 p039): the MC's port is split by address
+GPU's host accesses: the MC's port is split by address
 (`am_axi_split`) into local memory (the MIG wrapper's GPU port) and the
 host window [0, 2 GiB) (the bridge's AXI -> PCIe port, through a 512 ->
 128 bit downsizer and a clock converter); simulated by
@@ -27,7 +27,7 @@ context by `ip.tcl` (`vivado -mode batch -source boards/kc705/ip.tcl
 -tclargs OUT [NAME...]`; not committed; Vivado 2026.1, 2026-10-25).
 Built with `VIVADO_IP=OUT mk/vivado-build.sh kc705 TOP` (part
 xc7k325tffg900-2).  gclk is 1000 MHz / GCLK_DIVIDE (the board top's
-localparam; 50 for now, a placeholder until the timing work, p025).  Linted by
+localparam; 50 for now, a placeholder until the timing work). Linted by
 `mk/lint.sh` and simulated by `sim/tb/atg_kc705_top_tb.v`, where `lib/atg_kc705_clk.v` and
 `lib/atg_kc705_mig.v` are replaced by `sim/models/kc705/` (same names and
 ports) and the primitives by `sim/models/xilinx/`.  Not yet built or tried

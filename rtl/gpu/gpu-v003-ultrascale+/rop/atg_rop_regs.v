@@ -6,7 +6,7 @@
  */
 
 /*
- * atg_rop_regs: ROP State Register Bank (design §2.3, ws002-p001).
+ * atg_rop_regs: ROP State Register Bank (design §2.3).
  * Captures broadcast STATE writes for the ROP range (0x070..0x08F)
  * and exposes decoded configuration signals for blend, logic op,
  * formats, write masks, constants, etc.

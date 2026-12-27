@@ -160,7 +160,7 @@ SCHEMA = [
                 "label": "VK_EXT_mesh_shader Support",
                 "type": "bool",
                 "default": "0",
-                "help": "Enable Task and Mesh Shader hardware capability (WS004).",
+                "help": "Enable Task and Mesh Shader hardware capability.",
             },
         ],
     },

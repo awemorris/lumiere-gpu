@@ -1786,7 +1786,7 @@ module atg_su_sb #(
 	end
 	assign busy = any_c;
 
-	/* Warp readiness feedback to scheduler (Phase 012) */
+	/* Warp readiness feedback to scheduler */
 	reg [NWARPS-1:0] r_warp_ready;
 	genvar gw_r;
 	generate

@@ -32,7 +32,7 @@
  * client goes on through quiesce and flush and must lose no response, and
  * axi_idle must come at least once while the root client has requests out
  * (it does not wait for them).
- * (F, ws288 p039) is shape B with protection
+ * (F) is shape B with protection
  * and two destinations: local memory [0x2_0000, 0x4_0000) (LOCAL_BASE/
  * LOCAL_BYTES, AXI ID 0) and the host (ID 1) behind am_axi_split, each on
  * its own axi_mem (the local one slow); half of each client's lines are

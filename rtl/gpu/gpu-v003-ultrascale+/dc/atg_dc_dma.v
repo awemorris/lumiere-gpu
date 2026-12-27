@@ -48,7 +48,7 @@ module atg_dc_dma #(
 	parameter ADDR_W = 32,	/* GPU address width */
 	parameter LINE_BYTES = 32,	/* AMB line size: 32 or 64 (KC705) */
 	parameter LINE_SHIFT = 5,	/* log2(LINE_BYTES) */
-	parameter LFIFO_LOG2 = 5,	/* 32 entries (ws001-p038) */
+	parameter LFIFO_LOG2 = 5,	/* 32 entries */
 	parameter FIXED_VGA = 0	/* 640x480 32-bpp scanout only (no RGB565 unpack) */
 ) (
 	input wire clk,

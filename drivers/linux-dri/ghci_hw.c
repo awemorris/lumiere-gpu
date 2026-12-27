@@ -33,7 +33,7 @@
 #define GHCI_QUIESCE_PERIODS	4u
 #define GHCI_MEMORY_WAIT_MS	1000u
 #define GHCI_FIRST_FENCE_MS	1000u
-/* Q-5: Protected VRAM scrub after CTRL.RESET holds ring fetch (~2.5-5 ms/MiB). */
+/* Protected VRAM scrub after CTRL.RESET holds ring fetch (~2.5-5 ms/MiB). */
 #define GHCI_FIRST_FENCE_PMEM_MS 10000u
 
 /* The capability entries a window may hold (ghci.md 4.1: 8 of them). */
@@ -70,7 +70,7 @@ static void ghci_set_waits(struct ghci_device *gdev)
 {
 	u32 gclk_hz = ghci_caps_word(gdev, GHCI_CAPS_WORD_GCLK_HZ);
 
-	/* L-26: derive WDT_CYCLES from GCLK_HZ (~2 s) once caps are known (§10). */
+	/* derive WDT_CYCLES from GCLK_HZ (~2 s) once caps are known (§10). */
 	if (gclk_hz) {
 		u64 target = (u64)gclk_hz * 2ULL;
 
@@ -243,7 +243,7 @@ static int ghci_read_boot_caps(struct ghci_device *gdev)
 
 /*
  * The DMA mask: the GPU's physical address width (BOOT_CAPS PA_BITS),
- * clamped by MEM_HOST_LIMIT rounded DOWN to a power of two (L-11) when
+ * clamped by MEM_HOST_LIMIT rounded DOWN to a power of two when
  * non-zero, and in flat-physical mode (CAP_MMU == 0) additionally clamped
  * to 2^max(VA_BITS, 32) (§11.2, §11.3).
  */
@@ -253,7 +253,7 @@ static int ghci_set_dma_mask(struct ghci_device *gdev)
 	int ret;
 
 	if (gdev->host_limit) {
-		/* L-11: round down (ilog2) so non-power-of-two limits never
+		/* round down (ilog2) so non-power-of-two limits never
 		 * allow DMA addresses >= host_limit. */
 		bits = min_t(unsigned int, bits, ilog2(gdev->host_limit));
 	}
@@ -401,7 +401,7 @@ static int ghci_alloc_memory(struct ghci_device *gdev)
 	gdev->caps_buf = dma_alloc_coherent(dev, PAGE_SIZE,
 					    &gdev->caps_dma, GFP_KERNEL);
 
-	/* L-25: 4 KiB scratch page for CMD_VM_QUERY_PT_MEM and 1.0 timestamps. */
+	/* 4 KiB scratch page for CMD_VM_QUERY_PT_MEM and 1.0 timestamps. */
 	gdev->cp_heap = dma_alloc_coherent(dev, GHCI_CP_HEAP_BYTES,
 					   &gdev->cp_heap_dma,
 					   GFP_KERNEL);
@@ -418,7 +418,7 @@ static int ghci_alloc_memory(struct ghci_device *gdev)
 	if (ghci_has_prot(gdev)) {
 		u32 pbytes = ghci_read(gdev, GHCI_REG_PROT_TABLE_BYTES);
 
-		/* L-26: CAP_PROT with PROT_TABLE_BYTES == 0 cannot enable PROT (§11.6). */
+		/* CAP_PROT with PROT_TABLE_BYTES == 0 cannot enable PROT (§11.6). */
 		if (!pbytes) {
 			drm_err(&gdev->drm,
 				"CAP_PROT set but PROT_TABLE_BYTES is 0\n");
@@ -443,7 +443,7 @@ static int ghci_alloc_memory(struct ghci_device *gdev)
 		return -ENOMEM;
 	}
 
-	/* L-11: verify all core coherent allocations stay strictly < host_limit. */
+	/* verify all core coherent allocations stay strictly < host_limit. */
 	if (!ghci_host_dma_in_range(gdev, gdev->ring_dma, gdev->ring_bytes) ||
 	    !ghci_host_dma_in_range(gdev, gdev->fence_dma, PAGE_SIZE) ||
 	    !ghci_host_dma_in_range(gdev, gdev->caps_dma, PAGE_SIZE) ||
@@ -504,7 +504,7 @@ static int ghci_hw_start_cpfw(struct ghci_device *gdev)
 
 	deadline = jiffies + msecs_to_jiffies(GHCI_CPFW_START_TIMEOUT_MS);
 	for (;;) {
-		/* L-30: test deadline before reading status so a descheduled
+		/* test deadline before reading status so a descheduled
 		 * thread always performs a final read after the deadline. */
 		bool expired = time_after(jiffies, deadline);
 
@@ -542,7 +542,7 @@ static int ghci_cp_run(struct ghci_device *gdev)
 	gdev->active_session = 0;
 	/*
 	 * Keep fence_emitted strictly monotonic across resets (ghci-v003.md
-	 * §9.1, L-14) and write the last emitted sequence to the fence page
+	 * §9.1) and write the last emitted sequence to the fence page
 	 * before restarting so the fence location never decreases.
 	 */
 	WRITE_ONCE(*gdev->fence, cpu_to_le64(gdev->fence_emitted));
@@ -569,7 +569,7 @@ static int ghci_cp_run(struct ghci_device *gdev)
 
 	ret = ghci_hw_start_cpfw(gdev);
 	if (ret) {
-		/* L-29: reset the device so CPFW_CTRL.RUN and PROT_TABLE_LO.ENABLE
+		/* reset the device so CPFW_CTRL.RUN and PROT_TABLE_LO.ENABLE
 		 * do not remain active pointing at soon-to-be-freed memory. */
 		ghci_write(gdev, GHCI_REG_IRQ_ENABLE, 0);
 		pci_clear_master(gdev->pdev);
@@ -726,7 +726,7 @@ int ghci_hw_reset_and_restart(struct ghci_device *gdev)
 	/*
 	 * Advance reset_epoch under ring_lock before restarting so any
 	 * pre-reset waiter wakes and sees the reset instead of mistaking
-	 * the monotonic fence writeback for command completion (L-02/L-14).
+	 * the monotonic fence writeback for command completion.
 	 */
 	atomic64_inc(&gdev->reset_epoch);
 	ghci_hw_setup_prot(gdev);
@@ -735,7 +735,7 @@ int ghci_hw_reset_and_restart(struct ghci_device *gdev)
 	if (ret)
 		return ret;
 
-	/* L-38 / Q-5 / S-7 + 1.0 reset erratum (§5 l.746): wait for first HOST_FLUSH fence
+	/* 1.0 reset erratum (§5 l.746): wait for first HOST_FLUSH fence
 	 * using VRAM-scaled timeout so protected-VRAM scrub finishes cleanly. */
 	{
 		u64 f_epoch = 0;
@@ -758,7 +758,7 @@ int ghci_hw_reset_and_restart(struct ghci_device *gdev)
 			goto fail_stop;
 	}
 
-	/* L-19: CTRL.RESET disables DSQ event rings; re-enable them after restart. */
+	/* CTRL.RESET disables DSQ event rings; re-enable them after restart. */
 	if (gdev->has_display) {
 		ret = ghci_disp_reinit_after_reset(gdev);
 		if (ret)
@@ -770,7 +770,7 @@ int ghci_hw_reset_and_restart(struct ghci_device *gdev)
 	return 0;
 
 fail_stop:
-	/* L-16: never leave gdev->running == true if MMU / fault log setup failed. */
+	/* never leave gdev->running == true if MMU / fault log setup failed. */
 	mutex_lock(&gdev->ring_lock);
 	ghci_cp_stop(gdev);
 	mutex_unlock(&gdev->ring_lock);
@@ -813,7 +813,7 @@ irqreturn_t ghci_irq_handler(int irq, void *arg)
 	if (!status)
 		return IRQ_NONE;
 
-	/* L-19: W1C clear IRQ_STATUS BEFORE draining display/event rings so
+	/* W1C clear IRQ_STATUS BEFORE draining display/event rings so
 	 * events arriving during the drain re-assert IRQ_STATUS cleanly.
 	 * KMS-1: Read back IRQ_STATUS to flush the posted PCIe W1C write; the
 	 * MMIO read completion guarantees prior device DMA writes are visible
@@ -924,7 +924,7 @@ static int ghci_hw_enable_mmu(struct ghci_device *gdev)
 			init_bytes);
 		return -ENOMEM;
 	}
-	/* L-17: record and honor init_pt_align and table_page_align (§11.2). */
+	/* record and honor init_pt_align and table_page_align (§11.2). */
 	gdev->init_pt_bytes = init_bytes;
 	gdev->init_pt_align = max_t(u32, init_align, PAGE_SIZE);
 	gdev->table_page_bytes = tbl_bytes ? tbl_bytes : PAGE_SIZE;
@@ -976,7 +976,7 @@ int ghci_hw_init(struct ghci_device *gdev)
 	atomic64_set(&gdev->reset_epoch, 0);
 	atomic64_set(&gdev->force_reset_epoch, -1);
 
-	/* L-34 & L-35: Initialize VM lists and locks BEFORE any goto fail path
+	/* & Initialize VM lists and locks BEFORE any goto fail path
 	 * can reach ghci_hw_fini() -> ghci_vm_reap_zombies(). */
 	INIT_LIST_HEAD(&gdev->vm_list);
 	INIT_LIST_HEAD(&gdev->zombie_vm_list);
@@ -1051,7 +1051,7 @@ int ghci_hw_init(struct ghci_device *gdev)
 		goto fail;
 
 	/* One fence must be written before anything else is trusted.
-	 * L-38 / Q-5 / S-7: size timeout from MEM_VRAM_SIZE for protected scrub. */
+	 * size timeout from MEM_VRAM_SIZE for protected scrub. */
 	{
 		u64 f_epoch = 0;
 		u64 f_seq = ghci_ring_emit_fence_epoch(gdev, &f_epoch);
@@ -1147,7 +1147,7 @@ fail:
 
 void ghci_hw_fini(struct ghci_device *gdev)
 {
-	/* L-16: if an earlier reset already failed, never free GPU DMA memory. */
+	/* if an earlier reset already failed, never free GPU DMA memory. */
 	if (!gdev->reset_failed && ghci_cp_stop(gdev)) {
 		ghci_vm_reap_zombies(gdev);
 		ghci_free_memory(gdev);

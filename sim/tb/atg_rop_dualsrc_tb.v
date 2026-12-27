@@ -6,7 +6,7 @@
  */
 
 /*
- * atg_rop_dualsrc_tb: Unit testbench for Dual Source Blending (ws002-p002).
+ * atg_rop_dualsrc_tb: Unit testbench for Dual Source Blending.
  *
  * Verifies:
  *   1. Blend factors SRC1_COLOR (15), ONE_MINUS_SRC1_COLOR (16),

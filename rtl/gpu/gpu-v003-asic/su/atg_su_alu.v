@@ -10,7 +10,7 @@
  * lanes: add/sub, shifts, bitwise logic, Boolean compares (all ones/0),
  * Zbb min/max/andn/orn/xnor, sel (bitwise multiplexer), and lui/movi.
  *
- * Real 6-stage physical pipeline (ws001-p010):
+ * Real 6-stage physical pipeline:
  *   Stage 1 (EX1): Operand latching, bitwise logic, operand prep for add/sub and shift
  *   Stage 2 (EX2): 33-bit addition and subtraction (am_addsub)
  *   Stage 3 (EX3): 33-bit barrel shifter (am_shift) and comparison logic

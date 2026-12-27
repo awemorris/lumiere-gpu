@@ -8,7 +8,7 @@
 /*
  * atg_tu_cube_texel: a texel of a cube face's bilinear footprint (i, j in
  * [−1, n]): {face, i, j} on the face; beyond one edge the adjacent face's
- * texel. Delegates to atg_tu_cube_edge (Phase 005 / ws002-p005).
+ * texel. Delegates to atg_tu_cube_edge.
  */
 
 `timescale 1ns / 1ps

@@ -64,7 +64,7 @@ module atg_dc_tgen #(
 	(* max_fanout = 16 *) output reg underflow_toggle,
 	output wire [11:0] line,
 	output wire [11:0] line_p2,
-	/* Extended WSI / VRR ports (ws002-p010) */
+	/* Extended WSI / VRR ports */
 	input wire vrr_en,
 	input wire flip_ready,
 	input wire [11:0] vrr_vmax,

@@ -8,7 +8,7 @@
 /*
  * atg_cp_mesh_tb: Unit test for CP CMD_DRAW_MESH_TASKS (0x2A) command
  * decoding, payload dispatch to STATE/GRID registers, dependency tracking,
- * and mesh shader workgroup kick (Phase 003, ws004-p003).
+ * and mesh shader workgroup kick.
  */
 
 `timescale 1ns / 1ps

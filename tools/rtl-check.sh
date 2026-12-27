@@ -9,7 +9,7 @@
 #   holdreg    yosys proc of the file: a register assigned in an async-reset
 #              always but not in its reset branch (Vivado 29-358, 8-7137)
 #   multiproc  a register that several async-reset always blocks drive
-#   arith      plan/tools/arith-lint.py --top MODULE (skipped without it)
+#   arith      $ARITH_LINT --list --top MODULE (skipped when ARITH_LINT is unset)
 #   sim        sim/run.sh MODULE:ku when sim/tb/MODULE_tb.v exists (iverilog
 #              -Wall: any warning fails; sim/run.sh reads include/atg_config.vh
 #              itself); -n leaves it out
@@ -140,10 +140,11 @@ if [ -s "$out/log/multiproc.txt" ]; then s=FAIL; else s=ok; fi
 report multiproc "$(echo $files)" $s "$out/log/multiproc.txt"
 
 # arith-lint.
-if [ -f plan/tools/arith-lint.py ]; then
+ARITH_LINT=${ARITH_LINT:-}
+if [ -n "$ARITH_LINT" ] && [ -f "$ARITH_LINT" ]; then
 	for m in $mods; do
 		wait_slot
-		( /usr/bin/python3 plan/tools/arith-lint.py --list --top "$m" >"$out/log/arith-$m.log" 2>&1; echo $? >"$out/log/arith-$m.log.rc" ) &
+		( /usr/bin/python3 "$ARITH_LINT" --list --top "$m" >"$out/log/arith-$m.log" 2>&1; echo $? >"$out/log/arith-$m.log.rc" ) &
 	done
 	wait
 	for m in $mods; do
@@ -151,7 +152,7 @@ if [ -f plan/tools/arith-lint.py ]; then
 		report arith "$m" $s "$out/log/arith-$m.log"
 	done
 else
-	echo "rtl-check: arith skipped (no plan/tools/arith-lint.py)"
+	echo "rtl-check: arith skipped (ARITH_LINT unset or not found)"
 fi
 
 # iverilog through the testbench of the module.

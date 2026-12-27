@@ -8,7 +8,7 @@
 /*
  * atg_ghci_tb: verification testbench for GHCI 1.0 MMIO architecture,
  * host STATE MMIO elimination, and structured command packets
- * (Phase 007 / ws001-p007).
+ *.
  */
 
 `timescale 1ns / 1ps

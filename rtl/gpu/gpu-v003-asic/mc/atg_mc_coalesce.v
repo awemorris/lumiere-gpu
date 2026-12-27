@@ -6,7 +6,7 @@
  */
 
 /*
- * atg_mc_coalesce: Memory Controller AXI Burst Coalescer (ws001-p027).
+ * atg_mc_coalesce: Memory Controller AXI Burst Coalescer.
  *
  * Monitors incoming single-line requests (from clients or LLC) and
  * merges consecutive line accesses into multi-beat AXI bursts (up to

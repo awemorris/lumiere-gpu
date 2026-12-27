@@ -536,7 +536,7 @@ wire [63:0] addr_ext = {addr_hi_cy ? cur_base_hi_p1 : cur_base_hi, addr};
 wire xline_w = osum_w[LINE_SHIFT] && (osum_w[LINE_SHIFT-1:0] != {LINE_SHIFT{1'b0}});
 
 	/*
-	 * Multi-stream line buffer (Phase 032):
+	 * Multi-stream line buffer:
 	 * 4 streams (s = k_r[1:0]), 8 entries per stream (32 entries total).
 	 * Data stored in 32 slices of 8-bit x 32-entry Distributed RAMs with
 	 * dedicated per-slice registered addresses and outputs (Rule 4 & Rule 2).

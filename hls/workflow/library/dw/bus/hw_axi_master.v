@@ -20,7 +20,7 @@
  * responses: the receiver takes rsp_valid when it comes.  R is always
  * ready; B waits for a cycle in which no read response is made.
  *
- * IDs (ws288 p039): each request names one of NID AXI IDs (req_id; the MC
+ * IDs: each request names one of NID AXI IDs (req_id; the MC
  * uses one per destination, docs/ghci.md section 11.2).  The bursts of one
  * ID are answered in order (AXI), reads and writes separately; those of
  * different IDs may be answered in any order, and the read beats of

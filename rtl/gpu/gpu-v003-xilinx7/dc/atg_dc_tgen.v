@@ -62,7 +62,7 @@ input wire [31:0] px_data,
 	output reg vsync_toggle,
 	output reg underflow_toggle,
 output wire [11:0] line,
-	/* Extended WSI / VRR ports (ws002-p010) */
+	/* Extended WSI / VRR ports */
 input wire vrr_en,
 input wire flip_ready,
 input wire [11:0] vrr_vmax,

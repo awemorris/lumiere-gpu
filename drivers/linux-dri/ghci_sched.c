@@ -86,7 +86,7 @@ static struct dma_fence *ghci_sched_run_job(struct drm_sched_job *sched_job)
 		return ghci_init_aborted_fence(gdev, hf, -ECANCELED);
 	}
 
-	/* L-35: Lock order is vm_comp_lock -> ring_lock so vm_comp_buf is
+	/* Lock order is vm_comp_lock -> ring_lock so vm_comp_buf is
 	 * serialized across fence waits against concurrent VRAM clears. */
 	if (is_bind)
 		mutex_lock(&gdev->vm_comp_lock);
@@ -107,7 +107,7 @@ static struct dma_fence *ghci_sched_run_job(struct drm_sched_job *sched_job)
 		ret = ghci_vm_emit_bind_locked(gdev, job, &unretired_on_ring);
 		if (ret) {
 			job->bind_failed = true;
-			/* L-15: do not blame VM GUILTY for transient or
+			/* do not blame VM GUILTY for transient or
 			 * non-client errors (-ETIMEDOUT/-ECANCELED/-ENODEV/-ENOMEM). */
 			if (ret != -ETIMEDOUT && ret != -ECANCELED &&
 			    ret != -ENODEV && ret != -ENOMEM && ret != -ENOSPC)
@@ -140,7 +140,7 @@ static struct dma_fence *ghci_sched_run_job(struct drm_sched_job *sched_job)
 		/*
 		 * Reserve full job + fence + worst-case wrap padding upfront
 		 * whenever it fits in the ring so the entire job is atomic
-		 * (all-or-nothing, L-02).
+		 * (all-or-nothing).
 		 */
 		if (est_dwords + 256ULL < gdev->ring_dwords) {
 			ret = ghci_ring_wait_room_locked(gdev,
@@ -151,7 +151,7 @@ static struct dma_fence *ghci_sched_run_job(struct drm_sched_job *sched_job)
 			u32 p[3];
 			u32 plen = 0;
 
-			/* L-07: GHCI 1.0 rule 6 requires CMD_END_RENDER_PASS
+			/* GHCI 1.0 rule 6 requires CMD_END_RENDER_PASS
 			 * before leaving a client session (no-op if no RP open). */
 			if (need_end_rp)
 				p[plen++] = GHCI_MAKE_HEADER(GHCI_CMD_END_RENDER_PASS, 1, 0);
@@ -169,7 +169,7 @@ static struct dma_fence *ghci_sched_run_job(struct drm_sched_job *sched_job)
 		}
 
 		/*
-		 * L-07 (Claude v5 §4 #1): invalidate the 4 VA-tagged unit
+		 * Invalidate the 4 VA-tagged unit
 		 * caches after any VM_BIND unmap without forcing a disruptive
 		 * CMD_BIND_SESSION that would reset client state.
 		 */
@@ -195,7 +195,7 @@ static struct dma_fence *ghci_sched_run_job(struct drm_sched_job *sched_job)
 			ret = ghci_ring_emit_locked(gdev, bar, ARRAY_SIZE(bar));
 			if (!ret) {
 				unretired_on_ring = true;
-				/* Clear only after barrier is actually emitted (N-2 addendum). */
+				/* Clear only after barrier is actually emitted (addendum). */
 				WRITE_ONCE(vm->needs_cache_inval, false);
 			}
 		}
@@ -229,7 +229,7 @@ static struct dma_fence *ghci_sched_run_job(struct drm_sched_job *sched_job)
 		}
 
 		/*
-		 * L-07 / N-5: GHCI 1.0 fault-vs-fence sequence (§10 l.2388):
+		 * GHCI 1.0 fault-vs-fence sequence (§10 l.2388):
 		 * emit BOTTOM-of-pipe (stage = 2) then TOP-of-pipe (stage = 0)
 		 * host-PA CMD_WRITE_TIMESTAMP packets before the job fence so
 		 * rendering drains and asynchronous faults latch before fence.
@@ -257,7 +257,7 @@ static struct dma_fence *ghci_sched_run_job(struct drm_sched_job *sched_job)
 
 	if (ret) {
 		/*
-		 * L-02 & L-36: escalate to whole-device reset ONLY if unretired
+		 * & escalate to whole-device reset ONLY if unretired
 		 * packets remain in the ring (e.g. timed-out wait or mid-stream
 		 * failure). Clean non-OK VM_BIND completion statuses (INVALID_SESSION,
 		 * COLLISION, NO_GRANT, PROTECTED_MISMATCH) leave the ring clean
@@ -347,12 +347,12 @@ static void ghci_recover_impl(struct ghci_device *gdev,
 		mutex_unlock(&gdev->reset_lock);
 		return;
 	}
-	/* L-39: Mark recovery active so ghci_vm_release() called from free_job
+	/* Mark recovery active so ghci_vm_release called from free_job
 	 * during drm_sched_stop() defers straight to zombie_vm_list without
 	 * stalling on CMD_SESSION_CLOSE or queueing a duplicate second reset. */
 	WRITE_ONCE(gdev->in_recovery, true);
 
-	/* L-03: pass bad_job so drm_sched returns it to pending_list for free_job. */
+	/* pass bad_job so drm_sched returns it to pending_list for free_job. */
 	drm_sched_stop(&gdev->sched, bad_job);
 	ghci_sched_stop_poll(gdev);
 
@@ -368,7 +368,7 @@ static void ghci_recover_impl(struct ghci_device *gdev,
 
 	spin_lock_irqsave(&gdev->sched.job_list_lock, flags);
 	/*
-	 * L-15: for a Session 0 fault with no timed-out bad_job, do NOT
+	 * for a Session 0 fault with no timed-out bad_job, do NOT
 	 * arbitrarily blame the first job in pending_list as GUILTY; mark
 	 * affected in-flight VMs INNOCENT unless fault_session or bad_job
 	 * positively identifies the guilty VM.
@@ -389,14 +389,14 @@ static void ghci_recover_impl(struct ghci_device *gdev,
 	ghci_hw_log_fault(gdev, bad_job ? "job timeout" : "device fault");
 
 	ret = ghci_hw_reset_and_restart(gdev);
-	/* L-39: Clear any reset request targeting the now-superseded epoch. */
+	/* Clear any reset request targeting the now-superseded epoch. */
 	atomic64_set(&gdev->force_reset_epoch, -1);
 
 	/*
-	 * N-3: Abort/signal all pre-reset fences immediately after CTRL.RESET
+	 * Abort/signal all pre-reset fences immediately after CTRL.RESET
 	 * completes (BEFORE ghci_vm_replay_all's GFP_KERNEL allocations) so
 	 * memory reclaim during replay can never block waiting on an old fence
-	 * while preserving L-02 (fences signal only after CTRL.RESET finishes).
+	 * while preserving (fences signal only after CTRL.RESET finishes).
 	 */
 	ghci_fence_abort_all(gdev, -EIO);
 	wake_up_all(&gdev->fence_wq);
@@ -430,7 +430,7 @@ void ghci_sched_recover(struct ghci_device *gdev)
 
 void ghci_sched_recover_epoch(struct ghci_device *gdev, u64 epoch)
 {
-	/* L-39: Skip redundant recovery if another path already reset past epoch. */
+	/* Skip redundant recovery if another path already reset past epoch. */
 	ghci_recover_impl(gdev, NULL, true, epoch);
 }
 
@@ -442,7 +442,7 @@ static enum drm_gpu_sched_stat ghci_sched_timedout_job(struct drm_sched_job *sch
 	/*
 	 * In polled mode a job might have actually completed just before the
 	 * timeout fired; advance fences before declaring a hang.
-	 * L-33: NEVER call drm_sched_stop()/drm_sched_start() without a hardware
+	 * NEVER call drm_sched_stop/drm_sched_start without a hardware
 	 * reset (that cancels all other in-flight jobs while GPU still uses
 	 * their BOs/VMAs!). Simply re-insert the completed job at the head of
 	 * pending_list and restart the scheduler wqueue so free_job runs.
@@ -469,7 +469,7 @@ static void ghci_job_cleanup_payload(struct ghci_job *job)
 {
 	u32 i;
 
-	/* L-22: if a committed VM_BIND job failed on HW, roll back added VMAs;
+	/* if a committed VM_BIND job failed on HW, roll back added VMAs;
 	 * otherwise unlink added_vmas so future VMA frees never dangle. */
 	if (job->type == GHCI_JOB_VM_BIND && job->bind_committed && job->vm) {
 		if (job->bind_failed)
@@ -478,7 +478,7 @@ static void ghci_job_cleanup_payload(struct ghci_job *job)
 			ghci_vm_bind_detach_added(job->vm, job);
 	}
 
-	/* Release L-05 protected-map reservations if VM_BIND failed pre-commit. */
+	/* Release protected-map reservations if VM_BIND failed pre-commit. */
 	if (job->type == GHCI_JOB_VM_BIND && !job->bind_committed &&
 	    job->bos && job->bind_ops) {
 		u32 map_idx = 0;
@@ -546,7 +546,7 @@ void ghci_sched_process_fault(struct ghci_device *gdev)
 	{
 		s64 req_epoch = atomic64_xchg(&gdev->force_reset_epoch, -1);
 
-		/* L-39: Ignore stale reset requests from a superseded epoch. */
+		/* Ignore stale reset requests from a superseded epoch. */
 		if (req_epoch >= 0 &&
 		    req_epoch == atomic64_read(&gdev->reset_epoch)) {
 			ghci_recover(gdev, NULL);
@@ -575,7 +575,7 @@ void ghci_sched_process_fault(struct ghci_device *gdev)
 			u32 rfi;
 
 			if (seq != gdev->fault_seq) {
-				/* L-20: resync fault ring if entries overwrote fault_seq. */
+				/* resync fault ring if entries overwrote fault_seq. */
 				if (seq > gdev->fault_seq) {
 					u64 max_seq = seq;
 					u32 k;
@@ -628,7 +628,7 @@ void ghci_sched_process_fault(struct ghci_device *gdev)
 			struct ghci_vm *vm = ghci_vm_lookup_session(gdev, s);
 
 			if (vm) {
-				/* L-20: ignore stale gpu-1.0 duplicate records
+				/* ignore stale gpu-1.0 duplicate records
 				 * written before this VM opened its session. */
 				if (fault_max_seq[s] == U64_MAX ||
 				    fault_max_seq[s] > READ_ONCE(vm->min_fault_seq)) {
@@ -691,7 +691,7 @@ static enum hrtimer_restart ghci_poll_timer_fn(struct hrtimer *timer)
 		ghci_fence_process(gdev);
 		wake_up_all(&gdev->fence_wq);
 	}
-	/* L-19: drain display events and wake disp_wq in polled mode too. */
+	/* drain display events and wake disp_wq in polled mode too. */
 	if (irq_stat & GHCI_IRQ_DISPLAY) {
 		ghci_disp_poll_all(gdev);
 		wake_up_all(&gdev->disp_wq);

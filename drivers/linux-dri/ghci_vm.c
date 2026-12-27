@@ -26,16 +26,16 @@
 
 #include "ghci_drv.h"
 
-/* L-37(b): Stall threshold kept strictly above GHCI_JOB_TIMEOUT_MS (5 s) / WDT. */
+/* Stall threshold kept strictly above GHCI_JOB_TIMEOUT_MS (5 s) / WDT. */
 #define GHCI_VM_OPEN_WAIT_MS	10000u
 #define GHCI_KVA_CLEAR_BASE	GHCI_VA_START
 #define GHCI_KVA_CLEAR_CHUNK	(16ULL << 20)
-/* N-1: Cap MMU map segments to 32 MiB so each segment's worst-case contiguous
+/* Cap MMU map segments to 32 MiB so each segment's worst-case contiguous
  * PT allocation is <= 21 pages (84 KiB), cleanly satisfiable with GFP_KERNEL. */
 #define GHCI_MAP_SEG_MAX_BYTES	(32ULL << 20)
 
 /*
- * Per-BO protected-mapping state tracking (L-05): a BO cannot simultaneously
+ * Per-BO protected-mapping state tracking: a BO cannot simultaneously
  * have PROTECTED and non-PROTECTED mappings active on the GPU (nor can a
  * non-protected map proceed while an unmap/scrub of a protected map is still
  * pending).
@@ -116,7 +116,7 @@ struct ghci_zombie_comp_buf {
 
 int ghci_vm_init_dev(struct ghci_device *gdev)
 {
-	/* L-34: session_lock, vm_list_lock, vm_comp_lock, vm_list,
+	/* session_lock, vm_list_lock, vm_comp_lock, vm_list,
 	 * zombie_vm_list, and zombie_comp_bufs are initialized at the top of
 	 * ghci_hw_init() before any error path can reach ghci_hw_fini(). */
 	gdev->session_bitmap = BIT(0);	/* Session 0 is reserved for kernel. */
@@ -211,7 +211,7 @@ struct ghci_pt_page {
 	u32 bytes;
 	u32 session_id;
 	bool is_root;
-	bool reserved;		/* N-1: owned by prealloc reserve, not yet given to HW */
+	bool reserved;		/* owned by prealloc reserve, not yet given to HW */
 };
 
 static int ghci_pt_alloc_impl(struct ghci_device *gdev, u32 session_id,
@@ -274,7 +274,7 @@ static int ghci_pt_alloc_impl(struct ghci_device *gdev, u32 session_id,
 		u32 eff_align = align ? align : page_sz;
 		u32 alloc_sz = bytes;
 
-		/* L-17: honor alignments > PAGE_SIZE on host DMA allocations. */
+		/* honor alignments > PAGE_SIZE on host DMA allocations. */
 		if (eff_align > PAGE_SIZE)
 			alloc_sz = bytes + eff_align;
 
@@ -673,21 +673,21 @@ static int ghci_hw_session_open_impl(struct ghci_device *gdev,
 		return ret;
 
 	/* Packet is now in the ring: hardware owns init_pt & session_id until
-	 * CMD_SESSION_CLOSE + fence completes or CTRL.RESET succeeds (L-02). */
+	 * CMD_SESSION_CLOSE + fence completes or CTRL.RESET succeeds. */
 	if (can_release_hw)
 		*can_release_hw = false;
 
 	ret = ghci_fence_wait_epoch(gdev, seq, epoch, GHCI_VM_OPEN_WAIT_MS);
 	if (ret) {
 		if (ret == -ECANCELED) {
-			/* L-40(a): reset_epoch advanced; safe to release iff
+			/* reset_epoch advanced; safe to release iff
 			 * reset itself did not fail (even while restart is in flight). */
 			if (can_release_hw)
 				*can_release_hw = !READ_ONCE(gdev->reset_failed);
 			return -EIO;
 		}
 		if (ret == -ETIMEDOUT && lock_reset) {
-			/* Escalate to whole-device reset before releasing (L-39: epoch-guarded). */
+			/* Escalate to whole-device reset before releasing (epoch-guarded). */
 			ghci_sched_recover_epoch(gdev, epoch);
 			if (can_release_hw)
 				*can_release_hw = !READ_ONCE(gdev->reset_failed);
@@ -702,7 +702,7 @@ static int ghci_hw_session_open_impl(struct ghci_device *gdev,
 		if (lock_reset)
 			mutex_lock(&gdev->reset_lock);
 		if (atomic64_read(&gdev->reset_epoch) != (s64)epoch) {
-			/* L-40(b): CTRL.RESET wiped this newly opened session
+			/* CTRL.RESET wiped this newly opened session
 			 * before we registered it in gdev->sessions[]. */
 			reset_occurred = true;
 			failed = true;
@@ -717,7 +717,7 @@ static int ghci_hw_session_open_impl(struct ghci_device *gdev,
 				failed = true;
 			} else if (GHCI_FAULT_KIND(fi) != GHCI_FAULT_KIND_NONE &&
 				   fsid == 0) {
-				/* Leave Session 0 latch for fault_work (L-26). */
+				/* Leave Session 0 latch for fault_work. */
 				failed = true;
 			} else if (READ_ONCE(vm->state) != DRM_GHCI_VM_USABLE) {
 				failed = true;
@@ -787,7 +787,7 @@ int ghci_vm_close_hw_session(struct ghci_device *gdev, struct ghci_vm *vm)
 		return ret;
 
 	ret = ghci_fence_wait_epoch(gdev, seq, epoch, GHCI_VM_OPEN_WAIT_MS);
-	/* L-40(a): -ECANCELED means reset succeeded (!reset_failed), closing all sessions. */
+	/* -ECANCELED means reset succeeded (!reset_failed), closing all sessions. */
 	if (ret == 0 || (ret == -ECANCELED && !READ_ONCE(gdev->reset_failed))) {
 		vm->session_closed = true;
 		return 0;
@@ -821,7 +821,7 @@ static void ghci_vm_finish_free(struct ghci_vm *vm)
 
 /*
  * Reaps VMs whose CMD_SESSION_CLOSE timed out once CTRL.RESET has safely
- * closed all hardware sessions and returned all memory to the driver (L-02).
+ * closed all hardware sessions and returned all memory to the driver.
  */
 void ghci_vm_reap_zombies(struct ghci_device *gdev)
 {
@@ -841,7 +841,7 @@ void ghci_vm_reap_zombies(struct ghci_device *gdev)
 		ghci_vm_finish_free(vm);
 	}
 
-	/* L-43(d): Free timed-out temporary unmap completion buffers after reset. */
+	/* Free timed-out temporary unmap completion buffers after reset. */
 	list_for_each_entry_safe(zb, ztmp, &comp_bufs, node) {
 		list_del_init(&zb->node);
 		dma_free_coherent(&gdev->pdev->dev, zb->bytes, zb->cpu, zb->dma);
@@ -857,7 +857,7 @@ static void ghci_vm_release(struct kref *kref)
 	int ret = 0;
 
 	/*
-	 * L-39: If released synchronously during ghci_recover() (drm_sched_stop
+	 * If released synchronously during ghci_recover (drm_sched_stop
 	 * -> free_job), defer straight to zombie_vm_list without stalling 5s on
 	 * a wedged ring or queueing a duplicate reset.
 	 */
@@ -869,7 +869,7 @@ static void ghci_vm_release(struct kref *kref)
 		return;
 	}
 
-	/* L-42: After clean device stop / remove (!running && !hw_configured),
+	/* After clean device stop / remove (!running && !hw_configured),
 	 * hardware can no longer touch any session memory; free immediately. */
 	if (!READ_ONCE(gdev->running) && !READ_ONCE(gdev->hw_configured)) {
 		vm->session_closed = true;
@@ -881,7 +881,7 @@ static void ghci_vm_release(struct kref *kref)
 		ret = ghci_vm_close_hw_session(gdev, vm);
 
 	/*
-	 * L-02: NEVER release mapped BOs, page tables, or the session ID when
+	 * NEVER release mapped BOs, page tables, or the session ID when
 	 * CMD_SESSION_CLOSE did not complete and no reset has occurred. Defer
 	 * reclamation until CTRL.RESET completes via ghci_vm_reap_zombies().
 	 */
@@ -1015,7 +1015,7 @@ void ghci_vm_close(struct ghci_vm *vm)
 	struct ghci_device *gdev = vm->gdev;
 	bool destroy_entity = false;
 
-	/* L-10: serialize vm->destroyed + entity destroy against SUBMIT/VM_BIND. */
+	/* serialize vm->destroyed + entity destroy against SUBMIT/VM_BIND. */
 	mutex_lock(&vm->submit_lock);
 	mutex_lock(&gdev->vm_list_lock);
 	list_del_init(&vm->dev_node);
@@ -1364,7 +1364,7 @@ int ghci_vm_bind_prepare(struct ghci_vm *vm, struct drm_file *file,
 
 			exec_ops[i].vm_flags = ghci_bind_flags_to_vm_flags(op->flags);
 			/*
-			 * L-05: on CAP_PROT, protected client sessions taking
+			 * on CAP_PROT, protected client sessions taking
 			 * ownership MUST set flags[5] (§7.3, §11.6). Force
 			 * GHCI_VM_FLAG_PROTECTED from vm->protected so a user
 			 * cannot omit it and trigger a fatal Session 0 fault.
@@ -1373,7 +1373,7 @@ int ghci_vm_bind_prepare(struct ghci_vm *vm, struct drm_file *file,
 				exec_ops[i].vm_flags |= GHCI_VM_FLAG_PROTECTED;
 
 			/*
-			 * L-05: enforce per-BO PROTECTED vs non-PROTECTED
+			 * enforce per-BO PROTECTED vs non-PROTECTED
 			 * consistency before emitting CMD_VM_MAP so conflicting
 			 * mappings are rejected with -EPERM instead of raising
 			 * a fatal Session 0 INVALID_OP.
@@ -1412,7 +1412,7 @@ int ghci_vm_bind_prepare(struct ghci_vm *vm, struct drm_file *file,
 	}
 
 	/*
-	 * N-1: Pre-allocate worst-case PT pages and >4 KiB unmap completion
+	 * Pre-allocate worst-case PT pages and >4 KiB unmap completion
 	 * buffer (plus zombie record) in ioctl GFP_KERNEL context so run_job()
 	 * performs zero allocations (no GFP_ATOMIC, no post-ioctl -ENOMEM).
 	 */
@@ -1620,7 +1620,7 @@ void ghci_vm_bind_commit(struct ghci_vm *vm,
 }
 
 /*
- * L-22: Rolls back added VMAs from a failed VM_BIND job that did not complete
+ * Rolls back added VMAs from a failed VM_BIND job that did not complete
  * on hardware, preventing VMA tree divergence and premature BO release.
  */
 void ghci_vm_bind_rollback(struct ghci_vm *vm, struct ghci_job *job)
@@ -1735,12 +1735,12 @@ static int ghci_emit_vm_unmap_range(struct ghci_device *gdev, u32 session_id,
 
 		ret = ghci_fence_wait_epoch(gdev, seq, epoch, GHCI_VM_OPEN_WAIT_MS);
 		if (ret) {
-			/* L-02 & L-36: only -ETIMEDOUT leaves commands unretired on ring. */
+			/* & only -ETIMEDOUT leaves commands unretired on ring. */
 			if (ret == -ETIMEDOUT && unretired_on_ring)
 				*unretired_on_ring = true;
 			if (using_prealloc && ret == -ETIMEDOUT &&
 			    prealloc_ubuf->zombie) {
-				/* L-43(d) / N-1: Transfer pre-allocated unmap buffer
+				/* Transfer pre-allocated unmap buffer
 				 * to zombie list with zero allocation. */
 				struct ghci_zombie_comp_buf *zb = prealloc_ubuf->zombie;
 
@@ -1777,12 +1777,11 @@ static int ghci_emit_vm_unmap_range(struct ghci_device *gdev, u32 session_id,
 }
 
 /*
- * L-06 + L-24 + L-35 + L-36 + N-1 + N-4:
- * Batches up to max_batch (127) CMD_VM_MAP segments under one fence while
+ *  * Batches up to max_batch (127) CMD_VM_MAP segments under one fence while
  * reserving slot max_batch (index 127) exclusively for individual NEED_PT_MEM
  * retries so batch results comps[0..batch-1] are NEVER overwritten and already-
- * mapped segments are NEVER re-emitted into COLLISION (N-4). PT pages are
- * drawn exclusively from caller-preallocated GFP_KERNEL reserve pt_res (N-1).
+ * mapped segments are NEVER re-emitted into COLLISION. PT pages are
+ * drawn exclusively from caller-preallocated GFP_KERNEL reserve pt_res.
  */
 static int ghci_emit_vm_map_segs(struct ghci_device *gdev, u32 session_id,
 				 u32 vm_flags,
@@ -1875,7 +1874,7 @@ static int ghci_emit_vm_map_segs(struct ghci_device *gdev, u32 session_id,
 			*unretired_on_ring = false;
 
 		dma_rmb();
-		/* Inspect EVERY segment in the batch; N-4: comps[0..batch-1] is
+		/* Inspect EVERY segment in the batch; comps[0..batch-1] is
 		 * preserved untouched while individual retries use scomp (slot 127). */
 		for (b = 0; b < batch; b++) {
 			u32 st = le32_to_cpu(comps[b].status);
@@ -1895,7 +1894,7 @@ static int ghci_emit_vm_map_segs(struct ghci_device *gdev, u32 session_id,
 					u32 p[16 + 6];
 					u32 sst;
 
-					/* N-1: Zero-allocation consume from pre-allocated PT reserve. */
+					/* Zero-allocation consume from pre-allocated PT reserve. */
 					ret = ghci_pt_reserve_take(pt_res, req_bytes,
 								   &pt_pa, &pt_bytes);
 					if (ret) {
@@ -1977,7 +1976,7 @@ static int ghci_emit_vm_map_segs(struct ghci_device *gdev, u32 session_id,
 					}
 					break;
 				}
-				/* N-4: Continue scanning remaining batch entries in comps[b+1..batch-1]. */
+				/* Continue scanning remaining batch entries in comps[b+1..batch-1]. */
 				continue;
 			}
 
@@ -2010,7 +2009,7 @@ int ghci_vm_emit_bind_locked(struct ghci_device *gdev, struct ghci_job *job,
 		const struct ghci_vm_bind_op_exec *op = &job->bind_ops[i];
 
 		if (op->op == DRM_GHCI_VM_BIND_OP_MAP) {
-			/* L-06: unmap before re-map on BOTH MMU and PROT so
+			/* unmap before re-map on BOTH MMU and PROT so
 			 * flag updates do not collide in the PROT table. */
 			ret = ghci_emit_vm_unmap_range(gdev,
 						       vm->session_id,
@@ -2038,7 +2037,7 @@ int ghci_vm_emit_bind_locked(struct ghci_device *gdev, struct ghci_job *job,
 	}
 
 	/*
-	 * N-2: On a non-reset failure, unmap EVERY VA range touched by this job
+	 * On a non-reset failure, unmap EVERY VA range touched by this job
 	 * before returning so neither partially-mapped new BOs (rolled back by
 	 * ghci_vm_bind_rollback) nor removed old BOs (put by ghci_vm_free_unref_vmas)
 	 * can ever remain mapped in HW after their BO references are dropped!
@@ -2098,7 +2097,7 @@ int ghci_vm_emit_bind_locked(struct ghci_device *gdev, struct ghci_job *job,
 		}
 	}
 
-	/* L-07 / N-2 addendum: Always flag cache invalidation if any op unmapped,
+	/* Always flag cache invalidation if any op unmapped,
 	 * including on partial-failure rollback paths. */
 	if (did_unmap)
 		WRITE_ONCE(vm->needs_cache_inval, true);
@@ -2107,7 +2106,7 @@ int ghci_vm_emit_bind_locked(struct ghci_device *gdev, struct ghci_job *job,
 }
 
 /*
- * L-09: Zero-clears a newly allocated local VRAM range before handing it to a
+ * Zero-clears a newly allocated local VRAM range before handing it to a
  * user-space BO so prior owners' contents can never leak across processes.
  */
 int ghci_vm_clear_vram(struct ghci_device *gdev, u64 vram_pa, u64 size)
@@ -2135,7 +2134,7 @@ int ghci_vm_clear_vram(struct ghci_device *gdev, u64 vram_pa, u64 size)
 			u32 idx = 0;
 			u64 map_epoch;
 
-			/* N-1: Pre-allocate worst-case PT pages with GFP_KERNEL
+			/* Pre-allocate worst-case PT pages with GFP_KERNEL
 			 * OUTSIDE vm_comp_lock so clear never uses GFP_ATOMIC
 			 * and never triggers reclaim while vm_comp_lock is held. */
 			ret = ghci_pt_reserve_init_for_segs(gdev, &seg, 1,
@@ -2143,7 +2142,7 @@ int ghci_vm_clear_vram(struct ghci_device *gdev, u64 vram_pa, u64 size)
 			if (ret)
 				break;
 
-			/* L-35: Serialize vm_comp_buf against concurrent VM_BIND
+			/* Serialize vm_comp_buf against concurrent VM_BIND
 			 * and replay via vm_comp_lock -> ring_lock. */
 			mutex_lock(&gdev->vm_comp_lock);
 			mutex_lock(&gdev->ring_lock);
@@ -2156,7 +2155,7 @@ int ghci_vm_clear_vram(struct ghci_device *gdev, u64 vram_pa, u64 size)
 			}
 			clear_epoch = atomic64_read(&gdev->reset_epoch);
 
-			/* L-43(b): Clear any stale Session 0 KVA mapping first so a
+			/* Clear any stale Session 0 KVA mapping first so a
 			 * prior failed unmap never permanently wedges BO_CREATE. */
 			(void)ghci_emit_vm_unmap_range(gdev, GHCI_SESSION_KERNEL,
 						       GHCI_KVA_CLEAR_BASE,
@@ -2175,7 +2174,7 @@ int ghci_vm_clear_vram(struct ghci_device *gdev, u64 vram_pa, u64 size)
 				break;
 			}
 
-			/* L-40(c): Verify no reset wiped our Session 0 KVA mapping
+			/* Verify no reset wiped our Session 0 KVA mapping
 			 * before emitting CMD_FILL_BUFFER on Session 0. */
 			if (!READ_ONCE(gdev->running) ||
 			    atomic64_read(&gdev->reset_epoch) != (s64)map_epoch) {
@@ -2258,7 +2257,7 @@ int ghci_vm_clear_vram(struct ghci_device *gdev, u64 vram_pa, u64 size)
 	mutex_unlock(&gdev->vram_clear_lock);
 
 	if (ret == -ETIMEDOUT) {
-		/* L-39: Guard against redundant reset if epoch already advanced. */
+		/* Guard against redundant reset if epoch already advanced. */
 		ghci_sched_recover_epoch(gdev, clear_epoch);
 		ret = -EIO;
 	}
@@ -2313,8 +2312,8 @@ int ghci_vm_replay_all(struct ghci_device *gdev)
 			if (ret)
 				break;
 
-			/* N-1: Pre-allocate worst-case PT pages with GFP_KERNEL
-			 * outside vm_comp_lock (safe after N-3 fence abort). */
+			/* Pre-allocate worst-case PT pages with GFP_KERNEL
+			 * outside vm_comp_lock (safe after fence abort). */
 			ret = ghci_pt_reserve_init_for_segs(gdev, segs,
 							    num_segs, &vma_res);
 			if (ret) {
