@@ -170,6 +170,7 @@ module atg_tu_tb_run #(
 								3'd2: v3_expect[gl*128 + c*32 +: 32] = one_w;
 								3'd3, 3'd4, 3'd5: v3_expect[gl*128 + c*32 +: 32] = 32'd0;
 								3'd6: v3_expect[gl*128 + c*32 +: 32] = one_w;
+								/* Reserved swizzle code 7 acts as identity. */
 								default: v3_expect[gl*128 + c*32 +: 32] = (c == 3) ? one_w : 32'd0;
 								endcase
 							end
@@ -361,12 +362,16 @@ module atg_tu_tb_run #(
 				if (((sidx >= 10'h090 && sidx < 10'h190) ||
 				     (sidx >= 10'h200 && sidx < 10'h300)) && sidx[3:0] == 4'h6)
 					st_wdata = {sval[31:8], vk_to_ghci(sval[7:0])};
+				else if (((sidx >= 10'h090 && sidx < 10'h190) ||
+				          (sidx >= 10'h200 && sidx < 10'h300)) && sidx[3:0] == 4'h2 && sval[3:0] > 4'd13)
+					/* Clamp legacy vector mip_levels > 13 to 13. */
+					st_wdata = {sval[31:4], 4'd13};
 				else
 					st_wdata = sval;
 				if (sidx >= 10'h090 && sidx < 10'h190) begin
 					case (sidx[3:0])
 					4'h1: d_size[(sidx - 10'h090) >> 4] = sval;
-					4'h2: d_img [(sidx - 10'h090) >> 4] = sval;
+					4'h2: d_img [(sidx - 10'h090) >> 4] = (sval[3:0] > 4'd13) ? {sval[31:4], 4'd13} : sval;
 					4'h6: d_fmt [(sidx - 10'h090) >> 4] = {sval[31:8], vk_to_ghci(sval[7:0])};
 					4'h7: d_row [(sidx - 10'h090) >> 4] = sval;
 					default: ;
@@ -374,7 +379,7 @@ module atg_tu_tb_run #(
 				end else if (sidx >= 10'h200 && sidx < 10'h300) begin
 					case (sidx[3:0])
 					4'h1: d_size[16 + sidx[7:4]] = sval;
-					4'h2: d_img [16 + sidx[7:4]] = sval;
+					4'h2: d_img [16 + sidx[7:4]] = (sval[3:0] > 4'd13) ? {sval[31:4], 4'd13} : sval;
 					4'h6: d_fmt [16 + sidx[7:4]] = {sval[31:8], vk_to_ghci(sval[7:0])};
 					4'h7: d_row [16 + sidx[7:4]] = sval;
 					default: ;
@@ -423,6 +428,102 @@ module atg_tu_tb_run #(
 			gerrs = 0;
 		end
 		$fclose(fd);
+
+		/*
+		 * Directed mip levels 13 & 14 (16384x1 linear R32_UINT, nlev=15, base=0x00100000):
+		 *   plane_bytes(l) = roundup((16384 >> l) * 4, 64)
+		 *   off(0..10) = 65536+32768+...+64 = 0x1FFC0; l=11,12: +2*0x40 -> off(13) = 0x20040 (w=2)
+		 *   l=13: +0x40 -> off(14) = 0x20080 (w=1)
+		 *   mem(a) = ((a >> 2) * 0x9E3779B1) & 0xFFFFFFFF:
+		 *     L13 x=0: a=0x00120040 -> 0x00048010 * 0x9E3779B1 = 0x87141B10
+		 *     L13 x=1: a=0x00120044 -> 0x00048011 * 0x9E3779B1 = 0x254B94C1
+		 *     L14 x=0: a=0x00120080 -> 0x00048020 * 0x9E3779B1 = 0x6A8BB620
+		 */
+		while (nr < nx || busy)
+			@(negedge clk);
+		st_we = 1'b1; st_idx = 10'h090; st_wdata = 32'h0010_0000; @(negedge clk); st_we = 1'b0;
+		while (busy) @(negedge clk);
+		st_we = 1'b1; st_idx = 10'h091; st_wdata = 32'h0001_4000; @(negedge clk); st_we = 1'b0;
+		while (busy) @(negedge clk);
+		st_we = 1'b1; st_idx = 10'h092; st_wdata = 32'h0001_000F; @(negedge clk); st_we = 1'b0;
+		while (busy) @(negedge clk);
+		st_we = 1'b1; st_idx = 10'h093; st_wdata = 32'd0;        @(negedge clk); st_we = 1'b0;
+		while (busy) @(negedge clk);
+		st_we = 1'b1; st_idx = 10'h094; st_wdata = 32'd0;        @(negedge clk); st_we = 1'b0;
+		while (busy) @(negedge clk);
+		st_we = 1'b1; st_idx = 10'h095; st_wdata = 32'd0;        @(negedge clk); st_we = 1'b0;
+		while (busy) @(negedge clk);
+		st_we = 1'b1; st_idx = 10'h096; st_wdata = 32'h0000_0052; @(negedge clk); st_we = 1'b0;
+		while (busy) @(negedge clk);
+		st_we = 1'b1; st_idx = 10'h097; st_wdata = 32'd0;        @(negedge clk); st_we = 1'b0;
+		while (busy) @(negedge clk);
+
+		/* TEXF: L13 x=0, L13 x=1, L14 x=0, L14 x=1 (OOB) */
+		x_data[nx % 2048] = {
+			32'd1, 32'd0, 32'd0, 32'd0,
+			32'd1, 32'd0, 32'd0, 32'h6A8B_B620,
+			32'd1, 32'd0, 32'd0, 32'h254B_94C1,
+			32'd1, 32'd0, 32'd0, 32'h8714_1B10
+		};
+		x_last[nx % 2048] = 1'b0;
+		tx_valid = 1'b1;
+		tx_op = 8'h02;
+		tx_slot = 16'd0;
+		tx_samp_slot = 16'd0;
+		tx_vs = 1'b0;
+		tx_mask = 4'hF;
+		tx_coord = {
+			32'd0, 32'd0, 32'd14, 32'd0, 32'd1,
+			32'd0, 32'd0, 32'd14, 32'd0, 32'd0,
+			32'd0, 32'd0, 32'd13, 32'd0, 32'd1,
+			32'd0, 32'd0, 32'd13, 32'd0, 32'd0
+		};
+		tx_off = 12'd0;
+		tx_tag = nx[15:0];
+		tx_last = 1'b0;
+		nx = nx + 1;
+		@(negedge clk);
+		while (!tx_hs)
+			@(negedge clk);
+		tx_valid = 1'b0;
+		nq = nq + 1;
+
+		/* TEXB: du/dx = 2^-14 -> lam_quad = 0; bias 13.0, 14.0, 20.0 (clamped to 14), 13.0 (u=0.75 -> x=1) */
+		x_data[nx % 2048] = {
+			32'd1, 32'd0, 32'd0, 32'h254B_94C1,
+			32'd1, 32'd0, 32'd0, 32'h6A8B_B620,
+			32'd1, 32'd0, 32'd0, 32'h6A8B_B620,
+			32'd1, 32'd0, 32'd0, 32'h8714_1B10
+		};
+		x_last[nx % 2048] = 1'b1;
+		tx_valid = 1'b1;
+		tx_op = 8'h01;
+		tx_slot = 16'd0;
+		tx_samp_slot = 16'd0;
+		tx_vs = 1'b0;
+		tx_mask = 4'hF;
+		tx_coord = {
+			32'd0, 32'd0, 32'h4150_0000, 32'h3F00_0000, 32'h3F40_0000,
+			32'd0, 32'd0, 32'h41A0_0000, 32'h3F00_0000, 32'h0000_0000,
+			32'd0, 32'd0, 32'h4160_0000, 32'h3F00_0000, 32'h3880_0000,
+			32'd0, 32'd0, 32'h4150_0000, 32'h3F00_0000, 32'h0000_0000
+		};
+		tx_off = 12'd0;
+		tx_tag = nx[15:0];
+		tx_last = 1'b1;
+		nx = nx + 1;
+		@(negedge clk);
+		while (!tx_hs)
+			@(negedge clk);
+		tx_valid = 1'b0;
+		nq = nq + 1;
+
+		while (nr < nx)
+			@(negedge clk);
+		if (gerrs == 0)
+			$display("PASS atg_tu.mip15 (%0d)", LINE_BYTES);
+		errs = errs + gerrs;
+		gerrs = 0;
 		done = 1'b1;
 	end
 endmodule
