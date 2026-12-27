@@ -56,7 +56,7 @@ fi
 # route (VIVADO_FROM_SYNTH) does not read it.
 if [ -z "${VIVADO_FROM_SYNTH:-}" ]; then
 	[ -f "$root/include/atg_config.vh" ] || {
-		echo 'vivado-build: include/atg_config.vh is missing: run "make include/atg_config.vh CFG=atg3-gfx-vk10-fpga-xcku5p" at the top of the repository (or another configuration of config/)' >&2
+		echo 'vivado-build: include/atg_config.vh is missing: run "make include/atg_config.vh CFG=<name>" at the top of the repository, <name> being a configuration of config/' >&2
 		exit 1
 	}
 	echo "vivado-build: $(head -n 1 "$root/include/atg_config.vh")"

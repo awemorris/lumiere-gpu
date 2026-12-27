@@ -202,7 +202,7 @@ if {$synth} {
 		# TOP.NAME.xdc (e.g. the XCKU5P's DDR4 ports) and ip.NAME.list.
 		set cfgvh [file join $root include atg_config.vh]
 		if {![file exists $cfgvh]} {
-			error "vivado-build: ERROR: include/atg_config.vh is missing: run \"make include/atg_config.vh CFG=atg3-gfx-vk10-fpga-xcku5p\" at the top of the repository (or another configuration of config/)"
+			error "vivado-build: ERROR: include/atg_config.vh is missing: run \"make include/atg_config.vh CFG=<name>\" at the top of the repository, <name> being a configuration of config/"
 		}
 		set fh [open $cfgvh r]
 		set cfg [read $fh]

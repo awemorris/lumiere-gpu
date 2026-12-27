@@ -66,7 +66,7 @@ command -v iverilog >/dev/null || { echo "sim: no iverilog" >&2; exit 1; }
 # fails without it says how to make it.
 missing_header() {
 	[ -f include/atg_config.vh ] || \
-		echo 'sim: include/atg_config.vh is missing: run "make include/atg_config.vh CFG=atg3-gfx-vk10-fpga-xcku5p" at the top of the repository (or another configuration of config/)' >&2
+		echo 'sim: include/atg_config.vh is missing: run "make include/atg_config.vh CFG=<name>" at the top of the repository, <name> being a configuration of config/' >&2
 }
 GPU_RTL_DIR=${GPU_RTL_DIR:-rtl/gpu/gpu-v003-ultrascale+}
 LIB_RTL_DIR=${LIB_RTL_DIR:-rtl/lib/lib-v003-ultrascale+}

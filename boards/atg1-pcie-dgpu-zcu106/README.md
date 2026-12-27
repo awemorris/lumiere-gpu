@@ -76,7 +76,7 @@ Generation & Build
   ```
 - Top-level synthesis & implementation (`include/atg_config.vh` first):
   ```sh
-  make include/atg_config.vh CFG=atg3-gfx-vk10-fpga-xcku5p
+  make include/atg_config.vh CFG=<name>   # a configuration of config/
   VIVADO_IP=OUT mk/vivado-build.sh zcu106 atg_zcu106_top
   ```
   *(Note: Vivado synthesis is not run during active runs of other agents)*

@@ -438,10 +438,11 @@ Running `make` lists all supported build and simulation targets.
 
 The RTL is configured by `include/atg_config.vh`, which no target writes from
 defaults.  Generate it first from one of the configurations of `config/` (or
-from your own `config.mk`); lint, simulation and synthesis stop without it:
+from your own `config.mk`); lint, simulation and synthesis stop without it.
+`<name>` is a file of `config/` without its `.mk`:
 
 ```bash
-make include/atg_config.vh CFG=atg3-gfx-vk10-fpga-xcku5p
+make include/atg_config.vh CFG=<name>
 ```
 
 > **Note:** Simulation targets (`lint`, `sim`, `verilator`) are for behavioral

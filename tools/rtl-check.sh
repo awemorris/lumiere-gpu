@@ -49,7 +49,7 @@ for t in verilator yosys; do
 	command -v $t >/dev/null || { echo "rtl-check: no $t" >&2; exit 1; }
 done
 [ -n "${ATG_CONFIG_VH:-}" ] || [ -f include/atg_config.vh ] || {
-	echo 'rtl-check: include/atg_config.vh is missing: run "make include/atg_config.vh CFG=atg3-gfx-vk10-fpga-xcku5p" at the top of the repository (or another configuration of config/)' >&2
+	echo 'rtl-check: include/atg_config.vh is missing: run "make include/atg_config.vh CFG=<name>" at the top of the repository, <name> being a configuration of config/' >&2
 	exit 1
 }
 export LC_ALL=C TMPDIR=$root/$out

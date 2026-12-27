@@ -19,7 +19,7 @@ out=$root/build/verilator
 mkdir -p "$out"
 command -v verilator >/dev/null || { echo "verilator: not installed" >&2; exit 1; }
 [ -f include/atg_config.vh ] || {
-	echo 'verilator: include/atg_config.vh is missing: run "make include/atg_config.vh CFG=atg3-gfx-vk10-fpga-xcku5p" at the top of the repository (or another configuration of config/)' >&2
+	echo 'verilator: include/atg_config.vh is missing: run "make include/atg_config.vh CFG=<name>" at the top of the repository, <name> being a configuration of config/' >&2
 	exit 1
 }
 

@@ -191,7 +191,7 @@ The build reads `include/atg_config.vh` (also with `ENABLE_GPU=0`) and does not 
 From an empty output directory (`VIVADO_OUT`), a single command then runs DDR4 IP generation, BootROM `bootrom.hex` build, synthesis, and post-synthesis constraint verification:
 
 ```sh
-make include/atg_config.vh CFG=atg3-gfx-vk10-fpga-xcku5p
+make include/atg_config.vh CFG=<name>   # a configuration of config/
 VIVADO_SYNTH_ONLY=1 VIVADO_OUT=build/vivado/mp1_synth \
     mk/vivado-build.sh soc-mp1-xcku5p moonphaser_xcku5p_top
 ```

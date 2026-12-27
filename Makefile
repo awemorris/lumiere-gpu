@@ -180,7 +180,7 @@ endif
 # missing one is an error.
 ifeq ($(CONFIG_MK_SRC),config.mk.template)
 include/atg_config.vh:
-	@echo 'include/atg_config.vh is missing: run "make include/atg_config.vh CFG=atg3-gfx-vk10-fpga-xcku5p" at the top of the repository (or another configuration of config/)' >&2
+	@echo 'include/atg_config.vh is missing: run "make include/atg_config.vh CFG=<name>" at the top of the repository, <name> being a configuration of config/' >&2
 	@exit 1
 else
 include/atg_config.vh: $(CONFIG_MK_SRC) $(wildcard config/base/*.mk) $(CFG_DEP)
