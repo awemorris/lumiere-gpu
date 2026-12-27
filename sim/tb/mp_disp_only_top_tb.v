@@ -445,13 +445,13 @@ module mp_disp_only_top_tb;
 		if (!dut.prst_n) begin
 			prev_uf_tog <= 1'b0;
 		end else begin
-			if (dut.g_gpu.u_gpu.g_dc.dc.underflow_toggle !== prev_uf_tog) begin
+			if (dut.g_gpu.u_gpu.g_dc.g_dc_inst[0].dc.underflow_toggle !== prev_uf_tog) begin
 				underflow_edges = underflow_edges + 1;
-				prev_uf_tog <= dut.g_gpu.u_gpu.g_dc.dc.underflow_toggle;
+				prev_uf_tog <= dut.g_gpu.u_gpu.g_dc.g_dc_inst[0].dc.underflow_toggle;
 			end
-			if (track_b6_fifo && dut.g_gpu.u_gpu.g_dc.dc.tgen.de) begin
-				if (integer'(dut.g_gpu.u_gpu.g_dc.dc.px_fifo_count) < b6_fifo_min)
-					b6_fifo_min = integer'(dut.g_gpu.u_gpu.g_dc.dc.px_fifo_count);
+			if (track_b6_fifo && dut.g_gpu.u_gpu.g_dc.g_dc_inst[0].dc.tgen.de) begin
+				if (integer'(dut.g_gpu.u_gpu.g_dc.g_dc_inst[0].dc.px_fifo_count) < b6_fifo_min)
+					b6_fifo_min = integer'(dut.g_gpu.u_gpu.g_dc.g_dc_inst[0].dc.px_fifo_count);
 			end
 		end
 	end
@@ -761,17 +761,17 @@ module mp_disp_only_top_tb;
 		wait_cpu_status(CPU_ST_PASS, 1000000, "cpu_finish");
 
 		/* B5: Check underrun, scanout errors, DDR error recorder */
-		if (dut.g_gpu.u_gpu.g_dc.dc.regs.st_underflow !== 1'b0 ||
-		    dut.g_gpu.u_gpu.g_dc.dc.regs.st_rd_err    !== 1'b0 ||
-		    dut.g_gpu.u_gpu.g_dc.dc.regs.st_rec_err   !== 1'b0 ||
-		    dut.g_gpu.u_gpu.g_dc.dc.regs.st_bad       !== 1'b0 ||
+		if (dut.g_gpu.u_gpu.g_dc.g_dc_inst[0].dc.regs.st_underflow !== 1'b0 ||
+		    dut.g_gpu.u_gpu.g_dc.g_dc_inst[0].dc.regs.st_rd_err    !== 1'b0 ||
+		    dut.g_gpu.u_gpu.g_dc.g_dc_inst[0].dc.regs.st_rec_err   !== 1'b0 ||
+		    dut.g_gpu.u_gpu.g_dc.g_dc_inst[0].dc.regs.st_bad       !== 1'b0 ||
 		    underflow_edges != 0 ||
 		    dut.u_ddr_err_rec.memerr_stat_o !== 32'd0) begin
 			$display("FAIL B5 error registers: st_uf=%b st_rd=%b st_rec=%b st_bad=%b uf_edges=%0d memerr=%08x",
-			         dut.g_gpu.u_gpu.g_dc.dc.regs.st_underflow,
-			         dut.g_gpu.u_gpu.g_dc.dc.regs.st_rd_err,
-			         dut.g_gpu.u_gpu.g_dc.dc.regs.st_rec_err,
-			         dut.g_gpu.u_gpu.g_dc.dc.regs.st_bad,
+			         dut.g_gpu.u_gpu.g_dc.g_dc_inst[0].dc.regs.st_underflow,
+			         dut.g_gpu.u_gpu.g_dc.g_dc_inst[0].dc.regs.st_rd_err,
+			         dut.g_gpu.u_gpu.g_dc.g_dc_inst[0].dc.regs.st_rec_err,
+			         dut.g_gpu.u_gpu.g_dc.g_dc_inst[0].dc.regs.st_bad,
 			         underflow_edges, dut.u_ddr_err_rec.memerr_stat_o);
 			$fatal(1, "B5 failed");
 		end
