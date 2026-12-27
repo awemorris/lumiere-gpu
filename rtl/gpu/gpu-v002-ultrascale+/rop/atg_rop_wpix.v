@@ -472,9 +472,9 @@ module atg_rop_wpix #(
 			we_fmts1_r    <= (MRT_COUNT > 4) && st_we && (st_idx == GHCI_S_RT_FORMATS1 || st_idx == 9'h08E);
 			we_kc8_r      <= (ENABLE_FBLEND != 0) && st_we && (st_idx == GHCI_S_BLEND_CONST);
 			we_rop_ctrl_r <= (ENABLE_FBLEND != 0) && st_we && (st_idx == GHCI_S_ROP_CTRL);
-			we_wm0_r      <= (ENABLE_FBLEND != 0 || ENABLE_PACK != 0) && st_we && (st_idx == GHCI_S_WRITE_MASK);
-			we_wm0_hi_r   <= (ENABLE_FBLEND != 0 || ENABLE_PACK != 0) && (MRT_COUNT > 4) && st_we && (st_idx == GHCI_S_WRITE_MASK) && (st_wdata[31:16] != 16'd0);
-			we_wm1_r      <= (ENABLE_FBLEND != 0 || ENABLE_PACK != 0) && (MRT_COUNT > 4) && st_we && (st_idx == GHCI_S_WRITE_MASK1);
+			we_wm0_r      <= st_we && (st_idx == GHCI_S_WRITE_MASK);
+			we_wm0_hi_r   <= (MRT_COUNT > 4) && st_we && (st_idx == GHCI_S_WRITE_MASK) && (st_wdata[31:16] != 16'd0);
+			we_wm1_r      <= (MRT_COUNT > 4) && st_we && (st_idx == GHCI_S_WRITE_MASK1);
 			we_ms_r       <= (ENABLE_MSAA != 0) && st_we && (st_idx == GHCI_S_MS_CTRL);
 `else
 			we_base_b0[0]   <= st_we_d1[0] && (st_idx_d1[0] == GHCI_S_RT_BASE);
