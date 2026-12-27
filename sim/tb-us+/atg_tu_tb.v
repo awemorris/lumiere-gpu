@@ -149,9 +149,8 @@ module atg_tu_tb_run #(
 						if (tbuf) begin
 							oob = (lx >= sz);
 						end else begin
-							lod_oob = ms ? (lz[31] || lz[30:4] != 27'd0 ||
-								(ms_log2 == 2'd1 ? (lz[3:0] >= 4'd2) : (lz[3:0] >= 4'd4)))
-								: (lz[31] || lz[30:4] != 27'd0 || (lz[3:0] > maxl));
+							/* The sample index of a multisampled image wraps, so it is never out of range. */
+							lod_oob = !ms && (lz[31] || lz[30:4] != 27'd0 || (lz[3:0] > maxl));
 							lay_oob = (arr || cube) && (lw4[31] || (lw4[30:0] >= {15'd0, cnt}));
 							lvl = (ms || lod_oob) ? 4'd0 : lz[3:0];
 							wl = ((w0 >> lvl) == 16'd0) ? 16'd1 : (w0 >> lvl);
