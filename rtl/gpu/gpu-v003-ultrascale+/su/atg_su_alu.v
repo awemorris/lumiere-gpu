@@ -380,7 +380,7 @@ module atg_su_alu #(
 	reg [4:0]        s2_op;
 	reg [NPHYS*33-1:0] s2_d;
 	reg [DW-1:0] s2_la, s2_lb;
-	reg [DW-1:0] s2_and, s2_or, s2_xor, s2_andn, s2_orn, s2_xnor, s2_sel, s2_movi;
+	reg [DW-1:0] s2_logic;
 	reg [DW-1:0] s2_sv;
 	reg [NPHYS-1:0] s2_sra;
 	reg [NPHYS*5-1:0] s2_amt;
@@ -417,20 +417,22 @@ module atg_su_alu #(
 			s2_d    <= s2_d_comb;
 			s2_la   <= s1_la;
 			s2_lb   <= s1_lb;
-			s2_and  <= s1_la & s1_lb;
-			s2_or   <= s1_la | s1_lb;
-			s2_xor  <= s1_la ^ s1_lb;
-			s2_andn <= s1_la & ~s1_lb;
-			s2_orn  <= s1_la | ~s1_lb;
-			s2_xnor <= ~(s1_la ^ s1_lb);
-			s2_sel  <= (s1_la & s1_lb) | (~s1_la & s1_lc);
+			case (s1_op)
+			ATG_ALU_AND:  s2_logic <= s1_la & s1_lb;
+			ATG_ALU_OR:   s2_logic <= s1_la | s1_lb;
+			ATG_ALU_XOR:  s2_logic <= s1_la ^ s1_lb;
+			ATG_ALU_ANDN: s2_logic <= s1_la & ~s1_lb;
+			ATG_ALU_ORN:  s2_logic <= s1_la | ~s1_lb;
+			ATG_ALU_XNOR: s2_logic <= ~(s1_la ^ s1_lb);
+			ATG_ALU_SEL:  s2_logic <= (s1_la & s1_lb) | (~s1_la & s1_lc);
+			default:      s2_logic <= {NPHYS{s1_movi_w}};
+			endcase
 			s2_sra  <= s1_sra;
 			s2_amt  <= s1_amt;
 `ifdef SYNTH_KINTEX7
 			for (i2 = 0; i2 < NPHYS; i2 = i2 + 1) begin : blk_s2_sv
 				reg [31:0] la_r;
 				la_r = rev(s1_la[i2*32 +: 32]);
-				s2_movi[i2*32 +: 32]      <= s1_movi_w;
 				s2_sv[i2*32 +: 16]        <= s1_is_sll_lo[i2] ? la_r[15:0]  : s1_la[i2*32 +: 16];
 				s2_sv[i2*32 + 16 +: 16]   <= s1_is_sll_hi[i2] ? la_r[31:16] : s1_la[i2*32 + 16 +: 16];
 			end
@@ -438,7 +440,6 @@ module atg_su_alu #(
 			for (i2 = 0; i2 < NPHYS; i2 = i2 + 1) begin : blk_s2_sv
 				reg [31:0] la_r;
 				la_r = rev(s1_la[i2*32 +: 32]);
-				s2_movi[i2*32 +: 32]      <= s1_movi_w;
 				s2_sv[i2*32 +: 16]        <= s1_is_sll_lo[i2] ? la_r[15:0]  : s1_la[i2*32 +: 16];
 				s2_sv[i2*32 + 16 +: 16]   <= s1_is_sll_hi[i2] ? la_r[31:16] : s1_la[i2*32 + 16 +: 16];
 			end
@@ -449,7 +450,6 @@ module atg_su_alu #(
 				s2_op_lane[i2*5 +: 5]     <= s1_op;
 				s2_la31_r[i2*2 +: 2]      <= {2{s1_la[i2*32 + 31]}};
 				s2_lb31_r[i2*2 +: 2]      <= {2{s1_lb[i2*32 + 31]}};
-				s2_movi[i2*32 +: 32]      <= s1_movi_w;
 				for (j2 = 0; j2 < 8; j2 = j2 + 1) begin
 					s2_sra_n[i2*8 + j2]         <= s1_sra[i2];
 					s2_amt_n[i2*40 + j2*5 +: 5] <= s1_amt[i2*5 +: 5];
@@ -532,7 +532,7 @@ module atg_su_alu #(
 	reg [DW-1:0] s3_d;
 	reg [DW-1:0] s3_la, s3_lb;
 	reg [NPHYS*16-1:0] s3_slt, s3_ltu;
-	reg [DW-1:0] s3_and, s3_or, s3_xor, s3_andn, s3_orn, s3_xnor, s3_sel, s3_movi;
+	reg [DW-1:0] s3_logic;
 
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
@@ -555,14 +555,7 @@ module atg_su_alu #(
 		if (en_s3) begin
 			s3_la    <= s2_la;
 			s3_lb    <= s2_lb;
-			s3_and   <= s2_and;
-			s3_or    <= s2_or;
-			s3_xor   <= s2_xor;
-			s3_andn  <= s2_andn;
-			s3_orn   <= s2_orn;
-			s3_xnor  <= s2_xnor;
-			s3_sel   <= s2_sel;
-			s3_movi  <= s2_movi;
+			s3_logic <= s2_logic;
 			for (i3 = 0; i3 < NPHYS; i3 = i3 + 1) begin
 `ifdef SYNTH_KINTEX7
 				s3_op_lane[i3*5 +: 5] <= s2_op;
@@ -613,20 +606,20 @@ module atg_su_alu #(
 				ATG_ALU_SLL:  s4_res_comb[i4*32 + j4*2 +: 2] = {s3_sh[i4*32 + 31 - (j4*2 + 1)], s3_sh[i4*32 + 31 - j4*2]};
 				ATG_ALU_SLT:  s4_res_comb[i4*32 + j4*2 +: 2] = {2{s3_slt[i4*16 + j4]}};
 				ATG_ALU_SLTU: s4_res_comb[i4*32 + j4*2 +: 2] = {2{s3_ltu[i4*16 + j4]}};
-				ATG_ALU_XOR:  s4_res_comb[i4*32 + j4*2 +: 2] = s3_xor[i4*32 + j4*2 +: 2];
+				ATG_ALU_XOR:  s4_res_comb[i4*32 + j4*2 +: 2] = s3_logic[i4*32 + j4*2 +: 2];
 				ATG_ALU_SRL:  s4_res_comb[i4*32 + j4*2 +: 2] = s3_sh[i4*32 + j4*2 +: 2];
 				ATG_ALU_SRA:  s4_res_comb[i4*32 + j4*2 +: 2] = s3_sh[i4*32 + j4*2 +: 2];
-				ATG_ALU_OR:   s4_res_comb[i4*32 + j4*2 +: 2] = s3_or[i4*32 + j4*2 +: 2];
-				ATG_ALU_AND:  s4_res_comb[i4*32 + j4*2 +: 2] = s3_and[i4*32 + j4*2 +: 2];
+				ATG_ALU_OR:   s4_res_comb[i4*32 + j4*2 +: 2] = s3_logic[i4*32 + j4*2 +: 2];
+				ATG_ALU_AND:  s4_res_comb[i4*32 + j4*2 +: 2] = s3_logic[i4*32 + j4*2 +: 2];
 				ATG_ALU_MIN:  s4_res_comb[i4*32 + j4*2 +: 2] = s3_slt[i4*16 + j4] ? s3_la[i4*32 + j4*2 +: 2] : s3_lb[i4*32 + j4*2 +: 2];
 				ATG_ALU_MAX:  s4_res_comb[i4*32 + j4*2 +: 2] = s3_slt[i4*16 + j4] ? s3_lb[i4*32 + j4*2 +: 2] : s3_la[i4*32 + j4*2 +: 2];
 				ATG_ALU_MINU: s4_res_comb[i4*32 + j4*2 +: 2] = s3_ltu[i4*16 + j4] ? s3_la[i4*32 + j4*2 +: 2] : s3_lb[i4*32 + j4*2 +: 2];
 				ATG_ALU_MAXU: s4_res_comb[i4*32 + j4*2 +: 2] = s3_ltu[i4*16 + j4] ? s3_lb[i4*32 + j4*2 +: 2] : s3_la[i4*32 + j4*2 +: 2];
-				ATG_ALU_ANDN: s4_res_comb[i4*32 + j4*2 +: 2] = s3_andn[i4*32 + j4*2 +: 2];
-				ATG_ALU_ORN:  s4_res_comb[i4*32 + j4*2 +: 2] = s3_orn[i4*32 + j4*2 +: 2];
-				ATG_ALU_XNOR: s4_res_comb[i4*32 + j4*2 +: 2] = s3_xnor[i4*32 + j4*2 +: 2];
-				ATG_ALU_SEL:  s4_res_comb[i4*32 + j4*2 +: 2] = s3_sel[i4*32 + j4*2 +: 2];
-				ATG_ALU_MOVI: s4_res_comb[i4*32 + j4*2 +: 2] = s3_movi[i4*32 + j4*2 +: 2];
+				ATG_ALU_ANDN: s4_res_comb[i4*32 + j4*2 +: 2] = s3_logic[i4*32 + j4*2 +: 2];
+				ATG_ALU_ORN:  s4_res_comb[i4*32 + j4*2 +: 2] = s3_logic[i4*32 + j4*2 +: 2];
+				ATG_ALU_XNOR: s4_res_comb[i4*32 + j4*2 +: 2] = s3_logic[i4*32 + j4*2 +: 2];
+				ATG_ALU_SEL:  s4_res_comb[i4*32 + j4*2 +: 2] = s3_logic[i4*32 + j4*2 +: 2];
+				ATG_ALU_MOVI: s4_res_comb[i4*32 + j4*2 +: 2] = s3_logic[i4*32 + j4*2 +: 2];
 				default:      s4_res_comb[i4*32 + j4*2 +: 2] = 2'd0;
 				endcase
 			end
