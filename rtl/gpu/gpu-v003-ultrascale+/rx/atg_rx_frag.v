@@ -286,8 +286,11 @@ module atg_rx_frag #(
 	reg [3:0]  eds_ccov;
 	reg [11:0] eds_osel_hold;
 	reg [511:0] r_eds_sdepth;
-	reg [4:0] eds_z_cnt;
-	reg [3:0] eds_wr_idx;
+	reg [4:0]  eds_z_cnt;
+	reg [3:0]  eds_wr_idx;
+	reg [31:0] eds_z_pre_r;
+	reg        eds_z_pre_v;
+	reg [3:0]  eds_z_pre_idx;
 	wire eds_cap_q = (st == S_COL) && eds_active && fq_take && !fq_end_eff;
 	wire eds_accept_q = (st == S_EDS_WAIT) && eds_rsp_valid && (eds_rsp_smask != 16'd0);
 
@@ -527,40 +530,50 @@ module atg_rx_frag #(
 
 	wire eds_vz_we = (ENABLE_EARLY_DS != 0) && st_we &&
 		((st_idx == GHCI_S_VIEWPORT + 9'd4) || (st_idx == GHCI_S_VIEWPORT + 9'd5));
-	wire [31:0] eds_z_1x_clamped = clamp_eds_z(oz[32 * eds_z_cnt[1:0] +: 32], dc, zmin, zmax);
-	wire [31:0] eds_z_ms_clamped = clamp_eds_z(eds_fa_r, dc, zmin, zmax);
+	wire [31:0] eds_z_clamped = clamp_eds_z(eds_z_pre_r, dc, zmin, zmax);
 	wire eds_vzo_le_far = fp32_le_fn(vzo, eds_fa_r, 1'b1);
 	reg eds_vz_trig;
 	always @(posedge clk or posedge rst_sync) begin
 		if (rst_sync) begin
-			vzs         <= ONE;
-			vzo         <= 32'd0;
-			zmin        <= 32'd0;
-			zmax        <= ONE;
-			eds_vz_trig <= 1'b0;
-			eds_vz_pend <= 1'b0;
-			eds_fa_v    <= 1'b0;
-			eds_fa_a    <= 32'd0;
-			eds_fa_b    <= 32'd0;
-			eds_z_cnt   <= 5'd0;
-			eds_wr_idx  <= 4'd0;
-			r_eds_sdepth <= 512'd0;
+			vzs           <= ONE;
+			vzo           <= 32'd0;
+			zmin          <= 32'd0;
+			zmax          <= ONE;
+			eds_vz_trig   <= 1'b0;
+			eds_vz_pend   <= 1'b0;
+			eds_fa_v      <= 1'b0;
+			eds_fa_a      <= 32'd0;
+			eds_fa_b      <= 32'd0;
+			eds_z_cnt     <= 5'd0;
+			eds_wr_idx    <= 4'd0;
+			eds_z_pre_r   <= 32'd0;
+			eds_z_pre_v   <= 1'b0;
+			eds_z_pre_idx <= 4'd0;
+			r_eds_sdepth  <= 512'd0;
 		end else begin
 			eds_vz_trig <= eds_vz_we;
 			if (st_we && st_idx == GHCI_S_VIEWPORT + 9'd4) vzs <= st_wdata;
 			if (st_we && st_idx == GHCI_S_VIEWPORT + 9'd5) vzo <= st_wdata;
 			eds_fa_v <= 1'b0;
 			if (sess_abort) begin
-				eds_z_cnt  <= 5'd0;
-				eds_wr_idx <= 4'd0;
+				eds_z_cnt   <= 5'd0;
+				eds_wr_idx  <= 4'd0;
+				eds_z_pre_v <= 1'b0;
 			end else if (st == S_EDS_Z) begin
 				if (!ms4) begin
 					if (eds_z_cnt < 5'd4) begin
-						r_eds_sdepth[32 * (4 * eds_z_cnt[1:0] + 0) +: 32] <= eds_z_1x_clamped;
-						r_eds_sdepth[32 * (4 * eds_z_cnt[1:0] + 1) +: 32] <= 32'd0;
-						r_eds_sdepth[32 * (4 * eds_z_cnt[1:0] + 2) +: 32] <= 32'd0;
-						r_eds_sdepth[32 * (4 * eds_z_cnt[1:0] + 3) +: 32] <= 32'd0;
-						eds_z_cnt <= eds_z_cnt + 5'd1;
+						eds_z_pre_r   <= oz[32 * eds_z_cnt[1:0] +: 32];
+						eds_z_pre_v   <= 1'b1;
+						eds_z_pre_idx <= {2'd0, eds_z_cnt[1:0]};
+						eds_z_cnt     <= eds_z_cnt + 5'd1;
+					end else begin
+						eds_z_pre_v   <= 1'b0;
+					end
+					if (eds_z_pre_v) begin
+						r_eds_sdepth[32 * (4 * eds_z_pre_idx[1:0] + 0) +: 32] <= eds_z_clamped;
+						r_eds_sdepth[32 * (4 * eds_z_pre_idx[1:0] + 1) +: 32] <= 32'd0;
+						r_eds_sdepth[32 * (4 * eds_z_pre_idx[1:0] + 2) +: 32] <= 32'd0;
+						r_eds_sdepth[32 * (4 * eds_z_pre_idx[1:0] + 3) +: 32] <= 32'd0;
 					end
 				end else begin
 					if (eds_z_cnt < 5'd16) begin
@@ -570,13 +583,21 @@ module atg_rx_frag #(
 						eds_z_cnt <= eds_z_cnt + 5'd1;
 					end
 					if (eds_fa_o && !eds_vz_pend) begin
-						r_eds_sdepth[32 * eds_wr_idx +: 32] <= eds_z_ms_clamped;
-						eds_wr_idx <= eds_wr_idx + 4'd1;
+						eds_z_pre_r   <= eds_fa_r;
+						eds_z_pre_v   <= 1'b1;
+						eds_z_pre_idx <= eds_wr_idx;
+						eds_wr_idx    <= eds_wr_idx + 4'd1;
+					end else begin
+						eds_z_pre_v   <= 1'b0;
+					end
+					if (eds_z_pre_v) begin
+						r_eds_sdepth[32 * eds_z_pre_idx +: 32] <= eds_z_clamped;
 					end
 				end
 			end else begin
-				eds_z_cnt  <= 5'd0;
-				eds_wr_idx <= 4'd0;
+				eds_z_cnt   <= 5'd0;
+				eds_wr_idx  <= 4'd0;
+				eds_z_pre_v <= 1'b0;
 				if (eds_vz_trig) begin
 					eds_fa_v    <= 1'b1;
 					eds_fa_a    <= vzo;
@@ -1173,7 +1194,7 @@ module atg_rx_frag #(
 					st <= S_EDS_Z;
 				end
 			S_EDS_Z:
-				if ((!ms4 && (eds_z_cnt == 5'd3)) || (ms4 && eds_fa_o && !eds_vz_pend && (eds_wr_idx == 4'd15))) begin
+				if (eds_z_pre_v && ((!ms4 && (eds_z_pre_idx[1:0] == 2'd3)) || (ms4 && (eds_z_pre_idx == 4'd15)))) begin
 					st <= S_EDS_REQ;
 				end
 			S_EDS_REQ:
