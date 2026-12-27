@@ -437,16 +437,39 @@ module atg_su_pt #(
 	end
 	endgenerate
 
-	/* Dedicated per-vertex storage for PT words 68 (LAYER), 69 (VIEWPORT_INDEX), 70 (PRIMITIVE_ID). */
-	reg [31:0] hdr_layer [0:PT_ENTRIES-1];
-	reg [31:0] hdr_vp    [0:PT_ENTRIES-1];
-	reg [31:0] hdr_prim  [0:PT_ENTRIES-1];
+	/* Per-bank distributed RAM and valid bits for PT words 68 (LAYER), 69 (VIEWPORT_INDEX), 70 (PRIMITIVE_ID). */
+	localparam HDR_BW    = $clog2(NPHYS);
+	localparam HDR_AW    = RW + 2;
+	localparam HDR_DEPTH = (1 << HDR_AW);
+	reg [PT_ENTRIES-1:0] hdr_vld_layer;
+	reg [PT_ENTRIES-1:0] hdr_vld_vp;
+	reg [PT_ENTRIES-1:0] hdr_vld_prim;
 	wire [1:0] rd_hdr_sel_c = (pt_word == 7'd68) ? 2'd1 :
 	                          (pt_word == 7'd69) ? 2'd2 :
 	                          (pt_word == 7'd70) ? 2'd3 : 2'd0;
 	reg [1:0] rd_hdr_sel_r1, rd_hdr_sel_r2, rd_hdr_sel_r3;
 	reg [PT_IW-1:0] rd_hdr_idx_r1;
 	reg [31:0] rd_hdr_dat_r2, rd_hdr_dat_r3;
+
+	wire [NPHYS*32-1:0] hdr_rd_q;
+	wire [HDR_AW-1:0]   hdr_waddr = {wrow_p1, wr_hdr_sel_p1};
+	wire [HDR_AW-1:0]   hdr_raddr = {rd_hdr_idx_r1[PT_IW-1:HDR_BW], rd_hdr_sel_r1};
+	genvar hb;
+	generate
+	for (hb = 0; hb < NPHYS; hb = hb + 1) begin : g_hdr_bank
+		(* ram_style = "distributed" *) reg [31:0] hdr_ram [0:HDR_DEPTH-1];
+		wire hdr_we_b = (wr_hdr_sel_p1 != 2'd0) && wr_mask_p1[hb];
+		always @(posedge clk) begin
+			if (hdr_we_b)
+				hdr_ram[hdr_waddr] <= wr_data_p1[hb*32 +: 32];
+		end
+		assign hdr_rd_q[hb*32 +: 32] = hdr_ram[hdr_raddr];
+	end
+	endgenerate
+	wire rd_hdr_vld_r1 = (rd_hdr_sel_r1 == 2'd1) ? hdr_vld_layer[rd_hdr_idx_r1] :
+	                     (rd_hdr_sel_r1 == 2'd2) ? hdr_vld_vp[rd_hdr_idx_r1] :
+	                                               hdr_vld_prim[rd_hdr_idx_r1];
+	wire [31:0] rd_hdr_word_r1 = hdr_rd_q[rd_hdr_idx_r1[HDR_BW-1:0]*32 +: 32];
 
 	wire pt_rd_0 = pt_rd;
 	wire pt_rd_1 = pt_rd;
@@ -477,9 +500,7 @@ module atg_su_pt #(
 			if (pt_rd_2) rb_r1   <= rbank[$clog2(NPHYS)-1:0];
 			if (pt_rd_r1_a) begin
 				rd_hdr_sel_r2 <= rd_hdr_sel_r1;
-				rd_hdr_dat_r2 <= (rd_hdr_sel_r1 == 2'd1) ? hdr_layer[rd_hdr_idx_r1] :
-				                 (rd_hdr_sel_r1 == 2'd2) ? hdr_vp[rd_hdr_idx_r1] :
-				                                           hdr_prim[rd_hdr_idx_r1];
+				rd_hdr_dat_r2 <= rd_hdr_vld_r1 ? rd_hdr_word_r1 : 32'd0;
 				for (grs = 0; grs < 4; grs = grs + 1)
 					rb_r2_sl[grs] <= rb_r1;
 			end
@@ -680,30 +701,26 @@ module atg_su_pt #(
 	integer hi;
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
-			for (hi = 0; hi < PT_ENTRIES; hi = hi + 1) begin
-				hdr_layer[hi] <= 32'd0;
-				hdr_vp[hi]    <= 32'd0;
-				hdr_prim[hi]  <= 32'd0;
-			end
+			hdr_vld_layer <= {PT_ENTRIES{1'b0}};
+			hdr_vld_vp    <= {PT_ENTRIES{1'b0}};
+			hdr_vld_prim  <= {PT_ENTRIES{1'b0}};
 		end else if (scrub_i) begin
-			for (hi = 0; hi < PT_ENTRIES; hi = hi + 1) begin
-				hdr_layer[hi] <= 32'd0;
-				hdr_vp[hi]    <= 32'd0;
-				hdr_prim[hi]  <= 32'd0;
-			end
+			hdr_vld_layer <= {PT_ENTRIES{1'b0}};
+			hdr_vld_vp    <= {PT_ENTRIES{1'b0}};
+			hdr_vld_prim  <= {PT_ENTRIES{1'b0}};
 		end else begin
 			for (hi = 0; hi < PT_ENTRIES; hi = hi + 1) begin
 				if (pt_take && ((hi / 32) == {{(32-BW){1'b0}}, fb})) begin
-					hdr_layer[hi] <= 32'd0;
-					hdr_vp[hi]    <= 32'd0;
-					hdr_prim[hi]  <= 32'd0;
+					hdr_vld_layer[hi] <= 1'b0;
+					hdr_vld_vp[hi]    <= 1'b0;
+					hdr_vld_prim[hi]  <= 1'b0;
 				end else if ((wr_hdr_sel_p1 != 2'd0) && ((hi / NPHYS) == {{(32-RW){1'b0}}, wrow_p1}) && wr_mask_p1[hi % NPHYS]) begin
 					if (wr_hdr_sel_p1 == 2'd1)
-						hdr_layer[hi] <= wr_data_p1[(hi % NPHYS) * 32 +: 32];
+						hdr_vld_layer[hi] <= 1'b1;
 					else if (wr_hdr_sel_p1 == 2'd2)
-						hdr_vp[hi]    <= wr_data_p1[(hi % NPHYS) * 32 +: 32];
+						hdr_vld_vp[hi]    <= 1'b1;
 					else if (wr_hdr_sel_p1 == 2'd3)
-						hdr_prim[hi]  <= wr_data_p1[(hi % NPHYS) * 32 +: 32];
+						hdr_vld_prim[hi]  <= 1'b1;
 				end
 			end
 		end
