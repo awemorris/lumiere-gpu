@@ -834,7 +834,7 @@ Every memory address inside a command packet belongs to one of three strictly de
 5. **Direct Pipeline Configuration:** The CP configures the execution pipeline
    (VF, SU, RX, TU, ROP) without generating register bus cycles.
 6. **Geometry & Rasterization:** VF streams vertices to the Shader Unit
-   (SU); SU feeds primitives to the Rasterizer (RX) for triangle setup, coarse
+   (SU); VF feeds primitives, whose vertices SU has shaded, to the Rasterizer (RX) for triangle setup, coarse
    scan, optional hierarchical early-Z culling (only when `fs_force_early_tests == 1`, §12.10.3), and 2x2 quad generation.
 7. **Shading & Output:** SU executes fragment warps, querying textures via TU,
    and streams fragment quads to ROP for tile-buffered depth/stencil tests and
@@ -1134,8 +1134,12 @@ Binds one or more contiguous vertex attribute stream buffers.
   - `dword 2 + 4*i`: `buffer_va[31:0]`
   - `dword 3 + 4*i`: `buffer_va[63:32]`
   - `dword 4 + 4*i`: `size_bytes`
-  - `dword 5 + 4*i`: `stride_bytes` (32-bit dynamic stride in bytes, $0..4095$; `> 4095` and `!= 0xFFFFFFFF` raises `INVALID_OP`). Stride $0$ is explicitly valid (all vertices read the same attribute element). Setting `stride_bytes = 0xFFFFFFFF` (`GHCI_STRIDE_FROM_PSO`) instructs the vertex fetcher to take the static default stride from the currently bound `ACTIVE_GRAPHICS_PSO.vertex_strides[first_binding + i]` for bindings $0..3$ (resolved at draw time so a subsequent graphics `CMD_BIND_PIPELINE` updates `FROM_PSO` slots); using `GHCI_STRIDE_FROM_PSO` on binding `>= 4` raises `GHCI_FAULT_KIND_INVALID_OP` (Kind 1).
+  - `dword 5 + 4*i`: `stride_bytes` (32-bit dynamic stride in bytes, $0..4095$; `> 4095` and `!= 0xFFFFFFFF` raises `INVALID_OP`). Stride $0$ is explicitly valid (all vertices read the same attribute element). Setting `stride_bytes = 0xFFFFFFFF` (`GHCI_STRIDE_FROM_PSO`) makes the binding take the static default stride from the currently bound `ACTIVE_GRAPHICS_PSO.vertex_strides[first_binding + i]` for bindings $0..3$ (resolved at draw time so a subsequent graphics `CMD_BIND_PIPELINE` updates `FROM_PSO` slots); using `GHCI_STRIDE_FROM_PSO` on binding `>= 4` raises `GHCI_FAULT_KIND_INVALID_OP` (Kind 1).
 - *Out-of-Bounds Vertex Fetch*: Vertex fetch operations that exceed a binding's `size_bytes` bound return `(0, 0, 0, 1)` (component 3 is `1.0f` [`0x3F800000`] for floating-point/normalized formats and `1` for integer formats; components `0..2` are `0`, matching Vulkan `robustBufferAccess`) to the shader registers without triggering a GPU MMU fault or halting execution.
+  - The test covers the whole element: with `off = attribute offset + stride * n` (computed without 32-bit wrap), the element is out of bounds when `off + element_bytes > size_bytes`, even if only its last byte is outside. No byte of an out-of-bounds element is read from memory. A binding with `size_bytes == 0`, or one that was never bound, is out of bounds for every element.
+  - Only the components that the format has are written (§12.10.3), so the fourth value `1` is visible only for a four-component format.
+- *Element Selection*: `n` is the vertex index (operand `120`, §12.10.3) for a per-vertex attribute and the instance index including `first_instance` (operand `121`) for a per-instance attribute. A per-instance attribute advances once per instance; there is no other divisor.
+- *Alignment*: `buffer_va`, the attribute offset, and the stride need no alignment; an element may start at any byte.
 
 #### `CMD_BIND_INDEX_BUFFER` (0x22)
 Binds the index buffer for indexed draw calls.
@@ -1145,6 +1149,7 @@ Binds the index buffer for indexed draw calls.
 - `dword 2`: `buffer_va[63:32]`
 - `dword 3`: `[15:0] index_type` (`0` = UINT16, `1` = UINT32; values `>= 2` raise `INVALID_OP`), `[31:16] reserved` (`0`)
 - *Out-of-Bounds Index Fetch*: `CMD_BIND_INDEX_BUFFER` does not carry a `size_bytes` bound; out-of-bounds index fetches are undefined (no fault guarantee).
+  - An index is read at `buffer_va + (first_index + n) * index_bytes`. `(first_index + index_count) * index_bytes` must not exceed `2^32`; beyond that the address that is read is undefined, but it stays a read by the bound session through its own address translation or protection.
 
 #### `CMD_BIND_DESCRIPTOR_TABLE` (0x23)
 Binds a texture (`32`-byte entries) or sampler (`16`-byte entries) descriptor table for graphics or compute draws/dispatches (4 dwords, 16 bytes) (§8.4, [`include/ghci_cmd.h`](../include/ghci_cmd.h)):
@@ -1322,6 +1327,9 @@ Issues draw calls to the graphics pipeline.
   - `dword 3`: `first_index`
   - `dword 4`: `vertex_offset` (signed 32-bit offset added to index values)
   - `dword 5`: `first_instance`
+- **Vertex and Instance Numbers**: Instances are drawn in order, and inside an instance the vertices (or indices) are taken in order. `first_vertex + n`, `index + vertex_offset`, and `first_instance + i` are 32-bit sums that wrap. `UINT16` indices are zero-extended before `vertex_offset` is added.
+- **Empty Draws**: `vertex_count == 0`, `index_count == 0`, or `instance_count == 0` is a no-op without a fault. A draw that has vertices but completes no primitive also ends normally and draws nothing.
+- **Primitive Assembly**: §8.2 defines how the vertices form primitives and how primitive restart works.
 
 #### `CMD_DRAW_INDIRECT` (0x29)
 Executes hardware indirect draws (`CAP_INDIRECT_DRAW == 1`) with arguments read by the CP from GPU memory without host CPU intervention:
@@ -1862,6 +1870,21 @@ When `flags[16]` (`has_ext_stages`) is 1, the Command Processor fetches a 256-by
 
 **State Encodings (include/ghci_cmd.h):**
 - **Topology (`flags[2:0]`)**: `0`: `POINT`, `1`: `LINE`, `2`: `LINE_STRIP`, `3`: `TRIANGLE`, `4`: `TRIANGLE_STRIP`, `5`: `TRIANGLE_FAN` (triangle `i` = `v[i+1], v[i+2], v[0]`, provoking vertex `v[i+1]`, with primitive restart), `7`: `PATCH_LIST` (tessellation patch primitive). Value `6` raises `GHCI_FAULT_KIND_INVALID_OP`. Geometry shader adjacency topologies (lines/triangles with adjacency) are configured authoritatively via `GhciPipelineStateExt.gs_state.input_topology`.
+- **Primitive Assembly**: Let `v[0], v[1], ...` be the vertices of one *run*. A run starts at the first vertex of each instance and after each restart index. Primitives are formed only from vertices of the same run:
+
+  | Topology | Primitive `i` of a run (vertex `0`, `1`, `2`) | Vertices that are dropped |
+  | --- | --- | --- |
+  | `POINT` | `v[i]` | none |
+  | `LINE` | `v[2i], v[2i+1]` | a last single vertex |
+  | `LINE_STRIP` | `v[i], v[i+1]` | a run of one vertex |
+  | `TRIANGLE` | `v[3i], v[3i+1], v[3i+2]` | the last one or two vertices |
+  | `TRIANGLE_STRIP`, `i` even | `v[i], v[i+1], v[i+2]` | a run of one or two vertices |
+  | `TRIANGLE_STRIP`, `i` odd | `v[i], v[i+2], v[i+1]` | as above |
+  | `TRIANGLE_FAN` | `v[i+1], v[i+2], v[0]` | a run of one or two vertices |
+
+  `i` starts at `0` in every run, so the first triangle of a strip after a restart is an even one. Primitives are drawn in this order, run after run and instance after instance. Whether the vertex shader runs for a vertex that no primitive uses, and how many times it runs for a vertex that several primitives share, is not defined.
+- **Primitive Restart (`flags[3]`, dynamic state `0x12`)**: Applies to indexed draws only, and to every topology including the lists. The restart index is the largest value of the index type (`0xFFFF` for `UINT16`, `0xFFFFFFFF` for `UINT32`); it is compared before `vertex_offset` is added. A restart index ends the run, drops the vertices of an unfinished primitive, and is not a vertex itself. Consecutive, leading, and trailing restart indices draw nothing. When restart is disabled, the same index value is an ordinary index.
+- **Primitive Number**: The primitive number that the fragment shader sees when no shader exports `PRIMITIVE_ID` counts the primitives of an instance from `0` in the order above. It is not reset by a restart, and dropped vertices do not advance it. Culled and clipped primitives are counted.
 - **Logic Operations (`flags[9:6]`)**: `0`: `CLEAR`, `1`: `AND`, `2`: `AND_REVERSE`, `3`: `COPY`, `4`: `AND_INVERTED`, `5`: `NO_OP`, `6`: `XOR`, `7`: `OR`, `8`: `NOR`, `9`: `EQUIV`, `10`: `INVERT`, `11`: `OR_REVERSE`, `12`: `COPY_INVERTED`, `13`: `OR_INVERTED`, `14`: `NAND`, `15`: `SET`.
 - **Cull Mode (`raster_state[1:0]`)**: `0`: `NONE`, `1`: `FRONT`, `2`: `BACK`, `3`: `FRONT_AND_BACK`.
 - **Front Face (`raster_state[2]`)**: `0`: `CCW`, `1`: `CW`.
@@ -3212,10 +3235,12 @@ The Vertex Fetcher (VF) automatically fetches enabled vertex attributes and deli
   - The Pipeline State Object (`GhciPipelineState.attributes[16]`, §8.2 dw16–31) configures up to 16 attribute slots ($i = 0..15$).
   - An attribute slot is enabled when `format != 0` (`GHCI_FMT_NONE = 0x00` indicates an unused/disabled slot; disabled slots perform no memory fetches and write no registers).
   - **Consecutive Register Allocation ABI**:
-    - For each enabled attribute slot $i$, vertex attribute data is loaded into $C_i$ consecutive registers starting at base register $base_i$, where $C_i \in [1, 4]$ is the component count defined by the format, and $base_i$ is the cumulative component count of preceding enabled slots:
+    - For each enabled attribute slot $i$, vertex attribute data is loaded into $C_i$ consecutive registers starting at base register $base_i$, where $C_i \in [1, 4]$ is the component count defined by the format (the number of colour components in the format name: `4` for `A2B10G10R10_*` and `B8G8R8A8_*`, `3` for `B10G11R11_UFLOAT_P32`; always written in the order R, G, B, A, whatever the order in memory), and $base_i$ is the cumulative component count of preceding enabled slots:
       $$base_0 = 0, \quad base_{i+1} = base_i + C_i \quad (\text{for enabled slots } i)$$
       - The valid components of slot $i$ occupy registers $r[base_i \dots base_i + C_i - 1]$ (mapped via `GHCI_VS_REG_ATTR_COMP(base_i, comp)` / `GHCI_VS_REG_ATTR(base_i, comp)` in `include/ghci_cmd.h`).
       - Unused components for vector types (e.g. padding to `vec4` with default $1.0$ or $0.0$) are synthesized by the shader compiler if required; the hardware VF writes only the $C_i$ valid format components into the register file.
+      - **Conversion**: An n-bit `UNORM` component `x` becomes the fp32 value nearest to `x / (2^n - 1)`, and `SNORM` becomes the one nearest to `max(x / (2^(n-1) - 1), -1.0)` (ties to even). `UINT` is zero-extended and `SINT` sign-extended to 32 bits. 16-, 11-, and 10-bit floats convert exactly, including denormals; infinities stay infinities and every NaN becomes `0x7FC00000`. 32-bit components, including `SFLOAT` denormals and NaNs, are copied bit for bit.
+      - **Formats without `VERTEX_BUFFER`**: The driver must use an attribute format only when `FMT[id].VERTEX_BUFFER` (§3.2.5) is `1`. With any other nonzero format the bind and the draw are not rejected, but the value of the attribute and the registers of the attributes in the slots after it are undefined, and the device may read the element from the buffer as it does for a valid format (with the same faults).
       - Total register allocation for VF-delivered attributes must satisfy $\sum C_i \le 60$ ($r0..r59$), and `used_regs_vs >= sum(Ci)` (and `used_regs_fs >= 7`, or `>= 10` when `fs_centroid == 1`, when `fs_code_va != 0`), validated at `CMD_BIND_PIPELINE` (`GHCI_FAULT_KIND_INVALID_OP` otherwise). When a vertex shader requires more than 60 attribute components (up to 16 attributes × vec4 = 64 components), the compiler fetches attributes beyond 60 components in the vertex program via `lw` ("vertex pulling", using buffer addresses and strides passed through the constant bank and `vtx_idx`/`inst_idx`; vertex buffer slots with `attribute.format == 0` remain bindable via `CMD_BIND_VERTEX_BUFFERS`). Because register bases depend on all enabled attribute formats, vertex shaders are compiled per pipeline.
   - **Autonomous Hardware Configuration**:
     - When executing `CMD_BIND_PIPELINE`, the Command Processor (CP) scans `PSO.attributes[0..15]`, calculates $base_i$ and $C_i$ for each enabled slot, and autonomously configures the hardware per-attribute destination register and component count state ($base_i, C_i$). Drivers never emit internal state-register writes directly.
@@ -3228,7 +3253,7 @@ The Vertex Fetcher (VF) automatically fetches enabled vertex attributes and deli
     - **Operand 121 (`inst_idx`)**: Instance index (`uint32`)
       - Instance sequence value: $\text{first\_instance} + i$
   - **Fixed-Register Compatibility Delivery**:
-    - Hardware VF also delivers `vtx_idx` to $r60$ (`GHCI_VS_REG_VERTEX_INDEX`) and `inst_idx` to $r61$ (`GHCI_VS_REG_INSTANCE_INDEX`) when `PSO.shader_resource_limits[7:0]` (`used_regs_vs`) $\ge 62$. If `used_regs_vs < 62`, VF skips register delivery.
+    - Hardware VF also delivers `vtx_idx` to $r60$ (`GHCI_VS_REG_VERTEX_INDEX`) and `inst_idx` to $r61$ (`GHCI_VS_REG_INSTANCE_INDEX`) when `PSO.shader_resource_limits[7:0]` (`used_regs_vs`) $\ge 62$. If `used_regs_vs < 62`, `r60` and `r61` are not written, and only operands `120` and `121` give the values.
   - **`r62`**: Reserved exclusively for compiler scratchpad / temporary computation (`GHCI_VS_REG_SCRATCH`). Hardware never writes to $r62$.
 
 ##### 2. Vertex Shader Output / Export Interface
