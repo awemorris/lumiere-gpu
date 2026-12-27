@@ -2470,7 +2470,7 @@ module atg_cpu_dma #(
 				wr_out <= wr_out_n;
 			if (req_valid && req_ready)
 				req_valid <= 1'b0;
-			else if (rd_issue || (is_gather_r && !err && !g_cap && g_w[WS] && wr_out != 8'hFF))
+			else if (rd_issue || (is_gather_r && !err && !g_cap && !g_cap_d1 && g_w[WS] && wr_out != 8'hFF))
 				req_valid <= 1'b1;
 			/* Read side: responses and storing. */
 			if (rd_rsp && s_busy[rsp_tag[1:0]]) begin
@@ -2502,7 +2502,7 @@ module atg_cpu_dma #(
 				s_dst[free_s] <= j_mem;
 				s_nw[free_s] <= words_now;
 				s_nw_m1[free_s] <= words_now_m1;
-			end else if (is_gather_r && !err && !g_cap && g_w[WS] && wr_out != 8'hFF) begin
+			end else if (is_gather_r && !err && !g_cap && !g_cap_d1 && g_w[WS] && wr_out != 8'hFF) begin
 				req_write <= 1'b1;
 				req_line <= j_line;
 				req_tag <= 8'h80;
