@@ -502,7 +502,7 @@ wire [127:0] ob0, ob1, ob2, oz, ods;
 	generate
 	if (ENABLE_EARLY_DS != 0) begin : g_eds_dp
 		atg_rx_fadd #(.LAT(4)) u_eds_fadd (
-			.clk(clk), .rst_n(rst_n),
+			.clk(clk), .rst_n(rst_n && !sess_abort),
 			.i_valid(eds_fa_v), .i_a(eds_fa_a), .i_b(eds_fa_b), .i_sub(1'b0),
 			.o_valid(eds_fa_o), .o_r(eds_fa_r)
 );
@@ -537,14 +537,16 @@ wire [127:0] ob0, ob1, ob2, oz, ods;
 	reg [31:0] eds_z1_raw_sh;
 `endif
 	wire eds_vzo_le_far = fp32_le_fn(vzo, eds_fa_r, 1'b1);
-	reg eds_vz_trig;
+	reg eds_vz_need;
+	wire eds_vz_launch = (ENABLE_EARLY_DS != 0) && eds_vz_need && !eds_vz_we &&
+		!eds_vz_pend && !sess_abort && !b_busy && !bgo && (st != S_EDS_Z);
 	always @(posedge clk or posedge rst_sync) begin
 		if (rst_sync) begin
 			vzs         <= ONE;
 			vzo         <= 32'd0;
 			zmin        <= 32'd0;
 			zmax        <= ONE;
-			eds_vz_trig <= 1'b0;
+			eds_vz_need <= 1'b0;
 			eds_vz_pend <= 1'b0;
 			eds_fa_v    <= 1'b0;
 			eds_fa_a    <= 32'd0;
@@ -560,14 +562,25 @@ wire [127:0] ob0, ob1, ob2, oz, ods;
 `endif
 			r_eds_sdepth <= 512'd0;
 		end else begin
-			eds_vz_trig <= eds_vz_we;
+			if (eds_vz_we)
+				eds_vz_need <= 1'b1;
 			if (st_we && st_idx == GHCI_S_VIEWPORT + 9'd4) vzs <= st_wdata;
 			if (st_we && st_idx == GHCI_S_VIEWPORT + 9'd5) vzo <= st_wdata;
 			eds_fa_v <= 1'b0;
 			eds_z1_v <= 1'b0;
+`ifndef SYNTHESIS
+			if (!sess_abort && (st == S_EDS_BARY) && b_done && (eds_vz_need || eds_vz_pend)) begin
+				$display("FAIL atg_rx_frag: entering S_EDS_Z with eds_vz_need=%b eds_vz_pend=%b",
+					eds_vz_need, eds_vz_pend);
+				$fatal(1);
+			end
+`endif
 			if (sess_abort) begin
 				eds_z_cnt  <= 5'd0;
 				eds_wr_idx <= 4'd0;
+				if (eds_vz_pend)
+					eds_vz_need <= 1'b1;
+				eds_vz_pend <= 1'b0;
 			end else if (st == S_EDS_Z) begin
 				if (eds_z1_v) begin
 `ifndef SYNTHESIS
@@ -619,21 +632,24 @@ wire [127:0] ob0, ob1, ob2, oz, ods;
 			end else begin
 				eds_z_cnt  <= 5'd0;
 				eds_wr_idx <= 4'd0;
-				if (eds_vz_trig) begin
+				if (eds_vz_launch) begin
 					eds_fa_v    <= 1'b1;
 					eds_fa_a    <= vzo;
 					eds_fa_b    <= vzs;
+					eds_vz_need <= 1'b0;
 					eds_vz_pend <= 1'b1;
 				end else if (eds_fa_o && eds_vz_pend) begin
 					eds_vz_pend <= 1'b0;
-					if (eds_vzo_le_far) begin
-						zmin <= vzo;
-						zmax <= eds_fa_r;
-			end else begin
-						zmin <= eds_fa_r;
-						zmax <= vzo;
-			end
-			end
+					if (!eds_vz_need && !eds_vz_we) begin
+						if (eds_vzo_le_far) begin
+							zmin <= vzo;
+							zmax <= eds_fa_r;
+						end else begin
+							zmin <= eds_fa_r;
+							zmax <= vzo;
+						end
+					end
+				end
 		end
 	end
 		end

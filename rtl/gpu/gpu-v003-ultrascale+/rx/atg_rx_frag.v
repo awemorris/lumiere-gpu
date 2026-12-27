@@ -541,10 +541,14 @@ module atg_rx_frag #(
 	wire eds_fa_o;
 	wire [31:0] eds_fa_r;
 	reg eds_vz_pend;
-	reg eds_vz_trig;
+	reg eds_vz_need;
 
+	wire eds_vz_we = (ENABLE_EARLY_DS != 0) && st_we &&
+		((st_idx == GHCI_S_VIEWPORT + 9'd4) || (st_idx == GHCI_S_VIEWPORT + 9'd5));
+	wire eds_vz_launch = (ENABLE_EARLY_DS != 0) && eds_vz_need && !eds_vz_we &&
+		!eds_vz_pend && !sess_abort && !b_busy && !bgo && (st != S_EDS_Z);
 	wire eds_fa_z_en  = (ENABLE_EARLY_DS != 0) && !sess_abort && (st == S_EDS_Z) && ms4 && (eds_z_cnt < 5'd16);
-	wire eds_fa_vz_en = (ENABLE_EARLY_DS != 0) && !sess_abort && (st != S_EDS_Z) && eds_vz_trig;
+	wire eds_fa_vz_en = eds_vz_launch;
 	assign eds_fa_v_c = eds_fa_z_en || eds_fa_vz_en;
 	assign eds_fa_a_c = eds_fa_z_en ? oz[32 * eds_z_cnt[3:2] +: 32] : vzo;
 	assign eds_fa_b_c = eds_fa_z_en ? dsv[32 * eds_z_cnt[1:0] +: 32] : vzs;
@@ -571,8 +575,6 @@ module atg_rx_frag #(
 	end
 	endgenerate
 
-	wire eds_vz_we = (ENABLE_EARLY_DS != 0) && st_we &&
-		((st_idx == GHCI_S_VIEWPORT + 9'd4) || (st_idx == GHCI_S_VIEWPORT + 9'd5));
 	wire [31:0] eds_z1_in_1x  = clamp_eds_z1(oz[32 * eds_z_cnt[1:0] +: 32], dc[1]);
 	wire [31:0] eds_z1_in_ms  = clamp_eds_z1(eds_fa_r, dc[1]);
 	wire [31:0] eds_z_clamped = clamp_eds_z2(eds_z_pre_r, dc[0], zmin, zmax);
@@ -586,7 +588,7 @@ module atg_rx_frag #(
 			vzo           <= 32'd0;
 			zmin          <= 32'd0;
 			zmax          <= ONE;
-			eds_vz_trig   <= 1'b0;
+			eds_vz_need   <= 1'b0;
 			eds_vz_pend   <= 1'b0;
 			eds_z_cnt     <= 5'd0;
 			eds_wr_idx    <= 4'd0;
@@ -598,12 +600,14 @@ module atg_rx_frag #(
 `endif
 			r_eds_sdepth  <= 512'd0;
 		end else begin
-			eds_vz_trig <= eds_vz_we;
+			if (eds_vz_we)
+				eds_vz_need <= 1'b1;
 			if (st_we && st_idx == GHCI_S_VIEWPORT + 9'd4) vzs <= st_wdata;
 			if (st_we && st_idx == GHCI_S_VIEWPORT + 9'd5) vzo <= st_wdata;
 `ifndef SYNTHESIS
-			if (eds_vz_trig && b_busy) begin
-				$display("FAIL atg_rx_frag: eds_vz_trig while bary busy");
+			if (!sess_abort && (st == S_EDS_BARY) && b_done && (eds_vz_need || eds_vz_pend)) begin
+				$display("FAIL atg_rx_frag: entering S_EDS_Z with eds_vz_need=%b eds_vz_pend=%b",
+					eds_vz_need, eds_vz_pend);
 				$fatal(1);
 			end
 `endif
@@ -611,6 +615,9 @@ module atg_rx_frag #(
 				eds_z_cnt   <= 5'd0;
 				eds_wr_idx  <= 4'd0;
 				eds_z_pre_v <= 1'b0;
+				if (eds_vz_pend)
+					eds_vz_need <= 1'b1;
+				eds_vz_pend <= 1'b0;
 			end else if (st == S_EDS_Z) begin
 				if (!ms4) begin
 					if (eds_z_cnt < 5'd4) begin
@@ -669,16 +676,19 @@ module atg_rx_frag #(
 				eds_z_cnt   <= 5'd0;
 				eds_wr_idx  <= 4'd0;
 				eds_z_pre_v <= 1'b0;
-				if (eds_vz_trig) begin
+				if (eds_vz_launch) begin
+					eds_vz_need <= 1'b0;
 					eds_vz_pend <= 1'b1;
 				end else if (eds_fa_o && eds_vz_pend) begin
 					eds_vz_pend <= 1'b0;
-					if (eds_vzo_le_far) begin
-						zmin <= vzo;
-						zmax <= eds_fa_r;
-					end else begin
-						zmin <= eds_fa_r;
-						zmax <= vzo;
+					if (!eds_vz_need && !eds_vz_we) begin
+						if (eds_vzo_le_far) begin
+							zmin <= vzo;
+							zmax <= eds_fa_r;
+						end else begin
+							zmin <= eds_fa_r;
+							zmax <= vzo;
+						end
 					end
 				end
 			end
