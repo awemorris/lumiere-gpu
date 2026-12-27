@@ -496,38 +496,28 @@ module atg_tu #(
 	wire [15:0] dt_w_p3;
 	am_add #(.W(16)) u_dt_wp3 (.a(dt_mip_w), .b(16'd3), .ci(1'b0), .s(dt_w_p3), .co());
 	wire [15:0] dt_wb_eff = (ENABLE_ASTC != 0 && dt_fmt_is_blk_r) ? tu_ceil_div_blk(dt_mip_w, dt_blk_wh[3:0]) : {2'd0, dt_w_p3[15:2]};
-	function [31:0] tu_fmt_row_bytes;
+	reg [2:0]  dt_row_mode_r;
+	function [2:0] tu_fmt_row_mode;
 		input [7:0] fmt;
-		input [15:0] w;
-		input [15:0] wb;
-		reg [15:0] w_half;
 		begin
-			w_half = {1'b0, w[15:1]} + {15'd0, w[0]};
 			case (fmt)
-			/* 1B: R8_* (0x10..0x13), S8 (0x73), Y'CbCr multi-planar Y plane (0xD2..0xD5) */
 			8'h10, 8'h11, 8'h12, 8'h13, 8'h73,
 			8'hD2, 8'hD3, 8'hD4, 8'hD5:
-				tu_fmt_row_bytes = {16'd0, w};
-			/* 2B: P16 (0x01..0x03), R8G8 (0x18..0x1B), R16 (0x30..0x34), D16 (0x70) */
+				tu_fmt_row_mode = 3'd0;
 			8'h01, 8'h02, 8'h03,
 			8'h18, 8'h19, 8'h1A, 8'h1B,
 			8'h30, 8'h31, 8'h32, 8'h33, 8'h34, 8'h70:
-				tu_fmt_row_bytes = {15'd0, w, 1'b0};
-			/* Y'CbCr 422 packed (0xD0..0xD1): 4B per 2x1 macropixel */
+				tu_fmt_row_mode = 3'd1;
 			8'hD0, 8'hD1:
-				tu_fmt_row_bytes = {14'd0, w_half, 2'b00};
-			/* 8B: R16G16B16A16 (0x40..0x44), R32G32 (0x5A..0x5C), D32F_S8 (0x75) */
+				tu_fmt_row_mode = 3'd2;
 			8'h40, 8'h41, 8'h42, 8'h43, 8'h44,
 			8'h5A, 8'h5B, 8'h5C, 8'h75:
-				tu_fmt_row_bytes = {13'd0, w, 3'b0};
-			/* 16B: R32G32B32A32 (0x6A..0x6C) */
+				tu_fmt_row_mode = 3'd3;
 			8'h6A, 8'h6B, 8'h6C:
-				tu_fmt_row_bytes = {12'd0, w, 4'b0};
-			/* 8B/4x4-block: BC1 (0x80..0x83), BC4 (0x88..0x89), ETC2_RGB/A1 (0x90..0x93), EAC_R11 (0x96..0x97) */
+				tu_fmt_row_mode = 3'd4;
 			8'h80, 8'h81, 8'h82, 8'h83, 8'h88, 8'h89,
 			8'h90, 8'h91, 8'h92, 8'h93, 8'h96, 8'h97:
-				tu_fmt_row_bytes = {13'd0, wb, 3'b0};
-			/* 16B/block: BC2/BC3/BC5/BC6H/BC7, ETC2_RGBA, EAC_RG11, ASTC LDR/HDR (0xA0..0xBB, 0xC0..0xCD) */
+				tu_fmt_row_mode = 3'd5;
 			8'h84, 8'h85, 8'h86, 8'h87,
 			8'h8A, 8'h8B, 8'h8C, 8'h8D, 8'h8E, 8'h8F,
 			8'h94, 8'h95, 8'h98, 8'h99,
@@ -537,14 +527,32 @@ module atg_tu #(
 			8'hB8, 8'hB9, 8'hBA, 8'hBB,
 			8'hC0, 8'hC1, 8'hC2, 8'hC3, 8'hC4, 8'hC5, 8'hC6, 8'hC7,
 			8'hC8, 8'hC9, 8'hCA, 8'hCB, 8'hCC, 8'hCD:
-				tu_fmt_row_bytes = {12'd0, wb, 4'b0};
-			/* 4B: P32 (0x04..0x07), RGBA8/BGRA8 (0x20..0x2C), R16G16 (0x38..0x3C), R32 (0x52..0x54), D24/D32F/D24S8 */
+				tu_fmt_row_mode = 3'd6;
 			default:
-				tu_fmt_row_bytes = {14'd0, w, 2'd0};
+				tu_fmt_row_mode = 3'd7;
 			endcase
 		end
 	endfunction
-	wire [31:0] dt_mip_row_base = tu_fmt_row_bytes(dt_tex_raw[119:112], dt_mip_w_eff, dt_wb_eff);
+	function [31:0] tu_fmt_row_bytes;
+		input [2:0] mode;
+		input [15:0] w;
+		input [15:0] wb;
+		reg [15:0] w_half;
+		begin
+			w_half = {1'b0, w[15:1]} + {15'd0, w[0]};
+			case (mode)
+			3'd0:    tu_fmt_row_bytes = {16'd0, w};
+			3'd1:    tu_fmt_row_bytes = {15'd0, w, 1'b0};
+			3'd2:    tu_fmt_row_bytes = {14'd0, w_half, 2'b00};
+			3'd3:    tu_fmt_row_bytes = {13'd0, w, 3'b0};
+			3'd4:    tu_fmt_row_bytes = {12'd0, w, 4'b0};
+			3'd5:    tu_fmt_row_bytes = {13'd0, wb, 3'b0};
+			3'd6:    tu_fmt_row_bytes = {12'd0, wb, 4'b0};
+			default: tu_fmt_row_bytes = {14'd0, w, 2'd0};
+			endcase
+		end
+	endfunction
+	wire [31:0] dt_mip_row_base = tu_fmt_row_bytes(dt_row_mode_r, dt_mip_w_eff, dt_wb_eff);
 	wire [31:0] dt_mip_row_r64_sum;
 	am_add #(.W(32)) u_dt_row_r64 (.a(dt_mip_row_base_r), .b(32'd63), .ci(1'b0), .s(dt_mip_row_r64_sum), .co());
 	wire [31:0] dt_mip_row_raw = dt_tex_raw[215] ? {dt_mip_row_r64_sum[31:6], 6'd0} : dt_mip_row_base_r;
@@ -722,6 +730,7 @@ module atg_tu #(
 			dt_last       <= 1'b0;
 			dt_wr_cnt     <= 3'd0;
 			dt_tex_raw    <= 256'd0;
+			dt_row_mode_r <= 3'd7;
 			dt_samp_raw   <= 128'd0;
 			dt_tex_valid  <= 1'b0;
 			dt_samp_valid <= 1'b0;
@@ -981,6 +990,7 @@ module atg_tu #(
 					dt_st <= DT_NULL;
 				end else begin
 					dt_tex_raw      <= dt_rsp_raw_w;
+					dt_row_mode_r   <= tu_fmt_row_mode(dt_rsp_raw_w[119:112]);
 					dt_tex_div3_r   <= dt_rsp_div3_w;
 					dt_fmt_ok_r     <= dt_fmt_inf_w[0] && dt_fmt_ffilt_ok_w && dt_fmt_tiled_ok_w &&
 					                   (dt_rsp_raw_w[208] ? dt_fmt_feat_w[0] : dt_fmt_feat_w[9]);
@@ -1093,6 +1103,13 @@ module atg_tu #(
 				end
 			end
 			DT_MIP_SUM: begin
+`ifndef SYNTHESIS
+				if (dt_row_mode_r !== tu_fmt_row_mode(dt_tex_raw[119:112])) begin
+					$display("FAIL atg_tu: dt_row_mode_r=%0d exp=%0d fmt=%h",
+						dt_row_mode_r, tu_fmt_row_mode(dt_tex_raw[119:112]), dt_tex_raw[119:112]);
+					$fatal(1);
+				end
+`endif
 				dt_mip_row_base_r <= dt_mip_row_base;
 				dt_h_eff_r        <= dt_h_eff;
 				dt_st             <= DT_MIP_SUM1B;
