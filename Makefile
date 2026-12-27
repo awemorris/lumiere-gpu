@@ -14,8 +14,8 @@
 # Configuration (CFG=<preset> or CFG=<path of a .mk file>, otherwise config.mk
 # if present, otherwise config.mk.template)
 CFG ?=
-KC705_LATER := the KC705 configuration will be added after the Xilinx 7-Series optimization
-ifneq ($(filter gfx-fpga-kc705,$(CFG)),)
+KC705_LATER := there is no KC705 configuration at present; it will be added after the Xilinx 7-Series optimization
+ifneq ($(findstring kc705,$(CFG)),)
 $(error CFG=$(CFG): $(KC705_LATER))
 endif
 ifneq ($(CFG),)
@@ -85,8 +85,15 @@ CFG_SU_GRP_W := 2
 endif
 
 BOARD ?= $(TARGET_PRESET)
+# A KC705 build stops here: the KC705 board, and the goals that build for
+# BOARD=kc705 (the TARGET_PRESET of the ASIC presets and the template).
 ifneq ($(filter atg1-pcie-dgpu-kc705,$(BOARD)),)
 $(error BOARD=$(BOARD): $(KC705_LATER))
+endif
+ifneq ($(filter kc705,$(BOARD)),)
+ifneq ($(filter vivado oxc oxc-synth,$(MAKECMDGOALS)),)
+$(error BOARD=$(BOARD): $(KC705_LATER))
+endif
 endif
 TOP ?= atg_kc705_top
 PART ?= xc7k325tffg900-2
