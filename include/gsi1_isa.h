@@ -6,7 +6,7 @@
  */
 
 /*
- * gsi1_isa.h: the GHCI standard shader ISA GSI1 for C (spec/ghci-v003.md
+ * gsi1_isa.h: the GHCI standard shader ISA GSI1 for C (spec/ghci-1.1.md
  * section 12): operand numbers (12.3), instruction fields (12.4),
  * opcodes (12.5), export targets and register ABI conventions (12.10.3).
  * In GHCI 1.0, shaders execute as pure binaries without container headers
@@ -261,7 +261,7 @@
 
 /*
  * Texture instructions (custom-1 texl/texb/texf/texsz, texg, texqlod) use a
- * single 6-bit descriptor index encoding (spec/ghci-v003.md sections 12.4, 12.9):
+ * single 6-bit descriptor index encoding (spec/ghci-1.1.md sections 12.4, 12.9):
  *   tex_field[5:0]  = {w1[15:14], w1[20:17]}          (0..63)
  *   samp_field[5:0] = {w1[30], w1[16], w1[9:6]}       (0..63; 0 for texf, texsz)
  *   w1[21] I/R: 0 = immediate index into set 0, 1 = register-indirect (.idx,

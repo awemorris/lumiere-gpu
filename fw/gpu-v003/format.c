@@ -707,7 +707,7 @@ fw_format_unpack_color(
 
 /*
  * Gives the blitter's RESOLVE average mode for a colour format
- * (spec/ghci-v003.md / atg_blt_rsv.v).  Returns 2 (sample 0) for
+ * (spec/ghci-1.1.md / atg_blt_rsv.v).  Returns 2 (sample 0) for
  * unsupported widths or integer formats.
  */
 uint32_t

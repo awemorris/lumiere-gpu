@@ -20,7 +20,7 @@
 #include "vk_format.h"
 #include "vk_util.h"
 
-/* The image bits of a per-format entry (ghci-v003.md §3.2.5). */
+/* The image bits of a per-format entry (ghci-1.1.md §3.2.5). */
 #define GHCI_FMT_SAMPLED        (1u << 0)
 #define GHCI_FMT_FILTER_LINEAR  (1u << 1)
 #define GHCI_FMT_COLOR          (1u << 2)

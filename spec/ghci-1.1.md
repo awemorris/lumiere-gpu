@@ -14,9 +14,8 @@ It defines one register layout, one command-ring model, and one set of rules for
 fences, interrupts, faults and reset, so that one operating-system driver can run
 every conforming GPU.
 
-GHCI 1.1 (`GHCI_VERSION = 0x00010001`; `v003` in `ghci-v003.md` is a document
-filename number only) is a strict binary-compatible superset of GHCI 1.0
-(`ghci-v001.md`, `0x00010000`) — subject to the compatibility exceptions listed
+GHCI 1.1 (`GHCI_VERSION = 0x00010001`) is a strict binary-compatible superset of GHCI 1.0
+(`ghci-1.0.md`, `0x00010000`) — subject to the compatibility exceptions listed
 in §16.1 — that adds the hardware, command-ring, descriptor, and capability
 specifications required for full Vulkan 1.3 compliance. Lumiere GPU
 (`Vendor LUMI` / `Device ATG1`) serves as the reference implementation of
@@ -181,7 +180,7 @@ In this specification:
   shader ISA.
 
 > [!NOTE]
-> **Header Synchronization Status (GHCI 1.1)**: The C headers in `include/{ghci_regs,ghci_cmd,gsi1_isa,ghci_layout}.h` implement GHCI 1.1 (`GHCI_VERSION_MINOR == 1u`, `BLOCK_INFO == 2`, `EXT_CAP_FEATURE2`, `FMT2`, `GhciRenderPassDescExt`, `GhciYcbcrConversionDesc`, `GHCI_DYNAMIC_STATE_*` `0x05`/`0x11..0x17`, ASTC/Y'CbCr `GhciFormat` IDs) as a backwards-compatible superset of GHCI 1.0. The Verilog header `include/ghci_regs.vh` remains at GHCI 1.0 (`GHCI_VERSION_MINOR = 16'd0`) for the existing 1.0 RTL testbench (`sim/tb/atg_top_tb.v`) until Verilog/sim headers are promoted. Where any header and this specification differ, **this specification (`ghci-v003.md`) is authoritative**.
+> **Header Synchronization Status (GHCI 1.1)**: The C headers in `include/{ghci_regs,ghci_cmd,gsi1_isa,ghci_layout}.h` implement GHCI 1.1 (`GHCI_VERSION_MINOR == 1u`, `BLOCK_INFO == 2`, `EXT_CAP_FEATURE2`, `FMT2`, `GhciRenderPassDescExt`, `GhciYcbcrConversionDesc`, `GHCI_DYNAMIC_STATE_*` `0x05`/`0x11..0x17`, ASTC/Y'CbCr `GhciFormat` IDs) as a backwards-compatible superset of GHCI 1.0. The Verilog header `include/ghci_regs.vh` remains at GHCI 1.0 (`GHCI_VERSION_MINOR = 16'd0`) for the existing 1.0 RTL testbench (`sim/tb/atg_top_tb.v`) until Verilog/sim headers are promoted. Where any header and this specification differ, **this specification (`ghci-1.1.md`) is authoritative**.
 
 ### 1.6 Session numbering and protection model
 
@@ -913,7 +912,7 @@ For `CMD_NOP` (`0x00`), `dwords >= 1` is valid, payload dwords are ignored and m
 
 ### 7.2 Structured Command Opcodes
 
-The canonical GHCI 1.1 structured command set is defined authoritatively by this specification (`ghci-v003.md`), extending GHCI 1.0 (`ghci-v001.md`) with backward compatibility. (See §1.5 regarding header synchronization status.)
+The canonical GHCI 1.1 structured command set is defined authoritatively by this specification (`ghci-1.1.md`), extending GHCI 1.0 (`ghci-1.0.md`) with backward compatibility. (See §1.5 regarding header synchronization status.)
 
 | Opcode | Name | Size (dw) | Guard / Capability | Description |
 |:---:|:---|:---:|:---|:---|
@@ -2280,7 +2279,7 @@ Textures are configured through `GhciTextureDescriptor.dimension` (`0x19`) and l
     - Plane (one 2D slice of level $l$): $\text{plane\_bytes}_l = \text{roundup}(\text{rows}_l \times \text{row\_bytes}_l, 64)$.
     - Level bytes: $\text{level\_bytes}_l = \text{plane\_bytes}_l \times d_l$ (where $d_l = 1$ for non-3D, or $\max(1, \text{depth} \gg l)$ for 3D).
   - `flags[0] = 1` is **Optimal Tiled**: restricted to non-block 2-byte and 4-byte formats with `FMT[format].OPTIMAL != 0` (else `GHCI_FAULT_KIND_INVALID_OP`). `ROW_ALIGN_LOG2` (`flags[4:3]`) is ignored (while `ROW_ALIGN_64B == 1` raises `INVALID_OP`). Its normative tile-padded row width for level $l$ is $\text{row\_bytes}_l = \text{roundup}(w_l, 4) \times \text{ps}$ (`GhciTextureDescriptor.row_pitch_bytes` MUST be `0` or $\text{roundup}(w_0, 4) \times \text{ps}$), and each mip level $l$ occupies $\lceil w_l / 4 \rceil \times \lceil h_l / 4 \rceil \times 16 \times \text{ps}$ bytes, rounded up to a 64-byte plane alignment (internal intra-tile swizzle is implementation-defined). Images used as shader storage images (`OPTIMAL.STORAGE_IMAGE == 1`) are backed in GHCI linear layout (`TILED == 0`) per §3.2.5 and §8.5.1 so `SU` can access texels directly via flat GPU virtual addresses.
-- **Normative Source:** This section and [`include/ghci_layout.h`](include/ghci_layout.h) (unified GHCI 1.1 header covering GHCI 1.0 linear layouts, `ROW_ALIGN_64B`, ASTC `bw × bh`, and Y'CbCr helpers; `ghci-v003.md` remains authoritative if any ambiguity arises) together form the normative definition of linear image layout for drivers and hardware.
+- **Normative Source:** This section and [`include/ghci_layout.h`](include/ghci_layout.h) (unified GHCI 1.1 header covering GHCI 1.0 linear layouts, `ROW_ALIGN_64B`, ASTC `bw × bh`, and Y'CbCr helpers; `ghci-1.1.md` remains authoritative if any ambiguity arises) together form the normative definition of linear image layout for drivers and hardware.
 - **Subresource Placement:** Stored contiguously by array layer / cube face (1D/2D arrays and 6-face Cubes): Layer/Face 0 contains Mip 0, Mip 1, Mip 2... back-to-back, followed by Layer/Face 1 at the layer stride (the sum of all levels' bytes in one layer/face when `slice_pitch_bytes == 0`, else `slice_pitch_bytes`). For 3D images, each level's $d_l$ slices are stored contiguously back-to-back.
 - **Depth/Stencil Formats:** Interleaved packed pixels. D24S8 is 32-bit (depth in `[23:0]`, stencil in `[31:24]`). D32S8 is 64-bit (float32 depth in `[31:0]`, uint8 stencil in `[39:32]`).
 - **Memory Alignment:** Image base addresses and each 2D slice/plane are aligned to 64 bytes (`GHCI_LAYOUT_ALIGN = 64`).
@@ -3677,7 +3676,7 @@ A generic driver scanning the PCI capability list matches a device when `cap_id 
 
 ### 16.1 Versioning, GHCI 1.1 Baseline & GHCI 1.0 Backward Compatibility
 
-- **GHCI 1.0 (`0x00010000`)** and **GHCI 1.1 (`0x00010001`)** share Major Version `1` (`GHCI_VERSION[31:16] == 1`). The `v003` suffix in `ghci-v003.md` is a document filename number only; `GHCI_VERSION` remains `0x00010001`.
+- **GHCI 1.0 (`0x00010000`)** and **GHCI 1.1 (`0x00010001`)** share Major Version `1` (`GHCI_VERSION[31:16] == 1`).
 - **Forward-Compatibility Rules for Drivers**: Drivers MUST accept any `BLOCK_INFO[15:0] >= 1` and any `CAP_DWORDS >= 32 + FMT_COUNT`, MUST ignore dwords and reserved bits they do not recognize, and MUST NOT require `GHCI_VERSION[15:0]` to equal a specific minor version. Future minor versions only append dwords and assign previously reserved bits.
 - **GHCI 1.1 Baseline (`GHCI_VERSION[15:0] >= 1`)**:
   Any device reporting `GHCI_VERSION[15:0] >= 1` MUST:
@@ -3689,7 +3688,7 @@ A generic driver scanning the PCI capability list matches a device when `cap_id 
 - **Strict Binary Superset & Unconditional Compatibility Invariants**:
   - All GHCI 1.0 MMIO registers (`0x000..0x1FF`), control-path windows, opcodes (`0x00`, `0x10..0x18`, `0x20..0x2E`, `0x30..0x37`, `0x3C`, `0x40..0x46`, `0x50..0x57`), packet layouts, and in-memory structures retain identical binary layouts and semantics when newly defined GHCI 1.1 flags/fields are left `0`. Exceptions (GHCI 1.1 tightening): a `GhciTextureDescriptor` with `dimension == 3` and `ARRAY == 1`, one with `TILED == 1` and a block format or an element size other than 2 or 4 bytes, `CMD_COPY_IMAGE` with `tiled == 1` on a block format or non-2/4B format, `CMD_BEGIN_RENDER_PASS` with a zero-size or out-of-range `render_area`, `CMD_BEGIN_RENDER_PASS` attachment/resolve `row_pitch_bytes < roundup(width, 2) * S_a * ps` or not a multiple of `min(64, 2 * S_a * ps)` (`gpu-1.0` checks only the resolve target against `width * bytes`), the render-pass scoping faults of §7.2, `CMD_DISPATCH` counts `> 65535`, and `CMD_VM_MAP` / `CMD_VM_UNMAP` 64-bit unsigned address+size overflow checks, `CMD_VM_MAP` `phys + size_bytes > 2^PA_BITS`, and `CMD_VM_UNMAP` `2^VA_BITS` / `2^max(VA_BITS, 32)` / `PROT`-aperture range checks (§7.3) raise `INVALID_OP` on a GHCI 1.1 device.
   - Every GHCI 1.1+ device (`GHCI_VERSION[15:0] >= 1`) MUST report `CAP_DRAW_INDIRECT_COUNT == CAP_INDIRECT_DRAW` (Word 18`[5]` == Word 2`[3]`), `CAP_BUFFER_DEVICE_ADDRESS == (NUM_SU > 0 && VA_BITS > 32)` (Word 18`[4]`), and, whenever `NUM_SU > 0`, `CAP_MIRROR_CLAMP_TO_EDGE == 1` (Word 18`[6]`), `CAP_SEPARATE_DS_LAYOUTS == 1` (Word 18`[7]`), `CAP_SHADER_TERMINATE_INVOCATION == 1` (Word 18`[8]`), `CAP_SHADER_DEMOTE_HELPER == 1` (Word 18`[9]`), and `CAP_SUBGROUP_SIZE_CONTROL == 1` (Word 18`[23]`). (GHCI 1.0 devices report `Word 18 == 0` while implementing the underlying 1.0 features unconditionally.)
-  - A GHCI 1.0 driver operates unchanged on a GHCI 1.1 device (`CMD_QUERY_CAPS` Words `0..31` and `32..32+FMT_COUNT-1` keep their GHCI 1.0 locations), except that a GHCI 1.0 driver fails device attach on a flat-physical discrete configuration (`CAP_MMU == 0 && CAP_PROT == 0 && MEM_VRAM_SIZE != 0`), which was forbidden in GHCI 1.0 (`ghci-v001.md`).
+  - A GHCI 1.0 driver operates unchanged on a GHCI 1.1 device (`CMD_QUERY_CAPS` Words `0..31` and `32..32+FMT_COUNT-1` keep their GHCI 1.0 locations), except that a GHCI 1.0 driver fails device attach on a flat-physical discrete configuration (`CAP_MMU == 0 && CAP_PROT == 0 && MEM_VRAM_SIZE != 0`), which was forbidden in GHCI 1.0 (`ghci-1.0.md`).
 - **GHCI 1.1 Driver on a GHCI 1.0 Device (`GHCI_VERSION[15:0] == 0`)**:
   On a GHCI 1.0 device, `Word 18` reads `0`; a GHCI 1.1 driver MUST interpret `Word 18` as: `CAP_DRAW_INDIRECT_COUNT = CAP_INDIRECT_DRAW`, `CAP_MIRROR_CLAMP_TO_EDGE = CAP_SEPARATE_DS_LAYOUTS = CAP_SHADER_TERMINATE_INVOCATION = CAP_SHADER_DEMOTE_HELPER = CAP_SUBGROUP_SIZE_CONTROL = (NUM_SU > 0)` (note: `CAP_SEPARATE_DS_LAYOUTS` holds on `gpu-1.0` only when the driver obeys rule 4 below), `CAP_BUFFER_DEVICE_ADDRESS = (NUM_SU > 0 && VA_BITS > 32)`, all other Word 18 bits `= 0`, `MAX_VIEWPORTS = 1`, `MAX_FB_LAYERS = 1`, and `FMT2_FIRST_REG = 0`. A device reporting minor version `0` (`GHCI_VERSION == 0x00010000`, such as `rtl/gpu/gpu-v001/` built with `CAP_MMU == 0 && CAP_PROT == 0 && MEM_VRAM_SIZE != 0`) MAY implement the flat-physical discrete configuration (`CAP_MMU == 0 && CAP_PROT == 0 && MEM_VRAM_SIZE != 0`, subject to the attach invariants of §3.2.0 and the flat physical rules of §11.2 and §11.3), and a GHCI 1.1 driver attaches to it normally.
   On a GHCI 1.0 device the encodings listed in rule 1 are not available. The following Baseline behaviours are also GHCI 1.0 behaviour and may be relied on: the `SUBGROUP_BASIC` instructions (`lane`, `exec.*`, `fence`, `qd*`); an explicit `GhciTextureDescriptor.slice_pitch_bytes` that is a multiple of `64` and `>=` the computed layer size (erratum to GHCI 1.0 §8.3, which says "equal"); `CMD_END_RENDER_PASS` with no render pass open, which is a no-op; and `CMD_COPY_BUFFER` without `FILL_PATTERN`, which accepts byte-granular addresses and sizes on every device including `GHCI_VERSION[15:0] == 0`. Every `gpu-1.0` / `rtl/gpu/gpu-v001/` erratum and driver rule in this document (`gpu-1.0` denotes the GHCI 1.0 reference RTL in `rtl/gpu/gpu-v001/`) applies when `GHCI_VERSION[15:0] == 0`. On such a device the driver MUST:
