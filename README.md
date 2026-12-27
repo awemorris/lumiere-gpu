@@ -158,7 +158,18 @@ patent licenses.
    requirements to enable or disable specific functional blocks.  Enabling or disabling
    any preset or option does not guarantee freedom from patent infringement.
 
-![menuconfig](docs/imgs/menuconfig.png)
+`make menuconfig` opens a text menu of these switches, one line for each, with
+the sections below.  *Space* or *Enter* changes a line and *S* saves the
+configuration.
+
+| Section | Examples of the switches |
+| :--- | :--- |
+| Platform & Top Architecture | target platform, shader unit count, which blocks are present |
+| Shader Unit (SU) | SIMD lanes, warp slots, registers per thread, packed FP16, subgroup operations, SFU, LDS size |
+| Rasterizer (RX) | multisampling, early depth test, coarse tile scanning, polygon clipper |
+| Texture Unit (TU) | BC and ETC2 / EAC decompression, anisotropic, bilinear and trilinear filtering, 3D and cube maps |
+| Render Output Backend (ROP) | float, sRGB, depth and stencil formats, blending, logic operations, 2D blitter |
+| Command Processor (CP) & Memory Hierarchy | address widths |
 
 ---
 
