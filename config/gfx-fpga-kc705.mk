@@ -8,13 +8,13 @@ CONFIG_TARGET_PLATFORM         = fpga
 CONFIG_USE_NOC_FABRIC          = 0
 CONFIG_NSU                     = 1
 
-# Functional Blocks (Minimal 3D graphics and ADV7511 HDMI display; BLT off)
+# Functional Blocks (Minimal 3D graphics and ADV7511 HDMI display, and the BLT)
 CONFIG_HAS_VF                  = 1
 CONFIG_HAS_RX                  = 1
 CONFIG_HAS_TU                  = 1
 CONFIG_HAS_ROP                 = 1
 CONFIG_HAS_DISP                = 1
-CONFIG_HAS_BLT                 = 0
+CONFIG_HAS_BLT                 = 1
 
 # 1. Shader Unit (SU)
 CONFIG_SU_NPHYS                = 4

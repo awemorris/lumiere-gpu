@@ -1,18 +1,18 @@
 # ==============================================================================
-# Base Preset: Vulkan Compute-Only (ASIC Unified Fat-Tree NoC, No 3D/BLT/DISP)
+# Base Preset: Vulkan Compute-Only (ASIC Unified Fat-Tree NoC, No 3D/DISP)
 # ==============================================================================
 
 TARGET_PRESET                  = kc705
 CONFIG_TARGET_PLATFORM         = asic
 CONFIG_USE_NOC_FABRIC          = 1
 
-# Functional Blocks (Compute-only: no fixed graphics, no BLT, no DISP, SA reserved)
+# Functional Blocks (Compute-only: no fixed graphics, no DISP; the BLT copies and fills, SA reserved)
 CONFIG_HAS_VF                  = 0
 CONFIG_HAS_RX                  = 0
 CONFIG_HAS_TU                  = 0
 CONFIG_HAS_ROP                 = 0
 CONFIG_HAS_DISP                = 0
-CONFIG_HAS_BLT                 = 0
+CONFIG_HAS_BLT                 = 1
 
 # 1. Shader Unit (SU)
 CONFIG_SU_NPHYS                = 16

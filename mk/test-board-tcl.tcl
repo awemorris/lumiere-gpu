@@ -1171,7 +1171,7 @@ set cfg_with_cp_cpu {
 `define CFG_HAS_RX 1
 `define CFG_HAS_TU 1
 `define CFG_HAS_ROP 1
-`define CFG_HAS_BLT 0
+`define CFG_HAS_BLT 1
 `define CFG_HAS_DISP 1
 `define CFG_CP_USE_RV32_CORE 1
 }
@@ -1207,7 +1207,7 @@ if {$rc != 0} {
 	set cp_ok 0
 	set cp_err "rc=$rc"
 } else {
-	if {![string match "*vivado-build: header gpu_units NSU=1 HAS_VF=1 HAS_RX=1 HAS_TU=1 HAS_ROP=1 HAS_BLT=0 HAS_DISP=1 CP_USE_RV32_CORE=1*" $out]} {
+	if {![string match "*vivado-build: header gpu_units NSU=1 HAS_VF=1 HAS_RX=1 HAS_TU=1 HAS_ROP=1 HAS_BLT=1 HAS_DISP=1 CP_USE_RV32_CORE=1*" $out]} {
 		set cp_ok 0
 		append cp_err "missing gpu_units header; "
 	}
