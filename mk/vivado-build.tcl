@@ -125,7 +125,6 @@ if {[env_or VIVADO_FROM_SYNTH ""] ne "" && [env_or VIVADO_SYNTH_ONLY 0]} {
 
 proc report_analysis_bundle {out} {
 	report_timing -max_paths 20 -nworst 1 -sort_by slack -input_pins -file [file join $out timing_worst20.rpt]
-	report_timing -max_paths 200 -nworst 1 -unique_pins -sort_by slack -file [file join $out timing_worst200.rpt]
 	report_design_analysis -logic_level_distribution -max_paths 50 -file [file join $out design_analysis.rpt]
 	report_control_sets -verbose -file [file join $out control_sets.rpt]
 	report_high_fanout_nets -max_nets 20 -timing -file [file join $out high_fanout.rpt]
@@ -364,7 +363,6 @@ if {$has_board_tcl} {
 		mp1_check_constraints post_synth $out
 	}
 	write_checkpoint -force [file join $out ${top}_synth.dcp]
-	report_timing_summary -max_paths 10 -file [file join $out synth_timing_summary.rpt]
 }
 report_dsp_cells [file join $out dsp_cells.rpt] "Post-Synthesis"
 
@@ -415,7 +413,6 @@ set wns_note [expr {[info procs board_wns_note] ne "" ? [board_wns_note] : ""}]
 puts "vivado-build: post-place WNS $place_wns ns$wns_note"
 report_design_analysis -congestion -file [file join $out place_congestion.rpt]
 report_timing_summary -max_paths 10 -file [file join $out place_timing_summary.rpt]
-write_checkpoint -force [file join $out ${top}_place.dcp]
 puts "vivado-build: post-place reports written"
 
 phys_opt_design -directive $d_phys
@@ -423,7 +420,6 @@ phys_opt_design -directive $d_phys
 set phys_wns [get_property -quiet SLACK [get_timing_paths -max_paths 1 -nworst 1 -setup]]
 set wns_note [expr {[info procs board_wns_note] ne "" ? [board_wns_note] : ""}]
 puts "vivado-build: post-phys-opt WNS $phys_wns ns$wns_note"
-report_timing_summary -max_paths 10 -file [file join $out phys_opt_timing_summary.rpt]
 
 if {[info procs board_post_phys_opt] ne ""} {
 	board_post_phys_opt $root $topdir $top $out
