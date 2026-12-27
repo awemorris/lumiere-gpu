@@ -2790,7 +2790,7 @@ When `CAP_PROT == 1` (`BOOT_CAPS[2]` and `DEVICE_CAPS[24]`, permitted only when 
   - Texture view / `.3` coordinate forms follow `EXT_CAP_FMT0` (`CMD_QUERY_CAPS` Word 4): 1D/2D array `.3` sampling requires `EXT_CAP_FMT0[19]` (`CAP_TEX_ARRAY == 1`), 3D `.3` sampling requires `EXT_CAP_FMT0[20]` (`CAP_TEX_3D == 1`), and cubemap `.3` sampling requires `EXT_CAP_FMT0[21]` (`CAP_TEX_CUBE == 1`). Depth compare `.c` and gather `texg` are standard TU operations (`NUM_SU > 0`, `GHCI_CAP_GSI1 == 1`). `DEVICE_CAPS[25]` (`CAP_TEX_FFILT`) indicates whether floating-point linear filtering is supported in hardware; when `CAP_TEX_FFILT == 0`, UNORM8 bilinear filtering is performed (if `CAP_TU_BILINEAR == 1`), while FP16/FP32 textures fall back to nearest point-sampling.
   - Multisampling queries (`texsz.s`): governed by `DEVICE_CAPS[31]` (`CAP_MSAA`).
   - ROP format packing: governed by `DEVICE_CAPS[26]` (`CAP_ROP_PACK`).
-  - Systolic-array instructions (`rq`, `sactl`): reserved in GHCI 1.0/1.1 (executing them raises `GHCI_FAULT_KIND_INVALID_OP`). Special operand `126` is `view_idx` (`ViewIndex`, §8.4, §12.3); operand `127` is reserved (reads `0`).
+  - Special operand `126` is `view_idx` (`ViewIndex`, §8.4, §12.3); operand `127` is reserved (reads `0`).
 - Reference implementation: `mk/gsi1asm.py` (the assembler and the
   decode table), `mk/gsi1dis.py` (the disassembler), together with the
   reference execution model (`gsi1model`) and bit-exact arithmetic model
@@ -2802,7 +2802,7 @@ When `CAP_PROT == 1` (`BOOT_CAPS[2]` and `DEVICE_CAPS[24]`, permitted only when 
   implementation. An implementation may execute a warp in groups of
   physical lanes; results do not depend on that.
 - Each lane has general registers r0-r62 of 32 bits. A program declares
-  how many it uses via `used_regs` in PSO dw13 (1..63, allocating `r0..r(used_regs-1)`). r0 is an ordinary register. Operand 63 is the reserved systolic array queue `rq`.
+  how many it uses via `used_regs` in PSO dw13 (1..63, allocating `r0..r(used_regs-1)`). r0 is an ordinary register.
 - Warp state: **PC** (an instruction index), **EXEC** (a 32-bit lane mask
   that the program manages with `exec.*`), and **KILLED** (sticky per lane,
   for fragment discard).
@@ -2832,7 +2832,7 @@ Operand numbers have 7 bits:
 | Number | Operand |
 | --- | --- |
 | 0-62 | r0-r62 |
-| 63 | `rq`, the systolic array's queue (reserved; an ISA fault without a systolic array) |
+| 63 | reserved |
 | 64-95 | c0-c31, the first 32 words of the constant bank (sources only) |
 | 96 | `zero` |
 | 97 | `one` (1.0) |
@@ -2917,7 +2917,7 @@ word1 (bits 63:32):
 | 0001011 custom-0 | funct3 `000` `lds rd, imm(rs1)` (`sub = 0` 32-bit; `sub = 1..2` `ldsb`/`ldsbu` gated by `CAP_STORAGE_8BIT`; `sub = 3..4` `ldsh`/`ldshu` gated by `CAP_STORAGE_16BIT`; `w1[16:15] = 01` `.acq` gated by `CAP_VULKAN_MEMORY_MODEL`), `001` `sts rs2, imm(rs1)` (`sub = 0` 32-bit; `sub = 1` `stsb` gated by `CAP_STORAGE_8BIT`; `sub = 2` `stsh` gated by `CAP_STORAGE_16BIT`; `w1[16:15] = 10` `.rel` gated by `CAP_VULKAN_MEMORY_MODEL`), `010` `atom.<op>` (`fmt = 00`: 32-bit data) / `atom64.<op>` (`fmt = 01`: 64-bit data `{rd+1,rd}`, `{rs2+1,rs2}`, `{rs3+1,rs3}`, gated by `CAP_SHADER_INT64_ATOMIC`) (R4, 32-bit EA; `sub[4] == 1` selects shared memory `atoms`/`atoms64`; `w1[16:15]` memory order `00` relaxed, `01` `.acq`, `10` `.rel`, `11` `.acq_rel` gated by `CAP_VULKAN_MEMORY_MODEL`), `011` `atom.<op>.a64` (`fmt = 00`) / `atom64.<op>.a64` (`fmt = 01`, gated by `CAP_SHADER_INT64_ATOMIC`) (R4, 64-bit EA `{rs1+1, rs1}`, global only; `w1[16:15]` memory order), `100` `fence imm`, `101` `bar`, `110` `wait cm, ct, cx` (I: imm[3:0] cm, [7:4] ct, [11:8] cx), `111` `end` |
 | 0101011 custom-1 | funct3 000 `texl`, 001 `texb`, 010 `texf` (rd..rd+3; rs1, rs1+1 coordinates; single 6-bit `.idx` encoding §12.9: `w1[21] I/R`, `tex_field = {w1[15:14], w1[20:17]}`, `samp_field = {w1[30], w1[16], w1[9:6]}`, `w1[31] = 0`; funct7 modifiers: `texl`/`texb` [0] `.c` (Dref after the coordinates), `texl` [1] gather `texg` with the component in [3:2], `texb` 0010000 `texqlod`, [5] `.3` (a third coordinate in rs1+2); word1 [25:22] du, [29:26] dv, [13:10] dw texel offsets), 011 `texsz` (I; immediate 1: `texsz.l`, 2: `texsz.d`, 3: `texsz.s`; uses `tex_field` with single 6-bit `.idx` encoding; the I-form `imm_hi` `w1[31:22]` overlaps `samp_field[5]` (`w1[30]`) and MUST be `0` in full, as must `w1[16]` and `w1[9:6]`; non-zero raises `INVALID_OP`, §12.6), 100 `exp rs2, target` (S), 101 `lda rd, imm(rs1)` (I; sub[0] dynamic index flag, imm layout §12.10.3), 110 `qd` (sub 0 qdx, 1 qdy, 2-4 qswap1-3, 5 qbcast), 111 `shfl` (sub 0 idx, 1 xor, 2 up, 3 down, 4 rot) |
 | 1011011 custom-2 (packed) | funct3 `000` `fadd2`, `001` `fsub2`, `010` `fmul2`, `011` `ffma2` (`fmt = 00`, R4, `CAP_FP16`) / integer dot product (`fmt = 01`, R4, `CAP_SHADER_INT_DOT_PRODUCT`: `sub = 0..5` `sdot4`/`udot4`/`sudot4`/`sdot2`/`udot2`/`sudot2` `rd = rs3 + dot(rs1, rs2)` with `rs1` signed and `rs2` unsigned on `sudot*`, exact >=34-bit intermediate, `w1[14] sat = 1` saturates), `100` `fmin2`/`fmax2` (funct7 0/1, `CAP_FP16`), `101` `iadd2`/`isub2`/`imul2` (funct7 0..2, `CAP_FP16`) / `iadd4`/`isub4`/`imul4`/`imin4`/`imax4`/`umin4`/`umax4` (funct7 3..9, 4×8-bit wraparound/min/max, `CAP_SHADER_INT8`), `110` `fcmp2.lt/ge/eq/ne` (funct7 0..3, `CAP_FP16`) / `icmp4.lt/ge/eq/ne/ult/uge` (funct7 4..9, 4×8-bit per-byte `0xFF`/`0x00`, `CAP_SHADER_INT8`), `111`: funct7 `0` `packh`, `1` `unpackh` (sub 0 low, 1 high), `2` `swaph` (`CAP_FP16`), `3` `sext.b`, `4` `zext.b` (byte lane `sub[1:0]`, `rs2 == 0`), `5` `packb4` (`{rs2[15:0], rs1[15:0]}`) (`CAP_SHADER_INT8`) |
-| 1111011 custom-3 | funct3 000 `sel rd, rs1, rs2, rs3` (R4, bitwise: (rs1 & rs2) \| (~rs1 & rs3)), 001 `exec.set rs1` / `exec.and rs1` / `exec.or rs1` / `exec.save rd` (sub 0-3; `exec.set`/`exec.or` read all 32 lanes, `exec.and` reads `EXEC` lanes, `exec.save` writes `Boolean(EXEC bit)`), 010 `kill rs1` (`KILLED \|= rs1 & EXEC`), 011 transcendental (sub 0 `rcp`, 1 `rsq`, 2 `exp2`, 3 `log2`, 4 `sin`, 5 `cos`, 6 `fract`), 100 `vote.any/all rd, rs1` (sub 0/1), 101 `ballot rd, rs1`, 110 `sactl rs1` (reserved), 111 `nop` |
+| 1111011 custom-3 | funct3 000 `sel rd, rs1, rs2, rs3` (R4, bitwise: (rs1 & rs2) \| (~rs1 & rs3)), 001 `exec.set rs1` / `exec.and rs1` / `exec.or rs1` / `exec.save rd` (sub 0-3; `exec.set`/`exec.or` read all 32 lanes, `exec.and` reads `EXEC` lanes, `exec.save` writes `Boolean(EXEC bit)`), 010 `kill rs1` (`KILLED \|= rs1 & EXEC`), 011 transcendental (sub 0 `rcp`, 1 `rsq`, 2 `exp2`, 3 `log2`, 4 `sin`, 5 `cos`, 6 `fract`), 100 `vote.any/all rd, rs1` (sub 0/1), 101 `ballot rd, rs1`, 111 `nop` |
 | 0000111 0100111 0001111 1110011 1010111 1110111 | Vendor extensions (not GSI1) |
 
 - **Atomic operations** (`atom` sub[3:0]): 0 and, 1 or, 2 xor, 3 xchg, 4 add,
@@ -2945,8 +2945,7 @@ word1 (bits 63:32):
       the mask equals EXEC (true for an empty EXEC).
     - `vote` and `ballot` write the same value to every lane.
 - **Optional instructions:** packed FP16/Int16 arithmetic in `custom-2` (`funct3 = 0..2`, `funct3 = 3` `fmt = 00`, `funct3 = 4`, `funct3 = 5` `funct7 = 0..2`, `funct3 = 6` `funct7 = 0..3`, `funct3 = 7` `funct7 = 2`) needs `DEVICE_CAPS[6]` / `EXT_CAP_FEATURE[28]` (`CAP_FP16`); `packh`/`unpackh` (`funct3 = 7` `funct7 = 0..1`) are mandatory; Int8 ops (`funct3 = 5` `funct7 = 3..9`, `funct3 = 6` `funct7 = 4..9`, `funct3 = 7` `funct7 = 3..5`) need `EXT_CAP_FEATURE2[12]` (`CAP_SHADER_INT8`); integer dot-product ops (`funct3 = 3` `fmt = 01`) need `EXT_CAP_FEATURE2[14]` (`CAP_SHADER_INT_DOT_PRODUCT`); `shfl`, `vote` and
-  `ballot` need `EXT_CAP_FEATURE[29]` (`CAP_SUBGROUP`); 8/16-bit load/store ops need `CAP_STORAGE_8BIT`/`CAP_STORAGE_16BIT`; `atom64`/`atoms64` (`fmt = 01`) need `CAP_SHADER_INT64_ATOMIC`; Vulkan Memory Model `fence` & `.acq`/`.rel`/`.acq_rel` modifiers need `CAP_VULKAN_MEMORY_MODEL`; systolic instructions
-  (`rq`, `sactl`) are reserved and raise `GHCI_FAULT_KIND_INVALID_OP`.
+  `ballot` need `EXT_CAP_FEATURE[29]` (`CAP_SUBGROUP`); 8/16-bit load/store ops need `CAP_STORAGE_8BIT`/`CAP_STORAGE_16BIT`; `atom64`/`atoms64` (`fmt = 01`) need `CAP_SHADER_INT64_ATOMIC`; Vulkan Memory Model `fence` & `.acq`/`.rel`/`.acq_rel` modifiers need `CAP_VULKAN_MEMORY_MODEL`.
 
 ### 12.6 ISA faults
 
@@ -2961,6 +2960,7 @@ The warp stops, and the GPU reports an ISA execution fault:
   - `FAULT_SESSION[15:0]` (or `GhciFaultRecord.session_id[15:0]` when the fault log ring is enabled) identifies the 16-bit `session_id`.
 
 - an undefined opcode, funct3, funct7 or sub; word0[1:0] other than 11;
+- operand `63` as a source or destination that the instruction uses;
 - non-zero Word-1 reserved bits on non-texture forms (`hsel` `w1[16:15]` except `custom-2` and `CAP_VULKAN_MEMORY_MODEL` `lds`/`sts`/`atom`/`atom64`, `sat` except float / `custom-2 f3=3 fmt=01`, `n/a`, `rs3[6:5]`, `imm_hi`, U-form `w1[31:14]`, R4 `fmt` except `custom-0 f3=2..3` and `custom-2 f3=3`) are must-be-zero (MBZ) and raise `GHCI_FAULT_KIND_INVALID_OP`;
 - a rounding mode 5 or 6; `fround.s` with rm above 3; an R4 fmt other than
   00 (except `atom` `custom-0 f3=2..3` and `custom-2 f3=3` where `fmt == 01` is valid when `CAP_SHADER_INT64_ATOMIC` / `CAP_SHADER_INT_DOT_PRODUCT` is `1`);
@@ -3181,7 +3181,7 @@ In GHCI 1.x, shader programs are submitted as **pure, raw executable machine cod
   - Instructions are 64-bit little-endian, strictly 8-byte aligned in memory.
 - **Pipeline & Execution Configuration via PSO / Commands**:
   - All metadata previously stored in container headers is now statically configured through the Pipeline State Object (`GhciPipelineState`, §8.2, dw13–15):
-    - **General Register Count (`used_regs`)**: Configured per stage in `GhciPipelineState.shader_resource_limits` (dw13: `used_regs_vs`, `used_regs_fs`, `used_regs_cs`). General register pool provides 63 general-purpose registers (`r0..r62`, operand 63 is reserved `rq`). Valid `used_regs` values are 1..63. For Mesh shaders (`ms_code_va`), register count is governed by `used_regs_cs`.
+    - **General Register Count (`used_regs`)**: Configured per stage in `GhciPipelineState.shader_resource_limits` (dw13: `used_regs_vs`, `used_regs_fs`, `used_regs_cs`). General register pool provides 63 general-purpose registers (`r0..r62`). Valid `used_regs` values are 1..63. For Mesh shaders (`ms_code_va`), register count is governed by `used_regs_cs`.
     - **Workgroup Dimensions ($X, Y, Z$)**: For compute shaders, local workgroup sizes are encoded in `GhciPipelineState.compute_local_size` (dw14: `[9:0] x`, `[19:10] y`, `[29:20] z`). Hardware physical limits are `min({256, 256, 64}, max_invocations)` and `max_invocations = min(256, 32 * floor(RESIDENT_WARPS / NUM_SU))`.
     - **LDS Allocation**: Shared memory size allocated per workgroup is configured in `GhciPipelineState.compute_lds_and_flags` (dw15: `[15:0] lds_bytes`, `0` or power of two `<= min(32768, CAP_LDS_SIZE_KB * 1024)`).
     - **Execution Flags**: Pipeline features (`[16] fs_centroid`, `[17] fs_depth_export`, `[18] fs_discard`, `[19] fs_side_effects`, `[20] fs_force_early_tests`) are specified in dw15.
@@ -3230,7 +3230,6 @@ The Vertex Fetcher (VF) automatically fetches enabled vertex attributes and deli
   - **Fixed-Register Compatibility Delivery**:
     - Hardware VF also delivers `vtx_idx` to $r60$ (`GHCI_VS_REG_VERTEX_INDEX`) and `inst_idx` to $r61$ (`GHCI_VS_REG_INSTANCE_INDEX`) when `PSO.shader_resource_limits[7:0]` (`used_regs_vs`) $\ge 62$. If `used_regs_vs < 62`, VF skips register delivery.
   - **`r62`**: Reserved exclusively for compiler scratchpad / temporary computation (`GHCI_VS_REG_SCRATCH`). Hardware never writes to $r62$.
-  - **`r63`**: `rq` (Systolic Array Queue operand / hardware reserved).
 
 ##### 2. Vertex Shader Output / Export Interface
 Vertex shaders write output values to the Post-Transform Buffer (PT) using the `exp rs2, target` instruction. The target operand specifies the 12-bit destination slot in the PT:
