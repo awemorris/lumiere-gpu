@@ -398,8 +398,10 @@ module atg_tu #(
 	reg          dt_st_we_r;
 	reg [9:0]    dt_st_idx_r;
 	reg [31:0]   dt_st_wdata_r;
+	reg [63:0]   dt_fault_addr_hold_r;
 `ifndef SYNTHESIS
 	reg [31:0]   dt_st_wdata_sh;
+	reg [63:0]   dt_fault_addr_sh;
 `endif
 	reg          dt_null_rdy_r;
 	wire         dt_st_we    = dt_st_we_r;
@@ -409,6 +411,7 @@ module atg_tu #(
 	reg        dt_st_we;
 	reg [9:0]  dt_st_idx;
 	reg [31:0] dt_st_wdata;
+	reg [63:0] dt_fault_addr_q;
 `endif
 
 `ifdef SYNTH_KINTEX_ULTRASCALE
@@ -610,7 +613,15 @@ module atg_tu #(
 			end
 		end
 	end
+	always @(*) dt_fault_addr = dt_fault_addr_q;
 `else
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
+			dt_fault_addr_hold_r <= 64'd0;
+		else if (dt_fault)
+			dt_fault_addr_hold_r <= dt_fault_addr_r;
+	end
+	always @(*) dt_fault_addr = dt_fault ? dt_fault_addr_r : dt_fault_addr_hold_r;
 	always @(posedge clk) begin
 		case (dt_st)
 		DT_TEX_WR: case (dt_wr_cnt)
@@ -630,6 +641,11 @@ module atg_tu #(
 		if (rst_n && dt_st_we_r && (dt_st_wdata_r !== dt_st_wdata_sh)) begin
 			$display("FAIL atg_tu: dt_st_wdata_r=%h sh=%h st=%0d cnt=%0d",
 				dt_st_wdata_r, dt_st_wdata_sh, dt_st, dt_wr_cnt);
+			$fatal(1);
+		end
+		if (rst_n && (dt_fault_addr !== dt_fault_addr_sh)) begin
+			$display("FAIL atg_tu: dt_fault_addr=%h sh=%h dt_fault=%b",
+				dt_fault_addr, dt_fault_addr_sh, dt_fault);
 			$fatal(1);
 		end
 `endif
@@ -741,7 +757,6 @@ module atg_tu #(
 			dt_tex_idx    <= 16'd0;
 			dt_samp_idx   <= 16'd0;
 			dt_fault      <= 1'b0;
-			dt_fault_addr <= 64'd0;
 			dt_bad_a_r    <= 1'b0;
 			dt_bad_b_r    <= 1'b0;
 			dt_bad_c_r    <= 1'b0;
@@ -772,8 +787,11 @@ module atg_tu #(
 			dt_st_idx_r       <= 10'd0;
 `ifndef SYNTHESIS
 			dt_st_wdata_sh    <= 32'd0;
+			dt_fault_addr_sh  <= 64'd0;
 `endif
 			dt_null_rdy_r     <= 1'b0;
+`else
+			dt_fault_addr_q   <= 64'd0;
 `endif
 			dt_mip_idx        <= 4'd0;
 			dt_mip_w          <= 16'd0;
@@ -1069,9 +1087,11 @@ module atg_tu #(
 				end else if (dt_bad_a_r || dt_bad_b_r || dt_bad_c_r || dt_op_bad_tbuf) begin
 					dt_fault <= 1'b1;
 `ifdef SYNTH_KINTEX_ULTRASCALE
-					dt_fault_addr <= dt_fault_addr_r;
+`ifndef SYNTHESIS
+					dt_fault_addr_sh <= dt_fault_addr_r;
+`endif
 `else
-					dt_fault_addr <= dt_cur_byte_addr;
+					dt_fault_addr_q <= dt_cur_byte_addr;
 `endif
 					dt_st <= DT_NULL;
 				end else begin
@@ -1131,9 +1151,11 @@ module atg_tu #(
 				    (dt_tex_raw[159:128] != 32'd0) && (dt_tex_raw[159:128] != dt_mip_row_ms_r)) begin
 					dt_fault <= 1'b1;
 `ifdef SYNTH_KINTEX_ULTRASCALE
-					dt_fault_addr <= dt_fault_addr_r;
+`ifndef SYNTHESIS
+					dt_fault_addr_sh <= dt_fault_addr_r;
+`endif
 `else
-					dt_fault_addr <= dt_cur_byte_addr;
+					dt_fault_addr_q <= dt_cur_byte_addr;
 `endif
 					dt_tex_valid <= 1'b0;
 					dt_st <= DT_NULL;
@@ -1143,9 +1165,11 @@ module atg_tu #(
 					if (dt_mip_acc_gt_4g_r) begin
 						dt_fault <= 1'b1;
 `ifdef SYNTH_KINTEX_ULTRASCALE
-						dt_fault_addr <= dt_fault_addr_r;
+`ifndef SYNTHESIS
+						dt_fault_addr_sh <= dt_fault_addr_r;
+`endif
 `else
-						dt_fault_addr <= dt_cur_byte_addr;
+						dt_fault_addr_q <= dt_cur_byte_addr;
 `endif
 						dt_tex_valid <= 1'b0;
 						dt_st <= DT_NULL;
@@ -1159,18 +1183,22 @@ module atg_tu #(
 						    ((dt_tex_raw[165:160] != 6'd0) || ({16'd0, dt_tex_raw[191:160]} < dt_mip_acc_next_r))) begin
 							dt_fault <= 1'b1;
 `ifdef SYNTH_KINTEX_ULTRASCALE
-							dt_fault_addr <= dt_fault_addr_r;
+`ifndef SYNTHESIS
+							dt_fault_addr_sh <= dt_fault_addr_r;
+`endif
 `else
-							dt_fault_addr <= dt_cur_byte_addr;
+							dt_fault_addr_q <= dt_cur_byte_addr;
 `endif
 							dt_tex_valid <= 1'b0;
 							dt_st <= DT_NULL;
 						end else if (dt_mip_acc_next_r[32] && (dt_mip_d > 16'd1)) begin
 							dt_fault <= 1'b1;
 `ifdef SYNTH_KINTEX_ULTRASCALE
-							dt_fault_addr <= dt_fault_addr_r;
+`ifndef SYNTHESIS
+							dt_fault_addr_sh <= dt_fault_addr_r;
+`endif
 `else
-							dt_fault_addr <= dt_cur_byte_addr;
+							dt_fault_addr_q <= dt_cur_byte_addr;
 `endif
 							dt_tex_valid <= 1'b0;
 							dt_st <= DT_NULL;
@@ -1192,18 +1220,22 @@ module atg_tu #(
 							    ((dt_tex_raw[165:160] != 6'd0) || ({16'd0, dt_tex_raw[191:160]} < dt_mip_acc_next_r))) begin
 								dt_fault <= 1'b1;
 `ifdef SYNTH_KINTEX_ULTRASCALE
-								dt_fault_addr <= dt_fault_addr_r;
+`ifndef SYNTHESIS
+								dt_fault_addr_sh <= dt_fault_addr_r;
+`endif
 `else
-								dt_fault_addr <= dt_cur_byte_addr;
+								dt_fault_addr_q <= dt_cur_byte_addr;
 `endif
 								dt_tex_valid <= 1'b0;
 								dt_st <= DT_NULL;
 							end else if (dt_mip_acc_next_r[32] && (dt_tex_raw[111:96] > 16'd1)) begin
 								dt_fault <= 1'b1;
 `ifdef SYNTH_KINTEX_ULTRASCALE
-								dt_fault_addr <= dt_fault_addr_r;
+`ifndef SYNTHESIS
+								dt_fault_addr_sh <= dt_fault_addr_r;
+`endif
 `else
-								dt_fault_addr <= dt_cur_byte_addr;
+								dt_fault_addr_q <= dt_cur_byte_addr;
 `endif
 								dt_tex_valid <= 1'b0;
 								dt_st <= DT_NULL;
@@ -1241,9 +1273,11 @@ module atg_tu #(
 					    (dt_mul_total_r && (dt_total_acc_48 != 48'd0))) begin
 						dt_fault <= 1'b1;
 `ifdef SYNTH_KINTEX_ULTRASCALE
-						dt_fault_addr <= dt_fault_addr_r;
+`ifndef SYNTHESIS
+						dt_fault_addr_sh <= dt_fault_addr_r;
+`endif
 `else
-						dt_fault_addr <= dt_cur_byte_addr;
+						dt_fault_addr_q <= dt_cur_byte_addr;
 `endif
 						dt_tex_valid <= 1'b0;
 						dt_st <= DT_NULL;
@@ -1272,9 +1306,11 @@ module atg_tu #(
 					if (dt_total_mul_gt_4g_r) begin
 						dt_fault <= 1'b1;
 `ifdef SYNTH_KINTEX_ULTRASCALE
-						dt_fault_addr <= dt_fault_addr_r;
+`ifndef SYNTHESIS
+						dt_fault_addr_sh <= dt_fault_addr_r;
+`endif
 `else
-						dt_fault_addr <= dt_cur_byte_addr;
+						dt_fault_addr_q <= dt_cur_byte_addr;
 `endif
 						dt_tex_valid <= 1'b0;
 						dt_st <= DT_NULL;
@@ -1354,9 +1390,11 @@ module atg_tu #(
 					if (bad_addr || bad_samp || bad_mm || bad_ycc) begin
 						dt_fault <= 1'b1;
 `ifdef SYNTH_KINTEX_ULTRASCALE
-						dt_fault_addr <= dt_fault_addr_r;
+`ifndef SYNTHESIS
+						dt_fault_addr_sh <= dt_fault_addr_r;
+`endif
 `else
-						dt_fault_addr <= dt_cur_byte_addr;
+						dt_fault_addr_q <= dt_cur_byte_addr;
 `endif
 						dt_st <= DT_NULL;
 					end else if ((ENABLE_SAMPLER_YCBCR != 0) && s_raw[123] &&
@@ -1414,9 +1452,11 @@ module atg_tu #(
 					if (bad_ydesc) begin
 						dt_fault <= 1'b1;
 `ifdef SYNTH_KINTEX_ULTRASCALE
-						dt_fault_addr <= dt_fault_addr_r;
+`ifndef SYNTHESIS
+						dt_fault_addr_sh <= dt_fault_addr_r;
+`endif
 `else
-						dt_fault_addr <= dt_cur_byte_addr;
+						dt_fault_addr_q <= dt_cur_byte_addr;
 `endif
 						dt_st <= DT_NULL;
 					end else begin
@@ -1460,9 +1500,11 @@ module atg_tu #(
 				if (dt_op_bad_tbuf || dt_op_bad_ycc || dt_op_bad_mm || dt_op_bad_one_tap) begin
 					dt_fault <= 1'b1;
 `ifdef SYNTH_KINTEX_ULTRASCALE
-					dt_fault_addr <= dt_fault_addr_r;
+`ifndef SYNTHESIS
+					dt_fault_addr_sh <= dt_fault_addr_r;
+`endif
 `else
-					dt_fault_addr <= dt_cur_byte_addr;
+					dt_fault_addr_q <= dt_cur_byte_addr;
 `endif
 					dt_st <= DT_NULL;
 				end else begin
