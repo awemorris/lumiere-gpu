@@ -42,10 +42,9 @@
 # atg_dc_fixed (two DCs over whole 640x480 frames: more than the default
 # timeout under iverilog; Verilator's --binary --timing runs it in seconds)
 # too.
-# atg_su_ids runs both without :ku (non-KU 1-cycle extra lid wait) and as
-# atg_su_ids:ku (the XCKU5P's SU path, with its radix-4 local index divider)
-# in the full run; atg_su_opd_skip also runs both default and :ku (in both
-# the full and -q runs).
+# When GPU_RTL_DIR targets UltraScale+, -DSYNTH_KINTEX_ULTRASCALE is enabled
+# by default for GPU testbenches; pass NAME:noku to run without it.
+# Key unit testbenches also run as NAME:noku alongside the default KU run.
 # atg_top_raster and atg_top_shade are left out: atg_top_tex runs the warp
 # path through the same blocks and the RX/ROP unit testbenches the rest;
 # atg_top_msaa too (about 5 minutes on that host, busy): the RX, ROP, TU
@@ -85,22 +84,32 @@ fi
 LONG="atg_su_ids atg_su_ldswg atg_top_shade atg_top_cs atg_top_tex atg_top_msaa atg_top_core atg_top_raster atg_dc_tgen atg_top_fw atg_dc_fixed"
 DIAG="atg_su_exp_diag"
 QUICK="atg_top_tex atg_top_cs atg_top_fw atg_dc_tgen:+quick atg_top_core:+fmt_only"
+is_usp=0
+case "$GPU_RTL_DIR" in
+	*ultrascale*|rtl/gpu-us+-1.0|rtl/gpu-us+) is_usp=1 ;;
+esac
 if [ "${1:-}" = -q ]; then
 	set -- $(for n in $all; do
 		case " $LONG $DIAG " in *" $n "*) ;; *)
 			echo "$n"
-			case "$n" in
-				atg_su_opd_skip|atg_rx_frag_vz|atg_rx_frag_eds) echo "$n:ku" ;;
-			esac
+			if [ "$is_usp" -eq 1 ]; then
+				case "$n" in
+					atg_rx_bary|atg_rx_frag|atg_rx_pipeline|atg_su_alu|atg_su_lsu|atg_rop_wb|atg_tu_pipeline|atg_rx_frag_vz|atg_rx_frag_eds|atg_su_opd_skip)
+						echo "$n:noku" ;;
+				esac
+			fi
 		;; esac
 	done) $QUICK
 elif [ $# -eq 0 ]; then
 	set -- $(for n in $all; do
 		case " $DIAG " in *" $n "*) ;; *)
 			echo "$n"
-			case "$n" in
-				atg_su_ids|atg_su_opd_skip|atg_rx_frag_vz|atg_rx_frag_eds) echo "$n:ku" ;;
-			esac
+			if [ "$is_usp" -eq 1 ]; then
+				case "$n" in
+					atg_su_ids|atg_rx_bary|atg_rx_frag|atg_rx_pipeline|atg_su_alu|atg_su_lsu|atg_rop_wb|atg_tu_pipeline|atg_rx_frag_vz|atg_rx_frag_eds|atg_su_opd_skip)
+						echo "$n:noku" ;;
+				esac
+			fi
 		;; esac
 	done)
 fi
@@ -114,20 +123,29 @@ for ent in "$@"; do
 	defines=
 	log=$out/$name.log
 	tag=
+	no_ku=0
+	has_ku=0
 	if [ "$name" != "$ent" ]; then
 		raw_args=$(echo "${ent#*:}" | tr ':' ' ')
 		for a in $raw_args; do
 			case "$a" in
 				asic|ASIC|SYNTH_ASIC)
 					defines="$defines -DSYNTH_ASIC"
+					no_ku=1
 					tag="${tag:+$tag.}asic"
 					;;
 				ku|KU|SYNTH_KINTEX_ULTRASCALE)
 					defines="$defines -DSYNTH_KINTEX_ULTRASCALE"
+					has_ku=1
 					tag="${tag:+$tag.}ku"
+					;;
+				noku|NOKU|plain|PLAIN)
+					no_ku=1
+					tag="${tag:+$tag.}noku"
 					;;
 				-D*)
 					defines="$defines $a"
+					[ "$a" = "-DSYNTH_KINTEX_ULTRASCALE" ] && has_ku=1
 					tag="${tag:+$tag.}$(echo "${a#-D}" | tr '[:upper:]' '[:lower:]')"
 					;;
 				*)
@@ -141,14 +159,9 @@ for ent in "$@"; do
 	case "$name" in
 		mp_*|sukuna_*) ;;
 		*)
-			case "$GPU_RTL_DIR" in
-				*ultrascale*)
-					case " $defines " in
-						*" -DSYNTH_KINTEX_ULTRASCALE "*) ;;
-						*) echo "sim: WARNING: $name running without -DSYNTH_KINTEX_ULTRASCALE (board synthesis defines it); pass $name:ku" >&2 ;;
-					esac
-					;;
-			esac
+			if [ "$is_usp" -eq 1 ] && [ "$no_ku" -eq 0 ] && [ "$has_ku" -eq 0 ]; then
+				defines="-DSYNTH_KINTEX_ULTRASCALE${defines:+ $defines}"
+			fi
 			;;
 	esac
 	tb=$SIM_TB_DIR/${name}_tb.v
