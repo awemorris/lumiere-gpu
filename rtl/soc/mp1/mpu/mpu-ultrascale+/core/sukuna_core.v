@@ -71,6 +71,7 @@ module sukuna_core #(
 
   // L1-ITLB lines (word-aligned)
   wire [NUM_HARTS-1:0]                 itlb_req_valid;
+  wire [NUM_HARTS-1:0]                 itlb_req_valid_nostall;
   wire [NUM_HARTS*(VADDR_WIDTH-2)-1:0] itlb_vaddr_w;
   wire [NUM_HARTS-1:0]                 itlb_hit;
   wire [NUM_HARTS*(PADDR_WIDTH-2)-1:0] itlb_paddr_w;
@@ -79,13 +80,15 @@ module sukuna_core #(
 
   // L1I lines (word-aligned)
   wire [NUM_HARTS-1:0]                 l1i_req_valid;
-  wire [NUM_HARTS-1:0]                 l1i_stall;
+  wire [NUM_HARTS-1:0]                 l1i_adv_en;
   wire [NUM_HARTS-1:0]                 l1i_flush;
   wire [NUM_HARTS*(PADDR_WIDTH-2)-1:0] l1i_paddr_w;
   wire [NUM_HARTS-1:0]                 l1i_resp_valid;
   wire [NUM_HARTS*64-1:0]              l1i_inst;
+  wire [NUM_HARTS*5-1:0]               l1i_meta;
   wire [NUM_HARTS-1:0]                 l1i_err;
   wire [NUM_HARTS-1:0]                 l1i_miss;
+  wire [NUM_HARTS-1:0]                 l1i_is_miss;
 
   // L1-DTLB lines (word-aligned)
   wire [NUM_HARTS-1:0]                 dtlb_lookup_valid;
@@ -105,6 +108,9 @@ module sukuna_core #(
   wire [NUM_HARTS*8-1:0]               l1d_req_byte_en;
   wire [NUM_HARTS*(PADDR_WIDTH-2)-1:0] l1d_paddr_w;
   wire [NUM_HARTS*XLEN-1:0]            l1d_wdata;
+  wire [NUM_HARTS-1:0]                 agu_kill_younger;
+  wire [NUM_HARTS-1:0]                 l1d_cancel_req;
+  wire [NUM_HARTS-1:0]                 l1d_cancel_rep;
   wire [NUM_HARTS-1:0]                 l1d_req_ready;
   wire [NUM_HARTS-1:0]                 l1d_resp_valid;
   wire [NUM_HARTS*XLEN-1:0]            l1d_rdata;
@@ -175,6 +181,8 @@ module sukuna_core #(
   reg [XLEN-1:0] sfpu_fpr2_q;
   reg [XLEN-1:0] sfpu_fpr3_q;
   reg [XLEN-1:0] sfpu_gpr1_q;
+  reg            sfpu_a_sp_boxed_q;
+  reg            sfpu_b_sp_boxed_q;
 
   wire sfpu_unit_busy;
   wire sfpu_out_valid;
@@ -217,10 +225,12 @@ module sukuna_core #(
       sfpu_funct7_q <= 7'd0;
       sfpu_funct3_q <= 3'd0;
       sfpu_rs2_q    <= 5'd0;
-      sfpu_fpr1_q   <= {XLEN{1'b0}};
-      sfpu_fpr2_q   <= {XLEN{1'b0}};
-      sfpu_fpr3_q   <= {XLEN{1'b0}};
-      sfpu_gpr1_q   <= {XLEN{1'b0}};
+      sfpu_fpr1_q       <= {XLEN{1'b0}};
+      sfpu_fpr2_q       <= {XLEN{1'b0}};
+      sfpu_fpr3_q       <= {XLEN{1'b0}};
+      sfpu_gpr1_q       <= {XLEN{1'b0}};
+      sfpu_a_sp_boxed_q <= 1'b0;
+      sfpu_b_sp_boxed_q <= 1'b0;
     end else begin
       sfpu_valid_q <= 1'b0;
       if (arb_fire) begin
@@ -232,10 +242,12 @@ module sukuna_core #(
         sfpu_funct7_q <= fp_req_funct7[arb_win_h*7 +: 7];
         sfpu_funct3_q <= fp_req_funct3[arb_win_h*3 +: 3];
         sfpu_rs2_q    <= fp_req_rs2[arb_win_h*5 +: 5];
-        sfpu_fpr1_q   <= fp_req_fpr1[arb_win_h*XLEN +: XLEN];
-        sfpu_fpr2_q   <= fp_req_fpr2[arb_win_h*XLEN +: XLEN];
-        sfpu_fpr3_q   <= fp_req_fpr3[arb_win_h*XLEN +: XLEN];
-        sfpu_gpr1_q   <= fp_req_gpr1[arb_win_h*XLEN +: XLEN];
+        sfpu_fpr1_q       <= fp_req_fpr1[arb_win_h*XLEN +: XLEN];
+        sfpu_fpr2_q       <= fp_req_fpr2[arb_win_h*XLEN +: XLEN];
+        sfpu_fpr3_q       <= fp_req_fpr3[arb_win_h*XLEN +: XLEN];
+        sfpu_gpr1_q       <= fp_req_gpr1[arb_win_h*XLEN +: XLEN];
+        sfpu_a_sp_boxed_q <= (&fp_req_fpr1[arb_win_h*XLEN + 32 +: 32]);
+        sfpu_b_sp_boxed_q <= (&fp_req_fpr2[arb_win_h*XLEN + 32 +: 32]);
       end else if (sfpu_busy_q && sfpu_out_valid) begin
         sfpu_busy_q <= 1'b0;
       end
@@ -255,10 +267,12 @@ module sukuna_core #(
     .funct3_i    (sfpu_funct3_q),
     .rs2_field_i (sfpu_rs2_q),
     .rd_i        (sfpu_rd_q),
-    .fpr_src1_i  (sfpu_fpr1_q),
-    .fpr_src2_i  (sfpu_fpr2_q),
-    .fpr_src3_i  (sfpu_fpr3_q),
-    .gpr_src1_i  (sfpu_gpr1_q),
+    .fpr_src1_i   (sfpu_fpr1_q),
+    .fpr_src2_i   (sfpu_fpr2_q),
+    .fpr_src3_i   (sfpu_fpr3_q),
+    .gpr_src1_i   (sfpu_gpr1_q),
+    .a_sp_boxed_i (sfpu_a_sp_boxed_q),
+    .b_sp_boxed_i (sfpu_b_sp_boxed_q),
     .busy_o      (sfpu_unit_busy),
     .valid_o     (sfpu_out_valid),
     .rd_o        (sfpu_out_rd),
@@ -300,6 +314,7 @@ module sukuna_core #(
         .sfence_flush_o        (sfence_flush[h]),
 
         .itlb_req_valid_o      (itlb_req_valid[h]),
+        .itlb_req_valid_nostall_o(itlb_req_valid_nostall[h]),
         .itlb_vaddr_w_o        (itlb_vaddr_w[h*(VADDR_WIDTH-2) +: (VADDR_WIDTH-2)]),
         .itlb_hit_i            (itlb_hit[h]),
         .itlb_paddr_w_i        (itlb_paddr_w[h*(PADDR_WIDTH-2) +: (PADDR_WIDTH-2)]),
@@ -307,13 +322,15 @@ module sukuna_core #(
         .itlb_acc_fault_i      (itlb_acc_fault[h]),
 
         .l1i_req_valid_o       (l1i_req_valid[h]),
-        .l1i_stall_o           (l1i_stall[h]),
+        .l1i_adv_en_o          (l1i_adv_en[h]),
         .l1i_flush_o           (l1i_flush[h]),
         .l1i_paddr_w_o         (l1i_paddr_w[h*(PADDR_WIDTH-2) +: (PADDR_WIDTH-2)]),
         .l1i_resp_valid_i      (l1i_resp_valid[h]),
         .l1i_inst_i            (l1i_inst[h*64 +: 64]),
+        .l1i_meta_i            (l1i_meta[h*5 +: 5]),
         .l1i_err_i             (l1i_err[h]),
         .l1i_miss_i            (l1i_miss[h]),
+        .l1i_is_miss_i         (l1i_is_miss[h]),
         .fence_i_flush_o       (fence_i_flush[h]),
 
         .dtlb_lookup_valid_o   (dtlb_lookup_valid[h]),
@@ -332,6 +349,9 @@ module sukuna_core #(
         .l1d_req_byte_en_o     (l1d_req_byte_en[h*8 +: 8]),
         .l1d_paddr_w_o         (l1d_paddr_w[h*(PADDR_WIDTH-2) +: (PADDR_WIDTH-2)]),
         .l1d_wdata_o           (l1d_wdata[h*XLEN +: XLEN]),
+        .agu_kill_younger_o    (agu_kill_younger[h]),
+        .l1d_cancel_req_o      (l1d_cancel_req[h]),
+        .l1d_cancel_rep_o      (l1d_cancel_rep[h]),
         .l1d_req_ready_i       (l1d_req_ready[h]),
         .l1d_resp_valid_i      (l1d_resp_valid[h]),
         .l1d_rdata_i           (l1d_rdata[h*XLEN +: XLEN]),
@@ -390,6 +410,7 @@ module sukuna_core #(
     .clk_i                (clk_i),
     .rst_ni               (rst_ni),
     .itlb_lookup_valid_i  (itlb_req_valid),
+    .itlb_lookup_valid_nostall_i(itlb_req_valid_nostall),
     .itlb_vaddr_w_i       (itlb_vaddr_w),
     .itlb_hit_o           (itlb_hit),
     .itlb_paddr_w_o       (itlb_paddr_w),
@@ -432,19 +453,24 @@ module sukuna_core #(
     .clk_i                (clk_i),
     .rst_ni               (rst_ni),
     .fetch_req_valid_i    (l1i_req_valid),
-    .fetch_stall_i        (l1i_stall),
+    .fetch_adv_en_i       (l1i_adv_en),
     .fetch_flush_i        (l1i_flush),
     .fetch_paddr_w_i      (l1i_paddr_w),
     .fetch_resp_valid_o   (l1i_resp_valid),
     .fetch_inst_o         (l1i_inst),
+    .fetch_meta_o         (l1i_meta),
     .fetch_err_o          (l1i_err),
     .fetch_miss_o         (l1i_miss),
+    .fetch_is_miss_o      (l1i_is_miss),
     .mem_req_valid_i      (l1d_req_valid),
     .mem_req_write_i      (l1d_req_write),
     .mem_req_op_i         (l1d_req_op),
     .mem_byte_en_i        (l1d_req_byte_en),
     .mem_paddr_w_i        (l1d_paddr_w),
     .mem_wdata_i          (l1d_wdata),
+    .agu_kill_younger_i   (agu_kill_younger),
+    .l1d_cancel_req_i     (l1d_cancel_req),
+    .l1d_cancel_rep_i     (l1d_cancel_rep),
     .mem_req_ready_o      (l1d_req_ready),
     .mem_resp_valid_o     (l1d_resp_valid),
     .mem_rdata_o          (l1d_rdata),
@@ -479,5 +505,41 @@ module sukuna_core #(
     .l2_back_inv_paddr_w_i(l2_back_inv_paddr_w_i),
     .fence_i_flush_i      (fence_i_flush)
   );
+
+`ifndef SYNTHESIS
+`ifdef VERILATOR
+  genvar eq_h;
+  generate
+    for (eq_h = 0; eq_h < NUM_HARTS; eq_h = eq_h + 1) begin : gen_eq_kill
+      always @(posedge clk_i) begin
+        if (rst_ni) begin
+          if (l1d_cancel_req[eq_h] &&
+              (u_l1_subsys.gen_l1_caches[eq_h].u_l1d.sbuf_push ||
+               u_l1_subsys.gen_l1_caches[eq_h].u_l1d.demand_miss)) begin
+            $display("ERROR [sukuna_core] hart=%0d l1d_cancel_req leaked sbuf_push=%0b demand_miss=%0b",
+                     eq_h,
+                     u_l1_subsys.gen_l1_caches[eq_h].u_l1d.sbuf_push,
+                     u_l1_subsys.gen_l1_caches[eq_h].u_l1d.demand_miss);
+            $fatal(1, "sukuna_core l1d_cancel_req leak failed");
+          end
+          if (gen_threads[eq_h].u_thread.u_stage_ex.u_agu_eu.s1_has_exc &&
+              (u_l1_subsys.gen_l1_caches[eq_h].u_l1d.req_valid_q ||
+               u_l1_subsys.gen_l1_caches[eq_h].u_l1d.rep_valid_q ||
+               u_l1_subsys.gen_l1_caches[eq_h].u_l1d.mem_req_valid_i ||
+               u_l1_subsys.gen_l1_caches[eq_h].u_l1d.resp_valid_q)) begin
+            $display("ERROR [sukuna_core] hart=%0d s1_has_exc with L1D active: req=%0b rep=%0b mem_v=%0b resp=%0b",
+                     eq_h,
+                     u_l1_subsys.gen_l1_caches[eq_h].u_l1d.req_valid_q,
+                     u_l1_subsys.gen_l1_caches[eq_h].u_l1d.rep_valid_q,
+                     u_l1_subsys.gen_l1_caches[eq_h].u_l1d.mem_req_valid_i,
+                     u_l1_subsys.gen_l1_caches[eq_h].u_l1d.resp_valid_q);
+            $fatal(1, "sukuna_core s1_has_exc L1D equivalence failed");
+          end
+        end
+      end
+    end
+  endgenerate
+`endif
+`endif
 
 endmodule

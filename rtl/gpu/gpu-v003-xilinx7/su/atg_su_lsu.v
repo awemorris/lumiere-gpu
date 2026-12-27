@@ -1170,25 +1170,27 @@ wire [NG_AT*32-1:0] at_gdat_a, at_gdat_b;
 		assign at_any_ad[gat] = |pad_0;
 		assign at_any_a[gat]  = |pa_0;
 		assign at_any_b[gat]  = |pb_0;
+		wire [DW-1:0] at_radr = (st == PREP) ? x_adr : radr;
 		assign at_gdat_ad[gat*ATOM_AW +: 8] =
-				pad_0[0] ? radr[(B+0)*32 + 2 +: 8] : pad_0[1] ? radr[(B+1)*32 + 2 +: 8] :
-				pad_0[2] ? radr[(B+2)*32 + 2 +: 8] : pad_0[3] ? radr[(B+3)*32 + 2 +: 8] : 8'd0;
+				pad_0[0] ? at_radr[(B+0)*32 + 2 +: 8] : pad_0[1] ? at_radr[(B+1)*32 + 2 +: 8] :
+				pad_0[2] ? at_radr[(B+2)*32 + 2 +: 8] : pad_0[3] ? at_radr[(B+3)*32 + 2 +: 8] : 8'd0;
 		assign at_gdat_ad[gat*ATOM_AW + 8 +: 7] =
-				pad_1[0] ? radr[(B+0)*32 + 10 +: 7] : pad_1[1] ? radr[(B+1)*32 + 10 +: 7] :
-				pad_1[2] ? radr[(B+2)*32 + 10 +: 7] : pad_1[3] ? radr[(B+3)*32 + 10 +: 7] : 7'd0;
+				pad_1[0] ? at_radr[(B+0)*32 + 10 +: 7] : pad_1[1] ? at_radr[(B+1)*32 + 10 +: 7] :
+				pad_1[2] ? at_radr[(B+2)*32 + 10 +: 7] : pad_1[3] ? at_radr[(B+3)*32 + 10 +: 7] : 7'd0;
 		assign at_gdat_ad[gat*ATOM_AW + 15 +: 8] =
-				pad_2[0] ? radr[(B+0)*32 + 17 +: 8] : pad_2[1] ? radr[(B+1)*32 + 17 +: 8] :
-				pad_2[2] ? radr[(B+2)*32 + 17 +: 8] : pad_2[3] ? radr[(B+3)*32 + 17 +: 8] : 8'd0;
+				pad_2[0] ? at_radr[(B+0)*32 + 17 +: 8] : pad_2[1] ? at_radr[(B+1)*32 + 17 +: 8] :
+				pad_2[2] ? at_radr[(B+2)*32 + 17 +: 8] : pad_2[3] ? at_radr[(B+3)*32 + 17 +: 8] : 8'd0;
 		localparam integer AT_HI_W = (ADDR_W >= 32) ? 7 : (ATOM_AW - 23);
 		assign at_gdat_ad[gat*ATOM_AW + 23 +: AT_HI_W] =
-				pad_3[0] ? radr[(B+0)*32 + 25 +: AT_HI_W] : pad_3[1] ? radr[(B+1)*32 + 25 +: AT_HI_W] :
-				pad_3[2] ? radr[(B+2)*32 + 25 +: AT_HI_W] : pad_3[3] ? radr[(B+3)*32 + 25 +: AT_HI_W] : {AT_HI_W{1'b0}};
+				pad_3[0] ? at_radr[(B+0)*32 + 25 +: AT_HI_W] : pad_3[1] ? at_radr[(B+1)*32 + 25 +: AT_HI_W] :
+				pad_3[2] ? at_radr[(B+2)*32 + 25 +: AT_HI_W] : pad_3[3] ? at_radr[(B+3)*32 + 25 +: AT_HI_W] : {AT_HI_W{1'b0}};
 			if (ADDR_W > 32) begin : g_at_ad_hi
+			wire [DW-1:0] at_radr_hi = (st == PREP) ? (ra64 ? x_adr_hi : {DW{1'b0}}) : radr_hi;
 			assign at_gdat_ad[gat*ATOM_AW + 30 +: (ADDR_W-32)] =
-					pad_3[0] ? radr_hi[(B+0)*32 +: (ADDR_W-32)] :
-					pad_3[1] ? radr_hi[(B+1)*32 +: (ADDR_W-32)] :
-					pad_3[2] ? radr_hi[(B+2)*32 +: (ADDR_W-32)] :
-					pad_3[3] ? radr_hi[(B+3)*32 +: (ADDR_W-32)] : {(ADDR_W-32){1'b0}};
+					pad_3[0] ? at_radr_hi[(B+0)*32 +: (ADDR_W-32)] :
+					pad_3[1] ? at_radr_hi[(B+1)*32 +: (ADDR_W-32)] :
+					pad_3[2] ? at_radr_hi[(B+2)*32 +: (ADDR_W-32)] :
+					pad_3[3] ? at_radr_hi[(B+3)*32 +: (ADDR_W-32)] : {(ADDR_W-32){1'b0}};
 			end
 		assign at_gdat_a[gat*32 +: 8] =
 				pa_0[0] ? rdat[(B+0)*32 +: 8] : pa_0[1] ? rdat[(B+1)*32 +: 8] :

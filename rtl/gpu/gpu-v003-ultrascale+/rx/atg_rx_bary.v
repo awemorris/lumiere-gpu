@@ -37,7 +37,12 @@ module atg_rx_bary (
 	output wire [127:0] o_b1,
 	output wire [127:0] o_b2,
 	output wire [127:0] o_z,
-	output wire [127:0] o_ds
+	output wire [127:0] o_ds,
+	input wire i_ext_fa_v,
+	input wire [31:0] i_ext_fa_a,
+	input wire [31:0] i_ext_fa_b,
+	output wire o_ext_fa_v,
+	output wire [31:0] o_ext_fa_r
 );
 	localparam [2:0] S_IDLE = 3'd0, S_PREP1 = 3'd1, S_PREP2 = 3'd2,
 		S_PL = 3'd3, S_DIV = 3'd4, S_BC = 3'd5, S_DZ = 3'd6, S_PREP0 = 3'd7;
@@ -385,8 +390,8 @@ module atg_rx_bary (
 		always @(posedge clk) begin
 			r_fm_a[gl]  <= fm_a_u;
 			r_fm_b[gl]  <= fm_b_u;
-			r_fa1_a[gl] <= fa1_a_u;
-			r_fa1_b[gl] <= fm_r[gl];
+			r_fa1_a[gl] <= ((gl == 0) && i_ext_fa_v) ? i_ext_fa_a : fa1_a_u;
+			r_fa1_b[gl] <= ((gl == 0) && i_ext_fa_v) ? i_ext_fa_b : fm_r[gl];
 			r_fa2_a[gl] <= fa1_r[gl];
 			if (we_t1_u)   r_t1_curr[gl] <= fm_r[gl];
 			if (we_fa2b_u) r_fa2_b[gl]   <= fa2b_nxt_u;
@@ -555,8 +560,8 @@ module atg_rx_bary (
 			always @(posedge clk) begin
 				r_fm_a[gl][16 * gh +: 16]  <= fm_a_s;
 				r_fm_b[gl][16 * gh +: 16]  <= fm_b_s;
-				r_fa1_a[gl][16 * gh +: 16] <= fa1_a_s;
-				r_fa1_b[gl][16 * gh +: 16] <= fm_r[gl][16 * gh +: 16];
+				r_fa1_a[gl][16 * gh +: 16] <= ((gl == 0) && i_ext_fa_v) ? i_ext_fa_a[16 * gh +: 16] : fa1_a_s;
+				r_fa1_b[gl][16 * gh +: 16] <= ((gl == 0) && i_ext_fa_v) ? i_ext_fa_b[16 * gh +: 16] : fm_r[gl][16 * gh +: 16];
 				r_fa2_a[gl][16 * gh +: 16] <= fa1_r[gl][16 * gh +: 16];
 				if (we_t1_s)   r_t1_curr[gl][16 * gh +: 16] <= fm_r[gl][16 * gh +: 16];
 				if (we_fa2b_s) r_fa2_b[gl][16 * gh +: 16]   <= fa2b_nxt_s;
@@ -595,8 +600,8 @@ module atg_rx_bary (
 				r_fa2_sub[gl] <= 1'b0;
 			end else begin
 				r_fm_v[gl]    <= fm_v_nxt;
-				r_fa1_v[gl]   <= fa1_v_nxt;
-				r_fa1_sub[gl] <= is_bc_raw;
+				r_fa1_v[gl]   <= ((gl == 0) && i_ext_fa_v) ? 1'b1 : fa1_v_nxt;
+				r_fa1_sub[gl] <= ((gl == 0) && i_ext_fa_v) ? 1'b0 : is_bc_raw;
 				r_fa2_v[gl]   <= fa2_v_nxt;
 				r_fa2_sub[gl] <= is_bc_raw;
 			end
@@ -642,6 +647,28 @@ module atg_rx_bary (
 		assign o_ds[32 * gl +: 32] = ds[gl];
 	end
 	endgenerate
+
+	assign o_ext_fa_v = fa1_o[0];
+	assign o_ext_fa_r = fa1_r[0];
+
+`ifndef SYNTHESIS
+	reg [4:0] bary_fa1_pipe;
+	always @(posedge clk or posedge rst_sync) begin
+		if (rst_sync) begin
+			bary_fa1_pipe <= 5'd0;
+		end else begin
+			bary_fa1_pipe <= {bary_fa1_pipe[3:0], fa1_v_nxt};
+			if (i_ext_fa_v && (busy || (bary_fa1_pipe != 5'd0))) begin
+				$display("FAIL atg_rx_bary: ext fadd req while busy=%b pipe=%b", busy, bary_fa1_pipe);
+				$fatal(1);
+			end
+			if (o_done && (bary_fa1_pipe != 5'd0)) begin
+				$display("FAIL atg_rx_bary: fadd1 pipe non-empty on o_done pipe=%b", bary_fa1_pipe);
+				$fatal(1);
+			end
+		end
+	end
+`endif
 
 	assign busy = (st != S_IDLE);
 

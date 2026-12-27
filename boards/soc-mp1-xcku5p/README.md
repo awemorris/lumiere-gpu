@@ -5,7 +5,7 @@ Standalone RV64G + Lumiere GPU + 1 GiB DDR4 UMA SoC for the **HamGeek XCKU5P** b
 ## 1. Architecture Overview
 
 - **CPU**: `sukuna_top` (Sukuna RV64G + Sv39, `RESET_PC = 0x0000_0000_0001_0000`, internal CLINT + PLIC, `cpu_clk = 200 MHz` default [`CPU_DIVIDE = 6`])
-- **GPU**: `atg_top` (`rtl/gpu/gpu-v003-ultrascale+`, Unified Memory `HOST_LIMIT = 0xC000_0000`, `gpu_clk = 300 MHz`, HDMI0 640×480@60, JTAG `BSCANE2`)
+- **GPU**: `atg_top` (`rtl/gpu/gpu-v003-ultrascale+`, Unified Memory `HOST_LIMIT = 0xC000_0000`, `gpu_clk = 300 MHz` default [`GPU_DIVIDE = 4`], HDMI0 640×480@60, JTAG `BSCANE2`)
 - **Main Memory**: `moonphaser_mig` → `atg_xcku5p_ddr4` (2× MT40A256M16GE-075E, 32-bit, 2666 MT/s, **1 GiB UMA** at `0x8000_0000..0xBFFF_FFFF`, 256-bit AXI4 @ 333.33 MHz `ui_clk`, 30-bit address)
 - **Interconnect**: `mp_soc_xbar` (`periph_clk = 100 MHz`)
   - 36-bit internal AXI address space (`64 GiB`) with `DECERR` guards on NULL (`0x0000_0000`), unmapped gaps, and out-of-range DDR4 master accesses
@@ -27,7 +27,7 @@ Standalone RV64G + Lumiere GPU + 1 GiB DDR4 UMA SoC for the **HamGeek XCKU5P** b
 
 | Source | MMCM | VCO | Output | Freq | Consumer |
 |---|---|---|---|---|---|
-| `sys_clk` (50 MHz, `E18`) | `mmcm_soc` | 1200 MHz (`×24`) | `CLKOUT0 (/4)` | **300 MHz** | `gpu_clk` (`atg_top`) |
+| `sys_clk` (50 MHz, `E18`) | `mmcm_soc` | 1200 MHz (`×24`) | `CLKOUT0 (/GPU_DIVIDE, default /4)` | **300 MHz** (default) | `gpu_clk` (`atg_top`, `1200 / GPU_DIVIDE` MHz) |
 | `sys_clk` | `mmcm_soc` | 1200 MHz | `CLKOUT1 (/CPU_DIVIDE, default /6)` | **200 MHz** (default) | `cpu_clk` (`sukuna_top`, `1200 / CPU_DIVIDE` MHz) |
 | `sys_clk` | `mmcm_soc` | 1200 MHz | `CLKOUT2 (/PER_DIVIDE, default /12)` | **100 MHz** (default) | `periph_clk` (`mp_soc_xbar` + all peripherals, `1200 / PER_DIVIDE` MHz) |
 | `sys_clk` | `mmcm_px_eth` | 1500 MHz (`×30`) | `CLKOUT1 (/60)` | **25 MHz** | `pclk` (HDMI0 640×480@60) |
@@ -93,7 +93,7 @@ Standalone RV64G + Lumiere GPU + 1 GiB DDR4 UMA SoC for the **HamGeek XCKU5P** b
 - `0x14` `RESET_CTRL` (RW): `[0]` `gpu_rst_n`, `[1]` `sdio_rst_n`, `[2]` `eth_rst_n`, `[3]` `pcie_rst_n` (default `4'b1111`)
 - `0x18` `CLK_FREQ_CPU` (RO): `1_200_000_000 / CPU_DIVIDE` (default `200000000` for `CPU_DIVIDE = 6`)
 - `0x1C` `CLK_FREQ_PERIPH` (RO): `1_200_000_000 / PER_DIVIDE` (default `100000000` for `PER_DIVIDE = 12`)
-- `0x20` `CLK_FREQ_GPU` (RO): `300000000`
+- `0x20` `CLK_FREQ_GPU` (RO): `1_200_000_000 / GPU_DIVIDE` (default `300000000` for `GPU_DIVIDE = 4`)
 - `0x24` `MEM_SIZE_MB` (RO): `1024`
 - `0x28` `SCRATCH0` (RW), `0x2C` `SCRATCH1` (RW)
 - `0x30` `UPTIME_LO` (RO), `0x34` `UPTIME_HI` (RO)
@@ -208,6 +208,7 @@ The RTL top (`moonphaser_xcku5p_top.v`) defaults to the full-SoC configuration w
 | `ENABLE_ETH` | `1` | `1` | `ENABLE_ETH=0\|1` |
 | `ENABLE_JTAG_DEBUG` | `0` | `1` | `ENABLE_JTAG_DEBUG=0\|1` |
 | `CPU_DIVIDE` | `6` (200 MHz) | `6` (200 MHz) | `CPU_DIVIDE=<int>` |
+| `GPU_DIVIDE` | `4` (300 MHz) | `4` (300 MHz) | `GPU_DIVIDE=<int>` |
 | `PER_DIVIDE` | `12` (100 MHz) | `12` (100 MHz) | `PER_DIVIDE=<int>` |
 | `MP1_NO_PCIERP_PORTS` | undefined | defined (`1` when `ENABLE_PCIERP=0`, `0` otherwise) | `MP1_NO_PCIERP_PORTS=0\|1` |
 | `CFG` (GPU preset) | `config.mk.template` | n/a (`ENABLE_GPU=0`); `soc-mp1-disp-only` for display-only GPU (`NSU=0`, `HAS_DISP=1`, `CP_USE_RV32_CORE=0`, no CP firmware images required) | `make CFG=soc-mp1-disp-only include/atg_config.vh` |

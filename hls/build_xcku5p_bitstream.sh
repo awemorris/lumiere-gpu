@@ -92,14 +92,9 @@ if {\$wns >= 0.0 && \$whs >= 0.0} {
 }
 EOF
 
-set +u
-. "$HOME/opt/amd/2026.1/Vivado/settings64.sh"
-set -u
-export LD_LIBRARY_PATH="$HOME/opt/amd/2026.1/Vivado/lib/lnx64.o/Ubuntu/24:${LD_LIBRARY_PATH:-}"
-if [[ -f "$HOME/Xilinx.lic" ]]; then
-  export XILINXD_LICENSE_FILE="$HOME/Xilinx.lic"
-fi
+VIVADO_CALLER=build_xcku5p_bitstream
+. "${ROOT}/mk/vivado-env.sh"
 
-(cd "${OUT_DIR}" && "${VIVADO:-vivado}" -mode batch -nojournal -log "${OUT_DIR}/vivado.log" -source "${TCL}" </dev/null >/dev/null)
+(cd "${OUT_DIR}" && "${VIVADO_BIN}" -mode batch -nojournal -log "${OUT_DIR}/vivado.log" -source "${TCL}" </dev/null >/dev/null)
 sync
 grep -E "FULL_CHIP_TIMING|BITSTREAM_OK|TIMING_NOT_MET" "${OUT_DIR}/vivado.log" | tail -n 5

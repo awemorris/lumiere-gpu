@@ -70,6 +70,7 @@ module moonphaser_xcku5p_top #(
 	parameter ENABLE_ETH        = 1,
 	parameter ENABLE_JTAG_DEBUG = 0,
 	parameter integer CPU_DIVIDE = 6,
+	parameter integer GPU_DIVIDE = 4,
 	parameter integer PER_DIVIDE = 12,
 	parameter CPU_IMEM_INIT     = "atg1-cp-kc705.imem.hex",
 	parameter CPU_DMEM_INIT     = "atg1-cp-kc705.dmem.hex",
@@ -154,6 +155,13 @@ module moonphaser_xcku5p_top #(
 		end
 	endgenerate
 
+	/* Elaboration check: GPU_DIVIDE must be >= 1 and evenly divide 1200 MHz VCO */
+	generate
+		if ((GPU_DIVIDE < 1) || ((1200 % GPU_DIVIDE) != 0)) begin : g_invalid_gpu_divide
+			INVALID_GPU_DIVIDE_MUST_DIVIDE_1200_MHZ u_invalid_gpu_divide();
+		end
+	endgenerate
+
 	/* Elaboration check: PER_DIVIDE must be >= 1 and evenly divide 1200 MHz VCO */
 	generate
 		if ((PER_DIVIDE < 1) || ((1200 % PER_DIVIDE) != 0)) begin : g_invalid_per_divide
@@ -170,7 +178,6 @@ module moonphaser_xcku5p_top #(
 	endgenerate
 `endif
 
-	localparam integer GPU_DIVIDE    = 4;
 	localparam [31:0]  GPU_CLK_HZ    = 32'd1_200_000_000 / GPU_DIVIDE;
 	localparam [31:0]  CPU_CLK_HZ    = 32'd1_200_000_000 / CPU_DIVIDE;
 	localparam [31:0]  PERIPH_CLK_HZ = 32'd1_200_000_000 / PER_DIVIDE;

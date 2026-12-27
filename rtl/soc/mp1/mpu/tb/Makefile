@@ -3,13 +3,14 @@ ROOT := $(abspath $(CURDIR)/../../../../..)
 MPU  := $(ROOT)/rtl/soc/mp1/mpu/mpu-ultrascale+
 LIB  := $(ROOT)/rtl/lib/lib-v003-ultrascale+
 LIBY := $(shell find $(LIB) -type d | sed 's/^/-y /')
+DUT_SRCS := $(shell find $(MPU) $(LIB) -type f \( -name '*.v' -o -name '*.vh' \)) $(MPU)/../sukuna_top.v
 WORK := $(ROOT)/build/mp1-mpu-tb
 JOBS ?= 1
 
 GCC  := riscv64-linux-gnu-gcc
 OBJC := riscv64-linux-gnu-objcopy
 
-.PHONY: all clean run retire-test lockstep-mmu lockstep-uncached lockstep-l2-biu lockstep-wb lockstep-csr lockstep-top lockstep-all
+.PHONY: all clean run retire-test retire-rnd lockstep-mmu lockstep-uncached lockstep-l2-biu lockstep-wb lockstep-csr lockstep-top lockstep-all
 
 all: run
 
@@ -283,17 +284,51 @@ $(WORK)/retire_2hart.bin: sw/retire_2hart.S sw/link.ld
 	  -Wl,-Tsw/link.ld -o $(WORK)/retire_2hart.elf sw/retire_2hart.S
 	$(OBJC) -O binary $(WORK)/retire_2hart.elf $(WORK)/retire_2hart.bin
 
-retire-test: $(WORK)/obj_retire/Vretire_top $(WORK)/retire_stress.bin $(WORK)/retire_2hart.bin
-	@echo "=== [retire-test 1/6] Record golden retire stream (+rdelay=1) ==="
+$(WORK)/min_sc.bin: sw/min_sc.S sw/link.ld
+	@mkdir -p $(WORK)
+	$(GCC) -march=rv64g -mabi=lp64d -nostdlib -nostartfiles -static -Wl,--build-id=none \
+	  -Wl,-Tsw/link.ld -o $(WORK)/min_sc.elf sw/min_sc.S
+	$(OBJC) -O binary $(WORK)/min_sc.elf $(WORK)/min_sc.bin
+
+retire-test: $(WORK)/obj_retire/Vretire_top $(WORK)/retire_stress.bin $(WORK)/retire_2hart.bin $(WORK)/min_sc.bin
+	@echo "=== [retire-test 1/7] Record golden retire stream (+rdelay=1) ==="
 	$(WORK)/obj_retire/Vretire_top +bin=$(WORK)/retire_stress.bin +rdelay=1 +wdelay=1 +record=$(WORK)/retire_stress.gold
-	@echo "=== [retire-test 2/6] Compare cycle-independently (+rdelay=9 +wdelay=5) ==="
+	@echo "=== [retire-test 2/7] Compare cycle-independently (+rdelay=9 +wdelay=5) ==="
 	$(WORK)/obj_retire/Vretire_top +bin=$(WORK)/retire_stress.bin +rdelay=9 +wdelay=5 +check=$(WORK)/retire_stress.gold
-	@echo "=== [retire-test 3/6] Compare cycle-independently (+rand_axi=42) ==="
+	@echo "=== [retire-test 3/7] Compare cycle-independently (+rand_axi=42) ==="
 	$(WORK)/obj_retire/Vretire_top +bin=$(WORK)/retire_stress.bin +rand_axi=42 +check=$(WORK)/retire_stress.gold
-	@echo "=== [retire-test 4/6] Compare cycle-independently (+rand_axi=99) ==="
+	@echo "=== [retire-test 4/7] Compare cycle-independently (+rand_axi=99) ==="
 	$(WORK)/obj_retire/Vretire_top +bin=$(WORK)/retire_stress.bin +rand_axi=99 +check=$(WORK)/retire_stress.gold
-	@echo "=== [retire-test 5/6] 2-Hart coherence/litmus/AMO/LR-SC (+rdelay=1) ==="
+	@echo "=== [retire-test 5/7] 2-Hart coherence/litmus/AMO/LR-SC (+rdelay=1) ==="
 	$(WORK)/obj_retire/Vretire_top +bin=$(WORK)/retire_2hart.bin +rdelay=1 +wdelay=1 +check_harts=3
-	@echo "=== [retire-test 6/6] 2-Hart coherence/litmus/AMO/LR-SC (+rand_axi=7, +rand_axi=13) ==="
+	@echo "=== [retire-test 6/7] 2-Hart coherence/litmus/AMO/LR-SC (+rand_axi=7, +rand_axi=13) ==="
 	$(WORK)/obj_retire/Vretire_top +bin=$(WORK)/retire_2hart.bin +rand_axi=7 +check_harts=3
 	$(WORK)/obj_retire/Vretire_top +bin=$(WORK)/retire_2hart.bin +rand_axi=13 +check_harts=3
+	@echo "=== [retire-test 7/7] 2-Hart minimal AMO+LR/SC contention (min_sc) ==="
+	$(WORK)/obj_retire/Vretire_top +bin=$(WORK)/min_sc.bin +rdelay=1 +wdelay=1 +check_harts=3
+	$(WORK)/obj_retire/Vretire_top +bin=$(WORK)/min_sc.bin +rdelay=9 +wdelay=5 +check_harts=3
+	$(WORK)/obj_retire/Vretire_top +bin=$(WORK)/min_sc.bin +rand_axi=42 +check_harts=3
+	$(WORK)/obj_retire/Vretire_top +bin=$(WORK)/min_sc.bin +rand_axi=99 +check_harts=3
+
+RND_FIRST ?= 1
+RND_LAST  ?= 20
+RND_COUNT ?= 400
+retire-rnd: $(WORK)/obj_retire/Vretire_top
+	bash rnd/run_rnd.sh $(RND_FIRST) $(RND_LAST) $(RND_COUNT) $(WORK)/obj_retire/Vretire_top $(WORK)
+
+LIVELOCK_MAX ?= 200000
+retire-livelock: $(WORK)/obj_retire/Vretire_top
+	bash livelock/run_livelock.sh $(WORK)/obj_retire/Vretire_top $(WORK) $(LIVELOCK_MAX)
+
+$(WORK)/retire_cnt.bin: livelock/cnt.S sw/link.ld
+	@mkdir -p $(WORK)
+	$(GCC) -march=rv64g_zicbom -Wa,-mno-relax -mabi=lp64d \
+	  -nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,-Ttext=0x80000000 \
+	  -o $(WORK)/retire_cnt.elf livelock/cnt.S
+	$(OBJC) -O binary $(WORK)/retire_cnt.elf $(WORK)/retire_cnt.bin
+
+LIVE_LIMIT ?= 1000
+retire-live: $(WORK)/obj_retire/Vretire_top $(WORK)/retire_cnt.bin
+	$(WORK)/obj_retire/Vretire_top +bin=$(WORK)/retire_cnt.bin +rdelay=1 +wdelay=1 +max=1000000 +check_harts=3
+	$(WORK)/obj_retire/Vretire_top +bin=$(WORK)/retire_cnt.bin +rdelay=9 +wdelay=5 +max=1000000 +check_harts=3
+	bash livelock/live.sh $(WORK)/obj_retire/Vretire_top $(WORK)/live $(LIVE_LIMIT)

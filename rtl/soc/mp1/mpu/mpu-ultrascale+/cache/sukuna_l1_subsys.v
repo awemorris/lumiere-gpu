@@ -20,13 +20,15 @@ module sukuna_l1_subsys #(
 
   // Fetch Interfaces from 3 Harts (Word-aligned: bits [1:0] omitted, 64-bit pair)
   input  wire [NUM_HARTS-1:0]                   fetch_req_valid_i,
-  input  wire [NUM_HARTS-1:0]                   fetch_stall_i,
+  input  wire [NUM_HARTS-1:0]                   fetch_adv_en_i,
   input  wire [NUM_HARTS-1:0]                   fetch_flush_i,
   input  wire [NUM_HARTS*(PADDR_WIDTH-2)-1:0]   fetch_paddr_w_i,
   output wire [NUM_HARTS-1:0]                   fetch_resp_valid_o,
   output wire [NUM_HARTS*64-1:0]                fetch_inst_o,
+  output wire [NUM_HARTS*5-1:0]                 fetch_meta_o,
   output wire [NUM_HARTS-1:0]                   fetch_err_o,
   output wire [NUM_HARTS-1:0]                   fetch_miss_o,
+  output wire [NUM_HARTS-1:0]                   fetch_is_miss_o,
 
   // AGU/MA Interfaces from 3 Harts (Word-aligned address & byte enable)
   input  wire [NUM_HARTS-1:0]                   mem_req_valid_i,
@@ -35,6 +37,9 @@ module sukuna_l1_subsys #(
   input  wire [NUM_HARTS*8-1:0]                 mem_byte_en_i,
   input  wire [NUM_HARTS*(PADDR_WIDTH-2)-1:0]   mem_paddr_w_i,
   input  wire [NUM_HARTS*XLEN-1:0]              mem_wdata_i,
+  input  wire [NUM_HARTS-1:0]                   agu_kill_younger_i,
+  input  wire [NUM_HARTS-1:0]                   l1d_cancel_req_i,
+  input  wire [NUM_HARTS-1:0]                   l1d_cancel_rep_i,
   output wire [NUM_HARTS-1:0]                   mem_req_ready_o,
   output wire [NUM_HARTS-1:0]                   mem_resp_valid_o,
   output wire [NUM_HARTS*XLEN-1:0]              mem_rdata_o,
@@ -120,14 +125,16 @@ module sukuna_l1_subsys #(
       ) u_l1i (
         .clk_i                (clk_i),
         .rst_ni               (rst_ni),
-        .stall_i              (fetch_stall_i[h]),
+        .adv_en_i             (fetch_adv_en_i[h]),
         .flush_i              (fetch_flush_i[h]),
         .fetch_req_valid_i    (fetch_req_valid_i[h]),
         .fetch_paddr_w_i      (fetch_paddr_w_i[h*(PADDR_WIDTH-2) +: (PADDR_WIDTH-2)]),
         .fetch_resp_valid_o   (fetch_resp_valid_o[h]),
         .fetch_inst_o         (fetch_inst_o[h*64 +: 64]),
+        .fetch_meta_o         (fetch_meta_o[h*5 +: 5]),
         .fetch_err_o          (fetch_err_o[h]),
         .fetch_miss_o         (fetch_miss_o[h]),
+        .fetch_is_miss_o      (fetch_is_miss_o[h]),
         .refill_req_valid_o   (l1i_refill_req_valid[h]),
         .refill_line_paddr_w_o(l1i_refill_line_paddr_w[h*(PADDR_WIDTH-2) +: (PADDR_WIDTH-2)]),
         .refill_req_ready_i   (l1i_refill_req_ready[h]),
@@ -151,6 +158,9 @@ module sukuna_l1_subsys #(
         .mem_byte_en_i      (mem_byte_en_i[h*8 +: 8]),
         .mem_paddr_w_i      (mem_paddr_w_i[h*(PADDR_WIDTH-2) +: (PADDR_WIDTH-2)]),
         .mem_wdata_i        (mem_wdata_i[h*XLEN +: XLEN]),
+        .agu_kill_younger_i (agu_kill_younger_i[h]),
+        .l1d_cancel_req_i   (l1d_cancel_req_i[h]),
+        .l1d_cancel_rep_i   (l1d_cancel_rep_i[h]),
         .mem_req_ready_o    (mem_req_ready_o[h]),
         .mem_resp_valid_o   (mem_resp_valid_o[h]),
         .mem_rdata_o        (mem_rdata_o[h*XLEN +: XLEN]),
@@ -243,5 +253,36 @@ module sukuna_l1_subsys #(
     .l2_resp_rdata_i  (l2_resp_rdata_i),
     .l2_resp_err_i    (l2_resp_err_i)
   );
+
+`ifndef SYNTHESIS
+`ifndef DISABLE_EQ_MON
+  genvar ha;
+  generate
+    for (ha = 0; ha < NUM_HARTS; ha = ha + 1) begin : g_sc_arb_chk
+      wire sc_acc_now = mem_req_valid_i[ha] && mem_req_ready_o[ha] &&
+                        !agu_kill_younger_i[ha] &&
+                        (mem_req_op_i[ha*4 +: 4] == `AMO_SC);
+      reg sc_acc_d1_q;
+      always @(posedge clk_i or negedge rst_ni) begin
+        if (!rst_ni) begin
+          sc_acc_d1_q <= 1'b0;
+        end else begin
+          sc_acc_d1_q <= sc_acc_now;
+          if (sc_acc_now && !(u_l2_arb.lock_valid_q && (u_l2_arb.lock_hart_q == ha[1:0]))) begin
+            $display("ERROR [l1_subsys hart %0d] AMO_SC accepted without L2 arbiter lock ownership (lock_v=%0b lock_h=%0d req=%b grant=%b)",
+                     ha, u_l2_arb.lock_valid_q, u_l2_arb.lock_hart_q, amo_lock_req, amo_lock_grant);
+            $fatal(1, "l1_subsys AMO_SC accepted without L2 arbiter lock ownership");
+          end
+          if (sc_acc_d1_q && !(u_l2_arb.lock_valid_q && (u_l2_arb.lock_hart_q == ha[1:0]))) begin
+            $display("ERROR [l1_subsys hart %0d] L2 arbiter lock lost on cycle after AMO_SC accept (lock_v=%0b lock_h=%0d req=%b grant=%b)",
+                     ha, u_l2_arb.lock_valid_q, u_l2_arb.lock_hart_q, amo_lock_req, amo_lock_grant);
+            $fatal(1, "l1_subsys L2 arbiter lock lost after AMO_SC accept");
+          end
+        end
+      end
+    end
+  endgenerate
+`endif
+`endif
 
 endmodule
