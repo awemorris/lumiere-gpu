@@ -1148,13 +1148,43 @@ proc read_file_bytes {path} {
 	return $data
 }
 
-proc make_fake_root {dst} {
+proc make_fake_root {dst {cfg_vh_override ""}} {
 	global root
 	file mkdir $dst
-	foreach sub {boards rtl include mk} {
+	foreach sub {boards rtl mk} {
 		file link -symbolic [file join $dst $sub] [file join $root $sub]
 	}
+	if {$cfg_vh_override ne ""} {
+		file mkdir [file join $dst include]
+		set cfh [open [file join $dst include atg_config.vh] w]
+		puts $cfh $cfg_vh_override
+		close $cfh
+	} else {
+		file link -symbolic [file join $dst include] [file join $root include]
+	}
 	file mkdir [file join $dst fw]
+}
+
+set cfg_with_cp_cpu {
+`define CFG_NSU 1
+`define CFG_HAS_VF 1
+`define CFG_HAS_RX 1
+`define CFG_HAS_TU 1
+`define CFG_HAS_ROP 1
+`define CFG_HAS_BLT 0
+`define CFG_HAS_DISP 1
+`define CFG_CP_USE_RV32_CORE 1
+}
+
+set cfg_disp_only {
+`define CFG_NSU 0
+`define CFG_HAS_VF 0
+`define CFG_HAS_RX 0
+`define CFG_HAS_TU 0
+`define CFG_HAS_ROP 0
+`define CFG_HAS_BLT 0
+`define CFG_HAS_DISP 1
+`define CFG_CP_USE_RV32_CORE 0
 }
 
 # 4a. soc-mp1-xcku5p with ENABLE_GPU=0: does not copy CP firmware images
@@ -1166,17 +1196,24 @@ if {$rc == 0 && $copied_gpu0 eq {bootrom.hex} && ![string match "*CP firmware im
 	fail "cp-images: soc-mp1-xcku5p ENABLE_GPU=0" "rc=$rc copied=$copied_gpu0\n$out"
 }
 
-# 4b. soc-mp1-xcku5p with ENABLE_GPU=1 and images present: copies all 6 gpu-v002 images
-lassign [run_mock soc-mp1-xcku5p moonphaser_xcku5p_top xcku5p-ffvb676-2-i [dict create ENABLE_GPU 1] "" "" out_gpu1] rc out
+# 4b. soc-mp1-xcku5p with ENABLE_GPU=1, CP_USE_RV32_CORE=1, and images present: copies all 6 gpu-v003 images
+set fake_cp_present [file join $scratch_root fake_root_cp_present]
+make_fake_root $fake_cp_present $cfg_with_cp_cpu
+file link -symbolic [file join $fake_cp_present fw gpu-v003] [file join $root fw gpu-v003]
+lassign [run_mock soc-mp1-xcku5p moonphaser_xcku5p_top xcku5p-ffvb676-2-i [dict create ENABLE_GPU 1] "" $fake_cp_present out_gpu1] rc out
 set cp_ok 1
 set cp_err ""
 if {$rc != 0} {
 	set cp_ok 0
 	set cp_err "rc=$rc"
 } else {
+	if {![string match "*vivado-build: header gpu_units NSU=1 HAS_VF=1 HAS_RX=1 HAS_TU=1 HAS_ROP=1 HAS_BLT=0 HAS_DISP=1 CP_USE_RV32_CORE=1*" $out]} {
+		set cp_ok 0
+		append cp_err "missing gpu_units header; "
+	}
 	foreach fname $expected_cp_hex {
 		set dst_f [file join $out_gpu1 $fname]
-		set src_f [file join $root fw gpu-v002 images $fname]
+		set src_f [file join $root fw gpu-v003 images $fname]
 		if {![file exists $dst_f]} {
 			set cp_ok 0
 			append cp_err "missing $fname; "
@@ -1187,15 +1224,29 @@ if {$rc != 0} {
 	}
 }
 if {$cp_ok} {
-	pass "cp-images: soc-mp1-xcku5p ENABLE_GPU=1 copies all 6 gpu-v002 CP images"
+	pass "cp-images: soc-mp1-xcku5p ENABLE_GPU=1 CP_USE_RV32_CORE=1 copies all 6 gpu-v003 CP images + prints gpu_units header"
 } else {
 	fail "cp-images: soc-mp1-xcku5p ENABLE_GPU=1 present" "$cp_err\n$out"
 }
 
-# 4c. soc-mp1-xcku5p with ENABLE_GPU=1 and images directory missing: aborts with expected names and path
+# 4b2. soc-mp1-xcku5p with ENABLE_GPU=1 and CP_USE_RV32_CORE=0 (disp-only): does not require CP firmware images
+set fake_disp_only [file join $scratch_root fake_root_disp_only]
+make_fake_root $fake_disp_only $cfg_disp_only
+lassign [run_mock soc-mp1-xcku5p moonphaser_xcku5p_top xcku5p-ffvb676-2-i [dict create ENABLE_GPU 1] "" $fake_disp_only out_disp_only] rc out
+set copied_disp_only [lsort [glob -nocomplain -tails -directory $out_disp_only *.hex]]
+if {$rc == 0 \
+	&& $copied_disp_only eq {bootrom.hex} \
+	&& [string match "*vivado-build: header gpu_units NSU=0 HAS_VF=0 HAS_RX=0 HAS_TU=0 HAS_ROP=0 HAS_BLT=0 HAS_DISP=1 CP_USE_RV32_CORE=0*" $out] \
+	&& [string match "*skipping CP firmware images (CFG_CP_USE_RV32_CORE=0)*" $out]} {
+	pass "cp-images: soc-mp1-xcku5p ENABLE_GPU=1 CP_USE_RV32_CORE=0 skips CP images even when dir absent + prints gpu_units header"
+} else {
+	fail "cp-images: soc-mp1-xcku5p ENABLE_GPU=1 disp-only" "rc=$rc copied=$copied_disp_only\n$out"
+}
+
+# 4c. soc-mp1-xcku5p with ENABLE_GPU=1, CP_USE_RV32_CORE=1, and images directory missing: aborts with expected names and path
 set fake_missing_dir [file join $scratch_root fake_root_missing_dir]
-make_fake_root $fake_missing_dir
-set missing_path [file join $fake_missing_dir fw gpu-v002 images]
+make_fake_root $fake_missing_dir $cfg_with_cp_cpu
+set missing_path [file join $fake_missing_dir fw gpu-v003 images]
 lassign [run_mock soc-mp1-xcku5p moonphaser_xcku5p_top xcku5p-ffvb676-2-i [dict create ENABLE_GPU 1] "" $fake_missing_dir out_miss_dir] rc out
 if {$rc != 0 \
 	&& [string first $missing_path $out] >= 0 \
@@ -1207,14 +1258,14 @@ if {$rc != 0 \
 	fail "cp-images: soc-mp1-xcku5p ENABLE_GPU=1 missing dir" "rc=$rc\n$out"
 }
 
-# 4d. soc-mp1-xcku5p with ENABLE_GPU=1 and one expected .hex file missing: aborts naming missing file and path
+# 4d. soc-mp1-xcku5p with ENABLE_GPU=1, CP_USE_RV32_CORE=1, and one expected .hex file missing: aborts naming missing file and path
 set fake_partial [file join $scratch_root fake_root_partial]
-make_fake_root $fake_partial
-set partial_dir [file join $fake_partial fw gpu-v002 images]
+make_fake_root $fake_partial $cfg_with_cp_cpu
+set partial_dir [file join $fake_partial fw gpu-v003 images]
 file mkdir $partial_dir
 foreach fname $expected_cp_hex {
 	if {$fname eq "atg1-cp-kc705.dmem.b3.hex"} continue
-	file copy [file join $root fw gpu-v002 images $fname] [file join $partial_dir $fname]
+	file copy [file join $root fw gpu-v003 images $fname] [file join $partial_dir $fname]
 }
 lassign [run_mock soc-mp1-xcku5p moonphaser_xcku5p_top xcku5p-ffvb676-2-i [dict create ENABLE_GPU 1] "" $fake_partial out_partial] rc out
 if {$rc != 0 \
@@ -1283,7 +1334,54 @@ if {$rc != 0 \
 	fail "cp-images: unrecognized GPU_RTL_DIR (cwd trap)" "rc=$rc\n$out"
 }
 
-# 4h. All boards invariance vs 31954779
+# 4g2. KU board (atg1-pcie-dgpu-xcku5p) defaults to rtl/gpu/gpu-v003-ultrascale+ and fw/gpu-v003/images
+lassign [run_mock atg1-pcie-dgpu-xcku5p atg_xcku5p_top xcku5p-ffvb676-2-i [dict create] "" "" out_ku_def] rc out
+set ku_def_ok 1
+set ku_def_err ""
+if {$rc != 0} {
+	set ku_def_ok 0
+	set ku_def_err "rc=$rc"
+} else {
+	if {[string first "rtl/gpu/gpu-v003-ultrascale+" $out] < 0} {
+		set ku_def_ok 0
+		append ku_def_err "missing gpu-v003-ultrascale+ in output; "
+	}
+	if {[string first "vivado-build: copied 6 CP firmware image(s) from [file join $root fw gpu-v003 images] to " $out] < 0} {
+		set ku_def_ok 0
+		append ku_def_err "missing fw/gpu-v003/images copy line; "
+	}
+	foreach fname $expected_cp_hex {
+		set dst_f [file join $out_ku_def $fname]
+		set src_f [file join $root fw gpu-v003 images $fname]
+		if {![file exists $dst_f] || [read_file_bytes $dst_f] ne [read_file_bytes $src_f]} {
+			set ku_def_ok 0
+			append ku_def_err "bad/missing $fname; "
+		}
+	}
+}
+if {$ku_def_ok} {
+	pass "ku-default: atg1-pcie-dgpu-xcku5p defaults to gpu-v003-ultrascale+ and fw/gpu-v003/images"
+} else {
+	fail "ku-default: atg1-pcie-dgpu-xcku5p" "$ku_def_err\n$out"
+}
+
+# 4g3. KU boards reject explicit GPU_RTL_DIR=rtl/gpu/gpu-v001 with error before synth_design
+foreach bspec {
+	{atg1-pcie-dgpu-xcku5p atg_xcku5p_top        xcku5p-ffvb676-2-i}
+	{soc-mp1-xcku5p        moonphaser_xcku5p_top xcku5p-ffvb676-2-i}
+} {
+	lassign $bspec bname btop bpart
+	lassign [run_mock $bname $btop $bpart [dict create GPU_RTL_DIR rtl/gpu/gpu-v001]] rc out
+	if {$rc != 0 \
+		&& [string first "not supported on Kintex UltraScale+" $out] >= 0 \
+		&& ![string match "*CMD: synth_design*" $out]} {
+		pass "ku-reject-v001: $bname rejects explicit GPU_RTL_DIR=rtl/gpu/gpu-v001"
+	} else {
+		fail "ku-reject-v001: $bname" "rc=$rc\n$out"
+	}
+}
+
+# 4h. Non-KU boards and soc-mp1 ENABLE_GPU=0 invariance vs 31954779
 set base_mp1_vb [file join $scratch_root base_31954779_vivado_build.tcl]
 set base_mp1_bt [file join $scratch_root base_31954779_board.tcl]
 if {[catch {
@@ -1296,8 +1394,9 @@ if {[catch {
 	lassign [run_mock soc-mp1-xcku5p moonphaser_xcku5p_top xcku5p-ffvb676-2-i [dict create ENABLE_GPU 0]] rc1 out1
 	regsub -all {out_[0-9]+} $out0 {out_N} n0
 	regsub -all {out_[0-9]+} $out1 {out_N} n1
+	regsub -all {gpu-v002-ultrascale\+} $n0 {gpu-v003-ultrascale+} n0
 	if {$rc0 == 0 && $rc1 == 0 && $n0 eq $n1} {
-		pass "cp-images: soc-mp1-xcku5p ENABLE_GPU=0 identical to 31954779 (0 diff)"
+		pass "cp-images: soc-mp1-xcku5p ENABLE_GPU=0 identical to 31954779 except gpu-v003 include dir"
 	} else {
 		fail "cp-images: soc-mp1-xcku5p ENABLE_GPU=0 invariance" "rc0=$rc0 rc1=$rc1 diff detected"
 	}
@@ -1305,7 +1404,6 @@ if {[catch {
 	foreach bspec {
 		{atg1-pcie-dgpu-kc705  atg_kc705_top  xc7k325tffg900-2}
 		{atg1-pcie-dgpu-zcu106 atg_zcu106_top xczu7ev-ffvc1156-2-e}
-		{atg1-pcie-dgpu-xcku5p atg_xcku5p_top xcku5p-ffvb676-2-i}
 	} {
 		lassign $bspec bname btop bpart
 		lassign [run_mock $bname $btop $bpart [dict create] $base_mp1_vb] rc0 out0
@@ -1327,7 +1425,7 @@ if {[catch {
 	}
 }
 
-# --- Other 3 boards invariance check ---
+# --- Non-KU boards invariance check ---
 set base_tcl [file join $scratch_root base_vivado_build.tcl]
 if {[catch {exec git -C $root show 7d4ec0ba:mk/vivado-build.tcl > $base_tcl} err]} {
 	fail "other-boards: extract 7d4ec0ba:mk/vivado-build.tcl" $err
@@ -1335,7 +1433,6 @@ if {[catch {exec git -C $root show 7d4ec0ba:mk/vivado-build.tcl > $base_tcl} err
 	foreach bspec {
 		{atg1-pcie-dgpu-kc705  atg_kc705_top  xc7k325tffg900-2}
 		{atg1-pcie-dgpu-zcu106 atg_zcu106_top xczu7ev-ffvc1156-2-e}
-		{atg1-pcie-dgpu-xcku5p atg_xcku5p_top xcku5p-ffvb676-2-i}
 	} {
 		lassign $bspec bname btop bpart
 		lassign [run_mock $bname $btop $bpart [dict create] $base_tcl] rc0 out0
@@ -1357,6 +1454,595 @@ if {[catch {exec git -C $root show 7d4ec0ba:mk/vivado-build.tcl > $base_tcl} err
 			fail "other-boards: $bname" "rc0=$rc0 rc1=$rc1 has_cp_line=$has_cp_line diff detected"
 		}
 	}
+}
+
+# --- Item 5 tests: verify_constraints.tcl GPU CDC + C6 mutations ---
+proc write_vc_runner {path} {
+	set fh [open $path w]
+	puts $fh {
+set vc_tcl [lindex $argv 0]
+set outdir [lindex $argv 1]
+set mode   [lindex $argv 2]
+
+set ::vc_has_gpu    [expr {$mode ne "gpu0_baseline"}]
+set ::vc_has_pcierp [expr {$mode eq "pcierp_reject"}]
+set ::vc_has_eth    1
+
+array set ::vc_clk_period {
+	per_clk      10.000
+	cpu_clk       5.000
+	mmcm_clkout0  3.000
+	gpu_clk       3.333
+	pclk         40.000
+	pclk5         8.000
+	gtx_clk       8.000
+	eth_rx_clk    8.000
+	tck_dbg      33.333
+	tck          33.333
+	sd_clk_out   40.000
+	eth_gtx_clk_out 8.000
+}
+array set ::vc_pin_clk {
+	u_clk/mmcm_soc/CLKOUT2    per_clk
+	u_clk/mmcm_soc/CLKOUT1    cpu_clk
+	u_clk/mmcm_soc/CLKOUT0    gpu_clk
+	u_clk/mmcm_px_eth/CLKOUT1 pclk
+	u_clk/mmcm_px_eth/CLKOUT2 gtx_clk
+	u_clk/mmcm_px_eth/CLKOUT3 pclk5
+}
+
+set ::vc_cells [list \
+	g_eth.u_eth \
+	u_cpu_cdc/aw/w_gray_reg u_cpu_cdc/aw/r_wgray1_reg u_cpu_cdc/aw/r_gray_reg u_cpu_cdc/aw/w_rgray1_reg \
+	u_mig/u_cdc/aw/w_gray_reg u_mig/u_cdc/aw/r_wgray1_reg]
+if {$::vc_has_gpu} {
+	lappend ::vc_cells \
+		g_gpu.u_gpu \
+		{g_gpu.u_gpu/g_dc.g_dc_inst[0].dc} \
+		tmds_sh_reg \
+		g_gpu.u_gpu/cp/ctl/st_crst_n_r_reg \
+		g_gpu.u_gpu/diag_pipe_fsm_r_reg \
+		g_gpu.u_gpu/cp/regs/diag_pfsm_p_reg
+	if {$mode ne "gpu_dc_missing_pixels"} {
+		lappend ::vc_cells \
+			{g_gpu.u_gpu/g_dc.g_dc_inst[0].dc/pixels} \
+			{g_gpu.u_gpu/g_dc.g_dc_inst[1].dc/pixels} \
+			{g_gpu.u_gpu/g_dc.g_dc_inst0.dc/pixels}
+	}
+	foreach ch {aw w b ar r} {
+		lappend ::vc_cells \
+			"g_gpu.u_gpu_bar0_cdc/${ch}/w_gray_reg\[0\]" \
+			"g_gpu.u_gpu_bar0_cdc/${ch}/r_wgray1_reg\[0\]" \
+			"g_gpu.u_gpu_bar0_cdc/${ch}/r_gray_reg\[0\]" \
+			"g_gpu.u_gpu_bar0_cdc/${ch}/w_rgray1_reg\[0\]"
+	}
+	foreach ch {aw ar b g_dist.w g_dist.r} {
+		lappend ::vc_cells \
+			"g_gpu.u_gpu_mem_cdc/${ch}/w_gray_reg\[0\]" \
+			"g_gpu.u_gpu_mem_cdc/${ch}/r_wgray1_reg\[0\]" \
+			"g_gpu.u_gpu_mem_cdc/${ch}/r_gray_reg\[0\]" \
+			"g_gpu.u_gpu_mem_cdc/${ch}/w_rgray1_reg\[0\]"
+	}
+	if {$mode ne "gpu_hier_unmatched" && $mode ne "gpu_dc_missing_pixels"} {
+		lappend ::vc_cells \
+			{g_gpu.u_gpu/g_dc.g_dc_inst[0].dc/pixels/w_gray_reg[0]} \
+			{g_gpu.u_gpu/g_dc.g_dc_inst[0].dc/pixels/r_wgray1_reg[0]} \
+			{g_gpu.u_gpu/g_dc.g_dc_inst[0].dc/pixels/r_gray_reg[0]} \
+			{g_gpu.u_gpu/g_dc.g_dc_inst[0].dc/pixels/w_rgray1_reg[0]} \
+			{g_gpu.u_gpu/g_dc.g_dc_inst[1].dc/pixels/w_gray_reg[0]} \
+			{g_gpu.u_gpu/g_dc.g_dc_inst0.dc/pixels/w_gray_reg[0]}
+	}
+}
+if {$::vc_has_pcierp} {
+	lappend ::vc_cells g_pcierp.u_pcierp
+}
+
+proc get_msg_config {args} { return 0 }
+proc get_ports {args} { return [list] }
+proc get_cells {args} {
+	set filter ""
+	for {set i 0} {$i < [llength $args]} {incr i} {
+		if {[lindex $args $i] eq "-filter"} {
+			incr i
+			set filter [lindex $args $i]
+		}
+	}
+	set res [list]
+	set pats [list]
+	foreach {_ pat} [regexp -all -inline {NAME =~ ([^ &|]+)} $filter] {
+		lappend pats $pat
+	}
+	foreach c $::vc_cells {
+		foreach p $pats {
+			if {[string match $p $c]} {
+				lappend res $c
+				break
+			}
+		}
+	}
+	return $res
+}
+proc get_pins {args} {
+	set filter ""
+	for {set i 0} {$i < [llength $args]} {incr i} {
+		if {[lindex $args $i] eq "-filter"} {
+			incr i
+			set filter [lindex $args $i]
+		}
+	}
+	if {[regexp {NAME =~ ([^ &|]+)} $filter -> pat]} {
+		if {[string match "*bscan_dbg/TCK*" $pat]} {
+			return [list u_jtag_dbg/bscan_dbg/TCK]
+		}
+		foreach p [array names ::vc_pin_clk] {
+			if {[string match $pat $p]} {
+				return [list $p]
+			}
+		}
+	}
+	return [list]
+}
+proc get_clocks {args} {
+	set of_obj ""
+	set name_pat ""
+	for {set i 0} {$i < [llength $args]} {incr i} {
+		set a [lindex $args $i]
+		if {$a eq "-of_objects"} {
+			incr i
+			set of_obj [lindex $args $i]
+		} elseif {$a eq "-quiet"} {
+			continue
+		} else {
+			set name_pat $a
+		}
+	}
+	if {$of_obj ne ""} {
+		set p [lindex $of_obj 0]
+		if {[info exists ::vc_pin_clk($p)]} {
+			return [list $::vc_pin_clk($p)]
+		}
+		return [list]
+	}
+	if {$name_pat ne "" && [info exists ::vc_clk_period($name_pat)]} {
+		if {$name_pat eq "tck" && !$::vc_has_gpu} {
+			return [list]
+		}
+		return [list $name_pat]
+	}
+	return [list]
+}
+proc get_property {args} {
+	set idx 0
+	if {[lindex $args 0] eq "-quiet"} { set idx 1 }
+	set prop [lindex $args $idx]
+	set obj  [lindex $args [expr {$idx + 1}]]
+	if {$prop eq "NAME"} { return $obj }
+	if {$prop eq "PERIOD" && [info exists ::vc_clk_period($obj)]} { return $::vc_clk_period($obj) }
+	return ""
+}
+proc write_xdc {args} {
+	set path [lindex $args end]
+	set fh [open $path w]
+	# 6 static board false paths
+	puts $fh "set_false_path -from \[get_ports cpu_reset\]"
+	puts $fh "set_false_path -to \[get_ports {led\[*\]}\]"
+	puts $fh "set_false_path -to \[get_ports fan_pwm\]"
+	puts $fh "set_false_path -to \[get_ports uart_tx\]"
+	puts $fh "set_false_path -from \[get_ports uart_rx\]"
+	puts $fh "set_false_path -to \[get_ports {hdmi_tmds_p\[*\] hdmi_tmds_n\[*\] hdmi_tmds_clk_p hdmi_tmds_clk_n hdmi_oe}\]"
+	# 2 ETH port false paths
+	puts $fh "set_false_path -to \[get_ports eth_rst_n\]"
+	puts $fh "set_false_path -from \[get_ports eth_tx_clk\]"
+	if {!$::vc_has_gpu || $::mode eq "gpu_unused_fp"} {
+		puts $fh "set_false_path -from \[get_clocks gpu_clk\]"
+		puts $fh "set_false_path -to \[get_clocks gpu_clk\]"
+		puts $fh "set_false_path -from \[get_clocks pclk\] -to \[get_clocks per_clk\]"
+		puts $fh "set_false_path -from \[get_clocks per_clk\] -to \[get_clocks pclk\]"
+		puts $fh "set_false_path -from \[get_clocks pclk5\] -to \[get_clocks per_clk\]"
+		puts $fh "set_false_path -from \[get_clocks per_clk\] -to \[get_clocks pclk5\]"
+	}
+	if {$::vc_has_gpu} {
+		puts $fh "set_false_path -from \[get_cells -quiet -hier -filter {NAME =~ *st_crst_n_r_reg*}\]"
+		puts $fh "set_false_path -to \[get_cells -quiet -hier -filter {NAME =~ *diag_pipe_fsm_r_reg* && IS_SEQUENTIAL}\]"
+		puts $fh "set_false_path -to \[get_cells -quiet -hier -filter {NAME =~ *diag_pfsm_p_reg* && IS_SEQUENTIAL}\]"
+	}
+	# 14 MIG false paths + 23 MIG max_delay
+	puts $fh "current_instance u_mig/u_ddr4"
+	for {set i 0} {$i < 14} {incr i} { puts $fh "set_false_path -from \[get_cells mig_fp_$i\]" }
+	for {set i 0} {$i < 23} {incr i} { puts $fh "set_max_delay -datapath_only -from \[get_cells mig_s_$i\] -to \[get_cells mig_d_$i\] 5.000" }
+	puts $fh "current_instance -quiet"
+	# SDIO + ETH I/O + multicycle
+	puts $fh "set_output_delay -clock sd_clk_out -max 5.000 \[get_ports {sd_cmd sd_dat\[*\]}\]"
+	puts $fh "set_output_delay -clock sd_clk_out -min -5.000 \[get_ports {sd_cmd sd_dat\[*\]}\]"
+	puts $fh "set_input_delay -clock sd_clk_out -clock_fall -max 15.000 \[get_ports {sd_cmd sd_dat\[*\]}\]"
+	puts $fh "set_input_delay -clock sd_clk_out -clock_fall -min 0.000 \[get_ports {sd_cmd sd_dat\[*\]}\]"
+	puts $fh "set_multicycle_path -setup 2 -end -from \[get_clocks sd_clk_out\] -to \[get_clocks per_clk\] 2"
+	puts $fh "set_multicycle_path -hold 1 -end -from \[get_clocks sd_clk_out\] -to \[get_clocks per_clk\] 1"
+	puts $fh "set_multicycle_path -setup 2 -start -from \[get_clocks per_clk\] -to \[get_clocks sd_clk_out\] 2"
+	puts $fh "set_multicycle_path -hold 3 -start -from \[get_clocks per_clk\] -to \[get_clocks sd_clk_out\] 3"
+	if {$::vc_has_gpu} {
+		puts $fh "set_multicycle_path -setup 2 -end -from \[get_clocks pclk\] -to \[get_cells tmds_sh_reg\] 2"
+		puts $fh "set_multicycle_path -hold 1 -end -from \[get_clocks pclk\] -to \[get_cells tmds_sh_reg\] 1"
+	}
+	puts $fh "set_output_delay -clock eth_gtx_clk_out -max 2.000 \[get_ports {eth_tx_en}\]"
+	puts $fh "set_output_delay -clock eth_gtx_clk_out -min 0.000 \[get_ports {eth_tx_en}\]"
+	puts $fh "set_input_delay -clock eth_rx_clk -max 5.500 \[get_ports {eth_rx_dv}\]"
+	puts $fh "set_input_delay -clock eth_rx_clk -min 0.500 \[get_ports {eth_rx_dv}\]"
+	# Bus skews: 20 core + 7 ETH + (22 GPU if has_gpu)
+	foreach ch {aw ar b g_dist.w g_dist.r} {
+		puts $fh "set_bus_skew -from \[get_cells u_cpu_cdc/${ch}/w_gray_reg\] -to \[get_cells u_cpu_cdc/${ch}/r_wgray1_reg\] 3.750"
+		puts $fh "set_bus_skew -from \[get_cells u_cpu_cdc/${ch}/r_gray_reg\] -to \[get_cells u_cpu_cdc/${ch}/w_rgray1_reg\] 3.750"
+		puts $fh "set_bus_skew -from \[get_cells u_mig/u_cdc/${ch}/w_gray_reg\] -to \[get_cells u_mig/u_cdc/${ch}/r_wgray1_reg\] 2.250"
+		puts $fh "set_bus_skew -from \[get_cells u_mig/u_cdc/${ch}/r_gray_reg\] -to \[get_cells u_mig/u_cdc/${ch}/w_rgray1_reg\] 2.250"
+	}
+	puts $fh "set_bus_skew -from \[get_cells g_eth.u_eth/u_tx_cdc/g_w_srst.w_gray_reg\] -to \[get_cells g_eth.u_eth/u_tx_cdc/r_wgray1_reg\] 6.000"
+	puts $fh "set_bus_skew -from \[get_cells g_eth.u_eth/u_tx_cdc/r_gray_reg\] -to \[get_cells g_eth.u_eth/u_tx_cdc/g_w_srst.w_rgray1_reg\] 6.000"
+	puts $fh "set_bus_skew -from \[get_cells g_eth.u_eth/u_rx_cdc/g_w_arst.w_gray_reg\] -to \[get_cells g_eth.u_eth/u_rx_cdc/r_wgray1_reg\] 6.000"
+	puts $fh "set_bus_skew -from \[get_cells g_eth.u_eth/u_rx_cdc/r_gray_reg\] -to \[get_cells g_eth.u_eth/u_rx_cdc/g_w_arst.w_rgray1_reg\] 6.000"
+	puts $fh "set_bus_skew -from \[get_cells g_eth.u_eth/tx_eof_gray_q_reg\] -to \[get_cells g_eth.u_eth/tx_eof_g1_reg\] 6.000"
+	puts $fh "set_bus_skew -from \[get_cells g_eth.u_eth/tx_wire_done_gray_q_reg\] -to \[get_cells g_eth.u_eth/tx_wire_done_g1_reg\] 6.000"
+	puts $fh "set_bus_skew -from \[get_cells g_eth.u_eth/rx_spd_gray_q_reg\] -to \[get_cells g_eth.u_eth/rx_spd_g1_reg\] 6.000"
+	if {$::vc_has_gpu} {
+		set g_skew [expr {$::mode eq "mut_bs_large" ? "3.500" : "2.500"}]
+		foreach ch {aw w b ar r} {
+			if {$::mode eq "mut_bs_reverse" && $ch eq "aw"} {
+				puts $fh "set_bus_skew -from \[get_cells g_gpu.u_gpu_bar0_cdc/aw/r_wgray1_reg\] -to \[get_cells g_gpu.u_gpu_bar0_cdc/aw/w_gray_reg\] $g_skew"
+			} else {
+				puts $fh "set_bus_skew -from \[get_cells g_gpu.u_gpu_bar0_cdc/${ch}/w_gray_reg\] -to \[get_cells g_gpu.u_gpu_bar0_cdc/${ch}/r_wgray1_reg\] $g_skew"
+			}
+			puts $fh "set_bus_skew -from \[get_cells g_gpu.u_gpu_bar0_cdc/${ch}/r_gray_reg\] -to \[get_cells g_gpu.u_gpu_bar0_cdc/${ch}/w_rgray1_reg\] 2.500"
+		}
+		foreach ch {aw ar b g_dist.w g_dist.r} {
+			puts $fh "set_bus_skew -from \[get_cells g_gpu.u_gpu_mem_cdc/${ch}/w_gray_reg\] -to \[get_cells g_gpu.u_gpu_mem_cdc/${ch}/r_wgray1_reg\] 2.500"
+			puts $fh "set_bus_skew -from \[get_cells g_gpu.u_gpu_mem_cdc/${ch}/r_gray_reg\] -to \[get_cells g_gpu.u_gpu_mem_cdc/${ch}/w_rgray1_reg\] 2.500"
+		}
+		if {$::mode ne "mut_bs_drop"} {
+			puts $fh "set_bus_skew -from \[get_cells {g_gpu.u_gpu/g_dc.g_dc_inst\[0\].dc/pixels/w_gray_reg}\] -to \[get_cells {g_gpu.u_gpu/g_dc.g_dc_inst\[0\].dc/pixels/r_wgray1_reg}\] 2.500"
+		}
+		puts $fh "set_bus_skew -from \[get_cells {g_gpu.u_gpu/g_dc.g_dc_inst\[0\].dc/pixels/r_gray_reg}\] -to \[get_cells {g_gpu.u_gpu/g_dc.g_dc_inst\[0\].dc/pixels/w_rgray1_reg}\] 2.500"
+	}
+	# Max delays: 10 core+ETH + (7 GPU if has_gpu)
+	puts $fh "set_max_delay -datapath_only -from \[get_clocks per_clk\] -to \[get_clocks cpu_clk\] 4.500"
+	puts $fh "set_max_delay -datapath_only -from \[get_clocks cpu_clk\] -to \[get_clocks per_clk\] 9.000"
+	puts $fh "set_max_delay -datapath_only -from \[get_clocks per_clk\] -to \[get_clocks mmcm_clkout0\] 2.700"
+	puts $fh "set_max_delay -datapath_only -from \[get_clocks mmcm_clkout0\] -to \[get_clocks per_clk\] 9.000"
+	puts $fh "set_max_delay -datapath_only -from \[get_clocks tck_dbg\] -to \[get_clocks per_clk\] 9.000"
+	puts $fh "set_max_delay -datapath_only -from \[get_clocks per_clk\] -to \[get_clocks tck_dbg\] 9.000"
+	puts $fh "set_max_delay -datapath_only -from \[get_clocks per_clk\] -to \[get_clocks gtx_clk\] 7.200"
+	puts $fh "set_max_delay -datapath_only -from \[get_clocks gtx_clk\] -to \[get_clocks per_clk\] 7.200"
+	puts $fh "set_max_delay -datapath_only -from \[get_clocks per_clk\] -to \[get_clocks eth_rx_clk\] 7.200"
+	puts $fh "set_max_delay -datapath_only -from \[get_clocks eth_rx_clk\] -to \[get_clocks per_clk\] 7.200"
+	if {$::vc_has_gpu} {
+		set p2g [expr {$::mode eq "mut_md_large" ? "5.000" : "3.000"}]
+		puts $fh "set_max_delay -datapath_only -from \[get_clocks per_clk\] -to \[get_clocks gpu_clk\] $p2g"
+		if {$::mode eq "mut_md_reverse"} {
+			puts $fh "set_max_delay -datapath_only -from \[get_clocks per_clk\] -to \[get_clocks gpu_clk\] 3.000"
+		} else {
+			puts $fh "set_max_delay -datapath_only -from \[get_clocks gpu_clk\] -to \[get_clocks per_clk\] 9.000"
+		}
+		if {$::mode ne "mut_md_drop"} {
+			puts $fh "set_max_delay -datapath_only -from \[get_clocks gpu_clk\] -to \[get_clocks pclk\] 3.000"
+		}
+		puts $fh "set_max_delay -datapath_only -from \[get_clocks pclk\] -to \[get_clocks gpu_clk\] 3.000"
+		puts $fh "set_max_delay -datapath_only -from \[get_clocks gpu_clk\] -to \[get_clocks tck\] 3.000"
+		puts $fh "set_max_delay -datapath_only -from \[get_clocks tck\] -to \[get_clocks gpu_clk\] 3.000"
+		if {$::mode ne "mut_md_drop_ui_gpu"} {
+			puts $fh "set_max_delay -datapath_only -from \[get_clocks mmcm_clkout0\] -to \[get_clocks gpu_clk\] 2.700"
+		}
+	}
+	close $fh
+}
+proc report_clock_interaction {args} {
+	set rows [list \
+		"From Clock   To Clock     Clock Pair" \
+		"------------ ------------ ----------" \
+		"per_clk      cpu_clk      rise - rise  1.000  0.000  0  10  4.500  Max Delay Datapath Only" \
+		"cpu_clk      per_clk      rise - rise  1.000  0.000  0  10  9.000  Max Delay Datapath Only" \
+		"per_clk      mmcm_clkout0 rise - rise  1.000  0.000  0  10  2.700  Max Delay Datapath Only" \
+		"mmcm_clkout0 per_clk      rise - rise  1.000  0.000  0  10  9.000  Max Delay Datapath Only" \
+		"tck_dbg      per_clk      rise - rise  1.000  0.000  0  10  9.000  Max Delay Datapath Only" \
+		"per_clk      tck_dbg      rise - rise  1.000  0.000  0  10  9.000  Max Delay Datapath Only" \
+		"per_clk      gtx_clk      rise - rise  1.000  0.000  0  10  7.200  Max Delay Datapath Only" \
+		"gtx_clk      per_clk      rise - rise  1.000  0.000  0  10  7.200  Max Delay Datapath Only" \
+		"per_clk      eth_rx_clk   rise - rise  1.000  0.000  0  10  7.200  Max Delay Datapath Only" \
+		"eth_rx_clk   per_clk      rise - rise  1.000  0.000  0  10  7.200  Max Delay Datapath Only"]
+	if {$::vc_has_gpu} {
+		lappend rows \
+			"per_clk      gpu_clk      rise - rise  1.000  0.000  0  10  3.000  Max Delay Datapath Only" \
+			"gpu_clk      per_clk      rise - rise  1.000  0.000  0  10  9.000  Max Delay Datapath Only" \
+			"gpu_clk      pclk         rise - rise  1.000  0.000  0  10  3.000  Max Delay Datapath Only" \
+			"pclk         gpu_clk      rise - rise  1.000  0.000  0  10  3.000  Max Delay Datapath Only" \
+			"gpu_clk      tck          rise - rise  1.000  0.000  0  10  3.000  Max Delay Datapath Only" \
+			"tck          gpu_clk      rise - rise  1.000  0.000  0  10  3.000  Max Delay Datapath Only" \
+			"mmcm_clkout0 gpu_clk      rise - rise  1.000  0.000  0  10  2.700  Max Delay Datapath Only"
+	}
+	return [join $rows "\n"]
+}
+
+source $vc_tcl
+mp1_check_constraints post_synth $outdir
+}
+	close $fh
+}
+
+set vc_runner [file join $scratch_root vc_runner.tcl]
+write_vc_runner $vc_runner
+set vc_tcl [file join $root boards soc-mp1-xcku5p verify_constraints.tcl]
+
+proc run_vc_mock {mode} {
+	global scratch_root vc_runner vc_tcl
+	set out [file join $scratch_root "vc_${mode}_[incr ::run_seq]"]
+	file mkdir $out
+	set rc [catch {exec [info nameofexecutable] $vc_runner $vc_tcl $out $mode 2>@1} output]
+	return [list $rc $output]
+}
+
+# 5a. ENABLE_GPU=0 baseline exact match (mp1_bus_skew=27/27, max_delay=10/10, fp=28, mc=4)
+lassign [run_vc_mock gpu0_baseline] rc out
+if {$rc == 0 && [string match "*mp1_bus_skew=27/27*max_delay_xdc=10/10*fp=28+0dbg mc=4*" $out]} {
+	pass "verify_constraints: ENABLE_GPU=0 baseline exact match (bs=27, md=10, fp=28, mc=4)"
+} else {
+	fail "verify_constraints: ENABLE_GPU=0 baseline" "rc=$rc\n$out"
+}
+
+# 5b. ENABLE_GPU=1 valid (mp1_bus_skew=49/49, max_delay=17/17, fp=25, mc=6)
+lassign [run_vc_mock gpu1_valid] rc out
+if {$rc == 0 && [string match "*mp1_bus_skew=49/49*max_delay_xdc=17/17*ci_pairs=17/17*fp=25+0dbg mc=6*" $out]} {
+	pass "verify_constraints: ENABLE_GPU=1 valid (bs=49, md=17, fp=25, mc=6)"
+} else {
+	fail "verify_constraints: ENABLE_GPU=1 valid" "rc=$rc\n$out"
+}
+
+# 5c. PCIe still rejected + 3 mutation classes (drop pair, reverse direction, increase value) + ui->gpu drop + missing pixels + unused GPU FP + unmatched hier
+foreach vneg {
+	{pcierp_reject         "verify_constraints-neg: PCIe still rejected"                         "*does not yet implement PCIe CDC checks*"}
+	{mut_bs_drop           "verify_constraints-mut: drop 1 GPU bus_skew pair"                    "*missing set_bus_skew 'gpu_dc_px_wr'*"}
+	{mut_md_drop           "verify_constraints-mut: drop 1 GPU max_delay pair"                   "*missing set_max_delay -datapath_only pair gpu->pclk*"}
+	{mut_md_drop_ui_gpu    "verify_constraints-mut: drop ui->gpu max_delay pair"                 "*missing set_max_delay -datapath_only pair ui->gpu*"}
+	{mut_bs_reverse        "verify_constraints-mut: reverse GPU bus_skew direction"              "*unexpected or reversed-direction set_bus_skew count=1*"}
+	{mut_md_reverse        "verify_constraints-mut: reverse GPU max_delay direction"             "*duplicate set_max_delay pair per->gpu*missing set_max_delay -datapath_only pair gpu->per*"}
+	{mut_bs_large          "verify_constraints-mut: increase GPU bus_skew >= period"             "*not strictly < clock-period bound*"}
+	{mut_md_large          "verify_constraints-mut: increase GPU max_delay >= bound"             "*set_max_delay pair per->gpu val=5.0*ns not strictly < bound*"}
+	{gpu_unused_fp         "verify_constraints-neg: unused GPU clock FP forbidden in GPU=1"      "*unknown/substituted set_false_path target*"}
+	{gpu_hier_unmatched    "verify_constraints-neg: unmatched GPU bus_skew netlist hier"         "*GPU bus_skew 'gpu_dc_px_wr' netlist hierarchy unmatched*"}
+	{gpu_dc_missing_pixels "verify_constraints-neg: g_dc present without pixels FIFO must fail"  {*display controller (*g_gpu.u_gpu/g_dc*) present but pixel FIFO (g_gpu.u_gpu/g_dc.g_dc_inst\[0\].dc/pixels) not found*}}
+} {
+	lassign $vneg vmode vlabel vpat
+	lassign [run_vc_mock $vmode] rc out
+	if {$rc != 0 && [string match $vpat $out]} {
+		pass $vlabel
+	} else {
+		fail $vlabel "rc=$rc expected=$vpat\n$out"
+	}
+}
+
+# --- dyn.tcl v003 g_dc_inst[0] pixel FIFO match count & error guard tests ---
+proc run_dyn_mock {dyn_tcl mode} {
+	set runner [file join $::scratch_root "dyn_runner_${mode}.tcl"]
+	set fh [open $runner w]
+	puts $fh [format {
+set dyn_tcl {%s}
+set mode    {%s}
+array set ::clk_per {
+	per_clk 10.000 cpu_clk 5.000 mmcm_clkout0 3.000
+	gpu_clk 3.333 pclk 40.000 pclk5 8.000 gtx_clk 8.000 eth_rx_clk 8.000 tck 33.333 tck_dbg 33.333
+}
+array set ::pin_clk {
+	u_clk/mmcm_soc/CLKOUT2 per_clk u_clk/mmcm_soc/CLKOUT1 cpu_clk u_clk/mmcm_soc/CLKOUT0 gpu_clk
+	u_clk/mmcm_px_eth/CLKOUT1 pclk u_clk/mmcm_px_eth/CLKOUT2 gtx_clk u_clk/mmcm_px_eth/CLKOUT3 pclk5
+}
+set ::cells [list u_mig/u_ddr4 g_gpu.u_gpu]
+if {$mode ne "no_dc"} {
+	lappend ::cells {g_gpu.u_gpu/g_dc.g_dc_inst[0].dc}
+}
+if {$mode eq "dc_ok"} {
+	lappend ::cells \
+		{g_gpu.u_gpu/g_dc.g_dc_inst[0].dc/pixels} \
+		{g_gpu.u_gpu/g_dc.g_dc_inst[1].dc/pixels} \
+		{g_gpu.u_gpu/g_dc.g_dc_inst0.dc/pixels}
+	foreach b {0 1 2 3} {
+		lappend ::cells \
+			"g_gpu.u_gpu/g_dc.g_dc_inst\[0\].dc/pixels/w_gray_reg\[$b\]" \
+			"g_gpu.u_gpu/g_dc.g_dc_inst\[0\].dc/pixels/r_wgray1_reg\[$b\]" \
+			"g_gpu.u_gpu/g_dc.g_dc_inst\[0\].dc/pixels/r_gray_reg\[$b\]" \
+			"g_gpu.u_gpu/g_dc.g_dc_inst\[0\].dc/pixels/w_rgray1_reg\[$b\]" \
+			"g_gpu.u_gpu/g_dc.g_dc_inst\[1\].dc/pixels/w_gray_reg\[$b\]" \
+			"g_gpu.u_gpu/g_dc.g_dc_inst0.dc/pixels/w_gray_reg\[$b\]"
+	}
+}
+proc get_ports {args} { return [list] }
+proc get_pins {args} {
+	set filt ""
+	for {set i 0} {$i < [llength $args]} {incr i} {
+		if {[lindex $args $i] eq "-filter"} { incr i; set filt [lindex $args $i] }
+	}
+	if {[regexp {NAME =~ ([^ &|]+)} $filt -> pat]} {
+		if {[string match "*u_jtag/bscan/TCK*" $pat]} { return [list g_gpu.u_jtag/bscan/TCK] }
+		foreach p [array names ::pin_clk] {
+			if {[string match $pat $p]} { return [list $p] }
+		}
+	}
+	return [list]
+}
+proc get_clocks {args} {
+	if {[lsearch -exact $args "-of_objects"] >= 0} {
+		set idx [lsearch -exact $args "-of_objects"]
+		set pin [lindex [lindex $args [expr {$idx + 1}]] 0]
+		if {[info exists ::pin_clk($pin)]} { return [list $::pin_clk($pin)] }
+		return [list]
+	}
+	set nm [lindex $args end]
+	if {[info exists ::clk_per($nm)]} { return [list $nm] }
+	return [list]
+}
+proc get_property {args} {
+	set prop [lindex $args end-1]
+	set obj  [lindex $args end]
+	if {$prop eq "PERIOD" && [info exists ::clk_per($obj)]} { return $::clk_per($obj) }
+	if {$prop eq "IS_BLACKBOX"} { return 0 }
+	if {$prop eq "NAME"} { return $obj }
+	return ""
+}
+proc get_cells {args} {
+	set filt ""
+	for {set i 0} {$i < [llength $args]} {incr i} {
+		if {[lindex $args $i] eq "-filter"} { incr i; set filt [lindex $args $i] }
+	}
+	set pats [list]
+	foreach {_ pat} [regexp -all -inline {NAME =~ ([^ &|]+)} $filt] { lappend pats $pat }
+	set res [list]
+	foreach c $::cells {
+		foreach p $pats {
+			if {[string match $p $c]} { lappend res $c; break }
+		}
+	}
+	return $res
+}
+proc create_clock {args} {}
+proc set_max_delay {args} {}
+proc set_false_path {args} {}
+proc set_multicycle_path {args} {}
+proc set_clock_groups {args} {}
+proc set_bus_skew {args} {
+	set fi [lsearch -exact $args "-from"]
+	set ti [lsearch -exact $args "-to"]
+	set fc [lindex $args [expr {$fi + 1}]]
+	set tc [lindex $args [expr {$ti + 1}]]
+	set val [lindex $args end]
+	puts "BUS_SKEW from_cnt=[llength $fc] to_cnt=[llength $tc] from0=[lindex $fc 0] to0=[lindex $tc 0] val=$val"
+}
+source $dyn_tcl
+} $dyn_tcl $mode]
+	close $fh
+	set rc [catch {exec [info nameofexecutable] $runner 2>@1} out]
+	return [list $rc $out]
+}
+
+set mp1_dyn_tcl [file join $root boards soc-mp1-xcku5p moonphaser_xcku5p_dyn.tcl]
+lassign [run_dyn_mock $mp1_dyn_tcl dc_ok] rc out
+if {$rc == 0 \
+	&& [string first "BUS_SKEW from_cnt=4 to_cnt=4 from0=g_gpu.u_gpu/g_dc.g_dc_inst\[0\].dc/pixels/w_gray_reg\[0\] to0=g_gpu.u_gpu/g_dc.g_dc_inst\[0\].dc/pixels/r_wgray1_reg\[0\]" $out] >= 0 \
+	&& [string first "BUS_SKEW from_cnt=4 to_cnt=4 from0=g_gpu.u_gpu/g_dc.g_dc_inst\[0\].dc/pixels/r_gray_reg\[0\] to0=g_gpu.u_gpu/g_dc.g_dc_inst\[0\].dc/pixels/w_rgray1_reg\[0\]" $out] >= 0} {
+	pass "dyn.tcl: g_dc_inst\[0\] pixel FIFO matches exact 4 cells per side (excludes \[1\] and inst0)"
+} else {
+	fail "dyn.tcl: g_dc_inst\[0\] match count" "rc=$rc\n$out"
+}
+
+lassign [run_dyn_mock $mp1_dyn_tcl dc_missing_px] rc out
+if {$rc != 0 && [string first "pixel FIFO (g_gpu.u_gpu/g_dc.g_dc_inst\[0\].dc/pixels) not found" $out] >= 0} {
+	pass "dyn.tcl-neg: g_dc present without pixels FIFO aborts with error"
+} else {
+	fail "dyn.tcl-neg: g_dc missing pixels" "rc=$rc\n$out"
+}
+
+lassign [run_dyn_mock $mp1_dyn_tcl no_dc] rc out
+if {$rc == 0 && [string first "BUS_SKEW" $out] < 0} {
+	pass "dyn.tcl: HAS_DISP=0 (no g_dc) skips pixel FIFO bus_skew cleanly"
+} else {
+	fail "dyn.tcl: no_dc skip" "rc=$rc\n$out"
+}
+
+# --- Item 6 tests: synthesis sequential-element removal/constant/merge check ---
+set ::vivado_build_board_sourcing 1
+source [file join $root boards soc-mp1-xcku5p board.tcl]
+unset ::vivado_build_board_sourcing
+
+set sreg_clean_log [file join $scratch_root sreg_clean.log]
+set fh [open $sreg_clean_log w]
+puts $fh "INFO: \[Synth 8-3886\] merging instance 'u_xbar/u_cpu_split/mmio_araddr_reg\[0\]' (FDCE) to 'u_xbar/u_cpu_split/mmio_araddr_reg\[1\]'"
+puts $fh "INFO: \[Synth 8-3333\] propagating constant 0 across sequential element (u_cpu/u_core/\\sukuna_dummy_reg )"
+puts $fh "INFO: \[Synth 8-3886\] merging instance 'u_cpu/u_core/pipe_reg\[0\]' (FDCE) to 'u_cpu/u_core/pipe_reg\[1\]'"
+puts $fh "WARNING: \[Synth 8-6014\] Unused sequential element dummy_reg was removed.  \[/work/rtl/soc/mp1/uart/mp_uart16550.v:42\]"
+puts $fh "WARNING: \[Synth 8-3332\] Sequential element (FSM_onehot_ws_q_reg\[6\]) is unused and will be removed from module mp_cpu_axi128_split."
+close $fh
+set sreg_clean_res [board_check_log_files [list $sreg_clean_log]]
+if {[llength $sreg_clean_res] == 0} {
+	pass "synth-reg-check: unrelated modules (uart/xbar) and Sukuna u_cpu/u_core pass cleanly"
+} else {
+	fail "synth-reg-check: unrelated/Sukuna modules" [join $sreg_clean_res "\n"]
+}
+
+foreach scase {
+	{cp_core_6014 "atg_cpu_core.v" "has_rd_c_e_reg" "WARNING: [Synth 8-6014] Unused sequential element has_rd_c_e_reg was removed.  [/work/rtl/gpu/gpu-v003-ultrascale+/cp/atg_cpu_core.v:1891]"}
+	{cp_mem_6014  "atg_cpu_mem.v"  "imem_r_reg" "WARNING: [Synth 8-6014] Unused sequential element imem_r_reg was removed.  [/work/rtl/gpu/gpu-v003-ultrascale+/cp/atg_cpu_mem.v:120]"}
+	{rop_6014     "atg_rop_wb.v"   "wb_st_reg" "WARNING: [Synth 8-6014] Unused sequential element wb_st_reg was removed.  [/work/rtl/gpu/gpu-v003-ultrascale+/rop/atg_rop_wb.v:310]"}
+	{rop_3848     "atg_rop_wb"     "rt_wpix_b" "WARNING: [Synth 8-3848] Net rt_wpix_b in module/entity atg_rop_wb does not have driver. [/work/rtl/gpu/gpu-v003-ultrascale+/rop/atg_rop_wb.v:161]"}
+	{cp_core_3332 "atg_cpu_core"   "pc_q_reg[0]" "WARNING: [Synth 8-3332] Sequential element (pc_q_reg[0]) is unused and will be removed from module atg_cpu_core."}
+	{cp_mem_3332  "atg_cpu_mem"    "dmem_we_reg" "WARNING: [Synth 8-3332] Sequential element (dmem_we_reg) is unused and will be removed from module atg_cpu_mem."}
+	{rop_3332     "atg_rop_blend"  "blend_en_reg" "WARNING: [Synth 8-3332] Sequential element (blend_en_reg) is unused and will be removed from module atg_rop_blend."}
+	{cp_core_3333 "cp_core"        "g_gpu.u_gpu/g_cpu.cpu/core/valid_q_reg" "INFO: [Synth 8-3333] propagating constant 0 across sequential element (\\g_gpu.u_gpu/g_cpu.cpu/core /\\valid_q_reg )"}
+	{cp_mem_3333  "cp_mem"         "g_gpu.u_gpu/g_cpu.cpu/mem/dmem_r_reg" "INFO: [Synth 8-3333] propagating constant 0 across sequential element (\\g_gpu.u_gpu/g_cpu.cpu/mem /\\dmem_r_reg )"}
+	{rop_3886     "rop"            "g_gpu.u_gpu/g_rop.rop/wb/st_q_reg[0]" "INFO: [Synth 8-3886] merging instance 'g_gpu.u_gpu/g_rop.rop/wb/st_q_reg[0]' (FDCE) to 'g_gpu.u_gpu/g_rop.rop/wb/st_q_reg[1]'"}
+} {
+	lassign $scase sname sscope sreg sline
+	set slf [file join $scratch_root "sreg_${sname}.log"]
+	set fh [open $slf w]
+	puts $fh $sline
+	close $fh
+	set fails [board_check_log_files [list $slf] "" [list]]
+	if {[llength $fails] == 1 && [string first "\[synth-reg-check:${sscope}:${sreg}\]" [lindex $fails 0]] >= 0} {
+		pass "synth-reg-check-neg: catches ${sname} (${sscope}:${sreg})"
+	} else {
+		fail "synth-reg-check-neg: ${sname}" [join $fails "\n"]
+	}
+}
+
+# File-scoped allowlist: atg_rop_blend.v:fmt0_reg must NOT allow atg_rop_wpix.v:fmt0_reg
+set sreg_scope_log [file join $scratch_root sreg_scope.log]
+set fh [open $sreg_scope_log w]
+puts $fh "WARNING: \[Synth 8-6014\] Unused sequential element fmt0_reg was removed.  \[/work/rtl/gpu/gpu-v003-ultrascale+/rop/atg_rop_wpix.v:100\]"
+close $fh
+set allow_blend_only [list [list {Synth 8-6014} {atg_rop_blend.v} {fmt0_reg} {blend only}]]
+set allow_wpix_match [list [list {Synth 8-6014} {atg_rop_wpix.v}  {fmt0_reg} {wpix match}]]
+set res_cross [board_check_log_files [list $sreg_scope_log] "" $allow_blend_only]
+set res_exact [board_check_log_files [list $sreg_scope_log] "" $allow_wpix_match]
+if {[llength $res_cross] == 1 && [llength $res_exact] == 0} {
+	pass "synth-reg-check: file-scoped allowlist blocks cross-file fmt0_reg bleed (blend vs wpix)"
+} else {
+	fail "synth-reg-check: file-scoped allowlist" "cross=[llength $res_cross] exact=[llength $res_exact]"
+}
+
+# Common 17-14 truncation: fail on 8-6014/8-3848/8-3332, warn-only on 8-3333/8-3886
+foreach tcase {
+	{trunc_6014 "Synth 8-6014" 1}
+	{trunc_3848 "Synth 8-3848" 1}
+	{trunc_3332 "Synth 8-3332" 1}
+	{trunc_3333 "Synth 8-3333" 0}
+	{trunc_3886 "Synth 8-3886" 0}
+} {
+	lassign $tcase tname tid texp
+	set tlf [file join $scratch_root "sreg_${tname}.log"]
+	set fh [open $tlf w]
+	puts $fh "INFO: \[Common 17-14\] Message '${tid}' appears 100 times and further instances of the messages will be disabled."
+	close $fh
+	set tfails [board_check_log_files [list $tlf] "" [list]]
+	if {[llength $tfails] == $texp} {
+		pass "synth-reg-check: Common 17-14 ${tid} -> expected fail_cnt=${texp}"
+	} else {
+		fail "synth-reg-check: Common 17-14 ${tid}" "got=[llength $tfails] exp=${texp}"
+	}
+}
+
+# Unused allowlist entry warning check (capture stderr via subprocess)
+set sreg_unused_log [file join $scratch_root sreg_unused.log]
+set fh [open $sreg_unused_log w]
+puts $fh "INFO: ENABLE_GPU=1"
+close $fh
+set unused_runner [file join $scratch_root sreg_unused_runner.tcl]
+set fh [open $unused_runner w]
+puts $fh [format {
+set ::vivado_build_board_sourcing 1
+source {%s}
+set al [list [list {Synth 8-6014} {atg_cpu_core.v} {stale_reg} {no longer removed}]]
+set fails [board_check_log_files [list {%s}] "" $al]
+puts "FAILS=[llength $fails]"
+} [file join $root boards soc-mp1-xcku5p board.tcl] $sreg_unused_log]
+close $fh
+set u_rc [catch {exec [info nameofexecutable] $unused_runner 2>@1} u_out]
+if {$u_rc == 0 && [string first "FAILS=0" $u_out] >= 0 && [string first "WARNING: unused synth-reg allowlist entry: Synth 8-6014 atg_cpu_core.v:stale_reg" $u_out] >= 0} {
+	pass "synth-reg-check: unused allowlist entry emits WARNING on stderr"
+} else {
+	fail "synth-reg-check: unused allowlist warning" "rc=$u_rc\n$u_out"
 }
 
 cleanup

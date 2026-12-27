@@ -864,7 +864,11 @@ module atg_rop_wb #(
 		.ENABLE_PACK(ENABLE_PACK)
 	) wpix (
 		.clk(clk), .rst_n(rst_n), .st_we(st_we), .st_idx(st_idx), .st_wdata(st_wdata),
-		.i_xy(xy), .i_rt(rt), .i_rt_b(rt_wpix_b), .i_rt_s(rt_wpix_s), .i_smask(mask), .i_color(color), .i_src1(d_src1),
+		.i_xy(xy),
+		.i_rt((MRT_COUNT == 1) ? 3'd0 : rt),
+		.i_rt_b((MRT_COUNT == 1) ? 3'd0 : rt_wpix_b),
+		.i_rt_s((MRT_COUNT == 1) ? 3'd0 : rt_wpix_s),
+		.i_smask(mask), .i_color(color), .i_src1(d_src1),
 `ifdef SYNTH_KINTEX7
 		.i_r(r), .i_j(j_wpix_buf), .i_g(g),
 `elsif SYNTH_KINTEX_ULTRASCALE
@@ -876,7 +880,7 @@ module atg_rop_wb #(
 		.i_off0(off[0]), .i_off1(off[1]),
 		.i_off0_p1(off_p1[0]), .i_off1_p1(off_p1[1]),
 		.i_reg_off0(off[0]), .i_reg_off1(off[1]),
-		.i_reg_rt(rt), .i_reg_color(color), .i_reg_mask(mask),
+		.i_reg_rt((MRT_COUNT == 1) ? 3'd0 : rt), .i_reg_color(color), .i_reg_mask(mask),
 `ifdef SYNTH_KINTEX7
 		.b_pix(b_pix), .f_go(f_go), .f_done(f_done), .f_take(f_take), .i_idle(idle_grp[2]),
 `elsif SYNTH_KINTEX_ULTRASCALE
@@ -944,7 +948,7 @@ module atg_rop_wb #(
 	assign y_eq3[3] = (sh_xy_cand[27:25] == line_y[11:9]);
 	assign y_eq3[4] = (sh_xy_cand[30:28] == line_y[14:12]);
 
-	wire hit_rt = (sh_rt_cand == line_rt);
+	wire hit_rt = (MRT_COUNT == 1) ? 1'b1 : (sh_rt_cand == line_rt);
 	wire dval_col = s1_v && !s1_nocol;
 	reg s1_sh0, s1_sh1, s1_sh;
 	wire s1_sh0_nxt = &t01_eq[5:0];
@@ -1122,8 +1126,8 @@ module atg_rop_wb #(
 		.pre_tag({di_rt, di_xy[31:17], di_xy[15:1]}),
 		.pre_tag_b({di_rt, di_xy[31:17], di_xy[15:1]}),
 `elsif SYNTH_KINTEX_ULTRASCALE
-		.pre_tag({di_rt, di_xy[31:17], di_xy[15:1]}),
-		.pre_tag_b({di_rt, di_xy[31:17], di_xy[15:1]}),
+		.pre_tag({(MRT_COUNT == 1) ? 3'd0 : di_rt, di_xy[31:17], di_xy[15:1]}),
+		.pre_tag_b({(MRT_COUNT == 1) ? 3'd0 : di_rt, di_xy[31:17], di_xy[15:1]}),
 `else
 		.pre_tag({di_rt, di_xy[31:17], di_xy[15:1]}),
 		.pre_tag_b({di_rt_h, di_xy_h[31:17], di_xy_h[15:1]}),
@@ -2434,7 +2438,7 @@ module atg_rop_wb #(
 		/* Buffered S_BLEND_PREP2 line metadata latches (<= 16 FFs per leaf) */
 `ifdef SYNTH_KINTEX7
 		if (en_bp2_leaf[0]) begin
-			line_rt <= rt;
+			line_rt <= (MRT_COUNT == 1) ? 3'd0 : rt;
 			cached_drop <= p_drop;
 			cached_ps <= p_ps[1:0];
 			cached_lm <= {p_ps[4], |p_ps[4:3], |p_ps[4:2], |p_ps[4:1]};
@@ -2459,7 +2463,7 @@ module atg_rop_wb #(
 		end
 `elsif SYNTH_KINTEX_ULTRASCALE
 		if (en_bp2_leaf[0]) begin
-			line_rt <= rt;
+			line_rt <= (MRT_COUNT == 1) ? 3'd0 : rt;
 			cached_drop <= p_drop;
 			cached_ps <= p_ps[1:0];
 			cached_lm <= {p_ps[4], |p_ps[4:3], |p_ps[4:2], |p_ps[4:1]};
@@ -2484,7 +2488,7 @@ module atg_rop_wb #(
 		end
 `else
 		if (en_bp2_leaf_a[0]) begin
-			line_rt <= rt;
+			line_rt <= (MRT_COUNT == 1) ? 3'd0 : rt;
 			cached_drop <= p_drop;
 			cached_ps <= p_ps[1:0];
 			cached_lm <= {p_ps[4], |p_ps[4:3], |p_ps[4:2], |p_ps[4:1]};
