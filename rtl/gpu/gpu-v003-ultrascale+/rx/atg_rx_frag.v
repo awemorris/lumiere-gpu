@@ -486,30 +486,38 @@ module atg_rx_frag #(
 	reg bgo;
 	wire b_busy, b_done;
 	wire [127:0] ob0, ob1, ob2, oz, ods;
+	wire eds_fa_v_c;
+	wire [31:0] eds_fa_a_c, eds_fa_b_c;
+	wire eds_fa_o_raw;
+	wire [31:0] eds_fa_r_raw;
 	atg_rx_bary bary (.clk(clk), .rst_n(rst_n && !sess_abort),
 		.i_start(bgo && (st != S_DZ) && (st != S_EDS_DZ)),
 		.i_dz(bgo && ((st == S_DZ) || (st == S_EDS_DZ))),
 		.i_ms2(ms2), .i_pl(pl), .i_qx(qx), .i_qy(qy), .i_bx0(bx0), .i_by0(by0),
 		.i_osel(bary_osel_in), .busy(b_busy), .o_done(b_done), .o_b0(ob0),
-		.o_b1(ob1), .o_b2(ob2), .o_z(oz), .o_ds(ods));
+		.o_b1(ob1), .o_b2(ob2), .o_z(oz), .o_ds(ods),
+		.i_ext_fa_v(eds_fa_v_c), .i_ext_fa_a(eds_fa_a_c), .i_ext_fa_b(eds_fa_b_c),
+		.o_ext_fa_v(eds_fa_o_raw), .o_ext_fa_r(eds_fa_r_raw));
 	(* extract_reset = "no" *) reg [127:0] cb0, cb1, cb2;	/* the centroid's barycentrics */
 	(* extract_reset = "no" *) reg [127:0] dsv;		/* the triangle's d_s */
 
 	/* Early-DS depth adder & viewport zmin/zmax tracker */
 	reg [31:0] vzs, vzo, zmin, zmax;
-	reg eds_fa_v;
-	reg [31:0] eds_fa_a, eds_fa_b;
 	wire eds_fa_o;
 	wire [31:0] eds_fa_r;
 	reg eds_vz_pend;
+	reg eds_vz_trig;
+
+	wire eds_fa_z_en  = (ENABLE_EARLY_DS != 0) && !sess_abort && (st == S_EDS_Z) && ms4 && (eds_z_cnt < 5'd16);
+	wire eds_fa_vz_en = (ENABLE_EARLY_DS != 0) && !sess_abort && (st != S_EDS_Z) && eds_vz_trig;
+	assign eds_fa_v_c = eds_fa_z_en || eds_fa_vz_en;
+	assign eds_fa_a_c = eds_fa_z_en ? oz[32 * eds_z_cnt[3:2] +: 32] : vzo;
+	assign eds_fa_b_c = eds_fa_z_en ? dsv[32 * eds_z_cnt[1:0] +: 32] : vzs;
 
 	generate
 	if (ENABLE_EARLY_DS != 0) begin : g_eds_dp
-		atg_rx_fadd #(.LAT(4)) u_eds_fadd (
-			.clk(clk), .rst_n(rst_n),
-			.i_valid(eds_fa_v), .i_a(eds_fa_a), .i_b(eds_fa_b), .i_sub(1'b0),
-			.o_valid(eds_fa_o), .o_r(eds_fa_r)
-		);
+		assign eds_fa_o       = eds_fa_o_raw;
+		assign eds_fa_r       = eds_fa_r_raw;
 		assign eds_req_valid  = (st == S_EDS_REQ) && !sess_abort;
 		assign eds_req_xy     = {eds_qy, eds_qx};
 		assign eds_req_smask  = eds_scov;
@@ -532,7 +540,6 @@ module atg_rx_frag #(
 		((st_idx == GHCI_S_VIEWPORT + 9'd4) || (st_idx == GHCI_S_VIEWPORT + 9'd5));
 	wire [31:0] eds_z_clamped = clamp_eds_z(eds_z_pre_r, dc, zmin, zmax);
 	wire eds_vzo_le_far = fp32_le_fn(vzo, eds_fa_r, 1'b1);
-	reg eds_vz_trig;
 	always @(posedge clk or posedge rst_sync) begin
 		if (rst_sync) begin
 			vzs           <= ONE;
@@ -541,9 +548,6 @@ module atg_rx_frag #(
 			zmax          <= ONE;
 			eds_vz_trig   <= 1'b0;
 			eds_vz_pend   <= 1'b0;
-			eds_fa_v      <= 1'b0;
-			eds_fa_a      <= 32'd0;
-			eds_fa_b      <= 32'd0;
 			eds_z_cnt     <= 5'd0;
 			eds_wr_idx    <= 4'd0;
 			eds_z_pre_r   <= 32'd0;
@@ -554,7 +558,12 @@ module atg_rx_frag #(
 			eds_vz_trig <= eds_vz_we;
 			if (st_we && st_idx == GHCI_S_VIEWPORT + 9'd4) vzs <= st_wdata;
 			if (st_we && st_idx == GHCI_S_VIEWPORT + 9'd5) vzo <= st_wdata;
-			eds_fa_v <= 1'b0;
+`ifndef SYNTHESIS
+			if (eds_vz_trig && b_busy) begin
+				$display("FAIL atg_rx_frag: eds_vz_trig while bary busy");
+				$fatal(1);
+			end
+`endif
 			if (sess_abort) begin
 				eds_z_cnt   <= 5'd0;
 				eds_wr_idx  <= 4'd0;
@@ -577,9 +586,6 @@ module atg_rx_frag #(
 					end
 				end else begin
 					if (eds_z_cnt < 5'd16) begin
-						eds_fa_v  <= 1'b1;
-						eds_fa_a  <= oz[32 * eds_z_cnt[3:2] +: 32];
-						eds_fa_b  <= dsv[32 * eds_z_cnt[1:0] +: 32];
 						eds_z_cnt <= eds_z_cnt + 5'd1;
 					end
 					if (eds_fa_o && !eds_vz_pend) begin
@@ -599,9 +605,6 @@ module atg_rx_frag #(
 				eds_wr_idx  <= 4'd0;
 				eds_z_pre_v <= 1'b0;
 				if (eds_vz_trig) begin
-					eds_fa_v    <= 1'b1;
-					eds_fa_a    <= vzo;
-					eds_fa_b    <= vzs;
 					eds_vz_pend <= 1'b1;
 				end else if (eds_fa_o && eds_vz_pend) begin
 					eds_vz_pend <= 1'b0;
