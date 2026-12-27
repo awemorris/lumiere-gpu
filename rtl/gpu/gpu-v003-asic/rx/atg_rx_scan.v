@@ -270,7 +270,7 @@ module atg_rx_scan_asic #(
 			ms4_a <= (ENABLE_MSAA != 0) && ((st_wdata[3:0] == 4'd1) || (st_wdata[3:0] == 4'd2));
 			ms4_lm_r <= {9{(ENABLE_MSAA != 0) && ((st_wdata[3:0] == 4'd1) || (st_wdata[3:0] == 4'd2))}};
 		end else if (st_we && st_idx == GHCI_S_SAMPLE_KILL)
-			kill <= (ENABLE_MSAA != 0) ? st_wdata[3:0] : 4'd0;
+			kill <= st_wdata[3:0];
 
 	always @(posedge clk or negedge sc_rst_n_l2[1])
 		if (!sc_rst_n_l2[1]) begin
