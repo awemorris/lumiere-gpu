@@ -198,13 +198,11 @@ for ent in "$@"; do
 		if [ "$rc" -eq 0 ] && grep -Eq "^PASS ${name}(_tb)?($|[: ])" "$log" && ! grep -q 'FAIL\|ERROR' "$log"; then
 			echo "PASS $name${tag:+ ($tag)} (${t} s)"
 		else
-			grep 'FAIL\|ERROR' "$log" | head -20
+			grep 'FAIL\|ERROR\|FATAL' "$log" | head -20
 			if [ "$rc" -eq 124 ]; then
-				echo "FAIL $name${tag:+ ($tag)} (TIMEOUT, rc=124, ${t} s, log $log)"
-			elif [ "$rc" -ne 0 ]; then
-				echo "FAIL $name${tag:+ ($tag)} (rc=$rc, ${t} s, log $log)"
+				echo "FAIL $name${tag:+ ($tag)} (TIMEOUT, rc=$rc, ${t} s, log $log)"
 			else
-				echo "FAIL $name${tag:+ ($tag)} (${t} s, log $log)"
+				echo "FAIL $name${tag:+ ($tag)} (rc=$rc, ${t} s, log $log)"
 			fi
 			fail=1
 		fi
@@ -243,13 +241,13 @@ for ent in "$@"; do
 	disp_args=$(echo "$disp_args" | sed 's/^[ ]*//; s/[ ]*$//')
 	case " $DIAG " in
 		*" $name "*)
-			if [ "$rc" -eq 0 ] && ! grep -q 'FAIL\|ERROR' "$log"; then
+			if [ "$rc" -eq 0 ] && ! grep -q 'FAIL\|ERROR\|FATAL' "$log"; then
 				echo "DIAG $name${disp_args:+ ($disp_args)} (${t} s, diagnostic only, not counted as PASS)"
 			elif [ "$rc" -eq 124 ]; then
-				echo "FAIL $name${disp_args:+ ($disp_args)} (TIMEOUT, rc=124, ${t} s, log $log)"
+				echo "FAIL $name${disp_args:+ ($disp_args)} (TIMEOUT, rc=$rc, ${t} s, log $log)"
 				fail=1
 			else
-				grep 'FAIL\|ERROR' "$log" | head -20
+				grep 'FAIL\|ERROR\|FATAL' "$log" | head -20
 				echo "FAIL $name${disp_args:+ ($disp_args)} (rc=$rc, ${t} s, log $log)"
 				fail=1
 			fi
@@ -259,13 +257,11 @@ for ent in "$@"; do
 	if [ "$rc" -eq 0 ] && grep -Eq "^PASS ${name}(_tb)?($|[: ])" "$log" && ! grep -q 'FAIL\|ERROR' "$log"; then
 		echo "PASS $name${disp_args:+ ($disp_args)} (${t} s)"
 	else
-		grep 'FAIL\|ERROR' "$log" | head -20
+		grep 'FAIL\|ERROR\|FATAL' "$log" | head -20
 		if [ "$rc" -eq 124 ]; then
-			echo "FAIL $name${disp_args:+ ($disp_args)} (TIMEOUT, rc=124, ${t} s, log $log)"
-		elif [ "$rc" -ne 0 ]; then
-			echo "FAIL $name${disp_args:+ ($disp_args)} (rc=$rc, ${t} s, log $log)"
+			echo "FAIL $name${disp_args:+ ($disp_args)} (TIMEOUT, rc=$rc, ${t} s, log $log)"
 		else
-			echo "FAIL $name${disp_args:+ ($disp_args)} (${t} s, log $log)"
+			echo "FAIL $name${disp_args:+ ($disp_args)} (rc=$rc, ${t} s, log $log)"
 		fi
 		fail=1
 	fi
