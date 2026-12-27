@@ -1,28 +1,30 @@
 #!/bin/sh
 # Lints the RTL with Verilator (-Wall, zero warnings expected): every module
-# of rtl/ as its own top, and atg_top in its defaults (32-byte lines,
-# 64-bit AXI) and in the KC705's shapes (64-byte lines, 512-bit AXI, and
-# the block sets of design §3.6 and §7.6).  Exit status 1 on any warning.
+# of the GPU, its library and boards/bsp as its own top, and atg_top in its
+# defaults (32-byte lines, 64-bit AXI) and in the KC705's shapes (64-byte
+# lines, 512-bit AXI, and the block sets of design §3.6 and §7.6).  Exit
+# status 1 on any warning.
 #   mk/lint.sh
 # Copyright (C) 2026 Awe Morris; SPDX-License-Identifier: Zlib
 set -u
-xcku5p_inc=$(mktemp -d)
-trap 'rm -rf "$xcku5p_inc"; sync' EXIT
 root=$(cd "$(dirname -- "$0")/.." && pwd)
 cd "$root" || exit 1
+mkdir -p build && lint_tmp=$(mktemp -d build/lint.XXXXXX) || exit 1
+trap 'rm -rf "$lint_tmp"; sync' EXIT
 LC_ALL=C
 export LC_ALL
 command -v verilator >/dev/null || { echo "lint: no verilator" >&2; exit 1; }
-GPU_RTL_DIR=${GPU_RTL_DIR:-rtl/gpu/gpu-v001}
-LIB_RTL_DIR=${LIB_RTL_DIR:-rtl/lib/lib-v001}
-srcs=$(find boards/bsp "$LIB_RTL_DIR" "$GPU_RTL_DIR" -name '*.v' | grep -v 'boards/bsp/xilinx7' | grep -v 'am_jtag_bscan' | { if [ "$LIB_RTL_DIR" = rtl/lib/lib-v001 ]; then grep -v -E '^rtl/lib/lib-v001/(asic|dw)/'; else cat; fi; } | sort)
-if [ "$LIB_RTL_DIR" = rtl/library/dw ]; then
-	srcs="$srcs sim/models/dw_sim.v"
-fi
+[ -f include/atg_config.vh ] || {
+	echo 'lint: include/atg_config.vh is missing: run "make include/atg_config.vh CFG=<name>" at the top of the repository, <name> being a configuration of config/' >&2
+	exit 1
+}
+GPU_RTL_DIR=${GPU_RTL_DIR:-rtl/gpu/gpu-v003-ultrascale+}
+LIB_RTL_DIR=${LIB_RTL_DIR:-rtl/lib/lib-v003-ultrascale+}
+srcs=$(find boards/bsp "$LIB_RTL_DIR" "$GPU_RTL_DIR" -name '*.v' | grep -v 'boards/bsp/xilinx7' | grep -v 'am_jtag_bscan' | sort)
 stubs=sim/lint/xilinx_stubs.v
 extra_stubs=
 case "$LIB_RTL_DIR" in
-	*xilinx7*|*ultrascale+*|rtl/library-xilinx7|rtl/library-us+) extra_stubs=$stubs ;;
+	*xilinx7*|*ultrascale+*) extra_stubs=$stubs ;;
 esac
 fail=0
 run() {
@@ -57,7 +59,13 @@ for f in $srcs; do
 	case "$m" in
 	atg_su_quadrant16|atg_su_fabric_n16|atg_su_fabric_n32|atg_su_fabric_n64|atg_su_fabric_n128)
 		fab_srcs=$(printf '%s\n' $srcs | grep -v '/atg_su_tile\.v$')
-		if out=$(verilator --lint-only -Wall -Wno-DECLFILENAME -Wno-PINCONNECTEMPTY -Wno-UNUSED -Wno-UNDRIVEN -Wno-VARHIDDEN -Wno-WIDTHEXPAND -Wno-WIDTHTRUNC -Wno-SYNCASYNCNET -I"$GPU_RTL_DIR/rop" -Iinclude $fab_srcs sim/lint/atg_su_tile_stub.v $extra_stubs --top-module "$m" 2>&1); then
+		# The tile is linted in its own pass; here only its declaration is used,
+		# with the width warnings on, so that a wrong connection is found.
+		tile_stub=$lint_tmp/atg_su_tile.v
+		{ echo '`default_nettype none'
+		  sed -n '/^module atg_su_tile/,/^);/p' "$(printf '%s\n' $srcs | grep '/atg_su_tile\.v$')"
+		  echo endmodule; } > "$tile_stub"
+		if out=$(verilator --lint-only -Wall -Wno-DECLFILENAME -Wno-PINCONNECTEMPTY -Wno-UNUSED -Wno-UNDRIVEN -Wno-VARHIDDEN -Wno-SYNCASYNCNET -I"$GPU_RTL_DIR/rop" -Iinclude $fab_srcs "$tile_stub" $extra_stubs --top-module "$m" 2>&1); then
 			sync
 			echo "lint: $m clean"
 		else
@@ -134,8 +142,8 @@ for f in boards/*/*.v; do
 			-e 's/^`define CFG_ENABLE_BC 1$/`define CFG_ENABLE_BC 0/' \
 			-e 's/^`define CFG_ENABLE_ETC2 1$/`define CFG_ENABLE_ETC2 0/' \
 			-e 's/^`define CFG_TU_ENABLE_FFILT 1$/`define CFG_TU_ENABLE_FFILT 0/' \
-			include/atg_config.vh > "$xcku5p_inc/atg_config.vh"
-		extra_inc="-I$xcku5p_inc"
+			include/atg_config.vh > "$lint_tmp/atg_config.vh"
+		extra_inc="-I$lint_tmp"
 	elif [ "$t" = "atg_kc705_top" ]; then
 		extra_def=-DSYNTH_KINTEX7
 	fi

@@ -3,7 +3,7 @@ Lumiere GPU
 
 [![CI](https://github.com/awemorris/lumiere-gpu/actions/workflows/ci.yml/badge.svg)](https://github.com/awemorris/lumiere-gpu/actions/workflows/ci.yml)
 [![License: Zlib](https://img.shields.io/badge/License-Zlib-blue.svg)](https://opensource.org/licenses/Zlib)
-[![GHCI 1.0 / 1.1](https://img.shields.io/badge/GHCI-1.0%20%7C%201.1-indigo.svg)](spec/ghci-v003.md)
+[![GHCI 1.0 / 1.1](https://img.shields.io/badge/GHCI-1.0%20%7C%201.1-indigo.svg)](spec/ghci-1.1.md)
 [![Target: Xilinx KC705 / XCKU5P](https://img.shields.io/badge/Target-KC705%20200MHz%20%7C%20XCKU5P%20400MHz-emerald.svg)](boards/)
 
 Gonna illuminate the world!
@@ -54,7 +54,7 @@ work goes here, and it is the GPU of the Moonphaser SoC.
 | UltraScale+ RTL | (same tree) | `rtl/gpu/gpu-v002-ultrascale+/` | `rtl/gpu/gpu-v003-ultrascale+/` |
 | Primitive library | `rtl/lib/lib-v001/` | `rtl/lib/lib-v002-*/` | `rtl/lib/lib-v003-*/` |
 | CP firmware | `fw/gpu-v001/` | `fw/gpu-v002/` | `fw/gpu-v003/` |
-| Host interface | [`spec/ghci-v001.md`](spec/ghci-v001.md) | [`spec/ghci-v001.md`](spec/ghci-v001.md) | [`spec/ghci-v003.md`](spec/ghci-v003.md) |
+| Host interface | [`spec/ghci-1.0.md`](spec/ghci-1.0.md) | [`spec/ghci-1.0.md`](spec/ghci-1.0.md) | [`spec/ghci-1.1.md`](spec/ghci-1.1.md) |
 
 **Which one to use**
 
@@ -64,8 +64,7 @@ work goes here, and it is the GPU of the Moonphaser SoC.
 - To keep a copy that will not change: **ATG1**.
 
 The internal design is described separately from the host interface in
-[`spec/atg1-v003.md`](spec/atg1-v003.md) (the file name predates the generation
-names; it covers the `v001` RTL and the `v003` updates).
+[`spec/atg3.md`](spec/atg3.md) (it describes ATG3).
 
 ### Moonphaser SoC
 
@@ -258,8 +257,8 @@ DRAM Framebuffer ──> MC Priority Arbiter ──> Dual-Clock CDC AFIFO ──
 
 Lumiere GPU implements the **GHCI (GPU Host Controller Interface)**
 specification. ATG1 and ATG2 implement GHCI 1.0
-([`spec/ghci-v001.md`](spec/ghci-v001.md)), and ATG3 implements GHCI 1.1
-([`spec/ghci-v003.md`](spec/ghci-v003.md)). GHCI defines an AHCI/xHCI-style
+([`spec/ghci-1.0.md`](spec/ghci-1.0.md)), and ATG3 implements GHCI 1.1
+([`spec/ghci-1.1.md`](spec/ghci-1.1.md)). GHCI defines an AHCI/xHCI-style
 unified programming interface for high-efficiency graphics and parallel
 compute GPUs.
 
@@ -434,7 +433,16 @@ still under development. The board files, memory map and build are described in
 6. Building, Simulation & Toolchain
 -----------------------------------
 
-Running `make` lists all supported build and simulation targets:
+Running `make` lists all supported build and simulation targets.
+
+The RTL is configured by `include/atg_config.vh`, which no target writes from
+defaults.  Generate it first from one of the configurations of `config/` (or
+from your own `config.mk`); lint, simulation and synthesis stop without it.
+`<name>` is a file of `config/` without its `.mk`:
+
+```bash
+make include/atg_config.vh CFG=<name>
+```
 
 > **Note:** Simulation targets (`lint`, `sim`, `verilator`) are for behavioral
 > verification.  Before running synthesis or generating bitstreams (`make vivado`,
@@ -449,14 +457,13 @@ make sim           # Comprehensive Icarus Verilog regression suite
 make verilator     # System-level cycle-accurate Verilator simulation producing raster output
 make check         # Run lint, sim-quick, and verilator in sequence
 make vivado        # Run Vivado batch synthesis, place & route, and bitstream generation
-                   # (FPGA target config: make include/atg_config.vh CFG=atg3-gfx-vk10-fpga-xcku5p)
 make oxc           # Run openXC7 (Yosys + nextpnr) open-source FPGA flow
 ```
 
 ### Verification & Linting Tools
 
 - **Verilator Lint:** `mk/lint.sh` enforces strict `-Wall -lint-only` compliance with **0 warnings**.
-- **Arithmetic Linter:** `hls/arith_lint.py` verifies that all signal arithmetic operators (`+`, `-`, `*`, etc.) remain strictly confined to `rtl/lib/lib-v*/.../arith/`, guaranteeing DSP / ASIC primitive mapping and **0 bare operators**.
+- **Arithmetic Linter:** `mk/arith_lint.py` verifies that all signal arithmetic operators (`+`, `-`, `*`, etc.) remain strictly confined to `rtl/lib/lib-v*/.../arith/`, guaranteeing DSP / ASIC primitive mapping and **0 bare operators**.
 - **Diagram Verification:** `python3 docs/svg/generate_svgs.py` generates and validates all architecture SVG diagrams with 100% compliant XML parsing.
 
 ### FPGA Results
@@ -480,9 +487,9 @@ The full ATG2 reports (utilization, timing and per-block breakdown) are in
 ```
 lumiere-gpu/
 ├── spec/                         # Architecture & Interface Specifications
-│   ├── ghci-v001.md              # GHCI 1.0 Specification & GSI1 Shader ISA (Vulkan 1.0)
-│   ├── ghci-v003.md              # GHCI 1.1 Specification & GSI1 Shader ISA (Vulkan 1.3)
-│   └── atg1-v003.md              # Internal (Microarchitecture) Specification
+│   ├── ghci-1.0.md               # GHCI 1.0 Specification & GSI1 Shader ISA (Vulkan 1.0)
+│   ├── ghci-1.1.md               # GHCI 1.1 Specification & GSI1 Shader ISA (Vulkan 1.3)
+│   └── atg3.md                   # Internal (Microarchitecture) Specification
 ├── config/                       # Preset Build Configurations (atg3-gfx-vk10-fpga-xcku5p.mk, atg3-gfx-suN-asic.mk, ...)
 ├── rtl/                          # Synthesizable Verilog-2005 RTL
 │   ├── gpu/                      # Versioned & Target-Separated GPU Core RTL
@@ -517,7 +524,6 @@ lumiere-gpu/
 │   ├── mesa/                     # Mesa Vulkan User-Mode Driver & GSI1 Shader Compiler
 │   └── wddm2/                    # Windows WDDM2 Display / Render Driver
 ├── docs/                         # Architectural Notes, Coding Standards & Vector Diagrams (SVGs)
-├── hls/                          # Google XLS (DSLX) Functional Models & Experiments
 ├── include/                      # Shared RTL Verilog Headers & C Definitions
 ├── mk/                           # Build, Linting, Configuration, and Firmware Tools
 ├── sim/                          # Testbenches & Simulation Harnesses (Icarus Verilog & Verilator)

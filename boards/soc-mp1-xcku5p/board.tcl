@@ -203,18 +203,10 @@ proc board_synth_extra_args {root topdir top part} {
 }
 
 proc _mp1_read_gpu_config {root} {
-	set cfg [dict create \
-		NSU              1 \
-		HAS_VF           1 \
-		HAS_RX           1 \
-		HAS_TU           1 \
-		HAS_ROP          1 \
-		HAS_BLT          0 \
-		HAS_DISP         1 \
-		CP_USE_RV32_CORE 1]
+	set cfg [dict create]
 	set vh [file join $root include atg_config.vh]
 	if {![file exists $vh]} {
-		return $cfg
+		error "vivado-build: ERROR: include/atg_config.vh is missing: run \"make include/atg_config.vh CFG=<name>\" at the top of the repository, <name> being a configuration of config/"
 	}
 	set fh [open $vh r]
 	set text [read $fh]
@@ -231,6 +223,8 @@ proc _mp1_read_gpu_config {root} {
 	} {
 		if {[regexp -line "^\\s*`define\\s+${defname}\\s+(\[0-9\]+)" $text -> val]} {
 			dict set cfg $key [expr {$val + 0}]
+		} else {
+			error "vivado-build: ERROR: include/atg_config.vh does not define $defname"
 		}
 	}
 	return $cfg
@@ -1598,7 +1592,6 @@ if {![info exists ::vivado_build_board_sourcing]} {
 			puts "BOARD_INIT_MAKE_TARGET='bootrom.hex'"
 			puts "BOARD_INIT_SRC='fw/mp1-bootrom/bootrom.hex'"
 			puts "BOARD_INIT_DEST='bootrom.hex'"
-			puts "BOARD_GEN_CONFIG_VH=1"
 		}
 		gen_ip {
 			if {[llength $argv] < 2} {

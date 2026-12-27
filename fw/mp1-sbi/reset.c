@@ -11,9 +11,9 @@
  * QEMU's virt machine has a finisher register that does both.  The
  * Moonphaser SoC has no reset of the whole chip, so a reboot sends every
  * hart back to the boot ROM: the other harts first, then hart 0, which alone
- * resets the SD controller and reloads the image.  Nothing resets the GPU or
- * the Ethernet, whose DMA cannot be cut safely, so those must be quiet before
- * a reboot; the machine cannot power itself off.
+ * resets the SD controller and reloads the image.  The GPU and the Ethernet
+ * are not reset here; the first stage of the boot loader does it before it
+ * loads anything.  The machine cannot power itself off.
  */
 
 #include "sbi.h"

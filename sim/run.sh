@@ -61,6 +61,12 @@ cd "$root" || exit 1
 out=$root/build/sim
 mkdir -p "$out"
 command -v iverilog >/dev/null || { echo "sim: no iverilog" >&2; exit 1; }
+# Only the testbenches that read include/atg_config.vh need it: a build that
+# fails without it says how to make it.
+missing_header() {
+	[ -f include/atg_config.vh ] || \
+		echo 'sim: include/atg_config.vh is missing: run "make include/atg_config.vh CFG=<name>" at the top of the repository, <name> being a configuration of config/' >&2
+}
 GPU_RTL_DIR=${GPU_RTL_DIR:-rtl/gpu/gpu-v003-ultrascale+}
 LIB_RTL_DIR=${LIB_RTL_DIR:-rtl/lib/lib-v003-ultrascale+}
 board_tcl=boards/soc-mp1-xcku5p/board.tcl
@@ -72,7 +78,7 @@ if [ -f "$board_tcl" ]; then
 fi
 if [ -z "${SIM_TB_DIR:-}" ]; then
 	case "$GPU_RTL_DIR" in
-		*ultrascale*|rtl/gpu-us+-1.0|rtl/gpu-us+) SIM_TB_DIR=sim/tb-us+ ;;
+		*ultrascale*) SIM_TB_DIR=sim/tb-us+ ;;
 		*) SIM_TB_DIR=sim/tb ;;
 	esac
 fi
@@ -86,7 +92,7 @@ DIAG="atg_su_exp_diag"
 QUICK="atg_top_tex atg_top_cs atg_top_fw atg_dc_tgen:+quick atg_top_core:+fmt_only"
 is_usp=0
 case "$GPU_RTL_DIR" in
-	*ultrascale*|rtl/gpu-us+-1.0|rtl/gpu-us+) is_usp=1 ;;
+	*ultrascale*) is_usp=1 ;;
 esac
 if [ "${1:-}" = -q ]; then
 	set -- $(for n in $all; do
@@ -245,6 +251,7 @@ for ent in "$@"; do
 			--top-module "${name}_tb" "$tb" $mp_srcs >"$out/$name${tag:+.$tag}.build" 2>&1; then
 			sync
 			cat "$out/$name${tag:+.$tag}.build" >&2
+			missing_header
 			echo "FAIL $name${tag:+ ($tag)} (verilator build)"
 			fail=1
 			continue
@@ -278,6 +285,7 @@ for ent in "$@"; do
 		-o "$vvp_bin" "$tb" $src_list 2>"$out/$name.build"; then
 		sync
 		cat "$out/$name.build" >&2
+		missing_header
 		echo "FAIL $name (build)"
 		fail=1
 		continue

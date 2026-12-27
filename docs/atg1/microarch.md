@@ -1,6 +1,6 @@
 # Amaterrace GPU (ATG1) Microarchitecture Specification
 
-This document describes the internal hardware microarchitecture, RTL module hierarchy, internal state registers, and execution pipelines of the **ATG1** GPU implementation. External host-software ABI contracts are defined separately in [`ghci.md`](../../ghci.md).
+This document describes the internal hardware microarchitecture, RTL module hierarchy, internal state registers, and execution pipelines of the **ATG1** GPU implementation. External host-software ABI contracts are defined separately in [`ghci.md`](../../spec/ghci-1.0.md).
 
 ---
 

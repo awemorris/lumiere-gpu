@@ -25,7 +25,7 @@
 extern "C" {
 #endif
 
-/* Word 6 when the GPU runs GSI1 (spec/ghci-v003.md 3.2.5). */
+/* Word 6 when the GPU runs GSI1 (spec/ghci-1.1.md 3.2.5). */
 #define GHCI_CAPS_ISA_GSI1 0x47534931u
 
 struct ghci_dev {
@@ -71,7 +71,7 @@ ghci_bits(uint32_t word, unsigned hi, unsigned lo)
 }
 
 /*
- * The per-format entry of the capability block (ghci-v003.md §3.2.5) for a
+ * The per-format entry of the capability block (ghci-1.1.md §3.2.5) for a
  * GhciFormat value below count, or 0.
  */
 uint32_t ghci_dev_format_caps(const struct ghci_dev *dev, unsigned ghci_format);
