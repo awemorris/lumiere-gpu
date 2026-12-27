@@ -128,12 +128,38 @@ proc _mp1_max_delay {src dst val} {
 	}
 }
 
+proc _mp1_get_cells_by_sub {sub} {
+	## Strip bracketed indices for the Vivado -filter wildcard (Vivado 2026.1
+	## -filter treats [0] literally and rejects \[0\]), then match exact
+	## literal substring in Tcl.
+	regsub -all {\[[^\]]*\]} $sub {*} filt_pat
+	set cands [get_cells -quiet -hier -filter "NAME =~ *${filt_pat}*"]
+	set matched [list]
+	foreach c $cands {
+		set cn [get_property -quiet NAME $c]
+		if {$cn eq ""} { set cn $c }
+		if {[string first $sub $cn] >= 0} {
+			lappend matched $c
+		}
+	}
+	return $matched
+}
+
 proc _mp1_bus_skew {src_pat dst_pat val} {
 	set _s [get_cells -quiet -hier -filter "NAME =~ $src_pat"]
 	set _d [get_cells -quiet -hier -filter "NAME =~ $dst_pat"]
 	if {[llength $_s] > 0 && [llength $_d] > 0} {
 		set_bus_skew -from $_s -to $_d $val
 	}
+}
+
+proc _mp1_bus_skew_sub {src_sub dst_sub val} {
+	set _s [_mp1_get_cells_by_sub $src_sub]
+	set _d [_mp1_get_cells_by_sub $dst_sub]
+	if {[llength $_s] == 0 || [llength $_d] == 0} {
+		error "moonphaser_xcku5p_dyn.tcl: bus_skew endpoints missing (src '$src_sub'=[llength $_s], dst '$dst_sub'=[llength $_d])"
+	}
+	set_bus_skew -from $_s -to $_d $val
 }
 
 ## Core active CDC clock pairs (strictly < domain period bound)
@@ -247,9 +273,14 @@ if {$_has_gpu} {
 		_mp1_bus_skew "g_gpu.u_gpu_mem_cdc/${_ch}/w_gray_reg\[*\]" "g_gpu.u_gpu_mem_cdc/${_ch}/r_wgray1_reg\[*\]" $_gpu_cdc_skew
 		_mp1_bus_skew "g_gpu.u_gpu_mem_cdc/${_ch}/r_gray_reg\[*\]" "g_gpu.u_gpu_mem_cdc/${_ch}/w_rgray1_reg\[*\]" $_gpu_cdc_skew
 	}
-	if {[llength [get_cells -quiet -hier -filter {NAME =~ *g_gpu.u_gpu/g_dc.dc/pixels*}]] > 0} {
-		_mp1_bus_skew {g_gpu.u_gpu/g_dc.dc/pixels/w_gray_reg[*]} {g_gpu.u_gpu/g_dc.dc/pixels/r_wgray1_reg[*]} $_dc_cdc_skew
-		_mp1_bus_skew {g_gpu.u_gpu/g_dc.dc/pixels/r_gray_reg[*]} {g_gpu.u_gpu/g_dc.dc/pixels/w_rgray1_reg[*]} $_dc_cdc_skew
+	set _has_dc_block [expr {[llength [get_cells -quiet -hier -filter {NAME =~ *g_gpu.u_gpu/g_dc*}]] > 0}]
+	if {$_has_dc_block} {
+		set _dc_px_cells [_mp1_get_cells_by_sub {g_gpu.u_gpu/g_dc.g_dc_inst[0].dc/pixels}]
+		if {[llength $_dc_px_cells] == 0} {
+			error "moonphaser_xcku5p_dyn.tcl: display controller (*g_gpu.u_gpu/g_dc*) present but pixel FIFO (g_gpu.u_gpu/g_dc.g_dc_inst\[0\].dc/pixels) not found"
+		}
+		_mp1_bus_skew_sub {g_gpu.u_gpu/g_dc.g_dc_inst[0].dc/pixels/w_gray_reg} {g_gpu.u_gpu/g_dc.g_dc_inst[0].dc/pixels/r_wgray1_reg} $_dc_cdc_skew
+		_mp1_bus_skew_sub {g_gpu.u_gpu/g_dc.g_dc_inst[0].dc/pixels/r_gray_reg} {g_gpu.u_gpu/g_dc.g_dc_inst[0].dc/pixels/w_rgray1_reg} $_dc_cdc_skew
 	}
 }
 

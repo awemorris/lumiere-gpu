@@ -216,11 +216,27 @@ proc _mp1_canonical_bus_skew_specs {has_eth cpu_period per_period ui_period gtx_
 		}
 		if {$has_dc} {
 			set dc_bound [_mp1_min2 $gpu_period $pclk_period]
-			lappend specs [list "gpu_dc_px_wr" "g_gpu.u_gpu/g_dc.dc/pixels/w_gray_reg" "g_gpu.u_gpu/g_dc.dc/pixels/r_wgray1_reg" $dc_bound]
-			lappend specs [list "gpu_dc_px_rd" "g_gpu.u_gpu/g_dc.dc/pixels/r_gray_reg" "g_gpu.u_gpu/g_dc.dc/pixels/w_rgray1_reg" $dc_bound]
+			lappend specs [list "gpu_dc_px_wr" {g_gpu.u_gpu/g_dc.g_dc_inst[0].dc/pixels/w_gray_reg} {g_gpu.u_gpu/g_dc.g_dc_inst[0].dc/pixels/r_wgray1_reg} $dc_bound]
+			lappend specs [list "gpu_dc_px_rd" {g_gpu.u_gpu/g_dc.g_dc_inst[0].dc/pixels/r_gray_reg} {g_gpu.u_gpu/g_dc.g_dc_inst[0].dc/pixels/w_rgray1_reg} $dc_bound]
 		}
 	}
 	return $specs
+}
+
+## Match cells containing exact literal substring `sub` without passing bracketed
+## indices to Vivado -filter (Vivado 2026.1 treats [0] literally and rejects \[0\]).
+proc _mp1_get_cells_by_sub {sub} {
+	regsub -all {\[[^\]]*\]} $sub {*} filt_pat
+	set cands [get_cells -quiet -hier -filter "NAME =~ *${filt_pat}*"]
+	set matched [list]
+	foreach c $cands {
+		set cn [get_property -quiet NAME $c]
+		if {$cn eq ""} { set cn $c }
+		if {[string first $sub $cn] >= 0} {
+			lappend matched $c
+		}
+	}
+	return $matched
 }
 
 ## Direction-sensitive match of separate from_text and to_text against canonical specs.
@@ -573,9 +589,9 @@ proc mp1_check_constraints {stage out} {
 	set has_eth      [expr {[llength [get_cells -quiet -hier -filter {NAME =~ *g_eth.u_eth* || NAME =~ u_eth}]] > 0}]
 	set has_jtag_dbg [expr {[llength [get_pins  -quiet -hier -filter {NAME =~ *u_jtag_dbg/bscan_dbg/TCK}]] > 0}]
 	set has_dc_block [expr {$has_gpu && [llength [get_cells -quiet -hier -filter {NAME =~ *g_gpu.u_gpu/g_dc*}]] > 0}]
-	set has_dc       [expr {$has_gpu && [llength [get_cells -quiet -hier -filter {NAME =~ *g_gpu.u_gpu/g_dc.dc/pixels*}]] > 0}]
+	set has_dc       [expr {$has_gpu && [llength [_mp1_get_cells_by_sub {g_gpu.u_gpu/g_dc.g_dc_inst[0].dc/pixels}]] > 0}]
 	if {$has_dc_block && !$has_dc} {
-		error "vivado-build: ERROR: mp1_check_constraints ($stage): display controller (*g_gpu.u_gpu/g_dc*) present but pixel FIFO (*g_gpu.u_gpu/g_dc.dc/pixels*) not found"
+		error "vivado-build: ERROR: mp1_check_constraints ($stage): display controller (*g_gpu.u_gpu/g_dc*) present but pixel FIFO (g_gpu.u_gpu/g_dc.g_dc_inst\[0\].dc/pixels) not found"
 	}
 	set has_tmds_sh  [expr {$has_gpu && [llength [get_cells -quiet -hier -filter {NAME =~ *tmds_sh_reg*}]] > 0}]
 
@@ -783,8 +799,8 @@ proc mp1_check_constraints {stage out} {
 		foreach sp $bs_specs {
 			lassign $sp key src_sub dst_sub _sb
 			if {[string match "gpu_*" $key]} {
-				set ns [llength [get_cells -quiet -hier -filter "NAME =~ *${src_sub}*"]]
-				set nd [llength [get_cells -quiet -hier -filter "NAME =~ *${dst_sub}*"]]
+				set ns [llength [_mp1_get_cells_by_sub $src_sub]]
+				set nd [llength [_mp1_get_cells_by_sub $dst_sub]]
 				if {$ns == 0 || $nd == 0} {
 					lappend errs "GPU bus_skew '$key' netlist hierarchy unmatched (src '$src_sub'=$ns, dst '$dst_sub'=$nd)"
 				}
@@ -1136,9 +1152,9 @@ proc mp1_check_bus_skew_slack {out} {
 
 	set has_eth      [expr {[llength [get_cells -quiet -hier -filter {NAME =~ *g_eth.u_eth* || NAME =~ u_eth}]] > 0}]
 	set has_dc_block [expr {$has_gpu && [llength [get_cells -quiet -hier -filter {NAME =~ *g_gpu.u_gpu/g_dc*}]] > 0}]
-	set has_dc       [expr {$has_gpu && [llength [get_cells -quiet -hier -filter {NAME =~ *g_gpu.u_gpu/g_dc.dc/pixels*}]] > 0}]
+	set has_dc       [expr {$has_gpu && [llength [_mp1_get_cells_by_sub {g_gpu.u_gpu/g_dc.g_dc_inst[0].dc/pixels}]] > 0}]
 	if {$has_dc_block && !$has_dc} {
-		error "vivado-build: ERROR: mp1_check_bus_skew_slack: display controller (*g_gpu.u_gpu/g_dc*) present but pixel FIFO (*g_gpu.u_gpu/g_dc.dc/pixels*) not found"
+		error "vivado-build: ERROR: mp1_check_bus_skew_slack: display controller (*g_gpu.u_gpu/g_dc*) present but pixel FIFO (g_gpu.u_gpu/g_dc.g_dc_inst\[0\].dc/pixels) not found"
 	}
 	lassign [_mp1_req_clk_period_by_pin {*u_clk/mmcm_soc/CLKOUT2} "periph_clk"] per_name per_period
 	lassign [_mp1_req_clk_period_by_pin {*u_clk/mmcm_soc/CLKOUT1} "cpu_clk"]    cpu_name cpu_period
