@@ -13,7 +13,7 @@
  * run in order (later quads read what earlier ones wrote), and a run with
  * the test off.  Checks the passing lanes on d_*, the colour (DEBUG_COLOR
  * or the SU's), and the buffer at the end (the stencil byte of D24S8
- * kept).  Then sim/vec/rop_ds2.txt (rop-vectors, CAPS[30]): runs
+ * kept).  Then sim/vec/ghci-1.1/rop_ds2.txt (rop-vectors, CAPS[30]): runs
  * of D24S8 with the stencil test and ops (random faces per quad), of D16
  * (2-byte pixels) and of the depth bounds of the three formats, with the
  * same checks.
@@ -196,9 +196,9 @@ module atg_rop_ds_tb;
 		for (i = 0; i < 3; i = i + 1)
 			e_s[i] = 0;
 		nrun2 = 0;
-		fd = $fopen("sim/vec/rop_ds2.txt", "r");
+		fd = $fopen("sim/vec/ghci-1.1/rop_ds2.txt", "r");
 		if (fd == 0) begin
-			$display("FAIL atg_rop_ds: no sim/vec/rop_ds2.txt");
+			$display("FAIL atg_rop_ds: no sim/vec/ghci-1.1/rop_ds2.txt");
 			$finish;
 		end
 		code = 1;
@@ -212,9 +212,7 @@ module atg_rop_ds_tb;
 					mem.poke(DS_BASE + 4 * i, wt);
 				end
 				code = $fscanf(fd, "%c", tag);
-				/* These vectors write the depth with the test off; the RTL needs the
-				 * test on, so such a run uses a test that always passes. */
-				st_put(9'h076, (v_dep[1:0] == 2'b10) ? (v_dep | 32'h1D) : v_dep);
+				st_put(9'h076, v_dep);
 				st_put(9'h077, v_sf);
 				st_put(9'h079, v_sb);
 				st_put(9'h078, v_sops);
