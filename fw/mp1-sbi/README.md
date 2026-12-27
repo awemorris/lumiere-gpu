@@ -96,8 +96,10 @@ where it names another kind of device, the firmware prints nothing), and one of
 - `sifive,test0` (QEMU virt): reboot and power off;
 - `lumiere,mp1-sysregs` with `lumiere,reset-vector` (the Moonphaser SoC): a
   reboot sends every hart back to the boot ROM, hart 0 last, after it puts
-  the SD controller alone through reset.  The GPU and Ethernet are not reset,
-  so their DMA must be quiet before a reboot.  Power off is not supported.
+  the SD controller through reset.  The GPU and Ethernet run on until the
+  first stage of the boot loader resets them, before it loads anything; a
+  kernel that restarts in order stops their DMA itself.  Power off is not
+  supported.
 
 The CLINT's `mtime` and `mtimecmp` are read and written as 8-byte accesses.
 

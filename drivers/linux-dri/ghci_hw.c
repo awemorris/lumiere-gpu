@@ -101,7 +101,7 @@ static int ghci_identify(struct ghci_device *gdev)
 }
 
 /*
- * BOOT_CAPS, the extended capability list (ghci-v003.md §3.2.0) and the MEM
+ * BOOT_CAPS, the extended capability list (ghci-1.1.md §3.2.0) and the MEM
  * registers (§11.3).  Validates all GHCI 1.0 / 1.1 attach invariants,
  * including flat-physical + local-VRAM mode (CAP_MMU==0 && CAP_PROT==0 &&
  * MEM_VRAM_SIZE!=0), PCIe MEM_HOST_LIMIT ordering, and MEM_FW_VRAM containment.
@@ -480,7 +480,7 @@ static void ghci_irq_enable(struct ghci_device *gdev)
 
 /*
  * Starts the CP firmware core when BOOT_CAPS[4] (CAP_BOOT_CPFW) is set
- * (ghci-v003.md §4.3, §5 recovery step 5). Must be called with CTRL.RUN == 0.
+ * (ghci-1.1.md §4.3, §5 recovery step 5). Must be called with CTRL.RUN == 0.
  */
 static int ghci_hw_start_cpfw(struct ghci_device *gdev)
 {
@@ -541,7 +541,7 @@ static int ghci_cp_run(struct ghci_device *gdev)
 	gdev->wptr = 0;
 	gdev->active_session = 0;
 	/*
-	 * Keep fence_emitted strictly monotonic across resets (ghci-v003.md
+	 * Keep fence_emitted strictly monotonic across resets (ghci-1.1.md
 	 * §9.1) and write the last emitted sequence to the fence page
 	 * before restarting so the fence location never decreases.
 	 */

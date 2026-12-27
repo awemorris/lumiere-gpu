@@ -3,7 +3,7 @@ Lumiere GPU
 
 [![CI](https://github.com/awemorris/lumiere-gpu/actions/workflows/ci.yml/badge.svg)](https://github.com/awemorris/lumiere-gpu/actions/workflows/ci.yml)
 [![License: Zlib](https://img.shields.io/badge/License-Zlib-blue.svg)](https://opensource.org/licenses/Zlib)
-[![GHCI 1.0 / 1.1](https://img.shields.io/badge/GHCI-1.0%20%7C%201.1-indigo.svg)](spec/ghci-v003.md)
+[![GHCI 1.0 / 1.1](https://img.shields.io/badge/GHCI-1.0%20%7C%201.1-indigo.svg)](spec/ghci-1.1.md)
 [![Target: Xilinx KC705 / XCKU5P](https://img.shields.io/badge/Target-KC705%20200MHz%20%7C%20XCKU5P%20400MHz-emerald.svg)](boards/)
 
 Gonna illuminate the world!
@@ -54,7 +54,7 @@ work goes here, and it is the GPU of the Moonphaser SoC.
 | UltraScale+ RTL | (same tree) | `rtl/gpu/gpu-v002-ultrascale+/` | `rtl/gpu/gpu-v003-ultrascale+/` |
 | Primitive library | `rtl/lib/lib-v001/` | `rtl/lib/lib-v002-*/` | `rtl/lib/lib-v003-*/` |
 | CP firmware | `fw/gpu-v001/` | `fw/gpu-v002/` | `fw/gpu-v003/` |
-| Host interface | [`spec/ghci-v001.md`](spec/ghci-v001.md) | [`spec/ghci-v001.md`](spec/ghci-v001.md) | [`spec/ghci-v003.md`](spec/ghci-v003.md) |
+| Host interface | [`spec/ghci-1.0.md`](spec/ghci-1.0.md) | [`spec/ghci-1.0.md`](spec/ghci-1.0.md) | [`spec/ghci-1.1.md`](spec/ghci-1.1.md) |
 
 **Which one to use**
 
@@ -64,8 +64,8 @@ work goes here, and it is the GPU of the Moonphaser SoC.
 - To keep a copy that will not change: **ATG1**.
 
 The internal design is described separately from the host interface in
-[`spec/atg1-v003.md`](spec/atg1-v003.md) (the file name predates the generation
-names; it covers the `v001` RTL and the `v003` updates).
+[`spec/atg3.md`](spec/atg3.md) (it covers the `v001` RTL and the `v003`
+updates).
 
 ### Moonphaser SoC
 
@@ -258,8 +258,8 @@ DRAM Framebuffer ──> MC Priority Arbiter ──> Dual-Clock CDC AFIFO ──
 
 Lumiere GPU implements the **GHCI (GPU Host Controller Interface)**
 specification. ATG1 and ATG2 implement GHCI 1.0
-([`spec/ghci-v001.md`](spec/ghci-v001.md)), and ATG3 implements GHCI 1.1
-([`spec/ghci-v003.md`](spec/ghci-v003.md)). GHCI defines an AHCI/xHCI-style
+([`spec/ghci-1.0.md`](spec/ghci-1.0.md)), and ATG3 implements GHCI 1.1
+([`spec/ghci-1.1.md`](spec/ghci-1.1.md)). GHCI defines an AHCI/xHCI-style
 unified programming interface for high-efficiency graphics and parallel
 compute GPUs.
 
@@ -488,9 +488,9 @@ The full ATG2 reports (utilization, timing and per-block breakdown) are in
 ```
 lumiere-gpu/
 ├── spec/                         # Architecture & Interface Specifications
-│   ├── ghci-v001.md              # GHCI 1.0 Specification & GSI1 Shader ISA (Vulkan 1.0)
-│   ├── ghci-v003.md              # GHCI 1.1 Specification & GSI1 Shader ISA (Vulkan 1.3)
-│   └── atg1-v003.md              # Internal (Microarchitecture) Specification
+│   ├── ghci-1.0.md               # GHCI 1.0 Specification & GSI1 Shader ISA (Vulkan 1.0)
+│   ├── ghci-1.1.md               # GHCI 1.1 Specification & GSI1 Shader ISA (Vulkan 1.3)
+│   └── atg3.md                   # Internal (Microarchitecture) Specification
 ├── config/                       # Preset Build Configurations (atg3-gfx-vk10-fpga-xcku5p.mk, atg3-gfx-suN-asic.mk, ...)
 ├── rtl/                          # Synthesizable Verilog-2005 RTL
 │   ├── gpu/                      # Versioned & Target-Separated GPU Core RTL

@@ -255,7 +255,7 @@ module atg_top #(
 `else
 	parameter RX_ENABLE_MULTIVIEWPORT = 0,
 `endif
-	/* Multi-DC & GHCI 1.1 / Vulkan 1.3 parameters (atg1-v003.md §2.5) */
+	/* Multi-DC & GHCI 1.1 / Vulkan 1.3 parameters (atg3.md §2.5) */
 `ifdef CFG_VK13_PROFILE
 	parameter VK13_PROFILE = (`CFG_VK13_PROFILE != 0),
 `else
@@ -899,7 +899,7 @@ wire mc_unit_idle;
 localparam [NCLIENT-1:0] AXE_SELF = {{(NCLIENT-1){1'b0}}, 1'b1} |
 		(HAS_BLT != 0 ? {{(NCLIENT-1){1'b0}}, 1'b1} << 1 : {NCLIENT{1'b0}}) |
 		(HAS_DISP != 0 ? {{(NCLIENT-1){1'b0}}, 1'b1} << C_DC : {NCLIENT{1'b0}});
-	/* Session protection (UMA-only per atg1-v003.md §4.2) and GHCI 1.1 derived features (§2.5). */
+	/* Session protection (UMA-only per atg3.md §4.2) and GHCI 1.1 derived features (§2.5). */
 	localparam GHCI_MINOR = ((ENABLE_EDS != 0) && (ENABLE_DISPATCH_BASE != 0) &&
 		(ENABLE_TEXEL_BUFFER != 0) && ((MS4 == 0) || (ENABLE_DS_RESOLVE != 0)) &&
 		(ENABLE_OPT_STORAGE_IMAGE != 0) && (ENABLE_SEPARATE_DS_LAYOUTS != 0)) ? 1 : 0;
@@ -1731,7 +1731,7 @@ wire drain_ok = !units_busy && !(|(c_req_valid & UNIT_LEAF)) && !any_brg_infligh
 	wire unused_p = &{1'b0, sb_re};
 	end else if (PMEM) begin : g_pmem_sb
 		/* PA-level protected bitmap sub-bus control (0x29, 0x2E, 0x2F, 0x32, 0x33).
-		 * Reset on POR rst_n ONLY (preserved across CTRL.RESET / core_rst_n per atg1-v003.md §4.1). */
+		 * Reset on POR rst_n ONLY (preserved across CTRL.RESET / core_rst_n per atg3.md §4.1). */
 		reg [31:0] pm_tbase_lo, pm_tbase_hi;
 		reg [MC_ADDR_W-13:0] pm_inv_g;
 		reg [31:0] pm_inv_n;

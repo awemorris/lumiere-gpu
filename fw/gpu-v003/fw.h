@@ -227,7 +227,7 @@ int fw_mmu_enable_root(uint64_t init_pt_pa);
 void fw_mmu_session_close(uint32_t session_id);
 
 /*
- * One blit: the BLT words (spec/ghci-v003.md, BLT register block).
+ * One blit: the BLT words (spec/ghci-1.1.md, BLT register block).
  */
 struct fw_blt {
 	uint32_t op;

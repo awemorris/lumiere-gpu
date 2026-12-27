@@ -109,7 +109,7 @@ struct ghci_device {
 	u64 va_start;
 	u64 va_end;
 
-	/* The capability block CMD_QUERY_CAPS wrote (ghci-v003.md §3.2.5). */
+	/* The capability block CMD_QUERY_CAPS wrote (ghci-1.1.md §3.2.5). */
 	u32 caps[GHCI_CAPS_V11_MAX_DWORDS];
 	u32 caps_dwords;
 	u32 caps_bytes;

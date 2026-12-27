@@ -469,7 +469,7 @@ int ghci_fence_wait_epoch(struct ghci_device *gdev, u64 seq, u64 epoch,
 }
 
 /*
- * Has the CP write its capability block (CMD_QUERY_CAPS, ghci-v003.md §3.2.5,
+ * Has the CP write its capability block (CMD_QUERY_CAPS, ghci-1.1.md §3.2.5,
  * §7.3) and keeps a copy.  Supports both GHCI 1.0 (BLOCK_INFO version 1,
  * up to 287 dwords) and GHCI 1.1 (BLOCK_INFO version >= 2 with 64-bit FMT2,
  * up to 798 dwords / 3200 bytes).

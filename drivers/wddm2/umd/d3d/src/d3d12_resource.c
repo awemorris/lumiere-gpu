@@ -98,7 +98,7 @@ ghci_fmt_row_bytes(
 	case GHCI_FMT_ASTC_4x4_SRGB_BLK:
 	case GHCI_FMT_ASTC_4x4_SFLOAT_BLK:
 		return ((uint64_t)width + 3ULL) / 4ULL * 16ULL;
-	/* ASTC non-4x4 blocks (all 16 bytes/block, ghci-v003.md §8.5.2). */
+	/* ASTC non-4x4 blocks (all 16 bytes/block, ghci-1.1.md §8.5.2). */
 	case GHCI_FMT_ASTC_5x4_UNORM_BLK:
 	case GHCI_FMT_ASTC_5x4_SRGB_BLK:
 	case GHCI_FMT_ASTC_5x4_SFLOAT_BLK:

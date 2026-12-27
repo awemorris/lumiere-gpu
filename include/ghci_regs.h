@@ -57,7 +57,7 @@ extern "C" {
 #define GHCI_VERSION_MINOR       GHCI_VERSION_MINOR_1_1
 #define GHCI_VERSION_VALUE       ((GHCI_VERSION_MAJOR << 16) | GHCI_VERSION_MINOR)
 
-/* Capability block Word 0 magic ("GCAP", ghci-v003.md §3.2.5) & format versions */
+/* Capability block Word 0 magic ("GCAP", ghci-1.1.md §3.2.5) & format versions */
 #define GHCI_CAP_BLOCK_MAGIC     0x50414347u /* "GCAP" */
 #define GHCI_CAPS_BLOCK_VER_1    1u
 #define GHCI_CAPS_BLOCK_VER_2    2u
@@ -477,7 +477,7 @@ extern "C" {
 #define GHCI_TEX_LIMITS_3D_MAX_DEPTH(w)      ((w) & 0xFFFFu)
 #define GHCI_TEX_LIMITS_3D_MAX_FB_LAYERS(w)  ((((w) >> 16) & 0xFFFu) + 1u)
 
-/* Word 18: EXT_CAP_FEATURE2 bits (ghci-v003.md §3.2.2) */
+/* Word 18: EXT_CAP_FEATURE2 bits (ghci-1.1.md §3.2.2) */
 #define GHCI_CAP2_VK13_PROFILE                  (1u << 0)
 #define GHCI_CAP2_SYNC2                         (1u << 1)
 #define GHCI_CAP2_DEPTH_BOUNDS                  (1u << 2)
@@ -505,7 +505,7 @@ extern "C" {
 #define GHCI_CAP2_SUBGROUP_SIZE_CONTROL         (1u << 23)
 #define GHCI_CAP2_DISP_PROTECTED                (1u << 24)
 
-/* 64-bit FMT2[id] extended per-format feature bits (ghci-v003.md §3.2.5) */
+/* 64-bit FMT2[id] extended per-format feature bits (ghci-1.1.md §3.2.5) */
 #define GHCI_FMT2_OPT_TRANSFER_SRC              (1ULL << 32)
 #define GHCI_FMT2_OPT_TRANSFER_DST              (1ULL << 33)
 #define GHCI_FMT2_OPT_SAMPLED_FILTER_MINMAX     (1ULL << 34)

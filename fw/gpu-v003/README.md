@@ -2,7 +2,7 @@ CP firmware (`fw/gpu-v003/`, GHCI 1.1 / Vulkan 1.3, `GHCI_ONLY=1`)
 ==================================================================
 
 The command processor firmware for ATG1 v003 (`atg_cpu`, RV32IM,
-`spec/atg1-v003.md` / `spec/ghci-v003.md`): decodes structured GHCI 1.0/1.1
+`spec/atg3.md` / `spec/ghci-1.1.md`): decodes structured GHCI 1.0/1.1
 ring commands (`0x10..0x46`, matching RTL `.GHCI_ONLY(1)`), manages
 autonomous multi-level MMU page tables, `CAP_PROTECTED_MEMORY` PA-level
 protected memory bitmap/scrubbing, `CAP_PROT` physical-range protection, and

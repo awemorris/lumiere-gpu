@@ -165,7 +165,7 @@ ghci_layout_size(
 }
 
 /*
- * GHCI 1.1 64-bit overflow-safe layout helpers (ghci-v003.md §8.5.2):
+ * GHCI 1.1 64-bit overflow-safe layout helpers (ghci-1.1.md §8.5.2):
  * supports arbitrary compressed block dimensions (BC/ETC2 4x4, ASTC bw x bh)
  * and ROW_ALIGN_64B without 32-bit multiplication overflow.
  */

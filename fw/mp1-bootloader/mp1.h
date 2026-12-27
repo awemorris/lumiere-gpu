@@ -30,10 +30,21 @@
  */
 #define MP1_UART_BASE			0x10000000UL
 #define MP1_SYSREGS_LED			0x1001000CUL
+#define MP1_SYSREGS_RESET		0x10010014UL
 #define MP1_SYSREGS_CPU_HZ		0x10010018UL
 #define MP1_SYSREGS_PERIPH_HZ		0x1001001CUL
 #define MP1_SDIO_BASE			0x10020000UL
 #define MP1_CLINT_MTIME			0x0200BFF8UL
+
+/*
+ * The bits of the reset register for the GPU and the Ethernet MAC, which write
+ * to memory by themselves.  A set bit lets its block run.
+ */
+#define MP1_RESET_GPU			0x1U
+#define MP1_RESET_ETHERNET		0x4U
+
+/* How long the loader holds them in reset, and lets them settle after it, in milliseconds. */
+#define MP1_RESET_HOLD_MS		2U
 
 /* The LED register takes the pattern from software while this bit is set. */
 #define MP1_LED_SOFTWARE		0x100U

@@ -6,7 +6,7 @@
 
 /*
  * ghci_drm.h: the user interface of the Linux DRM driver for GHCI 1.0 / 1.1
- * GPUs (spec/ghci-v001.md, spec/ghci-v003.md).  The kernel module and the
+ * GPUs (spec/ghci-1.0.md, spec/ghci-1.1.md).  The kernel module and the
  * Mesa driver both include this file; Mesa keeps a copy in include/drm-uapi/.
  *
  * Two address models and two submission paths share one interface:
