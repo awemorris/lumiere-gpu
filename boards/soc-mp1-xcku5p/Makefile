@@ -3,7 +3,7 @@
 
 ROOT        := $(abspath ../..)
 TOP         := moonphaser_xcku5p_top
-GPU_RTL_DIR := $(ROOT)/rtl/gpu/gpu-v002-ultrascale+
+GPU_RTL_DIR := $(ROOT)/rtl/gpu/gpu-v003-ultrascale+
 MPU_RTL_DIR := $(ROOT)/rtl/soc/mp1/mpu/mpu-ultrascale+
 LIB_RTL_DIR := $(ROOT)/rtl/lib/lib-v003-ultrascale+
 PERIPH_DIR  := $(ROOT)/rtl/soc/mp1

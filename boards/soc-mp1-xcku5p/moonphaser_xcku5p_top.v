@@ -8,7 +8,7 @@
 /*
  * Integrates:
  *   - Sukuna RV64G + Sv39 CPU (`sukuna_top`, RESET_PC = 0x0001_0000, internal CLINT + PLIC)
- *   - Lumiere GPU (`atg_top`, gpu-v002-ultrascale+, UMA HOST_LIMIT = 0xC000_0000, HDMI0 640x480@60, JTAG)
+ *   - Lumiere GPU (`atg_top`, gpu-v003-ultrascale+, UMA HOST_LIMIT = 0xC000_0000, HDMI0 640x480@60, JTAG)
  *   - DDR4 MIG 1 GiB UMA (`moonphaser_mig` -> `atg_xcku5p_ddr4`, 0x8000_0000..0xBFFF_FFFF)
  *   - 4-bit SDIO / SDHC / SDXC Controller (`mp_sdio`, 0x1002_0000, Bank 84 LVCMOS33)
  *   - RTL8211EG 1000/100M GMII Ethernet MAC (`mp_eth_gmii`, 0x1004_0000, Bank 87 LVCMOS33)
@@ -440,6 +440,8 @@ module moonphaser_xcku5p_top #(
 		.HAS_BLT(HAS_BLT),
 		.HAS_JTAG(1),
 		.HAS_DISP(`ifdef CFG_HAS_DISP (`CFG_HAS_DISP != 0) `else 1 `endif),
+		.NUM_DC(1),
+		.VK13_PROFILE(`ifdef CFG_VK13_PROFILE (`CFG_VK13_PROFILE != 0) `else 0 `endif),
 		.DC_HAS_I2C(0),
 `ifdef CFG_DC_ENABLE_CURSOR
 		.DC_HAS_CURSOR(`CFG_DC_ENABLE_CURSOR != 0),
@@ -452,8 +454,12 @@ module moonphaser_xcku5p_top #(
 		.DC_VGA_PCLK_KHZ(32'd25000),
 		.ROP_STENCIL(1),
 		.RX_ENABLE_CPOLY(0),
+		.HAS_TEX_MIPMAP(`ifdef CFG_TU_ENABLE_MIPMAP (`CFG_TU_ENABLE_MIPMAP != 0) `else 0 `endif),
 		.TU_NEAREST_ONLY(1),
 		.TU_ONE_TAP(1),
+		.TU_L1_CACHE_KB(`ifdef CFG_TU_L1_CACHE_KB `CFG_TU_L1_CACHE_KB `else 2 `endif),
+		.VF_CACHE_LINES(`ifdef CFG_VF_CACHE_LINES `CFG_VF_CACHE_LINES `else 2 `endif),
+		.ENABLE_MIRROR_CLAMP_TO_EDGE(`ifdef CFG_ENABLE_MIRROR_CLAMP_TO_EDGE (`CFG_ENABLE_MIRROR_CLAMP_TO_EDGE != 0) `else 0 `endif),
 		.SU_NPHYS(`CFG_SU_NPHYS),
 		.SU_NWARPS(`CFG_SU_NWARPS),
 		.SU_WARP_W($clog2(`CFG_SU_NWARPS)),

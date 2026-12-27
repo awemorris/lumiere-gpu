@@ -94,7 +94,7 @@ proc board_get_params {} {
 }
 
 proc _mp1_gpu_rtl_dir {} {
-	return [file join rtl gpu gpu-v002-ultrascale+]
+	return [file join rtl gpu gpu-v003-ultrascale+]
 }
 
 proc board_rtl_files {root topdir top} {

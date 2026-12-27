@@ -5,7 +5,7 @@ Standalone RV64G + Lumiere GPU + 1 GiB DDR4 UMA SoC for the **HamGeek XCKU5P** b
 ## 1. Architecture Overview
 
 - **CPU**: `sukuna_top` (Sukuna RV64G + Sv39, `RESET_PC = 0x0000_0000_0001_0000`, internal CLINT + PLIC, `cpu_clk = 200 MHz` default [`CPU_DIVIDE = 6`])
-- **GPU**: `atg_top` (`rtl/gpu/gpu-v002-ultrascale+`, Unified Memory `HOST_LIMIT = 0xC000_0000`, `gpu_clk = 300 MHz`, HDMI0 640×480@60, JTAG `BSCANE2`)
+- **GPU**: `atg_top` (`rtl/gpu/gpu-v003-ultrascale+`, Unified Memory `HOST_LIMIT = 0xC000_0000`, `gpu_clk = 300 MHz`, HDMI0 640×480@60, JTAG `BSCANE2`)
 - **Main Memory**: `moonphaser_mig` → `atg_xcku5p_ddr4` (2× MT40A256M16GE-075E, 32-bit, 2666 MT/s, **1 GiB UMA** at `0x8000_0000..0xBFFF_FFFF`, 256-bit AXI4 @ 333.33 MHz `ui_clk`, 30-bit address)
 - **Interconnect**: `mp_soc_xbar` (`periph_clk = 100 MHz`)
   - 36-bit internal AXI address space (`64 GiB`) with `DECERR` guards on NULL (`0x0000_0000`), unmapped gaps, and out-of-range DDR4 master accesses
