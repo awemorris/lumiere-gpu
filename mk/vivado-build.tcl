@@ -138,7 +138,14 @@ proc rtl_files {dir} {
 	return [lsort $files]
 }
 
-set gpu_rtl_dir [env_or GPU_RTL_DIR "rtl/gpu/gpu-v001"]
+set is_ku_board [expr {![string match "*7k*" $part] && ![string match "*kc705*" $topdir] && \
+	![string match "*zu*" $part] && ![string match "*zcu106*" $topdir] && \
+	([string match "*ku*" $part] || [string match "*xcku5p*" $topdir])}]
+set default_gpu_rtl_dir [expr {$is_ku_board ? "rtl/gpu/gpu-v003-ultrascale+" : "rtl/gpu/gpu-v001"}]
+set gpu_rtl_dir [env_or GPU_RTL_DIR $default_gpu_rtl_dir]
+if {$is_ku_board && [regexp {^gpu-v001(?:$|[-_])} [file tail [file normalize [file join $root $gpu_rtl_dir]]]]} {
+	error "vivado-build: ERROR: GPU_RTL_DIR '$gpu_rtl_dir' (gpu-v001) is not supported on Kintex UltraScale+ board '$topdir' ($part); use rtl/gpu/gpu-v003-ultrascale+"
+}
 set lib_rtl_dir [env_or LIB_RTL_DIR "rtl/library"]
 set synth [expr {![info exists ::env(VIVADO_FROM_SYNTH)] || $::env(VIVADO_FROM_SYNTH) eq ""}]
 if {$synth} {
