@@ -390,8 +390,8 @@ module atg_rx_bary (
 		always @(posedge clk) begin
 			r_fm_a[gl]  <= fm_a_u;
 			r_fm_b[gl]  <= fm_b_u;
-			r_fa1_a[gl] <= fa1_a_u;
-			r_fa1_b[gl] <= fm_r[gl];
+			r_fa1_a[gl] <= ((gl == 0) && i_ext_fa_v) ? i_ext_fa_a : fa1_a_u;
+			r_fa1_b[gl] <= ((gl == 0) && i_ext_fa_v) ? i_ext_fa_b : fm_r[gl];
 			r_fa2_a[gl] <= fa1_r[gl];
 			if (we_t1_u)   r_t1_curr[gl] <= fm_r[gl];
 			if (we_fa2b_u) r_fa2_b[gl]   <= fa2b_nxt_u;
