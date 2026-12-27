@@ -91,16 +91,16 @@ FAMILY ?= kintex7
 BUILD := build
 OXC := $(BUILD)/openxc7/$(TOP)
 CHIPDB := $(BUILD)/openxc7/chipdb/$(DIE).bin
-GPU_RTL_DIR ?= rtl/gpu-1.0
+GPU_RTL_DIR ?= rtl/gpu/gpu-v001
 export GPU_RTL_DIR
-LIB_RTL_DIR ?= rtl/library
+LIB_RTL_DIR ?= rtl/lib/lib-v001
 export LIB_RTL_DIR
-SIM_TB_DIR ?= $(if $(filter rtl/gpu-us+-1.0 rtl/gpu-us+,$(GPU_RTL_DIR)),sim/tb-us+,sim/tb)
+SIM_TB_DIR ?= $(if $(filter %ultrascale+ rtl/gpu-us+-1.0 rtl/gpu-us+,$(GPU_RTL_DIR)),sim/tb-us+,sim/tb)
 export SIM_TB_DIR
-RTL := $(sort $(shell find rtl/bsp $(LIB_RTL_DIR) $(GPU_RTL_DIR) -name '*.v' | grep -v 'rtl/bsp/xilinx7' $(if $(filter rtl/library,$(LIB_RTL_DIR)),| grep -v -E '^rtl/library/(asic|dw)/')))
+RTL := $(sort $(shell find boards/bsp $(LIB_RTL_DIR) $(GPU_RTL_DIR) -name '*.v' | grep -v 'boards/bsp/xilinx7' $(if $(filter rtl/lib/lib-v001,$(LIB_RTL_DIR)),| grep -v -E '^rtl/lib/lib-v001/(asic|dw)/')))
 BOARD_SRC := boards/$(BOARD)/$(TOP).v $(sort $(wildcard boards/$(BOARD)/lib/*.v))
 XDC := boards/$(BOARD)/$(TOP).xdc
-FW_IMAGES := $(wildcard fw/cp/images/*.hex)
+FW_IMAGES := $(wildcard fw/gpu-v001/images/*.hex)
 
 .PHONY: help menuconfig mesa linux-module preset-minimal preset-balanced preset-high-perf test-ghci-presets fw lint lint-board-tcl sim sim-quick verilator check oxc-synth oxc-core oxc vivado prog-oxc prog-vivado clean replace-synopsis
 .DEFAULT_GOAL := help
@@ -523,10 +523,10 @@ lint-board-tcl:
 	tclsh mk/test-board-tcl.tcl
 
 sim: include/atg_config.vh
-	sim/run.sh
+	$(if $(filter file default,$(origin GPU_RTL_DIR)),env -u GPU_RTL_DIR -u LIB_RTL_DIR -u SIM_TB_DIR )sim/run.sh
 
 sim-quick: include/atg_config.vh
-	sim/run.sh -q
+	$(if $(filter file default,$(origin GPU_RTL_DIR)),env -u GPU_RTL_DIR -u LIB_RTL_DIR -u SIM_TB_DIR )sim/run.sh -q
 
 verilator: include/atg_config.vh
 	sim/verilator/run.sh

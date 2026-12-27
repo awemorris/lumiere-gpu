@@ -6,23 +6,24 @@
 #   mk/lint.sh
 # Copyright (C) 2026 Awe Morris; SPDX-License-Identifier: Zlib
 set -u
-trap 'sync' EXIT
+xcku5p_inc=$(mktemp -d)
+trap 'rm -rf "$xcku5p_inc"; sync' EXIT
 root=$(cd "$(dirname -- "$0")/.." && pwd)
 cd "$root" || exit 1
 LC_ALL=C
 export LC_ALL
 command -v verilator >/dev/null || { echo "lint: no verilator" >&2; exit 1; }
-GPU_RTL_DIR=${GPU_RTL_DIR:-rtl/gpu-1.0}
-LIB_RTL_DIR=${LIB_RTL_DIR:-rtl/library}
-srcs=$(find rtl/bsp "$LIB_RTL_DIR" "$GPU_RTL_DIR" -name '*.v' | grep -v 'rtl/bsp/xilinx7' | grep -v 'am_jtag_bscan' | { if [ "$LIB_RTL_DIR" = rtl/library ]; then grep -v -E '^rtl/library/(asic|dw)/'; else cat; fi; } | sort)
+GPU_RTL_DIR=${GPU_RTL_DIR:-rtl/gpu/gpu-v001}
+LIB_RTL_DIR=${LIB_RTL_DIR:-rtl/lib/lib-v001}
+srcs=$(find boards/bsp "$LIB_RTL_DIR" "$GPU_RTL_DIR" -name '*.v' | grep -v 'boards/bsp/xilinx7' | grep -v 'am_jtag_bscan' | { if [ "$LIB_RTL_DIR" = rtl/lib/lib-v001 ]; then grep -v -E '^rtl/lib/lib-v001/(asic|dw)/'; else cat; fi; } | sort)
 if [ "$LIB_RTL_DIR" = rtl/library/dw ]; then
 	srcs="$srcs sim/models/dw_sim.v"
 fi
 stubs=sim/lint/xilinx_stubs.v
 extra_stubs=
-if [ "$LIB_RTL_DIR" = rtl/library-xilinx7 ] || [ "$LIB_RTL_DIR" = rtl/library-us+ ]; then
-	extra_stubs=$stubs
-fi
+case "$LIB_RTL_DIR" in
+	*xilinx7*|*ultrascale+*|rtl/library-xilinx7|rtl/library-us+) extra_stubs=$stubs ;;
+esac
 fail=0
 run() {
 	name=$1
@@ -36,7 +37,7 @@ run() {
 		fi
 	done
 	# SYNCASYNCNET disabled: am_* wrappers use sync reset while main design uses async reset per policy
-	if out=$(verilator --lint-only -Wall -Wno-DECLFILENAME -Wno-PINCONNECTEMPTY -Wno-UNUSED -Wno-UNDRIVEN -Wno-VARHIDDEN -Wno-WIDTHEXPAND -Wno-WIDTHTRUNC -Wno-SYNCASYNCNET -I"$GPU_RTL_DIR/rop" -Iinclude $srcs $need_stubs "$@" 2>&1); then
+	if out=$(verilator --lint-only -Wall -Wno-DECLFILENAME -Wno-PINCONNECTEMPTY -Wno-UNUSED -Wno-UNDRIVEN -Wno-VARHIDDEN -Wno-WIDTHEXPAND -Wno-WIDTHTRUNC -Wno-SYNCASYNCNET ${LINT_PRE_INC:-} -I"$GPU_RTL_DIR/rop" -Iinclude $srcs $need_stubs "$@" 2>&1); then
 		sync
 		echo "lint: $name clean"
 	else
@@ -48,10 +49,31 @@ run() {
 }
 for f in $srcs; do
 	m=$(basename "$f" .v)
-	run "$m" --top-module "$m"
+	case "$m" in
+	*_us+)
+		m="${m%_us+}_usp"
+		;;
+	esac
+	case "$m" in
+	atg_su_quadrant16|atg_su_fabric_n16|atg_su_fabric_n32|atg_su_fabric_n64|atg_su_fabric_n128)
+		fab_srcs=$(printf '%s\n' $srcs | grep -v '/atg_su_tile\.v$')
+		if out=$(verilator --lint-only -Wall -Wno-DECLFILENAME -Wno-PINCONNECTEMPTY -Wno-UNUSED -Wno-UNDRIVEN -Wno-VARHIDDEN -Wno-WIDTHEXPAND -Wno-WIDTHTRUNC -Wno-SYNCASYNCNET -I"$GPU_RTL_DIR/rop" -Iinclude $fab_srcs sim/lint/atg_su_tile_stub.v $extra_stubs --top-module "$m" 2>&1); then
+			sync
+			echo "lint: $m clean"
+		else
+			sync
+			echo "$out" | grep -v '^- ' >&2
+			echo "lint: $m FAILED" >&2
+			fail=1
+		fi
+		;;
+	*)
+		run "$m" --top-module "$m"
+		;;
+	esac
 done
-run "am_jtag_bscan (generic)" sim/lint/xilinx_stubs.v rtl/bsp/generic/am_jtag_bscan.v --top-module am_jtag_bscan
-run "am_jtag_bscan (xilinx7)" -DSYNTH_KINTEX7 sim/lint/xilinx_stubs.v rtl/bsp/xilinx7/am_jtag_bscan.v --top-module am_jtag_bscan
+run "am_jtag_bscan (generic)" sim/lint/xilinx_stubs.v boards/bsp/generic/am_jtag_bscan.v --top-module am_jtag_bscan
+run "am_jtag_bscan (xilinx7)" -DSYNTH_KINTEX7 sim/lint/xilinx_stubs.v boards/bsp/xilinx7/am_jtag_bscan.v --top-module am_jtag_bscan
 run "am_mul (SYNTH_KINTEX7)" -DSYNTH_KINTEX7 sim/lint/xilinx_stubs.v --top-module am_mul
 run "am_mul (SYNTH_KINTEX_ULTRASCALE)" -DSYNTH_KINTEX_ULTRASCALE sim/lint/xilinx_stubs.v --top-module am_mul
 run "am_shift (SYNTH_ASIC)" -DSYNTH_ASIC --top-module am_shift
@@ -83,13 +105,41 @@ run "atg_top (SA reserved: 1 SU + atg_sa)" --top-module atg_top $kc -GNSU=1 -GHA
 for f in boards/*/*.v; do
 	t=$(basename "$f" .v)
 	b=$(dirname "$f")
+	if [ "$t" = "moonphaser_xcku5p_top" ]; then
+		mp1_srcs=$(find rtl/soc/mp1 rtl/lib/lib-v003-ultrascale+ rtl/gpu/gpu-v003-ultrascale+ "$b"/lib -name '*.v' | grep -v '/mpu-asic/' | sort)
+		if out=$(verilator --lint-only -Wall -Wno-DECLFILENAME -Wno-PINCONNECTEMPTY -Wno-PINMISSING -Wno-UNUSED -Wno-UNDRIVEN -Wno-VARHIDDEN -Wno-WIDTHEXPAND -Wno-WIDTHTRUNC -Wno-SYNCASYNCNET -fno-dedup \
+			-DSYNTH_KINTEX_ULTRASCALE -GENABLE_GPU=0 \
+			-Iinclude -Irtl/gpu/gpu-v003-ultrascale+/rop -Irtl/soc/mp1/mpu/mpu-ultrascale+/include \
+			--top-module "$t" "$f" boards/bsp/generic/am_jtag_regs.v $mp1_srcs "$stubs" 2>&1); then
+			sync
+			echo "lint: $t (board top) clean"
+		else
+			sync
+			echo "$out" | grep -v '^- ' >&2
+			echo "lint: $t (board top) FAILED" >&2
+			fail=1
+		fi
+		continue
+	fi
 	extra_def=
+	extra_inc=
 	if [ "$t" = "atg_xcku5p_top" ]; then
 		extra_def=-DSYNTH_KINTEX_ULTRASCALE
+		sed -E \
+			-e 's/^`define CFG_DC_ENABLE_CURSOR 1$/`define CFG_DC_ENABLE_CURSOR 0/' \
+			-e 's/^`define CFG_FMT_ENABLE_RGB565 1$/`define CFG_FMT_ENABLE_RGB565 0/' \
+			-e 's/^`define CFG_TU_ENABLE_BILINEAR 1$/`define CFG_TU_ENABLE_BILINEAR 0/' \
+			-e 's/^`define CFG_ENABLE_TRILINEAR 1$/`define CFG_ENABLE_TRILINEAR 0/' \
+			-e 's/^`define CFG_ENABLE_3D_CUBE 1$/`define CFG_ENABLE_3D_CUBE 0/' \
+			-e 's/^`define CFG_ENABLE_BC 1$/`define CFG_ENABLE_BC 0/' \
+			-e 's/^`define CFG_ENABLE_ETC2 1$/`define CFG_ENABLE_ETC2 0/' \
+			-e 's/^`define CFG_TU_ENABLE_FFILT 1$/`define CFG_TU_ENABLE_FFILT 0/' \
+			include/atg_config.vh > "$xcku5p_inc/atg_config.vh"
+		extra_inc="-I$xcku5p_inc"
 	elif [ "$t" = "atg_kc705_top" ]; then
 		extra_def=-DSYNTH_KINTEX7
 	fi
-	run "$t (board top)" $extra_def --top-module "$t" -Wno-PINMISSING -Wno-PINCONNECTEMPTY -fno-dedup \
+	LINT_PRE_INC=$extra_inc run "$t (board top)" $extra_def --top-module "$t" -Wno-PINMISSING -Wno-PINCONNECTEMPTY -fno-dedup \
 		"$f" $(ls "$b"/lib/*.v 2>/dev/null) sim/lint/xilinx_stubs.v
 done
 exit $fail

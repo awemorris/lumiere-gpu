@@ -100,8 +100,8 @@ elif [ $# -eq 0 ]; then
 	done)
 fi
 bsp_dir=
-[ -d rtl/bsp ] && bsp_dir=rtl/bsp
-rtl=$(find -L $bsp_dir "$LIB_RTL_DIR" "$GPU_RTL_DIR" sim/models -name '*.v' | grep -v 'rtl/bsp/xilinx7' | { case "$LIB_RTL_DIR" in */dw) cat ;; *) grep -v -E '/dw/' ;; esac; } | { case "$LIB_RTL_DIR" in */dw) cat ;; *) grep -v 'sim/models/dw_sim\.v' ;; esac; } | sort)
+[ -d boards/bsp ] && bsp_dir=boards/bsp
+rtl=$(find -L $bsp_dir "$LIB_RTL_DIR" "$GPU_RTL_DIR" sim/models -name '*.v' | grep -v 'boards/bsp/xilinx7' | { case "$LIB_RTL_DIR" in */dw) cat ;; *) grep -v -E '/dw/' ;; esac; } | { case "$LIB_RTL_DIR" in */dw) cat ;; *) grep -v 'sim/models/dw_sim\.v' ;; esac; } | sort)
 fail=0
 for ent in "$@"; do
 	name=${ent%%:*}
