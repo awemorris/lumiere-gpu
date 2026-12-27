@@ -17,7 +17,7 @@
  *     bridged from clk_gpu (400 MHz) through atg_zcu106_axi_cc.
  *   - Host Interface: M_AXI_HPM0_FPD (64-bit @ clk_axi 200 MHz) bridged into
  *     clk_gpu via am_axi_cdc.
- *   - Parameterized via include/atg_config.vh (e.g. config/gfx-fpga-test-minimal.mk).
+ *   - Parameterized via include/atg_config.vh (e.g. config/atg3-gfx-vk10-fpga-xcku5p.mk).
  */
 
 `timescale 1ns / 1ps

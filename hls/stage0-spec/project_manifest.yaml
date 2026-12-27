@@ -16,7 +16,7 @@ paths:
   stage10_asic_signoff: "hls/stage10-asic-signoff"
 
 configs:
-  # Profile: XCKU5P (gfx-fpga-xcku5p.mk + atg_xcku5p_top.v overrides + HAS_BLT=1)
+  # Profile: XCKU5P (gfx-fpga-xcku5p.mk as of commit 2b80f4f5 + atg_xcku5p_top.v overrides + HAS_BLT=1)
   CFG_TARGET_ASIC: 0
   CFG_USE_NOC_FABRIC: 0
   CFG_NSU: 1

@@ -88,20 +88,20 @@ below are theoretical peaks (lanes × 2 × clock), not measurements.
 
 | Shader Units | Lanes per SU | Clock | FP32 peak | Preset | Comparable to |
 | ---: | ---: | :--- | ---: | :--- | :--- |
-| 1 | 16 | 600 MHz | 19.2 GFLOPS | `gfx-vulkan10-su1` | ≈ PowerVR IMG BXE-4-32 MC1 |
-| 1 | 32 | 1.7 GHz | 108.8 GFLOPS | `gfx-vulkan10-su1` | |
-| 2 | 32 | 1.7 GHz | 217.6 GFLOPS | `gfx-vulkan10-su2` | |
-| 4 | 32 | 1.7 GHz | 435.2 GFLOPS | `gfx-vulkan10-su4` | |
-| 8 | 32 | 1.7 GHz | 870.4 GFLOPS | `gfx-vulkan10-su8` | |
-| 16 | 32 | 1.7 GHz | 1.7 TFLOPS | `gfx-vulkan10-su16` | ≈ Adreno X1-45, GTX 1050 |
-| 32 | 32 | 1.7 GHz | 3.5 TFLOPS | `gfx-vulkan10-su32` | ≈ GTX 1650, RX 6400 |
-| 64 | 32 | 1.7 GHz | 7.0 TFLOPS | `gfx-vulkan10-su64` | ≈ RTX 3050 6GB |
-| 128 | 32 | 1.7 GHz | 13.9 TFLOPS | `gfx-vulkan10-su128` | ≈ RTX 5050 - RTX 5060 |
-| 1 | 4 | 200 MHz | 1.6 GFLOPS | `gfx-fpga-kc705` | |
-| 1 | 4 | 400 MHz | 3.2 GFLOPS | `gfx-fpga-xcku5p` | |
+| 1 | 16 | 600 MHz | 19.2 GFLOPS | `atg3-gfx-su1-asic` | ≈ PowerVR IMG BXE-4-32 MC1 |
+| 1 | 32 | 1.7 GHz | 108.8 GFLOPS | `atg3-gfx-su1-asic` | |
+| 2 | 32 | 1.7 GHz | 217.6 GFLOPS | `atg3-gfx-su2-asic` | |
+| 4 | 32 | 1.7 GHz | 435.2 GFLOPS | `atg3-gfx-su4-asic` | |
+| 8 | 32 | 1.7 GHz | 870.4 GFLOPS | `atg3-gfx-su8-asic` | |
+| 16 | 32 | 1.7 GHz | 1.7 TFLOPS | `atg3-gfx-su16-asic` | ≈ Adreno X1-45, GTX 1050 |
+| 32 | 32 | 1.7 GHz | 3.5 TFLOPS | `atg3-gfx-su32-asic` | ≈ GTX 1650, RX 6400 |
+| 64 | 32 | 1.7 GHz | 7.0 TFLOPS | `atg3-gfx-su64-asic` | ≈ RTX 3050 6GB |
+| 128 | 32 | 1.7 GHz | 13.9 TFLOPS | `atg3-gfx-su128-asic` | ≈ RTX 5050 - RTX 5060 |
+| 1 | 4 | 200 MHz | 1.6 GFLOPS | added after the Xilinx 7-Series optimization | |
+| 1 | 4 | 400 MHz | 3.2 GFLOPS | `atg3-gfx-vk10-fpga-xcku5p` | |
 
-The number of lanes is set by `CONFIG_SU_NPHYS`. The `gfx-vulkan10-*` presets
-set it to 8, so set it as in the table to get these figures.
+The number of lanes is set by `CONFIG_SU_NPHYS`. The `atg3-gfx-suN-asic` presets
+set it to 16, so set it as in the table to get these figures.
 
 ### Scalable Compute Cluster
 
@@ -449,7 +449,7 @@ make sim           # Comprehensive Icarus Verilog regression suite
 make verilator     # System-level cycle-accurate Verilator simulation producing raster output
 make check         # Run lint, sim-quick, and verilator in sequence
 make vivado        # Run Vivado batch synthesis, place & route, and bitstream generation
-                   # (FPGA target config: make include/atg_config.vh CFG=gfx-fpga-test-minimal)
+                   # (FPGA target config: make include/atg_config.vh CFG=atg3-gfx-vk10-fpga-xcku5p)
 make oxc           # Run openXC7 (Yosys + nextpnr) open-source FPGA flow
 ```
 
@@ -463,9 +463,9 @@ make oxc           # Run openXC7 (Yosys + nextpnr) open-source FPGA flow
 
 | Generation | Board | Configuration | GPU clock | LUTs | Result |
 | :--- | :--- | :--- | :---: | :---: | :--- |
-| ATG2 | KC705 (`xc7k325tffg900-2`) | [`config/gfx-fpga-kc705.mk`](config/gfx-fpga-kc705.mk) | 200 MHz | 164,603 (80.77%) | Routed, WNS +0.043 ns |
-| ATG2 | XCKU5P (`xcku5p-ffvb676-2-i`) | [`config/gfx-fpga-xcku5p.mk`](config/gfx-fpga-xcku5p.mk) | 400 MHz | 127,956 (58.98%) | Routed, WNS +0.020 ns |
-| ATG3 | KC705 (`xc7k325tffg900-2`) | [`config/gfx-fpga-kc705.mk`](config/gfx-fpga-kc705.mk) | 200 MHz | 155,959 (76.53%) | Routed, WNS +0.043 ns |
+| ATG2 | KC705 (`xc7k325tffg900-2`) | [`config/gfx-fpga-kc705.mk`](https://github.com/awemorris/lumiere-gpu/blob/d37afdb20619a40800c730880f4032d60ffe096a/config/gfx-fpga-kc705.mk) | 200 MHz | 164,603 (80.77%) | Routed, WNS +0.043 ns |
+| ATG2 | XCKU5P (`xcku5p-ffvb676-2-i`) | [`config/gfx-fpga-xcku5p.mk`](https://github.com/awemorris/lumiere-gpu/blob/d37afdb20619a40800c730880f4032d60ffe096a/config/gfx-fpga-xcku5p.mk) | 400 MHz | 127,956 (58.98%) | Routed, WNS +0.020 ns |
+| ATG3 | KC705 (`xc7k325tffg900-2`) | [`config/gfx-fpga-kc705.mk`](https://github.com/awemorris/lumiere-gpu/blob/3ee11fdc91ace5c90a1ce5fc9a02c66ba03a05f6/config/gfx-fpga-kc705.mk) | 200 MHz | 155,959 (76.53%) | Routed, WNS +0.043 ns |
 | ATG3 | XCKU5P (`xcku5p-ffvb676-2-i`) | — | 400 MHz (target) | — | Timing closure in progress |
 
 The full ATG2 reports (utilization, timing and per-block breakdown) are in
@@ -482,7 +482,7 @@ lumiere-gpu/
 │   ├── ghci-v001.md              # GHCI 1.0 Specification & GSI1 Shader ISA (Vulkan 1.0)
 │   ├── ghci-v003.md              # GHCI 1.1 Specification & GSI1 Shader ISA (Vulkan 1.3)
 │   └── atg1-v003.md              # Internal (Microarchitecture) Specification
-├── config/                       # Preset Build Configurations (gfx-fpga-kc705.mk, gfx-fpga-xcku5p.mk, ...)
+├── config/                       # Preset Build Configurations (atg3-gfx-vk10-fpga-xcku5p.mk, atg3-gfx-suN-asic.mk, ...)
 ├── rtl/                          # Synthesizable Verilog-2005 RTL
 │   ├── gpu/                      # Versioned & Target-Separated GPU Core RTL
 │   │   ├── gpu-v001/             # ATG1 (one tree for all targets)

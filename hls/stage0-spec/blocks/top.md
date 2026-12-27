@@ -1,7 +1,7 @@
 # Block Specification: `top` — GPU Top Integration (`atg_top`)
 
 - **Top Proc**: `atg_top`
-- **Active Config**: XCKU5P (`gfx-fpga-xcku5p.mk` + `atg_xcku5p_top.v` overrides + `HAS_BLT=1`).
+- **Active Config**: XCKU5P (`gfx-fpga-xcku5p.mk` as of commit 2b80f4f5 + `atg_xcku5p_top.v` overrides + `HAS_BLT=1`).
 
 ## 1. Responsibilities
 - Instantiates `am_axi_regs` (`s_*` 64b AXI4 slave + JTAG arbiter) -> 32-bit register bus to `atg_cp`.

@@ -3,6 +3,9 @@
 # Usage: ./tools/openxc7-atg-cp/build.sh [out_dir]
 set -euo pipefail
 
+echo "error: the KC705 configuration will be added after the Xilinx 7-Series optimization" >&2
+exit 1
+
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 TOOL_DIR="$ROOT/tools/openxc7-atg-cp"
 OUT_DIR="${1:-$ROOT/build/openxc7-atg-cp}"

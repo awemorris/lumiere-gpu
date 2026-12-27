@@ -3,6 +3,8 @@
 #   make -C ../.. include/atg_config.vh CFG=gfx-fpga-kc705)
 # Copyright (C) 2026 Awe Morris; SPDX-License-Identifier: Zlib
 
+$(error The KC705 configuration will be added after the Xilinx 7-Series optimization)
+
 ROOT         := $(abspath ../..)
 TOP          ?= atg_kc705_top
 CABLE        ?= digilent
