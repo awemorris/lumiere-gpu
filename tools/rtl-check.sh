@@ -48,6 +48,10 @@ done
 for t in verilator yosys; do
 	command -v $t >/dev/null || { echo "rtl-check: no $t" >&2; exit 1; }
 done
+[ -n "${ATG_CONFIG_VH:-}" ] || [ -f include/atg_config.vh ] || {
+	echo 'rtl-check: include/atg_config.vh is missing: run "make include/atg_config.vh CFG=atg3-gfx-vk10-fpga-xcku5p" at the top of the repository (or another configuration of config/)' >&2
+	exit 1
+}
 export LC_ALL=C TMPDIR=$root/$out
 mkdir -p "$out/log" "$out/include" "$out/ys" || exit 1
 inc="-I$out/include"
@@ -56,9 +60,9 @@ if [ -n "${ATG_CONFIG_VH:-}" ]; then
 else
 	rm -f "$out/include/atg_config.vh"
 fi
-GPU_RTL_DIR=${GPU_RTL_DIR:-rtl/gpu-1.0}
+GPU_RTL_DIR=${GPU_RTL_DIR:-rtl/gpu/gpu-v003-ultrascale+}
 export GPU_RTL_DIR
-LIB_RTL_DIR=${LIB_RTL_DIR:-rtl/library}
+LIB_RTL_DIR=${LIB_RTL_DIR:-rtl/lib/lib-v003-ultrascale+}
 export LIB_RTL_DIR
 inc="$inc -I$GPU_RTL_DIR/rop -Iinclude"
 
@@ -71,7 +75,7 @@ for a in "$@"; do
 		files="$files $f"
 		mods="$mods $(sed -n 's/^module[[:space:]]\{1,\}\([A-Za-z0-9_$]\{1,\}\).*/\1/p' "$f")"
 	else
-		f=$(grep -rlE --include="*.v" "^module[[:space:]]+$a([[:space:]#(;]|\$)" rtl/bsp "$LIB_RTL_DIR" "$GPU_RTL_DIR" | { if [ "$LIB_RTL_DIR" = rtl/library ]; then grep -v -E '^rtl/library/(asic|dw)/'; else cat; fi; } | head -1)
+		f=$(grep -rlE --include="*.v" "^module[[:space:]]+$a([[:space:]#(;]|\$)" boards/bsp "$LIB_RTL_DIR" "$GPU_RTL_DIR" | head -1)
 		[ -n "$f" ] || { echo "rtl-check: no file or module $a" >&2; exit 2; }
 		files="$files $f"
 		mods="$mods $a"
@@ -79,7 +83,7 @@ for a in "$@"; do
 done
 files=$(printf '%s\n' $files | sort -u)
 mods=$(printf '%s\n' $mods | sort -u)
-srcs=$(find rtl/bsp "$LIB_RTL_DIR" "$GPU_RTL_DIR" -name '*.v' | grep -v 'rtl/bsp/xilinx7' | grep -v am_jtag_bscan | { if [ "$LIB_RTL_DIR" = rtl/library ]; then grep -v -E '^rtl/library/(asic|dw)/'; else cat; fi; } | sort)
+srcs=$(find boards/bsp "$LIB_RTL_DIR" "$GPU_RTL_DIR" -name '*.v' | grep -v 'boards/bsp/xilinx7' | grep -v am_jtag_bscan | sort)
 fail=0
 report() { # STAGE TARGET STATUS LOG
 	if [ "$3" = ok ]; then

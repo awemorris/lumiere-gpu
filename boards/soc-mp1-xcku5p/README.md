@@ -186,9 +186,12 @@ Standalone RV64G + Lumiere GPU + 1 GiB DDR4 UMA SoC for the **HamGeek XCKU5P** b
 
 All board-specific build definitions (RTL source list, IP generation, constraints, generics, defines, and strict log checks) are centralized in `boards/soc-mp1-xcku5p/board.tcl`.
 
-From an empty output directory (`VIVADO_OUT`), a single command runs DDR4 IP generation, BootROM `bootrom.hex` build, synthesis, and post-synthesis constraint verification:
+The build reads `include/atg_config.vh` (also with `ENABLE_GPU=0`) and does not write it, so the first command below generates it.
+
+From an empty output directory (`VIVADO_OUT`), a single command then runs DDR4 IP generation, BootROM `bootrom.hex` build, synthesis, and post-synthesis constraint verification:
 
 ```sh
+make include/atg_config.vh CFG=atg3-gfx-vk10-fpga-xcku5p
 VIVADO_SYNTH_ONLY=1 VIVADO_OUT=build/vivado/mp1_synth \
     mk/vivado-build.sh soc-mp1-xcku5p moonphaser_xcku5p_top
 ```
@@ -211,7 +214,7 @@ The RTL top (`moonphaser_xcku5p_top.v`) defaults to the full-SoC configuration w
 | `GPU_DIVIDE` | `4` (300 MHz) | `4` (300 MHz) | `GPU_DIVIDE=<int>` |
 | `PER_DIVIDE` | `12` (100 MHz) | `12` (100 MHz) | `PER_DIVIDE=<int>` |
 | `MP1_NO_PCIERP_PORTS` | undefined | defined (`1` when `ENABLE_PCIERP=0`, `0` otherwise) | `MP1_NO_PCIERP_PORTS=0\|1` |
-| `CFG` (GPU preset) | `config.mk.template` | n/a (`ENABLE_GPU=0`); `boards/soc-mp1-xcku5p/disp-only.mk` for display-only GPU (`NSU=0`, `HAS_DISP=1`, `CP_USE_RV32_CORE=0`, no CP firmware images required) | `make CFG=boards/soc-mp1-xcku5p/disp-only.mk include/atg_config.vh` |
+| `CFG` (GPU preset) | none: `include/atg_config.vh` must exist | none: `include/atg_config.vh` must exist; `boards/soc-mp1-xcku5p/disp-only.mk` for display-only GPU (`NSU=0`, `HAS_DISP=1`, `CP_USE_RV32_CORE=0`, no CP firmware images required) | `make CFG=boards/soc-mp1-xcku5p/disp-only.mk include/atg_config.vh` |
 
 ### Output Directory Protection and Stop Conditions
 

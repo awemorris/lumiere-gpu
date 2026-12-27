@@ -153,11 +153,7 @@ module atg_top #(
 `else
 	parameter ROP_ENABLE_DEPTH16 = 1,
 `endif
-`ifdef CFG_HAS_BLT
 	parameter HAS_BLT = (`CFG_HAS_BLT != 0),
-`else
-	parameter HAS_BLT = 0,
-`endif
 `ifdef CFG_BLT_ENABLE_SCALE
 	parameter BLT_SCALE = (`CFG_BLT_ENABLE_SCALE != 0),
 `else

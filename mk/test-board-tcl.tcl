@@ -1,4 +1,5 @@
 # Mock Vivado test suite for mk/vivado-build.tcl and board.tcl hooks.
+# The runs on this tree read include/atg_config.vh, which must exist.
 # Copyright (C) 2026 Awe Morris; SPDX-License-Identifier: Zlib
 
 set script_dir [file dirname [file normalize [info script]]]
@@ -728,7 +729,7 @@ proc run_mock {board top part env_dict {build_tcl ""} {root_override ""} {out_va
 		set ipdir ""
 	}
 	set env_cmd [list env]
-	foreach k {VIVADO_OPT_DIRECTIVE VIVADO_PLACE_DIRECTIVE VIVADO_PHYS_DIRECTIVE VIVADO_ROUTE_DIRECTIVE VIVADO_STRATEGY VIVADO_FROM_SYNTH VIVADO_SYNTH_ONLY VIVADO_RTL_ONLY VIVADO_NO_BITSTREAM VIVADO_FORCE_BITSTREAM VIVADO_RESET_REPLICATE VIVADO_ROUTE_MARGIN_PS ENABLE_GPU GPU_RTL_DIR MOCK_SCENARIO MOCK_BOARD_TCL_OVERRIDE} {
+	foreach k {VIVADO_OPT_DIRECTIVE VIVADO_PLACE_DIRECTIVE VIVADO_PHYS_DIRECTIVE VIVADO_ROUTE_DIRECTIVE VIVADO_STRATEGY VIVADO_FROM_SYNTH VIVADO_SYNTH_ONLY VIVADO_RTL_ONLY VIVADO_NO_BITSTREAM VIVADO_FORCE_BITSTREAM VIVADO_RESET_REPLICATE VIVADO_ROUTE_MARGIN_PS ENABLE_GPU GPU_RTL_DIR LIB_RTL_DIR MOCK_SCENARIO MOCK_BOARD_TCL_OVERRIDE} {
 		lappend env_cmd -u $k
 	}
 	dict for {k v} $env_dict {
@@ -1154,7 +1155,9 @@ proc make_fake_root {dst {cfg_vh_override ""}} {
 	foreach sub {boards rtl mk} {
 		file link -symbolic [file join $dst $sub] [file join $root $sub]
 	}
-	if {$cfg_vh_override ne ""} {
+	if {$cfg_vh_override eq "none"} {
+		file mkdir [file join $dst include]
+	} elseif {$cfg_vh_override ne ""} {
 		file mkdir [file join $dst include]
 		set cfh [open [file join $dst include atg_config.vh] w]
 		puts $cfh $cfg_vh_override
@@ -1381,6 +1384,26 @@ foreach bspec {
 	}
 }
 
+# The older scripts compared below read no board support files on non-KU
+# boards, and had other default directories: name the directories for both,
+# and take boards/bsp (without xilinx7) out of the new file count.
+set old_dirs [dict create GPU_RTL_DIR rtl/gpu/gpu-v001 LIB_RTL_DIR rtl/lib/lib-v001]
+set n_bsp 0
+foreach sub {pcie generic} {
+	incr n_bsp [llength [glob -nocomplain -directory [file join $root boards bsp $sub] *.v]]
+}
+
+proc without_bsp {text n_bsp} {
+	set out [list]
+	foreach line [split $text "\n"] {
+		if {[regexp {^CMD: read_verilog ([0-9]+)$} $line -> n]} {
+			set line "CMD: read_verilog [expr {$n - $n_bsp}]"
+		}
+		lappend out $line
+	}
+	return [join $out "\n"]
+}
+
 # 4h. Non-KU boards and soc-mp1 ENABLE_GPU=0 invariance vs 31954779
 set base_mp1_vb [file join $scratch_root base_31954779_vivado_build.tcl]
 set base_mp1_bt [file join $scratch_root base_31954779_board.tcl]
@@ -1424,8 +1447,8 @@ if {[catch {
 		{atg1-pcie-dgpu-zcu106 atg_zcu106_top xczu7ev-ffvc1156-2-e}
 	} {
 		lassign $bspec bname btop bpart
-		lassign [run_mock $bname $btop $bpart [dict create] $base_mp1_vb] rc0 out0
-		lassign [run_mock $bname $btop $bpart [dict create]] rc1 out1
+		lassign [run_mock $bname $btop $bpart $old_dirs $base_mp1_vb] rc0 out0
+		lassign [run_mock $bname $btop $bpart $old_dirs] rc1 out1
 		regsub -all {out_[0-9]+} $out0 {out_N} n0
 		regsub -all {out_[0-9]+} $out1 {out_N} n1
 		set cp_line_pat "vivado-build: copied 6 CP firmware image(s) from [file join $root fw gpu-v001 images] to "
@@ -1435,8 +1458,8 @@ if {[catch {
 			if {[string first $cp_line_pat $line] == 0} continue
 			lappend n1_filtered $line
 		}
-		if {$rc0 == 0 && $rc1 == 0 && $has_cp_line && $n0 eq [join $n1_filtered "\n"]} {
-			pass "cp-images: $bname identical to 31954779 except CP image copy line"
+		if {$rc0 == 0 && $rc1 == 0 && $has_cp_line && $n0 eq [without_bsp [join $n1_filtered "\n"] $n_bsp]} {
+			pass "cp-images: $bname identical to 31954779 except CP image copy line and boards/bsp"
 		} else {
 			fail "cp-images: $bname vs 31954779" "rc0=$rc0 rc1=$rc1 has_cp_line=$has_cp_line diff detected"
 		}
@@ -1453,8 +1476,8 @@ if {[catch {exec git -C $root show 7d4ec0ba:mk/vivado-build.tcl > $base_tcl} err
 		{atg1-pcie-dgpu-zcu106 atg_zcu106_top xczu7ev-ffvc1156-2-e}
 	} {
 		lassign $bspec bname btop bpart
-		lassign [run_mock $bname $btop $bpart [dict create] $base_tcl] rc0 out0
-		lassign [run_mock $bname $btop $bpart [dict create]] rc1 out1
+		lassign [run_mock $bname $btop $bpart $old_dirs $base_tcl] rc0 out0
+		lassign [run_mock $bname $btop $bpart $old_dirs] rc1 out1
 		# Normalize per-run output directory names before comparing.
 		regsub -all {out_[0-9]+} $out0 {out_N} n0
 		regsub -all {out_[0-9]+} $out1 {out_N} n1
@@ -1465,12 +1488,68 @@ if {[catch {exec git -C $root show 7d4ec0ba:mk/vivado-build.tcl > $base_tcl} err
 			if {[string first $cp_line_pat $line] == 0} continue
 			lappend n1_filtered $line
 		}
-		set n1_stripped [join $n1_filtered "\n"]
+		set n1_stripped [without_bsp [join $n1_filtered "\n"] $n_bsp]
 		if {$rc0 == 0 && $rc1 == 0 && $has_cp_line && $n0 eq $n1_stripped} {
-			pass "other-boards: $bname identical to 7d4ec0ba except CP image copy line"
+			pass "other-boards: $bname identical to 7d4ec0ba except CP image copy line and boards/bsp"
 		} else {
 			fail "other-boards: $bname" "rc0=$rc0 rc1=$rc1 has_cp_line=$has_cp_line diff detected"
 		}
+	}
+}
+
+# 4i. A non-KU board with no directory named takes the v003 Xilinx 7 ones.
+proc count_v {dir} {
+	set n [llength [glob -nocomplain -directory $dir *.v]]
+	foreach sub [glob -nocomplain -type d -directory $dir *] {
+		incr n [count_v $sub]
+	}
+	return $n
+}
+set x7_gpu [file join rtl gpu gpu-v003-xilinx7]
+set x7_count [expr {$n_bsp + [count_v [file join $root rtl lib lib-v003-xilinx7]] \
+	+ [count_v [file join $root $x7_gpu]] + 1 \
+	+ [llength [glob -nocomplain -directory [file join $root boards atg1-pcie-dgpu-kc705 lib] *.v]]}]
+lassign [run_mock atg1-pcie-dgpu-kc705 atg_kc705_top xc7k325tffg900-2 [dict create]] rc out
+if {$rc == 0 \
+	&& [string first "CMD: read_verilog $x7_count\n" $out] >= 0 \
+	&& [string first [file join $root $x7_gpu rop] $out] >= 0 \
+	&& [string first "copied 6 CP firmware image(s) from [file join $root fw gpu-v003 images] to " $out] >= 0} {
+	pass "defaults: non-KU board takes gpu-v003-xilinx7 and lib-v003-xilinx7"
+} else {
+	fail "defaults: non-KU board" "rc=$rc expected read_verilog $x7_count\n$out"
+}
+
+# 4j. The configuration header is required, with all the units it must name.
+set nohdr_msg {include/atg_config.vh is missing: run "make include/atg_config.vh CFG=atg3-gfx-vk10-fpga-xcku5p" at the top of the repository (or another configuration of config/)}
+set fake_nohdr [file join $scratch_root fake_root_nohdr]
+make_fake_root $fake_nohdr none
+foreach {bname btop genv} [list \
+	soc-mp1-xcku5p moonphaser_xcku5p_top [dict create ENABLE_GPU 1] \
+	atg1-pcie-dgpu-xcku5p atg_xcku5p_top [dict create]] {
+	lassign [run_mock $bname $btop xcku5p-ffvb676-2-i $genv "" $fake_nohdr] rc out
+	if {$rc != 0 && [string first $nohdr_msg $out] >= 0 && ![string match "*CMD: synth_design*" $out]} {
+		pass "header: $bname stops without include/atg_config.vh"
+	} else {
+		fail "header: $bname without include/atg_config.vh" "rc=$rc\n$out"
+	}
+}
+
+foreach item {NSU HAS_VF HAS_RX HAS_TU HAS_ROP HAS_BLT HAS_DISP CP_USE_RV32_CORE} {
+	set kept [list]
+	foreach line [split $cfg_with_cp_cpu "\n"] {
+		if {[lindex [split $line] 1] ne "CFG_$item"} {
+			lappend kept $line
+		}
+	}
+	set fake_item [file join $scratch_root fake_root_no_$item]
+	make_fake_root $fake_item [join $kept "\n"]
+	lassign [run_mock soc-mp1-xcku5p moonphaser_xcku5p_top xcku5p-ffvb676-2-i [dict create ENABLE_GPU 1] "" $fake_item] rc out
+	if {$rc != 0 \
+		&& [string first "include/atg_config.vh does not define CFG_$item" $out] >= 0 \
+		&& ![string match "*CMD: synth_design*" $out]} {
+		pass "header: soc-mp1-xcku5p stops on a header without CFG_$item"
+	} else {
+		fail "header: soc-mp1-xcku5p without CFG_$item" "rc=$rc\n$out"
 	}
 }
 

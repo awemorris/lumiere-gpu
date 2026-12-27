@@ -141,12 +141,12 @@ proc rtl_files {dir} {
 set is_ku_board [expr {![string match "*7k*" $part] && ![string match "*kc705*" $topdir] && \
 	![string match "*zu*" $part] && ![string match "*zcu106*" $topdir] && \
 	([string match "*ku*" $part] || [string match "*xcku5p*" $topdir])}]
-set default_gpu_rtl_dir [expr {$is_ku_board ? "rtl/gpu/gpu-v003-ultrascale+" : "rtl/gpu/gpu-v001"}]
+set default_gpu_rtl_dir [expr {$is_ku_board ? "rtl/gpu/gpu-v003-ultrascale+" : "rtl/gpu/gpu-v003-xilinx7"}]
 set gpu_rtl_dir [env_or GPU_RTL_DIR $default_gpu_rtl_dir]
 if {$is_ku_board && [regexp {^gpu-v001(?:$|[-_])} [file tail [file normalize [file join $root $gpu_rtl_dir]]]]} {
 	error "vivado-build: ERROR: GPU_RTL_DIR '$gpu_rtl_dir' (gpu-v001) is not supported on Kintex UltraScale+ board '$topdir' ($part); use rtl/gpu/gpu-v003-ultrascale+"
 }
-set default_lib_rtl_dir [expr {$is_ku_board ? "rtl/lib/lib-v003-ultrascale+" : "rtl/library"}]
+set default_lib_rtl_dir [expr {$is_ku_board ? "rtl/lib/lib-v003-ultrascale+" : "rtl/lib/lib-v003-xilinx7"}]
 set lib_rtl_dir [env_or LIB_RTL_DIR $default_lib_rtl_dir]
 set synth [expr {![info exists ::env(VIVADO_FROM_SYNTH)] || $::env(VIVADO_FROM_SYNTH) eq ""}]
 if {$synth} {
@@ -181,13 +181,9 @@ if {$synth} {
 			}
 		}
 	} else {
-		set lib_files {}
-		foreach f [rtl_files [file join $root $lib_rtl_dir]] {
-			if {$lib_rtl_dir eq "rtl/library" && ([string match "*/rtl/library/asic/*" $f] || [string match "*/rtl/library/dw/*" $f])} continue
-			lappend lib_files $f
-		}
+		set lib_files [rtl_files [file join $root $lib_rtl_dir]]
 		set bsp_files {}
-		foreach f [rtl_files [file join $root {*}[expr {$is_ku_board ? {boards bsp} : {rtl bsp}}]]] {
+		foreach f [rtl_files [file join $root boards bsp]] {
 			if {[string match "*/boards/bsp/xilinx7/*" $f]} continue
 			lappend bsp_files $f
 		}
@@ -204,13 +200,13 @@ if {$synth} {
 		}
 		# The config's `define CFG_NAME lines choose the board's optional parts:
 		# TOP.NAME.xdc (e.g. the XCKU5P's DDR4 ports) and ip.NAME.list.
-		set cfg ""
 		set cfgvh [file join $root include atg_config.vh]
-		if {[file exists $cfgvh]} {
-			set fh [open $cfgvh r]
-			set cfg [read $fh]
-			close $fh
+		if {![file exists $cfgvh]} {
+			error "vivado-build: ERROR: include/atg_config.vh is missing: run \"make include/atg_config.vh CFG=atg3-gfx-vk10-fpga-xcku5p\" at the top of the repository (or another configuration of config/)"
 		}
+		set fh [open $cfgvh r]
+		set cfg [read $fh]
+		close $fh
 		proc cfg_defined {cfg name} {
 			return [regexp -line "^`define CFG_${name}( |\$)" $cfg]
 		}

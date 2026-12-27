@@ -39,7 +39,6 @@ BOARD_INIT_MAKE_DIR=
 BOARD_INIT_MAKE_TARGET=
 BOARD_INIT_SRC=
 BOARD_INIT_DEST=
-BOARD_GEN_CONFIG_VH=0
 if [ -f "$board_tcl" ]; then
 	eval "$(tclsh "$board_tcl" shell-config "$root" "$topdir" "$top")"
 	VIVADO_META_GIT_SHA=$(git -C "$root" rev-parse HEAD 2>/dev/null || echo unknown)
@@ -53,6 +52,15 @@ fi
 	echo "vivado-build: no $topdir/$top.v or $BOARD_XDC" >&2
 	exit 2
 }
+# The configuration header is never generated here; a resumed place and
+# route (VIVADO_FROM_SYNTH) does not read it.
+if [ -z "${VIVADO_FROM_SYNTH:-}" ]; then
+	[ -f "$root/include/atg_config.vh" ] || {
+		echo 'vivado-build: include/atg_config.vh is missing: run "make include/atg_config.vh CFG=atg3-gfx-vk10-fpga-xcku5p" at the top of the repository (or another configuration of config/)' >&2
+		exit 1
+	}
+	echo "vivado-build: $(head -n 1 "$root/include/atg_config.vh")"
+fi
 case $board in
 kc705) part=${PART:-xc7k325tffg900-2} ;;
 zcu106) part=${PART:-xczu7ev-ffvc1156-2-e} ;;
@@ -117,11 +125,6 @@ if [ "$BOARD_GENERATE_IP" = "1" ]; then
 else
 	if [ -z "${VIVADO_IP:-}" ] && [ -d "$root/build/vivado/${board}_ip" ]; then
 		VIVADO_IP=$root/build/vivado/${board}_ip
-	fi
-fi
-if [ "$BOARD_GEN_CONFIG_VH" = "1" ] && [ -z "${VIVADO_FROM_SYNTH:-}" ]; then
-	if [ ! -f "$root/include/atg_config.vh" ]; then
-		make -C "$root" include/atg_config.vh >/dev/null
 	fi
 fi
 if [ -n "$BOARD_INIT_SRC" ] && [ -z "${VIVADO_FROM_SYNTH:-}" ]; then

@@ -1,7 +1,7 @@
 #!/bin/sh
 # Lints the RTL with Verilator (-Wall, zero warnings expected): every module
-# of rtl/ as its own top, and atg_top in its defaults (32-byte lines,
-# 64-bit AXI) and in the KC705's shapes (64-byte lines, 512-bit AXI, and
+# of the GPU, its library and boards/bsp as its own top, and atg_top in its
+# defaults (32-byte lines, 64-bit AXI) and in the KC705's shapes (64-byte lines, 512-bit AXI, and
 # the block sets of design §3.6 and §7.6).  Exit status 1 on any warning.
 #   mk/lint.sh
 # Copyright (C) 2026 Awe Morris; SPDX-License-Identifier: Zlib
@@ -12,31 +12,19 @@ cd "$root" || exit 1
 LC_ALL=C
 export LC_ALL
 command -v verilator >/dev/null || { echo "lint: no verilator" >&2; exit 1; }
-GPU_RTL_DIR=${GPU_RTL_DIR:-rtl/gpu-1.0}
-LIB_RTL_DIR=${LIB_RTL_DIR:-rtl/library}
-srcs=$(find rtl/bsp "$LIB_RTL_DIR" "$GPU_RTL_DIR" -name '*.v' | grep -v 'rtl/bsp/xilinx7' | grep -v 'am_jtag_bscan' | { if [ "$LIB_RTL_DIR" = rtl/library ]; then grep -v -E '^rtl/library/(asic|dw)/'; else cat; fi; } | sort)
-if [ "$LIB_RTL_DIR" = rtl/library/dw ]; then
-	srcs="$srcs sim/models/dw_sim.v"
-fi
-stubs=sim/lint/xilinx_stubs.v
-extra_stubs=
-if [ "$LIB_RTL_DIR" = rtl/library-xilinx7 ] || [ "$LIB_RTL_DIR" = rtl/library-us+ ]; then
-	extra_stubs=$stubs
-fi
+[ -f include/atg_config.vh ] || {
+	echo 'lint: include/atg_config.vh is missing: run "make include/atg_config.vh CFG=atg3-gfx-vk10-fpga-xcku5p" at the top of the repository (or another configuration of config/)' >&2
+	exit 1
+}
+GPU_RTL_DIR=${GPU_RTL_DIR:-rtl/gpu/gpu-v003-ultrascale+}
+LIB_RTL_DIR=${LIB_RTL_DIR:-rtl/lib/lib-v003-ultrascale+}
+srcs=$(find boards/bsp "$LIB_RTL_DIR" "$GPU_RTL_DIR" -name '*.v' | grep -v 'boards/bsp/xilinx7' | grep -v 'am_jtag_bscan' | sort)
 fail=0
 run() {
 	name=$1
 	shift
-	# Avoid passing xilinx_stubs.v twice when caller already specifies it
-	need_stubs=$extra_stubs
-	for _a in "$@"; do
-		if [ "$_a" = "$stubs" ]; then
-			need_stubs=
-			break
-		fi
-	done
 	# SYNCASYNCNET disabled: am_* wrappers use sync reset while main design uses async reset per policy
-	if out=$(verilator --lint-only -Wall -Wno-DECLFILENAME -Wno-PINCONNECTEMPTY -Wno-UNUSED -Wno-UNDRIVEN -Wno-VARHIDDEN -Wno-WIDTHEXPAND -Wno-WIDTHTRUNC -Wno-SYNCASYNCNET -I"$GPU_RTL_DIR/rop" -Iinclude $srcs $need_stubs "$@" 2>&1); then
+	if out=$(verilator --lint-only -Wall -Wno-DECLFILENAME -Wno-PINCONNECTEMPTY -Wno-UNUSED -Wno-UNDRIVEN -Wno-VARHIDDEN -Wno-WIDTHEXPAND -Wno-WIDTHTRUNC -Wno-SYNCASYNCNET -I"$GPU_RTL_DIR/rop" -Iinclude $srcs "$@" 2>&1); then
 		sync
 		echo "lint: $name clean"
 	else
@@ -50,8 +38,8 @@ for f in $srcs; do
 	m=$(basename "$f" .v)
 	run "$m" --top-module "$m"
 done
-run "am_jtag_bscan (generic)" sim/lint/xilinx_stubs.v rtl/bsp/generic/am_jtag_bscan.v --top-module am_jtag_bscan
-run "am_jtag_bscan (xilinx7)" -DSYNTH_KINTEX7 sim/lint/xilinx_stubs.v rtl/bsp/xilinx7/am_jtag_bscan.v --top-module am_jtag_bscan
+run "am_jtag_bscan (generic)" sim/lint/xilinx_stubs.v boards/bsp/generic/am_jtag_bscan.v --top-module am_jtag_bscan
+run "am_jtag_bscan (xilinx7)" -DSYNTH_KINTEX7 sim/lint/xilinx_stubs.v boards/bsp/xilinx7/am_jtag_bscan.v --top-module am_jtag_bscan
 run "am_mul (SYNTH_KINTEX7)" -DSYNTH_KINTEX7 sim/lint/xilinx_stubs.v --top-module am_mul
 run "am_mul (SYNTH_KINTEX_ULTRASCALE)" -DSYNTH_KINTEX_ULTRASCALE sim/lint/xilinx_stubs.v --top-module am_mul
 run "am_shift (SYNTH_ASIC)" -DSYNTH_ASIC --top-module am_shift

@@ -434,7 +434,15 @@ still under development. The board files, memory map and build are described in
 6. Building, Simulation & Toolchain
 -----------------------------------
 
-Running `make` lists all supported build and simulation targets:
+Running `make` lists all supported build and simulation targets.
+
+The RTL is configured by `include/atg_config.vh`, which no target writes from
+defaults.  Generate it first from one of the configurations of `config/` (or
+from your own `config.mk`); lint, simulation and synthesis stop without it:
+
+```bash
+make include/atg_config.vh CFG=atg3-gfx-vk10-fpga-xcku5p
+```
 
 > **Note:** Simulation targets (`lint`, `sim`, `verilator`) are for behavioral
 > verification.  Before running synthesis or generating bitstreams (`make vivado`,
@@ -449,7 +457,6 @@ make sim           # Comprehensive Icarus Verilog regression suite
 make verilator     # System-level cycle-accurate Verilator simulation producing raster output
 make check         # Run lint, sim-quick, and verilator in sequence
 make vivado        # Run Vivado batch synthesis, place & route, and bitstream generation
-                   # (FPGA target config: make include/atg_config.vh CFG=atg3-gfx-vk10-fpga-xcku5p)
 make oxc           # Run openXC7 (Yosys + nextpnr) open-source FPGA flow
 ```
 

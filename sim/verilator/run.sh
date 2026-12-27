@@ -18,6 +18,10 @@ export LC_ALL
 out=$root/build/verilator
 mkdir -p "$out"
 command -v verilator >/dev/null || { echo "verilator: not installed" >&2; exit 1; }
+[ -f include/atg_config.vh ] || {
+	echo 'verilator: include/atg_config.vh is missing: run "make include/atg_config.vh CFG=atg3-gfx-vk10-fpga-xcku5p" at the top of the repository (or another configuration of config/)' >&2
+	exit 1
+}
 
 # The KC705's shape (boards/kc705/atg_kc705_top.v), without the display
 # and JTAG, which the harness does not drive.  The GHCI 1.0 scene modes
@@ -52,8 +56,8 @@ CFG_CFLAGS="-DCFG_TU_ENABLE_BILINEAR=$CFG_BILINEAR -DCFG_TU_ENABLE_FFILT=$CFG_FF
 CFG_VFLAGS="$CFG_CFLAGS -DCFG_FMT_ENABLE_DEPTH32F=$CFG_DEPTH32F -DCFG_ENABLE_ARRAY=1 -DCFG_ENABLE_3D_CUBE=1 -DCFG_ENABLE_SEAMLESS_CUBE=1 -DCFG_ENABLE_TRILINEAR=1 -DCFG_TU_ENABLE_MIPMAP=1"
 
 # build NAME DEFINE PARAMS...: the harness as build/verilator/atg_top_NAME, then its run.
-GPU_RTL_DIR=${GPU_RTL_DIR:-rtl/gpu-1.0}
-LIB_RTL_DIR=${LIB_RTL_DIR:-rtl/library}
+GPU_RTL_DIR=${GPU_RTL_DIR:-rtl/gpu/gpu-v003-ultrascale+}
+LIB_RTL_DIR=${LIB_RTL_DIR:-rtl/lib/lib-v003-ultrascale+}
 build() {
 	name=$1
 	def=$2
@@ -61,7 +65,7 @@ build() {
 	timeout 900 verilator --cc --exe --build -j 4 -Wall -Wno-DECLFILENAME -Wno-PINCONNECTEMPTY -Wno-UNUSED -Wno-UNDRIVEN -Wno-VARHIDDEN -Wno-WIDTHEXPAND -Wno-WIDTHTRUNC -I"$GPU_RTL_DIR/rop" -Iinclude $CFG_VFLAGS \
 		--top-module atg_top $KC "$@" -Mdir "$out/obj-$name" -o "$out/atg_top_$name" \
 		-CFLAGS "-I$root/include -O1 $def $CFG_CFLAGS" \
-		$(find rtl/bsp "$LIB_RTL_DIR" "$GPU_RTL_DIR" -name '*.v' | grep -v 'rtl/bsp/xilinx7' | { if [ "$LIB_RTL_DIR" = rtl/library ]; then grep -v -E '^rtl/library/(asic|dw)/'; else cat; fi; } | sort) $(if [ "$LIB_RTL_DIR" = rtl/library/dw ]; then echo "sim/models/dw_sim.v"; fi) "$root/sim/verilator/harness.cpp" \
+		$(find boards/bsp "$LIB_RTL_DIR" "$GPU_RTL_DIR" -name '*.v' | grep -v 'boards/bsp/xilinx7' | sort) "$root/sim/verilator/harness.cpp" \
 		>"$out/build-$name.log" 2>&1 || {
 		sync
 		tail -30 "$out/build-$name.log" >&2
