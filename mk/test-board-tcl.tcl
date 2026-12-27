@@ -1402,10 +1402,21 @@ if {[catch {
 		if {$line eq $msg_limit_line} continue
 		lappend n1_filtered $line
 	}
-	if {$rc0 == 0 && $rc1 == 0 && $has_msg_limit && $n0 eq [join $n1_filtered "\n"]} {
-		pass "cp-images: soc-mp1-xcku5p ENABLE_GPU=0 identical to 31954779 except gpu-v003 include dir and msg limit"
+	# The GPU clock divider is newer than the base: its default, and only its default, is taken out.
+	set n_div [regsub -all { -generic GPU_DIVIDE=4(?![0-9])| GPU_DIVIDE=4(?![0-9])} $n1_filtered {} n1_filtered]
+	if {$rc0 == 0 && $rc1 == 0 && $has_msg_limit && $n_div == 2 && $n0 eq [join $n1_filtered "\n"]} {
+		pass "cp-images: soc-mp1-xcku5p ENABLE_GPU=0 identical to 31954779 except gpu-v003 include dir, msg limit and the default GPU_DIVIDE"
 	} else {
-		fail "cp-images: soc-mp1-xcku5p ENABLE_GPU=0 invariance" "rc0=$rc0 rc1=$rc1 has_msg_limit=$has_msg_limit diff detected"
+		fail "cp-images: soc-mp1-xcku5p ENABLE_GPU=0 invariance" "rc0=$rc0 rc1=$rc1 has_msg_limit=$has_msg_limit n_div=$n_div diff detected"
+	}
+
+	foreach {gdiv genv} [list 4 [dict create ENABLE_GPU 0] 3 [dict create ENABLE_GPU 0 GPU_DIVIDE 3]] {
+		lassign [run_mock soc-mp1-xcku5p moonphaser_xcku5p_top xcku5p-ffvb676-2-i $genv] rcg outg
+		if {$rcg == 0 && [regexp "CMD: synth_design\[^\n\]* GPU_DIVIDE=${gdiv}(?!\[0-9\])" $outg]} {
+			pass "gpu-divide: soc-mp1-xcku5p passes GPU_DIVIDE=$gdiv to synth_design"
+		} else {
+			fail "gpu-divide: soc-mp1-xcku5p GPU_DIVIDE=$gdiv" "rc=$rcg\n$outg"
+		}
 	}
 
 	foreach bspec {
