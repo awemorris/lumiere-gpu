@@ -1811,6 +1811,65 @@ foreach vneg {
 	}
 }
 
+# --- Item 6 tests: synthesis sequential-element removal/constant/merge check ---
+set ::vivado_build_board_sourcing 1
+source [file join $root boards soc-mp1-xcku5p board.tcl]
+unset ::vivado_build_board_sourcing
+
+set sreg_clean_log [file join $scratch_root sreg_clean.log]
+set fh [open $sreg_clean_log w]
+puts $fh "INFO: \[Synth 8-3886\] merging instance 'u_xbar/u_cpu_split/mmio_araddr_reg\[0\]' (FDCE) to 'u_xbar/u_cpu_split/mmio_araddr_reg\[1\]'"
+puts $fh "INFO: \[Synth 8-3333\] propagating constant 0 across sequential element (u_cpu/u_core/\\sukuna_dummy_reg )"
+puts $fh "INFO: \[Synth 8-3886\] merging instance 'u_cpu/u_core/pipe_reg\[0\]' (FDCE) to 'u_cpu/u_core/pipe_reg\[1\]'"
+puts $fh "WARNING: \[Synth 8-6014\] Unused sequential element dummy_reg was removed.  \[/work/rtl/soc/mp1/uart/mp_uart16550.v:42\]"
+puts $fh "WARNING: \[Synth 8-3332\] Sequential element (FSM_onehot_ws_q_reg\[6\]) is unused and will be removed from module mp_cpu_axi128_split."
+close $fh
+set sreg_clean_res [board_check_log_files [list $sreg_clean_log]]
+if {[llength $sreg_clean_res] == 0} {
+	pass "synth-reg-check: unrelated modules (uart/xbar) and Sukuna u_cpu/u_core pass cleanly"
+} else {
+	fail "synth-reg-check: unrelated/Sukuna modules" [join $sreg_clean_res "\n"]
+}
+
+foreach scase {
+	{cp_core_6014 "cp_core" "has_rd_c_e_reg" "WARNING: [Synth 8-6014] Unused sequential element has_rd_c_e_reg was removed.  [/work/rtl/gpu/gpu-v003-ultrascale+/cp/atg_cpu_core.v:1891]"}
+	{cp_mem_6014  "cp_mem"  "imem_r_reg" "WARNING: [Synth 8-6014] Unused sequential element imem_r_reg was removed.  [/work/rtl/gpu/gpu-v003-ultrascale+/cp/atg_cpu_mem.v:120]"}
+	{rop_6014     "rop"     "wb_st_reg" "WARNING: [Synth 8-6014] Unused sequential element wb_st_reg was removed.  [/work/rtl/gpu/gpu-v003-ultrascale+/rop/atg_rop_wb.v:310]"}
+	{rop_3848     "rop"     "rt_wpix_b" "WARNING: [Synth 8-3848] Net rt_wpix_b in module/entity atg_rop_wb does not have driver. [/work/rtl/gpu/gpu-v003-ultrascale+/rop/atg_rop_wb.v:161]"}
+	{cp_core_3332 "cp_core" "pc_q_reg[0]" "WARNING: [Synth 8-3332] Sequential element (pc_q_reg[0]) is unused and will be removed from module atg_cpu_core."}
+	{cp_mem_3332  "cp_mem"  "dmem_we_reg" "WARNING: [Synth 8-3332] Sequential element (dmem_we_reg) is unused and will be removed from module atg_cpu_mem."}
+	{rop_3332     "rop"     "blend_en_reg" "WARNING: [Synth 8-3332] Sequential element (blend_en_reg) is unused and will be removed from module atg_rop_blend."}
+	{cp_core_3333 "cp_core" "g_gpu.u_gpu/g_cpu.cpu/core/valid_q_reg" "INFO: [Synth 8-3333] propagating constant 0 across sequential element (\\g_gpu.u_gpu/g_cpu.cpu/core /\\valid_q_reg )"}
+	{cp_mem_3333  "cp_mem"  "g_gpu.u_gpu/g_cpu.cpu/mem/dmem_r_reg" "INFO: [Synth 8-3333] propagating constant 0 across sequential element (\\g_gpu.u_gpu/g_cpu.cpu/mem /\\dmem_r_reg )"}
+	{rop_3886     "rop"     "g_gpu.u_gpu/g_rop.rop/wb/st_q_reg[0]" "INFO: [Synth 8-3886] merging instance 'g_gpu.u_gpu/g_rop.rop/wb/st_q_reg[0]' (FDCE) to 'g_gpu.u_gpu/g_rop.rop/wb/st_q_reg[1]'"}
+} {
+	lassign $scase sname sscope sreg sline
+	set slf [file join $scratch_root "sreg_${sname}.log"]
+	set fh [open $slf w]
+	puts $fh $sline
+	close $fh
+	set fails [board_check_log_files [list $slf]]
+	if {[llength $fails] == 1 && [string first "\[synth-reg-check:${sscope}:${sreg}\]" [lindex $fails 0]] >= 0} {
+		pass "synth-reg-check-neg: catches ${sname} (${sscope}:${sreg})"
+	} else {
+		fail "synth-reg-check-neg: ${sname}" [join $fails "\n"]
+	}
+}
+
+set sreg_allow_log [file join $scratch_root sreg_allow.log]
+set fh [open $sreg_allow_log w]
+puts $fh "WARNING: \[Synth 8-6014\] Unused sequential element dbg_cnt_reg\[3\] was removed.  \[/work/rtl/gpu/gpu-v003-ultrascale+/cp/atg_cpu_core.v:50\]"
+close $fh
+set allow_match [list [list {Synth 8-6014} {cp_core} {dbg_cnt_reg[*]} {debug counter unused in release build}]]
+set allow_wrong [list [list {Synth 8-6014} {cp_core} {other_reg[*]} {unrelated register}]]
+set res_ok [board_check_log_files [list $sreg_allow_log] "" $allow_match]
+set res_bad [board_check_log_files [list $sreg_allow_log] "" $allow_wrong]
+if {[llength $res_ok] == 0 && [llength $res_bad] == 1} {
+	pass "synth-reg-check: named allowlist allows exact (id,scope,reg) and rejects mismatch"
+} else {
+	fail "synth-reg-check: named allowlist" "ok=[llength $res_ok] bad=[llength $res_bad]"
+}
+
 cleanup
 puts "SUMMARY: $::test_pass passed, $::test_fail failed"
 if {$::test_fail > 0} {
