@@ -46,6 +46,7 @@ module atg_xcku5p_clk #(
 	input wire ddr4_clk_n,
 `endif
 	input wire cpu_reset,
+	input wire ext_rst_n,
 	output wire gclk,
 	output wire grst_n,
 	output wire ref_ibuf,
@@ -137,7 +138,7 @@ module atg_xcku5p_clk #(
 	BUFG px5_bufg (.I(px5_a), .O(pclk_5x));
 
 	wire grst_sync_n;
-	wire grst_raw_n = !cpu_reset && mmcm_locked;
+	wire grst_raw_n = !cpu_reset && mmcm_locked && ext_rst_n;
 	am_sync sync_g (.clk(gclk), .rst_n(grst_raw_n), .d(1'b1), .q(grst_sync_n));
 
 	/*
@@ -158,7 +159,7 @@ module atg_xcku5p_clk #(
 `else
 	assign ref_rst_n = 1'b0;
 `endif
-	am_sync sync_p (.clk(pclk), .rst_n(!cpu_reset && px_locked), .d(1'b1), .q(prst_n));
+	am_sync sync_p (.clk(pclk), .rst_n(!cpu_reset && px_locked && ext_rst_n), .d(1'b1), .q(prst_n));
 endmodule
 
 `default_nettype wire
