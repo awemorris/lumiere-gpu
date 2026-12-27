@@ -836,8 +836,8 @@ module atg_cp_seq #(
 	wire [8:0] pw_d;
 	assign pw_d[0] = 1'b0;
 	assign pw_d[1] = st_is_pay_r && is_set_r && !p[0] && s_wait_in[1];
-	assign pw_d[2] = st_is_pay_r && is_set_r && !p[0] && s_wait_in[2];
-	assign pw_d[3] = is_draw_raw_r || (st_is_pay_r && is_set_r && !p[0] && s_wait_in[3]);
+	assign pw_d[2] = (is_load_const_r && p_is_0_r) || (st_is_pay_r && is_set_r && !p[0] && s_wait_in[2]);
+	assign pw_d[3] = is_draw_raw_r || (is_load_const_r && p_is_0_r) || (st_is_pay_r && is_set_r && !p[0] && s_wait_in[3]);
 	assign pw_d[4] = st_is_pay_r && is_set_r && !p[0] && s_wait_in[4];
 	assign pw_d[5] = st_is_pay_r && is_set_r && !p[0] && s_wait_in[5];
 	assign pw_d[6] = ((is_dispatch_r || is_load_const_r) && p_is_0_r) || (st_is_pay_r && is_set_r && !p[0] && s_wait_in[6]);
@@ -877,12 +877,12 @@ module atg_cp_seq #(
 		((is_dispatch_r || is_load_const_r) && p_is_0_rep[0]) || (is_set_rep[0] && !p[0] && s_wait_in[6]),
 		is_set_rep[0] && !p[0] && s_wait_in[5],
 		is_set_rep[0] && !p[0] && s_wait_in[4],
-		is_draw_raw_r || (is_set_rep[0] && !p[0] && s_wait_in[3]),
-		is_set_rep[0] && !p[0] && s_wait_in[2],
+		is_draw_raw_r || (is_load_const_r && p_is_0_rep[0]) || (is_set_rep[0] && !p[0] && s_wait_in[3]),
+		(is_load_const_r && p_is_0_rep[0]) || (is_set_rep[0] && !p[0] && s_wait_in[2]),
 		is_set_rep[0] && !p[0] && s_wait_in[1],
 		1'b0
 	};
-	wire [8:0] pw_d_dec2 = {2'b00, (is_dispatch_r || is_load_const_r) && p_is_0_rep[0], 2'b00, is_draw_raw_r, 3'b000};
+	wire [8:0] pw_d_dec2 = {2'b00, (is_dispatch_r || is_load_const_r) && p_is_0_rep[0], 2'b00, is_draw_raw_r || (is_load_const_r && p_is_0_rep[0]), is_load_const_r && p_is_0_rep[0], 2'b00};
 	integer g_pwi;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
@@ -911,12 +911,12 @@ module atg_cp_seq #(
 		((is_dispatch_r || is_load_const_r) && p_is_0_r) || (is_set_r && !p[0] && s_wait_in[6]),
 		is_set_r && !p[0] && s_wait_in[5],
 		is_set_r && !p[0] && s_wait_in[4],
-		is_draw_raw_r || (is_set_r && !p[0] && s_wait_in[3]),
-		is_set_r && !p[0] && s_wait_in[2],
+		is_draw_raw_r || (is_load_const_r && p_is_0_r) || (is_set_r && !p[0] && s_wait_in[3]),
+		(is_load_const_r && p_is_0_r) || (is_set_r && !p[0] && s_wait_in[2]),
 		is_set_r && !p[0] && s_wait_in[1],
 		1'b0
 	};
-	wire [8:0] pw_d_dec2 = {2'b00, (is_dispatch_r || is_load_const_r) && p_is_0_r, 2'b00, is_draw_raw_r, 3'b000};
+	wire [8:0] pw_d_dec2 = {2'b00, (is_dispatch_r || is_load_const_r) && p_is_0_r, 2'b00, is_draw_raw_r || (is_load_const_r && p_is_0_r), is_load_const_r && p_is_0_r, 2'b00};
 	always @(posedge clk or posedge seq_rst_high) begin
 		if (seq_rst_high) begin
 			pay_wait_r <= 9'd0;
@@ -3636,10 +3636,17 @@ module atg_cp_seq #(
 				(exec_go_b[1] && !seq_abort && !nop_r && inv_inv_dec_r && flags[4]);
 			if (pay_hold_n && (pay_pre_go && is_bind_desc_r && p_is_1_r))
 				bd_va_zero_r <= (a0 == 32'd0) && (in_data == 32'd0);
+`ifndef SYNTHESIS
+			if ((pay_pre_go && is_barrier_r && !vendor && is_ghci_wt_w && (op == CMD_BARRIER) && p_is_2_r) !==
+			    (pay_take_b[0] && is_barrier_r && !vendor && is_ghci_wt_w && (op == CMD_BARRIER) && p_is_2_r)) begin
+				$display("FAIL atg_cp_seq: CMD_BARRIER word 2 pay_hold_n=%b", pay_hold_n);
+				$fatal(1);
+			end
+`endif
 `ifdef SYNTH_KINTEX7
 			if (pay_take_b[0] && is_barrier_r && !vendor && is_ghci_wt_w && (op == CMD_BARRIER) && p_is_2_r) begin
 `elsif SYNTH_KINTEX_ULTRASCALE
-			if (pay_take_b[0] && is_barrier_r && !vendor && is_ghci_wt_w && (op == CMD_BARRIER) && p_is_2_r) begin
+			if (pay_pre_go && is_barrier_r && !vendor && is_ghci_wt_w && (op == CMD_BARRIER) && p_is_2_r) begin
 `else
 			if (pay_hold_n && (pay_pre_go && is_barrier_r && !vendor && is_ghci_wt_w && (op == CMD_BARRIER) && p_is_2_r)) begin
 `endif

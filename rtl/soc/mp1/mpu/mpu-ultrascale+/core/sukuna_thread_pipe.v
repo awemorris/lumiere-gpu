@@ -1,5 +1,5 @@
 // ============================================================================
-// Single Thread Pipeline (Hart) Wrapper (Verilog 2005)
+// Single-Hart Core Pipeline Wrapper (Verilog 2005)
 // UltraScale+ 5-Stage Pipeline: IF1 -> IF2 -> ID -> EX -> WB
 // Features:
 //   - In-order Dual-Lane architecture (Lane 0: INT/BR/SYS/FP/MA, Lane 1: MA)
@@ -75,14 +75,13 @@ module sukuna_thread_pipe #(
   output wire [7:0]                 l1d_req_byte_en_o,
   output wire [PADDR_WIDTH-1:2]     l1d_paddr_w_o,
   output wire [XLEN-1:0]            l1d_wdata_o,
-  output wire                       agu_kill_younger_o,
   output wire                       l1d_cancel_req_o,
-  output wire                       l1d_cancel_rep_o,
   input  wire                       l1d_req_ready_i,
   input  wire                       l1d_resp_valid_i,
   input  wire [XLEN-1:0]            l1d_rdata_i,
   input  wire                       l1d_resp_err_i,
-  input  wire                       l1d_miss_stall_i,
+  input  wire                       l1d_done_i,
+  input  wire                       l1d_err_next_i,
   input  wire                       l1d_sbuf_empty_i,
   input  wire                       snoop_inv_valid_i,
   input  wire [PADDR_WIDTH-1:2]     snoop_inv_paddr_w_i,
@@ -248,14 +247,12 @@ module sukuna_thread_pipe #(
   wire [1:0]      fwd_sel_l0_rs1, fwd_sel_l0_rs2;
   wire [1:0]      fwd_sel_l1_rs1, fwd_sel_l1_rs2;
   wire [1:0]      fwd_sel_fpr_rs1, fwd_sel_fpr_rs2, fwd_sel_fpr_rs3;
-  wire            ma_s0_valid, ma_s0_is_fp, ma_s0_has_gpr_rd;
-  wire [4:0]      ma_s0_rd;
   wire            ma_s1_valid, ma_s1_is_fp, ma_s1_has_gpr_rd;
   wire [4:0]      ma_s1_rd;
-  wire            ma_s2a_valid, ma_s2a_is_fp, ma_s2a_has_gpr_rd;
-  wire [4:0]      ma_s2a_rd;
-  wire            ma_s2b_valid, ma_s2b_is_fp, ma_s2b_has_gpr_rd, ma_s2b_resp_ok;
-  wire [4:0]      ma_s2b_rd;
+  wire            ma_s2_valid, ma_s2_is_fp, ma_s2_has_gpr_rd;
+  wire [4:0]      ma_s2_rd;
+  wire            ma_al_valid, ma_al_is_fp, ma_al_has_gpr_rd;
+  wire [4:0]      ma_al_rd;
 
   // EX <-> CSR Unit
   wire            csr_req_valid;
@@ -517,23 +514,18 @@ module sukuna_thread_pipe #(
     .fwd_wb_l1_rd_i       (ex_wb_l1_rd),
     .fwd_wb_l1_data_i     (ex_wb_l1_data),
     .ex_wb_slot1_older_i  (ex_wb_slot1_older),
-    .ma_s0_valid_i        (ma_s0_valid),
-    .ma_s0_rd_i           (ma_s0_rd),
-    .ma_s0_is_fp_i        (ma_s0_is_fp),
-    .ma_s0_has_gpr_rd_i   (ma_s0_has_gpr_rd),
     .ma_s1_valid_i        (ma_s1_valid),
     .ma_s1_rd_i           (ma_s1_rd),
     .ma_s1_is_fp_i        (ma_s1_is_fp),
     .ma_s1_has_gpr_rd_i   (ma_s1_has_gpr_rd),
-    .ma_s2a_valid_i       (ma_s2a_valid),
-    .ma_s2a_rd_i          (ma_s2a_rd),
-    .ma_s2a_is_fp_i       (ma_s2a_is_fp),
-    .ma_s2a_has_gpr_rd_i  (ma_s2a_has_gpr_rd),
-    .ma_s2b_valid_i       (ma_s2b_valid),
-    .ma_s2b_rd_i          (ma_s2b_rd),
-    .ma_s2b_is_fp_i       (ma_s2b_is_fp),
-    .ma_s2b_has_gpr_rd_i  (ma_s2b_has_gpr_rd),
-    .ma_s2b_resp_ok_i     (ma_s2b_resp_ok),
+    .ma_s2_valid_i        (ma_s2_valid),
+    .ma_s2_rd_i           (ma_s2_rd),
+    .ma_s2_is_fp_i        (ma_s2_is_fp),
+    .ma_s2_has_gpr_rd_i   (ma_s2_has_gpr_rd),
+    .ma_al_valid_i        (ma_al_valid),
+    .ma_al_rd_i           (ma_al_rd),
+    .ma_al_is_fp_i        (ma_al_is_fp),
+    .ma_al_has_gpr_rd_i   (ma_al_has_gpr_rd),
     .ex_l0_valid_o        (ex_l0_valid),
     .ex_l0_pc_o           (ex_l0_pc),
     .ex_l0_inst_o         (ex_l0_inst),
@@ -769,14 +761,13 @@ module sukuna_thread_pipe #(
     .l1d_req_byte_en_o     (l1d_req_byte_en_o),
     .l1d_paddr_w_o         (l1d_paddr_w_o),
     .l1d_wdata_o           (l1d_wdata_o),
-    .agu_kill_younger_o    (agu_kill_younger_o),
     .l1d_cancel_req_o      (l1d_cancel_req_o),
-    .l1d_cancel_rep_o      (l1d_cancel_rep_o),
     .l1d_req_ready_i       (l1d_req_ready_i),
     .l1d_resp_valid_i      (l1d_resp_valid_i),
     .l1d_rdata_i           (l1d_rdata_i),
     .l1d_resp_err_i        (l1d_resp_err_i),
-    .l1d_miss_stall_i      (l1d_miss_stall_i),
+    .l1d_done_i            (l1d_done_i),
+    .l1d_err_next_i        (l1d_err_next_i),
     .l1d_sbuf_empty_i      (l1d_sbuf_empty_i),
     .snoop_inv_valid_i     (snoop_inv_valid_i),
     .snoop_inv_paddr_w_i   (snoop_inv_paddr_w_i),
@@ -839,23 +830,18 @@ module sukuna_thread_pipe #(
     .fwd_sel_fpr_rs1_i     (fwd_sel_fpr_rs1),
     .fwd_sel_fpr_rs2_i     (fwd_sel_fpr_rs2),
     .fwd_sel_fpr_rs3_i     (fwd_sel_fpr_rs3),
-    .ma_s0_valid_o         (ma_s0_valid),
-    .ma_s0_rd_o            (ma_s0_rd),
-    .ma_s0_is_fp_o         (ma_s0_is_fp),
-    .ma_s0_has_gpr_rd_o    (ma_s0_has_gpr_rd),
     .ma_s1_valid_o         (ma_s1_valid),
     .ma_s1_rd_o            (ma_s1_rd),
     .ma_s1_is_fp_o         (ma_s1_is_fp),
     .ma_s1_has_gpr_rd_o    (ma_s1_has_gpr_rd),
-    .ma_s2a_valid_o        (ma_s2a_valid),
-    .ma_s2a_rd_o           (ma_s2a_rd),
-    .ma_s2a_is_fp_o        (ma_s2a_is_fp),
-    .ma_s2a_has_gpr_rd_o   (ma_s2a_has_gpr_rd),
-    .ma_s2b_valid_o        (ma_s2b_valid),
-    .ma_s2b_rd_o           (ma_s2b_rd),
-    .ma_s2b_is_fp_o        (ma_s2b_is_fp),
-    .ma_s2b_has_gpr_rd_o   (ma_s2b_has_gpr_rd),
-    .ma_s2b_resp_ok_o      (ma_s2b_resp_ok)
+    .ma_s2_valid_o         (ma_s2_valid),
+    .ma_s2_rd_o            (ma_s2_rd),
+    .ma_s2_is_fp_o         (ma_s2_is_fp),
+    .ma_s2_has_gpr_rd_o    (ma_s2_has_gpr_rd),
+    .ma_al_valid_o         (ma_al_valid),
+    .ma_al_rd_o            (ma_al_rd),
+    .ma_al_is_fp_o         (ma_al_is_fp),
+    .ma_al_has_gpr_rd_o    (ma_al_has_gpr_rd)
   );
 
   // --------------------------------------------------------------------------

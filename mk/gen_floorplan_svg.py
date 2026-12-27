@@ -143,7 +143,7 @@ def gen_n1():
     # FPGA inset box
     lines.append(f'    <rect x="490" y="88" width="320" height="90" rx="6" fill="#fff7ed" stroke="#ea580c" stroke-width="1.2" stroke-dasharray="4,2"/>')
     lines.append(f'    <text x="650" y="108" text-anchor="middle" font-size="10" font-weight="700" fill="#9a3412">Target Platform Switch (menuconfig #1)</text>')
-    lines.append(f'    <text x="650" y="126" text-anchor="middle" font-size="9" fill="#c2410c">• ASIC (compute/gfx-*-su1): USE_NOC_FABRIC = 1</text>')
+    lines.append(f'    <text x="650" y="126" text-anchor="middle" font-size="9" fill="#c2410c">• ASIC (atg3-*-su1-asic): USE_NOC_FABRIC = 1</text>')
     lines.append(f'    <text x="650" y="141" text-anchor="middle" font-size="9" fill="#c2410c">  SU0 local rt2 -&gt; Unified Fat-Tree Root</text>')
     lines.append(f'    <text x="650" y="158" text-anchor="middle" font-size="9" fill="#c2410c">• FPGA (*-fpga-test-minimal): USE_NOC_FABRIC = 0</text>')
     lines.append(f'    <text x="650" y="172" text-anchor="middle" font-size="9" fill="#c2410c">  Flat 2-cyc Crossbar (atg_mc_tree)</text>')

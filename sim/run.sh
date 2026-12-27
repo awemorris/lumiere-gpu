@@ -94,7 +94,7 @@ if [ "${1:-}" = -q ]; then
 			echo "$n"
 			if [ "$is_usp" -eq 1 ]; then
 				case "$n" in
-					atg_rx_bary|atg_rx_frag|atg_rx_pipeline|atg_su_alu|atg_su_lsu|atg_rop_wb|atg_tu_pipeline|atg_rx_frag_vz|atg_rx_frag_eds|atg_su_opd_skip)
+					atg_rx_bary|atg_rx_frag|atg_rx_pipeline|atg_su_alu|atg_su_lsu|atg_rop_wb|atg_tu_pipeline|atg_rx_frag_vz|atg_rx_frag_eds|atg_su_opd_skip|atg_cp_lc_order|atg_su_cbank_rdy|atg_cp_barrier|atg_tu_dt|atg_tu_msaa_smp)
 						echo "$n:noku" ;;
 				esac
 			fi
@@ -106,7 +106,7 @@ elif [ $# -eq 0 ]; then
 			echo "$n"
 			if [ "$is_usp" -eq 1 ]; then
 				case "$n" in
-					atg_su_ids|atg_rx_bary|atg_rx_frag|atg_rx_pipeline|atg_su_alu|atg_su_lsu|atg_rop_wb|atg_tu_pipeline|atg_rx_frag_vz|atg_rx_frag_eds|atg_su_opd_skip)
+					atg_su_ids|atg_rx_bary|atg_rx_frag|atg_rx_pipeline|atg_su_alu|atg_su_lsu|atg_rop_wb|atg_tu_pipeline|atg_rx_frag_vz|atg_rx_frag_eds|atg_su_opd_skip|atg_cp_lc_order|atg_su_cbank_rdy|atg_cp_barrier|atg_tu_dt|atg_tu_msaa_smp)
 						echo "$n:noku" ;;
 				esac
 			fi
@@ -157,13 +157,71 @@ for ent in "$@"; do
 		log=$out/$name.${tag:-quick}.log
 	fi
 	case "$name" in
-		mp_*|sukuna_*) ;;
+		mp_*|sukuna_*|atg_top_lc_order) ;;
 		*)
 			if [ "$is_usp" -eq 1 ] && [ "$no_ku" -eq 0 ] && [ "$has_ku" -eq 0 ]; then
 				defines="-DSYNTH_KINTEX_ULTRASCALE${defines:+ $defines}"
 			fi
 			;;
 	esac
+	if [ "$name" = atg_top_lc_order ]; then
+		command -v verilator >/dev/null || { echo "sim: no verilator for $name" >&2; fail=1; continue; }
+		t0=$(date +%s)
+		# The header is shared with the other testbenches, so one made from another
+		# configuration is not replaced here.
+		if ! grep -q "config/atg3-gfx-vk10-fpga-xcku5p.mk" include/atg_config.vh 2>/dev/null; then
+			echo 'sim: this test needs the board configuration: run "make -B include/atg_config.vh CFG=atg3-gfx-vk10-fpga-xcku5p"' >&2
+			echo "FAIL $name (include/atg_config.vh is missing or made from another configuration)"
+			fail=1
+			continue
+		fi
+		board_g=$(python3 sim/verilator/atg_xcku5p_params.py) || {
+			echo "FAIL $name (board parameter check)"
+			fail=1
+			continue
+		}
+		vobj="$out/obj_${name}"
+		vbin="$vobj/Vatg_top_lc_order"
+		vsrcs=$(find "$LIB_RTL_DIR" "$GPU_RTL_DIR" sim/models/xilinx -name '*.v' | sort)
+		if ! verilator --cc --exe --build -j 2 -O1 \
+			-DSYNTH_KINTEX_ULTRASCALE -fno-dedup $defines \
+			-Wno-DECLFILENAME -Wno-PINCONNECTEMPTY -Wno-PINMISSING -Wno-UNUSED \
+			-Wno-UNDRIVEN -Wno-VARHIDDEN -Wno-WIDTHEXPAND -Wno-WIDTHTRUNC -Wno-SYNCASYNCNET \
+			-Wno-UNOPTFLAT -Wno-TIMESCALEMOD -Wno-BLKSEQ -Wno-INITIALDLY -Wno-CASEINCOMPLETE \
+			-Wno-MODDUP -Wno-WIDTH -Wno-LATCH -Wno-COMBDLY -Wno-MULTIDRIVEN -Wno-UNSIGNED -Wno-CMPCONST \
+			-Iinclude -I"$GPU_RTL_DIR/rop" \
+			--top-module atg_top $board_g \
+			-GHAS_DISP=0 -GMS4=0 -GMRT_COUNT=1 -GHAS_HW_WALKER=0 -GHAS_PROT=0 \
+			-GHAS_CPU=1 \
+			-GCPU_IMEM_INIT='"fw/gpu-v003/images/atg1-cp-kc705.imem.hex"' \
+			-GCPU_DMEM_INIT='"fw/gpu-v003/images/atg1-cp-kc705.dmem.hex"' \
+			-GAPERTURE_BASE_INIT=131072 -GAPERTURE_LIMIT_INIT=1048576 \
+			-Mdir "$vobj" -o "$vbin" \
+			-CFLAGS "-I$(pwd)/include -O1" \
+			$vsrcs sim/verilator/atg_top_lc_order.cpp >"$out/$name.build" 2>&1; then
+			sync
+			tail -n 40 "$out/$name.build" >&2
+			echo "FAIL $name${tag:+ ($tag)} (verilator build)"
+			fail=1
+			continue
+		fi
+		rc=0
+		timeout "${SIM_TIMEOUT:-3600}" "$vbin" $args >"$log" 2>&1 || rc=$?
+		sync
+		t=$(($(date +%s) - t0))
+		if [ "$rc" -eq 0 ] && grep -Eq "^PASS ${name}($|[: ])" "$log" && ! grep -q 'FAIL\|ERROR' "$log"; then
+			echo "PASS $name${tag:+ ($tag)} (${t} s)"
+		else
+			grep 'FAIL\|ERROR\|FATAL' "$log" | head -20
+			if [ "$rc" -eq 124 ]; then
+				echo "FAIL $name${tag:+ ($tag)} (TIMEOUT, rc=$rc, ${t} s, log $log)"
+			else
+				echo "FAIL $name${tag:+ ($tag)} (rc=$rc, ${t} s, log $log)"
+			fi
+			fail=1
+		fi
+		continue
+	fi
 	tb=$SIM_TB_DIR/${name}_tb.v
 	[ -f "$tb" ] || tb=sim/tb/${name}_tb.v
 	[ -f "$tb" ] || { echo "sim: no $tb" >&2; fail=1; continue; }

@@ -11,10 +11,15 @@
 # prints the targets.
 #
 
-# Configuration (CFG=<preset>, otherwise config.mk if present, otherwise config.mk.template)
+# Configuration (CFG=<preset> or CFG=<path of a .mk file>, otherwise config.mk
+# if present, otherwise config.mk.template)
 CFG ?=
+KC705_LATER := there is no KC705 configuration at present; it will be added after the Xilinx 7-Series optimization
+ifneq ($(findstring kc705,$(CFG)),)
+$(error CFG=$(CFG): $(KC705_LATER))
+endif
 ifneq ($(CFG),)
-CONFIG_MK_SRC := config/$(CFG).mk
+CONFIG_MK_SRC := $(if $(findstring /,$(CFG)),$(CFG),config/$(CFG).mk)
 include $(CONFIG_MK_SRC)
 else ifneq ($(wildcard config.mk),)
 include config.mk
@@ -80,6 +85,16 @@ CFG_SU_GRP_W := 2
 endif
 
 BOARD ?= $(TARGET_PRESET)
+# A KC705 build stops here: the KC705 board, and the goals that build for
+# BOARD=kc705 (the TARGET_PRESET of the ASIC presets and the template).
+ifneq ($(filter atg1-pcie-dgpu-kc705,$(BOARD)),)
+$(error BOARD=$(BOARD): $(KC705_LATER))
+endif
+ifneq ($(filter kc705,$(BOARD)),)
+ifneq ($(filter vivado oxc oxc-synth,$(MAKECMDGOALS)),)
+$(error BOARD=$(BOARD): $(KC705_LATER))
+endif
+endif
 TOP ?= atg_kc705_top
 PART ?= xc7k325tffg900-2
 DIE ?= xc7k325t
@@ -102,16 +117,14 @@ BOARD_SRC := boards/$(BOARD)/$(TOP).v $(sort $(wildcard boards/$(BOARD)/lib/*.v)
 XDC := boards/$(BOARD)/$(TOP).xdc
 FW_IMAGES := $(wildcard fw/gpu-v001/images/*.hex)
 
-.PHONY: help menuconfig mesa linux-module preset-minimal preset-balanced preset-high-perf test-ghci-presets fw lint lint-board-tcl sim sim-quick verilator check oxc-synth oxc-core oxc vivado prog-oxc prog-vivado clean replace-synopsis
+.PHONY: help menuconfig mesa linux-module fw lint lint-board-tcl sim sim-quick verilator check oxc-synth oxc-core oxc vivado prog-oxc prog-vivado clean replace-synopsis
 .DEFAULT_GOAL := help
 
 help:
 	@echo 'Amaterrace GPU (BOARD=$(BOARD) TOP=$(TOP) PART=$(PART))'
 	@echo ''
 	@echo '  make menuconfig        interactive configuration menu (mk/menuconfig.py)'
-	@echo '  make preset-minimal    apply minimal FPGA resource preset'
-	@echo '  make preset-balanced   apply balanced preset (default)'
-	@echo '  make preset-high-perf  apply high-performance preset'
+	@echo '  make preset-NAME       copy config/NAME.mk to config.mk'
 	@echo '  make fw                build CP firmware images (fw/cp)'
 	@echo '  make mesa              build Mesa with the GHCI Vulkan driver and Zink (drivers/mesa)'
 	@echo '  make linux-module      build the GHCI Linux kernel module (drivers/linux)'
@@ -129,7 +142,14 @@ help:
 	@echo '  make prog-vivado  load the Vivado bitstream with openFPGALoader'
 	@echo '  make clean        remove $(BUILD)/openxc7 and $(BUILD)/vivado'
 	@echo ''
-	@echo 'Variables: BOARD, TOP, PART, DIE, FAMILY, PRJXRAY_DB_DIR, OPENXC7_SHARE,'
+	@echo 'Configurations (CFG=NAME reads config/NAME.mk, CFG=path/file.mk reads that file):'
+	@echo '  atg3-gfx-vk10-fpga-xcku5p  XCKU5P, graphics'
+	@echo '  atg3-gfx-vk13-fpga-xcku5p  XCKU5P, graphics with EDS, for testing only'
+	@echo '  atg3-compute-fpga-xcku5p   XCKU5P, compute only, for testing only'
+	@echo '  atg3-gfx-suN-asic          ASIC, graphics; N = 1 2 4 8 16 32 64 128'
+	@echo '  atg3-compute-suN-asic      ASIC, compute only; N = 1 2 4 8 16 32 64 128'
+	@echo ''
+	@echo 'Variables: CFG, BOARD, TOP, PART, DIE, FAMILY, PRJXRAY_DB_DIR, OPENXC7_SHARE,'
 	@echo '  CABLE (openFPGALoader -c, default digilent), FTDI_SERIAL (selects the board).'
 
 menuconfig:
@@ -147,9 +167,6 @@ fw:
 preset-%: config/%.mk
 	cp $< config.mk
 	@$(MAKE) -B include/atg_config.vh
-
-test-ghci-presets:
-	$(MAKE) preset-minimal && ./sim/run.sh atg_ghci_top && $(MAKE) preset-balanced && ./sim/run.sh atg_ghci_top
 
 # ---------------------------------------------------------------- configuration header
 

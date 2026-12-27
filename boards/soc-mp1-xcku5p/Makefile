@@ -274,7 +274,7 @@ test-ddr-alias-top:
 DISP_ONLY_MUT ?= none
 
 test-disp-only:
-	$(MAKE) -B -C $(ROOT) CFG=soc-mp1-disp-only include/atg_config.vh >/dev/null
+	$(MAKE) -B -C $(ROOT) CFG=boards/soc-mp1-xcku5p/disp-only.mk include/atg_config.vh >/dev/null
 	mkdir -p $(ROOT)/build/sim
 	riscv64-linux-gnu-gcc -march=rv64g_zicbom -mabi=lp64d -O2 -ffreestanding -fno-builtin -Wall -Wextra -Werror \
 		-nostdlib -nostartfiles -static -Wl,--build-id=none -Wl,--no-warn-rwx-segments \

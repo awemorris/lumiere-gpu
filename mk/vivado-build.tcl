@@ -146,7 +146,8 @@ set gpu_rtl_dir [env_or GPU_RTL_DIR $default_gpu_rtl_dir]
 if {$is_ku_board && [regexp {^gpu-v001(?:$|[-_])} [file tail [file normalize [file join $root $gpu_rtl_dir]]]]} {
 	error "vivado-build: ERROR: GPU_RTL_DIR '$gpu_rtl_dir' (gpu-v001) is not supported on Kintex UltraScale+ board '$topdir' ($part); use rtl/gpu/gpu-v003-ultrascale+"
 }
-set lib_rtl_dir [env_or LIB_RTL_DIR "rtl/library"]
+set default_lib_rtl_dir [expr {$is_ku_board ? "rtl/lib/lib-v003-ultrascale+" : "rtl/library"}]
+set lib_rtl_dir [env_or LIB_RTL_DIR $default_lib_rtl_dir]
 set synth [expr {![info exists ::env(VIVADO_FROM_SYNTH)] || $::env(VIVADO_FROM_SYNTH) eq ""}]
 if {$synth} {
 	if {$has_board_tcl} {
@@ -185,8 +186,13 @@ if {$synth} {
 			if {$lib_rtl_dir eq "rtl/library" && ([string match "*/rtl/library/asic/*" $f] || [string match "*/rtl/library/dw/*" $f])} continue
 			lappend lib_files $f
 		}
+		set bsp_files {}
+		foreach f [rtl_files [file join $root {*}[expr {$is_ku_board ? {boards bsp} : {rtl bsp}}]]] {
+			if {[string match "*/boards/bsp/xilinx7/*" $f]} continue
+			lappend bsp_files $f
+		}
 		read_verilog [concat \
-			[rtl_files [file join $root rtl bsp]] \
+			$bsp_files \
 			$lib_files \
 			[rtl_files [file join $root $gpu_rtl_dir]] \
 			[list [file join $topdir $top.v]] \
@@ -341,6 +347,10 @@ if {$has_board_tcl} {
 		lappend synth_cmd -include_dirs [board_include_dirs $root $topdir]
 	} else {
 		set synth_cmd [list synth_design -top $top -part $part -verilog_define $synth_define -include_dirs [list [file join $root $gpu_rtl_dir rop] [file join $root include]]]
+	}
+	# VIVADO_GENERICS: "NAME=VALUE ..." parameters of the top module.
+	foreach generic [env_or VIVADO_GENERICS ""] {
+		lappend synth_cmd -generic $generic
 	}
 	if {[info exists ::env(VIVADO_SYNTH_DIRECTIVE)] && $::env(VIVADO_SYNTH_DIRECTIVE) ne ""} {
 		lappend synth_cmd -directive $::env(VIVADO_SYNTH_DIRECTIVE)

@@ -1162,11 +1162,7 @@ module atg_su_lsu #(
 		end
 	endgenerate
 
-`ifdef SYNTH_KINTEX_ULTRASCALE
 	wire at_cap_ce_raw = ((st == PREP2) && (lanes != {NPHYS{1'b0}}) && ratom) || (st == AWAIT);
-`else
-	wire at_cap_ce_raw = ((st == PREP) && (lanes != {NPHYS{1'b0}}) && ratom) || (st == AWAIT);
-`endif
 	wire at_ad_ce_lo, at_ad_ce_hi, at_a_ce_lo, at_a_ce_hi, at_b_ce_b0, at_b_ce_b1, at_b_ce_b2, at_b_ce_b3;
 `ifdef SYNTH_KINTEX7
 	LUT1 #(.INIT(2'b10)) u_atad_lo (.I0(at_cap_ce_raw), .O(at_ad_ce_lo));
@@ -1570,13 +1566,8 @@ module atg_su_lsu #(
 	reg [63:0] prep_fault_addr;
 	integer fl_i;
 	wire [63:0] va_hi_mask = (ADDR_W >= 64) ? 64'd0 : ({64{1'b1}} << ADDR_W);
-`ifdef SYNTH_KINTEX_ULTRASCALE
 	wire [DW-1:0] chk_adr_lo = radr;
 	wire [DW-1:0] chk_adr_hi = radr_hi;
-`else
-	wire [DW-1:0] chk_adr_lo = x_adr;
-	wire [DW-1:0] chk_adr_hi = x_adr_hi;
-`endif
 	always @(*) begin
 		prep_align_bad = {NPHYS{1'b0}};
 		prep_range_bad = {NPHYS{1'b0}};
@@ -1811,7 +1802,6 @@ module atg_su_lsu #(
 				x_ready_r <= 1'b0;
 `endif
 			end
-`ifdef SYNTH_KINTEX_ULTRASCALE
 			PREP: begin
 				prep_r <= {NPHYS{1'b0}};
 				if (lanes == {NPHYS{1'b0}})
@@ -1835,27 +1825,6 @@ module atg_su_lsu #(
 				end else
 					st <= LINE;
 			end
-`else
-			PREP: begin
-				prep_r <= {NPHYS{1'b0}};
-				if (lanes == {NPHYS{1'b0}})
-					st <= BEAT;
-				else if (prep_any_fault) begin
-					lsu_fault_r <= 1'b1;
-					lsu_fault_pulse_r <= 1'b1;
-					lsu_fault_kind_r <= prep_fault_kind;
-					lsu_fault_addr_r <= prep_fault_addr;
-					lsu_fault_wr_r <= rwr || ratom;
-					lsu_fault_warp_r <= rwarp;
-					st <= BEAT;
-				end else if (ratom) begin
-					st          <= AREQ;
-					st_areq_rep <= 4'hF;
-					at_valid_r  <= pend_nz;
-				end else
-					st <= LINE;
-			end
-`endif
 			LINE: begin
 				if (lead == NPHYS[LW:0])
 					st <= BEAT;
