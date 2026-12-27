@@ -89,6 +89,9 @@ output wire [159:0] q_info,
 output wire init_valid,
 output wire [WARP_W-1:0] init_warp,
 output wire [31:0] init_mask,
+output wire fl_init_valid,
+output wire [WARP_W-1:0] fl_init_warp,
+output wire [31:0] fl_init_mask,
 input wire pt_ok,
 input wire xr_valid,
 input wire [WARP_W-1:0] xr_warp,
@@ -527,19 +530,12 @@ wire [31:0] cmask = {
 		wl_ge32_b0 ? 8'hFF : lmask[7:0]
 	};
 wire vl_go_l_unused_check = 1'b0;
-wire [4:0] fl_only_m;
-wire [4:0] use_cm_m;
 	genvar gim;
 	generate
 		for (gim = 0; gim < 5; gim = gim + 1) begin : g_init_chk
 		localparam integer IM_LO = (gim == 0) ? 0 : (gim == 1) ? 7 : (gim == 2) ? 14 : (gim == 3) ? 20 : 26;
 		localparam integer IM_W  = (gim < 2) ? 7 : 6;
-		assign fl_only_m[gim] = fl_go_m[gim] && !vl_go_m[gim];
-		assign use_cm_m[gim]  = !vl_go_m[gim] && !fl_go_m[gim];
-		assign init_mask[IM_LO +: IM_W] =
-				({IM_W{vl_go_m[gim]}}   & vl_mask[IM_LO +: IM_W]) |
-				({IM_W{fl_only_m[gim]}} & fl_mask[IM_LO +: IM_W]) |
-				({IM_W{use_cm_m[gim]}}  & cmask[IM_LO +: IM_W]);
+		assign init_mask[IM_LO +: IM_W] = vl_go_m[gim] ? vl_mask[IM_LO +: IM_W] : cmask[IM_LO +: IM_W];
 		end
 	endgenerate
 	wire cs_launch     = !sess_abort && launching_st && !vl_go_l && !fl_go_l && !alloc_cool_r && any_free_r;
@@ -555,8 +551,11 @@ wire [9:0] cs_launch_info;
 			assign cs_launch_info[gci] = !sess_abort && launching_info_r[gci] && !vl_go_info_10[gci] && !fl_go_info[gci] && !alloc_cool_fa[gci] && any_free_fa[gci];
 		end
 	endgenerate
-	assign init_valid = !sess_abort && (vl_go_l || fl_go_l || cs_launch_ctl);
-assign init_warp = vl_go_l ? vl_s : fl_go_l ? fl_s : free_slot_r_st;
+	assign init_valid    = !sess_abort && (vl_go_l || cs_launch_ctl);
+	assign init_warp     = vl_go_l ? vl_s : free_slot_r_st;
+	assign fl_init_valid = !sess_abort && fl_go_l;
+	assign fl_init_warp  = fl_s;
+	assign fl_init_mask  = fl_mask;
 
 wire any_free_nxt = any_free;
 	/*

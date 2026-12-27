@@ -252,6 +252,7 @@ module atg_su_sched_dual_init_tb;
 		@(negedge clk);
 
 		sess_abort = 1'b1;
+		@(negedge clk);
 		vl_go = 1'b1; vl_mask = 32'hFFFF_FFFF;
 		fl_go = 1'b1; fl_mask = 32'hFFFF_FFFF;
 		#1;
@@ -259,6 +260,7 @@ module atg_su_sched_dual_init_tb;
 			fail("abort_suppress");
 		@(negedge clk);
 		sess_abort = 1'b0; vl_go = 1'b0; fl_go = 1'b0;
+		@(negedge clk);
 		q_warp = vs_w; #1;
 		if (q_exec !== 32'd0)
 			fail("abort_vs_clear");
