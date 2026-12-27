@@ -57,7 +57,7 @@ module atg_su_exec_tb;
 		.s_data(s_data), .s_lanes(s_lanes), .wc_valid(wc_valid), .wc_warp(wc_warp),
 		.wc_op(wc_op), .wc_pc(wc_pc), .q_warp(q_warp), .q_exec(q_exec),
 		.q_killed(q_killed), .exec_last_grp(), .exec_pend(), .init_valid(init_valid), .init_warp(init_warp),
-		.init_mask(init_mask), .fl_init_valid(1'b0), .fl_init_warp(2'd0), .fl_init_mask(32'd0)
+		.init_mask(init_mask)
 	);
 
 	task fail;

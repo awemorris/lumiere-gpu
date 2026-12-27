@@ -48,9 +48,6 @@ module atg_su_sched_tb;
 	wire init_valid, init_valid_b;
 	wire [1:0] init_warp, init_warp_b;
 	wire [31:0] init_mask, init_mask_b;
-	wire fl_init_valid, fl_init_valid_b;
-	wire [1:0] fl_init_warp, fl_init_warp_b;
-	wire [31:0] fl_init_mask, fl_init_mask_b;
 	reg pt_ok = 1'b1;
 	reg xr_valid = 0;
 	reg [1:0] xr_warp = 0;
@@ -76,8 +73,7 @@ module atg_su_sched_tb;
 		.warp_ready(4'b1111),
 		.wc_valid(wc_valid), .wc_warp(wc_warp), .wc_op(wc_op), .wc_pc(wc_pc),
 		.q_warp(q_warp), .q_warp_rep(8'd0), .q_info(q_info), .init_valid(init_valid), .init_warp(init_warp),
-		.init_mask(init_mask), .fl_init_valid(fl_init_valid), .fl_init_warp(fl_init_warp),
-		.fl_init_mask(fl_init_mask), .pt_ok(pt_ok), .xr_valid(xr_valid), .xr_warp(xr_warp),
+		.init_mask(init_mask), .pt_ok(pt_ok), .xr_valid(xr_valid), .xr_warp(xr_warp),
 		.busy(busy)
 	);
 	atg_su_sched #(.NPHYS(8), .NWARPS(4), .NSU(2), .SU_INDEX(1), .FRAG_RESERVE(1), .GTO(0)) b (
@@ -90,8 +86,7 @@ module atg_su_sched_tb;
 		.warp_ready(4'b1111),
 		.wc_valid(1'b0), .wc_warp(2'd0), .wc_op(2'd0), .wc_pc(16'd0),
 		.q_warp(q_warp), .q_warp_rep(8'd0), .q_info(q_info_b), .init_valid(init_valid_b),
-		.init_warp(init_warp_b), .init_mask(init_mask_b), .fl_init_valid(fl_init_valid_b),
-		.fl_init_warp(fl_init_warp_b), .fl_init_mask(fl_init_mask_b), .pt_ok(1'b1), .xr_valid(1'b0),
+		.init_warp(init_warp_b), .init_mask(init_mask_b), .pt_ok(1'b1), .xr_valid(1'b0),
 		.xr_warp(2'd0), .busy(busy_b)
 	);
 
@@ -361,7 +356,7 @@ module atg_su_sched_tb;
 		fl_info = {16'd0, 1'b1, 16'h1234, 32'hFFFF0000};
 		q_warp = fl_slot;
 		#1;
-		if (!fl_init_valid || fl_init_mask !== 32'hF0F0F0F0)
+		if (!init_valid || init_mask !== 32'hF0F0F0F0)
 			fail("alloc fragment init");
 		@(negedge clk);
 		fl_go = 1'b0;
