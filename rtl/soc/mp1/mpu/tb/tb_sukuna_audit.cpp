@@ -176,5 +176,5 @@ int main(int argc, char **argv) {
   if (!done) { printf("TIMEOUT after %lu cycles\n", (unsigned long)cycles); return 3; }
   if (bad_bursts > 0) { printf("FAIL: %d bad cache-line bursts\n", bad_bursts); return 1; }
   printf("EXIT %lu (cycles %lu)\n", (unsigned long)exit_code, (unsigned long)cycles);
-  return (int)exit_code;
+  return (exit_code == 0) ? 0 : ((exit_code & 0xFFULL) ? static_cast<int>(exit_code & 0xFFULL) : 1);
 }

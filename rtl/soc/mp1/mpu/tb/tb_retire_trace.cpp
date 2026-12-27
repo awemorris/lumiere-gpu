@@ -586,7 +586,7 @@ int main(int argc, char **argv) {
                    i, e.kind, (unsigned long long)e.pc, e.rd,
                    (unsigned long long)e.val, (unsigned long long)e.addr);
     }
-    return static_cast<int>(exit_code);
+    return (exit_code & 0xFFULL) ? static_cast<int>(exit_code & 0xFFULL) : 1;
   }
   /* A5: Exit exact MA conservation */
   for (int h = 0; h < 2; h++) {

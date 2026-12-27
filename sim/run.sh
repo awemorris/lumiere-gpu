@@ -83,10 +83,11 @@ if [ "$SIM_TB_DIR" != "sim/tb" ]; then
 	all="$all $soc_tbs"
 fi
 LONG="atg_su_ids atg_su_ldswg atg_top_shade atg_top_cs atg_top_tex atg_top_msaa atg_top_core atg_top_raster atg_dc_tgen atg_top_fw atg_dc_fixed"
+DIAG="atg_su_exp_diag"
 QUICK="atg_top_tex atg_top_cs atg_top_fw atg_dc_tgen:+quick atg_top_core:+fmt_only"
 if [ "${1:-}" = -q ]; then
 	set -- $(for n in $all; do
-		case " $LONG " in *" $n "*) ;; *)
+		case " $LONG $DIAG " in *" $n "*) ;; *)
 			echo "$n"
 			case "$n" in
 				atg_su_opd_skip|atg_rx_frag_vz|atg_rx_frag_eds) echo "$n:ku" ;;
@@ -95,10 +96,12 @@ if [ "${1:-}" = -q ]; then
 	done) $QUICK
 elif [ $# -eq 0 ]; then
 	set -- $(for n in $all; do
-		echo "$n"
-		case "$n" in
-			atg_su_ids|atg_su_opd_skip|atg_rx_frag_vz|atg_rx_frag_eds) echo "$n:ku" ;;
-		esac
+		case " $DIAG " in *" $n "*) ;; *)
+			echo "$n"
+			case "$n" in
+				atg_su_ids|atg_su_opd_skip|atg_rx_frag_vz|atg_rx_frag_eds) echo "$n:ku" ;;
+			esac
+		;; esac
 	done)
 fi
 bsp_dir=
@@ -175,14 +178,21 @@ for ent in "$@"; do
 			fail=1
 			continue
 		fi
-		timeout "${SIM_TIMEOUT:-1500}" "$vobj/V${name}_tb" >"$log" 2>&1
+		rc=0
+		timeout "${SIM_TIMEOUT:-1500}" "$vobj/V${name}_tb" >"$log" 2>&1 || rc=$?
 		sync
 		t=$(($(date +%s) - t0))
-		if grep -Eq "^PASS ${name}(_tb)?($|[: ])" "$log" && ! grep -q 'FAIL\|ERROR' "$log"; then
+		if [ "$rc" -eq 0 ] && grep -Eq "^PASS ${name}(_tb)?($|[: ])" "$log" && ! grep -q 'FAIL\|ERROR' "$log"; then
 			echo "PASS $name${tag:+ ($tag)} (${t} s)"
 		else
 			grep 'FAIL\|ERROR' "$log" | head -20
-			echo "FAIL $name${tag:+ ($tag)} (${t} s, log $log)"
+			if [ "$rc" -eq 124 ]; then
+				echo "FAIL $name${tag:+ ($tag)} (TIMEOUT, rc=124, ${t} s, log $log)"
+			elif [ "$rc" -ne 0 ]; then
+				echo "FAIL $name${tag:+ ($tag)} (rc=$rc, ${t} s, log $log)"
+			else
+				echo "FAIL $name${tag:+ ($tag)} (${t} s, log $log)"
+			fi
 			fail=1
 		fi
 		continue
@@ -211,17 +221,39 @@ for ent in "$@"; do
 		continue
 	fi
 	# $args is split on purpose: one word per plusarg.
+	rc=0
 	timeout "${SIM_TIMEOUT:-1500}" vvp -n "$vvp_bin" +seed="${SEED:-1}" $args \
-		>"$log" 2>&1
+		>"$log" 2>&1 || rc=$?
 	sync
 	t=$(($(date +%s) - t0))
 	disp_args="${defines:+$defines }${args}"
 	disp_args=$(echo "$disp_args" | sed 's/^[ ]*//; s/[ ]*$//')
-	if grep -Eq "^PASS ${name}(_tb)?($|[: ])" "$log" && ! grep -q 'FAIL\|ERROR' "$log"; then
+	case " $DIAG " in
+		*" $name "*)
+			if [ "$rc" -eq 0 ] && ! grep -q 'FAIL\|ERROR' "$log"; then
+				echo "DIAG $name${disp_args:+ ($disp_args)} (${t} s, diagnostic only, not counted as PASS)"
+			elif [ "$rc" -eq 124 ]; then
+				echo "FAIL $name${disp_args:+ ($disp_args)} (TIMEOUT, rc=124, ${t} s, log $log)"
+				fail=1
+			else
+				grep 'FAIL\|ERROR' "$log" | head -20
+				echo "FAIL $name${disp_args:+ ($disp_args)} (rc=$rc, ${t} s, log $log)"
+				fail=1
+			fi
+			continue
+			;;
+	esac
+	if [ "$rc" -eq 0 ] && grep -Eq "^PASS ${name}(_tb)?($|[: ])" "$log" && ! grep -q 'FAIL\|ERROR' "$log"; then
 		echo "PASS $name${disp_args:+ ($disp_args)} (${t} s)"
 	else
 		grep 'FAIL\|ERROR' "$log" | head -20
-		echo "FAIL $name${disp_args:+ ($disp_args)} (${t} s, log $log)"
+		if [ "$rc" -eq 124 ]; then
+			echo "FAIL $name${disp_args:+ ($disp_args)} (TIMEOUT, rc=124, ${t} s, log $log)"
+		elif [ "$rc" -ne 0 ]; then
+			echo "FAIL $name${disp_args:+ ($disp_args)} (rc=$rc, ${t} s, log $log)"
+		else
+			echo "FAIL $name${disp_args:+ ($disp_args)} (${t} s, log $log)"
+		fi
 		fail=1
 	fi
 done

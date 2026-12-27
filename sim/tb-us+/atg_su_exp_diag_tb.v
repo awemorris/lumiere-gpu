@@ -176,7 +176,7 @@ module atg_su_exp_diag_tb;
 		end
 
 		$display("=== atg_su_exp_diag_tb finished ===");
-		$display("PASS atg_su_exp_diag");
+		$display("DIAG atg_su_exp_diag (diagnostic trace only, no checks)");
 		$finish;
 	end
 endmodule
