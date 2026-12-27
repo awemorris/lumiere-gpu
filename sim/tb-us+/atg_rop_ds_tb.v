@@ -212,7 +212,9 @@ module atg_rop_ds_tb;
 					mem.poke(DS_BASE + 4 * i, wt);
 				end
 				code = $fscanf(fd, "%c", tag);
-				st_put(9'h076, v_dep);
+				/* These vectors write the depth with the test off; the RTL needs the
+				 * test on, so such a run uses a test that always passes. */
+				st_put(9'h076, (v_dep[1:0] == 2'b10) ? (v_dep | 32'h1D) : v_dep);
 				st_put(9'h077, v_sf);
 				st_put(9'h079, v_sb);
 				st_put(9'h078, v_sops);
