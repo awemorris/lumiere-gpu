@@ -647,7 +647,24 @@ module atg_cpu_core #(
 				end
 			end
 
-			/* X stage (stalls with M1; retains redirect-done while stalled). */
+			/* X stage data registers (updated whenever X is not stalled). */
+			if (!m1_stall) begin
+				x_pc           <= d_pc;
+				x_rd           <= d_rd;
+				x_alu_op       <= d_alu_op_e;
+				x_op1          <= d_op1;
+				x_op2          <= d_op2;
+				x_imm          <= d_imm;
+				x_br_tgt       <= d_pc_imm;
+				x_mem_size     <= d_mem_size;
+				x_mem_unsigned <= d_mem_unsigned;
+				x_br_op        <= d_br_op;
+				x_muldiv_op    <= d_muldiv_op;
+				x_pc_out       <= d_pc_out;
+				x_illegal      <= d_illegal_e;
+			end
+
+			/* X stage control registers (stalls with M1; retains redirect-done while stalled). */
 			if (faulted || m1_do_fault) begin
 				x_valid      <= 1'b0;
 				x_use_rd     <= 1'b0;
@@ -661,55 +678,38 @@ module atg_cpu_core #(
 				x_redir_done <= 1'b0;
 			end else if (!m1_stall) begin
 				if (d_issue) begin
-					x_valid        <= 1'b1;
-					x_pc           <= d_pc;
-					x_rd           <= d_rd;
-					x_use_rd       <= d_use_rd_e;
-					x_alu_op       <= d_alu_op_e;
-					x_op1          <= d_op1;
-					x_op2          <= d_op2;
-					x_imm          <= d_imm;
-					x_br_tgt       <= d_pc_imm;
-					x_is_load      <= d_is_load_e;
-					x_is_store     <= d_is_store_e;
-					x_is_branch    <= d_is_branch_e;
-					x_is_jalr      <= d_is_jalr_e;
-					x_is_muldiv    <= d_is_muldiv_e;
-					x_mem_size     <= d_mem_size;
-					x_mem_unsigned <= d_mem_unsigned;
-					x_br_op        <= d_br_op;
-					x_muldiv_op    <= d_muldiv_op;
-					x_pc_out       <= d_pc_out;
-					x_illegal      <= d_illegal_e;
-					x_mis_jump     <= d_mis_jal;
-					x_st_late_w    <= d_st_late_w;
-					x_redir_done   <= 1'b0;
+					x_valid      <= 1'b1;
+					x_use_rd     <= d_use_rd_e;
+					x_is_load    <= d_is_load_e;
+					x_is_store   <= d_is_store_e;
+					x_is_branch  <= d_is_branch_e;
+					x_is_jalr    <= d_is_jalr_e;
+					x_is_muldiv  <= d_is_muldiv_e;
+					x_mis_jump   <= d_mis_jal;
+					x_st_late_w  <= d_st_late_w;
+					x_redir_done <= 1'b0;
 				end else if (d_do_mis_mret) begin
-					x_valid        <= 1'b1;
-					x_pc           <= d_pc;
-					x_rd           <= 5'd0;
-					x_use_rd       <= 1'b0;
-					x_is_load      <= 1'b0;
-					x_is_store     <= 1'b0;
-					x_is_branch    <= 1'b0;
-					x_is_jalr      <= 1'b0;
-					x_is_muldiv    <= 1'b0;
-					x_pc_out       <= 1'b0;
-					x_illegal      <= 1'b0;
-					x_mis_jump     <= 1'b1;
-					x_st_late_w    <= 1'b0;
-					x_redir_done   <= 1'b0;
+					x_valid      <= 1'b1;
+					x_use_rd     <= 1'b0;
+					x_is_load    <= 1'b0;
+					x_is_store   <= 1'b0;
+					x_is_branch  <= 1'b0;
+					x_is_jalr    <= 1'b0;
+					x_is_muldiv  <= 1'b0;
+					x_mis_jump   <= 1'b1;
+					x_st_late_w  <= 1'b0;
+					x_redir_done <= 1'b0;
 				end else begin
-					x_valid        <= 1'b0;
-					x_use_rd       <= 1'b0;
-					x_is_load      <= 1'b0;
-					x_is_store     <= 1'b0;
-					x_is_branch    <= 1'b0;
-					x_is_jalr      <= 1'b0;
-					x_is_muldiv    <= 1'b0;
-					x_mis_jump     <= 1'b0;
-					x_st_late_w    <= 1'b0;
-					x_redir_done   <= 1'b0;
+					x_valid      <= 1'b0;
+					x_use_rd     <= 1'b0;
+					x_is_load    <= 1'b0;
+					x_is_store   <= 1'b0;
+					x_is_branch  <= 1'b0;
+					x_is_jalr    <= 1'b0;
+					x_is_muldiv  <= 1'b0;
+					x_mis_jump   <= 1'b0;
+					x_st_late_w  <= 1'b0;
+					x_redir_done <= 1'b0;
 				end
 			end else if (x_take_redir) begin
 				x_redir_done <= 1'b1;
