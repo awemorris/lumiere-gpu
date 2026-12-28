@@ -358,10 +358,10 @@ Extended rendering capabilities, address widths, and pipeline flags are authorit
   Only the explicitly defined encodings are valid: `0x0` = 40-bit (1 TiB), `0x8` = 48-bit (256 TiB); all other 4-bit encodings are reserved.
   For valid encodings, $\text{PA\_BITS} = 40 + \text{raw}$. (Note: PA refers strictly to physical interconnect / PCIe bus addresses).
 - `[8] CAP_DUAL_SOURCE`: Dual-source color blend enabled (hardware mirror of `DEVICE_CAPS[5]`).
-- `[9] CAP_COARSE_SCAN`: Coarse 4x4 tile rasterizer acceleration present.
+- `[9] CAP_COARSE_SCAN`: Coarse tile rasterizer acceleration present (speed only; no result depends on it).
 - `[10] CAP_FAST_CLEAR`: Hardware fast clear metadata compression present.
 - `[11] CAP_LOGIC_OP`: LogicOp blending active.
-- `[12] CAP_EARLY_Z`: Hardware early depth testing and coarse Hi-Z rejection capability present (early rejection is permitted only for pipelines with `PSO.compute_lds_and_flags[20]` `fs_force_early_tests == 1`, §12.10.3).
+- `[12] CAP_EARLY_Z`: Hardware early depth testing and coarse Hi-Z rejection capability present (early rejection is permitted only for pipelines with `PSO.compute_lds_and_flags[20]` `fs_force_early_tests == 1`, §12.11). Early fragment tests themselves do not depend on this bit.
 - `[13]`: Reserved (reads 0; hardware cursor presence is reported in `CMD_QUERY_CAPS` Word 23`[18]` `HAS_CURSOR`).
 - `[14]`: Reserved (reads 0 in GHCI 1.x).
 - `[15] CAP_MRT_BLEND`: Independent per-target color blending supported.
@@ -370,7 +370,7 @@ Extended rendering capabilities, address widths, and pipeline flags are authorit
 - `[27:20] CAP_LDS_SIZE_KB`: Local Data Share capacity in KiB per Shader Unit (8-bit value, 0..255; large workgroup configurations and the GHCI 1.1 Vulkan 1.3 compliance profile require `>= 16` KiB).
 - `[28] CAP_FP16`: Half-precision 16-bit floating-point arithmetic supported (mirror of `DEVICE_CAPS[6]`).
 - `[29] CAP_SUBGROUP`: Native extended subgroup shuffle/vote/ballot instructions (`shfl`, `vote.any`, `vote.all`, `ballot`) supported. In GHCI 1.1, `SUBGROUP_BASIC` (`VK_SUBGROUP_FEATURE_BASIC_BIT`, fixed 32-lane warp with operand `102` `lane` and `fence` barrier) is **mandatory** whenever `NUM_SU > 0`, independent of `CAP_SUBGROUP` (§12.1, §12.2, §12.5).
-- `[30] CAP_CLIP_POLY`: Dedicated hardware polygon clipper present. When 1, primitives crossing clip boundaries are subdivided into polygons in hardware. When 0, guard-band bypass clipping is active (primitives crossing behind the camera near plane are culled or handled by software fallback).
+- `[30] CAP_CLIP_POLY`: Dedicated hardware polygon clipper present. When 1, primitives crossing clip boundaries are subdivided into polygons in hardware. When 0, the device has no polygon clipper: a line or triangle that would have to be cut is not drawn at all (§12.13).
 - `[31] CAP_BLT_SCALE`: Hardware 2D blitter scaling and unaligned byte window alignment supported. When 1, `CMD_BLIT` supports arbitrary resolution scaling. When 0, hardware blitter supports 1:1 direct rectangular copies and fills only, and scaling blits are delegated to 3D pipeline draw passes.
 
 **EXT_CAP_FEATURE2 (Capability Block Word 18, GHCI 1.1)**:
@@ -1188,9 +1188,9 @@ Dynamic viewport and scissor state updates without pipeline recompilation. GHCI 
     - `dword 2 + 6*i`: `y` (float, viewport upper-left Y)
     - `dword 3 + 6*i`: `width` (float, viewport width)
     - `dword 4 + 6*i`: `height` (float, viewport height; negative height flips Y per `VK_KHR_maintenance1`, §12.10.3)
-    - `dword 5 + 6*i`: `min_depth` (float, minimum depth bound in [0.0, 1.0])
+    - `dword 5 + 6*i`: `min_depth` (float, minimum depth bound in [0.0, 1.0]; may be greater than `max_depth`)
     - `dword 6 + 6*i`: `max_depth` (float, maximum depth bound in [0.0, 1.0])
-  - **Validation**: `header.dwords != 1 + 6 * count` raises `GHCI_FAULT_KIND_BAD_REG` (Kind 3). `first_viewport + count > MAX_VIEWPORTS` (where `MAX_VIEWPORTS = Word 15[7:4] + 1`), or `SET_COUNT == 1 && first_viewport != 0`, raises `GHCI_FAULT_KIND_INVALID_OP` (Kind 1).
+  - **Validation**: `header.dwords != 1 + 6 * count` raises `GHCI_FAULT_KIND_BAD_REG` (Kind 3). `first_viewport + count > MAX_VIEWPORTS` (where `MAX_VIEWPORTS = Word 15[7:4] + 1`), or `SET_COUNT == 1 && first_viewport != 0`, or a `min_depth` or `max_depth` outside `[0.0, 1.0]` (`-0.0` counts as `0.0`), raises `GHCI_FAULT_KIND_INVALID_OP` (Kind 1). `x`, `y`, `width`, and `height` are not checked (§12.13).
 
 - **`CMD_SET_SCISSOR` (`1 + 4 * count` dwords; `5` dwords = 20 bytes when `count == 1`)**:
   - `dword 0`: Header (`opcode = 0x25`, `dwords = 1 + 4 * count`):
@@ -1202,7 +1202,7 @@ Dynamic viewport and scissor state updates without pipeline recompilation. GHCI 
     - `dword 1 + 4*i`: `x` (int32, scissor upper-left X)
     - `dword 2 + 4*i`: `y` (int32, scissor upper-left Y)
     - `dword 3 + 4*i`: `width` (uint32, scissor box width)
-    - `dword 4 + 4*i`: `height` (uint32, scissor box height)
+    - `dword 4 + 4*i`: `height` (uint32, scissor box height). The edges `x + width` and `y + height` are formed without wrapping, so a very large `width` or `height` reaches beyond every render target
   - **Validation**: `header.dwords != 1 + 4 * count` raises `GHCI_FAULT_KIND_BAD_REG` (Kind 3). `first_scissor + count > MAX_VIEWPORTS`, or `SET_COUNT == 1 && first_scissor != 0`, raises `GHCI_FAULT_KIND_INVALID_OP` (Kind 1).
   - **Multi-Viewport / Multi-Scissor Indexing**: After reset or `CMD_BIND_SESSION`, `active_viewport_count = 1`, `active_scissor_count = 1`, and every viewport and scissor slot (`0..15`) is initialized to all-zero (`0, 0, 0, 0, 0.0f, 0.0f` / `0, 0, 0, 0`). `active_viewport_count` and `active_scissor_count` are independent. Selecting a never-written slot uses the all-zero rectangle (nothing is drawn). When a primitive shader exports `VIEWPORT_INDEX` (`0x006`, §12.10.3) with value $v$, hardware selects viewport $v$ if $v < \text{active\_viewport\_count}$ (else `0`) and scissor $v$ if $v < \text{active\_scissor\_count}$ (else `0`).
 
@@ -1213,7 +1213,7 @@ Overrides fine-grained dynamic pipeline parameters using tagged state IDs (fixed
 - `dword 1`: `state_id` (`GHCI_DYNAMIC_STATE_*`)
 - `dword 2..5`: Payload words according to `state_id`:
   - `0x01` (`GHCI_DYNAMIC_STATE_DEPTH_BIAS`, GHCI 1.0):
-    - `dword 2`: `depth_bias_constant` (float)
+    - `dword 2`: `depth_bias_constant` (float; the formula of the bias is in §12.13)
     - `dword 3`: `depth_bias_slope` (float)
     - `dword 4`: `depth_bias_clamp` (float)
     - `dword 5`: `reserved` (0)
@@ -2466,7 +2466,7 @@ Drivers querying GHCI 1.1 architectural limits use the following hardware parame
 | Subgroup width | 32 | Native SIMD warp width (`SUBGROUP_BASIC` mandatory in GHCI 1.1 when `NUM_SU > 0`) |
 | Max timeline semaphore value diff | `2^63 - 1` | Signed 64-bit `CMD_FENCE`/`CMD_WAIT_FENCE` arithmetic (exceeds Vulkan 1.2+ `>= 2^31 - 1`) |
 | Core cycle period (ns, informative) | `1.0e9 / GCLK_HZ` ns | Dynamically computed from `CMD_QUERY_CAPS` Word 7 (`GCLK_HZ`); `TIMESTAMP` period uses `TIMESTAMP_HZ` (Word 30, §3.2.3) |
-| Subpixel / Subtexel / Mipmap precision bits | `4` / `4` / `4` | 4 bits fixed-point precision (1/16 pixel/texel/LOD grid) |
+| Subpixel / Subtexel / Mipmap precision bits | `>= 4` / `4` / `4` | Fixed-point precision of window coordinates (§12.13; 8 bits in ATG3) / 1/16 texel / 1/16 LOD |
 | Max sampler LOD bias | `15.996` (`[-16.0, 15.996]`) | Signed 8.8 fixed-point `lod_bias_fx8` in `GhciSamplerDescriptor` |
 | Max framebuffer width / height | `MAX_TEX_EXTENT` (Word 27`[31:16]`) | `GhciRenderPassDesc.width/height` limited to `MAX_TEX_EXTENT` |
 | Max draw indexed index value | `2^32 - 1` | Full 32-bit `UINT32` index buffer (`fullDrawIndexUint32 = VK_TRUE`) |
@@ -2476,7 +2476,7 @@ Drivers querying GHCI 1.1 architectural limits use the following hardware parame
 
 **Vulkan Optional Base Features -> GHCI Source (Informative)**:
 - `wideLines`: Always supported (`lineWidthRange = [1.0, 15.9375]`).
-- `largePoints`: `VK_FALSE` in GHCI 1.1 (`pointSizeRange = [1.0, 1.0]`; `POINT_SIZE` `0x004` is ignored).
+- `largePoints`: `VK_FALSE` in GHCI 1.1 (`pointSizeRange = [1.0, 1.0]`; `POINT_SIZE` `0x004` is ignored). `pointClippingBehavior`: `VK_POINT_CLIPPING_BEHAVIOR_USER_CLIP_PLANES_ONLY`; a point is dropped by its `w` and `z` only, and its square is cut at the viewport and the scissor.
 - `depthClamp`: Always supported (`GhciPipelineState.flags[4]`).
 - `depthBiasClamp`: Always supported (`CMD_SET_DYNAMIC_STATE` `0x01`).
 - `fillModeNonSolid`: `EXT_CAP_FEATURE2[25]` (`CAP_FILL_MODE_NON_SOLID`; `GhciPipelineState.raster_state[4:3]` `LINE`/`POINT`).
@@ -2991,7 +2991,7 @@ Operand numbers have 7 bits:
 | 109-111 | `lidx` `lidy` `lidz` (local ID) |
 | 112 | `lidn` (local index) |
 | 113 | `prim` (primitive index in FS/GS/TCS/TES) |
-| 114 | `front` (front facing, a Boolean) |
+| 114 | `front` (front facing, a Boolean; true for points and lines) |
 | 115-117 | `nwgx` `nwgy` `nwgz` (workgroup counts: `group_count_*` for both `CMD_DISPATCH` and `CMD_DISPATCH_BASE`) |
 | 118 | `oneh2` (packed 1.0h, 1.0h: `0x3C003C00`) |
 | 119 | `mask` (quad-level initial `EXEC` in fragment warps, `1` for all 4 lanes of packed quads; for compute and vertex warps, the initial `EXEC`) |
@@ -3403,14 +3403,15 @@ Vertex shaders write output values to the Post-Transform Buffer (PT) using the `
   - **Direct Clip-space Position Access**: PT words $0..3$ store raw clip-space position components ($POS.x, y, z, w$). Fragment shaders can directly access $POS.w$ from PT Word 3 using `lda rd, GSI1_LDA(3, vtx)` without exporting $POS.w$ to varying space, preserving all 64 varying words ($w = 0..63$) exclusively for user attributes.
 
 - **Clip to Window Space Transformation**:
-  - Clip Volume: Standard GHCI clip bounds ($-w \le x, y \le w$ and $0 \le z \le w$).
+  - Clip Volume: $-w \le x, y \le w$ and $0 \le z \le w$. §12.13 gives the exact edges, which are whole pixels in $x$ and $y$.
   - Perspective Division: Normalized device coordinates $x_d = x/w$, $y_d = y/w$, $z_d = z/w$.
   - Viewport Mapping: Configured via `CMD_SET_VIEWPORT` (§7.3):
     $$x_w = \frac{\text{width}}{2} x_d + \left(x + \frac{\text{width}}{2}\right)$$
-    $$y_w = \frac{\text{height}}{2} y_d + \left(y + \frac{\text{height}}{2}\right) \quad (\text{or negated when height} < 0)$$
+    $$y_w = \frac{\text{height}}{2} y_d + \left(y + \frac{\text{height}}{2}\right)$$
+    A negative height goes into this formula as it is; nothing else is negated.
     $$z_w = \text{minDepth} + z_d \times (\text{maxDepth} - \text{minDepth})$$
-  - Depth Clamp (`PSO.flags[4] = 1`): Disables near/far plane clipping; rasterizer clamps resulting depth to $[\text{minDepth}, \text{maxDepth}]$.
-  - **Hardware Polygon Clipping (`CAP_CLIP_POLY`)**: Controlled by `EXT_CAP_FEATURE[30]` (`CAP_CLIP_POLY`). When 1, primitives crossing the clip boundaries are subdivided into polygons in hardware. When 0, hardware operates in guard-band bypass mode (primitives within the guard band pass directly to rasterization and viewport scissoring; primitives crossing behind the camera near plane are trivially rejected or handled by driver/geometry software fallback).
+  - Depth Clamp (`PSO.flags[4] = 1`): Disables near/far plane clipping; the depth that is tested and written is clamped to $[\text{minDepth}, \text{maxDepth}]$ (§12.13).
+  - **Hardware Polygon Clipping (`CAP_CLIP_POLY`)**: `EXT_CAP_FEATURE[30]`. §12.13 gives the clipping rules, with and without it.
   - **Non-Finite Vertex Positions (`NaN` / `±Inf`)**: If any vertex of a primitive exports a non-finite (`NaN` or `±Inf`) component in clip-space position (`POS.x..w`, targets `0x000..0x003`), the rasterization output for that primitive is **undefined** (it may be discarded or may produce arbitrary fragments), EXCEPT that hardware MUST NOT hang, MUST NOT raise a fault, and MUST NOT write outside the active scissor rectangle or render-target bounds.
 
 - **Primitive Assembly & Provoking Vertex**:
@@ -3423,15 +3424,15 @@ Before a fragment warp commences execution, the hardware rasterizer initializes 
 | Register | Contents | Description |
 | :--- | :--- | :--- |
 | `r0, r1, r2` | Barycentrics $b_0, b_1, b_2$ | Perspective-correct barycentric coordinates at pixel center (or sample location if `sample_shading` is enabled). For point primitives, `r0, r1` contain `PointCoord` ($s, t$), and `r2` is undefined. |
-| `r3` | Depth ($Z$) | Depth value at pixel center (clamped to $[0, 1]$ for 1 sample, unclamped for multisample). |
-| `r4, r5` | `FragCoord` ($X, Y$) | Window coordinates $(x + 0.5, y + 0.5)$. |
+| `r3` | Depth ($Z$) | Depth value at the same position as `r0..r2` (§12.11, §12.13). |
+| `r4, r5` | `FragCoord` ($X, Y$) | Window coordinates $(x + 0.5, y + 0.5)$, or the sample's position under `sample_shading`. |
 | `r6` | Sample Mask In | Coverage bitmask ($[3:0]$ for MSAA samples $0..3$). 0 for helper lanes. Without `CAP_MSAA` only bit 0 is used: `1` in a covered lane, `0` in a helper lane (bits `[31:1]` are `0`). Under `sample_shading` (`PSO.flags[11] == 1`), `r6` has a single bit set (the sample being shaded) and `r4, r5` hold that sample's position. |
-| `r7, r8, r9` | Centroid Barycentrics | Barycentrics evaluated at primitive centroid (valid only when `PSO.compute_lds_and_flags[16]` `fs_centroid` is 1). |
+| `r7, r8, r9` | Centroid Barycentrics | Barycentrics at the centroid (§12.11). Written only when `PSO.compute_lds_and_flags[16]` `fs_centroid` is 1, with any sample count; otherwise their contents are undefined. |
 
 - **Fragment Built-in Derivation**:
   - `HelperInvocation`: A lane is a helper when `r6 == 0` at entry or `killed` is true.
   - `FragCoord.w` and `noperspective`: `FragCoord.w = rcp(b0 * w0 + b1 * w1 + b2 * w2)` using `lda ... GSI1_LDA(3, k)` (`POS.w` from PT Word 3); `noperspective` interpolation weights are `b_k * w_k / (b0 * w0 + b1 * w1 + b2 * w2)`.
-  - `Layer` and `ViewportIndex`: In a fragment program, `lda` of PT word `68` returns the primitive's `LAYER` and of PT word `69` its `VIEWPORT_INDEX` (`0` when the last pre-rasterization stage exported none; the vertex selector `imm[1:0]` / `imm[11:9]` is ignored and assemblers write `0`; *erratum: ATG1 returns `0` for PT words `68` and `69`*). Under multiview (`view_mask != 0`), `view_idx` (operand `126`) provides the active view index.
+  - `Layer` and `ViewportIndex`: In a fragment program, `lda` of PT word `68` returns the primitive's `LAYER` and of PT word `69` its `VIEWPORT_INDEX` (`0` when the last pre-rasterization stage exported none; the vertex selector `imm[1:0]` / `imm[11:9]` is ignored and assemblers write `0`; *erratum: ATG1 returns `0` for PT words `68` and `69`*). Under multiview (`view_mask != 0`), `view_idx` (operand `126`) provides the active view index, and `lda` of PT word `68` returns the same number.
 
 - **Vertex Attribute Fetching via `lda` (Post-Transform Buffer Access)**:
   - Shaders read per-vertex varying outputs and clip-space position directly from the Post-Transform Buffer (PT) using the standard `lda rd, imm(rs1)` instruction (I-type, `custom-1 funct3 101`).
@@ -3514,7 +3515,7 @@ When enabled via `DEVICE_CAPS` (`CAP_MESH_SHADER`) or Capability Block Word 19 (
 ### 12.11 Multisampling
 
 With `DEVICE_CAPS[31]` (`CAP_MSAA`), the GPU rasterizes with 1, 2, or 4 samples per pixel.
-- **Sample Shading**: When `GhciPipelineState.flags[11]` (`sample_shading`) is 1, the rasterizer runs fragment shader invocations per covered sample location (with `FragCoord` and barycentrics computed at each sample). When `sample_shading` is 0, the fragment program executes once per pixel at pixel center (or centroid if `compute_lds_and_flags[16]` `fs_centroid` (PSO dw15 [16]) is set).
+- **Sample Shading**: When `GhciPipelineState.flags[11]` (`sample_shading`) is 1, the rasterizer runs fragment shader invocations per covered sample location (with `FragCoord` and barycentrics computed at each sample). When `sample_shading` is 0, the fragment program executes once per pixel. `r0..r5` are those of the pixel center; `compute_lds_and_flags[16]` `fs_centroid` (PSO dw15 [16]) adds `r7..r9` and changes none of the others.
 - **Autonomous State Programming**: In GHCI 1.x, the immutable Pipeline State Object (`GhciPipelineState`, §8.2) and Render Pass Descriptor (`GhciRenderPassDesc`, §8.4) are authoritative; sample count, centroid interpolation, alpha-to-coverage, and sample mask states are configured autonomously by the Command Processor upon `CMD_BEGIN_RENDER_PASS` and `CMD_BIND_PIPELINE`.
 - **Resource Descriptor Fields**: Texture and sampler fields follow `GhciTextureDescriptor` and `GhciSamplerDescriptor` (§8.3):
   - `GhciTextureDescriptor.mip_levels`: mip level count (`1..MAX_MIP_LEVELS`).
@@ -3526,8 +3527,8 @@ With `DEVICE_CAPS[31]` (`CAP_MSAA`), the GPU rasterizes with 1, 2, or 4 samples 
 **Sample locations.** The standard locations: with 1 sample (0.5, 0.5);
 with 2 samples, sample 0 (0.75, 0.75), sample 1 (0.25, 0.25);
 with 4 samples, sample 0 (0.375, 0.125), 1 (0.875, 0.375), 2 (0.125, 0.625), 3
-(0.625, 0.875) inside the pixel. A sample on an edge follows the same
-tie rule as a pixel centre.
+(0.625, 0.875) inside the pixel. A sample on an edge follows the
+tie rule of §12.13, as a pixel centre does.
 
 **Fragment program inputs and outputs** (GSI1; the rasterizer writes the
 registers before the warp starts):
@@ -3535,10 +3536,10 @@ registers before the warp starts):
 | Register | Contents |
 | --- | --- |
 | r0, r1, r2 | Barycentrics b0, b1, b2 at the pixel centre (or sample location if sample shading active), perspective-correct, relative to the original vertices |
-| r3 | Depth at the pixel centre (with 1 sample clamped to [0, 1]; with 2 or 4 samples not clamped) |
-| r4, r5 | x + 0.5, y + 0.5 (FragCoord) |
-| r6 | The sample mask in: bit s = sample s covered, after the sample mask test (bit 0 with 1 sample); 0 in helper lanes. Without `DEVICE_CAPS[31]` (`CAP_MSAA`), only bit 0 is used: `1` in a covered lane, `0` in a helper lane (bits `[31:1]` are `0`) |
-| r7, r8, r9 | With `fs_centroid` (`PSO dw15 [16]`): b0, b1, b2 at the centroid: the pixel centre when it is inside the primitive, otherwise the covered sample of the lowest index |
+| r3 | Depth at the pixel centre (or sample location if sample shading active), with the depth bias. It may lie outside the depth range of the viewport. With depth clamp and 1 sample it is limited to [0, 1], otherwise it may lie outside [0, 1] too; a program that needs FragCoord.z clamps it to [0, 1] |
+| r4, r5 | x + 0.5, y + 0.5 (FragCoord), or the sample's position if sample shading active |
+| r6 | The sample mask in: bit s = sample s covered, after the sample mask test and, with `fs_force_early_tests`, only the samples that passed the early tests (bit 0 with 1 sample); 0 in helper lanes. With sample shading, only the bit of the sample being shaded. Without `DEVICE_CAPS[31]` (`CAP_MSAA`), only bit 0 is used: `1` in a covered lane, `0` in a helper lane (bits `[31:1]` are `0`) |
+| r7, r8, r9 | With `fs_centroid` (`PSO dw15 [16]`): b0, b1, b2 at the centroid: the pixel centre when it is inside the primitive or the lane is a helper, otherwise the sample of the lowest index that r6 has. With sample shading they equal r0, r1, r2 |
 
 Export targets of a fragment warp: 0x100 + c COLOR0 component c, 0x104
 DEPTH (the same depth for every sample), **0x105 SAMPLE_MASK** (the last
@@ -3592,8 +3593,8 @@ Multi-Render-Target (MRT) exports up to 8 attachments are part of core hardware 
   attachment some lane exported, a covered lane that exported another
   target but not this attachment writes undefined values.
 - **Inputs of a point's fragment warp**: r0 and r1 hold PointCoord (s, t)
-  = (1/2 + x_p - x_f, 1/2 + y_p - y_f) at the pixel centre (x_p, y_p) for
-  the vertex at (x_f, y_f) (points of size 1); r2 has no meaning. A
+  = (1/2 + x_p - x_f, 1/2 + y_p - y_f) at the pixel centre (or sample
+  location if sample shading active) (x_p, y_p) for the vertex at (x_f, y_f) (points of size 1); r2 is undefined. A
   compiler that builds the program of a pipeline drawing points reads the
   inputs of vertex 0 with `lda` and does not interpolate them.
 - **Inputs of a line's fragment warp**: as a triangle's, with b2 = 0 up
@@ -3603,6 +3604,59 @@ Multi-Render-Target (MRT) exports up to 8 attachments are part of core hardware 
   rd..rd+3.
 - **Integer & Float Render Target Packing (`CAP_ROP_PACK`):**
   When `DEVICE_CAPS[26]` (`CAP_ROP_PACK`) is 1, hardware supports render-target packing for non-blended integer (`UINT`, `SINT`) and 32-bit floating-point attachments. When `CAP_ROP_PACK == 0`, these formats are unsupported as color attachments (`FMT_OPTIMAL` clears `COLOR_ATTACHMENT` for them).
+
+### 12.13 Rasterization
+
+The rules below apply to every point, line, and triangle that §8.2 forms, in this order. "Vertex `0`..`2`" are the vertices of §8.2.
+
+**Clipping**
+
+- **Depth planes**: Without depth clamp (`PSO.flags[4] == 0`) the part of a primitive with `z < 0` or `z > w` is cut off; the planes themselves are inside. With depth clamp nothing is cut by `z`.
+- **`w`**: The part with `w <= 0` is always cut off. A device may also cut off the part below a small positive limit (`2^-16` in ATG3).
+- **`x` and `y`**: Nothing is drawn outside the rectangle of the viewport. Its four edges, `x` to `x + width` and `y` to `y + height`, have no subpixel precision: a device may move each of them down to a whole pixel (drivers report `viewportSubPixelBits = 0`). This also cuts a wide line or a point that reaches over the edge; no primitive draws outside its viewport.
+- **New vertices**: Where a primitive is cut, the depth and the weights of the original vertices are interpolated linearly in clip space. Two primitives that share an edge get the same new vertex on it, so no gap opens between them.
+- **Points**: A point is drawn or dropped as a whole by `w` and `z`; its square is then cut by the rectangle of the viewport.
+- **Without `CAP_CLIP_POLY`**: A line or triangle is drawn only when no vertex would have to be cut off by `w` or `z` and every vertex has `|x| <= 4w` and `|y| <= 4w`, with a viewport of at most 4096 x 4096 pixels whose center is at most 6144 from the origin in `x` and `y`. Otherwise it is dropped as a whole. Points are not affected. The device does not report a dropped primitive, so a driver that needs correct clipping must use a device with `CAP_CLIP_POLY`.
+- **Invalid viewports**: A width or height of `0` draws nothing. A negative width, and any value that is infinite or NaN, gives undefined fragments, but only inside the scissor rectangle and the attachments.
+
+**Window coordinates**
+
+- The position is divided by `w` and mapped by the viewport (§12.10.3) in fp32, one correctly rounded operation at a time. A denormal operand or result may be taken as `0`.
+- `x` and `y` are then rounded to the nearest subpixel position (ties to even); facing, coverage, depth, and the barycentrics all use the rounded position. The number of subpixel bits is in §8.6.
+
+**Facing and culling**
+
+- A triangle is counterclockwise when its vertices `0`, `1`, `2` turn counterclockwise on the screen, `y` pointing down. A negative viewport height therefore reverses the facing.
+- A triangle of area `0` after the rounding draws nothing. When a triangle was cut, facing and area may be taken from each piece; only a triangle thinner than a subpixel can then show a piece with the other facing.
+- Points and lines are always front facing and are never culled.
+
+**Coverage**
+
+- **Triangles**: A sample is covered when it is inside the triangle. A sample exactly on an edge is covered when the edge is a left edge (the inside is to its right) or a horizontal top edge (the inside is below it). Two triangles that share an edge never cover the same sample, and no sample on the edge is missed.
+- **Lines**: Always drawn as a parallelogram, with any sample count (drivers report `strictLines = false`). When `|dx| >= |dy|`, its corners are the two end points moved by half the line width up and down; otherwise, left and right. The ends are thus vertical or horizontal, and the width is measured along `y` or `x`, not across the line. The rule for edges is that of triangles.
+- **Line width**: Rounded to the nearest 1/256 pixel after the clamp of §8.2 and §7.3. Half of it is rounded down to 1/256 pixel.
+- **Points**: The square of size `1` around the rounded position, with the rule for edges of triangles. `POINT_SIZE` (`0x004`) is ignored.
+- **Limits**: A sample is kept only when its pixel is inside the scissor rectangle, the rectangle of the viewport, and the framebuffer. The render area is not used (§8.4). `sample_mask` applies with every sample count, bit `0` with one sample. A quad in which nothing is left runs no fragment program.
+- Conservative rasterization and programmable sample locations are not supported.
+
+**Depth**
+
+- The depth of a sample is the plane through the three vertices at the position of the sample, plus the bias.
+- **Depth bias** (triangles only): `o = m * slope + r * constant`. `m` is the larger of `|dz/dx|` and `|dz/dy|` of the plane. `r` is `2^-16` for `D16`, `2^-24` for `X8D24` and `D24S8`, and `2^(e - 23)` for `D32_SFLOAT` and `D32_SFLOAT_S8_UINT`, where `e` is the exponent of the largest `|z|` of the three window depths. A triangle that was cut may take `m` and `e` from each piece on its own, so the bias of a `D32` format can change by a power of two from one piece to the next. A positive `depth_bias_clamp` limits `o` from above, a negative one from below, and `0` does not limit it. When one of the three values is infinite or NaN, the depth is undefined.
+- **Range**: With depth clamp, the depth that is tested and written is limited to the range between `min_depth` and `max_depth`, whichever is larger. Without depth clamp it is not limited: the bias, or a pixel center that is not covered, can move it out of `[0, 1]`. A `UNORM` attachment then takes the nearest end of `[0, 1]`, and a `D32_SFLOAT` attachment keeps the value.
+- **Repeatable depth**: Two draws of the same triangle give the same depth, bit for bit, when the state that §12.13 uses is the same. A different scissor rectangle or framebuffer size, and sample shading in only one of the two pipelines, may change the last bits. A driver or application that compares with `EQUAL` between passes keeps these the same.
+- The fragment tests use this depth unless the program exports `DEPTH`. A program that changes `r3` does not change it.
+
+**Barycentrics**
+
+- `b0`, `b1`, `b2` belong to the original vertices `0`, `1`, `2`, also after clipping. They are computed in fp32, `b2` as `(1 - b0) - b1`. Outside the primitive (helper lanes, and pixel centers that are not covered) they continue on the same plane, so they can be negative.
+- For a line, the values change only along the longer of `x` and `y`.
+- A primitive that is cut, and a line, may be drawn in pieces. No sample is covered by two of them, but a pixel on the border of two pieces runs the fragment program once for each, with the samples of that piece in `r6` (with one sample, once as a covered pixel and possibly once more as a helper). "Inside the primitive" in the centroid rule of §12.11 then means inside the piece.
+- Registers that this specification does not define for a primitive or pipeline have undefined contents.
+
+**Order**
+
+- A warp holds quads of one primitive only, at most 8. The order of the quads within a primitive is not defined; with sample shading, the samples of one quad run in the order of their indices, from the lowest. The results in the attachments are those of primitive order.
 
 13. The display subsystem (DSQ, modes, events, I2C, and boot display)
 -----------------------------------------------------------------------
