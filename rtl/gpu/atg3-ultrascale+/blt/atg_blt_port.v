@@ -29,7 +29,8 @@
 module atg_blt_port #(
 	parameter ADDR_W = 32,
 	parameter LINE_BYTES = 32,
-	parameter LINE_SHIFT = 5	/* log2(LINE_BYTES) */
+	parameter LINE_SHIFT = 5,	/* log2(LINE_BYTES) */
+	parameter ENABLE_BLEND = 1
 ) (
 	input wire clk,
 	input wire rst_n,
@@ -56,7 +57,7 @@ module atg_blt_port #(
 `endif
 	output reg [LINE_BYTES*8-1:0] buf0,
 	output reg [LINE_BYTES*8-1:0] buf1,
-	output reg [LINE_BYTES*8-1:0] bufd,
+	output wire [LINE_BYTES*8-1:0] bufd,
 	/* The AMB port */
 	output reg req_valid,
 	input wire req_ready,
@@ -133,10 +134,9 @@ module atg_blt_port #(
 `ifdef SYNTH_KINTEX7
 	localparam NUM_SLICES = (LINE_BYTES * 8) / 16;
 
-	wire ce_b0_root, ce_b1_root, ce_bd_root;
+	wire ce_b0_root, ce_b1_root;
 	LUT5 #(.INIT(32'h00000002)) u_root_b0 (.I0(rsp_valid), .I1(rsp_write), .I2(rsp_tag[0]), .I3(rsp_tag[1]), .I4(rsp_inhibit), .O(ce_b0_root));
 	LUT5 #(.INIT(32'h00000020)) u_root_b1 (.I0(rsp_valid), .I1(rsp_write), .I2(rsp_tag[0]), .I3(rsp_tag[1]), .I4(rsp_inhibit), .O(ce_b1_root));
-	LUT5 #(.INIT(32'h00002200)) u_root_bd (.I0(rsp_valid), .I1(rsp_write), .I2(rsp_tag[0]), .I3(rsp_tag[1]), .I4(rsp_inhibit), .O(ce_bd_root));
 
 	wire iss_lo_root, iss_hi_root;
 	LUT1 #(.INIT(2'b10)) u_iss_lo (.I0(i_write), .O(iss_lo_root));
@@ -147,12 +147,10 @@ module atg_blt_port #(
 		for (si = 0; si < NUM_SLICES; si = si + 1) begin : g_buf_slice
 			wire ce_b0;
 			wire ce_b1;
-			wire ce_bd;
 			wire ce_iss;
 
 			LUT1 #(.INIT(2'b10)) u_buf_b0 (.I0(ce_b0_root), .O(ce_b0));
 			LUT1 #(.INIT(2'b10)) u_buf_b1 (.I0(ce_b1_root), .O(ce_b1));
-			LUT1 #(.INIT(2'b10)) u_buf_bd (.I0(ce_bd_root), .O(ce_bd));
 			LUT1 #(.INIT(2'b10)) u_buf_iss (.I0(si < 8 ? iss_lo_root : iss_hi_root), .O(ce_iss));
 
 			always @(posedge clk) begin
@@ -160,11 +158,25 @@ module atg_blt_port #(
 					buf0[si*16 +: 16] <= rsp_rdata[si*16 +: 16];
 				if (ce_b1)
 					buf1[si*16 +: 16] <= rsp_rdata[si*16 +: 16];
-				if (ce_bd)
-					bufd[si*16 +: 16] <= rsp_rdata[si*16 +: 16];
 				if (ce_iss)
 					req_wdata[si*16 +: 16] <= i_wdata[si*16 +: 16];
 			end
+		end
+		if (ENABLE_BLEND != 0) begin : g_bufd
+			wire ce_bd_root;
+			reg [LINE_BYTES*8-1:0] bufd_r;
+			LUT5 #(.INIT(32'h00002200)) u_root_bd (.I0(rsp_valid), .I1(rsp_write), .I2(rsp_tag[0]), .I3(rsp_tag[1]), .I4(rsp_inhibit), .O(ce_bd_root));
+			for (si = 0; si < NUM_SLICES; si = si + 1) begin : g_bd_slice
+				wire ce_bd;
+				LUT1 #(.INIT(2'b10)) u_buf_bd (.I0(ce_bd_root), .O(ce_bd));
+				always @(posedge clk) begin
+					if (ce_bd)
+						bufd_r[si*16 +: 16] <= rsp_rdata[si*16 +: 16];
+				end
+			end
+			assign bufd = bufd_r;
+		end else begin : g_no_bufd
+			assign bufd = {LINE_BYTES*8{1'b0}};
 		end
 	endgenerate
 
@@ -180,10 +192,9 @@ module atg_blt_port #(
 `elsif SYNTH_KINTEX_ULTRASCALE
 	localparam NUM_SLICES = (LINE_BYTES * 8) / 16;
 
-	wire ce_b0_root, ce_b1_root, ce_bd_root;
+	wire ce_b0_root, ce_b1_root;
 	LUT5 #(.INIT(32'h00000002)) u_root_b0 (.I0(rsp_valid), .I1(rsp_write), .I2(rsp_tag[0]), .I3(rsp_tag[1]), .I4(rsp_inhibit), .O(ce_b0_root));
 	LUT5 #(.INIT(32'h00000020)) u_root_b1 (.I0(rsp_valid), .I1(rsp_write), .I2(rsp_tag[0]), .I3(rsp_tag[1]), .I4(rsp_inhibit), .O(ce_b1_root));
-	LUT5 #(.INIT(32'h00002200)) u_root_bd (.I0(rsp_valid), .I1(rsp_write), .I2(rsp_tag[0]), .I3(rsp_tag[1]), .I4(rsp_inhibit), .O(ce_bd_root));
 
 	wire iss_lo_root, iss_hi_root;
 	assign iss_lo_root = i_write;
@@ -194,12 +205,10 @@ module atg_blt_port #(
 		for (si = 0; si < NUM_SLICES; si = si + 1) begin : g_buf_slice
 			wire ce_b0;
 			wire ce_b1;
-			wire ce_bd;
 			wire ce_iss;
 
 			assign ce_b0 = ce_b0_root;
 			assign ce_b1 = ce_b1_root;
-			assign ce_bd = ce_bd_root;
 			assign ce_iss = si < 8 ? iss_lo_root : iss_hi_root;
 
 			always @(posedge clk) begin
@@ -207,11 +216,21 @@ module atg_blt_port #(
 					buf0[si*16 +: 16] <= rsp_rdata[si*16 +: 16];
 				if (ce_b1)
 					buf1[si*16 +: 16] <= rsp_rdata[si*16 +: 16];
-				if (ce_bd)
-					bufd[si*16 +: 16] <= rsp_rdata[si*16 +: 16];
 				if (ce_iss)
 					req_wdata[si*16 +: 16] <= i_wdata[si*16 +: 16];
 			end
+		end
+		if (ENABLE_BLEND != 0) begin : g_bufd
+			wire ce_bd_root;
+			reg [LINE_BYTES*8-1:0] bufd_r;
+			LUT5 #(.INIT(32'h00002200)) u_root_bd (.I0(rsp_valid), .I1(rsp_write), .I2(rsp_tag[0]), .I3(rsp_tag[1]), .I4(rsp_inhibit), .O(ce_bd_root));
+			always @(posedge clk) begin
+				if (ce_bd_root)
+					bufd_r <= rsp_rdata;
+			end
+			assign bufd = bufd_r;
+		end else begin : g_no_bufd
+			assign bufd = {LINE_BYTES*8{1'b0}};
 		end
 	endgenerate
 
@@ -272,11 +291,29 @@ module atg_blt_port #(
 			case (rsp_tag[1:0])
 			2'd0: buf0 <= rsp_rdata;
 			2'd1: buf1 <= rsp_rdata;
-			default: bufd <= rsp_rdata;
+			default: ;
 			endcase
 		end
 `endif
 	end
+
+`ifdef SYNTH_KINTEX7
+`elsif SYNTH_KINTEX_ULTRASCALE
+`elsif SYNTH_ASIC
+`else
+	generate
+		if (ENABLE_BLEND != 0) begin : g_bufd
+			reg [LINE_BYTES*8-1:0] bufd_r;
+			always @(posedge clk) begin
+				if (rsp_rd && rsp_tag[1])
+					bufd_r <= rsp_rdata;
+			end
+			assign bufd = bufd_r;
+		end else begin : g_no_bufd
+			assign bufd = {LINE_BYTES*8{1'b0}};
+		end
+	endgenerate
+`endif
 
 `ifdef SYNTH_KINTEX7
 `elsif SYNTH_KINTEX_ULTRASCALE
@@ -344,12 +381,23 @@ module atg_blt_port #(
 			localparam integer BG = gbf_sl / 4;
 			wire ce_b0 = grp_rd_b0[BG] && rd_act_sl[gbf_sl];
 			wire ce_b1 = grp_rd_b1[BG] && rd_act_sl[gbf_sl];
-			wire ce_bd = grp_rd_bd[BG] && rd_act_sl[gbf_sl];
 			always @(posedge clk) begin
 				if (ce_b0) buf0[gbf_sl*BUF_SL_BITS +: BUF_SL_BITS] <= rsp_rdata[gbf_sl*BUF_SL_BITS +: BUF_SL_BITS];
 				if (ce_b1) buf1[gbf_sl*BUF_SL_BITS +: BUF_SL_BITS] <= rsp_rdata[gbf_sl*BUF_SL_BITS +: BUF_SL_BITS];
-				if (ce_bd) bufd[gbf_sl*BUF_SL_BITS +: BUF_SL_BITS] <= rsp_rdata[gbf_sl*BUF_SL_BITS +: BUF_SL_BITS];
 			end
+		end
+		if (ENABLE_BLEND != 0) begin : g_bufd
+			reg [LINE_BYTES*8-1:0] bufd_r;
+			for (gbf_sl = 0; gbf_sl < NUM_BUF_SL; gbf_sl = gbf_sl + 1) begin : g_bd_slice
+				localparam integer BG = gbf_sl / 4;
+				wire ce_bd = grp_rd_bd[BG] && rd_act_sl[gbf_sl];
+				always @(posedge clk) begin
+					if (ce_bd) bufd_r[gbf_sl*BUF_SL_BITS +: BUF_SL_BITS] <= rsp_rdata[gbf_sl*BUF_SL_BITS +: BUF_SL_BITS];
+				end
+			end
+			assign bufd = bufd_r;
+		end else begin : g_no_bufd
+			assign bufd = {LINE_BYTES*8{1'b0}};
 		end
 	endgenerate
 
