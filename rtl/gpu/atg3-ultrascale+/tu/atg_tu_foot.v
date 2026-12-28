@@ -1187,7 +1187,7 @@ module atg_tu_foot #(
 	wire kp_clk = (LAT >= 3) ? clk : 1'b0;
 	generate
 	if (ENABLE_3D_CUBE) begin : g_kp
-		am_mul #(.AW(32), .BW(16), .LAT(KP_LAT)) u_kp (.clk(kp_clk), .en(en), .a(s1_plane), .b(s1_k), .p(kp));
+		am_mul_us #(.AW(32), .BW(16), .LAT(KP_LAT)) u_kp (.clk(kp_clk), .en(en), .a(s1_plane), .b(s1_k), .p(kp));
 	end else begin : g_no_kp
 		assign kp = 48'd0;
 	end
@@ -1203,8 +1203,8 @@ module atg_tu_foot #(
 		for (gt1 = 0; gt1 < NT; gt1 = gt1 + 1) begin : g_s1a
 			wire [15:0] s1_tj_mw = (LAT >= 1) ? r0_tj_m[gt1] : tj_m_s0[gt1];
 			wire [2:0]  s1_tf_w  = (LAT >= 1) ? r0_tf[gt1]   : tf_s0[gt1];
-			am_mul #(.AW(32), .BW(3), .LAT(M_LAT)) u_fs (.clk(m_clk), .en(en), .a(s1_stride), .b(s1_tf_w), .p(fs_comb[gt1]));
-			am_mul #(.AW(16), .BW(17), .LAT(M_LAT)) u_m (.clk(m_clk), .en(en), .a(s1_tj_mw),
+			am_mul_us #(.AW(32), .BW(3), .LAT(M_LAT)) u_fs (.clk(m_clk), .en(en), .a(s1_stride), .b(s1_tf_w), .p(fs_comb[gt1]));
+			am_mul_us #(.AW(16), .BW(17), .LAT(M_LAT)) u_m (.clk(m_clk), .en(en), .a(s1_tj_mw),
 				.b(s1_bm), .p(m_comb[gt1]));
 		end
 		for (gt1 = NT; gt1 < 4; gt1 = gt1 + 1) begin : g_s1a_off
@@ -1218,7 +1218,7 @@ module atg_tu_foot #(
 		assign fs_comb[2] = 35'd0;
 		assign fs_comb[3] = 35'd0;
 		wire [15:0] s1_tj_mrow0 = (LAT >= 1) ? r0_tj_m[0] : tj_m_s0[0];
-		am_mul #(.AW(16), .BW(17), .LAT(M_LAT)) u_m0 (.clk(m_clk), .en(en), .a(s1_tj_mrow0),
+		am_mul_us #(.AW(16), .BW(17), .LAT(M_LAT)) u_m0 (.clk(m_clk), .en(en), .a(s1_tj_mrow0),
 			.b(s1_bm), .p(m_comb[0]));
 		assign m_comb[1] = 33'd0;
 		assign m_comb[2] = 33'd0;
@@ -1231,9 +1231,9 @@ module atg_tu_foot #(
 		wire [15:0] s1_tj_mrow0 = (LAT >= 1) ? r0_tj_m[0] : tj_m_s0[0];
 		wire [15:0] s1_tj_mrow1 = (LAT >= 1) ? r0_tj_m[2] : tj_m_s0[2];
 		wire [32:0] m_comb_row0, m_comb_row1;
-		am_mul #(.AW(16), .BW(17), .LAT(M_LAT)) u_m0 (.clk(m_clk), .en(en), .a(s1_tj_mrow0),
+		am_mul_us #(.AW(16), .BW(17), .LAT(M_LAT)) u_m0 (.clk(m_clk), .en(en), .a(s1_tj_mrow0),
 			.b(s1_bm), .p(m_comb_row0));
-		am_mul #(.AW(16), .BW(17), .LAT(M_LAT)) u_m1 (.clk(m_clk), .en(en), .a(s1_tj_mrow1),
+		am_mul_us #(.AW(16), .BW(17), .LAT(M_LAT)) u_m1 (.clk(m_clk), .en(en), .a(s1_tj_mrow1),
 			.b(s1_bm), .p(m_comb_row1));
 		assign m_comb[0] = m_comb_row0;
 		assign m_comb[1] = m_comb_row0;

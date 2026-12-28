@@ -95,7 +95,7 @@ module am_fp_mul #(
 	generate
 		if (LAT == 0) begin : g_lat0
 			wire [47:0] p0;
-			am_mul #(.AW(24), .BW(24), .LAT(0)) u_p0 (.clk(clk), .en(1'b1), .a(ma1_w), .b(mb1_w), .p(p0));
+			am_mul_us #(.AW(24), .BW(24), .LAT(0)) u_p0 (.clk(clk), .en(1'b1), .a(ma1_w), .b(mb1_w), .p(p0));
 
 			assign v1 = i_valid;
 			assign sp1 = sp1_w;
@@ -157,7 +157,7 @@ module am_fp_mul #(
 			assign mb1 = r_mb1;
 
 			wire [47:0] p_mul;
-			am_mul #(.AW(24), .BW(24), .LAT(1)) u_p1 (.clk(clk), .en(1'b1), .a(ma1), .b(mb1), .p(p_mul));
+			am_mul_us #(.AW(24), .BW(24), .LAT(1)) u_p1 (.clk(clk), .en(1'b1), .a(ma1), .b(mb1), .p(p_mul));
 
 			reg r_v2;
 			reg r_sp2, r_s2;

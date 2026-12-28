@@ -124,20 +124,20 @@ module atg_tu_tcrd #(
 	wire signed [38:0] pu_lo, pu_hi, pv_lo, pv_hi;
 	wire [38:0] pu_sum, pv_sum;
 	wire pu_sum_co_unused, pv_sum_co_unused;
-	am_mul #(.AW(30), .BW(9), .SIGNED(1), .LAT(MLAT)) u_pu_lo (.clk(mclk), .en(en), .a(in_nu), .b({1'b0, wl[7:0]}),  .p(pu_lo));
-	am_mul #(.AW(30), .BW(9), .SIGNED(1), .LAT(MLAT)) u_pu_hi (.clk(mclk), .en(en), .a(in_nu), .b({1'b0, wl[15:8]}), .p(pu_hi));
+	am_mul_us #(.AW(30), .BW(9), .SIGNED(1), .LAT(MLAT)) u_pu_lo (.clk(mclk), .en(en), .a(in_nu), .b({1'b0, wl[7:0]}),  .p(pu_lo));
+	am_mul_us #(.AW(30), .BW(9), .SIGNED(1), .LAT(MLAT)) u_pu_hi (.clk(mclk), .en(en), .a(in_nu), .b({1'b0, wl[15:8]}), .p(pu_hi));
 	am_add #(.W(39)) u_pu_sum (.a({{8{pu_lo[38]}}, pu_lo[38:8]}), .b(pu_hi), .ci(1'b0), .s(pu_sum), .co(pu_sum_co_unused));
-	am_mul #(.AW(30), .BW(9), .SIGNED(1), .LAT(MLAT)) u_pv_lo (.clk(mclk), .en(en), .a(in_nv), .b({1'b0, hl[7:0]}),  .p(pv_lo));
-	am_mul #(.AW(30), .BW(9), .SIGNED(1), .LAT(MLAT)) u_pv_hi (.clk(mclk), .en(en), .a(in_nv), .b({1'b0, hl[15:8]}), .p(pv_hi));
+	am_mul_us #(.AW(30), .BW(9), .SIGNED(1), .LAT(MLAT)) u_pv_lo (.clk(mclk), .en(en), .a(in_nv), .b({1'b0, hl[7:0]}),  .p(pv_lo));
+	am_mul_us #(.AW(30), .BW(9), .SIGNED(1), .LAT(MLAT)) u_pv_hi (.clk(mclk), .en(en), .a(in_nv), .b({1'b0, hl[15:8]}), .p(pv_hi));
 	am_add #(.W(39)) u_pv_sum (.a({{8{pv_lo[38]}}, pv_lo[38:8]}), .b(pv_hi), .ci(1'b0), .s(pv_sum), .co(pv_sum_co_unused));
 	assign pu_w = pu_sum[38:8];
 	assign pv_w = pv_sum[38:8];
 	assign pu   = {pu_w, pu_sum[7:0], pu_lo[7:0]};
 	assign pv   = {pv_w, pv_sum[7:0], pv_lo[7:0]};
 `else
-	am_mul #(.AW(30), .BW(17), .SIGNED(1), .LAT(MLAT)) u_pu (.clk(mclk), .en(en), .a(in_nu), .b({1'b0, wl}),
+	am_mul_us #(.AW(30), .BW(17), .SIGNED(1), .LAT(MLAT)) u_pu (.clk(mclk), .en(en), .a(in_nu), .b({1'b0, wl}),
 		.p(pu));
-	am_mul #(.AW(30), .BW(17), .SIGNED(1), .LAT(MLAT)) u_pv (.clk(mclk), .en(en), .a(in_nv), .b({1'b0, hl}),
+	am_mul_us #(.AW(30), .BW(17), .SIGNED(1), .LAT(MLAT)) u_pv (.clk(mclk), .en(en), .a(in_nv), .b({1'b0, hl}),
 		.p(pv));
 	assign pu_w = pu[46:16];
 	assign pv_w = pv[46:16];
@@ -148,19 +148,19 @@ module atg_tu_tcrd #(
 		wire signed [38:0] pw_lo, pw_hi;
 		wire [38:0] pw_sum;
 		wire pw_sum_co_unused;
-		am_mul #(.AW(30), .BW(9), .SIGNED(1), .LAT(MLAT)) u_pw_lo (.clk(mclk), .en(en), .a(in_nw), .b({1'b0, dl[7:0]}),  .p(pw_lo));
-		am_mul #(.AW(30), .BW(9), .SIGNED(1), .LAT(MLAT)) u_pw_hi (.clk(mclk), .en(en), .a(in_nw), .b({1'b0, dl[15:8]}), .p(pw_hi));
+		am_mul_us #(.AW(30), .BW(9), .SIGNED(1), .LAT(MLAT)) u_pw_lo (.clk(mclk), .en(en), .a(in_nw), .b({1'b0, dl[7:0]}),  .p(pw_lo));
+		am_mul_us #(.AW(30), .BW(9), .SIGNED(1), .LAT(MLAT)) u_pw_hi (.clk(mclk), .en(en), .a(in_nw), .b({1'b0, dl[15:8]}), .p(pw_hi));
 		am_add #(.W(39)) u_pw_sum (.a({{8{pw_lo[38]}}, pw_lo[38:8]}), .b(pw_hi), .ci(1'b0), .s(pw_sum), .co(pw_sum_co_unused));
 		assign pw_w = pw_sum[38:8];
 		assign pw   = {pw_w, pw_sum[7:0], pw_lo[7:0]};
 `else
-		am_mul #(.AW(30), .BW(17), .SIGNED(1), .LAT(MLAT)) u_pw (.clk(mclk), .en(en), .a(in_nw), .b({1'b0, dl}),
+		am_mul_us #(.AW(30), .BW(17), .SIGNED(1), .LAT(MLAT)) u_pw (.clk(mclk), .en(en), .a(in_nw), .b({1'b0, dl}),
 			.p(pw));
 		assign pw_w = pw[46:16];
 `endif
-		am_mul #(.AW(27), .BW(17), .SIGNED(1), .LAT(MLAT)) u_qu (.clk(mclk), .en(en), .a(in_fcs), .b({1'b0, wl}),
+		am_mul_us #(.AW(27), .BW(17), .SIGNED(1), .LAT(MLAT)) u_qu (.clk(mclk), .en(en), .a(in_fcs), .b({1'b0, wl}),
 			.p(qu));
-		am_mul #(.AW(27), .BW(17), .SIGNED(1), .LAT(MLAT)) u_qv (.clk(mclk), .en(en), .a(in_fct), .b({1'b0, wl}),
+		am_mul_us #(.AW(27), .BW(17), .SIGNED(1), .LAT(MLAT)) u_qv (.clk(mclk), .en(en), .a(in_fct), .b({1'b0, wl}),
 			.p(qv));
 	end else begin : g_no_mul_3d_cube
 		assign pw = 47'sd0;

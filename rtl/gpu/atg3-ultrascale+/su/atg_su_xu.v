@@ -266,9 +266,9 @@ module atg_su_xu #(
 	                                 (mul_in_ph1 ? {9'd0, mb_r[41:34]} : mb_r[33:17]);
 
 	wire [41:0] m0_p, m1_p, m2_p;
-	am_mul #(.AW(25), .BW(17), .LAT(3)) u_m0 (.clk(clk), .en(1'b1), .a(m0_a), .b(m0_b), .p(m0_p));
-	am_mul #(.AW(25), .BW(17), .LAT(3)) u_m1 (.clk(clk), .en(1'b1), .a(m1_a), .b(m1_b), .p(m1_p));
-	am_mul #(.AW(25), .BW(17), .LAT(3)) u_m2 (.clk(clk), .en(1'b1), .a(m2_a), .b(m2_b), .p(m2_p));
+	am_mul_us #(.AW(25), .BW(17), .LAT(3)) u_m0 (.clk(clk), .en(1'b1), .a(m0_a), .b(m0_b), .p(m0_p));
+	am_mul_us #(.AW(25), .BW(17), .LAT(3)) u_m1 (.clk(clk), .en(1'b1), .a(m1_a), .b(m1_b), .p(m1_p));
+	am_mul_us #(.AW(25), .BW(17), .LAT(3)) u_m2 (.clk(clk), .en(1'b1), .a(m2_a), .b(m2_b), .p(m2_p));
 
 	wire        macc_l0 = (st == LOAD) && (sub_st == 4'd5);
 	wire        macc_l1 = (st == LOAD) && (sub_st == 4'd6);

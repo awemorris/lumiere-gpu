@@ -87,7 +87,7 @@ module atg_cpu_muldiv (
 	wire ar_co_cnt;
 	am_add #(.W(6)) cnt_add (.a(cnt), .b(6'd0), .ci(1'b1), .s(cnt_n), .co(ar_co_cnt));
 
-	/* 33x33 signed product via 2x am_mul + 1x am_dot (LAT=3) + DSP48E2 48-bit add (5 cycles total). */
+	/* 33x33 signed product via 2x am_mul_us + 1x am_dot (LAT=3) + DSP48E2 48-bit add (5 cycles total). */
 	wire signed [16:0] ma_hi_w = {a_signed && a[31], a[31:16]};
 	wire signed [16:0] ma_lo_w = {1'b0, a[15:0]};
 	wire signed [16:0] mb_hi_w = {b_signed && b[31], b[31:16]};
@@ -96,10 +96,10 @@ module atg_cpu_muldiv (
 
 	wire [33:0] p00, p11;
 	wire [35:0] p_mid;
-	am_mul #(.AW(17), .BW(17), .SIGNED(1), .LAT(3)) u_m00 (
+	am_mul_us #(.AW(17), .BW(17), .SIGNED(1), .LAT(3)) u_m00 (
 		.clk(clk), .en(mul_en), .a(ma_lo_w), .b(mb_lo_w), .p(p00)
 	);
-	am_mul #(.AW(17), .BW(17), .SIGNED(1), .LAT(3)) u_m11 (
+	am_mul_us #(.AW(17), .BW(17), .SIGNED(1), .LAT(3)) u_m11 (
 		.clk(clk), .en(mul_en), .a(ma_hi_w), .b(mb_hi_w), .p(p11)
 	);
 	am_dot #(.AW(17), .BW(17), .CW(1), .PW(36), .SIGNED(1), .LAT(3), .SUB1(0)) u_mid (
@@ -575,10 +575,10 @@ module atg_cpu_muldiv (
 	wire mul_en = (state == S_MUL || state == S_MUL2 || state == S_MUL3);
 	/* 33x33 signed product via four 17x17 signed LAT=3 multipliers (<=9 cmos3 inside, 5 cycles total). */
 	wire [33:0] p00, p01, p10, p11;
-	am_mul #(.AW(17), .BW(17), .SIGNED(1), .LAT(3)) u_m00 (.clk(clk), .en(mul_en), .a(ma_lo), .b(mb_lo), .p(p00));
-	am_mul #(.AW(17), .BW(17), .SIGNED(1), .LAT(3)) u_m01 (.clk(clk), .en(mul_en), .a(ma_lo), .b(mb_hi), .p(p01));
-	am_mul #(.AW(17), .BW(17), .SIGNED(1), .LAT(3)) u_m10 (.clk(clk), .en(mul_en), .a(ma_hi), .b(mb_lo), .p(p10));
-	am_mul #(.AW(17), .BW(17), .SIGNED(1), .LAT(3)) u_m11 (.clk(clk), .en(mul_en), .a(ma_hi), .b(mb_hi), .p(p11));
+	am_mul_us #(.AW(17), .BW(17), .SIGNED(1), .LAT(3)) u_m00 (.clk(clk), .en(mul_en), .a(ma_lo), .b(mb_lo), .p(p00));
+	am_mul_us #(.AW(17), .BW(17), .SIGNED(1), .LAT(3)) u_m01 (.clk(clk), .en(mul_en), .a(ma_lo), .b(mb_hi), .p(p01));
+	am_mul_us #(.AW(17), .BW(17), .SIGNED(1), .LAT(3)) u_m10 (.clk(clk), .en(mul_en), .a(ma_hi), .b(mb_lo), .p(p10));
+	am_mul_us #(.AW(17), .BW(17), .SIGNED(1), .LAT(3)) u_m11 (.clk(clk), .en(mul_en), .a(ma_hi), .b(mb_hi), .p(p11));
 
 	/* S_MSEL: 3:2 CSA + 48-bit Kogge-Stone add on [63:16] directly from p00..p11. */
 	wire [47:0] ms_a = {p11[31:0], p00[31:16]};

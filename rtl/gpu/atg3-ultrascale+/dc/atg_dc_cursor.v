@@ -624,7 +624,7 @@ module atg_dc_cursor #(
 	 * Stage 0a: Coordinate calculation and RAM address register (Rule 4 address)
 	 * Stage 0b: BRAM synchronous read (0 logic levels to RAM address)
 	 * Stage 0c: Clean BRAM output register (0 logic levels from RAM DO)
-	 * Stage 1:  Multiplier (am_mul LAT=1)
+	 * Stage 1:  Multiplier (am_mul_us LAT=1)
 	 * Stage 1b: DSP output register (Rule 1: 0 LUTs after DSP)
 	 * Stage 2a: Add a_t (Rule 1 Adder <= 1 LUT)
 	 * Stage 2b: Add a_u and a_s (Rule 1 Adder <= 1 LUT)
@@ -1232,7 +1232,7 @@ module atg_dc_cursor #(
 	end
 
 
-	/* Stage 1: Mul (am_mul LAT=1; LAT=3 8x3+8x3+8x2 split under SYNTH_ASIC, LAT=2 DSP under SYNTH_KINTEX7) */
+	/* Stage 1: Mul (am_mul_us LAT=1; LAT=3 8x3+8x3+8x2 split under SYNTH_ASIC, LAT=2 DSP under SYNTH_KINTEX7) */
 	wire [7:0] cb = q_direct[7:0], cg = q_direct[15:8], cr = q_direct[23:16];
 `ifdef SYNTH_KINTEX7
 	wire [7:0] ca = q_direct[31:24];
@@ -1316,7 +1316,7 @@ module atg_dc_cursor #(
 	generate
 	for (k = 0; k < 3; k = k + 1) begin : g_mul
 		wire [7:0] p = mix_p[8*(2-k) +: 8];
-		am_mul #(.AW(8), .BW(8), .SIGNED(0), .LAT(CURSOR_MUL_LAT)) m_pa (
+		am_mul_us #(.AW(8), .BW(8), .SIGNED(0), .LAT(CURSOR_MUL_LAT)) m_pa (
 			.clk(clk), .en(pipe_en), .a(p), .b(not_ca_arr[k]), .p(st1_pa[k])
 		);
 	end
@@ -1923,7 +1923,7 @@ module atg_dc_cursor #(
 		wire [7:0] p = tb_mix_p[8*(2-m) +: 8];
 		wire [15:0] pa, t, u;
 		wire [8:0] sum;
-		am_mul #(.AW(8), .BW(8), .SIGNED(0), .LAT(0)) m_pa (.clk(clk), .en(1'b1), .a(p), .b(~tb_ca), .p(pa));
+		am_mul_us #(.AW(8), .BW(8), .SIGNED(0), .LAT(0)) m_pa (.clk(clk), .en(1'b1), .a(p), .b(~tb_ca), .p(pa));
 		am_add #(.W(16)) a_t (.a(pa), .b(16'd128), .ci(1'b0), .s(t), .co(tb_t_unused[m]));
 		am_add #(.W(16)) a_u (.a(t), .b({8'd0, t[15:8]}), .ci(1'b0), .s(u), .co(tb_u_unused[m]));
 		am_add #(.W(8)) a_s (.a(c), .b(u[15:8]), .ci(1'b0), .s(sum[7:0]), .co(sum[8]));

@@ -14,7 +14,7 @@
  *    R = Y + 1.402 * (V - 128)
  *    G = Y - 0.344 * (U - 128) - 0.714 * (V - 128)
  *    B = Y + 1.772 * (U - 128)
- *    All multiplications performed using am_mul, additions/subtractions
+ *    All multiplications performed using am_mul_us, additions/subtractions
  *    via am_add / am_sub.
  * 3. Color Key matching and transparency pass-through.
  * 4. Per-pixel / global alpha blending over primary plane:
@@ -221,10 +221,10 @@ module atg_dc_plane2 #(
 
 	wire [18:0] p_rv, p_gu, p_gv, p_bu;
 	/* Signed multipliers */
-	am_mul #(.AW(9), .BW(10), .SIGNED(1), .LAT(P2_MUL_LAT)) u_mul_rv (.clk(clk), .en(1'b1), .a(m_diff_v_r), .b(10'sd359),  .p(p_rv));
-	am_mul #(.AW(9), .BW(10), .SIGNED(1), .LAT(P2_MUL_LAT)) u_mul_gu (.clk(clk), .en(1'b1), .a(m_diff_u_g), .b(-10'sd88),  .p(p_gu));
-	am_mul #(.AW(9), .BW(10), .SIGNED(1), .LAT(P2_MUL_LAT)) u_mul_gv (.clk(clk), .en(1'b1), .a(m_diff_v_g), .b(-10'sd183), .p(p_gv));
-	am_mul #(.AW(9), .BW(10), .SIGNED(1), .LAT(P2_MUL_LAT)) u_mul_bu (.clk(clk), .en(1'b1), .a(m_diff_u_b), .b(10'sd454),  .p(p_bu));
+	am_mul_us #(.AW(9), .BW(10), .SIGNED(1), .LAT(P2_MUL_LAT)) u_mul_rv (.clk(clk), .en(1'b1), .a(m_diff_v_r), .b(10'sd359),  .p(p_rv));
+	am_mul_us #(.AW(9), .BW(10), .SIGNED(1), .LAT(P2_MUL_LAT)) u_mul_gu (.clk(clk), .en(1'b1), .a(m_diff_u_g), .b(-10'sd88),  .p(p_gu));
+	am_mul_us #(.AW(9), .BW(10), .SIGNED(1), .LAT(P2_MUL_LAT)) u_mul_gv (.clk(clk), .en(1'b1), .a(m_diff_v_g), .b(-10'sd183), .p(p_gv));
+	am_mul_us #(.AW(9), .BW(10), .SIGNED(1), .LAT(P2_MUL_LAT)) u_mul_bu (.clk(clk), .en(1'b1), .a(m_diff_u_b), .b(10'sd454),  .p(p_bu));
 
 	wire [18:0] y_scaled = {3'd0, m_ov_y, 8'd0};
 
@@ -334,18 +334,18 @@ module atg_dc_plane2 #(
 
 	/* Red channel blending */
 	wire [15:0] p_r_ov, p_r_prim;
-	am_mul #(.AW(8), .BW(8), .SIGNED(0), .LAT(P2_MUL_LAT)) u_mul_r_ov   (.clk(clk), .en(1'b1), .a(b_alpha_r),     .b(b_sel_ov_rgb[23:16]), .p(p_r_ov));
-	am_mul #(.AW(8), .BW(8), .SIGNED(0), .LAT(P2_MUL_LAT)) u_mul_r_prim (.clk(clk), .en(1'b1), .a(b_inv_alpha_r), .b(b_prim_rgb[23:16]),   .p(p_r_prim));
+	am_mul_us #(.AW(8), .BW(8), .SIGNED(0), .LAT(P2_MUL_LAT)) u_mul_r_ov   (.clk(clk), .en(1'b1), .a(b_alpha_r),     .b(b_sel_ov_rgb[23:16]), .p(p_r_ov));
+	am_mul_us #(.AW(8), .BW(8), .SIGNED(0), .LAT(P2_MUL_LAT)) u_mul_r_prim (.clk(clk), .en(1'b1), .a(b_inv_alpha_r), .b(b_prim_rgb[23:16]),   .p(p_r_prim));
 
 	/* Green channel blending */
 	wire [15:0] p_g_ov, p_g_prim;
-	am_mul #(.AW(8), .BW(8), .SIGNED(0), .LAT(P2_MUL_LAT)) u_mul_g_ov   (.clk(clk), .en(1'b1), .a(b_alpha_g),     .b(b_sel_ov_rgb[15:8]),  .p(p_g_ov));
-	am_mul #(.AW(8), .BW(8), .SIGNED(0), .LAT(P2_MUL_LAT)) u_mul_g_prim (.clk(clk), .en(1'b1), .a(b_inv_alpha_g), .b(b_prim_rgb[15:8]),    .p(p_g_prim));
+	am_mul_us #(.AW(8), .BW(8), .SIGNED(0), .LAT(P2_MUL_LAT)) u_mul_g_ov   (.clk(clk), .en(1'b1), .a(b_alpha_g),     .b(b_sel_ov_rgb[15:8]),  .p(p_g_ov));
+	am_mul_us #(.AW(8), .BW(8), .SIGNED(0), .LAT(P2_MUL_LAT)) u_mul_g_prim (.clk(clk), .en(1'b1), .a(b_inv_alpha_g), .b(b_prim_rgb[15:8]),    .p(p_g_prim));
 
 	/* Blue channel blending */
 	wire [15:0] p_b_ov, p_b_prim;
-	am_mul #(.AW(8), .BW(8), .SIGNED(0), .LAT(P2_MUL_LAT)) u_mul_b_ov   (.clk(clk), .en(1'b1), .a(b_alpha_b),     .b(b_sel_ov_rgb[7:0]),   .p(p_b_ov));
-	am_mul #(.AW(8), .BW(8), .SIGNED(0), .LAT(P2_MUL_LAT)) u_mul_b_prim (.clk(clk), .en(1'b1), .a(b_inv_alpha_b), .b(b_prim_rgb[7:0]),     .p(p_b_prim));
+	am_mul_us #(.AW(8), .BW(8), .SIGNED(0), .LAT(P2_MUL_LAT)) u_mul_b_ov   (.clk(clk), .en(1'b1), .a(b_alpha_b),     .b(b_sel_ov_rgb[7:0]),   .p(p_b_ov));
+	am_mul_us #(.AW(8), .BW(8), .SIGNED(0), .LAT(P2_MUL_LAT)) u_mul_b_prim (.clk(clk), .en(1'b1), .a(b_inv_alpha_b), .b(b_prim_rgb[7:0]),     .p(p_b_prim));
 
 `ifdef SYNTH_KINTEX7
 	reg [15:0] p_r_ov_q, p_r_prim_q;

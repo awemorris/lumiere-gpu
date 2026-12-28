@@ -819,8 +819,8 @@ module atg_tu_addr #(
 			assign lay_w[gl] = lay;
 			wire [39:0] lstr_lo_w, lstr_hi_w;
 			wire        lstr_sum_co_u;
-			am_mul #(.AW(32), .BW(8), .LAT(2)) u_lstr_lo (.clk(clk), .en(1'b1), .a(r_stride), .b(r_lay[gl][7:0]),  .p(lstr_lo_w));
-			am_mul #(.AW(32), .BW(8), .LAT(2)) u_lstr_hi (.clk(clk), .en(1'b1), .a(r_stride), .b(r_lay[gl][15:8]), .p(lstr_hi_w));
+			am_mul_us #(.AW(32), .BW(8), .LAT(2)) u_lstr_lo (.clk(clk), .en(1'b1), .a(r_stride), .b(r_lay[gl][7:0]),  .p(lstr_lo_w));
+			am_mul_us #(.AW(32), .BW(8), .LAT(2)) u_lstr_hi (.clk(clk), .en(1'b1), .a(r_stride), .b(r_lay[gl][15:8]), .p(lstr_hi_w));
 			am_add #(.W(32)) u_lstr_sum (.a(lstr_lo_w[31:0]), .b({lstr_hi_w[23:0], 8'd0}), .ci(1'b0), .s(lstr_l[gl][31:0]), .co(lstr_sum_co_u));
 			assign lstr_l[gl][47:32] = {15'd0, lstr_sum_co_u & |{lstr_lo_w[39:32], lstr_hi_w[39:24]}};
 			am_add #(.W(32)) u_lb1 (.a(r_base), .b(r_lstr[gl]), .ci(1'b0), .s(lb1_w), .co(lb1_co_unused[gl]));

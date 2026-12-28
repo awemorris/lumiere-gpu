@@ -266,7 +266,7 @@ module atg_rop_fmul #(
 	am_add #(.W(48)) u_fin_p (.a(r_st2_s), .b(r_st2_c), .ci(1'b0), .s(p2), .co(p2_co_unused));
 	wire unused_p2_co = p2_co_unused;
 `else
-	am_mul #(.AW(24), .BW(24), .LAT(2)) u_mul (
+	am_mul_us #(.AW(24), .BW(24), .LAT(2)) u_mul (
 		.clk(clk), .en(en_s1_mul), .a(ma), .b(mb), .p(p2)
 	);
 `endif

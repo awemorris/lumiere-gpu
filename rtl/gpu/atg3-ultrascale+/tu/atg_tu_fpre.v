@@ -920,7 +920,7 @@ module atg_tu_fpre #(
 		end
 
 	/* The weights: P1 → P2 the factors (256 − f or f), P2 → P5 the products
-	 * (am_mul, 3 registers). */
+	 * (am_mul_us, 3 registers). */
 	wire [17:0] w5 [0:3];
 	wire [17:0] wp5;
 	generate
@@ -955,11 +955,11 @@ module atg_tu_fpre #(
 			wb2 <= i_p18 ? {1'b0, i_wl[23:16]} : rl;
 		end
 		for (gt = 0; gt < 4; gt = gt + 1) begin : g_w
-			am_mul #(.AW(9), .BW(9), .SIGNED(0), .LAT(3)) u_w (
+			am_mul_us #(.AW(9), .BW(9), .SIGNED(0), .LAT(3)) u_w (
 				.clk(clk), .en(1'b1), .a(wu2[gt]), .b(wv2[gt]), .p(w5[gt])
 			);
 		end
-		am_mul #(.AW(9), .BW(9), .SIGNED(0), .LAT(3)) u_wp (
+		am_mul_us #(.AW(9), .BW(9), .SIGNED(0), .LAT(3)) u_wp (
 			.clk(clk), .en(1'b1), .a(wa2), .b(wb2), .p(wp5)
 		);
 	end

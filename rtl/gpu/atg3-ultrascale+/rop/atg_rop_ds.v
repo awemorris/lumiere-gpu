@@ -905,12 +905,12 @@ module atg_rop_ds #(
 	reg [31:0] yrs_r;
 `ifdef SYNTH_KINTEX7
 	wire [48:0] yrs_k7;
-	am_mul #(.AW(17), .BW(32), .LAT(3)) u_yrs (.clk(clk), .en(1'b1), .a({1'b0, ds_xy_int[31:16]}), .b(ds_stride_mul), .p(yrs_k7));
+	am_mul_us #(.AW(17), .BW(32), .LAT(3)) u_yrs (.clk(clk), .en(1'b1), .a({1'b0, ds_xy_int[31:16]}), .b(ds_stride_mul), .p(yrs_k7));
 	assign yrs_p3 = yrs_k7[31:0];
 	wire unused_yrs_hi = &{1'b0, yrs_k7[48:32]};
 `elsif SYNTH_KINTEX_ULTRASCALE
 	wire [48:0] yrs_k7;
-	am_mul #(.AW(17), .BW(32), .LAT(3)) u_yrs (.clk(clk), .en(1'b1), .a({1'b0, ds_xy_int[31:16]}), .b(ds_stride_mul), .p(yrs_k7));
+	am_mul_us #(.AW(17), .BW(32), .LAT(3)) u_yrs (.clk(clk), .en(1'b1), .a({1'b0, ds_xy_int[31:16]}), .b(ds_stride_mul), .p(yrs_k7));
 	assign yrs_p3 = yrs_k7[31:0];
 	wire unused_yrs_hi = &{1'b0, yrs_k7[48:32]};
 `else
@@ -1019,7 +1019,7 @@ module atg_rop_ds #(
 	generate
 	if (MAX_FB_LAYERS > 1) begin : g_ds_layer_off
 		wire [43:0] ds_loff_p3;
-		am_mul #(.AW(12), .BW(32), .LAT(3)) u_ds_loff (
+		am_mul_us #(.AW(12), .BW(32), .LAT(3)) u_ds_loff (
 			.clk(clk), .en(1'b1), .a(r_layer_cur), .b(ds_layer_stride), .p(ds_loff_p3)
 		);
 		wire [31:0] ds_beff_lo, ds_beff_hi;

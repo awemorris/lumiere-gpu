@@ -199,7 +199,7 @@ module am_fpu_core_usp #(
 		/* 33x33 signed multiplier: exactly 4 DSP48E1 slices */
 		wire [65:0] mo = mulops(op, a, b);
 		wire [65:0] pr;
-		am_mul #(.AW(33), .BW(33), .SIGNED(1), .LAT(0)) u_mul (
+		am_mul_us #(.AW(33), .BW(33), .SIGNED(1), .LAT(0)) u_mul (
 			.clk(clk),
 			.en(en),
 			.a(mo[32:0]),
@@ -414,7 +414,7 @@ module am_fpu_core_usp #(
 
 		/* 33x33 multiplier with LAT=3 (Stage 1 -> Stage 4) */
 		wire [65:0] pr_s4;
-		am_mul #(.AW(33), .BW(33), .SIGNED(1), .LAT(3)) u_mul4 (
+		am_mul_us #(.AW(33), .BW(33), .SIGNED(1), .LAT(3)) u_mul4 (
 			.clk(clk),
 			.en(en),
 			.a(s1_mo[32:0]),

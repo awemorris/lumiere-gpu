@@ -878,8 +878,8 @@ module atg_rop_blend #(
 				wire [7:0] fs = is_sat_s ? sat_a : fs_base;
 				wire [7:0] fd = is_sat_d ? sat_a : fd_base;
 				wire [15:0] pp2, qq2;
-				am_mul #(.AW(8), .BW(8), .LAT(2)) u_p (.clk(clk), .en(1'b1), .a(sc), .b(fs), .p(pp2));
-				am_mul #(.AW(8), .BW(8), .LAT(2)) u_q (.clk(clk), .en(1'b1), .a(dc), .b(fd), .p(qq2));
+				am_mul_us #(.AW(8), .BW(8), .LAT(2)) u_p (.clk(clk), .en(1'b1), .a(sc), .b(fs), .p(pp2));
+				am_mul_us #(.AW(8), .BW(8), .LAT(2)) u_q (.clk(clk), .en(1'b1), .a(dc), .b(fd), .p(qq2));
 			end
 		end
 
@@ -1513,8 +1513,8 @@ module atg_rop_blend #(
 				wire [15:0] pp2, qq2;
 `ifdef SYNTH_KINTEX_ULTRASCALE
 				/* 3-stage DSP multiply (AREG/BREG, MREG, PREG) */
-				am_mul #(.AW(8), .BW(8), .LAT(3)) u_p (.clk(b_clk), .en(1'b1), .a(sc), .b(fs), .p(pp2));
-				am_mul #(.AW(8), .BW(8), .LAT(3)) u_q (.clk(b_clk), .en(1'b1), .a(dc), .b(fd), .p(qq2));
+				am_mul_us #(.AW(8), .BW(8), .LAT(3)) u_p (.clk(b_clk), .en(1'b1), .a(sc), .b(fs), .p(pp2));
+				am_mul_us #(.AW(8), .BW(8), .LAT(3)) u_q (.clk(b_clk), .en(1'b1), .a(dc), .b(fd), .p(qq2));
 `else
 				reg [7:0] sc_r, fs_r, dc_r, fd_r;
 				always @(posedge b_clk) begin
@@ -1631,8 +1631,8 @@ module atg_rop_blend #(
 				assign qq2 = r_qq2_reg;
 				wire unused_pq_m = pp_co_unused | qq_co_unused;
 `else
-				am_mul #(.AW(8), .BW(8), .LAT(2)) u_p (.clk(b_clk), .en(1'b1), .a(sc_r), .b(fs_r), .p(pp2));
-				am_mul #(.AW(8), .BW(8), .LAT(2)) u_q (.clk(b_clk), .en(1'b1), .a(dc_r), .b(fd_r), .p(qq2));
+				am_mul_us #(.AW(8), .BW(8), .LAT(2)) u_p (.clk(b_clk), .en(1'b1), .a(sc_r), .b(fs_r), .p(pp2));
+				am_mul_us #(.AW(8), .BW(8), .LAT(2)) u_q (.clk(b_clk), .en(1'b1), .a(dc_r), .b(fd_r), .p(qq2));
 `endif
 `endif
 `ifdef SYNTH_KINTEX_ULTRASCALE

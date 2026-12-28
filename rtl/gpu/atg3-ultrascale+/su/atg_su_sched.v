@@ -220,8 +220,8 @@ module atg_su_sched #(
 	wire [23:0] lanes = lanes_p_r;
 	reg [23:0] lanes_r;
 	reg [4:0]  lanes_r_b;
-	am_mul #(.AW(9),  .BW(9), .LAT(3)) u_lxy   (.clk(clk), .en(1'b1), .a(wg_x_eff),       .b(wg_y_eff), .p(lanes_xy));
-	am_mul #(.AW(16), .BW(8), .LAT(2)) u_lanes (.clk(clk), .en(1'b1), .a(lanes_xy[15:0]), .b(wg_z_r3),  .p(lanes_p_w));
+	am_mul_us #(.AW(9),  .BW(9), .LAT(3)) u_lxy   (.clk(clk), .en(1'b1), .a(wg_x_eff),       .b(wg_y_eff), .p(lanes_xy));
+	am_mul_us #(.AW(16), .BW(8), .LAT(2)) u_lanes (.clk(clk), .en(1'b1), .a(lanes_xy[15:0]), .b(wg_z_r3),  .p(lanes_p_w));
 
 	/* Pure-LUT ceil(lanes_r / 32) clamped to NWARPS (0 CARRY4s, <= 3 LUTs) */
 	wire [3:0] q_lanes = lanes_r[8:5];

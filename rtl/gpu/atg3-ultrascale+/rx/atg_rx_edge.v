@@ -1364,7 +1364,7 @@ module atg_rx_edge (
 	end
 
 	wire signed [49:0] mp;
-	am_mul #(.AW(25), .BW(25), .SIGNED(1), .LAT(3)) u_mp (.clk(clk), .en(1'b1), .a(r_mp_a), .b(r_mp_b), .p(mp));
+	am_mul_us #(.AW(25), .BW(25), .SIGNED(1), .LAT(3)) u_mp (.clk(clk), .en(1'b1), .a(r_mp_a), .b(r_mp_b), .p(mp));
 
 	am_sub #(.W(48)) u_dd_n (.a(r_dx1_dy2), .b(mp[47:0]), .bi(1'b0), .d(dd_n), .bo(carry_unused[34]));
 	/* the edges of the ordered triangle: A = y1 - y0, B = x0 - x1, oX = sx - x0, oY = sy - y0 */

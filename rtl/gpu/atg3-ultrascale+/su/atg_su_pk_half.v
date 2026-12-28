@@ -89,7 +89,7 @@ module atg_su_pk_half #(
 		wire [10:0] mc = zc ? 11'd0 : {1'b1, fc[9:0]};
 
 		wire [31:0] prod;
-		am_mul #(.AW(16), .BW(16)) u_mul (
+		am_mul_us #(.AW(16), .BW(16)) u_mul (
 			.clk(1'b0), .en(1'b0), .a(is_int ? ha : {5'd0, ma}), .b(is_int ? hb : {5'd0, mb}),
 			.p(prod)
 		);
@@ -627,7 +627,7 @@ module atg_su_pk_half #(
 		wire [31:0] s4_prod = prod_mul;
 		wire unused_prod_hi = &{1'b0, p_h0_co_u, p_h1_co_u, s1_mul_a, s1_mul_b};
 `else
-		am_mul #(.AW(16), .BW(16), .LAT(2)) u_mul (
+		am_mul_us #(.AW(16), .BW(16), .LAT(2)) u_mul (
 			.clk(clk), .en(1'b1), .a(s1_mul_a), .b(s1_mul_b), .p(prod_mul)
 		);
 

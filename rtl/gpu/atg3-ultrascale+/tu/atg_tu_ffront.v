@@ -11,7 +11,7 @@
  * value and weight in cycle PV = 13.  P0 the texel's bits from the lane's
  * slots (as atg_tu_ffilt.md section 4); P1 the step's fields; P2-P5
  * atg_tu_etc (a block's texel, 4 cycles); P2-P7 the weight wu wv wa wb
- * (am_mul) and its fp32 n x 2^-32 rounded to nearest even (n > 0 for a
+ * (am_mul_us) and its fp32 n x 2^-32 rounded to nearest even (n > 0 for a
  * term); P6 the converter's inputs (a block's texel: RGBA8 as R8G8B8A8
  * UNORM or SRGB, EAC R11 and RG11 as two 11-bit UNORM components, the
  * signed ones as the magnitudes' 10-bit UNORM with the sign set, -0.0

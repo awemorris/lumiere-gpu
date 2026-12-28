@@ -60,8 +60,8 @@ module atg_tu_plane (
 		.co(carry_unused[1]));
 	am_add #(.W(16)) u_th (.a({2'b00, h[15:2]}), .b(16'd0), .ci(h[1:0] != 2'd0), .s(th),
 		.co(carry_unused[2]));
-	am_mul #(.AW(16), .BW(16)) u_t (.clk(1'b0), .en(1'b1), .a(tw), .b(th), .p(t));
-	am_mul #(.AW(17), .BW(16)) u_wrh (.clk(1'b0), .en(1'b1), .a(wr), .b(h), .p(wrh));
+	am_mul_us #(.AW(16), .BW(16)) u_t (.clk(1'b0), .en(1'b1), .a(tw), .b(th), .p(t));
+	am_mul_us #(.AW(17), .BW(16)) u_wrh (.clk(1'b0), .en(1'b1), .a(wr), .b(h), .p(wrh));
 	/* tiled: t 32 (psl 1) or t 64; compressed: t 2^psl; else w h 2^psl; + 63, then
 	 * to a multiple of 64 (bits 33:32 wrap) */
 	wire [33:0] ps, p;

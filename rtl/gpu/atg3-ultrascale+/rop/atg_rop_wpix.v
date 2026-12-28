@@ -2159,12 +2159,12 @@ module atg_rop_wpix #(
 	wire [31:0] yrs_p3;
 `ifdef SYNTH_KINTEX7
 	wire [48:0] yrs_k7;
-	am_mul #(.AW(17), .BW(32), .LAT(3)) u_yrs (.clk(wpix_act_clk), .en(1'b1), .a(yr_r), .b(sel_stride), .p(yrs_k7));
+	am_mul_us #(.AW(17), .BW(32), .LAT(3)) u_yrs (.clk(wpix_act_clk), .en(1'b1), .a(yr_r), .b(sel_stride), .p(yrs_k7));
 	assign yrs_p3 = yrs_k7[31:0];
 	wire unused_yrs_hi = &{1'b0, yrs_k7[48:32], yr_r[16]};
 `elsif SYNTH_KINTEX_ULTRASCALE
 	wire [48:0] yrs_k7;
-	am_mul #(.AW(17), .BW(32), .LAT(3)) u_yrs (.clk(wpix_act_clk), .en(1'b1), .a(yr_r), .b(sel_stride), .p(yrs_k7));
+	am_mul_us #(.AW(17), .BW(32), .LAT(3)) u_yrs (.clk(wpix_act_clk), .en(1'b1), .a(yr_r), .b(sel_stride), .p(yrs_k7));
 	assign yrs_p3 = yrs_k7[31:0];
 	wire unused_yrs_hi = &{1'b0, yrs_k7[48:32], yr_r[16]};
 `else
@@ -2309,7 +2309,7 @@ module atg_rop_wpix #(
 	generate
 	if (MAX_FB_LAYERS > 1) begin : g_rt_layer_off
 		wire [43:0] lrs_p3;
-		am_mul #(.AW(12), .BW(32), .LAT(3)) u_lrs (
+		am_mul_us #(.AW(12), .BW(32), .LAT(3)) u_lrs (
 			.clk(wpix_act_clk), .en(1'b1), .a(layer_r), .b(sel_layer_stride), .p(lrs_p3)
 		);
 		wire [31:0] beff_lo, beff_hi;

@@ -564,7 +564,7 @@ module atg_tu #(
 	wire [15:0] dt_h_eff = dt_fmt_is_blk_r ? ((ENABLE_ASTC != 0) ? tu_ceil_div_blk(dt_mip_h, dt_blk_wh[7:4]) : {2'd0, dt_h_p3[15:2]}) :
 	                       dt_tex_raw[208] ? {dt_h_p3[15:2], 2'b00} : dt_mip_h;
 	wire [47:0] dt_slice_calc;
-	am_mul #(.AW(32), .BW(16), .LAT(3)) u_dt_slice_mul (
+	am_mul_us #(.AW(32), .BW(16), .LAT(3)) u_dt_slice_mul (
 		.clk(clk), .en(1'b1), .a(dt_mip_row_eff_r), .b(dt_h_eff_r), .p(dt_slice_calc)
 	);
 	wire [47:0] dt_mip_plane_64;

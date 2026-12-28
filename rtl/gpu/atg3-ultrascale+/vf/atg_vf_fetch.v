@@ -501,7 +501,7 @@ module atg_vf_fetch #(
 	reg        bend_cy_r;
 	reg        oob_r;
 
-	am_mul #(.AW(32), .BW(16), .SIGNED(0), .LAT(3)) ml (
+	am_mul_us #(.AW(32), .BW(16), .SIGNED(0), .LAT(3)) ml (
 		.clk(clk), .en(1'b1), .a(elem), .b(cur_stride), .p(el_x)
 	);
 
