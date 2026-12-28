@@ -32,8 +32,9 @@
  * States: IDLE -> (group) -> LOAD (13 cyc) -> STEP (8 cyc/iter, per op) ->
  * FIN (10 cyc) -> STORE (1 cyc) -> (next lane | RET) -> (l_ready) -> IDLE.
  * Mutually exclusive phases share three 25x17 pipelined multipliers, one
- * 67-bit multiply accumulator, one 41-bit left shifter, one 83->40-bit
- * right shifter, and one registered 41-bit adder-subtractor.
+ * 67-bit multiply accumulator, one two-stage right shifter (steps of 16
+ * bits, a register, then 0 to 15 bits), and one registered 41-bit
+ * adder-subtractor.
  */
 
 `timescale 1ns / 1ps
@@ -292,7 +293,12 @@ module atg_su_xu #(
 	wire [66:0] macc_sum;
 	am_add #(.W(67)) u_macc (.a(macc_a), .b(macc_b), .ci(1'b0), .s(macc_sum), .co(co_u[15]));
 
-	/* Shared two-stage coarse/fine barrel shifter (unified right shift) */
+	/*
+	 * Shared two-stage right shifter: camt steps of 16 bits, then f bits.
+	 * A left shift of a by n is the right shift of {a, 47'd0} by 47 - n;
+	 * 47 - n is {2 - n[5:4], ~n[3:0]}.  camt 6 gives zero (the amount is
+	 * past the operand).  The sh_t2_* cycle registers the amount.
+	 */
 	wire        sh_t2_ev0  = (st == LOAD) && (sub_st == 4'd1);
 	wire        sh_t2_tps  = (st == LOAD) && (sub_st == 4'd6);
 	wire        sh_t2_cysh = (load_commit && load_go_step_r) || (step_end && (!step_last || (rop_is_rsq_r && !ph)));
