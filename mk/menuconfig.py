@@ -196,6 +196,14 @@ SCHEMA = [
                 "default": "1",
                 "help": "Hardware Sutherland-Hodgman polygon clipper.",
             },
+            {
+                "key": "CONFIG_RX_ENABLE_POLYGON_MODE",
+                "label": "Line and Point Polygon Modes",
+                "type": "choice",
+                "choices": ["0"],
+                "default": "0",
+                "help": "LINE and POINT polygon modes (fillModeNonSolid). Only 0 is selectable.",
+            },
         ],
     },
     {
@@ -349,6 +357,22 @@ SCHEMA = [
                 "help": "Compact 16-bit depth attachment.",
             },
             {
+                "key": "CONFIG_FMT_ENABLE_DEPTH32F_S8",
+                "label": "32-bit Float Depth / 8-bit Stencil (D32_SFLOAT_S8_UINT)",
+                "type": "choice",
+                "choices": ["0"],
+                "default": "0",
+                "help": "Depth/stencil attachment with 32-bit float depth. Only 0 is selectable.",
+            },
+            {
+                "key": "CONFIG_FMT_ENABLE_STENCIL8",
+                "label": "8-bit Stencil (S8_UINT)",
+                "type": "choice",
+                "choices": ["0"],
+                "default": "0",
+                "help": "Stencil-only attachment. Only 0 is selectable.",
+            },
+            {
                 "key": "CONFIG_ROP_ENABLE_FBLEND",
                 "label": "Float Blending Engine",
                 "type": "bool",
@@ -497,6 +521,14 @@ SCHEMA = [
 ]
 
 
+# Options of which only the value 0 is selectable.
+ZERO_ONLY_KEYS = (
+    "CONFIG_RX_ENABLE_POLYGON_MODE",
+    "CONFIG_FMT_ENABLE_DEPTH32F_S8",
+    "CONFIG_FMT_ENABLE_STENCIL8",
+)
+
+
 def enforce_platform_constraints(cfg):
     """Enforces FPGA vs ASIC rules on USE_NOC_FABRIC and NSU."""
     plat = cfg.get("CONFIG_TARGET_PLATFORM", "fpga")
@@ -623,6 +655,10 @@ class MenuApp:
         if k == "CONFIG_USE_NOC_FABRIC":
             enforce_platform_constraints(self.cfg)
             self.status_msg = "CONFIG_USE_NOC_FABRIC is auto-controlled by CONFIG_TARGET_PLATFORM"
+            return
+
+        if k in ZERO_ONLY_KEYS and curr == "0":
+            self.status_msg = f"{k} can only be 0"
             return
 
         if it["type"] == "bool":
@@ -855,7 +891,11 @@ def main():
                 print(f"Error: Invalid argument format: '{item}'. Use KEY=VALUE.")
                 sys.exit(1)
             k, v = item.split("=", 1)
-            cfg[k.strip()] = v.strip()
+            k, v = k.strip(), v.strip()
+            if k in ZERO_ONLY_KEYS and v != "0":
+                print(f"Error: {k} can only be 0.")
+                sys.exit(1)
+            cfg[k] = v
         enforce_platform_constraints(cfg)
         save_config(cfg, args.root)
         print(f"Updated configuration saved to {os.path.join(args.root, CONFIG_FILE)}.")

@@ -85,6 +85,11 @@ CONFIG_RX_COARSE_SCAN    ?= 1
 #   1: Enabled (clips polygons against clip planes in HW), 0: Guard-band bypass mode.
 CONFIG_RX_ENABLE_CPOLY   ?= 1
 
+# CONFIG_RX_ENABLE_POLYGON_MODE: LINE and POINT polygon modes (fillModeNonSolid).
+#   1: Enabled (needs CONFIG_HAS_RX = 1 and GHCI 1.1; a tree without the circuit
+#   stops the elaboration), 0: FILL only.
+CONFIG_RX_ENABLE_POLYGON_MODE ?= 0
+
 # ------------------------------------------------------------------------------
 # 3. Texture Unit (TU) Configuration
 # ------------------------------------------------------------------------------
@@ -164,6 +169,16 @@ CONFIG_FMT_ENABLE_DEPTH32F ?= 0
 # CONFIG_FMT_ENABLE_DEPTH16: Compact 16-bit depth (D16_UNORM).
 #   1: Enabled, 0: Disabled.
 CONFIG_FMT_ENABLE_DEPTH16 ?= 1
+
+# CONFIG_FMT_ENABLE_DEPTH32F_S8: 32-bit float depth with 8-bit stencil (D32_SFLOAT_S8_UINT).
+#   1: Enabled (needs CONFIG_FMT_ENABLE_DEPTH32F = 1, stencil support, GHCI 1.1, and
+#   64-byte lines; a tree without the circuit stops the elaboration), 0: Disabled.
+CONFIG_FMT_ENABLE_DEPTH32F_S8 ?= 0
+
+# CONFIG_FMT_ENABLE_STENCIL8: 8-bit stencil alone (S8_UINT).
+#   1: Enabled (needs stencil support and GHCI 1.1; a tree without the circuit
+#   stops the elaboration), 0: Disabled.
+CONFIG_FMT_ENABLE_STENCIL8 ?= 0
 
 # CONFIG_ROP_DUAL_SOURCE: Vulkan Dual-Source Blending (Src1Color / Src1Alpha).
 #   1: Enabled (required for complex font/subpixel blending), 0: Disabled.
