@@ -47,12 +47,23 @@ cat > lumiere.mk <<'EOF'
 PLATFORM := x86_64
 CONFIG_DRIVER_PCI_GHCI := y
 CONFIG_USERLAND_PROGRAMS += vkcompute vkstage mview
+CONFIG_DRIVER_PCI_I915 := n
+CONFIG_DRIVER_PCI_XE := n
+CONFIG_DRIVER_PCI_NVRTX := n
+CONFIG_DRIVER_PCI_AMDRDNA := n
+CONFIG_DRIVER_PCI_ACE := n
+CONFIG_DRIVER_PCI_INTEL_WIFI := n
+CONFIG_DRIVER_USB_RTL8822BU := n
+CONFIG_DRIVER_USB_BT := n
+CONFIG_DRIVER_BT := n
 EOF
 make CONFIGMK=lumiere.mk toolchain-cached
 make -j8 CONFIGMK=lumiere.mk disk
 ```
 
-This makes the disk image `build/x86_64/hdd-image.img`. Copy it to a USB drive or a disk of the PC, replacing `sdX` with its name:
+The lines with `n` leave out the drivers whose firmware has a license of its own. To keep one, drop its line and read and accept the license with `make CONFIGMK=lumiere.mk firmware-licenses` before the last command.
+
+This makes the disk image `build/x86_64/hdd-image.img` for a PC with UEFI. Copy it to a USB drive or a disk of the PC, replacing `sdX` with its name:
 
 ```sh
 sudo dd if=build/x86_64/hdd-image.img of=/dev/sdX bs=4M conv=fsync
