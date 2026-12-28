@@ -156,6 +156,7 @@ ghcivk_init_compile_options(struct ghcivk_device *device,
    opts->has_zero_init_wg_mem =
       (cap2 & GHCI_CAP2_ZERO_INIT_WORKGROUP_MEM) != 0;
    opts->has_fp16 = (dev_caps & GHCI_DEV_CAP_FP16) != 0;
+   opts->has_load_exec = (cap2 & GHCI_CAP2_LOAD_EXEC) != 0;
    opts->max_wg_invocations = max_wg_inv;
 }
 
