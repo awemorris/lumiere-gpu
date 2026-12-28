@@ -8,7 +8,8 @@
 /*
  * atg_rx_frag_eds_tb: self-checking early-DS testbench for atg_rx_frag in
  * both 4x MSAA and 1x modes, verifying exact per-sample clamped depth values
- * across positive and negative viewport Z scales.
+ * across positive and negative viewport Z scales.  Then a pipeline with
+ * fs_centroid on the 1x instance: the centroid's registers hold the centre's.
  */
 
 `timescale 1ns / 1ps
@@ -32,6 +33,10 @@ module atg_rx_frag_eds_tb;
 
 	wire ms_fqr, ms_edsv, x1_fqr, x1_edsv;
 	wire [511:0] ms_sdepth, x1_sdepth;
+	wire x1_we, x1_go;
+	wire [5:0] x1_reg;
+	wire [4:0] x1_lane;
+	wire [31:0] x1_data;
 	reg ms_rsp_v = 1'b0;
 	reg x1_rsp_v = 1'b0;
 	always @(posedge clk) begin
@@ -68,9 +73,9 @@ module atg_rx_frag_eds_tb;
 		.busy(),
 		.pt_rd(), .pt_idx(), .pt_word(), .pt_rdata(32'd0),
 		.pt_busy(), .c_pt_busy(1'b0),
-		.fl_req(), .fl_gnt(1'b1), .fl_we(), .fl_reg(), .fl_lane(), .fl_data(),
+		.fl_req(), .fl_gnt(1'b1), .fl_we(x1_we), .fl_reg(x1_reg), .fl_lane(x1_lane), .fl_data(x1_data),
 		.fl_pw_we(), .fl_pw_addr(), .fl_pw_data(),
-		.fl_go(), .fl_mask(), .fl_info(),
+		.fl_go(x1_go), .fl_mask(), .fl_info(),
 		.eds_req_valid(x1_edsv), .eds_req_ready(1'b1), .eds_req_xy(),
 		.eds_req_smask(), .eds_req_sdepth(x1_sdepth), .eds_req_front(), .eds_req_layer(),
 		.eds_rsp_valid(x1_rsp_v), .eds_rsp_smask(16'd0),
@@ -140,6 +145,48 @@ module atg_rx_frag_eds_tb;
 		end
 	endtask
 
+	/* The 1x instance's registers of the first quad's lanes. */
+	reg [31:0] x1_r [0:63];
+	reg x1_seen_go;
+	always @(posedge clk) begin
+		if (x1_we && x1_lane[4:2] == 3'd0 && x1_reg < 6'd16)
+			x1_r[{x1_reg[3:0], x1_lane[1:0]}] <= x1_data;
+		if (x1_go)
+			x1_seen_go <= 1'b1;
+	end
+
+	task run_centroid;
+		integer to, k;
+		begin
+			for (k = 0; k < 64; k = k + 1)
+				x1_r[k] = 32'hDEADBEEF;
+			x1_seen_go = 1'b0;
+			t_tri = 768'd0;
+			t_tri[352 + 0  +: 32] = 32'h3D80_0000;
+			t_tri[352 + 160 +: 32] = 32'h3F80_0000;
+			t_tri[352 + 192 +: 32] = 32'h3D80_0000;
+			t_tri[352 + 320 +: 32] = 32'h3D80_0000;
+			@(negedge clk); t_load = 1'b1;
+			@(negedge clk); t_load = 1'b0;
+			fq_scov = 16'h1111;
+			@(negedge clk); fq_valid = 1'b1; fq_end = 1'b0;
+			to = 0;
+			@(posedge clk); while (!x1_fqr && to < 200) begin @(posedge clk); to = to + 1; end
+			@(negedge clk); fq_end = 1'b1;
+			to = 0;
+			@(posedge clk); while (!x1_fqr && to < 200) begin @(posedge clk); to = to + 1; end
+			@(negedge clk); fq_valid = 1'b0;
+			to = 0;
+			while (!x1_seen_go && to < 2000) begin @(posedge clk); to = to + 1; end
+			for (k = 0; k < 12; k = k + 1)
+				if (!x1_seen_go || x1_r[28 + k] !== x1_r[k] || x1_r[k] === 32'hDEADBEEF) begin
+					$display("FAIL centroid 1x: r%0d lane %0d got=%h exp=%h go %b", 7 + k / 4, k % 4,
+						x1_r[28 + k], x1_r[k], x1_seen_go);
+					errs = errs + 1;
+				end
+		end
+	endtask
+
 	reg [511:0] exp_ms_w, exp_1x_w;
 
 	initial begin
@@ -203,6 +250,12 @@ module atg_rx_frag_eds_tb;
 			32'd0, 32'd0, 32'd0, 32'h3EB0_0000
 		};
 		run_case(32'h3C80_0000, 32'h3D00_0000, 32'h3E80_0000, exp_ms_w, exp_1x_w, "small_range");
+
+		/* One sample with fs_centroid: r7-r9 are written and equal r0-r2. */
+		wr_st(9'h02C, 32'd0);
+		wr_st(9'h05E, 32'h10);
+		repeat (10) @(posedge clk);
+		run_centroid;
 
 		if (errs == 0)
 			$display("PASS atg_rx_frag_eds");
