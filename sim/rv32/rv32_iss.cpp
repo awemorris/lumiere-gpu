@@ -95,8 +95,9 @@ uint32_t Rv32Iss::read_dmem_word(uint32_t byte_off) const {
 
 bool Rv32Iss::take_irq(uint32_t* saved_mepc, bool* was_wfi) {
     if (in_irq_ || faulted_) return false;
-    uint32_t insn = fetch_word(pc_);
-    bool is_wfi = (insn == INSN_WFI);
+    bool pc_in_range = ((pc_ >> 17) == 0u);
+    uint32_t insn = pc_in_range ? fetch_word(pc_) : 0u;
+    bool is_wfi = pc_in_range && (insn == INSN_WFI);
     uint32_t pc4 = ((pc_ & 0xFFFFFFFCu) + 4u) | (pc_ & 3u);
     mepc_ = is_wfi ? pc4 : pc_;
     in_irq_ = true;
@@ -229,7 +230,7 @@ StepResult Rv32Iss::step(uint32_t win_rdata, bool* used_win_bus) {
             word = win_rdata;
         } else {
             r.mem_unmap = true;
-            if (unmapped_fault_) return do_fault(CAUSE_UNMAPPED);
+            if (unmapped_fault_) return do_fault(CAUSE_UNMAPPED_LOAD);
             word = 0;
         }
 
@@ -286,7 +287,7 @@ StepResult Rv32Iss::step(uint32_t win_rdata, bool* used_win_bus) {
             if (used_win_bus) *used_win_bus = true;
         } else {
             r.mem_unmap = true;
-            if (unmapped_fault_) return do_fault(CAUSE_UNMAPPED);
+            if (unmapped_fault_) return do_fault(CAUSE_UNMAPPED_STORE);
         }
         break;
     }
@@ -549,11 +550,13 @@ void LockstepChecker::update_coverage(uint32_t inst, const StepResult& sr, bool 
     }
     if (sr.fault) {
         switch (sr.fault_cause) {
-        case CAUSE_MIS_LOAD:  cov_.fault_mis_load++; break;
-        case CAUSE_MIS_STORE: cov_.fault_mis_store++; break;
-        case CAUSE_MIS_JUMP:  cov_.fault_mis_jump++; break;
-        case CAUSE_PC_OUT:    cov_.fault_pc_out++; break;
-        case CAUSE_ILLEGAL:   cov_.fault_illegal++; break;
+        case CAUSE_MIS_LOAD:       cov_.fault_mis_load++; break;
+        case CAUSE_UNMAPPED_LOAD:  cov_.unmapped_load++; break;
+        case CAUSE_MIS_STORE:      cov_.fault_mis_store++; break;
+        case CAUSE_UNMAPPED_STORE: cov_.unmapped_store++; break;
+        case CAUSE_MIS_JUMP:       cov_.fault_mis_jump++; break;
+        case CAUSE_PC_OUT:         cov_.fault_pc_out++; break;
+        case CAUSE_ILLEGAL:        cov_.fault_illegal++; break;
         default: break;
         }
         prev2_ = prev1_;

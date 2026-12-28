@@ -26,13 +26,14 @@ static constexpr uint32_t INSN_MRET  = 0x30200073u;
 static constexpr uint32_t INSN_WFI   = 0x10500073u;
 
 enum FaultCause : uint8_t {
-    CAUSE_MIS_JUMP  = 0,
-    CAUSE_PC_OUT    = 1,
-    CAUSE_ILLEGAL   = 2,
-    CAUSE_MIS_LOAD  = 4,
-    CAUSE_MIS_STORE = 6,
-    CAUSE_UNMAPPED  = 7,
-    CAUSE_IRQ       = 11
+    CAUSE_MIS_JUMP      = 0,
+    CAUSE_PC_OUT        = 1,
+    CAUSE_ILLEGAL       = 2,
+    CAUSE_MIS_LOAD      = 4,
+    CAUSE_UNMAPPED_LOAD = 5,
+    CAUSE_MIS_STORE     = 6,
+    CAUSE_UNMAPPED_STORE = 7,
+    CAUSE_IRQ           = 11
 };
 
 // Stage-agnostic retired-instruction event produced by any RV32IM core adapter.
