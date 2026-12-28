@@ -7,7 +7,11 @@
 
 /*
  * atg_tu_bc: Desktop texture block compression decoder for BC1..BC7
- *.
+ *
+ * BC6H and BC7 are built only with ENABLE_BC6H and ENABLE_BC7 (both 0 by
+ * default), because their decoders are not complete: BC7 reads every block
+ * as mode 6, and BC6H uses no mode, partition, endpoint or weight.  Without
+ * the option the result of the format is 0.
  *
  * Supported formats:
  * - fmt_bc = 1: BC1 (DXT1, RGB565 + 1-bit alpha / 4-color or 3-color mode)
@@ -29,7 +33,9 @@
 `include "atg_config.vh"
 
 module atg_tu_bc #(
-	parameter ENABLE_BC = 1
+	parameter ENABLE_BC = 1,
+	parameter ENABLE_BC6H = 0,
+	parameter ENABLE_BC7 = 0
 ) (
 	input  wire         clk,
 	input  wire         rst_n,
@@ -1119,84 +1125,93 @@ module atg_tu_bc #(
 	/* -------------------------------------------------------------
 	 * 4. BC7 Mode 6: Parallel CSA + 6b/8b Carry-Select
 	 * ------------------------------------------------------------- */
-	wire [7:0] m6_e0_r = {in_block[13:7],  in_block[63]};
-	wire [7:0] m6_e1_r = {in_block[20:14], in_block[64]};
-	wire [7:0] m6_e0_g = {in_block[27:21], in_block[63]};
-	wire [7:0] m6_e1_g = {in_block[34:28], in_block[64]};
-	wire [7:0] m6_e0_b = {in_block[41:35], in_block[63]};
-	wire [7:0] m6_e1_b = {in_block[48:42], in_block[64]};
-	wire [7:0] m6_e0_a = {in_block[55:49], in_block[63]};
-	wire [7:0] m6_e1_a = {in_block[62:56], in_block[64]};
+	wire [31:0] bc7_rgba;
+	if (ENABLE_BC7 != 0) begin : g_bc7
+		wire [7:0] m6_e0_r = {in_block[13:7],  in_block[63]};
+		wire [7:0] m6_e1_r = {in_block[20:14], in_block[64]};
+		wire [7:0] m6_e0_g = {in_block[27:21], in_block[63]};
+		wire [7:0] m6_e1_g = {in_block[34:28], in_block[64]};
+		wire [7:0] m6_e0_b = {in_block[41:35], in_block[63]};
+		wire [7:0] m6_e1_b = {in_block[48:42], in_block[64]};
+		wire [7:0] m6_e0_a = {in_block[55:49], in_block[63]};
+		wire [7:0] m6_e1_a = {in_block[62:56], in_block[64]};
 
-	reg [3:0] m6_idx;
-	always @(*) begin
-		case (sub_texel)
-		4'd0:  m6_idx = {1'b0, in_block[67:65]};
-		4'd1:  m6_idx = in_block[71:68];
-		4'd2:  m6_idx = in_block[75:72];
-		4'd3:  m6_idx = in_block[79:76];
-		4'd4:  m6_idx = in_block[83:80];
-		4'd5:  m6_idx = in_block[87:84];
-		4'd6:  m6_idx = in_block[91:88];
-		4'd7:  m6_idx = in_block[95:92];
-		4'd8:  m6_idx = in_block[99:96];
-		4'd9:  m6_idx = in_block[103:100];
-		4'd10: m6_idx = in_block[107:104];
-		4'd11: m6_idx = in_block[111:108];
-		4'd12: m6_idx = in_block[115:112];
-		4'd13: m6_idx = in_block[119:116];
-		4'd14: m6_idx = in_block[123:120];
-		default: m6_idx = in_block[127:124];
-		endcase
-	end
-
-	wire [7:0] bc7_ch [0:3];
-	wire [3:0] bc7_unused;
-	genvar gc7;
-	for (gc7 = 0; gc7 < 4; gc7 = gc7 + 1) begin : g_bc7_ch
-		wire [7:0] e0 = (gc7 == 0) ? m6_e0_r : (gc7 == 1) ? m6_e0_g : (gc7 == 2) ? m6_e0_b : m6_e0_a;
-		wire [7:0] e1 = (gc7 == 0) ? m6_e1_r : (gc7 == 1) ? m6_e1_g : (gc7 == 2) ? m6_e1_b : m6_e1_a;
-		wire [7:0] wres [0:15];
-		wire [13:0] w_unused;
-		assign wres[0]  = e0;
-		assign wres[15] = e1;
-		genvar wi;
-		for (wi = 1; wi < 15; wi = wi + 1) begin : g_w
-			localparam [3:0] WIDX = wi;
-			localparam [3:0] WINV = 15 - wi;
-			wire [13:0] t0 = {4'd0, mul_bc7_nib_p32(WINV, e0[3:0])};
-			wire [13:0] t1 = {mul_bc7_nib(WINV, e0[7:4]), 4'd0};
-			wire [13:0] t2 = {4'd0, mul_bc7_nib(WIDX, e1[3:0])};
-			wire [13:0] t3 = {mul_bc7_nib(WIDX, e1[7:4]), 4'd0};
-			wire [13:0] s_1 = t0 ^ t1 ^ t2;
-			wire [13:0] c_1 = {(t0[12:0] & t1[12:0]) | (t0[12:0] & t2[12:0]) | (t1[12:0] & t2[12:0]), 1'b0};
-			wire [13:0] s_2 = s_1 ^ c_1 ^ t3;
-			wire [13:0] c_2 = {(s_1[12:0] & c_1[12:0]) | (s_1[12:0] & t3[12:0]) | (c_1[12:0] & t3[12:0]), 1'b0};
-			wire [5:0]  slo_u;
-			wire [7:0]  hi0, hi1;
-			wire c6, co0u, co1u;
-			am_add #(.W(6)) u_c6  (.a(s_2[5:0]),  .b(c_2[5:0]),  .ci(1'b0), .s(slo_u), .co(c6));
-			am_add #(.W(8)) u_hi0 (.a(s_2[13:6]), .b(c_2[13:6]), .ci(1'b0), .s(hi0),   .co(co0u));
-			am_add #(.W(8)) u_hi1 (.a(s_2[13:6]), .b(c_2[13:6]), .ci(1'b1), .s(hi1),   .co(co1u));
-			assign wres[wi] = c6 ? hi1 : hi0;
-			assign w_unused[wi - 1] = &{1'b0, slo_u, co0u, co1u};
+		reg [3:0] m6_idx;
+		always @(*) begin
+			case (sub_texel)
+			4'd0:  m6_idx = {1'b0, in_block[67:65]};
+			4'd1:  m6_idx = in_block[71:68];
+			4'd2:  m6_idx = in_block[75:72];
+			4'd3:  m6_idx = in_block[79:76];
+			4'd4:  m6_idx = in_block[83:80];
+			4'd5:  m6_idx = in_block[87:84];
+			4'd6:  m6_idx = in_block[91:88];
+			4'd7:  m6_idx = in_block[95:92];
+			4'd8:  m6_idx = in_block[99:96];
+			4'd9:  m6_idx = in_block[103:100];
+			4'd10: m6_idx = in_block[107:104];
+			4'd11: m6_idx = in_block[111:108];
+			4'd12: m6_idx = in_block[115:112];
+			4'd13: m6_idx = in_block[119:116];
+			4'd14: m6_idx = in_block[123:120];
+			default: m6_idx = in_block[127:124];
+			endcase
 		end
-		assign bc7_ch[gc7] = wres[m6_idx];
-		assign bc7_unused[gc7] = &{1'b0, w_unused};
-	end
 
-	wire [7:0] bc7_r = bc7_ch[0];
-	wire [7:0] bc7_g = bc7_ch[1];
-	wire [7:0] bc7_b = bc7_ch[2];
-	wire [7:0] bc7_a = bc7_ch[3];
+		wire [7:0] bc7_ch [0:3];
+		wire [3:0] bc7_unused;
+		genvar gc7;
+		for (gc7 = 0; gc7 < 4; gc7 = gc7 + 1) begin : g_bc7_ch
+			wire [7:0] e0 = (gc7 == 0) ? m6_e0_r : (gc7 == 1) ? m6_e0_g : (gc7 == 2) ? m6_e0_b : m6_e0_a;
+			wire [7:0] e1 = (gc7 == 0) ? m6_e1_r : (gc7 == 1) ? m6_e1_g : (gc7 == 2) ? m6_e1_b : m6_e1_a;
+			wire [7:0] wres [0:15];
+			wire [13:0] w_unused;
+			assign wres[0]  = e0;
+			assign wres[15] = e1;
+			genvar wi;
+			for (wi = 1; wi < 15; wi = wi + 1) begin : g_w
+				localparam [3:0] WIDX = wi;
+				localparam [3:0] WINV = 15 - wi;
+				wire [13:0] t0 = {4'd0, mul_bc7_nib_p32(WINV, e0[3:0])};
+				wire [13:0] t1 = {mul_bc7_nib(WINV, e0[7:4]), 4'd0};
+				wire [13:0] t2 = {4'd0, mul_bc7_nib(WIDX, e1[3:0])};
+				wire [13:0] t3 = {mul_bc7_nib(WIDX, e1[7:4]), 4'd0};
+				wire [13:0] s_1 = t0 ^ t1 ^ t2;
+				wire [13:0] c_1 = {(t0[12:0] & t1[12:0]) | (t0[12:0] & t2[12:0]) | (t1[12:0] & t2[12:0]), 1'b0};
+				wire [13:0] s_2 = s_1 ^ c_1 ^ t3;
+				wire [13:0] c_2 = {(s_1[12:0] & c_1[12:0]) | (s_1[12:0] & t3[12:0]) | (c_1[12:0] & t3[12:0]), 1'b0};
+				wire [5:0]  slo_u;
+				wire [7:0]  hi0, hi1;
+				wire c6, co0u, co1u;
+				am_add #(.W(6)) u_c6  (.a(s_2[5:0]),  .b(c_2[5:0]),  .ci(1'b0), .s(slo_u), .co(c6));
+				am_add #(.W(8)) u_hi0 (.a(s_2[13:6]), .b(c_2[13:6]), .ci(1'b0), .s(hi0),   .co(co0u));
+				am_add #(.W(8)) u_hi1 (.a(s_2[13:6]), .b(c_2[13:6]), .ci(1'b1), .s(hi1),   .co(co1u));
+				assign wres[wi] = c6 ? hi1 : hi0;
+				assign w_unused[wi - 1] = &{1'b0, slo_u, co0u, co1u};
+			end
+			assign bc7_ch[gc7] = wres[m6_idx];
+			assign bc7_unused[gc7] = &{1'b0, w_unused};
+		end
+
+		assign bc7_rgba = {bc7_ch[3], bc7_ch[2], bc7_ch[1], bc7_ch[0]};
+		wire unused_bc7 = &{1'b0, bc7_unused};
+	end else begin : g_no_bc7
+		assign bc7_rgba = 32'd0;
+	end
 
 	/* -------------------------------------------------------------
 	 * 5. BC6H (BPTC_FLOAT) Basic Header & FP16 Expansion
 	 * ------------------------------------------------------------- */
-	wire [15:0] bc6h_r_fp16 = {1'b0, 5'd15, in_block[9:0]};
-	wire [15:0] bc6h_g_fp16 = {1'b0, 5'd15, in_block[19:10]};
-	wire [15:0] bc6h_b_fp16 = {1'b0, 5'd15, in_block[29:20]};
-	wire [15:0] bc6h_a_fp16 = 16'h3C00;
+	wire [63:0] next_fp16;
+	if (ENABLE_BC6H != 0) begin : g_bc6h
+		wire [15:0] bc6h_r_fp16 = {1'b0, 5'd15, in_block[9:0]};
+		wire [15:0] bc6h_g_fp16 = {1'b0, 5'd15, in_block[19:10]};
+		wire [15:0] bc6h_b_fp16 = {1'b0, 5'd15, in_block[29:20]};
+		wire [15:0] bc6h_a_fp16 = 16'h3C00;
+		assign next_fp16 = {bc6h_a_fp16, bc6h_b_fp16, bc6h_g_fp16, bc6h_r_fp16};
+	end else begin : g_no_bc6h
+		assign next_fp16 = 64'd0;
+	end
 
 	/* -------------------------------------------------------------
 	 * 6. Format Multiplexing and Fanout-Decoupled Output Registers
@@ -1209,11 +1224,11 @@ module atg_tu_bc #(
 		4'd3: next_rgba = {interp_val_a, bc_c_b, bc_c_g, bc_c_r};
 		4'd4: next_rgba = {8'hFF, 8'd0, 8'd0, interp_val_a};
 		4'd5: next_rgba = {8'hFF, 8'd0, interp_val_g, interp_val_a};
-		4'd7: next_rgba = {bc7_a, bc7_b, bc7_g, bc7_r};
+		4'd6: next_rgba = (ENABLE_BC6H != 0) ? {8'hFF, bc_c_b, bc_c_g, bc_c_r} : 32'd0;
+		4'd7: next_rgba = bc7_rgba;
 		default: next_rgba = {8'hFF, bc_c_b, bc_c_g, bc_c_r};
 		endcase
 	end
-	wire [63:0] next_fp16 = {bc6h_a_fp16, bc6h_b_fp16, bc6h_g_fp16, bc6h_r_fp16};
 
 	integer kout;
 	always @(posedge clk or negedge rst_n) begin
@@ -1241,7 +1256,7 @@ module atg_tu_bc #(
 	end
 
 	wire unused_ok = &{1'b0, bc1_cmp_d, a_gt_d, g_gt_d, avg_co_u,
-		avg_r_a[0], avg_g_a[0], avg_b_a[0], d3_co_u, interp_unused, bc7_unused};
+		avg_r_a[0], avg_g_a[0], avg_b_a[0], d3_co_u, interp_unused};
 
 	end else begin : g_no_bc
 		assign in_ready  = 1'b1;

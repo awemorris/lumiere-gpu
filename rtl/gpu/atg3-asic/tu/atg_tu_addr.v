@@ -26,6 +26,8 @@ module atg_tu_addr #(
 	parameter ENABLE_TRILINEAR = 1,
 	parameter ENABLE_3D_CUBE = 1,
 	parameter ENABLE_BC = 1,
+	parameter ENABLE_BC6H = 0,
+	parameter ENABLE_BC7 = 0,
 	parameter ENABLE_ETC2 = 1,
 	parameter ENABLE_ANISO = 1,
 	parameter ENABLE_SEAMLESS_CUBE = 1,
@@ -356,7 +358,8 @@ module atg_tu_addr #(
 	am_sub #(.W(4)) u_maxl (.a(nlev), .b(4'd1), .bi(1'b0), .d(maxl), .bo(maxl_bo_unused));
 
 	wire [12:0] fc = tu_fcls_v3(r_tfmt, r_image_raw[GHCI_IMG_FMT +: 4],
-		(ENABLE_ETC2 != 0), (ENABLE_BC != 0), (ENABLE_ASTC != 0), (ENABLE_ASTC_HDR != 0), (ENABLE_SAMPLER_YCBCR != 0));
+		(ENABLE_ETC2 != 0), (ENABLE_BC != 0), (ENABLE_ASTC != 0), (ENABLE_ASTC_HDR != 0), (ENABLE_SAMPLER_YCBCR != 0),
+		(ENABLE_BC6H != 0), (ENABLE_BC7 != 0));
 	wire tiled0 = r_image_raw[GHCI_IMG_TILED];
 	wire [1:0] ms_samples_log2 = (ENABLE_MSAA && !tiled0) ?
 		((r_image_raw[GHCI_IMG_SAMPLES +: 4] == 4'd2) ? 2'd2 :

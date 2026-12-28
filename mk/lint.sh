@@ -143,6 +143,8 @@ for f in boards/*/*.v; do
 			-e 's/^`define CFG_ENABLE_TRILINEAR 1$/`define CFG_ENABLE_TRILINEAR 0/' \
 			-e 's/^`define CFG_ENABLE_3D_CUBE 1$/`define CFG_ENABLE_3D_CUBE 0/' \
 			-e 's/^`define CFG_ENABLE_BC 1$/`define CFG_ENABLE_BC 0/' \
+			-e 's/^`define CFG_ENABLE_BC6H 1$/`define CFG_ENABLE_BC6H 0/' \
+			-e 's/^`define CFG_ENABLE_BC7 1$/`define CFG_ENABLE_BC7 0/' \
 			-e 's/^`define CFG_ENABLE_ETC2 1$/`define CFG_ENABLE_ETC2 0/' \
 			-e 's/^`define CFG_TU_ENABLE_FFILT 1$/`define CFG_TU_ENABLE_FFILT 0/' \
 			include/atg_config.vh > "$lint_tmp/atg_config.vh"

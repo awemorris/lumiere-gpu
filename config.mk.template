@@ -108,8 +108,16 @@ CONFIG_RX_ENABLE_POLYGON_MODE        ?= 0
 # 3. Texture Unit (TU)
 # ------------------------------------------------------------------------------
 
-# CONFIG_TU_ENABLE_BC: Block decompression of BC1 to BC7.
+# CONFIG_TU_ENABLE_BC: Block decompression of BC1 to BC5.
 CONFIG_TU_ENABLE_BC                  ?= 0
+
+# CONFIG_TU_ENABLE_BC6H: Block decompression of BC6H. The decoder is not
+#   complete: the values are wrong.
+CONFIG_TU_ENABLE_BC6H                ?= 0
+
+# CONFIG_TU_ENABLE_BC7: Block decompression of BC7. The decoder is not
+#   complete: the values are wrong.
+CONFIG_TU_ENABLE_BC7                 ?= 0
 
 # CONFIG_TU_ENABLE_ETC2: Block decompression of ETC2 and EAC.
 CONFIG_TU_ENABLE_ETC2                ?= 0
@@ -342,10 +350,12 @@ CONFIG_ENABLE_INT64_ATOMIC           ?= 0
 # CONFIG_ENABLE_INT_DOT_PRODUCT: 4x8-bit and 2x16-bit dot products.
 CONFIG_ENABLE_INT_DOT_PRODUCT        ?= 0
 
-# CONFIG_ENABLE_ASTC: Block decompression of ASTC LDR.
+# CONFIG_ENABLE_ASTC: Block decompression of ASTC LDR. The decoder is not
+#   complete: the values are wrong.
 CONFIG_ENABLE_ASTC                   ?= 0
 
-# CONFIG_ENABLE_ASTC_HDR: Block decompression of ASTC HDR.
+# CONFIG_ENABLE_ASTC_HDR: Block decompression of ASTC HDR. The decoder is not
+#   complete: the values are wrong.
 CONFIG_ENABLE_ASTC_HDR               ?= 0
 
 # CONFIG_ENABLE_SAMPLER_MINMAX: Minimum and maximum filtering.

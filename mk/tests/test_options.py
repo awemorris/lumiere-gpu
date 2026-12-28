@@ -119,6 +119,8 @@ class Changes(unittest.TestCase):
                      "needs CONFIG_TARGET_PLATFORM = asic (now fpga)")
         self.refused({}, {"CONFIG_TU_ENABLE_BC": "1"},
                      "needs CONFIG_TU_ENABLE_FFILT = 1")
+        for name in ("CONFIG_TU_ENABLE_BC6H", "CONFIG_TU_ENABLE_BC7"):
+            self.refused({}, {name: "1"}, "needs CONFIG_TU_ENABLE_BC = 1")
         self.refused({"CONFIG_USE_NOC_FABRIC": "0"},
                      {"CONFIG_TARGET_PLATFORM": "asic"},
                      "needs CONFIG_USE_NOC_FABRIC = 1")
@@ -293,6 +295,18 @@ class Display(unittest.TestCase):
 
 
 class Cascade(unittest.TestCase):
+    def test_incomplete_decoders_are_off_unless_chosen(self):
+        explicit = {"CONFIG_TU_ENABLE_FFILT": "1", "CONFIG_TU_ENABLE_BC": "1"}
+        values = options.effective(explicit)
+        for name in ("CONFIG_TU_ENABLE_BC6H", "CONFIG_TU_ENABLE_BC7",
+                     "CONFIG_ENABLE_ASTC", "CONFIG_ENABLE_ASTC_HDR"):
+            self.assertEqual(values[name], "0", name)
+        explicit["CONFIG_TU_ENABLE_BC7"] = "1"
+        self.assertEqual(
+            options.cascade(explicit, "CONFIG_TU_ENABLE_FFILT", "0"),
+            {"CONFIG_TU_ENABLE_FFILT": "0", "CONFIG_TU_ENABLE_BC": "0",
+             "CONFIG_TU_ENABLE_BC7": "0"})
+
     def test_turning_off_takes_the_dependents(self):
         explicit = {"CONFIG_TU_ENABLE_FFILT": "1", "CONFIG_TU_ENABLE_BC": "1",
                     "CONFIG_TU_ENABLE_ETC2": "1"}
@@ -355,7 +369,7 @@ class MenuState(unittest.TestCase):
         self.assertEqual(self.row(menu), ("  %-17s Vertex fetcher (VF)"
                                           % "[*]", False))
         self.at(menu, "CONFIG_TU_ENABLE_BC")
-        self.assertEqual(self.row(menu), ("  %-17s BC1-BC7 textures"
+        self.assertEqual(self.row(menu), ("  %-17s BC1-BC5 textures"
                                           % "- -", True))
         self.at(menu, "CONFIG_ROP_STENCIL")
         self.assertTrue(self.row(menu)[0].startswith("  -*-"))
@@ -368,7 +382,7 @@ class MenuState(unittest.TestCase):
         menu = self.at(self.menu(), "CONFIG_TU_ENABLE_BC")
         menu.change()
         self.assertIn("Floating-point filter = 1 (now 0)", menu.status)
-        self.assertIn("BC1-BC7 textures = 1 needs Floating-point filter = 1 "
+        self.assertIn("BC1-BC5 textures = 1 needs Floating-point filter = 1 "
                       "(now 0)", menu.info())
         self.assertFalse(menu.modified)
         self.assertEqual(menu.config.values["CONFIG_TU_ENABLE_BC"], "0")
@@ -377,7 +391,7 @@ class MenuState(unittest.TestCase):
         explicit = {"CONFIG_TU_ENABLE_FFILT": "1", "CONFIG_TU_ENABLE_BC": "1"}
         menu = self.at(self.menu(explicit), "CONFIG_TU_ENABLE_FFILT")
         menu.change()
-        self.assertIn("  BC1-BC7 textures = 0", menu.pending_lines())
+        self.assertIn("  BC1-BC5 textures = 0", menu.pending_lines())
         menu.answer(False)
         self.assertEqual(menu.config.values["CONFIG_TU_ENABLE_FFILT"], "1")
         self.assertFalse(menu.modified)

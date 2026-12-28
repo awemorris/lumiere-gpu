@@ -324,6 +324,20 @@ else
 	@echo "\`define CFG_ENABLE_BC 0" >> $@
 	@echo "\`endif" >> $@
 endif
+ifeq ($(CONFIG_TU_ENABLE_BC6H),1)
+	@echo "\`define CFG_ENABLE_BC6H 1" >> $@
+else
+	@echo "\`ifndef CFG_ENABLE_BC6H" >> $@
+	@echo "\`define CFG_ENABLE_BC6H 0" >> $@
+	@echo "\`endif" >> $@
+endif
+ifeq ($(CONFIG_TU_ENABLE_BC7),1)
+	@echo "\`define CFG_ENABLE_BC7 1" >> $@
+else
+	@echo "\`ifndef CFG_ENABLE_BC7" >> $@
+	@echo "\`define CFG_ENABLE_BC7 0" >> $@
+	@echo "\`endif" >> $@
+endif
 ifeq ($(CONFIG_TU_ENABLE_ETC2),1)
 	@echo "\`define CFG_ENABLE_ETC2 1" >> $@
 else

@@ -8,8 +8,9 @@
 /*
  * atg_tu_dt_tb: verifies atg_tu memory-descriptor table fetch, format row
  * calculation, and dt_fault_addr retention across texel buffer, 1-level and
- * multi-level mipmaps, 3D, 2D array, compressed formats (BC1/BC7/ETC2/ASTC),
- * and descriptor faults followed by valid and faulting descriptors.
+ * multi-level mipmaps, 3D, 2D array, compressed formats (BC1/BC6H/ETC2/ASTC),
+ * and descriptor faults followed by valid and faulting descriptors, among
+ * them a BC7 descriptor on a unit built without BC7.
  */
 
 `timescale 1ns / 1ps
@@ -90,7 +91,8 @@ module atg_tu_dt_tb;
 		.ENABLE_BILINEAR(1), .ENABLE_MIPMAP(1), .ENABLE_TRILINEAR(1),
 		.ENABLE_3D_CUBE(1), .ENABLE_BC(1), .ENABLE_ETC2(1), .ENABLE_ASTC(1),
 		.ENABLE_ANISO(0), .ENABLE_SEAMLESS_CUBE(0), .ENABLE_ARRAY(1),
-		.ENABLE_MSAA(0), .ENABLE_FFILT(1), .ENABLE_TEXEL_BUFFER(1)
+		.ENABLE_MSAA(0), .ENABLE_FFILT(1), .ENABLE_TEXEL_BUFFER(1),
+		.ENABLE_BC6H(1), .ENABLE_BC7(0)
 	) dut (
 		.clk(clk), .rst_n(rst_n), .sess_abort(1'b0),
 		.st_we(1'b0), .st_idx(10'd0), .st_wdata(32'd0),
@@ -290,7 +292,7 @@ module atg_tu_dt_tb;
 		tex_desc[3]  = mk_tex(8'h20, 16'd16, 16'd16, 16'd4, 4'd2, 2'd2, 1'b0, 1'b0, 1'b1);
 		tex_desc[4]  = mk_tex(8'h18, 16'd16, 16'd16, 16'd4, 4'd1, 2'd1, 1'b1, 1'b0, 1'b0);
 		tex_desc[5]  = mk_tex(8'h80, 16'd32, 16'd32, 16'd1, 4'd2, 2'd1, 1'b0, 1'b0, 1'b0);
-		tex_desc[6]  = mk_tex(8'h8E, 16'd32, 16'd32, 16'd1, 4'd2, 2'd1, 1'b0, 1'b0, 1'b0);
+		tex_desc[6]  = mk_tex(8'h8C, 16'd32, 16'd32, 16'd1, 4'd2, 2'd1, 1'b0, 1'b0, 1'b0);
 		tex_desc[7]  = mk_tex(8'h90, 16'd16, 16'd16, 16'd1, 4'd1, 2'd1, 1'b0, 1'b0, 1'b0);
 		tex_desc[8]  = mk_tex(8'hA0, 16'd16, 16'd16, 16'd1, 4'd1, 2'd1, 1'b0, 1'b0, 1'b0);
 		tex_desc[9]  = mk_tex(8'h10, 16'd16, 16'd16, 16'd1, 4'd1, 2'd1, 1'b0, 1'b0, 1'b0);
@@ -299,7 +301,7 @@ module atg_tu_dt_tb;
 		tex_desc[12] = mk_tex(8'h20, 16'd0,  16'd16, 16'd1, 4'd1, 2'd1, 1'b0, 1'b0, 1'b0);
 		tex_desc[13] = mk_tex(8'h20, 16'd16, 16'd16, 16'd1, 4'd1, 2'd1, 1'b0, 1'b0, 1'b0);
 		tex_desc[14] = mk_tex(8'h20, 16'd0,  16'd16, 16'd1, 4'd1, 2'd1, 1'b0, 1'b0, 1'b0);
-		tex_desc[15] = 256'd0;
+		tex_desc[15] = mk_tex(8'h8E, 16'd32, 16'd32, 16'd1, 4'd2, 2'd1, 1'b0, 1'b0, 1'b0);	/* fault: BC7 */
 
 		#35 rst_n = 1'b1;
 		repeat (3) @(posedge clk);
@@ -340,6 +342,12 @@ module atg_tu_dt_tb;
 		issue_tex(8'd0, 16'd14, 16'd15);
 		if (faults_seen != 2 || dt_fault_addr !== 64'h0000_0000_0010_01C0) begin
 			$display("FAIL atg_tu_dt: fault2 faults=%0d addr=%h exp=00000000001001c0", faults_seen, dt_fault_addr);
+			$fatal(1);
+		end
+
+		issue_tex(8'd0, 16'd15, 16'd16);
+		if (faults_seen != 3 || dt_fault_addr !== 64'h0000_0000_0010_01E0) begin
+			$display("FAIL atg_tu_dt: BC7 without its decoder faults=%0d addr=%h exp=00000000001001e0", faults_seen, dt_fault_addr);
 			$fatal(1);
 		end
 

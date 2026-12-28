@@ -256,7 +256,6 @@ class Checker:
                 port in self.read(XCKU5P_TOP) for port in
                 (".RX_ENABLE_CPOLY(0)", ".TU_NEAREST_ONLY(1)",
                  ".TU_ONE_TAP(1)")),
-            "bc-split": lambda: not any("TU_ENABLE_BC7" in t for t in tops()),
             "aniso-tied": lambda: all(aniso(t) for t in trees),
             "hiz-tied": lambda: all(
                 "assign hiz_cull = 1'b0;" in
@@ -398,7 +397,11 @@ class Checker:
             label, bit, name = entry["cap"]
             word = options.CAP_WORDS[label]
             name = self.cap_name(word, bit, name)
-            if bits.get((word, bit)) != name:
+            # A bit may be one of a field that the specification names once.
+            field = next((f for f in fields if f[0] == word
+                          and f[1] <= bit <= f[2]), None)
+            in_field = field and name.startswith(fields[field])
+            if bits.get((word, bit)) != name and not in_field:
                 self.error("mk/options.py: %s gives word %d bit %d %s, %s has "
                            "%s" % (entry["key"], word, bit, name, GHCI_SPEC,
                                    bits.get((word, bit))))
