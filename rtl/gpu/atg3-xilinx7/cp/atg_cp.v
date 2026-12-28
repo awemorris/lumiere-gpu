@@ -196,8 +196,7 @@ module atg_cp #(
 	parameter HAS_L2 = 0,
 	parameter L2_WAYS = 16,
 	parameter L2_SET_W = 8,
-	parameter TU_L1_CACHE_KB = 8,
-	parameter VF_CACHE_LINES = 8
+	parameter TU_L1_CACHE_KB = 8
 ) (
 input wire clk,
 input wire rst_n,
@@ -855,7 +854,6 @@ wire [31:0] s_ts_lo, s_ts_hi;
 		.L2_WAYS(L2_WAYS),
 		.L2_SET_W(L2_SET_W),
 		.TU_L1_CACHE_KB(TU_L1_CACHE_KB),
-		.VF_CACHE_LINES(VF_CACHE_LINES),
 		.LINE_BYTES(LINE_BYTES)
 	) u_caps (
 		.clk(clk),

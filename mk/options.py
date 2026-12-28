@@ -384,11 +384,6 @@ OPTIONS = [
     choice("CONFIG_MC_L2_WAYS", "cp", "Shared L2 ways",
            "Associativity of the L2 cache.", ["4", "16"], "8", kind="size",
            cfg="CFG_MC_L2_WAYS", form="value", param="L2_WAYS"),
-    choice("CONFIG_VF_CACHE_LINES", "cp", "Vertex line buffers",
-           "Value reported as the vertex line buffer count; the fetch unit "
-           "has a fixed number of entries.", ["2", "4", "8", "16"], "8",
-           kind="noeffect", cfg="CFG_VF_CACHE_LINES", form="value",
-           param="VF_CACHE_LINES"),
     choice("CONFIG_DC_NUM", "cp", "Display controllers",
            "Number of display controllers.",
            [str(n) for n in range(1, 8)], "1", kind="size", param="NUM_DC",
@@ -554,6 +549,7 @@ REMOVED = (
     "CONFIG_ENABLE_TERMINATE_INVOCATION",
     "CONFIG_ENABLE_DEMOTE_HELPER",
     "CONFIG_ENABLE_SUBGROUP_SIZE_CONTROL",
+    "CONFIG_VF_CACHE_LINES",
 )
 
 # Names of the build that start with CONFIG_ and are not options.
@@ -594,8 +590,6 @@ KNOWN = [
     _known("rtl", "BC1-5, BC6H and BC7 share one option", name="bc-split"),
     _known("rtl", "the anisotropic unit gets no request", name="aniso-tied"),
     _known("rtl", "the scan never culls with the Hi-Z table", name="hiz-tied"),
-    _known("rtl", "the reported vertex line buffer count comes from the "
-           "configuration, the fetch unit is fixed", name="vf-lines"),
     # Capability bits.
     _known("cap-missing", "the specification defines it; no tree and no C "
            "header names it", word=18, bit=27),

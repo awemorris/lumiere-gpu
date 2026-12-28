@@ -58,7 +58,7 @@ module ghci_probe #(
 	localparam L2_WAYS = `ifdef CFG_MC_L2_WAYS `CFG_MC_L2_WAYS `else 2 `endif;
 	localparam L2_SET_W = `ifdef CFG_MC_L2_CACHE_KB (`CFG_MC_L2_CACHE_KB != 0 ? $clog2(((`CFG_MC_L2_CACHE_KB != 0 ? `CFG_MC_L2_CACHE_KB : 16) * 1024) / (64 * `CFG_MC_L2_WAYS)) : 8) `else 8 `endif;
 	localparam TU_L1_CACHE_KB = `ifdef CFG_TU_L1_CACHE_KB `CFG_TU_L1_CACHE_KB `else 0 `endif;
-	localparam VF_CACHE_LINES = `ifdef CFG_VF_CACHE_LINES `CFG_VF_CACHE_LINES `else 0 `endif;
+	localparam VF_CACHE_LINES = 8;
 	localparam [31:0] CALC_MEM_CACHE_CFG = {
 		VF_CACHE_LINES[3:0],
 		TU_L1_CACHE_KB[3:0],

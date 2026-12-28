@@ -179,7 +179,6 @@ module atg_cp_caps #(
 	parameter L2_WAYS = 16,
 	parameter L2_SET_W = 8,
 	parameter TU_L1_CACHE_KB = 8,
-	parameter VF_CACHE_LINES = 8,
 	parameter LINE_BYTES = 32
 ) (
 	/* Clock & reset (for future synchronous ports/arbitration) */
@@ -331,7 +330,7 @@ localparam [31:0] calc_ext_cap_fmt0 = {
 	/* Memory cache config (Word 12) */
 	localparam [31:0] L2_KB_RAW = (L2_WAYS * (32'd1 << L2_SET_W) * LINE_BYTES) >> 10;
 	localparam [3:0] TU_L1_CLAMP = (TU_L1_CACHE_KB > 15) ? 4'd15 : TU_L1_CACHE_KB[3:0];
-	localparam [3:0] VF_CL_CLAMP = (VF_CACHE_LINES > 15) ? 4'd15 : VF_CACHE_LINES[3:0];
+	localparam [3:0] VF_CL_CLAMP = 4'd8;
 localparam [31:0] eff_mem_cache_cfg = (MEM_CACHE_CFG != 32'd0) ? MEM_CACHE_CFG : {
 		VF_CL_CLAMP,
 		TU_L1_CLAMP,

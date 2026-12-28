@@ -70,7 +70,6 @@ CONFIG_CP_USE_RV32_CORE        = 1
 CONFIG_MC_ENABLE_PROT          = 1
 CONFIG_MC_L2_CACHE_KB          = 256
 CONFIG_MC_L2_WAYS              = 16
-CONFIG_VF_CACHE_LINES          = 2
 CONFIG_DC_CURSOR               = NONE
 
 # 6. GHCI 1.1 / Vulkan 1.3 Features (Compute-only: disabled)

@@ -425,11 +425,6 @@ module atg_top #(
 `else
 	parameter TU_L1_CACHE_KB = 8,
 `endif
-`ifdef CFG_VF_CACHE_LINES
-	parameter VF_CACHE_LINES = `CFG_VF_CACHE_LINES,
-`else
-	parameter VF_CACHE_LINES = 8,
-`endif
 `ifdef CFG_FMT_ENABLE_SRGB
 	parameter HAS_FMT_SRGB = (`CFG_FMT_ENABLE_SRGB != 0),
 `else
@@ -1227,8 +1222,7 @@ module atg_top #(
 		.HAS_L2(HAS_L2),
 		.L2_WAYS(L2_WAYS),
 		.L2_SET_W(L2_SET_W),
-		.TU_L1_CACHE_KB(TU_L1_CACHE_KB),
-		.VF_CACHE_LINES(VF_CACHE_LINES)
+		.TU_L1_CACHE_KB(TU_L1_CACHE_KB)
 	) cp (
 		.clk(clk),
 		.rst_n(rst_n),

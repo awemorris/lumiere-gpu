@@ -88,11 +88,7 @@ module atg_top_caps_harness #(
 );
 	`include "ghci_regs.vh"
 
-`ifdef CFG_VF_CACHE_LINES
-`define ATG_TB_DEF_VF_CACHE_LINES 4'd`CFG_VF_CACHE_LINES
-`else
-`define ATG_TB_DEF_VF_CACHE_LINES 4'd0
-`endif
+`define ATG_TB_DEF_VF_CACHE_LINES 4'd8
 
 `ifdef CFG_TU_L1_CACHE_KB
 `define ATG_TB_DEF_TU_L1_CACHE_KB 4'd`CFG_TU_L1_CACHE_KB
