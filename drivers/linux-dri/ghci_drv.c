@@ -5,16 +5,13 @@
  */
 
 /*
- * ghci_drv.c: the PCI driver and the DRM device (ghci.md 15.2).  BAR0 is
- * the 128 KiB register window; the driver identifies GHCI by GHCI_MAGIC
- * and GHCI_VERSION, not by the PCI IDs, but binds only to the IDs in its
- * table (a GHCI function of other IDs can be bound through the PCI
- * driver's new_id file), so that it never touches another vendor's 3D
- * controller.
+ * ghci_drv.c: the module and the DRM device (ghci.md 15.2), whatever bus
+ * the GPU sits on.  ghci_pci.c and ghci_platform.c bind it: each maps the
+ * register window, finds the interrupt and calls ghci_device_probe().  The
+ * driver identifies GHCI by GHCI_MAGIC and GHCI_VERSION.
  */
 
 #include <linux/module.h>
-#include <linux/pci.h>
 #include <linux/version.h>
 
 #include <drm/drm_drv.h>
@@ -26,7 +23,7 @@
 
 #include "ghci_drv.h"
 
-static bool ghci_poll;
+bool ghci_poll;
 module_param_named(poll, ghci_poll, bool, 0444);
 MODULE_PARM_DESC(poll, "Poll the GPU even when it has an interrupt");
 
@@ -73,28 +70,25 @@ static const struct drm_driver ghci_drm_driver = {
 };
 
 /*
- * MSI or MSI-X, or INTx (ghci.md 15.2); a function that has none of them
- * (the KC705's PCIe IP) is polled.
+ * The bus gives the line, or the reason it has none; a GPU without an
+ * interrupt (the KC705's PCIe IP) is polled.
  */
-static void ghci_setup_irq(struct ghci_device *gdev)
+static void ghci_setup_irq(struct ghci_device *gdev, int irq)
 {
-	struct pci_dev *pdev = gdev->pdev;
 	int ret;
 
 	gdev->polled = true;
 	if (ghci_poll)
 		return;
 
-	ret = pci_alloc_irq_vectors(pdev, 1, 1,
-				    PCI_IRQ_MSI | PCI_IRQ_MSIX | PCI_IRQ_INTX);
-	if (ret < 0) {
-		drm_info(&gdev->drm, "no interrupt (%d); polling\n", ret);
+	if (irq < 0) {
+		drm_info(&gdev->drm, "no interrupt (%d); polling\n", irq);
 		return;
 	}
 
-	gdev->irq = pci_irq_vector(pdev, 0);
+	gdev->irq = irq;
 
-	ret = devm_request_irq(&pdev->dev, gdev->irq, ghci_irq_handler,
+	ret = devm_request_irq(gdev->dev, gdev->irq, ghci_irq_handler,
 			       IRQF_SHARED, DRM_GHCI_DRIVER_NAME, gdev);
 	if (ret) {
 		drm_warn(&gdev->drm, "interrupt %d not taken (%d); polling\n",
@@ -105,32 +99,21 @@ static void ghci_setup_irq(struct ghci_device *gdev)
 	gdev->polled = false;
 }
 
-static int ghci_probe(struct pci_dev *pdev, const struct pci_device_id *id)
+int ghci_device_probe(struct device *dev, void __iomem *mmio, int irq,
+		      const struct ghci_bus_ops *bus)
 {
 	struct ghci_device *gdev;
 	int ret;
 
-	ret = pcim_enable_device(pdev);
-	if (ret)
-		return ret;
-
-	if (!(pci_resource_flags(pdev, 0) & IORESOURCE_MEM) ||
-	    pci_resource_len(pdev, 0) < GHCI_WINDOW_BYTES)
-		return -ENODEV;
-
-	gdev = devm_drm_dev_alloc(&pdev->dev, &ghci_drm_driver,
+	gdev = devm_drm_dev_alloc(dev, &ghci_drm_driver,
 				  struct ghci_device, drm);
 	if (IS_ERR(gdev))
 		return PTR_ERR(gdev);
 
-	gdev->pdev = pdev;
-	pci_set_drvdata(pdev, gdev);
-
-	ret = pcim_iomap_regions(pdev, BIT(0), DRM_GHCI_DRIVER_NAME);
-	if (ret)
-		return ret;
-
-	gdev->mmio = pcim_iomap_table(pdev)[0];
+	gdev->dev = dev;
+	gdev->bus = bus;
+	gdev->mmio = mmio;
+	dev_set_drvdata(dev, gdev);
 
 	gdev->ring_bytes = ghci_ring_kib << 10;
 	if (gdev->ring_bytes < GHCI_RING_BYTES_MIN ||
@@ -141,7 +124,13 @@ static int ghci_probe(struct pci_dev *pdev, const struct pci_device_id *id)
 		return -EINVAL;
 	}
 
-	ghci_setup_irq(gdev);
+	if (bus->reset) {
+		ret = bus->reset(gdev);
+		if (ret)
+			return ret;
+	}
+
+	ghci_setup_irq(gdev, irq);
 
 	ret = ghci_hw_init(gdev);
 	if (ret)
@@ -177,9 +166,9 @@ err_hw:
 	return ret;
 }
 
-static void ghci_remove(struct pci_dev *pdev)
+void ghci_device_remove(struct device *dev)
 {
-	struct ghci_device *gdev = pci_get_drvdata(pdev);
+	struct ghci_device *gdev = dev_get_drvdata(dev);
 
 	drm_dev_unplug(&gdev->drm);
 	ghci_disp_fini(gdev);
@@ -187,9 +176,9 @@ static void ghci_remove(struct pci_dev *pdev)
 	ghci_hw_fini(gdev);
 }
 
-static void ghci_shutdown(struct pci_dev *pdev)
+void ghci_device_shutdown(struct device *dev)
 {
-	struct ghci_device *gdev = pci_get_drvdata(pdev);
+	struct ghci_device *gdev = dev_get_drvdata(dev);
 
 	if (!gdev)
 		return;
@@ -199,22 +188,28 @@ static void ghci_shutdown(struct pci_dev *pdev)
 	ghci_hw_fini(gdev);
 }
 
-/* ATG1 reference board. */
-static const struct pci_device_id ghci_pci_ids[] = {
-	{ PCI_DEVICE(0x10ee, 0x7024) },
-	{ }
-};
-MODULE_DEVICE_TABLE(pci, ghci_pci_ids);
+static int __init ghci_init(void)
+{
+	int ret;
 
-static struct pci_driver ghci_pci_driver = {
-	.name = DRM_GHCI_DRIVER_NAME,
-	.id_table = ghci_pci_ids,
-	.probe = ghci_probe,
-	.remove = ghci_remove,
-	.shutdown = ghci_shutdown,
-};
+	ret = ghci_pci_register();
+	if (ret)
+		return ret;
 
-module_pci_driver(ghci_pci_driver);
+	ret = ghci_platform_register();
+	if (ret)
+		ghci_pci_unregister();
+
+	return ret;
+}
+module_init(ghci_init);
+
+static void __exit ghci_exit(void)
+{
+	ghci_platform_unregister();
+	ghci_pci_unregister();
+}
+module_exit(ghci_exit);
 
 /*
  * The source is under the Zlib license (see each file's SPDX line), which

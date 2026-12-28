@@ -458,7 +458,7 @@ int ghci_disp_reinit_after_reset(struct ghci_device *gdev)
 
 int ghci_disp_init(struct ghci_device *gdev)
 {
-	struct device *dev = &gdev->pdev->dev;
+	struct device *dev = gdev->dev;
 	u32 dev_caps = ghci_caps_word(gdev, GHCI_CAPS_WORD_DEVICE_CAPS);
 	u32 pclk_info = ghci_caps_word(gdev, GHCI_CAPS_WORD_DISP_PCLK_INFO);
 	u32 count;
@@ -524,7 +524,7 @@ int ghci_disp_init(struct ghci_device *gdev)
 
 void ghci_disp_fini(struct ghci_device *gdev)
 {
-	struct device *dev = &gdev->pdev->dev;
+	struct device *dev = gdev->dev;
 	bool disable_ok = true;
 	u32 dc;
 

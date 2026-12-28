@@ -1,14 +1,18 @@
 #!/usr/bin/env python3
 # ==============================================================================
-# Amaterrace GPU (ATG1) Menuconfig TUI
+# Lumiere GPU Configuration
 # Copyright (C) 2026 Awe Morris
 # SPDX-License-Identifier: Zlib
 # ==============================================================================
-"""Terminal-based configuration utility for Amaterrace GPU.
+"""Reads and changes the build configuration of the Lumiere GPU.
 
-Reads config.mk (or config.mk.template), presents an interactive curses TUI
-to configure hardware options, and writes the result to config.mk.
-Also supports non-interactive inspection and modification via CLI arguments.
+Without arguments on a terminal it shows a menu; the options below do the same
+without one.  The options, their values and their dependencies are the table of
+mk/options.py.  The configuration is config.mk; a configuration without it is
+the defaults.
+
+Exit status: 0, 1 for a configuration or a change that is refused, 2 for a
+wrong command line.
 """
 
 import argparse
@@ -16,908 +20,702 @@ import curses
 import os
 import re
 import sys
+import textwrap
 
-CONFIG_TEMPLATE = "config.mk.template"
-CONFIG_FILE = "config.mk"
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-SCHEMA = [
-    {
-        "title": "0. Platform & Top Architecture",
-        "items": [
-            {
-                "key": "CONFIG_TARGET_PLATFORM",
-                "label": "Target Platform (FPGA vs ASIC)",
-                "type": "choice",
-                "choices": ["fpga", "asic"],
-                "default": "fpga",
-                "help": "fpga: FPGA target (NSU in {1,2}, USE_NOC_FABRIC=0 or 1). asic: Fat-Tree NoC (NSU in 1..128, USE_NOC_FABRIC=1).",
-            },
-            {
-                "key": "CONFIG_NSU",
-                "label": "Shader Unit Count (NSU)",
-                "type": "choice",
-                "choices": ["1", "2", "4", "8", "16", "32", "64", "128"],
-                "default": "1",
-                "help": "Number of Shader Units (FPGA restricted to 1 or 2; ASIC supports 1..128).",
-            },
-            {
-                "key": "CONFIG_USE_NOC_FABRIC",
-                "label": "Unified 2D Fat-Tree NoC Fabric",
-                "type": "bool",
-                "default": "1",
-                "help": "1: Use Fat-Tree NoC routers (atg_mc_noc / atg_su_fabric) + inter-unit repeaters. 0: Flat crossbar (legacy).",
-            },
-            {
-                "key": "TARGET_PRESET",
-                "label": "Target Board Preset",
-                "type": "choice",
-                "choices": ["kc705", "zcu106", "xcku5p", "minimal_sim"],
-                "default": "kc705",
-                "help": "Target hardware board or simulation preset.",
-            },
-            {
-                "key": "CONFIG_HAS_VF",
-                "label": "Vertex Fetcher (VF)",
-                "type": "bool",
-                "default": "1",
-                "help": "Enable Vertex Fetcher (0 for Compute-Only).",
-            },
-            {
-                "key": "CONFIG_HAS_RX",
-                "label": "Rasterizer (RX)",
-                "type": "bool",
-                "default": "1",
-                "help": "Enable Rasterizer (0 for Compute-Only).",
-            },
-            {
-                "key": "CONFIG_HAS_TU",
-                "label": "Texture Unit (TU)",
-                "type": "bool",
-                "default": "1",
-                "help": "Enable Texture Unit (0 for Compute-Only).",
-            },
-            {
-                "key": "CONFIG_HAS_ROP",
-                "label": "Render Output Backend (ROP)",
-                "type": "bool",
-                "default": "1",
-                "help": "Enable ROP Backend (0 for Compute-Only).",
-            },
-            {
-                "key": "CONFIG_HAS_DISP",
-                "label": "Display Controller (DC)",
-                "type": "bool",
-                "default": "1",
-                "help": "Enable Display Controller (0 for Headless Compute-Only).",
-            },
-        ],
-    },
-    {
-        "title": "1. Shader Unit (SU) Scaling & Capabilities",
-        "items": [
-            {
-                "key": "CONFIG_SU_NPHYS",
-                "label": "Physical SIMD Lanes (NPHYS)",
-                "type": "choice",
-                "choices": ["4", "8", "16", "32"],
-                "default": "8",
-                "help": "Number of physical SIMD execution lanes per SU (32/NPHYS cycles/inst).",
-            },
-            {
-                "key": "CONFIG_SU_NWARPS",
-                "label": "Concurrent Warp Slots",
-                "type": "choice",
-                "choices": ["2", "4", "8"],
-                "default": "4",
-                "help": "Maximum resident warps per SU.",
-            },
-            {
-                "key": "CONFIG_SU_NREGS",
-                "label": "GPRs per Thread",
-                "type": "choice",
-                "choices": ["32", "64"],
-                "default": "32",
-                "help": "Number of 32-bit general purpose registers per thread.",
-            },
-            {
-                "key": "CONFIG_SU_ENABLE_FP16",
-                "label": "Packed FP16x2 Arithmetic",
-                "type": "bool",
-                "default": "1",
-                "help": "Enable packed FP16x2 arithmetic support (2x compute throughput).",
-            },
-            {
-                "key": "CONFIG_SU_ENABLE_SUBGROUP",
-                "label": "Subgroup Operations (shfl/vote/ballot)",
-                "type": "bool",
-                "default": "1",
-                "help": "Enable intra-warp cross-thread communication instructions.",
-            },
-            {
-                "key": "CONFIG_SU_ENABLE_SFU",
-                "label": "Hardware SFU (Transcendental math)",
-                "type": "bool",
-                "default": "1",
-                "help": "Hardware Special Function Unit for rcp, rsq, sin, cos.",
-            },
-            {
-                "key": "CONFIG_SU_LDS_KB",
-                "label": "Workgroup Local Data Share (KB)",
-                "type": "choice",
-                "choices": ["0", "1", "2", "4", "16"],
-                "default": "4",
-                "help": "Shared scratchpad memory capacity in Kilobytes.",
-            },
-            {
-                "key": "CONFIG_SU_ENABLE_MESH",
-                "label": "VK_EXT_mesh_shader Support",
-                "type": "bool",
-                "default": "0",
-                "help": "Enable Task and Mesh Shader hardware capability.",
-            },
-        ],
-    },
-    {
-        "title": "2. Rasterizer (RX) Configuration",
-        "items": [
-            {
-                "key": "CONFIG_RX_ENABLE_MSAA",
-                "label": "Multisample Anti-Aliasing (MSAA)",
-                "type": "bool",
-                "default": "1",
-                "help": "Enable Multisample Anti-Aliasing rasterization support.",
-            },
-            {
-                "key": "CONFIG_RX_MSAA_SAMPLES",
-                "label": "Max MSAA Sample Count",
-                "type": "choice",
-                "choices": ["2", "4"],
-                "default": "4",
-                "help": "Maximum MSAA sample count when MSAA is enabled.",
-            },
-            {
-                "key": "CONFIG_RX_ENABLE_EARLY_Z",
-                "label": "Early-Z / Hi-Z Occlusion Culling",
-                "type": "bool",
-                "default": "1",
-                "help": "Hierarchical Hi-Z occlusion culling RAM for early depth rejection.",
-            },
-            {
-                "key": "CONFIG_RX_COARSE_SCAN",
-                "label": "Two-Level Coarse Tile Scanning",
-                "type": "bool",
-                "default": "1",
-                "help": "Coarse tile traversal before fine pixel scan.",
-            },
-            {
-                "key": "CONFIG_RX_ENABLE_CPOLY",
-                "label": "Polygon Clipper (CPOLY)",
-                "type": "bool",
-                "default": "1",
-                "help": "Hardware Sutherland-Hodgman polygon clipper.",
-            },
-            {
-                "key": "CONFIG_RX_ENABLE_POLYGON_MODE",
-                "label": "Line and Point Polygon Modes",
-                "type": "choice",
-                "choices": ["0"],
-                "default": "0",
-                "help": "LINE and POINT polygon modes (fillModeNonSolid). Only 0 is selectable.",
-            },
-        ],
-    },
-    {
-        "title": "3. Texture Unit (TU) Configuration",
-        "items": [
-            {
-                "key": "CONFIG_TU_ENABLE_BC",
-                "label": "Block Compression (BC1-BC7) Decompressor",
-                "type": "bool",
-                "default": "0",
-                "help": "Hardware decompression for desktop BC1-BC7 compressed textures.",
-            },
-            {
-                "key": "CONFIG_TU_ENABLE_ETC2",
-                "label": "ETC2 / EAC Texture Decompressor",
-                "type": "bool",
-                "default": "0",
-                "help": "Hardware decompressor for mobile/Khronos standard ETC2/EAC formats (formats 147..156).",
-            },
-            {
-                "key": "CONFIG_TU_ENABLE_ANISO",
-                "label": "Anisotropic Filtering (up to 16x)",
-                "type": "bool",
-                "default": "0",
-                "help": "Elliptical Weighted Average (EWA) anisotropic texture filtering up to 16x.",
-            },
-            {
-                "key": "CONFIG_TU_ENABLE_SEAMLESS_CUBE",
-                "label": "Seamless Cube Map Edge Filtering",
-                "type": "bool",
-                "default": "0",
-                "help": "Hardware texel interpolation across cubemap face edges.",
-            },
-            {
-                "key": "CONFIG_TU_ENABLE_FP_FILTER",
-                "label": "Floating-Point Texture Filtering (FP16/FP32)",
-                "type": "bool",
-                "default": "0",
-                "help": "Hardware floating-point texture filtering (reflected in capability block の DEVICE_CAPS[25]).",
-            },
-            {
-                "key": "CONFIG_TU_ENABLE_ARRAY",
-                "label": "Texture Array Layer Addressing (1D/2D Array)",
-                "type": "bool",
-                "default": "0",
-                "help": "Hardware addressing and slice coordinate calculation for 1D/2D texture arrays.",
-            },
-            {
-                "key": "CONFIG_TU_ENABLE_TRILINEAR",
-                "label": "Trilinear / Mipmap Filtering",
-                "type": "bool",
-                "default": "1",
-                "help": "Hardware mipmap filtering and trilinear interpolation.",
-            },
-            {
-                "key": "CONFIG_TU_ENABLE_BILINEAR",
-                "label": "Hardware Bilinear Filtering",
-                "type": "bool",
-                "default": "1",
-                "help": "Hardware 4-texel footprint bilinear texture filtering.",
-            },
-            {
-                "key": "CONFIG_TU_ENABLE_3D_CUBE",
-                "label": "3D Volume & Cube Map Addressing",
-                "type": "bool",
-                "default": "0",
-                "help": "Hardware addressing for 3D textures and Cube maps.",
-            },
-            {
-                "key": "CONFIG_TU_L1_BANKS",
-                "label": "Texture Cache L1 Bank Count",
-                "type": "choice",
-                "choices": ["1", "2", "4"],
-                "default": "4",
-                "help": "Number of parallel banks in Texture L1 cache.",
-            },
-            {
-                "key": "CONFIG_TU_ENABLE_MSHR",
-                "label": "Non-blocking MSHR Cache Pipeline",
-                "type": "bool",
-                "default": "1",
-                "help": "Miss Status Holding Registers for non-blocking cache lookups.",
-            },
-            {
-                "key": "CONFIG_TU_ENABLE_FFILT",
-                "label": "FP32 Texture Filtering Engine",
-                "type": "bool",
-                "default": "1",
-                "help": "Hardware FP32 texture filtering processing pipeline.",
-            },
-            {
-                "key": "CONFIG_TU_L1_CACHE_KB",
-                "label": "Texture Cache L1 Capacity (KB)",
-                "type": "choice",
-                "choices": ["2", "4", "8", "16"],
-                "default": "8",
-                "help": "Texture Cache L1 total capacity in Kilobytes.",
-            },
-        ],
-    },
-    {
-        "title": "4. Render Output Backend (ROP) & Formats",
-        "items": [
-            {
-                "key": "CONFIG_FMT_ENABLE_FP16",
-                "label": "16-bit Float Formats (R16F, RGBA16F)",
-                "type": "bool",
-                "default": "0",
-                "help": "Half-precision float color attachments, textures, and blending.",
-            },
-            {
-                "key": "CONFIG_FMT_ENABLE_FP32",
-                "label": "32-bit Float Formats (R32F, RGBA32F)",
-                "type": "bool",
-                "default": "0",
-                "help": "Single-precision float color attachments and storage buffers.",
-            },
-            {
-                "key": "CONFIG_FMT_ENABLE_SRGB",
-                "label": "sRGB Hardware Conversion & Framebuffers",
-                "type": "bool",
-                "default": "1",
-                "help": "Hardware sRGB to linear and linear to sRGB gamma conversion.",
-            },
-            {
-                "key": "CONFIG_FMT_ENABLE_RGB565",
-                "label": "16-bit Packed Color Formats (RGB565, RGBA4, ARGB1555)",
-                "type": "bool",
-                "default": "1",
-                "help": "Support for 16-bit packed integer color formats.",
-            },
-            {
-                "key": "CONFIG_FMT_ENABLE_DEPTH24_S8",
-                "label": "24-bit Depth / 8-bit Stencil (D24_UNORM_S8_UINT)",
-                "type": "bool",
-                "default": "1",
-                "help": "Standard 24-bit fixed depth with 8-bit stencil attachment.",
-            },
-            {
-                "key": "CONFIG_FMT_ENABLE_DEPTH32F",
-                "label": "32-bit Float Depth (D32_SFLOAT)",
-                "type": "bool",
-                "default": "0",
-                "help": "High-precision 32-bit floating point depth attachment.",
-            },
-            {
-                "key": "CONFIG_FMT_ENABLE_DEPTH16",
-                "label": "16-bit Depth (D16_UNORM)",
-                "type": "bool",
-                "default": "1",
-                "help": "Compact 16-bit depth attachment.",
-            },
-            {
-                "key": "CONFIG_FMT_ENABLE_DEPTH32F_S8",
-                "label": "32-bit Float Depth / 8-bit Stencil (D32_SFLOAT_S8_UINT)",
-                "type": "choice",
-                "choices": ["0"],
-                "default": "0",
-                "help": "Depth/stencil attachment with 32-bit float depth. Only 0 is selectable.",
-            },
-            {
-                "key": "CONFIG_FMT_ENABLE_STENCIL8",
-                "label": "8-bit Stencil (S8_UINT)",
-                "type": "choice",
-                "choices": ["0"],
-                "default": "0",
-                "help": "Stencil-only attachment. Only 0 is selectable.",
-            },
-            {
-                "key": "CONFIG_ROP_ENABLE_FBLEND",
-                "label": "Float Blending Engine",
-                "type": "bool",
-                "default": "1",
-                "help": "Hardware floating point blending acceleration.",
-            },
-            {
-                "key": "CONFIG_ROP_ENABLE_PACK",
-                "label": "Pixel Packing / Unpacking Engine",
-                "type": "bool",
-                "default": "1",
-                "help": "Hardware pixel format packing and unpacking logic.",
-            },
-            {
-                "key": "CONFIG_ROP_DUAL_SOURCE",
-                "label": "Dual-Source Blending",
-                "type": "bool",
-                "default": "0",
-                "help": "Vulkan Dual-Source Blending support (Src1Color / Src1Alpha).",
-            },
-            {
-                "key": "CONFIG_ROP_ENABLE_LOGICOP",
-                "label": "Bitwise LogicOp Operations",
-                "type": "bool",
-                "default": "0",
-                "help": "Support 16 bitwise LogicOp blend modes.",
-            },
-            {
-                "key": "CONFIG_HAS_BLT",
-                "label": "Hardware 2D Blitter Engine",
-                "type": "bool",
-                "default": "1",
-                "help": "Hardware 2D copy, clear, and blit engine (atg_blt).",
-            },
-            {
-                "key": "CONFIG_BLT_ENABLE_SCALE",
-                "label": "Blitter Arbitrary Scaling",
-                "type": "bool",
-                "default": "1",
-                "help": "Arbitrary window scaling support in blitter.",
-            },
-            {
-                "key": "CONFIG_BLT_ENABLE_BLEND",
-                "label": "Blitter Color Blending",
-                "type": "bool",
-                "default": "1",
-                "help": "Color blend-over acceleration in blitter.",
-            },
-            {
-                "key": "CONFIG_BLT_ENABLE_TILE",
-                "label": "Blitter 4x4 Tiling Conversion",
-                "type": "bool",
-                "default": "1",
-                "help": "Optimal 4x4 tiled layout conversion in blitter.",
-            },
-            {
-                "key": "CONFIG_ROP_FAST_CLEAR",
-                "label": "Tile Fast Clear Metadata RAM",
-                "type": "bool",
-                "default": "1",
-                "help": "Instant color/depth tile buffer fast clear tags.",
-            },
-            {
-                "key": "CONFIG_ROP_MRT_COUNT",
-                "label": "Simultaneous Multiple Render Targets",
-                "type": "choice",
-                "choices": ["1", "2", "4", "8"],
-                "default": "1",
-                "help": "Maximum simultaneous color render targets.",
-            },
-        ],
-    },
-    {
-        "title": "5. Command Processor (CP) & Memory Hierarchy",
-        "items": [
-            {
-                "key": "CONFIG_GPU_VA_BITS",
-                "label": "GPU Virtual Address Width (VA_BITS)",
-                "type": "choice",
-                "choices": ["30", "32", "36", "40"],
-                "default": "32",
-                "help": "Internal GPU virtual address representation width in bits (30..40, 1 GiB to 1 TiB). 32 bits = 4 GiB.",
-            },
-            {
-                "key": "CONFIG_HOST_PA_BITS",
-                "label": "Host Physical Address Width (PA_BITS)",
-                "type": "choice",
-                "choices": ["40", "44", "48"],
-                "default": "40",
-                "help": "Host physical address width for PCIe DMA in bits (40..48, 1 TiB to 256 TiB). 40 bits = 1 TiB.",
-            },
-            {
-                "key": "CONFIG_CP_AUTONOMOUS_MMU",
-                "label": "Hardware Page Table Walker",
-                "type": "bool",
-                "default": "1",
-                "help": "Autonomous two-level MMU hardware page table walker.",
-            },
-            {
-                "key": "CONFIG_CP_USE_RV32_CORE",
-                "label": "RV32IM Microcode Core",
-                "type": "bool",
-                "default": "1",
-                "help": "RV32IM microcode core (0: Lightweight hardwired FSM).",
-            },
-            {
-                "key": "CONFIG_MC_ENABLE_PROT",
-                "label": "Session Memory Protection",
-                "type": "bool",
-                "default": "1",
-                "help": "Memory controller session protection and PLB.",
-            },
-            {
-                "key": "CONFIG_MC_L2_CACHE_KB",
-                "label": "Shared L2 Cache Size (KB)",
-                "type": "choice",
-                "choices": ["0", "4", "16", "32", "64", "128", "256"],
-                "default": "64",
-                "help": "Last-Level Cache (L2) capacity in Kilobytes.",
-            },
-            {
-                "key": "CONFIG_MC_L2_WAYS",
-                "label": "L2 Cache Associativity (Ways)",
-                "type": "choice",
-                "choices": ["2", "4", "8", "16"],
-                "default": "8",
-                "help": "Number of associativity ways in L2 cache.",
-            },
-            {
-                "key": "CONFIG_VF_CACHE_LINES",
-                "label": "Vertex Fetcher Cache Lines",
-                "type": "choice",
-                "choices": ["2", "4", "8"],
-                "default": "8",
-                "help": "Number of cache lines in Vertex Fetcher FIFO/cache.",
-            },
-            {
-                "key": "CONFIG_DC_ENABLE_CURSOR",
-                "label": "Hardware Cursor Plane",
-                "type": "bool",
-                "default": "1",
-                "help": "Dedicated hardware cursor plane in Display Controller.",
-            },
-        ],
-    },
-]
+import options  # noqa: E402
+
+TITLE = "Lumiere GPU Configuration"
+PRESET_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 
 
-# Options of which only the value 0 is selectable.
-ZERO_ONLY_KEYS = (
-    "CONFIG_RX_ENABLE_POLYGON_MODE",
-    "CONFIG_FMT_ENABLE_DEPTH32F_S8",
-    "CONFIG_FMT_ENABLE_STENCIL8",
-)
+# ------------------------------------------------------------ configuration
+
+class Config:
+    """A configuration: the values it names and its other variables."""
+
+    def __init__(self, explicit=None, extra=None, removed=()):
+        self.explicit = dict(explicit or {})
+        self.extra = dict(extra or {})
+        self.removed = list(removed)
+
+    @property
+    def values(self):
+        return options.effective(self.explicit)
+
+    @classmethod
+    def load(cls, root, path=None):
+        explicit, extra, unknown, removed = options.load(root, path)
+        if unknown:
+            raise options.ConfigError("\n".join(
+                "%s: unknown option" % name for name in unknown))
+        return cls(explicit, extra, removed)
+
+    def set(self, changes):
+        """Apply the changes; return why they are refused, [] if they are
+        not."""
+        self.explicit, errors = options.change(self.explicit, changes)
+        return errors
+
+    def write(self, root, name=None):
+        """Write config.mk, or config/NAME.mk; return the path."""
+        if name is None:
+            path = os.path.join(root, options.CONFIG_FILE)
+            title = "Lumiere GPU build configuration"
+        else:
+            if not PRESET_NAME.fullmatch(name):
+                raise options.ConfigError("%s: not a preset name" % name)
+            path = preset_path(root, name)
+            title = "Lumiere GPU configuration %s" % name
+            if os.path.exists(path):
+                with open(path, "r", encoding="utf-8") as stream:
+                    if re.search(r"^\s*include\b", stream.read(), re.M):
+                        raise options.ConfigError(
+                            "%s uses include; it is not rewritten" % path)
+        options.write_config(path, self.explicit, self.extra, title)
+        return path
 
 
-def enforce_platform_constraints(cfg):
-    """Enforces FPGA vs ASIC rules on USE_NOC_FABRIC and NSU."""
-    plat = cfg.get("CONFIG_TARGET_PLATFORM", "fpga")
-    if plat == "fpga":
-        if cfg.get("CONFIG_USE_NOC_FABRIC", "0") not in ("0", "1"):
-            cfg["CONFIG_USE_NOC_FABRIC"] = "1"
-        if cfg.get("CONFIG_NSU", "1") not in ("1", "2"):
-            cfg["CONFIG_NSU"] = "2"
-    else:
-        cfg["CONFIG_TARGET_PLATFORM"] = "asic"
-        cfg["CONFIG_USE_NOC_FABRIC"] = "1"
-        if cfg.get("CONFIG_NSU", "1") not in ("1", "2", "4", "8", "16", "32", "64", "128"):
-            cfg["CONFIG_NSU"] = "1"
-    return cfg
+def preset_path(root, name):
+    return os.path.join(root, options.PRESET_DIR, name + ".mk")
 
 
-def _parse_mk_file(path, cfg, root_dir):
+def load_preset(root, name):
+    """The defaults and then the preset."""
+    path = preset_path(root, name)
     if not os.path.exists(path):
-        return
-    with open(path, "r", encoding="utf-8") as f:
-        for line in f:
-            line = line.strip()
-            if not line or line.startswith("#"):
-                continue
-            if line.startswith("include "):
-                inc = line.split(None, 1)[1].strip()
-                inc_path = inc if os.path.isabs(inc) else os.path.join(root_dir, inc)
-                _parse_mk_file(inc_path, cfg, root_dir)
-                continue
-            m = re.match(r"^([A-Za-z0-9_]+)\s*\??=\s*([^#]+)", line)
-            if m:
-                k, v = m.group(1).strip(), m.group(2).strip()
-                cfg[k] = v
+        raise options.ConfigError("unknown preset %s" % name)
+    return Config.load(root, path)
 
 
-def load_config(root_dir="."):
-    """Loads configuration values from config.mk or config.mk.template."""
-    cfg = {}
-    # 1. Populate defaults
-    for sec in SCHEMA:
-        for it in sec["items"]:
-            cfg[it["key"]] = str(it["default"])
+# ------------------------------------------------------------------ reports
 
-    # 2. Try loading config.mk or config.mk.template
-    target = os.path.join(root_dir, CONFIG_FILE)
-    if not os.path.exists(target):
-        target = os.path.join(root_dir, CONFIG_TEMPLATE)
-
-    _parse_mk_file(target, cfg, root_dir)
-    return enforce_platform_constraints(cfg)
+def needs_text(entry):
+    text = []
+    for dep, want, when in entry["needs"]:
+        part = "%s=%s" % (dep, want)
+        if when:
+            part += " for %s" % ",".join(when)
+        text.append(part)
+    return " ".join(text)
 
 
-def save_config(cfg, root_dir="."):
-    """Saves configuration values to config.mk, preserving template layout and comments."""
-    template_path = os.path.join(root_dir, CONFIG_TEMPLATE)
-    target_path = os.path.join(root_dir, CONFIG_FILE)
+def shown_entries():
+    return [entry for entry in options.OPTIONS
+            if options.is_offered(entry)]
 
-    if os.path.exists(template_path):
-        with open(template_path, "r", encoding="utf-8") as f:
-            lines = f.readlines()
-    elif os.path.exists(target_path):
-        with open(target_path, "r", encoding="utf-8") as f:
-            lines = f.readlines()
+
+def show_text(config):
+    values = config.values
+    titles = dict(options.SECTIONS)
+    lines = [TITLE]
+    section = None
+    for entry in shown_entries():
+        if entry["section"] != section:
+            section = entry["section"]
+            lines += ["", "[%s]" % titles[section]]
+        lines.append("  %-36s = %-14s # %s" % (entry["key"],
+                                              values[entry["key"]],
+                                              entry["label"]))
+    return "\n".join(lines)
+
+
+def list_text(config):
+    values = config.values
+    lines = ["%-36s %-8s %-14s %-14s %s" % ("name", "type", "value",
+                                          "default", "needs")]
+    for entry in shown_entries():
+        key = entry["key"]
+        default = ("-" if entry["type"] == "derived"
+                   else options.default_of(entry, values))
+        lines.append(("%-36s %-8s %-14s %-14s %s" % (
+            key, entry["type"], values[key], default,
+            needs_text(entry))).rstrip())
+    return "\n".join(lines)
+
+
+def why_text(config, key):
+    """What an option is, what it needs and what needs it."""
+    entry = options.BY_KEY.get(key)
+    if entry is None or not options.is_offered(entry):
+        raise options.ConfigError("%s: not an option that can be chosen" % key)
+    values = config.values
+    lines = ["%s: %s" % (key, entry["label"]), "  %s" % entry["help"],
+             "  value: %s" % values[key]]
+    if entry["type"] == "derived":
+        missing = [k for k in options.MINOR_KEYS if values[k] != "1"]
+        lines.append("  computed; off: %s" % (", ".join(missing) or "none"))
     else:
-        lines = []
-
-    written_keys = set()
-    new_lines = []
-    for line in lines:
-        m = re.match(r"^([A-Za-z0-9_]+)(\s*\??=\s*)([^#\n]*)(.*)$", line)
-        if m:
-            k, eq, val, comment = m.group(1), m.group(2), m.group(3), m.group(4)
-            if k in cfg:
-                written_keys.add(k)
-                new_line = f"{k:<24} ?= {cfg[k]}"
-                if comment.strip():
-                    new_line = f"{new_line:<36} {comment.strip()}\n"
-                else:
-                    new_line = f"{new_line}\n"
-                new_lines.append(new_line)
-                continue
-        new_lines.append(line)
-
-    # Any extra keys not in template
-    for k, v in cfg.items():
-        if k not in written_keys:
-            new_lines.append(f"{k:<24} ?= {v}\n")
-
-    with open(target_path, "w", encoding="utf-8") as f:
-        f.writelines(new_lines)
+        lines.append("  default: %s" % options.default_of(entry, values))
+        if entry["type"] == "int":
+            lines.append("  values: %d to %d" % entry["range"])
+        else:
+            lines.append("  values: %s" % ", ".join(entry["choices"]))
+    if entry["trees"] is not None and not entry["trees"]:
+        lines.append("  no RTL tree implements 1")
+    if entry["unimplemented"]:
+        lines.append("  no implementation yet: %s"
+                     % ", ".join(entry["unimplemented"]))
+    if entry["lock"]:
+        lines.append("  fixed at the default: %s" % entry["lock"])
+    for dep, want, when in entry["needs"]:
+        state = "met" if values[dep] == want else "now %s" % values[dep]
+        condition = " for %s" % ",".join(when) if when else ""
+        lines.append("  needs %s = %s%s (%s)" % (dep, want, condition, state))
+    users = [e["key"] for e in options.OPTIONS
+             if any(dep == key for dep, _, _ in e["needs"])]
+    if users:
+        lines.append("  needed by: %s" % ", ".join(users))
+    return "\n".join(lines)
 
 
-class MenuApp:
-    def __init__(self, stdscr, cfg, root_dir="."):
-        self.stdscr = stdscr
-        self.cfg = cfg
-        self.root_dir = root_dir
-        self.modified = False
-        self.status_msg = ""
+# --------------------------------------------------------------------- changes
 
-        # Flatten list of entries: headers and items
-        self.entries = []
-        for sec in SCHEMA:
-            self.entries.append({"type": "header", "title": sec["title"]})
-            for it in sec["items"]:
-                self.entries.append({"type": "item", "item": it})
+_NAME = re.compile(r"\b(?:CONFIG_[A-Z0-9_]+|TARGET_PRESET|GHCI_MINOR)\b")
 
-        # Find first selectable item index
+
+def labelled(message):
+    """A message with the menu's names instead of the configuration's."""
+    return _NAME.sub(lambda m: options.BY_KEY[m.group(0)]["label"]
+                     if m.group(0) in options.BY_KEY else m.group(0), message)
+
+
+def plan_change(config, key, forward=True):
+    """What changing an option to its next value would do.
+
+    Returns (kind, changes, reasons): "set" is applied at once, "cascade" also
+    turns other options off and is confirmed first, "refused" changes nothing
+    and says why."""
+    entry = options.BY_KEY[key]
+    if entry["type"] == "derived":
+        return "refused", {}, ["%s is computed from the other options" % key]
+    current = config.values[key]
+    choices = list(entry["choices"])
+    if current not in choices:
+        choices.append(current)
+        if current.isdigit() and all(c.isdigit() for c in choices):
+            choices.sort(key=int)
+    start = choices.index(current)
+    step = 1 if forward else -1
+    reasons = []
+    for distance in range(1, len(choices)):
+        value = choices[(start + step * distance) % len(choices)]
+        errors = Config(config.explicit).set({key: value})
+        if not errors:
+            return "set", {key: value}, []
+        if value == entry["off"]:
+            changes = options.cascade(config.explicit, key, value)
+            if (changes and len(changes) > 1
+                    and not Config(config.explicit).set(changes)):
+                return "cascade", changes, []
+        reasons += [error for error in errors if error not in reasons]
+    return "refused", {}, reasons or ["%s has one value" % key]
+
+
+def next_value(config, key, forward=True):
+    """Change an option to its next value that changes no other option.
+
+    Returns (changed, message)."""
+    kind, changes, reasons = plan_change(config, key, forward)
+    if kind == "set":
+        config.set(changes)
+        return True, "%s = %s" % (key, changes[key])
+    if kind == "cascade":
+        return False, "%s = %s also turns off %s" % (
+            key, changes[key], ", ".join(list(changes)[1:]))
+    return False, reasons[0]
+
+
+def unavailable(config, entry):
+    """Why an option cannot be changed now, [] when it can."""
+    values = config.values
+    if entry["type"] == "derived":
+        off = [options.BY_KEY[k]["label"] for k in options.MINOR_KEYS
+               if values[k] != "1"]
+        return ["computed; off: %s" % (", ".join(off) or "none")]
+    if entry["lock"]:
+        return ["fixed at %s: %s" % (options.default_of(entry, values),
+                                     entry["lock"])]
+    kind, _, reasons = plan_change(config, entry["key"])
+    return [labelled(reason) for reason in reasons] if kind == "refused" else []
+
+
+# --------------------------------------------------------------------- menu
+
+class Menu:
+    """The state of the menu and the lines it shows, without a terminal.
+
+    The first level lists the sections, the second the options of one."""
+
+    INFO_LINES = 4
+
+    def __init__(self, config, root):
+        self.config = config
+        self.root = root
+        self.section = None
         self.cursor = 0
-        for i, ent in enumerate(self.entries):
-            if ent["type"] == "item":
-                self.cursor = i
-                break
+        self.section_cursor = 0
+        self.scroll = 0
+        self.modified = False
+        self.status = ""
+        self.pending = None
+        self.searched = ""
 
-        self.scroll_offset = 0
+    def sections(self):
+        used = {entry["section"] for entry in shown_entries()}
+        return [item for item in options.SECTIONS if item[0] in used]
 
-    def toggle_or_next(self, ent, forward=True):
-        if ent["type"] != "item":
+    def entries(self):
+        return [entry for entry in shown_entries()
+                if entry["section"] == self.section]
+
+    def count(self):
+        return len(self.sections() if self.section is None
+                   else self.entries())
+
+    def entry(self):
+        """The option under the cursor, None in the list of sections."""
+        return None if self.section is None else self.entries()[self.cursor]
+
+    def move(self, delta):
+        self.cursor = max(0, min(self.count() - 1, self.cursor + delta))
+        self.status = ""
+
+    def open(self):
+        if self.section is None:
+            self.section_cursor = self.cursor
+            self.section = self.sections()[self.cursor][0]
+            self.cursor = self.scroll = 0
+            self.status = ""
+
+    def back(self):
+        if self.section is not None:
+            self.section = None
+            self.cursor = self.section_cursor
+            self.scroll = 0
+            self.status = ""
+
+    def change(self, forward=True):
+        """Open a section or change the option under the cursor."""
+        if self.section is None:
+            self.open()
             return
-        it = ent["item"]
-        k = it["key"]
-        curr = self.cfg.get(k, str(it["default"]))
+        key = self.entry()["key"]
+        kind, changes, reasons = plan_change(self.config, key, forward)
+        self.status = ""
+        if kind == "set":
+            self.apply(changes)
+        elif kind == "cascade":
+            self.pending = changes
+        else:
+            self.status = "Not changed: %s" % "; ".join(
+                labelled(reason) for reason in reasons)
 
-        if k == "CONFIG_USE_NOC_FABRIC":
-            enforce_platform_constraints(self.cfg)
-            self.status_msg = "CONFIG_USE_NOC_FABRIC is auto-controlled by CONFIG_TARGET_PLATFORM"
+    def apply(self, changes):
+        errors = self.config.set(changes)
+        if errors:
+            self.status = "Not changed: %s" % labelled(errors[0])
             return
+        self.modified = True
+        self.status = ", ".join("%s = %s" % item for item in changes.items())
 
-        if k in ZERO_ONLY_KEYS and curr == "0":
-            self.status_msg = f"{k} can only be 0"
+    def pending_lines(self):
+        """What the change that waits for an answer does."""
+        keys = list(self.pending)
+        lines = ["%s = %s also turns off:" % (
+            options.BY_KEY[keys[0]]["label"], self.pending[keys[0]])]
+        lines += ["  %s = %s" % (options.BY_KEY[key]["label"],
+                                 self.pending[key]) for key in keys[1:]]
+        return lines
+
+    def answer(self, yes):
+        changes, self.pending = self.pending, None
+        if yes:
+            self.apply(changes)
+
+    def search(self, text):
+        """Go to the next option whose name or label has `text`; an empty
+        `text` repeats the last search."""
+        text = (text or self.searched).strip().lower()
+        if not text:
             return
+        self.searched = text
+        entries = shown_entries()
+        if self.section is not None:
+            here = entries.index(self.entry())
+        else:
+            first = self.sections()[self.cursor][0]
+            here = next(i for i, entry in enumerate(entries)
+                        if entry["section"] == first) - 1
+        for distance in range(1, len(entries) + 1):
+            entry = entries[(here + distance) % len(entries)]
+            if (text in entry["key"].lower()
+                    or text in entry["label"].lower()):
+                keys = [key for key, _ in self.sections()]
+                self.section_cursor = keys.index(entry["section"])
+                self.section = entry["section"]
+                self.cursor = self.entries().index(entry)
+                self.scroll = 0
+                self.status = "Found %s" % entry["key"]
+                return
+        self.status = "No option matches %s" % text
 
-        if it["type"] == "bool":
-            new_val = "0" if curr == "1" else "1"
-            self.cfg[k] = new_val
-            self.modified = True
-            self.status_msg = f"Changed {k} = {new_val}"
-        elif it["type"] == "choice":
-            choices = list(it["choices"])
-            if k == "CONFIG_NSU" and self.cfg.get("CONFIG_TARGET_PLATFORM", "fpga") == "fpga":
-                choices = ["1", "2"]
-            idx = choices.index(curr) if curr in choices else 0
-            if forward:
-                idx = (idx + 1) % len(choices)
-            else:
-                idx = (idx - 1 + len(choices)) % len(choices)
-            self.cfg[k] = choices[idx]
-            enforce_platform_constraints(self.cfg)
-            self.modified = True
-            self.status_msg = f"Changed {k} = {self.cfg[k]}"
+    def reset(self):
+        self.config.explicit = {}
+        self.modified = True
+        self.status = "All settings reset to defaults."
 
-    def run(self):
-        curses.curs_set(0)
+    def save(self):
+        try:
+            path = self.config.write(self.root)
+        except (options.ConfigError, OSError) as error:
+            self.status = "Not saved: %s" % labelled(str(error).split("\n")[0])
+            return
+        self.modified = False
+        self.status = "Saved %s" % path
+
+    def title(self):
+        title = TITLE
+        if self.section is not None:
+            title += " > " + dict(options.SECTIONS)[self.section]
+        return title + (" [modified]" if self.modified else "")
+
+    def mark(self, entry, available):
+        value = self.config.values[entry["key"]]
+        if entry["type"] == "bool":
+            if available:
+                return "[*]" if value == "1" else "[ ]"
+            return "-*-" if value == "1" else "- -"
+        return ("<%s>" if available else "-%s-") % value
+
+    def rows(self):
+        """(text, dim) of every line of the list."""
+        if self.section is None:
+            return [("  %-52s --->" % title, False)
+                    for _, title in self.sections()]
+        rows = []
+        for entry in self.entries():
+            available = not unavailable(self.config, entry)
+            rows.append(("  %-17s %s" % (self.mark(entry, available),
+                                         entry["label"]), not available))
+        return rows
+
+    def info(self):
+        """The lines under the list: what the cursor is on."""
+        if self.section is None:
+            return ["Enter opens a section."]
+        entry = self.entry()
+        lines = [entry["key"]]
+        reasons = unavailable(self.config, entry)
+        return lines + (reasons or [entry["help"]])
+
+    def help_lines(self):
+        if self.section is None:
+            return ["Up/Down: move.  Enter or Right: open a section or change "
+                    "an option.",
+                    "Space: change.  Left: the previous value.  Esc: back to "
+                    "the sections.",
+                    "/: search by name (empty: the next match).  S: save.  "
+                    "R: reset.  Q: quit.",
+                    "[*] on, [ ] off, <value>.  -*-, - - and -value- cannot "
+                    "be changed now."]
+        entry = self.entry()
+        lines = why_text(self.config, entry["key"]).split("\n")
+        reasons = unavailable(self.config, entry)
+        if reasons:
+            lines += ["  cannot be changed now:"]
+            lines += ["    %s" % reason for reason in reasons]
+        return lines
+
+    def frame(self, height, width):
+        """The screen as [(text, style)], `height` lines."""
+        list_height = max(1, height - self.INFO_LINES - 5)
+        if self.cursor < self.scroll:
+            self.scroll = self.cursor
+        elif self.cursor >= self.scroll + list_height:
+            self.scroll = self.cursor - list_height + 1
+        lines = [((" " + self.title()).ljust(width), "title"), ("", "normal")]
+        rows = self.rows()
+        for index in range(self.scroll, self.scroll + list_height):
+            if index >= len(rows):
+                lines.append(("", "normal"))
+                continue
+            text, dim = rows[index]
+            style = "dim" if dim else "normal"
+            if index == self.cursor:
+                text = "> " + text[2:]
+                style = "cursor-dim" if dim else "cursor"
+            lines.append((text, style))
+        lines.append(("-" * width, "normal"))
+        info = []
+        for text in self.info():
+            info += textwrap.wrap(text, max(10, width - 4)) or [""]
+        info = (info + [""] * self.INFO_LINES)[:self.INFO_LINES]
+        lines += [("  " + text, "normal") for text in info]
+        lines.append(("  " + self.status, "status"))
+        keys = (" Space/Enter: change  Esc: back  /: search  H: help  "
+                "S: save  Q: quit")
+        lines.append((keys.ljust(width), "title"))
+        return [(text[:width], style) for text, style in lines]
+
+
+class MenuScreen:
+    """Draws a Menu with curses and reads its keys."""
+
+    def __init__(self, stdscr, menu):
+        self.stdscr = stdscr
+        self.menu = menu
+        self.styles = {}
+
+    def setup(self):
+        try:
+            curses.curs_set(0)
+        except curses.error:
+            pass
         self.stdscr.keypad(True)
-        # Use terminal colors if available
+        self.styles = {
+            "normal": 0, "dim": curses.A_DIM, "title": curses.A_REVERSE,
+            "cursor": curses.A_REVERSE, "cursor-dim": curses.A_REVERSE
+            | curses.A_DIM, "status": curses.A_BOLD,
+        }
         if curses.has_colors():
             curses.start_color()
-            curses.init_pair(1, curses.COLOR_WHITE, curses.COLOR_BLUE)   # Header / Bar
-            curses.init_pair(2, curses.COLOR_BLACK, curses.COLOR_CYAN)   # Highlight
-            curses.init_pair(3, curses.COLOR_YELLOW, curses.COLOR_BLACK) # Section Header
-            curses.init_pair(4, curses.COLOR_GREEN, curses.COLOR_BLACK)  # Enabled
-            curses.init_pair(5, curses.COLOR_RED, curses.COLOR_BLACK)    # Disabled
-            curses.init_pair(6, curses.COLOR_CYAN, curses.COLOR_BLACK)   # Values
+            curses.init_pair(1, curses.COLOR_WHITE, curses.COLOR_BLUE)
+            curses.init_pair(2, curses.COLOR_BLACK, curses.COLOR_CYAN)
+            curses.init_pair(3, curses.COLOR_GREEN, curses.COLOR_BLACK)
+            self.styles["title"] = curses.color_pair(1) | curses.A_BOLD
+            self.styles["cursor"] = curses.color_pair(2) | curses.A_BOLD
+            self.styles["cursor-dim"] = curses.color_pair(2)
+            self.styles["status"] = curses.color_pair(3) | curses.A_BOLD
 
-        while True:
-            self.draw()
+    def put(self, y, x, text, attribute=0):
+        height, width = self.stdscr.getmaxyx()
+        if 0 <= y < height and x < width:
             try:
-                ch = self.stdscr.getch()
-            except KeyboardInterrupt:
-                break
-
-            if ch in (ord('q'), ord('Q'), 27):  # 'q' or ESC
-                if self.modified:
-                    # Confirm exit without save
-                    if self.confirm_dialog("Configuration modified. Exit without saving? (y/n)"):
-                        break
-                else:
-                    break
-            elif ch in (ord('s'), ord('S')):
-                save_config(self.cfg, self.root_dir)
-                self.modified = False
-                self.status_msg = f"Configuration saved successfully to {CONFIG_FILE}!"
-            elif ch in (ord('r'), ord('R')):
-                if self.confirm_dialog("Reset all settings to defaults? (y/n)"):
-                    for sec in SCHEMA:
-                        for it in sec["items"]:
-                            self.cfg[it["key"]] = str(it["default"])
-                    self.modified = True
-                    self.status_msg = "All settings reset to defaults."
-            elif ch in (curses.KEY_UP, ord('k')):
-                self.move_cursor(-1)
-            elif ch in (curses.KEY_DOWN, ord('j')):
-                self.move_cursor(1)
-            elif ch in (curses.KEY_LEFT, ord('h')):
-                ent = self.entries[self.cursor]
-                self.toggle_or_next(ent, forward=False)
-            elif ch in (curses.KEY_RIGHT, ord('l')):
-                ent = self.entries[self.cursor]
-                self.toggle_or_next(ent, forward=True)
-            elif ch in (ord(' '), 10, 13, curses.KEY_ENTER):
-                ent = self.entries[self.cursor]
-                self.toggle_or_next(ent, forward=True)
-
-    def move_cursor(self, delta):
-        n = len(self.entries)
-        idx = self.cursor
-        while True:
-            idx += delta
-            if idx < 0 or idx >= n:
-                return  # Reached boundary
-            if self.entries[idx]["type"] == "item":
-                self.cursor = idx
-                return
-
-    def confirm_dialog(self, message):
-        h, w = self.stdscr.getmaxyx()
-        box_w = min(len(message) + 6, w - 4)
-        box_h = 5
-        start_y = (h - box_h) // 2
-        start_x = (w - box_w) // 2
-        win = curses.newwin(box_h, box_w, start_y, start_x)
-        win.box()
-        win.addstr(1, 2, message[:box_w - 4], curses.A_BOLD)
-        win.addstr(3, (box_w - 18) // 2, "[Y]es      [N]o")
-        win.refresh()
-        while True:
-            ch = win.getch()
-            if ch in (ord('y'), ord('Y')):
-                return True
-            elif ch in (ord('n'), ord('N'), 27, ord('q'), ord('Q')):
-                return False
+                self.stdscr.addstr(y, x, text[:width - x], attribute)
+            except curses.error:
+                pass
 
     def draw(self):
         self.stdscr.erase()
-        h, w = self.stdscr.getmaxyx()
-
-        # Top Title Bar
-        title = " Amaterrace GPU (ATG1) Menuconfig "
-        mod_indicator = " [*MODIFIED*]" if self.modified else ""
-        header_text = f"{title}{mod_indicator}"
-        header_bar = header_text + " " * max(0, w - len(header_text))
-        try:
-            self.stdscr.addstr(0, 0, header_bar[:w], curses.color_pair(1) | curses.A_BOLD)
-        except curses.error:
-            pass
-
-        # Viewport layout
-        # Lines 2 to h - 6 for the menu list
-        menu_top = 2
-        menu_bottom = h - 6
-        menu_height = max(1, menu_bottom - menu_top + 1)
-
-        # Adjust scroll offset so cursor is visible
-        if self.cursor < self.scroll_offset:
-            self.scroll_offset = self.cursor
-        elif self.cursor >= self.scroll_offset + menu_height:
-            self.scroll_offset = self.cursor - menu_height + 1
-
-        # Draw menu items
-        for line_idx in range(menu_height):
-            entry_idx = self.scroll_offset + line_idx
-            if entry_idx >= len(self.entries):
-                break
-
-            ent = self.entries[entry_idx]
-            y = menu_top + line_idx
-
-            if ent["type"] == "header":
-                header_line = f"  -- {ent['title']} --"
-                try:
-                    self.stdscr.addstr(y, 0, header_line[:w], curses.color_pair(3) | curses.A_BOLD)
-                except curses.error:
-                    pass
-            elif ent["type"] == "item":
-                it = ent["item"]
-                k = it["key"]
-                val = self.cfg.get(k, str(it["default"]))
-                is_selected = (entry_idx == self.cursor)
-
-                if it["type"] == "bool":
-                    val_str = "[*] Enabled " if val == "1" else "[ ] Disabled"
-                    val_color = curses.color_pair(4) if val == "1" else curses.color_pair(5)
-                else:
-                    val_str = f"<{val:>4}>"
-                    val_color = curses.color_pair(6) | curses.A_BOLD
-
-                label_col_w = min(42, max(20, w - 30))
-                label_fmt = it["label"][:label_col_w]
-                item_line = f"    {label_fmt:<{label_col_w}} "
-
-                try:
-                    if is_selected:
-                        self.stdscr.addstr(y, 0, "> " + item_line[2:], curses.color_pair(2) | curses.A_BOLD)
-                        self.stdscr.addstr(y, len(item_line), val_str, curses.color_pair(2) | curses.A_BOLD)
-                    else:
-                        self.stdscr.addstr(y, 0, item_line)
-                        self.stdscr.addstr(y, len(item_line), val_str, val_color)
-                except curses.error:
-                    pass
-
-        # Divider and Item Help Text
-        help_y = h - 5
-        try:
-            self.stdscr.addstr(help_y - 1, 0, "-" * w)
-        except curses.error:
-            pass
-
-        selected_ent = self.entries[self.cursor]
-        if selected_ent["type"] == "item":
-            it = selected_ent["item"]
-            help_text = f"[{it['key']}] {it['help']}"
-            try:
-                self.stdscr.addstr(help_y, 2, help_text[:w - 4], curses.A_DIM)
-            except curses.error:
-                pass
-
-        # Status Message
-        if self.status_msg:
-            try:
-                self.stdscr.addstr(h - 3, 2, self.status_msg[:w - 4], curses.color_pair(4) | curses.A_BOLD)
-            except curses.error:
-                pass
-
-        # Bottom Key Command Bar
-        bottom_bar = " [Up/Down]: Move  [Space/Enter]: Toggle/Change  [S]: Save  [R]: Reset  [Q]: Quit "
-        bottom_fill = bottom_bar + " " * max(0, w - len(bottom_bar))
-        try:
-            self.stdscr.addstr(h - 1, 0, bottom_fill[:w], curses.color_pair(1))
-        except curses.error:
-            pass
-
+        height, width = self.stdscr.getmaxyx()
+        for y, (text, style) in enumerate(self.menu.frame(height, width)):
+            self.put(y, 0, text, self.styles[style])
         self.stdscr.refresh()
 
+    def confirm(self, lines):
+        """Show the lines and a question; True for y."""
+        height, width = self.stdscr.getmaxyx()
+        room = max(1, height - 6)
+        if len(lines) > room:
+            lines = lines[:room - 1] + ["  ... and %d more"
+                                        % (len(lines) - room + 1)]
+        lines = lines + ["", "Continue? (y/n)"]
+        box_width = max(10, min(max(len(t) for t in lines) + 4, width))
+        box_height = min(len(lines) + 2, height)
+        window = curses.newwin(box_height, box_width,
+                               (height - box_height) // 2,
+                               (width - box_width) // 2)
+        window.box()
+        for y, text in enumerate(lines[:box_height - 2]):
+            try:
+                window.addstr(y + 1, 2, text[:box_width - 4])
+            except curses.error:
+                pass
+        window.refresh()
+        while True:
+            key = window.getch()
+            if key in (ord("y"), ord("Y")):
+                return True
+            if key in (ord("n"), ord("N"), 27, ord("q"), ord("Q")):
+                return False
 
-def main():
-    parser = argparse.ArgumentParser(description="Amaterrace GPU Build Configuration Tool (menuconfig)")
-    parser.add_argument("--preset", help="Apply standard build preset (any name from config/<name>.mk)")
-    parser.add_argument("--show", action="store_true", help="Print current configuration and exit")
-    parser.add_argument("--set", metavar="KEY=VALUE", action="append", help="Set a configuration parameter")
-    parser.add_argument("--root", default=".", help="Project root directory containing config files")
-    args = parser.parse_args()
+    def show_help(self):
+        height, width = self.stdscr.getmaxyx()
+        lines = []
+        for text in self.menu.help_lines():
+            indent = " " * (len(text) - len(text.lstrip()))
+            lines += textwrap.wrap(text, max(10, width - 2),
+                                   subsequent_indent=indent + "  ") or [""]
+        top = 0
+        page = max(1, height - 2)
+        while True:
+            self.stdscr.erase()
+            for y, text in enumerate(lines[top:top + page]):
+                self.put(y, 1, text)
+            self.put(height - 1, 0, " Up/Down: scroll  any other key: back"
+                     .ljust(width), self.styles["title"])
+            self.stdscr.refresh()
+            key = self.stdscr.getch()
+            if key == curses.KEY_UP:
+                top = max(0, top - 1)
+            elif key == curses.KEY_DOWN:
+                top = max(0, min(len(lines) - page, top + 1))
+            else:
+                return
 
-    cfg = load_config(args.root)
+    def ask(self, prompt):
+        """Read one line at the bottom of the screen."""
+        height, width = self.stdscr.getmaxyx()
+        self.put(height - 2, 0, ("  " + prompt).ljust(width))
+        curses.echo()
+        try:
+            text = self.stdscr.getstr(height - 2, len(prompt) + 2, 60)
+        finally:
+            curses.noecho()
+        return text.decode("utf-8", errors="replace")
+
+    def quit(self):
+        return not self.menu.modified or self.confirm(
+            ["Configuration modified.  Exit without saving."])
+
+    def key(self, key):
+        """Handle one key; False to leave the menu."""
+        menu = self.menu
+        height = self.stdscr.getmaxyx()[0]
+        page = max(1, height - menu.INFO_LINES - 5)
+        if key in (ord("q"), ord("Q")):
+            return not self.quit()
+        if key == 27:
+            if menu.section is None:
+                return not self.quit()
+            menu.back()
+        elif key in (curses.KEY_BACKSPACE, 127, 8):
+            menu.back()
+        elif key in (ord("s"), ord("S")):
+            menu.save()
+        elif key in (ord("h"), ord("H")):
+            self.show_help()
+        elif key == ord("/"):
+            menu.search(self.ask("Search: "))
+        elif key in (ord("r"), ord("R")):
+            if self.confirm(["Reset all settings to the defaults."]):
+                menu.reset()
+        elif key in (curses.KEY_UP, ord("k")):
+            menu.move(-1)
+        elif key in (curses.KEY_DOWN, ord("j")):
+            menu.move(1)
+        elif key == curses.KEY_PPAGE:
+            menu.move(-page)
+        elif key == curses.KEY_NPAGE:
+            menu.move(page)
+        elif key == curses.KEY_HOME:
+            menu.move(-menu.count())
+        elif key == curses.KEY_END:
+            menu.move(menu.count())
+        elif key == curses.KEY_LEFT:
+            if menu.section is not None:
+                menu.change(forward=False)
+        elif key in (curses.KEY_RIGHT, ord(" "), 10, 13, curses.KEY_ENTER):
+            menu.change()
+        if menu.pending is not None:
+            menu.answer(self.confirm(menu.pending_lines()))
+        return True
+
+    def run(self):
+        self.setup()
+        while True:
+            self.draw()
+            try:
+                if not self.key(self.stdscr.getch()):
+                    break
+            except KeyboardInterrupt:
+                break
+
+
+# ------------------------------------------------------------- command line
+
+def parse_arguments(argv):
+    parser = argparse.ArgumentParser(prog="menuconfig.py",
+                                     description=TITLE)
+    parser.add_argument("--show", action="store_true",
+                        help="print the configuration")
+    parser.add_argument("--list", action="store_true",
+                        help="print every option with its type, value, "
+                        "default and dependencies")
+    parser.add_argument("--set", metavar="KEY=VALUE", action="append",
+                        help="change options; several are checked together")
+    parser.add_argument("--preset", metavar="NAME",
+                        help="start from config/NAME.mk")
+    parser.add_argument("--save-as", metavar="NAME",
+                        help="write config/NAME.mk instead of config.mk")
+    parser.add_argument("--check", metavar="FILE", nargs="?", const="",
+                        help="check config.mk or FILE")
+    parser.add_argument("--why", metavar="KEY",
+                        help="explain an option and its dependencies")
+    parser.add_argument("--root", default=".",
+                        help="the top directory of the sources")
+    args = parser.parse_args(argv)
+    changes = {}
+    for item in args.set or []:
+        key, separator, value = item.partition("=")
+        if not separator or not key.strip():
+            parser.error("--set takes KEY=VALUE, not %r" % item)
+        changes[key.strip()] = value.strip()
+    args.changes = changes
+    return args
+
+
+def warn_removed(config):
+    for name in config.removed:
+        print("warning: %s is not an option any more; it is ignored" % name,
+              file=sys.stderr)
+
+
+def run(args):
+    root = args.root
+    if args.check is not None:
+        config = Config.load(root, args.check or None)
+        warn_removed(config)
+        errors = options.config_errors(config.values)
+        if errors:
+            raise options.ConfigError("\n".join(errors))
+        print("The configuration is consistent.")
+        return 0
 
     if args.preset:
-        preset_mk = os.path.join(args.root, "config", f"{args.preset}.mk")
-        if os.path.exists(preset_mk):
-            _parse_mk_file(preset_mk, cfg, args.root)
-        else:
-            print(f"Error: Unknown preset '{args.preset}'.")
-            sys.exit(1)
-        enforce_platform_constraints(cfg)
-        save_config(cfg, args.root)
-        print(f"Applied preset '{args.preset}' and saved to {os.path.join(args.root, CONFIG_FILE)}.")
-        return
+        config = load_preset(root, args.preset)
+    else:
+        config = Config.load(root)
+    warn_removed(config)
 
-    if args.set:
-        for item in args.set:
-            if "=" not in item:
-                print(f"Error: Invalid argument format: '{item}'. Use KEY=VALUE.")
-                sys.exit(1)
-            k, v = item.split("=", 1)
-            k, v = k.strip(), v.strip()
-            if k in ZERO_ONLY_KEYS and v != "0":
-                print(f"Error: {k} can only be 0.")
-                sys.exit(1)
-            cfg[k] = v
-        enforce_platform_constraints(cfg)
-        save_config(cfg, args.root)
-        print(f"Updated configuration saved to {os.path.join(args.root, CONFIG_FILE)}.")
-        return
+    if args.changes:
+        errors = config.set(args.changes)
+        if errors:
+            raise options.ConfigError("\n".join(errors))
 
-    if args.show or not sys.stdin.isatty():
-        print("=" * 60)
-        print(" Amaterrace GPU (ATG1) Configuration")
-        print("=" * 60)
-        for sec in SCHEMA:
-            print(f"\n[{sec['title']}]")
-            for it in sec["items"]:
-                k = it["key"]
-                v = cfg.get(k, str(it["default"]))
-                type_str = "(bool)  " if it["type"] == "bool" else "(choice)"
-                print(f"  {k:<28} = {v:<8} {type_str} # {it['label']}")
-        print("=" * 60)
-        return
+    if args.why:
+        print(why_text(config, args.why))
+    if args.list:
+        print(list_text(config))
+    if args.show:
+        print(show_text(config))
 
-    # Interactive Curses Mode
-    curses.wrapper(lambda stdscr: MenuApp(stdscr, cfg, args.root).run())
+    if args.preset or args.changes or args.save_as:
+        print("Saved %s" % config.write(root, args.save_as))
+        return 0
+    if args.why or args.list or args.show:
+        return 0
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        print(show_text(config))
+        return 0
+    os.environ.setdefault("ESCDELAY", "25")
+    curses.wrapper(
+        lambda stdscr: MenuScreen(stdscr, Menu(config, root)).run())
+    return 0
+
+
+def main(argv=None):
+    args = parse_arguments(sys.argv[1:] if argv is None else argv)
+    try:
+        return run(args)
+    except (options.ConfigError, OSError) as error:
+        for line in str(error).split("\n"):
+            print("Error: %s" % line, file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

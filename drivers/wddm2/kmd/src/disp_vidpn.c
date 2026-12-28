@@ -413,7 +413,7 @@ ghci_disp_init(
 	if (rc != 0)
 		return STATUS_NO_MEMORY;
 
-	rc = a->alloc_dma_fn(a, 128u, 64u, a->effective_host_limit, &d->state_buf);
+	rc = a->alloc_dma_fn(a, sizeof(GhciDisplayState), 64u, a->effective_host_limit, &d->state_buf);
 	if (rc != 0)
 		return STATUS_NO_MEMORY;
 

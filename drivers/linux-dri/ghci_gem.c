@@ -9,13 +9,15 @@
  * shmem helper or, when flat/scanout requires a single contiguous bus run
  * on hosts without a system IOMMU, coherent DMA memory (ghci.md 11.1).
  *
- * The CPU maps objects cached: the PCIe hosts the driver is for snoop the
- * CPU caches (ghci.md 11.4).
+ * The CPU maps shmem objects cached: the PCIe hosts the driver is for snoop
+ * the CPU caches (ghci.md 11.4).  A device-tree GPU need not snoop them, so
+ * shmem objects are refused there.
  */
 
 #include <linux/dma-mapping.h>
 #include <linux/iommu.h>
 #include <linux/iosys-map.h>
+#include <linux/platform_device.h>
 #include <linux/scatterlist.h>
 #include <linux/slab.h>
 
@@ -266,6 +268,12 @@ struct drm_gem_object *ghci_gem_create_object(struct drm_device *drm,
 
 	BUILD_BUG_ON(offsetof(struct ghci_bo, base) != 0);
 
+	/* Every shmem object, a dumb buffer or an import too, comes here. */
+	if (dev_is_platform(to_ghci(drm)->dev)) {
+		drm_warn_once(drm, "shmem objects need a GPU that snoops the CPU caches\n");
+		return ERR_PTR(-EOPNOTSUPP);
+	}
+
 	bo = kzalloc(sizeof(*bo), GFP_KERNEL);
 	if (!bo)
 		return ERR_PTR(-ENOMEM);
@@ -338,7 +346,7 @@ struct ghci_bo *ghci_bo_create(struct ghci_device *gdev, size_t size,
 	 * silently swiotlb-bounced with no cache/bounce sync between CPU and GPU.
 	 * Use coherent DMA allocations below the device mask directly instead.
 	 */
-	if (!device_iommu_mapped(&gdev->pdev->dev) &&
+	if (!device_iommu_mapped(gdev->dev) &&
 	    (gdev->host_limit != 0 || gdev->dma_bits < 64u))
 		return ghci_bo_create_dma(gdev, aligned_size, flags);
 

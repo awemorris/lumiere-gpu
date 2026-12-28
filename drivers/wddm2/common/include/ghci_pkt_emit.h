@@ -802,7 +802,7 @@ ghci_pkt_emit_disp_query_state(
 	p->display_id = display_id;
 	p->dst_pa_lo = (uint32_t)(dst_pa & 0xFFFFFFFFu);
 	p->dst_pa_hi = (uint32_t)(dst_pa >> 32);
-	p->dst_bytes = 128u;
+	p->dst_bytes = (uint32_t)sizeof(GhciDisplayState);
 	p->comp_pa_lo = (uint32_t)(comp_pa & 0xFFFFFFFFu);
 	p->comp_pa_hi = (uint32_t)(comp_pa >> 32);
 	p->comp_val_lo = (uint32_t)(comp_val & 0xFFFFFFFFu);

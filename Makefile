@@ -48,15 +48,10 @@ CONFIG_ENABLE_OPT_STORAGE_IMAGE ?= $(CONFIG_VK13_PROFILE)
 CONFIG_ENABLE_SYNC2 ?= 0
 CONFIG_ENABLE_DEPTH_BOUNDS ?= 0
 CONFIG_ENABLE_DYNAMIC_RENDERING ?= 0
-CONFIG_ENABLE_BDA ?= 0
-CONFIG_ENABLE_DRAW_INDIRECT_COUNT ?= 0
 CONFIG_ENABLE_MIRROR_CLAMP_TO_EDGE ?= 0
 CONFIG_ENABLE_SEPARATE_DS_LAYOUTS ?= 0
-CONFIG_ENABLE_TERMINATE_INVOCATION ?= 0
-CONFIG_ENABLE_DEMOTE_HELPER ?= 0
 CONFIG_ENABLE_NON_UNIFORM_TEX_IDX ?= 0
 CONFIG_ENABLE_ZERO_INIT_WG_MEM ?= 0
-CONFIG_ENABLE_SUBGROUP_SIZE_CONTROL ?= 0
 CONFIG_ENABLE_STORAGE_8BIT ?= 0
 CONFIG_ENABLE_STORAGE_16BIT ?= 0
 CONFIG_ENABLE_SHADER_INT8 ?= 0
@@ -73,6 +68,35 @@ CONFIG_ENABLE_VULKAN_MEMORY_MODEL ?= 0
 CONFIG_RX_ENABLE_POLYGON_MODE ?= 0
 CONFIG_FMT_ENABLE_DEPTH32F_S8 ?= 0
 CONFIG_FMT_ENABLE_STENCIL8 ?= 0
+CONFIG_CP_ENABLE_INDIRECT_DRAW ?= 0
+CONFIG_CP_ENABLE_SECONDARY_RING ?= 0
+# Stencil: an ASIC build leaves it out, the FPGA board tops build with it
+ROP_STENCIL_DEFAULT := $(if $(filter asic,$(CONFIG_TARGET_PLATFORM)),0,1)
+CONFIG_ROP_STENCIL ?= $(ROP_STENCIL_DEFAULT)
+
+# Display controller.  Only CONFIG_DC_CURSOR reaches the header; the board top
+# passes DC_FIXED_VGA to atg_top itself.
+CONFIG_DC_NUM ?= 1
+CONFIG_DC_MODE ?= $(if $(filter fpga-xcku5p,$(CONFIG_TARGET_PLATFORM)-$(TARGET_PRESET)),FIXED_640x480,FREE_1920x1080)
+# CONFIG_DC_ENABLE_CURSOR changed to CONFIG_DC_CURSOR (1: ALPHA, 0: NONE).  A
+# configuration that still has it is built only when both mean the same.
+ifneq ($(origin CONFIG_DC_ENABLE_CURSOR),undefined)
+DC_OLD_CURSOR := $(if $(filter 1,$(CONFIG_DC_ENABLE_CURSOR)),ALPHA,$(if $(filter 0,$(CONFIG_DC_ENABLE_CURSOR)),NONE))
+ifeq ($(DC_OLD_CURSOR),)
+$(error CONFIG_DC_ENABLE_CURSOR changed to CONFIG_DC_CURSOR (1: ALPHA, 0: NONE))
+endif
+ifeq ($(origin CONFIG_DC_CURSOR),undefined)
+CONFIG_DC_CURSOR := $(DC_OLD_CURSOR)
+endif
+ifneq ($(strip $(CONFIG_DC_CURSOR)),$(DC_OLD_CURSOR))
+$(error CONFIG_DC_ENABLE_CURSOR changed to CONFIG_DC_CURSOR: it says $(DC_OLD_CURSOR), CONFIG_DC_CURSOR says $(strip $(CONFIG_DC_CURSOR)))
+endif
+$(warning CONFIG_DC_ENABLE_CURSOR changed to CONFIG_DC_CURSOR; write CONFIG_DC_CURSOR = $(DC_OLD_CURSOR))
+endif
+CONFIG_DC_CURSOR ?= NONE
+CONFIG_DC_LANES ?= 0
+CONFIG_DC_LANE_BLEND ?= NONE
+CONFIG_DC_LANE_STRETCH ?= 0
 
 # Derive SU group width (GRP_W) from physical lanes (NPHYS)
 ifeq ($(CONFIG_SU_NPHYS),32)
@@ -321,13 +345,6 @@ else
 	@echo "\`define CFG_ENABLE_SEAMLESS_CUBE 0" >> $@
 	@echo "\`endif" >> $@
 endif
-ifeq ($(CONFIG_TU_ENABLE_FP_FILTER),1)
-	@echo "\`define CFG_ENABLE_FP_FILTER 1" >> $@
-else
-	@echo "\`ifndef CFG_ENABLE_FP_FILTER" >> $@
-	@echo "\`define CFG_ENABLE_FP_FILTER 0" >> $@
-	@echo "\`endif" >> $@
-endif
 ifeq ($(CONFIG_TU_ENABLE_ARRAY),1)
 	@echo "\`define CFG_ENABLE_ARRAY 1" >> $@
 else
@@ -372,17 +389,8 @@ else
 	@echo "\`define CFG_TU_ENABLE_FFILT 0" >> $@
 	@echo "\`endif" >> $@
 endif
-ifeq ($(CONFIG_TU_ENABLE_MSHR),1)
-	@echo "\`define CFG_ENABLE_MSHR 1" >> $@
-endif
 	@echo "" >> $@
 	@echo "/* 4. Render Output Backend (ROP) & Formats */" >> $@
-ifeq ($(CONFIG_FMT_ENABLE_FP16),1)
-	@echo "\`define CFG_FMT_ENABLE_FP16 1" >> $@
-endif
-ifeq ($(CONFIG_FMT_ENABLE_FP32),1)
-	@echo "\`define CFG_FMT_ENABLE_FP32 1" >> $@
-endif
 ifeq ($(CONFIG_FMT_ENABLE_SRGB),1)
 	@echo "\`define CFG_FMT_ENABLE_SRGB 1" >> $@
 endif
@@ -446,6 +454,9 @@ else
 	@echo "\`define CFG_ROP_ENABLE_PACK 0" >> $@
 	@echo "\`endif" >> $@
 endif
+ifneq ($(CONFIG_ROP_STENCIL),$(ROP_STENCIL_DEFAULT))
+	@echo "\`define CFG_ROP_STENCIL $(CONFIG_ROP_STENCIL)" >> $@
+endif
 ifeq ($(CONFIG_ROP_DUAL_SOURCE),1)
 	@echo "\`define CFG_ROP_DUAL_SOURCE 1" >> $@
 endif
@@ -480,9 +491,6 @@ else
 	@echo "\`define CFG_BLT_ENABLE_TILE 0" >> $@
 	@echo "\`endif" >> $@
 endif
-ifeq ($(CONFIG_ROP_FAST_CLEAR),1)
-	@echo "\`define CFG_ROP_FAST_CLEAR 1" >> $@
-endif
 	@echo "\`define CFG_ROP_MRT_COUNT $(CONFIG_ROP_MRT_COUNT)" >> $@
 	@echo "" >> $@
 	@echo "/* 5. Command Processor (CP) & Memory Hierarchy */" >> $@
@@ -511,6 +519,12 @@ else
 	@echo "\`define CFG_CP_USE_RV32_CORE 0" >> $@
 	@echo "\`endif" >> $@
 endif
+ifeq ($(CONFIG_CP_ENABLE_INDIRECT_DRAW),1)
+	@echo "\`define CFG_CP_ENABLE_INDIRECT_DRAW 1" >> $@
+endif
+ifeq ($(CONFIG_CP_ENABLE_SECONDARY_RING),1)
+	@echo "\`define CFG_CP_ENABLE_SECONDARY_RING 1" >> $@
+endif
 ifeq ($(CONFIG_MC_ENABLE_PROT),1)
 	@echo "\`define CFG_MC_ENABLE_PROT 1" >> $@
 else
@@ -521,7 +535,7 @@ endif
 	@echo "\`define CFG_MC_L2_CACHE_KB $(CONFIG_MC_L2_CACHE_KB)" >> $@
 	@echo "\`define CFG_MC_L2_WAYS $(CONFIG_MC_L2_WAYS)" >> $@
 	@echo "\`define CFG_VF_CACHE_LINES $(CONFIG_VF_CACHE_LINES)" >> $@
-ifeq ($(CONFIG_DC_ENABLE_CURSOR),1)
+ifeq ($(strip $(CONFIG_DC_CURSOR)),ALPHA)
 	@echo "\`define CFG_DC_ENABLE_CURSOR 1" >> $@
 else
 	@echo "\`ifndef CFG_DC_ENABLE_CURSOR" >> $@
@@ -544,15 +558,10 @@ endif
 	@echo "\`define CFG_ENABLE_SYNC2 $(CONFIG_ENABLE_SYNC2)" >> $@
 	@echo "\`define CFG_ENABLE_DEPTH_BOUNDS $(CONFIG_ENABLE_DEPTH_BOUNDS)" >> $@
 	@echo "\`define CFG_ENABLE_DYNAMIC_RENDERING $(CONFIG_ENABLE_DYNAMIC_RENDERING)" >> $@
-	@echo "\`define CFG_ENABLE_BDA $(CONFIG_ENABLE_BDA)" >> $@
-	@echo "\`define CFG_ENABLE_DRAW_INDIRECT_COUNT $(CONFIG_ENABLE_DRAW_INDIRECT_COUNT)" >> $@
 	@echo "\`define CFG_ENABLE_MIRROR_CLAMP_TO_EDGE $(CONFIG_ENABLE_MIRROR_CLAMP_TO_EDGE)" >> $@
 	@echo "\`define CFG_ENABLE_SEPARATE_DS_LAYOUTS $(CONFIG_ENABLE_SEPARATE_DS_LAYOUTS)" >> $@
-	@echo "\`define CFG_ENABLE_TERMINATE_INVOCATION $(CONFIG_ENABLE_TERMINATE_INVOCATION)" >> $@
-	@echo "\`define CFG_ENABLE_DEMOTE_HELPER $(CONFIG_ENABLE_DEMOTE_HELPER)" >> $@
 	@echo "\`define CFG_ENABLE_NON_UNIFORM_TEX_IDX $(CONFIG_ENABLE_NON_UNIFORM_TEX_IDX)" >> $@
 	@echo "\`define CFG_ENABLE_ZERO_INIT_WG_MEM $(CONFIG_ENABLE_ZERO_INIT_WG_MEM)" >> $@
-	@echo "\`define CFG_ENABLE_SUBGROUP_SIZE_CONTROL $(CONFIG_ENABLE_SUBGROUP_SIZE_CONTROL)" >> $@
 	@echo "\`define CFG_ENABLE_STORAGE_8BIT $(CONFIG_ENABLE_STORAGE_8BIT)" >> $@
 	@echo "\`define CFG_ENABLE_STORAGE_16BIT $(CONFIG_ENABLE_STORAGE_16BIT)" >> $@
 	@echo "\`define CFG_ENABLE_SHADER_INT8 $(CONFIG_ENABLE_SHADER_INT8)" >> $@

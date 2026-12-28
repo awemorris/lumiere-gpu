@@ -1054,18 +1054,28 @@ mock_exec_dsq_packet(
 	}
 	case GHCI_CMD_DISP_QUERY_STATE: {
 		const GhciCmdDispQueryState *dqs = (const GhciCmdDispQueryState *)pkt;
-		GhciDisplayState *st_out;
+		GhciDisplayState st;
+		uint32_t write_bytes;
 
-		dst_bytes = (uint8_t *)pa_to_ptr(read_u64_pair(dqs->dst_pa_lo, dqs->dst_pa_hi));
-		st_out = (GhciDisplayState *)dst_bytes;
-		memset(st_out, 0, sizeof(*st_out));
-		st_out->struct_bytes = sizeof(*st_out);
-		st_out->display_id = dqs->display_id;
+		/* The snapshot is 192 bytes only when the device reports the underlay. */
+		memset(&st, 0, sizeof(st));
+		st.struct_bytes = GHCI_DISP_STATE_BASE_BYTES;
+		if (hw->cfg.ghci_minor >= GHCI_VERSION_MINOR_1_1 &&
+		    (hw->cfg.ext_cap_feature2 & GHCI_CAP2_DISP_UNDERLAY) != 0)
+			st.struct_bytes = GHCI_DISP_STATE_UNDERLAY_BYTES;
+		st.display_id = dqs->display_id;
 		if (dqs->display_id < GHCI_DISP_MAX_DISPLAYS) {
-			st_out->state_flags = hw->disp_dc_enabled[dqs->display_id] ? 1u : 0u;
-			st_out->active_mode = hw->disp_dc_active_mode[dqs->display_id];
-			st_out->active_fb_base = hw->disp_dc_fb_pa[dqs->display_id];
+			st.state_flags = hw->disp_dc_enabled[dqs->display_id] ? 1u : 0u;
+			st.active_mode = hw->disp_dc_active_mode[dqs->display_id];
+			st.active_fb_base = hw->disp_dc_fb_pa[dqs->display_id];
 		}
+
+		/* Writes no more than the buffer that the driver gave. */
+		write_bytes = dqs->dst_bytes;
+		if (write_bytes > st.struct_bytes)
+			write_bytes = st.struct_bytes;
+		dst_bytes = (uint8_t *)pa_to_ptr(read_u64_pair(dqs->dst_pa_lo, dqs->dst_pa_hi));
+		memcpy(dst_bytes, &st, write_bytes);
 		hw->cnt_disp_query_state++;
 
 		comp_pa = read_u64_pair(dqs->comp_pa_lo, dqs->comp_pa_hi);
