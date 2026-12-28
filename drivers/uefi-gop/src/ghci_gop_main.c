@@ -721,9 +721,9 @@ build_child_device_path(
 	UINTN total_bytes;
 	uint16_t node_length;
 	uint8_t *buffer;
+	uint8_t *node;
+	uint8_t *end;
 	UINTN index;
-	ACPI_ADR_DEVICE_PATH *adr_node;
-	EFI_DEVICE_PATH_PROTOCOL *end_node;
 
 	/* Opens the parent controller's device path without changing ownership. */
 	parent_path = NULL;
@@ -751,8 +751,8 @@ build_child_device_path(
 		cursor += node_length;
 	}
 
-	/* Allocates the parent prefix plus the ACPI _ADR node and End node. */
-	total_bytes = prefix_bytes + sizeof(ACPI_ADR_DEVICE_PATH) + sizeof(EFI_DEVICE_PATH_PROTOCOL);
+	/* Allocates the parent prefix plus the 8-byte ACPI _ADR node and 4-byte End node. */
+	total_bytes = prefix_bytes + 8U + 4U;
 	buffer = NULL;
 	status = ghci_gop_boot_services->AllocatePool(EfiBootServicesData,
 						      total_bytes,
@@ -765,20 +765,23 @@ build_child_device_path(
 	for (index = 0U; index < prefix_bytes; index++)
 		buffer[index] = cursor[index];
 
-	/* Appends the ACPI _ADR node identifying Display 0. */
-	adr_node = (ACPI_ADR_DEVICE_PATH *)(buffer + prefix_bytes);
-	adr_node->Header.Type = EFI_DP_TYPE_ACPI;
-	adr_node->Header.SubType = EFI_DP_SUBTYPE_ACPI_ADR;
-	adr_node->Header.Length[0] = (UINT8)(sizeof(ACPI_ADR_DEVICE_PATH) & 0xffU);
-	adr_node->Header.Length[1] = (UINT8)((sizeof(ACPI_ADR_DEVICE_PATH) >> 8) & 0xffU);
-	adr_node->ADR = GHCI_GOP_DISPLAY_ADR;
+	/* Appends the ACPI _ADR node byte-by-byte so arbitrary parent lengths remain aligned-safe. */
+	node = buffer + prefix_bytes;
+	node[0] = EFI_DP_TYPE_ACPI;
+	node[1] = EFI_DP_SUBTYPE_ACPI_ADR;
+	node[2] = 8U;
+	node[3] = 0U;
+	node[4] = (uint8_t)(GHCI_GOP_DISPLAY_ADR & 0xffU);
+	node[5] = (uint8_t)((GHCI_GOP_DISPLAY_ADR >> 8) & 0xffU);
+	node[6] = (uint8_t)((GHCI_GOP_DISPLAY_ADR >> 16) & 0xffU);
+	node[7] = (uint8_t)((GHCI_GOP_DISPLAY_ADR >> 24) & 0xffU);
 
 	/* Appends the terminating End-Entire-Device-Path node. */
-	end_node = (EFI_DEVICE_PATH_PROTOCOL *)(buffer + prefix_bytes + sizeof(ACPI_ADR_DEVICE_PATH));
-	end_node->Type = EFI_DP_TYPE_END;
-	end_node->SubType = EFI_DP_SUBTYPE_END_ENTIRE;
-	end_node->Length[0] = (UINT8)sizeof(EFI_DEVICE_PATH_PROTOCOL);
-	end_node->Length[1] = 0U;
+	end = node + 8U;
+	end[0] = EFI_DP_TYPE_END;
+	end[1] = EFI_DP_SUBTYPE_END_ENTIRE;
+	end[2] = 4U;
+	end[3] = 0U;
 
 	/* Returns the newly allocated child device path. */
 	*path_out = (EFI_DEVICE_PATH_PROTOCOL *)buffer;
