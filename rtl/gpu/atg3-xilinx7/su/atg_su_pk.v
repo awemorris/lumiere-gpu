@@ -9,6 +9,8 @@
  * atg_su_pk: The 16-bit packed unit:
  * fadd2/fsub2/fmul2/ffma2/fmin2/fmax2/fcmp2, iadd2/isub2/imul2, swaph, and
  * the always-present packh/unpackh. Short pipeline (SHORT_LAT = 6 stages).
+ * The packed operations have no rounding operand (funct3 is the operation):
+ * fp16 results are rounded to nearest even and the uop's rm is not used.
  */
 
 `timescale 1ns / 1ps
@@ -94,7 +96,6 @@ wire mine = grp && !(SH && pk_fp);
 			busy <= 1'b0;
 		else
 			busy <= SH && grp && pk_fp;
-wire [2:0] rm = x_uop[ATG_UOP_RM +: 3];
 wire [1:0] hsel = x_uop[ATG_UOP_HSEL +: 2];
 	wire [2:0] sub3 = x_uop[ATG_UOP_SUB +: 3];
 	wire sub = sub3[0];
@@ -111,7 +112,6 @@ wire ovr_hi = is_unpack || is_swaph || (!is_packh && (PACKED == 0 || hsel == 2'd
 wire hsel_swap = (hsel == 2'd3);
 
 wire [3:0] op_q0, op_q1;
-wire [2:0] rm_q0, rm_q1;
 wire sat_q0, sat_q1, mine_q0, mine_q1;
 wire ovr_lo_q0, ovr_lo_q1, ovr_hi_q0, ovr_hi_q1;
 wire hsel_sw_q0, hsel_sw_q1;
@@ -120,10 +120,6 @@ wire hsel_sw_q0, hsel_sw_q1;
 		for (gqb = 0; gqb < 4; gqb = gqb + 1) begin : g_q_op
 			assign op_q0[gqb] = op[gqb];
 			assign op_q1[gqb] = op[gqb];
-		end
-		for (gqb = 0; gqb < 3; gqb = gqb + 1) begin : g_q_rm
-			assign rm_q0[gqb] = rm[gqb];
-			assign rm_q1[gqb] = rm[gqb];
 		end
 	endgenerate
 	assign sat_q0 = sat;
@@ -141,7 +137,6 @@ wire hsel_sw_q0, hsel_sw_q1;
 	generate
 	for (l = 0; l < NPHYS; l = l + 1) begin : g_lane
 	wire [3:0] op_lane = (l < 4) ? op_q0 : op_q1;
-	wire [2:0] rm_lane = (l < 4) ? rm_q0 : rm_q1;
 	wire sat_lane      = (l < 4) ? sat_q0 : sat_q1;
 	wire mine_lane     = (l < 4) ? mine_q0 : mine_q1;
 	wire ovr_lo_lane   = (l < 4) ? ovr_lo_q0 : ovr_lo_q1;
@@ -165,7 +160,6 @@ wire hsel_sw_q0, hsel_sw_q1;
 	wire [31:0] lb = {lb_hi, lb_lo};
 	wire sub_l;
 	wire [3:0] op_lo_l, op_hi_l;
-	wire [2:0] rm_lo_l, rm_hi_l;
 	wire sat_lo_l, sat_hi_l;
 	wire mine_lo_l, mine_hi_l;
 	wire ovr_lo_l, ovr_hi_l;
@@ -173,10 +167,6 @@ wire hsel_sw_q0, hsel_sw_q1;
 		for (gob = 0; gob < 4; gob = gob + 1) begin : g_op_buf
 			assign op_lo_l[gob] = op_lane[gob];
 			assign op_hi_l[gob] = op_lane[gob];
-		end
-		for (gob = 0; gob < 3; gob = gob + 1) begin : g_rm_buf
-			assign rm_lo_l[gob] = rm_lane[gob];
-			assign rm_hi_l[gob] = rm_lane[gob];
 		end
 		assign sat_lo_l = sat_lane;
 		assign sat_hi_l = sat_lane;
@@ -206,13 +196,13 @@ wire hsel_sw_q0, hsel_sw_q1;
 		atg_su_pk_half #(.ARITH(PACKED), .FP(!SH), .LAT(SHORT_LAT)) u_lo (
 			.clk(clk), .rst_n(rst_n),
 			.valid_in(mine_lo_l), .ovr_en(ovr_lo_l), .ovr_val(ovr_val_lo),
-			.o(op_lo_l), .ha(la[15:0]), .hb(lb[15:0]), .hc(lc[15:0]), .r(rm_lo_l), .sat(sat_lo_l), .xw(la),
+			.o(op_lo_l), .ha(la[15:0]), .hb(lb[15:0]), .hc(lc[15:0]), .r(3'd0), .sat(sat_lo_l), .xw(la),
 			.y(lo)
 		);
 		atg_su_pk_half #(.ARITH(PACKED), .FP(!SH), .LAT(SHORT_LAT)) u_hi (
 			.clk(clk), .rst_n(rst_n),
 			.valid_in(mine_hi_l), .ovr_en(ovr_hi_l), .ovr_val(ovr_val_hi),
-			.o(op_hi_l), .ha(la[31:16]), .hb(lb[31:16]), .hc(lc[31:16]), .r(rm_hi_l), .sat(sat_hi_l), .xw(lb0),
+			.o(op_hi_l), .ha(la[31:16]), .hb(lb[31:16]), .hc(lc[31:16]), .r(3'd0), .sat(sat_hi_l), .xw(lb0),
 			.y(hi)
 		);
 		assign pk16_data[l*32 +: 32] = {hi, lo};

@@ -330,6 +330,7 @@ module atg_cp_ctl #(
 	wire resetting = st[2] && (st[1] || st[0]);
 	wire faulted = st == S_FAULTED;
 	reg st_crst_n_r;
+	reg st_is_rswait_r;
 `ifdef SYNTH_KINTEX7
 	wire rst_ctl_int;
 	LUT1 #(.INIT(2'h1)) u_rst_ctl_inv (.I0(rst_n), .O(rst_ctl_int));
@@ -1694,6 +1695,7 @@ module atg_cp_ctl #(
 	wire to_halted_noh_c  = st_not_flt_c && !lc_halting_c && st_halted_c && ctrl_halt;
 	wire to_faulted_noh_c = fault_abort_c || (st_not_flt_c && !lc_halting_c && st_faulted_c);
 	wire to_rswait_noh_c  = st_not_flt_c && !lc_halting_c && st_rswait_c && !rs_wait_done;
+	wire st_is_rswait_nr  = !ctl_halt_done && to_rswait_noh_c;
 	wire to_rspulse_noh_c = st_not_flt_c && !lc_halting_c && st_rswait_c && rs_wait_done;
 	wire to_rsrep_noh_c   = st_not_flt_c && !lc_halting_c && (st_rspulse_c || (st_rsrep_c && rs_rep_busy));
 	wire [2:0] st_pre_halt_c =
@@ -1709,20 +1711,21 @@ module atg_cp_ctl #(
 		(st_rswait_c || st_rspulse_c || (st_rsrep_c && rs_rep_busy));
 `else
 	reg [2:0] st_nr;
-	reg lc_halting_nr, lc_abort_nr, st_is_run_nr;
+	reg lc_halting_nr, lc_abort_nr, st_is_run_nr, st_is_rswait_nr;
 	reg [3:0] open_nr, can_fault_nr, mcf_rep_nr;
 	reg [2:0] halt_nr;
 	reg crst_n_nr;
 	always @(*) begin
-		st_nr         = st;
-		lc_halting_nr = lc_halting_r;
-		lc_abort_nr   = lc_abort_r;
-		open_nr       = open_r;
-		can_fault_nr  = can_fault_r;
-		halt_nr       = halt_r;
-		st_is_run_nr  = st_is_run_r;
-		mcf_rep_nr    = 4'd0;
-		crst_n_nr     = 1'b1;
+		st_nr           = st;
+		lc_halting_nr   = lc_halting_r;
+		lc_abort_nr     = lc_abort_r;
+		open_nr         = open_r;
+		can_fault_nr    = can_fault_r;
+		halt_nr         = halt_r;
+		st_is_run_nr    = st_is_run_r;
+		st_is_rswait_nr = 1'b0;
+		mcf_rep_nr      = 4'd0;
+		crst_n_nr       = 1'b1;
 		if ((take_fault_st && !is_nonfatal_fault) || axi_stuck_fault_w) begin
 			st_nr         = S_FAULTED;
 			lc_halting_nr = 1'b0;
@@ -1811,10 +1814,11 @@ module atg_cp_ctl #(
 					st_is_run_nr  = 1'b0;
 				end
 			S_RS_WAIT: begin
-				open_nr       = 4'b0000;
-				can_fault_nr  = 4'b0000;
-				halt_nr       = 3'b111;
-				st_is_run_nr  = 1'b0;
+				open_nr         = 4'b0000;
+				can_fault_nr    = 4'b0000;
+				halt_nr         = 3'b111;
+				st_is_run_nr    = 1'b0;
+				st_is_rswait_nr = !rs_wait_done;
 				if (rs_wait_done) begin
 					st_nr         = S_RS_PULSE;
 					lc_halting_nr = 1'b0;
@@ -1880,6 +1884,7 @@ module atg_cp_ctl #(
 			open_r <= 4'b1111;
 			st_is_run_r <= 1'b0;
 			st_crst_n_r <= 1'b1;
+			st_is_rswait_r <= 1'b0;
 			wdt_cycles <= WDT_RESET;
 			ap_base <= APERTURE_BASE_INIT;
 			ap_limit <= APERTURE_LIMIT_INIT;
@@ -1918,6 +1923,7 @@ module atg_cp_ctl #(
 			open_r       <= wr_reset_go_b[0] ? 4'b0000   : open_nr;
 			st_is_run_r  <= wr_reset_go_b[0] ? 1'b0      : st_is_run_nr;
 			st_crst_n_r  <= wr_reset_go_b[0] ? 1'b1      : crst_n_nr;
+			st_is_rswait_r <= wr_reset_go_b[0] ? 1'b1    : st_is_rswait_nr;
 			begin : g_halted_next
 				reg ctl_no_flt_w;
 				reg halt_stay_w;
@@ -2018,7 +2024,7 @@ module atg_cp_ctl #(
 `endif
 		end
 	end
-	assign disp_reset_wait = (st == S_RS_WAIT);
+	assign disp_reset_wait = st_is_rswait_r;
 	assign disp_reset_pulse = (st == S_RS_PULSE);
 	assign cp_halted = (st == S_HALTED);
 	assign cp_faulted = faulted;

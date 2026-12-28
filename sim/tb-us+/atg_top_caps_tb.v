@@ -112,9 +112,11 @@ module atg_top_caps_harness #(
 `define ATG_TB_DEF_MC_L2_CACHE_KB 16'd0
 `endif
 
+	/* The L2 size and ways read as 0 in a build without an L2. */
 	wire [31:0] exp_mem_cache_cfg = (MEM_CACHE_CFG != 32'd0) ? MEM_CACHE_CFG : {
 		`ATG_TB_DEF_VF_CACHE_LINES, `ATG_TB_DEF_TU_L1_CACHE_KB,
-		`ATG_TB_DEF_MC_L2_WAYS, `ATG_TB_DEF_MC_L2_CACHE_KB
+		(HAS_L2 != 0) ? `ATG_TB_DEF_MC_L2_WAYS : 8'd0,
+		(HAS_L2 != 0) ? `ATG_TB_DEF_MC_L2_CACHE_KB : 16'd0
 	};
 
 	localparam RING   = 32'h00004000;

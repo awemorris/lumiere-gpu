@@ -1400,10 +1400,9 @@ fw_cmd_set_scissor_packet(
 		if (sx >= 0xFFFF || sy >= 0xFFFF) {
 			sx = 0; sy = 0; xm = 0u; ym = 0u;
 		} else {
-			xm = (uint32_t)sx + sw;
-			ym = (uint32_t)sy + sh;
-			if (xm > 0xFFFFu) xm = 0xFFFFu;
-			if (ym > 0xFFFFu) ym = 0xFFFFu;
+			/* sx and sy are below 0xFFFF: compare without a sum that can wrap. */
+			xm = (sw > 0xFFFFu - (uint32_t)sx) ? 0xFFFFu : (uint32_t)sx + sw;
+			ym = (sh > 0xFFFFu - (uint32_t)sy) ? 0xFFFFu : (uint32_t)sy + sh;
 		}
 		if (max_vp > 1u)
 			fw_emit_set(GHCI_S_VIEWPORT_IDX, first + i);

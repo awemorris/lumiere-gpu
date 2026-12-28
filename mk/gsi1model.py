@@ -267,7 +267,7 @@ class Machine:
             elif unit == A.U_FPU:
                 write(exec_m, lambda a, b, c: FP.fpu(op, a, b, c, f["RM"], mod >> 6 & 1))
             elif unit == A.U_PK:
-                write(exec_m, lambda a, b, c: FP.pk(op, a, b, c, f["RM"], f["HSEL"], f["SUB"],
+                write(exec_m, lambda a, b, c: FP.pk(op, a, b, c, f["HSEL"], f["SUB"],
                                                     mod >> 6 & 1))
             elif unit == A.U_XU:
                 write(exec_m, lambda a, b, c: FP.xu(op, a))
