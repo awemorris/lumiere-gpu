@@ -16,13 +16,13 @@
  * number of quads, front and layer (fl_info), and the words of the primitive
  * table; the quads of all its warps by position and sample mask, with r0..r9
  * of all four lanes bit for bit, qbc, and the warp and slot where the model
- * has the quad.  Over the scene: the samples of the early tests with their
- * depth, front and layer, and the post-transform entries that come back.  The
- * order number of a warp is the number of warps launched before it.  Not
- * compared: registers and table words that the specification does not define
- * (see the generator), any timing, how the early samples are split into
- * requests, and operand 126 (no port).  PRIMITIVE_ID serves to find the
- * primitive of a warp.
+ * has the quad.  Over the scene: the requests of the early test, each with
+ * its mask, depths, front and layer, in any order, and the post-transform
+ * entries that come back.  The order number of a warp is the number of warps
+ * launched before it.  Not compared: registers, table words and depths that
+ * the specification does not define (see the generator), any timing, the order
+ * of the early requests, and operand 126 (no port).  PRIMITIVE_ID serves to
+ * find the primitive of a warp.
  *
  * The answers of the early test follow a rule of x, y and the sample that the
  * model uses too.  The grant of a warp slot comes after a delay of the scene.
@@ -40,7 +40,7 @@ module atg_rx_model_tb;
 	localparam MAXW = 4000000;
 	localparam NW = 160;		/* warps of a scene */
 	localparam NT = 256;		/* table words of a warp */
-	localparam NE = 8192;		/* early test samples of a scene */
+	localparam NE = 4096;		/* early test requests of a scene */
 
 	reg clk = 1'b0;
 	reg rst_n = 1'b0;
@@ -153,8 +153,8 @@ module atg_rx_model_tb;
 	reg [11:0] w_taddr [0:NW*NT-1];
 	reg [31:0] w_tdata [0:NW*NT-1];
 	reg [31:0] e_xy [0:NE-1];
-	reg [3:0] e_bit [0:NE-1];
-	reg [31:0] e_depth [0:NE-1];
+	reg [15:0] e_mask [0:NE-1];
+	reg [511:0] e_depth [0:NE-1];
 	reg [31:0] e_fl [0:NE-1];
 	reg e_used [0:NE-1];
 	integer freed [0:255];
@@ -210,17 +210,14 @@ module atg_rx_model_tb;
 			if (fl_go)
 				granted <= 1'b0;
 			if (eds_req_valid && eds_req_ready) begin
-				for (i_b = 0; i_b < 16; i_b = i_b + 1)
-					if (eds_req_smask[i_b]) begin
-						if (n_test < NE) begin
-							e_xy[n_test] = eds_req_xy;
-							e_bit[n_test] = i_b;
-							e_depth[n_test] = eds_req_sdepth[32 * i_b +: 32];
-							e_fl[n_test] = {19'd0, eds_req_front, eds_req_layer};
-							n_test = n_test + 1;
-						end else
-							overflow = 1;
-					end
+				if (n_test < NE) begin
+					e_xy[n_test] = eds_req_xy;
+					e_mask[n_test] = eds_req_smask;
+					e_depth[n_test] = eds_req_sdepth;
+					e_fl[n_test] = {19'd0, eds_req_front, eds_req_layer};
+					n_test = n_test + 1;
+				end else
+					overflow = 1;
 				pending <= 1'b1;
 				rsp_wait <= 1 + ($random(seed) & 3);
 				rsp_mask <= answer(early_rule, eds_req_xy, eds_req_smask);
@@ -501,6 +498,19 @@ module atg_rx_model_tb;
 
 	integer n_warps_total, n_quads_total, n_tests_total, n_values;
 
+	reg [511:0] want_depth;
+
+	/* The depths of the samples in the mask, 0 for the others. */
+	function [511:0] masked;
+		input [511:0] depth;
+		input [15:0] mask;
+		integer b;
+		begin
+			for (b = 0; b < 16; b = b + 1)
+				masked[32 * b +: 32] = mask[b] ? depth[32 * b +: 32] : 32'd0;
+		end
+	endfunction
+
 	task compare_scene;
 		integer k, i, w, n, front, layer, ntab, nwarps, pid, nverts, ms2, nquads, q, last_prim,
 			t, j, found, ntests, nfree, p;
@@ -598,34 +608,52 @@ module atg_rx_model_tb;
 			p = p + 1;
 			for (i = 0; i < n_test; i = i + 1)
 				e_used[i] = 1'b0;
-			j = 0;
+			/* A request matches one of the model with the same place and mask,
+			 * in any order; an equal one first. */
 			for (t = 0; t < ntests; t = t + 1) begin
+				for (j = 0; j < 16; j = j + 1)
+					want_depth[32 * j +: 32] = v[p + 3 + j];
 				found = -1;
 				for (i = 0; i < n_test && found < 0; i = i + 1)
-					if (!e_used[i] && e_xy[i] === v[p] && e_bit[i] === v[p + 1][3:0])
+					if (!e_used[i] && e_xy[i] === v[p] && e_mask[i] === v[p + 1][15:0] &&
+							e_fl[i] === v[p + 2] &&
+							masked(e_depth[i], e_mask[i]) === want_depth)
+						found = i;
+				for (i = 0; i < n_test && found < 0; i = i + 1)
+					if (!e_used[i] && e_xy[i] === v[p] && e_mask[i] === v[p + 1][15:0])
 						found = i;
 				if (found < 0) begin
 					if (note(C_TMISS))
-						$display("DIFF scene %0d test-missing: x %0d y %0d bit %0d depth %h", scene_no,
-							v[p][15:0], v[p][31:16], v[p + 1], v[p + 2]);
+						$display("DIFF scene %0d test-missing: x %0d y %0d mask %h", scene_no,
+							v[p][15:0], v[p][31:16], v[p + 1][15:0]);
 				end else begin
 					e_used[found] = 1'b1;
-					if (e_depth[found] !== v[p + 2] || e_fl[found] !== v[p + 3]) begin
+					if (e_fl[found] !== v[p + 2]) begin
 						if (note(C_TVALUE))
-							$display("DIFF scene %0d test-value: x %0d y %0d bit %0d depth %h front/layer %h, want %h %h",
-								scene_no, v[p][15:0], v[p][31:16], v[p + 1], e_depth[found],
-								e_fl[found], v[p + 2], v[p + 3]);
+							$display("DIFF scene %0d test-value: x %0d y %0d mask %h front/layer %h, want %h",
+								scene_no, v[p][15:0], v[p][31:16], v[p + 1][15:0],
+								e_fl[found], v[p + 2]);
 					end
+					for (j = 0; j < 16; j = j + 1)
+						if (v[p + 1][j] && e_depth[found][32 * j +: 32] !== v[p + 3 + j]) begin
+							if (note(C_TVALUE))
+								$display("DIFF scene %0d test-value: x %0d y %0d bit %0d depth %h, want %h",
+									scene_no, v[p][15:0], v[p][31:16], j,
+									e_depth[found][32 * j +: 32], v[p + 3 + j]);
+						end
 				end
-				p = p + 4;
-				n_values = n_values + 3;
+				p = p + 19;
+				n_values = n_values + 2;
+				for (j = 0; j < 16; j = j + 1)
+					if (v[p - 18][j])
+						n_values = n_values + 1;
 			end
 			n_tests_total = n_tests_total + ntests;
 			for (i = 0; i < n_test; i = i + 1)
 				if (!e_used[i]) begin
 					if (note(C_TEXTRA))
-						$display("DIFF scene %0d test-extra: x %0d y %0d bit %0d depth %h", scene_no,
-							e_xy[i][15:0], e_xy[i][31:16], e_bit[i], e_depth[i]);
+						$display("DIFF scene %0d test-extra: x %0d y %0d mask %h", scene_no,
+							e_xy[i][15:0], e_xy[i][31:16], e_mask[i]);
 				end
 			/* Entries. */
 			for (i = 0; i < 256; i = i + 1)
@@ -667,7 +695,7 @@ module atg_rx_model_tb;
 					at = at + 4 + 2 * v[at + 3];
 				at = at + 1 + 42 * v[at];
 			end
-			at = at + 1 + 4 * v[at];
+			at = at + 1 + 19 * v[at];
 			at = at + 1 + 2 * v[at];
 		end
 	endtask
@@ -831,7 +859,7 @@ module atg_rx_model_tb;
 					bad_scenes = bad_scenes + 1;
 			end
 		end
-		$display("atg_rx_model: %0d scenes (%0d aborts), %0d warps, %0d quads, %0d early samples, %0d values",
+		$display("atg_rx_model: %0d scenes (%0d aborts), %0d warps, %0d quads, %0d early requests, %0d values",
 			ran, aborts, n_warps_total, n_quads_total, n_tests_total, n_values);
 		after = 0;
 		for (c = 0; c < NC; c = c + 1) begin

@@ -41,8 +41,8 @@ File: 32-bit hexadecimal words.
       number of quads, {warp << 16 | slot << 8 | r6 != 0 of the 4 lanes,
                         registers to compare (bit n = rn),
                         r0..r9 of lane 0, ... of lane 3}...
-    number of early tests, one for each sample of a mask:
-      {y << 16 | x, 4 * lane + sample, depth, front << 12 | layer}...
+    number of early test requests:
+      {y << 16 | x, mask, front << 12 | layer, 16 depths (0 outside the mask)}...
     number of entries that must come back, {entry, times}...
 """
 
@@ -127,6 +127,7 @@ class Scene:
         self.view = 0
         self.multiview = 0
         self.flags = 3              # VTX_EXP_FLAGS
+        self.number_base = 0x100    # PRIMITIVE_ID of the first primitive
         self.early = 0
         # Vertices: [x, y, z, w] as fp32 bits, layer, viewport index, primitive id
         self.verts = []
@@ -486,6 +487,33 @@ def directed():
     for s in scene("abort-ms", shape=0, samples=4, abort=True):
         s.tri((1.5, 1.5), (9, 3), (4, 8))
         s.tri((1, 1), (6, 2), (3, 5))
+    # A new vertex of the w plane that rounding puts beyond the far plane: the
+    # planes after it cut it, although no vertex of the triangle failed their
+    # tests.  The first triangle is then empty.
+    for name, corners in (
+            ("clip-new-vertex", (
+                (-0.5, -0.5, Bits(0x3F7FFFFD), 1.0),
+                (0.5, -0.25, Bits(0x3F7FFFFD), 1.0),
+                (0.0, 0.0, Bits(0x37428000), Bits(0x37428000)))),
+            ("clip-new-vertex-2", (
+                (Bits(0xB7C27E1D), Bits(0x396B23F8), Bits(0x377FFF7B), Bits(0x377FFF7C)),
+                (Bits(0x3F0A31FD), Bits(0xC010336E), Bits(0x3FEE6B5F), 2.0),
+                (Bits(0xC24BDC96), Bits(0xC3A6C36A), Bits(0x42AF61B0), Bits(0x43A3D21C))))):
+        for s in scene(name, shape=0):
+            s.add(TRIANGLE, *[s.vertex(*c) for c in corners])
+    # LINE_WIDTH as an integer of 0x10000 or more counts as 1.0.
+    for name, shape, width in (("line-int-10000", 0, 0x10000), ("line-int-7fffff", 1, 0x7FFFFF)):
+        for s in scene(name, shape=shape, line_width=width, cull=3):
+            s.line((1, 3.5), (13, 9.25))
+    # Draws of one shape in a row, with other early test, sample count and
+    # sample shading than the one before.
+    for name, early, samples, shading in (
+            ("carry-early-shading", 1, 4, 1), ("carry-late-2x", 0, 2, 0),
+            ("carry-late-shading", 0, 4, 1), ("carry-early-1x", 1, 1, 0),
+            ("carry-early-2x-shading", 1, 2, 1)):
+        for s in scene(name, shape=0, early=early, early_rule=early, samples=samples,
+                       sample_shading=shading):
+            s.tri((1.2, 1.1, 0.2), (7.7, 2.3, 0.6), (3.1, 6.9, 0.9))
     return out
 
 
@@ -572,8 +600,32 @@ def randomised(count, seed=20260412):
         else:
             for _ in range(rng.choice((1, 1, 2))):
                 s.add(kind, *[vertex() for _ in range(VERTICES[kind])])
+        randomise_header(s, random.Random(seed << 16 ^ n))
         out.append(s)
     return out
+
+
+def randomise_header(s, rng):
+    """Adds viewport indices and primitive numbers to a random scene."""
+    if s.shape == 0 and rng.random() < 0.4:
+        # Other rectangles; the depth range stays that of the first viewport.
+        first = s.viewports[0]
+        for _ in range(rng.choice((1, 2))):
+            port = Scene.port(float(rng.randrange(6)), float(rng.randrange(6)),
+                              rng.choice((12.0, 8.0, 6.5)), rng.choice((12.0, 8.0, -7.0)))
+            s.viewports.append(port[:4] + first[4:])
+            s.scissors.append(rng.choice((s.scissors[0], (0, 0, 12, 12), (2, 1, 9, 10))))
+        s.viewport_count = rng.randrange(1, len(s.viewports) + 1)
+        s.scissor_count = rng.randrange(1, len(s.scissors) + 1)
+        s.verts = [(pos, layer, rng.choice((0, 1, 1, 2, 2, 3, 0x10001)), pid)
+                   for pos, layer, _, pid in s.verts]
+    if rng.random() < 0.3 and len({v[0] for _, v in s.prims}) == len(s.prims):
+        # PRIMITIVE_ID as the vertex exports it.
+        s.flags = 7
+        s.verts = [(pos, layer, vp, rng.getrandbits(32))
+                   for pos, layer, vp, _ in s.verts]
+    elif rng.random() < 0.5:
+        s.number_base = rng.getrandbits(32)
 
 
 # ---------------------------------------------------------------------------
@@ -787,8 +839,8 @@ def entries_of(scene):
     return out
 
 
-def number_of(i):
-    return 0x100 + i
+def number_of(scene, i):
+    return (scene.number_base + i) & 0xFFFFFFFF
 
 
 def dslx_source(scenes, shape):
@@ -802,7 +854,7 @@ def dslx_source(scenes, shape):
         free = entries_of(s)
         for i, (kind, verts) in enumerate(s.prims):
             v = verts + [verts[-1]] * (3 - len(verts))
-            records.append((3, kind | v[0] << 8 | v[1] << 16 | v[2] << 24, number_of(i), free[i]))
+            records.append((3, kind | v[0] << 8 | v[1] << 16 | v[2] << 24, number_of(s, i), free[i]))
         records.append((4, 0, 0, 0))
         for n in range(len(s.verts)):
             words = pt_words(s, n, base)
@@ -857,7 +909,7 @@ def expected(scene, records):
     """What the testbench compares, from the records of one scene."""
     prims = []
     for i, (kind, verts) in enumerate(scene.prims):
-        pid = number_of(i)
+        pid = number_of(scene, i)
         if scene.flags & 4:
             v0 = scene.verts[verts[0]]
             pid = v0[3]
@@ -870,9 +922,8 @@ def expected(scene, records):
     for kind, v in records:
         if kind == "T":
             x, y, layer, front, mask = v[:5]
-            for bit in range(16):
-                if mask >> bit & 1:
-                    tests.append((x, y, bit, v[5 + bit], front, layer))
+            depths = [v[5 + bit] if mask >> bit & 1 else 0 for bit in range(16)]
+            tests.append((x, y, mask, depths, front, layer))
         elif kind == "A":
             table.append((v[0], v[1]))
         elif kind == "Q":
@@ -926,7 +977,7 @@ def vector(scene, num, result):
     free = entries_of(scene)
     for i, (kind, verts) in enumerate(scene.prims):
         v = verts + [verts[-1]] * (3 - len(verts))
-        words += [kind << 24 | v[2] << 16 | v[1] << 8 | v[0], free[i], number_of(i)]
+        words += [kind << 24 | v[2] << 16 | v[1] << 8 | v[0], free[i], number_of(scene, i)]
     for p in prims:
         words += [p["id"], p["nverts"], int(scene.samples == 2), len(p["warps"])]
         for n, front, layer, table in p["warps"]:
@@ -942,8 +993,8 @@ def vector(scene, num, result):
             for lane in regs:
                 words += lane
     words.append(len(tests))
-    for x, y, bit, depth, front, layer in tests:
-        words += [y << 16 | x, bit, depth, front << 12 | layer]
+    for x, y, mask, depths, front, layer in tests:
+        words += [y << 16 | x, mask, front << 12 | layer] + depths
     words.append(len(frees))
     for e, n in sorted(frees.items()):
         words += [e, n]
@@ -1007,7 +1058,7 @@ def main():
     warps = sum(len(p["warps"]) for r in results.values() for p in r[0])
     quads = sum(len(p["quads"]) for r in results.values() for p in r[0])
     tests = sum(len(r[1]) for r in results.values())
-    sys.stderr.write("%d scenes, %d warps, %d quads, %d early samples, %d words\n" %
+    sys.stderr.write("%d scenes, %d warps, %d quads, %d early requests, %d words\n" %
                      (len(scenes), warps, quads, tests, len(words)))
 
 
