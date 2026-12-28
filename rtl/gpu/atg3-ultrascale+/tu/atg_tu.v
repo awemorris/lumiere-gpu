@@ -154,7 +154,9 @@ module atg_tu #(
 	parameter ENABLE_SAMPLER_MINMAX = 0,
 	parameter ENABLE_MIRROR_CLAMP_TO_EDGE = 1,
 	parameter ENABLE_SAMPLER_YCBCR = 0,
-	parameter ENABLE_NON_UNIFORM_TEX_IDX = 0
+	parameter ENABLE_NON_UNIFORM_TEX_IDX = 0,
+	parameter ENABLE_DEPTH32F_S8 = 0,
+	parameter ENABLE_STENCIL8 = 0
 ) (
 	input wire clk,
 	input wire rst_n,
@@ -976,7 +978,9 @@ module atg_tu #(
 		1'b1,
 		(ENABLE_TEXEL_BUFFER != 0),
 		1'b1, 1'b1, 1'b1, 1'b1, 1'b1,
-		dt_ghci11_en
+		dt_ghci11_en,
+		(ENABLE_DEPTH32F_S8 != 0),
+		(ENABLE_STENCIL8 != 0)
 	);
 	generate
 	if (DT_HAS_MM != 0) begin : g_dt_mm_ok
