@@ -139,6 +139,14 @@ module atg_su_xu #(
 	reg [83:0] acc;
 	reg [32:0] m0_hold;
 	reg [40:0] sh_r;
+	reg [55:0] sh_c_r;
+	reg [3:0]  sh_f_r;
+	reg        sh_pre_en_r, sh_pre_ev0_r, sh_pre_tps_r, sh_pre_nw_r;
+	reg        sh_pre_is_right_r;
+	reg [1:0]  sh_rsrc_r, sh_lsrc_r;
+	reg [2:0]  sh_camt_non_nw_r;
+	reg [3:0]  sh_f_non_nw_r;
+	reg        sh_en_r, sh_en_40_r, sh_en_39_r, sh_en_38_36_r;
 	reg [40:0] as_a_r, as_b_r;
 	reg        as_sub_r;
 	reg [40:0] as_res_r;	/* Holds ev_r (exp2), t1_r (sin/cos), or lva_r (log2) */
@@ -149,8 +157,6 @@ module atg_su_xu #(
 	reg        lnan_r, linf_r, lzero_r, le_ge135_r, le_lt115_r;
 	reg signed [11:0] hee_r;
 	reg [11:0] tsh_r;
-	reg [6:0]  esh_amt_r;
-	reg        esh_left_r;
 	reg [7:0]  tsh_amt_r;
 	reg        tsh_left_r;
 	reg [23:0] exab_r;
@@ -164,7 +170,6 @@ module atg_su_xu #(
 	reg [40:0] nv_r;
 	reg [11:0] ne_r;
 	reg [5:0]  np_r;
-	reg [5:0]  nsh_r;
 	reg [11:0] ne127_r;
 	reg [11:0] nexp_r;
 	reg [23:0] nr_mp1_r;
@@ -209,16 +214,17 @@ module atg_su_xu #(
 	wire [24:0] lmm    = lodd ? {lm_r, 1'b0} : {1'b0, lm_r};
 
 	/* Small scalar adders/subtractors */
+	wire [7:0]  le_pre = lx_cur_r[30:23];
 	wire [15:0] co_u;
 	wire [11:0] hee_d, esh, tsh;
 	wire [6:0]  ersh;
 	wire [7:0]  trsh;
-	am_sub #(.W(12)) u_hee  (.a({4'd0, le}), .b(12'd150), .bi(lodd), .d(hee_d), .bo(co_u[0]));
+	am_sub #(.W(12)) u_hee  (.a({4'd0, le}),     .b(12'd150), .bi(lodd), .d(hee_d), .bo(co_u[0]));
 	wire signed [11:0] hee = $signed(hee_d) >>> 1;
-	am_sub #(.W(12)) u_esh  (.a({4'd0, le}), .b(12'd120), .bi(1'b0), .d(esh),  .bo(co_u[1]));
-	am_sub #(.W(7))  u_ersh (.a(7'd120),     .b(le[6:0]), .bi(1'b0), .d(ersh), .bo(co_u[2]));
-	am_sub #(.W(12)) u_tsh  (.a({4'd0, le}), .b(12'd171), .bi(1'b0), .d(tsh),  .bo(co_u[3]));
-	am_sub #(.W(8))  u_trsh (.a(8'd171),     .b(le),      .bi(1'b0), .d(trsh), .bo(co_u[4]));
+	am_sub #(.W(12)) u_esh  (.a({4'd0, le_pre}), .b(12'd120), .bi(1'b0), .d(esh),   .bo(co_u[1]));
+	am_sub #(.W(7))  u_ersh (.a(7'd120),         .b(le_pre[6:0]), .bi(1'b0), .d(ersh), .bo(co_u[2]));
+	am_sub #(.W(12)) u_tsh  (.a({4'd0, le}),     .b(12'd171), .bi(1'b0), .d(tsh),   .bo(co_u[3]));
+	am_sub #(.W(8))  u_trsh (.a(8'd171),         .b(le),      .bi(1'b0), .d(trsh),  .bo(co_u[4]));
 
 	wire [1:0] tt_hi;
 	am_add #(.W(2)) u_tt (.a(as_res_r[39:38]), .b({1'b0, (rop == ATG_XU_COS[2:0])}), .ci(1'b0),
@@ -286,35 +292,109 @@ module atg_su_xu #(
 	wire [66:0] macc_sum;
 	am_add #(.W(67)) u_macc (.a(macc_a), .b(macc_b), .ci(1'b0), .s(macc_sum), .co(co_u[15]));
 
-	/* Shared left (41-bit) and right (83->40-bit) barrel shifters */
-	wire        sh_is_ev0  = (st == LOAD) && (sub_st == 4'd3);
-	wire        sh_is_tps  = (st == LOAD) && (sub_st == 4'd8);
-	wire        sh_is_cysh = (st == STEP) && (sub_st == 4'd1);
-	wire        sh_is_cxsh = (st == STEP) && (sub_st == 4'd2);
-	wire        sh_is_nw   = (st == FIN)  && (sub_st == 4'd6);
+	/* Shared two-stage coarse/fine barrel shifter (unified right shift) */
+	wire        sh_t2_ev0  = (st == LOAD) && (sub_st == 4'd1);
+	wire        sh_t2_tps  = (st == LOAD) && (sub_st == 4'd6);
+	wire        sh_t2_cysh = (load_commit && load_go_step_r) || (step_end && (!step_last || (rop_is_rsq_r && !ph)));
+	wire        sh_t2_cxsh = (st == STEP) && (sub_st == 4'd0);
+	wire        sh_t2_nw   = (st == FIN)  && (sub_st == 4'd4);
+	wire        sh_t2_any  = sh_t2_ev0 || sh_t2_tps || sh_t2_cysh || sh_t2_cxsh || sh_t2_nw;
 
-	wire [40:0] lsh_a   = sh_is_ev0 ? {17'd0, lm_r} :
-	                      sh_is_tps ? {1'b0, acc[39:0]} :
-	                                  nv_r;
-	wire [5:0]  lsh_amt = sh_is_ev0 ? esh_amt_r[5:0] :
-	                      sh_is_tps ? tsh_amt_r[5:0] :
-	                                  nsh_r;
-	wire [40:0] lsh_y;
-	am_shift #(.W(41), .SW(6), .DIR(2)) u_lsh (
-		.a(lsh_a), .amt(lsh_amt), .left(1'b1), .arith(1'b0), .y(lsh_y)
-	);
+	wire        ev0_is_right = esh[11];
+	wire [2:0]  ev0_camt     = !esh[11] ? 3'd2 : ((|ersh[6:5]) ? 3'd6 : {2'b00, ersh[4]});
+	wire [3:0]  ev0_f        = !esh[11] ? ~esh[3:0] : ersh[3:0];
 
-	wire [82:0] rsh_a   = sh_is_ev0  ? {59'd0, lm_r} :
-	                      sh_is_tps  ? acc[82:0] :
-	                      sh_is_cysh ? {{47{cy[35]}}, cy} :
-	                                   {{47{cx[35]}}, cx};
-	wire [7:0]  rsh_amt = sh_is_ev0 ? {1'b0, esh_amt_r} :
-	                      sh_is_tps ? tsh_amt_r :
-	                                  {2'd0, step};
-	wire [82:0] rsh_y;
-	am_shift #(.W(83), .SW(8), .DIR(1)) u_rsh (
-		.a(rsh_a), .amt(rsh_amt), .left(1'b0), .arith(1'b0), .y(rsh_y)
-	);
+	wire        tps_is_right = !tsh_left_r;
+	wire [2:0]  tps_lcamt    = (tsh_amt_r[5:4] == 2'd0) ? 3'd2 :
+	                           (tsh_amt_r[5:4] == 2'd1) ? 3'd1 :
+	                           (tsh_amt_r[5:4] == 2'd2) ? 3'd0 : 3'd6;
+	wire [2:0]  tps_rcamt    = (tsh_amt_r[7] || (tsh_amt_r[6] && tsh_amt_r[5])) ? 3'd6 : tsh_amt_r[6:4];
+	wire [2:0]  tps_camt     = tsh_left_r ? tps_lcamt : tps_rcamt;
+	wire [3:0]  tps_f        = tsh_left_r ? ~tsh_amt_r[3:0] : tsh_amt_r[3:0];
+
+	wire [5:0]  cysh_step    = ((st == STEP) && !step_is_last_r) ? step1 : 6'd0;
+	wire [2:0]  cysh_camt    = {1'b0, cysh_step[5:4]};
+	wire [3:0]  cysh_f       = cysh_step[3:0];
+	wire [2:0]  cxsh_camt    = {1'b0, step[5:4]};
+	wire [3:0]  cxsh_f       = step[3:0];
+
+	wire [2:0]  nw_camt      = (nsh[5:4] == 2'd0) ? 3'd2 :
+	                           (nsh[5:4] == 2'd1) ? 3'd1 :
+	                           (nsh[5:4] == 2'd2) ? 3'd0 : 3'd6;
+	wire [2:0]  sh_camt      = sh_pre_nw_r ? nw_camt : sh_camt_non_nw_r;
+	wire [3:0]  sh_f_next    = sh_pre_nw_r ? ~nsh[3:0] : sh_f_non_nw_r;
+
+	wire [87:0] sh_cin;
+	wire [23:0] sh_cr_lo24   = (sh_rsrc_r == 2'd0) ? acc[23:0] :
+	                           (sh_rsrc_r == 2'd1) ? cy[23:0]  :
+	                           (sh_rsrc_r == 2'd2) ? cx[23:0]  : lm_r;
+	assign sh_cin[23:0]      = sh_pre_is_right_r ? sh_cr_lo24 : 24'd0;
+	assign sh_cin[35:24]     = (sh_rsrc_r == 2'd0) ? acc[35:24] :
+	                           (sh_rsrc_r == 2'd1) ? cy[35:24]  :
+	                           (sh_rsrc_r == 2'd2) ? cx[35:24]  : 12'd0;
+	assign sh_cin[46:36]     = (sh_rsrc_r == 2'd0) ? acc[46:36]   :
+	                           (sh_rsrc_r == 2'd1) ? {11{cy[35]}} :
+	                           (sh_rsrc_r == 2'd2) ? {11{cx[35]}} : 11'd0;
+	wire [40:0] sh_cl_hi     = (sh_lsrc_r == 2'd0) ? {17'd0, lm_r}     :
+	                           (sh_lsrc_r == 2'd1) ? {1'b0, acc[39:0]} : nv_r;
+	wire [35:0] sh_cr_hi     = (sh_rsrc_r == 2'd0) ? acc[82:47]        :
+	                           (sh_rsrc_r == 2'd1) ? {36{cy[35]}}      :
+	                           (sh_rsrc_r == 2'd2) ? {36{cx[35]}}      : 36'd0;
+	assign sh_cin[82:47]     = sh_pre_is_right_r ? sh_cr_hi : sh_cl_hi[35:0];
+	assign sh_cin[87:83]     = sh_pre_is_right_r ? 5'd0     : sh_cl_hi[40:36];
+
+	wire [55:0] sh_c_next;
+	genvar g_shc;
+	generate
+		for (g_shc = 0; g_shc < 56; g_shc = g_shc + 1) begin : g_sh_c
+			if (g_shc >= 40) begin : g_c_hi16
+				assign sh_c_next[g_shc] =
+					(sh_camt == 3'd0) ? sh_cin[g_shc]      :
+					(sh_camt == 3'd1) ? sh_cin[g_shc + 16] :
+					(sh_camt == 3'd2) ? sh_cin[g_shc + 32] : 1'b0;
+			end else begin : g_c_lo40
+				wire lo4 =
+					(sh_camt[1:0] == 2'd0) ? sh_cin[g_shc]      :
+					(sh_camt[1:0] == 2'd1) ? sh_cin[g_shc + 16] :
+					(sh_camt[1:0] == 2'd2) ? sh_cin[g_shc + 32] :
+					                         sh_cin[g_shc + 48];
+				if (g_shc < 8) begin : g_c_lo8
+					wire hi2 = sh_camt[1] ? 1'b0 :
+					           sh_camt[0] ? sh_cin[g_shc + 80] : sh_cin[g_shc + 64];
+					assign sh_c_next[g_shc] = sh_camt[2] ? hi2 : lo4;
+				end else if (g_shc < 24) begin : g_c_mid16
+					assign sh_c_next[g_shc] = sh_camt[2] ? ((!sh_camt[1] && !sh_camt[0]) ? sh_cin[g_shc + 64] : 1'b0) : lo4;
+				end else begin : g_c_hi24
+					assign sh_c_next[g_shc] = !sh_camt[2] && lo4;
+				end
+			end
+		end
+	endgenerate
+
+	/* Fine right shift by 0..15 in two 4:1 LUT stages */
+	wire [43:0] sh_m;
+	genvar g_shm;
+	generate
+		for (g_shm = 0; g_shm < 44; g_shm = g_shm + 1) begin : g_sh_m
+			assign sh_m[g_shm] =
+				(sh_f_r[3:2] == 2'd0) ? sh_c_r[g_shm]      :
+				(sh_f_r[3:2] == 2'd1) ? sh_c_r[g_shm + 4]  :
+				(sh_f_r[3:2] == 2'd2) ? sh_c_r[g_shm + 8]  :
+				                        sh_c_r[g_shm + 12];
+		end
+	endgenerate
+
+	wire [40:0] sh_y;
+	genvar g_shy;
+	generate
+		for (g_shy = 0; g_shy < 41; g_shy = g_shy + 1) begin : g_sh_y
+			assign sh_y[g_shy] =
+				(sh_f_r[1:0] == 2'd0) ? sh_m[g_shy]     :
+				(sh_f_r[1:0] == 2'd1) ? sh_m[g_shy + 1] :
+				(sh_f_r[1:0] == 2'd2) ? sh_m[g_shy + 2] :
+				                        sh_m[g_shy + 3];
+		end
+	endgenerate
 
 	/* Shared registered 41-bit adder-subtractor */
 	wire [40:0] as_s;
@@ -487,8 +567,6 @@ module atg_su_xu #(
 			lzero_r    <= lzero;
 			le_ge135_r <= (le >= 8'd135);
 			le_lt115_r <= (le < 8'd115);
-			esh_amt_r  <= esh[11] ? ersh : {3'd0, esh[3:0]};
-			esh_left_r <= !esh[11];
 			tsh_r      <= tsh;
 			tsh_amt_r  <= tsh[11] ? trsh : {2'd0, tsh[5:0]};
 			tsh_left_r <= !tsh[11];
@@ -510,15 +588,51 @@ module atg_su_xu #(
 		if (macc_s1)
 			m0_hold <= m0_p[32:0];
 
-		/* Shared barrel shifter output latch */
-		if (sh_is_ev0)
-			sh_r <= {2'd0, esh_left_r ? lsh_y[38:0] : rsh_y[38:0]};
-		else if (sh_is_tps)
-			sh_r <= {1'b0, tsh_left_r ? lsh_y[39:0] : rsh_y[39:0]};
-		else if (sh_is_cysh || sh_is_cxsh)
-			sh_r <= {5'd0, rsh_y[35:0]};
-		else if (sh_is_nw)
-			sh_r <= lsh_y;
+		/* Shared barrel shifter pre-control, coarse stage, and output latch */
+		if (sh_t2_ev0) begin
+			sh_pre_is_right_r <= ev0_is_right;
+			sh_rsrc_r         <= 2'd3;
+			sh_lsrc_r         <= 2'd0;
+			sh_camt_non_nw_r  <= ev0_camt;
+			sh_f_non_nw_r     <= ev0_f;
+		end else if (sh_t2_tps) begin
+			sh_pre_is_right_r <= tps_is_right;
+			sh_rsrc_r         <= tps_is_right ? 2'd0 : 2'd3;
+			sh_lsrc_r         <= 2'd1;
+			sh_camt_non_nw_r  <= tps_camt;
+			sh_f_non_nw_r     <= tps_f;
+		end else if (sh_t2_cysh) begin
+			sh_pre_is_right_r <= 1'b1;
+			sh_rsrc_r         <= 2'd1;
+			sh_lsrc_r         <= 2'd0;
+			sh_camt_non_nw_r  <= cysh_camt;
+			sh_f_non_nw_r     <= cysh_f;
+		end else if (sh_t2_cxsh) begin
+			sh_pre_is_right_r <= 1'b1;
+			sh_rsrc_r         <= 2'd2;
+			sh_lsrc_r         <= 2'd0;
+			sh_camt_non_nw_r  <= cxsh_camt;
+			sh_f_non_nw_r     <= cxsh_f;
+		end else if (sh_t2_nw) begin
+			sh_pre_is_right_r <= 1'b0;
+			sh_rsrc_r         <= 2'd3;
+			sh_lsrc_r         <= 2'd2;
+		end
+
+		if (sh_pre_en_r) begin
+			sh_c_r        <= sh_c_next;
+			sh_f_r        <= sh_f_next;
+			sh_en_40_r    <= sh_pre_nw_r;
+			sh_en_39_r    <= sh_pre_nw_r || sh_pre_tps_r;
+			sh_en_38_36_r <= sh_pre_nw_r || sh_pre_tps_r || sh_pre_ev0_r;
+		end
+
+		if (sh_en_r) begin
+			sh_r[35:0]  <= sh_y[35:0];
+			sh_r[38:36] <= sh_en_38_36_r ? sh_y[38:36] : 3'd0;
+			sh_r[39]    <= sh_en_39_r    ? sh_y[39]    : 1'b0;
+			sh_r[40]    <= sh_en_40_r    ? sh_y[40]    : 1'b0;
+		end
 
 		/* Shared 41-bit adder-subtractor input latch */
 		if ((st == LOAD) && (sub_st == 4'd4)) begin
@@ -581,10 +695,8 @@ module atg_su_xu #(
 			nv_r <= nv_comb;
 		if ((st == FIN) && (sub_st == 4'd4))
 			np_r <= np_comb;
-		if ((st == FIN) && (sub_st == 4'd5)) begin
-			nsh_r   <= nsh;
+		if ((st == FIN) && (sub_st == 4'd5))
 			ne127_r <= ne127;
-		end
 		if ((st == FIN) && (sub_st == 4'd6))
 			nexp_r <= nexp;
 		if ((st == FIN) && (sub_st == 4'd7)) begin
@@ -605,6 +717,11 @@ module atg_su_xu #(
 		if (rst_p) begin
 			st               <= IDLE;
 			sub_st           <= 4'd0;
+			sh_pre_en_r      <= 1'b0;
+			sh_pre_ev0_r     <= 1'b0;
+			sh_pre_tps_r     <= 1'b0;
+			sh_pre_nw_r      <= 1'b0;
+			sh_en_r          <= 1'b0;
 			rmask            <= {NPHYS{1'b0}};
 			rop              <= 3'd0;
 			rop_is_rcp_r     <= 1'b0;
@@ -659,6 +776,11 @@ module atg_su_xu #(
 		end else if (sess_abort) begin
 			st             <= IDLE;
 			sub_st         <= 4'd0;
+			sh_pre_en_r    <= 1'b0;
+			sh_pre_ev0_r   <= 1'b0;
+			sh_pre_tps_r   <= 1'b0;
+			sh_pre_nw_r    <= 1'b0;
+			sh_en_r        <= 1'b0;
 			after_nz_q     <= 1'b0;
 			step           <= 6'd0;
 			ph             <= 1'b0;
@@ -667,6 +789,11 @@ module atg_su_xu #(
 			stk            <= 1'b0;
 			sres           <= 1'b0;
 		end else begin
+			sh_pre_en_r  <= sh_t2_any;
+			sh_pre_ev0_r <= sh_t2_ev0;
+			sh_pre_tps_r <= sh_t2_tps;
+			sh_pre_nw_r  <= sh_t2_nw;
+			sh_en_r      <= sh_pre_en_r;
 			case (st)
 			IDLE: if (mine) begin
 				sub_st           <= 4'd0;
@@ -833,7 +960,7 @@ module atg_su_xu #(
 	assign l_cls   = ATG_CLS_X;
 
 	wire unused_ok = &{1'b0, x_pc, x_b, x_c, x_mask[2*NPHYS-1:NPHYS], x_info, x_uop,
-		co_u, as_co_u, acc[83:82], rsh_y[82:40], y[41], esh_amt_r[6], tsh_amt_r[7:6],
+		co_u, as_co_u, acc[83:82], y[41], esh[10:4],
 		nr_mp1_r[23], np_bot_nz_u, m0_p[41], m1_p[41:34], m2_p[41], (NWARPS != 0)};
 endmodule
 
