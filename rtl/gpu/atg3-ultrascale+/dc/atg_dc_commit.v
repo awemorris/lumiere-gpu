@@ -380,6 +380,11 @@ module atg_dc_commit #(
 			r_act_cur_buf       <= 1'b0;
 			r_act_cur_pos_x     <= 16'd0;
 			r_act_cur_pos_y     <= 16'd0;
+			r_pend_pri_cookie   <= 31'd0;
+			r_pend_cur_cookie   <= 31'd0;
+			r_pend_cur_pos_x    <= 16'd0;
+			r_pend_cur_pos_y    <= 16'd0;
+			r_pend_cur_show     <= 1'b0;
 		end else begin
 			r_enable_q     <= enable;
 			r_taken        <= 2'b00;
@@ -392,6 +397,17 @@ module atg_dc_commit #(
 				r_bad_write <= 1'b1;
 			else if (bad_write_clr)
 				r_bad_write <= 1'b0;
+
+			if (w_pri_wr && w_hit_pri_cookie)
+				r_pend_pri_cookie <= w_data[30:0];
+			if (w_cur_wr && w_hit_cur_cookie)
+				r_pend_cur_cookie <= w_data[30:0];
+			if (w_cur_wr && w_hit_cur_pos) begin
+				r_pend_cur_pos_x <= w_data[15:0];
+				r_pend_cur_pos_y <= w_data[31:16];
+			end
+			if (w_cur_wr && w_hit_cur_ctrl)
+				r_pend_cur_show <= w_data[0];
 
 			/* Primary channel state transitions. */
 			if (pri_pend_cancel) begin
@@ -515,8 +531,6 @@ module atg_dc_commit #(
 				r_pend_pri_fmt   <= w_data[7:0];
 				r_pend_pri_dcfmt <= w_data[17:16];
 			end
-			if (w_hit_pri_cookie)
-				r_pend_pri_cookie <= w_data[30:0];
 			if (w_hit_pri_rec_lo)
 				r_pend_pri_rec_pa_lo <= w_data;
 			if (w_hit_pri_rec_hi)
@@ -549,14 +563,6 @@ module atg_dc_commit #(
 				r_pend_cur_base_hi <= w_data;
 			if (w_hit_cur_fmt)
 				r_pend_cur_fmt <= w_data[7:0];
-			if (w_hit_cur_pos) begin
-				r_pend_cur_pos_x <= w_data[15:0];
-				r_pend_cur_pos_y <= w_data[31:16];
-			end
-			if (w_hit_cur_ctrl)
-				r_pend_cur_show <= w_data[0];
-			if (w_hit_cur_cookie)
-				r_pend_cur_cookie <= w_data[30:0];
 			if (w_hit_cur_rec_lo)
 				r_pend_cur_rec_pa_lo <= w_data;
 			if (w_hit_cur_rec_hi)
@@ -656,10 +662,13 @@ module atg_dc_commit #(
 				r_pri_pend_upd_lane  <= 1'b0;
 				r_pri_pend_lane_en   <= 1'b0;
 				r_pri_pend_lane_over <= 1'b0;
+				r_pend_pri_alpha     <= 1'b0;
 				r_act_pri_alpha      <= 1'b0;
 				r_act_lane_en        <= 1'b0;
 				r_act_lane_over_pri  <= 1'b0;
 			end else begin
+				if (w_pri_wr && w_hit_pri_fmt)
+					r_pend_pri_alpha <= w_data[8];
 				if (pri_queue_vsync) begin
 					r_pri_pend_upd_lane  <= w_pri_upd_lane;
 					r_pri_pend_lane_en   <= w_pri_upd_lane && w_pri_lane_en;
@@ -686,8 +695,6 @@ module atg_dc_commit #(
 
 		always @(posedge clk) begin
 			if (w_pri_wr) begin
-				if (w_hit_pri_fmt)
-					r_pend_pri_alpha <= w_data[8];
 				if (w_hit_lane_y_lo)
 					r_pend_lane_y_base_lo <= w_data;
 				if (w_hit_lane_y_hi)
