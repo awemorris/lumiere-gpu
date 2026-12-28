@@ -34,6 +34,11 @@ module atg_rx_frag_eds_tb;
 	wire ms_fqr, ms_edsv, x1_fqr, x1_edsv;
 	wire [511:0] ms_sdepth, x1_sdepth;
 	wire x1_we, x1_go;
+	wire ms_we, ms_go, ms_pw_we;
+	wire [5:0] ms_reg;
+	wire [4:0] ms_lane;
+	wire [31:0] ms_data, ms_pw_data;
+	wire [11:0] ms_pw_addr;
 	wire [5:0] x1_reg;
 	wire [4:0] x1_lane;
 	wire [31:0] x1_data;
@@ -54,9 +59,9 @@ module atg_rx_frag_eds_tb;
 		.busy(),
 		.pt_rd(), .pt_idx(), .pt_word(), .pt_rdata(32'd0),
 		.pt_busy(), .c_pt_busy(1'b0),
-		.fl_req(), .fl_gnt(1'b1), .fl_we(), .fl_reg(), .fl_lane(), .fl_data(),
-		.fl_pw_we(), .fl_pw_addr(), .fl_pw_data(),
-		.fl_go(), .fl_mask(), .fl_info(),
+		.fl_req(), .fl_gnt(1'b1), .fl_we(ms_we), .fl_reg(ms_reg), .fl_lane(ms_lane), .fl_data(ms_data),
+		.fl_pw_we(ms_pw_we), .fl_pw_addr(ms_pw_addr), .fl_pw_data(ms_pw_data),
+		.fl_go(ms_go), .fl_mask(), .fl_info(),
 		.eds_req_valid(ms_edsv), .eds_req_ready(1'b1), .eds_req_xy(),
 		.eds_req_smask(), .eds_req_sdepth(ms_sdepth), .eds_req_front(), .eds_req_layer(),
 		.eds_rsp_valid(ms_rsp_v), .eds_rsp_smask(16'd0),
@@ -187,6 +192,66 @@ module atg_rx_frag_eds_tb;
 		end
 	endtask
 
+	/* The 4x instance: r3 of lane 0 of each quad, and the sample offsets. */
+	reg [31:0] ms_z [0:7];
+	reg [31:0] ms_d [0:3];
+	reg ms_seen_go;
+	always @(posedge clk) begin
+		if (ms_we && ms_reg == 6'd3 && ms_lane[1:0] == 2'd0)
+			ms_z[ms_lane[4:2]] <= ms_data;
+		if (ms_pw_we && ms_pw_addr[11:2] == 10'h3FE)
+			ms_d[ms_pw_addr[1:0]] <= ms_pw_data;
+		if (ms_go)
+			ms_seen_go <= 1'b1;
+	end
+
+	/* z = x / 8 + 1/2.  The depth of a sample is r3 + its offset: r3 is the
+	 * center's with offsets, or with sample shading the sample's without. */
+	task run_late(input shading, input [255:0] label);
+		integer to, k;
+		reg [31:0] want;
+		begin
+			for (k = 0; k < 8; k = k + 1)
+				ms_z[k] = 32'hDEADBEEF;
+			for (k = 0; k < 4; k = k + 1)
+				ms_d[k] = 32'hDEADBEEF;
+			ms_seen_go = 1'b0;
+			t_tri = 768'd0;
+			t_tri[352 + 0  +: 32] = 32'h3E00_0000;
+			t_tri[352 + 64 +: 32] = 32'h3F00_0000;
+			t_tri[352 + 160 +: 32] = 32'h3F80_0000;
+			fq_scov = 16'hFFFF;
+			fq_xy = 32'd0;
+			@(negedge clk); t_load = 1'b1;
+			@(negedge clk); t_load = 1'b0;
+			@(negedge clk); fq_valid = 1'b1; fq_end = 1'b0;
+			to = 0;
+			@(posedge clk); while (!ms_fqr && to < 2000) begin @(posedge clk); to = to + 1; end
+			@(negedge clk); fq_end = 1'b1;
+			to = 0;
+			@(posedge clk); while (!ms_fqr && to < 2000) begin @(posedge clk); to = to + 1; end
+			@(negedge clk); fq_valid = 1'b0;
+			to = 0;
+			while (!ms_seen_go && to < 2000) begin @(posedge clk); to = to + 1; end
+			repeat (5) @(posedge clk);
+			for (k = 0; k < 4; k = k + 1) begin
+				/* (x - 1/2) / 8 = -1/64, 3/64, -3/64, 1/64 */
+				case (k)
+				0: want = shading ? 32'h3EF8_0000 : 32'hBC80_0000;
+				1: want = shading ? 32'h3F0C_0000 : 32'h3D40_0000;
+				2: want = shading ? 32'h3EE8_0000 : 32'hBD40_0000;
+				default: want = shading ? 32'h3F04_0000 : 32'h3C80_0000;
+				endcase
+				if (!ms_seen_go || ms_z[shading ? k : 0] !== (shading ? want : 32'h3F00_0000) ||
+				    ms_d[k] !== (shading ? 32'd0 : want)) begin
+					$display("FAIL %0s: sample %0d r3=%h offset=%h go %b", label, k,
+						ms_z[shading ? k : 0], ms_d[k], ms_seen_go);
+					errs = errs + 1;
+				end
+			end
+		end
+	endtask
+
 	reg [511:0] exp_ms_w, exp_1x_w;
 
 	initial begin
@@ -256,6 +321,13 @@ module atg_rx_frag_eds_tb;
 		wr_st(9'h05E, 32'h10);
 		repeat (10) @(posedge clk);
 		run_centroid;
+
+		wr_st(9'h05E, 32'h02);
+		repeat (10) @(posedge clk);
+		run_late(1'b0, "late 4x");
+		wr_st(9'h05E, 32'h22);
+		repeat (10) @(posedge clk);
+		run_late(1'b1, "late 4x sample shading");
 
 		if (errs == 0)
 			$display("PASS atg_rx_frag_eds");
