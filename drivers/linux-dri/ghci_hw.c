@@ -244,27 +244,40 @@ static int ghci_read_boot_caps(struct ghci_device *gdev)
 /*
  * The DMA mask: the GPU's physical address width (BOOT_CAPS PA_BITS),
  * clamped by MEM_HOST_LIMIT rounded DOWN to a power of two when
- * non-zero, and in flat-physical mode (CAP_MMU == 0) additionally clamped
+ * non-zero (rounded UP where the system refuses that mask), and in flat-physical mode (CAP_MMU == 0) additionally clamped
  * to 2^max(VA_BITS, 32) (§11.2, §11.3).
  */
 static int ghci_set_dma_mask(struct ghci_device *gdev)
 {
-	unsigned int bits = gdev->pa_bits;
+	unsigned int max_bits = gdev->pa_bits;
+	unsigned int bits;
 	int ret;
 
+	if (!ghci_has_walker(gdev))
+		max_bits = min_t(unsigned int, max_bits, gdev->flat_addr_bits);
+
+	bits = max_bits;
 	if (gdev->host_limit) {
 		/* round down (ilog2) so non-power-of-two limits never
 		 * allow DMA addresses >= host_limit. */
 		bits = min_t(unsigned int, bits, ilog2(gdev->host_limit));
 	}
-	if (!ghci_has_walker(gdev))
-		bits = min_t(unsigned int, bits, gdev->flat_addr_bits);
-
-	gdev->dma_bits = bits;
 
 	ret = dma_set_mask(gdev->dev, DMA_BIT_MASK(bits));
-	if (ret)
+	if (ret && gdev->host_limit) {
+		/* Where RAM starts at or above the power of two below the
+		 * limit, that mask reaches no RAM and is refused.  Take the
+		 * mask that covers the limit: every allocation and mapping
+		 * is checked against host_limit itself. */
+		bits = min_t(unsigned int, max_bits,
+			     fls64(gdev->host_limit - 1));
+		ret = dma_set_mask(gdev->dev, DMA_BIT_MASK(bits));
+	}
+	if (ret) {
+		drm_err(&gdev->drm, "no DMA mask of %u bits (%d)\n", bits, ret);
 		return ret;
+	}
+	gdev->dma_bits = bits;
 
 	ret = dma_set_coherent_mask(gdev->dev,
 				    DMA_BIT_MASK(min(bits, 32u)));
