@@ -95,43 +95,73 @@ module atg_blt #(
 
 	/* BLT_OP[2] as written, and the owner taken at the kick. */
 	reg op2;
+	wire own;
 `ifdef SYNTH_KINTEX7
-	reg own;
 `elsif SYNTH_KINTEX_ULTRASCALE
-	reg own;
 `else
-	reg own;
-	reg [3:0] own_wd_r;
-	reg own_be_r, own_ctl_r;
+	wire [3:0] own_wd_r;
+	wire own_be_r, own_ctl_r;
 `endif
 	wire rst_blt_high = !rst_n;
 
 	always @(posedge clk or posedge rst_blt_high) begin
 		if (rst_blt_high) begin
 			op2 <= 1'b0;
-			own <= 1'b0;
-`ifdef SYNTH_KINTEX7
-`elsif SYNTH_KINTEX_ULTRASCALE
-`else
-			own_wd_r <= 4'd0;
-			own_be_r <= 1'b0;
-			own_ctl_r <= 1'b0;
-`endif
 		end else begin
 			if (st_we && st_idx == GHCI_S_BLT_OP)
 				op2 <= st_wdata[2];
-			if (kick && !busy && !sess_abort) begin
-				own <= op2 && (HAS_RSV != 0);
+		end
+	end
+
+	generate
+		if (HAS_RSV != 0) begin : g_own
+			reg own_q;
 `ifdef SYNTH_KINTEX7
 `elsif SYNTH_KINTEX_ULTRASCALE
 `else
-				own_wd_r <= {4{op2 && (HAS_RSV != 0)}};
-				own_be_r <= op2 && (HAS_RSV != 0);
-				own_ctl_r <= op2 && (HAS_RSV != 0);
+			reg [3:0] own_wd_q;
+			reg own_be_q, own_ctl_q;
 `endif
+			always @(posedge clk or posedge rst_blt_high) begin
+				if (rst_blt_high) begin
+					own_q <= 1'b0;
+`ifdef SYNTH_KINTEX7
+`elsif SYNTH_KINTEX_ULTRASCALE
+`else
+					own_wd_q <= 4'd0;
+					own_be_q <= 1'b0;
+					own_ctl_q <= 1'b0;
+`endif
+				end else if (kick && !busy && !sess_abort) begin
+					own_q <= op2;
+`ifdef SYNTH_KINTEX7
+`elsif SYNTH_KINTEX_ULTRASCALE
+`else
+					own_wd_q <= {4{op2}};
+					own_be_q <= op2;
+					own_ctl_q <= op2;
+`endif
+				end
 			end
+			assign own = own_q;
+`ifdef SYNTH_KINTEX7
+`elsif SYNTH_KINTEX_ULTRASCALE
+`else
+			assign own_wd_r = own_wd_q;
+			assign own_be_r = own_be_q;
+			assign own_ctl_r = own_ctl_q;
+`endif
+		end else begin : g_no_own
+			assign own = 1'b0;
+`ifdef SYNTH_KINTEX7
+`elsif SYNTH_KINTEX_ULTRASCALE
+`else
+			assign own_wd_r = 4'd0;
+			assign own_be_r = 1'b0;
+			assign own_ctl_r = 1'b0;
+`endif
 		end
-	end
+	endgenerate
 
 `ifdef SYNTH_KINTEX7
 	reg req_valid_r;

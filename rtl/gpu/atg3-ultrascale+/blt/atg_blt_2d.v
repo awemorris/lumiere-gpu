@@ -110,35 +110,31 @@ module atg_blt_2d #(
 	);
 
 	/* The mode of the blit in progress, taken at the kick. */
+	wire m_blend;
+	wire m_dtile, m_stile;	/* the destination (TILE), the source (UNTILE) is tiled */
 `ifdef SYNTH_KINTEX7
 	reg m_copy;		/* reads a source: COPY, TILE, UNTILE */
 	reg m_copy_a, m_copy_b;
-	reg m_blend;
 	reg m_rev;
-	reg m_dtile, m_stile;	/* the destination (TILE), the source (UNTILE) is tiled */
 	reg [2:0] psl;		/* log2 of the pixel's bytes */
 	reg [3:0] m_keep;
 	reg m_burst;
 `elsif SYNTH_KINTEX_ULTRASCALE
 	reg m_copy;		/* reads a source: COPY, TILE, UNTILE */
 	reg m_copy_a, m_copy_b;
-	reg m_blend;
 	reg m_rev;
-	reg m_dtile, m_stile;	/* the destination (TILE), the source (UNTILE) is tiled */
 	reg [2:0] psl;		/* log2 of the pixel's bytes */
 	reg [3:0] m_keep;
 	reg m_burst;
 `else
 	reg m_copy;		/* reads a source: COPY, TILE, UNTILE */
 	reg m_copy_a, m_copy_b;
-	reg m_blend;
 	reg m_rev;
-	reg m_dtile, m_stile;	/* the destination (TILE), the source (UNTILE) is tiled */
 	reg [2:0] psl;		/* log2 of the pixel's bytes */
 	reg [3:0] m_keep;
 	reg m_burst;
 	reg [7:0] m_copy_wd_rep;
-	reg [7:0] m_blend_wd_rep;
+	wire [7:0] m_blend_wd_rep;
 	reg m_copy_ctl_r;
 `endif
 	reg [7:0] m_keep8;
@@ -2456,7 +2452,6 @@ module atg_blt_2d #(
 
 `ifdef SYNTH_KINTEX7
 	localparam NUM_LEG_BYTE_BUFS = LINE_BYTES;
-	wire [LINE_BITS-1:0] bl_src;
 	wire [LINE_BITS-1:0] leg_wdata;
 	wire [NUM_LEG_BYTE_BUFS-1:0] mc_bl_slice;
 	wire [NUM_LEG_BYTE_BUFS-1:0] mb_bl_slice;
@@ -2470,14 +2465,12 @@ module atg_blt_2d #(
 		for (bsi = 0; bsi < NUM_LEG_BYTE_BUFS; bsi = bsi + 1) begin : g_bl_src
 			LUT1 #(.INIT(2'b10)) u_mc_s (.I0(mc_bl_mid[bsi / 8]), .O(mc_bl_slice[bsi]));
 			LUT1 #(.INIT(2'b10)) u_mb_s (.I0(mb_bl_mid[bsi / 8]), .O(mb_bl_slice[bsi]));
-			assign bl_src[bsi*8 +: 8] = mc_bl_slice[bsi] ? r_copy_line[bsi*8 +: 8] : fill_line[bsi*8 +: 8];
 			assign leg_wdata[bsi*8 +: 8] = mb_bl_slice[bsi] ? bl_out[bsi*8 +: 8] :
 				(mc_bl_slice[bsi] ? r_copy_line[bsi*8 +: 8] : fill_line[bsi*8 +: 8]);
 		end
 	endgenerate
 `elsif SYNTH_KINTEX_ULTRASCALE
 	localparam NUM_LEG_BYTE_BUFS = LINE_BYTES;
-	wire [LINE_BITS-1:0] bl_src;
 	wire [LINE_BITS-1:0] leg_wdata;
 	wire [NUM_LEG_BYTE_BUFS-1:0] mc_bl_slice;
 	wire [NUM_LEG_BYTE_BUFS-1:0] mb_bl_slice;
@@ -2491,32 +2484,29 @@ module atg_blt_2d #(
 		for (bsi = 0; bsi < NUM_LEG_BYTE_BUFS; bsi = bsi + 1) begin : g_bl_src
 			assign mc_bl_slice[bsi] = mc_bl_mid[bsi / 8];
 			assign mb_bl_slice[bsi] = mb_bl_mid[bsi / 8];
-			assign bl_src[bsi*8 +: 8] = mc_bl_slice[bsi] ? r_copy_line[bsi*8 +: 8] : fill_line[bsi*8 +: 8];
-			assign leg_wdata[bsi*8 +: 8] = mb_bl_slice[bsi] ? bl_out[bsi*8 +: 8] :
+			assign leg_wdata[bsi*8 +: 8] = (ENABLE_BLEND != 0 && mb_bl_slice[bsi]) ? bl_out[bsi*8 +: 8] :
 				(mc_bl_slice[bsi] ? r_copy_line[bsi*8 +: 8] : fill_line[bsi*8 +: 8]);
 		end
 	endgenerate
 `else
 	localparam NUM_WD_BUFS = LINE_BITS / 16;
 	localparam integer WD_SL_STEP = (NUM_WD_BUFS >= 8) ? (NUM_WD_BUFS / 8) : 1;
-	wire [LINE_BITS-1:0] bl_src;
-	genvar bsi;
-	generate
-		for (bsi = 0; bsi < NUM_WD_BUFS; bsi = bsi + 1) begin : g_bl_src
-			assign bl_src[bsi*16 +: 16] = m_copy_wd_rep[bsi / WD_SL_STEP] ? r_copy_line[bsi*16 +: 16] : fill_line[bsi*16 +: 16];
-		end
-	endgenerate
 `endif
 
-`ifdef SYNTH_KINTEX7
-	localparam integer NUM_BL_CE = LINE_BITS / 16;
-	localparam integer NUM_BL_MID = (NUM_BL_CE + 7) / 8;
-	reg [LINE_BITS-1:0] r_bl_src;
-	wire ce_bl_raw = (r_st_dwait || r_st_cwait);
-	wire [NUM_BL_CE-1:0] bl_ce_buf;
-	wire [NUM_BL_MID-1:0] bl_ce_mid;
-	genvar g_blm, g_bli;
+	genvar g_bsi, g_blm, g_bli;
 	generate
+	if (ENABLE_BLEND != 0) begin : gen_bl
+		wire [LINE_BITS-1:0] bl_src;
+`ifdef SYNTH_KINTEX7
+		localparam integer NUM_BL_CE = LINE_BITS / 16;
+		localparam integer NUM_BL_MID = (NUM_BL_CE + 7) / 8;
+		reg [LINE_BITS-1:0] r_bl_src;
+		wire ce_bl_raw = (r_st_dwait || r_st_cwait);
+		wire [NUM_BL_CE-1:0] bl_ce_buf;
+		wire [NUM_BL_MID-1:0] bl_ce_mid;
+		for (g_bsi = 0; g_bsi < NUM_LEG_BYTE_BUFS; g_bsi = g_bsi + 1) begin : g_bl_in
+			assign bl_src[g_bsi*8 +: 8] = mc_bl_slice[g_bsi] ? r_copy_line[g_bsi*8 +: 8] : fill_line[g_bsi*8 +: 8];
+		end
 		for (g_blm = 0; g_blm < NUM_BL_MID; g_blm = g_blm + 1) begin : g_bl_cem
 			LUT1 #(.INIT(2'b10)) u_blcm (.I0(ce_bl_raw), .O(bl_ce_mid[g_blm]));
 		end
@@ -2527,16 +2517,20 @@ module atg_blt_2d #(
 					r_bl_src[g_bli*16 +: 16] <= bl_src[g_bli*16 +: 16];
 			end
 		end
-	endgenerate
+		atg_blt_blend #(.LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT)) bl (
+			.clk(clk), .rst_n(rst_n), .go(bl_go), .src(r_bl_src),
+			.dst(bufd), .done(bl_done), .out(bl_out)
+		);
 `elsif SYNTH_KINTEX_ULTRASCALE
-	localparam integer NUM_BL_CE = LINE_BITS / 16;
-	localparam integer NUM_BL_MID = (NUM_BL_CE + 7) / 8;
-	reg [LINE_BITS-1:0] r_bl_src;
-	wire ce_bl_raw = (r_st_dwait || r_st_cwait);
-	wire [NUM_BL_CE-1:0] bl_ce_buf;
-	wire [NUM_BL_MID-1:0] bl_ce_mid;
-	genvar g_blm, g_bli;
-	generate
+		localparam integer NUM_BL_CE = LINE_BITS / 16;
+		localparam integer NUM_BL_MID = (NUM_BL_CE + 7) / 8;
+		reg [LINE_BITS-1:0] r_bl_src;
+		wire ce_bl_raw = (r_st_dwait || r_st_cwait);
+		wire [NUM_BL_CE-1:0] bl_ce_buf;
+		wire [NUM_BL_MID-1:0] bl_ce_mid;
+		for (g_bsi = 0; g_bsi < NUM_LEG_BYTE_BUFS; g_bsi = g_bsi + 1) begin : g_bl_in
+			assign bl_src[g_bsi*8 +: 8] = mc_bl_slice[g_bsi] ? r_copy_line[g_bsi*8 +: 8] : fill_line[g_bsi*8 +: 8];
+		end
 		for (g_blm = 0; g_blm < NUM_BL_MID; g_blm = g_blm + 1) begin : g_bl_cem
 			assign bl_ce_mid[g_blm] = ce_bl_raw;
 		end
@@ -2547,22 +2541,14 @@ module atg_blt_2d #(
 					r_bl_src[g_bli*16 +: 16] <= bl_src[g_bli*16 +: 16];
 			end
 		end
-	endgenerate
-`endif
-
-	generate
-	if (ENABLE_BLEND != 0) begin : gen_bl
-`ifdef SYNTH_KINTEX7
-		atg_blt_blend #(.LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT)) bl (
-			.clk(clk), .rst_n(rst_n), .go(bl_go), .src(r_bl_src),
-			.dst(bufd), .done(bl_done), .out(bl_out)
-		);
-`elsif SYNTH_KINTEX_ULTRASCALE
 		atg_blt_blend #(.LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT)) bl (
 			.clk(clk), .rst_n(rst_n), .go(bl_go), .src(r_bl_src),
 			.dst(bufd), .done(bl_done), .out(bl_out)
 		);
 `else
+		for (g_bsi = 0; g_bsi < NUM_WD_BUFS; g_bsi = g_bsi + 1) begin : g_bl_src
+			assign bl_src[g_bsi*16 +: 16] = m_copy_wd_rep[g_bsi / WD_SL_STEP] ? r_copy_line[g_bsi*16 +: 16] : fill_line[g_bsi*16 +: 16];
+		end
 		atg_blt_blend #(.LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT)) bl (
 			.clk(clk), .rst_n(rst_n), .go(bl_go), .src(bl_src),
 			.dst(bufd), .done(bl_done), .out(bl_out)
@@ -2639,7 +2625,7 @@ module atg_blt_2d #(
 	wire rsp_valid_fsm  = rsp_valid;
 `endif
 
-	atg_blt_port #(.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT)) port (
+	atg_blt_port #(.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT), .ENABLE_BLEND(ENABLE_BLEND)) port (
 		.clk(clk), .rst_n(rst_n), .clr(r_st_idle && kick && !sess_abort),
 		.issue(leg_issue), .i_write(wr_go_ctl),
 		.i_line(port_i_line),
@@ -5900,7 +5886,6 @@ module atg_blt_2d #(
 			m_copy <= 1'b0;
 			m_copy_a <= 1'b0;
 			m_copy_b <= 1'b0;
-			m_blend <= 1'b0;
 			m_rev <= 1'b0;
 			r_mr_px <= 1'b0;
 			r_mr_px_m <= 1'b0;
@@ -5914,14 +5899,12 @@ module atg_blt_2d #(
 `elsif SYNTH_KINTEX_ULTRASCALE
 `else
 			m_copy_wd_rep <= 8'd0;
-			m_blend_wd_rep <= 8'd0;
 			m_copy_ctl_r <= 1'b0;
 `endif
 		end else if (ik_cfg_copy) begin
 			m_copy <= o_op != GHCI_BLT_FILL;
 			m_copy_a <= o_op != GHCI_BLT_FILL;
 			m_copy_b <= o_op != GHCI_BLT_FILL;
-			m_blend <= (ENABLE_BLEND != 0) && o_blend;
 			m_rev <= o_rev;
 			r_mr_px <= o_rev;
 			r_mr_px_m <= o_rev;
@@ -5935,11 +5918,51 @@ module atg_blt_2d #(
 `elsif SYNTH_KINTEX_ULTRASCALE
 `else
 			m_copy_wd_rep <= {8{o_op != GHCI_BLT_FILL}};
-			m_blend_wd_rep <= {8{(ENABLE_BLEND != 0) && o_blend}};
 			m_copy_ctl_r <= o_op != GHCI_BLT_FILL;
 `endif
 		end
 	end
+
+	generate
+		if (ENABLE_BLEND != 0) begin : g_blend_mode
+			reg m_blend_q;
+`ifdef SYNTH_KINTEX7
+`elsif SYNTH_KINTEX_ULTRASCALE
+`else
+			reg [7:0] m_blend_wd_rep_q;
+`endif
+			always @(posedge clk or posedge rst_b2d_high) begin
+				if (rst_b2d_high) begin
+					m_blend_q <= 1'b0;
+`ifdef SYNTH_KINTEX7
+`elsif SYNTH_KINTEX_ULTRASCALE
+`else
+					m_blend_wd_rep_q <= 8'd0;
+`endif
+				end else if (ik_cfg_copy) begin
+					m_blend_q <= o_blend;
+`ifdef SYNTH_KINTEX7
+`elsif SYNTH_KINTEX_ULTRASCALE
+`else
+					m_blend_wd_rep_q <= {8{o_blend}};
+`endif
+				end
+			end
+			assign m_blend = m_blend_q;
+`ifdef SYNTH_KINTEX7
+`elsif SYNTH_KINTEX_ULTRASCALE
+`else
+			assign m_blend_wd_rep = m_blend_wd_rep_q;
+`endif
+		end else begin : g_no_blend_mode
+			assign m_blend = 1'b0;
+`ifdef SYNTH_KINTEX7
+`elsif SYNTH_KINTEX_ULTRASCALE
+`else
+			assign m_blend_wd_rep = 8'd0;
+`endif
+		end
+	endgenerate
 
 	always @(posedge clk or posedge rst_b2d_high) begin
 		if (rst_b2d_high) begin
@@ -5966,21 +5989,34 @@ module atg_blt_2d #(
 		end
 	end
 
-	always @(posedge clk or posedge rst_b2d_high) begin
-		if (rst_b2d_high) begin
-			m_dtile <= 1'b0;
-		end else if (ik_cfg_dtile) begin
-			m_dtile <= (ENABLE_TILE != 0) && (o_op == GHCI_BLT_TILE);
-		end
-	end
+	generate
+		if (ENABLE_TILE != 0) begin : g_tile_mode
+			reg m_dtile_q;
+			reg m_stile_q;
 
-	always @(posedge clk or posedge rst_b2d_high) begin
-		if (rst_b2d_high) begin
-			m_stile <= 1'b0;
-		end else if (ik_cfg_stile) begin
-			m_stile <= (ENABLE_TILE != 0) && (o_op == GHCI_BLT_UNTILE);
+			always @(posedge clk or posedge rst_b2d_high) begin
+				if (rst_b2d_high) begin
+					m_dtile_q <= 1'b0;
+				end else if (ik_cfg_dtile) begin
+					m_dtile_q <= (o_op == GHCI_BLT_TILE);
+				end
+			end
+
+			always @(posedge clk or posedge rst_b2d_high) begin
+				if (rst_b2d_high) begin
+					m_stile_q <= 1'b0;
+				end else if (ik_cfg_stile) begin
+					m_stile_q <= (o_op == GHCI_BLT_UNTILE);
+				end
+			end
+
+			assign m_dtile = m_dtile_q;
+			assign m_stile = m_stile_q;
+		end else begin : g_no_tile_mode
+			assign m_dtile = 1'b0;
+			assign m_stile = 1'b0;
 		end
-	end
+	endgenerate
 
 	always @(posedge clk or posedge rst_b2d_high) begin
 		if (rst_b2d_high) begin
