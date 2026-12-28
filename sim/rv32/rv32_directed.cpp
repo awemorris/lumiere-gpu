@@ -1459,12 +1459,14 @@ static bool test_reload_pcout_and_faults(Harness& h, std::string* err) {
         };
         for (const auto& fc : fcases) {
             Asm a;
+            a.emit(LUI(31, WIN_BASE));
             a.li(5, 0x12345678u);
+            a.emit(ADDI(6, 0, 0));
             a.li(2, fc.base_r2);
             a.emit(FENCE());
             uint32_t fpc = a.emit(fc.insn);
-            a.emit(LUI(31, WIN_BASE));
-            a.emit(SW(5, 31, W_MBOX3)); // poison: must never execute
+            a.emit(SW(5, 31, W_MBOX3)); // poison immediately behind fault: must never write
+            a.emit(ADDI(6, 0, 0x777));  // trailing ALU: must never write x6
             if (!h.load_image(a.words, {0})) { *err = "fault detail load failed"; return false; }
             for (int i = 0; i < 400 && !h.saw_fault; ++i) h.step();
             for (int i = 0; i < 20; ++i) h.step();
@@ -1473,6 +1475,12 @@ static bool test_reload_pcout_and_faults(Harness& h, std::string* err) {
                 std::snprintf(buf, sizeof(buf), "fault %s: saw=%d pc=%08x/%08x cause=%u/%u",
                               fc.tag, h.saw_fault ? 1 : 0, h.last_fault_addr, fpc,
                               h.last_fault_cause, fc.want_cause);
+                *err = buf; return false;
+            }
+            if (h.hcr_read(GHCI_CPFW_MBOX(3)) != 0u || h.top.mon_reg_x6 != 0u) {
+                char buf[160];
+                std::snprintf(buf, sizeof(buf), "fault %s leaked trailing inst mbox3=%08x x6=%08x",
+                              fc.tag, h.hcr_read(GHCI_CPFW_MBOX(3)), h.top.mon_reg_x6);
                 *err = buf; return false;
             }
             if (fc.chk_x5 && h.top.mon_reg_x5 != 0x12345678u) {
