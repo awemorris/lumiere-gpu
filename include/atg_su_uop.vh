@@ -174,10 +174,12 @@ localparam [7:0] ATG_TEX_TEXSZ = 8'd3;
 /* The TEX op's modifier bits (docs/ghci.md section 12.9): [2] .c (Dref in
  * rs1+2, the uop's rs3), [3] gather (texl), [5:4] its component, [6] query
  * (texb: the LOD, texsz: the level count), [7] set by atg_su_opd on the
- * second operand pass of a .c instruction (rs3 on x_a). */
+ * second operand pass of a .c instruction (rs3 on x_a).  On texf, [4] is
+ * .x: the helper and killed lanes fetch too. */
 localparam ATG_TEX_CFORM = 2;
 localparam ATG_TEX_GATHER = 3;
 localparam ATG_TEX_COMP = 4;
+localparam ATG_TEX_FETCHX = 4;
 localparam ATG_TEX_QUERY = 6;
 localparam ATG_TEX_PASS2 = 7;
 localparam [7:0] ATG_EXP_EXP = 8'd0;

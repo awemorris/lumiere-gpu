@@ -81,6 +81,8 @@ wire f7_le1   = (f7[6:1] == 6'd0);
 wire f7_le2   = f7_hi5_z && (f7[1:0] != 2'b11);
 wire f7_le3   = f7_hi5_z;
 wire f7_20    = (f7 == 7'h20);
+/* texf.x and texf.3.x (GHCI 1.1): funct7 [2], with or without .3 [5]. */
+wire f7_texf_x = (GHCI_MINOR != 0) && !f7[6] && (f7[4:0] == 5'd4);
 wire f7_c1_0  = !f7[6] && !f7[4] && ((f7[3:2] == 2'd0) || (f7[1] && !f7[0]));
 wire f7_c1_1  = !f7[6] && (f7[3:1] == 3'd0) && !(f7[4] && f7[0]);
 wire sub_le5  = (sub <= 5'd5);
@@ -117,7 +119,7 @@ reg def_c0, def_c1, def_c2, def_c3;
 		case (f3)
 		3'd0: def_c1 = f7_c1_0;
 		3'd1: def_c1 = f7_c1_1;
-		3'd2: def_c1 = f7_0 || f7_20;
+		3'd2: def_c1 = f7_0 || f7_20 || f7_texf_x;
 		3'd3: def_c1 = f7_0 && (rs2f[4:2] == 3'd0);
 		3'd4: def_c1 = sub_z;
 		3'd5: def_c1 = sub_le1;
@@ -234,7 +236,8 @@ reg def_c0, def_c1, def_c2, def_c3;
 			3'd0, 3'd1, 3'd2: begin
 				/* texl funct7: [0] .c, [1] gather (texg, no rs2), [3:2] its
 				 * component; texb: [0] .c or [4] the LOD query (texqlod, no
-				 * rs2); [5] the .3 forms (a third coordinate in rs1+2).  The
+				 * rs2); texf: [2] .x (the fetch of the helper and killed lanes
+				 * too); [5] the .3 forms (a third coordinate in rs1+2).  The
 				 * modifiers become TEX op bits [6:2] (and the uop's sub[4]
 				 * for .3, atg_su_dec). */
 				unit = ATG_UNIT_TEX;

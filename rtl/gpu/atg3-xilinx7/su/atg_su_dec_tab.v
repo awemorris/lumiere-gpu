@@ -20,6 +20,7 @@
 
 module atg_su_dec_tab #(
 	parameter OTHER_ONLY = 0,
+	parameter GHCI_MINOR = 0,
 	parameter ENABLE_STORAGE_8BIT = 0,
 	parameter ENABLE_STORAGE_16BIT = 0,
 	parameter ENABLE_VULKAN_MEMORY_MODEL = 0
@@ -57,6 +58,9 @@ wire rm_ok = f3 != 3'd5 && f3 != 3'd6;
 		((ENABLE_STORAGE_16BIT != 0) && f3_ld16);
 	wire ld_sub_ok = !sub[4] && ((sub[1:0] == 2'd0) || (sub[1:0] == 2'd2)) &&
 		((sub[3:2] == 2'd0) || ((ENABLE_VULKAN_MEMORY_MODEL != 0) && (sub[3:2] == 2'd1)));
+	/* lw.x and ld.64.x (GHCI 1.1): funct3 2 and 3 with sub 1, never with
+	 * .acq or .a64. */
+	wire ld_x_ok = (GHCI_MINOR != 0) && ((f3 == 3'd2) || (f3 == 3'd3)) && (sub == 5'd1);
 	wire f3_st_mem = (f3 == 3'd2) || (f3 == 3'd3) ||
 		((ENABLE_STORAGE_8BIT != 0) && (f3 == 3'd0)) ||
 		((ENABLE_STORAGE_16BIT != 0) && (f3 == 3'd1));
@@ -168,7 +172,7 @@ wire rm_ok = f3 != 3'd5 && f3 != 3'd6;
 			use1 = 1'b1;
 			wrd = 1'b1;
 			cls = ATG_CLS_M;
-			def = (f3_ld_mem && ld_sub_ok) || (f3 == 3'd6 && sub == 5'd0);
+			def = (f3_ld_mem && ld_sub_ok) || ld_x_ok || (f3 == 3'd6 && sub == 5'd0);
 			unit = f3 == 3'd6 ? ATG_UNIT_CBANK : ATG_UNIT_LSU;
 			op = (f3 == 3'd6) ? ATG_CBANK_LWC : (f3 == 3'd3) ? ATG_LSU_LD64 : ATG_LSU_LW;
 			pair = f3_ld_mem && (sub[1:0] == 2'd2);

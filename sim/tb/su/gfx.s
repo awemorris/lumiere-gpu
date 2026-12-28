@@ -10,8 +10,9 @@
 # operand the coverage, so the uncovered lanes of a quad are helper lanes
 # (design §3.1, M10): they take part in qd, shfl, vote and ballot, but have
 # no side effects (sw, atom, sts, exp); neither have killed lanes.  sw.x
-# (scratch memory) stores from them too.  Also the
-# packed arithmetic (PACKED) and the export targets of both warp kinds.
+# (scratch memory) stores from them too, lw.x loads in them too and lw
+# gives them 0.  Also the packed arithmetic (PACKED) and the export
+# targets of both warp kinds.
 # Needs SUBGROUP and PACKED.
 
 	slli r6, warp, 7
@@ -19,7 +20,7 @@
 	add r6, r6, r7
 	movi r7, 0x9000
 	add r6, r6, r7               # 0x9000 + 128 warp + 4 lane
-	lw r8, 0(r6)                 # random per lane (helper lanes load too)
+	lw.x r8, 0(r6)               # random per lane (helper lanes load too)
 	# Quad differences: helper lanes are the partners.
 	qdx r9, r0
 	qdy r10, r1
@@ -64,9 +65,11 @@
 	vote.any r7, r26
 	sw r27, 1024(r6)             # covered lanes not killed
 	# Scratch memory: sw.x stores from every EXEC lane, helper and killed
-	# lanes too, and each lane reads its own word back.
+	# lanes too, and each lane reads its own word back with lw.x; lw gives
+	# the helper and killed lanes 0.
 	sw.x r27, 2048(r6)
-	lw r5, 2048(r6)
+	lw.x r5, 2048(r6)
+	lw r23, 2048(r6)
 	# Packed fp16 (PACKED).
 	packh r29, r0, r1
 	ffma2 r30, r29, r29, oneh2

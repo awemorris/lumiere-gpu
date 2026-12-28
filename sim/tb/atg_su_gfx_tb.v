@@ -20,7 +20,8 @@
  *     both from gen_gfx.py).  Fragment EXEC is whole quads and the mask
  *     operand the coverage, so the program's qd, shfl, vote and ballot see
  *     helper lanes, while sw, atom, sts and exp must skip them and the
- *     killed lanes.  Checked against gsi1model --warps: every
+ *     killed lanes, and lw must give them 0; lw.x and sw.x take them
+ *     (GHCI_MINOR 1).  Checked against gsi1model --warps: every
  *     register the model wrote (gfx.exp), the data memory (gfx.mexp), the
  *     quads at the ROP in sequence order with their positions, masks,
  *     colours and depths (gfx.xexp; the ROP is held off until every warp
@@ -139,7 +140,7 @@ module atg_su_gfx_chk #(
 	atg_su #(.NPHYS(NPHYS), .NWARPS(NWARPS), .NREGS(NREGS), .GRP_W(GRP_W), .SB_ENTRIES(SB_ENTRIES), .SBE_W(SBE_W),
 		.FRAG_RESERVE(FRAG_RESERVE), .PACKED(1), .PK_SHARED(PK_SHARED), .SUBGROUP(1),
 		.PT_ENTRIES(PT_ENTRIES),
-		.VARY_WORDS(VARY)) dut (
+		.VARY_WORDS(VARY), .GHCI_MINOR(1)) dut (
 		.clk(clk), .rst_n(rst_n), .st_we(st_we), .st_idx(st_idx), .st_wdata(st_wdata),
 		.scrub(1'b0), .scrub_busy(),
 		.cs_kick(1'b0), .cs_mesh(1'b0), .lc_kick(1'b0), .inv(4'd0),

@@ -71,6 +71,7 @@
 #define GHCI_CAP2_SUBGROUP_SIZE_CONTROL         (1u << 23)
 #define GHCI_CAP2_DISP_PROTECTED                (1u << 24)
 #define GHCI_CAP2_FILL_MODE_NON_SOLID           (1u << 25)
+#define GHCI_CAP2_LOAD_EXEC                     (1u << 26)
 
 /* Word 19 (SHADER_STAGES) bits */
 #define GHCI_CAP_STAGE_MESH                     (1u << 1)

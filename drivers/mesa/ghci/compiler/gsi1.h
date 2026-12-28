@@ -104,6 +104,9 @@ struct gsi1_compile_options {
    bool has_multiview;
    bool has_zero_init_wg_mem;
    bool has_fp16;
+   /* lw.x and texf.x (CAP_LOAD_EXEC), which the fragment helper and killed
+    * lanes make too; there a plain lw or texf gives those lanes 0. */
+   bool has_load_exec;
    uint32_t max_wg_invocations;
 };
 

@@ -505,7 +505,7 @@ extern "C" {
 #define GHCI_CAP2_SUBGROUP_SIZE_CONTROL         (1u << 23)
 #define GHCI_CAP2_DISP_PROTECTED                (1u << 24)
 #define GHCI_CAP2_FILL_MODE_NON_SOLID           (1u << 25)
-/* [26] Reserved */
+#define GHCI_CAP2_LOAD_EXEC                     (1u << 26)
 #define GHCI_CAP2_LOAD_CONST_BUFFER             (1u << 27)
 #define GHCI_CAP2_CONST_BASE                    (1u << 28)
 #define GHCI_CAP2_DISP_UNDERLAY                 (1u << 29)

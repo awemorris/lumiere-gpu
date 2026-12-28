@@ -10,9 +10,10 @@
  * §3.8), with PACKED and SUBGROUP, on NPHYS 4 (the KC705's: 8 scoreboard
  * entries and FRAG_RESERVE 2), 8 (with PK_SHARED: the fp16 arithmetic on
  * the FPU), 16 and 32 (the NPHYS 16 SU with 8 scoreboard entries and
- * FRAG_RESERVE 2).  The
- * testbench is the VF (vl_*), the RX (fl_*, pt_free) and the ROP (ex_*)
- * of one SU; code and data memories as in atg_su_tb (sim/archive/).  Two parts:
+ * FRAG_RESERVE 2); with SYNTH_KINTEX_ULTRASCALE, on NPHYS 4 and 8
+ * only.  The testbench is the VF (vl_*), the RX (fl_*, pt_free) and the
+ * ROP (ex_*) of one SU; code and data memories as in atg_su_tb
+ * (sim/archive/).  Two parts:
  *
  *   gfx: sim/tb/su/gfx.s runs as one vertex warp (slot 0) and three
  *     fragment warps (slots 1-3, sequence numbers 1, 0, 2) whose r0-r6 the
@@ -20,7 +21,8 @@
  *     both from gen_gfx.py).  Fragment EXEC is whole quads and the mask
  *     operand the coverage, so the program's qd, shfl, vote and ballot see
  *     helper lanes, while sw, atom, sts and exp must skip them and the
- *     killed lanes.  Checked against gsi1model --warps: every
+ *     killed lanes, and lw must give them 0; lw.x and sw.x take them
+ *     (GHCI_MINOR 1).  Checked against gsi1model --warps: every
  *     register the model wrote (gfx.exp), the data memory (gfx.mexp), the
  *     quads at the ROP in sequence order with their positions, masks,
  *     colours and depths (gfx.xexp; the ROP is held off until every warp
@@ -139,7 +141,7 @@ module atg_su_gfx_chk #(
 	atg_su #(.NPHYS(NPHYS), .NWARPS(NWARPS), .NREGS(NREGS), .GRP_W(GRP_W), .SB_ENTRIES(SB_ENTRIES), .SBE_W(SBE_W),
 		.FRAG_RESERVE(FRAG_RESERVE), .PACKED(1), .PK_SHARED(PK_SHARED), .SUBGROUP(1),
 		.PT_ENTRIES(PT_ENTRIES),
-		.VARY_WORDS(VARY)) dut (
+		.VARY_WORDS(VARY), .GHCI_MINOR(1)) dut (
 		.clk(clk), .rst_n(rst_n), .sess_abort(1'b0), .d_rsp_nocache(1'b0), .st_we(st_we), .st_idx(st_idx), .st_wdata(st_wdata),
 		.scrub(1'b0), .scrub_busy(),
 		.cs_kick(1'b0), .cs_mesh(1'b0), .lc_kick(1'b0), .inv(4'd0),
@@ -765,10 +767,16 @@ module atg_su_gfx_tb;
 
 	atg_su_gfx_chk #(.NPHYS(8), .SEED(1), .PK_SHARED(1)) n8 (.clk(clk), .go(go), .done(done[0]),
 		.e_gfx(g0), .e_loop(l0), .e_ms(m0));
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	/* The boards' shapes only: NPHYS 4 and 8. */
+	assign done[2:1] = 2'b11;
+	assign {g1, g2, l1, l2, m1, m2} = 192'd0;
+`else
 	atg_su_gfx_chk #(.NPHYS(16), .SEED(2), .FRAG_RESERVE(2), .SB_ENTRIES(8), .SBE_W(3)) n16 (
 		.clk(clk), .go(go), .done(done[1]), .e_gfx(g1), .e_loop(l1), .e_ms(m1));
 	atg_su_gfx_chk #(.NPHYS(32), .SEED(3)) n32 (.clk(clk), .go(go), .done(done[2]),
 		.e_gfx(g2), .e_loop(l2), .e_ms(m2));
+`endif
 	atg_su_gfx_chk #(.NPHYS(4), .SEED(4), .FRAG_RESERVE(2), .SB_ENTRIES(8), .SBE_W(3)) n4 (
 		.clk(clk), .go(go), .done(done[3]), .e_gfx(g3), .e_loop(l3), .e_ms(m3));
 

@@ -11,10 +11,12 @@
  * (atg_su_dcache) and the MC's atomic unit; fence's acquire invalidate.
  *
  * One lane group at a time (x_ready is 1 only in IDLE):
- *   lw   the EXEC lanes' byte addresses rs1 + imm (word aligned: bits 1:0
- *        are ignored) are coalesced: the line of the first pending lane is
+ *   lw   the side-effect lanes' byte addresses rs1 + imm (word aligned: bits
+ *        1:0 are ignored) are coalesced: the line of the first pending lane is
  *        read from the D$, every pending lane in that line takes its word,
- *        until no lane is pending; then one beat (l_wr 1, EXEC lanes);
+ *        until no lane is pending; then one beat (l_wr 1, EXEC lanes; a
+ *        helper or killed lane gets 0).  lw.x and ld.64.x (the uop's sub[0])
+ *        take the EXEC lanes instead, helper and killed lanes included;
  *   sw   the side-effect lanes are coalesced the same way into line writes
  *        with byte enables (when two lanes write one word the higher lane
  *        wins); each write's response is waited for; then a beat without
@@ -442,13 +444,16 @@ module atg_su_lsu #(
 	assign idle_is_atom_1      = is_atom_op;
 `endif
 	wire [31:0] imm = x_uop[ATG_UOP_IMM +: 32];
-	/* Helper & killed lane suppression (§5.12):
-	 * - wb_mask (lanes): EXEC for lw/ld.64 and sw.x, side_mask otherwise (helper/killed load lanes receive 0).
-	 * - amask (MC/D$ pending requests): EXEC for sw.x (warp scratch), side_mask for ALL other loads/stores/atomics
-	 *   so helper/killed lanes NEVER issue MC requests and can NEVER raise PAGE_FAULT/PERM_FAULT! */
+	/* Helper & killed lanes (§5.12):
+	 * - wb_mask (lanes): EXEC for lw/ld.64 and sw.x, side_mask otherwise.
+	 * - amask (MC/D$ pending requests): EXEC for lw.x, ld.64.x and sw.x (the
+	 *   uop's sub[0]), side_mask for all other loads, stores and atomics, so a
+	 *   helper or killed lane of a plain load makes no access, cannot fault and
+	 *   receives 0. */
 	wire use_exec_wb_raw  = (({op_ctl_b, op[3:0]} == ATG_LSU_LW) || ({op_ctl_b, op[3:0]} == ATG_LSU_LD64)) ||
 	                        (({op_ctl_b, op[3:0]} == ATG_LSU_SW) && x_uop[ATG_UOP_SUB]);
-	wire use_exec_req_raw = (({op_ctl_b, op[3:0]} == ATG_LSU_SW) && x_uop[ATG_UOP_SUB]);
+	wire use_exec_req_raw = (({op_ctl_b, op[3:0]} == ATG_LSU_SW) || ({op_ctl_b, op[3:0]} == ATG_LSU_LW) ||
+	                         ({op_ctl_b, op[3:0]} == ATG_LSU_LD64)) && x_uop[ATG_UOP_SUB];
 	wire [NPHYS-1:0] wb_mask = use_exec_wb_raw ? x_mask[NPHYS-1:0] : x_mask[2*NPHYS-1:NPHYS];
 `ifdef SYNTH_KINTEX7
 	wire use_exec = use_exec_req_raw;
@@ -1613,7 +1618,8 @@ module atg_su_lsu #(
 	end
 `endif
 
-	/* Alignment & VA range fault check in PREP (suppressed on helper/killed lanes outside side_r!). */
+	/* Alignment & VA range fault check in PREP, of the lanes that make the
+	 * access (side_r, the registered amask). */
 	reg [NPHYS-1:0] prep_align_bad, prep_range_bad;
 	reg prep_any_fault;
 	reg [7:0] prep_fault_kind;
@@ -1776,7 +1782,7 @@ module atg_su_lsu #(
 				ratom64 <= (op == ATG_LSU_ATOM64) || (op == ATG_LSU_ATOMD64_A64);
 				ratomd64 <= is_atomd64_op;
 				rm_r <= x_uop[ATG_UOP_RM +: 3];
-				side_r <= x_mask[2*NPHYS-1:NPHYS];
+				side_r <= amask;
 				rld64 <= (op == ATG_LSU_LD64);
 				rsd64 <= (op == ATG_LSU_SD64);
 				ra64 <= is_a64_op;
