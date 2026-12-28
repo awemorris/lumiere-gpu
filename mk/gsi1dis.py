@@ -152,7 +152,7 @@ def disassemble(words, use_labels=True):
             out.append("\t" + t)
             continue
         why = "undefined" if t is None else "not expressible: " + t
-        if t is not None and A.decode(w, A.CFGS[1]) >> A.F["ILL"][0] & 1:
+        if t is not None and A.decode(w, dict(A.CFGS[1], GHCI_MINOR=1)) >> A.F["ILL"][0] & 1:
             why = "ISA fault: " + t
         out.append("\t.inst 0x%016x\t# %s" % (w, why))
     if len(words) in labels:

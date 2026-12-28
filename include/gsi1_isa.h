@@ -378,6 +378,7 @@
 #define GSI1_SW_PLAIN 0u
 #define GSI1_SW_X 1u
 #define GSI1_SW_A64 2u
+#define GSI1_LD_X 1u		/* LOAD sub[1:0]: lw.x, ld.64.x (GHCI 1.1, CAP_LOAD_EXEC) */
 #define GSI1_MEM_ORDER_ACQ (1u << 2)	/* LOAD sub[3:2] = 01 (.acq, CAP_VULKAN_MEMORY_MODEL) */
 #define GSI1_MEM_ORDER_REL (2u << 2)	/* STORE sub[3:2] = 10 (.rel, CAP_VULKAN_MEMORY_MODEL) */
 
@@ -477,6 +478,7 @@
 #define GSI1_TEX_F7_GATHER (1u << 1)	/* texl: texg */
 #define GSI1_TEX_F7_COMPONENT_SHIFT 2u	/* texg's component */
 #define GSI1_TEX_F7_QUERY_LOD 0x10u	/* texb: texqlod */
+#define GSI1_TEX_F7_FETCH_X (1u << 2)	/* texf.x (GHCI 1.1, CAP_LOAD_EXEC) */
 #define GSI1_TEX_F7_THREE (1u << 5)	/* .3: a third coordinate in rs1+2 */
 #define GSI1_TEXSZ_SIZE 0u		/* {height, width} of level rs1 */
 #define GSI1_TEXSZ_LEVELS 1u		/* texsz.l */

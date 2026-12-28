@@ -9,7 +9,9 @@
  * atg_su_tex_tb: atg_su_tex (with atg_su_tex_ret) for NPHYS 4, 8, 16 and 32
  * against a model TU.  Random texture instructions (texl, texb, texf,
  * texsz; random warp, slot, rd, scoreboard entry, operands and EXEC per
- * quad: full, partial, empty, a whole group empty), interleaved with
+ * quad: full, partial, empty, a whole group empty; random live lanes
+ * among them, a quad with none, the others helper or killed lanes),
+ * interleaved with
  * instructions of other units, go in as atg_su_opd sends them (a group
  * held until taken).  The model TU takes quads with a random tx_ready and
  * answers them in order after random delays with data made from each
@@ -18,12 +20,12 @@
  * at random the .3 flag (sub[4]); a .c (op bit 2) or .3 form sends each
  * group twice as atg_su_opd does, the second pass (op bit 7) with rs1+2 on
  * x_a and rs1+3 on x_c, x_last only there, sometimes after idle cycles.
- *   send  every quad with an EXEC lane, in order: op (bits 6:0), slot, mask
- *         (EXEC), offsets, coordinates {third or 0, Dref or 0, rs2, rs1+1,
+ *   send  every quad with a live lane, in order: op (bits 6:0), slot, mask
+ *         (EXEC; the live lanes for a texf without .x, op bit 4), offsets, coordinates {third or 0, Dref or 0, rs2, rs1+1,
  *         rs1} per lane, tag {warp, quad, rd}, tx_last on the last quad of
  *         the instruction
  *   ret   per group, in order: rd..rd+3 (texsz rd) with the EXEC lanes'
- *         returned words, class t, l_last on the instruction's last beat
+ *         returned words (0 in a lane that was not sent), class t, l_last on the instruction's last beat
  */
 
 `timescale 1ns / 1ps
@@ -76,7 +78,7 @@ module atg_su_tex_run #(
 	wire [15:0] tx_tag;
 
 	atg_su_tex #(.NPHYS(NPHYS), .NWARPS(4), .WARP_W(2), .GRP_W(GRP_W), .SBE_W(2)) dut (
-		.clk(clk), .rst_n(rst_n), .x_valid(x_valid), .x_warp(x_warp), .x_grp(x_grp),
+		.clk(clk), .rst_n(rst_n), .sess_abort(1'b0), .x_valid(x_valid), .x_warp(x_warp), .x_grp(x_grp),
 		.x_last(x_last), .x_sbe(x_sbe), .x_pc(16'd0), .x_uop(x_uop), .x_a(x_a), .x_b(x_b),
 		.x_c(x_c), .x_mask(x_mask), .x_info(32'd0), .x_ready(x_ready),
 		.l_valid(l_valid), .l_ready(l_ready), .l_warp(l_warp), .l_grp(l_grp), .l_rd(l_rd),
@@ -196,7 +198,9 @@ module atg_su_tex_run #(
 	reg [6:0] rd;
 	reg [1:0] warp;
 	reg [2:0] sbe;
-	reg [NPHYS-1:0] ex;
+	reg [NPHYS-1:0] ex, live;
+	reg [3:0] sm;
+	reg texf_live;
 	reg [639:0] crd;
 	reg [DW-1:0] dref, third, p2a, p2c;
 	reg three, wide;
@@ -236,6 +240,12 @@ module atg_su_tex_run #(
 				for (l = 0; l < NPHYS; l = l + 4)
 					ex[l +: 4] = kind == 0 ? 4'h0 : kind < 4 ? 4'hF :
 						($random(seed) & 1) ? 4'h0 : $random(seed);
+				for (l = 0; l < NPHYS; l = l + 4) begin
+					sm = $random(seed);
+					live[l +: 4] = sm[3:2] == 0 ? 4'h0 : sm[3:2] == 1 ? ex[l +: 4] & $random(seed) :
+						ex[l +: 4];
+				end
+				texf_live = op[1:0] == 2'd2 && !op[4];
 				x_a <= {NPHYS{$random(seed)}} ^ {(DW/32){$random(seed)}};
 				x_b <= {NPHYS{$random(seed)}} ^ {(DW/32){$random(seed)}};
 				x_c <= {NPHYS{$random(seed)}} ^ {(DW/32){$random(seed)}};
@@ -266,16 +276,17 @@ module atg_su_tex_run #(
 				x_uop[ATG_UOP_THREE] <= three;
 				x_uop[ATG_UOP_IMM +: 32] <= {20'd0, offs};
 				x_uop[ATG_UOP_RD +: 7] <= rd;
-				x_mask <= {{NPHYS{1'b1}}, ex};
+				x_mask <= {live, ex};
 				@(negedge clk);
 				/* the expected quads and group */
 				lastq = -1;
 				for (q = 0; q < NQ; q = q + 1)
-					if (ex[q*4 +: 4] != 4'h0)
+					if (live[q*4 +: 4] != 4'h0)
 						lastq = q;
 				gd = 0;
 				for (q = 0; q < NQ; q = q + 1)
-					if (ex[q*4 +: 4] != 4'h0) begin
+					if (live[q*4 +: 4] != 4'h0) begin
+						sm = texf_live ? live[q*4 +: 4] : ex[q*4 +: 4];
 						for (l = 0; l < 4; l = l + 1)
 							crd[l*160 +: 160] = {third[(q*4+l)*32 +: 32],
 								dref[(q*4+l)*32 +: 32], x_b[(q*4+l)*32 +: 32],
@@ -284,7 +295,7 @@ module atg_su_tex_run #(
 						tag = {3'd0, 1'b0, warp, qn, rd};
 						q_op[qw] = op;
 						q_slot[qw] = {2'd0, slot};
-						q_mask[qw] = ex[q*4 +: 4];
+						q_mask[qw] = sm;
 						q_crd[qw] = crd;
 						q_off[qw] = offs;
 						q_tag[qw] = tag;
@@ -293,7 +304,8 @@ module atg_su_tex_run #(
 						ans = answer(crd, tag);
 						for (l = 0; l < 4; l = l + 1)
 							for (c = 0; c < 4; c = c + 1)
-								gd[c*DW + (q*4+l)*32 +: 32] = ans[l*128 + c*32 +: 32];
+								if (sm[l])
+									gd[c*DW + (q*4+l)*32 +: 32] = ans[l*128 + c*32 +: 32];
 					end
 				g_warp[gw] = warp;
 				g_grp[gw] = g;

@@ -71,7 +71,7 @@ module atg_cp_caps_tb;
 	};
 
 	/* Shared read index and query port */
-	reg [8:0] r_idx;
+	reg [9:0] r_idx;
 	reg [7:0] fmt_idx;
 
 	/* DUT 1: Full / default capabilities */
@@ -146,6 +146,33 @@ module atg_cp_caps_tb;
 		.fmt_limits(limits_full),
 		.extcap_present(xcap_full),
 		.fmt_idx(fmt_idx), .fmt_val(fmt_val_full)
+	);
+
+	/* GHCI 1.1 (GHCI_MINOR 1): Word 18 with and without an SU */
+	wire [31:0] r_data_v11, r_data_v11_nosu;
+	atg_cp_caps #(
+		.GHCI_MINOR(1), .NSU(1)
+	) dut_v11 (
+		.clk(clk), .rst_n(rst_n),
+		.r_idx(r_idx), .r_data(r_data_v11),
+		.boot_caps(), .device_caps(), .ext_cap_feature(),
+		.ext_cap_fmt0(), .resident_warps(), .native_isa_id(),
+		.gclk_hz(), .vendor_id(), .device_id(), .subsystem(),
+		.device_version(), .mem_cache_cfg(), .prot_caps(),
+		.fmt_limits(), .extcap_present(),
+		.fmt_idx(fmt_idx), .fmt_val()
+	);
+	atg_cp_caps #(
+		.GHCI_MINOR(1), .NSU(0)
+	) dut_v11_nosu (
+		.clk(clk), .rst_n(rst_n),
+		.r_idx(r_idx), .r_data(r_data_v11_nosu),
+		.boot_caps(), .device_caps(), .ext_cap_feature(),
+		.ext_cap_fmt0(), .resident_warps(), .native_isa_id(),
+		.gclk_hz(), .vendor_id(), .device_id(), .subsystem(),
+		.device_version(), .mem_cache_cfg(), .prot_caps(),
+		.fmt_limits(), .extcap_present(),
+		.fmt_idx(fmt_idx), .fmt_val()
 	);
 
 	/* DUT 2: HAS_TU = 0 */
@@ -653,6 +680,12 @@ module atg_cp_caps_tb;
 		check_val(r_data_prot, 32'd30, "prot dw14 SESSION_LIMITS (MAX_SESSIONS=30)");
 		/* dw 18 EXTCAP_PRESENT retired (0) */
 		check_val(xcap_prot, 32'd0, "prot EXTCAP_PRESENT retired 0");
+
+		/* GHCI 1.1: Word 18 [26] CAP_LOAD_EXEC is 1 with an SU. */
+		r_idx = 9'd18; #1;
+		check_val({31'd0, r_data_v11[26]}, 32'd1, "v11 dw18[26]");
+		check_val({31'd0, r_data_v11_nosu[26]}, 32'd0, "v11 nosu [26]");
+		check_val({26'd0, r_data_v11[31:27], r_data_v11[25]}, 32'd0, "v11 dw18 rsvd");
 
 		/* ------------------------------------------------------------- */
 		/* Completion                                                    */

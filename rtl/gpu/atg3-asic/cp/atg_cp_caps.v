@@ -338,7 +338,9 @@ module atg_cp_caps #(
 
 	/* Word 18: EXT_CAP_FEATURE2 (0 when GHCI_MINOR == 0) */
 	localparam [31:0] calc_ext_cap_feature2 = (GHCI_MINOR == 0) ? 32'd0 : {
-		7'd0,                                                                /* [31:25] reserved */
+		5'd0,                                                                /* [31:27] reserved */
+		(NSU > 0) ? 1'b1 : 1'b0,                                             /* [26] LOAD_EXEC */
+		1'b0,                                                                /* [25] FILL_MODE_NON_SOLID */
 		((ENABLE_DISP_PROTECTED != 0) && (HAS_DISP != 0) && CAP_PMEM_EFF) ? 1'b1 : 1'b0, /* [24] DISP_PROTECTED */
 		(NSU > 0) ? 1'b1 : 1'b0,                                             /* [23] SUBGROUP_SIZE_CONTROL */
 		((NSU > 0) && (ENABLE_VULKAN_MEMORY_MODEL != 0)) ? 1'b1 : 1'b0,      /* [22] VULKAN_MEMORY_MODEL */

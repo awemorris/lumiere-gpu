@@ -81,6 +81,11 @@ for n, f3, hi, op in [("slli", 1, 0, 2), ("srli", 5, 0, 6), ("srai", 5, 0x20, 7)
 ins("lui", "U", OPC["LUI"], None, None, U_ALU, 18, C_A, "di")
 ins("movi", "U", OPC["LUI"], None, None, U_ALU, 18, C_A, "di", movi=True)
 ins("lw", "I", OPC["LOAD"], 2, None, U_LSU, 0, C_M, "dm", subv=0)
+ins("ld.64", "I", OPC["LOAD"], 3, None, U_LSU, 4, C_M, "dm", subv=0, ndst=2)
+# lw.x, ld.64.x: the load of every EXEC lane, helper and killed lanes too
+# (GHCI 1.1, CAP_LOAD_EXEC); the uop's sub[0].
+ins("lw.x", "I", OPC["LOAD"], 2, None, U_LSU, 0, C_M, "dm", subv=1, v11=True)
+ins("ld.64.x", "I", OPC["LOAD"], 3, None, U_LSU, 4, C_M, "dm", subv=1, ndst=2, v11=True)
 ins("lwc", "I", OPC["LOAD"], 6, None, U_CBANK, 0, C_M, "dm", subv=0)
 ins("sw", "S", OPC["STORE"], 2, None, U_LSU, 1, C_M, "2m", side=True, subv=0)
 # sw.x: the store of every EXEC lane, helper and killed lanes too (a warp's
@@ -122,9 +127,11 @@ ins("end", "R", OPC["C0"], 7, 0, U_EXEC, 13, C_A, "")
 # layer count or depth -> op[3], 3 (texsz.s, CAPS[29]) the sample count ->
 # op[6] and op[3] together.  The R forms take a last operand
 # off(du, dv[, dw]): the texel offsets, word1 [25:22], [29:26], [13:10]
-# (signed 4 bits), the uop's imm[11:0] (du | dv << 4 | dw << 8).
+# (signed 4 bits), the uop's imm[11:0] (du | dv << 4 | dw << 8).  texf [2] .x
+# (GHCI 1.1, CAP_LOAD_EXEC: the helper and killed lanes fetch too) -> op[4].
 for n, f3, f7, op, ops in [("texl", 0, 0, 0, "d12t"), ("texb", 1, 0, 1, "d12t"),
-                           ("texf", 2, 0, 2, "d12t"), ("texl.c", 0, 1, 4, "d12t"),
+                           ("texf", 2, 0, 2, "d12t"), ("texf.x", 2, 4, 0x12, "d12t"),
+                           ("texl.c", 0, 1, 4, "d12t"),
                            ("texb.c", 1, 1, 5, "d12t"), ("texg.r", 0, 2, 8, "d1t"),
                            ("texg.g", 0, 6, 0x18, "d1t"), ("texg.b", 0, 10, 0x28, "d1t"),
                            ("texg.a", 0, 14, 0x38, "d1t"), ("texg.c", 0, 3, 0x0C, "d1t"),
@@ -133,7 +140,7 @@ for n, f3, f7, op, ops in [("texl", 0, 0, 0, "d12t"), ("texb", 1, 0, 1, "d12t"),
         base, _, rest = n.partition(".")
         nm = base + (".3" if three else "") + ("." + rest if rest else "")
         ins(nm, "R", OPC["C1"], f3, f7 | three << 5, U_TEX, op, C_T, ops, side=True, pair=True,
-            ndst=4, cmp=bool(f7 & 1), three=bool(three))
+            ndst=4, cmp=bool(f7 & 1), three=bool(three), v11=n == "texf.x")
 ins("texsz", "I", OPC["C1"], 3, None, U_TEX, 3, C_T, "d1t", side=True, immv=0)
 ins("texsz.l", "I", OPC["C1"], 3, None, U_TEX, 0x43, C_T, "dt", side=True, immv=1)
 ins("texsz.d", "I", OPC["C1"], 3, None, U_TEX, 0x0B, C_T, "d1t", side=True, immv=2)
@@ -181,7 +188,8 @@ def bits(v, lo, n):
 
 
 # ---------------------------------------------------------------------------
-# Decode (the reference for atg_su_dec).  cfg = dict(NREGS, PACKED, SUBGROUP, MS4).
+# Decode (the reference for atg_su_dec).  cfg = dict(NREGS, PACKED, SUBGROUP, MS4,
+# GHCI_MINOR); a key left out is 0.
 
 def decode_fields(w):
     """The instruction's fields that do not depend on the opcode."""
@@ -293,6 +301,8 @@ def decode(w, cfg):
                 ill = True
             elif d["rs1"] >= 127 - k:
                 ill = True
+        if e["unit"] == U_LSU and e["op"] == 3 and bits(d["w1"], 22, 10) != 0:
+            ill = True      # fence: imm_hi is reserved
         if e.get("sub") == "atom":
             if d["sub"] & 15 > 10:
                 ill = True
@@ -336,6 +346,8 @@ def decode(w, cfg):
         if e.get("subgroup") and not cfg["SUBGROUP"]:
             ill = True
         if e.get("ms4") and not cfg["MS4"]:
+            ill = True
+        if e.get("v11") and not cfg.get("GHCI_MINOR"):
             ill = True
         srcs = [s for s, u in ((d["rs1"], u1), (d["rs2"], u2), (d["rs3"], u3)) if u]
         if pair:

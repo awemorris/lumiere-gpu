@@ -4,7 +4,7 @@
 # (32 lanes each) one after the other until a bar or end (a bar releases when
 # every warp that has not ended waits at it).  Units: the integer ALU, the FPU,
 # the packed unit, the transcendental unit and the divider (bit-exact through
-# mk/gsi1fp.py), lw/sw/atom/fence, lds/sts/atoms, lwc and the c operands, exec.*,
+# mk/gsi1fp.py), lw/ld.64/sw/atom/fence, lds/sts/atoms, lwc and the c operands, exec.*,
 # kill, the branches, end, bar, wait and nop, and the lane unit (qd; shfl,
 # vote and ballot with --subgroup).  Texture stops the model with an error,
 # and lda without --prims; exp and lda only in --warps mode.  Programs must be free of races between
@@ -25,7 +25,9 @@
 # the start.  wgx/nwgx are 0 and lidn is the lane (atg_su_sched's warp
 # word).  The warps run one after the other in slot order.  Side effects
 # (sw, atom, atoms, sts, exp) take the lanes in EXEC, in the mask and not KILLED
-# (design §3.1, M10); sw.x takes every EXEC lane.  exp of a fragment
+# (design §3.1, M10); sw.x takes every EXEC lane.  lw and ld.64 load in those
+# lanes and write 0 in the other EXEC lanes; lw.x and ld.64.x load in every
+# EXEC lane.  exp of a fragment
 # warp: targets 0x100 + 16 k + c (colour attachment k, component c), 0x104 (DEPTH) and 0x105 (SAMPLE_MASK,
 # docs/ghci.md section 12.11: the last value written, bits 3:0); a lane is
 # exported once one of them ran for it.  The lane's sample mask is r6 as written before the start (the
@@ -159,7 +161,7 @@ class Machine:
     def __init__(self, words, lanes, nregs, mem, groups, packed, subgroup=False,
                  faults=None, gw=None, vary=16):
         self.words, self.lanes, self.nregs, self.groups = words, lanes, nregs, groups
-        self.cfg = dict(NREGS=nregs, PACKED=int(packed), SUBGROUP=int(subgroup))
+        self.cfg = dict(NREGS=nregs, PACKED=int(packed), SUBGROUP=int(subgroup), GHCI_MINOR=1)
         self.faults = faults
         self.mem = mem
         self.cbank = [mem.get(DATA_BASE // 4 + i, 0) for i in range(CONST_WORDS)]
@@ -274,11 +276,25 @@ class Machine:
             elif unit == A.U_DIV:
                 write(exec_m, lambda a, b, c: FP.div(op, a, b))
             elif unit == A.U_LSU:
-                if op == 0:         # lw
+                if op in (0, 4):    # lw, ld.64 (two words to rd, rd + 1)
+                    # lw.x, ld.64.x (sub 1): every EXEC lane loads; the plain
+                    # forms load in the side lanes, the others get 0.
+                    lanes_m = exec_m if f["SUB"] & 1 else side
+                    words = 2 if op == 4 else 1
+                    res = {}
                     for ln in range(32):
-                        if exec_m >> ln & 1:
-                            self.check_scratch(k, operands(ln)[0] + imm)
-                    write(exec_m, lambda a, b, c: self.rd32(a + imm))
+                        if not exec_m >> ln & 1:
+                            continue
+                        res[ln] = [0] * words
+                        if lanes_m >> ln & 1:
+                            addr = operands(ln)[0] + imm
+                            for i in range(words):
+                                self.check_scratch(k, addr + 4 * i)
+                                res[ln][i] = self.rd32(addr + 4 * i)
+                    if f["WRD"]:
+                        for ln, v in res.items():
+                            for i in range(words):
+                                r[rd + i][ln] = v[i]
                 elif op == 1:       # sw: lanes in order, the higher lane wins
                     # sw.x (sub 1, scratch memory): every EXEC lane, helper
                     # and killed lanes too.

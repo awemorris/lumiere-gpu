@@ -15,17 +15,18 @@
  * record (warp, group, rd, scoreboard entry, last, texsz, which quads were
  * sent, the EXEC lanes) goes to atg_su_tex_ret at once, then its quads
  * (lanes 4q..4q+3 of the group) go to the TU one per cycle, those with no
- * EXEC lane skipped.  A quad's coordinates are lane by lane {third, Dref,
- * rs2, rs1+1, rs1} (u, v, lod/bias/level, the reference of a .c form, the
- * third coordinate of a .3 form (rs1+2), else 0; texsz: rs1 = the level in
- * word 0), its tx_op the uop's TEX op bits 6:0 (the operation and its
- * modifiers), tx_off the uop's imm[11:0] (the texel offsets), its mask the
- * EXEC lanes (helper lanes included), its tag {0, warp, quad number in the
- * warp, rd}, tx_last on the last sent quad of the instruction's last
- * group.  A .c or .3 form's group comes twice (atg_su_opd): the first pass
- * is kept and the second (TEX op bit 7) brings rs1+2 on x_a and rs1+3 on
- * x_c: .3 the third coordinate and Dref (.3.c), .c alone Dref (x_a); the
- * record is pushed then.  The return half
+ * live (side-effect) lane skipped.  A quad's coordinates are lane by lane
+ * {third, Dref, rs2, rs1+1, rs1} (u, v, lod/bias/level, the reference of a
+ * .c form, the third coordinate of a .3 form (rs1+2), else 0; texsz: rs1 =
+ * the level in word 0), its tx_op the uop's TEX op bits 6:0 (the operation
+ * and its modifiers), tx_off the uop's imm[11:0] (the texel offsets), its
+ * mask the EXEC lanes (helper and killed lanes included; a texf without .x
+ * sends the live lanes only; a lane that is not sent gets 0), its tag {0,
+ * warp, quad number in the warp, rd}, tx_last on the last sent quad of the
+ * instruction's last group.  A .c or .3 form's group comes twice
+ * (atg_su_opd): the first pass is kept and the second (TEX op bit 7)
+ * brings rs1+2 on x_a and rs1+3 on x_c: .3 the third coordinate and Dref
+ * (.3.c), .c alone Dref (x_a); the record is pushed then.  The return half
  * (atg_su_tex_ret) gathers the returned quads, in request order, into
  * lane groups and writes rd..rd+3 (texsz: rd).
  *
@@ -141,6 +142,7 @@ wire three = x_uop[ATG_UOP_THREE];	/* a .3 form (atg_su_dec) */
 wire wide = cform || three;	/* two operand passes */
 	wire is_texf = x_uop[ATG_UOP_OP +: 2] == 2'd2;
 wire is_texsz = x_uop[ATG_UOP_OP +: 2] == 2'd3;
+	wire texf_live = is_texf && !x_uop[ATG_UOP_OP + ATG_TEX_FETCHX];	/* texf without .x */
 wire rmode = x_uop[ATG_UOP_SUB + 4];	/* w1[21] Register mode (.idx) */
 wire rmode_pass = rmode && !is_texsz;
 wire [NPHYS-1:0] exec = x_mask[NPHYS-1:0];
@@ -171,8 +173,8 @@ reg [15:0] rm_xa, rm_xb;
 
 	/* Helper & killed lane fault suppression (§5.12):
 	 * - Skip any quad with no live (side = EXEC & COV & ~KILL) lanes.
-	 * - For texf/texsz (no derivatives), mask tx_mask to side so helper/killed lanes never fetch/fault.
-	 * - For texl/texb/texg/texqlod, keep EXEC lanes in live quads for quad derivatives. */
+	 * - A texf without .x takes the side lanes, so its helper/killed lanes never fetch or fault.
+	 * - texf.x, texsz, texl, texb, texg and texqlod keep the EXEC lanes of live quads. */
 reg [NQ-1:0] qm;
 reg [QW-1:0] ql;
 	reg [NPHYS-1:0] send_lanes;
@@ -184,7 +186,7 @@ reg [QW-1:0] ql;
 			qm[i] = side[4*i +: 4] != 4'd0;
 			if (qm[i]) begin
 				ql = i[QW-1:0];
-				send_lanes[4*i +: 4] = (is_texf || is_texsz) ? side[4*i +: 4] : exec[4*i +: 4];
+				send_lanes[4*i +: 4] = texf_live ? side[4*i +: 4] : exec[4*i +: 4];
 			end
 		end
 	end
