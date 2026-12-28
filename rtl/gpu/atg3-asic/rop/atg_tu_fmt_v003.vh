@@ -79,7 +79,8 @@ function [12:0] tu_fcls_v3;
 		tf_v  = tf_f[7:0];
 		tf_i  = atg_fmt_info_v3(tf_v);
 		tf_ft = atg_fmt_feat_v3(tf_v, en_etc, en_bc, 1'b1, en_astc, en_astc_hdr,
-		                        en_ycbcr, 1'b1, 1'b1, 1'b1, 1'b1, 1'b1, 1'b1, 1'b1, 1'b1);
+		                        en_ycbcr, 1'b1, 1'b1, 1'b1, 1'b1, 1'b1, 1'b1, 1'b1, 1'b1,
+		                        1'b1, 1'b1);
 		tf_lc = tf_l[3:2] != 2'd0 ? 2'd0 : tf_l[1:0];
 		tf_p  = tf_i[5:1] == 5'd1 ? 3'd0 : tf_i[5:1] == 5'd2 ? 3'd1 : tf_i[5:1] == 5'd8 ? 3'd3 :
 			tf_i[5:1] == 5'd16 ? 3'd4 : 3'd2;

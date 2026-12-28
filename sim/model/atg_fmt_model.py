@@ -58,6 +58,8 @@ and its value in the testbench):
   fmt_depth16        HAS_D16                                       0    1
   fmt_depth24_s8     HAS_D24S8                                     1    1
   fmt_depth32f       HAS_D32F                                      0    1
+  fmt_depth32f_s8    HAS_D32S8                                     0    1
+  fmt_stencil8       HAS_S8                                        0    1
   rop_stencil        HAS_STENCIL (the board top: ROP_STENCIL=1)    1    1
   rop_fblend         HAS_FBLEND                                    0    1
   rop_pack           HAS_ROP_PACK                                  0    1
@@ -610,8 +612,8 @@ def depth_records(model, rng, full, lines):
 BOARD = dict(ghci_minor=0, has_su=1, has_vf=1, has_tu=1, has_rop=1, has_disp=1, has_blt=1,
              tu_ffilt=0, tu_bilinear=0, tu_bc=0, tu_etc2=0, astc=0, astc_hdr=0,
              sampler_minmax=0, sampler_ycbcr=0, fmt_srgb=1,
-             fmt_rgb565=0, fmt_depth16=0, fmt_depth24_s8=1, fmt_depth32f=0, rop_stencil=1,
-             rop_fblend=0, rop_pack=0, texel_buffer=0, opt_storage_image=0, dc_fixed_vga=1)
+             fmt_rgb565=0, fmt_depth16=0, fmt_depth24_s8=1, fmt_depth32f=0,
+             fmt_depth32f_s8=0, fmt_stencil8=0, rop_stencil=1, rop_fblend=0, rop_pack=0, texel_buffer=0, opt_storage_image=0, dc_fixed_vga=1)
 ALL = dict({k: 1 for k in BOARD}, dc_fixed_vga=0)
 CONFIGS = [BOARD, ALL]	# the number of a record: 0 board, 1 all
 

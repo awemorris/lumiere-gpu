@@ -443,6 +443,14 @@ module atg_top_caps_harness #(
 			check_word(32 + i, mem.peek32(TARGET + (32 + i) * 4), exp_fmt_val);
 		end
 
+		/* Optional polygon mode, S8 (0x73), and D32S8 (0x75) are disabled by default */
+		check_word(32 + 8'h73, mem.peek32(TARGET + (32 + 8'h73) * 4), 32'd0);
+		check_word(32 + 8'h75, mem.peek32(TARGET + (32 + 8'h75) * 4), 32'd0);
+		if (mem.peek32(TARGET + 18 * 4) & 32'h02000000) begin
+			errors = errors + 1;
+			$display("FAIL %0s: word 18 bit 25 must be 0, got 0x%08h", NAME, mem.peek32(TARGET + 18 * 4));
+		end
+
 		for (i = 0; i < 16; i = i + 1)
 			sc1_words[i] = mem.peek32(TARGET + i * 4);
 
@@ -584,6 +592,287 @@ module atg_top_caps_harness #(
 	end
 endmodule
 
+module atg_top_caps_v11_harness (
+	input wire clk,
+	input wire start,
+	output reg finished,
+	output integer errors
+);
+	`include "ghci_regs.vh"
+
+	localparam LINE_BYTES = 32;
+	localparam LINE_SHIFT = 5;
+	localparam DATA_W = 256;
+	localparam RING   = 32'h00004000;
+	localparam FENCES = 32'h00008000;
+	localparam TARGET = 32'h00002000;
+
+	reg rst_n = 1'b0;
+
+	reg [16:0] h_awaddr = 0;
+	reg [3:0] h_awid = 0;
+	reg h_awvalid = 1'b0;
+	wire h_awready;
+	reg [63:0] h_wdata = 0;
+	reg [7:0] h_wstrb = 0;
+	reg h_wlast = 1'b0;
+	reg h_wvalid = 1'b0;
+	wire h_wready;
+	wire [3:0] h_bid;
+	wire [1:0] h_bresp;
+	wire h_bvalid;
+	reg h_bready = 1'b0;
+	reg [16:0] h_araddr = 0;
+	reg [3:0] h_arid = 0;
+	reg [7:0] h_arlen = 0;
+	reg h_arvalid = 1'b0;
+	wire h_arready;
+	wire [63:0] h_rdata;
+	wire [3:0] h_rid;
+	wire [1:0] h_rresp;
+	wire h_rlast;
+	wire h_rvalid;
+	reg h_rready = 1'b0;
+	wire irq;
+
+	wire [63:0] awaddr, araddr;
+	wire [7:0] awlen, arlen;
+	wire [2:0] awsize, arsize, awprot, arprot;
+	wire [1:0] awburst, arburst, bresp, rresp;
+	wire [3:0] awcache, arcache;
+	wire awvalid, awready, wlast, wvalid, wready, bvalid, bready;
+	wire arvalid, arready, rlast, rvalid, rready;
+	wire [DATA_W-1:0] wdata, rdata;
+	wire [DATA_W/8-1:0] wstrb;
+	wire m_awid, m_bid, m_arid, m_rid;
+
+	reg [15:0] ar_id_q = 0;
+	reg [3:0] ar_id_wp = 0, ar_id_rp = 0;
+	reg [15:0] aw_id_q = 0;
+	reg [3:0] aw_id_wp = 0, aw_id_rp = 0;
+
+	always @(posedge clk) begin
+		if (!rst_n) begin
+			ar_id_wp <= 4'd0;
+			ar_id_rp <= 4'd0;
+			aw_id_wp <= 4'd0;
+			aw_id_rp <= 4'd0;
+		end else begin
+			if (arvalid && arready) begin
+				ar_id_q[ar_id_wp] <= m_arid;
+				ar_id_wp <= ar_id_wp + 1'b1;
+			end
+			if (rvalid && rready && rlast) begin
+				ar_id_rp <= ar_id_rp + 1'b1;
+			end
+			if (awvalid && awready) begin
+				aw_id_q[aw_id_wp] <= m_awid;
+				aw_id_wp <= aw_id_wp + 1'b1;
+			end
+			if (bvalid && bready) begin
+				aw_id_rp <= aw_id_rp + 1'b1;
+			end
+		end
+	end
+	assign m_rid = ar_id_q[ar_id_rp];
+	assign m_bid = aw_id_q[aw_id_rp];
+
+	atg_top #(
+		.GCLK_HZ(32'd200000000),
+		.S_ID_W(4),
+		.S_LEN_W(8),
+		.LINE_BYTES(LINE_BYTES),
+		.LINE_SHIFT(LINE_SHIFT),
+		.DATA_W(DATA_W),
+		.LOCAL_BASE(32'h80000000),
+		.LOCAL_BYTES(32'd0),
+		.WINDOW_BYTES(32'h04000000),
+		.HOST_LIMIT(32'h80000000),
+		.APERTURE_BASE_INIT(32'd0),
+		.APERTURE_LIMIT_INIT(32'hC0000000),
+		.HAS_CPU(0),
+		.NSU(0),
+		.HAS_VF(1),
+		.HAS_RX(1),
+		.HAS_TU(0),
+		.HAS_ROP(1),
+		.HAS_DISP(0),
+		.HAS_BLT(1),
+		.HAS_L2(0),
+		.HAS_PROT(0),
+		.ROP_STENCIL(1),
+		.ROP_ENABLE_DEPTH32F(1),
+		.ROP_ENABLE_DEPTH24_S8(1),
+		.MS4(0),
+		.MRT_COUNT(4'd1),
+		.ENABLE_EDS(1),
+		.ENABLE_DISPATCH_BASE(1),
+		.ENABLE_TEXEL_BUFFER(1),
+		.ENABLE_OPT_STORAGE_IMAGE(1),
+		.ENABLE_SYNC2(1),
+		.ENABLE_DYNAMIC_RENDERING(1),
+		.ENABLE_SEPARATE_DS_LAYOUTS(1),
+		.ENABLE_ASTC(0),
+		.ENABLE_ASTC_HDR(0),
+		.ENABLE_SAMPLER_YCBCR(0)
+	) dut (
+		.clk(clk), .rst_n(rst_n), .irq(irq), .mem_ready(1'b1),
+		.win_en(),
+		.s_awaddr(h_awaddr), .s_awid(h_awid), .s_awvalid(h_awvalid), .s_awready(h_awready),
+		.s_wdata(h_wdata), .s_wstrb(h_wstrb), .s_wlast(h_wlast), .s_wvalid(h_wvalid),
+		.s_wready(h_wready), .s_bid(h_bid), .s_bresp(h_bresp), .s_bvalid(h_bvalid),
+		.s_bready(h_bready), .s_araddr(h_araddr), .s_arid(h_arid), .s_arlen(h_arlen),
+		.s_arvalid(h_arvalid), .s_arready(h_arready), .s_rdata(h_rdata), .s_rid(h_rid),
+		.s_rresp(h_rresp), .s_rlast(h_rlast), .s_rvalid(h_rvalid), .s_rready(h_rready),
+		.m_awid(m_awid), .m_bid(m_bid), .m_arid(m_arid), .m_rid(m_rid),
+		.m_awaddr(awaddr), .m_awlen(awlen), .m_awsize(awsize), .m_awburst(awburst),
+		.m_awcache(awcache), .m_awprot(awprot), .m_awvalid(awvalid), .m_awready(awready),
+		.m_wdata(wdata), .m_wstrb(wstrb), .m_wlast(wlast), .m_wvalid(wvalid),
+		.m_wready(wready), .m_bresp(bresp), .m_bvalid(bvalid), .m_bready(bready),
+		.m_araddr(araddr), .m_arlen(arlen), .m_arsize(arsize), .m_arburst(arburst),
+		.m_arcache(arcache), .m_arprot(arprot), .m_arvalid(arvalid), .m_arready(arready),
+		.m_rdata(rdata), .m_rresp(rresp), .m_rlast(rlast), .m_rvalid(rvalid),
+		.m_rready(rready),
+		.xr_wr(), .xr_waddr(), .xr_wdata(), .xr_wstrb(), .xr_rd(), .xr_raddr(),
+		.xr_rdata(32'd0),
+		.x_req_valid(1'b0), .x_req_ready(), .x_req_write(1'b0),
+		.x_req_line({(32-LINE_SHIFT){1'b0}}),
+		.x_req_be({LINE_BYTES{1'b0}}),
+		.x_req_wdata({DATA_W{1'b0}}),
+		.x_req_tag(8'd0),
+		.x_rsp_valid(), .x_rsp_write(), .x_rsp_tag(), .x_rsp_rdata(), .x_rsp_error(),
+		.x_vsync(1'b0),
+		.pclk(1'b0), .prst_n(1'b0), .scl_i(1'b1), .sda_i(1'b1),
+		.j_wr(1'b0), .j_waddr(17'd0), .j_wdata(32'd0), .j_wstrb(4'd0), .j_rd(1'b0),
+		.j_raddr(17'd0), .j_rdata(), .j_busy()
+	);
+
+	axi_mem #(.DATA_W(DATA_W), .MEM_BYTES(1 << 19), .READ_EARLY(1), .SEED(1)) mem (
+		.clk(clk), .rst_n(rst_n),
+		.awaddr(awaddr[31:0]), .awlen(awlen), .awsize(awsize), .awburst(awburst),
+		.awvalid(awvalid), .awready(awready), .wdata(wdata), .wstrb(wstrb),
+		.wlast(wlast), .wvalid(wvalid), .wready(wready), .bresp(bresp),
+		.bvalid(bvalid), .bready(bready), .araddr(araddr[31:0]), .arlen(arlen),
+		.arsize(arsize), .arburst(arburst), .arvalid(arvalid), .arready(arready),
+		.rdata(rdata), .rresp(rresp), .rlast(rlast), .rvalid(rvalid), .rready(rready)
+	);
+
+	integer seed = 1;
+	`include "axi_host.vh"
+
+	task check_word;
+		input integer word_idx;
+		input [31:0] got;
+		input [31:0] want;
+		begin
+			if (got !== want) begin
+				errors = errors + 1;
+				$display("FAIL v11: word %0d got 0x%08h, expected 0x%08h", word_idx, got, want);
+			end
+		end
+	endtask
+
+	integer i, wp, to_cnt;
+	reg [31:0] val, dw18;
+
+	initial begin
+		finished = 1'b0;
+		errors = 0;
+		wait(start);
+
+		$display("=== atg_top_caps_v11_harness: GHCI 1.1 disabled options check ===");
+		rst_n <= 1'b0;
+		#50;
+		rst_n <= 1'b1;
+		#50;
+
+		host_write(GHCI_REG_CTRL, (1 << GHCI_CTRL_RESET));
+		#50;
+		host_write(GHCI_REG_CTRL, 32'd0);
+		#100;
+		to_cnt = 0;
+		host_read(GHCI_REG_CTRL, val);
+		while (val[GHCI_CTRL_RESET] && to_cnt < 2000) begin
+			#50;
+			host_read(GHCI_REG_CTRL, val);
+			to_cnt = to_cnt + 1;
+		end
+		host_write(GHCI_REG_RING_BASE_LO, RING);
+		host_write(GHCI_REG_RING_BASE_HI, 32'd0);
+		host_write(GHCI_REG_RING_SIZE,    32'h00010000);
+		host_write(GHCI_REG_RING_WPTR,    32'd0);
+		host_write(GHCI_REG_CTRL, (1 << GHCI_CTRL_RUN) | (1 << GHCI_CTRL_IRQ_GLOBAL));
+		host_write(GHCI_REG_IRQ_ENABLE, (1 << GHCI_IRQ_FAULT) | (1 << GHCI_IRQ_FENCE));
+		host_write(GHCI_REG_FAULT_INFO, 32'hFFFFFFFF);
+		host_write(GHCI_REG_IRQ_STATUS, 32'hFFFFFFFF);
+
+		for (i = 0; i < 2048; i = i + 4)
+			mem.poke32(TARGET + i, 32'hDEADBEEF);
+		mem.poke32(FENCES, 32'd0);
+
+		wp = 0;
+		mem.poke32(RING + wp * 4, 32'h00000515); wp = wp + 1;
+		mem.poke32(RING + wp * 4, TARGET);       wp = wp + 1;
+		mem.poke32(RING + wp * 4, 32'd0);        wp = wp + 1;
+		mem.poke32(RING + wp * 4, 32'd2048);     wp = wp + 1;
+		mem.poke32(RING + wp * 4, 32'd0);        wp = wp + 1;
+
+		mem.poke32(RING + wp * 4, 32'h00000633); wp = wp + 1;
+		mem.poke32(RING + wp * 4, FENCES);       wp = wp + 1;
+		mem.poke32(RING + wp * 4, 32'd0);        wp = wp + 1;
+		mem.poke32(RING + wp * 4, 32'hA5A50011); wp = wp + 1;
+		mem.poke32(RING + wp * 4, 32'd0);        wp = wp + 1;
+		mem.poke32(RING + wp * 4, 32'h00000003); wp = wp + 1;
+
+		host_write(GHCI_REG_RING_WPTR, wp);
+
+		to_cnt = 0;
+		while (mem.peek32(FENCES) !== 32'hA5A50011 && to_cnt < 20000) begin
+			#50;
+			to_cnt = to_cnt + 1;
+		end
+		if (mem.peek32(FENCES) !== 32'hA5A50011) begin
+			errors = errors + 1;
+			$display("FAIL v11: Timeout waiting for CMD_FENCE");
+		end else begin
+			check_word(0, mem.peek32(TARGET + 0 * 4), 32'h50414347);
+			check_word(1, mem.peek32(TARGET + 1 * 4), 32'h02000002);
+			check_word(17, mem.peek32(TARGET + 17 * 4), 32'd160);
+			dw18 = mem.peek32(TARGET + 18 * 4);
+			if (dw18 == 32'd0) begin
+				errors = errors + 1;
+				$display("FAIL v11: word 18 expected non-zero in GHCI 1.1");
+			end
+			if (dw18[25] !== 1'b0) begin
+				errors = errors + 1;
+				$display("FAIL v11: word 18 bit 25 expected 0, got 0x%08h", dw18);
+			end
+			if (dw18[31:26] !== 6'd0) begin
+				errors = errors + 1;
+				$display("FAIL v11: word 18[31:26] expected 0, got 0x%08h", dw18);
+			end
+			check_word(32 + 8'h73, mem.peek32(TARGET + (32 + 8'h73) * 4), 32'd0);
+			check_word(32 + 8'h75, mem.peek32(TARGET + (32 + 8'h75) * 4), 32'd0);
+			check_word(192 + 2 * 8'h73,     mem.peek32(TARGET + (192 + 2 * 8'h73) * 4),     32'd0);
+			check_word(192 + 2 * 8'h73 + 1, mem.peek32(TARGET + (192 + 2 * 8'h73 + 1) * 4), 32'd0);
+			check_word(192 + 2 * 8'h75,     mem.peek32(TARGET + (192 + 2 * 8'h75) * 4),     32'd0);
+			check_word(192 + 2 * 8'h75 + 1, mem.peek32(TARGET + (192 + 2 * 8'h75 + 1) * 4), 32'd0);
+			if (mem.peek32(TARGET + (32 + 8'h72) * 4) === 32'd0) begin
+				errors = errors + 1;
+				$display("FAIL v11: FMT[0x72] D32F expected non-zero");
+			end
+			if (mem.peek32(TARGET + (32 + 8'h74) * 4) === 32'd0) begin
+				errors = errors + 1;
+				$display("FAIL v11: FMT[0x74] D24S8 expected non-zero");
+			end
+			if (errors == 0)
+				$display("PASS v11: GHCI 1.1 dw18[25]=0 and FMT/FMT2[0x73,0x75]=0 verified");
+		end
+
+		finished = 1'b1;
+	end
+endmodule
+
 module atg_top_caps_tb;
 	reg clk = 1'b0;
 	always #5 clk = !clk;
@@ -595,6 +884,14 @@ module atg_top_caps_tb;
 	reg start_kc = 1'b0;
 	wire done_kc;
 	wire [31:0] err_kc;
+
+	reg start_v11 = 1'b0;
+	wire done_v11;
+	wire [31:0] err_v11;
+
+	wire clk_def = clk & start_def;
+	wire clk_kc  = clk & start_kc;
+	wire clk_v11 = clk & start_v11;
 
 	atg_top_caps_harness #(
 		.LINE_BYTES(32),
@@ -613,7 +910,7 @@ module atg_top_caps_tb;
 		.MS4(0),
 		.MRT_COUNT(1)
 	) harness_def (
-		.clk(clk),
+		.clk(clk_def),
 		.start(start_def),
 		.finished(done_def),
 		.errors(err_def)
@@ -644,27 +941,44 @@ module atg_top_caps_tb;
 		.HAS_ROP_PACK(1),
 		.HAS_ETC(1)
 	) harness_kc (
-		.clk(clk),
+		.clk(clk_kc),
 		.start(start_kc),
 		.finished(done_kc),
 		.errors(err_kc)
 	);
 
+	atg_top_caps_v11_harness harness_v11 (
+		.clk(clk_v11),
+		.start(start_v11),
+		.finished(done_v11),
+		.errors(err_v11)
+	);
+
 	initial begin
 		#20;
+		@(negedge clk);
 		start_def <= 1'b1;
 		wait(done_def);
+		@(negedge clk);
 		start_def <= 1'b0;
 		#50;
+		@(negedge clk);
 		start_kc <= 1'b1;
 		wait(done_kc);
+		@(negedge clk);
 		start_kc <= 1'b0;
 		#50;
+		@(negedge clk);
+		start_v11 <= 1'b1;
+		wait(done_v11);
+		@(negedge clk);
+		start_v11 <= 1'b0;
+		#50;
 
-		if (err_def == 0 && err_kc == 0) begin
+		if (err_def == 0 && err_kc == 0 && err_v11 == 0) begin
 			$display("PASS atg_top_caps");
 		end else begin
-			$display("FAIL atg_top_caps: default errors=%0d, kc705 errors=%0d", err_def, err_kc);
+			$display("FAIL atg_top_caps: default errors=%0d, kc705 errors=%0d, v11 errors=%0d", err_def, err_kc, err_v11);
 		end
 		$finish;
 	end
