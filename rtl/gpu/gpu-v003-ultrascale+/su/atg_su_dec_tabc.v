@@ -46,7 +46,6 @@ module atg_su_dec_tabc #(
 	output reg side,
 	output reg need_pk,
 	output reg need_sg,
-	output reg need_sa,
 	output reg tex	/* texl/texb/texf: four destinations */
 );
 `include "atg_su_uop.vh"
@@ -139,7 +138,8 @@ module atg_su_dec_tabc #(
 		3'd0: def_c3 = (fmt2 == 2'd0) && sub_z;
 		3'd1: def_c3 = f7_0 && sub_le3;
 		3'd2: def_c3 = f7_0 && (sub_z || ((GHCI_MINOR != 0) && (sub == 5'd1)));
-		3'd5, 3'd6: def_c3 = f7_0 && sub_z;
+		3'd5: def_c3 = f7_0 && sub_z;
+		3'd6: def_c3 = 1'b0;
 		3'd3: def_c3 = f7_0 && sub_le6;
 		3'd4: def_c3 = f7_0 && sub_le1;
 		default: def_c3 = f7_0 && sub_z;
@@ -160,7 +160,6 @@ module atg_su_dec_tabc #(
 		side = 1'b0;
 		need_pk = 1'b0;
 		need_sg = 1'b0;
-		need_sa = 1'b0;
 		tex = 1'b0;
 		case (opc)
 		7'b0001011: begin	/* custom-0: memory, synchronisation */
@@ -430,12 +429,6 @@ module atg_su_dec_tabc #(
 				use1 = 1'b1;
 				wrd = 1'b1;
 				need_sg = 1'b1;
-			end
-			3'd6: begin
-				unit = ATG_UNIT_RQ;
-				op = ATG_RQ_SACTL;
-				use1 = 1'b1;
-				need_sa = 1'b1;
 			end
 			default: ;	/* nop */
 			endcase

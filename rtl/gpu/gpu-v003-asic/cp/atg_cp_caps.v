@@ -130,7 +130,6 @@ module atg_cp_caps #(
 	parameter [15:0] MAX_SESSIONS = 16'd0,
 	parameter HAS_CPU = 0,
 	parameter HAS_DBG = 0,
-	parameter HAS_SA = 0,
 	parameter HAS_BOOT_DISP = 0,
 	parameter [10:0] XCAP_MASK = 11'd0,
 	parameter [31:0] PERF_SRC = 32'hFFFF0801,
@@ -377,8 +376,7 @@ module atg_cp_caps #(
 		(HAS_DBG != 0 ? 11'h002 : 11'h000) |
 		((LOCAL_BYTES != 32'd0 || HOST_LIMIT != 32'd0) ? 11'h080 : 11'h000) |
 		11'h200 |
-		(HAS_PROT_EFF ? 11'h100 : 11'h000) |
-		(HAS_SA != 0 ? 11'h040 : 11'h000)
+		(HAS_PROT_EFF ? 11'h100 : 11'h000)
 	);
 	wire [31:0] calc_extcap_present = {20'd0, eff_xcap, 1'b0};
 

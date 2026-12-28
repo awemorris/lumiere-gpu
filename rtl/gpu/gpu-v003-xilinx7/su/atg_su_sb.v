@@ -8,14 +8,14 @@
 /*
  * atg_su_sb: The issue stage with the per-warp scoreboard (design
  * §3.1.1): checks the operand ranges of an instruction against the warp's
- * outstanding long operations, the wait counters, rq and write-back
+ * outstanding long operations, the wait counters and write-back
  * stalls; issues to atg_su_opd with an entry, or replays.
  *
  * u_* (one instruction at a time, from atg_su_dec) ends in one of:
  *   - issue (i_valid && i_ready): fb kind 0, or 1 for a branch/end/bar;
  *   - replay (fb kind 2, no issue): a long hazard (an operand range meets a
  *     scoreboard entry), no free entry, a counter not low enough for
- *     wait/fence/end, rq; atg_su_sched fetches the pc again after wake;
+ *     wait/fence/end; atg_su_sched fetches the pc again after wake;
  *   - consumed without issue: nop, a satisfied wait (fb 0), ILL (fault, fb 1);
  *   - hold (u_ready 0): wb_stall, atg_su_opd busy, or the short interlock.
  * The short interlock: the results of classes a and f come SHORT_LAT
@@ -71,8 +71,6 @@ input wire [WARP_W-1:0] rel_warp,
 input wire [SBE_W:0] rel_sbe,
 input wire [2:0] rel_cls,
 input wire wb_stall,
-input wire rq_empty,
-input wire rq_full,
 output wire busy,
 output wire fault,
 output wire [15:0] fault_pc,
@@ -296,7 +294,6 @@ wire is_fence = unit == ATG_UNIT_LSU && op == ATG_LSU_FENCE;
 wire is_end = unit == ATG_UNIT_EXEC && op == ATG_EXEC_END;
 wire is_nop = unit == ATG_UNIT_NONE;
 wire need_e = is_long && wrd;
-wire rq_wait = (u_uop[ATG_UOP_RQS] && rq_empty) || (u_uop[ATG_UOP_RQD] && rq_full);
 wire wc_kind = unit == ATG_UNIT_EXEC && (op <= ATG_EXEC_BEXZ || op == ATG_EXEC_END ||
 		op == ATG_EXEC_BAR);
 wire short_w = (cls == ATG_CLS_A || cls == ATG_CLS_F) && dst;
@@ -438,7 +435,7 @@ wire        pipe_wc_kind_st3;
 
 	wire hz_long_s2 = (|r_ehit_r12) || (|r_ehit_r345) || (|r_ehit_w);
 	wire hz_short_s2 = (|r_f_hit_r12) || (|r_f_hit_r345w) || (|r_c_hit_r12) || (|r_c_hit_r345w);
-	wire replay_long_s2 = !ill && (hz_long_s2 || r_cnt_full || (need_e && !r_have_free) || rq_wait);
+	wire replay_long_s2 = !ill && (hz_long_s2 || r_cnt_full || (need_e && !r_have_free));
 	wire replay_eff_s2 = replay_long_s2 || ((is_fence || is_end) && r_cnt_wait);
 	wire replay_s2 = replay_long_s2 || (!is_long && r_cnt_wait);
 	wire no_issue_s2 = ill || is_nop || is_wait || replay_eff_s2;
@@ -1091,7 +1088,7 @@ wire        pipe_wc_kind_st3;
 	end
 	endgenerate
 
-wire replay_long = (FAST_REL == 0) ? pipe_replay_long : (!ill && (hz_long || cnt_full || (need_e && !have_free) || rq_wait));
+wire replay_long = (FAST_REL == 0) ? pipe_replay_long : (!ill && (hz_long || cnt_full || (need_e && !have_free)));
 wire is_cnt_dep = is_fence || is_end;
 wire replay_eff = (FAST_REL == 0) ? pipe_replay_eff : (replay_long || (is_cnt_dep && cnt_wait));
 wire replay = (FAST_REL == 0) ? pipe_replay : (replay_long || (!is_long && cnt_wait));

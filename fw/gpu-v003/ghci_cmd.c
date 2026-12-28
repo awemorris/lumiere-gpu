@@ -2769,7 +2769,6 @@ ghci_fault_poll(void)
 				if ((units & (1u << 5)) != 0u) { if (mc_cli == idx) unit = 4u; idx++; } /* TU */
 				if ((units & (1u << 4)) != 0u) { if (mc_cli == idx) unit = 5u; idx++; } /* ROP */
 				if ((units & (1u << 6)) != 0u) { if (mc_cli == idx) unit = 2u; idx++; } /* ATOM -> SU */
-				if ((units & (1u << 7)) != 0u) { if (mc_cli == idx) unit = 2u; idx++; } /* SA -> SU */
 				if (mc_cli >= idx && (units & (1u << 6)) != 0u) unit = 2u;              /* SU trunks */
 			}
 			ghci_fault_log_write(sid, va, ((st >> 1) & 0xFu) | (unit << 4) | (wr << 20));

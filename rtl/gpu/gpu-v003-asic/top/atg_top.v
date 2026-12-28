@@ -69,7 +69,6 @@ module atg_top #(
 	parameter HAS_RX = `ifdef CFG_HAS_RX (`CFG_HAS_RX != 0) `else 0 `endif,	/* rasterizer */
 	parameter HAS_TU = `ifdef CFG_HAS_TU (`CFG_HAS_TU != 0) `else 0 `endif,	/* texture unit */
 	parameter HAS_ROP = `ifdef CFG_HAS_ROP (`CFG_HAS_ROP != 0) `else 0 `endif,	/* buffer writer */
-	parameter HAS_SA = 0,	/* systolic array: reserved, 0 in v1 (design §3.9) */
 	parameter EXT_CLIENT = 0,	/* one more MC client outside (the KC705's DC), high priority */
 	parameter HAS_JTAG = 0,	/* a second register-bus master (am_jtag_regs, KC705) */
 	parameter HAS_DISP = `ifdef CFG_HAS_DISP (`CFG_HAS_DISP != 0) `else 0 `endif,
@@ -88,7 +87,6 @@ module atg_top #(
 	parameter HAS_RX = 0,	/* rasterizer */
 	parameter HAS_TU = 0,	/* texture unit */
 	parameter HAS_ROP = 0,	/* buffer writer */
-	parameter HAS_SA = 0,	/* systolic array: reserved, 0 in v1 (design §3.9) */
 	parameter EXT_CLIENT = 0,	/* one more MC client outside (the KC705's DC), high priority */
 	parameter HAS_JTAG = 0,	/* a second register-bus master (am_jtag_regs, KC705) */
 	parameter HAS_DISP = 0,	/* the display controller atg_dc, a unit of the GPU (KC705): its
@@ -662,7 +660,7 @@ module atg_top #(
 	wire [3:0] active_mmu_session;	/* forward-declared: the fabric and x_fault_tag connections below use it before the MMU block assigns it */
 	/*
 	 * MC clients: 0 CP, 1 BLT, then the present blocks in this order: CPU,
-	 * VF, TU, ROP, the atomic unit (with any SU), SA, EXT, and two per SU.
+	 * VF, TU, ROP, the atomic unit (with any SU), EXT, and two per SU.
 	 */
 	localparam HAS_ATOM = NSU > 0 ? 1 : 0;
 	/* Vulkan 1.0 core rendering (CAPS[30] and the FMT capability): every graphics block and
@@ -678,8 +676,7 @@ module atg_top #(
 	localparam C_TU = C_VF + (HAS_VF != 0 ? 1 : 0);
 	localparam C_ROP = C_TU + (HAS_TU != 0 ? 1 : 0);
 	localparam C_ATOM = C_ROP + (HAS_ROP != 0 ? 1 : 0);
-	localparam C_SA = C_ATOM + HAS_ATOM;
-	localparam C_EXT = C_SA + (HAS_SA != 0 ? 1 : 0);
+	localparam C_EXT = C_ATOM + HAS_ATOM;
 	localparam C_DC = C_EXT;	/* the DC takes the outside client's place (HAS_DISP) */
 	localparam [7:0] C_DC8 = C_DC;
 	localparam HAS_EXT = EXT_CLIENT != 0 || HAS_DISP != 0;
@@ -955,7 +952,7 @@ module atg_top #(
 	wire [31:0] st_wdata;
 	wire blt_kick;
 	wire blt_busy;
-	wire blt_busy_cp, vf_busy_cp, rx_busy_cp, tu_busy_cp, rop_busy_cp, sa_busy_cp, su_busy_cp;
+	wire blt_busy_cp, vf_busy_cp, rx_busy_cp, tu_busy_cp, rop_busy_cp, su_busy_cp;
 	wire blt_done;
 	wire blt_error;
 	wire [3:0] blt_error_kind;
@@ -1003,8 +1000,7 @@ module atg_top #(
 	localparam MMU_TU   = MMU_VF + ((HAS_VF != 0) ? 1 : 0);
 	localparam MMU_ROP  = MMU_TU + ((HAS_TU != 0) ? 1 : 0);
 	localparam MMU_ATOM = MMU_ROP + ((HAS_ROP != 0) ? 1 : 0);
-	localparam MMU_SA   = MMU_ATOM + ((HAS_ATOM != 0) ? 1 : 0);
-	localparam MMU_SU   = MMU_SA + ((HAS_SA != 0) ? 1 : 0);
+	localparam MMU_SU   = MMU_ATOM + ((HAS_ATOM != 0) ? 1 : 0);
 	localparam MMU_NCLIENTS_RAW = MMU_SU + SU_TRUNKS;
 	localparam MMU_NCLIENTS = (MMU_NCLIENTS_RAW > 0) ? MMU_NCLIENTS_RAW : 1;
 	localparam MMU_FC_W = (MMU_NCLIENTS > 8) ? 4 : 3;
@@ -1080,7 +1076,7 @@ module atg_top #(
 		.LINE_BYTES(LINE_BYTES),
 		.LINE_SHIFT(LINE_SHIFT),
 		.GCLK_HZ(GCLK_HZ),
-		.UNITS({HAS_SA != 0, NSU != 0, HAS_TU != 0, HAS_ROP != 0, HAS_RX != 0, HAS_VF != 0,
+		.UNITS({1'b0, NSU != 0, HAS_TU != 0, HAS_ROP != 0, HAS_RX != 0, HAS_VF != 0,
 			(HAS_BLT != 0), 1'b1}),
 		.HAS_CPU(HAS_CPU),
 		.HAS_DISP(HAS_DISP),
@@ -1162,7 +1158,6 @@ module atg_top #(
 		.C_TU(C_TU),
 		.C_ROP(C_ROP),
 		.C_ATOM(C_ATOM),
-		.C_SA(C_SA),
 		.C_DC(C_DC),
 		.C_SU(C_SU),
 		.RX_ENABLE_CPOLY((HAS_RX != 0) ? RX_ENABLE_CPOLY : 0),
@@ -1283,7 +1278,7 @@ module atg_top #(
 		.lc_kick(lc_kick),
 		.raw_kick(raw_kick),
 		.inv(cp_inv),
-		.busy_ext({sa_busy_cp, su_busy_cp, tu_busy_cp, rop_busy_cp, rx_busy_cp, vf_busy_cp, 1'b0, !effective_mc_unit_idle_r}),
+		.busy_ext({1'b0, su_busy_cp, tu_busy_cp, rop_busy_cp, rx_busy_cp, vf_busy_cp, 1'b0, !effective_mc_unit_idle_r}),
 		.vsync(HAS_DISP != 0 ? dc_vsync[0] : x_vsync),
 		.x_fault({tu_dt_fault, su_fault}),
 		.x_fault_kind({4'd1, su_fault_kind[3:0]}),
@@ -1297,7 +1292,7 @@ module atg_top #(
 		.hcr_wdata(hcr_wdata),
 		.hcr_wmask(hcr_wmask),
 		.hcr_ridx(hcr_ridx),
-		.x_rdata(cpu_hcr_rdata | sa_hcr_rdata | prot_hcr_rdata | mmu_hcr_rdata),
+		.x_rdata(cpu_hcr_rdata | prot_hcr_rdata | mmu_hcr_rdata),
 		.v_valid(v_valid),
 		.v_addr(v_addr),
 		.v_addr_hi(v_addr_hi),
@@ -1663,7 +1658,7 @@ module atg_top #(
 		~(HAS_CPU != 0 ? {{(NCLIENT-1){1'b0}}, 1'b1} << C_CPU : {NCLIENT{1'b0}});
 	wire prot_scrub, su_scrub_any;
 	wire [7:0] prot_fault_tag, prot_unit_tag;
-	wire units_busy = blt_busy_cp || vf_busy_cp || rx_busy_cp || rop_busy_cp || tu_busy_cp || su_busy_cp || sa_busy_cp;
+	wire units_busy = blt_busy_cp || vf_busy_cp || rx_busy_cp || rop_busy_cp || tu_busy_cp || su_busy_cp;
 	wire drain_ok = !units_busy && !(|(c_req_valid & UNIT_LEAF)) && !any_brg_inflight && mc_chk_idle && mc_unit_idle;
 
 	genvar pc;
@@ -1897,14 +1892,14 @@ module atg_top #(
 
 	/*
 	 * The blocks of design §7.6 behind their parameters.  The graphics
-	 * links (VF, RX, TU, ROP, SA) go to SU 0 only; the other SUs run
+	 * links (VF, RX, TU, ROP) go to SU 0 only; the other SUs run
 	 * compute (the work is not yet distributed over the SUs).
 	 */
 	localparam DW = SU_NPHYS * 32;
 
-	wire vf_busy, rx_busy, tu_busy, rop_busy, sa_busy, su_busy, tu_dt_fault;
+	wire vf_busy, rx_busy, tu_busy, rop_busy, su_busy, tu_dt_fault;
 	wire [63:0] tu_dt_fault_addr;
-	(* keep = "true", equivalent_register_removal = "no" *) reg blt_busy_r, vf_busy_r, rx_busy_r, tu_busy_r, rop_busy_r, sa_busy_r, su_busy_r;
+	(* keep = "true", equivalent_register_removal = "no" *) reg blt_busy_r, vf_busy_r, rx_busy_r, tu_busy_r, rop_busy_r, su_busy_r;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [1:0] blt_kick_hold, vf_kick_hold, rx_kick_hold, tu_st_hold, su_kick_hold;
 	wire tu_st_hit_cp = st_we && ((st_idx[9:8] == 2'b10) ||
 		(!st_idx[9] && (st_idx[8] ? (!st_idx[7] || (st_idx[6:4] == 3'd0)) : (st_idx[7] && (|st_idx[6:4])))));
@@ -1915,7 +1910,6 @@ module atg_top #(
 			rx_busy_r     <= 1'b0;
 			tu_busy_r     <= 1'b0;
 			rop_busy_r    <= 1'b0;
-			sa_busy_r     <= 1'b0;
 			su_busy_r     <= 1'b0;
 			blt_kick_hold <= 2'd0;
 			vf_kick_hold  <= 2'd0;
@@ -1928,7 +1922,6 @@ module atg_top #(
 			rx_busy_r     <= rx_busy;
 			tu_busy_r     <= tu_busy;
 			rop_busy_r    <= rop_busy;
-			sa_busy_r     <= sa_busy;
 			su_busy_r     <= su_busy;
 			blt_kick_hold <= {blt_kick_hold[0], blt_kick};
 			vf_kick_hold  <= {vf_kick_hold[0],  draw_kick};
@@ -1942,14 +1935,12 @@ module atg_top #(
 	assign rx_busy_cp  = rx_busy_r  || (|rx_kick_hold);
 	assign tu_busy_cp  = tu_busy_r  || (|tu_st_hold);
 	assign rop_busy_cp = rop_busy_r;
-	assign sa_busy_cp  = sa_busy_r;
 	assign su_busy_cp  = su_busy_r  || (|su_kick_hold);
 	wire su_fault;
 	wire [7:0] su_fault_kind;
 	wire [63:0] su_fault_addr;
 	wire [3:0] su_fault_stage;
 	wire su_fault_wr;
-	wire [31:0] sa_hcr_rdata;
 
 	/* VF ↔ SU 0. */
 	wire vl_req, vl_gnt, vl_we, vl_go;
@@ -2036,10 +2027,6 @@ module atg_top #(
 	wire ex_has_src1;
 	wire [166:0] ex_aux;
 	wire [127:0] ex_depth;
-	/* SU 0 ↔ SA. */
-	wire sa_push_valid, sa_push_ready, sa_pop_valid, sa_pop_ready, sa_ctl_valid;
-	wire [DW-1:0] sa_push_data, sa_pop_data;
-	wire [31:0] sa_ctl_data, sa_qstat, sa_stat, sa_qtag;
 	/* SUs ↔ the atomic unit. */
 	wire [ATOM_PORTS-1:0] su_at_valid, su_at_ready, mc_at_rsp_valid;
 	localparam integer ATOM_AW = UNIT_ADDR_W - 2;
@@ -2201,7 +2188,7 @@ module atg_top #(
 	endgenerate
 	wire [SU_STAT_PORTS*4-1:0] su_fsm_v;
 	wire [3:0] su_fsm = NSU > 0 ? su_fsm_v[3:0] : 4'd0;
-	wire [7:0] pipe_busy_mask = {blt_busy, sa_busy, su_busy, tu_busy, rop_busy, rx_busy, vf_busy, !mc_unit_idle};
+	wire [7:0] pipe_busy_mask = {blt_busy, 1'b0, su_busy, tu_busy, rop_busy, rx_busy, vf_busy, !mc_unit_idle};
 	assign diag_pipe_fsm = {pipe_busy_mask, blt_fsm, mc_fsm, su_fsm, rop_fsm, rx_fsm, vf_fsm};
 	wire unused_su_fsm = &{1'b0, su_fsm_v};
 
@@ -2480,49 +2467,6 @@ module atg_top #(
 			eds_req_valid, eds_req_xy, eds_req_smask, eds_req_sdepth, eds_req_front, eds_req_layer};
 	end
 
-	if (HAS_SA != 0) begin : g_sa
-		wire        sa_st_we_u;
-		wire [8:0]  sa_st_idx_u;
-		wire [31:0] sa_st_wdata_u;
-		wire [0:0]  sa_ctrl_u;
-		wire        sa_rst_n_u;
-		wire        unused_sa_pipe = &{1'b0, sa_ctrl_u};
-		atg_cp_st_pipe #(.IDX_W(9), .CTRL_W(1)) u_sa_st_pipe (
-			.clk(clk), .rst_n(core_rst_s1_q[17]),
-			.in_we(ust_we), .in_idx(ust_idx), .in_wdata(st_wdata), .in_ctrl(1'b0),
-			.out_we(sa_st_we_u), .out_idx(sa_st_idx_u), .out_wdata(sa_st_wdata_u), .out_ctrl(sa_ctrl_u),
-			.out_rst_n(sa_rst_n_u)
-		);
-
-		atg_sa #(.ADDR_W(UNIT_ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT), .NPHYS(SU_NPHYS)) sa (
-			.clk(clk), .rst_n(sa_rst_n_u), .st_we(sa_st_we_u), .st_idx(sa_st_idx_u), .st_wdata(sa_st_wdata_u),
-			.hcr_we(hcr_we), .hcr_widx(hcr_widx), .hcr_wdata(hcr_wdata), .hcr_wmask(hcr_wmask),
-			.hcr_ridx(hcr_ridx), .hcr_rdata(sa_hcr_rdata),
-			.push_valid(sa_push_valid), .push_ready(sa_push_ready), .push_data(sa_push_data),
-			.pop_valid(sa_pop_valid), .pop_ready(sa_pop_ready), .pop_data(sa_pop_data),
-			.ctl_valid(sa_ctl_valid), .ctl_data(sa_ctl_data),
-			.qstat(sa_qstat), .sastat(sa_stat), .qtag(sa_qtag), .busy(sa_busy),
-			.req_valid(u_req_valid[C_SA]), .req_ready(u_req_ready[C_SA]),
-			.req_write(u_req_write[C_SA]), .req_line(u_req_line[C_SA*UNIT_LA_W +: UNIT_LA_W]),
-			.req_be(u_req_be[C_SA*LINE_BYTES +: LINE_BYTES]),
-			.req_wdata(u_req_wdata[C_SA*LINE_BITS +: LINE_BITS]),
-			.req_tag(u_req_tag[C_SA*8 +: 8]),
-			.rsp_valid(u_rsp_valid[C_SA]), .rsp_write(u_rsp_write[C_SA]), .rsp_tag(u_rsp_tag[C_SA*8 +: 8]),
-			.rsp_rdata(u_rsp_rdata[C_SA*LINE_BITS +: LINE_BITS]), .rsp_error(u_rsp_error[C_SA])
-		);
-	end else begin : g_no_sa
-		assign sa_busy = 1'b0;
-		assign sa_hcr_rdata = 32'd0;
-		assign sa_push_ready = 1'b0;
-		assign sa_pop_valid = 1'b0;
-		assign sa_pop_data = {DW{1'b0}};
-		assign sa_qstat = 32'd0;
-		assign sa_stat = 32'd0;
-		assign sa_qtag = 32'd0;
-		wire unused_sa = &{1'b0, sa_push_valid, sa_push_data, sa_pop_ready, sa_ctl_valid,
-			sa_ctl_data};
-	end
-
 	wire dc_urgent, dc_panic;
 
 	if (HAS_DISP != 0) begin : g_dc
@@ -2720,10 +2664,9 @@ module atg_top #(
 		wire s_mesh_valid, s_mesh_last;
 		wire [701:0] s_mesh_tri;
 		wire [15:0] s_mesh_id;
-		wire s_sa_push_valid, s_sa_pop_ready, s_sa_ctl_valid;
 		wire [SU_WARP_W-1:0] s_vl_slot, s_fl_slot;
 		wire [7:0] s_vl_ptbase, s_pt_done;
-		wire [31:0] s_pt_rdata, s_ex_xy, s_sa_ctl_data;
+		wire [31:0] s_pt_rdata, s_ex_xy;
 		wire [7:0] s_tx_op;
 		wire [15:0] s_tx_slot, s_tx_samp_slot; wire [3:0] s_tx_mask, s_ex_mask;
 		wire s_tx_vs, s_tx_cs;
@@ -2734,7 +2677,6 @@ module atg_top #(
 		wire s_ex_has_src1;
 		wire [127:0] s_ex_depth;
 		wire [166:0] s_ex_aux;
-		wire [DW-1:0] s_sa_push_data;
 		wire g0 = k == 0;
 		wire        su_st_we_u;
 		wire [8:0]  su_st_idx_u;
@@ -2755,7 +2697,7 @@ module atg_top #(
 			.NPHYS(SU_NPHYS), .NWARPS(SU_NWARPS), .WARP_W(SU_WARP_W), .GRP_W(SU_GRP_W),
 			.NREGS(SU_NREGS), .SB_ENTRIES(SU_SB_ENTRIES), .SBE_W(SU_SBE_W), .NSU(NSU),
 			.SU_INDEX(k), .FRAG_RESERVE(SU_FRAG_RESERVE), .PACKED(SU_PACKED),
-			.PK_SHARED(SU_PK_SHARED), .SUBGROUP(SU_SUBGROUP), .HAS_SA(0), .MS4((HAS_RX != 0 && HAS_ROP != 0) ? MS4 : 0),
+			.PK_SHARED(SU_PK_SHARED), .SUBGROUP(SU_SUBGROUP), .MS4((HAS_RX != 0 && HAS_ROP != 0) ? MS4 : 0),
 			.HAS_MESH((HAS_VF != 0 && HAS_RX != 0 && HAS_ROP != 0) ? HAS_MESH : 0),
 			.LDS_BYTES(SU_LDS_BYTES), .PT_ENTRIES(SU_PT_ENTRIES), .VARY_WORDS(SU_VARY_WORDS),
 			.ADDR_W(UNIT_ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
@@ -2830,11 +2772,6 @@ module atg_top #(
 			.at_valid(su_at_valid[k]), .at_stage(su_at_stage[k*2 +: 2]), .at_ready(su_at_ready[k]), .at_op(su_at_op[k*4 +: 4]),
 			.at_addr(su_at_addr[k*ATOM_AW +: ATOM_AW]), .at_a(su_at_a[k*32 +: 32]), .at_b(su_at_b[k*32 +: 32]),
 			.at_rsp_valid(at_rsp_valid[k]), .at_old(at_old), .at_error(at_error),
-			.sa_push_valid(s_sa_push_valid), .sa_push_ready(g0 && sa_push_ready),
-			.sa_push_data(s_sa_push_data), .sa_pop_valid(g0 && sa_pop_valid),
-			.sa_pop_ready(s_sa_pop_ready), .sa_pop_data(sa_pop_data),
-			.sa_ctl_valid(s_sa_ctl_valid), .sa_ctl_data(s_sa_ctl_data),
-			.sa_qstat(sa_qstat), .sa_stat(sa_stat), .sa_qtag(sa_qtag),
 			.busy(su_busy_v[k]), .fault(su_fault_v[k]),
 			.scrub(su_scrub_u), .scrub_busy(su_scrub_v[k]),
 			.fault_kind(su_fault_kind_v[k*8 +: 8]),
@@ -2879,18 +2816,12 @@ module atg_top #(
 		assign su_ex_aux_v[k*167 +: 167] = s_ex_aux;
 
 		if (k == 0) begin : g_su0
-			assign sa_push_valid = s_sa_push_valid;
-			assign sa_push_data = s_sa_push_data;
-			assign sa_pop_ready = s_sa_pop_ready;
-			assign sa_ctl_valid = s_sa_ctl_valid;
-			assign sa_ctl_data = s_sa_ctl_data;
 			assign su_mesh_valid = s_mesh_valid;
 			assign su_mesh_tri = s_mesh_tri;
 			assign su_mesh_last = s_mesh_last;
 			assign su_mesh_id = s_mesh_id;
 		end else begin : g_sun
-			wire unused_sun = &{1'b0, s_sa_push_valid, s_sa_push_data, s_sa_pop_ready,
-				s_sa_ctl_valid, s_sa_ctl_data, s_mesh_valid, s_mesh_last, s_mesh_tri, s_mesh_id};
+			wire unused_sun = &{1'b0, s_mesh_valid, s_mesh_last, s_mesh_tri, s_mesh_id};
 		end
 		wire unused_slots = &{1'b0, s_vl_slot, s_fl_slot};
 	end
@@ -3588,10 +3519,6 @@ module atg_top #(
 			.at_stage(su_at_stage[1:0]), .at_rsp_valid(at_rsp_valid[0]), .at_old(at_old), .at_error(at_error), \
 			.su0_mesh_valid(su_mesh_valid), .su0_mesh_ready(su_mesh_ready), .su0_mesh_tri(su_mesh_tri), \
 			.su0_mesh_last(su_mesh_last), .su0_mesh_id(su_mesh_id), \
-			.su0_sa_push_valid(sa_push_valid), .su0_sa_push_ready(sa_push_ready), .su0_sa_push_data(sa_push_data), \
-			.su0_sa_pop_valid(sa_pop_valid), .su0_sa_pop_ready(sa_pop_ready), .su0_sa_pop_data(sa_pop_data), \
-			.su0_sa_ctl_valid(sa_ctl_valid), .su0_sa_ctl_data(sa_ctl_data), \
-			.su0_sa_qstat(sa_qstat), .su0_sa_stat(sa_stat), .su0_sa_qtag(sa_qtag), \
 			.busy(su_busy_v[0]), .scrub_busy(su_scrub_v[0]), .fault(su_fault_v[0]), \
 			.fault_kind(su_fault_kind_v[7:0]), .fault_addr(su_fault_addr_v[63:0]), .fault_stage(su_fault_stage_v[3:0]), .fault_wr(su_fault_wr_v[0]), .fsm0(su_fsm_v[3:0])
 
@@ -3599,7 +3526,7 @@ module atg_top #(
 			.NPHYS(SU_NPHYS), .NWARPS(SU_NWARPS), .WARP_W(SU_WARP_W), .GRP_W(SU_GRP_W), \
 			.NREGS(SU_NREGS), .SB_ENTRIES(SU_SB_ENTRIES), .SBE_W(SU_SBE_W), \
 			.FRAG_RESERVE(SU_FRAG_RESERVE), .PACKED(SU_PACKED), \
-			.PK_SHARED(SU_PK_SHARED), .SUBGROUP(SU_SUBGROUP), .HAS_SA(0), .MS4((HAS_RX != 0 && HAS_ROP != 0) ? MS4 : 0), \
+			.PK_SHARED(SU_PK_SHARED), .SUBGROUP(SU_SUBGROUP), .MS4((HAS_RX != 0 && HAS_ROP != 0) ? MS4 : 0), \
 			.HAS_MESH((HAS_VF != 0 && HAS_RX != 0 && HAS_ROP != 0) ? HAS_MESH : 0), .LDS_BYTES(SU_LDS_BYTES), .PT_ENTRIES(SU_PT_ENTRIES), \
 			.VARY_WORDS(SU_VARY_WORDS), .ADDR_W(UNIT_ADDR_W), .LINE_BYTES(LINE_BYTES), \
 			.LINE_SHIFT(LINE_SHIFT), .MRT_COUNT((HAS_VF != 0 && HAS_RX != 0 && HAS_ROP != 0) ? MRT_COUNT : 4'd0), .DUAL_SOURCE((HAS_ROP != 0) ? ROP_DUAL_SOURCE : 0), \
@@ -3749,11 +3676,6 @@ module atg_top #(
 		assign su_ex_depth = 128'd0;
 		assign su_ex_last = 1'b0;
 		assign su_ex_aux = 167'd0;
-		assign sa_push_valid = 1'b0;
-		assign sa_push_data = {DW{1'b0}};
-		assign sa_pop_ready = 1'b0;
-		assign sa_ctl_valid = 1'b0;
-		assign sa_ctl_data = 32'd0;
 		assign su_at_valid = 1'b0;
 		assign su_at_op = 4'd0;
 		assign su_at_addr = {(ATOM_PORTS*ATOM_AW){1'b0}};
@@ -3776,8 +3698,8 @@ module atg_top #(
 		wire unused_su = &{1'b0, cs_kick, lc_kick, inv, vl_req, vl_we, vl_reg, vl_lane, vl_data,
 			vl_go, vl_mask, fl_req, fl_we, fl_reg, fl_lane, fl_data, fl_pw_we, fl_pw_addr,
 			fl_pw_data, fl_go, fl_mask, fl_info, pt_rd, pt_idx, pt_word, pt_free, pt_free_idx,
-			su_tx_ready, tr_valid, tr_tag, tr_data, tr_last, su_ex_ready, ex_next, sa_push_ready,
-			sa_pop_valid, sa_pop_data, sa_qstat, sa_stat, sa_qtag, su_at_ready, at_rsp_valid,
+			su_tx_ready, tr_valid, tr_tag, tr_data, tr_last, su_ex_ready, ex_next,
+			su_at_ready, at_rsp_valid,
 			at_old, at_error, su_busy_v, su_fault_v, su_fault_kind_v, su_fault_addr_v, su_at_valid, su_at_op, su_at_addr,
 			su_at_a, su_at_b, su_mesh_ready,
 			at_valid, at_op, at_addr, at_a, at_b, su_mc_at_stage, at_ready, mc_at_rsp_valid, mc_at_old, mc_at_error};
@@ -3810,14 +3732,12 @@ module atg_top #(
 		                            (HAS_TU != 0 && gi == C_TU) ||
 		                            (HAS_ROP != 0 && gi == C_ROP) ||
 		                            (HAS_ATOM != 0 && gi == C_ATOM) ||
-		                            (HAS_SA != 0 && gi == C_SA) ||
 		                            (gi >= C_SU);
 		localparam GI_MMU_IDX = (gi == 1 && HAS_BLT != 0) ? MMU_BLT :
 		                        (HAS_VF != 0 && gi == C_VF) ? MMU_VF :
 		                        (HAS_TU != 0 && gi == C_TU) ? MMU_TU :
 		                        (HAS_ROP != 0 && gi == C_ROP) ? MMU_ROP :
 		                        (HAS_ATOM != 0 && gi == C_ATOM) ? MMU_ATOM :
-		                        (HAS_SA != 0 && gi == C_SA) ? MMU_SA :
 		                        (gi >= C_SU) ? (MMU_SU + (gi - C_SU)) : 0;
 		localparam GI_EXEC = (gi >= C_SU) && !SU_NOC_ACTIVE && (((gi - C_SU) & 1) != 0);
 		localparam GI_IS_ATOM = (HAS_ATOM != 0 && gi == C_ATOM) ? 1 : 0;

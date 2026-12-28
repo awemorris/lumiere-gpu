@@ -56,7 +56,6 @@
 #define GSI1_FLAG_SUBGROUP (1u << 1)	/* shfl, vote, ballot (CAP_SUBGROUP, EXT_CAP_FEATURE[29]) */
 #define GSI1_FLAG_LDS (1u << 2)		/* lds, sts, bar */
 #define GSI1_FLAG_ATOMIC (1u << 3)	/* atom */
-#define GSI1_FLAG_SYSTOLIC (1u << 4)	/* rq, sactl (reserved in GHCI 1.0) */
 #define GSI1_FLAG_CENTROID (1u << 5)	/* reads r7-r9: fs_centroid (PSO dw15 [16]) */
 #define GSI1_FLAG_DEPTH (1u << 6)	/* exports DEPTH (0x104): fs_depth_export (PSO dw15 [17]) */
 #define GSI1_FLAG_SAMPLE_MASK (1u << 7)	/* exports a SAMPLE_MASK of its own */
@@ -528,7 +527,6 @@
 #define GSI1_F3_XU 3u
 #define GSI1_F3_VOTE 4u
 #define GSI1_F3_BALLOT 5u
-#define GSI1_F3_SACTL 6u
 #define GSI1_F3_NOP 7u
 #define GSI1_EXEC_SET 0u
 #define GSI1_EXEC_AND 1u

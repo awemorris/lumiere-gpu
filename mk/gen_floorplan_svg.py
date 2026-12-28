@@ -72,15 +72,8 @@ def render_spine(x, y, w, n_trunks, n_su):
     s.append(f'    <text x="{x+82}" y="{y+131}" text-anchor="middle" font-size="7.6" fill="#6d28d9">pt_exp_rt + tx_rt + ex_rt</text>')
     s.append(f'    <text x="{x+82}" y="{y+143}" text-anchor="middle" font-size="7.5" fill="#7c3aed">atom_rt -&gt; mc_atom ({n_su} SUs)</text>')
 
-    # Reserved SA Node on Right
-    rx_box = x + w - 150
-    s.append(f'    <rect x="{rx_box}" y="{y+26}" width="136" height="58" rx="6" fill="#fefce8" stroke="#ca8a04" stroke-width="1.3" stroke-dasharray="4,2"/>')
-    s.append(f'    <text x="{rx_box+68}" y="{y+43}" text-anchor="middle" font-size="9.5" font-weight="700" fill="#854d0e">Reserved SA Slot</text>')
-    s.append(f'    <text x="{rx_box+68}" y="{y+56}" text-anchor="middle" font-size="8" fill="#a16207">Future Systolic GEMM</text>')
-    s.append(f'    <text x="{rx_box+68}" y="{y+68}" text-anchor="middle" font-size="8" fill="#a16207">Independent NoC Node</text>')
-    s.append(f'    <text x="{rx_box+68}" y="{y+79}" text-anchor="middle" font-size="7.5" fill="#b45309">(Stub when HAS_SA=0)</text>')
-
     # CP + DC near Root on Right
+    rx_box = x + w - 150
     s.append(f'    <rect x="{rx_box}" y="{y+92}" width="136" height="62" rx="6" fill="#fff1f2" stroke="#e11d48" stroke-width="1.3"/>')
     s.append(f'    <text x="{rx_box+68}" y="{y+108}" text-anchor="middle" font-size="9.5" font-weight="700" fill="#9f1239">Root Priority Nodes</text>')
     s.append(f'    <text x="{rx_box+68}" y="{y+121}" text-anchor="middle" font-size="8" fill="#be123c">CP + RV32 FW (PRIO=1)</text>')
@@ -89,7 +82,7 @@ def render_spine(x, y, w, n_trunks, n_su):
 
     # Root atg_rt + atg_mc
     s.append(f'    <rect x="{cx-150}" y="{y+66}" width="300" height="32" rx="6" fill="#ede9fe" stroke="#7c3aed" stroke-width="1.5"/>')
-    s.append(f'    <text x="{cx}" y="{y+85}" text-anchor="middle" font-size="10" font-weight="700" fill="#4c1d95">Root Fat-Tree Arbiter (CP + Fixed + SU Trunks + SA)</text>')
+    s.append(f'    <text x="{cx}" y="{y+85}" text-anchor="middle" font-size="10" font-weight="700" fill="#4c1d95">Root Fat-Tree Arbiter (CP + Fixed + SU Trunks)</text>')
 
     s.append(f'    <rect x="{cx-180}" y="{y+108}" width="360" height="46" rx="6" fill="#1e293b" stroke="#0f172a" stroke-width="1.5"/>')
     s.append(f'    <text x="{cx}" y="{y+127}" text-anchor="middle" font-size="10.5" font-weight="700" fill="#f8fafc">atg_mc (L2 Cache + Session PROT + Aperture)</text>')
@@ -99,7 +92,6 @@ def render_spine(x, y, w, n_trunks, n_su):
     s.append(f'    <line x1="{cx}" y1="{y+58}" x2="{cx}" y2="{y+66}" stroke="#059669" stroke-width="1.8" marker-end="url(#arr-em)"/>')
     s.append(f'    <line x1="{cx}" y1="{y+98}" x2="{cx}" y2="{y+108}" stroke="#7c3aed" stroke-width="2" marker-end="url(#arr-vio)"/>')
     s.append(f'    <line x1="{x+150}" y1="{y+55}" x2="{mmu_x}" y2="{y+44}" stroke="#0284c7" stroke-width="1.4" marker-end="url(#arr-sky)"/>')
-    s.append(f'    <line x1="{rx_box}" y1="{y+55}" x2="{mmu_x+mmu_w}" y2="{y+44}" stroke="#ca8a04" stroke-width="1.3" stroke-dasharray="3,2"/>')
     s.append(f'    <line x1="{rx_box}" y1="{y+122}" x2="{cx+150}" y2="{y+84}" stroke="#e11d48" stroke-width="1.5" marker-end="url(#arr-vio)"/>')
     return "\n".join(s)
 

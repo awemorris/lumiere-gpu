@@ -6,7 +6,7 @@ TARGET_PRESET                  = kc705
 CONFIG_TARGET_PLATFORM         = asic
 CONFIG_USE_NOC_FABRIC          = 1
 
-# Functional Blocks (Compute-only: no fixed graphics, no DISP; the BLT copies and fills, SA reserved)
+# Functional Blocks (Compute-only: no fixed graphics, no DISP; the BLT copies and fills)
 CONFIG_HAS_VF                  = 0
 CONFIG_HAS_RX                  = 0
 CONFIG_HAS_TU                  = 0
@@ -22,7 +22,6 @@ CONFIG_SU_ENABLE_FP16          = 1
 CONFIG_SU_ENABLE_SUBGROUP      = 1
 CONFIG_SU_ENABLE_SFU           = 1
 CONFIG_SU_LDS_KB               = 16
-CONFIG_SU_ENABLE_SA            = 0
 CONFIG_SU_ENABLE_MESH          = 0
 
 # 2. Rasterizer (RX) - Disabled
