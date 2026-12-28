@@ -987,7 +987,8 @@ module atg_rx_frag_asic #(
 	wire [11:0] pw_addr_nxt = map_we_ad ? 12'hFFF : ds_we_ad ? {10'h3FE, dsn[1:0]} :
 		meta_we_ad ? (meta_wr[0] ? 12'hF45 : 12'hF44) :
 		(rv_w3[6] ? {4'hF, 4'd0, rv_v3, rv_w3[1:0]} : {1'b0, 3'd0, rv_v3, rv_w3[5:0]});
-	wire [31:0] dsv_mux = {
+	/* With sample shading r3 is the sample's own depth: no offset. */
+	wire [31:0] dsv_mux = {32{!ss_en}} & {
 		dsv[{r_dsn_sel[7], 5'd28} +: 4], dsv[{r_dsn_sel[6], 5'd24} +: 4],
 		dsv[{r_dsn_sel[5], 5'd20} +: 4], dsv[{r_dsn_sel[4], 5'd16} +: 4],
 		dsv[{r_dsn_sel[3], 5'd12} +: 4], dsv[{r_dsn_sel[2], 5'd8}  +: 4],
