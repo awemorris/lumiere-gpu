@@ -17,12 +17,15 @@
  * (aligned bases, strides of 16 and formats of at most 16 bytes on 16-byte
  * boundaries); "cross" uses any byte alignment, so attributes cross lines.
  * CAPS[30]: "limit" gives the attributes VkFormats (ATTR_DST[31:24], sizes
- * from a table here, written from the Vulkan formats) and ATTR_LIMIT[k]
- * near stride * element + size (small indices so that elements hit the
- * boundary); an attribute past its limit must come with af_oob (its bytes
- * unchecked).  "limit0": every limit [31] = 1 with 0 bytes: every af has
- * af_oob and no request is made.  "size12": R32G32B32 (12 bytes) at any
- * alignment.
+ * from a table here, written from the Vulkan formats), the range check
+ * (ATTR_DESC[21]) on some of them and ATTR_LIMIT[k] near stride * element +
+ * size (small indices so that elements hit the boundary); an attribute past
+ * its limit must come with af_oob (its bytes unchecked).  "limit0": the
+ * check on with a limit of 0 bytes: every af has af_oob and no request is
+ * made.  "size12": R32G32B32 (12 bytes) at any alignment.  "limit32":
+ * limits of 2 GiB and more, elements of 1 and 16 bytes that end one byte
+ * before, at and one byte past the limit, and offsets or ends of 2^32 and
+ * more; an element out of range makes no request.
  */
 
 `timescale 1ns / 1ps
@@ -123,6 +126,7 @@ module atg_vf_fetch_tb;
 	reg [15:0] a_stride [0:15];
 	reg [3:0] a_fmt [0:15];
 	reg a_inst [0:15];
+	reg a_chk [0:15];
 	reg [7:0] a_div [0:15];
 	reg [7:0] a_dst [0:15];
 	reg [7:0] a_vk [0:15];
@@ -209,8 +213,8 @@ module atg_vf_fetch_tb;
 					x_lane[xn] = lane;
 					x_raw[xn] = r;
 					x_size[xn] = a_vk[k] != 8'd0 ? vksize(a_vk[k]) : fsize(a_fmt[k]);
-					x_oob[xn] = a_lim[k][31] && {32'd0, e} * {48'd0, a_stride[k]} +
-						{59'd0, x_size[xn]} > {33'd0, a_lim[k][30:0]};
+					x_oob[xn] = a_chk[k] && {32'd0, e} * {48'd0, a_stride[k]} +
+						{59'd0, x_size[xn]} > {32'd0, a_lim[k]};
 					nk = nk - 1;
 					x_last[xn] = last && nk == 0;
 					xn = xn + 1;
@@ -232,6 +236,7 @@ module atg_vf_fetch_tb;
 	endtask
 
 	reg [127:0] m;
+	reg last_oob;	/* af_oob of the newest af */
 	always @(posedge clk) begin
 		if (vb_valid && vb_ready)
 			expect_vertex(vb_index, vb_inst, vb_lane, vb_last);
@@ -248,6 +253,7 @@ module atg_vf_fetch_tb;
 					x_lane[xg], x_last[xg], x_oob[xg], x_raw[xg] & m);
 				errs = errs + 1;
 			end
+			last_oob = af_oob;
 			xg = xg + 1;
 		end
 		af_ready <= ($random(seed) & 3) != 0;
@@ -292,6 +298,7 @@ module atg_vf_fetch_tb;
 					{r[9:8], r[15:10] | 6'd1} : 8'd0;
 				a_vk[k] = 8'd0;
 				a_lim[k] = 32'd0;
+				a_chk[k] = 1'b0;
 				r2 = $random(seed);
 				if (mode == 1 && a_dst[k] != 8'd0) begin
 					a_vk[k] = vks[$unsigned(r2[15:0]) % NVK];
@@ -299,14 +306,15 @@ module atg_vf_fetch_tb;
 						a_dst[k] = 8'd0;	/* r0, one component: still enabled */
 				end else if (mode == 3 && a_dst[k] != 8'd0)
 					a_vk[k] = 8'h62 + {6'd0, r2[17:16] % 2'd3};
-				if (mode == 1 && r2[18])
+				if (mode == 1 && r2[18]) begin
 					/* near stride * R + size, R a small element */
-					a_lim[k] = 32'h80000000 | (a_stride[k] * ($unsigned(r2[23:20]) % 8) +
-						(a_vk[k] != 8'd0 ? vksize(a_vk[k]) : fsize(a_fmt[k])) + r2[25:24] - 2'd1);
-				else if (mode == 2)
-					a_lim[k] = 32'h80000000;
+					a_chk[k] = 1'b1;
+					a_lim[k] = a_stride[k] * ($unsigned(r2[23:20]) % 8) +
+						(a_vk[k] != 8'd0 ? vksize(a_vk[k]) : fsize(a_fmt[k])) + r2[25:24] - 2'd1;
+				end else if (mode == 2)
+					a_chk[k] = 1'b1;
 				st_put(9'h030 + 2 * k, a_base[k]);
-				st_put(9'h031 + 2 * k, {a_div[k], 3'd0, a_inst[k], a_fmt[k], a_stride[k]});
+				st_put(9'h031 + 2 * k, {a_div[k], 2'd0, a_chk[k], a_inst[k], a_fmt[k], a_stride[k]});
 				st_put(9'h1C0 + k, {a_vk[k], 16'd0, a_dst[k]});
 				st_put(9'h1D0 + k, a_lim[k]);
 			end
@@ -376,6 +384,109 @@ module atg_vf_fetch_tb;
 			end
 			xn = 0;
 			xg = 0;
+		end
+	endtask
+
+	/* One vertex of index idx. */
+	task warp_at;
+		input [31:0] idx;
+		begin
+			vb_valid <= 1'b1;
+			vb_index <= idx;
+			vb_inst <= 32'd0;
+			vb_lane <= 5'd0;
+			vb_last <= 1'b1;
+			@(negedge clk);
+			while (!vb_ready)
+				@(negedge clk);
+			@(posedge clk);
+			vb_valid <= 1'b0;
+			@(negedge clk);
+			tmo = 0;
+			while ((busy || xg < xn) && tmo < 200000) begin
+				@(negedge clk);
+				tmo = tmo + 1;
+			end
+			if (tmo >= 200000 || xg != xn) begin
+				$display("FAIL atg_vf_fetch: warp_at %h: %0d of %0d af", idx, xg, xn);
+				errs = errs + 1;
+			end
+			xn = 0;
+			xg = 0;
+		end
+	endtask
+
+	/* Element e of attribute 0 (format vkf, at byte offset e * stride) with
+	 * the range check on and a limit of lim bytes.  The base is chosen so
+	 * that the element's address is t, inside the memory.  An element out
+	 * of range must not be read. */
+	task lim_case;
+		input [31:0] lim, e;
+		input [15:0] stride;
+		input [7:0] vkf;
+		input [31:0] t;
+		input want_oob;
+		begin
+			a_base[0] = t - e * stride;
+			a_stride[0] = stride;
+			a_lim[0] = lim;
+			a_vk[0] = vkf;
+			st_put(9'h030, a_base[0]);
+			st_put(9'h031, {8'd0, 2'd0, a_chk[0], a_inst[0], a_fmt[0], a_stride[0]});
+			st_put(9'h1C0, {a_vk[0], 16'd0, a_dst[0]});
+			st_put(9'h1D0, a_lim[0]);
+			nreq = 0;
+			last_oob = 1'bx;
+			warp_at(e);
+			if (last_oob !== want_oob || (want_oob && nreq != 0)) begin
+				$display("FAIL atg_vf_fetch: limit %h element %h stride %0d vk %h: oob %b (want %b), %0d requests",
+					lim, e, stride, vkf, last_oob, want_oob, nreq);
+				errs = errs + 1;
+			end
+		end
+	endtask
+
+	task limit32;
+		integer li, si, d;
+		reg [31:0] lim, t, sz;
+		reg [7:0] vkf;
+		begin
+			finst = 32'd0;
+			st_put(9'h027, finst);
+			a_fmt[0] = 4'd0;
+			a_inst[0] = 1'b0;
+			a_chk[0] = 1'b1;
+			a_div[0] = 8'd0;
+			a_dst[0] = 8'h01;
+			for (li = 1; li < 16; li = li + 1) begin
+				a_dst[li] = 8'd0;
+				a_vk[li] = 8'd0;
+				st_put(9'h1C0 + li, 32'd0);
+			end
+			t = 32'h100;
+			for (li = 0; li < 4; li = li + 1) begin
+				case (li)
+				0: lim = 32'h7FFFFFFF;
+				1: lim = 32'h80000000;
+				2: lim = 32'h90000000;
+				default: lim = 32'hFFFFFFFF;
+				endcase
+				for (si = 0; si < 2; si = si + 1) begin
+					sz = si == 0 ? 32'd1 : 32'd16;
+					vkf = si == 0 ? 8'h10 : 8'h6A;	/* R8, R32G32B32A32 */
+					/* stride 1: the element ends at lim + d */
+					for (d = -1; d <= 1; d = d + 1) begin
+						lim_case(lim, lim - sz + d, 16'd1, vkf, t, d > 0);
+						t = t + 32'h100;
+					end
+				end
+			end
+			/* ends at 2^32 + 15: the low 32 bits of the end are under the limit */
+			lim_case(32'hFFFFFFFF, 32'hFFFFFFFF, 16'd1, 8'h6A, t, 1'b1);
+			/* offset 2^32: bits [31:0] of it are 0 */
+			lim_case(32'hFFFFFFFF, 32'h10000000, 16'd16, 8'h6A, t + 32'h100, 1'b1);
+			/* offset 2 GiB in a buffer of 2.25 GiB */
+			lim_case(32'h90000000, 32'h08000000, 16'd16, 8'h6A, t + 32'h200, 1'b0);
 		end
 	endtask
 
@@ -452,6 +563,9 @@ module atg_vf_fetch_tb;
 		end
 		section("size12");
 
+		limit32;
+		section("limit32");
+
 		/* --- LINE_BYTES = 64 (KC705 configuration) tests --- */
 		sel_64 = 1'b1;
 		irange = 100;
@@ -461,6 +575,7 @@ module atg_vf_fetch_tb;
 		a_stride[0] = 16'd16;
 		a_fmt[0] = 4'd3; /* 16-byte attribute (R32G32B32A32) */
 		a_inst[0] = 1'b0;
+		a_chk[0] = 1'b0;
 		a_div[0] = 8'd0;
 		a_dst[0] = 8'h01;
 		a_vk[0] = 8'd0;
@@ -492,6 +607,9 @@ module atg_vf_fetch_tb;
 			warp(32);
 		end
 		section("line64_cross");
+
+		limit32;
+		section("line64_limit32");
 
 		if (errs == 0)
 			$display("PASS atg_vf_fetch");

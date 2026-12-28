@@ -44,3 +44,15 @@ It needs the XLS binaries and the DSLX standard library that comes with them, in
 `~/tools/xls` or in the directory that `XLS_DIR` names. The models are checked
 with XLS `v0.0.0-11549-g6b2aa64ce`. DSLX still changes between versions, so another
 version may reject them.
+
+Comparing with the RTL
+----------------------
+
+`sim/model/atg_vf_model.py` runs `atg3/vf/vf.x` on directed and random draws and
+writes the input and the expected output of each to `sim/vec/vf_model.txt`. The
+testbench `atg_vf_model` replays them on `atg_vf_fetch` and reports every
+difference:
+
+```
+sh sim/run.sh atg_vf_model:ku
+```

@@ -72,13 +72,16 @@ localparam integer NP2L1 = LINE_BYTES / 16;
 	/*
 	 * STATE (design §2.3): FIRST_INSTANCE 0x027, ATTR[k]_BASE 0x030 + 2k,
 	 * ATTR[k]_DESC 0x031 + 2k, ATTR_DST[k] 0x1C0 + k, ATTR_LIMIT[k] 0x1D0 + k.
+	 * ATTR_DESC[21] turns the range check of attribute k on; ATTR_LIMIT[k]
+	 * is then the 32-bit number of bytes from ATTR_BASE[k] to the end of the
+	 * binding (0: every element is out of range).
 	 * Buffer st_wdata, st_we, and st_idx so every net has fanout <= 16.
 	 */
 reg [31:0] s_finst;
 (* ram_style = "distributed" *) reg [31:0] a_base [0:15];
 (* ram_style = "distributed" *) reg [31:0] a_base_hi [0:15];
 (* ram_style = "distributed" *) reg [15:0] a_stride  [0:15];	/* DESC[15:0]: stride (or S_VERTEX_STRIDE_DYN) */
-(* ram_style = "distributed" *) reg [4:0]  a_desc_hi [0:15];	/* DESC[20:16]: format, per-instance */
+(* ram_style = "distributed" *) reg [5:0]  a_desc_hi [0:15];	/* DESC[21:16]: format, per-instance, range check */
 (* ram_style = "distributed" *) reg [7:0]  a_div     [0:15];	/* DESC[31:24] */
 reg [15:0] en;
 reg [15:0] a_base_vld, a_base_hi_vld, a_desc_vld, a_stride_vld, a_vk_vld, a_lim_vld;
@@ -180,7 +183,7 @@ assign we_finst_b[1] = we_finst;
 		if (we_base_any)    a_base[attr_k_wr]      <= st_wdata;
 		if (we_base_hi_any) a_base_hi[st_idx[3:0]] <= st_wdata;
 		if (we_desc_any) begin
-			a_desc_hi[attr_k_wr] <= st_wdata[20:16];
+			a_desc_hi[attr_k_wr] <= st_wdata[21:16];
 			a_div[attr_k_wr]     <= st_wdata[31:24];
 		end
 		if (we_stride_any)  a_stride[stride_k_wr]  <= st_wdata[15:0];
@@ -353,7 +356,7 @@ wire [1:0] k_hi_b  [0:6];
 	/* Stage 1 attribute LUTRAM read registers (1-port RAM32M read at k_r) */
 reg [31:0] grp_base_q;
 reg [31:0] grp_base_hi_q;
-reg [20:0] grp_desc_q;
+reg [21:0] grp_desc_q;
 reg [7:0]  grp_div_q;
 reg [7:0]  grp_vk_q;
 reg [31:0] grp_lim_q;
@@ -364,6 +367,7 @@ reg [31:0] cur_base_hi;
 reg [15:0] cur_stride;
 reg [3:0]  cur_fmt;
 reg        cur_per_inst;
+reg        cur_chk;
 reg [7:0]  cur_div;
 reg [7:0]  cur_vk;
 reg [31:0] cur_lim;
@@ -419,6 +423,7 @@ reg [47:0] boff;
 reg [31:0] addr;
 reg [31:0] bend32_r;
 reg        boff_hi_nz_r;
+reg        bend_cy_r;
 reg        oob_r;
 
 	am_mul #(.AW(32), .BW(16), .SIGNED(0), .LAT(3)) ml (
@@ -428,18 +433,18 @@ reg        oob_r;
 wire [31:0] ad_s;
 wire [31:0] bend32_s;
 wire        lim_lt_bend;
-wire ad_co, bnd_co_unused;
+wire ad_co, bend_cy_w;
 	am_add #(.W(32)) ad    (.a(cur_base),          .b(boff[31:0]),          .ci(1'b0), .s(ad_s),     .co(ad_co));
-	am_add #(.W(32)) u_bnd (.a({1'b0, boff[30:0]}), .b({27'd0, cur_size}),  .ci(1'b0), .s(bend32_s), .co(bnd_co_unused));
+	am_add #(.W(32)) u_bnd (.a(boff[31:0]),        .b({27'd0, cur_size}),  .ci(1'b0), .s(bend32_s), .co(bend_cy_w));
 `ifdef MUT_ATTR_LIMIT_GE
 localparam LIM_BI = 1'b1;
 `else
 localparam LIM_BI = 1'b0;
 `endif
-	/* 8-chunk parallel comparator for cur_lim[30:0] < bend32_r[30:0] (+1 if LIM_BI) */
+	/* 8-chunk parallel comparator for cur_lim[31:0] < bend32_r[31:0] (+1 if LIM_BI) */
 wire [7:0] lim_neq, lim_nlt;
-wire [31:0] lim_a32 = {1'b0, cur_lim[30:0]};
-wire [31:0] lim_b32 = {1'b0, bend32_r[30:0]};
+wire [31:0] lim_a32 = cur_lim;
+wire [31:0] lim_b32 = bend32_r;
 	genvar glc;
 	generate
 	for (glc = 0; glc < 8; glc = glc + 1) begin : g_lim_cmp
@@ -470,7 +475,7 @@ assign lim_lt_bend = lim_qlt_hi || (lim_qeq_hi && lim_qlt_lo);
 wire unused_lim_qeq_lo = lim_qeq_lo;
 
 	wire [2:0] boff_hi_c;
-assign boff_hi_c[0] = |boff[36:31];
+assign boff_hi_c[0] = |boff[36:32];
 assign boff_hi_c[1] = |boff[42:37];
 assign boff_hi_c[2] = |boff[47:43];
 wire boff_hi_nz_w = |boff_hi_c;
@@ -1042,7 +1047,7 @@ wire div_bypass_next = !next_per_inst || (next_cur_div == 8'd0) || (next_cur_div
 	always @(posedge clk) begin
 		grp_base_q    <= a_base_vld[k_r]    ? a_base[k_r]    : 32'd0;
 		grp_base_hi_q <= a_base_hi_vld[k_r] ? a_base_hi[k_r] : 32'd0;
-		grp_desc_q    <= {a_desc_vld[k_r] ? a_desc_hi[k_r] : 5'd0,
+		grp_desc_q    <= {a_desc_vld[k_r] ? a_desc_hi[k_r] : 6'd0,
 		                  a_stride_vld[k_r] ? a_stride[k_r] : 16'd0};
 		grp_div_q     <= a_desc_vld[k_r]    ? a_div[k_r]     : 8'd0;
 		grp_vk_q      <= a_vk_vld[k_r]      ? a_vk[k_r]      : 8'd0;
@@ -1148,6 +1153,7 @@ wire div_bypass_next = !next_per_inst || (next_cur_div == 8'd0) || (next_cur_div
 			cur_stride <= 16'd0;
 			cur_fmt <= 4'd0;
 			cur_per_inst <= 1'b0;
+			cur_chk <= 1'b0;
 			cur_div <= 8'd0;
 			cur_vk <= 8'd0;
 			cur_lim <= 32'd0;
@@ -1172,6 +1178,7 @@ wire div_bypass_next = !next_per_inst || (next_cur_div == 8'd0) || (next_cur_div
 			addr_hi_cy <= 1'b0;
 			bend32_r <= 32'd0;
 			boff_hi_nz_r <= 1'b0;
+			bend_cy_r <= 1'b0;
 			oob_r <= 1'b0;
 			l1_r0 <= {LA_W{1'b0}};
 			l1_r1 <= {LA_W{1'b0}};
@@ -1262,6 +1269,7 @@ wire div_bypass_next = !next_per_inst || (next_cur_div == 8'd0) || (next_cur_div
 			if (ce_attr2_b[1]) begin
 				cur_fmt      <= grp_desc_q[19:16];
 				cur_per_inst <= next_per_inst;
+				cur_chk      <= grp_desc_q[21];
 				cur_div      <= next_cur_div;
 			end
 			if (ce_attr2_b[2]) begin
@@ -1318,6 +1326,7 @@ wire div_bypass_next = !next_per_inst || (next_cur_div == 8'd0) || (next_cur_div
 			if (ce_bnd_b[0])  bend32_r[15:0] <= bend32_s[15:0];
 			if (ce_bnd_b[1])  bend32_r[31:16] <= bend32_s[31:16];
 			if (st_is_addr)   boff_hi_nz_r   <= boff_hi_nz_w;
+			if (st_is_addr)   bend_cy_r      <= bend_cy_w;
 
 			if (ce_l1_0_b[0]) l1_r0[13:0]      <= addr_ext[LINE_SHIFT+13:LINE_SHIFT];
 			if (ce_l1_0_b[1]) l1_r0[LA_W-1:14] <= addr_ext[ADDR_W-1:LINE_SHIFT+14];
@@ -1457,7 +1466,7 @@ wire div_bypass_next = !next_per_inst || (next_cur_div == 8'd0) || (next_cur_div
 			end
 
 			if (ce_oob_b[0]) begin
-				oob_r     <= cur_lim[31] && (boff_hi_nz_r || bend32_r[31] || lim_lt_bend);
+				oob_r     <= cur_chk && (boff_hi_nz_r || bend_cy_r || lim_lt_bend);
 				off_r     <= addr[LINE_SHIFT-1:0];
 				xline_r   <= xline_w;
 				rr0_r     <= s_rr[k_lo_b[35]];
@@ -1664,7 +1673,7 @@ wire [LB-129:0] pfull_unused = pair_full[2*LB-1 : LB+128];
 wire unused_ok = &{1'b0, rsp_tag[7:5], vk_inf[67:15], vk_inf[13:6],
 		pfull_unused, pair_full_1024[1023:640], sh1_r[191:184], div_diff[8], unused_lim_qeq_lo,
 		num_bo_unused, elm_co_unused, eld_co_unused, div_cnt_bo_unused,
-		bnd_co_unused, l2_co_unused, osum_co_unused,
+		l2_co_unused, osum_co_unused,
 		ce_remn_b[1], rr1_co_unused};
 endmodule
 

@@ -559,7 +559,7 @@ ghci_reset_all_state(
 			GHCI_S_DEPTH, GHCI_S_DEPTH_BOUNDS_MIN, GHCI_S_STENCIL_OPS, GHCI_S_BLEND,
 			GHCI_S_WRITE_MASK, GHCI_S_WRITE_MASK1, GHCI_S_LOGIC_OP,
 			GHCI_S_DEPTH_BIAS_CONST, GHCI_S_DEPTH_BIAS_SLOPE, GHCI_S_DEPTH_BIAS_CLAMP,
-			GHCI_S_LC_OFFSET
+			GHCI_S_LC_OFFSET, GHCI_S_PROVOKING
 		};
 		for (i = 0u; i < (uint32_t)(sizeof(reset_zeros) / sizeof(reset_zeros[0])); i++)
 			fw_emit_set(reset_zeros[i], 0u);
@@ -822,16 +822,16 @@ ghci_apply_vertex_attrs(void)
 			uint32_t off = GHCI_VERTEX_ATTR_OFFSET(raw);
 			uint32_t stride = bound_vb_stride[b];
 			uint32_t limit = (bound_vb_size[b] > off) ? (bound_vb_size[b] - off) : 0u;
-			if (limit >= 0x80000000u)
-				limit = 0x7FFFFFFFu;
 			uint32_t inst = (raw >> 12) & 1u;
 			if (stride == GHCI_STRIDE_FROM_PSO && b < 4u)
 				stride = (bound_pso_strides >> (8u * b)) & 0xFFu;
 			uint64_t attr_va = bound_vb_va[b] + off;
 			fw_emit_set(GHCI_S_ATTR + 2u * i, (uint32_t)attr_va);
 			fw_emit_set(GHCI_S_ATTR_BASE_HI + i, (uint32_t)(attr_va >> 32));
-			fw_emit_set(GHCI_S_ATTR + 2u * i + 1u, (stride & 0xFFFu) | (inst ? ((1u << 20) | (1u << 24)) : 0u));
-			fw_emit_set(GHCI_S_ATTR_LIMIT + i, 0x80000000u | limit);
+			/* DESC[21]: the VF checks each element against ATTR_LIMIT (32-bit bytes). */
+			fw_emit_set(GHCI_S_ATTR + 2u * i + 1u, (stride & 0xFFFu) | (1u << 21) |
+				(inst ? ((1u << 20) | (1u << 24)) : 0u));
+			fw_emit_set(GHCI_S_ATTR_LIMIT + i, limit);
 		}
 	}
 }

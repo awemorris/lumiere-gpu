@@ -465,7 +465,7 @@ test_ghci_draw_render(void)
 	v003_bind_valid_gfx_pso(0u, pso_va);
 	host_check(host_fault_count == 0u, "draw: BIND_PIPELINE gfx PSO OK");
 
-	/* Bind vertex buffer: test Q-50 saturation at 0x7FFFFFFF, 0x80000000, 0xFFFFFFFF */
+	/* Bind vertex buffer: sizes around 2 GiB and up to 2^32-1 reach ATTR_LIMIT whole */
 	{
 		static const uint32_t vb_bounds[3] = { 0x7FFFFFFFu, 0x80000000u, 0xFFFFFFFFu };
 		GhciPipelineState pso_vb;
@@ -491,8 +491,10 @@ test_ghci_draw_render(void)
 			host_fault_clear();
 			host_raw(0u, v003_hdr(GHCI_CMD_BIND_VERTEX_BUFFERS, 6u, 0u), vb, 5u);
 			host_check(host_fault_count == 0u, "draw: BIND_VERTEX_BUFFERS boundary OK");
-			host_check(host_state[GHCI_S_ATTR_LIMIT] == 0xFFFFFFFFu,
-				"draw: BIND_VERTEX_BUFFERS >=2GiB saturates to 0x7FFFFFFF (no unbound wrap)");
+			host_check(host_state[GHCI_S_ATTR_LIMIT] == vb_bounds[bi],
+				"draw: ATTR_LIMIT is the buffer's 32-bit byte count");
+			host_check((host_state[GHCI_S_ATTR + 1u] & (1u << 21)) != 0u,
+				"draw: ATTR_DESC[0] turns the range check on");
 		}
 		v003_bind_valid_gfx_pso(0u, pso_va);
 	}
