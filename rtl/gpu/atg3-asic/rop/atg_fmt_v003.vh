@@ -113,6 +113,8 @@ function [31:0] atg_fmt_feat_v3;
 	input fi_d32f;
 	input fi_stencil;
 	input fi_ghci11;
+	input fi_d32s8;
+	input fi_s8;
 	reg [22:0] base_f;
 	reg [31:0] f;
 	reg is_utb;
@@ -128,11 +130,11 @@ function [31:0] atg_fmt_feat_v3;
 		is_ycbcr_f  = (fi_fmt >= 8'hD0 && fi_fmt <= 8'hD5);
 
 		/* Additional GHCI 1.1 formats */
-		if (fi_fmt == 8'h73 && fi_ghci11 && fi_stencil) begin
+		if (fi_fmt == 8'h73 && fi_ghci11 && fi_stencil && fi_s8) begin
 			/* S8_UINT: Depth/Stencil attachment */
 			f[4]  = 1'b1; /* OPT_DS */
 			f[13] = 1'b1; /* LIN_DS */
-		end else if (fi_fmt == 8'h75 && fi_ghci11 && fi_d32f && fi_stencil) begin
+		end else if (fi_fmt == 8'h75 && fi_ghci11 && fi_d32f && fi_stencil && fi_d32s8) begin
 			/* D32_SFLOAT_S8_UINT: Point sampled + DS attachment */
 			f[0]  = 1'b1; /* OPT_SAMPLED */
 			f[4]  = 1'b1; /* OPT_DS */

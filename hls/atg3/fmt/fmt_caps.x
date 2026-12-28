@@ -53,6 +53,8 @@ pub struct FmtConfig {
     fmt_depth16: u1,
     fmt_depth24_s8: u1,
     fmt_depth32f: u1,
+    fmt_depth32f_s8: u1,  // 0x75, with fmt_depth32f and rop_stencil.
+    fmt_stencil8: u1,  // 0x73, with rop_stencil.
     rop_stencil: u1,  // ROP_STENCIL.
     // Render backend.
     rop_fblend: u1,
@@ -160,10 +162,10 @@ fn family_enabled(c: FmtConfig, format: u8, info: fmt_table::FormatInfo) -> u1 {
         Class::DEPTH_STENCIL => match format {
             ghci_format::D16_UNORM => c.fmt_depth16,
             ghci_format::X8D24_UNORM_P32 | ghci_format::D24_UNORM_S8_UINT => c.fmt_depth24_s8,
-            // GHCI 1.1 added 0x73 and 0x75.
-            ghci_format::S8_UINT => c.rop_stencil & c.ghci_minor,
+            // GHCI 1.1 added 0x73 and 0x75, each with an option of its own.
+            ghci_format::S8_UINT => c.fmt_stencil8 & c.rop_stencil & c.ghci_minor,
             ghci_format::D32_SFLOAT => c.fmt_depth32f,
-            _ => c.fmt_depth32f & c.rop_stencil & c.ghci_minor,
+            _ => c.fmt_depth32f_s8 & c.fmt_depth32f & c.rop_stencil & c.ghci_minor,
         },
         Class::BLOCK => if format < ghci_format::ETC2_R8G8B8_UNORM_BLK {
             c.tu_bc & c.tu_ffilt
@@ -322,7 +324,7 @@ pub const FULL = FmtConfig {
     ghci_minor: u1:1, has_su: u1:1, has_vf: u1:1, has_tu: u1:1, has_rop: u1:1, has_disp: u1:1,
     has_blt: u1:1, tu_ffilt: u1:1, tu_bilinear: u1:1, tu_bc: u1:1, tu_etc2: u1:1,
     astc: u1:1, astc_hdr: u1:1, sampler_minmax: u1:1, sampler_ycbcr: u1:1, fmt_srgb: u1:1, fmt_rgb565: u1:1, fmt_depth16: u1:1, fmt_depth24_s8: u1:1,
-    fmt_depth32f: u1:1, rop_stencil: u1:1, rop_fblend: u1:1, rop_pack: u1:1, texel_buffer: u1:1,
+    fmt_depth32f: u1:1, fmt_depth32f_s8: u1:1, fmt_stencil8: u1:1, rop_stencil: u1:1, rop_fblend: u1:1, rop_pack: u1:1, texel_buffer: u1:1,
     opt_storage_image: u1:1, dc_fixed_vga: u1:0,
 };
 
@@ -331,7 +333,7 @@ pub const DEFAULTS = FmtConfig {
     ghci_minor: u1:0, has_su: u1:1, has_vf: u1:1, has_tu: u1:1, has_rop: u1:1, has_disp: u1:1,
     has_blt: u1:1, tu_ffilt: u1:0, tu_bilinear: u1:1, tu_bc: u1:0, tu_etc2: u1:0,
     astc: u1:0, astc_hdr: u1:0, sampler_minmax: u1:0, sampler_ycbcr: u1:0, fmt_srgb: u1:1, fmt_rgb565: u1:1, fmt_depth16: u1:1, fmt_depth24_s8: u1:1,
-    fmt_depth32f: u1:0, rop_stencil: u1:0, rop_fblend: u1:1, rop_pack: u1:1, texel_buffer: u1:0,
+    fmt_depth32f: u1:0, fmt_depth32f_s8: u1:0, fmt_stencil8: u1:0, rop_stencil: u1:0, rop_fblend: u1:1, rop_pack: u1:1, texel_buffer: u1:0,
     opt_storage_image: u1:0, dc_fixed_vga: u1:0,
 };
 
@@ -395,6 +397,8 @@ fn with_option_flipped(c: FmtConfig, i: u32) -> FmtConfig {
         u32:12 => FmtConfig { astc: !c.astc, ..c },
         u32:13 => FmtConfig { rop_pack: !c.rop_pack, ..c },
         u32:14 => FmtConfig { rop_fblend: !c.rop_fblend, ..c },
+        u32:15 => FmtConfig { fmt_depth32f_s8: !c.fmt_depth32f_s8, ..c },
+        u32:16 => FmtConfig { fmt_stencil8: !c.fmt_stencil8, ..c },
         _ => FmtConfig { opt_storage_image: !c.opt_storage_image, ..c },
     }
 }
@@ -402,7 +406,7 @@ fn with_option_flipped(c: FmtConfig, i: u32) -> FmtConfig {
 #[test]
 fn invariants_test() {
     check_invariants(NONE);
-    for (i, ()) in u32:0..u32:16 {
+    for (i, ()) in u32:0..u32:18 {
         check_invariants(with_option_flipped(FULL, i));
         check_invariants(with_option_flipped(DEFAULTS, i));
     }(());
@@ -538,6 +542,16 @@ fn family_test() {
     assert_eq(optimal(c, u8:0x74), TEX);
     assert_eq(optimal(FULL, u8:0x74), TEX | DEPTH_STENCIL);
     assert_eq(optimal(FULL, u8:0x75), SAMPLED | DEPTH_STENCIL);
+    assert_eq(fmt_word(c, u8:0x75), u32:0);
+    // 0x73 and 0x75 have an option each; 0x75 needs binary32 depth as well.
+    let c = FmtConfig { fmt_stencil8: u1:0, ..FULL };
+    assert_eq((fmt_word(c, u8:0x73), fmt2_word(c, u8:0x73)), (u32:0, u64:0));
+    assert_eq(fmt_word(c, u8:0x75), fmt_word(FULL, u8:0x75));
+    let c = FmtConfig { fmt_depth32f_s8: u1:0, ..FULL };
+    assert_eq((fmt_word(c, u8:0x75), fmt2_word(c, u8:0x75)), (u32:0, u64:0));
+    assert_eq(fmt_word(c, u8:0x73), fmt_word(FULL, u8:0x73));
+    assert_eq(fmt_word(c, u8:0x72), fmt_word(FULL, u8:0x72));
+    let c = FmtConfig { fmt_depth32f: u1:0, ..FULL };
     assert_eq(fmt_word(c, u8:0x75), u32:0);
     // sRGB off: every bit, compressed formats and scanout included.
     let c = FmtConfig { fmt_srgb: u1:0, ..FULL };
