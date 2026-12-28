@@ -4,7 +4,7 @@
  *
  * SPDX-License-Identifier: Zlib
  *
- * sim-sources: rtl/lib/lib-v003-ultrascale+/arith/am_add.v rtl/lib/lib-v003-ultrascale+/bus/am_sync.v rtl/soc/mp1/axi/mp_soc_xbar.v rtl/soc/mp1/sysregs/mp_ddr_err_rec.v rtl/soc/mp1/sysregs/mp_sysregs.v rtl/soc/mp1/jtag/mp_jtag_debug.v rtl/soc/mp1/jtag/mp_jtag_ddr_mux.v
+ * sim-sources: rtl/gpu/atg3-ultrascale+/lib/arith/am_add.v rtl/gpu/atg3-ultrascale+/lib/bus/am_sync.v rtl/soc/mp1/axi/mp_soc_xbar.v rtl/soc/mp1/sysregs/mp_ddr_err_rec.v rtl/soc/mp1/sysregs/mp_sysregs.v rtl/soc/mp1/jtag/mp_jtag_debug.v rtl/soc/mp1/jtag/mp_jtag_ddr_mux.v
  *
  * Connects the CPU 128-bit AXI4 port, mp_soc_xbar, passive mp_ddr_err_rec,
  * mp_sysregs, mp_jtag_debug, and mp_jtag_ddr_mux to verify:

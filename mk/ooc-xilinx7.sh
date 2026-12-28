@@ -2,7 +2,7 @@
 # Runs Vivado Out-Of-Context (OOC) synth + opt_design + place_design on KC705
 # (xc7k325tffg900-2) for a single GPU module and extracts timing / utilization /
 # control-set / fanout metrics at 200 MHz (PERIOD=5.000 ns).
-#   [GPU_RTL_DIR=rtl/gpu/gpu-v003-xilinx7] [LIB_RTL_DIR=rtl/lib/lib-v003-xilinx7] \
+#   [GPU_RTL_DIR=rtl/gpu/atg3-xilinx7] [LIB_RTL_DIR=$GPU_RTL_DIR/lib] \
 #   [PERIOD=5.000] [PCLK_PERIOD=40.000] [PART=xc7k325tffg900-2] \
 #   [OOC_NAME=<tag>] [OOC_SAVE_DCP=0] \
 #   ./mk/ooc-xilinx7.sh <TOP_MODULE> [PARAM=VALUE ...]
@@ -15,8 +15,12 @@ top=$1
 shift
 
 root=$(cd "$(dirname -- "$0")/.." && pwd)
-gpu_rtl_dir=${GPU_RTL_DIR:-rtl/gpu/gpu-v003-xilinx7}
-export LIB_RTL_DIR=${LIB_RTL_DIR:-rtl/lib/lib-v003-xilinx7}
+gpu_rtl_dir=${GPU_RTL_DIR:-rtl/gpu/atg3-xilinx7}
+case "${gpu_rtl_dir##*/}" in
+	*asic*) lib_default=$gpu_rtl_dir/lib/asic ;;
+	*) lib_default=$gpu_rtl_dir/lib ;;
+esac
+export LIB_RTL_DIR=${LIB_RTL_DIR:-$lib_default}
 part=${PART:-xc7k325tffg900-2}
 period=${PERIOD:-5.000}
 pclk_period=${PCLK_PERIOD:-40.000}

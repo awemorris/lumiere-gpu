@@ -6,7 +6,7 @@
  */
 
 /*
- * fwhost.c: host test bench for the pure GHCI 1.0/1.1 CP firmware (fw/gpu-v003/).
+ * fwhost.c: host test bench for the pure GHCI 1.0/1.1 CP firmware (fw/atg3/).
  */
 
 #include "fwhost.h"

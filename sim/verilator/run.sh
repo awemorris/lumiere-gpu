@@ -31,8 +31,8 @@ SU="-GNSU=1 -GSU_NPHYS=4 -GSU_GRP_W=3 -GSU_NREGS=64 -GSU_SB_ENTRIES=8 -GSU_SBE_W
 	-GSU_PACKED=1 -GSU_SUBGROUP=1 -GSU_FRAG_RESERVE=2 -GSU_LDS_BYTES=16384 -GSU_VARY_WORDS=64"
 GFX="-GHAS_VF=1 -GHAS_RX=1 -GHAS_TU=1 -GHAS_ROP=1 -GROP_STENCIL=1"
 FW='-GHAS_HW_WALKER=1 -GHAS_CPU=1 -GCPU_IMEM_WORDS=32768 -GCPU_DMEM_WORDS=16384
-	-GCPU_IMEM_INIT="fw/gpu-v003/images/atg1-cp-kc705.imem.hex"
-	-GCPU_DMEM_INIT="fw/gpu-v003/images/atg1-cp-kc705.dmem.hex"'
+	-GCPU_IMEM_INIT="fw/atg3/images/atg1-cp-kc705.imem.hex"
+	-GCPU_DMEM_INIT="fw/atg3/images/atg1-cp-kc705.dmem.hex"'
 
 CFG_BILINEAR=1
 CFG_FFILT=1
@@ -56,8 +56,12 @@ CFG_CFLAGS="-DCFG_TU_ENABLE_BILINEAR=$CFG_BILINEAR -DCFG_TU_ENABLE_FFILT=$CFG_FF
 CFG_VFLAGS="$CFG_CFLAGS -DCFG_FMT_ENABLE_DEPTH32F=$CFG_DEPTH32F -DCFG_ENABLE_ARRAY=1 -DCFG_ENABLE_3D_CUBE=1 -DCFG_ENABLE_SEAMLESS_CUBE=1 -DCFG_ENABLE_TRILINEAR=1 -DCFG_TU_ENABLE_MIPMAP=1"
 
 # build NAME DEFINE PARAMS...: the harness as build/verilator/atg_top_NAME, then its run.
-GPU_RTL_DIR=${GPU_RTL_DIR:-rtl/gpu/gpu-v003-ultrascale+}
-LIB_RTL_DIR=${LIB_RTL_DIR:-rtl/lib/lib-v003-ultrascale+}
+GPU_RTL_DIR=${GPU_RTL_DIR:-rtl/gpu/atg3-ultrascale+}
+case "${GPU_RTL_DIR##*/}" in
+	*asic*) lib_default=$GPU_RTL_DIR/lib/asic ;;
+	*) lib_default=$GPU_RTL_DIR/lib ;;
+esac
+LIB_RTL_DIR=${LIB_RTL_DIR:-$lib_default}
 VERILATOR_JOBS=${VERILATOR_JOBS:-4}
 build() {
 	name=$1
@@ -66,7 +70,7 @@ build() {
 	timeout 900 verilator --cc --exe --build -j "$VERILATOR_JOBS" -Wall -Wno-DECLFILENAME -Wno-PINCONNECTEMPTY -Wno-UNUSED -Wno-UNDRIVEN -Wno-VARHIDDEN -Wno-WIDTHEXPAND -Wno-WIDTHTRUNC -Wno-SYNCASYNCNET -I"$GPU_RTL_DIR/rop" -Iinclude $CFG_VFLAGS \
 		--top-module atg_top $KC "$@" -Mdir "$out/obj-$name" -o "$out/atg_top_$name" \
 		-CFLAGS "-I$root/include -O1 $def $CFG_CFLAGS" \
-		$(find boards/bsp "$LIB_RTL_DIR" "$GPU_RTL_DIR" -name '*.v' | grep -v 'boards/bsp/xilinx7' | sort) "$root/sim/verilator/harness.cpp" \
+		$({ find boards/bsp "$GPU_RTL_DIR" -name '*.v' -not -path '*/lib/*' | sort; find "$LIB_RTL_DIR" -name '*.v' | sort; } | grep -v 'boards/bsp/xilinx7') "$root/sim/verilator/harness.cpp" \
 		>"$out/build-$name.log" 2>&1 || {
 		sync
 		tail -30 "$out/build-$name.log" >&2

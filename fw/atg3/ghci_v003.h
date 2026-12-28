@@ -75,7 +75,7 @@
 #define GHCI_CAP_STAGE_TESSELLATION             (1u << 3)
 #define GHCI_CAP_STAGE_STREAM_OUT               (1u << 4)
 
-/* v003 Hardware STATE Register Indices (bit-exact with rtl/gpu/gpu-v003-ultrascale+) */
+/* v003 Hardware STATE Register Indices (bit-exact with rtl/gpu/atg3-ultrascale+) */
 #define GHCI_S_VIEW_IDX                         0x02Bu /* [4:0] view_idx, [8] multiview_en, [20:9] fb_layers */
 #define GHCI_S_EARLY_Z_CTRL                     0x02Cu /* [0] fs_force_early_tests */
 #define GHCI_S_VP_SC_CNT                        0x02Du /* [4:0] active_vp_cnt, [12:8] active_sc_cnt */

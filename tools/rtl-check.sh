@@ -60,11 +60,22 @@ if [ -n "${ATG_CONFIG_VH:-}" ]; then
 else
 	rm -f "$out/include/atg_config.vh"
 fi
-GPU_RTL_DIR=${GPU_RTL_DIR:-rtl/gpu/gpu-v003-ultrascale+}
+GPU_RTL_DIR=${GPU_RTL_DIR:-rtl/gpu/atg3-ultrascale+}
 export GPU_RTL_DIR
-LIB_RTL_DIR=${LIB_RTL_DIR:-rtl/lib/lib-v003-ultrascale+}
+case "${GPU_RTL_DIR##*/}" in
+	*asic*) lib_default=$GPU_RTL_DIR/lib/asic ;;
+	*) lib_default=$GPU_RTL_DIR/lib ;;
+esac
+LIB_RTL_DIR=${LIB_RTL_DIR:-$lib_default}
 export LIB_RTL_DIR
 inc="$inc -I$GPU_RTL_DIR/rop -Iinclude"
+
+# The RTL of boards/bsp and of the GPU directory (not its libraries), then
+# that of the library directory.
+rtl_srcs() {
+	find boards/bsp "$GPU_RTL_DIR" -name '*.v' -not -path '*/lib/*' | sort
+	find "$LIB_RTL_DIR" -name '*.v' | sort
+}
 
 # Targets: files and modules.
 files=
@@ -75,7 +86,7 @@ for a in "$@"; do
 		files="$files $f"
 		mods="$mods $(sed -n 's/^module[[:space:]]\{1,\}\([A-Za-z0-9_$]\{1,\}\).*/\1/p' "$f")"
 	else
-		f=$(grep -rlE --include="*.v" "^module[[:space:]]+$a([[:space:]#(;]|\$)" boards/bsp "$LIB_RTL_DIR" "$GPU_RTL_DIR" | head -1)
+		f=$(rtl_srcs | xargs grep -lE "^module[[:space:]]+$a([[:space:]#(;]|\$)" | head -1)
 		[ -n "$f" ] || { echo "rtl-check: no file or module $a" >&2; exit 2; }
 		files="$files $f"
 		mods="$mods $a"
@@ -83,7 +94,7 @@ for a in "$@"; do
 done
 files=$(printf '%s\n' $files | sort -u)
 mods=$(printf '%s\n' $mods | sort -u)
-srcs=$(find boards/bsp "$LIB_RTL_DIR" "$GPU_RTL_DIR" -name '*.v' | grep -v 'boards/bsp/xilinx7' | grep -v am_jtag_bscan | sort)
+srcs=$(rtl_srcs | grep -v 'boards/bsp/xilinx7' | grep -v am_jtag_bscan)
 fail=0
 report() { # STAGE TARGET STATUS LOG
 	if [ "$3" = ok ]; then

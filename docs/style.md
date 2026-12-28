@@ -51,8 +51,8 @@ Functions
   3. **No Arithmetic or Datapath Logic in Functions**: Functions must NEVER implement
      arithmetic operations (adders, subtractors, incrementers, decrementers, multipliers,
      or shifters) or multi-level combinational logic. All arithmetic and datapath
-     transformations must be structural module instantiations from `rtl/library/arith/`
-     or `rtl/library/fp/`. Bypassing module libraries by embedding manual ripple-carry or
+     transformations must be structural module instantiations from `lib/arith/`
+     or `lib/fp/`. Bypassing module libraries by embedding manual ripple-carry or
      Boolean pseudo-adders inside functions is strictly prohibited.
   4. **No Iterative / Loop Synthesis in Functions**: Functions must NEVER contain `for` loops
      or iterative constructs to synthesize datapath hardware.
@@ -61,14 +61,15 @@ Arithmetic
 ----------
 
 User decision (2026-10-25): every multiplier, divider, adder, subtractor
-and shifter is a shared module of `rtl/library/arith/`, instantiated where it is
+and shifter is a shared module of `lib/arith/` (the library of each RTL tree,
+`rtl/gpu/atg3-*/lib/`), instantiated where it is
 needed, so that a design has only the arithmetic it really needs and each
 kind maps to the FPGA's best cell (a multiplier to DSP slices, an adder to
 a carry chain) where it can be checked once.
 
 - Signal arithmetic -- `+`, `-` (also unary), `*`, `/`, `%`, and a shift
   (`<<`, `>>`, `>>>`) by an amount that is a signal -- is written only
-  inside the modules of `rtl/library/arith/`.  Every other module instantiates
+  inside the modules of `lib/arith/`.  Every other module instantiates
   them:
 
   | Module | What | Cells (7 series) |
@@ -83,7 +84,7 @@ a carry chain) where it can be checked once.
 - `*` is written only in `am_mul.v` (generic `ifndef SYNTH_KINTEX7`).  Under `SYNTH_KINTEX7`,
   `am_mul.v` instantiates `DSP48E1` primitives directly with `PCOUT -> PCIN` cascade.
 - Adders and shifters remain mapped to fabric (`CARRY4` and LUTs).
-- Floating-point operators are unified in `rtl/library/fp/` (`am_fp_*`).
+- Floating-point operators are unified in `lib/fp/` (`am_fp_*`).
 - Operations of one module that are never needed in the same cycle share
   one instance, with their operands selected in front of it.
 - Not covered (constants, wiring): parameter and localparam expressions and
@@ -92,7 +93,7 @@ a carry chain) where it can be checked once.
   by a constant amount, and `*`, `/` or `%` by a constant power of two;
   testbenches and `sim/`.  The comparisons (`<`, `==`, ...) are not
   arithmetic in this rule.
-- The arithmetic linter (`arith-lint`) counts the signal arithmetic outside `rtl/library/arith/`
+- The arithmetic linter (`arith-lint`) counts the signal arithmetic outside `lib/arith/`
   in the elaborated design (Verilator); it reports 0 when the rule holds.
   A file that must keep its arithmetic is listed in the script's exception
   table with the reason, and here.
@@ -172,8 +173,8 @@ Design Rules:
      Compiler, Genus) from inferring optimal carry-lookahead, Kogge-Stone/Brent-Kung
      adders, Booth multipliers, or Wallace/CSA trees, severely degrading 5nm ASIC timing.
    - **Mandatory Use of Unified Libraries**: All floating-point operations must use the
-     unified, canonical modules in `rtl/library/fp/` (`am_fp_*`, `am_fpu_core`). All integer
-     arithmetic must instantiate modules in `rtl/library/arith/` (`am_add`, `am_sub`,
+     unified, canonical modules in `lib/fp/` (`am_fp_*`, `am_fpu_core`). All integer
+     arithmetic must instantiate modules in `lib/arith/` (`am_add`, `am_sub`,
      `am_addsub`, `am_mul`, `am_div`, `am_shift`).
    - **No Inline Module Duplication**: Shared library modules (such as `am_fpu_core`) must
      never be copied, renamed, or inlined into caller files (e.g. `atg_su_fpu.v`). Modules

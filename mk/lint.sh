@@ -18,9 +18,19 @@ command -v verilator >/dev/null || { echo "lint: no verilator" >&2; exit 1; }
 	echo 'lint: include/atg_config.vh is missing: run "make include/atg_config.vh CFG=<name>" at the top of the repository, <name> being a configuration of config/' >&2
 	exit 1
 }
-GPU_RTL_DIR=${GPU_RTL_DIR:-rtl/gpu/gpu-v003-ultrascale+}
-LIB_RTL_DIR=${LIB_RTL_DIR:-rtl/lib/lib-v003-ultrascale+}
-srcs=$(find boards/bsp "$LIB_RTL_DIR" "$GPU_RTL_DIR" -name '*.v' | grep -v 'boards/bsp/xilinx7' | grep -v 'am_jtag_bscan' | sort)
+GPU_RTL_DIR=${GPU_RTL_DIR:-rtl/gpu/atg3-ultrascale+}
+case "${GPU_RTL_DIR##*/}" in
+	*asic*) lib_default=$GPU_RTL_DIR/lib/asic ;;
+	*) lib_default=$GPU_RTL_DIR/lib ;;
+esac
+LIB_RTL_DIR=${LIB_RTL_DIR:-$lib_default}
+# The RTL of boards/bsp and of the GPU directory $1 (not its libraries), then
+# that of the library directory $2.
+rtl_srcs() {
+	find boards/bsp "$1" -name '*.v' -not -path '*/lib/*' | sort
+	find "$2" -name '*.v' | sort
+}
+srcs=$(rtl_srcs "$GPU_RTL_DIR" "$LIB_RTL_DIR" | grep -v 'boards/bsp/xilinx7' | grep -v 'am_jtag_bscan')
 stubs=sim/lint/xilinx_stubs.v
 extra_stubs=
 case "$LIB_RTL_DIR" in
@@ -115,10 +125,11 @@ for f in boards/*/*.v; do
 	t=$(basename "$f" .v)
 	b=$(dirname "$f")
 	if [ "$t" = "moonphaser_xcku5p_top" ]; then
-		mp1_srcs=$(find rtl/soc/mp1 rtl/lib/lib-v003-ultrascale+ rtl/gpu/gpu-v003-ultrascale+ "$b"/lib -name '*.v' | grep -v '/mpu-asic/' | sort)
+		mp1_srcs=$({ find rtl/gpu/atg3-ultrascale+ -name '*.v' -not -path '*/lib/*'
+			find rtl/soc/mp1 rtl/gpu/atg3-ultrascale+/lib "$b"/lib -name '*.v'; } | grep -v '/mpu-asic/' | sort)
 		if out=$(verilator --lint-only -Wall -Wno-DECLFILENAME -Wno-PINCONNECTEMPTY -Wno-PINMISSING -Wno-UNUSED -Wno-UNDRIVEN -Wno-VARHIDDEN -Wno-WIDTHEXPAND -Wno-WIDTHTRUNC -Wno-SYNCASYNCNET -fno-dedup \
 			-DSYNTH_KINTEX_ULTRASCALE -GENABLE_GPU=0 \
-			-Iinclude -Irtl/gpu/gpu-v003-ultrascale+/rop -Irtl/soc/mp1/mpu/mpu-ultrascale+/include \
+			-Iinclude -Irtl/gpu/atg3-ultrascale+/rop -Irtl/soc/mp1/mpu/mpu-ultrascale+/include \
 			--top-module "$t" "$f" boards/bsp/generic/am_jtag_regs.v $mp1_srcs "$stubs" 2>&1); then
 			sync
 			echo "lint: $t (board top) clean"
@@ -150,8 +161,8 @@ for f in boards/*/*.v; do
 	elif [ "$t" = "atg_kc705_top" ]; then
 		# The board builds the xilinx7 trees (its Makefile), so lint those.
 		extra_def=-DSYNTH_KINTEX7
-		GPU_RTL_DIR=rtl/gpu/gpu-v003-xilinx7
-		srcs=$(find boards/bsp rtl/lib/lib-v003-xilinx7 "$GPU_RTL_DIR" -name '*.v' | grep -v 'boards/bsp/xilinx7' | grep -v 'am_jtag_bscan' | sort)
+		GPU_RTL_DIR=rtl/gpu/atg3-xilinx7
+		srcs=$(rtl_srcs "$GPU_RTL_DIR" "$GPU_RTL_DIR/lib" | grep -v 'boards/bsp/xilinx7' | grep -v 'am_jtag_bscan')
 	fi
 	LINT_PRE_INC=$extra_inc run "$t (board top)" $extra_def --top-module "$t" -Wno-PINMISSING -Wno-PINCONNECTEMPTY -fno-dedup \
 		"$f" $(ls "$b"/lib/*.v 2>/dev/null) sim/lint/xilinx_stubs.v

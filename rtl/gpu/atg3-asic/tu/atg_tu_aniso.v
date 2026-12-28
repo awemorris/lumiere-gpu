@@ -16,7 +16,7 @@
  * - Gaussian weighting: pre-normalized exact integer weights summing to 65536 (2^16).
  * - Multipliers use am_mul with DSP48E1 internal register latencies (LAT=3 for squaring,
  *   LAT=1 for coordinates and channel accumulation).
- * - Zero raw arithmetic operators outside rtl/library/arith/.
+ * - Zero raw arithmetic operators outside the library's arith/.
  */
 
 `timescale 1ns / 1ps

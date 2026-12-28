@@ -8,7 +8,7 @@
 /*
  * Integrates:
  *   - Sukuna RV64G + Sv39 CPU (`sukuna_top`, RESET_PC = 0x0001_0000, internal CLINT + PLIC)
- *   - Lumiere GPU (`atg_top`, gpu-v003-ultrascale+, UMA HOST_LIMIT = 0xC000_0000, HDMI0 640x480@60, JTAG)
+ *   - Lumiere GPU (`atg_top`, atg3-ultrascale+, UMA HOST_LIMIT = 0xC000_0000, HDMI0 640x480@60, JTAG)
  *   - DDR4 MIG 1 GiB UMA (`moonphaser_mig` -> `atg_xcku5p_ddr4`, 0x8000_0000..0xBFFF_FFFF)
  *   - 4-bit SDIO / SDHC / SDXC Controller (`mp_sdio`, 0x1002_0000, Bank 84 LVCMOS33)
  *   - RTL8211EG 1000/100M GMII Ethernet MAC (`mp_eth_gmii`, 0x1004_0000, Bank 87 LVCMOS33)

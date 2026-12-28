@@ -1,4 +1,4 @@
-# Builds the CP firmware (fw/gpu-v003/) into the BRAM init images of atg_cpu:
+# Builds the CP firmware (fw/atg3/) into the BRAM init images of atg_cpu:
 # images/atg1-cp-kc705.imem.hex (32768 words) and .dmem.hex (16384 words),
 # and .dmem.b0.hex .. .dmem.b3.hex (the same DMEM image split into its four
 # byte columns, 16384 lines of two hex digits each; b0 = bits 7:0).
@@ -15,9 +15,9 @@ LINE_BYTES := 64
 IMEM_WORDS := 32768
 DMEM_WORDS := 16384
 
-SRC := $(ROOT)/fw/gpu-v003
+SRC := $(ROOT)/fw/atg3
 IMG := $(SRC)/images
-OUT := $(ROOT)/build/fw-gpu-v003/$(BOARD)
+OUT := $(ROOT)/build/fw-atg3/$(BOARD)
 
 C_SRCS := $(sort $(wildcard *.c))
 S_SRCS := $(sort $(wildcard *.S))
@@ -86,4 +86,4 @@ formats:
 	python3 -I $(ROOT)/mk/fw-formats.py
 
 clean:
-	rm -rf $(ROOT)/build/fw-gpu-v003
+	rm -rf $(ROOT)/build/fw-atg3

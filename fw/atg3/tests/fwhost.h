@@ -6,7 +6,7 @@
  */
 
 /*
- * fwhost.h: host test bench for the pure GHCI 1.0/1.1 CP firmware (fw/gpu-v003/).
+ * fwhost.h: host test bench for the pure GHCI 1.0/1.1 CP firmware (fw/atg3/).
  *
  * Emulates the control window, line DMA, sequencer µop execution (SET_REG,
  * BLIT FILL/COPY/RESOLVE/DS_RESOLVE with MMU VA->PA translation, RESULT,

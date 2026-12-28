@@ -7,7 +7,7 @@
 
 /*
  * atg_rx_fmul: fp32 multiplier for RX pipeline (LAT = 0 or 4).
- * Wraps rtl/library-xilinx7/fp/am_fp_mul directly (2x DSP48E1 cascade on 7-Series).
+ * Wraps the library's fp/am_fp_mul directly (2x DSP48E1 cascade on 7-Series).
  */
 
 `timescale 1ns / 1ps

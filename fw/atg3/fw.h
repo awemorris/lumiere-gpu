@@ -18,7 +18,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* The AMB line, set per board by fw/gpu-v003/Makefile (64 KC705). */
+/* The AMB line, set per board by fw/atg3/Makefile (64 KC705). */
 #ifndef FW_LINE_BYTES
 #define FW_LINE_BYTES 64u
 #endif

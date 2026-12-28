@@ -1,6 +1,8 @@
 ZCU106 (XCZU7EV-2FFVC1156-E)
 ============================
 
+Not verified (未確認): this board has not been synthesized with this tree.
+
 `atg_zcu106_top`: Top-level board support package for the AMD / Xilinx ZCU106
 Evaluation Kit featuring the Zynq UltraScale+ XCZU7EV MPSoC.
 

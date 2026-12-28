@@ -7,7 +7,7 @@
 
 /*
  * atg_rx_i2f: backward compatibility wrapper around am_fp_fix2f.
- * See rtl/library/fp/am_fp_fix2f.v.
+ * See fp/am_fp_fix2f.v of the library.
  */
 
 `timescale 1ns / 1ps

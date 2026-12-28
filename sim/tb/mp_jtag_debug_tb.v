@@ -4,7 +4,7 @@
  * Copyright (C) 2026 Awe Morris
  *
  * SPDX-License-Identifier: Zlib
- * sim-sources: rtl/lib/lib-v003-ultrascale+/bus/am_sync.v rtl/soc/mp1/sysregs/mp_sysregs.v rtl/soc/mp1/sysregs/mp_fan_pwm_out.v rtl/soc/mp1/uart/mp_uart16550.v rtl/soc/mp1/bootrom/mp_bootrom.v rtl/soc/mp1/jtag/mp_jtag_debug.v rtl/soc/mp1/jtag/mp_jtag_ddr_mux.v
+ * sim-sources: rtl/gpu/atg3-ultrascale+/lib/bus/am_sync.v rtl/soc/mp1/sysregs/mp_sysregs.v rtl/soc/mp1/sysregs/mp_fan_pwm_out.v rtl/soc/mp1/uart/mp_uart16550.v rtl/soc/mp1/bootrom/mp_bootrom.v rtl/soc/mp1/jtag/mp_jtag_debug.v rtl/soc/mp1/jtag/mp_jtag_ddr_mux.v
  */
 
 `timescale 1ns / 1ps

@@ -4,7 +4,7 @@
  *
  * SPDX-License-Identifier: Zlib
  *
- * sim-sources: rtl/lib/lib-v003-ultrascale+/arith/am_add.v rtl/soc/mp1/sysregs/mp_ddr_err_rec.v rtl/soc/mp1/sysregs/mp_sysregs.v
+ * sim-sources: rtl/gpu/atg3-ultrascale+/lib/arith/am_add.v rtl/soc/mp1/sysregs/mp_ddr_err_rec.v rtl/soc/mp1/sysregs/mp_sysregs.v
  */
 
 `timescale 1ns / 1ps

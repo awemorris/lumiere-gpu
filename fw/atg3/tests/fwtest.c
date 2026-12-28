@@ -6,7 +6,7 @@
  */
 
 /*
- * fwtest.c: host test suite for the pure GHCI 1.0/1.1 CP firmware (fw/gpu-v003/).
+ * fwtest.c: host test suite for the pure GHCI 1.0/1.1 CP firmware (fw/atg3/).
  *
  * Every test exercises the structured GHCI ring command protocol (`host_raw`,
  * matching RTL `.GHCI_ONLY(1)`) plus unit tests for format.c and float.c.

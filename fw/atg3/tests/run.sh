@@ -1,13 +1,13 @@
 #!/bin/sh
-# Builds the pure GHCI 1.0/1.1 CP firmware (fw/gpu-v003/) for the host
+# Builds the pure GHCI 1.0/1.1 CP firmware (fw/atg3/) for the host
 # (FW_HOST) with ASan+UBSan and runs all structured GHCI test suites in
 # fwtest.c; prints "PASS fwtest.<case>" per suite and "PASS fwtest";
 # exits non-zero on any failure.
 # Copyright (C) 2026 Awe Morris; SPDX-License-Identifier: Zlib
 set -eu
 root=$(cd "$(dirname -- "$0")/../../.." && pwd)
-src=$root/fw/gpu-v003
-out=$root/build/fw-gpu-v003-host
+src=$root/fw/atg3
+out=$root/build/fw-atg3-host
 mkdir -p "$out"
 srcs=
 for c in "$src"/*.c; do

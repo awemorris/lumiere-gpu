@@ -15,7 +15,7 @@
 # and OUTDIR/link.flags: what a C++ linker needs after the program's
 # objects.  The firmware images are read when the model starts, from this
 # tree (their absolute paths are in the build).  Prints "PASS link-build" on success.  Needs verilator and a
-# C++ compiler, and the images of fw/cp/Makefile.  Timeout: 1200 s for
+# C++ compiler, and the images of fw/atg3/Makefile.  Timeout: 1200 s for
 # the Verilator build.
 # Copyright (C) 2026 Awe Morris; SPDX-License-Identifier: Zlib
 set -eu
@@ -27,6 +27,12 @@ out=${1:-$root/build/verilator-link}
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
 command -v verilator >/dev/null || { echo "verilator: not installed" >&2; exit 1; }
+GPU_RTL_DIR=${GPU_RTL_DIR:-rtl/gpu/atg3-ultrascale+}
+case "${GPU_RTL_DIR##*/}" in
+	*asic*) lib_default=$GPU_RTL_DIR/lib/asic ;;
+	*) lib_default=$GPU_RTL_DIR/lib ;;
+esac
+LIB_RTL_DIR=${LIB_RTL_DIR:-$lib_default}
 base=0x80000000
 bytes=0x40000000
 window=0x04000000
@@ -34,8 +40,8 @@ host=0x80000000
 timeout 1200 verilator --cc --build -j 8 -Wall -Iinclude \
 	--top-module atg_top -GLINE_BYTES=64 -GLINE_SHIFT=6 -GDATA_W=512 -GS_ID_W=4 -GS_LEN_W=8 \
 	-GHAS_CPU=1 -GCPU_IMEM_WORDS=32768 -GCPU_DMEM_WORDS=16384 \
-	"-GCPU_IMEM_INIT=\"$root/fw/cp/images/atg1-cp-kc705.imem.hex\"" \
-	"-GCPU_DMEM_INIT=\"$root/fw/cp/images/atg1-cp-kc705.dmem.hex\"" \
+	"-GCPU_IMEM_INIT=\"$root/fw/atg3/images/atg1-cp-kc705.imem.hex\"" \
+	"-GCPU_DMEM_INIT=\"$root/fw/atg3/images/atg1-cp-kc705.dmem.hex\"" \
 	-GNSU=1 -GHAS_VF=1 -GHAS_RX=1 -GHAS_TU=1 -GHAS_ROP=1 -GROP_STENCIL=1 \
 	-GSU_NPHYS=4 -GSU_GRP_W=3 -GSU_NREGS=64 -GSU_SB_ENTRIES=8 \
 	-GSU_SBE_W=3 -GSU_PACKED=1 -GSU_SUBGROUP=1 -GSU_FRAG_RESERVE=2 -GSU_LDS_BYTES=16384 \
@@ -43,7 +49,7 @@ timeout 1200 verilator --cc --build -j 8 -Wall -Iinclude \
 	"-GLOCAL_BASE=32'h80000000" "-GLOCAL_BYTES=32'h40000000" "-GWINDOW_BYTES=32'h04000000" \
 	"-GHOST_LIMIT=32'h80000000" \
 	-Mdir "$out/obj" -CFLAGS "-O2" \
-	"$root/sim/verilator/link.vlt" $(find rtl -name '*.v' | grep -v 'rtl/bsp/xilinx7' | sort) >"$out/build.log" 2>&1 || {
+	"$root/sim/verilator/link.vlt" $({ find "$GPU_RTL_DIR" -name '*.v' -not -path '*/lib/*' | sort; find "$LIB_RTL_DIR" -name '*.v' | sort; }) >"$out/build.log" 2>&1 || {
 	tail -30 "$out/build.log" >&2
 	echo "FAIL link-build (Verilator, log $out/build.log)"
 	exit 1

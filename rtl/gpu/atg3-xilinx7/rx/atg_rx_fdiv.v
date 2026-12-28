@@ -7,7 +7,7 @@
 
 /*
  * atg_rx_fdiv: fp32 divider a / b, 1 quotient bit per cycle.
- * Wraps rtl/library-xilinx7/fp/am_fp_div directly for Xilinx 7-Series.
+ * Wraps the library's fp/am_fp_div directly for Xilinx 7-Series.
  */
 
 `timescale 1ns / 1ps

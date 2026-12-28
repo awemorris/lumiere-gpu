@@ -3,7 +3,7 @@
  * Copyright (C) 2026 Awe Morris
  *
  * SPDX-License-Identifier: Zlib
- * sim-sources: rtl/soc/mp1/mpu/mpu-ultrascale+/interrupt/sukuna_clint.v rtl/lib/lib-v003-ultrascale+/mem/am_reg_wide.v
+ * sim-sources: rtl/soc/mp1/mpu/mpu-ultrascale+/interrupt/sukuna_clint.v rtl/gpu/atg3-ultrascale+/lib/mem/am_reg_wide.v
  */
 
 `timescale 1ns / 1ps

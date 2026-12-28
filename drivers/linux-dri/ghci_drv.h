@@ -248,7 +248,7 @@ struct ghci_vm {
 	bool entity_destroyed;
 	bool session_closed;
 	bool needs_cache_inval;	/* unmap occurred; emit 4-cache barrier */
-	u64 min_fault_seq;	/* ignore older gpu-1.0 fault records */
+	u64 min_fault_seq;	/* ignore older ATG1 fault records */
 	struct mutex submit_lock; /* serializes job arm/push vs entity destroy */
 	struct mutex lock;	/* protects vma_root */
 	struct rb_root vma_root;

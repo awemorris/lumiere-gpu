@@ -102,14 +102,14 @@ proc board_get_params {} {
 }
 
 proc _mp1_gpu_rtl_dir {} {
-	return [file join rtl gpu gpu-v003-ultrascale+]
+	return [file join rtl gpu atg3-ultrascale+]
 }
 
 proc board_rtl_files {root topdir top} {
 	set params [board_get_params]
 	set gpu_dir    [file join $root [_mp1_gpu_rtl_dir]]
 	set mpu_dir    [file join $root rtl soc mp1 mpu mpu-ultrascale+]
-	set lib_dir    [file join $root rtl lib lib-v003-ultrascale+]
+	set lib_dir    [file join $gpu_dir lib]
 	set periph_dir [file join $root rtl soc mp1]
 
 	set board_srcs [list \
@@ -145,7 +145,10 @@ proc board_rtl_files {root topdir top} {
 		[list [file join $root boards bsp generic am_jtag_regs.v]]]
 
 	if {[dict get $params ENABLE_GPU] != 0} {
-		set all_rtl [concat $all_rtl [_mp1_rtl_files $gpu_dir]]
+		foreach f [_mp1_rtl_files $gpu_dir] {
+			if {[string match [file join $lib_dir *] $f]} continue
+			lappend all_rtl $f
+		}
 	}
 	if {[dict get $params ENABLE_PCIERP] != 0} {
 		set pcierp_srcs [list \

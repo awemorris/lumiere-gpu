@@ -1,6 +1,8 @@
 KC705 (XC7K325T-2FFG900)
 ========================
 
+Not verified (未確認): this board has not been synthesized with this tree.
+
 `atg_kc705_top`: CP with its CPU, the shader units (`NSU`),
 VF, RX, TU, ROP, BLT, MC on the MIG DDR3 (512-bit AXI through an AXI clock
 converter, 64-byte lines), the display controller inside the GPU

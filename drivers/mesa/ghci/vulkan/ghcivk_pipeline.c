@@ -249,7 +249,7 @@ ghcivk_encode_depth_stencil(const struct vk_depth_stencil_state *ds, bool is_v11
    uint32_t v = 0;
    if (ds->depth.test_enable)
       v |= 1u << 0;
-   /* gpu-1.0 erratum (§8.2): depth_write_enable must be 0 when depth_test_enable == 0. */
+   /* ATG1 erratum (§8.2): depth_write_enable must be 0 when depth_test_enable == 0. */
    if (ds->depth.write_enable && (is_v11 || ds->depth.test_enable))
       v |= 1u << 1;
    v |= ((uint32_t)ds->depth.compare_op & 0x7u) << 2;

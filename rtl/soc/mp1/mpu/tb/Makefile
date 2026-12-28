@@ -1,7 +1,7 @@
 # Consolidated Sukuna RISC Regression Suite
 ROOT := $(abspath $(CURDIR)/../../../../..)
 MPU  := $(ROOT)/rtl/soc/mp1/mpu/mpu-ultrascale+
-LIB  := $(ROOT)/rtl/lib/lib-v003-ultrascale+
+LIB  := $(ROOT)/rtl/gpu/atg3-ultrascale+/lib
 LIBY := $(shell find $(LIB) -type d | sed 's/^/-y /')
 DUT_SRCS := $(shell find $(MPU) $(LIB) -type f \( -name '*.v' -o -name '*.vh' \)) $(MPU)/../sukuna_top.v
 WORK := $(ROOT)/build/mp1-mpu-tb

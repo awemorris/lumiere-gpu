@@ -189,7 +189,7 @@ module atg_cp_regs #(
 	localparam [11:0] A_WINDOW_CTRL = GHCI_REG_MEM_WINDOW_CTRL[11:0];
 	localparam [9:0] I_WINDOW_CTRL = A_WINDOW_CTRL[11:2];
 	localparam [0:0] HAS_WINDOW = XCAP_MASK[7] && WINDOW_BYTES != 32'd0;
-	/* FW-reserved VRAM tail for protected-memory PA bitmap (matches fw/gpu-v003/mmu.c fw_pmem_boot_init) */
+	/* FW-reserved VRAM tail for protected-memory PA bitmap (matches fw/atg3/mmu.c fw_pmem_boot_init) */
 	localparam [63:0] PMEM_LOCAL_BASE_64  = {32'd0, LOCAL_BASE};
 	localparam [63:0] PMEM_LOCAL_BYTES_64 = {32'd0, LOCAL_BYTES};
 	localparam [63:0] PMEM_TBYTES_RAW     = ((((PMEM_LOCAL_BYTES_64 >> 12) + 64'd7) >> 3) + 64'd4095) & ~64'd4095;

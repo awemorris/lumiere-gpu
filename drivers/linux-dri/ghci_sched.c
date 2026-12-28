@@ -628,7 +628,7 @@ void ghci_sched_process_fault(struct ghci_device *gdev)
 			struct ghci_vm *vm = ghci_vm_lookup_session(gdev, s);
 
 			if (vm) {
-				/* ignore stale gpu-1.0 duplicate records
+				/* ignore stale ATG1 duplicate records
 				 * written before this VM opened its session. */
 				if (fault_max_seq[s] == U64_MAX ||
 				    fault_max_seq[s] > READ_ONCE(vm->min_fault_seq)) {

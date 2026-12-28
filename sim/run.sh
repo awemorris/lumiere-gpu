@@ -67,8 +67,12 @@ missing_header() {
 	[ -f include/atg_config.vh ] || \
 		echo 'sim: include/atg_config.vh is missing: run "make include/atg_config.vh CFG=<name>" at the top of the repository, <name> being a configuration of config/' >&2
 }
-GPU_RTL_DIR=${GPU_RTL_DIR:-rtl/gpu/gpu-v003-ultrascale+}
-LIB_RTL_DIR=${LIB_RTL_DIR:-rtl/lib/lib-v003-ultrascale+}
+GPU_RTL_DIR=${GPU_RTL_DIR:-rtl/gpu/atg3-ultrascale+}
+case "${GPU_RTL_DIR##*/}" in
+	*asic*) lib_default=$GPU_RTL_DIR/lib/asic ;;
+	*) lib_default=$GPU_RTL_DIR/lib ;;
+esac
+LIB_RTL_DIR=${LIB_RTL_DIR:-$lib_default}
 board_tcl=boards/soc-mp1-xcku5p/board.tcl
 if [ -f "$board_tcl" ]; then
 	board_gpu_rtl_dir=$(sed -n '/^proc _mp1_gpu_rtl_dir/,/^}/s/.*\[file join \([^]]*\)\].*/\1/p' "$board_tcl" | head -n 1 | tr ' ' '/')
@@ -121,7 +125,9 @@ elif [ $# -eq 0 ]; then
 fi
 bsp_dir=
 [ -d boards/bsp ] && bsp_dir=boards/bsp
-rtl=$(find -L $bsp_dir "$LIB_RTL_DIR" "$GPU_RTL_DIR" sim/models -name '*.v' | grep -v 'boards/bsp/xilinx7' | { case "$LIB_RTL_DIR" in */dw) cat ;; *) grep -v -E '/dw/' ;; esac; } | { case "$LIB_RTL_DIR" in */dw) cat ;; *) grep -v 'sim/models/dw_sim\.v' ;; esac; } | sort)
+rtl=$({ find -L $bsp_dir "$GPU_RTL_DIR" -name '*.v' -not -path '*/lib/*' | sort
+	find -L "$LIB_RTL_DIR" -name '*.v' | sort
+	find -L sim/models -name '*.v' | sort; } | grep -v 'boards/bsp/xilinx7' | { case "$LIB_RTL_DIR" in */dw) cat ;; *) grep -v -E '/dw/' ;; esac; } | { case "$LIB_RTL_DIR" in */dw) cat ;; *) grep -v 'sim/models/dw_sim\.v' ;; esac; })
 fail=0
 for ent in "$@"; do
 	name=${ent%%:*}
@@ -188,7 +194,9 @@ for ent in "$@"; do
 		}
 		vobj="$out/obj_${name}"
 		vbin="$vobj/Vatg_top_lc_order"
-		vsrcs=$(find "$LIB_RTL_DIR" "$GPU_RTL_DIR" sim/models/xilinx -name '*.v' | sort)
+		vsrcs=$({ find "$GPU_RTL_DIR" -name '*.v' -not -path '*/lib/*' | sort
+			find "$LIB_RTL_DIR" -name '*.v' | sort
+			find sim/models/xilinx -name '*.v' | sort; })
 		if ! verilator --cc --exe --build -j 2 -O1 \
 			-DSYNTH_KINTEX_ULTRASCALE -fno-dedup $defines \
 			-Wno-DECLFILENAME -Wno-PINCONNECTEMPTY -Wno-PINMISSING -Wno-UNUSED \
@@ -199,8 +207,8 @@ for ent in "$@"; do
 			--top-module atg_top $board_g \
 			-GHAS_DISP=0 -GMS4=0 -GMRT_COUNT=1 -GHAS_HW_WALKER=0 -GHAS_PROT=0 \
 			-GHAS_CPU=1 \
-			-GCPU_IMEM_INIT='"fw/gpu-v003/images/atg1-cp-kc705.imem.hex"' \
-			-GCPU_DMEM_INIT='"fw/gpu-v003/images/atg1-cp-kc705.dmem.hex"' \
+			-GCPU_IMEM_INIT='"fw/atg3/images/atg1-cp-kc705.imem.hex"' \
+			-GCPU_DMEM_INIT='"fw/atg3/images/atg1-cp-kc705.dmem.hex"' \
 			-GAPERTURE_BASE_INIT=131072 -GAPERTURE_LIMIT_INIT=1048576 \
 			-Mdir "$vobj" -o "$vbin" \
 			-CFLAGS "-I$(pwd)/include -O1" \

@@ -3,9 +3,9 @@
 
 ROOT        := $(abspath ../..)
 TOP         := moonphaser_xcku5p_top
-GPU_RTL_DIR := $(ROOT)/rtl/gpu/gpu-v003-ultrascale+
+GPU_RTL_DIR := $(ROOT)/rtl/gpu/atg3-ultrascale+
 MPU_RTL_DIR := $(ROOT)/rtl/soc/mp1/mpu/mpu-ultrascale+
-LIB_RTL_DIR := $(ROOT)/rtl/lib/lib-v003-ultrascale+
+LIB_RTL_DIR := $(GPU_RTL_DIR)/lib
 PERIPH_DIR  := $(ROOT)/rtl/soc/mp1
 BSP_DIR     := $(ROOT)/boards/bsp
 STUBS       := $(ROOT)/sim/lint/xilinx_stubs.v
@@ -89,7 +89,7 @@ lint-top:
 		$(BOARD_SRCS) $(PERIPH_SRCS) $(PCIERP_SRCS) $(PCIERP_STUB) \
 		$(ROOT)/rtl/soc/mp1/mpu/sukuna_top.v \
 		$(shell find $(MPU_RTL_DIR) -name '*.v' | sort) \
-		$(shell find $(GPU_RTL_DIR) -name '*.v' | sort) \
+		$(shell find $(GPU_RTL_DIR) -name '*.v' -not -path '*/lib/*' | sort) \
 		$(shell find $(LIB_RTL_DIR) -name '*.v' | sort) \
 		$(BSP_DIR)/generic/am_jtag_regs.v \
 		$(STUBS)

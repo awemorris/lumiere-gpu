@@ -7,7 +7,7 @@
 
 /*
  * atg_rx_fadd: fp32 adder / subtractor for RX pipeline (LAT = 0 or 4).
- * Wraps rtl/library-xilinx7/fp/am_fp_add directly for Xilinx 7-Series LUT6/CARRY4.
+ * Wraps the library's fp/am_fp_add directly for Xilinx 7-Series LUT6/CARRY4.
  */
 
 `timescale 1ns / 1ps

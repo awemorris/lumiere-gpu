@@ -752,9 +752,9 @@ test_padded_compute_barrier_and_hw_size(void)
 	TEST_CHECK(found_exec_and_before_bar == 0);
 	ghci_gsi1_program_free(prog);
 
-	/* C-09: GHCI 1.0 padded workgroup factoring must fit product <= 256 (fw/gpu-v001). */
+	/* C-09: GHCI 1.0 padded workgroup factoring must fit product <= 256 (ATG1 firmware). */
 	opts.ghci_minor = 0u;
-	opts.unit_lanes = 256u; /* gpu-v001 max 8 warps/SU: need = 225 <= 256 */
+	opts.unit_lanes = 256u; /* ATG1 max 8 warps/SU: need = 225 <= 256 */
 	prog = NULL;
 	TEST_CHECK(ghci_gsi1_compile_ir(&ir, &opts, &prog, &diag) == 0);
 	TEST_CHECK(prog != NULL);

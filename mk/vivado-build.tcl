@@ -78,7 +78,7 @@ set ::VIVADO_CP_IMAGE_NAMES {
 proc vivado_cp_image_dir {root gpu_rtl_dir} {
 	set norm [file normalize [file join $root $gpu_rtl_dir]]
 	set base [file tail $norm]
-	if {![regexp {^(gpu-v[0-9]+)(?:$|[-_])} $base -> ver]} {
+	if {![regexp {^(atg[0-9]+)(?:$|-)} $base -> ver]} {
 		error "vivado-build: ERROR: cannot determine GPU firmware version from GPU RTL directory '$gpu_rtl_dir'"
 	}
 	return [file join $root fw $ver images]
@@ -138,15 +138,23 @@ proc rtl_files {dir} {
 	return [lsort $files]
 }
 
+# The RTL of a GPU directory, without the libraries under its lib/.
+proc gpu_rtl_files {dir} {
+	set files {}
+	foreach f [rtl_files $dir] {
+		if {[string match [file join $dir lib *] $f]} continue
+		lappend files $f
+	}
+	return $files
+}
+
 set is_ku_board [expr {![string match "*7k*" $part] && ![string match "*kc705*" $topdir] && \
 	![string match "*zu*" $part] && ![string match "*zcu106*" $topdir] && \
 	([string match "*ku*" $part] || [string match "*xcku5p*" $topdir])}]
-set default_gpu_rtl_dir [expr {$is_ku_board ? "rtl/gpu/gpu-v003-ultrascale+" : "rtl/gpu/gpu-v003-xilinx7"}]
+set default_gpu_rtl_dir [expr {$is_ku_board ? "rtl/gpu/atg3-ultrascale+" : "rtl/gpu/atg3-xilinx7"}]
 set gpu_rtl_dir [env_or GPU_RTL_DIR $default_gpu_rtl_dir]
-if {$is_ku_board && [regexp {^gpu-v001(?:$|[-_])} [file tail [file normalize [file join $root $gpu_rtl_dir]]]]} {
-	error "vivado-build: ERROR: GPU_RTL_DIR '$gpu_rtl_dir' (gpu-v001) is not supported on Kintex UltraScale+ board '$topdir' ($part); use rtl/gpu/gpu-v003-ultrascale+"
-}
-set default_lib_rtl_dir [expr {$is_ku_board ? "rtl/lib/lib-v003-ultrascale+" : "rtl/lib/lib-v003-xilinx7"}]
+set lib_sub [expr {[string match *asic* [file tail $gpu_rtl_dir]] ? "lib/asic" : "lib"}]
+set default_lib_rtl_dir [file join $gpu_rtl_dir $lib_sub]
 set lib_rtl_dir [env_or LIB_RTL_DIR $default_lib_rtl_dir]
 set synth [expr {![info exists ::env(VIVADO_FROM_SYNTH)] || $::env(VIVADO_FROM_SYNTH) eq ""}]
 if {$synth} {
@@ -190,7 +198,7 @@ if {$synth} {
 		read_verilog [concat \
 			$bsp_files \
 			$lib_files \
-			[rtl_files [file join $root $gpu_rtl_dir]] \
+			[gpu_rtl_files [file join $root $gpu_rtl_dir]] \
 			[list [file join $topdir $top.v]] \
 			[lsort [glob -nocomplain -directory [file join $topdir lib] *.v]]]
 		read_xdc [file join $topdir $top.xdc]

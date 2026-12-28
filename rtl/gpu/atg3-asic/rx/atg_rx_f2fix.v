@@ -11,7 +11,7 @@
  * 5nm 1.5 GHz pipelined float<->fixed conversion engines:
  *   - atg_rx_f2fix_pipe (LAT = 6)
  *   - atg_rx_fix2f_pipe (LAT = 5)
- * See rtl/library/fp/am_fp_f2fix.v and rtl/library/fp/am_fp_fix2f.v.
+ * See fp/am_fp_f2fix.v and fp/am_fp_fix2f.v of the library.
  */
 
 `timescale 1ns / 1ps

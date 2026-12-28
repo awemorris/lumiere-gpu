@@ -7,7 +7,7 @@
 
 /*
  * atg_mmu_bridge: Flop-to-flop virtual-to-physical AMB translation bridge
- * for gpu-v003 (GHCI 1.1 / Vulkan 1.3).
+ * for ATG3 (GHCI 1.1 / Vulkan 1.3).
  *
  * Based on am_mmu_bridge, extended with:
  *   - 7-bit mmu_flags ([0]=V, [1]=R, [2]=W, [3]=X, [4]=C, [5]=WC, [6]=P)
