@@ -269,9 +269,10 @@ struct drm_gem_object *ghci_gem_create_object(struct drm_device *drm,
 	BUILD_BUG_ON(offsetof(struct ghci_bo, base) != 0);
 
 	/* Every shmem object, a dumb buffer or an import too, comes here. */
-	if (drm_WARN_ONCE(drm, dev_is_platform(to_ghci(drm)->dev),
-			  "shmem objects need a GPU that snoops the CPU caches\n"))
+	if (dev_is_platform(to_ghci(drm)->dev)) {
+		drm_warn_once(drm, "shmem objects need a GPU that snoops the CPU caches\n");
 		return ERR_PTR(-EOPNOTSUPP);
+	}
 
 	bo = kzalloc(sizeof(*bo), GFP_KERNEL);
 	if (!bo)
