@@ -242,6 +242,16 @@ module atg_top #(
 `else
 	parameter TU_ENABLE_BC = 1,
 `endif
+`ifdef CFG_ENABLE_BC6H
+	parameter TU_ENABLE_BC6H = (`CFG_ENABLE_BC6H != 0),
+`else
+	parameter TU_ENABLE_BC6H = 0,
+`endif
+`ifdef CFG_ENABLE_BC7
+	parameter TU_ENABLE_BC7 = (`CFG_ENABLE_BC7 != 0),
+`else
+	parameter TU_ENABLE_BC7 = 0,
+`endif
 `ifdef CFG_ENABLE_ANISO
 	parameter TU_ENABLE_ANISO = (`CFG_ENABLE_ANISO != 0),
 `else
@@ -1124,6 +1134,8 @@ wire [15:0] cp_desc_bind_size;
 		.CORE1(CORE1),
 		.HAS_ETC(HAS_ETC && (HAS_TU != 0) && (HAS_FFILT != 0)),
 		.HAS_BC(TU_ENABLE_BC && (HAS_TU != 0) && (HAS_FFILT != 0)),
+		.HAS_BC6H(TU_ENABLE_BC6H && TU_ENABLE_BC && (HAS_TU != 0) && (HAS_FFILT != 0)),
+		.HAS_BC7(TU_ENABLE_BC7 && TU_ENABLE_BC && (HAS_TU != 0) && (HAS_FFILT != 0)),
 		.HAS_PROT(PROT),
 		.PROT_SLOTS(PROT_SLOTS[7:0]),
 		.PROT_GRANTS(PROT_GRANTS[15:0]),
@@ -2282,6 +2294,8 @@ wire unused_su_fsm = &{1'b0, su_fsm_v};
 			.ENABLE_MIPMAP(HAS_TEX_MIPMAP != 0),
 			.ENABLE_TRILINEAR((HAS_TEX_MIPMAP != 0) && (HAS_TEX_TRILINEAR != 0)),
 			.ENABLE_BC(TU_ENABLE_BC != 0 && HAS_FFILT != 0),
+			.ENABLE_BC6H(TU_ENABLE_BC6H != 0 && TU_ENABLE_BC != 0 && HAS_FFILT != 0),
+			.ENABLE_BC7(TU_ENABLE_BC7 != 0 && TU_ENABLE_BC != 0 && HAS_FFILT != 0),
 			.ENABLE_ANISO(TU_ENABLE_ANISO != 0),
 			.ENABLE_SEAMLESS_CUBE(TU_ENABLE_SEAMLESS_CUBE != 0),
 			.ENABLE_MSAA(RX_ENABLE_MSAA != 0),

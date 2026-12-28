@@ -21,6 +21,8 @@
  *   - HAS_TEX_TRILINEAR = 0 (EXT_CAP_FMT0 bit 22 masked)
  *   - LOCAL_BYTES = 0 (UMA=1, MEM capability absent) vs LOCAL_BYTES != 0 (UMA=0, MEM present)
  *   - HAS_PROT = 0 vs HAS_PROT = 1 (PROT_CAPS word, EXTCAP_PRESENT bit 9, DEVICE_CAPS bit 24)
+ *   - HAS_BC, HAS_BC6H, HAS_BC7 (EXT_CAP_FMT0 bits 6:0 and the FMT words of
+ *     formats 0x80..0x8F)
  *   - Format query port (fmt_idx / fmt_val) comparison
  *   - Out of bounds indexing (dw >= 192 returns 0)
  */
@@ -435,6 +437,89 @@ module atg_cp_caps_tb;
 		.fmt_idx(fmt_idx), .fmt_val()
 	);
 
+	reg [7:0] bc_id;
+	reg [127:0] bc_desc;
+
+	wire [31:0] r_data_bc_only, fmt0_bc_only, fmt_val_bc_only;
+	atg_cp_caps #(
+		.NSU(4), .HAS_TU(1), .TU_BILINEAR(1), .HAS_FFILT(1),
+		.HAS_FMT_SRGB(1),
+		.HAS_BC(1), .HAS_BC6H(0), .HAS_BC7(0)
+	) dut_bc_only (
+		.clk(clk), .rst_n(rst_n),
+		.r_idx(r_idx), .r_data(r_data_bc_only),
+		.boot_caps(), .device_caps(), .ext_cap_feature(),
+		.ext_cap_fmt0(fmt0_bc_only), .resident_warps(), .native_isa_id(),
+		.gclk_hz(), .vendor_id(), .device_id(), .subsystem(),
+		.device_version(), .mem_cache_cfg(), .prot_caps(),
+		.fmt_limits(), .extcap_present(),
+		.fmt_idx(fmt_idx), .fmt_val(fmt_val_bc_only)
+	);
+
+	wire [31:0] r_data_bc6h, fmt0_bc6h, fmt_val_bc6h;
+	atg_cp_caps #(
+		.NSU(4), .HAS_TU(1), .TU_BILINEAR(1), .HAS_FFILT(1),
+		.HAS_FMT_SRGB(1),
+		.HAS_BC(1), .HAS_BC6H(1), .HAS_BC7(0)
+	) dut_bc6h (
+		.clk(clk), .rst_n(rst_n),
+		.r_idx(r_idx), .r_data(r_data_bc6h),
+		.boot_caps(), .device_caps(), .ext_cap_feature(),
+		.ext_cap_fmt0(fmt0_bc6h), .resident_warps(), .native_isa_id(),
+		.gclk_hz(), .vendor_id(), .device_id(), .subsystem(),
+		.device_version(), .mem_cache_cfg(), .prot_caps(),
+		.fmt_limits(), .extcap_present(),
+		.fmt_idx(fmt_idx), .fmt_val(fmt_val_bc6h)
+	);
+
+	wire [31:0] r_data_bc7, fmt0_bc7, fmt_val_bc7;
+	atg_cp_caps #(
+		.NSU(4), .HAS_TU(1), .TU_BILINEAR(1), .HAS_FFILT(1),
+		.HAS_FMT_SRGB(1),
+		.HAS_BC(1), .HAS_BC6H(0), .HAS_BC7(1)
+	) dut_bc7 (
+		.clk(clk), .rst_n(rst_n),
+		.r_idx(r_idx), .r_data(r_data_bc7),
+		.boot_caps(), .device_caps(), .ext_cap_feature(),
+		.ext_cap_fmt0(fmt0_bc7), .resident_warps(), .native_isa_id(),
+		.gclk_hz(), .vendor_id(), .device_id(), .subsystem(),
+		.device_version(), .mem_cache_cfg(), .prot_caps(),
+		.fmt_limits(), .extcap_present(),
+		.fmt_idx(fmt_idx), .fmt_val(fmt_val_bc7)
+	);
+
+	wire [31:0] r_data_bc_all, fmt0_bc_all, fmt_val_bc_all;
+	atg_cp_caps #(
+		.NSU(4), .HAS_TU(1), .TU_BILINEAR(1), .HAS_FFILT(1),
+		.HAS_FMT_SRGB(1),
+		.HAS_BC(1), .HAS_BC6H(1), .HAS_BC7(1)
+	) dut_bc_all (
+		.clk(clk), .rst_n(rst_n),
+		.r_idx(r_idx), .r_data(r_data_bc_all),
+		.boot_caps(), .device_caps(), .ext_cap_feature(),
+		.ext_cap_fmt0(fmt0_bc_all), .resident_warps(), .native_isa_id(),
+		.gclk_hz(), .vendor_id(), .device_id(), .subsystem(),
+		.device_version(), .mem_cache_cfg(), .prot_caps(),
+		.fmt_limits(), .extcap_present(),
+		.fmt_idx(fmt_idx), .fmt_val(fmt_val_bc_all)
+	);
+
+	wire [31:0] r_data_bc_off, fmt0_bc_off, fmt_val_bc_off;
+	atg_cp_caps #(
+		.NSU(4), .HAS_TU(1), .TU_BILINEAR(1), .HAS_FFILT(1),
+		.HAS_FMT_SRGB(1),
+		.HAS_BC(0), .HAS_BC6H(1), .HAS_BC7(1)
+	) dut_bc_off (
+		.clk(clk), .rst_n(rst_n),
+		.r_idx(r_idx), .r_data(r_data_bc_off),
+		.boot_caps(), .device_caps(), .ext_cap_feature(),
+		.ext_cap_fmt0(fmt0_bc_off), .resident_warps(), .native_isa_id(),
+		.gclk_hz(), .vendor_id(), .device_id(), .subsystem(),
+		.device_version(), .mem_cache_cfg(), .prot_caps(),
+		.fmt_limits(), .extcap_present(),
+		.fmt_idx(fmt_idx), .fmt_val(fmt_val_bc_off)
+	);
+
 	/* Check helper task */
 	task check_val;
 		input [31:0] act;
@@ -829,6 +914,38 @@ module atg_cp_caps_tb;
 		check_val(r_data_v11_def, 32'h00002613, "v11_def FMT 72");
 		r_idx = 10'd32 + 10'h74; #1;
 		check_val(r_data_v11_def, 32'h00002613, "v11_def FMT 74");
+
+		/* ------------------------------------------------------------- */
+		/* Test 12: BC1-BC5, BC6H and BC7 options                        */
+		/* ------------------------------------------------------------- */
+		check_val(fmt0_bc_only[6:0], 7'h1F, "bc_only FMT0");
+		check_val(fmt0_bc6h[6:0], 7'h3F, "bc6h FMT0");
+		check_val(fmt0_bc7[6:0], 7'h5F, "bc7 FMT0");
+		check_val(fmt0_bc_all[6:0], 7'h7F, "bc_all FMT0");
+		check_val(fmt0_bc_off[6:0], 7'h00, "bc_off FMT0");
+		r_idx = 4; #1;
+		check_val(r_data_bc_only[6:0], 7'h1F, "bc_only dw4");
+		check_val(r_data_bc7[6:0], 7'h5F, "bc7 dw4");
+
+		/* A compressed format that is present is sampled with point and
+		 * linear filtering in both tilings: 0x603. */
+		for (bc_id = 8'h80; bc_id <= 8'h8F; bc_id = bc_id + 8'd1) begin
+			fmt_idx = bc_id; #1;
+			$sformat(bc_desc, "bc_only %02h", bc_id);
+			check_val(fmt_val_bc_only,
+				(bc_id <= 8'h8B) ? 32'h00000603 : 32'd0, bc_desc);
+			$sformat(bc_desc, "bc6h %02h", bc_id);
+			check_val(fmt_val_bc6h,
+				(bc_id <= 8'h8D) ? 32'h00000603 : 32'd0, bc_desc);
+			$sformat(bc_desc, "bc7 %02h", bc_id);
+			check_val(fmt_val_bc7,
+				(bc_id <= 8'h8B || bc_id >= 8'h8E) ? 32'h00000603 : 32'd0,
+				bc_desc);
+			$sformat(bc_desc, "bc_all %02h", bc_id);
+			check_val(fmt_val_bc_all, 32'h00000603, bc_desc);
+			$sformat(bc_desc, "bc_off %02h", bc_id);
+			check_val(fmt_val_bc_off, 32'd0, bc_desc);
+		end
 
 		/* ------------------------------------------------------------- */
 		/* Completion                                                    */

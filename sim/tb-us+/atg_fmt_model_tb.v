@@ -304,7 +304,8 @@ module atg_fmt_model_tb;
 	) u_cap_board (.clk(clk), .rst_n(rst_n), .r_idx(cidx), .r_data(cap_board), .fmt_idx(8'd0));
 	atg_cp_caps #(.GHCI_MINOR(1), .NSU(1), .HAS_VF(1), .HAS_TU(1), .HAS_ROP(1), .HAS_DISP(1),
 		.HAS_BLT(1), .HAS_CPU(1), .MRT_COUNT(4'd4), .HAS_FFILT(1), .TU_BILINEAR(1),
-		.HAS_BC(1), .HAS_ETC(1), .ENABLE_ASTC(1), .ENABLE_ASTC_HDR(1),
+		.HAS_BC(1), .HAS_BC6H(1), .HAS_BC7(1),	/* the model has one BC option */
+		.HAS_ETC(1), .ENABLE_ASTC(1), .ENABLE_ASTC_HDR(1),
 		.ENABLE_SAMPLER_MINMAX(1), .ENABLE_SAMPLER_YCBCR(1), .HAS_FMT_SRGB(1),
 		.HAS_FMT_RGB565(1), .HAS_D16(1), .HAS_D24S8(1), .HAS_D32F(1), .HAS_STENCIL(1),
 		.HAS_D32S8(1), .HAS_S8(1),

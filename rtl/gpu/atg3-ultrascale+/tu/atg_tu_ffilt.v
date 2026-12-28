@@ -42,6 +42,8 @@
 
 module atg_tu_ffilt #(
 	parameter ENABLE_BC = 1,
+	parameter ENABLE_BC6H = 0,
+	parameter ENABLE_BC7 = 0,
 	parameter ENABLE_ETC2 = 1,
 	parameter ENABLE_ASTC = 0,
 	parameter ENABLE_ASTC_HDR = 0,
@@ -617,6 +619,8 @@ module atg_tu_ffilt #(
 `endif
 	atg_tu_ffront #(
 		.ENABLE_BC(ENABLE_BC),
+		.ENABLE_BC6H(ENABLE_BC6H),
+		.ENABLE_BC7(ENABLE_BC7),
 		.ENABLE_ETC2(ENABLE_ETC2),
 		.ENABLE_ASTC(ENABLE_ASTC),
 		.ENABLE_ASTC_HDR(ENABLE_ASTC_HDR),

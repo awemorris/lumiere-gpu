@@ -106,7 +106,8 @@ localparam IDLE = 1'b0, RUN = 1'b1;
 		reg [2:0] ra_eff;
 		begin
 			c = tu_fcls_v3(tf, img[GHCI_IMG_FMT +: 4], 1'b1, 1'b1,
-			               (ENABLE_ASTC != 0), (ENABLE_ASTC_HDR != 0), (ENABLE_SAMPLER_YCBCR != 0));
+			               (ENABLE_ASTC != 0), (ENABLE_ASTC_HDR != 0), (ENABLE_SAMPLER_YCBCR != 0),
+			               1'b1, 1'b1);
 			tl = img[GHCI_IMG_TILED] && (c[3] || c[2:0] == 3'd1 || c[2:0] == 3'd2);
 			is_ms = (img[GHCI_IMG_SAMPLES +: 4] == 4'd1 || img[GHCI_IMG_SAMPLES +: 4] == 4'd2) &&
 			        !img[GHCI_IMG_TILED];

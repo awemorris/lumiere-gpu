@@ -16,6 +16,8 @@
  * 5. BC5 (RGTC2): dual-channel Red + Green interpolation.
  * 6. BC7 (BPTC_UNORM): Mode 6 RGBA8 interpolation.
  * 7. Continuous 1-cycle throughput and backpressure handling.
+ * 8. Without the BC6H and BC7 options: BC1..BC5 give the same values
+ *    with the same timing, and BC6H and BC7 give 0.
  */
 
 `timescale 1ns / 1ps
@@ -41,7 +43,7 @@ module atg_tu_bc_tb;
 	wire [31:0] out_rgba;
 	wire [63:0] out_fp16;
 
-	atg_tu_bc dut (
+	atg_tu_bc #(.ENABLE_BC7(1)) dut (
 		.clk(clk),
 		.rst_n(rst_n),
 		.in_valid(in_valid),
@@ -60,7 +62,7 @@ module atg_tu_bc_tb;
 	wire [31:0] decp_out_rgba;
 	wire [63:0] decp_out_fp16;
 
-	atg_tu_decp dut_decp (
+	atg_tu_decp #(.ENABLE_BC7(1)) dut_decp (
 		.clk(clk),
 		.rst_n(rst_n),
 		.in_valid(in_valid),
@@ -73,6 +75,24 @@ module atg_tu_bc_tb;
 		.out_ready(out_ready),
 		.out_rgba(decp_out_rgba),
 		.out_fp16(decp_out_fp16)
+	);
+
+	/* Default options: BC6H and BC7 are not built */
+	wire off_out_valid;
+	wire [31:0] off_out_rgba;
+
+	atg_tu_bc dut_off (
+		.clk(clk),
+		.rst_n(rst_n),
+		.in_valid(in_valid),
+		.in_ready(),
+		.fmt_bc(fmt_bc),
+		.in_block(in_block),
+		.sub_texel(sub_texel),
+		.out_valid(off_out_valid),
+		.out_ready(out_ready),
+		.out_rgba(off_out_rgba),
+		.out_fp16()
 	);
 
 	integer errors = 0;
@@ -95,7 +115,9 @@ module atg_tu_bc_tb;
 		input [3:0]   t_sub;
 		input [31:0]  exp_rgba;
 		integer timeout;
+		reg [31:0] exp_off;
 		begin
+			exp_off = (t_fmt <= 4'd5) ? exp_rgba : 32'd0;
 			while (!in_ready) @(posedge clk);
 
 			@(posedge clk);
@@ -123,6 +145,10 @@ module atg_tu_bc_tb;
 			end else if (decp_out_rgba !== exp_rgba || !decp_out_valid) begin
 				$display("FAIL: DECP mismatch: got rgba=0x%08x, exp=0x%08x",
 					decp_out_rgba, exp_rgba);
+				errors = errors + 1;
+			end else if (off_out_rgba !== exp_off || !off_out_valid) begin
+				$display("FAIL: fmt=%0d without BC6H/BC7: got rgba=0x%08x, exp=0x%08x",
+					t_fmt, off_out_rgba, exp_off);
 				errors = errors + 1;
 			end
 
@@ -236,6 +262,12 @@ module atg_tu_bc_tb;
 		// [71:68]=sub1 index=15 (4'hF)
 		send_request(4'd7, 128'h00000000000000F17F01FC07F01FC040, 4'd0, 32'h00000000);
 		send_request(4'd7, 128'h00000000000000F17F01FC07F01FC040, 4'd1, 32'hFFFFFFFF);
+
+		// -------------------------------------------------------------
+		// BC6H is not built here either: the result is 0
+		// -------------------------------------------------------------
+		$display("Testing BC6H without its decoder...");
+		send_request(4'd6, 128'h00000000000000F17F01FC07F01FC040, 4'd1, 32'h00000000);
 
 		// -------------------------------------------------------------
 		// 8. Continuous Throughput Test (1 cycle / texel)

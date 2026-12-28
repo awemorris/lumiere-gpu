@@ -27,6 +27,8 @@
 (* rom_style = "distributed" *)
 module atg_tu_ffront #(
 	parameter ENABLE_BC = 1,
+	parameter ENABLE_BC6H = 0,
+	parameter ENABLE_BC7 = 0,
 	parameter ENABLE_ETC2 = 1,
 	parameter ENABLE_ASTC = 0,
 	parameter ENABLE_ASTC_HDR = 0,
@@ -248,7 +250,7 @@ module atg_tu_ffront #(
 		wire bc_in_rdy_u, bc_out_vld_u;
 		wire [31:0] bc_rgba_p2;
 		wire [63:0] bc_fp16_p2;
-		atg_tu_decp #(.ENABLE_BC(ENABLE_BC)) u_decp (
+		atg_tu_decp #(.ENABLE_BC(ENABLE_BC), .ENABLE_BC6H(ENABLE_BC6H), .ENABLE_BC7(ENABLE_BC7)) u_decp (
 			.clk(clk), .rst_n(rst_n),
 			.in_valid(1'b1), .in_ready(bc_in_rdy_u),
 			.is_bc(1'b1), .fmt(bc_fmt_sel),

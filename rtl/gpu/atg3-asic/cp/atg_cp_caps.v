@@ -123,6 +123,8 @@ module atg_cp_caps #(
 	parameter HAS_MESH = 0,
 	parameter HAS_ETC = 0,
 	parameter HAS_BC = 0,
+	parameter HAS_BC6H = 0,
+	parameter HAS_BC7 = 0,
 	parameter MS4 = 0,
 	parameter HAS_PROT = 0,
 	parameter [7:0] PROT_SLOTS = 8'd31,
@@ -216,6 +218,8 @@ module atg_cp_caps #(
 	localparam HAS_ASTC_HDR_EFF = HAS_ASTC_EFF && (ENABLE_ASTC_HDR != 0);
 	localparam HAS_YCBCR_EFF = (GHCI_MINOR != 0) && (ENABLE_SAMPLER_YCBCR != 0) && (HAS_TU != 0);
 	localparam HAS_BC_EFF = (HAS_BC != 0) && (HAS_FFILT != 0);
+	localparam HAS_BC6H_EFF = HAS_BC_EFF && (HAS_BC6H != 0);
+	localparam HAS_BC7_EFF = HAS_BC_EFF && (HAS_BC7 != 0);
 	localparam [31:0] FMT_COUNT = (GHCI_MINOR == 0) ? 32'd160 :
 		(HAS_YCBCR_EFF ? 32'd214 : (HAS_ASTC_HDR_EFF ? 32'd206 : (HAS_ASTC_EFF ? 32'd188 : 32'd160)));
 	localparam [31:0] FMT2_FIRST_REG = (GHCI_MINOR != 0) ? (32'd32 + ((FMT_COUNT + 32'd1) & ~32'd1)) : 32'd0;
@@ -321,7 +325,9 @@ module atg_cp_caps #(
 		((HAS_TU != 0 || HAS_ROP != 0 || HAS_DISP != 0 || HAS_BLT != 0) && (HAS_FMT_SRGB != 0)) ? 1'b1 : 1'b0, /* [9] SRGB */
 		HAS_ASTC_EFF ? 1'b1 : 1'b0,                /* [8] ASTC */
 		(HAS_ETC != 0) ? 1'b1 : 1'b0,              /* [7] ETC2 */
-		HAS_BC_EFF ? 7'h7F : 7'd0                  /* [6:0] BC */
+		HAS_BC7_EFF ? 1'b1 : 1'b0,                 /* [6] BC7 */
+		HAS_BC6H_EFF ? 1'b1 : 1'b0,                /* [5] BC6H */
+		HAS_BC_EFF ? 5'h1F : 5'd0                  /* [4:0] BC1-BC5 */
 	};
 
 	/* Memory cache config (Word 12) */
@@ -437,7 +443,9 @@ module atg_cp_caps #(
 					(HAS_STENCIL != 0),
 					(GHCI_MINOR != 0),
 					(HAS_D32S8 != 0),
-					(HAS_S8 != 0)
+					(HAS_S8 != 0),
+					HAS_BC6H_EFF,
+					HAS_BC7_EFF
 				);
 				f_info = atg_fmt_info_v3(fv);
 				if ((HAS_FMT_SRGB == 0) && (f_info[11:9] == ATG_FMT_SRGB)) begin

@@ -115,6 +115,8 @@ function [31:0] atg_fmt_feat_v3;
 	input fi_ghci11;
 	input fi_d32s8;
 	input fi_s8;
+	input fi_bc6h;
+	input fi_bc7;
 	reg [22:0] base_f;
 	reg [31:0] f;
 	reg is_utb;
@@ -165,6 +167,11 @@ function [31:0] atg_fmt_feat_v3;
 
 		/* sRGB gate */
 		if ((fi_fmt == 8'h24 || fi_fmt == 8'h2C) && !fi_srgb) f = 32'd0;
+
+		/* BC6H and BC7 have their own options on top of BC: their decoders
+		 * are not complete. */
+		if ((fi_fmt == 8'h8C || fi_fmt == 8'h8D) && !(fi_bc && fi_bc6h)) f = 32'd0;
+		if ((fi_fmt == 8'h8E || fi_fmt == 8'h8F) && !(fi_bc && fi_bc7)) f = 32'd0;
 
 		/* GHCI 1.1: OPTIMAL.STORAGE_IMAGE ([8]) & OPTIMAL.STORAGE_ATOMIC ([5])
 		 * Mirror LINEAR storage bits ([17], [14]) when fi_opt_stor && fi_ghci11.

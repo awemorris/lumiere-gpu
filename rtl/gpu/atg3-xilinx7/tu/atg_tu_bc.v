@@ -7,7 +7,11 @@
 
 /*
  * atg_tu_bc: Desktop texture block compression decoder for BC1..BC7
- *.
+ *
+ * BC6H and BC7 are built only with ENABLE_BC6H and ENABLE_BC7 (both 0 by
+ * default), because their decoders are not complete: BC7 reads every block
+ * as mode 6, and BC6H uses no mode, partition, endpoint or weight.  Without
+ * the option the result of the format is 0.
  *
  * Supported formats:
  * - fmt_bc = 1: BC1 (DXT1, RGB565 + 1-bit alpha / 4-color or 3-color mode)
@@ -29,7 +33,9 @@
 `include "atg_config.vh"
 
 module atg_tu_bc #(
-	parameter ENABLE_BC = 1
+	parameter ENABLE_BC = 1,
+	parameter ENABLE_BC6H = 0,
+	parameter ENABLE_BC7 = 0
 ) (
 input  wire         clk,
 input  wire         rst_n,
@@ -1119,6 +1125,8 @@ wire [7:0] interp_val_g = interp_val[1];
 	/* -------------------------------------------------------------
 	 * 4. BC7 Mode 6: Parallel CSA + 6b/8b Carry-Select
 	 * ------------------------------------------------------------- */
+wire [31:0] bc7_rgba;
+	if (ENABLE_BC7 != 0) begin : g_bc7
 wire [7:0] m6_e0_r = {in_block[13:7],  in_block[63]};
 wire [7:0] m6_e1_r = {in_block[20:14], in_block[64]};
 wire [7:0] m6_e0_g = {in_block[27:21], in_block[63]};
@@ -1185,18 +1193,25 @@ wire [3:0] bc7_unused;
 	assign bc7_unused[gc7] = &{1'b0, w_unused};
 	end
 
-wire [7:0] bc7_r = bc7_ch[0];
-wire [7:0] bc7_g = bc7_ch[1];
-wire [7:0] bc7_b = bc7_ch[2];
-wire [7:0] bc7_a = bc7_ch[3];
+assign bc7_rgba = {bc7_ch[3], bc7_ch[2], bc7_ch[1], bc7_ch[0]};
+wire unused_bc7 = &{1'b0, bc7_unused};
+	end else begin : g_no_bc7
+assign bc7_rgba = 32'd0;
+	end
 
 	/* -------------------------------------------------------------
 	 * 5. BC6H (BPTC_FLOAT) Basic Header & FP16 Expansion
 	 * ------------------------------------------------------------- */
+wire [63:0] next_fp16;
+	if (ENABLE_BC6H != 0) begin : g_bc6h
 wire [15:0] bc6h_r_fp16 = {1'b0, 5'd15, in_block[9:0]};
 wire [15:0] bc6h_g_fp16 = {1'b0, 5'd15, in_block[19:10]};
 wire [15:0] bc6h_b_fp16 = {1'b0, 5'd15, in_block[29:20]};
 wire [15:0] bc6h_a_fp16 = 16'h3C00;
+assign next_fp16 = {bc6h_a_fp16, bc6h_b_fp16, bc6h_g_fp16, bc6h_r_fp16};
+	end else begin : g_no_bc6h
+assign next_fp16 = 64'd0;
+	end
 
 	/* -------------------------------------------------------------
 	 * 6. Format Multiplexing and Fanout-Decoupled Output Registers
@@ -1209,11 +1224,11 @@ reg [31:0] next_rgba;
 		4'd3: next_rgba = {interp_val_a, bc_c_b, bc_c_g, bc_c_r};
 		4'd4: next_rgba = {8'hFF, 8'd0, 8'd0, interp_val_a};
 		4'd5: next_rgba = {8'hFF, 8'd0, interp_val_g, interp_val_a};
-		4'd7: next_rgba = {bc7_a, bc7_b, bc7_g, bc7_r};
+		4'd6: next_rgba = (ENABLE_BC6H != 0) ? {8'hFF, bc_c_b, bc_c_g, bc_c_r} : 32'd0;
+		4'd7: next_rgba = bc7_rgba;
 		default: next_rgba = {8'hFF, bc_c_b, bc_c_g, bc_c_r};
 		endcase
 	end
-wire [63:0] next_fp16 = {bc6h_a_fp16, bc6h_b_fp16, bc6h_g_fp16, bc6h_r_fp16};
 
 	integer kout;
 	always @(posedge clk or negedge rst_n) begin
@@ -1241,7 +1256,7 @@ wire [63:0] next_fp16 = {bc6h_a_fp16, bc6h_b_fp16, bc6h_g_fp16, bc6h_r_fp16};
 	end
 
 wire unused_ok = &{1'b0, bc1_cmp_d, a_gt_d, g_gt_d, avg_co_u,
-		avg_r_a[0], avg_g_a[0], avg_b_a[0], d3_co_u, interp_unused, bc7_unused};
+		avg_r_a[0], avg_g_a[0], avg_b_a[0], d3_co_u, interp_unused};
 
 	end else begin : g_no_bc
 	assign in_ready  = 1'b1;

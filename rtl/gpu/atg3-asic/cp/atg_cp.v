@@ -80,7 +80,9 @@ module atg_cp #(
 	parameter MS4 = 0,	/* 4x multisampling in the RX, ROP, TU, SU and BLT (CAPS[29]) */
 	parameter CORE1 = 0,	/* Vulkan 1.0 core rendering (CAPS[30], CAPS[9]) */
 	parameter HAS_ETC = 0,	/* the TU's ETC2/EAC decoder (FMT reports those formats) */
-	parameter HAS_BC = 0,	/* the TU's BC1..BC7 decoder (FMT reports those formats) */
+	parameter HAS_BC = 0,	/* the TU's BC1..BC5 decoder (FMT reports those formats) */
+	parameter HAS_BC6H = 0,	/* its BC6H decoder (with HAS_BC; not complete) */
+	parameter HAS_BC7 = 0,	/* its BC7 decoder (with HAS_BC; not complete) */
 	parameter [3:0] MRT_COUNT = 4'd1,	/* colour attachments */
 	parameter [15:0] RESIDENT_WARPS = 16'd0,	/* RESIDENT_WARPS: NSU x NWARPS (0: no shader unit) */
 	parameter [7:0] NREGS = 8'd0,	/* RESIDENT_WARPS[23:16]: general registers per lane (0: no SU) */
@@ -784,6 +786,8 @@ module atg_cp #(
 		.HAS_MESH(HAS_MESH),
 		.HAS_ETC(HAS_ETC),
 		.HAS_BC(HAS_BC),
+		.HAS_BC6H(HAS_BC6H),
+		.HAS_BC7(HAS_BC7),
 		.MS4(MS4),
 		.HAS_PROT(HAS_PROT),
 		.PROT_SLOTS(PROT_SLOTS),
@@ -899,6 +903,8 @@ module atg_cp #(
 		.HAS_MESH(HAS_MESH),
 		.HAS_ETC(HAS_ETC),
 		.HAS_BC(HAS_BC),
+		.HAS_BC6H(HAS_BC6H),
+		.HAS_BC7(HAS_BC7),
 		.MS4(MS4),
 		.HAS_PROT(HAS_PROT),
 		.PROT_SLOTS(PROT_SLOTS),

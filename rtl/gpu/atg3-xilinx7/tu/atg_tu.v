@@ -47,6 +47,18 @@
 `define ATG_TU_DEF_ENABLE_FFILT 1
 `endif
 
+`ifdef CFG_ENABLE_BC6H
+`define ATG_TU_DEF_ENABLE_BC6H (`CFG_ENABLE_BC6H != 0)
+`else
+`define ATG_TU_DEF_ENABLE_BC6H 0
+`endif
+
+`ifdef CFG_ENABLE_BC7
+`define ATG_TU_DEF_ENABLE_BC7 (`CFG_ENABLE_BC7 != 0)
+`else
+`define ATG_TU_DEF_ENABLE_BC7 0
+`endif
+
 `ifdef ATG_CONFIG_VH
 `ifdef CFG_TU_ENABLE_BILINEAR
 `define ATG_TU_DEF_ENABLE_BILINEAR (`CFG_TU_ENABLE_BILINEAR != 0)
@@ -132,6 +144,8 @@ module atg_tu #(
 	parameter ENABLE_TRILINEAR = `ATG_TU_DEF_ENABLE_TRILINEAR,
 	parameter ENABLE_3D_CUBE = `ATG_TU_DEF_ENABLE_3D_CUBE,
 	parameter ENABLE_BC = `ATG_TU_DEF_ENABLE_BC,
+	parameter ENABLE_BC6H = `ATG_TU_DEF_ENABLE_BC6H,	/* with ENABLE_BC */
+	parameter ENABLE_BC7 = `ATG_TU_DEF_ENABLE_BC7,	/* with ENABLE_BC */
 	parameter ENABLE_ETC2 = `ATG_TU_DEF_ENABLE_ETC2,
 	parameter ENABLE_ANISO = `ATG_TU_DEF_ENABLE_ANISO,
 	parameter ENABLE_SEAMLESS_CUBE = `ATG_TU_DEF_ENABLE_SEAMLESS_CUBE,
@@ -573,7 +587,9 @@ wire [255:0] dt_rsp_raw_w  = rsp_rdata[(LINE_BYTES > 32 ? (dt_req_addr_r[5] ? 25
 		1'b1, 1'b1, 1'b1, 1'b1, 1'b1,
 		dt_ghci11_en,
 		(ENABLE_DEPTH32F_S8 != 0),
-		(ENABLE_STENCIL8 != 0)
+		(ENABLE_STENCIL8 != 0),
+		(ENABLE_BC6H != 0),
+		(ENABLE_BC7 != 0)
 );
 	wire [31:0]  dt_fmt_feat2_w = atg_fmt_feat2_hi_v3(
 		dt_rsp_raw_w[119:112], dt_fmt_feat_w, 1'b1,
@@ -1217,6 +1233,8 @@ wire addr_busy;
 		.ENABLE_TRILINEAR(ENABLE_TRILINEAR),
 		.ENABLE_3D_CUBE(ENABLE_3D_CUBE),
 		.ENABLE_BC(ENABLE_BC),
+		.ENABLE_BC6H(ENABLE_BC6H),
+		.ENABLE_BC7(ENABLE_BC7),
 		.ENABLE_ETC2(ENABLE_ETC2),
 		.ENABLE_ANISO(ENABLE_ANISO),
 		.ENABLE_SEAMLESS_CUBE(ENABLE_SEAMLESS_CUBE),
@@ -1402,6 +1420,8 @@ assign tc_ready = (f32 ? f_ready : u_ready) && order_can_take;
 
 		atg_tu_ffilt #(
 		.ENABLE_BC(ENABLE_BC),
+		.ENABLE_BC6H(ENABLE_BC6H),
+		.ENABLE_BC7(ENABLE_BC7),
 		.ENABLE_ETC2(ENABLE_ETC2),
 			.ENABLE_ASTC(ENABLE_ASTC),
 			.ENABLE_ASTC_HDR(ENABLE_ASTC_HDR),

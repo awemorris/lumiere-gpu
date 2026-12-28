@@ -230,9 +230,19 @@ OPTIONS = [
          cap=("EXT_CAP_FEATURE2", 25, "FILL_MODE_NON_SOLID")),
 
     # ---------------------------------------------------------- texture unit
-    flag("CONFIG_TU_ENABLE_BC", "tu", "BC1-BC7 textures",
-         "Block decompression of BC1 to BC7.", "CFG_ENABLE_BC", "ifndef0",
+    flag("CONFIG_TU_ENABLE_BC", "tu", "BC1-BC5 textures",
+         "Block decompression of BC1 to BC5.", "CFG_ENABLE_BC", "ifndef0",
          "TU_ENABLE_BC", needs=[("CONFIG_TU_ENABLE_FFILT", "1", None)]),
+    flag("CONFIG_TU_ENABLE_BC6H", "tu", "BC6H textures (incomplete)",
+         "Block decompression of BC6H. The decoder is not complete: the "
+         "values are wrong.", "CFG_ENABLE_BC6H", "ifndef0", "TU_ENABLE_BC6H",
+         needs=[("CONFIG_TU_ENABLE_BC", "1", None)],
+         cap=("EXT_CAP_FMT0", 5, "BC6H")),
+    flag("CONFIG_TU_ENABLE_BC7", "tu", "BC7 textures (incomplete)",
+         "Block decompression of BC7. The decoder is not complete: the "
+         "values are wrong.", "CFG_ENABLE_BC7", "ifndef0", "TU_ENABLE_BC7",
+         needs=[("CONFIG_TU_ENABLE_BC", "1", None)],
+         cap=("EXT_CAP_FMT0", 6, "BC7")),
     flag("CONFIG_TU_ENABLE_ETC2", "tu", "ETC2 / EAC textures",
          "Block decompression of ETC2 and EAC.", "CFG_ENABLE_ETC2",
          "ifndef0", "HAS_ETC",
@@ -487,12 +497,14 @@ OPTIONS = [
     baseline("INT_DOT_PRODUCT", "ghci", "Integer dot product",
              "4x8-bit and 2x16-bit dot products.", needs=[MINOR_NEED],
              cap=("EXT_CAP_FEATURE2", 14, "SHADER_INT_DOT_PRODUCT")),
-    baseline("ASTC", "ghci", "ASTC LDR textures",
-             "Block decompression of ASTC LDR.",
+    baseline("ASTC", "ghci", "ASTC LDR textures (incomplete)",
+             "Block decompression of ASTC LDR. The decoder is not complete: "
+             "the values are wrong.",
              needs=[("CONFIG_TU_ENABLE_FFILT", "1", None), MINOR_NEED],
              cap=("EXT_CAP_FMT0", 8, "ASTC")),
-    baseline("ASTC_HDR", "ghci", "ASTC HDR textures",
-             "Block decompression of ASTC HDR.",
+    baseline("ASTC_HDR", "ghci", "ASTC HDR textures (incomplete)",
+             "Block decompression of ASTC HDR. The decoder is not complete: "
+             "the values are wrong.",
              needs=[("CONFIG_ENABLE_ASTC", "1", None)],
              cap=("EXT_CAP_FEATURE2", 15, "ASTC_HDR")),
     baseline("SAMPLER_MINMAX", "ghci", "Min/max samplers",
@@ -585,7 +597,6 @@ KNOWN = [
     _known("reader", "no RTL reads the macro", key="CONFIG_ROP_STENCIL"),
     _known("rtl", "the XCKU5P board top fixes CPOLY, nearest and one-tap, so "
            "the configuration cannot select them", name="xcku5p-fixed"),
-    _known("rtl", "BC1-5, BC6H and BC7 share one option", name="bc-split"),
     _known("rtl", "the anisotropic unit gets no request", name="aniso-tied"),
     _known("rtl", "the scan never culls with the Hi-Z table", name="hiz-tied"),
     # Capability bits.
