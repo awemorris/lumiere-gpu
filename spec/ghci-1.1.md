@@ -532,7 +532,7 @@ When `BLOCK_INFO[15:0] >= 2` and `FMT2_FIRST_REG != 0`, each format `0 <= id < F
   - `[32]` `OPT_TRANSFER_SRC`: `VK_FORMAT_FEATURE_2_TRANSFER_SRC_BIT`
   - `[33]` `OPT_TRANSFER_DST`: `VK_FORMAT_FEATURE_2_TRANSFER_DST_BIT`
   - `[34]` `OPT_SAMPLED_FILTER_MINMAX`: `VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_FILTER_MINMAX_BIT` (`0` when `CAP_SAMPLER_MINMAX == 0`)
-  - `[35]` `OPT_SAMPLED_DEPTH_COMPARE`: `VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_DEPTH_COMPARISON_BIT` (`1` on sampled depth formats)
+  - `[35]` `OPT_SAMPLED_DEPTH_COMPARE`: `VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_DEPTH_COMPARISON_BIT` (`1` on the formats with a depth component and `SAMPLED == 1`; `0` on `S8_UINT`. For a format with `FILTER_LINEAR == 0`, a driver uses a comparison sampler with nearest filtering only)
   - `[36]` `OPT_STORAGE_READ_WITHOUT_FORMAT`: `VK_FORMAT_FEATURE_2_STORAGE_READ_WITHOUT_FORMAT_BIT` (equal to `OPTIMAL.STORAGE_IMAGE` for the same format)
   - `[37]` `OPT_STORAGE_WRITE_WITHOUT_FORMAT`: `VK_FORMAT_FEATURE_2_STORAGE_WRITE_WITHOUT_FORMAT_BIT` (equal to `OPTIMAL.STORAGE_IMAGE` for the same format)
   - `[38]` `OPT_MIDPOINT_CHROMA_SAMPLES`: `VK_FORMAT_FEATURE_2_MIDPOINT_CHROMA_SAMPLES_BIT` (`0` when `CAP_SAMPLER_YCBCR == 0`)
@@ -1643,7 +1643,7 @@ Image copy with scaling and format conversion via hardware Blitter (12 dwords, 4
   Each axis spans `[min(x0, x1), max(x0, x1))` (`min` inclusive, `max` exclusive), and mirrors along that axis when `x1 < x0` (or `y1 < y0`).
 - `dword 11`: `formats_and_filter` (`[7:0] src_format` (`GhciFormat`), `[15:8] dst_format` (`GhciFormat`), `[16] filter` (0: Nearest, 1: Linear), `[17] src_tiled`, `[18] dst_tiled`, `[31:19] reserved (0)`)
 - *Blit Rules & Capability (`CAP_BLT_SCALE`)*: `src_format` must have `BLIT_SRC == 1` and `dst_format` must have `BLIT_DST == 1` in the respective layout (a compressed `_BLK` destination format raises `GHCI_FAULT_KIND_INVALID_OP`). `FMT.BLIT_SRC`/`FMT.BLIT_DST` describe hardware `CMD_BLIT` support (1:1 when `CAP_BLT_SCALE == 0`); when a Vulkan driver implements blits via 3D draw passes (e.g., for scaled blits when `CAP_BLT_SCALE == 0`, or integer/fp32 formats where `FMT.BLIT_DST == 0`), Vulkan `VK_FORMAT_FEATURE_BLIT_SRC_BIT` / `BLIT_DST_BIT` follow `SAMPLED` / `COLOR_ATTACHMENT`. Linear filtering (`filter == 1`) on integer (`UINT`/`SINT`) formats raises `GHCI_FAULT_KIND_INVALID_OP`. sRGB <-> linear and UNORM/SNORM/float conversions follow standard IEC 61966-2-1 / normalized conversion rules. Arbitrary resolution scaling in `CMD_BLIT` ($|src\_extent| \ne |dst\_extent|$) requires hardware 2D scaling support (`EXT_CAP_FEATURE[31]` `CAP_BLT_SCALE = 1`); when `CAP_BLT_SCALE = 0`, `CMD_BLIT` supports 1:1 direct rectangular copies only, while scaling blits are executed by the driver via 3D pipeline draw passes.
-- *Blit Conversion*: When the two formats are the same and the filter is nearest, the bits of each pixel are copied, so NaNs and the most negative `SNORM` code are kept. Otherwise each pixel is read and written by the rules of §8.5.3; a component that the source does not have takes the value of a texture read (`A = 1`). The formats must be of the same kind: both `UINT`, both `SINT`, or both neither. The device does not check this, and the pixels are undefined when the kinds differ. `BLIT_SRC` is set for the color formats with `SAMPLED == 1` that are not compressed, and `BLIT_DST` for the formats with `COLOR_ATTACHMENT == 1`, before the conditions of the configuration of the units are applied to `SAMPLED` and `COLOR_ATTACHMENT`; both are `0` for depth/stencil and `_BLK` formats.
+- *Blit Conversion*: When the two formats are the same and the filter is nearest, the bits of each pixel are copied, so NaNs and the most negative `SNORM` code are kept. Otherwise each pixel is read and written by the rules of §8.5.3; a component that the source does not have takes the value of a texture read (`A = 1`). The formats must be of the same kind: both `UINT`, both `SINT`, or both neither. The device does not check this, and the pixels are undefined when the kinds differ. `BLIT_SRC` and `BLIT_DST` of `FMT[id]` say which formats the device accepts; both are always `0` for depth/stencil, `_BLK`, and Y'CbCr formats.
 
 #### `CMD_FILL_BUFFER` (0x43)
 Fills buffer range with 32-bit pattern (5 dwords, 20 bytes):
@@ -1667,6 +1667,7 @@ Resolves a multisample (2x or 4x MSAA, requires `CAP_MSAA == 1`; `CAP_MSAA == 0`
 - `dword 9`: `extent_xy` (`[15:0] width`, `[31:16] height`)
 - `dword 10`: `params` (`[7:0] format` (`GhciFormat`), `[9:8] resolve_mode` (0: Average, 1: Min, 2: Max, 3: Sample Zero), `[11:10] samples` (1: 2x, 2: 4x; 0 and 3 reserved -> `INVALID_OP`), `[31:12] reserved (0)`)
 - *Resolve Rules*: `Average` on integer (`UINT`/`SINT`) or depth/stencil formats raises `GHCI_FAULT_KIND_INVALID_OP` (use `Sample Zero`, `Min`, or `Max`). `Average` on sRGB formats averages in linear space and encodes back to sRGB.
+- *Resolve Precision*: `Average` of a `UNORM` format is the exact mean of the codes, rounded to the nearest code, ties to even. For an `SRGB` format, R, G, and B are decoded to fp32, averaged, and encoded by the rules of §8.5.3, and A is averaged as `UNORM`. For float formats, the sum of the samples is computed in fp32 and scaled, and then written by the rules of §8.5.3; the order of the additions is not defined, denormal samples count as `0`, and a NaN sample gives a NaN. `Min` and `Max` compare integers by value, `SRGB` codes by the value that they stand for (which is the order of the codes), and depth as in the depth test. The result for a color sample that is NaN is not defined. For `D32_SFLOAT`, a NaN sample is ignored unless all samples are NaN.
 
 #### `CMD_COPY_BUFFER_TO_IMAGE` (0x45)
 Transfers linear buffer data to an image surface slice (10 dwords, 40 bytes):
@@ -2027,7 +2028,7 @@ typedef struct GhciColorAttachmentDesc {
 typedef struct GhciDepthStencilAttachmentDesc {
     uint64_t depth_stencil_va; /* Depth/stencil GPU virtual address (64-bit GPU VA) */
     uint32_t row_pitch_bytes;  /* Row pitch in bytes */
-    uint8_t  format;           /* Depth/stencil GhciFormat (D16=0x70, D32F=0x72, D24S8=0x74, D32S8=0x75) */
+    uint8_t  format;           /* GhciFormat with FMT[id].DEPTH_STENCIL == 1 (0x70..0x75, section 8.5.1) */
     uint8_t  ops;              /* [1:0] DepthLoadOp, [3:2] DepthStoreOp, [5:4] StencilLoadOp, [7:6] StencilStoreOp (same valid encodings as color ops; reserved -> INVALID_OP) */
     uint8_t  mip_level;        /* Reserved (MUST be 0) */
     uint8_t  base_array_layer; /* Reserved (MUST be 0) */
@@ -2107,7 +2108,7 @@ typedef struct GhciRenderPassDescExt { /* GHCI 1.1: 256 bytes, 64-byte aligned, 
   - If `clear_color_table_va` is zero:
     - **Color Attachment 0**: Always cleared using `CMD_BEGIN_RENDER_PASS.color_clear_rgba`: packed `RGBA8` (`[7:0] R, [15:8] G, [23:16] B, [31:24] A`) converted for every format with `<= 8` bits/channel (including `R8` and `R8G8`) and for the packed formats `0x01..0x07`; raw 32-bit float or integer value for single-channel `R32_*` formats; every other format (`R16_*`, `RG16*`, `RGBA16*`, `RG32*`, `RGBA32*`) requires `clear_color_table_va != 0` and raises `GHCI_FAULT_KIND_INVALID_OP` if `clear_color_table_va == 0`.
       - For `UNORM`, `SRGB`, and float formats, each byte `b` stands for the linear value `b / 255`, which is then written by the rules of §8.5.3. With an `SRGB` format the value is encoded, so the byte `0x80` is stored as `0xBC`.
-      - For `UINT` and `SINT` formats, each byte is the integer value `0..255`. It is not sign-extended, so a negative `SINT` value needs `clear_color_table_va`.
+      - For `UINT` and `SINT` formats, each byte is the integer value `0..255`. Its bits are written unchanged, so the byte `0xFF` stores `-1` in an 8-bit `SINT` channel.
       - The color write mask of a pipeline has no effect on a clear, with either form of the clear value. Entries of the table are written by the rules of §8.5.3 as well, and are linear for an `SRGB` format.
     - **Color Attachments 1..7**: Automatically cleared to all zeros (0.0f / integer 0 / transparent black) according to their respective format.
   - Depth buffer: Cleared with `CMD_BEGIN_RENDER_PASS.depth_clear_value`.
@@ -2282,8 +2283,8 @@ GHCI 1.1 defines an 8-bit `GhciFormat` namespace (`0x00..0x99` GHCI 1.0 formats,
   Because GSI1 `SU` accesses storage image texels directly via flat GPU virtual addresses while `TILED == 1` physical layout is opaque (§8.5.2), `OPTIMAL.STORAGE_IMAGE == 1` MUST imply `LINEAR.STORAGE_IMAGE == 1`, `OPTIMAL.STORAGE_IMAGE_ATOMIC == 1` MUST imply `LINEAR.STORAGE_IMAGE_ATOMIC == 1`, and for **every** format `id` (§3.2.5), every `LINEAR` bit (`[17:9]`) MUST be `>=` the corresponding `OPTIMAL` bit (`[8:0]`), i.e. `(FMT[id] & 0x1FF) & ~((FMT[id] >> 9) & 0x1FF) == 0` and similarly for `FMT2` (`((FMT2[id] >> 32) & 0xFFF) & ~((FMT2[id] >> 44) & 0xFFF) == 0`). Drivers back Vulkan `VK_IMAGE_TILING_OPTIMAL` attachments and storage images (`VK_IMAGE_USAGE_STORAGE_BIT`) in GHCI linear layout (`TILED == 0`) so `SU` accesses texels directly by VA while `TU`, `ROP`, and `BLT` preserve full feature parity.
 - **sRGB Transfer Function (IEC 61966-2-1)**:
   For `*_SRGB*` formats, R/G/B channels use the piecewise IEC 61966-2-1 transfer function while A (if present) remains linear:
-  - **Decode (sRGB -> Linear)**: $c / 12.92$ for $c \le 0.04045$; $((c + 0.055) / 1.055)^{2.4}$ for $c > 0.04045$. Hardware 8-bit sRGB decode matches the IEC 61966-2-1 value rounded to the Texture Unit's internal floating-point representation within **`0.5 ULP`**.
-  - **Encode (Linear -> sRGB)**: $12.92\,c$ for $c \le 0.0031308$; $1.055\,c^{1/2.4} - 0.055$ for $c > 0.0031308$. Hardware 8-bit sRGB encode is within **`±1` code** of the correctly rounded 8-bit value.
+  - **Decode (sRGB -> Linear)**: $c / 12.92$ for $c \le 0.04045$; $((c + 0.055) / 1.055)^{2.4}$ for $c > 0.04045$. The result is the nearest fp32 value (§8.5.3).
+  - **Encode (Linear -> sRGB)**: $12.92\,c$ for $c \le 0.0031308$; $1.055\,c^{1/2.4} - 0.055$ for $c > 0.0031308$. Hardware 8-bit sRGB encode is within **`±1` code** of the correctly rounded 8-bit value. `0.0` always gives `0` and `1.0` always gives `255`.
 - **Depth/Stencil Linear Visibility Scope**:
   The bit layouts specified for `D24_UNORM_S8_UINT` (`D[23:0]`, `S[31:24]`), `X8D24_UNORM_P32` (`D[23:0]`), and `D32_SFLOAT_S8_UINT` (`D[31:0]`, `S[39:32]`, `pad[63:40]`) apply normatively to **linear images and buffer<->image transfers** (`CMD_COPY_BUFFER_TO_IMAGE`, `CMD_COPY_IMAGE_TO_BUFFER`); internal physical layout of `OPTIMAL` tiled images is implementation-defined.
 
@@ -2332,13 +2333,13 @@ These rules hold wherever the device converts, unless a section says otherwise: 
 **Writing (value to pixel)**
 
 - **`UNORM`**: The value is clamped to `[0, 1]`, multiplied by `2^n - 1`, and rounded to the nearest integer, ties to even. NaN and every negative value give `0`.
-- **`UNORM` with 5 or 6 bits**: A device may round to 8 bits first and then to the width of the channel. The result is then always one of the two codes nearest to the exact value, and a value that is exactly a code gives that code.
+- **`UNORM` with fewer than 8 bits**: A device may round to 8 bits first and then to the width of the channel. The result is then always one of the two codes nearest to the exact value, and a value that is exactly a code gives that code.
 - **`SNORM`**: The value is clamped to `[-1, 1]`, multiplied by `2^(n-1) - 1`, and rounded to the nearest integer, ties to even. NaN gives `0`. The most negative code (such as `-128`) is never written.
 - **`SRGB`**: The value is clamped to `[0, 1]` (NaN gives `0`) before the encode formula of §8.5.1. A is `UNORM`.
 - **Integers**: The low n bits of the value are written. There is no clamp: `300` written to an 8-bit channel gives `44`.
 - **16-bit floats**: Rounded to nearest, ties to even. Denormals are written, a finite value that rounds beyond `65504` becomes infinity, and NaN becomes a quiet NaN.
-- **11- and 10-bit floats** (clear and `CMD_BLIT` only, unless `COLOR_ATTACHMENT` is set): As 16-bit floats, but every negative value, `-0.0`, and negative infinity give `0`.
-- **`E5B9G9R9`** (clear and `CMD_BLIT` only): NaN and negative values give `0`, and larger values are limited to `65408`. The largest of the three selects the exponent. Each mantissa is rounded to nearest with ties upward, and the exponent is raised by one when a mantissa would need ten bits.
+- **11- and 10-bit floats** (only on a device that reports `COLOR_ATTACHMENT` or `BLIT_DST` for the format): As 16-bit floats, but every negative value, `-0.0`, and negative infinity give `0`.
+- **`E5B9G9R9`** (only on a device that reports `COLOR_ATTACHMENT` or `BLIT_DST` for it): NaN and negative values give `0`, and larger values are limited to `65408`. The largest of the three, `m`, selects the exponent `max(0, floor(log2(m)) + 16)`. Each mantissa is rounded to nearest with ties upward, and the exponent is raised by one when a mantissa would need ten bits.
 - **32-bit floats**: The bits are written unchanged, including NaNs and denormals.
 - **Type of the output**: The device does not compare the type that the shader exports with the type of the attachment. An integer attachment takes the exported 32 bits as an integer.
 - **Write mask**: A mask bit for a component that the format does not have is ignored.
@@ -2346,7 +2347,7 @@ These rules hold wherever the device converts, unless a section says otherwise: 
 **Depth and stencil**
 
 - **Conversion**: `D16`, `X8D24`, and `D24S8` convert depth as a `UNORM` write of 16 or 24 bits. This applies to the fragment depth, to a clear, and to `Dref` (§12.9).
-- **`D32_SFLOAT`**: The bits are stored unchanged. The value is not clamped to `[0, 1]` by a write, a clear, or a comparison.
+- **`D32_SFLOAT` and the depth of `D32_SFLOAT_S8_UINT`**: The bits are stored unchanged. The value is not clamped to `[0, 1]` by a write, a clear, or a comparison.
 - **Depth test**: The test is `new op stored`. With a `UNORM` format, the fragment depth is converted first and the two codes are compared as integers, so drawing the same surface twice passes `EQUAL`. With `D32_SFLOAT`, the two floats are compared: `-0.0` equals `+0.0`, denormals keep their value, and a NaN on either side passes only `NOT_EQUAL` and `ALWAYS`.
 - **Stencil test**: The test is `(reference & compare_mask) op (stored & compare_mask)`.
 - **Depth bounds test**: The stored depth is converted to fp32 and compared with the two fp32 bounds. A NaN fails.
@@ -3234,7 +3235,7 @@ sub above `6`; `exec.*` `sub` above `3`; `vote` `sub` above `1`; `unpackh` `sub`
   - Multisampled images without `DEVICE_CAPS[31]` (`CAP_MSAA`; when present, see §12.11).
   - Per-texel `Offsets` (non-constant gather offsets), per-view `minLod`, anisotropic filtering (`VK_FALSE` in GHCI 1.1), and sparse residency are optional extensions beyond base GHCI 1.x unless reported (`ConstOffset` on `texg` is core).
 - **Floating-point texture filtering (`CAP_TEX_FFILT`):**
-  Hardware implementations may optionally omit floating-point linear texture filtering (`CAP_TEX_FFILT == 0`), in which case only UNORM8 bilinear filtering is performed and FP16/FP32 textures use nearest-neighbor point sampling.
+  Hardware implementations may optionally omit floating-point linear texture filtering (`CAP_TEX_FFILT == 0`), in which case at least the 8-bit `UNORM` formats are filtered. Which other formats can be read at all, even with nearest-neighbor sampling, is in `FMT[id].SAMPLED`: a device may report `0` for the 16- and 32-bit float formats, and the use of such a format raises `GHCI_FAULT_KIND_INVALID_OP`.
   Texture sampling from FP16 and FP32 image formats bypasses linear interpolation, falling back to
   point (nearest) sampling. Hardware reports this feature via `DEVICE_CAPS[25]` (`CAP_TEX_FFILT`)
   and `FMT_OPTIMAL`.

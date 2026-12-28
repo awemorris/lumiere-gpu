@@ -28,6 +28,7 @@ When a model and the specification disagree, the specification is right.
 | :--- | :--- |
 | `atg3/common/` | Constants, records of the internal bus, format codes, number conversions |
 | `atg3/vf/` | Vertex fetcher: index and attribute reads, format conversion, warps, primitives. `vf.x` is the top; its header describes the inputs and outputs |
+| `atg3/fmt/` | Format table, pixel reads and writes, sRGB, depth and stencil, clear and blit conversions, and the capability words of the formats. The compressed formats are in the table; their decoding is not modeled |
 
 Checking the Models
 -------------------
@@ -55,4 +56,14 @@ difference:
 
 ```
 sh sim/run.sh atg_vf_model:ku
+```
+
+`sim/model/atg_fmt_model.py` does the same for `atg3/fmt/`. Its testbench,
+`atg_fmt_model`, drives the converters of the vertex fetcher, the render backend
+and the blitter, color writes through the render backend, and the format words of
+the capability block. A few converters in `rtl/fmt/` are not part of the GPU; the
+testbench shows their differences and does not fail on them.
+
+```
+sh sim/run.sh atg_fmt_model:ku
 ```
