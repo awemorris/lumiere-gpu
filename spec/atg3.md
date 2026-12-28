@@ -389,9 +389,9 @@ Active when `PROT = (HAS_PROT != 0) && (HAS_CPU != 0) && (HAS_HW_WALKER == 0) &&
 
   | Index | Content |
   | --- | --- |
-  | `0x02B` `VIEW_IDX` | Multiview: the view of this replay |
+  | `0x02B` `VIEW_IDX` | `[4:0]` view of this replay, `[8]` multiview active, `[20:9]` layer count of the framebuffer (`0` = one) |
   | `0x02C` `EARLY_Z` | `[0]` early fragment tests |
-  | `0x02D` `VP_SC_CNT` | Active viewport and scissor counts, and the layer count in `[20:9]` (`0` = one layer) |
+  | `0x02D` `VP_SC_CNT` | `[4:0]` active viewports, `[12:8]` active scissors (`0` = one) |
   | `0x050`, `0x051` | `x_scale = width / 2`, `y_scale = height / 2` (signed) |
   | `0x052`, `0x053` | `x_off = x + width / 2`, `y_off = y + height / 2` |
   | `0x054`, `0x055` | `z_scale = max_depth - min_depth`, `z_off = min_depth` |
