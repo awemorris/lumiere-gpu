@@ -382,6 +382,13 @@ module atg_su_exp_tb;
 		end
 	end
 
+	reg run_board = 1'b0;
+	wire board_done;
+	wire [31:0] board_errors;
+	atg_su_exp_board_chk u_board (
+		.clk(clk), .start(run_board), .done(board_done), .errors(board_errors)
+	);
+
 	reg [15:0] nseq;
 	integer order [0:3];
 	initial begin
@@ -457,11 +464,257 @@ module atg_su_exp_tb;
 			$display("PASS atg_su_exp.ms");
 		if (e_mrt == 0)
 			$display("PASS atg_su_exp.mrt");
-		if (errors + e_rel + e_ms + e_mrt == 0)
+		run_board = 1'b1;
+		wait (board_done);
+		if (errors + e_rel + e_ms + e_mrt + board_errors == 0)
 			$display("PASS atg_su_exp");
 		else
-			$display("FAIL atg_su_exp: %0d errors", errors + e_rel + e_ms + e_mrt);
+			$display("FAIL atg_su_exp: %0d errors", errors + e_rel + e_ms + e_mrt + board_errors);
 		$finish;
+	end
+endmodule
+
+/* Board-configuration test (NPHYS=4, NWARPS=2, WARP_W=1, GRP_W=3, MRT_COUNT=1, DUAL_SOURCE=0). */
+module atg_su_exp_board_chk (
+	input wire clk,
+	input wire start,
+	output reg done,
+	output reg [31:0] errors
+);
+	`include "atg_su_uop.vh"
+	localparam integer NPHYS = 4, G = 8;
+
+	reg rst_n = 1'b0;
+	reg x_valid = 1'b0;
+	reg x_warp = 1'b0;
+	reg [2:0] x_grp = 3'd0;
+	reg [ATG_UOP_W-1:0] x_uop = {ATG_UOP_W{1'b0}};
+	reg [NPHYS*32-1:0] x_b = {(NPHYS*32){1'b0}};
+	reg [2*NPHYS-1:0] x_mask = {(2*NPHYS){1'b0}};
+	reg [31:0] x_info = 32'd0;
+	reg ex_ready = 1'b0;
+	reg [15:0] ex_next = 16'd0;
+	reg fl_we = 1'b0, fl_go = 1'b0, wc_end = 1'b0;
+	reg fl_slot = 1'b0, wc_warp = 1'b0;
+	reg [5:0] fl_reg = 6'd0;
+	reg [4:0] fl_lane = 5'd0;
+	reg [31:0] fl_data = 32'd0;
+	reg [95:0] fl_info = 96'd0;
+	reg fl_pw_we = 1'b0;
+	reg [11:0] fl_pw_addr = 12'd0;
+	reg [31:0] fl_pw_data = 32'd0;
+	wire [166:0] ex_aux;
+	wire x_ready, ex_valid, ex_last, xr_valid;
+	wire [15:0] ex_seq;
+	wire [31:0] ex_xy;
+	wire [3:0] ex_mask;
+	wire [511:0] ex_color, ex_color1;
+	wire ex_has_src1;
+	wire [127:0] ex_depth;
+	wire xr_warp;
+
+	atg_su_exp #(
+		.NPHYS(4), .NWARPS(2), .WARP_W(1), .GRP_W(3),
+		.LDS_BYTES(1024), .HAS_MESH(0), .MRT_COUNT(1), .DUAL_SOURCE(0)
+	) dut_board (
+		.clk(clk), .rst_n(rst_n), .sess_abort(1'b0), .exp_busy(),
+		.x_valid(x_valid), .x_warp(x_warp), .x_grp(x_grp),
+		.scrub(1'b0), .scrub_busy(),
+		.x_last(1'b0), .x_sbe(3'd7), .x_pc(16'd0), .x_uop(x_uop),
+		.x_a({NPHYS{32'd0}}), .x_b(x_b), .x_c({NPHYS{32'd0}}),
+		.x_mask(x_mask), .x_info(x_info), .x_is_mesh(1'b0), .x_ready(x_ready),
+		.ex_valid(ex_valid), .ex_ready(ex_ready), .ex_seq(ex_seq), .ex_xy(ex_xy),
+		.ex_mask(ex_mask), .ex_color(ex_color), .ex_color1(ex_color1), .ex_has_src1(ex_has_src1),
+		.ex_depth(ex_depth), .ex_last(ex_last), .ex_next(ex_next),
+		.fl_we(fl_we), .fl_slot(fl_slot), .fl_reg(fl_reg), .fl_lane(fl_lane),
+		.fl_data(fl_data), .fl_go(fl_go), .fl_info(fl_info),
+		.fl_pw_we(fl_pw_we), .fl_pw_addr(fl_pw_addr), .fl_pw_data(fl_pw_data), .ex_aux(ex_aux),
+		.xr_valid(xr_valid), .xr_warp(xr_warp), .wc_end(wc_end), .wc_warp(wc_warp),
+		.mesh_valid(), .mesh_ready(1'b1), .mesh_tri(), .mesh_last(), .mesh_id(), .mesh_busy(),
+		.mesh_lds_rd_en(), .mesh_lds_rd_addr(), .mesh_lds_rd_data(32'd0),
+		.exp_fault(), .exp_fault_warp(), .exp_fault_pc()
+	);
+
+	integer seed = 32'h2468ACE1;
+	reg [31:0] cov [0:1], xpl [0:1], dwl [0:1], smf [0:1];
+	reg [15:0] sq [0:1], qxs [0:15], qys [0:15];
+	reg [31:0] zv [0:63], dv [0:63], cv [0:255], dsr [0:7];
+	reg [3:0]  r6v [0:63], smv [0:63];
+	reg [1:0]  rtwl, frs, r6f, drained;
+	integer slot_of_seq [0:255];
+	integer dq = 0;
+
+	task tick; begin @(posedge clk); #1; end endtask
+
+	function [31:0] centre;
+		input integer v;
+		integer m, e;
+		begin
+			m = 2 * v + 1; e = 0;
+			while ((m >> e) > 1) e = e + 1;
+			centre = ((126 + e) << 23) | ((m << (23 - e)) & 32'h7FFFFF);
+		end
+	endfunction
+
+	task flw;
+		input s; input [5:0] rg; input [4:0] ln; input [31:0] d;
+		begin
+			fl_we = 1'b1; fl_slot = s; fl_reg = rg; fl_lane = ln; fl_data = d;
+			tick; fl_we = 1'b0;
+		end
+	endtask
+
+	task pww;
+		input s; input [11:0] a; input [31:0] d;
+		begin
+			fl_pw_we = 1'b1; fl_slot = s; fl_pw_addr = a; fl_pw_data = d;
+			tick; fl_pw_we = 1'b0;
+		end
+	endtask
+
+	task frag_warp;
+		input s; input [15:0] seq;
+		integer nq, q, ln, x, y;
+		begin
+			nq = 1 + $unsigned($random(seed)) % 8;
+			cov[s] = 32'd0;
+			for (q = 0; q < nq; q = q + 1) begin
+				cov[s][4*q +: 4] = 1 + $unsigned($random(seed)) % 15;
+				x = 2 * ($unsigned($random(seed)) % 500);
+				y = 2 * ($unsigned($random(seed)) % 500);
+				qxs[s*8 + q] = x[15:0];
+				qys[s*8 + q] = y[15:0];
+				for (ln = 4*q; ln < 4*q + 4; ln = ln + 1) begin
+					zv[s*32 + ln] = $random(seed);
+					flw(s, 6'd3, ln[4:0], zv[s*32 + ln]);
+					flw(s, 6'd4, ln[4:0], centre(x + (ln & 1)));
+					flw(s, 6'd5, ln[4:0], centre(y + ((ln >> 1) & 1)));
+				end
+			end
+			r6f[s] = $random(seed) & 1;
+			if (r6f[s])
+				for (ln = 0; ln < 32; ln = ln + 1) begin
+					r6v[s*32 + ln] = (ln < 4*nq) ? $random(seed) : 4'd0;
+					flw(s, 6'd6, ln[4:0], {$random(seed) & 32'hFFFFFFF0} | r6v[s*32 + ln]);
+				end
+			for (q = 0; q < 4; q = q + 1) dsr[s*4 + q] = 32'd0;
+			if ($random(seed) & 1)
+				for (q = 0; q < 4; q = q + 1) begin
+					dsr[s*4 + q] = $random(seed);
+					pww(s, 12'hFF8 + q[11:0], dsr[s*4 + q]);
+				end
+			smf[s] = 32'd0; sq[s] = seq; slot_of_seq[seq[7:0]] = s;
+			xpl[s] = 32'd0; dwl[s] = 32'd0; rtwl[s] = 1'b0; drained[s] = 1'b0;
+			frs[s] = $random(seed) & 1;
+			fl_go = 1'b1; fl_slot = s; fl_info = {47'd0, frs[s], seq, cov[s]};
+			tick; fl_go = 1'b0;
+		end
+	endtask
+
+	task exp_grp;
+		input s; input [2:0] g; input [31:0] tg;
+		integer ln; reg [NPHYS-1:0] sm;
+		begin
+			sm = $random(seed) & (cov[s] >> (g * NPHYS));
+			x_valid = 1'b1; x_warp = s; x_grp = g;
+			x_uop = {ATG_UOP_W{1'b0}}; x_uop[3:0] = 4'd10; x_uop[40 +: 32] = tg;
+			x_info = {14'd0, 2'd1, sq[s]}; x_mask = {sm, {NPHYS{1'b1}}};
+			for (ln = 0; ln < NPHYS; ln = ln + 1) begin
+				x_b[32*ln +: 32] = $random(seed);
+				if (sm[ln]) begin
+					if (tg == 32'h105) begin
+						xpl[s][g*NPHYS + ln] = 1'b1; smf[s][g*NPHYS + ln] = 1'b1;
+						smv[s*32 + g*NPHYS + ln] = x_b[32*ln +: 4];
+					end else if (tg == 32'h104) begin
+						xpl[s][g*NPHYS + ln] = 1'b1; dwl[s][g*NPHYS + ln] = 1'b1;
+						dv[s*32 + g*NPHYS + ln] = x_b[32*ln +: 32];
+					end else if (tg[31:2] == 30'h40) begin
+						xpl[s][g*NPHYS + ln] = 1'b1; rtwl[s] = 1'b1;
+						cv[(s*32 + g*NPHYS + ln)*4 + tg[1:0]] = x_b[32*ln +: 32];
+					end
+				end
+			end
+			tick; x_valid = 1'b0;
+		end
+	endtask
+
+	reg [31:0] want;
+	reg [15:0] lsm;
+	reg [3:0]  okm;
+	integer ms, ml, mc;
+	always @(posedge clk)
+		if (rst_n) ex_ready <= $random(seed) & 1;
+	always @(negedge clk) begin
+		if (rst_n && ex_valid && ex_ready) begin
+			ms = slot_of_seq[ex_seq[7:0]];
+			okm = 4'd0;
+			for (ml = 0; ml < 4; ml = ml + 1) begin
+				lsm[4*ml +: 4] = (r6f[ms] ? r6v[ms*32 + 4*dq + ml] : 4'hF) &
+					(smf[ms][4*dq + ml] ? smv[ms*32 + 4*dq + ml] : 4'hF);
+				okm[ml] = (lsm[4*ml +: 4] != 4'd0);
+			end
+			if (ex_xy !== {qys[ms*8 + dq], qxs[ms*8 + dq]} ||
+			    ex_mask !== (cov[ms][4*dq +: 4] & xpl[ms][4*dq +: 4] & okm) ||
+			    ex_aux[15:0] !== lsm ||
+			    ex_aux[147:20] !== {dsr[ms*4+3], dsr[ms*4+2], dsr[ms*4+1], dsr[ms*4]} ||
+			    ex_aux[148] !== frs[ms]) begin
+				errors = errors + 1;
+				$display("FAIL atg_su_exp.board: seq %0d q %0d xy %h mask %b", ex_seq, dq, ex_xy, ex_mask);
+			end
+			for (ml = 0; ml < 4; ml = ml + 1)
+				if (ex_mask[ml]) begin
+					want = dwl[ms][4*dq + ml] ? dv[ms*32 + 4*dq + ml] : zv[ms*32 + 4*dq + ml];
+					if (ex_depth[32*ml +: 32] !== want) errors = errors + 1;
+					if (rtwl[ms])
+						for (mc = 0; mc < 4; mc = mc + 1)
+							if (ex_color[128*ml + 32*mc +: 32] !== cv[(ms*32 + 4*dq + ml)*4 + mc])
+								errors = errors + 1;
+				end
+			if (ex_last) begin
+				ex_next <= ex_next + 16'd1;
+				dq = 0;
+			end else
+				dq = dq + 1;
+		end
+		if (rst_n && xr_valid)
+			drained[xr_warp] = 1'b1;
+	end
+
+	integer r, i, j, c, t;
+	reg [15:0] nseq;
+	initial begin
+		done = 1'b0; errors = 32'd0; nseq = 16'd0; drained = 2'd0;
+		wait (start);
+		repeat (3) tick;
+		rst_n = 1'b1;
+		tick;
+		for (r = 0; r < 16; r = r + 1) begin
+			frag_warp(r[0], nseq);
+			frag_warp(~r[0], nseq + 16'd1);
+			for (i = 0; i < 2; i = i + 1) begin
+				if ($random(seed) & 1)
+					for (c = 0; c < 4; c = c + 1)
+						for (j = 0; j < G; j = j + 1)
+							exp_grp(i[0], j[2:0], 32'h100 + c);
+				if ($random(seed) & 1)
+					for (j = 0; j < G; j = j + 1)
+						exp_grp(i[0], j[2:0], 32'h104);
+				if ($random(seed) & 1)
+					for (j = 0; j < G; j = j + 1)
+						exp_grp(i[0], j[2:0], 32'h105);
+			end
+			for (i = 0; i < 2; i = i + 1) begin
+				wc_end = 1'b1; wc_warp = i[0]; tick; wc_end = 1'b0;
+				repeat (4) tick;
+			end
+			t = 0;
+			while (drained != 2'b11 && t < 1000) begin tick; t = t + 1; end
+			if (t >= 1000) errors = errors + 1;
+			nseq = nseq + 16'd2;
+		end
+		if (errors == 0)
+			$display("PASS atg_su_exp.board");
+		done = 1'b1;
 	end
 endmodule
 

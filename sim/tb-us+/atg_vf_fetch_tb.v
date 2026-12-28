@@ -45,6 +45,7 @@ module atg_vf_fetch_tb;
 	reg vb_last = 1'b0;
 	reg af_ready = 1'b0;
 	reg sel_64 = 1'b0;
+	reg sel_40 = 1'b0;
 
 	/* 32-byte DUT & memory signals */
 	wire vb32_ready, af32_valid, af32_last, af32_oob, busy32;
@@ -68,20 +69,37 @@ module atg_vf_fetch_tb;
 	wire [511:0] req64_wdata, rsp64_rdata;
 	wire [7:0] req64_tag, rsp64_tag;
 
-	/* Common interface muxed by sel_64 */
-	wire vb_ready = sel_64 ? vb64_ready : vb32_ready;
-	wire busy     = sel_64 ? busy64     : busy32;
-	wire af_valid = sel_64 ? af64_valid : af32_valid;
-	wire [3:0] af_attr = sel_64 ? af64_attr : af32_attr;
-	wire [4:0] af_lane = sel_64 ? af64_lane : af32_lane;
-	wire [127:0] af_raw = sel_64 ? af64_raw : af32_raw;
-	wire af_oob = sel_64 ? af64_oob : af32_oob;
-	wire af_last = sel_64 ? af64_last : af32_last;
+	/* 40-bit 64-byte DUT signals (XCKU5P board configuration) */
+	wire vb40_ready, af40_valid, af40_last, af40_oob, busy40;
+	wire [3:0] af40_attr;
+	wire [4:0] af40_lane;
+	wire [127:0] af40_raw;
+	wire req40_valid, req40_write;
+	reg  req40_ready = 1'b1;
+	wire [33:0] req40_line;
+	wire [63:0] req40_be;
+	wire [511:0] req40_wdata;
+	wire [7:0] req40_tag;
+	reg  rsp40_valid = 1'b0;
+	reg  [7:0] rsp40_tag = 8'd0;
+	reg  [511:0] rsp40_rdata = 512'd0;
 
-	wire vb32_valid = vb_valid && !sel_64;
-	wire vb64_valid = vb_valid && sel_64;
-	wire af32_ready = af_ready && !sel_64;
-	wire af64_ready = af_ready && sel_64;
+	/* Common interface muxed by sel_40 / sel_64 */
+	wire vb_ready = sel_40 ? vb40_ready : (sel_64 ? vb64_ready : vb32_ready);
+	wire busy     = sel_40 ? busy40     : (sel_64 ? busy64     : busy32);
+	wire af_valid = sel_40 ? af40_valid : (sel_64 ? af64_valid : af32_valid);
+	wire [3:0] af_attr = sel_40 ? af40_attr : (sel_64 ? af64_attr : af32_attr);
+	wire [4:0] af_lane = sel_40 ? af40_lane : (sel_64 ? af64_lane : af32_lane);
+	wire [127:0] af_raw = sel_40 ? af40_raw : (sel_64 ? af64_raw : af32_raw);
+	wire af_oob = sel_40 ? af40_oob : (sel_64 ? af64_oob : af32_oob);
+	wire af_last = sel_40 ? af40_last : (sel_64 ? af64_last : af32_last);
+
+	wire vb32_valid = vb_valid && !sel_64 && !sel_40;
+	wire vb64_valid = vb_valid &&  sel_64 && !sel_40;
+	wire vb40_valid = vb_valid &&  sel_40;
+	wire af32_ready = af_ready && !sel_64 && !sel_40;
+	wire af64_ready = af_ready &&  sel_64 && !sel_40;
+	wire af40_ready = af_ready &&  sel_40;
 
 	atg_vf_fetch #(.ADDR_W(32), .LINE_BYTES(32), .LINE_SHIFT(5)) dut (
 		.clk(clk), .rst_n(rst_n), .st_we(st_we), .st_idx(st_idx),
@@ -119,10 +137,56 @@ module atg_vf_fetch_tb;
 		.rsp_valid(rsp64_valid), .rsp_write(rsp64_write), .rsp_tag(rsp64_tag),
 		.rsp_rdata(rsp64_rdata), .rsp_error(rsp64_error));
 
+	atg_vf_fetch #(.ADDR_W(40), .LINE_BYTES(64), .LINE_SHIFT(6)) dut40 (
+		.clk(clk), .rst_n(rst_n), .st_we(st_we), .st_idx(st_idx),
+		.st_wdata(st_wdata), .sess_abort(1'b0), .vb_valid(vb40_valid), .vb_ready(vb40_ready), .vb_index(vb_index),
+		.vb_inst(vb_inst), .vb_lane(vb_lane), .vb_last(vb_last), .af_valid(af40_valid),
+		.af_ready(af40_ready), .af_attr(af40_attr), .af_lane(af40_lane), .af_raw(af40_raw),
+		.af_oob(af40_oob), .af_last(af40_last), .busy(busy40),
+		.req_valid(req40_valid), .req_ready(req40_ready), .req_write(req40_write),
+		.req_line(req40_line), .req_be(req40_be), .req_wdata(req40_wdata), .req_tag(req40_tag),
+		.rsp_valid(rsp40_valid), .rsp_write(1'b0), .rsp_tag(rsp40_tag),
+		.rsp_rdata(rsp40_rdata), .rsp_error(1'b0));
+
+	/* 2-cycle behavioral 40-bit responder encoding req40_line into returned words */
+	reg        q40_v0, q40_v1;
+	reg [7:0]  q40_t0, q40_t1;
+	reg [33:0] q40_l0, q40_l1;
+	integer    wi40;
+	function [31:0] word40;
+		input [33:0] ln;
+		input [3:0]  widx;
+		word40 = {ln[33:26], ln[19:0], widx};
+	endfunction
+	always @(posedge clk) begin
+		if (!rst_n) begin
+			q40_v0 <= 1'b0; q40_v1 <= 1'b0;
+			q40_t0 <= 8'd0; q40_t1 <= 8'd0;
+			q40_l0 <= 34'd0; q40_l1 <= 34'd0;
+			rsp40_valid <= 1'b0;
+			rsp40_tag   <= 8'd0;
+			rsp40_rdata <= 512'd0;
+			req40_ready <= 1'b1;
+		end else begin
+			req40_ready <= ($random(seed) & 3) != 0;
+			q40_v0 <= req40_valid && req40_ready;
+			q40_t0 <= req40_tag;
+			q40_l0 <= req40_line;
+			q40_v1 <= q40_v0;
+			q40_t1 <= q40_t0;
+			q40_l1 <= q40_l0;
+			rsp40_valid <= q40_v1;
+			rsp40_tag   <= q40_t1;
+			for (wi40 = 0; wi40 < 16; wi40 = wi40 + 1)
+				rsp40_rdata[32*wi40 +: 32] <= word40(q40_l1, wi40[3:0]);
+		end
+	end
+
 	integer seed, i, errs, sect_errs, xn, xg, tmo, w, irange, nreq;
 	reg [31:0] r_val;
 	reg [31:0] finst;
 	reg [31:0] a_base [0:15];
+	reg [7:0]  a_base_hi [0:15];
 	reg [15:0] a_stride [0:15];
 	reg [3:0] a_fmt [0:15];
 	reg a_inst [0:15];
@@ -150,6 +214,15 @@ module atg_vf_fetch_tb;
 			st_we <= 1'b0;
 		end
 	endtask
+
+	function [7:0] mbyte40;
+		input [39:0] a40;
+		reg [31:0] wd;
+		begin
+			wd = word40(a40[39:6], a40[5:2]);
+			mbyte40 = wd >> (8 * a40[1:0]);
+		end
+	endfunction
 
 	function [7:0] mbyte;
 		input [31:0] a;
@@ -191,6 +264,7 @@ module atg_vf_fetch_tb;
 		input last;
 		integer k, b, nk;
 		reg [31:0] e, a;
+		reg [39:0] a40;
 		reg [127:0] r;
 		begin
 			nk = 0;
@@ -206,9 +280,10 @@ module atg_vf_fetch_tb;
 					else
 						e = finst + (inst - finst) / a_div[k];
 					a = a_base[k] + e * a_stride[k];
+					a40 = {a_base_hi[k], a_base[k]} + {8'd0, e * a_stride[k]};
 					r = 128'd0;
 					for (b = 0; b < 16; b = b + 1)
-						r[8 * b +: 8] = mbyte(a + b);
+						r[8 * b +: 8] = sel_40 ? mbyte40(a40 + {35'd0, b[4:0]}) : mbyte(a + b);
 					x_attr[xn] = k;
 					x_lane[xn] = lane;
 					x_raw[xn] = r;
@@ -257,7 +332,7 @@ module atg_vf_fetch_tb;
 			xg = xg + 1;
 		end
 		af_ready <= ($random(seed) & 3) != 0;
-		if (sel_64 ? (req64_valid && req64_ready) : (req32_valid && req32_ready))
+		if (sel_40 ? (req40_valid && req40_ready) : (sel_64 ? (req64_valid && req64_ready) : (req32_valid && req32_ready)))
 			nreq = nreq + 1;
 	end
 
@@ -610,6 +685,37 @@ module atg_vf_fetch_tb;
 
 		limit32;
 		section("line64_limit32");
+
+		/* Board configuration: ADDR_W=40, LINE_BYTES=64 with ATTR_BASE_HI and 32-bit wrap carry */
+		sel_40 = 1'b1;
+		st_put(9'h027, 32'd0);
+		for (i = 0; i < 16; i = i + 1) begin
+			a_base[i] = 32'd0;
+			a_base_hi[i] = 8'd0;
+			a_stride[i] = 16'd0;
+			a_fmt[i] = 4'd0;
+			a_inst[i] = 1'b0;
+			a_div[i] = 8'd0;
+			a_dst[i] = 8'd0;
+			a_vk[i] = 8'd0;
+			a_lim[i] = 32'd0;
+			a_chk[i] = 1'b0;
+			st_put(9'h1C0 + i, 32'd0);
+			st_put(9'h1D0 + i, 32'd0);
+			st_put(9'h1A0 + i, 32'd0);
+		end
+		a_base[0] = 32'hFFFF_FFE0; a_base_hi[0] = 8'hA5; a_stride[0] = 16'd16; a_fmt[0] = 4'd3; a_dst[0] = 8'h01;
+		a_base[1] = 32'hFFFF_FFF8; a_base_hi[1] = 8'h7E; a_stride[1] = 16'd16; a_fmt[1] = 4'd3; a_dst[1] = 8'h05;
+		st_put(9'h030, a_base[0]);
+		st_put(9'h1A0, {24'd0, a_base_hi[0]});
+		st_put(9'h031, {8'd0, 3'd0, 1'b0, a_fmt[0], a_stride[0]});
+		st_put(9'h1C0, {8'd0, 16'd0, a_dst[0]});
+		st_put(9'h032, a_base[1]);
+		st_put(9'h1A1, {24'd0, a_base_hi[1]});
+		st_put(9'h033, {8'd0, 3'd0, 1'b0, a_fmt[1], a_stride[1]});
+		st_put(9'h1C1, {8'd0, 16'd0, a_dst[1]});
+		warp_seq(4);
+		section("addr40");
 
 		if (errs == 0)
 			$display("PASS atg_vf_fetch");

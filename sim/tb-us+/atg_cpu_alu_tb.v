@@ -16,14 +16,17 @@
 module atg_cpu_alu_tb;
 	reg [3:0] op;
 	reg [31:0] a, b;
-	wire [31:0] y;
-	wire eq, lt, ltu;
+	wire [31:0] y, y_sh;
+	wire eq, lt, ltu, eq_sh, lt_sh, ltu_sh;
 	integer seed = 1;
 	integer errors = 0;
 	integer i, k, j;
 	reg [31:0] corner [0:7];
 
 	atg_cpu_alu dut (.op(op), .a(a), .b(b), .y(y), .eq(eq), .lt(lt), .ltu(ltu));
+	atg_cpu_alu #(.SHARED_ADDSUB(1)) dut_sh (
+		.op(op), .a(a), .b(b), .y(y_sh), .eq(eq_sh), .lt(lt_sh), .ltu(ltu_sh)
+	);
 
 	function [31:0] ref_y;
 		input [3:0] o;
@@ -51,8 +54,8 @@ module atg_cpu_alu_tb;
 			for (k = 0; k < 16; k = k + 1) begin
 				op = k;
 				#1;
-				if (y !== ref_y(op, a, b)) begin
-					$display("FAIL ops op=%0d a=%h b=%h y=%h want %h", op, a, b, y,
+				if (y !== ref_y(op, a, b) || y_sh !== ref_y(op, a, b)) begin
+					$display("FAIL ops op=%0d a=%h b=%h y=%h y_sh=%h want %h", op, a, b, y, y_sh,
 						ref_y(op, a, b));
 					errors = errors + 1;
 				end
@@ -63,8 +66,9 @@ module atg_cpu_alu_tb;
 	task check_cmp;
 		begin
 			#1;
-			if (eq !== (a == b) || lt !== ($signed(a) < $signed(b)) || ltu !== (a < b)) begin
-				$display("FAIL cmp a=%h b=%h eq=%b lt=%b ltu=%b", a, b, eq, lt, ltu);
+			if (eq !== (a == b) || lt !== ($signed(a) < $signed(b)) || ltu !== (a < b) ||
+				eq_sh !== (a == b) || lt_sh !== ($signed(a) < $signed(b)) || ltu_sh !== (a < b)) begin
+				$display("FAIL cmp a=%h b=%h eq=%b/%b lt=%b/%b ltu=%b/%b", a, b, eq, eq_sh, lt, lt_sh, ltu, ltu_sh);
 				errors = errors + 1;
 			end
 		end

@@ -181,7 +181,9 @@ module atg_cp_ring #(
 	 * 3 Independent Hardware Queues
 	 */
 	reg [63:0] base [0:2];
+`ifndef SYNTH_KINTEX_ULTRASCALE
 	reg [31:0] size0_enc_r;
+`endif
 `ifdef SYNTH_KINTEX7
 	reg [4:0] size [0:2];
 	reg [4:0] size_m_lo [0:2];
@@ -859,11 +861,33 @@ module atg_cp_ring #(
 		end
 	endfunction
 
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	wire [17:0] dma_rptr_next;
+	wire        unused_dr_co;
+	am_add #(.W(18)) u_dma_rptr_inc (
+		.a(dma_rptr),
+		.b(18'd1),
+		.ci(1'b0),
+		.s(dma_rptr_next),
+		.co(unused_dr_co)
+	);
+
+	wire [31:0] dma_sem_next;
+	wire        unused_ds_co;
+	am_add #(.W(32)) u_dma_sem_inc (
+		.a(dma_sem),
+		.b(32'd1),
+		.ci(1'b0),
+		.s(dma_sem_next),
+		.co(unused_ds_co)
+	);
+`else
 	wire [17:0] dma_rptr_next = fn_inc18(dma_rptr);
 	wire unused_dr_co = 1'b0;
 
 	wire [31:0] dma_sem_next = fn_inc32(dma_sem);
 	wire unused_ds_co = 1'b0;
+`endif
 
 	assign dma_req_valid        = dma_req_v;
 	assign dma_src_base         = dma_base;
@@ -1087,8 +1111,18 @@ module atg_cp_ring #(
 	assign sema_cur = sema[wdata_d[4:2]];
 `endif
 
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	am_addsub #(.W(8)) u_sema_addsub (
+		.a(sema_cur),
+		.b(sema_op_val),
+		.sub(wdata_d[1:0] == 2'd2),
+		.s(sema_next),
+		.co(sema_co)
+	);
+`else
 	assign sema_next = fn_addsub8(sema_cur, sema_op_val, wdata_d[1:0] == 2'd2);
 	assign sema_co = 1'b0;
+`endif
 
 	/*
 	 * Active Queue Signals & Status
@@ -1288,16 +1322,19 @@ module atg_cp_ring #(
 	 * 8-entry circular prefetch line buffer (256 bytes = 64 words for 32B lines)
 	 */
 	reg [7:0] buf_valid;
-	reg [LA_W-1:0] buf_tag [0:7];
-	(* ram_style = "distributed" *) reg [LINE_BYTES*8-1:0] buf_data [0:7];
 `ifdef SYNTH_KINTEX_ULTRASCALE
+	(* ram_style = "distributed" *) reg [LA_W-4:0] buf_tag [0:7];
+	(* ram_style = "distributed" *) reg [LINE_BYTES*8-1:0] buf_data [0:7];
 	initial begin : init_ku_buf_tag
 		integer init_bi;
 		for (init_bi = 0; init_bi < 8; init_bi = init_bi + 1) begin
-			buf_tag[init_bi]  = {LA_W{1'b0}};
+			buf_tag[init_bi]  = {(LA_W-3){1'b0}};
 			buf_data[init_bi] = {(LINE_BYTES*8){1'b0}};
 		end
 	end
+`else
+	reg [LA_W-1:0] buf_tag [0:7];
+	(* ram_style = "distributed" *) reg [LINE_BYTES*8-1:0] buf_data [0:7];
 `endif
 
 	wire [LA_W-1:0] want_line;
@@ -1396,11 +1433,10 @@ module atg_cp_ring #(
 		end
 	endgenerate
 `elsif SYNTH_KINTEX_ULTRASCALE
-	reg [2:0] pf_idx_r;
 	reg rsp_ok_tag0_r, rsp_ok_tag1_r;
 	reg rsp_is_tag0_r, rsp_is_tag1_r, rsp_is_tag2_r, rsp_is_tag3_r;
 	reg rsp_err_tag0_r, rsp_error_r;
-	(* extract_reset = "no" *) reg [LINE_BYTES*8-1:0] rsp_rdata_r;
+	reg [LINE_BYTES*8-1:0] rsp_rdata_r;
 	always @(posedge clk or posedge ring_core_rst_high) begin
 		if (ring_core_rst_high) begin
 			rsp_ok_tag0_r  <= 1'b0;
@@ -1411,7 +1447,6 @@ module atg_cp_ring #(
 			rsp_is_tag3_r  <= 1'b0;
 			rsp_err_tag0_r <= 1'b0;
 			rsp_error_r    <= 1'b0;
-			rsp_rdata_r    <= {(LINE_BYTES*8){1'b0}};
 		end else begin
 			rsp_ok_tag0_r  <= rsp_valid && (rsp_tag[1:0] == 2'd0) && !rsp_error;
 			rsp_ok_tag1_r  <= rsp_valid && (rsp_tag[1:0] == 2'd1) && !rsp_error;
@@ -1421,53 +1456,34 @@ module atg_cp_ring #(
 			rsp_is_tag3_r  <= rsp_valid && (rsp_tag[1:0] == 2'd3);
 			rsp_err_tag0_r <= rsp_valid && (rsp_tag[1:0] == 2'd0) && rsp_error;
 			rsp_error_r    <= rsp_error;
-			rsp_rdata_r    <= rsp_rdata;
 		end
+	end
+	always @(posedge clk) begin
+		rsp_rdata_r <= rsp_rdata;
 	end
 	wire rsp_ok_tag1 = rsp_ok_tag1_r;
 	wire rsp_ok_tag0 = rsp_ok_tag0_r;
-	wire pf_wr_lo, pf_wr_hi, dm_wr_lo, dm_wr_hi;
-	assign pf_wr_lo = |(((4'h8) >> ({rsp_ok_tag1, pf_st_is_rsp_r})) & 1'b1);
-	assign pf_wr_hi = |(((4'h8) >> ({rsp_ok_tag1, pf_st_is_rsp_r})) & 1'b1);
-	assign dm_wr_lo = |(((4'h8) >> ({rsp_ok_tag0, st_is_rsp_r})) & 1'b1);
-	assign dm_wr_hi = |(((4'h8) >> ({rsp_ok_tag0, st_is_rsp_r})) & 1'b1);
-	wire [1:0] dm_wr_b;
-	assign dm_wr_b[0] = |(((4'h8) >> ({rsp_ok_tag0, st_is_rsp_r})) & 1'b1);
-	assign dm_wr_b[1] = |(((4'h8) >> ({rsp_ok_tag0, st_is_rsp_r})) & 1'b1);
-	wire [LA_W-1:0] wr_line_mux;
-	genvar g_wlm;
-	generate
-		for (g_wlm = 0; g_wlm < LA_W; g_wlm = g_wlm + 1) begin : g_wlm_gen
-			assign wr_line_mux[g_wlm] = dm_wr_b[g_wlm >= 14 ? 1 : 0] ? want_line[g_wlm] : pf_line[g_wlm];
-		end
-	endgenerate
 	wire [7:0] bv_pf_hit, bv_dm_hit;
-	wire [2:0] pa_widx_lo, pa_widx_hi;
+	wire [2:0] pa_widx_lo;
 	wire buf_wr_pf = pf_st_is_rsp_r && rsp_ok_tag1;
 	wire buf_wr_dm = st_is_rsp_r && rsp_ok_tag0;
+	wire dm_wr_lo  = buf_wr_dm;
 	wire buf_wr_en = buf_wr_pf || buf_wr_dm;
 	wire [2:0] buf_wr_addr = buf_wr_dm ? pa_widx_lo : pf_idx;
+	wire [LA_W-4:0] wr_line_hi_mux = buf_wr_dm ? want_line[LA_W-1:3] : pf_line[LA_W-1:3];
 	always @(posedge clk) begin
 		if (buf_wr_en)
 			buf_data[buf_wr_addr] <= rsp_rdata_r;
 	end
+	always @(posedge clk) begin
+		if (buf_wr_en)
+			buf_tag[buf_wr_addr] <= wr_line_hi_mux;
+	end
 	genvar g_bi;
 	generate
 		for (g_bi = 0; g_bi < 8; g_bi = g_bi + 1) begin : g_buf_wr
-			wire pf_hit_lo, pf_hit_hi, dm_hit_lo, dm_hit_hi;
-			assign pf_hit_lo = |(((32'h01000000 << g_bi) >> ({pf_st_is_rsp_r, rsp_ok_tag1, pf_idx[2], pf_idx[1], pf_idx[0]})) & 1'b1);
-			assign pf_hit_hi = |(((32'h01000000 << g_bi) >> ({pf_st_is_rsp_r, rsp_ok_tag1, pf_idx_r[2], pf_idx_r[1], pf_idx_r[0]})) & 1'b1);
-			assign dm_hit_lo = |(((32'h01000000 << g_bi) >> ({st_is_rsp_r, rsp_ok_tag0, pa_widx_lo[2], pa_widx_lo[1], pa_widx_lo[0]})) & 1'b1);
-			assign dm_hit_hi = |(((32'h01000000 << g_bi) >> ({st_is_rsp_r, rsp_ok_tag0, pa_widx_hi[2], pa_widx_hi[1], pa_widx_hi[0]})) & 1'b1);
-			assign bv_pf_hit[g_bi] = pf_hit_lo;
-			assign bv_dm_hit[g_bi] = dm_hit_lo;
-			wire [1:0] tag_sl_we;
-			assign tag_sl_we[0] = |(((4'hE) >> ({dm_hit_lo, pf_hit_lo})) & 1'b1);
-			assign tag_sl_we[1] = |(((4'hE) >> ({dm_hit_hi, pf_hit_hi})) & 1'b1);
-			always @(posedge clk) begin
-				if (tag_sl_we[0]) buf_tag[g_bi][13:0] <= wr_line_mux[13:0];
-				if (tag_sl_we[1]) buf_tag[g_bi][LA_W-1:14] <= wr_line_mux[LA_W-1:14];
-			end
+			assign bv_pf_hit[g_bi] = buf_wr_pf && (pf_idx == g_bi[2:0]);
+			assign bv_dm_hit[g_bi] = buf_wr_dm && (pa_widx_lo == g_bi[2:0]);
 		end
 	endgenerate
 `elsif SYNTH_ASIC
@@ -1573,13 +1589,7 @@ module atg_cp_ring #(
 	reg [WS-1:0] pa_word_r [0:31];
 	reg [2:0] pa_idx_r [0:7];
 	reg [2:0] pa_widx_r [0:1];
-	genvar g_pwl;
-	generate
-		for (g_pwl = 0; g_pwl < 3; g_pwl = g_pwl + 1) begin : g_pwidx_buf
-			assign pa_widx_lo[g_pwl] = pa_widx_r[1][g_pwl];
-			assign pa_widx_hi[g_pwl] = pa_widx_r[1][g_pwl];
-		end
-	endgenerate
+	assign pa_widx_lo = pa_widx_r[1];
 `elsif SYNTH_ASIC
 	reg [ADDR_W-1:0] pa;
 	reg [3:0] w4_oh_r        [0:31];
@@ -1845,16 +1855,7 @@ module atg_cp_ring #(
 	wire hit_n = hit_n_r;
 	wire hit = hit_n_r;
 `elsif SYNTH_KINTEX_ULTRASCALE
-	wire [2:0] widx_tag0, widx_tag1, widx_tag2, widx_tag3;
-	genvar g_wt;
-	generate
-		for (g_wt = 0; g_wt < 3; g_wt = g_wt + 1) begin : g_widx_tag_buf
-			assign widx_tag0[g_wt] = pa_widx_r[0][g_wt];
-			assign widx_tag1[g_wt] = pa_widx_r[0][g_wt];
-			assign widx_tag2[g_wt] = pa_widx_r[0][g_wt];
-			assign widx_tag3[g_wt] = pa_widx_r[0][g_wt];
-		end
-	endgenerate
+	wire [2:0] widx_tag0 = pa_widx_r[0];
 
 	reg [LA_W-1:0] cur_tag_r;
 	reg cur_valid_r;
@@ -2146,8 +2147,21 @@ module atg_cp_ring #(
 `else
 	wire is_ghci = (GHCI_ONLY != 0) ? 1'b1 : (!is_pad_hdr && (((hd_10_18 || hd_20_37 || hd_40_46 || hd_50_57) && (|hdr_data[15:8])) || (hd_nop_or_unk && ((|hdr_data[15:8]) || (hd_op7 != 8'h00)))));
 `endif
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	wire [7:0] ghci_n_dec_ku;
+	wire       ghci_n_bo;
+	am_sub #(.W(8)) u_ghci_n_dec (
+		.a(hdr_data[15:8]),
+		.b(8'd1),
+		.bi(1'b0),
+		.d(ghci_n_dec_ku),
+		.bo(ghci_n_bo)
+	);
+	wire [7:0] ghci_n = (hdr_data[15:8] == 8'd0) ? 8'd0 : ghci_n_dec_ku;
+`else
 	wire [7:0] ghci_n = (hdr_data[15:8] == 8'd0) ? 8'd0 : fn_dec8(hdr_data[15:8]);
 	wire ghci_n_bo = 1'b0;
+`endif
 `ifdef SYNTH_KINTEX7
 	wire [2:0] is_ghci_b;
 	LUT1 #(.INIT(2'h2)) u_igh0 (.I0(is_ghci), .O(is_ghci_b[0]));
@@ -2327,73 +2341,54 @@ module atg_cp_ring #(
 	wire [22:0] rem_sub_a    = nwords_act_r;
 `elsif SYNTH_KINTEX_ULTRASCALE
 	reg [21:0] mask_av_r;
-	reg [22:0] nwords_act_r;
+	always @(posedge clk or posedge ring_rst_high) begin
+		if (ring_rst_high)
+			mask_av_r <= 22'd0;
+		else
+			mask_av_r <= mask_av_c;
+	end
+
+	/* Carry-chain avail difference and mask-complement remaining words (nwords = mask + 1). */
+	wire [21:0] av_diff_w;
+	wire        avail_bo;
+	am_sub #(.W(22)) u_avail_sub (
+		.a(wptr_av_c),
+		.b(cur),
+		.bi(1'b0),
+		.d(av_diff_w),
+		.bo(avail_bo)
+	);
+
+	reg [21:0] av_diff_r;
+	reg [21:0] rem_s1_r;
+	reg        rem_bo_s1_r;
 	always @(posedge clk or posedge ring_rst_high) begin
 		if (ring_rst_high) begin
-			mask_av_r    <= 22'd0;
-			nwords_act_r <= 23'd0;
+			av_diff_r   <= 22'd0;
+			rem_s1_r    <= 22'd0;
+			rem_bo_s1_r <= 1'b0;
 		end else begin
-			mask_av_r    <= mask_av_c;
-			nwords_act_r <= nwords_act;
+			av_diff_r   <= av_diff_w;
+			rem_s1_r    <= (~cur) & mask_av_r;
+			rem_bo_s1_r <= (|(cur & ~mask_av_r)) || (~(|mask_av_r));
 		end
 	end
 
-	wire [8:0] av_lo8_w   = fn_add8_k7_c1(wptr_av_c[7:0],   ~cur[7:0]);
-	wire [8:0] av_mid0_w  = fn_add8_k7_c0(wptr_av_c[15:8],  ~cur[15:8]);
-	wire [8:0] av_mid1_w  = fn_add8_k7_c1(wptr_av_c[15:8],  ~cur[15:8]);
-	wire [8:0] av_hi0_w   = fn_add8_k7_c0({2'b00, wptr_av_c[21:16]}, {2'b00, ~cur[21:16]});
-	wire [8:0] av_hi1_w   = fn_add8_k7_c1({2'b00, wptr_av_c[21:16]}, {2'b00, ~cur[21:16]});
-
-	wire [8:0] rem_lo8_w  = fn_add8_k7_c0(nwords_act_r[7:0],  ~cur[7:0]);
-	wire [8:0] rem_mid0_w = fn_add8_k7_c0(nwords_act_r[15:8], ~cur[15:8]);
-	wire [8:0] rem_mid1_w = fn_add8_k7_c1(nwords_act_r[15:8], ~cur[15:8]);
-	wire [8:0] rem_hi0_w  = fn_add8_k7_c0({1'b0, nwords_act_r[22:16]}, {2'b11, ~cur[21:16]});
-	wire [8:0] rem_hi1_w  = fn_add8_k7_c1({1'b0, nwords_act_r[22:16]}, {2'b11, ~cur[21:16]});
-
-	reg [8:0] av_lo8_r, av_mid0_r, av_mid1_r;
-	reg [5:0] av_hi0_r, av_hi1_r;
-	reg [8:0] rem_lo8_r, rem_mid0_r, rem_mid1_r;
-	reg [7:0] rem_hi0_r, rem_hi1_r;
-	always @(posedge clk or posedge ring_rst_high) begin
-		if (ring_rst_high) begin
-			av_lo8_r   <= 9'd0;
-			av_mid0_r  <= 9'd0;
-			av_mid1_r  <= 9'd0;
-			av_hi0_r   <= 6'd0;
-			av_hi1_r   <= 6'd0;
-			rem_lo8_r  <= 9'd0;
-			rem_mid0_r <= 9'd0;
-			rem_mid1_r <= 9'd0;
-			rem_hi0_r  <= 8'd0;
-			rem_hi1_r  <= 8'd0;
-		end else begin
-			av_lo8_r   <= av_lo8_w;
-			av_mid0_r  <= av_mid0_w;
-			av_mid1_r  <= av_mid1_w;
-			av_hi0_r   <= av_hi0_w[5:0];
-			av_hi1_r   <= av_hi1_w[5:0];
-			rem_lo8_r  <= rem_lo8_w;
-			rem_mid0_r <= rem_mid0_w;
-			rem_mid1_r <= rem_mid1_w;
-			rem_hi0_r  <= rem_hi0_w[7:0];
-			rem_hi1_r  <= rem_hi1_w[7:0];
-		end
-	end
-
-	wire [7:0] av_mid_s = av_lo8_r[8] ? av_mid1_r[7:0] : av_mid0_r[7:0];
-	wire       av_c16_s = av_lo8_r[8] ? av_mid1_r[8]   : av_mid0_r[8];
-	wire [5:0] av_hi_s  = av_c16_s    ? av_hi1_r       : av_hi0_r;
-	wire [21:0] avail_d = 22'd0;
-	wire        avail_bo = 1'b0;
-	wire [21:0] avail   = {av_hi_s, av_mid_s, av_lo8_r[7:0]} & mask_av_r;
-
-	wire [7:0] rem_mid_s = rem_lo8_r[8] ? rem_mid1_r[7:0] : rem_mid0_r[7:0];
-	wire       rem_c16_s = rem_lo8_r[8] ? rem_mid1_r[8]   : rem_mid0_r[8];
-	wire [7:0] rem_hi_s  = rem_c16_s    ? rem_hi1_r       : rem_hi0_r;
-	wire [22:0] rem_words_s  = {rem_hi_s[6:0], rem_mid_s, rem_lo8_r[7:0]};
-	wire        rem_words_bo = rem_hi_s[7];
-	wire [8:0]  rem_lo8_p1_s = fn_inc9_k7({1'b0, rem_lo8_r[7:0]});
-	wire [22:0] rem_sub_a    = nwords_act_r;
+	wire [21:0] avail_d      = 22'd0;
+	wire [21:0] avail        = av_diff_r & mask_av_r;
+	wire [22:0] rem_words_s  = {1'b0, rem_s1_r};
+	wire        rem_words_bo = rem_bo_s1_r;
+	wire [8:0]  rem_lo8_p1_s;
+	wire        rem_lo8_p1_co_ku;
+	am_add #(.W(9)) u_rem_lo8_p1 (
+		.a({1'b0, rem_s1_r[7:0]}),
+		.b(9'd1),
+		.ci(1'b0),
+		.s(rem_lo8_p1_s),
+		.co(rem_lo8_p1_co_ku)
+	);
+	wire [22:0] rem_sub_a    = nwords_act;
+	wire        unused_cp2_a = &{1'b0, rem_sub_a, avail_d, rem_lo8_p1_co_ku};
 `elsif SYNTH_ASIC
 	reg [21:0] cur_av_r;
 	reg [21:0] wptr_act_r;
@@ -2548,9 +2543,15 @@ module atg_cp_ring #(
 		end
 	end
 
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	wire [23:0] h_end_res   = 24'd0;
+	reg  [5:0]  cur_p1_hi_r;
+	wire [7:0]  cur_p1_hi_w = 8'd0;
+`else
 	wire [23:0] h_end_res = fn_add23_ci({1'b0, cur}, {7'd0, h_n}, 1'b1);
 	reg  [5:0]  cur_p1_hi_r;
 	wire [7:0]  cur_p1_hi_w = fn_inc8({2'b00, cur[21:16]});
+`endif
 `ifdef SYNTH_KINTEX7
 	wire [8:0]  pe_lo8     = fn_add8_k7_c1(cur[7:0],  n[7:0]);
 	wire [8:0]  pe_hi0     = fn_add8_k7_c0(cur[15:8], n[15:8]);
@@ -2560,13 +2561,17 @@ module atg_cp_ring #(
 	wire [22:0] p_end_s    = {1'b0, p_end_raw};
 	wire        p_end_co   = 1'b0;
 `elsif SYNTH_KINTEX_ULTRASCALE
-	wire [8:0]  pe_lo8     = fn_add8_k7_c1(cur[7:0],  n[7:0]);
-	wire [8:0]  pe_hi0     = fn_add8_k7_c0(cur[15:8], n[15:8]);
-	wire [8:0]  pe_hi1     = fn_add8_k7_c1(cur[15:8], n[15:8]);
-	wire        p_end_c16  = pe_lo8[8] ? pe_hi1[8] : pe_hi0[8];
-	wire [21:0] p_end_raw  = {p_end_c16 ? cur_p1_hi_r : cur[21:16], pe_lo8[8] ? pe_hi1[7:0] : pe_hi0[7:0], pe_lo8[7:0]};
+	wire [21:0] p_end_raw;
+	wire        p_end_co;
+	am_add #(.W(22)) u_p_end_add (
+		.a(cur),
+		.b({6'd0, n}),
+		.ci(1'b1),
+		.s(p_end_raw),
+		.co(p_end_co)
+	);
 	wire [22:0] p_end_s    = {1'b0, p_end_raw};
-	wire        p_end_co   = 1'b0;
+	wire        unused_pe_ku = &{1'b0, cur_p1_hi_r};
 `else
 	wire [15:0] p_end_lo15 = fn_add15_ci(cur[14:0], n[14:0], 1'b1);
 	wire        p_end_b15  = cur[15] ^ n[15] ^ p_end_lo15[15];
@@ -2599,18 +2604,28 @@ module atg_cp_ring #(
 	wire rem_hi8_nz  = |rem_words_r[22:8];
 	wire av_hi_nz    = |avail_check[21:16];
 	wire av_hi8_nz   = |avail_check[21:8];
-	wire h_bad_ghci_w  = (hdr_data[15:8] == 8'd0) || fn_gt8_en_k7(hdr_data[15:8], rem_lo8_p1_r[7:0], !rem_hi8_nz && !rem_lo8_p1_r[8]);
-	wire h_bad_c2_w    = fn_gt16_en_k7(hdr_data[15:0], rem_words_r[15:0], !rem_hi_nz);
-	wire h_bad_lo_w    = fn_gt8_en_k7(hdr_data[7:0],  rem_words_r[7:0],  !rem_hi8_nz);
-	wire h_bad_ghci_av = fn_gt8_en_k7(hdr_data[15:8], avail_check[7:0], !av_hi8_nz);
-	wire h_bad_c2_av   = fn_ge16_en_k7(hdr_data[15:0], avail_check[15:0], !av_hi_nz);
-	wire h_bad_lo_av   = fn_ge8_en_k7(hdr_data[7:0],  avail_check[7:0],  !av_hi8_nz);
+	wire [7:0]  cmp_ghci_w_d, cmp_lo_w_d, cmp_ghci_av_d, cmp_lo_av_d;
+	wire [15:0] cmp_c2_w_d, cmp_c2_av_d;
+	wire cmp_ghci_w_gt, cmp_c2_w_gt, cmp_lo_w_gt;
+	wire cmp_ghci_av_gt, cmp_c2_av_lt, cmp_lo_av_lt;
+	am_sub #(.W(8))  u_cmp_ghci_w  (.a(rem_lo8_p1_r[7:0]), .b(hdr_data[15:8]),    .bi(1'b0), .d(cmp_ghci_w_d),  .bo(cmp_ghci_w_gt));
+	am_sub #(.W(16)) u_cmp_c2_w    (.a(rem_words_r[15:0]), .b(hdr_data[15:0]),    .bi(1'b0), .d(cmp_c2_w_d),    .bo(cmp_c2_w_gt));
+	am_sub #(.W(8))  u_cmp_lo_w    (.a(rem_words_r[7:0]),  .b(hdr_data[7:0]),     .bi(1'b0), .d(cmp_lo_w_d),    .bo(cmp_lo_w_gt));
+	am_sub #(.W(8))  u_cmp_ghci_av (.a(avail_check[7:0]),  .b(hdr_data[15:8]),    .bi(1'b0), .d(cmp_ghci_av_d), .bo(cmp_ghci_av_gt));
+	am_sub #(.W(16)) u_cmp_c2_av   (.a(hdr_data[15:0]),    .b(avail_check[15:0]), .bi(1'b0), .d(cmp_c2_av_d),   .bo(cmp_c2_av_lt));
+	am_sub #(.W(8))  u_cmp_lo_av   (.a(hdr_data[7:0]),     .b(avail_check[7:0]),  .bi(1'b0), .d(cmp_lo_av_d),   .bo(cmp_lo_av_lt));
+	wire h_bad_ghci_w  = (hdr_data[15:8] == 8'd0) || (!rem_hi8_nz && !rem_lo8_p1_r[8] && cmp_ghci_w_gt);
+	wire h_bad_c2_w    = !rem_hi_nz  && cmp_c2_w_gt;
+	wire h_bad_lo_w    = !rem_hi8_nz && cmp_lo_w_gt;
+	wire h_bad_ghci_av = !av_hi8_nz  && cmp_ghci_av_gt;
+	wire h_bad_c2_av   = !av_hi_nz   && !cmp_c2_av_lt;
+	wire h_bad_lo_av   = !av_hi8_nz  && !cmp_lo_av_lt;
 	wire h_bad_words   = rem_words_bo_r ||
 		(is_ghci ? h_bad_ghci_w : (hdr_data[31] ? h_bad_c2_w : h_bad_lo_w));
 	wire h_bad_avail   = is_ghci ? h_bad_ghci_av : (hdr_data[31] ? h_bad_c2_av : h_bad_lo_av);
 	wire h_novf_words  = h_bad_words;
 	wire h_bad         = h_bad_words || h_bad_avail;
-	wire rem_lo8_p1_co_unused = 1'b0;
+	wire rem_lo8_p1_co_unused = &{1'b0, cmp_ghci_w_d, cmp_lo_w_d, cmp_ghci_av_d, cmp_lo_av_d, cmp_c2_w_d, cmp_c2_av_d};
 `elsif SYNTH_ASIC
 	wire rem_hi_nz   = |rem_words_r[22:16];
 	wire rem_hi8_nz  = |rem_words_r[22:8];
@@ -3027,23 +3042,49 @@ module atg_cp_ring #(
 	};
 	assign pa_4 = {pa_w_inc46[ADDR_W-3:0], pa[1:0]};
 `elsif SYNTH_KINTEX_ULTRASCALE
-	wire [15:0] pa_w_lo15  = fn_inc16_k7({1'b0, pa_w_pad[14:0]});
-	wire [15:0] pa_w_mid15 = fn_inc16_k7({1'b0, pa_w_pad[29:15]});
-	wire [15:0] pa_w_hi16  = fn_inc16_k7(pa_w_pad[45:30]);
-	wire        pa_w_c30   = pa_w_lo15[15] & pa_w_mid15[15];
-	wire [45:0] pa_w_inc46 = {
-		pa_w_c30      ? pa_w_hi16        : pa_w_pad[45:30],
-		pa_w_lo15[15] ? pa_w_mid15[14:0] : pa_w_pad[29:15],
-		pa_w_lo15[14:0]
-	};
-	assign pa_4 = {pa_w_inc46[ADDR_W-3:0], pa[1:0]};
+	wire [ADDR_W-3:0] pa_w_inc_ku;
+	wire              pa_4_co_ku;
+	am_add #(.W(ADDR_W-2)) u_pa_inc (
+		.a(pa[ADDR_W-1:2]),
+		.b({{(ADDR_W-3){1'b0}}, 1'b1}),
+		.ci(1'b0),
+		.s(pa_w_inc_ku),
+		.co(pa_4_co_ku)
+	);
+	assign pa_4 = {pa_w_inc_ku, pa[1:0]};
+	wire unused_pa_ku = &{1'b0, pa_4_co_ku, pa_w_pad, base_hi_pad};
 `else
 	wire [47:0] pa_w_inc = fn_inc48(pa_w_pad);
 	assign pa_4 = {pa_w_inc[ADDR_W-3:0], pa[1:0]};
 `endif
 
-	/* pa_hdr: base_act_r + {rptr_act_r, 2'b00} via 22-bit prefix add + parallel upper increment (registered). */
+	/* pa_hdr: base_act_r + {rptr_act_r, 2'b00} via 22-bit add + parallel upper increment (registered). */
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	wire [21:0] ph_sum_ku;
+	wire        ph_co_ku;
+	am_add #(.W(22)) u_ph_add (
+		.a(base_act_r[23:2]),
+		.b(rptr_act_r),
+		.ci(1'b0),
+		.s(ph_sum_ku),
+		.co(ph_co_ku)
+	);
+	wire [22:0] ph_add_res = {ph_co_ku, ph_sum_ku};
+	wire [ADDR_W-25:0] base_hi_inc_ku;
+	wire               base_hi_co_ku;
+	am_add #(.W(ADDR_W-24)) u_base_hi_inc (
+		.a(base_act_r[ADDR_W-1:24]),
+		.b({{(ADDR_W-25){1'b0}}, 1'b1}),
+		.ci(1'b0),
+		.s(base_hi_inc_ku),
+		.co(base_hi_co_ku)
+	);
+	wire [47:0] base_hi_inc = {{(72 - ADDR_W){1'b0}}, base_hi_inc_ku};
+	wire        unused_bhi_ku = &{1'b0, base_hi_co_ku};
+`else
 	wire [22:0] ph_add_res = fn_add22_co(base_act_r[23:2], rptr_act_r);
+	wire [47:0] base_hi_inc = fn_inc48(base_hi_pad);
+`endif
 	wire [7:0] ph_s0   = ph_add_res[7:0];
 	wire [7:0] ph_s1_0 = ph_add_res[15:8];
 	wire [7:0] ph_s1_1 = ph_add_res[15:8];
@@ -3054,7 +3095,6 @@ module atg_cp_ring #(
 	wire ph_c2   = ph_add_res[22];
 	wire ph_c2_0 = ph_add_res[22];
 	wire ph_c2_1 = ph_add_res[22];
-	wire [47:0] base_hi_inc = fn_inc48(base_hi_pad);
 	wire [ADDR_W-25:0] ph_hi_mux;
 	genvar g_ph;
 	generate
@@ -3098,14 +3138,14 @@ module atg_cp_ring #(
 	assign pa_hdr_age0_en[3] = |(((16'h0001) >> ({hcr_we_cfg_b[0], st != R_IDLE, pa_hdr_age[1], pa_hdr_age[0]})) & 1'b1);
 	wire st_is_idle_pa;
 	assign st_is_idle_pa = |(((16'h0001) >> ({st[3], st[2], st[1], st[0]})) & 1'b1);
-	wire [3:0] ph_age1_ce, we_sz0_ce;
-	wire [31:0] size0_enc_next = encode_ring_size(dec_sz_r);
+	wire [3:0] ph_age1_ce;
+	wire we_sz0_ce;
 	wire [1:0] we_sz0_b, we_sz1_b, we_sz2_b;
+	assign we_sz0_ce = we_sz0_b[0] && dec_sz_nz_r;
 	genvar g_p1;
 	generate
 		for (g_p1 = 0; g_p1 < 4; g_p1 = g_p1 + 1) begin : g_ph1_sz0
 			assign ph_age1_ce[g_p1] = |(((16'h0020) >> ({pa_hdr_age[1], pa_hdr_age[0], hcr_we_cfg_b[0], st_is_idle_pa})) & 1'b1);
-			assign we_sz0_ce[g_p1] = |(((4'h8) >> ({dec_sz_nz_r, we_sz0_b[0]})) & 1'b1);
 		end
 	endgenerate
 `endif
@@ -3130,7 +3170,15 @@ module atg_cp_ring #(
 		end
 	end
 `elsif SYNTH_KINTEX_ULTRASCALE
-	assign k_n = fn_inc16_k7(k);
+	wire k_co_ku;
+	am_add #(.W(16)) u_k_inc (
+		.a(k),
+		.b(16'd1),
+		.ci(1'b0),
+		.s(k_n),
+		.co(k_co_ku)
+	);
+	assign k_co = k_co_ku;
 	wire rn_go_k7 = hit_n_r && n_ready && !k_eq_n;
 	wire [1:0] k_ce_b;
 	wire [1:0] k_clr_b;
@@ -3149,16 +3197,29 @@ module atg_cp_ring #(
 `else
 	assign k_n = fn_inc16(k);
 `endif
+`ifndef SYNTH_KINTEX_ULTRASCALE
 	assign k_co = 1'b0;
+`endif
 
 	/*
 	 * Background Prefetch Engine
 	 */
 	wire [LA_W-1:0] next_line;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	wire unused_nl_co;
+	am_add #(.W(LA_W)) u_next_line_inc (
+		.a(want_line),
+		.b({{(LA_W-1){1'b0}}, 1'b1}),
+		.ci(1'b0),
+		.s(next_line),
+		.co(unused_nl_co)
+	);
+`else
 	wire unused_nl_co = 1'b0;
 	wire [47:0] want_line_pad = {{(48 - LA_W){1'b0}}, want_line};
 	wire [47:0] next_line_inc = fn_inc48(want_line_pad);
 	assign next_line = next_line_inc[LA_W-1:0];
+`endif
 `ifdef SYNTH_KINTEX7
 	reg [LA_W-1:0] next_line_r;
 	reg [LA_W-1:0] nxt_tag_r;
@@ -3265,16 +3326,7 @@ module atg_cp_ring #(
 	endgenerate
 `elsif SYNTH_KINTEX_ULTRASCALE
 	wire [2:0] next_idx = next_line_r[2:0];
-	wire [2:0] nidx_tag0, nidx_tag1, nidx_tag2, nidx_tag3;
-	genvar g_nt;
-	generate
-		for (g_nt = 0; g_nt < 3; g_nt = g_nt + 1) begin : g_nidx_tag_buf
-			assign nidx_tag0[g_nt] = next_idx[g_nt];
-			assign nidx_tag1[g_nt] = next_idx[g_nt];
-			assign nidx_tag2[g_nt] = next_idx[g_nt];
-			assign nidx_tag3[g_nt] = next_idx[g_nt];
-		end
-	endgenerate
+	wire [2:0] nidx_tag0 = next_idx;
 `endif
 
 	wire ctx_save_req = (st == R_CTX_SAVE_REQ);
@@ -3284,7 +3336,20 @@ module atg_cp_ring #(
 	// Prefetch next line while executing Class N packet before boundary hit
 	reg k_eq_n_r;
 	reg [15:0] n_m1_r;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	wire [15:0] n_m1_s;
+	wire        n_m1_bo_ku;
+	am_sub #(.W(16)) u_n_m1_dec (
+		.a(n),
+		.b(16'd1),
+		.bi(1'b0),
+		.d(n_m1_s),
+		.bo(n_m1_bo_ku)
+	);
+	wire unused_nm1_ku = &{1'b0, n_m1_bo_ku};
+`else
 	wire [15:0] n_m1_s = fn_dec16(n);
+`endif
 	assign k_eq_n = k_eq_n_r;
 	wire [31:0] wptr0_written = (wdata_c & wmask_c) | ({10'd0, wptr[0]} & ~wmask_c);
 	wire wptr0_oob = doorbell_w[0] && ((|wptr0_written[31:22]) || (|(wptr0_written[21:0] & ~mask[0])));
@@ -4008,7 +4073,9 @@ module atg_cp_ring #(
 			end
 			dma_base <= 32'd0;
 			dma_size <= 5'd12;
+`ifndef SYNTH_KINTEX_ULTRASCALE
 			size0_enc_r <= 32'h0000_1000;
+`endif
 			dma_dst_base_r <= 32'd0;
 			dma_src_row_stride_r <= 32'd512;
 			dma_dst_row_stride_r <= 32'd512;
@@ -4134,14 +4201,10 @@ module atg_cp_ring #(
 
 			if (hcr_we_cfg_b[4] && open && widx_b == I_SIZE0 && wmask_c[0])
 				size0_bad_r <= !dec_sz_nz_r;
-			if (we_sz0_ce[0]) size0_enc_r[15:0] <= size0_enc_next[15:0];
-			if (we_sz0_ce[1]) size0_enc_r[31:16] <= size0_enc_next[31:16];
-			if (we_sz0_ce[2]) begin
+			if (we_sz0_ce) begin
 				size[0]      <= dec_sz_r;
 				size_m_lo[0] <= dec_sz_r;
 				size_m_hi[0] <= dec_sz_r;
-			end
-			if (we_sz0_ce[3]) begin
 				size_n_lo[0] <= dec_sz_r;
 				size_n_hi[0] <= dec_sz_r;
 			end
@@ -4780,7 +4843,6 @@ module atg_cp_ring #(
 				pa_idx_r[bj] <= 3'd0;
 			pa_widx_r[0] <= 3'd0;
 			pa_widx_r[1] <= 3'd0;
-			pf_idx_r    <= 3'd0;
 			k_eq_n_r    <= 1'b0;
 			n_m1_r      <= 16'd0;
 			cur_tag_r   <= {LA_W{1'b0}};
@@ -5007,16 +5069,10 @@ module atg_cp_ring #(
 				f_addr_hi[31:16] <= want_addr_ext[63:48];
 			end
 `elsif SYNTH_KINTEX_ULTRASCALE
-			cur_tag_r[6:0]       <= buf_tag[widx_tag0][6:0];
-			cur_tag_r[13:7]      <= buf_tag[widx_tag1][13:7];
-			cur_tag_r[20:14]     <= buf_tag[widx_tag2][20:14];
-			cur_tag_r[LA_W-1:21] <= buf_tag[widx_tag3][LA_W-1:21];
+			cur_tag_r            <= {buf_tag[widx_tag0], widx_tag0};
 			cur_valid_r          <= buf_valid[widx_tag0];
 			next_line_r <= next_line;
-			nxt_tag_r[6:0]       <= buf_tag[nidx_tag0][6:0];
-			nxt_tag_r[13:7]      <= buf_tag[nidx_tag1][13:7];
-			nxt_tag_r[20:14]     <= buf_tag[nidx_tag2][20:14];
-			nxt_tag_r[LA_W-1:21] <= buf_tag[nidx_tag3][LA_W-1:21];
+			nxt_tag_r            <= {buf_tag[nidx_tag0], nidx_tag0};
 			nxt_valid_r          <= buf_valid[nidx_tag0];
 			nl_settle_r <= {1'b0, nl_settle_r[2:1]};
 			if (st_rhdr_b[0]) hdr_data[15:0]  <= want_data[15:0];
@@ -5628,10 +5684,8 @@ module atg_cp_ring #(
 					pa_idx_r[bj] <= pa_nxt_hi[LINE_SHIFT-2 +: 3];
 				pa_widx_r[1] <= pa_nxt_hi[LINE_SHIFT-2 +: 3];
 			end
-			if (pf_line_we_b[0] && pf_start) begin
+			if (pf_line_we_b[0] && pf_start)
 				pf_line[13:0] <= next_line_r[13:0];
-				pf_idx_r      <= next_line_r[2:0];
-			end
 			if (pf_line_we_b[1] && pf_trigger_r1) pf_line[LA_W-1:14] <= next_line_r[LA_W-1:14];
 `elsif SYNTH_ASIC
 			if (aq_ce_c[0]) begin
@@ -5745,9 +5799,10 @@ module atg_cp_ring #(
 			assign rs_rp0[g_rs] = |(((64'h0000000000000001 << I_RPTR0[5:0]) >> ({hcr_ridx[5], hcr_ridx[4], hcr_ridx[3], hcr_ridx[2], hcr_ridx[1], hcr_ridx[0]})) & 1'b1);
 		end
 	endgenerate
+	wire [31:0] size0_enc_ku = encode_ring_size(size[0]);
 	wire [31:0] rrd_p0 = {
-		({16{rs_b0lo[1]}} & base[0][31:16]) | ({16{rs_b0hi[1]}} & base[0][63:48]) | ({16{rs_sz0[1]}} & size0_enc_r[31:16]),
-		({16{rs_b0lo[0]}} & base[0][15:0])  | ({16{rs_b0hi[0]}} & base[0][47:32]) | ({16{rs_sz0[0]}} & size0_enc_r[15:0])
+		({16{rs_b0lo[1]}} & base[0][31:16]) | ({16{rs_b0hi[1]}} & base[0][63:48]) | ({16{rs_sz0[1]}} & size0_enc_ku[31:16]),
+		({16{rs_b0lo[0]}} & base[0][15:0])  | ({16{rs_b0hi[0]}} & base[0][47:32]) | ({16{rs_sz0[0]}} & size0_enc_ku[15:0])
 	};
 	wire [31:0] rrd_p1 = {
 		({16{rs_wp0[1]}} & {10'd0, wptr[0][21:16]}) | ({16{rs_rp0[1]}} & {10'd0, rptr[0][21:16]}),

@@ -140,89 +140,39 @@ module atg_su_exec #(
 
 	/* Stage 2 registers */
 	reg              s2_valid;
-	reg s2_valid_kl, s2_valid_ex, s1_valid_wc;
 	(* shreg_extract = "no" *) reg [NWARPS*32-1:0] s2_br_mask;
 	reg [WARP_W-1:0] s2_warp;
-	reg [WARP_W-1:0] s2_warp_ex_lo_r, s2_warp_ex_hi_r, s2_warp_nz_r, s2_warp_x_r;
 	reg [GRP_W-1:0]  s2_grp;
-	reg [GRP_W-1:0] s2_grp_br_r, s2_grp_lo_r, s2_grp_hi_r;
-	reg [NWG-1:0] s2_wg_1h_br_a, s2_wg_1h_br_b, s2_wg_1h_br2_a, s2_wg_1h_br2_b, s2_wg_1h_ex, s2_wg_1h_kl;
-	reg [NWARPS-1:0] s2_warp_1h_nz, s2_wg_exec_en;
-	reg [NWARPS*2-1:0] s2_op_w_r;
-	reg              s2_last, s2_last_b;
+	reg [NWG-1:0] s2_wg_1h_br2, s2_wg_1h_ex, s2_wg_1h_kl;
+	reg [NWARPS-1:0] s2_warp_1h_nz;
+	reg              s2_last;
 	reg [2:0]        s2_op3;
 	reg [7:0]        s2_op;
-	reg [NPHYS-1:0] s2_bt, s2_bt_br, s2_bt_all, s2_bt_kl;
-	reg [NWARPS*NPHYS-1:0] s2_bt_ex_w;
+	reg [NPHYS-1:0]  s2_bt;
 	reg              s2_is_br, s2_is_kill, s2_kill_term, s2_is_exec_op, s2_is_save, s2_is_wc;
 	reg s2_br_j, s2_br_bexnz, s2_br_bexz, s2_br_ball, s2_br_bany, s2_br_bnone;
-	reg s2_wc_v_ce0, s2_wc_v_ce1, s2_wc_v_ce2;
+	reg s2_wc_v;
 	reg [1:0]        s2_wc_op;
 	reg [6:0]                              s2_rd;
 	reg [7:0]                              s2_pc_p1_lo, s2_pc_p1_hi, s2_pc_tgt_lo, s2_pc_tgt_hi;
 
-	wire [3:0] s1_vg = {4{s1_valid}};
-	wire s1_v_ce0  = s1_vg[0];
-	wire s1_v_ce1  = s1_vg[0];
-	wire s1_v_ce2  = s1_vg[0];
-	wire s1_v_ce3a = s1_vg[0];
-	wire s1_v_ce3b = s1_vg[0];
-	wire s1_v_ce4a = s1_vg[1];
-	wire s1_v_ce4b = s1_vg[1];
-	wire s1_v_ce4c = s1_vg[1];
-	wire s1_v_ce5a = s1_vg[1];
-	wire s1_v_ce5b = s1_vg[1];
-	wire s1_v_ce6a = s1_vg[2];
-	wire s1_v_ce6b = s1_vg[2];
-	wire s1_v_ce6c = s1_vg[2];
-	wire s1_v_ce6d = s1_vg[2];
-	wire s1_v_ce7a = s1_vg[2];
-	wire s1_v_ce7b = s1_vg[2];
-	wire s1_v_ce7c = s1_vg[2];
-	wire s1_v_ce7d = s1_vg[2];
-	wire s1_v_ce8  = s1_vg[2];
-	wire [7:0] s1_v_ce_brm = {8{s1_vg[3]}};
-	wire s1_is_exec_op_a = s1_is_exec_op;
-	wire s1_is_exec_op_b = s1_is_exec_op;
-	wire s1_is_exec_op_c = s1_is_exec_op;
-	wire [NPHYS-1:0] s1_bt_brm0 = (s1_br_ball ? ~s1_bt : s1_bt);
-	wire [NPHYS-1:0] s1_bt_brm1 = (s1_br_ball ? ~s1_bt : s1_bt);
+	wire [NPHYS-1:0] s1_bt_brm = (s1_br_ball ? ~s1_bt : s1_bt);
 
 	integer kb_wg, kb_ln;
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
 			s2_valid      <= 1'b0;
-			s2_valid_kl   <= 1'b0;
-			s2_valid_ex   <= 1'b0;
-			s1_valid_wc   <= 1'b0;
 			s2_br_mask    <= {(NWARPS*32){1'b0}};
 			s2_warp       <= {WARP_W{1'b0}};
-			s2_warp_ex_lo_r <= {WARP_W{1'b0}};
-			s2_warp_ex_hi_r <= {WARP_W{1'b0}};
-			s2_warp_nz_r  <= {WARP_W{1'b0}};
-			s2_warp_x_r   <= {WARP_W{1'b0}};
 			s2_grp        <= {GRP_W{1'b0}};
-			s2_grp_br_r   <= {GRP_W{1'b0}};
-			s2_grp_lo_r   <= {GRP_W{1'b0}};
-			s2_grp_hi_r   <= {GRP_W{1'b0}};
-			s2_wg_1h_br_a <= {NWG{1'b0}};
-			s2_wg_1h_br_b <= {NWG{1'b0}};
-			s2_wg_1h_br2_a <= {NWG{1'b0}};
-			s2_wg_1h_br2_b <= {NWG{1'b0}};
+			s2_wg_1h_br2  <= {NWG{1'b0}};
 			s2_wg_1h_ex   <= {NWG{1'b0}};
 			s2_wg_1h_kl   <= {NWG{1'b0}};
 			s2_warp_1h_nz <= {NWARPS{1'b0}};
-			s2_wg_exec_en <= {NWARPS{1'b0}};
-			s2_op_w_r     <= {(NWARPS*2){1'b0}};
 			s2_last       <= 1'b0;
-			s2_last_b     <= 1'b0;
 			s2_op3        <= 3'd0;
 			s2_op         <= 8'd0;
 			s2_bt         <= {NPHYS{1'b0}};
-			s2_bt_br      <= {NPHYS{1'b0}};
-			s2_bt_all     <= {NPHYS{1'b0}};
-			s2_bt_kl      <= {NPHYS{1'b0}};
-			s2_bt_ex_w    <= {(NWARPS*NPHYS){1'b0}};
 			s2_is_br      <= 1'b0;
 			s2_is_kill    <= 1'b0;
 			s2_kill_term  <= 1'b0;
@@ -235,9 +185,7 @@ module atg_su_exec #(
 			s2_br_ball    <= 1'b0;
 			s2_br_bany    <= 1'b0;
 			s2_br_bnone   <= 1'b0;
-			s2_wc_v_ce0   <= 1'b0;
-			s2_wc_v_ce1   <= 1'b0;
-			s2_wc_v_ce2   <= 1'b0;
+			s2_wc_v       <= 1'b0;
 			s2_wc_op      <= 2'd0;
 			s2_rd         <= 7'd0;
 			s2_pc_p1_lo   <= 8'd0;
@@ -246,12 +194,7 @@ module atg_su_exec #(
 			s2_pc_tgt_hi  <= 8'd0;
 		end else if (sess_abort) begin
 			s2_valid      <= 1'b0;
-			s2_valid_kl   <= 1'b0;
-			s2_valid_ex   <= 1'b0;
-			s1_valid_wc   <= 1'b0;
-			s2_wc_v_ce0   <= 1'b0;
-			s2_wc_v_ce1   <= 1'b0;
-			s2_wc_v_ce2   <= 1'b0;
+			s2_wc_v       <= 1'b0;
 			s2_is_kill    <= 1'b0;
 			s2_kill_term  <= 1'b0;
 			s2_is_exec_op <= 1'b0;
@@ -259,47 +202,16 @@ module atg_su_exec #(
 			s2_wg_1h_kl   <= {NWG{1'b0}};
 		end else begin
 			s2_valid      <= s1_valid;
-			s2_valid_kl   <= s1_valid;
-			s2_valid_ex   <= s1_valid;
-			s1_valid_wc   <= s1_valid;
-			s2_wc_v_ce0   <= s1_valid && s1_is_wc;
-			s2_wc_v_ce1   <= s1_valid && s1_is_wc;
-			s2_wc_v_ce2   <= s1_valid && s1_is_wc;
-			if (s1_v_ce0) begin
+			s2_wc_v       <= s1_valid && s1_is_wc;
+			if (s1_valid) begin
 				s2_warp       <= s1_warp;
-				s2_warp_ex_lo_r <= s1_warp;
-				s2_warp_ex_hi_r <= s1_warp;
-				s2_warp_nz_r  <= s1_warp;
-				s2_warp_x_r   <= s1_warp;
 				s2_warp_1h_nz <= s1_warp_1h;
-			end
-			if (s1_v_ce1) begin
 				s2_grp        <= s1_grp;
-				s2_grp_br_r   <= s1_grp;
-				s2_grp_lo_r   <= s1_grp;
-				s2_grp_hi_r   <= s1_grp;
 				s2_last       <= s1_last;
-				s2_last_b     <= s1_last;
-			end
-			if (s1_v_ce2) begin
 				s2_op3        <= s1_op[2:0];
 				s2_op         <= s1_op;
-				s2_op_w_r     <= {NWARPS{s1_op[1:0]}};
 				s2_rd         <= s1_rd;
-			end
-			if (s1_v_ce3a) begin
 				s2_bt         <= s1_bt;
-				s2_bt_br      <= s1_bt;
-			end
-			if (s1_v_ce3b) begin
-				s2_bt_all     <= s1_bt;
-				s2_bt_kl      <= s1_bt;
-			end
-			if (s1_v_ce4a)
-				s2_bt_ex_w[0 +: (NWARPS*NPHYS)/2] <= {(NWARPS/2){s1_bt}};
-			if (s1_v_ce4b)
-				s2_bt_ex_w[(NWARPS*NPHYS)/2 +: (NWARPS*NPHYS)/2] <= {(NWARPS/2){s1_bt}};
-			if (s1_v_ce4c) begin
 				s2_is_br      <= s1_is_br;
 				s2_is_kill    <= s1_is_kill;
 				s2_kill_term  <= s1_kill_term;
@@ -307,38 +219,16 @@ module atg_su_exec #(
 				s2_is_save    <= s1_is_save;
 				s2_is_wc      <= s1_is_wc;
 				s2_wc_op      <= s1_wc_op;
-			end
-			if (s1_v_ce5a) begin
 				s2_pc_p1_lo   <= s1_pc_p1[7:0];
 				s2_pc_tgt_lo  <= s1_pc_tgt[7:0];
-			end
-			if (s1_v_ce5b) begin
 				s2_pc_p1_hi   <= s1_pc_p1[15:8];
 				s2_pc_tgt_hi  <= s1_pc_tgt[15:8];
-			end
-			if (s1_v_ce6a)
-				s2_wg_1h_br_a  <= s1_wg_1h;
-			if (s1_v_ce6b)
-				s2_wg_1h_br_b  <= s1_wg_1h;
-			if (s1_v_ce6c)
-				s2_wg_1h_br2_a <= s1_wg_1h;
-			if (s1_v_ce6d)
-				s2_wg_1h_br2_b <= s1_wg_1h;
-			for (kb_wg = 0; kb_wg < NWG; kb_wg = kb_wg + 1) begin
-				if (s1_v_ce_brm[(kb_wg / 2) % 8]) begin
+				s2_wg_1h_br2  <= s1_wg_1h;
+				for (kb_wg = 0; kb_wg < NWG; kb_wg = kb_wg + 1)
 					for (kb_ln = 0; kb_ln < NPHYS; kb_ln = kb_ln + 1)
-						s2_br_mask[kb_wg*NPHYS + kb_ln] <= s1_wg_1h[kb_wg] && ((kb_wg < NWG / 2) ? s1_bt_brm0[kb_ln] : s1_bt_brm1[kb_ln]);
-				end
-			end
-			if (s1_v_ce7a)
-				s2_wg_1h_ex[NWG/2-1:0]   <= s1_is_exec_op_a ? s1_wg_1h[NWG/2-1:0]   : {(NWG/2){1'b0}};
-			if (s1_v_ce7d)
-				s2_wg_1h_ex[NWG-1:NWG/2] <= s1_is_exec_op_b ? s1_wg_1h[NWG-1:NWG/2] : {(NWG - NWG/2){1'b0}};
-			if (s1_v_ce7c)
-				s2_wg_exec_en <= {NWARPS{s1_is_exec_op_c}};
-			if (s1_v_ce7b)
+						s2_br_mask[kb_wg*NPHYS + kb_ln] <= s1_wg_1h[kb_wg] && s1_bt_brm[kb_ln];
+				s2_wg_1h_ex   <= s1_is_exec_op ? s1_wg_1h : {NWG{1'b0}};
 				s2_wg_1h_kl   <= s1_is_kill    ? s1_wg_1h : {NWG{1'b0}};
-			if (s1_v_ce8) begin
 				s2_br_j       <= s1_br_j;
 				s2_br_bexnz   <= s1_br_bexnz;
 				s2_br_bexz    <= s1_br_bexz;
@@ -368,9 +258,9 @@ module atg_su_exec #(
 		exec_r[{s2_warp_ex_lo, 5'd0}  +: 16]
 	};
 `else
-	assign s2_warp_ex_lo = s2_warp_ex_lo_r;
-	assign s2_warp_ex_hi = s2_warp_ex_hi_r;
-	assign s2_grp_ex     = s2_grp_br_r;
+	assign s2_warp_ex_lo = s2_warp;
+	assign s2_warp_ex_hi = s2_warp;
+	assign s2_grp_ex     = s2_grp;
 `endif
 	wire [NWARPS-1:0] exec_nz_w;
 	genvar gnz;
@@ -382,7 +272,7 @@ module atg_su_exec #(
 		end
 	endgenerate
 `ifdef SYNTH_KINTEX7
-	wire wexec_nz = exec_nz_w[s2_warp_nz_r];
+	wire wexec_nz = exec_nz_w[s2_warp];
 	reg [NPHYS-1:0] wexec_g, wexec_g_lo, wexec_g_hi;
 	integer gi;
 	always @(*) begin
@@ -390,12 +280,11 @@ module atg_su_exec #(
 		wexec_g_lo = {NPHYS{1'b0}};
 		wexec_g_hi = {NPHYS{1'b0}};
 		for (gi = 0; gi < 32/NPHYS; gi = gi + 1) begin
-			if (s2_grp_ex == gi[GRP_W-1:0])
-				wexec_g = wexec[gi*NPHYS +: NPHYS];
-			if (s2_grp_lo_r == gi[GRP_W-1:0])
+			if (s2_grp_ex == gi[GRP_W-1:0]) begin
+				wexec_g    = wexec[gi*NPHYS +: NPHYS];
 				wexec_g_lo = wexec[gi*NPHYS +: NPHYS];
-			if (s2_grp_hi_r == gi[GRP_W-1:0])
 				wexec_g_hi = wexec[gi*NPHYS +: NPHYS];
+			end
 		end
 	end
 	wire [NPHYS-1:0] em = wexec_g;
@@ -425,14 +314,12 @@ module atg_su_exec #(
 	genvar gwg, gbl;
 	generate
 		for (gbl = 0; gbl < NPHYS; gbl = gbl + 1) begin : g_br_lane
-			wire [NWG-1:0] sv_lo_bits, sv_hi_bits;
-			wire [NWG-1:0] wg_sv_s = (gbl < NPHYS / 2) ? s2_wg_1h_br2_a : s2_wg_1h_br2_b;
+			wire [NWG-1:0] sv_bits;
 			for (gwg = 0; gwg < NWG; gwg = gwg + 1) begin : g_br_wg
-				assign sv_lo_bits[gwg] = wg_sv_s[gwg] && exec_r[gwg*NPHYS + gbl];
-				assign sv_hi_bits[gwg] = wg_sv_s[gwg] && exec_r[gwg*NPHYS + gbl];
+				assign sv_bits[gwg] = s2_wg_1h_br2[gwg] && exec_r[gwg*NPHYS + gbl];
 			end
-			assign wexec_g_lo[gbl] = |sv_lo_bits;
-			assign wexec_g_hi[gbl] = |sv_hi_bits;
+			assign wexec_g_lo[gbl] = |sv_bits;
+			assign wexec_g_hi[gbl] = |sv_bits;
 		end
 	endgenerate
 	reg acc_any, acc_all;
@@ -466,7 +353,7 @@ module atg_su_exec #(
 `endif
 	wire s_in = s2_valid && s2_is_save;
 
-	reg [LAT_REM-1:0] pipe_v;
+	(* shreg_extract = "no" *) reg [LAT_REM-1:0] pipe_v;
 	(* shreg_extract = "no" *) reg [7:0] pipe_v_rep;
 	(* shreg_extract = "no" *) reg [EW-2:0] pipe_d [0:LAT_REM-1];
 	reg wc_v;
@@ -479,9 +366,9 @@ module atg_su_exec #(
 	wire wc_ce_pclo = wc_ce_ctrl;
 	wire wc_ce_pchi = wc_ce_ctrl;
 `else
-	wire wc_ce_ctrl = s2_wc_v_ce0;
-	wire wc_ce_pclo = s2_wc_v_ce1;
-	wire wc_ce_pchi = s2_wc_v_ce2;
+	wire wc_ce_ctrl = s2_wc_v;
+	wire wc_ce_pclo = s2_wc_v;
+	wire wc_ce_pchi = s2_wc_v;
 `endif
 	integer k;
 	always @(posedge clk or posedge rst_p) begin
@@ -499,7 +386,7 @@ module atg_su_exec #(
 				pipe_v[k] <= 1'b0;
 			pipe_v_rep <= 8'd0;
 		end else begin
-			wc_v <= s2_wc_v_ce0;
+			wc_v <= s2_wc_v;
 			if (wc_ce_ctrl) begin
 				wc_w <= s2_warp;
 				wc_o <= s2_wc_op;
@@ -552,7 +439,7 @@ module atg_su_exec #(
 `ifdef SYNTH_KINTEX7
 			LUT1 #(.INIT(2'b10)) u_b_xw (.I0(s2_warp[gbb]), .O(x_warp_w[gwb][gbb]));
 `else
-			assign x_warp_w[gwb][gbb] = s2_warp_x_r[gbb];
+			assign x_warp_w[gwb][gbb] = s2_warp[gbb];
 `endif
 		end
 `ifdef SYNTH_KINTEX7
@@ -583,15 +470,15 @@ module atg_su_exec #(
 			wire w_match = s2_valid && (x_warp_w[gw] == gw[WARP_W-1:0]);
 			wire exec_op_match = exec_op_match_w[gw];
 			wire [1:0] op_gw = op_w[gw];
-			wire [NPHYS-1:0] bt_kl_w = s2_bt_kl;
-			wire [NPHYS-1:0] bt_ex_w = s2_bt_ex_w[gw*NPHYS +: NPHYS];
+			wire [NPHYS-1:0] bt_kl_w = s2_bt;
+			wire [NPHYS-1:0] bt_ex_w = s2_bt;
 			wire w_init_vc = init_valid && (init_warp == gw[WARP_W-1:0]);
 			wire w_init_fl = fl_init_valid && (fl_init_warp == gw[WARP_W-1:0]);
 			wire w_init_any = w_init_vc || w_init_fl;
 `else
-			wire [1:0] op_gw = s2_op_w_r[gw*2 +: 2];
-			wire [NPHYS-1:0] bt_kl_w = s2_bt_kl;
-			wire [NPHYS-1:0] bt_ex_w = s2_bt_ex_w[gw*NPHYS +: NPHYS];
+			wire [1:0] op_gw = s2_op[1:0];
+			wire [NPHYS-1:0] bt_kl_w = s2_bt;
+			wire [NPHYS-1:0] bt_ex_w = s2_bt;
 			wire init_vg = init_valid;
 			wire [WARP_W-1:0] init_wg = init_warp;
 			wire fl_init_vg = fl_init_valid;
@@ -612,9 +499,9 @@ module atg_su_exec #(
 				localparam integer WG_I = gw * (32 / NPHYS) + gg;
 				wire w_init_kl = w_init_any;
 				wire w_init_ex = w_init_any;
-				wire kill_ce = sess_abort || w_init_kl || (s2_valid_kl && s2_wg_1h_kl[WG_I]);
-				wire exec_ce = sess_abort || w_init_ex || (s2_valid_ex && s2_wg_1h_ex[WG_I]) ||
-					(s2_valid_kl && s2_wg_1h_kl[WG_I] && s2_kill_term);
+				wire kill_ce = sess_abort || w_init_kl || (s2_valid && s2_wg_1h_kl[WG_I]);
+				wire exec_ce = sess_abort || w_init_ex || (s2_valid && s2_wg_1h_ex[WG_I]) ||
+					(s2_valid && s2_wg_1h_kl[WG_I] && s2_kill_term);
 				wire op_gw_b1 = op_gw[1];
 				wire op_gw_b0 = op_gw[0];
 				wire [1:0] op_g = {op_gw_b1, op_gw_b0};
@@ -672,8 +559,8 @@ module atg_su_exec #(
 			acc_any <= 1'b0;
 			acc_all <= 1'b1;
 		end else if (s2_valid) begin
-			acc_any <= s2_last_b ? 1'b0 : any_now;
-			acc_all <= s2_last_b ? 1'b1 : all_now;
+			acc_any <= s2_last ? 1'b0 : any_now;
+			acc_all <= s2_last ? 1'b1 : all_now;
 		end
 	end
 

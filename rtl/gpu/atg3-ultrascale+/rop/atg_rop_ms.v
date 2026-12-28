@@ -45,7 +45,8 @@
 
 
 module atg_rop_ms #(
-	parameter ENABLE_MSAA = 1
+	parameter ENABLE_MSAA = 1,
+	parameter MAX_FB_LAYERS = 256
 ) (
 	input wire clk,
 	input wire rst_n,
@@ -75,7 +76,7 @@ module atg_rop_ms #(
 	output reg o_dbg,
 	output reg o_front,
 	output reg [4:0] o_beat,	/* {rt[2:0], nocol, first} */
-	output reg [11:0] o_layer,
+	output wire [11:0] o_layer,
 	output wire busy
 );
 	`include "ghci_regs.vh"
@@ -112,9 +113,8 @@ module atg_rop_ms #(
 `endif
 	reg [31:0] zmin, zmax;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	
-`endif
 	reg [31:0] zmin_d, zmax_d;
+`endif
 	reg [4:0] zt;	/* the fadd's issues of f, by age */
 	reg zf_le_r;
 	wire vz_we = st_we && (st_idx == GHCI_S_VIEWPORT + 9'd4 || st_idx == GHCI_S_VIEWPORT + 9'd5);
@@ -195,8 +195,6 @@ module atg_rop_ms #(
 				vzf[16 * g_zt +: 16] <= 16'd0;
 				zmin[16 * g_zt +: 16] <= 16'd0;
 				zmax[16 * g_zt +: 16] <= ONE[16 * g_zt +: 16];
-				zmin_d[16 * g_zt +: 16] <= 16'd0;
-				zmax_d[16 * g_zt +: 16] <= ONE[16 * g_zt +: 16];
 			end else begin
 				if (vzs_we_buf[g_zt])
 					vzs[16 * g_zt +: 16] <= st_wdata[16 * g_zt +: 16];
@@ -208,13 +206,10 @@ module atg_rop_ms #(
 					zmin[16 * g_zt +: 16] <= zf_le_buf[g_zt] ? vzo[16 * g_zt +: 16] : vzf[16 * g_zt +: 16];
 				if (zt4_buf[2 + g_zt])
 					zmax[16 * g_zt +: 16] <= zf_le_buf[2 + g_zt] ? vzf[16 * g_zt +: 16] : vzo[16 * g_zt +: 16];
-				if (zt4_buf[4 + g_zt])
-					zmin_d[16 * g_zt +: 16] <= zf_le_buf[4 + g_zt] ? vzo[16 * g_zt +: 16] : vzf[16 * g_zt +: 16];
-				if (zt4_buf[6 + g_zt])
-					zmax_d[16 * g_zt +: 16] <= zf_le_buf[6 + g_zt] ? vzf[16 * g_zt +: 16] : vzo[16 * g_zt +: 16];
 			end
 		end
 	end
+	wire unused_zt4_ku = &{1'b0, zt4_buf[7:4], zf_le_buf[7:4]};
 	endgenerate
 `else
 	reg [3:0] zt3_rep;
@@ -455,8 +450,13 @@ module atg_rop_ms #(
 	genvar g;
 	generate
 	for (g = 0; g < 4; g = g + 1) begin : g_d1
+`ifdef SYNTH_KINTEX_ULTRASCALE
+		wire [31:0] lo_g = zmin;
+		wire [31:0] hi_g = zmax;
+`else
 		wire [31:0] lo_g = (g < 2) ? zmin : zmin_d;
 		wire [31:0] hi_g = (g < 2) ? zmax : zmax_d;
+`endif
 		atg_rop_ms_fle_s1 u_d1_lo_s1 (.a(z[32 * g +: 32]), .b(lo_g), .s1(d1_lo_s1_w[17 * g +: 17]));
 		atg_rop_ms_fle_s1 u_d1_hi_s1 (.a(hi_g), .b(z[32 * g +: 32]), .s1(d1_hi_s1_w[17 * g +: 17]));
 		atg_rop_ms_fle_s2 #(.NAN_TRUE(1)) u_d1_lo_s2 (.s1(r_d1_lo_s1[17 * g +: 17]), .le(d1_cmp_ulo[g]));
@@ -615,7 +615,7 @@ module atg_rop_ms #(
 	end
 	endgenerate
 `elsif SYNTH_KINTEX_ULTRASCALE
-	wire en_idle_only = (st == S_IDLE);
+	(* max_fanout = 64 *) wire en_idle_only = (st == S_IDLE);
 	wire en_prep_clear = (st == S_PREP);
 	wire en_d1_load = (st == S_D1);
 	wire [2:0] en_if_mid;
@@ -698,16 +698,11 @@ module atg_rop_ms #(
 		end
 	end
 	endgenerate
-	always @(posedge clk or posedge rst_sync) begin
-		if (rst_sync) begin
-			r_d1_ulo <= 8'd0;
-			r_d1_uhi <= 8'd0;
-		end else begin
-			if (st == S_D1_PRE) begin
-				for (l = 0; l < 4; l = l + 1) begin
-					r_d1_ulo[2 * l +: 2] <= {2{dc[0] && d1_cmp_ulo[l]}};
-					r_d1_uhi[2 * l +: 2] <= {2{dc[0] && !d1_cmp_ulo[l] && d1_cmp_uhi[l]}};
-				end
+	always @(posedge clk) begin
+		if (st == S_D1_PRE) begin
+			for (l = 0; l < 4; l = l + 1) begin
+				r_d1_ulo[2 * l +: 2] <= {2{dc[0] && d1_cmp_ulo[l]}};
+				r_d1_uhi[2 * l +: 2] <= {2{dc[0] && !d1_cmp_ulo[l] && d1_cmp_uhi[l]}};
 			end
 		end
 	end
@@ -721,14 +716,9 @@ module atg_rop_ms #(
 		wire en_pm3_lo, en_pm3_hi;
 		assign en_pm3_lo = en_prep_mid[3];
 		assign en_pm3_hi = en_prep_mid[3];
-		always @(posedge clk or posedge rst_sync) begin
-			if (rst_sync) begin
-				r_d1_lo_s1[17 * g_zds +: 17] <= 17'd0;
-				r_d1_hi_s1[17 * g_zds +: 17] <= 17'd0;
-			end else begin
-				if (en_pm3_lo) r_d1_lo_s1[17 * g_zds +: 17] <= d1_lo_s1_w[17 * g_zds +: 17];
-				if (en_pm3_hi) r_d1_hi_s1[17 * g_zds +: 17] <= d1_hi_s1_w[17 * g_zds +: 17];
-			end
+		always @(posedge clk) begin
+			if (en_pm3_lo) r_d1_lo_s1[17 * g_zds +: 17] <= d1_lo_s1_w[17 * g_zds +: 17];
+			if (en_pm3_hi) r_d1_hi_s1[17 * g_zds +: 17] <= d1_hi_s1_w[17 * g_zds +: 17];
 		end
 	end
 	endgenerate
@@ -918,12 +908,37 @@ module atg_rop_ms #(
 	endgenerate
 `endif
 
+	generate
+	if (MAX_FB_LAYERS > 1) begin : g_olayer
+		reg [11:0] o_layer_r;
+		always @(posedge clk or negedge rst_n) begin
+			if (!rst_n) begin
+				o_layer_r <= 12'd0;
+			end else if (!sess_abort) begin
+`ifdef SYNTH_KINTEX7
+				if (st == S_IDLE && i_valid)
+					o_layer_r <= eff_layer_in;
+`elsif SYNTH_KINTEX_ULTRASCALE
+				if (st == S_IDLE && i_valid)
+					o_layer_r <= eff_layer_in;
+`else
+				if (g_st_rep_asic[2].sr_idle && i_valid)
+					o_layer_r <= eff_layer_in;
+`endif
+			end
+		end
+		assign o_layer = o_layer_r;
+	end else begin : g_no_olayer
+		assign o_layer = 12'd0;
+		wire unused_olayer = &{1'b0, eff_layer_in};
+	end
+	endgenerate
+
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			st <= S_IDLE;
 			o_valid <= 1'b0;
 			o_beat <= 5'd0;
-			o_layer <= 12'd0;
 			drop <= 1'b0;
 			o_dbg <= 1'b0;
 			o_front <= 1'b0;
@@ -939,7 +954,6 @@ module atg_rop_ms #(
 					/* a later beat: the quad's coverage and depths stay */
 					o_dbg <= i_dbg;
 					o_beat <= {i_aux[154:152], i_aux[149], 1'b0};
-					o_layer <= eff_layer_in;
 					if (!drop) begin
 						o_valid <= 1'b1;
 						st <= S_OUT;
@@ -948,7 +962,6 @@ module atg_rop_ms #(
 					o_dbg <= i_dbg;
 					o_front <= i_aux[148];
 					o_beat <= {i_aux[154:152], i_aux[149], 1'b1};
-					o_layer <= eff_layer_in;
 					st <= S_PREP;
 				end
 			S_PREP: begin
@@ -986,7 +999,6 @@ module atg_rop_ms #(
 					/* a later beat: the quad's coverage and depths stay */
 					o_dbg <= i_dbg;
 					o_beat <= {i_aux[154:152], i_aux[149], 1'b0};
-					o_layer <= eff_layer_in;
 					if (!drop) begin
 						o_valid <= 1'b1;
 						st <= S_OUT;
@@ -995,7 +1007,6 @@ module atg_rop_ms #(
 					o_dbg <= i_dbg;
 					o_front <= i_aux[148];
 					o_beat <= {i_aux[154:152], i_aux[149], 1'b1};
-					o_layer <= eff_layer_in;
 					st <= S_PREP;
 				end
 			S_PREP: begin
@@ -1030,7 +1041,6 @@ module atg_rop_ms #(
 			if (g_st_rep_asic[2].sr_idle && i_valid) begin
 				o_dbg <= i_dbg;
 				o_beat <= {i_aux[154:152], i_aux[149], first};
-				o_layer <= eff_layer_in;
 				if (first)
 					o_front <= i_aux[148];
 			end

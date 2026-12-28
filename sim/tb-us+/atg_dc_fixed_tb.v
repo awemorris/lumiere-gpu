@@ -13,8 +13,9 @@
  * active pixels are also compared with the image (640x480 a frame).
  * Covered: the constant FB_SIZE/TIMING/SYNC_POL (writes ignored), a packed
  * framebuffer (stride 2560), a flip at a vsync to a padded one (stride
- * 4096, staged as atg_cp_disp stages it), a read error (black lines), and
- * the test pattern.
+ * 4096, staged as atg_cp_disp stages it), a read error (black lines),
+ * all usable FIXED_VGA formats (BGRA8, RGBA8, A2B10G10R10), and the test
+ * pattern.
  * Five 640x480 frames of two DCs: tens of minutes under iverilog (not in
  * sim/run.sh -q); Verilator runs it in seconds:
  *   verilator --binary --timing -Wno-fatal -Wno-lint -Wno-style -Iinclude
@@ -207,10 +208,11 @@ module atg_dc_fixed_tb;
 	end
 
 	/* The FIXED DC's frames: 640x480 active pixels, compared with the image
-	 * at cmp_base/cmp_stride (format 0) unless cmp_skip; a row at or above
-	 * ERR_BASE is black. */
+	 * at cmp_base/cmp_stride in format cmp_fmt unless cmp_skip; a row at or
+	 * above ERR_BASE is black. */
 	integer px_n = 0, frames = 0, bad = 0, frames_bad = 0;
-	reg [31:0] cmp_base = 0, cmp_stride = 2560, cmp_addr;
+	reg [31:0] cmp_base = 0, cmp_stride = 2560, cmp_addr, cmp_px;
+	reg [1:0] cmp_fmt = 2'd0;
 	reg cmp_skip = 0;
 	reg vs_q = 1;
 	reg [23:0] want_rgb;
@@ -236,7 +238,12 @@ module atg_dc_fixed_tb;
 				/* The line of the error response: black. */
 				want_rgb = 24'd0;
 			end else begin
-				want_rgb = mem_f.peek(cmp_addr);
+				cmp_px = mem_f.peek(cmp_addr);
+				case (cmp_fmt)
+				2'd1: want_rgb = {cmp_px[7:0], cmp_px[15:8], cmp_px[23:16]};
+				2'd3: want_rgb = {cmp_px[9:2], cmp_px[19:12], cmp_px[29:22]};
+				default: want_rgb = cmp_px[23:0];
+				endcase
 			end
 			if (!cmp_skip && rgb_f !== want_rgb) begin
 				bad = bad + 1;
@@ -341,15 +348,44 @@ module atg_dc_fixed_tb;
 		if (frames_bad != b0) fail("frame of fb 0x200000 (stride 4096)", frames_bad - b0, 0);
 		f0 = frames;
 		b0 = frames_bad;
+		wait (px_n > W * H / 2);
+		/* Flip to RGBA8 (format 1) for the next frame. */
+		wr(GHCI_DC_STG_BASE_HI, 0);
+		wr(GHCI_DC_STG_STRIDE, 2560);
+		wr(GHCI_DC_STG_META, 32'h5);
+		flip(32'h0);
 		wait (frames >= f0 + 1);
 		if (frames_bad != b0) fail("frame with read errors", frames_bad - b0, 0);
 		rd(GHCI_DC_STATUS, v, w);
 		if (v[3] !== 1'b1) fail("STATUS.read error", v, 8);
 
-		/* The test pattern from the next frame (compared with the full DC
-		 * only). */
+		/* RGBA8 (format 1) frame, then flip to A2B10G10R10 (format 3). */
+		cmp_base = 32'h0;
+		cmp_stride = 2560;
+		cmp_fmt = 2'd1;
+		f0 = frames;
+		b0 = frames_bad;
+		wait (px_n > W * H / 2);
+		wr(GHCI_DC_STG_BASE_HI, 0);
+		wr(GHCI_DC_STG_STRIDE, 4096);
+		wr(GHCI_DC_STG_META, 32'h7);
+		flip(32'h200000);
+		wait (frames >= f0 + 1);
+		if (frames_bad != b0) fail("frame of RGBA8 (format 1)", frames_bad - b0, 0);
+
+		/* A2B10G10R10 (format 3) frame, then switch to test pattern for the next frame. */
+		cmp_base = 32'h200000;
+		cmp_stride = 4096;
+		cmp_fmt = 2'd3;
+		f0 = frames;
+		b0 = frames_bad;
+		wait (px_n > W * H / 2);
+		wr(GHCI_DC_CTRL, 32'h35);
+		wait (frames >= f0 + 1);
+		if (frames_bad != b0) fail("frame of A2B10G10R10 (format 3)", frames_bad - b0, 0);
+
+		/* The test pattern frame (compared with the full DC only). */
 		cmp_skip = 1;
-		wr(GHCI_DC_CTRL, 32'h5);
 		f0 = frames;
 		wait (frames >= f0 + 1);
 		rd(GHCI_DC_STATUS, v, w);

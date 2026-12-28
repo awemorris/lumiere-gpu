@@ -19,11 +19,27 @@
  * Monitors CP-visible busy (vf_busy_cp || rx_busy_cp || su_busy_cp) whenever
  * independent handshake counters show work in flight.
  *
+ * With --fw the same binary is the test atg_top_fw: the host's side of the CP
+ * firmware (spec/ghci-1.1.md).  Its sections:
+ *   boot:      BOOT_CAPS and the CPFW registers before and after CPFW_CTRL.RUN
+ *   work:      scenes A, C, D and E, then CMD_FILL_BUFFER and CMD_COPY_BUFFER
+ *   irq:       CMD_FENCE with the IRQ flag, IRQ_STATUS and its write-1-to-clear
+ *   unknown:   a reserved opcode
+ *   reset:     CTRL.RESET, the firmware started again, scene A
+ *   watchdog:  a command of the firmware while the firmware is not started
+ *   load:      CPFW_CTRL.LOAD of an image of zeros, then of the firmware's image
+ *              with a changed .data word (the load registers are vendor-defined,
+ *              include/atg1_regs.h), and scene C
+ *   halt:      CTRL.HALT and its release
+ *
  * Options:
+ *   --fw          Run atg_top_fw (prints "PASS atg_top_fw.SECTION" per section)
  *   --slow        DDR4-class AXI latency (rd 24..36 cyc, wr B 16..24 cyc, 50% random ready/valid)
- *   --only=NAME   Run only a single section (A, B, C, D, E, batch32, perfrm32, direct32)
+ *   --only=NAME   Run only a single section (A, B, C, D, E, batch32, perfrm32, direct32;
+ *                 with --fw a section of the list above, boot always runs first)
  */
 
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -36,6 +52,7 @@
 #include "verilated.h"
 #include "ghci_regs.h"
 #include "ghci_cmd.h"
+#include "atg1_regs.h"
 
 struct Burst {
 	uint64_t addr;
@@ -75,6 +92,26 @@ static constexpr uint32_t SNAP_BASE  = 0x00080000u;
 
 static constexpr int NFRAMES = 32;
 
+/*
+ * Areas of --fw.  The image areas are those of the batch scenes' snapshots and
+ * beyond, which --fw does not run.
+ */
+static constexpr uint32_t FC_SRC     = 0x00070000u;	/* fill and copy: the source window */
+static constexpr uint32_t FC_DST     = 0x00074000u;	/* and the destination window */
+static constexpr uint32_t FC_WIN     = 0x00004000u;
+static constexpr uint32_t GATE_AREA  = 0x00078000u;	/* a fill that must not run */
+static constexpr uint32_t GATE_BYTES = 0x00000100u;
+static constexpr uint32_t IMG_I      = 0x000A0000u;	/* CPFW images */
+static constexpr uint32_t IMG_D      = 0x000C0000u;
+
+static constexpr uint32_t FW_IMEM_WORDS = 32768u;
+static constexpr uint32_t FW_DMEM_WORDS = 16384u;
+static const char FW_IMEM_HEX[] = "fw/atg3/images/atg1-cp-kc705.imem.hex";
+static const char FW_DMEM_HEX[] = "fw/atg3/images/atg1-cp-kc705.dmem.hex";
+static constexpr uint32_t FW_VERSION_VALUE = 0x00030001u;	/* fw/atg3/README.md */
+static constexpr uint32_t FW_DATA_WORD = 0x0DA7A001u;	/* the .data word the firmware shows in MBOX3 */
+static constexpr uint32_t FW_STATUS_IDLE = 0x0201u;	/* state IDLE, READY, not STOPPED */
+
 static Vatg_top *top;
 static std::vector<uint8_t> mem(MEM_BYTES);
 static std::deque<Burst> ar_q, aw_q;
@@ -84,6 +121,8 @@ static unsigned errors = 0;
 static uint32_t wp = 0;
 static uint32_t fence_seq = 0;
 static bool slow_mem = false;
+static bool fw_mode = false;
+static const char *test_name = "atg_top_lc_order";
 static const char *only_case = nullptr;
 static uint32_t lfsr = 0x9E3779B9u;
 
@@ -198,8 +237,8 @@ static void tick()
 		busy_chk_cycs++;
 		if (!(vf_busy_cp || rx_busy_cp || su_busy_cp)) {
 			if (busy_gap_cnt < 10)
-				std::printf("FAIL atg_top_lc_order: BUSY GAP cyc=%llu pend={d=%d p=%d v=%d f=%d c=%d} busy_cp={vf=%d rx=%d su=%d}\n",
-					(unsigned long long)cycles, pend_draw, pend_prim, pend_vtx_w, pend_frag_w, pend_cs_w,
+				std::printf("FAIL %s: BUSY GAP cyc=%llu pend={d=%d p=%d v=%d f=%d c=%d} busy_cp={vf=%d rx=%d su=%d}\n",
+					test_name, (unsigned long long)cycles, pend_draw, pend_prim, pend_vtx_w, pend_frag_w, pend_cs_w,
 					(int)vf_busy_cp, (int)rx_busy_cp, (int)su_busy_cp);
 			busy_gap_cnt++;
 		}
@@ -245,7 +284,7 @@ static void tick()
 	}
 	if (ar) { ar_q.push_back(nar); tot_ar++; }
 	if (cycles > MAX_CYCLES) {
-		std::printf("FAIL atg_top_lc_order: MAX_CYCLES timeout\n");
+		std::printf("FAIL %s: MAX_CYCLES timeout\n", test_name);
 		std::exit(1);
 	}
 }
@@ -328,37 +367,66 @@ static void emit_copy_img(uint32_t src, uint32_t ss, uint32_t dst, uint32_t ds, 
 	ring_push(ss); ring_push(ds); ring_push(0u); ring_push(0u); ring_push(wh); ring_push(0x20u);
 }
 
-static uint64_t emit_fence_and_wait(const char *tag, uint32_t max_it)
+static void emit_fence(uint32_t flags)
 {
 	fence_seq++;
 	ring_push(0x00000633u); ring_push(FENCE_ADDR); ring_push(0u);
-	ring_push(fence_seq); ring_push(0u); ring_push(2u);
-	uint64_t t0 = cycles;
+	ring_push(fence_seq); ring_push(0u); ring_push(flags);
+}
+
+static void doorbell()
+{
 	host_write(GHCI_REG_RING_WPTR, wp & (RING_WORDS - 1u));
+}
+
+static void expect_reg(const char *tag, uint32_t off, uint32_t want, uint32_t mask)
+{
+	uint32_t got = host_read(off);
+	if ((got & mask) != (want & mask)) {
+		std::printf("FAIL %s [%s]: reg 0x%03x got=0x%08x exp=0x%08x mask=0x%08x\n",
+			test_name, tag, off, got, want, mask);
+		errors++;
+	}
+}
+
+static void wait_fence(const char *tag, uint32_t max_it)
+{
 	for (uint32_t i = 0; i < max_it; i++) {
 		tick();
 		if (peek32(FENCE_ADDR) == fence_seq) {
 			uint32_t st = host_read(GHCI_REG_STATUS);
 			if (st & GHCI_STATUS_FAULTED) {
-				std::printf("FAIL atg_top_lc_order [%s]: FAULTED info=0x%08x addr=0x%08x\n",
-					tag, host_read(GHCI_REG_FAULT_INFO), host_read(GHCI_REG_FAULT_ADDR_LO));
+				std::printf("FAIL %s [%s]: FAULTED info=0x%08x addr=0x%08x\n",
+					test_name, tag, host_read(GHCI_REG_FAULT_INFO), host_read(GHCI_REG_FAULT_ADDR_LO));
 				errors++;
 			}
-			return cycles - t0;
+			/* The CP has taken the whole ring once the last fence is written. */
+			if (fw_mode)
+				expect_reg(tag, GHCI_REG_RING_RPTR, wp & (RING_WORDS - 1u), 0xFFFFFFFFu);
+			return;
 		}
 		if ((i & 8191u) == 8191u) {
 			uint32_t st = host_read(GHCI_REG_STATUS);
 			if (st & GHCI_STATUS_FAULTED) {
-				std::printf("FAIL atg_top_lc_order [%s]: FAULTED info=0x%08x addr=0x%08x\n",
-					tag, host_read(GHCI_REG_FAULT_INFO), host_read(GHCI_REG_FAULT_ADDR_LO));
+				std::printf("FAIL %s [%s]: FAULTED info=0x%08x addr=0x%08x\n",
+					test_name, tag, host_read(GHCI_REG_FAULT_INFO), host_read(GHCI_REG_FAULT_ADDR_LO));
 				errors++;
-				return cycles - t0;
+				return;
 			}
 		}
 	}
-	std::printf("FAIL atg_top_lc_order [%s]: fence %u timeout st=0x%08x\n",
-		tag, fence_seq, host_read(GHCI_REG_STATUS));
+	std::printf("FAIL %s [%s]: fence %u timeout st=0x%08x\n",
+		test_name, tag, fence_seq, host_read(GHCI_REG_STATUS));
 	errors++;
+}
+
+static uint64_t emit_fence_and_wait(const char *tag, uint32_t max_it,
+	uint32_t flags = GHCI_FENCE_FLAG_MEM_WRITE)
+{
+	emit_fence(flags);
+	uint64_t t0 = cycles;
+	doorbell();
+	wait_fence(tag, max_it);
 	return cycles - t0;
 }
 
@@ -366,8 +434,8 @@ static void check_pix(uint32_t base, int x, int y, uint32_t exp, const char *lab
 {
 	uint32_t got = peek32(base + ((y * 32 + x) << 2));
 	if (got != exp) {
-		std::printf("FAIL atg_top_lc_order [%s]: pix(%d,%d) got=0x%08x exp=0x%08x\n",
-			label, x, y, got, exp);
+		std::printf("FAIL %s [%s]: pix(%d,%d) got=0x%08x exp=0x%08x\n",
+			test_name, label, x, y, got, exp);
 		errors++;
 	}
 }
@@ -471,24 +539,9 @@ static void verify_direct(int f, const char *tag)
 	}
 }
 
-int main(int argc, char **argv)
+/* The buffers, pipelines, descriptors and shaders of the scenes. */
+static void setup_memory()
 {
-	for (int i = 1; i < argc; i++) {
-		if (std::strcmp(argv[i], "--slow") == 0) slow_mem = true;
-		else if (std::strncmp(argv[i], "--only=", 7) == 0) only_case = argv[i] + 7;
-	}
-
-	Verilated::commandArgs(argc, argv);
-	top = new Vatg_top;
-	top->rst_n = 0; top->mem_ready = 1; top->scl_i = 1; top->sda_i = 1;
-	for (int i = 0; i < 8; i++) tick();
-	top->rst_n = 1;
-	for (int i = 0; i < 16; i++) tick();
-	if (!start_cpfw()) { std::printf("FAIL atg_top_lc_order: CPFW init\n"); return 1; }
-	std::printf("INFO CPFW ready at cyc=%llu (slow_mem=%d, rd_lat=%s, wr_lat=%s, bp=%s)\n",
-		(unsigned long long)cycles, (int)slow_mem,
-		slow_mem ? "24..36" : "0", slow_mem ? "16..24" : "0", slow_mem ? "50%" : "0%");
-
 	for (uint32_t i = 0; i < 1024; i++) {
 		poke32(FB_BASE + (i << 2), 0xFF202020u);
 		poke32(FB_COPY + (i << 2), 0x00000000u);
@@ -567,34 +620,552 @@ int main(int argc, char **argv)
 	for (size_t i = 0; i < 11; i++) { poke32(FS_TEX + i*8, fst[i]); poke32(FS_TEX + i*8 + 4, 0u); }
 	uint32_t cs[] = {0x00000537u, 0x02456203u, 0x02556283u, 0x0042a023u, 0x0000700bu};
 	for (size_t i = 0; i < 5; i++) { poke32(CS_BASE + i*8, cs[i]); poke32(CS_BASE + i*8 + 4, 0u); }
+}
 
+static void setup_ring()
+{
 	host_write(GHCI_REG_RING_BASE_LO, RING);
 	host_write(GHCI_REG_RING_BASE_HI, 0u);
 	host_write(GHCI_REG_RING_SIZE, RING_WORDS * 4u);
 	host_write(GHCI_REG_CTRL, GHCI_CTRL_RUN);
+}
 
+/* The bindings the scenes share. */
+static void emit_state()
+{
 	emit_bind_pso(PSO_GFX);
 	emit_bind_vb(VB_BASE, 48u, 16u);
 	emit_bind_ib(IB_BASE);
 	emit_viewport();
 	emit_scissor();
+}
 
-	if (run_sec("A")) {
-		unsigned e0 = errors;
-		emit_begin_rp();
-		emit_lc6(36, 0x00000000u, 0x00000000u, 0x3F800000u, 0x00000000u, 0x00000000u, 0x3F800000u); emit_draw();
-		emit_lc6(36, 0x3F400000u, 0x00000000u, 0x00000000u, 0x3F800000u, 0x00000000u, 0x3F800000u); emit_draw();
-		emit_lc6(36, 0x00000000u, 0x3F400000u, 0x00000000u, 0x00000000u, 0x3F800000u, 0x3F800000u); emit_draw();
-		emit_lc6(36, 0x3F400000u, 0x3F400000u, 0x3F800000u, 0x3F800000u, 0x00000000u, 0x3F800000u); emit_draw();
-		emit_end_rp();
-		uint64_t dt = emit_fence_and_wait("SceneA", 600000u);
-		check_pix(FB_BASE,  8,  6, 0xFF0000FFu, "A_tri0_red");
-		check_pix(FB_BASE, 20,  6, 0xFF00FF00u, "A_tri1_grn");
-		check_pix(FB_BASE,  8, 18, 0xFFFF0000u, "A_tri2_blu");
-		check_pix(FB_BASE, 20, 18, 0xFF00FFFFu, "A_tri3_yel");
-		check_pix(FB_BASE,  0,  0, 0xFF202020u, "A_bg");
-		std::printf("INFO SCENE_A: cycles=%llu errors=%u\n", (unsigned long long)dt, errors - e0);
+static void scene_a()
+{
+	unsigned e0 = errors;
+	emit_begin_rp();
+	emit_lc6(36, 0x00000000u, 0x00000000u, 0x3F800000u, 0x00000000u, 0x00000000u, 0x3F800000u); emit_draw();
+	emit_lc6(36, 0x3F400000u, 0x00000000u, 0x00000000u, 0x3F800000u, 0x00000000u, 0x3F800000u); emit_draw();
+	emit_lc6(36, 0x00000000u, 0x3F400000u, 0x00000000u, 0x00000000u, 0x3F800000u, 0x3F800000u); emit_draw();
+	emit_lc6(36, 0x3F400000u, 0x3F400000u, 0x3F800000u, 0x3F800000u, 0x00000000u, 0x3F800000u); emit_draw();
+	emit_end_rp();
+	uint64_t dt = emit_fence_and_wait("SceneA", 600000u);
+	check_pix(FB_BASE,  8,  6, 0xFF0000FFu, "A_tri0_red");
+	check_pix(FB_BASE, 20,  6, 0xFF00FF00u, "A_tri1_grn");
+	check_pix(FB_BASE,  8, 18, 0xFFFF0000u, "A_tri2_blu");
+	check_pix(FB_BASE, 20, 18, 0xFF00FFFFu, "A_tri3_yel");
+	check_pix(FB_BASE,  0,  0, 0xFF202020u, "A_bg");
+	std::printf("INFO SCENE_A: cycles=%llu errors=%u\n", (unsigned long long)dt, errors - e0);
+}
+
+static void scene_c()
+{
+	unsigned e0 = errors;
+	emit_bind_pso(PSO_CS);
+	for (uint32_t i = 0; i < 4; i++) {
+		emit_lc2(36, 0xA5A50000u + i, CS_OUT + (i << 2));
+		emit_dispatch();
 	}
+	uint64_t dt = emit_fence_and_wait("SceneC", 600000u);
+	for (uint32_t i = 0; i < 4; i++) {
+		uint32_t gw = peek32(CS_OUT + (i << 2));
+		if (gw != 0xA5A50000u + i) {
+			std::printf("FAIL %s [C_cs]: word %u got=0x%08x exp=0x%08x\n",
+				test_name, i, gw, 0xA5A50000u + i);
+			errors++;
+		}
+	}
+	emit_bind_pso(PSO_GFX);
+	std::printf("INFO SCENE_C: cycles=%llu errors=%u\n", (unsigned long long)dt, errors - e0);
+}
+
+static void scene_d()
+{
+	unsigned e0 = errors;
+	emit_fill_buf(FB_BASE, 4096u, 0xFF112233u);
+	emit_bind_pso(PSO_GFX);
+	emit_begin_rp();
+	emit_lc6(36, 0x00000000u, 0x00000000u, 0x00000000u, 0x3F800000u, 0x3F800000u, 0x3F800000u); emit_draw();
+	emit_end_rp();
+	emit_copy_img(FB_BASE, 128u, FB_COPY, 128u, 0x00200020u);
+	emit_begin_rp();
+	emit_lc6(36, 0x00000000u, 0x00000000u, 0x3F800000u, 0x3F800000u, 0x3F800000u, 0x3F800000u); emit_draw();
+	emit_end_rp();
+	emit_fill_buf(TEX_DST, 1024u, 0xFF00C080u);
+	emit_barrier(0x80u, 0x10u, 0x0Fu);
+	emit_bind_desc(0x0002u, TEX_TBL, 2u);
+	emit_bind_desc(0x0006u, SAMP_TBL, 1u);
+	emit_bind_pso(PSO_TEX);
+	emit_begin_rp();
+	emit_lc6(36, 0x3F400000u, 0x00000000u, 0x3F000000u, 0x3F000000u, 0x00000000u, 0x00000000u); emit_draw();
+	emit_end_rp();
+	emit_copy_img(ASYNC_SRC, 256u, ASYNC_DST, 256u, 0x00010040u);
+	emit_lc6(36, 0x3F400000u, 0x3F400000u, 0x3F800000u, 0x3F000000u, 0x00000000u, 0x3F800000u);
+	emit_bind_pso(PSO_GFX);
+	emit_begin_rp();
+	emit_draw();
+	emit_end_rp();
+	uint64_t dt = emit_fence_and_wait("SceneD", 1000000u);
+	check_pix(FB_BASE,  0,  0, 0xFF112233u, "D1_bg_fill");
+	check_pix(FB_COPY,  8,  6, 0xFFFFFF00u, "D2_draw_to_blt_cyan");
+	check_pix(FB_BASE,  8,  6, 0xFFFFFFFFu, "D2_after_blt_white");
+	check_pix(FB_BASE, 20,  6, 0xFF00C080u, "D3_blt_to_tex_draw");
+	check_pix(FB_BASE, 20, 18, 0xFF0080FFu, "D4_blt_lc_draw_orange");
+	for (uint32_t i = 0; i < 64; i++) {
+		uint32_t gw = peek32(ASYNC_DST + (i << 2));
+		if (gw != 0xCAFE0000u + i) {
+			std::printf("FAIL %s [D4_blt_copy]: word %u got=0x%08x exp=0x%08x\n",
+				test_name, i, gw, 0xCAFE0000u + i);
+			errors++;
+		}
+	}
+	std::printf("INFO SCENE_D: cycles=%llu errors=%u\n", (unsigned long long)dt, errors - e0);
+}
+
+static void scene_e()
+{
+	unsigned e0 = errors;
+	emit_begin_rp();
+	emit_lc6(36, 0x3F400000u, 0x00000000u, 0x3F000000u, 0x00000000u, 0x3F800000u, 0x3F800000u); emit_draw();
+	emit_lc6(36, 0x00000000u, 0x3F400000u, 0x3F000000u, 0x3F800000u, 0x00000000u, 0x3F800000u); emit_draw_idx();
+	emit_lc6(36, 0x40800000u, 0x40800000u, 0x3F800000u, 0x00000000u, 0x00000000u, 0x3F800000u); emit_draw();
+	emit_lc6(36, 0x00000000u, 0x00000000u, 0x00000000u, 0x3F000000u, 0x3F800000u, 0x3F800000u); emit_draw();
+	emit_end_rp();
+	uint64_t dt = emit_fence_and_wait("SceneE", 600000u);
+	check_pix(FB_BASE, 20,  6, 0xFFFF0080u, "E1_single_purp");
+	check_pix(FB_BASE,  8, 18, 0xFF00FF80u, "E2_idx_lime");
+	check_pix(FB_BASE,  8,  6, 0xFFFF8000u, "E3_after_clip");
+	std::printf("INFO SCENE_E: cycles=%llu errors=%u\n", (unsigned long long)dt, errors - e0);
+}
+
+/*
+ * --fw (atg_top_fw).  The values expected here are those of spec/ghci-1.1.md:
+ * BOOT_CAPS (3.2.0), CTRL and STATUS (3.3), IRQ_STATUS (3.4), FAULT_INFO (3.5),
+ * the CPFW window (4.3), reset (the states of chapter 5), CMD_FILL_BUFFER and
+ * CMD_COPY_BUFFER (7.3) and the watchdog (10).  The load registers, the
+ * firmware's version and MBOX3 are the firmware's own (include/atg1_regs.h,
+ * fw/atg3/README.md).
+ */
+
+static bool wait_reg(const char *tag, uint32_t off, uint32_t want, uint32_t mask, uint64_t max_cycles)
+{
+	uint64_t end = cycles + max_cycles;
+	uint32_t got = host_read(off);
+
+	while ((got & mask) != (want & mask)) {
+		if (cycles >= end) {
+			std::printf("FAIL %s [%s]: reg 0x%03x stays 0x%08x, waiting for 0x%08x mask 0x%08x\n",
+				test_name, tag, off, got, want, mask);
+			errors++;
+			return false;
+		}
+		for (int t = 0; t < 64; t++) tick();
+		got = host_read(off);
+	}
+	return true;
+}
+
+static uint8_t pattern_byte(uint32_t seed, uint32_t i)
+{
+	return (uint8_t)(seed + i * 7u + (i >> 8) * 13u);
+}
+
+/* Writes a pattern to memory and returns what the region holds. */
+static std::vector<uint8_t> put_pattern(uint32_t base, uint32_t bytes, uint32_t seed)
+{
+	std::vector<uint8_t> v(bytes);
+
+	for (uint32_t i = 0; i < bytes; i++)
+		v[i] = mem[base + i] = pattern_byte(seed, i);
+	return v;
+}
+
+static void check_bytes(const char *tag, uint32_t base, const std::vector<uint8_t> &exp)
+{
+	uint32_t bad = 0, first = 0;
+
+	for (uint32_t i = 0; i < exp.size(); i++) {
+		if (mem[base + i] != exp[i]) {
+			if (bad == 0)
+				first = i;
+			bad++;
+		}
+	}
+	if (bad != 0) {
+		std::printf("FAIL %s [%s]: %u bytes differ, first 0x%08x got=0x%02x exp=0x%02x\n",
+			test_name, tag, bad, base + first, mem[base + first], exp[first]);
+		errors++;
+	}
+}
+
+/* The fence has not reached memory. */
+static void check_no_fence(const char *tag)
+{
+	if (peek32(FENCE_ADDR) == fence_seq) {
+		std::printf("FAIL %s [%s]: fence %u written\n", test_name, tag, fence_seq);
+		errors++;
+	}
+}
+
+static void emit_copy_buf(uint32_t src, uint32_t dst, uint32_t sz)
+{
+	ring_push(0x00000840u); ring_push(src); ring_push(0u); ring_push(dst); ring_push(0u);
+	ring_push(sz); ring_push(0u); ring_push(0u);
+}
+
+/* Starts the firmware (4.3): IDLE, its version and the .data word in MBOX3. */
+static void fw_start(const char *tag)
+{
+	host_write(GHCI_REG_CPFW_CTRL, GHCI_CPFW_CTRL_RUN);
+	if (!wait_reg(tag, GHCI_REG_CPFW_STATUS, FW_STATUS_IDLE, 0xFF0Bu, 4000000u))
+		return;
+	expect_reg(tag, GHCI_REG_CPFW_VERSION, FW_VERSION_VALUE, 0xFFFFFFFFu);
+	expect_reg(tag, GHCI_CPFW_MBOX(3), FW_DATA_WORD, 0xFFFFFFFFu);
+}
+
+/*
+ * Runs the ring again.  The fence with HOST_FLUSH comes before the host
+ * writes memory that the GPU wrote before a reset (chapter 5, ATG1 erratum).
+ */
+static void fw_run_ring(const char *tag)
+{
+	host_write(GHCI_REG_CTRL, GHCI_CTRL_RUN);
+	emit_fence_and_wait(tag, 1000000u, GHCI_FENCE_FLAG_MEM_WRITE | GHCI_FENCE_FLAG_HOST_FLUSH);
+}
+
+/* CTRL.RESET, the driver's steps after it, and what the reset clears and keeps. */
+static void fw_reset(const char *tag)
+{
+	host_write(GHCI_REG_CTRL, GHCI_CTRL_RESET);
+	wait_reg(tag, GHCI_REG_CTRL, 0u, GHCI_CTRL_RESET, 100000u);
+	wait_reg(tag, GHCI_REG_STATUS, GHCI_STATUS_MEM_READY, GHCI_STATUS_MEM_READY, 100000u);
+	expect_reg(tag, GHCI_REG_CTRL, 0u,
+		GHCI_CTRL_RUN | GHCI_CTRL_HALT | GHCI_CTRL_WDT_EN | GHCI_CTRL_IRQ_GLOBAL);
+	expect_reg(tag, GHCI_REG_STATUS, 0u,
+		GHCI_STATUS_RUNNING | GHCI_STATUS_HALTED | GHCI_STATUS_FAULTED);
+	expect_reg(tag, GHCI_REG_FAULT_INFO, 0u, 0xFFFFFFFFu);
+	expect_reg(tag, GHCI_REG_IRQ_STATUS, 0u, 0xFFFFFFFFu);
+	expect_reg(tag, GHCI_REG_RING_WPTR, 0u, 0xFFFFFFFFu);
+	expect_reg(tag, GHCI_REG_RING_RPTR, 0u, 0xFFFFFFFFu);
+	expect_reg(tag, GHCI_REG_RING_BASE_LO, RING, 0xFFFFFFFFu);
+	expect_reg(tag, GHCI_REG_RING_SIZE, RING_WORDS * 4u, 0xFFFFFFFFu);
+	expect_reg(tag, GHCI_REG_CPFW_CTRL, 0u, GHCI_CPFW_CTRL_RUN);
+	expect_reg(tag, GHCI_REG_CPFW_STATUS, GHCI_CPFW_STATUS_READY | GHCI_CPFW_STATUS_STOPPED,
+		GHCI_CPFW_STATUS_READY | GHCI_CPFW_STATUS_FAULT | GHCI_CPFW_STATUS_STOPPED |
+		GHCI_CPFW_STATUS_STATE_MASK);
+	expect_reg(tag, GHCI_REG_CPFW_VERSION, 0u, 0xFFFFFFFFu);
+	wp = 0;
+	host_write(GHCI_REG_RING_WPTR, 0u);
+}
+
+static void fw_boot()
+{
+	const uint32_t caps = GHCI_BOOT_CAP_CP | GHCI_BOOT_CAP_CPFW;
+
+	expect_reg("boot", GHCI_REG_BOOT_CAPS, caps, caps);
+	/* 0x00C, the extended capability pointer of earlier drafts, is reserved. */
+	expect_reg("boot", GHCI_REG_RESERVED_00C, 0u, 0xFFFFFFFFu);
+	expect_reg("boot", GHCI_REG_CPFW_STATUS, GHCI_CPFW_STATUS_READY | GHCI_CPFW_STATUS_STOPPED,
+		GHCI_CPFW_STATUS_READY | GHCI_CPFW_STATUS_FAULT | GHCI_CPFW_STATUS_STOPPED);
+	fw_start("boot");
+}
+
+/* A fill and a copy whose length is not whole words; the bytes around stay. */
+static void fw_fill_copy()
+{
+	const uint32_t off = 0x40u, fill_bytes = 2000u, copy_bytes = 5198u;
+	const uint32_t pattern = 0xC0DE1234u;
+	std::vector<uint8_t> src = put_pattern(FC_SRC, FC_WIN, 0x11u);
+	std::vector<uint8_t> dst = put_pattern(FC_DST, FC_WIN, 0xA7u);
+
+	for (uint32_t i = 0; i < fill_bytes; i++)
+		src[off + i] = (uint8_t)(pattern >> (8u * (i & 3u)));
+	for (uint32_t i = 0; i < copy_bytes; i++)
+		dst[off + i] = src[off + i];
+
+	emit_fill_buf(FC_SRC + off, fill_bytes, pattern);
+	emit_barrier(0x20u, 0x20u, 0x01u);	/* BLT before BLT, WAIT_IDLE */
+	emit_copy_buf(FC_SRC + off, FC_DST + off, copy_bytes);
+	emit_fence_and_wait("fill_copy", 1000000u,
+		GHCI_FENCE_FLAG_MEM_WRITE | GHCI_FENCE_FLAG_HOST_FLUSH);
+	check_bytes("fill", FC_SRC, src);
+	check_bytes("copy", FC_DST, dst);
+}
+
+static void fw_work()
+{
+	scene_a();
+	scene_c();
+	scene_d();
+	scene_e();
+	fw_fill_copy();
+}
+
+static void fw_irq()
+{
+	host_write(GHCI_REG_IRQ_STATUS, GHCI_IRQ_FENCE | GHCI_IRQ_FAULT | GHCI_IRQ_WATCHDOG |
+		GHCI_IRQ_DISPLAY | GHCI_IRQ_HALTED);
+	expect_reg("irq", GHCI_REG_IRQ_STATUS, 0u, GHCI_IRQ_FENCE);
+	emit_fence_and_wait("irq", 1000000u, GHCI_FENCE_FLAG_MEM_WRITE | GHCI_FENCE_FLAG_IRQ);
+	/* IRQ_FENCE follows the acknowledged fence write (9.1). */
+	wait_reg("irq", GHCI_REG_IRQ_STATUS, GHCI_IRQ_FENCE, GHCI_IRQ_FENCE, 10000u);
+	host_write(GHCI_REG_IRQ_STATUS, 0u);
+	expect_reg("irq", GHCI_REG_IRQ_STATUS, GHCI_IRQ_FENCE, GHCI_IRQ_FENCE);
+	host_write(GHCI_REG_IRQ_STATUS, GHCI_IRQ_FENCE);
+	expect_reg("irq", GHCI_REG_IRQ_STATUS, 0u, GHCI_IRQ_FENCE);
+}
+
+static void fw_unknown()
+{
+	ring_push(0x00000139u);	/* reserved opcode 0x39, 1 dword */
+	emit_fence(GHCI_FENCE_FLAG_MEM_WRITE);
+	doorbell();
+	wait_reg("unknown", GHCI_REG_STATUS, GHCI_STATUS_FAULTED, GHCI_STATUS_FAULTED, 200000u);
+	expect_reg("unknown", GHCI_REG_FAULT_INFO, GHCI_FAULT_KIND_INVALID_OP, 0x0Fu);
+	for (int i = 0; i < 20000; i++) tick();
+	check_no_fence("unknown");
+}
+
+static void fw_reset_scene()
+{
+	fw_reset("reset");
+	fw_start("reset");
+	fw_run_ring("reset");
+	setup_memory();
+	emit_state();
+	scene_a();
+}
+
+static void fw_watchdog()
+{
+	std::vector<uint8_t> gate;
+
+	/* The firmware stays stopped: a command it executes waits at RPTR (4.3). */
+	fw_reset("watchdog");
+	gate = put_pattern(GATE_AREA, GATE_BYTES, 0x3Cu);
+	host_write(GHCI_REG_WDT_CYCLES, 3000u);
+	host_write(GHCI_REG_CTRL, GHCI_CTRL_RUN | GHCI_CTRL_WDT_EN);
+	emit_fill_buf(GATE_AREA, GATE_BYTES, 0xDEADBEEFu);
+	doorbell();
+	wait_reg("watchdog", GHCI_REG_STATUS, GHCI_STATUS_FAULTED, GHCI_STATUS_FAULTED, 200000u);
+	expect_reg("watchdog", GHCI_REG_FAULT_INFO, GHCI_FAULT_KIND_WATCHDOG, 0x0Fu);
+	expect_reg("watchdog", GHCI_REG_RING_RPTR, 0u, 0xFFFFFFFFu);
+	check_bytes("watchdog", GATE_AREA, gate);
+
+	/* The reset recovers and drops the command. */
+	fw_reset("watchdog");
+	fw_start("watchdog");
+	fw_run_ring("watchdog");
+	check_bytes("watchdog", GATE_AREA, gate);
+}
+
+static void fw_load_start(uint32_t iwords, uint32_t dwords)
+{
+	host_write(GHCI_CPFW_IBASE, IMG_I);
+	host_write(GHCI_CPFW_IWORDS, iwords);
+	host_write(GHCI_CPFW_DBASE, IMG_D);
+	host_write(GHCI_CPFW_DWORDS, dwords);
+	host_write(GHCI_REG_CPFW_CTRL, GHCI_CPFW_CTRL_LOAD | GHCI_CPFW_CTRL_RUN);
+}
+
+/* Reads a $readmemh image of one word per line. */
+static bool read_image(const char *path, uint32_t words, std::vector<uint32_t> &img)
+{
+	FILE *f = std::fopen(path, "r");
+	uint32_t n = 0;
+
+	img.assign(words, 0u);
+	if (f != nullptr) {
+		while (n < words && std::fscanf(f, "%x", &img[n]) == 1)
+			n++;
+		std::fclose(f);
+	}
+	if (n != words) {
+		std::printf("FAIL %s [load]: %s: %u of %u words\n", test_name, path, n, words);
+		errors++;
+		return false;
+	}
+	return true;
+}
+
+static void fw_load()
+{
+	std::vector<uint32_t> imem, dmem;
+	uint32_t changed = 0;
+
+	/*
+	 * An image of 64 words of zeros: the core faults at PC 0.  A load is taken
+	 * with the ring stopped and the core stopped (the driver loads and starts
+	 * the firmware with CTRL.RUN clear, 4.3).
+	 */
+	host_write(GHCI_REG_CTRL, 0u);
+	wait_reg("load", GHCI_REG_STATUS, 0u, GHCI_STATUS_RUNNING, 10000u);
+	host_write(GHCI_REG_CPFW_CTRL, 0u);
+	wait_reg("load", GHCI_REG_CPFW_STATUS, GHCI_CPFW_STATUS_STOPPED, GHCI_CPFW_STATUS_STOPPED, 10000u);
+	for (uint32_t i = 0; i < 64; i++)
+		poke32(IMG_I + 4u * i, 0u);
+	for (uint32_t i = 0; i < 16; i++)
+		poke32(IMG_D + 4u * i, 0u);
+	fw_load_start(64u, 16u);
+	wait_reg("load", GHCI_REG_CPFW_STATUS, GHCI_CPFW_STATUS_READY | GHCI_CPFW_STATUS_FAULT,
+		GHCI_CPFW_STATUS_READY | GHCI_CPFW_STATUS_FAULT, 200000u);
+	wait_reg("load", GHCI_REG_FAULT_INFO, GHCI_FAULT_KIND_INVALID_OP, 0x0Fu, 10000u);
+	expect_reg("load", GHCI_REG_FAULT_ADDR_LO, 0u, 0xFFFFFFFFu);
+	fw_reset("load");
+
+	/* The firmware's image from memory, its .data word one higher. */
+	if (!read_image(FW_IMEM_HEX, FW_IMEM_WORDS, imem) || !read_image(FW_DMEM_HEX, FW_DMEM_WORDS, dmem))
+		return;
+	for (uint32_t &w : dmem) {
+		if (w == FW_DATA_WORD) {
+			w++;
+			changed++;
+		}
+	}
+	if (changed == 0) {
+		std::printf("FAIL %s [load]: no .data word 0x%08x in %s\n", test_name, FW_DATA_WORD, FW_DMEM_HEX);
+		errors++;
+		return;
+	}
+	for (uint32_t i = 0; i < FW_IMEM_WORDS; i++)
+		poke32(IMG_I + 4u * i, imem[i]);
+	for (uint32_t i = 0; i < FW_DMEM_WORDS; i++)
+		poke32(IMG_D + 4u * i, dmem[i]);
+	fw_load_start(FW_IMEM_WORDS, FW_DMEM_WORDS);
+	if (!wait_reg("load", GHCI_REG_CPFW_STATUS, FW_STATUS_IDLE, 0xFF0Bu, 8000000u))
+		return;
+	expect_reg("load", GHCI_REG_CPFW_VERSION, FW_VERSION_VALUE, 0xFFFFFFFFu);
+	expect_reg("load", GHCI_CPFW_MBOX(3), FW_DATA_WORD + 1u, 0xFFFFFFFFu);
+
+	/* The loaded firmware runs scene C; its results start cleared. */
+	fw_run_ring("load");
+	setup_memory();
+	emit_state();
+	for (uint32_t i = 0; i < 4; i++)
+		poke32(CS_OUT + (i << 2), 0u);
+	scene_c();
+}
+
+static void fw_halt()
+{
+	std::vector<uint8_t> gate = put_pattern(GATE_AREA, GATE_BYTES, 0x5Eu);
+	const uint32_t fill = 0x600DF111u;
+	uint32_t rptr;
+
+	host_write(GHCI_REG_CTRL, GHCI_CTRL_RUN | GHCI_CTRL_HALT);
+	wait_reg("halt", GHCI_REG_STATUS, GHCI_STATUS_HALTED, GHCI_STATUS_HALTED, 200000u);
+	expect_reg("halt", GHCI_REG_STATUS, GHCI_STATUS_HALTED,
+		GHCI_STATUS_RUNNING | GHCI_STATUS_HALTED | GHCI_STATUS_FAULTED);
+
+	rptr = host_read(GHCI_REG_RING_RPTR);
+	emit_fill_buf(GATE_AREA, GATE_BYTES, fill);
+	emit_fence(GHCI_FENCE_FLAG_MEM_WRITE | GHCI_FENCE_FLAG_HOST_FLUSH);
+	doorbell();
+	for (int i = 0; i < 20000; i++) tick();
+	check_no_fence("halt");
+	check_bytes("halt", GATE_AREA, gate);
+	expect_reg("halt", GHCI_REG_RING_RPTR, rptr, 0xFFFFFFFFu);
+	expect_reg("halt", GHCI_REG_STATUS, GHCI_STATUS_HALTED, GHCI_STATUS_HALTED);
+
+	host_write(GHCI_REG_CTRL, GHCI_CTRL_RUN);
+	wait_fence("halt", 1000000u);
+	for (uint32_t i = 0; i < GATE_BYTES; i++)
+		gate[i] = (uint8_t)(fill >> (8u * (i & 3u)));
+	check_bytes("halt", GATE_AREA, gate);
+	expect_reg("halt", GHCI_REG_STATUS, 0u, GHCI_STATUS_HALTED | GHCI_STATUS_FAULTED);
+}
+
+/* Runs one section and prints its PASS line. */
+static void fw_section(const char *name, void (*section)())
+{
+	unsigned e0 = errors;
+	uint64_t c0 = cycles;
+	auto t0 = std::chrono::steady_clock::now();
+
+	section();
+	double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+	std::printf("INFO %s.%s: cycles=%llu seconds=%.0f errors=%u\n", test_name, name,
+		(unsigned long long)(cycles - c0), sec, errors - e0);
+	if (errors == e0)
+		std::printf("PASS %s.%s\n", test_name, name);
+	else
+		std::printf("FAIL %s.%s\n", test_name, name);
+	std::fflush(stdout);
+}
+
+static void run_fw()
+{
+	static const struct {
+		const char *name;
+		void (*section)();
+	} sections[] = {
+		{"work", fw_work},
+		{"irq", fw_irq},
+		{"unknown", fw_unknown},
+		{"reset", fw_reset_scene},
+		{"watchdog", fw_watchdog},
+		{"load", fw_load},
+		{"halt", fw_halt},
+	};
+
+	fw_section("boot", fw_boot);
+	setup_memory();
+	setup_ring();
+	emit_state();
+	for (const auto &sec : sections)
+		if (run_sec(sec.name))
+			fw_section(sec.name, sec.section);
+}
+
+/* The busy monitor's result and the test's last line. */
+static int finish()
+{
+	std::printf("INFO BUSY_GAP_MON: checked_cycs=%llu gaps=%llu draws=%llu prims=%llu vl=%llu fl=%llu cs=%llu ar=%llu aw=%llu pend={d=%d p=%d v=%d f=%d c=%d}\n",
+		(unsigned long long)busy_chk_cycs, (unsigned long long)busy_gap_cnt,
+		(unsigned long long)tot_draws, (unsigned long long)tot_prims,
+		(unsigned long long)tot_vl, (unsigned long long)tot_fl, (unsigned long long)tot_cs,
+		(unsigned long long)tot_ar, (unsigned long long)tot_aw,
+		pend_draw, pend_prim, pend_vtx_w, pend_frag_w, pend_cs_w);
+	if (busy_gap_cnt != 0) errors += (unsigned)busy_gap_cnt;
+
+	if (errors != 0) {
+		std::printf("FAIL %s: %u errors\n", test_name, errors);
+		return 1;
+	}
+	std::printf("PASS %s (total_cycles=%llu slow_mem=%d)\n",
+		test_name, (unsigned long long)cycles, (int)slow_mem);
+	return 0;
+}
+
+int main(int argc, char **argv)
+{
+	for (int i = 1; i < argc; i++) {
+		if (std::strcmp(argv[i], "--slow") == 0) slow_mem = true;
+		else if (std::strcmp(argv[i], "--fw") == 0) { fw_mode = true; test_name = "atg_top_fw"; }
+		else if (std::strncmp(argv[i], "--only=", 7) == 0) only_case = argv[i] + 7;
+	}
+
+	Verilated::commandArgs(argc, argv);
+	top = new Vatg_top;
+	top->rst_n = 0; top->mem_ready = 1; top->scl_i = 1; top->sda_i = 1;
+	for (int i = 0; i < 8; i++) tick();
+	top->rst_n = 1;
+	for (int i = 0; i < 16; i++) tick();
+	if (fw_mode) {
+		run_fw();
+		return finish();
+	}
+	if (!start_cpfw()) { std::printf("FAIL atg_top_lc_order: CPFW init\n"); return 1; }
+	std::printf("INFO CPFW ready at cyc=%llu (slow_mem=%d, rd_lat=%s, wr_lat=%s, bp=%s)\n",
+		(unsigned long long)cycles, (int)slow_mem,
+		slow_mem ? "24..36" : "0", slow_mem ? "16..24" : "0", slow_mem ? "50%" : "0%");
+
+	setup_memory();
+	setup_ring();
+	emit_state();
+
+	if (run_sec("A"))
+		scene_a();
 
 	if (run_sec("B")) {
 		unsigned e0 = errors;
@@ -609,82 +1180,14 @@ int main(int argc, char **argv)
 		std::printf("INFO SCENE_B: cycles=%llu errors=%u\n", (unsigned long long)dt, errors - e0);
 	}
 
-	if (run_sec("C")) {
-		unsigned e0 = errors;
-		emit_bind_pso(PSO_CS);
-		for (uint32_t i = 0; i < 4; i++) {
-			emit_lc2(36, 0xA5A50000u + i, CS_OUT + (i << 2));
-			emit_dispatch();
-		}
-		uint64_t dt = emit_fence_and_wait("SceneC", 600000u);
-		for (uint32_t i = 0; i < 4; i++) {
-			uint32_t gw = peek32(CS_OUT + (i << 2));
-			if (gw != 0xA5A50000u + i) {
-				std::printf("FAIL atg_top_lc_order [C_cs]: word %u got=0x%08x exp=0x%08x\n",
-					i, gw, 0xA5A50000u + i);
-				errors++;
-			}
-		}
-		emit_bind_pso(PSO_GFX);
-		std::printf("INFO SCENE_C: cycles=%llu errors=%u\n", (unsigned long long)dt, errors - e0);
-	}
+	if (run_sec("C"))
+		scene_c();
 
-	if (run_sec("D")) {
-		unsigned e0 = errors;
-		emit_fill_buf(FB_BASE, 4096u, 0xFF112233u);
-		emit_bind_pso(PSO_GFX);
-		emit_begin_rp();
-		emit_lc6(36, 0x00000000u, 0x00000000u, 0x00000000u, 0x3F800000u, 0x3F800000u, 0x3F800000u); emit_draw();
-		emit_end_rp();
-		emit_copy_img(FB_BASE, 128u, FB_COPY, 128u, 0x00200020u);
-		emit_begin_rp();
-		emit_lc6(36, 0x00000000u, 0x00000000u, 0x3F800000u, 0x3F800000u, 0x3F800000u, 0x3F800000u); emit_draw();
-		emit_end_rp();
-		emit_fill_buf(TEX_DST, 1024u, 0xFF00C080u);
-		emit_barrier(0x80u, 0x10u, 0x0Fu);
-		emit_bind_desc(0x0002u, TEX_TBL, 2u);
-		emit_bind_desc(0x0006u, SAMP_TBL, 1u);
-		emit_bind_pso(PSO_TEX);
-		emit_begin_rp();
-		emit_lc6(36, 0x3F400000u, 0x00000000u, 0x3F000000u, 0x3F000000u, 0x00000000u, 0x00000000u); emit_draw();
-		emit_end_rp();
-		emit_copy_img(ASYNC_SRC, 256u, ASYNC_DST, 256u, 0x00010040u);
-		emit_lc6(36, 0x3F400000u, 0x3F400000u, 0x3F800000u, 0x3F000000u, 0x00000000u, 0x3F800000u);
-		emit_bind_pso(PSO_GFX);
-		emit_begin_rp();
-		emit_draw();
-		emit_end_rp();
-		uint64_t dt = emit_fence_and_wait("SceneD", 1000000u);
-		check_pix(FB_BASE,  0,  0, 0xFF112233u, "D1_bg_fill");
-		check_pix(FB_COPY,  8,  6, 0xFFFFFF00u, "D2_draw_to_blt_cyan");
-		check_pix(FB_BASE,  8,  6, 0xFFFFFFFFu, "D2_after_blt_white");
-		check_pix(FB_BASE, 20,  6, 0xFF00C080u, "D3_blt_to_tex_draw");
-		check_pix(FB_BASE, 20, 18, 0xFF0080FFu, "D4_blt_lc_draw_orange");
-		for (uint32_t i = 0; i < 64; i++) {
-			uint32_t gw = peek32(ASYNC_DST + (i << 2));
-			if (gw != 0xCAFE0000u + i) {
-				std::printf("FAIL atg_top_lc_order [D4_blt_copy]: word %u got=0x%08x exp=0x%08x\n",
-					i, gw, 0xCAFE0000u + i);
-				errors++;
-			}
-		}
-		std::printf("INFO SCENE_D: cycles=%llu errors=%u\n", (unsigned long long)dt, errors - e0);
-	}
+	if (run_sec("D"))
+		scene_d();
 
-	if (run_sec("E")) {
-		unsigned e0 = errors;
-		emit_begin_rp();
-		emit_lc6(36, 0x3F400000u, 0x00000000u, 0x3F000000u, 0x00000000u, 0x3F800000u, 0x3F800000u); emit_draw();
-		emit_lc6(36, 0x00000000u, 0x3F400000u, 0x3F000000u, 0x3F800000u, 0x00000000u, 0x3F800000u); emit_draw_idx();
-		emit_lc6(36, 0x40800000u, 0x40800000u, 0x3F800000u, 0x00000000u, 0x00000000u, 0x3F800000u); emit_draw();
-		emit_lc6(36, 0x00000000u, 0x00000000u, 0x00000000u, 0x3F000000u, 0x3F800000u, 0x3F800000u); emit_draw();
-		emit_end_rp();
-		uint64_t dt = emit_fence_and_wait("SceneE", 600000u);
-		check_pix(FB_BASE, 20,  6, 0xFFFF0080u, "E1_single_purp");
-		check_pix(FB_BASE,  8, 18, 0xFF00FF80u, "E2_idx_lime");
-		check_pix(FB_BASE,  8,  6, 0xFFFF8000u, "E3_after_clip");
-		std::printf("INFO SCENE_E: cycles=%llu errors=%u\n", (unsigned long long)dt, errors - e0);
-	}
+	if (run_sec("E"))
+		scene_e();
 
 	if (run_sec("batch32")) {
 		unsigned e0 = errors;
@@ -733,19 +1236,5 @@ int main(int argc, char **argv)
 			NFRAMES, n, (unsigned long long)dt, errors - e0);
 	}
 
-	std::printf("INFO BUSY_GAP_MON: checked_cycs=%llu gaps=%llu draws=%llu prims=%llu vl=%llu fl=%llu cs=%llu ar=%llu aw=%llu pend={d=%d p=%d v=%d f=%d c=%d}\n",
-		(unsigned long long)busy_chk_cycs, (unsigned long long)busy_gap_cnt,
-		(unsigned long long)tot_draws, (unsigned long long)tot_prims,
-		(unsigned long long)tot_vl, (unsigned long long)tot_fl, (unsigned long long)tot_cs,
-		(unsigned long long)tot_ar, (unsigned long long)tot_aw,
-		pend_draw, pend_prim, pend_vtx_w, pend_frag_w, pend_cs_w);
-	if (busy_gap_cnt != 0) errors += (unsigned)busy_gap_cnt;
-
-	if (errors != 0) {
-		std::printf("FAIL atg_top_lc_order: %u errors\n", errors);
-		return 1;
-	}
-	std::printf("PASS atg_top_lc_order (total_cycles=%llu slow_mem=%d)\n",
-		(unsigned long long)cycles, (int)slow_mem);
-	return 0;
+	return finish();
 }

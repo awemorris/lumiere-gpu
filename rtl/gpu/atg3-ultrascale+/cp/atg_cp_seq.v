@@ -265,7 +265,10 @@ module atg_cp_seq #(
 `else
 	
 `endif
-	reg is_qc_req_fa0_b0_r, is_qc_req_fa0_b0a_r, is_qc_req_fa0_b1_r, is_qc_req_fa0_b2_r, is_qc_req_fa0_b3_r, is_qc_req_fa1_b0_r, is_qc_req_fa1_b1_r, is_qc_req_fa1_b2_r, is_qc_req_fa1_b3_r, is_qc_req_fv0_r, is_qc_req_fv1_r, is_qc_req_fx_b0_r, is_qc_req_fx_b1_r, is_qc_req_fx_b2_r, is_qc_req_fx_b3_r, is_qc_req_fop_r, is_qc_req_f64_r;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	reg is_qc_req_fa0_b0_r, is_qc_req_fa0_b0a_r, is_qc_req_fa0_b1_r, is_qc_req_fa0_b2_r, is_qc_req_fa0_b3_r, is_qc_req_fa1_b0_r, is_qc_req_fa1_b1_r, is_qc_req_fa1_b2_r, is_qc_req_fa1_b3_r;
+`endif
+	reg is_qc_req_fv0_r, is_qc_req_fv1_r, is_qc_req_fx_b0_r, is_qc_req_fx_b1_r, is_qc_req_fx_b2_r, is_qc_req_fx_b3_r, is_qc_req_fop_r, is_qc_req_f64_r;
 `ifndef SYNTH_KINTEX_ULTRASCALE
 	
 `endif
@@ -580,11 +583,15 @@ module atg_cp_seq #(
 `endif
 	assign cs_mesh = is_mesh_r;
 
+`ifndef SYNTH_KINTEX_ULTRASCALE
 	reg [31:0] qc_addr_lo, qc_addr_hi, qc_bytes;
+`endif
 	reg [9:0] qc_total_k_r;
 	reg qc_zero_r;
+`ifndef SYNTH_KINTEX_ULTRASCALE
 	reg [31:0] qc_cur_addr;
 	reg [31:0] qc_cur_addr_hi;
+`endif
 	reg [9:0] qc_k;
 `ifndef SYNTH_KINTEX_ULTRASCALE
 	
@@ -594,24 +601,30 @@ module atg_cp_seq #(
 	reg qc_align_err;
 
 `ifdef SYNTH_KINTEX_ULTRASCALE
+	/* CMD_QUERY_CAPS shares a0/a0_hi directly; increment {a0_hi, a0[31:3]} by 1 qword. */
 	wire [28:0] qc_addr_lo29_p1;
 	wire        qc_addr_lo29_co;
-	am_add #(.W(29)) u_qc_inc_lo (.a(qc_cur_addr[31:3]), .b(29'd1), .ci(1'b0), .s(qc_addr_lo29_p1), .co(qc_addr_lo29_co));
+	am_add #(.W(29)) u_qc_inc_lo (.a(a0[31:3]), .b(29'd1), .ci(1'b0), .s(qc_addr_lo29_p1), .co(qc_addr_lo29_co));
 	wire [31:0] qc_addr_hi32_p1;
 	wire        qc_addr_hi32_co;
-	am_add #(.W(32)) u_qc_inc_hi (.a(qc_cur_addr_hi), .b(32'd1), .ci(1'b0), .s(qc_addr_hi32_p1), .co(qc_addr_hi32_co));
-	wire        qc_lo_all1 = (&qc_cur_addr[31:3]);
-	wire [31:0] qc_cur_addr_n    = {qc_addr_lo29_p1, qc_cur_addr[2:0]};
-	wire [31:0] qc_cur_addr_hi_n = qc_lo_all1 ? qc_addr_hi32_p1 : qc_cur_addr_hi;
+	am_add #(.W(32)) u_qc_inc_hi (.a(a0_hi), .b(32'd1), .ci(1'b0), .s(qc_addr_hi32_p1), .co(qc_addr_hi32_co));
+	wire        qc_lo_all1 = (&a0[31:3]);
+	wire [31:0] qc_cur_addr_n    = {qc_addr_lo29_p1, a0[2:0]};
+	wire [31:0] qc_cur_addr_hi_n = qc_lo_all1 ? qc_addr_hi32_p1 : a0_hi;
+	wire [9:0]  qc_k_n;
+	wire        qc_k_co;
+	am_add #(.W(10)) u_qc_k_inc (.a(qc_k), .b(10'd1), .ci(1'b0), .s(qc_k_n), .co(qc_k_co));
+	wire qc_addr_co = qc_addr_lo29_co;
+	wire qc_addr_hi_co = qc_addr_hi32_co;
 `else
 	wire [60:0] qc_addr_inc61 = fn_inc61({qc_cur_addr_hi, qc_cur_addr[31:3]});
 	wire [31:0] qc_cur_addr_n = {qc_addr_inc61[28:0], qc_cur_addr[2:0]};
 	wire [31:0] qc_cur_addr_hi_n = qc_addr_inc61[60:29];
-`endif
 	wire qc_addr_co = 1'b0;
 	wire qc_addr_hi_co = 1'b0;
 	wire [9:0] qc_k_n = fn_inc10(qc_k);
 	wire qc_k_co = 1'b0;
+`endif
 
 	wire [9:0] qc_total_k = qc_total_k_r;
 	reg qc_last_r;
@@ -1023,52 +1036,33 @@ module atg_cp_seq #(
 		end
 	endgenerate
 `elsif SYNTH_KINTEX_ULTRASCALE
-	wire [31:0] pchk_in [0:1];
-	assign pchk_in[0] = n_data;
-	assign pchk_in[1] = fw_data;
-	wire [1:0] pchk_nz32, pchk_set_bad, pchk_nz24, pchk_off_bad;
-	wire [9:0] pchk_qc_k [0:1];
-	genvar g_pc;
-	generate
-		for (g_pc = 0; g_pc < 2; g_pc = g_pc + 1) begin : g_pchk
-			wire [31:0] d = pchk_in[g_pc];
-			wire [5:0] z_g;
-			wire [3:0] b_g;
-			wire off_hi_ok, d_z11_8;
-			assign z_g[0] = |(((64'h0000000000000001) >> ({d[5], d[4], d[3], d[2], d[1], d[0]})) & 1'b1);
-			assign z_g[1] = |(((64'h0000000000000001) >> ({d[11], d[10], d[9], d[8], d[7], d[6]})) & 1'b1);
-			assign z_g[2] = |(((64'h0000000000000001) >> ({d[17], d[16], d[15], d[14], d[13], d[12]})) & 1'b1);
-			assign z_g[3] = |(((64'h0000000000000001) >> ({d[23], d[22], d[21], d[20], d[19], d[18]})) & 1'b1);
-			assign z_g[4] = |(((64'h0000000000000001) >> ({d[29], d[28], d[27], d[26], d[25], d[24]})) & 1'b1);
-			assign z_g[5] = |(((4'h1) >> ({d[31], d[30]})) & 1'b1);
-			assign pchk_nz32[g_pc] = |(((64'h7FFFFFFFFFFFFFFF) >> ({z_g[5], z_g[4], z_g[3], z_g[2], z_g[1], z_g[0]})) & 1'b1);
+	/* Single unified payload checker on muxed in_data. */
+	wire [5:0] pchk_zg;
+	wire [3:0] pchk_bg;
+	wire       pchk_off_hi_ok, pchk_z11_8;
+	assign pchk_zg[0] = (in_data[5:0]   == 6'd0);
+	assign pchk_zg[1] = (in_data[11:6]  == 6'd0);
+	assign pchk_zg[2] = (in_data[17:12] == 6'd0);
+	assign pchk_zg[3] = (in_data[23:18] == 6'd0);
+	assign pchk_zg[4] = (in_data[29:24] == 6'd0);
+	assign pchk_zg[5] = (in_data[31:30] == 2'd0);
+	wire pay_nz32_c = !(&pchk_zg);
+	wire qc_zero_c  = &pchk_zg;
 
-			assign b_g[0] = |(((64'hFFFFFFFFFFFFFFF8) >> ({d[13], d[12], d[11], d[10], d[9], d[8]})) & 1'b1);
-			assign b_g[1] = |(((64'hFFFFFFFFFFFFFFFE) >> ({d[19], d[18], d[17], d[16], d[15], d[14]})) & 1'b1);
-			assign b_g[2] = |(((64'hFFFFFFFFFFFFFFFE) >> ({d[25], d[24], d[23], d[22], d[21], d[20]})) & 1'b1);
-			assign b_g[3] = |(((64'hFFFFFFFFFFFFFFFE) >> ({d[31], d[30], d[29], d[28], d[27], d[26]})) & 1'b1);
-			assign pchk_set_bad[g_pc] = |(((16'hFFFE) >> ({b_g[3], b_g[2], b_g[1], b_g[0]})) & 1'b1);
+	assign pchk_bg[0] = (in_data[13:8]  >= 6'd3);
+	assign pchk_bg[1] = (in_data[19:14] != 6'd0);
+	assign pchk_bg[2] = (in_data[25:20] != 6'd0);
+	assign pchk_bg[3] = (in_data[31:26] != 6'd0);
+	wire pay_set_bad_c = |pchk_bg;
 
-			assign d_z11_8 = |(((16'h0001) >> ({d[11], d[10], d[9], d[8]})) & 1'b1);
-			assign pchk_nz24[g_pc] = |(((32'h7FFFFFFF) >> ({d_z11_8, z_g[5], z_g[4], z_g[3], z_g[2]})) & 1'b1);
-			assign off_hi_ok = |(((64'h00000600005FFC10) >> ({d[7], d[6], d[5], d[4], d[3], d[2]})) & 1'b1);
-			assign pchk_off_bad[g_pc] = |(((8'hEF) >> ({off_hi_ok, d[1], d[0]})) & 1'b1);
+	assign pchk_z11_8 = (in_data[11:8] == 4'd0);
+	wire pchk_nz24 = !(&{pchk_z11_8, pchk_zg[5:2]});
+	assign pchk_off_hi_ok = |(((64'h00000600005FFC10) >> ({in_data[7], in_data[6], in_data[5], in_data[4], in_data[3], in_data[2]})) & 1'b1);
+	wire pchk_off_bad = !(pchk_off_hi_ok && (in_data[1:0] == 2'b00));
+	wire pay_dset_bad_c = pchk_nz24 || pchk_off_bad;
 
-			wire qc_ge_cap = (d[31:13] != 19'd0) || (d[12:3] >= CAP_QWORDS);
-			assign pchk_qc_k[g_pc] = qc_ge_cap ? CAP_QWORDS : d[12:3];
-		end
-	endgenerate
-	wire pay_nz32_c     = use_fw ? pchk_nz32[1] : pchk_nz32[0];
-	wire qc_zero_c      = use_fw ? !pchk_nz32[1] : !pchk_nz32[0];
-	wire pay_set_bad_c  = use_fw ? pchk_set_bad[1] : pchk_set_bad[0];
-	wire pay_dset_bad_c = use_fw ? (pchk_nz24[1] || pchk_off_bad[1]) : (pchk_nz24[0] || pchk_off_bad[0]);
-	wire [9:0] qc_total_k_c;
-	genvar g_qm;
-	generate
-		for (g_qm = 0; g_qm < 10; g_qm = g_qm + 1) begin : g_qck_mux
-			assign qc_total_k_c[g_qm] = use_fw ? pchk_qc_k[1][g_qm] : pchk_qc_k[0][g_qm];
-		end
-	endgenerate
+	wire pchk_qc_ge_cap = (in_data[31:13] != 19'd0) || (in_data[12:3] >= CAP_QWORDS);
+	wire [9:0] qc_total_k_c = pchk_qc_ge_cap ? CAP_QWORDS : in_data[12:3];
 `else
 `ifdef SYNTH_KINTEX_ULTRASCALE
 	function [12:0] fn_pay_chk;
@@ -1699,19 +1693,27 @@ module atg_cp_seq #(
 	};
 	assign f_addr = {
 		f_addr_hi_w,
-`else
-	assign f_addr = {
-		is_qc_req_fa1_b3_r ? qc_cur_addr_hi[31:24] : (is_fc_b[1] ? a0_hi[31:24] : 8'd0),
-		is_qc_req_fa1_b2_r ? qc_cur_addr_hi[23:16] : (is_fc_b[1] ? a0_hi[23:16] : 8'd0),
-		is_qc_req_fa1_b1_r ? qc_cur_addr_hi[15:8]  : (is_fc_b[0] ? a0_hi[15:8]  : 8'd0),
-		is_qc_req_fa1_b0_r ? qc_cur_addr_hi[7:0]   : (is_fc_b[0] ? a0_hi[7:0]   : 8'd0),
-`endif
 		is_qc_req_fa0_b3_r  ? qc_cur_addr[31:24]    : a0[31:24],
 		is_qc_req_fa0_b2_r  ? qc_cur_addr[23:16]    : a0[23:16],
 		is_qc_req_fa0_b1_r  ? qc_cur_addr[15:8]     : a0[15:8],
 		is_qc_req_fa0_b0a_r ? qc_cur_addr[7:5]      : a0[7:5],
 		is_qc_req_fa0_b0_r  ? qc_cur_addr[4:0]      : a0[4:0]
 	};
+`elsif SYNTH_KINTEX_ULTRASCALE
+	assign f_addr = {a0_hi, a0};
+`else
+	assign f_addr = {
+		is_qc_req_fa1_b3_r ? qc_cur_addr_hi[31:24] : (is_fc_b[1] ? a0_hi[31:24] : 8'd0),
+		is_qc_req_fa1_b2_r ? qc_cur_addr_hi[23:16] : (is_fc_b[1] ? a0_hi[23:16] : 8'd0),
+		is_qc_req_fa1_b1_r ? qc_cur_addr_hi[15:8]  : (is_fc_b[0] ? a0_hi[15:8]  : 8'd0),
+		is_qc_req_fa1_b0_r ? qc_cur_addr_hi[7:0]   : (is_fc_b[0] ? a0_hi[7:0]   : 8'd0),
+		is_qc_req_fa0_b3_r  ? qc_cur_addr[31:24]    : a0[31:24],
+		is_qc_req_fa0_b2_r  ? qc_cur_addr[23:16]    : a0[23:16],
+		is_qc_req_fa0_b1_r  ? qc_cur_addr[15:8]     : a0[15:8],
+		is_qc_req_fa0_b0a_r ? qc_cur_addr[7:5]      : a0[7:5],
+		is_qc_req_fa0_b0_r  ? qc_cur_addr[4:0]      : a0[4:0]
+	};
+`endif
 `ifdef SYNTH_KINTEX7
 	wire [31:0] f_value_w = {
 		is_qc_req_fv1_r ? qc_w0[31:16] : (is_q_b[1] ? occ_q[31:16] : a1[31:16]),
@@ -2108,8 +2110,8 @@ module atg_cp_seq #(
 	assign a0_we_b[0] = |(((4'h8) >> ({p_is_0_r, pay_take_b[2]})) & 1'b1);
 	assign a0_we_b[1] = |(((4'h8) >> ({p_is_0_r, pay_take_b[2]})) & 1'b1);
 
-	assign a0_hi_we_b[0] = |(((8'h80) >> ({p_is_1_r, is_fence_cmd_r, pay_take_b[2]})) & 1'b1);
-	assign a0_hi_we_b[1] = |(((8'h80) >> ({p_is_1_r, is_fence_cmd_r, pay_take_b[2]})) & 1'b1);
+	assign a0_hi_we_b[0] = pay_take_b[2] && p_is_1_r && (is_fence_cmd_r || is_query_caps_r);
+	assign a0_hi_we_b[1] = pay_take_b[2] && p_is_1_r && (is_fence_cmd_r || is_query_caps_r);
 
 	assign a1_we_b[0] = |(((16'hA280) >> ({p_is_1_r, p_is_2_r, is_fence_cmd_r, pay_take_b[2]})) & 1'b1);
 	assign a1_we_b[1] = |(((16'hA280) >> ({p_is_1_r, p_is_2_r, is_fence_cmd_r, pay_take_b[2]})) & 1'b1);
@@ -2234,6 +2236,40 @@ module atg_cp_seq #(
 		end
 	end
 `else
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	always @(posedge clk) begin
+		if (a0_we_b[0]) a0[15:0] <= in_data[15:0];
+		else if (qca_wait_cond) a0[15:0] <= qc_cur_addr_n[15:0];
+		if (a0_we_b[1]) a0[31:16] <= in_data[31:16];
+		else if (qca_wait_cond) a0[31:16] <= qc_cur_addr_n[31:16];
+		if (a0_we_b[0]) a0_hi[15:0] <= 16'd0;
+		else if (a0_hi_we_b[0]) a0_hi[15:0] <= in_data[15:0];
+		else if (qca_wait_cond) a0_hi[15:0] <= qc_cur_addr_hi_n[15:0];
+		if (a0_we_b[1]) a0_hi[31:16] <= 16'd0;
+		else if (a0_hi_we_b[1]) a0_hi[31:16] <= in_data[31:16];
+		else if (qca_wait_cond) a0_hi[31:16] <= qc_cur_addr_hi_n[31:16];
+		if (a1_we_b[0]) a1[15:0] <= in_data[15:0];
+		if (a1_we_b[1]) a1[31:16] <= in_data[31:16];
+		if (a2_we_b[0]) a2[15:0] <= in_data[15:0];
+		if (a2_we_b[1]) a2[31:16] <= in_data[31:16];
+	end
+	always @(posedge clk or posedge seq_rst_high) begin
+		if (seq_rst_high) begin
+			fence_flags <= 32'd0;
+			sidx <= 10'd0;
+			f_faddr <= 32'd0;
+		end else begin
+			if (st_dec_b[6]) fence_flags[15:0] <= 16'd0;
+			else if (fflags_we_b[0]) fence_flags[15:0] <= in_data[15:0];
+			if (st_dec_b[7]) fence_flags[31:16] <= 16'd0;
+			else if (fflags_we_b[1]) fence_flags[31:16] <= in_data[31:16];
+			if (sidx_we_b[0]) sidx[4:0] <= is_dset_r ? in_data[6:2] : in_data[4:0];
+			if (sidx_we_b[1]) sidx[9:5] <= is_dset_r ? {4'b1111, in_data[7]} : in_data[9:5];
+			if (f_fa_we_b[0]) f_faddr[15:0] <= in_data[15:0];
+			if (f_fa_we_b[1]) f_faddr[31:16] <= in_data[31:16];
+		end
+	end
+`else
 	always @(posedge clk or posedge seq_rst_high) begin
 		if (seq_rst_high) begin
 			a0 <= 32'd0;
@@ -2264,6 +2300,7 @@ module atg_cp_seq #(
 			if (f_fa_we_b[1]) f_faddr[31:16] <= in_data[31:16];
 		end
 	end
+`endif
 `endif
 
 	wire occ_we_raw = (st_c == Q_EXEC) && is_query_r;
@@ -2721,6 +2758,7 @@ module atg_cp_seq #(
 			st_c <= Q_IDLE;
 			st_c_qc <= Q_IDLE;
 			st_c_qc_d <= Q_IDLE;
+`ifndef SYNTH_KINTEX_ULTRASCALE
 			is_qc_req_fa0_b0_r <= 1'b0;
 			is_qc_req_fa0_b0a_r <= 1'b0;
 			is_qc_req_fa0_b1_r <= 1'b0;
@@ -2730,6 +2768,7 @@ module atg_cp_seq #(
 			is_qc_req_fa1_b1_r <= 1'b0;
 			is_qc_req_fa1_b2_r <= 1'b0;
 			is_qc_req_fa1_b3_r <= 1'b0;
+`endif
 			is_qc_req_fv0_r <= 1'b0;
 			is_qc_req_fv1_r <= 1'b0;
 			is_qc_req_fx_b0_r <= 1'b0;
@@ -2843,17 +2882,23 @@ module atg_cp_seq #(
 			is_fence_cmd_r <= 1'b0;
 			is_fc_or_res_r <= 1'b0;
 			is_query_caps_r <= 1'b0;
+`ifndef SYNTH_KINTEX_ULTRASCALE
 			qc_addr_lo <= 32'd0;
 			qc_addr_hi <= 32'd0;
 			qc_bytes <= 32'd0;
+`endif
 			qc_total_k_r <= 10'd0;
 			qc_zero_r <= 1'b1;
+`ifndef SYNTH_KINTEX_ULTRASCALE
 			qc_cur_addr <= 32'd0;
 			qc_cur_addr_hi <= 32'd0;
+`endif
 			qc_k <= 10'd0;
 			qc_k_cap <= 10'd0;
+`ifndef SYNTH_KINTEX_ULTRASCALE
 			qc_w0 <= 32'd0;
 			qc_w1 <= 32'd0;
+`endif
 			qc_word_sel_r <= 1'b0;
 			qc_r_rdy <= 1'b0;
 			qc_align_err <= 1'b0;
@@ -2956,7 +3001,9 @@ module atg_cp_seq #(
 			inv_prog_dec_r <= 1'b0;
 			inv_inv_dec_r <= 1'b0;
 			is_cmd_fence_r <= 1'b0;
+`ifndef SYNTH_KINTEX_ULTRASCALE
 			occ_q <= 40'd0;
+`endif
 		end else begin
 			f_pulse_rep <= 7'd0;
 			settle <= 1'b0;
@@ -3093,8 +3140,10 @@ module atg_cp_seq #(
 				op <= h_op_a;
 				qc_align_err <= 1'b0;
 			end
+`ifndef SYNTH_KINTEX_ULTRASCALE
 			if (p_is0_ce_b[0]) qc_addr_lo[15:0] <= in_data[15:0];
 			if (p_is0_ce_b[1]) qc_addr_lo[31:16] <= in_data[31:16];
+`endif
 			if (p_is0_ce_b[2]) begin
 `ifdef SYNTH_KINTEX7
 				if (in_data[5:0] != 6'd0) qc_align_err <= 1'b1;
@@ -3125,15 +3174,11 @@ module atg_cp_seq #(
 			end
 			if (pay_take_b[3] && p_is_2_r) qc_bytes[31:16] <= in_data[31:16];
 `elsif SYNTH_KINTEX_ULTRASCALE
-			if (pay_take_b[2] && p_is_1_r) qc_addr_hi[15:0]  <= in_data[15:0];
-			if (pay_take_b[3] && p_is_1_r) qc_addr_hi[31:16] <= in_data[31:16];
 			if (pay_take_b[2] && p_is_2_r) begin
-				qc_bytes[15:0] <= in_data[15:0];
 				qc_zero_r <= qc_zero_c;
 				qc_total_k_r <= qc_total_k_c;
 				if (in_data[5:0] != 6'd0 || qc_zero_c) qc_align_err <= 1'b1;
 			end
-			if (pay_take_b[3] && p_is_2_r) qc_bytes[31:16] <= in_data[31:16];
 `else
 			if (pay_hold_n && (pay_pre_go && p_is_1_r)) begin
 				qc_addr_hi <= in_data;
@@ -3901,6 +3946,7 @@ module atg_cp_seq #(
 			st_c <= st_next;
 			st_c_qc <= st_next;
 			st_c_qc_d <= st_next;
+`ifndef SYNTH_KINTEX_ULTRASCALE
 			is_qc_req_fa0_b0_r <= st_next_is_qcreq;
 			is_qc_req_fa0_b0a_r <= st_next_is_qcreq;
 			is_qc_req_fa0_b1_r <= st_next_is_qcreq;
@@ -3910,6 +3956,7 @@ module atg_cp_seq #(
 			is_qc_req_fa1_b1_r <= st_next_is_qcreq;
 			is_qc_req_fa1_b2_r <= st_next_is_qcreq;
 			is_qc_req_fa1_b3_r <= st_next_is_qcreq;
+`endif
 			is_qc_req_fv0_r <= st_next_is_qcreq;
 			is_qc_req_fv1_r <= st_next_is_qcreq;
 			is_qc_req_fx_b0_r <= st_next_is_qcreq;
@@ -4103,7 +4150,9 @@ module atg_cp_seq #(
 					end else begin
 						qc_k <= 10'd0;
 						qc_k_cap <= 10'd0;
+`ifndef SYNTH_KINTEX_ULTRASCALE
 						qc_cur_addr_hi <= qc_addr_hi;
+`endif
 						qc_word_sel_r <= 1'b0;
 						qc_r_rdy <= 1'b0;
 					end
@@ -4147,8 +4196,10 @@ module atg_cp_seq #(
 				end else if (!qc_r_rdy) begin
 					qc_r_rdy <= 1'b1;
 				end else begin
+`ifndef SYNTH_KINTEX_ULTRASCALE
 					if (!cfws_w0_lo) qc_w0[15:0] <= caps_r_data[15:0];
 					if (!cfws_w0_hi) qc_w0[31:16] <= caps_r_data[31:16];
+`endif
 					qc_word_sel_r <= 1'b1;
 					qc_r_rdy <= 1'b0;
 				end
@@ -4160,8 +4211,10 @@ module atg_cp_seq #(
 				end else if (!qc_r_rdy) begin
 					qc_r_rdy <= 1'b1;
 				end else begin
+`ifndef SYNTH_KINTEX_ULTRASCALE
 					if (!cfws_w1_lo) qc_w1[15:0] <= caps_r_data[15:0];
 					if (!cfws_w1_hi) qc_w1[31:16] <= caps_r_data[31:16];
+`endif
 					qc_r_rdy <= 1'b0;
 				end
 			end
@@ -4173,7 +4226,9 @@ module atg_cp_seq #(
 				if (!f_busy) begin
 					qc_k <= qc_k_n;
 					qc_k_cap <= qc_k_n;
+`ifndef SYNTH_KINTEX_ULTRASCALE
 					qc_cur_addr_hi <= qc_cur_addr_hi_n;
+`endif
 					if (!qc_last_r) begin
 						qc_word_sel_r <= 1'b0;
 						qc_r_rdy <= 1'b0;
@@ -4234,17 +4289,38 @@ module atg_cp_seq #(
 			if (occ_we_b_asic[3]) occ_q[31:24] <= occ_count[31:24];
 			if (occ_we_b_asic[4]) occ_q[39:32] <= occ_count[39:32];
 `else
+`ifndef SYNTH_KINTEX_ULTRASCALE
 			if (qca_ce_lo) qc_cur_addr[15:0]  <= st_exec_qca_lo ? qc_addr_lo[15:0]  : qc_cur_addr_n[15:0];
 			if (qca_ce_hi) qc_cur_addr[31:16] <= st_exec_qca_hi ? qc_addr_lo[31:16] : qc_cur_addr_n[31:16];
+`endif
 
+`ifndef SYNTH_KINTEX_ULTRASCALE
 			if (occ_we_b[0]) occ_q[13:0] <= occ_count[13:0];
 			if (occ_we_b[1]) occ_q[27:14] <= occ_count[27:14];
 			if (occ_we_b[2]) occ_q[39:28] <= occ_count[39:28];
 `endif
+`endif
 		end
 	end
 
-	wire unused_p = &{1'b0, p_co, ghci_sub_bo, n_m1_bo, n_m2_bo, is_ghci_hdr, dec_hdr_fault, dec_hdr_absent, dec_hdr_short, dec_fault_r, dec_short_r, dec_absent_r, set_bad, pay_absent, bad_absent_comb, lc_end_co, lc_need_co, pay_chk_p0_r, pay_nz32_r, pay_take, s_wait_in[0], s_wait_in[7], pay_wait, fence_flags[31:3], l2_idle, qc_addr_hi_co, qc_k_co, qc_k_cap[9], qca_ce_lo, qca_ce_hi};
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	/* Write-before-read datapath registers without async reset. */
+	always @(posedge clk) begin
+		if ((st == Q_QCAPS_R0) && !cfws_b[0] && qc_r_rdy) begin
+			if (!cfws_w0_lo) qc_w0[15:0]  <= caps_r_data[15:0];
+			if (!cfws_w0_hi) qc_w0[31:16] <= caps_r_data[31:16];
+		end
+		if ((st == Q_QCAPS_R1) && !cfws_b[2] && qc_r_rdy) begin
+			if (!cfws_w1_lo) qc_w1[15:0]  <= caps_r_data[15:0];
+			if (!cfws_w1_hi) qc_w1[31:16] <= caps_r_data[31:16];
+		end
+		if (occ_we_b[0]) occ_q[13:0]  <= occ_count[13:0];
+		if (occ_we_b[1]) occ_q[27:14] <= occ_count[27:14];
+		if (occ_we_b[2]) occ_q[39:28] <= occ_count[39:28];
+	end
+`endif
+
+	wire unused_p = &{1'b0, p_co, ghci_sub_bo, n_m1_bo, n_m2_bo, is_ghci_hdr, dec_hdr_fault, dec_hdr_absent, dec_hdr_short, dec_fault_r, dec_short_r, dec_absent_r, set_bad, pay_absent, bad_absent_comb, lc_end_co, lc_need_co, pay_chk_p0_r, pay_nz32_r, pay_take, s_wait_in[0], s_wait_in[7], pay_wait, fence_flags[31:3], l2_idle, qc_addr_co, qc_addr_hi_co, qc_k_co, qc_k_cap[9], qca_ce_lo, qca_ce_hi, is_fc_b, p_is0_ce_b[1:0], st_exec_qca_lo, st_exec_qca_hi};
 endmodule
 
 `default_nettype wire

@@ -28,18 +28,24 @@ module atg_su_pk_half_tb;
 `include "atg_su_fp16.vh"
 
 	integer seed = 1;
+	integer pseed = 12345;
 	integer n = 100000;
-	integer i, err_f = 0, err_o = 0;
-	reg [3:0] o;
-	reg [15:0] a, b, c;
-	reg [2:0] r;
-	reg st;
-	reg [31:0] x;
-	wire [15:0] y11, y10, y0;
+	integer i, j, err_f = 0, err_o = 0;
+	reg clk = 1'b0, rst_n = 1'b0;
+	reg vin = 1'b0, ovr = 1'b0;
+	reg [15:0] ovrv = 16'd0;
+	reg [3:0] o = 4'd0;
+	reg [15:0] a = 16'd0, b = 16'd0, c = 16'd0;
+	reg [2:0] r = 3'd0;
+	reg st = 1'b0;
+	reg [31:0] x = 32'd0;
+	wire [15:0] y11, y10, y0, y0_l6, y0_l9;
 
-	atg_su_pk_half #(.ARITH(1), .FP(1)) d11 (.clk(1'b0), .rst_n(1'b1), .valid_in(1'b1), .ovr_en(1'b0), .ovr_val(16'd0), .o(o), .ha(a), .hb(b), .hc(c), .r(r), .sat(st), .xw(x), .y(y11));
-	atg_su_pk_half #(.ARITH(1), .FP(0)) d10 (.clk(1'b0), .rst_n(1'b1), .valid_in(1'b1), .ovr_en(1'b0), .ovr_val(16'd0), .o(o), .ha(a), .hb(b), .hc(c), .r(r), .sat(st), .xw(x), .y(y10));
-	atg_su_pk_half #(.ARITH(0), .FP(1)) d0 (.clk(1'b0), .rst_n(1'b1), .valid_in(1'b1), .ovr_en(1'b0), .ovr_val(16'd0), .o(o), .ha(a), .hb(b), .hc(c), .r(r), .sat(st), .xw(x), .y(y0));
+	atg_su_pk_half #(.ARITH(1), .FP(1)) d11 (.clk(clk), .rst_n(rst_n), .valid_in(1'b1), .ovr_en(1'b0), .ovr_val(16'd0), .o(o), .ha(a), .hb(b), .hc(c), .r(r), .sat(st), .xw(x), .y(y11));
+	atg_su_pk_half #(.ARITH(1), .FP(0)) d10 (.clk(clk), .rst_n(rst_n), .valid_in(1'b1), .ovr_en(1'b0), .ovr_val(16'd0), .o(o), .ha(a), .hb(b), .hc(c), .r(r), .sat(st), .xw(x), .y(y10));
+	atg_su_pk_half #(.ARITH(0), .FP(1)) d0 (.clk(clk), .rst_n(rst_n), .valid_in(1'b1), .ovr_en(1'b0), .ovr_val(16'd0), .o(o), .ha(a), .hb(b), .hc(c), .r(r), .sat(st), .xw(x), .y(y0));
+	atg_su_pk_half #(.ARITH(0), .FP(1), .LAT(6)) d0_l6 (.clk(clk), .rst_n(rst_n), .valid_in(vin), .ovr_en(ovr), .ovr_val(ovrv), .o(o), .ha(a), .hb(b), .hc(c), .r(r), .sat(st), .xw(x), .y(y0_l6));
+	atg_su_pk_half #(.ARITH(0), .FP(1), .LAT(9)) d0_l9 (.clk(clk), .rst_n(rst_n), .valid_in(vin), .ovr_en(ovr), .ovr_val(ovrv), .o(o), .ha(a), .hb(b), .hc(c), .r(r), .sat(st), .xw(x), .y(y0_l9));
 
 	/* ---- the reference: the former functions */
 	function [15:0] ref_hrnd;
@@ -305,13 +311,47 @@ module atg_su_pk_half_tb;
 		end
 	endtask
 
-	reg [15:0] e11, e10, e0;
+	reg [15:0] e11, e10, e0, e0_p;
+	reg [15:0] exp_p [0:8];
+	task step_pipe;
+		input v_in, o_en;
+		input [15:0] o_val;
+		input [3:0] op_in;
+		input [31:0] x_in;
+		begin
+			vin = v_in;
+			ovr = o_en;
+			ovrv = o_val;
+			o = op_in;
+			x = x_in;
+			e0_p = !v_in ? 16'd0 : o_en ? o_val : (op_in == ATG_PK_PACKH[3:0] ? ref_f2h(x_in) : 16'd0);
+			#1;
+			clk = 1'b1;
+			for (j = 8; j > 0; j = j - 1)
+				exp_p[j] = exp_p[j-1];
+			exp_p[0] = e0_p;
+			#1;
+			clk = 1'b0;
+			#1;
+			if (y0_l6 !== exp_p[5] || y0_l9 !== exp_p[8]) begin
+				err_o = err_o + 1;
+				if (err_f + err_o <= 10)
+					$display("FAIL atg_su_pk_half pipe: l6 %h want %h, l9 %h want %h",
+						y0_l6, exp_p[5], y0_l9, exp_p[8]);
+			end
+		end
+	endtask
+
 	task check;
 		begin
+			vin = ($random(pseed) & 15) != 0;
+			ovr = ($random(pseed) & 7) == 0;
+			ovrv = $random(pseed);
 			#1;
 			e11 = o == ATG_PK_PACKH[3:0] ? ref_f2h(x) : ref_half(o, a, b, c, r, st, 1'b0);
 			e10 = o == ATG_PK_PACKH[3:0] ? ref_f2h(x) : ref_half(o, a, b, c, r, st, 1'b1);
 			e0 = o == ATG_PK_PACKH[3:0] ? ref_f2h(x) : 16'd0;
+			e0_p = !vin ? 16'd0 : ovr ? ovrv : e0;
 			if (y11 !== e11 || y10 !== e10 || y0 !== e0) begin
 				if (o <= ATG_PK_FFMA2[3:0])
 					err_f = err_f + 1;
@@ -321,6 +361,19 @@ module atg_su_pk_half_tb;
 					$display("FAIL atg_su_pk_half o %0d r %0d st %0d a %h b %h c %h x %h: %h %h %h, expected %h %h %h",
 						o, r, st, a, b, c, x, y11, y10, y0, e11, e10, e0);
 			end
+			clk = 1'b1;
+			for (j = 8; j > 0; j = j - 1)
+				exp_p[j] = exp_p[j-1];
+			exp_p[0] = e0_p;
+			#1;
+			clk = 1'b0;
+			#1;
+			if (y0_l6 !== exp_p[5] || y0_l9 !== exp_p[8]) begin
+				err_o = err_o + 1;
+				if (err_f + err_o <= 10)
+					$display("FAIL atg_su_pk_half pipe: l6 %h want %h, l9 %h want %h",
+						y0_l6, exp_p[5], y0_l9, exp_p[8]);
+			end
 		end
 	endtask
 
@@ -329,10 +382,38 @@ module atg_su_pk_half_tb;
 			;
 		if ($value$plusargs("n=%d", n))
 			;
+		for (j = 0; j < 9; j = j + 1)
+			exp_p[j] = 16'd0;
+		rst_n = 1'b0;
+		repeat (3) begin
+			#1; clk = 1'b1;
+			#1; clk = 1'b0;
+		end
+		rst_n = 1'b1;
+		/* Explicit FP32->FP16 boundary vectors for ARITH=0 LAT=6/9 */
+		step_pipe(1'b1, 1'b0, 16'd0, ATG_PK_PACKH[3:0], 32'h0000_0000); /* +0 */
+		step_pipe(1'b1, 1'b0, 16'd0, ATG_PK_PACKH[3:0], 32'h8000_0000); /* -0 */
+		step_pipe(1'b1, 1'b0, 16'd0, ATG_PK_PACKH[3:0], 32'h37FF_FFFF); /* exp=111 max -> +0 */
+		step_pipe(1'b1, 1'b0, 16'd0, ATG_PK_PACKH[3:0], 32'h387F_EFFF); /* exp=112 no carry -> +0 */
+		step_pipe(1'b1, 1'b0, 16'd0, ATG_PK_PACKH[3:0], 32'h387F_F000); /* exp=112 tie-to-even -> min normal 0x0400 */
+		step_pipe(1'b1, 1'b0, 16'd0, ATG_PK_PACKH[3:0], 32'hB87F_F000); /* -exp=112 tie-to-even -> 0x8400 */
+		step_pipe(1'b1, 1'b0, 16'd0, ATG_PK_PACKH[3:0], 32'h3880_0000); /* exp=113 -> 0x0400 */
+		step_pipe(1'b1, 1'b0, 16'd0, ATG_PK_PACKH[3:0], 32'h477F_EFFF); /* exp=142 max finite 0x7BFF */
+		step_pipe(1'b1, 1'b0, 16'd0, ATG_PK_PACKH[3:0], 32'h477F_F000); /* exp=142 tie-to-even -> +Inf 0x7C00 */
+		step_pipe(1'b1, 1'b0, 16'd0, ATG_PK_PACKH[3:0], 32'hC77F_F000); /* -exp=142 tie-to-even -> -Inf 0xFC00 */
+		step_pipe(1'b1, 1'b0, 16'd0, ATG_PK_PACKH[3:0], 32'h4780_0000); /* exp=143 -> +Inf */
+		step_pipe(1'b1, 1'b0, 16'd0, ATG_PK_PACKH[3:0], 32'h7F80_0000); /* +Inf */
+		step_pipe(1'b1, 1'b0, 16'd0, ATG_PK_PACKH[3:0], 32'hFF80_0000); /* -Inf */
+		step_pipe(1'b1, 1'b0, 16'd0, ATG_PK_PACKH[3:0], 32'h7FC0_0001); /* qNaN */
+		step_pipe(1'b1, 1'b0, 16'd0, ATG_PK_PACKH[3:0], 32'hFF80_0001); /* -sNaN */
+		step_pipe(1'b1, 1'b1, 16'hBEEF, ATG_PK_PACKH[3:0], 32'h7FC0_0001); /* ovr_en */
+		step_pipe(1'b0, 1'b1, 16'hCAFE, ATG_PK_PACKH[3:0], 32'h3F80_0000); /* valid_in=0 bubble */
 		for (i = 0; i < n; i = i + 1) begin
 			pick;
 			check;
 		end
+		repeat (10)
+			step_pipe(1'b0, 1'b0, 16'd0, 4'd0, 32'd0);
 		if (err_f == 0)
 			$display("PASS atg_su_pk_half.fma");
 		else

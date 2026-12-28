@@ -88,11 +88,12 @@ module atg_su_pt #(
 	localparam G = 32 / NPHYS;	/* lane groups per warp (= rows per block per bank) */
 	localparam DEPTH = ROWS * WPV;
 	localparam AW = $clog2(DEPTH);
+	localparam RW = ROWS > 1 ? $clog2(ROWS) : 1;
+	localparam WORD_W = (WPV <= 128) ? 7 : $clog2(WPV);
+	localparam MEM_AW = RW + WORD_W;
+	localparam MEM_DEPTH = (1 << MEM_AW);
 	localparam G_W = $clog2(G);	/* G is a power of two: block G + group are disjoint bits */
 	localparam PT_IW = $clog2(PT_ENTRIES);
-	/* verilator lint_off WIDTHTRUNC */
-	localparam [7:0] WPV_V = WPV;
-	/* verilator lint_on WIDTHTRUNC */
 
 	/* ---- The exp writes of vertex warps. */
 	wire rst_p = !rst_n;
@@ -166,182 +167,75 @@ module atg_su_pt #(
 	wire [31:0] rrow = {24'd0, pt_idx} / NPHYS;
 
 	/*
-	 * The word addresses row WPV + word, modulo 2^AW (the bank's):
-	 * ROWS = PT_ENTRIES / NPHYS is small (e.g. 8 or 16), so row * WPV is a pure
-	 * constant-table lookup of row[$clog2(ROWS)-1:0] (1 LUT level, 0 CARRY4s),
-	 * followed by a single am_add with wword / pt_word.
+	 * Power-of-two per-row stride addressing {row, word}: eliminates row*WPV
+	 * adders and absorbs header words 68..70 into the unused slots of each row.
 	 */
-	localparam RW = ROWS > 1 ? $clog2(ROWS) : 1;
-	reg [31:0] wrow_w32, rrow_w32;
-	integer ri;
-	always @(*) begin
-		wrow_w32 = 32'd0;
-		rrow_w32 = 32'd0;
-		for (ri = 0; ri < ROWS; ri = ri + 1) begin
-			if (wrow[RW-1:0] == ri[RW-1:0])
-				wrow_w32 = ri * WPV;
-			if (rrow[RW-1:0] == ri[RW-1:0])
-				rrow_w32 = ri * WPV;
-		end
-	end
-	wire [AW-1:0] wrow_w_aw = wrow_w32[AW-1:0];
-	wire [AW-1:0] rrow_w_aw = rrow_w32[AW-1:0];
-
-	wire [AW-1:0] waddr_a;
-	wire [AW-1:0] raddr_a;
-	wire [31:0] pt_word32 = {25'd0, pt_word};
-	wire ra_co_unused;
-	/* Pipeline Stage P1 before u_waddr to cut x_warp -> wblk -> wrow_w32 -> u_waddr (24 cmos3 -> <=10). */
 	wire [1:0] wr_hdr_sel_c = (wword[6:0] == 7'd68) ? 2'd1 :
 	                          (wword[6:0] == 7'd69) ? 2'd2 :
 	                          (wword[6:0] == 7'd70) ? 2'd3 : 2'd0;
-	reg wr_p1, wr_bram_p1;
+	reg wr_p1;
 	reg [1:0] wr_hdr_sel_p1;
 	reg [RW-1:0] wrow_p1;
-	reg [AW-1:0] wrow_w_p1;
-	reg [AW-1:0] wword_p1;
+	reg [WORD_W-1:0] wword_p1;
 	reg [NPHYS-1:0] wr_mask_p1;
 	reg [NPHYS*32-1:0] wr_data_p1;
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
 			wr_p1         <= 1'b0;
-			wr_bram_p1    <= 1'b0;
 			wr_hdr_sel_p1 <= 2'd0;
 			wrow_p1       <= {RW{1'b0}};
-			wrow_w_p1     <= {AW{1'b0}};
-			wword_p1      <= {AW{1'b0}};
+			wword_p1      <= {WORD_W{1'b0}};
 			wr_mask_p1    <= {NPHYS{1'b0}};
-			wr_data_p1    <= {(NPHYS*32){1'b0}};
 		end else if (sess_abort) begin
 			wr_p1         <= 1'b0;
-			wr_bram_p1    <= 1'b0;
 			wr_hdr_sel_p1 <= 2'd0;
 		end else begin
 			wr_p1         <= wr;
-			wr_bram_p1    <= wr && (wr_hdr_sel_c == 2'd0);
 			wr_hdr_sel_p1 <= wr ? wr_hdr_sel_c : 2'd0;
 			wrow_p1       <= wrow[RW-1:0];
-			wrow_w_p1     <= wrow_w_aw;
-			wword_p1      <= wword[AW-1:0];
+			wword_p1      <= wword[WORD_W-1:0];
 			wr_mask_p1    <= wr_mask_eff;
-			wr_data_p1    <= wr_data_eff;
 		end
 	end
-	wire wa_co_unused;
-	generate
-		if (AW > 6) begin : g_wa_csel
-			localparam W_LO = 6;
-			localparam W_HI = AW - W_LO;
-			wire [W_LO-1:0] wa_lo;
-			wire wa_lo_co;
-			wire [W_HI-1:0] wa_hi_0, wa_hi_1;
-			wire wa_co0_unused, wa_co1_unused;
-			am_add #(.W(W_LO)) u_waddr_lo (.a(wrow_w_p1[W_LO-1:0]), .b(wword_p1[W_LO-1:0]), .ci(1'b0), .s(wa_lo), .co(wa_lo_co));
-			am_add #(.W(W_HI)) u_waddr_hi0 (.a(wrow_w_p1[AW-1:W_LO]), .b(wword_p1[AW-1:W_LO]), .ci(1'b0), .s(wa_hi_0), .co(wa_co0_unused));
-			am_add #(.W(W_HI)) u_waddr_hi1 (.a(wrow_w_p1[AW-1:W_LO]), .b(wword_p1[AW-1:W_LO]), .ci(1'b1), .s(wa_hi_1), .co(wa_co1_unused));
-			assign waddr_a = {wa_lo_co ? wa_hi_1 : wa_hi_0, wa_lo};
-			assign wa_co_unused = &{1'b0, wa_co0_unused, wa_co1_unused};
-		end else begin : g_wa_flat
-			am_add #(.W(AW)) u_waddr (.a(wrow_w_p1), .b(wword_p1), .ci(1'b0), .s(waddr_a), .co(wa_co_unused));
-		end
-	endgenerate
-	generate
-		if (AW > 4) begin : g_ra_csel
-			localparam R_LO = AW / 2;
-			localparam R_HI = AW - R_LO;
-			wire [R_LO-1:0] ra_lo;
-			wire ra_lo_co;
-			wire [R_HI-1:0] ra_hi_0, ra_hi_1;
-			wire ra_co0_unused, ra_co1_unused;
-			am_add #(.W(R_LO)) u_raddr_lo  (.a(rrow_w_aw[R_LO-1:0]),  .b(pt_word32[R_LO-1:0]),  .ci(1'b0), .s(ra_lo),   .co(ra_lo_co));
-			am_add #(.W(R_HI)) u_raddr_hi0 (.a(rrow_w_aw[AW-1:R_LO]), .b(pt_word32[AW-1:R_LO]), .ci(1'b0), .s(ra_hi_0), .co(ra_co0_unused));
-			am_add #(.W(R_HI)) u_raddr_hi1 (.a(rrow_w_aw[AW-1:R_LO]), .b(pt_word32[AW-1:R_LO]), .ci(1'b1), .s(ra_hi_1), .co(ra_co1_unused));
-			assign raddr_a = {ra_lo_co ? ra_hi_1 : ra_hi_0, ra_lo};
-			assign ra_co_unused = &{1'b0, ra_co0_unused, ra_co1_unused};
-		end else begin : g_ra_flat
-			am_add #(.W(AW)) u_raddr (.a(rrow_w_aw), .b(pt_word32[AW-1:0]), .ci(1'b0), .s(raddr_a),
-				.co(ra_co_unused));
-		end
-	endgenerate
-	wire [31:0] waddr = {{(32-AW){1'b0}}, waddr_a};
-	wire [31:0] raddr = {{(32-AW){1'b0}}, raddr_a};
-	wire unused_addr = &{1'b0, wword[31:AW], wrow[31:RW], rrow[31:RW], wrow_w32[31:AW], rrow_w32[31:AW], pt_word32[31:AW], WPV_V, wa_co_unused, ra_co_unused};
+	always @(posedge clk)
+		wr_data_p1 <= wr_data_eff;
+
+	wire [MEM_AW-1:0] waddr_a = {wrow_p1, wword_p1};
+	wire [MEM_AW-1:0] raddr_a = {rrow[RW-1:0], {{(WORD_W-7){1'b0}}, pt_word}};
+	wire unused_addr = &{1'b0, wword[31:WORD_W], wrow[31:RW], rrow[31:RW]};
 	wire [31:0] rbank = {24'd0, pt_idx} % NPHYS;
 	reg [11:0] pt_rd_r1_rep;
 	wire pt_rd_r1_a = pt_rd_r1_rep[8];
 	wire pt_rd_r1_b = pt_rd_r1_rep[9];
 	wire pt_rd_r1_c = pt_rd_r1_rep[10];
 	wire pt_rd_r1_d = pt_rd_r1_rep[11];
-`ifndef SYNTH_KINTEX_ULTRASCALE
-	
-`endif
-	reg [AW-1:0] raddr_r;
+	reg [MEM_AW-1:0] raddr_r;
 	(* shreg_extract = "no" *) reg [$clog2(NPHYS)-1:0] rb_r1;
 	reg [$clog2(NPHYS)-1:0] rb_r2_sl [0:15];
 	reg [$clog2(NPHYS)-1:0] rb_r3_sl [0:15];
 	wire [NPHYS*32-1:0] rd_q;
 
-	/* The banks' write port: the vertex warps' exp, or the scrub's zeros (registered for 0-LUT BRAM ADDR, Rule 4). */
+	/* The banks' write port: vertex warps' exp (pos, varyings, hdr 68..70) or scrub zeros. */
 	wire sc_on_raw;
-	wire sc_on_busy, sc_on_ctl_b0, sc_on_ctl_b1, sc_on_ctl_b2, sc_on_ctl_b3, sc_on_ctl_wa;
 	wire [AW-1:0] sc_a;
-	wire scrub_sc, scrub_ctl_b0, scrub_ctl_b1, scrub_ctl_b2, scrub_ctl_b3, scrub_ctl1, scrub_wd;
-`ifdef SYNTH_KINTEX7
-	LUT1 #(.INIT(2'b10)) u_ptsc_sc (.I0(scrub_i),   .O(scrub_sc));
-	LUT1 #(.INIT(2'b10)) u_ptsc_c0 (.I0(scrub_i),   .O(scrub_ctl_b0));
-	LUT1 #(.INIT(2'b10)) u_ptsc_c0b(.I0(scrub_i),   .O(scrub_ctl_b1));
-	LUT1 #(.INIT(2'b10)) u_ptsc_c0c(.I0(scrub_i),   .O(scrub_ctl_b2));
-	LUT1 #(.INIT(2'b10)) u_ptsc_c0d(.I0(scrub_i),   .O(scrub_ctl_b3));
-	LUT1 #(.INIT(2'b10)) u_ptsc_c1 (.I0(scrub_i),   .O(scrub_ctl1));
-	LUT1 #(.INIT(2'b10)) u_ptsc_wd (.I0(scrub_i),   .O(scrub_wd));
-	LUT1 #(.INIT(2'b10)) u_ptsn_bs (.I0(sc_on_raw), .O(sc_on_busy));
-	LUT1 #(.INIT(2'b10)) u_ptsn_c0 (.I0(sc_on_raw), .O(sc_on_ctl_b0));
-	LUT1 #(.INIT(2'b10)) u_ptsn_c1 (.I0(sc_on_raw), .O(sc_on_ctl_b1));
-	LUT1 #(.INIT(2'b10)) u_ptsn_c2 (.I0(sc_on_raw), .O(sc_on_ctl_b2));
-	LUT1 #(.INIT(2'b10)) u_ptsn_c3 (.I0(sc_on_raw), .O(sc_on_ctl_b3));
-	LUT1 #(.INIT(2'b10)) u_ptsn_cw (.I0(sc_on_raw), .O(sc_on_ctl_wa));
-`elsif SYNTH_KINTEX_ULTRASCALE
-	assign scrub_sc = scrub_i;
-	assign scrub_ctl_b0 = scrub_i;
-	assign scrub_ctl_b1 = scrub_i;
-	assign scrub_ctl_b2 = scrub_i;
-	assign scrub_ctl_b3 = scrub_i;
-	assign scrub_ctl1 = scrub_i;
-	assign scrub_wd = scrub_i;
-	assign sc_on_busy = sc_on_raw;
-	assign sc_on_ctl_b0 = sc_on_raw;
-	assign sc_on_ctl_b1 = sc_on_raw;
-	assign sc_on_ctl_b2 = sc_on_raw;
-	assign sc_on_ctl_b3 = sc_on_raw;
-	assign sc_on_ctl_wa = sc_on_raw;
-`else
-	assign scrub_sc     = scrub_i;
-	assign scrub_ctl_b0 = scrub_i;
-	assign scrub_ctl_b1 = scrub_i;
-	assign scrub_ctl_b2 = scrub_i;
-	assign scrub_ctl_b3 = scrub_i;
-	assign scrub_ctl1   = scrub_i;
-	assign scrub_wd     = scrub_i;
-	assign sc_on_busy   = sc_on_raw;
-	assign sc_on_ctl_b0 = sc_on_raw;
-	assign sc_on_ctl_b1 = sc_on_raw;
-	assign sc_on_ctl_b2 = sc_on_raw;
-	assign sc_on_ctl_b3 = sc_on_raw;
-	assign sc_on_ctl_wa = sc_on_raw;
-`endif
-	assign sc_on = sc_on_ctl_b0;
+	assign sc_on = sc_on_raw;
 
 	atg_su_scrub #(.DEPTH(DEPTH), .AW(AW)) sc (
-		.clk(clk), .rst_n(rst_n), .start(scrub_sc), .on(sc_on_raw), .a(sc_a)
+		.clk(clk), .rst_n(rst_n), .start(scrub_i), .on(sc_on_raw), .a(sc_a)
 	);
 
-	wire [AW-1:0] sc_a_next;
-	wire sc_a_co_unused;
-	am_add #(.W(AW)) u_sc_a_next (.a(sc_a), .b({AW{1'b0}}), .ci(1'b1), .s(sc_a_next), .co(sc_a_co_unused));
+	reg [RW-1:0]     sc_row_r;
+	reg [WORD_W-1:0] sc_word_r;
+	wire [RW-1:0]     sc_row_next;
+	wire [WORD_W-1:0] sc_word_next;
+	wire sc_row_co_unused, sc_word_co_unused;
+	am_add #(.W(RW))     u_sc_row_next  (.a(sc_row_r),  .b({RW{1'b0}}),     .ci(1'b1), .s(sc_row_next),  .co(sc_row_co_unused));
+	am_add #(.W(WORD_W)) u_sc_word_next (.a(sc_word_r), .b({WORD_W{1'b0}}), .ci(1'b1), .s(sc_word_next), .co(sc_word_co_unused));
+	wire sc_word_last = ({{(32-WORD_W){1'b0}}, sc_word_r} == WPV - 1);
 
-	assign scrub_busy = sc_on_busy;
+	assign scrub_busy = sc_on_raw;
 	reg [NPHYS-1:0] m_we_b0, m_we_b1, m_we_b2, m_we_b3;
-	reg [AW-1:0] m_wa_r;
+	reg [MEM_AW-1:0] m_wa_r;
 	wire [NPHYS*32-1:0] m_wd_r;
 	wire sc_last_w = ({{(32-AW){1'b0}}, sc_a} == DEPTH - 1);
 	always @(posedge clk or posedge rst_p) begin
@@ -351,34 +245,46 @@ module atg_su_pt #(
 			m_we_b2 <= {NPHYS{1'b0}};
 			m_we_b3 <= {NPHYS{1'b0}};
 		end else begin
-			if (scrub_ctl_b0)     m_we_b0 <= {NPHYS{1'b1}};
-			else if (sc_on_ctl_b0) m_we_b0 <= sc_last_w ? {NPHYS{1'b0}} : {NPHYS{1'b1}};
-			else                   m_we_b0 <= wr_bram_p1 ? wr_mask_p1 : {NPHYS{1'b0}};
+			if (scrub_i)         m_we_b0 <= {NPHYS{1'b1}};
+			else if (sc_on_raw)  m_we_b0 <= sc_last_w ? {NPHYS{1'b0}} : {NPHYS{1'b1}};
+			else                 m_we_b0 <= wr_p1 ? wr_mask_p1 : {NPHYS{1'b0}};
 
-			if (scrub_ctl_b1)     m_we_b1 <= {NPHYS{1'b1}};
-			else if (sc_on_ctl_b1) m_we_b1 <= sc_last_w ? {NPHYS{1'b0}} : {NPHYS{1'b1}};
-			else                   m_we_b1 <= wr_bram_p1 ? wr_mask_p1 : {NPHYS{1'b0}};
+			if (scrub_i)         m_we_b1 <= {NPHYS{1'b1}};
+			else if (sc_on_raw)  m_we_b1 <= sc_last_w ? {NPHYS{1'b0}} : {NPHYS{1'b1}};
+			else                 m_we_b1 <= wr_p1 ? wr_mask_p1 : {NPHYS{1'b0}};
 
-			if (scrub_ctl_b2)     m_we_b2 <= {NPHYS{1'b1}};
-			else if (sc_on_ctl_b2) m_we_b2 <= sc_last_w ? {NPHYS{1'b0}} : {NPHYS{1'b1}};
-			else                   m_we_b2 <= wr_bram_p1 ? wr_mask_p1 : {NPHYS{1'b0}};
+			if (scrub_i)         m_we_b2 <= {NPHYS{1'b1}};
+			else if (sc_on_raw)  m_we_b2 <= sc_last_w ? {NPHYS{1'b0}} : {NPHYS{1'b1}};
+			else                 m_we_b2 <= wr_p1 ? wr_mask_p1 : {NPHYS{1'b0}};
 
-			if (scrub_ctl_b3)     m_we_b3 <= {NPHYS{1'b1}};
-			else if (sc_on_ctl_b3) m_we_b3 <= sc_last_w ? {NPHYS{1'b0}} : {NPHYS{1'b1}};
-			else                   m_we_b3 <= wr_bram_p1 ? wr_mask_p1 : {NPHYS{1'b0}};
+			if (scrub_i)         m_we_b3 <= {NPHYS{1'b1}};
+			else if (sc_on_raw)  m_we_b3 <= sc_last_w ? {NPHYS{1'b0}} : {NPHYS{1'b1}};
+			else                 m_we_b3 <= wr_p1 ? wr_mask_p1 : {NPHYS{1'b0}};
 		end
 	end
 
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
-			m_wa_r <= {AW{1'b0}};
-		end else if (scrub_ctl1) begin
-			m_wa_r <= {AW{1'b0}};
-		end else if (sc_on_ctl_wa) begin
-			if (!sc_last_w)
-				m_wa_r <= sc_a_next;
+			m_wa_r    <= {MEM_AW{1'b0}};
+			sc_row_r  <= {RW{1'b0}};
+			sc_word_r <= {WORD_W{1'b0}};
+		end else if (scrub_i) begin
+			m_wa_r    <= {MEM_AW{1'b0}};
+			sc_row_r  <= {RW{1'b0}};
+			sc_word_r <= {WORD_W{1'b0}};
+		end else if (sc_on_raw) begin
+			if (!sc_last_w) begin
+				if (sc_word_last) begin
+					sc_row_r  <= sc_row_next;
+					sc_word_r <= {WORD_W{1'b0}};
+					m_wa_r    <= {sc_row_next, {WORD_W{1'b0}}};
+				end else begin
+					sc_word_r <= sc_word_next;
+					m_wa_r    <= {sc_row_r, sc_word_next};
+				end
+			end
 		end else begin
-			m_wa_r <= waddr[AW-1:0];
+			m_wa_r <= waddr_a;
 		end
 	end
 
@@ -387,26 +293,18 @@ module atg_su_pt #(
 	for (b = 0; b < NPHYS; b = b + 1) begin : g_bank
 		for (gbh = 0; gbh < 4; gbh = gbh + 1) begin : g_wd_byte
 			(* shreg_extract = "no" *) reg [7:0] m_wd_b;
-			wire wd_zero_b = (scrub_wd || sc_on_raw);
-			always @(posedge clk or posedge rst_p) begin
-				if (rst_p)
-					m_wd_b <= 8'd0;
-				else if (wd_zero_b)
+			wire wd_zero_b = (scrub_i || sc_on_raw);
+			always @(posedge clk) begin
+				if (wd_zero_b)
 					m_wd_b <= 8'd0;
 				else
 					m_wd_b <= wr_data_p1[b*32 + gbh*8 +: 8];
 			end
 			assign m_wd_r[b*32 + gbh*8 +: 8] = m_wd_b;
 		end
-		(* ram_style = "block" *) reg [31:0] m [0:DEPTH-1];
+		(* ram_style = "block" *) reg [31:0] m [0:MEM_DEPTH-1];
 		reg [31:0] rd_q_b;
-`ifndef SYNTH_KINTEX_ULTRASCALE
-		
-`endif
 		reg [31:0] rd_q_pipe_b;
-`ifndef SYNTH_KINTEX_ULTRASCALE
-		
-`endif
 		wire pt_rd_b = pt_rd_r1_rep[(b * 8) / NPHYS];
 		always @(posedge clk) begin
 			if (m_we_b0[b])
@@ -437,70 +335,45 @@ module atg_su_pt #(
 	end
 	endgenerate
 
-	/* Per-bank distributed RAM and valid bits for PT words 68 (LAYER), 69 (VIEWPORT_INDEX), 70 (PRIMITIVE_ID). */
-	localparam HDR_BW    = $clog2(NPHYS);
-	localparam HDR_AW    = RW + 2;
-	localparam HDR_DEPTH = (1 << HDR_AW);
+	/* Valid bits for PT header words 68 (LAYER), 69 (VIEWPORT_INDEX), 70 (PRIMITIVE_ID) stored in main BRAM. */
 	reg [PT_ENTRIES-1:0] hdr_vld_layer;
 	reg [PT_ENTRIES-1:0] hdr_vld_vp;
 	reg [PT_ENTRIES-1:0] hdr_vld_prim;
 	wire [1:0] rd_hdr_sel_c = (pt_word == 7'd68) ? 2'd1 :
 	                          (pt_word == 7'd69) ? 2'd2 :
 	                          (pt_word == 7'd70) ? 2'd3 : 2'd0;
-	reg [1:0] rd_hdr_sel_r1, rd_hdr_sel_r2, rd_hdr_sel_r3;
+	reg [1:0] rd_hdr_sel_r1;
 	reg [PT_IW-1:0] rd_hdr_idx_r1;
-	reg [31:0] rd_hdr_dat_r2, rd_hdr_dat_r3;
+	reg rd_hdr_mask_r2, rd_hdr_mask_r3;
 
-	wire [NPHYS*32-1:0] hdr_rd_q;
-	wire [HDR_AW-1:0]   hdr_waddr = {wrow_p1, wr_hdr_sel_p1};
-	wire [HDR_AW-1:0]   hdr_raddr = {rd_hdr_idx_r1[PT_IW-1:HDR_BW], rd_hdr_sel_r1};
-	genvar hb;
-	generate
-	for (hb = 0; hb < NPHYS; hb = hb + 1) begin : g_hdr_bank
-		(* ram_style = "distributed" *) reg [31:0] hdr_ram [0:HDR_DEPTH-1];
-		wire hdr_we_b = (wr_hdr_sel_p1 != 2'd0) && wr_mask_p1[hb];
-		always @(posedge clk) begin
-			if (hdr_we_b)
-				hdr_ram[hdr_waddr] <= wr_data_p1[hb*32 +: 32];
-		end
-		assign hdr_rd_q[hb*32 +: 32] = hdr_ram[hdr_raddr];
-	end
-	endgenerate
 	wire rd_hdr_vld_r1 = (rd_hdr_sel_r1 == 2'd1) ? hdr_vld_layer[rd_hdr_idx_r1] :
 	                     (rd_hdr_sel_r1 == 2'd2) ? hdr_vld_vp[rd_hdr_idx_r1] :
 	                                               hdr_vld_prim[rd_hdr_idx_r1];
-	wire [31:0] rd_hdr_word_r1 = hdr_rd_q[rd_hdr_idx_r1[HDR_BW-1:0]*32 +: 32];
 
-	wire pt_rd_0 = pt_rd;
-	wire pt_rd_1 = pt_rd;
-	wire pt_rd_2 = pt_rd;
 	integer grs;
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
-			pt_rd_r1_rep  <= 12'd0;
-			raddr_r       <= {AW{1'b0}};
-			rb_r1         <= {$clog2(NPHYS){1'b0}};
-			rd_hdr_sel_r1 <= 2'd0;
-			rd_hdr_sel_r2 <= 2'd0;
-			rd_hdr_sel_r3 <= 2'd0;
-			rd_hdr_idx_r1 <= {PT_IW{1'b0}};
-			rd_hdr_dat_r2 <= 32'd0;
-			rd_hdr_dat_r3 <= 32'd0;
+			pt_rd_r1_rep   <= 12'd0;
+			raddr_r        <= {MEM_AW{1'b0}};
+			rb_r1          <= {$clog2(NPHYS){1'b0}};
+			rd_hdr_sel_r1  <= 2'd0;
+			rd_hdr_idx_r1  <= {PT_IW{1'b0}};
+			rd_hdr_mask_r2 <= 1'b1;
+			rd_hdr_mask_r3 <= 1'b1;
 			for (grs = 0; grs < 16; grs = grs + 1) begin
 				rb_r2_sl[grs] <= {$clog2(NPHYS){1'b0}};
 				rb_r3_sl[grs] <= {$clog2(NPHYS){1'b0}};
 			end
 		end else begin
-			pt_rd_r1_rep <= {12{pt_rd_0}};
-			if (pt_rd_1) begin
-				raddr_r       <= raddr[AW-1:0];
+			pt_rd_r1_rep <= {12{pt_rd}};
+			if (pt_rd) begin
+				raddr_r       <= raddr_a;
+				rb_r1         <= rbank[$clog2(NPHYS)-1:0];
 				rd_hdr_sel_r1 <= rd_hdr_sel_c;
 				rd_hdr_idx_r1 <= pt_idx[PT_IW-1:0];
 			end
-			if (pt_rd_2) rb_r1   <= rbank[$clog2(NPHYS)-1:0];
 			if (pt_rd_r1_a) begin
-				rd_hdr_sel_r2 <= rd_hdr_sel_r1;
-				rd_hdr_dat_r2 <= rd_hdr_vld_r1 ? rd_hdr_word_r1 : 32'd0;
+				rd_hdr_mask_r2 <= (rd_hdr_sel_r1 == 2'd0) || rd_hdr_vld_r1;
 				for (grs = 0; grs < 4; grs = grs + 1)
 					rb_r2_sl[grs] <= rb_r1;
 			end
@@ -516,13 +389,12 @@ module atg_su_pt #(
 				for (grs = 12; grs < 16; grs = grs + 1)
 					rb_r2_sl[grs] <= rb_r1;
 			end
-			rd_hdr_sel_r3 <= rd_hdr_sel_r2;
-			rd_hdr_dat_r3 <= rd_hdr_dat_r2;
+			rd_hdr_mask_r3 <= rd_hdr_mask_r2;
 			for (grs = 0; grs < 16; grs = grs + 1)
 				rb_r3_sl[grs] <= rb_r2_sl[grs];
 		end
 	end
-	assign pt_rdata = (rd_hdr_sel_r3 != 2'd0) ? rd_hdr_dat_r3 : pt_rdata_nxt;
+	assign pt_rdata = rd_hdr_mask_r3 ? pt_rdata_nxt : 32'd0;
 
 	/* ---- The allocator. */
 	reg [NB*6-1:0] cnt;	/* entries in use, 0..32 */
@@ -726,10 +598,10 @@ module atg_su_pt #(
 		end
 	end
 
-	wire unused_ok = &{1'b0, waddr, raddr, rbank, pt_free_idx, x_valid, x_warp, x_grp, x_b, x_mask, x_info, x_uop,
+	wire unused_ok = &{1'b0, rbank, pt_free_idx, x_valid, x_warp, x_grp, x_b, x_mask, x_info, x_uop,
 		pt_exp_valid, pt_exp_end, pt_exp_blk, pt_exp_grp, pt_exp_word, pt_exp_mask, pt_exp_data,
-		pt_warp, wc_end, wc_warp, tv_bo_unused, is_pos, is_var, is_hdr, wr_p1,
-		sc_a_co_unused, pop32_co_unused, pop32_dec_co_unused, cnt_dec_bo_unused};
+		pt_warp, wc_end, wc_warp, tv_bo_unused, is_pos, is_var, is_hdr, unused_addr,
+		sc_row_co_unused, sc_word_co_unused, pop32_co_unused, pop32_dec_co_unused, cnt_dec_bo_unused};
 endmodule
 
 module atg_su_pt_pop4 (

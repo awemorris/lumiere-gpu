@@ -104,14 +104,50 @@ module atg_su_pk_tb;
 	reg [NPHYS-1:0] want_ms [0:NV+ND-1];
 	integer err_s, ns_out, is, ts;
 
-	/* NPHYS 4: the low 4 lanes. */
+	/* NPHYS 4: the low 4 lanes, plus board-shape PACKED=0 SHORT_LAT=9. */
 	localparam DW4 = 4 * 32;
+	localparam LAT_B = 9;
 	wire r1_4, v1_4, rs_p4, rs_f4, vs_p4, vs_f4;
 	wire [1:0] w1_4, ws_p4, ws_f4;
 	wire [2:0] g1_4, gs_p4, gs_f4;
 	wire [6:0] rd1_4, rds_p4, rds_f4;
 	wire [DW4-1:0] d1_4, ds_p4, ds_f4;
 	wire [3:0] m1_4, ms_p4, ms_f4;
+	wire r0_b, v0_b;
+	wire [7:0] vrep0_b;
+	wire [1:0] w0_b;
+	wire [2:0] g0_b;
+	wire [6:0] rd0_b;
+	wire [DW4-1:0] d0_b;
+	wire [3:0] m0_b;
+	atg_su_pk #(.NPHYS(4), .NWARPS(2), .WARP_W(2), .GRP_W(3), .SHORT_LAT(LAT_B), .PACKED(0)) pk0_board (
+		.clk(clk), .rst_n(rst_n), .x_valid(x_valid), .x_warp(2'd1), .x_grp(3'd5),
+		.x_last(1'b1), .x_sbe(3'd7), .x_pc(16'd0), .x_uop(x_uop), .x_a(x_a[DW4-1:0]),
+		.x_b(x_b[DW4-1:0]), .x_c(x_c[DW4-1:0]), .x_mask({x_mask[NPHYS +: 4], x_mask[3:0]}),
+		.x_info(32'd0), .x_ready(r0_b),
+		.s_valid(v0_b), .s_valid_rep(vrep0_b), .s_warp(w0_b), .s_grp(g0_b), .s_rd(rd0_b),
+		.s_data(d0_b), .s_lanes(m0_b)
+	);
+	integer n_out_b, t_b;
+	initial n_out_b = 0;
+	always @(posedge clk) begin
+		if (rst_n && v0_b) begin
+			if (vrep0_b !== 8'hFF || rd0_b !== n_out_b % 63 || m0_b !== want_m[n_out_b][3:0] ||
+			    w0_b !== 2'd1 || g0_b !== 3'd5 || !r0_b) begin
+				if (err_4 < 10)
+					$display("FAIL atg_su_pk: board PACKED=0 vector %0d fields", n_out_b);
+				err_4 = err_4 + 1;
+			end
+			for (t_b = 0; t_b < 4; t_b = t_b + 1)
+				if (want_m[n_out_b][t_b] && want_op[n_out_b] >= 4'd13 && d0_b[t_b*32 +: 32] !== want[n_out_b]) begin
+					if (err_4 < 10)
+						$display("FAIL atg_su_pk: board PACKED=0 vector %0d op %0d: %h want %h",
+							n_out_b, want_op[n_out_b], d0_b[t_b*32 +: 32], want[n_out_b]);
+					err_4 = err_4 + 1;
+				end
+			n_out_b = n_out_b + 1;
+		end
+	end
 	atg_su_pk #(.NPHYS(4), .GRP_W(3), .SHORT_LAT(LAT), .PACKED(1)) pk1_4 (
 		.clk(clk), .rst_n(rst_n), .x_valid(x_valid), .x_warp(2'd2), .x_grp(3'd5),
 		.x_last(1'b1), .x_sbe(3'd7), .x_pc(16'd0), .x_uop(x_uop), .x_a(x_a[DW4-1:0]),
@@ -294,13 +330,13 @@ module atg_su_pk_tb;
 		@(negedge clk);
 		x_valid = 1'b0;
 		wait (!xs_valid);
-		repeat (LAT + 3) @(posedge clk);
+		repeat (LAT_B + 3) @(posedge clk);
 		if (ns_out != NV + ND) begin
 			$display("FAIL atg_su_pk: %0d shared results for %0d groups", ns_out, NV + ND);
 			err_s = err_s + 1;
 		end
-		if (n_out != NV) begin
-			$display("FAIL atg_su_pk: %0d results for %0d groups", n_out, NV);
+		if (n_out != NV || n_out_b != NV) begin
+			$display("FAIL atg_su_pk: %0d/%0d results for %0d groups", n_out, n_out_b, NV);
 			err_p = err_p + 1;
 		end
 		if (err_p == 0) $display("PASS atg_su_pk.pack");

@@ -45,6 +45,7 @@ module atg_tu_filter #(
 	/* Nearest, one pass only (no bilinear, no mip or 3D linear passes):
 	 * the sums are texel 0's bytes (atg_tu_fsum's and atg_tu_fpre's NEAREST). */
 	parameter NEAREST_ONLY = 0,
+	parameter ONE_TAP = 0,
 	parameter ENABLE_SAMPLER_MINMAX = 0
 ) (
 	input wire clk,
@@ -539,10 +540,10 @@ module atg_tu_filter #(
 				(w5_ch[gc][16:0]  != 17'd0) && (wp5 != 17'd0)
 			};
 			wire mm_is_min5 = (rm_p[5] == 2'd1);
-			wire [7:0] mb0 = mm_act[0] ? by5[gc*32 + 0  +: 8] : (mm_is_min5 ? 8'hFF : 8'h00);
-			wire [7:0] mb1 = mm_act[1] ? by5[gc*32 + 8  +: 8] : (mm_is_min5 ? 8'hFF : 8'h00);
-			wire [7:0] mb2 = mm_act[2] ? by5[gc*32 + 16 +: 8] : (mm_is_min5 ? 8'hFF : 8'h00);
-			wire [7:0] mb3 = mm_act[3] ? by5[gc*32 + 24 +: 8] : (mm_is_min5 ? 8'hFF : 8'h00);
+			wire [7:0] mb0 = mm_act[0] ? by5_ch[gc][0  +: 8] : (mm_is_min5 ? 8'hFF : 8'h00);
+			wire [7:0] mb1 = mm_act[1] ? by5_ch[gc][8  +: 8] : (mm_is_min5 ? 8'hFF : 8'h00);
+			wire [7:0] mb2 = mm_act[2] ? by5_ch[gc][16 +: 8] : (mm_is_min5 ? 8'hFF : 8'h00);
+			wire [7:0] mb3 = mm_act[3] ? by5_ch[gc][24 +: 8] : (mm_is_min5 ? 8'hFF : 8'h00);
 			wire [7:0] m01 = mm_is_min5 ? ((mb0 < mb1) ? mb0 : mb1) : ((mb0 > mb1) ? mb0 : mb1);
 			wire [7:0] m23 = mm_is_min5 ? ((mb2 < mb3) ? mb2 : mb3) : ((mb2 > mb3) ? mb2 : mb3);
 			wire [7:0] m03 = mm_is_min5 ? ((m01 < m23) ? m01 : m23) : ((m01 > m23) ? m01 : m23);
@@ -828,6 +829,7 @@ module atg_tu_filter #(
 	/* Nearest, one pass only (no bilinear, no mip or 3D linear passes):
 	 * the sums are texel 0's bytes (atg_tu_fsum's and atg_tu_fpre's NEAREST). */
 	parameter NEAREST_ONLY = 0,
+	parameter ONE_TAP = 0,
 	parameter ENABLE_SAMPLER_MINMAX = 0
 ) (
 	input wire clk,
@@ -853,7 +855,9 @@ module atg_tu_filter #(
 	output wire tr_last
 );
 	localparam IDLE = 1'b0, RUN = 1'b1;
-	integer i, i_b, i_c, c, t;	/* i, i_b, i_c: one per always block */
+	localparam integer NT = (ONE_TAP != 0) ? 1 : 4;
+	localparam integer LTW = NT * 32;
+	integer i, i_b, i_c, i_tx, c;	/* i, i_b, i_c, i_tx: one per always block */
 
 	/* RGB565 as RGBA8 (for the filtered operations). */
 	function [31:0] x565;
@@ -886,7 +890,7 @@ module atg_tu_filter #(
 
 	reg st;
 	reg [1:0] k;
-	(* extract_reset = "no" *) reg [511:0] tx;
+	(* extract_reset = "no" *) reg [4*LTW-1:0] tx;
 	(* extract_reset = "no" *) reg [127:0] wts;
 	(* extract_reset = "no" *) reg [3:0] mask;
 	(* extract_reset = "no" *) reg [49:0] ctl;
@@ -951,10 +955,24 @@ module atg_tu_filter #(
 
 	/* The pass's fields are taken in every cycle of tc_ready (the enables
 	 * do not wait for tc_valid; a cycle without one goes to IDLE). */
+	generate
+	if (ONE_TAP == 0) begin : g_tx_full
+		always @(posedge clk) begin
+			for (i_tx = 0; i_tx < 32; i_tx = i_tx + 1)
+				if (rdy)
+					tx[i_tx*16 +: 16] <= tc_texels[i_tx*16 +: 16];
+		end
+	end else begin : g_tx_one
+		always @(posedge clk) begin
+			for (i_tx = 0; i_tx < 4; i_tx = i_tx + 1)
+				if (rdy) begin
+					tx[i_tx*32 +: 16]      <= tc_texels[i_tx*128 +: 16];
+					tx[i_tx*32 + 16 +: 16] <= tc_texels[i_tx*128 + 16 +: 16];
+				end
+		end
+	end
+	endgenerate
 	always @(posedge clk) begin
-		for (i = 0; i < 32; i = i + 1)
-			if (rdy)
-				tx[i*16 +: 16] <= tc_texels[i*16 +: 16];
 		for (i = 0; i < 8; i = i + 1)
 			if (rdy)
 				wts[i*16 +: 16] <= tc_wts[i*16 +: 16];
@@ -975,27 +993,36 @@ module atg_tu_filter #(
 	wire issue = st == RUN;
 
 	/* ---- P1: lane k (RGB565, R8 and R8G8 as RGBA8) ---- */
-	wire [1:0] k_tx [0:7];
+	wire [1:0] k_tx [0:2*NT-1];
 	wire [1:0] k_wv [0:3];
-	wire [127:0] lraw;
+	wire [LTW-1:0] lraw;
 	wire [7:0] vkf = ctl[34:27];
 	wire is_r8_base = (vkf == 8'h10);
 	wire is_rg8_base = (vkf == 8'h18);
-	wire [3:0] ctl19_lo = {4{ctl[19]}};
-	wire [3:0] ctl19_hi = {4{ctl[19]}};
-	wire [3:0] is_r8_lo = {4{is_r8_base}};
-	wire [3:0] is_r8_hi = {4{is_r8_base}};
-	wire [3:0] is_rg8_hi = {4{is_rg8_base}};
-	wire [127:0] lt0;
+	wire [NT-1:0] ctl19_lo = {NT{ctl[19]}};
+	wire [NT-1:0] ctl19_hi = {NT{ctl[19]}};
+	wire [NT-1:0] is_r8_lo = {NT{is_r8_base}};
+	wire [NT-1:0] is_r8_hi = {NT{is_r8_base}};
+	wire [NT-1:0] is_rg8_hi = {NT{is_rg8_base}};
+	wire [LTW-1:0] lt0;
 
 	genvar gs;
 	generate
-	for (gs = 0; gs < 8; gs = gs + 1) begin : g_lraw
-		assign k_tx[gs] = k;
-		assign lraw[gs*16 +: 16] = tx[{k_tx[gs], gs[2:0], 4'd0} +: 16];
+	if (ONE_TAP == 0) begin : g_lraw_full
+		for (gs = 0; gs < 8; gs = gs + 1) begin : g_lraw
+			assign k_tx[gs] = k;
+			assign lraw[gs*16 +: 16] = tx[{k_tx[gs], gs[2:0], 4'd0} +: 16];
+		end
+	end else begin : g_lraw_one
+		for (gs = 0; gs < 2; gs = gs + 1) begin : g_lraw
+			assign k_tx[gs] = k;
+			assign lraw[gs*16 +: 16] = tx[{k_tx[gs], gs[0], 4'd0} +: 16];
+		end
 	end
-	for (gs = 0; gs < 4; gs = gs + 1) begin : g_lt0
+	for (gs = 0; gs < 4; gs = gs + 1) begin : g_kwv
 		assign k_wv[gs] = k;
+	end
+	for (gs = 0; gs < NT; gs = gs + 1) begin : g_lt0
 		wire [31:0] w565 = x565(lraw[gs*32 +: 16]);
 		assign lt0[gs*32 +: 16] = ctl19_lo[gs] ? w565[15:0] :
 			is_r8_lo[gs] ? {8'd0, lraw[gs*32 +: 8]} : lraw[gs*32 +: 16];
@@ -1005,7 +1032,7 @@ module atg_tu_filter #(
 	endgenerate
 
 	reg v1;
-	(* extract_reset = "no", shreg_extract = "no" *) reg [127:0] lt1;
+	(* extract_reset = "no", shreg_extract = "no" *) reg [LTW-1:0] lt1;
 	(* extract_reset = "no", shreg_extract = "no" *) reg [15:0] r565_1;
 	(* extract_reset = "no", shreg_extract = "no" *) reg [31:0] wl1, vw1;
 	(* extract_reset = "no", shreg_extract = "no" *) reg [49:0] ctl1;
@@ -1026,20 +1053,42 @@ module atg_tu_filter #(
 	end
 
 	/* ---- The fields that go along: P1 → P20 ---- */
-	/* {lt, r565, vw, ctl, mk, fin, last, k, tag}: 128 + 16 + 32 + 50 + 3 + 2 + 16 */
-	localparam DW = 247;
+	/* {lt, r565, vw, ctl, mk, fin, last, k, tag}: LTW + 16 + 32 + 50 + 3 + 2 + 16 */
+	localparam integer DL_TAG = 0;
+	localparam integer DL_K   = 16;
+	localparam integer DL_LST = 18;
+	localparam integer DL_FIN = 19;
+	localparam integer DL_MK  = 20;
+	localparam integer DL_CTL = 21;
+	localparam integer DL_VW  = 71;
+	localparam integer DL_565 = 103;
+	localparam integer DL_LT  = 119;
+	localparam integer DW     = DL_LT + LTW;
 	wire [DW-1:0] d1 = {lt1, r565_1, vw1, ctl1, mk1, fin1, last1, k1, tag1};
 	(* extract_reset = "no" *) reg [DW-1:0] dl [2:20];
-	(* extract_reset = "no" *) reg [7:0] ctl19_c13;
-	(* extract_reset = "no" *) reg [3:0] dl_c13_18_r;
 	reg [20:2] vd;
 	always @(posedge clk) begin
 		dl[2] <= d1;
 		for (i = 3; i <= 20; i = i + 1)
 			dl[i] <= dl[i - 1];
-		dl_c13_18_r <= {4{dl[17][34]}};
-		ctl19_c13 <= {8{dl[19][34]}};
 	end
+	wire [3:0] dl_c13_18_w;
+	wire [7:0] ctl19_c13_w;
+	generate
+	if (ONE_TAP == 0) begin : g_c13_full
+		(* extract_reset = "no" *) reg [7:0] ctl19_c13;
+		(* extract_reset = "no" *) reg [3:0] dl_c13_18_r;
+		always @(posedge clk) begin
+			dl_c13_18_r <= {4{dl[17][DL_CTL + 13]}};
+			ctl19_c13 <= {8{dl[19][DL_CTL + 13]}};
+		end
+		assign dl_c13_18_w = dl_c13_18_r;
+		assign ctl19_c13_w = ctl19_c13;
+	end else begin : g_c13_one
+		assign dl_c13_18_w = 4'd0;
+		assign ctl19_c13_w = 8'd0;
+	end
+	endgenerate
 	always @(posedge clk or posedge rst_inv) begin
 		if (rst_inv) begin
 			v1 <= 1'b0;
@@ -1052,16 +1101,29 @@ module atg_tu_filter #(
 			vd <= {vd[19:2], v1};
 		end
 	end
-	wire [49:0] ctl3 = dl[3][70:21], ctl4 = dl[4][70:21], ctl13 = dl[13][70:21];
-	wire [49:0] ctl16 = dl[16][70:21], ctl20 = dl[20][70:21];
-	wire [127:0] lt4 = dl[4][246:119], lt16 = dl[16][246:119], lt20 = dl[20][246:119];
-	wire [15:0] r565_16 = dl[16][118:103];
-	wire [31:0] vw20 = dl[20][102:71];
-	wire [1:0] k12 = dl[12][17:16], k13 = dl[13][17:16];
+	wire [49:0] ctl3 = dl[3][DL_CTL +: 50], ctl4 = dl[4][DL_CTL +: 50], ctl13 = dl[13][DL_CTL +: 50];
+	wire [49:0] ctl16 = dl[16][DL_CTL +: 50], ctl20 = dl[20][DL_CTL +: 50];
+	wire [LTW-1:0] lt4 = dl[4][DL_LT +: LTW], lt16 = dl[16][DL_LT +: LTW];
+	wire [LTW-1:0] lt18 = dl[18][DL_LT +: LTW], lt20 = dl[20][DL_LT +: LTW];
+	wire [15:0] r565_16 = dl[16][DL_565 +: 16];
+	wire [31:0] vw20 = dl[20][DL_VW +: 32];
+	wire [1:0] k12 = dl[12][DL_K +: 2], k13 = dl[13][DL_K +: 2];
 	wire v12 = vd[12], v13 = vd[13];
-	wire mk20 = dl[20][20], fin20_d = dl[20][19], last20_d = dl[20][18];
-	wire [1:0] k20_d = dl[20][17:16];
-	wire [15:0] tag20_d = dl[20][15:0];
+	wire mk20 = dl[20][DL_MK], fin20_d = dl[20][DL_FIN], last20_d = dl[20][DL_LST];
+	wire [1:0] k20_d = dl[20][DL_K +: 2];
+	wire [15:0] tag20_d = dl[20][DL_TAG +: 16];
+
+	wire [127:0] lt1_full;
+	wire [127:0] lt18_full;
+	generate
+	if (ONE_TAP != 0) begin : g_lt_pad
+		assign lt1_full  = {96'd0, lt1};
+		assign lt18_full = {96'd0, lt18};
+	end else begin : g_lt_full
+		assign lt1_full  = lt1;
+		assign lt18_full = lt18;
+	end
+	endgenerate
 
 	/* ---- P1 → P5: Dref, the compares, the weights (atg_tu_fpre) ---- */
 	wire [3:0] ok;	/* P4 */
@@ -1069,35 +1131,68 @@ module atg_tu_filter #(
 	wire [16:0] wp5;
 	wire [31:0] fa5;
 
-	atg_tu_fpre #(.NEAREST(NEAREST_ONLY)) pre (
-		.clk(clk), .rst_n(rst_n), .i_vw(vw1), .i_lt(lt1), .i_wl(wl1), .i_bil(ENABLE_BILINEAR ? ctl1[0] : 1'b0), .i_p17(ctl1[17]),
+	atg_tu_fpre #(.NEAREST(NEAREST_ONLY), .ONE_TAP(ONE_TAP)) pre (
+		.clk(clk), .rst_n(rst_n), .i_vw(vw1), .i_lt(lt1_full), .i_wl(wl1), .i_bil(ENABLE_BILINEAR ? ctl1[0] : 1'b0), .i_p17(ctl1[17]),
 		.i_p18(ctl1[18]), .i_d32(ctl1[1]), .i_d16(ctl1[34:27] == 8'h70), .i_op(ctl1[12:10]),
 		.o_ok(ok), .o_w(w5), .o_wp(wp5), .o_fa(fa5)
 	);
 
 	/* ---- P4 → P5: the compares; the channels' bytes ---- */
-	reg [127:0] by;	/* channel c, texel t: by[(c*4 + t)*8 +: 8] */
-	reg [31:0] tw4;
-	always @(*) begin
-		for (c = 0; c < 4; c = c + 1)
-			for (t = 0; t < 4; t = t + 1) begin
-				tw4 = lt4[t*32 +: 32];
+	wire [31:0] by5_ch [0:3];
+	wire [3:0] ok5_w;
+	genvar gb_ch;
+	generate
+	if (ONE_TAP == 0) begin : g_by_full
+		reg [127:0] by;	/* channel c, texel t: by[(c*4 + t)*8 +: 8] */
+		reg [31:0] tw4;
+		integer t;
+		always @(*) begin
+			for (c = 0; c < 4; c = c + 1)
+				for (t = 0; t < 4; t = t + 1) begin
+					tw4 = lt4[t*32 +: 32];
+					if (ctl4[9])
+						/* (pass, 0, 0, 1) as bytes */
+						by[(c*4 + t)*8 +: 8] = c == 0 ? {8{ok[t]}} : c == 3 ? 8'hFF : 8'd0;
+					else
+						/* byte of channel c: RGBA8 c, BGRA8 swaps R and B */
+						by[(c*4 + t)*8 +: 8] =
+							tw4[(ctl4[1] && c != 1 && c != 3 ? 2 - c : c)*8 +: 8];
+				end
+		end
+
+		reg [127:0] by5;
+		reg [3:0] ok5;
+		always @(posedge clk) begin
+			by5 <= by;
+			ok5 <= ok;
+		end
+		for (gb_ch = 0; gb_ch < 4; gb_ch = gb_ch + 1) begin : g_by5_out
+			assign by5_ch[gb_ch] = by5[gb_ch*32 +: 32];
+		end
+		assign ok5_w = ok5;
+	end else begin : g_by_one
+		reg [31:0] by_s0;	/* channel c, texel 0: by_s0[c*8 +: 8] */
+		reg [31:0] tw4;
+		always @(*) begin
+			tw4 = lt4[31:0];
+			for (c = 0; c < 4; c = c + 1) begin
 				if (ctl4[9])
-					/* (pass, 0, 0, 1) as bytes */
-					by[(c*4 + t)*8 +: 8] = c == 0 ? {8{ok[t]}} : c == 3 ? 8'hFF : 8'd0;
+					by_s0[c*8 +: 8] = c == 0 ? {8{ok[0]}} : c == 3 ? 8'hFF : 8'd0;
 				else
-					/* byte of channel c: RGBA8 c, BGRA8 swaps R and B */
-					by[(c*4 + t)*8 +: 8] =
+					by_s0[c*8 +: 8] =
 						tw4[(ctl4[1] && c != 1 && c != 3 ? 2 - c : c)*8 +: 8];
 			end
-	end
+		end
 
-	reg [127:0] by5;
-	reg [3:0] ok5;
-	always @(posedge clk) begin
-		by5 <= by;
-		ok5 <= ok;
+		reg [31:0] by5_s0;
+		always @(posedge clk)
+			by5_s0 <= by_s0;
+		for (gb_ch = 0; gb_ch < 4; gb_ch = gb_ch + 1) begin : g_by5_out
+			assign by5_ch[gb_ch] = {24'd0, by5_s0[gb_ch*8 +: 8]};
+		end
+		assign ok5_w = 4'd0;
 	end
+	endgenerate
 
 	/* ---- P5 → P13: the sums (atg_tu_fsum a channel), written in P13 ---- */
 	wire [39:0] rr [0:3];
@@ -1128,10 +1223,10 @@ module atg_tu_filter #(
 				(w5[16:0]  != 17'd0) && (wp5 != 17'd0)
 			};
 			wire mm_is_min5 = (rm_p[5] == 2'd1);
-			wire [7:0] mb0 = mm_act[0] ? by5[gc*32 + 0  +: 8] : (mm_is_min5 ? 8'hFF : 8'h00);
-			wire [7:0] mb1 = mm_act[1] ? by5[gc*32 + 8  +: 8] : (mm_is_min5 ? 8'hFF : 8'h00);
-			wire [7:0] mb2 = mm_act[2] ? by5[gc*32 + 16 +: 8] : (mm_is_min5 ? 8'hFF : 8'h00);
-			wire [7:0] mb3 = mm_act[3] ? by5[gc*32 + 24 +: 8] : (mm_is_min5 ? 8'hFF : 8'h00);
+			wire [7:0] mb0 = mm_act[0] ? by5_ch[gc][0  +: 8] : (mm_is_min5 ? 8'hFF : 8'h00);
+			wire [7:0] mb1 = mm_act[1] ? by5_ch[gc][8  +: 8] : (mm_is_min5 ? 8'hFF : 8'h00);
+			wire [7:0] mb2 = mm_act[2] ? by5_ch[gc][16 +: 8] : (mm_is_min5 ? 8'hFF : 8'h00);
+			wire [7:0] mb3 = mm_act[3] ? by5_ch[gc][24 +: 8] : (mm_is_min5 ? 8'hFF : 8'h00);
 			wire [7:0] m01 = mm_is_min5 ? ((mb0 < mb1) ? mb0 : mb1) : ((mb0 > mb1) ? mb0 : mb1);
 			wire [7:0] m23 = mm_is_min5 ? ((mb2 < mb3) ? mb2 : mb3) : ((mb2 > mb3) ? mb2 : mb3);
 			wire [7:0] m03 = mm_is_min5 ? ((m01 < m23) ? m01 : m23) : ((m01 > m23) ? m01 : m23);
@@ -1165,7 +1260,7 @@ module atg_tu_filter #(
 	end
 	for (gc = 0; gc < 4; gc = gc + 1) begin : g_acc
 		atg_tu_fsum #(.NEAREST(NEAREST_ONLY)) sum (
-			.clk(clk), .rst_n(rst_n), .i_by(by5[gc*32 +: 32]), .i_w(w5), .i_wp(wp5), .i_al(al[gc*40 +: 40]), .i_by_hi(by5[gc*32 +: 32]),
+			.clk(clk), .rst_n(rst_n), .i_by(by5_ch[gc]), .i_w(w5), .i_wp(wp5), .i_al(al[gc*40 +: 40]), .i_by_hi(by5_ch[gc]),
 			.i_acc({4{ctl13[5]}}), .o_rr(rr[gc])
 		);
 		always @(posedge clk)
@@ -1214,17 +1309,29 @@ module atg_tu_filter #(
 	end
 
 	reg [31:0] fa6 [6:16];
-	reg [3:0] ok6 [6:20];
 	always @(posedge clk) begin
 		fa6[6] <= fa5;
-		ok6[6] <= ok5;
 		for (i = 7; i <= 16; i = i + 1)
 			fa6[i] <= fa6[i - 1];
-		for (i = 7; i <= 20; i = i + 1)
-			ok6[i] <= ok6[i - 1];
 	end
 	wire [31:0] fa16 = fa6[16];
-	wire [3:0] ok20 = ok6[20];
+	wire [3:0] ok18_w, ok20_w;
+	generate
+	if (ONE_TAP == 0) begin : g_ok_pipe
+		reg [3:0] ok6 [6:20];
+		integer i_ok;
+		always @(posedge clk) begin
+			ok6[6] <= ok5_w;
+			for (i_ok = 7; i_ok <= 20; i_ok = i_ok + 1)
+				ok6[i_ok] <= ok6[i_ok - 1];
+		end
+		assign ok18_w = ok6[18];
+		assign ok20_w = ok6[20];
+	end else begin : g_no_ok_pipe
+		assign ok18_w = 4'd0;
+		assign ok20_w = 4'd0;
+	end
+	endgenerate
 
 
 	/* ---- P14 → P20, per channel: A × 0x0101010101 = (A × 257) × 65537
@@ -1236,39 +1343,63 @@ module atg_tu_filter #(
 	/* gather's component and byte, from P15's fields into P16 (the
 	 * selections are registered: they drive every bit of the four
 	 * channels' integers) */
-	wire [49:0] ctl15 = dl[15][70:21];
-	reg [2:0] gsw15;
-	reg [1:0] gsrc15;
-	reg [1:0] gsel16;
-	always @(*) begin
-		case (ctl15[15:14])
-		2'd0: gsw15 = ctl15[38:36];
-		2'd1: gsw15 = ctl15[41:39];
-		2'd2: gsw15 = ctl15[44:42];
-		default: gsw15 = ctl15[47:45];
-		endcase
-		gsrc15 = gsw15 >= 3'd3 && gsw15 <= 3'd6 ? zsrc(gsw15[1:0]) : ctl15[15:14];
+	wire [49:0] ctl15 = dl[15][DL_CTL +: 50];
+	wire [1:0] gsel16_w;
+	generate
+	if (ONE_TAP == 0) begin : g_gsel
+		reg [2:0] gsw15;
+		reg [1:0] gsrc15;
+		reg [1:0] gsel16;
+		always @(*) begin
+			case (ctl15[15:14])
+			2'd0: gsw15 = ctl15[38:36];
+			2'd1: gsw15 = ctl15[41:39];
+			2'd2: gsw15 = ctl15[44:42];
+			default: gsw15 = ctl15[47:45];
+			endcase
+			gsrc15 = gsw15 >= 3'd3 && gsw15 <= 3'd6 ? zsrc(gsw15[1:0]) : ctl15[15:14];
+		end
+		always @(posedge clk)
+			gsel16 <= ctl15[1] && !gsrc15[0] ? gsrc15 ^ 2'd2 : gsrc15;
+		assign gsel16_w = gsel16;
+	end else begin : g_no_gsel
+		assign gsel16_w = 2'd0;
 	end
-	always @(posedge clk)
-		gsel16 <= ctl15[1] && !gsrc15[0] ? gsrc15 ^ 2'd2 : gsrc15;
+	endgenerate
 	reg [127:0] rn20;
 	generate
 	for (gc = 0; gc < 4; gc = gc + 1) begin : g_cv
-		wire [31:0] gtw = lt16[gtx(gc)*32 +: 32];
 		wire [31:0] rn;
-`ifndef SYNTH_KINTEX_ULTRASCALE
-		
-`endif
-		wire [2:0] rnd_sel =
-			ctl15[2] ? 3'd1 : ctl15[13] ? (ctl15[8] ? 3'd2 : 3'd3) :
-			ctl15[8] && !ctl15[9] && gc == 0 ? 3'd4 :
-			ctl15[19] && ctl15[3] && gc == 1 ? 3'd5 :
-			ctl15[19] && ctl15[3] && gc != 3 ? 3'd6 : 3'd0;
+		wire [2:0] rnd_sel;
+		wire [23:0] rnd_g24;
+		wire [7:0] rnd_gb;
+		if (ONE_TAP == 0) begin : g_rnd_full
+			wire [31:0] gtw = lt16[gtx(gc)*32 +: 32];
+			assign rnd_sel =
+				ctl15[2] ? 3'd1 : ctl15[13] ? (ctl15[8] ? 3'd2 : 3'd3) :
+				ctl15[8] && !ctl15[9] && gc == 0 ? 3'd4 :
+				ctl15[19] && ctl15[3] && gc == 1 ? 3'd5 :
+				ctl15[19] && ctl15[3] && gc != 3 ? 3'd6 : 3'd0;
+			assign rnd_g24 = gtw[23:0];
+			assign rnd_gb  = gtw[gsel16_w*8 +: 8];
+		end else begin : g_rnd_one
+			assign rnd_sel =
+				ctl15[2] ? 3'd1 :
+				ctl15[8] && !ctl15[9] && gc == 0 ? 3'd4 :
+				ctl15[19] && ctl15[3] && gc == 1 ? 3'd5 :
+				ctl15[19] && ctl15[3] && gc != 3 ? 3'd6 : 3'd0;
+			assign rnd_g24 = 24'd0;
+			assign rnd_gb  = 8'd0;
+		end
 
-		atg_tu_frnd rnd (
+		atg_tu_frnd #(
+			.NEAREST(NEAREST_ONLY),
+			.ONE_TAP(ONE_TAP),
+			.CH_IDX(gc)
+		) rnd (
 			.clk(clk), .rst_n(rst_n), .i_rr(rr14[gc]),
 			.i_sel(rnd_sel),
-			.i_fx(fa16[(gc % 2)*16 +: 16]), .i_g24(gtw[23:0]), .i_gb(gtw[gsel16*8 +: 8]),
+			.i_fx(fa16[(gc % 2)*16 +: 16]), .i_g24(rnd_g24), .i_gb(rnd_gb),
 			.i_d24(lt16[23:0]), .i_c6(r565_16[10:5]),
 			.i_c5(gc == 0 ? r565_16[15:11] : r565_16[4:0]), .o_rn(rn)
 		);
@@ -1280,9 +1411,9 @@ module atg_tu_filter #(
 	/* ---- P18 → P20 → P21: the lane's words (atg_tu_fword, 2-stage pre-decode) ---- */
 	wire [127:0] res;
 
-	atg_tu_fword word (
-		.clk(clk), .i_rn(rn20), .i_lt18(dl[18][246:119]), .i_vw18(dl[18][102:71]),
-		.i_ok18(ok6[18]), .i_ctl18(dl[18][70:21]), .i_c13_dup(dl_c13_18_r), .i_mk18(dl[18][20]), .o_res(res)
+	atg_tu_fword #(.ONE_TAP(ONE_TAP)) word (
+		.clk(clk), .i_rn(rn20), .i_lt18(lt18_full), .i_vw18(dl[18][DL_VW +: 32]),
+		.i_ok18(ok18_w), .i_ctl18(dl[18][DL_CTL +: 50]), .i_c13_dup(dl_c13_18_w), .i_mk18(dl[18][DL_MK]), .o_res(res)
 	);
 
 	(* extract_reset = "no" *) reg [127:0] res19;
@@ -1354,7 +1485,8 @@ module atg_tu_filter #(
 	assign tr_tag = fo[527:512];
 	assign tr_last = fo[528];
 
-	wire unused_ok = &{1'b0, ctl3, ctl4, ctl13, ctl15, ctl16, ctl20, lt20, vw20, mk20, ok20, ctl19_c13,
+	wire unused_ok = &{1'b0, tc_texels, ctl3, ctl4, ctl13, ctl15, ctl16, ctl20, lt16, lt20, vw20, mk20,
+		ok, ok5_w, ok18_w, ok20_w, dl_c13_18_w, ctl19_c13_w, gsel16_w,
 		nq_nc, k_nc, f_in_ready, f_count, last1, v13, k13, vd[19:14], vd[11:2], v19, fin19, k19};
 endmodule
 

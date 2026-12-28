@@ -40,6 +40,18 @@ module atg_tu_filter_nearest_tb;
 	wire n_tc_ready, n_idle, n_tr_valid, n_tr_last;
 	wire [15:0] r_tr_tag, n_tr_tag;
 	wire [511:0] r_tr_data, n_tr_data;
+	reg tc_valid_ot = 1'b0;
+	reg [511:0] tc_texels_ot = 0;
+	reg [127:0] tc_wts_ot = 0;
+	reg [15:0] tc_tag_ot = 0;
+	reg [3:0] tc_mask_ot = 0;
+	reg [49:0] tc_ctl_ot = 0;
+	reg [127:0] tc_value_ot = 0;
+	reg tc_last_ot = 1'b0;
+	wire r_ot_tc_ready, r_ot_idle, r_ot_tr_valid, r_ot_tr_last;
+	wire n_ot_tc_ready, n_ot_idle, n_ot_tr_valid, n_ot_tr_last;
+	wire [15:0] r_ot_tr_tag, n_ot_tr_tag;
+	wire [511:0] r_ot_tr_data, n_ot_tr_data;
 
 	atg_tu_filter #(.ENABLE_BILINEAR(0)) ref_u (.clk(clk), .rst_n(rst_n), .sess_abort(1'b0), .tc_red_mode(2'd0),
 		.tc_valid(tc_valid), .tc_ready(r_tc_ready), .tc_texels(tc_texels), .tc_wts(tc_wts),
@@ -51,21 +63,35 @@ module atg_tu_filter_nearest_tb;
 		.tc_tag(tc_tag), .tc_mask(tc_mask), .tc_ctl(tc_ctl), .tc_value(tc_value),
 		.tc_last(tc_last), .idle(n_idle), .tr_valid(n_tr_valid), .tr_ready(tr_ready),
 		.tr_tag(n_tr_tag), .tr_data(n_tr_data), .tr_last(n_tr_last));
+	atg_tu_filter #(.ENABLE_BILINEAR(0)) ref_ot (.clk(clk), .rst_n(rst_n), .sess_abort(1'b0), .tc_red_mode(2'd0),
+		.tc_valid(tc_valid_ot), .tc_ready(r_ot_tc_ready), .tc_texels(tc_texels_ot), .tc_wts(tc_wts_ot),
+		.tc_tag(tc_tag_ot), .tc_mask(tc_mask_ot), .tc_ctl(tc_ctl_ot), .tc_value(tc_value_ot),
+		.tc_last(tc_last_ot), .idle(r_ot_idle), .tr_valid(r_ot_tr_valid), .tr_ready(tr_ready),
+		.tr_tag(r_ot_tr_tag), .tr_data(r_ot_tr_data), .tr_last(r_ot_tr_last));
+	atg_tu_filter #(.ENABLE_BILINEAR(0), .NEAREST_ONLY(1), .ONE_TAP(1)) dut_ot (.clk(clk), .rst_n(rst_n), .sess_abort(1'b0), .tc_red_mode(2'd0),
+		.tc_valid(tc_valid_ot), .tc_ready(n_ot_tc_ready), .tc_texels(tc_texels_ot), .tc_wts(tc_wts_ot),
+		.tc_tag(tc_tag_ot), .tc_mask(tc_mask_ot), .tc_ctl(tc_ctl_ot), .tc_value(tc_value_ot),
+		.tc_last(tc_last_ot), .idle(n_ot_idle), .tr_valid(n_ot_tr_valid), .tr_ready(tr_ready),
+		.tr_tag(n_ot_tr_tag), .tr_data(n_ot_tr_data), .tr_last(n_ot_tr_last));
 
-	integer fd, code, seed, errs, nq, nr, nm, nmc, j, stall;
-	reg [8*10-1:0] kind, gname;
-	reg [511:0] tex, x_data;
-	reg [127:0] wts, wts_s;
-	reg [3:0] mask;
-	reg [49:0] ctl, ctl_s;
-	reg [127:0] val;
-	reg [15:0] tag;
-	reg last;
+	integer fd, code, seed, errs, nq, nr, nm, nmc, nq_ot, nr_ot, nm_ot, nmc_ot, j, stall;
+	integer fd_ot, code_ot, seed_ot, j_ot;
+	reg [8*10-1:0] kind, gname, kind_ot, gname_ot;
+	reg [511:0] tex, x_data, tex_ot, x_data_ot;
+	reg [127:0] wts, wts_s, wts_ot, wts_s_ot;
+	reg [3:0] mask, mask_ot;
+	reg [49:0] ctl, ctl_s, ctl_ot, ctl_s_ot;
+	reg [127:0] val, val_ot;
+	reg [15:0] tag, tag_ot;
+	reg last, last_ot;
 	/* The returns expected in order: the model's words when the vector
 	 * is one pass of nearest or a gather already, else none. */
 	reg [511:0] e_data [0:4095];
 	reg e_chk [0:4095];
+	reg [511:0] e_data_ot [0:4095];
+	reg e_chk_ot [0:4095];
 	reg done = 1'b0;
+	reg done_ot = 1'b0;
 
 	initial begin
 		seed = 1;
@@ -75,6 +101,9 @@ module atg_tu_filter_nearest_tb;
 		nq = 0;
 		nm = 0;
 		nmc = 0;
+		nq_ot = 0;
+		nm_ot = 0;
+		nmc_ot = 0;
 		fd = $fopen("sim/vec/tu_filter.txt", "r");
 		if (fd == 0) begin
 			$display("FAIL atg_tu_filter_nearest: no sim/vec/tu_filter.txt");
@@ -137,19 +166,92 @@ module atg_tu_filter_nearest_tb;
 		repeat (50)
 			@(posedge clk);
 		done = 1'b1;
-		$display("INFO atg_tu_filter_nearest: %0d quads, %0d of them checked against the model",
-			nq, nmc);
-		if (errs == 0 && nq > 600 && nr == nq && nmc == nm && nm > 300)
+
+		while (!done_ot)
+			@(posedge clk);
+
+		$display("INFO atg_tu_filter_nearest: %0d quads (%0d model), one_tap %0d quads (%0d model)",
+			nq, nmc, nq_ot, nmc_ot);
+		if (errs == 0 && nq > 600 && nr == nq && nmc == nm && nm > 300 &&
+		    nq_ot > 500 && nr_ot == nq_ot && nmc_ot == nm_ot && nm_ot > 250)
 			$display("PASS atg_tu_filter_nearest");
 		else
-			$display("FAIL atg_tu_filter_nearest: %0d errors, %0d quads, %0d returned",
-				errs, nq, nr);
+			$display("FAIL atg_tu_filter_nearest: %0d errors, %0d/%0d quads, one_tap %0d/%0d quads",
+				errs, nq, nr, nq_ot, nr_ot);
 		$finish;
 	end
 
-	/* Every cycle: the two units' handshakes and outputs are equal. */
+	/* Concurrent pass: ONE_TAP=1 + NEAREST_ONLY=1 on all non-gather vectors. */
+	initial begin
+		seed_ot = 17;
+		if ($value$plusargs("seed=%d", seed_ot))
+			seed_ot = seed_ot + 17;
+		fd_ot = $fopen("sim/vec/tu_filter.txt", "r");
+		if (fd_ot == 0) begin
+			$display("FAIL atg_tu_filter_nearest: no sim/vec/tu_filter.txt");
+			$finish;
+		end
+		wait (rst_n === 1'b1);
+		@(posedge clk);
+		while (!$feof(fd_ot)) begin
+			code_ot = $fscanf(fd_ot, "%s", kind_ot);
+			if (code_ot != 1) begin
+				/* end of file */
+			end else if (kind_ot == "H") begin
+				code_ot = $fscanf(fd_ot, "%h %h %h %h %h\n", tex_ot, wts_ot, mask_ot, ctl_ot, val_ot);
+			end else if (kind_ot == "F") begin
+				code_ot = $fscanf(fd_ot, "%h %h %h %h %h %h %h %h\n", tex_ot, wts_ot, mask_ot, ctl_ot, val_ot,
+					tag_ot, last_ot, x_data_ot);
+				if (!ctl_ot[13]) begin
+					for (j_ot = 0; j_ot < 4; j_ot = j_ot + 1)
+						wts_s_ot[j_ot*32 +: 32] = {16'd0, wts_ot[j_ot*32 +: 16]};
+					ctl_s_ot = ctl_ot;
+					ctl_s_ot[5:4] = 2'b00;
+					ctl_s_ot[18:17] = 2'b00;
+					ctl_s_ot[22:20] = 3'b000;
+					ctl_s_ot[49:48] = 2'b00;
+					e_data_ot[nq_ot] = x_data_ot;
+					e_chk_ot[nq_ot] = (wts_s_ot == wts_ot) && (ctl_s_ot == ctl_ot) && !ctl_ot[0];
+					if (e_chk_ot[nq_ot])
+						nm_ot = nm_ot + 1;
+					nq_ot = nq_ot + 1;
+					while (($random(seed_ot) & 3) == 0)
+						@(posedge clk);
+					tc_valid_ot <= 1'b1;
+					tc_texels_ot <= tex_ot;
+					tc_wts_ot <= wts_s_ot;
+					tc_mask_ot <= mask_ot;
+					tc_ctl_ot <= {ctl_s_ot[49:35], vk_to_ghci(ctl_s_ot[34:27]), ctl_s_ot[26:0]};
+					tc_value_ot <= val_ot;
+					tc_tag_ot <= tag_ot;
+					tc_last_ot <= last_ot;
+					@(posedge clk);
+					while (!r_ot_tc_ready)
+						@(posedge clk);
+					tc_valid_ot <= 1'b0;
+					tc_texels_ot <= {16{$random(seed_ot)}};
+					tc_wts_ot <= {4{$random(seed_ot)}};
+					tc_value_ot <= {4{$random(seed_ot)}};
+				end
+			end else if (kind_ot == "P") begin
+				code_ot = $fscanf(fd_ot, "%s\n", gname_ot);
+			end
+		end
+		$fclose(fd_ot);
+		j_ot = 0;
+		while (nr_ot < nq_ot && j_ot < 2000) begin
+			@(posedge clk);
+			j_ot = j_ot + 1;
+		end
+		repeat (50)
+			@(posedge clk);
+		done_ot = 1'b1;
+	end
+
+	/* Every cycle: the units' handshakes and outputs are equal. */
 	initial begin
 		nr = 0;
+		nr_ot = 0;
 		stall = 0;
 	end
 	always @(posedge clk) begin
@@ -181,6 +283,35 @@ module atg_tu_filter_nearest_tb;
 				nmc = nmc + 1;
 			end
 			nr = nr + 1;
+		end
+		if (rst_n && (n_ot_tc_ready !== r_ot_tc_ready || n_ot_idle !== r_ot_idle ||
+		    n_ot_tr_valid !== r_ot_tr_valid)) begin
+			if (errs < 10)
+				$display("FAIL atg_tu_filter_nearest(one_tap): tc_ready %b/%b idle %b/%b tr_valid %b/%b",
+					n_ot_tc_ready, r_ot_tc_ready, n_ot_idle, r_ot_idle, n_ot_tr_valid, r_ot_tr_valid);
+			errs = errs + 1;
+		end
+		if (r_ot_tr_valid && (n_ot_tr_data !== r_ot_tr_data || n_ot_tr_tag !== r_ot_tr_tag ||
+		    n_ot_tr_last !== r_ot_tr_last)) begin
+			if (errs < 10)
+				$display("FAIL atg_tu_filter_nearest(one_tap): quad %0d: %h %h %b, full unit %h %h %b",
+					nr_ot, n_ot_tr_data, n_ot_tr_tag, n_ot_tr_last, r_ot_tr_data, r_ot_tr_tag, r_ot_tr_last);
+			errs = errs + 1;
+		end
+		if (r_ot_tr_valid && tr_ready) begin
+			if (nr_ot >= nq_ot || done_ot) begin
+				$display("FAIL atg_tu_filter_nearest(one_tap): a return with none expected");
+				errs = errs + 1;
+			end else if (e_chk_ot[nr_ot]) begin
+				if (n_ot_tr_data !== e_data_ot[nr_ot]) begin
+					if (errs < 10)
+						$display("FAIL atg_tu_filter_nearest(one_tap): quad %0d: %h, model %h",
+							nr_ot, n_ot_tr_data, e_data_ot[nr_ot]);
+					errs = errs + 1;
+				end
+				nmc_ot = nmc_ot + 1;
+			end
+			nr_ot = nr_ot + 1;
 		end
 		if (stall > 0) begin
 			stall = stall - 1;

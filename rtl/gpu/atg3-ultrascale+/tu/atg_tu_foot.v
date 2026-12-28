@@ -95,18 +95,13 @@ module atg_tu_foot #(
 	`include "atg_fmt_v003.vh"
 	`include "atg_tu_fmt_v003.vh"
 
-	wire rst_inv = !rst_n;
 	localparam NT = (ONE_TAP != 0) ? 1 : 4;	/* the slots computed */
+	localparam NO_PART_OFF = (ONE_TAP != 0) && (ENABLE_BC == 0) && (ENABLE_ETC2 == 0) &&
+		(ENABLE_ASTC == 0) && (ENABLE_SAMPLER_YCBCR == 0);
 
-	wire off_u_s_lo = off[3];
-	wire off_u_s_hi = off[3];
-	wire off_v_s_lo = off[7];
-	wire off_v_s_hi = off[7];
-	wire off_w_s_lo = off[11];
-	wire off_w_s_hi = off[11];
-	wire signed [23:0] du_w = {{12{off_u_s_hi}}, {8{off_u_s_lo}}, off[3:0]};
-	wire signed [23:0] dv_w = {{12{off_v_s_hi}}, {8{off_v_s_lo}}, off[7:4]};
-	wire signed [23:0] dw_w = {{12{off_w_s_hi}}, {8{off_w_s_lo}}, off[11:8]};
+	wire [3:0] du_4_w = off[3:0];
+	wire [3:0] dv_4_w = off[7:4];
+	wire [3:0] dw_4_w = off[11:8];
 	wire texf = op == 2'd2;
 	/* The slice. */
 	wire dlin = (ENABLE_3D_CUBE) ? (is3d && lin && !gather) : 1'b0;
@@ -125,40 +120,32 @@ module atg_tu_foot #(
 	endgenerate
 	am_sub #(.W(5)) u_du_m1 (.a({off[3],  off[3:0]}),  .b(5'd1), .bi(1'b0), .d(du_m1_5), .bo(carry_unused[3]));
 	am_sub #(.W(5)) u_dv_m1 (.a({off[7],  off[7:4]}),  .b(5'd1), .bi(1'b0), .d(dv_m1_5), .bo(carry_unused[4]));
-	wire du_m1_s_lo = du_m1_5[4];
-	wire du_m1_s_hi = du_m1_5[4];
-	wire dv_m1_s_lo = dv_m1_5[4];
-	wire dv_m1_s_hi = dv_m1_5[4];
-	wire dw_m1_s_lo = dw_m1_5[4];
-	wire dw_m1_s_hi = dw_m1_5[4];
-	wire signed [23:0] du_m1_w = {{12{du_m1_s_hi}}, {7{du_m1_s_lo}}, du_m1_5};
-	wire signed [23:0] dv_m1_w = {{12{dv_m1_s_hi}}, {7{dv_m1_s_lo}}, dv_m1_5};
-	wire signed [23:0] dw_m1_w = {{12{dw_m1_s_hi}}, {7{dw_m1_s_lo}}, dw_m1_5};
 
-	/* Pre-register steady texel offsets when LAT >= 2 so Stage 0A adders see <= 1 Pre-LUT */
-	reg signed [23:0] r_du, r_dv, r_dw;
-	reg signed [23:0] r_du_m1, r_dv_m1, r_dw_m1;
+	/* Pre-register narrow texel offsets (4b/5b) when LAT >= 2 and sign-extend before adders */
+	reg [3:0] r_du, r_dv, r_dw;
+	reg [4:0] r_du_m1, r_dv_m1, r_dw_m1;
 	always @(posedge clk) begin
 		if (en) begin
-			r_du    <= du_w;
-			r_dv    <= dv_w;
-			r_dw    <= dw_w;
-			r_du_m1 <= du_m1_w;
-			r_dv_m1 <= dv_m1_w;
-			r_dw_m1 <= dw_m1_w;
+			r_du    <= du_4_w;
+			r_dv    <= dv_4_w;
+			r_dw    <= dw_4_w;
+			r_du_m1 <= du_m1_5;
+			r_dv_m1 <= dv_m1_5;
+			r_dw_m1 <= dw_m1_5;
 		end
 	end
 
-	wire signed [23:0] du    = (LAT >= 2) ? r_du    : du_w;
-	wire signed [23:0] dv    = (LAT >= 2) ? r_dv    : dv_w;
-	wire signed [23:0] dw    = (LAT >= 2) ? r_dw    : dw_w;
-	wire signed [23:0] du_m1 = (LAT >= 2) ? r_du_m1 : du_m1_w;
-	wire signed [23:0] dv_m1 = (LAT >= 2) ? r_dv_m1 : dv_m1_w;
-	wire signed [23:0] dw_m1 = (LAT >= 2) ? r_dw_m1 : dw_m1_w;
-
-	wire dw_sel_lo = (dlin && !cw[7]);
-	wire dw_sel_hi = (dlin && !cw[7]);
-	wire signed [23:0] dw_adj = {dw_sel_hi ? dw_m1[23:12] : dw[23:12], dw_sel_lo ? dw_m1[11:0] : dw[11:0]};
+	wire [3:0] du_4    = (LAT >= 2) ? r_du    : du_4_w;
+	wire [3:0] dv_4    = (LAT >= 2) ? r_dv    : dv_4_w;
+	wire [3:0] dw_4    = (LAT >= 2) ? r_dw    : dw_4_w;
+	wire [4:0] du_m1_s = (LAT >= 2) ? r_du_m1 : du_m1_5;
+	wire [4:0] dv_m1_s = (LAT >= 2) ? r_dv_m1 : dv_m1_5;
+	wire [4:0] dw_m1_s = (LAT >= 2) ? r_dw_m1 : dw_m1_5;
+	wire signed [23:0] du    = {{20{du_4[3]}}, du_4};
+	wire signed [23:0] dv    = {{20{dv_4[3]}}, dv_4};
+	wire signed [23:0] dw    = {{20{dw_4[3]}}, dw_4};
+	wire [4:0] dw_adj_5 = (dlin && !cw[7]) ? dw_m1_s : {dw_4[3], dw_4};
+	wire signed [23:0] dw_adj = {{19{dw_adj_5[4]}}, dw_adj_5};
 
 	wire signed [23:0] cw_int = {cw[30], cw[30:8]};
 	wire [7:0] s0_fw = dlin ? {cw[7] ^ 1'b1, cw[6:0]} : 8'd0;
@@ -167,35 +154,23 @@ module atg_tu_foot #(
 	wire signed [23:0] cu_int = {cu[30], cu[30:8]};
 	wire signed [23:0] cv_int = {cv[30], cv[30:8]};
 
-`ifndef SYNTH_KINTEX_ULTRASCALE
-	
-`endif
-	wire lin_u = lin;
-`ifndef SYNTH_KINTEX_ULTRASCALE
-	
-`endif
-	wire lin_v = lin;
-	wire du_sel_lo = (lin_u && !cu[7]);
-	wire du_sel_hi = (lin_u && !cu[7]);
-	wire dv_sel_lo = (lin_v && !cv[7]);
-	wire dv_sel_hi = (lin_v && !cv[7]);
-	wire signed [23:0] du_adj = {du_sel_hi ? du_m1[23:12] : du[23:12], du_sel_lo ? du_m1[11:0] : du[11:0]};
-	wire signed [23:0] dv_adj = {dv_sel_hi ? dv_m1[23:12] : dv[23:12], dv_sel_lo ? dv_m1[11:0] : dv[11:0]};
+	wire [4:0] du_adj_5 = (lin && !cu[7]) ? du_m1_s : {du_4[3], du_4};
+	wire [4:0] dv_adj_5 = (lin && !cv[7]) ? dv_m1_s : {dv_4[3], dv_4};
+	wire signed [23:0] du_adj = {{19{du_adj_5[4]}}, du_adj_5};
+	wire signed [23:0] dv_adj = {{19{dv_adj_5[4]}}, dv_adj_5};
 
 	wire [7:0] cu2_lo = {cu[7] ^ lin, cu[6:0]};
 	wire [7:0] cv2_lo = {cv[7] ^ lin, cv[6:0]};
 	wire [15:0] s0_fuv = {cv2_lo, cu2_lo};
 
-	/* Pre-adder pipeline registers (when LAT >= 5, capturing in LA2D so Stage 0A adders see <= 1 Pre-LUT) */
+	/* Pre-adder pipeline registers (when LAT >= 5) */
 	reg signed [23:0] r_pre_cw_int, r_pre_cu_int_i0, r_pre_cu_int_i1, r_pre_cv_int_j0, r_pre_cv_int_j1;
-	reg signed [23:0] r_pre_dw, r_pre_dw_m1, r_pre_du, r_pre_du_m1, r_pre_dv, r_pre_dv_m1;
+	reg [3:0]         r_pre_dw, r_pre_du, r_pre_dv;
+	reg [4:0]         r_pre_dw_m1, r_pre_du_m1, r_pre_dv_m1;
 	reg               r_pre_ki_ci;
-`ifndef SYNTH_KINTEX_ULTRASCALE
-	
-`endif
-	reg [3:0] r_pre_du_m1_sel, r_pre_dv_m1_sel, r_pre_dw_m1_sel;
+	reg               r_pre_du_m1_sel, r_pre_dv_m1_sel, r_pre_dw_m1_sel;
 	reg               r_pre_i1_ci, r_pre_j1_ci;
-	reg [15:0] r_pre_fuv;
+	reg [15:0]        r_pre_fuv;
 	reg [7:0]         r_pre_fw;
 	always @(posedge clk) begin
 		if (en) begin
@@ -204,16 +179,16 @@ module atg_tu_foot #(
 			r_pre_cu_int_i1 <= cu_int;
 			r_pre_cv_int_j0 <= cv_int;
 			r_pre_cv_int_j1 <= cv_int;
-			r_pre_dw        <= dw;
-			r_pre_dw_m1     <= dw_m1;
-			r_pre_du        <= du;
-			r_pre_du_m1     <= du_m1;
-			r_pre_dv        <= dv;
-			r_pre_dv_m1     <= dv_m1;
+			r_pre_dw        <= dw_4;
+			r_pre_dw_m1     <= dw_m1_s;
+			r_pre_du        <= du_4;
+			r_pre_du_m1     <= du_m1_s;
+			r_pre_dv        <= dv_4;
+			r_pre_dv_m1     <= dv_m1_s;
 			r_pre_ki_ci     <= dlin && p0;
-			r_pre_du_m1_sel <= {4{lin && !cu[7]}};
-			r_pre_dv_m1_sel <= {4{lin && !cv[7]}};
-			r_pre_dw_m1_sel <= {4{dlin && !cw[7]}};
+			r_pre_du_m1_sel <= lin && !cu[7];
+			r_pre_dv_m1_sel <= lin && !cv[7];
+			r_pre_dw_m1_sel <= dlin && !cw[7];
 			r_pre_i1_ci     <= lin && cu[7];
 			r_pre_j1_ci     <= lin && cv[7];
 			r_pre_fuv       <= {cv[7] ^ lin, cv[6:0], cu[7] ^ lin, cu[6:0]};
@@ -221,24 +196,12 @@ module atg_tu_foot #(
 		end
 	end
 
-	wire signed [23:0] pre_du_adj_w = {
-		r_pre_du_m1_sel[3] ? r_pre_du_m1[23:18] : r_pre_du[23:18],
-		r_pre_du_m1_sel[2] ? r_pre_du_m1[17:12] : r_pre_du[17:12],
-		r_pre_du_m1_sel[1] ? r_pre_du_m1[11:6]  : r_pre_du[11:6],
-		r_pre_du_m1_sel[0] ? r_pre_du_m1[5:0]   : r_pre_du[5:0]
-	};
-	wire signed [23:0] pre_dv_adj_w = {
-		r_pre_dv_m1_sel[3] ? r_pre_dv_m1[23:18] : r_pre_dv[23:18],
-		r_pre_dv_m1_sel[2] ? r_pre_dv_m1[17:12] : r_pre_dv[17:12],
-		r_pre_dv_m1_sel[1] ? r_pre_dv_m1[11:6]  : r_pre_dv[11:6],
-		r_pre_dv_m1_sel[0] ? r_pre_dv_m1[5:0]   : r_pre_dv[5:0]
-	};
-	wire signed [23:0] pre_dw_adj_w = {
-		r_pre_dw_m1_sel[3] ? r_pre_dw_m1[23:18] : r_pre_dw[23:18],
-		r_pre_dw_m1_sel[2] ? r_pre_dw_m1[17:12] : r_pre_dw[17:12],
-		r_pre_dw_m1_sel[1] ? r_pre_dw_m1[11:6]  : r_pre_dw[11:6],
-		r_pre_dw_m1_sel[0] ? r_pre_dw_m1[5:0]   : r_pre_dw[5:0]
-	};
+	wire [4:0] pre_du_adj_5 = r_pre_du_m1_sel ? r_pre_du_m1 : {r_pre_du[3], r_pre_du};
+	wire [4:0] pre_dv_adj_5 = r_pre_dv_m1_sel ? r_pre_dv_m1 : {r_pre_dv[3], r_pre_dv};
+	wire [4:0] pre_dw_adj_5 = r_pre_dw_m1_sel ? r_pre_dw_m1 : {r_pre_dw[3], r_pre_dw};
+	wire signed [23:0] pre_du_adj_w = {{19{pre_du_adj_5[4]}}, pre_du_adj_5};
+	wire signed [23:0] pre_dv_adj_w = {{19{pre_dv_adj_5[4]}}, pre_dv_adj_5};
+	wire signed [23:0] pre_dw_adj_w = {{19{pre_dw_adj_5[4]}}, pre_dw_adj_5};
 
 	wire signed [23:0] a_cw_int    = (LAT >= 5) ? r_pre_cw_int    : cw_int;
 	wire signed [23:0] a_cu_int_i0 = (LAT >= 5) ? r_pre_cu_int_i0 : cu_int;
@@ -253,10 +216,8 @@ module atg_tu_foot #(
 	wire               a_j1_ci     = (LAT >= 5) ? r_pre_j1_ci     : (lin && cv[7]);
 	wire [15:0]        a_fuv       = (LAT >= 5) ? r_pre_fuv       : s0_fuv;
 	wire [7:0]         a_fw        = (LAT >= 5) ? r_pre_fw        : s0_fw;
-	/* The second column and row add the offsets of the same stage as the
-	 * first's (u_i0, u_j0 take r_pre_du/dv's through pre_du/dv_adj_w). */
-	wire signed [23:0] a_du        = (LAT >= 5) ? r_pre_du        : du;
-	wire signed [23:0] a_dv        = (LAT >= 5) ? r_pre_dv        : dv;
+	wire signed [23:0] a_du        = (LAT >= 5) ? {{20{r_pre_du[3]}}, r_pre_du} : du;
+	wire signed [23:0] a_dv        = (LAT >= 5) ? {{20{r_pre_dv[3]}}, r_pre_dv} : dv;
 
 	generate
 	if (ENABLE_3D_CUBE) begin : g_ki_zd
@@ -329,30 +290,8 @@ module atg_tu_foot #(
 	reg        rA_blk, rA_row, rA_col;
 	reg [1:0]  rA_gwi;
 
-	always @(posedge clk or posedge rst_inv) begin
-		if (rst_inv) begin
-			rA_i0_wi <= 24'sd0; rA_i0_c00 <= 24'sd0; rA_i0_c01 <= 24'sd0; rA_i0_ci <= 24'sd0;
-			rA_i1_wi <= 24'sd0; rA_i1_c10 <= 24'sd0; rA_i1_c11 <= 24'sd0;
-			rA_j0_wj <= 24'sd0; rA_j0_c00 <= 24'sd0; rA_j0_c10 <= 24'sd0; rA_j0_cj <= 24'sd0;
-			rA_j1_wj <= 24'sd0; rA_j1_c01 <= 24'sd0; rA_j1_c11 <= 24'sd0;
-			rA_ki <= 24'sd0;
-			rA_zd <= 33'sd0; rA_xd <= 33'sd0; rA_yd <= 33'sd0;
-			rA_fuv <= 16'd0; rA_fw <= 8'd0;
-			rA_wl_wi0 <= 16'd0; rA_wl_wi1 <= 16'd0; rA_wl_fi <= 16'd0;
-			rA_wl_c00 <= 16'd0; rA_wl_c10 <= 16'd0; rA_wl_c01 <= 16'd0; rA_wl_c11 <= 16'd0;
-			rA_wl_ci <= 16'd0; rA_wl_cj <= 16'd0; rA_wl_misc <= 16'd0;
-			rA_hl_wj0 <= 16'd0; rA_hl_wj1 <= 16'd0; rA_hl_fj <= 16'd0;
-			rA_dl_kw <= 16'd0; rA_dl_kf <= 16'd0;
-			rA_mu_0 <= 3'd0; rA_mu_1 <= 3'd0; rA_mv_0 <= 3'd0; rA_mv_1 <= 3'd0; rA_mw <= 3'd0;
-			rA_face_0 <= 3'd0; rA_face_1 <= 3'd0; rA_face_2 <= 3'd0; rA_face_3 <= 3'd0; rA_face <= 3'd0;
-			rA_stride <= 32'd0; rA_lbase <= 32'd0; rA_plane <= 32'd0;
-			rA_op <= 2'd0; rA_gather <= 1'b0; rA_cube <= 1'b0; rA_is3d <= 1'b0;
-			rA_tiled <= 1'b0; rA_lin <= 1'b0; rA_ms <= 1'b0; rA_ms2 <= 1'b0;
-			rA_smp <= 2'd0; rA_psl <= 3'd0; rA_ra <= 2'd0;
-			rA_row64 <= 1'b0; rA_tbuf <= 1'b0; rA_is1d <= 1'b0; rA_texf_ext_oob <= 1'b0;
-			rA_bw <= 4'd1; rA_bh <= 4'd1;
-			rA_blk <= 1'b0; rA_row <= 1'b0; rA_col <= 1'b0; rA_gwi <= 2'd0;
-		end else if (en) begin
+	always @(posedge clk) begin
+		if (en) begin
 			rA_i0_wi <= i0; rA_i0_c00 <= i0; rA_i0_c01 <= i0; rA_i0_ci <= i0;
 			rA_i1_wi <= i1; rA_i1_c10 <= i1; rA_i1_c11 <= i1;
 			rA_j0_wj <= j0; rA_j0_c00 <= j0; rA_j0_c10 <= j0; rA_j0_cj <= j0;
@@ -467,8 +406,57 @@ module atg_tu_foot #(
 	endgenerate
 
 	wire [16:0] wi0, wi1, wj0, wj1;
-	atg_tu_wrap #(.LAT(W_LAT)) u_wi0 (.clk(clk), .rst_n(rst_n), .en(en), .i(inB_i0_wi), .n(inB_wl_wi0), .mode(inB_mu_0), .w(wi0));
-	atg_tu_wrap #(.LAT(W_LAT)) u_wj0 (.clk(clk), .rst_n(rst_n), .en(en), .i(inB_j0_wj), .n(inB_hl_wj0), .mode(inB_mv_0), .w(wj0));
+	generate
+	if (W_LAT >= 1) begin : g_wrap_tdp
+		/* Shared TDP 2048x4 block ROM (1 RAMB18E2 per lane) for u_wi0 and u_wj0 */
+		(* rom_style = "block" *) reg [3:0] wrap_rom [0:2047];
+		integer wp_i, wm_i, wu_i, ws_v, wmod_v, ww_v, wn_v;
+		initial begin
+			for (wp_i = 0; wp_i < 16; wp_i = wp_i + 1) begin
+				for (wm_i = 0; wm_i < 2; wm_i = wm_i + 1) begin
+					for (wu_i = 0; wu_i < 64; wu_i = wu_i + 1) begin
+						ws_v = (wu_i < 32) ? wu_i : (wu_i - 64);
+						wmod_v = (wp_i > 0) ? (ws_v % wp_i) : 0;
+						if (wmod_v < 0)
+							wmod_v = wmod_v + wp_i;
+						if (wm_i == 0) begin
+							ww_v = wmod_v;
+						end else begin
+							wn_v = wp_i >> 1;
+							ww_v = (wmod_v < wn_v) ? wmod_v : (wp_i - 1 - wmod_v);
+						end
+						wrap_rom[{wp_i[3:0], wm_i[0], wu_i[5:0]}] = ww_v[3:0];
+					end
+				end
+			end
+		end
+		wire [3:0] p_idx_i0 = inB_mu_0[0] ? {inB_wl_wi0[2:0], 1'b0} : inB_wl_wi0[3:0];
+		wire [3:0] p_idx_j0 = inB_mv_0[0] ? {inB_hl_wj0[2:0], 1'b0} : inB_hl_wj0[3:0];
+		wire [10:0] rom_addr_i0 = {p_idx_i0, inB_mu_0[0], inB_i0_wi[5:0]};
+		wire [10:0] rom_addr_j0 = {p_idx_j0, inB_mv_0[0], inB_j0_wj[5:0]};
+		reg [3:0] r_ms_wi0, r_ms_wj0;
+		always @(posedge clk) begin
+			if (!rst_n) begin
+				r_ms_wi0 <= 4'd0;
+				r_ms_wj0 <= 4'd0;
+			end else if (en) begin
+				r_ms_wi0 <= wrap_rom[rom_addr_i0];
+				r_ms_wj0 <= wrap_rom[rom_addr_j0];
+			end
+		end
+		atg_tu_wrap_core #(.LAT(W_LAT), .USE_EXT_ROM(1)) u_wi0 (
+			.clk(clk), .rst_n(rst_n), .en(en), .i(inB_i0_wi), .n(inB_wl_wi0),
+			.mode(inB_mu_0), .ext_m_small(r_ms_wi0), .w(wi0)
+		);
+		atg_tu_wrap_core #(.LAT(W_LAT), .USE_EXT_ROM(1)) u_wj0 (
+			.clk(clk), .rst_n(rst_n), .en(en), .i(inB_j0_wj), .n(inB_hl_wj0),
+			.mode(inB_mv_0), .ext_m_small(r_ms_wj0), .w(wj0)
+		);
+	end else begin : g_wrap_comb
+		atg_tu_wrap #(.LAT(W_LAT)) u_wi0 (.clk(clk), .rst_n(rst_n), .en(en), .i(inB_i0_wi), .n(inB_wl_wi0), .mode(inB_mu_0), .w(wi0));
+		atg_tu_wrap #(.LAT(W_LAT)) u_wj0 (.clk(clk), .rst_n(rst_n), .en(en), .i(inB_j0_wj), .n(inB_hl_wj0), .mode(inB_mv_0), .w(wj0));
+	end
+	endgenerate
 	generate
 	if (ONE_TAP != 0) begin : g_one_w1
 		assign wi1 = wi0;
@@ -571,45 +559,8 @@ module atg_tu_foot #(
 	reg        rB1_tbuf, rB1_is1d, rB1_texf_ext_oob;
 	reg [3:0]  rB1_bw, rB1_bh;
 	reg [35:0] rB1_tbuf_off;
-	always @(posedge clk or posedge rst_inv) begin
-		if (rst_inv) begin
-			rB1_wms    <= 16'd0;
-			rB1_wr     <= 17'd0;
-			rB1_fuv    <= 16'd0;
-			rB1_fw     <= 8'd0;
-			rB1_face   <= 3'd0;
-			rB1_stride <= 32'd0;
-			rB1_lbase  <= 32'd0;
-			rB1_plane  <= 32'd0;
-			rB1_op_texf  <= 2'd0;
-			rB1_op_msf   <= 2'd0;
-			rB1_cube_rep <= 2'd0;
-			rB1_lin_rep  <= 2'd0;
-			rB1_blk_rep  <= 2'd0;
-			rB1_gath_rep <= 2'd0;
-			rB1_psl_rep[0] <= 3'd0;
-			rB1_psl_rep[1] <= 3'd0;
-			rB1_op     <= 2'd0;
-			rB1_gather <= 1'b0;
-			rB1_cube   <= 1'b0;
-			rB1_is3d   <= 1'b0;
-			rB1_tiled  <= 1'b0;
-			rB1_lin    <= 1'b0;
-			rB1_ms     <= 1'b0;
-			rB1_ms2    <= 1'b0;
-			rB1_smp    <= 2'd0;
-			rB1_psl    <= 3'd0;
-			rB1_blk    <= 1'b0;
-			rB1_row    <= 1'b0;
-			rB1_col    <= 1'b0;
-			rB1_gwi    <= 2'd0;
-			rB1_tbuf   <= 1'b0;
-			rB1_is1d   <= 1'b0;
-			rB1_texf_ext_oob <= 1'b0;
-			rB1_bw     <= 4'd1;
-			rB1_bh     <= 4'd1;
-			rB1_tbuf_off <= 36'd0;
-		end else if (en) begin
+	always @(posedge clk) begin
+		if (en) begin
 			rB1_wms    <= wms_s0;
 			rB1_wr     <= wr_s0;
 			rB1_fuv    <= inB_fuv;
@@ -786,76 +737,8 @@ module atg_tu_foot #(
 `endif
 	reg [3:0]  rB2_ft0_ti [0:3];
 	integer kb2;
-	always @(posedge clk or posedge rst_inv) begin
-		if (rst_inv) begin
-			rB2_kw     <= 17'd0;
-			rB2_wi0    <= 17'd0;
-			rB2_wi1    <= 17'd0;
-			rB2_wj0    <= 17'd0;
-			rB2_wj1    <= 17'd0;
-			rB2_kf     <= 16'd0;
-			rB2_fi     <= 16'd0;
-			rB2_fj     <= 16'd0;
-			rB2_ci0    <= 16'd0;
-			rB2_cj0    <= 16'd0;
-			rB2_c00l   <= 35'd0;
-			rB2_c10    <= 35'd0;
-			rB2_c01    <= 35'd0;
-			rB2_c11    <= 35'd0;
-			rB2_wms    <= 16'd0;
-			rB2_wr     <= 17'd0;
-			rB2_fuv    <= 16'd0;
-			rB2_fw     <= 8'd0;
-			rB2_face   <= 3'd0;
-			rB2_stride <= 32'd0;
-			rB2_lbase  <= 32'd0;
-			rB2_plane  <= 32'd0;
-			rB2_op     <= 2'd0;
-			rB2_gather <= 1'b0;
-			rB2_cube     <= 1'b0;
-			rB2_is3d     <= 2'd0;
-			rB2_tiled_bm <= 1'b0;
-			rB2_tb_bm_s  <= 4'd0;
-			rB2_tiled_tj <= 8'd0;
-			rB2_lin      <= 1'b0;
-			rB2_ms       <= 1'b0;
-			rB2_ms2      <= 1'b0;
-			rB2_msf_wr_s <= 4'd0;
-			rB2_msf_tw   <= 2'd0;
-			rB2_texf_s0  <= 3'd0;
-			rB2_smp      <= 2'd0;
-			rB2_psl      <= 3'd0;
-			rB2_blk_bm   <= 1'b0;
-			rB2_blk_r1   <= 1'b0;
-			rB2_blk_tj   <= 8'd0;
-			rB2_row      <= 1'b0;
-			rB2_col      <= 1'b0;
-			rB2_gwi    <= 2'd0;
-			rB2_tbuf   <= 1'b0;
-			rB2_texf_oob <= 1'b0;
-			rB2_bw     <= 4'd1;
-			rB2_bh     <= 4'd1;
-			rB2_tbuf_off <= 36'd0;
-			for (kb2 = 0; kb2 < NT; kb2 = kb2 + 1) begin
-				rB2_texf_i[kb2]      <= 2'd0;
-				rB2_texf_j[kb2]      <= 2'd0;
-				rB2_texf_f[kb2]      <= 2'd0;
-				rB2_msf_i[kb2]       <= 2'd0;
-				rB2_cube_i[kb2]      <= 2'd0;
-				rB2_cube_j[kb2]      <= 2'd0;
-				rB2_cube_f[kb2]      <= 2'd0;
-				rB2_lin_c00_i[kb2]   <= 2'd0;
-				rB2_lin_c00_j[kb2]   <= 2'd0;
-				rB2_lin_f[kb2]       <= 1'b0;
-				rB2_ft0_ct_i_lo[kb2] <= 2'd0;
-				rB2_ft0_ct_i_hi[kb2] <= 2'd0;
-				rB2_ft0_ct_j_lo[kb2] <= 2'd0;
-				rB2_ft0_ct_j_hi[kb2] <= 2'd0;
-				rB2_ft0_ti[kb2]      <= 4'd0;
-				rB2_ft0_f[kb2]       <= 2'd0;
-				rB2_pt0[kb2]         <= 2'd0;
-			end
-		end else if (en) begin
+	always @(posedge clk) begin
+		if (en) begin
 			rB2_kw     <= kw;
 			rB2_wi0    <= wi0;
 			rB2_wi1    <= wi1;
@@ -1101,35 +984,8 @@ module atg_tu_foot #(
 	reg        r0_tb [0:3];
 
 	integer ki0;
-	always @(posedge clk or posedge rst_inv) begin
-		if (rst_inv) begin
-			r0_k      <= 16'd0;
-			r0_lbase  <= 32'd0;
-			r0_plane  <= 32'd0;
-			r0_stride <= 32'd0;
-			r0_wr     <= 17'd0;
-			r0_tw     <= 16'd0;
-			r0_bm     <= 17'd0;
-			r0_fuv    <= 16'd0;
-			r0_fw     <= 8'd0;
-			r0_tiled  <= 1'b0;
-			r0_psl    <= 3'd0;
-			r0_blk    <= 1'b0;
-			r0_cube   <= 1'b0;
-			r0_texf   <= 1'b0;
-			r0_tbuf   <= 1'b0;
-			r0_bw     <= 4'd1;
-			r0_bh     <= 4'd1;
-			r0_tbuf_off <= 36'd0;
-			for (ki0 = 0; ki0 < NT; ki0 = ki0 + 1) begin
-				r0_ti[ki0]   <= 16'd0;
-				r0_tj[ki0]   <= 16'd0;
-				r0_tj_m[ki0] <= 16'd0;
-				r0_tf[ki0]   <= 3'd0;
-				r0_part[ki0] <= 2'd0;
-				r0_tb[ki0]   <= 1'b0;
-			end
-		end else if (en) begin
+	always @(posedge clk) begin
+		if (en) begin
 			r0_k      <= s0_k;
 			r0_lbase  <= sB_lbase;
 			r0_plane  <= sB_plane;
@@ -1187,7 +1043,7 @@ module atg_tu_foot #(
 	wire kp_clk = (LAT >= 3) ? clk : 1'b0;
 	generate
 	if (ENABLE_3D_CUBE) begin : g_kp
-		am_mul #(.AW(32), .BW(16), .LAT(KP_LAT)) u_kp (.clk(kp_clk), .en(en), .a(s1_plane), .b(s1_k), .p(kp));
+		am_mul_us #(.AW(32), .BW(16), .LAT(KP_LAT)) u_kp (.clk(kp_clk), .en(en), .a(s1_plane), .b(s1_k), .p(kp));
 	end else begin : g_no_kp
 		assign kp = 48'd0;
 	end
@@ -1203,8 +1059,8 @@ module atg_tu_foot #(
 		for (gt1 = 0; gt1 < NT; gt1 = gt1 + 1) begin : g_s1a
 			wire [15:0] s1_tj_mw = (LAT >= 1) ? r0_tj_m[gt1] : tj_m_s0[gt1];
 			wire [2:0]  s1_tf_w  = (LAT >= 1) ? r0_tf[gt1]   : tf_s0[gt1];
-			am_mul #(.AW(32), .BW(3), .LAT(M_LAT)) u_fs (.clk(m_clk), .en(en), .a(s1_stride), .b(s1_tf_w), .p(fs_comb[gt1]));
-			am_mul #(.AW(16), .BW(17), .LAT(M_LAT)) u_m (.clk(m_clk), .en(en), .a(s1_tj_mw),
+			am_mul_us #(.AW(32), .BW(3), .LAT(M_LAT)) u_fs (.clk(m_clk), .en(en), .a(s1_stride), .b(s1_tf_w), .p(fs_comb[gt1]));
+			am_mul_us #(.AW(16), .BW(17), .LAT(M_LAT)) u_m (.clk(m_clk), .en(en), .a(s1_tj_mw),
 				.b(s1_bm), .p(m_comb[gt1]));
 		end
 		for (gt1 = NT; gt1 < 4; gt1 = gt1 + 1) begin : g_s1a_off
@@ -1218,7 +1074,7 @@ module atg_tu_foot #(
 		assign fs_comb[2] = 35'd0;
 		assign fs_comb[3] = 35'd0;
 		wire [15:0] s1_tj_mrow0 = (LAT >= 1) ? r0_tj_m[0] : tj_m_s0[0];
-		am_mul #(.AW(16), .BW(17), .LAT(M_LAT)) u_m0 (.clk(m_clk), .en(en), .a(s1_tj_mrow0),
+		am_mul_us #(.AW(16), .BW(17), .LAT(M_LAT)) u_m0 (.clk(m_clk), .en(en), .a(s1_tj_mrow0),
 			.b(s1_bm), .p(m_comb[0]));
 		assign m_comb[1] = 33'd0;
 		assign m_comb[2] = 33'd0;
@@ -1231,9 +1087,9 @@ module atg_tu_foot #(
 		wire [15:0] s1_tj_mrow0 = (LAT >= 1) ? r0_tj_m[0] : tj_m_s0[0];
 		wire [15:0] s1_tj_mrow1 = (LAT >= 1) ? r0_tj_m[2] : tj_m_s0[2];
 		wire [32:0] m_comb_row0, m_comb_row1;
-		am_mul #(.AW(16), .BW(17), .LAT(M_LAT)) u_m0 (.clk(m_clk), .en(en), .a(s1_tj_mrow0),
+		am_mul_us #(.AW(16), .BW(17), .LAT(M_LAT)) u_m0 (.clk(m_clk), .en(en), .a(s1_tj_mrow0),
 			.b(s1_bm), .p(m_comb_row0));
-		am_mul #(.AW(16), .BW(17), .LAT(M_LAT)) u_m1 (.clk(m_clk), .en(en), .a(s1_tj_mrow1),
+		am_mul_us #(.AW(16), .BW(17), .LAT(M_LAT)) u_m1 (.clk(m_clk), .en(en), .a(s1_tj_mrow1),
 			.b(s1_bm), .p(m_comb_row1));
 		assign m_comb[0] = m_comb_row0;
 		assign m_comb[1] = m_comb_row0;
@@ -1304,28 +1160,8 @@ module atg_tu_foot #(
 	endgenerate
 
 	integer ki1;
-	always @(posedge clk or posedge rst_inv) begin
-		if (rst_inv) begin
-			r1_lbase  <= 32'd0; r1b_lbase <= 32'd0; r1c_lbase <= 32'd0;
-			r1_tiled  <= 1'b0;  r1b_tiled <= 2'd0;  r1c_tiled_s <= 16'd0; r1c_tiled_d <= 2'd0;
-			r1_blk    <= 1'b0;  r1b_blk   <= 2'd0;  r1c_blk_s   <= 16'd0; r1c_blk_d   <= 2'd0;
-			r1_tb_s0  <= 4'd0;  r1b_tb_s0 <= 8'd0;
-			r1_cube   <= 1'b0;  r1b_cube  <= 1'b0;  r1c_cube  <= 1'b0;
-			r1_texf   <= 1'b0;  r1b_texf  <= 1'b0;  r1c_texf  <= 1'b0;
-			r1_tbuf   <= 1'b0;  r1b_tbuf  <= 1'b0;  r1c_tbuf  <= 1'b0;
-			r1_bw     <= 4'd1;  r1b_bw    <= 4'd1;  r1c_bw    <= 4'd1;
-			r1_bh     <= 4'd1;  r1b_bh    <= 4'd1;  r1c_bh    <= 4'd1;
-			r1_tbuf_off <= 36'd0; r1b_tbuf_off <= 36'd0; r1c_tbuf_off <= 36'd0;
-			r1_psl    <= 3'd0;  r1b_psl   <= 3'd0;  r1c_psl   <= 3'd0;
-			r1_fuv    <= 16'd0; r1b_fuv   <= 16'd0; r1c_fuv   <= 16'd0;
-			r1_fw     <= 8'd0;  r1b_fw    <= 8'd0;  r1c_fw    <= 8'd0;
-			for (ki1 = 0; ki1 < NT; ki1 = ki1 + 1) begin
-				r1_ti[ki1]    <= 16'd0; r1b_ti[ki1]   <= 16'd0; r1c_ti[ki1]   <= 16'd0; r1c_ti_off[ki1] <= 16'd0;
-				r1_tj[ki1]    <= 16'd0; r1b_tj[ki1]   <= 16'd0; r1c_tj[ki1]   <= 16'd0;
-				r1_part[ki1]  <= 2'd0;  r1b_part[ki1] <= 2'd0;  r1c_part[ki1] <= 2'd0;
-				r1_tb[ki1]    <= 1'b0;  r1b_tb[ki1]   <= 1'b0;  r1c_tb[ki1]   <= 1'b0;
-			end
-		end else if (en) begin
+	always @(posedge clk) begin
+		if (en) begin
 			r1_lbase  <= s1_lbase;  r1b_lbase <= r1_lbase;  r1c_lbase <= r1b_lbase;
 			r1_tiled  <= s1_tiled;  r1b_tiled <= {2{r1_tiled}};  r1c_tiled_s <= {16{r1b_tiled[0]}}; r1c_tiled_d <= {2{r1b_tiled[1]}};
 			r1_blk    <= s1_blk;    r1b_blk   <= {2{r1_blk}};    r1c_blk_s   <= {16{r1b_blk[0]}};   r1c_blk_d   <= {2{r1b_blk[1]}};
@@ -1429,32 +1265,8 @@ module atg_tu_foot #(
 	reg [15:0] r1d_fuv;
 	reg [7:0]  r1d_fw;
 	integer ki1d;
-	always @(posedge clk or posedge rst_inv) begin
-		if (rst_inv) begin
-			r1d_lbk       <= 32'd0;
-			r1d_tiled_s   <= 16'd0;
-			r1d_blk_s     <= 16'd0;
-			r1d_psl_is1_s <= 16'd0;
-			r1d_cf_s      <= 16'd0;
-			r1d_blk_r2    <= 1'b0;
-			r1d_cube      <= 1'b0;
-			r1d_texf      <= 1'b0;
-			r1d_tbuf      <= 1'b0;
-			r1d_bw        <= 4'd1;
-			r1d_bh        <= 4'd1;
-			r1d_tbuf_off  <= 36'd0;
-			r1d_fuv       <= 16'd0;
-			r1d_fw        <= 8'd0;
-			for (ki1d = 0; ki1d < NT; ki1d = ki1d + 1) begin
-				r1d_psl[ki1d]  <= 3'd0;
-				r1d_s1[ki1d]   <= 32'd0;
-				r1d_fs[ki1d]   <= 32'd0;
-				r1d_ti[ki1d]   <= 16'd0;
-				r1d_tj[ki1d]   <= 16'd0;
-				r1d_part[ki1d] <= 2'd0;
-				r1d_tb[ki1d]   <= 1'b0;
-			end
-		end else if (en) begin
+	always @(posedge clk) begin
+		if (en) begin
 			r1d_lbk       <= s1b_lbk_comb;
 			r1d_tiled_s   <= {16{s1b_tiled_cf}};
 			r1d_blk_s     <= {16{s1b_blk_cf}};
@@ -1573,23 +1385,8 @@ module atg_tu_foot #(
 	endgenerate
 
 	integer ki2;
-	always @(posedge clk or posedge rst_inv) begin
-		if (rst_inv) begin
-			r2_blk <= 1'b0;
-			r2_tbuf <= 1'b0;
-			r2_ycbcr422 <= 1'b0;
-			r2_tbuf_off_hi <= 4'd0;
-			r2_fuv <= 16'd0;
-			r2_fw  <= 8'd0;
-			for (ki2 = 0; ki2 < NT; ki2 = ki2 + 1) begin
-				r2_to[ki2]   <= 32'd0;
-				r2_a1[ki2]   <= 32'd0;
-				r2_part[ki2] <= 2'd0;
-				r2_ti[ki2]   <= 4'd0;
-				r2_tj[ki2]   <= 4'd0;
-				r2_tb[ki2]   <= 1'b0;
-			end
-		end else if (en) begin
+	always @(posedge clk) begin
+		if (en) begin
 			r2_blk <= s1d_blk;
 			r2_tbuf <= s1d_tbuf;
 			r2_ycbcr422 <= (ENABLE_SAMPLER_YCBCR != 0) && !s1d_blk && (s1d_bw == 4'd2);
@@ -1656,25 +1453,15 @@ module atg_tu_foot #(
 	reg [3:0]  r2b_tbuf_hi;
 	reg        r2b_tbuf_cy;
 	integer ki2b;
-	always @(posedge clk or posedge rst_inv) begin
-		if (rst_inv) begin
-			r2b_fuv <= 16'd0;
-			r2b_fw  <= 8'd0;
-			r2b_tbuf_hi <= 4'd0;
-			r2b_tbuf_cy <= 1'b0;
-			for (ki2b = 0; ki2b < NT; ki2b = ki2b + 1) begin
-				r2b_a2[ki2b]       <= 32'd0;
-				r2b_part_off[ki2b] <= 4'd0;
-				r2b_tb[ki2b]       <= 1'b0;
-			end
-		end else if (en) begin
+	always @(posedge clk) begin
+		if (en) begin
 			r2b_fuv <= s2_fuv;
 			r2b_fw  <= s2_fw;
 			r2b_tbuf_hi <= (ENABLE_TEXEL_BUFFER != 0 && s2_tbuf) ? s2_tbuf_off_hi : 4'd0;
 			r2b_tbuf_cy <= (ENABLE_TEXEL_BUFFER != 0 && s2_tbuf) ? cu_t2_0[0]     : 1'b0;
 			for (ki2b = 0; ki2b < NT; ki2b = ki2b + 1) begin
 				r2b_a2[ki2b]       <= a2_comb[ki2b];
-				r2b_part_off[ki2b] <= part_off_comb[ki2b];
+				r2b_part_off[ki2b] <= NO_PART_OFF ? 4'd0 : part_off_comb[ki2b];
 				r2b_tb[ki2b]       <= (LAT >= 4) ? r2_tb[ki2b] : (LAT >= 3) ? r1_tb[ki2b] : (LAT >= 1) ? r0_tb[ki2b] : tb_s0[ki2b];
 			end
 		end
@@ -1689,7 +1476,13 @@ module atg_tu_foot #(
 		wire [31:0] a2_in  = (LAT >= 5) ? r2b_a2[gt2]       : a2_comb[gt2];
 		wire [3:0]  po_in  = (LAT >= 5) ? r2b_part_off[gt2] : part_off_comb[gt2];
 		wire        tb_in2 = (LAT >= 5) ? r2b_tb[gt2]       : (LAT >= 4) ? r2_tb[gt2] : (LAT >= 3) ? r1_tb[gt2] : (LAT >= 1) ? r0_tb[gt2] : tb_s0[gt2];
-		am_add #(.W(32)) u_a (.a(a2_in), .b({28'd0, po_in}), .ci(1'b0), .s(a[gt2*32 +: 32]), .co(cu_t2_1[gt2]));
+		if (NO_PART_OFF) begin : g_no_po_add
+			assign a[gt2*32 +: 32] = a2_in;
+			assign cu_t2_1[gt2] = 1'b0;
+			wire unused_po = &{1'b0, po_in};
+		end else begin : g_po_add
+			am_add #(.W(32)) u_a (.a(a2_in), .b({28'd0, po_in}), .ci(1'b0), .s(a[gt2*32 +: 32]), .co(cu_t2_1[gt2]));
+		end
 		assign bd[gt2] = tb_in2;
 	end
 	for (gt2 = NT; gt2 < 4; gt2 = gt2 + 1) begin : g_slot_2_off

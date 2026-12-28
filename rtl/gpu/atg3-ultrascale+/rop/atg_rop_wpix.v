@@ -42,7 +42,8 @@ module atg_rop_wpix #(
 	parameter MAX_FB_LAYERS = 1,
 	parameter ENABLE_MSAA = `ATG_DEFAULT_ENABLE_MSAA,
 	parameter ENABLE_FBLEND = 1,
-	parameter ENABLE_PACK = 1
+	parameter ENABLE_PACK = 1,
+	parameter ENABLE_RGB565 = 1
 ) (
 	input wire clk,
 	input wire rst_n,
@@ -780,8 +781,8 @@ module atg_rop_wpix #(
 			if (we_wm0_hi_r)   wms[31:16]  <= st_wd_r[31:16];
 			else if (we_wm1_r) wms[31:16]  <= st_wd_r[15:0];
 			if (we_ms_r) begin
-				ms4 <= (st_wd_r[3:0] == 4'd2);
-				ms2 <= (st_wd_r[3:0] == 4'd1);
+				ms4 <= (ENABLE_MSAA != 0) && (st_wd_r[3:0] == 4'd2);
+				ms2 <= (ENABLE_MSAA != 0) && (st_wd_r[3:0] == 4'd1);
 			end
 `ifdef CFG_ROP_ENABLE_LOGICOP
 			if (we_lop_r) begin : g_lop_ku
@@ -1073,28 +1074,51 @@ module atg_rop_wpix #(
 			end
 		end
 
-		(* rom_style = "distributed" *) wire [67:0] inf_k = atg_fmt_info(r_vk_s0_a);
-		(* rom_style = "distributed" *) wire [22:0] feat_k = atg_fmt_feat(r_vk_s0_b, 1'b0, 1'b0);
-		wire [4:0] ps_k = inf_k[5:1];
+		wire [4:0] ps_k;
+		wire [3:0] cmask_k;
+		wire p_u8_k, p_f32_k, feat_col_k;
+		if (ENABLE_FBLEND != 0 || ENABLE_PACK != 0) begin : g_fmt_full
+			(* rom_style = "distributed" *) wire [67:0] inf_k = atg_fmt_info(r_vk_s0_a);
+			(* rom_style = "distributed" *) wire [22:0] feat_k = atg_fmt_feat(r_vk_s0_b, 1'b0, 1'b0);
+			assign ps_k = inf_k[5:1];
+			assign cmask_k = inf_k[8:6] >= 3'd4 ? 4'hF : inf_k[8:6] == 3'd3 ? 4'h7 :
+				inf_k[8:6] == 3'd2 ? 4'h3 : 4'h1;
+			assign p_u8_k = r_vk_s0_b == 8'h28 || r_vk_s0_b == 8'h20 ||
+				((ENABLE_RGB565 != 0) && (r_vk_s0_b == 8'h02 || r_vk_s0_b == 8'h03)) ||
+				r_vk_s0_b == 8'h10 || r_vk_s0_b == 8'h18;
+			assign p_f32_k = (ENABLE_FBLEND != 0) &&
+				(r_vk_s0_b == 8'h24 || r_vk_s0_b == 8'h2C || r_vk_s0_b == 8'h04 ||
+				 r_vk_s0_b == 8'h34 || r_vk_s0_b == 8'h3C || r_vk_s0_b == 8'h44);
+			assign feat_col_k = feat_k[2];
+		end else begin : g_fmt_u8
+			/* Direct decode for u8 formats only (ps <= 4); unsupported formats set drop_k = 1 */
+			wire is_bgra8 = (r_vk_s0_a == 8'h28);
+			wire is_rgba8 = (r_vk_s0_a == 8'h20);
+			wire is_r8    = (r_vk_s0_a == 8'h10);
+			wire is_rg8   = (r_vk_s0_a == 8'h18);
+			wire is_565   = (ENABLE_RGB565 != 0) && (r_vk_s0_a == 8'h02);
+			wire is_1555  = (ENABLE_RGB565 != 0) && (r_vk_s0_a == 8'h03);
+			assign ps_k = {2'b00, (is_bgra8 || is_rgba8), (is_rg8 || is_565 || is_1555), is_r8};
+			assign cmask_k = (is_bgra8 || is_rgba8 || is_1555) ? 4'hF :
+				is_565 ? 4'h7 :
+				is_rg8 ? 4'h3 : 4'h1;
+			assign p_u8_k = is_bgra8 || is_rgba8 || is_r8 || is_rg8 || is_565 || is_1555;
+			assign p_f32_k = 1'b0;
+			assign feat_col_k = p_u8_k;
+			wire unused_vk_b = &{1'b0, r_vk_s0_b};
+		end
 		/* ps_k is 1-hot power-of-2 (1,2,4,8,16); flat OR decode cuts psl_k depth to 1 cmos3 */
 		wire [2:0] psl_k = {ps_k[4], ps_k[3] | ps_k[2], ps_k[3] | ps_k[1]};
-		wire [3:0] cmask_k = inf_k[8:6] >= 3'd4 ? 4'hF : inf_k[8:6] == 3'd3 ? 4'h7 :
-			inf_k[8:6] == 3'd2 ? 4'h3 : 4'h1;
-		wire p_u8_k = r_vk_s0_b == 8'h28 || r_vk_s0_b == 8'h20 || r_vk_s0_b == 8'h02 ||
-			r_vk_s0_b == 8'h10 || r_vk_s0_b == 8'h18 || r_vk_s0_b == 8'h03;
-		wire p_f32_k = (ENABLE_FBLEND != 0) &&
-			(r_vk_s0_b == 8'h24 || r_vk_s0_b == 8'h2C || r_vk_s0_b == 8'h04 ||
-			 r_vk_s0_b == 8'h34 || r_vk_s0_b == 8'h3C || r_vk_s0_b == 8'h44);
 		wire [1:0] path_k = p_u8_k ? 2'd0 : p_f32_k ? 2'd1 : 2'd2;
 		wire [3:0] segl_k = r_ms4_s0 ?
 			(ps_k[4] ? 4'd7 : ps_k[3] ? 4'd6 : ps_k[2] ? 4'd5 : ps_k[1] ? 4'd4 : 4'd3) :
 			r_ms2_s0 ?
 			(ps_k[4] ? 4'd6 : ps_k[3] ? 4'd5 : ps_k[2] ? 4'd4 : ps_k[1] ? 4'd3 : 4'd2) :
 			(ps_k[4] ? 4'd5 : ps_k[3] ? 4'd4 : ps_k[2] ? 4'd3 : ps_k[1] ? 4'd2 : 4'd1);
-		wire multi_k = r_ms4_s0 ?
+		wire multi_k = (ENABLE_MSAA != 0) && (r_ms4_s0 ?
 			((LINE_SHIFT == 5) ? (ps_k[4] | ps_k[3]) : ps_k[4]) :
 			r_ms2_s0 ?
-			((LINE_SHIFT == 5) ? ps_k[4] : 1'b0) : 1'b0;
+			((LINE_SHIFT == 5) ? ps_k[4] : 1'b0) : 1'b0);
 		wire [3:0] nll_k = (LINE_SHIFT == 5) ?
 			(ps_k[4] ? (r_ms2_s0 ? 4'd1 : 4'd2) : ps_k[3] ? 4'd1 : 4'd0) :
 			(ps_k[4] ? 4'd1 : 4'd0);
@@ -1126,7 +1150,7 @@ module atg_rop_wpix #(
 		wire [4:0] psl_oh_k = ps_k;
 		wire unused_segl_k = &{1'b0, segl_k};
 
-		wire drop_k = !feat_k[2] || ((r_wm_s0 & cmask_k) == 4'd0);
+		wire drop_k = !feat_col_k || ((r_wm_s0 & cmask_k) == 4'd0);
 `ifdef CFG_ROP_ENABLE_LOGICOP
 		wire read_k = (r_bl_s0[0] && (p_u8_k || p_f32_k)) || (r_lop_rd_s0 && p_u8_k) || ((r_wm_s0 & cmask_k) != cmask_k);
 `else
@@ -1795,6 +1819,82 @@ module atg_rop_wpix #(
 	reg [2:0] el_oh_slot [0:3], el_oh_slot_b [0:3];
 
 	integer is, is2;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	/* Pipeline datapath registers without async reset */
+	always @(posedge wpix_act_clk) begin
+		vk <= vk_c;
+		vk_pack_a <= vk_c;
+		vk_pack_b <= vk_c;
+		ps <= ps_c;
+		for (is = 0; is < 4; is = is + 1) begin
+			psl_slot[is] <= psl_c_buf[is];
+			psl_slot_pk[is] <= psl_c_buf[is];
+			psl_slot_f32_a[is] <= psl_c_buf[is];
+			psl_slot_f32_b[is] <= psl_c_buf[is];
+			psl_oh_slot[is] <= psl_oh_c;
+			psl_om_r[is] <= (psl_oh_c[0] ? {{(LINE_SHIFT-2){1'b0}}, is[1:0]} :
+			                 psl_oh_c[1] ? {{(LINE_SHIFT-3){1'b0}}, is[1:0], 1'b0} :
+			                 psl_oh_c[2] ? {{(LINE_SHIFT-4){1'b0}}, is[1:0], 2'b00} :
+			                 psl_oh_c[3] ? {{(LINE_SHIFT-5){1'b0}}, is[1:0], 3'b000} :
+			                               {is[LINE_SHIFT-5:0], 4'b0000});
+			for (is2 = 0; is2 < 4; is2 = is2 + 1) begin
+				psl_oh_o[is][is2] <= psl_oh_c;
+				psl_om_o[is][is2] <= (psl_oh_c[0] ? {{(LINE_SHIFT-2){1'b0}}, is[1:0]} :
+				                      psl_oh_c[1] ? {{(LINE_SHIFT-3){1'b0}}, is[1:0], 1'b0} :
+				                      psl_oh_c[2] ? {{(LINE_SHIFT-4){1'b0}}, is[1:0], 2'b00} :
+				                      psl_oh_c[3] ? {{(LINE_SHIFT-5){1'b0}}, is[1:0], 3'b000} :
+				                                    {is[LINE_SHIFT-5:0], 4'b0000});
+				ms_o[is][is2]     <= multi_c;
+			end
+			path_rep[is] <= path_c;
+			path_rep[4 + is] <= path_c;
+			pk_path2_en[is] <= {16{path_c == 2'd2}};
+			psl_pk_is16[is] <= {4'd0, {4{psl_slot[is][2]}}};
+			for (is2 = 0; is2 < 4; is2 = is2 + 1)
+				psl_pk_lo[is][is2] <= (psl_slot[is] >= 3'd3) ? 2'd3 : psl_slot[is][1:0];
+			for (is2 = 0; is2 < 8; is2 = is2 + 1)
+				f32_ps_sel_r[is][is2] <= (path_rep[is] != 2'd1) ? 2'd0 :
+					((psl_slot[is] >= 3'd3) ? 2'd3 : psl_slot[is][1:0]);
+		end
+		path <= path_c;
+		drop <= drop_c;
+		read <= read_c;
+		multi_out <= multi_c;
+		multi_slot <= {4{multi_c}};
+		multi_slot_b <= {4{multi_c}};
+		nl_r <= nl_val_c;
+		np_r <= np_val_c;
+		xsh <= xsh_c;
+		xsh_int_lo <= xsh_c;
+		xsh_int_hi <= xsh_c;
+		el <= el_c;
+		el_oh_r <= el_oh_c;
+		el_oh_r_b <= el_oh_c;
+		for (is = 0; is < 4; is = is + 1) begin
+			eo_ln_m[is] <= el_oh_r_b;
+			ms_ln_m[is] <= {8{multi_slot_b[is]}};
+			for (is2 = 0; is2 < 8; is2 = is2 + 1) begin
+				eo_ln[is][is2] <= eo_ln_m[is];
+				ms_ln[is][is2] <= {4{ms_ln_m[is][is2]}};
+			end
+		end
+		wm_a <= wm_c;
+		wm_b <= wm_c;
+		bl <= bl_c;
+		sel_base[7:0]   <= base[(MRT_COUNT == 1) ? 0 : i_rt_b0][7:0];
+		sel_base[15:8]  <= base[(MRT_COUNT == 1) ? 0 : i_rt_b1][15:8];
+		sel_base[23:16] <= base[(MRT_COUNT == 1) ? 0 : i_rt_b2][23:16];
+		sel_base[31:24] <= base[(MRT_COUNT == 1) ? 0 : i_rt_b3][31:24];
+		sel_stride[7:0]   <= stride[(MRT_COUNT == 1) ? 0 : i_rt_s0][7:0];
+		sel_stride[15:8]  <= stride[(MRT_COUNT == 1) ? 0 : i_rt_s1][15:8];
+		sel_stride[23:16] <= stride[(MRT_COUNT == 1) ? 0 : i_rt_s2][23:16];
+		sel_stride[31:24] <= stride[(MRT_COUNT == 1) ? 0 : i_rt_s3][31:24];
+		yr_r <= {1'b0, i_xy[31:16]};
+		x_r <= i_xy[15:0];
+		layer_r <= i_layer;
+		sel_layer_stride <= rt_layer_stride[(MRT_COUNT == 1) ? 0 : i_rt_s];
+	end
+`else
 	always @(posedge wpix_act_clk or negedge rst_n) begin
 		if (!rst_n) begin
 			vk <= 8'h28;
@@ -2031,6 +2131,7 @@ module atg_rop_wpix #(
 			sel_layer_stride <= rt_layer_stride[(MRT_COUNT == 1) ? 0 : i_rt_s];
 		end
 	end
+`endif
 
 	assign o_path = path;
 	assign o_drop = drop;
@@ -2058,12 +2159,12 @@ module atg_rop_wpix #(
 	wire [31:0] yrs_p3;
 `ifdef SYNTH_KINTEX7
 	wire [48:0] yrs_k7;
-	am_mul #(.AW(17), .BW(32), .LAT(3)) u_yrs (.clk(wpix_act_clk), .en(1'b1), .a(yr_r), .b(sel_stride), .p(yrs_k7));
+	am_mul_us #(.AW(17), .BW(32), .LAT(3)) u_yrs (.clk(wpix_act_clk), .en(1'b1), .a(yr_r), .b(sel_stride), .p(yrs_k7));
 	assign yrs_p3 = yrs_k7[31:0];
 	wire unused_yrs_hi = &{1'b0, yrs_k7[48:32], yr_r[16]};
 `elsif SYNTH_KINTEX_ULTRASCALE
 	wire [48:0] yrs_k7;
-	am_mul #(.AW(17), .BW(32), .LAT(3)) u_yrs (.clk(wpix_act_clk), .en(1'b1), .a(yr_r), .b(sel_stride), .p(yrs_k7));
+	am_mul_us #(.AW(17), .BW(32), .LAT(3)) u_yrs (.clk(wpix_act_clk), .en(1'b1), .a(yr_r), .b(sel_stride), .p(yrs_k7));
 	assign yrs_p3 = yrs_k7[31:0];
 	wire unused_yrs_hi = &{1'b0, yrs_k7[48:32], yr_r[16]};
 `else
@@ -2173,6 +2274,18 @@ module atg_rop_wpix #(
 
 	reg [31:0] yrs_r;
 	reg smask_lw_r;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	always @(posedge wpix_act_clk) begin
+		xoff_r <= xoff;
+`ifdef MUT_WPIX_LINE
+		xoff_j_r <= xoff_r;
+`else
+		xoff_j_r <= xoff_r | (multi_slot[0] ? {{(30-LINE_SHIFT){1'b0}}, i_j, {LINE_SHIFT{1'b0}}} : 32'd0);
+`endif
+		yrs_r <= yrs_p3;
+		smask_lw_r <= (i_smask[8 * i_r +: 8] != 8'd0);
+	end
+`else
 	always @(posedge wpix_act_clk or negedge rst_n) begin
 		if (!rst_n) begin
 			xoff_r <= 32'd0;
@@ -2190,12 +2303,13 @@ module atg_rop_wpix #(
 			smask_lw_r <= (i_smask[8 * i_r +: 8] != 8'd0);
 		end
 	end
+`endif
 
 	wire [31:0] sel_base_eff_w;
 	generate
 	if (MAX_FB_LAYERS > 1) begin : g_rt_layer_off
 		wire [43:0] lrs_p3;
-		am_mul #(.AW(12), .BW(32), .LAT(3)) u_lrs (
+		am_mul_us #(.AW(12), .BW(32), .LAT(3)) u_lrs (
 			.clk(wpix_act_clk), .en(1'b1), .a(layer_r), .b(sel_layer_stride), .p(lrs_p3)
 		);
 		wire [31:0] beff_lo, beff_hi;
@@ -2203,12 +2317,18 @@ module atg_rop_wpix #(
 		am_add #(.W(32)) u_beff_lo (.a(sel_base), .b(lrs_p3[31:0]), .ci(1'b0), .s(beff_lo), .co(beff_co));
 		am_add #(.W(32)) u_beff_hi (.a(sel_base_hi), .b({20'd0, lrs_p3[43:32]}), .ci(beff_co), .s(beff_hi), .co(beff_hi_co_u));
 		reg [31:0] sel_base_eff_r;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+		always @(posedge wpix_act_clk) begin
+			sel_base_eff_r <= beff_lo;
+		end
+`else
 		always @(posedge wpix_act_clk or negedge rst_n) begin
 			if (!rst_n)
 				sel_base_eff_r <= 32'd0;
 			else
 				sel_base_eff_r <= beff_lo;
 		end
+`endif
 		always @(posedge clk or negedge rst_n) begin
 			if (!rst_n)
 				o_base_hi <= 32'd0;
@@ -2385,11 +2505,12 @@ module atg_rop_wpix #(
 `ifndef SYNTH_KINTEX_ULTRASCALE
 	
 `endif
+	localparam BYPASS_BSRC = (ENABLE_MSAA == 0) && (ENABLE_FBLEND == 0) && (ENABLE_PACK == 0);
 	reg [15:0] slot_en_rep [0:3];
 	reg [3:0] slot_mk_r;
-	reg [127:0] slot_src_r [0:3];
+	wire [127:0] slot_src_w [0:3];
 `ifdef CFG_ROP_DUAL_SOURCE
-	reg [127:0] slot_src1_r [0:3];
+	wire [127:0] slot_src1_w [0:3];
 `endif
 `ifndef SYNTH_KINTEX_ULTRASCALE
 	
@@ -2440,7 +2561,7 @@ module atg_rop_wpix #(
 		               (el_oh_k[1] & (i_j_k[1] ^ (K2[1] & i_j_k[0]))) |
 		               (el_oh_k[2] & i_j_k[0]);
 		wire [2:0] n_lo3 = {n_lo3_2, n_lo3_1, n_lo3_0};
-		wire [1:0] ln = multi_slot[k] ? {i_r, n_lo3_2} : K2;
+		wire [1:0] ln = ((ENABLE_MSAA != 0) && multi_slot[k]) ? {i_r, n_lo3_2} : K2;
 		/* 1-hot shifted o1s (<= 3 cmos3) + flat 6-bit CLA (<= 5 cmos3) */
 		wire [LINE_SHIFT-1:0] off_base = (k >= 2) ? i_off1 : i_off0;
 		wire [LINE_SHIFT-1:0] off_p1_base = (k >= 2) ? i_off1_p1 : i_off0_p1;
@@ -2539,58 +2660,93 @@ module atg_rop_wpix #(
 		wire mk_k = multi_slot[k] ? mk_ms_k : i_smask[{ln, i_g_k}];
 		assign mk_comb[k] = mk_k;
 
-		/* Replicate ln into chunks via ms_ln/eo_ln FF trees so fanout <= 16 */
-		wire [127:0] src_k_comb;
+		/* Source color mux and staging FF (bypassed when MSAA, fblend, and pack are all disabled) */
+		if (!BYPASS_BSRC) begin : g_slot_src
+			wire [127:0] src_k_comb;
+			reg [127:0] slot_src_r;
 `ifdef CFG_ROP_DUAL_SOURCE
-		wire [127:0] src1_k_comb;
+			wire [127:0] src1_k_comb;
+			reg [127:0] slot_src1_r;
 `endif
 `ifdef SYNTH_KINTEX7
-		for (g_rep = 0; g_rep < 8; g_rep = g_rep + 1) begin : g_src_mux
-			wire [1:0] ln_b;
-			LUT1 #(.INIT(2'h2)) u_ln0 (.I0(ln[0]), .O(ln_b[0]));
-			LUT1 #(.INIT(2'h2)) u_ln1 (.I0(ln[1]), .O(ln_b[1]));
-			assign src_k_comb[16 * g_rep +: 16] = i_color[{ln_b, g_rep[2:0], 4'b0000} +: 16];
+			for (g_rep = 0; g_rep < 8; g_rep = g_rep + 1) begin : g_src_mux
+				wire [1:0] ln_b;
+				LUT1 #(.INIT(2'h2)) u_ln0 (.I0(ln[0]), .O(ln_b[0]));
+				LUT1 #(.INIT(2'h2)) u_ln1 (.I0(ln[1]), .O(ln_b[1]));
+				assign src_k_comb[16 * g_rep +: 16] = i_color[{ln_b, g_rep[2:0], 4'b0000} +: 16];
 `ifdef CFG_ROP_DUAL_SOURCE
-			assign src1_k_comb[16 * g_rep +: 16] = i_src1[{ln_b, g_rep[2:0], 4'b0000} +: 16];
-`endif
-		end
-`elsif SYNTH_KINTEX_ULTRASCALE
-		for (g_rep = 0; g_rep < 8; g_rep = g_rep + 1) begin : g_src_mux
-			wire [1:0] ln_b;
-			assign ln_b[0] = ln[0];
-			assign ln_b[1] = ln[1];
-			assign src_k_comb[16 * g_rep +: 16] = i_color[{ln_b, g_rep[2:0], 4'b0000} +: 16];
-`ifdef CFG_ROP_DUAL_SOURCE
-			assign src1_k_comb[16 * g_rep +: 16] = i_src1[{ln_b, g_rep[2:0], 4'b0000} +: 16];
-`endif
-		end
-`else
-		for (g_rep = 0; g_rep < 4; g_rep = g_rep + 1) begin : g_src_mux
-			wire [2:0] eo_s = eo_ln[k][g_rep];
-			wire n_lo3_2_s = (eo_s[0] & ((K2[1] & (i_j_k[1] | (K2[0] & i_j_k[0]))) | (i_j_k[1] & K2[0] & i_j_k[0]))) |
-			                 (eo_s[1] & (i_j_k[1] ^ (K2[1] & i_j_k[0]))) |
-			                 (eo_s[2] & i_j_k[0]);
-			for (g_chk = 0; g_chk < 8; g_chk = g_chk + 1) begin : g_sm4
-				localparam integer B_IDX = 8 * g_rep + g_chk;
-				wire ms_s = ms_ln[k][B_IDX / 4][B_IDX % 4];
-				wire [1:0] ln_s = ms_s ? {i_r, n_lo3_2_s} : K2;
-				wire [3:0] d0 = i_color[{2'd0, B_IDX[4:0], 2'b00} +: 4];
-				wire [3:0] d1 = i_color[{2'd1, B_IDX[4:0], 2'b00} +: 4];
-				wire [3:0] d2 = i_color[{2'd2, B_IDX[4:0], 2'b00} +: 4];
-				wire [3:0] d3 = i_color[{2'd3, B_IDX[4:0], 2'b00} +: 4];
-				assign src_k_comb[4 * B_IDX +: 4] =
-					ln_s[1] ? (ln_s[0] ? d3 : d2) : (ln_s[0] ? d1 : d0);
-`ifdef CFG_ROP_DUAL_SOURCE
-				wire [3:0] s1_0 = i_src1[{2'd0, B_IDX[4:0], 2'b00} +: 4];
-				wire [3:0] s1_1 = i_src1[{2'd1, B_IDX[4:0], 2'b00} +: 4];
-				wire [3:0] s1_2 = i_src1[{2'd2, B_IDX[4:0], 2'b00} +: 4];
-				wire [3:0] s1_3 = i_src1[{2'd3, B_IDX[4:0], 2'b00} +: 4];
-				assign src1_k_comb[4 * B_IDX +: 4] =
-					ln_s[1] ? (ln_s[0] ? s1_3 : s1_2) : (ln_s[0] ? s1_1 : s1_0);
+				assign src1_k_comb[16 * g_rep +: 16] = i_src1[{ln_b, g_rep[2:0], 4'b0000} +: 16];
 `endif
 			end
-		end
+`elsif SYNTH_KINTEX_ULTRASCALE
+			for (g_rep = 0; g_rep < 8; g_rep = g_rep + 1) begin : g_src_mux
+				wire [1:0] ln_b;
+				assign ln_b[0] = ln[0];
+				assign ln_b[1] = ln[1];
+				assign src_k_comb[16 * g_rep +: 16] = i_color[{ln_b, g_rep[2:0], 4'b0000} +: 16];
+`ifdef CFG_ROP_DUAL_SOURCE
+				assign src1_k_comb[16 * g_rep +: 16] = i_src1[{ln_b, g_rep[2:0], 4'b0000} +: 16];
 `endif
+			end
+`else
+			for (g_rep = 0; g_rep < 4; g_rep = g_rep + 1) begin : g_src_mux
+				wire [2:0] eo_s = eo_ln[k][g_rep];
+				wire n_lo3_2_s = (eo_s[0] & ((K2[1] & (i_j_k[1] | (K2[0] & i_j_k[0]))) | (i_j_k[1] & K2[0] & i_j_k[0]))) |
+				                 (eo_s[1] & (i_j_k[1] ^ (K2[1] & i_j_k[0]))) |
+				                 (eo_s[2] & i_j_k[0]);
+				for (g_chk = 0; g_chk < 8; g_chk = g_chk + 1) begin : g_sm4
+					localparam integer B_IDX = 8 * g_rep + g_chk;
+					wire ms_s = ms_ln[k][B_IDX / 4][B_IDX % 4];
+					wire [1:0] ln_s = ((ENABLE_MSAA != 0) && ms_s) ? {i_r, n_lo3_2_s} : K2;
+					wire [3:0] d0 = i_color[{2'd0, B_IDX[4:0], 2'b00} +: 4];
+					wire [3:0] d1 = i_color[{2'd1, B_IDX[4:0], 2'b00} +: 4];
+					wire [3:0] d2 = i_color[{2'd2, B_IDX[4:0], 2'b00} +: 4];
+					wire [3:0] d3 = i_color[{2'd3, B_IDX[4:0], 2'b00} +: 4];
+					assign src_k_comb[4 * B_IDX +: 4] =
+						ln_s[1] ? (ln_s[0] ? d3 : d2) : (ln_s[0] ? d1 : d0);
+`ifdef CFG_ROP_DUAL_SOURCE
+					wire [3:0] s1_0 = i_src1[{2'd0, B_IDX[4:0], 2'b00} +: 4];
+					wire [3:0] s1_1 = i_src1[{2'd1, B_IDX[4:0], 2'b00} +: 4];
+					wire [3:0] s1_2 = i_src1[{2'd2, B_IDX[4:0], 2'b00} +: 4];
+					wire [3:0] s1_3 = i_src1[{2'd3, B_IDX[4:0], 2'b00} +: 4];
+					assign src1_k_comb[4 * B_IDX +: 4] =
+						ln_s[1] ? (ln_s[0] ? s1_3 : s1_2) : (ln_s[0] ? s1_1 : s1_0);
+`endif
+				end
+			end
+`endif
+`ifdef SYNTH_KINTEX_ULTRASCALE
+			always @(posedge wpix_act_clk) begin
+				slot_src_r <= src_k_comb;
+`ifdef CFG_ROP_DUAL_SOURCE
+				slot_src1_r <= src1_k_comb;
+`endif
+			end
+`else
+			always @(posedge wpix_act_clk or negedge rst_n) begin
+				if (!rst_n) begin
+					slot_src_r <= 128'd0;
+`ifdef CFG_ROP_DUAL_SOURCE
+					slot_src1_r <= 128'd0;
+`endif
+				end else begin
+					slot_src_r <= src_k_comb;
+`ifdef CFG_ROP_DUAL_SOURCE
+					slot_src1_r <= src1_k_comb;
+`endif
+				end
+			end
+`endif
+			assign slot_src_w[k] = slot_src_r;
+`ifdef CFG_ROP_DUAL_SOURCE
+			assign slot_src1_w[k] = slot_src1_r;
+`endif
+		end else begin : g_slot_src_bypass
+			assign slot_src_w[k] = i_color[128 * k +: 128];
+`ifdef CFG_ROP_DUAL_SOURCE
+			assign slot_src1_w[k] = i_src1[128 * k +: 128];
+`endif
+		end
 
 		/* Pre-decoded dst_mask_c from Stage -1 config avoids psl_c decode on critical path */
 		wire [3:0] o_dst_masked_k = o[3:0] & dst_mask_c;
@@ -2605,6 +2761,27 @@ module atg_rop_wpix #(
 `endif
 
 		integer ir;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+		always @(posedge wpix_act_clk) begin
+			slot_o_r[k] <= o_b[0];
+			for (ir = 0; ir < 8; ir = ir + 1)
+				slot_o_rep[k][ir] <= o_b[ir >> 1];
+			for (ir = 0; ir < 12; ir = ir + 1)
+				slot_o_dst[k][ir] <= o_b[ir / 3][3:0] & dst_mask_c;
+			slot_dst_en64_lo[k] <= dst_en64_k;
+			slot_dst_en64_hi[k] <= dst_en64_k;
+			slot_dst_en4[k] <= dst_en4_k;
+			slot_dst_en4_b[k] <= dst_en4_k;
+			slot_dst_en8[k] <= dst_en8_k;
+			slot_dst_en8_b[k] <= dst_en8_k;
+			slot_dst_en16[k] <= dst_en16_k;
+			slot_dst_en16_b[k] <= dst_en16_k;
+			slot_en_r[k] <= en_k_lo;
+			slot_en_rep[k][7:0]  <= {8{en_k_lo}};
+			slot_en_rep[k][15:8] <= {8{en_k_hi}};
+			slot_mk_r[k] <= mk_k;
+		end
+`else
 		always @(posedge wpix_act_clk or negedge rst_n) begin
 			if (!rst_n) begin
 `ifdef SYNTH_KINTEX7
@@ -2647,10 +2824,6 @@ module atg_rop_wpix #(
 				slot_en_r[k] <= 1'b0;
 				slot_en_rep[k] <= 16'd0;
 				slot_mk_r[k] <= 1'b0;
-				slot_src_r[k] <= 128'd0;
-`ifdef CFG_ROP_DUAL_SOURCE
-				slot_src1_r[k] <= 128'd0;
-`endif
 			end else begin
 `ifdef SYNTH_KINTEX7
 				slot_o_r[k] <= o;
@@ -2694,12 +2867,9 @@ module atg_rop_wpix #(
 				slot_en_rep[k][7:0]  <= {8{en_k_lo}};
 				slot_en_rep[k][15:8] <= {8{en_k_hi}};
 				slot_mk_r[k] <= mk_k;
-				slot_src_r[k] <= src_k_comb;
-`ifdef CFG_ROP_DUAL_SOURCE
-				slot_src1_r[k] <= src1_k_comb;
-`endif
 			end
 		end
+`endif
 
 		/* Stage 2: extract 128-bit old pixel from i_line0 / i_line1 using replicated slot_o_rep and slot_en_rep */
 		wire [127:0] blk;
@@ -2828,11 +2998,10 @@ module atg_rop_wpix #(
 				slot_dst128_r[k][127:112] <= dst_k_comb[127:112];
 		end
 `elsif SYNTH_KINTEX_ULTRASCALE
-		wire dst_rst_64, dst_rst_80, dst_rst_96, dst_rst_112;
-		assign dst_rst_64 = |(((4'hB) >> ({slot_dst_en64_lo[k], rst_sync})) & 1'b1);
-		assign dst_rst_80 = |(((4'hB) >> ({slot_dst_en64_lo[k], rst_sync})) & 1'b1);
-		assign dst_rst_96 = |(((4'hB) >> ({slot_dst_en64_hi[k], rst_sync})) & 1'b1);
-		assign dst_rst_112 = |(((4'hB) >> ({slot_dst_en64_hi[k], rst_sync})) & 1'b1);
+		wire dst_rst_64 = !slot_dst_en64_lo[k];
+		wire dst_rst_80 = !slot_dst_en64_lo[k];
+		wire dst_rst_96 = !slot_dst_en64_hi[k];
+		wire dst_rst_112 = !slot_dst_en64_hi[k];
 		assign dst_k_comb[127:64] = blk[127:64];
 
 		always @(posedge wpix_act_clk) begin
@@ -2894,10 +3063,16 @@ module atg_rop_wpix #(
 	endgenerate
 
 	reg slot_mk_nz_r;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	always @(posedge wpix_act_clk) begin
+		slot_mk_nz_r <= (mk_comb != 4'd0);
+	end
+`else
 	always @(posedge wpix_act_clk or negedge rst_n) begin
 		if (!rst_n) slot_mk_nz_r <= 1'b0;
 		else slot_mk_nz_r <= (mk_comb != 4'd0);
 	end
+`endif
 
 	assign o_mask = slot_mk_r;
 	assign o_lw = multi_slot[0] ? slot_mk_nz_r : smask_lw_r;
@@ -2914,9 +3089,9 @@ module atg_rop_wpix #(
 		slot_o_i0[0][0], slot_o_r[0]
 	};
 `endif
-	assign o_bsrc = {slot_src_r[3], slot_src_r[2], slot_src_r[1], slot_src_r[0]};
+	assign o_bsrc = {slot_src_w[3], slot_src_w[2], slot_src_w[1], slot_src_w[0]};
 `ifdef CFG_ROP_DUAL_SOURCE
-	assign o_bsrc1 = {slot_src1_r[3], slot_src1_r[2], slot_src1_r[1], slot_src1_r[0]};
+	assign o_bsrc1 = {slot_src1_w[3], slot_src1_w[2], slot_src1_w[1], slot_src1_w[0]};
 `else
 	assign o_bsrc1 = 512'd0;
 `endif
@@ -3038,7 +3213,7 @@ module atg_rop_wpix #(
 	end
 	endgenerate
 
-	/* Pipelined Path 2 format packer (22 integer and 32-bit float formats + 2 unused slots, <= 2 LUT levels per stage) */
+	/* Pipelined Path 2 format packer (generated only when ENABLE_PACK != 0) */
 	localparam integer N_P2 = 24;
 	localparam [191:0] P2F = {8'hFF, 8'hFF, 8'h6C, 8'h6B, 8'h6A, 8'h5C, 8'h5B, 8'h5A, 8'h54, 8'h53,
 		8'h52, 8'h43, 8'h42, 8'h3B, 8'h3A, 8'h33, 8'h32, 8'h05, 8'h23, 8'h22, 8'h1B, 8'h1A,
@@ -3066,176 +3241,141 @@ module atg_rop_wpix #(
 			end
 		end
 	endfunction
-	localparam [192*N_P2-1:0] PTAB_P2 = ptab_p2(N_P2);
 
-	/* Stage 1 of Path-2 packer: decode format hit & write-mask per format (replicated per lane & even/odd 16-bit slice) */
-`ifndef SYNTH_KINTEX_ULTRASCALE
-	
-`endif
-	reg [3:0] p2_hit_wm_wr_b0 [0:N_P2-1];
-`ifndef SYNTH_KINTEX_ULTRASCALE
-	
-`endif
-	reg [3:0] p2_hit_wm_wr_b1 [0:N_P2-1];
-`ifndef SYNTH_KINTEX_ULTRASCALE
-	
-`endif
-	reg [3:0] p2_hit_wm_l_b0 [0:3][0:N_P2-1];
-`ifndef SYNTH_KINTEX_ULTRASCALE
-	
-`endif
-	reg [3:0] p2_hit_wm_l_b1 [0:3][0:N_P2-1];
-`ifndef SYNTH_KINTEX_ULTRASCALE
-	
-`endif
-	reg [N_P2-1:0] p2_hit_v;
+	wire [127:0] pk_out_w [0:3];
 	genvar gi, gg, gc_p2;
 	generate
-	for (gi = 0; gi < N_P2; gi = gi + 1) begin : g_p2_dec
-		localparam [7:0] F = P2F[8 * gi +: 8];
-		wire [7:0] vk_cur = (gi < 12) ? vk_pack_a : vk_pack_b;
-		wire [3:0] wm_cur = (gi < 12) ? wm_a : wm_b;
-		wire hit_i = (F != 8'hFF) && (vk_cur == F);
-		wire [3:0] hit_wm_i;
+	if (ENABLE_PACK != 0) begin : g_pack2
+		localparam [192*N_P2-1:0] PTAB_P2 = ptab_p2(N_P2);
+
+		/* Stage 1 of Path-2 packer: decode format hit & write-mask per format */
+		reg [3:0] p2_hit_wm_wr_b0 [0:N_P2-1];
+		reg [3:0] p2_hit_wm_wr_b1 [0:N_P2-1];
+		reg [3:0] p2_hit_wm_l_b0 [0:3][0:N_P2-1];
+		reg [3:0] p2_hit_wm_l_b1 [0:3][0:N_P2-1];
+		reg [N_P2-1:0] p2_hit_v;
+		for (gi = 0; gi < N_P2; gi = gi + 1) begin : g_p2_dec
+			localparam [7:0] F = P2F[8 * gi +: 8];
+			wire [7:0] vk_cur = (gi < 12) ? vk_pack_a : vk_pack_b;
+			wire [3:0] wm_cur = (gi < 12) ? wm_a : wm_b;
+			wire hit_i = (F != 8'hFF) && (vk_cur == F);
+			wire [3:0] hit_wm_i;
 `ifdef SYNTH_KINTEX7
-		for (gc_p2 = 0; gc_p2 < 4; gc_p2 = gc_p2 + 1) begin : g_hwm
-			LUT2 #(.INIT(4'h8)) u_hwm (
-				.I0(hit_i), .I1(wm_cur[gc_p2]), .O(hit_wm_i[gc_p2])
-			);
-		end
-`elsif SYNTH_KINTEX_ULTRASCALE
-		for (gc_p2 = 0; gc_p2 < 4; gc_p2 = gc_p2 + 1) begin : g_hwm
-			assign hit_wm_i[gc_p2] = |(((4'h8) >> ({wm_cur[gc_p2], hit_i})) & 1'b1);
-		end
-`else
-		assign hit_wm_i = hit_i ? wm_cur : 4'd0;
-`endif
-		integer il_p2;
-		always @(posedge wpix_p2_clk) begin
-			p2_hit_wm_wr_b0[gi] <= hit_wm_i;
-			p2_hit_wm_wr_b1[gi] <= hit_wm_i;
-			for (il_p2 = 0; il_p2 < 4; il_p2 = il_p2 + 1) begin
-				p2_hit_wm_l_b0[il_p2][gi] <= hit_wm_i;
-				p2_hit_wm_l_b1[il_p2][gi] <= hit_wm_i;
+			for (gc_p2 = 0; gc_p2 < 4; gc_p2 = gc_p2 + 1) begin : g_hwm
+				LUT2 #(.INIT(4'h8)) u_hwm (
+					.I0(hit_i), .I1(wm_cur[gc_p2]), .O(hit_wm_i[gc_p2])
+				);
 			end
-			p2_hit_v[gi] <= hit_i;
-		end
-	end
-	endgenerate
-
-	/* Shared write-mask expansion across the 24 formats (2 stages: 4 groups of 6 -> final 128-bit wr) */
-	wire [127:0] p2_wr_leaf [0:N_P2-1];
-	generate
-	for (gi = 0; gi < N_P2; gi = gi + 1) begin : g_p2_wr_leaf
-		localparam [47:0] E0 = PTAB_P2[48 * (4 * gi) +: 48];
-		localparam [47:0] E1 = PTAB_P2[48 * (4 * gi + 1) +: 48];
-		localparam [47:0] E2 = PTAB_P2[48 * (4 * gi + 2) +: 48];
-		localparam [47:0] E3 = PTAB_P2[48 * (4 * gi + 3) +: 48];
-		localparam [6:0] P0 = E0[6:0], P1 = E1[6:0], P2 = E2[6:0], P3 = E3[6:0];
-		localparam [127:0] M0 = E0[41] ? ({96'd0, E0[38:7]} << P0) : 128'd0;
-		localparam [127:0] M1 = E1[41] ? ({96'd0, E1[38:7]} << P1) : 128'd0;
-		localparam [127:0] M2 = E2[41] ? ({96'd0, E2[38:7]} << P2) : 128'd0;
-		localparam [127:0] M3 = E3[41] ? ({96'd0, E3[38:7]} << P3) : 128'd0;
-		for (gg = 0; gg < 4; gg = gg + 1) begin : g_wr_q
-			assign p2_wr_leaf[gi][32 * gg +: 16] =
-				(p2_hit_wm_wr_b0[gi][0] ? M0[32 * gg +: 16] : 16'd0) |
-				(p2_hit_wm_wr_b0[gi][1] ? M1[32 * gg +: 16] : 16'd0) |
-				(p2_hit_wm_wr_b0[gi][2] ? M2[32 * gg +: 16] : 16'd0) |
-				(p2_hit_wm_wr_b0[gi][3] ? M3[32 * gg +: 16] : 16'd0);
-			assign p2_wr_leaf[gi][32 * gg + 16 +: 16] =
-				(p2_hit_wm_wr_b1[gi][0] ? M0[32 * gg + 16 +: 16] : 16'd0) |
-				(p2_hit_wm_wr_b1[gi][1] ? M1[32 * gg + 16 +: 16] : 16'd0) |
-				(p2_hit_wm_wr_b1[gi][2] ? M2[32 * gg + 16 +: 16] : 16'd0) |
-				(p2_hit_wm_wr_b1[gi][3] ? M3[32 * gg + 16 +: 16] : 16'd0);
-		end
-	end
-	endgenerate
-
-`ifndef SYNTH_KINTEX_ULTRASCALE
-	
-`endif
-	reg [127:0] p2_wr_grp [0:3];
-`ifndef SYNTH_KINTEX_ULTRASCALE
-	
-`endif
-	reg [3:0] p2_hit_grp;
-`ifndef SYNTH_KINTEX_ULTRASCALE
-	
-`endif
-	reg [127:0] p2_wr_r [0:3];
-`ifndef SYNTH_KINTEX_ULTRASCALE
-	
-`endif
-	reg [7:0] p2_hit_rep [0:3];
-	integer ig;
-	always @(posedge wpix_p2_clk) begin
-		for (ig = 0; ig < 4; ig = ig + 1) begin
-			p2_wr_grp[ig] <= p2_wr_leaf[6*ig + 0] | p2_wr_leaf[6*ig + 1] | p2_wr_leaf[6*ig + 2] |
-				p2_wr_leaf[6*ig + 3] | p2_wr_leaf[6*ig + 4] | p2_wr_leaf[6*ig + 5];
-			p2_hit_grp[ig] <= |p2_hit_v[6*ig +: 6];
-		end
-	end
-
-	generate
-	for (k = 0; k < 4; k = k + 1) begin : g_res
-		wire hit_any_k;
-		wire [127:0] wr_or_k;
-`ifdef SYNTH_KINTEX7
-		LUT4 #(.INIT(16'hFFFE)) u_hany (
-			.I0(p2_hit_grp[0]), .I1(p2_hit_grp[1]), .I2(p2_hit_grp[2]), .I3(p2_hit_grp[3]),
-			.O(hit_any_k)
-		);
-		for (gg = 0; gg < 128; gg = gg + 1) begin : g_wror
-			LUT4 #(.INIT(16'hFFFE)) u_wo (
-				.I0(p2_wr_grp[0][gg]), .I1(p2_wr_grp[1][gg]), .I2(p2_wr_grp[2][gg]), .I3(p2_wr_grp[3][gg]),
-				.O(wr_or_k[gg])
-			);
-		end
 `elsif SYNTH_KINTEX_ULTRASCALE
-		assign hit_any_k = |(((16'hFFFE) >> ({p2_hit_grp[3], p2_hit_grp[2], p2_hit_grp[1], p2_hit_grp[0]})) & 1'b1);
-		for (gg = 0; gg < 128; gg = gg + 1) begin : g_wror
-			assign wr_or_k[gg] = |(((16'hFFFE) >> ({p2_wr_grp[3][gg], p2_wr_grp[2][gg], p2_wr_grp[1][gg], p2_wr_grp[0][gg]})) & 1'b1);
-		end
+			for (gc_p2 = 0; gc_p2 < 4; gc_p2 = gc_p2 + 1) begin : g_hwm
+				assign hit_wm_i[gc_p2] = |(((4'h8) >> ({wm_cur[gc_p2], hit_i})) & 1'b1);
+			end
 `else
-		assign hit_any_k = |p2_hit_grp;
-		assign wr_or_k = p2_wr_grp[0] | p2_wr_grp[1] | p2_wr_grp[2] | p2_wr_grp[3];
+			assign hit_wm_i = hit_i ? wm_cur : 4'd0;
 `endif
-		always @(posedge wpix_p2_clk) begin
-			p2_hit_rep[k] <= {8{hit_any_k}};
-			p2_wr_r[k] <= wr_or_k;
+			integer il_p2;
+			always @(posedge wpix_p2_clk) begin
+				p2_hit_wm_wr_b0[gi] <= hit_wm_i;
+				p2_hit_wm_wr_b1[gi] <= hit_wm_i;
+				for (il_p2 = 0; il_p2 < 4; il_p2 = il_p2 + 1) begin
+					p2_hit_wm_l_b0[il_p2][gi] <= hit_wm_i;
+					p2_hit_wm_l_b1[il_p2][gi] <= hit_wm_i;
+				end
+				p2_hit_v[gi] <= hit_i;
+			end
 		end
 
-`ifndef SYNTH_KINTEX_ULTRASCALE
-		
-`endif
-		reg [127:0] pk_raw_r;
-`ifndef SYNTH_KINTEX_ULTRASCALE
-		
-`endif
-		reg [127:0] pk_merged_r;
-		if (ENABLE_PACK != 0) begin : g_pk
+		/* Shared write-mask expansion across the 24 formats */
+		wire [127:0] p2_wr_leaf [0:N_P2-1];
+		for (gi = 0; gi < N_P2; gi = gi + 1) begin : g_p2_wr_leaf
+			localparam [47:0] E0 = PTAB_P2[48 * (4 * gi) +: 48];
+			localparam [47:0] E1 = PTAB_P2[48 * (4 * gi + 1) +: 48];
+			localparam [47:0] E2 = PTAB_P2[48 * (4 * gi + 2) +: 48];
+			localparam [47:0] E3 = PTAB_P2[48 * (4 * gi + 3) +: 48];
+			localparam [6:0] P0 = E0[6:0], P1 = E1[6:0], P2 = E2[6:0], P3 = E3[6:0];
+			localparam [127:0] M0 = E0[41] ? ({96'd0, E0[38:7]} << P0) : 128'd0;
+			localparam [127:0] M1 = E1[41] ? ({96'd0, E1[38:7]} << P1) : 128'd0;
+			localparam [127:0] M2 = E2[41] ? ({96'd0, E2[38:7]} << P2) : 128'd0;
+			localparam [127:0] M3 = E3[41] ? ({96'd0, E3[38:7]} << P3) : 128'd0;
+			for (gg = 0; gg < 4; gg = gg + 1) begin : g_wr_q
+				assign p2_wr_leaf[gi][32 * gg +: 16] =
+					(p2_hit_wm_wr_b0[gi][0] ? M0[32 * gg +: 16] : 16'd0) |
+					(p2_hit_wm_wr_b0[gi][1] ? M1[32 * gg +: 16] : 16'd0) |
+					(p2_hit_wm_wr_b0[gi][2] ? M2[32 * gg +: 16] : 16'd0) |
+					(p2_hit_wm_wr_b0[gi][3] ? M3[32 * gg +: 16] : 16'd0);
+				assign p2_wr_leaf[gi][32 * gg + 16 +: 16] =
+					(p2_hit_wm_wr_b1[gi][0] ? M0[32 * gg + 16 +: 16] : 16'd0) |
+					(p2_hit_wm_wr_b1[gi][1] ? M1[32 * gg + 16 +: 16] : 16'd0) |
+					(p2_hit_wm_wr_b1[gi][2] ? M2[32 * gg + 16 +: 16] : 16'd0) |
+					(p2_hit_wm_wr_b1[gi][3] ? M3[32 * gg + 16 +: 16] : 16'd0);
+			end
+		end
+
+		reg [127:0] p2_wr_grp [0:3];
+		reg [3:0] p2_hit_grp;
+		reg [127:0] p2_wr_r [0:3];
+		reg [7:0] p2_hit_rep [0:3];
+		integer ig;
+		always @(posedge wpix_p2_clk) begin
+			for (ig = 0; ig < 4; ig = ig + 1) begin
+				p2_wr_grp[ig] <= p2_wr_leaf[6*ig + 0] | p2_wr_leaf[6*ig + 1] | p2_wr_leaf[6*ig + 2] |
+					p2_wr_leaf[6*ig + 3] | p2_wr_leaf[6*ig + 4] | p2_wr_leaf[6*ig + 5];
+				p2_hit_grp[ig] <= |p2_hit_v[6*ig +: 6];
+			end
+		end
+
+		for (k = 0; k < 4; k = k + 1) begin : g_pk
+			wire hit_any_k;
+			wire [127:0] wr_or_k;
 `ifdef SYNTH_KINTEX7
-			wire [127:0] c_k = slot_src_r[k];
+			LUT4 #(.INIT(16'hFFFE)) u_hany (
+				.I0(p2_hit_grp[0]), .I1(p2_hit_grp[1]), .I2(p2_hit_grp[2]), .I3(p2_hit_grp[3]),
+				.O(hit_any_k)
+			);
+			for (gg = 0; gg < 128; gg = gg + 1) begin : g_wror
+				LUT4 #(.INIT(16'hFFFE)) u_wo (
+					.I0(p2_wr_grp[0][gg]), .I1(p2_wr_grp[1][gg]), .I2(p2_wr_grp[2][gg]), .I3(p2_wr_grp[3][gg]),
+					.O(wr_or_k[gg])
+				);
+			end
 `elsif SYNTH_KINTEX_ULTRASCALE
-			wire [127:0] c_k = slot_src_r[k];
+			assign hit_any_k = |(((16'hFFFE) >> ({p2_hit_grp[3], p2_hit_grp[2], p2_hit_grp[1], p2_hit_grp[0]})) & 1'b1);
+			for (gg = 0; gg < 128; gg = gg + 1) begin : g_wror
+				assign wr_or_k[gg] = |(((16'hFFFE) >> ({p2_wr_grp[3][gg], p2_wr_grp[2][gg], p2_wr_grp[1][gg], p2_wr_grp[0][gg]})) & 1'b1);
+			end
+`else
+			assign hit_any_k = |p2_hit_grp;
+			assign wr_or_k = p2_wr_grp[0] | p2_wr_grp[1] | p2_wr_grp[2] | p2_wr_grp[3];
+`endif
+			always @(posedge wpix_p2_clk) begin
+				p2_hit_rep[k] <= {8{hit_any_k}};
+				p2_wr_r[k] <= wr_or_k;
+			end
+
+			reg [127:0] pk_raw_r;
+			reg [127:0] pk_merged_r;
+`ifdef SYNTH_KINTEX7
+			wire [127:0] c_k = slot_src_w[k];
+`elsif SYNTH_KINTEX_ULTRASCALE
+			wire [127:0] c_k = slot_src_w[k];
 `else
 			wire [127:0] c_k = {
-				pk_path2_en[k][15] ? slot_src_r[k][127:120] : 8'd0,
-				pk_path2_en[k][14] ? slot_src_r[k][119:112] : 8'd0,
-				pk_path2_en[k][13] ? slot_src_r[k][111:104] : 8'd0,
-				pk_path2_en[k][12] ? slot_src_r[k][103:96]  : 8'd0,
-				pk_path2_en[k][11] ? slot_src_r[k][95:88]   : 8'd0,
-				pk_path2_en[k][10] ? slot_src_r[k][87:80]   : 8'd0,
-				pk_path2_en[k][9]  ? slot_src_r[k][79:72]   : 8'd0,
-				pk_path2_en[k][8]  ? slot_src_r[k][71:64]   : 8'd0,
-				pk_path2_en[k][7]  ? slot_src_r[k][63:56]   : 8'd0,
-				pk_path2_en[k][6]  ? slot_src_r[k][55:48]   : 8'd0,
-				pk_path2_en[k][5]  ? slot_src_r[k][47:40]   : 8'd0,
-				pk_path2_en[k][4]  ? slot_src_r[k][39:32]   : 8'd0,
-				pk_path2_en[k][3]  ? slot_src_r[k][31:24]   : 8'd0,
-				pk_path2_en[k][2]  ? slot_src_r[k][23:16]   : 8'd0,
-				pk_path2_en[k][1]  ? slot_src_r[k][15:8]    : 8'd0,
-				pk_path2_en[k][0]  ? slot_src_r[k][7:0]     : 8'd0
+				pk_path2_en[k][15] ? slot_src_w[k][127:120] : 8'd0,
+				pk_path2_en[k][14] ? slot_src_w[k][119:112] : 8'd0,
+				pk_path2_en[k][13] ? slot_src_w[k][111:104] : 8'd0,
+				pk_path2_en[k][12] ? slot_src_w[k][103:96]  : 8'd0,
+				pk_path2_en[k][11] ? slot_src_w[k][95:88]   : 8'd0,
+				pk_path2_en[k][10] ? slot_src_w[k][87:80]   : 8'd0,
+				pk_path2_en[k][9]  ? slot_src_w[k][79:72]   : 8'd0,
+				pk_path2_en[k][8]  ? slot_src_w[k][71:64]   : 8'd0,
+				pk_path2_en[k][7]  ? slot_src_w[k][63:56]   : 8'd0,
+				pk_path2_en[k][6]  ? slot_src_w[k][55:48]   : 8'd0,
+				pk_path2_en[k][5]  ? slot_src_w[k][47:40]   : 8'd0,
+				pk_path2_en[k][4]  ? slot_src_w[k][39:32]   : 8'd0,
+				pk_path2_en[k][3]  ? slot_src_w[k][31:24]   : 8'd0,
+				pk_path2_en[k][2]  ? slot_src_w[k][23:16]   : 8'd0,
+				pk_path2_en[k][1]  ? slot_src_w[k][15:8]    : 8'd0,
+				pk_path2_en[k][0]  ? slot_src_w[k][7:0]     : 8'd0
 			};
 `endif
 			wire [127:0] raw_leaf [0:N_P2-1];
@@ -3267,13 +3407,7 @@ module atg_rop_wpix #(
 				end
 			end
 
-`ifndef SYNTH_KINTEX_ULTRASCALE
-			
-`endif
 			reg [127:0] raw_grp [0:3];
-`ifndef SYNTH_KINTEX_ULTRASCALE
-			
-`endif
 			wire [127:0] pk_m_comb;
 			for (gg = 0; gg < 8; gg = gg + 1) begin : g_pkm_comb
 `ifdef MUT_WPIX_KEEP
@@ -3285,9 +3419,6 @@ module atg_rop_wpix #(
 					16'd0;
 `endif
 			end
-`ifndef SYNTH_KINTEX_ULTRASCALE
-			
-`endif
 			wire [63:0] pk_w_lo;
 `ifdef SYNTH_KINTEX7
 			wire [15:0] pk_m_b1;
@@ -3361,13 +3492,21 @@ module atg_rop_wpix #(
 				end
 `endif
 			end
-		end else begin : g_no_pk
-			always @(posedge clk) begin
-				pk_raw_r <= 128'd0;
-				pk_merged_r <= 128'd0;
-			end
+			assign pk_out_w[k] = pk_merged_r;
 		end
+	end else begin : g_no_pack2
+		for (k = 0; k < 4; k = k + 1) begin : g_pk_zero
+			assign pk_out_w[k] = 128'd0;
+		end
+		wire unused_no_pack2 = &{1'b0, vk_pack_a, vk_pack_b, wm_a, wm_b, wpix_p2_clk,
+			pk_path2_en[0], pk_path2_en[1], pk_path2_en[2], pk_path2_en[3],
+			psl_pk_is16[0], psl_pk_is16[1], psl_pk_is16[2], psl_pk_is16[3],
+			psl_pk_lo[0][0], psl_pk_lo[1][0], psl_pk_lo[2][0], psl_pk_lo[3][0]};
+	end
+	endgenerate
 
+	generate
+	for (k = 0; k < 4; k = k + 1) begin : g_res
 		reg [63:0] fr;
 `ifdef SYNTH_KINTEX7
 		integer i_fr;
@@ -3393,7 +3532,7 @@ module atg_rop_wpix #(
 				(f_dst[64 * k +: 64] & f_keep[64 * k +: 64]);
 		end
 `endif
-		wire [127:0] pk_out = (ENABLE_PACK != 0) ? pk_merged_r : 128'd0;
+		wire [127:0] pk_out = pk_out_w[k];
 `ifdef SYNTH_KINTEX7
 		for (g_rep = 0; g_rep < 16; g_rep = g_rep + 1) begin : g_res_mux
 			wire [1:0] f32_sel = f32_ps_sel_r[k][g_rep / 2];
@@ -3426,7 +3565,7 @@ module atg_rop_wpix #(
 	endgenerate
 
 	localparam [31:0] LS32 = LINE_SHIFT;
-	wire unused_ok = &{1'b0, f_idle, unused_yrs_hi, LS32[31:4], bl[22:1], i_idle, fmt0,
+	wire unused_ok = &{1'b0, (ENABLE_RGB565 != 0), f_idle, unused_yrs_hi, LS32[31:4], bl[22:1], i_idle, fmt0,
 `ifndef CFG_ROP_DUAL_SOURCE
 		i_src1,
 `endif

@@ -14,21 +14,21 @@
  * atg_srgb_dec and A as UNORM, the stencil aspect, and the constants of
  * the components a format does not have.
  *
+ * When VERTEX_ONLY != 0, non-vertex paths (sRGB, E5B9G9R9, stencil, and
+ * UNORM/SNORM widths > 16 or not used by vertex formats) are omitted while
+ * preserving all vertex formats including B10G11R11_UFLOAT (11/10-bit UFLOAT).
+ *
  * One conversion a cycle, no stall: the inputs in cycle 0, o_val in cycle
- * 7 (a register).  Stages: U1 (the component's place and width, the
- * constant results) R0; U1b (the field and its mask) R1; U2 (SNORM's magnitude, the inputs of the
- * normalisations, the integer and sRGB results) R2; U3 (UNORM's repeated
- * bits; the 10-bit leading zeros of the floats) R3; U3b (UNORM's leading
- * zeros) R3b; U4 (UNORM normalised; the 16-bit, packed and E5 floats) R4;
- * U5 (UNORM's rounding, SNORM's sign, the selection) R5.
- * See spec/gpu/fmt/atg_fmt_cvt.md.
+ * 7 (a register).
  */
 
 `timescale 1ns / 1ps
 `default_nettype none
 
 (* rom_style = "distributed" *)
-module atg_fmt_cvt (
+module atg_fmt_cvt #(
+	parameter VERTEX_ONLY = 0
+) (
 	input wire clk,
 	input wire rst_n,
 	input wire [127:0] i_raw,
@@ -39,44 +39,53 @@ module atg_fmt_cvt (
 );
 	`include "atg_fmt_info.vh"
 	`include "atg_srgb.vh"
-	wire u_neg_nc, u_wm1_nc, u_e5b_nc, u_hexp_nc, u_hden_nc, u_e5x_nc, u_q_nc, u_e127_nc,
-		u_e126_nc;	/* the carries not used */
+
+	wire u_neg_nc, u_wm1_nc, u_hden_nc, u_q_nc;
 	integer i;
 
 	/* The result's kinds (the selection of U5). */
 	localparam [2:0] K_CST = 3'd0, K_DIR = 3'd1, K_UN = 3'd2, K_SN = 3'd3, K_HF = 3'd4,
 		K_E5 = 3'd5;
 
-	/* Named active-high reset net so asic-lint excludes it from data fanout checks */
+	/* Active-high reset net */
 	wire rst_sync = !rst_n;
 
 	/* ---- U1 ---- */
-	wire [1:0] k_cval = i_k;
-	wire [1:0] k_wp   = i_k;
-
 	wire [2:0] ty = i_inf[11:9];
 	wire isint = ty == ATG_FMT_UINT || ty == ATG_FMT_SINT;
 	reg cst_u1;
-	reg [31:0] cval_u1;
+	reg cval_hi_one_u1, cval_lsb_u1;
+	reg [7:1] cval_st_u1;
 	reg [6:0] pos;
+	reg [5:0] w_u1;
 	always @(*) begin
 		cst_u1 = 1'b1;
-		if (!i_inf[0] || i_inf[14])
-			cval_u1 = k_cval == 2'd3 ? 32'h3F800000 : 32'd0;
-		else if (i_sten)
-			cval_u1 = k_cval == 2'd3 ? (i_inf[13] ? 32'd1 : 32'h3F800000) :
-				k_cval == 2'd0 && i_inf[13] ? {24'd0, i_raw[31:24]} : 32'd0;
-		else if ({1'b0, k_cval} >= i_inf[8:6])
-			cval_u1 = k_cval == 2'd3 ? (isint ? 32'd1 : 32'h3F800000) : 32'd0;
-		else begin
-			cval_u1 = 32'd0;
+		cval_hi_one_u1 = 1'b0;
+		cval_lsb_u1 = 1'b0;
+		cval_st_u1 = 7'd0;
+		if (!i_inf[0] || i_inf[14]) begin
+			cval_hi_one_u1 = (i_k == 2'd3);
+		end else if ((VERTEX_ONLY == 0) && i_sten) begin
+			if (i_k == 2'd3) begin
+				cval_hi_one_u1 = !i_inf[13];
+				cval_lsb_u1 = i_inf[13];
+			end else if (i_k == 2'd0 && i_inf[13]) begin
+				cval_lsb_u1 = i_raw[24];
+				cval_st_u1 = i_raw[31:25];
+			end
+		end else if ({1'b0, i_k} >= i_inf[8:6]) begin
+			if (i_k == 2'd3) begin
+				cval_hi_one_u1 = !isint;
+				cval_lsb_u1 = isint;
+			end
+		end else begin
 			cst_u1 = 1'b0;
 		end
-		case (k_wp)
-		2'd0: pos = i_inf[22:16];
-		2'd1: pos = i_inf[35:29];
-		2'd2: pos = i_inf[48:42];
-		default: pos = i_inf[61:55];
+		case (i_k)
+		2'd0: begin pos = i_inf[22:16]; w_u1 = i_inf[28:23]; end
+		2'd1: begin pos = i_inf[35:29]; w_u1 = i_inf[41:36]; end
+		2'd2: begin pos = i_inf[48:42]; w_u1 = i_inf[54:49]; end
+		default: begin pos = i_inf[61:55]; w_u1 = i_inf[67:62]; end
 		endcase
 	end
 
@@ -104,107 +113,71 @@ module atg_fmt_cvt (
 		endcase
 	endfunction
 
-	reg cst0_0, cst0_1, cst0_2, cst0_3, cst0_k;
+	reg cst0;
 	reg cval0_hi_one, cval0_lsb;
-	reg [7:1] cval0_st;
 	(* ram_style = "registers" *) reg [127:0] raw0;
 	reg [3:0] pos0_hi [0:4];
-	reg [2:0] pos0_lo [0:10];
-	reg [23:0] w0_packed, w0_uw_pa, w0_uw_pb;
-	reg [2:0] ty0_0, ty0_1, ty0_2, ty0_3, ty0_k;
-	reg [2:0] ty0_sn0, ty0_sn1, ty0_sn2, ty0_uw, ty0_snmin, ty0_he, ty0_x;
-	reg [1:0] k0_0, k0_w0, k0_w1, k0_w2, k0_w3, k0_uw_a0, k0_uw_a1, k0_uw_b;
-	reg [4:0] e5e0;
+	reg [2:0] pos0_lo [0:3];
+	reg [5:0] w0_a, w0_b;
+	reg [2:0] ty0;
 	always @(posedge clk or posedge rst_sync) begin
 		if (rst_sync) begin
-			cst0_0 <= 1'b0;
-			cst0_1 <= 1'b0;
-			cst0_2 <= 1'b0;
-			cst0_3 <= 1'b0;
-			cst0_k <= 1'b0;
+			cst0 <= 1'b0;
 			cval0_hi_one <= 1'b0;
 			cval0_lsb <= 1'b0;
-			cval0_st <= 7'd0;
 			raw0 <= 128'd0;
 			for (i = 0; i < 5; i = i + 1)
 				pos0_hi[i] <= 4'd0;
-			for (i = 0; i < 11; i = i + 1)
+			for (i = 0; i < 4; i = i + 1)
 				pos0_lo[i] <= 3'd0;
-			w0_packed <= 24'd0;
-			w0_uw_pa  <= 24'd0;
-			w0_uw_pb  <= 24'd0;
-			ty0_0 <= 3'd0;
-			ty0_1 <= 3'd0;
-			ty0_2 <= 3'd0;
-			ty0_3 <= 3'd0;
-			ty0_k <= 3'd0;
-			ty0_sn0 <= 3'd0;
-			ty0_sn1 <= 3'd0;
-			ty0_sn2 <= 3'd0;
-			ty0_uw <= 3'd0;
-			ty0_snmin <= 3'd0;
-			ty0_he <= 3'd0;
-			ty0_x <= 3'd0;
-			k0_0 <= 2'd0;
-			k0_w0 <= 2'd0;
-			k0_w1 <= 2'd0;
-			k0_w2 <= 2'd0;
-			k0_w3 <= 2'd0;
-			k0_uw_a0 <= 2'd0;
-			k0_uw_a1 <= 2'd0;
-			k0_uw_b  <= 2'd0;
-			e5e0 <= 5'd0;
+			w0_a <= 6'd0;
+			w0_b <= 6'd0;
+			ty0 <= 3'd0;
 		end else begin
-			cst0_0 <= cst_u1;
-			cst0_1 <= cst_u1;
-			cst0_2 <= cst_u1;
-			cst0_3 <= cst_u1;
-			cst0_k <= cst_u1;
-			cval0_hi_one <= cval_u1[29];
-			cval0_lsb <= cval_u1[0];
-			cval0_st <= cval_u1[7:1];
+			cst0 <= cst_u1;
+			cval0_hi_one <= cval_hi_one_u1;
+			cval0_lsb <= cval_lsb_u1;
 			raw0 <= i_raw;
 			for (i = 0; i < 5; i = i + 1)
 				pos0_hi[i] <= pos[6:3];
-			for (i = 0; i < 11; i = i + 1)
+			for (i = 0; i < 4; i = i + 1)
 				pos0_lo[i] <= pos[2:0];
-			w0_packed <= {i_inf[67:62], i_inf[54:49], i_inf[41:36], i_inf[28:23]};
-			w0_uw_pa  <= {i_inf[67:62], i_inf[54:49], i_inf[41:36], i_inf[28:23]};
-			w0_uw_pb  <= {i_inf[67:62], i_inf[54:49], i_inf[41:36], i_inf[28:23]};
-			ty0_0 <= ty;
-			ty0_1 <= ty;
-			ty0_2 <= ty;
-			ty0_3 <= ty;
-			ty0_k <= ty;
-			ty0_sn0 <= ty;
-			ty0_sn1 <= ty;
-			ty0_sn2 <= ty;
-			ty0_uw <= ty;
-			ty0_snmin <= ty;
-			ty0_he <= ty;
-			ty0_x <= ty;
-			k0_0 <= i_k;
-			k0_w0 <= i_k;
-			k0_w1 <= i_k;
-			k0_w2 <= i_k;
-			k0_w3 <= i_k;
-			k0_uw_a0 <= i_k;
-			k0_uw_a1 <= i_k;
-			k0_uw_b  <= i_k;
-			e5e0 <= i_raw[31:27];
+			w0_a <= w_u1;
+			w0_b <= w_u1;
+			ty0 <= ty;
 		end
 	end
 
-	/* ---- U1b: the field (byte-window select + 3-bit select) + component width select ---- */
-	wire [5:0] w0_0 = (k0_w0 == 2'd0) ? w0_packed[5:0] : (k0_w0 == 2'd1) ? w0_packed[11:6] : (k0_w0 == 2'd2) ? w0_packed[17:12] : w0_packed[23:18];
-	wire [5:0] w0_1 = (k0_w1 == 2'd0) ? w0_packed[5:0] : (k0_w1 == 2'd1) ? w0_packed[11:6] : (k0_w1 == 2'd2) ? w0_packed[17:12] : w0_packed[23:18];
-	wire [5:0] w0_2 = (k0_w2 == 2'd0) ? w0_packed[5:0] : (k0_w2 == 2'd1) ? w0_packed[11:6] : (k0_w2 == 2'd2) ? w0_packed[17:12] : w0_packed[23:18];
-	wire [5:0] w0_3  = (k0_w3   == 2'd0) ? w0_packed[5:0] : (k0_w3   == 2'd1) ? w0_packed[11:6] : (k0_w3   == 2'd2) ? w0_packed[17:12] : w0_packed[23:18];
-	wire [5:0] w0_uwa = {
-		(k0_uw_a1 == 2'd0) ? w0_uw_pa[5:3] : (k0_uw_a1 == 2'd1) ? w0_uw_pa[11:9] : (k0_uw_a1 == 2'd2) ? w0_uw_pa[17:15] : w0_uw_pa[23:21],
-		(k0_uw_a0 == 2'd0) ? w0_uw_pa[2:0] : (k0_uw_a0 == 2'd1) ? w0_uw_pa[8:6]  : (k0_uw_a0 == 2'd2) ? w0_uw_pa[14:12] : w0_uw_pa[20:18]
-	};
-	wire [5:0] w0_uwb = (k0_uw_b == 2'd0) ? w0_uw_pb[5:0] : (k0_uw_b == 2'd1) ? w0_uw_pb[11:6] : (k0_uw_b == 2'd2) ? w0_uw_pb[17:12] : w0_uw_pb[23:18];
+	wire [6:0] cval0_st_w;
+	wire [1:0] k0_w;
+	wire [4:0] e5e0_w;
+	generate
+		if (VERTEX_ONLY == 0) begin : g_r0_full
+			reg [6:0] cval0_st_r;
+			reg [1:0] k0_r;
+			reg [4:0] e5e0_r;
+			always @(posedge clk or posedge rst_sync) begin
+				if (rst_sync) begin
+					cval0_st_r <= 7'd0;
+					k0_r <= 2'd0;
+					e5e0_r <= 5'd0;
+				end else begin
+					cval0_st_r <= cval_st_u1;
+					k0_r <= i_k;
+					e5e0_r <= i_raw[31:27];
+				end
+			end
+			assign cval0_st_w = cval0_st_r;
+			assign k0_w = k0_r;
+			assign e5e0_w = e5e0_r;
+		end else begin : g_r0_vo
+			assign cval0_st_w = 7'd0;
+			assign k0_w = 2'd0;
+			assign e5e0_w = 5'd0;
+		end
+	endgenerate
+
+	/* ---- U1b: byte-window select + 3-bit bit select + mask ---- */
 	wire [39:0] raw0_win = {
 		sel_byte16(raw0, 3'd4, pos0_hi[4]),
 		sel_byte16(raw0, 3'd3, pos0_hi[3]),
@@ -215,409 +188,333 @@ module atg_fmt_cvt (
 	wire [31:0] fsel_w;
 	genvar gf;
 	generate
-	for (gf = 0; gf < 32; gf = gf + 1) begin : g_fsel
-		wire [7:0] sl8 = raw0_win[gf +: 8];
-		assign fsel_w[gf] = sl8[pos0_lo[gf / 3]];
-	end
+		for (gf = 0; gf < 32; gf = gf + 1) begin : g_fsel
+			wire [7:0] sl8 = raw0_win[gf +: 8];
+			assign fsel_w[gf] = sl8[pos0_lo[gf / 8]];
+		end
 	endgenerate
-	wire [7:0] fsel_0 = fsel_w[7:0];
 	wire [15:0] fsel_lo = fsel_w[15:0];
 	wire [15:0] fsel_hi = fsel_w[31:16];
 
-	reg [7:0] msk_u1_0, msk_u1_1, msk_u1_2, msk_u1_3;
-	always @(* ) begin
-		for (i = 0; i < 8; i = i + 1)
-			msk_u1_0[i] = i[5:0] < w0_0;
-		for (i = 8; i < 16; i = i + 1)
-			msk_u1_1[i - 8] = i[5:0] < w0_1;
-		for (i = 16; i < 24; i = i + 1)
-			msk_u1_2[i - 16] = i[5:0] < w0_2;
-		for (i = 24; i < 32; i = i + 1)
-			msk_u1_3[i - 24] = i[5:0] < w0_3;
+	reg [15:0] msk_u1_lo;
+	reg [15:0] msk_u1_hi;
+	always @(*) begin
+		for (i = 0; i < 16; i = i + 1)
+			msk_u1_lo[i] = i[5:0] < w0_a;
+		for (i = 16; i < 32; i = i + 1)
+			msk_u1_hi[i - 16] = i[5:0] < w0_b;
 	end
 
-	wire [15:0] msk_u1_lo = {msk_u1_1, msk_u1_0};
-	wire [15:0] msk_u1_hi = {msk_u1_3, msk_u1_2};
-
 	wire [5:0] wm1_u1;
-	am_sub #(.W(6)) u_wm1_stage1 (.a(w0_uwa), .b(6'd1), .bi(1'b0), .d(wm1_u1), .bo(u_wm1_nc));
-	wire [5:0] uw_u1 = (ty0_uw == ATG_FMT_SNORM) ? wm1_u1 : (ty0_uw == ATG_FMT_SRGB) ? 6'd8 : w0_uwb;
-	reg [3:0] uw_code_u1;
-	always @( *)
-		case (uw_u1)
-		6'd1: uw_code_u1 = 4'd1;
-		6'd2: uw_code_u1 = 4'd2;
-		6'd4: uw_code_u1 = 4'd3;
-		6'd5: uw_code_u1 = 4'd4;
-		6'd6: uw_code_u1 = 4'd5;
-		6'd7: uw_code_u1 = 4'd6;
-		6'd8: uw_code_u1 = 4'd7;
-		6'd10: uw_code_u1 = 4'd8;
-		6'd11: uw_code_u1 = 4'd9;
-		6'd15: uw_code_u1 = 4'd10;
-		6'd16: uw_code_u1 = 4'd11;
-		default: uw_code_u1 = 4'd0;
-		endcase
-	reg [3:0] uw_code1;
+	am_sub #(.W(6)) u_wm1_stage1 (.a(w0_b), .b(6'd1), .bi(1'b0), .d(wm1_u1), .bo(u_wm1_nc));
+	wire [5:0] uw_u1 = (ty0 == ATG_FMT_SNORM) ? wm1_u1 :
+		((VERTEX_ONLY == 0) && (ty0 == ATG_FMT_SRGB)) ? 6'd8 : w0_b;
 
-	reg cst1_0_lo, cst1_0_hi, cst1_1_lo, cst1_1_hi, cst1_2_lo, cst1_2_hi, cst1_3_lo, cst1_3_hi, cst1_k;
-	reg [31:0] cval1;
+	localparam integer UWC_W = (VERTEX_ONLY != 0) ? 3 : 4;
+	wire [UWC_W-1:0] uw_code_u1;
+	generate
+		if (VERTEX_ONLY != 0) begin : g_uwc_vo
+			reg [2:0] uwc_r;
+			always @(*)
+				case (uw_u1)
+				6'd2:  uwc_r = 3'd0;
+				6'd7:  uwc_r = 3'd1;
+				6'd8:  uwc_r = 3'd2;
+				6'd10: uwc_r = 3'd3;
+				6'd15: uwc_r = 3'd4;
+				default: uwc_r = 3'd5;
+				endcase
+			assign uw_code_u1 = uwc_r;
+		end else begin : g_uwc_full
+			reg [3:0] uwc_r;
+			always @(*)
+				case (uw_u1)
+				6'd1:  uwc_r = 4'd1;
+				6'd2:  uwc_r = 4'd2;
+				6'd4:  uwc_r = 4'd3;
+				6'd5:  uwc_r = 4'd4;
+				6'd6:  uwc_r = 4'd5;
+				6'd7:  uwc_r = 4'd6;
+				6'd8:  uwc_r = 4'd7;
+				6'd10: uwc_r = 4'd8;
+				6'd11: uwc_r = 4'd9;
+				6'd15: uwc_r = 4'd10;
+				6'd16: uwc_r = 4'd11;
+				default: uwc_r = 4'd0;
+				endcase
+			assign uw_code_u1 = uwc_r;
+		end
+	endgenerate
+
+	reg cst1_lo, cst1_hi;
+	reg cval1_hi_one, cval1_lsb;
 	(* ram_style = "registers" *) reg [15:0] fld1_lo_a, fld1_lo_b;
 	(* ram_style = "registers" *) reg [15:0] fld1_hi;
-	(* ram_style = "registers" *) reg [7:0] fld1_srgb_0, fld1_srgb_1, fld1_srgb_2, fld1_srgb_3, fld1_srgb_4, fld1_srgb_5, fld1_srgb_6, fld1_srgb_7;
-	reg [5:0] w1_msk_lo_a, w1_msk_lo_b, w1_msk_hi_a, w1_msk_hi_b;
-	reg [5:0] w1_ctrl_a, w1_ctrl_he, w1_ctrl_x;
-	reg [5:0] w1_ctrl_b_lo0, w1_ctrl_b_lo1, w1_ctrl_b_hi0, w1_ctrl_b_hi1;
-	reg [3:0] w1_ctrl_b_lo0_hi, w1_ctrl_b_lo1_hi, w1_ctrl_b_hi0_hi, w1_ctrl_b_hi1_hi;
-	reg [2:0] ty1_0, ty1_1, ty1_2, ty1_3, ty1_k;
-	reg [2:0] ty1_sn0, ty1_sn1, ty1_sn2, ty1_uw, ty1_snmin, ty1_he, ty1_x;
-	reg [1:0] k1_0, k1_1, k1_2, k1_3;
-	reg [4:0] e5e1;
+	reg [5:0] w1_a, w1_b;
+	reg [2:0] ty1_a, ty1_b;
+	reg [UWC_W-1:0] uw_code1;
 	always @(posedge clk or posedge rst_sync) begin
 		if (rst_sync) begin
-			cst1_0_lo <= 1'b0; cst1_0_hi <= 1'b0;
-			cst1_1_lo <= 1'b0; cst1_1_hi <= 1'b0;
-			cst1_2_lo <= 1'b0; cst1_2_hi <= 1'b0;
-			cst1_3_lo <= 1'b0; cst1_3_hi <= 1'b0;
-			cst1_k <= 1'b0;
-			cval1 <= 32'd0;
-			fld1_lo_a <= 16'd0; fld1_lo_b <= 16'd0;
+			cst1_lo <= 1'b0;
+			cst1_hi <= 1'b0;
+			cval1_hi_one <= 1'b0;
+			cval1_lsb <= 1'b0;
+			fld1_lo_a <= 16'd0;
+			fld1_lo_b <= 16'd0;
 			fld1_hi <= 16'd0;
-			fld1_srgb_0 <= 8'd0;
-			fld1_srgb_1 <= 8'd0;
-			fld1_srgb_2 <= 8'd0;
-			fld1_srgb_3 <= 8'd0;
-			fld1_srgb_4 <= 8'd0;
-			fld1_srgb_5 <= 8'd0;
-			fld1_srgb_6 <= 8'd0;
-			fld1_srgb_7 <= 8'd0;
-			w1_msk_lo_a <= 6'd0; w1_msk_lo_b <= 6'd0;
-			w1_msk_hi_a <= 6'd0; w1_msk_hi_b <= 6'd0;
-			w1_ctrl_a <= 6'd0; w1_ctrl_he <= 6'd0; w1_ctrl_x <= 6'd0;
-			w1_ctrl_b_lo0 <= 6'd0; w1_ctrl_b_lo1 <= 6'd0;
-			w1_ctrl_b_hi0 <= 6'd0; w1_ctrl_b_hi1 <= 6'd0;
-			w1_ctrl_b_lo0_hi <= 4'd0; w1_ctrl_b_lo1_hi <= 4'd0;
-			w1_ctrl_b_hi0_hi <= 4'd0; w1_ctrl_b_hi1_hi <= 4'd0;
-			uw_code1 <= 4'd0;
-			ty1_0 <= 3'd0;
-			ty1_1 <= 3'd0;
-			ty1_2 <= 3'd0;
-			ty1_3 <= 3'd0;
-			ty1_k <= 3'd0;
-			ty1_sn0 <= 3'd0;
-			ty1_sn1 <= 3'd0;
-			ty1_sn2 <= 3'd0;
-			ty1_uw <= 3'd0;
-			ty1_snmin <= 3'd0;
-			ty1_he <= 3'd0;
-			ty1_x <= 3'd0;
-			k1_0 <= 2'd0;
-			k1_1 <= 2'd0;
-			k1_2 <= 2'd0;
-			k1_3 <= 2'd0;
-			e5e1 <= 5'd0;
+			w1_a <= 6'd0;
+			w1_b <= 6'd0;
+			ty1_a <= 3'd0;
+			ty1_b <= 3'd0;
+			uw_code1 <= {UWC_W{1'b0}};
 		end else begin
-			cst1_0_lo <= cst0_0; cst1_0_hi <= cst0_0;
-			cst1_1_lo <= cst0_1; cst1_1_hi <= cst0_1;
-			cst1_2_lo <= cst0_2; cst1_2_hi <= cst0_2;
-			cst1_3_lo <= cst0_3; cst1_3_hi <= cst0_3;
-			cst1_k <= cst0_k;
-			cval1 <= {2'd0, {7{cval0_hi_one}}, 15'd0, cval0_st, cval0_lsb};
+			cst1_lo <= cst0;
+			cst1_hi <= cst0;
+			cval1_hi_one <= cval0_hi_one;
+			cval1_lsb <= cval0_lsb;
 			fld1_lo_a <= fsel_lo & msk_u1_lo;
 			fld1_lo_b <= fsel_lo & msk_u1_lo;
 			fld1_hi <= fsel_hi & msk_u1_hi;
-			fld1_srgb_0 <= fsel_0 & msk_u1_0;
-			fld1_srgb_1 <= fsel_0 & msk_u1_0;
-			fld1_srgb_2 <= fsel_0 & msk_u1_0;
-			fld1_srgb_3 <= fsel_0 & msk_u1_0;
-			fld1_srgb_4 <= fsel_0 & msk_u1_0;
-			fld1_srgb_5 <= fsel_0 & msk_u1_0;
-			fld1_srgb_6 <= fsel_0 & msk_u1_0;
-			fld1_srgb_7 <= fsel_0 & msk_u1_0;
-			w1_msk_lo_a <= w0_0; w1_msk_lo_b <= w0_0;
-			w1_msk_hi_a <= w0_2; w1_msk_hi_b <= w0_2;
-			w1_ctrl_a <= w0_1; w1_ctrl_he <= w0_1; w1_ctrl_x <= w0_1;
-			w1_ctrl_b_lo0 <= w0_3; w1_ctrl_b_lo1 <= w0_3;
-			w1_ctrl_b_hi0 <= w0_3; w1_ctrl_b_hi1 <= w0_3;
-			w1_ctrl_b_lo0_hi <= w0_3[3:0]; w1_ctrl_b_lo1_hi <= w0_3[3:0];
-			w1_ctrl_b_hi0_hi <= w0_3[3:0]; w1_ctrl_b_hi1_hi <= w0_3[3:0];
+			w1_a <= w0_a;
+			w1_b <= w0_b;
+			ty1_a <= ty0;
+			ty1_b <= ty0;
 			uw_code1 <= uw_code_u1;
-			ty1_0 <= ty0_0;
-			ty1_1 <= ty0_1;
-			ty1_2 <= ty0_2;
-			ty1_3 <= ty0_3;
-			ty1_k <= ty0_k;
-			ty1_sn0 <= ty0_sn0;
-			ty1_sn1 <= ty0_sn1;
-			ty1_sn2 <= ty0_sn2;
-			ty1_uw <= ty0_uw;
-			ty1_snmin <= ty0_snmin;
-			ty1_he <= ty0_he;
-			ty1_x <= ty0_x;
-			k1_0 <= k0_0;
-			k1_1 <= k0_0;
-			k1_2 <= k0_0;
-			k1_3 <= k0_0;
-			e5e1 <= e5e0;
 		end
 	end
 
-	/* ---- U2 ---- */
-	wire [31:0] fld1 = {fld1_hi, fld1_lo_a};
-	wire w8_a = w1_ctrl_a == 6'd8;
-	wire w8_b = w1_ctrl_b_lo0 == 6'd8;
-	wire w8_r = w1_msk_lo_a == 6'd8;
-	wire neg_0 = w8_a ? fld1_lo_a[7] : fld1_lo_a[15];
-	wire neg_1 = w8_b ? fld1_lo_b[7] : fld1_lo_b[15];
-	wire neg_reg = w8_r ? fld1_lo_b[7] : fld1_lo_b[15];
-	wire [15:0] n16;
+	wire [6:0] cval1_st_w;
+	wire [1:0] k1_w;
+	wire [7:0] e5b_u2_w;
+	wire [31:0] srgb_val_w;
+	generate
+		if (VERTEX_ONLY == 0) begin : g_r1_full
+			reg [6:0] cval1_st_r;
+			reg [1:0] k1_r;
+			reg [4:0] e5e1_r;
+			(* ram_style = "registers" *) reg [7:0] fld1_srgb_lo, fld1_srgb_hi;
+			wire u_e5b_nc;
+			always @(posedge clk or posedge rst_sync) begin
+				if (rst_sync) begin
+					cval1_st_r <= 7'd0;
+					k1_r <= 2'd0;
+					e5e1_r <= 5'd0;
+					fld1_srgb_lo <= 8'd0;
+					fld1_srgb_hi <= 8'd0;
+				end else begin
+					cval1_st_r <= cval0_st_w;
+					k1_r <= k0_w;
+					e5e1_r <= e5e0_w;
+					fld1_srgb_lo <= fsel_lo[7:0] & msk_u1_lo[7:0];
+					fld1_srgb_hi <= fsel_lo[7:0] & msk_u1_lo[7:0];
+				end
+			end
+			(* rom_style = "distributed" *) wire [31:0] srgb_lo = atg_srgb_dec(fld1_srgb_lo);
+			(* rom_style = "distributed" *) wire [31:0] srgb_hi = atg_srgb_dec(fld1_srgb_hi);
+			assign srgb_val_w = {srgb_hi[31:16], srgb_lo[15:0]};
+			assign cval1_st_w = cval1_st_r;
+			assign k1_w = k1_r;
+			am_add #(.W(8)) u_e5b (.a(8'd112), .b({3'd0, e5e1_r}), .ci(1'b0), .s(e5b_u2_w), .co(u_e5b_nc));
+			wire unused_r1_full = &{1'b0, srgb_lo[31:16], srgb_hi[15:0], u_e5b_nc};
+		end else begin : g_r1_vo
+			assign cval1_st_w = 7'd0;
+			assign k1_w = 2'd0;
+			assign e5b_u2_w = 8'd0;
+			assign srgb_val_w = 32'd0;
+		end
+	endgenerate
 
+	/* ---- U2 ---- */
+	wire w8_a = (w1_a == 6'd8);
+	wire neg_0 = w8_a ? fld1_lo_a[7] : fld1_lo_a[15];
+	wire [15:0] n16;
 	am_sub #(.W(16)) u_neg (.a(16'd0), .b(fld1_lo_a), .bi(1'b0), .d(n16), .bo(u_neg_nc));
 
-	wire sn_neg_lo = (ty1_sn0 == ATG_FMT_SNORM) && neg_0;
-	wire sn_neg_hi = (ty1_sn1 == ATG_FMT_SNORM) && neg_0;
+	wire sn_a = (ty1_a == ATG_FMT_SNORM);
+	wire snmin = sn_a && (w8_a ? (fld1_lo_a[7:0] == 8'h80) : (fld1_lo_a == 16'h8000));
+	wire [15:0] uc_u2_lo = {
+		sn_a ? (neg_0 ? (w8_a ? 8'd0 : n16[15:8]) : fld1_lo_a[15:8]) : fld1_lo_a[15:8],
+		(sn_a && neg_0) ? n16[7:0] : fld1_lo_a[7:0]
+	};
+	wire [7:0] uc_u2_hi = sn_a ? 8'd0 : fld1_hi[7:0];
 
-	wire sn_1 = ty1_sn1 == ATG_FMT_SNORM;
-	wire sn_2 = ty1_sn2 == ATG_FMT_SNORM;
-	wire sn_min = ty1_snmin == ATG_FMT_SNORM;
+	/* Normalisation inputs for FP16, B10G11R11 (UFLOAT), and E5B9G9R9 */
+	wire [4:0] he = (ty1_a == ATG_FMT_SFLOAT) ? fld1_lo_a[14:10] :
+		(w1_a == 6'd11) ? fld1_lo_a[10:6] : fld1_lo_a[9:5];
+	wire [9:0] x = (ty1_a == ATG_FMT_SFLOAT) ? fld1_lo_a[9:0] :
+		((VERTEX_ONLY != 0) || (ty1_a == ATG_FMT_UFLOAT)) ?
+			((w1_a == 6'd11) ? {fld1_lo_a[5:0], 4'd0} : {fld1_lo_a[4:0], 5'd0}) :
+			{1'b0, fld1_lo_a[8:0]};
+	wire hs = (ty1_a == ATG_FMT_SFLOAT) && fld1_lo_a[15];
 
-	wire snmin = sn_min && (w8_a ? (fld1_lo_a[7:0] == 8'h80) : (fld1_lo_a == 16'h8000));
-	/* Compute UNORM/SNORM magnitude uc_u2 in U2 so R2 replicates uc2 FFs cleanly */
-	wire [3:0] uc_u2_0l = sn_neg_lo ? n16[3:0] : fld1_lo_a[3:0];
-	wire [3:0] uc_u2_0h = sn_neg_hi ? n16[7:4] : fld1_lo_a[7:4];
-	wire [7:0] uc_u2_1  = sn_1 ? (neg_1 ? (w8_b ? 8'd0 : n16[15:8]) : fld1_lo_a[15:8]) : fld1_lo_a[15:8];
-	wire [7:0] uc_u2_2  = sn_2 ? 8'd0 : fld1_hi[7:0];
-	wire [23:0] uc_u2   = {uc_u2_2, uc_u2_1, uc_u2_0h, uc_u2_0l};
-
-	/* the inputs of the one normalisation of the floats */
-	wire [4:0] he = ty1_he == ATG_FMT_SFLOAT ? fld1[14:10] : w1_ctrl_he == 6'd11 ? fld1[10:6] : fld1[9:5];
-	wire [9:0] x = ty1_x == ATG_FMT_SFLOAT ? fld1[9:0] : ty1_x == ATG_FMT_UFLOAT ?
-		(w1_ctrl_x == 6'd11 ? {fld1[5:0], 4'd0} : {fld1[4:0], 5'd0}) : {1'b0, fld1[8:0]};
-	wire hs = ty1_k == ATG_FMT_SFLOAT && fld1[15];
-	/* SINT: the field's top bit (w - 1) above it */
+	/* SINT sign extension */
 	wire [32:0] fx = {fld1_hi, fld1_lo_b, 1'b0};
-	wire [15:0] fx_l16 = fx[15:0];
-	wire [15:0] fx_h16 = fx[31:16];
-	reg [15:0] msk2_lo;
-	reg [15:0] msk2_hi;
+	reg [31:0] msk2;
 	always @(*) begin
-		for (i = 0; i < 8; i = i + 1)
-			msk2_lo[i] = i[5:0] < w1_msk_lo_a;
-		for (i = 8; i < 16; i = i + 1)
-			msk2_lo[i] = i[5:0] < w1_msk_lo_b;
-		for (i = 16; i < 24; i = i + 1)
-			msk2_hi[i - 16] = i[5:0] < w1_msk_hi_a;
-		for (i = 24; i < 32; i = i + 1)
-			msk2_hi[i - 16] = i[5:0] < w1_msk_hi_b;
+		for (i = 0; i < 32; i = i + 1)
+			msk2[i] = i[5:0] < w1_b;
 	end
-	wire fx_s_lo0 = w1_ctrl_b_lo0[5] ? fx[32] : (w1_ctrl_b_lo0[4] ? fx_h16[w1_ctrl_b_lo0_hi] : fx_l16[w1_ctrl_b_lo0[3:0]]);
-	wire fx_s_lo1 = w1_ctrl_b_lo1[5] ? fx[32] : (w1_ctrl_b_lo1[4] ? fx_h16[w1_ctrl_b_lo1_hi] : fx_l16[w1_ctrl_b_lo1[3:0]]);
-	wire fx_s_hi0 = w1_ctrl_b_hi0[5] ? fx[32] : (w1_ctrl_b_hi0[4] ? fx_h16[w1_ctrl_b_hi0_hi] : fx_l16[w1_ctrl_b_hi0[3:0]]);
-	wire fx_s_hi1 = w1_ctrl_b_hi1[5] ? fx[32] : (w1_ctrl_b_hi1[4] ? fx_h16[w1_ctrl_b_hi1_hi] : fx_l16[w1_ctrl_b_hi1[3:0]]);
-	wire [15:0] sint_lo = {fld1_lo_b[15:8] | (fx_s_lo1 ? ~msk2_lo[15:8] : 8'd0),
-	                       fld1_lo_b[7:0]  | (fx_s_lo0 ? ~msk2_lo[7:0]  : 8'd0)};
-	wire [15:0] sint_hi = {fld1_hi[15:8] | (fx_s_hi1 ? ~msk2_hi[15:8] : 8'd0),
-	                       fld1_hi[7:0]  | (fx_s_hi0 ? ~msk2_hi[7:0]  : 8'd0)};
+	wire fx_s = w1_b[5] ? fx[32] : fx[w1_b[4:0]];
+	wire [31:0] sint_val = {fld1_hi, fld1_lo_b} | (fx_s ? ~msk2 : 32'd0);
 
-	(* rom_style = "distributed" *) wire [31:0] srgb_0 = atg_srgb_dec(fld1_srgb_0);
-	(* rom_style = "distributed" *) wire [31:0] srgb_1 = atg_srgb_dec(fld1_srgb_1);
-	(* rom_style = "distributed" *) wire [31:0] srgb_2 = atg_srgb_dec(fld1_srgb_2);
-	(* rom_style = "distributed" *) wire [31:0] srgb_3 = atg_srgb_dec(fld1_srgb_3);
-	(* rom_style = "distributed" *) wire [31:0] srgb_4 = atg_srgb_dec(fld1_srgb_4);
-	(* rom_style = "distributed" *) wire [31:0] srgb_5 = atg_srgb_dec(fld1_srgb_5);
-	(* rom_style = "distributed" *) wire [31:0] srgb_6 = atg_srgb_dec(fld1_srgb_6);
-	(* rom_style = "distributed" *) wire [31:0] srgb_7 = atg_srgb_dec(fld1_srgb_7);
-
-	wire [31:0] srgb_val = {srgb_7[31:28], srgb_6[27:24], srgb_5[23:20], srgb_4[19:16],
-		srgb_3[15:12], srgb_2[11:8], srgb_1[7:4], srgb_0[3:0]};
+	wire [31:0] cval1_32 = {2'd0, {7{cval1_hi_one}}, 15'd0, cval1_st_w, cval1_lsb};
 
 	reg [2:0] kind_u2;
-	reg [7:0] dir_u2_0, dir_u2_1, dir_u2_2, dir_u2_3;
 	always @(*) begin
 		kind_u2 = K_DIR;
-		if (cst1_k) begin
+		if (cst1_lo) begin
 			kind_u2 = K_CST;
-		end else
-			case (ty1_k)
-			ATG_FMT_UNORM: kind_u2 = K_UN;
-			ATG_FMT_SNORM: kind_u2 = K_SN;
-			ATG_FMT_UINT: ;
-			ATG_FMT_SINT: ;
-			ATG_FMT_SFLOAT: kind_u2 = w1_ctrl_a == 6'd32 ? K_DIR : K_HF;
-			ATG_FMT_SRGB:
-				if (k1_3 == 2'd3)
-					kind_u2 = K_UN;
+		end else begin
+			case (ty1_a)
+			ATG_FMT_UNORM:  kind_u2 = K_UN;
+			ATG_FMT_SNORM:  kind_u2 = K_SN;
+			ATG_FMT_UINT:   kind_u2 = K_DIR;
+			ATG_FMT_SINT:   kind_u2 = K_DIR;
+			ATG_FMT_SFLOAT: kind_u2 = (w1_a == 6'd32) ? K_DIR : K_HF;
+			ATG_FMT_SRGB:   kind_u2 = ((VERTEX_ONLY == 0) && (k1_w == 2'd3)) ? K_UN : K_DIR;
 			ATG_FMT_UFLOAT: kind_u2 = K_HF;
-			default: kind_u2 = K_E5;
+			default:        kind_u2 = (VERTEX_ONLY == 0) ? K_E5 : K_DIR;
 			endcase
-
-		dir_u2_0[3:0] = cst1_0_lo ? cval1[3:0] :
-			(ty1_0 == ATG_FMT_SINT) ? sint_lo[3:0] :
-			(ty1_0 == ATG_FMT_SRGB && k1_0 != 2'd3) ? srgb_val[3:0] : fld1_lo_b[3:0];
-		dir_u2_0[7:4] = cst1_0_hi ? cval1[7:4] :
-			(ty1_0 == ATG_FMT_SINT) ? sint_lo[7:4] :
-			(ty1_0 == ATG_FMT_SRGB && k1_0 != 2'd3) ? srgb_val[7:4] : fld1_lo_b[7:4];
-
-		dir_u2_1[3:0] = cst1_1_lo ? cval1[11:8] :
-			(ty1_1 == ATG_FMT_SINT) ? sint_lo[11:8] :
-			(ty1_1 == ATG_FMT_SRGB && k1_1 != 2'd3) ? srgb_val[11:8] : fld1_lo_b[11:8];
-		dir_u2_1[7:4] = cst1_1_hi ? cval1[15:12] :
-			(ty1_1 == ATG_FMT_SINT) ? sint_lo[15:12] :
-			(ty1_1 == ATG_FMT_SRGB && k1_1 != 2'd3) ? srgb_val[15:12] : fld1_lo_b[15:12];
-
-		dir_u2_2[3:0] = cst1_2_lo ? cval1[19:16] :
-			(ty1_2 == ATG_FMT_SINT) ? sint_hi[3:0] :
-			(ty1_2 == ATG_FMT_SRGB && k1_2 != 2'd3) ? srgb_val[19:16] : fld1_hi[3:0];
-		dir_u2_2[7:4] = cst1_2_hi ? cval1[23:20] :
-			(ty1_2 == ATG_FMT_SINT) ? sint_hi[7:4] :
-			(ty1_2 == ATG_FMT_SRGB && k1_2 != 2'd3) ? srgb_val[23:20] : fld1_hi[7:4];
-
-		dir_u2_3[3:0] = cst1_3_lo ? cval1[27:24] :
-			(ty1_3 == ATG_FMT_SINT) ? sint_hi[11:8] :
-			(ty1_3 == ATG_FMT_SRGB && k1_3 != 2'd3) ? srgb_val[27:24] : fld1_hi[11:8];
-		dir_u2_3[7:4] = cst1_3_hi ? cval1[31:28] :
-			(ty1_3 == ATG_FMT_SINT) ? sint_hi[15:12] :
-			(ty1_3 == ATG_FMT_SRGB && k1_3 != 2'd3) ? srgb_val[31:28] : fld1_hi[15:12];
+		end
 	end
-	wire [7:0] e5b;
 
-	am_add #(.W(8)) u_e5b (.a(8'd112), .b({3'd0, e5e1}), .ci(1'b0), .s(e5b), .co(u_e5b_nc));
-
-	wire [3:0] uw_code_u2 = uw_code1;
+	wire use_srgb_u2 = (VERTEX_ONLY == 0) && (ty1_b == ATG_FMT_SRGB) && (k1_w != 2'd3);
+	wire [15:0] dir_u2_lo = cst1_lo ? cval1_32[15:0] :
+		(ty1_b == ATG_FMT_SINT) ? sint_val[15:0] :
+		use_srgb_u2 ? srgb_val_w[15:0] : fld1_lo_b;
+	wire [15:0] dir_u2_hi = cst1_hi ? cval1_32[31:16] :
+		(ty1_b == ATG_FMT_SINT) ? sint_val[31:16] :
+		use_srgb_u2 ? srgb_val_w[31:16] : fld1_hi;
 
 	reg [2:0] kind2;
-	reg [7:0] dir2_0, dir2_1, dir2_2, dir2_3;
-	reg [15:0] uc2_lo_0, uc2_lo_1, uc2_lo_2, uc2_lo_3, uc2_lo_4, uc2_lo_5, uc2_lo_6, uc2_lo_7;
-	reg [7:0] uc2_hi_0, uc2_hi_1;
-	reg [3:0] uw_code2_0, uw_code2_1, uw_code2_2, uw_code2_3, uw_code2_4, uw_code2_5, uw_code2_6, uw_code2_7, uw_code2_8, uw_code2_9, uw_code2_10, uw_code2_11, uw_code2_12, uw_code2_13, uw_code2_14, uw_code2_15;
+	reg [31:0] dir2;
+	reg [15:0] uc2_lo_0, uc2_lo_1;
+	reg [UWC_W-1:0] uw_code2_0, uw_code2_1, uw_code2_2, uw_code2_3;
 	reg neg2, snmin2, hs2;
 	reg [4:0] he2;
 	reg [9:0] x2;
-	reg [7:0] e5b2;
 	always @(posedge clk or posedge rst_sync) begin
 		if (rst_sync) begin
 			kind2 <= 3'd0;
-			dir2_0 <= 8'd0;
-			dir2_1 <= 8'd0;
-			dir2_2 <= 8'd0;
-			dir2_3 <= 8'd0;
-			uc2_lo_0 <= 16'd0; uc2_lo_1 <= 16'd0; uc2_lo_2 <= 16'd0; uc2_lo_3 <= 16'd0;
-			uc2_lo_4 <= 16'd0; uc2_lo_5 <= 16'd0; uc2_lo_6 <= 16'd0; uc2_lo_7 <= 16'd0;
-			uc2_hi_0 <= 8'd0; uc2_hi_1 <= 8'd0;
-			uw_code2_0 <= 4'd0;
-			uw_code2_1 <= 4'd0;
-			uw_code2_2 <= 4'd0;
-			uw_code2_3 <= 4'd0;
-			uw_code2_4 <= 4'd0;
-			uw_code2_5 <= 4'd0;
-			uw_code2_6 <= 4'd0;
-			uw_code2_7 <= 4'd0;
-			uw_code2_8 <= 4'd0;
-			uw_code2_9 <= 4'd0;
-			uw_code2_10 <= 4'd0;
-			uw_code2_11 <= 4'd0;
-			uw_code2_12 <= 4'd0;
-			uw_code2_13 <= 4'd0;
-			uw_code2_14 <= 4'd0;
-			uw_code2_15 <= 4'd0;
+			dir2 <= 32'd0;
+			uc2_lo_0 <= 16'd0;
+			uc2_lo_1 <= 16'd0;
+			uw_code2_0 <= {UWC_W{1'b0}};
+			uw_code2_1 <= {UWC_W{1'b0}};
+			uw_code2_2 <= {UWC_W{1'b0}};
+			uw_code2_3 <= {UWC_W{1'b0}};
 			neg2 <= 1'b0;
 			snmin2 <= 1'b0;
 			he2 <= 5'd0;
 			x2 <= 10'd0;
 			hs2 <= 1'b0;
-			e5b2 <= 8'd0;
 		end else begin
 			kind2 <= kind_u2;
-			dir2_0 <= dir_u2_0;
-			dir2_1 <= dir_u2_1;
-			dir2_2 <= dir_u2_2;
-			dir2_3 <= dir_u2_3;
-			uc2_lo_0 <= uc_u2[15:0]; uc2_lo_1 <= uc_u2[15:0]; uc2_lo_2 <= uc_u2[15:0]; uc2_lo_3 <= uc_u2[15:0];
-			uc2_lo_4 <= uc_u2[15:0]; uc2_lo_5 <= uc_u2[15:0]; uc2_lo_6 <= uc_u2[15:0]; uc2_lo_7 <= uc_u2[15:0];
-			uc2_hi_0 <= uc_u2[23:16]; uc2_hi_1 <= uc_u2[23:16];
-			uw_code2_0 <= uw_code_u2;
-			uw_code2_1 <= uw_code_u2;
-			uw_code2_2 <= uw_code_u2;
-			uw_code2_3 <= uw_code_u2;
-			uw_code2_4 <= uw_code_u2;
-			uw_code2_5 <= uw_code_u2;
-			uw_code2_6 <= uw_code_u2;
-			uw_code2_7 <= uw_code_u2;
-			uw_code2_8 <= uw_code_u2;
-			uw_code2_9 <= uw_code_u2;
-			uw_code2_10 <= uw_code_u2;
-			uw_code2_11 <= uw_code_u2;
-			uw_code2_12 <= uw_code_u2;
-			uw_code2_13 <= uw_code_u2;
-			uw_code2_14 <= uw_code_u2;
-			uw_code2_15 <= uw_code_u2;
-			neg2 <= neg_reg;
+			dir2 <= {dir_u2_hi, dir_u2_lo};
+			uc2_lo_0 <= uc_u2_lo;
+			uc2_lo_1 <= uc_u2_lo;
+			uw_code2_0 <= uw_code1;
+			uw_code2_1 <= uw_code1;
+			uw_code2_2 <= uw_code1;
+			uw_code2_3 <= uw_code1;
+			neg2 <= neg_0;
 			snmin2 <= snmin;
 			he2 <= he;
 			x2 <= x;
 			hs2 <= hs;
-			e5b2 <= e5b;
 		end
 	end
 
-	/* ---- U3: c / (2^w - 1) is 0.ccc... (atg_fmt_unorm), the repeated bits;
-	 * precompute 6-nibble LZ for U3b and 10-bit leading zeros of floats ---- */
-	function [79:0] calc_r;
-		input [3:0] code;
-		input [23:0] u;
-		case (code)
-		4'd1: calc_r = {80{u[0]}};
-		4'd2: calc_r = {40{u[1:0]}};
-		4'd3: calc_r = {20{u[3:0]}};
-		4'd4: calc_r = {16{u[4:0]}};
-		4'd5: calc_r = {u[5:0], {12{u[5:0]}}, u[5:4]};
-		4'd6: calc_r = {u[6:0], {10{u[6:0]}}, u[6:4]};
-		4'd7: calc_r = {10{u[7:0]}};
-		4'd8: calc_r = {8{u[9:0]}};
-		4'd9: calc_r = {u[10:0], {6{u[10:0]}}, u[10:8]};
-		4'd10: calc_r = {u[14:0], {4{u[14:0]}}, u[14:10]};
-		4'd11: calc_r = {5{u[15:0]}};
-		default: calc_r = {u, u, u, u[23:16]};
-		endcase
-	endfunction
-
-	wire [79:0] r_full_0  = calc_r(uw_code2_0,  {uc2_hi_0, uc2_lo_0});
-	wire [79:0] r_full_1  = calc_r(uw_code2_1,  {uc2_hi_0, uc2_lo_0});
-	wire [79:0] r_full_2  = calc_r(uw_code2_2,  {uc2_hi_0, uc2_lo_1});
-	wire [79:0] r_full_3  = calc_r(uw_code2_3,  {uc2_hi_0, uc2_lo_1});
-	wire [79:0] r_full_4  = calc_r(uw_code2_4,  {uc2_hi_0, uc2_lo_2});
-	wire [79:0] r_full_5  = calc_r(uw_code2_5,  {uc2_hi_0, uc2_lo_2});
-	wire [79:0] r_full_6  = calc_r(uw_code2_6,  {uc2_hi_0, uc2_lo_3});
-	wire [79:0] r_full_7  = calc_r(uw_code2_7,  {uc2_hi_0, uc2_lo_3});
-	wire [79:0] r_full_8  = calc_r(uw_code2_8,  {uc2_hi_1, uc2_lo_4});
-	wire [79:0] r_full_9  = calc_r(uw_code2_9,  {uc2_hi_1, uc2_lo_4});
-	wire [79:0] r_full_10 = calc_r(uw_code2_10, {uc2_hi_1, uc2_lo_5});
-	wire [79:0] r_full_11 = calc_r(uw_code2_11, {uc2_hi_1, uc2_lo_5});
-	wire [79:0] r_full_12 = calc_r(uw_code2_12, {uc2_hi_1, uc2_lo_6});
-	wire [79:0] r_full_13 = calc_r(uw_code2_13, {uc2_hi_1, uc2_lo_6});
-	wire [79:0] r_full_14 = calc_r(uw_code2_14, {uc2_hi_1, uc2_lo_7});
-	wire [79:0] r_full_15 = calc_r(uw_code2_15, {uc2_hi_1, uc2_lo_7});
-
-	wire [79:0] r_u3 = {
-		r_full_15[79:75], r_full_14[74:70], r_full_13[69:65], r_full_12[64:60],
-		r_full_11[59:55], r_full_10[54:50], r_full_9[49:45], r_full_8[44:40],
-		r_full_7[39:35], r_full_6[34:30], r_full_5[29:25], r_full_4[24:20],
-		r_full_3[19:15], r_full_2[14:10], r_full_1[9:5], r_full_0[4:0]
-	};
-
-	/* Precompute 6-nibble LZ in U3 from r_u3[79:56] to keep U3b <= 13 cmos3 */
-	wire [5:0] nib_nz_u3;
-	wire [11:0] nib_lz_u3;
-	genvar gn;
+	wire [7:0] uc2_hi_w;
+	wire [7:0] e5b2_w;
 	generate
-	for (gn = 0; gn < 6; gn = gn + 1) begin : g_nib_lz
-		wire [3:0] nb = r_u3[79 - 4*gn -: 4];
-		assign nib_nz_u3[gn] = |nb;
-		assign nib_lz_u3[2*gn +: 2] = nb[3] ? 2'd0 : nb[2] ? 2'd1 : nb[1] ? 2'd2 : 2'd3;
-	end
+		if (VERTEX_ONLY == 0) begin : g_r2_full
+			reg [7:0] uc2_hi_r;
+			reg [7:0] e5b2_r;
+			always @(posedge clk or posedge rst_sync) begin
+				if (rst_sync) begin
+					uc2_hi_r <= 8'd0;
+					e5b2_r <= 8'd0;
+				end else begin
+					uc2_hi_r <= uc_u2_hi;
+					e5b2_r <= e5b_u2_w;
+				end
+			end
+			assign uc2_hi_w = uc2_hi_r;
+			assign e5b2_w = e5b2_r;
+		end else begin : g_r2_vo
+			assign uc2_hi_w = 8'd0;
+			assign e5b2_w = 8'd0;
+		end
 	endgenerate
 
-	/* Parallel-prefix 1-hot leading-zero encoder for x2[9:0] */
+	/* ---- U3: periodic UNORM bit expansion + nibble LZ + 10-bit float LZ ---- */
+	localparam integer RR_W   = (VERTEX_ONLY != 0) ? 40 : 48;
+	localparam integer NNIB   = (VERTEX_ONLY != 0) ? 4 : 6;
+	localparam integer LZ_W   = (VERTEX_ONLY != 0) ? 4 : 5;
+	localparam integer LZC_W  = (VERTEX_ONLY != 0) ? 1 : 2;
+
+	wire [RR_W-1:0] r_u3;
+	generate
+		if (VERTEX_ONLY != 0) begin : g_calcr_vo
+			function [39:0] calc_r_vo;
+				input [2:0] code;
+				input [15:0] u;
+				case (code)
+				3'd0: calc_r_vo = {20{u[1:0]}};
+				3'd1: calc_r_vo = {{5{u[6:0]}}, u[6:2]};
+				3'd2: calc_r_vo = {5{u[7:0]}};
+				3'd3: calc_r_vo = {4{u[9:0]}};
+				3'd4: calc_r_vo = {{2{u[14:0]}}, u[14:5]};
+				default: calc_r_vo = {{2{u[15:0]}}, u[15:8]};
+				endcase
+			endfunction
+			wire [39:0] r0 = calc_r_vo(uw_code2_0, uc2_lo_0);
+			wire [39:0] r1 = calc_r_vo(uw_code2_1, uc2_lo_0);
+			wire [39:0] r2 = calc_r_vo(uw_code2_2, uc2_lo_1);
+			wire [39:0] r3 = calc_r_vo(uw_code2_3, uc2_lo_1);
+			assign r_u3 = {r3[39:30], r2[29:20], r1[19:10], r0[9:0]};
+			wire unused_cr_vo = &{1'b0, r3[29:0], r2[39:30], r2[19:0], r1[39:20], r1[9:0], r0[39:10]};
+		end else begin : g_calcr_full
+			function [47:0] calc_r_full;
+				input [3:0] code;
+				input [23:0] u;
+				case (code)
+				4'd1:  calc_r_full = {48{u[0]}};
+				4'd2:  calc_r_full = {24{u[1:0]}};
+				4'd3:  calc_r_full = {12{u[3:0]}};
+				4'd4:  calc_r_full = {{9{u[4:0]}}, u[4:2]};
+				4'd5:  calc_r_full = {8{u[5:0]}};
+				4'd6:  calc_r_full = {{6{u[6:0]}}, u[6:1]};
+				4'd7:  calc_r_full = {6{u[7:0]}};
+				4'd8:  calc_r_full = {{4{u[9:0]}}, u[9:2]};
+				4'd9:  calc_r_full = {{4{u[10:0]}}, u[10:7]};
+				4'd10: calc_r_full = {{3{u[14:0]}}, u[14:12]};
+				4'd11: calc_r_full = {3{u[15:0]}};
+				default: calc_r_full = {u, u};
+				endcase
+			endfunction
+			wire [47:0] r0 = calc_r_full(uw_code2_0, {uc2_hi_w, uc2_lo_0});
+			wire [47:0] r1 = calc_r_full(uw_code2_1, {uc2_hi_w, uc2_lo_0});
+			wire [47:0] r2 = calc_r_full(uw_code2_2, {uc2_hi_w, uc2_lo_1});
+			wire [47:0] r3 = calc_r_full(uw_code2_3, {uc2_hi_w, uc2_lo_1});
+			assign r_u3 = {r3[47:36], r2[35:24], r1[23:12], r0[11:0]};
+			wire unused_cr_full = &{1'b0, r3[35:0], r2[47:36], r2[23:0], r1[47:24], r1[11:0], r0[47:12]};
+		end
+	endgenerate
+
+	wire [NNIB-1:0] nib_nz_u3;
+	wire [2*NNIB-1:0] nib_lz_u3;
+	genvar gn;
+	generate
+		for (gn = 0; gn < NNIB; gn = gn + 1) begin : g_nib_lz
+			wire [3:0] nb = r_u3[RR_W - 1 - 4*gn -: 4];
+			assign nib_nz_u3[gn] = |nb;
+			assign nib_lz_u3[2*gn +: 2] = nb[3] ? 2'd0 : nb[2] ? 2'd1 : nb[1] ? 2'd2 : 2'd3;
+		end
+	endgenerate
+
+	/* Leading-zero encoder for x2[9:0] */
 	wire [9:0] hx_p1 = x2 | {1'b0, x2[9:1]};
 	wire [9:0] hx_p2 = hx_p1 | {2'b0, hx_p1[9:2]};
 	wire [9:0] hx_p4 = hx_p2 | {4'b0, hx_p2[9:4]};
@@ -632,38 +529,30 @@ module atg_fmt_cvt (
 	end
 
 	reg [2:0] kind3;
-	reg [7:0] dir3_0, dir3_1, dir3_2, dir3_3;
-	reg [79:0] rr3;
-	reg [5:0] nib_nz3;
-	reg [11:0] nib_lz3;
+	reg [31:0] dir3;
+	reg [RR_W-1:0] rr3;
+	reg [NNIB-1:0] nib_nz3;
+	reg [2*NNIB-1:0] nib_lz3;
 	reg neg3, snmin3, hs3;
 	reg [4:0] he3;
 	reg [9:0] x3;
 	reg [3:0] hlz3;
-	reg [7:0] e5b3;
 	always @(posedge clk or posedge rst_sync) begin
 		if (rst_sync) begin
 			kind3 <= 3'd0;
-			dir3_0 <= 8'd0;
-			dir3_1 <= 8'd0;
-			dir3_2 <= 8'd0;
-			dir3_3 <= 8'd0;
-			rr3 <= 80'd0;
-			nib_nz3 <= 6'd0;
-			nib_lz3 <= 12'd0;
+			dir3 <= 32'd0;
+			rr3 <= {RR_W{1'b0}};
+			nib_nz3 <= {NNIB{1'b0}};
+			nib_lz3 <= {(2*NNIB){1'b0}};
 			neg3 <= 1'b0;
 			snmin3 <= 1'b0;
 			hs3 <= 1'b0;
 			he3 <= 5'd0;
 			x3 <= 10'd0;
 			hlz3 <= 4'd0;
-			e5b3 <= 8'd0;
 		end else begin
 			kind3 <= kind2;
-			dir3_0 <= dir2_0;
-			dir3_1 <= dir2_1;
-			dir3_2 <= dir2_2;
-			dir3_3 <= dir2_3;
+			dir3 <= dir2;
 			rr3 <= r_u3;
 			nib_nz3 <= nib_nz_u3;
 			nib_lz3 <= nib_lz_u3;
@@ -673,268 +562,287 @@ module atg_fmt_cvt (
 			he3 <= he2;
 			x3 <= x2;
 			hlz3 <= hlz_u3;
-			e5b3 <= e5b2;
 		end
 	end
 
-	/* ---- U3b: UNORM's leading zeros (registered 6-nibble LZ reduction) ---- */
-	wire found_u3 = |nib_nz3;
-	wire [5:0] nib_hit_u3;
-	assign nib_hit_u3[0] = nib_nz3[0];
-	assign nib_hit_u3[1] = !nib_nz3[0] && nib_nz3[1];
-	assign nib_hit_u3[2] = !nib_nz3[0] && !nib_nz3[1] && nib_nz3[2];
-	assign nib_hit_u3[3] = !nib_nz3[0] && !nib_nz3[1] && !nib_nz3[2] && nib_nz3[3];
-	assign nib_hit_u3[4] = !nib_nz3[0] && !nib_nz3[1] && !nib_nz3[2] && !nib_nz3[3] && nib_nz3[4];
-	assign nib_hit_u3[5] = !nib_nz3[0] && !nib_nz3[1] && !nib_nz3[2] && !nib_nz3[3] && !nib_nz3[4] && nib_nz3[5];
+	wire [7:0] e5x_u3b_w;
+	generate
+		if (VERTEX_ONLY == 0) begin : g_r3_full
+			reg [7:0] e5b3_r;
+			wire u_e5x_nc;
+			always @(posedge clk or posedge rst_sync) begin
+				if (rst_sync)
+					e5b3_r <= 8'd0;
+				else
+					e5b3_r <= e5b2_w;
+			end
+			am_sub #(.W(8)) u_e5x (.a(e5b3_r), .b({4'd0, hlz3}), .bi(1'b0), .d(e5x_u3b_w), .bo(u_e5x_nc));
+			wire unused_r3_full = &{1'b0, u_e5x_nc};
+		end else begin : g_r3_vo
+			assign e5x_u3b_w = 8'd0;
+		end
+	endgenerate
 
-	wire [2:0] lz_hi_u3 = {
-		nib_hit_u3[4] || nib_hit_u3[5],
-		nib_hit_u3[2] || nib_hit_u3[3],
-		nib_hit_u3[1] || nib_hit_u3[3] || nib_hit_u3[5]
-	};
-	wire [1:0] lz_lo_u3 =
-		({2{nib_hit_u3[0]}} & nib_lz3[1:0])  |
-		({2{nib_hit_u3[1]}} & nib_lz3[3:2])  |
-		({2{nib_hit_u3[2]}} & nib_lz3[5:4])  |
-		({2{nib_hit_u3[3]}} & nib_lz3[7:6])  |
-		({2{nib_hit_u3[4]}} & nib_lz3[9:8])  |
-		({2{nib_hit_u3[5]}} & nib_lz3[11:10]);
-	wire [4:0] lz_u3 = {lz_hi_u3, lz_lo_u3};
+	/* ---- U3b: UNORM leading-zero reduction + float denorm shift ---- */
+	wire found_u3 = |nib_nz3;
+	wire [LZ_W-1:0] lz_u3;
+	generate
+		if (VERTEX_ONLY != 0) begin : g_lz_vo
+			wire [1:0] lz_hi = nib_nz3[0] ? 2'd0 : nib_nz3[1] ? 2'd1 : nib_nz3[2] ? 2'd2 : 2'd3;
+			wire [1:0] lz_lo = nib_nz3[0] ? nib_lz3[1:0] :
+				nib_nz3[1] ? nib_lz3[3:2] :
+				nib_nz3[2] ? nib_lz3[5:4] : nib_lz3[7:6];
+			assign lz_u3 = {lz_hi, lz_lo};
+		end else begin : g_lz_full
+			wire [5:0] nib_hit;
+			assign nib_hit[0] = nib_nz3[0];
+			assign nib_hit[1] = !nib_nz3[0] && nib_nz3[1];
+			assign nib_hit[2] = !nib_nz3[0] && !nib_nz3[1] && nib_nz3[2];
+			assign nib_hit[3] = !nib_nz3[0] && !nib_nz3[1] && !nib_nz3[2] && nib_nz3[3];
+			assign nib_hit[4] = !nib_nz3[0] && !nib_nz3[1] && !nib_nz3[2] && !nib_nz3[3] && nib_nz3[4];
+			assign nib_hit[5] = !nib_nz3[0] && !nib_nz3[1] && !nib_nz3[2] && !nib_nz3[3] && !nib_nz3[4] && nib_nz3[5];
+			wire [2:0] lz_hi = {
+				nib_hit[4] || nib_hit[5],
+				nib_hit[2] || nib_hit[3],
+				nib_hit[1] || nib_hit[3] || nib_hit[5]
+			};
+			wire [1:0] lz_lo =
+				({2{nib_hit[0]}} & nib_lz3[1:0])  |
+				({2{nib_hit[1]}} & nib_lz3[3:2])  |
+				({2{nib_hit[2]}} & nib_lz3[5:4])  |
+				({2{nib_hit[3]}} & nib_lz3[7:6])  |
+				({2{nib_hit[4]}} & nib_lz3[9:8])  |
+				({2{nib_hit[5]}} & nib_lz3[11:10]);
+			assign lz_u3 = {lz_hi, lz_lo};
+		end
+	endgenerate
 
 	wire [9:0] fsh_u3b;
-	wire [7:0] hexp_u3b, hden_u3b, e5x_u3b;
 	wire [3:0] hden_lo4_u3b;
-	am_shift #(.W(10), .SW(4)) u_hf (.a(x3), .amt(hlz3), .left(1'b1), .arith(1'b0), .y(fsh_u3b));
+	am_shift #(.W(10), .SW(4), .DIR(2)) u_hf (.a(x3), .amt(hlz3), .left(1'b1), .arith(1'b0), .y(fsh_u3b));
 	am_sub #(.W(4)) u_hden_lo (.a(4'd0), .b(hlz3), .bi(1'b0), .d(hden_lo4_u3b), .bo(u_hden_nc));
-	assign hexp_u3b = {he3[4], {3{~he3[4]}}, he3[3:0]};
-	assign hden_u3b = (hlz3 == 4'd0) ? 8'd112 : {4'b0110, hden_lo4_u3b};
-	assign u_hexp_nc = 1'b0;
-	am_sub #(.W(8)) u_e5x (.a(e5b3), .b({4'd0, hlz3}), .bi(1'b0), .d(e5x_u3b), .bo(u_e5x_nc));
+	wire [7:0] hexp_u3b = {he3[4], {3{~he3[4]}}, he3[3:0]};
+	wire [7:0] hden_u3b = (hlz3 == 4'd0) ? 8'd112 : {4'b0110, hden_lo4_u3b};
 
-	reg [2:0] kind3b_0, kind3b_1, kind3b_2, kind3b_3, kind3b_e5_e, kind3b_e5_f0, kind3b_e5_f1, kind3b_out;
-	reg [7:0] dir3b_0, dir3b_1, dir3b_2, dir3b_3;
-	reg [47:0] r3_hi;
-	reg r_low_or;
-	reg [4:0] lz3_e127, lz3_e126, lz3_st0, lz3_st1;
-	reg [1:0] lz3_un_c0, lz3_un_c1, lz3_un_c2, lz3_un_c3;
-	reg [2:0] lz3_un_f0a, lz3_un_f0b, lz3_un_f1a, lz3_un_f1b, lz3_un_f2a, lz3_un_f2b, lz3_un_f3a, lz3_un_f3b, lz3_un_f4a, lz3_un_f4b, lz3_un_f5a, lz3_un_f5b;
+	reg [2:0] kind3b_a, kind3b_b;
+	reg [31:0] dir3b;
+	reg [RR_W-2:0] r3_hi;
+	reg [LZ_W-1:0] lz3_exp;
+	reg [LZC_W-1:0] lz3_un_c0, lz3_un_c1;
+	reg [2:0] lz3_un_fa, lz3_un_fb;
 	reg found3, neg3b, snmin3b, hs3b;
-	reg [4:0] he3b_lo, he3b_hi;
+	reg [4:0] he3b;
 	reg [9:0] x3b;
-	reg x3b_nz_lo, x3b_nz_hi;
-	reg x3b_lo9_nz_e, x3b_lo9_nz_f;
+	reg x3b_nz;
 	reg [8:0] fsh3b;
-	reg [7:0] hexp3b, hden3b, e5x3b;
+	reg [7:0] hexp3b, hden3b;
 	always @(posedge clk or posedge rst_sync) begin
 		if (rst_sync) begin
-			kind3b_0 <= 3'd0; kind3b_1 <= 3'd0; kind3b_2 <= 3'd0; kind3b_3 <= 3'd0;
-			kind3b_e5_e <= 3'd0; kind3b_e5_f0 <= 3'd0; kind3b_e5_f1 <= 3'd0; kind3b_out <= 3'd0;
-			dir3b_0 <= 8'd0;
-			dir3b_1 <= 8'd0;
-			dir3b_2 <= 8'd0;
-			dir3b_3 <= 8'd0;
-			r3_hi <= 48'd0;
-			r_low_or <= 1'b0;
-			lz3_e127 <= 5'd0; lz3_e126 <= 5'd0;
-			lz3_st0 <= 5'd0; lz3_st1 <= 5'd0;
-			lz3_un_c0 <= 2'd0; lz3_un_c1 <= 2'd0; lz3_un_c2 <= 2'd0; lz3_un_c3 <= 2'd0;
-			lz3_un_f0a <= 3'd0; lz3_un_f0b <= 3'd0; lz3_un_f1a <= 3'd0; lz3_un_f1b <= 3'd0;
-			lz3_un_f2a <= 3'd0; lz3_un_f2b <= 3'd0; lz3_un_f3a <= 3'd0; lz3_un_f3b <= 3'd0;
-			lz3_un_f4a <= 3'd0; lz3_un_f4b <= 3'd0; lz3_un_f5a <= 3'd0; lz3_un_f5b <= 3'd0;
+			kind3b_a <= 3'd0;
+			kind3b_b <= 3'd0;
+			dir3b <= 32'd0;
+			r3_hi <= {(RR_W-1){1'b0}};
+			lz3_exp <= {LZ_W{1'b0}};
+			lz3_un_c0 <= {LZC_W{1'b0}};
+			lz3_un_c1 <= {LZC_W{1'b0}};
+			lz3_un_fa <= 3'd0;
+			lz3_un_fb <= 3'd0;
 			found3 <= 1'b0;
 			neg3b <= 1'b0;
 			snmin3b <= 1'b0;
 			hs3b <= 1'b0;
-			he3b_lo <= 5'd0; he3b_hi <= 5'd0;
+			he3b <= 5'd0;
 			x3b <= 10'd0;
-			x3b_nz_lo <= 1'b0; x3b_nz_hi <= 1'b0;
-			x3b_lo9_nz_e <= 1'b0;
-			x3b_lo9_nz_f <= 1'b0;
+			x3b_nz <= 1'b0;
 			fsh3b <= 9'd0;
 			hexp3b <= 8'd0;
 			hden3b <= 8'd0;
-			e5x3b <= 8'd0;
 		end else begin
-			kind3b_0 <= kind3; kind3b_1 <= kind3; kind3b_2 <= kind3; kind3b_3 <= kind3;
-			kind3b_e5_e <= kind3; kind3b_e5_f0 <= kind3; kind3b_e5_f1 <= kind3; kind3b_out <= kind3;
-			dir3b_0 <= dir3_0;
-			dir3b_1 <= dir3_1;
-			dir3b_2 <= dir3_2;
-			dir3b_3 <= dir3_3;
-			r3_hi <= rr3[79:32];
-			r_low_or <= |rr3[31:8];
-			lz3_e127 <= lz_u3; lz3_e126 <= lz_u3;
-			lz3_st0 <= lz_u3; lz3_st1 <= lz_u3;
-			lz3_un_c0 <= lz_u3[4:3]; lz3_un_c1 <= lz_u3[4:3];
-			lz3_un_c2 <= lz_u3[4:3]; lz3_un_c3 <= lz_u3[4:3];
-			lz3_un_f0a <= lz_u3[2:0]; lz3_un_f0b <= lz_u3[2:0];
-			lz3_un_f1a <= lz_u3[2:0]; lz3_un_f1b <= lz_u3[2:0];
-			lz3_un_f2a <= lz_u3[2:0]; lz3_un_f2b <= lz_u3[2:0];
-			lz3_un_f3a <= lz_u3[2:0]; lz3_un_f3b <= lz_u3[2:0];
-			lz3_un_f4a <= lz_u3[2:0]; lz3_un_f4b <= lz_u3[2:0];
-			lz3_un_f5a <= lz_u3[2:0]; lz3_un_f5b <= lz_u3[2:0];
+			kind3b_a <= kind3;
+			kind3b_b <= kind3;
+			dir3b <= dir3;
+			r3_hi <= rr3[RR_W-2:0];
+			lz3_exp <= lz_u3;
+			lz3_un_c0 <= lz_u3[LZ_W-1:3];
+			lz3_un_c1 <= lz_u3[LZ_W-1:3];
+			lz3_un_fa <= lz_u3[2:0];
+			lz3_un_fb <= lz_u3[2:0];
 			found3 <= found_u3;
 			neg3b <= neg3;
 			snmin3b <= snmin3;
 			hs3b <= hs3;
-			he3b_lo <= he3; he3b_hi <= he3;
+			he3b <= he3;
 			x3b <= x3;
-			x3b_nz_lo <= (x3 != 10'd0);
-			x3b_nz_hi <= (x3 != 10'd0);
-			x3b_lo9_nz_e <= (x3[8:0] != 9'd0);
-			x3b_lo9_nz_f <= (x3[8:0] != 9'd0);
+			x3b_nz <= (x3 != 10'd0);
 			fsh3b <= fsh_u3b[8:0];
 			hexp3b <= hexp_u3b;
 			hden3b <= hden_u3b;
-			e5x3b <= e5x_u3b;
 		end
 	end
 
-	/* ---- U4 ---- */
-	/* Split 24-bit normalisation (r3_hi[46:0] << lz)[46:23] into 8-bit coarse mux + 6-bit am_shift slices */
-	wire [31:0] r_coarse;
-	assign r_coarse[31:24] = (lz3_un_c3 == 2'd0) ? r3_hi[46:39] : (lz3_un_c3 == 2'd1) ? r3_hi[38:31] : r3_hi[30:23];
-	assign r_coarse[23:16] = (lz3_un_c2 == 2'd0) ? r3_hi[38:31] : (lz3_un_c2 == 2'd1) ? r3_hi[30:23] : r3_hi[22:15];
-	assign r_coarse[15:8]  = (lz3_un_c1 == 2'd0) ? r3_hi[30:23] : (lz3_un_c1 == 2'd1) ? r3_hi[22:15] : r3_hi[14:7];
-	assign r_coarse[7:0]   = (lz3_un_c0 == 2'd0) ? r3_hi[22:15] : (lz3_un_c0 == 2'd1) ? r3_hi[14:7]  : {r3_hi[6:0], 1'b0};
+	wire x3b_lo9_nz_w;
+	wire [7:0] e5x3b_w;
+	generate
+		if (VERTEX_ONLY == 0) begin : g_r3b_full
+			reg x3b_lo9_nz_r;
+			reg [7:0] e5x3b_r;
+			always @(posedge clk or posedge rst_sync) begin
+				if (rst_sync) begin
+					x3b_lo9_nz_r <= 1'b0;
+					e5x3b_r <= 8'd0;
+				end else begin
+					x3b_lo9_nz_r <= (x3[8:0] != 9'd0);
+					e5x3b_r <= e5x_u3b_w;
+				end
+			end
+			assign x3b_lo9_nz_w = x3b_lo9_nz_r;
+			assign e5x3b_w = e5x3b_r;
+		end else begin : g_r3b_vo
+			assign x3b_lo9_nz_w = 1'b0;
+			assign e5x3b_w = 8'd0;
+		end
+	endgenerate
 
-	wire [8:0] um_sl5_hi, um_sl5_lo, um_sl4_hi, um_sl4_lo, um_sl3_hi, um_sl3_lo;
-	wire [8:0] um_sl2_hi, um_sl2_lo, um_sl1_hi, um_sl1_lo, um_sl0_hi, um_sl0_lo;
-	am_shift #(.W(9), .SW(3), .DIR(2)) u_un5_hi (.a(r_coarse[31:23]), .amt(lz3_un_f5a), .left(1'b1), .arith(1'b0), .y(um_sl5_hi));
-	am_shift #(.W(9), .SW(3), .DIR(2)) u_un5_lo (.a(r_coarse[29:21]), .amt(lz3_un_f5b), .left(1'b1), .arith(1'b0), .y(um_sl5_lo));
-	am_shift #(.W(9), .SW(3), .DIR(2)) u_un4_hi (.a(r_coarse[27:19]), .amt(lz3_un_f4a), .left(1'b1), .arith(1'b0), .y(um_sl4_hi));
-	am_shift #(.W(9), .SW(3), .DIR(2)) u_un4_lo (.a(r_coarse[25:17]), .amt(lz3_un_f4b), .left(1'b1), .arith(1'b0), .y(um_sl4_lo));
-	am_shift #(.W(9), .SW(3), .DIR(2)) u_un3_hi (.a(r_coarse[23:15]), .amt(lz3_un_f3a), .left(1'b1), .arith(1'b0), .y(um_sl3_hi));
-	am_shift #(.W(9), .SW(3), .DIR(2)) u_un3_lo (.a(r_coarse[21:13]), .amt(lz3_un_f3b), .left(1'b1), .arith(1'b0), .y(um_sl3_lo));
-	am_shift #(.W(9), .SW(3), .DIR(2)) u_un2_hi (.a(r_coarse[19:11]), .amt(lz3_un_f2a), .left(1'b1), .arith(1'b0), .y(um_sl2_hi));
-	am_shift #(.W(9), .SW(3), .DIR(2)) u_un2_lo (.a(r_coarse[17:9]),  .amt(lz3_un_f2b), .left(1'b1), .arith(1'b0), .y(um_sl2_lo));
-	am_shift #(.W(9), .SW(3), .DIR(2)) u_un1_hi (.a(r_coarse[15:7]),  .amt(lz3_un_f1a), .left(1'b1), .arith(1'b0), .y(um_sl1_hi));
-	am_shift #(.W(9), .SW(3), .DIR(2)) u_un1_lo (.a(r_coarse[13:5]),  .amt(lz3_un_f1b), .left(1'b1), .arith(1'b0), .y(um_sl1_lo));
-	am_shift #(.W(9), .SW(3), .DIR(2)) u_un0_hi (.a(r_coarse[11:3]),  .amt(lz3_un_f0a), .left(1'b1), .arith(1'b0), .y(um_sl0_hi));
-	am_shift #(.W(9), .SW(3), .DIR(2)) u_un0_lo (.a(r_coarse[9:1]),   .amt(lz3_un_f0b), .left(1'b1), .arith(1'b0), .y(um_sl0_lo));
-	wire [23:0] um_hi_w = {
-		um_sl5_hi[8:7], um_sl5_lo[8:7], um_sl4_hi[8:7], um_sl4_lo[8:7],
-		um_sl3_hi[8:7], um_sl3_lo[8:7], um_sl2_hi[8:7], um_sl2_lo[8:7],
-		um_sl1_hi[8:7], um_sl1_lo[8:7], um_sl0_hi[8:7], um_sl0_lo[8:7]
-	};
+	/* ---- U4: coarse 8-bit mux + dual 19-bit fine left shifter + float pack ---- */
+	wire [30:0] r_coarse;
+	generate
+		if (VERTEX_ONLY != 0) begin : g_rcoarse_vo
+			assign r_coarse[30:16] = lz3_un_c1 ? r3_hi[30:16] : r3_hi[38:24];
+			assign r_coarse[15:0]  = lz3_un_c0 ? r3_hi[15:0]  : r3_hi[23:8];
+		end else begin : g_rcoarse_full
+			assign r_coarse[30:16] = (lz3_un_c1 == 2'd0) ? r3_hi[46:32] :
+				(lz3_un_c1 == 2'd1) ? r3_hi[38:24] : r3_hi[30:16];
+			assign r_coarse[15:0]  = (lz3_un_c0 == 2'd0) ? r3_hi[31:16] :
+				(lz3_un_c0 == 2'd1) ? r3_hi[23:8]  : r3_hi[15:0];
+		end
+	endgenerate
 
-	/* f: the bits below the leading one (x << (lz + 1)) */
+	wire [18:0] um_sh_hi, um_sh_lo;
+	am_shift #(.W(19), .SW(3), .DIR(2)) u_un_hi (.a(r_coarse[30:12]), .amt(lz3_un_fa), .left(1'b1), .arith(1'b0), .y(um_sh_hi));
+	am_shift #(.W(19), .SW(3), .DIR(2)) u_un_lo (.a(r_coarse[18:0]),  .amt(lz3_un_fb), .left(1'b1), .arith(1'b0), .y(um_sh_lo));
+	wire [23:0] um_hi_w = {um_sh_hi[18:7], um_sh_lo[18:7]};
+
+	/* Float mantissa and exponent assembly */
 	wire [9:0] f = {fsh3b, 1'b0};
+	wire is_e5_3b = (VERTEX_ONLY == 0) && (kind3b_a == K_E5);
 	reg [31:0] hval;
 	always @(*) begin
 		hval[12:0] = 13'd0;
-		hval[17:13] = (kind3b_e5_f0 == K_E5) ? {x3b_lo9_nz_f ? f[4:1] : 4'd0, 1'b0} :
-			(he3b_lo == 5'd31) ? 5'd0 : (he3b_lo == 5'd0) ? (!x3b_nz_lo ? 5'd0 : f[4:0]) : x3b[4:0];
-		hval[22:18] = (kind3b_e5_f1 == K_E5) ? (x3b_lo9_nz_f ? f[9:5] : 5'd0) :
-			(he3b_lo == 5'd31) ? {x3b_nz_lo, 4'd0} : (he3b_lo == 5'd0) ? (!x3b_nz_lo ? 5'd0 : f[9:5]) : x3b[9:5];
-
-		if (kind3b_e5_e == K_E5)
-			hval[31:23] = {1'b0, x3b_lo9_nz_e ? e5x3b : 8'd0};
-		else if (he3b_hi == 5'd31)
-			hval[31:23] = x3b_nz_hi ? 9'h0FF : {hs3b, 8'hFF};
-		else if (he3b_hi == 5'd0)
-			hval[31:23] = !x3b_nz_hi ? {hs3b, 8'd0} : {hs3b, hden3b};
+		hval[17:13] = is_e5_3b ? {x3b_lo9_nz_w ? f[4:1] : 4'd0, 1'b0} :
+			(he3b == 5'd31) ? 5'd0 : (he3b == 5'd0) ? (x3b_nz ? f[4:0] : 5'd0) : x3b[4:0];
+		hval[22:18] = is_e5_3b ? (x3b_lo9_nz_w ? f[9:5] : 5'd0) :
+			(he3b == 5'd31) ? {x3b_nz, 4'd0} : (he3b == 5'd0) ? (x3b_nz ? f[9:5] : 5'd0) : x3b[9:5];
+		if (is_e5_3b)
+			hval[31:23] = {1'b0, x3b_lo9_nz_w ? e5x3b_w : 8'd0};
+		else if (he3b == 5'd31)
+			hval[31:23] = x3b_nz ? 9'h0FF : {hs3b, 8'hFF};
+		else if (he3b == 5'd0)
+			hval[31:23] = x3b_nz ? {hs3b, hden3b} : {hs3b, 8'd0};
 		else
 			hval[31:23] = {hs3b, hexp3b};
 	end
 
-	/* Direct 3-LUT sticky bit calculation for |um_hi[22:0] | r_low_or */
-	wire [22:0] u_st_b;
-	genvar gsb;
+	wire [7:0] e127_4_w, e126_4_w;
 	generate
-	for (gsb = 0; gsb < 23; gsb = gsb + 1) begin : g_st_u4
-		localparam [4:0] MAX_LZ_U4 = 5'd22 - gsb[4:0];
-		assign u_st_b[gsb] = r3_hi[gsb] && ((gsb < 12 ? lz3_st0 : lz3_st1) <= MAX_LZ_U4);
-	end
+		if (VERTEX_ONLY != 0) begin : g_exp_vo
+			wire [4:0] e126_lo5_u4;
+			wire u_e126_nc;
+			am_sub #(.W(5)) u_e126 (.a(5'd30), .b({1'b0, lz3_exp}), .bi(1'b0), .d(e126_lo5_u4), .bo(u_e126_nc));
+			reg [3:0] e127_lo4_r;
+			reg [4:0] e126_lo5_r;
+			always @(posedge clk or posedge rst_sync) begin
+				if (rst_sync) begin
+					e127_lo4_r <= 4'd0;
+					e126_lo5_r <= 5'd0;
+				end else begin
+					e127_lo4_r <= ~lz3_exp;
+					e126_lo5_r <= e126_lo5_u4;
+				end
+			end
+			assign e127_4_w = {4'b0111, e127_lo4_r};
+			assign e126_4_w = {3'b011, e126_lo5_r};
+			wire unused_exp_vo = &{1'b0, u_e126_nc};
+		end else begin : g_exp_full
+			wire [7:0] e127_u4, e126_u4;
+			wire u_e127_nc, u_e126_nc;
+			am_sub #(.W(8)) u_e127 (.a(8'd127), .b({3'd0, lz3_exp}), .bi(1'b0), .d(e127_u4), .bo(u_e127_nc));
+			am_sub #(.W(8)) u_e126 (.a(8'd126), .b({3'd0, lz3_exp}), .bi(1'b0), .d(e126_u4), .bo(u_e126_nc));
+			reg [7:0] e127_r, e126_r;
+			always @(posedge clk or posedge rst_sync) begin
+				if (rst_sync) begin
+					e127_r <= 8'd0;
+					e126_r <= 8'd0;
+				end else begin
+					e127_r <= e127_u4;
+					e126_r <= e126_u4;
+				end
+			end
+			assign e127_4_w = e127_r;
+			assign e126_4_w = e126_r;
+			wire unused_exp_full = &{1'b0, u_e127_nc, u_e126_nc};
+		end
 	endgenerate
-	wire [3:0] u_st_grp = {
-		|u_st_b[22:18], |u_st_b[17:12], |u_st_b[11:6], |{u_st_b[5:0], r_low_or}
-	};
-	wire st4_w = |u_st_grp;
 
-	wire [7:0] e127_u4, e126_u4;
-	am_sub #(.W(8)) u_e127 (.a(8'd127), .b({3'd0, lz3_e127}), .bi(1'b0), .d(e127_u4), .bo(u_e127_nc));
-	am_sub #(.W(8)) u_e126 (.a(8'd126), .b({3'd0, lz3_e126}), .bi(1'b0), .d(e126_u4), .bo(u_e126_nc));
+	wire use_hval_lo = (kind3b_a == K_HF) || ((VERTEX_ONLY == 0) && (kind3b_a == K_E5));
+	wire use_hval_hi = (kind3b_b == K_HF) || ((VERTEX_ONLY == 0) && (kind3b_b == K_E5));
 
-	reg [2:0] kind4_0, kind4_1, kind4_2, kind4_3;
-	reg [7:0] dir4_0, dir4_1, dir4_2, dir4_3;
-	reg [23:0] um4;	/* bits 70:47 of um */
-	reg st4;
-	reg [7:0] e127_4, e126_4;
+	reg [2:0] kind4_a, kind4_b;
+	reg [31:0] dir4;
+	reg [23:0] um4;
 	reg found4_lo, found4_hi;
-	reg neg4;
-	reg snmin4_lo, snmin4_hi;
+	reg neg4, snmin4;
 	always @(posedge clk or posedge rst_sync) begin
 		if (rst_sync) begin
-			kind4_0 <= 3'd0; kind4_1 <= 3'd0; kind4_2 <= 3'd0; kind4_3 <= 3'd0;
-			dir4_0 <= 8'd0;
-			dir4_1 <= 8'd0;
-			dir4_2 <= 8'd0;
-			dir4_3 <= 8'd0;
+			kind4_a <= 3'd0;
+			kind4_b <= 3'd0;
+			dir4 <= 32'd0;
 			um4 <= 24'd0;
-			st4 <= 1'b0;
-			e127_4 <= 8'd0;
-			e126_4 <= 8'd0;
 			found4_lo <= 1'b0;
 			found4_hi <= 1'b0;
 			neg4 <= 1'b0;
-			snmin4_lo <= 1'b0;
-			snmin4_hi <= 1'b0;
+			snmin4 <= 1'b0;
 		end else begin
-			kind4_0 <= kind3b_out; kind4_1 <= kind3b_out;
-			kind4_2 <= kind3b_out; kind4_3 <= kind3b_out;
-			dir4_0 <= (kind3b_0 == K_HF || kind3b_0 == K_E5) ? hval[7:0]   : dir3b_0;
-			dir4_1 <= (kind3b_1 == K_HF || kind3b_1 == K_E5) ? hval[15:8]  : dir3b_1;
-			dir4_2 <= (kind3b_2 == K_HF || kind3b_2 == K_E5) ? hval[23:16] : dir3b_2;
-			dir4_3 <= (kind3b_3 == K_HF || kind3b_3 == K_E5) ? hval[31:24] : dir3b_3;
+			kind4_a <= kind3b_a;
+			kind4_b <= kind3b_b;
+			dir4[15:0]  <= use_hval_lo ? hval[15:0]  : dir3b[15:0];
+			dir4[31:16] <= use_hval_hi ? hval[31:16] : dir3b[31:16];
 			um4 <= um_hi_w;
-			st4 <= st4_w;
-			e127_4 <= e127_u4;
-			e126_4 <= e126_u4;
 			found4_lo <= found3;
 			found4_hi <= found3;
 			neg4 <= neg3b;
-			snmin4_lo <= snmin3b;
-			snmin4_hi <= snmin3b;
+			snmin4 <= snmin3b;
 		end
 	end
 
-	/* ---- U5: UNORM's rounding (never a tie), SNORM ---- */
+	/* ---- U5: UNORM rounding (sticky is always 1 when nonzero for periodic w <= 24) ---- */
 	wire [22:0] q22;
-	wire ci = um4[0] && (st4 || um4[1]);
+	wire ci = um4[0];
 	wire q23 = (&um4[23:1]) && ci;
-
 	am_add #(.W(23)) u_q (.a(um4[23:1]), .b(23'd0), .ci(ci), .s(q22), .co(u_q_nc));
 
-	wire [7:0] exp = q23 ? e127_4 : e126_4;
-	wire is_norm_0 = (kind4_0 == K_UN) || (kind4_0 == K_SN);
-	wire is_norm_1 = (kind4_1 == K_UN) || (kind4_1 == K_SN);
-	wire is_norm_2 = (kind4_2 == K_UN) || (kind4_2 == K_SN);
-	wire is_norm_3 = (kind4_3 == K_UN) || (kind4_3 == K_SN);
-	wire is_snmin_0 = (kind4_0 == K_SN) && snmin4_lo;
-	wire is_snmin_1 = (kind4_1 == K_SN) && snmin4_lo;
-	wire is_snmin_2 = (kind4_2 == K_SN) && snmin4_hi;
-	wire is_snmin_3 = (kind4_3 == K_SN) && snmin4_hi;
+	wire [7:0] exp = q23 ? e127_4_w : e126_4_w;
+	wire is_norm_lo = (kind4_a == K_UN) || (kind4_a == K_SN);
+	wire is_norm_hi = (kind4_b == K_UN) || (kind4_b == K_SN);
+	wire is_snmin_lo = (kind4_a == K_SN) && snmin4;
+	wire is_snmin_hi = (kind4_b == K_SN) && snmin4;
 
 	always @(posedge clk or posedge rst_sync) begin
 		if (rst_sync) begin
 			o_val <= 32'd0;
 		end else begin
-			o_val[7:0]   <= is_norm_0 ? ((found4_lo && !is_snmin_0) ? q22[7:0]   : 8'd0) : dir4_0;
-			o_val[15:8]  <= is_norm_1 ? ((found4_lo && !is_snmin_1) ? q22[15:8]  : 8'd0) : dir4_1;
-			o_val[22:16] <= is_norm_2 ? ((found4_hi && !is_snmin_2) ? q22[22:16] : 7'd0) : dir4_2[6:0];
-			o_val[23]    <= is_norm_2 ? (is_snmin_2 ? 1'b1 : (found4_hi ? exp[0] : 1'b0)) : dir4_2[7];
-			o_val[30:24] <= is_norm_3 ? (is_snmin_3 ? 7'h3F : (found4_hi ? exp[7:1] : 7'd0)) : dir4_3[6:0];
-			o_val[31]    <= is_norm_3 ? ((kind4_3 == K_SN) ? (is_snmin_3 || (found4_hi && neg4)) : 1'b0) : dir4_3[7];
+			o_val[15:0]  <= is_norm_lo ? ((found4_lo && !is_snmin_lo) ? q22[15:0] : 16'd0) : dir4[15:0];
+			o_val[22:16] <= is_norm_hi ? ((found4_hi && !is_snmin_hi) ? q22[22:16] : 7'd0) : dir4[22:16];
+			o_val[23]    <= is_norm_hi ? (is_snmin_hi ? 1'b1 : (found4_hi ? exp[0] : 1'b0)) : dir4[23];
+			o_val[30:24] <= is_norm_hi ? (is_snmin_hi ? 7'h3F : (found4_hi ? exp[7:1] : 7'd0)) : dir4[30:24];
+			o_val[31]    <= is_norm_hi ? ((kind4_b == K_SN) ? (is_snmin_hi || (found4_hi && neg4)) : 1'b0) : dir4[31];
 		end
 	end
-	wire unused_ok = &{1'b0, i_inf[15], i_inf[12], i_inf[5:1], r3_hi[47], r_coarse[0],
-		um_sl5_hi[6:0], um_sl5_lo[6:0], um_sl4_hi[6:0], um_sl4_lo[6:0],
-		um_sl3_hi[6:0], um_sl3_lo[6:0], um_sl2_hi[6:0], um_sl2_lo[6:0],
-		um_sl1_hi[6:0], um_sl1_lo[6:0], um_sl0_hi[6:0], um_sl0_lo[6:0],
-		fsh_u3b[9], u_neg_nc,
-		u_wm1_nc, u_e5b_nc, u_hexp_nc, u_hden_nc, u_e5x_nc, u_q_nc, u_e127_nc,
-		u_e126_nc};
+
+	wire unused_ok = &{1'b0, i_sten, i_inf[15], i_inf[13:12], i_inf[5:1],
+		rr3[RR_W-1], uc_u2_hi, uc2_hi_w, cval_st_u1, cval0_st_w, cval1_st_w,
+		k0_w, k1_w, e5e0_w, e5b_u2_w, e5b2_w, e5x_u3b_w, e5x3b_w, x3b_lo9_nz_w,
+		srgb_val_w, um_sh_hi[6:0], um_sh_lo[6:0], fsh_u3b[9], f[0],
+		u_neg_nc, u_wm1_nc, u_hden_nc, u_q_nc};
 endmodule
 
 `default_nettype wire

@@ -245,6 +245,14 @@ module atg_cpu_mem #(
 	wire [DW-1:0] da = d_addr[DW+1:2];
 	wire [DW-1:0] xda = x_addr[DW+1:2];
 
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	localparam integer USE_SINGLE_IBANK = 1;
+	localparam integer USE_SINGLE_DBANK = 1;
+`else
+	localparam integer USE_SINGLE_IBANK = (IMEM_WORDS <= 4096);
+	localparam integer USE_SINGLE_DBANK = (DMEM_WORDS <= 4096);
+`endif
+
 	/* IMEM port A: fetch (2-cycle BRAM + output register, hold while disabled). */
 	reg i_en_d1;
 	always @(posedge clk or negedge rst_n) begin
@@ -255,7 +263,7 @@ module atg_cpu_mem #(
 	end
 
 	generate
-		if (IMEM_WORDS <= 4096) begin : g_imem_1b
+		if (USE_SINGLE_IBANK != 0) begin : g_imem_1b
 			(* ram_style = "block" *) reg [31:0] imem [0:IMEM_WORDS-1];
 			reg [31:0] imem_q;
 
@@ -351,7 +359,7 @@ module atg_cpu_mem #(
 
 	genvar gk;
 	generate
-		if (DMEM_WORDS <= 4096) begin : g_dmem_1b
+		if (USE_SINGLE_DBANK != 0) begin : g_dmem_1b
 			for (gk = 0; gk < 4; gk = gk + 1) begin : g_dmem_col
 				(* ram_style = "block" *) reg [7:0] dmem_b [0:DMEM_WORDS-1];
 
@@ -500,9 +508,11 @@ module atg_cpu_mem #(
 					d_rdata <= dmem_q[da_bnk_d1];
 			end
 
+			wire [31:0] x_word_mb = xmem_q[xda_bnk_d1];
+			wire [31:0] d_q_mb    = dmem_q[da_bnk_d1];
 			always @(*) begin
-				x_word = xmem_q[xda_bnk_d1];
-				d_q    = dmem_q[da_bnk_d1];
+				x_word = x_word_mb;
+				d_q    = d_q_mb;
 			end
 		end
 	endgenerate

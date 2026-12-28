@@ -97,9 +97,31 @@ module atg_su_lda_tb;
 		.s_lanes(s4_lanes),
 		.pw_we(pw_we), .pw_warp(pw_warp), .pw_addr(pw_addr), .pw_data(pw_data));
 
-	integer seed = 1, errors = 0, e_ready = 0, i, w, p, v, d, n, s, cyc = 0;
+	reg b_scrub = 1'b0;
+	reg b_only = 1'b0;
+	wire b_scrub_busy;
+	wire s4b_valid, rdy_4b;
+	wire [7:0] s4b_valid_rep;
+	wire [1:0] s4b_warp;
+	wire [2:0] s4b_grp;
+	wire [6:0] s4b_rd;
+	wire [127:0] s4b_data;
+	wire [3:0] s4b_lanes;
+	atg_su_lda #(.NPHYS(4), .NWARPS(2), .WARP_W(2), .GRP_W(3), .VARY_WORDS(64), .SHORT_LAT(9)) d4_board (
+		.clk(clk), .rst_n(rst_n), .x_valid(x_valid && (dsel[3] || b_only) && !x_warp[1]), .x_warp(x_warp), .x_grp(x_grp),
+		.scrub(b_scrub), .scrub_busy(b_scrub_busy),
+		.x_last(1'b0), .x_sbe(3'd7), .x_pc(16'd0), .x_uop(x_uop), .x_a(128'd0), .x_b(128'd0),
+		.x_c(128'd0), .x_mask({4'd0, x_mask[3:0]}), .x_info(32'h10000), .x_ready(rdy_4b),
+		.s_valid(s4b_valid), .s_valid_rep(s4b_valid_rep), .s_warp(s4b_warp), .s_grp(s4b_grp),
+		.s_rd(s4b_rd), .s_data(s4b_data), .s_lanes(s4b_lanes),
+		.pw_we(pw_we && !pw_warp[1]), .pw_warp(pw_warp), .pw_addr(pw_addr), .pw_data(pw_data));
+
+	integer seed = 1, errors = 0, e_ready = 0, i, w, p, v, d, n, s, cyc = 0, sc_cyc = 0;
 	integer bz [0:3];	/* the shape reads until this cycle */
 	reg [31:0] tab [0:4*8*3*64-1];	/* warp, prim, vertex, varying word */
+	reg [31:0] tb_pos [0:3][0:2][0:3];
+	reg [31:0] tb_layer [0:3];
+	reg [31:0] tb_vp [0:3];
 	reg [23:0] pmap [0:3];
 
 	task tick;
@@ -123,9 +145,11 @@ module atg_su_lda_tb;
 		end
 	endtask
 
-	/* expected results: per issue cycle, checked SHORT_LAT (6) cycles later */
+	/* expected results: per issue cycle, checked SHORT_LAT (6) cycles later, plus SHORT_LAT=9 board shape */
 	reg [79:0] q_meta [0:1023];	/* {valid, shape(2), warp, grp(3), rd(7), lanes(32)} */
 	reg [1023:0] q_data [0:1023];
+	reg [79:0] qb_meta [0:1023];
+	reg [127:0] qb_data [0:1023];
 	always @(posedge clk)
 		cyc <= cyc + 1;
 
@@ -136,10 +160,64 @@ module atg_su_lda_tb;
 			pr = (pmap[w_] >> (3 * q_)) & 7;
 			vx = imm_ & 3;
 			wd = (imm_ >> 2) & 127;
-			word_of = vx < 3 && wd >= 4 && wd < 4 + vw ?
-				tab[((w_ * 8 + pr) * 3 + vx) * 64 + wd - 4] : 32'd0;
+			if (wd < 4)
+				word_of = (vx < 3) ? tb_pos[w_][vx][wd] : 32'd0;
+			else if (wd == 68)
+				word_of = tb_layer[w_];
+			else if (wd == 69)
+				word_of = tb_vp[w_];
+			else
+				word_of = vx < 3 && wd >= 4 && wd < 4 + vw ?
+					tab[((w_ * 8 + pr) * 3 + vx) * 64 + wd - 4] : 32'd0;
 		end
 	endfunction
+
+	task issue_side;
+		input integer shape;
+		input [1:0] w_;
+		input [2:0] g_;
+		input [8:0] imm_;
+		input integer board_only_mode;
+		input [31:0] exp_b;
+		integer np, nr, ln, vw;
+		reg [1023:0] dv;
+		begin
+			np = shape == 3 ? 4 : shape == 2 ? 32 : shape ? 16 : 8;
+			nr = shape == 3 ? 1 : shape == 2 ? 4 : shape ? 2 : 1;
+			vw = shape == 3 ? 64 : shape == 2 ? 32 : shape ? 64 : 16;
+			x_valid = 1'b1;
+			b_only = board_only_mode ? 1'b1 : 1'b0;
+			dsel = board_only_mode ? 4'b0000 : (4'b0001 << shape);
+			x_warp = w_;
+			x_grp = g_;
+			x_uop = {ATG_UOP_W{1'b0}};
+			x_uop[3:0] = 4'd11;
+			x_uop[12 +: 7] = 7'd5;
+			x_uop[40 +: 32] = {23'd0, imm_};
+			x_uop[98] = 1'b1;
+			x_mask = 32'hFFFF_FFFF;
+			while (!board_only_mode && !rdy[shape])
+				tick;
+			if (!board_only_mode) begin
+				dv = 1024'd0;
+				for (ln = 0; ln < np; ln = ln + 1)
+					dv[32 * ln +: 32] = word_of(w_, (g_ * np + ln) / 4, imm_, vw);
+				q_meta[(cyc + 6) % 1024] = {33'd0, 1'b1, shape[1:0], w_, g_, 7'd5,
+					shape == 3 ? 32'hF : shape == 2 ? 32'hFFFF_FFFF :
+					shape ? 32'hFFFF : 32'hFF};
+				q_data[(cyc + 6) % 1024] = dv;
+				bz[shape] = cyc + nr;
+			end
+			if ((shape == 3 || board_only_mode) && !w_[1]) begin
+				qb_meta[(cyc + 9) % 1024] = {33'd0, 1'b1, 2'd3, w_, g_, 7'd5, 28'd0, 4'hF};
+				qb_data[(cyc + 9) % 1024] = board_only_mode ? {4{exp_b}} : dv[127:0];
+			end
+			tick;
+			x_valid = 1'b0;
+			dsel = 4'b0000;
+			b_only = 1'b0;
+		end
+	endtask
 
 	/* one lane group of unit 11 (lda) or another, from the current cycle until taken */
 	task issue;
@@ -187,6 +265,11 @@ module atg_su_lda_tb;
 				shape == 3 ? {28'd0, x_mask[3:0]} : shape == 2 ? x_mask :
 				shape ? {16'd0, x_mask[15:0]} : {24'd0, x_mask[7:0]}};
 			q_data[(cyc + 6) % 1024] = dv;
+			if (shape == 3 && !x_warp[1]) begin
+				qb_meta[(cyc + 9) % 1024] = {33'd0, unit == 11, 2'd3, x_warp, g[2:0], rd[6:0],
+					28'd0, x_mask[3:0]};
+				qb_data[(cyc + 9) % 1024] = dv[127:0];
+			end
 			if (unit == 11)
 				bz[shape] = cyc + nr;
 			tick;
@@ -196,11 +279,19 @@ module atg_su_lda_tb;
 	endtask
 
 	/* the check, every cycle */
-	reg [79:0] m;
+	reg [79:0] m, mb;
 	always @(posedge clk) begin
 		#2;
 		m = q_meta[cyc % 1024];
 		q_meta[cyc % 1024] = 80'd0;
+		mb = qb_meta[cyc % 1024];
+		qb_meta[cyc % 1024] = 80'd0;
+		if (s4b_valid !== mb[46] || (s4b_valid && (s4b_valid_rep !== 8'hFF || !rdy_4b ||
+		    s4b_warp !== mb[43:42] || s4b_grp !== mb[41:39] || s4b_rd !== mb[38:32] ||
+		    s4b_lanes !== mb[3:0] || s4b_data !== qb_data[cyc % 1024]))) begin
+			errors = errors + 1;
+			$display("FAIL atg_su_lda.rw: board SHORT_LAT=9 mismatch at cycle %0d", cyc);
+		end
 		if (s8_valid !== (m[46] && m[45:44] == 2'd0) || s16_valid !== (m[46] && m[45:44] == 2'd1) ||
 		    s32_valid !== (m[46] && m[45:44] == 2'd2) || s4_valid !== (m[46] && m[45:44] == 2'd3)) begin
 			errors = errors + 1;
@@ -227,10 +318,19 @@ module atg_su_lda_tb;
 	end
 
 	initial begin
-		for (i = 0; i < 1024; i = i + 1)
+		for (i = 0; i < 1024; i = i + 1) begin
 			q_meta[i] = 80'd0;
+			qb_meta[i] = 80'd0;
+		end
 		for (i = 0; i < 4; i = i + 1)
 			bz[i] = 0;
+		for (w = 0; w < 4; w = w + 1) begin
+			tb_layer[w] = 32'd0;
+			tb_vp[w] = 32'd0;
+			for (v = 0; v < 3; v = v + 1)
+				for (d = 0; d < 4; d = d + 1)
+					tb_pos[w][v][d] = 32'd0;
+		end
 		repeat (3) tick;
 		rst_n = 1'b1;
 		tick;
@@ -259,6 +359,53 @@ module atg_su_lda_tb;
 			end
 			repeat (10) tick;
 		end
+		/* Sideband pos (0xF00..0xF0B), layer (0xF44), vp (0xF45) writes and reads across all shapes */
+		for (w = 0; w < 4; w = w + 1) begin
+			for (v = 0; v < 3; v = v + 1)
+				for (d = 0; d < 4; d = d + 1) begin
+					tb_pos[w][v][d] = 32'h5000_0000 | (w << 16) | (v << 8) | d;
+					pw(w[1:0], {8'hF0, v[1:0], d[1:0]}, tb_pos[w][v][d]);
+				end
+			tb_layer[w] = 32'h6000_0000 | w;
+			pw(w[1:0], 12'hF44, tb_layer[w]);
+			tb_vp[w] = 32'h7000_0000 | w;
+			pw(w[1:0], 12'hF45, tb_vp[w]);
+		end
+		tick;
+		for (s = 0; s < 4; s = s + 1) begin
+			for (w = 0; w < 4; w = w + 1) begin
+				for (d = 0; d < 4; d = d + 1)
+					for (v = 0; v < 4; v = v + 1)
+						issue_side(s, w[1:0], 3'd0, {5'd0, d[1:0], v[1:0]}, 0, 32'd0);
+				issue_side(s, w[1:0], 3'd0, {7'd68, 2'd0}, 0, 32'd0);
+				issue_side(s, w[1:0], 3'd0, {7'd68, 2'd3}, 0, 32'd0);
+				issue_side(s, w[1:0], 3'd0, {7'd69, 2'd0}, 0, 32'd0);
+				issue_side(s, w[1:0], 3'd0, {7'd69, 2'd3}, 0, 32'd0);
+				issue_side(s, w[1:0], 3'd0, {7'd4,  2'd0}, 0, 32'd0);
+				issue_side(s, w[1:0], 3'd0, {7'd19, 2'd2}, 0, 32'd0);
+			end
+		end
+		repeat (12) tick;
+		/* Scrub board instance: must last exact DEPTH = 3072 cycles and clear pos/layer/vp + varyings */
+		b_scrub = 1'b1; tick; b_scrub = 1'b0;
+		sc_cyc = 0;
+		while (b_scrub_busy && sc_cyc < 4000) begin
+			sc_cyc = sc_cyc + 1;
+			tick;
+		end
+		if (sc_cyc !== 3072) begin
+			$display("FAIL atg_su_lda.scrub: board scrub cycles=%0d want 3072", sc_cyc);
+			errors = errors + 1;
+		end
+		for (w = 0; w < 2; w = w + 1) begin
+			issue_side(3, w[1:0], 3'd0, {5'd0, 2'd0, 2'd0}, 1, 32'd0);
+			issue_side(3, w[1:0], 3'd0, {5'd0, 2'd3, 2'd2}, 1, 32'd0);
+			issue_side(3, w[1:0], 3'd0, {7'd68, 2'd0}, 1, 32'd0);
+			issue_side(3, w[1:0], 3'd0, {7'd69, 2'd0}, 1, 32'd0);
+			issue_side(3, w[1:0], 3'd0, {7'd4,  2'd0}, 1, 32'd0);
+			issue_side(3, w[1:0], 3'd0, {7'd67, 2'd2}, 1, 32'd0);
+		end
+		repeat (12) tick;
 		if (errors == 0)
 			$display("PASS atg_su_lda.rw");
 		if (errors == 0)
