@@ -922,7 +922,7 @@ mock_op_needs_cpfw(
 {
 	if (op == 0x00u || op == 0x15u || op == 0x23u || op == 0x2Du ||
 	    op == 0x31u || op == 0x33u || op == 0x34u ||
-	    (op >= 0x50u && op <= 0x57u))
+	    (op >= 0x50u && op <= 0x59u))
 		return 0u;
 	return 1u;
 }
@@ -1060,8 +1060,7 @@ mock_exec_dsq_packet(
 		/* The snapshot is 192 bytes only when the device reports the underlay. */
 		memset(&st, 0, sizeof(st));
 		st.struct_bytes = GHCI_DISP_STATE_BASE_BYTES;
-		if (hw->cfg.ghci_minor >= GHCI_VERSION_MINOR_1_1 &&
-		    (hw->cfg.ext_cap_feature2 & GHCI_CAP2_DISP_UNDERLAY) != 0)
+		if ((hw->cfg.ext_cap_feature2 & GHCI_CAP2_DISP_UNDERLAY) != 0)
 			st.struct_bytes = GHCI_DISP_STATE_UNDERLAY_BYTES;
 		st.display_id = dqs->display_id;
 		if (dqs->display_id < GHCI_DISP_MAX_DISPLAYS) {
@@ -1331,6 +1330,8 @@ process_packet(
 				out[GHCI_CAP_WORD_TEX_LIMITS_3D] = 2048u | (255u << 16);
 			} else {
 				out[GHCI_CAP_WORD_FMT_LIMITS] = 1u;
+				out[GHCI_CAP_WORD_EXT_CAP_FEATURE2] =
+					hw->cfg.ext_cap_feature2 & GHCI_CAP2_MINOR0_PASSTHROUGH_MASK;
 			}
 
 			out[GHCI_CAP_WORD_DISP_PCLK_MIN_KHZ] = pmin;

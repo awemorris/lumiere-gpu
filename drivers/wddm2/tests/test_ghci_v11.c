@@ -1300,6 +1300,64 @@ test_v11_recheck_regressions(void)
 	}
 }
 
+/* The size of the display state snapshot follows the underlay capability and the buffer of the driver. */
+static void
+test_display_state_bytes(void)
+{
+	static const struct {
+		uint8_t minor;
+		uint32_t caps2;
+		uint32_t dst_bytes;
+		uint32_t struct_bytes;
+		uint32_t written;
+	} cases[] = {
+		{1u, 0u, 192u, 128u, 128u},
+		{1u, GHCI_CAP2_DISP_UNDERLAY, 192u, 192u, 192u},
+		{1u, GHCI_CAP2_DISP_UNDERLAY, 128u, 192u, 128u},
+		{0u, GHCI_CAP2_DISP_UNDERLAY, 192u, 192u, 192u},
+	};
+	MockDxgkrnl m;
+	MockGhciHwConfig cfg;
+	GhciPktWriter w;
+	GhciCmdDispQueryState *cmd;
+	uint32_t *pkt;
+	uint8_t *buf;
+	uint32_t struct_bytes;
+	uint32_t i;
+	uint32_t n;
+
+	for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+		memset(&cfg, 0, sizeof(cfg));
+		cfg.ghci_minor = cases[i].minor;
+		cfg.cap_disp = 1;
+		cfg.display_count = 1;
+		cfg.pclk_min_khz = 25000u;
+		cfg.pclk_max_khz = 600000u;
+		cfg.ext_cap_feature2 = cases[i].caps2;
+		TEST_CHECK(mock_dxgkrnl_init(&m, &cfg) == 0);
+		buf = (uint8_t *)m.adapter.disp->state_buf.cpu_va;
+		memset(buf, 0xA5, sizeof(GhciDisplayState));
+
+		/* Sends the query with the buffer size of this case. */
+		TEST_CHECK(ghci_ring_lock_with_space(&m.adapter, sizeof(*cmd) / 4u) == STATUS_SUCCESS);
+		pkt = ghci_ring_reserve_locked(&m.adapter, sizeof(*cmd) / 4u);
+		TEST_CHECK(pkt != NULL);
+		ghci_pkt_writer_init(&w, pkt, sizeof(*cmd) / 4u);
+		TEST_CHECK(ghci_pkt_emit_disp_query_state(&w, 0u, 0u, m.adapter.disp->state_buf.dma_pa, 0u, 0u) == 0);
+		cmd = (GhciCmdDispQueryState *)pkt;
+		cmd->dst_bytes = cases[i].dst_bytes;
+		ghci_ring_commit(&m.adapter);
+		ghci_lock_release(&m.adapter.ring.lock);
+
+		/* The bytes after the written part keep their old value. */
+		memcpy(&struct_bytes, buf, sizeof(struct_bytes));
+		TEST_CHECK(struct_bytes == cases[i].struct_bytes);
+		for (n = 128u; n < sizeof(GhciDisplayState); n++)
+			TEST_CHECK(buf[n] == (n < cases[i].written ? 0x00u : 0xA5u));
+		mock_dxgkrnl_fini(&m);
+	}
+}
+
 int
 main(void)
 {
@@ -1307,6 +1365,7 @@ main(void)
 	test_attach_invariants_3_2_0();
 	test_flat_physical_local_vram_and_validator();
 	test_protected_sessions_and_multi_dc_display();
+	test_display_state_bytes();
 	test_umd_d3d12_v11_vs_v10_lowering();
 	test_wave_a_bringup_fixes();
 	test_wave_b_and_v6_regressions();

@@ -2093,7 +2093,7 @@ fw_cmd_execute_commands_packet(
 			command->stop = 1;
 			break;
 		}
-		if ((opcode >= 0x10u && opcode <= 0x18u) || (opcode >= 0x50u && opcode <= 0x57u) ||
+		if ((opcode >= 0x10u && opcode <= 0x18u) || (opcode >= 0x50u && opcode <= 0x59u) ||
 		    opcode == GHCI_CMD_FENCE || opcode == GHCI_CMD_WAIT_FENCE ||
 		    (opcode == GHCI_CMD_WRITE_TIMESTAMP && ((hdr >> 16) & 1u) != 0u)) {
 			ghci_fault_va_set(cur_va);
