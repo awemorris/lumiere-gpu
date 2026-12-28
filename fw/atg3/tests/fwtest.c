@@ -637,6 +637,38 @@ test_ghci_draw_render(void)
 		host_raw(0u, v003_hdr(GHCI_CMD_END_RENDER_PASS, 1u, 0u), NULL, 0u);
 	}
 
+	/* A clear of an aspect that the format does not have leaves the other one. */
+	{
+		static const uint8_t formats[3] = { GHCI_FMT_D16_UNORM, GHCI_FMT_X8D24_UNORM_P32, GHCI_FMT_D32_SFLOAT };
+		GhciRenderPassDesc rp;
+		uint32_t f, px, pass, ok;
+
+		for (f = 0u; f < 3u; f++) {
+			for (pass = 0u; pass < 2u; pass++) {
+				memset(&rp, 0, sizeof(rp));
+				rp.depth_stencil.depth_stencil_va = ds_va;
+				rp.depth_stencil.row_pitch_bytes = 64u;
+				rp.depth_stencil.format = formats[f];
+				rp.depth_stencil.ops = pass != 0u ? (1u << 4) : 0u;
+				rp.width = 4u; rp.height = 2u; rp.layers = 1u; rp.samples = 1u;
+				memcpy(&host_mem[rp_va], &rp, sizeof(rp));
+				for (px = 0u; px < 4u; px++)
+					host_poke(ds_va + px * 4u, 0x00123456u + px);
+				bpa[0] = rp_va; bpa[1] = 0u; bpa[2] = 0u; bpa[3] = (2u << 16) | 4u;
+				bpa[4] = 0u; bpa[5] = 0x3F800000u; bpa[6] = 0x5Au; bpa[7] = pass != 0u ? 0u : (1u << 9); bpa[8] = 0u;
+				host_fault_clear();
+				host_raw(0u, v003_hdr(GHCI_CMD_BEGIN_RENDER_PASS, 10u, 0u), bpa, 9u);
+				ok = (host_fault_count == 0u);
+				for (px = 0u; px < 4u; px++) {
+					if (host_peek(ds_va + px * 4u) != 0x00123456u + px)
+						ok = 0u;
+				}
+				host_check(ok != 0u, "stencil clear of a depth-only format keeps the depth");
+				host_raw(0u, v003_hdr(GHCI_CMD_END_RENDER_PASS, 1u, 0u), NULL, 0u);
+			}
+		}
+	}
+
 	(void)test_case("ghci.draw_render", before);
 }
 

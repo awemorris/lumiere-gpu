@@ -3766,6 +3766,14 @@ fw_cmd_begin_render_pass_packet(
 	{
 		uint32_t d_clear_op = ((rp->depth_stencil.ops & 3u) == 1u) || (((flags >> 8) & 1u) != 0u);
 		uint32_t s_clear_op = (((rp->depth_stencil.ops >> 4) & 3u) == 1u) || (((flags >> 9) & 1u) != 0u);
+
+		/* A clear of an aspect that the format does not have is ignored. */
+		if (rp->depth_stencil.format == GHCI_FMT_S8_UINT)
+			d_clear_op = 0u;
+		if (rp->depth_stencil.format == GHCI_FMT_D16_UNORM ||
+		    rp->depth_stencil.format == GHCI_FMT_X8D24_UNORM_P32 ||
+		    rp->depth_stencil.format == GHCI_FMT_D32_SFLOAT)
+			s_clear_op = 0u;
 		if (rp->depth_stencil.depth_stencil_va != 0u && rect[2] != 0u && rect[3] != 0u &&
 		    (d_clear_op || s_clear_op)) {
 			struct ghci_fmt_desc ds_fd;
