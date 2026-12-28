@@ -106,16 +106,17 @@ FAMILY ?= kintex7
 BUILD := build
 OXC := $(BUILD)/openxc7/$(TOP)
 CHIPDB := $(BUILD)/openxc7/chipdb/$(DIE).bin
-GPU_RTL_DIR ?= rtl/gpu/gpu-v003-ultrascale+
+GPU_RTL_DIR ?= rtl/gpu/atg3-ultrascale+
 export GPU_RTL_DIR
-LIB_RTL_DIR ?= rtl/lib/lib-v003-ultrascale+
+LIB_RTL_DIR ?= $(GPU_RTL_DIR)/lib$(if $(findstring asic,$(notdir $(GPU_RTL_DIR))),/asic)
 export LIB_RTL_DIR
 SIM_TB_DIR ?= $(if $(findstring ultrascale,$(GPU_RTL_DIR)),sim/tb-us+,sim/tb)
 export SIM_TB_DIR
-RTL := $(sort $(shell find boards/bsp $(LIB_RTL_DIR) $(GPU_RTL_DIR) -name '*.v' | grep -v 'boards/bsp/xilinx7'))
+RTL := $(sort $(shell find boards/bsp $(LIB_RTL_DIR) -name '*.v' | grep -v 'boards/bsp/xilinx7') \
+	$(shell find $(GPU_RTL_DIR) -name '*.v' -not -path '*/lib/*'))
 BOARD_SRC := boards/$(BOARD)/$(TOP).v $(sort $(wildcard boards/$(BOARD)/lib/*.v))
 XDC := boards/$(BOARD)/$(TOP).xdc
-FW_IMAGES := $(wildcard fw/cp/images/*.hex)
+FW_IMAGES := $(wildcard fw/atg3/images/*.hex)
 
 .PHONY: help menuconfig mesa linux-module fw lint lint-board-tcl sim sim-quick verilator check oxc-synth oxc-core oxc vivado prog-oxc prog-vivado clean replace-synopsis
 .DEFAULT_GOAL := help
@@ -125,7 +126,7 @@ help:
 	@echo ''
 	@echo '  make menuconfig        interactive configuration menu (mk/menuconfig.py)'
 	@echo '  make preset-NAME       copy config/NAME.mk to config.mk'
-	@echo '  make fw                build CP firmware images (fw/cp)'
+	@echo '  make fw                build CP firmware images (fw/atg3)'
 	@echo '  make mesa              build Mesa with the GHCI Vulkan driver and Zink (drivers/mesa)'
 	@echo '  make linux-module      build the GHCI Linux kernel module (drivers/linux)'
 	@echo '  make lint              Verilator lint of every module and top (mk/lint.sh)'
@@ -162,7 +163,7 @@ linux-module:
 	$(MAKE) -C drivers/linux
 
 fw:
-	$(MAKE) -C fw/cp
+	$(MAKE) -C fw/atg3
 
 preset-%: config/%.mk
 	cp $< config.mk
@@ -546,10 +547,10 @@ lint-board-tcl: include/atg_config.vh
 	tclsh mk/test-board-tcl.tcl
 
 sim: include/atg_config.vh
-	sim/run.sh
+	$(if $(filter file default,$(origin GPU_RTL_DIR)),env -u GPU_RTL_DIR -u LIB_RTL_DIR -u SIM_TB_DIR )sim/run.sh
 
 sim-quick: include/atg_config.vh
-	sim/run.sh -q
+	$(if $(filter file default,$(origin GPU_RTL_DIR)),env -u GPU_RTL_DIR -u LIB_RTL_DIR -u SIM_TB_DIR )sim/run.sh -q
 
 verilator: include/atg_config.vh
 	sim/verilator/run.sh

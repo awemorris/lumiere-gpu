@@ -19,60 +19,41 @@ Lumiere also proposes the **GPU Host Controller Interface (GHCI)**, a
 register-level interface between a host and a GPU, together with its shader
 instruction set, **GSI1**.
 
-### GPU Generations: ATG1, ATG2 and ATG3
+### GPU Generation: ATG3
 
-The GPU core has three generations. A generation's name and the version in
-its directory names are the same thing.
+The GPU core of this repository is **ATG3**, the third generation. It
+implements GHCI 1.1, a superset of GHCI 1.0, and the Vulkan 1.3 feature set.
+Among other things it has ASTC and Y'CbCr texture support, which a
+configuration may leave out to save area. It keeps one tree per target, each
+with its own primitive library in `lib/`, and it is the GPU of the Moonphaser
+SoC (see below). New work goes here; its main branch changes often.
 
-| Generation | Directories | Interface | API level | Status |
-| :--- | :--- | :--- | :--- | :--- |
-| **ATG1** | `v001` | GHCI 1.0 | Vulkan 1.0 | Frozen (2026-12-22) |
-| **ATG2** | `v002` | GHCI 1.0 | Vulkan 1.0 | Complete; closes timing on both FPGA boards |
-| **ATG3** | `v003` | GHCI 1.1 | Vulkan 1.3 | In active development |
+The first two generations, ATG1 and ATG2, implement GHCI 1.0 and Vulkan 1.0;
+their sources are not in this tree.
 
 "API level" is the feature set that the hardware is designed for. No
 Khronos conformance is claimed.
 
-**ATG1** is the first generation. A single RTL tree serves the ASIC, Xilinx
-7-Series and UltraScale+ targets, selected by preprocessor macros. It is kept
-unchanged as a stable reference.
-
-**ATG2** has the same features and the same host interface as ATG1, but
-each target has an RTL tree of its own, so that each can be optimized for its
-technology. It reaches 200 MHz on the KC705 and 400 MHz on the XCKU5P after
-place and route.
-
-**ATG3** moves to GHCI 1.1, a superset of GHCI 1.0, and to the Vulkan 1.3
-feature set. Among other things it adds ASTC and Y'CbCr texture support, which
-a configuration may leave out to save area. It keeps one tree per target. New
-work goes here, and it is the GPU of the Moonphaser SoC.
-
-| | ATG1 | ATG2 | ATG3 |
-| :--- | :--- | :--- | :--- |
-| ASIC RTL | `rtl/gpu/gpu-v001/` | `rtl/gpu/gpu-v002-asic/` | `rtl/gpu/gpu-v003-asic/` |
-| Xilinx 7-Series RTL | (same tree) | `rtl/gpu/gpu-v002-xilinx7/` | `rtl/gpu/gpu-v003-xilinx7/` |
-| UltraScale+ RTL | (same tree) | `rtl/gpu/gpu-v002-ultrascale+/` | `rtl/gpu/gpu-v003-ultrascale+/` |
-| Primitive library | `rtl/lib/lib-v001/` | `rtl/lib/lib-v002-*/` | `rtl/lib/lib-v003-*/` |
-| CP firmware | `fw/gpu-v001/` | `fw/gpu-v002/` | `fw/gpu-v003/` |
-| Host interface | [`spec/ghci-1.0.md`](spec/ghci-1.0.md) | [`spec/ghci-1.0.md`](spec/ghci-1.0.md) | [`spec/ghci-1.1.md`](spec/ghci-1.1.md) |
-
-**Which one to use**
-
-- To follow the current design, or to build for Vulkan 1.3: **ATG3**. Its main
-  branch changes often.
-- For a design whose FPGA timing is closed at the full clock: **ATG2**.
-- To keep a copy that will not change: **ATG1**.
+| | ATG3 |
+| :--- | :--- |
+| ASIC RTL | `rtl/gpu/atg3-asic/` |
+| Xilinx 7-Series RTL | `rtl/gpu/atg3-xilinx7/` |
+| UltraScale+ RTL | `rtl/gpu/atg3-ultrascale+/` |
+| Primitive library | `rtl/gpu/atg3-*/lib/` |
+| CP firmware | `fw/atg3/` |
+| API level | Vulkan 1.3 |
+| Host interface | [`spec/ghci-1.1.md`](spec/ghci-1.1.md) |
 
 The internal design is described separately from the host interface in
 [`spec/atg3.md`](spec/atg3.md) (it describes ATG3).
 
 ### Moonphaser SoC
 
-This repository also contains **Moonphaser SoC v1 (`mp1`)**, a single-FPGA SoC
-that joins the ATG3 GPU to the **Sukuna RISC** CPU (generation SR1) and is
-being co-designed with **zedBSD**. See [section 5](#5-moonphaser-soc-v1-mp1).
-Its RTL and firmware are also published on their own in
-[moonphaser-soc](https://github.com/awemorris/moonphaser-soc).
+The ATG3 GPU is also part of **Moonphaser SoC v1 (`mp1`)**, a single-FPGA SoC
+that joins it to the **Sukuna RISC** CPU and is being co-designed with
+**zedBSD**. The SoC's RTL, firmware and board files are in their own
+repository, [moonphaser-soc](https://github.com/awemorris/moonphaser-soc), and
+the CPU's in [sukuna-risc](https://github.com/awemorris/sukuna-risc).
 
 ### Targets and Performance
 
@@ -192,12 +173,11 @@ Table of Contents
    - [Render Output Backend (ROP)](#render-output-backend-rop)
    - [Texture Unit (TU)](#texture-unit-tu)
    - [Memory Hierarchy & Display Subsystem](#memory-hierarchy--display-subsystem)
-5. [Moonphaser SoC v1 (`mp1`)](#5-moonphaser-soc-v1-mp1)
-6. [Building, Simulation & Toolchain](#6-building-simulation--toolchain)
+5. [Building, Simulation & Toolchain](#5-building-simulation--toolchain)
    - [Verification & Linting Tools](#verification--linting-tools)
    - [FPGA Results](#fpga-results)
-7. [Repository Structure](#7-repository-structure)
-8. [Misc & Trivia](#8-misc--trivia)
+6. [Repository Structure](#6-repository-structure)
+7. [Misc & Trivia](#7-misc--trivia)
 
 ---
 
@@ -406,30 +386,7 @@ The Texture Unit (`atg_tu`) services sampling instructions (`texl`, `texb`, `tex
 
 ---
 
-5. Moonphaser SoC v1 (`mp1`)
-----------------------------
-
-**Moonphaser SoC v1 (`mp1`)** joins the ATG3 GPU and the Sukuna RISC CPU on a
-single FPGA, the HamGeek XCKU5P (`xcku5p-ffvb676-2-i`) board, to run **zedBSD**.
-The hardware and the operating system are being co-designed, and the SoC is
-still under development. The board files, memory map and build are described in
-[`boards/soc-mp1-xcku5p/`](boards/soc-mp1-xcku5p/README.md), and the RTL is in
-[`rtl/soc/mp1/`](rtl/soc/mp1/).
-
-### SoC Subsystems (`rtl/soc/mp1/`)
-
-| Subsystem | Directory | Key Features & Verified Status |
-| :--- | :--- | :--- |
-| **Sukuna RISC CPU (SR1)** | [`rtl/soc/mp1/mpu/`](rtl/soc/mp1/mpu/design.md) | 2-core (one hart per core, shared FPU) 5-stage RV64G (`IMAFD`, Sv39 MMU, M/S/U modes, CLINT + PLIC) + standard RISC-V **`Zicbom`** (64B `cbo.clean`/`flush`/`inval`, `menvcfg.CBIE=2'b11` for software-coherent DMA) + hardware IEEE-754 `FMA`/`FSQRT`. Runs at 200 MHz by default on the board; 400 MHz is the target, and its timing closure is in progress. |
-| **Lumiere GPU (ATG3, UMA)** | `rtl/gpu/gpu-v003-ultrascale+/` | Integrated via AXI4 master into the shared 256-bit DDR4 crossbar (`atg_dc` HDMI scanout + GHCI 1.1 MMIO at `0x2000_0000`, PLIC IRQ 1). |
-| **Custom PCIe Gen3 x4 RP** | [`rtl/soc/mp1/pcierp/`](rtl/soc/mp1/pcierp/) | Lightweight custom PCIe Root Port (`5,244` LUT / `2.42%`, `0` BRAM / `0` DSP, 250 MHz OOC `WNS=+0.559 ns`): CSR (`0x1005_0000`), ECAM (`0x3000_0000`), Outbound MMIO32/64, Inbound 256-bit DDR4 DMA, PLIC MSI (`IRQ 8..15`) & INTx (`IRQ 16..19`). |
-| **Storage, Network & I/O** | `rtl/soc/mp1/{sdio,eth,uart,sysregs,bootrom,axi}/` | 4-bit SDIO controller (`LVCMOS33`), RTL8211EG GMII Gigabit/100M Ethernet MAC (with MDIO-less `RXCLK` speed detection), 16550-compatible UART, RV64I BootROM (`fw/mp1-bootrom/`), `mp_soc_xbar` + 4-master 256-bit `mp_mem_xbar_256` feeding 1 GiB DDR4 MIG (`0x8000_0000..0xBFFF_FFFF`). |
-
-- **Target OS:** **zedBSD** (RISC-V 64-bit, Sv39, `Zicbom` DMA cache maintenance, native GHCI GPU driver + SDIO; drivers for Ethernet and PCIe are not written yet).
-
----
-
-6. Building, Simulation & Toolchain
+5. Building, Simulation & Toolchain
 -----------------------------------
 
 Running `make` lists all supported build and simulation targets.
@@ -462,7 +419,7 @@ make oxc           # Run openXC7 (Yosys + nextpnr) open-source FPGA flow
 ### Verification & Linting Tools
 
 - **Verilator Lint:** `mk/lint.sh` enforces strict `-Wall -lint-only` compliance with **0 warnings**.
-- **Arithmetic Linter:** `mk/arith_lint.py` verifies that all signal arithmetic operators (`+`, `-`, `*`, etc.) remain strictly confined to `rtl/lib/lib-v*/.../arith/`, guaranteeing DSP / ASIC primitive mapping and **0 bare operators**.
+- **Arithmetic Linter:** `mk/arith_lint.py` verifies that all signal arithmetic operators (`+`, `-`, `*`, etc.) remain strictly confined to the `lib/.../arith/` directories of the RTL, guaranteeing DSP / ASIC primitive mapping and **0 bare operators**.
 - **Diagram Verification:** `python3 docs/svg/generate_svgs.py` generates and validates all architecture SVG diagrams with 100% compliant XML parsing.
 
 ### FPGA Results
@@ -475,12 +432,9 @@ make oxc           # Run openXC7 (Yosys + nextpnr) open-source FPGA flow
 | ATG3 | XCKU5P (`xcku5p-ffvb676-2-i`) | [`config/atg3-gfx-vk10-fpga-xcku5p.mk`](config/atg3-gfx-vk10-fpga-xcku5p.mk) | 300 MHz | 161,084 (74.25%) | Routed, WNS +0.047 ns; renders on the board as a PCIe GPU with GPU RTL [`78e9a405`](https://github.com/awemorris/lumiere-gpu/tree/78e9a405) |
 | ATG3 | XCKU5P (`xcku5p-ffvb676-2-i`) | — | 400 MHz (target) | — | Timing closure in progress |
 
-The full ATG2 reports (utilization, timing and per-block breakdown) are in
-[`docs/atg2-fpga-results.md`](docs/atg2-fpga-results.md).
-
 ---
 
-7. Repository Structure
+6. Repository Structure
 -----------------------
 
 ```
@@ -491,33 +445,15 @@ lumiere-gpu/
 │   └── atg3.md                   # Internal (Microarchitecture) Specification
 ├── config/                       # Preset Build Configurations (atg3-gfx-vk10-fpga-xcku5p.mk, atg3-gfx-suN-asic.mk, ...)
 ├── rtl/                          # Synthesizable Verilog-2005 RTL
-│   ├── gpu/                      # Versioned & Target-Separated GPU Core RTL
-│   │   ├── gpu-v001/             # ATG1 (one tree for all targets)
-│   │   ├── gpu-v002-{asic,xilinx7,ultrascale+}/  # ATG2 (one tree per target)
-│   │   └── gpu-v003-{asic,xilinx7,ultrascale+}/  # ATG3 (one tree per target)
-│   ├── lib/                      # Versioned & Target-Separated Primitive Libraries
-│   │   ├── lib-v001/             # ATG1 Primitive Library
-│   │   ├── lib-v002-{asic,xilinx7,ultrascale+}/  # ATG2 Libraries (arith, bus, fp, mem, dw)
-│   │   └── lib-v003-{asic,xilinx7,ultrascale+}/  # ATG3 Libraries (also used by Sukuna RISC)
-│   └── soc/mp1/                  # Moonphaser SoC v1 (for zedBSD)
-│       ├── mpu/                  # Sukuna RISC RV64G + Zicbom + HW FMA/FSQRT 2-Hart CPU (SR1)
-│       ├── pcierp/               # Lightweight Custom PCIe Gen3 x4 Root Port (250 MHz)
-│       ├── axi/                  # SoC MMIO Crossbar & 256-bit DDR4 Memory Crossbar
-│       ├── sdio/                 # 4-bit SDIO Host Controller
-│       ├── eth/                  # RTL8211EG GMII Gigabit/100M Ethernet MAC
-│       ├── uart/                 # 16550-Compatible UART
-│       ├── sysregs/              # Reset, Boot, Clocks & Status Registers
-│       └── bootrom/              # On-Chip BootROM Wrapper
+│   └── gpu/                      # Target-Separated GPU Core RTL
+│       └── atg3-{asic,xilinx7,ultrascale+}/  # ATG3 (one tree per target, primitive library in lib/)
 ├── boards/                       # Board Top-Level Wrappers, Constraints & BSPs
 │   ├── bsp/                      # Shared Board Support Packages (generic, xilinx7, pcie)
 │   ├── atg1-pcie-dgpu-kc705/     # Standalone PCIe dGPU on Xilinx KC705
 │   ├── atg1-pcie-dgpu-xcku5p/    # Standalone PCIe dGPU on HamGeek XCKU5P
-│   ├── atg1-pcie-dgpu-zcu106/    # Standalone PCIe dGPU on Xilinx ZCU106
-│   └── soc-mp1-xcku5p/           # Moonphaser SoC v1 (Sukuna RISC + Lumiere GPU) on XCKU5P
+│   └── atg1-pcie-dgpu-zcu106/    # Standalone PCIe dGPU on Xilinx ZCU106
 ├── fw/                           # Firmware Images & Sources
-│   ├── gpu-v001/, gpu-v002/      # ATG1, ATG2 Command Processor Firmware (RV32IM)
-│   ├── gpu-v003/                 # ATG3 Command Processor Firmware (RV32IM)
-│   └── mp1-bootrom/              # RV64I BootROM for Moonphaser SoC v1 (SDIO Boot)
+│   └── atg3/                     # ATG3 Command Processor Firmware (RV32IM)
 ├── drivers/                      # Unified GHCI 1.0 + 1.1 Software Drivers
 │   ├── linux-dri/                # Linux DRM/KMS Kernel Driver
 │   ├── mesa/                     # Mesa Vulkan User-Mode Driver & GSI1 Shader Compiler
@@ -531,7 +467,7 @@ lumiere-gpu/
 
 ---
 
-8. Misc & Trivia
+7. Misc & Trivia
 ----------------
 
 Lumiere GPU was formerly known as Amaterrace GPU.

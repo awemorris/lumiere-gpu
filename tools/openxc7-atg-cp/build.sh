@@ -20,8 +20,8 @@ fi
 
 {
     echo "verilog_defines -DSYNTH_KINTEX7=1"
-    echo "verilog_defaults -add -I$ROOT/include -I$ROOT/rtl/gpu/gpu-v002-xilinx7/rop"
-    for f in "$ROOT"/rtl/lib/lib-v002-xilinx7/*/*.v "$ROOT"/rtl/gpu/gpu-v002-xilinx7/*/*.v; do
+    echo "verilog_defaults -add -I$ROOT/include -I$ROOT/rtl/gpu/atg3-xilinx7/rop"
+    for f in "$ROOT"/rtl/gpu/atg3-xilinx7/lib/*/*.v "$ROOT"/rtl/gpu/atg3-xilinx7/*/*.v; do
         echo "read_verilog -defer $f"
     done
     echo "chparam -set HAS_CPU 1 -set HAS_DISP 1 -set LINE_BYTES 64 -set LINE_SHIFT 6 atg_cp"

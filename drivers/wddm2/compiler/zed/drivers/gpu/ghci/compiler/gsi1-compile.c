@@ -3793,7 +3793,7 @@ resolve_branches(
 /*
  * Factors a padded compute workgroup size in [need, min(unit, 256)] into hw[3]
  * with hw[0] <= 256, hw[1] <= 256, hw[2] <= 64 and hw[0]*hw[1]*hw[2] <= 256
- * (GHCI 1.0 fw/gpu-v001/ghci_cmd.c:745 & spec §8.6 l.2305, C-09);
+ * (GHCI 1.0 ATG1 firmware & spec §8.6 l.2305, C-09);
  * returns 0 on success or -1 if no valid factoring exists.
  */
 static int

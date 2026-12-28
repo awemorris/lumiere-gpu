@@ -2515,7 +2515,7 @@ static bool
 factor_hardware_size(uint32_t need, uint32_t unit, uint32_t max_inv,
                      uint16_t hw[3])
 {
-   /* C-09 (§8.6 l.2305, fw/gpu-v001/ghci_cmd.c:745): Hardware limit is
+   /* C-09 (§8.6 l.2305, ATG1 firmware): Hardware limit is
     * {256, 256, 64} AND product lx*ly*lz <= max_inv (256 on GHCI 1.0). */
    uint32_t lim = MIN2(unit, max_inv);
    if (need > lim)

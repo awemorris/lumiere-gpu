@@ -42,10 +42,9 @@
 # atg_dc_fixed (two DCs over whole 640x480 frames: more than the default
 # timeout under iverilog; Verilator's --binary --timing runs it in seconds)
 # too.
-# atg_su_ids runs both without :ku (non-KU 1-cycle extra lid wait) and as
-# atg_su_ids:ku (the XCKU5P's SU path, with its radix-4 local index divider)
-# in the full run; atg_su_opd_skip also runs both default and :ku (in both
-# the full and -q runs).
+# When GPU_RTL_DIR targets UltraScale+, -DSYNTH_KINTEX_ULTRASCALE is enabled
+# by default for GPU testbenches; pass NAME:noku to run without it.
+# Key unit testbenches also run as NAME:noku alongside the default KU run.
 # atg_top_raster and atg_top_shade are left out: atg_top_tex runs the warp
 # path through the same blocks and the RX/ROP unit testbenches the rest;
 # atg_top_msaa too (about 5 minutes on that host, busy): the RX, ROP, TU
@@ -68,15 +67,12 @@ missing_header() {
 	[ -f include/atg_config.vh ] || \
 		echo 'sim: include/atg_config.vh is missing: run "make include/atg_config.vh CFG=<name>" at the top of the repository, <name> being a configuration of config/' >&2
 }
-GPU_RTL_DIR=${GPU_RTL_DIR:-rtl/gpu/gpu-v003-ultrascale+}
-LIB_RTL_DIR=${LIB_RTL_DIR:-rtl/lib/lib-v003-ultrascale+}
-board_tcl=boards/soc-mp1-xcku5p/board.tcl
-if [ -f "$board_tcl" ]; then
-	board_gpu_rtl_dir=$(sed -n '/^proc _mp1_gpu_rtl_dir/,/^}/s/.*\[file join \([^]]*\)\].*/\1/p' "$board_tcl" | head -n 1 | tr ' ' '/')
-	if [ -n "$board_gpu_rtl_dir" ] && [ "$GPU_RTL_DIR" != "$board_gpu_rtl_dir" ]; then
-		echo "sim: WARNING: GPU_RTL_DIR=$GPU_RTL_DIR differs from $board_tcl ($board_gpu_rtl_dir)" >&2
-	fi
-fi
+GPU_RTL_DIR=${GPU_RTL_DIR:-rtl/gpu/atg3-ultrascale+}
+case "${GPU_RTL_DIR##*/}" in
+	*asic*) lib_default=$GPU_RTL_DIR/lib/asic ;;
+	*) lib_default=$GPU_RTL_DIR/lib ;;
+esac
+LIB_RTL_DIR=${LIB_RTL_DIR:-$lib_default}
 if [ -z "${SIM_TB_DIR:-}" ]; then
 	case "$GPU_RTL_DIR" in
 		*ultrascale*) SIM_TB_DIR=sim/tb-us+ ;;
@@ -84,30 +80,43 @@ if [ -z "${SIM_TB_DIR:-}" ]; then
 	esac
 fi
 all=$(ls "$SIM_TB_DIR"/*_tb.v | sed 's|.*/||; s|_tb\.v$||')
-if [ "$SIM_TB_DIR" != "sim/tb" ]; then
-	soc_tbs=$(ls sim/tb/mp_*_tb.v sim/tb/sukuna_*_tb.v 2>/dev/null | sed 's|.*/||; s|_tb\.v$||')
-	all="$all $soc_tbs"
-fi
 LONG="atg_su_ids atg_su_ldswg atg_top_shade atg_top_cs atg_top_tex atg_top_msaa atg_top_core atg_top_raster atg_dc_tgen atg_top_fw atg_dc_fixed"
+DIAG="atg_su_exp_diag"
 QUICK="atg_top_tex atg_top_cs atg_top_fw atg_dc_tgen:+quick atg_top_core:+fmt_only"
+is_usp=0
+case "$GPU_RTL_DIR" in
+	*ultrascale*) is_usp=1 ;;
+esac
 if [ "${1:-}" = -q ]; then
 	set -- $(for n in $all; do
-		case " $LONG " in *" $n "*) ;; *)
+		case " $LONG $DIAG " in *" $n "*) ;; *)
 			echo "$n"
-			case "$n" in
-				atg_su_opd_skip|atg_rx_frag_vz|atg_rx_frag_eds|atg_cp_lc_order|atg_su_cbank_rdy|atg_cp_barrier|atg_tu_dt|atg_tu_msaa_smp|atg_su_lsu) echo "$n:ku" ;;
-			esac
+			if [ "$is_usp" -eq 1 ]; then
+				case "$n" in
+					atg_rx_bary|atg_rx_frag|atg_rx_pipeline|atg_su_alu|atg_su_lsu|atg_rop_wb|atg_tu_pipeline|atg_rx_frag_vz|atg_rx_frag_eds|atg_su_opd_skip|atg_cp_lc_order|atg_su_cbank_rdy|atg_cp_barrier|atg_tu_dt|atg_tu_msaa_smp)
+						echo "$n:noku" ;;
+				esac
+			fi
 		;; esac
 	done) $QUICK
 elif [ $# -eq 0 ]; then
 	set -- $(for n in $all; do
-		echo "$n"
-		case "$n" in
-			atg_su_ids|atg_su_opd_skip|atg_rx_frag_vz|atg_rx_frag_eds|atg_cp_lc_order|atg_su_cbank_rdy|atg_cp_barrier|atg_tu_dt|atg_tu_msaa_smp|atg_su_lsu) echo "$n:ku" ;;
-		esac
+		case " $DIAG " in *" $n "*) ;; *)
+			echo "$n"
+			if [ "$is_usp" -eq 1 ]; then
+				case "$n" in
+					atg_su_ids|atg_rx_bary|atg_rx_frag|atg_rx_pipeline|atg_su_alu|atg_su_lsu|atg_rop_wb|atg_tu_pipeline|atg_rx_frag_vz|atg_rx_frag_eds|atg_su_opd_skip|atg_cp_lc_order|atg_su_cbank_rdy|atg_cp_barrier|atg_tu_dt|atg_tu_msaa_smp)
+						echo "$n:noku" ;;
+				esac
+			fi
+		;; esac
 	done)
 fi
-rtl=$(find -L "$LIB_RTL_DIR" "$GPU_RTL_DIR" sim/models -name '*.v' | { case "$LIB_RTL_DIR" in */dw) cat ;; *) grep -v -E '/dw/' ;; esac; } | { case "$LIB_RTL_DIR" in */dw) cat ;; *) grep -v 'sim/models/dw_sim\.v' ;; esac; } | sort)
+bsp_dir=
+[ -d boards/bsp ] && bsp_dir=boards/bsp
+rtl=$({ find -L $bsp_dir "$GPU_RTL_DIR" -name '*.v' -not -path '*/lib/*' | sort
+	find -L "$LIB_RTL_DIR" -name '*.v' | sort
+	find -L sim/models -name '*.v' | sort; } | grep -v 'boards/bsp/xilinx7' | { case "$LIB_RTL_DIR" in */dw) cat ;; *) grep -v -E '/dw/' ;; esac; } | { case "$LIB_RTL_DIR" in */dw) cat ;; *) grep -v 'sim/models/dw_sim\.v' ;; esac; })
 fail=0
 for ent in "$@"; do
 	name=${ent%%:*}
@@ -115,20 +124,29 @@ for ent in "$@"; do
 	defines=
 	log=$out/$name.log
 	tag=
+	no_ku=0
+	has_ku=0
 	if [ "$name" != "$ent" ]; then
 		raw_args=$(echo "${ent#*:}" | tr ':' ' ')
 		for a in $raw_args; do
 			case "$a" in
 				asic|ASIC|SYNTH_ASIC)
 					defines="$defines -DSYNTH_ASIC"
+					no_ku=1
 					tag="${tag:+$tag.}asic"
 					;;
 				ku|KU|SYNTH_KINTEX_ULTRASCALE)
 					defines="$defines -DSYNTH_KINTEX_ULTRASCALE"
+					has_ku=1
 					tag="${tag:+$tag.}ku"
+					;;
+				noku|NOKU|plain|PLAIN)
+					no_ku=1
+					tag="${tag:+$tag.}noku"
 					;;
 				-D*)
 					defines="$defines $a"
+					[ "$a" = "-DSYNTH_KINTEX_ULTRASCALE" ] && has_ku=1
 					tag="${tag:+$tag.}$(echo "${a#-D}" | tr '[:upper:]' '[:lower:]')"
 					;;
 				*)
@@ -140,16 +158,11 @@ for ent in "$@"; do
 		log=$out/$name.${tag:-quick}.log
 	fi
 	case "$name" in
-		mp_*|sukuna_*|atg_top_lc_order) ;;
+		atg_top_lc_order) ;;
 		*)
-			case "$GPU_RTL_DIR" in
-				*ultrascale*)
-					case " $defines " in
-						*" -DSYNTH_KINTEX_ULTRASCALE "*) ;;
-						*) echo "sim: WARNING: $name running without -DSYNTH_KINTEX_ULTRASCALE (board synthesis defines it); pass $name:ku" >&2 ;;
-					esac
-					;;
-			esac
+			if [ "$is_usp" -eq 1 ] && [ "$no_ku" -eq 0 ] && [ "$has_ku" -eq 0 ]; then
+				defines="-DSYNTH_KINTEX_ULTRASCALE${defines:+ $defines}"
+			fi
 			;;
 	esac
 	if [ "$name" = atg_top_lc_order ]; then
@@ -170,7 +183,9 @@ for ent in "$@"; do
 		}
 		vobj="$out/obj_${name}"
 		vbin="$vobj/Vatg_top_lc_order"
-		vsrcs=$(find "$LIB_RTL_DIR" "$GPU_RTL_DIR" sim/models/xilinx -name '*.v' | sort)
+		vsrcs=$({ find "$GPU_RTL_DIR" -name '*.v' -not -path '*/lib/*' | sort
+			find "$LIB_RTL_DIR" -name '*.v' | sort
+			find sim/models/xilinx -name '*.v' | sort; })
 		if ! verilator --cc --exe --build -j 2 -O1 \
 			-DSYNTH_KINTEX_ULTRASCALE -fno-dedup $defines \
 			-Wno-DECLFILENAME -Wno-PINCONNECTEMPTY -Wno-PINMISSING -Wno-UNUSED \
@@ -181,8 +196,8 @@ for ent in "$@"; do
 			--top-module atg_top $board_g \
 			-GHAS_DISP=0 -GMS4=0 -GMRT_COUNT=1 -GHAS_HW_WALKER=0 -GHAS_PROT=0 \
 			-GHAS_CPU=1 \
-			-GCPU_IMEM_INIT='"fw/gpu-v003/images/atg1-cp-kc705.imem.hex"' \
-			-GCPU_DMEM_INIT='"fw/gpu-v003/images/atg1-cp-kc705.dmem.hex"' \
+			-GCPU_IMEM_INIT='"fw/atg3/images/atg1-cp-kc705.imem.hex"' \
+			-GCPU_DMEM_INIT='"fw/atg3/images/atg1-cp-kc705.dmem.hex"' \
 			-GAPERTURE_BASE_INIT=131072 -GAPERTURE_LIMIT_INIT=1048576 \
 			-Mdir "$vobj" -o "$vbin" \
 			-CFLAGS "-I$(pwd)/include -O1" \
@@ -214,57 +229,10 @@ for ent in "$@"; do
 	[ -f "$tb" ] || tb=sim/tb/${name}_tb.v
 	[ -f "$tb" ] || { echo "sim: no $tb" >&2; fail=1; continue; }
 	t0=$(date +%s)
-	if [ "$name" = mp_noeth_top ] || [ "$name" = mp_sdio_soc ]; then
-		command -v verilator >/dev/null || { echo "sim: no verilator for $name" >&2; fail=1; continue; }
-		vobj="$out/obj_${name}${tag:+_$tag}"
-		mp_srcs="boards/soc-mp1-xcku5p/lib/moonphaser_clk.v boards/soc-mp1-xcku5p/lib/moonphaser_mig.v boards/soc-mp1-xcku5p/lib/moonphaser_jtag_dbg.v boards/soc-mp1-xcku5p/moonphaser_xcku5p_top.v \
-			rtl/soc/mp1/sdio/mp_sdio_crc.v rtl/soc/mp1/sdio/mp_sdio.v \
-			rtl/soc/mp1/uart/mp_uart16550.v rtl/soc/mp1/sysregs/mp_sysregs.v rtl/soc/mp1/sysregs/mp_ddr_err_rec.v rtl/soc/mp1/sysregs/mp_fan_pwm_out.v \
-			rtl/soc/mp1/bootrom/mp_bootrom.v rtl/soc/mp1/bootrom/mp_ocm.v rtl/soc/mp1/axi/mp_soc_xbar.v \
-			rtl/soc/mp1/jtag/mp_jtag_debug.v rtl/soc/mp1/jtag/mp_jtag_ddr_mux.v \
-			rtl/soc/mp1/mpu/sukuna_top.v \
-			$(find rtl/soc/mp1/mpu/mpu-ultrascale+ "$LIB_RTL_DIR" -name '*.v' | sort)"
-		if ! verilator --binary --timing -j 1 -O2 -Mdir "$vobj" \
-			-DSYNTH_KINTEX_ULTRASCALE -DMP1_NO_PCIERP_PORTS -fno-dedup $defines $args \
-			-Wno-DECLFILENAME -Wno-PINCONNECTEMPTY -Wno-PINMISSING -Wno-UNUSED \
-			-Wno-UNDRIVEN -Wno-VARHIDDEN -Wno-WIDTHEXPAND -Wno-WIDTHTRUNC -Wno-SYNCASYNCNET \
-			-Wno-UNOPTFLAT -Wno-TIMESCALEMOD -Wno-BLKSEQ -Wno-INITIALDLY -Wno-CASEINCOMPLETE \
-			-Iinclude -Irtl/soc/mp1/mpu/mpu-ultrascale+/include \
-			--top-module "${name}_tb" "$tb" $mp_srcs >"$out/$name${tag:+.$tag}.build" 2>&1; then
-			sync
-			cat "$out/$name${tag:+.$tag}.build" >&2
-			missing_header
-			echo "FAIL $name${tag:+ ($tag)} (verilator build)"
-			fail=1
-			continue
-		fi
-		rc=0
-		timeout "${SIM_TIMEOUT:-1500}" "$vobj/V${name}_tb" >"$log" 2>&1 || rc=$?
-		sync
-		t=$(($(date +%s) - t0))
-		if [ "$rc" -eq 0 ] && grep -Eq "^PASS ${name}(_tb)?($|[: ])" "$log" && ! grep -q 'FAIL\|ERROR' "$log"; then
-			echo "PASS $name${tag:+ ($tag)} (${t} s)"
-		else
-			grep 'FAIL\|ERROR\|FATAL' "$log" | head -20
-			if [ "$rc" -eq 124 ]; then
-				echo "FAIL $name${tag:+ ($tag)} (TIMEOUT, rc=$rc, ${t} s, log $log)"
-			else
-				echo "FAIL $name${tag:+ ($tag)} (rc=$rc, ${t} s, log $log)"
-			fi
-			fail=1
-		fi
-		continue
-	fi
 	extra=$(sed -n 's/^ \* sim-sources: //p' "$tb")
 	vvp_bin="$out/$name${tag:+.$tag}.vvp"
-	wflags=
-	case "$name" in
-		mp_*)     src_list="$extra" ;;
-		sukuna_*) src_list="$extra"; wflags="-Wno-sensitivity-entire-array" ;;
-		*)        src_list="$rtl $extra" ;;
-	esac
-	if ! iverilog -g2005 -Wall -Wno-timescale $wflags -I"$GPU_RTL_DIR/rop" -Iinclude -I"$SIM_TB_DIR" -Irtl/soc/mp1/mpu/mpu-ultrascale+/include $defines -s "${name}_tb" \
-		-o "$vvp_bin" "$tb" $src_list 2>"$out/$name.build"; then
+	if ! iverilog -g2005 -Wall -Wno-timescale -I"$GPU_RTL_DIR/rop" -Iinclude -I"$SIM_TB_DIR" $defines -s "${name}_tb" \
+		-o "$vvp_bin" "$tb" $rtl $extra 2>"$out/$name.build"; then
 		sync
 		cat "$out/$name.build" >&2
 		missing_header
@@ -287,6 +255,21 @@ for ent in "$@"; do
 	t=$(($(date +%s) - t0))
 	disp_args="${defines:+$defines }${args}"
 	disp_args=$(echo "$disp_args" | sed 's/^[ ]*//; s/[ ]*$//')
+	case " $DIAG " in
+		*" $name "*)
+			if [ "$rc" -eq 0 ] && ! grep -q 'FAIL\|ERROR\|FATAL' "$log"; then
+				echo "DIAG $name${disp_args:+ ($disp_args)} (${t} s, diagnostic only, not counted as PASS)"
+			elif [ "$rc" -eq 124 ]; then
+				echo "FAIL $name${disp_args:+ ($disp_args)} (TIMEOUT, rc=$rc, ${t} s, log $log)"
+				fail=1
+			else
+				grep 'FAIL\|ERROR\|FATAL' "$log" | head -20
+				echo "FAIL $name${disp_args:+ ($disp_args)} (rc=$rc, ${t} s, log $log)"
+				fail=1
+			fi
+			continue
+			;;
+	esac
 	if [ "$rc" -eq 0 ] && grep -Eq "^PASS ${name}(_tb)?($|[: ])" "$log" && ! grep -q 'FAIL\|ERROR' "$log"; then
 		echo "PASS $name${disp_args:+ ($disp_args)} (${t} s)"
 	else

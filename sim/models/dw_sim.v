@@ -1,6 +1,6 @@
 /*
  * Behavioral simulation models for Synopsys DesignWare primitives
- * wrapped by rtl/library/dw/. Used only for simulation and lint.
+ * wrapped by the dw library (atg3-asic/lib/dw). Used only for simulation and lint.
  */
 
 `timescale 1ns / 1ps

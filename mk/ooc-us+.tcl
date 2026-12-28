@@ -40,9 +40,14 @@ foreach f [rtl_files [file join $root boards bsp]] {
 	if {[file tail $f] eq "am_jtag_bscan.v"} continue
 	lappend bsp_files $f
 }
-set lib_rtl_dir [env_or LIB_RTL_DIR "rtl/lib/lib-v003-ultrascale+"]
+set lib_sub [expr {[string match *asic* [file tail $gpu_rtl_dir]] ? "lib/asic" : "lib"}]
+set lib_rtl_dir [env_or LIB_RTL_DIR [file join $gpu_rtl_dir $lib_sub]]
 set lib_files [rtl_files [file join $root $lib_rtl_dir]]
-set gpu_files [rtl_files [file join $root $gpu_rtl_dir]]
+set gpu_files {}
+foreach f [rtl_files [file join $root $gpu_rtl_dir]] {
+	if {[string match [file join $root $gpu_rtl_dir lib *] $f]} continue
+	lappend gpu_files $f
+}
 set all_files [concat $bsp_files $lib_files $gpu_files]
 if {[llength $all_files] == 0} {
 	error "ooc-us+: no RTL files found"

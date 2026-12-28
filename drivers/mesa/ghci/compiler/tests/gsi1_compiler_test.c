@@ -717,7 +717,7 @@ test_c03_c04_c08_c09_c11_c15(void)
    }
 
    /* C-09: GHCI 1.1 does NOT pad workgroups; GHCI 1.0 pads within product <= 256
-    * (fw/gpu-v001/ghci_cmd.c:745) and refuses unit_lanes > 288 when padding. */
+    * (ATG1 firmware) and refuses unit_lanes > 288 when padding. */
    {
       nir_builder b = nir_builder_init_simple_shader(MESA_SHADER_COMPUTE,
                                                      nir_opts, "c09_pad");
@@ -740,7 +740,7 @@ test_c03_c04_c08_c09_c11_c15(void)
       TEST_CHECK(bin11.info.hardware_size[0] == 16);
       gsi1_binary_finish(&bin11);
 
-      /* GHCI 1.0 with unit_lanes = 256 (gpu-v001 max 8 warps/SU) pads to 225 <= 256. */
+      /* GHCI 1.0 with unit_lanes = 256 (ATG1 max 8 warps/SU) pads to 225 <= 256. */
       opts.is_v11 = false;
       opts.unit_lanes = 256;
       struct gsi1_binary bin10 = {0};

@@ -11,7 +11,7 @@ LOADER        = openFPGALoader -c $(CABLE) $(if $(FTDI_SERIAL),--ftdi-serial $(F
 
 BOARD        := atg1-pcie-dgpu-xcku5p
 GCLK_DIV     ?= 3
-GPU_RTL_DIR  ?= rtl/gpu/gpu-v003-ultrascale+
+GPU_RTL_DIR  ?= rtl/gpu/atg3-ultrascale+
 export GPU_RTL_DIR
 VIVADO_IP    ?= $(abspath ../..)/build/vivado/xcku5p_ip
 export VIVADO_IP
