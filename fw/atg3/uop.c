@@ -16,6 +16,7 @@
 #include "fw.h"
 #include "hw.h"
 #include "ghci_packets.h"
+#include "atg1_regs.h"
 
 /* The (index, value) pairs of one SET_REG packet. */
 #define UOP_SET_PAIRS 60u
@@ -158,8 +159,8 @@ fw_emit_ghci_write_mem64(
 
 /*
  * Waits until all earlier µops have completed across all execution units by
- * emitting WAIT_IDLE followed by a sentinel SET_REG on STATE[0x1FA] and polling
- * HW_STATE_DATA until the sequencer commits the sentinel.
+ * emitting WAIT_IDLE followed by a sentinel SET_REG on the debug mark (a STATE
+ * word no unit takes) and polling HW_STATE_DATA until the sequencer commits it.
  */
 int
 fw_wait_units(void)
@@ -168,10 +169,10 @@ fw_wait_units(void)
 
 	fw_emit_begin_hw(0u);
 	fw_emit_op(GHCI_OP_WAIT_IDLE, 0u, NULL, 0u);
-	fw_emit_set(0x1FAu, v);
+	fw_emit_set(GHCI_S_DBG_MARK, v);
 	(void)fw_emit_end();
 	do {
-		hw_write(HW_STATE_IDX, 0x1FAu);
+		hw_write(HW_STATE_IDX, GHCI_S_DBG_MARK);
 	} while (hw_read(HW_STATE_DATA) != v);
 	return 0;
 }

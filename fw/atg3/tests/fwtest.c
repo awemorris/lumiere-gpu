@@ -1542,6 +1542,17 @@ test_v003_dynamic_states_and_pso(void)
 	v003_bind_valid_gfx_pso(0u, 0x00240000u);
 	host_check(host_fault_count == 0u, "valid gfx PSO bind OK");
 
+	/*
+	 * The rasterizer takes LAYER and VIEWPORT_INDEX from the vertices and
+	 * numbers the primitives itself, whatever waits come between the
+	 * pipeline's bind and the draw.
+	 */
+	for (i = 0u; i < 8u; i++) {
+		host_check(host_state[GHCI_S_RX_VTX_EXP_FLAGS] == 3u,
+			   "vertex export flags are LAYER and VIEWPORT_INDEX, waits or not");
+		(void)fw_wait_units();
+	}
+
 	/* Variable-length CMD_SET_VIEWPORT: first=2, count=3 (count_m1=2) -> 1+18=19 dwords */
 	for (i = 0u; i < 3u; i++) {
 		vp[6u * i + 0u] = 0x00000000u; /* x = 0.0 */

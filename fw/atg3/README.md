@@ -47,7 +47,7 @@ Layout
 | `mmu.c`, `prot.c` | Autonomous O(N) multi-level MMU page tables, `CAP_PROTECTED_MEMORY` PA bitmap/scrubbing (`fw_pmem_boot_init`, PTE bit 56, 4-step unmap/close zeroing with contiguous run coalescing, post-`CTRL.RESET` scrub), `CAP_PROT` physical-range bounds & L2-bypass DMA |
 | `heap.c` | Open-session registry (`0x0001..0xFFFE`; kernel session `0x0000` always open) |
 | `dma.c` | Line DMA, `FW_DMA_{CHK,TBL,NOCACHE,PROT}` mode control, packet reader (`fw_reader_*`) |
-| `uop.c` | Direct hardware µop FIFO builder (`SET_REG`, `BLIT`, `CMD_FENCE` L2 flush, `CMD_WRITE_MEM` 64-bit PA write) and `fw_wait_units` (`WAIT_IDLE` + `STATE[0x1FA]` poll) |
+| `uop.c` | Direct hardware µop FIFO builder (`SET_REG`, `BLIT`, `CMD_FENCE` L2 flush, `CMD_WRITE_MEM` 64-bit PA write) and `fw_wait_units` (`WAIT_IDLE` + `STATE[0x1FF]` poll) |
 | `transfer.c` | Blitter µop helpers (`fw_blt_pixel`, `fw_blt_emit`, `fw_blt_fill_rect`) |
 | `format.c`, `formats.inc` | Format table, exact IEC 61966-2-1 256-entry sRGB EOTF pack/unpack, depth pack, and `fw_resolve_average` |
 | `float.c` | Software fp32 conversions (`fw_f32_fixed`, `fw_f32_from_int`) and addition (`fw_f32_add`) |

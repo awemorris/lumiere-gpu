@@ -1061,6 +1061,12 @@ fw_cmd_bind_pipeline_pso(
 				vary_words = 64u;
 			fw_emit_set(GHCI_S_VARYING_COUNT, vary_words);
 		}
+		/*
+		 * LAYER and VIEWPORT_INDEX come from the vertices: a word the
+		 * program did not export reads 0.  The primitive's number is
+		 * the draw's own, as no vertex program exports one.
+		 */
+		fw_emit_set(GHCI_S_RX_VTX_EXP_FLAGS, 3u);
 	}
 	if (pso.fs_code_va != 0u) {
 		bound_fs_va = pso.fs_code_va;
