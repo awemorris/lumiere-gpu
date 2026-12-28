@@ -1568,6 +1568,14 @@ test_v003_dynamic_states_and_pso(void)
 		   host_viewports[4][0] == 0x42800000u && host_viewports[4][5] == 0x00000000u,
 		   "SET_VIEWPORT multi-slot 2..4 OK");
 
+	/* -0.0 is a depth of the range [0, 1] */
+	vp[4] = 0x80000000u; vp[5] = 0x80000000u;
+	host_fault_clear();
+	host_raw(0u, v003_hdr(GHCI_CMD_SET_VIEWPORT, 7u, 2u), vp, 6u);
+	host_check(host_fault_count == 0u && host_viewports[2][4] == 0u && host_viewports[2][5] == 0u,
+		   "SET_VIEWPORT takes a depth of -0.0 as 0.0");
+	vp[4] = 0x00000000u; vp[5] = 0x3F800000u;
+
 	/* SET_COUNT with first=0, count=2 -> S_VP_SC_CNT low byte = 2; SET_COUNT with first!=0 -> INVALID_OP */
 	host_fault_clear();
 	host_raw(0u, v003_hdr(GHCI_CMD_SET_VIEWPORT, 13u, 0u | (1u << 4) | GHCI_VP_FLAG_SET_COUNT), vp, 12u);

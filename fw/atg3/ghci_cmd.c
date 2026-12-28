@@ -1284,7 +1284,15 @@ fw_cmd_set_viewport_packet(
 		return;
 	}
 	for (i = 0u; i < count; i++) {
-		uint32_t min_z = vp[i][4], max_z = vp[i][5];
+		uint32_t min_z, max_z;
+
+		/* -0.0 is in the range [0, 1] and is taken as 0.0. */
+		if (vp[i][4] == 0x80000000u)
+			vp[i][4] = 0u;
+		if (vp[i][5] == 0x80000000u)
+			vp[i][5] = 0u;
+		min_z = vp[i][4];
+		max_z = vp[i][5];
 		if ((min_z >> 31) != 0u || min_z > 0x3F800000u ||
 		    (max_z >> 31) != 0u || max_z > 0x3F800000u) {
 			command->status = FW_VK_ERROR_UNKNOWN;
