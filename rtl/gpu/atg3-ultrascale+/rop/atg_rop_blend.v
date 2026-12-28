@@ -25,7 +25,8 @@
 module atg_rop_blend #(
 	parameter LAT = 11,	/* Pipeline cycles from b_valid to b_rvalid (11 for high-freq ASIC, 3 for legacy) */
 	parameter MRT_COUNT = 8,
-	parameter DST_LATE = 0	/* 1: b_dst arrives at Cycle 1 (S0B) instead of Cycle 0 (S0A) */
+	parameter DST_LATE = 0,	/* 1: b_dst arrives at Cycle 1 (S0B) instead of Cycle 0 (S0A) */
+	parameter ENABLE_RGB565 = 1	/* 1: enable RGB565 and A1R5G5B5 unpack/pack */
 ) (
 	input wire clk,
 	input wire rst_n,
@@ -61,27 +62,13 @@ module atg_rop_blend #(
 		case (vk)
 		8'h28: fcode = F_BGRA8;
 		8'h20: fcode = F_RGBA8;
-		8'h02: fcode = F_565;
+		8'h02: fcode = (ENABLE_RGB565 != 0) ? F_565 : F_NONE;
 		8'h10: fcode = F_R8;
 		8'h18: fcode = F_RG8;
-		8'h03: fcode = F_1555;
+		8'h03: fcode = (ENABLE_RGB565 != 0) ? F_1555 : F_NONE;
 		default: fcode = F_NONE;
 		endcase
 	endfunction
-
-	/* Distributed ROM tables for round(v * 31 / 255) and round(v * 63 / 255). */
-	(* rom_style = "distributed" *) reg [4:0] rom_u5 [0:255];
-	(* rom_style = "distributed" *) reg [5:0] rom_u6 [0:255];
-	integer ir;
-	reg [31:0] u5_init, u6_init;
-	initial begin
-		for (ir = 0; ir < 256; ir = ir + 1) begin
-			u5_init = (ir * 31 + 128 + ((ir * 31 + 128) >> 8)) >> 8;
-			u6_init = (ir * 63 + 128 + ((ir * 63 + 128) >> 8)) >> 8;
-			rom_u5[ir] = u5_init[4:0];
-			rom_u6[ir] = u6_init[5:0];
-		end
-	end
 
 	reg [1:0] fmt0;	/* RT_FORMAT */
 	reg [63:0] fmts;	/* RT_FORMATS (0..7) */
@@ -260,6 +247,54 @@ module atg_rop_blend #(
 				lop_en[g_bls] <= 1'b0;
 				lop_op[g_bls] <= 4'd0;
 			end else if (lop_we_buf) begin
+				lop_en[g_bls] <= lop_en_nxt;
+				lop_op[g_bls] <= lop_op_nxt;
+			end
+		end
+`endif
+	end
+	endgenerate
+`elsif SYNTH_KINTEX_ULTRASCALE
+	/* Direct state writes aligned with fmt0/fmts_fcode/wms/kc_sel_ku */
+	wire fmts_lo_we = st_we && (st_idx == GHCI_S_RT_FORMATS);
+	wire fmts_hi_we = st_we && (st_idx == GHCI_S_RT_FORMATS1);
+	wire kc8_we     = st_we && (st_idx == GHCI_S_BLEND_CONST);
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			fmts <= 64'd0;
+			kc8 <= 32'd0;
+		end else begin
+			if (fmts_lo_we) fmts[31:0]  <= st_wdata_bl;
+			if (fmts_hi_we) fmts[63:32] <= st_wdata_bl;
+			if (kc8_we)     kc8         <= st_wdata_bl;
+		end
+	end
+
+	genvar g_bls;
+	generate
+	for (g_bls = 0; g_bls < MRT_COUNT; g_bls = g_bls + 1) begin : g_bls_reg
+		wire bls_we = st_we && (
+			(g_bls == 0) ? (st_idx == GHCI_S_BLEND) :
+			(g_bls < 4)  ? (is_blend1_3 && (s_k == g_bls[1:0])) :
+			               (is_blend4_7 && (s_ext_lo == g_bls[1:0]))
+		);
+		always @(posedge clk or negedge rst_n) begin
+			if (!rst_n) begin
+				bls[g_bls] <= 27'd0;
+			end else if (bls_we) begin
+				bls[g_bls] <= st_wdata_bl[26:0];
+			end
+		end
+`ifdef CFG_ROP_ENABLE_LOGICOP
+		wire lop_bcast = (st_wdata_bl2[31:8] == 24'd0);
+		wire lop_we = st_we && (st_idx == GHCI_S_LOGIC_OP) && ((g_bls < 4) || lop_bcast);
+		wire lop_en_nxt = (lop_bcast || (g_bls >= 4)) ? st_wdata_bl2[0] : st_wdata_bl2[8 * (g_bls % 4)];
+		wire [3:0] lop_op_nxt = (lop_bcast || (g_bls >= 4)) ? st_wdata_bl2[4:1] : st_wdata_bl2[8 * (g_bls % 4) + 1 +: 4];
+		always @(posedge clk or negedge rst_n) begin
+			if (!rst_n) begin
+				lop_en[g_bls] <= 1'b0;
+				lop_op[g_bls] <= 4'd0;
+			end else if (lop_we) begin
 				lop_en[g_bls] <= lop_en_nxt;
 				lop_op[g_bls] <= lop_op_nxt;
 			end
@@ -694,19 +729,33 @@ module atg_rop_blend #(
 		reg [127:0] d1_n;
 		reg [31:0] dp;
 		integer l;
-		always @(*) begin
-			for (l = 0; l < 4; l = l + 1) begin
-				dp = b_dst[32 * l +: 32];
-				case (fmt_n)
-				F_BGRA8: d1_n[32 * l +: 32] = {dp[31:24], dp[7:0], dp[15:8], dp[23:16]};
-				F_RGBA8: d1_n[32 * l +: 32] = dp;
-				F_R8: d1_n[32 * l +: 32] = {8'd255, 16'd0, dp[7:0]};
-				F_RG8: d1_n[32 * l +: 32] = {8'd255, 8'd0, dp[15:0]};
-				F_1555: d1_n[32 * l +: 32] = {{8{dp[15]}}, dp[4:0], dp[4:2], dp[9:5], dp[9:7],
-					dp[14:10], dp[14:12]};
-				default: d1_n[32 * l +: 32] = {8'd255, dp[4:0], dp[4:2], dp[10:5], dp[10:9],
-					dp[15:11], dp[15:13]};
-				endcase
+		if (ENABLE_RGB565 != 0) begin : g_d1_unp_565
+			always @(*) begin
+				for (l = 0; l < 4; l = l + 1) begin
+					dp = b_dst[32 * l +: 32];
+					case (fmt_n)
+					F_BGRA8: d1_n[32 * l +: 32] = {dp[31:24], dp[7:0], dp[15:8], dp[23:16]};
+					F_RGBA8: d1_n[32 * l +: 32] = dp;
+					F_R8: d1_n[32 * l +: 32] = {8'd255, 16'd0, dp[7:0]};
+					F_RG8: d1_n[32 * l +: 32] = {8'd255, 8'd0, dp[15:0]};
+					F_1555: d1_n[32 * l +: 32] = {{8{dp[15]}}, dp[4:0], dp[4:2], dp[9:5], dp[9:7],
+						dp[14:10], dp[14:12]};
+					default: d1_n[32 * l +: 32] = {8'd255, dp[4:0], dp[4:2], dp[10:5], dp[10:9],
+						dp[15:11], dp[15:13]};
+					endcase
+				end
+			end
+		end else begin : g_d1_unp_no565
+			always @(*) begin
+				for (l = 0; l < 4; l = l + 1) begin
+					dp = b_dst[32 * l +: 32];
+					case (fmt_n)
+					F_BGRA8: d1_n[32 * l +: 32] = {dp[31:24], dp[7:0], dp[15:8], dp[23:16]};
+					F_RGBA8: d1_n[32 * l +: 32] = dp;
+					F_R8: d1_n[32 * l +: 32] = {8'd255, 16'd0, dp[7:0]};
+					default: d1_n[32 * l +: 32] = {8'd255, 8'd0, dp[15:0]};
+					endcase
+				end
 			end
 		end
 
@@ -887,27 +936,57 @@ module atg_rop_blend #(
 			wire [7:0] ch1 = g_c3[1].ch_out;
 			wire [7:0] ch2 = g_c3[2].ch_out;
 			wire [7:0] ch3 = g_c3[3].ch_out;
-			wire [4:0] r5 = rom_u5[ch0];
-			wire [5:0] g6 = rom_u6[ch1];
-			wire [4:0] g5 = rom_u5[ch1];
-			wire [4:0] b5 = rom_u5[ch2];
-			wire a1 = ch3[7];
 			reg [15:0] px_out_lo, px_out_hi;
-			always @(*) begin
-				case (fmt2)
-				F_BGRA8: px_out_lo = {ch1, ch2};
-				F_RGBA8: px_out_lo = {ch1, ch0};
-				F_R8:    px_out_lo = {o2_lane[15:8], ch0};
-				F_RG8:   px_out_lo = {ch1, ch0};
-				F_565:   px_out_lo = {r5, g6, b5};
-				F_1555:  px_out_lo = {a1, r5, g5, b5};
-				default: px_out_lo = o2_lane[15:0];
-				endcase
-				case (fmt2)
-				F_BGRA8: px_out_hi = {ch3, ch0};
-				F_RGBA8: px_out_hi = {ch3, ch2};
-				default: px_out_hi = o2_lane[31:16];
-				endcase
+			if (ENABLE_RGB565 != 0) begin : g_pack_565
+				/* Distributed ROM tables for round(v * 31 / 255) and round(v * 63 / 255). */
+				(* rom_style = "distributed" *) reg [4:0] rom_u5 [0:255];
+				(* rom_style = "distributed" *) reg [5:0] rom_u6 [0:255];
+				integer ir;
+				reg [31:0] u5_init, u6_init;
+				initial begin
+					for (ir = 0; ir < 256; ir = ir + 1) begin
+						u5_init = (ir * 31 + 128 + ((ir * 31 + 128) >> 8)) >> 8;
+						u6_init = (ir * 63 + 128 + ((ir * 63 + 128) >> 8)) >> 8;
+						rom_u5[ir] = u5_init[4:0];
+						rom_u6[ir] = u6_init[5:0];
+					end
+				end
+				wire [4:0] r5 = rom_u5[ch0];
+				wire [5:0] g6 = rom_u6[ch1];
+				wire [4:0] g5 = rom_u5[ch1];
+				wire [4:0] b5 = rom_u5[ch2];
+				wire a1 = ch3[7];
+				always @(*) begin
+					case (fmt2)
+					F_BGRA8: px_out_lo = {ch1, ch2};
+					F_RGBA8: px_out_lo = {ch1, ch0};
+					F_R8:    px_out_lo = {o2_lane[15:8], ch0};
+					F_RG8:   px_out_lo = {ch1, ch0};
+					F_565:   px_out_lo = {r5, g6, b5};
+					F_1555:  px_out_lo = {a1, r5, g5, b5};
+					default: px_out_lo = o2_lane[15:0];
+					endcase
+					case (fmt2)
+					F_BGRA8: px_out_hi = {ch3, ch0};
+					F_RGBA8: px_out_hi = {ch3, ch2};
+					default: px_out_hi = o2_lane[31:16];
+					endcase
+				end
+			end else begin : g_pack_no565
+				always @(*) begin
+					case (fmt2)
+					F_BGRA8: px_out_lo = {ch1, ch2};
+					F_RGBA8: px_out_lo = {ch1, ch0};
+					F_R8:    px_out_lo = {o2_lane[15:8], ch0};
+					F_RG8:   px_out_lo = {ch1, ch0};
+					default: px_out_lo = o2_lane[15:0];
+					endcase
+					case (fmt2)
+					F_BGRA8: px_out_hi = {ch3, ch0};
+					F_RGBA8: px_out_hi = {ch3, ch2};
+					default: px_out_hi = o2_lane[31:16];
+					endcase
+				end
 			end
 			assign pix_n[32 * gl +: 16]      = m2 ? px_out_lo : o2_lane[15:0];
 			assign pix_n[32 * gl + 16 +: 16] = m2 ? px_out_hi : o2_lane[31:16];
@@ -1193,39 +1272,52 @@ module atg_rop_blend #(
 			wire [2:0] fmt0b_hi_b = fmt0b_l_hi_b[gl];
 `endif
 			reg [7:0] d0c_l_lo_a, d0c_l_lo_b, d0c_l_hi_a, d0c_l_hi_b;
-			always @(*) begin
-				case (fmt0b_lo_a)
-				F_BGRA8: d0c_l_lo_a = dp0b[23:16];
-				F_RGBA8: d0c_l_lo_a = dp0b[7:0];
-				F_R8:    d0c_l_lo_a = dp0b[7:0];
-				F_RG8:   d0c_l_lo_a = dp0b[7:0];
-				F_1555:  d0c_l_lo_a = {dp0b[14:10], dp0b[14:12]};
-				default: d0c_l_lo_a = {dp0b[15:11], dp0b[15:13]};
-				endcase
-				case (fmt0b_lo_b)
-				F_BGRA8: d0c_l_lo_b = dp0b[15:8];
-				F_RGBA8: d0c_l_lo_b = dp0b[15:8];
-				F_R8:    d0c_l_lo_b = 8'd0;
-				F_RG8:   d0c_l_lo_b = dp0b[15:8];
-				F_1555:  d0c_l_lo_b = {dp0b[9:5], dp0b[9:7]};
-				default: d0c_l_lo_b = {dp0b[10:5], dp0b[10:9]};
-				endcase
-				case (fmt0b_hi_a)
-				F_BGRA8: d0c_l_hi_a = dp0b[7:0];
-				F_RGBA8: d0c_l_hi_a = dp0b[23:16];
-				F_R8:    d0c_l_hi_a = 8'd0;
-				F_RG8:   d0c_l_hi_a = 8'd0;
-				F_1555:  d0c_l_hi_a = {dp0b[4:0], dp0b[4:2]};
-				default: d0c_l_hi_a = {dp0b[4:0], dp0b[4:2]};
-				endcase
-				case (fmt0b_hi_b)
-				F_BGRA8: d0c_l_hi_b = dp0b[31:24];
-				F_RGBA8: d0c_l_hi_b = dp0b[31:24];
-				F_R8:    d0c_l_hi_b = 8'd255;
-				F_RG8:   d0c_l_hi_b = 8'd255;
-				F_1555:  d0c_l_hi_b = {8{dp0b[15]}};
-				default: d0c_l_hi_b = 8'd255;
-				endcase
+			if (ENABLE_RGB565 != 0) begin : g_unp_565
+				always @(*) begin
+					case (fmt0b_lo_a)
+					F_BGRA8: d0c_l_lo_a = dp0b[23:16];
+					F_RGBA8: d0c_l_lo_a = dp0b[7:0];
+					F_R8:    d0c_l_lo_a = dp0b[7:0];
+					F_RG8:   d0c_l_lo_a = dp0b[7:0];
+					F_1555:  d0c_l_lo_a = {dp0b[14:10], dp0b[14:12]};
+					default: d0c_l_lo_a = {dp0b[15:11], dp0b[15:13]};
+					endcase
+					case (fmt0b_lo_b)
+					F_BGRA8: d0c_l_lo_b = dp0b[15:8];
+					F_RGBA8: d0c_l_lo_b = dp0b[15:8];
+					F_R8:    d0c_l_lo_b = 8'd0;
+					F_RG8:   d0c_l_lo_b = dp0b[15:8];
+					F_1555:  d0c_l_lo_b = {dp0b[9:5], dp0b[9:7]};
+					default: d0c_l_lo_b = {dp0b[10:5], dp0b[10:9]};
+					endcase
+					case (fmt0b_hi_a)
+					F_BGRA8: d0c_l_hi_a = dp0b[7:0];
+					F_RGBA8: d0c_l_hi_a = dp0b[23:16];
+					F_R8:    d0c_l_hi_a = 8'd0;
+					F_RG8:   d0c_l_hi_a = 8'd0;
+					F_1555:  d0c_l_hi_a = {dp0b[4:0], dp0b[4:2]};
+					default: d0c_l_hi_a = {dp0b[4:0], dp0b[4:2]};
+					endcase
+					case (fmt0b_hi_b)
+					F_BGRA8: d0c_l_hi_b = dp0b[31:24];
+					F_RGBA8: d0c_l_hi_b = dp0b[31:24];
+					F_R8:    d0c_l_hi_b = 8'd255;
+					F_RG8:   d0c_l_hi_b = 8'd255;
+					F_1555:  d0c_l_hi_b = {8{dp0b[15]}};
+					default: d0c_l_hi_b = 8'd255;
+					endcase
+				end
+			end else begin : g_unp_no565
+				always @(*) begin
+					d0c_l_lo_a = (fmt0b_lo_a == F_BGRA8) ? dp0b[23:16] : dp0b[7:0];
+					d0c_l_lo_b = (fmt0b_lo_b == F_R8) ? 8'd0 : dp0b[15:8];
+					case (fmt0b_hi_a)
+					F_BGRA8: d0c_l_hi_a = dp0b[7:0];
+					F_RGBA8: d0c_l_hi_a = dp0b[23:16];
+					default: d0c_l_hi_a = 8'd0;
+					endcase
+					d0c_l_hi_b = (fmt0b_hi_b == F_BGRA8 || fmt0b_hi_b == F_RGBA8) ? dp0b[31:24] : 8'd255;
+				end
 			end
 			assign d0c_n[32 * gl +: 32] = {d0c_l_hi_b, d0c_l_hi_a, d0c_l_lo_b, d0c_l_lo_a};
 		end
@@ -1419,6 +1511,11 @@ module atg_rop_blend #(
 `endif
 `endif
 				wire [15:0] pp2, qq2;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+				/* 3-stage DSP multiply (AREG/BREG, MREG, PREG) */
+				am_mul #(.AW(8), .BW(8), .LAT(3)) u_p (.clk(b_clk), .en(1'b1), .a(sc), .b(fs), .p(pp2));
+				am_mul #(.AW(8), .BW(8), .LAT(3)) u_q (.clk(b_clk), .en(1'b1), .a(dc), .b(fd), .p(qq2));
+`else
 				reg [7:0] sc_r, fs_r, dc_r, fd_r;
 				always @(posedge b_clk) begin
 					sc_r <= sc;
@@ -1536,6 +1633,7 @@ module atg_rop_blend #(
 `else
 				am_mul #(.AW(8), .BW(8), .LAT(2)) u_p (.clk(b_clk), .en(1'b1), .a(sc_r), .b(fs_r), .p(pp2));
 				am_mul #(.AW(8), .BW(8), .LAT(2)) u_q (.clk(b_clk), .en(1'b1), .a(dc_r), .b(fd_r), .p(qq2));
+`endif
 `endif
 `ifdef SYNTH_KINTEX_ULTRASCALE
 				wire unused_bl1_ch = &{1'b0, bl1_ku[22:20], bl1_ku[11:9], bl1_ku[0],
@@ -1804,11 +1902,11 @@ module atg_rop_blend #(
 `endif
 
 `ifdef SYNTH_KINTEX_ULTRASCALE
-				wire [15:0] p_s4_ku  = op_inv_p_s4_hi0 ? ~pp : pp;
-				wire [15:0] q_s4_ku  = op_inv_q_s4_hi0 ? ~qq : qq;
-				wire [16:0] pq_sum_w = {1'b0, p_s4_ku} + {1'b0, q_s4_ku} + {16'd0, op_sub_s4};
-				wire [15:0] pq_w     = pq_sum_w[15:0];
-				wire        pq_co_w  = pq_sum_w[16];
+				wire [15:0] p_s4_ku = op_inv_p_s4_hi0 ? ~pp : pp;
+				wire [15:0] q_s4_ku = op_inv_q_s4_hi0 ? ~qq : qq;
+				wire [15:0] pq_w;
+				wire        pq_co_w;
+				am_add #(.W(16)) u_pq_add (.a(p_s4_ku), .b(q_s4_ku), .ci(op_sub_s4), .s(pq_w), .co(pq_co_w));
 `else
 				/* S5 (cycle 7 -> 8): replicated invert + pure-LUT 4-bit CLA b0 + parallel 4+8 carry-select */
 				wire [1:0] p_s4_b0l = op_inv_p_s4_b0l ? ~pp[1:0]  : pp[1:0];
@@ -2031,19 +2129,6 @@ module atg_rop_blend #(
 			wire [7:0] ch3 = g_c3[3].ch_raw_s7;
 
 `ifdef SYNTH_KINTEX_ULTRASCALE
-			wire [4:0] r5 = rom_u5[ch0];
-			wire [5:0] g6 = rom_u6[ch1];
-			wire [4:0] g5 = rom_u5[ch1];
-			wire [4:0] b5 = rom_u5[ch2];
-`else
-			wire [4:0] r5 = rom_u5[g_c3[0].ch_rom_u5_s7];
-			wire [5:0] g6 = rom_u6[g_c3[1].ch_rom_u6_s7];
-			wire [4:0] g5 = rom_u5[g_c3[1].ch_rom_u5_s7];
-			wire [4:0] b5 = rom_u5[g_c3[2].ch_rom_u5_s7];
-`endif
-			wire a1 = ch3[7];
-
-`ifdef SYNTH_KINTEX_ULTRASCALE
 			wire [2:0] fmt_lo_a = fmt_s7_ku;
 			wire [2:0] fmt_lo_b = fmt_s7_ku;
 			wire [2:0] fmt_hi_a = fmt_s7_ku;
@@ -2055,35 +2140,96 @@ module atg_rop_blend #(
 			wire [2:0] fmt_hi_b = fmt_s7_hi_b[gl];
 `endif
 			reg [7:0] px_out_lo_a, px_out_lo_b, px_out_hi_a, px_out_hi_b;
-			always @(*) begin
-				case (fmt_lo_a)
-				F_BGRA8: px_out_lo_a = ch2;
-				F_RGBA8: px_out_lo_a = ch0;
-				F_R8:    px_out_lo_a = ch0;
-				F_RG8:   px_out_lo_a = ch0;
-				F_565:   px_out_lo_a = {g6[2:0], b5};
-				F_1555:  px_out_lo_a = {g5[2:0], b5};
-				default: px_out_lo_a = o_lane[7:0];
-				endcase
-				case (fmt_lo_b)
-				F_BGRA8: px_out_lo_b = ch1;
-				F_RGBA8: px_out_lo_b = ch1;
-				F_R8:    px_out_lo_b = o_lane[15:8];
-				F_RG8:   px_out_lo_b = ch1;
-				F_565:   px_out_lo_b = {r5, g6[5:3]};
-				F_1555:  px_out_lo_b = {a1, r5, g5[4:3]};
-				default: px_out_lo_b = o_lane[15:8];
-				endcase
-				case (fmt_hi_a)
-				F_BGRA8: px_out_hi_a = ch0;
-				F_RGBA8: px_out_hi_a = ch2;
-				default: px_out_hi_a = o_lane[23:16];
-				endcase
-				case (fmt_hi_b)
-				F_BGRA8: px_out_hi_b = ch3;
-				F_RGBA8: px_out_hi_b = ch3;
-				default: px_out_hi_b = o_lane[31:24];
-				endcase
+			if (ENABLE_RGB565 != 0) begin : g_pack_565
+				/* Distributed ROM tables for round(v * 31 / 255) and round(v * 63 / 255). */
+				(* rom_style = "distributed" *) reg [4:0] rom_u5 [0:255];
+				(* rom_style = "distributed" *) reg [5:0] rom_u6 [0:255];
+				integer ir;
+				reg [31:0] u5_init, u6_init;
+				initial begin
+					for (ir = 0; ir < 256; ir = ir + 1) begin
+						u5_init = (ir * 31 + 128 + ((ir * 31 + 128) >> 8)) >> 8;
+						u6_init = (ir * 63 + 128 + ((ir * 63 + 128) >> 8)) >> 8;
+						rom_u5[ir] = u5_init[4:0];
+						rom_u6[ir] = u6_init[5:0];
+					end
+				end
+`ifdef SYNTH_KINTEX_ULTRASCALE
+				wire [4:0] r5 = rom_u5[ch0];
+				wire [5:0] g6 = rom_u6[ch1];
+				wire [4:0] g5 = rom_u5[ch1];
+				wire [4:0] b5 = rom_u5[ch2];
+`else
+				wire [4:0] r5 = rom_u5[g_c3[0].ch_rom_u5_s7];
+				wire [5:0] g6 = rom_u6[g_c3[1].ch_rom_u6_s7];
+				wire [4:0] g5 = rom_u5[g_c3[1].ch_rom_u5_s7];
+				wire [4:0] b5 = rom_u5[g_c3[2].ch_rom_u5_s7];
+				wire unused_rom3 = &{1'b0, g_c3[0].ch_rom_u6_s7, g_c3[2].ch_rom_u6_s7, g_c3[3].ch_rom_u5_s7, g_c3[3].ch_rom_u6_s7};
+`endif
+				wire a1 = ch3[7];
+				always @(*) begin
+					case (fmt_lo_a)
+					F_BGRA8: px_out_lo_a = ch2;
+					F_RGBA8: px_out_lo_a = ch0;
+					F_R8:    px_out_lo_a = ch0;
+					F_RG8:   px_out_lo_a = ch0;
+					F_565:   px_out_lo_a = {g6[2:0], b5};
+					F_1555:  px_out_lo_a = {g5[2:0], b5};
+					default: px_out_lo_a = o_lane[7:0];
+					endcase
+					case (fmt_lo_b)
+					F_BGRA8: px_out_lo_b = ch1;
+					F_RGBA8: px_out_lo_b = ch1;
+					F_R8:    px_out_lo_b = o_lane[15:8];
+					F_RG8:   px_out_lo_b = ch1;
+					F_565:   px_out_lo_b = {r5, g6[5:3]};
+					F_1555:  px_out_lo_b = {a1, r5, g5[4:3]};
+					default: px_out_lo_b = o_lane[15:8];
+					endcase
+					case (fmt_hi_a)
+					F_BGRA8: px_out_hi_a = ch0;
+					F_RGBA8: px_out_hi_a = ch2;
+					default: px_out_hi_a = o_lane[23:16];
+					endcase
+					case (fmt_hi_b)
+					F_BGRA8: px_out_hi_b = ch3;
+					F_RGBA8: px_out_hi_b = ch3;
+					default: px_out_hi_b = o_lane[31:24];
+					endcase
+				end
+			end else begin : g_pack_no565
+`ifndef SYNTH_KINTEX_ULTRASCALE
+				wire unused_rom3 = &{1'b0,
+					g_c3[0].ch_rom_u5_s7, g_c3[0].ch_rom_u6_s7,
+					g_c3[1].ch_rom_u5_s7, g_c3[1].ch_rom_u6_s7,
+					g_c3[2].ch_rom_u5_s7, g_c3[2].ch_rom_u6_s7,
+					g_c3[3].ch_rom_u5_s7, g_c3[3].ch_rom_u6_s7};
+`endif
+				always @(*) begin
+					case (fmt_lo_a)
+					F_BGRA8: px_out_lo_a = ch2;
+					F_RGBA8: px_out_lo_a = ch0;
+					F_R8:    px_out_lo_a = ch0;
+					F_RG8:   px_out_lo_a = ch0;
+					default: px_out_lo_a = o_lane[7:0];
+					endcase
+					case (fmt_lo_b)
+					F_BGRA8: px_out_lo_b = ch1;
+					F_RGBA8: px_out_lo_b = ch1;
+					F_RG8:   px_out_lo_b = ch1;
+					default: px_out_lo_b = o_lane[15:8];
+					endcase
+					case (fmt_hi_a)
+					F_BGRA8: px_out_hi_a = ch0;
+					F_RGBA8: px_out_hi_a = ch2;
+					default: px_out_hi_a = o_lane[23:16];
+					endcase
+					case (fmt_hi_b)
+					F_BGRA8: px_out_hi_b = ch3;
+					F_RGBA8: px_out_hi_b = ch3;
+					default: px_out_hi_b = o_lane[31:24];
+					endcase
+				end
 			end
 `ifdef SYNTH_KINTEX_ULTRASCALE
 			assign pix_s8[32 * gl +: 8]       = m_s7_ku[gl] ? px_out_lo_a : o_lane[7:0];
@@ -2095,7 +2241,6 @@ module atg_rop_blend #(
 			assign pix_s8[32 * gl + 8 +: 8]   = m_s7_lo_b[gl] ? px_out_lo_b : o_lane[15:8];
 			assign pix_s8[32 * gl + 16 +: 8]  = m_s7_hi_a[gl] ? px_out_hi_a : o_lane[23:16];
 			assign pix_s8[32 * gl + 24 +: 8]  = m_s7_hi_b[gl] ? px_out_hi_b : o_lane[31:24];
-			wire unused_rom3 = &{1'b0, g_c3[0].ch_rom_u6_s7, g_c3[2].ch_rom_u6_s7, g_c3[3].ch_rom_u5_s7, g_c3[3].ch_rom_u6_s7};
 `endif
 		end
 
@@ -2105,7 +2250,7 @@ module atg_rop_blend #(
 	end
 	endgenerate
 
-	wire unused_ok = &{1'b0, (LAT != 0), (MRT_COUNT != 0), b_has_src1, dual_src_en, st_idx[8:2], fmt0};
+	wire unused_ok = &{1'b0, (LAT != 0), (MRT_COUNT != 0), (ENABLE_RGB565 != 0), b_has_src1, dual_src_en, st_idx[8:2], fmt0};
 endmodule
 
 /*

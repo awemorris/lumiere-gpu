@@ -223,6 +223,7 @@ module atg_mc_cnt #(
 		end
 	endfunction
 
+`ifndef SYNTH_KINTEX_ULTRASCALE
 	/* 8-bit Kogge-Stone adder (a + b) in 6 nonINV gates, zero + operators. */
 	function [7:0] fn_ks8;
 		input [7:0] a_in;
@@ -288,6 +289,7 @@ module atg_mc_cnt #(
 			fn_dec10_m2 = {hi ^ {s4[7:0], 1'b1}, x[0]};
 		end
 	endfunction
+`endif
 
 	wire [7:0] tm_nib_c  = fn_nib4(tm_in);
 	wire [7:0] tcm_nib_c = fn_nib4(tcm_in);
@@ -448,6 +450,55 @@ module atg_mc_cnt #(
 
 	wire dec_t = done_s && !done_keep_s;
 
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	wire [3:0] tk_val = fn_uncomp10(tk_cp_r);
+	wire [3:0] ck_val = fn_uncomp10(ck_cp_r);
+	wire [3:0] ut_val = fn_uncomp10(ut_cp_r);
+
+	/* Carry-chain counter updates (CARRY8 via am_add/am_sub). */
+	wire [3:0] tk_m1, ck_m1;
+	wire tk_m1_bo, ck_m1_bo;
+	am_sub #(.W(4)) u_tk_m1 (.a(tk_val), .b(4'd1), .bi(1'b0), .d(tk_m1), .bo(tk_m1_bo));
+	am_sub #(.W(4)) u_ck_m1 (.a(ck_val), .b(4'd1), .bi(1'b0), .d(ck_m1), .bo(ck_m1_bo));
+
+	wire [7:0] pend_delta = dec_t      ? {{4{tk_m1_bo}}, tk_m1} : {4'd0, tk_val};
+	wire [7:0] chk_delta  = done_chk_s ? {{4{ck_m1_bo}}, ck_m1} : {4'd0, ck_val};
+	wire [7:0] pend_n, chk_nx;
+	wire pend_co, chk_co;
+	am_add #(.W(8)) u_pend_add (.a(pend),  .b(pend_delta), .ci(1'b0), .s(pend_n), .co(pend_co));
+	am_add #(.W(8)) u_chk_add  (.a(chk_n), .b(chk_delta),  .ci(1'b0), .s(chk_nx), .co(chk_co));
+
+	wire [9:0] unit_sum, unit_nx;
+	wire unit_co, unit_bo;
+	am_add #(.W(10)) u_unit_add (.a(unit_n),   .b({6'd0, ut_val}),     .ci(1'b0), .s(unit_sum), .co(unit_co));
+	am_sub #(.W(10)) u_unit_sub (.a(unit_sum), .b({5'd0, n_unit_rsp}), .bi(1'b0), .d(unit_nx),  .bo(unit_bo));
+
+	reg pend_is0_r, pend_is1_r;
+	reg chk_is0_r, chk_is1_r;
+	reg unit_is0_r, unit_is1_r;
+	reg ax_is0_r, ax_is1_r;
+
+	wire [1:0] tm_z1_r  = fn_z1_from_nib(tm_nib_r);
+	wire [1:0] tcm_z1_r = fn_z1_from_nib(tcm_nib_r);
+	wire [1:0] tu_z1_r  = fn_z1_from_nib(tu_nib_r);
+
+	wire pend_zero_c = dec_t ? ((pend_is1_r && tm_z1_r[1]) || (pend_is0_r && tm_z1_r[0]))
+	                         : (pend_is0_r && tm_z1_r[1]);
+	wire chk_idle_c  = done_chk_s ? ((chk_is1_r && tcm_z1_r[1]) || (chk_is0_r && tcm_z1_r[0]))
+	                              : (chk_is0_r && tcm_z1_r[1]);
+	wire unit_idle_c = (unit_nx == 10'd0);
+	wire ax_zero_c   = (ax_inc_s == ax_dec_s) ? ax_is0_r : (ax_inc_s ? 1'b0 : ax_is1_r);
+
+	wire pend_is0_c = pend_zero_c;
+	wire chk_is0_c  = chk_idle_c;
+	wire pend_is1_c = (pend_n == 8'd1);
+	wire chk_is1_c  = (chk_nx == 8'd1);
+	wire unit_is0_c = unit_idle_c;
+	wire unit_is1_c = (unit_nx == 10'd1);
+	wire [11:0] unused_cs2_co = {
+		pend_co, chk_co, unit_co, unit_bo, unit_is0_r, tu_z1_r, unit_is1_r, 4'd0
+	};
+`else
 	/*
 	 * Split pend_n / chk_nx into 5-bit KS on [3:0] using tk_eff_lo = dec ? tk_m1 : tk_val
 	 * and parallel 4-bit inc/dec on [7:4]: zero 8-bit carry before KS, <= 11 cmos3.
@@ -561,6 +612,7 @@ module atg_mc_cnt #(
 	wire [11:0] unused_cs2_co = {
 		u1c[9], u0c[9], unit_is0_r, tu_z1_r, unit_is1_r, 6'd0
 	};
+`endif
 
 `ifdef SYNTH_KINTEX7
 	always @(posedge clk or posedge cnt_rst_sync) begin

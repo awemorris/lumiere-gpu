@@ -53,6 +53,57 @@ module atg_rop_wb_rand_tb;
 		.rsp_rdata(rsp_rdata), .rsp_error(rsp_error)
 	);
 
+	/* Board-config instance (64B line, MRT=1, MSAA=0, FBLEND=0, PACK=0) */
+	reg ku_st_we = 1'b0;
+	reg [8:0] ku_st_idx = 9'd0;
+	reg [31:0] ku_st_wdata = 32'd0;
+	reg ku_d_valid = 1'b0;
+	reg [31:0] ku_d_xy = 32'd0;
+	reg [3:0] ku_d_mask = 4'd0;
+	reg [511:0] ku_d_color = 512'd0;
+	wire ku_d_ready, ku_b_valid, ku_b_rvalid, ku_busy;
+	wire [511:0] ku_b_src;
+	wire [127:0] ku_b_dst, ku_b_pix;
+	wire [3:0] ku_b_mask;
+	wire [2:0] ku_b_rt;
+	wire ku_req_valid, ku_req_ready, ku_req_write, ku_rsp_valid, ku_rsp_write, ku_rsp_error;
+	wire [25:0] ku_req_line;
+	wire [63:0] ku_req_be;
+	wire [511:0] ku_req_wdata, ku_rsp_rdata;
+	wire [7:0] ku_req_tag, ku_rsp_tag;
+
+	atg_rop_wb #(
+		.LINE_BYTES(64), .LINE_SHIFT(6), .MRT_COUNT(1),
+		.ENABLE_MSAA(0), .ENABLE_FBLEND(0), .ENABLE_PACK(0), .ENABLE_RGB565(0)
+	) dut_ku (
+		.clk(clk), .rst_n(rst_n), .sess_abort(1'b0),
+		.st_we(ku_st_we), .st_idx(ku_st_idx), .st_wdata(ku_st_wdata),
+		.d_valid(ku_d_valid), .d_ready(ku_d_ready), .d_xy(ku_d_xy),
+		.d_smask({3'd0, ku_d_mask[3], 3'd0, ku_d_mask[2], 3'd0, ku_d_mask[1], 3'd0, ku_d_mask[0]}),
+		.d_color(ku_d_color), .d_src1(512'd0), .d_rt(3'd0), .d_layer(12'd0), .d_nocol(1'b0),
+		.b_valid(ku_b_valid), .b_src(ku_b_src), .b_dst(ku_b_dst), .b_mask(ku_b_mask), .b_rt(ku_b_rt),
+		.b_rvalid(ku_b_rvalid), .b_pix(ku_b_pix), .busy(ku_busy),
+		.req_valid(ku_req_valid), .req_ready(ku_req_ready), .req_write(ku_req_write),
+		.req_line(ku_req_line), .req_be(ku_req_be), .req_wdata(ku_req_wdata), .req_tag(ku_req_tag),
+		.rsp_valid(ku_rsp_valid), .rsp_write(ku_rsp_write), .rsp_tag(ku_rsp_tag),
+		.rsp_rdata(ku_rsp_rdata), .rsp_error(ku_rsp_error)
+	);
+
+	atg_rop_blend #(.MRT_COUNT(1), .DST_LATE(1), .ENABLE_RGB565(0)) blend_ku (
+		.clk(clk), .rst_n(rst_n), .st_we(ku_st_we), .st_idx(ku_st_idx), .st_wdata(ku_st_wdata),
+		.b_valid(ku_b_valid), .b_src(ku_b_src), .b_src1(512'd0), .b_has_src1(1'b0),
+		.b_dst(ku_b_dst), .b_mask(ku_b_mask), .b_rt(ku_b_rt),
+		.b_rvalid(ku_b_rvalid), .b_pix(ku_b_pix)
+	);
+
+	amb_mem #(.LINE_BYTES(64), .LINE_SHIFT(6), .MEM_WORDS(8192), .SEED(23)) mem_ku (
+		.clk(clk), .rst_n(rst_n),
+		.req_valid(ku_req_valid), .req_ready(ku_req_ready), .req_write(ku_req_write),
+		.req_line(ku_req_line), .req_be(ku_req_be), .req_wdata(ku_req_wdata), .req_tag(ku_req_tag),
+		.rsp_valid(ku_rsp_valid), .rsp_write(ku_rsp_write), .rsp_tag(ku_rsp_tag),
+		.rsp_rdata(ku_rsp_rdata), .rsp_error(ku_rsp_error)
+	);
+
 	localparam [31:0] RT_BASE = 32'h2000;
 	localparam [31:0] STRIDE  = 32'h0080; /* 32 pixels * 4B = 128B */
 	localparam [31:0] F_ZERO  = 32'h00000000;
@@ -94,6 +145,34 @@ module atg_rop_wb_rand_tb;
 		end
 	endtask
 
+	task ku_st_put;
+		input [8:0] idx;
+		input [31:0] val;
+		begin
+			ku_st_we <= 1'b1;
+			ku_st_idx <= idx;
+			ku_st_wdata <= val;
+			@(posedge clk);
+			ku_st_we <= 1'b0;
+		end
+	endtask
+
+	task ku_wait_idle;
+		integer t;
+		begin
+			t = 0;
+			@(posedge clk);
+			while (ku_busy && t < 10000) begin
+				@(posedge clk);
+				t = t + 1;
+			end
+			if (ku_busy) begin
+				$display("FAIL atg_rop_wb_rand.ku_cfg: drain timeout");
+				$fatal(1);
+			end
+		end
+	endtask
+
 	reg [31:0] ref_fb [0:511];
 	integer seed, run, q, i, p, px, py, idx, gap, err_run, errors;
 	reg [3:0] wm;
@@ -117,6 +196,10 @@ module atg_rop_wb_rand_tb;
 		st_put(9'h071, STRIDE);
 		st_put(9'h07D, 32'h00000020); /* RGBA8 */
 		st_put(9'h07B, 32'h00000000);
+		ku_st_put(9'h070, RT_BASE);
+		ku_st_put(9'h071, STRIDE);
+		ku_st_put(9'h07D, 32'h00000020); /* RGBA8 */
+		ku_st_put(9'h07B, 32'h00000000);
 
 		/*
 		 * run 0: plain write (wm=4'hF, blend=0)
@@ -137,12 +220,15 @@ module atg_rop_wb_rand_tb;
 
 			st_put(9'h07A, blend_en ? 32'h000710ED : 32'h00000000);
 			st_put(9'h07C, {28'd0, wm});
+			ku_st_put(9'h07A, blend_en ? 32'h000710ED : 32'h00000000);
+			ku_st_put(9'h07C, {28'd0, wm});
 
 			/* Initialize 32x16 framebuffer */
 			for (i = 0; i < 512; i = i + 1) begin
 				rval = $random(seed);
 				ref_fb[i] = rval;
 				mem.poke(RT_BASE + i * 4, rval);
+				mem_ku.poke(RT_BASE + i * 4, rval);
 			end
 
 			for (q = 0; q < 40; q = q + 1) begin
@@ -191,10 +277,19 @@ module atg_rop_wb_rand_tb;
 					@(posedge clk);
 				d_valid <= 1'b0;
 
+				ku_d_valid <= 1'b1;
+				ku_d_xy <= {qy, qx};
+				ku_d_mask <= qm;
+				ku_d_color <= qcol;
+				@(posedge clk);
+				while (!ku_d_ready)
+					@(posedge clk);
+				ku_d_valid <= 1'b0;
+
 				rval = $random(seed);
 				if (rval[8] || rval[9]) begin
 					gap = 0;
-					while (!b_valid && gap < 120) begin
+					while (!b_valid && !ku_b_valid && gap < 120) begin
 						@(posedge clk);
 						gap = gap + 1;
 					end
@@ -206,12 +301,20 @@ module atg_rop_wb_rand_tb;
 			end
 
 			wait_idle();
+			ku_wait_idle();
 
 			for (i = 0; i < 512; i = i + 1) begin
 				got_p = mem.peek(RT_BASE + i * 4);
 				if (got_p !== ref_fb[i]) begin
 					if (err_run < 6)
 						$display("FAIL run=%0d pix=(%0d,%0d): got=%08x want=%08x",
+							run, i & 31, i >> 5, got_p, ref_fb[i]);
+					err_run = err_run + 1;
+				end
+				got_p = mem_ku.peek(RT_BASE + i * 4);
+				if (got_p !== ref_fb[i]) begin
+					if (err_run < 6)
+						$display("FAIL ku_cfg run=%0d pix=(%0d,%0d): got=%08x want=%08x",
 							run, i & 31, i >> 5, got_p, ref_fb[i]);
 					err_run = err_run + 1;
 				end

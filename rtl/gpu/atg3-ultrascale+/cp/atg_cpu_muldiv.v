@@ -39,6 +39,155 @@ module atg_cpu_muldiv (
 	localparam [2:0] S_MSEL = 3'd4;	/* final 48-bit CSA + prefix merge & select */
 	localparam [2:0] S_DIV  = 3'd5;	/* 32 steps, then the sign fix */
 
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	reg [2:0] state;
+	reg [1:0] op_r;
+	reg [31:0] dq;
+	reg [31:0] dd;
+	reg [32:0] dr;
+	reg [5:0] cnt;
+	reg neg_q, neg_r, dzero;
+	reg [31:0] a_r;
+
+	assign busy = state != S_IDLE;
+
+	wire is_div   = op[2];
+	wire a_signed = op[1:0] != 2'd3;
+	wire b_signed = op[1:0] == 2'd1;
+	wire d_signed = !op[0];
+
+	/* Divider input abs, restoring trial subtraction, and shared output negation. */
+	wire [31:0] a_abs, b_abs;
+	wire unused_aabs_co, unused_babs_co;
+	am_addsub #(.W(32)) u_a_abs (
+		.a(32'd0), .b(a), .sub(d_signed && a[31]), .s(a_abs), .co(unused_aabs_co)
+	);
+	am_addsub #(.W(32)) u_b_abs (
+		.a(32'd0), .b(b), .sub(d_signed && b[31]), .s(b_abs), .co(unused_babs_co)
+	);
+
+	wire [32:0] trial = {dr[31:0], dq[31]};
+	wire [32:0] sub_trial_s;
+	wire sub_borrow;
+	am_sub #(.W(33)) u_sub_trial (
+		.a(trial), .b({1'b0, dd}), .bi(1'b0), .d(sub_trial_s), .bo(sub_borrow)
+	);
+	wire take = !sub_borrow;
+	wire [32:0] dr_step = take ? sub_trial_s : trial;
+
+	wire [31:0] div_mag = op_r[1] ? dr[31:0] : dq;
+	wire div_neg = op_r[1] ? neg_r : neg_q;
+	wire [31:0] div_res;
+	wire unused_div_co;
+	am_addsub #(.W(32)) u_div_neg (
+		.a(32'd0), .b(div_mag), .sub(div_neg), .s(div_res), .co(unused_div_co)
+	);
+
+	wire [5:0] cnt_n;
+	wire ar_co_cnt;
+	am_add #(.W(6)) cnt_add (.a(cnt), .b(6'd0), .ci(1'b1), .s(cnt_n), .co(ar_co_cnt));
+
+	/* 33x33 signed product via 2x am_mul + 1x am_dot (LAT=3) + DSP48E2 48-bit add (5 cycles total). */
+	wire signed [16:0] ma_hi_w = {a_signed && a[31], a[31:16]};
+	wire signed [16:0] ma_lo_w = {1'b0, a[15:0]};
+	wire signed [16:0] mb_hi_w = {b_signed && b[31], b[31:16]};
+	wire signed [16:0] mb_lo_w = {1'b0, b[15:0]};
+	wire mul_en = (state == S_IDLE && start && !is_div) || (state == S_MUL) || (state == S_MUL2);
+
+	wire [33:0] p00, p11;
+	wire [35:0] p_mid;
+	am_mul #(.AW(17), .BW(17), .SIGNED(1), .LAT(3)) u_m00 (
+		.clk(clk), .en(mul_en), .a(ma_lo_w), .b(mb_lo_w), .p(p00)
+	);
+	am_mul #(.AW(17), .BW(17), .SIGNED(1), .LAT(3)) u_m11 (
+		.clk(clk), .en(mul_en), .a(ma_hi_w), .b(mb_hi_w), .p(p11)
+	);
+	am_dot #(.AW(17), .BW(17), .CW(1), .PW(36), .SIGNED(1), .LAT(3), .SUB1(0)) u_mid (
+		.clk(clk), .en(mul_en),
+		.a0(ma_lo_w), .b0(mb_hi_w), .a1(ma_hi_w), .b1(mb_lo_w),
+		.c(1'b0), .p(p_mid)
+	);
+
+	wire [47:0] p_hi48_w;
+	wire unused_phi48_co;
+	am_add #(.W(48), .USE_DSP(1)) u_p_hi48 (
+		.a({p11[31:0], p00[31:16]}), .b({{12{p_mid[35]}}, p_mid}),
+		.ci(1'b0), .s(p_hi48_w), .co(unused_phi48_co)
+	);
+	reg [47:0] p_hi48_r;
+	always @(posedge clk) begin
+		if (state == S_MUL3)
+			p_hi48_r <= p_hi48_w;
+	end
+
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			state <= S_IDLE;
+			done  <= 1'b0;
+			y     <= 32'd0;
+			op_r  <= 2'd0;
+			cnt   <= 6'd0;
+			dq    <= 32'd0;
+			dd    <= 32'd0;
+			dr    <= 33'd0;
+			neg_q <= 1'b0;
+			neg_r <= 1'b0;
+			dzero <= 1'b0;
+			a_r   <= 32'd0;
+		end else begin
+			done <= 1'b0;
+			case (state)
+			S_IDLE: begin
+				dq <= a_abs;
+				dd <= b_abs;
+				if (start) begin
+					op_r <= op[1:0];
+					a_r  <= a;
+					if (is_div) begin
+						dr    <= 33'd0;
+						cnt   <= 6'd0;
+						neg_q <= d_signed && (a[31] != b[31]);
+						neg_r <= d_signed && a[31];
+						dzero <= (b == 32'd0);
+						state <= S_DIV;
+					end else begin
+						state <= S_MUL;
+					end
+				end
+			end
+			S_MUL:  state <= S_MUL2;
+			S_MUL2: state <= S_MUL3;
+			S_MUL3: state <= S_MSEL;
+			S_MSEL: begin
+				y     <= (op_r == 2'd0) ? {p_hi48_r[15:0], p00[15:0]} : p_hi48_r[47:16];
+				done  <= 1'b1;
+				state <= S_IDLE;
+			end
+			S_DIV: begin
+				dr <= dr_step;
+				dq <= {dq[30:0], take};
+				if (!cnt[5]) begin
+					cnt <= cnt_n;
+				end else begin
+					if (dzero)
+						y <= op_r[1] ? a_r : 32'hFFFF_FFFF;
+					else
+						y <= div_res;
+					done  <= 1'b1;
+					state <= S_IDLE;
+				end
+			end
+			default: begin
+				done  <= 1'b0;
+				state <= S_IDLE;
+			end
+			endcase
+		end
+	end
+
+	wire unused_ok = &{1'b0, dr[32], ar_co_cnt, p00[33:32], p11[33:32],
+		unused_aabs_co, unused_babs_co, unused_div_co, unused_phi48_co};
+`else
 	reg [2:0] state;
 	reg [1:0] op_r;	/* funct3[1:0]: the MUL half or REM */
 	/* Multiplier: split into 17-bit signed halves {signed_ext, hi16} and {1'b0, lo16}. */
@@ -806,6 +955,7 @@ module atg_cpu_muldiv (
 	wire unused_ok = &{1'b0, dr[32], ar_co_cnt, m_hi0_w[32], m_hi1_w[32], m_lo_w[32:16], m_lo_w_hi[32], m_lo_w_hi[15:0], m_s_r[31:16], m_c_r[31:16], b_neg_r[16], dd[31:16], sub_lo[16], dd_sub_inv};
 `else
 	wire unused_ok = &{1'b0, dr[32], ar_co_cnt, p00[33:32], p11[33:32], ms_k[47], dd};
+`endif
 `endif
 endmodule
 

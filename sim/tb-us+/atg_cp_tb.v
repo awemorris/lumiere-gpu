@@ -392,6 +392,191 @@ module atg_cp_tb;
 		.sb_rdata(sb_rdata_t), .active_session(), .boot_caps()
 	);
 
+	/* Board-configuration atg_cp (HAS_PROT=0, HAS_HW_WALKER=0, 40-bit 64B lines). */
+	reg bd_reg_wr = 1'b0;
+	reg [16:0] bd_reg_waddr = 17'd0;
+	reg [31:0] bd_reg_wdata = 32'd0;
+	reg [3:0] bd_reg_wstrb = 4'h0;
+	reg bd_reg_rd = 1'b0;
+	reg [16:0] bd_reg_raddr = 17'd0;
+	wire [31:0] bd_reg_rdata;
+
+	wire bd_req_valid, bd_req_write;
+	wire [33:0] bd_req_line;
+	wire [63:0] bd_req_be;
+	wire [511:0] bd_req_wdata;
+	wire [7:0] bd_req_tag;
+	reg bd_rsp_valid, bd_rsp_write, bd_rsp_error;
+	reg [7:0] bd_rsp_tag;
+	reg [511:0] bd_rsp_rdata;
+
+	reg bd_sb_we = 1'b0;
+	reg bd_sb_re = 1'b0;
+	reg [5:0] bd_sb_idx = 6'd0;
+	reg [31:0] bd_sb_wdata = 32'd0;
+	wire [31:0] bd_sb_rdata;
+	wire [3:0] bd_active_session;
+	wire [15:0] bd_active_sess_id;
+
+	reg [7:0] bd_sim_mem [0:65535];
+
+	integer bbi;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			bd_rsp_valid <= 1'b0;
+			bd_rsp_write <= 1'b0;
+			bd_rsp_tag <= 8'd0;
+			bd_rsp_rdata <= 512'd0;
+			bd_rsp_error <= 1'b0;
+		end else begin
+			bd_rsp_valid <= 1'b0;
+			if (bd_req_valid) begin
+				bd_rsp_valid <= 1'b1;
+				bd_rsp_write <= bd_req_write;
+				bd_rsp_tag <= bd_req_tag;
+				bd_rsp_error <= 1'b0;
+				if (bd_req_write) begin
+					for (bbi = 0; bbi < 64; bbi = bbi + 1) begin
+						if (bd_req_be[bbi])
+							bd_sim_mem[{bd_req_line[9:0], 6'd0} + bbi] = bd_req_wdata[bbi*8 +: 8];
+					end
+				end else begin
+					for (bbi = 0; bbi < 64; bbi = bbi + 1) begin
+						bd_rsp_rdata[bbi*8 +: 8] <= bd_sim_mem[{bd_req_line[9:0], 6'd0} + bbi];
+					end
+				end
+			end
+		end
+	end
+
+	atg_cp #(
+		.ADDR_W(40),
+		.LINE_BYTES(64),
+		.LINE_SHIFT(6),
+		.HAS_CPU(1),
+		.HAS_BLT(1),
+		.HAS_TU(1),
+		.HAS_ROP(1),
+		.HAS_VF(1),
+		.HAS_PROT(0),
+		.HAS_HW_WALKER(0)
+	) u_cp_board (
+		.clk(clk), .rst_n(rst_n), .disp_prot_chk_ready(1'b1), .disp_prot_chk_hit(1'b0), .wdt_hold_fw(1'b0), .fw_prot_zero_done(1'b1), .sess_protected(16'd0), .mc_bus_stall(1'b0),
+		.reg_wr(bd_reg_wr), .reg_waddr(bd_reg_waddr), .reg_wdata(bd_reg_wdata), .reg_wstrb(bd_reg_wstrb),
+		.reg_rd(bd_reg_rd), .reg_raddr(bd_reg_raddr), .reg_rdata(bd_reg_rdata),
+		.diag_cp_pc(32'd0), .diag_cp_status(32'd0), .diag_pipe_fsm(32'd0),
+		.irq(), .mem_ready(1'b1), .core_rst_n(), .win_en(),
+		.mc_quiesce(), .mc_flush(), .mc_flush_rep(), .l2_flush(), .l2_flush_done(1'b1), .l2_idle(1'b1),
+		.aperture_base(), .aperture_limit(), .mc_idle(1'b1), .mc_fault(1'b0),
+		.mc_fault_client(8'd0), .mc_fault_addr(40'd0), .mc_fault_write(1'b0),
+		.mc_fault_prot(1'b0), .mc_fault_mem(1'b0), .mc_fault_tag(8'd0), .mc_fault_req_tag(8'd0),
+		.mc_fault_sess_id(16'd0),
+		.mmu_fault(1'b0), .mmu_fault_write(1'b0), .mmu_fault_kind(4'd0), .mmu_fault_client(8'd0),
+		.mmu_fault_session(4'd0), .mmu_fault_sess_id(16'd0), .mmu_fault_addr(32'd0),
+		.active_sess_id_ext(16'd0),
+		.st_we(), .st_idx(), .st_wdata(),
+		.blt_kick(), .blt_busy(1'b0), .blt_error(1'b0), .blt_error_kind(4'd0),
+		.req_valid(bd_req_valid), .req_ready(1'b1), .req_write(bd_req_write),
+		.req_line(bd_req_line), .req_be(bd_req_be), .req_wdata(bd_req_wdata),
+		.req_tag(bd_req_tag), .req_chk(), .req_slot(),
+		.rsp_valid(bd_rsp_valid), .rsp_write(bd_rsp_write), .rsp_tag(bd_rsp_tag),
+		.rsp_rdata(bd_rsp_rdata), .rsp_error(bd_rsp_error),
+		.draw_kick(), .cs_kick(), .cs_mesh(), .lc_kick(), .raw_kick(), .inv(),
+		.busy_ext(8'd0), .vsync(1'b0), .x_fault(2'd0), .x_fault_kind(8'd0),
+		.x_fault_addr(64'd0), .x_fault_addr1(64'd0), .x_fault_tag(16'd0), .su_fault_stage(4'd0), .x_fault_wr(2'd0),
+		.hcr_we(), .hcr_widx(), .hcr_wdata(), .hcr_wmask(), .hcr_ridx(),
+		.x_rdata(32'd0),
+		.v_valid(), .v_addr(), .v_dwords(), .v_tag(), .v_done(1'b0),
+		.fw_valid(1'b0), .fw_ready(), .fw_data(32'd0), .fw_last(1'b0), .fw_active(1'b0), .fw_side(7'd0),
+		.u_fw(), .u_side(), .u_req(), .u_tag(), .u_ok(1'b1), .u_active(1'b1),
+		.fault_session_clear(), .fault_session_tag(), .wdt_tag(8'd0),
+		.f_chk(1'b0), .f_slot(6'd0),
+		.cpu_st_ridx(10'd0), .cpu_st_rdata(), .cp_fence_last(), .cp_fence_ev(),
+		.cp_halt(), .cp_open(), .cp_idle(), .prot_sess_open(1'b0), .cpu_fault(1'b0), .cpu_fault_addr(32'd0),
+		.cpu_stall(1'b0), .cpu_result(1'b0),
+		.occ_count(40'd0), .occ_clear(),
+		.d_we(), .d_idx(), .d_wdata(), .d_wmask(), .d_ridx(), .d_rdata(32'd0),
+		.flip_valid(), .flip_plane(), .flip_base(), .taken(2'd0), .taken_cancel(2'd0),
+		.dc_pending(2'd0), .dc_idle(1'b1), .frame_count(32'd0), .dc_err(),
+		.dc_ev(3'd0), .dc_irq_display(1'b0),
+		.sb_we(bd_sb_we), .sb_re(bd_sb_re), .sb_idx(bd_sb_idx), .sb_wdata(bd_sb_wdata),
+		.sb_rdata(bd_sb_rdata), .active_session(bd_active_session), .active_sess_id(bd_active_sess_id), .boot_caps()
+	);
+
+	task bd_host_write;
+		input [16:0] addr;
+		input [31:0] data;
+		begin
+			@(posedge clk);
+			bd_reg_wr <= 1'b1;
+			bd_reg_waddr <= addr;
+			bd_reg_wdata <= data;
+			bd_reg_wstrb <= 4'hF;
+			@(posedge clk);
+			bd_reg_wr <= 1'b0;
+			bd_reg_wstrb <= 4'h0;
+		end
+	endtask
+
+	task bd_host_read;
+		input [16:0] addr;
+		output [31:0] data;
+		begin
+			@(posedge clk);
+			bd_reg_rd <= 1'b1;
+			bd_reg_raddr <= addr;
+			@(posedge clk);
+			bd_reg_rd <= 1'b0;
+			#1;
+			data = bd_reg_rdata;
+		end
+	endtask
+
+	task bd_sb_write;
+		input [5:0] idx;
+		input [31:0] data;
+		begin
+			@(posedge clk);
+			bd_sb_we <= 1'b1;
+			bd_sb_idx <= idx;
+			bd_sb_wdata <= data;
+			@(posedge clk);
+			bd_sb_we <= 1'b0;
+		end
+	endtask
+
+	task bd_sb_read;
+		input [5:0] idx;
+		output [31:0] data;
+		begin
+			@(posedge clk);
+			bd_sb_re <= 1'b1;
+			bd_sb_idx <= idx;
+			@(posedge clk);
+			#1;
+			data = bd_sb_rdata;
+			bd_sb_re <= 1'b0;
+		end
+	endtask
+
+	task bd_mem_poke32;
+		input [31:0] addr;
+		input [31:0] data;
+		begin
+			bd_sim_mem[addr + 0] = data[7:0];
+			bd_sim_mem[addr + 1] = data[15:8];
+			bd_sim_mem[addr + 2] = data[23:16];
+			bd_sim_mem[addr + 3] = data[31:24];
+		end
+	endtask
+
+	function [31:0] bd_mem_peek32;
+		input [31:0] addr;
+		begin
+			bd_mem_peek32 = {bd_sim_mem[addr + 3], bd_sim_mem[addr + 2], bd_sim_mem[addr + 1], bd_sim_mem[addr + 0]};
+		end
+	endfunction
+
 	task cp_host_write;
 		input [16:0] addr;
 		input [31:0] data;
@@ -879,6 +1064,65 @@ module atg_cp_tb;
 			errors = errors + 1;
 		end else begin
 			$display("PASS: debug word 0x088 kept across CTRL.RESET");
+		end
+
+		/* -------------------------------------------------------------
+		 * Test 9: Board config (HAS_PROT=0, HAS_HW_WALKER=0, 40-bit 64B)
+		 * ------------------------------------------------------------- */
+		$display("--- Test 9: Board config HAS_PROT=0 HAS_HW_WALKER=0 ---");
+		bd_host_write(GHCI_REG_CTRL, (1 << GHCI_CTRL_RESET));
+		#50;
+		bd_host_write(GHCI_REG_CTRL, 32'd0);
+		#50;
+		to_cnt = 0;
+		bd_host_read(GHCI_REG_CTRL, val);
+		while (val[GHCI_CTRL_RESET] && to_cnt < 2000) begin
+			#50;
+			bd_host_read(GHCI_REG_CTRL, val);
+			to_cnt = to_cnt + 1;
+		end
+		bd_sb_write(6'h34, 32'd14);
+		@(posedge clk);
+		bd_sb_read(6'h35, val);
+		if (val !== 32'd0) begin
+			$display("FAIL: Board word 14 SESSION_LIMITS = 0x%08h, expected 0", val);
+			errors = errors + 1;
+		end
+		bd_host_read(GHCI_REG_SESSION_ACTIVE, val);
+		if (val !== 32'd0 || bd_active_session !== 4'd0 || bd_active_sess_id !== 16'd0) begin
+			$display("FAIL: Board session active nonzero");
+			errors = errors + 1;
+		end
+		bd_host_write(GHCI_REG_RING_BASE_LO, 32'h00001000);
+		bd_host_write(GHCI_REG_RING_BASE_HI, 32'd0);
+		bd_host_write(GHCI_REG_RING_SIZE,    32'h00004000);
+		bd_host_write(GHCI_REG_RING_WPTR,    32'd0);
+		bd_host_write(GHCI_REG_CTRL, (1 << GHCI_CTRL_RUN));
+		bd_mem_poke32(32'h00002000, 32'hDEADBEEF);
+		bd_mem_poke32(32'h00003000, 32'd0);
+		bd_mem_poke32(32'h00001000, 32'h00000515);
+		bd_mem_poke32(32'h00001004, 32'h00002000);
+		bd_mem_poke32(32'h00001008, 32'h00000000);
+		bd_mem_poke32(32'h0000100C, 32'h00000100);
+		bd_mem_poke32(32'h00001010, 32'h00000000);
+		bd_mem_poke32(32'h00001014, 32'h00000633);
+		bd_mem_poke32(32'h00001018, 32'h00003000);
+		bd_mem_poke32(32'h0000101C, 32'h00000000);
+		bd_mem_poke32(32'h00001020, 32'hCAFEBABE);
+		bd_mem_poke32(32'h00001024, 32'h00000000);
+		bd_mem_poke32(32'h00001028, 32'h00000002);
+		bd_host_write(GHCI_REG_RING_WPTR, 32'd11);
+		to_cnt = 0;
+		while (bd_mem_peek32(32'h00003000) !== 32'hCAFEBABE && to_cnt < 5000) begin
+			@(posedge clk);
+			to_cnt = to_cnt + 1;
+		end
+		if (bd_mem_peek32(32'h00003000) !== 32'hCAFEBABE || bd_mem_peek32(32'h00002000) !== 32'h50414347) begin
+			$display("FAIL: Board CMD_QUERY_CAPS / CMD_FENCE failed (fence=0x%08h id=0x%08h)",
+				bd_mem_peek32(32'h00003000), bd_mem_peek32(32'h00002000));
+			errors = errors + 1;
+		end else begin
+			$display("PASS: Board HAS_PROT=0 HAS_HW_WALKER=0 CMD_QUERY_CAPS + CMD_FENCE verified");
 		end
 
 		if (errors == 0) begin

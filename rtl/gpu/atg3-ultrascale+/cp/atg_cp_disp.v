@@ -429,13 +429,14 @@ module atg_cp_disp #(
 			disp_pkt_clr_r  <= 1'b0;
 			disp_pay_we_r   <= 1'b0;
 			disp_pay_idx_r  <= 4'd0;
-			disp_pay_data_r <= 32'd0;
 		end else begin
 			disp_pkt_clr_r  <= disp_pkt_clr;
 			disp_pay_we_r   <= disp_pay_we;
 			disp_pay_idx_r  <= disp_pay_idx;
-			disp_pay_data_r <= disp_pay_data;
 		end
+	end
+	always @(posedge clk) begin
+		disp_pay_data_r <= disp_pay_data;
 	end
 	wire        pkt_clr_eff  = disp_pkt_clr_r;
 	wire        pay_we_eff   = disp_pay_we_r;
@@ -448,6 +449,27 @@ module atg_cp_disp #(
 	wire [31:0] pay_data_eff = disp_pay_data;
 `endif
 	integer pk;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	always @(posedge clk) begin
+		if (pkt_clr_eff) begin
+			for (pk = 1; pk <= 9; pk = pk + 1)
+				pkt_dw[pk] <= 32'd0;
+		end else if (pay_we_eff) begin
+			case (pay_idx_eff)
+			4'd0: pkt_dw[1] <= pay_data_eff;
+			4'd1: pkt_dw[2] <= pay_data_eff;
+			4'd2: pkt_dw[3] <= pay_data_eff;
+			4'd3: pkt_dw[4] <= pay_data_eff;
+			4'd4: pkt_dw[5] <= pay_data_eff;
+			4'd5: pkt_dw[6] <= pay_data_eff;
+			4'd6: pkt_dw[7] <= pay_data_eff;
+			4'd7: pkt_dw[8] <= pay_data_eff;
+			4'd8: pkt_dw[9] <= pay_data_eff;
+			default: ;
+			endcase
+		end
+	end
+`else
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			for (pk = 1; pk <= 9; pk = pk + 1)
@@ -470,6 +492,7 @@ module atg_cp_disp #(
 			endcase
 		end
 	end
+`endif
 
 	wire [7:0]  dec_op        = disp_hdr[7:0];
 	wire [15:0] dec_hflags    = disp_hdr[31:16];
@@ -618,15 +641,73 @@ module atg_cp_disp #(
 
 	reg [2:0]  cq_head, cq_tail;
 	reg [3:0]  cq_count;
-	(* ram_style = "distributed" *) reg [289:0] cq_ram [0:DSQ_HI];
-
 	reg [2:0]  pq_head, pq_tail;
 	reg [3:0]  pq_count;
-	(* ram_style = "distributed" *) reg [248:0] pq_ram [0:DSQ_HI];
-
 	reg [2:0]  rq_head, rq_tail;
 	reg [3:0]  rq_count;
 	(* ram_style = "distributed" *) reg [207:0] rq_ram [0:7];
+
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	/* Narrowed KU DSQ RAMs: drop address bits >= ADDR_W, aligned LSBs, and constant header bits. */
+	localparam integer CQ_ARG0_W = (HAS_I2C != 0) ? 25 : 22;
+	localparam integer CQ_PA0_O  = 15;
+	localparam integer CQ_CPA_O  = CQ_PA0_O + ADDR_W;
+	localparam integer CQ_CV_O   = CQ_CPA_O + ADDR_W;
+	localparam integer CQ_A0_O   = CQ_CV_O + 56;
+	localparam integer CQ_DID_O  = CQ_A0_O + CQ_ARG0_W;
+	localparam integer CQ_W_KU   = CQ_DID_O + 3;
+
+	localparam integer PQ_BASE_W = ADDR_W - 6;
+	localparam integer PQ_RCPA_W = ADDR_W - 3;
+	localparam integer PQ_BASE_O = 7;
+	localparam integer PQ_STR_O  = PQ_BASE_O + PQ_BASE_W;
+	localparam integer PQ_FMT_O  = PQ_STR_O + 26;
+	localparam integer PQ_DCF_O  = PQ_FMT_O + 8;
+	localparam integer PQ_FF_O   = PQ_DCF_O + 2;
+	localparam integer PQ_VAL_O  = PQ_FF_O + 6;
+	localparam integer PQ_RCPA_O = PQ_VAL_O + 31;
+	localparam integer PQ_EP_O   = PQ_RCPA_O + PQ_RCPA_W;
+	localparam integer PQ_DID_O  = PQ_EP_O + 32;
+	localparam integer PQ_W_KU   = PQ_DID_O + 3;
+
+	(* ram_style = "distributed" *) reg [CQ_W_KU-1:0] cq_ram [0:DSQ_HI];
+	(* ram_style = "distributed" *) reg [PQ_W_KU-1:0] pq_ram [0:DSQ_HI];
+
+	initial begin : g_dsq_ram_init
+		integer qi;
+		for (qi = 0; qi <= DSQ_HI; qi = qi + 1) begin
+			cq_ram[qi] = {CQ_W_KU{1'b0}};
+			pq_ram[qi] = {PQ_W_KU{1'b0}};
+		end
+		for (qi = 0; qi < 8; qi = qi + 1)
+			rq_ram[qi] = 208'd0;
+	end
+
+	wire [CQ_W_KU-1:0] cq_head_entry = cq_ram[cq_head];
+	wire [7:0]   cq_op_h       = {5'b01010, cq_head_entry[2:0]};
+	wire [6:0]   cq_gseq_h     = cq_head_entry[9:3];
+	wire [15:0]  cq_hflags_h   = {6'd0, cq_head_entry[14:13], 5'd0, cq_head_entry[12:10]};
+	wire [63:0]  cq_pa0_h      = {{(64-ADDR_W){1'b0}}, cq_head_entry[CQ_PA0_O +: ADDR_W]};
+	wire [63:0]  cq_comp_pa_h  = {{(64-ADDR_W){1'b0}}, cq_head_entry[CQ_CPA_O +: ADDR_W]};
+	wire [63:0]  cq_comp_v_h   = {8'd0, cq_head_entry[CQ_CV_O +: 56]};
+	wire [31:0]  cq_arg0_h     = {{(32-CQ_ARG0_W){1'b0}}, cq_head_entry[CQ_A0_O +: CQ_ARG0_W]};
+	wire [31:0]  cq_arg1_h;
+	wire [2:0]   cq_did_h      = cq_head_entry[CQ_DID_O +: 3];
+
+	wire [PQ_W_KU-1:0] pq_head_entry = pq_ram[pq_head];
+	wire [6:0]   pq_gseq_h     = pq_head_entry[6:0];
+	wire [63:0]  pq_base_h     = {{(64-ADDR_W){1'b0}}, pq_head_entry[PQ_BASE_O +: PQ_BASE_W], 6'd0};
+	wire [31:0]  pq_stride_h   = {pq_head_entry[PQ_STR_O +: 26], 6'd0};
+	wire [7:0]   pq_fmt8_h     = pq_head_entry[PQ_FMT_O +: 8];
+	wire [1:0]   pq_dcfmt_h    = pq_head_entry[PQ_DCF_O +: 2];
+	wire [5:0]   pq_fflags_h   = pq_head_entry[PQ_FF_O +: 6];
+	wire [30:0]  pq_val_h      = pq_head_entry[PQ_VAL_O +: 31];
+	wire [63:0]  pq_rec_pa_h   = {{(64-ADDR_W){1'b0}}, pq_head_entry[PQ_RCPA_O +: PQ_RCPA_W], 3'd0};
+	wire [31:0]  pq_epoch_h    = pq_head_entry[PQ_EP_O +: 32];
+	wire [2:0]   pq_did_h      = pq_head_entry[PQ_DID_O +: 3];
+`else
+	(* ram_style = "distributed" *) reg [289:0] cq_ram [0:DSQ_HI];
+	(* ram_style = "distributed" *) reg [248:0] pq_ram [0:DSQ_HI];
 
 	initial begin : g_dsq_ram_init
 		integer qi;
@@ -660,6 +741,7 @@ module atg_cp_disp #(
 	wire [63:0]  pq_rec_pa_h   = pq_head_entry[213:150];
 	wire [31:0]  pq_epoch_h    = pq_head_entry[245:214];
 	wire [2:0]   pq_did_h      = pq_head_entry[248:246];
+`endif
 
 	wire [207:0] rq_head_entry = rq_ram[rq_head];
 	wire         rq_is_set_h   = rq_head_entry[0];
@@ -695,8 +777,13 @@ module atg_cp_disp #(
 	reg [NUM_DC-1:0] underflow_sticky, flip_rec_wr_err, blank_clr_pend;
 	reg [7:0]  active_scanout_fmt   [0:NUM_DC-1];
 	reg [1:0]  active_dc_fmt        [0:NUM_DC-1];
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	reg [ADDR_W-7:0] active_fb_base [0:NUM_DC-1];
+	reg [25:0] active_fb_stride     [0:NUM_DC-1];
+`else
 	reg [63:0] active_fb_base       [0:NUM_DC-1];
 	reg [31:0] active_fb_stride     [0:NUM_DC-1];
+`endif
 	reg [63:0] active_cursor_base   [0:NUM_DC-1];
 	reg [31:0] active_cursor_pos    [0:NUM_DC-1];
 	reg [31:0] last_flip_cookie_pri [0:NUM_DC-1];
@@ -741,7 +828,9 @@ module atg_cp_disp #(
 	reg [ADDR_W-1:0] ev_ring_pa [0:NUM_DC-1];
 	reg [15:0] ev_cap_mask [0:NUM_DC-1];
 	reg [15:0] ev_wptr     [0:NUM_DC-1];
+`ifndef SYNTH_KINTEX_ULTRASCALE
 	reg [63:0] ev_seq_next [0:NUM_DC-1];
+`endif
 	reg [63:0] last_event_seq [0:NUM_DC-1];
 	reg [NUM_DC-1:0] ev_pend_vsync, ev_pend_hotplug, ev_pend_underflow, ev_pend_err;
 	reg [NUM_DC-1:0] ev_latch_hotplug, ev_pend_dc_err_chk;
@@ -757,10 +846,25 @@ module atg_cp_disp #(
 	reg [31:0] ev_er_fc    [0:NUM_DC-1];
 	reg [31:0] ev_er_ts_lo [0:NUM_DC-1];
 	reg [31:0] ev_er_ts_hi [0:NUM_DC-1];
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	localparam integer ERR_CODE_W = 3;
+	reg [2:0]  ev_er_payload [0:NUM_DC-1];
+	reg [NUM_DC-1:0] qstate_snap_conn;
+	reg [NUM_DC-1:0] pending_err_ev;
+	reg [2:0]  pending_err_code [0:NUM_DC-1];
+`else
+	localparam integer ERR_CODE_W = 32;
 	reg [31:0] ev_er_payload [0:NUM_DC-1];
 	reg [NUM_DC-1:0] qstate_snap_conn;
 	reg [NUM_DC-1:0] pending_err_ev;
 	reg [31:0] pending_err_code [0:NUM_DC-1];
+`endif
+	localparam [ERR_CODE_W-1:0] DISP_ERR_NONE      = 0;
+	localparam [ERR_CODE_W-1:0] DISP_ERR_SCANOUT   = 1;
+	localparam [ERR_CODE_W-1:0] DISP_ERR_FLIP_REC  = 2;
+	localparam [ERR_CODE_W-1:0] DISP_ERR_COMP_WR   = 3;
+	localparam [ERR_CODE_W-1:0] DISP_ERR_OUT_WR    = 4;
+	localparam [ERR_CODE_W-1:0] DISP_ERR_PROT_SCAN = 5;
 
 	/* Flattened per-DC vectors for @(*) combinational selector (avoids iverilog @* array warnings) */
 	wire [NUM_DC*8-1:0]      active_scanout_fmt_p;
@@ -774,7 +878,10 @@ module atg_cp_disp #(
 	wire [NUM_DC*4-1:0]      ev_enable_mask_p;
 	wire [NUM_DC*ADDR_W-1:0] ev_ring_pa_p;
 	wire [NUM_DC*16-1:0]     ev_cap_mask_p, ev_wptr_p;
-	wire [NUM_DC*64-1:0]     ev_seq_next_p, last_event_seq_p;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+	wire [NUM_DC*64-1:0]     ev_seq_next_p;
+`endif
+	wire [NUM_DC*64-1:0]     last_event_seq_p;
 	wire [NUM_DC*32-1:0]     ev_vs_fc_p, ev_vs_ts_lo_p, ev_vs_ts_hi_p;
 	wire [NUM_DC*32-1:0]     ev_hp_fc_p, ev_hp_ts_lo_p, ev_hp_ts_hi_p;
 	wire [NUM_DC*32-1:0]     ev_uf_fc_p, ev_uf_ts_lo_p, ev_uf_ts_hi_p;
@@ -784,8 +891,13 @@ module atg_cp_disp #(
 		for (gpk = 0; gpk < NUM_DC; gpk = gpk + 1) begin : g_dc_pack
 			assign active_scanout_fmt_p[gpk*8 +: 8]       = active_scanout_fmt[gpk];
 			assign active_dc_fmt_p[gpk*2 +: 2]            = active_dc_fmt[gpk];
+`ifdef SYNTH_KINTEX_ULTRASCALE
+			assign active_fb_base_p[gpk*64 +: 64]         = {{(64-ADDR_W){1'b0}}, active_fb_base[gpk], 6'd0};
+			assign active_fb_stride_p[gpk*32 +: 32]       = {active_fb_stride[gpk], 6'd0};
+`else
 			assign active_fb_base_p[gpk*64 +: 64]         = active_fb_base[gpk];
 			assign active_fb_stride_p[gpk*32 +: 32]       = active_fb_stride[gpk];
+`endif
 			assign active_cursor_base_p[gpk*64 +: 64]     = active_cursor_base[gpk];
 			assign active_cursor_pos_p[gpk*32 +: 32]      = active_cursor_pos[gpk];
 			assign last_flip_cookie_pri_p[gpk*32 +: 32]   = last_flip_cookie_pri[gpk];
@@ -805,7 +917,9 @@ module atg_cp_disp #(
 			assign ev_ring_pa_p[gpk*ADDR_W +: ADDR_W]     = ev_ring_pa[gpk];
 			assign ev_cap_mask_p[gpk*16 +: 16]            = ev_cap_mask[gpk];
 			assign ev_wptr_p[gpk*16 +: 16]                = ev_wptr[gpk];
+`ifndef SYNTH_KINTEX_ULTRASCALE
 			assign ev_seq_next_p[gpk*64 +: 64]            = ev_seq_next[gpk];
+`endif
 			assign last_event_seq_p[gpk*64 +: 64]         = last_event_seq[gpk];
 			assign ev_vs_fc_p[gpk*32 +: 32]               = ev_vs_fc[gpk];
 			assign ev_vs_ts_lo_p[gpk*32 +: 32]            = ev_vs_ts_lo[gpk];
@@ -819,7 +933,11 @@ module atg_cp_disp #(
 			assign ev_er_fc_p[gpk*32 +: 32]               = ev_er_fc[gpk];
 			assign ev_er_ts_lo_p[gpk*32 +: 32]            = ev_er_ts_lo[gpk];
 			assign ev_er_ts_hi_p[gpk*32 +: 32]            = ev_er_ts_hi[gpk];
+`ifdef SYNTH_KINTEX_ULTRASCALE
+			assign ev_er_payload_p[gpk*32 +: 32]          = {29'd0, ev_er_payload[gpk]};
+`else
 			assign ev_er_payload_p[gpk*32 +: 32]          = ev_er_payload[gpk];
+`endif
 		end
 	endgenerate
 
@@ -837,7 +955,12 @@ module atg_cp_disp #(
 	reg        cur_ev_ring_en, cur_ev_irq_en, cur_ev_ring_dma_err;
 	reg [ADDR_W-1:0] cur_ev_ring_pa;
 	reg [15:0] cur_ev_cap_mask, cur_ev_wptr;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	wire [63:0] cur_ev_seq_next;
+	reg  [63:0] cur_last_event_seq;
+`else
 	reg [63:0] cur_ev_seq_next, cur_last_event_seq;
+`endif
 	reg        cur_ev_latch_hotplug, cur_ev_pend_dc_err_chk;
 	reg        cur_dc_idle, pri_taken, pri_taken_cancel, curp_taken, curp_taken_cancel;
 	reg [31:0] cur_d_rdata, cur_frame_count, pri_frame_count, curp_frame_count, pq_frame_count, rq_frame_count;
@@ -881,7 +1004,9 @@ module atg_cp_disp #(
 		cur_ev_ring_pa           = ev_ring_pa_p[ADDR_W-1:0];
 		cur_ev_cap_mask          = ev_cap_mask_p[15:0];
 		cur_ev_wptr              = ev_wptr_p[15:0];
+`ifndef SYNTH_KINTEX_ULTRASCALE
 		cur_ev_seq_next          = ev_seq_next_p[63:0];
+`endif
 		cur_last_event_seq       = last_event_seq_p[63:0];
 		cur_ev_latch_hotplug     = ev_latch_hotplug[0];
 		cur_ev_pend_dc_err_chk   = ev_pend_dc_err_chk[0];
@@ -944,7 +1069,9 @@ module atg_cp_disp #(
 				cur_ev_ring_pa           = ev_ring_pa_p[di_c*ADDR_W +: ADDR_W];
 				cur_ev_cap_mask          = ev_cap_mask_p[di_c*16 +: 16];
 				cur_ev_wptr              = ev_wptr_p[di_c*16 +: 16];
+`ifndef SYNTH_KINTEX_ULTRASCALE
 				cur_ev_seq_next          = ev_seq_next_p[di_c*64 +: 64];
+`endif
 				cur_last_event_seq       = last_event_seq_p[di_c*64 +: 64];
 				cur_ev_latch_hotplug     = ev_latch_hotplug[di_c];
 				cur_ev_pend_dc_err_chk   = ev_pend_dc_err_chk[di_c];
@@ -1082,21 +1209,21 @@ module atg_cp_disp #(
 	reg  [ADDR_W-1:0] amb_add_a, amb_add_b;
 	wire [ADDR_W-1:0] amb_add_s;
 	wire              amb_add_co_unused;
-`ifdef SYNTH_KINTEX_ULTRASCALE
-	wire [7:0]        amb_lo_sum_w = {1'b0, amb_add_a[6:0]} + {1'b0, amb_add_b[6:0]};
-	wire [ADDR_W-8:0] amb_hi_inc_w = amb_add_a[ADDR_W-1:7] + {{(ADDR_W-8){1'b0}}, 1'b1};
-	assign amb_add_s = {amb_lo_sum_w[7] ? amb_hi_inc_w : amb_add_a[ADDR_W-1:7], amb_lo_sum_w[6:0]};
-	assign amb_add_co_unused = 1'b0;
-`else
 	am_add #(.W(ADDR_W)) u_amb_add (
 		.a(amb_add_a), .b(amb_add_b), .ci(1'b0), .s(amb_add_s), .co(amb_add_co_unused)
 	);
-`endif
 
 	wire [31:0] ev_seq_inc_lo, ev_seq_inc_hi;
 	wire        ev_seq_co_lo, ev_seq_co_hi_unused;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	/* Invariant: ev_seq_next[d] == last_event_seq[d] + 1. */
+	am_add #(.W(32)) u_ev_seq_l (.a(cur_last_event_seq[31:0]),  .b(32'd0), .ci(1'b1),         .s(ev_seq_inc_lo), .co(ev_seq_co_lo));
+	am_add #(.W(32)) u_ev_seq_h (.a(cur_last_event_seq[63:32]), .b(32'd0), .ci(ev_seq_co_lo), .s(ev_seq_inc_hi), .co(ev_seq_co_hi_unused));
+	assign cur_ev_seq_next = {ev_seq_inc_hi, ev_seq_inc_lo};
+`else
 	am_add #(.W(32)) u_ev_seq_l (.a(cur_ev_seq_next[31:0]),  .b(32'd0), .ci(1'b1),         .s(ev_seq_inc_lo), .co(ev_seq_co_lo));
 	am_add #(.W(32)) u_ev_seq_h (.a(cur_ev_seq_next[63:32]), .b(32'd0), .ci(ev_seq_co_lo), .s(ev_seq_inc_hi), .co(ev_seq_co_hi_unused));
+`endif
 
 	wire [15:0] ev_wptr_inc;
 	wire        ev_wptr_co_unused;
@@ -1113,8 +1240,13 @@ module atg_cp_disp #(
 	am_sub #(.W(16)) u_i2c_rem_sub (.a(i2c_bytes_done), .b(i2c_buf_idx), .bi(1'b0), .d(i2c_rem_bytes), .bo(i2c_rem_bo_unused));
 
 	/* 64-byte scratch buffer for AMB reads/writes */
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	reg [511:0] lb_rdata;
+	reg         lb_wbe_ev_r;
+`else
 	reg [511:0] lb_wdata, lb_rdata;
 	reg [63:0]  lb_wbe;
+`endif
 
 	/* Mode validation subtractors (0x52 SET_MODE, reading from lb_rdata) */
 	wire [31:0] md_struct_bytes = lb_rdata[31:0];
@@ -1257,7 +1389,11 @@ module atg_cp_disp #(
 	reg [2:0] amb_mode;
 	reg       amb_err_acc, amb_half_beat;
 	reg [ADDR_W-1:0] amb_cur_addr;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	reg [31:0] amb_r_dw0;
+`else
 	reg [31:0] amb_w_dw0, amb_w_dw1, amb_r_dw0;
+`endif
 	reg [3:0]  amb_byte_be;
 	reg [1:0] comp_src_kind; /* 0=ctrl, 1=reset_ctrl, 2=reset_pri/cur (none) */
 	reg [63:0] comp_lat_pa, comp_lat_val;
@@ -1265,6 +1401,17 @@ module atg_cp_disp #(
 	reg        rec_tgt_plane;
 	reg        rec_irq_en_lat;
 	reg [31:0] rec_val_lat, rec_fc_lat, rec_ts_lo_lat, rec_ts_hi_lat;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	reg [ADDR_W-1:0] rec_pa_lat;
+	reg        reset_cancel_done;
+	reg [1:0]  qmodes_idx;
+	reg [7:0]  dc_wait_cnt;
+	reg [1:0]  mode_wr_status;
+	reg [31:0] mode_wr_pclk;
+	reg [1:0]  mode_wr_id;
+	wire [31:0] mode_wr_id_w = {{31{mode_wr_id[1]}}, mode_wr_id[0]};
+	wire [31:0] mode_wr_status_w = {30'd0, mode_wr_status};
+`else
 	reg [63:0] rec_pa_lat;
 	reg        reset_cancel_done;
 	reg [2:0]  ev_cur_kind;	/* 1=VSYNC, 2=HOTPLUG, 3=UNDERFLOW, 4=DISP_ERROR */
@@ -1274,6 +1421,7 @@ module atg_cp_disp #(
 	reg [31:0] qstate_snap_ts_lo, qstate_snap_ts_hi, qstate_snap_fc;
 	reg [31:0] mode_wr_status, mode_wr_pclk, mode_wr_id;
 	reg [63:0] rst_aux_pa;
+`endif
 	reg [7:0]  set_next_flags;
 	reg [31:0] set_cur_pos_lat;
 	reg        set_cur_vis_lat;
@@ -1300,10 +1448,36 @@ module atg_cp_disp #(
 		endcase
 	end
 
-	/* Address add for Event Ring slot = cur_ev_ring_pa + {cur_ev_wptr[14:0], 5'd0} handled cleanly via dedicated wire */
-	wire [ADDR_W-1:0] ev_slot_off;
+	/* Address add for Event Ring slot = cur_ev_ring_pa + {cur_ev_wptr[14:0], 5'd0}. */
 	wire [ADDR_W-1:0] ev_slot_addr;
 	wire              ev_slot_co_unused;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	wire [ADDR_W-6:0] ev_slot_off_hi;
+	wire [ADDR_W-6:0] ev_slot_sum_hi;
+	generate
+	if (ADDR_W > 20) begin : g_ev_off_hi
+		assign ev_slot_off_hi = {{(ADDR_W-20){1'b0}}, cur_ev_wptr[14:0]};
+	end else begin : g_ev_off_lo
+		assign ev_slot_off_hi = cur_ev_wptr[ADDR_W-6:0];
+	end
+	endgenerate
+	am_add #(.W(ADDR_W-5)) u_ev_slot_add (
+		.a(cur_ev_ring_pa[ADDR_W-1:5]), .b(ev_slot_off_hi), .ci(1'b0), .s(ev_slot_sum_hi), .co(ev_slot_co_unused)
+	);
+	assign ev_slot_addr = {ev_slot_sum_hi, cur_ev_ring_pa[4:0]};
+
+	/* 64B offset helpers for QUERY_MODES (0x55): dst_pa + 64, dst_pa + 128 */
+	wire [ADDR_W-7:0] qm_off_hi = (qmodes_idx == 2'd0) ? {(ADDR_W-6){1'b0}} :
+	                              (qmodes_idx == 2'd1) ? {{(ADDR_W-7){1'b0}}, 1'b1} :
+	                                                     {{(ADDR_W-8){1'b0}}, 2'd2};
+	wire [ADDR_W-7:0] qm_blk_hi;
+	wire              qm_blk_co_unused;
+	am_add #(.W(ADDR_W-6)) u_qm_blk_add (
+		.a(ctrl_act_pa0[ADDR_W-1:6]), .b(qm_off_hi), .ci(1'b0), .s(qm_blk_hi), .co(qm_blk_co_unused)
+	);
+	wire [ADDR_W-1:0] qm_blk_addr = {qm_blk_hi, ctrl_act_pa0[5:0]};
+`else
+	wire [ADDR_W-1:0] ev_slot_off;
 	generate
 	if (ADDR_W > 20) begin : g_ev_off_hi
 		assign ev_slot_off = {{(ADDR_W-20){1'b0}}, cur_ev_wptr[14:0], 5'd0};
@@ -1324,6 +1498,7 @@ module atg_cp_disp #(
 	am_add #(.W(ADDR_W)) u_qm_blk_add (
 		.a(ctrl_act_pa0[ADDR_W-1:0]), .b(qm_off), .ci(1'b0), .s(qm_blk_addr), .co(qm_blk_co_unused)
 	);
+`endif
 
 	/* 24B Query_modes helper: returned_modes = min(max_modes, TOTAL_MODES) */
 	wire qm_arg0_nz  = (ctrl_act_arg0 != 32'd0);
@@ -1383,9 +1558,103 @@ module atg_cp_disp #(
 `endif
 
 	/* Parameter-width-safe 32B/64B AMB line adapter */
+	wire [511:0]            rsp_rdata_512;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	localparam integer LB_HALVES = LINE_BYTES / 32;
+	wire [LINE_BYTES-1:0] amb_32l_wbe_ku;
+	wire [255:0] ku_qstate_lo256 = {
+		cur_last_flip_cookie_cur,
+		cur_last_flip_cookie_pri,
+		{16'd0, 4'd0, cur_d_rdata[27:16]},
+		rec_fc_lat,
+		{14'd0, cur_ev_ring_dma_err, cur_ev_ring_en, 5'd0, cur_did_eff, cur_active_scanout_fmt},
+		{29'd0, cur_did_eff},
+		{
+			4'd0,
+			cur_has_cursor_image,
+			cur_has_image,
+			cur_flip_rec_wr_err,
+			((pri_rec_due && (pri_did_eff == cur_did_eff)) || (cur_rec_due && (curp_did_eff == cur_did_eff))),
+			((cur_dc_busy && (curp_did_eff == cur_did_eff)) || ((rq_count != 4'd0) && (rq_did_eff == cur_did_eff))),
+			((pri_dc_busy && (pri_did_eff == cur_did_eff)) || ((pq_count != 4'd0) && (pq_did_eff == cur_did_eff))),
+			(cur_d_rdata[1] || cur_underflow_sticky),
+			cur_d_rdata[28],
+			cur_cursor_visible,
+			(cur_r_enable || !cur_dc_idle),
+			cur_r_test,
+			cur_r_enable,
+			16'd0
+		},
+		32'd128
+	};
+	wire [255:0] ku_qstate_hi256 = {
+		rec_ts_hi_lat,
+		rec_ts_lo_lat,
+		cur_last_event_seq[63:32],
+		cur_last_event_seq[31:0],
+		cur_active_cursor_pos,
+		cur_has_image ? cur_active_fb_stride      : 32'd0,
+		cur_has_image ? cur_active_fb_base[63:32] : 32'd0,
+		cur_has_image ? cur_active_fb_base[31:0]  : 32'd0
+	};
+	wire [255:0] ku_qstate_m_lo256 = {
+		32'd0,
+		cur_mode_valid ? act_mode_flags                    : 32'd0,
+		cur_mode_valid ? {act_vtotal, act_vsync_end}       : 32'd0,
+		cur_mode_valid ? {act_vsync_start, act_vactive}    : 32'd0,
+		cur_mode_valid ? {act_htotal, act_hsync_end}       : 32'd0,
+		cur_mode_valid ? {act_hsync_start, act_hactive}    : 32'd0,
+		cur_mode_valid ? act_pclk_khz                      : 32'd0,
+		32'd64
+	};
+	wire [255:0] ku_qstate_m_hi256 = {
+		192'd0,
+		cur_mode_valid ? act_mode_id  : 32'hFFFF_FFFF,
+		cur_mode_valid ? act_pclk_khz : 32'd0
+	};
+	wire [255:0] ku_qm_lo256 = (qmodes_idx == 2'd0) ?
+		{192'd0, qm_ret_modes, TOTAL_MODES} :
+		{32'd0, qm_sel_w[191:0], 32'd64};
+	wire [255:0] ku_qm_hi256 = (qmodes_idx == 2'd0) ?
+		256'd0 :
+		{192'd0, qm_sel_w[223:192], qm_sel_w[31:0]};
+	wire [LINE_BYTES*8-1:0] ku_qstate_d0, ku_qstate_d1, ku_qstate_m0, ku_qstate_m1, ku_qm_d0, ku_qm_d1;
+	generate
+	if (LINE_BYTES == 64) begin : g_amb64
+		assign amb_32l_wbe_ku = lb_wbe_ev_r ?
+			(amb_cur_addr[5] ? {32'hFFFF_FF00, 32'd0} : {32'd0, 32'hFFFF_FF00}) :
+			64'hFFFF_FFFF_FFFF_FFFF;
+		assign ku_qstate_d0 = {ku_qstate_hi256, ku_qstate_lo256};
+		assign ku_qstate_d1 = {ku_qstate_hi256, ku_qstate_lo256};
+		assign ku_qstate_m0 = {ku_qstate_m_hi256, ku_qstate_m_lo256};
+		assign ku_qstate_m1 = {ku_qstate_m_hi256, ku_qstate_m_lo256};
+		assign ku_qm_d0     = {ku_qm_hi256, ku_qm_lo256};
+		assign ku_qm_d1     = {ku_qm_hi256, ku_qm_lo256};
+		assign rsp_rdata_512 = rsp_rdata;
+	end else begin : g_amb32
+		/* Capture the upper 256 bits alongside beat 0 for 32-byte AMB lines. */
+		reg [255:0] ku_hi256_r;
+		always @(posedge clk) begin
+			if ((st == ST_QSTATE_RD) && (dc_wait_cnt == 8'd0))
+				ku_hi256_r <= ku_qstate_hi256;
+			else if ((st == ST_QSTATE_WR) && (sub_step == 4'd2))
+				ku_hi256_r <= ku_qstate_m_hi256;
+			else if ((st == ST_QMODES_WR) && (sub_step == 4'd0))
+				ku_hi256_r <= ku_qm_hi256;
+		end
+		assign amb_32l_wbe_ku = lb_wbe_ev_r ? 32'hFFFF_FF00 : 32'hFFFF_FFFF;
+		assign ku_qstate_d0 = ku_qstate_lo256;
+		assign ku_qstate_d1 = ku_hi256_r;
+		assign ku_qstate_m0 = ku_qstate_m_lo256;
+		assign ku_qstate_m1 = ku_hi256_r;
+		assign ku_qm_d0     = ku_qm_lo256;
+		assign ku_qm_d1     = ku_hi256_r;
+		assign rsp_rdata_512 = {256'd0, rsp_rdata};
+	end
+	endgenerate
+`else
 	wire [LINE_BYTES*8-1:0] amb_32l_wdata;
 	wire [LINE_BYTES-1:0]   amb_32l_wbe;
-	wire [511:0]            rsp_rdata_512;
 	generate
 	if (LINE_BYTES == 64) begin : g_amb64
 		assign amb_32l_wdata = amb_half_beat ?
@@ -1401,6 +1670,7 @@ module atg_cp_disp #(
 		assign rsp_rdata_512 = {256'd0, rsp_rdata};
 	end
 	endgenerate
+`endif
 
 	/* FIXED_VGA's SET_MODE: the descriptor's line is checked as the response
 	 * arrives (no lb_rdata): INVALID_DESC for what needs no subtraction, else
@@ -1428,9 +1698,13 @@ module atg_cp_disp #(
 			amb_err_acc <= 1'b0;
 			amb_half_beat <= 1'b0;
 			amb_cur_addr <= {ADDR_W{1'b0}};
+`ifdef SYNTH_KINTEX_ULTRASCALE
+			amb_r_dw0 <= 32'd0;
+`else
 			amb_w_dw0 <= 32'd0;
 			amb_w_dw1 <= 32'd0;
 			amb_r_dw0 <= 32'd0;
+`endif
 			amb_byte_be <= 4'hF;
 
 			d_we <= {NUM_DC{1'b0}};
@@ -1453,7 +1727,9 @@ module atg_cp_disp #(
 			req_write <= 1'b0;
 			req_line <= {(ADDR_W-LINE_SHIFT){1'b0}};
 			req_be <= {LINE_BYTES{1'b0}};
+`ifndef SYNTH_KINTEX_ULTRASCALE
 			req_wdata <= {(LINE_BYTES*8){1'b0}};
+`endif
 			req_tag <= 8'd0;
 			ev_flip <= 1'b0;
 			disp_irq <= 1'b0;
@@ -1477,8 +1753,13 @@ module atg_cp_disp #(
 				flip_rec_wr_err[di] <= 1'b0;
 				active_scanout_fmt[di] <= (di == 0 && HAS_BOOT_DISP != 0) ? 8'h28 : 8'd0;
 				active_dc_fmt[di] <= 2'd0;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+				active_fb_base[di] <= {(ADDR_W-6){1'b0}};
+				active_fb_stride[di] <= 26'd0;
+`else
 				active_fb_base[di] <= 64'd0;
 				active_fb_stride[di] <= 32'd0;
+`endif
 				active_cursor_base[di] <= 64'd0;
 				active_cursor_pos[di] <= 32'd0;
 				last_flip_cookie_pri[di] <= 32'd0;
@@ -1499,18 +1780,23 @@ module atg_cp_disp #(
 				ev_ring_en[di] <= 1'b0; ev_irq_en[di] <= 1'b0; ev_ring_dma_err[di] <= 1'b0;
 				ev_enable_mask[di] <= 4'd0; ev_ring_pa[di] <= {ADDR_W{1'b0}};
 				ev_cap_mask[di] <= 16'd0; ev_wptr[di] <= 16'd0;
-				ev_seq_next[di] <= 64'd1; last_event_seq[di] <= 64'd0;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+				ev_seq_next[di] <= 64'd1;
+`endif
+				last_event_seq[di] <= 64'd0;
 				ev_pend_vsync[di] <= 1'b0; ev_pend_hotplug[di] <= 1'b0;
 				ev_pend_underflow[di] <= 1'b0; ev_pend_err[di] <= 1'b0;
 				ev_latch_hotplug[di] <= 1'b0; ev_pend_dc_err_chk[di] <= 1'b0;
+`ifndef SYNTH_KINTEX_ULTRASCALE
 				ev_vs_fc[di] <= 32'd0; ev_vs_ts_lo[di] <= 32'd0; ev_vs_ts_hi[di] <= 32'd0;
 				ev_hp_fc[di] <= 32'd0; ev_hp_ts_lo[di] <= 32'd0; ev_hp_ts_hi[di] <= 32'd0;
 				ev_uf_fc[di] <= 32'd0; ev_uf_ts_lo[di] <= 32'd0; ev_uf_ts_hi[di] <= 32'd0;
 				ev_er_fc[di] <= 32'd0; ev_er_ts_lo[di] <= 32'd0; ev_er_ts_hi[di] <= 32'd0;
-				ev_er_payload[di] <= 32'd0;
+`endif
+				ev_er_payload[di] <= DISP_ERR_NONE;
 				qstate_snap_conn[di] <= 1'b1;
 				pending_err_ev[di] <= 1'b0;
-				pending_err_code[di] <= 32'd0;
+				pending_err_code[di] <= DISP_ERR_NONE;
 			end
 
 			ctrl_busy <= 1'b0; ctrl_i2c_started <= 1'b0;
@@ -1535,6 +1821,12 @@ module atg_cp_disp #(
 			comp_lat_en <= 1'b0; comp_lat_irq <= 1'b0;
 			rec_tgt_plane <= 1'b0; rec_irq_en_lat <= 1'b0;
 			rec_val_lat <= 32'd0; rec_fc_lat <= 32'd0;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+			rec_ts_lo_lat <= 32'd0; rec_ts_hi_lat <= 32'd0; rec_pa_lat <= {ADDR_W{1'b0}};
+			reset_cancel_done <= 1'b0;
+			qmodes_idx <= 2'd0; dc_wait_cnt <= 8'd0;
+			mode_wr_status <= 2'd0; mode_wr_pclk <= 32'd0; mode_wr_id <= 2'd0;
+`else
 			rec_ts_lo_lat <= 32'd0; rec_ts_hi_lat <= 32'd0; rec_pa_lat <= 64'd0;
 			reset_cancel_done <= 1'b0;
 			ev_cur_kind <= 3'd0;
@@ -1545,6 +1837,7 @@ module atg_cp_disp #(
 			qstate_snap_fc <= 32'd0;
 			mode_wr_status <= 32'd0; mode_wr_pclk <= 32'd0; mode_wr_id <= 32'd0;
 			rst_aux_pa <= 64'd0;
+`endif
 			set_next_flags <= 8'd0;
 			set_cur_pos_lat <= 32'd0; set_cur_vis_lat <= 1'b0;
 			rst_from_active_ctrl <= 1'b0;
@@ -1563,7 +1856,11 @@ module atg_cp_disp #(
 			i2c_status_r <= 16'd0; i2c_sub_st <= 3'd0; i2c_step_id <= 3'd0; i2c_last_byte_r <= 1'b0;
 			i2c_cmd_bits <= 5'd0; i2c_tx_byte <= 8'd0;
 			i2c_is_rd_byte <= 1'b0; i2c_is_wr_data <= 1'b0; i2c_need_stop <= 1'b0;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+			lb_wbe_ev_r <= 1'b0;
+`else
 			lb_wdata <= 512'd0; lb_rdata <= 512'd0; lb_wbe <= 64'd0;
+`endif
 			fx_inv_r <= 1'b0; fx_ok_r <= 1'b0;
 			i2c_bw4 <= 1'b0; i2c_bw1 <= 1'b0;
 			i2c_bw4_a <= 6'd0; i2c_bw4_d <= 32'd0; i2c_bw1_a <= 8'd0; i2c_bw1_d <= 8'd0;
@@ -1585,8 +1882,13 @@ module atg_cp_disp #(
 							if (r_enable[di] && !has_image[di])
 								blank_clr_pend[di] <= 1'b1;
 							has_image[di] <= 1'b1;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+							active_fb_base[di] <= pri_dc_base[ADDR_W-1:6];
+							active_fb_stride[di] <= pri_dc_stride[31:6];
+`else
 							active_fb_base[di] <= pri_dc_base;
 							active_fb_stride[di] <= pri_dc_stride;
+`endif
 							active_scanout_fmt[di] <= pri_dc_fmt8;
 							active_dc_fmt[di] <= pri_dc_dcfmt;
 							if (boot_disp_active_q[di]) begin
@@ -1636,7 +1938,9 @@ module atg_cp_disp #(
 					ev_irq_en[di] <= 1'b0;
 					ev_enable_mask[di] <= 4'd0;
 					ev_wptr[di] <= 16'd0;
+`ifndef SYNTH_KINTEX_ULTRASCALE
 					ev_seq_next[di] <= 64'd1;
+`endif
 					last_event_seq[di] <= 64'd0;
 					ev_ring_dma_err[di] <= 1'b0;
 					ev_pend_vsync[di] <= 1'b0;
@@ -1661,9 +1965,11 @@ module atg_cp_disp #(
 				for (di = 0; di < NUM_DC; di = di + 1) begin
 					if (dc_ev[di*3 + 0] && ev_ring_en[di] && ev_enable_mask[di][0] && !cp_halted && !disp_reset_wait) begin
 						ev_pend_vsync[di] <= 1'b1;
+`ifndef SYNTH_KINTEX_ULTRASCALE
 						ev_vs_fc[di] <= frame_count[di*32 +: 32];
 						ev_vs_ts_lo[di] <= timestamp_lo;
 						ev_vs_ts_hi[di] <= timestamp_hi;
+`endif
 					end
 					if (dc_ev[di*3 + 2] && (cp_halted || (ev_ring_en[di] && ev_enable_mask[di][1] && !disp_reset_wait)))
 						ev_latch_hotplug[di] <= 1'b1;
@@ -1673,9 +1979,11 @@ module atg_cp_disp #(
 						pending_err_ev[di] <= 1'b0;
 						if (ev_ring_en[di] && ev_enable_mask[di][3] && !disp_reset_wait) begin
 							ev_pend_err[di] <= 1'b1;
+`ifndef SYNTH_KINTEX_ULTRASCALE
 							ev_er_fc[di] <= frame_count[di*32 +: 32];
 							ev_er_ts_lo[di] <= timestamp_lo;
 							ev_er_ts_hi[di] <= timestamp_hi;
+`endif
 							ev_er_payload[di] <= pending_err_code[di];
 						end
 					end
@@ -1711,7 +2019,11 @@ module atg_cp_disp #(
 						rec_fc_lat <= pri_rec_fc_q;
 						rec_ts_lo_lat <= pri_rec_ts_lo_q;
 						rec_ts_hi_lat <= pri_rec_ts_hi_q;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+						rec_pa_lat <= pri_dc_rec_pa[ADDR_W-1:0];
+`else
 						rec_pa_lat <= pri_dc_rec_pa;
+`endif
 						sub_step <= 4'd0;
 						amb_err_acc <= 1'b0;
 						st <= ST_REC_STEP;
@@ -1723,7 +2035,11 @@ module atg_cp_disp #(
 						rec_fc_lat <= cur_rec_fc_q;
 						rec_ts_lo_lat <= cur_rec_ts_lo_q;
 						rec_ts_hi_lat <= cur_rec_ts_hi_q;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+						rec_pa_lat <= cur_dc_rec_pa[ADDR_W-1:0];
+`else
 						rec_pa_lat <= cur_dc_rec_pa;
+`endif
 						sub_step <= 4'd0;
 						amb_err_acc <= 1'b0;
 						st <= ST_REC_STEP;
@@ -1734,11 +2050,15 @@ module atg_cp_disp #(
 						st <= ST_EV_RD_STAT;
 					end else if (any_evwr) begin
 						cur_disp_id <= evwr_did;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+						lb_wbe_ev_r <= 1'b1;
+`else
 						ev_cur_kind <= evwr_kind;
 						ev_cur_fc <= evwr_fc;
 						ev_cur_ts_lo <= evwr_ts_lo;
 						ev_cur_ts_hi <= evwr_ts_hi;
 						ev_cur_payload <= evwr_payload;
+`endif
 						for (di = 0; di < NUM_DC; di = di + 1) begin
 							if ({29'd0, evwr_did} == di) begin
 								if (evwr_kind == 3'd4)
@@ -1876,7 +2196,7 @@ module atg_cp_disp #(
 								else
 									last_flip_cookie_cur[di] <= {1'b1, cur_dc_val};
 								pending_err_ev[di] <= 1'b1;
-								pending_err_code[di] <= 32'd5;	/* GHCI_DISP_ERR_PROTECTED_SCANOUT */
+								pending_err_code[di] <= DISP_ERR_PROT_SCAN;	/* GHCI_DISP_ERR_PROTECTED_SCANOUT */
 							end
 						end
 						if (!prot_chk_is_cur) begin
@@ -1937,6 +2257,23 @@ module atg_cp_disp #(
 				req_line <= amb_cur_addr[ADDR_W-1:LINE_SHIFT];
 				req_tag <= 8'd0;
 				req_be <= {LINE_BYTES{1'b0}};
+`ifdef SYNTH_KINTEX_ULTRASCALE
+				if (amb_mode == AMB_WR_DW1 || amb_mode == AMB_WR_VAR4) begin
+					for (ii = 0; ii < NW4; ii = ii + 1) begin
+						if ({{(32-(LINE_SHIFT-2)){1'b0}}, amb_dw_lane} == ii)
+							req_be[ii*4 +: 4] <= (amb_mode == AMB_WR_VAR4) ? amb_byte_be : 4'hF;
+					end
+				end else if (amb_mode == AMB_WR_DW2) begin
+					for (ii = 0; ii < NW4; ii = ii + 1) begin
+						if ({{(32-(LINE_SHIFT-2)){1'b0}}, amb_dw_lane} == ii)
+							req_be[ii*4 +: 4] <= 4'hF;
+						if ({{(32-(LINE_SHIFT-2)){1'b0}}, amb_dw_lane[LINE_SHIFT-3:1], 1'b1} == ii)
+							req_be[ii*4 +: 4] <= 4'hF;
+					end
+				end else if (amb_mode == AMB_WR_32L) begin
+					req_be <= amb_32l_wbe_ku;
+				end
+`else
 				req_wdata <= {(LINE_BYTES*8){1'b0}};
 				if (amb_mode == AMB_WR_DW1 || amb_mode == AMB_WR_VAR4) begin
 					for (ii = 0; ii < NW4; ii = ii + 1) begin
@@ -1960,6 +2297,7 @@ module atg_cp_disp #(
 					req_wdata <= amb_32l_wdata;
 					req_be    <= amb_32l_wbe;
 				end
+`endif
 				if (req_valid && req_ready) begin
 					req_valid <= 1'b0;
 					st <= ST_AMB_RSP;
@@ -1975,12 +2313,14 @@ module atg_cp_disp #(
 						if (FIXED_VGA != 0) begin
 							fx_inv_r <= fx_rsp_inv;
 							fx_ok_r <= fx_rsp_ok;
+`ifndef SYNTH_KINTEX_ULTRASCALE
 						end else if (LINE_BYTES == 64) begin
 							lb_rdata <= rsp_rdata_512;
 						end else if (amb_half_beat) begin
 							lb_rdata[511:256] <= rsp_rdata_512[255:0];
 						end else begin
 							lb_rdata[255:0] <= rsp_rdata_512[255:0];
+`endif
 						end
 					end else if (amb_mode == AMB_RD_DW1) begin
 						for (ii = 0; ii < NW4; ii = ii + 1) begin
@@ -2055,8 +2395,10 @@ module atg_cp_disp #(
 				end else if (sub_step == 4'd1) begin
 					amb_cur_addr <= amb_add_s;	/* rec_pa + 8 */
 					amb_mode <= AMB_WR_DW2;
+`ifndef SYNTH_KINTEX_ULTRASCALE
 					amb_w_dw0 <= rec_ts_lo_lat;
 					amb_w_dw1 <= rec_ts_hi_lat;
+`endif
 					sub_step <= 4'd2;
 					ret_st <= ST_REC_STEP;
 					st <= ST_AMB_REQ;
@@ -2066,14 +2408,18 @@ module atg_cp_disp #(
 				end else if (sub_step == 4'd3) begin
 					amb_cur_addr <= amb_add_s;	/* rec_pa + 4 */
 					amb_mode <= AMB_WR_DW1;
+`ifndef SYNTH_KINTEX_ULTRASCALE
 					amb_w_dw0 <= rec_fc_lat;
+`endif
 					sub_step <= 4'd4;
 					ret_st <= ST_REC_STEP;
 					st <= ST_AMB_REQ;
 				end else if (sub_step == 4'd4) begin
 					amb_cur_addr <= rec_pa_lat[ADDR_W-1:0];	/* rec_pa + 0 LAST */
 					amb_mode <= AMB_WR_DW1;
+`ifndef SYNTH_KINTEX_ULTRASCALE
 					amb_w_dw0 <= rec_val_lat;
+`endif
 					sub_step <= 4'd5;
 					ret_st <= ST_REC_STEP;
 					st <= ST_AMB_REQ;
@@ -2087,7 +2433,7 @@ module atg_cp_disp #(
 							if ({29'd0, cur_did_eff} == di) begin
 								flip_rec_wr_err[di] <= 1'b1;
 								pending_err_ev[di] <= 1'b1;
-								pending_err_code[di] <= 32'd2;	/* FLIP_RECORD_WRITE */
+								pending_err_code[di] <= DISP_ERR_FLIP_REC;	/* FLIP_RECORD_WRITE */
 							end
 						end
 					end
@@ -2105,8 +2451,10 @@ module atg_cp_disp #(
 				if (sub_step == 4'd0) begin
 					if (comp_lat_en) begin
 						amb_mode <= AMB_WR_DW2;
+`ifndef SYNTH_KINTEX_ULTRASCALE
 						amb_w_dw0 <= comp_lat_val[31:0];
 						amb_w_dw1 <= comp_lat_val[63:32];
+`endif
 						amb_err_acc <= 1'b0;
 						sub_step <= 4'd1;
 						ret_st <= ST_COMP_STEP;
@@ -2125,7 +2473,7 @@ module atg_cp_disp #(
 						for (di = 0; di < NUM_DC; di = di + 1) begin
 							if ({29'd0, cur_did_eff} == di) begin
 								pending_err_ev[di] <= 1'b1;
-								pending_err_code[di] <= 32'd3;	/* COMP_WRITE */
+								pending_err_code[di] <= DISP_ERR_COMP_WR;	/* COMP_WRITE */
 							end
 						end
 					end
@@ -2155,9 +2503,15 @@ module atg_cp_disp #(
 					st <= ST_MODE_RD;
 				end
 				OP_DISP_QUERY_STATE: begin
+`ifdef SYNTH_KINTEX_ULTRASCALE
+					rec_ts_lo_lat <= timestamp_lo;
+					rec_ts_hi_lat <= timestamp_hi;
+					rec_fc_lat <= cur_frame_count;
+`else
 					qstate_snap_ts_lo <= timestamp_lo;
 					qstate_snap_ts_hi <= timestamp_hi;
 					qstate_snap_fc <= cur_frame_count;
+`endif
 					d_ridx <= DC_I_STATUS;
 					dc_wait_cnt <= 8'd2;
 					st <= ST_QSTATE_RD;
@@ -2226,8 +2580,13 @@ module atg_cp_disp #(
 							has_cursor_image[di] <= 1'b0;
 							cursor_visible[di] <= 1'b0;
 							mode_valid[di] <= 1'b0;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+							active_fb_base[di] <= {(ADDR_W-6){1'b0}};
+							active_fb_stride[di] <= 26'd0;
+`else
 							active_fb_base[di] <= 64'd0;
 							active_fb_stride[di] <= 32'd0;
+`endif
 							active_scanout_fmt[di] <= 8'd0;
 							active_cursor_base[di] <= 64'd0;
 							act_pclk_khz_q[di] <= 32'd0; act_hactive_q[di] <= 16'd0; act_hsync_start_q[di] <= 16'd0;
@@ -2357,7 +2716,11 @@ module atg_cp_disp #(
 							if ({29'd0, cur_did_eff} == di)
 								mode_valid[di] <= 1'b0;
 					end
+`ifdef SYNTH_KINTEX_ULTRASCALE
+					rec_pa_lat <= ctrl_act_pa0[ADDR_W-1:0];
+`else
 					rst_aux_pa <= ctrl_act_pa0;
+`endif
 					rst_from_active_ctrl <= 1'b1;
 					sub_step <= 4'd0;
 					st <= ST_RST_MODE_WR;
@@ -2400,7 +2763,11 @@ module atg_cp_disp #(
 							if ({29'd0, cur_did_eff} == di)
 								mode_valid[di] <= 1'b0;
 					end
+`ifdef SYNTH_KINTEX_ULTRASCALE
+					rec_pa_lat <= ctrl_act_pa0[ADDR_W-1:0];
+`else
 					rst_aux_pa <= ctrl_act_pa0;
+`endif
 					rst_from_active_ctrl <= 1'b1;
 					sub_step <= 4'd0;
 					st <= ST_RST_MODE_WR;
@@ -2408,32 +2775,50 @@ module atg_cp_disp #(
 					for (di = 0; di < NUM_DC; di = di + 1) begin
 						if ({29'd0, cur_did_eff} == di) begin
 							pending_err_ev[di] <= 1'b1;
-							pending_err_code[di] <= 32'd4;	/* OUTPUT_WRITE */
+							pending_err_code[di] <= DISP_ERR_OUT_WR;	/* OUTPUT_WRITE */
 						end
 					end
 					comp_lat_val <= {1'b0, 7'd1, ctrl_act_comp_v[55:0]};
 					sub_step <= 4'd0;
 					st <= ST_COMP_STEP;
 				end else if (!ctrl_act_hflags[0] && cur_r_enable) begin
+`ifdef SYNTH_KINTEX_ULTRASCALE
+					mode_wr_status <= 2'd2;	/* ENABLED */
+					mode_wr_pclk <= 32'd0;
+					mode_wr_id <= 2'd3;	/* 0xFFFF_FFFF */
+`else
 					mode_wr_status <= 32'd2;	/* ENABLED */
 					mode_wr_pclk <= 32'd0;
 					mode_wr_id <= 32'hFFFF_FFFF;
+`endif
 					comp_lat_val <= {1'b0, 7'd1, ctrl_act_comp_v[55:0]};	/* INVALID_STATE */
 					amb_err_acc <= 1'b0;
 					sub_step <= 4'd0;
 					st <= ST_MODE_WR;
 				end else if (md_invalid_desc_x) begin
+`ifdef SYNTH_KINTEX_ULTRASCALE
+					mode_wr_status <= 2'd3;	/* INVALID_DESC */
+					mode_wr_pclk <= 32'd0;
+					mode_wr_id <= 2'd3;
+`else
 					mode_wr_status <= 32'd3;	/* INVALID_DESC */
 					mode_wr_pclk <= 32'd0;
 					mode_wr_id <= 32'hFFFF_FFFF;
+`endif
 					comp_lat_val <= {1'b0, 7'd0, ctrl_act_comp_v[55:0]};
 					amb_err_acc <= 1'b0;
 					sub_step <= 4'd0;
 					st <= ST_MODE_WR;
 				end else if (!md_supported_x) begin
+`ifdef SYNTH_KINTEX_ULTRASCALE
+					mode_wr_status <= 2'd1;	/* UNSUPPORTED */
+					mode_wr_pclk <= 32'd0;
+					mode_wr_id <= 2'd3;
+`else
 					mode_wr_status <= 32'd1;	/* UNSUPPORTED */
 					mode_wr_pclk <= 32'd0;
 					mode_wr_id <= 32'hFFFF_FFFF;
+`endif
 					comp_lat_val <= {1'b0, 7'd0, ctrl_act_comp_v[55:0]};
 					amb_err_acc <= 1'b0;
 					sub_step <= 4'd0;
@@ -2449,9 +2834,15 @@ module atg_cp_disp #(
 					md_prog_vs <= md_vsync_ev;
 					md_prog_vbp <= md_vbp_ev;
 					md_prog_flags <= md_flags[1:0];
+`ifdef SYNTH_KINTEX_ULTRASCALE
+					mode_wr_status <= 2'd0;	/* OK */
+					mode_wr_pclk <= (FIXED_VGA != 0) ? VGA_PCLK_KHZ : md_pclk_khz;
+					mode_wr_id <= (FIXED_VGA != 0 || md_match0_ev) ? 2'd0 : 2'd1;
+`else
 					mode_wr_status <= 32'd0;	/* OK */
 					mode_wr_pclk <= (FIXED_VGA != 0) ? VGA_PCLK_KHZ : md_pclk_khz;
 					mode_wr_id <= (FIXED_VGA != 0 || md_match0_ev) ? 32'd0 : 32'd1;
+`endif
 					comp_lat_val <= {1'b0, 7'd0, ctrl_act_comp_v[55:0]};
 					if (!ctrl_act_hflags[0]) begin
 						for (di = 0; di < NUM_DC; di = di + 1) begin
@@ -2520,8 +2911,10 @@ module atg_cp_disp #(
 					/* Write actual_pclk_khz (+0x20) and mode_id (+0x24) first */
 					amb_cur_addr <= amb_add_s;	/* mode_pa + 0x20 */
 					amb_mode <= AMB_WR_DW2;
+`ifndef SYNTH_KINTEX_ULTRASCALE
 					amb_w_dw0 <= mode_wr_pclk;
 					amb_w_dw1 <= mode_wr_id;
+`endif
 					sub_step <= 4'd1;
 					ret_st <= ST_MODE_WR;
 					st <= ST_AMB_REQ;
@@ -2532,7 +2925,9 @@ module atg_cp_disp #(
 					/* Write status (+0x1C) LAST */
 					amb_cur_addr <= amb_add_s;	/* mode_pa + 0x1C */
 					amb_mode <= AMB_WR_DW1;
+`ifndef SYNTH_KINTEX_ULTRASCALE
 					amb_w_dw0 <= mode_wr_status;
+`endif
 					sub_step <= 4'd3;
 					ret_st <= ST_MODE_WR;
 					st <= ST_AMB_REQ;
@@ -2541,7 +2936,7 @@ module atg_cp_disp #(
 						for (di = 0; di < NUM_DC; di = di + 1) begin
 							if ({29'd0, cur_did_eff} == di) begin
 								pending_err_ev[di] <= 1'b1;
-								pending_err_code[di] <= 32'd4;	/* OUTPUT_WRITE */
+								pending_err_code[di] <= DISP_ERR_OUT_WR;	/* OUTPUT_WRITE */
 							end
 						end
 					end
@@ -2562,6 +2957,9 @@ module atg_cp_disp #(
 					amb_err_acc <= 1'b0;
 					sub_step <= 4'd0;
 					/* Pack lower 64 bytes of GhciDisplayState */
+`ifdef SYNTH_KINTEX_ULTRASCALE
+					lb_wbe_ev_r <= 1'b0;
+`else
 					lb_wdata[31:0]   <= 32'd128;	/* struct_bytes */
 					lb_wdata[63:32]  <= {
 						4'd0,
@@ -2594,6 +2992,7 @@ module atg_cp_disp #(
 					lb_wdata[479:448]<= qstate_snap_ts_lo;
 					lb_wdata[511:480]<= qstate_snap_ts_hi;
 					lb_wbe <= 64'hFFFF_FFFF_FFFF_FFFF;
+`endif
 					st <= ST_QSTATE_WR;
 				end
 			end
@@ -2615,6 +3014,9 @@ module atg_cp_disp #(
 				end else if (sub_step == 4'd2) begin
 					/* Pack upper 64 bytes: embedded GhciDisplayModeDesc */
 					amb_cur_addr <= ctrl_act_pa0[ADDR_W-1:0];
+`ifdef SYNTH_KINTEX_ULTRASCALE
+					lb_wbe_ev_r <= 1'b0;
+`else
 					lb_wdata[31:0]   <= 32'd64;
 					lb_wdata[63:32]  <= cur_mode_valid ? act_pclk_khz : 32'd0;
 					lb_wdata[95:64]  <= cur_mode_valid ? {act_hsync_start, act_hactive} : 32'd0;
@@ -2627,6 +3029,7 @@ module atg_cp_disp #(
 					lb_wdata[319:288]<= cur_mode_valid ? act_mode_id : 32'hFFFF_FFFF;
 					lb_wdata[511:320]<= 192'd0;
 					lb_wbe <= 64'hFFFF_FFFF_FFFF_FFFF;
+`endif
 					sub_step <= 4'd3;
 				end else if (sub_step == 4'd3) begin
 					/* amb_add_b for sub_step==3 -> +64, wait let's check amb_add_b! */
@@ -2648,7 +3051,7 @@ module atg_cp_disp #(
 						for (di = 0; di < NUM_DC; di = di + 1) begin
 							if ({29'd0, cur_did_eff} == di) begin
 								pending_err_ev[di] <= 1'b1;
-								pending_err_code[di] <= 32'd4;	/* OUTPUT_WRITE */
+								pending_err_code[di] <= DISP_ERR_OUT_WR;	/* OUTPUT_WRITE */
 							end
 						end
 					end
@@ -2662,6 +3065,9 @@ module atg_cp_disp #(
 			ST_QMODES_WR: begin
 				if (sub_step == 4'd0) begin
 					amb_cur_addr <= qm_blk_addr;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+					lb_wbe_ev_r <= 1'b0;
+`else
 					lb_wbe <= 64'hFFFF_FFFF_FFFF_FFFF;
 					if (qmodes_idx == 2'd0) begin
 						lb_wdata <= {448'd0, qm_ret_modes, TOTAL_MODES};
@@ -2680,6 +3086,7 @@ module atg_cp_disp #(
 							32'd64
 						};
 					end
+`endif
 					amb_mode <= AMB_WR_32L;
 					amb_half_beat <= 1'b0;
 					sub_step <= (LINE_BYTES == 64) ? 4'd2 : 4'd1;
@@ -2702,7 +3109,7 @@ module atg_cp_disp #(
 							for (di = 0; di < NUM_DC; di = di + 1) begin
 								if ({29'd0, cur_did_eff} == di) begin
 									pending_err_ev[di] <= 1'b1;
-									pending_err_code[di] <= 32'd4;	/* OUTPUT_WRITE */
+									pending_err_code[di] <= DISP_ERR_OUT_WR;	/* OUTPUT_WRITE */
 								end
 							end
 						end
@@ -2725,9 +3132,11 @@ module atg_cp_disp #(
 								ev_latch_hotplug[di] <= 1'b0;
 								if (ev_ring_en[di] && ev_enable_mask[di][1]) begin
 									ev_pend_hotplug[di] <= 1'b1;
+`ifndef SYNTH_KINTEX_ULTRASCALE
 									ev_hp_fc[di] <= cur_frame_count;
 									ev_hp_ts_lo[di] <= timestamp_lo;
 									ev_hp_ts_hi[di] <= timestamp_hi;
+`endif
 								end
 							end
 							if (ev_pend_dc_err_chk[di]) begin
@@ -2735,19 +3144,23 @@ module atg_cp_disp #(
 								if (cur_d_rdata[3]) begin
 									if (ev_ring_en[di] && ev_enable_mask[di][3]) begin
 										ev_pend_err[di] <= 1'b1;
+`ifndef SYNTH_KINTEX_ULTRASCALE
 										ev_er_fc[di] <= cur_frame_count;
 										ev_er_ts_lo[di] <= timestamp_lo;
 										ev_er_ts_hi[di] <= timestamp_hi;
-										ev_er_payload[di] <= 32'd1;	/* SCANOUT_READ */
+`endif
+										ev_er_payload[di] <= DISP_ERR_SCANOUT;	/* SCANOUT_READ */
 									end
 								end
 								if (cur_d_rdata[1]) begin
 									underflow_sticky[di] <= 1'b1;
 									if (ev_ring_en[di] && ev_enable_mask[di][2] && !cp_faulted) begin
 										ev_pend_underflow[di] <= 1'b1;
+`ifndef SYNTH_KINTEX_ULTRASCALE
 										ev_uf_fc[di] <= cur_frame_count;
 										ev_uf_ts_lo[di] <= timestamp_lo;
 										ev_uf_ts_hi[di] <= timestamp_hi;
+`endif
 									end
 								end
 							end
@@ -2767,6 +3180,7 @@ module atg_cp_disp #(
 					/* Beat 1: +0x08..+0x1F (24B) BEFORE seq */
 					amb_cur_addr <= ev_slot_addr;
 					amb_err_acc <= 1'b0;
+`ifndef SYNTH_KINTEX_ULTRASCALE
 					lb_wdata[255:0] <= {
 						ev_cur_payload,
 						ev_cur_fc,
@@ -2777,6 +3191,7 @@ module atg_cp_disp #(
 						64'd0
 					};
 					lb_wbe[31:0] <= 32'hFFFF_FF00;
+`endif
 					amb_mode <= AMB_WR_32L;
 					amb_half_beat <= (LINE_BYTES == 64) ? 1'b1 : 1'b0;
 					sub_step <= 4'd1;
@@ -2785,8 +3200,10 @@ module atg_cp_disp #(
 				end else if (sub_step == 4'd1) begin
 					/* Beat 2: +0x00..+0x07 (seq) LAST */
 					amb_mode <= AMB_WR_DW2;
+`ifndef SYNTH_KINTEX_ULTRASCALE
 					amb_w_dw0 <= cur_ev_seq_next[31:0];
 					amb_w_dw1 <= cur_ev_seq_next[63:32];
+`endif
 					sub_step <= 4'd2;
 					ret_st <= ST_EV_WR;
 					st <= ST_AMB_REQ;
@@ -2802,7 +3219,9 @@ module atg_cp_disp #(
 						for (di = 0; di < NUM_DC; di = di + 1) begin
 							if ({29'd0, cur_did_eff} == di) begin
 								last_event_seq[di] <= cur_ev_seq_next;
+`ifndef SYNTH_KINTEX_ULTRASCALE
 								ev_seq_next[di] <= {ev_seq_inc_hi, ev_seq_inc_lo};
+`endif
 								ev_wptr[di] <= ev_wptr_inc & cur_ev_cap_mask;
 							end
 						end
@@ -2818,7 +3237,11 @@ module atg_cp_disp #(
 				if (HAS_I2C == 0) begin
 					st <= ST_IDLE;
 				end else if (disp_reset_wait) begin
+`ifdef SYNTH_KINTEX_ULTRASCALE
+					rec_pa_lat <= ctrl_act_pa0[ADDR_W-1:0];
+`else
 					rst_aux_pa <= ctrl_act_pa0;
+`endif
 					rst_from_active_ctrl <= 1'b1;
 					sub_step <= 4'd0;
 					st <= ST_RST_I2C_WR;
@@ -3011,7 +3434,9 @@ module atg_cp_disp #(
 					sub_step <= 4'd1;
 				end else if (sub_step == 4'd1) begin
 					amb_mode <= AMB_WR_VAR4;
+`ifndef SYNTH_KINTEX_ULTRASCALE
 					amb_w_dw0 <= i2c_rd4;
+`endif
 					if (i2c_rem_bytes >= 16'd4)
 						amb_byte_be <= 4'b1111;
 					else if (i2c_rem_bytes == 16'd3)
@@ -3046,7 +3471,9 @@ module atg_cp_disp #(
 				if (sub_step == 4'd0) begin
 					amb_cur_addr <= ctrl_act_pa0[ADDR_W-1:0];
 					amb_mode <= AMB_WR_DW1;
+`ifndef SYNTH_KINTEX_ULTRASCALE
 					amb_w_dw0 <= {i2c_bytes_done, i2c_status_r};
+`endif
 					sub_step <= 4'd1;
 					ret_st <= ST_I2C_HDR_WR;
 					st <= ST_AMB_REQ;
@@ -3055,7 +3482,7 @@ module atg_cp_disp #(
 						for (di = 0; di < NUM_DC; di = di + 1) begin
 							if ({29'd0, cur_did_eff} == di) begin
 								pending_err_ev[di] <= 1'b1;
-								pending_err_code[di] <= 32'd4;	/* OUTPUT_WRITE */
+								pending_err_code[di] <= DISP_ERR_OUT_WR;	/* OUTPUT_WRITE */
 							end
 						end
 					end
@@ -3082,12 +3509,20 @@ module atg_cp_disp #(
 								if ({29'd0, ctrl_did_eff} == di)
 									mode_valid[di] <= 1'b0;
 						end
+`ifdef SYNTH_KINTEX_ULTRASCALE
+						rec_pa_lat <= ctrl_act_pa0[ADDR_W-1:0];
+`else
 						rst_aux_pa <= ctrl_act_pa0;
+`endif
 						rst_from_active_ctrl <= 1'b1;
 						sub_step <= 4'd0;
 						st <= ST_RST_MODE_WR;
-					end else if (ctrl_act_op == OP_DISP_I2C_XFER) begin
+					end else if ((HAS_I2C != 0) && (ctrl_act_op == OP_DISP_I2C_XFER)) begin
+`ifdef SYNTH_KINTEX_ULTRASCALE
+						rec_pa_lat <= ctrl_act_pa0[ADDR_W-1:0];
+`else
 						rst_aux_pa <= ctrl_act_pa0;
+`endif
 						rst_from_active_ctrl <= 1'b1;
 						sub_step <= 4'd0;
 						st <= ST_RST_I2C_WR;
@@ -3104,12 +3539,20 @@ module atg_cp_disp #(
 					comp_lat_val <= (cq_op_h == OP_DISP_EVENT_SETUP) ?
 						64'h8000_0000_0000_0000 : (cq_comp_v_h | 64'h8000_0000_0000_0000);
 					if (cq_op_h == OP_DISP_SET_MODE) begin
+`ifdef SYNTH_KINTEX_ULTRASCALE
+						rec_pa_lat <= cq_pa0_h[ADDR_W-1:0];
+`else
 						rst_aux_pa <= cq_pa0_h;
+`endif
 						rst_from_active_ctrl <= 1'b0;
 						sub_step <= 4'd0;
 						st <= ST_RST_MODE_WR;
-					end else if (cq_op_h == OP_DISP_I2C_XFER) begin
+					end else if ((HAS_I2C != 0) && (cq_op_h == OP_DISP_I2C_XFER)) begin
+`ifdef SYNTH_KINTEX_ULTRASCALE
+						rec_pa_lat <= cq_pa0_h[ADDR_W-1:0];
+`else
 						rst_aux_pa <= cq_pa0_h;
+`endif
 						rst_from_active_ctrl <= 1'b0;
 						sub_step <= 4'd0;
 						st <= ST_RST_I2C_WR;
@@ -3128,7 +3571,11 @@ module atg_cp_disp #(
 						rec_fc_lat <= pq_frame_count;
 						rec_ts_lo_lat <= timestamp_lo;
 						rec_ts_hi_lat <= timestamp_hi;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+						rec_pa_lat <= pq_rec_pa_h[ADDR_W-1:0];
+`else
 						rec_pa_lat <= pq_rec_pa_h;
+`endif
 						amb_err_acc <= 1'b0;
 						sub_step <= 4'd0;
 						st <= ST_RST_FLIP_WR;
@@ -3145,7 +3592,11 @@ module atg_cp_disp #(
 							rec_fc_lat <= rq_frame_count;
 							rec_ts_lo_lat <= timestamp_lo;
 							rec_ts_hi_lat <= timestamp_hi;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+							rec_pa_lat <= rq_rec_pa_h[ADDR_W-1:0];
+`else
 							rec_pa_lat <= rq_rec_pa_h;
+`endif
 							amb_err_acc <= 1'b0;
 							sub_step <= 4'd0;
 							st <= ST_RST_FLIP_WR;
@@ -3164,8 +3615,10 @@ module atg_cp_disp #(
 				end else if (sub_step == 4'd1) begin
 					amb_cur_addr <= amb_add_s;	/* +8 */
 					amb_mode <= AMB_WR_DW2;
+`ifndef SYNTH_KINTEX_ULTRASCALE
 					amb_w_dw0 <= rec_ts_lo_lat;
 					amb_w_dw1 <= rec_ts_hi_lat;
+`endif
 					sub_step <= 4'd2;
 					ret_st <= ST_RST_FLIP_WR;
 					st <= ST_AMB_REQ;
@@ -3175,14 +3628,18 @@ module atg_cp_disp #(
 				end else if (sub_step == 4'd3) begin
 					amb_cur_addr <= amb_add_s;	/* +4 */
 					amb_mode <= AMB_WR_DW1;
+`ifndef SYNTH_KINTEX_ULTRASCALE
 					amb_w_dw0 <= rec_fc_lat;
+`endif
 					sub_step <= 4'd4;
 					ret_st <= ST_RST_FLIP_WR;
 					st <= ST_AMB_REQ;
 				end else if (sub_step == 4'd4) begin
 					amb_cur_addr <= rec_pa_lat[ADDR_W-1:0];	/* +0 LAST */
 					amb_mode <= AMB_WR_DW1;
+`ifndef SYNTH_KINTEX_ULTRASCALE
 					amb_w_dw0 <= rec_val_lat;
+`endif
 					sub_step <= 4'd5;
 					ret_st <= ST_RST_FLIP_WR;
 					st <= ST_AMB_REQ;
@@ -3202,12 +3659,18 @@ module atg_cp_disp #(
 
 			ST_RST_MODE_WR: begin
 				if (sub_step == 4'd0) begin
+`ifdef SYNTH_KINTEX_ULTRASCALE
+					amb_cur_addr <= rec_pa_lat[ADDR_W-1:0];
+`else
 					amb_cur_addr <= rst_aux_pa[ADDR_W-1:0];
+`endif
 					sub_step <= 4'd1;
 				end else if (sub_step == 4'd1) begin
 					amb_cur_addr <= amb_add_s;	/* +0x1C */
 					amb_mode <= AMB_WR_DW1;
+`ifndef SYNTH_KINTEX_ULTRASCALE
 					amb_w_dw0 <= 32'd4;		/* CANCELLED */
+`endif
 					sub_step <= 4'd2;
 					ret_st <= ST_RST_MODE_WR;
 					st <= ST_AMB_REQ;
@@ -3223,10 +3686,18 @@ module atg_cp_disp #(
 			end
 
 			ST_RST_I2C_WR: begin
-				if (sub_step == 4'd0) begin
+				if (HAS_I2C == 0) begin
+					st <= ST_IDLE;
+				end else if (sub_step == 4'd0) begin
+`ifdef SYNTH_KINTEX_ULTRASCALE
+					amb_cur_addr <= rec_pa_lat[ADDR_W-1:0];
+`else
 					amb_cur_addr <= rst_aux_pa[ADDR_W-1:0];
+`endif
 					amb_mode <= AMB_WR_DW1;
+`ifndef SYNTH_KINTEX_ULTRASCALE
 					amb_w_dw0 <= 32'd4;		/* status=4 CANCELLED, bytes_done=0 */
+`endif
 					sub_step <= 4'd1;
 					ret_st <= ST_RST_I2C_WR;
 					st <= ST_AMB_REQ;
@@ -3283,6 +3754,124 @@ module atg_cp_disp #(
 		end
 	end
 
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	/* Write-before-read datapath registers without async reset. */
+	integer dp_i;
+	always @(posedge clk) begin
+		for (dp_i = 0; dp_i < NUM_DC; dp_i = dp_i + 1) begin
+			if (!disp_reset_pulse && !cp_faulted && dc_ev[dp_i*3 + 0] &&
+			    ev_ring_en[dp_i] && ev_enable_mask[dp_i][0] && !cp_halted && !disp_reset_wait) begin
+				ev_vs_fc[dp_i]    <= frame_count[dp_i*32 +: 32];
+				ev_vs_ts_lo[dp_i] <= timestamp_lo;
+				ev_vs_ts_hi[dp_i] <= timestamp_hi;
+			end
+			if ((st == ST_EV_RD_STAT) && (dc_wait_cnt == 8'd0) && ({29'd0, cur_did_eff} == dp_i) &&
+			    ev_latch_hotplug[dp_i] && ev_ring_en[dp_i] && ev_enable_mask[dp_i][1]) begin
+				ev_hp_fc[dp_i]    <= cur_frame_count;
+				ev_hp_ts_lo[dp_i] <= timestamp_lo;
+				ev_hp_ts_hi[dp_i] <= timestamp_hi;
+			end
+			if ((st == ST_EV_RD_STAT) && (dc_wait_cnt == 8'd0) && ({29'd0, cur_did_eff} == dp_i) &&
+			    ev_pend_dc_err_chk[dp_i] && cur_d_rdata[1] && ev_ring_en[dp_i] && ev_enable_mask[dp_i][2] && !cp_faulted) begin
+				ev_uf_fc[dp_i]    <= cur_frame_count;
+				ev_uf_ts_lo[dp_i] <= timestamp_lo;
+				ev_uf_ts_hi[dp_i] <= timestamp_hi;
+			end
+			if ((st == ST_EV_RD_STAT) && (dc_wait_cnt == 8'd0) && ({29'd0, cur_did_eff} == dp_i) &&
+			    ev_pend_dc_err_chk[dp_i] && cur_d_rdata[3] && ev_ring_en[dp_i] && ev_enable_mask[dp_i][3]) begin
+				ev_er_fc[dp_i]    <= cur_frame_count;
+				ev_er_ts_lo[dp_i] <= timestamp_lo;
+				ev_er_ts_hi[dp_i] <= timestamp_hi;
+			end else if (!disp_reset_pulse && !cp_faulted && pending_err_ev[dp_i] &&
+			    ev_ring_en[dp_i] && ev_enable_mask[dp_i][3] && !disp_reset_wait) begin
+				ev_er_fc[dp_i]    <= frame_count[dp_i*32 +: 32];
+				ev_er_ts_lo[dp_i] <= timestamp_lo;
+				ev_er_ts_hi[dp_i] <= timestamp_hi;
+			end
+		end
+		if ((st == ST_AMB_RSP) && rsp_valid && (amb_mode == AMB_RD_32L) && (FIXED_VGA == 0)) begin
+			if (LINE_BYTES == 64)
+				lb_rdata <= rsp_rdata_512;
+			else if (amb_half_beat)
+				lb_rdata[511:256] <= rsp_rdata_512[255:0];
+			else
+				lb_rdata[255:0] <= rsp_rdata_512[255:0];
+		end
+		case (st)
+		ST_IDLE: begin
+			if (st_idle_ready && !st_idle_i2c_fin && !st_idle_rec && !st_idle_evchk && st_idle_evwr) begin
+				req_wdata <= {LB_HALVES{
+					evwr_payload,
+					evwr_fc,
+					{29'd0, (NUM_DC == 1) ? 3'd0 : evwr_did},
+					{29'd0, evwr_kind},
+					evwr_ts_hi,
+					evwr_ts_lo,
+					64'd0
+				}};
+			end
+		end
+		ST_REC_STEP, ST_RST_FLIP_WR: begin
+			if (sub_step == 4'd1)
+				req_wdata <= {(NW4/2){rec_ts_hi_lat, rec_ts_lo_lat}};
+			else if (sub_step == 4'd3)
+				req_wdata <= {NW4{rec_fc_lat}};
+			else if (sub_step == 4'd4)
+				req_wdata <= {NW4{rec_val_lat}};
+		end
+		ST_COMP_STEP: begin
+			if ((sub_step == 4'd0) && comp_lat_en)
+				req_wdata <= {(NW4/2){comp_lat_val[63:32], comp_lat_val[31:0]}};
+		end
+		ST_MODE_WR: begin
+			if (sub_step == 4'd0)
+				req_wdata <= {(NW4/2){mode_wr_id_w, mode_wr_pclk}};
+			else if (sub_step == 4'd2)
+				req_wdata <= {NW4{mode_wr_status_w}};
+		end
+		ST_QSTATE_RD: begin
+			if (dc_wait_cnt == 8'd0)
+				req_wdata <= ku_qstate_d0;
+		end
+		ST_QSTATE_WR: begin
+			if (sub_step == 4'd1)
+				req_wdata <= ku_qstate_d1;
+			else if (sub_step == 4'd2)
+				req_wdata <= ku_qstate_m0;
+			else if (sub_step == 4'd4)
+				req_wdata <= ku_qstate_m1;
+		end
+		ST_QMODES_WR: begin
+			if (sub_step == 4'd0)
+				req_wdata <= ku_qm_d0;
+			else if (sub_step == 4'd1)
+				req_wdata <= ku_qm_d1;
+		end
+		ST_EV_WR: begin
+			if (sub_step == 4'd1)
+				req_wdata <= {(NW4/2){cur_ev_seq_next[63:32], cur_ev_seq_next[31:0]}};
+		end
+		ST_I2C_DMA_WR: begin
+			if ((HAS_I2C != 0) && (sub_step == 4'd1))
+				req_wdata <= {NW4{i2c_rd4}};
+		end
+		ST_I2C_HDR_WR: begin
+			if ((HAS_I2C != 0) && (sub_step == 4'd0))
+				req_wdata <= {NW4{i2c_bytes_done, i2c_status_r}};
+		end
+		ST_RST_MODE_WR: begin
+			if (sub_step == 4'd1)
+				req_wdata <= {NW4{32'd4}};
+		end
+		ST_RST_I2C_WR: begin
+			if ((HAS_I2C != 0) && (sub_step == 4'd0))
+				req_wdata <= {NW4{32'd4}};
+		end
+		default: ;
+		endcase
+	end
+`endif
+
 	/* Resetless LUTRAM writes for DSQ arrays */
 	wire [63:0] cq_pa0_w =
 		(dec_op == OP_DISP_SET) ? 64'd0 :
@@ -3300,6 +3889,73 @@ module atg_cp_disp #(
 		(dec_op == OP_DISP_I2C_XFER) ? {pkt_dw[9], pkt_dw[8]} :
 		{pkt_dw[8], pkt_dw[7]};
 
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	wire [31:0] cq_arg0_enq_w = (dec_op == OP_DISP_I2C_XFER) ? pkt_dw[2] : pkt_dw[4];
+	wire [CQ_ARG0_W-1:0] cq_arg0_ku_w;
+	wire [63:0] pq_base_enq_w   = {pkt_dw[3], pkt_dw[2]};
+	wire [63:0] pq_rec_pa_enq_w = {pkt_dw[9], pkt_dw[8]};
+
+	generate
+	if (HAS_I2C != 0) begin : g_cq_arg1_ram
+		assign cq_arg0_ku_w = {|cq_arg0_enq_w[31:24], cq_arg0_enq_w[23:0]};
+		(* ram_style = "distributed" *) reg [15:0] cq_arg1_ram [0:DSQ_HI];
+		integer qi1;
+		initial begin
+			for (qi1 = 0; qi1 <= DSQ_HI; qi1 = qi1 + 1)
+				cq_arg1_ram[qi1] = 16'd0;
+		end
+		always @(posedge clk) begin
+			if (do_enq && enq_is_ctl)
+				cq_arg1_ram[cq_tail] <= pkt_dw[3][15:0];
+		end
+		assign cq_arg1_h = {16'd0, cq_arg1_ram[cq_head]};
+	end else begin : g_no_cq_arg1_ram
+		assign cq_arg0_ku_w = {|cq_arg0_enq_w[31:21], cq_arg0_enq_w[20:0]};
+		assign cq_arg1_h = 32'd0;
+	end
+	endgenerate
+
+	always @(posedge clk) begin
+		if (do_enq && enq_is_ctl) begin
+			cq_ram[cq_tail] <= {
+				pkt_dw[1][2:0],
+				cq_arg0_ku_w,
+				cq_comp_v_w[55:0],
+				cq_comp_pa_w[ADDR_W-1:0],
+				cq_pa0_w[ADDR_W-1:0],
+				{dec_hflags[9:8], dec_hflags[2:0]},
+				enq_seq,
+				dec_op[2:0]
+			};
+		end
+		if (do_enq && enq_is_pri) begin
+			pq_ram[pq_tail] <= {
+				pkt_dw[1][2:0],
+				submit_epoch,
+				pq_rec_pa_enq_w[ADDR_W-1:3],
+				pkt_dw[7][30:0],
+				pkt_dw[6][5:0],
+				dec_f_fmt_map[1:0],
+				pkt_dw[5][7:0],
+				pkt_dw[4][31:6],
+				pq_base_enq_w[ADDR_W-1:6],
+				enq_seq
+			};
+		end
+		if ((HAS_CURSOR != 0) && do_enq && enq_is_cur) begin
+			rq_ram[rq_tail] <= {
+				pkt_dw[1][2:0],
+				submit_epoch,
+				{pkt_dw[9], pkt_dw[8]},
+				pkt_dw[7][30:0],
+				((dec_op == OP_DISP_SET_CURSOR) ? {5'd0, pkt_dw[3][0]} : pkt_dw[6][5:0]),
+				((dec_op == OP_DISP_SET_CURSOR) ? {32'd0, pkt_dw[2]} : {pkt_dw[3], pkt_dw[2]}),
+				enq_seq,
+				(dec_op == OP_DISP_SET_CURSOR)
+			};
+		end
+	end
+`else
 	always @(posedge clk) begin
 		if (do_enq && enq_is_ctl) begin
 			cq_ram[cq_tail] <= {
@@ -3341,6 +3997,7 @@ module atg_cp_disp #(
 			};
 		end
 	end
+`endif
 
 	generate
 	if (HAS_I2C != 0) begin : g_i2c_buf
@@ -3370,6 +4027,18 @@ module atg_cp_disp #(
 	end
 	endgenerate
 
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	wire unused_ku_disp = &{1'b0, cq_pa0_w, cq_comp_pa_w, cq_comp_v_w, pq_base_enq_w, pq_rec_pa_enq_w,
+		pri_dc_base, pri_dc_stride, pri_dc_rec_pa, cur_dc_rec_pa, pq_rec_pa_h, rq_rec_pa_h,
+		ctrl_act_pa0, cq_pa0_h, comp_lat_pa[63:32], ctrl_act_hflags, ctrl_act_arg1[31:16]};
+	wire unused_ok = &{1'b0, lc_state, seq_tag, aperture_base, aperture_limit, LOCAL_BASE, LOCAL_BYTES,
+		dc_pending, rsp_write, rsp_tag, amb_add_co_unused, pq_epoch_bo_unused, ev_seq_co_hi_unused,
+		ev_wptr_co_unused, i2c_inc_co0_unused, i2c_inc_co1_unused, i2c_rem_bo_unused,
+		ev_slot_co_unused, qm_blk_co_unused, disp_hdr[15:8], cur_d_rdata[31:29], cur_d_rdata[15:8],
+		pq_epoch_diff[30:0], lb_rdata[319:224], m_tbl0[223:192], m_tbl1[223:192],
+		set_next_flags[7:3], prot_chk_ready, prot_chk_hit,
+		cur_ev_latch_hotplug, cur_ev_ring_en, unused_ku_disp};
+`else
 	wire unused_ok = &{1'b0, lc_state, seq_tag, aperture_base, aperture_limit, LOCAL_BASE, LOCAL_BYTES,
 		dc_pending, rsp_write, rsp_tag, amb_add_co_unused, pq_epoch_bo_unused, ev_seq_co_hi_unused,
 		ev_wptr_co_unused, i2c_inc_co0_unused, i2c_inc_co1_unused, i2c_rem_bo_unused,
@@ -3378,6 +4047,7 @@ module atg_cp_disp #(
 		comp_lat_pa[63:32], rec_pa_lat[63:32], rst_aux_pa[63:32], ctrl_act_hflags,
 		ctrl_act_arg1[31:16], set_next_flags[7:3], prot_chk_ready, prot_chk_hit,
 		cur_ev_latch_hotplug, cur_ev_ring_en};
+`endif
 
 	/* FIXED_VGA needs the shape it was cut for: 64-byte lines, one plane, no
 	 * I2C, no boot display, no RGB565, the board's modes.  Another shape does
