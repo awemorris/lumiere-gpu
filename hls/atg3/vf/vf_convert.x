@@ -5,8 +5,10 @@
 
 // Vertex formats: size, component count, and conversion to register values.
 //
-// The formats are exactly those that ghci-1.1.md section 8.5.1 lists with
-// VERTEX.  0x05 (A2B10G10R10_UINT) and the SRGB formats are not among them.
+// The layouts, the VERTEX column and the arithmetic are those of the format
+// block (fmt/).  The formats are exactly those that ghci-1.1.md section 8.5.1
+// lists with VERTEX.  0x05 (A2B10G10R10_UINT) and the SRGB formats are not among
+// them.
 //
 // Conversion rules: section 12.10.3, "Conversion".
 //
@@ -15,7 +17,8 @@
 // register order).
 
 import common.fmt_num;
-import common.ghci_format;
+import fmt.fmt_table;
+import fmt.fmt_unpack;
 
 pub struct VertexFormatInfo {
     supported: u1,
@@ -24,42 +27,17 @@ pub struct VertexFormatInfo {
     integer: u1,  // UINT or SINT; selects the default of component 3.
 }
 
-const F = u1:0;
-const I = u1:1;
-
-fn info(bytes: u5, components: u3, integer: u1) -> VertexFormatInfo {
-    VertexFormatInfo { supported: u1:1, bytes, components, integer }
-}
-
 pub fn vertex_format_info(format: u8) -> VertexFormatInfo {
-    match format {
-        ghci_format::A2B10G10R10_UNORM_P32 => info(u5:4, u3:4, F),
-        ghci_format::B10G11R11_UFLOAT_P32 => info(u5:4, u3:3, F),
-        ghci_format::R8_UNORM | ghci_format::R8_SNORM => info(u5:1, u3:1, F),
-        ghci_format::R8_UINT | ghci_format::R8_SINT => info(u5:1, u3:1, I),
-        ghci_format::R8G8_UNORM | ghci_format::R8G8_SNORM => info(u5:2, u3:2, F),
-        ghci_format::R8G8_UINT | ghci_format::R8G8_SINT => info(u5:2, u3:2, I),
-        ghci_format::R8G8B8A8_UNORM | ghci_format::R8G8B8A8_SNORM => info(u5:4, u3:4, F),
-        ghci_format::R8G8B8A8_UINT | ghci_format::R8G8B8A8_SINT => info(u5:4, u3:4, I),
-        ghci_format::B8G8R8A8_UNORM => info(u5:4, u3:4, F),
-        ghci_format::R16_UNORM | ghci_format::R16_SNORM | ghci_format::R16_SFLOAT => info(
-            u5:2, u3:1, F),
-        ghci_format::R16_UINT | ghci_format::R16_SINT => info(u5:2, u3:1, I),
-        ghci_format::R16G16_UNORM | ghci_format::R16G16_SNORM | ghci_format::R16G16_SFLOAT => info(
-            u5:4, u3:2, F),
-        ghci_format::R16G16_UINT | ghci_format::R16G16_SINT => info(u5:4, u3:2, I),
-        ghci_format::R16G16B16A16_UNORM | ghci_format::R16G16B16A16_SNORM |
-        ghci_format::R16G16B16A16_SFLOAT => info(u5:8, u3:4, F),
-        ghci_format::R16G16B16A16_UINT | ghci_format::R16G16B16A16_SINT => info(u5:8, u3:4, I),
-        ghci_format::R32_SFLOAT => info(u5:4, u3:1, F),
-        ghci_format::R32_UINT | ghci_format::R32_SINT => info(u5:4, u3:1, I),
-        ghci_format::R32G32_SFLOAT => info(u5:8, u3:2, F),
-        ghci_format::R32G32_UINT | ghci_format::R32G32_SINT => info(u5:8, u3:2, I),
-        ghci_format::R32G32B32_SFLOAT => info(u5:12, u3:3, F),
-        ghci_format::R32G32B32_UINT | ghci_format::R32G32B32_SINT => info(u5:12, u3:3, I),
-        ghci_format::R32G32B32A32_SFLOAT => info(u5:16, u3:4, F),
-        ghci_format::R32G32B32A32_UINT | ghci_format::R32G32B32A32_SINT => info(u5:16, u3:4, I),
-        _ => zero!<VertexFormatInfo>(),
+    let table = fmt_table::format_info(format);
+    if fmt_table::table_uses(format).vertex == u1:1 {
+        VertexFormatInfo {
+            supported: u1:1,
+            bytes: table.bytes,
+            components: fmt_table::component_count(table),
+            integer: fmt_table::is_integer(table) as u1,
+        }
+    } else {
+        zero!<VertexFormatInfo>()
     }
 }
 
@@ -75,68 +53,26 @@ pub fn out_of_range_value(format: u8) -> u32[4] {
 // 12.10.3, "Formats without VERTEX_BUFFER").  The 1 is a float for every format.
 pub const NOT_FETCHABLE_VALUE = u32[4]:[u32:0, u32:0, u32:0, fmt_num::F32_ONE];
 
-fn convert8(kind: ghci_format::NumericType, c: u8) -> u32 {
-    match kind {
-        ghci_format::NumericType::UNORM => fmt_num::unorm_to_f32(c),
-        ghci_format::NumericType::SNORM => fmt_num::snorm_to_f32(c),
-        ghci_format::NumericType::SINT => c as s8 as s32 as u32,
-        _ => c as u32,
-    }
-}
-
-fn convert16(kind: ghci_format::NumericType, c: u16) -> u32 {
-    match kind {
-        ghci_format::NumericType::UNORM => fmt_num::unorm_to_f32(c),
-        ghci_format::NumericType::SNORM => fmt_num::snorm_to_f32(c),
-        ghci_format::NumericType::SINT => c as s16 as s32 as u32,
-        ghci_format::NumericType::FLOAT => fmt_num::half_to_f32(c),
-        _ => c as u32,
-    }
-}
-
 // Converts one element.  `raw` holds the bytes of the element, the byte at the
 // lowest address in raw[7:0]; bits past the element are ignored.  Components
 // that the format does not have are 0.
 pub fn convert_vertex(format: u8, raw: uN[128]) -> u32[4] {
-    let word = raw as u32;
-    let kind = ghci_format::array_numeric_type(format);
-    let values = if format == ghci_format::A2B10G10R10_UNORM_P32 {
-        u32[4]:[
-            fmt_num::unorm_to_f32(word[0:10]), fmt_num::unorm_to_f32(word[10:20]),
-            fmt_num::unorm_to_f32(word[20:30]), fmt_num::unorm_to_f32(word[30:32]),
-        ]
-    } else if format == ghci_format::B10G11R11_UFLOAT_P32 {
-        u32[4]:[
-            fmt_num::ufloat11_to_f32(word[0:11]), fmt_num::ufloat11_to_f32(word[11:22]),
-            fmt_num::ufloat10_to_f32(word[22:32]), u32:0,
-        ]
-    } else if format == ghci_format::B8G8R8A8_UNORM {
-        u32[4]:[
-            convert8(kind, raw[16:24]), convert8(kind, raw[8:16]), convert8(kind, raw[0:8]),
-            convert8(kind, raw[24:32]),
-        ]
-    } else if format < u8:0x30 {
-        u32[4]:[
-            convert8(kind, raw[0:8]), convert8(kind, raw[8:16]), convert8(kind, raw[16:24]),
-            convert8(kind, raw[24:32]),
-        ]
-    } else if format < u8:0x50 {
-        u32[4]:[
-            convert16(kind, raw[0:16]), convert16(kind, raw[16:32]), convert16(kind, raw[32:48]),
-            convert16(kind, raw[48:64]),
-        ]
+    if fmt_table::table_uses(format).vertex == u1:1 {
+        fmt_unpack::unpack_components(fmt_table::format_info(format), raw)
     } else {
-        // 32-bit components keep their bits, NaNs and denormals included.
-        u32[4]:[raw[0:32], raw[32:64], raw[64:96], raw[96:128]]
-    };
-    let present = vertex_format_info(format).components;
-    for (i, acc) in u32:0..u32:4 {
-        if i < (present as u32) { acc } else { update(acc, i, u32:0) }
-    }(values)
+        u32[4]:[0, ...]
+    }
 }
 
 const ONE = fmt_num::F32_ONE;
 const M_ONE = u32:0xbf80_0000;
+
+const F = u1:0;
+const I = u1:1;
+
+fn info(bytes: u5, components: u3, integer: u1) -> VertexFormatInfo {
+    VertexFormatInfo { supported: u1:1, bytes, components, integer }
+}
 
 #[test]
 fn format_info_test() {
