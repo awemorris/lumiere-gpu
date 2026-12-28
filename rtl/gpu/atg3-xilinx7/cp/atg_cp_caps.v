@@ -108,8 +108,11 @@ module atg_cp_caps #(
 	parameter HAS_D24S8 = 0,
 	parameter HAS_D32F = 0,
 	parameter HAS_STENCIL = 0,
+	parameter HAS_D32S8 = 0,
+	parameter HAS_S8 = 0,
 	parameter HAS_FBLEND = 0,
 	parameter HAS_VF = 0,
+	parameter HAS_RX = 0,
 	parameter HAS_TEX_ARRAY = 1,
 	parameter HAS_TEX_3D_CUBE = 1,
 	parameter HAS_SEAMLESS_CUBE = 1,
@@ -134,6 +137,7 @@ module atg_cp_caps #(
 	parameter [10:0] XCAP_MASK = 11'd0,
 	parameter [31:0] PERF_SRC = 32'hFFFF0801,
 	parameter RX_ENABLE_CPOLY = 1,
+	parameter RX_ENABLE_POLYGON_MODE = 0,
 	parameter RX_ENABLE_EARLY_Z = 0,
 	parameter RX_COARSE_SCAN = 0,
 	parameter ROP_FAST_CLEAR = 0,
@@ -338,7 +342,8 @@ localparam [31:0] calc_mem_cache_cfg = eff_mem_cache_cfg;
 
 	/* Word 18: EXT_CAP_FEATURE2 (0 when GHCI_MINOR == 0) */
 	localparam [31:0] calc_ext_cap_feature2 = (GHCI_MINOR == 0) ? 32'd0 : {
-		7'd0,                                                                /* [31:25] reserved */
+		6'd0,                                                                /* [31:26] reserved */
+		((RX_ENABLE_POLYGON_MODE != 0) && (HAS_RX != 0)) ? 1'b1 : 1'b0,      /* [25] FILL_MODE_NON_SOLID */
 		((ENABLE_DISP_PROTECTED != 0) && (HAS_DISP != 0) && CAP_PMEM_EFF) ? 1'b1 : 1'b0, /* [24] DISP_PROTECTED */
 		(NSU > 0) ? 1'b1 : 1'b0,                                             /* [23] SUBGROUP_SIZE_CONTROL */
 		((NSU > 0) && (ENABLE_VULKAN_MEMORY_MODEL != 0)) ? 1'b1 : 1'b0,      /* [22] VULKAN_MEMORY_MODEL */
@@ -433,7 +438,9 @@ wire [31:0] calc_extcap_present = {20'd0, eff_xcap, 1'b0};
 					(HAS_D24S8 != 0),
 					(HAS_D32F != 0),
 					(HAS_STENCIL != 0),
-					(GHCI_MINOR != 0)
+					(GHCI_MINOR != 0),
+					(HAS_D32S8 != 0),
+					(HAS_S8 != 0)
 );
 				f_info = atg_fmt_info_v3(fv);
 				if ((HAS_FMT_SRGB == 0) && (f_info[11:9] == ATG_FMT_SRGB)) begin
