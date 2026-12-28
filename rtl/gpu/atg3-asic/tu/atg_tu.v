@@ -277,7 +277,8 @@ module atg_tu #(
 		DT_MIP_WAIT = 5'd12, DT_TEX_CHK2 = 5'd13, DT_MIP_SUM2 = 5'd14, DT_ADDR = 5'd15,
 		DT_TOTAL_WAIT = 5'd16, DT_YCBCR_ADDR = 5'd17, DT_YCBCR_REQ = 5'd18,
 		DT_YCBCR_RSP = 5'd19, DT_OP_CHK = 5'd20,
-		DT_TEX_WR_WAIT = 5'd21, DT_SAMP_WR_WAIT = 5'd22;
+		DT_TEX_WR_WAIT = 5'd21, DT_SAMP_WR_WAIT = 5'd22,
+		DT_LOOKUP = 5'd23, DT_CHECK = 5'd24;
 
 	reg [63:0] ycbcr_tbl_va;
 	reg        dt_ycbcr_valid;
@@ -303,10 +304,19 @@ module atg_tu #(
 	reg [2:0]  dt_wr_cnt;
 	reg [255:0] dt_tex_raw;
 	reg [127:0] dt_samp_raw;
-	reg        dt_tex_valid, dt_samp_valid;
-	reg        dt_tex_vs, dt_samp_vs;
-	reg        dt_tex_cs, dt_samp_cs;
-	reg [15:0] dt_tex_idx, dt_samp_idx;
+	reg [31:0] dt_tex_vld, dt_samp_vld;
+	reg [15:0] dt_tex_meta  [0:31];
+	reg [14:0] dt_samp_meta [0:31];
+	reg [15:0] dt_lk_tex_meta_r;
+	reg        dt_lk_tex_vld_r;
+	reg [14:0] dt_lk_samp_meta_r;
+	reg        dt_lk_samp_vld_r;
+	reg        dt_lk_tex_null_r, dt_lk_samp_null_r, dt_lk_leg_oob_r;
+	reg        dt_cur_tbuf_r, dt_cur_tex_ycc_r, dt_cur_fmt_mm_ok_r;
+	reg        dt_cur_samp_ycc_r, dt_cur_samp_mm_r;
+	reg        dt_samp_hit_r;
+	reg        dt_addr_done_r;
+	reg        dt_fault_pending_r, dt_fault_is_tex_r;
 	reg        dt_tex_inval_seen_r, dt_samp_inval_seen_r, dt_ycbcr_inval_seen_r;
 	reg        dt_abort_drain_r;
 	reg        cache_rsp_pending_r, cache_abort_drain_r;
@@ -322,10 +332,17 @@ module atg_tu #(
 	wire       dt_samp_inval_all = dt_sess_clr || desc_bind_valid || desc_inval || inv || dt_leg_wr || dt_ycbcr_tbl_wr;
 	wire       dt_ycbcr_inval_all = dt_sess_clr || desc_bind_valid || desc_inval || inv || dt_ycbcr_tbl_wr;
 
-	wire [4:0] dt_tex_ent  = {dt_vs, 4'd0};
-	wire [4:0] dt_samp_ent = {dt_vs, 4'd0};
+	wire [4:0] dt_tex_ent  = {dt_vs, dt_slot[3:0]};
+	wire [4:0] dt_samp_ent = {dt_vs, dt_samp[3:0]};
 	wire       dt_tex_addr_conflict  = addr_busy && (dt_addr_tex_ent_r == dt_tex_ent);
 	wire       dt_samp_addr_conflict = addr_busy && dt_addr_has_samp_r && (dt_addr_samp_ent_r == dt_samp_ent);
+
+	wire [4:0] dt_tex_fs_slot, dt_samp_fs_slot;
+	wire       dt_tfs_co_un, dt_sfs_co_un;
+	am_add #(.W(5)) u_dt_tfs (.a(5'h09), .b({1'b0, dt_slot[3:0]}), .ci(1'b0), .s(dt_tex_fs_slot),  .co(dt_tfs_co_un));
+	am_add #(.W(5)) u_dt_sfs (.a(5'h09), .b({1'b0, dt_samp[3:0]}), .ci(1'b0), .s(dt_samp_fs_slot), .co(dt_sfs_co_un));
+	wire [9:0] dt_tex_slot_base  = dt_vs ? {2'b10, dt_slot[3:0], 4'd0} : {1'b0, dt_tex_fs_slot,  4'd0};
+	wire [9:0] dt_samp_slot_base = dt_vs ? {2'b10, dt_samp[3:0], 4'd0} : {1'b0, dt_samp_fs_slot, 4'd0};
 
 	wire use_mem_desc = desc_table_mode || !legacy_desc_wr;
 	wire dt_need_samp = (tx_op[1:0] != 2'd2) && (tx_op[1:0] != 2'd3);
@@ -337,8 +354,9 @@ module atg_tu #(
 	am_add #(.W(19)) u_dt_ssz (.a({6'd0, tx_samp_slot[12:0]}), .b(19'd1), .ci(1'b0), .s(dt_samp_sz_need), .co(dt_ssz_co_un));
 	wire dt_tex_null_in  = (tex_tbl_va[tx_cs][tx_slot[15:13]] == 64'd0) || (dt_tex_sz_need > {3'd0, tex_tbl_sz[tx_cs][tx_slot[15:13]]});
 	wire dt_samp_null_in = dt_need_samp && ((samp_tbl_va[tx_cs][tx_samp_slot[15:13]] == 64'd0) || (dt_samp_sz_need > {3'd0, samp_tbl_sz[tx_cs][tx_samp_slot[15:13]]}));
-	wire dt_tex_hit_in   = !dt_tex_inval_all && dt_tex_valid && (dt_tex_cs == tx_cs) && (dt_tex_vs == tx_vs) && (dt_tex_idx == tx_slot);
-	wire dt_samp_hit_in  = !dt_need_samp || (!dt_samp_inval_all && dt_samp_valid && (dt_samp_cs == tx_cs) && (dt_samp_vs == tx_vs) && (dt_samp_idx == tx_samp_slot));
+	wire dt_chk_need_samp = (dt_op[1:0] != 2'd2) && (dt_op[1:0] != 2'd3);
+	wire dt_chk_tex_hit   = !dt_tex_inval_all  && dt_lk_tex_vld_r  && (dt_lk_tex_meta_r[15:3]  == {dt_cs, dt_slot[15:4]});
+	wire dt_chk_samp_hit  = !dt_chk_need_samp || (!dt_samp_inval_all && dt_lk_samp_vld_r && (dt_lk_samp_meta_r[14:2] == {dt_cs, dt_samp[15:4]}));
 
 	wire dt_req_active = (dt_st == DT_TEX_REQ) || (dt_st == DT_SAMP_REQ) || (dt_st == DT_YCBCR_REQ);
 	reg  [63:0] dt_tex_byte_addr, dt_samp_byte_addr, dt_ycbcr_byte_addr;
@@ -445,7 +463,6 @@ module atg_tu #(
 		inc4 = {v[3] ^ (&v[2:0]), v[2] ^ (&v[1:0]), v[1] ^ v[0], ~v[0]};
 	endfunction
 
-	wire [9:0] dt_slot0_base = dt_vs ? GHCI_S_TU_VS : {1'b0, GHCI_S_TU};
 	wire [1:0] dt_dim = dt_tex_raw[201:200];
 	wire       dt_arr = dt_tex_raw[213];
 	wire [2:0] dt_img_type = (dt_dim == 2'd2) ? 3'd2 : (dt_dim == 2'd3) ? 3'd3 : (dt_arr ? 3'd1 : 3'd0);
@@ -698,21 +715,21 @@ module atg_tu #(
 		if (dt_st == DT_TEX_WR) begin
 			dt_st_we = 1'b1;
 			case (dt_wr_cnt)
-			3'd0: begin dt_st_idx = {dt_slot0_base[9:4], 4'd0}; dt_st_wdata = dt_tex_raw[31:0]; end
-			3'd1: begin dt_st_idx = {dt_slot0_base[9:4], 4'd1}; dt_st_wdata = dt_tex_raw[95:64]; end
-			3'd2: begin dt_st_idx = {dt_slot0_base[9:4], 4'd2}; dt_st_wdata = dt_word_img; end
-			3'd3: begin dt_st_idx = {dt_slot0_base[9:4], 4'd3}; dt_st_wdata = dt_slice_pitch; end
-			3'd4: begin dt_st_idx = {dt_slot0_base[9:4], 4'd6}; dt_st_wdata = dt_word_fmt; end
-			3'd5: begin dt_st_idx = {dt_slot0_base[9:4], 4'd7}; dt_st_wdata = dt_word_row; end
-			default: begin dt_st_idx = {dt_slot0_base[9:4], GHCI_TEX_BASE_HI}; dt_st_wdata = dt_tex_raw[63:32]; end
+			3'd0: begin dt_st_idx = {dt_tex_slot_base[9:4], 4'd0}; dt_st_wdata = dt_tex_raw[31:0]; end
+			3'd1: begin dt_st_idx = {dt_tex_slot_base[9:4], 4'd1}; dt_st_wdata = dt_tex_raw[95:64]; end
+			3'd2: begin dt_st_idx = {dt_tex_slot_base[9:4], 4'd2}; dt_st_wdata = dt_word_img; end
+			3'd3: begin dt_st_idx = {dt_tex_slot_base[9:4], 4'd3}; dt_st_wdata = dt_slice_pitch; end
+			3'd4: begin dt_st_idx = {dt_tex_slot_base[9:4], 4'd6}; dt_st_wdata = dt_word_fmt; end
+			3'd5: begin dt_st_idx = {dt_tex_slot_base[9:4], 4'd7}; dt_st_wdata = dt_word_row; end
+			default: begin dt_st_idx = {dt_tex_slot_base[9:4], GHCI_TEX_BASE_HI}; dt_st_wdata = dt_tex_raw[63:32]; end
 			endcase
 		end else if (dt_st == DT_SAMP_WR) begin
 			dt_st_we = 1'b1;
 			if (dt_wr_cnt == 3'd0) begin
-				dt_st_idx = {dt_slot0_base[9:4], 4'd4};
+				dt_st_idx = {dt_samp_slot_base[9:4], 4'd4};
 				dt_st_wdata = dt_word_samp;
 			end else begin
-				dt_st_idx = {dt_slot0_base[9:4], 4'd5};
+				dt_st_idx = {dt_samp_slot_base[9:4], 4'd5};
 				dt_st_wdata = dt_word_lod;
 			end
 		end
@@ -764,10 +781,10 @@ module atg_tu #(
 	);
 	wire         dt_rsp_div3_w = dt_is_div3(dt_rsp_raw_w[111:96]);
 	wire         dt_op_need_samp = (dt_op[1:0] != 2'd2) && (dt_op[1:0] != 2'd3);
-	wire         dt_tex_is_ycbcr = (dt_tex_raw[119:112] >= 8'hD0) && (dt_tex_raw[119:112] <= 8'hD5);
-	wire         dt_op_bad_tbuf  = dt_tex_raw[214] && !((dt_op[1:0] == 2'd2 && !dt_op[2] && dt_off == 12'd0) || (dt_op[1:0] == 2'd3));
-	wire         dt_op_bad_ycc   = dt_tex_is_ycbcr && ((dt_op[1:0] == 2'd2) || (dt_op[1:0] == 2'd0 && dt_op[3]) || dt_op[2] ||
-		((dt_op[1:0] != 2'd3) && !dt_samp_raw[123]));
+	wire         dt_tex_raw_is_ycbcr = (ENABLE_SAMPLER_YCBCR != 0) && (dt_tex_raw[119:112] >= 8'hD0) && (dt_tex_raw[119:112] <= 8'hD5);
+	wire         dt_op_bad_tbuf  = dt_cur_tbuf_r && !((dt_op[1:0] == 2'd2 && !dt_op[2] && dt_off == 12'd0) || (dt_op[1:0] == 2'd3));
+	wire         dt_op_bad_ycc   = (ENABLE_SAMPLER_YCBCR != 0) && dt_cur_tex_ycc_r && ((dt_op[1:0] == 2'd2) || (dt_op[1:0] == 2'd0 && dt_op[3]) || dt_op[2] ||
+		((dt_op[1:0] != 2'd3) && !dt_cur_samp_ycc_r));
 	wire         dt_fmt_ffilt_ok_w = (ENABLE_FFILT != 0) ||
 		((dt_rsp_raw_w[119:116] == 4'hD) && !dt_rsp_raw_w[115] && !(dt_rsp_raw_w[114] && dt_rsp_raw_w[113])) ||
 		(dt_rsp_raw_w[119:112] == 8'h10) || (dt_rsp_raw_w[119:112] == 8'h18) ||
@@ -775,7 +792,7 @@ module atg_tu #(
 	wire         dt_fmt_tiled_ok_w = !dt_rsp_raw_w[208] ||
 		(!dt_fmt_inf_w[14] && ((dt_fmt_inf_w[5:1] == 5'd2) || (dt_fmt_inf_w[5:1] == 5'd4)));
 	wire         dt_op_bad_one_tap = (ONE_TAP != 0) && (dt_op[1:0] == 2'd0) && dt_op[3];
-	wire         dt_op_bad_mm    = dt_op_need_samp && (dt_samp_raw[122:121] != 2'd0) && !dt_fmt_mm_ok_r;
+	wire         dt_op_bad_mm    = (ENABLE_SAMPLER_MINMAX != 0) && dt_op_need_samp && dt_cur_samp_mm_r && !dt_cur_fmt_mm_ok_r;
 
 	wire u_ready, f_ready, u_idle, f_idle;
 	wire order_out_valid, order_out_ready;
@@ -808,14 +825,28 @@ module atg_tu #(
 			dt_wr_cnt     <= 3'd0;
 			dt_tex_raw    <= 256'd0;
 			dt_samp_raw   <= 128'd0;
-			dt_tex_valid  <= 1'b0;
-			dt_samp_valid <= 1'b0;
-			dt_tex_vs     <= 1'b0;
-			dt_samp_vs    <= 1'b0;
-			dt_tex_cs     <= 1'b0;
-			dt_samp_cs    <= 1'b0;
-			dt_tex_idx    <= 16'd0;
-			dt_samp_idx   <= 16'd0;
+			dt_tex_vld    <= 32'd0;
+			dt_samp_vld   <= 32'd0;
+			for (dt_s = 0; dt_s < 32; dt_s = dt_s + 1) begin
+				dt_tex_meta[dt_s]  <= 16'd0;
+				dt_samp_meta[dt_s] <= 15'd0;
+			end
+			dt_lk_tex_meta_r   <= 16'd0;
+			dt_lk_tex_vld_r    <= 1'b0;
+			dt_lk_samp_meta_r  <= 15'd0;
+			dt_lk_samp_vld_r   <= 1'b0;
+			dt_lk_tex_null_r   <= 1'b0;
+			dt_lk_samp_null_r  <= 1'b0;
+			dt_lk_leg_oob_r    <= 1'b0;
+			dt_cur_tbuf_r      <= 1'b0;
+			dt_cur_tex_ycc_r   <= 1'b0;
+			dt_cur_fmt_mm_ok_r <= 1'b0;
+			dt_cur_samp_ycc_r  <= 1'b0;
+			dt_cur_samp_mm_r   <= 1'b0;
+			dt_samp_hit_r      <= 1'b0;
+			dt_addr_done_r     <= 1'b0;
+			dt_fault_pending_r <= 1'b0;
+			dt_fault_is_tex_r  <= 1'b0;
 			dt_tex_inval_seen_r   <= 1'b0;
 			dt_samp_inval_seen_r  <= 1'b0;
 			dt_ycbcr_inval_seen_r <= 1'b0;
@@ -921,30 +952,59 @@ module atg_tu #(
 				dt_tag   <= tx_tag;
 				dt_last  <= tx_last;
 				dt_wr_cnt <= 3'd0;
+				dt_lk_leg_oob_r   <= leg_oob;
+				dt_lk_tex_null_r  <= dt_tex_null_in;
+				dt_lk_samp_null_r <= dt_samp_null_in;
 				dt_tex_byte_addr  <= tex_tbl_va[tx_cs][tx_slot[15:13]];
 				dt_samp_byte_addr <= samp_tbl_va[tx_cs][tx_samp_slot[15:13]];
 				dt_addr_step      <= 2'd0;
 				dt_tex_c          <= 1'b0;
 				dt_samp_c         <= 1'b0;
-				dt_tex_hit_r      <= dt_tex_hit_in;
+				dt_addr_done_r     <= 1'b0;
+				dt_fault_pending_r <= 1'b0;
+				dt_fault_is_tex_r  <= 1'b0;
+				dt_st <= DT_LOOKUP;
+				end
+			end
+			DT_LOOKUP: begin
+				dt_lk_tex_meta_r      <= dt_tex_meta[dt_tex_ent];
+				dt_lk_tex_vld_r       <= !dt_tex_inval_all  && dt_tex_vld[dt_tex_ent];
+				dt_lk_samp_meta_r     <= dt_samp_meta[dt_samp_ent];
+				dt_lk_samp_vld_r      <= !dt_samp_inval_all && dt_samp_vld[dt_samp_ent];
 				dt_tex_inval_seen_r   <= 1'b0;
 				dt_samp_inval_seen_r  <= 1'b0;
 				dt_ycbcr_inval_seen_r <= 1'b0;
-				if (leg_oob || dt_tex_null_in)
+				dt_st                 <= DT_CHECK;
+			end
+			DT_CHECK: begin
+				dt_tex_hit_r  <= dt_chk_tex_hit;
+				dt_samp_hit_r <= dt_chk_samp_hit;
+				if (dt_chk_tex_hit) begin
+					dt_cur_tbuf_r      <= dt_lk_tex_meta_r[2];
+					dt_cur_tex_ycc_r   <= dt_lk_tex_meta_r[1];
+					dt_cur_fmt_mm_ok_r <= dt_lk_tex_meta_r[0];
+				end
+				if (dt_chk_samp_hit && dt_chk_need_samp) begin
+					dt_cur_samp_ycc_r <= dt_lk_samp_meta_r[1];
+					dt_cur_samp_mm_r  <= dt_lk_samp_meta_r[0];
+				end else if (!dt_chk_need_samp) begin
+					dt_cur_samp_ycc_r <= 1'b0;
+					dt_cur_samp_mm_r  <= 1'b0;
+				end
+				if (dt_lk_leg_oob_r || dt_lk_tex_null_r)
 					dt_st <= DT_NULL;
-				else if (dt_tex_hit_in && dt_tex_raw[214] && dt_need_samp)
+				else if (dt_chk_tex_hit && dt_lk_tex_meta_r[2] && dt_chk_need_samp)
 					dt_st <= DT_OP_CHK;
-				else if (dt_samp_null_in)
+				else if (dt_lk_samp_null_r)
 					dt_st <= DT_NULL;
-				else if (!dt_tex_hit_in || !dt_samp_hit_in) begin
-					if (!dt_tex_hit_in)
-						dt_tex_valid <= 1'b0;
+				else if (!dt_chk_tex_hit || !dt_chk_samp_hit) begin
+					if (!dt_chk_tex_hit)
+						dt_tex_vld[dt_tex_ent] <= 1'b0;
 					else
-						dt_samp_valid <= 1'b0;
+						dt_samp_vld[dt_samp_ent] <= 1'b0;
 					dt_st <= DT_ADDR;
 				end else
 					dt_st <= DT_OP_CHK;
-				end
 			end
 			DT_ADDR: begin
 				case (dt_addr_step)
@@ -972,7 +1032,15 @@ module atg_tu #(
 				default: begin
 					dt_tex_byte_addr[63:48]  <= dt_tex_s16;
 					dt_samp_byte_addr[63:48] <= dt_samp_s16;
-					if (!dt_tex_hit_r)
+					dt_addr_done_r           <= 1'b1;
+					if (dt_fault_pending_r) begin
+						dt_fault_pending_r <= 1'b0;
+						dt_fault           <= 1'b1;
+						dt_fault_addr      <= dt_fault_is_tex_r ?
+							{dt_tex_s16, dt_tex_byte_addr[47:0]} :
+							{dt_samp_s16, dt_samp_byte_addr[47:0]};
+						dt_st              <= DT_NULL;
+					end else if (!dt_tex_hit_r)
 						dt_st <= DT_TEX_REQ;
 					else
 						dt_st <= DT_SAMP_REQ;
@@ -1009,7 +1077,7 @@ module atg_tu #(
 					dt_st <= DT_TEX_RSP;
 			end
 			DT_TEX_RSP: if (rsp_valid && rsp_tag == 8'h80) begin
-				dt_tex_valid <= 1'b0;
+				dt_tex_vld[dt_tex_ent] <= 1'b0;
 				if (dt_abort_drain_r) begin
 					dt_abort_drain_r <= 1'b0;
 					dt_st <= DT_IDLE;
@@ -1084,6 +1152,9 @@ module atg_tu #(
 					raw_v[208] || raw_v[210]
 				);
 				dt_tex_is_null_r <= (raw_v == 256'd0);
+				dt_cur_tbuf_r      <= is_tbuf_v;
+				dt_cur_tex_ycc_r   <= (ENABLE_SAMPLER_YCBCR != 0) && is_ycc_v;
+				dt_cur_fmt_mm_ok_r <= dt_fmt_mm_ok_r;
 				dt_bad_a_r <= bad_fmt || bad_ext || bad_sc || bad_align || bad_swz || (raw_v[127:120] == 8'd0) || (raw_v[127:120] > DT_MAX_MIP_LEVELS);
 				dt_bad_b_r <= bad_depth || (raw_v[207:200] > 8'd3) || (raw_v[223:216] != 8'd0) || raw_v[209] || bad_tbuf || bad_row64 || bad_ycc;
 				dt_bad_c_r <= (raw_v[199:192] != 8'd1) &&
@@ -1151,7 +1222,7 @@ module atg_tu #(
 				    (dt_tex_raw[159:128] != 32'd0) && (dt_tex_raw[159:128] != dt_mip_row_ms_r)) begin
 					dt_fault <= 1'b1;
 					dt_fault_addr <= dt_cur_byte_addr;
-					dt_tex_valid <= 1'b0;
+					dt_tex_vld[dt_tex_ent] <= 1'b0;
 					dt_st <= DT_NULL;
 				end else if (dt_mip_wait_cnt < 4'd2) begin
 					dt_mip_wait_cnt <= inc4(dt_mip_wait_cnt);
@@ -1205,7 +1276,7 @@ module atg_tu #(
 				end else if (dt_mip_acc_gt_4g) begin
 					dt_fault <= 1'b1;
 					dt_fault_addr <= dt_cur_byte_addr;
-					dt_tex_valid <= 1'b0;
+					dt_tex_vld[dt_tex_ent] <= 1'b0;
 					dt_st <= DT_NULL;
 				end else begin
 					if (dt_img_type == 3'd2) begin
@@ -1214,12 +1285,12 @@ module atg_tu #(
 						    ((dt_tex_raw[165:160] != 6'd0) || ({16'd0, dt_tex_raw[191:160]} < dt_mip_acc_next_r))) begin
 							dt_fault <= 1'b1;
 							dt_fault_addr <= dt_cur_byte_addr;
-							dt_tex_valid <= 1'b0;
+							dt_tex_vld[dt_tex_ent] <= 1'b0;
 							dt_st <= DT_NULL;
 						end else if (dt_mip_acc_next_r[32] && (dt_mip_d > 16'd1)) begin
 							dt_fault <= 1'b1;
 							dt_fault_addr <= dt_cur_byte_addr;
-							dt_tex_valid <= 1'b0;
+							dt_tex_vld[dt_tex_ent] <= 1'b0;
 							dt_st <= DT_NULL;
 						end else begin
 							dt_mip_row_eff_r <= (dt_mip_idx == 4'd0 && dt_tex_raw[191:160] != 32'd0) ?
@@ -1240,12 +1311,12 @@ module atg_tu #(
 							    ((dt_tex_raw[165:160] != 6'd0) || ({16'd0, dt_tex_raw[191:160]} < dt_mip_acc_next_r))) begin
 								dt_fault <= 1'b1;
 								dt_fault_addr <= dt_cur_byte_addr;
-								dt_tex_valid <= 1'b0;
+								dt_tex_vld[dt_tex_ent] <= 1'b0;
 								dt_st <= DT_NULL;
 							end else if (dt_mip_acc_next_r[32] && (dt_tex_raw[111:96] > 16'd1)) begin
 								dt_fault <= 1'b1;
 								dt_fault_addr <= dt_cur_byte_addr;
-								dt_tex_valid <= 1'b0;
+								dt_tex_vld[dt_tex_ent] <= 1'b0;
 								dt_st <= DT_NULL;
 							end else if (dt_mip_acc_next_r[32] || (dt_tex_raw[111:96] <= 16'd1)) begin
 								dt_st <= dt_tex_addr_conflict ? DT_TEX_WR_WAIT : DT_TEX_WR;
@@ -1302,7 +1373,7 @@ module atg_tu #(
 					    (dt_mul_total_r && (dt_total_acc_48 != 48'd0))) begin
 						dt_fault <= 1'b1;
 						dt_fault_addr <= dt_cur_byte_addr;
-						dt_tex_valid <= 1'b0;
+						dt_tex_vld[dt_tex_ent] <= 1'b0;
 						dt_st <= DT_NULL;
 					end else begin
 						dt_total_acc_48 <= dt_mul_total_r ? 48'h0001_0000_0000 : dt_plane_r;
@@ -1322,7 +1393,7 @@ module atg_tu #(
 					if (dt_total_mul_gt_4g) begin
 						dt_fault <= 1'b1;
 						dt_fault_addr <= dt_cur_byte_addr;
-						dt_tex_valid <= 1'b0;
+						dt_tex_vld[dt_tex_ent] <= 1'b0;
 						dt_st <= DT_NULL;
 					end else begin
 						dt_st <= dt_tex_addr_conflict ? DT_TEX_WR_WAIT : DT_TEX_WR;
@@ -1335,13 +1406,11 @@ module atg_tu #(
 				if (dt_wr_cnt == 3'd6) begin
 					dt_wr_cnt <= 3'd0;
 					if (!dt_tex_inval_seen_r && !dt_tex_inval_all) begin
-						dt_tex_valid <= 1'b1;
-						dt_tex_vs    <= dt_vs;
-						dt_tex_cs    <= dt_cs;
-						dt_tex_idx   <= dt_slot;
+						dt_tex_vld[dt_tex_ent]  <= 1'b1;
+						dt_tex_meta[dt_tex_ent] <= {dt_cs, dt_slot[15:4], dt_tex_raw[214], dt_tex_raw_is_ycbcr, dt_fmt_mm_ok_r};
 					end
-					if ((dt_op[1:0] != 2'd2) && (dt_op[1:0] != 2'd3) && !(!dt_samp_inval_all && dt_samp_valid && (dt_samp_cs == dt_cs) && (dt_samp_vs == dt_vs) && (dt_samp_idx == dt_samp))) begin
-						dt_samp_valid <= 1'b0;
+					if (dt_op_need_samp && !(dt_samp_hit_r && !dt_samp_inval_all)) begin
+						dt_samp_vld[dt_samp_ent] <= 1'b0;
 						dt_st <= DT_SAMP_REQ;
 					end else
 						dt_st <= DT_WAIT_DESC;
@@ -1355,7 +1424,7 @@ module atg_tu #(
 				reg [127:0] s_raw;
 				reg bad_addr, bad_mm, bad_ycc, bad_samp;
 				s_raw = dt_rsp_samp128;
-				dt_samp_valid <= 1'b0;
+				dt_samp_vld[dt_samp_ent] <= 1'b0;
 				if (dt_abort_drain_r) begin
 					dt_abort_drain_r <= 1'b0;
 					dt_st <= DT_IDLE;
@@ -1383,14 +1452,18 @@ module atg_tu #(
 					end else if ((ENABLE_SAMPLER_YCBCR != 0) && s_raw[123] &&
 					             !(!dt_ycbcr_inval_all && dt_ycbcr_valid && (dt_ycbcr_idx == s_raw[127:124]))) begin
 						dt_samp_raw        <= s_raw;
+						dt_cur_samp_ycc_r  <= 1'b1;
+						dt_cur_samp_mm_r   <= (ENABLE_SAMPLER_MINMAX != 0) && (s_raw[122:121] != 2'd0);
 						dt_ycbcr_byte_addr <= ycbcr_tbl_va;
 						dt_addr_step       <= 2'd0;
 						dt_samp_c          <= 1'b0;
 						dt_st              <= DT_YCBCR_ADDR;
 					end else begin
-						dt_samp_raw   <= s_raw;
-						dt_wr_cnt     <= 3'd0;
-						dt_st         <= dt_samp_addr_conflict ? DT_SAMP_WR_WAIT : DT_SAMP_WR;
+						dt_samp_raw       <= s_raw;
+						dt_cur_samp_ycc_r <= (ENABLE_SAMPLER_YCBCR != 0) && s_raw[123];
+						dt_cur_samp_mm_r  <= (ENABLE_SAMPLER_MINMAX != 0) && (s_raw[122:121] != 2'd0);
+						dt_wr_cnt         <= 3'd0;
+						dt_st             <= dt_samp_addr_conflict ? DT_SAMP_WR_WAIT : DT_SAMP_WR;
 					end
 				end
 			end
@@ -1431,10 +1504,8 @@ module atg_tu #(
 			DT_SAMP_WR: begin
 				if (dt_wr_cnt == 3'd1) begin
 					if (!dt_samp_inval_seen_r && !dt_samp_inval_all) begin
-						dt_samp_valid <= 1'b1;
-						dt_samp_vs    <= dt_vs;
-						dt_samp_cs    <= dt_cs;
-						dt_samp_idx   <= dt_samp;
+						dt_samp_vld[dt_samp_ent]  <= 1'b1;
+						dt_samp_meta[dt_samp_ent] <= {dt_cs, dt_samp[15:4], (ENABLE_SAMPLER_YCBCR != 0) && dt_samp_raw[123], (ENABLE_SAMPLER_MINMAX != 0) && (dt_samp_raw[122:121] != 2'd0)};
 					end
 					dt_st <= DT_WAIT_DESC;
 				end else begin
@@ -1445,9 +1516,18 @@ module atg_tu #(
 				dt_st <= DT_OP_CHK;
 			DT_OP_CHK: begin
 				if (dt_op_bad_tbuf || dt_op_bad_ycc || dt_op_bad_mm || dt_op_bad_one_tap) begin
-					dt_fault <= 1'b1;
-					dt_fault_addr <= dt_cur_byte_addr;
-					dt_st <= DT_NULL;
+					if (dt_addr_done_r) begin
+						dt_fault <= 1'b1;
+						dt_fault_addr <= dt_op_bad_tbuf ? dt_tex_byte_addr : dt_samp_byte_addr;
+						dt_st <= DT_NULL;
+					end else begin
+						dt_fault_pending_r <= 1'b1;
+						dt_fault_is_tex_r  <= dt_op_bad_tbuf;
+						dt_addr_step       <= 2'd0;
+						dt_tex_c           <= 1'b0;
+						dt_samp_c          <= 1'b0;
+						dt_st              <= DT_ADDR;
+					end
 				end else begin
 					dt_st <= DT_ISSUE;
 				end
@@ -1457,11 +1537,12 @@ module atg_tu #(
 			default: dt_st <= DT_IDLE;
 			endcase
 			if (dt_tex_inval_all) begin
-				dt_tex_valid        <= 1'b0;
+				dt_tex_vld          <= 32'd0;
 				dt_tex_inval_seen_r <= 1'b1;
 			end
 			if (dt_samp_inval_all) begin
-				dt_samp_valid        <= 1'b0;
+				dt_samp_vld          <= 32'd0;
+				dt_samp_hit_r        <= 1'b0;
 				dt_samp_inval_seen_r <= 1'b1;
 			end
 			if (dt_ycbcr_inval_all) begin
@@ -1469,10 +1550,14 @@ module atg_tu #(
 				dt_ycbcr_inval_seen_r <= 1'b1;
 			end
 			if (sab_q[20]) begin
-				dt_fault       <= 1'b0;
-				dt_tex_valid   <= 1'b0;
-				dt_samp_valid  <= 1'b0;
-				dt_ycbcr_valid <= 1'b0;
+				dt_fault           <= 1'b0;
+				dt_tex_vld         <= 32'd0;
+				dt_samp_vld        <= 32'd0;
+				dt_ycbcr_valid     <= 1'b0;
+				dt_samp_hit_r      <= 1'b0;
+				dt_lk_tex_vld_r    <= 1'b0;
+				dt_lk_samp_vld_r   <= 1'b0;
+				dt_fault_pending_r <= 1'b0;
 				dt_tex_inval_seen_r   <= 1'b0;
 				dt_samp_inval_seen_r  <= 1'b0;
 				dt_ycbcr_inval_seen_r <= 1'b0;
@@ -1530,8 +1615,8 @@ module atg_tu #(
 		.st_we(dt_st_we ? 1'b1 : st_we), .st_idx(dt_st_we ? dt_st_idx : st_idx), .st_wdata(dt_st_we ? dt_st_wdata : st_wdata),
 		.desc_busy(desc_busy), .addr_busy(addr_busy),
 		.tx_valid(addr_tx_valid), .tx_ready(addr_tx_ready), .tx_op((dt_st == DT_ISSUE) ? dt_op : tx_op),
-		.tx_slot((dt_st == DT_ISSUE) ? 6'd0 : tx_slot[5:0]),
-		.tx_samp_slot((dt_st == DT_ISSUE) ? 6'd0 : tx_samp_slot[5:0]),
+		.tx_slot((dt_st == DT_ISSUE) ? {2'd0, dt_slot[3:0]} : tx_slot[5:0]),
+		.tx_samp_slot((dt_st == DT_ISSUE) ? {2'd0, dt_samp[3:0]} : tx_samp_slot[5:0]),
 		.tx_vs((dt_st == DT_ISSUE) ? dt_vs : tx_vs), .tx_mask((dt_st == DT_ISSUE) ? dt_mask : tx_mask),
 		.tx_coord((dt_st == DT_ISSUE) ? dt_coord : tx_coord), .tx_off((dt_st == DT_ISSUE) ? dt_off : tx_off),
 		.tx_tag((dt_st == DT_ISSUE) ? dt_tag : tx_tag),
@@ -1822,7 +1907,8 @@ module atg_tu #(
 		dt_bdiv_w_r_u, dt_bdiv_h_r_u, dt_bdiv_w_q, dt_bdiv_h_q, dt_w_p3[1:0], dt_h_p3[1:0],
 		dt_m_hi24[23:16], dt_add_b_co, dt_mip_row_r64_sum[5:0],
 		sab_q[23:22], rst_n_sub[7:3], (ENABLE_NON_UNIFORM_TEX_IDX != 0),
-		tc_red_mode, tc_ycbcr_en, tc_ycbcr_cfg, dt_ycbcr_cfg_eff, dt_ycbcr_idx};
+		tc_red_mode, tc_ycbcr_en, tc_ycbcr_cfg, dt_ycbcr_cfg_eff, dt_ycbcr_idx,
+		dt_tfs_co_un, dt_sfs_co_un, dt_tex_slot_base[3:0], dt_samp_slot_base[3:0]};
 endmodule
 
 `default_nettype wire
