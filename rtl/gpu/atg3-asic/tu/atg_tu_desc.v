@@ -244,9 +244,9 @@ module atg_tu_desc #(
 	am_bram_sdp #(.W(11), .ADDR_W(5)) u_bram_samp_0 (.clk(clk), .we(we_samp_q[0]), .waddr(wslot_b_samp), .wdata(wdata_q_b[10:0]),  .re(1'b1), .raddr(rd_samp_slot_bram), .rdata(bram_samp_rdata[10:0]));
 	am_bram_sdp #(.W(11), .ADDR_W(5)) u_bram_samp_1 (.clk(clk), .we(we_samp_q[1]), .waddr(wslot_b_samp), .wdata(wdata_q_b[21:11]), .re(1'b1), .raddr(rd_samp_slot_bram), .rdata(bram_samp_rdata[21:11]));
 	am_bram_sdp #(.W(10), .ADDR_W(5)) u_bram_samp_2 (.clk(clk), .we(we_samp_q[2]), .waddr(wslot_b_samp), .wdata(wdata_q_b[31:22]), .re(1'b1), .raddr(rd_samp_slot_bram), .rdata(bram_samp_rdata[31:22]));
-	am_bram_sdp #(.W(11), .ADDR_W(5)) u_bram_lod_0  (.clk(clk), .we(we_lod_q[0]),  .waddr(wslot_b_lod),  .wdata(wdata_q_b[10:0]),  .re(1'b1), .raddr(rd_slot_bram1), .rdata(bram_lod_rdata[10:0]));
-	am_bram_sdp #(.W(11), .ADDR_W(5)) u_bram_lod_1  (.clk(clk), .we(we_lod_q[1]),  .waddr(wslot_b_lod),  .wdata(wdata_q_b[21:11]), .re(1'b1), .raddr(rd_slot_bram1), .rdata(bram_lod_rdata[21:11]));
-	am_bram_sdp #(.W(10), .ADDR_W(5)) u_bram_lod_2  (.clk(clk), .we(we_lod_q[2]),  .waddr(wslot_b_lod),  .wdata(wdata_q_b[31:22]), .re(1'b1), .raddr(rd_slot_bram1), .rdata(bram_lod_rdata[31:22]));
+	am_bram_sdp #(.W(11), .ADDR_W(5)) u_bram_lod_0  (.clk(clk), .we(we_lod_q[0]),  .waddr(wslot_b_lod),  .wdata(wdata_q_b[10:0]),  .re(1'b1), .raddr(rd_samp_slot_bram), .rdata(bram_lod_rdata[10:0]));
+	am_bram_sdp #(.W(11), .ADDR_W(5)) u_bram_lod_1  (.clk(clk), .we(we_lod_q[1]),  .waddr(wslot_b_lod),  .wdata(wdata_q_b[21:11]), .re(1'b1), .raddr(rd_samp_slot_bram), .rdata(bram_lod_rdata[21:11]));
+	am_bram_sdp #(.W(10), .ADDR_W(5)) u_bram_lod_2  (.clk(clk), .we(we_lod_q[2]),  .waddr(wslot_b_lod),  .wdata(wdata_q_b[31:22]), .re(1'b1), .raddr(rd_samp_slot_bram), .rdata(bram_lod_rdata[31:22]));
 	am_bram_sdp #(.W(11), .ADDR_W(5)) u_bram_fmt_0  (.clk(clk), .we(we_fmt_q[0]),  .waddr(wslot_b_fmt),  .wdata(wdata_q_b[10:0]),  .re(1'b1), .raddr(rd_slot_bram1), .rdata(bram_fmt_rdata[10:0]));
 	am_bram_sdp #(.W(10), .ADDR_W(5)) u_bram_fmt_1  (.clk(clk), .we(we_fmt_q[1]),  .waddr(wslot_b_fmt),  .wdata(wdata_q_b[20:11]), .re(1'b1), .raddr(rd_slot_bram1), .rdata(bram_fmt_rdata[20:11]));
 	am_bram_sdp #(.W(5),  .ADDR_W(5)) u_bram_row    (.clk(clk), .we(we_row_q),     .waddr(wslot_b_row),  .wdata(wdata_q_b[4:0]), .re(1'b1), .raddr(rd_slot_bram1), .rdata(bram_row_rdata));
@@ -1215,7 +1215,7 @@ module atg_tu_desc #(
 		rd_slot_d1_img_lo  <= rd_slot; rd_slot_d1_img_hi  <= rd_slot;
 		rd_slot_d1_str_lo  <= rd_slot; rd_slot_d1_str_hi  <= rd_slot;
 		rd_slot_d1_samp_lo <= rd_samp_slot; rd_slot_d1_samp_hi <= rd_samp_slot;
-		rd_slot_d1_lod_lo  <= rd_slot; rd_slot_d1_lod_hi  <= rd_slot;
+		rd_slot_d1_lod_lo  <= rd_samp_slot; rd_slot_d1_lod_hi  <= rd_samp_slot;
 		rd_slot_d1_fmt_lo  <= rd_slot; rd_slot_d1_fmt_hi  <= rd_slot;
 		rd_slot_d1_row_lo  <= rd_slot; rd_slot_d1_row_hi  <= rd_slot;
 		rd_slot_d1_op      <= rd_slot;

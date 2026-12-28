@@ -799,8 +799,8 @@ module atg_tu_desc #(
 			rd_samp_vld_d2_lo <= samp_vld[rd_samp_slot_d1];
 			rd_samp_vld_d2_hi0<= samp_vld[rd_samp_slot_d1];
 			rd_samp_vld_d2_hi1<= samp_vld[rd_samp_slot_d1];
-			rd_lod_vld_d2_lo  <= lod_vld[rd_slot_d1_op];
-			rd_lod_vld_d2_hi  <= lod_vld[rd_slot_d1_op];
+			rd_lod_vld_d2_lo  <= lod_vld[rd_samp_slot_d1];
+			rd_lod_vld_d2_hi  <= lod_vld[rd_samp_slot_d1];
 			rd_fmt_vld_d2_0   <= fmt_vld[rd_slot_d1_op];
 			rd_fmt_vld_d2_1   <= fmt_vld[rd_slot_d1_op];
 			rd_fmt_vld_d2_2   <= fmt_vld[rd_slot_d1_op];
@@ -928,7 +928,7 @@ module atg_tu_desc #(
 		rd_img_q     <= img_mem[rd_slot_d1_0];
 		rd_str_q     <= str_mem[rd_slot_d1_0];
 		rd_samp_q    <= samp_mem[rd_samp_slot_bram_d1];
-		rd_lod_q     <= lod_mem[rd_slot_d1_1];
+		rd_lod_q     <= lod_mem[rd_samp_slot_bram_d1];
 		rd_fmt_q     <= fmt_mem[rd_slot_d1_1];
 		rd_row_q     <= row_mem[rd_slot_d1_1];
 
