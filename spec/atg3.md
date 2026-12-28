@@ -391,7 +391,7 @@ Active when `PROT = (HAS_PROT != 0) && (HAS_CPU != 0) && (HAS_HW_WALKER == 0) &&
   | --- | --- |
   | `0x02B` `VIEW_IDX` | `[4:0]` view of this replay, `[8]` multiview active, `[20:9]` layer count of the framebuffer (`0` = one) |
   | `0x02C` `EARLY_Z` | `[0]` early fragment tests |
-  | `0x02D` `VP_SC_CNT` | `[4:0]` active viewports, `[12:8]` active scissors (`0` = one) |
+  | `0x02D` `VP_SC_CNT` | `[4:0]` active viewports, `[12:8]` active scissors (`0` = one); the firmware never writes more than `MAX_VIEWPORTS`, and a larger value is undefined |
   | `0x050`, `0x051` | `x_scale = width / 2`, `y_scale = height / 2` (signed) |
   | `0x052`, `0x053` | `x_off = x + width / 2`, `y_off = y + height / 2` |
   | `0x054`, `0x055` | `z_scale = max_depth - min_depth`, `z_off = min_depth` |
@@ -403,7 +403,7 @@ Active when `PROT = (HAS_PROT != 0) && (HAS_CPU != 0) && (HAS_HW_WALKER == 0) &&
   | `0x05E` `MS_CTRL` | `[3:0]` `1` = 2 samples, `2` = 4 samples, others 1 sample; `[4]` `fs_centroid`; `[5]` sample shading; `[8]` alpha to coverage and `[9]` alpha to one (used by `ROP`) |
   | `0x05F` `SAMPLE_KILL` | `[3:0]`: bit `s` = 1 removes sample `s` (the inverse of `sample_mask`) |
   | `0x060`, `0x061`, `0x062` | Depth bias constant, slope, clamp |
-  | `0x063` `LINE_WIDTH` | Line width; an integer in 1/256 pixel when bits `[31:23]` are `0`, else fp32. RX limits it to `[1.0, 15.9375]`; NaN and negative values count as `1.0` |
+  | `0x063` `LINE_WIDTH` | Line width; an integer in 1/256 pixel when bits `[31:23]` are `0`, else fp32. RX limits it to `[1.0, 15.9375]`; an integer of `0x10000` or more counts as `1.0`, NaN and negative values count as `1.0` |
   | `0x064` `POINT_SIZE` | `0` means `1.0`; firmware never writes it |
   | `0x065` `VIEWPORT_IDX` | Selects the viewport or scissor that the writes to `0x050..0x057` change |
   | `0x073` `RT_SIZE` | `{height[15:0], width[15:0]}` of the framebuffer |
@@ -423,7 +423,7 @@ Active when `PROT = (HAS_PROT != 0) && (HAS_CPU != 0) && (HAS_HW_WALKER == 0) &&
   | 3, 4 | `(16383 * w) - ((x_off * w) + (x_scale * x))`; the same with `+` for the first `-` |
   | 5, 6 | As 3 and 4 with `y_off`, `y_scale`, `y` |
 
-  Planes 0 to 2 are always used. Planes 3 to 6 are used when a vertex or the viewport fails the tests of `|x|`, `|y|`, or `w`; a failed `z` test alone does not add them.
+  Planes 0 to 2 are used whichever vertex failed which test, except plane 1 (near) or 2 (far) when `DEPTH_CLAMP` turns the clip at that plane off: a new vertex that plane 0 made is tested against the planes after it. Planes 3 to 6 are used when a vertex or the viewport fails the tests of `|x|`, `|y|`, or `w`; a failed `z` test alone does not add them.
 - **Cutting a Polygon**: When all vertices are inside a plane, the polygon stays as it is; when none is, the primitive is dropped. Otherwise the walk starts at the vertex of the lowest index that is inside while the one before it (cyclic) is outside. For each edge it gives the first vertex if that is inside, and then, if exactly one end is inside, the new vertex. With `a` the inside end and `b` the outside end, `t = da / (da - db)`, and each of `x`, `y`, `z`, `w` and the three weights is `a + ((b - a) * t)`. The order of the results is the order for the next plane. A line is one edge and keeps its direction. The new `w` of plane 0 is computed like the rest, so it can come out as `0`; planes 3 to 6 then cut that vertex, unless its `x` and `y` are `0` as well.
 - **Pieces**: The final polygon `p0, p1, p2, ...` is drawn as the triangles `(p0, p1, p2)`, `(p0, p2, p3)`, and so on, in this order. Each is a primitive of its own for facing, culling, area, planes, bias, and warps; all keep the primitive number and the three original vertices.
 - **Window Transform**: `iw = 1 / w`, `X = ((x * iw) * x_scale) + x_off`, and `Y` and `Z` alike. `X` and `Y` are rounded to 1/256 pixel (ties to even) and saturate at `±(2^14 - 1/256)`; NaN becomes `0`.

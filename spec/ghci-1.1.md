@@ -1192,7 +1192,7 @@ Dynamic viewport and scissor state updates without pipeline recompilation. GHCI 
     - `dword 1 + 4*i`: `x` (int32, scissor upper-left X)
     - `dword 2 + 4*i`: `y` (int32, scissor upper-left Y)
     - `dword 3 + 4*i`: `width` (uint32, scissor box width)
-    - `dword 4 + 4*i`: `height` (uint32, scissor box height)
+    - `dword 4 + 4*i`: `height` (uint32, scissor box height). The edges `x + width` and `y + height` are formed without wrapping, so a very large `width` or `height` reaches beyond every render target
   - **Validation**: `header.dwords != 1 + 4 * count` raises `GHCI_FAULT_KIND_BAD_REG` (Kind 3). `first_scissor + count > MAX_VIEWPORTS`, or `SET_COUNT == 1 && first_scissor != 0`, raises `GHCI_FAULT_KIND_INVALID_OP` (Kind 1).
   - **Multi-Viewport / Multi-Scissor Indexing**: After reset or `CMD_BIND_SESSION`, `active_viewport_count = 1`, `active_scissor_count = 1`, and every viewport and scissor slot (`0..15`) is initialized to all-zero (`0, 0, 0, 0, 0.0f, 0.0f` / `0, 0, 0, 0`). `active_viewport_count` and `active_scissor_count` are independent. Selecting a never-written slot uses the all-zero rectangle (nothing is drawn). When a primitive shader exports `VIEWPORT_INDEX` (`0x006`, §12.10.3) with value $v$, hardware selects viewport $v$ if $v < \text{active\_viewport\_count}$ (else `0`) and scissor $v$ if $v < \text{active\_scissor\_count}$ (else `0`).
 
@@ -2404,7 +2404,7 @@ Drivers querying GHCI 1.1 architectural limits use the following hardware parame
 
 **Vulkan Optional Base Features -> GHCI Source (Informative)**:
 - `wideLines`: Always supported (`lineWidthRange = [1.0, 15.9375]`).
-- `largePoints`: `VK_FALSE` in GHCI 1.1 (`pointSizeRange = [1.0, 1.0]`; `POINT_SIZE` `0x004` is ignored).
+- `largePoints`: `VK_FALSE` in GHCI 1.1 (`pointSizeRange = [1.0, 1.0]`; `POINT_SIZE` `0x004` is ignored). `pointClippingBehavior`: `VK_POINT_CLIPPING_BEHAVIOR_USER_CLIP_PLANES_ONLY`; a point is dropped by its `w` and `z` only, and its square is cut at the viewport and the scissor.
 - `depthClamp`: Always supported (`GhciPipelineState.flags[4]`).
 - `depthBiasClamp`: Always supported (`CMD_SET_DYNAMIC_STATE` `0x01`).
 - `fillModeNonSolid`: Always supported (`GhciPipelineState.raster_state[4:3]` `LINE`/`POINT`).
