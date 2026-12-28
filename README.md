@@ -19,6 +19,19 @@ Lumiere also proposes the **GPU Host Controller Interface (GHCI)**, a
 register-level interface between a host and a GPU, together with its shader
 instruction set, **GSI1**.
 
+### Releases for the Board
+
+Each tag below is a revision that has run on a board. To build one and run it,
+follow [the board's README](boards/atg1-pcie-dgpu-xcku5p/README.md#build-and-run).
+For the GPU as part of an SoC, with a CPU on the same FPGA, take a tag of
+[Moonphaser SoC](https://github.com/awemorris/moonphaser-soc#releases-for-the-board)
+instead.
+
+| Tag | Board | Configuration | GPU clock | LUTs / WNS | zedBSD | How to build |
+| :--- | :--- | :--- | :---: | :--- | :--- | :--- |
+| [`atg3-vk10-xcku5p-300mhz`](https://github.com/awemorris/lumiere-gpu/tree/atg3-vk10-xcku5p-300mhz) | HamGeek XCKU5P, PCIe card, HDMI output | `atg3-gfx-vk10-fpga-xcku5p` (Vulkan 1.0) | 300 MHz | 161,084 (74.25%) / +0.047 ns | [`85324371`](https://github.com/awemorris/zedBSD/tree/8532437126915c52440529005288c60559b8b6ee) | [Build and Run](boards/atg1-pcie-dgpu-xcku5p/README.md#build-and-run) |
+| the same tag | the same | `atg3-gfx-vk13-fpga-xcku5p` (Vulkan 1.3) | 300 MHz | 162,275 (74.79%) / +0.035 ns | the same | the same, with this configuration |
+
 ### GPU Generation: ATG3
 
 The GPU core of this repository is **ATG3**, the third generation. It
@@ -429,7 +442,7 @@ make oxc           # Run openXC7 (Yosys + nextpnr) open-source FPGA flow
 | ATG2 | KC705 (`xc7k325tffg900-2`) | [`config/gfx-fpga-kc705.mk`](https://github.com/awemorris/lumiere-gpu/blob/d37afdb20619a40800c730880f4032d60ffe096a/config/gfx-fpga-kc705.mk) | 200 MHz | 164,603 (80.77%) | Routed, WNS +0.043 ns |
 | ATG2 | XCKU5P (`xcku5p-ffvb676-2-i`) | [`config/gfx-fpga-xcku5p.mk`](https://github.com/awemorris/lumiere-gpu/blob/d37afdb20619a40800c730880f4032d60ffe096a/config/gfx-fpga-xcku5p.mk) | 400 MHz | 127,956 (58.98%) | Routed, WNS +0.020 ns |
 | ATG3 | KC705 (`xc7k325tffg900-2`) | [`config/gfx-fpga-kc705.mk`](https://github.com/awemorris/lumiere-gpu/blob/3ee11fdc91ace5c90a1ce5fc9a02c66ba03a05f6/config/gfx-fpga-kc705.mk) | 200 MHz | 155,959 (76.53%) | Routed, WNS +0.043 ns |
-| ATG3 | XCKU5P (`xcku5p-ffvb676-2-i`) | [`config/atg3-gfx-vk10-fpga-xcku5p.mk`](config/atg3-gfx-vk10-fpga-xcku5p.mk) | 300 MHz | 161,084 (74.25%) | Routed, WNS +0.047 ns; renders on the board as a PCIe GPU with GPU RTL [`78e9a405`](https://github.com/awemorris/lumiere-gpu/tree/78e9a405) |
+| ATG3 | XCKU5P (`xcku5p-ffvb676-2-i`) | | 300 MHz | | On the board: see [Releases for the Board](#releases-for-the-board) |
 | ATG3 | XCKU5P (`xcku5p-ffvb676-2-i`) | — | 400 MHz (target) | — | Timing closure in progress |
 
 ---
