@@ -94,6 +94,7 @@ module atg_cpu_core #(
 	reg [31:0] x_op2;
 	reg [31:0] x_imm;
 	reg [31:0] x_br_tgt;
+	reg        x_br_mis;
 	reg        x_is_load;
 	reg        x_is_store;
 	reg        x_is_branch;
@@ -246,6 +247,7 @@ module atg_cpu_core #(
 	wire d_use_rs1_e   = d_use_rs1   && !d_pc_out;
 	wire d_use_rs2_e   = d_use_rs2   && !d_pc_out;
 	wire d_mis_jal     = d_is_jal_e  && (d_pc[0] || (d_pc[1] ^ d_inst[21]));
+	wire d_br_mis      = d_pc[0] || (d_pc[1] ^ d_inst[8]);
 	wire d_mis_mret    = d_is_mret_e && (mepc[1:0] != 2'b00);
 	wire d_use_rd_e    = d_use_rd    && !d_pc_out && !d_mis_jal;
 
@@ -339,10 +341,11 @@ module atg_cpu_core #(
 	end
 
 	wire        x_br_taken     = x_valid && !faulted && x_is_branch && x_br_cond;
-	wire        x_jump_taken   = x_br_taken || (x_valid && !faulted && x_is_jalr);
+	wire        x_jalr_taken   = x_valid && !faulted && x_is_jalr;
+	wire        x_jump_taken   = x_br_taken || x_jalr_taken;
 	wire [31:0] x_jump_tgt     = x_is_jalr ? {x_ea[31:1], 1'b0} : x_br_tgt;
-	wire        x_mis_jump_now = x_jump_taken && (x_jump_tgt[1:0] != 2'b00);
-	wire        x_take_redir   = x_jump_taken && !x_mis_jump_now && !x_redir_done;
+	wire        x_mis_jump_now = (x_br_taken && x_br_mis) || (x_jalr_taken && x_ea[1]);
+	wire        x_take_redir   = ((x_br_taken && !x_br_mis) || (x_jalr_taken && !x_ea[1])) && !x_redir_done;
 	wire        x_flush_d      = (x_jump_taken && !x_redir_done) || (x_valid && !faulted && x_mis_jump);
 
 	/* Store data alignment (selecting late W load data when x_st_late_w is set). */
@@ -477,6 +480,7 @@ module atg_cpu_core #(
 			x_op2           <= 32'd0;
 			x_imm           <= 32'd0;
 			x_br_tgt        <= 32'd0;
+			x_br_mis        <= 1'b0;
 			x_is_load       <= 1'b0;
 			x_is_store      <= 1'b0;
 			x_is_branch     <= 1'b0;
@@ -656,6 +660,7 @@ module atg_cpu_core #(
 				x_op2          <= d_op2;
 				x_imm          <= d_imm;
 				x_br_tgt       <= d_pc_imm;
+				x_br_mis       <= d_br_mis;
 				x_mem_size     <= d_mem_size;
 				x_mem_unsigned <= d_mem_unsigned;
 				x_br_op        <= d_br_op;
