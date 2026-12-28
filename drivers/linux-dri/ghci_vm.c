@@ -278,7 +278,7 @@ static int ghci_pt_alloc_impl(struct ghci_device *gdev, u32 session_id,
 		if (eff_align > PAGE_SIZE)
 			alloc_sz = bytes + eff_align;
 
-		blk->cpu = dma_alloc_coherent(&gdev->pdev->dev, alloc_sz, &dma,
+		blk->cpu = dma_alloc_coherent(gdev->dev, alloc_sz, &dma,
 					      GFP_KERNEL);
 		if (!blk->cpu) {
 			for (i = 0; i < num_pages; i++)
@@ -502,7 +502,7 @@ static void ghci_pt_free_one(struct ghci_device *gdev, u64 pa)
 					drm_mm_remove_node(&blk->mm_node);
 					mutex_unlock(&gdev->vram_lock);
 				} else if (blk->cpu) {
-					dma_free_coherent(&gdev->pdev->dev,
+					dma_free_coherent(gdev->dev,
 							  blk->alloc_bytes ?
 							  blk->alloc_bytes :
 							  blk->total_bytes,
@@ -561,7 +561,7 @@ void ghci_pt_free_session(struct ghci_device *gdev, u32 session_id,
 				drm_mm_remove_node(&blk->mm_node);
 				mutex_unlock(&gdev->vram_lock);
 			} else if (blk->cpu) {
-				dma_free_coherent(&gdev->pdev->dev,
+				dma_free_coherent(gdev->dev,
 						  blk->alloc_bytes ?
 						  blk->alloc_bytes :
 						  blk->total_bytes,
@@ -591,7 +591,7 @@ void ghci_pt_free_all(struct ghci_device *gdev)
 				drm_mm_remove_node(&blk->mm_node);
 				mutex_unlock(&gdev->vram_lock);
 			} else if (blk->cpu) {
-				dma_free_coherent(&gdev->pdev->dev,
+				dma_free_coherent(gdev->dev,
 						  blk->alloc_bytes ?
 						  blk->alloc_bytes :
 						  blk->total_bytes,
@@ -844,7 +844,7 @@ void ghci_vm_reap_zombies(struct ghci_device *gdev)
 	/* Free timed-out temporary unmap completion buffers after reset. */
 	list_for_each_entry_safe(zb, ztmp, &comp_bufs, node) {
 		list_del_init(&zb->node);
-		dma_free_coherent(&gdev->pdev->dev, zb->bytes, zb->cpu, zb->dma);
+		dma_free_coherent(gdev->dev, zb->bytes, zb->cpu, zb->dma);
 		kfree(zb);
 	}
 }
@@ -1071,7 +1071,7 @@ void ghci_vm_release_job_resources(struct ghci_device *gdev,
 {
 	ghci_pt_reserve_free(gdev, &job->pt_res);
 	if (job->unmap_buf.cpu) {
-		dma_free_coherent(&gdev->pdev->dev, job->unmap_buf.bytes,
+		dma_free_coherent(gdev->dev, job->unmap_buf.bytes,
 				  job->unmap_buf.cpu, job->unmap_buf.dma);
 		job->unmap_buf.cpu = NULL;
 		job->unmap_buf.dma = 0;
@@ -1466,7 +1466,7 @@ int ghci_vm_bind_prepare(struct ghci_vm *vm, struct drm_file *file,
 				goto err;
 			}
 			job->unmap_buf.cpu = dma_alloc_coherent(
-				&gdev->pdev->dev, req_bytes,
+				gdev->dev, req_bytes,
 				&job->unmap_buf.dma, GFP_KERNEL);
 			if (!job->unmap_buf.cpu) {
 				ret = -ENOMEM;
