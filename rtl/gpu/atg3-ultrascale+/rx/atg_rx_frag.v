@@ -847,8 +847,16 @@ module atg_rx_frag #(
 
 	wire [1:0] rw_word1 = {rw_word[1] ^ rw_word[0], ~rw_word[0]};
 
-	/* Quad metadata write (value registers, no reset) */
+	/* Quad metadata write (value registers, no reset).
+	 * qx/qy/osel0 are also written when an Early-DS quad starts FE_EDS_BARY
+	 * so the coordinate converter pipeline has full latency lead time before
+	 * FE_EDS_WAIT accepts into res_ram. */
 	always @(posedge clk) begin
+		if (fe_take_sample && !sess_abort) begin
+			qmeta_qx[res_alloc_ptr]    <= qf_head_xy[14:0];
+			qmeta_qy[res_alloc_ptr]    <= qf_head_xy[30:16];
+			qmeta_osel0[res_alloc_ptr] <= eff_osel[2:0];
+		end
 		if (res_alloc_en) begin
 			qmeta_qx[res_alloc_ptr]    <= fe_eds_accept ? eds_qx[14:0] : qf_head_xy[14:0];
 			qmeta_qy[res_alloc_ptr]    <= fe_eds_accept ? eds_qy[14:0] : qf_head_xy[30:16];

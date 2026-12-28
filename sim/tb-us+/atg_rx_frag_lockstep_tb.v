@@ -736,6 +736,12 @@ module atg_rx_frag_lockstep_tb;
 		/* Case 10: Empty triangle (0 quads, only fq_end) */
 		run_case(1'b1, 32'h00, 32'd4, 32'd0, 1'b0, 0, 0, 0, "empty_tri");
 
+		/* Case 11: Consecutive 1-quad Early-DS triangles with gdelay=0 (xy pipeline lead time) */
+		in_qx[0] = 16'd2; in_qy[0] = 16'd2; in_scov[0] = 16'h1111; in_ccov[0] = 4'hF;
+		run_case(1'b1, 32'h00, 32'd0, 32'd0, 1'b1, 0, 1, 0, "1x_eds_1q_t0");
+		in_qx[0] = 16'd14; in_qy[0] = 16'd18; in_scov[0] = 16'h1111; in_ccov[0] = 4'hF;
+		run_case(1'b1, 32'h00, 32'd0, 32'd0, 1'b1, 0, 1, 0, "1x_eds_1q_t1");
+
 		if (overlap_cycles == 0) begin
 			$display("FAIL atg_rx_frag_lockstep: COPY and WR never overlapped (overlap_cycles=0)");
 			errors = errors + 1;
