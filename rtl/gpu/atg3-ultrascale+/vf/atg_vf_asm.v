@@ -708,22 +708,44 @@ module atg_vf_asm (
 			f_mem_hi[f_wp_1] <= f_wdata_ord[22:9];
 	end
 
+	/* Guarded vertex index/instance data registers without async reset */
+	always @(posedge clk) begin
+		if (ce_sk0_idx_b[0])  sk0_idx[15:0]   <= sel_sk0_idx_b[0]  ? sk1_idx[15:0]   : iv_index[15:0];
+		if (ce_sk0_idx_b[1])  sk0_idx[31:16]  <= sel_sk0_idx_b[1]  ? sk1_idx[31:16]  : iv_index[31:16];
+		if (ce_sk0_inst_b[0]) sk0_inst[15:0]  <= sel_sk0_inst_b[0] ? sk1_inst[15:0]  : iv_inst[15:0];
+		if (ce_sk0_inst_b[1]) sk0_inst[31:16] <= sel_sk0_inst_b[1] ? sk1_inst[31:16] : iv_inst[31:16];
+
+		if (ce_sk1_idx_b[0])  sk1_idx[15:0]   <= iv_index[15:0];
+		if (ce_sk1_idx_b[1])  sk1_idx[31:16]  <= iv_index[31:16];
+		if (ce_sk1_inst_b[0]) sk1_inst[15:0]  <= iv_inst[15:0];
+		if (ce_sk1_inst_b[1]) sk1_inst[31:16] <= iv_inst[31:16];
+
+		if (ce_in_idx_b[0])  in_vidx[15:0]  <= s_ind_b[0] ? v_off[15:0]  : sk0_idx[15:0];
+		if (ce_in_idx_b[1])  in_vidx[31:16] <= s_ind_b[1] ? v_off[31:16] : sk0_idx[31:16];
+		if (ce_in_inst_b[0]) in_inst[15:0]  <= sk0_inst[15:0];
+		if (ce_in_inst_b[1]) in_inst[31:16] <= sk0_inst[31:16];
+
+		if (ce_a_idx_b[0])   a_idx[15:0]   <= sel_gwa_idx_b[0]   ? in_vidx[15:0]  : b_idx[15:0];
+		if (ce_a_idx_b[1])   a_idx[31:16]  <= sel_gwa_idx_b[1]   ? in_vidx[31:16] : b_idx[31:16];
+		if (ce_a_inst_b[0])  a_inst[15:0]  <= sel_gwa_inst_b[0]  ? in_inst[15:0]  : b_inst[15:0];
+		if (ce_a_inst_b[1])  a_inst[31:16] <= sel_gwa_inst_b[1]  ? in_inst[31:16] : b_inst[31:16];
+
+		if (ce_b_idx_b[0])   b_idx[15:0]   <= in_vidx[15:0];
+		if (ce_b_idx_b[1])   b_idx[31:16]  <= in_vidx[31:16];
+		if (ce_b_inst_b[0])  b_inst[15:0]  <= in_inst[15:0];
+		if (ce_b_inst_b[1])  b_inst[31:16] <= in_inst[31:16];
+	end
+
 	always @(posedge clk or posedge rst_sync) begin
 		if (rst_sync) begin
 			vl_go <= 1'b0;
 			sk0_v <= 1'b0;
 			sk1_v <= 1'b0;
-			sk0_idx <= 32'd0;
-			sk0_inst <= 32'd0;
 			sk0_rst <= 1'b0;
 			sk0_last <= 1'b0;
-			sk1_idx <= 32'd0;
-			sk1_inst <= 32'd0;
 			sk1_rst <= 1'b0;
 			sk1_last <= 1'b0;
 			in_v <= 1'b0;
-			in_vidx <= 32'd0;
-			in_inst <= 32'd0;
 			in_rst <= 1'b0;
 			in_last <= 1'b0;
 			in_inst_ne <= 1'b0;
@@ -748,10 +770,6 @@ module atg_vf_asm (
 			par <= 1'b0;
 			f_head_q <= 23'd0;
 			fin <= 1'b0;
-			a_idx <= 32'd0;
-			a_inst <= 32'd0;
-			b_idx <= 32'd0;
-			b_inst <= 32'd0;
 			cur_inst <= 32'd0;
 			a_lane <= 5'd0;
 			b_lane <= 5'd0;
@@ -792,18 +810,10 @@ module atg_vf_asm (
 			u_add_v <= ce_p_emit;
 
 			/* Skid buffer sk0 / sk1 */
-			if (ce_sk0_idx_b[0])  sk0_idx[15:0]   <= sel_sk0_idx_b[0]  ? sk1_idx[15:0]   : iv_index[15:0];
-			if (ce_sk0_idx_b[1])  sk0_idx[31:16]  <= sel_sk0_idx_b[1]  ? sk1_idx[31:16]  : iv_index[31:16];
-			if (ce_sk0_inst_b[0]) sk0_inst[15:0]  <= sel_sk0_inst_b[0] ? sk1_inst[15:0]  : iv_inst[15:0];
-			if (ce_sk0_inst_b[1]) sk0_inst[31:16] <= sel_sk0_inst_b[1] ? sk1_inst[31:16] : iv_inst[31:16];
 			if (ce_sk0) begin
 				sk0_rst  <= sk1_v ? sk1_rst  : iv_restart;
 				sk0_last <= sk1_v ? sk1_last : iv_last;
 			end
-			if (ce_sk1_idx_b[0])  sk1_idx[15:0]   <= iv_index[15:0];
-			if (ce_sk1_idx_b[1])  sk1_idx[31:16]  <= iv_index[31:16];
-			if (ce_sk1_inst_b[0]) sk1_inst[15:0]  <= iv_inst[15:0];
-			if (ce_sk1_inst_b[1]) sk1_inst[31:16] <= iv_inst[31:16];
 			if (ce_sk1) begin
 				sk1_rst  <= iv_restart;
 				sk1_last <= iv_last;
@@ -822,10 +832,6 @@ module atg_vf_asm (
 			end
 
 			/* Pre-added vertex stage in_* */
-			if (ce_in_idx_b[0])  in_vidx[15:0]  <= s_ind_b[0] ? v_off[15:0]  : sk0_idx[15:0];
-			if (ce_in_idx_b[1])  in_vidx[31:16] <= s_ind_b[1] ? v_off[31:16] : sk0_idx[31:16];
-			if (ce_in_inst_b[0]) in_inst[15:0]  <= sk0_inst[15:0];
-			if (ce_in_inst_b[1]) in_inst[31:16] <= sk0_inst[31:16];
 			if (ce_in) begin
 				in_rst     <= sk0_rst;
 				in_last    <= sk0_last;
@@ -852,16 +858,6 @@ module atg_vf_asm (
 			if (ce_sg_idx_b[1])  sg_idx[31:16] <= sel_cput_idx_b[1]  ? (sel_l0_idx_b[1]  ? b_idx[31:16]  : a_idx[31:16])  : in_vidx[31:16];
 			if (ce_sg_inst_b[0]) sg_inst[15:0] <= sel_cput_inst_b[0] ? (sel_l0_inst_b[0] ? b_inst[15:0]  : a_inst[15:0])  : in_inst[15:0];
 			if (ce_sg_inst_b[1]) sg_inst[31:16] <= sel_cput_inst_b[1] ? (sel_l0_inst_b[1] ? b_inst[31:16] : a_inst[31:16]) : in_inst[31:16];
-
-			if (ce_a_idx_b[0])   a_idx[15:0]   <= sel_gwa_idx_b[0]   ? in_vidx[15:0]  : b_idx[15:0];
-			if (ce_a_idx_b[1])   a_idx[31:16]  <= sel_gwa_idx_b[1]   ? in_vidx[31:16] : b_idx[31:16];
-			if (ce_a_inst_b[0])  a_inst[15:0]  <= sel_gwa_inst_b[0]  ? in_inst[15:0]  : b_inst[15:0];
-			if (ce_a_inst_b[1])  a_inst[31:16] <= sel_gwa_inst_b[1]  ? in_inst[31:16] : b_inst[31:16];
-
-			if (ce_b_idx_b[0])   b_idx[15:0]   <= in_vidx[15:0];
-			if (ce_b_idx_b[1])   b_idx[31:16]  <= in_vidx[31:16];
-			if (ce_b_inst_b[0])  b_inst[15:0]  <= in_inst[15:0];
-			if (ce_b_inst_b[1])  b_inst[31:16] <= in_inst[31:16];
 
 			if (ce_cur_inst_b[0]) cur_inst[15:0]  <= in_inst[15:0];
 			if (ce_cur_inst_b[1]) cur_inst[31:16] <= in_inst[31:16];
