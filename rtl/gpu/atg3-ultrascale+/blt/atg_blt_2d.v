@@ -293,7 +293,11 @@ module atg_blt_2d #(
 	reg [LA_W-1:0] seg_line;
 	reg [US-1:0] seg_p0;
 	reg [US-1:0] src_off;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+`else
 	reg [8*US-1:0] src_off_rep;
+`endif
+	reg cwait_sh_q;
 	reg [LA_W-1:0] src_n0, src_n1;
 	reg n0_slot;
 `ifdef SYNTH_KINTEX7
@@ -2307,16 +2311,7 @@ module atg_blt_2d #(
 		.out_data(copy_line)
 	);
 `elsif SYNTH_KINTEX_ULTRASCALE
-	atg_blt_align #(
-		.LINE_BYTES(LINE_BYTES),
-		.LINE_SHIFT(LINE_SHIFT),
-		.OFF_REPS(8)
-	) leg_align (
-		.in_data(both),
-		.off(src_off),
-		.off_rep(src_off_rep),
-		.out_data(copy_line)
-	);
+	/* Legacy copy shares the burst 64B barrel shifter (pp_copy_line) via cwait_sh_q. */
 `else
 	reg [63:0] leg_s0_oh_rep, leg_s1_oh_rep;
 	wire [7:0] leg_s0_oh_next = {
@@ -3194,13 +3189,14 @@ module atg_blt_2d #(
 		end
 	endgenerate
 
-	/* Stage 1 -> Stage 2 barrel shifter Stage 0 (shift by 0..3 bytes) */
+	/* Stage 1 -> Stage 2 barrel shifter Stage 0 (shift by 0..3 bytes), shared with legacy copy */
+	wire [1:0] sh_off_s0 = m_burst ? r_off[1:0] : src_off[1:0];
 	wire [1:0] r_off_s0_buf [0:3];
 	genvar rsb;
 	generate
 		for (rsb = 0; rsb < 4; rsb = rsb + 1) begin : g_roff_s0_buf
-			assign r_off_s0_buf[rsb][0] = r_off[0];
-			assign r_off_s0_buf[rsb][1] = r_off[1];
+			assign r_off_s0_buf[rsb][0] = sh_off_s0[0];
+			assign r_off_s0_buf[rsb][1] = sh_off_s0[1];
 		end
 	endgenerate
 
@@ -3216,6 +3212,7 @@ module atg_blt_2d #(
 	endgenerate
 
 	wire [2*LINE_BITS-1:0] pp_both = {pp_sdata1, pp_sdata0};
+	wire [2*LINE_BITS-1:0] sh_both = m_burst ? pp_both : both;
 	wire [7:0] pp_in_b  [0:2*LINE_BYTES-1];
 	wire [7:0] pp_st0_b [0:PP_S0_OUT_BYTES-1];
 	reg [7:0] s2_st0_b [0:PP_S0_OUT_BYTES-1];
@@ -3223,7 +3220,7 @@ module atg_blt_2d #(
 	genvar pui, pi0;
 	generate
 		for (pui = 0; pui < 2 * LINE_BYTES; pui = pui + 1) begin : g_pp_unpack
-			assign pp_in_b[pui] = pp_both[pui*8 +: 8];
+			assign pp_in_b[pui] = sh_both[pui*8 +: 8];
 		end
 		for (pi0 = 0; pi0 < PP_S0_OUT_BYTES; pi0 = pi0 + 1) begin : g_pp_st0
 			wire [1:0] sel0 = s1_s0_sel[pi0 / 2];
@@ -3238,17 +3235,18 @@ module atg_blt_2d #(
 	endgenerate
 
 	/* Stage 2 -> Stage 3 barrel shifter Stages 1 & 2 (shift by 4..12 and 16..48 bytes) */
+	wire [1:0] sh_off_s1 = m_burst ? s1_off_hi[3:2] : src_off[3:2];
 	wire [1:0] s1_off_s1_buf [0:3];
 	wire [1:0] s1_off_s2_buf [0:1];
 	generate
 		for (rsb = 0; rsb < 4; rsb = rsb + 1) begin : g_s1_off_s1_buf
-			assign s1_off_s1_buf[rsb][0] = s1_off_hi[2];
-			assign s1_off_s1_buf[rsb][1] = s1_off_hi[3];
+			assign s1_off_s1_buf[rsb][0] = sh_off_s1[0];
+			assign s1_off_s1_buf[rsb][1] = sh_off_s1[1];
 		end
 		for (rsb = 0; rsb < 2; rsb = rsb + 1) begin : g_s1_off_s2_buf
-			assign s1_off_s2_buf[rsb][0] = s1_off_hi[4];
+			assign s1_off_s2_buf[rsb][0] = m_burst ? s1_off_hi[4] : src_off[4];
 			if (LINE_BYTES >= 64) begin : g_s2o1_64
-				assign s1_off_s2_buf[rsb][1] = s1_off_hi[5];
+				assign s1_off_s2_buf[rsb][1] = m_burst ? s1_off_hi[5] : src_off[5];
 			end else begin : g_s2o1_32
 				assign s1_off_s2_buf[rsb][1] = 1'b0;
 			end
@@ -3296,6 +3294,17 @@ module atg_blt_2d #(
 			assign pp_copy_line[pi2*8 +: 8] = pp_st2_b[pi2];
 		end
 	endgenerate
+	assign copy_line = pp_copy_line;
+
+`ifndef SYNTHESIS
+	always @(posedge clk) begin
+		if (rst_n && r_st_cwait && (s1_valid || s2_valid || s3_valid || m_burst)) begin
+			$display("FATAL: atg_blt_2d shared shifter conflict cwait=%b s=%b%b%b burst=%b",
+				r_st_cwait, s1_valid, s2_valid, s3_valid, m_burst);
+			$fatal;
+		end
+	end
+`endif
 `else
 	localparam integer PP_SL_BITS = LINE_BITS / 8;
 	localparam integer BH_SLICES  = LINE_BITS / 16;
@@ -6742,7 +6751,7 @@ module atg_blt_2d #(
 		case (state_ns[1:0])
 		2'd0: st_g2_r = m_copy_a ? S_CRD : (m_blend ? S_DRD : S_WR);
 		2'd1: st_g2_r = leg_crd_done ? S_CWAIT : S_CRD;
-		2'd2: st_g2_r = (q_free_fsm && rd_idle) ? (m_blend ? S_DRD : S_WR) : S_CWAIT;
+		2'd2: st_g2_r = (q_free_fsm && rd_idle && cwait_sh_q) ? (m_blend ? S_DRD : S_WR) : S_CWAIT;
 		2'd3: st_g2_r = (q_free_fsm && wr_idle) ? S_DWAIT : S_DRD;
 		endcase
 		case (state_ns[1:0])
@@ -6900,15 +6909,15 @@ module atg_blt_2d #(
 	wire r_st_sd_next     = !abort_act && r_st_sc;
 	wire r_st_crd_next    = !abort_act && ((r_st_sd && m_copy_a) || (r_st_crd && !fail_fsm_r && !leg_crd_done));
 	wire r_st_cwait_next  = !abort_act && ((r_st_crd && !fail_fsm_r && leg_crd_done) ||
-	                        (r_st_cwait && !fail_fsm_r && !(q_free_st && rd_idle)));
+	                        (r_st_cwait && !fail_fsm_r && !(q_free_st && rd_idle && cwait_sh_q)));
 	wire r_st_drd_next    = !abort_act && ((r_st_sd && !m_copy_a && m_blend) ||
-	                        (r_st_cwait && !fail_fsm_r && q_free_st && rd_idle && m_blend) ||
+	                        (r_st_cwait && !fail_fsm_r && q_free_st && rd_idle && cwait_sh_q && m_blend) ||
 	                        (r_st_drd && !fail_fsm_r && !(q_free_st && wr_idle)));
 	wire r_st_dwait_next  = !abort_act && ((r_st_drd && !fail_fsm_r && q_free_st && wr_idle) ||
 	                        (r_st_dwait && !fail_fsm_r && !(q_free_st && rd_idle)));
 	wire r_st_blend_next  = !abort_act && ((r_st_dwait && !fail_fsm_r && q_free_st && rd_idle) || (r_st_blend && !bl_done));
 	wire r_st_wr_next     = !abort_act && ((r_st_sd && !m_copy_a && !m_blend) ||
-	                        (r_st_cwait && !fail_fsm_r && q_free_st && rd_idle && !m_blend) ||
+	                        (r_st_cwait && !fail_fsm_r && q_free_st && rd_idle && cwait_sh_q && !m_blend) ||
 	                        (r_st_blend && bl_done) ||
 	                        (r_st_wr && !fail_fsm_r && !q_free_st));
 	wire r_st_drain_next  = (!abort_act && r_st_wr && !fail_fsm_r && q_free_st && r_seg_last && rows_is_zero) ||
@@ -6953,6 +6962,7 @@ module atg_blt_2d #(
 			r_st_sd     <= 1'b0;
 			r_st_crd    <= 1'b0;
 			r_st_cwait  <= 1'b0;
+			cwait_sh_q  <= 1'b0;
 `ifdef SYNTH_KINTEX_ULTRASCALE
 			r_st_cwait_cp <= 8'd0;
 `endif
@@ -6997,6 +7007,10 @@ module atg_blt_2d #(
 			r_st_sd         <= r_st_sd_next;
 			r_st_crd        <= r_st_crd_next;
 			r_st_cwait      <= r_st_cwait_next;
+			if (!r_st_cwait || abort_act || fail_fsm_r || cwait_sh_q)
+				cwait_sh_q <= 1'b0;
+			else if (q_free_st && rd_idle)
+				cwait_sh_q <= 1'b1;
 `ifdef SYNTH_KINTEX_ULTRASCALE
 			r_st_cwait_cp   <= {8{r_st_cwait_next}};
 `endif
@@ -7131,7 +7145,10 @@ module atg_blt_2d #(
 			src_n1 <= {LA_W{1'b0}};
 			seg_p0 <= {US{1'b0}};
 			src_off <= {US{1'b0}};
+`ifdef SYNTH_KINTEX_ULTRASCALE
+`else
 			src_off_rep <= {(8*US){1'b0}};
+`endif
 			n0_slot <= 1'b0;
 			da <= {ADDR_W{1'b0}};
 			sa <= {ADDR_W{1'b0}};
@@ -7481,10 +7498,13 @@ module atg_blt_2d #(
 				n0_slot <= slo[US-1:0] < dlo[US-1:0];
 				rd_first <= 1'b1;
 			end
+`ifdef SYNTH_KINTEX_ULTRASCALE
+`else
 			if (sd_off0) src_off_rep[2*US-1:0]    <= {2{src_base_u[US-1:0]}};
 			if (sd_off1) src_off_rep[4*US-1:2*US] <= {2{src_base_u[US-1:0]}};
 			if (sd_off2) src_off_rep[6*US-1:4*US] <= {2{src_base_u[US-1:0]}};
 			if (sd_off3) src_off_rep[8*US-1:6*US] <= {2{src_base_u[US-1:0]}};
+`endif
 			if (sd_rpx)  r_px_next  <= px_next;
 			if (sd_rspx) r_spx_next <= spx_next;
 			if (sd_rrem) r_rem_next <= rem_next;
