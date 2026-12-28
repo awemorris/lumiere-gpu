@@ -74,6 +74,12 @@ module atg_dc_fifo #(
 	(* keep = "true" *) reg w_ready_s0, w_ready_s1, w_ready_s2, w_ready_s3, w_ready_s4, w_ready_s5;
 	(* keep = "true" *) reg w_ready_s6, w_ready_s7, w_ready_s8, w_ready_s9, w_ready_s10;
 	(* keep = "true" *) reg w_ready_bin, w_ready_bp1, w_ready_gray;
+`elsif SYNTH_KINTEX_ULTRASCALE
+	reg [P-1:0] w_bin, w_bin_p1;
+	reg [P-1:0] w_gray, w_gray_p1;
+	(* ASYNC_REG = "TRUE" *) reg [P-1:0] w_rgray1;
+	(* ASYNC_REG = "TRUE" *) reg [P-1:0] w_rgray2;
+	reg w_ready_r;
 `else
 	(* max_fanout = 16 *) reg [P-1:0] w_bin, w_bin_p1;
 	reg [P-1:0] w_gray, w_gray_p1;
@@ -267,7 +273,11 @@ module atg_dc_fifo #(
 	// -------------------------------------------------------------
 	// Read side (r_clk domain) - BRAM Synchronous Read
 	// -------------------------------------------------------------
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	reg [P-1:0] r_bin;
+`else
 	(* max_fanout = 16 *) reg [P-1:0] r_bin;
+`endif
 	(* ASYNC_REG = "TRUE" *) reg [P-1:0] r_wgray1;
 	(* ASYNC_REG = "TRUE" *) reg [P-1:0] r_wgray2;
 
@@ -277,7 +287,11 @@ module atg_dc_fifo #(
 
 	// Unconditional direct register stage (strictly 0 logic levels from BRAM DO)
 	(* keep = "true" *) reg [W-1:0] ram_pipe;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	reg ram_pipe_valid;
+`else
 	(* max_fanout = 16 *) reg ram_pipe_valid;
+`endif
 
 	// Clean 4-entry flop buffer to isolate BRAM DO pins with strictly 0 LUTs
 `ifdef SYNTH_ASIC
@@ -298,12 +312,20 @@ module atg_dc_fifo #(
 	(* keep = "true" *) reg r_valid_b0, r_valid_b1, r_valid_b2, r_valid_b3;
 	(* keep = "true" *) reg [6:0] r_valid_tgen_q;
 	(* keep = "true" *) reg [W-1:0] r_data_q;
+`elsif SYNTH_KINTEX_ULTRASCALE
+	reg [W-1:0] f_entry_0, f_entry_1, f_entry_2, f_entry_3;
 `else
 	(* max_fanout = 16 *) reg [W-1:0] f_entry_0, f_entry_1, f_entry_2, f_entry_3;
 `endif
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	reg [1:0] f_wptr, f_rptr;
+	reg [2:0] f_count;
+	reg [2:0] occ;
+`else
 	(* max_fanout = 16 *) reg [1:0] f_wptr, f_rptr;
 	(* max_fanout = 16 *) reg [2:0] f_count;
 	(* max_fanout = 16 *) reg [2:0] occ;
+`endif
 `ifdef SYNTH_ASIC
 	(* keep = "true" *) reg occ2_m, occ2_bin, occ2_gray, occ2_ctl;
 	(* keep = "true" *) reg r_valid_ren_m, r_valid_ren_bin, r_valid_ren_gray;

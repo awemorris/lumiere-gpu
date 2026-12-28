@@ -402,61 +402,82 @@ module atg_dc_dma #(
 	reg f_16, f_16_lo0, f_16_lo1, f_16_hi0, f_16_hi1;
 	localparam RB16_W = 17 - LINE_SHIFT;
 	localparam RB32_W = 18 - LINE_SHIFT;
-	wire [15:0] rb_hi_32 = {{(16 - RB32_W){1'b0}}, fb_w_nl0[15:LINE_SHIFT-2]};
-	wire [15:0] rb_hi_16 = {{(16 - RB16_W){1'b0}}, fb_w_nl1[15:LINE_SHIFT-1]};
-	wire rb_lo_nz_32 = |fb_w_nl0[LINE_SHIFT-3:0];
-	wire rb_lo_nz_16 = |fb_w_nl1[LINE_SHIFT-2:0];
+	localparam integer FX_NL      = (640 * 4) / LINE_BYTES;
+	localparam [15:0]  FX_NL_LAST = FX_NL - 1;
+	localparam [15:0]  FX_NL_M2   = FX_NL - 2;
+	localparam [15:0]  FX_H_LAST  = 16'd479;
+	localparam [15:0]  FX_H_M2    = 16'd478;
+	localparam [15:0]  FX_W_LAST  = 16'd639;
+	localparam [15:0]  FX_W_M2    = 16'd638;
+	localparam integer RK_W       = (FIXED_VGA != 0) ? ((LINE_BYTES >= 64) ? 6 : 7) : 16;
+	localparam integer RR_W       = (FIXED_VGA != 0) ? 9 : 16;
+	localparam integer UX_W       = (FIXED_VGA != 0) ? 10 : 16;
+	localparam integer UR_W       = (FIXED_VGA != 0) ? 9 : 16;
+
 	wire [15:0] calc_nl_last, calc_nl_m2;
 	wire nl_is_1;
-	wire [15:0] rb_hi_32_m1, rb_hi_32_m2, rb_hi_16_m1, rb_hi_16_m2;
 	wire [15:0] row_co_unused_v;
-	am_sub #(.W(16)) s_r32_1 (.a(rb_hi_32), .b(16'd1), .bi(1'b0), .d(rb_hi_32_m1), .bo(row_co_unused_v[0]));
-	am_sub #(.W(16)) s_r32_2 (.a(rb_hi_32), .b(16'd2), .bi(1'b0), .d(rb_hi_32_m2), .bo(row_co_unused_v[1]));
-	am_sub #(.W(16)) s_r16_1 (.a(rb_hi_16), .b(16'd1), .bi(1'b0), .d(rb_hi_16_m1), .bo(row_co_unused_v[2]));
-	am_sub #(.W(16)) s_r16_2 (.a(rb_hi_16), .b(16'd2), .bi(1'b0), .d(rb_hi_16_m2), .bo(row_co_unused_v[3]));
-	assign row_co_unused_v[15:4] = 12'd0;
+	generate
+	if (FIXED_VGA != 0) begin : g_nl_fx
+		assign calc_nl_last = FX_NL_LAST;
+		assign calc_nl_m2   = FX_NL_M2;
+		assign nl_is_1      = 1'b0;
+		assign row_co_unused_v = 16'd0;
+	end else begin : g_nl_var
+		wire [15:0] rb_hi_32 = {{(16 - RB32_W){1'b0}}, fb_w_nl0[15:LINE_SHIFT-2]};
+		wire [15:0] rb_hi_16 = {{(16 - RB16_W){1'b0}}, fb_w_nl1[15:LINE_SHIFT-1]};
+		wire rb_lo_nz_32 = |fb_w_nl0[LINE_SHIFT-3:0];
+		wire rb_lo_nz_16 = |fb_w_nl1[LINE_SHIFT-2:0];
+		wire [15:0] rb_hi_32_m1, rb_hi_32_m2, rb_hi_16_m1, rb_hi_16_m2;
+		am_sub #(.W(16)) s_r32_1 (.a(rb_hi_32), .b(16'd1), .bi(1'b0), .d(rb_hi_32_m1), .bo(row_co_unused_v[0]));
+		am_sub #(.W(16)) s_r32_2 (.a(rb_hi_32), .b(16'd2), .bi(1'b0), .d(rb_hi_32_m2), .bo(row_co_unused_v[1]));
+		am_sub #(.W(16)) s_r16_1 (.a(rb_hi_16), .b(16'd1), .bi(1'b0), .d(rb_hi_16_m1), .bo(row_co_unused_v[2]));
+		am_sub #(.W(16)) s_r16_2 (.a(rb_hi_16), .b(16'd2), .bi(1'b0), .d(rb_hi_16_m2), .bo(row_co_unused_v[3]));
+		assign row_co_unused_v[15:4] = 12'd0;
 `ifdef SYNTH_KINTEX7
-	wire lnz32_ll, lnz32_lh, lnz32_ml, lnz32_mh;
-	wire lnz16_ll, lnz16_lh, lnz16_ml, lnz16_mh;
-	LUT1 #(.INIT(2'b10)) u_lnz32_ll (.I0(rb_lo_nz_32), .O(lnz32_ll));
-	LUT1 #(.INIT(2'b10)) u_lnz32_lh (.I0(rb_lo_nz_32), .O(lnz32_lh));
-	LUT1 #(.INIT(2'b10)) u_lnz32_ml (.I0(rb_lo_nz_32), .O(lnz32_ml));
-	LUT1 #(.INIT(2'b10)) u_lnz32_mh (.I0(rb_lo_nz_32), .O(lnz32_mh));
-	LUT1 #(.INIT(2'b10)) u_lnz16_ll (.I0(rb_lo_nz_16), .O(lnz16_ll));
-	LUT1 #(.INIT(2'b10)) u_lnz16_lh (.I0(rb_lo_nz_16), .O(lnz16_lh));
-	LUT1 #(.INIT(2'b10)) u_lnz16_ml (.I0(rb_lo_nz_16), .O(lnz16_ml));
-	LUT1 #(.INIT(2'b10)) u_lnz16_mh (.I0(rb_lo_nz_16), .O(lnz16_mh));
+		wire lnz32_ll, lnz32_lh, lnz32_ml, lnz32_mh;
+		wire lnz16_ll, lnz16_lh, lnz16_ml, lnz16_mh;
+		LUT1 #(.INIT(2'b10)) u_lnz32_ll (.I0(rb_lo_nz_32), .O(lnz32_ll));
+		LUT1 #(.INIT(2'b10)) u_lnz32_lh (.I0(rb_lo_nz_32), .O(lnz32_lh));
+		LUT1 #(.INIT(2'b10)) u_lnz32_ml (.I0(rb_lo_nz_32), .O(lnz32_ml));
+		LUT1 #(.INIT(2'b10)) u_lnz32_mh (.I0(rb_lo_nz_32), .O(lnz32_mh));
+		LUT1 #(.INIT(2'b10)) u_lnz16_ll (.I0(rb_lo_nz_16), .O(lnz16_ll));
+		LUT1 #(.INIT(2'b10)) u_lnz16_lh (.I0(rb_lo_nz_16), .O(lnz16_lh));
+		LUT1 #(.INIT(2'b10)) u_lnz16_ml (.I0(rb_lo_nz_16), .O(lnz16_ml));
+		LUT1 #(.INIT(2'b10)) u_lnz16_mh (.I0(rb_lo_nz_16), .O(lnz16_mh));
 `elsif SYNTH_KINTEX_ULTRASCALE
-	wire lnz32_ll, lnz32_lh, lnz32_ml, lnz32_mh;
-	wire lnz16_ll, lnz16_lh, lnz16_ml, lnz16_mh;
-	assign lnz32_ll = rb_lo_nz_32;
-	assign lnz32_lh = rb_lo_nz_32;
-	assign lnz32_ml = rb_lo_nz_32;
-	assign lnz32_mh = rb_lo_nz_32;
-	assign lnz16_ll = rb_lo_nz_16;
-	assign lnz16_lh = rb_lo_nz_16;
-	assign lnz16_ml = rb_lo_nz_16;
-	assign lnz16_mh = rb_lo_nz_16;
+		wire lnz32_ll, lnz32_lh, lnz32_ml, lnz32_mh;
+		wire lnz16_ll, lnz16_lh, lnz16_ml, lnz16_mh;
+		assign lnz32_ll = rb_lo_nz_32;
+		assign lnz32_lh = rb_lo_nz_32;
+		assign lnz32_ml = rb_lo_nz_32;
+		assign lnz32_mh = rb_lo_nz_32;
+		assign lnz16_ll = rb_lo_nz_16;
+		assign lnz16_lh = rb_lo_nz_16;
+		assign lnz16_ml = rb_lo_nz_16;
+		assign lnz16_mh = rb_lo_nz_16;
 `else
-	wire lnz32_ll = rb_lo_nz_32, lnz32_lh = rb_lo_nz_32;
-	wire lnz32_ml = rb_lo_nz_32, lnz32_mh = rb_lo_nz_32;
-	wire lnz16_ll = rb_lo_nz_16, lnz16_lh = rb_lo_nz_16;
-	wire lnz16_ml = rb_lo_nz_16, lnz16_mh = rb_lo_nz_16;
+		wire lnz32_ll = rb_lo_nz_32, lnz32_lh = rb_lo_nz_32;
+		wire lnz32_ml = rb_lo_nz_32, lnz32_mh = rb_lo_nz_32;
+		wire lnz16_ll = rb_lo_nz_16, lnz16_lh = rb_lo_nz_16;
+		wire lnz16_ml = rb_lo_nz_16, lnz16_mh = rb_lo_nz_16;
 `endif
-	wire [15:0] nl_last_32 = {lnz32_lh ? rb_hi_32[15:8]    : rb_hi_32_m1[15:8], lnz32_ll ? rb_hi_32[7:0]    : rb_hi_32_m1[7:0]};
-	wire [15:0] nl_last_16 = {lnz16_lh ? rb_hi_16[15:8]    : rb_hi_16_m1[15:8], lnz16_ll ? rb_hi_16[7:0]    : rb_hi_16_m1[7:0]};
-	wire [15:0] nl_m2_32   = {lnz32_mh ? rb_hi_32_m1[15:8] : rb_hi_32_m2[15:8], lnz32_ml ? rb_hi_32_m1[7:0] : rb_hi_32_m2[7:0]};
-	wire [15:0] nl_m2_16   = {lnz16_mh ? rb_hi_16_m1[15:8] : rb_hi_16_m2[15:8], lnz16_ml ? rb_hi_16_m1[7:0] : rb_hi_16_m2[7:0]};
-	assign calc_nl_last = {(nfx16 && fmt_is16_lh) ? nl_last_16[15:8] : nl_last_32[15:8], (nfx16 && fmt_is16_ll) ? nl_last_16[7:0] : nl_last_32[7:0]};
-	assign calc_nl_m2   = {(nfx16 && fmt_is16_mh) ? nl_m2_16[15:8]   : nl_m2_32[15:8],   (nfx16 && fmt_is16_ml) ? nl_m2_16[7:0]   : nl_m2_32[7:0]};
-	wire nl_is_1_32 = ~(|rb_hi_32) || (~(|(rb_hi_32 ^ 16'd1)) && !rb_lo_nz_32);
-	wire nl_is_1_16 = ~(|rb_hi_16) || (~(|(rb_hi_16 ^ 16'd1)) && !rb_lo_nz_16);
-	assign nl_is_1 = (nfx16 && fmt_is16_n) ? nl_is_1_16 : nl_is_1_32;
+		wire [15:0] nl_last_32 = {lnz32_lh ? rb_hi_32[15:8]    : rb_hi_32_m1[15:8], lnz32_ll ? rb_hi_32[7:0]    : rb_hi_32_m1[7:0]};
+		wire [15:0] nl_last_16 = {lnz16_lh ? rb_hi_16[15:8]    : rb_hi_16_m1[15:8], lnz16_ll ? rb_hi_16[7:0]    : rb_hi_16_m1[7:0]};
+		wire [15:0] nl_m2_32   = {lnz32_mh ? rb_hi_32_m1[15:8] : rb_hi_32_m2[15:8], lnz32_ml ? rb_hi_32_m1[7:0] : rb_hi_32_m2[7:0]};
+		wire [15:0] nl_m2_16   = {lnz16_mh ? rb_hi_16_m1[15:8] : rb_hi_16_m2[15:8], lnz16_ml ? rb_hi_16_m1[7:0] : rb_hi_16_m2[7:0]};
+		assign calc_nl_last = {(nfx16 && fmt_is16_lh) ? nl_last_16[15:8] : nl_last_32[15:8], (nfx16 && fmt_is16_ll) ? nl_last_16[7:0] : nl_last_32[7:0]};
+		assign calc_nl_m2   = {(nfx16 && fmt_is16_mh) ? nl_m2_16[15:8]   : nl_m2_32[15:8],   (nfx16 && fmt_is16_ml) ? nl_m2_16[7:0]   : nl_m2_32[7:0]};
+		wire nl_is_1_32 = ~(|rb_hi_32) || (~(|(rb_hi_32 ^ 16'd1)) && !rb_lo_nz_32);
+		wire nl_is_1_16 = ~(|rb_hi_16) || (~(|(rb_hi_16 ^ 16'd1)) && !rb_lo_nz_16);
+		assign nl_is_1 = (nfx16 && fmt_is16_n) ? nl_is_1_16 : nl_is_1_32;
+	end
+	endgenerate
 
 	/* Requests. */
 	reg rq_active;
-	(* extract_reset = "no" *) reg [15:0] rq_k;
-	(* extract_reset = "no" *) reg [15:0] rq_row;
+	(* extract_reset = "no" *) reg [RK_W-1:0] rq_k;
+	(* extract_reset = "no" *) reg [RR_W-1:0] rq_row;
 	reg k_is_nl_r, row_is_last_r;
 	reg [15:0] f_nl;
 	reg [15:0] rq_row_line_lo;
@@ -560,8 +581,10 @@ module atg_dc_dma #(
 	wire [LFIFO_LOG2:0] infl_next = (take_infl && !rsp_read) ? infl_inc :
 	                                (!take_infl && rsp_read) ? infl_dec : inflight;
 	wire [6:0] epoch_inc;
-	wire [15:0] rq_row_inc, calc_h_last, calc_h_m2, rq_k_inc;
-	reg [15:0] f_nl_last, f_nl_m2, f_h_last, f_h_m2;
+	wire [RR_W-1:0] rq_row_inc;
+	wire [RK_W-1:0] rq_k_inc;
+	wire [RK_W-1:0] eff_nl_last, eff_nl_m2;
+	wire [RR_W-1:0] eff_h_last, eff_h_m2;
 	wire [AW-1:0] rq_cur_inc;
 	wire [13:0] rq_co_unused;
 
@@ -574,10 +597,51 @@ module atg_dc_dma #(
 	assign rq_co_unused[4] = 1'b0;
 
 	wire [AW-1:0] nrow_sum_w;
-	am_add #(.W(16)) a_row (.a(rq_row),   .b(16'd0),        .ci(1'b1), .s(rq_row_inc),  .co(rq_co_unused[5]));
-	am_add #(.W(16)) a_k   (.a(rq_k),     .b(16'd0),        .ci(1'b1), .s(rq_k_inc),    .co(rq_co_unused[6]));
-	am_sub #(.W(16)) s_h   (.a(fb_h_c0),  .b(16'd1),        .bi(1'b0), .d(calc_h_last), .bo(rq_co_unused[7]));
-	am_sub #(.W(16)) s_hm  (.a(fb_h_c1),  .b(16'd2),        .bi(1'b0), .d(calc_h_m2),   .bo(rq_co_unused[8]));
+	am_add #(.W(RR_W)) a_row (.a(rq_row),   .b({RR_W{1'b0}}), .ci(1'b1), .s(rq_row_inc),  .co(rq_co_unused[5]));
+	am_add #(.W(RK_W)) a_k   (.a(rq_k),     .b({RK_W{1'b0}}), .ci(1'b1), .s(rq_k_inc),    .co(rq_co_unused[6]));
+	generate
+	if (FIXED_VGA != 0) begin : g_rq_bnd_fx
+		assign eff_nl_last = FX_NL_LAST[RK_W-1:0];
+		assign eff_nl_m2   = FX_NL_M2[RK_W-1:0];
+		assign eff_h_last  = FX_H_LAST[RR_W-1:0];
+		assign eff_h_m2    = FX_H_M2[RR_W-1:0];
+		assign rq_co_unused[7] = 1'b0;
+		assign rq_co_unused[8] = 1'b0;
+	end else begin : g_rq_bnd_var
+		wire [15:0] calc_h_last, calc_h_m2;
+		reg [15:0] f_nl_last, f_nl_m2, f_h_last, f_h_m2;
+		am_sub #(.W(16)) s_h  (.a(fb_h_c0), .b(16'd1), .bi(1'b0), .d(calc_h_last), .bo(rq_co_unused[7]));
+		am_sub #(.W(16)) s_hm (.a(fb_h_c1), .b(16'd2), .bi(1'b0), .d(calc_h_m2),   .bo(rq_co_unused[8]));
+		always @(posedge clk or negedge rst_n) begin
+			if (!rst_n)
+				f_nl_last <= 16'd0;
+			else if (start_fnl)
+				f_nl_last <= calc_nl_last;
+		end
+		always @(posedge clk or negedge rst_n) begin
+			if (!rst_n)
+				f_nl_m2 <= 16'd0;
+			else if (start_fnm)
+				f_nl_m2 <= calc_nl_m2;
+		end
+		always @(posedge clk or negedge rst_n) begin
+			if (!rst_n)
+				f_h_last <= 16'd0;
+			else if (start_fhl)
+				f_h_last <= calc_h_last;
+		end
+		always @(posedge clk or negedge rst_n) begin
+			if (!rst_n)
+				f_h_m2 <= 16'd0;
+			else if (start_fhm)
+				f_h_m2 <= calc_h_m2;
+		end
+		assign eff_nl_last = f_nl_last[RK_W-1:0];
+		assign eff_nl_m2   = f_nl_m2[RK_W-1:0];
+		assign eff_h_last  = f_h_last[RR_W-1:0];
+		assign eff_h_m2    = f_h_m2[RR_W-1:0];
+	end
+	endgenerate
 	am_add #(.W(AW)) a_cur (.a(rq_cur),   .b({AW{1'b0}}),    .ci(1'b1), .s(rq_cur_inc),  .co(rq_co_unused[9]));
 	am_add #(.W(AW)) a_nr  (.a(rq_row_line), .b(f_stride),  .ci(1'b0), .s(nrow_sum_w),  .co(rq_co_unused[10]));
 	assign rq_co_unused[13:11] = {3{nrow_c16_q}};
@@ -630,35 +694,35 @@ module atg_dc_dma #(
 `endif
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
-			rq_k <= 16'd0;
+			rq_k <= {RK_W{1'b0}};
 			k_is_nl_r <= 1'b0;
 		end else if (clr_k || start_k) begin
-			rq_k <= 16'd0;
-			k_is_nl_r <= !clr_k && nl_is_1;
+			rq_k <= {RK_W{1'b0}};
+			k_is_nl_r <= (FIXED_VGA != 0) ? 1'b0 : (!clr_k && nl_is_1);
 		end else if (issue_step_ctlk) begin
 			if (k_is_nl_a0) begin
-				rq_k <= 16'd0;
-				k_is_nl_r <= ~(|f_nl_last);
+				rq_k <= {RK_W{1'b0}};
+				k_is_nl_r <= (FIXED_VGA != 0) ? 1'b0 : ~(|eff_nl_last);
 			end else begin
 				rq_k <= rq_k_inc;
-				k_is_nl_r <= (rq_k == f_nl_m2);
+				k_is_nl_r <= (rq_k == eff_nl_m2);
 			end
 		end
 	end
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
-			rq_row <= 16'd0;
+			rq_row <= {RR_W{1'b0}};
 			row_is_last_r <= 1'b0;
 		end else if (clr_r) begin
-			rq_row <= 16'd0;
+			rq_row <= {RR_W{1'b0}};
 			row_is_last_r <= 1'b0;
 		end else if (start_r) begin
-			rq_row <= 16'd0;
-			row_is_last_r <= ~(|(fb_h_c0 ^ 16'd1));
+			rq_row <= {RR_W{1'b0}};
+			row_is_last_r <= (FIXED_VGA != 0) ? 1'b0 : ~(|(fb_h_c0 ^ 16'd1));
 		end else if (issue_step_ctlr && k_is_nl_b0) begin
 			rq_row <= rq_row_inc;
-			row_is_last_r <= (rq_row == f_h_m2);
+			row_is_last_r <= (rq_row == eff_h_m2);
 		end
 	end
 
@@ -705,34 +769,6 @@ module atg_dc_dma #(
 			default: ;
 			endcase
 		end
-	end
-
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
-			f_nl_last <= 16'd0;
-		else if (start_fnl)
-			f_nl_last <= calc_nl_last;
-	end
-
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
-			f_nl_m2 <= 16'd0;
-		else if (start_fnm)
-			f_nl_m2 <= calc_nl_m2;
-	end
-
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
-			f_h_last <= 16'd0;
-		else if (start_fhl)
-			f_h_last <= calc_h_last;
-	end
-
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
-			f_h_m2 <= 16'd0;
-		else if (start_fhm)
-			f_h_m2 <= calc_h_m2;
 	end
 
 	always @(posedge clk or negedge rst_n) begin
@@ -1085,15 +1121,17 @@ module atg_dc_dma #(
 	endgenerate
 `elsif SYNTH_KINTEX_ULTRASCALE
 	/*
-	 * The line FIFO in KU_NBANK banks of distributed RAM (RAM32M16), each with
-	 * its own copy of the pointers (fanout); the response's data is written
-	 * as it came, an error response only marks its line in l_err_mem, and
-	 * that line's pixels are made 0 after the unpacker's multiplexer (32
-	 * bits, not 512).  No reset on the memories (their entries are written
-	 * before they are read).
+	 * The line FIFO in 14-bit-aligned distributed RAM (RAM32M16) banks:
+	 * KU_FULL banks of 70 bits plus a tail bank (l_tail_mem) holding the
+	 * remaining data bits and the line error flag, each bank with its own
+	 * copy of the pointers (fanout).  The response's data is written as it
+	 * came, an error response only marks its line in bit KU_REM of
+	 * l_tail_mem, and that line's pixels are made 0 after the unpacker's
+	 * multiplexer (32 bits, not 512).  No reset on the memories (their
+	 * entries are written before they are read).
 	 */
-	localparam integer KU_NBANK = 8;
-	localparam integer KU_BW = LW / KU_NBANK;
+	localparam integer KU_FULL = LW / 70;
+	localparam integer KU_REM  = LW - KU_FULL * 70;
 	reg [LFIFO_LOG2-1:0] s_wp_e, s_rp_e;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
@@ -1109,12 +1147,14 @@ module atg_dc_dma #(
 				s_rp_e <= l_rp_p1[LFIFO_LOG2-1:0];
 		end
 	end
-	(* ram_style = "distributed" *) reg l_err_mem [0:LFIFO-1];
+	(* ram_style = "distributed" *) reg [KU_REM:0] l_tail_mem [0:LFIFO-1];
 	always @(posedge clk) begin
 		if (keep)
-			l_err_mem[s_wp_e] <= rsp_err_ctl;
+			l_tail_mem[s_wp_e] <= {rsp_err_ctl, rsp_rdata_q[LW-1 : KU_FULL*70]};
 	end
-	wire l_err_ku = l_err_mem[s_rp_e];
+	wire [KU_REM:0] l_tail_rd = l_tail_mem[s_rp_e];
+	wire l_err_ku = l_tail_rd[KU_REM];
+	assign l_data[LW-1 : KU_FULL*70] = l_tail_rd[KU_REM-1:0];
 `elsif SYNTH_ASIC
 	wire [4:0] l_pop_v;
 	wire [21:0] push_v;
@@ -1188,7 +1228,7 @@ module atg_dc_dma #(
 `ifdef SYNTH_KINTEX_ULTRASCALE
 	genvar gkb;
 	generate
-	for (gkb = 0; gkb < KU_NBANK; gkb = gkb + 1) begin : g_l_bank
+	for (gkb = 0; gkb < KU_FULL; gkb = gkb + 1) begin : g_l_bank
 		reg [LFIFO_LOG2-1:0] s_wp_b, s_rp_b;
 		always @(posedge clk or negedge rst_n) begin
 			if (!rst_n) begin
@@ -1204,12 +1244,12 @@ module atg_dc_dma #(
 					s_rp_b <= l_rp_p1[LFIFO_LOG2-1:0];
 			end
 		end
-		(* ram_style = "distributed" *) reg [KU_BW-1:0] l_mem [0:LFIFO-1];
+		(* ram_style = "distributed" *) reg [69:0] l_mem [0:LFIFO-1];
 		always @(posedge clk) begin
 			if (keep)
-				l_mem[s_wp_b] <= rsp_rdata_q[gkb*KU_BW +: KU_BW];
+				l_mem[s_wp_b] <= rsp_rdata_q[gkb*70 +: 70];
 		end
-		assign l_data[gkb*KU_BW +: KU_BW] = l_mem[s_rp_b];
+		assign l_data[gkb*70 +: 70] = l_mem[s_rp_b];
 	end
 	endgenerate
 `else
@@ -1280,7 +1320,8 @@ module atg_dc_dma #(
 
 	/* The unpacker. */
 	reg up_active;
-	reg [15:0] up_row, up_x;
+	reg [UR_W-1:0] up_row;
+	reg [UX_W-1:0] up_x;
 	reg [2:0] up_idx_lo, up_idx_hi;
 	wire [5:0] up_idx = {up_idx_hi, up_idx_lo};
 	/* FIXED_VGA: 32 bpp only, so the RGB565 paths are constant and trimmed. */
@@ -1291,38 +1332,15 @@ module atg_dc_dma #(
 	wire f_16_hi1_u = (FIXED_VGA != 0) ? 1'b0 : f_16_hi1;
 	wire [5:0] ppl = f_16_u ? PPL16 : PPL32;
 	wire push = px_valid && px_ready;
-	wire [15:0] calc_w_last, calc_w_m2;
-	reg [15:0] f_w_last, f_w_m2;
 	wire [5:0] ppl_last = f_16_u ? PPL16_LAST : PPL32_LAST;
 	wire [5:0] ppl_m2   = f_16_u ? PPL16_M2   : PPL32_M2;
 	wire [7:0] up_co_unused;
-	am_sub #(.W(16)) s_w  (.a(fb_w_c0), .b(16'd1), .bi(1'b0), .d(calc_w_last), .bo(up_co_unused[0]));
-	am_sub #(.W(16)) s_wm (.a(fb_w_c1), .b(16'd2), .bi(1'b0), .d(calc_w_m2),   .bo(up_co_unused[1]));
+	wire next_is_row_end, zero_w_last;
 	assign up_co_unused[7:2] = 6'd0;
 
 	reg row_end_r;
-	wire [3:0] eq_w_m2 = {
-		(up_x[15:12] == f_w_m2[15:12]),
-		(up_x[11:8]  == f_w_m2[11:8]),
-		(up_x[7:4]   == f_w_m2[7:4]),
-		(up_x[3:0]   == f_w_m2[3:0])
-	};
-	wire next_is_row_end = &eq_w_m2;
-	wire zero_w_last = ~(|f_w_last);
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
-			row_end_r <= 1'b0;
-		end else if (abort_row_end) begin
-			row_end_r <= ~(|(fb_w_ff ^ 16'd1));
-		end else if (push) begin
-			if (row_end_r)
-				row_end_r <= zero_w_last;
-			else
-				row_end_r <= next_is_row_end;
-		end
-	end
 	wire row_end = row_end_r;
-	wire [15:0] diff_h_last = up_row ^ f_h_last;
+	wire [UR_W-1:0] diff_h_last = up_row ^ eff_h_last;
 	wire row_h_end = ~(|diff_h_last);
 	reg ppl_match_r;
 	wire ppl_match = ppl_match_r;
@@ -1637,14 +1655,15 @@ module atg_dc_dma #(
 	wire [31:0] sum_next, words_inc;
 	wire [15:0] scan_sum_hi_p1, scan_words_hi_p1;
 	wire sum_c16_w, words_c16_w;
-	wire [15:0] up_row_inc, up_x_inc;
+	wire [UR_W-1:0] up_row_inc;
+	wire [UX_W-1:0] up_x_inc;
 	wire [5:0] up_idx_inc;
 	wire [4:0] acc_co_unused;
-	am_add #(.W(32)) a_sum  (.a(sum_acc),   .b(sum_px), .ci(1'b0), .s(sum_next),   .co(acc_co_unused[3]));
-	am_add #(.W(32)) a_w    (.a(words_acc), .b(32'd0),  .ci(1'b1), .s(words_inc),  .co(acc_co_unused[4]));
-	am_add #(.W(16)) a_urow (.a(up_row),    .b(16'd0),  .ci(1'b1), .s(up_row_inc), .co(acc_co_unused[0]));
-	am_add #(.W(16)) a_ux   (.a(up_x),      .b(16'd0),  .ci(1'b1), .s(up_x_inc),   .co(acc_co_unused[1]));
-	am_add #(.W(6))  a_uidx (.a(up_idx),    .b(6'd0),   .ci(1'b1), .s(up_idx_inc), .co(acc_co_unused[2]));
+	am_add #(.W(32))   a_sum  (.a(sum_acc),   .b(sum_px),       .ci(1'b0), .s(sum_next),   .co(acc_co_unused[3]));
+	am_add #(.W(32))   a_w    (.a(words_acc), .b(32'd0),        .ci(1'b1), .s(words_inc),  .co(acc_co_unused[4]));
+	am_add #(.W(UR_W)) a_urow (.a(up_row),    .b({UR_W{1'b0}}), .ci(1'b1), .s(up_row_inc), .co(acc_co_unused[0]));
+	am_add #(.W(UX_W)) a_ux   (.a(up_x),      .b({UX_W{1'b0}}), .ci(1'b1), .s(up_x_inc),   .co(acc_co_unused[1]));
+	am_add #(.W(6))    a_uidx (.a(up_idx),    .b(6'd0),         .ci(1'b1), .s(up_idx_inc), .co(acc_co_unused[2]));
 	assign sum_c16_w = 1'b0;
 	assign words_c16_w = 1'b0;
 	assign scan_sum_hi_p1 = sum_acc[31:16];
@@ -1680,27 +1699,60 @@ module atg_dc_dma #(
 	wire push_idx_hi = push;
 `endif
 
+	generate
+	if (FIXED_VGA != 0) begin : g_up_bnd_fx
+		assign up_co_unused[0] = 1'b0;
+		assign up_co_unused[1] = 1'b0;
+		assign next_is_row_end = (up_x == FX_W_M2[UX_W-1:0]);
+		assign zero_w_last     = 1'b0;
+	end else begin : g_up_bnd_var
+		wire [15:0] calc_w_last, calc_w_m2;
+		reg [15:0] f_w_last, f_w_m2;
+		am_sub #(.W(16)) s_w  (.a(fb_w_c0), .b(16'd1), .bi(1'b0), .d(calc_w_last), .bo(up_co_unused[0]));
+		am_sub #(.W(16)) s_wm (.a(fb_w_c1), .b(16'd2), .bi(1'b0), .d(calc_w_m2),   .bo(up_co_unused[1]));
+		always @(posedge clk or negedge rst_n) begin
+			if (!rst_n)
+				f_w_last <= 16'd0;
+			else if (abort_fw_l)
+				f_w_last <= calc_w_last;
+		end
+		always @(posedge clk or negedge rst_n) begin
+			if (!rst_n)
+				f_w_m2 <= 16'd0;
+			else if (abort_fw_m)
+				f_w_m2 <= calc_w_m2;
+		end
+		wire [3:0] eq_w_m2 = {
+			(up_x[15:12] == f_w_m2[15:12]),
+			(up_x[11:8]  == f_w_m2[11:8]),
+			(up_x[7:4]   == f_w_m2[7:4]),
+			(up_x[3:0]   == f_w_m2[3:0])
+		};
+		assign next_is_row_end = &eq_w_m2;
+		assign zero_w_last     = ~(|f_w_last);
+	end
+	endgenerate
+
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			row_end_r <= 1'b0;
+		end else if (abort_row_end) begin
+			row_end_r <= (FIXED_VGA != 0) ? 1'b0 : ~(|(fb_w_ff ^ 16'd1));
+		end else if (push) begin
+			if (row_end_r)
+				row_end_r <= zero_w_last;
+			else
+				row_end_r <= next_is_row_end;
+		end
+	end
+
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n)
 			up_active <= 1'b0;
 		else if (abort_act)
-			up_active <= start_up && fb_w_ff != 16'd0 && fb_h_c0 != 16'd0;
+			up_active <= start_up && ((FIXED_VGA != 0) || (fb_w_ff != 16'd0 && fb_h_c0 != 16'd0));
 		else if (push_up1 && row_end_act && row_h_end)
 			up_active <= 1'b0;
-	end
-
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
-			f_w_last <= 16'd0;
-		else if (abort_fw_l)
-			f_w_last <= calc_w_last;
-	end
-
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
-			f_w_m2 <= 16'd0;
-		else if (abort_fw_m)
-			f_w_m2 <= calc_w_m2;
 	end
 
 	/* Halves written by their own always blocks. */
@@ -1782,11 +1834,11 @@ module atg_dc_dma #(
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n)
-			up_x <= 16'd0;
+			up_x <= {UX_W{1'b0}};
 		else if (abort_x)
-			up_x <= 16'd0;
+			up_x <= {UX_W{1'b0}};
 		else if (push_up0)
-			up_x <= row_end_x ? 16'd0 : up_x_inc;
+			up_x <= row_end_x ? {UX_W{1'b0}} : up_x_inc;
 	end
 
 	always @(posedge clk or negedge rst_n) begin
@@ -1820,9 +1872,9 @@ module atg_dc_dma #(
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n)
-			up_row <= 16'd0;
+			up_row <= {UR_W{1'b0}};
 		else if (abort_row)
-			up_row <= 16'd0;
+			up_row <= {UR_W{1'b0}};
 		else if (push_up1 && row_end_row)
 			up_row <= up_row_inc;
 	end
@@ -1832,7 +1884,10 @@ module atg_dc_dma #(
 		up_co_unused, acc_co_unused, u_co_unused, rsp_err_ctl, f_nl, f_w, f_h, ppl,
 		abort_rsp_k1, abort_rsp_e1,
 		unused_dma_sum_top, l_fifo_co_unused, nrow_c16_q,
-		nrow_rdy_nr, nrow_rdy_nr2, nrow_rdy_nhi};
+		nrow_rdy_nr, nrow_rdy_nr2, nrow_rdy_nhi,
+		calc_nl_last, calc_nl_m2, nl_is_1, fb_w_c0, fb_w_c1, fb_w_nl0, fb_w_nl1, fb_h_c1,
+		start_fnl, start_fnm, start_fhl, start_fhm, abort_fw_l, abort_fw_m,
+		fmt_is16_lh, fmt_is16_ll, fmt_is16_mh, fmt_is16_ml, fmt_is16_n, nfx16, FX_W_LAST};
 endmodule
 
 `default_nettype wire

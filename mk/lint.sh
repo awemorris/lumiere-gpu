@@ -94,6 +94,9 @@ run "am_jtag_bscan (generic)" sim/lint/xilinx_stubs.v boards/bsp/generic/am_jtag
 run "am_jtag_bscan (xilinx7)" -DSYNTH_KINTEX7 sim/lint/xilinx_stubs.v boards/bsp/xilinx7/am_jtag_bscan.v --top-module am_jtag_bscan
 run "am_mul (SYNTH_KINTEX7)" -DSYNTH_KINTEX7 sim/lint/xilinx_stubs.v --top-module am_mul
 run "am_mul (SYNTH_KINTEX_ULTRASCALE)" -DSYNTH_KINTEX_ULTRASCALE sim/lint/xilinx_stubs.v --top-module am_mul
+if [ -f "$LIB_RTL_DIR/arith/am_mul_us.v" ]; then
+	run "am_mul_us (SYNTH_KINTEX_ULTRASCALE)" -DSYNTH_KINTEX_ULTRASCALE sim/lint/xilinx_stubs.v --top-module am_mul_us
+fi
 run "am_shift (SYNTH_ASIC)" -DSYNTH_ASIC --top-module am_shift
 run "am_shift (SYNTH_KINTEX7)" -DSYNTH_KINTEX7 sim/lint/xilinx_stubs.v --top-module am_shift
 run "am_shift (SYNTH_KINTEX_ULTRASCALE)" -DSYNTH_KINTEX_ULTRASCALE sim/lint/xilinx_stubs.v --top-module am_shift

@@ -47,6 +47,25 @@ module atg_cpu_mem_tb;
 		.x_rdata(x_rdata)
 	);
 
+	/* Board-size instance (128 KiB IMEM, 64 KiB DMEM) exercising >4096-word banks. */
+	localparam KU_IWORDS = 32768;
+	localparam KU_DWORDS = 16384;
+	reg ku_rst_n = 1'b0;
+	reg ku_i_en = 1'b0, ku_d_en = 1'b0, ku_x_en = 1'b0, ku_x_we = 1'b0, ku_x_imem = 1'b0;
+	reg [31:0] ku_i_addr = 0, ku_d_addr = 0, ku_d_wdata = 0, ku_x_addr = 0, ku_x_wdata = 0;
+	reg [3:0] ku_d_we = 4'd0;
+	wire [31:0] ku_i_rdata, ku_d_rdata, ku_x_rdata;
+
+	atg_cpu_mem #(
+		.IMEM_WORDS(KU_IWORDS), .DMEM_WORDS(KU_DWORDS)
+	) dut_ku (
+		.clk(clk), .rst_n(ku_rst_n),
+		.i_en(ku_i_en), .i_addr(ku_i_addr), .i_rdata(ku_i_rdata),
+		.d_en(ku_d_en), .d_we(ku_d_we), .d_addr(ku_d_addr), .d_wdata(ku_d_wdata), .d_rdata(ku_d_rdata),
+		.x_en(ku_x_en), .x_we(ku_x_we), .x_imem(ku_x_imem), .x_addr(ku_x_addr), .x_wdata(ku_x_wdata),
+		.x_rdata(ku_x_rdata)
+	);
+
 	initial begin
 		if ($value$plusargs("seed=%d", seed))
 			;
@@ -149,6 +168,129 @@ module atg_cpu_mem_tb;
 		end
 		if (errors == e0)
 			$display("PASS atg_cpu_mem.ports");
+
+		/* board_size: cross-bank concurrent traffic on 32768-word IMEM / 16384-word DMEM. */
+		e0 = errors;
+		begin : blk_board
+			/* 8 addresses per 4096-word bank (8 IMEM banks -> 64 slots, 4 DMEM banks -> 32 slots). */
+			reg [31:0] mi_b [0:63];
+			reg [31:0] md_b [0:31];
+			reg [31:0] pend_ki, pend_kd, want_ki, want_kd, want_kx;
+			integer bnk, off, ia_s, da_s, xa_s;
+			reg [14:0] ia_w, xia_w;
+			reg [13:0] da_w, xda_w;
+
+			@(negedge clk);
+			i_en = 1'b0; d_en = 1'b0; x_en = 1'b0;
+			ku_rst_n = 1'b0;
+			repeat (3) @(negedge clk);
+			ku_rst_n = 1'b1;
+
+			/* Seed all 8 IMEM banks and 4 DMEM banks via DMA port B. */
+			for (bnk = 0; bnk < 8; bnk = bnk + 1) begin
+				for (off = 0; off < 8; off = off + 1) begin
+					ia_s = bnk * 8 + off;
+					mi_b[ia_s] = 32'h5100_0000 ^ (bnk << 16) ^ (off * 32'h0101_0003);
+					@(negedge clk);
+					ku_x_en = 1'b1;
+					ku_x_we = 1'b1;
+					ku_x_imem = 1'b1;
+					ku_x_addr = ((bnk * 4096) + (off * 511)) << 2;
+					ku_x_wdata = mi_b[ia_s];
+				end
+			end
+			for (bnk = 0; bnk < 4; bnk = bnk + 1) begin
+				for (off = 0; off < 8; off = off + 1) begin
+					da_s = bnk * 8 + off;
+					md_b[da_s] = 32'h5D00_0000 ^ (bnk << 16) ^ (off * 32'h0007_0105);
+					@(negedge clk);
+					ku_x_en = 1'b1;
+					ku_x_we = 1'b1;
+					ku_x_imem = 1'b0;
+					ku_x_addr = ((bnk * 4096) + (off * 511)) << 2;
+					ku_x_wdata = md_b[da_s];
+				end
+			end
+			@(negedge clk);
+			ku_x_en = 1'b0;
+			ku_x_we = 1'b0;
+
+			want_ki = 32'hx;
+			want_kd = 32'hx;
+			want_kx = 32'hx;
+			pend_ki = 32'hx;
+			pend_kd = 32'hx;
+			for (k = 0; k < 2000; k = k + 1) begin
+				@(negedge clk);
+				if (want_ki !== 32'hx && ku_i_rdata !== want_ki) begin
+					$display("FAIL ku fetch %h want %h", ku_i_rdata, want_ki);
+					errors = errors + 1;
+				end
+				if (want_kd !== 32'hx && ku_d_rdata !== want_kd) begin
+					$display("FAIL ku data %h want %h", ku_d_rdata, want_kd);
+					errors = errors + 1;
+				end
+				if (want_kx !== 32'hx && ku_x_rdata !== want_kx) begin
+					$display("FAIL ku dma %h want %h", ku_x_rdata, want_kx);
+					errors = errors + 1;
+				end
+				want_ki = pend_ki;
+				want_kd = pend_kd;
+
+				ku_i_en = $random(seed);
+				ia_s = {$random(seed)} & 6'h3F;
+				ia_w = (ia_s[5:3] * 4096) + (ia_s[2:0] * 511);
+				ku_i_addr = {15'd0, ia_w, 2'b00} | ({$random(seed)} & 32'hFFFE_0000);
+
+				ku_d_en = $random(seed);
+				ku_d_we = $random(seed);
+				da_s = {$random(seed)} & 5'h1F;
+				da_w = (da_s[4:3] * 4096) + (da_s[2:0] * 511);
+				ku_d_addr = {16'd0, da_w, 2'b00} | ({$random(seed)} & 32'hFFFF_0000);
+				ku_d_wdata = $random(seed);
+
+				ku_x_en = $random(seed);
+				ku_x_we = $random(seed);
+				ku_x_imem = $random(seed);
+				if (ku_x_imem) begin
+					xa_s = {$random(seed)} & 6'h3F;
+					if (xa_s == ia_s)
+						xa_s = xa_s ^ 6'h01;
+					xia_w = (xa_s[5:3] * 4096) + (xa_s[2:0] * 511);
+					ku_x_addr = {15'd0, xia_w, 2'b00} | ({$random(seed)} & 32'hFFFE_0000);
+				end else begin
+					xa_s = {$random(seed)} & 5'h1F;
+					if (xa_s == da_s)
+						xa_s = xa_s ^ 5'h01;
+					xda_w = (xa_s[4:3] * 4096) + (xa_s[2:0] * 511);
+					ku_x_addr = {16'd0, xda_w, 2'b00} | ({$random(seed)} & 32'hFFFF_0000);
+				end
+				ku_x_wdata = $random(seed);
+
+				if (ku_i_en)
+					pend_ki = mi_b[ia_s];
+				if (ku_d_en) begin
+					pend_kd = md_b[da_s];
+					if (ku_d_we[0]) md_b[da_s][7:0]   = ku_d_wdata[7:0];
+					if (ku_d_we[1]) md_b[da_s][15:8]  = ku_d_wdata[15:8];
+					if (ku_d_we[2]) md_b[da_s][23:16] = ku_d_wdata[23:16];
+					if (ku_d_we[3]) md_b[da_s][31:24] = ku_d_wdata[31:24];
+				end
+				if (ku_x_en) begin
+					if (ku_x_imem) begin
+						want_kx = 32'd0;
+						if (ku_x_we)
+							mi_b[xa_s] = ku_x_wdata;
+					end else begin
+						want_kx = md_b[xa_s];
+						if (ku_x_we)
+							md_b[xa_s] = ku_x_wdata;
+					end
+				end
+			end
+		end
+		if (errors == e0)
+			$display("PASS atg_cpu_mem.board_size");
 		if (errors == 0)
 			$display("PASS atg_cpu_mem");
 		$finish;

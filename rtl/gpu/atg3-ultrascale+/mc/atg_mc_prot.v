@@ -2784,7 +2784,14 @@ module atg_mc_prot #(
 	wire [LB-1:0] g_head = sel_d ? d_head : sel_x ? {{(LB-HPW){1'b0}}, j2_head} : a_head;
 	assign g_write = !sel_w && g_head[1];
 	assign g_line = sel_w ? w_line : sel_d ? d_line : sel_x ? j2_line : a_line;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	/* Read-only D requests never use byte enables, letting D-side BE fold away. */
+	wire sel_d_wr = sel_d && d_head[1];
+	wire [LINE_BYTES-1:0] g_be_non_d = sel_x ? j2_head[20+RW+LAW +: LINE_BYTES] : a_head[20+RW+LAW +: LINE_BYTES];
+	assign g_be = sel_d_wr ? d_head[20+RW+LAW +: LINE_BYTES] : g_be_non_d;
+`else
 	assign g_be = g_head[20+RW+LAW +: LINE_BYTES];
+`endif
 	assign g_wdata = sel_d ? d_data : sel_x ? j2_data : a_data;
 	assign g_user = sel_w ? {{RW{1'b0}}, 8'hFF, 8'h00} : {g_head[20 +: RW], g_head[19:4]};
 	assign g_nc = sel_w ? 1'b1 : (sel_d ? (d_head[EXTHW] || d_head[HW]) : (sel_x ? j2_nc : (a_head[EXTHW] || a_head[HW])));

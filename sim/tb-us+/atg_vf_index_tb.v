@@ -28,18 +28,38 @@ module atg_vf_index_tb;
 	reg [31:0] st_wdata = 0;
 	reg kick = 1'b0;
 	reg iv_ready = 1'b0;
-	wire busy, iv_valid, iv_restart, iv_last;
-	wire [31:0] iv_index, iv_inst;
+	reg sel_40 = 1'b0;
+	wire busy32, iv32_valid, iv32_restart, iv32_last;
+	wire [31:0] iv32_index, iv32_inst;
 	wire req_valid, req_ready, req_write, rsp_valid, rsp_write, rsp_error;
 	wire [26:0] req_line;
 	wire [31:0] req_be;
 	wire [255:0] req_wdata, rsp_rdata;
 	wire [7:0] req_tag, rsp_tag;
 
+	wire busy40, iv40_valid, iv40_restart, iv40_last;
+	wire [31:0] iv40_index, iv40_inst;
+	wire req40_valid, req40_write;
+	reg  req40_ready = 1'b1;
+	wire [33:0] req40_line;
+	wire [63:0] req40_be;
+	wire [511:0] req40_wdata;
+	wire [7:0] req40_tag;
+	reg  rsp40_valid = 1'b0;
+	reg  [7:0] rsp40_tag = 8'd0;
+	reg  [511:0] rsp40_rdata = 512'd0;
+
+	wire busy       = sel_40 ? busy40       : busy32;
+	wire iv_valid   = sel_40 ? iv40_valid   : iv32_valid;
+	wire [31:0] iv_index   = sel_40 ? iv40_index   : iv32_index;
+	wire [31:0] iv_inst    = sel_40 ? iv40_inst    : iv32_inst;
+	wire iv_restart = sel_40 ? iv40_restart : iv32_restart;
+	wire iv_last    = sel_40 ? iv40_last    : iv32_last;
+
 	atg_vf_index dut (.clk(clk), .rst_n(rst_n), .st_we(st_we), .st_idx(st_idx),
-		.st_wdata(st_wdata), .kick(kick), .sess_abort(1'b0), .busy(busy), .iv_valid(iv_valid),
-		.iv_ready(iv_ready), .iv_index(iv_index), .iv_inst(iv_inst),
-		.iv_restart(iv_restart), .iv_last(iv_last),
+		.st_wdata(st_wdata), .kick(kick && !sel_40), .sess_abort(1'b0), .busy(busy32), .iv_valid(iv32_valid),
+		.iv_ready(iv_ready && !sel_40), .iv_index(iv32_index), .iv_inst(iv32_inst),
+		.iv_restart(iv32_restart), .iv_last(iv32_last),
 		.req_valid(req_valid), .req_ready(req_ready), .req_write(req_write),
 		.req_line(req_line), .req_be(req_be), .req_wdata(req_wdata), .req_tag(req_tag),
 		.rsp_valid(rsp_valid), .rsp_write(rsp_write), .rsp_tag(rsp_tag),
@@ -49,6 +69,50 @@ module atg_vf_index_tb;
 		.req_line(req_line), .req_be(req_be), .req_wdata(req_wdata), .req_tag(req_tag),
 		.rsp_valid(rsp_valid), .rsp_write(rsp_write), .rsp_tag(rsp_tag),
 		.rsp_rdata(rsp_rdata), .rsp_error(rsp_error));
+
+	atg_vf_index #(.ADDR_W(40), .LINE_BYTES(64), .LINE_SHIFT(6)) dut40 (
+		.clk(clk), .rst_n(rst_n), .st_we(st_we), .st_idx(st_idx),
+		.st_wdata(st_wdata), .kick(kick && sel_40), .sess_abort(1'b0), .busy(busy40), .iv_valid(iv40_valid),
+		.iv_ready(iv_ready && sel_40), .iv_index(iv40_index), .iv_inst(iv40_inst),
+		.iv_restart(iv40_restart), .iv_last(iv40_last),
+		.req_valid(req40_valid), .req_ready(req40_ready), .req_write(req40_write),
+		.req_line(req40_line), .req_be(req40_be), .req_wdata(req40_wdata), .req_tag(req40_tag),
+		.rsp_valid(rsp40_valid), .rsp_write(1'b0), .rsp_tag(rsp40_tag),
+		.rsp_rdata(rsp40_rdata), .rsp_error(1'b0));
+
+	/* 2-cycle behavioral 40-bit responder encoding req40_line into returned words */
+	reg         q40_v0, q40_v1;
+	reg [7:0]   q40_t0, q40_t1;
+	reg [33:0]  q40_l0, q40_l1;
+	integer     wi40;
+	function [31:0] word40;
+		input [33:0] ln;
+		input [3:0]  widx;
+		word40 = {ln[33:26], ln[19:0], widx};
+	endfunction
+	always @(posedge clk) begin
+		if (!rst_n) begin
+			q40_v0 <= 1'b0; q40_v1 <= 1'b0;
+			q40_t0 <= 8'd0; q40_t1 <= 8'd0;
+			q40_l0 <= 34'd0; q40_l1 <= 34'd0;
+			rsp40_valid <= 1'b0;
+			rsp40_tag   <= 8'd0;
+			rsp40_rdata <= 512'd0;
+			req40_ready <= 1'b1;
+		end else begin
+			req40_ready <= ($random(seed) & 3) != 0;
+			q40_v0 <= req40_valid && req40_ready;
+			q40_t0 <= req40_tag;
+			q40_l0 <= req40_line;
+			q40_v1 <= q40_v0;
+			q40_t1 <= q40_t0;
+			q40_l1 <= q40_l0;
+			rsp40_valid <= q40_v1;
+			rsp40_tag   <= q40_t1;
+			for (wi40 = 0; wi40 < 16; wi40 = wi40 + 1)
+				rsp40_rdata[32*wi40 +: 32] <= word40(q40_l1, wi40[3:0]);
+		end
+	end
 
 	localparam [31:0] IBASE = 32'h0000_0400;
 	localparam MAXN = 2048;
@@ -85,7 +149,7 @@ module atg_vf_index_tb;
 
 	/* The checker: every handshake against x_*[got]. */
 	always @(posedge clk) begin
-		if (req_valid && req_ready)
+		if (sel_40 ? (req40_valid && req40_ready) : (req_valid && req_ready))
 			nreq = nreq + 1;
 		if (iv_valid && iv_ready) begin
 			if (got >= n) begin
@@ -146,6 +210,67 @@ module atg_vf_index_tb;
 			end
 			if (fmt == 2'd0 && nreq != 0) begin
 				$display("FAIL atg_vf_index: non-indexed draw made %0d requests", nreq);
+				errs = errs + 1;
+			end
+			repeat (3) @(posedge clk);
+		end
+	endtask
+
+	task draw40;
+		input [1:0] fmt;
+		input [7:0] base_hi;
+		input [31:0] base_lo, first, count;
+		input rst;
+		input [31:0] icount, finst;
+		integer j, k;
+		reg [39:0] ba;
+		reg [31:0] wv, v;
+		begin
+			st_put(9'h02A, {24'd0, base_hi});
+			st_put(9'h021, base_lo);
+			st_put(9'h022, {30'd0, fmt});
+			st_put(9'h023, first);
+			st_put(9'h024, count);
+			st_put(9'h025, {31'd0, rst});
+			st_put(9'h026, icount);
+			st_put(9'h027, finst);
+			n = 0;
+			for (k = 0; k < icount; k = k + 1)
+				for (j = 0; j < count; j = j + 1) begin
+					if (fmt == 2'd0) begin
+						v = first + j;
+					end else if (fmt == 2'd1) begin
+						ba = {base_hi, base_lo} + ({8'd0, first + j} << 1);
+						wv = word40(ba[39:6], ba[5:2]);
+						v = ba[1] ? {16'd0, wv[31:16]} : {16'd0, wv[15:0]};
+					end else begin
+						ba = {base_hi, base_lo} + ({8'd0, first + j} << 2);
+						v = word40(ba[39:6], ba[5:2]);
+					end
+					x_idx[n] = v;
+					x_inst[n] = finst + k;
+					x_rst[n] = fmt != 2'd0 && rst &&
+						(fmt == 2'd1 ? v[15:0] == 16'hFFFF : v == 32'hFFFFFFFF);
+					n = n + 1;
+				end
+			got = 0;
+			nreq = 0;
+			kick <= 1'b1;
+			@(posedge clk);
+			kick <= 1'b0;
+			@(posedge clk);
+			tmo = 0;
+			while ((busy || got < n) && tmo < 100000) begin
+				@(posedge clk);
+				tmo = tmo + 1;
+			end
+			if (tmo >= 100000 || got != n) begin
+				$display("FAIL atg_vf_index: draw40 fmt %0d base %h_%h: %0d of %0d items",
+					fmt, base_hi, base_lo, got, n);
+				errs = errs + 1;
+			end
+			if (fmt == 2'd0 && nreq != 0) begin
+				$display("FAIL atg_vf_index: draw40 non-indexed made %0d requests", nreq);
 				errs = errs + 1;
 			end
 			repeat (3) @(posedge clk);
@@ -218,6 +343,14 @@ module atg_vf_index_tb;
 				1 + ($unsigned($random(seed)) % 20), $random(seed), 1 + ($unsigned($random(seed)) % 4),
 				$random(seed));
 		section("inst");
+
+		/* Board configuration: ADDR_W=40, LINE_BYTES=64 with 32-bit wrap carry */
+		sel_40 = 1'b1;
+		draw40(2'd0, 8'h5A, 32'h0000_0000, 3, 5, 1'b0, 2, 7);
+		draw40(2'd2, 8'h5A, 32'hFFFF_FFC0, 0, 24, 1'b0, 2, 0);
+		draw40(2'd2, 8'hA5, 32'hFFFF_FFF0, 6, 8, 1'b1, 1, 3);
+		draw40(2'd1, 8'h3C, 32'hFFFF_FFE0, 12, 16, 1'b1, 2, 1);
+		section("addr40");
 
 		if (errs == 0)
 			$display("PASS atg_vf_index");

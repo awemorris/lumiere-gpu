@@ -1564,182 +1564,194 @@ module atg_cp #(
 		else if (s_seq_bsess_p || (s_uop_we && (s_uop_idx == 10'h1FC)))
 			bind_epoch_r <= bind_epoch_next;
 	end
-	reg [15:0] fw_bound_sess_r;
 	wire [31:0] s_uop_wdata;
-	always @(posedge clk or negedge s_core_rst_n) begin
-		if (!s_core_rst_n)
-			fw_bound_sess_r <= 16'd0;
-		else if (s_uop_we && (s_uop_idx == 10'h1FC))
-			fw_bound_sess_r <= s_uop_wdata[15:0];
-	end
-	wire [15:0] eff_bound_sess_16 = (HAS_CPU != 0) ? fw_bound_sess_r : s_seq_bound_sess_16;
-	wire u_sess_open_p  = s_seq_sess_open_p  || (s_uop_we && (s_uop_idx == 10'h1FD));
-	wire u_sess_close_p = s_seq_sess_close_p || (s_uop_we && (s_uop_idx == 10'h1FE));
-	wire [15:0] u_sess_op_id = (s_uop_we && (s_uop_idx == 10'h1FD || s_uop_idx == 10'h1FE)) ? s_uop_wdata[15:0] : s_seq_sess_op_id;
-
-	reg [30:1] sess_cam_v;
-	reg [30:1] sess_faulted;
-	reg [15:0] sess_cam_id [1:30];
-	reg [4:0] sess_slot_hit, sess_slot_free;
-	reg sess_cam_found, sess_cam_full;
-`ifdef SYNTH_KINTEX_ULTRASCALE
-	reg sess_cam_found_r;
-	reg [30:1] sess_cam_match_r;
-	reg [4:0] sess_slot_hit_r;
-	reg s_uop_1fd_we_r;
-	reg [4:0] s_uop_1fd_slot_r;
-	reg [15:0] s_uop_1fd_id_r;
-	reg s_open_we_r, s_close_we_r;
-	reg [15:0] s_open_id_r, s_close_id_r;
-	reg s_open_hit_r, s_open_full_r;
-	reg [4:0] s_open_free_r;
-`endif
-	integer sc_i;
-	wire [30:1] sess_cam_match;
+	wire [15:0] eff_bound_sess_16;
+	wire [4:0]  active_slot_5;
+	wire        bound_sess_closed_w;
 	genvar sc_g;
 	generate
+	if ((HAS_HW_WALKER != 0) || (HAS_PROT != 0)) begin : g_sess_cam
+		reg [15:0] fw_bound_sess_r;
+		always @(posedge clk or negedge s_core_rst_n) begin
+			if (!s_core_rst_n)
+				fw_bound_sess_r <= 16'd0;
+			else if (s_uop_we && (s_uop_idx == 10'h1FC))
+				fw_bound_sess_r <= s_uop_wdata[15:0];
+		end
+		assign eff_bound_sess_16 = (HAS_CPU != 0) ? fw_bound_sess_r : s_seq_bound_sess_16;
+		wire u_sess_open_p  = s_seq_sess_open_p  || (s_uop_we && (s_uop_idx == 10'h1FD));
+		wire u_sess_close_p = s_seq_sess_close_p || (s_uop_we && (s_uop_idx == 10'h1FE));
+		wire [15:0] u_sess_op_id = (s_uop_we && (s_uop_idx == 10'h1FD || s_uop_idx == 10'h1FE)) ? s_uop_wdata[15:0] : s_seq_sess_op_id;
+
+		reg [30:1] sess_cam_v;
+		reg [30:1] sess_faulted;
+		reg [15:0] sess_cam_id [1:30];
+		reg [4:0] sess_slot_hit, sess_slot_free;
+		reg sess_cam_found, sess_cam_full;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+		reg sess_cam_found_r;
+		reg [30:1] sess_cam_match_r;
+		reg [4:0] sess_slot_hit_r;
+		reg s_uop_1fd_we_r;
+		reg [4:0] s_uop_1fd_slot_r;
+		reg [15:0] s_uop_1fd_id_r;
+		reg s_open_we_r, s_close_we_r;
+		reg [15:0] s_open_id_r, s_close_id_r;
+		reg s_open_hit_r, s_open_full_r;
+		reg [4:0] s_open_free_r;
+`endif
+		integer sc_i;
+		wire [30:1] sess_cam_match;
 		for (sc_g = 1; sc_g <= 30; sc_g = sc_g + 1) begin : g_sc_match
 			assign sess_cam_match[sc_g] = sess_cam_v[sc_g] && (sess_cam_id[sc_g] == eff_bound_sess_16);
 		end
+		always @(*) begin
+			sess_cam_found = 1'b0;
+			sess_cam_full = 1'b1;
+			sess_slot_hit = 5'd0;
+			sess_slot_free = 5'd0;
+			for (sc_i = 30; sc_i >= 1; sc_i = sc_i - 1) begin
+				if (!sess_cam_v[sc_i]) begin
+					sess_slot_free = sc_i[4:0];
+					sess_cam_full = 1'b0;
+				end
+`ifdef SYNTH_KINTEX_ULTRASCALE
+				if (sess_cam_match_r[sc_i]) begin
+`else
+				if (sess_cam_match[sc_i]) begin
+`endif
+					sess_cam_found = 1'b1;
+					sess_slot_hit = sc_i[4:0];
+				end
+			end
+		end
+		always @(posedge clk or negedge s_core_rst_n) begin
+			if (!s_core_rst_n) begin
+				sess_cam_v <= 30'd0;
+				sess_faulted <= 30'd0;
+				for (sc_i = 1; sc_i <= 30; sc_i = sc_i + 1)
+					sess_cam_id[sc_i] <= 16'd0;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+				sess_cam_match_r <= 30'd0;
+				sess_cam_found_r <= 1'b0;
+				sess_slot_hit_r  <= 5'd0;
+				s_uop_1fd_we_r   <= 1'b0;
+				s_uop_1fd_slot_r <= 5'd0;
+				s_uop_1fd_id_r   <= 16'd0;
+				s_open_we_r      <= 1'b0;
+				s_open_id_r      <= 16'd0;
+				s_close_we_r     <= 1'b0;
+				s_close_id_r     <= 16'd0;
+				s_open_hit_r     <= 1'b0;
+				s_open_full_r    <= 1'b0;
+				s_open_free_r    <= 5'd0;
+`endif
+			end else begin
+`ifdef SYNTH_KINTEX_ULTRASCALE
+				sess_cam_match_r <= sess_cam_match;
+				sess_cam_found_r <= sess_cam_found;
+				sess_slot_hit_r  <= sess_slot_hit;
+				s_uop_1fd_we_r   <= (s_uop_we && (s_uop_idx == 10'h1FD)) && (|s_uop_wdata[20:16]) && (s_uop_wdata[20:16] <= 5'd30) && (|s_uop_wdata[15:0]);
+				s_uop_1fd_slot_r <= s_uop_wdata[20:16];
+				s_uop_1fd_id_r   <= s_uop_wdata[15:0];
+				s_open_we_r      <= s_seq_sess_open_p && (|s_seq_sess_op_id);
+				s_open_id_r      <= s_seq_sess_op_id;
+				s_close_we_r     <= u_sess_close_p;
+				s_close_id_r     <= u_sess_op_id;
+				begin : g_cam_open_pre
+					reg open_hit_c, open_full_c;
+					reg [4:0] open_free_c;
+					open_hit_c = 1'b0;
+					open_full_c = 1'b1;
+					open_free_c = 5'd0;
+					for (sc_i = ((HAS_HW_WALKER != 0) ? 15 : 30); sc_i >= 1; sc_i = sc_i - 1) begin
+						if (!sess_cam_v[sc_i]) begin
+							open_free_c = sc_i[4:0];
+							open_full_c = 1'b0;
+						end
+						if (sess_cam_v[sc_i] && (sess_cam_id[sc_i] == s_seq_sess_op_id)) open_hit_c = 1'b1;
+					end
+					for (sc_i = 30; sc_i > 15; sc_i = sc_i - 1) begin
+						if ((HAS_HW_WALKER != 0) && sess_cam_v[sc_i] && (sess_cam_id[sc_i] == s_seq_sess_op_id)) open_hit_c = 1'b1;
+					end
+					s_open_hit_r  <= open_hit_c;
+					s_open_full_r <= open_full_c;
+					s_open_free_r <= open_free_c;
+				end
+`endif
+				if (fault_session_clear && (|fault_session_tag[4:0]) && (fault_session_tag <= 8'd30))
+					sess_faulted[fault_session_tag[4:0]] <= 1'b1;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+				if (s_close_we_r) begin
+					for (sc_i = 1; sc_i <= 30; sc_i = sc_i + 1)
+						if (sess_cam_v[sc_i] && (sess_cam_id[sc_i] == s_close_id_r)) begin
+							sess_cam_v[sc_i] <= 1'b0;
+							sess_faulted[sc_i] <= 1'b0;
+						end
+				end
+				if (s_uop_1fd_we_r) begin
+					sess_cam_v[s_uop_1fd_slot_r] <= 1'b1;
+					sess_faulted[s_uop_1fd_slot_r] <= 1'b0;
+					sess_cam_id[s_uop_1fd_slot_r] <= s_uop_1fd_id_r;
+				end else if (s_open_we_r) begin
+					if (!s_open_hit_r && !s_open_full_r) begin
+						sess_cam_v[s_open_free_r] <= 1'b1;
+						sess_faulted[s_open_free_r] <= 1'b0;
+						sess_cam_id[s_open_free_r] <= s_open_id_r;
+					end
+				end
+`else
+				if (u_sess_close_p) begin
+					for (sc_i = 1; sc_i <= 30; sc_i = sc_i + 1)
+						if (sess_cam_v[sc_i] && (sess_cam_id[sc_i] == u_sess_op_id)) begin
+							sess_cam_v[sc_i] <= 1'b0;
+							sess_faulted[sc_i] <= 1'b0;
+						end
+				end else if ((s_uop_we && (s_uop_idx == 10'h1FD)) && (|s_uop_wdata[20:16]) && (s_uop_wdata[20:16] <= 5'd30) && (|s_uop_wdata[15:0])) begin
+					sess_cam_v[s_uop_wdata[20:16]] <= 1'b1;
+					sess_faulted[s_uop_wdata[20:16]] <= 1'b0;
+					sess_cam_id[s_uop_wdata[20:16]] <= s_uop_wdata[15:0];
+				end else if (s_seq_sess_open_p && (|s_seq_sess_op_id)) begin : g_cam_open
+					reg open_hit, open_full;
+					reg [4:0] open_free;
+					open_hit = 1'b0;
+					open_full = 1'b1;
+					open_free = 5'd0;
+					for (sc_i = ((HAS_HW_WALKER != 0) ? 15 : 30); sc_i >= 1; sc_i = sc_i - 1) begin
+						if (!sess_cam_v[sc_i]) begin
+							open_free = sc_i[4:0];
+							open_full = 1'b0;
+						end
+						if (sess_cam_v[sc_i] && (sess_cam_id[sc_i] == s_seq_sess_op_id)) open_hit = 1'b1;
+					end
+					for (sc_i = 30; sc_i > 15; sc_i = sc_i - 1) begin
+						if ((HAS_HW_WALKER != 0) && sess_cam_v[sc_i] && (sess_cam_id[sc_i] == s_seq_sess_op_id)) open_hit = 1'b1;
+					end
+					if (!open_hit && !open_full) begin
+						sess_cam_v[open_free] <= 1'b1;
+						sess_faulted[open_free] <= 1'b0;
+						sess_cam_id[open_free] <= s_seq_sess_op_id;
+					end
+				end
+`endif
+			end
+		end
+`ifdef SYNTH_KINTEX_ULTRASCALE
+		assign active_slot_5 = (|eff_bound_sess_16 && sess_cam_found_r) ? sess_slot_hit_r : 5'd0;
+		assign bound_sess_closed_w = (|eff_bound_sess_16) && (!sess_cam_found_r || sess_faulted[sess_slot_hit_r] || ((HAS_HW_WALKER != 0) && sess_slot_hit_r[4]));
+`else
+		assign active_slot_5 = (|eff_bound_sess_16 && sess_cam_found) ? sess_slot_hit : 5'd0;
+		assign bound_sess_closed_w = (|eff_bound_sess_16) && (!sess_cam_found || sess_faulted[sess_slot_hit] || ((HAS_HW_WALKER != 0) && sess_slot_hit[4]));
+`endif
+		wire unused_sess_cam = &{1'b0, u_sess_open_p, sess_cam_full, sess_slot_free};
+	end else begin : g_no_sess_cam
+		assign eff_bound_sess_16 = 16'd0;
+		assign active_slot_5 = 5'd0;
+		assign bound_sess_closed_w = 1'b0;
+		wire unused_no_sess = &{1'b0, s_seq_bound_sess_16, s_seq_sess_open_p, s_seq_sess_close_p,
+			s_seq_sess_op_id, fault_session_clear, fault_session_tag};
+	end
 	endgenerate
-	always @(*) begin
-		sess_cam_found = 1'b0;
-		sess_cam_full = 1'b1;
-		sess_slot_hit = 5'd0;
-		sess_slot_free = 5'd0;
-		for (sc_i = 30; sc_i >= 1; sc_i = sc_i - 1) begin
-			if (!sess_cam_v[sc_i]) begin
-				sess_slot_free = sc_i[4:0];
-				sess_cam_full = 1'b0;
-			end
-`ifdef SYNTH_KINTEX_ULTRASCALE
-			if (sess_cam_match_r[sc_i]) begin
-`else
-			if (sess_cam_match[sc_i]) begin
-`endif
-				sess_cam_found = 1'b1;
-				sess_slot_hit = sc_i[4:0];
-			end
-		end
-	end
-	always @(posedge clk or negedge s_core_rst_n) begin
-		if (!s_core_rst_n) begin
-			sess_cam_v <= 30'd0;
-			sess_faulted <= 30'd0;
-			for (sc_i = 1; sc_i <= 30; sc_i = sc_i + 1)
-				sess_cam_id[sc_i] <= 16'd0;
-`ifdef SYNTH_KINTEX_ULTRASCALE
-			sess_cam_match_r <= 30'd0;
-			sess_cam_found_r <= 1'b0;
-			sess_slot_hit_r  <= 5'd0;
-			s_uop_1fd_we_r   <= 1'b0;
-			s_uop_1fd_slot_r <= 5'd0;
-			s_uop_1fd_id_r   <= 16'd0;
-			s_open_we_r      <= 1'b0;
-			s_open_id_r      <= 16'd0;
-			s_close_we_r     <= 1'b0;
-			s_close_id_r     <= 16'd0;
-			s_open_hit_r     <= 1'b0;
-			s_open_full_r    <= 1'b0;
-			s_open_free_r    <= 5'd0;
-`endif
-		end else begin
-`ifdef SYNTH_KINTEX_ULTRASCALE
-			sess_cam_match_r <= sess_cam_match;
-			sess_cam_found_r <= sess_cam_found;
-			sess_slot_hit_r  <= sess_slot_hit;
-			s_uop_1fd_we_r   <= (s_uop_we && (s_uop_idx == 10'h1FD)) && (|s_uop_wdata[20:16]) && (s_uop_wdata[20:16] <= 5'd30) && (|s_uop_wdata[15:0]);
-			s_uop_1fd_slot_r <= s_uop_wdata[20:16];
-			s_uop_1fd_id_r   <= s_uop_wdata[15:0];
-			s_open_we_r      <= s_seq_sess_open_p && (|s_seq_sess_op_id);
-			s_open_id_r      <= s_seq_sess_op_id;
-			s_close_we_r     <= u_sess_close_p;
-			s_close_id_r     <= u_sess_op_id;
-			begin : g_cam_open_pre
-				reg open_hit_c, open_full_c;
-				reg [4:0] open_free_c;
-				open_hit_c = 1'b0;
-				open_full_c = 1'b1;
-				open_free_c = 5'd0;
-				for (sc_i = ((HAS_HW_WALKER != 0) ? 15 : 30); sc_i >= 1; sc_i = sc_i - 1) begin
-					if (!sess_cam_v[sc_i]) begin
-						open_free_c = sc_i[4:0];
-						open_full_c = 1'b0;
-					end
-					if (sess_cam_v[sc_i] && (sess_cam_id[sc_i] == s_seq_sess_op_id)) open_hit_c = 1'b1;
-				end
-				for (sc_i = 30; sc_i > 15; sc_i = sc_i - 1) begin
-					if ((HAS_HW_WALKER != 0) && sess_cam_v[sc_i] && (sess_cam_id[sc_i] == s_seq_sess_op_id)) open_hit_c = 1'b1;
-				end
-				s_open_hit_r  <= open_hit_c;
-				s_open_full_r <= open_full_c;
-				s_open_free_r <= open_free_c;
-			end
-`endif
-			if (fault_session_clear && (|fault_session_tag[4:0]) && (fault_session_tag <= 8'd30))
-				sess_faulted[fault_session_tag[4:0]] <= 1'b1;
-`ifdef SYNTH_KINTEX_ULTRASCALE
-			if (s_close_we_r) begin
-				for (sc_i = 1; sc_i <= 30; sc_i = sc_i + 1)
-					if (sess_cam_v[sc_i] && (sess_cam_id[sc_i] == s_close_id_r)) begin
-						sess_cam_v[sc_i] <= 1'b0;
-						sess_faulted[sc_i] <= 1'b0;
-					end
-			end
-			if (s_uop_1fd_we_r) begin
-				sess_cam_v[s_uop_1fd_slot_r] <= 1'b1;
-				sess_faulted[s_uop_1fd_slot_r] <= 1'b0;
-				sess_cam_id[s_uop_1fd_slot_r] <= s_uop_1fd_id_r;
-			end else if (s_open_we_r) begin
-				if (!s_open_hit_r && !s_open_full_r) begin
-					sess_cam_v[s_open_free_r] <= 1'b1;
-					sess_faulted[s_open_free_r] <= 1'b0;
-					sess_cam_id[s_open_free_r] <= s_open_id_r;
-				end
-			end
-`else
-			if (u_sess_close_p) begin
-				for (sc_i = 1; sc_i <= 30; sc_i = sc_i + 1)
-					if (sess_cam_v[sc_i] && (sess_cam_id[sc_i] == u_sess_op_id)) begin
-						sess_cam_v[sc_i] <= 1'b0;
-						sess_faulted[sc_i] <= 1'b0;
-					end
-			end else if ((s_uop_we && (s_uop_idx == 10'h1FD)) && (|s_uop_wdata[20:16]) && (s_uop_wdata[20:16] <= 5'd30) && (|s_uop_wdata[15:0])) begin
-				sess_cam_v[s_uop_wdata[20:16]] <= 1'b1;
-				sess_faulted[s_uop_wdata[20:16]] <= 1'b0;
-				sess_cam_id[s_uop_wdata[20:16]] <= s_uop_wdata[15:0];
-			end else if (s_seq_sess_open_p && (|s_seq_sess_op_id)) begin : g_cam_open
-				reg open_hit, open_full;
-				reg [4:0] open_free;
-				open_hit = 1'b0;
-				open_full = 1'b1;
-				open_free = 5'd0;
-				for (sc_i = ((HAS_HW_WALKER != 0) ? 15 : 30); sc_i >= 1; sc_i = sc_i - 1) begin
-					if (!sess_cam_v[sc_i]) begin
-						open_free = sc_i[4:0];
-						open_full = 1'b0;
-					end
-					if (sess_cam_v[sc_i] && (sess_cam_id[sc_i] == s_seq_sess_op_id)) open_hit = 1'b1;
-				end
-				for (sc_i = 30; sc_i > 15; sc_i = sc_i - 1) begin
-					if ((HAS_HW_WALKER != 0) && sess_cam_v[sc_i] && (sess_cam_id[sc_i] == s_seq_sess_op_id)) open_hit = 1'b1;
-				end
-				if (!open_hit && !open_full) begin
-					sess_cam_v[open_free] <= 1'b1;
-					sess_faulted[open_free] <= 1'b0;
-					sess_cam_id[open_free] <= s_seq_sess_op_id;
-				end
-			end
-`endif
-		end
-	end
-`ifdef SYNTH_KINTEX_ULTRASCALE
-	wire [4:0] active_slot_5 = (|eff_bound_sess_16 && sess_cam_found_r) ? sess_slot_hit_r : 5'd0;
-	wire bound_sess_closed_w = ((HAS_HW_WALKER != 0) || (HAS_PROT != 0)) && (|eff_bound_sess_16) && (!sess_cam_found_r || sess_faulted[sess_slot_hit_r] || ((HAS_HW_WALKER != 0) && sess_slot_hit_r[4]));
-`else
-	wire [4:0] active_slot_5 = (|eff_bound_sess_16 && sess_cam_found) ? sess_slot_hit : 5'd0;
-	wire bound_sess_closed_w = ((HAS_HW_WALKER != 0) || (HAS_PROT != 0)) && (|eff_bound_sess_16) && (!sess_cam_found || sess_faulted[sess_slot_hit] || ((HAS_HW_WALKER != 0) && sess_slot_hit[4]));
-`endif
 	assign active_session = active_slot_5[3:0];
 	assign active_sess_id = eff_bound_sess_16;
 
@@ -2094,7 +2106,7 @@ module atg_cp #(
 	(* extract_reset = "no" *) reg req_write_r;
 	(* extract_reset = "no" *) reg [SLA_W-1:0] req_line_r;
 	(* extract_reset = "no" *) reg [LINE_BYTES-1:0] req_be_r;
-	(* extract_reset = "no" *) reg [SLB-1:0] req_wdata_r;
+	reg [SLB-1:0] req_wdata_r;
 	(* extract_reset = "no" *) reg [7:0] req_tag_r;
 	always @(posedge clk or posedge cp_rst_high) begin
 		if (cp_rst_high) begin
@@ -2102,16 +2114,18 @@ module atg_cp #(
 			req_write_r <= 1'b0;
 			req_line_r  <= {SLA_W{1'b0}};
 			req_be_r    <= {LINE_BYTES{1'b0}};
-			req_wdata_r <= {SLB{1'b0}};
 			req_tag_r   <= 8'd0;
 		end else if (amb_can) begin
 			req_valid_r <= |s_i_req_valid;
 			req_write_r <= amb_req_write;
 			req_line_r  <= amb_req_line;
 			req_be_r    <= amb_req_be;
-			req_wdata_r <= amb_req_wdata;
 			req_tag_r   <= amb_req_tag;
 		end
+	end
+	always @(posedge clk) begin
+		if (amb_can)
+			req_wdata_r <= amb_req_wdata;
 	end
 	assign req_valid = req_valid_r;
 	assign req_write = req_write_r;

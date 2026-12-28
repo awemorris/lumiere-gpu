@@ -32,7 +32,7 @@ module atg_tu_toff (
 	wire tb = tl || bk;
 	am_add #(.W(16)) u_tw (.a({2'b00, w[15:2]}), .b(16'd0), .ci(w[1:0] != 2'd0), .s(tw),
 		.co(carry_unused[0]));
-	am_mul #(.AW(16), .BW(17)) u_m (.clk(1'b0), .en(1'b1), .a(tb ? {2'b00, j[15:2]} : j),
+	am_mul_us #(.AW(16), .BW(17)) u_m (.clk(1'b0), .en(1'b1), .a(tb ? {2'b00, j[15:2]} : j),
 		.b(tb ? {1'b0, tw} : w), .p(m));
 	am_add #(.W(32)) u_s1 (.a(m[31:0]), .b(tb ? {18'd0, i[15:2]} : {16'd0, i}), .ci(1'b0), .s(s1),
 		.co(carry_unused[1]));

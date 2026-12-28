@@ -36,6 +36,7 @@ module atg_su_sb #(
 	parameter NPHYS = 8,	/* Physical lanes: 4, 8, 16 or 32 */
 	parameter NWARPS = 4,	/* Resident warps (slots): 2, 4 or 8 */
 	parameter WARP_W = 2,	/* log2(NWARPS) */
+	parameter NREGS = 64,	/* GPRs per thread: 32 or 64 (r0..r62 at most; 63 is rq) */
 	parameter SB_ENTRIES = 4,	/* Scoreboard entries per warp (KC705 8) */
 	parameter SBE_W = 2,	/* log2(SB_ENTRIES); the value of all ones above the entries is "no entry" (an entry index is SBE_W+1 bits) */
 	parameter UOP_W = 113,	/* Width of the decoded instruction (= ATG_UOP_W of include/atg_su_uop.vh) */
@@ -166,9 +167,6 @@ module atg_su_sb #(
 	wire rd_lt63  = !rd[6]  && (rd[5:0]  != 6'h3F);
 
 	wire [5:0] rs1p_lo, rs2p_lo, rs3p_lo;
-	am_add #(.W(6)) u_add_rs1p (.a(rs1[5:0]), .b(6'd1), .ci(1'b0), .s(rs1p_lo), .co());
-	am_add #(.W(6)) u_add_rs2p (.a(rs2[5:0]), .b(6'd1), .ci(1'b0), .s(rs2p_lo), .co());
-	am_add #(.W(6)) u_add_rs3p (.a(rs3[5:0]), .b(6'd1), .ci(1'b0), .s(rs3p_lo), .co());
 	wire [6:0] rs1p = {1'b0, rs1p_lo};
 	wire [6:0] rs2p = {1'b0, rs2p_lo};
 	wire [6:0] rs3p = {1'b0, rs3p_lo};
@@ -185,15 +183,30 @@ module atg_su_sb #(
 	wire src3 = u_uop[ATG_UOP_USE3] && rs3_lt63;
 	wire src4 = pair && rs1_lt62;
 	/* A texture .3 form with Dref also reads rs1+3 (rs3 + 1). */
-	wire [5:0] rd_in_p1 = rd[5:0];
-	wire [5:0] rd_in_p2 = rd[5:0];
-	wire [5:0] rd_in_p3 = rd[5:0];
-	wire [5:0] rd_p1, rd_p2_raw, rd_p3_raw;
-	am_add #(.W(6)) u_add_rdp1 (.a(rd_in_p1), .b(6'd1), .ci(1'b0), .s(rd_p1), .co());
-	am_add #(.W(6)) u_add_rdp2 (.a(rd_in_p2), .b(6'd2), .ci(1'b0), .s(rd_p2_raw), .co());
-	am_add #(.W(6)) u_add_rdp3 (.a(rd_in_p3), .b(6'd3), .ci(1'b0), .s(rd_p3_raw), .co());
-	wire [5:0] rd_p2 = wide_2 ? rd_p1 : rd_p2_raw;
-	wire [5:0] rd_p3 = wide_2 ? rd_p1 : rd_p3_raw;
+	wire [5:0] rd_p1, rd_p2, rd_p3;
+	generate
+	if (FAST_REL == 0 && NREGS <= 32) begin : g_idx_add_bm32
+		assign rs1p_lo = 6'd0;
+		assign rs2p_lo = 6'd0;
+		assign rs3p_lo = 6'd0;
+		assign rd_p1   = 6'd0;
+		assign rd_p2   = 6'd0;
+		assign rd_p3   = 6'd0;
+	end else begin : g_idx_add
+		wire [5:0] rd_in_p1 = rd[5:0];
+		wire [5:0] rd_in_p2 = rd[5:0];
+		wire [5:0] rd_in_p3 = rd[5:0];
+		wire [5:0] rd_p2_raw, rd_p3_raw;
+		am_add #(.W(6)) u_add_rs1p (.a(rs1[5:0]), .b(6'd1), .ci(1'b0), .s(rs1p_lo), .co());
+		am_add #(.W(6)) u_add_rs2p (.a(rs2[5:0]), .b(6'd1), .ci(1'b0), .s(rs2p_lo), .co());
+		am_add #(.W(6)) u_add_rs3p (.a(rs3[5:0]), .b(6'd1), .ci(1'b0), .s(rs3p_lo), .co());
+		am_add #(.W(6)) u_add_rdp1 (.a(rd_in_p1), .b(6'd1), .ci(1'b0), .s(rd_p1), .co());
+		am_add #(.W(6)) u_add_rdp2 (.a(rd_in_p2), .b(6'd2), .ci(1'b0), .s(rd_p2_raw), .co());
+		am_add #(.W(6)) u_add_rdp3 (.a(rd_in_p3), .b(6'd3), .ci(1'b0), .s(rd_p3_raw), .co());
+		assign rd_p2 = wide_2 ? rd_p1 : rd_p2_raw;
+		assign rd_p3 = wide_2 ? rd_p1 : rd_p3_raw;
+	end
+	endgenerate
 	wire is_atom64_op = ((unit == ATG_UNIT_LSU) && ((op == ATG_LSU_ATOMD64) || (op == ATG_LSU_ATOMD64_A64))) ||
 		((unit == ATG_UNIT_LDS) && (op == ATG_LDS_ATOMD64));
 	wire src5 = ((unit == ATG_UNIT_TEX && u_uop[ATG_UOP_THREE] && op[ATG_TEX_CFORM]) ||
@@ -206,13 +219,8 @@ module atg_su_sb #(
 	wire src8 = (((unit == ATG_UNIT_LSU) && (op == ATG_LSU_SD64)) || is_atom64_op) && rs2_lt62;
 	wire dst = wrd && rd_lt63;
 
-	/* Scoreboard entries, warp-major: {r0, r1, r2, r3, wide, cls}. */
+	/* Scoreboard entries, warp-major, and per-warp class counters. */
 	reg [NE-1:0] e_valid;
-	reg [NE*6-1:0] e_r0;
-	reg [NE*6-1:0] e_r1;
-	reg [NE*6-1:0] e_r2;
-	reg [NE*6-1:0] e_r3;
-	reg [NE-1:0] e_wide;
 	reg [NWARPS*CNT_W-1:0] cm;
 	reg [NWARPS*CNT_W-1:0] ct;
 	reg [NWARPS*CNT_W-1:0] cx;
@@ -253,28 +261,20 @@ module atg_su_sb #(
 	endfunction
 
 	/* Short writers: issued and not past atg_su_opd (in order), then counting in shift register. */
-	reg [NIF-1:0]        f_valid;
-`ifndef SYNTH_KINTEX_ULTRASCALE
-	
-`endif
-	reg [NIF-1:0] f_valid_warp, f_valid_rd_lo, f_valid_rd_hi, f_valid_pipe;
-	reg [NIF*WARP_W-1:0] f_warp;
-	reg [NIF*7-1:0]      f_rd;
-	reg [NIF-1:0]        f_short;
-	reg [NIF-1:0]        f_pipe_alu;
-	reg [NIF-1:0]        f_pipe_fpu;
-
-	reg [NSC-1:0]        c_valid;
-	reg [NSC*WARP_W-1:0] c_warp;
-	reg [NSC*6-1:0]      c_rd;
-	reg [NSC-1:0]        c_pipe_alu;
-	reg [NSC-1:0]        c_pipe_fpu;
+	reg [NIF-1:0] f_valid;
+	reg [NSC-1:0] c_valid;
 
 	function hit;
 		input [6:0] x;
 		input [6:0] r;
 		hit = x == r;
 	endfunction
+
+	wire issued;
+	wire issued_long;
+	wire go_gate;
+	wire [NE-1:0] alloc_v_en;
+	wire c_valid_in;
 
 	/* Delay counter increment by 1 cycle to completely decouple counter updates
 	 * from the 5ns hazard checking critical path. */
@@ -332,7 +332,6 @@ module atg_su_sb #(
 	wire        hz_short;
 	wire        cnt_wait;
 	wire        cnt_full;
-	wire        go_gate;
 	wire [NWARPS-1:0] pipe_wake;
 	wire        pipe_replay_long;
 	wire        pipe_replay_eff;
@@ -342,7 +341,384 @@ module atg_su_sb #(
 	wire        pipe_ill_st3;
 	wire        pipe_wc_kind_st3;
 
+	/* State storage for the non-bitmask configurations. */
 	generate
+	if (FAST_REL == 0 && NREGS <= 32) begin : g_pipe_issue_bm32
+		/* 3-stage registered issue pipeline with per-warp 32-bit busy vectors */
+		localparam integer READ_CUT = (SHORT_LAT > G) ? (SHORT_LAT - G) : 0;
+		localparam integer TAIL_LEN = NSC - READ_CUT;
+		localparam integer USE_D5   = (READ_CUT >= 6 && TAIL_LEN >= 5) ? 1 : 0;
+		localparam integer D5_MAX   = (NSC > 6) ? (NSC - 6) : 1;
+		localparam integer C_RAW    = USE_D5 ? 5 : ((NSC > 1) ? (NSC - 1) : 1);
+
+		wire clr_s = rst_p || sess_abort;
+		(* fsm_encoding = "none" *) reg [1:0] st_issue;
+		wire s0_en = u_valid && (st_issue == 2'd0) && !rst_p;
+		wire s1_en = u_valid && (st_issue == 2'd1) && !rst_p;
+		wire s2_en = (st_issue == 2'd2);
+
+		/* Stage 0 combinational 5-to-32 one-hot operand masks (2 bits per LUT6). */
+		wire src1_v = src1 && !rs1[5];
+		wire src4_v = src4 && !rs1[5];
+		wire src2_v = src2 && !rs2[5];
+		wire src8_v = src8 && !rs2[5];
+		wire src3_v = src3 && !rs3[5];
+		wire src5_v = src5 && !rs3[5];
+		wire src6_v = src6 && !r_tex_src[5];
+		wire src7_v = src7 && !r_samp_src[5];
+		wire dst_v  = dst && !rd[5];
+		wire wide4  = (u_uop[ATG_UOP_NDST +: 3] == 3'd4);
+
+		wire [31:0] oh_rs1 = 32'd1 << rs1[4:0];
+		wire [31:0] oh_rs2 = 32'd1 << rs2[4:0];
+		wire [31:0] oh_rs3 = 32'd1 << rs3[4:0];
+		wire [31:0] oh_tex = 32'd1 << r_tex_src[4:0];
+		wire [31:0] oh_smp = 32'd1 << r_samp_src[4:0];
+		wire [31:0] oh_rd  = 32'd1 << rd[4:0];
+
+		wire [31:0] m12_w = ({32{src1_v}} & oh_rs1) | ({32{src4_v}} & {oh_rs1[30:0], 1'b0}) | ({32{src2_v}} & oh_rs2);
+		wire [31:0] m23_w = ({32{src8_v}} & {oh_rs2[30:0], 1'b0}) | ({32{src3_v}} & oh_rs3) | ({32{src5_v}} & {oh_rs3[30:0], 1'b0});
+		wire [31:0] m67_w = ({32{src6_v}} & oh_tex) | ({32{src7_v}} & oh_smp);
+		wire [31:0] src_m_w    = m12_w | m23_w | m67_w;
+		wire [31:0] dst_m_w    = {32{dst_v}} & (oh_rd | ({32{wide}} & {oh_rd[30:0], 1'b0}) |
+			({32{wide4}} & ({oh_rd[29:0], 2'b00} | {oh_rd[28:0], 3'b000})));
+		wire [31:0] long_chk_w = src_m_w | dst_m_w;
+
+		/* Per-entry 32-bit long-op busy masks (cleared synchronously on release/reset/abort). */
+		reg [NE*32-1:0] e_mask;
+		wire [NWARPS*32-1:0] warp_lm_w;
+		genvar glm_w, glm_j;
+		for (glm_w = 0; glm_w < NWARPS; glm_w = glm_w + 1) begin : g_wlm
+			reg [31:0] wlm;
+			integer ej;
+			always @(*) begin
+				wlm = 32'd0;
+				for (ej = 0; ej < SB_ENTRIES; ej = ej + 1)
+					wlm = wlm | e_mask[(glm_w * SB_ENTRIES + ej) * 32 +: 32];
+			end
+			assign warp_lm_w[glm_w*32 +: 32] = wlm;
+		end
+
+		/* In-flight short-writer 4-entry ring buffer (one-hot head/tail pointers). */
+		reg [NIF-1:0]        f_hd_oh;
+		reg [NIF-1:0]        f_tl_oh;
+		reg [NIF-1:0]        f_occ;
+		reg [NIF*WARP_W-1:0] f_ent_w;
+		reg [NIF-1:0]        f_ent_short;
+		reg [NIF*32-1:0]     f_ent_m;
+
+		wire f_pop  = x_end && f_valid[0];
+		wire f_push = issued && !(x_end && !f_valid[0]);
+		wire [1:0] f_hd_idx = {f_hd_oh[3] | f_hd_oh[2], f_hd_oh[3] | f_hd_oh[1]};
+		wire [WARP_W-1:0] f_hd_warp  = f_ent_w[f_hd_idx*WARP_W +: WARP_W];
+		wire              f_hd_short = f_ent_short[f_hd_idx];
+		wire [31:0]       f_hd_mask  = f_ent_m[f_hd_idx*32 +: 32];
+		assign c_valid_in = f_pop && f_hd_short;
+
+		/* Per-warp short countdown shift registers (pre-registered reader and all-stage masks). */
+		(* shreg_extract = "no" *) reg [NWARPS*C_RAW*32-1:0]  c_oh;
+		(* shreg_extract = "no" *) reg [NWARPS*D5_MAX*32-1:0] d5;
+		reg [NWARPS*32-1:0] c_rd_r;
+		reg [NWARPS*32-1:0] c_all_r;
+
+		wire [NWARPS-1:0]    f_pop_w;
+		wire [NWARPS*32-1:0] d5_next_w;
+		wire [NWARPS*32-1:0] c_rd_next_w;
+		wire [NWARPS*32-1:0] c_all_next_w;
+		genvar gcw;
+		for (gcw = 0; gcw < NWARPS; gcw = gcw + 1) begin : g_cmask
+			assign f_pop_w[gcw] = f_pop && (f_hd_warp == gcw[WARP_W-1:0]);
+			wire [31:0] c_in_g = {32{f_pop_w[gcw]}} & f_hd_mask;
+			if (USE_D5 != 0) begin : g_d5
+				assign d5_next_w[gcw*32 +: 32] =
+					c_oh[(gcw*C_RAW + 0)*32 +: 32] |
+					c_oh[(gcw*C_RAW + 1)*32 +: 32] |
+					c_oh[(gcw*C_RAW + 2)*32 +: 32] |
+					c_oh[(gcw*C_RAW + 3)*32 +: 32] |
+					c_oh[(gcw*C_RAW + 4)*32 +: 32];
+				reg [31:0] rdm, tlm;
+				integer dt;
+				always @(*) begin
+					rdm = c_in_g;
+					for (dt = 1; dt <= READ_CUT - 5; dt = dt + 5) begin
+						if (dt == 1)
+							rdm = rdm | d5_next_w[gcw*32 +: 32];
+						else
+							rdm = rdm | d5[(gcw*D5_MAX + (dt - 2))*32 +: 32];
+					end
+					if (READ_CUT == 6)
+						rdm = rdm | d5_next_w[gcw*32 +: 32];
+					else
+						rdm = rdm | d5[(gcw*D5_MAX + (READ_CUT - 7))*32 +: 32];
+
+					tlm = 32'd0;
+					for (dt = READ_CUT; dt <= NSC - 5; dt = dt + 5)
+						tlm = tlm | d5[(gcw*D5_MAX + (dt - 2))*32 +: 32];
+					tlm = tlm | d5[(gcw*D5_MAX + (NSC - 7))*32 +: 32];
+				end
+				assign c_rd_next_w[gcw*32 +: 32]  = rdm;
+				assign c_all_next_w[gcw*32 +: 32] = rdm | tlm;
+			end else begin : g_raw
+				assign d5_next_w[gcw*32 +: 32] = 32'd0;
+				reg [31:0] rdm, tlm;
+				integer ct_i;
+				always @(*) begin
+					rdm = (READ_CUT > 0) ? c_in_g : 32'd0;
+					for (ct_i = 0; ct_i < READ_CUT - 1; ct_i = ct_i + 1)
+						rdm = rdm | c_oh[(gcw*C_RAW + ct_i)*32 +: 32];
+					tlm = (READ_CUT == 0) ? c_in_g : 32'd0;
+					for (ct_i = (READ_CUT > 0 ? READ_CUT - 1 : 0); ct_i < NSC - 1; ct_i = ct_i + 1)
+						tlm = tlm | c_oh[(gcw*C_RAW + ct_i)*32 +: 32];
+				end
+				assign c_rd_next_w[gcw*32 +: 32]  = rdm;
+				assign c_all_next_w[gcw*32 +: 32] = rdm | tlm;
+			end
+		end
+
+		/* Stage 0 -> 1 registers */
+		reg [31:0] w_long_mask_r, r_src_mask_r, r_dst_mask_r, r_long_chk_r;
+		reg        r_is_long, r_need_e;
+		reg        r_is_wait, r_is_fence, r_is_end;
+		reg [2:0]  r_cls;
+		reg [11:0] r_imm12;
+		reg [WARP_W-1:0] r_warp;
+		reg [SB_ENTRIES-1:0] w_ev_r;
+		reg [CNT_W-1:0]      w_rcm_r, w_rct_r, w_rcx_r;
+
+		/* Stage 1 -> 2 registers */
+		reg [3:0]       r_lh_bits;
+		reg [3:0]       r_sh_src_bits;
+		reg [3:0]       r_sh_dst_bits;
+		reg             r_have_free;
+		reg [SBE_W:0]   r_free_e;
+		reg [NE-1:0]    r_alloc_mask;
+		reg             r_cnt_wait, r_cnt_full;
+		reg             r_rel_s1, r_rel_s2;
+
+		reg [SBE_W:0] w_free_e_s1;
+		integer s1j;
+		always @(*) begin
+			w_free_e_s1 = {(SBE_W+1){1'b1}};
+			for (s1j = SB_ENTRIES - 1; s1j >= 0; s1j = s1j - 1)
+				if (!w_ev_r[s1j])
+					w_free_e_s1 = s1j[SBE_W:0];
+		end
+
+		/* Stage 1 short busy masks for r_warp (2 LUT levels before bytewise dot-products). */
+		wire [NIF-1:0] f_hit_w;
+		genvar gfh;
+		for (gfh = 0; gfh < NIF; gfh = gfh + 1) begin : g_fhw
+			assign f_hit_w[gfh] = f_occ[gfh] && (f_ent_w[gfh*WARP_W +: WARP_W] == r_warp);
+		end
+		wire [31:0] f_lo_m = ({32{f_hit_w[0]}} & f_ent_m[0*32 +: 32]) | ({32{f_hit_w[1]}} & f_ent_m[1*32 +: 32]);
+		wire [31:0] f_hi_m = ({32{f_hit_w[2]}} & f_ent_m[2*32 +: 32]) | ({32{f_hit_w[3]}} & f_ent_m[3*32 +: 32]);
+		reg [31:0] c_rd_sel, c_all_sel;
+		integer csw;
+		always @(*) begin
+			c_rd_sel  = 32'd0;
+			c_all_sel = 32'd0;
+			for (csw = 0; csw < NWARPS; csw = csw + 1) begin
+				if (r_warp == csw[WARP_W-1:0]) begin
+					c_rd_sel  = c_rd_r[csw*32 +: 32];
+					c_all_sel = c_all_r[csw*32 +: 32];
+				end
+			end
+		end
+		wire [31:0] srd_mask = f_lo_m | f_hi_m | c_rd_sel;
+		wire [31:0] swr_mask = f_lo_m | f_hi_m | c_all_sel;
+
+		/* Stage 2 -> 3 registers */
+		reg r_hz_long_r, r_hz_short_r;
+		reg r_replay_long_r, r_replay_eff_r, r_replay_r, r_no_issue_r, r_fast_ready_r;
+		reg r_ill_st3, r_wc_kind_st3, r_rel_s3;
+
+		wire hz_long_s2     = |r_lh_bits;
+		wire hz_short_s2    = (|r_sh_src_bits) || (|r_sh_dst_bits);
+		wire replay_long_s2 = !ill && (hz_long_s2 || r_cnt_full || (need_e && !r_have_free));
+		wire replay_eff_s2  = replay_long_s2 || ((is_fence || is_end) && r_cnt_wait);
+		wire replay_s2      = replay_long_s2 || (!is_long && r_cnt_wait);
+		wire no_issue_s2    = ill || is_nop || is_wait || replay_eff_s2;
+		wire fast_ready_s2  = ill || is_nop || is_wait;
+
+		always @(posedge clk or posedge rst_p) begin
+			if (rst_p) begin
+				st_issue <= 2'd0;
+				f_hd_oh  <= 4'b0001;
+				f_tl_oh  <= 4'b0001;
+				f_occ    <= 4'b0000;
+			end else if (sess_abort) begin
+				st_issue <= 2'd0;
+				f_hd_oh  <= 4'b0001;
+				f_tl_oh  <= 4'b0001;
+				f_occ    <= 4'b0000;
+			end else begin
+				if (!u_valid)
+					st_issue <= 2'd0;
+				else if (st_issue == 2'd0)
+					st_issue <= 2'd1;
+				else if (st_issue == 2'd1)
+					st_issue <= 2'd2;
+				else if (st_issue == 2'd2)
+					st_issue <= 2'd3;
+				else
+					st_issue <= 2'd0;
+
+				if (f_pop)
+					f_hd_oh <= {f_hd_oh[NIF-2:0], f_hd_oh[NIF-1]};
+				if (f_push)
+					f_tl_oh <= {f_tl_oh[NIF-2:0], f_tl_oh[NIF-1]};
+				f_occ <= (f_occ & ~(f_pop ? f_hd_oh : {NIF{1'b0}})) | (f_push ? f_tl_oh : {NIF{1'b0}});
+			end
+		end
+
+		integer sw, sk, sq, sb_w, sb_s;
+		always @(posedge clk) begin
+			/* Long-op entry masks (FDRE synchronous clear on release/reset/abort) */
+			for (sq = 0; sq < NE; sq = sq + 1) begin
+				if (clr_s || (!alloc_v_en[sq] && rel_clr_mask[sq]))
+					e_mask[sq*32 +: 32] <= 32'd0;
+				else if (alloc_v_en[sq])
+					e_mask[sq*32 +: 32] <= r_dst_mask_r;
+			end
+
+			/* Short-writer ring buffer payload */
+			for (sk = 0; sk < NIF; sk = sk + 1) begin
+				if (clr_s || ((f_pop && f_hd_oh[sk]) && !(f_push && f_tl_oh[sk])) ||
+				    ((f_push && f_tl_oh[sk]) && !(short_w && !rd[5])))
+					f_ent_m[sk*32 +: 32] <= 32'd0;
+				else if (f_push && f_tl_oh[sk])
+					f_ent_m[sk*32 +: 32] <= oh_rd;
+				if (f_push && f_tl_oh[sk]) begin
+					f_ent_w[sk*WARP_W +: WARP_W] <= u_warp_r;
+					f_ent_short[sk]              <= short_w;
+				end
+			end
+
+			/* Short countdown shift line and pre-registered masks */
+			for (sb_w = 0; sb_w < NWARPS; sb_w = sb_w + 1) begin
+				if (clr_s || !f_pop_w[sb_w])
+					c_oh[(sb_w*C_RAW + 0)*32 +: 32] <= 32'd0;
+				else
+					c_oh[(sb_w*C_RAW + 0)*32 +: 32] <= f_hd_mask;
+				if (clr_s) begin
+					for (sb_s = 1; sb_s < C_RAW; sb_s = sb_s + 1)
+						c_oh[(sb_w*C_RAW + sb_s)*32 +: 32] <= 32'd0;
+					for (sb_s = 0; sb_s < D5_MAX; sb_s = sb_s + 1)
+						d5[(sb_w*D5_MAX + sb_s)*32 +: 32] <= 32'd0;
+					c_rd_r[sb_w*32 +: 32]  <= 32'd0;
+					c_all_r[sb_w*32 +: 32] <= 32'd0;
+				end else begin
+					for (sb_s = 1; sb_s < C_RAW; sb_s = sb_s + 1)
+						c_oh[(sb_w*C_RAW + sb_s)*32 +: 32] <= c_oh[(sb_w*C_RAW + sb_s - 1)*32 +: 32];
+					if (USE_D5 != 0) begin
+						d5[(sb_w*D5_MAX + 0)*32 +: 32] <= d5_next_w[sb_w*32 +: 32];
+						for (sb_s = 1; sb_s < D5_MAX; sb_s = sb_s + 1)
+							d5[(sb_w*D5_MAX + sb_s)*32 +: 32] <= d5[(sb_w*D5_MAX + sb_s - 1)*32 +: 32];
+					end
+					c_rd_r[sb_w*32 +: 32]  <= c_rd_next_w[sb_w*32 +: 32];
+					c_all_r[sb_w*32 +: 32] <= c_all_next_w[sb_w*32 +: 32];
+				end
+			end
+
+			if (s0_en) begin
+				r_src_mask_r <= src_m_w;
+				r_dst_mask_r <= dst_m_w;
+				r_long_chk_r <= long_chk_w;
+				r_is_long    <= is_long;
+				r_need_e     <= need_e;
+				r_is_wait    <= is_wait;
+				r_is_fence   <= is_fence;
+				r_is_end     <= is_end;
+				r_cls        <= cls;
+				r_imm12      <= imm[11:0];
+				r_warp       <= u_warp_r;
+				r_rel_s1     <= rel_valid && (rel_warp == u_warp_r);
+				for (sw = 0; sw < NWARPS; sw = sw + 1) begin
+					if (u_warp_r == sw[WARP_W-1:0]) begin
+						w_long_mask_r <= warp_lm_w[sw*32 +: 32];
+						w_ev_r        <= e_valid[sw*SB_ENTRIES +: SB_ENTRIES];
+						w_rcm_r       <= cm[sw*CNT_W +: CNT_W];
+						w_rct_r       <= ct[sw*CNT_W +: CNT_W];
+						w_rcx_r       <= cx[sw*CNT_W +: CNT_W];
+					end
+				end
+			end
+
+			if (s1_en) begin
+				r_rel_s2 <= r_rel_s1 || (rel_valid && (rel_warp == r_warp));
+				for (sk = 0; sk < 4; sk = sk + 1) begin
+					r_lh_bits[sk]     <= |(w_long_mask_r[sk*8 +: 8] & r_long_chk_r[sk*8 +: 8]);
+					r_sh_src_bits[sk] <= |(srd_mask[sk*8 +: 8]      & r_src_mask_r[sk*8 +: 8]);
+					r_sh_dst_bits[sk] <= r_is_long && |(swr_mask[sk*8 +: 8] & r_dst_mask_r[sk*8 +: 8]);
+				end
+
+				r_have_free <= ~(&w_ev_r);
+				r_free_e    <= w_free_e_s1;
+				r_cnt_wait <= (r_is_wait && !((w_rcm_r <= {2'd0, r_imm12[3:0]}) && (w_rct_r <= {2'd0, r_imm12[7:4]}) && (w_rcx_r <= {2'd0, r_imm12[11:8]}))) ||
+					(r_is_fence && r_imm12[0] && (w_rcm_r != 0)) ||
+					(r_is_end && (w_rcm_r != 0 || w_rct_r != 0 || w_rcx_r != 0));
+				r_cnt_full <= r_is_long && (
+					(r_cls == ATG_CLS_M && w_rcm_r == {CNT_W{1'b1}}) ||
+					(r_cls == ATG_CLS_T && w_rct_r == {CNT_W{1'b1}}) ||
+					(r_cls == ATG_CLS_X && w_rcx_r == {CNT_W{1'b1}})
+				);
+				for (sw = 0; sw < NE; sw = sw + 1)
+					r_alloc_mask[sw] <= r_need_e && !w_ev_r[sw[SBE_W-1:0]] && (w_free_e_s1[SBE_W-1:0] == sw[SBE_W-1:0]) && (r_warp == sw[NE_W-1:SBE_W]);
+			end
+
+			if (s2_en) begin
+				r_hz_long_r     <= hz_long_s2;
+				r_hz_short_r    <= hz_short_s2;
+				r_replay_long_r <= replay_long_s2;
+				r_replay_eff_r  <= replay_eff_s2;
+				r_replay_r      <= replay_s2;
+				r_no_issue_r    <= no_issue_s2;
+				r_fast_ready_r  <= fast_ready_s2;
+				r_ill_st3       <= ill;
+				r_wc_kind_st3   <= wc_kind;
+				r_rel_s3        <= r_rel_s2 || (rel_valid && (rel_warp == r_warp));
+			end
+		end
+
+		assign hz_long          = r_hz_long_r;
+		assign have_free        = r_have_free;
+		assign free_e           = r_free_e;
+		assign hz_short         = r_hz_short_r;
+		assign cnt_wait         = r_cnt_wait;
+		assign cnt_full         = r_cnt_full;
+		assign go_gate          = (st_issue == 2'd3);
+		assign pipe_replay_long = r_replay_long_r;
+		assign pipe_replay_eff  = r_replay_eff_r;
+		assign pipe_replay      = r_replay_r;
+		assign pipe_no_issue    = r_no_issue_r;
+		assign pipe_fast_ready  = r_fast_ready_r;
+		assign pipe_ill_st3     = r_ill_st3;
+		assign pipe_wc_kind_st3 = r_wc_kind_st3;
+		genvar gpw, gae;
+		for (gpw = 0; gpw < NWARPS; gpw = gpw + 1) begin : g_pw
+			assign pipe_wake[gpw] = (st_issue == 2'd3) && r_rel_s3 && (r_warp == gpw[WARP_W-1:0]);
+		end
+		for (gae = 0; gae < NE; gae = gae + 1) begin : g_am
+			assign alloc_v_en[gae] = issued_long && r_alloc_mask[gae];
+		end
+		wire unused_bm32 = &{1'b0, u_warp_ev, u_warp_r0, u_warp_r1, u_warp_r2, u_warp_r3, u_warp_cnt, u_warp_m, u_warp_f, rs1p, rs2p, rs3p, rd_p1, rd_p2, rd_p3, ev, d5, d5_next_w};
+	end else begin : g_std_sb
+		reg [NE*6-1:0] e_r0;
+		reg [NE*6-1:0] e_r1;
+		reg [NE*6-1:0] e_r2;
+		reg [NE*6-1:0] e_r3;
+		reg [NE-1:0]   e_wide;
+		reg [NIF-1:0]  f_valid_warp, f_valid_rd_lo, f_valid_rd_hi, f_valid_pipe;
+		reg [NIF*WARP_W-1:0] f_warp;
+		reg [NIF*7-1:0]      f_rd;
+		reg [NIF-1:0]        f_short;
+		reg [NIF-1:0]        f_pipe_alu;
+		reg [NIF-1:0]        f_pipe_fpu;
+		reg [NSC*WARP_W-1:0] c_warp;
+		reg [NSC*6-1:0]      c_rd;
+		reg [NSC-1:0]        c_pipe_alu;
+		reg [NSC-1:0]        c_pipe_fpu;
+
 	if (FAST_REL == 0) begin : g_pipe_issue
 		/* 3-State Registered Issue Pipeline (st_issue: 0 -> 1 -> 2):
 		 * State 0: Register decoded operand indices and muxed warp scoreboard/counters (<= 3 LUTs)
@@ -1486,6 +1862,194 @@ module atg_su_sb #(
 		assign cnt_full = is_long && rcc == {CNT_W{1'b1}};
 		assign go_gate  = 1'b1;
 	end
+
+		wire [23:0] e_wr_r0_b, e_wr_r1_b, e_wr_r2_b, e_wr_r3_b;
+		wire [3:0]  e_wr_wide_b;
+		wire [NE-1:0] alloc_e_en;
+		wire [NE-1:0] alloc_e_en_hi, alloc_e_en_hi2;
+		wire u_valid_g0 = u_valid;
+		wire u_valid_g1 = u_valid;
+		wire u_valid_g2 = u_valid;
+		wire [3:0] u_valid_al_b     = {4{u_valid_g0}};
+		wire [3:0] u_valid_al_hi_b  = {4{u_valid_g1}};
+		wire [7:0] u_valid_al_hi2_b = {8{u_valid_g2}};
+		wire [3:0] go_gate_b        = {4{go_gate}};
+		wire [3:0] go_gate_hi_b     = {4{go_gate}};
+		wire [3:0] go_gate_hi2_b    = {4{go_gate}};
+		wire [3:0] issued_long_b    = {4{issued_long}};
+		wire alloc_s = issued_long && need_e;
+		wire [NE_W-1:0] alloc_idx_s = {u_warp_r, free_e[SBE_W-1:0]};
+		genvar gqe;
+		if (FAST_REL == 0) begin : g_ewr_pipe
+`ifdef SYNTH_ASIC
+			assign e_wr_r0_b   = g_pipe_issue.r_rd_ob;
+			assign e_wr_r1_b   = g_pipe_issue.r_rd_p1_ob;
+			assign e_wr_r2_b   = g_pipe_issue.r_rd_p2_ob;
+			assign e_wr_r3_b   = g_pipe_issue.r_rd_p3_ob;
+			assign e_wr_wide_b = g_pipe_issue.r_wide_ob;
+`else
+			assign e_wr_r0_b   = {4{g_pipe_issue.r_rd_o}};
+			assign e_wr_r1_b   = {4{g_pipe_issue.r_rd_p1_o}};
+			assign e_wr_r2_b   = {4{g_pipe_issue.r_rd_p2_o}};
+			assign e_wr_r3_b   = {4{g_pipe_issue.r_rd_p3_o}};
+			assign e_wr_wide_b = {4{g_pipe_issue.r_wide_o}};
+`endif
+			for (gqe = 0; gqe < NE; gqe = gqe + 1) begin : g_am
+				localparam integer BK = (gqe * 4) / NE;
+				localparam integer BK8 = (gqe * 8) / NE;
+				assign alloc_e_en[gqe]     = u_valid_al_b[BK] && go_gate_b[BK] && g_pipe_issue.r_alloc_mask[gqe];
+				assign alloc_e_en_hi[gqe]  = u_valid_al_hi_b[BK] && go_gate_hi_b[BK] && g_pipe_issue.r_alloc_mask_hi[gqe];
+				assign alloc_e_en_hi2[gqe] = u_valid_al_hi2_b[BK8] && go_gate_hi2_b[BK] && g_pipe_issue.r_alloc_mask_hi[gqe];
+				assign alloc_v_en[gqe]     = issued_long_b[BK] && g_pipe_issue.r_alloc_mask[gqe];
+			end
+		end else begin : g_ewr_comb
+			assign e_wr_r0_b   = {4{rd[5:0]}};
+			assign e_wr_r1_b   = {4{rd_p1}};
+			assign e_wr_r2_b   = {4{rd_p2}};
+			assign e_wr_r3_b   = {4{rd_p3}};
+			assign e_wr_wide_b = {4{wide}};
+			for (gqe = 0; gqe < NE; gqe = gqe + 1) begin : g_am
+				localparam integer BK = (gqe * 4) / NE;
+				localparam integer BK8 = (gqe * 8) / NE;
+				assign alloc_e_en[gqe]     = u_valid_al_b[BK] && go_gate_b[BK] && need_e && have_free && (alloc_idx_s == gqe[NE_W-1:0]);
+				assign alloc_e_en_hi[gqe]  = u_valid_al_b[BK] && go_gate_b[BK] && need_e && have_free && (alloc_idx_s == gqe[NE_W-1:0]);
+				assign alloc_e_en_hi2[gqe] = u_valid_al_hi2_b[BK8] && go_gate_hi2_b[BK] && need_e && have_free && (alloc_idx_s == gqe[NE_W-1:0]);
+				assign alloc_v_en[gqe]     = alloc_s && (alloc_idx_s == gqe[NE_W-1:0]);
+			end
+		end
+
+		wire x_end_ctl, x_end_alu, x_end_fpu, x_end_sh, x_end_w0, x_end_w1;
+		wire x_end_fw, x_end_frl, x_end_frh, x_end_fp;
+		wire [NIF-1:0] x_end_rd_lo;
+		wire [5:0] x_end_rd_hi;
+		wire issued_fw, issued_frl, issued_frh, issued_fp;
+		assign x_end_ctl   = x_end;
+		assign x_end_alu   = x_end;
+		assign x_end_fpu   = x_end;
+		assign x_end_sh    = x_end;
+		assign x_end_w0    = x_end;
+		assign x_end_w1    = x_end;
+		assign x_end_fw    = x_end;
+		assign x_end_frl   = x_end;
+		assign x_end_frh   = x_end;
+		assign x_end_fp    = x_end;
+		assign x_end_rd_lo = {NIF{x_end}};
+		assign x_end_rd_hi = {6{x_end}};
+		assign issued_fw   = issued;
+		assign issued_frl  = issued;
+		assign issued_frh  = issued;
+		assign issued_fp   = issued;
+		wire [3:0] rd_fq_lo0 = rd[3:0];
+		wire [3:0] rd_fq_lo1 = rd[3:0];
+		wire [2:0] rd_fq_hi0 = rd[6:4];
+		wire [2:0] rd_fq_hi1 = rd[6:4];
+
+		assign c_valid_in = x_end_ctl && f_valid[0] && f_short[0];
+
+		integer sq_r, sq_d;
+		always @(posedge clk or posedge rst_p) begin
+			if (rst_p) begin
+				f_valid_warp  <= {NIF{1'b0}};
+				f_valid_rd_lo <= {NIF{1'b0}};
+				f_valid_rd_hi <= {NIF{1'b0}};
+				f_valid_pipe  <= {NIF{1'b0}};
+				for (sq_r = 0; sq_r < NIF; sq_r = sq_r + 1) begin
+					f_pipe_alu[sq_r] <= 1'b0;
+					f_pipe_fpu[sq_r] <= 1'b0;
+				end
+				for (sq_r = 0; sq_r < NSC; sq_r = sq_r + 1) begin
+					c_pipe_alu[sq_r] <= 1'b0;
+					c_pipe_fpu[sq_r] <= 1'b0;
+				end
+			end else if (sess_abort) begin
+				f_valid_warp  <= {NIF{1'b0}};
+				f_valid_rd_lo <= {NIF{1'b0}};
+				f_valid_rd_hi <= {NIF{1'b0}};
+				f_valid_pipe  <= {NIF{1'b0}};
+				f_pipe_alu    <= {NIF{1'b0}};
+				f_pipe_fpu    <= {NIF{1'b0}};
+				c_pipe_alu    <= {NSC{1'b0}};
+				c_pipe_fpu    <= {NSC{1'b0}};
+			end else begin
+				c_pipe_alu[0] <= f_pipe_alu[0];
+				c_pipe_fpu[0] <= f_pipe_fpu[0];
+				for (sq_r = 1; sq_r < NSC; sq_r = sq_r + 1) begin
+					c_pipe_alu[sq_r] <= c_pipe_alu[sq_r-1];
+					c_pipe_fpu[sq_r] <= c_pipe_fpu[sq_r-1];
+				end
+
+				f_valid_warp <= x_end_fw ?
+					(issued_fw ? f_valid_warp : {1'b0, f_valid_warp[NIF-1:1]}) :
+					(issued_fw ? {f_valid_warp[NIF-2:0], 1'b1} : f_valid_warp);
+				f_valid_rd_lo <= x_end_frl ?
+					(issued_frl ? f_valid_rd_lo : {1'b0, f_valid_rd_lo[NIF-1:1]}) :
+					(issued_frl ? {f_valid_rd_lo[NIF-2:0], 1'b1} : f_valid_rd_lo);
+				f_valid_rd_hi <= x_end_frh ?
+					(issued_frh ? f_valid_rd_hi : {1'b0, f_valid_rd_hi[NIF-1:1]}) :
+					(issued_frh ? {f_valid_rd_hi[NIF-2:0], 1'b1} : f_valid_rd_hi);
+				f_valid_pipe <= x_end_fp ?
+					(issued_fp ? f_valid_pipe : {1'b0, f_valid_pipe[NIF-1:1]}) :
+					(issued_fp ? {f_valid_pipe[NIF-2:0], 1'b1} : f_valid_pipe);
+
+				for (sq_r = 0; sq_r < NIF - 1; sq_r = sq_r + 1) begin
+					f_pipe_alu[sq_r] <= x_end_alu ?
+						(f_valid_pipe[sq_r+1] ? f_pipe_alu[sq_r+1] : (unit == ATG_UNIT_ALU)) :
+						(f_valid_pipe[sq_r]   ? f_pipe_alu[sq_r]   : (unit == ATG_UNIT_ALU));
+					f_pipe_fpu[sq_r] <= x_end_fpu ?
+						(f_valid_pipe[sq_r+1] ? f_pipe_fpu[sq_r+1] : (unit == ATG_UNIT_FPU)) :
+						(f_valid_pipe[sq_r]   ? f_pipe_fpu[sq_r]   : (unit == ATG_UNIT_FPU));
+				end
+				f_pipe_alu[NIF-1] <= x_end_alu ?
+					(unit == ATG_UNIT_ALU) :
+					(f_valid_pipe[NIF-1] ? f_pipe_alu[NIF-1] : (unit == ATG_UNIT_ALU));
+				f_pipe_fpu[NIF-1] <= x_end_fpu ?
+					(unit == ATG_UNIT_FPU) :
+					(f_valid_pipe[NIF-1] ? f_pipe_fpu[NIF-1] : (unit == ATG_UNIT_FPU));
+			end
+		end
+
+		always @(posedge clk) begin
+			for (sq_d = 0; sq_d < NE; sq_d = sq_d + 1) begin
+				if (alloc_e_en[sq_d]) begin
+					e_r0[sq_d*6 +: 6] <= e_wr_r0_b[((sq_d*4)/NE)*6 +: 6];
+					e_r1[sq_d*6 +: 6] <= e_wr_r1_b[((sq_d*4)/NE)*6 +: 6];
+				end
+				if (alloc_e_en_hi[sq_d]) begin
+					e_r2[sq_d*6 +: 6] <= e_wr_r2_b[((sq_d*4)/NE)*6 +: 6];
+					e_wide[sq_d]      <= e_wr_wide_b[(sq_d*4)/NE];
+				end
+				if (alloc_e_en_hi2[sq_d]) begin
+					e_r3[sq_d*6 +: 6] <= e_wr_r3_b[((sq_d*4)/NE)*6 +: 6];
+				end
+			end
+
+			c_warp[0 +: WARP_W] <= f_warp[0 +: WARP_W];
+			c_rd[0 +: 6]        <= f_rd[5:0];
+			for (sq_d = 1; sq_d < NSC; sq_d = sq_d + 1) begin
+				c_warp[sq_d*WARP_W +: WARP_W] <= c_warp[(sq_d-1)*WARP_W +: WARP_W];
+				c_rd[sq_d*6 +: 6]             <= c_rd[(sq_d-1)*6 +: 6];
+			end
+
+			for (sq_d = 0; sq_d < NIF - 1; sq_d = sq_d + 1) begin
+				f_warp[sq_d*WARP_W +: WARP_W] <= ((sq_d < (NIF / 2)) ? x_end_w0 : x_end_w1) ?
+					(f_valid_warp[sq_d+1] ? f_warp[(sq_d+1)*WARP_W +: WARP_W] : u_warp_r) :
+					(f_valid_warp[sq_d]   ? f_warp[sq_d*WARP_W +: WARP_W]     : u_warp_r);
+				f_rd[sq_d*7 +: 4] <= x_end_rd_lo[sq_d] ?
+					(f_valid_rd_lo[sq_d+1] ? f_rd[(sq_d+1)*7 +: 4] : ((sq_d < 6) ? rd_fq_lo0 : rd_fq_lo1)) :
+					(f_valid_rd_lo[sq_d]   ? f_rd[sq_d*7 +: 4]     : ((sq_d < 6) ? rd_fq_lo0 : rd_fq_lo1));
+				f_rd[sq_d*7 + 4 +: 3] <= x_end_rd_hi[sq_d / 2] ?
+					(f_valid_rd_hi[sq_d+1] ? f_rd[(sq_d+1)*7 + 4 +: 3] : ((sq_d < 6) ? rd_fq_hi0 : rd_fq_hi1)) :
+					(f_valid_rd_hi[sq_d]   ? f_rd[sq_d*7 + 4 +: 3]     : ((sq_d < 6) ? rd_fq_hi0 : rd_fq_hi1));
+				f_short[sq_d] <= x_end_sh ?
+					(f_valid_warp[sq_d+1] ? f_short[sq_d+1] : short_w) :
+					(f_valid_warp[sq_d]   ? f_short[sq_d]   : short_w);
+			end
+			f_warp[(NIF-1)*WARP_W +: WARP_W] <= (x_end_w1 || !f_valid_warp[NIF-1]) ? u_warp_r : f_warp[(NIF-1)*WARP_W +: WARP_W];
+			f_rd[(NIF-1)*7 +: 4]             <= (x_end_rd_lo[NIF-1] || !f_valid_rd_lo[NIF-1]) ? rd_fq_lo1 : f_rd[(NIF-1)*7 +: 4];
+			f_rd[(NIF-1)*7 + 4 +: 3]         <= (x_end_rd_hi[5] || !f_valid_rd_hi[NIF-1]) ? rd_fq_hi1 : f_rd[(NIF-1)*7 + 4 +: 3];
+			f_short[NIF-1]                   <= (x_end_sh || !f_valid_warp[NIF-1]) ? short_w  : f_short[NIF-1];
+		end
+	end
 	endgenerate
 
 	wire replay_long = (FAST_REL == 0) ? pipe_replay_long : (!ill && (hz_long || cnt_full || (need_e && !have_free)));
@@ -1496,8 +2060,8 @@ module atg_su_sb #(
 	wire go = !sess_abort && u_valid && go_gate && !hold;
 	wire no_issue = (FAST_REL == 0) ? pipe_no_issue : (ill || is_nop || is_wait || replay_eff);
 	assign i_valid = go && !no_issue;
-	wire issued = i_valid && i_ready;
-	wire issued_long = go && !(FAST_REL == 0 ? pipe_ill_st3 : ill) && !replay_long && i_ready;
+	assign issued = i_valid && i_ready;
+	assign issued_long = go && !(FAST_REL == 0 ? pipe_ill_st3 : ill) && !replay_long && i_ready;
 	wire fast_ready = i_ready || ((FAST_REL == 0) ? pipe_fast_ready : (ill || is_nop || is_wait));
 	assign u_ready = sess_abort ? 1'b1 : (go && fast_ready);
 	assign i_warp = u_warp_out;
@@ -1506,7 +2070,8 @@ module atg_su_sb #(
 	assign i_sbe = need_e ? free_e : {(SBE_W+1){1'b1}};
 
 	wire issued_cand = !no_issue && i_ready;
-	wire u_valid_fb;
+	wire u_valid_wr = u_valid;
+	wire u_valid_fb = u_valid;
 	assign fb_valid = !sess_abort && u_valid_fb && u_ready;
 	assign fb_warp = u_warp_out;
 	wire ill_eff = (FAST_REL == 0) ? pipe_ill_st3 : ill;
@@ -1524,9 +2089,6 @@ module atg_su_sb #(
 	endgenerate
 
 	/* State updates. */
-	wire alloc = issued_long && need_e;
-	wire [NE_W-1:0] alloc_idx = {u_warp_r, free_e[SBE_W-1:0]};	/* free_e < SB_ENTRIES at an alloc */
-
 	integer gi;
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
@@ -1546,107 +2108,8 @@ module atg_su_sb #(
 		end
 	end
 
-`ifndef SYNTH_KINTEX_ULTRASCALE
-	
-`endif
-`ifndef SYNTH_KINTEX_ULTRASCALE
-	
-`endif
-`ifndef SYNTH_KINTEX_ULTRASCALE
-	
-`endif
-	wire [23:0] e_wr_r0_b, e_wr_r1_b, e_wr_r2_b, e_wr_r3_b;
-	wire [3:0]  e_wr_wide_b;
-`ifndef SYNTH_KINTEX_ULTRASCALE
-	
-`endif
-	wire [NE-1:0] alloc_e_en;
-`ifndef SYNTH_KINTEX_ULTRASCALE
-	
-`endif
-	wire [NE-1:0] alloc_e_en_hi, alloc_e_en_hi2;
-	wire [NE-1:0] alloc_v_en;
-	wire u_valid_g0 = u_valid;
-	wire u_valid_g1 = u_valid;
-	wire u_valid_g2 = u_valid;
-	wire [3:0] u_valid_al_b     = {4{u_valid_g0}};
-	wire [3:0] u_valid_al_hi_b  = {4{u_valid_g1}};
-	wire [7:0] u_valid_al_hi2_b = {8{u_valid_g2}};
-	wire u_valid_wr = u_valid;
-	assign u_valid_fb = u_valid;
-	wire [3:0] go_gate_b        = {4{go_gate}};
-	wire [3:0] go_gate_hi_b     = {4{go_gate}};
-	wire [3:0] go_gate_hi2_b    = {4{go_gate}};
-	wire [3:0] issued_long_b    = {4{issued_long}};
-	genvar gqe;
-	generate
-	if (FAST_REL == 0) begin : g_ewr_pipe
-`ifdef SYNTH_ASIC
-		assign e_wr_r0_b   = g_pipe_issue.r_rd_ob;
-		assign e_wr_r1_b   = g_pipe_issue.r_rd_p1_ob;
-		assign e_wr_r2_b   = g_pipe_issue.r_rd_p2_ob;
-		assign e_wr_r3_b   = g_pipe_issue.r_rd_p3_ob;
-		assign e_wr_wide_b = g_pipe_issue.r_wide_ob;
-`else
-		assign e_wr_r0_b   = {4{g_pipe_issue.r_rd_o}};
-		assign e_wr_r1_b   = {4{g_pipe_issue.r_rd_p1_o}};
-		assign e_wr_r2_b   = {4{g_pipe_issue.r_rd_p2_o}};
-		assign e_wr_r3_b   = {4{g_pipe_issue.r_rd_p3_o}};
-		assign e_wr_wide_b = {4{g_pipe_issue.r_wide_o}};
-`endif
-		for (gqe = 0; gqe < NE; gqe = gqe + 1) begin : g_am
-			localparam integer BK = (gqe * 4) / NE;
-			localparam integer BK8 = (gqe * 8) / NE;
-			assign alloc_e_en[gqe]     = u_valid_al_b[BK] && go_gate_b[BK] && g_pipe_issue.r_alloc_mask[gqe];
-			assign alloc_e_en_hi[gqe]  = u_valid_al_hi_b[BK] && go_gate_hi_b[BK] && g_pipe_issue.r_alloc_mask_hi[gqe];
-			assign alloc_e_en_hi2[gqe] = u_valid_al_hi2_b[BK8] && go_gate_hi2_b[BK] && g_pipe_issue.r_alloc_mask_hi[gqe];
-			assign alloc_v_en[gqe]     = issued_long_b[BK] && g_pipe_issue.r_alloc_mask[gqe];
-		end
-	end else begin : g_ewr_comb
-		assign e_wr_r0_b   = {4{rd[5:0]}};
-		assign e_wr_r1_b   = {4{rd_p1}};
-		assign e_wr_r2_b   = {4{rd_p2}};
-		assign e_wr_r3_b   = {4{rd_p3}};
-		assign e_wr_wide_b = {4{wide}};
-		for (gqe = 0; gqe < NE; gqe = gqe + 1) begin : g_am
-			localparam integer BK = (gqe * 4) / NE;
-			localparam integer BK8 = (gqe * 8) / NE;
-			assign alloc_e_en[gqe]     = u_valid_al_b[BK] && go_gate_b[BK] && need_e && have_free && (alloc_idx == gqe[NE_W-1:0]);
-			assign alloc_e_en_hi[gqe]  = u_valid_al_b[BK] && go_gate_b[BK] && need_e && have_free && (alloc_idx == gqe[NE_W-1:0]);
-			assign alloc_e_en_hi2[gqe] = u_valid_al_hi2_b[BK8] && go_gate_hi2_b[BK] && need_e && have_free && (alloc_idx == gqe[NE_W-1:0]);
-			assign alloc_v_en[gqe]     = alloc && (alloc_idx == gqe[NE_W-1:0]);
-		end
-	end
-	endgenerate
-
-	wire x_end_ctl, x_end_alu, x_end_fpu, x_end_sh, x_end_w0, x_end_w1;
-	wire x_end_fv, x_end_fw, x_end_frl, x_end_frh, x_end_fp;
-	wire [NIF-1:0] x_end_rd_lo;
-	wire [5:0] x_end_rd_hi;
-	wire issued_fv, issued_fw, issued_frl, issued_frh, issued_fp;
-	assign x_end_ctl   = x_end;
-	assign x_end_alu   = x_end;
-	assign x_end_fpu   = x_end;
-	assign x_end_sh    = x_end;
-	assign x_end_w0    = x_end;
-	assign x_end_w1    = x_end;
-	assign x_end_fv    = x_end;
-	assign x_end_fw    = x_end;
-	assign x_end_frl   = x_end;
-	assign x_end_frh   = x_end;
-	assign x_end_fp    = x_end;
-	assign x_end_rd_lo = {NIF{x_end}};
-	assign x_end_rd_hi = {6{x_end}};
-	assign issued_fv   = issued;
-	assign issued_fw   = issued;
-	assign issued_frl  = issued;
-	assign issued_frh  = issued;
-	assign issued_fp   = issued;
-	wire [3:0] rd_fq_lo0 = rd[3:0];
-	wire [3:0] rd_fq_lo1 = rd[3:0];
-	wire [2:0] rd_fq_hi0 = rd[6:4];
-	wire [2:0] rd_fq_hi1 = rd[6:4];
-
+	wire x_end_fv  = x_end;
+	wire issued_fv = issued;
 	integer q;
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
@@ -1654,31 +2117,15 @@ module atg_su_sb #(
 			cm <= {(NWARPS*CNT_W){1'b0}};
 			ct <= {(NWARPS*CNT_W){1'b0}};
 			cx <= {(NWARPS*CNT_W){1'b0}};
-			f_valid       <= {NIF{1'b0}};
-			f_valid_warp  <= {NIF{1'b0}};
-			f_valid_rd_lo <= {NIF{1'b0}};
-			f_valid_rd_hi <= {NIF{1'b0}};
-			f_valid_pipe  <= {NIF{1'b0}};
-			f_pipe_alu <= {NIF{1'b0}};
-			f_pipe_fpu <= {NIF{1'b0}};
-			c_valid    <= {NSC{1'b0}};
-			c_pipe_alu <= {NSC{1'b0}};
-			c_pipe_fpu <= {NSC{1'b0}};
+			f_valid <= {NIF{1'b0}};
+			c_valid <= {NSC{1'b0}};
 		end else if (sess_abort) begin
 			e_valid <= {NE{1'b0}};
 			cm <= {(NWARPS*CNT_W){1'b0}};
 			ct <= {(NWARPS*CNT_W){1'b0}};
 			cx <= {(NWARPS*CNT_W){1'b0}};
-			f_valid       <= {NIF{1'b0}};
-			f_valid_warp  <= {NIF{1'b0}};
-			f_valid_rd_lo <= {NIF{1'b0}};
-			f_valid_rd_hi <= {NIF{1'b0}};
-			f_valid_pipe  <= {NIF{1'b0}};
-			f_pipe_alu <= {NIF{1'b0}};
-			f_pipe_fpu <= {NIF{1'b0}};
-			c_valid    <= {NSC{1'b0}};
-			c_pipe_alu <= {NSC{1'b0}};
-			c_pipe_fpu <= {NSC{1'b0}};
+			f_valid <= {NIF{1'b0}};
+			c_valid <= {NSC{1'b0}};
 		end else begin
 			for (q = 0; q < NE; q = q + 1) begin
 				if (alloc_v_en[q])
@@ -1690,88 +2137,14 @@ module atg_su_sb #(
 			ct <= ct_next;
 			cx <= cx_next;
 
-			c_valid[0]    <= x_end_ctl && f_valid[0] && f_short[0];
-			c_pipe_alu[0] <= f_pipe_alu[0];
-			c_pipe_fpu[0] <= f_pipe_fpu[0];
-			for (q = 1; q < NSC; q = q + 1) begin
-				c_valid[q]    <= c_valid[q-1];
-				c_pipe_alu[q] <= c_pipe_alu[q-1];
-				c_pipe_fpu[q] <= c_pipe_fpu[q-1];
-			end
+			c_valid[0] <= c_valid_in;
+			for (q = 1; q < NSC; q = q + 1)
+				c_valid[q] <= c_valid[q-1];
 
 			f_valid <= x_end_fv ?
 				(issued_fv ? f_valid : {1'b0, f_valid[NIF-1:1]}) :
 				(issued_fv ? {f_valid[NIF-2:0], 1'b1} : f_valid);
-			f_valid_warp <= x_end_fw ?
-				(issued_fw ? f_valid_warp : {1'b0, f_valid_warp[NIF-1:1]}) :
-				(issued_fw ? {f_valid_warp[NIF-2:0], 1'b1} : f_valid_warp);
-			f_valid_rd_lo <= x_end_frl ?
-				(issued_frl ? f_valid_rd_lo : {1'b0, f_valid_rd_lo[NIF-1:1]}) :
-				(issued_frl ? {f_valid_rd_lo[NIF-2:0], 1'b1} : f_valid_rd_lo);
-			f_valid_rd_hi <= x_end_frh ?
-				(issued_frh ? f_valid_rd_hi : {1'b0, f_valid_rd_hi[NIF-1:1]}) :
-				(issued_frh ? {f_valid_rd_hi[NIF-2:0], 1'b1} : f_valid_rd_hi);
-			f_valid_pipe <= x_end_fp ?
-				(issued_fp ? f_valid_pipe : {1'b0, f_valid_pipe[NIF-1:1]}) :
-				(issued_fp ? {f_valid_pipe[NIF-2:0], 1'b1} : f_valid_pipe);
-
-			for (q = 0; q < NIF - 1; q = q + 1) begin
-				f_pipe_alu[q] <= x_end_alu ?
-					(f_valid_pipe[q+1] ? f_pipe_alu[q+1] : (unit == ATG_UNIT_ALU)) :
-					(f_valid_pipe[q]   ? f_pipe_alu[q]   : (unit == ATG_UNIT_ALU));
-				f_pipe_fpu[q] <= x_end_fpu ?
-					(f_valid_pipe[q+1] ? f_pipe_fpu[q+1] : (unit == ATG_UNIT_FPU)) :
-					(f_valid_pipe[q]   ? f_pipe_fpu[q]   : (unit == ATG_UNIT_FPU));
-			end
-			f_pipe_alu[NIF-1] <= x_end_alu ?
-				(unit == ATG_UNIT_ALU) :
-				(f_valid_pipe[NIF-1] ? f_pipe_alu[NIF-1] : (unit == ATG_UNIT_ALU));
-			f_pipe_fpu[NIF-1] <= x_end_fpu ?
-				(unit == ATG_UNIT_FPU) :
-				(f_valid_pipe[NIF-1] ? f_pipe_fpu[NIF-1] : (unit == ATG_UNIT_FPU));
 		end
-	end
-
-	always @(posedge clk) begin
-		for (q = 0; q < NE; q = q + 1) begin
-			if (alloc_e_en[q]) begin
-				e_r0[q*6 +: 6] <= e_wr_r0_b[((q*4)/NE)*6 +: 6];
-				e_r1[q*6 +: 6] <= e_wr_r1_b[((q*4)/NE)*6 +: 6];
-			end
-			if (alloc_e_en_hi[q]) begin
-				e_r2[q*6 +: 6] <= e_wr_r2_b[((q*4)/NE)*6 +: 6];
-				e_wide[q]      <= e_wr_wide_b[(q*4)/NE];
-			end
-			if (alloc_e_en_hi2[q]) begin
-				e_r3[q*6 +: 6] <= e_wr_r3_b[((q*4)/NE)*6 +: 6];
-			end
-		end
-
-		c_warp[0 +: WARP_W] <= f_warp[0 +: WARP_W];
-		c_rd[0 +: 6]        <= f_rd[5:0];
-		for (q = 1; q < NSC; q = q + 1) begin
-			c_warp[q*WARP_W +: WARP_W] <= c_warp[(q-1)*WARP_W +: WARP_W];
-			c_rd[q*6 +: 6]             <= c_rd[(q-1)*6 +: 6];
-		end
-
-		for (q = 0; q < NIF - 1; q = q + 1) begin
-			f_warp[q*WARP_W +: WARP_W] <= ((q < (NIF / 2)) ? x_end_w0 : x_end_w1) ?
-				(f_valid_warp[q+1] ? f_warp[(q+1)*WARP_W +: WARP_W] : u_warp_r) :
-				(f_valid_warp[q]   ? f_warp[q*WARP_W +: WARP_W]     : u_warp_r);
-			f_rd[q*7 +: 4] <= x_end_rd_lo[q] ?
-				(f_valid_rd_lo[q+1] ? f_rd[(q+1)*7 +: 4] : ((q < 6) ? rd_fq_lo0 : rd_fq_lo1)) :
-				(f_valid_rd_lo[q]   ? f_rd[q*7 +: 4]     : ((q < 6) ? rd_fq_lo0 : rd_fq_lo1));
-			f_rd[q*7 + 4 +: 3] <= x_end_rd_hi[q / 2] ?
-				(f_valid_rd_hi[q+1] ? f_rd[(q+1)*7 + 4 +: 3] : ((q < 6) ? rd_fq_hi0 : rd_fq_hi1)) :
-				(f_valid_rd_hi[q]   ? f_rd[q*7 + 4 +: 3]     : ((q < 6) ? rd_fq_hi0 : rd_fq_hi1));
-			f_short[q] <= x_end_sh ?
-				(f_valid_warp[q+1] ? f_short[q+1] : short_w) :
-				(f_valid_warp[q]   ? f_short[q]   : short_w);
-		end
-		f_warp[(NIF-1)*WARP_W +: WARP_W] <= (x_end_w1 || !f_valid_warp[NIF-1]) ? u_warp_r : f_warp[(NIF-1)*WARP_W +: WARP_W];
-		f_rd[(NIF-1)*7 +: 4]             <= (x_end_rd_lo[NIF-1] || !f_valid_rd_lo[NIF-1]) ? rd_fq_lo1 : f_rd[(NIF-1)*7 +: 4];
-		f_rd[(NIF-1)*7 + 4 +: 3]         <= (x_end_rd_hi[5] || !f_valid_rd_hi[NIF-1]) ? rd_fq_hi1 : f_rd[(NIF-1)*7 + 4 +: 3];
-		f_short[NIF-1]                   <= (x_end_sh || !f_valid_warp[NIF-1]) ? short_w  : f_short[NIF-1];
 	end
 
 	reg any_c;
@@ -1802,7 +2175,7 @@ module atg_su_sb #(
 		end
 	endgenerate
 
-	wire unused_ok = &{1'b0, imm[31:12], u_uop, alloc, alloc_idx};
+	wire unused_ok = &{1'b0, imm[31:12], u_uop};
 endmodule
 
 `default_nettype wire

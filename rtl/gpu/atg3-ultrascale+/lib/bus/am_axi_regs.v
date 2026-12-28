@@ -44,7 +44,8 @@
 module am_axi_regs #(
 	parameter ADDR_BITS = 17,
 	parameter ID_W = 12,
-	parameter LEN_W = 4
+	parameter LEN_W = 4,
+	parameter DIRECT_RDATA_LO = 0
 ) (
 	input wire clk,
 	input wire rst_n,
@@ -244,7 +245,6 @@ module am_axi_regs #(
 	reg [LEN_W-1:0] r_left;
 	reg r_last_q;
 	reg [63:0] r_data;
-	reg [31:0] r_data_lo;
 	reg r_reg_rd;
 	reg [ADDR_BITS-1:0] r_reg_raddr;
 
@@ -271,14 +271,29 @@ module am_axi_regs #(
 	assign r_left_nb = r_left_n;
 	assign unused_rlb_bo = 1'b0;
 
-	always @(posedge clk) begin
-		if (r_is_fl)
-			r_data_lo <= reg_rdata;
-		if (r_is_fd) begin
-			r_data[31:0]  <= r_is_fh ? reg_rdata : r_data_lo;
-			r_data[63:32] <= reg_rdata;
+	generate
+	if (DIRECT_RDATA_LO != 0) begin : g_rdata_direct
+		/* Write lower lane directly into r_data while s_rvalid is low. */
+		always @(posedge clk) begin
+			if (r_is_fl || r_is_fh)
+				r_data[31:0] <= reg_rdata;
+			if (r_is_fd)
+				r_data[63:32] <= reg_rdata;
 		end
+	end else begin : g_rdata_buf
+		reg [31:0] r_data_lo;
+		always @(posedge clk) begin
+			if (r_is_fl)
+				r_data_lo <= reg_rdata;
+			if (r_is_fd) begin
+				r_data[31:0]  <= r_is_fh ? reg_rdata : r_data_lo;
+				r_data[63:32] <= reg_rdata;
+			end
+		end
+	end
+	endgenerate
 
+	always @(posedge clk) begin
 		case (r_state)
 		R_IDLE: begin
 			if (ar_fire) begin

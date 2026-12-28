@@ -792,20 +792,22 @@ module atg_mc #(
 		m_out_b[RSP_NSLICE] ? l2_rsp_error : 1'b1, m_out_b[RSP_NSLICE] ? l2_rsp_write : err_write};
 `elsif SYNTH_KINTEX_ULTRASCALE
 	localparam RSP_NSLICE = LINE_BITS / 16;
-	wire [RSP_NSLICE:0] m_out_b;
 	wire [LINE_BITS-1:0] rsp_line;
 	genvar grs;
 	generate
-		for (grs = 0; grs < RSP_NSLICE; grs = grs + 1) begin : g_mout_buf
-			assign m_out_b[grs] = m_out;
-			assign rsp_line[grs*16 +: 16] = m_out_b[grs] ? l2_rsp_rdata[grs*16 +: 16] : 16'd0;
+		if (HAS_L2 == 0 && HAS_PROT == 0 && HAS_PMEM == 0 && HAS_MMU_WALK == 0) begin : g_mout_direct
+			/* ax_rsp_rdata_r clears synchronously to 0 when not finishing a read, so no 512b mask is needed. */
+			assign rsp_line = l2_rsp_rdata;
+		end else begin : g_mout_mask
+			for (grs = 0; grs < RSP_NSLICE; grs = grs + 1) begin : g_mout_buf
+				assign rsp_line[grs*16 +: 16] = m_out ? l2_rsp_rdata[grs*16 +: 16] : 16'd0;
+			end
 		end
 	endgenerate
-	assign m_out_b[RSP_NSLICE] = m_out;
-	wire [RW-1:0] rsp_route_b = m_out_b[RSP_NSLICE] ? l2_rsp_user[16 +: RW] : err_route;
-	wire [RFW-1:0] rsp_flit = {m_out_b[RSP_NSLICE] ? l2_rsp_user[16+RW] : 1'b0, rsp_line, rsp_route_b,
-		m_out_b[RSP_NSLICE] ? l2_rsp_user[7:0] : err_tag,
-		m_out_b[RSP_NSLICE] ? l2_rsp_error : 1'b1, m_out_b[RSP_NSLICE] ? l2_rsp_write : err_write};
+	wire [RW-1:0] rsp_route_b = m_out ? l2_rsp_user[16 +: RW] : err_route;
+	wire [RFW-1:0] rsp_flit = {m_out ? l2_rsp_user[16+RW] : 1'b0, rsp_line, rsp_route_b,
+		m_out ? l2_rsp_user[7:0] : err_tag,
+		m_out ? l2_rsp_error : 1'b1, m_out ? l2_rsp_write : err_write};
 `else
 	localparam RSP_NSLICE = LINE_BITS / 16;
 	wire [LINE_BITS-1:0] rsp_line;
@@ -1311,11 +1313,33 @@ module atg_mc #(
 		assign axi_req_key_r = g_user[15:8];
 		assign l2_idle = 1'b1;
 `elsif SYNTH_KINTEX_ULTRASCALE
-		localparam integer N_NL2_W  = 1 + LA_W + LINE_BYTES + LINE_BITS + AX_UW + 1;
-		localparam integer N_NL2_S  = 32;
-		localparam integer NL2_SW   = (N_NL2_W + N_NL2_S - 1) / N_NL2_S;
-		wire [N_NL2_W-1:0] nl2_in_vec = {g_write, g_line, g_be, g_wdata, {1'b0, g_user}, g_host};
+		localparam integer NL2_NARROW_CL = (NCLIENT <= 16 && HAS_PROT == 0 && HAS_PMEM == 0 && HAS_MMU_WALK == 0) ? 1 : 0;
+		localparam integer NL2_UW = NL2_NARROW_CL ? (UW - 4) : UW;
+		localparam integer NL2_IDW = (HAS_LOCAL != 0) ? 1 : 0;
+		localparam integer N_NL2_W = 1 + LA_W + LINE_BYTES + LINE_BITS + NL2_UW + NL2_IDW;
+		localparam integer N_NL2_S = 8;
+		localparam integer NL2_SW  = (N_NL2_W + N_NL2_S - 1) / N_NL2_S;
+		wire [NL2_UW-1:0] nl2_in_user;
+		wire [UW-1:0] nl2_out_user;
+		wire nl2_out_id;
+		wire [N_NL2_W-1:0] nl2_in_vec;
 		wire [N_NL2_W-1:0] nl2_out_vec;
+		if (NL2_NARROW_CL != 0) begin : g_nl2_nu
+			assign nl2_in_user = {g_user[UW-1:16], g_user[11:0]};
+			assign nl2_out_user = {nl2_out_vec[NL2_IDW+12 +: (UW-16)], 4'd0, nl2_out_vec[NL2_IDW +: 12]};
+			wire unused_nl2_clhi = &{1'b0, g_user[15:12]};
+		end else begin : g_nl2_fu
+			assign nl2_in_user = g_user;
+			assign nl2_out_user = nl2_out_vec[NL2_IDW +: UW];
+		end
+		if (HAS_LOCAL != 0) begin : g_nl2_id
+			assign nl2_in_vec = {g_write, g_line, g_be, g_wdata, nl2_in_user, g_host};
+			assign nl2_out_id = nl2_out_vec[0];
+		end else begin : g_nl2_noid
+			assign nl2_in_vec = {g_write, g_line, g_be, g_wdata, nl2_in_user};
+			assign nl2_out_id = 1'b0;
+			wire unused_nl2_host = g_host;
+		end
 		wire [N_NL2_S-1:0] nl2_in_rdy, nl2_out_v;
 		genvar g_nl2;
 		for (g_nl2 = 0; g_nl2 < N_NL2_S; g_nl2 = g_nl2 + 1) begin : g_nl2_sk
@@ -1340,42 +1364,19 @@ module atg_mc #(
 				assign nl2_out_v[g_nl2]  = 1'b1;
 			end
 		end
-		wire [7:0] nl2_key_w_out, nl2_key_r_out;
-		wire       nl2_key_w_in_rdy_un, nl2_key_w_out_v_un, nl2_key_w_out_rdy_s;
-		wire       nl2_key_r_in_rdy_un, nl2_key_r_out_v_un, nl2_key_r_out_rdy_s;
-		LUT6 #(.INIT(64'hFF00F0F0CCCCAAAA)) u_nl2_key_w_rdy (
-			.I0(ax_rd_ok_0), .I1(ax_rd_ok_1), .I2(ax_wr_ok_0), .I3(ax_wr_ok_1),
-			.I4(ax_q_id), .I5(axi_req_write),
-			.O(nl2_key_w_out_rdy_s)
-		);
-		am_skid_usp #(.WIDTH(8), .RST_DATA(0)) u_nol2_key_w_skid (
-			.clk(clk), .rst_n(rst_n),
-			.in_valid(g_valid), .in_ready(nl2_key_w_in_rdy_un),
-			.in_data(g_user[15:8]),
-			.out_valid(nl2_key_w_out_v_un), .out_ready(nl2_key_w_out_rdy_s),
-			.out_data(nl2_key_w_out)
-		);
-		LUT6 #(.INIT(64'hFF00F0F0CCCCAAAA)) u_nl2_key_r_rdy (
-			.I0(ax_rd_ok_0), .I1(ax_rd_ok_1), .I2(ax_wr_ok_0), .I3(ax_wr_ok_1),
-			.I4(ax_q_id), .I5(axi_req_write),
-			.O(nl2_key_r_out_rdy_s)
-		);
-		am_skid_usp #(.WIDTH(8), .RST_DATA(0)) u_nol2_key_r_skid (
-			.clk(clk), .rst_n(rst_n),
-			.in_valid(g_valid), .in_ready(nl2_key_r_in_rdy_un),
-			.in_data(g_user[15:8]),
-			.out_valid(nl2_key_r_out_v_un), .out_ready(nl2_key_r_out_rdy_s),
-			.out_data(nl2_key_r_out)
-		);
 		assign g_ready = nl2_in_rdy[0];
 		assign axi_req_valid = nl2_out_v[0];
-		assign {axi_req_write, axi_req_line, axi_req_be, axi_req_wdata, axi_req_user, axi_req_id} = nl2_out_vec;
-		assign axi_req_key = nl2_key_w_out;
-		assign axi_req_key_r = nl2_key_r_out;
+		assign axi_req_write = nl2_out_vec[N_NL2_W-1];
+		assign axi_req_line  = nl2_out_vec[N_NL2_W-2 -: LA_W];
+		assign axi_req_be    = nl2_out_vec[NL2_IDW+NL2_UW+LINE_BITS +: LINE_BYTES];
+		assign axi_req_wdata = nl2_out_vec[NL2_IDW+NL2_UW +: LINE_BITS];
+		assign axi_req_user  = {1'b0, nl2_out_user};
+		assign axi_req_id    = nl2_out_id;
+		assign axi_req_key   = nl2_out_user[15:8];
+		assign axi_req_key_r = nl2_out_user[15:8];
 		assign l2_idle = !nl2_out_v[0];
 		assign l2_flush_done = 1'b1;
-		wire unused_nl2_ctl = &{1'b0, nl2_in_rdy[N_NL2_S-1:1], nl2_out_v[N_NL2_S-1:1],
-			nl2_key_w_in_rdy_un, nl2_key_w_out_v_un, nl2_key_r_in_rdy_un, nl2_key_r_out_v_un};
+		wire unused_nl2_ctl = &{1'b0, nl2_in_rdy[N_NL2_S-1:1], nl2_out_v[N_NL2_S-1:1]};
 `else
 		/* Split read and write skids so DC/read traffic never stalls behind w_busy writes. */
 		localparam integer N_NL2_WW = LA_W + LINE_BYTES + LINE_BITS + AX_UW + 1;
@@ -2290,11 +2291,14 @@ module atg_mc #(
 	generate
 		for (g_id = 0; g_id < AX_NID; g_id = g_id + 1) begin : g_ax_ids
 			localparam GID = g_id[0];
+			localparam integer Q_NO_L2 = (HAS_L2 == 0) ? 1 : 0;
+			localparam integer Q_NARROW_K = (HAS_L2 == 0 && HAS_PROT == 0 && HAS_PMEM == 0 && HAS_MMU_WALK == 0 && NCLIENT <= 16) ? 1 : 0;
+			localparam integer Q_KW = Q_NARROW_K ? 4 : 8;
+			localparam integer Q_DW = Q_NO_L2 ? (LA_W + UW - 8) : (LA_W + AX_UW);
 
-			/* WQ FIFO (register-based, buffered per-entry enables -> fanout <= 16) */
-			(* ram_style = "registers" *) reg [AX_UW-1:0] wq_mem [0:AX_D-1];
-			(* ram_style = "registers" *) reg [LA_W-1:0] wq_line_mem [0:AX_D-1];
-			reg [AX_D*8-1:0] wq_keys;
+			/* WQ FIFO: non-CAM payload in distributed RAM, CAM keys in FFs without duplication. */
+			(* ram_style = "distributed" *) reg [Q_DW-1:0] wq_data_mem [0:AX_D-1];
+			reg [Q_KW-1:0] wq_keys [0:AX_D-1];
 			reg [AX_D-1:0] wq_full;
 			reg [AX_O:0] wq_wp, wq_rp;
 			wire [AX_O:0] wq_wp_nxt, wq_rp_nxt;
@@ -2306,18 +2310,33 @@ module atg_mc #(
 			assign ax_wq_any[g_id] = wq_oval;
 			wire wq_push = (ax_wr_take && ax_q_id == GID) && ax_wq_rdy[g_id];
 			wire wq_pop = wq_oval && (ax_b_fire && ax_b_id == GID);
-			wire [AX_O-1:0] wq_rp_b;
-			for (g_fe = 0; g_fe < AX_O; g_fe = g_fe + 1) begin : g_wq_rpb
-				assign wq_rp_b[g_fe] = wq_rp[g_fe];
+			wire [AX_O-1:0] wq_rp_idx = wq_rp[AX_O-1:0];
+			wire [Q_DW-1:0] wq_din;
+			wire [Q_DW-1:0] wq_dout = wq_data_mem[wq_rp_idx];
+			wire [Q_KW-1:0] wq_rkey = wq_keys[wq_rp_idx];
+			wire [7:0] wq_rkey8;
+			if (Q_NARROW_K != 0) begin : g_wq_rk4
+				assign wq_rkey8 = {4'd0, wq_rkey};
+			end else begin : g_wq_rk8
+				assign wq_rkey8 = wq_rkey;
 			end
-			assign ax_wq_user[g_id*AX_UW +: AX_UW] = wq_mem[wq_rp_b];
-			assign ax_wq_line[g_id*LA_W +: LA_W] = wq_line_mem[wq_rp_b];
+			if (Q_NO_L2 != 0) begin : g_wq_nol2
+				assign wq_din = {axi_req_line, axi_req_user[UW-1:16], axi_req_user[7:0]};
+				assign ax_wq_line[g_id*LA_W +: LA_W] = wq_dout[Q_DW-1 -: LA_W];
+				assign ax_wq_user[g_id*AX_UW +: AX_UW] = {1'b0, wq_dout[8 +: (UW-16)], wq_rkey8, wq_dout[7:0]};
+			end else begin : g_wq_l2
+				assign wq_din = {axi_req_line, axi_req_user};
+				assign ax_wq_line[g_id*LA_W +: LA_W] = wq_dout[Q_DW-1 -: LA_W];
+				assign ax_wq_user[g_id*AX_UW +: AX_UW] = wq_dout[AX_UW-1:0];
+				wire unused_wq_rk8 = &{1'b0, wq_rkey8};
+			end
+			always @(posedge clk) begin
+				if (wq_push)
+					wq_data_mem[wq_wp[AX_O-1:0]] <= wq_din;
+			end
 			wire [AX_D-1:0] wq_entry_match;
 			for (g_fe = 0; g_fe < AX_D; g_fe = g_fe + 1) begin : g_wq_m
-				wire wq_m0 = (wq_keys[g_fe*8 +: 3] == axi_req_key[2:0]);
-				wire wq_m1 = (wq_keys[g_fe*8+3 +: 3] == axi_req_key[5:3]);
-				wire wq_m2 = wq_full[g_fe] && (wq_keys[g_fe*8+6 +: 2] == axi_req_key[7:6]);
-				assign wq_entry_match[g_fe] = wq_m0 && wq_m1 && wq_m2;
+				assign wq_entry_match[g_fe] = wq_full[g_fe] && (wq_keys[g_fe] == axi_req_key[Q_KW-1:0]);
 			end
 			assign ax_wq_has[g_id] = |wq_entry_match;
 			always @(posedge clk or posedge mc_rst_sync2) begin
@@ -2334,19 +2353,16 @@ module atg_mc #(
 			for (g_fe = 0; g_fe < AX_D; g_fe = g_fe + 1) begin : g_wq_ent
 				wire wq_hit_w = wq_push && (wq_wp[AX_O-1:0] == g_fe[AX_O-1:0]);
 				wire wq_hit_r = wq_pop && (wq_rp[AX_O-1:0] == g_fe[AX_O-1:0]);
-				wire wq_we_m, wq_we_k;
+				wire wq_we_k;
 				if (AX_NID == 1 && AX_O == 2) begin : g_wq_we_fast
 					localparam [15:0] WQ_HIT_INIT = (16'h0008 << (g_fe * 4));
-					assign wq_we_m = |(((WQ_HIT_INIT) >> ({wq_wp[1], wq_wp[0], wr_g[0], wv_g[0]})) & 1'b1);
 					assign wq_we_k = |(((WQ_HIT_INIT) >> ({wq_wp[1], wq_wp[0], wr_g[0], wv_g[0]})) & 1'b1);
 					wire unused_wq_hw = wq_hit_w;
 				end else if (AX_NID == 2 && AX_O == 2) begin : g_wq_we_fast2
 					localparam [31:0] WQ_HIT_INIT = (32'h00000001 << {g_fe[1:0], GID, 2'b11});
-					assign wq_we_m = |(((WQ_HIT_INIT) >> ({wq_wp[1], wq_wp[0], ax_q_id, wr_g[0], wv_g[0]})) & 1'b1);
 					assign wq_we_k = |(((WQ_HIT_INIT) >> ({wq_wp[1], wq_wp[0], ax_q_id, wr_g[0], wv_g[0]})) & 1'b1);
 					wire unused_wq_hw = wq_hit_w;
 				end else begin : g_wq_we_gen
-					assign wq_we_m = wq_hit_w;
 					assign wq_we_k = wq_hit_w;
 				end
 				always @(posedge clk or posedge mc_rst_sync2) begin
@@ -2360,21 +2376,14 @@ module atg_mc #(
 					end
 				end
 				always @(posedge clk) begin
-					if (wq_we_k) begin
-						wq_keys[g_fe*8 +: 8] <= axi_req_key;
-						wq_mem[g_fe][AX_UW-1:16] <= axi_req_user[AX_UW-1:16];
-					end
-					if (wq_we_m) begin
-						wq_mem[g_fe][15:0] <= axi_req_user[15:0];
-						wq_line_mem[g_fe] <= axi_req_line;
-					end
+					if (wq_we_k)
+						wq_keys[g_fe] <= axi_req_key[Q_KW-1:0];
 				end
 			end
 
-			/* RQ FIFO (register-based, buffered per-entry enables -> fanout <= 16) */
-			(* ram_style = "registers" *) reg [AX_UW-1:0] rq_mem [0:AX_D-1];
-			(* ram_style = "registers" *) reg [LA_W-1:0] rq_line_mem [0:AX_D-1];
-			reg [AX_D*8-1:0] rq_keys;
+			/* RQ FIFO: non-CAM payload in distributed RAM, CAM keys in FFs without duplication. */
+			(* ram_style = "distributed" *) reg [Q_DW-1:0] rq_data_mem [0:AX_D-1];
+			reg [Q_KW-1:0] rq_keys [0:AX_D-1];
 			reg [AX_D-1:0] rq_full;
 			reg [AX_O:0] rq_wp, rq_rp;
 			wire [AX_O:0] rq_wp_nxt, rq_rp_nxt;
@@ -2386,18 +2395,33 @@ module atg_mc #(
 			assign ax_rq_any[g_id] = rq_oval;
 			wire rq_push = (ax_rd_take && ax_q_id == GID) && ax_rq_rdy[g_id];
 			wire rq_pop = rq_oval && (ax_r_done && ax_r_id == GID);
-			wire [AX_O-1:0] rq_rp_b;
-			for (g_fe = 0; g_fe < AX_O; g_fe = g_fe + 1) begin : g_rq_rpb
-				assign rq_rp_b[g_fe] = rq_rp[g_fe];
+			wire [AX_O-1:0] rq_rp_idx = rq_rp[AX_O-1:0];
+			wire [Q_DW-1:0] rq_din;
+			wire [Q_DW-1:0] rq_dout = rq_data_mem[rq_rp_idx];
+			wire [Q_KW-1:0] rq_rkey = rq_keys[rq_rp_idx];
+			wire [7:0] rq_rkey8;
+			if (Q_NARROW_K != 0) begin : g_rq_rk4
+				assign rq_rkey8 = {4'd0, rq_rkey};
+			end else begin : g_rq_rk8
+				assign rq_rkey8 = rq_rkey;
 			end
-			assign ax_rq_user[g_id*AX_UW +: AX_UW] = rq_mem[rq_rp_b];
-			assign ax_rq_line[g_id*LA_W +: LA_W] = rq_line_mem[rq_rp_b];
+			if (Q_NO_L2 != 0) begin : g_rq_nol2
+				assign rq_din = {axi_req_line, axi_req_user[UW-1:16], axi_req_user[7:0]};
+				assign ax_rq_line[g_id*LA_W +: LA_W] = rq_dout[Q_DW-1 -: LA_W];
+				assign ax_rq_user[g_id*AX_UW +: AX_UW] = {1'b0, rq_dout[8 +: (UW-16)], rq_rkey8, rq_dout[7:0]};
+			end else begin : g_rq_l2
+				assign rq_din = {axi_req_line, axi_req_user};
+				assign ax_rq_line[g_id*LA_W +: LA_W] = rq_dout[Q_DW-1 -: LA_W];
+				assign ax_rq_user[g_id*AX_UW +: AX_UW] = rq_dout[AX_UW-1:0];
+				wire unused_rq_rk8 = &{1'b0, rq_rkey8};
+			end
+			always @(posedge clk) begin
+				if (rq_push)
+					rq_data_mem[rq_wp[AX_O-1:0]] <= rq_din;
+			end
 			wire [AX_D-1:0] rq_entry_match;
 			for (g_fe = 0; g_fe < AX_D; g_fe = g_fe + 1) begin : g_rq_m
-				wire rq_m0 = (rq_keys[g_fe*8 +: 3] == axi_req_key_r[2:0]);
-				wire rq_m1 = (rq_keys[g_fe*8+3 +: 3] == axi_req_key_r[5:3]);
-				wire rq_m2 = rq_full[g_fe] && (rq_keys[g_fe*8+6 +: 2] == axi_req_key_r[7:6]);
-				assign rq_entry_match[g_fe] = rq_m0 && rq_m1 && rq_m2;
+				assign rq_entry_match[g_fe] = rq_full[g_fe] && (rq_keys[g_fe] == axi_req_key_r[Q_KW-1:0]);
 			end
 			assign ax_rq_has[g_id] = |rq_entry_match;
 			always @(posedge clk or posedge mc_rst_sync2) begin
@@ -2414,19 +2438,16 @@ module atg_mc #(
 			for (g_fe = 0; g_fe < AX_D; g_fe = g_fe + 1) begin : g_rq_ent
 				wire rq_hit_w = rq_push && (rq_wp[AX_O-1:0] == g_fe[AX_O-1:0]);
 				wire rq_hit_r = rq_pop && (rq_rp[AX_O-1:0] == g_fe[AX_O-1:0]);
-				wire rq_we_m, rq_we_k;
+				wire rq_we_k;
 				if (AX_NID == 1 && AX_O == 2) begin : g_rq_we_fast
 					localparam [15:0] RQ_HIT_INIT = (16'h0008 << (g_fe * 4));
-					assign rq_we_m = |(((RQ_HIT_INIT) >> ({rq_wp[1], rq_wp[0], rr_g, rv_g})) & 1'b1);
 					assign rq_we_k = |(((RQ_HIT_INIT) >> ({rq_wp[1], rq_wp[0], rr_g, rv_g})) & 1'b1);
 					wire unused_rq_hw = rq_hit_w;
 				end else if (AX_NID == 2 && AX_O == 2) begin : g_rq_we_fast2
 					localparam [31:0] RQ_HIT_INIT = (32'h00000001 << {g_fe[1:0], GID, 2'b11});
-					assign rq_we_m = |(((RQ_HIT_INIT) >> ({rq_wp[1], rq_wp[0], ax_q_id, rr_g, rv_g})) & 1'b1);
 					assign rq_we_k = |(((RQ_HIT_INIT) >> ({rq_wp[1], rq_wp[0], ax_q_id, rr_g, rv_g})) & 1'b1);
 					wire unused_rq_hw = rq_hit_w;
 				end else begin : g_rq_we_gen
-					assign rq_we_m = rq_hit_w;
 					assign rq_we_k = rq_hit_w;
 				end
 				always @(posedge clk or posedge mc_rst_sync2) begin
@@ -2440,14 +2461,8 @@ module atg_mc #(
 					end
 				end
 				always @(posedge clk) begin
-					if (rq_we_k) begin
-						rq_keys[g_fe*8 +: 8] <= axi_req_key;
-						rq_mem[g_fe][AX_UW-1:16] <= axi_req_user[AX_UW-1:16];
-					end
-					if (rq_we_m) begin
-						rq_mem[g_fe][15:0] <= axi_req_user[15:0];
-						rq_line_mem[g_fe] <= axi_req_line;
-					end
+					if (rq_we_k)
+						rq_keys[g_fe] <= axi_req_key[Q_KW-1:0];
 				end
 			end
 
@@ -2492,23 +2507,30 @@ module atg_mc #(
 	wire [LINE_BYTES-1:0] w_be_shifted = ax_w_be >> (DATA_W / 8);
 	localparam N_W16 = LINE_BITS / 16;
 	localparam N_B16 = LINE_BYTES / 16;
-	wire [N_W16+N_B16-1:0] w_en_b, w_sel_b;
-	genvar g_ws, g_wb;
+	localparam integer N_WSEL_K = 8;
+	/* Keep 8 replicated write-load enables so CE fanout stays <= 80 across 512b+64b. */
+	(* keep = "true" *) wire [N_WSEL_K-1:0] w_sel_k;
+	wire [N_W16+N_B16-1:0] w_en_b;
+	genvar g_wk, g_ws, g_wb;
 	generate
+		for (g_wk = 0; g_wk < N_WSEL_K; g_wk = g_wk + 1) begin : g_wsel_rep
+			localparam GRP_K = (g_wk >= 6) ? 2 : ((g_wk >= 3) ? 1 : 0);
+			assign w_sel_k[g_wk] = wr_g[GRP_K] && wv_g[GRP_K];
+		end
 		for (g_ws = 0; g_ws < N_W16; g_ws = g_ws + 1) begin : g_wbuf_s
 			localparam GRP = (g_ws >= (N_W16 * 3 / 4)) ? 2 : ((g_ws >= (N_W16 * 3 / 8)) ? 1 : 0);
-			assign w_sel_b[g_ws] = |(((4'h8) >> ({wr_g[GRP], wv_g[GRP]})) & 1'b1);
+			localparam integer WK = (g_ws * N_WSEL_K) / N_W16;
 			if (AX_BEATS == 1) begin : g_wbuf_1b
 				assign w_en_b[g_ws] = 1'b0;
 				always @(posedge clk) begin
-					if (w_sel_b[g_ws])
+					if (w_sel_k[WK])
 						ax_w_buf[g_ws*16 +: 16] <= axi_req_wdata[g_ws*16 +: 16];
 				end
 			end else begin : g_wbuf_mb
 				assign w_en_b[g_ws] = |(((16'hF888) >> ({mw_g[GRP], wb_g[GRP], wr_g[GRP], wv_g[GRP]})) & 1'b1);
 				wire [15:0] wbuf_nxt;
 				for (g_wb = 0; g_wb < 16; g_wb = g_wb + 1) begin : g_wbuf_b
-					assign wbuf_nxt[g_wb] = w_sel_b[g_ws] ? axi_req_wdata[g_ws*16 + g_wb] : w_buf_shifted[g_ws*16 + g_wb];
+					assign wbuf_nxt[g_wb] = w_sel_k[WK] ? axi_req_wdata[g_ws*16 + g_wb] : w_buf_shifted[g_ws*16 + g_wb];
 				end
 				always @(posedge clk) begin
 					if (w_en_b[g_ws])
@@ -2517,18 +2539,18 @@ module atg_mc #(
 			end
 		end
 		for (g_ws = 0; g_ws < N_B16; g_ws = g_ws + 1) begin : g_wbe_s
-			assign w_sel_b[N_W16 + g_ws] = |(((4'h8) >> ({wr_g[2], wv_g[2]})) & 1'b1);
+			localparam integer WK = (g_ws * N_WSEL_K) / N_B16;
 			if (AX_BEATS == 1) begin : g_wbe_1b
 				assign w_en_b[N_W16 + g_ws] = 1'b0;
 				always @(posedge clk) begin
-					if (w_sel_b[N_W16 + g_ws])
+					if (w_sel_k[WK])
 						ax_w_be[g_ws*16 +: 16] <= axi_req_be[g_ws*16 +: 16];
 				end
 			end else begin : g_wbe_mb
 				assign w_en_b[N_W16 + g_ws] = |(((16'hF888) >> ({mw_g[2], wb_g[2], wr_g[2], wv_g[2]})) & 1'b1);
 				wire [15:0] wbe_nxt;
 				for (g_wb = 0; g_wb < 16; g_wb = g_wb + 1) begin : g_wbe_b
-					assign wbe_nxt[g_wb] = w_sel_b[N_W16 + g_ws] ? axi_req_be[g_ws*16 + g_wb] : w_be_shifted[g_ws*16 + g_wb];
+					assign wbe_nxt[g_wb] = w_sel_k[WK] ? axi_req_be[g_ws*16 + g_wb] : w_be_shifted[g_ws*16 + g_wb];
 				end
 				always @(posedge clk) begin
 					if (w_en_b[N_W16 + g_ws])
@@ -2541,7 +2563,7 @@ module atg_mc #(
 	wire [7:0] ax_w_beat_mux;
 	generate
 		for (g_wb = 0; g_wb < 8; g_wb = g_wb + 1) begin : g_wbeat_mx
-			assign ax_w_beat_mux[g_wb] = |(((4'h2) >> ({w_sel_b[0], ax_w_beat_n[g_wb]})) & 1'b1);
+			assign ax_w_beat_mux[g_wb] = |(((4'h2) >> ({w_sel_k[0], ax_w_beat_n[g_wb]})) & 1'b1);
 		end
 	endgenerate
 
@@ -2560,18 +2582,27 @@ module atg_mc #(
 		end
 	end
 
-	/* 16-slice buffered rsp_rdata (256 bits) -> fanout <= 16 */
-	wire [1:0] r_done_g;
-	assign r_done_g[0] = |(((4'h8) >> ({m_rlast, m_rvalid})) & 1'b1);
-	assign r_done_g[1] = |(((4'h8) >> ({m_rlast, m_rvalid})) & 1'b1);
-	wire [N_W16-1:0] r_done_b;
 	wire [LINE_BITS-1:0] r_line_sel = ax_r_lines[ax_r_id*LINE_BITS +: LINE_BITS];
 	generate
-		for (g_ws = 0; g_ws < N_W16; g_ws = g_ws + 1) begin : g_rsp_d_s
-			assign r_done_b[g_ws] = r_done_g[g_ws >= (N_W16 / 2) ? 1 : 0];
+		if (HAS_L2 == 0 && HAS_PROT == 0 && HAS_PMEM == 0 && HAS_MMU_WALK == 0) begin : g_rsp_d_clr
+			(* max_fanout = 64 *) wire r_clr_ku = !(m_rvalid && m_rlast);
 			always @(posedge clk) begin
-				if (r_done_b[g_ws])
-					ax_rsp_rdata_r[g_ws*16 +: 16] <= r_line_sel[g_ws*16 +: 16];
+				if (r_clr_ku)
+					ax_rsp_rdata_r <= {LINE_BITS{1'b0}};
+				else
+					ax_rsp_rdata_r <= r_line_sel;
+			end
+		end else begin : g_rsp_d_en
+			wire [1:0] r_done_g;
+			assign r_done_g[0] = |(((4'h8) >> ({m_rlast, m_rvalid})) & 1'b1);
+			assign r_done_g[1] = |(((4'h8) >> ({m_rlast, m_rvalid})) & 1'b1);
+			wire [N_W16-1:0] r_done_b;
+			for (g_ws = 0; g_ws < N_W16; g_ws = g_ws + 1) begin : g_rsp_d_s
+				assign r_done_b[g_ws] = r_done_g[g_ws >= (N_W16 / 2) ? 1 : 0];
+				always @(posedge clk) begin
+					if (r_done_b[g_ws])
+						ax_rsp_rdata_r[g_ws*16 +: 16] <= r_line_sel[g_ws*16 +: 16];
+				end
 			end
 		end
 	endgenerate

@@ -144,100 +144,126 @@ module atg_dc_tgen #(
 	wire [11:0] d_vrr_vmax = vrr_vmax;
 `endif
 
-	/* The bounds, registered. */
-	reg [11:0] ha_q, hss_q, hse_q, hlast_q, va_q, vss_q, vse_q, vlast_q, bar_w_q;
-	reg [1:0] pol_q;
-	wire [11:0] ha    = FX ? 12'd640 : ha_q;
-	wire [11:0] hss   = FX ? 12'd656 : hss_q;
-	wire [11:0] hse   = FX ? 12'd752 : hse_q;
-	wire [11:0] hlast = FX ? 12'd799 : hlast_q;
-	wire [11:0] va    = FX ? 12'd480 : va_q;
-	wire [11:0] vss   = FX ? 12'd490 : vss_q;
-	wire [11:0] vse   = FX ? 12'd492 : vse_q;
-	wire [11:0] vlast = FX ? 12'd524 : vlast_q;
-	wire [11:0] bar_w = FX ? 12'd80  : bar_w_q;
-	wire [1:0]  pol   = FX ? 2'd0    : pol_q;
+	/* The bounds, registered when variable timing is enabled. */
+	wire [11:0] ha, hss, hse, hlast, va, vss, vse, vlast, bar_w, p1_vss_eff;
+	wire [1:0]  pol;
+	wire [7:0]  bnd_co_unused;
+	generate
+	if (FIXED_VGA != 0) begin : g_timing_fx
+		assign ha         = 12'd640;
+		assign hss        = 12'd656;
+		assign hse        = 12'd752;
+		assign hlast      = 12'd799;
+		assign va         = 12'd480;
+		assign vss        = 12'd490;
+		assign vse        = 12'd492;
+		assign vlast      = 12'd524;
+		assign bar_w      = 12'd80;
+		assign pol        = 2'd0;
+		assign p1_vss_eff = 12'd490;
+		assign bnd_co_unused = 8'd0;
+	end else begin : g_timing_var
+		reg [11:0] ha_q, hss_q, hse_q, hlast_q, va_q, vss_q, vse_q, vlast_q, bar_w_q;
+		reg [1:0] pol_q;
+		assign ha    = ha_q;
+		assign hss   = hss_q;
+		assign hse   = hse_q;
+		assign hlast = hlast_q;
+		assign va    = va_q;
+		assign vss   = vss_q;
+		assign vse   = vse_q;
+		assign vlast = vlast_q;
+		assign bar_w = bar_w_q;
+		assign pol   = pol_q;
 
-	/* 2-stage pipelined timing computation (Rule 1: at most 1 adder per stage) */
-	wire [11:0] p1_hss_w, p1_hshbp_m1_w, p1_vss_w, p1_vsvbp_m1_w;
-	wire [11:0] h_csa_s = ~(t_hs ^ t_hbp);
-	wire [11:0] h_csa_c = {t_hs[10:0] | t_hbp[10:0], 1'b0};
-	wire [11:0] v_csa_s = ~(t_vs ^ t_vbp);
-	wire [11:0] v_csa_c = {t_vs[10:0] | t_vbp[10:0], 1'b0};
-	wire [3:0] p1_co_unused;
-	am_add #(.W(12)) u_p1_hss   (.a(t_ha),    .b(t_hfp),   .ci(1'b0), .s(p1_hss_w),      .co(p1_co_unused[0]));
-	am_add #(.W(12)) u_p1_hshbp (.a(h_csa_s), .b(h_csa_c), .ci(1'b0), .s(p1_hshbp_m1_w), .co(p1_co_unused[1]));
-	am_add #(.W(12)) u_p1_vss   (.a(t_va),    .b(t_vfp),   .ci(1'b0), .s(p1_vss_w),      .co(p1_co_unused[2]));
-	am_add #(.W(12)) u_p1_vsvbp (.a(v_csa_s), .b(v_csa_c), .ci(1'b0), .s(p1_vsvbp_m1_w), .co(p1_co_unused[3]));
+		/* 2-stage pipelined timing computation (Rule 1: at most 1 adder per stage) */
+		wire [11:0] p1_hss_w, p1_hshbp_m1_w, p1_vss_w, p1_vsvbp_m1_w;
+		wire [11:0] h_csa_s = ~(t_hs ^ t_hbp);
+		wire [11:0] h_csa_c = {t_hs[10:0] | t_hbp[10:0], 1'b0};
+		wire [11:0] v_csa_s = ~(t_vs ^ t_vbp);
+		wire [11:0] v_csa_c = {t_vs[10:0] | t_vbp[10:0], 1'b0};
+		wire [3:0] p1_co_unused;
+		am_add #(.W(12)) u_p1_hss   (.a(t_ha),    .b(t_hfp),   .ci(1'b0), .s(p1_hss_w),      .co(p1_co_unused[0]));
+		am_add #(.W(12)) u_p1_hshbp (.a(h_csa_s), .b(h_csa_c), .ci(1'b0), .s(p1_hshbp_m1_w), .co(p1_co_unused[1]));
+		am_add #(.W(12)) u_p1_vss   (.a(t_va),    .b(t_vfp),   .ci(1'b0), .s(p1_vss_w),      .co(p1_co_unused[2]));
+		am_add #(.W(12)) u_p1_vsvbp (.a(v_csa_s), .b(v_csa_c), .ci(1'b0), .s(p1_vsvbp_m1_w), .co(p1_co_unused[3]));
 
-	reg [11:0] p1_ha, p1_hss, p1_hs, p1_hshbp_m1;
-	reg [11:0] p1_va, p1_vss, p1_vs, p1_vsvbp_m1;
-	reg [1:0]  p1_pol;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
-			p1_ha       <= 12'd0;
-			p1_hss      <= 12'd0;
-			p1_hs       <= 12'd0;
-			p1_hshbp_m1 <= 12'd0;
-			p1_va       <= 12'd0;
-			p1_vss      <= 12'd0;
-			p1_vs       <= 12'd0;
-			p1_vsvbp_m1 <= 12'd0;
-			p1_pol      <= 2'd0;
-		end else begin
-			p1_ha       <= t_ha;
-			p1_hss      <= p1_hss_w;
-			p1_hs       <= t_hs;
-			p1_hshbp_m1 <= p1_hshbp_m1_w;
-			p1_va       <= t_va;
-			p1_vss      <= p1_vss_w;
-			p1_vs       <= t_vs;
-			p1_vsvbp_m1 <= p1_vsvbp_m1_w;
-			p1_pol      <= t_pol;
+		reg [11:0] p1_ha, p1_hss, p1_hs, p1_hshbp_m1;
+		reg [11:0] p1_va, p1_vss, p1_vs, p1_vsvbp_m1;
+		reg [1:0]  p1_pol;
+		always @(posedge clk or negedge rst_n) begin
+			if (!rst_n) begin
+				p1_ha       <= 12'd0;
+				p1_hss      <= 12'd0;
+				p1_hs       <= 12'd0;
+				p1_hshbp_m1 <= 12'd0;
+				p1_va       <= 12'd0;
+				p1_vss      <= 12'd0;
+				p1_vs       <= 12'd0;
+				p1_vsvbp_m1 <= 12'd0;
+				p1_pol      <= 2'd0;
+			end else begin
+				p1_ha       <= t_ha;
+				p1_hss      <= p1_hss_w;
+				p1_hs       <= t_hs;
+				p1_hshbp_m1 <= p1_hshbp_m1_w;
+				p1_va       <= t_va;
+				p1_vss      <= p1_vss_w;
+				p1_vs       <= t_vs;
+				p1_vsvbp_m1 <= p1_vsvbp_m1_w;
+				p1_pol      <= t_pol;
+			end
 		end
-	end
+		assign p1_vss_eff = p1_vss;
 
-	wire [11:0] p2_hse_w, p2_hlast_w, p2_vse_w, p2_vlast_w;
-	wire [3:0] p2_co_unused;
-	am_add #(.W(12)) u_p2_hse   (.a(p1_hss), .b(p1_hs),       .ci(1'b0), .s(p2_hse_w),   .co(p2_co_unused[0]));
-	am_add #(.W(12)) u_p2_hlast (.a(p1_hss), .b(p1_hshbp_m1), .ci(1'b0), .s(p2_hlast_w), .co(p2_co_unused[1]));
-	am_add #(.W(12)) u_p2_vse   (.a(p1_vss), .b(p1_vs),       .ci(1'b0), .s(p2_vse_w),   .co(p2_co_unused[2]));
-	am_add #(.W(12)) u_p2_vlast (.a(p1_vss), .b(p1_vsvbp_m1), .ci(1'b0), .s(p2_vlast_w), .co(p2_co_unused[3]));
+		wire [11:0] p2_hse_w, p2_hlast_w, p2_vse_w, p2_vlast_w;
+		wire [3:0] p2_co_unused;
+		am_add #(.W(12)) u_p2_hse   (.a(p1_hss), .b(p1_hs),       .ci(1'b0), .s(p2_hse_w),   .co(p2_co_unused[0]));
+		am_add #(.W(12)) u_p2_hlast (.a(p1_hss), .b(p1_hshbp_m1), .ci(1'b0), .s(p2_hlast_w), .co(p2_co_unused[1]));
+		am_add #(.W(12)) u_p2_vse   (.a(p1_vss), .b(p1_vs),       .ci(1'b0), .s(p2_vse_w),   .co(p2_co_unused[2]));
+		am_add #(.W(12)) u_p2_vlast (.a(p1_vss), .b(p1_vsvbp_m1), .ci(1'b0), .s(p2_vlast_w), .co(p2_co_unused[3]));
 
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
-			ha_q    <= 12'd0;
-			hss_q   <= 12'd0;
-			hse_q   <= 12'd0;
-			hlast_q <= 12'd0;
-			va_q    <= 12'd0;
-			vss_q   <= 12'd0;
-			vse_q   <= 12'd0;
-			vlast_q <= 12'd0;
-			bar_w_q <= 12'd0;
-			pol_q   <= 2'd0;
-		end else begin
-			ha_q    <= p1_ha;
-			hss_q   <= p1_hss;
-			hse_q   <= p2_hse_w;
-			hlast_q <= p2_hlast_w;
-			va_q    <= p1_va;
-			vss_q   <= p1_vss;
-			vse_q   <= p2_vse_w;
-			vlast_q <= p2_vlast_w;
-			bar_w_q <= {3'd0, p1_ha[11:3]};
-			pol_q   <= p1_pol;
+		always @(posedge clk or negedge rst_n) begin
+			if (!rst_n) begin
+				ha_q    <= 12'd0;
+				hss_q   <= 12'd0;
+				hse_q   <= 12'd0;
+				hlast_q <= 12'd0;
+				va_q    <= 12'd0;
+				vss_q   <= 12'd0;
+				vse_q   <= 12'd0;
+				vlast_q <= 12'd0;
+				bar_w_q <= 12'd0;
+				pol_q   <= 2'd0;
+			end else begin
+				ha_q    <= p1_ha;
+				hss_q   <= p1_hss;
+				hse_q   <= p2_hse_w;
+				hlast_q <= p2_hlast_w;
+				va_q    <= p1_va;
+				vss_q   <= p1_vss;
+				vse_q   <= p2_vse_w;
+				vlast_q <= p2_vlast_w;
+				bar_w_q <= {3'd0, p1_ha[11:3]};
+				pol_q   <= p1_pol;
+			end
 		end
+		assign bnd_co_unused = {p1_co_unused, p2_co_unused};
 	end
-	wire [7:0] bnd_co_unused = {p1_co_unused, p2_co_unused};
+	endgenerate
 
 	/* The counters, and the test pattern's bar and place in it.  running
 	 * rises one cycle after enable with the counters still at the start of
 	 * the vsync line. */
-	(* extract_reset = "no" *)  reg [11:0] v, bx;
+	localparam integer HW  = (FIXED_VGA != 0) ? 10 : 12;
+	localparam integer VW  = (FIXED_VGA != 0) ? 10 : 12;
+	localparam integer BXW = (FIXED_VGA != 0) ? 7  : 12;
+	(* extract_reset = "no" *)  reg [VW-1:0] v_q;
+	(* extract_reset = "no" *)  reg [BXW-1:0] bx_q;
 	/* h's halves are written by their own always blocks. */
-	(* extract_reset = "no" *)  reg [5:0] h_lo, h_hi;
-	wire [11:0] h = {h_hi, h_lo};
+	(* extract_reset = "no" *)  reg [5:0] h_lo;
+	(* extract_reset = "no" *)  reg [HW-7:0] h_hi;
+	wire [11:0] h, v, bx;
 	(* extract_reset = "no" *)  reg [2:0] bar;
 	reg running;
 
@@ -251,14 +277,35 @@ module atg_dc_tgen #(
 	reg [1:0] fmt;
 
 	/* The counters' next values, and the last column of a bar, of the screen and its last line. */
+	wire [HW-1:0] h_inc_n;
+	wire [VW-1:0] v_inc_n;
+	wire [BXW-1:0] bx_inc_n;
 	wire [11:0] h_inc, v_inc, bx_inc;
 	wire [2:0] bar_inc;
 	wire [6:0] cnt_co_unused;
 
-	am_add #(.W(12)) a_h (.a(h), .b(12'd0), .ci(1'b1), .s(h_inc), .co(cnt_co_unused[0]));
-	am_add #(.W(12)) a_v (.a(v), .b(12'd0), .ci(1'b1), .s(v_inc), .co(cnt_co_unused[1]));
-	am_add #(.W(12)) a_bx (.a(bx), .b(12'd0), .ci(1'b1), .s(bx_inc), .co(cnt_co_unused[2]));
-	am_add #(.W(3)) a_bar (.a(bar), .b(3'd0), .ci(1'b1), .s(bar_inc), .co(cnt_co_unused[3]));
+	am_add #(.W(HW))  a_h  (.a({h_hi, h_lo}), .b({HW{1'b0}}),  .ci(1'b1), .s(h_inc_n),  .co(cnt_co_unused[0]));
+	am_add #(.W(VW))  a_v  (.a(v_q),          .b({VW{1'b0}}),  .ci(1'b1), .s(v_inc_n),  .co(cnt_co_unused[1]));
+	am_add #(.W(BXW)) a_bx (.a(bx_q),         .b({BXW{1'b0}}), .ci(1'b1), .s(bx_inc_n), .co(cnt_co_unused[2]));
+	am_add #(.W(3))   a_bar (.a(bar),         .b(3'd0),        .ci(1'b1), .s(bar_inc),  .co(cnt_co_unused[3]));
+
+	generate
+	if (FIXED_VGA != 0) begin : g_cnt_fx
+		assign h      = {2'd0, h_hi, h_lo};
+		assign v      = {2'd0, v_q};
+		assign bx     = {5'd0, bx_q};
+		assign h_inc  = {2'd0, h_inc_n};
+		assign v_inc  = {2'd0, v_inc_n};
+		assign bx_inc = {5'd0, bx_inc_n};
+	end else begin : g_cnt_var
+		assign h      = {h_hi, h_lo};
+		assign v      = v_q;
+		assign bx     = bx_q;
+		assign h_inc  = h_inc_n;
+		assign v_inc  = v_inc_n;
+		assign bx_inc = bx_inc_n;
+	end
+	endgenerate
 
 `ifdef SYNTH_KINTEX7
 	wire [11:0] bar_last_w;
@@ -865,18 +912,18 @@ module atg_dc_tgen #(
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
-			h_hi <= 6'd0;
+			h_hi <= {(HW-6){1'b0}};
 			running <= 1'b0;
 		end else if (!enable && (!running || (h_last_match && v_last_match))) begin
-			h_hi <= 6'd0;
+			h_hi <= {(HW-6){1'b0}};
 			running <= 1'b0;
 		end else if (!running) begin
 			running <= 1'b1;
-			h_hi <= 6'd0;
+			h_hi <= {(HW-6){1'b0}};
 		end else if (h_last_match_h1) begin
-			h_hi <= 6'd0;
+			h_hi <= {(HW-6){1'b0}};
 		end else begin
-			h_hi <= h_inc[11:6];
+			h_hi <= h_inc[HW-1:6];
 		end
 	end
 
@@ -890,7 +937,7 @@ module atg_dc_tgen #(
 		if (!rst_n)
 			vs_c_r <= 1'b0;
 		else if (!running)
-			vs_c_r <= (p1_vss >= vss && p1_vss < vse);
+			vs_c_r <= FX ? 1'b1 : (p1_vss_eff >= vss && p1_vss_eff < vse);
 		else if (v_step)
 			vs_c_r <= (v_step_val >= vss && v_step_val < vse);
 	end
@@ -899,7 +946,7 @@ module atg_dc_tgen #(
 		if (!rst_n)
 			vs_c_r <= 1'b0;
 		else if (!running)
-			vs_c_r <= (p1_vss >= vss && p1_vss < vse);
+			vs_c_r <= FX ? 1'b1 : (p1_vss_eff >= vss && p1_vss_eff < vse);
 		else if (v_step)
 			vs_c_r <= (v_step_val >= vss && v_step_val < vse);
 	end
@@ -907,11 +954,11 @@ module atg_dc_tgen #(
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
-			v <= 12'd0;
+			v_q <= {VW{1'b0}};
 		end else if (!running)
-			v <= p1_vss;
+			v_q <= FX ? vss[VW-1:0] : p1_vss_eff[VW-1:0];
 		else if (v_step)
-			v <= v_step_val;
+			v_q <= v_step_val[VW-1:0];
 	end
 
 	always @(posedge clk or negedge rst_n) begin
@@ -926,13 +973,13 @@ module atg_dc_tgen #(
 	wire bx_clr = !running || h_last_match_b;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n)
-			bx <= 12'd0;
+			bx_q <= {BXW{1'b0}};
 		else if (bx_clr)
-			bx <= 12'd0;
+			bx_q <= {BXW{1'b0}};
 		else if (bx_match_b)
-			bx <= 12'd0;
+			bx_q <= {BXW{1'b0}};
 		else
-			bx <= bx_inc;
+			bx_q <= bx_inc[BXW-1:0];
 	end
 
 	always @(posedge clk or negedge rst_n) begin
@@ -1048,7 +1095,11 @@ module atg_dc_tgen #(
 			end else if (tp) begin
 				rgb <= pattern;
 			end else if (px_valid_rgb) begin
-				rgb <= convert(fmt, px_data);
+				/* FIXED_VGA omits RGB565 (2'd2), so fmt[1] selects A2B10G10R10. */
+				rgb <= FX ? (fmt[1] ? {px_data[9:2], px_data[19:12], px_data[29:22]} :
+				             fmt[0] ? {px_data[7:0], px_data[15:8], px_data[23:16]} :
+				                      px_data[23:0])
+				          : convert(fmt, px_data);
 			end else begin
 				rgb <= 24'd0;
 			end
@@ -1082,6 +1133,7 @@ module atg_dc_tgen #(
 	end
 
 	wire unused_ok = &{1'b0, bnd_co_unused, cnt_co_unused, vrr_co_unused,
+		t_ha, t_hfp, t_hs, t_hbp, t_va, t_vfp, t_vs, t_vbp, t_pol, p1_vss_eff,
 		timing[287:258], timing[255:236], timing[223:204],
 		timing[191:172], timing[159:140], timing[127:108], timing[95:76], timing[63:44],
 		timing[31:12]};

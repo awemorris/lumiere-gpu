@@ -255,9 +255,11 @@ module atg_rx_scan #(
 	reg wm;		/* warp mode: a non-raw triangle with an SU */
 	reg fend;	/* S_FQ: the end marker (no quad) */
 
-	/* The triangle. */
-	(* extract_reset = "no" *) reg signed [47:0] a8 [0:2];	/* A << 8: one pixel in x */
-	(* extract_reset = "no" *) reg signed [47:0] b8 [0:2];
+	/* The triangle (edge steps A, B are pre-shifted left by 8, so only [47:8] are stored). */
+	(* extract_reset = "no" *) reg signed [39:0] a8_hi [0:2];	/* (A << 8) >> 8: sign-extended A */
+	(* extract_reset = "no" *) reg signed [39:0] b8_hi [0:2];
+	wire signed [47:0] a8 [0:2];
+	wire signed [47:0] b8 [0:2];
 	(* extract_reset = "no" *) reg signed [47:0] er [0:2];	/* the edges at the tile's current quad row */
 	(* extract_reset = "no" *) reg signed [47:0] ec [0:2];	/* at the current quad */
 	reg [15:0] bx0, by0, bx1, by1;
@@ -317,20 +319,28 @@ module atg_rx_scan #(
 	genvar ge;
 	generate
 	for (ge = 0; ge < 3; ge = ge + 1) begin : g_er
+		assign a8[ge] = {a8_hi[ge], 8'd0};
+		assign b8[ge] = {b8_hi[ge], 8'd0};
 		assign er0[ge] = sp_tri[96 * ge + 48 +: 48];
 `ifdef SYNTH_KINTEX7
-		am_add #(.W(48)) u_ec_n (.a(ec[ge]), .b(a8[ge] <<< 1), .ci(1'b0), .s(ec_n[ge]),
+		wire [38:0] ec_n_hi, er_n_hi;
+		am_add #(.W(39)) u_ec_n (.a(ec[ge][47:9]), .b(a8_hi[ge][38:0]), .ci(1'b0), .s(ec_n_hi),
 			.co(ed_carry_unused[4 * ge + 2]));
-		am_add #(.W(48)) u_er_n (.a(er[ge]), .b(b8[ge] <<< 1), .ci(1'b0), .s(er_n[ge]),
+		am_add #(.W(39)) u_er_n (.a(er[ge][47:9]), .b(b8_hi[ge][38:0]), .ci(1'b0), .s(er_n_hi),
 			.co(ed_carry_unused[4 * ge + 3]));
+		assign ec_n[ge] = {ec_n_hi, ec[ge][8:0]};
+		assign er_n[ge] = {er_n_hi, er[ge][8:0]};
 		assign ec_lo_w[ge] = 24'd0; assign er_lo_w[ge] = 24'd0;
 		assign ec_hi_w[ge] = 24'd0; assign er_hi_w[ge] = 24'd0;
 		assign ec_c24_w[ge] = 1'b0; assign er_c24_w[ge] = 1'b0;
 `elsif SYNTH_KINTEX_ULTRASCALE
-		am_add #(.W(48)) u_ec_n (.a(ec[ge]), .b(a8[ge] <<< 1), .ci(1'b0), .s(ec_n[ge]),
+		wire [38:0] ec_n_hi, er_n_hi;
+		am_add #(.W(39)) u_ec_n (.a(ec[ge][47:9]), .b(a8_hi[ge][38:0]), .ci(1'b0), .s(ec_n_hi),
 			.co(ed_carry_unused[4 * ge + 2]));
-		am_add #(.W(48)) u_er_n (.a(er[ge]), .b(b8[ge] <<< 1), .ci(1'b0), .s(er_n[ge]),
+		am_add #(.W(39)) u_er_n (.a(er[ge][47:9]), .b(b8_hi[ge][38:0]), .ci(1'b0), .s(er_n_hi),
 			.co(ed_carry_unused[4 * ge + 3]));
+		assign ec_n[ge] = {ec_n_hi, ec[ge][8:0]};
+		assign er_n[ge] = {er_n_hi, er[ge][8:0]};
 		assign ec_lo_w[ge] = 24'd0; assign er_lo_w[ge] = 24'd0;
 		assign ec_hi_w[ge] = 24'd0; assign er_hi_w[ge] = 24'd0;
 		assign ec_c24_w[ge] = 1'b0; assign er_c24_w[ge] = 1'b0;
@@ -355,27 +365,29 @@ module atg_rx_scan #(
 	generate
 	if (COARSE_SCAN == 0) begin : g_er_direct
 		for (ge = 0; ge < 3; ge = ge + 1) begin : g_direct_corr
-			wire [47:0] ta8 = {{16{sp_tri[96 * ge + 23]}}, sp_tri[96 * ge +: 24], 8'd0};
-			wire [47:0] er_a_w;
+			wire [39:0] ta8_hi = {{16{sp_tri[96 * ge + 23]}}, sp_tri[96 * ge +: 24]};
+			wire [39:0] er_a_hi_w;
+			wire [39:0] er0_hi_w;
 			(* extract_reset = "no" *) reg [47:0] er_a_r;
-			am_sub #(.W(48)) u_er_a (
-				.a(er0[ge]),
-				.b(sp_tri[288] ? ta8 : 48'd0),
+			am_sub #(.W(40)) u_er_a (
+				.a(er0[ge][47:8]),
+				.b(sp_tri[288] ? ta8_hi : 40'd0),
 				.bi(1'b0),
-				.d(er_a_w),
+				.d(er_a_hi_w),
 				.bo(ed_carry_unused[4 * ge])
 			);
 			always @(posedge clk) begin
 				if ((st_fsm_5 == S_IDLE) && sp_val_fsm)
-					er_a_r <= er_a_w;
+					er_a_r <= {er_a_hi_w, er0[ge][7:0]};
 			end
-			am_sub #(.W(48)) u_er0 (
-				.a(er_a_r),
-				.b(by0[0] ? b8[ge] : 48'd0),
+			am_sub #(.W(40)) u_er0 (
+				.a(er_a_r[47:8]),
+				.b(by0[0] ? b8_hi[ge] : 40'd0),
 				.bi(1'b0),
-				.d(er_direct_init[ge]),
+				.d(er0_hi_w),
 				.bo(ed_carry_unused[4 * ge + 1])
 			);
+			assign er_direct_init[ge] = {er0_hi_w, er_a_r[7:0]};
 		end
 	end else begin : g_no_direct_corr
 		for (ge = 0; ge < 3; ge = ge + 1) begin : g_direct_raw
@@ -853,13 +865,15 @@ module atg_rx_scan #(
 	assign qstep_carry_unused[3:2] = 2'b00;
 `endif
 
-	/* Precompute ab8 = a8 + b8 */
-	(* extract_reset = "no" *) reg signed [47:0] ab8 [0:2];
-	wire signed [47:0] ab8_comb [0:2];
+	/* Precompute ab8_hi = a8_hi + b8_hi (lower 8 bits are always zero) */
+	(* extract_reset = "no" *) reg signed [39:0] ab8_hi [0:2];
+	wire signed [39:0] ab8_hi_comb [0:2];
+	wire signed [47:0] ab8 [0:2];
 	wire [2:0] ab8_carry_unused;
 	generate
 	for (ge = 0; ge < 3; ge = ge + 1) begin : g_ab8
-		am_add #(.W(48)) u_ab8 (.a(a8[ge]), .b(b8[ge]), .ci(1'b0), .s(ab8_comb[ge]), .co(ab8_carry_unused[ge]));
+		am_add #(.W(40)) u_ab8 (.a(a8_hi[ge]), .b(b8_hi[ge]), .ci(1'b0), .s(ab8_hi_comb[ge]), .co(ab8_carry_unused[ge]));
+		assign ab8[ge] = {ab8_hi[ge], 8'd0};
 	end
 	endgenerate
 
@@ -874,28 +888,37 @@ module atg_rx_scan #(
 `endif
 `endif
 	wire [8:0] lve_carry_unused;
-	(* extract_reset = "no" *) reg [12*48-1:0] r_lve;
+	wire [12*48-1:0] r_lve_w;
+	wire [12*48-1:0] r_lve_s23_w;
 	generate
 	for (ge = 0; ge < 3; ge = ge + 1) begin : g_lv
 `ifdef SYNTH_KINTEX7
+		wire [39:0] la_hi, lb_hi, lab_hi;
 		assign lve_comb[48 * (4 * ge) +: 48] = ec[ge];
-		am_add #(.W(48)) u_la (.a(ec[ge]), .b(a8[ge]), .ci(1'b0), .s(lve_comb[48 * (4 * ge + 1) +: 48]),
+		am_add #(.W(40)) u_la (.a(ec[ge][47:8]), .b(a8_hi[ge]), .ci(1'b0), .s(la_hi),
 			.co(lve_carry_unused[3 * ge + 0]));
-		am_add #(.W(48)) u_lb (.a(ec[ge]), .b(b8[ge]), .ci(1'b0), .s(lve_comb[48 * (4 * ge + 2) +: 48]),
+		am_add #(.W(40)) u_lb (.a(ec[ge][47:8]), .b(b8_hi[ge]), .ci(1'b0), .s(lb_hi),
 			.co(lve_carry_unused[3 * ge + 1]));
-		am_add #(.W(48)) u_lab (.a(ec[ge]), .b(ab8[ge]), .ci(1'b0), .s(lve_comb[48 * (4 * ge + 3) +: 48]),
+		am_add #(.W(40)) u_lab (.a(ec[ge][47:8]), .b(ab8_hi[ge]), .ci(1'b0), .s(lab_hi),
 			.co(lve_carry_unused[3 * ge + 2]));
+		assign lve_comb[48 * (4 * ge + 1) +: 48] = {la_hi, ec[ge][7:0]};
+		assign lve_comb[48 * (4 * ge + 2) +: 48] = {lb_hi, ec[ge][7:0]};
+		assign lve_comb[48 * (4 * ge + 3) +: 48] = {lab_hi, ec[ge][7:0]};
 		assign lve_lo_w[24*(4*ge) +: 96] = 96'd0;
 		assign lve_hi_w[24*(4*ge) +: 96] = 96'd0;
 		assign lve_c24_w[4*ge +: 4] = 4'd0;
 `elsif SYNTH_KINTEX_ULTRASCALE
+		wire [39:0] la_hi, lb_hi, lab_hi;
 		assign lve_comb[48 * (4 * ge) +: 48] = ec[ge];
-		am_add #(.W(48)) u_la (.a(ec[ge]), .b(a8[ge]), .ci(1'b0), .s(lve_comb[48 * (4 * ge + 1) +: 48]),
+		am_add #(.W(40)) u_la (.a(ec[ge][47:8]), .b(a8_hi[ge]), .ci(1'b0), .s(la_hi),
 			.co(lve_carry_unused[3 * ge + 0]));
-		am_add #(.W(48)) u_lb (.a(ec[ge]), .b(b8[ge]), .ci(1'b0), .s(lve_comb[48 * (4 * ge + 2) +: 48]),
+		am_add #(.W(40)) u_lb (.a(ec[ge][47:8]), .b(b8_hi[ge]), .ci(1'b0), .s(lb_hi),
 			.co(lve_carry_unused[3 * ge + 1]));
-		am_add #(.W(48)) u_lab (.a(ec[ge]), .b(ab8[ge]), .ci(1'b0), .s(lve_comb[48 * (4 * ge + 3) +: 48]),
+		am_add #(.W(40)) u_lab (.a(ec[ge][47:8]), .b(ab8_hi[ge]), .ci(1'b0), .s(lab_hi),
 			.co(lve_carry_unused[3 * ge + 2]));
+		assign lve_comb[48 * (4 * ge + 1) +: 48] = {la_hi, ec[ge][7:0]};
+		assign lve_comb[48 * (4 * ge + 2) +: 48] = {lb_hi, ec[ge][7:0]};
+		assign lve_comb[48 * (4 * ge + 3) +: 48] = {lab_hi, ec[ge][7:0]};
 		assign lve_lo_w[24*(4*ge) +: 96] = 96'd0;
 		assign lve_hi_w[24*(4*ge) +: 96] = 96'd0;
 		assign lve_c24_w[4*ge +: 4] = 4'd0;
@@ -922,36 +945,76 @@ module atg_rx_scan #(
 	endgenerate
 
 `ifdef SYNTH_KINTEX7
-	wire we_lve_root = (st_fsm_6 == S_WALK);
-	wire [2:0] we_lve_mid, we_lve_s23_mid;
-	wire [35:0] we_lve_leaf, we_lve_s23_leaf;
-	reg [12*48-1:0] r_lve_s23;
 	genvar glvb;
 	generate
-	for (glvb = 0; glvb < 3; glvb = glvb + 1) begin : g_lve_mid
-		LUT1 #(.INIT(2'h2)) u_lvm   (.I0(we_lve_root), .O(we_lve_mid[glvb]));
-		LUT1 #(.INIT(2'h2)) u_lvs23 (.I0(we_lve_root), .O(we_lve_s23_mid[glvb]));
-	end
-	for (glvb = 0; glvb < 36; glvb = glvb + 1) begin : g_lve_lf
-		LUT1 #(.INIT(2'h2)) u_lvlf   (.I0(we_lve_mid[glvb / 12]),     .O(we_lve_leaf[glvb]));
-		LUT1 #(.INIT(2'h2)) u_lvs23l (.I0(we_lve_s23_mid[glvb / 12]), .O(we_lve_s23_leaf[glvb]));
-		always @(posedge clk) begin
-			if (we_lve_leaf[glvb])
-				r_lve[16 * glvb +: 16] <= lve_comb[16 * glvb +: 16];
-			if (we_lve_s23_leaf[glvb])
-				r_lve_s23[16 * glvb +: 16] <= lve_comb[16 * glvb +: 16];
+	if (ENABLE_MSAA != 0) begin : g_lve_k7_ms
+		wire we_lve_root = (st_fsm_6 == S_WALK);
+		wire [2:0] we_lve_mid, we_lve_s23_mid;
+		wire [35:0] we_lve_leaf, we_lve_s23_leaf;
+		(* extract_reset = "no" *) reg [12*48-1:0] r_lve;
+		reg [12*48-1:0] r_lve_s23;
+		for (glvb = 0; glvb < 3; glvb = glvb + 1) begin : g_lve_mid
+			LUT1 #(.INIT(2'h2)) u_lvm   (.I0(we_lve_root), .O(we_lve_mid[glvb]));
+			LUT1 #(.INIT(2'h2)) u_lvs23 (.I0(we_lve_root), .O(we_lve_s23_mid[glvb]));
 		end
+		for (glvb = 0; glvb < 36; glvb = glvb + 1) begin : g_lve_lf
+			LUT1 #(.INIT(2'h2)) u_lvlf   (.I0(we_lve_mid[glvb / 12]),     .O(we_lve_leaf[glvb]));
+			LUT1 #(.INIT(2'h2)) u_lvs23l (.I0(we_lve_s23_mid[glvb / 12]), .O(we_lve_s23_leaf[glvb]));
+			always @(posedge clk) begin
+				if (we_lve_leaf[glvb])
+					r_lve[16 * glvb +: 16] <= lve_comb[16 * glvb +: 16];
+				if (we_lve_s23_leaf[glvb])
+					r_lve_s23[16 * glvb +: 16] <= lve_comb[16 * glvb +: 16];
+			end
+		end
+		assign r_lve_w     = r_lve;
+		assign r_lve_s23_w = r_lve_s23;
+	end else begin : g_lve_k7_1x
+		(* extract_reset = "no" *) reg [11:0] r_lve_sign_1x;
+		integer ilv1;
+		always @(posedge clk) begin
+			if (st_fsm_6 == S_WALK) begin
+				for (ilv1 = 0; ilv1 < 12; ilv1 = ilv1 + 1)
+					r_lve_sign_1x[ilv1] <= lve_comb[48 * ilv1 + 47];
+			end
+		end
+		for (glvb = 0; glvb < 12; glvb = glvb + 1) begin : g_lve_pack
+			assign r_lve_w[48 * glvb +: 48] = {r_lve_sign_1x[glvb], 47'd0};
+		end
+		assign r_lve_s23_w = {(12*48){1'b0}};
 	end
 	endgenerate
 `elsif SYNTH_KINTEX_ULTRASCALE
-	reg [12*48-1:0] r_lve_s23;
-	always @(posedge clk) begin
-		if (st_fsm_6 == S_WALK) begin
-			r_lve     <= lve_comb;
-			r_lve_s23 <= lve_comb;
+	genvar glvb;
+	generate
+	if (ENABLE_MSAA != 0) begin : g_lve_ku_ms
+		(* extract_reset = "no" *) reg [12*48-1:0] r_lve;
+		reg [12*48-1:0] r_lve_s23;
+		always @(posedge clk) begin
+			if (st_fsm_6 == S_WALK) begin
+				r_lve     <= lve_comb;
+				r_lve_s23 <= lve_comb;
+			end
 		end
+		assign r_lve_w     = r_lve;
+		assign r_lve_s23_w = r_lve_s23;
+	end else begin : g_lve_ku_1x
+		(* extract_reset = "no" *) reg [11:0] r_lve_sign_1x;
+		integer ilv1;
+		always @(posedge clk) begin
+			if (st_fsm_6 == S_WALK) begin
+				for (ilv1 = 0; ilv1 < 12; ilv1 = ilv1 + 1)
+					r_lve_sign_1x[ilv1] <= lve_comb[48 * ilv1 + 47];
+			end
+		end
+		for (glvb = 0; glvb < 12; glvb = glvb + 1) begin : g_lve_pack
+			assign r_lve_w[48 * glvb +: 48] = {r_lve_sign_1x[glvb], 47'd0};
+		end
+		assign r_lve_s23_w = {(12*48){1'b0}};
 	end
+	endgenerate
 `else
+	(* extract_reset = "no" *) reg [12*48-1:0] r_lve;
 	integer ilv;
 	always @(posedge clk) begin
 		if (st == S_WALK) begin
@@ -963,6 +1026,8 @@ module atg_rx_scan #(
 				r_lve[48 * ilv + 24 +: 24] <= lve_hi_w[24 * ilv +: 24];
 		end
 	end
+	assign r_lve_w     = r_lve;
+	assign r_lve_s23_w = r_lve;
 `endif
 
 	/* Parallel sample evaluation: 3 edges x 4 lanes x MSAA_SAMPLES (2-cycle 24+24 under !SYNTH_KINTEX7) */
@@ -978,11 +1043,11 @@ module atg_rx_scan #(
 			for (gk = 0; gk < 4; gk = gk + 1) begin : g_samp_k
 				wire signed [47:0] ope_k = cov_op[48 * ge +: 48];
 				wire signed [47:0] oqe_k = cov_oq[48 * ge +: 48];
-				wire signed [47:0] lve_val = r_lve[48 * (4 * ge + gk) +: 48];
+				wire signed [47:0] lve_val = r_lve_w[48 * (4 * ge + gk) +: 48];
 `ifdef SYNTH_KINTEX7
-				wire signed [47:0] lve_val_hi = r_lve_s23[48 * (4 * ge + gk) +: 48];
+				wire signed [47:0] lve_val_hi = r_lve_s23_w[48 * (4 * ge + gk) +: 48];
 `elsif SYNTH_KINTEX_ULTRASCALE
-				wire signed [47:0] lve_val_hi = r_lve_s23[48 * (4 * ge + gk) +: 48];
+				wire signed [47:0] lve_val_hi = r_lve_s23_w[48 * (4 * ge + gk) +: 48];
 `else
 				wire signed [47:0] lve_val_hi = lve_val;
 `endif
@@ -1911,23 +1976,30 @@ module atg_rx_scan #(
 	assign we_z_l = {6{we_sp_branch[1]}};
 `endif
 
-	wire [47:0] in_a8_comb [0:2];
-	wire [47:0] in_b8_comb [0:2];
-	assign in_a8_comb[0] = {{16{s_e0_a_scan_ext}}, sp_tri[0 +: 24], 8'd0};
-	assign in_b8_comb[0] = {{16{s_e0_b_scan_ext}}, sp_tri[24 +: 24], 8'd0};
-	assign in_a8_comb[1] = {{16{s_e1_a_scan_ext}}, sp_tri[96 +: 24], 8'd0};
-	assign in_b8_comb[1] = {{16{s_e1_b_scan_ext}}, sp_tri[120 +: 24], 8'd0};
-	assign in_a8_comb[2] = {{16{s_e2_a_scan_ext}}, sp_tri[192 +: 24], 8'd0};
-	assign in_b8_comb[2] = {{16{s_e2_b_scan_ext}}, sp_tri[216 +: 24], 8'd0};
+	wire [39:0] in_a8_hi_comb [0:2];
+	wire [39:0] in_b8_hi_comb [0:2];
+	assign in_a8_hi_comb[0] = {{16{s_e0_a_scan_ext}}, sp_tri[0 +: 24]};
+	assign in_b8_hi_comb[0] = {{16{s_e0_b_scan_ext}}, sp_tri[24 +: 24]};
+	assign in_a8_hi_comb[1] = {{16{s_e1_a_scan_ext}}, sp_tri[96 +: 24]};
+	assign in_b8_hi_comb[1] = {{16{s_e1_b_scan_ext}}, sp_tri[120 +: 24]};
+	assign in_a8_hi_comb[2] = {{16{s_e2_a_scan_ext}}, sp_tri[192 +: 24]};
+	assign in_b8_hi_comb[2] = {{16{s_e2_b_scan_ext}}, sp_tri[216 +: 24]};
 
 	genvar gsp;
 	generate
 		for (gsp = 0; gsp < 9; gsp = gsp + 1) begin : g_a8_b8_reg
 			localparam integer EK = gsp / 3;
 			localparam integer SK = gsp % 3;
-			always @(posedge clk) begin
-				if (we_a8_l[gsp]) a8[EK][SK*16 +: 16] <= in_a8_comb[EK][SK*16 +: 16];
-				if (we_b8_l[gsp]) b8[EK][SK*16 +: 16] <= in_b8_comb[EK][SK*16 +: 16];
+			if (SK < 2) begin : g_ab_s16
+				always @(posedge clk) begin
+					if (we_a8_l[gsp]) a8_hi[EK][SK*16 +: 16] <= in_a8_hi_comb[EK][SK*16 +: 16];
+					if (we_b8_l[gsp]) b8_hi[EK][SK*16 +: 16] <= in_b8_hi_comb[EK][SK*16 +: 16];
+				end
+			end else begin : g_ab_s8
+				always @(posedge clk) begin
+					if (we_a8_l[gsp]) a8_hi[EK][39:32] <= in_a8_hi_comb[EK][39:32];
+					if (we_b8_l[gsp]) b8_hi[EK][39:32] <= in_b8_hi_comb[EK][39:32];
+				end
 			end
 		end
 	endgenerate
@@ -2148,8 +2220,17 @@ module atg_rx_scan #(
 					er[EK][SK*16 +: 16] <= next_er;
 				if (we_ec_leaf[gsk])
 					ec[EK][SK*16 +: 16] <= next_ec;
-				if (we_ab8_leaf[gsk])
-					ab8[EK][SK*16 +: 16] <= ab8_comb[EK][SK*16 +: 16];
+			end
+			if (SK < 2) begin : g_ab8_s16
+				always @(posedge clk) begin
+					if (we_ab8_leaf[gsk])
+						ab8_hi[EK][SK*16 +: 16] <= ab8_hi_comb[EK][SK*16 +: 16];
+				end
+			end else begin : g_ab8_s8
+				always @(posedge clk) begin
+					if (we_ab8_leaf[gsk])
+						ab8_hi[EK][39:32] <= ab8_hi_comb[EK][39:32];
+				end
 			end
 		end
 	endgenerate
@@ -2275,23 +2356,30 @@ module atg_rx_scan #(
 	end
 	endgenerate
 
-	wire [47:0] in_a8_comb [0:2];
-	wire [47:0] in_b8_comb [0:2];
-	assign in_a8_comb[0] = {{16{s_e0_a_scan_ext}}, sp_tri[0 +: 24], 8'd0};
-	assign in_b8_comb[0] = {{16{s_e0_b_scan_ext}}, sp_tri[24 +: 24], 8'd0};
-	assign in_a8_comb[1] = {{16{s_e1_a_scan_ext}}, sp_tri[96 +: 24], 8'd0};
-	assign in_b8_comb[1] = {{16{s_e1_b_scan_ext}}, sp_tri[120 +: 24], 8'd0};
-	assign in_a8_comb[2] = {{16{s_e2_a_scan_ext}}, sp_tri[192 +: 24], 8'd0};
-	assign in_b8_comb[2] = {{16{s_e2_b_scan_ext}}, sp_tri[216 +: 24], 8'd0};
+	wire [39:0] in_a8_hi_comb [0:2];
+	wire [39:0] in_b8_hi_comb [0:2];
+	assign in_a8_hi_comb[0] = {{16{s_e0_a_scan_ext}}, sp_tri[0 +: 24]};
+	assign in_b8_hi_comb[0] = {{16{s_e0_b_scan_ext}}, sp_tri[24 +: 24]};
+	assign in_a8_hi_comb[1] = {{16{s_e1_a_scan_ext}}, sp_tri[96 +: 24]};
+	assign in_b8_hi_comb[1] = {{16{s_e1_b_scan_ext}}, sp_tri[120 +: 24]};
+	assign in_a8_hi_comb[2] = {{16{s_e2_a_scan_ext}}, sp_tri[192 +: 24]};
+	assign in_b8_hi_comb[2] = {{16{s_e2_b_scan_ext}}, sp_tri[216 +: 24]};
 
 	genvar gsp;
 	generate
 		for (gsp = 0; gsp < 9; gsp = gsp + 1) begin : g_a8_b8_reg
 			localparam integer EK = gsp / 3;
 			localparam integer SK = gsp % 3;
-			always @(posedge clk) begin
-				if (we_a8_l[gsp]) a8[EK][SK*16 +: 16] <= in_a8_comb[EK][SK*16 +: 16];
-				if (we_b8_l[gsp]) b8[EK][SK*16 +: 16] <= in_b8_comb[EK][SK*16 +: 16];
+			if (SK < 2) begin : g_ab_s16
+				always @(posedge clk) begin
+					if (we_a8_l[gsp]) a8_hi[EK][SK*16 +: 16] <= in_a8_hi_comb[EK][SK*16 +: 16];
+					if (we_b8_l[gsp]) b8_hi[EK][SK*16 +: 16] <= in_b8_hi_comb[EK][SK*16 +: 16];
+				end
+			end else begin : g_ab_s8
+				always @(posedge clk) begin
+					if (we_a8_l[gsp]) a8_hi[EK][39:32] <= in_a8_hi_comb[EK][39:32];
+					if (we_b8_l[gsp]) b8_hi[EK][39:32] <= in_b8_hi_comb[EK][39:32];
+				end
 			end
 		end
 	endgenerate
@@ -2468,8 +2556,17 @@ module atg_rx_scan #(
 					er[EK][SK*16 +: 16] <= next_er;
 				if (we_ec_leaf[gsk])
 					ec[EK][SK*16 +: 16] <= next_ec;
-				if (we_ab8_leaf[gsk])
-					ab8[EK][SK*16 +: 16] <= ab8_comb[EK][SK*16 +: 16];
+			end
+			if (SK < 2) begin : g_ab8_s16
+				always @(posedge clk) begin
+					if (we_ab8_leaf[gsk])
+						ab8_hi[EK][SK*16 +: 16] <= ab8_hi_comb[EK][SK*16 +: 16];
+				end
+			end else begin : g_ab8_s8
+				always @(posedge clk) begin
+					if (we_ab8_leaf[gsk])
+						ab8_hi[EK][39:32] <= ab8_hi_comb[EK][39:32];
+				end
 			end
 		end
 	endgenerate
@@ -2828,9 +2925,9 @@ module atg_rx_scan #(
 		end
 		S_EVAL0: begin
 			for (k = 0; k < 12; k = k + 1)
-				r_lve_sign[k] <= r_lve[48 * k + 47];
+				r_lve_sign[k] <= r_lve_w[48 * k + 47];
 			for (k = 0; k < 4; k = k + 1) begin
-				r_lve_inb_nokill[k] <= r_inb[k] && !r_lve[48 * k + 47] && !r_lve[48 * (4 + k) + 47] && !r_lve[48 * (8 + k) + 47];
+				r_lve_inb_nokill[k] <= r_inb[k] && !r_lve_w[48 * k + 47] && !r_lve_w[48 * (4 + k) + 47] && !r_lve_w[48 * (8 + k) + 47];
 			end
 			r_w_empty_triv <= w_empty_triv;
 			r_esamp_c24 <= esamp_c24_w;
@@ -2921,7 +3018,7 @@ module atg_rx_scan #(
 			r_lve_inb_kill <= 4'd0;
 		end else if (st_ev0_k) begin
 			for (k_b = 0; k_b < 4; k_b = k_b + 1) begin
-				r_lve_inb_kill[k_b] <= r_inb[k_b] && !kill[0] && !r_lve[48 * k_b + 47] && !r_lve[48 * (4 + k_b) + 47] && !r_lve[48 * (8 + k_b) + 47];
+				r_lve_inb_kill[k_b] <= r_inb[k_b] && !kill[0] && !r_lve_w[48 * k_b + 47] && !r_lve_w[48 * (4 + k_b) + 47] && !r_lve_w[48 * (8 + k_b) + 47];
 			end
 		end
 	end
@@ -3125,16 +3222,16 @@ module atg_rx_scan #(
 `ifdef SYNTH_KINTEX7
 `elsif SYNTH_KINTEX_ULTRASCALE
 `else
-				a8[0] <= {{16{s_e0_a_scan}}, sp_tri[0 +: 24], 8'd0};
-				b8[0] <= {{16{s_e0_b_scan}}, sp_tri[24 +: 24], 8'd0};
+				a8_hi[0] <= {{16{s_e0_a_scan}}, sp_tri[0 +: 24]};
+				b8_hi[0] <= {{16{s_e0_b_scan}}, sp_tri[24 +: 24]};
 				er[0] <= er0[0];
 				ec[0] <= er0[0];
-				a8[1] <= {{16{s_e1_a_scan}}, sp_tri[96 +: 24], 8'd0};
-				b8[1] <= {{16{s_e1_b_scan}}, sp_tri[120 +: 24], 8'd0};
+				a8_hi[1] <= {{16{s_e1_a_scan}}, sp_tri[96 +: 24]};
+				b8_hi[1] <= {{16{s_e1_b_scan}}, sp_tri[120 +: 24]};
 				er[1] <= er0[1];
 				ec[1] <= er0[1];
-				a8[2] <= {{16{s_e2_a_scan}}, sp_tri[192 +: 24], 8'd0};
-				b8[2] <= {{16{s_e2_b_scan}}, sp_tri[216 +: 24], 8'd0};
+				a8_hi[2] <= {{16{s_e2_a_scan}}, sp_tri[192 +: 24]};
+				b8_hi[2] <= {{16{s_e2_b_scan}}, sp_tri[216 +: 24]};
 				er[2] <= er0[2];
 				ec[2] <= er0[2];
 				bx0 <= sp_tri[303:288];
@@ -3157,9 +3254,9 @@ module atg_rx_scan #(
 `elsif SYNTH_KINTEX_ULTRASCALE
 `else
 			seq <= sq_seq;
-			ab8[0] <= ab8_comb[0];
-			ab8[1] <= ab8_comb[1];
-			ab8[2] <= ab8_comb[2];
+			ab8_hi[0] <= ab8_hi_comb[0];
+			ab8_hi[1] <= ab8_hi_comb[1];
+			ab8_hi[2] <= ab8_hi_comb[2];
 `endif
 			if (COARSE_SCAN != 0) begin
 				`SET_ST(S_TILE_WAIT)

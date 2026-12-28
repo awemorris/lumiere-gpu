@@ -11,8 +11,8 @@
  * (i_acc ? the lane's sum i_al : 0) + R × W, W the pass's weight.
  *
  * Pipelined, no stall: i_by, i_w and i_wp in cycle 5 (atg_tu_filter's
- * P5), the products in 7 (am_mul, 2 registers), R in 9, R × W in 11
- * (am_mul, 2 registers); i_al and i_acc in cycle 11, o_rr combinational
+ * P5), the products in 7 (am_mul_us, 2 registers), R in 9, R × W in 11
+ * (am_mul_us, 2 registers); i_al and i_acc in cycle 11, o_rr combinational
  * in that cycle (atg_tu_filter writes it back and registers it).
  * See spec/gpu/tu/atg_tu_filter.md.
  */

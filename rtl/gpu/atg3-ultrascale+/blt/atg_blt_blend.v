@@ -64,7 +64,7 @@ module atg_blt_blend #(
 	wire [7:0] inv_a = ~a_s[31:24];	/* 255 - a */
 
 	/*
-	 * Per channel: the product d x (255 - a) (am_mul LAT=2, or LAT=3 on ASIC),
+	 * Per channel: the product d x (255 - a) (am_mul_us LAT=2, or LAT=3 on ASIC),
 	 * then round(t / 255) as (t + 128 + ((t + 128) >> 8)) >> 8 registered in c_r (stage 2.5),
 	 * then c_s + c_r, saturated (stage 3).
 	 */
@@ -83,7 +83,7 @@ module atg_blt_blend #(
 		wire [8:0] sum;
 		wire t1_co_unused, t2_co_unused, sum_co_unused;
 
-		am_mul #(.AW(8), .BW(8), .SIGNED(0), .LAT(2)) m_p (.clk(clk), .en(1'b1), .a(a_d[c*8 +: 8]), .b(inv_a),
+		am_mul_us #(.AW(8), .BW(8), .SIGNED(0), .LAT(2)) m_p (.clk(clk), .en(1'b1), .a(a_d[c*8 +: 8]), .b(inv_a),
 			.p(prod[c*16 +: 16]));
 		am_add #(.W(17)) a_t1 (.a({1'b0, prod[c*16 +: 16]}), .b(17'd128), .ci(1'b0), .s(t1), .co(t1_co_unused));
 		am_add #(.W(17)) a_t2 (.a(r1_t1[c*17 +: 17]), .b({8'd0, r1_t1[c*17 + 8 +: 9]}), .ci(1'b0), .s(t2), .co(t2_co_unused));
@@ -176,9 +176,9 @@ module atg_blt_blend #(
 				if (take_word) begin
 					bi <= bi_inc;
 				end
-				/* Stage 1.1: am_mul pipeline match */
+				/* Stage 1.1: am_mul_us pipeline match */
 				m1_v <= a_v;
-				/* Stage 1.2: am_mul pipeline match */
+				/* Stage 1.2: am_mul_us pipeline match */
 				m2_v <= m1_v;
 				/* Stage 2.1: register prod + 128 (Post-DSP LUT <= 1) */
 				r1_v <= m2_v;

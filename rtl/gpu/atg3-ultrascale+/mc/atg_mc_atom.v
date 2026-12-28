@@ -81,6 +81,274 @@ module atg_mc_atom #(
 	localparam WW = LINE_SHIFT - 2;
 	localparam [2:0] IDLE = 3'd0, RREQ = 3'd1, RWAIT = 3'd2, CALC = 3'd5,
 		CALC2 = 3'd6, WREQ = 3'd3, WWAIT = 3'd4;
+
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	localparam integer ATOM_AW = ADDR_W - 2;
+
+	(* max_fanout = 64 *) reg [2:0] st;
+	reg abort_r;
+	wire abort_eff = sess_abort || abort_r;
+	reg rreq_clr_r;
+	reg st_wreq_be_r;
+	reg out_busy_r, out_req_valid_r, out_req_write_r;
+
+	reg [AW-1:0] rr, rk;
+	reg [3:0] rop;
+	reg [1:0] rstage;
+	reg [LA_W-1:0] rline;
+	(* max_fanout = 64 *) reg [WW-1:0] rwi;
+	reg [31:0] ra, rb, rold;
+	reg [31:0] res_as_r;
+	reg cmp_gts_r, cmp_lts_r, cmp_gtu_r, cmp_ltu_r, cmp_cas_r;
+	reg [31:0] rword_new;
+
+	wire any = (|at_valid) && !sess_abort;
+	reg [AW-1:0] hi_pick, lo_pick;
+	reg hi_any;
+	integer ip;
+	always @(*) begin
+		hi_pick = {AW{1'b0}};
+		lo_pick = {AW{1'b0}};
+		hi_any = 1'b0;
+		for (ip = NATOM - 1; ip >= 0; ip = ip - 1) begin
+			if (at_valid[ip]) begin
+				lo_pick = ip[AW-1:0];
+				if (ip > {{(32 - AW){1'b0}}, rr}) begin
+					hi_pick = ip[AW-1:0];
+					hi_any = 1'b1;
+				end
+			end
+		end
+	end
+	wire [AW-1:0] pick = hi_any ? hi_pick : lo_pick;
+	wire take = (st == IDLE) && any;
+
+	reg [ATOM_AW-1:0] pick_addr;
+	reg [31:0] pick_a, pick_b;
+	reg [3:0] pick_op;
+	reg [1:0] pick_stage;
+	integer ip2;
+	always @(*) begin
+		pick_addr = {ATOM_AW{1'b0}};
+		pick_a = 32'd0;
+		pick_b = 32'd0;
+		pick_op = 4'd0;
+		pick_stage = 2'd0;
+		for (ip2 = 0; ip2 < NATOM; ip2 = ip2 + 1) begin
+			if ({{(32 - AW){1'b0}}, pick} == ip2) begin
+				pick_addr  = at_addr[ip2*ATOM_AW +: ATOM_AW];
+				pick_a     = at_a[ip2*32 +: 32];
+				pick_b     = at_b[ip2*32 +: 32];
+				pick_op    = at_op[ip2*4 +: 4];
+				pick_stage = at_stage[ip2*2 +: 2];
+			end
+		end
+	end
+
+	genvar g;
+	generate
+		for (g = 0; g < NATOM; g = g + 1) begin : g_ready
+			assign at_ready[g] = take && (pick == g[AW-1:0]);
+		end
+	endgenerate
+
+	wire [31:0] rword = rsp_rdata[{rwi, 5'd0} +: 32];
+
+	/* Decode byte enables directly from word index rwi. */
+	reg [LINE_BYTES-1:0] be_w;
+	integer ib;
+	always @(*) begin
+		for (ib = 0; ib < WPL; ib = ib + 1)
+			be_w[ib*4 +: 4] = ({{(32 - WW){1'b0}}, rwi} == ib) ? 4'hF : 4'h0;
+	end
+
+	/* Shared 32-bit add/sub unit for ADD, SUB, and signed/unsigned comparisons. */
+	wire [31:0] as_res;
+	wire as_co;
+	wire as_sub = (rop != 4'd4);
+	am_addsub #(.W(32)) u_addsub (
+		.a(rold), .b(ra), .sub(as_sub), .s(as_res), .co(as_co)
+	);
+	wire cmp_eq   = (as_res == 32'd0);
+	wire cmp_lt_u = !as_co;
+	wire cmp_gt_u = !cmp_lt_u && !cmp_eq;
+	wire cmp_lt_s = (rold[31] ^ ra[31]) ? rold[31] : cmp_lt_u;
+	wire cmp_gt_s = !cmp_lt_s && !cmp_eq;
+	wire cmp_cas  = (rold == rb);
+
+	/* Stage CALC2: bitwise ops and result select. */
+	reg [31:0] new_word;
+	always @(*) begin
+		case (rop)
+		4'd0:    new_word = rold & ra;
+		4'd1:    new_word = rold | ra;
+		4'd2:    new_word = rold ^ ra;
+		4'd3:    new_word = ra;
+		4'd4:    new_word = res_as_r;
+		4'd5:    new_word = res_as_r;
+		4'd6:    new_word = cmp_gts_r ? rold : ra;
+		4'd7:    new_word = cmp_lts_r ? rold : ra;
+		4'd8:    new_word = cmp_gtu_r ? rold : ra;
+		4'd9:    new_word = cmp_ltu_r ? rold : ra;
+		4'd10:   new_word = cmp_cas_r ? ra   : rold;
+		default: new_word = rold;
+		endcase
+	end
+
+	integer ir;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			st <= IDLE;
+			abort_r <= 1'b0;
+			rreq_clr_r <= 1'b0;
+			st_wreq_be_r <= 1'b0;
+			out_busy_r <= 1'b0;
+			out_req_valid_r <= 1'b0;
+			out_req_write_r <= 1'b0;
+			rr <= {AW{1'b0}};
+			rk <= {AW{1'b0}};
+			rop <= 4'd0;
+			rstage <= 2'd0;
+			rline <= {LA_W{1'b0}};
+			rwi <= {WW{1'b0}};
+			ra <= 32'd0;
+			rb <= 32'd0;
+			rold <= 32'd0;
+			res_as_r <= 32'd0;
+			cmp_gts_r <= 1'b0;
+			cmp_lts_r <= 1'b0;
+			cmp_gtu_r <= 1'b0;
+			cmp_ltu_r <= 1'b0;
+			cmp_cas_r <= 1'b0;
+			rword_new <= 32'd0;
+			at_rsp_valid <= {NATOM{1'b0}};
+			at_old <= 32'd0;
+			at_error <= 1'b0;
+		end else begin
+			at_rsp_valid <= {NATOM{1'b0}};
+			if (sess_abort && (st != IDLE))
+				abort_r <= 1'b1;
+
+			rreq_clr_r <= take;
+			if (rreq_clr_r)
+				at_old <= 32'd0;
+
+			if (st == IDLE) begin
+				rline  <= pick_addr[ATOM_AW-1:WW];
+				rwi    <= pick_addr[WW-1:0];
+				ra     <= pick_a;
+				rb     <= pick_b;
+				rop    <= pick_op;
+				rstage <= pick_stage;
+				if (any) begin
+					rr <= pick;
+					rk <= pick;
+					st <= RREQ;
+					out_busy_r <= 1'b1;
+					out_req_valid_r <= 1'b1;
+					out_req_write_r <= 1'b0;
+				end
+			end else begin
+				case (st)
+				RREQ: begin
+					if (req_ready) begin
+						st <= RWAIT;
+						out_req_valid_r <= 1'b0;
+					end
+				end
+				RWAIT: begin
+					rold <= rword;
+					if (rsp_valid && !rsp_write) begin
+						if (abort_eff) begin
+							st <= IDLE;
+							out_busy_r <= 1'b0;
+							abort_r <= 1'b0;
+						end else if (rsp_error) begin
+							at_error <= 1'b1;
+							for (ir = 0; ir < NATOM; ir = ir + 1)
+								if (rk == ir[AW-1:0])
+									at_rsp_valid[ir] <= 1'b1;
+							st <= IDLE;
+							out_busy_r <= 1'b0;
+						end else begin
+							st <= CALC;
+						end
+					end
+				end
+				CALC: begin
+					res_as_r  <= as_res;
+					cmp_gts_r <= cmp_gt_s;
+					cmp_lts_r <= cmp_lt_s;
+					cmp_gtu_r <= cmp_gt_u;
+					cmp_ltu_r <= cmp_lt_u;
+					cmp_cas_r <= cmp_cas;
+					if (abort_eff) begin
+						st <= IDLE;
+						out_busy_r <= 1'b0;
+						abort_r <= 1'b0;
+					end else begin
+						st <= CALC2;
+					end
+				end
+				CALC2: begin
+					rword_new <= new_word;
+					at_old    <= rold;
+					if (abort_eff) begin
+						st <= IDLE;
+						out_busy_r <= 1'b0;
+						abort_r <= 1'b0;
+						st_wreq_be_r <= 1'b0;
+					end else begin
+						st <= WREQ;
+						out_req_valid_r <= 1'b1;
+						out_req_write_r <= 1'b1;
+						st_wreq_be_r <= 1'b1;
+					end
+				end
+				WREQ: begin
+					if (req_ready) begin
+						st <= WWAIT;
+						out_req_valid_r <= 1'b0;
+						out_req_write_r <= 1'b0;
+					end
+				end
+				WWAIT: begin
+					st_wreq_be_r <= 1'b0;
+					if (rsp_valid && rsp_write) begin
+						if (!abort_eff) begin
+							at_error <= rsp_error;
+							for (ir = 0; ir < NATOM; ir = ir + 1)
+								if (rk == ir[AW-1:0])
+									at_rsp_valid[ir] <= 1'b1;
+						end
+						st <= IDLE;
+						out_busy_r <= 1'b0;
+						abort_r <= 1'b0;
+					end
+				end
+				default: begin
+					st <= IDLE;
+					out_busy_r <= 1'b0;
+					out_req_valid_r <= 1'b0;
+					out_req_write_r <= 1'b0;
+					st_wreq_be_r <= 1'b0;
+					abort_r <= 1'b0;
+				end
+				endcase
+			end
+		end
+	end
+
+	assign busy      = out_busy_r;
+	assign req_valid = out_req_valid_r;
+	assign req_write = out_req_write_r;
+	assign req_line  = rline;
+	assign req_be    = st_wreq_be_r ? be_w : {LINE_BYTES{1'b0}};
+	assign req_wdata = {WPL{rword_new}};
+	assign req_tag   = {6'd0, rstage};
+
+	wire unused_ok = &{1'b0, rsp_tag, (ENABLE_INT64_ATOMIC != 0)};
+`else
 	localparam integer N_BE_SL = (LINE_BYTES + 7) / 8;
 
 	reg [2:0] st;
@@ -766,6 +1034,7 @@ module atg_mc_atom #(
 	wire unused_ok = &{1'b0, rsp_tag, badr_hi[1:0], badr_lo[1:0], badr_rwi[31:WW], rop, rr,
 		add_c1_0_unused, sub_b_unused, N_BE_SL[0], take_g[15:14], take_g[12:11], take_g[9:1],
 		pg1, pg2, pg3, pg4, pg5, pg6, pg7, pg8, pg9, pg11, (ENABLE_INT64_ATOMIC != 0)};
+`endif
 endmodule
 
 `default_nettype wire

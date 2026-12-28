@@ -37,7 +37,8 @@ module atg_rop_wb #(
 	parameter MAX_FB_LAYERS = 1,
 	parameter ENABLE_MSAA = 1,
 	parameter ENABLE_FBLEND = 1,
-	parameter ENABLE_PACK = 1
+	parameter ENABLE_PACK = 1,
+	parameter ENABLE_RGB565 = 1
 ) (
 	input wire clk,
 	input wire rst_n,
@@ -103,7 +104,7 @@ module atg_rop_wb #(
 `ifdef SYNTH_KINTEX7
 	wire [N_DRDY-1:0] di_ready_rep;
 `elsif SYNTH_KINTEX_ULTRASCALE
-	wire di_ready_w;
+	(* max_fanout = 64 *) wire di_ready_w;
 `else
 	wire [N_DRDY-1:0] di_ready_rep;
 `endif
@@ -119,14 +120,14 @@ module atg_rop_wb #(
 		.out_data({di_layer, di_xy, di_smask, di_color, di_rt, di_nocol})
 	);
 `elsif SYNTH_KINTEX_ULTRASCALE
-	atg_rop_skid_rep #(.W(D_SKID_W), .R_W(36)) u_d_skid (
+	atg_rop_skid_rep #(.W(D_SKID_W), .R_W(1)) u_d_skid (
 		.clk(clk),
 		.rst_n(rst_n),
 		.in_valid(d_valid && !sess_abort),
 		.in_ready(d_ready),
 		.in_data({d_layer, d_xy, d_smask, d_color, d_rt, d_nocol}),
 		.out_valid(di_valid),
-		.out_ready_vec({36{di_ready_w || sess_abort}}),
+		.out_ready_vec(di_ready_w || sess_abort),
 		.out_data({di_layer, di_xy, di_smask, di_color, di_rt, di_nocol})
 	);
 `else
@@ -218,7 +219,7 @@ module atg_rop_wb #(
 `elsif SYNTH_KINTEX_ULTRASCALE
 	wire sgs_nf_w = is_idle_reg && r_line_stream_ok && s1_sh0 && s1_sh1 && !haz_cam_full_rep[0];
 	wire no_bypass_w = s1_v && !(is_idle_reg && (s1_nocol || s1_sm_zero || (!pipe_v[0] && r_pipe_hi_empty)));
-	assign di_ready_w = !no_bypass_w || (sgs_nf_w && (haz_vrel_or0_rep[0] || (haz_vhit_a_rep[0] && haz_arel_or0_rep[0]) || (!haz_v16_rep[0] && !haz_vhit_a_rep[0])));
+	assign di_ready_w = !no_bypass_w || (sgs_nf_w && (haz_hv_clear_rep[0] || haz_vrel_or0_rep[0] || (haz_vhit_a_rep[0] && haz_arel_or0_rep[0])));
 `else
 	genvar gdr;
 	generate
@@ -619,12 +620,13 @@ module atg_rop_wb #(
 		(xsh_loff == 2'd1) ? {str_x_p1[LINE_SHIFT-2:0], 1'b0} :
 		str_x_p1;
 
+	localparam BYPASS_BSRC = (ENABLE_MSAA == 0) && (ENABLE_FBLEND == 0) && (ENABLE_PACK == 0);
 	wire [511:0] p_bsrc;
 	wire [511:0] p_bsrc1;
 	wire [127:0] p_bdst;
-	reg [511:0] r_bsrc;
+	wire [511:0] bsrc_miss_w;
 `ifdef CFG_ROP_DUAL_SOURCE
-	reg [511:0] r_bsrc1;
+	wire [511:0] bsrc1_miss_w;
 `endif
 	reg [127:0] r_bdst;
 	reg [3:0] r_bmask;
@@ -662,9 +664,9 @@ module atg_rop_wb #(
 	genvar g_bs;
 	generate
 	for (g_bs = 0; g_bs < 32; g_bs = g_bs + 1) begin : g_bs_mux
-		assign b_src[16 * g_bs +: 16] = idle_bsrc[g_bs] ? s1_color[16 * g_bs +: 16] : r_bsrc[16 * g_bs +: 16];
+		assign b_src[16 * g_bs +: 16] = idle_bsrc[g_bs] ? s1_color[16 * g_bs +: 16] : bsrc_miss_w[16 * g_bs +: 16];
 `ifdef CFG_ROP_DUAL_SOURCE
-		assign b_src1[16 * g_bs +: 16] = idle_bsrc[g_bs] ? d_src1[16 * g_bs +: 16] : r_bsrc1[16 * g_bs +: 16];
+		assign b_src1[16 * g_bs +: 16] = idle_bsrc[g_bs] ? d_src1[16 * g_bs +: 16] : bsrc1_miss_w[16 * g_bs +: 16];
 `endif
 	end
 `ifndef CFG_ROP_DUAL_SOURCE
@@ -700,9 +702,9 @@ module atg_rop_wb #(
 	genvar g_bs;
 	generate
 	for (g_bs = 0; g_bs < 32; g_bs = g_bs + 1) begin : g_bs_mux
-		assign b_src[16 * g_bs +: 16] = idle_bsrc[g_bs] ? s1_color[16 * g_bs +: 16] : r_bsrc[16 * g_bs +: 16];
+		assign b_src[16 * g_bs +: 16] = idle_bsrc[g_bs] ? s1_color[16 * g_bs +: 16] : bsrc_miss_w[16 * g_bs +: 16];
 `ifdef CFG_ROP_DUAL_SOURCE
-		assign b_src1[16 * g_bs +: 16] = idle_bsrc[g_bs] ? d_src1[16 * g_bs +: 16] : r_bsrc1[16 * g_bs +: 16];
+		assign b_src1[16 * g_bs +: 16] = idle_bsrc[g_bs] ? d_src1[16 * g_bs +: 16] : bsrc1_miss_w[16 * g_bs +: 16];
 `endif
 	end
 `ifndef CFG_ROP_DUAL_SOURCE
@@ -716,9 +718,9 @@ module atg_rop_wb #(
 	genvar g_bs;
 	generate
 	for (g_bs = 0; g_bs < 64; g_bs = g_bs + 1) begin : g_bs_mux
-		assign b_src[8 * g_bs +: 8] = idle_bsrc_r[g_bs] ? s1_color[8 * g_bs +: 8] : r_bsrc[8 * g_bs +: 8];
+		assign b_src[8 * g_bs +: 8] = idle_bsrc_r[g_bs] ? s1_color[8 * g_bs +: 8] : bsrc_miss_w[8 * g_bs +: 8];
 `ifdef CFG_ROP_DUAL_SOURCE
-		assign b_src1[8 * g_bs +: 8] = idle_bsrc_r[g_bs] ? d_src1[8 * g_bs +: 8] : r_bsrc1[8 * g_bs +: 8];
+		assign b_src1[8 * g_bs +: 8] = idle_bsrc_r[g_bs] ? d_src1[8 * g_bs +: 8] : bsrc1_miss_w[8 * g_bs +: 8];
 `endif
 	end
 `ifndef CFG_ROP_DUAL_SOURCE
@@ -917,7 +919,8 @@ module atg_rop_wb #(
 		.MAX_FB_LAYERS(MAX_FB_LAYERS),
 		.ENABLE_MSAA(ENABLE_MSAA),
 		.ENABLE_FBLEND(ENABLE_FBLEND),
-		.ENABLE_PACK(ENABLE_PACK)
+		.ENABLE_PACK(ENABLE_PACK),
+		.ENABLE_RGB565(ENABLE_RGB565)
 	) wpix (
 		.clk(clk), .rst_n(rst_n), .st_we(st_we), .st_idx(st_idx), .st_wdata(st_wdata),
 `ifdef CFG_ROP_DUAL_SOURCE
@@ -1083,7 +1086,7 @@ module atg_rop_wb #(
 `elsif SYNTH_KINTEX_ULTRASCALE
 	wire unused_wb_haz_wires = &{1'b0, haz_vhit_any, haz_cam_full, haz_vhit_id,
 		haz_cam_full_rep[11:7], haz_cam_full_rep[4:1],
-		haz_v16_rep[11:1], haz_hv_clear_rep[11:7], haz_hv_clear_rep[4:0],
+		haz_v16_rep, haz_hv_clear_rep[11:7], haz_hv_clear_rep[4:1],
 		haz_vrel_or0_rep[11:7], haz_vrel_or0_rep[4:1],
 		haz_vrel_or1_rep,
 		haz_arel_or0_rep[11:7], haz_arel_or0_rep[4:1],
@@ -1424,8 +1427,8 @@ module atg_rop_wb #(
 	reg [11:0] pipe_ps9_u8 [0:1];
 	reg [1:0]  pipe_ps_u8 [0:1];
 `endif
-	wire [1:0] pre_u8_sel_in_b [0:3];
 `ifdef SYNTH_KINTEX7
+	wire [1:0] pre_u8_sel_in_b [0:3];
 	genvar g_u8b;
 	generate
 	for (g_u8b = 0; g_u8b < 4; g_u8b = g_u8b + 1) begin : g_u8_sel_buf
@@ -1434,14 +1437,8 @@ module atg_rop_wb #(
 	end
 	endgenerate
 `elsif SYNTH_KINTEX_ULTRASCALE
-	genvar g_u8b;
-	generate
-	for (g_u8b = 0; g_u8b < 4; g_u8b = g_u8b + 1) begin : g_u8_sel_buf
-		assign pre_u8_sel_in_b[g_u8b][0] = pre_u8_sel_in[0];
-		assign pre_u8_sel_in_b[g_u8b][1] = pre_u8_sel_in[1];
-	end
-	endgenerate
 `else
+	wire [1:0] pre_u8_sel_in_b [0:3];
 	wire [1:0] pre_u8_sel_in_a [0:11];
 	genvar g_u8b;
 	generate
@@ -1649,26 +1646,63 @@ module atg_rop_wb #(
 `ifdef SYNTH_KINTEX7
 	reg [1:0] pre_u8_sel_rep [0:31];
 `elsif SYNTH_KINTEX_ULTRASCALE
-	reg [1:0] pre_u8_sel_rep [0:31];
+	(* max_fanout = 64 *) reg [1:0] pre_u8_sel_ku;
 `else
 	reg [1:0] pre_u8_sel_rep [0:127];
 `endif
 
 	/* Stage B: 2-LUT-level slot byte mux and per-byte cache line mux (fanout <= 16) */
 	wire use_stream_res = pipe_v[10] && b_rvalid;
+	wire [LINE_BYTES*8-1:0] wdata0_pre_comb, wdata1_pre_comb;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	generate
+	if (ENABLE_FBLEND == 0 && ENABLE_PACK == 0) begin : g_rep_u8
+		/* Only u8 formats (ps <= 4) commit; replicate per 4-byte pixel. */
+		wire [31:0] m_raw_u8 [0:3];
+		for (gb = 0; gb < 4; gb = gb + 1) begin : g_rep_gen
+			assign m_raw_u8[gb][7:0]   = b_pix[32 * gb + 0 +: 8];
+			assign m_raw_u8[gb][15:8]  = (pre_u8_sel_ku == 2'd1) ?
+				b_pix[32 * gb + 0 +: 8] : b_pix[32 * gb + 8 +: 8];
+			assign m_raw_u8[gb][23:16] = (pre_u8_sel_ku == 2'd3) ?
+				b_pix[32 * gb + 16 +: 8] : b_pix[32 * gb + 0 +: 8];
+			assign m_raw_u8[gb][31:24] = (pre_u8_sel_ku == 2'd3) ?
+				b_pix[32 * gb + 24 +: 8] :
+				(pre_u8_sel_ku == 2'd2) ? b_pix[32 * gb + 8 +: 8] : b_pix[32 * gb + 0 +: 8];
+		end
+		for (gb = 0; gb < LINE_BYTES; gb = gb + 1) begin : g_wdata_pre
+			wire [1:0] s0 = pre_wr0_sel[2 * gb +: 2];
+			wire [1:0] s1 = pre_wr1_sel[2 * gb +: 2];
+			assign wdata0_pre_comb[8 * gb +: 8] = m_raw_u8[s0][8 * (gb % 4) +: 8];
+			assign wdata1_pre_comb[8 * gb +: 8] = m_raw_u8[s1][8 * (gb % 4) +: 8];
+		end
+		wire unused_pres = &{1'b0, p_res};
+	end else begin : g_rep_full
+		wire [127:0] m_raw [0:3];
+		for (gb = 0; gb < 4; gb = gb + 1) begin : g_rep_gen
+			genvar gq;
+			for (gq = 0; gq < 16; gq = gq + 1) begin : g_m_slice
+				assign m_raw[gb][8 * gq +: 8] =
+					(pre_u8_sel_ku == 2'd3) ? b_pix[32 * gb + 8 * (gq % 4) +: 8] :
+					(pre_u8_sel_ku == 2'd2) ? b_pix[32 * gb + 8 * (gq % 2) +: 8] :
+					(pre_u8_sel_ku == 2'd1) ? b_pix[32 * gb +: 8] :
+					                          p_res[128 * gb + 8 * gq +: 8];
+			end
+		end
+		for (gb = 0; gb < LINE_BYTES; gb = gb + 1) begin : g_wdata_pre
+			wire [1:0] s0 = pre_wr0_sel[2 * gb +: 2];
+			wire [1:0] s1 = pre_wr1_sel[2 * gb +: 2];
+			assign wdata0_pre_comb[8 * gb +: 8] = m_raw[s0][8 * (gb % 16) +: 8];
+			assign wdata1_pre_comb[8 * gb +: 8] = m_raw[s1][8 * (gb % 16) +: 8];
+		end
+	end
+	endgenerate
+`else
 	wire [127:0] m_raw [0:3];
 	generate
 	for (gb = 0; gb < 4; gb = gb + 1) begin : g_rep_gen
 		genvar gq;
 		for (gq = 0; gq < 16; gq = gq + 1) begin : g_m_slice
 `ifdef SYNTH_KINTEX7
-			wire [1:0] u8_sel = pre_u8_sel_rep[8 * gb + (gq / 2)];
-			assign m_raw[gb][8 * gq +: 8] =
-				(u8_sel == 2'd3) ? b_pix[32 * gb + 8 * (gq % 4) +: 8] :
-				(u8_sel == 2'd2) ? b_pix[32 * gb + 8 * (gq % 2) +: 8] :
-				(u8_sel == 2'd1) ? b_pix[32 * gb +: 8] :
-				                   p_res[128 * gb + 8 * gq +: 8];
-`elsif SYNTH_KINTEX_ULTRASCALE
 			wire [1:0] u8_sel = pre_u8_sel_rep[8 * gb + (gq / 2)];
 			assign m_raw[gb][8 * gq +: 8] =
 				(u8_sel == 2'd3) ? b_pix[32 * gb + 8 * (gq % 4) +: 8] :
@@ -1695,7 +1729,6 @@ module atg_rop_wb #(
 	end
 	endgenerate
 
-	wire [LINE_BYTES*8-1:0] wdata0_pre_comb, wdata1_pre_comb;
 	generate
 	for (gb = 0; gb < LINE_BYTES; gb = gb + 1) begin : g_wdata_pre
 		wire [1:0] s0 = pre_wr0_sel[2 * gb +: 2];
@@ -1704,6 +1737,7 @@ module atg_rop_wb #(
 		assign wdata1_pre_comb[8 * gb +: 8] = m_raw[s1][8 * (gb % 16) +: 8];
 	end
 	endgenerate
+`endif
 
 	reg [LINE_BYTES-1:0] commit_wr0_en, commit_wr1_en;
 	reg [LINE_BYTES*8-1:0] commit_wdata0, commit_wdata1;
@@ -1797,7 +1831,7 @@ module atg_rop_wb #(
 	wire latch_commit_en = (pipe_v[10] && b_rvalid) || (st == S_BWAIT && p_ready);
 `elsif SYNTH_KINTEX_ULTRASCALE
 	wire latch_pre_en = pipe_v[9] || (st == S_BWAIT && !bwait_d1);
-	wire latch_commit_en = (pipe_v[10] && b_rvalid) || (st == S_BWAIT && p_ready);
+	(* max_fanout = 64 *) wire latch_commit_en = (pipe_v[10] && b_rvalid) || (st == S_BWAIT && p_ready);
 `else
 	wire latch_pre_en = pipe_v[9] || (r_st_bwait && !bwait_d1);
 	wire latch_commit_en = (pipe_v[10] && b_rvalid) || (r_st_bwait && p_ready);
@@ -1847,7 +1881,11 @@ module atg_rop_wb #(
 	localparam integer N_BE16  = LINE_BYTES / 16;
 	localparam integer N_SEL16 = LINE_BYTES / 8;
 	localparam integer N_LCE   = 2 * N_PRED + 2 * N_BE16 + 1;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	localparam integer N_LPE   = 2 * N_BE16 + 2 * N_SEL16;
+`else
 	localparam integer N_LPE   = 2 * N_BE16 + 2 * N_SEL16 + 4;
+`endif
 	localparam integer N_RGO   = N_BE16 + 2;
 	localparam integer N_RWR   = N_BE16 + 2;
 
@@ -2138,6 +2176,69 @@ module atg_rop_wb #(
 	wire [N_LCE-1:0] lce_leaf = {N_LCE{latch_commit_en}};
 `endif
 
+	/* Miss-path blend source register (bypassed directly to color when MSAA, fblend, and pack are all disabled) */
+	generate
+	if (!BYPASS_BSRC) begin : g_rbsrc
+		reg [511:0] r_bsrc;
+`ifdef CFG_ROP_DUAL_SOURCE
+		reg [511:0] r_bsrc1;
+`endif
+		integer ibs;
+		always @(posedge clk) begin
+`ifdef SYNTH_KINTEX7
+			for (ibs = 0; ibs < 32; ibs = ibs + 1) begin
+				if (ebl_leaf[ibs]) begin
+					r_bsrc[16 * ibs +: 16] <= p_bsrc[16 * ibs +: 16];
+`ifdef CFG_ROP_DUAL_SOURCE
+					r_bsrc1[16 * ibs +: 16] <= p_bsrc1[16 * ibs +: 16];
+`endif
+				end
+			end
+`elsif SYNTH_KINTEX_ULTRASCALE
+			for (ibs = 0; ibs < 32; ibs = ibs + 1) begin
+				if (ebl_leaf[ibs]) begin
+					r_bsrc[16 * ibs +: 16] <= p_bsrc[16 * ibs +: 16];
+`ifdef CFG_ROP_DUAL_SOURCE
+					r_bsrc1[16 * ibs +: 16] <= p_bsrc1[16 * ibs +: 16];
+`endif
+				end
+			end
+`else
+			for (ibs = 0; ibs < 42; ibs = ibs + 1) begin
+				if (ebl_leaf[ibs]) begin
+					r_bsrc[12 * ibs +: 12] <= p_bsrc[12 * ibs +: 12];
+`ifdef CFG_ROP_DUAL_SOURCE
+					r_bsrc1[12 * ibs +: 12] <= p_bsrc1[12 * ibs +: 12];
+`endif
+				end
+			end
+			if (ebl_leaf[42]) begin
+				r_bsrc[511:504] <= p_bsrc[511:504];
+`ifdef CFG_ROP_DUAL_SOURCE
+				r_bsrc1[511:504] <= p_bsrc1[511:504];
+`endif
+			end
+`endif
+		end
+		assign bsrc_miss_w = r_bsrc;
+`ifdef CFG_ROP_DUAL_SOURCE
+		assign bsrc1_miss_w = r_bsrc1;
+`endif
+	end else begin : g_rbsrc_bypass
+		assign bsrc_miss_w = color;
+`ifdef CFG_ROP_DUAL_SOURCE
+		assign bsrc1_miss_w = src1;
+`endif
+`ifdef SYNTH_KINTEX7
+		wire unused_bsrc_bp = &{1'b0, p_bsrc, p_bsrc1, ebl_leaf[31:0]};
+`elsif SYNTH_KINTEX_ULTRASCALE
+		wire unused_bsrc_bp = &{1'b0, p_bsrc, p_bsrc1, ebl_leaf[31:0]};
+`else
+		wire unused_bsrc_bp = &{1'b0, p_bsrc, p_bsrc1, ebl_leaf[42:0]};
+`endif
+	end
+	endgenerate
+
 	/* Pre-shifted tag_x0/x1 for S_BLEND_PREP2 latch (so compare time needs 0 xsh muxes on bits T_HI:2) */
 `ifdef SYNTH_KINTEX7
 	wire tag_hi_bad = (p_xsh_b[2] == 2'd0) ? (|tag_x0_r[T_HI:T_HI-1] | |tag_x1_r[T_HI:T_HI-1]) :
@@ -2277,15 +2378,7 @@ module atg_rop_wb #(
 		if (str_ce_leaf[8])
 			r_str_x21 <= s1_xy[2:1];
 
-		/* Buffered S_BLEND latches for r_bsrc, r_bdst, r_bmask, r_bsoff, r_bent, r_bps */
-		for (l = 0; l < 32; l = l + 1) begin
-			if (ebl_leaf[l]) begin
-				r_bsrc[16 * l +: 16] <= p_bsrc[16 * l +: 16];
-`ifdef CFG_ROP_DUAL_SOURCE
-				r_bsrc1[16 * l +: 16] <= p_bsrc1[16 * l +: 16];
-`endif
-			end
-		end
+		/* Buffered S_BLEND latches for r_bdst, r_bmask, r_bsoff, r_bent, r_bps */
 		for (l = 0; l < 8; l = l + 1) begin
 			if (ebl_leaf[32 + l])
 				r_bdst[16 * l +: 16] <= p_bdst[16 * l +: 16];
@@ -2360,15 +2453,7 @@ module atg_rop_wb #(
 		if (str_ce_leaf[8])
 			r_str_x21 <= s1_xy[2:1];
 
-		/* Buffered S_BLEND latches for r_bsrc, r_bdst, r_bmask, r_bsoff, r_bent, r_bps */
-		for (l = 0; l < 32; l = l + 1) begin
-			if (ebl_leaf[l]) begin
-				r_bsrc[16 * l +: 16] <= p_bsrc[16 * l +: 16];
-`ifdef CFG_ROP_DUAL_SOURCE
-				r_bsrc1[16 * l +: 16] <= p_bsrc1[16 * l +: 16];
-`endif
-			end
-		end
+		/* Buffered S_BLEND latches for r_bdst, r_bmask, r_bsoff, r_bent, r_bps */
 		for (l = 0; l < 8; l = l + 1) begin
 			if (ebl_leaf[32 + l])
 				r_bdst[16 * l +: 16] <= p_bdst[16 * l +: 16];
@@ -2395,10 +2480,8 @@ module atg_rop_wb #(
 			if (lpe_leaf[2 * N_BE16 + N_SEL16 + l])
 				pre_wr1_sel[16 * l +: 16] <= pre_wr1_sel_w[16 * l +: 16];
 		end
-		for (ps_i = 0; ps_i < 32; ps_i = ps_i + 1) begin
-			if (lpe_leaf[2 * N_BE16 + 2 * N_SEL16 + (ps_i / 8)])
-				pre_u8_sel_rep[ps_i] <= pre_u8_sel_in_b[ps_i / 8];
-		end
+		if (latch_pre_en)
+			pre_u8_sel_ku <= pre_u8_sel_in;
 
 		/* Stage B -> C: latch muxed new pixel bytes for commit */
 		for (l = 0; l < N_PRED; l = l + 1) begin
@@ -2446,20 +2529,6 @@ module atg_rop_wb #(
 			r_str_x21_hi[l] <= s1_xy_str[3][2:1];
 		end
 
-		for (l = 0; l < 42; l = l + 1) begin
-			if (ebl_leaf[l]) begin
-				r_bsrc[12 * l +: 12] <= p_bsrc[12 * l +: 12];
-`ifdef CFG_ROP_DUAL_SOURCE
-				r_bsrc1[12 * l +: 12] <= p_bsrc1[12 * l +: 12];
-`endif
-			end
-		end
-		if (ebl_leaf[42]) begin
-			r_bsrc[511:504] <= p_bsrc[511:504];
-`ifdef CFG_ROP_DUAL_SOURCE
-			r_bsrc1[511:504] <= p_bsrc1[511:504];
-`endif
-		end
 		for (l = 0; l < 10; l = l + 1) begin
 			if (ebl_leaf[43 + l])
 				r_bdst[12 * l +: 12] <= p_bdst[12 * l +: 12];

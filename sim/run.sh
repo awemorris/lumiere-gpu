@@ -12,6 +12,11 @@
 #   sim/run.sh -q                        (the short run, below)
 # NAME:+quick passes +quick to the testbench, NAME:+A:+B both plusargs
 # (its log is NAME.quick.log).  Each result line ends with the run's seconds.
+# atg_top_lc_order and atg_top_fw are not iverilog testbenches but two modes
+# of one Verilator harness, sim/verilator/atg_top_lc_order.cpp (atg_top_fw is
+# its --fw: the CP firmware).  They need verilator and include/atg_config.vh of
+# config/atg3-gfx-vk10-fpga-xcku5p.mk, and NAME:--only=SECTION runs one
+# section.  atg_top_lc_order runs only when it is named.
 # Output (the vvp binary, the log) goes to build/sim/ (not in git).
 # A testbench that needs files outside rtl/ (a board top) names them in a
 # comment line " * sim-sources: FILE..." (paths from the repository root).
@@ -21,7 +26,7 @@
 # Every testbench (make sim) takes about 21 minutes, one after the other
 # (2026-10-25, a 64-thread Linux host: atg_top_tex 382 s,
 # atg_top_shade 183, atg_top_cs 138, atg_top_raster 79, atg_dc_tgen 56,
-# atg_top_fw 40, atg_top 30, atg_kc705_top 25, the others about 120
+# atg_top 30, atg_kc705_top 25, the others about 120
 # together); the default timeout leaves room for atg_top_tex (about 380 s) on a
 # slower or busy host too.  Those times are of the atg_top_* testbenches
 # with two harnesses each; they now run the KC705's shape only, so their
@@ -33,7 +38,8 @@
 #   atg_top_tex                VF, SU, RX, TU and ROP through the ring (the
 #                              KC705's shape alone took 173 s)
 #   atg_top_cs                 compute through the ring
-#   atg_top_fw                 the CP firmware (the KC705's shape alone: 19 s)
+#   atg_top_fw                 the CP firmware (Verilator: about 200 s, and a
+#                              few minutes more when its binary is not built yet)
 #   atg_dc_tgen +quick         the timing on a 64x16 mode instead of 640x480
 #                              and 720p (1 s)
 # atg_su_ids and atg_su_ldswg (about 10 minutes each) are left out too.
@@ -80,6 +86,8 @@ if [ -z "${SIM_TB_DIR:-}" ]; then
 	esac
 fi
 all=$(ls "$SIM_TB_DIR"/*_tb.v | sed 's|.*/||; s|_tb\.v$||')
+# atg_top_fw has no testbench file (a mode of the Verilator harness, below).
+all="$all atg_top_fw"
 LONG="atg_rx_model atg_su_ids atg_su_ldswg atg_top_shade atg_top_cs atg_top_tex atg_top_msaa atg_top_core atg_top_raster atg_dc_tgen atg_top_fw atg_dc_fixed"
 DIAG="atg_su_exp_diag"
 QUICK="atg_top_tex atg_top_cs atg_top_fw atg_dc_tgen:+quick atg_top_core:+fmt_only"
@@ -158,14 +166,14 @@ for ent in "$@"; do
 		log=$out/$name.${tag:-quick}.log
 	fi
 	case "$name" in
-		atg_top_lc_order) ;;
+		atg_top_lc_order|atg_top_fw) ;;
 		*)
 			if [ "$is_usp" -eq 1 ] && [ "$no_ku" -eq 0 ] && [ "$has_ku" -eq 0 ]; then
 				defines="-DSYNTH_KINTEX_ULTRASCALE${defines:+ $defines}"
 			fi
 			;;
 	esac
-	if [ "$name" = atg_top_lc_order ]; then
+	if [ "$name" = atg_top_lc_order ] || [ "$name" = atg_top_fw ]; then
 		command -v verilator >/dev/null || { echo "sim: no verilator for $name" >&2; fail=1; continue; }
 		t0=$(date +%s)
 		# The header is shared with the other testbenches, so one made from another
@@ -181,8 +189,11 @@ for ent in "$@"; do
 			fail=1
 			continue
 		}
-		vobj="$out/obj_${name}"
+		# One build serves both tests.
+		vobj="$out/obj_atg_top_lc_order"
 		vbin="$vobj/Vatg_top_lc_order"
+		mode=
+		[ "$name" = atg_top_fw ] && mode=--fw
 		vsrcs=$({ find "$GPU_RTL_DIR" -name '*.v' -not -path '*/lib/*' | sort
 			find "$LIB_RTL_DIR" -name '*.v' | sort
 			find sim/models/xilinx -name '*.v' | sort; })
@@ -209,7 +220,7 @@ for ent in "$@"; do
 			continue
 		fi
 		rc=0
-		timeout "${SIM_TIMEOUT:-3600}" "$vbin" $args >"$log" 2>&1 || rc=$?
+		timeout "${SIM_TIMEOUT:-3600}" "$vbin" $mode $args >"$log" 2>&1 || rc=$?
 		sync
 		t=$(($(date +%s) - t0))
 		if [ "$rc" -eq 0 ] && grep -Eq "^PASS ${name}($|[: ])" "$log" && ! grep -q 'FAIL\|ERROR' "$log"; then

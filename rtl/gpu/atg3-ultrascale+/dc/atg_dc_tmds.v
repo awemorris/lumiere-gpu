@@ -70,12 +70,16 @@ module atg_dc_tmds #(
 	reg       s1c_de;
 
 	reg [8:0] s1_qm      [0:2];
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	reg [3:0] s1_n1      [0:2];
+`else
 	reg       s1_n1_eq4  [0:2];
 	reg       s1_n1_gt4  [0:2];
 	reg       s1_n1_lt4  [0:2];
 	reg [3:0] s1_dh_bal  [0:2];
 	reg [3:0] s1_dh_same [0:2];
 	reg [3:0] s1_dh_diff [0:2];
+`endif
 	reg [1:0] s1_ctrl    [0:2];
 	reg s1_de;
 
@@ -273,6 +277,39 @@ module atg_dc_tmds #(
 			end
 		end
 
+`ifdef SYNTH_KINTEX_ULTRASCALE
+		/* Stage 1d: register q_m and n1 to keep the 5-cycle TMDS latency. */
+		always @(posedge clk or posedge rst_high) begin
+			if (rst_high) begin
+				s1_qm[c] <= 9'd0;
+				s1_n1[c] <= 4'd0;
+			end else begin
+				s1_qm[c] <= s1c_qm[c];
+				s1_n1[c] <= s1c_n1[c];
+			end
+		end
+
+		/* Stage 2: compute selected half-delta and update running disparity. */
+		wire [8:0] q = s1_qm[c];
+		wire [3:0] n1 = s1_n1[c];
+		wire n1_eq4 = (n1 == 4'd4);
+		wire n1_gt4 = n1[3] || (n1[2] && (|n1[1:0]));
+		wire n1_lt4 = !n1[3] && !n1[2];
+
+		reg [4:0] cnt;	/* running disparity, signed, even */
+		reg [9:0] out;
+		wire cnt_zero  = ~(|cnt[4:1]);
+		wire balanced  = cnt_zero || n1_eq4;
+		wire same_sign = !cnt_zero && ((!cnt[4] && n1_gt4) || (cnt[4] && n1_lt4));
+		wire add_n1    = (balanced && q[8]) || (!balanced && !same_sign);
+
+		wire [3:0] dh, cnt_next_h;
+		wire dh_unused, cnt_co_unused;
+		am_add #(.W(4)) a_dh  (.a(add_n1 ? n1 : ~n1), .b(add_n1 ? 4'hB : 4'h5), .ci(q[8]), .s(dh), .co(dh_unused));
+		am_add #(.W(4)) a_cnt (.a(cnt[4:1]), .b(dh), .ci(1'b0), .s(cnt_next_h), .co(cnt_co_unused));
+
+		wire [4:0] cnt_next = {cnt_next_h, 1'b0};
+`else
 		/* Stage 1d: precompute n1 flags and the three candidate half-deltas. */
 		wire [3:0] c_n1 = s1c_n1[c];
 		wire c_q8 = s1c_qm[c][8];
@@ -327,6 +364,7 @@ module atg_dc_tmds #(
 			            cnt_diff_h,
 			1'b0
 		};
+`endif
 		assign tmds[10*c +: 10] = out;
 
 		always @(posedge clk or posedge rst_high) begin
