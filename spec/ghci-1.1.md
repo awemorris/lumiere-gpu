@@ -1368,7 +1368,7 @@ Configures framebuffer attachments and hardware clear operations for a render pa
 - `dword 2`: `render_pass_desc_va_hi` (64-bit GPU virtual address [63:32])
 - `dword 3`: `render_area_offset` (`[15:0] x`, `[31:16] y`)
 - `dword 4`: `render_area_extent` (`[15:0] width`, `[31:16] height`)
-- `dword 5`: `color_clear_rgba` (Clear color for attachment 0 when `clear_color_table_va == 0`: packed `RGBA8` converted for 4-channel and packed formats such as `R8G8B8A8`, `B8G8R8A8`, `RGB565`, `A2B10G10R10`, etc.; raw 32-bit value for single-channel `R32_*`; multi-channel formats with `> 8` bits/channel such as `RGBA16F`, `RGBA32F`, `RGBA16I`, `RGBA32I`, `RG16*`, `RG32*`, etc. require `clear_color_table_va != 0` and raise `GHCI_FAULT_KIND_INVALID_OP` if `clear_color_table_va == 0`)
+- `dword 5`: `color_clear_rgba` (Clear color for attachment 0 when `clear_color_table_va == 0`: packed `RGBA8` converted for the formats with `<= 8` bits/channel and for the packed formats `0x01..0x07`; raw 32-bit value for single-channel `R32_*`; every other format, i.e. `R16_*`, `RG16*`, `RGBA16*`, `RG32*`, and `RGBA32*`, requires `clear_color_table_va != 0` and raises `GHCI_FAULT_KIND_INVALID_OP` if `clear_color_table_va == 0`; conversion rules in §8.4)
 - `dword 6`: `depth_clear_value` (32-bit IEEE fp32 depth clear value, converted to the depth attachment's format)
 - `dword 7`: `stencil_clear_value` (`[7:0]` stencil clear value)
 - `dword 8`: `flags` / `clear_flags` (Hardware clear bitmask and execution flags; `[15:10]` and `[31:17]` reserved `0`):
@@ -1643,6 +1643,7 @@ Image copy with scaling and format conversion via hardware Blitter (12 dwords, 4
   Each axis spans `[min(x0, x1), max(x0, x1))` (`min` inclusive, `max` exclusive), and mirrors along that axis when `x1 < x0` (or `y1 < y0`).
 - `dword 11`: `formats_and_filter` (`[7:0] src_format` (`GhciFormat`), `[15:8] dst_format` (`GhciFormat`), `[16] filter` (0: Nearest, 1: Linear), `[17] src_tiled`, `[18] dst_tiled`, `[31:19] reserved (0)`)
 - *Blit Rules & Capability (`CAP_BLT_SCALE`)*: `src_format` must have `BLIT_SRC == 1` and `dst_format` must have `BLIT_DST == 1` in the respective layout (a compressed `_BLK` destination format raises `GHCI_FAULT_KIND_INVALID_OP`). `FMT.BLIT_SRC`/`FMT.BLIT_DST` describe hardware `CMD_BLIT` support (1:1 when `CAP_BLT_SCALE == 0`); when a Vulkan driver implements blits via 3D draw passes (e.g., for scaled blits when `CAP_BLT_SCALE == 0`, or integer/fp32 formats where `FMT.BLIT_DST == 0`), Vulkan `VK_FORMAT_FEATURE_BLIT_SRC_BIT` / `BLIT_DST_BIT` follow `SAMPLED` / `COLOR_ATTACHMENT`. Linear filtering (`filter == 1`) on integer (`UINT`/`SINT`) formats raises `GHCI_FAULT_KIND_INVALID_OP`. sRGB <-> linear and UNORM/SNORM/float conversions follow standard IEC 61966-2-1 / normalized conversion rules. Arbitrary resolution scaling in `CMD_BLIT` ($|src\_extent| \ne |dst\_extent|$) requires hardware 2D scaling support (`EXT_CAP_FEATURE[31]` `CAP_BLT_SCALE = 1`); when `CAP_BLT_SCALE = 0`, `CMD_BLIT` supports 1:1 direct rectangular copies only, while scaling blits are executed by the driver via 3D pipeline draw passes.
+- *Blit Conversion*: When the two formats are the same and the filter is nearest, the bits of each pixel are copied, so NaNs and the most negative `SNORM` code are kept. Otherwise each pixel is read and written by the rules of §8.5.3; a component that the source does not have takes the value of a texture read (`A = 1`). The formats must be of the same kind: both `UINT`, both `SINT`, or both neither. The device does not check this, and the pixels are undefined when the kinds differ. `BLIT_SRC` is set for the color formats with `SAMPLED == 1` that are not compressed, and `BLIT_DST` for the formats with `COLOR_ATTACHMENT == 1`, before the conditions of the configuration of the units are applied to `SAMPLED` and `COLOR_ATTACHMENT`; both are `0` for depth/stencil and `_BLK` formats.
 
 #### `CMD_FILL_BUFFER` (0x43)
 Fills buffer range with 32-bit pattern (5 dwords, 20 bytes):
@@ -1929,8 +1930,8 @@ A compact 32-byte structure describing a texture resource:
 | `0x14` | `slice_pitch_bytes`| uint32_t | `0` = the layer/face stride computed per §8.5.2 from this descriptor's `width`, `height` and `mip_levels` (MUST be `0` when `TEXEL_BUFFER == 1`). Non-zero, for `dimension` 0, 1, or 3 (any `ARRAY` value): explicit layer/face stride in bytes. It MUST be a multiple of `64` and `>=` the computed layer/face size per §8.5.2, else `INVALID_OP`. With `ARRAY == 0` and `dimension != 3`, the value is validated the same way and otherwise unused. For `dimension == 2` (3D), it MUST be `0` or equal to the computed level 0 slice bytes. |
 | `0x18` | `sample_count` | uint8_t | MSAA sample count (1, 2, or 4; `> 1` requires `CAP_MSAA`, `mip_levels == 1`, `dimension == 1` (2D), `TILED == 0`, and non-block format, else `INVALID_OP`) |
 | `0x19` | `dimension` | uint8_t | 0=1D, 1=2D, 2=3D, 3=CubeMap |
-| `0x1A` | `flags` | uint16_t | `[0]` `TILED` (`0`=Linear, `1`=Optimal Tiled, restricted to non-block 2B/4B formats with `FMT[format].OPTIMAL != 0`, else `INVALID_OP`); `[1]` reserved (`0`, sRGB comes solely from `format`); `[2]` `STENCIL_ASPECT` (`1`=sample stencil aspect of depth-stencil format); `[4:3]` `ROW_ALIGN_LOG2` (row width alignment in texels for `sample_count == 1`, linear non-block formats: `2^ROW_ALIGN_LOG2` texels, `1..8` texels; ignored when `TILED == 1`, `_BLK`, MSAA, or `ROW_ALIGN_64B == 1`); `[5]` `ARRAY` (`1`=arrayed 1D/2D); `[6]` `TEXEL_BUFFER` *(GHCI 1.1)* (`1` = 1D typed uniform texel buffer: `{height, width}` is 32-bit `texel_count >= 1`; MUST satisfy `base_address % max(element_bytes, 16) == 0`, `dimension == 0`, `TILED == 0`, `STENCIL_ASPECT == 0`, `ROW_ALIGN_LOG2 == 0`, `ARRAY == 0`, `mip_levels == 1`, `sample_count == 1`, `depth == 1`, `row_pitch_bytes == 0`, `slice_pitch_bytes == 0`, and `FMT[format].BUFFER.UNIFORM_TEXEL_BUFFER == 1`, else `GHCI_FAULT_KIND_INVALID_OP`; §12.9); `[7]` `ROW_ALIGN_64B` *(GHCI 1.1)* (`1` = 64-byte row alignment across all mip levels per §8.5.2; *not supported on ATG1*); `[15:8]` reserved (`0`) |
-| `0x1C` | `component_swizzle` | uint32_t | Component swizzle mappings: `[2:0]` R swizzle, `[5:3]` G swizzle, `[8:6]` B swizzle, `[11:9]` A swizzle (`0`: ZERO, `1`: ONE, `2`: R, `3`: G, `4`: B, `5`: A; note `0` is ZERO, so drivers MUST write `R=2, G=3, B=4, A=5` for an identity view), `[31:12]` reserved (`0`) |
+| `0x1A` | `flags` | uint16_t | `[0]` `TILED` (`0`=Linear, `1`=Optimal Tiled, restricted to non-block 2B/4B formats with `FMT[format].OPTIMAL != 0`, else `INVALID_OP`); `[1]` reserved (`0`, sRGB comes solely from `format`); `[2]` `STENCIL_ASPECT` (`1`=sample stencil aspect of depth-stencil format; ignored for a format without stencil); `[4:3]` `ROW_ALIGN_LOG2` (row width alignment in texels for `sample_count == 1`, linear non-block formats: `2^ROW_ALIGN_LOG2` texels, `1..8` texels; ignored when `TILED == 1`, `_BLK`, MSAA, or `ROW_ALIGN_64B == 1`); `[5]` `ARRAY` (`1`=arrayed 1D/2D); `[6]` `TEXEL_BUFFER` *(GHCI 1.1)* (`1` = 1D typed uniform texel buffer: `{height, width}` is 32-bit `texel_count >= 1`; MUST satisfy `base_address % max(element_bytes, 16) == 0`, `dimension == 0`, `TILED == 0`, `STENCIL_ASPECT == 0`, `ROW_ALIGN_LOG2 == 0`, `ARRAY == 0`, `mip_levels == 1`, `sample_count == 1`, `depth == 1`, `row_pitch_bytes == 0`, `slice_pitch_bytes == 0`, and `FMT[format].BUFFER.UNIFORM_TEXEL_BUFFER == 1`, else `GHCI_FAULT_KIND_INVALID_OP`; §12.9); `[7]` `ROW_ALIGN_64B` *(GHCI 1.1)* (`1` = 64-byte row alignment across all mip levels per §8.5.2; *not supported on ATG1*); `[15:8]` reserved (`0`) |
+| `0x1C` | `component_swizzle` | uint32_t | Component swizzle mappings: `[2:0]` R swizzle, `[5:3]` G swizzle, `[8:6]` B swizzle, `[11:9]` A swizzle (`0`: ZERO, `1`: ONE, `2`: R, `3`: G, `4`: B, `5`: A; note `0` is ZERO, so drivers MUST write `R=2, G=3, B=4, A=5` for an identity view), `[31:12]` reserved (`0`); a value of `6..7` or `[31:12] != 0` raises `GHCI_FAULT_KIND_INVALID_OP` when a texture instruction uses the descriptor |
 
 **Null Descriptor & Validation Timing (GHCI 1.1)**:
 - A `GhciTextureDescriptor` whose 32 bytes are all zero is a **null descriptor** in GHCI 1.1 (returns `0, 0, 0, 0x3F800000` on `texl`/`texb`/`texf`/`texg`, `0` on `texsz*`, and `0, 0, 0, 0` on `texqlod` without faulting per §12.9; note that ATG1 raises `INVALID_OP` on an all-zero in-memory texture descriptor, so GHCI 1.0 drivers/hardware use out-of-bounds slots or `table_va == 0` for null descriptors).
@@ -1954,7 +1955,7 @@ A compact 16-byte structure describing texture sampling parameters:
 | `0x0A` | `min_lod_fx4` | uint8_t | Unsigned 4.4 fixed-point minimum LOD clamp |
 | `0x0B` | `max_lod_fx4` | uint8_t | Unsigned 4.4 fixed-point maximum LOD clamp |
 | `0x0C` | `max_anisotropy` | uint8_t | Ignored in GHCI 1.1; the driver writes `1` (`0` and `1` both mean none) |
-| `0x0D` | `border_color_type` | uint8_t | 0=TransparentBlack, 1=OpaqueBlack, 2=OpaqueWhite, 3=CustomTable |
+| `0x0D` | `border_color_type` | uint8_t | 0=TransparentBlack, 1=OpaqueBlack, 2=OpaqueWhite, 3=CustomTable; `4..255` raise `GHCI_FAULT_KIND_INVALID_OP` when a texture instruction uses the sampler. A component that the texture format does not have is replaced as in §8.5.3, so a transparent border of an `R8` texture has `A = 1`. A CustomTable color is used as it is: it is not clamped to the range of the format, and it is linear for an `SRGB` format |
 | `0x0E` | `border_color_idx` | uint8_t | Index (0..15) into 16-entry table of 128-bit border colors (`{ r, g, b, a }`), bound via `CMD_SET_DYNAMIC_STATE` with `state_id = 0x10` taking 64-bit session GPU VA in `table_va` |
 | `0x0F` | `flags` | uint8_t | `[0]` `unnormalized_coords`: `0` = Normalized `[0.0, 1.0]`, `1` = Unnormalized `[0.0, width/height]`; `[2:1]` `reduction_mode` *(GHCI 1.1)*: `0` = WeightedAverage (default), `1` = Min, `2` = Max, `3` = Reserved (`INVALID_OP`; `1..2` require `CAP_SAMPLER_MINMAX == 1`, `compare_enable == 0`, `ycbcr_enable == 0`, and `FMT2[id]` `OPT_SAMPLED_FILTER_MINMAX` (`[34]`, when `TILED == 1`) or `LIN_SAMPLED_FILTER_MINMAX` (`[46]`, when `TILED == 0`) `== 1`, else `GHCI_FAULT_KIND_INVALID_OP`; zero-weight texels are excluded from min/max, NaNs are ignored if any non-NaN texel contributes, and `texg` uses standard gather without min/max); `[3]` `ycbcr_enable` *(GHCI 1.1)* (`1` = apply `ycbcr_conv_idx` from `GHCI_DYNAMIC_STATE_YCBCR_TABLE`, requires `CAP_SAMPLER_YCBCR == 1`, `ycbcr_table_va != 0`, `compare_enable == 0`, `reduction_mode == 0`, `unnormalized_coords == 0`, `address_mode_* == 2` [`ClampToEdge`], else `GHCI_FAULT_KIND_INVALID_OP`); `[7:4]` `ycbcr_conv_idx` (`0..15`; must be `0` when `ycbcr_enable == 0`, else `INVALID_OP`) |
 
@@ -2104,7 +2105,10 @@ typedef struct GhciRenderPassDescExt { /* GHCI 1.1: 256 bytes, 64-byte aligned, 
 - **Clear Value Resolution**:
   - If `clear_color_table_va` is non-zero, attachments $0..7$ read their 128-bit clear colors directly from `clear_color_table_va[i]` (`{ float32[4] / int32[4] / uint32[4] }`), providing complete support for floating-point and integer formats.
   - If `clear_color_table_va` is zero:
-    - **Color Attachment 0**: Always cleared using `CMD_BEGIN_RENDER_PASS.color_clear_rgba`: packed `RGBA8` (`[7:0] R, [15:8] G, [23:16] B, [31:24] A`) converted for 4-channel and packed formats (`R8G8B8A8`, `B8G8R8A8`, `RGB565`, `A2B10G10R10`, etc.); raw 32-bit float or integer value for single-channel `R32_*` formats; multi-channel formats with `> 8` bits/channel (`RGBA16F`, `RGBA32F`, `RGBA16I`, `RGBA32I`, `RG16*`, `RG32*`, etc.) require `clear_color_table_va != 0` and raise `GHCI_FAULT_KIND_INVALID_OP` if `clear_color_table_va == 0`.
+    - **Color Attachment 0**: Always cleared using `CMD_BEGIN_RENDER_PASS.color_clear_rgba`: packed `RGBA8` (`[7:0] R, [15:8] G, [23:16] B, [31:24] A`) converted for every format with `<= 8` bits/channel (including `R8` and `R8G8`) and for the packed formats `0x01..0x07`; raw 32-bit float or integer value for single-channel `R32_*` formats; every other format (`R16_*`, `RG16*`, `RGBA16*`, `RG32*`, `RGBA32*`) requires `clear_color_table_va != 0` and raises `GHCI_FAULT_KIND_INVALID_OP` if `clear_color_table_va == 0`.
+      - For `UNORM`, `SRGB`, and float formats, each byte `b` stands for the linear value `b / 255`, which is then written by the rules of §8.5.3. With an `SRGB` format the value is encoded, so the byte `0x80` is stored as `0xBC`.
+      - For `UINT` and `SINT` formats, each byte is the integer value `0..255`. It is not sign-extended, so a negative `SINT` value needs `clear_color_table_va`.
+      - The color write mask of a pipeline has no effect on a clear, with either form of the clear value. Entries of the table are written by the rules of §8.5.3 as well, and are linear for an `SRGB` format.
     - **Color Attachments 1..7**: Automatically cleared to all zeros (0.0f / integer 0 / transparent black) according to their respective format.
   - Depth buffer: Cleared with `CMD_BEGIN_RENDER_PASS.depth_clear_value`.
   - Stencil buffer: Cleared with `CMD_BEGIN_RENDER_PASS.stencil_clear_value`.
@@ -2152,28 +2156,30 @@ GHCI 1.1 defines hardware texture, buffer, and render target format capabilities
 GHCI 1.1 defines an 8-bit `GhciFormat` namespace (`0x00..0x99` GHCI 1.0 formats, `0xA0..0xCD` ASTC LDR/HDR, `0xD0..0xD5` Y'CbCr, `0x9A..0x9F`, `0xBC..0xBF`, `0xCE..0xCF`, `0xD6..0xDF` reserved for future standard formats with `FMT[id]` and `FMT2[id]` reading `0`, `0xE0..0xFE` vendor-defined formats, `0xFF` `GHCI_FMT_INVALID` sentinel):
 - **Byte & Bit Order**: Array formats (`R8*`, `R16*`, `R32*`, `B8G8R8A8*`) store channels in little-endian memory order from lowest address/bits to highest (`R` at `+0`, `G` at `+1`, etc.; `B` first for `B8G8R8A8*`). Packed 16-bit (`_P16`) and 32-bit (`_P32`) formats specify component bit positions `[pos:width]` from LSB in a little-endian 16-bit/32-bit word (`R`/`G`/`B`/`A` listed MSB-to-LSB in the format name). Block-compressed formats carry the `_BLK` suffix.
 - **`0x00` (`GHCI_FMT_NONE`)**: Undefined / disabled attribute slot / untyped buffer.
-- **`0x01..0x0F` (Packed 16/32-bit Color)** & **`0x10..0x6F` (Array 8/16/32-bit Channels, 8-slot group stride: `+0 UNORM, +1 SNORM, +2 UINT, +3 SINT, +4 SRGB/SFLOAT`)**:
+- **Meaning of the Table**: A row gives the most that a device may support for the format. What a device does support is in `FMT[id]` and `FMT2[id]` (§3.2.5), and a driver uses nothing else. The formats that a device must support are in the list of `CAP_VK13_PROFILE` below. A device that reports `0` for a bit of the table is not at fault. An `SNORM` format that a color attachment entry does not name is not a color attachment.
+- **IDs without a Row**: Every ID in `0x00..0xDF` that has no row below, including the IDs between two groups (`0x08..0x0F`, `0x14`, `0x25..0x27`, `0x50`, `0x51`, `0x76..0x7F`, etc.), is reserved. `FMT[id]` and `FMT2[id]` read `0`, and use of the ID as an image format raises `GHCI_FAULT_KIND_INVALID_OP`.
+- **`0x01..0x0F` (Packed 16/32-bit Color)** & **`0x10..0x6F` (Array 8/16/32-bit Channels, 8-slot group stride: `+0 UNORM, +1 SNORM, +2 UINT, +3 SINT, +4 SRGB (8-bit channels) or SFLOAT (16/32-bit channels)`; only the IDs with a row exist)**:
 
 | Format | `GhciFormat` | Layout / Bytes | Sampled | Color Attach (Blend) | Depth/Stencil | Buffer / Scanout |
 | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
-| `GHCI_FMT_B4G4R4A4_UNORM_P16` | `0x01` | 2 B (`A[0:4] R[4:4] G[8:4] B[12:4]`) | Point + Linear | Yes (No Blend) | No | — |
+| `GHCI_FMT_B4G4R4A4_UNORM_P16` | `0x01` | 2 B (`A[0:4] R[4:4] G[8:4] B[12:4]`) | Point + Linear | Optional (No Blend) | No | — |
 | `GHCI_FMT_R5G6B5_UNORM_P16` | `0x02` | 2 B (`B[0:5] G[5:6] R[11:5]`) | Point + Linear | Yes (Blend) | No | SCANOUT |
 | `GHCI_FMT_A1R5G5B5_UNORM_P16` | `0x03` | 2 B (`B[0:5] G[5:5] R[10:5] A[15:1]`) | Point + Linear | Yes (Blend) | No | — |
 | `GHCI_FMT_A2B10G10R10_UNORM_P32` | `0x04` | 4 B (`R[0:10] G[10:10] B[20:10] A[30:2]`) | Point + Linear | Yes (Blend) | No | VERTEX, UNIFORM_TEXEL, STORAGE, SCANOUT |
 | `GHCI_FMT_A2B10G10R10_UINT_P32` | `0x05` | 4 B (`R[0:10] G[10:10] B[20:10] A[30:2]`) | Point | Yes (No Blend) | No | UNIFORM_TEXEL, STORAGE |
-| `GHCI_FMT_B10G11R11_UFLOAT_P32` | `0x06` | 4 B (`R[0:11] G[11:11] B[22:10]`) | Point + Linear | Yes (No Blend) | No | VERTEX, UNIFORM_TEXEL, STORAGE |
+| `GHCI_FMT_B10G11R11_UFLOAT_P32` | `0x06` | 4 B (`R[0:11] G[11:11] B[22:10]`) | Point + Linear | Optional (No Blend) | No | VERTEX, UNIFORM_TEXEL, STORAGE |
 | `GHCI_FMT_E5B9G9R9_UFLOAT_P32` | `0x07` | 4 B (`R[0:9] G[9:9] B[18:9] Exp[27:5]`) | Point + Linear | No | No | — |
 | `GHCI_FMT_R8_UNORM` .. `R8_SINT` | `0x10..0x13` | 1 B | Point + Linear (`UNORM/SNORM`) / Point (`UINT/SINT`) | `UNORM` (Blend), `UINT`/`SINT` (No Blend) | No | VERTEX, UNIFORM_TEXEL |
 | `GHCI_FMT_R8G8_UNORM` .. `R8G8_SINT` | `0x18..0x1B` | 2 B | Point + Linear (`UNORM/SNORM`) / Point (`UINT/SINT`) | `UNORM` (Blend), `UINT`/`SINT` (No Blend) | No | VERTEX, UNIFORM_TEXEL |
 | `GHCI_FMT_R8G8B8A8_UNORM` .. `SRGB` | `0x20..0x24` | 4 B (`R,G,B,A`) | Point + Linear (`UNORM/SNORM/SRGB`) / Point (`INT`) | `UNORM/SRGB` (Blend), `INT` (No Blend) | No | VERTEX (`UNORM..SINT`), UNIFORM_TEXEL (`UNORM..SINT`), STORAGE (`UNORM..SINT`), SCANOUT (`UNORM/SRGB`) |
 | `GHCI_FMT_B8G8R8A8_UNORM`, `SRGB` | `0x28, 0x2C` | 4 B (`B,G,R,A`) | Point + Linear | Yes (Blend) | No | VERTEX (`UNORM`), UNIFORM_TEXEL (`UNORM`), STORAGE (`UNORM`), SCANOUT (`UNORM/SRGB`) |
-| `GHCI_FMT_R16_UNORM` .. `R16_SFLOAT` | `0x30..0x34` | 2 B | Point + Linear (`UNORM/SNORM/SFLOAT`) / Point (`INT`) | `UNORM/SFLOAT` (Blend), `INT` (No Blend) | No | VERTEX, UNIFORM_TEXEL (`UINT/SINT/SFLOAT`) |
-| `GHCI_FMT_R16G16_UNORM` .. `SFLOAT` | `0x38..0x3C` | 4 B | Point + Linear (`UNORM/SNORM/SFLOAT`) / Point (`INT`) | `UNORM/SFLOAT` (Blend), `INT` (No Blend) | No | VERTEX, UNIFORM_TEXEL (`UINT/SINT/SFLOAT`), STORAGE (`SFLOAT`) |
-| `GHCI_FMT_R16G16B16A16_UNORM` .. `SFLOAT` | `0x40..0x44` | 8 B | Point + Linear (`UNORM/SNORM/SFLOAT`) / Point (`INT`) | `UNORM/SFLOAT` (Blend), `INT` (No Blend) | No | VERTEX, UNIFORM_TEXEL (`UINT/SINT/SFLOAT`), STORAGE (`UINT/SINT/SFLOAT`) |
-| `GHCI_FMT_R32_UINT`, `SINT`, `SFLOAT` | `0x52..0x54` | 4 B | Point (`UINT/SINT`), Point + Linear (`SFLOAT`) | Yes (`SFLOAT` Blend; `INT` No Blend) | No | VERTEX, UNIFORM_TEXEL, STORAGE, STORAGE_ATOMIC (`0x52, 0x53`) |
+| `GHCI_FMT_R16_UNORM` .. `R16_SFLOAT` | `0x30..0x34` | 2 B | Point + Linear (`UNORM/SNORM/SFLOAT`) / Point (`INT`) | `SFLOAT` (Blend), `UNORM` (Optional, Blend), `INT` (No Blend) | No | VERTEX, UNIFORM_TEXEL (`UINT/SINT/SFLOAT`) |
+| `GHCI_FMT_R16G16_UNORM` .. `SFLOAT` | `0x38..0x3C` | 4 B | Point + Linear (`UNORM/SNORM/SFLOAT`) / Point (`INT`) | `SFLOAT` (Blend), `UNORM` (Optional, Blend), `INT` (No Blend) | No | VERTEX, UNIFORM_TEXEL (`UINT/SINT/SFLOAT`), STORAGE (`SFLOAT`) |
+| `GHCI_FMT_R16G16B16A16_UNORM` .. `SFLOAT` | `0x40..0x44` | 8 B | Point + Linear (`UNORM/SNORM/SFLOAT`) / Point (`INT`) | `SFLOAT` (Blend), `UNORM` (Optional, Blend), `INT` (No Blend) | No | VERTEX, UNIFORM_TEXEL (`UINT/SINT/SFLOAT`), STORAGE (`UINT/SINT/SFLOAT`) |
+| `GHCI_FMT_R32_UINT`, `SINT`, `SFLOAT` | `0x52..0x54` | 4 B | Point (`UINT/SINT`), Point + Linear (`SFLOAT`) | Yes (`SFLOAT` Blend optional; `INT` No Blend) | No | VERTEX, UNIFORM_TEXEL, STORAGE, STORAGE_ATOMIC (`0x52, 0x53`) |
 | `GHCI_FMT_R32G32_UINT`, `SINT`, `SFLOAT` | `0x5A..0x5C` | 8 B | Point (`UINT/SINT`), Point + Linear (`SFLOAT`) | Yes (No Blend) | No | VERTEX, UNIFORM_TEXEL, STORAGE |
 | `GHCI_FMT_R32G32B32_UINT`, `SINT`, `SFLOAT` | `0x62..0x64` | 12 B | No | No | No | `VERTEX_BUFFER` **only** (excluded from `OPTIMAL.STORAGE_IMAGE`, `LINEAR.STORAGE_IMAGE` & `STORAGE_TEXEL_BUFFER`) |
-| `GHCI_FMT_R32G32B32A32_UINT`, `SINT`, `SFLOAT` | `0x6A..0x6C` | 16 B | Point (`UINT/SINT`), Point + Linear (`SFLOAT`) | Yes (`SFLOAT` Blend; `INT` No Blend) | No | VERTEX, UNIFORM_TEXEL, STORAGE |
+| `GHCI_FMT_R32G32B32A32_UINT`, `SINT`, `SFLOAT` | `0x6A..0x6C` | 16 B | Point (`UINT/SINT`), Point + Linear (`SFLOAT`) | Yes (`SFLOAT` Blend optional; `INT` No Blend) | No | VERTEX, UNIFORM_TEXEL, STORAGE |
 | `GHCI_FMT_D16_UNORM` | `0x70` | 2 B (`D[0:16]`) | Point + Linear | No | Yes | — |
 | `GHCI_FMT_X8D24_UNORM_P32` | `0x71` | 4 B (`D[0:24]`) | Point + Linear | No | Yes | — |
 | `GHCI_FMT_D32_SFLOAT` | `0x72` | 4 B (`D[0:32]`) | Point + Linear | No | Yes | — |
@@ -2306,6 +2312,45 @@ Textures are configured through `GhciTextureDescriptor.dimension` (`0x19`) and l
 - **Subresource Placement:** Stored contiguously by array layer / cube face (1D/2D arrays and 6-face Cubes): Layer/Face 0 contains Mip 0, Mip 1, Mip 2... back-to-back, followed by Layer/Face 1 at the layer stride (the sum of all levels' bytes in one layer/face when `slice_pitch_bytes == 0`, else `slice_pitch_bytes`). For 3D images, each level's $d_l$ slices are stored contiguously back-to-back.
 - **Depth/Stencil Formats:** Interleaved packed pixels. D24S8 is 32-bit (depth in `[23:0]`, stencil in `[31:24]`). D32S8 is 64-bit (float32 depth in `[31:0]`, uint8 stencil in `[39:32]`).
 - **Memory Alignment:** Image base addresses and each 2D slice/plane are aligned to 64 bytes (`GHCI_LAYOUT_ALIGN = 64`).
+
+#### 8.5.3 Conversion between Pixels and Values
+
+These rules hold wherever the device converts, unless a section says otherwise: texture reads (§12.9), vertex attributes (§12.10.3), color and depth writes, render pass clears, and `CMD_BLIT`.
+
+**Reading (pixel to shader value)**
+
+- **`UNORM`, `SNORM`**: An n-bit `UNORM` code `x` is the fp32 value nearest to `x / (2^n - 1)`. An `SNORM` code is the one nearest to `max(x / (2^(n-1) - 1), -1.0)`, so both of the two most negative codes are `-1.0`. With linear filtering of an 8-bit `UNORM` format, a device may add the weighted codes exactly and round once at the end, instead of converting each texel first.
+- **`SRGB`**: R, G, and B are the fp32 value nearest to the result of the decode formula of §8.5.1. A is `UNORM`.
+- **Integers**: `UINT` is zero-extended and `SINT` is sign-extended to 32 bits.
+- **Small floats**: 16-, 11-, and 10-bit floats convert exactly, denormals included. Infinities stay infinities, and every NaN becomes `0x7FC00000`. This is not the rule of `unpackh` (§12.7), which flushes denormals.
+- **`E5B9G9R9`**: Each of R, G, and B is `mantissa * 2^(Exp - 24)`. The mantissa has no hidden bit.
+- **32-bit floats**: The bits are returned unchanged when one texel is read without filtering. A filtered result is arithmetic: denormal inputs count as `0` and a NaN result is `0x7FC00000`.
+- **Missing components**: A color component that the format does not have reads `0` for G and B and `1` for A. A depth format reads `(D, 0, 0, 1.0)`. The stencil aspect reads `(S, 0, 0, 1)` as integers.
+- **Type of `1`**: Wherever the device supplies a `1` (a missing A, the swizzle value ONE, the A of an opaque border), it is the integer `1` for `UINT`, `SINT`, and the stencil aspect, and `1.0f` for all other formats. The null descriptor is the only exception (§12.9).
+- **4:2:2 and planar formats**: In the names of `0xD0..0xD5`, G is Y, B is Cb, and R is Cr.
+
+**Writing (value to pixel)**
+
+- **`UNORM`**: The value is clamped to `[0, 1]`, multiplied by `2^n - 1`, and rounded to the nearest integer, ties to even. NaN and every negative value give `0`.
+- **`UNORM` with 5 or 6 bits**: A device may round to 8 bits first and then to the width of the channel. The result is then always one of the two codes nearest to the exact value, and a value that is exactly a code gives that code.
+- **`SNORM`**: The value is clamped to `[-1, 1]`, multiplied by `2^(n-1) - 1`, and rounded to the nearest integer, ties to even. NaN gives `0`. The most negative code (such as `-128`) is never written.
+- **`SRGB`**: The value is clamped to `[0, 1]` (NaN gives `0`) before the encode formula of §8.5.1. A is `UNORM`.
+- **Integers**: The low n bits of the value are written. There is no clamp: `300` written to an 8-bit channel gives `44`.
+- **16-bit floats**: Rounded to nearest, ties to even. Denormals are written, a finite value that rounds beyond `65504` becomes infinity, and NaN becomes a quiet NaN.
+- **11- and 10-bit floats** (clear and `CMD_BLIT` only, unless `COLOR_ATTACHMENT` is set): As 16-bit floats, but every negative value, `-0.0`, and negative infinity give `0`.
+- **`E5B9G9R9`** (clear and `CMD_BLIT` only): NaN and negative values give `0`, and larger values are limited to `65408`. The largest of the three selects the exponent. Each mantissa is rounded to nearest with ties upward, and the exponent is raised by one when a mantissa would need ten bits.
+- **32-bit floats**: The bits are written unchanged, including NaNs and denormals.
+- **Type of the output**: The device does not compare the type that the shader exports with the type of the attachment. An integer attachment takes the exported 32 bits as an integer.
+- **Write mask**: A mask bit for a component that the format does not have is ignored.
+
+**Depth and stencil**
+
+- **Conversion**: `D16`, `X8D24`, and `D24S8` convert depth as a `UNORM` write of 16 or 24 bits. This applies to the fragment depth, to a clear, and to `Dref` (§12.9).
+- **`D32_SFLOAT`**: The bits are stored unchanged. The value is not clamped to `[0, 1]` by a write, a clear, or a comparison.
+- **Depth test**: The test is `new op stored`. With a `UNORM` format, the fragment depth is converted first and the two codes are compared as integers, so drawing the same surface twice passes `EQUAL`. With `D32_SFLOAT`, the two floats are compared: `-0.0` equals `+0.0`, denormals keep their value, and a NaN on either side passes only `NOT_EQUAL` and `ALWAYS`.
+- **Stencil test**: The test is `(reference & compare_mask) op (stored & compare_mask)`.
+- **Depth bounds test**: The stored depth is converted to fp32 and compared with the two fp32 bounds. A NaN fails.
+- **Unused bits**: The bits `[31:24]` of `X8D24` and `[63:40]` of `D32S8` have no meaning. A clear or a copy of all aspects may write them (a clear writes `0`, a copy writes the source bits), and a draw or a clear of one aspect leaves them unchanged. Software must not depend on them.
 
 ### 8.6 Hardware Limits and Standard Architectural Constants
 
