@@ -226,8 +226,8 @@ module atg_dc_commit #(
 	reg [31:0] r_cur_rec_ts_hi;
 	reg [31:0] r_cur_rec_fc;
 
-	/* Mask CP-side writes and acks during CTRL.RESET. */
-	wire w_en_eff        = w_en && core_rst_n;
+	/* Mask CP-side writes and acks during CTRL.RESET and board reset. */
+	wire w_en_eff        = w_en && core_rst_n && rst_n;
 	wire pri_rec_ack_eff = pri_rec_ack && core_rst_n;
 	wire cur_rec_ack_eff = cur_rec_ack && core_rst_n;
 	wire en_fall         = r_enable_q && !enable;
