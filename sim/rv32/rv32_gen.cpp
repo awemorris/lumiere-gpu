@@ -11,7 +11,6 @@ namespace rv32 {
 
 namespace {
 
-// Instruction encoders
 static inline uint32_t enc_r(uint32_t f7, uint32_t rs2, uint32_t rs1, uint32_t f3, uint32_t rd, uint32_t opc) {
     return ((f7 & 0x7Fu) << 25) | ((rs2 & 0x1Fu) << 20) | ((rs1 & 0x1Fu) << 15) |
            ((f3 & 0x7u) << 12) | ((rd & 0x1Fu) << 7) | (opc & 0x7Fu);
@@ -54,17 +53,6 @@ static inline uint32_t LW(uint32_t rd, uint32_t rs1, int32_t off)   { return enc
 static inline uint32_t SW(uint32_t rs2, uint32_t rs1, int32_t off)  { return enc_s(off, rs2, rs1, 2, 0x23); }
 static inline uint32_t NOP() { return ADDI(0, 0, 0); }
 
-// Fixed register map:
-//   x1..x22: random working registers
-//   x23:     DMA toggle / scratch
-//   x24:     DMEM CPU scratch base (0x0002_0000; CPU uses offsets 0..2044)
-//   x25:     Window base (0xF000_0000)
-//   x26:     IRQ handler scratch
-//   x27:     IRQ handler counter
-//   x28:     Unmapped address base
-//   x29:     Link / jump scratch
-//   x30:     DMEM DMA buffer base (0x0002_8000; disjoint from CPU scratch)
-//   x31:     Temp scratch
 static constexpr uint32_t R_DMEM  = 24;
 static constexpr uint32_t R_WIN   = 25;
 static constexpr uint32_t R_ISCR  = 26;
@@ -128,18 +116,13 @@ struct Emitter {
     }
 
     void emit_header_and_boot() {
-        // 0x00: jump to main at 0x80
         put(0x00u, JAL(0, 0x80));
-        // 0x10: IRQ handler (increments x27, clears fence_pend W1C, returns via mret)
         uint32_t hpc = 0x10u;
         auto hemit = [&](uint32_t insn) { put(hpc, insn); hpc += 4u; };
         hemit(ADDI(R_ICNT, R_ICNT, 1));
         hemit(LW(R_ISCR, R_WIN, 0x30)); // read IRQ
         hemit(ADDI(R_ISCR, 0, 2));
         hemit(SW(R_ISCR, R_WIN, 0x30)); // W1C fence_pend
-        hemit(NOP());
-        hemit(NOP());
-        hemit(NOP());
         hemit(INSN_MRET);
 
         pc = 0x80u;
@@ -149,11 +132,9 @@ struct Emitter {
         emit_li(R_UNMAP, 0x00030000u);
         emit(ADDI(R_ICNT, 0, 0));
         emit(ADDI(23, 0, 0));
-        // Enable IRQ bit 1 (fence_ev) in window IRQ_EN (0xF000_0034)
         emit(ADDI(R_TMP, 0, 2));
-        emit(SW(R_TMP, R_WIN, 0x34));
+        emit(SW(R_TMP, R_WIN, 0x34)); // IRQ_EN = bit 1 (fence_ev)
 
-        // Seed working registers with diverse corner values
         const uint32_t seeds[22] = {
             0x00000000u, 0x00000001u, 0xFFFFFFFFu, 0x7FFFFFFFu,
             0x80000000u, 0x0000007Fu, 0x00000080u, 0x00007FFFu,
@@ -171,14 +152,17 @@ struct Emitter {
         int pick = allow_sys_and_dma ? static_cast<int>(rng() % 13u)
                                      : static_cast<int>(rng() % 9u);
         switch (pick) {
-        case 0: { // ALU + immediate RAW use (distance 1 & 2)
+        case 0: { // ALU RAW chain hitting X->D, M1->D, M2->D, W->D and multi-stage priority
             uint32_t rd = rand_work_reg();
+            uint32_t r2 = rand_work_reg();
             emit(rand_alu_insn(rd, 0, false));
+            emit(rand_alu_insn(r2, rd, true));
+            emit(rand_alu_insn(rd, rd, true)); // overwrites rd while older rd is in M1/M2
             emit(rand_alu_insn(rand_work_reg(), rd, true));
-            emit(rand_alu_insn(rand_work_reg(), rd, true));
+            emit(rand_alu_insn(rand_work_reg(), r2, true));
             break;
         }
-        case 1: { // Load-to-use distance 1 and distance 2 (all 5 load opcodes)
+        case 1: { // Load-use distances 1, 2, 3 + late store data (with and without window proviso)
             static const uint32_t ld_f3[5] = {0, 1, 2, 4, 5};
             uint32_t f3 = ld_f3[rng() % 5u];
             uint32_t off = (rng() % 256u) * 4u;
@@ -186,15 +170,37 @@ struct Emitter {
             else if (f3 == 1 || f3 == 5) off += ((rng() & 1u) * 2u);
             uint32_t rd = rand_work_reg();
             emit(enc_i(static_cast<int32_t>(off), R_DMEM, f3, rd, 0x03u));
-            if (rng() & 1u) {
-                // Distance 1 load-use
-                emit(rand_alu_insn(rand_work_reg(), rd, true));
-            } else {
-                // Distance 2 load-use
-                uint32_t indep = rand_work_reg();
-                if (indep == rd) indep = (rd % 22u) + 1u;
+            uint32_t mode = rng() % 4u;
+            if (mode == 0u) {
+                emit(rand_alu_insn(rand_work_reg(), rd, true)); // dist 1
+            } else if (mode == 1u) {
+                uint32_t indep = (rd % 22u) + 1u;
                 emit(rand_alu_insn(indep, 0, false));
-                emit(rand_alu_insn(rand_work_reg(), rd, true));
+                emit(rand_alu_insn(rand_work_reg(), rd, true)); // dist 2
+            } else if (mode == 2u) {
+                // Distance 3 store rs2 (load in M2, non-window op in X -> x_st_late_w = 1!)
+                uint32_t i1 = (rd % 22u) + 1u;
+                uint32_t i2 = (i1 % 22u) + 1u;
+                emit(rand_alu_insn(i1, 0, false));
+                emit(rand_alu_insn(i2, 0, false));
+                uint32_t st_sz = rng() % 3u;
+                uint32_t soff = (rng() % 256u) * 4u;
+                if (st_sz == 0u) soff += (rng() & 3u);
+                else if (st_sz == 1u) soff += ((rng() & 1u) * 2u);
+                emit(enc_s(static_cast<int32_t>(soff), rd, R_DMEM, st_sz, 0x23u));
+            } else {
+                // Proviso case: load in M2, window op in X, store rs2 in D!
+                uint32_t i1 = (rd % 22u) + 1u;
+                emit(rand_alu_insn(i1, 0, false));
+                if (rng() & 1u)
+                    emit(LW(R_TMP, R_WIN, 0x28)); // CYCLE (window load in X)
+                else
+                    emit(SW(i1, R_WIN, 0x2C));    // RESULT (window store in X)
+                uint32_t st_sz = rng() % 3u;
+                uint32_t soff = (rng() % 256u) * 4u;
+                if (st_sz == 0u) soff += (rng() & 3u);
+                else if (st_sz == 1u) soff += ((rng() & 1u) * 2u);
+                emit(enc_s(static_cast<int32_t>(soff), rd, R_DMEM, st_sz, 0x23u));
             }
             break;
         }
@@ -202,26 +208,25 @@ struct Emitter {
             uint32_t sz = rng() % 3u;
             uint32_t base_off = (rng() % 256u) * 4u;
             uint32_t val_r = rand_work_reg();
-            // Occasionally force high-bit-1 byte/half to exercise sign vs zero extension
             if (rng() & 1u) {
-                emit(ORI(val_r, val_r, -1920)); // 0xFFFFF880: sets bit 7 and bit 15
+                emit(ORI(val_r, val_r, -1920));
             }
             if (sz == 0u) {
                 uint32_t off = base_off + (rng() & 3u);
-                emit(enc_s(static_cast<int32_t>(off), val_r, R_DMEM, 0u, 0x23u)); // SB
-                uint32_t lf3 = (rng() & 1u) ? 0u : 4u; // LB or LBU
+                emit(enc_s(static_cast<int32_t>(off), val_r, R_DMEM, 0u, 0x23u));
+                uint32_t lf3 = (rng() & 1u) ? 0u : 4u;
                 uint32_t dst = rand_work_reg();
                 emit(enc_i(static_cast<int32_t>(off), R_DMEM, lf3, dst, 0x03u));
                 emit(rand_alu_insn(rand_work_reg(), dst, true));
             } else if (sz == 1u) {
                 uint32_t off = base_off + ((rng() & 1u) * 2u);
-                emit(enc_s(static_cast<int32_t>(off), val_r, R_DMEM, 1u, 0x23u)); // SH
-                uint32_t lf3 = (rng() & 1u) ? 1u : 5u; // LH or LHU
+                emit(enc_s(static_cast<int32_t>(off), val_r, R_DMEM, 1u, 0x23u));
+                uint32_t lf3 = (rng() & 1u) ? 1u : 5u;
                 uint32_t dst = rand_work_reg();
                 emit(enc_i(static_cast<int32_t>(off), R_DMEM, lf3, dst, 0x03u));
                 emit(rand_alu_insn(rand_work_reg(), dst, true));
             } else {
-                emit(enc_s(static_cast<int32_t>(base_off), val_r, R_DMEM, 2u, 0x23u)); // SW
+                emit(enc_s(static_cast<int32_t>(base_off), val_r, R_DMEM, 2u, 0x23u));
                 static const uint32_t lf3s[5] = {0, 1, 2, 4, 5};
                 uint32_t lf3 = lf3s[rng() % 5u];
                 uint32_t dst = rand_work_reg();
@@ -230,15 +235,18 @@ struct Emitter {
             }
             break;
         }
-        case 3: { // All 6 branches with both taken and not-taken + immediate post-branch op
+        case 3: { // Branches (taken/not-taken) including overlap with window load
             static const uint32_t br_f3[6] = {0, 1, 4, 5, 6, 7};
             uint32_t f3 = br_f3[rng() % 6u];
             uint32_t r1 = rand_work_reg();
             uint32_t r2 = rand_work_reg();
-            // Sometimes make r1 == r2 so BEQ/BGE/BGEU take and BNE/BLT/BLTU don't
             if ((rng() % 3u) == 0u) r2 = r1;
+            if ((rng() & 3u) == 0u) {
+                // Window load right before branch -> branch resolves while win load stalls M1
+                emit(LW(R_TMP, R_WIN, 0x28));
+            }
             emit(enc_b(8, r2, r1, f3));
-            emit(ADDI(R_TMP, r1, 13)); // executed only if not-taken; squashed if taken!
+            emit(ADDI(R_TMP, r1, 13));
             emit(XOR(rand_work_reg(), R_TMP, r2));
             break;
         }
@@ -246,119 +254,79 @@ struct Emitter {
             if (rng() & 1u) {
                 uint32_t lr = (rng() % 4u == 0u) ? 0u : R_LINK;
                 emit(JAL(lr, 8));
-                emit(ADDI(R_TMP, R_TMP, 77)); // must be squashed
+                emit(ADDI(R_TMP, R_TMP, 77));
                 emit(ADD(rand_work_reg(), lr, rand_work_reg()));
             } else {
                 uint32_t lr = (rng() % 4u == 0u) ? 0u : R_LINK;
-                int32_t bit0 = (rng() & 1u) ? 1 : 0; // test JALR LSB clearing!
+                int32_t bit0 = (rng() & 1u) ? 1 : 0;
                 emit(AUIPC(R_TMP, 0));
                 emit(JALR(lr, R_TMP, 12 + bit0));
-                emit(ADDI(R_TMP, R_TMP, 99)); // must be squashed
+                emit(ADDI(R_TMP, R_TMP, 99));
                 emit(XOR(rand_work_reg(), lr, rand_work_reg()));
             }
             break;
         }
-        case 5: { // MUL / MULH / MULHSU / MULHU + immediate use
+        case 5: { // MUL / MULH / MULHSU / MULHU (sometimes right after window load!)
             uint32_t f3 = rng() & 3u;
             uint32_t rd = rand_work_reg();
             uint32_t r1 = rand_src_reg();
             uint32_t r2 = rand_src_reg();
+            if ((rng() & 3u) == 0u) {
+                emit(LW(R_TMP, R_WIN, 0x24)); // FENCE_LAST window load right before MUL
+            }
             emit(enc_r(0x01u, r2, r1, f3, rd, 0x33u));
             emit(rand_alu_insn(rand_work_reg(), rd, true));
             break;
         }
-        case 6: { // DIV / DIVU / REM / REMU (normal, /0, INT_MIN/-1) + immediate use
+        case 6: { // DIV / DIVU / REM / REMU (normal, /0, INT_MIN/-1, after window load)
             uint32_t f3 = 4u + (rng() & 3u);
             uint32_t rd = rand_work_reg();
             uint32_t r1 = rand_src_reg();
             uint32_t r2 = rand_src_reg();
             uint32_t corner = rng() % 6u;
             if (corner == 0u) {
-                r2 = 0u; // divide by zero
+                r2 = 0u;
             } else if (corner == 1u) {
                 emit(LUI(R_TMP, 0x80000000u));
                 emit(ADDI(R_LINK, 0, -1));
                 r1 = R_TMP;
                 r2 = R_LINK;
+            } else if (corner == 2u) {
+                emit(LW(R_TMP, R_WIN, 0x24)); // window load right before DIV
             }
             emit(enc_r(0x01u, r2, r1, f3, rd, 0x33u));
             emit(rand_alu_insn(rand_work_reg(), rd, true));
             break;
         }
-        case 7: { // Unmapped address load & store (outside DMEM and Window)
-            static const uint32_t unmap_bases[4] = {0x00030000u, 0x00000000u, 0x80000000u, 0xF0000100u};
-            uint32_t base = unmap_bases[rng() & 3u];
-            emit_li(R_UNMAP, base);
-            uint32_t off = (rng() & 0x3Fu) * 4u;
-            uint32_t dst = rand_work_reg();
-            if (rng() & 1u) {
-                emit(LW(dst, R_UNMAP, static_cast<int32_t>(off)));
-                emit(rand_alu_insn(rand_work_reg(), dst, true));
-            } else {
-                emit(SW(rand_src_reg(), R_UNMAP, static_cast<int32_t>(off)));
-            }
+        case 7: { // Back-to-back STATE_IDX -> STATE_DATA (3-cycle KU atg_cp_state!) + window loads
+            uint32_t idx = rng() % 768u;
+            emit(ADDI(R_TMP, 0, static_cast<int32_t>(idx)));
+            emit(SW(R_TMP, R_WIN, 0x1C));          // STATE_IDX
+            emit(LW(rand_work_reg(), R_WIN, 0x20));// STATE_DATA immediately after STATE_IDX!
+            emit(LW(rand_work_reg(), R_WIN, 0x1C));// STATE_IDX readback
             break;
         }
         case 8: { // x0 write followed immediately by x0 read + FENCE / FENCE.I
             emit(rand_alu_insn(0u, 0u, false));
             emit(ADD(rand_work_reg(), 0u, rand_work_reg()));
             if (rng() & 1u) {
-                // FENCE with non-zero pred/succ/rs1/rd (silently passed by core)
                 emit(enc_i(static_cast<int32_t>(rng() & 0xFFFu), rng() & 31u, 0u, rng() & 31u, 0x0Fu));
             } else {
-                // FENCE.I with non-zero rs1/rd/imm
                 emit(enc_i(static_cast<int32_t>(rng() & 0xFFFu), rng() & 31u, 1u, rng() & 31u, 0x0Fu));
             }
             break;
         }
-        case 9: { // Window reads & writes (STATE_IDX, STATE_DATA, CYCLE, UOP_FREE, FENCE_LAST, RESULT)
-            uint32_t idx = rng() & 0x3FFu;
-            emit(ADDI(R_TMP, 0, static_cast<int32_t>(idx)));
-            emit(SW(R_TMP, R_WIN, 0x1C));          // STATE_IDX
-            emit(LW(rand_work_reg(), R_WIN, 0x1C));// read STATE_IDX back
-            emit(LW(rand_work_reg(), R_WIN, 0x20));// read STATE_DATA
-            emit(LW(rand_work_reg(), R_WIN, 0x28));// read CYCLE
-            emit(LW(rand_work_reg(), R_WIN, 0x18));// read UOP_FREE
-            emit(LW(rand_work_reg(), R_WIN, 0x24));// read FENCE_LAST
-            // Also sub-word read from window (LB/LHU)
-            emit(enc_i(0x25, R_WIN, 4u, rand_work_reg(), 0x03u)); // LBU FENCE_LAST+1
-            emit(enc_i(0x26, R_WIN, 1u, rand_work_reg(), 0x03u)); // LH  FENCE_LAST+2
-            emit(SW(R_TMP, R_WIN, 0x2C));          // RESULT pulse
+        default:
             break;
-        }
-        case 10: { // UOP FIFO burst (20 pushes -> guarantees UOP_FIFO full stall when fw_ready stalls)
-            uint32_t base_v = rng() & 0x7FFu;
-            emit(ADDI(R_TMP, 0, static_cast<int32_t>(base_v)));
-            for (int k = 0; k < 19; ++k) {
-                emit(ADDI(R_TMP, R_TMP, 1));
-                emit(SW(R_TMP, R_WIN, 0x10)); // W_UOP
-            }
-            emit(ADDI(R_TMP, R_TMP, 1));
-            emit(SW(R_TMP, R_WIN, 0x14));     // W_UOP_LAST
-            break;
-        }
-        case 11:
-            emit_dma_overlap_snippet();
-            break;
-        case 12: { // WFI (woken by periodic random fence_ev interrupt)
-            emit(INSN_WFI);
-            emit(ADD(rand_work_reg(), R_ICNT, rand_work_reg()));
-            break;
-        }
         }
     }
 
-    // Separate clean DMA overlap snippet with exact patched branch offset
     void emit_dma_overlap_snippet() {
-        // Check DMA_STATUS[0]; if busy, read a DMEM word in CPU scratch and return;
-        // else launch a 3-line DMA (read or write) and run CPU work concurrently.
         emit(LW(R_TMP, R_WIN, 0x4C));       // DMA_STATUS
         emit(ANDI(R_TMP, R_TMP, 1));
         uint32_t br_pc = pc;
-        emit(NOP());                        // placeholder for BNE R_TMP, x0, skip
+        emit(NOP());
 
-        // Write DMEM[0x8000..0x805C] only if we're about to do a DMEM->AMB write,
-        // or read DMEM[0x8000] after previous read finished (we know DMA is idle here!).
         emit(LW(rand_work_reg(), R_DMA, 0));
         emit(LW(rand_work_reg(), R_DMA, 32));
         emit(SW(rand_work_reg(), R_DMA, 64));
@@ -367,17 +335,16 @@ struct Emitter {
         emit_li(R_TMP, amb_addr);
         emit(SW(R_TMP, R_WIN, 0x40));       // DMA_AMB
         emit_li(R_TMP, 0x00008000u);
-        emit(SW(R_TMP, R_WIN, 0x44));       // DMA_MEM (DMEM offset 0x8000)
+        emit(SW(R_TMP, R_WIN, 0x44));       // DMA_MEM
 
-        // Toggle direction via x23: bit 16 = 0 (AMB->DMEM read), bit 16 = 1 (DMEM->AMB write), 3 lines.
         uint32_t is_wr = (rng() & 1u);
         emit_li(R_TMP, (is_wr ? 0x00010003u : 0x00000003u));
         emit(SW(R_TMP, R_WIN, 0x48));       // DMA_GO
+        emit(LW(rand_work_reg(), R_WIN, 0x4C)); // immediate DMA_STATUS read after DMA_GO!
 
         uint32_t skip_pc = pc;
         put(br_pc, enc_b(static_cast<int32_t>(skip_pc - br_pc), 0, R_TMP, 1u));
 
-        // Immediately execute 6 concurrent CPU ops (DMEM scratch + ALU) while DMA is in flight!
         for (int k = 0; k < 3; ++k) {
             uint32_t off = (rng() % 128u) * 4u;
             uint32_t r = rand_work_reg();
@@ -395,49 +362,39 @@ GeneratedProgram generate_stress_program(uint32_t seed, int num_snippets) {
 
     uint32_t loop_start = em.pc;
     for (int i = 0; i < num_snippets && em.pc < (IMEM_BYTES - 256u); ++i) {
-        int pick = static_cast<int>(em.rng() % 13u);
-        if (pick == 11) {
+        if (i % 65 == 0) {
             em.emit_dma_overlap_snippet();
+        } else if (i % 79 == 0) {
+            em.emit(INSN_WFI);
+            em.emit(ADD(em.rand_work_reg(), R_ICNT, em.rand_work_reg()));
         } else {
-            // Re-seed pick cleanly without hitting the stubbed case 11 in emit_random_snippet
-            // Call dedicated dispatch:
-            if (i % 65 == 0) {
-                em.emit_dma_overlap_snippet();
-            } else if (i % 79 == 0) {
-                em.emit(INSN_WFI);
-                em.emit(ADD(em.rand_work_reg(), R_ICNT, em.rand_work_reg()));
-            } else {
-                // Use cases 0..10 (exclude 11)
-                int sub = static_cast<int>(em.rng() % 11u);
-                if (sub == 9 && (em.rng() & 1u)) {
-                    // Window read/write
-                    uint32_t idx = em.rng() & 0x3FFu;
-                    em.emit(ADDI(R_TMP, 0, static_cast<int32_t>(idx)));
-                    em.emit(SW(R_TMP, R_WIN, 0x1C));
-                    em.emit(LW(em.rand_work_reg(), R_WIN, 0x1C));
-                    em.emit(LW(em.rand_work_reg(), R_WIN, 0x20));
-                    em.emit(LW(em.rand_work_reg(), R_WIN, 0x28));
-                    em.emit(LW(em.rand_work_reg(), R_WIN, 0x18));
-                    em.emit(LW(em.rand_work_reg(), R_WIN, 0x24));
-                    em.emit(enc_i(0x25, R_WIN, 4u, em.rand_work_reg(), 0x03u));
-                    em.emit(enc_i(0x26, R_WIN, 1u, em.rand_work_reg(), 0x03u));
-                    em.emit(SW(R_TMP, R_WIN, 0x2C));
-                } else if (sub == 10) {
-                    uint32_t base_v = em.rng() & 0x7FFu;
-                    em.emit(ADDI(R_TMP, 0, static_cast<int32_t>(base_v)));
-                    for (int k = 0; k < 19; ++k) {
-                        em.emit(ADDI(R_TMP, R_TMP, 1));
-                        em.emit(SW(R_TMP, R_WIN, 0x10));
-                    }
+            int sub = static_cast<int>(em.rng() % 11u);
+            if (sub == 9) {
+                uint32_t idx = em.rng() % 768u;
+                em.emit(ADDI(R_TMP, 0, static_cast<int32_t>(idx)));
+                em.emit(SW(R_TMP, R_WIN, 0x1C));
+                em.emit(LW(em.rand_work_reg(), R_WIN, 0x20));
+                em.emit(LW(em.rand_work_reg(), R_WIN, 0x28));
+                em.emit(LW(em.rand_work_reg(), R_WIN, 0x18));
+                em.emit(LW(em.rand_work_reg(), R_WIN, 0x24));
+                em.emit(enc_i(0x25, R_WIN, 4u, em.rand_work_reg(), 0x03u));
+                em.emit(enc_i(0x26, R_WIN, 1u, em.rand_work_reg(), 0x03u));
+                em.emit(SW(R_TMP, R_WIN, 0x2C));
+            } else if (sub == 10) {
+                uint32_t base_v = em.rng() & 0x7FFu;
+                em.emit(ADDI(R_TMP, 0, static_cast<int32_t>(base_v)));
+                for (int k = 0; k < 19; ++k) {
                     em.emit(ADDI(R_TMP, R_TMP, 1));
-                    em.emit(SW(R_TMP, R_WIN, 0x14));
-                } else {
-                    em.emit_random_snippet(false);
+                    em.emit(SW(R_TMP, R_WIN, 0x10));
                 }
+                em.emit(ADDI(R_TMP, R_TMP, 1));
+                em.emit(SW(R_TMP, R_WIN, 0x14));
+                em.emit(LW(em.rand_work_reg(), R_WIN, 0x18)); // UOP_FREE right after UOP_LAST burst!
+            } else {
+                em.emit_random_snippet(false);
             }
         }
     }
-    // Loop back to loop_start for long runs
     int32_t back = static_cast<int32_t>(loop_start) - static_cast<int32_t>(em.pc);
     em.emit(JAL(0, back));
 
@@ -454,7 +411,6 @@ GeneratedProgram generate_fault_program(FaultKind kind, uint32_t seed) {
     Emitter em(seed);
     em.emit_header_and_boot();
 
-    // Random valid prefix of 20..50 snippets (no WFI/DMA so fault happens quickly)
     int prefix = 20 + static_cast<int>(em.rng() % 30u);
     for (int i = 0; i < prefix && em.pc < (IMEM_BYTES - 512u); ++i) {
         em.emit_random_snippet(false);
@@ -466,42 +422,70 @@ GeneratedProgram generate_fault_program(FaultKind kind, uint32_t seed) {
     switch (kind) {
     case FK_MIS_LH:
         fpc = em.pc;
-        em.emit(enc_i(1, R_DMEM, (em.rng() & 1u) ? 1u : 5u, 1u, 0x03u)); // LH/LHU at 0x20001
+        em.emit(enc_i(1, R_DMEM, (em.rng() & 1u) ? 1u : 5u, 1u, 0x03u));
         fcause = CAUSE_MIS_LOAD;
         break;
     case FK_MIS_LW: {
-        int32_t off = 1 + static_cast<int32_t>(em.rng() % 3u); // 1, 2, or 3
+        int32_t off = 1 + static_cast<int32_t>(em.rng() % 3u);
         fpc = em.pc;
-        em.emit(enc_i(off, R_DMEM, 2u, 1u, 0x03u)); // LW misaligned
+        em.emit(enc_i(off, R_DMEM, 2u, 1u, 0x03u));
         fcause = CAUSE_MIS_LOAD;
         break;
     }
     case FK_MIS_SH:
         fpc = em.pc;
-        em.emit(enc_s(3, 1u, R_DMEM, 1u, 0x23u)); // SH at 0x20003
+        em.emit(enc_s(3, 1u, R_DMEM, 1u, 0x23u));
         fcause = CAUSE_MIS_STORE;
         break;
     case FK_MIS_SW: {
         int32_t off = 1 + static_cast<int32_t>(em.rng() % 3u);
         fpc = em.pc;
-        em.emit(enc_s(off, 1u, R_DMEM, 2u, 0x23u)); // SW misaligned
+        em.emit(enc_s(off, 1u, R_DMEM, 2u, 0x23u));
         fcause = CAUSE_MIS_STORE;
         break;
     }
+    case FK_UNMAP_LOAD: {
+        static const uint32_t ubs[4] = {0x00030000u, 0x00000000u, 0x80000000u, 0xF0000100u};
+        em.emit_li(R_UNMAP, ubs[em.rng() & 3u]);
+        fpc = em.pc;
+        em.emit(LW(1u, R_UNMAP, 0));
+        fcause = CAUSE_UNMAPPED_LOAD;
+        break;
+    }
+    case FK_UNMAP_STORE: {
+        static const uint32_t ubs[4] = {0x00030000u, 0x00000000u, 0x80000000u, 0xF0000100u};
+        em.emit_li(R_UNMAP, ubs[em.rng() & 3u]);
+        fpc = em.pc;
+        em.emit(SW(1u, R_UNMAP, 0));
+        fcause = CAUSE_UNMAPPED_STORE;
+        break;
+    }
+    case FK_MIS_UNMAP_LOAD:
+        em.emit_li(R_UNMAP, 0xF0000100u);
+        fpc = em.pc;
+        em.emit(LW(1u, R_UNMAP, 2)); // misaligned + unmapped -> alignment (4) wins!
+        fcause = CAUSE_MIS_LOAD;
+        break;
+    case FK_MIS_UNMAP_STORE:
+        em.emit_li(R_UNMAP, 0x00030000u);
+        fpc = em.pc;
+        em.emit(SW(1u, R_UNMAP, 2)); // misaligned + unmapped -> alignment (6) wins!
+        fcause = CAUSE_MIS_STORE;
+        break;
     case FK_MIS_JAL:
         fpc = em.pc;
-        em.emit(JAL(1u, 6)); // target pc + 6 (bit 1 == 1)
+        em.emit(JAL(1u, 6));
         fcause = CAUSE_MIS_JUMP;
         break;
     case FK_MIS_JALR:
         em.emit(AUIPC(R_TMP, 0));
         fpc = em.pc;
-        em.emit(JALR(1u, R_TMP, 10)); // target misaligned by 2
+        em.emit(JALR(1u, R_TMP, 10));
         fcause = CAUSE_MIS_JUMP;
         break;
     case FK_MIS_BRANCH:
         fpc = em.pc;
-        em.emit(enc_b(6, 0u, 0u, 0u)); // BEQ x0, x0, +6 (always taken, misaligned!)
+        em.emit(enc_b(6, 0u, 0u, 0u));
         fcause = CAUSE_MIS_JUMP;
         break;
     case FK_PC_OUT: {
@@ -517,20 +501,20 @@ GeneratedProgram generate_fault_program(FaultKind kind, uint32_t seed) {
     case FK_ILL_ECALL:    fpc = em.pc; em.emit(0x00000073u); fcause = CAUSE_ILLEGAL; break;
     case FK_ILL_EBREAK:   fpc = em.pc; em.emit(0x00100073u); fcause = CAUSE_ILLEGAL; break;
     case FK_ILL_CSRRW:    fpc = em.pc; em.emit(0x30001073u); fcause = CAUSE_ILLEGAL; break;
-    case FK_ILL_OP_F7:    fpc = em.pc; em.emit(0x400010B3u); fcause = CAUSE_ILLEGAL; break; // SLL f7=0x20
-    case FK_ILL_IMM_SH:   fpc = em.pc; em.emit(0x40109093u); fcause = CAUSE_ILLEGAL; break; // SLLI f7=0x20
-    case FK_ILL_LD_F3:    fpc = em.pc; em.emit(0x00003083u); fcause = CAUSE_ILLEGAL; break; // LD f3=3
-    case FK_ILL_ST_F3:    fpc = em.pc; em.emit(0x00003023u); fcause = CAUSE_ILLEGAL; break; // SD f3=3
-    case FK_ILL_BR_F3:    fpc = em.pc; em.emit(0x00002463u); fcause = CAUSE_ILLEGAL; break; // BR f3=2
-    case FK_ILL_JALR_F3:  fpc = em.pc; em.emit(0x00001067u); fcause = CAUSE_ILLEGAL; break; // JALR f3=1
-    case FK_ILL_FENCE_F3: fpc = em.pc; em.emit(0x0000200Fu); fcause = CAUSE_ILLEGAL; break; // FENCE f3=2
-    case FK_ILL_MRET_RS1: fpc = em.pc; em.emit(0x30208073u); fcause = CAUSE_ILLEGAL; break; // MRET rs1=1
-    case FK_ILL_WFI_RD:   fpc = em.pc; em.emit(0x105000F3u); fcause = CAUSE_ILLEGAL; break; // WFI rd=1
-    case FK_ILL_CUSTOM:   fpc = em.pc; em.emit(0x0000000Bu); fcause = CAUSE_ILLEGAL; break; // custom-0
+    case FK_ILL_OP_F7:    fpc = em.pc; em.emit(0x400010B3u); fcause = CAUSE_ILLEGAL; break;
+    case FK_ILL_IMM_SH:   fpc = em.pc; em.emit(0x40109093u); fcause = CAUSE_ILLEGAL; break;
+    case FK_ILL_LD_F3:    fpc = em.pc; em.emit(0x00003083u); fcause = CAUSE_ILLEGAL; break;
+    case FK_ILL_ST_F3:    fpc = em.pc; em.emit(0x00003023u); fcause = CAUSE_ILLEGAL; break;
+    case FK_ILL_BR_F3:    fpc = em.pc; em.emit(0x00002463u); fcause = CAUSE_ILLEGAL; break;
+    case FK_ILL_JALR_F3:  fpc = em.pc; em.emit(0x00001067u); fcause = CAUSE_ILLEGAL; break;
+    case FK_ILL_FENCE_F3: fpc = em.pc; em.emit(0x0000200Fu); fcause = CAUSE_ILLEGAL; break;
+    case FK_ILL_MRET_RS1: fpc = em.pc; em.emit(0x30208073u); fcause = CAUSE_ILLEGAL; break;
+    case FK_ILL_WFI_RD:   fpc = em.pc; em.emit(0x105000F3u); fcause = CAUSE_ILLEGAL; break;
+    case FK_ILL_CUSTOM:   fpc = em.pc; em.emit(0x0000000Bu); fcause = CAUSE_ILLEGAL; break;
     default: break;
     }
 
-    // Poison instructions after fault that must NEVER execute or access window/DMEM
+    // Trailing poison instructions that must never execute or access window/DMEM
     em.emit(SW(R_TMP, R_WIN, 0x2C));
     em.emit(ADDI(1u, 1u, 1));
     em.emit(JAL(0u, 0));
@@ -548,29 +532,33 @@ GeneratedProgram generate_fault_program(FaultKind kind, uint32_t seed) {
 
 const char* fault_kind_name(FaultKind kind) {
     switch (kind) {
-    case FK_MIS_LH:       return "misaligned_lh";
-    case FK_MIS_LW:       return "misaligned_lw";
-    case FK_MIS_SH:       return "misaligned_sh";
-    case FK_MIS_SW:       return "misaligned_sw";
-    case FK_MIS_JAL:      return "misaligned_jal";
-    case FK_MIS_JALR:     return "misaligned_jalr";
-    case FK_MIS_BRANCH:   return "misaligned_branch";
-    case FK_PC_OUT:       return "pc_out_of_range";
-    case FK_ILL_ZERO:     return "illegal_zero";
-    case FK_ILL_ECALL:    return "illegal_ecall";
-    case FK_ILL_EBREAK:   return "illegal_ebreak";
-    case FK_ILL_CSRRW:    return "illegal_csrrw";
-    case FK_ILL_OP_F7:    return "illegal_op_f7";
-    case FK_ILL_IMM_SH:   return "illegal_imm_sh";
-    case FK_ILL_LD_F3:    return "illegal_ld_f3";
-    case FK_ILL_ST_F3:    return "illegal_st_f3";
-    case FK_ILL_BR_F3:    return "illegal_br_f3";
-    case FK_ILL_JALR_F3:  return "illegal_jalr_f3";
-    case FK_ILL_FENCE_F3: return "illegal_fence_f3";
-    case FK_ILL_MRET_RS1: return "illegal_mret_rs1";
-    case FK_ILL_WFI_RD:   return "illegal_wfi_rd";
-    case FK_ILL_CUSTOM:   return "illegal_custom";
-    default:              return "unknown";
+    case FK_MIS_LH:          return "misaligned_lh";
+    case FK_MIS_LW:          return "misaligned_lw";
+    case FK_MIS_SH:          return "misaligned_sh";
+    case FK_MIS_SW:          return "misaligned_sw";
+    case FK_UNMAP_LOAD:      return "unmapped_load";
+    case FK_UNMAP_STORE:     return "unmapped_store";
+    case FK_MIS_UNMAP_LOAD:  return "misaligned_unmapped_load";
+    case FK_MIS_UNMAP_STORE: return "misaligned_unmapped_store";
+    case FK_MIS_JAL:         return "misaligned_jal";
+    case FK_MIS_JALR:        return "misaligned_jalr";
+    case FK_MIS_BRANCH:      return "misaligned_branch";
+    case FK_PC_OUT:          return "pc_out_of_range";
+    case FK_ILL_ZERO:        return "illegal_zero";
+    case FK_ILL_ECALL:       return "illegal_ecall";
+    case FK_ILL_EBREAK:      return "illegal_ebreak";
+    case FK_ILL_CSRRW:       return "illegal_csrrw";
+    case FK_ILL_OP_F7:       return "illegal_op_f7";
+    case FK_ILL_IMM_SH:      return "illegal_imm_sh";
+    case FK_ILL_LD_F3:       return "illegal_ld_f3";
+    case FK_ILL_ST_F3:       return "illegal_st_f3";
+    case FK_ILL_BR_F3:       return "illegal_br_f3";
+    case FK_ILL_JALR_F3:     return "illegal_jalr_f3";
+    case FK_ILL_FENCE_F3:    return "illegal_fence_f3";
+    case FK_ILL_MRET_RS1:    return "illegal_mret_rs1";
+    case FK_ILL_WFI_RD:      return "illegal_wfi_rd";
+    case FK_ILL_CUSTOM:      return "illegal_custom";
+    default:                 return "unknown";
     }
 }
 

@@ -2,9 +2,9 @@
 // Copyright (C) 2026 Awe Morris
 // SPDX-License-Identifier: Zlib
 
-// Random RV32IM program generator covering hazards, branches, same-address
-// store->load forwarding, MUL/DIV, unmapped addresses, window/UOP/DMA/WFI,
-// and all fault classes.
+// Randomized RV32IM + CP program generator covering all instruction classes,
+// 7-stage pipeline hazards (forwarding, load-use, late store data, proviso),
+// window / UOP FIFO backpressure, DMA overlap, interrupts, WFI, and faults.
 
 #ifndef RV32_GEN_H
 #define RV32_GEN_H
@@ -14,11 +14,15 @@
 
 namespace rv32 {
 
-enum FaultKind {
+enum FaultKind : int {
     FK_MIS_LH = 0,
     FK_MIS_LW,
     FK_MIS_SH,
     FK_MIS_SW,
+    FK_UNMAP_LOAD,
+    FK_UNMAP_STORE,
+    FK_MIS_UNMAP_LOAD,
+    FK_MIS_UNMAP_STORE,
     FK_MIS_JAL,
     FK_MIS_JALR,
     FK_MIS_BRANCH,
@@ -43,15 +47,16 @@ enum FaultKind {
 struct GeneratedProgram {
     std::vector<uint32_t> imem;
     std::vector<uint32_t> dmem;
-    bool     expects_fault = false;
-    uint32_t expected_fault_pc = 0;
+    bool     expects_fault        = false;
+    uint32_t expected_fault_pc    = 0;
     uint8_t  expected_fault_cause = 0;
 };
 
-// Generate a looping randomized stress program (does not fault).
+// Generate a self-looping randomized RV32IM + CP stress program (never faults).
 GeneratedProgram generate_stress_program(uint32_t seed, int num_snippets = 650);
 
-// Generate a program with a random valid prefix that ends with the requested fault.
+// Generate a randomized valid prefix followed by a specific faulting instruction
+// and trailing poison instructions that must never execute.
 GeneratedProgram generate_fault_program(FaultKind kind, uint32_t seed);
 
 const char* fault_kind_name(FaultKind kind);

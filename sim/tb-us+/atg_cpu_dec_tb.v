@@ -6,17 +6,16 @@
  */
 
 /*
- * atg_cpu_dec_tb: verifies atg_cpu_dec against atg_cpu_core's internal
- * combinational decode across all 131,072 (opcode, funct3, funct7) triples,
- * SYSTEM bit-flip edge cases, and 100,000 random 32-bit instructions.
+ * atg_cpu_dec_tb: verifies atg_cpu_dec against an independent golden RV32IM
+ * reference across all 131,072 (opcode, funct3, funct7) triples (zero and
+ * non-zero register indices), SYSTEM bit-flip edge cases, and 100,000 random
+ * 32-bit instructions.
  */
 
 `timescale 1ns / 1ps
 `default_nettype none
 
 module atg_cpu_dec_tb;
-	reg clk = 1'b0;
-	reg rst_n = 1'b0;
 	reg [31:0] inst = 32'd0;
 
 	wire [4:0] rs1, rs2, rd;
@@ -30,8 +29,6 @@ module atg_cpu_dec_tb;
 	wire mem_unsigned;
 	wire [2:0] br_op, muldiv_op;
 	wire is_div;
-
-	always #5 clk = !clk;
 
 	atg_cpu_dec dut (
 		.inst(inst),
@@ -47,17 +44,6 @@ module atg_cpu_dec_tb;
 		.br_op(br_op), .muldiv_op(muldiv_op), .is_div(is_div)
 	);
 
-	/* Existing core held in reset (d_skid_v == 0 -> d_inst == i_rdata). */
-	atg_cpu_core ref_core (
-		.clk(clk), .rst_n(rst_n), .run(1'b0), .run_rep(5'd0),
-		.stopped(), .irq(1'b0),
-		.i_en(), .i_addr(), .i_rdata(inst),
-		.d_valid(), .d_write(), .d_addr(), .d_wdata(), .d_be(),
-		.d_ready(1'b0), .d_rdata(32'd0),
-		.fault(), .fault_pc(),
-		.curr_pc(), .curr_mcause(), .curr_mepc(), .curr_in_irq(), .curr_faulted()
-	);
-
 	integer seed = 1;
 	integer errors = 0;
 	integer checked = 0;
@@ -66,10 +52,103 @@ module atg_cpu_dec_tb;
 	integer opc_i, f3_i, f7_i, k, bit_i;
 	integer class_sum;
 
+	/* Independent golden decoder. */
+	reg        g_legal, g_alu, g_ld, g_st, g_br, g_jal, g_jalr;
+	reg        g_m, g_fence, g_mret, g_wfi;
+	reg        g_u1, g_u2, g_ud, g_apc, g_bimm, g_div;
+	reg [3:0]  g_aop;
+	reg [31:0] g_imm;
+
+	task ref_decode;
+		input [31:0] w;
+		reg [6:0] o, f7;
+		reg [2:0] f3;
+		reg [4:0] r;
+		begin
+			o  = w[6:0];
+			r  = w[11:7];
+			f3 = w[14:12];
+			f7 = w[31:25];
+			g_legal = 0; g_alu = 0; g_ld = 0; g_st = 0; g_br = 0;
+			g_jal = 0; g_jalr = 0; g_m = 0; g_fence = 0; g_mret = 0; g_wfi = 0;
+			g_u1 = 0; g_u2 = 0; g_ud = 0; g_apc = 0; g_bimm = 0; g_div = 0;
+			g_aop = 4'd0;
+			g_imm = 32'd0;
+			case (o)
+			7'b0110111: begin /* LUI */
+				g_legal = 1; g_alu = 1; g_ud = (r != 0); g_bimm = 1; g_aop = 4'd10;
+				g_imm = {w[31:12], 12'd0};
+			end
+			7'b0010111: begin /* AUIPC */
+				g_legal = 1; g_alu = 1; g_ud = (r != 0); g_apc = 1; g_bimm = 1; g_aop = 4'd0;
+				g_imm = {w[31:12], 12'd0};
+			end
+			7'b1101111: begin /* JAL */
+				g_legal = 1; g_jal = 1; g_ud = (r != 0);
+				g_imm = {{12{w[31]}}, w[19:12], w[20], w[30:21], 1'b0};
+			end
+			7'b1100111: if (f3 == 3'd0) begin /* JALR */
+				g_legal = 1; g_jalr = 1; g_u1 = 1; g_ud = (r != 0);
+				g_imm = {{20{w[31]}}, w[31:20]};
+			end
+			7'b1100011: if (f3 != 3'd2 && f3 != 3'd3) begin /* BRANCH */
+				g_legal = 1; g_br = 1; g_u1 = 1; g_u2 = 1;
+				g_imm = {{20{w[31]}}, w[7], w[30:25], w[11:8], 1'b0};
+			end
+			7'b0000011: if (f3 == 3'd0 || f3 == 3'd1 || f3 == 3'd2 || f3 == 3'd4 || f3 == 3'd5) begin
+				g_legal = 1; g_ld = 1; g_u1 = 1; g_ud = (r != 0);
+				g_imm = {{20{w[31]}}, w[31:20]};
+			end
+			7'b0100011: if (f3 == 3'd0 || f3 == 3'd1 || f3 == 3'd2) begin
+				g_legal = 1; g_st = 1; g_u1 = 1; g_u2 = 1;
+				g_imm = {{20{w[31]}}, w[31:25], w[11:7]};
+			end
+			7'b0010011: if (!(f3 == 3'd1 && f7 != 7'h00) && !(f3 == 3'd5 && f7 != 7'h00 && f7 != 7'h20)) begin
+				g_legal = 1; g_alu = 1; g_u1 = 1; g_ud = (r != 0); g_bimm = 1;
+				g_imm = {{20{w[31]}}, w[31:20]};
+				case (f3)
+				3'd0: g_aop = 4'd0;
+				3'd1: g_aop = 4'd2;
+				3'd2: g_aop = 4'd3;
+				3'd3: g_aop = 4'd4;
+				3'd4: g_aop = 4'd5;
+				3'd5: g_aop = f7[5] ? 4'd7 : 4'd6;
+				3'd6: g_aop = 4'd8;
+				3'd7: g_aop = 4'd9;
+				endcase
+			end
+			7'b0110011: if (f7 == 7'h01) begin
+				g_legal = 1; g_m = 1; g_u1 = 1; g_u2 = 1; g_ud = (r != 0); g_div = f3[2];
+			end else if (f7 == 7'h00 || (f7 == 7'h20 && (f3 == 3'd0 || f3 == 3'd5))) begin
+				g_legal = 1; g_alu = 1; g_u1 = 1; g_u2 = 1; g_ud = (r != 0);
+				case (f3)
+				3'd0: g_aop = f7[5] ? 4'd1 : 4'd0;
+				3'd1: g_aop = 4'd2;
+				3'd2: g_aop = 4'd3;
+				3'd3: g_aop = 4'd4;
+				3'd4: g_aop = 4'd5;
+				3'd5: g_aop = f7[5] ? 4'd7 : 4'd6;
+				3'd6: g_aop = 4'd8;
+				3'd7: g_aop = 4'd9;
+				endcase
+			end
+			7'b0001111: if (f3 == 3'd0 || f3 == 3'd1) begin
+				g_legal = 1; g_fence = 1;
+			end
+			7'b1110011: begin
+				if (w == 32'h3020_0073) begin g_legal = 1; g_mret = 1; end
+				else if (w == 32'h1050_0073) begin g_legal = 1; g_wfi = 1; end
+			end
+			default: ;
+			endcase
+		end
+	endtask
+
 	task check_one;
 		input [31:0] w;
 		begin
 			inst = w;
+			ref_decode(w);
 			#1;
 			checked = checked + 1;
 			if (illegal)
@@ -77,54 +156,27 @@ module atg_cpu_dec_tb;
 			else
 				legal_cnt = legal_cnt + 1;
 
-			/* Mutual exclusion of class flags */
 			class_sum = is_alu + is_load + is_store + is_branch + is_jal +
 				is_jalr + is_muldiv + is_fence + is_mret + is_wfi + is_csr + illegal;
-			if (class_sum != 1) begin
-				$display("FAIL mutex inst=%h sum=%0d", w, class_sum);
+			if (class_sum != 1 || is_csr !== 1'b0) begin
+				$display("FAIL mutex inst=%h sum=%0d csr=%b", w, class_sum, is_csr);
 				errors = errors + 1;
 			end
-			if (is_csr !== 1'b0) begin
-				$display("FAIL is_csr inst=%h", w);
+			if ((!illegal) !== g_legal || is_alu !== g_alu || is_load !== g_ld ||
+			    is_store !== g_st || is_branch !== g_br || is_jal !== g_jal ||
+			    is_jalr !== g_jalr || is_muldiv !== g_m || is_fence !== g_fence ||
+			    is_mret !== g_mret || is_wfi !== g_wfi ||
+			    use_rs1 !== g_u1 || use_rs2 !== g_u2 || use_rd !== g_ud ||
+			    is_div !== g_div) begin
+				$display("FAIL cls inst=%h dec_leg=%b want=%b", w, !illegal, g_legal);
 				errors = errors + 1;
 			end
-
-			/* Compare against existing core's combinational decode */
-			if ((!illegal) !== ref_core.d_legal ||
-			    is_load !== ref_core.d_is_ld ||
-			    is_store !== ref_core.d_is_st ||
-			    is_branch !== ref_core.d_is_br ||
-			    is_jal !== ref_core.d_is_jal ||
-			    is_jalr !== ref_core.d_is_jalr ||
-			    is_muldiv !== ref_core.d_is_m ||
-			    is_fence !== ref_core.d_is_fence ||
-			    is_mret !== ref_core.d_is_mret ||
-			    is_wfi !== ref_core.d_is_wfi ||
-			    use_rd !== (ref_core.d_has_rd && (w[11:7] != 5'd0))) begin
-				$display("FAIL core_cmp inst=%h dec_leg=%b ref_leg=%b",
-					w, !illegal, ref_core.d_legal);
-				errors = errors + 1;
-			end
-			if (!illegal) begin
-				if (is_alu !== ref_core.d_is_alu ||
-				    alu_a_pc !== ref_core.d_is_auipc ||
-				    alu_b_imm !== ref_core.d_alu_b_sel_imm ||
-				    (is_alu && alu_op !== ref_core.d_alu_op)) begin
-					$display("FAIL alu_cmp inst=%h dec_op=%0d ref_op=%0d",
-						w, alu_op, ref_core.d_alu_op);
-					errors = errors + 1;
-				end
-`ifdef SYNTH_KINTEX_ULTRASCALE
-				if ((is_alu || is_load || is_store || is_branch || is_jal || is_jalr) &&
-				    (imm !== ref_core.d_imm_e)) begin
-					$display("FAIL imm_cmp inst=%h dec=%h ref=%h",
-						w, imm, ref_core.d_imm_e);
-					errors = errors + 1;
-				end
-`endif
-			end else begin
-				if (use_rs1 || use_rs2 || use_rd || is_div) begin
-					$display("FAIL illegal_flags inst=%h", w);
+			if (g_legal) begin
+				if (alu_a_pc !== g_apc || alu_b_imm !== g_bimm ||
+				    (g_alu && alu_op !== g_aop) ||
+				    ((g_bimm || g_ld || g_st || g_br || g_jal || g_jalr) && imm !== g_imm)) begin
+					$display("FAIL detail inst=%h aop=%0d/%0d imm=%h/%h",
+						w, alu_op, g_aop, imm, g_imm);
 					errors = errors + 1;
 				end
 			end
@@ -134,36 +186,20 @@ module atg_cpu_dec_tb;
 	initial begin
 		if ($value$plusargs("seed=%d", seed))
 			;
-		rst_n = 1'b0;
-		#10;
-
-		/* 1. Exhaustive sweep of all 131,072 (opcode, funct3, funct7) triples with zero rs1/rs2/rd. */
-		for (opc_i = 0; opc_i < 128; opc_i = opc_i + 1) begin
-			for (f3_i = 0; f3_i < 8; f3_i = f3_i + 1) begin
-				for (f7_i = 0; f7_i < 128; f7_i = f7_i + 1) begin
+		for (opc_i = 0; opc_i < 128; opc_i = opc_i + 1)
+			for (f3_i = 0; f3_i < 8; f3_i = f3_i + 1)
+				for (f7_i = 0; f7_i < 128; f7_i = f7_i + 1)
 					check_one({f7_i[6:0], 5'd0, 5'd0, f3_i[2:0], 5'd0, opc_i[6:0]});
-				end
-			end
-		end
-
-		/* 2. Exhaustive sweep with non-zero rs1/rs2/rd. */
-		for (opc_i = 0; opc_i < 128; opc_i = opc_i + 1) begin
-			for (f3_i = 0; f3_i < 8; f3_i = f3_i + 1) begin
-				for (f7_i = 0; f7_i < 128; f7_i = f7_i + 1) begin
+		for (opc_i = 0; opc_i < 128; opc_i = opc_i + 1)
+			for (f3_i = 0; f3_i < 8; f3_i = f3_i + 1)
+				for (f7_i = 0; f7_i < 128; f7_i = f7_i + 1)
 					check_one({f7_i[6:0], 5'd2, 5'd1, f3_i[2:0], 5'd3, opc_i[6:0]});
-				end
-			end
-		end
-
-		/* 3. Exact MRET/WFI and all single-bit flips around them. */
 		check_one(32'h3020_0073);
 		check_one(32'h1050_0073);
 		for (bit_i = 0; bit_i < 32; bit_i = bit_i + 1) begin
 			check_one(32'h3020_0073 ^ (32'd1 << bit_i));
 			check_one(32'h1050_0073 ^ (32'd1 << bit_i));
 		end
-
-		/* 4. 100,000 random 32-bit instructions. */
 		for (k = 0; k < 100000; k = k + 1)
 			check_one($random(seed));
 

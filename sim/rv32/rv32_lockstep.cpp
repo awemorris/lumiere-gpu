@@ -2,10 +2,11 @@
 // Copyright (C) 2026 Awe Morris
 // SPDX-License-Identifier: Zlib
 
-// Lockstep driver running randomized RV32IM stress programs (>1M instructions)
-// and all fault programs against Rv32Iss via the stage-agnostic RetireEvent
-// interface, overlaying random stop/resume, interrupts, WFI, UOP_FIFO full
-// stalls, and concurrent AMB DMA transfers.
+// Lockstep driver running randomized RV32IM stress programs (>=10M instructions)
+// and all fault programs against Rv32Iss (set_unmapped_fault(true)) via the
+// stage-agnostic RetireEvent interface, overlaying random stop/resume,
+// interrupts, WFI, UOP_FIFO full stalls, and concurrent AMB DMA transfers,
+// while checking all pipeline invariant assertions on every cycle.
 
 #include <array>
 #include <cstdint>
@@ -35,6 +36,13 @@ struct AmbPending {
     int      delay = 0;
 };
 
+struct AssertStats {
+    uint64_t hits_st_late_w     = 0;
+    uint64_t hits_md_start      = 0;
+    uint64_t hits_win_ld_stall  = 0;
+    uint64_t hits_proviso_stall = 0;
+};
+
 struct DutSim {
     Vrv32_core_wrap top;
     uint64_t cycle = 0;
@@ -59,6 +67,9 @@ struct DutSim {
         top.tb_ld_imem = 0;
         top.tb_ld_addr = 0;
         top.tb_ld_wdata = 0;
+        top.tb_st_we = 0;
+        top.tb_st_idx = 0;
+        top.tb_st_wdata = 0;
         top.v_valid = 0;
         top.v_addr = 0x00400000u;
         top.v_dwords = 8;
@@ -86,12 +97,49 @@ struct DutSim {
         cycle++;
     }
 
+    bool check_assertions(AssertStats& as, std::string* err) const {
+        if (top.assert_st_late_stall) {
+            if (err) *err = "ASSERTION FAILED: x_st_late_w store stalled in X";
+            return false;
+        }
+        if (top.assert_w_overlap) {
+            if (err) *err = "ASSERTION FAILED: two instructions overlapped in W (w_valid && md_wb)";
+            return false;
+        }
+        if (top.assert_md_start_multi) {
+            if (err) *err = "ASSERTION FAILED: md_start pulsed more than once or during stall";
+            return false;
+        }
+        if (top.assert_wq_dbl_enter) {
+            if (err) *err = "ASSERTION FAILED: single M1 window load entered wq twice";
+            return false;
+        }
+        if (top.assert_m2_state_col) {
+            if (err) *err = "ASSERTION FAILED: wq_ld_s2 collided with ld_m2_state_r";
+            return false;
+        }
+        if (top.hit_st_late_w)     as.hits_st_late_w++;
+        if (top.hit_md_start)      as.hits_md_start++;
+        if (top.hit_win_ld_stall)  as.hits_win_ld_stall++;
+        if (top.hit_proviso_stall) as.hits_proviso_stall++;
+        return true;
+    }
+
     void load_program(const rv32::GeneratedProgram& prog) {
         amb_q.clear();
         init_signals();
         for (int i = 0; i < 4; ++i) tick();
         top.mem_rst_n = 1;
         top.eval();
+
+        // Seed real atg_cp_state[0..767] with deterministic words
+        top.tb_st_we = 1;
+        for (uint32_t i = 0; i < 768u; ++i) {
+            top.tb_st_idx   = i;
+            top.tb_st_wdata = 0x5A000000u ^ (i * 0x00010001u);
+            tick();
+        }
+        top.tb_st_we = 0;
 
         top.tb_ld_en = 1;
         top.tb_ld_we = 1;
@@ -115,7 +163,6 @@ struct DutSim {
         top.eval();
     }
 
-    // Drive AMB response and req_ready BEFORE eval()/sample.
     void drive_amb_inputs(std::mt19937& rng) {
         top.rsp_valid = 0;
         if (!amb_q.empty()) {
@@ -136,7 +183,6 @@ struct DutSim {
         top.req_ready = ((rng() & 3u) != 0u) ? 1 : 0;
     }
 
-    // Capture AMB request accepted on THIS clock edge (after eval(), before tick()).
     void sample_amb_req(std::mt19937& rng) {
         if (top.req_valid && top.req_ready) {
             uint32_t idx = (top.req_line >= AMB_BASE_LINE)
@@ -180,7 +226,8 @@ struct DutSim {
 };
 
 static bool run_stress_session(DutSim& sim, rv32::Rv32Iss& iss, rv32::CovCounters& cov,
-                               uint32_t seed, uint64_t target_insts, std::string* err) {
+                               AssertStats& as, uint32_t seed, uint64_t target_insts,
+                               std::string* err) {
     rv32::GeneratedProgram prog = rv32::generate_stress_program(seed, 650);
     sim.load_program(prog);
     iss.reset(0);
@@ -192,7 +239,7 @@ static bool run_stress_session(DutSim& sim, rv32::Rv32Iss& iss, rv32::CovCounter
 
     std::mt19937 rng(seed ^ 0x13579BDFu);
     uint64_t start_ret = chk.retired();
-    uint64_t cyc_budget = target_insts * 40u + 200000u;
+    uint64_t cyc_budget = target_insts * 20u + 200000u;
     uint64_t cyc_done = 0;
 
     int fw_stall_cnt = 0;
@@ -201,9 +248,9 @@ static bool run_stress_session(DutSim& sim, rv32::Rv32Iss& iss, rv32::CovCounter
     int irq_cooldown = 80;
     bool prev_win_stall = false;
     uint64_t stall_cyc_since_ret = 0;
+    uint32_t last_state_idx = 0;
 
     while ((chk.retired() - start_ret) < target_insts && cyc_done < cyc_budget) {
-        // 1. Drive all combinational inputs for this clock edge
         if (fw_stall_cnt > 0) {
             sim.top.fw_ready = 0;
             fw_stall_cnt--;
@@ -236,7 +283,8 @@ static bool run_stress_session(DutSim& sim, rv32::Rv32Iss& iss, rv32::CovCounter
         sim.drive_amb_inputs(rng);
         sim.top.eval();
 
-        // 2. Sample all handshakes and retire events with final pre-posedge values
+        if (!sim.check_assertions(as, err)) return false;
+
         if (run_stop_cnt > 0) {
             if (sim.top.core_stopped) {
                 run_stop_cnt--;
@@ -260,6 +308,23 @@ static bool run_stress_session(DutSim& sim, rv32::Rv32Iss& iss, rv32::CovCounter
             wop.be    = sim.top.win_bus_be;
             wop.rdata = sim.top.win_bus_rdata;
             wop.cycle = sim.cycle;
+            // Independently verify real 3-cycle KU atg_cp_state STATE_DATA readback!
+            uint32_t widx = (wop.addr >> 2) & 0x3Fu;
+            if (wop.write && widx == 0x07u) {
+                last_state_idx = wop.wdata & 0x3FFu;
+            } else if (!wop.write && widx == 0x08u && last_state_idx < 768u) {
+                uint32_t want = 0x5A000000u ^ (last_state_idx * 0x00010001u);
+                if (wop.rdata != want) {
+                    if (err) {
+                        char buf[160];
+                        std::snprintf(buf, sizeof(buf),
+                                      "STATE_DATA mismatch idx=%u: got %08x want %08x cyc=%llu",
+                                      last_state_idx, wop.rdata, want, (unsigned long long)sim.cycle);
+                        *err = buf;
+                    }
+                    return false;
+                }
+            }
             chk.observe_win_bus(wop);
         }
         if (sim.top.dma_dmem_wr_v) {
@@ -292,7 +357,6 @@ static bool run_stress_session(DutSim& sim, rv32::Rv32Iss& iss, rv32::CovCounter
             stall_cyc_since_ret++;
         }
 
-        // 3. Advance clock
         sim.tick();
         cyc_done++;
     }
@@ -302,7 +366,6 @@ static bool run_stress_session(DutSim& sim, rv32::Rv32Iss& iss, rv32::CovCounter
         return false;
     }
 
-    // Stop core cleanly and drain any in-flight instruction and UOP FIFO entries
     for (int d = 0; d < 200; ++d) {
         sim.top.run = 0;
         sim.top.fw_ready = 1;
@@ -310,6 +373,7 @@ static bool run_stress_session(DutSim& sim, rv32::Rv32Iss& iss, rv32::CovCounter
         sim.drive_amb_inputs(rng);
         sim.top.eval();
 
+        if (!sim.check_assertions(as, err)) return false;
         sim.sample_amb_req(rng);
         if (sim.top.win_bus_v) {
             rv32::WinBusOp wop{sim.top.win_bus_wr != 0, sim.top.win_bus_addr,
@@ -337,8 +401,8 @@ static bool run_stress_session(DutSim& sim, rv32::Rv32Iss& iss, rv32::CovCounter
 }
 
 static bool run_fault_case(DutSim& sim, rv32::Rv32Iss& iss, rv32::CovCounters& cov,
-                           rv32::FaultKind kind, uint32_t seed, uint64_t* retired_out,
-                           std::string* err) {
+                           AssertStats& as, rv32::FaultKind kind, uint32_t seed,
+                           uint64_t* retired_out, std::string* err) {
     rv32::GeneratedProgram prog = rv32::generate_fault_program(kind, seed);
     sim.load_program(prog);
     iss.reset(0);
@@ -359,6 +423,8 @@ static bool run_fault_case(DutSim& sim, rv32::Rv32Iss& iss, rv32::CovCounters& c
         sim.top.fence_ev = 0;
         sim.top.fw_ready = 1;
         sim.top.eval();
+
+        if (!sim.check_assertions(as, err)) return false;
 
         if (sim.top.win_bus_v) {
             rv32::WinBusOp wop{sim.top.win_bus_wr != 0, sim.top.win_bus_addr,
@@ -395,6 +461,7 @@ static bool run_fault_case(DutSim& sim, rv32::Rv32Iss& iss, rv32::CovCounters& c
     for (int post = 0; post < 30; ++post) {
         sim.top.run = 1;
         sim.top.eval();
+        if (!sim.check_assertions(as, err)) return false;
         if (sim.top.core_fault) {
             if (saw_pin_fault) {
                 if (err) *err = "core_fault pulsed more than once";
@@ -437,10 +504,10 @@ static bool run_fault_case(DutSim& sim, rv32::Rv32Iss& iss, rv32::CovCounters& c
 int main(int argc, char** argv) {
     Verilated::commandArgs(argc, argv);
 
-    uint64_t total_target = 1050000;
+    uint64_t total_target = 10050000;
     uint32_t seed = 1;
     bool require_cov = false;
-    int sessions = 4;
+    int sessions = 8;
 
     for (int i = 1; i < argc; ++i) {
         if (std::strncmp(argv[i], "--insts=", 8) == 0)
@@ -456,15 +523,16 @@ int main(int argc, char** argv) {
 
     DutSim sim;
     rv32::Rv32Iss iss;
-    iss.set_unmapped_fault(false);
+    iss.set_unmapped_fault(true);
     rv32::CovCounters cov;
+    AssertStats as;
 
     std::string err;
     uint64_t per_session = (total_target + static_cast<uint64_t>(sessions) - 1u) / static_cast<uint64_t>(sessions);
     uint64_t total_retired = 0;
 
     for (int s = 0; s < sessions; ++s) {
-        if (!run_stress_session(sim, iss, cov, seed + static_cast<uint32_t>(s) * 101u, per_session, &err)) {
+        if (!run_stress_session(sim, iss, cov, as, seed + static_cast<uint32_t>(s) * 101u, per_session, &err)) {
             std::printf("FAIL rv32_lockstep (stress session %d): %s\n", s, err.c_str());
             return 1;
         }
@@ -476,7 +544,7 @@ int main(int argc, char** argv) {
     for (int fk = 0; fk < rv32::FK_COUNT; ++fk) {
         for (int rep = 0; rep < 2; ++rep) {
             uint32_t fseed = seed + 10000u + static_cast<uint32_t>(fk * 37 + rep * 7);
-            if (!run_fault_case(sim, iss, cov, static_cast<rv32::FaultKind>(fk), fseed,
+            if (!run_fault_case(sim, iss, cov, as, static_cast<rv32::FaultKind>(fk), fseed,
                                 &fault_prefix_retired, &err)) {
                 std::printf("FAIL rv32_lockstep (fault %s rep %d): %s\n",
                             rv32::fault_kind_name(static_cast<rv32::FaultKind>(fk)), rep, err.c_str());
@@ -489,10 +557,19 @@ int main(int argc, char** argv) {
     uint64_t grand_retired = total_retired + fault_prefix_retired;
     std::printf("info: retired=%llu fault_cases=%d total_cycles=%llu\n",
                 (unsigned long long)grand_retired, fault_runs, (unsigned long long)sim.cycle);
+    std::printf("info: assert_hits st_late_w=%llu md_start=%llu win_ld_stall=%llu proviso_stall=%llu\n",
+                (unsigned long long)as.hits_st_late_w,
+                (unsigned long long)as.hits_md_start,
+                (unsigned long long)as.hits_win_ld_stall,
+                (unsigned long long)as.hits_proviso_stall);
     cov.print_table();
 
     std::vector<std::string> zeros;
     int nzero = cov.count_zeros(&zeros);
+    if (as.hits_st_late_w == 0)     { nzero++; zeros.push_back("assert_hit_st_late_w"); }
+    if (as.hits_md_start == 0)      { nzero++; zeros.push_back("assert_hit_md_start"); }
+    if (as.hits_win_ld_stall == 0)  { nzero++; zeros.push_back("assert_hit_win_ld_stall"); }
+    if (as.hits_proviso_stall == 0) { nzero++; zeros.push_back("assert_hit_proviso_stall"); }
     std::printf("info: coverage_zero_bins=%d\n", nzero);
     if (nzero > 0) {
         for (const auto& z : zeros)
