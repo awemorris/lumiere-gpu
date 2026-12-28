@@ -107,10 +107,13 @@ static int ghci_ioctl_dev_query(struct drm_device *drm, void *data,
 	struct drm_ghci_dev_query *q = data;
 	struct drm_ghci_dev_info info;
 	const void *src;
+	u32 vendor;
+	u32 device;
 	u32 size;
 
 	switch (q->type) {
 	case DRM_GHCI_DEV_QUERY_INFO:
+		gdev->bus->identify(gdev, &vendor, &device);
 		info = (struct drm_ghci_dev_info) {
 			.ghci_version = gdev->version,
 			.boot_caps = gdev->boot_caps,
@@ -123,8 +126,8 @@ static int ghci_ioctl_dev_query(struct drm_device *drm, void *data,
 						DRM_GHCI_ADDRESS_MMU :
 						DRM_GHCI_ADDRESS_FLAT,
 			.protection = ghci_protection(gdev),
-			.pci_vendor = gdev->pdev->vendor,
-			.pci_device = gdev->pdev->device,
+			.pci_vendor = vendor,
+			.pci_device = device,
 			.flags = (gdev->polled ? 0 : DRM_GHCI_DEV_INFO_IRQ) |
 				 (gdev->has_display ?
 					  DRM_GHCI_DEV_INFO_DISPLAY : 0) |

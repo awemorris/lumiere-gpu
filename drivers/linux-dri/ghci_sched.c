@@ -10,6 +10,7 @@
  */
 
 #include <linux/slab.h>
+#include <linux/version.h>
 
 #include <drm/drm_print.h>
 
@@ -17,6 +18,13 @@
 
 #define GHCI_POLL_INTERVAL_NS	(500ULL * NSEC_PER_USEC)
 #define GHCI_JOB_TIMEOUT_MS	5000u
+
+/* What timedout_job returns for a hang it dealt with. */
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 17, 0)
+#define GHCI_SCHED_STAT_HANDLED	DRM_GPU_SCHED_STAT_RESET
+#else
+#define GHCI_SCHED_STAT_HANDLED	DRM_GPU_SCHED_STAT_NOMINAL
+#endif
 
 static const char *ghci_stub_get_driver_name(struct dma_fence *fence)
 {
@@ -413,7 +421,11 @@ static void ghci_recover_impl(struct ghci_device *gdev,
 	WRITE_ONCE(gdev->in_recovery, false);
 	if (READ_ONCE(gdev->running))
 		ghci_sched_resume_poll(gdev);
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 13, 0)
+	drm_sched_start(&gdev->sched, 0);
+#else
 	drm_sched_start(&gdev->sched);
+#endif
 	mutex_unlock(&gdev->reset_lock);
 }
 
@@ -456,12 +468,12 @@ static enum drm_gpu_sched_stat ghci_sched_timedout_job(struct drm_sched_job *sch
 		list_add(&sched_job->list, &gdev->sched.pending_list);
 		spin_unlock_irqrestore(&gdev->sched.job_list_lock, flags);
 		drm_sched_wqueue_start(&gdev->sched);
-		return DRM_GPU_SCHED_STAT_NOMINAL;
+		return GHCI_SCHED_STAT_HANDLED;
 	}
 
 	ghci_recover(gdev, sched_job);
 
-	return READ_ONCE(gdev->running) ? DRM_GPU_SCHED_STAT_NOMINAL :
+	return READ_ONCE(gdev->running) ? GHCI_SCHED_STAT_HANDLED :
 					  DRM_GPU_SCHED_STAT_ENODEV;
 }
 
@@ -812,8 +824,13 @@ int ghci_sched_init(struct ghci_device *gdev)
 	int ret;
 
 	INIT_WORK(&gdev->fault_work, ghci_fault_work_fn);
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 13, 0)
+	hrtimer_setup(&gdev->poll_timer, ghci_poll_timer_fn, CLOCK_MONOTONIC,
+		      HRTIMER_MODE_REL);
+#else
 	hrtimer_init(&gdev->poll_timer, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
 	gdev->poll_timer.function = ghci_poll_timer_fn;
+#endif
 
 	gdev->submit_wq = alloc_ordered_workqueue("ghci_sched", 0);
 	if (!gdev->submit_wq)

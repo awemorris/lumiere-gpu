@@ -262,18 +262,18 @@ static int ghci_set_dma_mask(struct ghci_device *gdev)
 
 	gdev->dma_bits = bits;
 
-	ret = dma_set_mask(&gdev->pdev->dev, DMA_BIT_MASK(bits));
+	ret = dma_set_mask(gdev->dev, DMA_BIT_MASK(bits));
 	if (ret)
 		return ret;
 
-	ret = dma_set_coherent_mask(&gdev->pdev->dev,
+	ret = dma_set_coherent_mask(gdev->dev,
 				    DMA_BIT_MASK(min(bits, 32u)));
 	if (ret)
 		return ret;
 
 	/* One buffer object is one run of bus addresses where the system
 	 * IOMMU can make it so. */
-	dma_set_max_seg_size(&gdev->pdev->dev, UINT_MAX);
+	dma_set_max_seg_size(gdev->dev, UINT_MAX);
 
 	return 0;
 }
@@ -311,7 +311,7 @@ static int ghci_reset(struct ghci_device *gdev)
  */
 static void ghci_free_memory(struct ghci_device *gdev)
 {
-	struct device *dev = &gdev->pdev->dev;
+	struct device *dev = gdev->dev;
 
 	ghci_pt_free_all(gdev);
 
@@ -388,7 +388,7 @@ static bool ghci_host_dma_in_range(const struct ghci_device *gdev,
 
 static int ghci_alloc_memory(struct ghci_device *gdev)
 {
-	struct device *dev = &gdev->pdev->dev;
+	struct device *dev = gdev->dev;
 
 	BUILD_BUG_ON(GHCI_CAPS_V11_MAX_BUF_BYTES > PAGE_SIZE);
 
@@ -564,7 +564,7 @@ static int ghci_cp_run(struct ghci_device *gdev)
 	 * (ghci.md 15.2); enable bus mastering before starting CPFW so
 	 * firmware boot initialization can access DMA memory if required. */
 	WRITE_ONCE(gdev->hw_configured, true);
-	pci_set_master(gdev->pdev);
+	ghci_set_master(gdev, true);
 	wmb();
 
 	ret = ghci_hw_start_cpfw(gdev);
@@ -572,7 +572,7 @@ static int ghci_cp_run(struct ghci_device *gdev)
 		/* reset the device so CPFW_CTRL.RUN and PROT_TABLE_LO.ENABLE
 		 * do not remain active pointing at soon-to-be-freed memory. */
 		ghci_write(gdev, GHCI_REG_IRQ_ENABLE, 0);
-		pci_clear_master(gdev->pdev);
+		ghci_set_master(gdev, false);
 		WRITE_ONCE(gdev->running, false);
 		if (!ghci_reset(gdev)) {
 			ghci_write(gdev, GHCI_REG_CTRL, 0);
@@ -628,7 +628,7 @@ static bool ghci_cp_stop(struct ghci_device *gdev)
 	}
 
 	ghci_write(gdev, GHCI_REG_CTRL, 0);
-	pci_clear_master(gdev->pdev);
+	ghci_set_master(gdev, false);
 	WRITE_ONCE(gdev->running, false);
 	if (stopped) {
 		gdev->reset_failed = false;
@@ -799,7 +799,7 @@ u32 ghci_protection(const struct ghci_device *gdev)
 	if (ghci_has_prot(gdev))
 		return DRM_GHCI_PROTECTION_PROT;
 
-	if (device_iommu_mapped(&gdev->pdev->dev))
+	if (device_iommu_mapped(gdev->dev))
 		return DRM_GHCI_PROTECTION_IOMMU;
 
 	return DRM_GHCI_PROTECTION_NONE;

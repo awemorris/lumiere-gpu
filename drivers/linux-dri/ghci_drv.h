@@ -8,19 +8,23 @@
  * ghci_drv.h: the Linux DRM driver for GHCI 1.0 GPUs (ghci.md).  The
  * driver owns the one command ring (ghci.md 6) and gives user space buffer
  * objects, VMs and job submission through include/uapi/drm/ghci_drm.h.
+ * The bus that holds the GPU (PCI in ghci_pci.c, the device tree in
+ * ghci_platform.c) is reached through struct ghci_bus_ops.
  */
 
 #ifndef GHCI_DRV_H
 #define GHCI_DRV_H
 
 #include <linux/debugfs.h>
+#include <linux/device.h>
 #include <linux/dma-fence.h>
+#include <linux/dma-mapping.h>
 #include <linux/hrtimer.h>
+#include <linux/interrupt.h>
 #include <linux/io.h>
 #include <linux/kref.h>
 #include <linux/list.h>
 #include <linux/mutex.h>
-#include <linux/pci.h>
 #include <linux/rbtree.h>
 #include <linux/spinlock.h>
 #include <linux/wait.h>
@@ -74,6 +78,17 @@
 #define GHCI_MAX_VM_INLINE_BYTES	(4u << 20)
 
 struct ghci_vm;
+struct ghci_device;
+
+/* What differs between the buses a GPU sits on. */
+struct ghci_bus_ops {
+	/* Turns bus mastering on or off; NULL where the bus has no switch. */
+	void (*set_master)(struct ghci_device *gdev, bool on);
+	/* Resets the GPU before its first access; may be NULL. */
+	int (*reset)(struct ghci_device *gdev);
+	/* The PCI IDs user space is told, zero where the bus has none. */
+	void (*identify)(struct ghci_device *gdev, u32 *vendor, u32 *device);
+};
 
 struct ghci_hw_fence {
 	struct dma_fence base;
@@ -85,7 +100,8 @@ struct ghci_hw_fence {
 
 struct ghci_device {
 	struct drm_device drm;
-	struct pci_dev *pdev;
+	struct device *dev;
+	const struct ghci_bus_ops *bus;
 	void __iomem *mmio;
 
 	/* From the register window, before the ring runs. */
@@ -370,6 +386,12 @@ static inline void ghci_write(struct ghci_device *gdev, u32 reg, u32 value)
 	writel(value, gdev->mmio + reg);
 }
 
+static inline void ghci_set_master(struct ghci_device *gdev, bool on)
+{
+	if (gdev->bus->set_master)
+		gdev->bus->set_master(gdev, on);
+}
+
 static inline bool ghci_has_walker(const struct ghci_device *gdev)
 {
 	return !!(gdev->boot_caps & GHCI_BOOT_CAP_MMU);
@@ -482,6 +504,45 @@ static inline bool ghci_flat_span_valid(const struct ghci_device *gdev,
 
 /* ghci_drv.c */
 extern bool ghci_allow_unsafe_flat;
+extern bool ghci_poll;
+/*
+ * irq is the interrupt line, or the error of the bus that found none, with
+ * which the GPU is polled.
+ */
+int ghci_device_probe(struct device *dev, void __iomem *mmio, int irq,
+		      const struct ghci_bus_ops *bus);
+void ghci_device_remove(struct device *dev);
+void ghci_device_shutdown(struct device *dev);
+
+/* ghci_pci.c */
+#ifdef CONFIG_PCI
+int ghci_pci_register(void);
+void ghci_pci_unregister(void);
+#else
+static inline int ghci_pci_register(void)
+{
+	return 0;
+}
+
+static inline void ghci_pci_unregister(void)
+{
+}
+#endif
+
+/* ghci_platform.c */
+#ifdef CONFIG_OF
+int ghci_platform_register(void);
+void ghci_platform_unregister(void);
+#else
+static inline int ghci_platform_register(void)
+{
+	return 0;
+}
+
+static inline void ghci_platform_unregister(void)
+{
+}
+#endif
 
 /* ghci_hw.c */
 int ghci_hw_init(struct ghci_device *gdev);
