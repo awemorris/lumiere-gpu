@@ -307,6 +307,7 @@ module atg_fmt_model_tb;
 		.HAS_BC(1), .HAS_ETC(1), .ENABLE_ASTC(1), .ENABLE_ASTC_HDR(1),
 		.ENABLE_SAMPLER_MINMAX(1), .ENABLE_SAMPLER_YCBCR(1), .HAS_FMT_SRGB(1),
 		.HAS_FMT_RGB565(1), .HAS_D16(1), .HAS_D24S8(1), .HAS_D32F(1), .HAS_STENCIL(1),
+		.HAS_D32S8(1), .HAS_S8(1),
 		.HAS_FBLEND(1), .HAS_ROP_PACK(1), .ENABLE_TEXEL_BUFFER(1),
 		.ENABLE_OPT_STORAGE_IMAGE(1), .DC_FIXED_VGA(0)
 	) u_cap_all (.clk(clk), .rst_n(rst_n), .r_idx(cidx), .r_data(cap_all), .fmt_idx(8'd0));
