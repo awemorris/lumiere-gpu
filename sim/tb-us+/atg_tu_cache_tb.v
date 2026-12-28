@@ -509,24 +509,353 @@ module atg_tu_cache_run #(
 	end
 endmodule
 
+module atg_tu_cache_run_onetap #(
+	parameter ADDR_W = 40,
+	parameter LINE_BYTES = 64,
+	parameter LINE_SHIFT = 6,
+	parameter TC_BYTES = 2048,
+	parameter SEED = 13
+) (
+	input wire clk,
+	input wire rst_n,
+	output reg done,
+	output reg [31:0] errs
+);
+	localparam LB = LINE_BYTES * 8;
+
+	reg inv = 1'b0;
+	reg ta_valid = 1'b0;
+	reg [511:0] ta_addr = 0;
+	reg [31:0] ta_base_hi = 0;
+	reg [15:0] ta_addr_cy = 0;
+	reg [15:0] ta_tbuf_hi = 0;
+	reg [15:0] ta_bord = 0;
+	reg [127:0] ta_wts = 0;
+	reg [15:0] ta_tag = 0;
+	reg [3:0] ta_mask = 0;
+	reg [49:0] ta_ctl = 0;
+	reg [127:0] ta_value = 0;
+	reg ta_last = 1'b0;
+	reg tc_ready = 1'b0;
+	wire ta_ready, tc_valid, tc_last, cache_busy;
+	wire [511:0] tc_texels;
+	wire [15:0] tc_bord;
+	wire [31:0] tc_lo;
+	wire [127:0] tc_wts;
+	wire [15:0] tc_tag;
+	wire [3:0] tc_mask;
+	wire [49:0] tc_ctl;
+	wire [127:0] tc_value;
+	wire req_valid, req_write;
+	reg req_ready = 1'b0;
+	wire [ADDR_W-LINE_SHIFT-1:0] req_line;
+	wire [LINE_BYTES-1:0] req_be;
+	wire [LB-1:0] req_wdata;
+	wire [7:0] req_tag;
+	reg [7:0] rsp_tag = 0;
+	reg rsp_valid = 1'b0;
+	reg rsp_error = 1'b0;
+	reg [LB-1:0] rsp_rdata = 0;
+
+	atg_tu_cache #(
+		.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
+		.TC_BYTES(TC_BYTES), .NBANKS(4), .ONE_TAP(1)
+	) dut (
+		.clk(clk), .rst_n(rst_n), .sess_abort(1'b0), .inv(inv), .cache_busy(cache_busy),
+		.ta_valid(ta_valid), .ta_ready(ta_ready), .ta_addr(ta_addr), .ta_base_hi(ta_base_hi),
+		.ta_addr_cy(ta_addr_cy), .ta_tbuf_hi(ta_tbuf_hi), .ta_bord(ta_bord),
+		.ta_wts(ta_wts), .ta_tag(ta_tag), .ta_mask(ta_mask), .ta_ctl(ta_ctl), .ta_value(ta_value),
+		.ta_last(ta_last), .tc_valid(tc_valid), .tc_ready(tc_ready), .tc_texels(tc_texels),
+		.tc_bord(tc_bord), .tc_lo(tc_lo), .tc_wts(tc_wts), .tc_tag(tc_tag), .tc_mask(tc_mask),
+		.tc_ctl(tc_ctl), .tc_value(tc_value), .tc_last(tc_last),
+		.req_valid(req_valid), .req_ready(req_ready), .req_write(req_write),
+		.req_line(req_line), .req_be(req_be), .req_wdata(req_wdata), .req_tag(req_tag),
+		.rsp_valid(rsp_valid), .rsp_write(1'b0), .rsp_tag(rsp_tag), .rsp_rdata(rsp_rdata),
+		.rsp_error(rsp_error)
+	);
+
+	integer seed = SEED;
+	integer nreq = 0;
+	reg [31:0] gen = 0;
+
+	function [31:0] memword;
+		input [ADDR_W-1:0] a;
+		input [31:0] g;
+		memword = (a[31:2] * 32'h9E3779B1) ^ ({24'd0, a[ADDR_W-1:32]} * 32'h85EBCA6B) ^
+			(a[31:0] < 32'h1000 ? g * 32'h01000193 : 32'd0);
+	endfunction
+
+	localparam MQ_DEPTH = 16;
+	reg [LB-1:0] mq_data [0:MQ_DEPTH-1];
+	reg [7:0]    mq_tag  [0:MQ_DEPTH-1];
+	reg          mq_err  [0:MQ_DEPTH-1];
+	integer      mq_due  [0:MQ_DEPTH-1];
+	integer      mq_head = 0, mq_tail = 0, mq_cnt = 0, now = 0;
+	reg [ADDR_W-1:0] la;
+	reg [LB-1:0] line;
+	integer w;
+
+	always @(posedge clk) begin
+		now = now + 1;
+		rsp_valid <= 1'b0;
+		if (mq_cnt > 0 && mq_due[mq_head] <= now) begin
+			rsp_valid <= 1'b1;
+			rsp_rdata <= mq_data[mq_head];
+			rsp_tag   <= mq_tag[mq_head];
+			rsp_error <= mq_err[mq_head];
+			mq_head = (mq_head + 1) % MQ_DEPTH;
+			mq_cnt = mq_cnt - 1;
+		end
+		req_ready <= (mq_cnt < MQ_DEPTH) && (($random(seed) & 1) == 0);
+		if (req_valid && req_ready) begin
+			nreq = nreq + 1;
+			la = {req_line, {LINE_SHIFT{1'b0}}};
+			if (req_write)
+				$display("FAIL atg_tu_cache(one_tap): a write request");
+			for (w = 0; w < LINE_BYTES / 4; w = w + 1)
+				line[w*32 +: 32] = memword(la + w * 4, gen);
+			mq_data[mq_tail] = line;
+			mq_tag[mq_tail]  = req_tag;
+			mq_err[mq_tail]  = (la[31:20] == 12'h00E);
+			mq_due[mq_tail]  = now + ($random(seed) & 7) + 1;
+			mq_tail = (mq_tail + 1) % MQ_DEPTH;
+			mq_cnt = mq_cnt + 1;
+		end
+	end
+
+	reg [31:0] gen_seen;
+
+	function [31:0] braw;
+		input [49:0] ctl;
+		if (ctl[19])
+			braw = ctl[7:6] == 2'd2 ? 32'h0000FFFF : 32'd0;
+		else case ({ctl[8], ctl[1], ctl[7:6]})
+		4'b0001, 4'b0101: braw = 32'hFF000000;
+		4'b0010, 4'b0110: braw = 32'hFFFFFFFF;
+		4'b1010: braw = 32'h00FFFFFF;
+		4'b1110: braw = 32'h3F800000;
+		default: braw = 32'd0;
+		endcase
+	endfunction
+
+	function [31:0] texel;
+		input [ADDR_W-1:0] a;
+		input [49:0] ctl;
+		input [31:0] g;
+		reg [31:0] wd;
+		begin
+			wd = memword(a & ~{{(ADDR_W-2){1'b0}}, 2'b11}, g);
+			texel = ctl[24:23] == 2'd2 ? {24'd0, wd[a[1:0]*8 +: 8]} :
+				ctl[19] || ctl[24:23] == 2'd1 ? {16'd0, a[1] ? wd[31:16] : wd[15:0]} : wd;
+		end
+	endfunction
+
+	task quad;
+		input [511:0] addr;
+		input [31:0] bhi;
+		input [15:0] cy;
+		input [15:0] tbhi;
+		input [15:0] bord;
+		input [3:0] mask;
+		input [49:0] ctl;
+		output integer qerr;
+		reg [511:0] want;
+		reg [127:0] wts;
+		reg [15:0] tag;
+		reg [127:0] val;
+		reg last;
+		reg [ADDR_W-33:0] hi_a;
+		reg [ADDR_W-1:0] full_a;
+		integer l, n;
+		begin
+			qerr = 0;
+			wts = {$random(seed), $random(seed), $random(seed), $random(seed)};
+			tag = $random(seed);
+			val = {4{$random(seed)}};
+			last = $random(seed);
+			want = 512'd0;
+			for (l = 0; l < 4; l = l + 1) begin
+				hi_a = bhi[ADDR_W-33:0] + {{(ADDR_W-36){1'b0}}, tbhi[l*4 +: 4]} + cy[l*4];
+				full_a = {hi_a, addr[l*128 +: 32]};
+				if (mask[l] && !ctl[2] && bord[l*4])
+					want[l*128 +: 32] = braw(ctl);
+				else if (mask[l] && !ctl[2] && full_a[31:20] != 12'h00E)
+					want[l*128 +: 32] = texel(full_a, ctl, gen_seen);
+			end
+			while (($random(seed) & 3) == 0)
+				@(posedge clk);
+			ta_valid <= 1'b1;
+			ta_addr <= addr;
+			ta_base_hi <= bhi;
+			ta_addr_cy <= cy;
+			ta_tbuf_hi <= tbhi;
+			ta_bord <= bord;
+			ta_wts <= wts;
+			ta_tag <= tag;
+			ta_mask <= mask;
+			ta_ctl <= ctl;
+			ta_value <= val;
+			ta_last <= last;
+			@(posedge clk);
+			while (!ta_ready)
+				@(posedge clk);
+			ta_valid <= 1'b0;
+			ta_addr <= {16{$random(seed)}};
+			n = 0;
+			while (!tc_valid && n < 5000) begin
+				@(posedge clk);
+				n = n + 1;
+			end
+			while (($random(seed) & 3) == 0)
+				@(posedge clk);
+			for (l = 0; l < 16; l = l + 1)
+				if (tc_lo[2*l +: 2] !== addr[32*l +: 2])
+					qerr = 1;
+			if (!tc_valid || tc_texels !== want || tc_bord !== bord || tc_wts !== wts || tc_tag !== tag ||
+			    tc_mask !== mask || tc_ctl !== ctl || tc_value !== val || tc_last !== last) begin
+				qerr = 1;
+				$display("FAIL atg_tu_cache(one_tap): valid %b texels %h, want %h",
+					tc_valid, tc_texels, want);
+			end
+			tc_ready <= 1'b1;
+			@(posedge clk);
+			tc_ready <= 1'b0;
+		end
+	endtask
+
+	function [511:0] raddr_one;
+		input [31:0] span;
+		input [31:0] r0;
+		integer l;
+		reg [31:0] base, s0;
+		begin
+			base = r0 % span;
+			for (l = 0; l < 4; l = l + 1) begin
+				s0 = ((base + ($random(seed) & 32'hFF)) % span) & ~32'd3;
+				/* Mirror atg_tu_foot ONE_TAP=1 replication to slots 1-3 */
+				raddr_one[l*128 +: 128] = {4{s0}};
+			end
+		end
+	endfunction
+
+	integer i, k, e, n0;
+	reg [511:0] a;
+	reg [31:0] bhi;
+	reg [15:0] cy, tbhi, b;
+	reg [49:0] ctl;
+	initial begin
+		done = 1'b0;
+		errs = 0;
+		gen_seen = 0;
+		@(posedge rst_n);
+		repeat (2) @(posedge clk);
+
+		/* Hit and 40-bit address arithmetic (ta_base_hi + ta_tbuf_hi + ta_addr_cy) */
+		for (k = 0; k < 16; k = k + 1) begin
+			a = raddr_one(32'h1000, $random(seed));
+			bhi = {24'd0, k[3:0], 4'hA};
+			cy = {4{3'd0, k[0]}};
+			tbhi = {4{k[3:0]}};
+			ctl = k[1] ? 50'h000002 : 50'h000000;
+			quad(a, bhi, cy, tbhi, 16'd0, 4'hF, ctl, e);
+			errs = errs + e;
+			n0 = nreq;
+			for (i = 0; i < 2; i = i + 1) begin
+				quad(a, bhi, cy, tbhi, 16'd0, $random(seed), ctl, e);
+				errs = errs + e;
+			end
+			if (nreq != n0) begin
+				errs = errs + 1;
+				$display("FAIL atg_tu_cache(one_tap): %0d requests for cached quad", nreq - n0);
+			end
+		end
+
+		/* Misses, errors, 1/2/4-byte formats, RGB565, borders, nofetch */
+		for (k = 0; k < 200; k = k + 1) begin
+			a = raddr_one(32'h4000, $random(seed));
+			bhi = $random(seed);
+			cy = $random(seed);
+			tbhi = $random(seed);
+			b = 16'd0;
+			for (i = 0; i < 4; i = i + 1) begin
+				a[i*128 +: 2] = $random(seed);
+				if (($random(seed) & 3) == 0)
+					b[i*4 +: 4] = 4'hF;
+				if ((k % 7 == 3) && ($random(seed) & 1))
+					a[i*128 +: 128] = {4{32'h00E00000 | (a[i*128 +: 32] & 32'hFFFF)}};
+			end
+			/* ONE_TAP-legal ctl: bil=0 (ctl[0]=0), nsl=0 (ctl[26:25]=0) */
+			ctl = ($random(seed) & 50'h0000_0008_01C6);
+			case (k % 4)
+			0: ctl = ctl | 50'h0000_0080_0000;	/* 2-byte texel */
+			1: ctl = ctl | 50'h0000_0100_0000;	/* 1-byte texel */
+			2: ctl = ctl | 50'h0000_0008_0000;	/* RGB565 */
+			default: ;
+			endcase
+			quad(a, bhi, cy, tbhi, b, $random(seed), ctl, e);
+			errs = errs + e;
+		end
+
+		/* Invalidation and 4-way PLRU eviction on 2 KiB cache (8 sets, stride 512) */
+		begin : b_assoc_one
+			reg [31:0] l0, l1, l2, l3, l4;
+			inv <= 1'b1;
+			@(posedge clk);
+			inv <= 1'b0;
+			l0 = 32'h00001000;
+			l1 = 32'h00001200;
+			l2 = 32'h00001400;
+			l3 = 32'h00001600;
+			l4 = 32'h00001800;
+			quad({16{l0}}, 32'h5, 16'd0, 16'd0, 16'd0, 4'h1, 50'd0, e); errs = errs + e;
+			quad({16{l1}}, 32'h5, 16'd0, 16'd0, 16'd0, 4'h1, 50'd0, e); errs = errs + e;
+			quad({16{l2}}, 32'h5, 16'd0, 16'd0, 16'd0, 4'h1, 50'd0, e); errs = errs + e;
+			quad({16{l3}}, 32'h5, 16'd0, 16'd0, 16'd0, 4'h1, 50'd0, e); errs = errs + e;
+			n0 = nreq;
+			quad({16{l2}}, 32'h5, 16'd0, 16'd0, 16'd0, 4'h1, 50'd0, e); errs = errs + e;
+			quad({16{l0}}, 32'h5, 16'd0, 16'd0, 16'd0, 4'h1, 50'd0, e); errs = errs + e;
+			quad({16{l1}}, 32'h5, 16'd0, 16'd0, 16'd0, 4'h1, 50'd0, e); errs = errs + e;
+			if (nreq != n0) begin
+				errs = errs + 1;
+				$display("FAIL atg_tu_cache(one_tap): 4-way lines did not hit");
+			end
+			n0 = nreq;
+			quad({16{l4}}, 32'h5, 16'd0, 16'd0, 16'd0, 4'h1, 50'd0, e); errs = errs + e;
+			if (nreq != n0 + 1) begin
+				errs = errs + 1;
+				$display("FAIL atg_tu_cache(one_tap): 5th line did not miss");
+			end
+			n0 = nreq;
+			quad({16{l3}}, 32'h5, 16'd0, 16'd0, 16'd0, 4'h1, 50'd0, e); errs = errs + e;
+			if (nreq != n0 + 1) begin
+				errs = errs + 1;
+				$display("FAIL atg_tu_cache(one_tap): evicted l3 did not miss");
+			end
+		end
+		done = 1'b1;
+	end
+endmodule
+
 module atg_tu_cache_tb;
 	reg clk = 1'b0;
 	reg rst_n = 1'b0;
 	always #5 clk = !clk;
 
-	wire d32, d64;
-	wire [31:0] h32, m32, i32, b32, h64, m64, i64, b64, s32, s64, p32, p64, a32, a64, k32, k64;
+	wire d32, d64, d1;
+	wire [31:0] h32, m32, i32, b32, h64, m64, i64, b64, s32, s64, p32, p64, a32, a64, k32, k64, e1;
 	atg_tu_cache_run #(.LINE_BYTES(32), .LINE_SHIFT(5), .SEED(11)) r32 (
 		.clk(clk), .rst_n(rst_n), .done(d32), .e_hit(h32), .e_miss(m32), .e_inv(i32),
 		.e_border(b32), .e_h16(s32), .e_parts(p32), .e_assoc(a32), .e_bank(k32));
 	atg_tu_cache_run #(.LINE_BYTES(64), .LINE_SHIFT(6), .SEED(12)) r64 (
 		.clk(clk), .rst_n(rst_n), .done(d64), .e_hit(h64), .e_miss(m64), .e_inv(i64),
 		.e_border(b64), .e_h16(s64), .e_parts(p64), .e_assoc(a64), .e_bank(k64));
+	atg_tu_cache_run_onetap #(.ADDR_W(40), .LINE_BYTES(64), .LINE_SHIFT(6), .TC_BYTES(2048), .SEED(13)) r1 (
+		.clk(clk), .rst_n(rst_n), .done(d1), .errs(e1));
 
 	initial begin
 		repeat (3) @(posedge clk);
 		rst_n <= 1'b1;
-		wait (d32 && d64);
+		wait (d32 && d64 && d1);
 		if (h32 == 0 && h64 == 0)
 			$display("PASS atg_tu_cache.hit");
 		if (m32 == 0 && m64 == 0)
@@ -543,11 +872,13 @@ module atg_tu_cache_tb;
 			$display("PASS atg_tu_cache.assoc");
 		if (k32 == 0 && k64 == 0)
 			$display("PASS atg_tu_cache.bank");
-		if (h32 + h64 + m32 + m64 + i32 + i64 + b32 + b64 + s32 + s64 + p32 + p64 + a32 + a64 + k32 + k64 == 0)
+		if (e1 == 0)
+			$display("PASS atg_tu_cache.one_tap");
+		if (h32 + h64 + m32 + m64 + i32 + i64 + b32 + b64 + s32 + s64 + p32 + p64 + a32 + a64 + k32 + k64 + e1 == 0)
 			$display("PASS atg_tu_cache");
 		else
-			$display("FAIL atg_tu_cache: %0d %0d %0d %0d / %0d %0d %0d %0d / %0d %0d", h32, m32, i32, b32,
-				h64, m64, i64, b64, a32 + a64, k32 + k64);
+			$display("FAIL atg_tu_cache: %0d %0d %0d %0d / %0d %0d %0d %0d / %0d %0d / %0d", h32, m32, i32, b32,
+				h64, m64, i64, b64, a32 + a64, k32 + k64, e1);
 		$finish;
 	end
 

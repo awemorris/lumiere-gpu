@@ -19,7 +19,8 @@
 `default_nettype none
 
 module atg_cpu_alu #(
-	parameter NO_SHIFT = 0
+	parameter NO_SHIFT = 0,
+	parameter SHARED_ADDSUB = 0
 ) (
 	input wire [3:0] op,
 	input wire [31:0] a,
@@ -43,6 +44,7 @@ module atg_cpu_alu #(
 
 	wire [4:0] sh = b[4:0];
 
+`ifndef SYNTH_KINTEX_ULTRASCALE
 	/* Pure-Boolean 32-bit alternating AOI/OAI Kogge-Stone adder (<= 8 cmos3, zero + operators). */
 	function [32:0] fn_ks_add32;
 		input [31:0] a_in;
@@ -67,13 +69,40 @@ module atg_cpu_alu #(
 			fn_ks_add32 = {g5[31], sum_w};
 		end
 	endfunction
+`endif
 
+	wire [31:0] sum_w;
+	wire [31:0] diff_w;
+	wire        sum_co;
+	wire        diff_co;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	generate
+	if (SHARED_ADDSUB != 0) begin : g_addsub_ku
+		wire [31:0] addsub_w;
+		wire addsub_co;
+		wire alu_sub = (op != OP_ADD);
+		am_addsub #(.W(32)) u_addsub (
+			.a(a), .b(b), .sub(alu_sub), .s(addsub_w), .co(addsub_co)
+		);
+		assign sum_w   = addsub_w;
+		assign diff_w  = addsub_w;
+		assign sum_co  = addsub_co;
+		assign diff_co = addsub_co;
+	end else begin : g_add_sub_ku
+		wire diff_bo;
+		am_add #(.W(32)) u_add (.a(a), .b(b), .ci(1'b0), .s(sum_w), .co(sum_co));
+		am_sub #(.W(32)) u_sub (.a(a), .b(b), .bi(1'b0), .d(diff_w), .bo(diff_bo));
+		assign diff_co = ~diff_bo;
+	end
+	endgenerate
+`else
 	wire [32:0] sum_res  = fn_ks_add32(a,  b, 1'b0);
 	wire [32:0] diff_res = fn_ks_add32(a, ~b, 1'b1);
-	wire [31:0] sum_w    = sum_res[31:0];
-	wire [31:0] diff_w   = diff_res[31:0];
-	wire        sum_co   = sum_res[32];
-	wire        diff_co  = diff_res[32];
+	assign sum_w    = sum_res[31:0];
+	assign diff_w   = diff_res[31:0];
+	assign sum_co   = sum_res[32];
+	assign diff_co  = diff_res[32];
+`endif
 
 	wire op_add   = (op == OP_ADD);
 	wire op_sub   = (op == OP_SUB);
@@ -133,7 +162,7 @@ module atg_cpu_alu #(
 		y = ~(y_arith_n & ~y_fast);
 	end
 
-	wire unused_ok = &{1'b0, sum_co};
+	wire unused_ok = &{1'b0, sum_co, (SHARED_ADDSUB != 0)};
 endmodule
 
 `default_nettype wire

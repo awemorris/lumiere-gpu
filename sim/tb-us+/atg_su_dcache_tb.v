@@ -60,6 +60,97 @@ module atg_su_dcache_tb;
 		.rsp_error(m_rsp_error)
 	);
 
+	/* Board shape: ADDR_W=30, LINE_BYTES=64, LINE_SHIFT=6. */
+	localparam LB_B = 512;
+	reg binv = 1'b0;
+	reg bu_req_valid = 1'b0, bu_req_write = 1'b0;
+	reg [23:0] bu_req_line = 0;
+	reg [63:0] bu_req_be = 0;
+	reg [LB_B-1:0] bu_req_wdata = 0;
+	reg [7:0] bu_req_tag = 0;
+	wire bu_req_ready, bu_rsp_valid, bu_rsp_write, bu_rsp_error;
+	wire [7:0] bu_rsp_tag;
+	wire [LB_B-1:0] bu_rsp_rdata;
+	wire bm_req_valid, bm_req_ready, bm_req_write, bm_rsp_valid, bm_rsp_write, bm_rsp_error;
+	wire [23:0] bm_req_line;
+	wire [63:0] bm_req_be;
+	wire [LB_B-1:0] bm_req_wdata, bm_rsp_rdata;
+	wire [7:0] bm_req_tag, bm_rsp_tag;
+
+	atg_su_dcache #(.ADDR_W(30), .LINE_BYTES(64), .LINE_SHIFT(6)) dut_board (
+		.clk(clk), .rst_n(rst_n), .m_rsp_nocache(1'b0), .inv(binv),
+		.u_req_valid(bu_req_valid), .u_req_ready(bu_req_ready), .u_req_write(bu_req_write),
+		.u_req_line(bu_req_line), .u_req_be(bu_req_be), .u_req_wdata(bu_req_wdata),
+		.u_req_tag(bu_req_tag), .u_rsp_valid(bu_rsp_valid), .u_rsp_write(bu_rsp_write),
+		.u_rsp_tag(bu_rsp_tag), .u_rsp_rdata(bu_rsp_rdata), .u_rsp_error(bu_rsp_error),
+		.m_req_valid(bm_req_valid), .m_req_ready(bm_req_ready), .m_req_write(bm_req_write),
+		.m_req_line(bm_req_line), .m_req_be(bm_req_be), .m_req_wdata(bm_req_wdata),
+		.m_req_tag(bm_req_tag), .m_rsp_valid(bm_rsp_valid), .m_rsp_write(bm_rsp_write),
+		.m_rsp_tag(bm_rsp_tag), .m_rsp_rdata(bm_rsp_rdata), .m_rsp_error(bm_rsp_error)
+	);
+	amb_mem #(.ADDR_W(30), .LINE_BYTES(64), .LINE_SHIFT(6), .MEM_WORDS(1024), .ERR_BASE(32'h1000), .SEED(5)) mem_board (
+		.clk(clk), .rst_n(rst_n), .req_valid(bm_req_valid), .req_ready(bm_req_ready),
+		.req_write(bm_req_write), .req_line(bm_req_line), .req_be(bm_req_be),
+		.req_wdata(bm_req_wdata), .req_tag(bm_req_tag), .rsp_valid(bm_rsp_valid),
+		.rsp_write(bm_rsp_write), .rsp_tag(bm_rsp_tag), .rsp_rdata(bm_rsp_rdata),
+		.rsp_error(bm_rsp_error)
+	);
+	reg [31:0] shadow_b [0:1023];
+	integer bm_reqs = 0, err_b = 0;
+	always @(posedge clk)
+		if (bm_req_valid && bm_req_ready)
+			bm_reqs = bm_reqs + 1;
+	reg [LB_B-1:0] bgot;
+	task breq;
+		input wr;
+		input [23:0] line;
+		input [63:0] be;
+		input [LB_B-1:0] wd;
+		begin
+			@(negedge clk);
+			bu_req_valid = 1'b1;
+			bu_req_write = wr;
+			bu_req_line = line;
+			bu_req_be = be;
+			bu_req_wdata = wd;
+			bu_req_tag = $random(seed);
+			@(posedge clk);
+			while (!bu_req_ready) @(posedge clk);
+			@(negedge clk);
+			bu_req_valid = 1'b0;
+			n = 0;
+			while (!bu_rsp_valid) begin
+				@(negedge clk);
+				n = n + 1;
+				if (n > 100) begin
+					$display("FAIL atg_su_dcache.board: no response");
+					$finish;
+				end
+			end
+			bgot = bu_rsp_rdata;
+			if (bu_rsp_tag !== bu_req_tag || bu_rsp_write !== wr)
+				err_b = err_b + 1;
+			if (wr)
+				for (w = 0; w < 16; w = w + 1)
+					for (b = 0; b < 4; b = b + 1)
+						if (be[w * 4 + b] && line < 64)
+							shadow_b[line * 16 + w][b*8 +: 8] = wd[(w*32 + b*8) +: 8];
+		end
+	endtask
+	task bcheck_read;
+		input [23:0] line;
+		begin
+			breq(1'b0, line, 64'd0, 512'd0);
+			for (w = 0; w < 16; w = w + 1)
+				if (bgot[w*32 +: 32] !== shadow_b[line * 16 + w]) begin
+					if (err_b < 10)
+						$display("FAIL atg_su_dcache.board: line %0d word %0d %h want %h",
+							line, w, bgot[w*32 +: 32], shadow_b[line * 16 + w]);
+					err_b = err_b + 1;
+				end
+		end
+	endtask
+
 	reg [31:0] shadow [0:1023];
 	integer m_reqs;
 	always @(posedge clk)
@@ -141,6 +232,8 @@ module atg_su_dcache_tb;
 		for (i = 0; i < 1024; i = i + 1) begin
 			shadow[i] = $random(seed);
 			mem.poke(4 * i, shadow[i]);
+			shadow_b[i] = $random(seed);
+			mem_board.poke(4 * i, shadow_b[i]);
 		end
 		repeat (3) @(posedge clk);
 		rst_n = 1'b1;
@@ -193,10 +286,30 @@ module atg_su_dcache_tb;
 			inv = 1'b0;
 			check_read(ln, 2);
 		end
+		/* Board shape 64B line: hits, partial-byte write-through hits/misses, inv */
+		for (i = 0; i < 200; i = i + 1) begin
+			ln = $unsigned($random(seed)) % 64;
+			if ($random(seed) & 1)
+				breq(1'b1, ln[23:0], {$random(seed), $random(seed)}, {16{$random(seed)}});
+			else begin
+				bcheck_read(ln[23:0]);
+				before = bm_reqs;
+				bcheck_read(ln[23:0]);
+				if (bm_reqs != before) begin
+					$display("FAIL atg_su_dcache.board: repeated read missed");
+					err_b = err_b + 1;
+				end
+			end
+		end
+		@(negedge clk); binv = 1'b1;
+		@(negedge clk); binv = 1'b0;
+		for (i = 0; i < 16; i = i + 1)
+			bcheck_read(i[23:0]);
 		if (err_h == 0) $display("PASS atg_su_dcache.hit");
 		if (err_w == 0) $display("PASS atg_su_dcache.wt");
 		if (err_i == 0) $display("PASS atg_su_dcache.inv");
-		if (err_h + err_w + err_i == 0) $display("PASS atg_su_dcache");
+		if (err_b == 0) $display("PASS atg_su_dcache.board");
+		if (err_h + err_w + err_i + err_b == 0) $display("PASS atg_su_dcache");
 		$finish;
 	end
 

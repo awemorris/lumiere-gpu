@@ -41,7 +41,7 @@ module am_fp_fma #(
 			wire [23:0] ma0 = i_a[30:23] != 8'd0 ? {1'b1, i_a[22:0]} : 24'd0;
 			wire [23:0] mb0 = i_b[30:23] != 8'd0 ? {1'b1, i_b[22:0]} : 24'd0;
 			wire [47:0] pp0;
-			am_mul #(.AW(24), .BW(24), .LAT(0)) u_pp0 (.clk(clk), .en(1'b1), .a(ma0), .b(mb0), .p(pp0));
+			am_mul_us #(.AW(24), .BW(24), .LAT(0)) u_pp0 (.clk(clk), .en(1'b1), .a(ma0), .b(mb0), .p(pp0));
 			wire [31:0] r0;
 			am_fp_fma_p #(.LAT(0)) u_f0 (.clk(clk), .rst_n(rst_n), .en(1'b1), .a0(i_a), .b0(i_b), .c0(c_val), .rm(rm), .noc(noc), .p(pp0), .r(r0));
 
@@ -87,7 +87,7 @@ module am_fp_fma #(
 			/* ---- The product (R2-R4) and the constants of the exponents ---- */
 			wire [47:0] p4;
 
-			am_mul #(.AW(24), .BW(24), .SIGNED(0), .LAT(3)) u_mul (
+			am_mul_us #(.AW(24), .BW(24), .SIGNED(0), .LAT(3)) u_mul (
 				.clk(clk), .en(1'b1), .a(sa1), .b(sb1), .p(p4)
 			);
 

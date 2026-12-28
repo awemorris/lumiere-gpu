@@ -1138,7 +1138,7 @@ module atg_su #(
 	assign front_busy = f_valid || fetch_busy || ic_raw_req || icache_busy || ic_rvalid_r || skid_d_valid || dec_busy || u_valid;
 
 	atg_su_sb #(
-		.NPHYS(NPHYS), .SHORT_LAT(SHORT_LAT + (32 / NPHYS) + 1), .BYPASS(0), .NWARPS(NWARPS), .WARP_W(WARP_W), .SB_ENTRIES(SB_ENTRIES), .SBE_W(SBE_W), .UOP_W(UOP_W), .FAST_REL(0)
+		.NPHYS(NPHYS), .SHORT_LAT(SHORT_LAT + (32 / NPHYS) + 1), .BYPASS(0), .NWARPS(NWARPS), .WARP_W(WARP_W), .NREGS(NREGS), .SB_ENTRIES(SB_ENTRIES), .SBE_W(SBE_W), .UOP_W(UOP_W), .FAST_REL(0)
 	) sb (
 		.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort),
 		.u_valid(u_valid), .u_ready(u_ready), .u_warp(u_warp), .u_pc(u_pc), .u_uop(u_uop),

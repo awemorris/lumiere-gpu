@@ -79,7 +79,6 @@ module atg_vf_fetch #(
 	 */
 	reg [31:0] s_finst;
 	(* ram_style = "distributed" *) reg [31:0] a_base     [0:15];
-	(* ram_style = "distributed" *) reg [31:0] a_base_hi  [0:15];
 	(* ram_style = "distributed" *) reg [29:0] a_desc_div [0:15];	/* {div[7:0], desc[21:0]} */
 	reg [15:0] en;
 	(* ram_style = "distributed" *) reg [7:0]  a_vk       [0:15];	/* ATTR_DST[31:24]: the VkFormat, 0 = DESC[19:16] */
@@ -89,7 +88,6 @@ module atg_vf_fetch #(
 		integer ai;
 		for (ai = 0; ai < 16; ai = ai + 1) begin
 			a_base[ai]     = 32'd0;
-			a_base_hi[ai]  = 32'd0;
 			a_desc_div[ai] = 30'd0;
 			a_vk[ai]       = 8'd0;
 			a_lim[ai]      = 32'd0;
@@ -113,7 +111,6 @@ module atg_vf_fetch #(
 			a_desc_div[we_desc_ram ? attr_k_wr : st_wdata[19:16]][15:0] <= st_wdata[15:0];
 		if (we_dst_ram)     a_vk[st_idx[3:0]]             <= st_wdata[31:24];
 		if (we_lim_ram)     a_lim[st_idx[3:0]]            <= st_wdata;
-		if (we_base_hi_ram) a_base_hi[st_idx[3:0]]        <= st_wdata;
 	end
 
 	wire [31:0] st_wd_base;
@@ -438,7 +435,6 @@ module atg_vf_fetch #(
 
 	/* Stage 2 selected attribute registers */
 	reg [31:0] cur_base;
-	reg [31:0] cur_base_hi;
 	reg [15:0] cur_stride;
 	reg [3:0]  cur_fmt;
 	reg        cur_per_inst;
@@ -501,7 +497,7 @@ module atg_vf_fetch #(
 	reg        bend_cy_r;
 	reg        oob_r;
 
-	am_mul #(.AW(32), .BW(16), .SIGNED(0), .LAT(3)) ml (
+	am_mul_us #(.AW(32), .BW(16), .SIGNED(0), .LAT(3)) ml (
 		.clk(clk), .en(1'b1), .a(elem), .b(cur_stride), .p(el_x)
 	);
 
@@ -635,10 +631,38 @@ module atg_vf_fetch #(
 	wire [LINE_SHIFT:0] osum_w;
 	wire l2_co_unused, osum_co_unused;
 	reg addr_hi_cy;
-	wire [31:0] cur_base_hi_p1;
-	wire cb_p1_co_unused;
-	am_add #(.W(32)) u_cb_p1 (.a(cur_base_hi), .b(32'd0), .ci(1'b1), .s(cur_base_hi_p1), .co(cb_p1_co_unused));
-	wire [63:0] addr_ext = {addr_hi_cy ? cur_base_hi_p1 : cur_base_hi, addr};
+	wire [ADDR_W-1:0] addr_ext;
+	wire [1:0] ce_cbase_b;
+	generate
+		if (ADDR_W > 32) begin : g_base_hi
+			localparam integer HI_W = ADDR_W - 32;
+			(* ram_style = "distributed" *) reg [HI_W-1:0] a_base_hi [0:15];
+			reg [HI_W-1:0] cur_base_hi;
+			wire [HI_W-1:0] cur_base_hi_p1;
+			wire cb_p1_co_unused;
+			initial begin : g_vf_bhi_init
+				integer bi;
+				for (bi = 0; bi < 16; bi = bi + 1)
+					a_base_hi[bi] = {HI_W{1'b0}};
+			end
+			always @(posedge clk) begin
+				if (we_base_hi_ram)
+					a_base_hi[st_idx[3:0]] <= st_wdata[HI_W-1:0];
+			end
+			always @(posedge clk or posedge rst_sync) begin
+				if (rst_sync)
+					cur_base_hi <= {HI_W{1'b0}};
+				else if (ce_cbase_b[0])
+					cur_base_hi <= a_base_hi[k_r];
+			end
+			am_add #(.W(HI_W)) u_cb_p1 (.a(cur_base_hi), .b({HI_W{1'b0}}), .ci(1'b1),
+				.s(cur_base_hi_p1), .co(cb_p1_co_unused));
+			assign addr_ext = {addr_hi_cy ? cur_base_hi_p1 : cur_base_hi, addr};
+			wire unused_bhi = &{1'b0, cb_p1_co_unused};
+		end else begin : g_base_32
+			assign addr_ext = addr;
+		end
+	endgenerate
 	am_add #(.W(LA_W)) nl (.a(addr_ext[ADDR_W-1:LINE_SHIFT]), .b({LA_W{1'b0}}), .ci(1'b1), .s(l2_w), .co(l2_co_unused));
 	am_add #(.W(LINE_SHIFT + 1)) os (.a({1'b0, addr[LINE_SHIFT-1:0]}), .b({{(LINE_SHIFT-4){1'b0}}, cur_size}),
 		.ci(1'b0), .s(osum_w), .co(osum_co_unused));
@@ -834,7 +858,7 @@ module atg_vf_fetch #(
 	wire [4:0] rsp_idx = rsp_tag[4:0];
 	reg        rsp_done_r;
 	reg [4:0]  rsp_done_idx_r;
-	(* equivalent_register_removal = "no" *) reg [4:0] rsp_done_idx_rep [0:15];
+	(* equivalent_register_removal = "no" *) reg [4:0] rsp_done_idx_rep [0:1];
 	wire [NPG-1:0] rsp_err_b;
 	wire [NP2L1-1:0] rsp_err_l1;
 `ifdef SYNTH_KINTEX7
@@ -868,44 +892,31 @@ module atg_vf_fetch #(
 	endgenerate
 
 	/*
-	 * LINE_BYTES slices of 8-bit x 32-entry Distributed RAM for s_dat[0:31].
-	 * Grouped into NBANKS banks of 8 slices. Each 8-bit slice has its own registered
-	 * write/read addresses (separate waddr1_r/we1_r for mem1 and waddr2_r/we2_r
-	 * for mem2 so RAM pin fanout is <= 12) and registered data outputs (Rule 4).
+	 * NBANKS slices of 64-bit x 32-entry True Dual-Port UltraRAM for s_dat[0:31]
+	 * with 2-cycle registered read output (array read on ST_PLAN2/ST_DATA ->
+	 * output register on ST_RD -> valid on ST_SH1). Writes (we_r) and reads
+	 * (re_w) are mutually exclusive so Port A handles write/read1 and Port B
+	 * handles read2.
 	 */
 	wire [LB-1:0] pair_lo;
 	wire [LB-1:0] pair_hi;
 	wire [NBANKS-1:0] rd_rsp_bank_b;
 	wire [4:0]   rsp_idx_bank_b [0:NBANKS-1];
-	wire [NP2L1-1:0]  p2_l1;
-	wire [NPG-1:0]    p2_ce_b;
 	wire [2:0]   sel1_bank_b [0:NBANKS-1];
 	wire [2:0]   sel2_bank_b [0:NBANKS-1];
 	wire [1:0]   sstr_bank_b [0:NBANKS-1];
 
 	generate
-`ifdef SYNTH_KINTEX7
-		for (gb = 0; gb < NP2L1; gb = gb + 1) begin : g_p2l1_buf
-			
-			LUT1 #(.INIT(2'b10)) u_p2l1 (.O(p2_l1[gb]), .I0(st_is_plan2));
-		end
-`elsif SYNTH_KINTEX_ULTRASCALE
-		for (gb = 0; gb < NP2L1; gb = gb + 1) begin : g_p2l1_buf
-			assign p2_l1[gb] = st_is_plan2;
-		end
-`else
-		assign p2_l1 = {NP2L1{st_is_plan2}};
-`endif
 		for (gb = 0; gb < NBANKS; gb = gb + 1) begin : g_ram_bank_buf
 `ifdef SYNTH_KINTEX7
 			
 			LUT1 #(.INIT(2'b10)) u_rdr (.O(rd_rsp_bank_b[gb]), .I0(rd_rsp));
 			
-			LUT1 #(.INIT(2'b10)) u_s1_0 (.O(sel1_bank_b[gb][0]), .I0(sel1_calc[0]));
+			LUT1 #(.INIT(2'b10)) u_s1_0 (.O(sel1_bank_b[gb][0]), .I0(m1_idx_r[0]));
 			
-			LUT1 #(.INIT(2'b10)) u_s1_1 (.O(sel1_bank_b[gb][1]), .I0(sel1_calc[1]));
+			LUT1 #(.INIT(2'b10)) u_s1_1 (.O(sel1_bank_b[gb][1]), .I0(m1_idx_r[1]));
 			
-			LUT1 #(.INIT(2'b10)) u_s1_2 (.O(sel1_bank_b[gb][2]), .I0(sel1_calc[2]));
+			LUT1 #(.INIT(2'b10)) u_s1_2 (.O(sel1_bank_b[gb][2]), .I0(m1_idx_r[2]));
 			
 			LUT1 #(.INIT(2'b10)) u_s2_0 (.O(sel2_bank_b[gb][0]), .I0(sel2_calc[0]));
 			
@@ -918,9 +929,9 @@ module atg_vf_fetch #(
 			LUT1 #(.INIT(2'b10)) u_ss_1 (.O(sstr_bank_b[gb][1]), .I0(k_lo_l1[gb][1]));
 `elsif SYNTH_KINTEX_ULTRASCALE
 			assign rd_rsp_bank_b[gb] = rd_rsp;
-			assign sel1_bank_b[gb][0] = sel1_calc[0];
-			assign sel1_bank_b[gb][1] = sel1_calc[1];
-			assign sel1_bank_b[gb][2] = sel1_calc[2];
+			assign sel1_bank_b[gb][0] = m1_idx_r[0];
+			assign sel1_bank_b[gb][1] = m1_idx_r[1];
+			assign sel1_bank_b[gb][2] = m1_idx_r[2];
 			assign sel2_bank_b[gb][0] = sel2_calc[0];
 			assign sel2_bank_b[gb][1] = sel2_calc[1];
 			assign sel2_bank_b[gb][2] = sel2_calc[2];
@@ -928,7 +939,7 @@ module atg_vf_fetch #(
 			assign sstr_bank_b[gb][1] = k_lo_l1[gb][1];
 `else
 			assign rd_rsp_bank_b[gb] = rd_rsp;
-			assign sel1_bank_b[gb]   = sel1_calc;
+			assign sel1_bank_b[gb]   = m1_idx_r;
 			assign sel2_bank_b[gb]   = sel2_calc;
 			assign sstr_bank_b[gb]   = k_lo_l1[gb];
 `endif
@@ -943,93 +954,62 @@ module atg_vf_fetch #(
 `endif
 			end
 		end
-		for (gb = 0; gb < NPG; gb = gb + 1) begin : g_p2_ce_buf
-`ifdef SYNTH_KINTEX7
-			
-			LUT1 #(.INIT(2'b10)) u_p2c (.O(p2_ce_b[gb]), .I0(p2_l1[gb / 8]));
-`elsif SYNTH_KINTEX_ULTRASCALE
-			assign p2_ce_b[gb] = p2_l1[gb / 8];
+		for (gb = 0; gb < NBANKS; gb = gb + 1) begin : g_sdat_uram
+`ifdef SYNTH_KINTEX_ULTRASCALE
+			(* ram_style = "ultra" *)
 `else
-			assign p2_ce_b[gb] = p2_l1[gb / 8];
+			(* ram_style = "block" *)
 `endif
-		end
-		for (gb = 0; gb < LINE_BYTES; gb = gb + 1) begin : g_sdat_slice
-			localparam integer BK = gb / 8;
-			localparam integer PG = gb / 2;
-			(* ram_style = "distributed" *) reg [7:0] mem1 [0:31];
-			(* ram_style = "distributed" *) reg [7:0] mem2 [0:31];
-`ifndef SYNTH_KINTEX_ULTRASCALE
-			
-`endif
-			reg       we1_r;
-`ifndef SYNTH_KINTEX_ULTRASCALE
-			
-`endif
-			reg       we2_r;
-`ifndef SYNTH_KINTEX_ULTRASCALE
-			
-`endif
-			reg [4:0] waddr1_r;
-`ifndef SYNTH_KINTEX_ULTRASCALE
-			
-`endif
-			reg [4:0] waddr2_r;
-`ifndef SYNTH_KINTEX_ULTRASCALE
-			
-`endif
-			reg [7:0] wdata_r;
-`ifndef SYNTH_KINTEX_ULTRASCALE
-			
-`endif
-			reg [4:0] raddr1_r;
-`ifndef SYNTH_KINTEX_ULTRASCALE
-			
-`endif
-			reg [4:0] raddr2_r;
-`ifndef SYNTH_KINTEX_ULTRASCALE
-			
-`endif
-			reg [7:0] dout1_r;
-`ifndef SYNTH_KINTEX_ULTRASCALE
-			
-`endif
-			reg [7:0] dout2_r;
+			reg [63:0] mem [0:31];
+			reg        we_r;
+			reg [4:0]  waddr_r;
+			reg [63:0] wdata_r;
+			reg [63:0] q1_r;
+			reg [63:0] q2_r;
+			reg [63:0] dout1_r;
+			reg [63:0] dout2_r;
+
+			wire       re_w     = (st_is_plan2 || st_is_data) && !we_r;
+			wire       en_a_w   = we_r || st_is_plan2 || st_is_data;
+			wire [4:0] raddr1_w = st_is_plan2 ? {sstr_bank_b[gb], sel1_bank_b[gb]} : {sstr_bank_b[gb], sel1};
+			wire [4:0] raddr2_w = st_is_plan2 ? {sstr_bank_b[gb], sel2_bank_b[gb]} : {sstr_bank_b[gb], sel2};
+			wire [4:0] addr_a_w = we_r ? waddr_r : raddr1_w;
 
 			always @(posedge clk) begin
-				wdata_r <= rsp_err_b[PG] ? 8'd0 : rsp_rdata[8*gb +: 8];
+				wdata_r[15:0]  <= rsp_err_b[4*gb + 0] ? 16'd0 : rsp_rdata[64*gb + 0  +: 16];
+				wdata_r[31:16] <= rsp_err_b[4*gb + 1] ? 16'd0 : rsp_rdata[64*gb + 16 +: 16];
+				wdata_r[47:32] <= rsp_err_b[4*gb + 2] ? 16'd0 : rsp_rdata[64*gb + 32 +: 16];
+				wdata_r[63:48] <= rsp_err_b[4*gb + 3] ? 16'd0 : rsp_rdata[64*gb + 48 +: 16];
 			end
 
 			always @(posedge clk or posedge rst_sync) begin
 				if (rst_sync) begin
-					we1_r    <= 1'b0;
-					we2_r    <= 1'b0;
-					waddr1_r <= 5'd0;
-					waddr2_r <= 5'd0;
-					raddr1_r <= 5'd0;
-					raddr2_r <= 5'd0;
+					we_r    <= 1'b0;
+					waddr_r <= 5'd0;
 				end else begin
-					we1_r    <= rd_rsp_bank_b[BK];
-					we2_r    <= rd_rsp_bank_b[BK];
-					waddr1_r <= rsp_idx_bank_b[BK];
-					waddr2_r <= rsp_idx_bank_b[BK];
-					if (p2_ce_b[PG]) begin
-						raddr1_r <= {sstr_bank_b[BK], sel1_bank_b[BK]};
-						raddr2_r <= {sstr_bank_b[BK], sel2_bank_b[BK]};
-					end
+					we_r    <= rd_rsp_bank_b[gb];
+					waddr_r <= rsp_idx_bank_b[gb];
 				end
 			end
 
 			always @(posedge clk) begin
-				if (we1_r)
-					mem1[waddr1_r] <= wdata_r;
-				if (we2_r)
-					mem2[waddr2_r] <= wdata_r;
-				dout1_r <= mem1[raddr1_r];
-				dout2_r <= mem2[raddr2_r];
+				if (en_a_w) begin
+					if (we_r)
+						mem[addr_a_w] <= wdata_r;
+					else
+						q1_r <= mem[addr_a_w];
+				end
+				if (re_w)
+					q2_r <= mem[raddr2_w];
 			end
 
-			assign pair_lo[8*gb +: 8] = dout1_r;
-			assign pair_hi[8*gb +: 8] = dout2_r;
+			always @(posedge clk) begin
+				dout1_r <= q1_r;
+				dout2_r <= q2_r;
+			end
+
+			assign pair_lo[64*gb +: 64] = dout1_r;
+			assign pair_hi[64*gb +: 64] = dout2_r;
 		end
 	endgenerate
 
@@ -1067,7 +1047,7 @@ module atg_vf_fetch #(
 	wire [6:0] ce_vin_b;
 	wire [1:0] ce_num_b, ce_elm_b, ce_remn_b;
 	wire [2:0] ce_attr2_b;
-	wire [1:0] ce_cbase_b, ce_clim_b;
+	wire [1:0] ce_clim_b;
 	wire [1:0] ce_divq_b, sel_divq_b;
 	wire [3:0] ce_elem_b, sel_el0_b, sel_el1_b, sel_divadd_b;
 	wire [2:0] ce_boff_b;
@@ -1338,7 +1318,7 @@ module atg_vf_fetch #(
 			localparam integer QTR = gb / 8;
 			assign req_hit_dec[gb] = req_issue_b[QTR] && (miss_idx_b[QTR] == gb[4:0]);
 `ifdef SYNTH_KINTEX_ULTRASCALE
-			assign rsp_hit_dec[gb] = rsp_done_b[QTR]  && (rsp_done_idx_rep[gb >> 1] == gb[4:0]);
+			assign rsp_hit_dec[gb] = rsp_done_b[QTR]  && (rsp_done_idx_rep[gb >> 4] == gb[4:0]);
 `else
 			assign rsp_hit_dec[gb] = rsp_done_b[QTR]  && (rsp_didx_b[QTR] == gb[4:0]);
 `endif
@@ -1367,7 +1347,6 @@ module atg_vf_fetch #(
 
 	/* Combinational LUTRAM reads for current attribute k_r */
 	wire [31:0] a_base_rd     = a_base[k_r];
-	wire [31:0] a_base_hi_rd  = a_base_hi[k_r];
 	wire [29:0] a_desc_div_rd = a_desc_div[k_r];
 	wire [7:0]  a_vk_rd       = a_vk[k_r];
 	wire [31:0] a_lim_rd      = a_lim[k_r];
@@ -1481,7 +1460,6 @@ module atg_vf_fetch #(
 			for (si = 0; si < 4; si = si + 1)
 				s_rr[si] <= 3'd0;
 			cur_base <= 32'd0;
-			cur_base_hi <= 32'd0;
 			cur_stride <= 16'd0;
 			cur_fmt <= 4'd0;
 			cur_per_inst <= 1'b0;
@@ -1547,8 +1525,8 @@ module atg_vf_fetch #(
 			rq_line <= {LA_W{1'b0}};
 			rsp_done_r <= 1'b0;
 			rsp_done_idx_r <= 5'd0;
-			for (ri = 0; ri < 16; ri = ri + 1)
-				rsp_done_idx_rep[ri] <= 5'd0;
+			rsp_done_idx_rep[0] <= 5'd0;
+			rsp_done_idx_rep[1] <= 5'd0;
 			sh1_r <= 192'd0;
 			sh2_r <= 136'd0;
 			af_raw_r <= 128'd0;
@@ -1558,11 +1536,11 @@ module atg_vf_fetch #(
 			af_oob_r <= 1'b0;
 			af_last_r <= 1'b0;
 		end else begin
-			/* Delayed s_val / s_pnd update aligned with Distributed RAM write */
-			rsp_done_r     <= rd_rsp;
-			rsp_done_idx_r <= rsp_idx;
-			for (ri = 0; ri < 16; ri = ri + 1)
-				rsp_done_idx_rep[ri] <= rsp_idx;
+			/* Delayed s_val / s_pnd update aligned with RAM write */
+			rsp_done_r          <= rd_rsp;
+			rsp_done_idx_r      <= rsp_idx;
+			rsp_done_idx_rep[0] <= rsp_idx;
+			rsp_done_idx_rep[1] <= rsp_idx;
 			if (amb_req_fire && !rd_rsp)
 				amb_inflight <= amb_inflight + 3'd1;
 			else if (!amb_req_fire && rd_rsp)
@@ -1594,10 +1572,7 @@ module atg_vf_fetch #(
 			if (ce_remn_b[0])  rem_next_r      <= rem & ~dec16(k_r);
 
 			/* Stage 2 attribute capture from LUTRAM */
-			if (ce_cbase_b[0]) begin
-				cur_base[15:0]  <= a_base_rd[15:0];
-				cur_base_hi     <= a_base_hi_rd;
-			end
+			if (ce_cbase_b[0]) cur_base[15:0]  <= a_base_rd[15:0];
 			if (ce_cbase_b[1]) cur_base[31:16] <= a_base_rd[31:16];
 			if (ce_clim_b[0])  cur_lim[15:0]   <= a_lim_rd[15:0];
 			if (ce_clim_b[1])  cur_lim[31:16]  <= a_lim_rd[31:16];
@@ -2006,7 +1981,7 @@ module atg_vf_fetch #(
 	end
 
 	wire [LB-129:0] pfull_unused = pair_full[2*LB-1 : LB+128];
-	wire unused_ok = &{1'b0, rsp_tag[7:5], vk_inf[67:15], vk_inf[13:6],
+	wire unused_ok = &{1'b0, we_base_hi_ram, addr_hi_cy, rsp_tag[7:5], vk_inf[67:15], vk_inf[13:6],
 		pfull_unused, pair_full_1024[1023:640], sh1_r[191:184], div_diff[8], unused_lim_qeq_lo,
 		num_bo_unused, elm_co_unused, eld_co_unused, div_cnt_bo_unused,
 		l2_co_unused, osum_co_unused,

@@ -379,6 +379,28 @@ module atg_cp_regs #(
 	wire [127:0] perf_n;
 	wire [4:0] inc_co;
 
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	am_add #(.W(32)) u_cnt_inc (
+		.a(counter), .b(32'd1), .ci(1'b0), .s(counter_n), .co(inc_co[4])
+	);
+	am_add #(.W(32)) u_cth_inc (
+		.a(counter_hi), .b(32'd1), .ci(1'b0), .s(counter_hi_n), .co(counter_hi_co)
+	);
+	reg counter_co_r0, counter_co_r1;
+
+	genvar g;
+	generate
+		for (g = 0; g < 4; g = g + 1) begin : perf_inc
+			wire [31:0] pf_p1;
+			wire        pf_co;
+			am_add #(.W(32)) u_pf_inc (
+				.a(perf[g*32 +: 32]), .b(32'd1), .ci(1'b0), .s(pf_p1), .co(pf_co)
+			);
+			assign perf_n[g*32 +: 32] = perf_busy[g] ? pf_p1 : perf[g*32 +: 32];
+			assign inc_co[g] = perf_busy[g] ? pf_co : 1'b0;
+		end
+	endgenerate
+`else
 	wire [32:0] cnt_res = fn_inc32_co(counter);
 	assign inc_co[4] = cnt_res[32];
 	assign counter_n = cnt_res[31:0];
@@ -397,6 +419,7 @@ module atg_cp_regs #(
 			assign inc_co[g] = perf_busy[g] ? pf_co : 1'b0;
 		end
 	endgenerate
+`endif
 
 `ifdef SYNTH_KINTEX7
 	always @(posedge clk or posedge regs_rst_high) begin

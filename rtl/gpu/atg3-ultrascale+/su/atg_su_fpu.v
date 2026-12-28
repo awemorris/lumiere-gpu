@@ -987,12 +987,12 @@ module atg_su_fpu #(
 	endgenerate
 
 	/* Pipeline control registers for Stages 1 to 6 */
-	reg s1_valid, s2_valid, s3_valid, s4_valid, s5_valid, s6_valid;
-	reg [7:0] s6_valid_rep;
-	reg [WARP_W-1:0] s1_warp, s2_warp, s3_warp, s4_warp, s5_warp, s6_warp;
-	reg [GRP_W-1:0]  s1_grp,  s2_grp,  s3_grp,  s4_grp,  s5_grp,  s6_grp;
-	reg [6:0]        s1_rd,   s2_rd,   s3_rd,   s4_rd,   s5_rd,   s6_rd;
-	reg [NPHYS-1:0]  s1_mask, s2_mask, s3_mask, s4_mask, s5_mask, s6_lanes;
+	(* shreg_extract = "no" *) reg s1_valid, s2_valid, s3_valid, s4_valid, s5_valid, s6_valid;
+	(* shreg_extract = "no" *) reg [7:0] s6_valid_rep;
+	(* shreg_extract = "no" *) reg [WARP_W-1:0] s1_warp, s2_warp, s3_warp, s4_warp, s5_warp, s6_warp;
+	(* shreg_extract = "no" *) reg [GRP_W-1:0]  s1_grp,  s2_grp,  s3_grp,  s4_grp,  s5_grp,  s6_grp;
+	(* shreg_extract = "no" *) reg [6:0]        s1_rd,   s2_rd,   s3_rd,   s4_rd,   s5_rd,   s6_rd;
+	(* shreg_extract = "no" *) reg [NPHYS-1:0]  s1_mask, s2_mask, s3_mask, s4_mask, s5_mask, s6_lanes;
 
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
@@ -1167,34 +1167,33 @@ module atg_su_fpu #(
 	generate
 	if (SHORT_LAT > 6) begin : g_lat7_out
 		localparam integer EXTRA = SHORT_LAT - 6;
-		reg [EXTRA-1:0]      ex_valid;
-		reg [7:0] ex_valid_rep [0:EXTRA-1];
-		reg [WARP_W-1:0]     ex_warp  [0:EXTRA-1];
-		reg [GRP_W-1:0]      ex_grp   [0:EXTRA-1];
-		reg [6:0]            ex_rd    [0:EXTRA-1];
-		reg [NPHYS-1:0]      ex_lanes [0:EXTRA-1];
+		(* shreg_extract = "no" *) reg [EXTRA-1:0]      ex_valid;
+		(* shreg_extract = "no" *) reg [7:0]            ex_valid_rep_out;
+		(* shreg_extract = "no" *) reg [WARP_W-1:0]     ex_warp  [0:EXTRA-1];
+		(* shreg_extract = "no" *) reg [GRP_W-1:0]      ex_grp   [0:EXTRA-1];
+		(* shreg_extract = "no" *) reg [6:0]            ex_rd    [0:EXTRA-1];
+		(* shreg_extract = "no" *) reg [NPHYS-1:0]      ex_lanes [0:EXTRA-1];
 		(* shreg_extract = "no" *) reg [DW-1:0]         ex_data  [0:EXTRA-1];
 		integer ke;
 		always @(posedge clk or posedge rst_p) begin
 			if (rst_p) begin
-				ex_valid <= {EXTRA{1'b0}};
+				ex_valid         <= {EXTRA{1'b0}};
+				ex_valid_rep_out <= 8'd0;
 				for (ke = 0; ke < EXTRA; ke = ke + 1) begin
-					ex_valid_rep[ke] <= 8'd0;
 					ex_warp[ke]      <= {WARP_W{1'b0}};
 					ex_grp[ke]       <= {GRP_W{1'b0}};
 					ex_rd[ke]        <= 7'd0;
 					ex_lanes[ke]     <= {NPHYS{1'b0}};
 				end
 			end else if (en) begin
-				ex_valid[0]     <= s6_valid;
-				ex_valid_rep[0] <= {8{s6_valid}};
-				ex_warp[0]      <= s6_warp;
-				ex_grp[0]       <= s6_grp;
-				ex_rd[0]        <= s6_rd;
-				ex_lanes[0]     <= s6_lanes;
+				ex_valid[0]      <= s6_valid;
+				ex_valid_rep_out <= (EXTRA > 1) ? {8{ex_valid[EXTRA-2]}} : {8{s6_valid}};
+				ex_warp[0]       <= s6_warp;
+				ex_grp[0]        <= s6_grp;
+				ex_rd[0]         <= s6_rd;
+				ex_lanes[0]      <= s6_lanes;
 				for (ke = 1; ke < EXTRA; ke = ke + 1) begin
 					ex_valid[ke]     <= ex_valid[ke-1];
-					ex_valid_rep[ke] <= {8{ex_valid[ke-1]}};
 					ex_warp[ke]      <= ex_warp[ke-1];
 					ex_grp[ke]       <= ex_grp[ke-1];
 					ex_rd[ke]        <= ex_rd[ke-1];
@@ -1210,7 +1209,7 @@ module atg_su_fpu #(
 			end
 		end
 		assign s_valid     = ex_valid[EXTRA-1];
-		assign s_valid_rep = ex_valid_rep[EXTRA-1];
+		assign s_valid_rep = ex_valid_rep_out;
 		assign s_warp      = ex_warp[EXTRA-1];
 		assign s_grp       = ex_grp[EXTRA-1];
 		assign s_rd        = ex_rd[EXTRA-1];

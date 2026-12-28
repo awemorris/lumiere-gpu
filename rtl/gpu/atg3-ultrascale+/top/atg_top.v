@@ -914,7 +914,7 @@ module atg_top #(
 	assign xr_raddr = reg_raddr;
 `endif
 
-	am_axi_regs #(.ADDR_BITS(17), .ID_W(S_ID_W), .LEN_W(S_LEN_W)) regs (
+	am_axi_regs #(.ADDR_BITS(17), .ID_W(S_ID_W), .LEN_W(S_LEN_W), .DIRECT_RDATA_LO(1)) regs (
 		.clk(clk),
 		.rst_n(rst_n),
 		.s_awaddr(s_awaddr),
@@ -2464,6 +2464,7 @@ module atg_top #(
 			.ENABLE_DEPTH16(ROP_ENABLE_DEPTH16),
 			.ENABLE_FBLEND(HAS_ROP_FBLEND),
 			.ENABLE_PACK(HAS_ROP_PACK),
+			.ENABLE_RGB565(HAS_FMT_RGB565),
 			.MAX_FB_LAYERS(MAX_FB_LAYERS),
 			.ENABLE_DEPTH_BOUNDS(ENABLE_DEPTH_BOUNDS),
 			.ENABLE_EARLY_DS(HAS_RX != 0 ? 1 : 0)

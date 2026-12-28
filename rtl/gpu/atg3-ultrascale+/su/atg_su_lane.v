@@ -2528,16 +2528,16 @@ module atg_su_lane #(
 	end
 
 	/* Stage 1 to 5 pipeline match for QD control & operands (quad-swap pre-muxed at r0 -> r1) */
-	reg r1_valid, r2_valid, r3_valid;
-	reg r4_valid, r5_valid;
-	reg [7:0] r5_valid_rep, pipe_v_s6_rep;
-	reg [WARP_W-1:0] r1_warp, r2_warp, r3_warp, r4_warp, r5_warp;
-	reg [GRP_W-1:0]  r1_grp,  r2_grp,  r3_grp,  r4_grp,  r5_grp;
-	reg [6:0]        r1_rd,   r2_rd,   r3_rd,   r4_rd,   r5_rd;
-	reg [NPHYS-1:0]  r1_mask, r2_mask, r3_mask, r4_mask, r5_mask;
-	reg [2:0]        r1_sub,  r2_sub,  r3_sub,  r4_sub;
-	reg [DW-1:0]     r1_xa,   r2_xa,   r3_xa,   r4_xa,   r5_xa;
-	reg [NPHYS*2-1:0] r4_use_qa, r4_use_qb, r4_use_xa;
+	(* shreg_extract = "no" *) reg r1_valid, r2_valid, r3_valid;
+	(* shreg_extract = "no" *) reg r4_valid, r5_valid;
+	(* shreg_extract = "no" *) reg [7:0] r5_valid_rep, pipe_v_s6_rep;
+	(* shreg_extract = "no" *) reg [WARP_W-1:0] r1_warp, r2_warp, r3_warp, r4_warp, r5_warp;
+	(* shreg_extract = "no" *) reg [GRP_W-1:0]  r1_grp,  r2_grp,  r3_grp,  r4_grp,  r5_grp;
+	(* shreg_extract = "no" *) reg [6:0]        r1_rd,   r2_rd,   r3_rd,   r4_rd,   r5_rd;
+	(* shreg_extract = "no" *) reg [NPHYS-1:0]  r1_mask, r2_mask, r3_mask, r4_mask, r5_mask;
+	(* shreg_extract = "no" *) reg [2:0]        r1_sub,  r2_sub,  r3_sub,  r4_sub;
+	(* shreg_extract = "no" *) reg [DW-1:0]     r1_xa,   r2_xa,   r3_xa,   r4_xa,   r5_xa;
+	reg [NPHYS-1:0]   r4_use_qa, r4_use_qb, r4_use_xa;
 	reg [NPHYS*2-1:0] r5_use_qa, r5_use_qb, r5_use_xa;
 
 	integer qm;
@@ -2551,9 +2551,9 @@ module atg_su_lane #(
 			r1_mask  <= {NPHYS{1'b0}};  r2_mask <= {NPHYS{1'b0}};  r3_mask <= {NPHYS{1'b0}};  r4_mask <= {NPHYS{1'b0}};  r5_mask <= {NPHYS{1'b0}};
 			r1_sub   <= 3'd0;           r2_sub  <= 3'd0;           r3_sub  <= 3'd0;           r4_sub  <= 3'd0;
 			r1_xa    <= {DW{1'b0}};     r2_xa   <= {DW{1'b0}};     r3_xa   <= {DW{1'b0}};     r4_xa   <= {DW{1'b0}};     r5_xa   <= {DW{1'b0}};
-			r4_use_qa <= {(NPHYS*2){1'b0}};
-			r4_use_qb <= {(NPHYS*2){1'b0}};
-			r4_use_xa <= {(NPHYS*2){1'b0}};
+			r4_use_qa <= {NPHYS{1'b0}};
+			r4_use_qb <= {NPHYS{1'b0}};
+			r4_use_xa <= {NPHYS{1'b0}};
 			r5_use_qa <= {(NPHYS*2){1'b0}};
 			r5_use_qb <= {(NPHYS*2){1'b0}};
 			r5_use_xa <= {(NPHYS*2){1'b0}};
@@ -2570,14 +2570,14 @@ module atg_su_lane #(
 				                      (r0_sub == 3'd3) ? r0_xa[(qm ^ 2)*32 +: 32] :
 				                      (r0_sub == 3'd4) ? r0_xa[(qm ^ 3)*32 +: 32] :
 				                      r0_xa[(qm & ~3)*32 +: 32];
-				r4_use_qa[qm*2 +: 2] <= {2{r3_valid && ((r3_sub == 3'd0 && (qm & 2) == 0) || (r3_sub == 3'd1 && (qm & 1) == 0))}};
-				r4_use_qb[qm*2 +: 2] <= {2{r3_valid && ((r3_sub == 3'd0 && (qm & 2) != 0) || (r3_sub == 3'd1 && (qm & 1) != 0))}};
-				r4_use_xa[qm*2 +: 2] <= {2{r3_valid && (r3_sub >= 3'd2)}};
+				r4_use_qa[qm] <= r3_valid && ((r3_sub == 3'd0 && (qm & 2) == 0) || (r3_sub == 3'd1 && (qm & 1) == 0));
+				r4_use_qb[qm] <= r3_valid && ((r3_sub == 3'd0 && (qm & 2) != 0) || (r3_sub == 3'd1 && (qm & 1) != 0));
+				r4_use_xa[qm] <= r3_valid && (r3_sub >= 3'd2);
+				r5_use_qa[qm*2 +: 2] <= {2{r4_use_qa[qm]}};
+				r5_use_qb[qm*2 +: 2] <= {2{r4_use_qb[qm]}};
+				r5_use_xa[qm*2 +: 2] <= {2{r4_use_xa[qm]}};
 			end
 			r2_xa <= r1_xa; r3_xa <= r2_xa; r4_xa <= r3_xa; r5_xa <= r4_xa;
-			r5_use_qa <= r4_use_qa;
-			r5_use_qb <= r4_use_qb;
-			r5_use_xa <= r4_use_xa;
 		end
 	end
 
@@ -2862,7 +2862,7 @@ module atg_su_lane #(
 		end
 	endgenerate
 
-	reg [EW-1:0] pipe [0:SHORT_LAT-1];
+	(* shreg_extract = "no" *) reg [EW-1:0] pipe [0:SHORT_LAT-1];
 	wire [DW-1:0] pipe_fb;
 	wire [31:0] stg_we_lo, stg_we_hi;
 	wire [NPHYS*2-1:0] is_ballot_h_lo, is_ballot_h_hi;
@@ -2917,14 +2917,14 @@ module atg_su_lane #(
 		for (gp = 0; gp < NPHYS * 2; gp = gp + 1) begin : g_r4v
 			wire r4_use_xa_lo, r4_use_xa_hi;
 `ifdef SYNTH_KINTEX7
-			LUT1 #(.INIT(2'b10)) u_r4x_lo (.I0(r4_use_xa[gp]), .O(r4_use_xa_lo));
-			LUT1 #(.INIT(2'b10)) u_r4x_hi (.I0(r4_use_xa[gp]), .O(r4_use_xa_hi));
+			LUT1 #(.INIT(2'b10)) u_r4x_lo (.I0(r4_use_xa[gp / 2]), .O(r4_use_xa_lo));
+			LUT1 #(.INIT(2'b10)) u_r4x_hi (.I0(r4_use_xa[gp / 2]), .O(r4_use_xa_hi));
 `elsif SYNTH_KINTEX_ULTRASCALE
-			assign r4_use_xa_lo = r4_use_xa[gp];
-			assign r4_use_xa_hi = r4_use_xa[gp];
+			assign r4_use_xa_lo = r4_use_xa[gp / 2];
+			assign r4_use_xa_hi = r4_use_xa[gp / 2];
 `else
-			assign r4_use_xa_lo = r4_use_xa[gp];
-			assign r4_use_xa_hi = r4_use_xa[gp];
+			assign r4_use_xa_lo = r4_use_xa[gp / 2];
+			assign r4_use_xa_hi = r4_use_xa[gp / 2];
 `endif
 			assign pipe_fb[gp*16 +: 8]     = r4_use_xa_lo ? r4_xa[gp*16 +: 8]     : pipe[SHORT_LAT-2][gp*16 +: 8];
 			assign pipe_fb[gp*16 + 8 +: 8] = r4_use_xa_hi ? r4_xa[gp*16 + 8 +: 8] : pipe[SHORT_LAT-2][gp*16 + 8 +: 8];
@@ -3237,7 +3237,7 @@ module atg_su_lane #(
 		reg [GRP_W-1:0]  r6_grp;
 		reg [6:0]        r6_rd;
 		reg [NPHYS-1:0]  r6_lanes;
-		reg [DW-1:0]     r6_data;
+		(* shreg_extract = "no" *) reg [DW-1:0]     r6_data;
 		integer g_l7;
 		always @(posedge clk or posedge rst_p) begin
 			if (rst_p) begin
@@ -3273,34 +3273,33 @@ module atg_su_lane #(
 			assign s_data      = r6_data;
 		end else begin : g_out_gt7
 			localparam integer EXTRA7 = SHORT_LAT - 7;
-			reg [EXTRA7-1:0]     ex_valid;
-			reg [7:0] ex_valid_rep [0:EXTRA7-1];
-			reg [WARP_W-1:0]    ex_warp  [0:EXTRA7-1];
-			reg [GRP_W-1:0]     ex_grp   [0:EXTRA7-1];
-			reg [6:0]           ex_rd    [0:EXTRA7-1];
-			reg [NPHYS-1:0]     ex_lanes [0:EXTRA7-1];
-			reg [DW-1:0]        ex_data  [0:EXTRA7-1];
+			(* shreg_extract = "no" *) reg [EXTRA7-1:0]     ex_valid;
+			(* shreg_extract = "no" *) reg [7:0]            ex_valid_rep_out;
+			(* shreg_extract = "no" *) reg [WARP_W-1:0]     ex_warp  [0:EXTRA7-1];
+			(* shreg_extract = "no" *) reg [GRP_W-1:0]      ex_grp   [0:EXTRA7-1];
+			(* shreg_extract = "no" *) reg [6:0]            ex_rd    [0:EXTRA7-1];
+			(* shreg_extract = "no" *) reg [NPHYS-1:0]      ex_lanes [0:EXTRA7-1];
+			(* shreg_extract = "no" *) reg [DW-1:0]         ex_data  [0:EXTRA7-1];
 			integer ke7;
 			always @(posedge clk or posedge rst_p) begin
 				if (rst_p) begin
-					ex_valid <= {EXTRA7{1'b0}};
+					ex_valid         <= {EXTRA7{1'b0}};
+					ex_valid_rep_out <= 8'd0;
 					for (ke7 = 0; ke7 < EXTRA7; ke7 = ke7 + 1) begin
-						ex_valid_rep[ke7] <= 8'd0;
 						ex_warp[ke7]      <= {WARP_W{1'b0}};
 						ex_grp[ke7]       <= {GRP_W{1'b0}};
 						ex_rd[ke7]        <= 7'd0;
 						ex_lanes[ke7]     <= {NPHYS{1'b0}};
 					end
 				end else begin
-					ex_valid[0]     <= r6_valid;
-					ex_valid_rep[0] <= r6_valid_rep;
-					ex_warp[0]      <= r6_warp;
-					ex_grp[0]       <= r6_grp;
-					ex_rd[0]        <= r6_rd;
-					ex_lanes[0]     <= r6_lanes;
+					ex_valid[0]      <= r6_valid;
+					ex_valid_rep_out <= (EXTRA7 > 1) ? {8{ex_valid[EXTRA7-2]}} : {8{r6_valid}};
+					ex_warp[0]       <= r6_warp;
+					ex_grp[0]        <= r6_grp;
+					ex_rd[0]         <= r6_rd;
+					ex_lanes[0]      <= r6_lanes;
 					for (ke7 = 1; ke7 < EXTRA7; ke7 = ke7 + 1) begin
 						ex_valid[ke7]     <= ex_valid[ke7-1];
-						ex_valid_rep[ke7] <= ex_valid_rep[ke7-1];
 						ex_warp[ke7]      <= ex_warp[ke7-1];
 						ex_grp[ke7]       <= ex_grp[ke7-1];
 						ex_rd[ke7]        <= ex_rd[ke7-1];
@@ -3314,12 +3313,13 @@ module atg_su_lane #(
 					ex_data[ke7] <= ex_data[ke7-1];
 			end
 			assign s_valid     = ex_valid[EXTRA7-1];
-			assign s_valid_rep = ex_valid_rep[EXTRA7-1];
+			assign s_valid_rep = ex_valid_rep_out;
 			assign s_warp      = ex_warp[EXTRA7-1];
 			assign s_grp       = ex_grp[EXTRA7-1];
 			assign s_rd        = ex_rd[EXTRA7-1];
 			assign s_lanes     = ex_lanes[EXTRA7-1];
 			assign s_data      = ex_data[EXTRA7-1];
+			wire unused_r6_vrep = &{1'b0, r6_valid_rep};
 		end
 		wire unused_o_lat7 = &{1'b0, o, r5_valid_rep, pipe_v_s6_rep};
 	end else begin : g_lat6

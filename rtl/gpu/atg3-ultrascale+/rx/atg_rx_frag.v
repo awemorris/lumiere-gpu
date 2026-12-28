@@ -527,7 +527,7 @@ module atg_rx_frag #(
 	wire [31:0] eds_fa_a_c, eds_fa_b_c;
 	wire eds_fa_o_raw;
 	wire [31:0] eds_fa_r_raw;
-	atg_rx_bary bary (.clk(clk), .rst_n(rst_n && !sess_abort),
+	atg_rx_bary #(.ENABLE_MSAA(ENABLE_MSAA)) bary (.clk(clk), .rst_n(rst_n && !sess_abort),
 		.i_start(bgo && (st != S_DZ) && (st != S_EDS_DZ)),
 		.i_dz(bgo && ((st == S_DZ) || (st == S_EDS_DZ))),
 		.i_ms2(ms2), .i_pl(pl), .i_qx(qx), .i_qy(qy), .i_bx0(bx0), .i_by0(by0),

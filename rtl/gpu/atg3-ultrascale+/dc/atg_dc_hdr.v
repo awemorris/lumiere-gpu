@@ -10,7 +10,7 @@
  *
  * Implements:
  * 1. 10-bit Color Space Conversion (BT.709 -> BT.2020 color gamut matrix).
- *    All fixed-point multiplications are performed using am_mul (DSP48E1),
+ *    All fixed-point multiplications are performed using am_mul_us (DSP48E1),
  *    and matrix additions using am_add.
  * 2. SMPTE ST 2084 (PQ: Perceptual Quantizer) EOTF non-linear LUT:
  *    1024-entry 10-bit lookup table.
@@ -87,21 +87,21 @@ module atg_dc_hdr #(
 
 	/* Multipliers for Row 0 (R) */
 	wire [21:0] p_r0, p_r1, p_r2;
-	am_mul #(.AW(10), .BW(12), .SIGNED(0), .LAT(HDR_LAT)) u_mul_r0 (.clk(pclk), .en(1'b1), .a(m_in_r0), .b(C00), .p(p_r0));
-	am_mul #(.AW(10), .BW(12), .SIGNED(0), .LAT(HDR_LAT)) u_mul_r1 (.clk(pclk), .en(1'b1), .a(m_in_g0), .b(C01), .p(p_r1));
-	am_mul #(.AW(10), .BW(12), .SIGNED(0), .LAT(HDR_LAT)) u_mul_r2 (.clk(pclk), .en(1'b1), .a(m_in_b0), .b(C02), .p(p_r2));
+	am_mul_us #(.AW(10), .BW(12), .SIGNED(0), .LAT(HDR_LAT)) u_mul_r0 (.clk(pclk), .en(1'b1), .a(m_in_r0), .b(C00), .p(p_r0));
+	am_mul_us #(.AW(10), .BW(12), .SIGNED(0), .LAT(HDR_LAT)) u_mul_r1 (.clk(pclk), .en(1'b1), .a(m_in_g0), .b(C01), .p(p_r1));
+	am_mul_us #(.AW(10), .BW(12), .SIGNED(0), .LAT(HDR_LAT)) u_mul_r2 (.clk(pclk), .en(1'b1), .a(m_in_b0), .b(C02), .p(p_r2));
 
 	/* Multipliers for Row 1 (G) */
 	wire [21:0] p_g0, p_g1, p_g2;
-	am_mul #(.AW(10), .BW(12), .SIGNED(0), .LAT(HDR_LAT)) u_mul_g0 (.clk(pclk), .en(1'b1), .a(m_in_r1), .b(C10), .p(p_g0));
-	am_mul #(.AW(10), .BW(12), .SIGNED(0), .LAT(HDR_LAT)) u_mul_g1 (.clk(pclk), .en(1'b1), .a(m_in_g1), .b(C11), .p(p_g1));
-	am_mul #(.AW(10), .BW(12), .SIGNED(0), .LAT(HDR_LAT)) u_mul_g2 (.clk(pclk), .en(1'b1), .a(m_in_b1), .b(C12), .p(p_g2));
+	am_mul_us #(.AW(10), .BW(12), .SIGNED(0), .LAT(HDR_LAT)) u_mul_g0 (.clk(pclk), .en(1'b1), .a(m_in_r1), .b(C10), .p(p_g0));
+	am_mul_us #(.AW(10), .BW(12), .SIGNED(0), .LAT(HDR_LAT)) u_mul_g1 (.clk(pclk), .en(1'b1), .a(m_in_g1), .b(C11), .p(p_g1));
+	am_mul_us #(.AW(10), .BW(12), .SIGNED(0), .LAT(HDR_LAT)) u_mul_g2 (.clk(pclk), .en(1'b1), .a(m_in_b1), .b(C12), .p(p_g2));
 
 	/* Multipliers for Row 2 (B) */
 	wire [21:0] p_b0, p_b1, p_b2;
-	am_mul #(.AW(10), .BW(12), .SIGNED(0), .LAT(HDR_LAT)) u_mul_b0 (.clk(pclk), .en(1'b1), .a(m_in_r2), .b(C20), .p(p_b0));
-	am_mul #(.AW(10), .BW(12), .SIGNED(0), .LAT(HDR_LAT)) u_mul_b1 (.clk(pclk), .en(1'b1), .a(m_in_g2), .b(C21), .p(p_b1));
-	am_mul #(.AW(10), .BW(12), .SIGNED(0), .LAT(HDR_LAT)) u_mul_b2 (.clk(pclk), .en(1'b1), .a(m_in_b2), .b(C22), .p(p_b2));
+	am_mul_us #(.AW(10), .BW(12), .SIGNED(0), .LAT(HDR_LAT)) u_mul_b0 (.clk(pclk), .en(1'b1), .a(m_in_r2), .b(C20), .p(p_b0));
+	am_mul_us #(.AW(10), .BW(12), .SIGNED(0), .LAT(HDR_LAT)) u_mul_b1 (.clk(pclk), .en(1'b1), .a(m_in_g2), .b(C21), .p(p_b1));
+	am_mul_us #(.AW(10), .BW(12), .SIGNED(0), .LAT(HDR_LAT)) u_mul_b2 (.clk(pclk), .en(1'b1), .a(m_in_b2), .b(C22), .p(p_b2));
 
 `ifdef SYNTH_KINTEX7
 	reg [21:0] p_r0_q, p_r1_q, p_r2_q;

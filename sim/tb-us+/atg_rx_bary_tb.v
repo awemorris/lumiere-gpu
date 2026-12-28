@@ -62,6 +62,36 @@ module atg_rx_bary_tb;
 		.o_ext_fa_r()
 	);
 
+	wire busy_1x;
+	wire o_done_1x;
+	wire [127:0] o_b0_1x, o_b1_1x, o_b2_1x, o_z_1x, o_ds_1x;
+
+	atg_rx_bary #(.ENABLE_MSAA(0)) dut_1x (
+		.clk(clk),
+		.rst_n(rst_n),
+		.i_start(i_start),
+		.i_dz(1'b0),
+		.i_ms2(1'b0),
+		.i_pl(i_pl),
+		.i_qx(i_qx),
+		.i_qy(i_qy),
+		.i_bx0(i_bx0),
+		.i_by0(i_by0),
+		.i_osel(12'd0),
+		.busy(busy_1x),
+		.o_done(o_done_1x),
+		.o_b0(o_b0_1x),
+		.o_b1(o_b1_1x),
+		.o_b2(o_b2_1x),
+		.o_z(o_z_1x),
+		.o_ds(o_ds_1x),
+		.i_ext_fa_v(1'b0),
+		.i_ext_fa_a(32'd0),
+		.i_ext_fa_b(32'd0),
+		.o_ext_fa_v(),
+		.o_ext_fa_r()
+	);
+
 	integer errors = 0;
 	integer cycles = 0;
 
@@ -181,6 +211,75 @@ module atg_rx_bary_tb;
 				$display("FAIL atg_rx_bary: o_b2 = %h, want all %h", o_b2, FP_0_5);
 				errors = errors + 1;
 			end
+			if (o_done_1x !== 1'b1 || o_z_1x !== o_z || o_b0_1x !== o_b0 ||
+			    o_b1_1x !== o_b1 || o_b2_1x !== o_b2 || o_ds_1x !== 128'd0) begin
+				$display("FAIL atg_rx_bary: dut_1x mismatch on Test 2");
+				errors = errors + 1;
+			end
+		end
+
+		@(posedge clk);
+
+		/* Test 3: Sloped planes with negative and extreme coordinate deltas */
+		i_pl[32 * 0 +: 32]  <= 32'h3C23D70A; /* Z A = 0.01 */
+		i_pl[32 * 1 +: 32]  <= 32'hBC23D70A; /* Z B = -0.01 */
+		i_pl[32 * 2 +: 32]  <= FP_0_5;
+		i_pl[32 * 3 +: 32]  <= 32'h3A83126F; /* 1/W A = 0.001 */
+		i_pl[32 * 4 +: 32]  <= 32'h3B03126F; /* 1/W B = 0.002 */
+		i_pl[32 * 5 +: 32]  <= FP_2_0;
+		i_pl[32 * 6 +: 32]  <= 32'h3DCCCCCD; /* B0/W A = 0.1 */
+		i_pl[32 * 7 +: 32]  <= 32'hBD4CCCCD; /* B0/W B = -0.05 */
+		i_pl[32 * 8 +: 32]  <= FP_0_5;
+		i_pl[32 * 9 +: 32]  <= 32'hBDCCCCCD; /* B1/W A = -0.1 */
+		i_pl[32 * 10 +: 32] <= 32'h3D4CCCCD; /* B1/W B = 0.05 */
+		i_pl[32 * 11 +: 32] <= FP_0_25;
+
+		/* Extreme delta: di=+65535 (lane1/3 di+1=+65536), dj=-65535 */
+		i_qx <= 16'hFFFF;
+		i_qy <= 16'h0000;
+		i_bx0 <= 16'h0000;
+		i_by0 <= 16'hFFFF;
+		i_osel <= 12'd0;
+
+		i_start <= 1'b1;
+		@(posedge clk);
+		i_start <= 1'b0;
+
+		cycles = 0;
+		while (!o_done && cycles < 100) begin
+			@(posedge clk);
+			cycles = cycles + 1;
+		end
+		if (!o_done || !o_done_1x || busy_1x !== busy ||
+		    o_z_1x !== o_z || o_b0_1x !== o_b0 ||
+		    o_b1_1x !== o_b1 || o_b2_1x !== o_b2 || o_ds_1x !== 128'd0) begin
+			$display("FAIL atg_rx_bary: dut_1x mismatch on Test 3 (extreme delta)");
+			errors = errors + 1;
+		end
+
+		@(posedge clk);
+
+		/* Test 4: Small negative/positive delta */
+		i_qx <= 16'd14;
+		i_qy <= 16'd30;
+		i_bx0 <= 16'd20;
+		i_by0 <= 16'd25;
+		i_osel <= 12'd0;
+
+		i_start <= 1'b1;
+		@(posedge clk);
+		i_start <= 1'b0;
+
+		cycles = 0;
+		while (!o_done && cycles < 100) begin
+			@(posedge clk);
+			cycles = cycles + 1;
+		end
+		if (!o_done || !o_done_1x || busy_1x !== busy ||
+		    o_z_1x !== o_z || o_b0_1x !== o_b0 ||
+		    o_b1_1x !== o_b1 || o_b2_1x !== o_b2 || o_ds_1x !== 128'd0) begin
+			$display("FAIL atg_rx_bary: dut_1x mismatch on Test 4 (sloped planes)");
+			errors = errors + 1;
 		end
 
 		if (errors == 0)

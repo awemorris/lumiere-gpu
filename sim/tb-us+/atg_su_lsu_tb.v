@@ -57,6 +57,91 @@ module atg_su_lsu_tb;
 	wire [31:0] at_a, at_b;
 	reg [31:0] at_old = 0;
 
+	/* Board-shape test instance (NPHYS=4, NWARPS=2, WARP_W=2, GRP_W=3, ADDR_W=30, LINE_BYTES=64, 8b/16b=0) */
+	localparam NPHYS_B = 4;
+	localparam DW_B = NPHYS_B * 32;
+	reg bx_valid = 1'b0;
+	reg [ATG_UOP_W-1:0] bx_uop = 0;
+	reg [DW_B-1:0] bx_a = 0, bx_b = 0, bx_c = 0;
+	reg [2*NPHYS_B-1:0] bx_mask = 0;
+	wire bx_ready, bl_valid, bl_wr, bl_last;
+	wire [1:0] bl_warp;
+	wire [2:0] bl_grp;
+	wire [6:0] bl_rd;
+	wire [DW_B-1:0] bl_data;
+	wire [NPHYS_B-1:0] bl_lanes;
+	wire bdc_req_valid, bdc_req_ready, bdc_req_write, bdc_rsp_valid, bdc_rsp_write, bdc_rsp_error;
+	wire [23:0] bdc_req_line;
+	wire [63:0] bdc_req_be;
+	wire [511:0] bdc_req_wdata, bdc_rsp_rdata;
+	wire [7:0] bdc_req_tag, bdc_rsp_tag;
+	wire bat_valid, bdc_inv;
+	wire [3:0] bat_op;
+	wire [27:0] bat_addr;
+	wire [31:0] bat_a, bat_b;
+	reg bat_rsp = 1'b0;
+	reg [31:0] bat_old = 32'd0;
+
+	atg_su_lsu #(
+		.NPHYS(NPHYS_B), .NWARPS(2), .WARP_W(2), .GRP_W(3), .ADDR_W(30),
+		.LINE_BYTES(64), .LINE_SHIFT(6), .ENABLE_STORAGE_8BIT(0), .ENABLE_STORAGE_16BIT(0)
+	) dut_board (
+		.clk(clk), .rst_n(rst_n), .sess_abort(1'b0),
+		.x_valid(bx_valid), .x_warp(2'd1), .warp_stage(4'd0), .x_grp(3'd5),
+		.x_last(1'b1), .x_sbe(3'd2), .x_pc(16'd0), .x_uop(bx_uop),
+		.x_a(bx_a), .x_b(bx_b), .x_c(bx_c), .x_mask(bx_mask),
+		.x_info(32'd0), .x_ready(bx_ready),
+		.l_valid(bl_valid), .l_ready(1'b1), .l_warp(bl_warp), .l_grp(bl_grp), .l_rd(bl_rd),
+		.l_data(bl_data), .l_lanes(bl_lanes), .l_wr(bl_wr), .l_last(bl_last),
+		.l_sbe(), .l_cls(),
+		.dc_req_valid(bdc_req_valid), .dc_req_ready(bdc_req_ready), .dc_req_write(bdc_req_write),
+		.dc_req_line(bdc_req_line), .dc_req_be(bdc_req_be), .dc_req_wdata(bdc_req_wdata),
+		.dc_req_tag(bdc_req_tag), .dc_rsp_valid(bdc_rsp_valid), .dc_rsp_write(bdc_rsp_write),
+		.dc_rsp_tag(bdc_rsp_tag), .dc_rsp_rdata(bdc_rsp_rdata), .dc_rsp_error(bdc_rsp_error),
+		.at_valid(bat_valid), .at_stage(), .at_ready(1'b1), .at_op(bat_op), .at_addr(bat_addr),
+		.at_a(bat_a), .at_b(bat_b), .at_rsp_valid(bat_rsp), .at_old(bat_old),
+		.at_error(1'b0), .dc_inv(bdc_inv)
+	);
+	amb_mem #(.ADDR_W(30), .LINE_BYTES(64), .LINE_SHIFT(6), .MEM_WORDS(1024), .SEED(7)) mem_board (
+		.clk(clk), .rst_n(rst_n), .req_valid(bdc_req_valid), .req_ready(bdc_req_ready),
+		.req_write(bdc_req_write), .req_line(bdc_req_line), .req_be(bdc_req_be),
+		.req_wdata(bdc_req_wdata), .req_tag(bdc_req_tag), .rsp_valid(bdc_rsp_valid),
+		.rsp_write(bdc_rsp_write), .rsp_tag(bdc_rsp_tag), .rsp_rdata(bdc_rsp_rdata),
+		.rsp_error(bdc_rsp_error)
+	);
+	reg [31:0] b_old_tmp;
+	always @(posedge clk) begin
+		bat_rsp <= 1'b0;
+		if (bat_valid) begin
+			b_old_tmp = mem_board.peek({2'b00, bat_addr, 2'b00});
+			mem_board.poke({2'b00, bat_addr, 2'b00}, atom_ref(bat_op, b_old_tmp, bat_a, bat_b));
+			bat_old <= b_old_tmp;
+			bat_rsp <= 1'b1;
+		end
+	end
+
+	task bsend;
+		input [7:0] bop;
+		input [4:0] bsub;
+		input [31:0] bimm;
+		begin
+			@(negedge clk);
+			bx_uop = 0;
+			bx_uop[ATG_UOP_UNIT +: 4] = ATG_UNIT_LSU;
+			bx_uop[ATG_UOP_OP +: 8] = bop;
+			bx_uop[ATG_UOP_SUB +: 5] = bsub;
+			bx_uop[ATG_UOP_IMM +: 32] = bimm;
+			bx_uop[ATG_UOP_CLS +: 3] = ATG_CLS_M;
+			bx_uop[ATG_UOP_RD +: 7] = 7'd8;
+			bx_uop[ATG_UOP_WRD] = (bop != ATG_LSU_SW) && (bop != ATG_LSU_SD64);
+			bx_valid = 1'b1;
+			@(posedge clk);
+			while (!bx_ready) @(posedge clk);
+			@(negedge clk);
+			bx_valid = 1'b0;
+		end
+	endtask
+
 	/* 40-bit address atomic test instance (ADDR_W=40, NPHYS=4) */
 	reg a40_x_valid = 1'b0;
 	reg [ATG_UOP_W-1:0] a40_x_uop = 0;
@@ -82,7 +167,9 @@ module atg_su_lsu_tb;
 		.at_rsp_valid(a40_at_rsp), .at_old(32'd7), .at_error(1'b0)
 	);
 
-	integer a40_n = 0, a40_err = 0;
+	integer a40_n = 0, a40_err = 0, b_err = 0, bm, bw;
+	reg [31:0] b_want_lo, b_want_hi;
+	reg [127:0] bl_cap_lo, bl_cap_hi;
 	reg [7:0] a40_want_hi = 8'h12;
 	always @(posedge clk) begin
 		a40_at_rsp <= 1'b0;
@@ -418,12 +505,97 @@ module atg_su_lsu_tb;
 			$display("FAIL atg_su_lsu.atom40: second op count %0d want 4", a40_n);
 			a40_err = a40_err + 1;
 		end
+		/* Board shape (NPHYS=4, 64B line, 8b/16b=0): same-word store conflict (all 16 masks), sd64/ld64, CAS */
+		for (bm = 0; bm < 16; bm = bm + 1) begin
+			mem_board.poke(32'h040, 32'hDEAD_BEEF);
+			bx_mask = {bm[3:0], bm[3:0]};
+			b_want_lo = 32'hDEAD_BEEF;
+			for (l = 0; l < 4; l = l + 1) begin
+				bx_a[l*32 +: 32] = 32'h040;
+				bx_b[l*32 +: 32] = 32'h1100_0000 + (bm << 8) + l;
+				if (bm[l]) b_want_lo = bx_b[l*32 +: 32];
+			end
+			bsend(ATG_LSU_SW, 5'd0, 32'd0);
+			while (!bl_valid) @(posedge clk);
+			@(posedge clk);
+			if (mem_board.peek(32'h040) !== b_want_lo) begin
+				$display("FAIL atg_su_lsu.board sw mask=%b got=%h want=%h", bm[3:0], mem_board.peek(32'h040), b_want_lo);
+				b_err = b_err + 1;
+			end
+		end
+		/* Board shape sd64 same-64b-word conflict + ld64 readback */
+		for (bm = 1; bm < 16; bm = bm + 1) begin
+			mem_board.poke(32'h080, 32'h0);
+			mem_board.poke(32'h084, 32'h0);
+			bx_mask = {bm[3:0], bm[3:0]};
+			b_want_lo = 32'h0;
+			b_want_hi = 32'h0;
+			for (l = 0; l < 4; l = l + 1) begin
+				bx_a[l*32 +: 32] = 32'h080;
+				bx_b[l*32 +: 32] = 32'hAA00_0000 + (bm << 8) + l;
+				bx_c[l*32 +: 32] = 32'hBB00_0000 + (bm << 8) + l;
+				if (bm[l]) begin
+					b_want_lo = bx_b[l*32 +: 32];
+					b_want_hi = bx_c[l*32 +: 32];
+				end
+			end
+			bsend(ATG_LSU_SD64, 5'd0, 32'd0);
+			while (!bl_valid) @(posedge clk);
+			@(posedge clk);
+			if (mem_board.peek(32'h080) !== b_want_lo || mem_board.peek(32'h084) !== b_want_hi) begin
+				$display("FAIL atg_su_lsu.board sd64 mask=%b got=%h:%h want=%h:%h",
+					bm[3:0], mem_board.peek(32'h084), mem_board.peek(32'h080), b_want_hi, b_want_lo);
+				b_err = b_err + 1;
+			end
+		end
+		bx_mask = 8'hFF;
+		for (l = 0; l < 4; l = l + 1)
+			bx_a[l*32 +: 32] = 32'h080;
+		bsend(ATG_LSU_LD64, 5'd0, 32'd0);
+		while (!bl_valid) @(posedge clk);
+		bl_cap_lo = bl_data;
+		@(posedge clk);
+		while (!bl_valid) @(posedge clk);
+		bl_cap_hi = bl_data;
+		@(posedge clk);
+		for (l = 0; l < 4; l = l + 1)
+			if (bl_cap_lo[l*32 +: 32] !== b_want_lo || bl_cap_hi[l*32 +: 32] !== b_want_hi) begin
+				$display("FAIL atg_su_lsu.board ld64 lane %0d", l);
+				b_err = b_err + 1;
+			end
+		/* Board shape atom CAS (uses rcmp) */
+		mem_board.poke(32'h0C0, 32'h1234_5678);
+		bx_mask = 8'hFF;
+		for (l = 0; l < 4; l = l + 1) begin
+			bx_a[l*32 +: 32] = 32'h0C0;
+			bx_b[l*32 +: 32] = 32'h9ABC_0000 + l;
+			bx_c[l*32 +: 32] = (l == 0) ? 32'h1234_5678 : (32'h9ABC_0000 + l - 1);
+		end
+		bsend(ATG_LSU_ATOM, 5'd10, 32'd0);
+		while (!bl_valid) @(posedge clk);
+		@(posedge clk);
+		if (mem_board.peek(32'h0C0) !== 32'h9ABC_0003) begin
+			$display("FAIL atg_su_lsu.board CAS got=%h want=9abc0003", mem_board.peek(32'h0C0));
+			b_err = b_err + 1;
+		end
+		/* Board shape random 64B line multi-lane stores & loads */
+		for (bw = 0; bw < 40; bw = bw + 1) begin
+			bx_mask = $random(seed);
+			for (l = 0; l < 4; l = l + 1) begin
+				bx_a[l*32 +: 32] = 32'h100 + ($unsigned($random(seed)) % 32) * 4;
+				bx_b[l*32 +: 32] = $random(seed);
+			end
+			bsend(ATG_LSU_SW, 5'd0, 32'd0);
+			while (!bl_valid) @(posedge clk);
+			@(posedge clk);
+		end
 		if (err_c == 0) $display("PASS atg_su_lsu.coalesce");
 		if (err_s == 0) $display("PASS atg_su_lsu.store");
 		if (err_a == 0) $display("PASS atg_su_lsu.atom");
 		if (err_e == 0) $display("PASS atg_su_lsu.empty");
 		if (a40_err == 0) $display("PASS atg_su_lsu.atom40");
-		if (err_c + err_s + err_a + err_e + a40_err == 0) $display("PASS atg_su_lsu");
+		if (b_err == 0) $display("PASS atg_su_lsu.board");
+		if (err_c + err_s + err_a + err_e + a40_err + b_err == 0) $display("PASS atg_su_lsu");
 		$finish;
 	end
 

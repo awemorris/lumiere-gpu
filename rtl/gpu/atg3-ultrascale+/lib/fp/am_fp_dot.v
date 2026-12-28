@@ -12,7 +12,7 @@
  *
  * Supports IEEE-754 single precision, denormals flushed, canonical NaN.
  * Under SYNTH_KINTEX7:
- *   Multiplier mantissas mapped to DSP48E1 via am_fp_mul / am_mul.
+ *   Multiplier mantissas mapped to DSP48E1 via am_fp_mul / am_mul_us.
  * Under ASIC:
  *   Standard PDK synthesis via am_fp_mul and am_fp_add.
  */

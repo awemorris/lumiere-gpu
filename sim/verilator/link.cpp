@@ -19,7 +19,7 @@
  * memory directly as the board's window (atg_link_local) and its own
  * memory as the kernel's RAM (atg_link_host); atg_link_window_open says
  * whether the GPU's WINDOW_CTRL keeps the window open.  A register access is one transaction on
- * the register port (as fw_harness.cpp makes it), plus LINK_READ_CYCLES
+ * the register port (as atg_top_lc_order.cpp makes it), plus LINK_READ_CYCLES
  * idle cycles for a read when the environment says so (a PCIe read's
  * round trip).  LINK_TRACE_DMA in the environment prints every DMA_GO of
  * the CPU's line DMA to stderr (a diagnostic of the firmware's memory

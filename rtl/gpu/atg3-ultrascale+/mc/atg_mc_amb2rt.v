@@ -82,6 +82,32 @@ module atg_mc_amb2rt #(
 		req_slot, req_tbl, req_be, req_line[LAW-1:0], ROUTE, CLIENT, req_tag,
 		req_chk, outside, req_write, PRIO != 0};
 
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* max_fanout = 64 *) reg dp_r;
+	wire go = dp_r || !hold;
+	wire fire = req_valid && go && t_req_ready;
+
+	assign t_req_valid = req_valid && go;
+	assign t_req_last  = dp_r || !req_write;
+	assign req_ready   = t_req_ready && t_req_last && go;
+
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
+			dp_r <= 1'b0;
+		else if (flush)
+			dp_r <= 1'b0;
+		else if (fire)
+			dp_r <= !(dp_r || !req_write);
+	end
+
+	/* Upper flit bits above the header pass write data through directly. */
+	assign t_req_data[EXTHW2-1:0] = dp_r ? req_wdata[EXTHW2-1:0] : header;
+	generate
+		if (FW > EXTHW2) begin : g_hi_pass
+			assign t_req_data[FW-1:EXTHW2] = req_wdata[FW-1:EXTHW2];
+		end
+	endgenerate
+`else
 	/* 26 unique pairs from 8 FFs C(8,2)=28: 14x7b low + 12x14b high (all FO <= 16) */
 	localparam integer N_DPX  = 8;
 	localparam integer N_LOW  = 14;
@@ -91,9 +117,6 @@ module atg_mc_amb2rt #(
 	localparam integer N_DPL  = 26;
 	wire [FW-1:0] hdr_padded = {{(FW - EXTHW2){1'b0}}, header};
 
-`ifndef SYNTH_KINTEX_ULTRASCALE
-	
-`endif
 	reg [N_DPX-1:0] dp_x;
 	wire [N_DPX-1:0] go_x, fire_x;
 
@@ -128,6 +151,7 @@ module atg_mc_amb2rt #(
 			end
 		end
 	endgenerate
+`endif
 
 	assign t_rsp_ready = 1'b1;
 	assign rsp_valid   = t_rsp_valid;

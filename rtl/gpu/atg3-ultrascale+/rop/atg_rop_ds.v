@@ -46,7 +46,8 @@ module atg_rop_ds #(
 	parameter ENABLE_EARLY_DS = 1,
 	parameter ENABLE_DEPTH32F = 1,
 	parameter ENABLE_DEPTH24_S8 = 1,
-	parameter ENABLE_DEPTH16 = 1
+	parameter ENABLE_DEPTH16 = 1,
+	parameter ENABLE_MSAA = 1
 ) (
 	input wire clk,
 	input wire rst_n,
@@ -94,7 +95,7 @@ module atg_rop_ds #(
 	output reg req_write,
 	output reg [ADDR_W-LINE_SHIFT-1:0] req_line,
 	output reg [LINE_BYTES-1:0] req_be,
-	output reg [LINE_BYTES*8-1:0] req_wdata,
+	output wire [LINE_BYTES*8-1:0] req_wdata,
 	output wire [7:0] req_tag,
 	input wire rsp_valid,
 	input wire rsp_write,
@@ -125,7 +126,6 @@ module atg_rop_ds #(
 
 	localparam WPL = LINE_BYTES / 4;	/* words per line */
 	localparam WB = LINE_SHIFT - 2;	/* word index bits */
-	integer k;
 
 	/* STATE: DEBUG_COLOR 0x05C, DS_BASE 0x074, DS_STRIDE 0x075, DEPTH 0x076,
 	 * STENCIL_FRONT, _OPS, _BACK 0x077-0x079, DEPTH_BOUNDS_MIN, _MAX 0x08B,
@@ -248,10 +248,10 @@ module atg_rop_ds #(
 			if (we_sback_b[1])  sback[26:14]  <= st_wdata[26:14];
 			if (we_sops_b[0])   sops[12:0]    <= st_wdata[12:0];
 			if (we_sops_b[1])   sops[24:13]   <= st_wdata[24:13];
-			if (we_bmin_b[0])   bmin[15:0]    <= st_wdata[15:0];
-			if (we_bmin_b[1])   bmin[31:16]   <= st_wdata[31:16];
-			if (we_bmax_b[0])   bmax[15:0]    <= st_wdata[15:0];
-			if (we_bmax_b[1])   bmax[31:16]   <= st_wdata[31:16];
+			if ((ENABLE_DEPTH_BOUNDS != 0) && we_bmin_b[0]) bmin[15:0]  <= st_wdata[15:0];
+			if ((ENABLE_DEPTH_BOUNDS != 0) && we_bmin_b[1]) bmin[31:16] <= st_wdata[31:16];
+			if ((ENABLE_DEPTH_BOUNDS != 0) && we_bmax_b[0]) bmax[15:0]  <= st_wdata[15:0];
+			if ((ENABLE_DEPTH_BOUNDS != 0) && we_bmax_b[1]) bmax[31:16] <= st_wdata[31:16];
 			if (we_dbg_b[0])    dbg_color_lo[15:0]  <= st_wdata[15:0];
 			if (we_dbg_b[1])    dbg_color_lo[31:16] <= st_wdata[31:16];
 			if (we_dbg_b[2])    dbg_color_hi[15:0]  <= st_wdata[15:0];
@@ -264,16 +264,16 @@ module atg_rop_ds #(
 			if (we_stride_b[3]) ds_stride_add[31:16] <= st_wdata[31:16];
 			if (we_depth_b[0]) begin
 				depth <= st_wdata[9:0];
-				d16_buf[5:0] <= {6{st_wdata[7:5] == 3'b100}};
+				d16_buf[5:0] <= {6{(ENABLE_DEPTH16 != 0) && (st_wdata[7:5] == 3'b100)}};
 			end
 			if (we_depth_b[1]) begin
-				depth_d24_rep <= {18{st_wdata[7:5] == 3'b001}};
-				d16_buf[23:11] <= {13{st_wdata[7:5] == 3'b100}};
-				d16_buf[10:6] <= {5{st_wdata[7:5] == 3'b100}};
+				depth_d24_rep <= {18{(ENABLE_DEPTH_BOUNDS != 0) && (st_wdata[7:5] == 3'b001)}};
+				d16_buf[23:11] <= {13{(ENABLE_DEPTH16 != 0) && (st_wdata[7:5] == 3'b100)}};
+				d16_buf[10:6] <= {5{(ENABLE_DEPTH16 != 0) && (st_wdata[7:5] == 3'b100)}};
 			end
 			if (we_ms_b) begin
-				ms4_rep <= {7{(st_wdata[3:0] == 4'd1) || (st_wdata[3:0] == 4'd2)}};
-				ms2_rep <= {7{st_wdata[3:0] == 4'd1}};
+				ms4_rep <= {7{(ENABLE_MSAA != 0) && ((st_wdata[3:0] == 4'd1) || (st_wdata[3:0] == 4'd2))}};
+				ms2_rep <= {7{(ENABLE_MSAA != 0) && (st_wdata[3:0] == 4'd1)}};
 			end
 		end
 	end
@@ -335,10 +335,10 @@ module atg_rop_ds #(
 			if (we_sback_b[1])  sback[26:14]  <= st_wdata[26:14];
 			if (we_sops_b[0])   sops[12:0]    <= st_wdata[12:0];
 			if (we_sops_b[1])   sops[24:13]   <= st_wdata[24:13];
-			if (we_bmin_b[0])   bmin[15:0]    <= st_wdata[15:0];
-			if (we_bmin_b[1])   bmin[31:16]   <= st_wdata[31:16];
-			if (we_bmax_b[0])   bmax[15:0]    <= st_wdata[15:0];
-			if (we_bmax_b[1])   bmax[31:16]   <= st_wdata[31:16];
+			if ((ENABLE_DEPTH_BOUNDS != 0) && we_bmin_b[0]) bmin[15:0]  <= st_wdata[15:0];
+			if ((ENABLE_DEPTH_BOUNDS != 0) && we_bmin_b[1]) bmin[31:16] <= st_wdata[31:16];
+			if ((ENABLE_DEPTH_BOUNDS != 0) && we_bmax_b[0]) bmax[15:0]  <= st_wdata[15:0];
+			if ((ENABLE_DEPTH_BOUNDS != 0) && we_bmax_b[1]) bmax[31:16] <= st_wdata[31:16];
 			if (we_dbg_b[0])    dbg_color_lo[15:0]  <= st_wdata[15:0];
 			if (we_dbg_b[1])    dbg_color_lo[31:16] <= st_wdata[31:16];
 			if (we_dbg_b[2])    dbg_color_hi[15:0]  <= st_wdata[15:0];
@@ -351,16 +351,16 @@ module atg_rop_ds #(
 			if (we_stride_b[3]) ds_stride_add[31:16] <= st_wdata[31:16];
 			if (we_depth_b[0]) begin
 				depth <= st_wdata[9:0];
-				d16_buf[5:0] <= {6{st_wdata[7:5] == 3'b100}};
+				d16_buf[5:0] <= {6{(ENABLE_DEPTH16 != 0) && (st_wdata[7:5] == 3'b100)}};
 			end
 			if (we_depth_b[1]) begin
-				depth_d24_rep <= {18{st_wdata[7:5] == 3'b001}};
-				d16_buf[10:6] <= {5{st_wdata[7:5] == 3'b100}};
-				d16_buf[23:11] <= {13{st_wdata[7:5] == 3'b100}};
+				depth_d24_rep <= {18{(ENABLE_DEPTH_BOUNDS != 0) && (st_wdata[7:5] == 3'b001)}};
+				d16_buf[10:6] <= {5{(ENABLE_DEPTH16 != 0) && (st_wdata[7:5] == 3'b100)}};
+				d16_buf[23:11] <= {13{(ENABLE_DEPTH16 != 0) && (st_wdata[7:5] == 3'b100)}};
 			end
 			if (we_ms_b) begin
-				ms4_rep <= {7{(st_wdata[3:0] == 4'd1) || (st_wdata[3:0] == 4'd2)}};
-				ms2_rep <= {7{st_wdata[3:0] == 4'd1}};
+				ms4_rep <= {7{(ENABLE_MSAA != 0) && ((st_wdata[3:0] == 4'd1) || (st_wdata[3:0] == 4'd2))}};
+				ms2_rep <= {7{(ENABLE_MSAA != 0) && (st_wdata[3:0] == 4'd1)}};
 			end
 		end
 	end
@@ -434,14 +434,14 @@ module atg_rop_ds #(
 			if (we_so_r[1]) sops[15:8]    <= st_wdata_d1[15:8];
 			if (we_so_r[2]) sops[23:16]   <= st_wdata_d1[23:16];
 			if (we_so_r[3]) sops[24]      <= st_wdata_d1[24];
-			if (we_bn_r[0]) bmin[7:0]     <= st_wdata_d1[7:0];
-			if (we_bn_r[1]) bmin[15:8]    <= st_wdata_d1[15:8];
-			if (we_bn_r[2]) bmin[23:16]   <= st_wdata_d1[23:16];
-			if (we_bn_r[3]) bmin[31:24]   <= st_wdata_d1[31:24];
-			if (we_bx_r[0]) bmax[7:0]     <= st_wdata_d1[7:0];
-			if (we_bx_r[1]) bmax[15:8]    <= st_wdata_d1[15:8];
-			if (we_bx_r[2]) bmax[23:16]   <= st_wdata_d1[23:16];
-			if (we_bx_r[3]) bmax[31:24]   <= st_wdata_d1[31:24];
+			if ((ENABLE_DEPTH_BOUNDS != 0) && we_bn_r[0]) bmin[7:0]   <= st_wdata_d1[7:0];
+			if ((ENABLE_DEPTH_BOUNDS != 0) && we_bn_r[1]) bmin[15:8]  <= st_wdata_d1[15:8];
+			if ((ENABLE_DEPTH_BOUNDS != 0) && we_bn_r[2]) bmin[23:16] <= st_wdata_d1[23:16];
+			if ((ENABLE_DEPTH_BOUNDS != 0) && we_bn_r[3]) bmin[31:24] <= st_wdata_d1[31:24];
+			if ((ENABLE_DEPTH_BOUNDS != 0) && we_bx_r[0]) bmax[7:0]   <= st_wdata_d1[7:0];
+			if ((ENABLE_DEPTH_BOUNDS != 0) && we_bx_r[1]) bmax[15:8]  <= st_wdata_d1[15:8];
+			if ((ENABLE_DEPTH_BOUNDS != 0) && we_bx_r[2]) bmax[23:16] <= st_wdata_d1[23:16];
+			if ((ENABLE_DEPTH_BOUNDS != 0) && we_bx_r[3]) bmax[31:24] <= st_wdata_d1[31:24];
 			if (we_dlo_r[0]) dbg_color_lo[7:0]   <= st_wdata_d1[7:0];
 			if (we_dlo_r[1]) dbg_color_lo[15:8]  <= st_wdata_d1[15:8];
 			if (we_dlo_r[2]) dbg_color_lo[23:16] <= st_wdata_d1[23:16];
@@ -474,26 +474,29 @@ module atg_rop_ds #(
 				d24_rep_bus <= {6{(ENABLE_DEPTH24_S8 != 0) && (st_wdata_d1_dp == 3'b001)}};
 			end
 			if (we_dp_r[2]) d32_rep_bus <= {6{(ENABLE_DEPTH32F != 0) && (st_wdata_d1_dp == 3'b010)}};
-			if (we_dp_r[3]) depth_d24_rep[7:0]   <= {8{st_wdata_d1_dp == 3'b001}};
-			if (we_dp_r[4]) depth_d24_rep[15:8]  <= {8{st_wdata_d1_dp == 3'b001}};
+			if (we_dp_r[3]) depth_d24_rep[7:0]   <= {8{(ENABLE_DEPTH_BOUNDS != 0) && (st_wdata_d1_dp == 3'b001)}};
+			if (we_dp_r[4]) depth_d24_rep[15:8]  <= {8{(ENABLE_DEPTH_BOUNDS != 0) && (st_wdata_d1_dp == 3'b001)}};
 			if (we_dp_r[5]) begin
-				depth_d24_rep[17:16] <= {2{st_wdata_d1_dp == 3'b001}};
-				d16_buf[23:20]       <= {4{st_wdata_d1_dp == 3'b100}};
-				d16_buf[3:0]         <= {4{st_wdata_d1_dp == 3'b100}};
+				depth_d24_rep[17:16] <= {2{(ENABLE_DEPTH_BOUNDS != 0) && (st_wdata_d1_dp == 3'b001)}};
+				d16_buf[23:20]       <= {4{(ENABLE_DEPTH16 != 0) && (st_wdata_d1_dp == 3'b100)}};
+				d16_buf[3:0]         <= {4{(ENABLE_DEPTH16 != 0) && (st_wdata_d1_dp == 3'b100)}};
 			end
-			if (we_dp_r[6]) d16_buf[11:4]  <= {8{st_wdata_d1_dp == 3'b100}};
-			if (we_dp_r[7]) d16_buf[19:12] <= {8{st_wdata_d1_dp == 3'b100}};
-			if (we_dp_r[8]) d16_slo[5:0]   <= {6{st_wdata_d1_dp == 3'b100}};
-			if (we_dp_r[9]) d16_slo[11:6]  <= {6{st_wdata_d1_dp == 3'b100}};
+			if (we_dp_r[6]) d16_buf[11:4]  <= {8{(ENABLE_DEPTH16 != 0) && (st_wdata_d1_dp == 3'b100)}};
+			if (we_dp_r[7]) d16_buf[19:12] <= {8{(ENABLE_DEPTH16 != 0) && (st_wdata_d1_dp == 3'b100)}};
+			if (we_dp_r[8]) d16_slo[5:0]   <= {6{(ENABLE_DEPTH16 != 0) && (st_wdata_d1_dp == 3'b100)}};
+			if (we_dp_r[9]) d16_slo[11:6]  <= {6{(ENABLE_DEPTH16 != 0) && (st_wdata_d1_dp == 3'b100)}};
 			if (we_ms_r) begin
-				ms4_rep <= {7{(st_wdata_d1[3:0] == 4'd1) || (st_wdata_d1[3:0] == 4'd2)}};
-				ms2_rep <= {7{st_wdata_d1[3:0] == 4'd1}};
+				ms4_rep <= {7{(ENABLE_MSAA != 0) && ((st_wdata_d1[3:0] == 4'd1) || (st_wdata_d1[3:0] == 4'd2))}};
+				ms2_rep <= {7{(ENABLE_MSAA != 0) && (st_wdata_d1[3:0] == 4'd1)}};
 			end
 		end
 `endif
-	/* a test reads the line: exactly one format, and a test enabled */
-	wire one_fmt = depth[7:5] == 3'b001 || depth[7:5] == 3'b010 || d16_buf[4];
-	wire test = one_fmt && (depth[0] || (depth[8] && depth[7:5] == 3'b001) || depth[9]);
+	/* a test reads the line: exactly one enabled format, and an enabled test */
+	wire one_fmt = ((ENABLE_DEPTH24_S8 != 0) && (depth[7:5] == 3'b001)) ||
+		((ENABLE_DEPTH32F != 0) && (depth[7:5] == 3'b010)) ||
+		((ENABLE_DEPTH16 != 0) && d16_buf[4]);
+	wire test = one_fmt && (depth[0] || (depth[8] && (ENABLE_DEPTH24_S8 != 0) && (depth[7:5] == 3'b001)) ||
+		((ENABLE_DEPTH_BOUNDS != 0) && depth[9]));
 
 	localparam [4:0] S_IDLE = 5'd0, S_ROW_SETUP = 5'd1, S_ROW = 5'd2, S_RD = 5'd3,
 		S_TEST0 = 5'd4, S_TEST0A = 5'd13, S_TEST0B = 5'd10, S_TEST1 = 5'd5,
@@ -530,7 +533,6 @@ module atg_rop_ds #(
 	reg [15:0] mask, pm, pm_late;
 	reg r_is_eds, r_skip_occ;
 	reg [11:0] r_layer_cur;
-	reg [511:0] z;
 	reg [31:0] addr;
 	wire [LINE_BYTES*8-1:0] line;
 	reg wr_any;
@@ -547,11 +549,8 @@ module atg_rop_ds #(
 `ifndef SYNTH_KINTEX_ULTRASCALE
 	
 `endif
-	reg [31:0] test_stored, test_stored_k, test_stored_b;
-`ifndef SYNTH_KINTEX_ULTRASCALE
-	
-`endif
-	reg [23:0] test_stored_z;
+	reg [31:0] test_stored, test_stored_k;
+	wire [31:0] test_stored_b;
 `ifndef SYNTH_KINTEX_ULTRASCALE
 	
 `endif
@@ -560,15 +559,11 @@ module atg_rop_ds #(
 	
 `endif
 	reg [2:0] test_zsign_rep, test_ssign_rep;
-`ifndef SYNTH_KINTEX_ULTRASCALE
-	
-`endif
-	reg [2:0] zl_enz_r, st_enz_r;
-	reg [31:0] test_zun;
+	wire [31:0] test_zun;
 	reg [23:0] test_zu24;
-	reg [15:0] test_zu16;
-	reg [32:0] test_zkey;
-	reg [32:0] test_skey;
+	wire [15:0] test_zu16;
+	wire [32:0] test_zkey;
+	wire [32:0] test_skey;
 	reg [7:0] test_s_inc;
 	reg [7:0] test_s_dec;
 `ifndef SYNTH_KINTEX_ULTRASCALE
@@ -634,78 +629,34 @@ module atg_rop_ds #(
 	reg [3:0] sb_z_pre [0:3];
 	reg [511:0] d_color_r, d_color1_r;
 	reg [LINE_BYTES*8-1:0] line_r;
+	wire [31:0] zl;
 `ifdef SYNTH_KINTEX7
 	assign d_color = d_color_r;
 	assign d_color1 = d_color1_r;
 	assign line = line_r;
-	wire [3:0] sb_buf [0:7];
-	wire [31:0] zl;
-	genvar g_sb;
-	generate
-	for (g_sb = 0; g_sb < 8; g_sb = g_sb + 1) begin : g_buf_sb
-		LUT1 #(.INIT(2'h2)) u_sb0 (.I0(sb[0]), .O(sb_buf[g_sb][0]));
-		LUT1 #(.INIT(2'h2)) u_sb1 (.I0(sb[1]), .O(sb_buf[g_sb][1]));
-		LUT1 #(.INIT(2'h2)) u_sb2 (.I0(sb[2]), .O(sb_buf[g_sb][2]));
-		LUT1 #(.INIT(2'h2)) u_sb3 (.I0(sb[3]), .O(sb_buf[g_sb][3]));
-		assign zl[4 * g_sb +: 4] = z[32 * sb_buf[g_sb] + 4 * g_sb +: 4];
-	end
-	endgenerate
 `elsif SYNTH_KINTEX_ULTRASCALE
 	assign d_color = d_color_r;
 	assign d_color1 = d_color1_r;
 	assign line = line_r;
-	wire [3:0] sb_buf [0:7];
-	wire [31:0] zl;
-	genvar g_sb;
-	generate
-	for (g_sb = 0; g_sb < 8; g_sb = g_sb + 1) begin : g_buf_sb
-		assign sb_buf[g_sb][0] = sb[0];
-		assign sb_buf[g_sb][1] = sb[1];
-		assign sb_buf[g_sb][2] = sb[2];
-		assign sb_buf[g_sb][3] = sb[3];
-		assign zl[4 * g_sb +: 4] = z[32 * sb_buf[g_sb] + 4 * g_sb +: 4];
-	end
-	endgenerate
-`else
-	wire [31:0] zl;
-	genvar g_sb;
-	generate
-	for (g_sb = 0; g_sb < 32; g_sb = g_sb + 1) begin : g_buf_sb
-		assign zl[g_sb] = z[32 * sb_z_rep[g_sb] + g_sb];
-	end
-	endgenerate
 `endif
 
-	/* Stage 0A: Pre-shift subtractors for u24 and u16, and LZC for zun */
+	/* Stage 0A: Pre-shift subtractor for u24 */
 	wire [47:0] u24_p;
-	wire [39:0] u16_p;
-	wire u24_p_bo, u16_p_bo, u24_r_co, u16_r_co;
+	wire u24_p_bo, u24_r_co;
 `ifdef SYNTH_KINTEX7
 	am_sub #(.W(48)) u_u24_p (.a({1'b1, test_zl[22:0], 24'd0}), .b({24'd0, 1'b1, test_zl[22:0]}), .bi(1'b0), .d(u24_p),
 		.bo(u24_p_bo));
-	am_sub #(.W(40)) u_u16_p (.a({1'b1, test_zl[22:0], 16'd0}), .b({16'd0, 1'b1, test_zl[22:0]}), .bi(1'b0), .d(u16_p),
-		.bo(u16_p_bo));
 `elsif SYNTH_KINTEX_ULTRASCALE
 	am_sub #(.W(48)) u_u24_p (.a({1'b1, test_zl[22:0], 24'd0}), .b({24'd0, 1'b1, test_zl[22:0]}), .bi(1'b0), .d(u24_p),
 		.bo(u24_p_bo));
-	am_sub #(.W(40)) u_u16_p (.a({1'b1, test_zl[22:0], 16'd0}), .b({16'd0, 1'b1, test_zl[22:0]}), .bi(1'b0), .d(u16_p),
-		.bo(u16_p_bo));
 `else
-	/* Algebraic 24-bit split for (M<<24)-M and 20-bit carry-select for (M<<16)-M (<= 11 cmos3) */
+	/* Algebraic 24-bit split for (M<<24)-M (<= 11 cmos3) */
 	wire [23:0] u24_p_lo, u24_p_hi;
 	wire u24_plo_bo, u24_phi_bo;
 	am_sub #(.W(24)) u_u24_plo (.a(24'd0), .b({1'b1, test_zl_p[22:0]}), .bi(1'b0), .d(u24_p_lo), .bo(u24_plo_bo));
 	am_sub #(.W(24)) u_u24_phi (.a({1'b1, test_zl_p[22:0]}), .b(24'd1), .bi(1'b0), .d(u24_p_hi), .bo(u24_phi_bo));
 	assign u24_p = {u24_p_hi, u24_p_lo};
 	assign u24_p_bo = u24_plo_bo & u24_phi_bo;
-
-	wire [19:0] u16_p_lo, u16_p_hi0, u16_p_hi1;
-	wire u16_plo_bo, u16_phi0_bo, u16_phi1_bo;
-	am_sub #(.W(20)) u_u16_plo  (.a({test_zl_p[3:0], 16'd0}), .b(test_zl_p[19:0]), .bi(1'b0), .d(u16_p_lo), .bo(u16_plo_bo));
-	am_sub #(.W(20)) u_u16_phi0 (.a({1'b1, test_zl_p[22:4]}),  .b({16'd0, 1'b1, test_zl_p[22:20]}), .bi(1'b0), .d(u16_p_hi0), .bo(u16_phi0_bo));
-	am_sub #(.W(20)) u_u16_phi1 (.a({1'b1, test_zl_p[22:4]}),  .b({16'd0, 1'b1, test_zl_p[22:20]}), .bi(1'b1), .d(u16_p_hi1), .bo(u16_phi1_bo));
-	assign u16_p = {u16_plo_bo ? u16_p_hi1 : u16_p_hi0, u16_p_lo};
-	assign u16_p_bo = u16_plo_bo ? u16_phi1_bo : u16_phi0_bo;
 `endif
 
 	wire [4:0] sub30_w;
@@ -725,43 +676,26 @@ module atg_rop_ds #(
 	assign zl_mnz[3] = (test_zl_p[22:18] != 5'd0);
 	wire zl_mant_nz = |zl_mnz;
 	wire zl_st_w = zl_mant_nz || (test_zl_p[30:23] != 8'd126);
+	wire u24_zero_w = (test_zl[30:23] == 8'd0) || test_zl[31] ||
+	                  (test_zl[30:23] == 8'hFF && zl_mant_nz) || (test_zl[30:23] < 8'd102);
+	wire u_max_w = (test_zl[30:23] >= 8'd127);
 
 	reg [47:0] u24_s0a_p;
-	reg [39:0] u16_s0a_p;
 	reg [4:0] u24_s0a_t;
 `ifndef SYNTH_KINTEX_ULTRASCALE
 	
 `endif
 	reg [4:0] u24_amt_rep [0:6];
-`ifndef SYNTH_KINTEX_ULTRASCALE
-	
-`endif
-	reg [4:0] u16_amt_rep [0:4];
 	reg zl_s0a_st;
-	reg [71:0] zun_s0a_r;
-	reg [4:0] zun_s0a_lz;
-`ifndef SYNTH_KINTEX_ULTRASCALE
-	
-`endif
-	reg [4:0] zun_amt_rep [0:6];
-`ifndef SYNTH_KINTEX_ULTRASCALE
-	
-`endif
-	reg [3:0] zun_s0a_found;
 
 	wire [47:0] u24_sh;
-	wire [39:0] u16_sh;
 `ifdef SYNTH_KINTEX7
 	am_shift #(.W(48), .SW(5)) u_u24_z (.a(u24_s0a_p), .amt(u24_s0a_t), .left(1'b0), .arith(1'b0), .y(u24_sh));
-	am_shift #(.W(40), .SW(5)) u_u16_z (.a(u16_s0a_p), .amt(u24_s0a_t), .left(1'b0), .arith(1'b0), .y(u16_sh));
 `elsif SYNTH_KINTEX_ULTRASCALE
 	am_shift #(.W(48), .SW(5)) u_u24_z (.a(u24_s0a_p), .amt(u24_s0a_t), .left(1'b0), .arith(1'b0), .y(u24_sh));
-	am_shift #(.W(40), .SW(5)) u_u16_z (.a(u16_s0a_p), .amt(u24_s0a_t), .left(1'b0), .arith(1'b0), .y(u16_sh));
 `else
 	assign u24_sh[22:0] = 23'd0;
-	assign u16_sh[22:0] = 23'd0;
 	wire [79:0] u24_pad = {32'd0, u24_s0a_p};
-	wire [79:0] u16_pad = {40'd0, u16_s0a_p};
 	genvar gsh;
 	generate
 	for (gsh = 0; gsh < 7; gsh = gsh + 1) begin : g_u24_sh
@@ -782,26 +716,8 @@ module atg_rop_ds #(
 		assign u24_sh[B +: WC] = f_vec[WC-1:0];
 		wire unused_u24_f = &{1'b0, f_vec[WC+6:WC]};
 	end
-	for (gsh = 0; gsh < 5; gsh = gsh + 1) begin : g_u16_sh
-		localparam integer B = 23 + 4 * gsh;
-		localparam integer WC = (gsh == 4) ? 1 : 4;
-		wire [4:0] amt = u16_amt_rep[gsh];
-		wire m00 = !amt[4] && !amt[3];
-		wire m01 = !amt[4] &&  amt[3];
-		wire m10 =  amt[4] && !amt[3];
-		wire m11 =  amt[4] &&  amt[3];
-		wire [WC+6:0] c_vec =
-			(m00 ? u16_pad[B      +: WC + 7] : {(WC + 7){1'b0}}) |
-			(m01 ? u16_pad[B + 8  +: WC + 7] : {(WC + 7){1'b0}}) |
-			(m10 ? u16_pad[B + 16 +: WC + 7] : {(WC + 7){1'b0}}) |
-			(m11 ? u16_pad[B + 24 +: WC + 7] : {(WC + 7){1'b0}});
-		wire [WC+6:0] f_vec;
-		am_shift #(.W(WC + 7), .SW(3)) u_sh_f (.a(c_vec), .amt(amt[2:0]), .left(1'b0), .arith(1'b0), .y(f_vec));
-		assign u16_sh[B +: WC] = f_vec[WC-1:0];
-		wire unused_u16_f = &{1'b0, f_vec[WC+6:WC]};
-	end
 	endgenerate
-	wire unused_u24_pad = &{1'b0, u24_pad[22:0], u16_pad[22:0], u24_s0a_t};
+	wire unused_u24_pad = &{1'b0, u24_pad[22:0], u24_s0a_t};
 `endif
 
 	reg [23:0] u24_stage0_hi;
@@ -815,17 +731,6 @@ module atg_rop_ds #(
 `endif
 	reg [2:0] u24_stage0_max;
 
-	reg [15:0] u16_stage0_hi;
-	reg u16_stage0_round;
-`ifndef SYNTH_KINTEX_ULTRASCALE
-	
-`endif
-	reg [1:0] u16_stage0_zero;
-`ifndef SYNTH_KINTEX_ULTRASCALE
-	
-`endif
-	reg [1:0] u16_stage0_max;
-
 	wire [23:0] u24_r;
 	am_add #(.W(24)) u_u24_r (.a(u24_stage0_hi), .b(24'd0), .ci(u24_stage0_round), .s(u24_r),
 		.co(u24_r_co));
@@ -835,130 +740,98 @@ module atg_rop_ds #(
 		u24_stage0_zero[0] ? 8'd0 : u24_stage0_max[0] ? 8'hFF : u24_r[7:0]
 	};
 
-	wire [15:0] u16_r;
-	am_add #(.W(16)) u_u16_r (.a(u16_stage0_hi), .b(16'd0), .ci(u16_stage0_round), .s(u16_r),
-		.co(u16_r_co));
-	wire [15:0] u16_final = {
-		u16_stage0_zero[1] ? 8'd0 : u16_stage0_max[1] ? 8'hFF : u16_r[15:8],
-		u16_stage0_zero[0] ? 8'd0 : u16_stage0_max[0] ? 8'hFF : u16_r[7:0]
-	};
-
-	/* Pipelined zun depth conversion (replicated depth_d24_rep[17:0] keeps fanout <= 10 per FF) */
-	wire [79:0] zun_d24_pat = {test_stored_z[23:0], test_stored_z[23:0], test_stored_z[23:0], test_stored_z[23:16]};
-	wire [79:0] zun_d16_pat = {5{test_stored_z[15:0]}};
-	wire [79:0] zun_r;
-	genvar gzr;
+	/* Pipelined D16 float-to-unorm16 conversion */
+	wire [15:0] s2_zu16;
 	generate
-	for (gzr = 0; gzr < 16; gzr = gzr + 1) begin : g_zun_r_mux
-		assign zun_r[5 * gzr +: 5] = depth_d24_rep[gzr] ? zun_d24_pat[5 * gzr +: 5] : zun_d16_pat[5 * gzr +: 5];
-	end
-	endgenerate
-	/* Compute d24 and d16 LZC in parallel, muxed by depth_d24_rep at the end (<= 10 cmos3) */
-	function [4:0] lzc6_fn;
-		input [5:0] v;
-		input [4:0] base;
-		begin
-			casez (v)
-			6'b1?????: lzc6_fn = base + 5'd0;
-			6'b01????: lzc6_fn = base + 5'd1;
-			6'b001???: lzc6_fn = base + 5'd2;
-			6'b0001??: lzc6_fn = base + 5'd3;
-			6'b00001?: lzc6_fn = base + 5'd4;
-			default:   lzc6_fn = base + 5'd5;
-			endcase
-		end
-	endfunction
-	wire [3:0] d24_gnz = {|test_stored[23:18], |test_stored[17:12], |test_stored[11:6], |test_stored[5:0]};
-	wire [4:0] d24_lz_hi = d24_gnz[3] ? lzc6_fn(test_stored[23:18], 5'd0) : lzc6_fn(test_stored[17:12], 5'd6);
-	wire [4:0] d24_lz_lo = d24_gnz[1] ? lzc6_fn(test_stored[11:6], 5'd12) : (d24_gnz[0] ? lzc6_fn(test_stored[5:0], 5'd18) : 5'd0);
-	wire [4:0] d24_lz    = (d24_gnz[3] || d24_gnz[2]) ? d24_lz_hi : d24_lz_lo;
-	wire [2:0] d16_gnz   = {|test_stored[15:10], |test_stored[9:4], |test_stored[3:0]};
-	wire [4:0] d16_lz    = d16_gnz[2] ? lzc6_fn(test_stored[15:10], 5'd0) :
-	                       (d16_gnz[1] ? lzc6_fn(test_stored[9:4], 5'd6) :
-	                       (d16_gnz[0] ? lzc6_fn({test_stored[3:0], 2'b00}, 5'd12) : 5'd0));
-	wire zun_found = depth_d24_rep[16] ? (|d24_gnz) : (|d16_gnz);
-	wire [4:0] zun_lz = depth_d24_rep[17] ? d24_lz : d16_lz;
-
-	wire [71:0] zun_mn;
+	if (ENABLE_DEPTH16 != 0) begin : g_u16
+		wire [39:0] u16_p;
+		wire u16_p_bo, u16_r_co;
 `ifdef SYNTH_KINTEX7
-	am_shift #(.W(72), .SW(5)) u_zun_mn (.a(zun_s0a_r), .amt(zun_s0a_lz), .left(1'b1), .arith(1'b0), .y(zun_mn));
+		am_sub #(.W(40)) u_u16_p (.a({1'b1, test_zl[22:0], 16'd0}), .b({16'd0, 1'b1, test_zl[22:0]}), .bi(1'b0), .d(u16_p),
+			.bo(u16_p_bo));
 `elsif SYNTH_KINTEX_ULTRASCALE
-	am_shift #(.W(72), .SW(5)) u_zun_mn (.a(zun_s0a_r), .amt(zun_s0a_lz), .left(1'b1), .arith(1'b0), .y(zun_mn));
+		am_sub #(.W(40)) u_u16_p (.a({1'b1, test_zl[22:0], 16'd0}), .b({16'd0, 1'b1, test_zl[22:0]}), .bi(1'b0), .d(u16_p),
+			.bo(u16_p_bo));
 `else
-	assign zun_mn[46:0] = 47'd0;
-	wire [103:0] zun_pad = {zun_s0a_r, 32'd0};
-	genvar gzn;
-	generate
-	for (gzn = 0; gzn < 7; gzn = gzn + 1) begin : g_zun_sh
-		localparam integer B = 47 + 4 * gzn;
-		localparam integer WC = (gzn == 6) ? 1 : 4;
-		wire [4:0] amt = zun_amt_rep[gzn];
-		wire m00 = !amt[4] && !amt[3];
-		wire m01 = !amt[4] &&  amt[3];
-		wire m10 =  amt[4] && !amt[3];
-		wire m11 =  amt[4] &&  amt[3];
-		wire [WC+6:0] c_vec =
-			(m00 ? zun_pad[B + 25 +: WC + 7] : {(WC + 7){1'b0}}) |
-			(m01 ? zun_pad[B + 17 +: WC + 7] : {(WC + 7){1'b0}}) |
-			(m10 ? zun_pad[B + 9  +: WC + 7] : {(WC + 7){1'b0}}) |
-			(m11 ? zun_pad[B + 1  +: WC + 7] : {(WC + 7){1'b0}});
-		wire [WC+6:0] f_vec;
-		am_shift #(.W(WC + 7), .SW(3)) u_zn_f (.a(c_vec), .amt(amt[2:0]), .left(1'b1), .arith(1'b0), .y(f_vec));
-		assign zun_mn[B +: WC] = f_vec[7 +: WC];
-		wire unused_zn_f = &{1'b0, f_vec[6:0]};
-	end
-	endgenerate
-	wire unused_zn_pad = &{1'b0, zun_pad[47:0]};
+		wire [19:0] u16_p_lo, u16_p_hi0, u16_p_hi1;
+		wire u16_plo_bo, u16_phi0_bo, u16_phi1_bo;
+		am_sub #(.W(20)) u_u16_plo  (.a({test_zl_p[3:0], 16'd0}), .b(test_zl_p[19:0]), .bi(1'b0), .d(u16_p_lo), .bo(u16_plo_bo));
+		am_sub #(.W(20)) u_u16_phi0 (.a({1'b1, test_zl_p[22:4]}),  .b({16'd0, 1'b1, test_zl_p[22:20]}), .bi(1'b0), .d(u16_p_hi0), .bo(u16_phi0_bo));
+		am_sub #(.W(20)) u_u16_phi1 (.a({1'b1, test_zl_p[22:4]}),  .b({16'd0, 1'b1, test_zl_p[22:20]}), .bi(1'b1), .d(u16_p_hi1), .bo(u16_phi1_bo));
+		assign u16_p = {u16_plo_bo ? u16_p_hi1 : u16_p_hi0, u16_p_lo};
+		assign u16_p_bo = u16_plo_bo ? u16_phi1_bo : u16_phi0_bo;
 `endif
-
-	wire [7:0] sub126_w;
-	wire sub126_bo_unused;
-	am_sub #(.W(8)) u_sub126 (
-		.a(8'd126),
-		.b({3'd0, zun_s0a_lz}),
-		.bi(1'b0),
-		.d(sub126_w),
-		.bo(sub126_bo_unused)
-	);
-
-	reg [22:0] zun_s0_mn_hi;
-	reg zun_s0_round;
-	reg [7:0] zun_s0_e0, zun_s0_e1;
+		reg [39:0] u16_s0a_p;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-	
+		reg [4:0] u16_amt_rep [0:4];
 `endif
-	reg [3:0] zun_s0_found;
-
-	wire [23:0] zun_q;
-	wire zun_carry_unused;
-	am_add #(.W(24)) u_zun_q (.a({1'b0, zun_s0_mn_hi}), .b(24'd0), .ci(zun_s0_round), .s(zun_q), .co(zun_carry_unused));
+		wire [39:0] u16_sh;
 `ifdef SYNTH_KINTEX7
-	wire [3:0] zun_q23_b;
-	LUT1 #(.INIT(2'h2)) u_zq23_0 (.I0(zun_q[23]), .O(zun_q23_b[0]));
-	LUT1 #(.INIT(2'h2)) u_zq23_1 (.I0(zun_q[23]), .O(zun_q23_b[1]));
-	LUT1 #(.INIT(2'h2)) u_zq23_2 (.I0(zun_q[23]), .O(zun_q23_b[2]));
-	LUT1 #(.INIT(2'h2)) u_zq23_3 (.I0(zun_q[23]), .O(zun_q23_b[3]));
+		am_shift #(.W(40), .SW(5)) u_u16_z (.a(u16_s0a_p), .amt(u24_s0a_t), .left(1'b0), .arith(1'b0), .y(u16_sh));
 `elsif SYNTH_KINTEX_ULTRASCALE
-	wire [3:0] zun_q23_b;
-	assign zun_q23_b[0] = zun_q[23];
-	assign zun_q23_b[1] = zun_q[23];
-	assign zun_q23_b[2] = zun_q[23];
-	assign zun_q23_b[3] = zun_q[23];
+		am_shift #(.W(40), .SW(5)) u_u16_z (.a(u16_s0a_p), .amt(u24_s0a_t), .left(1'b0), .arith(1'b0), .y(u16_sh));
 `else
-	wire [3:0] zun_q23_b = {4{zun_q[23]}};
+		assign u16_sh[22:0] = 23'd0;
+		wire [79:0] u16_pad = {40'd0, u16_s0a_p};
+		genvar gsh16;
+		for (gsh16 = 0; gsh16 < 5; gsh16 = gsh16 + 1) begin : g_u16_sh
+			localparam integer B = 23 + 4 * gsh16;
+			localparam integer WC = (gsh16 == 4) ? 1 : 4;
+			wire [4:0] amt = u16_amt_rep[gsh16];
+			wire m00 = !amt[4] && !amt[3];
+			wire m01 = !amt[4] &&  amt[3];
+			wire m10 =  amt[4] && !amt[3];
+			wire m11 =  amt[4] &&  amt[3];
+			wire [WC+6:0] c_vec =
+				(m00 ? u16_pad[B      +: WC + 7] : {(WC + 7){1'b0}}) |
+				(m01 ? u16_pad[B + 8  +: WC + 7] : {(WC + 7){1'b0}}) |
+				(m10 ? u16_pad[B + 16 +: WC + 7] : {(WC + 7){1'b0}}) |
+				(m11 ? u16_pad[B + 24 +: WC + 7] : {(WC + 7){1'b0}});
+			wire [WC+6:0] f_vec;
+			am_shift #(.W(WC + 7), .SW(3)) u_sh_f (.a(c_vec), .amt(amt[2:0]), .left(1'b0), .arith(1'b0), .y(f_vec));
+			assign u16_sh[B +: WC] = f_vec[WC-1:0];
+			wire unused_u16_f = &{1'b0, f_vec[WC+6:WC]};
+		end
+		wire unused_u16_pad = &{1'b0, u16_pad[22:0]};
 `endif
-	wire [7:0] zun_e = zun_q23_b[3] ? zun_s0_e1 : zun_s0_e0;
-	wire [22:0] zun_m = {
-		zun_q23_b[2] ? 7'd0 : zun_q[22:16],
-		zun_q23_b[1] ? 8'd0 : zun_q[15:8],
-		zun_q23_b[0] ? 8'd0 : zun_q[7:0]
-	};
-	wire [31:0] zun_final = {
-		!zun_s0_found[3] ? 8'd0 : {1'b0, zun_e[7:1]},
-		!zun_s0_found[2] ? 8'd0 : {zun_e[0], zun_m[22:16]},
-		!zun_s0_found[1] ? 8'd0 : zun_m[15:8],
-		!zun_s0_found[0] ? 8'd0 : zun_m[7:0]
-	};
+		wire u16_zero_w = (test_zl[30:23] == 8'd0) || test_zl[31] ||
+		                  (test_zl[30:23] == 8'hFF && zl_mant_nz) || (test_zl[30:23] < 8'd103);
+		reg [15:0] u16_stage0_hi;
+		reg u16_stage0_round;
+		reg [1:0] u16_stage0_zero;
+		reg [1:0] u16_stage0_max;
+		wire [15:0] u16_r;
+		am_add #(.W(16)) u_u16_r (.a(u16_stage0_hi), .b(16'd0), .ci(u16_stage0_round), .s(u16_r),
+			.co(u16_r_co));
+		wire [15:0] u16_final = {
+			u16_stage0_zero[1] ? 8'd0 : u16_stage0_max[1] ? 8'hFF : u16_r[15:8],
+			u16_stage0_zero[0] ? 8'd0 : u16_stage0_max[0] ? 8'hFF : u16_r[7:0]
+		};
+		reg [15:0] test_zu16_r, s2_zu16_r;
+		integer i16;
+		always @(posedge clk) begin
+			u16_s0a_p <= u16_p;
+`ifndef SYNTH_KINTEX7
+`ifndef SYNTH_KINTEX_ULTRASCALE
+			for (i16 = 0; i16 < 5; i16 = i16 + 1)
+				u16_amt_rep[i16] <= sub30_w;
+`endif
+`endif
+			u16_stage0_hi <= u16_sh[39:24];
+			u16_stage0_round <= u16_sh[23] && (zl_s0a_st || u16_sh[24]);
+			u16_stage0_zero <= {2{u16_zero_w}};
+			u16_stage0_max <= {2{u_max_w}};
+			test_zu16_r <= u16_final;
+			s2_zu16_r <= test_zu16_r;
+		end
+		assign test_zu16 = test_zu16_r;
+		assign s2_zu16 = s2_zu16_r;
+		wire unused_u16 = &{1'b0, u16_p_bo, u16_r_co, u16_sh[22:0]};
+	end else begin : g_no_u16
+		assign test_zu16 = 16'd0;
+		assign s2_zu16 = 16'd0;
+	end
+	endgenerate
 
 	/* the entry's byte in the line: (S x + s) ps from the row's address */
 	wire [2:0] ent = ms2_rep[3] ? {1'b0, e_bo_rep[0][2], e_bo_rep[0][0]} :
@@ -1032,12 +905,12 @@ module atg_rop_ds #(
 	reg [31:0] yrs_r;
 `ifdef SYNTH_KINTEX7
 	wire [48:0] yrs_k7;
-	am_mul #(.AW(17), .BW(32), .LAT(3)) u_yrs (.clk(clk), .en(1'b1), .a({1'b0, ds_xy_int[31:16]}), .b(ds_stride_mul), .p(yrs_k7));
+	am_mul_us #(.AW(17), .BW(32), .LAT(3)) u_yrs (.clk(clk), .en(1'b1), .a({1'b0, ds_xy_int[31:16]}), .b(ds_stride_mul), .p(yrs_k7));
 	assign yrs_p3 = yrs_k7[31:0];
 	wire unused_yrs_hi = &{1'b0, yrs_k7[48:32]};
 `elsif SYNTH_KINTEX_ULTRASCALE
 	wire [48:0] yrs_k7;
-	am_mul #(.AW(17), .BW(32), .LAT(3)) u_yrs (.clk(clk), .en(1'b1), .a({1'b0, ds_xy_int[31:16]}), .b(ds_stride_mul), .p(yrs_k7));
+	am_mul_us #(.AW(17), .BW(32), .LAT(3)) u_yrs (.clk(clk), .en(1'b1), .a({1'b0, ds_xy_int[31:16]}), .b(ds_stride_mul), .p(yrs_k7));
 	assign yrs_p3 = yrs_k7[31:0];
 	wire unused_yrs_hi = &{1'b0, yrs_k7[48:32]};
 `else
@@ -1146,7 +1019,7 @@ module atg_rop_ds #(
 	generate
 	if (MAX_FB_LAYERS > 1) begin : g_ds_layer_off
 		wire [43:0] ds_loff_p3;
-		am_mul #(.AW(12), .BW(32), .LAT(3)) u_ds_loff (
+		am_mul_us #(.AW(12), .BW(32), .LAT(3)) u_ds_loff (
 			.clk(clk), .en(1'b1), .a(r_layer_cur), .b(ds_layer_stride), .p(ds_loff_p3)
 		);
 		wire [31:0] ds_beff_lo, ds_beff_hi;
@@ -1351,144 +1224,330 @@ module atg_rop_ds #(
 	};
 `endif
 
-	/* Pure-LUT keys and stencil +/-1 (0 CARRY4s on stencil, buffered zero-mask on depth keys) */
-	wire [32:0] zkey_sm, skey_sm;
-	wire zkey_co_unused, skey_co_unused;
-	wire [2:0] zl_enz_buf, st_enz_buf;
-	wire zl_exp_nz = (test_zl[30:23] != 8'd0);
-	wire st_exp_nz = (test_stored[30:23] != 8'd0);
-`ifdef SYNTH_KINTEX7
-	genvar g_kz;
-	generate
-	for (g_kz = 0; g_kz < 3; g_kz = g_kz + 1) begin : g_key_enz
-		LUT1 #(.INIT(2'h2)) u_zenz (.I0(zl_exp_nz), .O(zl_enz_buf[g_kz]));
-		LUT1 #(.INIT(2'h2)) u_senz (.I0(st_exp_nz), .O(st_enz_buf[g_kz]));
-	end
-	endgenerate
-`elsif SYNTH_KINTEX_ULTRASCALE
-	genvar g_kz;
-	generate
-	for (g_kz = 0; g_kz < 3; g_kz = g_kz + 1) begin : g_key_enz
-		assign zl_enz_buf[g_kz] = zl_exp_nz;
-		assign st_enz_buf[g_kz] = st_exp_nz;
-	end
-	endgenerate
-`else
-	assign zl_enz_buf = {3{zl_exp_nz}};
-	assign st_enz_buf = {3{st_exp_nz}};
-`endif
-`ifdef SYNTH_KINTEX7
-	am_addsub #(.W(33)) u_zkey_sm (.a(33'd0), .b({2'b00, test_zl[30:0]}), .sub(test_zl[31]), .s(zkey_sm), .co(zkey_co_unused));
-	am_addsub #(.W(33)) u_skey_sm (.a(33'd0), .b({2'b00, test_stored[30:0]}), .sub(test_stored[31]), .s(skey_sm), .co(skey_co_unused));
-`elsif SYNTH_KINTEX_ULTRASCALE
-	am_addsub #(.W(33)) u_zkey_sm (.a(33'd0), .b({2'b00, test_zl[30:0]}), .sub(test_zl[31]), .s(zkey_sm), .co(zkey_co_unused));
-	am_addsub #(.W(33)) u_skey_sm (.a(33'd0), .b({2'b00, test_stored[30:0]}), .sub(test_stored[31]), .s(skey_sm), .co(skey_co_unused));
-`else
-	/* Pure-LUT 3->9->27->33 prefix-OR signed-magnitude conversion (<= 9 cmos3) */
-	wire [32:0] z_mag_b = {2'b00, test_zl_k[30:0]};
-	wire [32:0] s_mag_b = {2'b00, test_stored_k[30:0]};
-	wire [32:0] z_or_below, s_or_below;
-	wire [10:0] z_or3, s_or3;
-	wire [2:0] z_or9, s_or9;
-	genvar go3;
-	generate
-	for (go3 = 0; go3 < 10; go3 = go3 + 1) begin : g_key_or3
-		assign z_or3[go3] = |z_mag_b[3 * go3 +: 3];
-		assign s_or3[go3] = |s_mag_b[3 * go3 +: 3];
-	end
-	assign z_or3[10] = z_mag_b[30];
-	assign s_or3[10] = s_mag_b[30];
-	endgenerate
-	assign z_or9[0] = |z_or3[2:0];
-	assign z_or9[1] = |z_or3[5:3];
-	assign z_or9[2] = |z_or3[8:6];
-	assign s_or9[0] = |s_or3[2:0];
-	assign s_or9[1] = |s_or3[5:3];
-	assign s_or9[2] = |s_or3[8:6];
-	wire z_or18 = z_or9[0] | z_or9[1];
-	wire s_or18 = s_or9[0] | s_or9[1];
-	wire z_or27 = z_or18 | z_or9[2];
-	wire s_or27 = s_or18 | s_or9[2];
-	genvar gk_bit;
-	generate
-	for (gk_bit = 0; gk_bit < 33; gk_bit = gk_bit + 1) begin : g_key_sm_bit
-		if (gk_bit == 0) begin : gb0
-			assign z_or_below[0] = 1'b0;
-			assign s_or_below[0] = 1'b0;
-		end else begin : gbn
-			localparam integer G3 = (gk_bit - 1) / 3;
-			localparam integer R3 = (gk_bit - 1) % 3;
-			wire z_lo3 = (R3 == 0) ? z_mag_b[3 * G3] : (R3 == 1) ? |z_mag_b[3 * G3 +: 2] : z_or3[G3];
-			wire s_lo3 = (R3 == 0) ? s_mag_b[3 * G3] : (R3 == 1) ? |s_mag_b[3 * G3 +: 2] : s_or3[G3];
-			wire z_mid =
-				(G3 == 0) ? 1'b0 :
-				(G3 == 1) ? z_or3[0] :
-				(G3 == 2) ? |z_or3[1:0] :
-				(G3 == 3) ? z_or9[0] :
-				(G3 == 4) ? (z_or9[0] | z_or3[3]) :
-				(G3 == 5) ? (z_or9[0] | |z_or3[4:3]) :
-				(G3 == 6) ? z_or18 :
-				(G3 == 7) ? (z_or18 | z_or3[6]) :
-				(G3 == 8) ? (z_or18 | |z_or3[7:6]) :
-				(G3 == 9) ? z_or27 :
-				(G3 == 10) ? (z_or27 | z_or3[9]) : 1'b0;
-			wire s_mid =
-				(G3 == 0) ? 1'b0 :
-				(G3 == 1) ? s_or3[0] :
-				(G3 == 2) ? |s_or3[1:0] :
-				(G3 == 3) ? s_or9[0] :
-				(G3 == 4) ? (s_or9[0] | s_or3[3]) :
-				(G3 == 5) ? (s_or9[0] | |s_or3[4:3]) :
-				(G3 == 6) ? s_or18 :
-				(G3 == 7) ? (s_or18 | s_or3[6]) :
-				(G3 == 8) ? (s_or18 | |s_or3[7:6]) :
-				(G3 == 9) ? s_or27 :
-				(G3 == 10) ? (s_or27 | s_or3[9]) : 1'b0;
-			assign z_or_below[gk_bit] = z_lo3 | z_mid;
-			assign s_or_below[gk_bit] = s_lo3 | s_mid;
+	/* Pipelined zun conversion for depth bounds (unorm24/16 -> fp32) */
+	function [4:0] lzc6_fn;
+		input [5:0] v;
+		input [4:0] base;
+		begin
+			casez (v)
+			6'b1?????: lzc6_fn = base + 5'd0;
+			6'b01????: lzc6_fn = base + 5'd1;
+			6'b001???: lzc6_fn = base + 5'd2;
+			6'b0001??: lzc6_fn = base + 5'd3;
+			6'b00001?: lzc6_fn = base + 5'd4;
+			default:   lzc6_fn = base + 5'd5;
+			endcase
 		end
-		assign zkey_sm[gk_bit] = z_mag_b[gk_bit] ^ (test_zsign_rep[gk_bit / 11] & z_or_below[gk_bit]);
-		assign skey_sm[gk_bit] = s_mag_b[gk_bit] ^ (test_ssign_rep[gk_bit / 11] & s_or_below[gk_bit]);
+	endfunction
+	generate
+	if (ENABLE_DEPTH_BOUNDS != 0) begin : g_zun
+		reg [23:0] test_stored_z;
+		wire [79:0] zun_d24_pat = {test_stored_z[23:0], test_stored_z[23:0], test_stored_z[23:0], test_stored_z[23:16]};
+		wire [79:0] zun_d16_pat = {5{test_stored_z[15:0]}};
+		wire [79:0] zun_r;
+		genvar gzr;
+		for (gzr = 0; gzr < 16; gzr = gzr + 1) begin : g_zun_r_mux
+			assign zun_r[5 * gzr +: 5] = depth_d24_rep[gzr] ? zun_d24_pat[5 * gzr +: 5] : zun_d16_pat[5 * gzr +: 5];
+		end
+		wire [3:0] d24_gnz = {|test_stored[23:18], |test_stored[17:12], |test_stored[11:6], |test_stored[5:0]};
+		wire [4:0] d24_lz_hi = d24_gnz[3] ? lzc6_fn(test_stored[23:18], 5'd0) : lzc6_fn(test_stored[17:12], 5'd6);
+		wire [4:0] d24_lz_lo = d24_gnz[1] ? lzc6_fn(test_stored[11:6], 5'd12) : (d24_gnz[0] ? lzc6_fn(test_stored[5:0], 5'd18) : 5'd0);
+		wire [4:0] d24_lz    = (d24_gnz[3] || d24_gnz[2]) ? d24_lz_hi : d24_lz_lo;
+		wire [2:0] d16_gnz   = {|test_stored[15:10], |test_stored[9:4], |test_stored[3:0]};
+		wire [4:0] d16_lz    = d16_gnz[2] ? lzc6_fn(test_stored[15:10], 5'd0) :
+		                       (d16_gnz[1] ? lzc6_fn(test_stored[9:4], 5'd6) :
+		                       (d16_gnz[0] ? lzc6_fn({test_stored[3:0], 2'b00}, 5'd12) : 5'd0));
+		wire zun_found = depth_d24_rep[16] ? (|d24_gnz) : (|d16_gnz);
+		wire [4:0] zun_lz = depth_d24_rep[17] ? d24_lz : d16_lz;
+
+		reg [71:0] zun_s0a_r;
+		reg [4:0] zun_s0a_lz;
+`ifndef SYNTH_KINTEX_ULTRASCALE
+		reg [4:0] zun_amt_rep [0:6];
+`endif
+		reg [3:0] zun_s0a_found;
+
+		wire [71:0] zun_mn;
+`ifdef SYNTH_KINTEX7
+		am_shift #(.W(72), .SW(5)) u_zun_mn (.a(zun_s0a_r), .amt(zun_s0a_lz), .left(1'b1), .arith(1'b0), .y(zun_mn));
+`elsif SYNTH_KINTEX_ULTRASCALE
+		am_shift #(.W(72), .SW(5)) u_zun_mn (.a(zun_s0a_r), .amt(zun_s0a_lz), .left(1'b1), .arith(1'b0), .y(zun_mn));
+`else
+		assign zun_mn[46:0] = 47'd0;
+		wire [103:0] zun_pad = {zun_s0a_r, 32'd0};
+		genvar gzn;
+		for (gzn = 0; gzn < 7; gzn = gzn + 1) begin : g_zun_sh
+			localparam integer B = 47 + 4 * gzn;
+			localparam integer WC = (gzn == 6) ? 1 : 4;
+			wire [4:0] amt = zun_amt_rep[gzn];
+			wire m00 = !amt[4] && !amt[3];
+			wire m01 = !amt[4] &&  amt[3];
+			wire m10 =  amt[4] && !amt[3];
+			wire m11 =  amt[4] &&  amt[3];
+			wire [WC+6:0] c_vec =
+				(m00 ? zun_pad[B + 25 +: WC + 7] : {(WC + 7){1'b0}}) |
+				(m01 ? zun_pad[B + 17 +: WC + 7] : {(WC + 7){1'b0}}) |
+				(m10 ? zun_pad[B + 9  +: WC + 7] : {(WC + 7){1'b0}}) |
+				(m11 ? zun_pad[B + 1  +: WC + 7] : {(WC + 7){1'b0}});
+			wire [WC+6:0] f_vec;
+			am_shift #(.W(WC + 7), .SW(3)) u_zn_f (.a(c_vec), .amt(amt[2:0]), .left(1'b1), .arith(1'b0), .y(f_vec));
+			assign zun_mn[B +: WC] = f_vec[7 +: WC];
+			wire unused_zn_f = &{1'b0, f_vec[6:0]};
+		end
+		wire unused_zn_pad = &{1'b0, zun_pad[47:0]};
+`endif
+		wire [7:0] sub126_w;
+		wire sub126_bo_unused;
+		am_sub #(.W(8)) u_sub126 (
+			.a(8'd126),
+			.b({3'd0, zun_s0a_lz}),
+			.bi(1'b0),
+			.d(sub126_w),
+			.bo(sub126_bo_unused)
+		);
+		reg [22:0] zun_s0_mn_hi;
+		reg zun_s0_round;
+		reg [7:0] zun_s0_e0, zun_s0_e1;
+		reg [3:0] zun_s0_found;
+		wire [23:0] zun_q;
+		wire zun_carry_unused;
+		am_add #(.W(24)) u_zun_q (.a({1'b0, zun_s0_mn_hi}), .b(24'd0), .ci(zun_s0_round), .s(zun_q), .co(zun_carry_unused));
+`ifdef SYNTH_KINTEX7
+		wire [3:0] zun_q23_b;
+		LUT1 #(.INIT(2'h2)) u_zq23_0 (.I0(zun_q[23]), .O(zun_q23_b[0]));
+		LUT1 #(.INIT(2'h2)) u_zq23_1 (.I0(zun_q[23]), .O(zun_q23_b[1]));
+		LUT1 #(.INIT(2'h2)) u_zq23_2 (.I0(zun_q[23]), .O(zun_q23_b[2]));
+		LUT1 #(.INIT(2'h2)) u_zq23_3 (.I0(zun_q[23]), .O(zun_q23_b[3]));
+`elsif SYNTH_KINTEX_ULTRASCALE
+		wire [3:0] zun_q23_b;
+		assign zun_q23_b[0] = zun_q[23];
+		assign zun_q23_b[1] = zun_q[23];
+		assign zun_q23_b[2] = zun_q[23];
+		assign zun_q23_b[3] = zun_q[23];
+`else
+		wire [3:0] zun_q23_b = {4{zun_q[23]}};
+`endif
+		wire [7:0] zun_e = zun_q23_b[3] ? zun_s0_e1 : zun_s0_e0;
+		wire [22:0] zun_m = {
+			zun_q23_b[2] ? 7'd0 : zun_q[22:16],
+			zun_q23_b[1] ? 8'd0 : zun_q[15:8],
+			zun_q23_b[0] ? 8'd0 : zun_q[7:0]
+		};
+		wire [31:0] zun_final = {
+			!zun_s0_found[3] ? 8'd0 : {1'b0, zun_e[7:1]},
+			!zun_s0_found[2] ? 8'd0 : {zun_e[0], zun_m[22:16]},
+			!zun_s0_found[1] ? 8'd0 : zun_m[15:8],
+			!zun_s0_found[0] ? 8'd0 : zun_m[7:0]
+		};
+		reg [31:0] test_zun_r;
+		integer izn;
+		always @(posedge clk) begin
+`ifdef SYNTH_KINTEX7
+			test_stored_z[15:0] <= stored_lo;
+`elsif SYNTH_KINTEX_ULTRASCALE
+			test_stored_z[15:0] <= stored_lo;
+`else
+			test_stored_z[15:0] <= stored_lo_z;
+`endif
+			if (d16_buf[0])
+				test_stored_z[23:16] <= 8'd0;
+			else
+				test_stored_z[23:16] <= lword[23:16];
+`ifndef SYNTH_KINTEX7
+`ifndef SYNTH_KINTEX_ULTRASCALE
+			for (izn = 0; izn < 7; izn = izn + 1)
+				zun_amt_rep[izn] <= zun_lz;
+`endif
+`endif
+			zun_s0a_r <= zun_r[79:8];
+			zun_s0a_lz <= zun_lz;
+			zun_s0a_found <= {4{zun_found}};
+			zun_s0_round <= zun_mn[47];
+			zun_s0_found <= zun_s0a_found;
+			zun_s0_mn_hi <= zun_mn[70:48];
+			zun_s0_e0 <= sub126_w;
+			zun_s0_e1 <= {3'b011, ~zun_s0a_lz};
+			test_zun_r <= zun_final;
+		end
+		assign test_zun = test_zun_r;
+		wire unused_zun = &{1'b0, sub126_bo_unused, zun_mn[71], zun_mn[46:0], zun_carry_unused};
+	end else begin : g_no_zun
+		assign test_zun = 32'd0;
+	end
+
+	if (ENABLE_DEPTH_BOUNDS != 0 && ENABLE_DEPTH32F != 0) begin : g_stored_b
+		reg [31:0] test_stored_b_r;
+		always @(posedge clk) begin
+`ifdef SYNTH_KINTEX7
+			test_stored_b_r[15:0] <= stored_lo;
+`elsif SYNTH_KINTEX_ULTRASCALE
+			test_stored_b_r[15:0] <= stored_lo;
+`else
+			test_stored_b_r[15:0] <= stored_lo_a;
+`endif
+			if (d16_buf[1])
+				test_stored_b_r[23:16] <= 8'd0;
+			else
+				test_stored_b_r[23:16] <= lword[23:16];
+			if (d16_buf[2])
+				test_stored_b_r[31:24] <= 8'd0;
+			else
+				test_stored_b_r[31:24] <= lword[31:24];
+		end
+		assign test_stored_b = test_stored_b_r;
+	end else begin : g_no_stored_b
+		assign test_stored_b = 32'd0;
 	end
 	endgenerate
-	assign zkey_co_unused = 1'b0;
-	assign skey_co_unused = 1'b0;
-	reg [32:0] skey_sm_s0_r;
-`endif
+
+	/* D32F signed-magnitude order keys and stored fp32 pass-through */
+	wire [31:0] s2_zf;
+	generate
+	if (ENABLE_DEPTH32F != 0) begin : g_d32_key
+		wire [32:0] zkey_sm, skey_sm;
+		wire zkey_co_unused, skey_co_unused;
+		wire [2:0] zl_enz_buf, st_enz_buf;
+		wire zl_exp_nz = (test_zl[30:23] != 8'd0);
+		wire st_exp_nz = (test_stored[30:23] != 8'd0);
 `ifdef SYNTH_KINTEX7
-	wire [32:0] conv_zkey = {
-		zl_enz_buf[2] ? zkey_sm[32:22] : 11'd0,
-		zl_enz_buf[1] ? zkey_sm[21:11] : 11'd0,
-		zl_enz_buf[0] ? zkey_sm[10:0]  : 11'd0
-	};
-	wire [32:0] conv_skey = {
-		st_enz_buf[2] ? skey_sm[32:22] : 11'd0,
-		st_enz_buf[1] ? skey_sm[21:11] : 11'd0,
-		st_enz_buf[0] ? skey_sm[10:0]  : 11'd0
-	};
+		genvar g_kz;
+		for (g_kz = 0; g_kz < 3; g_kz = g_kz + 1) begin : g_key_enz
+			LUT1 #(.INIT(2'h2)) u_zenz (.I0(zl_exp_nz), .O(zl_enz_buf[g_kz]));
+			LUT1 #(.INIT(2'h2)) u_senz (.I0(st_exp_nz), .O(st_enz_buf[g_kz]));
+		end
+		am_addsub #(.W(33)) u_zkey_sm (.a(33'd0), .b({2'b00, test_zl[30:0]}), .sub(test_zl[31]), .s(zkey_sm), .co(zkey_co_unused));
+		am_addsub #(.W(33)) u_skey_sm (.a(33'd0), .b({2'b00, test_stored[30:0]}), .sub(test_stored[31]), .s(skey_sm), .co(skey_co_unused));
+		wire [32:0] conv_zkey = {
+			zl_enz_buf[2] ? zkey_sm[32:22] : 11'd0,
+			zl_enz_buf[1] ? zkey_sm[21:11] : 11'd0,
+			zl_enz_buf[0] ? zkey_sm[10:0]  : 11'd0
+		};
+		wire [32:0] conv_skey = {
+			st_enz_buf[2] ? skey_sm[32:22] : 11'd0,
+			st_enz_buf[1] ? skey_sm[21:11] : 11'd0,
+			st_enz_buf[0] ? skey_sm[10:0]  : 11'd0
+		};
 `elsif SYNTH_KINTEX_ULTRASCALE
-	wire [32:0] conv_zkey = {
-		zl_enz_buf[2] ? zkey_sm[32:22] : 11'd0,
-		zl_enz_buf[1] ? zkey_sm[21:11] : 11'd0,
-		zl_enz_buf[0] ? zkey_sm[10:0]  : 11'd0
-	};
-	wire [32:0] conv_skey = {
-		st_enz_buf[2] ? skey_sm[32:22] : 11'd0,
-		st_enz_buf[1] ? skey_sm[21:11] : 11'd0,
-		st_enz_buf[0] ? skey_sm[10:0]  : 11'd0
-	};
+		genvar g_kz;
+		for (g_kz = 0; g_kz < 3; g_kz = g_kz + 1) begin : g_key_enz
+			assign zl_enz_buf[g_kz] = zl_exp_nz;
+			assign st_enz_buf[g_kz] = st_exp_nz;
+		end
+		am_addsub #(.W(33)) u_zkey_sm (.a(33'd0), .b({2'b00, test_zl[30:0]}), .sub(test_zl[31]), .s(zkey_sm), .co(zkey_co_unused));
+		am_addsub #(.W(33)) u_skey_sm (.a(33'd0), .b({2'b00, test_stored[30:0]}), .sub(test_stored[31]), .s(skey_sm), .co(skey_co_unused));
+		wire [32:0] conv_zkey = {
+			zl_enz_buf[2] ? zkey_sm[32:22] : 11'd0,
+			zl_enz_buf[1] ? zkey_sm[21:11] : 11'd0,
+			zl_enz_buf[0] ? zkey_sm[10:0]  : 11'd0
+		};
+		wire [32:0] conv_skey = {
+			st_enz_buf[2] ? skey_sm[32:22] : 11'd0,
+			st_enz_buf[1] ? skey_sm[21:11] : 11'd0,
+			st_enz_buf[0] ? skey_sm[10:0]  : 11'd0
+		};
 `else
-	wire [32:0] conv_zkey = {
-		zl_enz_r[2] ? zkey_sm[32:22] : 11'd0,
-		zl_enz_r[1] ? zkey_sm[21:11] : 11'd0,
-		zl_enz_r[0] ? zkey_sm[10:0]  : 11'd0
-	};
-	wire [32:0] conv_skey = {
-		st_enz_r[2] ? skey_sm_s0_r[32:22] : 11'd0,
-		st_enz_r[1] ? skey_sm_s0_r[21:11] : 11'd0,
-		st_enz_r[0] ? skey_sm_s0_r[10:0]  : 11'd0
-	};
+		assign zl_enz_buf = {3{zl_exp_nz}};
+		assign st_enz_buf = {3{st_exp_nz}};
+		reg [2:0] zl_enz_r, st_enz_r;
+		wire [32:0] z_mag_b = {2'b00, test_zl_k[30:0]};
+		wire [32:0] s_mag_b = {2'b00, test_stored_k[30:0]};
+		wire [32:0] z_or_below, s_or_below;
+		wire [10:0] z_or3, s_or3;
+		wire [2:0] z_or9, s_or9;
+		genvar go3;
+		for (go3 = 0; go3 < 10; go3 = go3 + 1) begin : g_key_or3
+			assign z_or3[go3] = |z_mag_b[3 * go3 +: 3];
+			assign s_or3[go3] = |s_mag_b[3 * go3 +: 3];
+		end
+		assign z_or3[10] = z_mag_b[30];
+		assign s_or3[10] = s_mag_b[30];
+		assign z_or9[0] = |z_or3[2:0];
+		assign z_or9[1] = |z_or3[5:3];
+		assign z_or9[2] = |z_or3[8:6];
+		assign s_or9[0] = |s_or3[2:0];
+		assign s_or9[1] = |s_or3[5:3];
+		assign s_or9[2] = |s_or3[8:6];
+		wire z_or18 = z_or9[0] | z_or9[1];
+		wire s_or18 = s_or9[0] | s_or9[1];
+		wire z_or27 = z_or18 | z_or9[2];
+		wire s_or27 = s_or18 | s_or9[2];
+		genvar gk_bit;
+		for (gk_bit = 0; gk_bit < 33; gk_bit = gk_bit + 1) begin : g_key_sm_bit
+			if (gk_bit == 0) begin : gb0
+				assign z_or_below[0] = 1'b0;
+				assign s_or_below[0] = 1'b0;
+			end else begin : gbn
+				localparam integer G3 = (gk_bit - 1) / 3;
+				localparam integer R3 = (gk_bit - 1) % 3;
+				wire z_lo3 = (R3 == 0) ? z_mag_b[3 * G3] : (R3 == 1) ? |z_mag_b[3 * G3 +: 2] : z_or3[G3];
+				wire s_lo3 = (R3 == 0) ? s_mag_b[3 * G3] : (R3 == 1) ? |s_mag_b[3 * G3 +: 2] : s_or3[G3];
+				wire z_mid =
+					(G3 == 0) ? 1'b0 :
+					(G3 == 1) ? z_or3[0] :
+					(G3 == 2) ? |z_or3[1:0] :
+					(G3 == 3) ? z_or9[0] :
+					(G3 == 4) ? (z_or9[0] | z_or3[3]) :
+					(G3 == 5) ? (z_or9[0] | |z_or3[4:3]) :
+					(G3 == 6) ? z_or18 :
+					(G3 == 7) ? (z_or18 | z_or3[6]) :
+					(G3 == 8) ? (z_or18 | |z_or3[7:6]) :
+					(G3 == 9) ? z_or27 :
+					(G3 == 10) ? (z_or27 | z_or3[9]) : 1'b0;
+				wire s_mid =
+					(G3 == 0) ? 1'b0 :
+					(G3 == 1) ? s_or3[0] :
+					(G3 == 2) ? |s_or3[1:0] :
+					(G3 == 3) ? s_or9[0] :
+					(G3 == 4) ? (s_or9[0] | s_or3[3]) :
+					(G3 == 5) ? (s_or9[0] | |s_or3[4:3]) :
+					(G3 == 6) ? s_or18 :
+					(G3 == 7) ? (s_or18 | s_or3[6]) :
+					(G3 == 8) ? (s_or18 | |s_or3[7:6]) :
+					(G3 == 9) ? s_or27 :
+					(G3 == 10) ? (s_or27 | s_or3[9]) : 1'b0;
+				assign z_or_below[gk_bit] = z_lo3 | z_mid;
+				assign s_or_below[gk_bit] = s_lo3 | s_mid;
+			end
+			assign zkey_sm[gk_bit] = z_mag_b[gk_bit] ^ (test_zsign_rep[gk_bit / 11] & z_or_below[gk_bit]);
+			assign skey_sm[gk_bit] = s_mag_b[gk_bit] ^ (test_ssign_rep[gk_bit / 11] & s_or_below[gk_bit]);
+		end
+		assign zkey_co_unused = 1'b0;
+		assign skey_co_unused = 1'b0;
+		reg [32:0] skey_sm_s0_r;
+		always @(posedge clk) begin
+			zl_enz_r <= {3{test_zl_k[30:23] != 8'd0}};
+			st_enz_r <= {3{test_stored_k[30:23] != 8'd0}};
+			skey_sm_s0_r <= skey_sm;
+		end
+		wire [32:0] conv_zkey = {
+			zl_enz_r[2] ? zkey_sm[32:22] : 11'd0,
+			zl_enz_r[1] ? zkey_sm[21:11] : 11'd0,
+			zl_enz_r[0] ? zkey_sm[10:0]  : 11'd0
+		};
+		wire [32:0] conv_skey = {
+			st_enz_r[2] ? skey_sm_s0_r[32:22] : 11'd0,
+			st_enz_r[1] ? skey_sm_s0_r[21:11] : 11'd0,
+			st_enz_r[0] ? skey_sm_s0_r[10:0]  : 11'd0
+		};
+		wire unused_enz_asic = &{1'b0, zl_enz_buf, st_enz_buf};
 `endif
+		reg [32:0] test_zkey_r, test_skey_r;
+		reg [31:0] s2_zf_r;
+		always @(posedge clk) begin
+			test_zkey_r <= conv_zkey;
+			test_skey_r <= conv_skey;
+			s2_zf_r     <= test_zl;
+		end
+		assign test_zkey = test_zkey_r;
+		assign test_skey = test_skey_r;
+		assign s2_zf = s2_zf_r;
+		wire unused_d32_key = &{1'b0, zkey_co_unused, skey_co_unused};
+	end else begin : g_no_d32_key
+		assign test_zkey = 33'd0;
+		assign test_skey = 33'd0;
+		assign s2_zf = 32'd0;
+	end
+	endgenerate
 	wire [7:0] conv_s_inc, conv_s_dec;
 	wire sinc_co_unused, sdec_bo_unused;
 `ifdef SYNTH_KINTEX7
@@ -1557,6 +1616,7 @@ module atg_rop_ds #(
 	wire s2_sc_slt_w, s2_sc_seq_w;
 	reg s1_sc_slt_r, s1_sc_seq_r;
 	atg_rop_ds_eval_s2a #(
+		.ENABLE_DEPTH_BOUNDS(ENABLE_DEPTH_BOUNDS),
 		.ENABLE_DEPTH32F(ENABLE_DEPTH32F),
 		.ENABLE_DEPTH24_S8(ENABLE_DEPTH24_S8),
 		.ENABLE_DEPTH16(ENABLE_DEPTH16)
@@ -1607,14 +1667,13 @@ module atg_rop_ds #(
 	reg s2_lt_32, s2_eq_32, s2_nan, s2_lt_24, s2_eq_24, s2_lt_16, s2_eq_16;
 	reg s2_s_cmp, s2_sch_f, s2_sch_dp, s2_sch_df;
 	reg [7:0] s2_swr_f, s2_swr_dp, s2_swr_df;
-	reg [31:0] s2_zf;
 	reg [23:0] s2_zu24;
-	reg [15:0] s2_zu16;
 
 	wire eval_pass;
 	wire [31:0] eval_wword;
 	wire [3:0] eval_wbe, eval_wbe_b;
 	atg_rop_ds_eval_s2b #(
+		.ENABLE_DEPTH_BOUNDS(ENABLE_DEPTH_BOUNDS),
 		.ENABLE_DEPTH32F(ENABLE_DEPTH32F),
 		.ENABLE_DEPTH24_S8(ENABLE_DEPTH24_S8),
 		.ENABLE_DEPTH16(ENABLE_DEPTH16)
@@ -1793,7 +1852,7 @@ module atg_rop_ds #(
 		end
 	end
 
-	/* Buffer en_idle_qf for z[511:0], mask[15:0] */
+	/* Buffer en_idle_qf for z depth buffer and mask[15:0] */
 	for (g_cm = 0; g_cm < 3; g_cm = g_cm + 1) begin : g_mid_qf
 		LUT1 #(.INIT(2'h2)) u_mqf (
 			.I0(en_idle_qf), .O(en_qf_mid[g_cm])
@@ -1804,11 +1863,39 @@ module atg_rop_ds #(
 			.I0(en_qf_mid[g_cl / 11]), .O(en_qf_leaf[g_cl])
 		);
 	end
-	for (g_cq = 0; g_cq < 32; g_cq = g_cq + 1) begin : g_reg_z
-		always @(posedge clk) begin
-			if (en_qf_leaf[g_cq])
-				z[16 * g_cq +: 16] <= in_sdepth[16 * g_cq +: 16];
+	if (ENABLE_MSAA != 0) begin : g_z_msaa
+		reg [511:0] z;
+		wire [3:0] sb_buf [0:7];
+		genvar g_sb;
+		for (g_cq = 0; g_cq < 32; g_cq = g_cq + 1) begin : g_reg_z
+			always @(posedge clk) begin
+				if (en_qf_leaf[g_cq])
+					z[16 * g_cq +: 16] <= in_sdepth[16 * g_cq +: 16];
+			end
 		end
+		for (g_sb = 0; g_sb < 8; g_sb = g_sb + 1) begin : g_buf_sb
+			LUT1 #(.INIT(2'h2)) u_sb0 (.I0(sb[0]), .O(sb_buf[g_sb][0]));
+			LUT1 #(.INIT(2'h2)) u_sb1 (.I0(sb[1]), .O(sb_buf[g_sb][1]));
+			LUT1 #(.INIT(2'h2)) u_sb2 (.I0(sb[2]), .O(sb_buf[g_sb][2]));
+			LUT1 #(.INIT(2'h2)) u_sb3 (.I0(sb[3]), .O(sb_buf[g_sb][3]));
+			assign zl[4 * g_sb +: 4] = z[32 * sb_buf[g_sb] + 4 * g_sb +: 4];
+		end
+	end else begin : g_z_1x
+		reg [127:0] z_1x;
+		wire [1:0] ln_buf [0:7];
+		genvar g_sb;
+		for (g_cq = 0; g_cq < 8; g_cq = g_cq + 1) begin : g_reg_z
+			always @(posedge clk) begin
+				if (en_qf_leaf[g_cq])
+					z_1x[16 * g_cq +: 16] <= in_sdepth[128 * (g_cq / 2) + 16 * (g_cq % 2) +: 16];
+			end
+		end
+		for (g_sb = 0; g_sb < 8; g_sb = g_sb + 1) begin : g_buf_sb
+			LUT1 #(.INIT(2'h2)) u_ln0 (.I0(lane[0]), .O(ln_buf[g_sb][0]));
+			LUT1 #(.INIT(2'h2)) u_ln1 (.I0(lane[1]), .O(ln_buf[g_sb][1]));
+			assign zl[4 * g_sb +: 4] = z_1x[32 * ln_buf[g_sb] + 4 * g_sb +: 4];
+		end
+		wire unused_z1x = &{1'b0, en_qf_leaf[31:8], in_sdepth};
 	end
 	always @(posedge clk) begin
 		if (en_qf_leaf[32])
@@ -1901,18 +1988,43 @@ module atg_rop_ds #(
 		end
 	end
 
-	/* Buffer en_idle_qf for z[511:0], mask[15:0] */
+	/* Buffer en_idle_qf for z depth buffer and mask[15:0] */
 	for (g_cm = 0; g_cm < 3; g_cm = g_cm + 1) begin : g_mid_qf
 		assign en_qf_mid[g_cm] = en_idle_qf;
 	end
 	for (g_cl = 0; g_cl < 33; g_cl = g_cl + 1) begin : g_leaf_qf
 		assign en_qf_leaf[g_cl] = en_qf_mid[g_cl / 11];
 	end
-	for (g_cq = 0; g_cq < 32; g_cq = g_cq + 1) begin : g_reg_z
-		always @(posedge clk) begin
-			if (en_qf_leaf[g_cq])
-				z[16 * g_cq +: 16] <= in_sdepth[16 * g_cq +: 16];
+	if (ENABLE_MSAA != 0) begin : g_z_msaa
+		reg [511:0] z;
+		wire [3:0] sb_buf [0:7];
+		genvar g_sb;
+		for (g_cq = 0; g_cq < 32; g_cq = g_cq + 1) begin : g_reg_z
+			always @(posedge clk) begin
+				if (en_qf_leaf[g_cq])
+					z[16 * g_cq +: 16] <= in_sdepth[16 * g_cq +: 16];
+			end
 		end
+		for (g_sb = 0; g_sb < 8; g_sb = g_sb + 1) begin : g_buf_sb
+			assign sb_buf[g_sb][0] = sb[0];
+			assign sb_buf[g_sb][1] = sb[1];
+			assign sb_buf[g_sb][2] = sb[2];
+			assign sb_buf[g_sb][3] = sb[3];
+			assign zl[4 * g_sb +: 4] = z[32 * sb_buf[g_sb] + 4 * g_sb +: 4];
+		end
+	end else begin : g_z_1x
+		reg [127:0] z_1x;
+		genvar g_sb;
+		for (g_cq = 0; g_cq < 8; g_cq = g_cq + 1) begin : g_reg_z
+			always @(posedge clk) begin
+				if (en_qf_leaf[g_cq])
+					z_1x[16 * g_cq +: 16] <= in_sdepth[128 * (g_cq / 2) + 16 * (g_cq % 2) +: 16];
+			end
+		end
+		for (g_sb = 0; g_sb < 8; g_sb = g_sb + 1) begin : g_buf_sb
+			assign zl[4 * g_sb +: 4] = z_1x[32 * lane + 4 * g_sb +: 4];
+		end
+		wire unused_z1x = &{1'b0, en_qf_leaf[31:8], in_sdepth};
 	end
 	always @(posedge clk) begin
 		if (en_qf_leaf[32])
@@ -2018,11 +2130,31 @@ module atg_rop_ds #(
 			end
 		end
 	end
-	for (gac = 0; gac < 128; gac = gac + 1) begin : g_asic_z
-		always @(posedge clk) begin
-			if (cap_b0_d3[gac])
-				z[4 * gac +: 4] <= q_sdepth_d3[4 * gac +: 4];
+	if (ENABLE_MSAA != 0) begin : g_z_msaa
+		reg [511:0] z;
+		genvar g_sb;
+		for (gac = 0; gac < 128; gac = gac + 1) begin : g_asic_z
+			always @(posedge clk) begin
+				if (cap_b0_d3[gac])
+					z[4 * gac +: 4] <= q_sdepth_d3[4 * gac +: 4];
+			end
 		end
+		for (g_sb = 0; g_sb < 32; g_sb = g_sb + 1) begin : g_buf_sb
+			assign zl[g_sb] = z[32 * sb_z_rep[g_sb] + g_sb];
+		end
+	end else begin : g_z_1x
+		reg [127:0] z_1x;
+		genvar g_sb;
+		for (gac = 0; gac < 32; gac = gac + 1) begin : g_asic_z
+			always @(posedge clk) begin
+				if (cap_b0_d3[gac])
+					z_1x[4 * gac +: 4] <= q_sdepth_d3[128 * (gac / 8) + 4 * (gac % 8) +: 4];
+			end
+		end
+		for (g_sb = 0; g_sb < 32; g_sb = g_sb + 1) begin : g_buf_sb
+			assign zl[g_sb] = z_1x[32 * sb_z_rep[g_sb][3:2] + g_sb];
+		end
+		wire unused_z1x = &{1'b0, cap_b0_d3[127:32], q_sdepth_d3};
 	end
 	for (gac = 0; gac < LINE_BYTES; gac = gac + 1) begin : g_asic_be
 		always @(posedge clk or negedge rst_n) begin
@@ -2123,11 +2255,6 @@ module atg_rop_ds #(
 	end
 `endif
 
-	wire u24_zero_w = (test_zl[30:23] == 8'd0) || test_zl[31] ||
-	                  (test_zl[30:23] == 8'hFF && zl_mant_nz) || (test_zl[30:23] < 8'd102);
-	wire u16_zero_w = (test_zl[30:23] == 8'd0) || test_zl[31] ||
-	                  (test_zl[30:23] == 8'hFF && zl_mant_nz) || (test_zl[30:23] < 8'd103);
-	wire u_max_w = (test_zl[30:23] >= 8'd127);
 	wire [31:0] eval_wword_pre = {
 		d16_buf[7]  ? eval_wword[15:8] : eval_wword[31:24],
 		d16_buf[11] ? eval_wword[7:0]  : eval_wword[23:16],
@@ -2198,31 +2325,17 @@ module atg_rop_ds #(
 `ifdef SYNTH_KINTEX7
 		test_stored[15:0] <= stored_lo;
 		test_stored_k[15:0] <= stored_lo;
-		test_stored_z[15:0] <= stored_lo;
-		test_stored_b[15:0] <= stored_lo;
 `elsif SYNTH_KINTEX_ULTRASCALE
 		test_stored[15:0] <= stored_lo;
 		test_stored_k[15:0] <= stored_lo;
-		test_stored_z[15:0] <= stored_lo;
-		test_stored_b[15:0] <= stored_lo;
 `else
 		test_stored[15:0] <= stored_lo_a;
 		test_stored_k[15:0] <= stored_lo_k;
-		test_stored_z[15:0] <= stored_lo_z;
-		test_stored_b[15:0] <= stored_lo_a;
 `endif
 		if (d16_buf[9])
 			test_stored[23:16] <= 8'd0;
 		else
 			test_stored[23:16] <= lword[23:16];
-		if (d16_buf[0])
-			test_stored_z[23:16] <= 8'd0;
-		else
-			test_stored_z[23:16] <= lword[23:16];
-		if (d16_buf[1])
-			test_stored_b[23:16] <= 8'd0;
-		else
-			test_stored_b[23:16] <= lword[23:16];
 		if (d16_buf[22])
 			test_stored_k[23:16] <= 8'd0;
 		else
@@ -2234,10 +2347,6 @@ module atg_rop_ds #(
 			test_stored[31:24] <= lword[31:24];
 			test_ssign_rep <= {3{lword[31]}};
 		end
-		if (d16_buf[2])
-			test_stored_b[31:24] <= 8'd0;
-		else
-			test_stored_b[31:24] <= lword[31:24];
 		if (d16_buf[23])
 			test_stored_k[31:24] <= 8'd0;
 		else
@@ -2263,42 +2372,23 @@ module atg_rop_ds #(
 
 		/* S_TEST0A latches */
 		u24_s0a_p <= u24_p;
-		u16_s0a_p <= u16_p;
 		u24_s0a_t <= sub30_w;
 `ifdef SYNTH_KINTEX7
 `elsif SYNTH_KINTEX_ULTRASCALE
 `else
-		zl_enz_r <= {3{test_zl_k[30:23] != 8'd0}};
-		st_enz_r <= {3{test_stored_k[30:23] != 8'd0}};
 		begin : p_amt_rep
 			integer iam;
-			for (iam = 0; iam < 7; iam = iam + 1) begin
+			for (iam = 0; iam < 7; iam = iam + 1)
 				u24_amt_rep[iam] <= sub30_w;
-				zun_amt_rep[iam] <= zun_lz;
-			end
-			for (iam = 0; iam < 5; iam = iam + 1)
-				u16_amt_rep[iam] <= sub30_w;
 		end
 `endif
 		zl_s0a_st <= zl_st_w;
-		zun_s0a_r <= zun_r[79:8];
-		zun_s0a_lz <= zun_lz;
-		zun_s0a_found <= {4{zun_found}};
 
 		/* S_TEST0B latches */
 		u24_stage0_hi <= u24_sh[47:24];
 		u24_stage0_round <= u24_sh[23] && (zl_s0a_st || u24_sh[24]);
 		u24_stage0_zero <= {3{u24_zero_w}};
 		u24_stage0_max <= {3{u_max_w}};
-		u16_stage0_hi <= u16_sh[39:24];
-		u16_stage0_round <= u16_sh[23] && (zl_s0a_st || u16_sh[24]);
-		u16_stage0_zero <= {2{u16_zero_w}};
-		u16_stage0_max <= {2{u_max_w}};
-		zun_s0_round <= zun_mn[47];
-		zun_s0_found <= zun_s0a_found;
-		zun_s0_mn_hi <= zun_mn[70:48];
-		zun_s0_e0 <= sub126_w;
-		zun_s0_e1 <= {3'b011, ~zun_s0a_lz};
 `ifdef SYNTH_KINTEX7
 `elsif SYNTH_KINTEX_ULTRASCALE
 `else
@@ -2307,15 +2397,10 @@ module atg_rop_ds #(
 		sb_s0_lo_all0 <= !(|sb_in[3:0]);
 		sb_s0_inc_r <= {sinc_h1, sinc_lo};
 		sb_s0_dec_r <= {sdec_h1, sdec_lo};
-		skey_sm_s0_r <= skey_sm;
 `endif
 
 		/* S_TEST1 latches */
-		test_zun <= zun_final;
 		test_zu24 <= u24_final;
-		test_zu16 <= u16_final;
-		test_zkey <= conv_zkey;
-		test_skey <= conv_skey;
 		test_s_inc <= conv_s_inc;
 		test_s_dec <= conv_s_dec;
 		s1_sc_slt_r <= s2_sc_slt_w;
@@ -2340,9 +2425,7 @@ module atg_rop_ds #(
 		s2_sch_f    <= s2_sch_f_w;
 		s2_sch_dp   <= s2_sch_dp_w;
 		s2_sch_df   <= s2_sch_df_w;
-		s2_zf       <= test_zl;
 		s2_zu24     <= test_zu24;
-		s2_zu16     <= test_zu16;
 
 		/* S_TEST2B latches */
 		test_wword_rep[0] <= eval_wword_pre;
@@ -2356,13 +2439,33 @@ module atg_rop_ds #(
 				test_wbe_rep[4 + itw] <= eval_wbe_b;
 			end
 		end
-
-		/* S_TEST3 byte writes (each s3_bwe_leaf[k] drives 8 data bits) */
-		for (k = 0; k < LINE_BYTES; k = k + 1) begin
-			if (s3_bwe_leaf[k])
-				req_wdata[8 * k +: 8] <= test_wword_rep[(k * 2) / LINE_BYTES][8 * (k % 4) +: 8];
-		end
 	end
+
+	/* S_TEST3 write data buffer: full per-byte line for MSAA/D16, or 2x32b odd/even pair for 1x 32-bit formats */
+	generate
+	if (ENABLE_MSAA != 0 || ENABLE_DEPTH16 != 0) begin : g_wdata_full
+		reg [LINE_BYTES*8-1:0] req_wdata_r;
+		integer kw;
+		always @(posedge clk) begin
+			for (kw = 0; kw < LINE_BYTES; kw = kw + 1) begin
+				if (s3_bwe_leaf[kw])
+					req_wdata_r[8 * kw +: 8] <= test_wword_rep[(kw * 2) / LINE_BYTES][8 * (kw % 4) +: 8];
+			end
+		end
+		assign req_wdata = req_wdata_r;
+	end else begin : g_wdata_1x32
+		reg [31:0] wdata_even32, wdata_odd32;
+		wire s3_en_32 = is_s3_rep[0] && test_mask_rep[0] && (test_wbe_rep[0] != 4'd0);
+		always @(posedge clk) begin
+			if (s3_en_32 && !test_bo_rep[0][2])
+				wdata_even32 <= test_wword_rep[0];
+			if (s3_en_32 && test_bo_rep[0][2])
+				wdata_odd32 <= test_wword_rep[0];
+		end
+		assign req_wdata = {(LINE_BYTES / 8){wdata_odd32, wdata_even32}};
+		wire unused_wdata_1x32 = &{1'b0, test_wword_rep[1]};
+	end
+	endgenerate
 
 	/* Rule 1 fix: decouple st[2:1] from d_ready, and compute st[0], st[3], d_valid next-state
 	 * via explicit single LUT4s on d_ready (so wb/cached_tag_x0/1 -> d_ready (3 LUTs) + 1 LUT = 4 LUTs) */
@@ -3046,13 +3149,12 @@ module atg_rop_ds #(
 	end
 `endif
 
-	wire unused_ok = &{1'b0, rsp_write, rsp_tag, rsp_error, STENCIL != 0, ENABLE_DEPTH_BOUNDS != 0, WPL != 0, WB != 0, bo[0], r_bo[0], unused_yrs_hi,
+	wire unused_ok = &{1'b0, rsp_write, rsp_tag, rsp_error, STENCIL != 0, ENABLE_DEPTH_BOUNDS != 0, ENABLE_MSAA != 0, WPL != 0, WB != 0, bo[0], r_bo[0], unused_yrs_hi,
 		bo_co_unused, bo_rep_co_u,
-		bo_rep[0][0], bo_rep[1][0], bo_rep[2][0], bo_rep[3][0], is_s_test3, d16_buf[3:0],
-		sub30_bo_unused, sub126_bo_unused, test_zl_p[31:28],
-		u24_p_bo, u16_p_bo, u24_r_co, u16_r_co, u24_sh[22:0], u16_sh[22:0],
-		zun_mn[71], zun_mn[46:0], zun_carry_unused, sinc_co_unused, sdec_bo_unused,
-		zkey_co_unused, skey_co_unused, addr[LINE_SHIFT-1:0], r_row_nz_rep[0], r_mask_sb, test_pass, r_rep[3:0],
+		bo_rep[0][0], bo_rep[1][0], bo_rep[2][0], bo_rep[3][0], is_s_test3, d16_buf[3:0], depth_d24_rep,
+		sub30_bo_unused, test_zl_p[31:28], test_zl_k, test_stored_k[23:0], test_zsign_rep, test_ssign_rep,
+		u24_p_bo, u24_r_co, u24_sh[22:0], sinc_co_unused, sdec_bo_unused,
+		addr[LINE_SHIFT-1:0], r_row_nz_rep[0], r_mask_sb, test_pass, r_rep[3:0],
 		dbgf_ch3_lo[31:16], dbgf_ch3_hi[15:0], dbgf_ch2_lo[31:16], dbgf_ch2_hi[15:0],
 		dbgf_ch1_lo[31:16], dbgf_ch1_hi[15:0], dbgf_ch0_lo[31:16], dbgf_ch0_hi[15:0],
 		test_bo_rep[0][0], test_bo_rep[1][0], test_bo_rep[2][0], test_bo_rep[3][0],
@@ -3105,6 +3207,7 @@ endmodule
 
 /* Stage 2A of depth/stencil test: pure-LUT comparators and stencil op pre-select (0 CARRY4s, <= 4 LUTs) */
 module atg_rop_ds_eval_s2a #(
+	parameter ENABLE_DEPTH_BOUNDS = 1,
 	parameter ENABLE_DEPTH32F = 1,
 	parameter ENABLE_DEPTH24_S8 = 1,
 	parameter ENABLE_DEPTH16 = 1
@@ -3152,17 +3255,22 @@ module atg_rop_ds_eval_s2a #(
 );
 	/* 1. depth bounds (pure LUT, 0 LUTs before/after 4-LUT atg_rop_ms_fle) */
 	generate
-	if (ENABLE_DEPTH32F) begin : g_bounds_st
+	if (ENABLE_DEPTH_BOUNDS != 0 && ENABLE_DEPTH32F != 0) begin : g_bounds_st
 		atg_rop_ms_fle u_bmin_st  (.a(bmin),     .b(stored_b), .le(bmin_st));
 		atg_rop_ms_fle u_bmax_st  (.a(stored_b), .b(bmax),     .le(bmax_st));
 	end else begin : g_no_bounds_st
 		assign bmin_st = 1'b1;
 		assign bmax_st = 1'b1;
 	end
+	if (ENABLE_DEPTH_BOUNDS != 0) begin : g_bounds_zun
+		atg_rop_ms_fle u_bmin_zun (.a(bmin),   .b(zun),    .le(bmin_zun));
+		atg_rop_ms_fle u_bmax_zun (.a(zun),    .b(bmax),   .le(bmax_zun));
+	end else begin : g_no_bounds_zun
+		assign bmin_zun = 1'b1;
+		assign bmax_zun = 1'b1;
+	end
 	endgenerate
-	atg_rop_ms_fle u_bmin_zun (.a(bmin),   .b(zun),    .le(bmin_zun));
-	atg_rop_ms_fle u_bmax_zun (.a(zun),    .b(bmax),   .le(bmax_zun));
-	wire unused_sb_hi = &{1'b0, stored_b};
+	wire unused_sb_hi = &{1'b0, stored_b, bmin, bmax, zun};
 
 	/* 3. depth compare (pure LUT, <= 4 LUTs directly to FFs) */
 	generate
@@ -3388,6 +3496,7 @@ endmodule
 
 /* Stage 2B of depth/stencil test: final boolean combine and write word assembly (<= 4 LUTs, 0 CARRY4s) */
 module atg_rop_ds_eval_s2b #(
+	parameter ENABLE_DEPTH_BOUNDS = 1,
 	parameter ENABLE_DEPTH32F = 1,
 	parameter ENABLE_DEPTH24_S8 = 1,
 	parameter ENABLE_DEPTH16 = 1
@@ -3446,7 +3555,7 @@ module atg_rop_ds_eval_s2b #(
 	wire has = d24_u[0] || d32_u[0] || d16;
 
 	/* Level 1: format mux for depth lt/eq/nan, depth fn decode, and b_ok (each <= 6 inputs) */
-	wire b_ok = !depth[9] || (d32_u[0] ? (bmin_st && bmax_st) : (bmin_zun && bmax_zun));
+	wire b_ok = (ENABLE_DEPTH_BOUNDS == 0) || !depth[9] || (d32_u[0] ? (bmin_st && bmax_st) : (bmin_zun && bmax_zun));
 	wire d_lt = d32_u[0] ? (!nan_32 && lt_32) : (d24_u[0] ? lt_24 : lt_16);
 	wire d_eq = d32_u[0] ? (!nan_32 && eq_32) : (d24_u[0] ? eq_24 : eq_16);
 

@@ -191,7 +191,7 @@ module atg_rx_fmul_asic_core #(
 	generate
 		if (LAT == 0) begin : g_lat0
 			wire [47:0] p1;
-			am_mul #(.AW(24), .BW(24), .LAT(0)) u_p1 (.clk(clk), .en(1'b1), .a(ma1), .b(mb1), .p(p1));
+			am_mul_us #(.AW(24), .BW(24), .LAT(0)) u_p1 (.clk(clk), .en(1'b1), .a(ma1), .b(mb1), .p(p1));
 
 			assign v1 = i_valid;
 			assign sp1 = sp1_w;
@@ -244,7 +244,7 @@ module atg_rx_fmul_asic_core #(
 			wire unused_clk = &{1'b0, clk, v1_w, unused_m};
 		end else begin : g_lat4
 			wire [47:0] p1;
-			am_mul #(.AW(24), .BW(24), .LAT(2)) u_p1 (.clk(clk), .en(1'b1), .a(ma1_w), .b(mb1_w), .p(p1));
+			am_mul_us #(.AW(24), .BW(24), .LAT(2)) u_p1 (.clk(clk), .en(1'b1), .a(ma1_w), .b(mb1_w), .p(p1));
 
 			reg r_v1, r_sp1, r_sp_nan1, r_sp_inf1, r_s1;
 			reg [9:0] r_eab1;
@@ -500,7 +500,7 @@ module atg_rx_fmul_ku_core #(
 	generate
 		if (LAT == 0) begin : g_lat0
 			wire [47:0] p0;
-			am_mul #(.AW(24), .BW(24), .LAT(0)) u_p0 (.clk(clk), .en(1'b1), .a(ma1_w), .b(mb1_w), .p(p0));
+			am_mul_us #(.AW(24), .BW(24), .LAT(0)) u_p0 (.clk(clk), .en(1'b1), .a(ma1_w), .b(mb1_w), .p(p0));
 
 			wire [9:0] e2n;
 			wire e2n_co_unused;

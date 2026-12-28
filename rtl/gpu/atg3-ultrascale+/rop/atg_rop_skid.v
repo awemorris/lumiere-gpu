@@ -45,12 +45,20 @@ module atg_rop_skid #(
 	reg r_in_ready, r_out_valid;
 	assign in_ready = r_in_ready;
 	assign out_valid = r_out_valid;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* max_fanout = 64 *) reg skid_valid;
+	wire rdy_gate_w = skid_valid || in_valid;
+	wire bypass_w   = !skid_valid && in_valid && !r_out_valid;
+	(* max_fanout = 64 *) wire load_out_raw = !(!(out_ready && rdy_gate_w) && !bypass_w);
+	(* max_fanout = 64 *) wire load_skid_raw = in_valid && r_in_ready && !out_ready && r_out_valid;
+`else
 	reg skid_valid;
 
 	wire rdy_gate_w = skid_valid || in_valid;
 	wire bypass_w   = !skid_valid && in_valid && !r_out_valid;
 	wire load_out_raw = !(!(out_ready && rdy_gate_w) && !bypass_w);
 	wire load_skid_raw = in_valid && r_in_ready && !out_ready && r_out_valid;
+`endif
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
@@ -173,7 +181,11 @@ module atg_rop_skid_rep #(
 );
 	localparam SLICE_W = (R_W >= 10) ? (R_W - 1) : R_W;
 	localparam CTRL_R  = R_W - 1;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* max_fanout = 64 *) reg skid_valid;
+`else
 	reg skid_valid;
+`endif
 	localparam NUM_SLICES = (W + 15) / 16;
 
 	reg [W-1:0] r_out_data;
@@ -190,13 +202,8 @@ module atg_rop_skid_rep #(
 	wire [RST_S_N-1:0] rst_sync_s;
 	LUT1 #(.INIT(2'b01)) u_rstc (.I0(rst_n), .O(rst_sync_c));
 `elsif SYNTH_KINTEX_ULTRASCALE
-	wire [NUM_SLICES-1:0] skid_valid_s;
-	wire [SLICE_W-1:0] skid_valid_g, out_valid_g, in_ready_g;
 	localparam integer RST_S_N = (NUM_SLICES + 7) / 8;
-	wire rst_sync_c;
-	wire [SLICE_W-1:0] rst_sync_g;
-	wire [RST_S_N-1:0] rst_sync_s;
-	assign rst_sync_c = |(((2'b01) >> (rst_n)) & 1'b1);
+	wire rst_sync_c = !rst_n;
 `else
 	localparam integer SL_W_A = 7;
 	localparam integer GRP_SZ_A = 6;
@@ -222,13 +229,6 @@ module atg_rop_skid_rep #(
 		end
 		for (gr = 0; gr < RST_S_N; gr = gr + 1) begin : g_rst_s
 			LUT1 #(.INIT(2'b01)) u_rsts (.I0(rst_n), .O(rst_sync_s[gr]));
-		end
-`elsif SYNTH_KINTEX_ULTRASCALE
-		for (gr = 0; gr < SLICE_W; gr = gr + 1) begin : g_rst_g
-			assign rst_sync_g[gr] = rst_sync_c;
-		end
-		for (gr = 0; gr < RST_S_N; gr = gr + 1) begin : g_rst_s
-			assign rst_sync_s[gr] = rst_sync_c;
 		end
 `endif
 	endgenerate
@@ -289,25 +289,65 @@ module atg_rop_skid_rep #(
 			end
 		end
 `elsif SYNTH_KINTEX_ULTRASCALE
-		for (gr = 0; gr < SLICE_W; gr = gr + 1) begin : g_ctrl_g
-			reg in_ready_gr, out_valid_gr, skid_valid_gr;
-			assign in_ready_g[gr]   = in_ready_gr;
-			assign out_valid_g[gr]  = out_valid_gr;
-			assign skid_valid_g[gr] = skid_valid_gr;
-			always @(posedge clk or posedge rst_sync_g[gr]) begin
-				if (rst_sync_g[gr]) begin
-					in_ready_gr   <= 1'b1;
-					out_valid_gr  <= 1'b0;
-					skid_valid_gr <= 1'b0;
-				end else begin
-					if (skid_valid_gr) begin
-						if (out_ready_vec[gr])
-							out_valid_gr <= 1'b1;
-					end else if (out_ready_vec[gr] || !out_valid_gr) begin
-						out_valid_gr <= in_valid_g[gr];
+		if (R_W == 1) begin : g_ku_r1
+			/* Single control FSM with max_fanout fanout buffering */
+			(* max_fanout = 64 *) wire ld_out_ku = (out_ready_vec[0] && (skid_valid || in_valid)) || (!skid_valid && in_valid && !out_valid);
+			(* max_fanout = 64 *) wire ld_skid_ku = out_valid && in_ready && in_valid && !out_ready_vec[0];
+			always @(posedge clk) begin
+				if (ld_skid_ku)
+					r_skid_data <= in_data;
+				if (ld_out_ku)
+					r_out_data <= skid_valid ? r_skid_data : in_data;
+			end
+		end else begin : g_ku_rm
+			wire [NUM_SLICES-1:0] skid_valid_s;
+			wire [SLICE_W-1:0] skid_valid_g, out_valid_g, in_ready_g;
+			for (gr = 0; gr < SLICE_W; gr = gr + 1) begin : g_ctrl_g
+				reg in_ready_gr, out_valid_gr, skid_valid_gr;
+				assign in_ready_g[gr]   = in_ready_gr;
+				assign out_valid_g[gr]  = out_valid_gr;
+				assign skid_valid_g[gr] = skid_valid_gr;
+				always @(posedge clk or posedge rst_sync_c) begin
+					if (rst_sync_c) begin
+						in_ready_gr   <= 1'b1;
+						out_valid_gr  <= 1'b0;
+						skid_valid_gr <= 1'b0;
+					end else begin
+						if (skid_valid_gr) begin
+							if (out_ready_vec[gr])
+								out_valid_gr <= 1'b1;
+						end else if (out_ready_vec[gr] || !out_valid_gr) begin
+							out_valid_gr <= in_valid_g[gr];
+						end
+						skid_valid_gr <= skid_valid_gr ? !out_ready_vec[gr] : (in_valid_g[gr] && in_ready_gr && !out_ready_vec[gr] && out_valid_gr);
+						in_ready_gr   <= skid_valid_gr ? out_ready_vec[gr]  : !(in_valid_g[gr] && in_ready_gr && !out_ready_vec[gr] && out_valid_gr);
 					end
-					skid_valid_gr <= skid_valid_gr ? !out_ready_vec[gr] : (in_valid_g[gr] && in_ready_gr && !out_ready_vec[gr] && out_valid_gr);
-					in_ready_gr   <= skid_valid_gr ? out_ready_vec[gr]  : !(in_valid_g[gr] && in_ready_gr && !out_ready_vec[gr] && out_valid_gr);
+				end
+			end
+			for (si = 0; si < NUM_SLICES; si = si + 1) begin : g_slice
+				localparam LO = si * 16;
+				localparam HI = (si == NUM_SLICES - 1) ? (W - 1) : (si * 16 + 15);
+				localparam integer R_IDX = si % SLICE_W;
+				reg skid_valid_si;
+				assign skid_valid_s[si] = skid_valid_si;
+				always @(posedge clk or posedge rst_sync_c) begin
+					if (rst_sync_c) begin
+						skid_valid_si <= 1'b0;
+					end else if (skid_valid_g[R_IDX]) begin
+						if (out_ready_vec[R_IDX])
+							skid_valid_si <= 1'b0;
+					end else if (!out_ready_vec[R_IDX] && out_valid_g[R_IDX] && in_valid_g[R_IDX] && in_ready_g[R_IDX]) begin
+						skid_valid_si <= 1'b1;
+					end
+				end
+				wire ld_out_b = (out_ready_vec[R_IDX] && (skid_valid_g[R_IDX] || in_valid_g[R_IDX])) ||
+					(!skid_valid_g[R_IDX] && in_valid_g[R_IDX] && !out_valid_g[R_IDX]);
+				wire ld_skid_b = out_valid_g[R_IDX] && in_ready_g[R_IDX] && in_valid_g[R_IDX] && !out_ready_vec[R_IDX];
+				always @(posedge clk) begin
+					if (ld_skid_b)
+						r_skid_data[HI:LO] <= in_data[HI:LO];
+					if (ld_out_b)
+						r_out_data[HI:LO] <= skid_valid_s[si] ? r_skid_data[HI:LO] : in_data[HI:LO];
 				end
 			end
 		end
@@ -388,33 +428,6 @@ module atg_rop_skid_rep #(
 				.I2(in_ready_g[R_IDX]), .I3(out_valid_g[R_IDX]),
 				.O(ld_skid_b)
 			);
-			always @(posedge clk) begin
-				if (ld_skid_b)
-					r_skid_data[HI:LO] <= in_data[HI:LO];
-				if (ld_out_b)
-					r_out_data[HI:LO] <= skid_valid_s[si] ? r_skid_data[HI:LO] : in_data[HI:LO];
-			end
-		end
-`elsif SYNTH_KINTEX_ULTRASCALE
-		for (si = 0; si < NUM_SLICES; si = si + 1) begin : g_slice
-			localparam LO = si * 16;
-			localparam HI = (si == NUM_SLICES - 1) ? (W - 1) : (si * 16 + 15);
-			localparam integer R_IDX = si % SLICE_W;
-			reg skid_valid_si;
-			assign skid_valid_s[si] = skid_valid_si;
-			always @(posedge clk or posedge rst_sync_s[si / 8]) begin
-				if (rst_sync_s[si / 8]) begin
-					skid_valid_si <= 1'b0;
-				end else if (skid_valid_g[R_IDX]) begin
-					if (out_ready_vec[R_IDX])
-						skid_valid_si <= 1'b0;
-				end else if (!out_ready_vec[R_IDX] && out_valid_g[R_IDX] && in_valid_g[R_IDX] && in_ready_g[R_IDX]) begin
-					skid_valid_si <= 1'b1;
-				end
-			end
-			wire ld_out_b, ld_skid_b;
-			assign ld_out_b = |(((16'hA8B8) >> ({out_valid_g[R_IDX], in_valid_g[R_IDX], skid_valid_g[R_IDX], out_ready_vec[R_IDX]})) & 1'b1);
-			assign ld_skid_b = |(((16'h4000) >> ({out_valid_g[R_IDX], in_ready_g[R_IDX], in_valid_g[R_IDX], out_ready_vec[R_IDX]})) & 1'b1);
 			always @(posedge clk) begin
 				if (ld_skid_b)
 					r_skid_data[HI:LO] <= in_data[HI:LO];

@@ -45,6 +45,24 @@ module atg_rop_blend_tb;
 		.b_dst(b_dst), .b_mask(b_mask),
 		.b_rt(b_rt), .b_rvalid(b_rvalid), .b_pix(b_pix));
 
+	/* Board-config instance (MRT_COUNT=1) */
+	reg ku_st_we = 1'b0;
+	reg [8:0] ku_st_idx = 9'd0;
+	reg [31:0] ku_st_wdata = 32'd0;
+	reg ku_b_valid = 1'b0;
+	reg [511:0] ku_b_src = 512'd0;
+	reg [127:0] ku_b_dst = 128'd0;
+	reg [3:0] ku_b_mask = 4'd0;
+	wire ku_b_rvalid;
+	wire [127:0] ku_b_pix;
+
+	atg_rop_blend #(.LAT(11), .MRT_COUNT(1), .ENABLE_RGB565(0)) dut_ku (
+		.clk(clk), .rst_n(rst_n), .st_we(ku_st_we), .st_idx(ku_st_idx),
+		.st_wdata(ku_st_wdata), .b_valid(ku_b_valid), .b_src(ku_b_src),
+		.b_src1(512'd0), .b_has_src1(1'b0), .b_dst(ku_b_dst), .b_mask(ku_b_mask),
+		.b_rt(3'd0), .b_rvalid(ku_b_rvalid), .b_pix(ku_b_pix)
+	);
+
 	reg [3:0] v_fmt [0:N-1];
 	reg [23:0] v_bl [0:N-1];
 	reg [31:0] v_kc [0:N-1];
@@ -74,6 +92,20 @@ module atg_rop_blend_tb;
 			st_we <= 1'b0;
 		end
 	endtask
+
+	task ku_st_put;
+		input [8:0] i_;
+		input [31:0] v;
+		begin
+			ku_st_we <= 1'b1;
+			ku_st_idx <= i_;
+			ku_st_wdata <= v;
+			@(posedge clk);
+			ku_st_we <= 1'b0;
+		end
+	endtask
+
+	integer e_ku = 0;
 
 	/* burst checker: results in issue order */
 	integer exp_q [0:63];
@@ -227,6 +259,160 @@ module atg_rop_blend_tb;
 				code = 0;
 		end
 		$fclose(fd);
+
+		/* Board-config tests on dut_ku (MRT_COUNT=1):
+		 * 1) Non-565/1555 formats (BGRA8, RGBA8, R8, RG8, F_NONE) with normal state timing
+		 * 2) State write timing alignment for BLEND and BLEND_CONST */
+		begin : blk_ku_cfg
+			integer kn;
+			reg [127:0] ku_exp;
+			/* 1) Replay BGRA8 and RGBA8 quads from rop_blend.txt (skip RGB565 fmt==2) */
+			for (kn = 0; kn < 200; kn = kn + 1) begin
+				if (v_fmt[kn] != 4'd2) begin
+					ku_st_put(9'h07D, {24'd0, (v_fmt[kn] == 4'd0) ? 8'h28 : 8'h20});
+					ku_st_put(9'h07A, {8'd0, v_bl[kn]});
+					ku_st_put(9'h07B, v_kc[kn]);
+					ku_st_put(9'h07C, {28'd0, v_wm[kn]});
+					ku_b_valid <= 1'b1;
+					ku_b_src <= v_src[kn];
+					ku_b_dst <= v_dst[kn];
+					ku_b_mask <= v_m[kn];
+					@(posedge clk);
+					ku_b_valid <= 1'b0;
+					ku_b_src <= 512'd0;
+					repeat (10) @(posedge clk);
+					#1;
+					if (!ku_b_rvalid || ku_b_pix !== v_res[kn]) begin
+						e_ku = e_ku + 1;
+						if (e_ku < 8)
+							$display("FAIL atg_rop_blend.ku_cfg: quad %0d %h, expected %h",
+								kn, ku_b_pix, v_res[kn]);
+					end
+					@(posedge clk);
+				end
+			end
+
+			/* Also verify R8 (8'h10), RG8 (8'h18), and F_NONE (8'h00) on dut_ku */
+			ku_st_put(9'h07A, 32'd0);
+			ku_st_put(9'h07B, 32'd0);
+			ku_st_put(9'h07C, 32'h0000000F);
+			/* R8: src=(1.0, 0.5, 0.25, 1.0), dst=0xAABBCCDD -> byte0=0xFF, bytes3..1 preserved */
+			ku_st_put(9'h07D, 32'h00000010);
+			ku_b_valid <= 1'b1;
+			ku_b_src <= {4{32'h3F800000, 32'h3E800000, 32'h3F000000, 32'h3F800000}};
+			ku_b_dst <= {4{32'hAABBCCDD}};
+			ku_b_mask <= 4'b1010;
+			@(posedge clk);
+			ku_b_valid <= 1'b0;
+			repeat (10) @(posedge clk);
+			#1;
+			ku_exp = {32'hAABBCCFF, 32'hAABBCCDD, 32'hAABBCCFF, 32'hAABBCCDD};
+			if (!ku_b_rvalid || ku_b_pix !== ku_exp) begin
+				e_ku = e_ku + 1;
+				$display("FAIL atg_rop_blend.ku_cfg: R8 %h, expected %h", ku_b_pix, ku_exp);
+			end
+			@(posedge clk);
+			/* RG8: byte0=0xFF, byte1=0x80, bytes3..2 preserved */
+			ku_st_put(9'h07D, 32'h00000018);
+			ku_b_valid <= 1'b1;
+			ku_b_src <= {4{32'h3F800000, 32'h3E800000, 32'h3F000000, 32'h3F800000}};
+			ku_b_dst <= {4{32'hAABBCCDD}};
+			ku_b_mask <= 4'b0101;
+			@(posedge clk);
+			ku_b_valid <= 1'b0;
+			repeat (10) @(posedge clk);
+			#1;
+			ku_exp = {32'hAABBCCDD, 32'hAABB80FF, 32'hAABBCCDD, 32'hAABB80FF};
+			if (!ku_b_rvalid || ku_b_pix !== ku_exp) begin
+				e_ku = e_ku + 1;
+				$display("FAIL atg_rop_blend.ku_cfg: RG8 %h, expected %h", ku_b_pix, ku_exp);
+			end
+			@(posedge clk);
+			/* F_NONE (8'h00): destination preserved */
+			ku_st_put(9'h07D, 32'h00000000);
+			ku_b_valid <= 1'b1;
+			ku_b_src <= {4{32'h3F800000, 32'h3E800000, 32'h3F000000, 32'h3F800000}};
+			ku_b_dst <= {4{32'h12345678}};
+			ku_b_mask <= 4'b1111;
+			@(posedge clk);
+			ku_b_valid <= 1'b0;
+			repeat (10) @(posedge clk);
+			#1;
+			ku_exp = {4{32'h12345678}};
+			if (!ku_b_rvalid || ku_b_pix !== ku_exp) begin
+				e_ku = e_ku + 1;
+				$display("FAIL atg_rop_blend.ku_cfg: F_NONE %h, expected %h", ku_b_pix, ku_exp);
+			end
+			@(posedge clk);
+
+			/* 2) Simultaneous state write + b_valid timing check for BLEND and BLEND_CONST */
+			ku_st_put(9'h07D, 32'h00000020); /* RGBA8 */
+			ku_st_put(9'h07A, 32'h00000000); /* blend off */
+			ku_st_put(9'h07B, 32'h00000000);
+			ku_st_put(9'h07C, 32'h0000000F);
+			ku_st_put(9'h08D, 32'h00000000); /* ROP_CTRL: kc_sel=0 */
+			repeat (2) @(posedge clk);
+			/* Write BLEND (src*1 + dst*1, en=1) in the same cycle as b_valid */
+			ku_st_we <= 1'b1;
+			ku_st_idx <= 9'h07A;
+			ku_st_wdata <= {9'd0, 3'd0, 4'd1, 4'd1, 3'd0, 4'd1, 4'd1, 1'b1};
+			ku_b_valid <= 1'b1;
+			ku_b_src <= {4{32'h3F000000, 32'h00000000, 32'h00000000, 32'h3F000000}}; /* R=0.5, A=0.5 */
+			ku_b_dst <= {4{32'h40000020}}; /* R=0x20, A=0x40 */
+			ku_b_mask <= 4'b1111;
+			@(posedge clk);
+			ku_st_we <= 1'b0;
+			ku_b_valid <= 1'b0;
+			repeat (10) @(posedge clk);
+			#1;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+			ku_exp = {4{32'hC00000A0}}; /* direct state write: blended 0x80+0x20=0xA0, 0x80+0x40=0xC0 */
+`elsif SYNTH_KINTEX7
+			ku_exp = {4{32'hC00000A0}};
+`else
+			ku_exp = {4{32'h80000080}}; /* generic branch: all state 1-cycle delayed -> old blend=off */
+`endif
+			if (!ku_b_rvalid || ku_b_pix !== ku_exp) begin
+				e_ku = e_ku + 1;
+				$display("FAIL atg_rop_blend.ku_cfg: BLEND sync %h, expected %h", ku_b_pix, ku_exp);
+			end
+			@(posedge clk);
+
+			/* Write BLEND_CONST at cycle T+2 while kc is sampled at S0C->S1 (edge T+3->T+4) */
+			ku_st_put(9'h07A, {9'd0, 3'd0, 4'd0, 4'd10, 3'd0, 4'd0, 4'd10, 1'b1}); /* src*kc + dst*0 */
+			ku_st_put(9'h07B, 32'h00000000);
+			repeat (2) @(posedge clk);
+			ku_b_valid <= 1'b1;
+			ku_b_src <= {4{32'h3F800000, 32'h3F800000, 32'h3F800000, 32'h3F800000}};
+			ku_b_dst <= {4{32'h00000000}};
+			ku_b_mask <= 4'b1111;
+			@(posedge clk);
+			ku_b_valid <= 1'b0;
+			@(posedge clk); /* T+1 */
+			ku_st_we <= 1'b1; /* T+2 */
+			ku_st_idx <= 9'h07B;
+			ku_st_wdata <= 32'hFF804020;
+			@(posedge clk);
+			ku_st_we <= 1'b0;
+			repeat (8) @(posedge clk);
+			#1;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+			ku_exp = {4{32'hFF804020}}; /* direct state write: new kc8 sampled at S0C->S1 */
+`elsif SYNTH_KINTEX7
+			ku_exp = {4{32'hFF804020}};
+`else
+			ku_exp = {4{32'h00000000}}; /* generic branch: all state 1-cycle delayed -> old kc8 */
+`endif
+			if (!ku_b_rvalid || ku_b_pix !== ku_exp) begin
+				e_ku = e_ku + 1;
+				$display("FAIL atg_rop_blend.ku_cfg: BLEND_CONST sync %h, expected %h", ku_b_pix, ku_exp);
+			end
+			@(posedge clk);
+
+			if (e_ku == 0)
+				$display("PASS atg_rop_blend.ku_cfg");
+		end
+
 		$display("atg_rop_blend: %0d CAPS[30] quads", nq2);
 		if (e_fmt == 0)
 			$display("PASS atg_rop_blend.formats");
@@ -236,7 +422,7 @@ module atg_rop_blend_tb;
 			$display("PASS atg_rop_blend.r8rg8");
 		if (e_s[1] == 0 && nq2 > 0)
 			$display("PASS atg_rop_blend.const");
-		if (e_fmt + e_fac + e_s[0] + e_s[1] == 0 && nq2 > 0)
+		if (e_fmt + e_fac + e_s[0] + e_s[1] + e_ku == 0 && nq2 > 0)
 			$display("PASS atg_rop_blend");
 		$finish;
 	end
