@@ -16,7 +16,8 @@
  * every returned quad are checked in order (quads of the two paths
  * follow each other, so their order is checked too).  Group "quads":
  * random descriptors of the earlier codes and of TEX_FORMAT's formats,
- * every op.
+ * every op.  With +texfx every texf of the vectors is sent as texf.x
+ * (op bit 4), which has to return the same texels.
  */
 
 `timescale 1ns / 1ps
@@ -388,6 +389,8 @@ module atg_tu_tb_run #(
 				st_we = 1'b0;
 			end else if (kind == "Q") begin
 				code = $fscanf(fd, "%h %h %h %h %h %h\n", op, slot, mask, off, crd, data);
+				if ($test$plusargs("texfx") && op[1:0] == 2'd2)
+					op = op | 8'h10;
 				while (nx - nr >= 2000)
 					@(negedge clk);
 				x_data[nx % 2048] = v3_expect(op, slot, mask, off, crd, data);
