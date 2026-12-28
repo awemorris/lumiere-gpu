@@ -176,8 +176,9 @@ In this specification:
   [`include/ghci_packets.h`](../include/ghci_packets.h) are legacy pre-1.0
   / internal CP-firmware headers and are **non-normative** for GHCI 1.x.
 - `mk/gsi1asm.py`, `mk/gsi1dis.py`, and the reference execution and
-  bit-exact arithmetic models (`gsi1model` and `gsi1fp`) cover the
-  shader ISA.
+  arithmetic models (`gsi1model` and `gsi1fp`) cover the shader ISA. The
+  arithmetic model is bit-exact except for the transcendental functions,
+  where it gives one of the results that section 12.7 allows.
 
 > [!NOTE]
 > **Header Synchronization Status (GHCI 1.1)**: The C headers in `include/{ghci_regs,ghci_cmd,gsi1_isa,ghci_layout}.h` implement GHCI 1.1 (`GHCI_VERSION_MINOR == 1u`, `BLOCK_INFO == 2`, `EXT_CAP_FEATURE2`, `FMT2`, `GhciRenderPassDescExt`, `GhciYcbcrConversionDesc`, `GHCI_DYNAMIC_STATE_*` `0x05`/`0x11..0x17`, ASTC/Y'CbCr `GhciFormat` IDs) as a backwards-compatible superset of GHCI 1.0. The Verilog header `include/ghci_regs.vh` remains at GHCI 1.0 (`GHCI_VERSION_MINOR = 16'd0`) for the existing 1.0 RTL testbench (`sim/tb/atg_top_tb.v`) until Verilog/sim headers are promoted. Where any header and this specification differ, **this specification (`ghci-1.1.md`) is authoritative**.
@@ -654,7 +655,7 @@ $$\text{irq} = \text{CTRL.IRQ\_GLOBAL} \ \&\& \ ((\text{IRQ\_STATUS} \ \& \ \tex
   - `5`: Tessellation Control Shader (`TCS`)
   - `6`: Tessellation Evaluation Shader (`TES`)
   - `7`: Geometry Shader (`GS`)
-- `[31:20] SYNDROME`: Unit-specific 12-bit syndrome details (e.g. `0x001`: invalid argument / bounds error / nested secondary, `0x010`: permission fault, `0x020`: duplicate session open; `FAULT_INFO[20]` (`SYNDROME[0]`) = 1 for Write fault, 0 for Read fault on MMU page and perm faults; or specific bad packet word offset).
+- `[31:20] SYNDROME`: Unit-specific 12-bit syndrome details whose meaning depends on the kind. For kinds 9 and 10 only `SYNDROME[0]` (`FAULT_INFO[20]`) is defined: `1` = write, `0` = read. For other kinds they are a diagnostic hint, such as `0x001` (invalid argument, bounds error or nested secondary), `0x020` (duplicate session open) or the offset of the bad packet word; a driver does not depend on them.
 
 **FAULT_SESSION (0x05C)**:
 32-bit read-only register latched together with `FAULT_INFO` (and cleared with it by the W1C write or `CTRL.RESET`): `[15:0]` 16-bit session ID of the latched fault (`0x0000` for Session 0 and device-wide faults, `0x0001..0xFFFE` for a client session fault latched while the fault log ring is disabled), `[31:16]` reserved (`0`).
@@ -1844,8 +1845,8 @@ bytes) ([`include/ghci_cmd.h`](../include/ghci_cmd.h)):
 | `0x2C` | dw11 | `blend_state` | uint32_t | `[0]` blend enable, `[5:1]` src color factor, `[10:6]` dst color factor, `[13:11]` color op, `[18:14]` src alpha, `[23:19]` dst alpha, `[26:24]` alpha op, `[30:27]` write mask |
 | `0x30` | dw12 | `vertex_strides` | uint32_t | Default 8-bit strides for bindings 0..3 (`[7:0]`, `[15:8]`, `[23:16]`, `[31:24]`). Used as static fallback when `CMD_BIND_VERTEX_BUFFERS` specifies `stride_bytes == 0xFFFFFFFF` (`GHCI_STRIDE_FROM_PSO`). Dynamic strides 0..4095 in `CMD_BIND_VERTEX_BUFFERS` are authoritative, with stride 0 valid for reading a single element |
 | `0x34` | dw13 | `shader_resource_limits` | uint32_t | `[7:0] used_regs_vs` (1..63, allocating `r0..r62`), `[15:8] used_regs_fs` (1..63), `[23:16] used_regs_cs` (1..63, also applies to `ms_code_va`), `[31:24] varying_count` (0..16) |
-| `0x38` | dw14 | `compute_local_size` | uint32_t | `[9:0] local_size_x` (1..1024), `[19:10] local_size_y` (1..1024), `[29:20] local_size_z` (1..64). Encodings up to 1024; hardware limits are `min({256, 256, 64}, max_invocations)` and `max_invocations = min(256, 32 * floor(RESIDENT_WARPS / NUM_SU))` (§8.6) |
-| `0x3C` | dw15 | `compute_lds_and_flags` | uint32_t | `[15:0] lds_bytes` (`0` or power of two `<= min(32768, CAP_LDS_SIZE_KB * 1024)`; exceeding limit raises `INVALID_OP` at `CMD_BIND_PIPELINE`), `[16] fs_centroid`, `[17] fs_depth_export`, `[18] fs_discard` (`1` = the fragment program can execute `kill`, or can export a `SAMPLE_MASK` that clears a covered sample), `[19] fs_side_effects` (`1` = FS has global/LDS/image stores or atomics; early-Z/Hi-Z MUST NOT suppress FS unless `fs_force_early_tests == 1`), `[20] fs_force_early_tests` (`1` = D/S/bounds tests, writes, and occlusion counting run before FS even when `fs_discard == 1` or `fs_side_effects == 1`, taking precedence over `fs_side_effects`; MUST NOT be combined with `fs_depth_export`), `[31:21] reserved` (`0`) |
+| `0x38` | dw14 | `compute_local_size` | uint32_t | `[9:0] local_size_x` (1..1024), `[19:10] local_size_y` (1..1024), `[29:20] local_size_z` (1..64); `0` on any axis of a pipeline with a compute or mesh program raises `INVALID_OP` at `CMD_BIND_PIPELINE`. The dword is `0` in a pipeline without such a program; any other value raises `INVALID_OP`. Encodings up to 1024; hardware limits are `min({256, 256, 64}, max_invocations)` and `max_invocations = min(256, 32 * floor(RESIDENT_WARPS / NUM_SU))` (§8.6) |
+| `0x3C` | dw15 | `compute_lds_and_flags` | uint32_t | `[15:0] lds_bytes` (`0` or power of two `<= min(32768, CAP_LDS_SIZE_KB * 1024)`; exceeding limit raises `INVALID_OP` at `CMD_BIND_PIPELINE`), `[16] fs_centroid`, `[17] fs_depth_export`, `[18] fs_discard` (`1` = the fragment program can execute `kill`, or can export a `SAMPLE_MASK` that clears a covered sample), `[19] fs_side_effects` (`1` = FS has global or image stores or atomics; early-Z/Hi-Z MUST NOT suppress FS unless `fs_force_early_tests == 1`), `[20] fs_force_early_tests` (`1` = D/S/bounds tests, writes, and occlusion counting run before FS even when `fs_discard == 1` or `fs_side_effects == 1`, taking precedence over `fs_side_effects`; MUST NOT be combined with `fs_depth_export`), `[31:21] reserved` (`0`) |
 | `0x40..0x7F` | dw16-31 | `attributes[16]` | 16 × 4 B | Packed vertex input attributes: 16 entries of 4 bytes each |
 
 #### Extended Pipeline State Object (`GhciPipelineStateExt`, 256 Bytes)
@@ -2864,7 +2865,7 @@ When `CAP_PROT == 1` (`BOOT_CAPS[2]` and `DEVICE_CAPS[24]`, permitted only when 
   - Special operand `126` is `view_idx` (`ViewIndex`, §8.4, §12.3); operand `127` is reserved (reads `0`).
 - Reference implementation: `mk/gsi1asm.py` (the assembler and the
   decode table), `mk/gsi1dis.py` (the disassembler), together with the
-  reference execution model (`gsi1model`) and bit-exact arithmetic model
+  reference execution model (`gsi1model`) and arithmetic model
   (`gsi1fp`).
 
 ### 12.2 Execution model
@@ -2940,7 +2941,7 @@ Operand numbers have 7 bits:
 | 119 | `mask` (quad-level initial `EXEC` in fragment warps, `1` for all 4 lanes of packed quads; for compute and vertex warps, the initial `EXEC`) |
 | 120 | `vtx_idx` (vertex index, uint32, Vertex Shader only; reads 0 in other stages) |
 | 121 | `inst_idx` (instance index, uint32, Vertex Shader only; reads 0 in other stages) |
-| 122 | `invid` (invocation ID within Geometry / Tessellation Control invocation) |
+| 122 | `invid` (invocation ID within Geometry / Tessellation Control invocation); 122-125 are undefined in a stage that does not have them |
 | 123 | `patch_vtx` (input patch vertex count) |
 | 124 | `tess_u` (Tessellation Evaluation domain coordinate u) |
 | 125 | `tess_v` (Tessellation Evaluation domain coordinate v) |
@@ -3003,8 +3004,10 @@ word1 (bits 63:32):
   and `rcp`, `rsq`, `exp2`, `log2`, `sin`, `cos`: use a following
   `fadd.s.sat rd, rs, zero`.
 - `hsel` 01 and 10 compute one half; the other half of `rd` gets the same
-  half of `rs1`. `hsel` 11 exchanges the halves of `rs2` only, before the
-  operation. On `packh`, `unpackh` and `swaph` it is ignored.
+  half of `rs1`, after `n1` and `a1` and without `sat`; this holds for
+  `iadd2`, `isub2` and `fcmp2` too. `hsel` 11 exchanges the halves of `rs2` only, before the
+  operation. On `packh`, `unpackh` and `swaph` it is ignored. `n1` and `a1`
+  of `swaph` act on the sign of each half.
 - `movi rd, imm32` is `lui` with imm[11:0] in word1.
 - `nop` is custom-3 funct3 111, sub 0.
 - **Instruction Fetch Read-Ahead Bound**: Instruction fetch does not speculatively fetch past `end` or statically unreachable branch targets, but an I$ line fill may read up to the end of any 64-byte aligned block that contains at least one executed instruction (and never reads any 64-byte aligned block containing no executed instruction). Compilers MUST ensure at least 64 bytes of padding (e.g., `nop`s) after the end of a shader program (`end = start + code_bytes`). In configurations without an MMU (`CAP_MMU == 0`), kernel drivers MUST place and validate the entire 64-byte-aligned fetch and padding span `[rounddown(start, 64), roundup(end + 64, 64))` so that it lies entirely within **one contiguous unit-reachable flat range** of §11.2 (either host memory or local VRAM — never crossing a host/VRAM boundary, `MEM_HOST_LIMIT`, `MEM_VRAM_BASE + MEM_VRAM_SIZE`, or $2^{\max(\text{VA\_BITS}, 32)}$), does not overlap permanently reserved `MEM_FW_VRAM` (§11.2, §13.3), and — when `CAP_PROT == 1` — is permitted for the session by the `PROT` table (for the executed program alone, `[rounddown(start, 64), roundup(end, 64))` is at most `code_bytes + 112` bytes because instructions are 8-byte aligned, or at most `code_bytes + 56` bytes when the stage instruction base `*_code_va` is 64-byte aligned, which compilers and drivers SHOULD ensure; including the 64-byte post-program padding adds 64 bytes). The device is not required to clamp 64-byte I$ line fills at host/VRAM or `MEM_FW_VRAM` boundaries in hardware.
@@ -3067,8 +3070,8 @@ The warp stops, and the GPU reports an ISA execution fault:
   - `FAULT_SESSION[15:0]` (or `GhciFaultRecord.session_id[15:0]` when the fault log ring is enabled) identifies the 16-bit `session_id`.
   - For a fault that address translation finds (an unmapped address or a page permission), the stage field may be `0` whatever the stage is, `FAULT_ADDR` may be rounded down to a 64-byte line, and an atomic on an unmapped address may be reported as a read. For an alignment fault or non-zero upper address bits, `FAULT_ADDR` is the exact address of the lowest faulting lane of the first group of lanes that faults.
   - A fault of an instruction fetch reports the GPU VA of the instruction's line with `UNIT = 2`. A fault that the Texture Unit finds (a texture instruction that the descriptor does not allow, or the read of a descriptor or a texel) has `UNIT = 4`, not `2`; for kind 1 its `FAULT_ADDR` is the address of the descriptor. A watchdog expiry has `UNIT = 0`, stage `0` and `FAULT_ADDR = 0`: it does not tell which program ran.
-- **What a fault depends on**: an illegal encoding, register number or `exp` target faults whenever the warp reaches the instruction, also with an empty EXEC. A memory fault needs an active lane that makes the access.
-- **What a faulting instruction leaves behind**: a memory instruction runs in groups of lanes (`PHYS_LANES` lanes, in lane order). A group in which a lane has a misaligned address or non-zero upper address bits accesses nothing; the other groups of the instruction may still store. Misalignment is reported in preference to the upper address bits, and both before anything that translation finds. When several warps or units fault at about the same time, any one of the faults may be the one that is reported. Colours and depths that finished warps already gave to the render output may still be written.
+- **What a fault depends on**: an illegal encoding, register number or `exp` target faults whenever the warp reaches the instruction, also with an empty EXEC. A memory fault, and the fault of `lds*`/`sts*`/`atoms*` with `lds_bytes == 0`, needs a lane that makes the access: an active lane, or for `sw.x` any lane in EXEC.
+- **What a faulting instruction leaves behind**: a memory instruction runs in groups of lanes (`PHYS_LANES` lanes, in lane order). A group in which a lane has a misaligned address or non-zero upper address bits accesses nothing; the other groups of the instruction may still store. In a group whose fault only translation or the memory system finds, the lanes that do not fault may store or not. Within a group misalignment is reported in preference to the upper address bits, with the address of the lowest misaligned lane, and both before anything that translation finds. When translation or the memory system finds the fault (kinds 5, 6, 9 and 10), any faulting lane may be the one that is reported. When several warps or units fault at about the same time, any one of the faults may be the one that is reported. Colours and depths that finished warps already gave to the render output may still be written.
 
 The following encodings raise `GHCI_FAULT_KIND_INVALID_OP`:
 
@@ -3085,7 +3088,7 @@ The following encodings raise `GHCI_FAULT_KIND_INVALID_OP`:
   are invalid for pair operands); `.a64` forms (`LOAD`/`STORE` `sub[1:0] == 2`, `custom-0` `funct3 = 3`) when `VA_BITS <= 32`; a destination of 64 or above;
 - an optional instruction (section 12.5) without its CAPS bit.
 
-- **Unused Fields & Out-of-Range `lda`/`exp`**: Register fields that an instruction does not use (`rs1` on `exp`/`lda` with `sub[0]==0`, `rs2` on `texg`/`texqlod`, `rs1`/`rs2` on `j`/`bexz`/`bexnz`, `rs3[4:0]` on `atom`/`atom64` other than `cmpxchg`) are ignored by hardware (assemblers write `0`). `imm_hi` is ignored on `slli`, `srli`, `srai`, `wait` and `lda`, as are `w1[13:10]` on `texsz`; these are reserved, and assemblers write `0`. `lda` targeting a PT word `>= 4 + 4 * varying_count`, other than PT words `68` and `69` in a fragment program (§12.10.3), or `exp` to `0x010 + w` with `w >= 4 * varying_count`, returns an undefined value (`lda`) or is discarded (`exp`) without faulting.
+- **Unused Fields & Out-of-Range `lda`/`exp`**: Register fields that an instruction does not use (such as `rs1` on `exp`/`lda` with `sub[0]==0`, `rs2` on `texg`/`texqlod`, `rs1`/`rs2` on `j`/`bexz`/`bexnz`, `rs3[4:0]` on `atom`/`atom64` other than `cmpxchg`) are ignored by hardware (assemblers write `0`). `imm_hi` is ignored on `slli`, `srli`, `srai`, `wait` and `lda`, as are `w1[13:10]` on `texsz`. `sub[4:1]` of `lda` is not ignored: a non-zero value raises `INVALID_OP`. The ignored fields are reserved, and assemblers write `0`. `lda` targeting a PT word `>= 4 + 4 * varying_count`, other than PT words `68` and `69` in a fragment program (§12.10.3), or `exp` to `0x010 + w` with `w >= 4 * varying_count`, returns an undefined value (`lda`) or is discarded (`exp`) without faulting.
 
 Undefined encodings, in detail: OP funct7 0100000 with funct3 001, 010 or
 011; funct7 0000101 with funct3 0xx; `slli` with imm[11:5] other than 0,
@@ -3125,12 +3128,14 @@ sub above `6`; `exec.*` `sub` above `3`; `vote` `sub` above `1`; `unpackh` `sub`
 - `sat` clamps a float result to [0, 1]; NaN, negatives and -0 give +0. On `custom-2` `funct3 = 3` `fmt = 01` integer dot product, `sat = 1` saturates the >=34-bit intermediate sum to `[INT32_MIN, INT32_MAX]` (`sdot*`, `sudot*`) or `[0, UINT32_MAX]` (`udot*`); `rs3` is a signed number for the former and an unsigned one for the latter.
 - **Transcendentals**: they always round as RNE; the rm field of `fsqrt.s`
   must be a valid one but has no effect. `rcp` and `fsqrt.s` are correctly
-  rounded; `rsq` and `exp2` within 1 ulp; `log2` within 2^-21 absolute in
+  rounded; `rsq` and `exp2` within 1 ulp (an `exp2` result that rounds to
+  2^128 or more is +inf); `log2` within 2^-21 absolute in
   [0.5, 2] and 2 ulp elsewhere; `sin` and `cos` perform argument range
   reduction in hardware (compilers are not required to reduce arguments into
   `[-pi, pi]`): they achieve within `2^-20` absolute accuracy on `[-pi, pi]`
   (and evaluate the reduced angle `x mod (2*pi)` for finite inputs outside
-  `[-pi, pi]`, where reduction precision for large `|x|` is implementation-defined);
+  `[-pi, pi]`, where reduction precision for large `|x|` is implementation-defined), and
+  their results never leave `[-1, 1]`;
   `sin(±inf)`, `cos(±inf)`, `sin(NaN)`, and `cos(NaN)` return NaN (`0x7FC00000`). There is no `fdiv.s`; `OpFDiv` is compiled as `fmul.s(x, rcp(y))`, which meets Vulkan's 2.5 ULP bound for `|y|` in `[2^-126, 2^126]`. Bit operations (`FindILsb`, `FindSMsb`, `FindUMsb`, `OpBitCount`, `OpBitReverse`, bitfield insert/extract) are compiler sequences; `subgroupElect` without `ballot` is `((1 << lane) & (exec & -exec)) != 0`. Special values follow IEEE: `rcp(±0)` = ±inf, `rsq(-0)` =
   -inf, `log2(0)` = -inf; negative inputs of `rsq`, `fsqrt.s` and `log2`
   give NaN. `rcp(±inf)` = ±0, `rcp(y)` is a zero of the sign of y for
@@ -3196,9 +3201,9 @@ sub above `6`; `exec.*` `sub` above `3`; `vote` `sub` above `1`; `unpackh` `sub`
   them back with `lw`.
 - **Shared memory (LDS):** `lds`/`ldsb`/`ldsbu`/`ldsh`/`ldshu`/`sts`/`stsb`/`stsh`/`atoms`/`atoms64` with byte addresses wrapping at the LDS size (the low address bits inside the access size are ignored: `addr[0]` for `ldsh`/`ldshu`/`stsh`, `addr[1:0]` for `lds`/`sts`/`atoms`, `addr[2:0]` for `atoms64`; shared memory has no alignment fault; the address of `atoms`/`atoms64` is `rs1`, without an immediate; `stsb`/`stsh` write only their target byte/halfword without clobbering adjacent bytes); `bar` synchronizes all warps of a
   workgroup regardless of per-lane `EXEC` (`qd*` reads partner lanes regardless of `EXEC`; only lanes in `EXEC` are written). A warp waits at `bar` until every other warp of its workgroup is at a `bar` or has executed `end`; a warp that ended is not waited for. Outside compute, mesh and tessellation control warps `bar` does nothing.
-  - Vertex and fragment programs have no shared memory: `lds*`, `sts*` and `atoms*` there do not fault, but read and write undefined words.
+  - Vertex and fragment programs have no shared memory: `lds*`, `sts*` and `atoms*` there do not fault, but read and write undefined words, which may be words that a running workgroup of the same session uses (never those of another session). A compiler does not emit them there.
   - Wrap range:
-    - For **CS and MS**, a workgroup's LDS address wraps modulo `lds_bytes` (`GhciPipelineState.compute_lds_and_flags[15:0]`, §8.2; `lds_bytes` must be `0` or a power of two and `lds_bytes <= min(32768, CAP_LDS_SIZE_KB * 1024)`, with non-power-of-two or oversized `lds_bytes` raising `GHCI_FAULT_KIND_INVALID_OP` at `CMD_BIND_PIPELINE`; executing `lds*`/`sts*`/`atoms*` when `lds_bytes == 0` raises `GHCI_FAULT_KIND_INVALID_OP`), so an access never reaches the LDS of another workgroup. An implementation that runs only one workgroup at a time on a Shader Unit may instead wrap at the Shader Unit's whole LDS (`LDS_BYTES`).
+    - For **CS and MS**, a workgroup's LDS address wraps modulo `lds_bytes` (`GhciPipelineState.compute_lds_and_flags[15:0]`, §8.2; `lds_bytes` must be `0` or a power of two and `lds_bytes <= min(32768, CAP_LDS_SIZE_KB * 1024)`, with non-power-of-two or oversized `lds_bytes` raising `GHCI_FAULT_KIND_INVALID_OP` at `CMD_BIND_PIPELINE`; executing `lds*`/`sts*`/`atoms*` when `lds_bytes == 0` raises `GHCI_FAULT_KIND_INVALID_OP`), so an access never reaches the LDS of another workgroup. An implementation that runs only one workgroup at a time on a Shader Unit may instead wrap at the Shader Unit's whole LDS (`LDS_BYTES`). A program therefore does not use an address at or above `lds_bytes`: what it reads or overwrites there is undefined, but always shared memory of its own workgroup or undefined words. An access that is larger than `lds_bytes` is such an access.
     - For **TCS and TES**, the LDS window is `patch_bytes = tess_state.patch_stride_128b * 128` (§12.10.4), wrapping within `patch_bytes` (`patch_stride_128b == 0` on `lds*`/`sts*`/`atoms*` raises `GHCI_FAULT_KIND_INVALID_OP`).
     - For **GS**, LDS allocation and management are implementation-defined.
   - Session isolation: LDS contents written by a workgroup of one session
@@ -3446,7 +3451,7 @@ Before a fragment warp commences execution, the hardware rasterizer initializes 
         The runtime value of scalar register `rs1` (`r0..r62`) is added dynamically to the immediate vertex index:
         $$\text{effective\_vertex\_id} = (\text{GPR}[rs1] + \{imm[11:9], imm[1:0]\}) \pmod{32}$$
         If `rs1` is encoded as operand 96 (`zero`), the dynamic addition base is 0.
-  - In a fragment program a vertex index of `3` or more returns `0`. In a vertex or compute program `lda` returns an undefined value. In dynamic mode the index of lane `4q` is used for the four lanes of the quad.
+  - In a fragment program a vertex index of `3` or more returns `0`. In a vertex or compute program `lda` returns an undefined value. In dynamic mode a fragment program uses the index of lane `4q` for the four lanes of the quad; in a tessellation control or evaluation program each lane uses its own index.
   - In Fragment Shaders, attribute interpolation evaluates:
     $$V = b_0 \times \text{lda}(w, 0) + b_1 \times \text{lda}(w, 1) + b_2 \times \text{lda}(w, 2)$$
     The hardware has no interpolator: this is ordinary arithmetic, and its precision and order of operations are the compiler's. Two pipelines give the same bits only when they use the same sequence of instructions.
@@ -3461,7 +3466,7 @@ Fragment shaders export final pixel results to the ROP backend using the `exp rs
 | `0x100 + 16k + c` | `COLOR(k, c)` | Color Attachment $k$ ($0 \le k \le 7$), component $c$ ($0: R, 1: G, 2: B, 3: A$). Targets range `0x100` to `0x173`. |
 | `0x104` | `DEPTH` | Exported fragment depth (`fp32`, requires `PSO dw15 [17] fs_depth_export`; a program that exports it without the flag does not fault, but which depth is tested and written is undefined). |
 | `0x105` | `SAMPLE_MASK` | Exported sample mask (`uint32`, optional). |
-| `0x108 .. 0x10B` | `COLOR0_SRC1(c)` | Dual-source blending second color output for Attachment 0 (components $0..3$). |
+| `0x108 .. 0x10B` | `COLOR0_SRC1(c)` | Dual-source blending second color output for Attachment 0 (components $0..3$). An export that is discarded because `CAP_DUAL_SOURCE == 0` does not make the lane reach the render output. |
 
 - **Multi-Render-Target Support**: Multi-Render-Target (MRT) exports up to 8 attachments ($k = 0..7$) are part of core hardware rasterization/ROP output and do NOT depend on `DEVICE_CAPS[26]` (`CAP_ROP_PACK`). `CAP_ROP_PACK` solely gates hardware packing for non-blended integer and 32-bit float attachments. Exports targeting unbound color attachments (`image_va == 0` / `format == 0`, including `k == 0`), attachments $k \ge \text{MAX\_MRT}$, or `COLOR0_SRC1` when `CAP_DUAL_SOURCE == 0` (or attachment `0` is unbound) are silently discarded by hardware without reading/writing memory or raising a fault. A discarded export to an attachment `k < MAX_MRT` still makes the lane reach the render output (§12.11), so depth, stencil and occlusion counting work without a colour attachment; an export only to attachments `k >= MAX_MRT` does not.
 
@@ -3563,8 +3568,8 @@ is the plane of the primitive at the sample, or the exported depth.
 Alpha-to-coverage mask generation is implementation-defined (for example, a hardware implementation may evaluate fixed alpha thresholds such as `0.125`, `0.375`, `0.625`, and `0.875`).
 
 - **Early Fragment Tests vs. Shader Side Effects (`dw15[20:19]`, GHCI 1.1)**:
-  - When `PSO.compute_lds_and_flags[20]` (`fs_force_early_tests == 1`), depth, stencil, and depth-bounds tests, their depth/stencil writes, and occlusion sample counting run **before** the fragment program even when `fs_discard == 1` or `fs_side_effects == 1` (`fs_force_early_tests` takes precedence over `fs_side_effects`); lanes killed by `kill`, and samples removed by the exported `SAMPLE_MASK` or by alpha to coverage, lose only their colour writes. The combination `fs_force_early_tests == 1 && fs_depth_export == 1` raises `GHCI_FAULT_KIND_INVALID_OP` at `CMD_BIND_PIPELINE`. `sw.x` to scratch memory does not count as a side effect.
-  - When `PSO.compute_lds_and_flags[19]` (`fs_side_effects == 1`, shader performs global/LDS/image stores or atomics) and `fs_force_early_tests == 0`, early-Z and coarse Hi-Z culling MUST NOT suppress fragment shader execution. (`fs_side_effects` is retained as an informational/future-optimization hint; under GHCI 1.x hardware early rejection is gated solely on `fs_force_early_tests == 1`.)
+  - When `PSO.compute_lds_and_flags[20]` (`fs_force_early_tests == 1`), depth, stencil, and depth-bounds tests, their depth/stencil writes, and occlusion sample counting run **before** the fragment program even when `fs_discard == 1` or `fs_side_effects == 1` (`fs_force_early_tests` takes precedence over `fs_side_effects`); lanes that `kill` killed before they wrote a colour, and samples removed by the exported `SAMPLE_MASK` or by alpha to coverage, lose only their colour writes. The combination `fs_force_early_tests == 1 && fs_depth_export == 1` raises `GHCI_FAULT_KIND_INVALID_OP` at `CMD_BIND_PIPELINE`. `sw.x` to scratch memory does not count as a side effect.
+  - When `PSO.compute_lds_and_flags[19]` (`fs_side_effects == 1`, shader performs global or image stores or atomics) and `fs_force_early_tests == 0`, early-Z and coarse Hi-Z culling MUST NOT suppress fragment shader execution. (`fs_side_effects` is retained as an informational/future-optimization hint; under GHCI 1.x hardware early rejection is gated solely on `fs_force_early_tests == 1`.)
   - When both `fs_side_effects == 0` and `fs_force_early_tests == 0`, early rejection is NOT performed (preserving unconditional GHCI 1.0 driver compatibility, since GHCI 1.0 drivers never set `fs_side_effects`); early depth/stencil/bounds rejection is permitted ONLY when `fs_force_early_tests == 1`. *(Note: ATG1 runs Late-Z only.)*
 
 **Multisampled images.** A multisampled image is 2D (or a 2D array) with
