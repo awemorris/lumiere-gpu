@@ -597,10 +597,6 @@ KNOWN = [
     _known("rtl", "the reported vertex line buffer count comes from the "
            "configuration, the fetch unit is fixed", name="vf-lines"),
     # Capability bits.
-    _known("cap", "firmware header bit inside LDS_KB",
-           source="fw/atg3/ghci_v003.h", word=3, bit=26),
-    _known("cap", "firmware header bit on FP16",
-           source="fw/atg3/ghci_v003.h", word=3, bit=28),
     _known("cap-missing", "the specification defines it; no tree and no C "
            "header names it", word=18, bit=27),
     _known("cap-missing", "the specification defines it; no tree and no C "

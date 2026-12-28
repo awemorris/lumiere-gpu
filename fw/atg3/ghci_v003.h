@@ -32,11 +32,13 @@
 #define GHCI_CAP_W_TEX_LIMITS_3D                31u
 #define GHCI_CAP_W_FMT_BASE                     32u
 
+/* Word 2 (DEVICE_CAPS) bits */
+#define GHCI_CAP_DEV_INDIRECT_DRAW              (1u << 3)
+#define GHCI_CAP_DEV_SECONDARY_RING             (1u << 4)
+
 /* Word 3 (EXT_CAP_FEATURE) bits */
 #define GHCI_CAP_FEAT_DUAL_SOURCE               (1u << 8)
 #define GHCI_CAP_FEAT_DYNAMIC_BLEND             (1u << 15)
-#define GHCI_CAP_FEAT_INDIRECT_DRAW             (1u << 26)
-#define GHCI_CAP_FEAT_SECONDARY_RING            (1u << 28)
 #define GHCI_CAP_FEAT_BLT_SCALE                 (1u << 31)
 
 /* Word 4 (EXT_CAP_FMT0) bits */
