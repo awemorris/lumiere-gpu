@@ -38,8 +38,8 @@
 #   atg_top_tex                VF, SU, RX, TU and ROP through the ring (the
 #                              KC705's shape alone took 173 s)
 #   atg_top_cs                 compute through the ring
-#   atg_top_fw                 the CP firmware (Verilator: about 200 s, and about
-#                              200 s more when its binary is not built yet)
+#   atg_top_fw                 the CP firmware (Verilator: about 200 s, and a
+#                              few minutes more when its binary is not built yet)
 #   atg_dc_tgen +quick         the timing on a 64x16 mode instead of 640x480
 #                              and 720p (1 s)
 # atg_su_ids and atg_su_ldswg (about 10 minutes each) are left out too.
