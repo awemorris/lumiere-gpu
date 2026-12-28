@@ -257,7 +257,7 @@ module atg_tu #(
 	wire [3:0]  ta_ycbcr_idx;
 	wire [127:0] ta_value;
 	wire tc_valid, tc_ready, tc_last;
-	wire desc_busy, cache_busy;
+	wire desc_busy, addr_busy, cache_busy;
 	wire [511:0] tc_texels;
 	wire [127:0] tc_wts;
 	wire [15:0] tc_tag;
@@ -276,7 +276,8 @@ module atg_tu #(
 		DT_WAIT_DESC = 5'd8, DT_ISSUE = 5'd9, DT_MIP_SUM = 5'd10, DT_TEX_CHK = 5'd11,
 		DT_MIP_WAIT = 5'd12, DT_TEX_CHK2 = 5'd13, DT_MIP_SUM2 = 5'd14, DT_ADDR = 5'd15,
 		DT_TOTAL_WAIT = 5'd16, DT_YCBCR_ADDR = 5'd17, DT_YCBCR_REQ = 5'd18,
-		DT_YCBCR_RSP = 5'd19, DT_OP_CHK = 5'd20;
+		DT_YCBCR_RSP = 5'd19, DT_OP_CHK = 5'd20,
+		DT_TEX_WR_WAIT = 5'd21, DT_SAMP_WR_WAIT = 5'd22;
 
 	reg [63:0] ycbcr_tbl_va;
 	reg        dt_ycbcr_valid;
@@ -306,6 +307,13 @@ module atg_tu #(
 	reg        dt_tex_vs, dt_samp_vs;
 	reg        dt_tex_cs, dt_samp_cs;
 	reg [15:0] dt_tex_idx, dt_samp_idx;
+	reg [4:0]  dt_addr_tex_ent_r, dt_addr_samp_ent_r;
+	reg        dt_addr_has_samp_r;
+
+	wire [4:0] dt_tex_ent  = {dt_vs, 4'd0};
+	wire [4:0] dt_samp_ent = {dt_vs, 4'd0};
+	wire       dt_tex_addr_conflict  = addr_busy && (dt_addr_tex_ent_r == dt_tex_ent);
+	wire       dt_samp_addr_conflict = addr_busy && dt_addr_has_samp_r && (dt_addr_samp_ent_r == dt_samp_ent);
 
 	wire use_mem_desc = desc_table_mode || !legacy_desc_wr;
 	wire dt_need_samp = (tx_op[1:0] != 2'd2) && (tx_op[1:0] != 2'd3);
@@ -762,6 +770,9 @@ module atg_tu #(
 			dt_samp_cs    <= 1'b0;
 			dt_tex_idx    <= 16'd0;
 			dt_samp_idx   <= 16'd0;
+			dt_addr_tex_ent_r  <= 5'd0;
+			dt_addr_samp_ent_r <= 5'd0;
+			dt_addr_has_samp_r <= 1'b0;
 			dt_fault      <= 1'b0;
 			dt_fault_addr <= 64'd0;
 			dt_bad_a_r    <= 1'b0;
@@ -856,6 +867,11 @@ module atg_tu #(
 				dt_tex_valid   <= 1'b0;
 				dt_samp_valid  <= 1'b0;
 				dt_ycbcr_valid <= 1'b0;
+			end
+			if (addr_tx_valid && addr_tx_ready) begin
+				dt_addr_tex_ent_r  <= (dt_st == DT_ISSUE) ? dt_tex_ent : {tx_vs, tx_slot[3:0]};
+				dt_addr_samp_ent_r <= (dt_st == DT_ISSUE) ? dt_samp_ent : {tx_vs, tx_samp_slot[3:0]};
+				dt_addr_has_samp_r <= (dt_st == DT_ISSUE) ? dt_op_need_samp : dt_need_samp;
 			end
 
 			case (dt_st)
@@ -1054,7 +1070,7 @@ module atg_tu #(
 					dt_mul_total_r  <= 1'b0;
 					dt_mip_wait_cnt <= 4'd0;
 					if (dt_tex_raw[214])
-						dt_st <= DT_TEX_WR;
+						dt_st <= dt_tex_addr_conflict ? DT_TEX_WR_WAIT : DT_TEX_WR;
 					else
 						dt_st <= DT_MIP_SUM;
 				end
@@ -1193,7 +1209,7 @@ module atg_tu #(
 								dt_tex_valid <= 1'b0;
 								dt_st <= DT_NULL;
 							end else if (dt_mip_acc_next_r[32] || (dt_tex_raw[111:96] <= 16'd1)) begin
-								dt_st <= DT_TEX_WR;
+								dt_st <= dt_tex_addr_conflict ? DT_TEX_WR_WAIT : DT_TEX_WR;
 							end else begin
 								dt_mip_row_eff_r <= (dt_tex_raw[191:160] != 32'd0) ?
 								                    dt_tex_raw[191:160] : dt_mip_acc_next_r[31:0];
@@ -1258,7 +1274,7 @@ module atg_tu #(
 						dt_mip_idx      <= dt_mip_idx_p1;
 						dt_mip_wait_cnt <= 4'd0;
 						if ((dt_mip_idx_p1 >= dt_tex_raw[123:120]) || (dt_tex_raw[123:120] == 4'd0))
-							dt_st <= DT_TEX_WR;
+							dt_st <= dt_tex_addr_conflict ? DT_TEX_WR_WAIT : DT_TEX_WR;
 						else
 							dt_st <= DT_MIP_SUM;
 					end
@@ -1270,10 +1286,12 @@ module atg_tu #(
 						dt_tex_valid <= 1'b0;
 						dt_st <= DT_NULL;
 					end else begin
-						dt_st <= DT_TEX_WR;
+						dt_st <= dt_tex_addr_conflict ? DT_TEX_WR_WAIT : DT_TEX_WR;
 					end
 				end
 			end
+			DT_TEX_WR_WAIT: if (!addr_busy)
+				dt_st <= DT_TEX_WR;
 			DT_TEX_WR: begin
 				if (dt_wr_cnt == 3'd6) begin
 					dt_wr_cnt <= 3'd0;
@@ -1330,7 +1348,7 @@ module atg_tu #(
 						dt_samp_cs    <= dt_cs;
 						dt_samp_idx   <= dt_samp;
 						dt_wr_cnt     <= 3'd0;
-						dt_st         <= DT_SAMP_WR;
+						dt_st         <= dt_samp_addr_conflict ? DT_SAMP_WR_WAIT : DT_SAMP_WR;
 					end
 				end
 			end
@@ -1359,10 +1377,12 @@ module atg_tu #(
 						dt_ycbcr_valid <= 1'b1;
 						dt_samp_valid  <= 1'b1;
 						dt_wr_cnt      <= 3'd0;
-						dt_st          <= DT_SAMP_WR;
+						dt_st          <= dt_samp_addr_conflict ? DT_SAMP_WR_WAIT : DT_SAMP_WR;
 					end
 				end
 			end
+			DT_SAMP_WR_WAIT: if (!addr_busy)
+				dt_st <= DT_SAMP_WR;
 			DT_SAMP_WR: begin
 				if (dt_wr_cnt == 3'd1) begin
 					dt_st <= DT_WAIT_DESC;
@@ -1413,7 +1433,6 @@ module atg_tu #(
 
 	wire [31:0] ta_base_hi;
 	wire [15:0] ta_addr_cy;
-	wire addr_busy;
 	atg_tu_addr #(
 		.ENABLE_BILINEAR(ENABLE_BILINEAR),
 		.ENABLE_MIPMAP(ENABLE_MIPMAP),
