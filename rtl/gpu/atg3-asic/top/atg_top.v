@@ -146,10 +146,25 @@ module atg_top #(
 `else
 	parameter RX_ENABLE_CPOLY = 1,
 `endif
+`ifdef CFG_RX_ENABLE_POLYGON_MODE
+	parameter RX_ENABLE_POLYGON_MODE = (`CFG_RX_ENABLE_POLYGON_MODE != 0),
+`else
+	parameter RX_ENABLE_POLYGON_MODE = 0,
+`endif
 `ifdef CFG_FMT_ENABLE_DEPTH32F
 	parameter ROP_ENABLE_DEPTH32F = (`CFG_FMT_ENABLE_DEPTH32F != 0),
 `else
 	parameter ROP_ENABLE_DEPTH32F = 1,
+`endif
+`ifdef CFG_FMT_ENABLE_DEPTH32F_S8
+	parameter ROP_ENABLE_DEPTH32F_S8 = (`CFG_FMT_ENABLE_DEPTH32F_S8 != 0),
+`else
+	parameter ROP_ENABLE_DEPTH32F_S8 = 0,
+`endif
+`ifdef CFG_FMT_ENABLE_STENCIL8
+	parameter ROP_ENABLE_STENCIL8 = (`CFG_FMT_ENABLE_STENCIL8 != 0),
+`else
+	parameter ROP_ENABLE_STENCIL8 = 0,
 `endif
 `ifdef CFG_FMT_ENABLE_DEPTH24_S8
 	parameter ROP_ENABLE_DEPTH24_S8 = (`CFG_FMT_ENABLE_DEPTH24_S8 != 0),
@@ -1131,8 +1146,11 @@ module atg_top #(
 		.HAS_D24S8(ROP_ENABLE_DEPTH24_S8 && (HAS_ROP != 0)),
 		.HAS_D32F(ROP_ENABLE_DEPTH32F && (HAS_ROP != 0)),
 		.HAS_STENCIL(ROP_STENCIL && (HAS_ROP != 0)),
+		.HAS_D32S8(ROP_ENABLE_DEPTH32F_S8 && (HAS_ROP != 0)),
+		.HAS_S8(ROP_ENABLE_STENCIL8 && (HAS_ROP != 0)),
 		.HAS_FBLEND(HAS_ROP_FBLEND && (HAS_ROP != 0)),
 		.HAS_VF(HAS_VF),
+		.HAS_RX(HAS_RX),
 		.HAS_TEX_ARRAY(HAS_TEX_ARRAY),
 		.HAS_TEX_3D_CUBE(HAS_TEX_3D_CUBE),
 		.HAS_SEAMLESS_CUBE(TU_ENABLE_SEAMLESS_CUBE != 0),
@@ -1161,6 +1179,7 @@ module atg_top #(
 		.C_DC(C_DC),
 		.C_SU(C_SU),
 		.RX_ENABLE_CPOLY((HAS_RX != 0) ? RX_ENABLE_CPOLY : 0),
+		.RX_ENABLE_POLYGON_MODE((HAS_RX != 0) ? RX_ENABLE_POLYGON_MODE : 0),
 		.RX_ENABLE_EARLY_Z((HAS_RX != 0) ? RX_ENABLE_EARLY_Z : 0),
 		.RX_COARSE_SCAN((HAS_RX != 0) ? RX_COARSE_SCAN : 0),
 		.ROP_FAST_CLEAR((HAS_ROP != 0) ? ROP_FAST_CLEAR : 0),
@@ -2366,7 +2385,9 @@ module atg_top #(
 			.ENABLE_SAMPLER_MINMAX(ENABLE_SAMPLER_MINMAX),
 		.ENABLE_MIRROR_CLAMP_TO_EDGE(ENABLE_MIRROR_CLAMP_TO_EDGE),
 			.ENABLE_SAMPLER_YCBCR(HAS_YCBCR_EFF),
-			.ENABLE_NON_UNIFORM_TEX_IDX(ENABLE_NON_UNIFORM_TEX_IDX)
+			.ENABLE_NON_UNIFORM_TEX_IDX(ENABLE_NON_UNIFORM_TEX_IDX),
+			.ENABLE_DEPTH32F_S8((ROP_ENABLE_DEPTH32F_S8 != 0) && (ROP_ENABLE_DEPTH32F != 0) && (ROP_STENCIL != 0) && (HAS_ROP != 0)),
+			.ENABLE_STENCIL8((ROP_ENABLE_STENCIL8 != 0) && (ROP_STENCIL != 0) && (HAS_ROP != 0))
 		) tu (
 			.clk(clk), .rst_n(tu_rst_n_u), .sess_abort(tu_sess_abort_u), .st_we(tu_st_we_u), .st_idx(tu_st_idx_u), .st_wdata(tu_st_wdata_u),
 			.inv(tu_inv1_u), .busy(tu_busy),
@@ -4036,6 +4057,19 @@ module atg_top #(
 			mmu_walk_rsp_data, mmu_walk_rsp_error, mmu_req_valid, mmu_req_session, mmu_req_va, mmu_req_type,
 			mmu_ack, mmu_pa, mmu_flags, mmu_fault, mmu_brg_inflight, mmu_brg_busy,
 			mmu_perm_fv, mmu_perm_fs, mmu_perm_fa, mmu_client_mc_map};
+	end
+	endgenerate
+
+	/* Unimplemented optional features do not elaborate when enabled. */
+	generate
+	if (RX_ENABLE_POLYGON_MODE != 0) begin : g_bad_polygon_mode
+		atg_top_error_polygon_mode_not_implemented u_bad ();
+	end
+	if (ROP_ENABLE_DEPTH32F_S8 != 0) begin : g_bad_d32s8
+		atg_top_error_depth32f_s8_not_implemented u_bad ();
+	end
+	if (ROP_ENABLE_STENCIL8 != 0) begin : g_bad_s8
+		atg_top_error_stencil8_not_implemented u_bad ();
 	end
 	endgenerate
 
