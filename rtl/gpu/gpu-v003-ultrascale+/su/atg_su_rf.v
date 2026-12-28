@@ -30,7 +30,7 @@ module atg_su_rf #(
 	parameter NWARPS = 4,	/* Resident warps (slots): 2, 4 or 8 */
 	parameter WARP_W = 2,	/* log2(NWARPS) */
 	parameter GRP_W = 2,	/* log2(32/NPHYS): the lane-group number of a warp (0 for NPHYS 32 is given as 1 bit) */
-	parameter NREGS = 32,	/* GPRs per thread: 32 or 64 (r0..r62 at most; 63 is rq) */
+	parameter NREGS = 32,	/* GPRs per thread: 32 or 64 (r0..r62 at most) */
 	parameter REG_IO = 0,	/* 1: register write port and read output (Rule 4 BRAM compliance) */
 	parameter USE_REN_REP = 0	/* 1: use 8-slice replicated r_en_rep for fanout <= 256 */
 ) (

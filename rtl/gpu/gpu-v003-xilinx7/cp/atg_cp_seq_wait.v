@@ -186,9 +186,9 @@ wire r_rx     = ((s9 >= GHCI_S_RX)  && (s9 < GHCI_S_ROP)) ||
                 (s9 >= 9'h02B && s9 <= 9'h02D) || (s9 == 9'h1FA);
 wire r_rop    = ((s9 >= GHCI_S_ROP) && (s9 < GHCI_S_TU)) || (s9 >= 9'h1B0 && s9 <= 9'h1BF);
 wire r_tu     = (s9 >= GHCI_S_TU)   && (s9 < GHCI_S_PROG);
-wire r_prog   = ((s9 >= GHCI_S_PROG) && (s9 < GHCI_S_SA)) ||
+wire r_prog   = ((s9 >= GHCI_S_PROG) && (s9 < GHCI_S_RT_EXT)) ||
                 (s9 == 9'h02F) || (s9 == 9'h1F4) || (s9 == 9'h1F5) || (s9 == 9'h1F8);
-wire r_attr   = (s9 >= GHCI_S_SA)   && (s9[8:5] == GHCI_S_ATTR_DST[8:5]) && (VF_1D != 0 || !s9[4]);
+wire r_attr   = (s9 >= GHCI_S_RT_EXT)   && (s9[8:5] == GHCI_S_ATTR_DST[8:5]) && (VF_1D != 0 || !s9[4]);
 wire r_lc     = (s9 == GHCI_S_LC_OFFSET || s9 == GHCI_S_LC_DATA);
 wire r_border = (s9 == GHCI_S_BORDER_IDX || s9 == GHCI_S_BORDER_DATA ||
                  s9 == 9'h1F6 || s9 == 9'h1F7);

@@ -56,7 +56,7 @@ module atg_su_sb_tb;
 		.i_pc(i_pc), .i_uop(i_uop), .i_sbe(i_sbe), .x_end(x_end), .fb_valid(fb_valid),
 		.fb_warp(fb_warp), .fb_kind(fb_kind), .wake(wake), .rel_valid(rel_valid),
 		.rel_warp(rel_warp), .rel_sbe(rel_sbe), .rel_cls(rel_cls), .wb_stall(wb_stall),
-		.rq_empty(1'b1), .rq_full(1'b1), .busy(busy), .fault(fault), .fault_pc(fault_pc)
+		.busy(busy), .fault(fault), .fault_pc(fault_pc)
 	);
 
 	/* The opd model: x_end G + 1 cycles after each issue, in order. */

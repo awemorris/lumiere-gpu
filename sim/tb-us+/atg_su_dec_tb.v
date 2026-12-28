@@ -7,9 +7,9 @@
 
 /*
  * atg_su_dec_tb: the decode vectors of mk/gsi1asm.py --dec-table
- * (sim/tb/su/dec_table.hex: instruction, uop with NREGS 32 / PACKED 0 /
- * SUBGROUP 0 / HAS_SA 0, uop with NREGS 64 / PACKED 1 / SUBGROUP 1 /
- * HAS_SA 1 / MS4 1) through two decoders, plus the valid/ready register;
+ * (sim/tb-us+/su/dec_table.hex: instruction, uop with NREGS 32 / PACKED 0 /
+ * SUBGROUP 0, uop with NREGS 64 / PACKED 1 / SUBGROUP 1 / MS4 1) through
+ * two decoders, plus the valid/ready register;
  * texszs: texsz.s (immediate 3) faults without MS4 and is TEXSZ 0x4B with it.
  */
 
@@ -43,7 +43,7 @@ module atg_su_dec_tb;
 		.d_pc(d_pc), .d_instr(d_instr), .d_nregs(7'd32), .u_valid(u_valid_a), .u_ready(u_ready),
 		.u_warp(u_warp_a), .u_pc(u_pc_a), .u_uop(u_uop_a)
 	);
-	atg_su_dec #(.NREGS(64), .PACKED(1), .SUBGROUP(1), .HAS_SA(1), .MS4(1)) dut_b (
+	atg_su_dec #(.NREGS(64), .PACKED(1), .SUBGROUP(1), .MS4(1)) dut_b (
 		.clk(clk), .rst_n(rst_n), .d_valid(d_valid), .d_ready(d_ready_b), .d_warp(d_warp),
 		.d_pc(d_pc), .d_instr(d_instr), .d_nregs(7'd64), .u_valid(u_valid_b), .u_ready(u_ready),
 		.u_warp(u_warp_b), .u_pc(u_pc_b), .u_uop(u_uop_b)
@@ -85,7 +85,7 @@ module atg_su_dec_tb;
 	endtask
 
 	initial begin
-		$readmemh("sim/tb/su/dec_table.hex", vec);
+		$readmemh("sim/tb-us+/su/dec_table.hex", vec);
 		repeat (2) @(negedge clk);
 		rst_n = 1'b1;
 		n_fault = 0;
@@ -122,12 +122,11 @@ module atg_su_dec_tb;
 				errors = errors + 1;
 			end
 		end
-		/* fadd2 r1, r2, r3 (PACKED), vote.any r1, r2 (SUBGROUP), sactl r1 (HAS_SA). */
-		for (i = 0; i < 3; i = i + 1) begin
+		/* fadd2 r1, r2, r3 (PACKED), vote.any r1, r2 (SUBGROUP). */
+		for (i = 0; i < 2; i = i + 1) begin
 			@(negedge clk);
 			d_valid = 1'b1;
-			d_instr = i == 0 ? {32'd0, 32'h003100db} : i == 1 ? {32'd0, 32'h000140fb} :
-				{32'd0, 32'h0000e07b};
+			d_instr = i == 0 ? {32'd0, 32'h003100db} : {32'd0, 32'h000140fb};
 			@(negedge clk);
 			d_valid = 1'b0;
 			if (!u_uop_a[ATG_UOP_ILL] || u_uop_b[ATG_UOP_ILL]) begin
@@ -136,6 +135,18 @@ module atg_su_dec_tb;
 				errors = errors + 1;
 			end
 		end
+		/* Illegal in both: custom-3 funct3 110, and operand 63 as rs1, rs2,
+		 * rs3 or rd. */
+		one({32'd0, 32'h0000e07b}, ({{(ATG_UOP_W-1){1'b0}}, 1'b1} << ATG_UOP_ILL),
+			({{(ATG_UOP_W-1){1'b0}}, 1'b1} << ATG_UOP_ILL), 2);
+		one({32'h00000004, 32'h002f80b3}, ({{(ATG_UOP_W-1){1'b0}}, 1'b1} << ATG_UOP_ILL),
+			({{(ATG_UOP_W-1){1'b0}}, 1'b1} << ATG_UOP_ILL), 2);
+		one({32'h00000010, 32'h01f100b3}, ({{(ATG_UOP_W-1){1'b0}}, 1'b1} << ATG_UOP_ILL),
+			({{(ATG_UOP_W-1){1'b0}}, 1'b1} << ATG_UOP_ILL), 2);
+		one({32'h00000040, 32'hf83100c3}, ({{(ATG_UOP_W-1){1'b0}}, 1'b1} << ATG_UOP_ILL),
+			({{(ATG_UOP_W-1){1'b0}}, 1'b1} << ATG_UOP_ILL), 2);
+		one({32'h00000001, 32'h00208fb3}, ({{(ATG_UOP_W-1){1'b0}}, 1'b1} << ATG_UOP_ILL),
+			({{(ATG_UOP_W-1){1'b0}}, 1'b1} << ATG_UOP_ILL), 2);
 		/* Back-pressure: u_ready 0 holds the register and d_ready falls. */
 		@(negedge clk);
 		u_ready = 1'b0;

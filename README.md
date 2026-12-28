@@ -158,7 +158,18 @@ patent licenses.
    requirements to enable or disable specific functional blocks.  Enabling or disabling
    any preset or option does not guarantee freedom from patent infringement.
 
-![menuconfig](docs/imgs/menuconfig.png)
+`make menuconfig` opens a text menu of these switches, one line for each, with
+the sections below.  *Space* or *Enter* changes a line and *S* saves the
+configuration.
+
+| Section | Examples of the switches |
+| :--- | :--- |
+| Platform & Top Architecture | target platform, shader unit count, which blocks are present |
+| Shader Unit (SU) | SIMD lanes, warp slots, registers per thread, packed FP16, subgroup operations, SFU, LDS size |
+| Rasterizer (RX) | multisampling, early depth test, coarse tile scanning, polygon clipper |
+| Texture Unit (TU) | BC and ETC2 / EAC decompression, anisotropic, bilinear and trilinear filtering, 3D and cube maps |
+| Render Output Backend (ROP) | float, sRGB, depth and stencil formats, blending, logic operations, 2D blitter |
+| Command Processor (CP) & Memory Hierarchy | address widths |
 
 ---
 
@@ -169,7 +180,6 @@ Table of Contents
 2. [Execution Data Paths](#2-execution-data-paths)
    - [3D Graphics Pipeline](#3d-graphics-pipeline)
    - [2D Blit & Streaming Copy](#2d-blit--streaming-copy)
-   - [Systolic Matrix & Tensor Accelerator](#systolic-matrix--tensor-accelerator)
    - [Display Scanout & QoS Preemption](#display-scanout--qos-preemption)
 3. [GHCI Host Interface & System Topologies](#3-ghci-host-interface--system-topologies)
    - [Unified Memory Architecture (UMA)](#unified-memory-architecture-uma)
@@ -207,7 +217,7 @@ tree (`atg_rt`), converging onto a unified Shared Last-Level Cache
 -----------------------
 
 Workloads in Lumiere GPU traverse dedicated, highly optimized hardware
-streaming pipelines. The diagram below illustrates the four primary
+streaming pipelines. The diagram below illustrates the three primary
 execution data paths:
 
 ![Lumiere GPU Execution Data Paths](docs/svg/atg_data_paths.svg)
@@ -229,17 +239,6 @@ ROP (Tile Buffer & Blend) ──> atg_rt Crossbar ──> Shared L2 Cache (LLC) 
 
 ```
 CP (Copy Ring) ──> BLT (Dual Ping-Pong DMA) ──> atg_rt Crossbar ──> Shared L2 Cache ──> Memory Subsystem
-```
-
-### Systolic Matrix & Tensor Accelerator
-
-```
-CP (Tensor Cmd) ──> VF / Stream DMA (Weights) ──> SU (Warp Stage & LDS) <═══> SA (Systolic Array)
-                                                                                     │
-                                                    SU (Norm & Activation) <─────────┘
-                                                            │
-                                                            ▼
-                                               Shared L2 Cache & MC ──> Memory Subsystem
 ```
 
 ### Display Scanout & QoS Preemption
@@ -287,7 +286,7 @@ Per GHCI §11.3, discrete memory is indicated by `LOCAL_SIZE > 0`:
 - **Identical Programming Model:** Both UMA and Discrete configurations expose the identical Page 0 MMIO register layout (256 bytes, offsets `0x000`–`0x0FC`, 31 registers) and Extended Capabilities (`0x100`–`0x2BC`, within the first 1 KiB / 4 KiB page), command ring structures, fence/interrupt models, and GSI1 ISA.
 - **Dedicated Local VRAM:** Render targets, depth/stencil buffers, pipeline state objects, and high-frequency textures reside in dedicated local VRAM.
 - **Asynchronous DMA Copy Engine:** The GPU's DMA engine stages assets between host DRAM and dedicated local VRAM across PCIe using explicit copy commands (`COPY`).
-- **Optional Local Window (BAR1):** An optional host aperture allows firmware (e.g., UEFI GOP or boot console) to write directly to a boot framebuffer without an active driver.
+- **Optional Local Window (BAR2):** An optional host aperture allows firmware (e.g., UEFI GOP or boot console) to write directly to a boot framebuffer without an active driver.
 
 ### MMIO & In-Memory Pipeline State Objects (PSO)
 
@@ -332,7 +331,7 @@ The Shader Unit (`atg_su`) executes the standard GSI1 64-bit ISA. It implements 
 
 - **Parameterizable Physical Lanes (`NPHYS`):** The physical execution width is configurable at synthesis (`NPHYS = 1, 2, 4, 8, 16, or 32` lanes, with RTL default `NPHYS = 8`). A 32-thread logical warp executes across physical lanes in $G = 32 / \text{NPHYS}$ time cycles.
 - **Scalar Processing Elements (Scalar PEs):** Each physical lane is an independent scalar PE (`atg_su_lane`), comprising:
-  - **Thread Register File:** 63 general-purpose 32-bit registers (`r0..r62`, dynamically allocated via PSO dw13 `used_regs`) plus the reserved systolic array queue register `rq` (operand 63), with 32 or 64 physical 32-bit registers per thread depending on hardware configuration.
+  - **Thread Register File:** 63 general-purpose 32-bit registers (`r0..r62`, dynamically allocated via PSO dw13 `used_regs`), with 32 or 64 physical 32-bit registers per thread depending on hardware configuration.
   - **Integer ALU:** 32-bit add, sub, bitwise logic, shifts, and comparisons (`atg_su_alu`).
   - **Single-Precision FP32 FMA:** Full IEEE-754 single-precision floating-point arithmetic mapped directly to FPGA DSP primitives (`atg_su_fpu`, instantiating DSP48E1 blocks).
   - **FP16×2 Packed Math Unit:** Native half-precision dual operations (`fadd2`, `fsub2`, `fmul2`, `ffma2`, `fmin2`, `fmax2`) alongside conversions (`packh`, `unpackh`, `swaph`) (`atg_su_pk`).

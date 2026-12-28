@@ -99,7 +99,7 @@ module atg_su_forwarding_tb;
 		.i_sbe(i_sbe), .x_end(x_end),
 		.fb_valid(), .fb_warp(), .fb_kind(), .wake(), .warp_ready(),
 		.rel_valid(1'b0), .rel_warp(2'd0), .rel_sbe(3'd0), .rel_cls(3'd0),
-		.wb_stall(1'b0), .rq_empty(1'b1), .rq_full(1'b1),
+		.wb_stall(1'b0),
 		.busy(), .fault(), .fault_pc()
 	);
 
@@ -130,7 +130,6 @@ module atg_su_forwarding_tb;
 		.cr_en(), .cr_idx(), .cr_data(96'd0),
 		.a_q_warp(), .a_q_warp_rep(), .q_warp(), .q_info(160'd0), .q_ext(48'd0), .q_exec(32'hFFFFFFFF), .q_killed(32'd0),
 		.exec_last_grp({(NWARPS*GRP_W){1'b1}}), .exec_pend({NWARPS{1'b0}}),
-		.rq_pop(), .rq_data({DW{1'b0}}),
 		.x_valid(x_valid), .x_warp(x_warp), .x_grp(x_grp), .x_last(x_last), .x_sbe(x_sbe),
 		.x_pc(x_pc), .x_uop(x_uop), .x_a(x_a), .x_b(x_b), .x_c(x_c), .x_mask(x_mask),
 		.x_info(x_info),

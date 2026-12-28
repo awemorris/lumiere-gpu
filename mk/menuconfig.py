@@ -149,13 +149,6 @@ SCHEMA = [
                 "help": "Shared scratchpad memory capacity in Kilobytes.",
             },
             {
-                "key": "CONFIG_SU_ENABLE_SA",
-                "label": "Systolic Tensor Accelerator",
-                "type": "bool",
-                "default": "0",
-                "help": "Attach Systolic Tensor Accelerator (GEMM coprocessor) to SU.",
-            },
-            {
                 "key": "CONFIG_SU_ENABLE_MESH",
                 "label": "VK_EXT_mesh_shader Support",
                 "type": "bool",

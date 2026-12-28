@@ -13,7 +13,7 @@
  *   - ROOT_CLIENT (DC) gets the dedicated root channel s_* (route[0] = 0).
  *   - Tree root u_rt_root (atg_rt4) places:
  *       c0: Client 0 (CP, PRIO=1, 1 hop to root)
- *       c1: Fixed-Function subtree (BLT, CPU, VF, TU, ROP, ATOM, SA) via atg_noc_sub16
+ *       c1: Fixed-Function subtree (BLT, CPU, VF, TU, ROP, ATOM) via atg_noc_sub16
  *       c2: SU West trunk subtree via atg_noc_sub16
  *       c3: SU East trunk subtree via atg_noc_sub16
  *   - Strict Flop-to-Flop boundaries (am_skid inside every atg_rt2/3/4).

@@ -10,8 +10,7 @@
  * (fetch, I$, decode), the scoreboard issue stage, the register file and
  * operand collection, the execution units on one execution bus, the
  * write-back arbiter, and its memory ports (D$ client, I$+constant client,
- * atomics), the VF/RX inputs, the PT, the TU and ROP ports and the
- * reserved SA port.
+ * atomics), the VF/RX inputs, the PT and the TU and ROP ports.
  *
  * Wiring of its children; see spec/gpu/su/atg_su.md.
  */
@@ -272,7 +271,7 @@ module atg_su #(
 	parameter GRP_W = 2,
 `endif
 `ifdef CFG_SU_NREGS
-	parameter NREGS = `CFG_SU_NREGS,	/* GPRs per thread: 32 or 64 (r0..r62 at most; 63 is rq) */
+	parameter NREGS = `CFG_SU_NREGS,	/* GPRs per thread: 32 or 64 (r0..r62 at most) */
 `else
 	parameter NREGS = 32,
 `endif
@@ -293,11 +292,6 @@ module atg_su #(
 	parameter SUBGROUP = 1,	/* shfl/vote/ballot */
 `else
 	parameter SUBGROUP = 0,
-`endif
-`ifdef CFG_ENABLE_SA
-	parameter HAS_SA = 1,	/* SA attached (v1 0) */
-`else
-	parameter HAS_SA = 0,
 `endif
 `ifdef CFG_ENABLE_MESH
 	parameter HAS_MESH = (`CFG_ENABLE_MESH != 0),
@@ -474,18 +468,6 @@ output wire [31:0] at_b,
 input wire at_rsp_valid,
 input wire [31:0] at_old,
 input wire at_error,
-	/* Systolic array (reserved, design §3.9) */
-output wire sa_push_valid,
-input wire sa_push_ready,
-output wire [NPHYS*32-1:0] sa_push_data,
-input wire sa_pop_valid,
-output wire sa_pop_ready,
-input wire [NPHYS*32-1:0] sa_pop_data,
-output wire sa_ctl_valid,
-output wire [31:0] sa_ctl_data,
-input wire [31:0] sa_qstat,
-input wire [31:0] sa_stat,
-input wire [31:0] sa_qtag,
 	/* Status */
 output wire busy,
 output wire [3:0] fsm,
@@ -693,7 +675,7 @@ wire [WARP_W-1:0] exp_fault_warp;
 wire sch_wc_valid = wc_valid || fault_rel_ready_r;
 wire [WARP_W-1:0] sch_wc_warp = wc_valid ? wc_warp : fault_rel_warp_r;
 wire [1:0] sch_wc_op = wc_valid ? wc_op : 2'd3;
-	/* Scoreboard releases, write port, rq. */
+	/* Scoreboard releases, write port. */
 wire rel_valid, wb_stall;
 wire [WARP_W-1:0] rel_warp;
 wire [SBE_W:0] rel_sbe;
@@ -713,8 +695,6 @@ wire [DW-1:0] r_data1, r_data2;
 wire cr_en;
 wire [14:0] cr_idx;
 wire [95:0] cr_data;
-wire rq_pop, rq_push, rq_empty, rq_full;
-wire [DW-1:0] rq_pop_data, rq_push_data;
 	/* The execution bus. */
 wire x_valid, x_last;
 wire [WARP_W-1:0] x_warp;
@@ -1030,7 +1010,7 @@ wire [6:0] dec_nregs_w = (dec_stage_w == 2'd1) ? fs_nregs_r : (dec_stage_w[1]) ?
 
 	atg_su_dec #(
 		.WARP_W(WARP_W), .UOP_W(UOP_W), .NREGS(NREGS), .PACKED(PACKED), .SUBGROUP(SUBGROUP),
-		.HAS_SA(HAS_SA), .MS4(MS4), .PIPE_TAB(1), .ADDR_W(ADDR_W),
+		.MS4(MS4), .PIPE_TAB(1), .ADDR_W(ADDR_W),
 		.GHCI_MINOR(GHCI_MINOR), .ENABLE_STORAGE_8BIT(ENABLE_STORAGE_8BIT),
 		.ENABLE_STORAGE_16BIT(ENABLE_STORAGE_16BIT), .ENABLE_SHADER_INT8(ENABLE_SHADER_INT8),
 		.ENABLE_INT64_ATOMIC(ENABLE_INT64_ATOMIC), .ENABLE_INT_DOT_PRODUCT(ENABLE_INT_DOT_PRODUCT),
@@ -1062,7 +1042,7 @@ wire [6:0] dec_nregs_w = (dec_stage_w == 2'd1) ? fs_nregs_r : (dec_stage_w[1]) ?
 		.fb_valid(sb_fb_valid), .fb_warp(sb_fb_warp), .fb_kind(sb_fb_kind), .wake(wake),
 		.warp_ready(warp_ready),
 		.rel_valid(rel_valid), .rel_warp(rel_warp), .rel_sbe(rel_sbe), .rel_cls(rel_cls),
-		.wb_stall(wb_stall), .rq_empty(rq_empty), .rq_full(rq_full),
+		.wb_stall(wb_stall),
 		.busy(sb_busy), .fault(sb_fault), .fault_pc(sb_fault_pc),
 		.fault_warp(sb_fault_warp)
 	);
@@ -1126,7 +1106,6 @@ wire [NWARPS-1:0] exec_pend;
 		.cr_en(cr_en), .cr_idx(cr_idx), .cr_data(cr_data),
 		.a_q_warp(a_q_warp), .a_q_warp_rep(a_q_warp_rep), .q_warp(q_warp), .q_info(q_info), .q_ext(q_ext), .q_exec(q_exec), .q_killed(q_killed),
 		.exec_last_grp(exec_last_grp), .exec_pend(exec_pend),
-		.rq_pop(rq_pop), .rq_data(rq_pop_data),
 		.x_valid(x_valid), .x_warp(x_warp), .x_grp(x_grp), .x_last(x_last), .x_sbe(x_sbe),
 		.x_pc(x_pc), .x_uop(x_uop), .x_uop_pt(x_uop_pt_ded), .x_uop_rep(x_uop_rep), .x_uop_lds(x_uop_lds_ded), .x_a(x_a), .x_b(x_b), .x_c(x_c), .x_mask(x_mask),
 		.x_info(x_info),
@@ -1824,18 +1803,6 @@ wire [15:0] exp_fault_pc;
 		end
 	endgenerate
 
-	atg_su_rq #(.NPHYS(NPHYS), .UOP_W(UOP_W), .HAS_SA(HAS_SA)) rq (
-		.clk(clk), .rst_n(rst_n),
-		.pop(rq_pop), .pop_data(rq_pop_data), .push(rq_push), .push_data(rq_push_data),
-		.empty(rq_empty), .full(rq_full),
-		.ctl_valid(x_valid && x_grp == {GRP_W{1'b0}} && x_uop_pt[3:0] == 4'd15),
-		.ctl_data(x_a_pt[31:0]),
-		.sa_push_valid(sa_push_valid), .sa_push_ready(sa_push_ready),
-		.sa_push_data(sa_push_data), .sa_pop_valid(sa_pop_valid), .sa_pop_ready(sa_pop_ready),
-		.sa_pop_data(sa_pop_data), .sa_ctl_valid(sa_ctl_valid), .sa_ctl_data(sa_ctl_data),
-		.sa_qstat(sa_qstat), .sa_stat(sa_stat), .sa_qtag(sa_qtag)
-	);
-
 	atg_su_wb #(.NPHYS(NPHYS), .WARP_W(WARP_W), .GRP_W(GRP_W), .SBE_W(SBE_W), .NS(6), .NL(6),
 		.SHORT_LAT(SHORT_LAT), .REG_LONG(1), .USE_SV_REP(1)) wb (
 		.clk(clk), .rst_n(rst_n),
@@ -1862,7 +1829,7 @@ wire [15:0] exp_fault_pc;
 		.w_en(w_en), .w_warp(w_warp), .w_grp(w_grp), .w_reg(w_reg), .w_data(w_data),
 		.w_lanes(w_lanes),
 		.rel_valid(rel_valid), .rel_warp(rel_warp), .rel_sbe(rel_sbe), .rel_cls(rel_cls),
-		.rq_push(rq_push), .rq_data(rq_push_data), .wb_stall(wb_stall)
+		.wb_stall(wb_stall)
 	);
 
 	/* The I$ (requester 0) and the constant bank (1) share MC client i_*. */

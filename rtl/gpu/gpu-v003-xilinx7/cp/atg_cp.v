@@ -139,7 +139,6 @@ module atg_cp #(
 	parameter C_TU = 4,
 	parameter C_ROP = 5,
 	parameter C_ATOM = 6,
-	parameter C_SA = 7,
 	parameter C_DC = 8'hFF,
 	parameter C_SU = 8,
 	parameter BLT_SCALE = 0,
@@ -277,7 +276,7 @@ output wire cs_mesh,
 output wire lc_kick,
 output wire raw_kick,
 output wire [3:0] inv,
-input wire [7:0] busy_ext,	/* STATUS[7:2] bits of VF, RX, ROP, TU, SU, SA; [0] the units'
+input wire [7:0] busy_ext,	/* STATUS[7:2] bits of VF, RX, ROP, TU, SU and reserved, 0; [0] the units'
 					 * memory requests not yet answered (atg_mc's !unit_idle) */
 input wire vsync,
 input wire [1:0] x_fault,	/* fault sources: 0 the SUs (ISA), 1 the other blocks */
@@ -804,7 +803,6 @@ wire [31:0] s_ts_lo, s_ts_hi;
 		.HAS_CPU(HAS_CPU),
 		.HAS_DBG(HAS_DBG),
 		.HAS_BOOT_DISP(HAS_BOOT_DISP),
-		.HAS_SA(UNITS[7]),
 		.XCAP_MASK(XCAP_BLOCK),
 		.PERF_SRC(32'hFFFF0801),
 		.RX_ENABLE_CPOLY(RX_ENABLE_CPOLY),
@@ -1160,7 +1158,6 @@ wire [7:0] seq_fault_slot_tag = (|s_seq_fault_tag) ?
 		.C_TU(C_TU),
 		.C_ROP(C_ROP),
 		.C_ATOM(C_ATOM),
-		.C_SA(C_SA),
 		.C_DC(C_DC),
 		.C_SU(C_SU),
 		.HAS_PROT(HAS_PROT),

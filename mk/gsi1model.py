@@ -159,7 +159,7 @@ class Machine:
     def __init__(self, words, lanes, nregs, mem, groups, packed, subgroup=False,
                  faults=None, gw=None, vary=16):
         self.words, self.lanes, self.nregs, self.groups = words, lanes, nregs, groups
-        self.cfg = dict(NREGS=nregs, PACKED=int(packed), SUBGROUP=int(subgroup), HAS_SA=0)
+        self.cfg = dict(NREGS=nregs, PACKED=int(packed), SUBGROUP=int(subgroup))
         self.faults = faults
         self.mem = mem
         self.cbank = [mem.get(DATA_BASE // 4 + i, 0) for i in range(CONST_WORDS)]
