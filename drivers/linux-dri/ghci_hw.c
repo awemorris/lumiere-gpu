@@ -244,8 +244,9 @@ static int ghci_read_boot_caps(struct ghci_device *gdev)
 /*
  * The DMA mask: the GPU's physical address width (BOOT_CAPS PA_BITS),
  * clamped by MEM_HOST_LIMIT rounded DOWN to a power of two when
- * non-zero (rounded UP where the system refuses that mask), and in flat-physical mode (CAP_MMU == 0) additionally clamped
- * to 2^max(VA_BITS, 32) (§11.2, §11.3).
+ * non-zero (rounded UP where the system refuses that mask), and in
+ * flat-physical mode (CAP_MMU == 0) additionally clamped to
+ * 2^max(VA_BITS, 32) (§11.2, §11.3).
  */
 static int ghci_set_dma_mask(struct ghci_device *gdev)
 {
