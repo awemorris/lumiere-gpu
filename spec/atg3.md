@@ -220,6 +220,8 @@ Full-feature GHCI 1.1 / Vulkan 1.3 presets (`config/base/atg3-gfx-asic.mk`, and 
 | `CONFIG_ENABLE_DISP_PROTECTED` | `CFG_ENABLE_DISP_PROTECTED` | `Word 18[24]` `CAP_DISP_PROTECTED` (requires `CAP_DISP && CAP_PROTECTED_MEMORY`; fixed `0` in ATG3) | `0` | `0` |
 | `CONFIG_RX_ENABLE_POLYGON_MODE` (§2.3) | `CFG_RX_ENABLE_POLYGON_MODE` | `Word 18[25]` `CAP_FILL_MODE_NON_SOLID` (needs `HAS_RX`) | `0` | `0` |
 | `CONFIG_ENABLE_NON_UNIFORM_TEX_IDX` | `CFG_ENABLE_NON_UNIFORM_TEX_IDX` | `Word 26[20]` `CAP_NON_UNIFORM_TEX_IDX` | `1` | `0` |
+| *(none)* | — | `Word 26[25:21]` `CONST_BANK_LOG2` | `0` | `0` (the constant bank of a Shader Unit has 512 words; `lwc` addresses wrap there) |
+| *(none)* | — | `Word 18[27]` `CAP_LOAD_CONST_BUFFER`, `Word 18[28]` `CAP_CONST_BASE` | `0` | `0` (no `CMD_LOAD_CONST_BUFFER`, no constant base and no `lwc.rel`) |
 
 **Derived Invariants**:
 - `CORE1 = (HAS_VF != 0) && (HAS_RX != 0) && (HAS_ROP != 0) && (HAS_TU != 0) && (NSU != 0) && (SU_VARY_WORDS >= 64)`.
