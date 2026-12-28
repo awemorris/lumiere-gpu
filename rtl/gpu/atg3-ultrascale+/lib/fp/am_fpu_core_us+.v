@@ -428,7 +428,7 @@ module am_fpu_core_usp #(
 		wire [23:0] s1r_m   = {s1r_enz, s1_a[22:0]};
 		wire        s1r_st  = |s1_rint_st4;
 
-		/* Two-stage right shift of significand for integer rounding (s1_rint_sh in 0..23). */
+		/* Two-stage right shift of significand for integer rounding (s1_rint_sh is 0..23 when s1_rint_en is set). */
 		wire [26:0] s1r_pad = {3'd0, 1'b1, s1_a[22:0]};
 		wire [23:0] s1r_sh1;
 		genvar g_rsh1;
@@ -520,7 +520,7 @@ module am_fpu_core_usp #(
 		wire        s1_s_val    = s1_op_neg_s ? s1_a[31] : (s1_op_negu || s1_is_fract) ? 1'b0 : s1_a[31];
 		wire [31:0] s1_i2f_base = (s1_op_neg_s && s1_a[31]) ? s1_nega : s1_a;
 
-		/* Rounding decision collapsed to one LUT5 on guard and LSB bits. */
+		/* Round-up select from the rounding mode, sign, guard, sticky and LSB bits. */
 		wire s1r_g       = s1r_sh_raw[0];
 		wire s1r_rm_dir  = (s1_rm == 3'd2 && s1r_xs) || (s1_rm == 3'd3 && !s1r_xs);
 		wire s1r_rm_rne  = (s1_rm != 3'd1) && (s1_rm != 3'd2) && (s1_rm != 3'd3) && (s1_rm != 3'd4);

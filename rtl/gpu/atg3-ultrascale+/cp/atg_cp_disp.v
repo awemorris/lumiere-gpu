@@ -757,7 +757,7 @@ module atg_cp_disp #(
 	wire [2:0]   rq_did_h      = rq_head_entry[207:205];
 
 	reg [6:0] enq_seq;
-	/* Registered queue-space flags keep enqueue ready and wait shallow. */
+	/* Registered queue-space flags for the enqueue ready and wait outputs. */
 	wire enq_space_ok = (HAS_CURSOR != 0) ?
 		(enq_is_ctl ? cq_has_space_r : (enq_is_pri ? pq_has_space_r : rq_has_space_r)) :
 		(enq_is_ctl ? cq_has_space_r : pq_has_space_r);
