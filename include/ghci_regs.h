@@ -99,7 +99,7 @@ extern "C" {
 #define GHCI_CAP_WORD_FMT_LIMITS      15u
 #define GHCI_CAP_WORD_FMT_FIRST_REG   16u
 #define GHCI_CAP_WORD_FMT_COUNT       17u
-#define GHCI_CAP_WORD_EXT_CAP_FEATURE2 18u /* GHCI 1.1 extended capabilities (0 in GHCI 1.0) */
+#define GHCI_CAP_WORD_EXT_CAP_FEATURE2 18u /* Extended capabilities (bits [26:0] are 0 in GHCI 1.0) */
 #define GHCI_CAP_WORD_SHADER_STAGES   19u /* Pipeline shader stage capabilities (Geometry, Tess, Mesh, Task) */
 #define GHCI_CAP_WORD_STAGE_LIMITS    20u /* Stage limits */
 #define GHCI_CAP_WORD_DISP_PCLK_MIN_KHZ 21u /* Minimum pixel clock (kHz), 0 if ARBITRARY_PCLK == 0 */
@@ -448,7 +448,7 @@ extern "C" {
 #define GHCI_DISP_INFO_MAX_PPM(w)      ((w) & 0xFFFFu)
 #define GHCI_DISP_INFO_ARBITRARY_PCLK  (1u << 16)
 #define GHCI_DISP_INFO_TMDS_SCRAMBLE   (1u << 17)
-#define GHCI_DISP_INFO_HAS_CURSOR      (1u << 18)
+#define GHCI_DISP_INFO_HAS_CURSOR      (1u << 18) /* BGRA8 cursor (0 when CAP_DISP_CURSOR_MONO == 1) */
 #define GHCI_DISP_INFO_HAS_SENSE       (1u << 19)
 #define GHCI_DISP_INFO_HAS_I2C         (1u << 20)
 #define GHCI_DISP_INFO_DISPLAY_COUNT(w) (((w) >> 21) & 0x7u)
@@ -460,7 +460,7 @@ extern "C" {
 #define GHCI_DISP_BLANK_FP(w)          ((w) & 0xFFu)
 #define GHCI_DISP_BLANK_SYNC(w)        (((w) >> 8) & 0xFFu)
 #define GHCI_DISP_BLANK_BP(w)          (((w) >> 16) & 0xFFu)
-#define GHCI_DISP_CURSOR_SIZE          64u /* Plane 1: 64 x 64 BGRA8, 256 bytes per row */
+#define GHCI_DISP_CURSOR_SIZE          64u /* Plane 1: 64 x 64 cursor (BGRA8 or 2 bpp) */
 
 /* Descriptor & Texture Capability Block Words 15, 26, 27, 31 Decoders */
 #define GHCI_FMT_LIMITS_MAX_COLOR(w)         ((w) & 0xFu)
@@ -505,6 +505,16 @@ extern "C" {
 #define GHCI_CAP2_SUBGROUP_SIZE_CONTROL         (1u << 23)
 #define GHCI_CAP2_DISP_PROTECTED                (1u << 24)
 #define GHCI_CAP2_FILL_MODE_NON_SOLID           (1u << 25)
+/* [26] Reserved */
+#define GHCI_CAP2_LOAD_CONST_BUFFER             (1u << 27)
+#define GHCI_CAP2_CONST_BASE                    (1u << 28)
+#define GHCI_CAP2_DISP_UNDERLAY                 (1u << 29)
+#define GHCI_CAP2_DISP_CURSOR_MONO              (1u << 30)
+#define GHCI_CAP2_MINOR0_PASSTHROUGH_MASK \
+	(GHCI_CAP2_LOAD_CONST_BUFFER | \
+	 GHCI_CAP2_CONST_BASE | \
+	 GHCI_CAP2_DISP_UNDERLAY | \
+	 GHCI_CAP2_DISP_CURSOR_MONO)
 
 /* 64-bit FMT2[id] extended per-format feature bits (ghci-1.1.md §3.2.5) */
 #define GHCI_FMT2_OPT_TRANSFER_SRC              (1ULL << 32)
@@ -522,8 +532,9 @@ extern "C" {
 #define GHCI_FMT2_BUF_STORAGE_WRITE_NO_FMT      (1ULL << 57)
 
 /*
- * Synthesizes effective EXT_CAP_FEATURE2 on GHCI 1.0 devices per §16.1
- * ("GHCI 1.1 Driver on a GHCI 1.0 Device").
+ * Returns effective Word 18 (EXT_CAP_FEATURE2): unchanged for minor >= 1;
+ * for minor == 0, synthesizes the GHCI 1.0 baseline bits and preserves
+ * Word 18[30:27] from raw_word18 while clearing all other raw bits.
  */
 static inline uint32_t
 ghci_v11_effective_cap2(uint32_t version, uint32_t boot_caps,
@@ -550,6 +561,7 @@ ghci_v11_effective_cap2(uint32_t version, uint32_t boot_caps,
 			GHCI_CAP2_SHADER_DEMOTE_HELPER |
 			GHCI_CAP2_SUBGROUP_SIZE_CONTROL;
 	}
+	cap2 |= raw_word18 & GHCI_CAP2_MINOR0_PASSTHROUGH_MASK;
 	return cap2;
 }
 

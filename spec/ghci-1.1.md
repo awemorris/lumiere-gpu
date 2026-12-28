@@ -970,7 +970,7 @@ The canonical GHCI 1.1 structured command set is defined authoritatively by this
 | `0x50` | `CMD_DISP_SET` | 6 | `CAP_DISP` | Sets display enable/reset/test-pattern state via DSQ control queue (primary ring only) |
 | `0x51` | `CMD_FLIP` | 10 | `CAP_DISP` | Queues Plane 0 (primary) or Plane 1 (cursor) scanout flip via DSQ flip queues (primary ring only) |
 | `0x52` | `CMD_DISP_SET_MODE` | 8 | `CAP_DISP` | Validates or sets active display timing and pixel clock via DSQ control queue (primary ring only) |
-| `0x53` | `CMD_DISP_QUERY_STATE` | 9 | `CAP_DISP` | Writes 128-byte `GhciDisplayState` snapshot via DSQ control queue (primary ring only) |
+| `0x53` | `CMD_DISP_QUERY_STATE` | 9 | `CAP_DISP` | Writes 128- or 192-byte `GhciDisplayState` snapshot via DSQ control queue (primary ring only) |
 | `0x54` | `CMD_DISP_SET_CURSOR` | 4 | `CAP_DISP` | Sets hardware cursor position and visibility via DSQ cursor state queue (primary ring only) |
 | `0x55` | `CMD_DISP_QUERY_MODES` | 9 | `CAP_DISP` | Queries fixed display modes (`GhciDisplayModesHeader` + `GhciDisplayModeDesc[]`, primary ring only) |
 | `0x56` | `CMD_DISP_EVENT_SETUP` | 7 | `CAP_DISP` | Configures or disables the display event ring via DSQ control queue (primary ring only) |

@@ -68,7 +68,7 @@ extern "C" {
 #define GHCI_CAP_WORD_FMT_LIMITS        15u
 #define GHCI_CAP_WORD_FMT_FIRST_REG     16u
 #define GHCI_CAP_WORD_FMT_COUNT         17u
-#define GHCI_CAP_WORD_EXT_CAP_FEATURE2  18u /* GHCI 1.1 extended capabilities (0 in GHCI 1.0) */
+#define GHCI_CAP_WORD_EXT_CAP_FEATURE2  18u /* Extended capabilities (bits [26:0] are 0 in GHCI 1.0) */
 #define GHCI_CAP_WORD_SHADER_STAGES     19u
 #define GHCI_CAP_WORD_STAGE_LIMITS      20u
 #define GHCI_CAP_WORD_DISP_PCLK_MIN_KHZ 21u
@@ -350,7 +350,7 @@ extern "C" {
 #define GHCI_CMD_COPY_BUFFER_TO_IMAGE   0x45u
 #define GHCI_CMD_COPY_IMAGE_TO_BUFFER   0x46u
 
-/* Display Controller Commands (0x50..0x57, Guarded by CAP_DISP, Primary Ring Only) */
+/* Display Controller Commands (0x50..0x59, Guarded by CAP_DISP, Primary Ring Only) */
 #define GHCI_CMD_DISP_SET               0x50u
 #define GHCI_CMD_FLIP                   0x51u
 #define GHCI_CMD_DISP_SET_MODE          0x52u
@@ -359,6 +359,8 @@ extern "C" {
 #define GHCI_CMD_DISP_QUERY_MODES       0x55u
 #define GHCI_CMD_DISP_EVENT_SETUP       0x56u
 #define GHCI_CMD_DISP_I2C_XFER          0x57u
+#define GHCI_CMD_DISP_COMMIT            0x58u
+#define GHCI_CMD_DISP_QUERY_PLANES      0x59u
 
 /* Packet header helper */
 #define GHCI_MAKE_HEADER(opcode, dwords, flags) \
@@ -1530,13 +1532,13 @@ typedef struct GhciCmdCopyImageToBuffer {
 
 /*
  * ============================================================================
- * Display Service Queue (DSQ), Packets & Structures (0x50..0x57, §13.2)
+ * Display Service Queue (DSQ), Packets & Structures (0x50..0x59, §13.2)
  * ============================================================================
  */
 #define GHCI_DSQ_MIN_DEPTH                  8u
 #define GHCI_DISP_MAX_I2C_TIMEOUT_MS        25u
 
-/* Common header.flags for non-flip display commands (0x50, 0x52, 0x53, 0x55, 0x56, 0x57) */
+/* Common header.flags for non-flip display commands (0x50, 0x52, 0x53, 0x55, 0x56, 0x57, 0x59) */
 #define GHCI_DISP_FLAG_COMP_WRITE           (1u << 8)
 #define GHCI_DISP_FLAG_COMP_IRQ             (1u << 9)
 
@@ -1600,20 +1602,28 @@ typedef struct GhciDisplayModeDesc {
 #define GHCI_DISP_STATE_FLIP_RECORD_WRITE_ERROR (1u << 9)
 #define GHCI_DISP_STATE_HAS_IMAGE               (1u << 10)
 #define GHCI_DISP_STATE_HAS_CURSOR_IMAGE        (1u << 11)
+#define GHCI_DISP_STATE_UNDERLAY_ENABLED        (1u << 12)
+#define GHCI_DISP_STATE_PRIMARY_ALPHA           (1u << 13)
+#define GHCI_DISP_STATE_OVER_PRIMARY            (1u << 14)
+
+#define GHCI_DISP_STATE_BASE_BYTES              128u /* struct_bytes when CAP_DISP_UNDERLAY == 0 */
+#define GHCI_DISP_STATE_UNDERLAY_BYTES          192u /* struct_bytes when CAP_DISP_UNDERLAY == 1 */
+#define GHCI_DISP_QUERY_STATE_MIN_BYTES         128u
+#define GHCI_DISP_QUERY_PLANES_MIN_BYTES        64u
 
 /* GhciDisplayState.event_status */
 #define GHCI_DISP_EVENT_RING_ENABLED            (1u << 0)
 #define GHCI_DISP_EVENT_STATUS_WRITE_ERROR      (1u << 1) /* GHCI 1.1: event ring disabled by DMA write error */
 
-/* Unified 128-byte Display State Snapshot (64-byte aligned) */
+/* Display State Snapshot (128 bytes base; 192 bytes when CAP_DISP_UNDERLAY == 1; 64-byte aligned) */
 typedef struct GhciDisplayState {
-	uint32_t struct_bytes;          /* 0x00: 128 */
+	uint32_t struct_bytes;          /* 0x00: 128 or 192 */
 	uint16_t reserved0;             /* 0x04: 0 */
 	uint16_t state_flags;           /* 0x06: GHCI_DISP_STATE_* */
 	uint32_t display_id;            /* 0x08: Target display identifier */
 	uint8_t  scanout_format;        /* 0x0C: Active / last-taken Plane 0 GhciFormat ID */
 	uint8_t  dc_id;                 /* 0x0D: Non-normative diagnostic controller ID */
-	uint16_t event_status;          /* 0x0E: [0] EVENT_RING_ENABLED */
+	uint16_t event_status;          /* 0x0E: [0] EVENT_RING_ENABLED, [1] EVENT_RING_WRITE_ERROR */
 	uint32_t frame_count;           /* 0x10: VSYNC frame counter */
 	uint16_t current_line;          /* 0x14: Vertical scan line at snapshot_timestamp */
 	uint16_t reserved1;             /* 0x16: 0 */
@@ -1625,7 +1635,61 @@ typedef struct GhciDisplayState {
 	uint64_t last_event_seq;        /* 0x30: Sequence number of last written event record */
 	uint64_t snapshot_timestamp;    /* 0x38: Constant-rate TIMESTAMP when snapshot was taken */
 	GhciDisplayModeDesc active_mode;/* 0x40..0x7F: Embedded 64-byte GhciDisplayModeDesc */
+	/* 0x80..0xBF: Active underlay (present when struct_bytes == 192; 0 if !UNDERLAY_ENABLED) */
+	uint64_t luma_base;             /* 0x80: Y plane physical address */
+	uint64_t chroma_base;           /* 0x88: Interleaved CbCr plane physical address */
+	uint32_t luma_stride_bytes;     /* 0x90: Y plane line stride in bytes */
+	uint32_t chroma_stride_bytes;   /* 0x94: CbCr plane line stride in bytes */
+	uint32_t video_format;          /* 0x98: Underlay format, matrix, range, siting, layout */
+	uint32_t src_pos;               /* 0x9C: [15:0] x, [31:16] y in luma samples */
+	uint32_t src_size;              /* 0xA0: [15:0] width, [31:16] height in luma samples */
+	uint32_t dst_pos;               /* 0xA4: [15:0] int16_t x, [31:16] int16_t y in display pixels */
+	uint32_t dst_size;              /* 0xA8: [15:0] width, [31:16] height in display pixels */
+	uint32_t reserved2[5];          /* 0xAC..0xBF: 0 */
 } GhciDisplayState;
+
+/* GhciDisplayPlaneCaps.plane_flags */
+#define GHCI_DISP_PLANE_FLAG_UNDERLAY           (1u << 0)
+#define GHCI_DISP_PLANE_FLAG_SCALE_UP           (1u << 1)
+#define GHCI_DISP_PLANE_FLAG_SCALE_DOWN         (1u << 2)
+#define GHCI_DISP_PLANE_FLAG_PRIMARY_ALPHA      (1u << 3)
+#define GHCI_DISP_PLANE_FLAG_CLIP               (1u << 4)
+#define GHCI_DISP_PLANE_FLAG_ALPHA_1BIT         (1u << 5)
+#define GHCI_DISP_PLANE_FLAG_OVER_PRIMARY       (1u << 6)
+#define GHCI_DISP_PLANE_FLAG_CHROMA_SITING      (1u << 7)
+#define GHCI_DISP_PLANE_FLAGS_VALID_MASK        0xFFu
+
+/* GhciDisplayPlaneCaps.colour_flags */
+#define GHCI_DISP_COLOUR_BT601_LIMITED          (1u << 0)
+#define GHCI_DISP_COLOUR_BT709_LIMITED          (1u << 1)
+#define GHCI_DISP_COLOUR_BT601_FULL             (1u << 2)
+#define GHCI_DISP_COLOUR_BT709_FULL             (1u << 3)
+#define GHCI_DISP_COLOUR_FLAGS_VALID_MASK       0x0Fu
+
+/* GhciDisplayPlaneCaps.layout_flags */
+#define GHCI_DISP_LAYOUT_FLAG_LINEAR            (1u << 0)
+
+#define GHCI_DISP_PLANE_SCALE_ONE_Q8            0x0100u /* 1.0 in 8.8 fixed point */
+#define GHCI_DISP_PLANE_MAX_FORMATS             8u
+
+/* Video Underlay Capabilities (64 bytes, 64-byte aligned, CMD_DISP_QUERY_PLANES output) */
+typedef struct GhciDisplayPlaneCaps {
+	uint32_t struct_bytes;          /* 0x00: 64 */
+	uint32_t plane_flags;           /* 0x04: GHCI_DISP_PLANE_FLAG_* */
+	uint16_t max_src_w;             /* 0x08: Max source width in luma samples */
+	uint16_t max_src_h;             /* 0x0A: Max source height in luma samples */
+	uint16_t max_dst_w;             /* 0x0C: Max destination width in display pixels */
+	uint16_t max_dst_h;             /* 0x0E: Max destination height in display pixels */
+	uint16_t max_up_q8;             /* 0x10: Largest dst / src (8 fraction bits; 0x100 if no scale) */
+	uint16_t max_down_q8;           /* 0x12: Largest src / dst (8 fraction bits; 0x100 if no scale) */
+	uint32_t scale_clock_khz;       /* 0x14: Pixels produced by plane in 1 ms */
+	uint32_t max_fetch_vram_mib_s;  /* 0x18: Max combined plane read rate from VRAM (0 = no limit) */
+	uint32_t max_fetch_host_mib_s;  /* 0x1C: Max combined plane read rate from host memory (0 = no limit) */
+	uint8_t  formats[8];            /* 0x20..0x27: Supported GhciFormat IDs (0 = unused) */
+	uint32_t colour_flags;          /* 0x28: GHCI_DISP_COLOUR_* */
+	uint32_t layout_flags;          /* 0x2C: Bit n = layout value n supported ([0] = linear) */
+	uint32_t reserved[4];           /* 0x30..0x3F: 0 */
+} GhciDisplayPlaneCaps;
 
 /* CMD_DISP_QUERY_MODES (0x55) output header (64 bytes, followed by 64B-aligned GhciDisplayModeDesc[]) */
 typedef struct GhciDisplayModesHeader {
@@ -1650,6 +1714,8 @@ typedef struct GhciDisplayModesHeader {
 #define GHCI_DISP_ERR_COMP_WRITE        3u
 #define GHCI_DISP_ERR_OUTPUT_WRITE      4u
 #define GHCI_DISP_ERR_PROTECTED_SCANOUT 5u /* GHCI 1.1: flip targeting PROTECTED page with CAP_DISP_PROTECTED==0 */
+#define GHCI_DISP_ERR_UNDERLAY_STARVED  6u /* Underlay data arrived too late for scanout */
+#define GHCI_DISP_ERR_PLANE_LIMIT       7u /* CMD_DISP_COMMIT rejected at DSQ runtime */
 
 typedef struct GhciDisplayEventRecord {
 	uint64_t seq;                   /* 0x00: 1-based monotonic event sequence number */
@@ -1677,6 +1743,9 @@ typedef struct GhciDisplayI2cBufHeader {
 } GhciDisplayI2cBufHeader;
 
 /* 16-byte Flip Completion Record */
+#define GHCI_FLIP_COOKIE_MASK           0x7FFFFFFFu
+#define GHCI_FLIP_RECORD_CANCELLED      (1u << 31)
+
 typedef struct GhciFlipRecord {
 	uint32_t value;                 /* 0x00: [30:0] flip_cookie, [31] 1 = CANCELLED */
 	uint32_t frame_count;           /* 0x04: Frame count at take / cancellation */
@@ -1702,13 +1771,26 @@ typedef struct GhciCmdDispSet {
 #define GHCI_FLIP_FLAG_WAIT_GPU_IDLE    (1u << 4)
 #define GHCI_FLIP_FLAG_RECORD_IRQ       (1u << 5)
 
+/* Plane 1 (Cursor) scanout_format values (CMD_FLIP with PLANE_CURSOR == 1) */
+#define GHCI_CURSOR_FMT_BGRA8           0u /* 64x64 BGRA8 premultiplied alpha, 256B rows */
+#define GHCI_CURSOR_FMT_2BPP            1u /* 64x64 2 bits per pixel, 16B rows, 1024B aligned */
+#define GHCI_CURSOR_2BPP_ROW_BYTES      16u
+#define GHCI_CURSOR_2BPP_BYTES          1024u
+#define GHCI_CURSOR_2BPP_ALIGN          1024u
+
+/* 2 bits per pixel cursor pixel values */
+#define GHCI_CURSOR_2BPP_TRANSPARENT    0u
+#define GHCI_CURSOR_2BPP_INVERT         1u
+#define GHCI_CURSOR_2BPP_BLACK          2u
+#define GHCI_CURSOR_2BPP_WHITE          3u
+
 typedef struct GhciCmdFlip {
 	uint32_t header;                /* opcode: GHCI_CMD_FLIP, dwords: 10, flags: 0 */
 	uint32_t display_id;
-	uint32_t base_lo;               /* 64-bit physical scanout address [31:0] (64B aligned) */
+	uint32_t base_lo;               /* 64-bit physical scanout address [31:0] (64B aligned; 1024B for 2-bpp cursor) */
 	uint32_t base_hi;               /* 64-bit physical scanout address [63:32] */
 	uint32_t stride_bytes;          /* Primary: > 0 & 64B aligned; Cursor: must be 0 */
-	uint32_t scanout_format;        /* [7:0] GhciFormat ID (Primary, FMT_SCANOUT==1); Cursor: 0 */
+	uint32_t scanout_format;        /* [7:0] GhciFormat ID (Primary, FMT_SCANOUT==1); Cursor: GHCI_CURSOR_FMT_* */
 	uint32_t flags;                 /* GHCI_FLIP_FLAG_* */
 	uint32_t value;                 /* [30:0] flip_cookie; [31] reserved (0 on input) */
 	uint32_t record_pa_lo;          /* 16-byte GhciFlipRecord physical address [31:0] (8B aligned) */
@@ -1791,83 +1873,314 @@ typedef struct GhciCmdDispI2cXfer {
 	uint32_t comp_val_hi;
 } GhciCmdDispI2cXfer;
 
-#if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
-_Static_assert(sizeof(GhciVertexAttribute) == 4, "GhciVertexAttribute must be 4 bytes");
-_Static_assert(sizeof(GhciPipelineState) == 128, "GhciPipelineState must be 128 bytes");
-_Static_assert(sizeof(GhciTextureDescriptor) == 32, "GhciTextureDescriptor must be 32 bytes");
-_Static_assert(sizeof(GhciSamplerDescriptor) == 16, "GhciSamplerDescriptor must be 16 bytes");
-_Static_assert(sizeof(GhciBufferDescriptor) == 16, "GhciBufferDescriptor must be 16 bytes");
-_Static_assert(sizeof(GhciColorAttachmentDesc) == 16, "GhciColorAttachmentDesc must be 16 bytes");
-_Static_assert(sizeof(GhciDepthStencilAttachmentDesc) == 16, "GhciDepthStencilAttachmentDesc must be 16 bytes");
-_Static_assert(sizeof(GhciResolveAttachmentDesc) == 16, "GhciResolveAttachmentDesc must be 16 bytes");
-_Static_assert(sizeof(GhciRenderPassDesc) == 192, "GhciRenderPassDesc must be 192 bytes");
-_Static_assert(sizeof(GhciVertexBufferBinding) == 16, "GhciVertexBufferBinding must be 16 bytes");
-_Static_assert(sizeof(GhciCmdBindPipeline) == 12, "GhciCmdBindPipeline must be 12 bytes");
-_Static_assert(sizeof(GhciCmdBindVertexBuffers) == 8, "GhciCmdBindVertexBuffers must be 8 bytes");
-_Static_assert(sizeof(GhciCmdBindIndexBuffer) == 16, "GhciCmdBindIndexBuffer must be 16 bytes");
-_Static_assert(sizeof(GhciCmdBindDescriptorTable) == 16, "GhciCmdBindDescriptorTable must be 16 bytes");
-_Static_assert(sizeof(GhciCmdSetViewport) == 28, "GhciCmdSetViewport must be 28 bytes");
-_Static_assert(sizeof(GhciCmdSetScissor) == 20, "GhciCmdSetScissor must be 20 bytes");
-_Static_assert(sizeof(GhciCmdSetDynamicState) == 24, "GhciCmdSetDynamicState must be 24 bytes");
-_Static_assert(sizeof(GhciCmdDraw) == 20, "GhciCmdDraw must be 20 bytes");
-_Static_assert(sizeof(GhciCmdDrawIndexed) == 24, "GhciCmdDrawIndexed must be 24 bytes");
-_Static_assert(sizeof(GhciCmdDrawIndirect) == 28, "GhciCmdDrawIndirect must be 28 bytes");
-_Static_assert(sizeof(GhciCmdDrawIndirectCount) == 32, "GhciCmdDrawIndirectCount must be 32 bytes");
-_Static_assert(sizeof(GhciCmdDrawMeshTasks) == 16, "GhciCmdDrawMeshTasks must be 16 bytes");
-_Static_assert(sizeof(GhciCmdDispatch) == 16, "GhciCmdDispatch must be 16 bytes");
-_Static_assert(sizeof(GhciCmdDispatchIndirect) == 24, "GhciCmdDispatchIndirect must be 24 bytes");
-_Static_assert(sizeof(GhciCmdBarrier) == 16, "GhciCmdBarrier must be 16 bytes");
-_Static_assert(sizeof(GhciCmdExecuteCommands) == 16, "GhciCmdExecuteCommands must be 16 bytes");
-_Static_assert(sizeof(GhciCmdFence) == 24, "GhciCmdFence must be 24 bytes");
-_Static_assert(sizeof(GhciCmdQuery) == 16, "GhciCmdQuery must be 16 bytes");
-_Static_assert(sizeof(GhciCmdWriteMem) == 20, "GhciCmdWriteMem must be 20 bytes");
-_Static_assert(sizeof(GhciVmPtMemInfo) == 64, "GhciVmPtMemInfo must be 64 bytes");
-_Static_assert(sizeof(GhciCmdVmQueryPtMem) == 20, "GhciCmdVmQueryPtMem must be 20 bytes");
-_Static_assert(sizeof(GhciCmdMmuEnable) == 24, "GhciCmdMmuEnable must be 24 bytes");
-_Static_assert(sizeof(GhciVmMapComp) == 32, "GhciVmMapComp must be 32 bytes");
-_Static_assert(sizeof(GhciCmdVmMap) == 64, "GhciCmdVmMap must be 64 bytes");
-_Static_assert(sizeof(GhciVmUnmapEntry) == 16, "GhciVmUnmapEntry must be 16 bytes");
-_Static_assert(sizeof(GhciVmUnmapComp) == 16, "GhciVmUnmapComp must be 16 bytes");
-_Static_assert(sizeof(GhciCmdVmUnmap) == 48, "GhciCmdVmUnmap must be 48 bytes");
-_Static_assert(sizeof(GhciCmdSessionOpen) == 24, "GhciCmdSessionOpen must be 24 bytes");
-_Static_assert(sizeof(GhciCmdSessionClose) == 8, "GhciCmdSessionClose must be 8 bytes");
-_Static_assert(sizeof(GhciCmdBindSession) == 8, "GhciCmdBindSession must be 8 bytes");
-_Static_assert(sizeof(GhciCmdFaultLogSetup) == 28, "GhciCmdFaultLogSetup must be 28 bytes");
-_Static_assert(sizeof(GhciFaultRecord) == 32, "GhciFaultRecord must be 32 bytes");
-_Static_assert(sizeof(GhciCmdQueryCaps) == 20, "GhciCmdQueryCaps must be 20 bytes");
-_Static_assert(sizeof(GhciCmdBeginRenderPass) == 40, "GhciCmdBeginRenderPass must be 40 bytes");
-_Static_assert(sizeof(GhciCmdEndRenderPass) == 4, "GhciCmdEndRenderPass must be 4 bytes");
-_Static_assert(sizeof(GhciCmdLoadConst) == 12, "GhciCmdLoadConst must be 12 bytes");
-_Static_assert(sizeof(GhciCmdWaitFence) == 20, "GhciCmdWaitFence must be 20 bytes");
-_Static_assert(sizeof(GhciCmdWriteTimestamp) == 16, "GhciCmdWriteTimestamp must be 16 bytes");
-_Static_assert(sizeof(GhciCmdCopyBuffer) == 32, "GhciCmdCopyBuffer must be 32 bytes");
-_Static_assert(sizeof(GhciCmdCopyImage) == 44, "GhciCmdCopyImage must be 44 bytes");
-_Static_assert(sizeof(GhciCmdBlit) == 48, "GhciCmdBlit must be 48 bytes");
-_Static_assert(sizeof(GhciCmdFillBuffer) == 20, "GhciCmdFillBuffer must be 20 bytes");
-_Static_assert(sizeof(GhciCmdResolveImage) == 44, "GhciCmdResolveImage must be 44 bytes");
-_Static_assert(sizeof(GhciCmdCopyBufferToImage) == 40, "GhciCmdCopyBufferToImage must be 40 bytes");
-_Static_assert(sizeof(GhciCmdCopyImageToBuffer) == 40, "GhciCmdCopyImageToBuffer must be 40 bytes");
-_Static_assert(sizeof(GhciDisplayModeDesc) == 64, "GhciDisplayModeDesc must be 64 bytes");
-_Static_assert(sizeof(GhciDisplayState) == 128, "GhciDisplayState must be 128 bytes");
-_Static_assert(sizeof(GhciDisplayModesHeader) == 64, "GhciDisplayModesHeader must be 64 bytes");
-_Static_assert(sizeof(GhciDisplayEventRecord) == 32, "GhciDisplayEventRecord must be 32 bytes");
-_Static_assert(sizeof(GhciDisplayI2cBufHeader) == 4, "GhciDisplayI2cBufHeader must be 4 bytes");
-_Static_assert(sizeof(GhciFlipRecord) == 16, "GhciFlipRecord must be 16 bytes");
-_Static_assert(sizeof(GhciCmdDispSet) == 24, "GhciCmdDispSet must be 24 bytes");
-_Static_assert(sizeof(GhciCmdFlip) == 40, "GhciCmdFlip must be 40 bytes");
-_Static_assert(sizeof(GhciCmdDispSetMode) == 32, "GhciCmdDispSetMode must be 32 bytes");
-_Static_assert(sizeof(GhciCmdDispQueryState) == 36, "GhciCmdDispQueryState must be 36 bytes");
-_Static_assert(sizeof(GhciCmdDispSetCursor) == 16, "GhciCmdDispSetCursor must be 16 bytes");
-_Static_assert(sizeof(GhciCmdDispQueryModes) == 36, "GhciCmdDispQueryModes must be 36 bytes");
-_Static_assert(sizeof(GhciCmdDispEventSetup) == 28, "GhciCmdDispEventSetup must be 28 bytes");
-_Static_assert(sizeof(GhciCmdDispI2cXfer) == 40, "GhciCmdDispI2cXfer must be 40 bytes");
-_Static_assert(sizeof(GhciCmdDispatchBase) == 28, "GhciCmdDispatchBase must be 28 bytes");
-_Static_assert(sizeof(GhciCmdBarrier2) == 40, "GhciCmdBarrier2 must be 40 bytes");
-_Static_assert(sizeof(GhciYcbcrConversionDesc) == 64, "GhciYcbcrConversionDesc must be 64 bytes");
-#ifndef FW_LINE_BYTES
-_Static_assert(sizeof(GhciDepthStencilResolveDesc) == 16, "GhciDepthStencilResolveDesc must be 16 bytes");
-_Static_assert(sizeof(GhciRenderPassDescExt) == 256, "GhciRenderPassDescExt must be 256 bytes");
+/* CMD_DISP_COMMIT (0x58): 24 dwords (96 bytes) */
+#define GHCI_COMMIT_PRIMARY                     (1u << 0)
+#define GHCI_COMMIT_UNDERLAY                    (1u << 1)
+#define GHCI_COMMIT_UNDERLAY_ENABLE             (1u << 2)
+#define GHCI_COMMIT_RECORD_ENABLE               (1u << 3)
+#define GHCI_COMMIT_WAIT_GPU_IDLE               (1u << 4)
+#define GHCI_COMMIT_RECORD_IRQ                  (1u << 5)
+#define GHCI_COMMIT_OVER_PRIMARY                (1u << 6)
+#define GHCI_COMMIT_FLAGS_VALID_MASK            0x7Fu
+
+/* CMD_DISP_COMMIT.primary_format (dword 9) */
+#define GHCI_COMMIT_PRIMARY_FMT_SHIFT           0u
+#define GHCI_COMMIT_PRIMARY_FMT_WIDTH           8u
+#define GHCI_COMMIT_PRIMARY_FMT_MASK            0x000000FFu
+#define GHCI_COMMIT_PRIMARY_ALPHA_SHIFT         8u
+#define GHCI_COMMIT_PRIMARY_ALPHA_WIDTH         1u
+#define GHCI_COMMIT_PRIMARY_ALPHA_PREMULTIPLIED (1u << 8)
+#define GHCI_COMMIT_PRIMARY_FORMAT_VALID_MASK   0x000001FFu
+
+#define GHCI_COMMIT_PRIMARY_FORMAT_PACK(fmt, alpha_premul) \
+	(((uint32_t)(fmt) & GHCI_COMMIT_PRIMARY_FMT_MASK) | \
+	 ((alpha_premul) ? GHCI_COMMIT_PRIMARY_ALPHA_PREMULTIPLIED : 0u))
+#define GHCI_COMMIT_PRIMARY_FORMAT_ID(v) \
+	(((uint32_t)(v) >> GHCI_COMMIT_PRIMARY_FMT_SHIFT) & 0xFFu)
+#define GHCI_COMMIT_PRIMARY_FORMAT_ALPHA(v) \
+	(((uint32_t)(v) >> GHCI_COMMIT_PRIMARY_ALPHA_SHIFT) & 1u)
+
+/* CMD_DISP_COMMIT.video_format (dword 16) and GhciDisplayState.video_format */
+#define GHCI_VIDEO_FMT_ID_SHIFT                 0u
+#define GHCI_VIDEO_FMT_ID_WIDTH                 8u
+#define GHCI_VIDEO_FMT_ID_MASK                  0x000000FFu
+#define GHCI_VIDEO_FMT_MATRIX_SHIFT             8u
+#define GHCI_VIDEO_FMT_MATRIX_WIDTH             2u
+#define GHCI_VIDEO_FMT_MATRIX_MASK              (0x3u << 8)
+#define GHCI_VIDEO_FMT_FULL_RANGE_SHIFT         10u
+#define GHCI_VIDEO_FMT_FULL_RANGE_WIDTH         1u
+#define GHCI_VIDEO_FMT_FULL_RANGE               (1u << 10)
+#define GHCI_VIDEO_FMT_CHROMA_X_CENTRE_SHIFT    11u
+#define GHCI_VIDEO_FMT_CHROMA_X_CENTRE_WIDTH    1u
+#define GHCI_VIDEO_FMT_CHROMA_X_CENTRE          (1u << 11)
+#define GHCI_VIDEO_FMT_CHROMA_Y_TOP_SHIFT       12u
+#define GHCI_VIDEO_FMT_CHROMA_Y_TOP_WIDTH       1u
+#define GHCI_VIDEO_FMT_CHROMA_Y_TOP             (1u << 12)
+#define GHCI_VIDEO_FMT_LAYOUT_SHIFT             16u
+#define GHCI_VIDEO_FMT_LAYOUT_WIDTH             4u
+#define GHCI_VIDEO_FMT_LAYOUT_MASK              (0xFu << 16)
+#define GHCI_VIDEO_FMT_VALID_MASK               0x000F1FFFu
+
+#define GHCI_VIDEO_MATRIX_BT601                 0u
+#define GHCI_VIDEO_MATRIX_BT709                 1u
+
+#define GHCI_VIDEO_LAYOUT_LINEAR                0u
+
+#define GHCI_VIDEO_FORMAT_PACK(fmt, matrix, full_range, chroma_x_centre, chroma_y_top, layout) \
+	(((uint32_t)(fmt) & 0xFFu) | \
+	 (((uint32_t)(matrix) & 0x3u) << GHCI_VIDEO_FMT_MATRIX_SHIFT) | \
+	 ((full_range) ? GHCI_VIDEO_FMT_FULL_RANGE : 0u) | \
+	 ((chroma_x_centre) ? GHCI_VIDEO_FMT_CHROMA_X_CENTRE : 0u) | \
+	 ((chroma_y_top) ? GHCI_VIDEO_FMT_CHROMA_Y_TOP : 0u) | \
+	 (((uint32_t)(layout) & 0xFu) << GHCI_VIDEO_FMT_LAYOUT_SHIFT))
+#define GHCI_VIDEO_FORMAT_ID(v) \
+	(((uint32_t)(v) >> GHCI_VIDEO_FMT_ID_SHIFT) & 0xFFu)
+#define GHCI_VIDEO_FORMAT_MATRIX(v) \
+	(((uint32_t)(v) >> GHCI_VIDEO_FMT_MATRIX_SHIFT) & 0x3u)
+#define GHCI_VIDEO_FORMAT_FULL_RANGE(v) \
+	(((uint32_t)(v) >> GHCI_VIDEO_FMT_FULL_RANGE_SHIFT) & 1u)
+#define GHCI_VIDEO_FORMAT_CHROMA_X_CENTRE(v) \
+	(((uint32_t)(v) >> GHCI_VIDEO_FMT_CHROMA_X_CENTRE_SHIFT) & 1u)
+#define GHCI_VIDEO_FORMAT_CHROMA_Y_TOP(v) \
+	(((uint32_t)(v) >> GHCI_VIDEO_FMT_CHROMA_Y_TOP_SHIFT) & 1u)
+#define GHCI_VIDEO_FORMAT_LAYOUT(v) \
+	(((uint32_t)(v) >> GHCI_VIDEO_FMT_LAYOUT_SHIFT) & 0xFu)
+
+/* Packed 16-bit coordinate/extent pairs (dwords 17..20 and GhciDisplayState 0x9C..0xA8) */
+#define GHCI_DISP_XY_LO_SHIFT                   0u
+#define GHCI_DISP_XY_LO_WIDTH                   16u
+#define GHCI_DISP_XY_LO_MASK                    0x0000FFFFu
+#define GHCI_DISP_XY_HI_SHIFT                   16u
+#define GHCI_DISP_XY_HI_WIDTH                   16u
+#define GHCI_DISP_XY_HI_MASK                    0xFFFF0000u
+
+#define GHCI_DISP_PACK_U16_PAIR(lo, hi) \
+	(((uint32_t)(uint16_t)(lo) & 0xFFFFu) | \
+	 (((uint32_t)(uint16_t)(hi) & 0xFFFFu) << 16))
+#define GHCI_DISP_PACK_S16_PAIR(x, y) \
+	(((uint32_t)(uint16_t)(int16_t)(x)) | \
+	 (((uint32_t)(uint16_t)(int16_t)(y)) << 16))
+#define GHCI_DISP_UNPACK_U16_LO(v) \
+	((uint16_t)((uint32_t)(v) & 0xFFFFu))
+#define GHCI_DISP_UNPACK_U16_HI(v) \
+	((uint16_t)(((uint32_t)(v) >> 16) & 0xFFFFu))
+#define GHCI_DISP_UNPACK_S16_LO(v) \
+	((int16_t)(uint16_t)((uint32_t)(v) & 0xFFFFu))
+#define GHCI_DISP_UNPACK_S16_HI(v) \
+	((int16_t)(uint16_t)(((uint32_t)(v) >> 16) & 0xFFFFu))
+
+#define GHCI_COMMIT_SRC_POS_PACK(x, y)          GHCI_DISP_PACK_U16_PAIR((x), (y))
+#define GHCI_COMMIT_SRC_POS_X(v)                GHCI_DISP_UNPACK_U16_LO(v)
+#define GHCI_COMMIT_SRC_POS_Y(v)                GHCI_DISP_UNPACK_U16_HI(v)
+#define GHCI_COMMIT_SRC_SIZE_PACK(w, h)         GHCI_DISP_PACK_U16_PAIR((w), (h))
+#define GHCI_COMMIT_SRC_SIZE_W(v)               GHCI_DISP_UNPACK_U16_LO(v)
+#define GHCI_COMMIT_SRC_SIZE_H(v)               GHCI_DISP_UNPACK_U16_HI(v)
+#define GHCI_COMMIT_DST_POS_PACK(x, y)          GHCI_DISP_PACK_S16_PAIR((x), (y))
+#define GHCI_COMMIT_DST_POS_X(v)                GHCI_DISP_UNPACK_S16_LO(v)
+#define GHCI_COMMIT_DST_POS_Y(v)                GHCI_DISP_UNPACK_S16_HI(v)
+#define GHCI_COMMIT_DST_SIZE_PACK(w, h)         GHCI_DISP_PACK_U16_PAIR((w), (h))
+#define GHCI_COMMIT_DST_SIZE_W(v)               GHCI_DISP_UNPACK_U16_LO(v)
+#define GHCI_COMMIT_DST_SIZE_H(v)               GHCI_DISP_UNPACK_U16_HI(v)
+
+typedef struct GhciCmdDispCommit {
+	uint32_t header;                /* opcode: GHCI_CMD_DISP_COMMIT, dwords: 24, flags: 0 */
+	uint32_t display_id;
+	uint32_t flags;                 /* GHCI_COMMIT_* */
+	uint32_t value;                 /* [30:0] flip_cookie; [31] reserved (0 on input) */
+	uint32_t record_pa_lo;          /* 16-byte GhciFlipRecord physical address [31:0] (8B aligned) */
+	uint32_t record_pa_hi;          /* [63:32] */
+	uint32_t primary_base_lo;       /* Plane 0 physical scanout base [31:0] (64B aligned) */
+	uint32_t primary_base_hi;       /* [63:32] */
+	uint32_t primary_stride_bytes;  /* Plane 0 line stride in bytes (> 0, 64B aligned) */
+	uint32_t primary_format;        /* [7:0] GhciFormat ID, [8] ALPHA_PREMULTIPLIED, [31:9] 0 */
+	uint32_t luma_base_lo;          /* Underlay Y plane physical address [31:0] (64B aligned) */
+	uint32_t luma_base_hi;          /* [63:32] */
+	uint32_t chroma_base_lo;        /* Underlay CbCr plane physical address [31:0] (64B aligned) */
+	uint32_t chroma_base_hi;        /* [63:32] */
+	uint32_t luma_stride_bytes;     /* Y plane stride in bytes (64B aligned, >= src_x + src_w) */
+	uint32_t chroma_stride_bytes;   /* CbCr plane stride in bytes (64B aligned, >= src_x + src_w) */
+	uint32_t video_format;          /* GHCI_VIDEO_FORMAT_PACK(...) */
+	uint32_t src_pos;               /* [15:0] x, [31:16] y in luma samples (both even) */
+	uint32_t src_size;              /* [15:0] width, [31:16] height in luma samples (both even, >= 2) */
+	uint32_t dst_pos;               /* [15:0] int16_t x, [31:16] int16_t y in display pixels */
+	uint32_t dst_size;              /* [15:0] width, [31:16] height in display pixels (both >= 1) */
+	uint32_t reserved[3];           /* Must be 0 */
+} GhciCmdDispCommit;
+
+/* CMD_DISP_QUERY_PLANES (0x59): 9 dwords (36 bytes) */
+typedef struct GhciCmdDispQueryPlanes {
+	uint32_t header;                /* opcode: GHCI_CMD_DISP_QUERY_PLANES, dwords: 9, flags */
+	uint32_t display_id;
+	uint32_t dst_pa_lo;             /* 64B-aligned PA for GhciDisplayPlaneCaps [31:0] */
+	uint32_t dst_pa_hi;             /* [63:32] */
+	uint32_t dst_bytes;             /* >= 64 and multiple of 64 */
+	uint32_t comp_pa_lo;            /* 8B-aligned PA for completion writeback [31:0] */
+	uint32_t comp_pa_hi;            /* [63:32] */
+	uint32_t comp_val_lo;           /* Completion value [31:0] */
+	uint32_t comp_val_hi;           /* Completion value [63:32] ([63:56] must be 0 if COMP_WRITE) */
+} GhciCmdDispQueryPlanes;
+
+#if defined(__cplusplus) && __cplusplus >= 201103L
+#define GHCI_STATIC_ASSERT(cond, msg) static_assert(cond, msg)
+#elif defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
+#define GHCI_STATIC_ASSERT(cond, msg) _Static_assert(cond, msg)
 #endif
+
+#ifdef GHCI_STATIC_ASSERT
+GHCI_STATIC_ASSERT(sizeof(GhciVertexAttribute) == 4, "GhciVertexAttribute must be 4 bytes");
+GHCI_STATIC_ASSERT(sizeof(GhciPipelineState) == 128, "GhciPipelineState must be 128 bytes");
+GHCI_STATIC_ASSERT(sizeof(GhciTextureDescriptor) == 32, "GhciTextureDescriptor must be 32 bytes");
+GHCI_STATIC_ASSERT(sizeof(GhciSamplerDescriptor) == 16, "GhciSamplerDescriptor must be 16 bytes");
+GHCI_STATIC_ASSERT(sizeof(GhciBufferDescriptor) == 16, "GhciBufferDescriptor must be 16 bytes");
+GHCI_STATIC_ASSERT(sizeof(GhciColorAttachmentDesc) == 16, "GhciColorAttachmentDesc must be 16 bytes");
+GHCI_STATIC_ASSERT(sizeof(GhciDepthStencilAttachmentDesc) == 16, "GhciDepthStencilAttachmentDesc must be 16 bytes");
+GHCI_STATIC_ASSERT(sizeof(GhciResolveAttachmentDesc) == 16, "GhciResolveAttachmentDesc must be 16 bytes");
+GHCI_STATIC_ASSERT(sizeof(GhciRenderPassDesc) == 192, "GhciRenderPassDesc must be 192 bytes");
+GHCI_STATIC_ASSERT(sizeof(GhciVertexBufferBinding) == 16, "GhciVertexBufferBinding must be 16 bytes");
+GHCI_STATIC_ASSERT(sizeof(GhciCmdBindPipeline) == 12, "GhciCmdBindPipeline must be 12 bytes");
+GHCI_STATIC_ASSERT(sizeof(GhciCmdBindVertexBuffers) == 8, "GhciCmdBindVertexBuffers must be 8 bytes");
+GHCI_STATIC_ASSERT(sizeof(GhciCmdBindIndexBuffer) == 16, "GhciCmdBindIndexBuffer must be 16 bytes");
+GHCI_STATIC_ASSERT(sizeof(GhciCmdBindDescriptorTable) == 16, "GhciCmdBindDescriptorTable must be 16 bytes");
+GHCI_STATIC_ASSERT(sizeof(GhciCmdSetViewport) == 28, "GhciCmdSetViewport must be 28 bytes");
+GHCI_STATIC_ASSERT(sizeof(GhciCmdSetScissor) == 20, "GhciCmdSetScissor must be 20 bytes");
+GHCI_STATIC_ASSERT(sizeof(GhciCmdSetDynamicState) == 24, "GhciCmdSetDynamicState must be 24 bytes");
+GHCI_STATIC_ASSERT(sizeof(GhciCmdDraw) == 20, "GhciCmdDraw must be 20 bytes");
+GHCI_STATIC_ASSERT(sizeof(GhciCmdDrawIndexed) == 24, "GhciCmdDrawIndexed must be 24 bytes");
+GHCI_STATIC_ASSERT(sizeof(GhciCmdDrawIndirect) == 28, "GhciCmdDrawIndirect must be 28 bytes");
+GHCI_STATIC_ASSERT(sizeof(GhciCmdDrawIndirectCount) == 32, "GhciCmdDrawIndirectCount must be 32 bytes");
+GHCI_STATIC_ASSERT(sizeof(GhciCmdDrawMeshTasks) == 16, "GhciCmdDrawMeshTasks must be 16 bytes");
+GHCI_STATIC_ASSERT(sizeof(GhciCmdDispatch) == 16, "GhciCmdDispatch must be 16 bytes");
+GHCI_STATIC_ASSERT(sizeof(GhciCmdDispatchIndirect) == 24, "GhciCmdDispatchIndirect must be 24 bytes");
+GHCI_STATIC_ASSERT(sizeof(GhciCmdBarrier) == 16, "GhciCmdBarrier must be 16 bytes");
+GHCI_STATIC_ASSERT(sizeof(GhciCmdExecuteCommands) == 16, "GhciCmdExecuteCommands must be 16 bytes");
+GHCI_STATIC_ASSERT(sizeof(GhciCmdFence) == 24, "GhciCmdFence must be 24 bytes");
+GHCI_STATIC_ASSERT(sizeof(GhciCmdQuery) == 16, "GhciCmdQuery must be 16 bytes");
+GHCI_STATIC_ASSERT(sizeof(GhciCmdWriteMem) == 20, "GhciCmdWriteMem must be 20 bytes");
+GHCI_STATIC_ASSERT(sizeof(GhciVmPtMemInfo) == 64, "GhciVmPtMemInfo must be 64 bytes");
+GHCI_STATIC_ASSERT(sizeof(GhciCmdVmQueryPtMem) == 20, "GhciCmdVmQueryPtMem must be 20 bytes");
+GHCI_STATIC_ASSERT(sizeof(GhciCmdMmuEnable) == 24, "GhciCmdMmuEnable must be 24 bytes");
+GHCI_STATIC_ASSERT(sizeof(GhciVmMapComp) == 32, "GhciVmMapComp must be 32 bytes");
+GHCI_STATIC_ASSERT(sizeof(GhciCmdVmMap) == 64, "GhciCmdVmMap must be 64 bytes");
+GHCI_STATIC_ASSERT(sizeof(GhciVmUnmapEntry) == 16, "GhciVmUnmapEntry must be 16 bytes");
+GHCI_STATIC_ASSERT(sizeof(GhciVmUnmapComp) == 16, "GhciVmUnmapComp must be 16 bytes");
+GHCI_STATIC_ASSERT(sizeof(GhciCmdVmUnmap) == 48, "GhciCmdVmUnmap must be 48 bytes");
+GHCI_STATIC_ASSERT(sizeof(GhciCmdSessionOpen) == 24, "GhciCmdSessionOpen must be 24 bytes");
+GHCI_STATIC_ASSERT(sizeof(GhciCmdSessionClose) == 8, "GhciCmdSessionClose must be 8 bytes");
+GHCI_STATIC_ASSERT(sizeof(GhciCmdBindSession) == 8, "GhciCmdBindSession must be 8 bytes");
+GHCI_STATIC_ASSERT(sizeof(GhciCmdFaultLogSetup) == 28, "GhciCmdFaultLogSetup must be 28 bytes");
+GHCI_STATIC_ASSERT(sizeof(GhciFaultRecord) == 32, "GhciFaultRecord must be 32 bytes");
+GHCI_STATIC_ASSERT(sizeof(GhciCmdQueryCaps) == 20, "GhciCmdQueryCaps must be 20 bytes");
+GHCI_STATIC_ASSERT(sizeof(GhciCmdBeginRenderPass) == 40, "GhciCmdBeginRenderPass must be 40 bytes");
+GHCI_STATIC_ASSERT(sizeof(GhciCmdEndRenderPass) == 4, "GhciCmdEndRenderPass must be 4 bytes");
+GHCI_STATIC_ASSERT(sizeof(GhciCmdLoadConst) == 12, "GhciCmdLoadConst must be 12 bytes");
+GHCI_STATIC_ASSERT(sizeof(GhciCmdWaitFence) == 20, "GhciCmdWaitFence must be 20 bytes");
+GHCI_STATIC_ASSERT(sizeof(GhciCmdWriteTimestamp) == 16, "GhciCmdWriteTimestamp must be 16 bytes");
+GHCI_STATIC_ASSERT(sizeof(GhciCmdCopyBuffer) == 32, "GhciCmdCopyBuffer must be 32 bytes");
+GHCI_STATIC_ASSERT(sizeof(GhciCmdCopyImage) == 44, "GhciCmdCopyImage must be 44 bytes");
+GHCI_STATIC_ASSERT(sizeof(GhciCmdBlit) == 48, "GhciCmdBlit must be 48 bytes");
+GHCI_STATIC_ASSERT(sizeof(GhciCmdFillBuffer) == 20, "GhciCmdFillBuffer must be 20 bytes");
+GHCI_STATIC_ASSERT(sizeof(GhciCmdResolveImage) == 44, "GhciCmdResolveImage must be 44 bytes");
+GHCI_STATIC_ASSERT(sizeof(GhciCmdCopyBufferToImage) == 40, "GhciCmdCopyBufferToImage must be 40 bytes");
+GHCI_STATIC_ASSERT(sizeof(GhciCmdCopyImageToBuffer) == 40, "GhciCmdCopyImageToBuffer must be 40 bytes");
+GHCI_STATIC_ASSERT(sizeof(GhciDisplayModeDesc) == 64, "GhciDisplayModeDesc must be 64 bytes");
+GHCI_STATIC_ASSERT(sizeof(GhciDisplayState) == 192, "GhciDisplayState must be 192 bytes");
+GHCI_STATIC_ASSERT(offsetof(GhciDisplayState, struct_bytes) == 0x00, "GhciDisplayState.struct_bytes offset");
+GHCI_STATIC_ASSERT(offsetof(GhciDisplayState, reserved0) == 0x04, "GhciDisplayState.reserved0 offset");
+GHCI_STATIC_ASSERT(offsetof(GhciDisplayState, state_flags) == 0x06, "GhciDisplayState.state_flags offset");
+GHCI_STATIC_ASSERT(offsetof(GhciDisplayState, display_id) == 0x08, "GhciDisplayState.display_id offset");
+GHCI_STATIC_ASSERT(offsetof(GhciDisplayState, scanout_format) == 0x0C, "GhciDisplayState.scanout_format offset");
+GHCI_STATIC_ASSERT(offsetof(GhciDisplayState, dc_id) == 0x0D, "GhciDisplayState.dc_id offset");
+GHCI_STATIC_ASSERT(offsetof(GhciDisplayState, event_status) == 0x0E, "GhciDisplayState.event_status offset");
+GHCI_STATIC_ASSERT(offsetof(GhciDisplayState, frame_count) == 0x10, "GhciDisplayState.frame_count offset");
+GHCI_STATIC_ASSERT(offsetof(GhciDisplayState, current_line) == 0x14, "GhciDisplayState.current_line offset");
+GHCI_STATIC_ASSERT(offsetof(GhciDisplayState, reserved1) == 0x16, "GhciDisplayState.reserved1 offset");
+GHCI_STATIC_ASSERT(offsetof(GhciDisplayState, last_flip_cookie_primary) == 0x18, "GhciDisplayState.last_flip_cookie_primary offset");
+GHCI_STATIC_ASSERT(offsetof(GhciDisplayState, last_flip_cookie_cursor) == 0x1C, "GhciDisplayState.last_flip_cookie_cursor offset");
+GHCI_STATIC_ASSERT(offsetof(GhciDisplayState, active_fb_base) == 0x20, "GhciDisplayState.active_fb_base offset");
+GHCI_STATIC_ASSERT(offsetof(GhciDisplayState, active_fb_stride_bytes) == 0x28, "GhciDisplayState.active_fb_stride_bytes offset");
+GHCI_STATIC_ASSERT(offsetof(GhciDisplayState, cursor_pos) == 0x2C, "GhciDisplayState.cursor_pos offset");
+GHCI_STATIC_ASSERT(offsetof(GhciDisplayState, last_event_seq) == 0x30, "GhciDisplayState.last_event_seq offset");
+GHCI_STATIC_ASSERT(offsetof(GhciDisplayState, snapshot_timestamp) == 0x38, "GhciDisplayState.snapshot_timestamp offset");
+GHCI_STATIC_ASSERT(offsetof(GhciDisplayState, active_mode) == 0x40, "GhciDisplayState.active_mode offset");
+GHCI_STATIC_ASSERT(offsetof(GhciDisplayState, luma_base) == 0x80, "GhciDisplayState.luma_base offset");
+GHCI_STATIC_ASSERT(offsetof(GhciDisplayState, chroma_base) == 0x88, "GhciDisplayState.chroma_base offset");
+GHCI_STATIC_ASSERT(offsetof(GhciDisplayState, luma_stride_bytes) == 0x90, "GhciDisplayState.luma_stride_bytes offset");
+GHCI_STATIC_ASSERT(offsetof(GhciDisplayState, chroma_stride_bytes) == 0x94, "GhciDisplayState.chroma_stride_bytes offset");
+GHCI_STATIC_ASSERT(offsetof(GhciDisplayState, video_format) == 0x98, "GhciDisplayState.video_format offset");
+GHCI_STATIC_ASSERT(offsetof(GhciDisplayState, src_pos) == 0x9C, "GhciDisplayState.src_pos offset");
+GHCI_STATIC_ASSERT(offsetof(GhciDisplayState, src_size) == 0xA0, "GhciDisplayState.src_size offset");
+GHCI_STATIC_ASSERT(offsetof(GhciDisplayState, dst_pos) == 0xA4, "GhciDisplayState.dst_pos offset");
+GHCI_STATIC_ASSERT(offsetof(GhciDisplayState, dst_size) == 0xA8, "GhciDisplayState.dst_size offset");
+GHCI_STATIC_ASSERT(offsetof(GhciDisplayState, reserved2) == 0xAC, "GhciDisplayState.reserved2 offset");
+GHCI_STATIC_ASSERT(sizeof(GhciDisplayPlaneCaps) == 64, "GhciDisplayPlaneCaps must be 64 bytes");
+GHCI_STATIC_ASSERT(offsetof(GhciDisplayPlaneCaps, struct_bytes) == 0x00, "GhciDisplayPlaneCaps.struct_bytes offset");
+GHCI_STATIC_ASSERT(offsetof(GhciDisplayPlaneCaps, plane_flags) == 0x04, "GhciDisplayPlaneCaps.plane_flags offset");
+GHCI_STATIC_ASSERT(offsetof(GhciDisplayPlaneCaps, max_src_w) == 0x08, "GhciDisplayPlaneCaps.max_src_w offset");
+GHCI_STATIC_ASSERT(offsetof(GhciDisplayPlaneCaps, max_src_h) == 0x0A, "GhciDisplayPlaneCaps.max_src_h offset");
+GHCI_STATIC_ASSERT(offsetof(GhciDisplayPlaneCaps, max_dst_w) == 0x0C, "GhciDisplayPlaneCaps.max_dst_w offset");
+GHCI_STATIC_ASSERT(offsetof(GhciDisplayPlaneCaps, max_dst_h) == 0x0E, "GhciDisplayPlaneCaps.max_dst_h offset");
+GHCI_STATIC_ASSERT(offsetof(GhciDisplayPlaneCaps, max_up_q8) == 0x10, "GhciDisplayPlaneCaps.max_up_q8 offset");
+GHCI_STATIC_ASSERT(offsetof(GhciDisplayPlaneCaps, max_down_q8) == 0x12, "GhciDisplayPlaneCaps.max_down_q8 offset");
+GHCI_STATIC_ASSERT(offsetof(GhciDisplayPlaneCaps, scale_clock_khz) == 0x14, "GhciDisplayPlaneCaps.scale_clock_khz offset");
+GHCI_STATIC_ASSERT(offsetof(GhciDisplayPlaneCaps, max_fetch_vram_mib_s) == 0x18, "GhciDisplayPlaneCaps.max_fetch_vram_mib_s offset");
+GHCI_STATIC_ASSERT(offsetof(GhciDisplayPlaneCaps, max_fetch_host_mib_s) == 0x1C, "GhciDisplayPlaneCaps.max_fetch_host_mib_s offset");
+GHCI_STATIC_ASSERT(offsetof(GhciDisplayPlaneCaps, formats) == 0x20, "GhciDisplayPlaneCaps.formats offset");
+GHCI_STATIC_ASSERT(offsetof(GhciDisplayPlaneCaps, colour_flags) == 0x28, "GhciDisplayPlaneCaps.colour_flags offset");
+GHCI_STATIC_ASSERT(offsetof(GhciDisplayPlaneCaps, layout_flags) == 0x2C, "GhciDisplayPlaneCaps.layout_flags offset");
+GHCI_STATIC_ASSERT(offsetof(GhciDisplayPlaneCaps, reserved) == 0x30, "GhciDisplayPlaneCaps.reserved offset");
+GHCI_STATIC_ASSERT(sizeof(GhciDisplayModesHeader) == 64, "GhciDisplayModesHeader must be 64 bytes");
+GHCI_STATIC_ASSERT(sizeof(GhciDisplayEventRecord) == 32, "GhciDisplayEventRecord must be 32 bytes");
+GHCI_STATIC_ASSERT(sizeof(GhciDisplayI2cBufHeader) == 4, "GhciDisplayI2cBufHeader must be 4 bytes");
+GHCI_STATIC_ASSERT(sizeof(GhciFlipRecord) == 16, "GhciFlipRecord must be 16 bytes");
+GHCI_STATIC_ASSERT(sizeof(GhciCmdDispSet) == 24, "GhciCmdDispSet must be 24 bytes");
+GHCI_STATIC_ASSERT(sizeof(GhciCmdFlip) == 40, "GhciCmdFlip must be 40 bytes");
+GHCI_STATIC_ASSERT(sizeof(GhciCmdDispSetMode) == 32, "GhciCmdDispSetMode must be 32 bytes");
+GHCI_STATIC_ASSERT(sizeof(GhciCmdDispQueryState) == 36, "GhciCmdDispQueryState must be 36 bytes");
+GHCI_STATIC_ASSERT(sizeof(GhciCmdDispSetCursor) == 16, "GhciCmdDispSetCursor must be 16 bytes");
+GHCI_STATIC_ASSERT(sizeof(GhciCmdDispQueryModes) == 36, "GhciCmdDispQueryModes must be 36 bytes");
+GHCI_STATIC_ASSERT(sizeof(GhciCmdDispEventSetup) == 28, "GhciCmdDispEventSetup must be 28 bytes");
+GHCI_STATIC_ASSERT(sizeof(GhciCmdDispI2cXfer) == 40, "GhciCmdDispI2cXfer must be 40 bytes");
+GHCI_STATIC_ASSERT(sizeof(GhciCmdDispCommit) == 96, "GhciCmdDispCommit must be 96 bytes");
+GHCI_STATIC_ASSERT(offsetof(GhciCmdDispCommit, header) == 0x00, "GhciCmdDispCommit.header offset");
+GHCI_STATIC_ASSERT(offsetof(GhciCmdDispCommit, display_id) == 0x04, "GhciCmdDispCommit.display_id offset");
+GHCI_STATIC_ASSERT(offsetof(GhciCmdDispCommit, flags) == 0x08, "GhciCmdDispCommit.flags offset");
+GHCI_STATIC_ASSERT(offsetof(GhciCmdDispCommit, value) == 0x0C, "GhciCmdDispCommit.value offset");
+GHCI_STATIC_ASSERT(offsetof(GhciCmdDispCommit, record_pa_lo) == 0x10, "GhciCmdDispCommit.record_pa_lo offset");
+GHCI_STATIC_ASSERT(offsetof(GhciCmdDispCommit, record_pa_hi) == 0x14, "GhciCmdDispCommit.record_pa_hi offset");
+GHCI_STATIC_ASSERT(offsetof(GhciCmdDispCommit, primary_base_lo) == 0x18, "GhciCmdDispCommit.primary_base_lo offset");
+GHCI_STATIC_ASSERT(offsetof(GhciCmdDispCommit, primary_base_hi) == 0x1C, "GhciCmdDispCommit.primary_base_hi offset");
+GHCI_STATIC_ASSERT(offsetof(GhciCmdDispCommit, primary_stride_bytes) == 0x20, "GhciCmdDispCommit.primary_stride_bytes offset");
+GHCI_STATIC_ASSERT(offsetof(GhciCmdDispCommit, primary_format) == 0x24, "GhciCmdDispCommit.primary_format offset");
+GHCI_STATIC_ASSERT(offsetof(GhciCmdDispCommit, luma_base_lo) == 0x28, "GhciCmdDispCommit.luma_base_lo offset");
+GHCI_STATIC_ASSERT(offsetof(GhciCmdDispCommit, luma_base_hi) == 0x2C, "GhciCmdDispCommit.luma_base_hi offset");
+GHCI_STATIC_ASSERT(offsetof(GhciCmdDispCommit, chroma_base_lo) == 0x30, "GhciCmdDispCommit.chroma_base_lo offset");
+GHCI_STATIC_ASSERT(offsetof(GhciCmdDispCommit, chroma_base_hi) == 0x34, "GhciCmdDispCommit.chroma_base_hi offset");
+GHCI_STATIC_ASSERT(offsetof(GhciCmdDispCommit, luma_stride_bytes) == 0x38, "GhciCmdDispCommit.luma_stride_bytes offset");
+GHCI_STATIC_ASSERT(offsetof(GhciCmdDispCommit, chroma_stride_bytes) == 0x3C, "GhciCmdDispCommit.chroma_stride_bytes offset");
+GHCI_STATIC_ASSERT(offsetof(GhciCmdDispCommit, video_format) == 0x40, "GhciCmdDispCommit.video_format offset");
+GHCI_STATIC_ASSERT(offsetof(GhciCmdDispCommit, src_pos) == 0x44, "GhciCmdDispCommit.src_pos offset");
+GHCI_STATIC_ASSERT(offsetof(GhciCmdDispCommit, src_size) == 0x48, "GhciCmdDispCommit.src_size offset");
+GHCI_STATIC_ASSERT(offsetof(GhciCmdDispCommit, dst_pos) == 0x4C, "GhciCmdDispCommit.dst_pos offset");
+GHCI_STATIC_ASSERT(offsetof(GhciCmdDispCommit, dst_size) == 0x50, "GhciCmdDispCommit.dst_size offset");
+GHCI_STATIC_ASSERT(offsetof(GhciCmdDispCommit, reserved) == 0x54, "GhciCmdDispCommit.reserved offset");
+GHCI_STATIC_ASSERT(sizeof(GhciCmdDispQueryPlanes) == 36, "GhciCmdDispQueryPlanes must be 36 bytes");
+GHCI_STATIC_ASSERT(offsetof(GhciCmdDispQueryPlanes, header) == 0x00, "GhciCmdDispQueryPlanes.header offset");
+GHCI_STATIC_ASSERT(offsetof(GhciCmdDispQueryPlanes, display_id) == 0x04, "GhciCmdDispQueryPlanes.display_id offset");
+GHCI_STATIC_ASSERT(offsetof(GhciCmdDispQueryPlanes, dst_pa_lo) == 0x08, "GhciCmdDispQueryPlanes.dst_pa_lo offset");
+GHCI_STATIC_ASSERT(offsetof(GhciCmdDispQueryPlanes, dst_pa_hi) == 0x0C, "GhciCmdDispQueryPlanes.dst_pa_hi offset");
+GHCI_STATIC_ASSERT(offsetof(GhciCmdDispQueryPlanes, dst_bytes) == 0x10, "GhciCmdDispQueryPlanes.dst_bytes offset");
+GHCI_STATIC_ASSERT(offsetof(GhciCmdDispQueryPlanes, comp_pa_lo) == 0x14, "GhciCmdDispQueryPlanes.comp_pa_lo offset");
+GHCI_STATIC_ASSERT(offsetof(GhciCmdDispQueryPlanes, comp_pa_hi) == 0x18, "GhciCmdDispQueryPlanes.comp_pa_hi offset");
+GHCI_STATIC_ASSERT(offsetof(GhciCmdDispQueryPlanes, comp_val_lo) == 0x1C, "GhciCmdDispQueryPlanes.comp_val_lo offset");
+GHCI_STATIC_ASSERT(offsetof(GhciCmdDispQueryPlanes, comp_val_hi) == 0x20, "GhciCmdDispQueryPlanes.comp_val_hi offset");
+GHCI_STATIC_ASSERT(sizeof(GhciCmdDispatchBase) == 28, "GhciCmdDispatchBase must be 28 bytes");
+GHCI_STATIC_ASSERT(sizeof(GhciCmdBarrier2) == 40, "GhciCmdBarrier2 must be 40 bytes");
+GHCI_STATIC_ASSERT(sizeof(GhciYcbcrConversionDesc) == 64, "GhciYcbcrConversionDesc must be 64 bytes");
+#ifndef FW_LINE_BYTES
+GHCI_STATIC_ASSERT(sizeof(GhciDepthStencilResolveDesc) == 16, "GhciDepthStencilResolveDesc must be 16 bytes");
+GHCI_STATIC_ASSERT(sizeof(GhciRenderPassDescExt) == 256, "GhciRenderPassDescExt must be 256 bytes");
+#endif
+#undef GHCI_STATIC_ASSERT
 #endif
 
 
