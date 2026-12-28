@@ -1602,6 +1602,15 @@ test_v003_dynamic_states_and_pso(void)
 	host_raw(0u, v003_hdr(GHCI_CMD_SET_SCISSOR, 13u, 0u | (2u << 4) | GHCI_VP_FLAG_SET_COUNT), sc, 12u);
 	host_check(host_fault_count == 0u && ((host_state[GHCI_S_VP_SC_CNT] >> 8) & 0xFFu) == 3u &&
 		   host_scissors[2][0] == ((40u << 16) | 20u), "SET_SCISSOR multi-slot + SET_COUNT OK");
+	/* A width or height whose edge would pass 2^32 reaches beyond every target. */
+	sc[0] = 1u;
+	sc[1] = 2u;
+	sc[2] = 0xFFFFFFFFu;
+	sc[3] = 0xFFFFFFFEu;
+	host_fault_clear();
+	host_raw(0u, v003_hdr(GHCI_CMD_SET_SCISSOR, 5u, 0u), sc, 4u);
+	host_check(host_fault_count == 0u && host_scissors[0][0] == ((2u << 16) | 1u) &&
+		   host_scissors[0][1] == 0xFFFFFFFFu, "SET_SCISSOR edges do not wrap");
 
 	/* 0x04 LINE_WIDTH clamping: NaN -> 1.0f, 0.5f -> 1.0f, 20.0f -> 15.9375f */
 	ds[0] = GHCI_DYNAMIC_STATE_LINE_WIDTH; ds[1] = 0x7FC00000u; ds[2] = ds[3] = ds[4] = 0u;
