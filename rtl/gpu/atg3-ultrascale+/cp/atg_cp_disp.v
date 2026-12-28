@@ -641,10 +641,13 @@ module atg_cp_disp #(
 
 	reg [2:0]  cq_head, cq_tail;
 	reg [3:0]  cq_count;
+	reg        cq_has_space_r;
 	reg [2:0]  pq_head, pq_tail;
 	reg [3:0]  pq_count;
+	reg        pq_has_space_r;
 	reg [2:0]  rq_head, rq_tail;
 	reg [3:0]  rq_count;
+	reg        rq_has_space_r;
 	(* ram_style = "distributed" *) reg [207:0] rq_ram [0:7];
 
 `ifdef SYNTH_KINTEX_ULTRASCALE
@@ -754,12 +757,13 @@ module atg_cp_disp #(
 	wire [2:0]   rq_did_h      = rq_head_entry[207:205];
 
 	reg [6:0] enq_seq;
+	/* Registered queue-space flags keep enqueue ready and wait shallow. */
+	wire enq_space_ok = (HAS_CURSOR != 0) ?
+		(enq_is_ctl ? cq_has_space_r : (enq_is_pri ? pq_has_space_r : rq_has_space_r)) :
+		(enq_is_ctl ? cq_has_space_r : pq_has_space_r);
 	wire do_enq = disp_enq_valid && disp_enq_ready;
-	assign disp_enq_ready = disp_settled && !disp_reset_wait && (
-		enq_is_ctl ? (cq_count < DSQ_DEPTH) :
-		enq_is_pri ? (pq_count < DSQ_DEPTH) :
-		             (rq_count < 4'd8));
-	assign disp_wait = disp_enq_valid && !disp_enq_ready;
+	assign disp_enq_ready = disp_settled && !disp_reset_wait && enq_space_ok;
+	assign disp_wait = disp_enq_valid && !(disp_settled && !disp_reset_wait && enq_space_ok);
 
 	/* ------------------------------------------------ Live Display & Event State (per DC) */
 	reg [2:0]  cur_disp_id, ctrl_act_did, pri_dc_did, cur_dc_did;
@@ -1539,6 +1543,13 @@ module atg_cp_disp #(
 	wire pop_rq = (st_idle_cmd_base && !ctrl_head_go && !pri_head_go && cur_head_go) ||
 		((st == ST_RST_SCAN) && !(ctrl_busy && !ctrl_i2c_started) && (cq_count == 4'd0) && (pq_count == 4'd0) && (rq_count != 4'd0));
 
+	wire [3:0] cq_count_n = ((do_enq && enq_is_ctl) && !pop_cq) ? fn_inc4(cq_count) :
+		(!(do_enq && enq_is_ctl) && pop_cq) ? fn_dec4(cq_count) : cq_count;
+	wire [3:0] pq_count_n = ((do_enq && enq_is_pri) && !pop_pq) ? fn_inc4(pq_count) :
+		(!(do_enq && enq_is_pri) && pop_pq) ? fn_dec4(pq_count) : pq_count;
+	wire [3:0] rq_count_n = ((do_enq && enq_is_cur) && !pop_rq) ? fn_inc4(rq_count) :
+		(!(do_enq && enq_is_cur) && pop_rq) ? fn_dec4(rq_count) : rq_count;
+
 `ifdef SYNTH_KINTEX_ULTRASCALE
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
@@ -1735,9 +1746,9 @@ module atg_cp_disp #(
 			disp_irq <= 1'b0;
 			disp_takeover <= 1'b0;
 
-			cq_head <= 3'd0; cq_tail <= 3'd0; cq_count <= 4'd0;
-			pq_head <= 3'd0; pq_tail <= 3'd0; pq_count <= 4'd0;
-			rq_head <= 3'd0; rq_tail <= 3'd0; rq_count <= 4'd0;
+			cq_head <= 3'd0; cq_tail <= 3'd0; cq_count <= 4'd0; cq_has_space_r <= 1'b1;
+			pq_head <= 3'd0; pq_tail <= 3'd0; pq_count <= 4'd0; pq_has_space_r <= 1'b1;
+			rq_head <= 3'd0; rq_tail <= 3'd0; rq_count <= 4'd0; rq_has_space_r <= 1'b1;
 			enq_seq <= 7'd0;
 
 			for (di = 0; di < NUM_DC; di = di + 1) begin
@@ -3724,20 +3735,16 @@ module atg_cp_disp #(
 				cq_tail <= fn_inc_dsq(cq_tail);
 			if (pop_cq)
 				cq_head <= fn_inc_dsq(cq_head);
-			if ((do_enq && enq_is_ctl) && !pop_cq)
-				cq_count <= fn_inc4(cq_count);
-			else if (!(do_enq && enq_is_ctl) && pop_cq)
-				cq_count <= fn_dec4(cq_count);
+			cq_count <= cq_count_n;
+			cq_has_space_r <= (cq_count_n < DSQ_DEPTH);
 
 			/* Primary queue */
 			if (do_enq && enq_is_pri)
 				pq_tail <= fn_inc_dsq(pq_tail);
 			if (pop_pq)
 				pq_head <= fn_inc_dsq(pq_head);
-			if ((do_enq && enq_is_pri) && !pop_pq)
-				pq_count <= fn_inc4(pq_count);
-			else if (!(do_enq && enq_is_pri) && pop_pq)
-				pq_count <= fn_dec4(pq_count);
+			pq_count <= pq_count_n;
+			pq_has_space_r <= (pq_count_n < DSQ_DEPTH);
 
 			/* Cursor queue: without the cursor plane its pointers stay 0, so it and
 			 * the states that serve it are constant and trimmed. */
@@ -3746,10 +3753,8 @@ module atg_cp_disp #(
 					rq_tail <= fn_inc3(rq_tail);
 				if (pop_rq)
 					rq_head <= fn_inc3(rq_head);
-				if ((do_enq && enq_is_cur) && !pop_rq)
-					rq_count <= fn_inc4(rq_count);
-				else if (!(do_enq && enq_is_cur) && pop_rq)
-					rq_count <= fn_dec4(rq_count);
+				rq_count <= rq_count_n;
+				rq_has_space_r <= (rq_count_n < 4'd8);
 			end
 		end
 	end
@@ -4037,7 +4042,7 @@ module atg_cp_disp #(
 		ev_slot_co_unused, qm_blk_co_unused, disp_hdr[15:8], cur_d_rdata[31:29], cur_d_rdata[15:8],
 		pq_epoch_diff[30:0], lb_rdata[319:224], m_tbl0[223:192], m_tbl1[223:192],
 		set_next_flags[7:3], prot_chk_ready, prot_chk_hit,
-		cur_ev_latch_hotplug, cur_ev_ring_en, unused_ku_disp};
+		cur_ev_latch_hotplug, cur_ev_ring_en, rq_has_space_r, rq_count_n, unused_ku_disp};
 `else
 	wire unused_ok = &{1'b0, lc_state, seq_tag, aperture_base, aperture_limit, LOCAL_BASE, LOCAL_BYTES,
 		dc_pending, rsp_write, rsp_tag, amb_add_co_unused, pq_epoch_bo_unused, ev_seq_co_hi_unused,
@@ -4046,7 +4051,7 @@ module atg_cp_disp #(
 		pq_epoch_diff[30:0], lb_rdata[319:224], m_tbl0[223:192], m_tbl1[223:192],
 		comp_lat_pa[63:32], rec_pa_lat[63:32], rst_aux_pa[63:32], ctrl_act_hflags,
 		ctrl_act_arg1[31:16], set_next_flags[7:3], prot_chk_ready, prot_chk_hit,
-		cur_ev_latch_hotplug, cur_ev_ring_en};
+		cur_ev_latch_hotplug, cur_ev_ring_en, rq_has_space_r, rq_count_n};
 `endif
 
 	/* FIXED_VGA needs the shape it was cut for: 64-byte lines, one plane, no
