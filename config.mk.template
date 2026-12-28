@@ -238,7 +238,7 @@ CONFIG_MC_ENABLE_PROT                ?= 0
 CONFIG_MC_L2_CACHE_KB                ?= 64
 
 # CONFIG_MC_L2_WAYS: Associativity of the L2 cache. Values: 4, 16.
-CONFIG_MC_L2_WAYS                    ?= 8
+CONFIG_MC_L2_WAYS                    ?= 4
 
 # CONFIG_DC_NUM: Number of display controllers. Values: 1, 2, 3, 4, 5, 6, 7.
 #   No implementation yet: 2, 3, 4, 5, 6, 7.

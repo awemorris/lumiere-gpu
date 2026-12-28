@@ -150,7 +150,7 @@ Build parameters are defined in `config/*.mk` (base presets in `config/base/*.mk
 | `CONFIG_FMT_ENABLE_STENCIL8` | `CFG_FMT_ENABLE_STENCIL8` | `ROP_ENABLE_STENCIL8` | `0, 1` | `0` | `S8_UINT` (`0x73`). Needs `ROP_STENCIL` and `GHCI_MINOR == 1`. A tree without the circuit stops the elaboration at `1`. |
 | `CONFIG_ROP_STENCIL` | `CFG_ROP_STENCIL` | `ROP_STENCIL` | `0, 1` | `1` (`0` for `asic`) | Stencil test and stencil writes. The board tops pass `ROP_STENCIL = 1`, `atg_top` alone has `0`, and nothing in `rtl/` reads `CFG_ROP_STENCIL`, so only the default can be chosen. |
 | `CONFIG_ROP_ENABLE_FBLEND` / `PACK` | `CFG_ROP_ENABLE_FBLEND` / `PACK` | `HAS_ROP_FBLEND`, `HAS_ROP_PACK` | `0, 1` | `1` / `1` | Float blend & Path 2 integer/float packing. |
-| `CONFIG_ROP_DUAL_SOURCE` / `LOGICOP` | `CFG_ROP_*` | `ROP_DUAL_SOURCE`, `ROP_ENABLE_LOGICOP` | `0, 1` | `0/0` | `ROP_FAST_CLEAR` is a parameter of `atg_top` without a `CONFIG_*` name; `atg_cp_caps` hardcodes `EXT_CAP_FEATURE[10]` (`FAST_CLEAR`) to `0`. |
+| `CONFIG_ROP_DUAL_SOURCE` / `LOGICOP` | `CFG_ROP_*` | `ROP_DUAL_SOURCE`, `ROP_ENABLE_LOGICOP` | `0, 1` | `0/0` | `atg_cp_caps` hardcodes `EXT_CAP_FEATURE[10]` (`FAST_CLEAR`) to `0`. |
 | `CONFIG_ROP_MRT_COUNT` | `CFG_ROP_MRT_COUNT` | `MRT_COUNT` | `1..8` | `1` | Simultaneous MRTs (`>= 4` for `CAP_VK13_PROFILE`). |
 | `CONFIG_BLT_ENABLE_SCALE/BLEND/TILE` | `CFG_BLT_ENABLE_*` | `BLT_SCALE`, `BLT_BLEND`, `BLT_TILE` | `0, 1` | `1/1/1` | Blitter blend-over, 4x4 tile/untile (`BLT_SCALE` enables CP firmware scaled `CMD_BLIT` and `EXT_CAP_FEATURE[31]`). |
 
@@ -164,7 +164,7 @@ Build parameters are defined in `config/*.mk` (base presets in `config/base/*.mk
 | `CONFIG_CP_ENABLE_SECONDARY_RING` | `CFG_CP_ENABLE_SECONDARY_RING` | `HAS_SECONDARY_RING` | `0, 1` | `0` | Secondary command buffer ring (`HAS_CPU = 1`). |
 | `CONFIG_MC_ENABLE_PROT` | `CFG_MC_ENABLE_PROT` | `HAS_PROT` | `0, 1` | `0` (`1` menuconfig) | Active only when `PROT = HAS_PROT && HAS_CPU && !HAS_HW_WALKER && (LOCAL_BYTES == 0)` (`CAP_PROT` uses this same expression; UMA-only). |
 | — | — | `PROT_SLOTS`, `PROT_GRANTS`/`GIDX_W`, `PROT_PLB`/`PLB_W` | `31`, `8,64`/`3,6`, `4,16`/`2,4` | `31`, `8`/`3`, `4`/`2` | `PROT` table slots, Grant CAM entries, PLB lines. |
-| `CONFIG_MC_L2_CACHE_KB` / `WAYS` | `CFG_MC_L2_CACHE_KB` / `WAYS` | `HAS_L2`, `L2_WAYS`, `L2_SET_W` | `0,4,8,16,32,64,128,256` / `4, 16` | `64` / `8` (`16` for `atg_top` alone) | Shared L2 cache (`atg_mc_l2` implements 4-way and 16-way Tree-PLRU; `2` and `8` are unsupported). `L2_SET_W = clog2(KB * 1024 / (LINE_BYTES * L2_WAYS))`. |
+| `CONFIG_MC_L2_CACHE_KB` / `WAYS` | `CFG_MC_L2_CACHE_KB` / `WAYS` | `HAS_L2`, `L2_WAYS`, `L2_SET_W` | `0,4,8,16,32,64,128,256` / `4, 16` | `64` / `4` (`16` for `atg_top` alone) | Shared L2 cache (`atg_mc_l2` implements 4-way and 16-way Tree-PLRU; `2` and `8` are unsupported). `L2_SET_W = clog2(KB * 1024 / (LINE_BYTES * L2_WAYS))`. |
 | `CONFIG_DC_MODE` | `CFG_DC_MODE` | `DC_MODE` | `FIXED_640x480` (`0`), `FIXED_1280x720` (`1`), `FIXED_1920x1080` (`2`), `FREE_1280x720` (`3`), `FREE_1920x1080` (`4`) | `FIXED_640x480` (`FREE_1920x1080` for `asic`) | Display modes (§5.9). |
 | `CONFIG_DC_CURSOR` | `CFG_DC_CURSOR` | `DC_CURSOR` | `NONE` (`0`), `1BIT` (`1`), `ALPHA` (`2`) | `1BIT` (`ALPHA` for `asic`) | Cursor (`plane 1`): `1BIT` = `CAP_DISP_CURSOR_MONO`, `ALPHA` = `HAS_CURSOR` (BGRA8). |
 | `CONFIG_DC_LANES` | `CFG_DC_LANES` | `DC_LANES` | `0, 1` | `1` | NV12 video underlay (`CAP_DISP_UNDERLAY`). Needs `NUM_DC = 1`. |

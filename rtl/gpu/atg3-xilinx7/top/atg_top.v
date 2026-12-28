@@ -517,7 +517,7 @@ module atg_top #(
 	parameter L2_WAYS = `ifdef CFG_MC_L2_WAYS `CFG_MC_L2_WAYS `else 16 `endif,
 `ifdef CFG_MC_L2_CACHE_KB
 	parameter L2_SET_W = (`CFG_MC_L2_CACHE_KB != 0) ?
-		$clog2((((`CFG_MC_L2_CACHE_KB != 0 ? `CFG_MC_L2_CACHE_KB : 16) * 1024) / (LINE_BYTES * (`ifdef CFG_MC_L2_WAYS `CFG_MC_L2_WAYS `else 8 `endif)))) : 8
+		$clog2((((`CFG_MC_L2_CACHE_KB != 0 ? `CFG_MC_L2_CACHE_KB : 16) * 1024) / (LINE_BYTES * (`ifdef CFG_MC_L2_WAYS `CFG_MC_L2_WAYS `else 4 `endif)))) : 8
 `else
 	parameter L2_SET_W = 8
 `endif

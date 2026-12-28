@@ -382,7 +382,7 @@ OPTIONS = [
            kind="size", cfg="CFG_MC_L2_CACHE_KB", form="value",
            param="L2_SET_W"),
     choice("CONFIG_MC_L2_WAYS", "cp", "Shared L2 ways",
-           "Associativity of the L2 cache.", ["4", "16"], "8", kind="size",
+           "Associativity of the L2 cache.", ["4", "16"], "4", kind="size",
            cfg="CFG_MC_L2_WAYS", form="value", param="L2_WAYS"),
     choice("CONFIG_DC_NUM", "cp", "Display controllers",
            "Number of display controllers.",
@@ -573,8 +573,6 @@ def _known(check, note, **fields):
 # passes them and fails when one is no longer found, so that it is removed here.
 KNOWN = [
     # Values and combinations that the configurations of the tree have.
-    _known("value", "atg_mc_l2 has 4 and 16 ways only",
-           key="CONFIG_MC_L2_WAYS", value="8"),
     _known("value", "atg_mc_l2 has 4 and 16 ways only",
            key="CONFIG_MC_L2_WAYS", value="2"),
     _known("value", "the ASIC configurations name a board the Makefile does "
