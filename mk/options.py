@@ -605,9 +605,24 @@ KNOWN = [
            "header names it", word=18, bit=27),
     _known("cap-missing", "the specification defines it; no tree and no C "
            "header names it", word=18, bit=28),
-    # spec/atg3.md section 2.
-    _known("spec", "the display rows name the option that CONFIG_DC_CURSOR "
-           "replaced", key="CONFIG_DC_ENABLE_CURSOR"),
+    _known("cap-missing", "the specification defines it; no tree and no C "
+           "header names it", word=18, bit=29),
+    _known("cap-missing", "the specification defines it; no tree and no C "
+           "header names it", word=18, bit=30),
+    # spec/atg3.md section 2: the display rows describe circuits that do not
+    # exist yet.
+    _known("spec-param", "the trees take DC_FIXED_VGA from the board and "
+           "have no DC_MODE", key="CONFIG_DC_MODE"),
+    _known("spec-default", "only the XCKU5P board sets a fixed mode",
+           key="CONFIG_DC_MODE"),
+    _known("spec-macro", "the trees read CFG_DC_ENABLE_CURSOR",
+           key="CONFIG_DC_CURSOR"),
+    _known("spec-param", "the trees have DC_HAS_CURSOR, not DC_CURSOR",
+           key="CONFIG_DC_CURSOR"),
+    _known("spec-default", "no tree has the 1BIT cursor",
+           key="CONFIG_DC_CURSOR"),
+    _known("spec-default", "no tree has the underlay lane",
+           key="CONFIG_DC_LANES"),
 ]
 
 

@@ -502,8 +502,9 @@ class Checker:
                 if macro and not any(
                         fnmatch.fnmatch(macro, m)
                         or macro.endswith("_" + m) for m in macros):
-                    self.error("%s: %s is written as %s" % (where, name,
-                                                            macro))
+                    self.differ("%s: %s is written as %s" % (where, name,
+                                                             macro),
+                                "spec-macro", key=name)
                 if not catalog:
                     for column, values in zip((3, 4), presets):
                         found = re.findall(r"`([^`]+)`",
