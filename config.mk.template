@@ -1,262 +1,369 @@
 # ==============================================================================
-# Lumiere GPU (ATG1) Build Configuration Template
+# Lumiere GPU Build Configuration Template
 # Copyright (C) 2026 Awe Morris
 # SPDX-License-Identifier: Zlib
 # ==============================================================================
-# Copy this file to `config.mk` and customize it for your target board,
-# simulation parameters, or FPGA resource budget.
-# `include/atg_config.vh` is generated from `config.mk`, or from the
-# configuration named with `CFG=`; it is never generated from this file.
+# Generated from mk/options.py by `python3 mk/options.py --write-template`;
+# edit the table, not this file.
+#
+# Copy this file to `config.mk` and change it for your board and FPGA
+# budget, or use `make menuconfig`.  `include/atg_config.vh` is generated
+# from `config.mk`, or from the configuration named with `CFG=`; it is
+# never generated from this file.  A commented line shows a default that
+# follows another option.
 # ==============================================================================
 
-# Target Board Preset: kc705, zcu106, minimal_sim
-TARGET_PRESET            ?= kc705
+# ------------------------------------------------------------------------------
+# 0. Platform & Top Architecture
+# ------------------------------------------------------------------------------
 
-# Target Platform Architecture:
-#   fpga : Flat crossbar interconnect (CONFIG_USE_NOC_FABRIC=0, CONFIG_NSU in {1, 2})
-#   asic : Unified 2D Fat-Tree NoC (CONFIG_USE_NOC_FABRIC=1, CONFIG_NSU in 1..128)
-CONFIG_TARGET_PLATFORM   ?= fpga
-CONFIG_USE_NOC_FABRIC    ?= 0
-CONFIG_NSU               ?= 1
+# TARGET_PRESET: Board directory the FPGA builds use (BOARD). Values: xcku5p,
+#   zcu106.
+TARGET_PRESET                        ?= xcku5p
 
-# Functional Blocks (1: Enabled, 0: Omitted / Compute-only)
-CONFIG_HAS_VF            ?= 1
-CONFIG_HAS_RX            ?= 1
-CONFIG_HAS_TU            ?= 1
-CONFIG_HAS_ROP           ?= 1
-CONFIG_HAS_DISP          ?= 1
+# CONFIG_TARGET_PLATFORM: fpga: FPGA build (at most 2 shader units). asic:
+#   ASIC build with the fat-tree fabric. Values: fpga, asic.
+CONFIG_TARGET_PLATFORM               ?= fpga
+
+# CONFIG_USE_NOC_FABRIC: 1: fat-tree NoC routers with repeaters. 0: flat
+#   crossbar. More than 2 shader units always use the fabric.
+# CONFIG_USE_NOC_FABRIC              ?= $(if $(filter asic,$(CONFIG_TARGET_PLATFORM)),1,0)
+
+# CONFIG_NSU: Number of shader units; 0 for a display-only GPU. An FPGA build
+#   takes up to 2. Values: 0, 1, 2, 4, 8, 16, 32, 64, 128.
+CONFIG_NSU                           ?= 1
+
+# CONFIG_HAS_VF: Vertex fetch unit (0 for a compute-only GPU).
+CONFIG_HAS_VF                        ?= 1
+
+# CONFIG_HAS_RX: Rasterizer (0 for a compute-only GPU).
+CONFIG_HAS_RX                        ?= 1
+
+# CONFIG_HAS_TU: Texture unit (0 for a compute-only GPU).
+CONFIG_HAS_TU                        ?= 1
+
+# CONFIG_HAS_ROP: Color, depth and stencil output (0 for a compute-only GPU).
+CONFIG_HAS_ROP                       ?= 1
+
+# CONFIG_HAS_DISP: Display controller and its command processor engine.
+CONFIG_HAS_DISP                      ?= 1
 
 # ------------------------------------------------------------------------------
-# 1. Shader Unit (SU) Scaling & Capabilities
+# 1. Shader Unit (SU)
 # ------------------------------------------------------------------------------
-# CONFIG_SU_NPHYS: Number of physical SIMD execution lanes per SU.
-#   Logical warp width is fixed at 32 threads.
-#   Execution latency per instruction is 32 / NPHYS cycles:
-#     32 : 1 cycle/inst  (High-end FPGA, Kintex UltraScale+, Virtex-7)
-#     16 : 2 cycles/inst (Mid-range FPGA, Kintex-7 325T, Zynq-7030)
-#      8 : 4 cycles/inst (Default standard configuration, Kintex-7 KC705, Artix-7 100T)
-#      4 : 8 cycles/inst (Entry-level FPGA, Artix-7 50T, Gowin GW2A-55)
-CONFIG_SU_NPHYS          ?= 8
 
-# CONFIG_SU_NWARPS: Maximum concurrent resident warp slots (2, 4, 8). Default: 4.
-CONFIG_SU_NWARPS         ?= 4
+# CONFIG_SU_NPHYS: Execution lanes of a shader unit; an instruction of a
+#   32-thread warp takes 32 / lanes cycles. Values: 4, 8, 16, 32.
+CONFIG_SU_NPHYS                      ?= 8
 
-# CONFIG_SU_NREGS: General purpose registers (GPRs) allocated per thread (32 or 64). Default: 32.
-CONFIG_SU_NREGS          ?= 32
+# CONFIG_SU_NWARPS: Warps resident in a shader unit. Values: 2, 4, 8.
+CONFIG_SU_NWARPS                     ?= 4
 
-# CONFIG_SU_ENABLE_FP16: Packed FP16x2 arithmetic support (1: Enabled, 0: Disabled).
-#   Provides 2x compute throughput for half-precision floating-point.
-CONFIG_SU_ENABLE_FP16    ?= 1
+# CONFIG_SU_NREGS: 32-bit general registers of a thread. Values: 32, 64.
+CONFIG_SU_NREGS                      ?= 32
 
-# CONFIG_SU_ENABLE_SUBGROUP: Intra-warp communication instructions (shfl, vote, ballot).
-#   1: Enabled (Vulkan subgroup support), 0: Disabled.
-CONFIG_SU_ENABLE_SUBGROUP ?= 1
+# CONFIG_SU_ENABLE_FP16: Packed FP16x2 instructions.
+CONFIG_SU_ENABLE_FP16                ?= 1
 
-# CONFIG_SU_ENABLE_SFU: Special Function Unit for transcendental math (rcp, rsq, sin, cos).
-#   1: Hardware SFU, 0: Software emulation / trap.
-CONFIG_SU_ENABLE_SFU     ?= 1
+# CONFIG_SU_ENABLE_SUBGROUP: Shuffle, vote and ballot instructions.
+CONFIG_SU_ENABLE_SUBGROUP            ?= 1
 
-# CONFIG_SU_LDS_KB: Workgroup Local Data Share (shared memory) size in KB: 0, 1, 2, 4, 16. Default: 4.
-CONFIG_SU_LDS_KB         ?= 4
+# CONFIG_SU_ENABLE_SFU: Reciprocal, square root and transcendental functions.
+#   GHCI needs it.
+CONFIG_SU_ENABLE_SFU                 ?= 1
 
-# CONFIG_SU_ENABLE_MESH: VK_EXT_mesh_shader capability (Task & Mesh Shaders).
-#   1: Enabled, 0: Disabled.
-CONFIG_SU_ENABLE_MESH    ?= 0
+# CONFIG_SU_LDS_KB: Workgroup shared memory of a shader unit. Values: 0, 1, 2,
+#   4, 16.
+CONFIG_SU_LDS_KB                     ?= 4
+
+# CONFIG_SU_ENABLE_MESH: Task and mesh shader stages.
+CONFIG_SU_ENABLE_MESH                ?= 0
 
 # ------------------------------------------------------------------------------
-# 2. Rasterizer (RX) Configuration
+# 2. Rasterizer (RX)
 # ------------------------------------------------------------------------------
-# CONFIG_RX_ENABLE_MSAA: Multisample Anti-Aliasing support.
-#   1: Enabled (2x/4x sample generation), 0: 1x sampling only.
-CONFIG_RX_ENABLE_MSAA    ?= 1
 
-# CONFIG_RX_MSAA_SAMPLES: Maximum MSAA sample count when MSAA is enabled (2 or 4). Default: 4.
-CONFIG_RX_MSAA_SAMPLES   ?= 4
+# CONFIG_RX_ENABLE_MSAA: Multisample rasterization.
+CONFIG_RX_ENABLE_MSAA                ?= 1
 
-# CONFIG_RX_ENABLE_EARLY_Z: Hierarchical Hi-Z occlusion culling RAM.
-#   1: Early-Z active (saves shader work), 0: Late-Z only (reduces BRAM usage).
-CONFIG_RX_ENABLE_EARLY_Z ?= 1
+# CONFIG_RX_MSAA_SAMPLES: Samples evaluated in parallel; only 4 reports
+#   multisampling. Values: 1, 2, 4.
+CONFIG_RX_MSAA_SAMPLES               ?= 4
 
-# CONFIG_RX_COARSE_SCAN: Two-level hierarchical tile scanning.
-#   1: Coarse 8x8 / 4x4 tile traversal before fine scan, 0: Direct fine bounding-box scan.
-CONFIG_RX_COARSE_SCAN    ?= 1
+# CONFIG_RX_ENABLE_EARLY_Z: Hierarchical depth table of the scan; the scan
+#   does not cull with it.
+CONFIG_RX_ENABLE_EARLY_Z             ?= 1
 
-# CONFIG_RX_ENABLE_CPOLY: Dedicated hardware Sutherland-Hodgman polygon clipper.
-#   1: Enabled (clips polygons against clip planes in HW), 0: Guard-band bypass mode.
-CONFIG_RX_ENABLE_CPOLY   ?= 1
+# CONFIG_RX_COARSE_SCAN: 8x8 tile traversal before the fine scan.
+CONFIG_RX_COARSE_SCAN                ?= 1
 
-# CONFIG_RX_ENABLE_POLYGON_MODE: LINE and POINT polygon modes (fillModeNonSolid).
-#   1: Enabled (needs CONFIG_HAS_RX = 1 and GHCI 1.1; a tree without the circuit
-#   stops the elaboration), 0: FILL only.
-CONFIG_RX_ENABLE_POLYGON_MODE ?= 0
+# CONFIG_RX_ENABLE_CPOLY: Clipping of triangles against the clip planes.
+CONFIG_RX_ENABLE_CPOLY               ?= 1
+
+# CONFIG_RX_ENABLE_POLYGON_MODE: LINE and POINT polygon modes
+#   (fillModeNonSolid). No RTL tree implements 1.
+CONFIG_RX_ENABLE_POLYGON_MODE        ?= 0
 
 # ------------------------------------------------------------------------------
-# 3. Texture Unit (TU) Configuration
+# 3. Texture Unit (TU)
 # ------------------------------------------------------------------------------
-# CONFIG_TU_ENABLE_BC: Block Compression hardware decompressors (BC1 - BC7).
-#   1: Enabled (decompresses desktop compressed textures in HW), 0: Uncompressed only.
-CONFIG_TU_ENABLE_BC      ?= 0
 
-# CONFIG_TU_ENABLE_ETC2: Mobile standard ETC2 / EAC texture format decompressors.
-#   1: Enabled (formats 147..156 supported in HW), 0: Disabled.
-CONFIG_TU_ENABLE_ETC2    ?= 0
+# CONFIG_TU_ENABLE_BC: Block decompression of BC1 to BC7.
+CONFIG_TU_ENABLE_BC                  ?= 0
 
-# CONFIG_TU_ENABLE_ANISO: Elliptical Weighted Average (EWA) anisotropic filtering up to 16x.
-#   1: Enabled, 0: Isotropic (trilinear/bilinear) only.
-CONFIG_TU_ENABLE_ANISO   ?= 0
+# CONFIG_TU_ENABLE_ETC2: Block decompression of ETC2 and EAC.
+CONFIG_TU_ENABLE_ETC2                ?= 0
 
-# CONFIG_TU_ENABLE_SEAMLESS_CUBE: Seamless Cube Map edge interpolation.
-#   1: Enabled, 0: Standard face-clamped cube mapping.
-CONFIG_TU_ENABLE_SEAMLESS_CUBE ?= 0
+# CONFIG_TU_ENABLE_ANISO: Anisotropic filter unit; no request reaches it.
+CONFIG_TU_ENABLE_ANISO               ?= 0
 
-# CONFIG_TU_ENABLE_FP_FILTER: Hardware floating-point texture filtering (FP16/FP32).
-#   1: Enabled (DEVICE_CAPS[25] set), 0: Nearest-only float sampling.
-CONFIG_TU_ENABLE_FP_FILTER ?= 0
+# CONFIG_TU_ENABLE_SEAMLESS_CUBE: Filtering across the face edges of cube
+#   maps.
+CONFIG_TU_ENABLE_SEAMLESS_CUBE       ?= 0
 
-# CONFIG_TU_ENABLE_ARRAY: 1D/2D Texture Array layer addressing and coordinate calculation.
-#   1: Enabled, 0: Standard 2D/3D only.
-CONFIG_TU_ENABLE_ARRAY   ?= 0
+# CONFIG_TU_ENABLE_ARRAY: 1D and 2D array textures.
+CONFIG_TU_ENABLE_ARRAY               ?= 0
 
-# CONFIG_TU_ENABLE_TRILINEAR: Mipmap level filtering and trilinear interpolation.
-#   1: Trilinear filtering enabled, 0: Bilinear / Nearest only.
-CONFIG_TU_ENABLE_TRILINEAR ?= 1
+# CONFIG_TU_ENABLE_TRILINEAR: Filtering between mip levels.
+CONFIG_TU_ENABLE_TRILINEAR           ?= 1
 
-# CONFIG_TU_ENABLE_BILINEAR: Hardware bilinear texture filtering.
-#   1: 4-texel footprint & bilinear blending enabled, 0: Nearest-neighbor only.
-CONFIG_TU_ENABLE_BILINEAR ?= 1
+# CONFIG_TU_ENABLE_BILINEAR: 4-texel linear filtering; without it sampling is
+#   nearest.
+CONFIG_TU_ENABLE_BILINEAR            ?= 1
 
-# CONFIG_TU_ENABLE_3D_CUBE: 3D volumetric textures and Cube map addressing.
-#   1: Enabled, 0: 2D textures only.
-CONFIG_TU_ENABLE_3D_CUBE ?= 0
+# CONFIG_TU_ENABLE_MIPMAP: Mip level selection.
+CONFIG_TU_ENABLE_MIPMAP              ?= 0
 
-# CONFIG_TU_L1_BANKS: Texture cache L1 bank count (1, 2, 4). Default: 4.
-CONFIG_TU_L1_BANKS       ?= 4
+# CONFIG_TU_ENABLE_3D_CUBE: Addressing of 3D textures and cube maps.
+CONFIG_TU_ENABLE_3D_CUBE             ?= 0
 
-# CONFIG_TU_ENABLE_MSHR: Non-blocking Miss Status Holding Registers for L1 cache.
-#   1: Non-blocking MSHR pipeline, 0: Blocking single-issue cache access.
-CONFIG_TU_ENABLE_MSHR    ?= 1
+# CONFIG_TU_L1_BANKS: Banks of the texture L1 cache. Values: 1, 2, 4.
+CONFIG_TU_L1_BANKS                   ?= 4
 
-# CONFIG_TU_L1_CACHE_KB: Texture L1 Cache size in KB (4, 8, 16). Default: 8.
-CONFIG_TU_L1_CACHE_KB    ?= 8
+# CONFIG_TU_ENABLE_FFILT: FP32 filter path; BC, ETC2, ASTC and Y'CbCr need it.
+CONFIG_TU_ENABLE_FFILT               ?= 0
+
+# CONFIG_TU_L1_CACHE_KB: Capacity of the texture L1 cache. Values: 2, 4, 8,
+#   16.
+CONFIG_TU_L1_CACHE_KB                ?= 8
 
 # ------------------------------------------------------------------------------
-# 4. Render Output Backend (ROP) & Formats
+# 4. Render Output (ROP), Formats & Blitter
 # ------------------------------------------------------------------------------
-# CONFIG_FMT_ENABLE_FP16: Half-precision 16-bit float color formats (R16F, RGBA16F).
-#   1: Enabled, 0: Integer only.
-CONFIG_FMT_ENABLE_FP16   ?= 0
 
-# CONFIG_FMT_ENABLE_FP32: Single-precision 32-bit float color formats (R32F, RGBA32F).
-#   1: Enabled, 0: Integer only.
-CONFIG_FMT_ENABLE_FP32   ?= 0
+# CONFIG_FMT_ENABLE_SRGB: sRGB conversion and sRGB color formats.
+CONFIG_FMT_ENABLE_SRGB               ?= 1
 
-# CONFIG_FMT_ENABLE_SRGB: Hardware sRGB gamma conversion and sRGB framebuffers.
-#   1: Enabled, 0: Linear RGB only.
-CONFIG_FMT_ENABLE_SRGB   ?= 1
+# CONFIG_FMT_ENABLE_RGB565: RGB565, RGBA4 and ARGB1555.
+CONFIG_FMT_ENABLE_RGB565             ?= 1
 
-# CONFIG_FMT_ENABLE_RGB565: 16-bit packed integer color formats (RGB565, RGBA4, ARGB1555).
-#   1: Enabled, 0: 32-bit RGBA only.
-CONFIG_FMT_ENABLE_RGB565 ?= 1
+# CONFIG_FMT_ENABLE_DEPTH24_S8: D24_UNORM_S8_UINT and X8_D24_UNORM_PACK32.
+CONFIG_FMT_ENABLE_DEPTH24_S8         ?= 1
 
-# CONFIG_FMT_ENABLE_DEPTH24_S8: Standard 24-bit fixed depth with 8-bit stencil (D24_UNORM_S8_UINT).
-#   1: Enabled, 0: Disabled.
-CONFIG_FMT_ENABLE_DEPTH24_S8 ?= 1
+# CONFIG_FMT_ENABLE_DEPTH32F: D32_SFLOAT.
+CONFIG_FMT_ENABLE_DEPTH32F           ?= 0
 
-# CONFIG_FMT_ENABLE_DEPTH32F: High-precision 32-bit float depth (D32_SFLOAT).
-#   1: Enabled, 0: Disabled.
-CONFIG_FMT_ENABLE_DEPTH32F ?= 0
+# CONFIG_FMT_ENABLE_DEPTH16: D16_UNORM.
+CONFIG_FMT_ENABLE_DEPTH16            ?= 1
 
-# CONFIG_FMT_ENABLE_DEPTH16: Compact 16-bit depth (D16_UNORM).
-#   1: Enabled, 0: Disabled.
-CONFIG_FMT_ENABLE_DEPTH16 ?= 1
+# CONFIG_FMT_ENABLE_DEPTH32F_S8: D32_SFLOAT_S8_UINT. No RTL tree implements 1.
+CONFIG_FMT_ENABLE_DEPTH32F_S8        ?= 0
 
-# CONFIG_FMT_ENABLE_DEPTH32F_S8: 32-bit float depth with 8-bit stencil (D32_SFLOAT_S8_UINT).
-#   1: Enabled (needs CONFIG_FMT_ENABLE_DEPTH32F = 1, stencil support, GHCI 1.1, and
-#   64-byte lines; a tree without the circuit stops the elaboration), 0: Disabled.
-CONFIG_FMT_ENABLE_DEPTH32F_S8 ?= 0
+# CONFIG_FMT_ENABLE_STENCIL8: S8_UINT stencil alone. No RTL tree implements 1.
+CONFIG_FMT_ENABLE_STENCIL8           ?= 0
 
-# CONFIG_FMT_ENABLE_STENCIL8: 8-bit stencil alone (S8_UINT).
-#   1: Enabled (needs stencil support and GHCI 1.1; a tree without the circuit
-#   stops the elaboration), 0: Disabled.
-CONFIG_FMT_ENABLE_STENCIL8 ?= 0
+# CONFIG_ROP_STENCIL: Stencil test and stencil writes. The boards build with
+#   it; atg_top alone does not.
+# CONFIG_ROP_STENCIL                 ?= $(if $(filter asic,$(CONFIG_TARGET_PLATFORM)),0,1)
 
-# CONFIG_ROP_DUAL_SOURCE: Vulkan Dual-Source Blending (Src1Color / Src1Alpha).
-#   1: Enabled (required for complex font/subpixel blending), 0: Disabled.
-CONFIG_ROP_DUAL_SOURCE   ?= 0
+# CONFIG_ROP_ENABLE_FBLEND: Floating-point blending.
+CONFIG_ROP_ENABLE_FBLEND             ?= 1
 
-# CONFIG_ROP_ENABLE_LOGICOP: Vulkan 16-mode bitwise LogicOp operations.
-#   1: Enabled, 0: Standard alpha blending only.
-CONFIG_ROP_ENABLE_LOGICOP ?= 0
+# CONFIG_ROP_ENABLE_PACK: Writing integer and float color formats.
+CONFIG_ROP_ENABLE_PACK               ?= 1
 
-# CONFIG_ROP_ENABLE_PACK: ROP Path 2 integer and float render target packing.
-#   1: Enabled, 0: Path 0 UNORM formats only.
-CONFIG_ROP_ENABLE_PACK    ?= 1
+# CONFIG_ROP_DUAL_SOURCE: Blending with two color outputs.
+CONFIG_ROP_DUAL_SOURCE               ?= 0
 
-# CONFIG_ROP_ENABLE_FBLEND: ROP floating-point blending pipeline.
-#   1: Enabled, 0: Disabled.
-CONFIG_ROP_ENABLE_FBLEND  ?= 1
+# CONFIG_ROP_ENABLE_LOGICOP: The 16 logic operations.
+CONFIG_ROP_ENABLE_LOGICOP            ?= 0
 
-# CONFIG_HAS_BLT: Hardware 2D blitter execution engine (atg_blt).
-#   1: Enabled (CMD_COPY_*, CMD_BLIT), 0: Omitted from synthesis (copies/clears via compute/graphics shaders).
-CONFIG_HAS_BLT           ?= 1
+# CONFIG_HAS_BLT: Copy, fill, blit and resolve engine.
+CONFIG_HAS_BLT                       ?= 1
 
-# CONFIG_BLT_ENABLE_SCALE: Hardware 2D blitter arbitrary scaling and window alignment.
-#   1: Enabled (atg_blt_align), 0: 1:1 direct rectangular copies & fills only.
-CONFIG_BLT_ENABLE_SCALE  ?= 1
+# CONFIG_BLT_ENABLE_SCALE: Scaled CMD_BLIT by the command processor's
+#   firmware.
+CONFIG_BLT_ENABLE_SCALE              ?= 1
 
-# CONFIG_BLT_ENABLE_BLEND: Blitter 32-bit color blend-over acceleration.
-#   1: Enabled (atg_blt_blend), 0: Opaque transfers and fills only.
-CONFIG_BLT_ENABLE_BLEND  ?= 1
+# CONFIG_BLT_ENABLE_BLEND: Blend-over in the blitter.
+CONFIG_BLT_ENABLE_BLEND              ?= 1
 
-# CONFIG_BLT_ENABLE_TILE: Blitter 4x4 optimal tiled layout conversions (TILE/UNTILE).
-#   1: Enabled, 0: Linear memory layouts only (tiling via compute/graphics shaders).
-CONFIG_BLT_ENABLE_TILE   ?= 1
+# CONFIG_BLT_ENABLE_TILE: 4x4 tiled layout conversion in the blitter.
+CONFIG_BLT_ENABLE_TILE               ?= 1
 
-# CONFIG_ROP_FAST_CLEAR: Tile metadata fast clear mechanism.
-#   1: Enabled (clears color/depth tile buffer tags instantaneously), 0: Direct write clear.
-CONFIG_ROP_FAST_CLEAR    ?= 1
-
-# CONFIG_ROP_MRT_COUNT: Simultaneous Multiple Render Targets (1..8; typically 1, 2, 4, or 8). Default: 1.
-CONFIG_ROP_MRT_COUNT     ?= 1
+# CONFIG_ROP_MRT_COUNT: Color attachments written at once. Values: 1, 2, 3, 4,
+#   5, 6, 7, 8.
+CONFIG_ROP_MRT_COUNT                 ?= 1
 
 # ------------------------------------------------------------------------------
-# 5. Command Processor (CP) & Memory Hierarchy
+# 5. Command Processor, Memory & Display
 # ------------------------------------------------------------------------------
-# Address Width Configuration by Profile:
-#   - Minimal Profile (minimal_sim, basys3, arty_a7):
-#       CONFIG_GPU_VA_BITS  = 30 (1 GiB VA, 18-bit VPN, minimal TLB CAM area & latency)
-#       CONFIG_HOST_PA_BITS = 40 (1 TiB PA, baseline 40-bit PCIe host address)
-#   - Balanced Profile (kc705 standard default):
-#       CONFIG_GPU_VA_BITS  = 32 (4 GiB VA, standard 32-bit GPU virtual address)
-#       CONFIG_HOST_PA_BITS = 40 (1 TiB PA, standard PCIe root complex)
-#   - High-Performance Profile (workstation / server / large FPGA / future ASIC):
-#       CONFIG_GPU_VA_BITS  = 40 (1 TiB VA, large-scale unified virtual space)
-#       CONFIG_HOST_PA_BITS = 48 (256 TiB PA, full 48-bit server physical space)
-#
-# CONFIG_GPU_VA_BITS: GPU Virtual Address Width in bits: 30 (1 GiB), 32 (4 GiB), 36 (64 GiB), 40 (1 TiB). Default: 32.
-CONFIG_GPU_VA_BITS       ?= 32
 
-# CONFIG_HOST_PA_BITS: Host Physical Address Width for PCIe DMA in bits: 40 (1 TiB), 44 (16 TiB), 48 (256 TiB). Default: 40.
-CONFIG_HOST_PA_BITS      ?= 40
+# CONFIG_GPU_VA_BITS: Width of a GPU virtual address. Values: 30, 32, 40.
+CONFIG_GPU_VA_BITS                   ?= 32
 
-# CONFIG_CP_AUTONOMOUS_MMU: Two-level hardware page table walker.
-#   1: Autonomous hardware page walking, 0: Static address mapping or software walk.
-#   (ATG1 では hardware walker は未統合で、DEVICE_CAPS の HW_WALKER は 0)
-CONFIG_CP_AUTONOMOUS_MMU ?= 1
+# CONFIG_HOST_PA_BITS: Width of a host physical address. Values: 40, 48.
+CONFIG_HOST_PA_BITS                  ?= 40
 
-# CONFIG_CP_USE_RV32_CORE: RV32IM microcode processor for complex packet sequencing.
-#   1: RV32IM core active, 0: Lightweight hardwired FSM (minimal resource footprint).
-CONFIG_CP_USE_RV32_CORE  ?= 1
+# CONFIG_CP_AUTONOMOUS_MMU: Hardware page table walker.
+CONFIG_CP_AUTONOMOUS_MMU             ?= 1
 
-# CONFIG_MC_L2_CACHE_KB: Shared Last-Level Cache (L2) capacity in KB (0, 4, 16, 32, 64, 128, 256). Default: 64.
-CONFIG_MC_L2_CACHE_KB    ?= 64
+# CONFIG_CP_USE_RV32_CORE: Processor that runs the command processor's
+#   firmware. GHCI needs it.
+CONFIG_CP_USE_RV32_CORE              ?= 1
 
-# CONFIG_MC_L2_WAYS: Shared L2 Cache associativity ways (4, 8, 16). Default: 8.
-CONFIG_MC_L2_WAYS        ?= 8
+# CONFIG_CP_ENABLE_INDIRECT_DRAW: Draws and dispatches that read their
+#   parameters from memory.
+CONFIG_CP_ENABLE_INDIRECT_DRAW       ?= 0
 
-# CONFIG_VF_CACHE_LINES: Vertex Fetch Cache capacity in lines (2, 4, 8, 16). Default: 8.
-CONFIG_VF_CACHE_LINES    ?= 8
+# CONFIG_CP_ENABLE_SECONDARY_RING: CMD_EXECUTE_COMMANDS.
+CONFIG_CP_ENABLE_SECONDARY_RING      ?= 0
 
-# CONFIG_DC_ENABLE_CURSOR: Display Controller hardware cursor plane.
-#   1: Hardware cursor plane active, 0: Software cursor.
-CONFIG_DC_ENABLE_CURSOR  ?= 1
+# CONFIG_MC_ENABLE_PROT: Range protection table of a system without an MMU and
+#   without local memory.
+CONFIG_MC_ENABLE_PROT                ?= 0
+
+# CONFIG_MC_L2_CACHE_KB: Capacity of the shared L2 cache; 0 leaves it out.
+#   Values: 0, 4, 8, 16, 32, 64, 128, 256.
+CONFIG_MC_L2_CACHE_KB                ?= 64
+
+# CONFIG_MC_L2_WAYS: Associativity of the L2 cache. Values: 4, 16.
+CONFIG_MC_L2_WAYS                    ?= 8
+
+# CONFIG_VF_CACHE_LINES: Value reported as the vertex line buffer count; the
+#   fetch unit has a fixed number of entries. Values: 2, 4, 8, 16.
+CONFIG_VF_CACHE_LINES                ?= 8
+
+# CONFIG_DC_NUM: Number of display controllers. Values: 1, 2, 3, 4, 5, 6, 7.
+#   No implementation yet: 2, 3, 4, 5, 6, 7.
+CONFIG_DC_NUM                        ?= 1
+
+# CONFIG_DC_MODE: FIXED_*: one fixed mode. FREE_*: the host sets a mode up to
+#   that size. The board top sets it. Values: FIXED_640x480, FIXED_1280x720,
+#   FIXED_1920x1080, FREE_1280x720, FREE_1920x1080. No implementation yet:
+#   FIXED_1280x720, FIXED_1920x1080, FREE_1280x720.
+# CONFIG_DC_MODE                     ?= $(if $(filter fpga-xcku5p,$(CONFIG_TARGET_PLATFORM)-$(TARGET_PRESET)),FIXED_640x480,FREE_1920x1080)
+
+# CONFIG_DC_CURSOR: Cursor plane of the display controller: NONE, 1BIT or
+#   ALPHA. Values: NONE, 1BIT, ALPHA. No implementation yet: 1BIT.
+CONFIG_DC_CURSOR                     ?= NONE
+
+# CONFIG_DC_LANES: An NV12 linear video lane below the primary plane. No
+#   implementation yet: 1.
+CONFIG_DC_LANES                      ?= 0
+
+# CONFIG_DC_LANE_BLEND: NONE: video where the primary pixel is transparent.
+#   ALPHA: blended by the primary alpha. Values: NONE, ALPHA. No implementation
+#   yet: ALPHA.
+CONFIG_DC_LANE_BLEND                 ?= NONE
+
+# CONFIG_DC_LANE_STRETCH: Scales the video lane to the size of its window. No
+#   implementation yet: 1.
+CONFIG_DC_LANE_STRETCH               ?= 0
+
+# CONFIG_BOARD_LOCAL_DRAM: Attaches the board's local DRAM as video memory.
+CONFIG_BOARD_LOCAL_DRAM              ?= 0
+
+# ------------------------------------------------------------------------------
+# 6. GHCI 1.1 Features
+# ------------------------------------------------------------------------------
+
+# CONFIG_VK13_PROFILE: Reports the Vulkan 1.3 profile; it also turns on the
+#   defaults of the options that follow it.
+CONFIG_VK13_PROFILE                  ?= 0
+
+# CONFIG_MAX_VIEWPORTS: Number of viewports. Values: 1, 2, 3, 4, 5, 6, 7, 8,
+#   9, 10, 11, 12, 13, 14, 15, 16.
+# CONFIG_MAX_VIEWPORTS               ?= $(if $(filter 1,$(CONFIG_VK13_PROFILE)),16,1)
+
+# CONFIG_MAX_FB_LAYERS: Number of framebuffer layers. Values: 1 to 4096.
+# CONFIG_MAX_FB_LAYERS               ?= $(if $(filter 1,$(CONFIG_VK13_PROFILE)),256,1)
+
+# CONFIG_ENABLE_EDS: Extended dynamic state 1 and 2.
+# CONFIG_ENABLE_EDS                  ?= $(CONFIG_VK13_PROFILE)
+
+# CONFIG_ENABLE_DISPATCH_BASE: CMD_DISPATCH_BASE.
+# CONFIG_ENABLE_DISPATCH_BASE        ?= $(CONFIG_VK13_PROFILE)
+
+# CONFIG_ENABLE_TEXEL_BUFFER: Uniform texel buffers.
+# CONFIG_ENABLE_TEXEL_BUFFER         ?= $(CONFIG_VK13_PROFILE)
+
+# CONFIG_ENABLE_DS_RESOLVE: Resolve of multisample depth and stencil.
+# CONFIG_ENABLE_DS_RESOLVE           ?= $(CONFIG_VK13_PROFILE)
+
+# CONFIG_ENABLE_OPT_STORAGE_IMAGE: Storage images in the optimal layout.
+# CONFIG_ENABLE_OPT_STORAGE_IMAGE    ?= $(CONFIG_VK13_PROFILE)
+
+# CONFIG_ENABLE_SYNC2: CMD_BARRIER2.
+CONFIG_ENABLE_SYNC2                  ?= 0
+
+# CONFIG_ENABLE_DEPTH_BOUNDS: Depth bounds test.
+CONFIG_ENABLE_DEPTH_BOUNDS           ?= 0
+
+# CONFIG_ENABLE_DYNAMIC_RENDERING: Dynamic rendering passes.
+CONFIG_ENABLE_DYNAMIC_RENDERING      ?= 0
+
+# CONFIG_ENABLE_MIRROR_CLAMP_TO_EDGE: The mirror-clamp-to-edge address mode.
+CONFIG_ENABLE_MIRROR_CLAMP_TO_EDGE   ?= 0
+
+# CONFIG_ENABLE_SEPARATE_DS_LAYOUTS: Separate layouts of the depth and stencil
+#   aspects.
+CONFIG_ENABLE_SEPARATE_DS_LAYOUTS    ?= 0
+
+# CONFIG_ENABLE_NON_UNIFORM_TEX_IDX: A texture descriptor index for each lane.
+CONFIG_ENABLE_NON_UNIFORM_TEX_IDX    ?= 0
+
+# CONFIG_ENABLE_ZERO_INIT_WG_MEM: Zeroes workgroup memory before a workgroup
+#   starts.
+CONFIG_ENABLE_ZERO_INIT_WG_MEM       ?= 0
+
+# CONFIG_ENABLE_STORAGE_8BIT: 8-bit loads and stores.
+CONFIG_ENABLE_STORAGE_8BIT           ?= 0
+
+# CONFIG_ENABLE_STORAGE_16BIT: 16-bit loads and stores.
+CONFIG_ENABLE_STORAGE_16BIT          ?= 0
+
+# CONFIG_ENABLE_SHADER_INT8: Packed 8-bit integer operations.
+CONFIG_ENABLE_SHADER_INT8            ?= 0
+
+# CONFIG_ENABLE_INT64_ATOMIC: 64-bit integer atomics.
+CONFIG_ENABLE_INT64_ATOMIC           ?= 0
+
+# CONFIG_ENABLE_INT_DOT_PRODUCT: 4x8-bit and 2x16-bit dot products.
+CONFIG_ENABLE_INT_DOT_PRODUCT        ?= 0
+
+# CONFIG_ENABLE_ASTC: Block decompression of ASTC LDR.
+CONFIG_ENABLE_ASTC                   ?= 0
+
+# CONFIG_ENABLE_ASTC_HDR: Block decompression of ASTC HDR.
+CONFIG_ENABLE_ASTC_HDR               ?= 0
+
+# CONFIG_ENABLE_SAMPLER_MINMAX: Minimum and maximum filtering.
+CONFIG_ENABLE_SAMPLER_MINMAX         ?= 0
+
+# CONFIG_ENABLE_SAMPLER_YCBCR: Y'CbCr formats and their conversion.
+CONFIG_ENABLE_SAMPLER_YCBCR          ?= 0
+
+# CONFIG_ENABLE_INLINE_UNIFORM_BLOCK: Uniform blocks loaded into constant
+#   memory.
+CONFIG_ENABLE_INLINE_UNIFORM_BLOCK   ?= 0
+
+# CONFIG_ENABLE_MULTIVIEW: Rendering to several views in one pass.
+CONFIG_ENABLE_MULTIVIEW              ?= 0
+
+# CONFIG_ENABLE_PROTECTED_MEMORY: Protected sessions and pages.
+CONFIG_ENABLE_PROTECTED_MEMORY       ?= 0
+
+# CONFIG_ENABLE_VULKAN_MEMORY_MODEL: Scopes and availability of the Vulkan
+#   memory model.
+CONFIG_ENABLE_VULKAN_MEMORY_MODEL    ?= 0

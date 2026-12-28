@@ -13,6 +13,9 @@ mkdir -p build && lint_tmp=$(mktemp -d build/lint.XXXXXX) || exit 1
 trap 'rm -rf "$lint_tmp"; sync' EXIT
 LC_ALL=C
 export LC_ALL
+# The build options agree with the Makefile, the specifications and the RTL.
+python3 mk/check-options.py || exit 1
+python3 mk/tests/test_options.py || exit 1
 command -v verilator >/dev/null || { echo "lint: no verilator" >&2; exit 1; }
 [ -f include/atg_config.vh ] || {
 	echo 'lint: include/atg_config.vh is missing: run "make include/atg_config.vh CFG=<name>" at the top of the repository, <name> being a configuration of config/' >&2
