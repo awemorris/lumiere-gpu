@@ -238,11 +238,7 @@ CONFIG_MC_ENABLE_PROT                ?= 0
 CONFIG_MC_L2_CACHE_KB                ?= 64
 
 # CONFIG_MC_L2_WAYS: Associativity of the L2 cache. Values: 4, 16.
-CONFIG_MC_L2_WAYS                    ?= 8
-
-# CONFIG_VF_CACHE_LINES: Value reported as the vertex line buffer count; the
-#   fetch unit has a fixed number of entries. Values: 2, 4, 8, 16.
-CONFIG_VF_CACHE_LINES                ?= 8
+CONFIG_MC_L2_WAYS                    ?= 4
 
 # CONFIG_DC_NUM: Number of display controllers. Values: 1, 2, 3, 4, 5, 6, 7.
 #   No implementation yet: 2, 3, 4, 5, 6, 7.

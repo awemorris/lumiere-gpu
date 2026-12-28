@@ -81,9 +81,6 @@ module atg_rop_cache #(
 	reg [WAYS-1:0] valid [0:NUM_SETS-1];
 	reg [WAYS-1:0] dirty [0:NUM_SETS-1];
 	reg [2:0]      plru  [0:NUM_SETS-1];
-`ifdef CFG_ROP_FAST_CLEAR
-	reg [WAYS-1:0] fast_cleared [0:NUM_SETS-1];
-`endif
 
 	/* Replicated address & control FFs (<= 8 SRAM banks per copy, <= 7 bits per tag bank) */
 	reg [SETS_LOG2+1:0] sram_raddr_rep [0:NB_GRP-1];
@@ -789,20 +786,18 @@ module atg_rop_cache #(
 		localparam integer MS = gh_s / 4;
 		integer si;
 		reg sg_cap_r, sg_act_wr_r, sg_flush_init_r, sg_flush_adv_r, sg_flush_clr_r;
-		reg sg_act_hit_p_r, sg_act_hit_d_r, sg_act_hit_f_r;
-		reg sg_refill_v_r, sg_refill_d_r, sg_refill_p_r, sg_refill_f_r;
+		reg sg_act_hit_p_r, sg_act_hit_d_r;
+		reg sg_refill_v_r, sg_refill_d_r, sg_refill_p_r;
 
 		always @(posedge clk or negedge rst_n) begin
 			if (!rst_n) begin
 				sg_cap_r        <= 1'b0;
 				sg_act_hit_p_r  <= 1'b0;
 				sg_act_hit_d_r  <= 1'b0;
-				sg_act_hit_f_r  <= 1'b0;
 				sg_act_wr_r     <= 1'b0;
 				sg_refill_v_r   <= 1'b0;
 				sg_refill_d_r   <= 1'b0;
 				sg_refill_p_r   <= 1'b0;
-				sg_refill_f_r   <= 1'b0;
 				sg_flush_init_r <= 1'b0;
 				sg_flush_adv_r  <= 1'b0;
 				sg_flush_clr_r  <= 1'b0;
@@ -814,20 +809,15 @@ module atg_rop_cache #(
 					valid[2*gh_s + si] <= {WAYS{1'b0}};
 					dirty[2*gh_s + si] <= {WAYS{1'b0}};
 					plru[2*gh_s + si]  <= 3'd0;
-`ifdef CFG_ROP_FAST_CLEAR
-					fast_cleared[2*gh_s + si] <= {WAYS{1'b0}};
-`endif
 				end
 			end else begin
 				sg_cap_r        <= nxt_tag_w0_set_m[MS];
 				sg_act_hit_p_r  <= nxt_act_hit_m[MS];
 				sg_act_hit_d_r  <= nxt_act_hit_m[MS];
-				sg_act_hit_f_r  <= nxt_act_hit_m[MS];
 				sg_act_wr_r     <= nxt_act_hit_wr_dp_m[MS];
 				sg_refill_v_r   <= (st_dp_b_m[MS] == S_REFILL_LATCH);
 				sg_refill_d_r   <= (st_dp_b_m[MS] == S_REFILL_LATCH);
 				sg_refill_p_r   <= (st_dp_m[MS] == S_REFILL_LATCH);
-				sg_refill_f_r   <= (st_m[MS] == S_REFILL_LATCH);
 				sg_flush_init_r <= nxt_flush_init_m[MS];
 				sg_flush_adv_r  <= nxt_flush_adv_m[MS];
 				sg_flush_clr_r  <= nxt_flush_clr_m[MS];
@@ -864,13 +854,6 @@ module atg_rop_cache #(
 						dirty[2*gh_s + si][cmp_victim_way_m[MS]] <= cur_req_write_m[MS];
 					if (sg_flush_clr_r && flush_set_oh_r[2*gh_s + si])
 						dirty[2*gh_s + si][flush_way_m[MS]] <= 1'b0;
-
-`ifdef CFG_ROP_FAST_CLEAR
-					if (sg_act_hit_f_r && sg_act_wr_r && cur_set_oh_r[2*gh_s + si])
-						fast_cleared[2*gh_s + si][cmp_hit_way_m[MS]] <= 1'b0;
-					if (sg_refill_f_r && cur_set_oh_r[2*gh_s + si])
-						fast_cleared[2*gh_s + si][cmp_victim_way_m[MS]] <= 1'b0;
-`endif
 				end
 			end
 		end
@@ -1125,12 +1108,7 @@ module atg_rop_cache #(
 		end
 	end
 
-`ifdef CFG_ROP_FAST_CLEAR
-	wire tile_is_fast_cleared = cmp_hit_m[0] && fast_cleared[cur_set_m[0]][cmp_hit_way_m[0]];
-	wire unused_ok = &{1'b0, byte_off, cur_req_addr[LINE_SHIFT-1:0], tile_is_fast_cleared};
-`else
 	wire unused_ok = &{1'b0, byte_off, cur_req_addr[LINE_SHIFT-1:0]};
-`endif
 `else
 	/* Address decomposition */
 	wire [LINE_SHIFT-1:0] byte_off = req_addr[LINE_SHIFT-1:0];
@@ -1142,11 +1120,6 @@ module atg_rop_cache #(
 	reg [WAYS-1:0]  dirty [0:NUM_SETS-1];
 	reg [TAG_W-1:0] tag   [0:NUM_SETS-1][0:WAYS-1];
 	reg [2:0]       plru  [0:NUM_SETS-1];
-`ifdef CFG_ROP_FAST_CLEAR
-	/* Hardware Fast Clear metadata tracking RAM: tracks cleared status per line/tile */
-	(* ram_style = "distributed" *)
-	reg [WAYS-1:0] fast_cleared [0:NUM_SETS-1];
-`endif
 
 	/* Block RAM Data Storage (8 KiB total = 128 lines * 64 bytes) */
 	(* ram_style = "block" *)
@@ -1279,9 +1252,6 @@ module atg_rop_cache #(
 				valid[i] <= {WAYS{1'b0}};
 				dirty[i] <= {WAYS{1'b0}};
 				plru[i]  <= 3'd0;
-`ifdef CFG_ROP_FAST_CLEAR
-				fast_cleared[i] <= {WAYS{1'b0}};
-`endif
 			end
 		end else begin
 			rsp_valid <= 1'b0;
@@ -1299,9 +1269,6 @@ module atg_rop_cache #(
 						if (req_write) begin
 							data_mem[{set_idx, hit_way}] <= apply_be(data_mem[{set_idx, hit_way}], req_wdata, req_be);
 							dirty[set_idx][hit_way] <= 1'b1;
-`ifdef CFG_ROP_FAST_CLEAR
-							fast_cleared[set_idx][hit_way] <= 1'b0;
-`endif
 							rsp_valid <= 1'b1;
 						end else begin
 							rsp_valid <= 1'b1;
@@ -1356,9 +1323,6 @@ module atg_rop_cache #(
 					valid[cur_set][cur_victim_way] <= 1'b1;
 					tag[cur_set][cur_victim_way]   <= cur_tag;
 					plru[cur_set] <= update_plru(plru[cur_set], cur_victim_way);
-`ifdef CFG_ROP_FAST_CLEAR
-					fast_cleared[cur_set][cur_victim_way] <= 1'b0;
-`endif
 
 					if (cur_req_write) begin
 						data_mem[{cur_set, cur_victim_way}] <= apply_be(mem_rsp_rdata, cur_req_wdata, cur_req_be);
@@ -1418,12 +1382,7 @@ module atg_rop_cache #(
 		end
 	end
 
-`ifdef CFG_ROP_FAST_CLEAR
-	wire tile_is_fast_cleared = hit && fast_cleared[set_idx][hit_way];
-	wire unused_ok = &{1'b0, flush_set_co, flush_way_co, byte_off, cur_req_addr[LINE_SHIFT-1:0], tile_is_fast_cleared};
-`else
 	wire unused_ok = &{1'b0, flush_set_co, flush_way_co, byte_off, cur_req_addr[LINE_SHIFT-1:0]};
-`endif
 `endif
 endmodule
 

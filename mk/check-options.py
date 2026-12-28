@@ -261,10 +261,6 @@ class Checker:
             "hiz-tied": lambda: all(
                 "assign hiz_cull = 1'b0;" in
                 self.read(t + "/rx/atg_rx_scan.v") for t in trees),
-            "vf-lines": lambda: not any(
-                re.search(r"parameter[^=;\n]*\bVF_CACHE_LINES\b",
-                          self.read(n))
-                for t in trees for n in self.files(t + "/vf/*.v")),
         }
         for entry in options.known_entries("rtl"):
             if detectors[entry["name"]]():

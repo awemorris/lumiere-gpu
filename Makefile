@@ -534,7 +534,6 @@ else
 endif
 	@echo "\`define CFG_MC_L2_CACHE_KB $(CONFIG_MC_L2_CACHE_KB)" >> $@
 	@echo "\`define CFG_MC_L2_WAYS $(CONFIG_MC_L2_WAYS)" >> $@
-	@echo "\`define CFG_VF_CACHE_LINES $(CONFIG_VF_CACHE_LINES)" >> $@
 ifeq ($(strip $(CONFIG_DC_CURSOR)),ALPHA)
 	@echo "\`define CFG_DC_ENABLE_CURSOR 1" >> $@
 else

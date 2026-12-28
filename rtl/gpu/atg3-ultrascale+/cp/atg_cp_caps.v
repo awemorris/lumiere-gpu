@@ -130,7 +130,6 @@ module atg_cp_caps #(
 	parameter RX_ENABLE_POLYGON_MODE = 0,
 	parameter RX_ENABLE_EARLY_Z = 0,
 	parameter RX_COARSE_SCAN = 0,
-	parameter ROP_FAST_CLEAR = 0,
 	parameter ROP_ENABLE_LOGICOP = 0,
 	parameter ROP_DUAL_SOURCE = 0,
 	parameter GHCI_MINOR = 0,
@@ -146,8 +145,6 @@ module atg_cp_caps #(
 	parameter ENABLE_SYNC2 = 0,
 	parameter ENABLE_DEPTH_BOUNDS = 0,
 	parameter ENABLE_DYNAMIC_RENDERING = 0,
-	parameter ENABLE_BDA = 0,
-	parameter ENABLE_DRAW_INDIRECT_COUNT = 0,
 	parameter ENABLE_SEPARATE_DS_LAYOUTS = 0,
 	parameter ENABLE_NON_UNIFORM_TEX_IDX = 0,
 	parameter ENABLE_ZERO_INIT_WG_MEM = 0,
@@ -170,7 +167,6 @@ module atg_cp_caps #(
 	parameter L2_WAYS = 16,
 	parameter L2_SET_W = 8,
 	parameter TU_L1_CACHE_KB = 8,
-	parameter VF_CACHE_LINES = 8,
 	parameter LINE_BYTES = 32
 ) (
 	/* Clock & reset (for future synchronous ports/arbitration) */
@@ -322,7 +318,7 @@ module atg_cp_caps #(
 	/* Memory cache config (Word 12) */
 	localparam [31:0] L2_KB_RAW = (L2_WAYS * (32'd1 << L2_SET_W) * LINE_BYTES) >> 10;
 	localparam [3:0] TU_L1_CLAMP = (TU_L1_CACHE_KB > 15) ? 4'd15 : TU_L1_CACHE_KB[3:0];
-	localparam [3:0] VF_CL_CLAMP = (VF_CACHE_LINES > 15) ? 4'd15 : VF_CACHE_LINES[3:0];
+	localparam [3:0] VF_CL_CLAMP = 4'd8;
 	localparam [31:0] eff_mem_cache_cfg = (MEM_CACHE_CFG != 32'd0) ? MEM_CACHE_CFG : {
 		VF_CL_CLAMP,
 		TU_L1_CLAMP,
@@ -645,7 +641,7 @@ module atg_cp_caps #(
 
 	assign r_data = caps_rom[r_idx];
 
-	wire unused_ok = &{1'b0, clk, rst_n, ENABLE_EDS[0], ENABLE_DISPATCH_BASE[0], ENABLE_DS_RESOLVE[0], ENABLE_BDA[0], ENABLE_DRAW_INDIRECT_COUNT[0]};
+	wire unused_ok = &{1'b0, clk, rst_n, ENABLE_EDS[0], ENABLE_DISPATCH_BASE[0], ENABLE_DS_RESOLVE[0]};
 endmodule
 
 `default_nettype wire

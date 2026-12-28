@@ -197,11 +197,6 @@ module atg_top #(
 `else
 	parameter HAS_ROP_FBLEND = 1,
 `endif
-`ifdef CFG_ROP_FAST_CLEAR
-	parameter ROP_FAST_CLEAR = 1,
-`else
-	parameter ROP_FAST_CLEAR = 0,
-`endif
 `ifdef CFG_ROP_ENABLE_LOGICOP
 	parameter ROP_ENABLE_LOGICOP = 1,
 `else
@@ -315,16 +310,6 @@ module atg_top #(
 `else
 	parameter ENABLE_DYNAMIC_RENDERING = 0,
 `endif
-`ifdef CFG_ENABLE_BDA
-	parameter ENABLE_BDA = (`CFG_ENABLE_BDA != 0),
-`else
-	parameter ENABLE_BDA = 0,
-`endif
-`ifdef CFG_ENABLE_DRAW_INDIRECT_COUNT
-	parameter ENABLE_DRAW_INDIRECT_COUNT = (`CFG_ENABLE_DRAW_INDIRECT_COUNT != 0),
-`else
-	parameter ENABLE_DRAW_INDIRECT_COUNT = 0,
-`endif
 `ifdef CFG_ENABLE_SEPARATE_DS_LAYOUTS
 	parameter ENABLE_SEPARATE_DS_LAYOUTS = (`CFG_ENABLE_SEPARATE_DS_LAYOUTS != 0),
 `else
@@ -415,11 +400,6 @@ module atg_top #(
 	parameter TU_L1_CACHE_KB = `CFG_TU_L1_CACHE_KB,
 `else
 	parameter TU_L1_CACHE_KB = 8,
-`endif
-`ifdef CFG_VF_CACHE_LINES
-	parameter VF_CACHE_LINES = `CFG_VF_CACHE_LINES,
-`else
-	parameter VF_CACHE_LINES = 8,
 `endif
 `ifdef CFG_FMT_ENABLE_SRGB
 	parameter HAS_FMT_SRGB = (`CFG_FMT_ENABLE_SRGB != 0),
@@ -528,7 +508,7 @@ module atg_top #(
 	parameter L2_WAYS = `ifdef CFG_MC_L2_WAYS `CFG_MC_L2_WAYS `else 16 `endif,
 `ifdef CFG_MC_L2_CACHE_KB
 	parameter L2_SET_W = (`CFG_MC_L2_CACHE_KB != 0) ?
-		$clog2((((`CFG_MC_L2_CACHE_KB != 0 ? `CFG_MC_L2_CACHE_KB : 16) * 1024) / (LINE_BYTES * (`ifdef CFG_MC_L2_WAYS `CFG_MC_L2_WAYS `else 8 `endif)))) : 8
+		$clog2((((`CFG_MC_L2_CACHE_KB != 0 ? `CFG_MC_L2_CACHE_KB : 16) * 1024) / (LINE_BYTES * (`ifdef CFG_MC_L2_WAYS `CFG_MC_L2_WAYS `else 4 `endif)))) : 8
 `else
 	parameter L2_SET_W = 8
 `endif
@@ -1253,7 +1233,6 @@ module atg_top #(
 		.RX_ENABLE_POLYGON_MODE((HAS_RX != 0) ? RX_ENABLE_POLYGON_MODE : 0),
 		.RX_ENABLE_EARLY_Z((HAS_RX != 0) ? RX_ENABLE_EARLY_Z : 0),
 		.RX_COARSE_SCAN((HAS_RX != 0) ? RX_COARSE_SCAN : 0),
-		.ROP_FAST_CLEAR((HAS_ROP != 0) ? ROP_FAST_CLEAR : 0),
 		.ROP_ENABLE_LOGICOP((HAS_ROP != 0) ? ROP_ENABLE_LOGICOP : 0),
 		.ROP_DUAL_SOURCE((HAS_ROP != 0) ? ROP_DUAL_SOURCE : 0),
 		.HAS_BOOT_DISP(HAS_BOOT_DISP),
@@ -1275,8 +1254,6 @@ module atg_top #(
 		.ENABLE_SYNC2(ENABLE_SYNC2),
 		.ENABLE_DEPTH_BOUNDS(ENABLE_DEPTH_BOUNDS),
 		.ENABLE_DYNAMIC_RENDERING(ENABLE_DYNAMIC_RENDERING),
-		.ENABLE_BDA(ENABLE_BDA),
-		.ENABLE_DRAW_INDIRECT_COUNT(ENABLE_DRAW_INDIRECT_COUNT),
 		.ENABLE_SEPARATE_DS_LAYOUTS(ENABLE_SEPARATE_DS_LAYOUTS),
 		.ENABLE_NON_UNIFORM_TEX_IDX(ENABLE_NON_UNIFORM_TEX_IDX),
 		.ENABLE_ZERO_INIT_WG_MEM(ENABLE_ZERO_INIT_WG_MEM),
@@ -1298,8 +1275,7 @@ module atg_top #(
 		.HAS_L2(HAS_L2),
 		.L2_WAYS(L2_WAYS),
 		.L2_SET_W(L2_SET_W),
-		.TU_L1_CACHE_KB(TU_L1_CACHE_KB),
-		.VF_CACHE_LINES(VF_CACHE_LINES)
+		.TU_L1_CACHE_KB(TU_L1_CACHE_KB)
 	) cp (
 		.clk(clk),
 		.rst_n(rst_n),

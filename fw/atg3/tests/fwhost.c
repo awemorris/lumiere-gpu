@@ -139,9 +139,10 @@ host_set_v11_caps(
 	memset(host_caps_rom, 0, sizeof(host_caps_rom));
 	if (v11) {
 		host_caps_rom[GHCI_CAP_W_BLOCK_INFO] = (674u << 16) | 2u;
+		host_caps_rom[GHCI_CAP_W_DEVICE_CAPS] =
+			GHCI_CAP_DEV_INDIRECT_DRAW | GHCI_CAP_DEV_SECONDARY_RING;
 		host_caps_rom[GHCI_CAP_W_EXT_CAP_FEATURE] =
 			GHCI_CAP_FEAT_DUAL_SOURCE | GHCI_CAP_FEAT_DYNAMIC_BLEND |
-			GHCI_CAP_FEAT_INDIRECT_DRAW | GHCI_CAP_FEAT_SECONDARY_RING |
 			GHCI_CAP_FEAT_BLT_SCALE | (16u << 20);
 		host_caps_rom[GHCI_CAP_W_EXT_CAP_FMT0] = GHCI_CAP_FMT0_ASTC;
 		host_caps_rom[GHCI_CAP_W_RESIDENT_WARPS] = 8u;
@@ -173,9 +174,10 @@ host_set_v11_caps(
 			host_caps_rom[GHCI_CAP_W_FMT_BASE + i] = (1u << 4) | (1u << 13);
 	} else {
 		host_caps_rom[GHCI_CAP_W_BLOCK_INFO] = (192u << 16) | 1u;
+		host_caps_rom[GHCI_CAP_W_DEVICE_CAPS] =
+			GHCI_CAP_DEV_INDIRECT_DRAW | GHCI_CAP_DEV_SECONDARY_RING;
 		host_caps_rom[GHCI_CAP_W_EXT_CAP_FEATURE] =
 			GHCI_CAP_FEAT_DUAL_SOURCE | GHCI_CAP_FEAT_DYNAMIC_BLEND |
-			GHCI_CAP_FEAT_INDIRECT_DRAW | GHCI_CAP_FEAT_SECONDARY_RING |
 			GHCI_CAP_FEAT_BLT_SCALE | (16u << 20);
 		host_caps_rom[GHCI_CAP_W_RESIDENT_WARPS] = 8u;
 		host_caps_rom[GHCI_CAP_W_FMT_COUNT] = 160u;

@@ -74,11 +74,6 @@ reg [WAYS-1:0]  valid [0:NUM_SETS-1];
 reg [WAYS-1:0]  dirty [0:NUM_SETS-1];
 reg [TAG_W-1:0] tag   [0:NUM_SETS-1][0:WAYS-1];
 reg [2:0]       plru  [0:NUM_SETS-1];
-`ifdef CFG_ROP_FAST_CLEAR
-	/* Hardware Fast Clear metadata tracking RAM: tracks cleared status per line/tile */
-	(* ram_style = "distributed" *)
-reg [WAYS-1:0] fast_cleared [0:NUM_SETS-1];
-`endif
 
 	/* Block RAM Data Storage (8 KiB total = 128 lines * 64 bytes) */
 	(* ram_style = "block" *)
@@ -211,9 +206,6 @@ assign busy = (st != S_IDLE) || flush;
 				valid[i] <= {WAYS{1'b0}};
 				dirty[i] <= {WAYS{1'b0}};
 				plru[i]  <= 3'd0;
-`ifdef CFG_ROP_FAST_CLEAR
-				fast_cleared[i] <= {WAYS{1'b0}};
-`endif
 			end
 		end else begin
 			rsp_valid <= 1'b0;
@@ -231,9 +223,6 @@ assign busy = (st != S_IDLE) || flush;
 						if (req_write) begin
 							data_mem[{set_idx, hit_way}] <= apply_be(data_mem[{set_idx, hit_way}], req_wdata, req_be);
 							dirty[set_idx][hit_way] <= 1'b1;
-`ifdef CFG_ROP_FAST_CLEAR
-							fast_cleared[set_idx][hit_way] <= 1'b0;
-`endif
 							rsp_valid <= 1'b1;
 						end else begin
 							rsp_valid <= 1'b1;
@@ -288,9 +277,6 @@ assign busy = (st != S_IDLE) || flush;
 					valid[cur_set][cur_victim_way] <= 1'b1;
 					tag[cur_set][cur_victim_way]   <= cur_tag;
 					plru[cur_set] <= update_plru(plru[cur_set], cur_victim_way);
-`ifdef CFG_ROP_FAST_CLEAR
-					fast_cleared[cur_set][cur_victim_way] <= 1'b0;
-`endif
 
 					if (cur_req_write) begin
 						data_mem[{cur_set, cur_victim_way}] <= apply_be(mem_rsp_rdata, cur_req_wdata, cur_req_be);
@@ -350,12 +336,7 @@ assign busy = (st != S_IDLE) || flush;
 		end
 	end
 
-`ifdef CFG_ROP_FAST_CLEAR
-wire tile_is_fast_cleared = hit && fast_cleared[set_idx][hit_way];
-wire unused_ok = &{1'b0, flush_set_co, flush_way_co, byte_off, cur_req_addr[LINE_SHIFT-1:0], tile_is_fast_cleared};
-`else
 wire unused_ok = &{1'b0, flush_set_co, flush_way_co, byte_off, cur_req_addr[LINE_SHIFT-1:0]};
-`endif
 endmodule
 
 `default_nettype wire

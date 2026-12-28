@@ -70,7 +70,6 @@ CONFIG_CP_USE_RV32_CORE        = 1
 CONFIG_MC_ENABLE_PROT          = 1
 CONFIG_MC_L2_CACHE_KB          = 256
 CONFIG_MC_L2_WAYS              = 16
-CONFIG_VF_CACHE_LINES          = 8
 CONFIG_DC_NUM                  = 1
 CONFIG_DC_MODE                 = FREE_1920x1080
 CONFIG_DC_CURSOR               = ALPHA
