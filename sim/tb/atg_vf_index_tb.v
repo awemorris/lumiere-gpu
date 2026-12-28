@@ -37,7 +37,7 @@ module atg_vf_index_tb;
 	wire [7:0] req_tag, rsp_tag;
 
 	atg_vf_index dut (.clk(clk), .rst_n(rst_n), .st_we(st_we), .st_idx(st_idx),
-		.st_wdata(st_wdata), .kick(kick), .busy(busy), .iv_valid(iv_valid),
+		.st_wdata(st_wdata), .kick(kick), .sess_abort(1'b0), .busy(busy), .iv_valid(iv_valid),
 		.iv_ready(iv_ready), .iv_index(iv_index), .iv_inst(iv_inst),
 		.iv_restart(iv_restart), .iv_last(iv_last),
 		.req_valid(req_valid), .req_ready(req_ready), .req_write(req_write),

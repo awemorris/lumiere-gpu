@@ -161,7 +161,7 @@ wire vc_gt_64 = vc_hi0 || vc_hi1 || vc_hi2 || vc_hi3 || (st_wdata[6] && vc_lo_nz
 		end else if (st_we && st_idx == GHCI_S_MS_CTRL) begin
 			ms4 <= (ENABLE_MSAA != 0) && ((st_wdata[3:0] == 4'd1) || (st_wdata[3:0] == 4'd2));
 			ms2 <= (ENABLE_MSAA != 0) && (st_wdata[3:0] == 4'd1);
-			cent <= (ENABLE_MSAA != 0) && st_wdata[4];
+			cent <= st_wdata[4];
 			sample_sh <= (ENABLE_MSAA != 0) && st_wdata[5];
 		end
 
@@ -789,7 +789,8 @@ wire ds_we_hi  = st == S_COPY && map_done && ms4 && dsn != 3'd4;
 wire [11:0] pw_addr_nxt = map_we_ad ? 12'hFFF : ds_we_ad ? {10'h3FE, dsn[1:0]} :
 		meta_we ? (meta_wr[0] ? 12'hF45 : 12'hF44) :
 		(rv_w3[6] ? {4'hF, 4'd0, rv_v3, rv_w3[1:0]} : {1'b0, 3'd0, rv_v3, rv_w3[5:0]});
-wire [31:0] dsv_mux = {dsv[{r_dsn_sel[1], 1'b1, 4'd0} +: 16], dsv[{r_dsn_sel[0], 5'd0} +: 16]};
+/* With sample shading r3 is the sample's own depth: no offset. */
+wire [31:0] dsv_mux = {32{!ss_en}} & {dsv[{r_dsn_sel[1], 1'b1, 4'd0} +: 16], dsv[{r_dsn_sel[0], 5'd0} +: 16]};
 	wire [31:0] meta_data_w = meta_wr[0] ? r_vp_idx32 : r_layer32;
 	wire [15:0] pw_data_nxt_lo = map_we_lo ? 16'd0 : ds_we_lo ? dsv_mux[15:0]  : meta_we ? meta_data_w[15:0]  : pt_rdata[15:0];
 	wire [15:0] pw_data_nxt_hi = map_we_hi ? 16'd0 : ds_we_hi ? dsv_mux[31:16] : meta_we ? meta_data_w[31:16] : pt_rdata[31:16];

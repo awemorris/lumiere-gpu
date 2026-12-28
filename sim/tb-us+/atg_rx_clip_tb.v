@@ -15,7 +15,10 @@
  * rx-clip-vectors, the model's clip2): lines, points, DEPTH_CLAMP,
  * the w, far and guard-band planes, the last-use flags and rasterizer
  * discard, each with its STATE writes; every output word by word, the
- * kind included.
+ * kind included.  With +exp every vector runs again with STATE 0x1FA
+ * (the vertices' LAYER and VIEWPORT_INDEX) set and those words 0.  Last, in
+ * both runs, triangles whose first vertex has a LAYER, a VIEWPORT_INDEX
+ * and a word 70, the last not selected.
  */
 
 `timescale 1ns / 1ps
@@ -32,6 +35,11 @@ module atg_rx_clip_tb;
 	reg [31:0] st_wdata = 0;
 	reg [25:0] prim_vtx = 0;
 	reg [2:0] prim_free = 0;
+	reg [31:0] prim_id = 32'd0;
+	wire [31:0] cl_prim_id, cl_layer, cl_vp_idx;
+	reg [95:0] hdr [0:255];		/* the entry's words 70, 69 and 68 */
+	integer e_hdr = 0, n_hdr = 0;
+	reg with_exp;
 	reg pt_busy = 1'b0, cl_ready = 1'b0;
 	reg [31:0] pt_rdata = 0;
 	wire prim_ready, pt_rd, cl_valid, cl_last, busy;
@@ -42,8 +50,9 @@ module atg_rx_clip_tb;
 	atg_rx_clip dut (.clk(clk), .rst_n(rst_n), .st_we(st_we), .st_idx(st_idx),
 		.st_wdata(st_wdata), .raw_kick(raw_kick), .sess_abort(1'b0), .prim_valid(prim_valid),
 		.prim_ready(prim_ready), .prim_vtx(prim_vtx), .prim_free(prim_free),
-		.prim_last(prim_last), .prim_id(32'd0), .pt_rd(pt_rd), .pt_idx(pt_idx), .pt_word(pt_word),
+		.prim_last(prim_last), .prim_id(prim_id), .pt_rd(pt_rd), .pt_idx(pt_idx), .pt_word(pt_word),
 		.pt_rdata(pt_rdata), .pt_busy(pt_busy), .pt_active(), .cl_valid(cl_valid), .cl_ready(cl_ready),
+		.cl_prim_id(cl_prim_id), .cl_layer(cl_layer), .cl_vp_idx(cl_vp_idx),
 		.cl_tri(cl_tri), .cl_last(cl_last), .busy(busy));
 
 	/* ENABLE_CPOLY = 0 instance */
@@ -107,7 +116,9 @@ module atg_rx_clip_tb;
 				$display("FAIL atg_rx_clip: PT read under pt_busy");
 			end
 		end
-		pt_pipe1 <= pt[pt_idx][pt_word[1:0]];
+		pt_pipe1 <= pt_word == 7'd68 ? hdr[pt_idx][31:0] :
+			pt_word == 7'd69 ? hdr[pt_idx][63:32] :
+			pt_word == 7'd70 ? hdr[pt_idx][95:64] : pt[pt_idx][pt_word[1:0]];
 		pt_pipe2 <= pt_pipe1;
 		pt_rdata <= pt_pipe2;
 		if (check_exp && cl_valid && cl_ready) begin
@@ -142,6 +153,37 @@ module atg_rx_clip_tb;
 			st_wdata <= v;
 			@(posedge clk);
 			st_we <= 1'b0;
+		end
+	endtask
+
+	/* One triangle inside the volume whose vertex 0 has the three words. */
+	task send_hdr;
+		input [31:0] layer, vp, pid, want_layer, want_vp;
+		input drop;
+		begin
+			hdr[8'd249] = {pid, vp, layer};
+			prim_id <= 32'd77 + n_hdr;
+			prim_valid <= 1'b1;
+			prim_vtx <= {2'd2, 8'd251, 8'd250, 8'd249};
+			prim_free <= 3'd0;
+			prim_last <= 1'b1;
+			@(posedge clk);
+			while (!prim_ready)
+				@(posedge clk);
+			prim_valid <= 1'b0;
+			@(posedge clk);
+			while (!(cl_valid && cl_ready))
+				@(posedge clk);
+			if ((cl_tri[127:0] === {32'h3F800000, 96'd0}) !== drop ||
+				(!drop && (cl_layer !== want_layer || cl_vp_idx !== want_vp ||
+				cl_prim_id !== 32'd77 + n_hdr))) begin
+				e_hdr = e_hdr + 1;
+				$display("FAIL atg_rx_clip.hdr: %0d layer %0d vp %0d id %0d empty %b", n_hdr,
+					cl_layer, cl_vp_idx, cl_prim_id, cl_tri[127:0] === {32'h3F800000, 96'd0});
+			end
+			n_hdr = n_hdr + 1;
+			while (busy)
+				@(posedge clk);
 		end
 	endtask
 
@@ -209,6 +251,9 @@ module atg_rx_clip_tb;
 	initial begin
 		if (!$value$plusargs("seed=%d", seed))
 			seed = 1;
+		with_exp = $test$plusargs("exp");
+		for (i = 0; i < 256; i = i + 1)
+			hdr[i] = 96'd0;
 		fd = $fopen("sim/vec/rx_clip.txt", "r");
 		if (fd == 0) begin
 			$display("FAIL atg_rx_clip: no sim/vec/rx_clip.txt");
@@ -248,6 +293,8 @@ module atg_rx_clip_tb;
 		repeat (3) @(posedge clk);
 		rst_n <= 1'b1;
 		@(posedge clk);
+		if (with_exp)
+			st_put(9'h1FA, 32'd3);
 		check_exp <= 1'b1;
 		code = 1;
 		cnt = 0;
@@ -357,6 +404,28 @@ module atg_rx_clip_tb;
 		end
 		$fclose(fd);
 		repeat (4) @(posedge clk);
+
+		/* LAYER, VIEWPORT_INDEX and the primitive's number */
+		check_exp <= 1'b0;
+		rst_n <= 1'b0;
+		repeat (3) @(posedge clk);
+		rst_n <= 1'b1;
+		@(posedge clk);
+		pt[249][0] = 32'h3DCCCCCD; pt[249][1] = 32'h3DCCCCCD; pt[249][2] = 32'h3DCCCCCD; pt[249][3] = 32'h3F800000;
+		pt[250][0] = 32'hBDCCCCCD; pt[250][1] = 32'h3DCCCCCD; pt[250][2] = 32'h3DCCCCCD; pt[250][3] = 32'h3F800000;
+		pt[251][0] = 32'h3F000000; pt[251][1] = 32'h3F000000; pt[251][2] = 32'h3DCCCCCD; pt[251][3] = 32'h3F800000;
+		st_put(9'h1FA, 32'd3);
+		st_put(9'h02B, 32'd2 << 9);	/* two layers */
+		send_hdr(32'd0, 32'd0, 32'd9, 32'd0, 32'd0, 1'b0);
+		send_hdr(32'd1, 32'd5, 32'd9, 32'd1, 32'd5, 1'b0);
+		send_hdr(32'd2, 32'd0, 32'd9, 32'd0, 32'd0, 1'b1);
+		send_hdr(32'h10000, 32'd0, 32'd9, 32'd0, 32'd0, 1'b1);
+		send_hdr(32'd0, 32'd1, 32'd0, 32'd0, 32'd1, 1'b0);
+		st_put(9'h02B, 32'h103 | (32'd2 << 9));	/* view 3 of a multiview draw */
+		send_hdr(32'd1, 32'd0, 32'd9, 32'd3, 32'd0, 1'b0);
+		if (e_hdr == 0)
+			$display("PASS atg_rx_clip.hdr");
+
 		if (got != exp_n) begin
 			e_pass = e_pass + 1;
 			$display("FAIL atg_rx_clip: %0d of %0d triangles", got, exp_n);
@@ -389,7 +458,7 @@ module atg_rx_clip_tb;
 		if (e_nocpoly == 0)
 			$display("PASS atg_rx_clip.nocpoly");
 		if (e_pass + e_near + e_raw + e_busy + e_lu + e_s[0] + e_s[1] + e_s[2] + e_s[3] +
-			e_s[4] + e_s[5] + e_s[6] + e_s[7] + e_nocpoly + e_guard_w == 0)
+			e_s[4] + e_s[5] + e_s[6] + e_s[7] + e_nocpoly + e_guard_w + e_hdr == 0)
 			$display("PASS atg_rx_clip");
 		$finish;
 	end
