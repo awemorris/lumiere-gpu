@@ -990,7 +990,7 @@ def main():
         sys.exit(77)
     scenes = list(enumerate(directed() + randomised(args.n)))
     if not args.only:
-        scenes = [(n, s) for n, s in scenes if s.name not in SKIPPED]
+        scenes = [(n, s) for n, s in scenes if s.name.split("/")[0] not in SKIPPED]
     if args.only:
         scenes = [(n, s) for n, s in scenes if re.search(args.only, s.name)]
     if args.list:
