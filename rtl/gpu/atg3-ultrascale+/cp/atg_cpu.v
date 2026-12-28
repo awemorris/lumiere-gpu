@@ -110,13 +110,15 @@ module atg_cpu #(
 	wire [31:0] core_fault_pc;
 	wire i_en;
 	wire [31:0] i_addr, i_rdata;
-	wire d_valid, d_write, d_ready;
-	wire [31:0] d_addr, d_wdata, d_rdata;
-	wire [3:0] d_be;
-	/* DMEM data port. */
+	/* DMEM data port (core -> mem). */
 	wire m_en;
 	wire [3:0] m_we;
 	wire [31:0] m_addr, m_wdata, m_rdata;
+	/* Control window port (core <-> win). */
+	wire w_req, w_write;
+	wire [5:0] w_idx;
+	wire [31:0] w_wdata, w_rdata;
+	wire wq_valid, wq_uop, uop_full, wq_ld_s1, wq_ld_s2;
 	/* Window sub-bus. */
 	wire [31:0] dma_rdata, fw_rdata;
 	wire [35:0] win_sb_idx_rep;
@@ -147,8 +149,10 @@ module atg_cpu #(
 		.clk(clk), .rst_n(core_rst), .run(core_run), .run_rep(5'd0), .stopped(core_stopped), .irq(core_irq),
 `endif
 		.i_en(i_en), .i_addr(i_addr), .i_rdata(i_rdata),
-		.d_valid(d_valid), .d_write(d_write), .d_addr(d_addr), .d_wdata(d_wdata),
-		.d_be(d_be), .d_ready(d_ready), .d_rdata(d_rdata),
+		.m_en(m_en), .m_we(m_we), .m_addr(m_addr), .m_wdata(m_wdata), .m_rdata(m_rdata),
+		.w_req(w_req), .w_write(w_write), .w_idx(w_idx), .w_wdata(w_wdata), .w_rdata(w_rdata),
+		.wq_valid(wq_valid), .wq_uop(wq_uop), .uop_full(uop_full),
+		.wq_ld_s1(wq_ld_s1), .wq_ld_s2(wq_ld_s2),
 		.fault(core_fault), .fault_pc(core_fault_pc),
 		.curr_pc(core_curr_pc), .curr_mcause(core_curr_mcause), .curr_mepc(core_curr_mepc),
 		.curr_in_irq(core_curr_in_irq), .curr_faulted(core_curr_faulted)
@@ -169,9 +173,9 @@ module atg_cpu #(
 
 	atg_cpu_win win (
 		.clk(clk), .rst_n(rst_n),
-		.d_valid(d_valid), .d_write(d_write), .d_addr(d_addr), .d_wdata(d_wdata), .d_be(d_be),
-		.d_ready(d_ready), .d_rdata(d_rdata),
-		.m_en(m_en), .m_we(m_we), .m_addr(m_addr), .m_wdata(m_wdata), .m_rdata(m_rdata),
+		.w_req(w_req), .w_write(w_write), .w_idx(w_idx), .w_wdata(w_wdata), .w_rdata(w_rdata),
+		.wq_valid(wq_valid), .wq_uop(wq_uop), .uop_full(uop_full),
+		.wq_ld_s1(wq_ld_s1), .wq_ld_s2(wq_ld_s2),
 		.sb_we(sb_we), .sb_re(sb_re), .sb_idx(sb_idx), .sb_idx_rep(win_sb_idx_rep),
 		.sb_wdata(sb_wdata), .sb_wdata_fw(win_sb_wdata_fw),
 		.dma_rdata(dma_rdata), .fw_rdata(fw_rdata | prot_rdata),

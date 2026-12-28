@@ -81,6 +81,7 @@ main(void)
 		irq = hw_read(HW_IRQ);
 		if ((irq & HW_IRQ_HALT) != 0) {
 			hw_write(HW_FW_STATUS, FW_STATE_PARKED << 8 | HW_FW_PARK);
+			__asm__ volatile("fence" ::: "memory");
 			main_state(FW_STATE_IDLE);
 		}
 

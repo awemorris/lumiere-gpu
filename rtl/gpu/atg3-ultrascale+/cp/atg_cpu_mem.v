@@ -254,7 +254,7 @@ module atg_cpu_mem #(
 `endif
 
 	/* IMEM port A: fetch (2-cycle BRAM + output register, hold while disabled). */
-	reg i_en_d1;
+	(* max_fanout = 8 *) reg i_en_d1;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n)
 			i_en_d1 <= 1'b0;
@@ -264,7 +264,7 @@ module atg_cpu_mem #(
 
 	generate
 		if (USE_SINGLE_IBANK != 0) begin : g_imem_1b
-			(* ram_style = "block" *) reg [31:0] imem [0:IMEM_WORDS-1];
+			(* ram_style = "block", cascade_height = 1 *) reg [31:0] imem [0:IMEM_WORDS-1];
 			reg [31:0] imem_q;
 
 			if (IMEM_INIT != "") begin : g_init_i

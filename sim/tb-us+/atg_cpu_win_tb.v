@@ -6,14 +6,14 @@
  */
 
 /*
- * atg_cpu_win_tb: drives atg_cpu_win's core data port like atg_cpu_core
- * (valid held until ready) with a DMEM model (read latency 1), sub-bus
- * models, a STATE model (data the cycle after the index) and a ring model
- * for v_valid/v_done.  decode: DMEM, window, sub-bus and unmapped
- * accesses go to the right place with the right latency.  uop: the FIFO
- * fills, a full FIFO stalls (stall = 1) and the dwords come out in order
- * with their last bits.  packet: PKT_* reflect v_*, DONE waits for the
- * FIFO to drain and pulses v_done once.  irq: the three causes and IRQ_EN.
+ * atg_cpu_win_tb: drives atg_cpu_win's wq port like the 7-stage core's M1 stage
+ * with sub-bus models, a 3-cycle KU STATE model, and a ring model for
+ * v_valid/v_done.  decode: window and sub-bus accesses return the right values
+ * with the right timing (including back-to-back STATE_IDX -> STATE_DATA).
+ * uop: the FIFO fills, a full FIFO stalls (stall = 1) and the dwords come out
+ * in order with their last bits.  packet: PKT_* reflect v_*, DONE waits for the
+ * FIFO to drain and pulses v_done once.  side: UOP_SELF and pkt_slot travel on
+ * fw_side.  irq: the three causes and IRQ_EN.
  */
 
 `timescale 1ns / 1ps
@@ -22,18 +22,15 @@
 module atg_cpu_win_tb;
 	reg clk = 1'b0;
 	reg rst_n = 1'b0;
-	reg d_valid = 1'b0, d_write = 1'b0;
-	reg [31:0] d_addr = 0, d_wdata = 0;
-	reg [3:0] d_be = 4'hF;
-	wire d_ready;
-	wire [31:0] d_rdata;
-	wire m_en;
-	wire [3:0] m_we;
-	wire [31:0] m_addr, m_wdata;
-	reg [31:0] m_rdata = 0;
+	reg w_req = 1'b0, w_write = 1'b0;
+	reg [5:0] w_idx = 6'd0;
+	reg [31:0] w_wdata = 32'd0;
+	wire [31:0] w_rdata;
+	wire wq_valid, wq_uop, uop_full, wq_ld_s1, wq_ld_s2;
 	wire sb_we, sb_re;
 	wire [5:0] sb_idx;
-	wire [31:0] sb_wdata;
+	wire [35:0] sb_idx_rep;
+	wire [31:0] sb_wdata, sb_wdata_fw;
 	wire [31:0] dma_rdata = sb_re && sb_idx == 6'h13 ? 32'h0000_0D13 : 32'd0;
 	wire [31:0] fw_rdata = sb_re && sb_idx == 6'h22 ? 32'h0000_F022 : 32'd0;
 	reg v_valid = 1'b0;
@@ -49,24 +46,25 @@ module atg_cpu_win_tb;
 	reg [6:0] pop_side [0:63];
 	wire [31:0] fw_data;
 	wire [9:0] st_ridx;
-	reg [31:0] st_rdata = 0;
+	reg [9:0] st_ridx_d1 = 10'd0;
+	reg [31:0] st_q = 32'd0;
+	reg [31:0] st_rdata = 32'd0;
 	reg [31:0] fence_last = 32'h0FE0_0001;
 	reg fence_ev = 1'b0;
 	reg halt_req = 1'b0;
 	wire irq, ev_result, stall;
+	wire wdt_hold_fw, fw_prot_zero_done;
 
 	integer seed = 1;
 	integer errors = 0;
 	integer e0, i, n, lat, p0;
 	integer sb_writes = 0;
-	integer m_accesses = 0;
 	integer v_dones = 0;
 	integer results = 0;
 	integer stalls = 0;
 	reg [5:0] last_sb_idx;
 	reg [31:0] last_sb_data;
 	reg [31:0] rd;
-	reg [31:0] dmem [0:16383];
 	reg [31:0] pop_data [0:63];
 	reg pop_last [0:63];
 	integer pops = 0;
@@ -75,30 +73,29 @@ module atg_cpu_win_tb;
 
 	atg_cpu_win dut (
 		.clk(clk), .rst_n(rst_n),
-		.fw_side(fw_side), .v_slot(v_slot), .pkt_slot(pkt_slot),
-		.d_valid(d_valid), .d_write(d_write), .d_addr(d_addr), .d_wdata(d_wdata), .d_be(d_be),
-		.d_ready(d_ready), .d_rdata(d_rdata),
-		.m_en(m_en), .m_we(m_we), .m_addr(m_addr), .m_wdata(m_wdata), .m_rdata(m_rdata),
-		.sb_we(sb_we), .sb_re(sb_re), .sb_idx(sb_idx), .sb_wdata(sb_wdata),
+		.w_req(w_req), .w_write(w_write), .w_idx(w_idx), .w_wdata(w_wdata),
+		.w_rdata(w_rdata), .wq_valid(wq_valid), .wq_uop(wq_uop),
+		.uop_full(uop_full), .wq_ld_s1(wq_ld_s1), .wq_ld_s2(wq_ld_s2),
+		.sb_we(sb_we), .sb_re(sb_re), .sb_idx(sb_idx), .sb_idx_rep(sb_idx_rep),
+		.sb_wdata(sb_wdata), .sb_wdata_fw(sb_wdata_fw),
 		.dma_rdata(dma_rdata), .fw_rdata(fw_rdata),
-		.v_valid(v_valid), .v_addr(v_addr), .v_addr_hi(32'd0), .v_dwords(v_dwords), .v_tag(v_tag), .v_hdr(32'd0), .bind_epoch(32'd0), .v_done(v_done),
-		.fw_valid(fw_valid), .fw_ready(fw_ready), .fw_data(fw_data), .fw_last(fw_last),
-		.fw_active(fw_active),
-		.st_ridx(st_ridx), .st_rdata(st_rdata), .fence_last(fence_last), .fence_ev(fence_ev),
-		.halt_req(halt_req), .irq(irq), .ev_result(ev_result), .stall(stall)
+		.v_valid(v_valid), .v_addr(v_addr), .v_addr_hi(32'd0),
+		.v_dwords(v_dwords), .v_tag(v_tag), .v_hdr(32'd0), .bind_epoch(32'd0),
+		.v_done(v_done),
+		.fw_valid(fw_valid), .fw_ready(fw_ready), .fw_data(fw_data),
+		.fw_last(fw_last), .fw_active(fw_active), .fw_side(fw_side),
+		.v_slot(v_slot), .pkt_slot(pkt_slot),
+		.st_ridx(st_ridx), .st_rdata(st_rdata), .fence_last(fence_last),
+		.fence_ev(fence_ev), .halt_req(halt_req), .irq(irq),
+		.ev_result(ev_result), .stall(stall),
+		.wdt_hold_fw(wdt_hold_fw), .fw_prot_zero_done(fw_prot_zero_done)
 	);
 
-	/* DMEM model, STATE model and event counters. */
+	/* 3-cycle KU STATE model (b_ridx_r -> b_q -> b_q_pipe) and event counters. */
 	always @(posedge clk) begin
-		if (m_en) begin
-			m_rdata <= dmem[m_addr[15:2]];
-			if (m_we[0]) dmem[m_addr[15:2]][7:0] <= m_wdata[7:0];
-			if (m_we[1]) dmem[m_addr[15:2]][15:8] <= m_wdata[15:8];
-			if (m_we[2]) dmem[m_addr[15:2]][23:16] <= m_wdata[23:16];
-			if (m_we[3]) dmem[m_addr[15:2]][31:24] <= m_wdata[31:24];
-			m_accesses = m_accesses + 1;
-		end
-		st_rdata <= {23'h5A5A5A, st_ridx[8:0]};
+		st_ridx_d1 <= st_ridx;
+		st_q       <= {23'h5A5A5A, st_ridx_d1[8:0]};
+		st_rdata   <= st_q;
 		if (sb_we) begin
 			sb_writes = sb_writes + 1;
 			last_sb_idx = sb_idx;
@@ -118,28 +115,67 @@ module atg_cpu_win_tb;
 		end
 	end
 
-	/* One access; returns the latency in lat and the load data in rd. */
+	/* One window access through wq.  Stores take 1 cycle in M1 (+ wait while
+	 * wq is stalled on a full UOP FIFO) and execute at t+1.  Loads enter wq at
+	 * t, wait s1/s2 (2 stall cycles), capture STATE_DATA at M2 (t+3), and return
+	 * w_rdata in W (t+4). */
 	task access;
 		input w;
 		input [31:0] a;
 		input [31:0] data;
 		begin
 			@(negedge clk);
-			d_valid = 1'b1;
-			d_write = w;
-			d_addr = a;
-			d_wdata = data;
+			w_req = 1'b1;
+			w_write = w;
+			w_idx = a[7:2];
+			w_wdata = data;
 			lat = 1;
 			#1;
-			while (!d_ready) begin
+			while ((wq_uop && uop_full) || wq_ld_s1 || wq_ld_s2) begin
 				@(negedge clk);
 				#1;
 				lat = lat + 1;
 			end
-			rd = d_rdata;
 			@(posedge clk);
 			#1;
-			d_valid = 1'b0;
+			w_req = 1'b0;
+			if (!w) begin
+				/* Wait s1 (t+1), s2 (t+2), M2 (t+3); sample W (t+4). */
+				repeat (3) @(posedge clk);
+				#1;
+				rd = w_rdata;
+				lat = lat + 3;
+			end else begin
+				/* Wait t+1 execution edge so effects are visible to TB checks. */
+				@(posedge clk);
+				#1;
+			end
+		end
+	endtask
+
+	/* Back-to-back store at t followed immediately by load at t+1 (M1). */
+	task b2b_store_load;
+		input [5:0] s_idx;
+		input [31:0] s_data;
+		input [5:0] l_idx;
+		begin
+			@(negedge clk);
+			w_req = 1'b1;
+			w_write = 1'b1;
+			w_idx = s_idx;
+			w_wdata = s_data;
+			@(posedge clk);
+			@(negedge clk);
+			w_req = 1'b1;
+			w_write = 1'b0;
+			w_idx = l_idx;
+			w_wdata = 32'd0;
+			@(posedge clk);
+			#1;
+			w_req = 1'b0;
+			repeat (3) @(posedge clk);
+			#1;
+			rd = w_rdata;
 		end
 	endtask
 
@@ -160,27 +196,18 @@ module atg_cpu_win_tb;
 	initial begin
 		if ($value$plusargs("seed=%d", seed))
 			;
-		for (i = 0; i < 16384; i = i + 1)
-			dmem[i] = 32'hDEAD_0000 + i;
 		repeat (3) @(negedge clk);
 		rst_n = 1'b1;
 
 		/* decode */
 		e0 = errors;
-		access(1, 32'h0002_0100, 32'h1234_5678);
-		expect("dmem store lat", lat, 3);
-		access(0, 32'h0002_0100, 0);
-		expect("dmem load", rd, 32'h1234_5678);
-		expect("dmem load lat", lat, 3);
-		access(0, 32'h0002_FFFC, 0);
-		expect("dmem top", rd, 32'hDEAD_3FFF);
-		expect("m_accesses", m_accesses, 3);
 		access(1, WIN + 4 * 6'h10, 32'hAB);	/* DMA_AMB */
 		expect("sb idx", last_sb_idx, 6'h10);
 		expect("sb data", last_sb_data, 32'hAB);
-		expect("sb lat", lat, 2);
+		expect("sb lat", lat, 1);
 		access(0, WIN + 4 * 6'h13, 0);
 		expect("sb dma read", rd, 32'h0D13);
+		expect("sb rd lat", lat, 4);
 		access(0, WIN + 4 * 6'h22, 0);
 		expect("sb fw read", rd, 32'hF022);
 		expect("sb writes", sb_writes, 1);
@@ -189,29 +216,24 @@ module atg_cpu_win_tb;
 		access(0, WIN + 4 * 6'h0A, 0);
 		n = rd;
 		access(0, WIN + 4 * 6'h0A, 0);
-		if (rd - n < 2 || rd - n > 4) begin
+		if (rd - n < 3 || rd - n > 6) begin
 			$display("FAIL CYCLE %0d then %0d", n, rd);
 			errors = errors + 1;
 		end
-		access(1, WIN + 4 * 6'h07, 32'h1E3);
+		/* Back-to-back STATE_IDX -> STATE_DATA against 3-cycle KU STATE model. */
+		b2b_store_load(6'h07, 32'h1E3, 6'h08);
 		expect("st_ridx", st_ridx, 9'h1E3);
+		expect("STATE_DATA b2b", rd, {23'h5A5A5A, 9'h1E3});
 		access(0, WIN + 4 * 6'h08, 0);
 		expect("STATE_DATA", rd, {23'h5A5A5A, 9'h1E3});
 		expect("STATE_DATA lat", lat, 4);
-		/* Unmapped: answered at once with 0; a store goes nowhere. */
-		access(1, 32'h0000_0100, 32'h55);
-		access(1, 32'hF000_0100, 32'h55);
-		access(0, 32'h8000_0000, 0);
-		expect("unmapped", rd, 0);
-		expect("unmapped lat", lat, 2);
 		access(0, WIN + 4 * 6'h0E, 0);
 		expect("own unused", rd, 0);
-		expect("m_accesses 2", m_accesses, 3);
 		expect("sb writes 2", sb_writes, 1);
 		if (errors == e0)
 			$display("PASS atg_cpu_win.decode");
 
-		/* uop: fill 16 with fw_ready = 0, the 17th stalls. */
+		/* uop: fill 16 with fw_ready = 0, the 17th stalls in wq, 18th stalls M1. */
 		e0 = errors;
 		access(0, WIN + 4 * 6'h06, 0);
 		expect("UOP_FREE empty", rd, 16);
@@ -220,22 +242,30 @@ module atg_cpu_win_tb;
 		access(0, WIN + 4 * 6'h06, 0);
 		expect("UOP_FREE full", rd, 0);
 		expect("stalls before", stalls, 0);
+		/* 17th enters wq at t and waits there while FIFO is full (stall = 1). */
+		@(negedge clk);
+		w_req = 1'b1; w_write = 1'b1; w_idx = 6'h05; w_wdata = 32'hC000_0010;
+		@(posedge clk);
+		#1;
+		w_req = 1'b0;
+		repeat (6) @(negedge clk);
+		if (!stall) begin
+			$display("FAIL no stall on a full FIFO");
+			errors = errors + 1;
+		end
+		/* 18th window op in M1 must wait while wq holds UOP on full FIFO. */
 		fork
-			access(1, WIN + 4 * 6'h05, 32'hC000_0010);
+			access(0, WIN + 4 * 6'h06, 0);
 			begin
-				repeat (6) @(negedge clk);
-				if (!stall) begin
-					$display("FAIL no stall on a full FIFO");
-					errors = errors + 1;
-				end
+				repeat (4) @(negedge clk);
 				fw_ready = 1'b1;
 			end
 		join
 		if (lat < 6) begin
-			$display("FAIL full FIFO answered after %0d cycles", lat);
+			$display("FAIL full FIFO M1 wait answered after %0d cycles", lat);
 			errors = errors + 1;
 		end
-		/* Drain: 17 dwords in order (the TB pops while fw_ready). */
+		/* Drain: 17 dwords in order. */
 		while (pops < 17)
 			@(negedge clk);
 		fw_ready = 1'b0;
@@ -267,11 +297,10 @@ module atg_cpu_win_tb;
 		expect("fw_active", fw_active, 1);
 		access(1, WIN + 4 * 6'h04, 32'hAAAA_0001);
 		access(1, WIN + 4 * 6'h05, 32'hAAAA_0002);
-		access(1, WIN + 4 * 6'h03, 0);	/* DONE with 2 µops waiting */
+		access(1, WIN + 4 * 6'h03, 0);	/* DONE with 2 uops waiting */
 		repeat (5) @(negedge clk);
 		expect("v_done early", v_dones, 0);
 		expect("fw_active held", fw_active, 1);
-		/* While DONE waits for the FIFO the firmware does not see the packet again. */
 		access(0, WIN + 4 * 6'h02, 0);
 		expect("PKT_INFO in DONE wait", rd[31], 0);
 		expect("fw_active in DONE wait", fw_active, 1);
@@ -281,7 +310,6 @@ module atg_cpu_win_tb;
 		fw_ready = 1'b0;
 		repeat (2) @(negedge clk);
 		expect("v_done once", v_dones, 1);
-		/* The ring drops v_valid a few cycles later; until then no packet. */
 		access(0, WIN + 4 * 6'h02, 0);
 		expect("after DONE", rd[31], 0);
 		expect("fw_active after", fw_active, 0);
@@ -302,8 +330,7 @@ module atg_cpu_win_tb;
 		if (errors == e0)
 			$display("PASS atg_cpu_win.packet");
 
-		/* side: each µop's {SELF, slot}: outside a packet slot 0; UOP_SELF marks
-		 * the next µop packet up to its UOP_LAST; the taken packet's slot. */
+		/* side: UOP_SELF and pkt_slot on fw_side. */
 		e0 = errors;
 		p0 = pops;
 		access(1, WIN + 4 * 6'h32, 1);	/* UOP_SELF */
@@ -369,7 +396,6 @@ module atg_cpu_win_tb;
 		access(1, WIN + 4 * 6'h0D, 7);
 		access(0, WIN + 4 * 6'h0C, 0);
 		expect("IRQ after", rd, 0);
-		/* Packet done → the next packet raises the cause again. */
 		access(1, WIN + 4 * 6'h03, 0);
 		@(negedge clk);
 		v_valid = 1'b0;

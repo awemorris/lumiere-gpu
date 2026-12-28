@@ -6,17 +6,11 @@
  */
 
 /*
- * atg_cpu_core_tb: runs the RV32IM test programs of sim/tb/cpu/ (built by
- * cpu-tests; rv32i and rv32m are generated with their expected
- * values by gen.py) on atg_cpu_core with a behavioural IMEM (synchronous
- * read, held while i_en is 0) and a data memory at 0x0002_0000.  A
- * program reports through TOHOST (0xF000_0000: 1 pass) or FAILHOST
- * (0xF000_0010: check n failed); IRQ_REQ (0xF000_0004) raises irq after the stored number of
- * cycles and IRQ_ACK (0xF000_0008) drops it.  The data port may answer at
- * once or after random waits, and run may be dropped at random; the
- * testbench checks the valid/ready rule of the data port, that the core
- * stops when run is 0, the interrupt entry at 0x10 without nesting, and
- * the fault pulse with its PC, after which the core stays stopped.
+ * atg_cpu_core_tb: runs the RV32IM test programs of sim/tb/cpu/ (rv32i, rv32m,
+ * irq, fault) on the 7-stage atg_cpu_core with a 2-cycle IMEM, 2-cycle DMEM at
+ * 0x0002_0000, and a wq-protocol window I/O model at 0xF000_0000 (TOHOST 0x00,
+ * IRQ_REQ 0x04, IRQ_ACK 0x08, FAILHOST 0x10).  In stall mode, random UOP-full
+ * window stalls and random run drops are overlaid.
  */
 
 `timescale 1ns / 1ps
@@ -31,13 +25,21 @@ module atg_cpu_core_tb;
 	wire i_en;
 	wire [31:0] i_addr;
 	reg [31:0] i_rdata = 32'd0;
-	wire d_valid, d_write;
-	wire [31:0] d_addr, d_wdata;
-	wire [3:0] d_be;
-	wire d_ready;
-	wire [31:0] d_rdata;
+	wire m_en;
+	wire [3:0] m_we;
+	wire [31:0] m_addr, m_wdata;
+	reg [31:0] m_rdata = 32'd0;
+	wire w_req, w_write;
+	wire [5:0] w_idx;
+	wire [31:0] w_wdata;
+	reg [31:0] w_rdata = 32'd0;
+	reg wq_valid = 1'b0, wq_uop = 1'b0, uop_full = 1'b0;
+	reg wq_ld_s1 = 1'b0, wq_ld_s2 = 1'b0;
 	wire fault;
 	wire [31:0] fault_pc;
+	wire [31:0] curr_pc, curr_mepc;
+	wire [3:0] curr_mcause;
+	wire curr_in_irq, curr_faulted;
 
 	integer seed = 1;
 	integer errors = 0;
@@ -46,14 +48,19 @@ module atg_cpu_core_tb;
 	always #5 clk = !clk;
 
 	atg_cpu_core dut (
-		.clk(clk), .rst_n(rst_n), .run_rep({5{run}}), .run(run), .stopped(stopped), .irq(irq),
+		.clk(clk), .rst_n(rst_n), .run_rep({5{run}}), .run(run),
+		.stopped(stopped), .irq(irq),
 		.i_en(i_en), .i_addr(i_addr), .i_rdata(i_rdata),
-		.d_valid(d_valid), .d_write(d_write), .d_addr(d_addr), .d_wdata(d_wdata),
-		.d_be(d_be), .d_ready(d_ready), .d_rdata(d_rdata),
-		.fault(fault), .fault_pc(fault_pc)
+		.m_en(m_en), .m_we(m_we), .m_addr(m_addr), .m_wdata(m_wdata), .m_rdata(m_rdata),
+		.w_req(w_req), .w_write(w_write), .w_idx(w_idx), .w_wdata(w_wdata),
+		.w_rdata(w_rdata), .wq_valid(wq_valid), .wq_uop(wq_uop),
+		.uop_full(uop_full), .wq_ld_s1(wq_ld_s1), .wq_ld_s2(wq_ld_s2),
+		.fault(fault), .fault_pc(fault_pc),
+		.curr_pc(curr_pc), .curr_mcause(curr_mcause), .curr_mepc(curr_mepc),
+		.curr_in_irq(curr_in_irq), .curr_faulted(curr_faulted)
 	);
 
-	/* IMEM: 128 KiB, 2-cycle BRAM read latency matching atg_cpu_mem / CPU_2CYC_MEM. */
+	/* IMEM: 128 KiB, 2-cycle BRAM read latency. */
 	reg [31:0] imem [0:32767];
 	reg [31:0] imem_q = 32'd0;
 	reg i_en_d1 = 1'b0;
@@ -72,13 +79,35 @@ module atg_cpu_core_tb;
 			i_rdata <= imem_q;
 	end
 
-	/* Data memory at 0x0002_0000 and the testbench's I/O at 0xF000_0000. */
+	/* DMEM: 64 KiB, 2-cycle BRAM read-first latency matching atg_cpu_mem. */
 	reg [31:0] dmem [0:16383];
-	wire in_dmem = d_addr[31:16] == 16'h0002;
-	wire in_io = d_addr[31:16] == 16'hF000;
-	integer lat_mode = 0;	/* 0: ready at once, 1: random waits */
-	integer waited = 0;
-	integer want_wait = 0;
+	reg [31:0] dmem_q = 32'd0;
+	reg m_en_d1 = 1'b0;
+
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
+			m_en_d1 <= 1'b0;
+		else
+			m_en_d1 <= m_en;
+	end
+
+	always @(posedge clk) begin
+		if (m_en) begin
+			dmem_q <= dmem[m_addr[15:2]];
+			if (m_we[0]) dmem[m_addr[15:2]][7:0]   <= m_wdata[7:0];
+			if (m_we[1]) dmem[m_addr[15:2]][15:8]  <= m_wdata[15:8];
+			if (m_we[2]) dmem[m_addr[15:2]][23:16] <= m_wdata[23:16];
+			if (m_we[3]) dmem[m_addr[15:2]][31:24] <= m_wdata[31:24];
+		end
+		if (m_en_d1)
+			m_rdata <= dmem_q;
+	end
+
+	/* Window wq model at 0xF000_0000: TOHOST (0x00), IRQ_REQ (0x04), IRQ_ACK (0x08), FAILHOST (0x10). */
+	reg wq_wr_r = 1'b0;
+	reg [5:0] wq_idx_r = 6'd0;
+	reg [31:0] wq_wd_r = 32'd0;
+	integer lat_mode = 0;	/* 0: no FIFO stall, 1: random window stalls */
 	integer tohost = 0;
 	integer failcode = 0;
 	integer irq_at = -1;
@@ -89,63 +118,77 @@ module atg_cpu_core_tb;
 	integer faults = 0;
 	reg [31:0] last_fault_pc;
 
-	assign d_ready = d_valid && waited >= want_wait;
-	assign d_rdata = in_dmem ? dmem[d_addr[15:2]] : 32'd0;
-
-	/* Held payload of an access that waits. */
-	reg hold;
-	reg [31:0] h_addr, h_wdata;
-	reg [3:0] h_be;
-	reg h_write;
+	wire wq_hold_m = wq_uop && uop_full;
+	wire wq_busy_m = wq_hold_m || wq_ld_s1 || wq_ld_s2;
 
 	always @(posedge clk) begin
 		cycles = cycles + 1;
-		if (rst_n && hold) begin
-			if (!d_valid || d_addr != h_addr || d_write != h_write ||
-				(h_write && (d_wdata != h_wdata || d_be != h_be))) begin
-				$display("FAIL data port dropped or changed a waiting access at %h", h_addr);
-				errors = errors + 1;
-			end
-		end
-		hold = d_valid && !d_ready;
-		h_addr = d_addr;
-		h_write = d_write;
-		h_wdata = d_wdata;
-		h_be = d_be;
-		if (d_valid && d_ready) begin
-			waited = 0;
-			want_wait = lat_mode ? (($random(seed) & 7) > 4 ? $random(seed) & 3 : 0) : 0;
-			if (d_write && in_dmem) begin
-				if (d_be[0]) dmem[d_addr[15:2]][7:0] <= d_wdata[7:0];
-				if (d_be[1]) dmem[d_addr[15:2]][15:8] <= d_wdata[15:8];
-				if (d_be[2]) dmem[d_addr[15:2]][23:16] <= d_wdata[23:16];
-				if (d_be[3]) dmem[d_addr[15:2]][31:24] <= d_wdata[31:24];
-			end
-			if (d_write && in_io) begin
-				case (d_addr[7:0])
-				8'h00: tohost = d_wdata;
-				8'h10: begin
+		if (!rst_n) begin
+			wq_valid <= 1'b0;
+			wq_wr_r  <= 1'b0;
+			wq_uop   <= 1'b0;
+			uop_full <= 1'b0;
+			wq_ld_s1 <= 1'b0;
+			wq_ld_s2 <= 1'b0;
+			wq_idx_r <= 6'd0;
+			wq_wd_r  <= 32'd0;
+			w_rdata  <= 32'd0;
+		end else begin
+			/* Execute pending store in wq. */
+			if (wq_valid && wq_wr_r && !wq_hold_m) begin
+				case (wq_idx_r)
+				6'h00: tohost = wq_wd_r;
+				6'h04: begin
 					tohost = -1;
-					failcode = d_wdata;
+					failcode = wq_wd_r;
 				end
-				8'h04: begin
-					irq_at = cycles + d_wdata;
+				6'h01: begin
+					irq_at = cycles + wq_wd_r;
 					irq_reqs = irq_reqs + 1;
 				end
-				8'h08: irq <= 1'b0;
+				6'h02: irq <= 1'b0;
 				default: ;
 				endcase
 			end
-		end else if (d_valid) begin
-			waited = waited + 1;
+
+			if (lat_mode)
+				uop_full <= ($random(seed) & 3) == 0;
+			else
+				uop_full <= 1'b0;
+
+			if (wq_ld_s1) begin
+				wq_ld_s1 <= 1'b0;
+				wq_ld_s2 <= 1'b1;
+			end else if (wq_ld_s2) begin
+				wq_ld_s2 <= 1'b0;
+				wq_valid <= 1'b0;
+				w_rdata  <= 32'd0;
+			end else if (!wq_hold_m) begin
+				if (w_req && !wq_busy_m) begin
+					wq_valid <= 1'b1;
+					wq_wr_r  <= w_write;
+					wq_idx_r <= w_idx;
+					wq_wd_r  <= w_wdata;
+					wq_uop   <= w_write && lat_mode[0];
+					wq_ld_s1 <= !w_write;
+					wq_ld_s2 <= 1'b0;
+				end else begin
+					wq_valid <= 1'b0;
+					wq_wr_r  <= 1'b0;
+					wq_uop   <= 1'b0;
+					wq_ld_s1 <= 1'b0;
+					wq_ld_s2 <= 1'b0;
+				end
+			end
 		end
+
 		if (cycles == irq_at) begin
 			irq <= 1'b1;
 			irq_at = -1;
 		end
-		if (rst_n && dut.e_done)
+		if (rst_n && (dut.w_valid || dut.md_wb || dut.d_do_fence || dut.d_do_mret || dut.d_do_wfi_nop))
 			retired = retired + 1;
-		if (rst_n && dut.take_irq) begin
+		if (rst_n && dut.d_take_irq) begin
 			irq_entries = irq_entries + 1;
 			if (dut.in_irq) begin
 				$display("FAIL nested interrupt");
@@ -156,7 +199,7 @@ module atg_cpu_core_tb;
 			faults = faults + 1;
 			last_fault_pc = fault_pc;
 		end
-		if (rst_n && stopped && d_valid && !dut.e_busy) begin
+		if (rst_n && stopped && (m_en || w_req) && dut.pipe_empty) begin
 			$display("FAIL access issued while stopped");
 			errors = errors + 1;
 		end
@@ -164,10 +207,10 @@ module atg_cpu_core_tb;
 
 	/* After an interrupt is taken the next fetch is the vector. */
 	always @(posedge clk) begin
-		if (rst_n && dut.take_irq) begin
+		if (rst_n && dut.d_take_irq) begin
 			@(negedge clk);
-			if (dut.pc_f != 32'h10) begin
-				$display("FAIL interrupt did not enter at 0x10 (pc %h)", dut.pc_f);
+			if (dut.u_fetch.pc_f != 32'h10) begin
+				$display("FAIL interrupt did not enter at 0x10 (pc %h)", dut.u_fetch.pc_f);
 				errors = errors + 1;
 			end
 		end
@@ -204,7 +247,6 @@ module atg_cpu_core_tb;
 				imem[i] = 32'd0;
 			for (i = 0; i < 16384; i = i + 1)
 				dmem[i] = 32'd0;
-			/* Registers start with garbage, not X (X would hide stale reads). */
 			for (i = 1; i < 32; i = i + 1)
 				dut.rf[i] = $random(seed);
 			$sformat(f, "sim/tb/cpu/%0s.imem.hex", name);
@@ -237,7 +279,6 @@ module atg_cpu_core_tb;
 		end
 	endtask
 
-	/* Run a loaded program until TOHOST is written; expect 1. */
 	task go;
 		input [8*64-1:0] name;
 		input integer limit;
@@ -250,7 +291,7 @@ module atg_cpu_core_tb;
 			end
 			if (tohost != 1) begin
 				$display("FAIL %0s: tohost %0d (failed check %0d) faults %0d pc %h after %0d cycles",
-					name, tohost, failcode, faults, dut.pc_e, n);
+					name, tohost, failcode, faults, curr_pc, n);
 				errors = errors + 1;
 			end
 		end
@@ -261,7 +302,6 @@ module atg_cpu_core_tb;
 	initial begin
 		if ($value$plusargs("seed=%d", seed))
 			;
-		/* rv32i and rv32m: data port answering at once, run held. */
 		e0 = errors;
 		load("rv32i");
 		go("rv32i", 200000);
@@ -274,7 +314,6 @@ module atg_cpu_core_tb;
 		$display("info: rv32m %0d instructions in %0d cycles", retired, cycles);
 		if (errors == e0)
 			$display("PASS atg_cpu_core.rv32m");
-		/* Interrupts, at once and with random waits. */
 		e0 = errors;
 		for (lat_mode = 0; lat_mode < 2; lat_mode = lat_mode + 1) begin
 			load("irq");
@@ -287,7 +326,6 @@ module atg_cpu_core_tb;
 		lat_mode = 0;
 		if (errors == e0)
 			$display("PASS atg_cpu_core.irq");
-		/* Faults. */
 		e0 = errors;
 		for (i = 0; i < 11; i = i + 1)
 			fpc[i] = 32'h100 + 16 * i;
@@ -303,7 +341,7 @@ module atg_cpu_core_tb;
 				i = i + 1;
 			end
 			repeat (50) @(negedge clk);
-			if (faults != 1 || last_fault_pc != fpc[n] || !stopped || i_en || d_valid ||
+			if (faults != 1 || last_fault_pc != fpc[n] || !stopped || i_en || m_en || w_req ||
 				tohost != 0) begin
 				$display("FAIL fault case %0d: faults %0d pc %h want %h stopped %b tohost %0d",
 					n, faults, last_fault_pc, fpc[n], stopped, tohost);
@@ -312,7 +350,6 @@ module atg_cpu_core_tb;
 		end
 		if (errors == e0)
 			$display("PASS atg_cpu_core.fault");
-		/* Stalls: random waits on the data port and run dropped at random. */
 		e0 = errors;
 		lat_mode = 1;
 		run_mode = 1;
