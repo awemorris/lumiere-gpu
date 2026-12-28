@@ -93,8 +93,19 @@ module atg_cpu_fw (
 	reg run, halt, park, fault_st, alive, held;
 	reg core_stopped_r;
 	reg core_run_no_hreq_r, park_and_run_r;
-	reg [4:0] core_run_no_hreq_rep, park_and_run_rep;
 	reg [7:0] fw_state;
+	reg [1:0] state;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	reg [31:0] ibase = 32'd0, iwords = 32'd0, dbase = 32'd0, dwords = 32'd0;
+	reg [31:0] version, mbox0, mbox1, mbox2, mbox3;
+	wire halting = halt || halt_req;
+	wire loading = state != S_IDLE;
+
+	assign core_rst_n = !loading && !held;
+	assign core_run = core_run_no_hreq_r && !(park_and_run_r && halt_req);
+	assign core_run_rep = {5{core_run}};
+`else
+	reg [4:0] core_run_no_hreq_rep, park_and_run_rep;
 	reg [3:0] tog_b, tog_cfg_b;
 	reg [9:0] st_idle_c, st_load_i_c, ld_start_c;
 	reg [3:0] ib_use_b, iw_use_b, db_use_b, dw_use_b;
@@ -164,6 +175,7 @@ module atg_cpu_fw (
 	assign core_rst_n = !loading && !held;
 	assign core_run = core_run_no_hreq_r && !(park_and_run_r && halt_req);
 	assign core_run_rep = core_run_no_hreq_rep & ~(park_and_run_rep & {5{halt_req}});
+`endif
 	assign fw_curr_state = fw_state;
 
 	reg ready = 1'b1;
@@ -220,7 +232,6 @@ module atg_cpu_fw (
 		sb_rdata = {32{fw_hit}} & sb_rdata_raw;
 	end
 
-	reg [1:0] state;
 	/* The kept registers: host writes only. Initialized by board reset (por_n). */
 	wire [3:0] hw_mask_b = {
 		|hcr_wmask[31:24],
@@ -232,19 +243,50 @@ module atg_cpu_fw (
 	wire hw_iwords_w = hcr_we && (hcr_widx == R_IWORDS);
 	wire hw_dbase_w  = hcr_we && (hcr_widx == R_DBASE);
 	wire hw_dwords_w = hcr_we && (hcr_widx == R_DWORDS);
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	wire nxt_run_ku  = (hcr_we && hcr_widx == R_CTRL && hcr_wmask[GHCI_CPFW_CTRL_RUN])  ? hcr_wdata[GHCI_CPFW_CTRL_RUN]  : run;
+	wire nxt_halt_ku = (hcr_we && hcr_widx == R_CTRL && hcr_wmask[GHCI_CPFW_CTRL_HALT]) ? hcr_wdata[GHCI_CPFW_CTRL_HALT] : halt;
+	wire nxt_park_ku = !halting ? 1'b0 :
+		((state == S_IDLE && load_go) ? 1'b0 :
+		((sb_we && sb_idx == W_FW_STATUS) ? sb_wdata[16] : park));
+`else
 	reg [1:0] loading_fa_r, held_fa_r;
+`endif
 	integer fb, fb_b;	/* one per always block */
 
 	always @(posedge clk or negedge por_n) begin
 		if (!por_n) begin
+`ifdef SYNTH_KINTEX_ULTRASCALE
+			ibase <= 32'd0;
+			iwords <= 32'd0;
+			dbase <= 32'd0;
+			dwords <= 32'd0;
+`else
 			tog_cfg_b <= 4'd0;
 			ib_use_b <= 4'd0; iw_use_b <= 4'd0; db_use_b <= 4'd0; dw_use_b <= 4'd0;
 			ib_a <= 32'd0; ib_b <= 32'd0;
 			iw_a <= 32'd0; iw_b <= 32'd0;
 			db_a <= 32'd0; db_b <= 32'd0;
 			dw_a <= 32'd0; dw_b <= 32'd0;
+`endif
 			ready <= 1'b1;
 		end else begin
+`ifdef SYNTH_KINTEX_ULTRASCALE
+			for (fb = 0; fb < 4; fb = fb + 1) begin
+				if (hw_ibase_w && hw_mask_b[fb])
+					ibase[fb*8 +: 8] <= ((ibase[fb*8 +: 8] & hw_keep[fb*8 +: 8]) | hw_new[fb*8 +: 8]);
+				if (hw_iwords_w && hw_mask_b[fb])
+					iwords[fb*8 +: 8] <= ((iwords[fb*8 +: 8] & hw_keep[fb*8 +: 8]) | hw_new[fb*8 +: 8]);
+				if (hw_dbase_w && hw_mask_b[fb])
+					dbase[fb*8 +: 8] <= ((dbase[fb*8 +: 8] & hw_keep[fb*8 +: 8]) | hw_new[fb*8 +: 8]);
+				if (hw_dwords_w && hw_mask_b[fb])
+					dwords[fb*8 +: 8] <= ((dwords[fb*8 +: 8] & hw_keep[fb*8 +: 8]) | hw_new[fb*8 +: 8]);
+			end
+			if (load_go)
+				ready <= 1'b0;
+			else if (state == S_LOAD_D && ld_done && !ld_error)
+				ready <= 1'b1;
+`else
 			tog_cfg_b <= ~tog_cfg_b;
 			for (fb = 0; fb < 4; fb = fb + 1) begin
 				if (hw_ibase_w && hw_mask_b[fb])
@@ -279,12 +321,20 @@ module atg_cpu_fw (
 				ready <= 1'b0;
 			else if (state_b == S_LOAD_D && ld_done && !ld_error)
 				ready <= 1'b1;
+`endif
 		end
 	end
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			state <= S_IDLE;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+			version <= 32'd0;
+			mbox0 <= 32'd0;
+			mbox1 <= 32'd0;
+			mbox2 <= 32'd0;
+			mbox3 <= 32'd0;
+`else
 			state_a <= S_IDLE;
 			state_b <= S_IDLE;
 			state_c <= S_IDLE;
@@ -304,6 +354,9 @@ module atg_cpu_fw (
 			m1_a <= 32'd0; m1_b <= 32'd0;
 			m2_a <= 32'd0; m2_b <= 32'd0;
 			m3_a <= 32'd0; m3_b <= 32'd0;
+			core_run_no_hreq_rep <= 5'd0;
+			park_and_run_rep <= 5'd0;
+`endif
 			run <= 1'b0;
 			halt <= 1'b0;
 			park <= 1'b0;
@@ -313,8 +366,6 @@ module atg_cpu_fw (
 			core_stopped_r <= 1'b1;
 			core_run_no_hreq_r <= 1'b0;
 			park_and_run_r <= 1'b0;
-			core_run_no_hreq_rep <= 5'd0;
-			park_and_run_rep <= 5'd0;
 			fw_state <= 8'd0;
 			ld_start <= 1'b0;
 			ld_imem <= 1'b0;
@@ -323,10 +374,8 @@ module atg_cpu_fw (
 			fault <= 1'b0;
 			fault_addr <= 32'd0;
 		end else begin
-			tog_b <= ~tog_b;
 			core_stopped_r <= core_stopped;
 			ld_start <= 1'b0;
-			ld_start_c <= 10'd0;
 			fault <= 1'b0;
 			if (hcr_we && hcr_widx == R_CTRL) begin
 				if (hcr_wmask[GHCI_CPFW_CTRL_RUN])
@@ -334,6 +383,84 @@ module atg_cpu_fw (
 				if (hcr_wmask[GHCI_CPFW_CTRL_HALT])
 					halt <= hcr_wdata[GHCI_CPFW_CTRL_HALT];
 			end
+`ifdef SYNTH_KINTEX_ULTRASCALE
+			for (fb_b = 0; fb_b < 4; fb_b = fb_b + 1) begin
+				if (sw_mbox0)
+					mbox0[fb_b*8 +: 8] <= sb_wdata[fb_b*8 +: 8];
+				else if (hw_mbox && hcr_widx[1:0] == 2'd0 && hw_mask_b[fb_b])
+					mbox0[fb_b*8 +: 8] <= ((mbox0[fb_b*8 +: 8] & hw_keep[fb_b*8 +: 8]) | hw_new[fb_b*8 +: 8]);
+
+				if (sw_mbox1)
+					mbox1[fb_b*8 +: 8] <= sb_wdata[fb_b*8 +: 8];
+				else if (hw_mbox && hcr_widx[1:0] == 2'd1 && hw_mask_b[fb_b])
+					mbox1[fb_b*8 +: 8] <= ((mbox1[fb_b*8 +: 8] & hw_keep[fb_b*8 +: 8]) | hw_new[fb_b*8 +: 8]);
+
+				if (sw_mbox2)
+					mbox2[fb_b*8 +: 8] <= sb_wdata[fb_b*8 +: 8];
+				else if (hw_mbox && hcr_widx[1:0] == 2'd2 && hw_mask_b[fb_b])
+					mbox2[fb_b*8 +: 8] <= ((mbox2[fb_b*8 +: 8] & hw_keep[fb_b*8 +: 8]) | hw_new[fb_b*8 +: 8]);
+
+				if (sw_mbox3)
+					mbox3[fb_b*8 +: 8] <= sb_wdata[fb_b*8 +: 8];
+				else if (hw_mbox && hcr_widx[1:0] == 2'd3 && hw_mask_b[fb_b])
+					mbox3[fb_b*8 +: 8] <= ((mbox3[fb_b*8 +: 8] & hw_keep[fb_b*8 +: 8]) | hw_new[fb_b*8 +: 8]);
+			end
+			if (sb_we && sb_idx == W_FW_VERSION)
+				version <= sb_wdata;
+			if (sb_we && sb_idx == W_FW_STATUS) begin
+				fw_state <= sb_wdata[15:8];
+				park <= sb_wdata[16];
+				alive <= !alive;
+			end
+			if (!halting)
+				park <= 1'b0;
+			if (core_fault && !loading && !held) begin
+				fault_st <= 1'b1;
+				fault <= 1'b1;
+				fault_addr <= core_fault_pc;
+				held <= 1'b1;
+			end else if ((state == S_LOAD_I || state == S_LOAD_D) && ld_done && ld_error) begin
+				fault_st <= 1'b1;
+				held <= 1'b1;
+			end else if (state == S_IDLE && load_go) begin
+				fault_st <= 1'b0;
+				held <= 1'b0;
+			end
+			core_run_no_hreq_r <= nxt_run_ku && !(nxt_park_ku && nxt_halt_ku);
+			park_and_run_r     <= nxt_run_ku && nxt_park_ku;
+			if (state == S_IDLE) begin
+				ld_addr  <= ibase;
+				ld_words <= iwords;
+			end else if (state == S_LOAD_I && !ld_start) begin
+				ld_addr  <= dbase;
+				ld_words <= dwords;
+			end
+			if (state == S_IDLE && load_go) begin
+				park <= 1'b0;
+				ld_start <= 1'b1;
+				ld_imem <= 1'b1;
+			end else if (state == S_LOAD_I) begin
+				if (!ld_start)
+					ld_imem <= 1'b0;
+				if (ld_done && !ld_error) begin
+					ld_start <= 1'b1;
+					ld_imem <= 1'b0;
+				end
+			end
+			case (state)
+			S_IDLE:
+				if (load_go)
+					state <= S_LOAD_I;
+			S_LOAD_I:
+				if (ld_done)
+					state <= ld_error ? S_IDLE : S_LOAD_D;
+			default:	/* S_LOAD_D */
+				if (ld_done)
+					state <= S_IDLE;
+			endcase
+`else
+			tog_b <= ~tog_b;
+			ld_start_c <= 10'd0;
 			/* Mailboxes & version: alternating byte banks keep gate/FF fanout <= 16. */
 			for (fb_b = 0; fb_b < 4; fb_b = fb_b + 1) begin
 				if (sw_mbox0 || (hw_mbox && hcr_widx[1:0] == 2'd0 && hw_mask_b[fb_b]))
@@ -509,6 +636,7 @@ module atg_cpu_fw (
 					state_fa0 <= S_IDLE; state_fa1 <= S_IDLE;
 				end
 			endcase
+`endif
 		end
 	end
 

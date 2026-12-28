@@ -2195,24 +2195,40 @@ module atg_rx_fadd_ku_core #(
 	wire [7:0] ex1, d1;
 	wire [23:0] mx1, my1;
 
-	/* Stage 2: align smaller mantissa & sticky. */
+	/* Stage 2: align smaller mantissa & fold shifted-out sticky bits across 3 mux stages. */
 	wire [26:0] shi = {my1, 3'b000};
-	wire [26:0] shr;
-	am_shift #(.W(27), .SW(5), .DIR(1)) u_shr (.a(shi), .amt(d1[4:0]), .left(1'b0), .arith(1'b0), .y(shr));
-	wire d1_ge27 = (d1 >= 8'd27);
-	wire [26:0] stk_mask;
-	genvar gsk;
-	generate
-		for (gsk = 0; gsk < 27; gsk = gsk + 1) begin : g_stkm
-			if (gsk == 0) begin : g_sz
-				assign stk_mask[0] = |d1[4:0];
-			end else begin : g_snz
-				assign stk_mask[gsk] = (d1[4:0] > gsk[4:0]);
-			end
-		end
-	endgenerate
-	wire stk_lo = |(shi & stk_mask);
-	wire stk = d1_ge27 ? (my1 != 24'd0) : stk_lo;
+	wire [26:0] sh_s1 =
+		(d1[4:3] == 2'd0) ? shi :
+		(d1[4:3] == 2'd1) ? {8'd0,  shi[26:8]} :
+		(d1[4:3] == 2'd2) ? {16'd0, shi[26:16]} :
+		                    {24'd0, shi[26:24]};
+	wire stk_b0 = |shi[7:3];
+	wire stk_b1 = |shi[15:8];
+	wire stk_b2 = |shi[23:16];
+	wire stk_b3 = |shi[26:24];
+	wire stk_s1 = (d1[4:3] == 2'd0) ? 1'b0 :
+		(d1[4:3] == 2'd1) ? stk_b0 :
+		(d1[4:3] == 2'd2) ? (stk_b0 || stk_b1) :
+		                    (stk_b0 || stk_b1 || stk_b2);
+
+	wire [26:0] sh_s2 =
+		(d1[2:1] == 2'd0) ? sh_s1 :
+		(d1[2:1] == 2'd1) ? {2'd0, sh_s1[26:2]} :
+		(d1[2:1] == 2'd2) ? {4'd0, sh_s1[26:4]} :
+		                    {6'd0, sh_s1[26:6]};
+	wire stk_p0 = |sh_s1[1:0];
+	wire stk_p1 = |sh_s1[3:2];
+	wire stk_p2 = |sh_s1[5:4];
+	wire stk_s2 = (d1[2:1] == 2'd0) ? 1'b0 :
+		(d1[2:1] == 2'd1) ? stk_p0 :
+		(d1[2:1] == 2'd2) ? (stk_p0 || stk_p1) :
+		                    (stk_p0 || stk_p1 || stk_p2);
+
+	wire [26:0] shr = d1[0] ? {1'b0, sh_s2[26:1]} : sh_s2;
+	wire stk_s3 = d1[0] && sh_s2[0];
+	wire d1_ge27 = (|d1[7:5]) || (d1[4] && d1[3] && (d1[2] || (d1[1] && d1[0])));
+	wire stk_lo = stk_s1 || stk_s2 || stk_s3;
+	wire stk = d1_ge27 ? (stk_b0 || stk_b1 || stk_b2 || stk_b3) : stk_lo;
 	wire [26:0] sh = d1_ge27 ? 27'd0 : shr;
 
 	wire v2_w = rst_n && v1;

@@ -159,14 +159,14 @@ module atg_su_icache #(
 	/* The answer, 2 cycles after the request (BRAM rline + dedicated fabric rline_pipe, Rule 4). */
 	(* shreg_extract = "no" *) reg rv, rv_pipe, rfill, rfill_pipe;
 	reg rsp_err_r;
-	reg [7:0] rfill_rep;
+	reg fill_zero_r;
+	(* shreg_extract = "no" *) reg [7:0] rfill_pipe_rep;
+	(* shreg_extract = "no" *) reg [63:0] fill_word_pipe;
 	(* shreg_extract = "no" *) reg [WS_W-1:0] rsel, rsel_pipe;
 	reg [WS_W-1:0] rsel_a, rsel_b;
 	wire [LB-1:0] rline_pipe;
-	wire [LB-1:0] fill_pipe;
 	assign ic_rvalid = rv_pipe;
 	assign busy = (state != S_IDLE) || rv || rv_pipe;
-	wire [LB-1:0] src;
 
 	wire inv_ctl, inv_d0, inv_d1, inv_v0, inv_v1;
 	wire last_line_we_lo, last_line_we_hi;
@@ -257,13 +257,7 @@ module atg_su_icache #(
 			assign rline_pipe[gdsl*64 +: 64] = rline_pipe_sl;
 		end
 		for (gsl = 0; gsl < N_SL; gsl = gsl + 1) begin : g_ic_sl
-			(* shreg_extract = "no" *) reg [15:0] fill_sl, fill_pipe_sl;
-`ifndef SYNTH_KINTEX_ULTRASCALE
-			
-`endif
-			reg fill_zero_sl;
-			reg [1:0] fill_zero_pipe_sl_n;
-			reg [3:0] rfill_sl_n;
+			(* shreg_extract = "no" *) reg [15:0] fill_sl;
 			wire rsp_v_fsl  = rsp_valid;
 			wire rsp_wr_fsl = rsp_write;
 			wire fill_we_sl_raw = st_mwait_f_r[gsl] && rsp_v_fsl && !rsp_wr_fsl;
@@ -275,30 +269,11 @@ module atg_su_icache #(
 `else
 			assign fill_we_sl = fill_we_sl_raw;
 `endif
-			wire fill_we_lo = fill_we_sl;
 			always @(posedge clk) begin
-				if (fill_we_lo)
-					fill_sl[7:0] <= rsp_rdata[gsl*16 +: 8];
-				if (fill_we_sl) begin
-					fill_sl[15:8] <= rsp_rdata[gsl*16 + 8 +: 8];
-					fill_zero_sl <= rsp_err_f[(gsl / 4) % 4];
-				end
-				fill_pipe_sl <= fill_sl;
-				fill_zero_pipe_sl_n <= {2{fill_zero_sl}};
-			end
-			always @(posedge clk or posedge rst_p) begin
-				if (rst_p) begin
-					rfill_sl_n <= 4'd0;
-				end else begin
-					rfill_sl_n <= {4{rfill_rep[gsl / 4]}};
-				end
+				if (fill_we_sl)
+					fill_sl <= rsp_rdata[gsl*16 +: 16];
 			end
 			assign fill[gsl*16 +: 16] = fill_sl;
-			assign fill_pipe[gsl*16 +: 16] = fill_pipe_sl;
-			assign src[gsl*16 + 0  +: 4] = rfill_sl_n[0] ? (fill_zero_pipe_sl_n[0] ? 4'd0 : fill_pipe_sl[3:0])   : rline_pipe[gsl*16 + 0  +: 4];
-			assign src[gsl*16 + 4  +: 4] = rfill_sl_n[1] ? (fill_zero_pipe_sl_n[0] ? 4'd0 : fill_pipe_sl[7:4])   : rline_pipe[gsl*16 + 4  +: 4];
-			assign src[gsl*16 + 8  +: 4] = rfill_sl_n[2] ? (fill_zero_pipe_sl_n[1] ? 4'd0 : fill_pipe_sl[11:8])  : rline_pipe[gsl*16 + 8  +: 4];
-			assign src[gsl*16 + 12 +: 4] = rfill_sl_n[3] ? (fill_zero_pipe_sl_n[1] ? 4'd0 : fill_pipe_sl[15:12]) : rline_pipe[gsl*16 + 12 +: 4];
 		end
 		for (grs = 0; grs < 8; grs = grs + 1) begin : g_rdata_sl
 			reg [WS_W-1:0] rsel_sl_lo, rsel_sl_hi;
@@ -312,10 +287,10 @@ module atg_su_icache #(
 					rsel_sl_hi <= rsel_src;
 				end
 			end
-			wire [63:0] src_lo_w = src[rsel_sl_lo*64 +: 64];
-			wire [63:0] src_hi_w = src[rsel_sl_hi*64 +: 64];
-			assign ic_rdata[grs*8 +: 4]     = src_lo_w[grs*8 +: 4];
-			assign ic_rdata[grs*8 + 4 +: 4] = src_hi_w[grs*8 + 4 +: 4];
+			wire [63:0] rline_lo_w = rline_pipe[rsel_sl_lo*64 +: 64];
+			wire [63:0] rline_hi_w = rline_pipe[rsel_sl_hi*64 +: 64];
+			assign ic_rdata[grs*8 +: 4]     = rfill_pipe_rep[grs] ? fill_word_pipe[grs*8 +: 4]     : rline_lo_w[grs*8 +: 4];
+			assign ic_rdata[grs*8 + 4 +: 4] = rfill_pipe_rep[grs] ? fill_word_pipe[grs*8 + 4 +: 4] : rline_hi_w[grs*8 + 4 +: 4];
 		end
 		for (gvs = 0; gvs < V_SL; gvs = gvs + 1) begin : g_val_sl
 			wire inv_v_sl;
@@ -343,6 +318,12 @@ module atg_su_icache #(
 			end
 		end
 	endgenerate
+
+	always @(posedge clk) begin
+		if ((state == S_MWAIT) && rsp_v_ctl && !rsp_wr_ctl)
+			fill_zero_r <= rsp_err_f[0];
+		fill_word_pipe <= fill_zero_r ? 64'd0 : fill[rsel*64 +: 64];
+	end
 
 	wire [IX_W-1:0] m_idx_lo = mline_m[IX_W-1:0];
 	wire [IX_W-1:0] m_idx_hi = mline_m[IX_W-1:0];
@@ -499,7 +480,7 @@ module atg_su_icache #(
 			rv <= 1'b0;
 			rv_pipe <= 1'b0;
 			rfill <= 1'b0;
-			rfill_rep <= 8'd0;
+			rfill_pipe_rep <= 8'd0;
 			rfill_pipe <= 1'b0;
 			rsel <= {WS_W{1'b0}};
 			rsel_a <= {WS_W{1'b0}};
@@ -531,17 +512,16 @@ module atg_su_icache #(
 			rv <= take;
 			rv_pipe <= rv;
 			rfill_pipe <= rfill;
+			rfill_pipe_rep <= {8{rfill}};
 			rsel_pipe <= rsel;
 `ifdef SYNTH_KINTEX_ULTRASCALE
 			rfill <= from_fill;
-			rfill_rep <= {8{from_fill}};
 			rsel <= wsel;
 			rsel_a <= wsel;
 			rsel_b <= wsel;
 `else
 			if (take) begin
 				rfill <= from_fill;
-				rfill_rep <= {8{from_fill}};
 				rsel <= wsel;
 				rsel_a <= wsel;
 				rsel_b <= wsel;
@@ -634,8 +614,8 @@ module atg_su_icache #(
 		end
 	end
 
-	wire unused_ok = &{1'b0, rsp_tag, ic_addr[2:0], fill, fill_pipe, rfill_pipe, rsel_pipe, m_idx_d_r, (TAG_W == 0), (N_LEQ == 0),
-		1'b1, 1'b1, inv_g};
+	wire unused_ok = &{1'b0, rsp_tag, ic_addr[2:0], fill, rfill_pipe, rsel_pipe, m_idx_d_r, (TAG_W == 0), (N_LEQ == 0),
+		1'b1, 1'b1, inv_g, rsp_err_f[3:1]};
 endmodule
 
 `default_nettype wire

@@ -192,6 +192,13 @@ module atg_su_sb_tb;
 		end
 	endtask
 
+	reg run_board = 1'b0;
+	wire board_done;
+	wire [31:0] board_errors;
+	atg_su_sb_board_chk u_board (
+		.clk(clk), .start(run_board), .done(board_done), .errors(board_errors)
+	);
+
 	reg [2:0] e_lw, e_tex;
 	reg [2:0] ents [0:3];
 	integer k, ec;
@@ -360,15 +367,399 @@ module atg_su_sb_tb;
 			$display("FAIL atg_su_sb busy at the end");
 			errors = errors + 1;
 		end
+		run_board = 1'b1;
+		wait (board_done);
+		errors = errors + board_errors;
 		if (errors == 0)
 			$display("PASS atg_su_sb");
 		$finish;
 	end
 
 	initial begin
-		#1000000;
+		#2000000;
 		$display("FAIL atg_su_sb timeout");
 		$finish;
+	end
+endmodule
+
+/* Board-configuration test (NPHYS=4, NWARPS=2, WARP_W=1, NREGS=32, SHORT_LAT=18, FAST_REL=0). */
+module atg_su_sb_board_chk (
+	input wire clk,
+	input wire start,
+	output reg done,
+	output reg [31:0] errors
+);
+`include "atg_su_uop.vh"
+	localparam integer LAT = 18;
+	localparam integer G   = 8;
+
+	reg rst_n = 1'b0;
+	reg sess_abort = 1'b0;
+	reg u_valid = 1'b0;
+	reg u_warp = 1'b0;
+	reg [15:0] u_pc = 16'd0;
+	reg [ATG_UOP_W-1:0] u_uop = {ATG_UOP_W{1'b0}};
+	wire u_ready, i_valid, fb_valid, busy, fault;
+	reg i_ready = 1'b1;
+	wire i_warp, fb_warp, fault_warp;
+	wire [15:0] i_pc, fault_pc;
+	wire [ATG_UOP_W-1:0] i_uop;
+	wire [2:0] i_sbe;
+	reg x_end = 1'b0;
+	wire [1:0] fb_kind;
+	wire [1:0] wake, warp_ready;
+	reg rel_valid = 1'b0;
+	reg rel_warp = 1'b0;
+	reg [2:0] rel_sbe = 3'd0, rel_cls = 3'd0;
+	reg wb_stall = 1'b0;
+
+	integer cyc = 0;
+	integer last_issue_cyc = 0, last_xend_cyc = 0;
+
+	atg_su_sb #(
+		.NPHYS(4), .NWARPS(2), .WARP_W(1), .NREGS(32),
+		.SB_ENTRIES(4), .SBE_W(2), .UOP_W(ATG_UOP_W),
+		.SHORT_LAT(LAT), .BYPASS(0), .FAST_REL(0)
+	) dut_board (
+		.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort),
+		.u_valid(u_valid), .u_ready(u_ready), .u_warp(u_warp),
+		.u_pc(u_pc), .u_uop(u_uop),
+		.i_valid(i_valid), .i_ready(i_ready), .i_warp(i_warp),
+		.i_pc(i_pc), .i_uop(i_uop), .i_sbe(i_sbe), .x_end(x_end),
+		.fb_valid(fb_valid), .fb_warp(fb_warp), .fb_kind(fb_kind),
+		.wake(wake), .rel_valid(rel_valid), .rel_warp(rel_warp),
+		.rel_sbe(rel_sbe), .rel_cls(rel_cls), .wb_stall(wb_stall),
+		.busy(busy), .fault(fault), .fault_pc(fault_pc), .fault_warp(fault_warp),
+		.warp_ready(warp_ready)
+	);
+
+	reg [31:0] xq [0:63];
+	integer xh = 0, xt = 0;
+	always @(posedge clk) begin
+		if (!rst_n || sess_abort) begin
+			xh <= 0;
+			xt <= 0;
+		end else begin
+			cyc <= cyc + 1;
+			if (i_valid && i_ready) begin
+				xq[xt % 64] <= cyc + G + 1;
+				xt <= xt + 1;
+				last_issue_cyc <= cyc;
+			end
+		end
+	end
+	always @(negedge clk) begin
+		if (!rst_n || sess_abort) begin
+			x_end = 1'b0;
+		end else begin
+			x_end = (xh != xt) && (xq[xh % 64] <= cyc);
+			if (x_end) begin
+				xh = xh + 1;
+				last_xend_cyc = cyc;
+			end
+		end
+	end
+
+	function [ATG_UOP_W-1:0] mk;
+		input [3:0] unit;
+		input [7:0] op;
+		input [2:0] cls;
+		input [6:0] rd, rs1, rs2;
+		input wrd, u1, u2;
+		input [2:0] ndst;
+		reg [ATG_UOP_W-1:0] u;
+		begin
+			u = 0;
+			u[ATG_UOP_UNIT +: 4] = unit;
+			u[ATG_UOP_OP +: 8] = op;
+			u[ATG_UOP_CLS +: 3] = cls;
+			u[ATG_UOP_RD +: 7] = rd;
+			u[ATG_UOP_RS1 +: 7] = rs1;
+			u[ATG_UOP_RS2 +: 7] = rs2;
+			u[ATG_UOP_WRD] = wrd;
+			u[ATG_UOP_USE1] = u1;
+			u[ATG_UOP_USE2] = u2;
+			u[ATG_UOP_NDST +: 3] = ndst;
+			mk = u;
+		end
+	endfunction
+
+	function [ATG_UOP_W-1:0] alu;
+		input [6:0] rd, rs1, rs2;
+		alu = mk(ATG_UNIT_ALU, 0, ATG_CLS_A, rd, rs1, rs2, 1, 1, 1, 1);
+	endfunction
+	function [ATG_UOP_W-1:0] lw;
+		input [6:0] rd, rs1;
+		lw = mk(ATG_UNIT_LSU, ATG_LSU_LW, ATG_CLS_M, rd, rs1, 0, 1, 1, 0, 1);
+	endfunction
+	function [ATG_UOP_W-1:0] sw;
+		input [6:0] rs1, rs2;
+		sw = mk(ATG_UNIT_LSU, ATG_LSU_SW, ATG_CLS_M, 0, rs1, rs2, 0, 1, 1, 0);
+	endfunction
+	function [ATG_UOP_W-1:0] sd64;
+		input [6:0] rs1, rs2;
+		sd64 = mk(ATG_UNIT_LSU, ATG_LSU_SD64, ATG_CLS_M, 0, rs1, rs2, 0, 1, 1, 0);
+	endfunction
+	function [ATG_UOP_W-1:0] ld64;
+		input [6:0] rd, rs1;
+		ld64 = mk(ATG_UNIT_LSU, ATG_LSU_LD64, ATG_CLS_M, rd, rs1, 0, 1, 1, 0, 2);
+	endfunction
+
+	integer res;
+	reg [2:0] sbe;
+	task send;
+		input w;
+		input [15:0] pc;
+		input [ATG_UOP_W-1:0] u;
+		begin
+			@(negedge clk);
+			u_valid = 1'b1;
+			u_warp = w;
+			u_pc = pc;
+			u_uop = u;
+			#1;
+			while (!u_ready) begin
+				@(negedge clk);
+				#1;
+			end
+			sbe = i_sbe;
+			if (!fb_valid || fb_warp !== w)
+				res = -1;
+			else if (fb_kind == 2'd2)
+				res = 2;
+			else if (!i_valid)
+				res = 3;
+			else
+				res = fb_kind;
+			@(negedge clk);
+			u_valid = 1'b0;
+		end
+	endtask
+
+	task do_rel;
+		input w;
+		input [2:0] e;
+		input [2:0] c;
+		begin
+			@(negedge clk);
+			rel_valid = 1'b1;
+			rel_warp = w;
+			rel_sbe = e;
+			rel_cls = c;
+			#1;
+			if (wake[w] !== 1'b1) begin
+				$display("FAIL atg_su_sb.board wake %b w=%0d", wake, w);
+				errors = errors + 1;
+			end
+			@(negedge clk);
+			rel_valid = 1'b0;
+		end
+	endtask
+
+	task chk;
+		input integer want;
+		input [8*24-1:0] what;
+		begin
+			if (res != want) begin
+				$display("FAIL atg_su_sb.board.%0s: result %0d want %0d", what, res, want);
+				errors = errors + 1;
+			end
+		end
+	endtask
+
+	reg [ATG_UOP_W-1:0] tmp_u;
+	reg [2:0] e0, e1, ents [0:3];
+	integer k, t_w, t_x;
+	initial begin
+		done = 1'b0;
+		errors = 32'd0;
+		wait (start);
+		repeat (3) @(negedge clk);
+		rst_n = 1'b1;
+
+		/* Long RAW/WAW across all 8 sources + wide2/wide4 + special regs */
+		send(0, 1, lw(7'd15, 7'd1)); chk(0, "lw r15"); e0 = sbe;
+		send(0, 2, alu(7'd6, 7'd15, 7'd1)); chk(2, "raw rs1");
+		send(0, 3, alu(7'd6, 7'd1, 7'd15)); chk(2, "raw rs2");
+		send(0, 4, sd64(7'd1, 7'd14)); chk(2, "raw src8 rs2+1");
+		send(0, 5, sd64(7'd1, 7'd13)); chk(0, "no raw src8");
+		do_rel(0, 3'b111, ATG_CLS_M);
+		/* tex_rmode src6 (r_tex) and src7 (r_samp) */
+		tmp_u = mk(ATG_UNIT_TEX, 8'd0, ATG_CLS_T, 7'd20, 7'd1, 7'd2, 1, 1, 1, 4);
+		tmp_u[ATG_UOP_SUB + 4] = 1'b1;
+		tmp_u[ATG_UOP_SUB +: 4] = 4'd15;
+		tmp_u[ATG_UOP_TEX_HI +: 2] = 2'd0;
+		tmp_u[ATG_UOP_SAMP_SLOT +: 6] = 6'd3;
+		send(0, 6, tmp_u); chk(2, "raw src6 r_tex");
+		tmp_u[ATG_UOP_SUB +: 4] = 4'd2;
+		tmp_u[ATG_UOP_SAMP_SLOT +: 6] = 6'd15;
+		send(0, 7, tmp_u); chk(2, "raw src7 r_samp");
+		tmp_u[ATG_UOP_SAMP_SLOT +: 6] = 6'd3;
+		send(0, 8, tmp_u); chk(0, "tex_rmode ok"); e1 = sbe;
+		/* wide4 r20..r23 hazard checks */
+		send(0, 9, alu(7'd23, 7'd1, 7'd2)); chk(2, "waw r23");
+		send(0, 10, ld64(7'd19, 7'd1)); chk(2, "waw wide2 overlap");
+		send(0, 11, alu(7'd63, 7'd64, 7'd65)); chk(0, "special no hz");
+		send(1, 12, alu(7'd20, 7'd15, 7'd23)); chk(0, "other warp ok");
+		/* texl.3.c src5 (rs3+1 = r22) and pair src4 (rs1+1 = r21) */
+		tmp_u = mk(ATG_UNIT_TEX, ATG_TEX_TEXL | 8'd4, ATG_CLS_T, 7'd4, 7'd1, 7'd2, 1, 1, 1, 4);
+		tmp_u[ATG_UOP_USE3] = 1'b1; tmp_u[ATG_UOP_RS3 +: 7] = 7'd21; tmp_u[ATG_UOP_THREE] = 1'b1;
+		send(0, 13, tmp_u); chk(2, "raw src5 rs3+1");
+		tmp_u[ATG_UOP_THREE] = 1'b0; tmp_u[ATG_UOP_PAIR] = 1'b1; tmp_u[ATG_UOP_RS1 +: 7] = 7'd20;
+		send(0, 14, tmp_u); chk(2, "raw src4 rs1+1");
+		do_rel(0, e0, ATG_CLS_M);
+		do_rel(0, e1, ATG_CLS_T);
+		send(0, 15, alu(7'd23, 7'd15, 7'd22)); chk(0, "after rel ok");
+
+		/* Full entries & reuse on warp 1 */
+		for (k = 0; k < 4; k = k + 1) begin
+			send(1, 20 + k, ld64(7'd0 + 2 * k, 7'd30)); chk(0, "full ld64");
+			ents[k] = sbe;
+		end
+		send(1, 24, lw(7'd28, 7'd30)); chk(2, "full 5th");
+		do_rel(1, ents[1], ATG_CLS_M);
+		send(1, 25, lw(7'd28, 7'd30)); chk(0, "reuse slot");
+		if (sbe !== ents[1]) begin
+			$display("FAIL atg_su_sb.board reuse %0d want %0d", sbe, ents[1]);
+			errors = errors + 1;
+		end
+		for (k = 0; k < 4; k = k + 1)
+			do_rel(1, k[2:0], ATG_CLS_M);
+
+		/* Short interlock exact timing: reader window (sm=0..9) + long-writer tail (sm=10..18) */
+		repeat (25) @(negedge clk);
+		send(0, 40, alu(7'd31, 7'd1, 7'd2)); chk(0, "short w r31");
+		t_w = last_issue_cyc;
+		/* Independent on warp 1 issues immediately */
+		send(1, 41, alu(7'd31, 7'd1, 7'd2)); chk(0, "short w1 indep");
+		/* Reader on warp 0 must wait until reader window finishes */
+		send(0, 42, alu(7'd5, 7'd31, 7'd2)); chk(0, "short reader");
+		if (last_issue_cyc < t_w + G + 1 + LAT + 1 - G) begin
+			$display("FAIL atg_su_sb.board short reader too early: %0d vs %0d", last_issue_cyc, t_w);
+			errors = errors + 1;
+		end
+
+		/* Back-to-back double write to r10 + long writer tail WAW */
+		repeat (25) @(negedge clk);
+		send(0, 50, alu(7'd10, 7'd1, 7'd2)); chk(0, "short dbl 1");
+		send(0, 51, alu(7'd10, 7'd3, 7'd4)); chk(0, "short dbl 2");
+		t_w = last_issue_cyc;
+		send(0, 52, ld64(7'd9, 7'd1)); chk(0, "long tail waw");
+		t_x = last_xend_cyc;
+		if (last_issue_cyc < t_w + G + 1 + LAT) begin
+			$display("FAIL atg_su_sb.board long tail too early: %0d vs %0d (xend %0d)", last_issue_cyc, t_w, t_x);
+			errors = errors + 1;
+		end
+		do_rel(0, sbe, ATG_CLS_M);
+
+		/* sess_abort + ILL fault */
+		tmp_u = {ATG_UOP_W{1'b0}};
+		tmp_u[ATG_UOP_ILL] = 1'b1;
+		send(1, 16'hBEEF, tmp_u); chk(3, "ill consumed");
+		@(negedge clk);
+		sess_abort = 1'b1;
+		@(negedge clk);
+		sess_abort = 1'b0;
+		repeat (4) @(negedge clk);
+		if (busy) begin
+			$display("FAIL atg_su_sb.board busy after abort");
+			errors = errors + 1;
+		end
+
+		/* Randomized stress loop (exercises pipeline rel/wake, full f queue, all 8 sources, wait/fence/end) */
+		begin : g_fuzz
+			integer fseed, fi, fkind, fw, f_e_v [0:7], f_e_c [0:7], slot_i;
+			reg [4:0] frd, frs1, frs2, frs3, ftx, fsmp;
+			fseed = 32'h13579BDF;
+			for (slot_i = 0; slot_i < 8; slot_i = slot_i + 1) begin
+				f_e_v[slot_i] = 0;
+				f_e_c[slot_i] = 0;
+			end
+			for (fi = 0; fi < 400; fi = fi + 1) begin
+				fw   = $unsigned($random(fseed)) & 1;
+				fkind = $unsigned($random(fseed)) % 12;
+				frd  = $unsigned($random(fseed)) % 28;
+				frs1 = $unsigned($random(fseed)) % 31;
+				frs2 = $unsigned($random(fseed)) % 31;
+				frs3 = $unsigned($random(fseed)) % 31;
+				ftx  = $unsigned($random(fseed)) % 32;
+				fsmp = $unsigned($random(fseed)) % 32;
+				case (fkind)
+				0, 1, 2: tmp_u = alu({2'd0, frd}, {2'd0, frs1}, {2'd0, frs2});
+				3: tmp_u = mk(ATG_UNIT_FPU, 8'd0, ATG_CLS_F, {2'd0, frd}, {2'd0, frs1}, {2'd0, frs2}, 1, 1, 1, 1);
+				4: tmp_u = lw({2'd0, frd}, {2'd0, frs1});
+				5: tmp_u = ld64({2'd0, frd}, {2'd0, frs1});
+				6: tmp_u = sd64({2'd0, frs1}, {2'd0, frs2});
+				7: begin
+					tmp_u = mk(ATG_UNIT_TEX, ATG_TEX_TEXL | 8'd4, ATG_CLS_T, {2'd0, frd}, {2'd0, frs1}, {2'd0, frs2}, 1, 1, 1, 4);
+					tmp_u[ATG_UOP_PAIR] = 1'b1; tmp_u[ATG_UOP_USE3] = 1'b1;
+					tmp_u[ATG_UOP_RS3 +: 7] = {2'd0, frs3}; tmp_u[ATG_UOP_THREE] = 1'b1;
+				end
+				8: begin
+					tmp_u = mk(ATG_UNIT_TEX, 8'd0, ATG_CLS_T, {2'd0, frd}, {2'd0, frs1}, {2'd0, frs2}, 1, 1, 1, 4);
+					tmp_u[ATG_UOP_SUB + 4] = 1'b1;
+					tmp_u[ATG_UOP_SUB +: 4] = ftx[3:0]; tmp_u[ATG_UOP_TEX_HI +: 2] = {1'b0, ftx[4]};
+					tmp_u[ATG_UOP_SAMP_SLOT +: 6] = {1'b0, fsmp};
+				end
+				9: tmp_u = mk(ATG_UNIT_XU, 8'd0, ATG_CLS_X, {2'd0, frd}, {2'd0, frs1}, 7'd0, 1, 1, 0, 1);
+				10: begin
+					tmp_u = mk(ATG_UNIT_CTL, ATG_CTL_WAIT, ATG_CLS_A, 0, 0, 0, 0, 0, 0, 0);
+					tmp_u[ATG_UOP_IMM +: 32] = {20'd0, 12'h012};
+				end
+				default: tmp_u = sw({2'd0, frs1}, {2'd0, frs2});
+				endcase
+				@(negedge clk);
+				u_valid = 1'b1;
+				u_warp  = fw[0];
+				u_pc    = fi[15:0];
+				u_uop   = tmp_u;
+				wb_stall = (($unsigned($random(fseed)) & 7) == 0);
+				i_ready  = (($unsigned($random(fseed)) & 7) != 0);
+				#1;
+				while (!u_ready) begin
+					/* Randomly release an active long entry during pipeline/wait cycles */
+					slot_i = $unsigned($random(fseed)) & 7;
+					if (f_e_v[slot_i] && (($unsigned($random(fseed)) & 3) == 0)) begin
+						rel_valid = 1'b1;
+						rel_warp  = slot_i[2];
+						rel_sbe   = {1'b0, slot_i[1:0]};
+						rel_cls   = f_e_c[slot_i][2:0];
+						f_e_v[slot_i] = 0;
+					end else begin
+						rel_valid = 1'b0;
+					end
+					@(negedge clk);
+					wb_stall = (($unsigned($random(fseed)) & 7) == 0);
+					i_ready  = (($unsigned($random(fseed)) & 7) != 0);
+					#1;
+				end
+				rel_valid = 1'b0;
+				if (i_valid && i_ready && (i_sbe != 3'b111)) begin
+					f_e_v[fw * 4 + i_sbe[1:0]] = 1;
+					f_e_c[fw * 4 + i_sbe[1:0]] = tmp_u[ATG_UOP_CLS +: 3];
+				end else if (i_valid && i_ready && (tmp_u[ATG_UOP_CLS +: 3] == ATG_CLS_M)) begin
+					/* Release store immediately next cycle so counter stays bounded */
+					@(negedge clk);
+					u_valid = 1'b0;
+					rel_valid = 1'b1; rel_warp = fw[0]; rel_sbe = 3'b111; rel_cls = ATG_CLS_M;
+					@(negedge clk);
+					rel_valid = 1'b0;
+				end
+				@(negedge clk);
+				u_valid = 1'b0;
+				wb_stall = 1'b0;
+				i_ready  = 1'b1;
+			end
+			for (slot_i = 0; slot_i < 8; slot_i = slot_i + 1) begin
+				if (f_e_v[slot_i])
+					do_rel(slot_i[2], {1'b0, slot_i[1:0]}, f_e_c[slot_i][2:0]);
+			end
+			repeat (30) @(negedge clk);
+		end
+
+		if (errors == 0)
+			$display("PASS atg_su_sb.board");
+		done = 1'b1;
 	end
 endmodule
 

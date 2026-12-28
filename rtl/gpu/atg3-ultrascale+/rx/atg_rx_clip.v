@@ -223,21 +223,25 @@
 			end
 		end
 	end else begin : g_vp_single
-		(* extract_reset = "no" *) reg [127:0] r_vp_single;
-		assign r_vp = r_vp_single;
-		for (g_vs = 0; g_vs < 8; g_vs = g_vs + 1) begin : g_vp_slice
-			localparam [8:0] VP_WORD_ADDR = GHCI_S_VIEWPORT + (g_vs / 2);
-			localparam integer HI = (g_vs % 2) * 16;
-`ifndef SYNTH_KINTEX_ULTRASCALE
-			
-`endif
-			wire vp_s_we = st_we && (st_idx == VP_WORD_ADDR);
-			assign st_wdata_vp[g_vs] = st_wdata[HI +: 16];
-			always @(posedge clk or posedge rst_sync) begin
-				if (rst_sync)
-					r_vp_single[16 * g_vs +: 16] <= 16'd0;
-				else if (vp_s_we)
-					r_vp_single[16 * g_vs +: 16] <= st_wdata_vp[g_vs];
+		if (ENABLE_CPOLY != 0) begin : g_vp_single_reg
+			(* extract_reset = "no" *) reg [127:0] r_vp_single;
+			assign r_vp = r_vp_single;
+			for (g_vs = 0; g_vs < 8; g_vs = g_vs + 1) begin : g_vp_slice
+				localparam [8:0] VP_WORD_ADDR = GHCI_S_VIEWPORT + (g_vs / 2);
+				localparam integer HI = (g_vs % 2) * 16;
+				wire vp_s_we = st_we && (st_idx == VP_WORD_ADDR);
+				assign st_wdata_vp[g_vs] = st_wdata[HI +: 16];
+				always @(posedge clk or posedge rst_sync) begin
+					if (rst_sync)
+						r_vp_single[16 * g_vs +: 16] <= 16'd0;
+					else if (vp_s_we)
+						r_vp_single[16 * g_vs +: 16] <= st_wdata_vp[g_vs];
+				end
+			end
+		end else begin : g_vp_single_none
+			assign r_vp = 128'd0;
+			for (g_vs = 0; g_vs < 8; g_vs = g_vs + 1) begin : g_vp_slice_stub
+				assign st_wdata_vp[g_vs] = 16'd0;
 			end
 		end
 	end
@@ -306,7 +310,8 @@
 	wire rd_v3 = r_rd_v[2];
 	wire [3:0] rd_k3 = r_rd_k3;
 	assign pt_active = (st == S_READ) && (|r_rd_v);
-	(* extract_reset = "no" *) reg [223:0] o0, o1, o2;	/* the output primitive */
+	(* extract_reset = "no" *) reg [127:0] o0_pos, o1_pos, o2_pos;	/* output vertex positions */
+	wire [223:0] o0, o1, o2;	/* the output primitive */
 	reg [29:0] r_out_hdr;
 	assign cl_prim_id = r_out_prim_id;
 	assign cl_layer   = r_out_layer;
@@ -378,173 +383,262 @@
 	wire [1:0] nv = kind == 2'd0 ? 2'd1 : kind == 2'd1 ? 2'd2 : 2'd3;
 
 	/*
-	 * Pipelined trivial accept & guard-band test (0 Pre-CARRY4 LUTs, 0 Post-CARRY4 LUTs):
+	 * Pipelined trivial accept & guard-band test:
 	 *   - Viewport guard-band check:
 	 *       |x_off| <= 6144 (31'h45C00000), |x_scale| <= 2048 (31'h45000000)
 	 *       |y_off| <= 6144 (31'h45C00000), |y_scale| <= 2048 (31'h45000000)
-	 *     Since any value <= 31'h45C00000 has exponent <= 8'h8B != 8'hFF, it cannot be NaN.
+	 *     When ENABLE_MULTIVIEWPORT == 0, share one 31-bit subtractor on viewport writes.
 	 */
-	wire [30:0] vp_sub_unused [0:3];
-	wire bo_vp_xoff, bo_vp_xsc, bo_vp_yoff, bo_vp_ysc;
-	am_sub #(.W(31)) u_vp_xoff (.a(31'h45C00000), .b(r_vp[94:64]),  .bi(1'b0), .d(vp_sub_unused[0]), .bo(bo_vp_xoff));
-	am_sub #(.W(31)) u_vp_xsc  (.a(31'h45000000), .b(r_vp[30:0]),   .bi(1'b0), .d(vp_sub_unused[1]), .bo(bo_vp_xsc));
-	am_sub #(.W(31)) u_vp_yoff (.a(31'h45C00000), .b(r_vp[126:96]), .bi(1'b0), .d(vp_sub_unused[2]), .bo(bo_vp_yoff));
-	am_sub #(.W(31)) u_vp_ysc  (.a(31'h45000000), .b(r_vp[62:32]),  .bi(1'b0), .d(vp_sub_unused[3]), .bo(bo_vp_ysc));
-
-	(* extract_reset = "no" *) reg r_bo_vp_xoff, r_bo_vp_xsc, r_bo_vp_yoff, r_bo_vp_ysc;
-	(* extract_reset = "no" *) reg r_okx, r_oky;
-	always @(posedge clk) begin
-		r_bo_vp_xoff <= bo_vp_xoff;
-		r_bo_vp_xsc  <= bo_vp_xsc;
-		r_bo_vp_yoff <= bo_vp_yoff;
-		r_bo_vp_ysc  <= bo_vp_ysc;
-		r_okx        <= !r_bo_vp_xoff && !r_bo_vp_xsc;
-		r_oky        <= !r_bo_vp_yoff && !r_bo_vp_ysc;
-	end
-
-	/* Per-vertex pipelined comparators for S_TRIV */
-	wire [7:0] we_w [0:2];
-	wire [2:0] we_co_unused;
-	(* extract_reset = "no" *) reg [7:0] r_we [0:2];
-`ifndef SYNTH_KINTEX_ULTRASCALE
-	(* extract_reset = "no" *)
-`endif
-	reg [2:0] r_w_ge_253_lo, r_w_ge_253_hi;
-	(* extract_reset = "no" *) reg [2:0] r_w_exp_ff, r_w_exp_nz, r_w_frac_nz;
-	(* extract_reset = "no" *) reg [2:0] r_z_exp_ff, r_z_exp_nz, r_z_frac_nz;
-	(* extract_reset = "no" *) reg [2:0] r_bo_w_eps, r_bo_w_z, r_bo_z_w;
-	(* extract_reset = "no" *) reg [30:0] r_w4 [0:2];
-	(* extract_reset = "no" *) reg [2:0] r_wi, r_zi;
-	(* extract_reset = "no" *) reg [2:0] r_bo_w4_x, r_bo_w4_y;
-
+	wire okx_w, oky_w;
 	generate
-	for (g_v = 0; g_v < 3; g_v = g_v + 1) begin : g_vtest
-		wire [31:0] vx = vv_pos[g_v][31:0];
-		wire [31:0] vy = vv_pos[g_v][63:32];
-		wire [31:0] vz = vv_pos[g_v][95:64];
-		wire [31:0] vw = vv_pos[g_v][127:96];
+	if (ENABLE_MULTIVIEWPORT != 0) begin : g_vp_chk_mvp
+		wire [30:0] vp_sub_unused [0:3];
+		wire bo_vp_xoff, bo_vp_xsc, bo_vp_yoff, bo_vp_ysc;
+		am_sub #(.W(31)) u_vp_xoff (.a(31'h45C00000), .b(r_vp[94:64]),  .bi(1'b0), .d(vp_sub_unused[0]), .bo(bo_vp_xoff));
+		am_sub #(.W(31)) u_vp_xsc  (.a(31'h45000000), .b(r_vp[30:0]),   .bi(1'b0), .d(vp_sub_unused[1]), .bo(bo_vp_xsc));
+		am_sub #(.W(31)) u_vp_yoff (.a(31'h45C00000), .b(r_vp[126:96]), .bi(1'b0), .d(vp_sub_unused[2]), .bo(bo_vp_yoff));
+		am_sub #(.W(31)) u_vp_ysc  (.a(31'h45000000), .b(r_vp[62:32]),  .bi(1'b0), .d(vp_sub_unused[3]), .bo(bo_vp_ysc));
 
-		am_add #(.W(8)) u_we (.a(vw[30:23]), .b(8'd2), .ci(1'b0), .s(we_w[g_v]), .co(we_co_unused[g_v]));
+		(* extract_reset = "no" *) reg r_bo_vp_xoff, r_bo_vp_xsc, r_bo_vp_yoff, r_bo_vp_ysc;
+		(* extract_reset = "no" *) reg r_okx, r_oky;
+		always @(posedge clk) begin
+			r_bo_vp_xoff <= bo_vp_xoff;
+			r_bo_vp_xsc  <= bo_vp_xsc;
+			r_bo_vp_yoff <= bo_vp_yoff;
+			r_bo_vp_ysc  <= bo_vp_ysc;
+			r_okx        <= !r_bo_vp_xoff && !r_bo_vp_xsc;
+			r_oky        <= !r_bo_vp_yoff && !r_bo_vp_ysc;
+		end
+		assign okx_w = r_okx;
+		assign oky_w = r_oky;
+	end else begin : g_vp_chk_single
+		wire vp_we0 = st_we && (st_idx == (GHCI_S_VIEWPORT + 9'd0));
+		wire vp_we1 = st_we && (st_idx == (GHCI_S_VIEWPORT + 9'd1));
+		wire vp_we2 = st_we && (st_idx == (GHCI_S_VIEWPORT + 9'd2));
+		wire vp_we3 = st_we && (st_idx == (GHCI_S_VIEWPORT + 9'd3));
+		wire vp_we_any = vp_we0 || vp_we1 || vp_we2 || vp_we3;
 
-		wire [30:0] vt_sub_unused [0:4];
-		wire bo_w_eps_w, bo_w_z_w, bo_z_w_w, bo_w4_x_w, bo_w4_y_w;
-		am_sub #(.W(31)) u_w_eps (.a(vw[30:0]),    .b(EPS[30:0]), .bi(1'b0), .d(vt_sub_unused[0]), .bo(bo_w_eps_w));
-		am_sub #(.W(31)) u_w_z   (.a(vw[30:0]),    .b(vz[30:0]),  .bi(1'b0), .d(vt_sub_unused[1]), .bo(bo_w_z_w));
-		am_sub #(.W(31)) u_z_w   (.a(vz[30:0]),    .b(vw[30:0]),  .bi(1'b0), .d(vt_sub_unused[2]), .bo(bo_z_w_w));
-		am_sub #(.W(31)) u_w4_x  (.a(r_w4[g_v]),   .b(vx[30:0]),  .bi(1'b0), .d(vt_sub_unused[3]), .bo(bo_w4_x_w));
-		am_sub #(.W(31)) u_w4_y  (.a(r_w4[g_v]),   .b(vy[30:0]),  .bi(1'b0), .d(vt_sub_unused[4]), .bo(bo_w4_y_w));
-
-		/* 2-LUT reductions for exponent/mantissa flags (0 CARRY4s) */
-		wire w_fnz0 = |vw[5:0];
-		wire w_fnz1 = |vw[11:6];
-		wire w_fnz2 = |vw[17:12];
-		wire w_fnz3 = |vw[22:18];
-		wire z_fnz0 = |vz[5:0];
-		wire z_fnz1 = |vz[11:6];
-		wire z_fnz2 = |vz[17:12];
-		wire z_fnz3 = |vz[22:18];
-		wire w_ehi  = &vw[30:25];
-		wire w_elo  = &vw[24:23];
-		wire w_enz0 = |vw[30:27];
-		wire w_enz1 = |vw[26:23];
-		wire z_ehi  = &vz[30:27];
-		wire z_elo  = &vz[26:23];
-		wire z_enz0 = |vz[30:27];
-		wire z_enz1 = |vz[26:23];
-
-		wire w_nan_s1  = r_w_exp_ff[g_v] && r_w_frac_nz[g_v];
-		wire z_nan_s1  = r_z_exp_ff[g_v] && r_z_frac_nz[g_v];
-		wire zw_zero   = !r_z_exp_nz[g_v] && !r_z_frac_nz[g_v] && !r_w_exp_nz[g_v] && !r_w_frac_nz[g_v];
-		wire cin_z_s1  = !z_nan_s1 && !(vz[31] && r_z_exp_nz[g_v]);
-		wire fle_zw_m  = vz[31] ? (vw[31] ? !r_bo_z_w[g_v] : 1'b1) : (vw[31] ? zw_zero : !r_bo_w_z[g_v]);
-		wire fle_zw_s1 = !z_nan_s1 && !w_nan_s1 && fle_zw_m;
+		(* extract_reset = "no" *) reg [30:0] r_vp_chk_data;
+		(* extract_reset = "no" *) reg        r_vp_chk_off;
+		reg [3:0] r_vp_chk_we;
+		reg       r_bo_vp_xsc, r_bo_vp_ysc, r_bo_vp_xoff, r_bo_vp_yoff;
+		reg       r_okx, r_oky;
 
 		always @(posedge clk) begin
-			/* Stage 0: direct from vv_pos and am_add/am_sub */
-			r_we[g_v]        <= we_w[g_v];
-			r_bo_w_eps[g_v]  <= bo_w_eps_w;
-			r_bo_w_z[g_v]       <= bo_w_z_w;
-			r_bo_z_w[g_v]       <= bo_z_w_w;
-			r_w_ge_253_lo[g_v]  <= w_ehi && (vw[24] || vw[23]);
-			r_w_ge_253_hi[g_v]  <= w_ehi && (vw[24] || vw[23]);
-			r_w_exp_ff[g_v]     <= w_ehi && w_elo;
-			r_w_exp_nz[g_v]     <= w_enz0 || w_enz1;
-			r_w_frac_nz[g_v]    <= w_fnz0 || w_fnz1 || w_fnz2 || w_fnz3;
-			r_z_exp_ff[g_v]     <= z_ehi && z_elo;
-			r_z_exp_nz[g_v]     <= z_enz0 || z_enz1;
-			r_z_frac_nz[g_v]    <= z_fnz0 || z_fnz1 || z_fnz2 || z_fnz3;
-
-			/* Stage 1: w4, wi, zi */
-			r_w4[g_v][15:0]     <= r_w_ge_253_lo[g_v] ? 16'h0000 : vw[15:0];
-			r_w4[g_v][30:16]    <= r_w_ge_253_hi[g_v] ? 15'h7F80 : {r_we[g_v], vw[22:16]};
-			r_wi[g_v]           <= !w_nan_s1 && !vw[31] && !r_bo_w_eps[g_v];
-			r_zi[g_v]           <= (!p_near || cin_z_s1) && (!p_far || fle_zw_s1);
-
-			/* Stage 2: direct from r_w4 - vx/vy am_sub */
-			r_bo_w4_x[g_v]   <= bo_w4_x_w;
-			r_bo_w4_y[g_v]   <= bo_w4_y_w;
+			if (vp_we_any) begin
+				r_vp_chk_data <= st_wdata[30:0];
+				r_vp_chk_off  <= vp_we2 || vp_we3;
+			end
 		end
+
+		wire [30:0] vp_chk_lim = r_vp_chk_off ? 31'h45C00000 : 31'h45000000;
+		wire [30:0] vp_chk_d_unused;
+		wire bo_vp_w;
+		am_sub #(.W(31)) u_vp_chk (.a(vp_chk_lim), .b(r_vp_chk_data), .bi(1'b0), .d(vp_chk_d_unused), .bo(bo_vp_w));
+
+		always @(posedge clk or posedge rst_sync) begin
+			if (rst_sync) begin
+				r_vp_chk_we  <= 4'd0;
+				r_bo_vp_xsc  <= 1'b0;
+				r_bo_vp_ysc  <= 1'b0;
+				r_bo_vp_xoff <= 1'b0;
+				r_bo_vp_yoff <= 1'b0;
+				r_okx        <= 1'b1;
+				r_oky        <= 1'b1;
+			end else begin
+				r_vp_chk_we <= {vp_we3, vp_we2, vp_we1, vp_we0};
+				if (r_vp_chk_we[0]) r_bo_vp_xsc  <= bo_vp_w;
+				if (r_vp_chk_we[1]) r_bo_vp_ysc  <= bo_vp_w;
+				if (r_vp_chk_we[2]) r_bo_vp_xoff <= bo_vp_w;
+				if (r_vp_chk_we[3]) r_bo_vp_yoff <= bo_vp_w;
+				r_okx <= !r_bo_vp_xoff && !r_bo_vp_xsc;
+				r_oky <= !r_bo_vp_yoff && !r_bo_vp_ysc;
+			end
+		end
+		assign okx_w = r_okx;
+		assign oky_w = r_oky;
 	end
 	endgenerate
 
-	wire [2:0] t0 = {r_wi[0] && r_okx && r_oky && !r_bo_w4_x[0] && !r_bo_w4_y[0], r_zi[0], r_wi[0]};
-	wire [2:0] t1 = {r_wi[1] && r_okx && r_oky && !r_bo_w4_x[1] && !r_bo_w4_y[1], r_zi[1], r_wi[1]};
-	wire [2:0] t2 = {r_wi[2] && r_okx && r_oky && !r_bo_w4_x[2] && !r_bo_w4_y[2], r_zi[2], r_wi[2]};
-	wire [2:0] ta = t0 & (nv == 2'd1 ? 3'b111 : t1) & (nv == 2'd3 ? t2 : 3'b111);
-	wire accept = &ta;
-	wire guard = !ta[2];
+	/* Time-shared 3-stage vertex test across S_TRIV (triv_step 0..4, 1 vertex/cycle) */
 	reg [2:0] triv_step;
-	reg [2:0] r_t0;
-	reg r_accept, r_guard;
+	wire [1:0] tv_s0 = (triv_step == 3'd0) ? 2'd0 : (triv_step == 3'd1) ? 2'd1 : 2'd2;
+	wire [1:0] tv_s1 = (triv_step == 3'd1) ? 2'd0 : (triv_step == 3'd2) ? 2'd1 : 2'd2;
+	wire [1:0] tv_s2 = (triv_step == 3'd2) ? 2'd0 : (triv_step == 3'd3) ? 2'd1 : 2'd2;
 
-	/* The polygon (ld_data sliced into 14 x 16-bit slices for bounded fanout) */
-	reg ld_we;
-	reg [3:0] r_ld_idx;
-	assign ld_idx = r_ld_idx;
+	wire [127:0] tv_pos_s0 = (tv_s0 == 2'd0) ? vv_pos[0] : (tv_s0 == 2'd1) ? vv_pos[1] : vv_pos[2];
+	wire [127:0] tv_pos_s1 = (tv_s1 == 2'd0) ? vv_pos[0] : (tv_s1 == 2'd1) ? vv_pos[1] : vv_pos[2];
+	wire [127:0] tv_pos_s2 = (tv_s2 == 2'd0) ? vv_pos[0] : (tv_s2 == 2'd1) ? vv_pos[1] : vv_pos[2];
+
+	wire [31:0] tv_z_s0 = tv_pos_s0[95:64];
+	wire [31:0] tv_w_s0 = tv_pos_s0[127:96];
+	wire [31:0] tv_z_s1 = tv_pos_s1[95:64];
+	wire [31:0] tv_w_s1 = tv_pos_s1[127:96];
+	wire [30:0] tv_x_s2 = tv_pos_s2[30:0];
+	wire [30:0] tv_y_s2 = tv_pos_s2[62:32];
+
+	wire [7:0] tv_we_w;
+	wire tv_we_co_unused;
+	am_add #(.W(8)) u_we (.a(tv_w_s0[30:23]), .b(8'd2), .ci(1'b0), .s(tv_we_w), .co(tv_we_co_unused));
+
+	wire [30:0] vt_sub_unused [0:3];
+	wire bo_w_eps_w, bo_w_z_w, bo_w4_x_w, bo_w4_y_w;
+	(* extract_reset = "no" *) reg [30:0] r_tv_w4;
+	am_sub #(.W(31)) u_w_eps (.a(tv_w_s0[30:0]), .b(EPS[30:0]), .bi(1'b0), .d(vt_sub_unused[0]), .bo(bo_w_eps_w));
+	am_sub #(.W(31)) u_w_z   (.a(tv_w_s0[30:0]), .b(tv_z_s0[30:0]), .bi(1'b0), .d(vt_sub_unused[1]), .bo(bo_w_z_w));
+	am_sub #(.W(31)) u_w4_x  (.a(r_tv_w4),       .b(tv_x_s2),   .bi(1'b0), .d(vt_sub_unused[2]), .bo(bo_w4_x_w));
+	am_sub #(.W(31)) u_w4_y  (.a(r_tv_w4),       .b(tv_y_s2),   .bi(1'b0), .d(vt_sub_unused[3]), .bo(bo_w4_y_w));
+
+	/* 2-LUT reductions for exponent/mantissa flags (0 CARRY4s) */
+	wire w_fnz0 = |tv_w_s0[5:0];
+	wire w_fnz1 = |tv_w_s0[11:6];
+	wire w_fnz2 = |tv_w_s0[17:12];
+	wire w_fnz3 = |tv_w_s0[22:18];
+	wire z_fnz0 = |tv_z_s0[5:0];
+	wire z_fnz1 = |tv_z_s0[11:6];
+	wire z_fnz2 = |tv_z_s0[17:12];
+	wire z_fnz3 = |tv_z_s0[22:18];
+	wire w_ehi  = &tv_w_s0[30:25];
+	wire w_elo  = &tv_w_s0[24:23];
+	wire z_ehi  = &tv_z_s0[30:27];
+	wire z_elo  = &tv_z_s0[26:23];
+	wire z_enz0 = |tv_z_s0[30:27];
+	wire z_enz1 = |tv_z_s0[26:23];
+
+	(* extract_reset = "no" *) reg [7:0] r_tv_we;
 `ifndef SYNTH_KINTEX_ULTRASCALE
 	(* extract_reset = "no" *)
 `endif
-	reg [1:0] r_ld_sel_s [0:13];
-`ifndef SYNTH_KINTEX_ULTRASCALE
-	
-`endif
-	reg [13:0] r_ld_we_s;
-	(* extract_reset = "no" *) reg [223:0] ld_data;
+	reg r_tv_w_ge_253_lo, r_tv_w_ge_253_hi;
+	(* extract_reset = "no" *) reg r_tv_w_exp_ff, r_tv_w_frac_nz;
+	(* extract_reset = "no" *) reg r_tv_z_exp_ff, r_tv_z_exp_nz, r_tv_z_frac_nz;
+	(* extract_reset = "no" *) reg r_tv_bo_w_eps, r_tv_bo_w_z;
+	(* extract_reset = "no" *) reg [2:0] r_wi, r_zi;
+	(* extract_reset = "no" *) reg [2:0] r_bo_w4_x, r_bo_w4_y;
+
+	wire w_nan_s1  = r_tv_w_exp_ff && r_tv_w_frac_nz;
+	wire z_nan_s1  = r_tv_z_exp_ff && r_tv_z_frac_nz;
+	wire cin_z_s1  = !z_nan_s1 && !(tv_z_s1[31] && r_tv_z_exp_nz);
+	/* r_zi is only consulted when r_wi == 1 (which requires tv_w_s1[31] == 0). */
+	wire fle_zw_m  = tv_z_s1[31] ? 1'b1 : !r_tv_bo_w_z;
+	wire fle_zw_s1 = !z_nan_s1 && !w_nan_s1 && fle_zw_m;
+	wire wi_s1     = !w_nan_s1 && !tv_w_s1[31] && !r_tv_bo_w_eps;
+	wire zi_s1     = (!p_near || cin_z_s1) && (!p_far || fle_zw_s1);
+
+	always @(posedge clk) begin
+		/* Stage 0 */
+		r_tv_we          <= tv_we_w;
+		r_tv_bo_w_eps    <= bo_w_eps_w;
+		r_tv_bo_w_z      <= bo_w_z_w;
+		r_tv_w_ge_253_lo <= w_ehi && (tv_w_s0[24] || tv_w_s0[23]);
+		r_tv_w_ge_253_hi <= w_ehi && (tv_w_s0[24] || tv_w_s0[23]);
+		r_tv_w_exp_ff    <= w_ehi && w_elo;
+		r_tv_w_frac_nz   <= w_fnz0 || w_fnz1 || w_fnz2 || w_fnz3;
+		r_tv_z_exp_ff    <= z_ehi && z_elo;
+		r_tv_z_exp_nz    <= z_enz0 || z_enz1;
+		r_tv_z_frac_nz   <= z_fnz0 || z_fnz1 || z_fnz2 || z_fnz3;
+
+		/* Stage 1 */
+		r_tv_w4[15:0]  <= r_tv_w_ge_253_lo ? 16'h0000 : tv_w_s1[15:0];
+		r_tv_w4[30:16] <= r_tv_w_ge_253_hi ? 15'h7F80 : {r_tv_we, tv_w_s1[22:16]};
+		if (st == S_TRIV && triv_step == 3'd1) begin
+			r_wi[0] <= wi_s1;
+			r_zi[0] <= zi_s1;
+		end
+		if (st == S_TRIV && triv_step == 3'd2) begin
+			r_wi[1] <= wi_s1;
+			r_zi[1] <= zi_s1;
+		end
+		if (st == S_TRIV && triv_step == 3'd3) begin
+			r_wi[2] <= wi_s1;
+			r_zi[2] <= zi_s1;
+		end
+
+		/* Stage 2 */
+		if (st == S_TRIV && triv_step == 3'd2) begin
+			r_bo_w4_x[0] <= bo_w4_x_w;
+			r_bo_w4_y[0] <= bo_w4_y_w;
+		end
+		if (st == S_TRIV && triv_step == 3'd3) begin
+			r_bo_w4_x[1] <= bo_w4_x_w;
+			r_bo_w4_y[1] <= bo_w4_y_w;
+		end
+		if (st == S_TRIV && triv_step == 3'd4) begin
+			r_bo_w4_x[2] <= bo_w4_x_w;
+			r_bo_w4_y[2] <= bo_w4_y_w;
+		end
+	end
+
+	wire [2:0] t0 = {r_wi[0] && okx_w && oky_w && !r_bo_w4_x[0] && !r_bo_w4_y[0], r_zi[0], r_wi[0]};
+	wire [2:0] t1 = {r_wi[1] && okx_w && oky_w && !r_bo_w4_x[1] && !r_bo_w4_y[1], r_zi[1], r_wi[1]};
+	wire [2:0] t2 = {r_wi[2] && okx_w && oky_w && !r_bo_w4_x[2] && !r_bo_w4_y[2], r_zi[2], r_wi[2]};
+	wire [2:0] ta = t0 & (nv == 2'd1 ? 3'b111 : t1) & (nv == 2'd3 ? t2 : 3'b111);
+	wire accept = &ta;
+	wire guard = !ta[2];
+	reg [2:0] r_t0;
+	reg r_accept, r_guard;
+
+	/* The polygon (only instantiated when ENABLE_CPOLY != 0) */
+	reg ld_we;
+	reg [3:0] r_ld_idx;
+	assign ld_idx = r_ld_idx;
 	reg cmd_valid;
 	reg [2:0] cmd_plane;
 	wire cmd_ready, cp_done;
 	wire [3:0] n_out;
 	reg [3:0] rd_idx;
 	wire [223:0] rd_data;
+	wire ld_we_s0;
+
+	/* Pre-computed next control signals for ld_data (when ENABLE_CPOLY != 0) */
+	wire ld_trig_triv = (st == S_TRIV) && (triv_step == 3'd5);
+	wire ld_trig_load = (st == S_LOAD) && !ld_we && !ld_we_s0 && (ld1 < {2'd0, nv});
+	wire ld_we_nxt = ld_trig_triv || ld_trig_load;
+	wire [1:0] ld_sel_nxt = (st == S_TRIV) ? 2'd0 : ((r_ld_idx == 4'd0) ? 2'd1 : 2'd2);
 
 	genvar g_s;
 	generate
-	for (g_s = 0; g_s < 14; g_s = g_s + 1) begin : g_ld_slice
-		wire [15:0] ld_mux = (r_ld_sel_s[g_s] == 2'd0) ? vv0[16 * g_s +: 16] :
-			((r_ld_sel_s[g_s] == 2'd1) ? vv1[16 * g_s +: 16] : vv2[16 * g_s +: 16]);
-		always @(posedge clk) begin
-			if (r_ld_we_s[g_s])
-				ld_data[16 * g_s +: 16] <= ld_mux;
-		end
-	end
-	endgenerate
-
-	reg r_ld_line;
-	always @(posedge clk or posedge rst_sync) begin
-		if (rst_sync)
-			r_ld_line <= 1'b0;
-		else
-			r_ld_line <= (kind == 2'd1);
-	end
-
-	generate
 	if (ENABLE_CPOLY != 0) begin : gen_cpoly
+`ifndef SYNTH_KINTEX_ULTRASCALE
+		(* extract_reset = "no" *)
+`endif
+		reg [1:0] r_ld_sel_s [0:13];
+		reg [13:0] r_ld_we_s;
+		(* extract_reset = "no" *) reg [223:0] ld_data;
+		reg r_ld_line;
+		integer ls_i;
+		always @(posedge clk or posedge rst_sync) begin
+			if (rst_sync) begin
+				r_ld_we_s <= 14'd0;
+				r_ld_line <= 1'b0;
+				for (ls_i = 0; ls_i < 14; ls_i = ls_i + 1)
+					r_ld_sel_s[ls_i] <= 2'd0;
+			end else if (sess_abort) begin
+				r_ld_we_s <= 14'd0;
+				r_ld_line <= (kind == 2'd1);
+			end else begin
+				r_ld_we_s <= {14{ld_we_nxt}};
+				r_ld_line <= (kind == 2'd1);
+				for (ls_i = 0; ls_i < 14; ls_i = ls_i + 1)
+					r_ld_sel_s[ls_i] <= ld_sel_nxt;
+			end
+		end
+		assign ld_we_s0 = r_ld_we_s[0];
+		for (g_s = 0; g_s < 14; g_s = g_s + 1) begin : g_ld_slice
+			wire [15:0] ld_mux = (r_ld_sel_s[g_s] == 2'd0) ? vv0[16 * g_s +: 16] :
+				((r_ld_sel_s[g_s] == 2'd1) ? vv1[16 * g_s +: 16] : vv2[16 * g_s +: 16]);
+			always @(posedge clk) begin
+				if (r_ld_we_s[g_s])
+					ld_data[16 * g_s +: 16] <= ld_mux;
+			end
+		end
 		atg_rx_cpoly cpoly (.clk(clk), .rst_n(rst_n && !sess_abort), .vp(vp), .ld_we(ld_we), .ld_idx(ld_idx),
 			.ld_data(ld_data), .ld_n({2'd0, nv}), .ld_line(r_ld_line),
 			.cmd_valid(cmd_valid), .cmd_ready(cmd_ready), .cmd_plane(cmd_plane),
 			.cmd_first(first), .done(cp_done), .n_out(n_out), .rd_idx(rd_idx),
 			.rd_data(rd_data));
 	end else begin : gen_no_cpoly
+		assign ld_we_s0 = 1'b0;
 		assign cmd_ready = 1'b1;
 		assign cp_done = 1'b1;
 		assign n_out = 4'd0;
@@ -562,41 +656,40 @@
 	end
 
 	/*
-	 * Sliced o0, o1, o2 output primitive registers (14 slices x 16 bits):
-	 *   r_osel{0,1,2}_s: 0 = EMPTY, 1 = RAW, 2 = VV, 3 = RD (rd_data)
-	 *   r_ovv{1,2}_s:    0 = (vv0, vv0, vv0), 1 = (vv0, vv1, vv1), 2 = (vv0, vv1, vv2)
+	 * Sliced o0, o1, o2 output primitive registers:
+	 *   - Positions [127:0] use 8 x 16-bit slices (always).
+	 *   - Weights [223:128] use 6 x 16-bit slices when ENABLE_CPOLY != 0,
+	 *     or a 2-bit mode register reconstructing exact constant weights when ENABLE_CPOLY == 0.
 	 */
+	localparam integer OUT_SLICES = (ENABLE_CPOLY != 0) ? 14 : 8;
 `ifndef SYNTH_KINTEX_ULTRASCALE
 	(* extract_reset = "no" *)
 `endif
-	reg [1:0] r_osel0_s [0:13];
+	reg [1:0] r_osel0_s [0:OUT_SLICES-1];
 `ifndef SYNTH_KINTEX_ULTRASCALE
 	(* extract_reset = "no" *)
 `endif
-	reg [1:0] r_osel1_s [0:13];
+	reg [1:0] r_osel1_s [0:OUT_SLICES-1];
 `ifndef SYNTH_KINTEX_ULTRASCALE
 	(* extract_reset = "no" *)
 `endif
-	reg [1:0] r_osel2_s [0:13];
+	reg [1:0] r_osel2_s [0:OUT_SLICES-1];
 `ifndef SYNTH_KINTEX_ULTRASCALE
 	(* extract_reset = "no" *)
 `endif
-	reg [1:0] r_ovv1_s [0:13];
+	reg [1:0] r_ovv1_s [0:OUT_SLICES-1];
 `ifndef SYNTH_KINTEX_ULTRASCALE
 	(* extract_reset = "no" *)
 `endif
-	reg [1:0] r_ovv2_s [0:13];
-`ifndef SYNTH_KINTEX_ULTRASCALE
-	
-`endif
-	reg [13:0] r_owe0_s, r_owe1_s, r_owe2_s;
+	reg [1:0] r_ovv2_s [0:OUT_SLICES-1];
+	reg [OUT_SLICES-1:0] r_owe0_s, r_owe1_s, r_owe2_s;
 
 	wire [223:0] raw_o0 = {64'd0, ONE, ONE, rw[2], rw[1], rw[0]};
 	wire [223:0] raw_o1 = {32'd0, ONE, 32'd0, ONE, rw[5], rw[4], rw[3]};
 	wire [223:0] raw_o2 = {ONE, 64'd0, ONE, rw[8], rw[7], rw[6]};
 
 	generate
-	for (g_s = 0; g_s < 14; g_s = g_s + 1) begin : g_out_slice
+	for (g_s = 0; g_s < 8; g_s = g_s + 1) begin : g_out_pos_slice
 		wire [15:0] vv_o0 = vv0[16 * g_s +: 16];
 		wire [15:0] vv_o1 = (r_ovv1_s[g_s] == 2'd0) ? vv0[16 * g_s +: 16] : vv1[16 * g_s +: 16];
 		wire [15:0] vv_o2 = (r_ovv2_s[g_s] == 2'd0) ? vv0[16 * g_s +: 16] :
@@ -604,22 +697,71 @@
 
 		wire [15:0] mux_o0 = (r_osel0_s[g_s] == 2'd0) ? EMPTY[16 * g_s +: 16] :
 			((r_osel0_s[g_s] == 2'd1) ? raw_o0[16 * g_s +: 16] :
-			((r_osel0_s[g_s] == 2'd2) ? vv_o0 : rd_data[16 * g_s +: 16]));
+			((ENABLE_CPOLY == 0 || r_osel0_s[g_s] == 2'd2) ? vv_o0 : rd_data[16 * g_s +: 16]));
 		wire [15:0] mux_o1 = (r_osel1_s[g_s] == 2'd0) ? EMPTY[16 * g_s +: 16] :
 			((r_osel1_s[g_s] == 2'd1) ? raw_o1[16 * g_s +: 16] :
-			((r_osel1_s[g_s] == 2'd2) ? vv_o1 : rd_data[16 * g_s +: 16]));
+			((ENABLE_CPOLY == 0 || r_osel1_s[g_s] == 2'd2) ? vv_o1 : rd_data[16 * g_s +: 16]));
 		wire [15:0] mux_o2 = (r_osel2_s[g_s] == 2'd0) ? EMPTY[16 * g_s +: 16] :
 			((r_osel2_s[g_s] == 2'd1) ? raw_o2[16 * g_s +: 16] :
-			((r_osel2_s[g_s] == 2'd2) ? vv_o2 : rd_data[16 * g_s +: 16]));
+			((ENABLE_CPOLY == 0 || r_osel2_s[g_s] == 2'd2) ? vv_o2 : rd_data[16 * g_s +: 16]));
 
 		always @(posedge clk) begin
 			if (r_owe0_s[g_s])
-				o0[16 * g_s +: 16] <= mux_o0;
+				o0_pos[16 * g_s +: 16] <= mux_o0;
 			if (r_owe1_s[g_s])
-				o1[16 * g_s +: 16] <= mux_o1;
+				o1_pos[16 * g_s +: 16] <= mux_o1;
 			if (r_owe2_s[g_s])
-				o2[16 * g_s +: 16] <= mux_o2;
+				o2_pos[16 * g_s +: 16] <= mux_o2;
 		end
+	end
+
+	if (ENABLE_CPOLY != 0) begin : g_out_wt_full
+		(* extract_reset = "no" *) reg [95:0] o0_wt, o1_wt, o2_wt;
+		for (g_s = 8; g_s < 14; g_s = g_s + 1) begin : g_out_wt_slice
+			localparam integer WOFF = 16 * (g_s - 8);
+			wire [15:0] vv_o0 = vv0[16 * g_s +: 16];
+			wire [15:0] vv_o1 = (r_ovv1_s[g_s] == 2'd0) ? vv0[16 * g_s +: 16] : vv1[16 * g_s +: 16];
+			wire [15:0] vv_o2 = (r_ovv2_s[g_s] == 2'd0) ? vv0[16 * g_s +: 16] :
+				((r_ovv2_s[g_s] == 2'd1) ? vv1[16 * g_s +: 16] : vv2[16 * g_s +: 16]);
+
+			wire [15:0] mux_o0 = (r_osel0_s[g_s] == 2'd0) ? EMPTY[16 * g_s +: 16] :
+				((r_osel0_s[g_s] == 2'd1) ? raw_o0[16 * g_s +: 16] :
+				((r_osel0_s[g_s] == 2'd2) ? vv_o0 : rd_data[16 * g_s +: 16]));
+			wire [15:0] mux_o1 = (r_osel1_s[g_s] == 2'd0) ? EMPTY[16 * g_s +: 16] :
+				((r_osel1_s[g_s] == 2'd1) ? raw_o1[16 * g_s +: 16] :
+				((r_osel1_s[g_s] == 2'd2) ? vv_o1 : rd_data[16 * g_s +: 16]));
+			wire [15:0] mux_o2 = (r_osel2_s[g_s] == 2'd0) ? EMPTY[16 * g_s +: 16] :
+				((r_osel2_s[g_s] == 2'd1) ? raw_o2[16 * g_s +: 16] :
+				((r_osel2_s[g_s] == 2'd2) ? vv_o2 : rd_data[16 * g_s +: 16]));
+
+			always @(posedge clk) begin
+				if (r_owe0_s[g_s])
+					o0_wt[WOFF +: 16] <= mux_o0;
+				if (r_owe1_s[g_s])
+					o1_wt[WOFF +: 16] <= mux_o1;
+				if (r_owe2_s[g_s])
+					o2_wt[WOFF +: 16] <= mux_o2;
+			end
+		end
+		assign o0 = {o0_wt, o0_pos};
+		assign o1 = {o1_wt, o1_pos};
+		assign o2 = {o2_wt, o2_pos};
+	end else begin : g_out_wt_compact
+		/* 2-bit weight mode: 0=empty, 1=point(v0,v0,v0), 2=line(v0,v1,v1), 3=tri/raw(v0,v1,v2) */
+		(* extract_reset = "no" *) reg [1:0] r_owt_mode;
+		always @(posedge clk) begin
+			if (r_owe0_s[0])
+				r_owt_mode <= (r_osel0_s[0] == 2'd0) ? 2'd0 :
+					(r_osel0_s[0] == 2'd1) ? 2'd3 :
+					(r_ovv2_s[0] == 2'd0) ? 2'd1 :
+					(r_ovv2_s[0] == 2'd1) ? 2'd2 : 2'd3;
+		end
+		wire [95:0] o0_wt = {64'd0, (r_owt_mode != 2'd0) ? ONE : 32'd0};
+		wire [95:0] o1_wt = {32'd0, (r_owt_mode[1]) ? ONE : 32'd0, (r_owt_mode == 2'd1) ? ONE : 32'd0};
+		wire [95:0] o2_wt = {(r_owt_mode == 2'd3) ? ONE : 32'd0, (r_owt_mode == 2'd2) ? ONE : 32'd0, (r_owt_mode == 2'd1) ? ONE : 32'd0};
+		assign o0 = {o0_wt, o0_pos};
+		assign o1 = {o1_wt, o1_pos};
+		assign o2 = {o2_wt, o2_pos};
 	end
 	endgenerate
 
@@ -650,12 +792,7 @@
 	assign prim_ready = (st == S_IDLE) && !sess_abort && !raw_kick_eff;
 	assign busy = (st != S_IDLE) || raw_kick_pend;
 
-	/* Pre-computed next control signals for ld_data and o0/o1/o2 slices */
-	wire ld_trig_triv = (st == S_TRIV) && (triv_step == 3'd5);
-	wire ld_trig_load = (st == S_LOAD) && !ld_we && !r_ld_we_s[0] && (ld1 < {2'd0, nv});
-	wire ld_we_nxt = ld_trig_triv || ld_trig_load;
-	wire [1:0] ld_sel_nxt = (st == S_TRIV) ? 2'd0 : ((r_ld_idx == 4'd0) ? 2'd1 : 2'd2);
-
+	/* Pre-computed next control signals for o0/o1/o2 slices */
 	wire rk_ent_lo, rk_ent_hi, rk_trig, rk_fsm;
 	wire cr_st, cr_pl, cr_val;
 `ifdef SYNTH_KINTEX7
@@ -734,12 +871,10 @@
 
 	always @(posedge clk or posedge rst_sync) begin
 		if (rst_sync) begin
-			r_ld_we_s <= 14'd0;
-			r_owe0_s  <= 14'd0;
-			r_owe1_s  <= 14'd0;
-			r_owe2_s  <= 14'd0;
-			for (s_idx = 0; s_idx < 14; s_idx = s_idx + 1) begin
-				r_ld_sel_s[s_idx] <= 2'd0;
+			r_owe0_s  <= {OUT_SLICES{1'b0}};
+			r_owe1_s  <= {OUT_SLICES{1'b0}};
+			r_owe2_s  <= {OUT_SLICES{1'b0}};
+			for (s_idx = 0; s_idx < OUT_SLICES; s_idx = s_idx + 1) begin
 				r_osel0_s[s_idx]  <= 2'd0;
 				r_osel1_s[s_idx]  <= 2'd0;
 				r_osel2_s[s_idx]  <= 2'd0;
@@ -747,30 +882,27 @@
 				r_ovv2_s[s_idx]   <= 2'd0;
 			end
 		end else if (sess_abort) begin
-			r_ld_we_s <= 14'd0;
-			r_owe0_s  <= 14'd0;
-			r_owe1_s  <= 14'd0;
-			r_owe2_s  <= 14'd0;
+			r_owe0_s  <= {OUT_SLICES{1'b0}};
+			r_owe1_s  <= {OUT_SLICES{1'b0}};
+			r_owe2_s  <= {OUT_SLICES{1'b0}};
 		end else begin
-			r_ld_we_s <= {14{ld_we_nxt}};
-			r_owe0_s  <= {14{owe0_nxt}};
-			r_owe1_s  <= {14{owe1_nxt}};
-			r_owe2_s  <= {14{owe2_nxt}};
-			for (s_idx = 0; s_idx < 7; s_idx = s_idx + 1) begin
-				r_ld_sel_s[s_idx] <= ld_sel_nxt;
-				r_osel0_s[s_idx]  <= osel_nxt_lo_0;
-				r_osel1_s[s_idx]  <= osel_nxt_lo_1;
-				r_osel2_s[s_idx]  <= osel_nxt_lo_2;
-				r_ovv1_s[s_idx]   <= ovv_nxt_lo;
-				r_ovv2_s[s_idx]   <= ovv_nxt_lo;
-			end
-			for (s_idx = 7; s_idx < 14; s_idx = s_idx + 1) begin
-				r_ld_sel_s[s_idx] <= ld_sel_nxt;
-				r_osel0_s[s_idx]  <= osel_nxt_hi_0;
-				r_osel1_s[s_idx]  <= osel_nxt_hi_1;
-				r_osel2_s[s_idx]  <= osel_nxt_hi_2;
-				r_ovv1_s[s_idx]   <= ovv_nxt_hi;
-				r_ovv2_s[s_idx]   <= ovv_nxt_hi;
+			r_owe0_s  <= {OUT_SLICES{owe0_nxt}};
+			r_owe1_s  <= {OUT_SLICES{owe1_nxt}};
+			r_owe2_s  <= {OUT_SLICES{owe2_nxt}};
+			for (s_idx = 0; s_idx < OUT_SLICES; s_idx = s_idx + 1) begin
+				if (s_idx < 7) begin
+					r_osel0_s[s_idx] <= osel_nxt_lo_0;
+					r_osel1_s[s_idx] <= osel_nxt_lo_1;
+					r_osel2_s[s_idx] <= osel_nxt_lo_2;
+					r_ovv1_s[s_idx]  <= ovv_nxt_lo;
+					r_ovv2_s[s_idx]  <= ovv_nxt_lo;
+				end else begin
+					r_osel0_s[s_idx] <= osel_nxt_hi_0;
+					r_osel1_s[s_idx] <= osel_nxt_hi_1;
+					r_osel2_s[s_idx] <= osel_nxt_hi_2;
+					r_ovv1_s[s_idx]  <= ovv_nxt_hi;
+					r_ovv2_s[s_idx]  <= ovv_nxt_hi;
+				end
 			end
 		end
 	end
@@ -991,7 +1123,7 @@
 			end
 		end
 		S_LOAD:
-			if (r_ld_we_s[0]) begin
+			if (ld_we_s0) begin
 				ld_we <= 1'b1;
 				r_ld_idx <= ld1;
 			end else if (!ld_we && !((kind == 2'd1 && r_ld_idx == 4'd0) || (kind == 2'd2 && r_ld_idx[3:1] == 3'd0))) begin

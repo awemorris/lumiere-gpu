@@ -2203,9 +2203,10 @@ module atg_cpu_dma #(
 	/* Memory port: dedicated x_port_addr_r avoids muxing x_we onto WR_ADDR (Check 4 = 0). */
 	wire st_we = st_act;
 	wire g_en = is_gather_r && !g_w[WS];
+`ifndef SYNTH_KINTEX_ULTRASCALE
 	wire [31:0] st_word;
-
 	reg [31:0] st_wr_wdata_r;
+`endif
 	reg st_wr_v_r;
 	reg [31:0] x_port_addr_r;
 
@@ -2224,6 +2225,44 @@ module atg_cpu_dma #(
 	wire wr_inc = req_valid && req_ready && req_write && !wr_rsp;
 	wire wr_dec = !(req_valid && req_ready && req_write) && wr_rsp && wr_out != 8'd0;
 
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	/* Carry-chain incrementers/decrementer via am_add/am_sub. */
+	wire [29:0] xa_hi_inc;
+	am_add #(.W(30)) u_xa_add (
+		.a(x_addr_r[31:2]), .b(30'd0), .ci(1'b1), .s(xa_hi_inc), .co(ar_co[0])
+	);
+	assign x_addr_inc = {xa_hi_inc, x_addr_r[1:0]};
+
+	am_add #(.W(WS + 1)) st_w_add (
+		.a(st_w), .b({(WS + 1){1'b0}}), .ci(1'b1), .s(st_w_n), .co(ar_co[1])
+	);
+	am_add #(.W(WS + 1)) g_w_add (
+		.a(g_w), .b({(WS + 1){1'b0}}), .ci(1'b1), .s(g_w_n), .co(ar_co[2])
+	);
+	reg [WS:0] s_nw_m1 [0:3];
+	wire [WS:0] s_nw_m1_full = ({(WS+1){full0}} & s_nw_m1[0]) | ({(WS+1){full1}} & s_nw_m1[1]) |
+		({(WS+1){full2}} & s_nw_m1[2]) | ({(WS+1){full3}} & s_nw_m1[3]);
+	wire [WS:0] words_now_m1;
+	wire unused_wnm1_bo;
+	am_sub #(.W(WS + 1)) u_wnm1 (.a(words_now), .b({{WS{1'b0}}, 1'b1}), .bi(1'b0), .d(words_now_m1), .bo(unused_wnm1_bo));
+
+	am_add #(.W(LW)) u_jl_add (
+		.a(j_line), .b({LW{1'b0}}), .ci(1'b1), .s(j_line_n), .co(ar_co[3])
+	);
+
+	wire [31-LINE_SHIFT:0] jm_hi_inc;
+	am_add #(.W(32 - LINE_SHIFT)) u_jm_add (
+		.a(j_mem[31:LINE_SHIFT]), .b({(32 - LINE_SHIFT){1'b0}}), .ci(1'b1), .s(jm_hi_inc), .co(ar_co[4])
+	);
+	assign j_mem_n = {jm_hi_inc, j_mem[LINE_SHIFT-1:0]};
+
+	wire [31:0] wpl_w = WPL;
+	wire [31-WS:0] jr_hi_dec;
+	am_sub #(.W(32 - WS)) u_jr_sub (
+		.a(j_rem[31:WS]), .b({{(31 - WS){1'b0}}, 1'b1}), .bi(1'b0), .d(jr_hi_dec), .bo(ar_co[5])
+	);
+	wire [31:0] j_rem_m_wpl = {jr_hi_dec, j_rem[WS-1:0]};
+`else
 	/* Pure-Boolean 32-bit Kogge-Stone adder (alternating AOI/OAI, <= 8 cmos3, zero + operators). */
 	function [32:0] fn_ks_add32;
 		input [31:0] a_in;
@@ -2324,6 +2363,7 @@ module atg_cpu_dma #(
 	wire [31:0] wpl_w = WPL;
 	assign ar_co[5] = 1'b0;
 	wire [31:0] j_rem_m_wpl = {fn_dec_hi(j_rem[31:WS]), j_rem[WS-1:0]};
+`endif
 	wire j_rem_m_wpl_nz = (j_rem != wpl_w);
 	wire j_rem_m_wpl_ge_wpl = |j_rem[31:WS + 1];
 	wire j_rem_n_nz     = j_rem_ge_wpl_r && j_rem_m_wpl_nz;
@@ -2336,7 +2376,12 @@ module atg_cpu_dma #(
 	assign wr_out_n = wr_inc ? wr_out_p1 : wr_out_m1;
 
 	assign x_addr = x_port_addr_r;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	wire [31:0] lbuf_do;
+	assign x_wdata = lbuf_do;
+`else
 	assign x_wdata = st_wr_wdata_r;
+`endif
 
 	assign req_be = {LINE_BYTES{1'b1}};
 	assign req_wdata = wline;
@@ -2354,6 +2399,44 @@ module atg_cpu_dma #(
 		sb_rdata = {32{dma_hit}} & sb_rdata_raw;
 	end
 
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	/* 8 nibble-sliced asymmetric SDP BRAMs (WPL*4b write, 4b read, DOA_REG=1). */
+	wire lbuf_rd_en = st_act || have_full;
+	wire [WS+1:0] lbuf_rd_addr = st_act ? {st_slot, st_w_n[WS-1:0]} : {full_s, {WS{1'b0}}};
+	wire lbuf_wr_en = rd_rsp && s_busy[rsp_tag[1:0]];
+	wire [1:0] lbuf_wr_slot = rsp_tag[1:0];
+	genvar g_ln;
+	generate
+		for (g_ln = 0; g_ln < 8; g_ln = g_ln + 1) begin : g_lbuf_nib
+			(* ram_style = "block" *) reg [3:0] mem [0:4*WPL-1];
+			reg [3:0] rd_q;
+			reg [3:0] rd_do;
+			integer li;
+			initial rd_do = 4'd0;
+			always @(posedge clk) begin
+				if (lbuf_wr_en) begin
+					for (li = 0; li < WPL; li = li + 1)
+						mem[{lbuf_wr_slot, li[WS-1:0]}] <= rsp_rdata[li*32 + g_ln*4 +: 4];
+				end
+			end
+			always @(posedge clk) begin
+				if (lbuf_rd_en)
+					rd_q <= mem[lbuf_rd_addr];
+				if (st_act)
+					rd_do <= rd_q;
+			end
+			assign lbuf_do[g_ln*4 +: 4] = rd_do;
+		end
+	endgenerate
+
+	always @(posedge clk) begin
+		x_rdata_r <= x_rdata;
+		/* The captured word is word g_w_cap - 1 (mod WPL): a constant place per word. */
+		for (k = 0; k < WPL; k = k + 1)
+			if (g_cap_d1 && {{(32 - WS){1'b0}}, g_w_cap[WS-1:0]} == (k + 1) % WPL)
+				wline[k*32 +: 32] <= x_rdata_r;
+	end
+`else
 	/* Discrete 4-slot line buffers + word-first select for shallow st_word. */
 	reg [LINE_BYTES*8-1:0] lbuf0, lbuf1, lbuf2, lbuf3;
 	wire [31:0] lw0 = lbuf0[{st_w[WS-1:0], 5'd0} +: 32];
@@ -2379,6 +2462,7 @@ module atg_cpu_dma #(
 			if (g_cap_d1 && {{(32 - WS){1'b0}}, g_w_cap[WS-1:0]} == (k + 1) % WPL)
 				wline[k*32 +: 32] <= x_rdata_r;
 	end
+`endif
 
 	wire [63:0] dma_amb_ext = {dma_amb_hi, dma_amb};
 	wire [63:0] ld_paddr_ext = {32'd0, ld_paddr};
@@ -2435,7 +2519,9 @@ module atg_cpu_dma #(
 			st_w <= {(WS + 1){1'b0}};
 			st_nw_m1_r <= {(WS + 1){1'b0}};
 			st_wr_v_r <= 1'b0;
+`ifndef SYNTH_KINTEX_ULTRASCALE
 			st_wr_wdata_r <= 32'd0;
+`endif
 			x_port_addr_r <= 32'd0;
 			x_addr_r <= 32'd0;
 			g_w <= {(WS + 1){1'b0}};
@@ -2445,8 +2531,10 @@ module atg_cpu_dma #(
 		end else begin
 			ld_done <= 1'b0;
 			st_wr_v_r <= st_we;
+`ifndef SYNTH_KINTEX_ULTRASCALE
 			if (st_we)
 				st_wr_wdata_r <= st_word;
+`endif
 			if (sb_we && sb_idx == W_AMB)
 				dma_amb <= sb_wdata;
 			if (sb_we && sb_idx == W_AMB_HI)
@@ -2620,7 +2708,11 @@ module atg_cpu_dma #(
 		end
 	end
 
-	wire unused_ok = &{1'b0, jl_ext_p[40], rsp_tag[7:2], dma_mem[LINE_SHIFT-1:0], dma_amb[LINE_SHIFT-1:0],
+	wire unused_ok = &{1'b0,
+`ifndef SYNTH_KINTEX_ULTRASCALE
+		jl_ext_p[40],
+`endif
+		rsp_tag[7:2], dma_mem[LINE_SHIFT-1:0], dma_amb[LINE_SHIFT-1:0],
 		ld_paddr[LINE_SHIFT-1:0], ar_co, unused_wnm1_bo};
 endmodule
 

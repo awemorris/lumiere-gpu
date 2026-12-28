@@ -53,6 +53,67 @@ module atg_su_icache_tb;
 		.rsp_rdata(rsp_rdata), .rsp_error(rsp_error)
 	);
 
+	/* Board shape: ADDR_W=30, LINE_BYTES=64, LINE_SHIFT=6. */
+	reg bic_req = 1'b0, binv = 1'b0;
+	wire bic_ready, bic_rvalid;
+	reg [31:0] bic_addr = 0;
+	wire [63:0] bic_rdata;
+	wire breq_valid, breq_ready, breq_write, brsp_valid, brsp_write, brsp_error;
+	wire [23:0] breq_line;
+	wire [63:0] breq_be;
+	wire [511:0] breq_wdata, brsp_rdata;
+	wire [7:0] breq_tag, brsp_tag;
+	integer breads = 0, berr = 0;
+
+	atg_su_icache #(.ADDR_W(30), .LINE_BYTES(64), .LINE_SHIFT(6)) dut_board (
+		.clk(clk), .rst_n(rst_n), .ic_req(bic_req), .ic_ready(bic_ready), .ic_addr(bic_addr),
+		.ic_addr_hi(32'd0), .ic_tag(8'd0),
+		.ic_rvalid(bic_rvalid), .ic_rdata(bic_rdata), .inv(binv),
+		.req_valid(breq_valid), .req_ready(breq_ready), .req_write(breq_write),
+		.req_line(breq_line), .req_be(breq_be), .req_wdata(breq_wdata), .req_tag(breq_tag),
+		.rsp_valid(brsp_valid), .rsp_write(brsp_write), .rsp_tag(brsp_tag),
+		.rsp_rdata(brsp_rdata), .rsp_error(brsp_error)
+	);
+	amb_mem #(.ADDR_W(30), .LINE_BYTES(64), .LINE_SHIFT(6), .ERR_BASE(32'h3000), .SEED(3)) mem_board (
+		.clk(clk), .rst_n(rst_n), .req_valid(breq_valid), .req_ready(breq_ready),
+		.req_write(breq_write), .req_line(breq_line), .req_be(breq_be),
+		.req_wdata(breq_wdata), .req_tag(breq_tag), .rsp_valid(brsp_valid),
+		.rsp_write(brsp_write), .rsp_tag(brsp_tag), .rsp_rdata(brsp_rdata),
+		.rsp_error(brsp_error)
+	);
+	always @(posedge clk)
+		if (breq_valid && breq_ready)
+			breads = breads + 1;
+	task bfetch;
+		input [31:0] a;
+		input inv_mid;
+		begin
+			@(negedge clk);
+			bic_req = 1'b1;
+			bic_addr = a;
+			lat = 0;
+			#1;
+			while (!bic_ready) begin
+				if (inv_mid && lat == 3)
+					binv = 1'b1;
+				@(negedge clk);
+				binv = 1'b0;
+				lat = lat + 1;
+				#1;
+			end
+			@(negedge clk);
+			bic_req = 1'b0;
+			lat = lat + 1;
+			@(negedge clk);
+			lat = lat + 1;
+			if (!bic_rvalid || bic_rdata !== want(a)) begin
+				$display("FAIL atg_su_icache.board: %h gave %h (%b) want %h",
+					a, bic_rdata, bic_rvalid, want(a));
+				berr = berr + 1;
+			end
+		end
+	endtask
+
 	always @(posedge clk)
 		if (req_valid && req_ready)
 			reads = reads + 1;
@@ -98,6 +159,8 @@ module atg_su_icache_tb;
 		for (i = 0; i < 16384; i = i + 8) begin
 			mem.poke(i, i ^ 32'hA5A50000);
 			mem.poke(i + 4, i ^ 32'h5A5A0004);
+			mem_board.poke(i, i ^ 32'hA5A50000);
+			mem_board.poke(i + 4, i ^ 32'h5A5A0004);
 		end
 		repeat (2) @(negedge clk);
 		rst_n = 1'b1;
@@ -183,7 +246,45 @@ module atg_su_icache_tb;
 		fetch(32'h3008, 0);	/* error response: instruction 0 */
 		if (errors == ec)
 			$display("PASS atg_su_icache.inv");
-		if (errors == 0)
+		/* Board shape 64B line: miss bypass on every word slot 0..7, back-to-back hits, inv mid-fill, error */
+		for (i = 0; i < 8; i = i + 1)
+			bfetch(32'h200 + 64 * i + 8 * i, 0);
+		if (breads != 8) begin
+			$display("FAIL atg_su_icache.board initial misses reads %0d", breads);
+			berr = berr + 1;
+		end
+		/* Back-to-back hits across all 8 words of last-fetched line 0x3C0 */
+		@(negedge clk);
+		bic_req = 1'b1;
+		for (i = 0; i < 8; i = i + 1) begin
+			bic_addr = 32'h3C0 + 8 * i;
+			#1;
+			if (!bic_ready) begin
+				$display("FAIL atg_su_icache.board back-to-back word %0d", i);
+				berr = berr + 1;
+			end
+			@(negedge clk);
+			if (i >= 1 && (!bic_rvalid || bic_rdata !== want(32'h3C0 + 8 * (i - 1)))) begin
+				$display("FAIL atg_su_icache.board back-to-back data %0d", i);
+				berr = berr + 1;
+			end
+		end
+		bic_req = 1'b0;
+		@(negedge clk);
+		if (!bic_rvalid || bic_rdata !== want(32'h3C0 + 8 * 7)) begin
+			$display("FAIL atg_su_icache.board back-to-back last");
+			berr = berr + 1;
+		end
+		bfetch(32'h608, 1);	/* inv mid-fill */
+		bfetch(32'h610, 0);	/* must re-miss */
+		if (breads != 10) begin
+			$display("FAIL atg_su_icache.board inv mid-fill reads %0d", breads);
+			berr = berr + 1;
+		end
+		bfetch(32'h3018, 0);	/* error response: instruction 0 */
+		if (berr == 0)
+			$display("PASS atg_su_icache.board");
+		if (errors + berr == 0)
 			$display("PASS atg_su_icache");
 		$finish;
 	end

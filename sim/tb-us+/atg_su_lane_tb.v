@@ -375,6 +375,37 @@ module atg_su_lane_tb;
 			err_4 = err_4 + 1;
 		end
 
+	/* Board shape: NPHYS 4, NWARPS 2, WARP_W 2, GRP_W 3, SUBGROUP 0, SHORT_LAT 9. */
+	localparam LAT_B = 9;
+	wire x_ready_b, s_valid_b;
+	wire [7:0] s_valid_rep_b;
+	wire [1:0] s_warp_b;
+	wire [2:0] s_grp_b;
+	wire [6:0] s_rd_b;
+	wire [127:0] s_data_b;
+	wire [3:0] s_lanes_b;
+	atg_su_lane #(.NPHYS(4), .NWARPS(2), .WARP_W(2), .GRP_W(3), .SUBGROUP(0), .SHORT_LAT(LAT_B)) dut_board (
+		.clk(clk), .rst_n(rst_n), .x_valid(x_valid), .x_warp({1'b0, x_warp[0]}), .x_grp({1'b1, x_grp}),
+		.x_last(1'b0), .x_sbe(3'd7), .x_pc(16'd0), .x_uop(x_uop), .x_a(x_a[127:0]),
+		.x_b(128'd0), .x_c(128'd0), .x_mask({x_mask[NPHYS +: 4], x_mask[3:0]}), .x_info(32'd0),
+		.x_ready(x_ready_b), .s_valid(s_valid_b), .s_valid_rep(s_valid_rep_b), .s_warp(s_warp_b),
+		.s_grp(s_grp_b), .s_rd(s_rd_b), .s_data(s_data_b), .s_lanes(s_lanes_b)
+	);
+	integer jb;
+	always @(negedge clk) begin
+		if (rst_n && t - LAT_B - base >= 0 && t - LAT_B - base < N) begin
+			jb = t - LAT_B - base;
+			if (!x_ready_b || !s_valid_b || s_valid_rep_b !== 8'hFF || s_rd_b !== (jb & 63) ||
+			    s_grp_b !== {1'b1, jb[1:0]} || s_warp_b !== {1'b0, jb[2]} ||
+			    s_lanes_b !== 4'hF || s_data_b !== want[jb][127:0]) begin
+				if (err_4 < 5)
+					$display("FAIL atg_su_lane.qd board %0d sub %0d: %h want %h", jb, sub_of[jb],
+						s_data_b, want[jb][127:0]);
+				err_4 = err_4 + 1;
+			end
+		end
+	end
+
 	function [31:0] rf;	/* a normal float, exponent 100-124 */
 		input integer dummy;
 		reg [31:0] v;
@@ -458,7 +489,7 @@ module atg_su_lane_tb;
 			@(negedge clk);
 		end
 		x_valid = 1'b0;
-		repeat (LAT + 3) @(negedge clk);
+		repeat (LAT_B + 3) @(negedge clk);
 		if (errors + err_4 == 0)
 			$display("PASS atg_su_lane.qd");
 		wait (&sg_done);

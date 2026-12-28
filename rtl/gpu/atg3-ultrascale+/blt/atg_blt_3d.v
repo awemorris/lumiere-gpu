@@ -13,7 +13,7 @@
  * asynchronous DMA transfer queue (RING_DMA) or secondary blitter engine.
  *
  * Guardrails: All 3D address offset calculations (z * slice_stride + y * row_stride)
- * strictly instantiate am_mul and am_add; zero raw arithmetic operators.
+ * strictly instantiate am_mul_us and am_add; zero raw arithmetic operators.
  */
 
 `timescale 1ns / 1ps

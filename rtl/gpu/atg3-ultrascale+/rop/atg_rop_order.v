@@ -165,7 +165,7 @@ module atg_rop_order (
 	end
 	endgenerate
 	assign q_in_mask = ex_ok_buf[20] ? ex_mask : dx_mask;
-	assign q_in_dbg = !ex_ok_buf[20];
+	assign q_in_dbg = dx_take;
 	wire [166:0] dx_aux_val = {12'd0, 3'd0, 1'b1, 1'b1, 1'b0, 1'b1, 128'd0, 4'hF, {4{dx_mask[3]}},
 		{4{dx_mask[2]}}, {4{dx_mask[1]}}, {4{dx_mask[0]}}};
 	generate
@@ -205,7 +205,7 @@ module atg_rop_order (
 	end
 	endgenerate
 	assign q_in_mask = ex_ok_buf[20] ? ex_mask : dx_mask;
-	assign q_in_dbg = !ex_ok_buf[20];
+	assign q_in_dbg = dx_take;
 	wire [166:0] dx_aux_val = {12'd0, 3'd0, 1'b1, 1'b1, 1'b0, 1'b1, 128'd0, 4'hF, {4{dx_mask[3]}},
 		{4{dx_mask[2]}}, {4{dx_mask[1]}}, {4{dx_mask[0]}}};
 	generate
@@ -229,7 +229,7 @@ module atg_rop_order (
 	end
 	endgenerate
 	assign q_in_mask = r_ex_ready_ok[20] ? ex_mask : dx_mask;
-	assign q_in_dbg  = !r_ex_ready_ok[20];
+	assign q_in_dbg  = dx_take;
 	wire [166:0] dx_aux_val = {12'd0, 3'd0, 1'b1, 1'b1, 1'b0, 1'b1, 128'd0, 4'hF, {4{dx_mask[3]}},
 		{4{dx_mask[2]}}, {4{dx_mask[1]}}, {4{dx_mask[0]}}};
 	generate

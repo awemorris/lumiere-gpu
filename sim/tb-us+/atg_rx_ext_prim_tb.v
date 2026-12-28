@@ -538,6 +538,52 @@ module atg_rx_ext_prim_tb;
 			$display("PASS atg_rx_ext_prim.depth_clamping");
 
 		// =================================================================
+		// TEST 5: Back-to-back LINE_WIDTH / POINT_SIZE consecutive writes
+		// =================================================================
+		/* 5.1: LINE_WIDTH (3.5) followed on next cycle by POINT_SIZE (7.25) */
+		st_we <= 1'b1; st_idx <= GHCI_S_LINE_WIDTH; st_wdata <= 32'h40600000;
+		@(posedge clk);
+		st_we <= 1'b1; st_idx <= GHCI_S_POINT_SIZE; st_wdata <= 32'h40E80000;
+		@(posedge clk);
+		st_we <= 1'b0;
+		repeat (20) @(posedge clk);
+		if (cur_line_width !== 16'h0380 || cur_point_size !== 16'h0740) begin
+			$display("FAIL atg_rx_ext_prim.b2b_lw_ps: lw=%h ps=%h want 0380/0740",
+				cur_line_width, cur_point_size);
+			err_count = err_count + 1;
+		end
+
+		/* 5.2: POINT_SIZE (5.5) followed on next cycle by LINE_WIDTH (12.75) */
+		st_we <= 1'b1; st_idx <= GHCI_S_POINT_SIZE; st_wdata <= 32'h40B00000;
+		@(posedge clk);
+		st_we <= 1'b1; st_idx <= GHCI_S_LINE_WIDTH; st_wdata <= 32'h414C0000;
+		@(posedge clk);
+		st_we <= 1'b0;
+		repeat (20) @(posedge clk);
+		if (cur_point_size !== 16'h0580 || cur_line_width !== 16'h0CC0) begin
+			$display("FAIL atg_rx_ext_prim.b2b_ps_lw: ps=%h lw=%h want 0580/0cc0",
+				cur_point_size, cur_line_width);
+			err_count = err_count + 1;
+		end
+
+		/* 5.3: 4 consecutive alternating writes: LW(2.0), PS(4.0), LW(6.5), PS(9.75) */
+		st_we <= 1'b1; st_idx <= GHCI_S_LINE_WIDTH; st_wdata <= 32'h40000000;
+		@(posedge clk);
+		st_we <= 1'b1; st_idx <= GHCI_S_POINT_SIZE; st_wdata <= 32'h40800000;
+		@(posedge clk);
+		st_we <= 1'b1; st_idx <= GHCI_S_LINE_WIDTH; st_wdata <= 32'h40D00000;
+		@(posedge clk);
+		st_we <= 1'b1; st_idx <= GHCI_S_POINT_SIZE; st_wdata <= 32'h411C0000;
+		@(posedge clk);
+		st_we <= 1'b0;
+		repeat (20) @(posedge clk);
+		if (cur_line_width !== 16'h0680 || cur_point_size !== 16'h09C0) begin
+			$display("FAIL atg_rx_ext_prim.b2b_4cyc: lw=%h ps=%h want 0680/09c0",
+				cur_line_width, cur_point_size);
+			err_count = err_count + 1;
+		end
+
+		// =================================================================
 		// FINAL SUMMARY
 		// =================================================================
 		repeat (10) @(posedge clk);

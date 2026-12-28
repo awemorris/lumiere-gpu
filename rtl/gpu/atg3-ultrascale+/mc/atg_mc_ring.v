@@ -85,6 +85,10 @@ module atg_mc_ring #(
 	localparam LB = LINE_BYTES * 8;
 	localparam FW = LB;
 	localparam RFW = LB + 10 + RW + 1;
+	localparam LAW = VRAM_AW - LINE_SHIFT;
+	localparam BE_LO = 20 + RW + LAW;
+	localparam BE_HI = BE_LO + LINE_BYTES;
+	localparam EXTHW2 = BE_HI + 19;
 	localparam SPLIT_ROOT = (HAS_ROOT != 0 && ROOT_SPLIT != 0) ? 1 : 0;
 	localparam NX = SPLIT_ROOT ? (NCLIENT - 1) : NCLIENT;
 
@@ -234,6 +238,7 @@ module atg_mc_ring #(
 			end
 			assign leaf_req_ready[s] = 1'b0;
 		end else begin : g_node
+			localparam C = (SPLIT_ROOT && s >= ROOT_CLIENT) ? (s + 1) : s;
 			wire up_v, up_l;
 			wire [FW-1:0] up_d;
 			if (s == 0) begin : g_up0
@@ -248,9 +253,11 @@ module atg_mc_ring #(
 			wire loc_v = leaf_req_valid[s];
 			wire [FW-1:0] loc_d = leaf_req_data[s*FW +: FW];
 			wire loc_l = leaf_req_last[s];
+			wire loc_wr = c_req_write[C];
 			wire dn_rdy = st_req_rdy[s];
 
-			reg out_v_r, out_l_r;
+			(* max_fanout = 64 *) reg out_v_r;
+			reg out_l_r;
 			reg [FW-1:0] out_d_r;
 			reg lock_up_r, lock_loc_r, turn_r;
 
@@ -259,6 +266,10 @@ module atg_mc_ring #(
 			wire loc_rdy  = can_take && !lock_up_r  && !(up_v  && !lock_loc_r && !turn_r);
 			wire take_up  = up_rdy && up_v;
 			wire take_loc = loc_rdy && loc_v;
+			/* lock_loc_r tracks the local leaf data-flit phase; bypass upper/BE muxes for read-only stations. */
+			(* max_fanout = 64 *) wire take_up_d  = take_up;
+			(* max_fanout = 64 *) wire sel_loc_be = take_loc && (lock_loc_r || loc_wr);
+			(* max_fanout = 64 *) wire sel_loc_hi = take_loc && lock_loc_r;
 
 			if (s > 0) begin : g_up_rdy
 				assign st_req_rdy[s-1] = up_rdy;
@@ -298,9 +309,24 @@ module atg_mc_ring #(
 				end
 			end
 
+			wire [FW-1:0] next_d;
+			if (s == 0) begin : g_d0
+				assign next_d = loc_d;
+				wire unused_s0_sel = &{1'b0, take_up_d, sel_loc_be, sel_loc_hi, up_d};
+			end else begin : g_dn
+				assign next_d[BE_LO-1:0]      = take_up_d  ? up_d[BE_LO-1:0]      : loc_d[BE_LO-1:0];
+				assign next_d[BE_HI-1:BE_LO]  = sel_loc_be ? loc_d[BE_HI-1:BE_LO] : up_d[BE_HI-1:BE_LO];
+				assign next_d[EXTHW2-1:BE_HI] = take_up_d  ? up_d[EXTHW2-1:BE_HI] : loc_d[EXTHW2-1:BE_HI];
+				if (FW > EXTHW2) begin : g_dn_hi
+					assign next_d[FW-1:EXTHW2] = sel_loc_hi ? loc_d[FW-1:EXTHW2] : up_d[FW-1:EXTHW2];
+				end else begin : g_dn_nohi
+					wire unused_sel_hi = sel_loc_hi;
+				end
+			end
+
 			always @(posedge clk) begin
 				if (!out_v_r)
-					out_d_r <= take_up ? up_d : loc_d;
+					out_d_r <= next_d;
 			end
 
 			assign st_req_v[s] = out_v_r;
@@ -367,9 +393,9 @@ module atg_mc_ring #(
 				end
 			end
 
+			/* Unconditional shift avoids high-fanout CE on rd_r; consumers gate on rsp_valid. */
 			always @(posedge clk) begin
-				if (in_v)
-					rd_r <= in_d;
+				rd_r <= in_d;
 			end
 
 			assign leaf_rsp_valid[s] = hit_r;

@@ -147,6 +147,58 @@ module atg_cp_disp_tb;
 		.ev_flip(bd_ev_flip), .disp_irq(bd_disp_irq)
 	);
 
+	/* LINE_BYTES=32 DUT: exercises 2-beat 64B query writes */
+	reg        d32_pkt_clr = 1'b0, d32_pay_we = 1'b0, d32_enq_valid = 1'b0;
+	reg [3:0]  d32_pay_idx = 4'd0;
+	reg [31:0] d32_pay_data = 32'd0, d32_hdr = 32'd0;
+	reg        d32_disp_reset_pulse = 1'b0;
+	reg [2:0]  d32_dc_ev = 3'b000;
+	wire       d32_enq_ready, d32_pkt_invalid, d32_pkt_absent, d32_takeover;
+	wire       d32_d_we, d32_flip_valid, d32_flip_plane, d32_req_valid, d32_req_write;
+	wire [5:0] d32_d_idx, d32_d_ridx;
+	wire [31:0] d32_d_wdata, d32_d_wmask, d32_flip_base;
+	reg  [31:0] d32_d_rdata = 32'd0;
+	wire [1:0] d32_dc_err;
+	wire [ADDR_W-6:0] d32_req_line;
+	wire [31:0] d32_req_be;
+	wire [255:0] d32_req_wdata;
+	wire [7:0] d32_req_tag;
+	wire       d32_ev_flip, d32_disp_irq, d32_reset_busy, d32_wait;
+	reg        d32_rsp_valid = 1'b0, d32_rsp_write = 1'b0;
+	reg  [7:0] d32_rsp_tag = 8'd0;
+	reg  [255:0] d32_rsp_rdata = 256'd0;
+	reg  [1:0] d32_taken = 2'b00;
+
+	atg_cp_disp #(
+		.ADDR_W(ADDR_W), .LINE_BYTES(32), .LINE_SHIFT(5),
+		.NPLANES(1), .HAS_CURSOR(0), .HAS_I2C(0), .HAS_BOOT_DISP(0),
+		.HAS_FMT_SRGB(1), .HAS_FMT_RGB565(1), .DC_TEST_MODE(0)
+	) dut_32 (
+		.clk(clk), .rst_n(rst_n), .prot_chk_ready(1'b1), .prot_chk_hit(1'b0),
+		.lc_state(GHCI_LC_RUNNING), .cp_halted(1'b0), .cp_faulted(1'b0),
+		.disp_reset_wait(1'b0), .disp_reset_pulse(d32_disp_reset_pulse),
+		.disp_reset_busy(d32_reset_busy), .disp_wait(d32_wait),
+		.disp_pkt_clr(d32_pkt_clr), .disp_pay_we(d32_pay_we),
+		.disp_pay_idx(d32_pay_idx), .disp_pay_data(d32_pay_data),
+		.disp_hdr(d32_hdr), .disp_enq_valid(d32_enq_valid),
+		.disp_enq_ready(d32_enq_ready), .disp_pkt_invalid(d32_pkt_invalid),
+		.disp_pkt_absent(d32_pkt_absent), .seq_tag(8'h33),
+		.submit_epoch(32'd0), .done_epoch(32'd0),
+		.aperture_base(32'd0), .aperture_limit(32'hFFFF_FFFF),
+		.timestamp_lo(ts_lo), .timestamp_hi(ts_hi),
+		.disp_takeover(d32_takeover),
+		.d_we(d32_d_we), .d_idx(d32_d_idx), .d_wdata(d32_d_wdata), .d_wmask(d32_d_wmask),
+		.d_ridx(d32_d_ridx), .d_rdata(d32_d_rdata),
+		.flip_valid(d32_flip_valid), .flip_plane(d32_flip_plane), .flip_base(d32_flip_base),
+		.taken(d32_taken), .taken_cancel(2'b00), .dc_pending(2'b00),
+		.dc_idle(1'b1), .frame_count(frame_count), .dc_err(d32_dc_err), .dc_ev(d32_dc_ev),
+		.req_valid(d32_req_valid), .req_ready(1'b1), .req_write(d32_req_write),
+		.req_line(d32_req_line), .req_be(d32_req_be), .req_wdata(d32_req_wdata), .req_tag(d32_req_tag),
+		.rsp_valid(d32_rsp_valid), .rsp_write(d32_rsp_write), .rsp_tag(d32_rsp_tag),
+		.rsp_rdata(d32_rsp_rdata), .rsp_error(1'b0),
+		.ev_flip(d32_ev_flip), .disp_irq(d32_disp_irq)
+	);
+
 	/* Real atg_dc_i2c wired to DC indices 0x18..0x1A */
 	wire scl_t, sda_t;
 	reg  slave_scl_drv_low = 1'b0;
@@ -363,6 +415,152 @@ module atg_cp_disp_tb;
 		end
 	end
 
+	/* LINE_BYTES=32 DUT mock DC & 32-byte line memory (32 KiB = 1024 lines) */
+	reg [31:0]  d32_dc_regs [0:63];
+	reg [255:0] mem32_lines [0:1023];
+	reg         d32_arm_rst_on_beat0 = 1'b0;
+	integer     d32_i;
+
+	always @(posedge clk) begin
+		if (!rst_n) begin
+			for (d32_i = 0; d32_i < 64; d32_i = d32_i + 1)
+				d32_dc_regs[d32_i] <= 32'd0;
+			d32_dc_regs[5] <= 32'h1000_0000; /* STATUS: connected=1 */
+			d32_d_rdata <= 32'd0;
+			d32_taken <= 2'b00;
+			d32_rsp_valid <= 1'b0;
+			d32_rsp_write <= 1'b0;
+			d32_rsp_tag <= 8'd0;
+			d32_rsp_rdata <= 256'd0;
+			d32_disp_reset_pulse <= 1'b0;
+		end else begin
+			d32_taken <= {d32_flip_valid && d32_flip_plane, d32_flip_valid && !d32_flip_plane};
+			d32_d_rdata <= d32_dc_regs[d32_d_ridx];
+			if (d32_d_we) begin
+				if (d32_d_idx == 6'h05)
+					d32_dc_regs[5] <= d32_dc_regs[5] & ~(d32_d_wdata & d32_d_wmask);
+				else
+					d32_dc_regs[d32_d_idx] <= (d32_dc_regs[d32_d_idx] & ~d32_d_wmask) | (d32_d_wdata & d32_d_wmask);
+			end
+			if (d32_flip_valid && !d32_flip_plane)
+				d32_dc_regs[8] <= d32_flip_base;
+			d32_rsp_valid <= 1'b0;
+			d32_disp_reset_pulse <= 1'b0;
+			if (d32_req_valid) begin : mem32_blk
+				integer b32;
+				reg [255:0] cur32;
+				d32_rsp_valid <= 1'b1;
+				d32_rsp_write <= d32_req_write;
+				d32_rsp_tag <= d32_req_tag;
+				if (d32_req_write) begin
+					cur32 = mem32_lines[d32_req_line[9:0]];
+					for (b32 = 0; b32 < 32; b32 = b32 + 1)
+						if (d32_req_be[b32])
+							cur32[b32*8 +: 8] = d32_req_wdata[b32*8 +: 8];
+					mem32_lines[d32_req_line[9:0]] <= cur32;
+					if (d32_arm_rst_on_beat0 && (d32_req_line[9:0] == 10'h0D0)) begin
+						/* Beat 0 of QUERY_STATE at 0x1A00: pulse reset before beat 1. */
+						d32_disp_reset_pulse <= 1'b1;
+						d32_arm_rst_on_beat0 <= 1'b0;
+					end
+				end else begin
+					d32_rsp_rdata <= mem32_lines[d32_req_line[9:0]];
+				end
+			end
+		end
+	end
+
+	task clear_mem32;
+		integer m32;
+		begin
+			for (m32 = 0; m32 < 1024; m32 = m32 + 1)
+				mem32_lines[m32] = 256'd0;
+		end
+	endtask
+
+	task write_mem32_l32;
+		input [31:0] addr;
+		input [31:0] val;
+		reg [255:0] ln;
+		begin
+			ln = mem32_lines[addr[14:5]];
+			ln[addr[4:2]*32 +: 32] = val;
+			mem32_lines[addr[14:5]] = ln;
+		end
+	endtask
+
+	function [31:0] read_mem32_l32;
+		input [31:0] addr;
+		reg [255:0] ln;
+		begin
+			ln = mem32_lines[addr[14:5]];
+			read_mem32_l32 = ln[addr[4:2]*32 +: 32];
+		end
+	endfunction
+
+	function [63:0] read_mem64_l32;
+		input [31:0] addr;
+		begin
+			read_mem64_l32 = {read_mem32_l32(addr + 32'd4), read_mem32_l32(addr)};
+		end
+	endfunction
+
+	task send_pkt_32;
+		input [31:0] h;
+		input [31:0] d1, d2, d3, d4, d5, d6, d7, d8, d9;
+		reg [7:0] ndw;
+		integer t;
+		begin
+			ndw = h[15:8];
+			@(negedge clk);
+			d32_hdr = h;
+			d32_pkt_clr = 1'b1;
+			@(negedge clk);
+			d32_pkt_clr = 1'b0;
+			if (ndw >= 8'd2) begin d32_pay_we = 1; d32_pay_idx = 4'd0; d32_pay_data = d1; @(negedge clk); end
+			if (ndw >= 8'd3) begin d32_pay_we = 1; d32_pay_idx = 4'd1; d32_pay_data = d2; @(negedge clk); end
+			if (ndw >= 8'd4) begin d32_pay_we = 1; d32_pay_idx = 4'd2; d32_pay_data = d3; @(negedge clk); end
+			if (ndw >= 8'd5) begin d32_pay_we = 1; d32_pay_idx = 4'd3; d32_pay_data = d4; @(negedge clk); end
+			if (ndw >= 8'd6) begin d32_pay_we = 1; d32_pay_idx = 4'd4; d32_pay_data = d5; @(negedge clk); end
+			if (ndw >= 8'd7) begin d32_pay_we = 1; d32_pay_idx = 4'd5; d32_pay_data = d6; @(negedge clk); end
+			if (ndw >= 8'd8) begin d32_pay_we = 1; d32_pay_idx = 4'd6; d32_pay_data = d7; @(negedge clk); end
+			if (ndw >= 8'd9) begin d32_pay_we = 1; d32_pay_idx = 4'd7; d32_pay_data = d8; @(negedge clk); end
+			if (ndw >= 8'd10)begin d32_pay_we = 1; d32_pay_idx = 4'd8; d32_pay_data = d9; @(negedge clk); end
+			d32_pay_we = 1'b0;
+			repeat (5) @(negedge clk);
+			#1;
+			if (d32_pkt_invalid || d32_pkt_absent) begin
+				$display("FAIL atg_cp_disp.l32: unexpected decode fault op=%02x inv=%b abs=%b",
+					h[7:0], d32_pkt_invalid, d32_pkt_absent);
+				errors = errors + 1;
+			end else begin
+				t = 0;
+				while (!d32_enq_ready && t < 500) begin
+					@(negedge clk);
+					t = t + 1;
+				end
+				d32_enq_valid = 1'b1;
+				@(negedge clk);
+				d32_enq_valid = 1'b0;
+			end
+		end
+	endtask
+
+	task wait_comp64_32;
+		input [31:0] comp_pa;
+		input [63:0] exp_val;
+		input [8*48-1:0] msg;
+		integer t;
+		begin
+			t = 0;
+			while (read_mem64_l32(comp_pa) === 64'd0 && t < 5000) begin
+				@(posedge clk);
+				t = t + 1;
+			end
+			check64(msg, read_mem64_l32(comp_pa), exp_val);
+		end
+	endtask
+
 	/* Helpers */
 	integer errors = 0;
 	integer e0, k;
@@ -495,6 +693,7 @@ module atg_cp_disp_tb;
 
 	initial begin
 		clear_mem;
+		clear_mem32;
 		for (k = 0; k < 256; k = k + 1)
 			edid_rom[k] = k[7:0] ^ 8'hA5;
 		edid_rom[8'h80] = 8'h5A;
@@ -752,6 +951,60 @@ module atg_cp_disp_tb;
 			check32("boot_disp_takeover", {31'd0, saw_tk}, 32'd1);
 		end
 		if (errors == e0) $display("PASS atg_cp_disp.boot_disp");
+
+		/* ---------------- 9. LINE_BYTES=32 QUERY SNAPSHOT ---------------- */
+		e0 = errors;
+		/* Valid 640x480 mode at 0x1200 */
+		write_mem32_l32(32'h1200, 32'd64);
+		write_mem32_l32(32'h1204, 32'd25200);
+		write_mem32_l32(32'h1208, {16'd656, 16'd640});
+		write_mem32_l32(32'h120C, {16'd800, 16'd752});
+		write_mem32_l32(32'h1210, {16'd490, 16'd480});
+		write_mem32_l32(32'h1214, {16'd525, 16'd492});
+		send_pkt_32({16'h0100, 8'd8, 8'h52}, 32'd0, 32'h1200, 0, 32'h1800, 0, 32'h31, 0, 0, 0);
+		wait_comp64_32(32'h1800, 64'h31, "l32_set_mode");
+		check32("l32_set_mode_st", read_mem32_l32(32'h121C), 32'd0);
+
+		/* Primary flip + enable */
+		send_pkt_32({16'h0000, 8'd10, 8'h51}, 32'd0, 32'h4000, 0, 32'd2560, 32'h28, 32'h00, 32'h77, 0, 0);
+		send_pkt_32({16'h0101, 8'd6, 8'h50}, 32'd0, 32'h1808, 0, 32'h32, 0, 0, 0, 0, 0);
+		wait_comp64_32(32'h1808, 64'h32, "l32_disp_set");
+
+		/* Setup event ring and emit one VSYNC so last_event_seq becomes 1 */
+		send_pkt_32({16'h0101, 8'd7, 8'h56}, 32'd0, 32'h2000, 0, 32'h000F_0004, 32'h1810, 0, 0, 0, 0);
+		wait_comp64_32(32'h1810, 64'd1, "l32_ev_setup");
+		@(negedge clk); d32_dc_ev = 3'b001; @(negedge clk); d32_dc_ev = 3'b000;
+		repeat (30) @(negedge clk);
+		check32("l32_ev0_seq", read_mem32_l32(32'h2000), 32'd1);
+
+		/* 0x55 QUERY_MODES over 32-byte beats */
+		send_pkt_32({16'h0100, 8'd9, 8'h55}, 32'd0, 32'h1000, 0, 32'd4, 32'h1818, 0, 32'h33, 0, 0);
+		wait_comp64_32(32'h1818, 64'h33, "l32_qmodes_comp");
+		check32("l32_qmodes_total", read_mem32_l32(32'h1000), 32'd2);
+		check32("l32_qmodes_ret",   read_mem32_l32(32'h1004), 32'd2);
+		check32("l32_qmodes_m0_pclk", read_mem32_l32(32'h1060), 32'd25200);
+		check32("l32_qmodes_m0_id",   read_mem32_l32(32'h1064), 32'd0);
+		check32("l32_qmodes_m1_pclk", read_mem32_l32(32'h10A0), 32'd74250);
+		check32("l32_qmodes_m1_id",   read_mem32_l32(32'h10A4), 32'd1);
+
+		/* 0x53 QUERY_STATE: pulse disp_reset_pulse between beat 0 (0x1A00) and beat 1 (0x1A20) */
+		d32_arm_rst_on_beat0 = 1'b1;
+		send_pkt_32({16'h0100, 8'd9, 8'h53}, 32'd0, 32'h1A00, 0, 32'd128, 32'h1820, 0, 32'h34, 0, 0);
+		wait_comp64_32(32'h1820, 64'h34, "l32_qstate_comp");
+		check32("l32_rst_fired",  {31'd0, d32_arm_rst_on_beat0}, 32'd0);
+		check32("l32_qstate_ev_en", (read_mem32_l32(32'h1A0C) >> 16) & 32'h1, 32'd1);
+		check32("l32_qstate_fb",    read_mem32_l32(32'h1A20), 32'h4000);
+		check32("l32_qstate_str",   read_mem32_l32(32'h1A28), 32'd2560);
+		check64("l32_qstate_seq",   read_mem64_l32(32'h1A30), 64'd1);
+		check32("l32_qstate_mpclk", read_mem32_l32(32'h1A60), 32'd25200);
+		check32("l32_qstate_mid",   read_mem32_l32(32'h1A64), 32'd0);
+
+		/* Subsequent QUERY_STATE sees cleared event state */
+		send_pkt_32({16'h0100, 8'd9, 8'h53}, 32'd0, 32'h1B00, 0, 32'd128, 32'h1828, 0, 32'h35, 0, 0);
+		wait_comp64_32(32'h1828, 64'h35, "l32_qstate2_comp");
+		check32("l32_qstate2_ev_en", (read_mem32_l32(32'h1B0C) >> 16) & 32'h1, 32'd0);
+		check64("l32_qstate2_seq",   read_mem64_l32(32'h1B30), 64'd0);
+		if (errors == e0) $display("PASS atg_cp_disp.line32_query_snap");
 
 		if (errors == 0)
 			$display("PASS atg_cp_disp");

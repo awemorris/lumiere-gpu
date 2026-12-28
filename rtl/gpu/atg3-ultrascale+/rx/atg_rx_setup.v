@@ -108,6 +108,7 @@ module atg_rx_setup #(
 	reg [31:0] r_st_lw_data;
 	reg r_st_ps_we;
 	reg [31:0] r_st_ps_data;
+	reg [31:0] r_st_lp_f2fix;
 	reg [5:0] r_st_lw_pipe;
 	reg r_st_lw_is_fp;
 	reg [15:0] r_st_lw_raw_lo;
@@ -119,7 +120,6 @@ module atg_rx_setup #(
 	reg r_ps_is_one;
 	reg [15:0] r_ps_pipe_q;
 	reg [31:0] r_ps_div_b;
-	wire [31:0] st_wdata_fpu_lw = r_st_lw_data;
 	wire [31:0] st_wdata_fpu_ps = r_st_ps_data;
 	wire [31:0] st_wdata_cfg_reg = st_wdata;
 	wire [15:0] vp_w_lo [0:5];
@@ -308,9 +308,11 @@ module atg_rx_setup #(
 		end
 	endgenerate
 
-	wire [23:0] lw_fix, ps_fix;
-	atg_rx_f2fix_pipe u_lw_fix (.clk(clk), .rst_n(rst_n_fpu), .i_f(st_wdata_fpu_lw), .o_q(lw_fix));
-	atg_rx_f2fix_pipe u_ps_fix (.clk(clk), .rst_n(rst_n_fpu), .i_f(st_wdata_fpu_ps), .o_q(ps_fix));
+	/* Shared 6-stage fp32 -> Q15.8 converter for mutually exclusive LINE_WIDTH / POINT_SIZE writes */
+	wire [23:0] lp_fix;
+	atg_rx_f2fix_pipe u_lp_fix (.clk(clk), .rst_n(rst_n_fpu), .i_f(r_st_lp_f2fix), .o_q(lp_fix));
+	wire [23:0] lw_fix = lp_fix;
+	wire [23:0] ps_fix = lp_fix;
 
 	wire [31:0] ps_in_fp32;
 	atg_rx_fix2f_pipe #(.W(16), .F(8), .SIGNED(0)) u_ps2f (.clk(clk), .rst_n(rst_n_fpu), .i_v(st_wdata_fpu_ps[15:0]), .o_f(ps_in_fp32));
@@ -394,6 +396,7 @@ module atg_rx_setup #(
 			r_st_lw_data <= 32'd0;
 			r_st_ps_we <= 1'b0;
 			r_st_ps_data <= 32'd0;
+			r_st_lp_f2fix <= 32'd0;
 			r_st_lw_pipe <= 6'd0;
 			r_st_lw_is_fp <= 1'b0;
 			r_st_lw_raw_lo <= 16'd0;
@@ -431,6 +434,8 @@ module atg_rx_setup #(
 			r_st_ps_we <= we_ps_raw_in;
 			if (we_ps_d0) r_st_ps_data[15:0]  <= st_wdata[15:0];
 			if (we_ps_d1) r_st_ps_data[31:16] <= st_wdata[31:16];
+			if (we_lw_raw || we_ps_raw_in)
+				r_st_lp_f2fix <= st_wdata;
 			if (we_ps_p)  r_st_ps_pipe <= 7'd0;
 			else          r_st_ps_pipe <= {r_st_ps_pipe[5:0], r_st_ps_we};
 
@@ -958,7 +963,18 @@ module atg_rx_setup #(
 		max_mag = b[30:0] > a[30:0] ? b : a;
 	endfunction
 
-	/* Pre-register bm_sel (pl[0] and pl[1] are written >100 cycles before S_BIAS) to eliminate CARRY4 in fm_a_sl path */
+	/* Pre-register bm_sel (pl[1][30:0] > pl[0][30:0]) */
+`ifdef SYNTH_KINTEX7
+	wire [30:0] bm_sub_unused;
+	wire bm_sel;
+	am_sub #(.W(31)) u_bm_sel (.a(pl[0][30:0]), .b(pl[1][30:0]), .bi(1'b0), .d(bm_sub_unused), .bo(bm_sel));
+	wire unused_bm_ge = &{1'b0, bm_sub_unused};
+`elsif SYNTH_KINTEX_ULTRASCALE
+	wire [30:0] bm_sub_unused;
+	wire bm_sel;
+	am_sub #(.W(31)) u_bm_sel (.a(pl[0][30:0]), .b(pl[1][30:0]), .bi(1'b0), .d(bm_sub_unused), .bo(bm_sel));
+	wire unused_bm_ge = &{1'b0, bm_sub_unused};
+`else
 	/* Pure-LUT 0-XOR 2->4->8->16->32 AOI3/OAI3 comparator for bm_sel (<= 8 cmos3 vs 14) */
 	wire [30:0] bm_gtn = (~pl[1][30:0]) | pl[0][30:0];
 	wire [30:0] bm_gen = (~pl[1][30:0]) & pl[0][30:0];
@@ -989,6 +1005,7 @@ module atg_rx_setup #(
 	endgenerate
 	wire bm_sel = !(bm_gtn16[1] & (bm_gen16[1] | bm_gtn16[0]));
 	wire unused_bm_ge = bm_gen16[0];
+`endif
 `ifndef SYNTH_KINTEX_ULTRASCALE
 	(* extract_enable = "no", extract_reset = "no" *)
 `endif

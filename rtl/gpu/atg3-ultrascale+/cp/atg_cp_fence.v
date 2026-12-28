@@ -114,7 +114,9 @@ module atg_cp_fence #(
 	reg [1:0] op;
 	reg [ADDR_W-1:0] addr;
 	reg [31:0] fault_addr_r;
+`ifndef SYNTH_KINTEX_ULTRASCALE
 	reg [31:0] fault_addr_hi_r;
+`endif
 	reg [31:0] value;
 	reg [31:0] aux;
 	reg irq_on;
@@ -134,12 +136,8 @@ module atg_cp_fence #(
 	wire passed_chk_w = f_wide_cmp_r ? passed_64_chk : passed_32_r;
 `elsif SYNTH_KINTEX_ULTRASCALE
 	reg passed_32_r, p64_msb_xor_r;
-	reg p64_b3_gt_r, p64_b3_eq_r, p64_b2_gt_r, p64_b2_eq_r;
-	reg p64_b1_gt_r, p64_b1_eq_r, p64_b0_ge_r;
-	wire p64_hi32_gt = p64_b3_gt_r | (p64_b3_eq_r & p64_b2_gt_r);
-	wire p64_hi32_eq = p64_b3_eq_r & p64_b2_eq_r;
-	wire p64_lo32_ge = p64_b1_gt_r | (p64_b1_eq_r & p64_b0_ge_r);
-	wire passed_64_chk = p64_msb_xor_r ^ (p64_hi32_gt | (p64_hi32_eq & p64_lo32_ge));
+	reg p64_hi_lt_r, p64_hi_eq_r, p64_lo_lt_r;
+	wire passed_64_chk = p64_msb_xor_r ^ !(p64_hi_lt_r || (p64_hi_eq_r && p64_lo_lt_r));
 	wire passed_chk_w = f_wide_cmp_r ? passed_64_chk : passed_32_r;
 `else
 	reg passed_32_asic_r, p64_msb_xor_r, p64_hi_lt_r, p64_hi_eq_r, p64_lo_lt_r;
@@ -380,18 +378,25 @@ module atg_cp_fence #(
 		rsp_rdata[{fword_b0[WS-1:1], 1'b1, 5'd0} +: 8]
 	};
 `elsif SYNTH_KINTEX_ULTRASCALE
-	wire [31:0] mem_lo = {
-		rsp_rdata[{fword_b3, 2'd3, 3'd0} +: 8],
-		rsp_rdata[{fword_b2, 2'd2, 3'd0} +: 8],
-		rsp_rdata[{fword_b1, 2'd1, 3'd0} +: 8],
-		rsp_rdata[{fword_b0, 5'd0} +: 8]
+	wire [31:0] mem_even = {
+		rsp_rdata[{fword_b3[WS-1:1], 1'b0, 2'd3, 3'd0} +: 8],
+		rsp_rdata[{fword_b2[WS-1:1], 1'b0, 2'd2, 3'd0} +: 8],
+		rsp_rdata[{fword_b1[WS-1:1], 1'b0, 2'd1, 3'd0} +: 8],
+		rsp_rdata[{fword_b0[WS-1:1], 1'b0, 5'd0} +: 8]
 	};
-	wire [31:0] mem_hi = {
+	wire [31:0] mem_odd = {
 		rsp_rdata[{fword_b3[WS-1:1], 1'b1, 2'd3, 3'd0} +: 8],
 		rsp_rdata[{fword_b2[WS-1:1], 1'b1, 2'd2, 3'd0} +: 8],
 		rsp_rdata[{fword_b1[WS-1:1], 1'b1, 2'd1, 3'd0} +: 8],
 		rsp_rdata[{fword_b0[WS-1:1], 1'b1, 5'd0} +: 8]
 	};
+	wire [31:0] mem_lo = {
+		fword_b3[0] ? mem_odd[31:24] : mem_even[31:24],
+		fword_b2[0] ? mem_odd[23:16] : mem_even[23:16],
+		fword_b1[0] ? mem_odd[15:8]  : mem_even[15:8],
+		fword_b0[0] ? mem_odd[7:0]   : mem_even[7:0]
+	};
+	wire [31:0] mem_hi = mem_odd;
 `else
 	/* Balanced 4:1 -> 4:1 byte extraction from rsp_rdata with per-nibble FF selects (fo <= 8). */
 	localparam integer NW = LINE_BYTES / 4;
@@ -497,8 +502,10 @@ module atg_cp_fence #(
 			fn_ge64 = g3[2] | (p3[2] & g3[1]) | (p3[2] & p3[1] & g3[0]);
 		end
 	endfunction
+`ifndef SYNTH_KINTEX_ULTRASCALE
 	wire lt_lo31   = fn_cmp_lt31(mem_qword_r[30:0], value[30:0]);
 	wire passed_32 = !(mem_qword_r[31] ^ value[31] ^ lt_lo31);
+`endif
 `ifdef SYNTH_KINTEX7
 	function [1:0] fn_cmp16_k7;
 		input [15:0] a;
@@ -534,39 +541,31 @@ module atg_cp_fence #(
 	wire p64_b0_ge = p64_b0_cmp[1] | p64_b0_cmp[0];
 	wire passed_64 = 1'b0;
 `elsif SYNTH_KINTEX_ULTRASCALE
-	function [1:0] fn_cmp16_k7;
-		input [15:0] a;
-		input [15:0] b;
-		reg [7:0] gt2, eq2;
-		reg gt_hi, eq_hi, gt_mid, eq_mid, gt_lo, eq_lo;
-		integer p;
-		begin
-			for (p = 0; p < 8; p = p + 1) begin
-				gt2[p] = (a[2*p+1] & ~b[2*p+1]) | ((~(a[2*p+1] ^ b[2*p+1])) & a[2*p] & ~b[2*p]);
-				eq2[p] = (~(a[2*p+1] ^ b[2*p+1])) & (~(a[2*p] ^ b[2*p]));
-			end
-			gt_hi  = gt2[7] | (eq2[7] & gt2[6]);
-			eq_hi  = eq2[7] & eq2[6];
-			gt_mid = gt2[5] | (eq2[5] & gt2[4]) | (eq2[5] & eq2[4] & gt2[3]);
-			eq_mid = eq2[5] & eq2[4] & eq2[3];
-			gt_lo  = gt2[2] | (eq2[2] & gt2[1]) | (eq2[2] & eq2[1] & gt2[0]);
-			eq_lo  = eq2[2] & eq2[1] & eq2[0];
-			fn_cmp16_k7[1] = gt_hi | (eq_hi & gt_mid) | (eq_hi & eq_mid & gt_lo);
-			fn_cmp16_k7[0] = eq_hi & eq_mid & eq_lo;
-		end
-	endfunction
-	wire [1:0] p64_b3_cmp = fn_cmp16_k7({1'b0, mem_qword_r[62:48]}, {1'b0, aux[30:16]});
-	wire [1:0] p64_b2_cmp = fn_cmp16_k7(mem_qword_r[47:32], aux[15:0]);
-	wire [1:0] p64_b1_cmp = fn_cmp16_k7(mem_qword_r[31:16], value[31:16]);
-	wire [1:0] p64_b0_cmp = fn_cmp16_k7(mem_qword_r[15:0],  value[15:0]);
-	wire p64_b3_gt = p64_b3_cmp[1];
-	wire p64_b3_eq = p64_b3_cmp[0];
-	wire p64_b2_gt = p64_b2_cmp[1];
-	wire p64_b2_eq = p64_b2_cmp[0];
-	wire p64_b1_gt = p64_b1_cmp[1];
-	wire p64_b1_eq = p64_b1_cmp[0];
-	wire p64_b0_ge = p64_b0_cmp[1] | p64_b0_cmp[0];
-	wire passed_64 = 1'b0;
+	/* Shared carry-chain low-32b and high-31b unsigned subtractors for 32b/64b fence compare. */
+	wire [31:0] cmp_lo_d_ku;
+	wire        cmp_lo_bo_ku;
+	am_sub #(.W(32)) u_cmp_lo_ku (
+		.a(mem_qword_r[31:0]),
+		.b(value[31:0]),
+		.bi(1'b0),
+		.d(cmp_lo_d_ku),
+		.bo(cmp_lo_bo_ku)
+	);
+	wire [30:0] cmp_hi_d_ku;
+	wire        cmp_hi_bo_ku;
+	am_sub #(.W(31)) u_cmp_hi_ku (
+		.a(mem_qword_r[62:32]),
+		.b(aux[30:0]),
+		.bi(1'b0),
+		.d(cmp_hi_d_ku),
+		.bo(cmp_hi_bo_ku)
+	);
+	wire passed_32    = !cmp_lo_d_ku[31];
+	wire p64_hi_lt_ku = cmp_hi_bo_ku;
+	wire p64_hi_eq_ku = (mem_qword_r[62:32] == aux[30:0]);
+	wire p64_lo_lt_ku = cmp_lo_bo_ku;
+	wire passed_64    = 1'b0;
+	wire unused_cmp_ku = &{1'b0, cmp_lo_d_ku[30:0], cmp_hi_d_ku};
 `else
 	function fn_cmp_lt32;
 		input [31:0] a_in;
@@ -605,7 +604,17 @@ module atg_cp_fence #(
 	assign fault_rep = {7{rsp_valid && rsp_error}} & st_is_rsp_rep;
 `endif
 	assign fault_kind = GHCI_FAULT_KIND_FENCE_ERROR;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	generate
+	if (ADDR_W > 32) begin : g_fahi_gt32
+		assign fault_addr_hi = {{(64-ADDR_W){1'b0}}, addr[ADDR_W-1:32]};
+	end else begin : g_fahi_le32
+		assign fault_addr_hi = 32'd0;
+	end
+	endgenerate
+`else
 	assign fault_addr_hi = fault_addr_hi_r;
+`endif
 `ifdef SYNTH_ASIC
 	assign fault_addr = fault_addr_r;
 `else
@@ -804,7 +813,9 @@ module atg_cp_fence #(
 			op <= 2'd0;
 			addr <= {ADDR_W{1'b0}};
 			fault_addr_r <= 32'd0;
+`ifndef SYNTH_KINTEX_ULTRASCALE
 			fault_addr_hi_r <= 32'd0;
+`endif
 			value <= 32'd0;
 			aux <= 32'd0;
 			irq_on <= 1'b0;
@@ -831,13 +842,9 @@ module atg_cp_fence #(
 			f_64_r <= 1'b0;
 			req_be_r <= {LINE_BYTES{1'b0}};
 			passed_32_r <= 1'b0;
-			p64_b3_gt_r <= 1'b0;
-			p64_b3_eq_r <= 1'b0;
-			p64_b2_gt_r <= 1'b0;
-			p64_b2_eq_r <= 1'b0;
-			p64_b1_gt_r <= 1'b0;
-			p64_b1_eq_r <= 1'b0;
-			p64_b0_ge_r <= 1'b0;
+			p64_hi_lt_r <= 1'b0;
+			p64_hi_eq_r <= 1'b0;
+			p64_lo_lt_r <= 1'b0;
 `else
 			passed_32_asic_r <= 1'b0;
 			p64_hi_lt_r <= 1'b0;
@@ -1051,10 +1058,7 @@ module atg_cp_fence #(
 				end
 			end
 			if (f_val_b[0]) addr[15:0] <= (f_64 || f_op == 2'd1) ? {f_addr[15:3], 3'b000} : {f_addr[15:2], 2'b00};
-			if (f_val_b[1]) begin
-				addr[ADDR_W-1:16] <= f_addr[ADDR_W-1:16];
-				fault_addr_hi_r <= f_addr_ext[63:32];
-			end
+			if (f_val_b[1]) addr[ADDR_W-1:16] <= f_addr[ADDR_W-1:16];
 			if (f_val_b[2]) value[15:0] <= f_value[15:0];
 			if (f_val_b[3]) value[31:16] <= f_value[31:16];
 			if (f_val_b[4]) aux[15:0] <= f_aux[15:0];
@@ -1134,13 +1138,9 @@ module atg_cp_fence #(
 `elsif SYNTH_KINTEX_ULTRASCALE
 				passed_32_r <= passed_32;
 				p64_msb_xor_r <= mem_qword_r[63] ^ aux[31];
-				p64_b3_gt_r <= p64_b3_gt;
-				p64_b3_eq_r <= p64_b3_eq;
-				p64_b2_gt_r <= p64_b2_gt;
-				p64_b2_eq_r <= p64_b2_eq;
-				p64_b1_gt_r <= p64_b1_gt;
-				p64_b1_eq_r <= p64_b1_eq;
-				p64_b0_ge_r <= p64_b0_ge;
+				p64_hi_lt_r <= p64_hi_lt_ku;
+				p64_hi_eq_r <= p64_hi_eq_ku;
+				p64_lo_lt_r <= p64_lo_lt_ku;
 `else
 				passed_32_asic_r <= passed_32;
 				p64_msb_xor_r <= mem_qword_r[63] ^ aux[31];
@@ -1194,7 +1194,7 @@ module atg_cp_fence #(
 	assign hcr_rdata = (hcr_ridx == I_LAST) ? last_out_w : 32'd0;
 `endif
 
-	wire unused_ok = &{1'b0, rsp_write, rsp_tag, gap_bo, f_addr[2:0], hcr_ridx[9:6], hcr_ridx_rep, f_flush, fault_addr_r};
+	wire unused_ok = &{1'b0, rsp_write, rsp_tag, gap_bo, f_addr[2:0], f_addr_ext, hcr_ridx[9:6], hcr_ridx_rep, f_flush, fault_addr_r};
 endmodule
 
 `default_nettype wire

@@ -70,6 +70,40 @@ module am_axi_regs_tb;
 		.reg_rd(reg_rd), .reg_raddr(reg_raddr), .reg_rdata(reg_rdata)
 	);
 
+	/* Board configuration instance (DIRECT_RDATA_LO=1) checked cycle-by-cycle against default. */
+	wire d_awready, d_wready, d_bvalid, d_arready, d_rlast, d_rvalid;
+	wire [11:0] d_bid, d_rid;
+	wire [1:0] d_bresp, d_rresp;
+	wire [63:0] d_rdata;
+	wire d_reg_wr, d_reg_rd;
+	wire [16:0] d_reg_waddr, d_reg_raddr;
+	wire [31:0] d_reg_wdata;
+	wire [3:0] d_reg_wstrb;
+	am_axi_regs #(.ADDR_BITS(17), .ID_W(12), .LEN_W(4), .DIRECT_RDATA_LO(1)) dut_direct (
+		.clk(clk), .rst_n(rst_n),
+		.s_awaddr(h_awaddr), .s_awid(h_awid), .s_awvalid(h_awvalid), .s_awready(d_awready),
+		.s_wdata(h_wdata), .s_wstrb(h_wstrb), .s_wlast(h_wlast), .s_wvalid(h_wvalid),
+		.s_wready(d_wready), .s_bid(d_bid), .s_bresp(d_bresp), .s_bvalid(d_bvalid),
+		.s_bready(h_bready), .s_araddr(h_araddr), .s_arid(h_arid), .s_arlen(h_arlen),
+		.s_arvalid(h_arvalid), .s_arready(d_arready), .s_rdata(d_rdata), .s_rid(d_rid),
+		.s_rresp(d_rresp), .s_rlast(d_rlast), .s_rvalid(d_rvalid), .s_rready(h_rready),
+		.reg_wr(d_reg_wr), .reg_waddr(d_reg_waddr), .reg_wdata(d_reg_wdata), .reg_wstrb(d_reg_wstrb),
+		.reg_rd(d_reg_rd), .reg_raddr(d_reg_raddr), .reg_rdata(reg_rdata)
+	);
+	always @(negedge clk) begin
+		if (rst_n) begin
+			if (d_awready !== h_awready || d_wready !== h_wready || d_bvalid !== h_bvalid ||
+			    (h_bvalid && (d_bid !== h_bid || d_bresp !== h_bresp)) ||
+			    d_arready !== h_arready || d_rvalid !== h_rvalid ||
+			    (h_rvalid && (d_rdata !== h_rdata || d_rid !== h_rid || d_rresp !== h_rresp || d_rlast !== h_rlast)) ||
+			    d_reg_wr !== reg_wr || (reg_wr && (d_reg_waddr !== reg_waddr || d_reg_wdata !== reg_wdata || d_reg_wstrb !== reg_wstrb)) ||
+			    d_reg_rd !== reg_rd || (reg_rd && (d_reg_raddr !== reg_raddr))) begin
+				errors = errors + 1;
+				$display("FAIL am_axi_regs: DIRECT_RDATA_LO=1 mismatch at %0t", $time);
+			end
+		end
+	end
+
 	/* The target: 16 registers at 0x10000 + 4 * n, 0 elsewhere; counts
 	 * the reads and writes it sees. */
 	reg [31:0] r [0:15];

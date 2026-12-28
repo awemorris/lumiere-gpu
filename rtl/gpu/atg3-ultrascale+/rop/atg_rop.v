@@ -62,6 +62,12 @@
 `define ATG_DEFAULT_ENABLE_PACK 1
 `endif
 
+`ifdef CFG_FMT_ENABLE_RGB565
+`define ATG_DEFAULT_ENABLE_RGB565 (`CFG_FMT_ENABLE_RGB565 != 0)
+`else
+`define ATG_DEFAULT_ENABLE_RGB565 1
+`endif
+
 module atg_rop #(
 	parameter ADDR_W = 32,	/* GPU address width */
 	parameter LINE_BYTES = 32,	/* AMB line size: 32 or 64 (KC705) */
@@ -76,7 +82,8 @@ module atg_rop #(
 	parameter ENABLE_DEPTH24_S8 = `ATG_DEFAULT_ENABLE_DEPTH24_S8,
 	parameter ENABLE_DEPTH16 = `ATG_DEFAULT_ENABLE_DEPTH16,
 	parameter ENABLE_FBLEND = `ATG_DEFAULT_ENABLE_FBLEND,
-	parameter ENABLE_PACK = `ATG_DEFAULT_ENABLE_PACK
+	parameter ENABLE_PACK = `ATG_DEFAULT_ENABLE_PACK,
+	parameter ENABLE_RGB565 = `ATG_DEFAULT_ENABLE_RGB565
 ) (
 	input wire clk,
 	input wire rst_n,
@@ -405,7 +412,8 @@ module atg_rop #(
 	);
 
 	atg_rop_ms #(
-		.ENABLE_MSAA(ENABLE_MSAA)
+		.ENABLE_MSAA(ENABLE_MSAA),
+		.MAX_FB_LAYERS(MAX_FB_LAYERS)
 	) ms (
 		.clk(clk), .rst_n(rst_n_net), .sess_abort(sess_abort),
 		.st_we(ms_st_we), .st_idx(ms_st_idx), .st_wdata(ms_st_wdata),
@@ -425,7 +433,8 @@ module atg_rop #(
 		.ENABLE_EARLY_DS(ENABLE_EARLY_DS),
 		.ENABLE_DEPTH32F(ENABLE_DEPTH32F),
 		.ENABLE_DEPTH24_S8(ENABLE_DEPTH24_S8),
-		.ENABLE_DEPTH16(ENABLE_DEPTH16)
+		.ENABLE_DEPTH16(ENABLE_DEPTH16),
+		.ENABLE_MSAA(ENABLE_MSAA)
 	) ds (
 		.clk(clk), .rst_n(rst_n_net), .sess_abort(sess_abort),
 		.st_we(ds_st_we), .st_idx(ds_st_idx), .st_wdata(ds_st_wdata),
@@ -584,7 +593,11 @@ module atg_rop #(
 	end
 `endif
 
-	atg_rop_blend #(.MRT_COUNT(MRT_COUNT), .DST_LATE(1)) blend (
+	atg_rop_blend #(
+		.MRT_COUNT(MRT_COUNT),
+		.DST_LATE(1),
+		.ENABLE_RGB565(ENABLE_RGB565)
+	) blend (
 		.clk(clk), .rst_n(rst_n_net), .st_we(blend_st_we), .st_idx(blend_st_idx), .st_wdata(blend_st_wdata),
 		.b_valid(b_valid), .b_src(b_src), .b_src1(b_src1), .b_has_src1(ex_has_src1),
 		.b_dst(b_dst), .b_mask(b_mask), .b_rt(b_rt),
@@ -599,7 +612,8 @@ module atg_rop #(
 		.MAX_FB_LAYERS(MAX_FB_LAYERS),
 		.ENABLE_MSAA(ENABLE_MSAA),
 		.ENABLE_FBLEND(ENABLE_FBLEND),
-		.ENABLE_PACK(ENABLE_PACK)
+		.ENABLE_PACK(ENABLE_PACK),
+		.ENABLE_RGB565(ENABLE_RGB565)
 	) wb (
 		.clk(clk), .rst_n(rst_n_net), .sess_abort(sess_abort),
 		.st_we(wb_st_we), .st_idx(wb_st_idx), .st_wdata(wb_st_wdata),

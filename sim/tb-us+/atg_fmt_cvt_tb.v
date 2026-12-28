@@ -20,26 +20,42 @@
 module atg_fmt_cvt_tb;
 	`include "atg_fmt_info.vh"
 	reg clk = 1'b0;
-	reg rst_n = 1'b1;
+	reg rst_n = 1'b0;
 	always #5 clk = !clk;
 
 	reg [127:0] raw = 128'd0;
 	reg [67:0] inf = 68'd0;
+	reg [67:0] inf_vo = 68'd0;
 	reg [1:0] k = 2'd0;
 	reg sten = 1'b0;
 	wire [31:0] val;
+	wire [31:0] val_vo;
 
 	atg_fmt_cvt dut (.clk(clk), .rst_n(rst_n), .i_raw(raw), .i_inf(inf), .i_k(k), .i_sten(sten), .o_val(val));
+	atg_fmt_cvt #(.VERTEX_ONLY(1)) dut_vo (.clk(clk), .rst_n(rst_n), .i_raw(raw), .i_inf(inf_vo), .i_k(k), .i_sten(1'b0), .o_val(val_vo));
 	wire [31:0] ref_v;
+	wire [31:0] ref_vo;
 	atg_fmt_comp u_ref (.raw(raw), .inf(inf), .k(k), .sten(sten), .v(ref_v));
+	atg_fmt_comp u_ref_vo (.raw(raw), .inf(inf_vo), .k(k), .sten(1'b0), .v(ref_vo));
 
 	localparam LAT = 7;
 	integer seed, errs, j, n;
 	reg [31:0] xq [0:LAT];
+	reg [31:0] xq_vo [0:LAT];
 	reg vq [0:LAT];
 	reg [31:0] r0;
 	reg [127:0] rr;
 	reg [7:0] f;
+	reg vo_ok;
+
+	function is_vo_fmt;
+		input [7:0] fmt;
+		reg [22:0] ft;
+		begin
+			ft = atg_fmt_feat(fmt, 1'b0, 1'b0);
+			is_vo_fmt = ft[21] || (fmt == 8'h06);
+		end
+	endfunction
 
 	task check_golden;
 		input [7:0]   g_fmt;
@@ -49,17 +65,25 @@ module atg_fmt_cvt_tb;
 		input [31:0]  g_exp;
 		input [1:0]   g_ulp_tol;
 		integer       g_diff;
+		reg           g_vo;
 		begin
-			raw  <= g_raw;
-			inf  <= atg_fmt_info(g_fmt);
-			k    <= g_k;
-			sten <= g_sten;
+			g_vo = !g_sten && is_vo_fmt(g_fmt);
+			raw    <= g_raw;
+			inf    <= atg_fmt_info(g_fmt);
+			inf_vo <= g_vo ? atg_fmt_info(g_fmt) : 68'd0;
+			k      <= g_k;
+			sten   <= g_sten;
 			repeat (LAT) @(posedge clk);
 			#1;
 			g_diff = (val > g_exp) ? (val - g_exp) : (g_exp - val);
 			if (val === 32'bx || (g_ulp_tol == 2'd0 ? (val !== g_exp) : (g_diff > {30'd0, g_ulp_tol}))) begin
 				$display("FAIL atg_fmt_cvt golden fmt=%02h k=%0d sten=%0d: got %08h exp %08h",
 					g_fmt, g_k, g_sten, val, g_exp);
+				errs = errs + 1;
+			end
+			if (g_vo && (val_vo === 32'bx || (g_ulp_tol == 2'd0 ? (val_vo !== g_exp) : (((val_vo > g_exp) ? (val_vo - g_exp) : (g_exp - val_vo)) > {30'd0, g_ulp_tol})))) begin
+				$display("FAIL atg_fmt_cvt vertex_only golden fmt=%02h k=%0d: got %08h exp %08h",
+					g_fmt, g_k, val_vo, g_exp);
 				errs = errs + 1;
 			end
 		end
@@ -71,6 +95,9 @@ module atg_fmt_cvt_tb;
 			seed = seed + 0;
 		errs = 0;
 		n = 0;
+		repeat (2) @(posedge clk);
+		rst_n <= 1'b1;
+		@(posedge clk);
 		/* Table-independent specification golden vectors (does not rely on atg_fmt_comp). */
 		check_golden(8'h02, 128'h0000F800, 2'd0, 1'b0, 32'h3F800000, 2'd0); /* R5G6B5 R=1.0 */
 		check_golden(8'h02, 128'h000007E0, 2'd1, 1'b0, 32'h3F800000, 2'd0); /* R5G6B5 G=1.0 */
@@ -97,6 +124,15 @@ module atg_fmt_cvt_tb;
 		check_golden(8'h04, 128'hC00003FF, 2'd0, 1'b0, 32'h3F800000, 2'd0); /* A2B10G10R10 R=1.0 */
 		check_golden(8'h04, 128'hC00003FF, 2'd3, 1'b0, 32'h3F800000, 2'd0); /* A2B10G10R10 A=1.0 */
 		check_golden(8'h06, 128'h000003C0, 2'd0, 1'b0, 32'h3F800000, 2'd0); /* B10G11R11F R=1.0 */
+		check_golden(8'h06, 128'h001E0000, 2'd1, 1'b0, 32'h3F800000, 2'd0); /* B10G11R11F G=1.0 */
+		check_golden(8'h06, 128'h78000000, 2'd2, 1'b0, 32'h3F800000, 2'd0); /* B10G11R11F B=1.0 */
+		check_golden(8'h06, 128'h00000000, 2'd3, 1'b0, 32'h3F800000, 2'd0); /* B10G11R11F A=1.0 */
+		check_golden(8'h06, 128'h00400001, 2'd0, 1'b0, 32'h35800000, 2'd0); /* B10G11R11F R=subnorm 2^-20 */
+		check_golden(8'h06, 128'h00400001, 2'd2, 1'b0, 32'h36000000, 2'd0); /* B10G11R11F B=subnorm 2^-19 */
+		check_golden(8'h06, 128'hF80007C0, 2'd0, 1'b0, 32'h7F800000, 2'd0); /* B10G11R11F R=+Inf */
+		check_golden(8'h06, 128'hF80007C0, 2'd2, 1'b0, 32'h7F800000, 2'd0); /* B10G11R11F B=+Inf */
+		check_golden(8'h06, 128'hFC0007C1, 2'd0, 1'b0, 32'h7FC00000, 2'd0); /* B10G11R11F R=NaN */
+		check_golden(8'h06, 128'hFC0007C1, 2'd2, 1'b0, 32'h7FC00000, 2'd0); /* B10G11R11F B=NaN */
 		check_golden(8'h07, 128'h80000100, 2'd0, 1'b0, 32'h3F800000, 2'd0); /* E5B9G9R9 R=1.0 */
 		check_golden(8'h70, 128'h0000FFFF, 2'd0, 1'b0, 32'h3F800000, 2'd0); /* D16_UNORM 1.0 */
 		check_golden(8'h72, 128'h3F000000, 2'd0, 1'b0, 32'h3F000000, 2'd0); /* D32_SFLOAT 0.5 */
@@ -118,13 +154,18 @@ module atg_fmt_cvt_tb;
 			default: ;
 			endcase
 			f = $random(seed);
+			vo_ok = 1'b0;
 			case (r0[6:4])
 			3'd0: inf = atg_fmt_i(5'd4, 3'd2, ATG_FMT_UNORM, 3'b000, atg_fmt_c(7'd0, 6'd11),
 				atg_fmt_c(7'd16, 6'd11), atg_fmt_c(7'd0, 6'd0), atg_fmt_c(7'd0, 6'd0));
 			3'd1: inf = atg_fmt_i(5'd4, 3'd2, ATG_FMT_UNORM, 3'b000, atg_fmt_c(7'd0, 6'd10),
 				atg_fmt_c(7'd16, 6'd10), atg_fmt_c(7'd0, 6'd0), atg_fmt_c(7'd0, 6'd0));
-			default: inf = atg_fmt_info(f);
+			default: begin
+				inf = atg_fmt_info(f);
+				vo_ok = is_vo_fmt(f);
+			end
 			endcase
+			inf_vo = vo_ok ? inf : 68'd0;
 			raw <= rr;
 			k <= r0[9:8];
 			sten <= r0[12:10] == 3'd0;
@@ -132,14 +173,21 @@ module atg_fmt_cvt_tb;
 			/* the expected value of the inputs just taken (o_val 6 edges later) */
 			for (n = LAT; n > 0; n = n - 1) begin
 				xq[n] = xq[n - 1];
+				xq_vo[n] = xq_vo[n - 1];
 				vq[n] = vq[n - 1];
 			end
 			xq[0] = ref_v;
+			xq_vo[0] = ref_vo;
 			vq[0] = 1'b1;
 			#1;
 			if (vq[LAT - 1] && val !== xq[LAT - 1]) begin
 				if (errs < 10)
 					$display("FAIL atg_fmt_cvt: %h, model %h", val, xq[LAT - 1]);
+				errs = errs + 1;
+			end
+			if (vq[LAT - 1] && val_vo !== xq_vo[LAT - 1]) begin
+				if (errs < 10)
+					$display("FAIL atg_fmt_cvt (VERTEX_ONLY=1): %h, model %h", val_vo, xq_vo[LAT - 1]);
 				errs = errs + 1;
 			end
 		end

@@ -20,12 +20,16 @@ module atg_su_alu_tb;
 	localparam NPHYS = 8;
 	localparam LAT = 6;
 	localparam DW = NPHYS * 32;
+	localparam NPHYS_B = 4;
+	localparam LAT_B = 9;
+	localparam DW_B = NPHYS_B * 32;
 	localparam N = 3000;
 
 	reg clk = 1'b0;
 	reg rst_n = 1'b0;
 	reg x_valid = 1'b0;
 	reg [1:0] x_warp = 2'd0, x_grp = 2'd0;
+	reg [2:0] x_grp_b = 3'd0;
 	reg [ATG_UOP_W-1:0] x_uop = 0;
 	reg [DW-1:0] x_a = 0, x_b = 0, x_c = 0;
 	reg [2*NPHYS-1:0] x_mask = 0;
@@ -34,15 +38,23 @@ module atg_su_alu_tb;
 	wire [6:0] s_rd;
 	wire [DW-1:0] s_data;
 	wire [NPHYS-1:0] s_lanes;
+	wire x_ready_b, s_valid_b;
+	wire [7:0] s_valid_rep_b;
+	wire [1:0] s_warp_b;
+	wire [2:0] s_grp_b;
+	wire [6:0] s_rd_b;
+	wire [DW_B-1:0] s_data_b;
+	wire [NPHYS_B-1:0] s_lanes_b;
 	integer seed = 1;
 	integer errors = 0, lat_err = 0;
-	integer i, j, l, base, n_res;
+	integer i, j, jb, l, base, n_res, n_res_b;
 	/* Expected results by issue cycle. */
-	reg [DW-1:0] want_d [0:N+LAT+8];
-	reg [6:0] want_rd [0:N+LAT+8];
-	reg [1:0] want_w [0:N+LAT+8], want_g [0:N+LAT+8];
-	reg [NPHYS-1:0] want_l [0:N+LAT+8];
-	reg want_v [0:N+LAT+8];
+	reg [DW-1:0] want_d [0:N+LAT_B+8];
+	reg [6:0] want_rd [0:N+LAT_B+8];
+	reg [1:0] want_w [0:N+LAT_B+8], want_g [0:N+LAT_B+8];
+	reg [2:0] want_gb [0:N+LAT_B+8];
+	reg [NPHYS-1:0] want_l [0:N+LAT_B+8];
+	reg want_v [0:N+LAT_B+8];
 
 	always #5 clk = !clk;
 
@@ -52,6 +64,17 @@ module atg_su_alu_tb;
 		.x_c(x_c), .x_mask(x_mask), .x_info(32'd0), .x_ready(x_ready),
 		.s_valid(s_valid), .s_warp(s_warp), .s_grp(s_grp), .s_rd(s_rd), .s_data(s_data),
 		.s_lanes(s_lanes)
+	);
+
+	atg_su_alu #(
+		.NPHYS(NPHYS_B), .NWARPS(2), .WARP_W(2), .GRP_W(3), .SHORT_LAT(LAT_B)
+	) dut_board (
+		.clk(clk), .rst_n(rst_n), .en(1'b1), .x_valid(x_valid), .x_warp(x_warp), .x_grp(x_grp_b),
+		.x_last(1'b0), .x_sbe(3'd7), .x_pc(16'd0), .x_uop(x_uop),
+		.x_a(x_a[DW_B-1:0]), .x_b(x_b[DW_B-1:0]), .x_c(x_c[DW_B-1:0]),
+		.x_mask(x_mask[2*NPHYS_B-1:0]), .x_info(32'd0), .x_ready(x_ready_b),
+		.s_valid(s_valid_b), .s_valid_rep(s_valid_rep_b), .s_warp(s_warp_b),
+		.s_grp(s_grp_b), .s_rd(s_rd_b), .s_data(s_data_b), .s_lanes(s_lanes_b)
 	);
 
 	function [31:0] model;
@@ -107,7 +130,7 @@ module atg_su_alu_tb;
 	reg [31:0] imm, bb;
 
 	initial begin
-		for (i = 0; i < N + LAT + 8; i = i + 1)
+		for (i = 0; i < N + LAT_B + 8; i = i + 1)
 			want_v[i] = 1'b0;
 		repeat (2) @(negedge clk);
 		rst_n = 1'b1;
@@ -129,6 +152,7 @@ module atg_su_alu_tb;
 			x_uop[ATG_UOP_RD +: 7] = $random(seed) & 63;
 			x_uop[ATG_UOP_IMM +: 32] = imm;
 			x_uop[ATG_UOP_WRD] = 1'b1;
+			x_grp_b = {x_uop[ATG_UOP_RD], x_grp};
 			x_mask = $random(seed);
 			for (l = 0; l < NPHYS; l = l + 1) begin
 				x_a[l*32 +: 32] = rnd(0);
@@ -140,22 +164,23 @@ module atg_su_alu_tb;
 			want_v[i] = x_valid && mine;
 			want_w[i] = x_warp;
 			want_g[i] = x_grp;
+			want_gb[i] = x_grp_b;
 			want_rd[i] = x_uop[ATG_UOP_RD +: 7];
 			want_l[i] = x_mask[NPHYS-1:0];
-			if (!x_ready) begin
+			if (!x_ready || !x_ready_b) begin
 				$display("FAIL atg_su_alu.ops x_ready 0");
 				errors = errors + 1;
 			end
 			@(negedge clk);
 		end
 		x_valid = 1'b0;
-		repeat (LAT + 4) @(negedge clk);
+		repeat (LAT_B + 4) @(negedge clk);
 		if (errors == 0)
 			$display("PASS atg_su_alu.ops");
-		if (lat_err == 0 && n_res > N / 2)
+		if (lat_err == 0 && n_res > N / 2 && n_res_b > N / 2)
 			$display("PASS atg_su_alu.lat");
 		else
-			$display("FAIL atg_su_alu.lat %0d errors, %0d results", lat_err, n_res);
+			$display("FAIL atg_su_alu.lat %0d errors, %0d/%0d results", lat_err, n_res, n_res_b);
 		if (errors == 0 && lat_err == 0)
 			$display("PASS atg_su_alu");
 		$finish;
@@ -165,6 +190,7 @@ module atg_su_alu_tb;
 	integer t = -1;
 	initial begin
 		n_res = 0;
+		n_res_b = 0;
 		base = -1;
 	end
 	always @(posedge clk)
@@ -187,6 +213,23 @@ module atg_su_alu_tb;
 				end
 				if (s_valid)
 					n_res = n_res + 1;
+			end
+			if (base >= 0 && t - LAT_B - base >= 0 && t - LAT_B - base < N) begin
+				jb = t - LAT_B - base;
+				if (s_valid_b !== want_v[jb] || s_valid_rep_b !== {8{want_v[jb]}} ||
+				    (s_valid_b && (s_warp_b !== want_w[jb] || s_grp_b !== want_gb[jb] ||
+				     s_rd_b !== want_rd[jb] || s_lanes_b !== want_l[jb][NPHYS_B-1:0]))) begin
+					$display("FAIL atg_su_alu.board.lat at %0d: v %b want %b", jb, s_valid_b,
+						want_v[jb]);
+					lat_err = lat_err + 1;
+				end
+				if (s_valid_b && s_data_b !== want_d[jb][DW_B-1:0]) begin
+					$display("FAIL atg_su_alu.board.ops at %0d: %h want %h", jb, s_data_b,
+						want_d[jb][DW_B-1:0]);
+					errors = errors + 1;
+				end
+				if (s_valid_b)
+					n_res_b = n_res_b + 1;
 			end
 		end
 	end

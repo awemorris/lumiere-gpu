@@ -1,5 +1,4 @@
 `define CPU_2CYC_MEM
-`ifdef CPU_2CYC_MEM
 /*
  * Amaterrace GPU
  * Copyright (C) 2026 Awe Morris
@@ -97,7 +96,512 @@ module atg_cpu_core #(
 	localparam [3:0] A_PASS_B = 4'd10;
 
 	/* Pipeline state. */
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	reg [31:0] pc_f, pc_f2, f2_hold_pc, pc_d, d_skid_inst;
+	reg f2_vld, f2_hold_v, d_skid_v, d_vld;
+	wire [29:0] pc_f_4_hi, pc_d_4_hi;
+	wire pc_f_co, pc_d_co;
+	am_add #(.W(30)) u_pc_f_add (
+		.a(pc_f[31:2]), .b(30'd0), .ci(1'b1), .s(pc_f_4_hi), .co(pc_f_co)
+	);
+	am_add #(.W(30)) u_pc_d_add (
+		.a(pc_d[31:2]), .b(30'd0), .ci(1'b1), .s(pc_d_4_hi), .co(pc_d_co)
+	);
+	wire [31:0] pc_f_4 = {pc_f_4_hi, pc_f[1:0]};
+	wire [31:0] pc_d_4 = {pc_d_4_hi, pc_d[1:0]};
+
+	reg [31:0] pc_e, pc_e4;
+	reg [4:0] rd_e;
+	reg [2:0] f3_e;
+	reg rd_nz_e;
+	reg is_auipc_e, is_jal_e, is_jalr_e, is_br_e, is_ld_e, is_st_e;
+	reg is_m_e, is_mret_e, is_wfi_e, is_fast_e, is_alu_e, is_mem_e;
+	reg legal_e, has_rd_e, pc_out_e;
+	reg br_sel_j_e, br_sel_eq_e, br_sel_lt_e, br_sel_ltu_e;
+	reg [3:0] alu_op_e;
+	reg alu_b_sel_imm_e;
+	reg [31:0] imm_e;
+	reg [31:0] rs1_e, rs2_e;
+	reg fwd1_e, fwd2_e;
+	reg e_vld, e_busy;
+	reg mem_prep_r, mem_req_r, mem_done_r;
+	reg d_valid_r, d_write_r;
+	reg [31:0] d_addr_r, mem_rdata_r;
+	reg [1:0] ea_r;
+	reg jump_s1_r, jump_pend_r, br_eq_p_r, br_lt_p_r, br_ltu_p_r;
+	reg [31:0] jump_tgt_r;
+	reg md_s1_r;
+	reg irq_r;
+	reg alu_s1_r, alu_s2_r;
+	reg [31:0] op1_r, op2_r, alu_y_r;
+	reg sh_arith_r, alu_sll_r, alu_shr_r;
+	reg w_wen;
+	reg [4:0] w_rd;
+	reg [31:0] w_val;
+	reg faulted, in_irq;
+	reg [31:0] mepc;
+	reg [3:0] mcause_q;
+
+	/* Distributed RAM register file (2R1W SDP LUTRAM). */
+	(* ram_style = "distributed" *) reg [31:0] rf [0:31];
+	integer rf_init_i;
+	initial begin
+		for (rf_init_i = 0; rf_init_i < 32; rf_init_i = rf_init_i + 1)
+			rf[rf_init_i] = 32'd0;
+	end
+
+	/* D: single instruction mux, register read with W bypass, and decode. */
+	wire [31:0] d_inst = d_skid_v ? d_skid_inst : i_rdata;
+	wire [4:0] d_ra = d_inst[19:15];
+	wire [4:0] d_rb = d_inst[24:20];
+	wire [31:0] d_rs1 = (d_ra == 5'd0) ? 32'd0 : (w_wen && w_rd == d_ra) ? w_val : rf[d_ra];
+	wire [31:0] d_rs2 = (d_rb == 5'd0) ? 32'd0 : (w_wen && w_rd == d_rb) ? w_val : rf[d_rb];
+
+	wire [6:0] d_opc = d_inst[6:0];
+	wire [2:0] d_f3  = d_inst[14:12];
+	wire [6:0] d_f7  = d_inst[31:25];
+	wire d_is_lui   = (d_opc == OPC_LUI);
+	wire d_is_auipc = (d_opc == OPC_AUIPC);
+	wire d_is_jal   = (d_opc == OPC_JAL);
+	wire d_is_jalr  = (d_opc == OPC_JALR) && (d_f3 == 3'd0);
+	wire d_is_br    = (d_opc == OPC_BRANCH) && (d_f3[2:1] != 2'b01);
+	wire d_is_ld    = (d_opc == OPC_LOAD) &&
+		(d_f3 == 3'd0 || d_f3 == 3'd1 || d_f3 == 3'd2 || d_f3 == 3'd4 || d_f3 == 3'd5);
+	wire d_is_st    = (d_opc == OPC_STORE) &&
+		(d_f3 == 3'd0 || d_f3 == 3'd1 || d_f3 == 3'd2);
+	wire d_f7_0     = (d_f7 == 7'd0);
+	wire d_f7_20    = (d_f7 == 7'h20);
+	wire d_imm_bad  = (d_f3 == 3'd1 && !d_f7_0) || (d_f3 == 3'd5 && !d_f7_0 && !d_f7_20);
+	wire d_is_imm   = (d_opc == OPC_IMM) && !d_imm_bad;
+	wire d_is_op    = (d_opc == OPC_OP) && (d_f7_0 || (d_f7_20 && (d_f3 == 3'd0 || d_f3 == 3'd5)));
+	wire d_is_m     = (d_opc == OPC_OP) && (d_f7 == 7'd1);
+	wire d_is_fence = (d_opc == OPC_FENCE) && (d_f3[2:1] == 2'b00);
+	wire d_is_mret  = (d_inst == MRET);
+	wire d_is_wfi   = (d_inst == WFI);
+	wire d_is_mem   = d_is_ld || d_is_st;
+	wire d_is_alu   = d_is_lui || d_is_imm || d_is_op || d_is_auipc;
+	wire d_is_fast  = !(d_is_mem || d_is_br || d_is_jalr || d_is_jal || d_is_alu || d_is_m || d_is_wfi);
+	wire d_legal    = d_is_lui || d_is_auipc || d_is_jal || d_is_jalr || d_is_br ||
+		d_is_ld || d_is_st || d_is_fence || d_is_imm || d_is_op || d_is_m || d_is_mret || d_is_wfi;
+	wire d_has_rd   = d_is_lui || d_is_auipc || d_is_jal || d_is_jalr ||
+		d_is_ld || d_is_imm || d_is_op || d_is_m;
+	wire d_is_u_type     = d_is_lui || d_is_auipc;
+	wire d_alu_b_sel_imm = d_is_lui || d_is_imm || d_is_auipc;
+	wire [31:0] d_imm_e = {
+		d_is_u_type ? d_inst[31:20] : {12{d_inst[31]}},
+		(d_is_u_type || d_is_jal) ? d_inst[19:12] : {8{d_inst[31]}},
+		d_is_u_type ? 1'b0 : (d_is_jal ? d_inst[20] : (d_is_br ? d_inst[7] : d_inst[31])),
+		d_is_u_type ? 6'd0 : d_inst[30:25],
+		d_is_u_type ? 4'd0 : ((d_is_st || d_is_br) ? d_inst[11:8] : d_inst[24:21]),
+		(d_is_u_type || d_is_jal || d_is_br) ? 1'b0 : (d_is_st ? d_inst[7] : d_inst[20])
+	};
+	wire [3:0] d_alu_norm =
+		(d_f3 == 3'd0) ? ((d_is_op && d_f7[5]) ? A_SUB : A_ADD) :
+		(d_f3 == 3'd1) ? A_SLL :
+		(d_f3 == 3'd2) ? A_SLT :
+		(d_f3 == 3'd3) ? A_SLTU :
+		(d_f3 == 3'd4) ? A_XOR :
+		(d_f3 == 3'd5) ? (d_f7[5] ? A_SRA : A_SRL) :
+		(d_f3 == 3'd6) ? A_OR : A_AND;
+	wire [3:0] d_alu_op = d_is_lui ? A_PASS_B : (d_is_auipc ? A_ADD : d_alu_norm);
+
+	/* E: operand forwarding, shared ALU/branch comparator, shifter, and address adders. */
+	wire [31:0] rs1   = fwd1_e ? w_val : rs1_e;
+	wire [31:0] rs2   = fwd2_e ? w_val : rs2_e;
+	wire [31:0] alu_b = alu_b_sel_imm_e ? imm_e : rs2;
+
+	wire [31:0] alu_y;
+	wire alu_eq, alu_lt, alu_ltu;
+	atg_cpu_alu #(.NO_SHIFT(1), .SHARED_ADDSUB(1)) alu (
+		.op(alu_op_e), .a(op1_r), .b(op2_r),
+		.y(alu_y), .eq(alu_eq), .lt(alu_lt), .ltu(alu_ltu)
+	);
+
+	wire [31:0] rsh_y, sh_y, rs1_rev;
+	am_shift #(.W(32), .SW(5), .DIR(1)) u_rsh (
+		.a(op1_r), .amt(op2_r[4:0]), .left(1'b0), .arith(sh_arith_r), .y(rsh_y)
+	);
+	genvar g_sh;
+	generate
+		for (g_sh = 0; g_sh < 32; g_sh = g_sh + 1) begin : g_sh_rev
+			assign rs1_rev[g_sh] = rs1[31 - g_sh];
+			assign sh_y[g_sh] = alu_sll_r ? rsh_y[31 - g_sh] :
+				alu_shr_r ? rsh_y[g_sh] : alu_y[g_sh];
+		end
+	endgenerate
+
+	wire br_cond_pend = br_sel_j_e | (br_sel_eq_e & br_eq_p_r) |
+		(br_sel_lt_e & br_lt_p_r) | (br_sel_ltu_e & br_ltu_p_r);
+	wire jump_taken_pend = jump_pend_r && br_cond_pend;
+
+	wire [31:0] ea_full, pc_imm;
+	wire ea_co, pc_imm_co;
+	am_add #(.W(32)) u_ea_add (.a(op1_r), .b(imm_e), .ci(1'b0), .s(ea_full), .co(ea_co));
+	am_add #(.W(32)) u_pi_add (.a(pc_e),  .b(imm_e), .ci(1'b0), .s(pc_imm),  .co(pc_imm_co));
+	wire [1:0] ea_p    = ea_full[1:0];
+	wire [31:0] jalr_t = {ea_full[31:1], 1'b0};
+	wire taken         = is_mret_e | jump_taken_pend;
+	wire [1:0] target_lo = is_mret_e ? mepc[1:0] : jump_tgt_r[1:0];
+
+	wire md_busy, md_done;
+	wire [31:0] md_y;
+	atg_cpu_muldiv muldiv (
+		.clk(clk), .rst_n(rst_n), .start(md_s1_r), .op(f3_e), .a(op1_r), .b(op2_r),
+		.busy(md_busy), .done(md_done), .y(md_y)
+	);
+
+	/* Faults and execution control. */
+	wire mis_mem  = mem_prep_r && (f3_e[1] ? (ea_p[1] | ea_p[0]) : (f3_e[0] & ea_p[0]));
+	wire mis_jump = taken && (target_lo != 2'd0);
+	wire bad      = !legal_e || mis_mem || mis_jump || pc_out_e;
+
+	wire run_b      = (HAS_RUN_REP != 0) ? run_rep[0] : run;
+	wire irq_cond   = irq_r && !in_irq;
+	wire take_irq   = e_vld && !e_busy && !faulted && run_b && irq_cond;
+	wire exec_nf    = e_vld && (e_busy || (run_b && !irq_cond));
+	wire do_fault   = !faulted && ((exec_nf && (!legal_e || mis_jump || pc_out_e)) || mis_mem);
+	wire [3:0] do_fault_cause = pc_out_e ? 4'd1 : (!legal_e ? 4'd2 : (mis_jump ? 4'd0 : (is_ld_e ? 4'd4 : 4'd6)));
+
+	wire issue_base_nf = e_vld && !e_busy && run_b && !irq_cond && !pc_out_e;
+	wire md_issue_nf   = issue_base_nf && is_m_e && !md_s1_r;
+	wire mem_issue_nf  = issue_base_nf && is_mem_e && !mem_prep_r && !mem_req_r && !mem_done_r;
+	wire jump_issue_nf = issue_base_nf && (is_br_e || is_jalr_e || is_jal_e) && !jump_s1_r && !jump_pend_r;
+	wire alu_issue_nf  = issue_base_nf && is_alu_e && !alu_s1_r && !alu_s2_r;
+	wire md_issue      = !faulted && md_issue_nf;
+	wire mem_issue     = !faulted && mem_issue_nf;
+	wire jump_issue    = !faulted && jump_issue_nf;
+	wire alu_issue     = !faulted && alu_issue_nf;
+	wire any_issue     = alu_issue || jump_issue || mem_issue || md_issue;
+
+	wire fast_done_nofault = e_vld && run_b && !irq_cond && ((is_wfi_e & irq_r) | is_fast_e);
+	wire e_done_other      = mem_done_r | jump_pend_r | alu_s2_r | md_done;
+	wire e_done_nofault    = e_done_other | fast_done_nofault;
+	wire e_done            = e_done_other | (!faulted && fast_done_nofault);
+
+	wire exec_ok_nf  = e_vld && !e_busy && run_b;
+	wire take_irq_nf = exec_ok_nf && irq_cond;
+	wire redirect_nf = jump_taken_pend || (exec_ok_nf && (irq_cond || is_mret_e));
+	wire d_adv_nf    = d_vld && (!e_vld || e_done_nofault);
+	wire d_adv       = !faulted && d_adv_nf;
+	wire d_free_nf   = !d_vld || !e_vld || e_done_nofault;
+	wire i_en_nf     = !f2_hold_v && (!f2_vld || d_free_nf);
+
+	assign i_en    = !faulted && i_en_nf;
+	assign i_addr  = {pc_f[31:2], 2'b00};
+	assign stopped = faulted || (!run_b && !e_busy);
+
+	/* Data port and load alignment/sign extension. */
+	assign d_valid = d_valid_r;
+	assign d_write = d_write_r;
+	assign d_addr  = d_addr_r;
+	reg [3:0]  d_be_c;
+	reg [31:0] d_wdata_c;
+	always @(*) begin
+		case (f3_e[1:0])
+		2'd0: begin
+			d_be_c    = (ea_p == 2'd0) ? 4'b0001 : (ea_p == 2'd1) ? 4'b0010 :
+				(ea_p == 2'd2) ? 4'b0100 : 4'b1000;
+			d_wdata_c = {4{op2_r[7:0]}};
+		end
+		2'd1: begin
+			d_be_c    = ea_p[1] ? 4'b1100 : 4'b0011;
+			d_wdata_c = {2{op2_r[15:0]}};
+		end
+		default: begin
+			d_be_c    = 4'b1111;
+			d_wdata_c = op2_r;
+		end
+		endcase
+	end
+
+	wire [31:0] ld_sh_w =
+		(ea_r == 2'd0) ? d_rdata :
+		(ea_r == 2'd1) ? {8'd0, d_rdata[31:8]} :
+		(ea_r == 2'd2) ? {16'd0, d_rdata[31:16]} : {24'd0, d_rdata[31:24]};
+	reg [31:0] ld_val;
+	always @(*) begin
+		case (f3_e)
+		3'd0:    ld_val = {{24{mem_rdata_r[7]}},  mem_rdata_r[7:0]};
+		3'd1:    ld_val = {{16{mem_rdata_r[15]}}, mem_rdata_r[15:0]};
+		3'd4:    ld_val = {24'd0, mem_rdata_r[7:0]};
+		3'd5:    ld_val = {16'd0, mem_rdata_r[15:0]};
+		default: ld_val = mem_rdata_r;
+		endcase
+	end
+
+	wire [31:0] other_wb = is_ld_e ? ld_val : (is_m_e ? md_y : pc_e4);
+
+	/* W: register file write. */
+	always @(posedge clk) begin
+		if (w_wen && w_rd != 5'd0)
+			rf[w_rd] <= w_val;
+	end
+
+	/* Forwarding check precomputed from FF-only targets. */
+	wire ku_fwd_en_nz = e_vld ? (has_rd_e && rd_nz_e) : (w_wen && (w_rd != 5'd0));
+	wire [4:0] ku_fwd_tgt = e_vld ? rd_e : w_rd;
+
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			pc_f <= 32'd0;
+			pc_f2 <= 32'd0;
+			f2_hold_pc <= 32'd0;
+			pc_d <= 32'd0;
+			d_skid_inst <= 32'd0;
+			f2_vld <= 1'b0;
+			f2_hold_v <= 1'b0;
+			d_skid_v <= 1'b0;
+			d_vld <= 1'b0;
+			pc_e <= 32'd0;
+			pc_e4 <= 32'd0;
+			rd_e <= 5'd0;
+			f3_e <= 3'd0;
+			rd_nz_e <= 1'b0;
+			is_auipc_e <= 1'b0;
+			is_jal_e <= 1'b0;
+			is_jalr_e <= 1'b0;
+			is_br_e <= 1'b0;
+			is_ld_e <= 1'b0;
+			is_st_e <= 1'b0;
+			is_m_e <= 1'b0;
+			is_mret_e <= 1'b0;
+			is_wfi_e <= 1'b0;
+			is_fast_e <= 1'b0;
+			is_alu_e <= 1'b0;
+			is_mem_e <= 1'b0;
+			legal_e <= 1'b0;
+			has_rd_e <= 1'b0;
+			pc_out_e <= 1'b0;
+			br_sel_j_e <= 1'b0;
+			br_sel_eq_e <= 1'b0;
+			br_sel_lt_e <= 1'b0;
+			br_sel_ltu_e <= 1'b0;
+			alu_op_e <= A_ADD;
+			alu_b_sel_imm_e <= 1'b0;
+			imm_e <= 32'd0;
+			rs1_e <= 32'd0;
+			rs2_e <= 32'd0;
+			fwd1_e <= 1'b0;
+			fwd2_e <= 1'b0;
+			e_vld <= 1'b0;
+			e_busy <= 1'b0;
+			mem_prep_r <= 1'b0;
+			mem_req_r <= 1'b0;
+			mem_done_r <= 1'b0;
+			d_valid_r <= 1'b0;
+			d_write_r <= 1'b0;
+			d_addr_r <= 32'd0;
+			mem_rdata_r <= 32'd0;
+			d_wdata <= 32'd0;
+			d_be <= 4'd0;
+			ea_r <= 2'd0;
+			jump_s1_r <= 1'b0;
+			jump_pend_r <= 1'b0;
+			br_eq_p_r <= 1'b0;
+			br_lt_p_r <= 1'b0;
+			br_ltu_p_r <= 1'b0;
+			jump_tgt_r <= 32'd0;
+			md_s1_r <= 1'b0;
+			irq_r <= 1'b0;
+			alu_s1_r <= 1'b0;
+			alu_s2_r <= 1'b0;
+			op1_r <= 32'd0;
+			op2_r <= 32'd0;
+			alu_y_r <= 32'd0;
+			sh_arith_r <= 1'b0;
+			alu_sll_r <= 1'b0;
+			alu_shr_r <= 1'b0;
+			w_wen <= 1'b0;
+			w_rd <= 5'd0;
+			w_val <= 32'd0;
+			faulted <= 1'b0;
+			in_irq <= 1'b0;
+			mepc <= 32'd0;
+			mcause_q <= 4'd0;
+			fault <= 1'b0;
+			fault_pc <= 32'd0;
+		end else begin
+			fault <= 1'b0;
+			if (do_fault) begin
+				faulted  <= 1'b1;
+				fault    <= 1'b1;
+				mcause_q <= do_fault_cause;
+			end
+			if (!faulted)
+				fault_pc <= pc_e;
+
+			if (any_issue) begin
+				op1_r <= is_auipc_e ? pc_e : (is_alu_e && alu_op_e == A_SLL) ? rs1_rev : rs1;
+				op2_r <= alu_b;
+			end
+			md_s1_r <= md_issue;
+
+			if (mem_issue)
+				mem_prep_r <= 1'b1;
+			else if (mem_prep_r)
+				mem_prep_r <= 1'b0;
+			if (mem_prep_r && !mis_mem) begin
+				mem_req_r <= 1'b1;
+				d_valid_r <= 1'b1;
+				d_write_r <= is_st_e;
+				d_addr_r  <= ea_full;
+				d_be      <= d_be_c;
+				d_wdata   <= d_wdata_c;
+				ea_r      <= ea_p;
+			end else if (mem_req_r && d_ready) begin
+				mem_req_r   <= 1'b0;
+				d_valid_r   <= 1'b0;
+				mem_done_r  <= 1'b1;
+				mem_rdata_r <= ld_sh_w;
+			end else if (mem_done_r) begin
+				mem_done_r <= 1'b0;
+			end
+
+			if (jump_issue)
+				jump_s1_r <= 1'b1;
+			if (jump_s1_r) begin
+				jump_s1_r   <= 1'b0;
+				jump_pend_r <= 1'b1;
+			end else if (jump_pend_r) begin
+				jump_pend_r <= 1'b0;
+			end
+			br_eq_p_r  <= alu_eq  ^ f3_e[0];
+			br_lt_p_r  <= alu_lt  ^ f3_e[0];
+			br_ltu_p_r <= alu_ltu ^ f3_e[0];
+			jump_tgt_r <= is_jalr_e ? jalr_t : pc_imm;
+
+			alu_y_r <= sh_y;
+			if (alu_issue) begin
+				alu_s1_r   <= 1'b1;
+				sh_arith_r <= (alu_op_e == A_SRA);
+				alu_sll_r  <= (alu_op_e == A_SLL);
+				alu_shr_r  <= (alu_op_e == A_SRL) || (alu_op_e == A_SRA);
+			end else if (alu_s1_r) begin
+				alu_s1_r <= 1'b0;
+				alu_s2_r <= 1'b1;
+			end else if (alu_s2_r) begin
+				alu_s2_r <= 1'b0;
+			end
+
+			irq_r <= irq;
+			if (e_done)
+				e_busy <= 1'b0;
+			else if (!faulted && (mem_issue_nf || md_issue_nf || jump_issue_nf || alu_issue_nf))
+				e_busy <= 1'b1;
+
+			if (faulted) begin
+				if (e_done_other && is_mret_e)
+					in_irq <= 1'b0;
+			end else if (take_irq_nf) begin
+				mepc     <= is_wfi_e ? pc_e4 : pc_e;
+				in_irq   <= 1'b1;
+				mcause_q <= 4'd11;
+			end else if (e_done_nofault && is_mret_e) begin
+				in_irq <= 1'b0;
+			end
+
+			if (e_done) begin
+				w_wen <= has_rd_e && rd_nz_e && !bad;
+				w_rd  <= rd_e;
+				w_val <= alu_s2_r ? alu_y_r : other_wb;
+			end
+
+			if (faulted) begin
+				if (e_done_other)
+					e_vld <= 1'b0;
+			end else if (d_adv_nf) begin
+				e_vld <= !redirect_nf;
+			end else if (e_done_nofault || take_irq_nf) begin
+				e_vld <= 1'b0;
+			end
+
+			if (d_adv) begin
+				pc_e            <= pc_d;
+				pc_e4           <= pc_d_4;
+				rd_e            <= d_inst[11:7];
+				f3_e            <= d_f3;
+				rd_nz_e         <= (d_inst[11:7] != 5'd0);
+				is_auipc_e      <= d_is_auipc;
+				is_jal_e        <= d_is_jal;
+				is_jalr_e       <= d_is_jalr;
+				is_br_e         <= d_is_br;
+				is_ld_e         <= d_is_ld;
+				is_st_e         <= d_is_st;
+				is_m_e          <= d_is_m;
+				is_mret_e       <= d_is_mret;
+				is_wfi_e        <= d_is_wfi;
+				is_fast_e       <= d_is_fast;
+				is_alu_e        <= d_is_alu;
+				is_mem_e        <= d_is_mem;
+				legal_e         <= d_legal;
+				has_rd_e        <= d_has_rd;
+				pc_out_e        <= (pc_d[31:17] != 15'd0);
+				br_sel_j_e      <= d_is_jal || d_is_jalr;
+				br_sel_eq_e     <= d_is_br && !d_f3[2];
+				br_sel_lt_e     <= d_is_br &&  d_f3[2] && !d_f3[1];
+				br_sel_ltu_e    <= d_is_br &&  d_f3[2] &&  d_f3[1];
+				alu_op_e        <= d_alu_op;
+				alu_b_sel_imm_e <= d_alu_b_sel_imm;
+				imm_e           <= d_imm_e;
+				rs1_e           <= d_rs1;
+				rs2_e           <= d_rs2;
+				fwd1_e          <= ku_fwd_en_nz && (d_ra == ku_fwd_tgt);
+				fwd2_e          <= ku_fwd_en_nz && (d_rb == ku_fwd_tgt);
+			end
+
+			if (faulted) begin
+				if (jump_taken_pend) begin
+					f2_vld    <= 1'b0;
+					f2_hold_v <= 1'b0;
+					d_skid_v  <= 1'b0;
+					d_vld     <= 1'b0;
+					pc_f      <= jump_tgt_r;
+				end
+			end else if (redirect_nf) begin
+				f2_vld    <= 1'b0;
+				f2_hold_v <= 1'b0;
+				d_skid_v  <= 1'b0;
+				d_vld     <= 1'b0;
+				pc_f      <= take_irq_nf ? IRQ_VECTOR : (is_mret_e ? mepc : jump_tgt_r);
+			end else begin
+				f2_vld <= i_en_nf;
+				if (i_en_nf) begin
+					pc_f  <= pc_f_4;
+					pc_f2 <= pc_f;
+				end
+				if (d_free_nf) begin
+					d_skid_v <= 1'b0;
+					if (f2_hold_v) begin
+						f2_hold_v <= 1'b0;
+						d_vld     <= 1'b1;
+						pc_d      <= f2_hold_pc;
+					end else if (f2_vld) begin
+						d_vld <= 1'b1;
+						pc_d  <= pc_f2;
+					end else begin
+						d_vld <= 1'b0;
+					end
+				end else if (f2_vld) begin
+					f2_hold_v   <= 1'b1;
+					d_skid_v    <= 1'b1;
+					f2_hold_pc  <= pc_f2;
+					d_skid_inst <= d_inst;
+				end
+			end
+		end
+	end
+
+	assign curr_pc      = faulted ? fault_pc : (e_vld ? pc_e : pc_f);
+	assign curr_mcause  = mcause_q;
+	assign curr_mepc    = mepc;
+	assign curr_in_irq  = in_irq;
+	assign curr_faulted = faulted;
+
+	wire unused_ok = &{1'b0, run, run_rep, take_irq, md_busy, pc_f_co, pc_d_co,
+		ea_co, pc_imm_co};
+`else
 	reg [31:0] pc_f;	/* address fetched this cycle */
+`ifndef SYNTH_KINTEX_ULTRASCALE
 	/* 32-bit alternating AOI/OAI Kogge-Stone adder (<= 8 cmos3, zero sc8->sc24 ripple). */
 	function [32:0] fn_ks_add32;
 		input [31:0] a_in;
@@ -143,10 +647,21 @@ module atg_cpu_core #(
 			fn_cmp_lt = g5[31];
 		end
 	endfunction
+`endif
 
+	wire [31:0] pc_f_4;	/* pc_f + 4 */
+	wire pc_f_co;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	wire [29:0] pc_f_4_hi;
+	am_add #(.W(30)) u_pc_f_add (
+		.a(pc_f[31:2]), .b(30'd0), .ci(1'b1), .s(pc_f_4_hi), .co(pc_f_co)
+	);
+	assign pc_f_4 = {pc_f_4_hi, pc_f[1:0]};
+`else
 	wire [32:0] pc_f_res = fn_ks_add32(pc_f, 32'd4, 1'b0);
-	wire [31:0] pc_f_4 = pc_f_res[31:0];	/* pc_f + 4 */
-	wire pc_f_co = pc_f_res[32];
+	assign pc_f_4 = pc_f_res[31:0];
+	assign pc_f_co = pc_f_res[32];
+`endif
 	reg [31:0] pc_d;	/* address of the instruction in D (d_inst) */
 	reg [31:0] pc_d4;
 	reg d_vld;
@@ -156,20 +671,26 @@ module atg_cpu_core #(
 	reg [38:0] f2_hold_v_b;
 	reg [3:0] d_skid_v_b, d_skid_v_imm;
 	reg [6:0] d_skid_v_dec;
+`ifndef SYNTH_KINTEX_ULTRASCALE
 	reg [15:0] d_skid_v_ra, d_skid_v_rb;
 	reg [4:0] d_skid_ra_n [0:7], d_skid_rb_n [0:7];
+`endif
 	reg [31:0] pc_f2, pc_f2_4, f2_hold_pc, f2_hold_pc4, d_skid_inst;
 	reg [31:2] pc_f_io;
 	reg [31:0] d_skid_dec;
 `endif
+`ifndef SYNTH_KINTEX_ULTRASCALE
 	reg [7:0] w_wen_ra, w_wen_rb;
 	reg [4:0] w_rd_ra [0:7], w_rd_rb [0:7];
 	reg [31:0] w_val_ra, w_val_rb;
+`endif
 	reg [31:0] pc_e;	/* address of the instruction in E */
 	reg [31:0] pc_e4;
 	reg [4:0] rd_e;
+`ifndef SYNTH_KINTEX_ULTRASCALE
 	reg [4:0] rd_wra0_r, rd_wra1_r, rd_wrb0_r, rd_wrb1_r;
 	reg [1:0] rd_wba_r, rd_wbb_r;
+`endif
 	reg [2:0] f3_e;
 	reg rd_nz_e;
 	reg is_auipc_e, is_jal_e, is_jalr_e, is_br_e, is_ld_e, is_st_e;
@@ -199,9 +720,11 @@ module atg_cpu_core #(
 	reg [14:0] faulted_alu, e_vld_alu, e_busy_alu, is_alu_alu;
 	reg [17:0] alu_s1_alu, alu_s2_alu;
 	reg faulted_ctl, w_wen_lo, w_wen_hi;
+`ifndef SYNTH_KINTEX_ULTRASCALE
 	reg [7:0] w_wen_bk_lo, w_wen_bk_hi;
 	reg [1:0] w_rd_bk [0:7];
 	reg [31:0] w_val_lo, w_val_hi;
+`endif
 	reg [58:0] faulted_f;
 	reg [13:0] faulted_e;
 	reg [6:0] faulted_w;
@@ -245,7 +768,16 @@ module atg_cpu_core #(
 	reg [31:0] mepc;
 	reg [3:0] mcause_q;
 	/* x1..x31; rf[0] is never read (zero-based: an index needs no subtraction). */
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* ram_style = "distributed" *) reg [31:0] rf [0:31];
+	integer rf_init_i;
+	initial begin
+		for (rf_init_i = 0; rf_init_i < 32; rf_init_i = rf_init_i + 1)
+			rf[rf_init_i] = 32'd0;
+	end
+`else
 	reg [31:0] rf [0:31];
+`endif
 
 	/* D: register read, with the value W writes in this cycle. */
 `ifdef CPU_2CYC_MEM
@@ -272,6 +804,10 @@ module atg_cpu_core #(
 	};
 	wire [4:0] d_ra = d_inst[19:15];
 	wire [4:0] d_rb = d_inst[24:20];
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	wire [31:0] d_rs1 = (d_ra == 5'd0) ? 32'd0 : (w_wen && w_rd == d_ra) ? w_val : rf[d_ra];
+	wire [31:0] d_rs2 = (d_rb == 5'd0) ? 32'd0 : (w_wen && w_rd == d_rb) ? w_val : rf[d_rb];
+`else
 	wire [31:0] d_rs1, d_rs2;
 	genvar g_rf;
 	generate
@@ -329,6 +865,7 @@ module atg_cpu_core #(
 			assign d_rs2[g_rf*4 +: 4] = (w_wen_rb[g_rf] && (w_rd_rb[g_rf] == rb_g)) ? w_val_rb[g_rf*4 +: 4] : rf_b_w;
 		end
 	endgenerate
+`endif
 `else
 	wire [31:0] d_inst = i_rdata;
 	wire [31:0] d_inst_dec = i_rdata;
@@ -523,6 +1060,12 @@ module atg_cpu_core #(
 	reg [4:0] sh_r_r [0:7];
 	reg [4:0] sh_r0_hi_r;
 	reg [7:0] sh_rfill_r, alu_sll_r, alu_shr_r;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	atg_cpu_alu #(.NO_SHIFT(1), .SHARED_ADDSUB(1)) alu (
+		.op(alu_op_lo_e), .a(alu_a_r), .b(alu_b_r),
+		.y(alu_y), .eq(alu_eq), .lt(alu_lt), .ltu(alu_ltu)
+	);
+`else
 	wire [31:0] alu_y_lo, alu_y_hi;
 	wire alu_eq_hi, alu_lt_hi, alu_ltu_hi;
 	atg_cpu_alu #(.NO_SHIFT(1)) alu (
@@ -534,6 +1077,7 @@ module atg_cpu_core #(
 		.y(alu_y_hi), .eq(alu_eq_hi), .lt(alu_lt_hi), .ltu(alu_ltu_hi)
 	);
 	assign alu_y = {alu_y_hi[31:16], alu_y_lo[15:0]};
+`endif
 	wire [31:0] sh_y;
 	genvar g_shb, g_shj, g_shi;
 	generate
@@ -587,11 +1131,20 @@ module atg_cpu_core #(
 	wire [31:0] sh_y = alu_y;
 `endif
 
-	/* Parallel prefix branch comparator on resolved op1_r and op2_r (registered into jump_taken_r). */
+	/* Branch comparator on resolved op1_r and op2_r (registered into jump_taken_r). */
 	wire br_eq = (op1_r[31:24] == op2_r[31:24]) && (op1_r[23:16] == op2_r[23:16]) &&
 		(op1_r[15:8] == op2_r[15:8]) && (op1_r[7:0] == op2_r[7:0]);
-	wire br_ltu = fn_cmp_lt(op1_r, op2_r);
-	wire br_lt  = fn_cmp_lt({~op1_r[31], op1_r[30:0]}, {~op2_r[31], op2_r[30:0]});
+	wire br_ltu, br_lt;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	wire [31:0] br_diff_unused;
+	am_sub #(.W(32)) u_br_cmp (
+		.a(op1_r), .b(op2_r), .bi(1'b0), .d(br_diff_unused), .bo(br_ltu)
+	);
+	assign br_lt = (op1_r[31] != op2_r[31]) ? op1_r[31] : br_ltu;
+`else
+	assign br_ltu = fn_cmp_lt(op1_r, op2_r);
+	assign br_lt  = fn_cmp_lt({~op1_r[31], op1_r[30:0]}, {~op2_r[31], op2_r[30:0]});
+`endif
 	wire [31:0] br_y = 32'd0;
 
 	/* Fast 4-way branch condition from pre-decoded jump/branch type & polarity-adjusted br_*_p_r flags. */
@@ -609,12 +1162,20 @@ module atg_cpu_core #(
 	endgenerate
 
 	/*
-	 * Fast Kogge-Stone effective address (from op1_r) and branch target.
+	 * Effective address (from op1_r) and branch target.
 	 */
 	wire [31:0] ea_b = {{4{ea_b_hi_e[4]}}, {4{ea_b_hi_e[3]}}, {4{ea_b_hi_e[2]}}, {4{ea_b_hi_e[1]}}, {4{ea_b_hi_e[0]}}, ea_b_lo_e};
+	wire [31:0] ea_full;
+	wire ea_co;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	am_add #(.W(32)) u_ea_add (
+		.a(op1_r), .b(ea_b), .ci(1'b0), .s(ea_full), .co(ea_co)
+	);
+`else
 	wire [32:0] ea_res = fn_ks_add32(op1_r, ea_b, 1'b0);
-	wire [31:0] ea_full = ea_res[31:0];
-	wire ea_co = ea_res[32];
+	assign ea_full = ea_res[31:0];
+	assign ea_co = ea_res[32];
+`endif
 	wire [1:0] ea_p = {op1_r[1] ^ ea_b[1] ^ (op1_r[0] & ea_b[0]), op1_r[0] ^ ea_b[0]};
 	wire [1:0] ea_p_m0 = {op1_p_r[0][1] ^ ea_b_lo_p_r[0][1] ^ (op1_p_r[0][0] & ea_b_lo_p_r[0][0]), op1_p_r[0][0] ^ ea_b_lo_p_r[0][0]};
 	wire [1:0] ea_p_m1 = {op1_p_r[1][1] ^ ea_b_lo_p_r[1][1] ^ (op1_p_r[1][0] & ea_b_lo_p_r[1][0]), op1_p_r[1][0] ^ ea_b_lo_p_r[1][0]};
@@ -622,9 +1183,17 @@ module atg_cpu_core #(
 	wire [1:0] ea_p_m3 = {op1_p_r[3][1] ^ ea_b_lo_p_r[3][1] ^ (op1_p_r[3][0] & ea_b_lo_p_r[3][0]), op1_p_r[3][0] ^ ea_b_lo_p_r[3][0]};
 
 	wire [31:0] pc_imm_b = pc_imm_b_e;
+	wire [31:0] pc_imm;
+	wire pc_imm_co;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	am_add #(.W(32)) u_pi_add (
+		.a(pc_e), .b(pc_imm_b), .ci(1'b0), .s(pc_imm), .co(pc_imm_co)
+	);
+`else
 	wire [32:0] pi_res = fn_ks_add32(pc_e, pc_imm_b, 1'b0);
-	wire [31:0] pc_imm = pi_res[31:0];
-	wire pc_imm_co = pi_res[32];
+	assign pc_imm = pi_res[31:0];
+	assign pc_imm_co = pi_res[32];
+`endif
 
 	wire [31:0] link = pc_e4;
 	wire [1:0] pc_imm_lo = {pc_e[1] ^ pc_imm_b[1] ^ (pc_e[0] & pc_imm_b[0]), pc_e[0] ^ pc_imm_b[0]};
@@ -865,7 +1434,13 @@ module atg_cpu_core #(
 		is_alu_wb[0] ? alu_y_r[7:0]   : other_wb[7:0]
 	};
 
-	/* W: the register write split into 8 banks x 4 regs so every enable fanout <= 16. */
+	/* W: register file write. */
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	always @(posedge clk) begin
+		if (w_wen && w_rd != 5'd0)
+			rf[w_rd] <= w_val;
+	end
+`else
 	integer rfi, rfs;
 	always @(posedge clk) begin
 		for (rfi = 0; rfi < 4; rfi = rfi + 1) begin
@@ -887,13 +1462,16 @@ module atg_cpu_core #(
 			end
 		end
 	end
+`endif
 
 	atg_cpu_muldiv muldiv (
 		.clk(clk), .rst_n(rst_n), .start(md_s1_r), .op(f3_mul_r), .a(md_op1_r), .b(md_op2_r),
 		.busy(md_busy), .done(md_done), .y(md_y)
 	);
 
+`ifndef SYNTH_KINTEX_ULTRASCALE
 	integer rpi;
+`endif
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			pc_f <= 32'd0;
@@ -907,12 +1485,14 @@ module atg_cpu_core #(
 			d_skid_v_b <= 4'd0;
 			d_skid_v_dec <= 7'd0;
 			d_skid_v_imm <= 4'd0;
+`ifndef SYNTH_KINTEX_ULTRASCALE
 			d_skid_v_ra <= 16'd0;
 			d_skid_v_rb <= 16'd0;
 			for (rpi = 0; rpi < 8; rpi = rpi + 1) begin
 				d_skid_ra_n[rpi] <= 5'd0;
 				d_skid_rb_n[rpi] <= 5'd0;
 			end
+`endif
 			pc_f_io <= 30'd0;
 			pc_f2 <= 32'd0;
 			pc_f2_4 <= 32'd0;
@@ -926,10 +1506,12 @@ module atg_cpu_core #(
 			w_wen <= 1'b0;
 			w_wen_lo <= 1'b0;
 			w_wen_hi <= 1'b0;
+`ifndef SYNTH_KINTEX_ULTRASCALE
 			w_wen_bk_lo <= 8'd0;
 			w_wen_bk_hi <= 8'd0;
 			w_wen_ra <= 8'd0;
 			w_wen_rb <= 8'd0;
+`endif
 			e_busy <= 1'b0;
 			mem_prep_r <= 1'b0;
 			mem_prep_b <= 11'd0;
@@ -1291,8 +1873,11 @@ module atg_cpu_core #(
 `endif
 			if (faulted_w[0] ? e_done_other : e_done_nofault) begin
 				w_wen    <= has_rd && rd_nz_e && !bad;
+`ifndef SYNTH_KINTEX_ULTRASCALE
 				w_wen_ra <= {8{has_rd_b[0] && rd_nz_b[0] && !bad_b[0]}};
+`endif
 			end
+`ifndef SYNTH_KINTEX_ULTRASCALE
 			if (faulted_w[5] ? e_done_other : e_done_nf_b[1]) begin
 				for (rpi = 0; rpi < 8; rpi = rpi + 1)
 					w_wen_bk_lo[rpi] <= has_rd_b[1] && rd_nz_b[1] && !bad_b[1] && (rd[4:2] == rpi[2:0]);
@@ -1302,6 +1887,7 @@ module atg_cpu_core #(
 				for (rpi = 0; rpi < 8; rpi = rpi + 1)
 					w_wen_bk_hi[rpi] <= has_rd_b[2] && rd_nz_b[2] && !bad_b[2] && (rd[4:2] == rpi[2:0]);
 			end
+`endif
 			/* E. */
 			if (faulted_e[3]) begin
 				if (e_done_other) begin
@@ -1392,6 +1978,7 @@ module atg_cpu_core #(
 					d_skid_v_b <= 4'hF;
 				end
 			end
+`ifndef SYNTH_KINTEX_ULTRASCALE
 			if (faulted_f[12]) begin
 				if (jump_taken_pend_b[8]) d_skid_v_ra[7:0] <= 8'd0;
 			end else if (redirect_nf_b[12]) begin
@@ -1428,6 +2015,7 @@ module atg_cpu_core #(
 			end else if (f2_vld_b[32]) begin
 				d_skid_v_rb[15:8] <= 8'hFF;
 			end
+`endif
 			if (faulted_f[26]) begin
 				if (jump_taken_pend_b[12]) d_skid_v_dec <= 7'd0;
 			end else if (redirect_nf_b[20]) begin
@@ -1746,6 +2334,7 @@ module atg_cpu_core #(
 				if (!d_free_nf_b[17] && f2_vld_b[16])
 					d_skid_dec[31:16] <= d_inst_dec[31:16];
 			end
+`ifndef SYNTH_KINTEX_ULTRASCALE
 			if (!faulted_f[14] && !redirect_nf_b[12] && !d_free_nf_b[9] && f2_vld_b[9]) begin
 				for (rpi = 0; rpi < 2; rpi = rpi + 1)
 					d_skid_ra_n[rpi] <= d_inst[19:15];
@@ -1778,6 +2367,7 @@ module atg_cpu_core #(
 				for (rpi = 6; rpi < 8; rpi = rpi + 1)
 					d_skid_rb_n[rpi] <= d_inst[24:20];
 			end
+`endif
 `else
 			if (faulted) begin
 				if (jump_taken_pend) begin
@@ -1807,7 +2397,9 @@ module atg_cpu_core #(
 	end
 
 	/* Data registers of the stages (21 replicated d_adv_g[20:0] groups <= 15 FFs each). */
+`ifndef SYNTH_KINTEX_ULTRASCALE
 	integer rpi_d;
+`endif
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 `ifndef CPU_2CYC_MEM
@@ -1817,12 +2409,14 @@ module atg_cpu_core #(
 			pc_e            <= 32'd0;
 			pc_e4           <= 32'd0;
 			rd_e            <= 5'd0;
+`ifndef SYNTH_KINTEX_ULTRASCALE
 			rd_wra0_r       <= 5'd0;
 			rd_wra1_r       <= 5'd0;
 			rd_wrb0_r       <= 5'd0;
 			rd_wrb1_r       <= 5'd0;
 			rd_wba_r        <= 2'd0;
 			rd_wbb_r        <= 2'd0;
+`endif
 			f3_e            <= 3'd0;
 			f3_ld0_r        <= 3'd0;
 			f3_ld1_r        <= 3'd0;
@@ -1914,16 +2508,18 @@ module atg_cpu_core #(
 			is_alu_alu      <= 15'd0;
 			is_alu_wb       <= 4'd0;
 			w_rd            <= 5'd0;
+			w_val           <= 32'd0;
+`ifndef SYNTH_KINTEX_ULTRASCALE
 			for (rpi_d = 0; rpi_d < 8; rpi_d = rpi_d + 1) begin
 				w_rd_bk[rpi_d] <= 2'd0;
 				w_rd_ra[rpi_d] <= 5'd0;
 				w_rd_rb[rpi_d] <= 5'd0;
 			end
-			w_val           <= 32'd0;
 			w_val_lo        <= 32'd0;
 			w_val_hi        <= 32'd0;
 			w_val_ra        <= 32'd0;
 			w_val_rb        <= 32'd0;
+`endif
 		end else begin
 `ifndef CPU_2CYC_MEM
 			if (i_en) begin
@@ -1992,12 +2588,16 @@ module atg_cpu_core #(
 				f3_dw_lo_r  <= d_f3_b;
 				f3_dw_hi0_r <= d_f3_b;
 				f3_dw_hi1_r <= d_f3_b;
+`ifndef SYNTH_KINTEX_ULTRASCALE
 				rd_wrb1_r   <= d_inst[11:7];
+`endif
 			end
 			if (d_adv_g[23]) begin
 				ea_b_hi_e <= {5{d_inst[31]}};
+`ifndef SYNTH_KINTEX_ULTRASCALE
 				rd_wra0_r <= d_inst[11:7];
 				rd_wra1_r <= d_inst[11:7];
+`endif
 			end
 			if (d_adv_g[15]) begin
 				is_auipc_b_r <= {4{d_is_auipc}};
@@ -2013,11 +2613,15 @@ module atg_cpu_core #(
 				is_m_e   <= d_is_m;
 				is_ld_wb <= {4{d_is_ld}};
 				is_m_wb  <= {4{d_is_m}};
+`ifndef SYNTH_KINTEX_ULTRASCALE
 				rd_wba_r <= d_inst[8:7];
 				rd_wbb_r <= d_inst[8:7];
+`endif
 			end
 			if (d_adv_extra) begin
+`ifndef SYNTH_KINTEX_ULTRASCALE
 				rd_wrb0_r  <= d_inst[11:7];
+`endif
 				fwd2_e4    <= d_rb != 5'd0 && (e_vld ? (has_rd && rd == d_rb) : (w_wen && w_rd == d_rb));
 				fwd2_e5    <= d_rb != 5'd0 && (e_vld ? (has_rd && rd == d_rb) : (w_wen && w_rd == d_rb));
 				has_rd_b[3] <= d_has_rd;
@@ -2085,6 +2689,15 @@ module atg_cpu_core #(
 				br_sel_ltu_b[3:0] <= {4{(d_is_br_b &&  d_f3_b[2] &&  d_f3_b[1])}};
 			end
 			if (alu_s2_wb[0] || e_done_wb_b[0]) w_rd <= rd;
+			if (alu_s2_wb[1] || e_done_wb_b[1]) w_val[3:0]     <= alu_s2_wb[1] ? alu_y_r[3:0]   : other_wb[3:0];
+			if (alu_s2_wb[2] || e_done_wb_b[2]) w_val[7:4]     <= alu_s2_wb[2] ? alu_y_r[7:4]   : other_wb[7:4];
+			if (alu_s2_wb[3] || e_done_wb_b[3]) w_val[11:8]    <= alu_s2_wb[3] ? alu_y_r[11:8]  : other_wb[11:8];
+			if (alu_s2_wb[4] || e_done_wb_b[4]) w_val[15:12]   <= alu_s2_wb[4] ? alu_y_r[15:12] : other_wb[15:12];
+			if (alu_s2_wb[5] || e_done_wb_b[5]) w_val[19:16]   <= alu_s2_wb[5] ? alu_y_r[19:16] : other_wb[19:16];
+			if (alu_s2_wb[6] || e_done_wb_b[6]) w_val[23:20]   <= alu_s2_wb[6] ? alu_y_r[23:20] : other_wb[23:20];
+			if (alu_s2_wb[7] || e_done_wb_b[7]) w_val[27:24]   <= alu_s2_wb[7] ? alu_y_r[27:24] : other_wb[27:24];
+			if (alu_s2_wb[8] || e_done_wb_b[8]) w_val[31:28]   <= alu_s2_wb[8] ? alu_y_r[31:28] : other_wb[31:28];
+`ifndef SYNTH_KINTEX_ULTRASCALE
 			for (rpi_d = 0; rpi_d < 4; rpi_d = rpi_d + 1) begin
 				if (alu_s2_wb[9]  || e_done_wb_b[9])  w_rd_bk[rpi_d]     <= rd_wba_r;
 				if (alu_s2_wb[10] || e_done_wb_b[10]) w_rd_bk[rpi_d + 4] <= rd_wbb_r;
@@ -2099,14 +2712,6 @@ module atg_cpu_core #(
 				if (alu_s2_wb[49] || e_done_wb_b[49]) w_rd_rb[rpi_d + 4] <= rd_wrb1_r;
 				if (alu_s2_wb[50] || e_done_wb_b[50]) w_rd_rb[rpi_d + 6] <= rd_wrb1_r;
 			end
-			if (alu_s2_wb[1] || e_done_wb_b[1]) w_val[3:0]     <= alu_s2_wb[1] ? alu_y_r[3:0]   : other_wb[3:0];
-			if (alu_s2_wb[2] || e_done_wb_b[2]) w_val[7:4]     <= alu_s2_wb[2] ? alu_y_r[7:4]   : other_wb[7:4];
-			if (alu_s2_wb[3] || e_done_wb_b[3]) w_val[11:8]    <= alu_s2_wb[3] ? alu_y_r[11:8]  : other_wb[11:8];
-			if (alu_s2_wb[4] || e_done_wb_b[4]) w_val[15:12]   <= alu_s2_wb[4] ? alu_y_r[15:12] : other_wb[15:12];
-			if (alu_s2_wb[5] || e_done_wb_b[5]) w_val[19:16]   <= alu_s2_wb[5] ? alu_y_r[19:16] : other_wb[19:16];
-			if (alu_s2_wb[6] || e_done_wb_b[6]) w_val[23:20]   <= alu_s2_wb[6] ? alu_y_r[23:20] : other_wb[23:20];
-			if (alu_s2_wb[7] || e_done_wb_b[7]) w_val[27:24]   <= alu_s2_wb[7] ? alu_y_r[27:24] : other_wb[27:24];
-			if (alu_s2_wb[8] || e_done_wb_b[8]) w_val[31:28]   <= alu_s2_wb[8] ? alu_y_r[31:28] : other_wb[31:28];
 			if (alu_s2_wb[11] || e_done_wb_b[11]) w_val_lo[3:0]   <= alu_s2_wb[11] ? alu_y_r[3:0]   : other_wb[3:0];
 			if (alu_s2_wb[12] || e_done_wb_b[12]) w_val_lo[7:4]   <= alu_s2_wb[12] ? alu_y_r[7:4]   : other_wb[7:4];
 			if (alu_s2_wb[13] || e_done_wb_b[13]) w_val_lo[11:8]  <= alu_s2_wb[13] ? alu_y_r[11:8]  : other_wb[11:8];
@@ -2139,6 +2744,7 @@ module atg_cpu_core #(
 			if (alu_s2_wb[40] || e_done_wb_b[40]) w_val_rb[23:20] <= alu_s2_wb[40] ? alu_y_r[23:20] : other_wb[23:20];
 			if (alu_s2_wb[41] || e_done_wb_b[41]) w_val_rb[27:24] <= alu_s2_wb[41] ? alu_y_r[27:24] : other_wb[27:24];
 			if (alu_s2_wb[42] || e_done_wb_b[42]) w_val_rb[31:28] <= alu_s2_wb[42] ? alu_y_r[31:28] : other_wb[31:28];
+`endif
 		end
 	end
 
@@ -2160,9 +2766,16 @@ module atg_cpu_core #(
 		alu_s2_wb[50:0], alu_op_lo_e, alu_op_hi_e, fwd2_e4, fwd2_e5, unused_rf0_ok};
 	wire unused_rf0_ok = 1'b0;
 `else
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	wire unused_rf_b = &{1'b0, d_free_nf_b[26:20], d_free_nf_b[15], alu_op_e, alu_op_hi_e,
+		br_diff_unused, f2_vld_b[32:31], f2_vld_b[29], f2_vld_b[26:23], f2_vld_b[19],
+		sh_r0_hi_r[2:0], has_rd_b, rd_nz_b, bad_b, faulted_w[6:5], alu_s2_wb[50:9], e_done_wb_b[50:9],
+		faulted_f[17:12], faulted_f[57:48], redirect_nf_b[13:12], redirect_nf_b[57:48]};
+`else
 	wire unused_rf_b = &{1'b0, d_free_nf_b[24], alu_op_e, alu_y_hi[15:0], alu_y_lo[31:16],
 		alu_eq_hi, alu_lt_hi, alu_ltu_hi, f2_vld_b[29],
 		sh_r0_hi_r[2:0]};
+`endif
 `endif
 	wire unused_ok = &{1'b0, md_busy, alu_eq, alu_lt, alu_ltu, br_y, pc_imm_co, ea_co,
 		pc_f_co, target, pc_imm_lo, is_wfi_ctl, alu_b_sel_imm_e, f3_dbe_r[2],
@@ -2170,887 +2783,7 @@ module atg_cpu_core #(
 		ea_r, w_wen_lo, w_wen_hi, take_irq_nf_b[3:0], alu_b_sel_imm_b_r[5:4],
 		d_is_jal_hi, f3_e, redirect_nf_b[27:24], jump_taken_pend_b,
 		irq_r_b, in_irq_b, unused_rf_b};
+`endif
 endmodule
 
 `default_nettype wire
-`else
-/*
- * Amaterrace GPU
- * Copyright (C) 2026 Awe Morris
- *
- * SPDX-License-Identifier: Zlib
- */
-
-/*
- * atg_cpu_core: The RV32IM pipeline of the CP's control processor: fetch,
- * decode/register read, execute, writeback (4 stages), Machine mode only,
- * one interrupt line, no CSRs (the control window replaces them).
- *
- * F: i_en with i_addr = pc_f; the word comes back on i_rdata the next
- * cycle and stays there while i_en is 0 (BRAM output register).
- * D: register read of i_rdata's rs1/rs2 (with W's value of this cycle)
- * into E's operand registers, and pre-decode of ALU opcode/immediates
- * into E's control registers (timing at 200 MHz).  E: instruction decode,
- * atg_cpu_alu, branch resolve, the data access (d_valid held with its
- * payload until d_ready) and the atg_cpu_muldiv start; its operands take
- * W's value when W holds the instruction just before (program order).
- * W: the result register and the register file write.  A taken branch,
- * jump, mret or interrupt refetches (2 bubbles).
- *
- * run = 0 stops before the next instruction starts (an access or a
- * multiply/divide already started completes); stopped is then 1.  An
- * interrupt (irq = 1, not in the handler) is taken before an instruction
- * starts: the hidden mepc gets its PC (a WFI's next PC), the core jumps
- * to 0x10, and mret (0x30200073) returns.  WFI waits for irq.  A fault
- * (illegal instruction, CSR/ECALL/EBREAK, misaligned access or jump
- * target, fetch outside 0x0000_0000-0x0001_FFFF) pulses fault with the
- * PC and stops the core until reset.  See spec/gpu/cp/atg_cpu_core.md.
- */
-
-`timescale 1ns / 1ps
-`default_nettype none
-
-module atg_cpu_core #(
-	parameter HAS_RUN_REP = 0
-) (
-	input wire clk,
-	input wire rst_n,
-	input wire run,
-	input wire [4:0] run_rep,
-	output wire stopped,
-	input wire irq,
-	/* Instruction port (IMEM, synchronous BRAM read) */
-	output wire i_en,
-	output wire [31:0] i_addr,
-	input wire [31:0] i_rdata,
-	/* Data port (to atg_cpu_win) */
-	output wire d_valid,
-	output wire d_write,
-	output wire [31:0] d_addr,
-	output reg [31:0] d_wdata,
-	output reg [3:0] d_be,
-	input wire d_ready,
-	input wire [31:0] d_rdata,
-	/* Faults (to atg_cpu_fw) */
-	output reg fault,
-	output reg [31:0] fault_pc,
-	/* Diagnostics */
-	output wire [31:0] curr_pc,
-	output wire [3:0] curr_mcause,
-	output wire [31:0] curr_mepc,
-	output wire curr_in_irq,
-	output wire curr_faulted
-);
-	localparam [31:0] IRQ_VECTOR = 32'h0000_0010;
-	/* SYSTEM: only these two; CSR*, ECALL, EBREAK fault. */
-	localparam [31:0] MRET = 32'h3020_0073;
-	localparam [31:0] WFI = 32'h1050_0073;
-
-	localparam [6:0] OPC_LUI = 7'b0110111;
-	localparam [6:0] OPC_AUIPC = 7'b0010111;
-	localparam [6:0] OPC_JAL = 7'b1101111;
-	localparam [6:0] OPC_JALR = 7'b1100111;
-	localparam [6:0] OPC_BRANCH = 7'b1100011;
-	localparam [6:0] OPC_LOAD = 7'b0000011;
-	localparam [6:0] OPC_STORE = 7'b0100011;
-	localparam [6:0] OPC_IMM = 7'b0010011;
-	localparam [6:0] OPC_OP = 7'b0110011;
-	localparam [6:0] OPC_FENCE = 7'b0001111;
-
-	/* atg_cpu_alu op codes. */
-	localparam [3:0] A_ADD = 4'd0;
-	localparam [3:0] A_SUB = 4'd1;
-	localparam [3:0] A_SLL = 4'd2;
-	localparam [3:0] A_SLT = 4'd3;
-	localparam [3:0] A_SLTU = 4'd4;
-	localparam [3:0] A_XOR = 4'd5;
-	localparam [3:0] A_SRL = 4'd6;
-	localparam [3:0] A_SRA = 4'd7;
-	localparam [3:0] A_OR = 4'd8;
-	localparam [3:0] A_AND = 4'd9;
-	localparam [3:0] A_PASS_B = 4'd10;
-
-	/* Pipeline state. */
-	reg [31:0] pc_f;	/* address fetched this cycle */
-	/* 32-bit alternating AOI/OAI Kogge-Stone adder (<= 8 cmos3, zero sc8->sc24 ripple). */
-	function [32:0] fn_ks_add32;
-		input [31:0] a_in;
-		input [31:0] b_in;
-		input ci_in;
-		reg [31:0] x0, g0_n, p0_n, g1, p1, g2_n, p2_n, g3, p3, g4_n, p4_n, g5, sum_w;
-		begin
-			x0      = a_in ^ b_in;
-			g0_n    = ~(a_in & b_in);
-			p0_n    = ~(a_in | b_in);
-			g0_n[0] = ~((a_in[0] & b_in[0]) | ((a_in[0] | b_in[0]) & ci_in));
-			g1      = ~(g0_n & (p0_n | {g0_n[30:0], 1'b1}));
-			p1      = ~(p0_n | {p0_n[30:0], 1'b1});
-			g2_n    = ~(g1 | (p1 & {g1[29:0], 2'b00}));
-			p2_n    = ~(p1 & {p1[29:0], 2'b00});
-			g3      = ~(g2_n & (p2_n | {g2_n[27:0], 4'hF}));
-			p3      = ~(p2_n | {p2_n[27:0], 4'hF});
-			g4_n    = ~(g3 | (p3 & {g3[23:0], 8'h00}));
-			p4_n    = ~(p3 & {p3[23:0], 8'h00});
-			g5      = ~(g4_n & (p4_n | {g4_n[15:0], 16'hFFFF}));
-			sum_w   = x0 ^ {g5[30:0], ci_in};
-			fn_ks_add32 = {g5[31], sum_w};
-		end
-	endfunction
-
-	/* 32-bit alternating AOI/OAI parallel-prefix comparator (a_in < b_in, <= 7 cmos3). */
-	function fn_cmp_lt;
-		input [31:0] a_in;
-		input [31:0] b_in;
-		reg [31:0] g0_n, t0_n, g1, t1, g2_n, t2_n, g3, t3, g4_n, t4_n, g5;
-		begin
-			g0_n = ~(b_in & ~a_in);
-			t0_n = ~(b_in | ~a_in);
-			g1   = ~(g0_n & (t0_n | {g0_n[30:0], 1'b1}));
-			t1   = ~(t0_n | {t0_n[30:0], 1'b1});
-			g2_n = ~(g1 | (t1 & {g1[29:0], 2'b00}));
-			t2_n = ~(t1 & {t1[29:0], 2'b00});
-			g3   = ~(g2_n & (t2_n | {g2_n[27:0], 4'hF}));
-			t3   = ~(t2_n | {t2_n[27:0], 4'hF});
-			g4_n = ~(g3 | (t3 & {g3[23:0], 8'h00}));
-			t4_n = ~(t3 & {t3[23:0], 8'h00});
-			g5   = ~(g4_n & (t4_n | {g4_n[15:0], 16'hFFFF}));
-			fn_cmp_lt = g5[31];
-		end
-	endfunction
-
-	wire [32:0] pc_f_res = fn_ks_add32(pc_f, 32'd4, 1'b0);
-	wire [31:0] pc_f_4 = pc_f_res[31:0];	/* pc_f + 4 */
-	wire pc_f_co = pc_f_res[32];
-`ifndef SYNTH_KINTEX_ULTRASCALE
-	
-`endif
-	reg [31:0] pc_d;	/* address of the instruction in D (i_rdata) */
-	reg [31:0] pc_d4;
-	reg d_vld;
-`ifndef SYNTH_KINTEX_ULTRASCALE
-	
-`endif
-	reg [31:0] pc_e;	/* address of the instruction in E */
-	reg [31:0] pc_e4;
-	reg [4:0] rd_e;
-	reg [2:0] f3_e;
-	reg rd_nz_e;
-	reg is_auipc_e, is_jal_e, is_jalr_e, is_br_e, is_ld_e, is_st_e;
-	reg is_m_e, is_mret_e, is_wfi_e, is_fast_e, legal_ab_e, legal_cs_e, is_mem_e, has_rd_e, pc_out_e;
-`ifdef SYNTH_KINTEX_ULTRASCALE
-	reg legal_ab_lo_e, legal_ab_hi_e, has_rd_ab_e, has_rd_c_e;
-	reg legal_c_imm_sh_e, legal_c_imm_oth_e, legal_c_op_e, legal_s_lo_e, legal_s_hi_e;
-	reg rs1_w_hit_e, rs2_w_hit_e;
-	reg [31:0] w_val_d_e;
-`endif
-	reg br_sel_j_e, br_sel_eq_e, br_sel_lt_e, br_sel_ltu_e;
-	reg [31:0] ea_b_e, pc_imm_b_e;
-`ifndef SYNTH_KINTEX_ULTRASCALE
-	
-`endif
-	reg [31:0] rs1_e, rs2_e;	/* its operands as read in D */
-	reg fwd1_e0, fwd1_e1, fwd1_e2, fwd1_e3;
-	reg fwd2_e0, fwd2_e1, fwd2_e2, fwd2_e3;	/* take them from W instead (decided in D: timing) */
-	reg e_vld;
-	reg e_busy;	/* its access or multiply/divide has started */
-	reg mem_prep_r, mem_req_r, mem_done_r;
-	reg d_valid_r, d_write_r;
-	reg [31:0] d_addr_r, mem_rdata_r;
-	reg [1:0] ea_r;
-	reg jump_s1_r, jump_pend_r, br_eq_p_r, br_lt_p_r, br_ltu_p_r;
-	reg md_s1_r;
-	reg [31:0] jump_tgt_r;
-	reg [31:0] op1_r, op2_r;
-`ifndef SYNTH_KINTEX_ULTRASCALE
-	
-`endif
-	reg w_wen;	/* W: the last completed instruction writes w_rd */
-`ifndef SYNTH_KINTEX_ULTRASCALE
-	
-`endif
-	reg [4:0] w_rd;
-`ifndef SYNTH_KINTEX_ULTRASCALE
-	
-`endif
-	reg [31:0] w_val;
-`ifndef SYNTH_KINTEX_ULTRASCALE
-	
-`endif
-	reg [3:0] alu_op_e;
-`ifndef SYNTH_KINTEX_ULTRASCALE
-	
-`endif
-	reg [31:0] alu_b_imm_e;
-`ifndef SYNTH_KINTEX_ULTRASCALE
-	
-`endif
-	reg alu_b_sel_imm_e;
-`ifndef SYNTH_KINTEX_ULTRASCALE
-	
-`endif
-	reg is_alu_e;
-	reg faulted;
-	reg in_irq;
-	reg [31:0] mepc;
-	reg [3:0] mcause_q;
-	/* x1..x31; rf[0] is never read (zero-based: an index needs no subtraction). */
-	reg [31:0] rf [0:31];
-`ifdef SYNTH_KINTEX_ULTRASCALE
-	integer ku_rfi;
-	initial begin
-		for (ku_rfi = 0; ku_rfi < 32; ku_rfi = ku_rfi + 1)
-			rf[ku_rfi] = 32'd0;
-	end
-`endif
-
-	/* D: register read, with the value W writes in this cycle. */
-	wire [4:0] d_ra = i_rdata[19:15];
-	wire [4:0] d_rb = i_rdata[24:20];
-`ifdef SYNTH_KINTEX_ULTRASCALE
-	wire [31:0] d_rs1 = rf[d_ra];
-	wire [31:0] d_rs2 = rf[d_rb];
-`else
-	wire [31:0] d_rs1 = (d_ra == 5'd0) ? 32'd0 : (w_wen && w_rd == d_ra) ? w_val : rf[d_ra];
-	wire [31:0] d_rs2 = (d_rb == 5'd0) ? 32'd0 : (w_wen && w_rd == d_rb) ? w_val : rf[d_rb];
-`endif
-
-	/* D: decode of i_rdata for E-stage ALU pre-computation (timing at 200 MHz).
-	 * Only ALU instructions (LUI, OP-IMM, OP) need pre-decoding here; loads/stores
-	 * use ea_add directly, and JALR computes its target via jalr_t in stage E. */
-	wire [6:0] d_opc = i_rdata[6:0];
-	wire [2:0] d_f3  = i_rdata[14:12];
-	wire [6:0] d_f7  = i_rdata[31:25];
-
-	wire [31:0] d_imm_i = {{20{i_rdata[31]}}, i_rdata[31:20]};
-	wire [31:0] d_imm_s = {{20{i_rdata[31]}}, i_rdata[31:25], i_rdata[11:7]};
-	wire [31:0] d_imm_b = {{19{i_rdata[31]}}, i_rdata[31], i_rdata[7], i_rdata[30:25], i_rdata[11:8], 1'b0};
-	wire [31:0] d_imm_u = {i_rdata[31:12], 12'd0};
-	wire [31:0] d_imm_j = {{11{i_rdata[31]}}, i_rdata[31], i_rdata[19:12], i_rdata[20], i_rdata[30:21], 1'b0};
-
-	wire d_opc_op  = d_opc[1:0] == 2'b11;
-	wire [4:0] d_op5 = d_opc[6:2];
-	wire d_is_lui   = d_opc_op && d_op5 == 5'b01101;
-	wire d_is_auipc = d_opc_op && d_op5 == 5'b00101;
-	wire d_is_jal   = d_opc_op && d_op5 == 5'b11011;
-	wire d_is_jalr  = d_opc_op && d_op5 == 5'b11001 && d_f3 == 3'd0;
-	wire d_is_br    = d_opc_op && d_op5 == 5'b11000 && d_f3[2:1] != 2'b01;
-	wire d_is_ld    = d_opc_op && d_op5 == 5'b00000 && (d_f3 == 3'd0 || d_f3 == 3'd1 || d_f3 == 3'd2 ||
-		d_f3 == 3'd4 || d_f3 == 3'd5);
-	wire d_is_st    = d_opc_op && d_op5 == 5'b01000 && (d_f3 == 3'd0 || d_f3 == 3'd1 || d_f3 == 3'd2);
-	wire d_f7_0  = (d_f7 == 7'd0);
-	wire d_f7_20 = (d_f7 == 7'h20);
-	wire d_imm_bad  = (d_f3 == 3'd1 && !d_f7_0) || (d_f3 == 3'd5 && !d_f7_0 && !d_f7_20);
-	wire d_is_imm   = d_opc_op && d_op5 == 5'b00100 && !d_imm_bad;
-	wire d_is_op    = d_opc_op && d_op5 == 5'b01100 && (d_f7_0 || (d_f7_20 && (d_f3 == 3'd0 || d_f3 == 3'd5)));
-	wire d_is_m     = d_opc_op && d_op5 == 5'b01100 && d_f7 == 7'd1;
-	wire d_is_fence = d_opc_op && d_op5 == 5'b00011 && d_f3[2:1] == 2'b00;
-	wire d_is_mret  = (i_rdata == 32'h3020_0073);
-	wire d_is_wfi   = (i_rdata == 32'h1050_0073);
-	wire d_leg_c = d_is_imm || d_is_op || d_is_m;
-	wire d_leg_s = d_is_mret || d_is_wfi;
-`ifdef SYNTH_KINTEX_ULTRASCALE
-	wire ku_f3_ld = !d_f3[2] ? (d_f3[1:0] != 2'b11) : !d_f3[1];
-	wire ku_f3_st = !d_f3[2] && (d_f3[1:0] != 2'b11);
-	wire ku_f3_br = (d_f3[2:1] != 2'b01);
-	wire ku_f3_zr = (d_f3 == 3'd0);
-	wire ku_f3_fn = (d_f3[2:1] == 2'b00);
-	wire ku_ab_lo0 = (d_op5[2:0] == 3'b000) ? ku_f3_ld : (d_op5[2:0] == 3'b011) ? ku_f3_fn : (d_op5[2:0] == 3'b101);
-	wire ku_ab_lo1 = (d_op5[2:0] == 3'b000) ? ku_f3_st : (d_op5[2:0] == 3'b101);
-	wire ku_ab_lo  = d_op5[3] ? ku_ab_lo1 : ku_ab_lo0;
-	wire ku_ab_hi  = (d_op5[2:0] == 3'b000) ? ku_f3_br : (d_op5[2:0] == 3'b001) ? ku_f3_zr : (d_op5[2:0] == 3'b011);
-	wire ku_leg_ab_lo = d_opc_op && !d_op5[4] && ku_ab_lo;
-	wire ku_leg_ab_hi = d_opc_op && d_op5[4] && d_op5[3] && ku_ab_hi;
-	wire d_leg_ab  = ku_leg_ab_lo || ku_leg_ab_hi;
-
-	wire ku_f7_lo4z  = (d_f7[4:1] == 4'd0) && !d_f7[6];
-	wire ku_f7_z     = ku_f7_lo4z && !d_f7[5] && !d_f7[0];
-	wire ku_f7_1     = ku_f7_lo4z && !d_f7[5] &&  d_f7[0];
-	wire ku_f7_20    = ku_f7_lo4z &&  d_f7[5] && !d_f7[0];
-	wire ku_imm_f7ok = (d_f3 == 3'd1) ? ku_f7_z : (d_f3 == 3'd5) ? (ku_f7_z || ku_f7_20) : 1'b1;
-	wire ku_op_f7ok  = ku_f7_z || ku_f7_1 || (ku_f7_20 && (d_f3 == 3'd0 || d_f3 == 3'd5));
-	wire ku_leg_c    = d_opc_op && !d_op5[4] && (d_op5[2:0] == 3'b100) && (d_op5[3] ? ku_op_f7ok : ku_imm_f7ok);
-	wire ku_c_hdr    = d_opc_op && !d_op5[4] && (d_op5[2:0] == 3'b100);
-	wire ku_c_imm_sh = ku_c_hdr && !d_op5[3] && (d_f3 == 3'd1 || d_f3 == 3'd5) && !d_f7[6] && (d_f7[4:0] == 5'd0) && (!d_f7[5] || d_f3[2]);
-	wire ku_c_imm_ot = ku_c_hdr && !d_op5[3] && (d_f3 != 3'd1) && (d_f3 != 3'd5);
-	wire ku_op_f7_50 = !(d_f7[5] && d_f7[0]) && (!d_f7[5] || d_f3 == 3'd0 || d_f3 == 3'd5);
-	wire ku_c_op     = ku_c_hdr && d_op5[3] && ku_f7_lo4z && ku_op_f7_50;
-	wire ku_sys_lo20 = (i_rdata[19:0] == 20'h00073);
-	wire ku_sys_hi12 = (i_rdata[31:20] == 12'h302) || (i_rdata[31:20] == 12'h105);
-	wire ku_leg_s    = ku_sys_lo20 && ku_sys_hi12;
-	wire d_leg_cs    = ku_leg_c || ku_leg_s;
-`else
-	wire d_leg_a = d_is_lui || d_is_auipc || d_is_jal || d_is_jalr;
-	wire d_leg_b = d_is_br || d_is_ld || d_is_st || d_is_fence;
-	wire d_leg_ab = d_leg_a || d_leg_b;
-	wire d_leg_cs = d_leg_c || d_leg_s;
-`endif
-	wire d_legal  = d_leg_ab || d_leg_cs;
-	wire d_is_mem   = d_is_ld || d_is_st;
-`ifdef SYNTH_KINTEX_ULTRASCALE
-	wire ku_rd_lo0 = (d_op5[2:0] == 3'b000) ? ku_f3_ld : (d_op5[2:0] == 3'b101);
-	wire ku_rd_lo1 = (d_op5[2:0] == 3'b101);
-	wire ku_rd_lo  = d_op5[3] ? ku_rd_lo1 : ku_rd_lo0;
-	wire ku_rd_hi  = (d_op5[2:0] == 3'b001) ? ku_f3_zr : (d_op5[2:0] == 3'b011);
-	wire ku_rd_ab  = d_opc_op && (d_op5[4] ? (d_op5[3] && ku_rd_hi) : ku_rd_lo);
-	wire d_has_rd  = ku_rd_ab || ku_leg_c;
-`else
-	wire d_has_rd   = d_is_lui || d_is_auipc || d_is_jal || d_is_jalr || d_is_ld || d_is_imm || d_is_op || d_is_m;
-`endif
-	wire [31:0] d_ea_b     = d_is_st ? d_imm_s : d_imm_i;
-`ifdef SYNTH_KINTEX_ULTRASCALE
-	wire [31:0] d_pc_imm_b = i_rdata[6] ? (i_rdata[2] ? d_imm_j : d_imm_b) : d_imm_u;
-`else
-	wire [31:0] d_pc_imm_b = d_is_jal ? d_imm_j : (d_is_br ? d_imm_b : d_imm_u);
-`endif
-
-`ifdef SYNTH_KINTEX_ULTRASCALE
-	wire [31:0] d_alu_b_imm = i_rdata[2] ? d_imm_u : d_imm_i;
-	wire d_alu_b_sel_imm = i_rdata[2] || !i_rdata[5];
-`else
-	wire [31:0] d_alu_b_imm = (d_is_lui || d_is_auipc) ? d_imm_u : d_imm_i;
-	wire d_alu_b_sel_imm = d_is_lui || d_is_imm || d_is_auipc;
-`endif
-`ifdef SYNTH_KINTEX_ULTRASCALE
-	wire d_is_alu = i_rdata[4] && !i_rdata[6] && !(i_rdata[5] && !i_rdata[2] && i_rdata[25]);
-	wire ku_sa_lo  = !d_op5[4] && (d_op5[2:0] == 3'b000) && (d_op5[3] ? ku_f3_st : ku_f3_ld);
-	wire ku_slow_a = d_opc_op && ((d_op5[4:3] == 2'b11) ? ku_ab_hi : ku_sa_lo);
-	wire ku_wfi    = (i_rdata[6:2] == 5'b11100 && !i_rdata[29]);
-	wire d_is_fast = !(ku_slow_a || d_is_alu || d_is_m || ku_wfi);
-`else
-	wire d_is_alu = d_is_lui || d_is_imm || d_is_op || d_is_auipc;
-	wire d_is_fast = !(d_is_mem || d_is_br || d_is_jalr || d_is_jal) && !(d_is_alu || d_is_m || d_is_wfi);
-`endif
-
-	wire [3:0] d_alu_norm =
-		(d_f3 == 3'd0) ? ((d_is_op && d_f7[5]) ? A_SUB : A_ADD) :
-		(d_f3 == 3'd1) ? A_SLL :
-		(d_f3 == 3'd2) ? A_SLT :
-		(d_f3 == 3'd3) ? A_SLTU :
-		(d_f3 == 3'd4) ? A_XOR :
-		(d_f3 == 3'd5) ? (d_f7[5] ? A_SRA : A_SRL) :
-		(d_f3 == 3'd6) ? A_OR : A_AND;
-	wire [3:0] d_alu_op = d_is_lui ? A_PASS_B : (d_is_auipc ? A_ADD : d_alu_norm);
-
-	/* E: decode precomputed in D. */
-	wire [4:0] rd      = rd_e;
-	wire [2:0] f3      = f3_e;
-	wire is_auipc      = is_auipc_e;
-	wire is_jal        = is_jal_e;
-	wire is_jalr       = is_jalr_e;
-	wire is_br         = is_br_e;
-	wire is_ld         = is_ld_e;
-	wire is_st         = is_st_e;
-	wire is_m          = is_m_e;
-	wire is_mret       = is_mret_e;
-	wire is_wfi        = is_wfi_e;
-`ifdef SYNTH_KINTEX_ULTRASCALE
-	wire legal         = legal_ab_lo_e || legal_ab_hi_e || legal_c_imm_sh_e || legal_c_imm_oth_e || legal_c_op_e || (legal_s_lo_e && legal_s_hi_e);
-	wire is_mem        = is_mem_e;
-	wire has_rd        = has_rd_ab_e || legal_c_imm_sh_e || legal_c_imm_oth_e || legal_c_op_e;
-`else
-	wire legal         = legal_ab_e || legal_cs_e;
-	wire is_mem        = is_mem_e;
-	wire has_rd        = has_rd_e;
-`endif
-
-	/* E's operands: W holds the instruction just before it (program order). */
-`ifdef SYNTH_KINTEX_ULTRASCALE
-	wire [31:0] rs1 = {
-		fwd1_e3 ? w_val[31:24] : (rs1_w_hit_e ? w_val_d_e[31:24] : rs1_e[31:24]),
-		fwd1_e2 ? w_val[23:16] : (rs1_w_hit_e ? w_val_d_e[23:16] : rs1_e[23:16]),
-		fwd1_e1 ? w_val[15:8]  : (rs1_w_hit_e ? w_val_d_e[15:8]  : rs1_e[15:8]),
-		fwd1_e0 ? w_val[7:0]   : (rs1_w_hit_e ? w_val_d_e[7:0]   : rs1_e[7:0])
-	};
-	wire [31:0] rs2 = {
-		fwd2_e3 ? w_val[31:24] : (rs2_w_hit_e ? w_val_d_e[31:24] : rs2_e[31:24]),
-		fwd2_e2 ? w_val[23:16] : (rs2_w_hit_e ? w_val_d_e[23:16] : rs2_e[23:16]),
-		fwd2_e1 ? w_val[15:8]  : (rs2_w_hit_e ? w_val_d_e[15:8]  : rs2_e[15:8]),
-		fwd2_e0 ? w_val[7:0]   : (rs2_w_hit_e ? w_val_d_e[7:0]   : rs2_e[7:0])
-	};
-`else
-	wire [31:0] rs1 = {
-		fwd1_e3 ? w_val[31:24] : rs1_e[31:24],
-		fwd1_e2 ? w_val[23:16] : rs1_e[23:16],
-		fwd1_e1 ? w_val[15:8]  : rs1_e[15:8],
-		fwd1_e0 ? w_val[7:0]   : rs1_e[7:0]
-	};
-	wire [31:0] rs2 = {
-		fwd2_e3 ? w_val[31:24] : rs2_e[31:24],
-		fwd2_e2 ? w_val[23:16] : rs2_e[23:16],
-		fwd2_e1 ? w_val[15:8]  : rs2_e[15:8],
-		fwd2_e0 ? w_val[7:0]   : rs2_e[7:0]
-	};
-`endif
-
-	/* ALU: registered operands on Cycle 0 (alu_issue), alu_y_r on Cycle 1 (alu_s1_r), wb on Cycle 2 (alu_s2_r). */
-	wire [31:0] alu_b = alu_b_sel_imm_e ? alu_b_imm_e : rs2;
-	wire [3:0] alu_op = alu_op_e;
-	wire [31:0] alu_y;
-	wire alu_eq, alu_lt, alu_ltu;
-	reg irq_r;
-	reg alu_s1_r, alu_s2_r;
-	reg [31:0] alu_a_r, alu_b_r, alu_y_r;
-
-	atg_cpu_alu alu (
-		.op(alu_op), .a(alu_a_r), .b(alu_b_r),
-		.y(alu_y), .eq(alu_eq), .lt(alu_lt), .ltu(alu_ltu)
-	);
-
-	/* Parallel prefix branch comparator on resolved op1_r and op2_r (registered into jump_taken_r). */
-	wire br_eq = (op1_r[31:24] == op2_r[31:24]) && (op1_r[23:16] == op2_r[23:16]) &&
-		(op1_r[15:8] == op2_r[15:8]) && (op1_r[7:0] == op2_r[7:0]);
-	wire br_ltu = fn_cmp_lt(op1_r, op2_r);
-	wire br_lt  = fn_cmp_lt({~op1_r[31], op1_r[30:0]}, {~op2_r[31], op2_r[30:0]});
-	wire [31:0] br_y = 32'd0;
-
-	/* Fast 4-way branch condition from pre-decoded jump/branch type & polarity-adjusted br_*_p_r flags. */
-	wire br_cond_pend = br_sel_j_e | (br_sel_eq_e & br_eq_p_r) |
-		(br_sel_lt_e & br_lt_p_r) | (br_sel_ltu_e & br_ltu_p_r);
-	wire jump_taken_pend = jump_pend_r && br_cond_pend;
-
-	/*
-	 * Fast Kogge-Stone effective address (from op1_r) and branch target.
-	 */
-	wire [31:0] ea_b = ea_b_e;
-	wire [32:0] ea_res = fn_ks_add32(op1_r, ea_b, 1'b0);
-	wire [31:0] ea_full = ea_res[31:0];
-	wire ea_co = ea_res[32];
-	wire [1:0] ea_p = {op1_r[1] ^ ea_b[1] ^ (op1_r[0] & ea_b[0]), op1_r[0] ^ ea_b[0]};
-
-	wire [31:0] pc_imm_b = pc_imm_b_e;
-	wire [32:0] pi_res = fn_ks_add32(pc_e, pc_imm_b, 1'b0);
-	wire [31:0] pc_imm = pi_res[31:0];
-	wire pc_imm_co = pi_res[32];
-
-	wire [31:0] link = pc_e4;
-	wire [1:0] pc_imm_lo = {pc_e[1] ^ pc_imm_b[1] ^ (pc_e[0] & pc_imm_b[0]), pc_e[0] ^ pc_imm_b[0]};
-	wire [31:0] jalr_t = {ea_full[31:1], 1'b0};
-	wire taken = is_mret | jump_taken_pend;
-	wire [31:0] target = is_mret ? mepc : jump_tgt_r;
-	wire [1:0] target_lo = is_mret ? mepc[1:0] : jump_tgt_r[1:0];
-
-	/* Multiply/divide. */
-	wire md_busy, md_done;
-	wire [31:0] md_y;
-
-	/* Faults of the instruction in E (memory misalignment checked on mem_prep_r from op1_r). */
-	wire mis_mem = mem_prep_r && (f3[1] ? (ea_p[1] | ea_p[0]) : (f3[0] & ea_p[0]));
-	wire mis_jump = taken && target_lo != 2'd0;
-	wire pc_out = pc_out_e;
-	wire bad = !legal || mis_mem || mis_jump || pc_out;
-
-	/* Execution control (flattened: exec and issue signals bypass take_irq). */
-	wire irq_cond = irq_r && !in_irq;
-	wire take_irq = e_vld && !e_busy && !faulted && run && irq_cond;
-	wire exec_nf  = e_vld && (e_busy || (run && !irq_cond));
-	wire do_fault = !faulted && ((exec_nf && (!legal || mis_jump || pc_out)) || mis_mem);
-	wire [3:0] do_fault_cause = pc_out ? 4'd1 : (!legal ? 4'd2 : (mis_jump ? 4'd0 : (is_ld ? 4'd4 : 4'd6)));
-	/* A faulting instruction may still "complete" (it writes nothing and
-	 * the core stops the next cycle), so e_done does not wait for the
-	 * fault checks (timing). */
-	wire issue_base_nf = e_vld && !e_busy && run && !irq_cond && !pc_out;
-	wire issue_base = !faulted && issue_base_nf;
-	wire md_issue_nf   = issue_base_nf && is_m && !md_s1_r;
-	wire mem_issue_nf  = issue_base_nf && is_mem && !mem_prep_r && !mem_req_r && !mem_done_r;
-	wire jump_issue_nf = issue_base_nf && (is_br || is_jalr || is_jal) && !jump_s1_r && !jump_pend_r;
-	wire alu_issue_nf  = issue_base_nf && is_alu_e && !alu_s1_r && !alu_s2_r;
-	wire md_issue   = !faulted && md_issue_nf;
-	wire mem_issue  = !faulted && mem_issue_nf;
-	wire jump_issue = !faulted && jump_issue_nf;
-	wire alu_issue  = !faulted && alu_issue_nf;
-	wire fast_done_nofault = e_vld && run && !irq_cond && ((is_wfi && irq_r) | is_fast_e);
-	wire e_done_other = mem_done_r | jump_pend_r | alu_s2_r | md_done;
-	wire e_done_nofault = e_done_other | fast_done_nofault;
-	wire e_done = e_done_other | (!faulted && fast_done_nofault);
-
-	wire exec_ok_nf = e_vld && !e_busy && run;
-	wire exec_ok = !faulted && exec_ok_nf;
-	wire take_irq_nf = exec_ok_nf && irq_cond;
-	wire taken_done_nf = jump_taken_pend || (exec_ok_nf && !irq_cond && is_mret);
-	wire taken_done = jump_taken_pend || (exec_ok && !irq_cond && is_mret);
-	wire redirect_nf = jump_taken_pend || (exec_ok_nf && (irq_cond ? !e_busy : is_mret));
-	wire redirect = jump_taken_pend || (exec_ok && (irq_cond ? !e_busy : is_mret));
-	/* D moves into E when E is empty or completes (and nothing is flushed). */
-	/* E takes D's instruction when it is empty or completes; a redirect
-	 * only marks it invalid (the data registers do not wait for it). */
-	wire e_free = !e_vld || e_done;
-	wire d_adv_nf = d_vld && (!e_vld || e_done_nofault);
-	wire d_adv = !faulted && d_adv_nf;
-	wire i_en_nf = !d_vld || !e_vld || e_done_nofault;
-
-	assign i_en = !faulted && i_en_nf;
-	assign i_addr = {pc_f[31:2], 2'b00};
-	assign stopped = faulted || (!run && !e_busy);
-
-	/* Data port (fully registered via mem_issue so atg_cpu_win receives clean FFs). */
-	assign d_valid = d_valid_r;
-	assign d_write = d_write_r;
-	assign d_addr  = d_addr_r;
-	reg [3:0]  d_be_c;
-	reg [31:0] d_wdata_c;
-
-	always @(*) begin
-		case (f3[1:0])
-		2'd0: begin
-			d_be_c = ea_p == 2'd0 ? 4'b0001 : ea_p == 2'd1 ? 4'b0010 :
-				ea_p == 2'd2 ? 4'b0100 : 4'b1000;
-			d_wdata_c = {4{op2_r[7:0]}};
-		end
-		2'd1: begin
-			d_be_c = ea_p[1] ? 4'b1100 : 4'b0011;
-			d_wdata_c = {2{op2_r[15:0]}};
-		end
-		default: begin
-			d_be_c = 4'b1111;
-			d_wdata_c = op2_r;
-		end
-		endcase
-	end
-
-	/* Split load alignment (mem_req_r && d_ready -> mem_rdata_r) and width/sign decode (mem_done_r -> w_val). */
-	wire [31:0] ld_sh_w = ea_r == 2'd0 ? d_rdata : ea_r == 2'd1 ? {8'd0, d_rdata[31:8]} :
-		ea_r == 2'd2 ? {16'd0, d_rdata[31:16]} : {24'd0, d_rdata[31:24]};
-	reg [31:0] ld_val;
-
-	always @(*) begin
-		case (f3)
-		3'd0: ld_val = {{24{mem_rdata_r[7]}}, mem_rdata_r[7:0]};
-		3'd1: ld_val = {{16{mem_rdata_r[15]}}, mem_rdata_r[15:0]};
-		3'd4: ld_val = {24'd0, mem_rdata_r[7:0]};
-		3'd5: ld_val = {16'd0, mem_rdata_r[15:0]};
-		default: ld_val = mem_rdata_r;
-		endcase
-	end
-
-	/* Write-back value: split into fast registered ALU path and other sources */
-	wire [31:0] other_wb = is_ld ? ld_val : (is_m ? md_y : link);
-	wire [31:0] wb = is_alu_e ? alu_y_r : other_wb;
-
-	/* W: the register write (repeated while W holds it: harmless). */
-	always @(posedge clk) begin
-		if (w_wen)
-			rf[w_rd] <= w_val;
-	end
-
-	atg_cpu_muldiv muldiv (
-		.clk(clk), .rst_n(rst_n), .start(md_s1_r), .op(f3), .a(op1_r), .b(op2_r),
-		.busy(md_busy), .done(md_done), .y(md_y)
-	);
-
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
-			pc_f <= 32'd0;
-			d_vld <= 1'b0;
-			e_vld <= 1'b0;
-			w_wen <= 1'b0;
-			e_busy <= 1'b0;
-			mem_prep_r <= 1'b0;
-			mem_req_r <= 1'b0;
-			mem_done_r <= 1'b0;
-			d_valid_r <= 1'b0;
-			d_write_r <= 1'b0;
-			d_addr_r <= 32'd0;
-			mem_rdata_r <= 32'd0;
-			d_wdata <= 32'd0;
-			d_be <= 4'd0;
-			ea_r <= 2'd0;
-			jump_s1_r <= 1'b0;
-			jump_pend_r <= 1'b0;
-			br_eq_p_r <= 1'b0;
-			br_lt_p_r <= 1'b0;
-			br_ltu_p_r <= 1'b0;
-			md_s1_r <= 1'b0;
-			jump_tgt_r <= 32'd0;
-			op1_r <= 32'd0;
-			op2_r <= 32'd0;
-			irq_r <= 1'b0;
-			alu_s1_r <= 1'b0;
-			alu_s2_r <= 1'b0;
-			alu_a_r <= 32'd0;
-			alu_b_r <= 32'd0;
-			alu_y_r <= 32'd0;
-			faulted <= 1'b0;
-			in_irq <= 1'b0;
-			mepc <= 32'd0;
-			mcause_q <= 4'd0;
-			fault <= 1'b0;
-			fault_pc <= 32'd0;
-		end else begin
-			fault <= 1'b0;
-			if (do_fault) begin
-				faulted  <= 1'b1;
-				fault    <= 1'b1;
-				mcause_q <= do_fault_cause;
-			end
-			/* Follows E until the fault, then holds (no enable on the
-			 * fault checks: timing). */
-			if (!faulted)
-				fault_pc <= pc_e;
-			if (mem_issue || jump_issue || md_issue) begin
-				op1_r <= rs1;
-				op2_r <= rs2;
-			end
-			md_s1_r <= md_issue;
-			if (mem_issue)
-				mem_prep_r <= 1'b1;
-			else if (mem_prep_r)
-				mem_prep_r <= 1'b0;
-			if (mem_prep_r && !mis_mem) begin
-				mem_req_r <= 1'b1;
-				d_valid_r <= 1'b1;
-				d_write_r <= is_st_e;
-				d_addr_r  <= ea_full;
-				d_be      <= d_be_c;
-				d_wdata   <= d_wdata_c;
-				ea_r      <= ea_p;
-			end else if (mem_req_r && d_ready) begin
-				mem_req_r   <= 1'b0;
-				d_valid_r   <= 1'b0;
-				mem_done_r  <= 1'b1;
-				mem_rdata_r <= ld_sh_w;
-			end else if (mem_done_r) begin
-				mem_done_r <= 1'b0;
-			end
-			if (jump_issue)
-				jump_s1_r <= 1'b1;
-			if (jump_s1_r) begin
-				jump_s1_r   <= 1'b0;
-				jump_pend_r <= 1'b1;
-			end else if (jump_pend_r) begin
-				jump_pend_r <= 1'b0;
-			end
-			/* Latched on jump_s1_r cycle from op1_r/op2_r with f3_e[0] polarity folded in. */
-			br_eq_p_r  <= br_eq ^ f3_e[0];
-			br_lt_p_r  <= br_lt ^ f3_e[0];
-			br_ltu_p_r <= br_ltu ^ f3_e[0];
-			jump_tgt_r <= is_jalr ? jalr_t : pc_imm;
-			alu_y_r <= alu_y;
-			if (alu_issue) begin
-				alu_s1_r <= 1'b1;
-				alu_a_r  <= is_auipc ? pc_e : rs1;
-				alu_b_r  <= alu_b;
-			end else if (alu_s1_r) begin
-				alu_s1_r <= 1'b0;
-				alu_s2_r <= 1'b1;
-			end else if (alu_s2_r) begin
-				alu_s2_r <= 1'b0;
-			end
-			irq_r <= irq;
-			if (faulted) begin
-				if (e_done_other)
-					e_busy <= 1'b0;
-			end else if (e_done_nofault)
-				e_busy <= 1'b0;
-			else if (mem_issue_nf || md_issue_nf || jump_issue_nf || alu_issue_nf)
-				e_busy <= 1'b1;
-			if (faulted) begin
-				if (e_done_other && is_mret)
-					in_irq <= 1'b0;
-			end else if (take_irq_nf) begin
-				mepc <= is_wfi ? link : pc_e;
-				in_irq <= 1'b1;
-				mcause_q <= 4'd11;
-			end else if (e_done_nofault && is_mret) begin
-				in_irq <= 1'b0;
-			end
-			if (faulted ? e_done_other : e_done_nofault)
-				w_wen <= has_rd && rd_nz_e && !bad;
-			/* E. */
-			if (faulted) begin
-				if (e_done_other)
-					e_vld <= 1'b0;
-			end else if (d_adv_nf) begin
-				e_vld <= !redirect_nf;
-			end else if (e_done_nofault || take_irq_nf) begin
-				e_vld <= 1'b0;
-			end
-			/* F and D: flattened 1-hot next-PC mux (cuts pc_imm -> target -> redirect -> pc_f chain). */
-			if (faulted) begin
-				if (jump_taken_pend)
-					d_vld <= 1'b0;
-			end else if (redirect_nf) begin
-				d_vld <= 1'b0;
-			end else if (i_en_nf) begin
-				d_vld <= 1'b1;
-			end
-
-			if (faulted) begin
-				if (jump_taken_pend)
-					pc_f <= jump_tgt_r;
-			end else if (take_irq_nf) begin
-				pc_f <= IRQ_VECTOR;
-			end else if (taken_done_nf) begin
-				pc_f <= is_mret ? mepc : jump_tgt_r;
-			end else if (i_en_nf) begin
-				pc_f <= pc_f_4;
-			end
-		end
-	end
-
-	/* Data registers of the stages */
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
-			pc_d            <= 32'd0;
-			pc_d4           <= 32'd0;
-			pc_e            <= 32'd0;
-			pc_e4           <= 32'd0;
-			rd_e            <= 5'd0;
-			f3_e            <= 3'd0;
-			rd_nz_e         <= 1'b0;
-			is_auipc_e      <= 1'b0;
-			is_jal_e        <= 1'b0;
-			is_jalr_e       <= 1'b0;
-			is_br_e         <= 1'b0;
-			is_ld_e         <= 1'b0;
-			is_st_e         <= 1'b0;
-			is_m_e          <= 1'b0;
-			is_mret_e       <= 1'b0;
-			is_wfi_e        <= 1'b0;
-			is_fast_e       <= 1'b0;
-			br_sel_j_e      <= 1'b0;
-			br_sel_eq_e     <= 1'b0;
-			br_sel_lt_e     <= 1'b0;
-			br_sel_ltu_e    <= 1'b0;
-			legal_ab_e      <= 1'b0;
-			legal_cs_e      <= 1'b0;
-			is_mem_e        <= 1'b0;
-			has_rd_e        <= 1'b0;
-`ifdef SYNTH_KINTEX_ULTRASCALE
-			legal_ab_lo_e   <= 1'b0;
-			legal_ab_hi_e   <= 1'b0;
-			has_rd_ab_e     <= 1'b0;
-			has_rd_c_e      <= 1'b0;
-			legal_c_imm_sh_e  <= 1'b0;
-			legal_c_imm_oth_e <= 1'b0;
-			legal_c_op_e      <= 1'b0;
-			legal_s_lo_e      <= 1'b0;
-			legal_s_hi_e      <= 1'b0;
-			rs1_w_hit_e       <= 1'b0;
-			rs2_w_hit_e       <= 1'b0;
-			w_val_d_e         <= 32'd0;
-`endif
-			pc_out_e        <= 1'b0;
-			ea_b_e          <= 32'd0;
-			pc_imm_b_e      <= 32'd0;
-			rs1_e           <= 32'd0;
-			rs2_e           <= 32'd0;
-			fwd1_e0         <= 1'b0;
-			fwd1_e1         <= 1'b0;
-			fwd1_e2         <= 1'b0;
-			fwd1_e3         <= 1'b0;
-			fwd2_e0         <= 1'b0;
-			fwd2_e1         <= 1'b0;
-			fwd2_e2         <= 1'b0;
-			fwd2_e3         <= 1'b0;
-			alu_op_e        <= A_ADD;
-			alu_b_imm_e     <= 32'd0;
-			alu_b_sel_imm_e <= 1'b0;
-			is_alu_e        <= 1'b0;
-			w_rd            <= 5'd0;
-			w_val           <= 32'd0;
-		end else begin
-			if (i_en) begin
-				pc_d  <= pc_f;
-				pc_d4 <= pc_f_4;
-			end
-			if (d_adv) begin
-				pc_e            <= pc_d;
-				pc_e4           <= pc_d4;
-				rd_e            <= i_rdata[11:7];
-				f3_e            <= d_f3;
-				rd_nz_e         <= i_rdata[11:7] != 5'd0;
-				is_auipc_e      <= d_is_auipc;
-				is_jal_e        <= d_is_jal;
-				is_jalr_e       <= d_is_jalr;
-				is_br_e         <= d_is_br;
-				is_ld_e         <= d_is_ld;
-				is_st_e         <= d_is_st;
-				is_m_e          <= d_is_m;
-				is_mret_e       <= d_is_mret;
-				is_wfi_e        <= d_is_wfi;
-				is_fast_e       <= d_is_fast;
-				br_sel_j_e      <= d_is_jal || d_is_jalr;
-				br_sel_eq_e     <= d_is_br && !d_f3[2];
-				br_sel_lt_e     <= d_is_br &&  d_f3[2] && !d_f3[1];
-				br_sel_ltu_e    <= d_is_br &&  d_f3[2] &&  d_f3[1];
-				legal_ab_e      <= d_leg_ab;
-				legal_cs_e      <= d_leg_cs;
-				is_mem_e        <= d_is_mem;
-				has_rd_e        <= d_has_rd;
-`ifdef SYNTH_KINTEX_ULTRASCALE
-				legal_ab_lo_e   <= ku_leg_ab_lo;
-				legal_ab_hi_e   <= ku_leg_ab_hi;
-				has_rd_ab_e     <= ku_rd_ab;
-				has_rd_c_e      <= ku_leg_c;
-				legal_c_imm_sh_e  <= ku_c_imm_sh;
-				legal_c_imm_oth_e <= ku_c_imm_ot;
-				legal_c_op_e      <= ku_c_op;
-				legal_s_lo_e      <= ku_sys_lo20;
-				legal_s_hi_e      <= ku_sys_hi12;
-				rs1_w_hit_e       <= w_wen && (w_rd == d_ra);
-				rs2_w_hit_e       <= w_wen && (w_rd == d_rb);
-				w_val_d_e         <= w_val;
-`endif
-				pc_out_e        <= pc_d[31:17] != 15'd0;
-				ea_b_e          <= d_ea_b;
-				pc_imm_b_e      <= d_pc_imm_b;
-				rs1_e           <= d_rs1;
-				rs2_e           <= d_rs2;
-`ifdef SYNTH_KINTEX_ULTRASCALE
-				/* Precompute FF-only fwd enables/targets so imem_reg -> fwd*_e* is 2 LUTs without d_ra!=0. */
-				/* verilator lint_off WIDTH */
-				begin : b_ku_fwd
-					reg ku_fwd1_en_nz, ku_fwd2_en_nz;
-					reg [4:0] ku_fwd1_tgt, ku_fwd2_tgt;
-					ku_fwd1_en_nz = e_vld ? (has_rd && (rd != 5'd0)) : (w_wen && (w_rd != 5'd0));
-					ku_fwd1_tgt   = e_vld ? rd : w_rd;
-					ku_fwd2_en_nz = ku_fwd1_en_nz;
-					ku_fwd2_tgt   = ku_fwd1_tgt;
-					fwd1_e0 <= ku_fwd1_en_nz && (d_ra == ku_fwd1_tgt);
-					fwd1_e1 <= ku_fwd1_en_nz && (d_ra == ku_fwd1_tgt);
-					fwd1_e2 <= ku_fwd1_en_nz && (d_ra == ku_fwd1_tgt);
-					fwd1_e3 <= ku_fwd1_en_nz && (d_ra == ku_fwd1_tgt);
-					fwd2_e0 <= ku_fwd2_en_nz && (d_rb == ku_fwd2_tgt);
-					fwd2_e1 <= ku_fwd2_en_nz && (d_rb == ku_fwd2_tgt);
-					fwd2_e2 <= ku_fwd2_en_nz && (d_rb == ku_fwd2_tgt);
-					fwd2_e3 <= ku_fwd2_en_nz && (d_rb == ku_fwd2_tgt);
-				end
-				/* verilator lint_on WIDTH */
-`else
-				/* What W will hold while this instruction is in E (e_vld avoids e_done on D). */
-				fwd1_e0         <= d_ra != 5'd0 && (e_vld ? (has_rd && rd == d_ra) : (w_wen && w_rd == d_ra));
-				fwd1_e1         <= d_ra != 5'd0 && (e_vld ? (has_rd && rd == d_ra) : (w_wen && w_rd == d_ra));
-				fwd1_e2         <= d_ra != 5'd0 && (e_vld ? (has_rd && rd == d_ra) : (w_wen && w_rd == d_ra));
-				fwd1_e3         <= d_ra != 5'd0 && (e_vld ? (has_rd && rd == d_ra) : (w_wen && w_rd == d_ra));
-				fwd2_e0         <= d_rb != 5'd0 && (e_vld ? (has_rd && rd == d_rb) : (w_wen && w_rd == d_rb));
-				fwd2_e1         <= d_rb != 5'd0 && (e_vld ? (has_rd && rd == d_rb) : (w_wen && w_rd == d_rb));
-				fwd2_e2         <= d_rb != 5'd0 && (e_vld ? (has_rd && rd == d_rb) : (w_wen && w_rd == d_rb));
-				fwd2_e3         <= d_rb != 5'd0 && (e_vld ? (has_rd && rd == d_rb) : (w_wen && w_rd == d_rb));
-`endif
-				alu_op_e        <= d_alu_op;
-				alu_b_imm_e     <= d_alu_b_imm;
-				alu_b_sel_imm_e <= d_alu_b_sel_imm;
-				is_alu_e        <= d_is_alu;
-			end
-			if (alu_s2_r) begin
-				w_rd  <= rd;
-				w_val <= alu_y_r;
-			end else if (e_done) begin
-				w_rd  <= rd;
-				w_val <= other_wb;
-			end
-		end
-	end
-
-	assign curr_pc = faulted ? fault_pc : (e_vld ? pc_e : pc_f);
-	assign curr_mcause = mcause_q;
-	assign curr_mepc = mepc;
-	assign curr_in_irq = in_irq;
-	assign curr_faulted = faulted;
-
-	wire unused_ok = &{1'b0, md_busy, alu_eq, alu_lt, alu_ltu, br_y, pc_imm_co, ea_co,
-		pc_f_co, target, pc_imm_lo, is_auipc_e};
-endmodule
-
-`default_nettype wire
-`endif

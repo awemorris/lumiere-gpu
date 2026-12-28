@@ -25,6 +25,8 @@ module atg_su_xu_tb;
 
 	localparam NPHYS = 8;
 	localparam DW = NPHYS * 32;
+	localparam NPHYS_B = 4;
+	localparam DW_B = NPHYS_B * 32;
 	localparam NV = 3000;
 
 	reg clk = 1'b0;
@@ -45,6 +47,17 @@ module atg_su_xu_tb;
 	wire [NPHYS-1:0] l_lanes;
 	wire [2:0] l_sbe, l_cls;
 
+	reg x_valid_b = 1'b0;
+	reg [2:0] x_grp_b = 0;
+	reg l_ready_b = 1'b0;
+	wire x_ready_b, l_valid_b, l_wr_b, l_last_b;
+	wire [1:0] l_warp_b;
+	wire [2:0] l_grp_b;
+	wire [6:0] l_rd_b;
+	wire [DW_B-1:0] l_data_b;
+	wire [NPHYS_B-1:0] l_lanes_b;
+	wire [2:0] l_sbe_b, l_cls_b;
+
 	atg_su_xu #(.NPHYS(NPHYS)) dut (
 		.clk(clk), .rst_n(rst_n), .sess_abort(1'b0), .x_valid(x_valid), .x_warp(x_warp), .x_grp(x_grp),
 		.x_last(x_last), .x_sbe(x_sbe), .x_pc(16'd0), .x_uop(x_uop), .x_a(x_a),
@@ -52,6 +65,15 @@ module atg_su_xu_tb;
 		.x_ready(x_ready), .l_valid(l_valid), .l_ready(l_ready), .l_warp(l_warp),
 		.l_grp(l_grp), .l_rd(l_rd), .l_data(l_data), .l_lanes(l_lanes), .l_wr(l_wr),
 		.l_last(l_last), .l_sbe(l_sbe), .l_cls(l_cls)
+	);
+
+	atg_su_xu #(.NPHYS(NPHYS_B), .NWARPS(2), .WARP_W(2), .GRP_W(3)) dut_board (
+		.clk(clk), .rst_n(rst_n), .sess_abort(1'b0), .x_valid(x_valid_b), .x_warp(x_warp), .x_grp(x_grp_b),
+		.x_last(x_last), .x_sbe(x_sbe), .x_pc(16'd0), .x_uop(x_uop), .x_a(x_a[DW_B-1:0]),
+		.x_b({DW_B{1'b0}}), .x_c({DW_B{1'b0}}), .x_mask({x_mask[NPHYS +: NPHYS_B], x_mask[NPHYS_B-1:0]}),
+		.x_info(32'd0), .x_ready(x_ready_b), .l_valid(l_valid_b), .l_ready(l_ready_b),
+		.l_warp(l_warp_b), .l_grp(l_grp_b), .l_rd(l_rd_b), .l_data(l_data_b),
+		.l_lanes(l_lanes_b), .l_wr(l_wr_b), .l_last(l_last_b), .l_sbe(l_sbe_b), .l_cls(l_cls_b)
 	);
 
 	reg [67:0] vec [0:NV-1];
@@ -145,6 +167,7 @@ module atg_su_xu_tb;
 	integer seed, i, l, n, g;
 	reg [2:0] op;
 	reg [DW-1:0] want;
+	reg done_dut, done_b;
 	initial begin
 		if (!$value$plusargs("seed=%d", seed))
 			seed = 1;
@@ -165,6 +188,7 @@ module atg_su_xu_tb;
 			x_uop[ATG_UOP_WRD] = 1'b1;
 			x_warp = $random(seed);
 			x_grp = $random(seed);
+			x_grp_b = {g[0], x_grp};
 			x_last = $random(seed);
 			x_sbe = $random(seed);
 			x_mask = $random(seed);
@@ -177,43 +201,71 @@ module atg_su_xu_tb;
 				want[l*32 +: 32] = vec[g * NPHYS + l][31:0];
 			end
 			x_valid = 1'b1;
+			x_valid_b = 1'b1;
 			@(posedge clk);
-			while (!x_ready)
+			while (!(x_ready && x_ready_b))
 				@(posedge clk);
 			@(negedge clk);
 			x_valid = 1'b0;
+			x_valid_b = 1'b0;
 			x_uop[ATG_UOP_UNIT +: 4] = ATG_UNIT_ALU;
 			n = 0;
+			done_dut = 1'b0;
+			done_b = 1'b0;
 			l_ready = ($random(seed) & 3) != 0;
+			l_ready_b = l_ready;
 			#1;
-			while (!(l_valid && l_ready)) begin
-				@(negedge clk);
-				l_ready = ($random(seed) & 3) != 0;
-				#1;
-				n = n + 1;
-				if (n > 20000) begin
-					$display("FAIL atg_su_xu: no beat");
-					$finish;
-				end
-			end
-			if (l_rd !== g % 60 || l_lanes !== x_mask[NPHYS-1:0] || !l_wr ||
-			    l_last !== x_last || l_sbe !== x_sbe || l_cls !== ATG_CLS_X ||
-			    l_warp !== x_warp || l_grp !== x_grp) begin
-				$display("FAIL atg_su_xu: group %0d beat fields", g);
-				err_b = err_b + 1;
-			end
-			for (l = 0; l < NPHYS; l = l + 1)
-				if (x_mask[l]) begin
-					if (l_data[l*32 +: 32] !== want[l*32 +: 32]) begin
-						if (err_f < 10)
-							$display("FAIL atg_su_xu: op %0d x %h: %h want %h (model)", op,
-								x_a[l*32 +: 32], l_data[l*32 +: 32], want[l*32 +: 32]);
-						err_f = err_f + 1;
+			while (!(done_dut && done_b)) begin
+				if (!done_b && l_valid_b && l_ready_b) begin
+					if (l_rd_b !== g % 60 || l_lanes_b !== x_mask[NPHYS_B-1:0] || !l_wr_b ||
+					    l_last_b !== x_last || l_sbe_b !== x_sbe || l_cls_b !== ATG_CLS_X ||
+					    l_warp_b !== x_warp || l_grp_b !== x_grp_b) begin
+						$display("FAIL atg_su_xu: board group %0d beat fields", g);
+						err_b = err_b + 1;
 					end
-					bound(op, x_a[l*32 +: 32], l_data[l*32 +: 32]);
+					for (l = 0; l < NPHYS_B; l = l + 1)
+						if (x_mask[l] && l_data_b[l*32 +: 32] !== want[l*32 +: 32]) begin
+							if (err_f < 10)
+								$display("FAIL atg_su_xu: board op %0d x %h: %h want %h", op,
+									x_a[l*32 +: 32], l_data_b[l*32 +: 32], want[l*32 +: 32]);
+							err_f = err_f + 1;
+						end
+					done_b = 1'b1;
 				end
+				if (!done_dut && l_valid && l_ready) begin
+					if (l_rd !== g % 60 || l_lanes !== x_mask[NPHYS-1:0] || !l_wr ||
+					    l_last !== x_last || l_sbe !== x_sbe || l_cls !== ATG_CLS_X ||
+					    l_warp !== x_warp || l_grp !== x_grp) begin
+						$display("FAIL atg_su_xu: group %0d beat fields", g);
+						err_b = err_b + 1;
+					end
+					for (l = 0; l < NPHYS; l = l + 1)
+						if (x_mask[l]) begin
+							if (l_data[l*32 +: 32] !== want[l*32 +: 32]) begin
+								if (err_f < 10)
+									$display("FAIL atg_su_xu: op %0d x %h: %h want %h (model)", op,
+										x_a[l*32 +: 32], l_data[l*32 +: 32], want[l*32 +: 32]);
+								err_f = err_f + 1;
+							end
+							bound(op, x_a[l*32 +: 32], l_data[l*32 +: 32]);
+						end
+					done_dut = 1'b1;
+				end
+				if (!(done_dut && done_b)) begin
+					@(negedge clk);
+					l_ready = done_dut ? 1'b0 : (($random(seed) & 3) != 0);
+					l_ready_b = done_b ? 1'b0 : (($random(seed) & 3) != 0);
+					#1;
+					n = n + 1;
+					if (n > 20000) begin
+						$display("FAIL atg_su_xu: no beat");
+						$finish;
+					end
+				end
+			end
 			@(negedge clk);
 			l_ready = 1'b0;
+			l_ready_b = 1'b0;
 		end
 		if (nbound < 1000) begin
 			$display("FAIL atg_su_xu: only %0d bound checks", nbound);

@@ -1352,19 +1352,14 @@ module atg_rx_edge (
 `ifndef SYNTH_KINTEX_ULTRASCALE
 	(* extract_enable = "no", extract_reset = "no" *)
 `endif
-	reg signed [24:0] r_mp_a, r_mp_a_b, r_mp_a_c, r_mp_a_d, r_mp_a_e, r_mp_a_f, r_mp_b;
+	reg signed [24:0] r_mp_a, r_mp_b;
 	always @(posedge clk) begin
-		r_mp_a   <= ma_comb;
-		r_mp_a_b <= ma_comb;
-		r_mp_a_c <= ma_comb;
-		r_mp_a_d <= ma_comb;
-		r_mp_a_e <= ma_comb;
-		r_mp_a_f <= ma_comb;
-		r_mp_b   <= mb_comb;
+		r_mp_a <= ma_comb;
+		r_mp_b <= mb_comb;
 	end
 
 	wire signed [49:0] mp;
-	am_mul #(.AW(25), .BW(25), .SIGNED(1), .LAT(3)) u_mp (.clk(clk), .en(1'b1), .a(r_mp_a), .b(r_mp_b), .p(mp));
+	am_mul_us #(.AW(25), .BW(25), .SIGNED(1), .LAT(3)) u_mp (.clk(clk), .en(1'b1), .a(r_mp_a), .b(r_mp_b), .p(mp));
 
 	am_sub #(.W(48)) u_dd_n (.a(r_dx1_dy2), .b(mp[47:0]), .bi(1'b0), .d(dd_n), .bo(carry_unused[34]));
 	/* the edges of the ordered triangle: A = y1 - y0, B = x0 - x1, oX = sx - x0, oY = sy - y0 */
@@ -1661,48 +1656,42 @@ module atg_rx_edge (
 	end
 	endgenerate
 
-	/* cnt == 12: r_min01_x..r_max23_y (2 x 9-bit slices) using Kogge-Stone am_sub comparators */
+	/* cnt == 12: r_min01_x..r_max23_y (2 x 9-bit slices) sharing one comparator per pair */
 	wire we_c10_raw = c_act && phase_oh[12];
 	wire signed [17:0] p_q0x = pix(q0x[23:8]), p_q1x = pix(q1x[23:8]), p_q2x = pix(q2x[23:8]), p_q3x = pix(q3x[23:8]);
 	wire signed [17:0] p_q0y = pix(q0y[23:8]), p_q1y = pix(q1y[23:8]), p_q2y = pix(q2y[23:8]), p_q3y = pix(q3y[23:8]);
-	wire mn01x_bo, mx01x_bo, mn23x_bo, mx23x_bo, mn01y_bo, mx01y_bo, mn23y_bo, mx23y_bo;
+	wire mn01x_bo, mn23x_bo, mn01y_bo, mn23y_bo;
 `ifdef SYNTH_KINTEX7
 	am_sub #(.W(18)) u_c_mn01x (.a(p_q0x), .b(p_q1x), .bi(1'b0), .d(cmp_d_unused[144 +: 18]), .bo(mn01x_bo));
-	am_sub #(.W(18)) u_c_mx01x (.a(p_q1x), .b(p_q0x), .bi(1'b0), .d(cmp_d_unused[162 +: 18]), .bo(mx01x_bo));
 	am_sub #(.W(18)) u_c_mn23x (.a(p_q2x), .b(p_q3x), .bi(1'b0), .d(cmp_d_unused[180 +: 18]), .bo(mn23x_bo));
-	am_sub #(.W(18)) u_c_mx23x (.a(p_q3x), .b(p_q2x), .bi(1'b0), .d(cmp_d_unused[198 +: 18]), .bo(mx23x_bo));
 	am_sub #(.W(18)) u_c_mn01y (.a(p_q0y), .b(p_q1y), .bi(1'b0), .d(cmp_d_unused[216 +: 18]), .bo(mn01y_bo));
-	am_sub #(.W(18)) u_c_mx01y (.a(p_q1y), .b(p_q0y), .bi(1'b0), .d(cmp_d_unused[234 +: 18]), .bo(mx01y_bo));
 	am_sub #(.W(18)) u_c_mn23y (.a(p_q2y), .b(p_q3y), .bi(1'b0), .d(), .bo(mn23y_bo));
-	am_sub #(.W(18)) u_c_mx23y (.a(p_q3y), .b(p_q2y), .bi(1'b0), .d(), .bo(mx23y_bo));
+	assign cmp_d_unused[162 +: 18] = 18'd0;
+	assign cmp_d_unused[198 +: 18] = 18'd0;
+	assign cmp_d_unused[234 +: 18] = 18'd0;
 `elsif SYNTH_KINTEX_ULTRASCALE
 	am_sub #(.W(18)) u_c_mn01x (.a(p_q0x), .b(p_q1x), .bi(1'b0), .d(cmp_d_unused[144 +: 18]), .bo(mn01x_bo));
-	am_sub #(.W(18)) u_c_mx01x (.a(p_q1x), .b(p_q0x), .bi(1'b0), .d(cmp_d_unused[162 +: 18]), .bo(mx01x_bo));
 	am_sub #(.W(18)) u_c_mn23x (.a(p_q2x), .b(p_q3x), .bi(1'b0), .d(cmp_d_unused[180 +: 18]), .bo(mn23x_bo));
-	am_sub #(.W(18)) u_c_mx23x (.a(p_q3x), .b(p_q2x), .bi(1'b0), .d(cmp_d_unused[198 +: 18]), .bo(mx23x_bo));
 	am_sub #(.W(18)) u_c_mn01y (.a(p_q0y), .b(p_q1y), .bi(1'b0), .d(cmp_d_unused[216 +: 18]), .bo(mn01y_bo));
-	am_sub #(.W(18)) u_c_mx01y (.a(p_q1y), .b(p_q0y), .bi(1'b0), .d(cmp_d_unused[234 +: 18]), .bo(mx01y_bo));
 	am_sub #(.W(18)) u_c_mn23y (.a(p_q2y), .b(p_q3y), .bi(1'b0), .d(), .bo(mn23y_bo));
-	am_sub #(.W(18)) u_c_mx23y (.a(p_q3y), .b(p_q2y), .bi(1'b0), .d(), .bo(mx23y_bo));
+	assign cmp_d_unused[162 +: 18] = 18'd0;
+	assign cmp_d_unused[198 +: 18] = 18'd0;
+	assign cmp_d_unused[234 +: 18] = 18'd0;
 `else
 	assign mn01x_bo = lt17_u(p_q0x[16:0], p_q1x[16:0]);
-	assign mx01x_bo = lt17_u(p_q1x[16:0], p_q0x[16:0]);
 	assign mn23x_bo = lt17_u(p_q2x[16:0], p_q3x[16:0]);
-	assign mx23x_bo = lt17_u(p_q3x[16:0], p_q2x[16:0]);
 	assign mn01y_bo = lt17_u(p_q0y[16:0], p_q1y[16:0]);
-	assign mx01y_bo = lt17_u(p_q1y[16:0], p_q0y[16:0]);
 	assign mn23y_bo = lt17_u(p_q2y[16:0], p_q3y[16:0]);
-	assign mx23y_bo = lt17_u(p_q3y[16:0], p_q2y[16:0]);
 	assign cmp_d_unused[251:144] = 108'd0;
 `endif
 	wire cmp_min01_x = (p_q0x[17] != p_q1x[17]) ? p_q0x[17] : mn01x_bo;
-	wire cmp_max01_x = (p_q1x[17] != p_q0x[17]) ? p_q1x[17] : mx01x_bo;
+	wire cmp_max01_x = !cmp_min01_x;
 	wire cmp_min23_x = (p_q2x[17] != p_q3x[17]) ? p_q2x[17] : mn23x_bo;
-	wire cmp_max23_x = (p_q3x[17] != p_q2x[17]) ? p_q3x[17] : mx23x_bo;
+	wire cmp_max23_x = !cmp_min23_x;
 	wire cmp_min01_y = (p_q0y[17] != p_q1y[17]) ? p_q0y[17] : mn01y_bo;
-	wire cmp_max01_y = (p_q1y[17] != p_q0y[17]) ? p_q1y[17] : mx01y_bo;
+	wire cmp_max01_y = !cmp_min01_y;
 	wire cmp_min23_y = (p_q2y[17] != p_q3y[17]) ? p_q2y[17] : mn23y_bo;
-	wire cmp_max23_y = (p_q3y[17] != p_q2y[17]) ? p_q3y[17] : mx23y_bo;
+	wire cmp_max23_y = !cmp_min23_y;
 	generate
 	for (gs = 0; gs < 2; gs = gs + 1) begin : g_c10_reg
 		localparam integer HI = 9 * gs;
