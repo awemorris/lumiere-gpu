@@ -12,7 +12,9 @@
  * two decoders, plus the valid/ready register;
  * texszs: texsz.s (immediate 3) faults without MS4 and is TEXSZ 0x4B with it;
  * load_exec: lw.x, ld.64.x and texf.x through a third decoder with
- * GHCI_MINOR 1 (the table's two have GHCI_MINOR 0).
+ * GHCI_MINOR 1 (the table's two have GHCI_MINOR 0);
+ * pipe: the two-stage decoder (PIPE_TAB 1) gives the uop, warp and pc of the
+ * third decoder for every instruction before the back-pressure case.
  */
 
 `timescale 1ns / 1ps
@@ -60,6 +62,36 @@ module atg_su_dec_tb;
 		.d_pc(d_pc), .d_instr(d_instr), .d_nregs(7'd32), .u_valid(u_valid_c), .u_ready(u_ready),
 		.u_warp(u_warp_c), .u_pc(u_pc_c), .u_uop(u_uop_c)
 	);
+
+	wire d_ready_d, u_valid_d;
+	wire [1:0] u_warp_d;
+	wire [15:0] u_pc_d;
+	wire [ATG_UOP_W-1:0] u_uop_d;
+	atg_su_dec #(.GHCI_MINOR(1), .PIPE_TAB(1)) dut_d (
+		.clk(clk), .rst_n(rst_n), .d_valid(d_valid), .d_ready(d_ready_d), .d_warp(d_warp),
+		.d_pc(d_pc), .d_instr(d_instr), .d_nregs(7'd32), .u_valid(u_valid_d), .u_ready(u_ready),
+		.u_warp(u_warp_d), .u_pc(u_pc_d), .u_uop(u_uop_d)
+	);
+
+	/* The outputs of dut_c, in order, for the comparison with dut_d. */
+	reg [ATG_UOP_W+17:0] pipe_q [0:NV+255];
+	integer pipe_wr = 0, pipe_rd = 0;
+	reg pipe_on = 1'b1;
+	always @(posedge clk)
+		if (rst_n && pipe_on) begin
+			if (u_valid_c) begin
+				pipe_q[pipe_wr] = {u_warp_c, u_pc_c, u_uop_c};
+				pipe_wr = pipe_wr + 1;
+			end
+			if (u_valid_d) begin
+				if (pipe_rd >= pipe_wr || pipe_q[pipe_rd] !== {u_warp_d, u_pc_d, u_uop_d}) begin
+					$display("FAIL atg_su_dec.pipe n=%0d d=%h want %h", pipe_rd,
+						{u_warp_d, u_pc_d, u_uop_d}, pipe_q[pipe_rd]);
+					errors = errors + 1;
+				end
+				pipe_rd = pipe_rd + 1;
+			end
+		end
 
 	function [ATG_UOP_W-1:0] uop_bit;
 		input integer n;
@@ -210,6 +242,12 @@ module atg_su_dec_tb;
 		/* Illegal in both: custom-3 funct3 110. */
 		one({32'd0, 32'h0000e07b}, ({{(ATG_UOP_W-1){1'b0}}, 1'b1} << ATG_UOP_ILL),
 			({{(ATG_UOP_W-1){1'b0}}, 1'b1} << ATG_UOP_ILL), 2);
+		repeat (8) @(negedge clk);
+		pipe_on = 1'b0;
+		if (pipe_rd != pipe_wr || pipe_wr < NV) begin
+			$display("FAIL atg_su_dec.pipe %0d of %0d", pipe_rd, pipe_wr);
+			errors = errors + 1;
+		end
 		/* Back-pressure: u_ready 0 holds the register and d_ready falls. */
 		@(negedge clk);
 		u_ready = 1'b0;

@@ -404,6 +404,7 @@ module atg_tu_tb_oob (
 		quad(8'd3, 16'd16, 16'd0, 16'h0105);
 		quad(8'd3, 16'h8000, 16'd0, 16'h0106);
 		quad(8'd2, 16'd17, 16'd0, 16'h0107);
+		quad(8'h12, 16'd17, 16'd0, 16'h0108);	/* texf.x */
 		if (errs == 0)
 			$display("PASS atg_tu.oob");
 		done = 1'b1;
