@@ -254,7 +254,8 @@ module atg_tu #(
 		DT_WAIT_DESC = 5'd8, DT_ISSUE = 5'd9, DT_MIP_SUM = 5'd10, DT_TEX_CHK = 5'd11,
 		DT_MIP_WAIT = 5'd12, DT_TEX_CHK2 = 5'd13, DT_MIP_SUM2 = 5'd14, DT_CHECK = 5'd15,
 		DT_LOOKUP = 5'd16, DT_TOTAL_WAIT = 5'd17, DT_YCBCR_REQ = 5'd18,
-		DT_YCBCR_RSP = 5'd19, DT_OP_CHK = 5'd20, DT_MIP_SUM1B = 5'd21;
+		DT_YCBCR_RSP = 5'd19, DT_OP_CHK = 5'd20, DT_MIP_SUM1B = 5'd21,
+		DT_TEX_WR_WAIT = 5'd22, DT_SAMP_WR_WAIT = 5'd23;
 
 	wire [63:0] ycbcr_tbl_va_w;
 	wire        dt_ycbcr_valid_w;
@@ -310,6 +311,13 @@ module atg_tu #(
 	reg        dt_tex_vs, dt_samp_vs;
 	reg        dt_tex_cs, dt_samp_cs;
 	reg [15:0] dt_tex_idx, dt_samp_idx;
+	reg [4:0]  dt_addr_tex_ent_r, dt_addr_samp_ent_r;
+	reg        dt_addr_has_samp_r;
+
+	wire [4:0] dt_tex_ent  = {dt_vs, 4'd0};
+	wire [4:0] dt_samp_ent = {dt_vs, 4'd0};
+	wire       dt_tex_addr_conflict  = addr_busy && (dt_addr_tex_ent_r == dt_tex_ent);
+	wire       dt_samp_addr_conflict = addr_busy && dt_addr_has_samp_r && (dt_addr_samp_ent_r == dt_samp_ent);
 
 	wire use_mem_desc = desc_table_mode || !legacy_desc_wr;
 	wire dt_need_samp = (tx_op[1:0] != 2'd2) && (tx_op[1:0] != 2'd3);
@@ -919,6 +927,10 @@ module atg_tu #(
 			dt_st_idx_r   <= {dt_slot0_base[9:4], (DT_HAS_YCBCR != 0) ? 4'd4 : 4'd0};
 			dt_st_wdata_r <= (DT_HAS_YCBCR != 0) ? dt_word_samp : dt_tex_raw[31:0];
 		end
+		DT_SAMP_WR_WAIT: begin
+			dt_st_idx_r   <= {dt_slot0_base[9:4], 4'd4};
+			dt_st_wdata_r <= dt_word_samp;
+		end
 		DT_SAMP_WR: begin
 			dt_st_idx_r   <= {dt_slot0_base[9:4], 4'd5};
 			dt_st_wdata_r <= dt_word_lod;
@@ -1058,6 +1070,9 @@ module atg_tu #(
 			dt_samp_cs    <= 1'b0;
 			dt_tex_idx    <= 16'd0;
 			dt_samp_idx   <= 16'd0;
+			dt_addr_tex_ent_r  <= 5'd0;
+			dt_addr_samp_ent_r <= 5'd0;
+			dt_addr_has_samp_r <= 1'b0;
 			dt_fault      <= 1'b0;
 			dt_bad_a_r    <= 1'b0;
 			dt_bad_b_r    <= 1'b0;
@@ -1169,6 +1184,11 @@ module atg_tu #(
 			if (desc_inval || inv) begin
 				dt_tex_valid   <= 1'b0;
 				dt_samp_valid  <= 1'b0;
+			end
+			if (addr_tx_valid && addr_tx_ready) begin
+				dt_addr_tex_ent_r  <= (dt_st == DT_ISSUE) ? dt_tex_ent : {tx_vs, tx_slot[3:0]};
+				dt_addr_samp_ent_r <= (dt_st == DT_ISSUE) ? dt_samp_ent : {tx_vs, tx_samp_slot[3:0]};
+				dt_addr_has_samp_r <= (dt_st == DT_ISSUE) ? dt_op_need_samp : dt_need_samp;
 			end
 
 			case (dt_st)
@@ -1365,14 +1385,18 @@ module atg_tu #(
 					dt_wr_cnt       <= 3'd0;
 					if (dt_tex_raw[214]) begin
 						/* TEXEL_BUFFER: skip mip-chain accumulation */
-						dt_st <= DT_TEX_WR;
+						if (dt_tex_addr_conflict) begin
+							dt_st <= DT_TEX_WR_WAIT;
+						end else begin
+							dt_st <= DT_TEX_WR;
 `ifdef SYNTH_KINTEX_ULTRASCALE
-						dt_st_we_r    <= 1'b1;
+							dt_st_we_r    <= 1'b1;
 `ifndef SYNTHESIS
-						dt_st_idx_sh   <= {dt_slot0_base[9:4], 4'd0};
-						dt_st_wdata_sh <= dt_tex_raw[31:0];
+							dt_st_idx_sh   <= {dt_slot0_base[9:4], 4'd0};
+							dt_st_wdata_sh <= dt_tex_raw[31:0];
 `endif
 `endif
+						end
 					end else begin
 						dt_st <= DT_MIP_SUM;
 					end
@@ -1492,14 +1516,18 @@ module atg_tu #(
 								dt_st <= DT_NULL;
 							end else if ((DT_HAS_TOTAL == 0) || dt_mip_acc_next_r_w[32] || (dt_tex_raw[111:96] <= 16'd1)) begin
 								/* layers == 1 and <= 2^32 bytes: skip total-bytes multiply */
-								dt_st <= DT_TEX_WR;
+								if (dt_tex_addr_conflict) begin
+									dt_st <= DT_TEX_WR_WAIT;
+								end else begin
+									dt_st <= DT_TEX_WR;
 `ifdef SYNTH_KINTEX_ULTRASCALE
-								dt_st_we_r    <= 1'b1;
+									dt_st_we_r    <= 1'b1;
 `ifndef SYNTHESIS
-								dt_st_idx_sh   <= {dt_slot0_base[9:4], 4'd0};
-								dt_st_wdata_sh <= dt_tex_raw[31:0];
+									dt_st_idx_sh   <= {dt_slot0_base[9:4], 4'd0};
+									dt_st_wdata_sh <= dt_tex_raw[31:0];
 `endif
 `endif
+								end
 							end else begin
 								/* Check eff_slice_pitch * layers <= 2^32 bytes */
 								dt_mip_row_eff_r <= (dt_tex_raw[191:160] != 32'd0) ?
@@ -1534,14 +1562,18 @@ module atg_tu #(
 							dt_st <= DT_NULL;
 						end else begin
 							if ((DT_HAS_MIP == 0) || (dt_mip_idx_p1_w >= dt_tex_raw[123:120]) || (dt_tex_raw[123:120] == 4'd0)) begin
-								dt_st <= DT_TEX_WR;
+								if (dt_tex_addr_conflict) begin
+									dt_st <= DT_TEX_WR_WAIT;
+								end else begin
+									dt_st <= DT_TEX_WR;
 `ifdef SYNTH_KINTEX_ULTRASCALE
-								dt_st_we_r    <= 1'b1;
+									dt_st_we_r    <= 1'b1;
 `ifndef SYNTHESIS
-								dt_st_idx_sh   <= {dt_slot0_base[9:4], 4'd0};
-								dt_st_wdata_sh <= dt_tex_raw[31:0];
+									dt_st_idx_sh   <= {dt_slot0_base[9:4], 4'd0};
+									dt_st_wdata_sh <= dt_tex_raw[31:0];
 `endif
 `endif
+								end
 							end else begin
 								dt_st <= DT_MIP_SUM;
 							end
@@ -1559,6 +1591,8 @@ module atg_tu #(
 `endif
 							dt_tex_valid <= 1'b0;
 							dt_st <= DT_NULL;
+						end else if (dt_tex_addr_conflict) begin
+							dt_st <= DT_TEX_WR_WAIT;
 						end else begin
 							dt_st <= DT_TEX_WR;
 `ifdef SYNTH_KINTEX_ULTRASCALE
@@ -1574,6 +1608,18 @@ module atg_tu #(
 					dt_st <= DT_IDLE;
 `ifdef SYNTH_KINTEX_ULTRASCALE
 					dt_st_idle_r <= 1'b1;
+`endif
+				end
+			end
+			DT_TEX_WR_WAIT: begin
+				if (!addr_busy) begin
+					dt_st <= DT_TEX_WR;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+					dt_st_we_r    <= 1'b1;
+`ifndef SYNTHESIS
+					dt_st_idx_sh   <= {dt_slot0_base[9:4], 4'd0};
+					dt_st_wdata_sh <= dt_tex_raw[31:0];
+`endif
 `endif
 				end
 			end
@@ -1669,14 +1715,18 @@ module atg_tu #(
 						dt_samp_cs    <= dt_cs;
 						dt_samp_idx   <= dt_samp;
 						dt_wr_cnt     <= 3'd0;
-						dt_st         <= DT_SAMP_WR;
+						if (dt_samp_addr_conflict) begin
+							dt_st <= DT_SAMP_WR_WAIT;
+						end else begin
+							dt_st <= DT_SAMP_WR;
 `ifdef SYNTH_KINTEX_ULTRASCALE
-						dt_st_we_r    <= 1'b1;
+							dt_st_we_r    <= 1'b1;
 `ifndef SYNTHESIS
-						dt_st_idx_sh   <= {dt_slot0_base[9:4], 4'd4};
-						dt_st_wdata_sh <= dt_word_samp_from_rsp;
+							dt_st_idx_sh   <= {dt_slot0_base[9:4], 4'd4};
+							dt_st_wdata_sh <= dt_word_samp_from_rsp;
 `endif
 `endif
+						end
 					end
 				end
 			end
@@ -1723,14 +1773,18 @@ module atg_tu #(
 						end else begin
 							dt_samp_valid  <= 1'b1;
 							dt_wr_cnt      <= 3'd0;
-							dt_st          <= DT_SAMP_WR;
+							if (dt_samp_addr_conflict) begin
+								dt_st <= DT_SAMP_WR_WAIT;
+							end else begin
+								dt_st <= DT_SAMP_WR;
 `ifdef SYNTH_KINTEX_ULTRASCALE
-							dt_st_we_r     <= 1'b1;
+								dt_st_we_r     <= 1'b1;
 `ifndef SYNTHESIS
-							dt_st_idx_sh   <= {dt_slot0_base[9:4], 4'd4};
-							dt_st_wdata_sh <= dt_word_samp;
+								dt_st_idx_sh   <= {dt_slot0_base[9:4], 4'd4};
+								dt_st_wdata_sh <= dt_word_samp;
 `endif
 `endif
+							end
 						end
 					end
 				end
@@ -1739,6 +1793,18 @@ module atg_tu #(
 `ifdef SYNTH_KINTEX_ULTRASCALE
 				dt_st_idle_r <= 1'b1;
 `endif
+			end
+			DT_SAMP_WR_WAIT: begin
+				if (!addr_busy) begin
+					dt_st <= DT_SAMP_WR;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+					dt_st_we_r     <= 1'b1;
+`ifndef SYNTHESIS
+					dt_st_idx_sh   <= {dt_slot0_base[9:4], 4'd4};
+					dt_st_wdata_sh <= dt_word_samp;
+`endif
+`endif
+				end
 			end
 			DT_SAMP_WR: begin
 				if (dt_wr_cnt == 3'd1) begin
