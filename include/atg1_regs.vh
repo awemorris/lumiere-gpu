@@ -84,7 +84,6 @@ localparam [8:0] GHCI_S_TU = 9'h090;	/* 16 slots of 16 words */
 localparam [9:0] GHCI_S_TU_VS = 10'h200;	/* CAPS[30]: the vertex stage's 16 slots */
 localparam [9:0] GHCI_S_END = 10'h300;	/* CAPS[30]: STATE has 0x000-0x2FF */
 localparam [8:0] GHCI_S_PROG = 9'h190;
-localparam [8:0] GHCI_S_SA = 9'h1B0;	/* reserved */
 
 /* Extended ROP for MRT 8 attachments (0x1B0-0x1BF, CAPS[30]). */
 localparam [8:0] GHCI_S_RT_EXT = 9'h1B0;

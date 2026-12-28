@@ -110,7 +110,6 @@ module atg_cp_ctl_tb;
 		.C_TU(3),
 		.C_ROP(4),
 		.C_ATOM(5),
-		.C_SA(6),
 		.C_SU(7),
 		.DC_CLIENT(8'hFF)
 	) dut_nocpu (

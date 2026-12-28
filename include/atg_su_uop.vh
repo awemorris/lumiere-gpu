@@ -37,8 +37,6 @@ localparam ATG_UOP_USE3 = 97;	/* rs3 is read */
 localparam ATG_UOP_WRD = 98;	/* rd is written */
 localparam ATG_UOP_PAIR = 99;	/* rs1 and rs1+1 are read (texl/texb/texf) */
 localparam ATG_UOP_ILL = 100;	/* ISA fault (FAULT kind 1) */
-localparam ATG_UOP_RQS = 101;	/* reserved */
-localparam ATG_UOP_RQD = 102;	/* reserved */
 localparam ATG_UOP_SIDE = 103;	/* has side effects: use the side-effect lane mask */
 localparam ATG_UOP_SAMP_SLOT = 104; /* [109:104] sampler slot ({w1[30],w1[16],w1[9:6]}) for tex (A36) */
 localparam ATG_UOP_TEX_HI = 110;    /* [111:110] texture slot high bits w1[15:14] (A36) */
@@ -60,7 +58,6 @@ localparam [3:0] ATG_UNIT_LDA = 4'd11;	/* lda */
 localparam [3:0] ATG_UNIT_LANE = 4'd12;	/* qd shfl vote ballot */
 localparam [3:0] ATG_UNIT_EXEC = 4'd13;	/* branches, exec.*, kill, end, bar */
 localparam [3:0] ATG_UNIT_CTL = 4'd14;	/* wait (held by atg_su_sb, then issued as a no-op) */
-localparam [3:0] ATG_UNIT_RQ = 4'd15;	/* reserved */
 
 /* Latency classes (ATG_UOP_CLS, design §3.4.2). */
 localparam [2:0] ATG_CLS_A = 3'd0;	/* short, fixed pipeline */
@@ -203,6 +200,5 @@ localparam [7:0] ATG_EXEC_KILL = 8'd12;
 localparam [7:0] ATG_EXEC_END = 8'd13;
 localparam [7:0] ATG_EXEC_BAR = 8'd14;
 localparam [7:0] ATG_CTL_WAIT = 8'd0;	/* imm[3:0] cm, [7:4] ct, [11:8] cx */
-localparam [7:0] ATG_RQ_SACTL = 8'd0;
 
 /* verilator lint_on UNUSEDPARAM */

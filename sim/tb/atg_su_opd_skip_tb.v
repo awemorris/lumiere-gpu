@@ -15,7 +15,7 @@
  *   basic_skip        beat-by-beat x_grp, x_last, x_mask across EXEC masks
  *                     (incl. all-zero -> 1 beat grp 0, partial cov/kill)
  *   guards            EXEC, subgroup (shfl/vote/ballot vs qd), mesh exp vs
- *                     normal exp, RQ / RQS / RQD
+ *                     normal exp
  *   lid_special       special operands 109..111 (lidx/lidy/lidz)
  *   sd64              sd64_s0 (PAIR=0) and sd64_a64 (PAIR=1)
  *   tex_rmode         tex R-mode (normal, wide, texsz)
@@ -67,7 +67,7 @@ module atg_su_opd_skip_tb;
 	wire [WARP_W-1:0] a_q_warp, q_warp;
 	wire [WARP_W*4-1:0] a_q_warp_rep;
 	reg [159:0] w_info [0:NWARPS-1];
-	reg [31:0] q_ext_r = 32'd0;
+	reg [47:0] q_ext_r = 48'd0;
 	wire [31:0] q_exec, q_killed;
 	wire [NWARPS*GRP_W-1:0] exec_last_grp;
 	wire [NWARPS-1:0] exec_pend;
@@ -83,7 +83,7 @@ module atg_su_opd_skip_tb;
 	wire [DW-1:0] x_a, x_b, x_c;
 	wire [2*NPHYS-1:0] x_mask;
 	wire [31:0] x_info;
-	wire cr_en, rq_pop;
+	wire cr_en;
 	wire [14:0] cr_idx;
 
 	/* atg_su_exec init port */
@@ -96,7 +96,7 @@ module atg_su_opd_skip_tb;
 		.NPHYS(NPHYS), .WARP_W(WARP_W), .NWARPS(NWARPS), .GRP_W(GRP_W),
 		.SBE_W(SBE_W), .UOP_W(UOP_W), .WARP_BASE(0), .REG_IO(1), .SKIP_EMPTY(1)
 	) dut (
-		.clk(clk), .rst_n(rst_n),
+		.clk(clk), .rst_n(rst_n), .sess_abort(1'b0), .view_idx(5'd0),
 		.i_valid(i_valid), .i_ready(i_ready), .i_warp(i_warp),
 		.i_pc(i_pc), .i_uop(i_uop), .i_sbe(i_sbe),
 		.r_en(r_en), .r_en_rep(r_en_rep), .r_warp(r_warp), .r_grp(r_grp), .r_regs(r_regs),
@@ -106,7 +106,6 @@ module atg_su_opd_skip_tb;
 		.q_info(w_info[a_q_warp]), .q_ext(q_ext_r),
 		.q_exec(q_exec), .q_killed(q_killed),
 		.exec_last_grp(exec_last_grp), .exec_pend(exec_pend),
-		.rq_pop(rq_pop), .rq_data({DW{1'b0}}),
 		.x_valid(x_valid), .x_warp(x_warp), .x_grp(x_grp), .x_last(x_last),
 		.x_sbe(x_sbe), .x_pc(x_pc), .x_uop(x_uop), .x_uop_pt(x_uop_pt),
 		.x_uop_rep(x_uop_rep), .x_a(x_a), .x_b(x_b), .x_c(x_c),
@@ -131,7 +130,7 @@ module atg_su_opd_skip_tb;
 		.NPHYS(NPHYS), .NWARPS(NWARPS), .WARP_W(WARP_W), .GRP_W(GRP_W),
 		.SBE_W(SBE_W), .UOP_W(UOP_W), .SHORT_LAT(6)
 	) u_exec (
-		.clk(clk), .rst_n(rst_n),
+		.clk(clk), .rst_n(rst_n), .sess_abort(1'b0),
 		.x_valid(x_valid), .x_warp(x_warp), .x_grp(x_grp), .x_last(x_last),
 		.x_sbe(x_sbe), .x_pc(x_pc), .x_uop(x_uop),
 		.x_a(x_a), .x_b(x_b), .x_c(x_c), .x_mask(x_mask), .x_info(x_info),
@@ -140,7 +139,8 @@ module atg_su_opd_skip_tb;
 		.wc_valid(), .wc_warp(), .wc_op(), .wc_pc(),
 		.q_warp(q_warp), .q_exec(q_exec), .q_killed(q_killed),
 		.exec_last_grp(exec_last_grp), .exec_pend(exec_pend),
-		.init_valid(init_valid), .init_warp(init_warp), .init_mask(init_mask)
+		.init_valid(init_valid), .init_warp(init_warp), .init_mask(init_mask),
+		.fl_init_valid(1'b0), .fl_init_warp({WARP_W{1'b0}}), .fl_init_mask(32'd0)
 	);
 
 	/* Second instance: SKIP_EMPTY=0 sanity check */
@@ -153,17 +153,16 @@ module atg_su_opd_skip_tb;
 		.NPHYS(NPHYS), .WARP_W(WARP_W), .NWARPS(NWARPS), .GRP_W(GRP_W),
 		.SBE_W(SBE_W), .UOP_W(UOP_W), .WARP_BASE(0), .REG_IO(1), .SKIP_EMPTY(0)
 	) dut_noskip (
-		.clk(clk), .rst_n(rst_n),
+		.clk(clk), .rst_n(rst_n), .sess_abort(1'b0), .view_idx(5'd0),
 		.i_valid(i0_valid), .i_ready(i0_ready), .i_warp(i_warp),
 		.i_pc(i_pc), .i_uop(i_uop), .i_sbe(i_sbe),
 		.r_en(), .r_en_rep(), .r_warp(), .r_grp(), .r_regs(),
 		.r_data({(2*DW){1'b0}}),
 		.cr_en(), .cr_idx(), .cr_data(96'd0),
 		.a_q_warp(), .a_q_warp_rep(), .q_warp(),
-		.q_info(w_info[0]), .q_ext(32'd0),
+		.q_info(w_info[0]), .q_ext(48'd0),
 		.q_exec(32'h0000_000F), .q_killed(32'd0),
 		.exec_last_grp({NWARPS{3'd0}}), .exec_pend({NWARPS{1'b0}}),
-		.rq_pop(), .rq_data({DW{1'b0}}),
 		.x_valid(x0_valid), .x_warp(x0_warp), .x_grp(x0_grp), .x_last(x0_last),
 		.x_sbe(), .x_pc(), .x_uop(), .x_uop_pt(), .x_uop_rep(),
 		.x_a(), .x_b(), .x_c(), .x_mask(x0_mask), .x_info(),
@@ -209,14 +208,12 @@ module atg_su_opd_skip_tb;
 		input pair;
 		input [4:0] sub;
 		input [31:0] imm;
-		input rqs;
-		input rqd;
 		reg [UOP_W-1:0] u;
 		begin
 			u = {UOP_W{1'b0}};
 			u[ATG_UOP_UNIT +: 4] = unit;
 			u[ATG_UOP_OP +: 8]   = op;
-			u[ATG_UOP_RD +: 7]   = rqd ? 7'd63 : 7'd2;
+			u[ATG_UOP_RD +: 7]   = 7'd2;
 			u[ATG_UOP_RS1 +: 7]  = rs1;
 			u[ATG_UOP_RS2 +: 7]  = rs2;
 			u[ATG_UOP_RS3 +: 7]  = rs3;
@@ -226,8 +223,6 @@ module atg_su_opd_skip_tb;
 			u[ATG_UOP_USE2]      = 1'b1;
 			u[ATG_UOP_USE3]      = use3;
 			u[ATG_UOP_PAIR]      = pair;
-			u[ATG_UOP_RQS]       = rqs;
-			u[ATG_UOP_RQD]       = rqd;
 			u[ATG_UOP_SAMP_SLOT +: 6] = 6'd3;
 			mk_uop = u;
 		end
@@ -387,9 +382,9 @@ module atg_su_opd_skip_tb;
 		rst_n = 1'b1;
 		repeat (4) @(negedge clk);
 
-		u_alu = mk_uop(ATG_UNIT_ALU, {3'd0, ATG_ALU_ADD}, 7'd3, 7'd4, 7'd0, 1'b0, 1'b0, 5'd0, 32'd0, 1'b0, 1'b0);
-		u_exec_set = mk_uop(ATG_UNIT_EXEC, ATG_EXEC_SET, 7'd1, 7'd0, 7'd0, 1'b0, 1'b0, 5'd0, 32'd0, 1'b0, 1'b0);
-		u_kill = mk_uop(ATG_UNIT_EXEC, ATG_EXEC_KILL, 7'd1, 7'd0, 7'd0, 1'b0, 1'b0, 5'd0, 32'd0, 1'b0, 1'b0);
+		u_alu = mk_uop(ATG_UNIT_ALU, {3'd0, ATG_ALU_ADD}, 7'd3, 7'd4, 7'd0, 1'b0, 1'b0, 5'd0, 32'd0);
+		u_exec_set = mk_uop(ATG_UNIT_EXEC, ATG_EXEC_SET, 7'd1, 7'd0, 7'd0, 1'b0, 1'b0, 5'd0, 32'd0);
+		u_kill = mk_uop(ATG_UNIT_EXEC, ATG_EXEC_KILL, 7'd1, 7'd0, 7'd0, 1'b0, 1'b0, 5'd0, 32'd0);
 
 		/* ------------------------------------------------------------
 		 * Case 1: basic_skip (beat-by-beat x_grp, x_last, x_mask)
@@ -434,38 +429,29 @@ module atg_su_opd_skip_tb;
 		 * ------------------------------------------------------------ */
 		e_before = errs;
 		init_warp_exec(2'd0, 32'h0000_000F, 32'hFFFF_FFFF);
-		issue_and_wait(2'd0, 16'h0020, mk_uop(ATG_UNIT_EXEC, ATG_EXEC_BANY, 7'd3, 7'd0, 7'd0, 1'b0, 1'b0, 5'd0, 32'd0, 1'b0, 1'b0));
+		issue_and_wait(2'd0, 16'h0020, mk_uop(ATG_UNIT_EXEC, ATG_EXEC_BANY, 7'd3, 7'd0, 7'd0, 1'b0, 1'b0, 5'd0, 32'd0));
 		check_beats("guard_exec", 2'd0, 8, 1, 32'h0000_000F, 32'hFFFF_FFFF, 32'd0);
 
-		issue_and_wait(2'd0, 16'h0021, mk_uop(ATG_UNIT_LANE, ATG_LANE_SHFL, 7'd3, 7'd4, 7'd0, 1'b0, 1'b0, 5'd0, 32'd0, 1'b0, 1'b0));
+		issue_and_wait(2'd0, 16'h0021, mk_uop(ATG_UNIT_LANE, ATG_LANE_SHFL, 7'd3, 7'd4, 7'd0, 1'b0, 1'b0, 5'd0, 32'd0));
 		check_beats("guard_shfl", 2'd0, 8, 1, 32'h0000_000F, 32'hFFFF_FFFF, 32'd0);
 
-		issue_and_wait(2'd0, 16'h0022, mk_uop(ATG_UNIT_LANE, ATG_LANE_VOTE, 7'd3, 7'd0, 7'd0, 1'b0, 1'b0, 5'd0, 32'd0, 1'b0, 1'b0));
+		issue_and_wait(2'd0, 16'h0022, mk_uop(ATG_UNIT_LANE, ATG_LANE_VOTE, 7'd3, 7'd0, 7'd0, 1'b0, 1'b0, 5'd0, 32'd0));
 		check_beats("guard_vote", 2'd0, 8, 1, 32'h0000_000F, 32'hFFFF_FFFF, 32'd0);
 
-		issue_and_wait(2'd0, 16'h0023, mk_uop(ATG_UNIT_LANE, ATG_LANE_BALLOT, 7'd3, 7'd0, 7'd0, 1'b0, 1'b0, 5'd0, 32'd0, 1'b0, 1'b0));
+		issue_and_wait(2'd0, 16'h0023, mk_uop(ATG_UNIT_LANE, ATG_LANE_BALLOT, 7'd3, 7'd0, 7'd0, 1'b0, 1'b0, 5'd0, 32'd0));
 		check_beats("guard_ballot", 2'd0, 8, 1, 32'h0000_000F, 32'hFFFF_FFFF, 32'd0);
 
 		/* qd is unguarded -> skips to 1 beat */
-		issue_and_wait(2'd0, 16'h0024, mk_uop(ATG_UNIT_LANE, ATG_LANE_QD, 7'd3, 7'd0, 7'd0, 1'b0, 1'b0, 5'd0, 32'd0, 1'b0, 1'b0));
+		issue_and_wait(2'd0, 16'h0024, mk_uop(ATG_UNIT_LANE, ATG_LANE_QD, 7'd3, 7'd0, 7'd0, 1'b0, 1'b0, 5'd0, 32'd0));
 		check_beats("unguard_qd", 2'd0, 1, 1, 32'h0000_000F, 32'hFFFF_FFFF, 32'd0);
 
 		/* mesh export (imm[9]=1) guarded -> 8 beats; normal export (imm[9]=0) -> 1 beat */
-		issue_and_wait(2'd0, 16'h0025, mk_uop(ATG_UNIT_EXP, ATG_EXP_EXP, 7'd3, 7'd4, 7'd0, 1'b0, 1'b0, 5'd0, 32'h0000_0200, 1'b0, 1'b0));
+		issue_and_wait(2'd0, 16'h0025, mk_uop(ATG_UNIT_EXP, ATG_EXP_EXP, 7'd3, 7'd4, 7'd0, 1'b0, 1'b0, 5'd0, 32'h0000_0200));
 		check_beats("guard_mesh_exp", 2'd0, 8, 1, 32'h0000_000F, 32'hFFFF_FFFF, 32'd0);
 
-		issue_and_wait(2'd0, 16'h0026, mk_uop(ATG_UNIT_EXP, ATG_EXP_EXP, 7'd3, 7'd4, 7'd0, 1'b0, 1'b0, 5'd0, 32'h0000_0000, 1'b0, 1'b0));
+		issue_and_wait(2'd0, 16'h0026, mk_uop(ATG_UNIT_EXP, ATG_EXP_EXP, 7'd3, 7'd4, 7'd0, 1'b0, 1'b0, 5'd0, 32'h0000_0000));
 		check_beats("unguard_exp", 2'd0, 1, 1, 32'h0000_000F, 32'hFFFF_FFFF, 32'd0);
 
-		/* RQ / RQS / RQD guarded -> 8 beats */
-		issue_and_wait(2'd0, 16'h0027, mk_uop(ATG_UNIT_RQ, ATG_RQ_SACTL, 7'd3, 7'd0, 7'd0, 1'b0, 1'b0, 5'd0, 32'd0, 1'b0, 1'b0));
-		check_beats("guard_rq", 2'd0, 8, 1, 32'h0000_000F, 32'hFFFF_FFFF, 32'd0);
-
-		issue_and_wait(2'd0, 16'h0028, mk_uop(ATG_UNIT_ALU, {3'd0, ATG_ALU_ADD}, 7'd63, 7'd4, 7'd0, 1'b0, 1'b0, 5'd0, 32'd0, 1'b1, 1'b0));
-		check_beats("guard_rqs", 2'd0, 8, 1, 32'h0000_000F, 32'hFFFF_FFFF, 32'd0);
-
-		issue_and_wait(2'd0, 16'h0029, mk_uop(ATG_UNIT_ALU, {3'd0, ATG_ALU_ADD}, 7'd3, 7'd4, 7'd0, 1'b0, 1'b0, 5'd0, 32'd0, 1'b0, 1'b1));
-		check_beats("guard_rqd", 2'd0, 8, 1, 32'h0000_000F, 32'hFFFF_FFFF, 32'd0);
 		if (errs == e_before) $display("PASS atg_su_opd_skip.guards");
 
 		/* ------------------------------------------------------------
@@ -473,14 +459,14 @@ module atg_su_opd_skip_tb;
 		 * ------------------------------------------------------------ */
 		e_before = errs;
 		init_warp_exec(2'd0, 32'h0000_000F, 32'hFFFF_FFFF);
-		issue_and_wait(2'd0, 16'h0030, mk_uop(ATG_UNIT_ALU, {3'd0, ATG_ALU_ADD}, 7'd109, 7'd4, 7'd0, 1'b0, 1'b0, 5'd0, 32'd0, 1'b0, 1'b0));
+		issue_and_wait(2'd0, 16'h0030, mk_uop(ATG_UNIT_ALU, {3'd0, ATG_ALU_ADD}, 7'd109, 7'd4, 7'd0, 1'b0, 1'b0, 5'd0, 32'd0));
 		check_beats("lid109_g0", 2'd0, 1, 1, 32'h0000_000F, 32'hFFFF_FFFF, 32'd0);
 
 		init_warp_exec(2'd0, 32'h0000_00FF, 32'hFFFF_FFFF);
-		issue_and_wait(2'd0, 16'h0031, mk_uop(ATG_UNIT_ALU, {3'd0, ATG_ALU_ADD}, 7'd3, 7'd110, 7'd0, 1'b0, 1'b0, 5'd0, 32'd0, 1'b0, 1'b0));
+		issue_and_wait(2'd0, 16'h0031, mk_uop(ATG_UNIT_ALU, {3'd0, ATG_ALU_ADD}, 7'd3, 7'd110, 7'd0, 1'b0, 1'b0, 5'd0, 32'd0));
 		check_beats("lid110_g1", 2'd0, 2, 1, 32'h0000_00FF, 32'hFFFF_FFFF, 32'd0);
 
-		issue_and_wait(2'd0, 16'h0032, mk_uop(ATG_UNIT_ALU, {3'd0, ATG_ALU_SEL}, 7'd3, 7'd4, 7'd111, 1'b1, 1'b0, 5'd0, 32'd0, 1'b0, 1'b0));
+		issue_and_wait(2'd0, 16'h0032, mk_uop(ATG_UNIT_ALU, {3'd0, ATG_ALU_SEL}, 7'd3, 7'd4, 7'd111, 1'b1, 1'b0, 5'd0, 32'd0));
 		check_beats("lid111_use3_g1", 2'd0, 2, 1, 32'h0000_00FF, 32'hFFFF_FFFF, 32'd0);
 		if (cap_n == 2) begin : chk_lid111_ab
 			integer ln;
@@ -506,17 +492,17 @@ module atg_su_opd_skip_tb;
 		 * ------------------------------------------------------------ */
 		e_before = errs;
 		init_warp_exec(2'd0, 32'h0000_000F, 32'hFFFF_FFFF);
-		issue_and_wait(2'd0, 16'h0040, mk_uop(ATG_UNIT_LSU, ATG_LSU_SD64, 7'd3, 7'd4, 7'd0, 1'b0, 1'b0, 5'd0, 32'd0, 1'b0, 1'b0));
+		issue_and_wait(2'd0, 16'h0040, mk_uop(ATG_UNIT_LSU, ATG_LSU_SD64, 7'd3, 7'd4, 7'd0, 1'b0, 1'b0, 5'd0, 32'd0));
 		check_beats("sd64_s0_g0", 2'd0, 1, 1, 32'h0000_000F, 32'hFFFF_FFFF, 32'd0);
 
-		issue_and_wait(2'd0, 16'h0041, mk_uop(ATG_UNIT_LSU, ATG_LSU_SD64, 7'd3, 7'd4, 7'd0, 1'b0, 1'b1, 5'd0, 32'd0, 1'b0, 1'b0));
+		issue_and_wait(2'd0, 16'h0041, mk_uop(ATG_UNIT_LSU, ATG_LSU_SD64, 7'd3, 7'd4, 7'd0, 1'b0, 1'b1, 5'd0, 32'd0));
 		check_beats("sd64_a64_g0", 2'd0, 1, 2, 32'h0000_000F, 32'hFFFF_FFFF, 32'd0);
 
 		init_warp_exec(2'd0, 32'h0000_00FF, 32'hFFFF_FFFF);
-		issue_and_wait(2'd0, 16'h0042, mk_uop(ATG_UNIT_LSU, ATG_LSU_SD64, 7'd3, 7'd4, 7'd0, 1'b0, 1'b0, 5'd0, 32'd0, 1'b0, 1'b0));
+		issue_and_wait(2'd0, 16'h0042, mk_uop(ATG_UNIT_LSU, ATG_LSU_SD64, 7'd3, 7'd4, 7'd0, 1'b0, 1'b0, 5'd0, 32'd0));
 		check_beats("sd64_s0_g1", 2'd0, 2, 1, 32'h0000_00FF, 32'hFFFF_FFFF, 32'd0);
 
-		issue_and_wait(2'd0, 16'h0043, mk_uop(ATG_UNIT_LSU, ATG_LSU_SD64, 7'd3, 7'd4, 7'd0, 1'b0, 1'b1, 5'd0, 32'd0, 1'b0, 1'b0));
+		issue_and_wait(2'd0, 16'h0043, mk_uop(ATG_UNIT_LSU, ATG_LSU_SD64, 7'd3, 7'd4, 7'd0, 1'b0, 1'b1, 5'd0, 32'd0));
 		check_beats("sd64_a64_g1", 2'd0, 2, 2, 32'h0000_00FF, 32'hFFFF_FFFF, 32'd0);
 		if (errs == e_before) $display("PASS atg_su_opd_skip.sd64");
 
@@ -525,20 +511,20 @@ module atg_su_opd_skip_tb;
 		 * ------------------------------------------------------------ */
 		e_before = errs;
 		init_warp_exec(2'd0, 32'h0000_000F, 32'hFFFF_FFFF);
-		issue_and_wait(2'd0, 16'h0050, mk_uop(ATG_UNIT_TEX, ATG_TEX_TEXL, 7'd3, 7'd4, 7'd0, 1'b0, 1'b0, 5'b10001, 32'd0, 1'b0, 1'b0));
+		issue_and_wait(2'd0, 16'h0050, mk_uop(ATG_UNIT_TEX, ATG_TEX_TEXL, 7'd3, 7'd4, 7'd0, 1'b0, 1'b0, 5'b10001, 32'd0));
 		check_beats("tex_rmode_g0", 2'd0, 1, 2, 32'h0000_000F, 32'hFFFF_FFFF, 32'd0);
 
-		issue_and_wait(2'd0, 16'h0051, mk_uop(ATG_UNIT_TEX, ATG_TEX_TEXB, 7'd3, 7'd4, 7'd5, 1'b1, 1'b1, 5'b10001, 32'd0, 1'b0, 1'b0));
+		issue_and_wait(2'd0, 16'h0051, mk_uop(ATG_UNIT_TEX, ATG_TEX_TEXB, 7'd3, 7'd4, 7'd5, 1'b1, 1'b1, 5'b10001, 32'd0));
 		check_beats("tex_rmode_wide_g0", 2'd0, 1, 4, 32'h0000_000F, 32'hFFFF_FFFF, 32'd0);
 
-		issue_and_wait(2'd0, 16'h0052, mk_uop(ATG_UNIT_TEX, ATG_TEX_TEXSZ, 7'd3, 7'd4, 7'd0, 1'b0, 1'b0, 5'b10001, 32'd0, 1'b0, 1'b0));
+		issue_and_wait(2'd0, 16'h0052, mk_uop(ATG_UNIT_TEX, ATG_TEX_TEXSZ, 7'd3, 7'd4, 7'd0, 1'b0, 1'b0, 5'b10001, 32'd0));
 		check_beats("texsz_rmode_g0", 2'd0, 1, 1, 32'h0000_000F, 32'hFFFF_FFFF, 32'd0);
 
 		init_warp_exec(2'd0, 32'h0000_00FF, 32'hFFFF_FFFF);
-		issue_and_wait(2'd0, 16'h0053, mk_uop(ATG_UNIT_TEX, ATG_TEX_TEXL, 7'd3, 7'd4, 7'd0, 1'b0, 1'b0, 5'b10001, 32'd0, 1'b0, 1'b0));
+		issue_and_wait(2'd0, 16'h0053, mk_uop(ATG_UNIT_TEX, ATG_TEX_TEXL, 7'd3, 7'd4, 7'd0, 1'b0, 1'b0, 5'b10001, 32'd0));
 		check_beats("tex_rmode_g1", 2'd0, 2, 2, 32'h0000_00FF, 32'hFFFF_FFFF, 32'd0);
 
-		issue_and_wait(2'd0, 16'h0054, mk_uop(ATG_UNIT_TEX, ATG_TEX_TEXB, 7'd3, 7'd4, 7'd5, 1'b1, 1'b1, 5'b10001, 32'd0, 1'b0, 1'b0));
+		issue_and_wait(2'd0, 16'h0054, mk_uop(ATG_UNIT_TEX, ATG_TEX_TEXB, 7'd3, 7'd4, 7'd5, 1'b1, 1'b1, 5'b10001, 32'd0));
 		check_beats("tex_rmode_wide_g1", 2'd0, 2, 4, 32'h0000_00FF, 32'hFFFF_FFFF, 32'd0);
 		if (errs == e_before) $display("PASS atg_su_opd_skip.tex_rmode");
 
@@ -798,17 +784,17 @@ module atg_su_opd_skip_tb;
 			if (k == 0) begin
 				/* lidz (111) with wg_x=4, wg_y=7: lanes 0..27 -> 0, lanes 28..31 (grp 7) -> 1 */
 				q_ext_r = {16'd0, 8'd7, 8'd4};
-				u_exec_set_lid = mk_uop(ATG_UNIT_EXEC, ATG_EXEC_SET, 7'd111, 7'd0, 7'd0, 1'b0, 1'b0, 5'd0, 32'd0, 1'b0, 1'b0);
+				u_exec_set_lid = mk_uop(ATG_UNIT_EXEC, ATG_EXEC_SET, 7'd111, 7'd0, 7'd0, 1'b0, 1'b0, 5'd0, 32'd0);
 				rf_mask_r1[0] = 32'd0;
 			end else if (k == 1) begin
 				/* lidy (110) with wg_x=28, wg_y=2: lanes 0..27 -> 0, lanes 28..31 (grp 7) -> 1 */
 				q_ext_r = {16'd0, 8'd2, 8'd28};
-				u_exec_set_lid = mk_uop(ATG_UNIT_EXEC, ATG_EXEC_SET, 7'd110, 7'd0, 7'd0, 1'b0, 1'b0, 5'd0, 32'd0, 1'b0, 1'b0);
+				u_exec_set_lid = mk_uop(ATG_UNIT_EXEC, ATG_EXEC_SET, 7'd110, 7'd0, 7'd0, 1'b0, 1'b0, 5'd0, 32'd0);
 				rf_mask_r1[0] = 32'd0;
 			end else begin
 				/* lidx (109) in rs2 triggers a_uses_lid_w; rs1=r1 sets grp 7 only */
 				q_ext_r = {16'd0, 8'd1, 8'd32};
-				u_exec_set_lid = mk_uop(ATG_UNIT_EXEC, ATG_EXEC_SET, 7'd1, 7'd109, 7'd0, 1'b0, 1'b0, 5'd0, 32'd0, 1'b0, 1'b0);
+				u_exec_set_lid = mk_uop(ATG_UNIT_EXEC, ATG_EXEC_SET, 7'd1, 7'd109, 7'd0, 1'b0, 1'b0, 5'd0, 32'd0);
 				rf_mask_r1[0] = 32'h8000_0000;
 			end
 			need_g = 7;

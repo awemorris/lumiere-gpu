@@ -113,7 +113,6 @@ extern "C" {
 #define GHCI_S_ROP 0x070u
 #define GHCI_S_TU 0x090u /* 16 slots of 16 words */
 #define GHCI_S_PROG 0x190u
-#define GHCI_S_SA 0x1B0u /* reserved */
 
 /* Extended ROP for MRT 8 attachments (0x1B0-0x1BF, CAPS[30]). */
 #define GHCI_S_RT_EXT 0x1B0u
