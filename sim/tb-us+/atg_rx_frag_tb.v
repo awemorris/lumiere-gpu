@@ -156,7 +156,7 @@ module atg_rx_frag_tb;
 		if (fl_we) begin
 			ln = fl_lane;
 			rg = fl_reg;
-			if (n_we != (ln * nr + rg) || rg >= nr || n_pw != 3 * vc + 3 + (ms4 ? 4 : 0) ||
+			if (n_we != (ln * nr + rg) || rg >= nr ||
 			    fl_data !== x_reg[ln * nr + rg]) begin
 				e_warp = e_warp + 1;
 				if (e_warp < 10)
@@ -166,11 +166,12 @@ module atg_rx_frag_tb;
 			n_we = n_we + 1;
 		end
 		if (fl_go) begin
-			if (n_we != 4 * nr * x_nq || fl_mask !== (x_nq == 8 ? 32'hFFFFFFFF : (32'd1 << (4 * x_nq)) - 1) ||
+			if (n_we != 4 * nr * x_nq || n_pw != 3 * vc + 3 + (ms4 ? 4 : 0) ||
+			    fl_mask !== (x_nq == 8 ? 32'hFFFFFFFF : (32'd1 << (4 * x_nq)) - 1) ||
 			    fl_info !== {15'd0, t_tri[763], seq, x_cov}) begin
 				e_warp = e_warp + 1;
-				$display("FAIL atg_rx_frag.warps: tri %0d go: %0d writes, mask %h info %h", ntri,
-					n_we, fl_mask, fl_info);
+				$display("FAIL atg_rx_frag.warps: tri %0d go: %0d writes, %0d pw, mask %h info %h", ntri,
+					n_we, n_pw, fl_mask, fl_info);
 			end
 			granted = 1'b0;
 			nwarp = nwarp + 1;
