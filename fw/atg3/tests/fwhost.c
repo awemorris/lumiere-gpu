@@ -156,7 +156,8 @@ host_set_v11_caps(
 			GHCI_CAP2_SAMPLER_MINMAX | GHCI_CAP2_SAMPLER_YCBCR |
 			GHCI_CAP2_INLINE_UNIFORM_BLOCK | GHCI_CAP2_ZERO_INIT_WG_MEM |
 			GHCI_CAP2_MULTIVIEW | GHCI_CAP2_PROTECTED_MEMORY |
-			GHCI_CAP2_VULKAN_MEMORY_MODEL | GHCI_CAP2_SUBGROUP_SIZE_CONTROL;
+			GHCI_CAP2_VULKAN_MEMORY_MODEL | GHCI_CAP2_SUBGROUP_SIZE_CONTROL |
+			GHCI_CAP2_FILL_MODE_NON_SOLID;
 		host_caps_rom[GHCI_CAP_W_SHADER_STAGES] = GHCI_CAP_STAGE_MESH;
 		host_caps_rom[GHCI_CAP_W_TEX_LIMITS_3D] = (255u << 16) | 255u;
 		for (i = 0u; i < 0x76u; i++) {
@@ -167,6 +168,9 @@ host_set_v11_caps(
 				host_caps_rom[GHCI_CAP_W_FMT_BASE + i] =
 					(1u << 6) | (1u << 7) | (1u << 15) | (1u << 16);
 		}
+		/* Depth/stencil attachments, OPTIMAL and LINEAR. */
+		for (i = 0x70u; i <= 0x75u; i++)
+			host_caps_rom[GHCI_CAP_W_FMT_BASE + i] = (1u << 4) | (1u << 13);
 	} else {
 		host_caps_rom[GHCI_CAP_W_BLOCK_INFO] = (192u << 16) | 1u;
 		host_caps_rom[GHCI_CAP_W_EXT_CAP_FEATURE] =
@@ -185,6 +189,13 @@ host_cap_set(
 {
 	if (idx < 1024u)
 		host_caps_rom[idx] = value;
+}
+
+uint32_t
+host_cap_get(
+	uint32_t idx)
+{
+	return (idx < 1024u) ? host_caps_rom[idx] : 0u;
 }
 
 void

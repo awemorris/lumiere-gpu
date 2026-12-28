@@ -504,6 +504,7 @@ extern "C" {
 #define GHCI_CAP2_VULKAN_MEMORY_MODEL           (1u << 22)
 #define GHCI_CAP2_SUBGROUP_SIZE_CONTROL         (1u << 23)
 #define GHCI_CAP2_DISP_PROTECTED                (1u << 24)
+#define GHCI_CAP2_FILL_MODE_NON_SOLID           (1u << 25)
 
 /* 64-bit FMT2[id] extended per-format feature bits (ghci-1.1.md §3.2.5) */
 #define GHCI_FMT2_OPT_TRANSFER_SRC              (1ULL << 32)

@@ -70,6 +70,9 @@ CONFIG_ENABLE_INLINE_UNIFORM_BLOCK ?= 0
 CONFIG_ENABLE_MULTIVIEW ?= 0
 CONFIG_ENABLE_PROTECTED_MEMORY ?= 0
 CONFIG_ENABLE_VULKAN_MEMORY_MODEL ?= 0
+CONFIG_RX_ENABLE_POLYGON_MODE ?= 0
+CONFIG_FMT_ENABLE_DEPTH32F_S8 ?= 0
+CONFIG_FMT_ENABLE_STENCIL8 ?= 0
 
 # Derive SU group width (GRP_W) from physical lanes (NPHYS)
 ifeq ($(CONFIG_SU_NPHYS),32)
@@ -279,6 +282,15 @@ else
 	@echo "\`define CFG_RX_ENABLE_CPOLY 0" >> $@
 	@echo "\`endif" >> $@
 endif
+ifeq ($(CONFIG_RX_ENABLE_POLYGON_MODE),1)
+	@echo "\`ifndef CFG_RX_ENABLE_POLYGON_MODE" >> $@
+	@echo "\`define CFG_RX_ENABLE_POLYGON_MODE 1" >> $@
+	@echo "\`endif" >> $@
+else
+	@echo "\`ifndef CFG_RX_ENABLE_POLYGON_MODE" >> $@
+	@echo "\`define CFG_RX_ENABLE_POLYGON_MODE 0" >> $@
+	@echo "\`endif" >> $@
+endif
 	@echo "" >> $@
 	@echo "/* 3. Texture Unit (TU) */" >> $@
 ifeq ($(CONFIG_TU_ENABLE_BC),1)
@@ -400,6 +412,24 @@ ifeq ($(CONFIG_FMT_ENABLE_DEPTH16),1)
 else
 	@echo "\`ifndef CFG_FMT_ENABLE_DEPTH16" >> $@
 	@echo "\`define CFG_FMT_ENABLE_DEPTH16 0" >> $@
+	@echo "\`endif" >> $@
+endif
+ifeq ($(CONFIG_FMT_ENABLE_DEPTH32F_S8),1)
+	@echo "\`ifndef CFG_FMT_ENABLE_DEPTH32F_S8" >> $@
+	@echo "\`define CFG_FMT_ENABLE_DEPTH32F_S8 1" >> $@
+	@echo "\`endif" >> $@
+else
+	@echo "\`ifndef CFG_FMT_ENABLE_DEPTH32F_S8" >> $@
+	@echo "\`define CFG_FMT_ENABLE_DEPTH32F_S8 0" >> $@
+	@echo "\`endif" >> $@
+endif
+ifeq ($(CONFIG_FMT_ENABLE_STENCIL8),1)
+	@echo "\`ifndef CFG_FMT_ENABLE_STENCIL8" >> $@
+	@echo "\`define CFG_FMT_ENABLE_STENCIL8 1" >> $@
+	@echo "\`endif" >> $@
+else
+	@echo "\`ifndef CFG_FMT_ENABLE_STENCIL8" >> $@
+	@echo "\`define CFG_FMT_ENABLE_STENCIL8 0" >> $@
 	@echo "\`endif" >> $@
 endif
 ifeq ($(CONFIG_ROP_ENABLE_FBLEND),1)

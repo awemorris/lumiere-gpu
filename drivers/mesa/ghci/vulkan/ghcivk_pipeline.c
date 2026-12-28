@@ -297,9 +297,13 @@ ghcivk_create_graphics_pipeline(struct ghcivk_device *device,
       pipeline->rs = *state.rs;
    else
       pipeline->rs.line.width = 1.0f;
+   const bool has_non_solid =
+      (ghci_dev_cap2(&ghcivk_device_physical(device)->dev) &
+       GHCI_CAP2_FILL_MODE_NON_SOLID) != 0;
    if (pipeline->rs.polygon_mode != VK_POLYGON_MODE_FILL &&
-       pipeline->rs.polygon_mode != VK_POLYGON_MODE_LINE &&
-       pipeline->rs.polygon_mode != VK_POLYGON_MODE_POINT) {
+       (!has_non_solid ||
+        (pipeline->rs.polygon_mode != VK_POLYGON_MODE_LINE &&
+         pipeline->rs.polygon_mode != VK_POLYGON_MODE_POINT))) {
       vk_object_free(&device->vk, pAllocator, pipeline);
       return vk_error(device, VK_ERROR_FEATURE_NOT_PRESENT);
    }

@@ -93,7 +93,7 @@ module atg_dc_fixed_tb;
 		.rsp_valid(rsv_f), .rsp_write(rsw_f), .rsp_tag(rst_f),
 		.rsp_rdata(rsd_f), .rsp_error(rse_f),
 		.tmds(tmds_f), .px_rgb(rgb_f), .px_de(de_f), .px_hs(hs_f), .px_vs(pvs_f),
-		.scl_t(scl_f), .scl_i(1'b1), .sda_t(sda_f), .sda_i(1'b1)
+		.scl_t(scl_f), .scl_i(1'b1), .sda_t(sda_f), .sda_i(1'b1), .hpd_i(1'b1)
 	);
 
 	atg_dc #(.FIXED_VGA(0), .HAS_CURSOR(0), .HAS_I2C(0), .LINE_BYTES(64), .LINE_SHIFT(6)) dut_r (
@@ -110,7 +110,7 @@ module atg_dc_fixed_tb;
 		.rsp_valid(rsv_r), .rsp_write(rsw_r), .rsp_tag(rst_r),
 		.rsp_rdata(rsd_r), .rsp_error(rse_r),
 		.tmds(tmds_r), .px_rgb(rgb_r), .px_de(de_r), .px_hs(hs_r), .px_vs(pvs_r),
-		.scl_t(scl_r), .scl_i(1'b1), .sda_t(sda_r), .sda_i(1'b1)
+		.scl_t(scl_r), .scl_i(1'b1), .sda_t(sda_r), .sda_i(1'b1), .hpd_i(1'b1)
 	);
 
 	amb_mem #(.LINE_BYTES(64), .LINE_SHIFT(6), .MEM_WORDS(MEM_WORDS), .ERR_BASE(ERR_BASE)) mem_f (
