@@ -57,16 +57,18 @@ module atg_rx_frag_tb;
 	wire [4:0] fl_lane;
 	wire [31:0] fl_data, fl_pw_data, fl_mask;
 	wire [11:0] fl_pw_addr;
-	wire [63:0] fl_info;
+	wire [95:0] fl_info;
 
 	atg_rx_frag #(.ENABLE_MSAA(1)) dut (.clk(clk), .rst_n(rst_n), .st_we(st_we), .st_idx(st_idx),
-		.st_wdata(st_wdata), .t_load(t_load), .t_tri(t_tri), .t_prim_id(15'd0), .fq_valid(fq_valid),
+		.st_wdata(st_wdata), .sess_abort(1'b0), .t_load(t_load), .t_tri(t_tri),
+		.t_prim_id(32'd0), .t_layer(32'd0), .t_vp_idx(32'd0), .fq_valid(fq_valid),
 		.fq_ready(fq_ready), .fq_xy(fq_xy), .fq_scov(fq_scov), .fq_ccov(fq_ccov), .fq_end(fq_end),
 		.busy(busy),
 		.pt_rd(pt_rd), .pt_idx(pt_idx), .pt_word(pt_word), .pt_rdata(pt_rdata),
 		.pt_busy(pt_busy), .c_pt_busy(1'b0), .fl_req(fl_req), .fl_gnt(fl_gnt), .fl_we(fl_we), .fl_reg(fl_reg),
 		.fl_lane(fl_lane), .fl_data(fl_data), .fl_pw_we(fl_pw_we), .fl_pw_addr(fl_pw_addr),
 		.fl_pw_data(fl_pw_data), .fl_go(fl_go), .fl_mask(fl_mask), .fl_info(fl_info),
+		.eds_req_ready(1'b0), .eds_rsp_valid(1'b0), .eds_rsp_smask(16'd0),
 		.sq_req(sq_req), .sq_seq(seq));
 
 	reg [15:0] qs;
@@ -134,12 +136,16 @@ module atg_rx_frag_tb;
 				end else if (n_pw == 3 * vc) begin
 					want_a = 12'hFFF;
 					want_d = 32'd0;
+				end else if (n_pw >= 3 * vc + 1 + (ms4 ? 4 : 0)) begin
+					/* the layer and the viewport index, both 0 here */
+					want_a = (n_pw == 3 * vc + 1 + (ms4 ? 4 : 0)) ? 12'hF44 : 12'hF45;
+					want_d = 32'd0;
 				end else begin
 					pv = n_pw - 3 * vc - 1;
 					want_a = 12'hFF8 + pv[1:0];
 					want_d = dsw[pv[1:0]];
 				end
-				if (n_pw > 3 * vc + (ms4 ? 4 : 0) || fl_pw_addr !== want_a || fl_pw_data !== want_d) begin
+				if (n_pw > 3 * vc + 2 + (ms4 ? 4 : 0) || fl_pw_addr !== want_a || fl_pw_data !== want_d) begin
 					e_copy = e_copy + 1;
 					$display("FAIL atg_rx_frag.copy: tri %0d write %0d: %h %h, want %h %h", ntri,
 						n_pw, fl_pw_addr, fl_pw_data, want_a, want_d);
@@ -150,7 +156,7 @@ module atg_rx_frag_tb;
 		if (fl_we) begin
 			ln = fl_lane;
 			rg = fl_reg;
-			if (n_we != (ln * nr + rg) || rg >= nr || n_pw != 3 * vc + 1 + (ms4 ? 4 : 0) ||
+			if (n_we != (ln * nr + rg) || rg >= nr || n_pw != 3 * vc + 3 + (ms4 ? 4 : 0) ||
 			    fl_data !== x_reg[ln * nr + rg]) begin
 				e_warp = e_warp + 1;
 				if (e_warp < 10)

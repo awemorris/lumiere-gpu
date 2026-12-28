@@ -136,12 +136,16 @@ module atg_rx_frag_tb;
 				end else if (n_pw == 3 * vc) begin
 					want_a = 12'hFFF;
 					want_d = 32'd0;
+				end else if (n_pw >= 3 * vc + 1 + (ms4 ? 4 : 0)) begin
+					/* the layer and the viewport index, both 0 here */
+					want_a = (n_pw == 3 * vc + 1 + (ms4 ? 4 : 0)) ? 12'hF44 : 12'hF45;
+					want_d = 32'd0;
 				end else begin
 					pv = n_pw - 3 * vc - 1;
 					want_a = 12'hFF8 + pv[1:0];
 					want_d = dsw[pv[1:0]];
 				end
-				if (n_pw > 3 * vc + (ms4 ? 4 : 0) || fl_pw_addr !== want_a || fl_pw_data !== want_d) begin
+				if (n_pw > 3 * vc + 2 + (ms4 ? 4 : 0) || fl_pw_addr !== want_a || fl_pw_data !== want_d) begin
 					e_copy = e_copy + 1;
 					$display("FAIL atg_rx_frag.copy: tri %0d write %0d: %h %h, want %h %h", ntri,
 						n_pw, fl_pw_addr, fl_pw_data, want_a, want_d);
@@ -152,7 +156,7 @@ module atg_rx_frag_tb;
 		if (fl_we) begin
 			ln = fl_lane;
 			rg = fl_reg;
-			if (n_we != (ln * nr + rg) || rg >= nr || n_pw != 3 * vc + 1 + (ms4 ? 4 : 0) ||
+			if (n_we != (ln * nr + rg) || rg >= nr || n_pw != 3 * vc + 3 + (ms4 ? 4 : 0) ||
 			    fl_data !== x_reg[ln * nr + rg]) begin
 				e_warp = e_warp + 1;
 				if (e_warp < 10)
