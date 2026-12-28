@@ -220,37 +220,33 @@ module atg_su_pk_half #(
 		reg        s1_ovr_en, s2_ovr_en;
 		reg [15:0] s1_ovr_val, s2_ovr_val;
 		reg        s1_packh, s2_packh;
-		reg [31:0] s1_xw, s2_xw;
-		reg [9:0]  s2_er_p;
-		reg [15:0] s3_res, s4_res, s5_res, s6_res;
+		reg [31:0] s1_xw;
+		reg        s2_sign, s2_up, s2_nan, s2_ovf, s2_udf;
+		reg [4:0]  s2_er5;
+		reg [9:0]  s2_frac;
+		(* shreg_extract = "no" *) reg [15:0] s3_res, s4_res, s5_res, s6_res;
 
-		wire [9:0] s1_er_p;
-		wire       s1_erp_bo_unused;
-		am_sub #(.W(10)) u_s1_erp (.a({2'd0, s1_xw[30:23]}), .b(10'd112), .bi(1'b0), .d(s1_er_p), .bo(s1_erp_bo_unused));
+		wire [7:0]  s1_exp = s1_xw[30:23];
+		wire        s1_up  = s1_xw[12] && ((|s1_xw[11:0]) || s1_xw[13]);
+		wire        s1_nan = (s1_exp == 8'hFF) && (s1_xw[22:0] != 23'd0);
+		wire        s1_ovf = (s1_exp >= 8'd143);
+		wire        s1_udf = (s1_exp < 8'd112);
+		wire [4:0]  s1_er5 = {~s1_exp[4], s1_exp[3:0]};
 
-		wire        s2_p_st    = |s2_xw[11:0];
-		wire        s2_p_up    = s2_xw[12] && (s2_p_st || s2_xw[13]);
-		wire        s2_p_lo1   = &s2_xw[17:13];
-		wire        s2_p_hi1   = &s2_xw[22:18];
-		wire        s2_p_carry = s2_p_lo1 && s2_p_hi1 && s2_p_up;
-		wire [9:0]  s2_p_mp1;
-		wire [4:0]  s2_p_ep1;
-		wire [1:0]  s2_p_inc_co_unused;
-		am_add #(.W(10)) u_s2_p_mp1 (.a(s2_xw[22:13]), .b(10'd1), .ci(1'b0), .s(s2_p_mp1), .co(s2_p_inc_co_unused[0]));
-		am_add #(.W(5))  u_s2_p_ep1 (.a(s2_er_p[4:0]), .b(5'd1),  .ci(1'b0), .s(s2_p_ep1), .co(s2_p_inc_co_unused[1]));
-		wire [9:0]  s2_p_mr    = s2_p_carry ? 10'd0 : (s2_p_up ? s2_p_mp1 : s2_xw[22:13]);
-		wire [4:0]  s2_p_exp   = s2_p_carry ? s2_p_ep1 : s2_er_p[4:0];
-		wire        s2_p_ovf0  = !s2_er_p[9] && ((|s2_er_p[8:5]) || (&s2_er_p[4:0]));
-		wire        s2_p_ovf1  = !s2_er_p[9] && ((|s2_er_p[8:5]) || (&s2_er_p[4:1]));
-		wire        s2_p_udf0  = s2_er_p[9] || (s2_er_p[8:0] == 9'd0);
-		wire        s2_p_udf1  = s2_er_p[9];
-		wire        s2_p_ovf   = s2_p_carry ? s2_p_ovf1 : s2_p_ovf0;
-		wire        s2_p_udf   = s2_p_carry ? s2_p_udf1 : s2_p_udf0;
-		wire [15:0] s2_hr_p    = s2_p_ovf ? {s2_xw[31], 5'h1F, 10'd0} :
-		                         s2_p_udf ? {s2_xw[31], 15'd0} : {s2_xw[31], s2_p_exp, s2_p_mr};
-		wire [15:0] s2_xh      = (s2_xw[30:23] == 8'hFF) ? ((s2_xw[22:0] != 23'd0) ? 16'h7E00 : {s2_xw[31], 5'h1F, 10'd0}) :
-		                         (s2_xw[30:23] == 8'd0)  ? {s2_xw[31], 15'd0} : s2_hr_p;
-		wire [15:0] s2_res     = s2_ovr_en ? s2_ovr_val : s2_packh ? s2_xh : 16'd0;
+		wire [14:0] s2_p_sum;
+		wire        s2_p_co_unused;
+		am_add #(.W(15)) u_s2_p_inc (
+			.a({s2_er5, s2_frac}),
+			.b(15'd0),
+			.ci(s2_up),
+			.s(s2_p_sum),
+			.co(s2_p_co_unused)
+		);
+		wire [15:0] s2_xh  = s2_nan ? 16'h7E00 :
+		                     s2_ovf ? {s2_sign, 5'h1F, 10'd0} :
+		                     (s2_udf || (s2_p_sum[14:10] == 5'd0)) ? {s2_sign, 15'd0} :
+		                     {s2_sign, s2_p_sum};
+		wire [15:0] s2_res = s2_ovr_en ? s2_ovr_val : s2_packh ? s2_xh : 16'd0;
 
 		always @(posedge clk or posedge rst_p) begin
 			if (rst_p) begin
@@ -282,8 +278,13 @@ module atg_su_pk_half #(
 				s2_ovr_en  <= s1_ovr_en;
 				s2_ovr_val <= s1_ovr_val;
 				s2_packh   <= s1_packh;
-				s2_xw      <= s1_xw;
-				s2_er_p    <= s1_er_p;
+				s2_sign    <= s1_xw[31];
+				s2_er5     <= s1_er5;
+				s2_frac    <= s1_xw[22:13];
+				s2_up      <= s1_up;
+				s2_nan     <= s1_nan;
+				s2_ovf     <= s1_ovf;
+				s2_udf     <= s1_udf;
 			end
 			if (s2_valid)
 				s3_res <= s2_res;
@@ -295,7 +296,7 @@ module atg_su_pk_half #(
 
 		if (LAT > 6) begin : g_pad_lat
 			localparam integer EXTRA_LAT = LAT - 6;
-			reg [15:0] pad_r [0:EXTRA_LAT-1];
+			(* shreg_extract = "no" *) reg [15:0] pad_r [0:EXTRA_LAT-1];
 			integer kp;
 			always @(posedge clk or posedge rst_p) begin
 				if (rst_p) begin
@@ -311,7 +312,7 @@ module atg_su_pk_half #(
 		end else begin : g_nopad_lat
 			assign y = s6_res;
 		end
-		wire unused_noarith = &{1'b0, ha, hb, hc, r, sat, o, s6_valid, s1_erp_bo_unused};
+		wire unused_noarith = &{1'b0, ha, hb, hc, r, sat, o, s6_valid, s2_p_co_unused};
 	end else begin : g_lat6
 		wire rst_p = !rst_n;
 		/* =====================================================================

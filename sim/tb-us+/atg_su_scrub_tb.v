@@ -126,44 +126,39 @@ module atg_su_scrub_tb;
 				for (k = 0; k < dut.rf.DEPTH; k = k + 1)
 					nz = nz + (dut.rf.lane[g].m1[k] != 0) + (dut.rf.lane[g].m2[k] != 0);
 		end
+		/* PT word w of row k is at {k, w}; past WPV only the header words are written, and valid bits mask them. */
 		for (g = 0; g < NPHYS; g = g + 1) begin : g_pt
 			always @(fill)
-				for (k = 0; k < dut.g_gfx.g_local_pt.pt.DEPTH; k = k + 1)
-					dut.g_gfx.g_local_pt.pt.g_bank[g].m[k] = 32'h77000000 + k;
+				for (k = 0; k < dut.g_gfx.g_local_pt.pt.ROWS; k = k + 1)
+					for (w = 0; w < dut.g_gfx.g_local_pt.pt.WPV; w = w + 1)
+						dut.g_gfx.g_local_pt.pt.g_bank[g].m[(k << dut.g_gfx.g_local_pt.pt.WORD_W) + w] = 32'h77000000 + (k << 8) + w;
 			always @(count)
-				for (k = 0; k < dut.g_gfx.g_local_pt.pt.DEPTH; k = k + 1)
-					nz = nz + (dut.g_gfx.g_local_pt.pt.g_bank[g].m[k] != 0);
+				for (k = 0; k < dut.g_gfx.g_local_pt.pt.ROWS; k = k + 1)
+					for (w = 0; w < dut.g_gfx.g_local_pt.pt.WPV; w = w + 1)
+						nz = nz + (dut.g_gfx.g_local_pt.pt.g_bank[g].m[(k << dut.g_gfx.g_local_pt.pt.WORD_W) + w] != 0);
 		end
 		for (g = 0; g < NPHYS; g = g + 1) begin : g_exp
 			always @(fill) begin
 				for (k = 0; k < dut.g_gfx.exp.ROWS * 8; k = k + 1) begin
-					dut.g_gfx.exp.g_bank[g].g_col_sl[0].m0_lo[k] = 4'h1;
-					dut.g_gfx.exp.g_bank[g].g_col_sl[0].m0_hi[k] = 4'h2;
-					dut.g_gfx.exp.g_bank[g].g_col_sl[0].m1_lo[k] = 4'h3;
-					dut.g_gfx.exp.g_bank[g].g_col_sl[0].m1_hi[k] = 4'h4;
-					dut.g_gfx.exp.g_bank[g].g_col_sl[0].m2_lo[k] = 4'h5;
-					dut.g_gfx.exp.g_bank[g].g_col_sl[0].m2_hi[k] = 4'h6;
-					dut.g_gfx.exp.g_bank[g].g_col_sl[0].m3_lo[k] = 4'h7;
-					dut.g_gfx.exp.g_bank[g].g_col_sl[0].m3_hi[k] = 4'h8;
+					dut.g_gfx.exp.g_bank[g].m0[k] = 32'h11223344;
+					dut.g_gfx.exp.g_bank[g].m1[k] = 32'h55667788;
+					dut.g_gfx.exp.g_bank[g].m2[k] = 32'h99AABBCC;
+					dut.g_gfx.exp.g_bank[g].m3[k] = 32'hDDEEFF01;
 				end
 				for (k = 0; k < dut.g_gfx.exp.ROWS; k = k + 1) begin
-					dut.g_gfx.exp.g_bank[g].g_row_sl[0].m4[k] = 8'h5;
-					dut.g_gfx.exp.g_bank[g].g_row_sl[0].mz[k] = 8'h6;
+					dut.g_gfx.exp.g_bank[g].m4[k] = 32'h05050505;
+					dut.g_gfx.exp.g_bank[g].mz[k] = 32'h06060606;
 					dut.g_gfx.exp.g_bank[g].m5[k] = 4'h7;
-					dut.g_gfx.exp.g_bank[g].mr6_lo[k] = 2'h1;
-					dut.g_gfx.exp.g_bank[g].mr6_hi[k] = 2'h2;
+					dut.g_gfx.exp.g_bank[g].mr6[k] = 4'h9;
 				end
 			end
 			always @(count) begin
 				for (k = 0; k < dut.g_gfx.exp.ROWS * 8; k = k + 1)
-					nz = nz + (dut.g_gfx.exp.g_bank[g].g_col_sl[0].m0_lo[k] != 0) + (dut.g_gfx.exp.g_bank[g].g_col_sl[0].m0_hi[k] != 0) +
-						(dut.g_gfx.exp.g_bank[g].g_col_sl[0].m1_lo[k] != 0) + (dut.g_gfx.exp.g_bank[g].g_col_sl[0].m1_hi[k] != 0) +
-						(dut.g_gfx.exp.g_bank[g].g_col_sl[0].m2_lo[k] != 0) + (dut.g_gfx.exp.g_bank[g].g_col_sl[0].m2_hi[k] != 0) +
-						(dut.g_gfx.exp.g_bank[g].g_col_sl[0].m3_lo[k] != 0) + (dut.g_gfx.exp.g_bank[g].g_col_sl[0].m3_hi[k] != 0);
+					nz = nz + (dut.g_gfx.exp.g_bank[g].m0[k] != 0) + (dut.g_gfx.exp.g_bank[g].m1[k] != 0) +
+						(dut.g_gfx.exp.g_bank[g].m2[k] != 0) + (dut.g_gfx.exp.g_bank[g].m3[k] != 0);
 				for (k = 0; k < dut.g_gfx.exp.ROWS; k = k + 1)
-					nz = nz + (dut.g_gfx.exp.g_bank[g].g_row_sl[0].m4[k] != 0) + (dut.g_gfx.exp.g_bank[g].g_row_sl[0].mz[k] != 0) +
-						(dut.g_gfx.exp.g_bank[g].m5[k] != 0) + (dut.g_gfx.exp.g_bank[g].mr6_lo[k] != 0) +
-						(dut.g_gfx.exp.g_bank[g].mr6_hi[k] != 0);
+					nz = nz + (dut.g_gfx.exp.g_bank[g].m4[k] != 0) + (dut.g_gfx.exp.g_bank[g].mz[k] != 0) +
+						(dut.g_gfx.exp.g_bank[g].m5[k] != 0) + (dut.g_gfx.exp.g_bank[g].mr6[k] != 0);
 			end
 		end
 		for (g = 0; g < 2; g = g + 1) begin : g_lda

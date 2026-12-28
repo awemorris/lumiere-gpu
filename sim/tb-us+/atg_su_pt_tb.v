@@ -57,6 +57,33 @@ module atg_su_pt_tb;
 		.pt_warp(pt_warp), .pt_base(pt_base), .vl_go(vl_go), .vl_mask(vl_mask),
 		.pt_done(pt_done), .wc_end(wc_end), .wc_warp(wc_warp));
 
+	/* Board shape: NPHYS=4, NWARPS=2, WARP_W=2, GRP_W=3, PT_ENTRIES=64, VARY_WORDS=64 */
+	reg bx_valid = 1'b0, bpt_rd = 1'b0, bpt_free = 1'b0, bpt_take = 1'b0, bvl_go = 1'b0, bwc_end = 1'b0, bscrub = 1'b0;
+	reg [1:0] bx_warp = 0, bpt_warp = 0, bwc_warp = 0;
+	reg [2:0] bx_grp = 0;
+	reg [ATG_UOP_W-1:0] bx_uop = 0;
+	reg [127:0] bx_b = 0;
+	reg [7:0] bx_mask = 0;
+	reg [31:0] bx_info = 0, bvl_mask = 0;
+	reg [7:0] bpt_idx = 0, bpt_free_idx = 0;
+	reg [6:0] bpt_word = 0;
+	wire [31:0] bpt_rdata;
+	wire bpt_ok, bscrub_busy;
+	wire [7:0] bpt_base, bpt_done;
+	integer b_err = 0, sc_cyc = 0;
+
+	atg_su_pt #(.NPHYS(4), .NWARPS(2), .WARP_W(2), .GRP_W(3), .PT_ENTRIES(64), .VARY_WORDS(64)) dut_board (
+		.clk(clk), .rst_n(rst_n), .sess_abort(1'b0), .x_valid(bx_valid), .x_warp(bx_warp), .x_grp(bx_grp),
+		.pt_exp_valid(1'b0), .pt_exp_ready(), .pt_exp_end(1'b0), .pt_exp_blk(3'd0),
+		.pt_exp_grp(3'd0), .pt_exp_word(7'd0), .pt_exp_mask(4'd0), .pt_exp_data(128'd0),
+		.scrub(bscrub), .scrub_busy(bscrub_busy),
+		.x_uop(bx_uop), .x_b(bx_b), .x_mask(bx_mask), .x_info(bx_info),
+		.pt_rd(bpt_rd), .pt_idx(bpt_idx), .pt_word(bpt_word), .pt_rdata(bpt_rdata),
+		.pt_free(bpt_free), .pt_free_idx(bpt_free_idx), .pt_ok(bpt_ok), .pt_take(bpt_take),
+		.pt_warp(bpt_warp), .pt_base(bpt_base), .vl_go(bvl_go), .vl_mask(bvl_mask),
+		.pt_done(bpt_done), .wc_end(bwc_end), .wc_warp(bwc_warp)
+	);
+
 	integer seed = 1, errors = 0, e0, i, j, k, t, n;
 	reg [31:0] mem [0:NE*WPV-1];	/* reference PT */
 	reg [NE*WPV-1:0] known;
@@ -335,10 +362,75 @@ module atg_su_pt_tb;
 		if (errors == e0)
 			$display("PASS atg_su_pt.hdr");
 
-		if (errors == 0)
+		/* Board shape (NPHYS=4, PT_ENTRIES=64, VARY_WORDS=64): pos/vary, hdr readback + reuse clear, scrub */
+		bpt_take = 1'b1; bpt_warp = 2'd0; tick; bpt_take = 1'b0;
+		bpt_take = 1'b1; bpt_warp = 2'd1; tick; bpt_take = 1'b0;
+		for (k = 0; k < 2; k = k + 1) begin
+			for (j = 0; j < 8; j = j + 1) begin
+				/* Write pos 0, vary 0 (0x10), vary 63 (0x4F), hdr 5/6/7 (words 68/69/70) */
+				for (i = 0; i < 6; i = i + 1) begin
+					bx_valid = 1'b1; bx_warp = k[1:0]; bx_grp = j[2:0];
+					bx_uop = {ATG_UOP_W{1'b0}};
+					bx_uop[3:0] = 4'd10;
+					bx_uop[40 +: 32] = (i == 0) ? 32'd0 : (i == 1) ? 32'h10 : (i == 2) ? 32'h4F :
+						(i == 3) ? 32'd5 : (i == 4) ? 32'd6 : 32'd7;
+					bx_info = 32'd0;
+					bx_mask = 8'hFF;
+					bx_b[31:0]   = 32'hA000_0000 | (k << 16) | (j << 8) | (i << 4) | 0;
+					bx_b[63:32]  = 32'hA000_0000 | (k << 16) | (j << 8) | (i << 4) | 1;
+					bx_b[95:64]  = 32'hA000_0000 | (k << 16) | (j << 8) | (i << 4) | 2;
+					bx_b[127:96] = 32'hA000_0000 | (k << 16) | (j << 8) | (i << 4) | 3;
+					tick;
+					bx_valid = 1'b0;
+				end
+			end
+		end
+		tick;
+		for (k = 0; k < 2; k = k + 1) begin
+			for (j = 0; j < 8; j = j + 1) begin
+				for (i = 0; i < 6; i = i + 1) begin
+					bpt_rd = 1'b1;
+					bpt_idx = (k * 32 + j * 4 + (j & 3));
+					bpt_word = (i == 0) ? 7'd0 : (i == 1) ? 7'd4 : (i == 2) ? 7'd67 :
+						(i == 3) ? 7'd68 : (i == 4) ? 7'd69 : 7'd70;
+					tick;
+					bpt_rd = 1'b0;
+					tick; tick;
+					if (bpt_rdata !== (32'hA000_0000 | (k << 16) | (j << 8) | (i << 4) | (j & 3))) begin
+						$display("FAIL atg_su_pt.board: k=%0d j=%0d w=%0d got=%h", k, j, bpt_word, bpt_rdata);
+						b_err = b_err + 1;
+					end
+				end
+			end
+		end
+		/* Scrub: must last exactly DEPTH = 16 * 68 = 1088 cycles and zero pos/vary/hdr */
+		bscrub = 1'b1; tick; bscrub = 1'b0;
+		sc_cyc = 0;
+		while (bscrub_busy && sc_cyc < 2000) begin
+			sc_cyc = sc_cyc + 1;
+			tick;
+		end
+		if (sc_cyc !== 1088) begin
+			$display("FAIL atg_su_pt.board: scrub cycles=%0d want 1088", sc_cyc);
+			b_err = b_err + 1;
+		end
+		for (i = 0; i < 6; i = i + 1) begin
+			bpt_rd = 1'b1; bpt_idx = 8'd35;
+			bpt_word = (i == 0) ? 7'd0 : (i == 1) ? 7'd4 : (i == 2) ? 7'd67 :
+				(i == 3) ? 7'd68 : (i == 4) ? 7'd69 : 7'd70;
+			tick; bpt_rd = 1'b0; tick; tick;
+			if (bpt_rdata !== 32'd0) begin
+				$display("FAIL atg_su_pt.board: post-scrub word=%0d got=%h", bpt_word, bpt_rdata);
+				b_err = b_err + 1;
+			end
+		end
+		if (b_err == 0)
+			$display("PASS atg_su_pt.board");
+
+		if (errors + b_err == 0)
 			$display("PASS atg_su_pt");
 		else
-			$display("FAIL atg_su_pt: %0d errors", errors);
+			$display("FAIL atg_su_pt: %0d errors", errors + b_err);
 		$finish;
 	end
 endmodule

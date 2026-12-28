@@ -796,7 +796,7 @@ module atg_su_lsu #(
 				end
 				assign rsel_word[gh*8 +: 8] = rsel_h;
 				wire [7:0] rsel_h_ext = rsel_ext[gh*8 +: 8];
-				reg [7:0] radr_h, rdat_h, rcmp_h, res_h, radr_hi_h, rdat_hi_h;
+				reg [7:0] radr_h, rdat_h, rcmp_h, res_h, rdat_hi_h;
 				wire dc_we_h_raw = (st == WAIT_MUX) && cur[la];
 				wire dc_we_h, dc_err_h;
 `ifdef SYNTH_KINTEX7
@@ -885,18 +885,16 @@ module atg_su_lsu #(
 `endif
 					if (take_rdat_h)
 						rdat_h <= x_b[la*32 + gh*8 +: 8];
-					if (take_rcmp_h) begin
+					if (take_rcmp_h)
 						rcmp_h <= x_c[la*32 + gh*8 +: 8];
+					else if (prep_adr_s && ra64)
+						rcmp_h <= x_adr_hi[la*32 + gh*8 +: 8];
+					if (take_rcmp_h)
 						rdat_hi_h <= (op == ATG_LSU_SD64 && !is_a64_op) ? x_c[la*32 + gh*8 +: 8] : 8'd0;
-					end else if ((st == PASS2) && x_valid) begin
+					else if ((st == PASS2) && x_valid)
 						rdat_hi_h <= x_a[la*32 + gh*8 +: 8];
-					end else if (dc_we_h && rld64) begin
+					else if (dc_we_h && rld64)
 						rdat_hi_h <= dc_err_h ? 8'd0 : rsel_hi_h;
-					end
-					if (take_radr_h)
-						radr_hi_h <= 8'd0;
-					else if (prep_adr_s)
-						radr_hi_h <= ra64 ? x_adr_hi[la*32 + gh*8 +: 8] : 8'd0;
 `ifdef SYNTH_KINTEX7
 					if (take_res_h) begin
 						res_h <= 8'd0;
@@ -934,10 +932,65 @@ module atg_su_lsu #(
 				assign rdat[la*32 + gh*8 +: 8] = rdat_h;
 				assign rcmp[la*32 + gh*8 +: 8] = rcmp_h;
 				assign res[la*32 + gh*8 +: 8]  = res_h;
-				assign radr_hi[la*32 + gh*8 +: 8] = radr_hi_h;
+				assign radr_hi[la*32 + gh*8 +: 8] = ra64 ? rcmp_h : 8'd0;
 				assign rdat_hi[la*32 + gh*8 +: 8] = rdat_hi_h;
 			end
 		end
+		if (ENABLE_STORAGE_8BIT == 0 && ENABLE_STORAGE_16BIT == 0) begin : g_cwd_word
+			wire [DW-1:0] rdat_odd = rsd64 ? rdat_hi : rdat;
+			for (la = 0; la < WPL; la = la + 1) begin : g_w
+				localparam [WW-1:0] W_IDX = la[WW-1:0];
+				wire [DW-1:0] wdat_w = ((la % 2) != 0) ? rdat_odd : rdat;
+				wire [NPHYS-1:0] hit_raw;
+				for (gl = 0; gl < NPHYS; gl = gl + 1) begin : g_hit
+					wire [WW-1:0] wo_g = rwo_wr_a_bus[gl*WW +: WW];
+					assign hit_raw[gl] = pend_a[gl] && lhit_a[gl] &&
+						(rsd64 ? (wo_g[WW-1:1] == W_IDX[WW-1:1]) : (wo_g == W_IDX));
+				end
+				reg [LW-1:0] win_lane_c;
+				reg          any_hit_c;
+				integer il;
+				always @(*) begin
+					win_lane_c = {LW{1'b0}};
+					any_hit_c  = 1'b0;
+					for (il = 0; il < NPHYS; il = il + 1)
+						if (hit_raw[il]) begin
+							win_lane_c = il[LW-1:0];
+							any_hit_c  = 1'b1;
+						end
+				end
+
+				reg [LW-1:0] win_lane_r;
+				reg          any_hit_r;
+				wire sl_hit_we = st_ldat_g[(la / 4) % 4];
+				always @(posedge clk)
+					if (sl_hit_we) begin
+						win_lane_r <= win_lane_c;
+						any_hit_r  <= any_hit_c;
+					end
+
+				wire [31:0] w_mux = wdat_w[win_lane_r*32 +: 32];
+				reg [31:0] cwd_w_r;
+				reg        cbe_w_r;
+				wire we_p2 = st_ldat2_g[(la / 4) % 4];
+				always @(posedge clk) begin
+					if (we_p2) begin
+						cwd_w_r <= any_hit_r ? w_mux : 32'd0;
+						cbe_w_r <= any_hit_r;
+					end
+				end
+				assign cwd[la*32 +: 32] = cwd_w_r;
+				assign cbe[la*4 +: 4] = {4{cbe_w_r}};
+				assign dc_req_be[la*4 +: 4] = rwr ? {4{cbe_w_r}} : 4'd0;
+			end
+			wire unused_w32 = &{1'b0, rwo_wr_b_bus, rwo_wr_be_bus, rbo_wr_bus,
+				pend_b, pend_be, lhit_b, lhit_be, is_b_op, is_h_op, st_ldat1_g};
+`ifdef SYNTH_KINTEX7
+`elsif SYNTH_KINTEX_ULTRASCALE
+`else
+			wire unused_ldat1_g2 = &{1'b0, st_ldat1_g2};
+`endif
+		end else begin : g_cwd_subword
 		for (la = 0; la < LB / 16; la = la + 1) begin : g_cwd_sl
 			localparam W_IDX = la / 2;
 			localparam H_IDX = la % 2;
@@ -1159,6 +1212,7 @@ module atg_su_lsu #(
 			end
 			assign cbe[la*16 +: 16] = cbe_sl;
 			assign dc_req_be[la*16 +: 16] = rwr_sl ? cbe_sl : 16'd0;
+		end
 		end
 	endgenerate
 
