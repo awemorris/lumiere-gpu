@@ -224,6 +224,13 @@ module atg_cpu_core #(
 		.a(d_pc), .b(d_imm), .ci(1'b0), .s(d_pc_imm), .co(d_pci_co)
 	);
 
+	wire [31:0] d_imm_j = {{12{d_inst[31]}}, d_inst[19:12], d_inst[20], d_inst[30:21], 1'b0};
+	wire [31:0] d_jal_tgt;
+	wire        d_jalt_co;
+	am_add #(.W(32)) u_d_jal_tgt (
+		.a(d_pc), .b(d_imm_j), .ci(1'b0), .s(d_jal_tgt), .co(d_jalt_co)
+	);
+
 	/* Mask decoded attributes when PC is outside IMEM range. */
 	wire d_pc_out      = (d_pc[31:17] != 15'd0);
 	wire d_is_load_e   = d_is_load   && !d_pc_out;
@@ -238,7 +245,7 @@ module atg_cpu_core #(
 	wire d_illegal_e   = d_illegal   && !d_pc_out;
 	wire d_use_rs1_e   = d_use_rs1   && !d_pc_out;
 	wire d_use_rs2_e   = d_use_rs2   && !d_pc_out;
-	wire d_mis_jal     = d_is_jal_e  && (d_pc_imm[1:0] != 2'b00);
+	wire d_mis_jal     = d_is_jal_e  && (d_pc[0] || (d_pc[1] ^ d_inst[21]));
 	wire d_mis_mret    = d_is_mret_e && (mepc[1:0] != 2'b00);
 	wire d_use_rd_e    = d_use_rd    && !d_pc_out && !d_mis_jal;
 
@@ -431,7 +438,7 @@ module atg_cpu_core #(
 	wire d_do_mis_mret = d_can_act && !d_irq_want && d_is_mret_e && d_mis_mret && drained;
 	wire d_do_wfi_nop  = d_can_act && !d_irq_want && d_is_wfi_e && irq_r && drained;
 	wire d_issue       = d_can_act && !d_need_drain && !d_md_stall && !d_ld_stall;
-	wire d_jal_redir   = d_issue && d_is_jal_e && !d_mis_jal;
+	wire d_jal_redir   = d_can_act && !d_irq_want && !d_md_stall && d_is_jal_e && !d_mis_jal;
 
 	assign d_ready     = d_issue || d_do_fence || d_do_mis_mret || d_do_wfi_nop;
 	assign redir_valid = x_take_redir || d_take_irq || d_do_mret || d_jal_redir;
@@ -439,7 +446,7 @@ module atg_cpu_core #(
 		x_take_redir ? x_jump_tgt :
 		d_take_irq   ? IRQ_VECTOR :
 		d_do_mret    ? mepc :
-		               d_pc_imm;
+		               d_jal_tgt;
 
 	assign stopped      = fault_done || (!run_b && pipe_empty);
 	assign curr_pc      = faulted ? fault_pc : (m1_valid ? m1_pc : (x_valid ? x_pc : d_pc));
@@ -711,7 +718,7 @@ module atg_cpu_core #(
 	end
 
 	wire unused_ok = &{1'b0, run, run_rep, d_is_alu, d_is_csr, d_is_div,
-		d_pc4_co, d_pci_co, x_ea_co};
+		d_pc4_co, d_pci_co, d_jalt_co, x_ea_co};
 endmodule
 
 `default_nettype wire
