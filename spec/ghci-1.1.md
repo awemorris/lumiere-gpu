@@ -147,7 +147,7 @@ In this specification:
 | Memory model (unified and discrete, the MEM capability), platform and PCIe bindings | Approved |
 | Per-session virtual memory (optional, `CAP_MMU`) | Approved: per-session page tables and fault isolation (16-bit session IDs, up to `MAX_SESSIONS` client sessions) |
 | Physical-range protection table (optional, `CAP_PROT`, only when `CAP_MMU == 0` and `MEM_VRAM_SIZE == 0`) | Approved: CP-owned table programmed through `CMD_VM_MAP` / `CMD_VM_UNMAP` (section 11.6) |
-| The command set | Approved: Structured native ring packet architecture (GHCI 1.1 opcodes 0x00, 0x10..0x18, 0x20..0x2F, 0x30..0x38, 0x3C, 0x40..0x46, 0x50..0x57; all other values are reserved) |
+| The command set | Approved: Structured native ring packet architecture (GHCI 1.1 opcodes 0x00, 0x10..0x18, 0x20..0x2F, 0x30..0x39, 0x3C, 0x40..0x46, 0x50..0x57; all other values are reserved) |
 | In-memory pipeline state and descriptors | Approved: 128-byte immutable PSO (`256-byte` extended PSO), 192-byte / `256-byte` extended render pass descriptor, and flat descriptors |
 | The standard shader ISA (GSI1) | Approved (section 12; mandatory `SUBGROUP_BASIC` in GHCI 1.1) |
 | Vulkan 1.3 compliance profile & optional feature mapping | Approved (GHCI 1.1, section 16) |
@@ -401,7 +401,9 @@ Exposes the GHCI 1.1 Vulkan 1.3 compliance profile bit and optional Vulkan 1.1�
 - `[23] CAP_SUBGROUP_SIZE_CONTROL`: `1` = `VK_EXT_subgroup_size_control` supported with fixed subgroup size `32` (`minSubgroupSize = maxSubgroupSize = 32`, `maxComputeWorkgroupSubgroups = min(8, floor(RESIDENT_WARPS / NUM_SU))`). Every GHCI 1.1 device with `NUM_SU > 0` MUST report `1`.
 - `[24] CAP_DISP_PROTECTED`: `1` = Display Controller may scan out `PROTECTED` physical pages (`CMD_FLIP` / cursor plane, §13.2); `CAP_DISP_PROTECTED == 1` requires `CAP_DISP == 1` and `CAP_PROTECTED_MEMORY == 1`. When `0`, `CMD_FLIP` targeting a `PROTECTED` page is cancelled (`GhciFlipRecord.value[31] = 1`), emits a single `DISP_ERROR` (`5` `GHCI_DISP_ERR_PROTECTED_SCANOUT`) event, and other scanout/cursor reads of `PROTECTED` pages output black (§13.2).
 - `[25] CAP_FILL_MODE_NON_SOLID`: `1` = `fillModeNonSolid` supported: a graphics pipeline may set `GhciPipelineState.raster_state[4:3]` to `LINE` or `POINT` (§8.2). When `0`, a graphics pipeline with `LINE` or `POINT` raises `GHCI_FAULT_KIND_INVALID_OP` at `CMD_BIND_PIPELINE`.
-- `[31:26]`: Reserved (reads `0` in GHCI 1.1).
+- `[26] CAP_LOAD_CONST_BUFFER`: `1` = `CMD_LOAD_CONST_BUFFER` (`0x39`, §7.3) supported: the constant bank is loaded from GPU memory by address and count. When `0`, opcode `0x39` raises `GHCI_FAULT_KIND_INVALID_OP` like the other reserved opcodes, and drivers use `CMD_LOAD_CONST`.
+- `[27] CAP_CONST_BASE`: `1` = every draw and dispatch command takes a constant base in `header.flags[15:8]`, and the relative form of `lwc` (`sub = 1`) is present (§8.4, §12.8). When `0`, `header.flags[15:8]` of those commands and `sub` of `lwc` are reserved and MUST be `0` (else `GHCI_FAULT_KIND_INVALID_OP`).
+- `[31:28]`: Reserved (reads `0` in GHCI 1.1).
 
 **EXT_CAP_FMT0 (Capability Block Word 4)**:
 Provides summary hardware texture and blitter capability flags via `CMD_QUERY_CAPS` (Word 4):
@@ -492,7 +494,7 @@ In GHCI 1.x, pipeline stage capabilities and physical limits are queried authori
 | `23` | `GHCI_CAP_WORD_DISP_PCLK_INFO` | `[15:0]` max pixel clock tolerance (ppm); `[16]` `ARBITRARY_PCLK`; `[17]` `TMDS_SCRAMBLE` (`1` if hardware supports HDMI 2.0 scrambling for pixel clocks `> 340000` kHz); `[18]` `HAS_CURSOR`; `[19]` `HAS_SENSE`; `[20]` `HAS_I2C`; `[23:21]` `DISPLAY_COUNT` (`1..7` if `CAP_DISP==1`); `[31:24]` `FIXED_MODE_COUNT` (`>= 1` if `ARBITRARY_PCLK == 0`) |
 | `24` | `GHCI_CAP_WORD_DISP_LIMITS_H` | `[15:0]` `max_hactive`, `[31:16]` `max_htotal` (pixels) |
 | `25` | `GHCI_CAP_WORD_DISP_LIMITS_V` | `[15:0]` `max_vactive`, `[31:16]` `max_vtotal` (lines) |
-| `26` | `GHCI_CAP_WORD_DESC_LIMITS` | Descriptor limits: `[7:0]` `MAX_DESCRIPTOR_SETS` (`8`), `[15:8]` `DESC_CACHE_ENTRIES` (informational, e.g. `32`), `[19:16]` `INDEX_BITS` (`13`), `[20]` `CAP_NON_UNIFORM_TEX_IDX` (optional in GHCI 1.1: `1` = dynamically non-uniform `.idx` descriptor indexing across `EXEC` lanes supported, §12.9; `0` in GHCI 1.0), `[31:21]` reserved (`0`) |
+| `26` | `GHCI_CAP_WORD_DESC_LIMITS` | Descriptor limits: `[7:0]` `MAX_DESCRIPTOR_SETS` (`8`), `[15:8]` `DESC_CACHE_ENTRIES` (informational, e.g. `32`), `[19:16]` `INDEX_BITS` (`13`), `[20]` `CAP_NON_UNIFORM_TEX_IDX` (optional in GHCI 1.1: `1` = dynamically non-uniform `.idx` descriptor indexing across `EXEC` lanes supported, §12.9; `0` in GHCI 1.0), `[25:21]` `CONST_BANK_LOG2` (the constant bank holds `CONST_BANK_DWORDS = 2^CONST_BANK_LOG2` words, `9..13`; `0` = 512 words, as on every device before this field; `11` = 2048 words), `[31:26]` reserved (`0`) |
 | `27` | `GHCI_CAP_WORD_TEX_LIMITS` | Texture & mip limits: `[3:0]` `MAX_MIP_LEVELS` (`1..15`, authoritative single field; `MAX_MIP_LEVELS == 1` indicates non-mipmapped hardware where `mip_levels` is restricted to `1` and image dimensions are governed directly by `MAX_TEX_EXTENT` / `MAX_TEX_DEPTH_3D` rather than `2^(MAX_MIP_LEVELS - 1)`; on a device with `GHCI_VERSION[15:0] >= 1`, `MAX_TEX_EXTENT > 0`, and `MAX_MIP_LEVELS > 1`, `MAX_MIP_LEVELS` MUST be `>= floor(log2(max(MAX_TEX_EXTENT, MAX_TEX_DEPTH_3D))) + 1` [`CAP_VK13_PROFILE` requires `MAX_MIP_LEVELS >= 13`]; when `MAX_TEX_EXTENT == 0`, `MAX_MIP_LEVELS` is `1`; on a GHCI 1.0 device with `MAX_MIP_LEVELS > 1`, the driver limits image dimensions to `2^(MAX_MIP_LEVELS - 1)`), `[15:4]` `MAX_ARRAY_LAYERS_M1` (e.g. `2047` -> `2048` layers), `[31:16]` `MAX_TEX_EXTENT` (max 1D/2D/Cube width/height, also limits `GhciRenderPassDesc.width/height` and viewport extent) |
 | `28` | `GHCI_CAP_WORD_DISP_MIN_H_BLANK` | `[7:0]` `min_hfp`, `[15:8]` `min_hsync`, `[23:16]` `min_hbp`, `[31:24]` `0` |
 | `29` | `GHCI_CAP_WORD_DISP_MIN_V_BLANK` | `[7:0]` `min_vfp`, `[15:8]` `min_vsync`, `[23:16]` `min_vbp`, `[31:24]` `0` |
@@ -906,7 +908,7 @@ For `CMD_NOP` (`0x00`), `dwords >= 1` is valid, payload dwords are ignored and m
 
 **Decode-Check Precedence & Fault Uniformity**: The CP applies decode checks in the following order:
 1. Packet length / framing (`header.dwords == 0`, mismatch with fixed/computed length, or packet straddling ring/secondary-buffer boundary): `GHCI_FAULT_KIND_BAD_REG` (Kind 3).
-2. Opcode unknown (`0x39..0x3B`, `>= 0x58`, etc.) or forbidden in secondary buffer (`0x10..0x18`, `0x33..0x34`, `0x35` `flags[0]==1`, `0x50..0x57`): `INVALID_OP` (Kind 1) or `PROT_FAULT` (Kind 6) per §6.0.
+2. Opcode unknown (`0x39` when `CAP_LOAD_CONST_BUFFER == 0`, `0x3A..0x3B`, `>= 0x58`, etc.) or forbidden in secondary buffer (`0x10..0x18`, `0x33..0x34`, `0x35` `flags[0]==1`, `0x50..0x57`): `INVALID_OP` (Kind 1) or `PROT_FAULT` (Kind 6) per §6.0.
 3. `MMU == OFF` (when `CAP_MMU == 1`) with a GPU-VA command: `GHCI_FAULT_KIND_INVALID_OP` (Kind 1).
 4. Capability absent (command or selected optional flag/feature whose capability bit is `0`): `GHCI_FAULT_KIND_KICK_ABSENT` (Kind 2).
 5. Reserved bits (`!= 0`), alignment violations, or out-of-range field values: `GHCI_FAULT_KIND_INVALID_OP` (Kind 1), unless a command's own description specifies another fault kind. Such packets and descriptors are never silently ignored. Every "MUST be `0`" or "reserved" field of a command packet, or of an in-memory structure that the device reads, is checked unless its description says "ignored".
@@ -940,7 +942,7 @@ The canonical GHCI 1.1 structured command set is defined authoritatively by this
 | `0x2A` | `CMD_DRAW_MESH_TASKS` | 4 | `CAP_MESH_SHADER` | Dispatches mesh workgroups ($X, Y, Z$) |
 | `0x2B` | `CMD_BEGIN_RENDER_PASS` | 10 | `NUM_SU > 0` | Binds framebuffer via 192-byte `GhciRenderPassDesc` or 256-byte `GhciRenderPassDescExt` (D/S resolve, layered rendering) |
 | `0x2C` | `CMD_END_RENDER_PASS` | 1 | `NUM_SU > 0` | Ends active render pass and executes attachment StoreOps and resolves |
-| `0x2D` | `CMD_LOAD_CONST` | 3+N | `NUM_SU > 0` | Loads $N$ dwords into constant bank $c[0..511]$ |
+| `0x2D` | `CMD_LOAD_CONST` | 3+N | `NUM_SU > 0` | Loads $N$ dwords into the constant bank |
 | `0x2E` | `CMD_DISPATCH_INDIRECT` | 6 | `NUM_SU > 0 && CAP_INDIRECT_DRAW` | Indirect compute dispatch from GPU buffer |
 | `0x2F` | `CMD_DISPATCH_BASE` | 7 | `NUM_SU > 0` | *(GHCI 1.1)* Direct compute workgroup dispatch with non-zero base offset (`base_group_x/y/z`, `group_count_x/y/z`) |
 | `0x30` | `CMD_DISPATCH` | 4 | `NUM_SU > 0` | Direct compute workgroup dispatch ($X, Y, Z$; equivalent to `CMD_DISPATCH_BASE` with base `(0,0,0)`) |
@@ -952,6 +954,7 @@ The canonical GHCI 1.1 structured command set is defined authoritatively by this
 | `0x36` | `CMD_BEGIN_QUERY` | 4 | `NUM_SU > 0` | Begins occlusion query sample counting (64-bit pool VA) |
 | `0x37` | `CMD_END_QUERY` | 4 | `NUM_SU > 0` | Ends occlusion query sample counting (64-bit pool VA) |
 | `0x38` | `CMD_BARRIER2` | 10 | `CAP_SYNC2` | *(GHCI 1.1 Optional)* Synchronization2 64-bit stage & access mask pipeline barrier |
+| `0x39` | `CMD_LOAD_CONST_BUFFER` | 5 | `CAP_LOAD_CONST_BUFFER` | *(GHCI 1.1 Optional)* Loads up to the whole constant bank from GPU memory |
 | `0x3C` | `CMD_WRITE_MEM` | 5 | Mandatory | Top-of-pipe or synchronous 32/64-bit write to session GPU VA |
 | `0x40` | `CMD_COPY_BUFFER` | 8 | Mandatory (`CAP_BLT` HW; else CPFW SW) | 2D DMA buffer-to-buffer transfer (flags & burst align) |
 | `0x41` | `CMD_COPY_IMAGE` | 11 | Mandatory (`CAP_BLT` HW; else CPFW SW) | 2D/3D image-to-image subresource slice transfer |
@@ -976,7 +979,7 @@ The canonical GHCI 1.1 structured command set is defined authoritatively by this
 | `0x00` (`CMD_NOP`) | OK | OK | OK |
 | `0x10..0x13`, `0x15..0x18` (VM / Session / Caps / MMU) | OK | OK (primary ring kernel ops) | `PROT_FAULT` (Kind 6) |
 | `0x14` (`CMD_BIND_SESSION`) | OK | Implicitly closes RP & faults outgoing client session (§7.3) | `PROT_FAULT` (Kind 6) |
-| `0x20..0x26` (Bind PSO/VB/IB/Desc, Viewport/Scissor, DynState), `0x2D` (`LOAD_CONST`) | OK | OK | OK |
+| `0x20..0x26` (Bind PSO/VB/IB/Desc, Viewport/Scissor, DynState), `0x2D` (`LOAD_CONST`), `0x39` (`LOAD_CONST_BUFFER`) | OK | OK | OK |
 | `0x27..0x2A` (`CMD_DRAW*`, `CMD_DRAW_MESH_TASKS`) | `INVALID_OP` | OK | OK |
 | `0x2B` (`CMD_BEGIN_RENDER_PASS`) | OK | `INVALID_OP` | OK (outside RP) |
 | `0x2C` (`CMD_END_RENDER_PASS`) | No-op | OK | OK |
@@ -1307,7 +1310,7 @@ Overrides fine-grained dynamic pipeline parameters using tagged state IDs (fixed
   | `0x23` Descriptor tables (Gfx & Comp, sets `0..7`) | Unbound (`va=0`, `size=0`) | No (preserved) |
   | `0x24`/`0x25`/`0x16` Viewports/Scissors & counts | Slots `0..15` = all-zero; counts = `1` | No (preserved) |
   | `0x17` `ycbcr_table_va` | `0` (unbound) | No (preserved) |
-  | `0x2D` Constant bank `c[0..511]` | `0` | No (preserved) |
+  | `0x2D` / `0x39` Constant bank (all words) | `0` | No (preserved) |
   | `0x36`/`0x37` Active occlusion query | None active | No (preserved) |
 
   - **Capability Protection**: Submitting `state_id = 0x07..0x0E` when `CAP_MRT_BLEND == 0`, `state_id = 0x05` with `UPDATE_ENABLE == 1 && depth_bounds_test_enable == 1` when `CAP_DEPTH_BOUNDS == 0`, `state_id = 0x12` with `UPDATE_TOPOLOGY == 1 && topology == 7` when `CAP_TESSELLATION == 0`, or `state_id = 0x12` with `UPDATE_TOPOLOGY == 1 && adj_topology != 0` when `CAP_GEOMETRY_SHADER == 0` raises `GHCI_FAULT_KIND_KICK_ABSENT` (Kind 2).
@@ -1315,14 +1318,16 @@ Overrides fine-grained dynamic pipeline parameters using tagged state IDs (fixed
 #### `CMD_DRAW` (0x27) & `CMD_DRAW_INDEXED` (0x28)
 Issues draw calls to the graphics pipeline.
 
+- **Constant base (all draw and dispatch commands, `CAP_CONST_BASE == 1`)**: `header.flags[15:8]` = `const_base`, the first constant word of the command in units of 32 words (128 bytes), for `0x27`, `0x28`, `0x29`, `0x2A`, `0x2E`, `0x2F` and `0x30`. Inside the shaders of that draw or dispatch, `c0..c31` are the words `32 * const_base + 0..31` of the bank (§8.4). `const_base == 0` is the behavior without this field. The value belongs to the one command: it is not state, and the next command has its own. `32 * const_base >= CONST_BANK_DWORDS` raises `GHCI_FAULT_KIND_INVALID_OP` (Kind 1). For `0x29` one value applies to every draw of the command. A change of `const_base` between commands never makes the device wait for earlier work.
+
 - `CMD_DRAW`:
-  - `dword 0`: Header (`opcode = 0x27`, `dwords = 5`)
+  - `dword 0`: Header (`opcode = 0x27`, `dwords = 5`, `flags[15:8] = const_base`, `flags[7:0] = 0`)
   - `dword 1`: `vertex_count`
   - `dword 2`: `instance_count` (1 for non-instanced)
   - `dword 3`: `first_vertex`
   - `dword 4`: `first_instance`
 - `CMD_DRAW_INDEXED`:
-  - `dword 0`: Header (`opcode = 0x28`, `dwords = 6`)
+  - `dword 0`: Header (`opcode = 0x28`, `dwords = 6`, `flags[15:8] = const_base`, `flags[7:0] = 0`)
   - `dword 1`: `index_count`
   - `dword 2`: `instance_count`
   - `dword 3`: `first_index`
@@ -1351,12 +1356,12 @@ Executes hardware indirect draws (`CAP_INDIRECT_DRAW == 1`) with arguments read 
   - `dword 4`: `max_draw_count`
   - `dword 5`: `stride_bytes`
   - `dword 6-7`: `count_buffer_va[63:0]` (64-bit count buffer GPU VA; CP executes $\min(*\text{count\_buffer\_va}, \text{max\_draw\_count})$ draws)
-- **Alignment, Stride & Edge Validation**: `offset_bytes` must be 4-byte aligned, `count_buffer_va` (when `header.flags[1] == 1`) must be 4-byte aligned, and `header.flags[15:2]` must be `0`. When `draw_count == 0` (or `max_draw_count == 0`, or `*count_buffer_va == 0`), the command is a no-op and `stride_bytes` is ignored. When `draw_count > 1` (or `max_draw_count > 1`), `stride_bytes` must be 4-byte aligned and `>= 16` (non-indexed) or `>= 20` (indexed); when `draw_count == 1`, `stride_bytes` is ignored (drivers substitute `0` if unaligned). Any violation raises `GHCI_FAULT_KIND_INVALID_OP` (Kind 1). The CP reads indirect arguments at the L2 point of coherence after all earlier work drained by a preceding barrier completes (not from SU L1D).
+- **Alignment, Stride & Edge Validation**: `offset_bytes` must be 4-byte aligned, `count_buffer_va` (when `header.flags[1] == 1`) must be 4-byte aligned, and `header.flags[7:2]` must be `0` (`header.flags[15:8]` is `const_base`). When `draw_count == 0` (or `max_draw_count == 0`, or `*count_buffer_va == 0`), the command is a no-op and `stride_bytes` is ignored. When `draw_count > 1` (or `max_draw_count > 1`), `stride_bytes` must be 4-byte aligned and `>= 16` (non-indexed) or `>= 20` (indexed); when `draw_count == 1`, `stride_bytes` is ignored (drivers substitute `0` if unaligned). Any violation raises `GHCI_FAULT_KIND_INVALID_OP` (Kind 1). The CP reads indirect arguments at the L2 point of coherence after all earlier work drained by a preceding barrier completes (not from SU L1D).
 - **Note on `dword 6`**: In the 7-dword form (`flags[1] == 0`), `dword 6` is reserved (`0`); in the 8-dword form (`flags[1] == 1`), `dword 6..7` hold `count_buffer_va[63:0]`.
 
 #### `CMD_DRAW_MESH_TASKS` (0x2A)
 Dispatches mesh shader workgroups (4 dwords, 16 bytes):
-- `dword 0`: Header (`opcode = 0x2A`, `dwords = 4`, `flags = 0`)
+- `dword 0`: Header (`opcode = 0x2A`, `dwords = 4`, `flags[15:8] = const_base`, `flags[7:0] = 0`)
 - `dword 1`: `group_count_x` (`0` = no-op; `> 65535` raises `GHCI_FAULT_KIND_INVALID_OP`)
 - `dword 2`: `group_count_y` (`0` = no-op; `> 65535` raises `GHCI_FAULT_KIND_INVALID_OP`)
 - `dword 3`: `group_count_z` (`0` = no-op; `> 65535` raises `GHCI_FAULT_KIND_INVALID_OP`)
@@ -1384,17 +1389,17 @@ Ends active render pass and triggers attachment resolve and store operations (1 
 - `dword 0`: Header (`opcode = 0x2C`, `dwords = 1`, `flags = 0`)
 
 #### `CMD_LOAD_CONST` (0x2D)
-Loads constant dwords directly into on-chip shader constant bank $c[0..511]$ (3+N dwords):
+Loads constant dwords directly into the on-chip shader constant bank, words `0 .. CONST_BANK_DWORDS - 1` (3+N dwords):
 - `dword 0`: Header (`opcode = 0x2D`, `dwords = 3 + count_dwords`, `flags`: `[0]` `INLINE_UNIFORM_BLOCK` — requires `CAP_INLINE_UNIFORM_BLOCK == 1`, else `GHCI_FAULT_KIND_KICK_ABSENT`; `[15:1]` reserved `0`). `flags[0] == 1` only extends `count_dwords` up to `64` (256 bytes); all other semantics are identical to `flags[0] == 0`.
-- `dword 1`: `offset_dwords` (start index in constant bank, $0..511$)
+- `dword 1`: `offset_dwords` (start index in the constant bank, `0 .. CONST_BANK_DWORDS - 1`)
 - `dword 2`: `count_dwords` (number of constant dwords: `1..32` when `flags[0] == 0`, or `1..64` [up to `256` bytes] when `flags[0] == 1` and `CAP_INLINE_UNIFORM_BLOCK == 1`)
 - `dword 3 .. 2 + count_dwords`: `data[count_dwords]`
-- `count_dwords` outside the allowed range (`1..32`, or `1..64` with `flags[0] == 1`) or `offset_dwords + count_dwords > 512` raises `GHCI_FAULT_KIND_INVALID_OP` (Kind 1); a header `dwords` field different from `3 + count_dwords` raises `GHCI_FAULT_KIND_BAD_REG` (Kind 3, §7.1).
+- `count_dwords` outside the allowed range (`1..32`, or `1..64` with `flags[0] == 1`) or `offset_dwords + count_dwords > CONST_BANK_DWORDS` raises `GHCI_FAULT_KIND_INVALID_OP` (Kind 1); a header `dwords` field different from `3 + count_dwords` raises `GHCI_FAULT_KIND_BAD_REG` (Kind 3, §7.1).
 - The constant bank is a single bank shared by the graphics and compute bind points (it is not per bind point; §8.4). `CMD_LOAD_CONST` affects only draws and dispatches submitted after it; earlier draws and dispatches, even if still executing, observe the values from before the load.
 
 #### `CMD_DISPATCH_INDIRECT` (0x2E)
 Dispatches compute workgroups using parameters read from GPU memory at the L2 point of coherence (6 dwords, 24 bytes):
-- `dword 0`: Header (`opcode = 0x2E`, `dwords = 6`, `flags = 0`)
+- `dword 0`: Header (`opcode = 0x2E`, `dwords = 6`, `flags[15:8] = const_base` (see `CMD_DRAW`), `flags[7:0] = 0`)
 - `dword 1`: `buffer_va[31:0]` (64-bit GPU VA of `{ uint32_t x, y, z; }` indirect dispatch arguments)
 - `dword 2`: `buffer_va[63:32]`
 - `dword 3`: `offset_bytes` (Byte offset into buffer, 4-byte aligned; unaligned raises `GHCI_FAULT_KIND_INVALID_OP`)
@@ -1405,7 +1410,7 @@ Dispatches compute workgroups using parameters read from GPU memory at the L2 po
 #### `CMD_DISPATCH_BASE` (0x2F) *(GHCI 1.1)*
 Dispatches compute workgroups with non-zero starting workgroup IDs (`vkCmdDispatchBase`, Vulkan 1.1 Core; 7 dwords, 28 bytes; requires `NUM_SU > 0`, valid in primary ring and secondary command buffers):
 
-- `dword 0`: Header (`opcode = 0x2F`, `dwords = 7`, `flags = 0`)
+- `dword 0`: Header (`opcode = 0x2F`, `dwords = 7`, `flags[15:8] = const_base` (see `CMD_DRAW`), `flags[7:0] = 0`)
 - `dword 1`: `base_group_x` (`uint32_t`, starting workgroup ID X)
 - `dword 2`: `base_group_y` (`uint32_t`, starting workgroup ID Y)
 - `dword 3`: `base_group_z` (`uint32_t`, starting workgroup ID Z)
@@ -1421,7 +1426,7 @@ Dispatches compute workgroups with non-zero starting workgroup IDs (`vkCmdDispat
 #### `CMD_DISPATCH` (0x30)
 Dispatches compute workgroups (equivalent to `CMD_DISPATCH_BASE` with `base_group_x/y/z = 0`).
 
-- `dword 0`: Header (`opcode = 0x30`, `dwords = 4`)
+- `dword 0`: Header (`opcode = 0x30`, `dwords = 4`, `flags[15:8] = const_base` (see `CMD_DRAW`), `flags[7:0] = 0`)
 - `dword 1`: `group_count_x`
 - `dword 2`: `group_count_y`
 - `dword 3`: `group_count_z`
@@ -1567,8 +1572,18 @@ Executes a Synchronization2 (`VK_KHR_synchronization2`) pipeline barrier with 64
   - `INVAL_ICACHE` (`[1]`): **never** derived automatically by `AUTO_CACHE_OPS`; updating shader machine code always requires setting explicit `cache_flags[1] == 1` (identical to `CMD_BARRIER` `0x31`).
 - *Lowering When `CAP_SYNC2 == 0`*: On implementations with `CAP_SYNC2 == 0`, Vulkan 1.3 drivers still support `VK_KHR_synchronization2` by mapping 64-bit Vulkan stage/access masks onto `CMD_BARRIER` (`0x31`) using the stage-mapping table above and the `AUTO_CACHE_OPS` cache-flag derivation rules.
 
-#### Reserved Future Opcodes (`0x39`..`0x3B`)
-Opcodes `0x39`..`0x3B` are reserved for future extensions (opcode `0x38` is assigned to `CMD_BARRIER2` in GHCI 1.1). Executing any opcode in `0x39`..`0x3B` raises `GHCI_FAULT_KIND_INVALID_OP` (Kind 1).
+#### `CMD_LOAD_CONST_BUFFER` (0x39) *(GHCI 1.1 Optional, `CAP_LOAD_CONST_BUFFER`)*
+Loads a range of the constant bank from GPU memory (5 dwords, 20 bytes; primary ring and secondary buffers, inside and outside a render pass):
+- `dword 0`: Header (`opcode = 0x39`, `dwords = 5`, `flags = 0`)
+- `dword 1`: `offset_dwords` (first word written in the constant bank)
+- `dword 2`: `count_dwords` (`1 .. CONST_BANK_DWORDS`)
+- `dword 3-4`: `src_va[63:0]` (64-bit GPU virtual address of the first word, 4-byte aligned, `Read` permission)
+- `count_dwords == 0`, `offset_dwords + count_dwords > CONST_BANK_DWORDS` (the sum is taken without a 32-bit wrap), or an unaligned `src_va` raises `GHCI_FAULT_KIND_INVALID_OP` (Kind 1). A read without a mapping or without permission raises the memory fault of the access; the words of the range are then undefined, and the words outside it are unchanged.
+- The device reads the source at the L2 point of coherence. Words written by earlier GPU work need a `CMD_BARRIER` before this command, as for an indirect buffer. The source MUST NOT change until a fence submitted after the command is complete.
+- The effect and the order are those of `CMD_LOAD_CONST`: draws and dispatches submitted earlier observe the values from before the load, so the device finishes them before it writes the bank. A driver loads the constants of many draws at once, and then gives each draw its `const_base`.
+
+#### Reserved Future Opcodes (`0x3A`..`0x3B`)
+Opcodes `0x3A`..`0x3B` are reserved for future extensions. Executing one of them raises `GHCI_FAULT_KIND_INVALID_OP` (Kind 1).
 
 #### `CMD_WRITE_MEM` (0x3C)
 Writes a 32-bit or 64-bit immediate value to a session GPU virtual address (5 dwords, 20 bytes; valid in both the primary ring and secondary command buffers), matching `GhciCmdWriteMem` ([`include/ghci_cmd.h`](../include/ghci_cmd.h)):
@@ -2138,13 +2153,14 @@ typedef struct GhciRenderPassDescExt { /* GHCI 1.1: 256 bytes, 64-byte aligned, 
   - Dynamic offsets: Added by shader code to the buffer base GPU VA loaded from the buffer descriptor before memory instructions.
 
 #### Push Constants & Constant Register Bank (`CMD_LOAD_CONST`)
-The on-chip Shader Unit constant bank provides 512 32-bit words ($c[0..511]$):
+The on-chip Shader Unit constant bank provides `CONST_BANK_DWORDS` 32-bit words (Word 26, 512 or more). $c[n]$ is word $n$ of the bank:
+- **Constant Base (`CAP_CONST_BASE == 1`)**: A draw or dispatch command gives `const_base` in `header.flags[15:8]` (§7.3). In its shaders $c0..c31$ are the bank words `32 * const_base + 0..31`, and `lwc.rel rd, imm(rs1)` reads word `(32 * const_base + rs1 + imm) mod CONST_BANK_DWORDS`. `lwc rd, imm(rs1)` without `.rel` always takes the absolute word number, for values that all draws share. Every stage of a draw (vertex, mesh, fragment) sees the base of that draw, also while warps of several draws run at the same time. Example: 64 draws with 32 words each use one `CMD_LOAD_CONST_BUFFER` of 2048 words and `const_base = 0..63`.
 - **Direct Operand Access ($c0..c31$)**: The first 32 words map directly to GSI1 7-bit operand numbers 64..95 ($c0..c31$), providing immediate 1-cycle latency operands for arithmetic without register pressure or cache lookups.
-- **Extended Constant Access ($c[32..511]$)**: Constant words beyond $c31$ are loaded using the GSI1 `lwc rd, imm(rs1)` instruction.
+- **Extended Constant Access ($c[32]$ and above)**: Constant words beyond $c31$ are loaded using the GSI1 `lwc rd, imm(rs1)` instruction.
 - **Full 128-Byte Push Constant Availability**: All 32 direct words ($c[0..31]$, 128 bytes) are available for push constants loaded via `CMD_LOAD_CONST`. Texture and sampler descriptor tables bound by `CMD_BIND_DESCRIPTOR_TABLE` are latched internally in the Texture Unit (`Graphics` and `Compute` bind points, sets `0..7`) and never overwrite `c[0..31]`. Buffer descriptor set addresses (if needed by shaders) are placed in `$c[0..511]$` via `CMD_LOAD_CONST` alongside push constants.
-- **Extended Constant Loading**: Any region of $c[0..511]$ can be loaded via `CMD_LOAD_CONST(offset_dwords, count_dwords, data...)` prior to draw/dispatch; shaders read $c[32..511]$ via `lwc rd, imm(rs1)`.
+- **Extended Constant Loading**: Any region of the bank can be loaded via `CMD_LOAD_CONST(offset_dwords, count_dwords, data...)` or, with `CAP_LOAD_CONST_BUFFER`, via `CMD_LOAD_CONST_BUFFER(offset_dwords, count_dwords, src_va)` prior to draw/dispatch; shaders read the words above $c31$ via `lwc`.
 - **Bank Scope (one bank, not per bind point)**: Unlike descriptor tables, the constant bank is a single bank shared by the `Graphics` and `Compute` bind points. When the driver alternates between draws and dispatches, it reloads (via `CMD_LOAD_CONST`) whatever push constants and table addresses the next bind point needs.
-- **Load Ordering & Performance Note**: `CMD_LOAD_CONST` takes effect only for draws and dispatches submitted after it; draws and dispatches submitted earlier (including ones still executing) observe the values from before the load (CP waits for the earlier shader work before updating the bank, so per-draw `CMD_LOAD_CONST` updates serialize draws; drivers should batch or place per-draw data in buffer memory when high draw throughput is needed).
+- **Load Ordering & Performance Note**: `CMD_LOAD_CONST` takes effect only for draws and dispatches submitted after it; draws and dispatches submitted earlier (including ones still executing) observe the values from before the load (CP waits for the earlier shader work before updating the bank, so per-draw `CMD_LOAD_CONST` updates serialize draws; drivers should load the constants of many draws at once and select them with `const_base` when `CAP_CONST_BASE == 1`, or place per-draw data in buffer memory, when high draw throughput is needed).
 - **Session Isolation**: `CMD_BIND_SESSION` deterministically clears the constant bank to `0`, so constant values loaded under one session are never readable by another session (direct operands or `lwc`). Within one session the bank keeps its contents across draws and dispatches until reloaded.
 
 #### Dual-Source Blending & State Encodings
@@ -2983,7 +2999,7 @@ word1 (bits 63:32):
 | 0110011 OP | `add sub sll slt sltu xor srl sra or and`; funct7 0000001: `mul mulh mulhsu mulhu div divu rem remu`; funct7 0000101: `min max minu maxu` (funct3 100, 110, 101, 111); funct7 0100000: `andn orn xnor` (funct3 111, 110, 100) besides `sub sra` |
 | 0010011 OP-IMM | `addi slti sltiu xori ori andi slli srli srai` |
 | 0110111 LUI | `lui`, `movi` |
-| 0000011 LOAD | funct3 `000` `lb` / `001` `lh` / `100` `lbu` / `101` `lhu` (`sub[1:0] = 0` 32-bit EA, `sub[1:0] = 2` `.a64` 64-bit EA; `lb`/`lbu` gated by `CAP_STORAGE_8BIT`, `lh`/`lhu` gated by `CAP_STORAGE_16BIT`); funct3 `010` `lw rd, imm(rs1)` (`sub[1:0] = 0`: global 32-bit EA), `lw.a64 rd, imm(rs1)` (`sub[1:0] = 2`: global 64-bit EA); funct3 `011` `ld.64 rd, imm(rs1)` (`sub[1:0] = 0`: global 32-bit EA), `ld.64.a64 rd, imm(rs1)` (`sub[1:0] = 2`: global 64-bit EA) loading 64-bit pair into consecutive registers `rd, rd+1`; `sub[3:2] = 01` (`.acq` acquire at device scope, gated by `CAP_VULKAN_MEMORY_MODEL`, `00` = relaxed); `110` `lwc rd, imm(rs1)` (constant bank, word index rs1 + imm, `sub = 0`) |
+| 0000011 LOAD | funct3 `000` `lb` / `001` `lh` / `100` `lbu` / `101` `lhu` (`sub[1:0] = 0` 32-bit EA, `sub[1:0] = 2` `.a64` 64-bit EA; `lb`/`lbu` gated by `CAP_STORAGE_8BIT`, `lh`/`lhu` gated by `CAP_STORAGE_16BIT`); funct3 `010` `lw rd, imm(rs1)` (`sub[1:0] = 0`: global 32-bit EA), `lw.a64 rd, imm(rs1)` (`sub[1:0] = 2`: global 64-bit EA); funct3 `011` `ld.64 rd, imm(rs1)` (`sub[1:0] = 0`: global 32-bit EA), `ld.64.a64 rd, imm(rs1)` (`sub[1:0] = 2`: global 64-bit EA) loading 64-bit pair into consecutive registers `rd, rd+1`; `sub[3:2] = 01` (`.acq` acquire at device scope, gated by `CAP_VULKAN_MEMORY_MODEL`, `00` = relaxed); `110` `lwc rd, imm(rs1)` (constant bank, word index rs1 + imm, `sub = 0`), `lwc.rel rd, imm(rs1)` (word index 32 * const_base + rs1 + imm, `sub = 1`, gated by `CAP_CONST_BASE`) |
 | 0100011 STORE | funct3 `000` `sb` / `001` `sh` (`sub[1:0] = 0` 32-bit EA, `sub[1:0] = 2` `.a64` 64-bit EA; `sb` gated by `CAP_STORAGE_8BIT`, `sh` gated by `CAP_STORAGE_16BIT`); funct3 `010` `sw rs2, imm(rs1)` (`sub[1:0] = 0`: 32-bit EA), `sw.x rs2, imm(rs1)` (`sub[1:0] = 1`: 32-bit EA, store of every lane in EXEC, helper and killed lanes included, for warp scratch memory, §12.8), `sw.a64 rs2, imm(rs1)` (`sub[1:0] = 2`: 64-bit EA); funct3 `011` `sd.64 rs2, imm(rs1)` (`sub[1:0] = 0`: 32-bit EA), `sd.64.a64 rs2, imm(rs1)` (`sub[1:0] = 2`: 64-bit EA) storing 64-bit pair from consecutive registers `rs2, rs2+1`; `sub[3:2] = 10` (`.rel` release at device scope, gated by `CAP_VULKAN_MEMORY_MODEL`, `00` = relaxed) |
 | 1100011 BRANCH | funct3 000 `bany rs1, off`, 001 `bnone`, 010 `ball`, 011 `j off`, 100 `bexnz off`, 101 `bexz off` (`bany`/`bnone`/`ball` read only `EXEC` lanes; target is `pc_of_branch + off`) |
 | 1010011 OP-FP (single) | `fadd.s fsub.s fmul.s` (funct7 0000000/0000100/0001000), `fsgnj.s` (0010000, funct3 000), `fmin.s fmax.s` (0010100, funct3 000/001), `fsqrt.s` (0101100, rs2 0), `fcvt.w.s fcvt.wu.s` (1100000, rs2 0/1), `fcvt.s.w fcvt.s.wu` (1101000, rs2 0/1), `feq.s flt.s fle.s fne.s` (1010000, funct3 010/001/000/011), `fround.s` (0100000, rs2 00100) |
@@ -3051,7 +3067,7 @@ The warp stops, and the GPU reports an ISA execution fault:
 Undefined encodings, in detail: OP funct7 0100000 with funct3 001, 010 or
 011; funct7 0000101 with funct3 0xx; an R-form custom instruction whose
 funct7 differs from its defined value (`texl`: `0, 1, 2, 3, 6, 10, 14` and `.3` forms `32, 33, 34, 35, 38, 42, 46` [i.e. `funct7[5]` `.3` with `funct7[4:0]` in `{0, 1, 2, 3, 6, 10, 14}` and `funct7[6] == 0`]; `texb`: `0, 1, 16 (0010000)` and `.3` forms `32, 33, 48` [i.e. `funct7[5]` `.3` with `funct7[4:0]` in `{0, 1, 16}` and `funct7[6] == 0`]; `texf`: `0` and `.3` form `32` [i.e. `funct7[5]` `.3` with `funct7[4:0] == 0` and `funct7[6] == 0`]); in `texl`/`texg`/`texb`/`texqlod`/`texf` (`custom-1, f3 = 0..2`), an undefined `funct7`, `w1[31] != 0`, a non-zero `samp_field` on `texf`, or when `w1[21] == 1` (Register mode) `tex_field >= min(NREGS, 63)` or (for sampler-using forms) `samp_field >= min(NREGS, 63)` raises `GHCI_FAULT_KIND_INVALID_OP`; in `texsz` (`custom-1, f3 = 3`), `w0[31:25] != 0`, `w0[24:20]` other than `0, 1, 2` or (with `DEVICE_CAPS[31]` `CAP_MSAA`) `3`, `w1[31:22] != 0` (including `w1[30]`), `w1[16] != 0`, `w1[9:6] != 0`, or when `w1[21] == 1` `tex_field >= min(NREGS, 63)` raises `INVALID_OP` (Register-mode index operands accept GPRs `r0..r62` only, never constant bank `c` or special operands); a `.c` form (`texl.c`, `texb.c`, `texg.c`) with rs1+2 past r62, NREGS, c31 or the specials;
-`LOAD` `sub[1:0]` other than `0` or `2` on `lb`/`lbu`/`lh`/`lhu`/`lw`/`ld.64` (or `sub != 0` on `lwc`), or `sub[3:2]` other than `0` (`01` `.acq` when `CAP_VULKAN_MEMORY_MODEL == 1`), or `sub[4] != 0`; `STORE` `sub[1:0]` other than `0, 1, 2` on `sw` (or `0, 2` on `sb`/`sh`/`sd.64`), or `sub[3:2]` other than `0` (`10` `.rel` when `CAP_VULKAN_MEMORY_MODEL == 1`; forbidden on `sw.x`), or `sub[4] != 0`; `custom-0` `funct3 = 3` (`atom.<op>.a64`/`atom64.<op>.a64`) with `sub[4] != 0`; `atom`/`atom64` `sub[3:0]` above `10`, `rs3 != 0` when `sub[3:0] != 10`, or `w1[16:15] != 0` when `CAP_VULKAN_MEMORY_MODEL == 0`; `lds` `sub` above `4` or `w1[16:15]` not in `{0, 1}` (or `!= 0` when `CAP_VULKAN_MEMORY_MODEL == 0`); `sts` `sub` above `2` or `w1[16:15]` not in `{0, 2}` (or `!= 0` when `CAP_VULKAN_MEMORY_MODEL == 0`); `custom-2` `funct3 = 3` `fmt = 01` with `sub` above `5` or `w1[16:15] != 0` or `w1[13:8] != 0`; `custom-2` Int8 ops (`f3 = 5` `f7 = 3..9`, `f3 = 6` `f7 = 4..9`, `f3 = 7` `f7 = 3..5`) with `f7` above range, `w1[16:8] != 0`, `sub != 0` (except `sext.b`/`zext.b` `sub > 3`), or `rs2 != 0` on `sext.b`/`zext.b`; `qd` `sub` above `5`; `shfl` `sub` above `4`; transcendental
+`LOAD` `sub[1:0]` other than `0` or `2` on `lb`/`lbu`/`lh`/`lhu`/`lw`/`ld.64` (or on `lwc`: `sub != 0` when `CAP_CONST_BASE == 0`, `sub > 1` when `CAP_CONST_BASE == 1`), or `sub[3:2]` other than `0` (`01` `.acq` when `CAP_VULKAN_MEMORY_MODEL == 1`), or `sub[4] != 0`; `STORE` `sub[1:0]` other than `0, 1, 2` on `sw` (or `0, 2` on `sb`/`sh`/`sd.64`), or `sub[3:2]` other than `0` (`10` `.rel` when `CAP_VULKAN_MEMORY_MODEL == 1`; forbidden on `sw.x`), or `sub[4] != 0`; `custom-0` `funct3 = 3` (`atom.<op>.a64`/`atom64.<op>.a64`) with `sub[4] != 0`; `atom`/`atom64` `sub[3:0]` above `10`, `rs3 != 0` when `sub[3:0] != 10`, or `w1[16:15] != 0` when `CAP_VULKAN_MEMORY_MODEL == 0`; `lds` `sub` above `4` or `w1[16:15]` not in `{0, 1}` (or `!= 0` when `CAP_VULKAN_MEMORY_MODEL == 0`); `sts` `sub` above `2` or `w1[16:15]` not in `{0, 2}` (or `!= 0` when `CAP_VULKAN_MEMORY_MODEL == 0`); `custom-2` `funct3 = 3` `fmt = 01` with `sub` above `5` or `w1[16:15] != 0` or `w1[13:8] != 0`; `custom-2` Int8 ops (`f3 = 5` `f7 = 3..9`, `f3 = 6` `f7 = 4..9`, `f3 = 7` `f7 = 3..5`) with `f7` above range, `w1[16:8] != 0`, `sub != 0` (except `sext.b`/`zext.b` `sub > 3`), or `rs2 != 0` on `sext.b`/`zext.b`; `qd` `sub` above `5`; `shfl` `sub` above `4`; transcendental
 sub above `6`; `exec.*` `sub` above `3`; `vote` `sub` above `1`; `unpackh` `sub` above
 `1`; `nop` `sub` other than `0`.
 
@@ -3149,8 +3165,10 @@ sub above `6`; `exec.*` `sub` above `3`; `vote` `sub` above `1`; `unpackh` `sub`
     indivisible with respect to every other access to shared memory
     (`lds*`, `sts*`, and `atoms*` of any warp of the workgroup).
 - **Constant bank:** `lwc rd, imm(rs1)` reads word (rs1 + imm) modulo the
-  bank size; c0-c31 are its first 32 words as operands. LOAD_CONST
-  (section 7.3) loads the bank.
+  bank size. `lwc.rel rd, imm(rs1)` (`sub = 1`, `CAP_CONST_BASE`) reads word
+  (32 * const_base + rs1 + imm) modulo the bank size. c0-c31 are the words
+  32 * const_base + 0..31 as operands; const_base is 0 for a command without
+  it (section 8.4). LOAD_CONST and LOAD_CONST_BUFFER (section 7.3) load the bank.
 
 ### 12.9 Texture instructions
 
@@ -3271,7 +3289,7 @@ GHCI 1.x standardizes on a direct hardware descriptor indexing architecture:
 - **Constant Bank & Push Constants (`c0..c31`, `CMD_LOAD_CONST`)**:
   - The Shader Unit constant register bank provides immediate 1-cycle access to uniforms:
     - Operands 64–95 map directly to constant words $c0..c31$ as source operands in any GSI1 instruction (full 128 bytes total push constants, with no conflict or shadowing from `CMD_BIND_DESCRIPTOR_TABLE`).
-    - Extended constant bank words ($c[0..511]$) are readable using the `lwc rd, imm(rs1)` instruction.
+    - All constant bank words are readable using the `lwc rd, imm(rs1)` instruction; with `CAP_CONST_BASE`, $c0..c31$ and `lwc.rel` start at the `const_base` of the command (§8.4).
   - Constant data is loaded directly into the constant bank by the command processor using `CMD_LOAD_CONST` (0x2D, `offset_dwords`, `count_dwords`, `data...`) prior to draw or dispatch.
 - **Scratch Memory Allocation**:
   - For shaders requiring register spilling, scratch memory is placed below `4 GiB` (`< 0x1_0000_0000`, because `sw.x` uses a 32-bit effective address) — mapped into session GPU VA via `CMD_VM_MAP` when `CAP_MMU == 1`, or placed directly in one contiguous unit-reachable flat range (§11.2, outside permanently reserved `MEM_FW_VRAM`) when `CAP_MMU == 0` — with total size `>= RESIDENT_WARPS * bytes_per_warp`. Shaders calculate per-warp scratch offsets using the `warp` operand ($w \times \text{bytes\_per\_warp}$) and access spill storage via `sw.x` and `lw`.
