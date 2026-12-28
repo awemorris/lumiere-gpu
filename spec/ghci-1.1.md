@@ -176,8 +176,9 @@ In this specification:
   [`include/ghci_packets.h`](../include/ghci_packets.h) are legacy pre-1.0
   / internal CP-firmware headers and are **non-normative** for GHCI 1.x.
 - `mk/gsi1asm.py`, `mk/gsi1dis.py`, and the reference execution and
-  bit-exact arithmetic models (`gsi1model` and `gsi1fp`) cover the
-  shader ISA.
+  arithmetic models (`gsi1model` and `gsi1fp`) cover the shader ISA. The
+  arithmetic model is bit-exact except for the transcendental functions,
+  where it gives one of the results that section 12.7 allows.
 
 > [!NOTE]
 > **Header Synchronization Status (GHCI 1.1)**: The C headers in `include/{ghci_regs,ghci_cmd,gsi1_isa,ghci_layout}.h` implement GHCI 1.1 (`GHCI_VERSION_MINOR == 1u`, `BLOCK_INFO == 2`, `EXT_CAP_FEATURE2`, `FMT2`, `GhciRenderPassDescExt`, `GhciYcbcrConversionDesc`, `GHCI_DYNAMIC_STATE_*` `0x05`/`0x11..0x17`, ASTC/Y'CbCr `GhciFormat` IDs) as a backwards-compatible superset of GHCI 1.0. The Verilog header `include/ghci_regs.vh` remains at GHCI 1.0 (`GHCI_VERSION_MINOR = 16'd0`) for the existing 1.0 RTL testbench (`sim/tb/atg_top_tb.v`) until Verilog/sim headers are promoted. Where any header and this specification differ, **this specification (`ghci-1.1.md`) is authoritative**.
@@ -358,10 +359,10 @@ Extended rendering capabilities, address widths, and pipeline flags are authorit
   Only the explicitly defined encodings are valid: `0x0` = 40-bit (1 TiB), `0x8` = 48-bit (256 TiB); all other 4-bit encodings are reserved.
   For valid encodings, $\text{PA\_BITS} = 40 + \text{raw}$. (Note: PA refers strictly to physical interconnect / PCIe bus addresses).
 - `[8] CAP_DUAL_SOURCE`: Dual-source color blend enabled (hardware mirror of `DEVICE_CAPS[5]`).
-- `[9] CAP_COARSE_SCAN`: Coarse 4x4 tile rasterizer acceleration present.
+- `[9] CAP_COARSE_SCAN`: Coarse tile rasterizer acceleration present (speed only; no result depends on it).
 - `[10] CAP_FAST_CLEAR`: Hardware fast clear metadata compression present.
 - `[11] CAP_LOGIC_OP`: LogicOp blending active.
-- `[12] CAP_EARLY_Z`: Hardware early depth testing and coarse Hi-Z rejection capability present (early rejection is permitted only for pipelines with `PSO.compute_lds_and_flags[20]` `fs_force_early_tests == 1`, §12.10.3).
+- `[12] CAP_EARLY_Z`: Hardware early depth testing and coarse Hi-Z rejection capability present (early rejection is permitted only for pipelines with `PSO.compute_lds_and_flags[20]` `fs_force_early_tests == 1`, §12.11). Early fragment tests themselves do not depend on this bit.
 - `[13]`: Reserved (reads 0; hardware cursor presence is reported in `CMD_QUERY_CAPS` Word 23`[18]` `HAS_CURSOR`).
 - `[14]`: Reserved (reads 0 in GHCI 1.x).
 - `[15] CAP_MRT_BLEND`: Independent per-target color blending supported.
@@ -370,7 +371,7 @@ Extended rendering capabilities, address widths, and pipeline flags are authorit
 - `[27:20] CAP_LDS_SIZE_KB`: Local Data Share capacity in KiB per Shader Unit (8-bit value, 0..255; large workgroup configurations and the GHCI 1.1 Vulkan 1.3 compliance profile require `>= 16` KiB).
 - `[28] CAP_FP16`: Half-precision 16-bit floating-point arithmetic supported (mirror of `DEVICE_CAPS[6]`).
 - `[29] CAP_SUBGROUP`: Native extended subgroup shuffle/vote/ballot instructions (`shfl`, `vote.any`, `vote.all`, `ballot`) supported. In GHCI 1.1, `SUBGROUP_BASIC` (`VK_SUBGROUP_FEATURE_BASIC_BIT`, fixed 32-lane warp with operand `102` `lane` and `fence` barrier) is **mandatory** whenever `NUM_SU > 0`, independent of `CAP_SUBGROUP` (§12.1, §12.2, §12.5).
-- `[30] CAP_CLIP_POLY`: Dedicated hardware polygon clipper present. When 1, primitives crossing clip boundaries are subdivided into polygons in hardware. When 0, guard-band bypass clipping is active (primitives crossing behind the camera near plane are culled or handled by software fallback).
+- `[30] CAP_CLIP_POLY`: Dedicated hardware polygon clipper present. When 1, primitives crossing clip boundaries are subdivided into polygons in hardware. When 0, the device has no polygon clipper: a line or triangle that would have to be cut is not drawn at all (§12.13).
 - `[31] CAP_BLT_SCALE`: Hardware 2D blitter scaling and unaligned byte window alignment supported. When 1, `CMD_BLIT` supports arbitrary resolution scaling. When 0, hardware blitter supports 1:1 direct rectangular copies and fills only, and scaling blits are delegated to 3D pipeline draw passes.
 
 **EXT_CAP_FEATURE2 (Capability Block Word 18, GHCI 1.1)**:
@@ -401,7 +402,8 @@ Exposes the GHCI 1.1 Vulkan 1.3 compliance profile bit and optional Vulkan 1.1�
 - `[23] CAP_SUBGROUP_SIZE_CONTROL`: `1` = `VK_EXT_subgroup_size_control` supported with fixed subgroup size `32` (`minSubgroupSize = maxSubgroupSize = 32`, `maxComputeWorkgroupSubgroups = min(8, floor(RESIDENT_WARPS / NUM_SU))`). Every GHCI 1.1 device with `NUM_SU > 0` MUST report `1`.
 - `[24] CAP_DISP_PROTECTED`: `1` = Display Controller may scan out `PROTECTED` physical pages (`CMD_FLIP` / cursor plane, §13.2); `CAP_DISP_PROTECTED == 1` requires `CAP_DISP == 1` and `CAP_PROTECTED_MEMORY == 1`. When `0`, `CMD_FLIP` targeting a `PROTECTED` page is cancelled (`GhciFlipRecord.value[31] = 1`), emits a single `DISP_ERROR` (`5` `GHCI_DISP_ERR_PROTECTED_SCANOUT`) event, and other scanout/cursor reads of `PROTECTED` pages output black (§13.2).
 - `[25] CAP_FILL_MODE_NON_SOLID`: `1` = `fillModeNonSolid` supported: a graphics pipeline may set `GhciPipelineState.raster_state[4:3]` to `LINE` or `POINT` (§8.2). When `0`, a graphics pipeline with `LINE` or `POINT` raises `GHCI_FAULT_KIND_INVALID_OP` at `CMD_BIND_PIPELINE`.
-- `[31:26]`: Reserved (reads `0` in GHCI 1.1).
+- `[26] CAP_LOAD_EXEC`: `1` = the loads and the fetch that fragment helper lanes and killed lanes make too, `lw.x`, `ld.64.x` and `texf.x`, are supported (§12.5, §12.8, §12.9). When `0`, their encodings raise `GHCI_FAULT_KIND_INVALID_OP`. Every GHCI 1.1 device with `NUM_SU > 0` MUST report `1`. A driver still checks the bit, because early GHCI 1.1 devices report `0`; there a program has only `lw`, `ld.64` and `texf`, and what a helper lane or a killed lane gets from them is undefined.
+- `[31:27]`: Reserved (reads `0` in GHCI 1.1).
 
 **EXT_CAP_FMT0 (Capability Block Word 4)**:
 Provides summary hardware texture and blitter capability flags via `CMD_QUERY_CAPS` (Word 4):
@@ -655,7 +657,7 @@ $$\text{irq} = \text{CTRL.IRQ\_GLOBAL} \ \&\& \ ((\text{IRQ\_STATUS} \ \& \ \tex
   - `5`: Tessellation Control Shader (`TCS`)
   - `6`: Tessellation Evaluation Shader (`TES`)
   - `7`: Geometry Shader (`GS`)
-- `[31:20] SYNDROME`: Unit-specific 12-bit syndrome details (e.g. `0x001`: invalid argument / bounds error / nested secondary, `0x010`: permission fault, `0x020`: duplicate session open; `FAULT_INFO[20]` (`SYNDROME[0]`) = 1 for Write fault, 0 for Read fault on MMU page and perm faults; or specific bad packet word offset).
+- `[31:20] SYNDROME`: Unit-specific 12-bit syndrome details whose meaning depends on the kind. For kinds 9 and 10 only `SYNDROME[0]` (`FAULT_INFO[20]`) is defined: `1` = write, `0` = read. For other kinds they are a diagnostic hint, such as `0x001` (invalid argument, bounds error or nested secondary), `0x020` (duplicate session open) or the offset of the bad packet word; a driver does not depend on them.
 
 **FAULT_SESSION (0x05C)**:
 32-bit read-only register latched together with `FAULT_INFO` (and cleared with it by the W1C write or `CTRL.RESET`): `[15:0]` 16-bit session ID of the latched fault (`0x0000` for Session 0 and device-wide faults, `0x0001..0xFFFE` for a client session fault latched while the fault log ring is disabled), `[31:16]` reserved (`0`).
@@ -1179,9 +1181,9 @@ Dynamic viewport and scissor state updates without pipeline recompilation. GHCI 
     - `dword 2 + 6*i`: `y` (float, viewport upper-left Y)
     - `dword 3 + 6*i`: `width` (float, viewport width)
     - `dword 4 + 6*i`: `height` (float, viewport height; negative height flips Y per `VK_KHR_maintenance1`, §12.10.3)
-    - `dword 5 + 6*i`: `min_depth` (float, minimum depth bound in [0.0, 1.0])
+    - `dword 5 + 6*i`: `min_depth` (float, minimum depth bound in [0.0, 1.0]; may be greater than `max_depth`)
     - `dword 6 + 6*i`: `max_depth` (float, maximum depth bound in [0.0, 1.0])
-  - **Validation**: `header.dwords != 1 + 6 * count` raises `GHCI_FAULT_KIND_BAD_REG` (Kind 3). `first_viewport + count > MAX_VIEWPORTS` (where `MAX_VIEWPORTS = Word 15[7:4] + 1`), or `SET_COUNT == 1 && first_viewport != 0`, raises `GHCI_FAULT_KIND_INVALID_OP` (Kind 1).
+  - **Validation**: `header.dwords != 1 + 6 * count` raises `GHCI_FAULT_KIND_BAD_REG` (Kind 3). `first_viewport + count > MAX_VIEWPORTS` (where `MAX_VIEWPORTS = Word 15[7:4] + 1`), or `SET_COUNT == 1 && first_viewport != 0`, or a `min_depth` or `max_depth` outside `[0.0, 1.0]` (`-0.0` counts as `0.0`), raises `GHCI_FAULT_KIND_INVALID_OP` (Kind 1). `x`, `y`, `width`, and `height` are not checked (§12.13).
 
 - **`CMD_SET_SCISSOR` (`1 + 4 * count` dwords; `5` dwords = 20 bytes when `count == 1`)**:
   - `dword 0`: Header (`opcode = 0x25`, `dwords = 1 + 4 * count`):
@@ -1204,7 +1206,7 @@ Overrides fine-grained dynamic pipeline parameters using tagged state IDs (fixed
 - `dword 1`: `state_id` (`GHCI_DYNAMIC_STATE_*`)
 - `dword 2..5`: Payload words according to `state_id`:
   - `0x01` (`GHCI_DYNAMIC_STATE_DEPTH_BIAS`, GHCI 1.0):
-    - `dword 2`: `depth_bias_constant` (float)
+    - `dword 2`: `depth_bias_constant` (float; the formula of the bias is in §12.13)
     - `dword 3`: `depth_bias_slope` (float)
     - `dword 4`: `depth_bias_clamp` (float)
     - `dword 5`: `reserved` (0)
@@ -1845,8 +1847,8 @@ bytes) ([`include/ghci_cmd.h`](../include/ghci_cmd.h)):
 | `0x2C` | dw11 | `blend_state` | uint32_t | `[0]` blend enable, `[5:1]` src color factor, `[10:6]` dst color factor, `[13:11]` color op, `[18:14]` src alpha, `[23:19]` dst alpha, `[26:24]` alpha op, `[30:27]` write mask |
 | `0x30` | dw12 | `vertex_strides` | uint32_t | Default 8-bit strides for bindings 0..3 (`[7:0]`, `[15:8]`, `[23:16]`, `[31:24]`). Used as static fallback when `CMD_BIND_VERTEX_BUFFERS` specifies `stride_bytes == 0xFFFFFFFF` (`GHCI_STRIDE_FROM_PSO`). Dynamic strides 0..4095 in `CMD_BIND_VERTEX_BUFFERS` are authoritative, with stride 0 valid for reading a single element |
 | `0x34` | dw13 | `shader_resource_limits` | uint32_t | `[7:0] used_regs_vs` (1..63, allocating `r0..r62`), `[15:8] used_regs_fs` (1..63), `[23:16] used_regs_cs` (1..63, also applies to `ms_code_va`), `[31:24] varying_count` (0..16) |
-| `0x38` | dw14 | `compute_local_size` | uint32_t | `[9:0] local_size_x` (1..1024), `[19:10] local_size_y` (1..1024), `[29:20] local_size_z` (1..64). Encodings up to 1024; hardware limits are `min({256, 256, 64}, max_invocations)` and `max_invocations = min(256, 32 * floor(RESIDENT_WARPS / NUM_SU))` (§8.6) |
-| `0x3C` | dw15 | `compute_lds_and_flags` | uint32_t | `[15:0] lds_bytes` (`0` or power of two `<= min(32768, CAP_LDS_SIZE_KB * 1024)`; exceeding limit raises `INVALID_OP` at `CMD_BIND_PIPELINE`), `[16] fs_centroid`, `[17] fs_depth_export`, `[18] fs_discard` (`1` = the fragment program can execute `kill`, or can export a `SAMPLE_MASK` that clears a covered sample), `[19] fs_side_effects` (`1` = FS has global/LDS/image stores or atomics; early-Z/Hi-Z MUST NOT suppress FS unless `fs_force_early_tests == 1`), `[20] fs_force_early_tests` (`1` = D/S/bounds tests, writes, and occlusion counting run before FS even when `fs_discard == 1` or `fs_side_effects == 1`, taking precedence over `fs_side_effects`; MUST NOT be combined with `fs_depth_export`), `[31:21] reserved` (`0`) |
+| `0x38` | dw14 | `compute_local_size` | uint32_t | `[9:0] local_size_x` (1..1024), `[19:10] local_size_y` (1..1024), `[29:20] local_size_z` (1..64); `0` on any axis of a pipeline with a compute or mesh program raises `INVALID_OP` at `CMD_BIND_PIPELINE`. The dword is `0` in a pipeline without such a program; any other value raises `INVALID_OP`. Encodings up to 1024; hardware limits are `min({256, 256, 64}, max_invocations)` and `max_invocations = min(256, 32 * floor(RESIDENT_WARPS / NUM_SU))` (§8.6) |
+| `0x3C` | dw15 | `compute_lds_and_flags` | uint32_t | `[15:0] lds_bytes` (`0` or power of two `<= min(32768, CAP_LDS_SIZE_KB * 1024)`; exceeding limit raises `INVALID_OP` at `CMD_BIND_PIPELINE`), `[16] fs_centroid`, `[17] fs_depth_export`, `[18] fs_discard` (`1` = the fragment program can execute `kill`, or can export a `SAMPLE_MASK` that clears a covered sample), `[19] fs_side_effects` (`1` = FS has global or image stores or atomics; early-Z/Hi-Z MUST NOT suppress FS unless `fs_force_early_tests == 1`), `[20] fs_force_early_tests` (`1` = D/S/bounds tests, writes, and occlusion counting run before FS even when `fs_discard == 1` or `fs_side_effects == 1`, taking precedence over `fs_side_effects`; MUST NOT be combined with `fs_depth_export`), `[31:21] reserved` (`0`) |
 | `0x40..0x7F` | dw16-31 | `attributes[16]` | 16 × 4 B | Packed vertex input attributes: 16 entries of 4 bytes each |
 
 #### Extended Pipeline State Object (`GhciPipelineStateExt`, 256 Bytes)
@@ -2397,7 +2399,7 @@ Drivers querying GHCI 1.1 architectural limits use the following hardware parame
 | Subgroup width | 32 | Native SIMD warp width (`SUBGROUP_BASIC` mandatory in GHCI 1.1 when `NUM_SU > 0`) |
 | Max timeline semaphore value diff | `2^63 - 1` | Signed 64-bit `CMD_FENCE`/`CMD_WAIT_FENCE` arithmetic (exceeds Vulkan 1.2+ `>= 2^31 - 1`) |
 | Core cycle period (ns, informative) | `1.0e9 / GCLK_HZ` ns | Dynamically computed from `CMD_QUERY_CAPS` Word 7 (`GCLK_HZ`); `TIMESTAMP` period uses `TIMESTAMP_HZ` (Word 30, §3.2.3) |
-| Subpixel / Subtexel / Mipmap precision bits | `4` / `4` / `4` | 4 bits fixed-point precision (1/16 pixel/texel/LOD grid) |
+| Subpixel / Subtexel / Mipmap precision bits | `>= 4` / `4` / `4` | Fixed-point precision of window coordinates (§12.13; 8 bits in ATG3) / 1/16 texel / 1/16 LOD |
 | Max sampler LOD bias | `15.996` (`[-16.0, 15.996]`) | Signed 8.8 fixed-point `lod_bias_fx8` in `GhciSamplerDescriptor` |
 | Max framebuffer width / height | `MAX_TEX_EXTENT` (Word 27`[31:16]`) | `GhciRenderPassDesc.width/height` limited to `MAX_TEX_EXTENT` |
 | Max draw indexed index value | `2^32 - 1` | Full 32-bit `UINT32` index buffer (`fullDrawIndexUint32 = VK_TRUE`) |
@@ -2867,7 +2869,7 @@ When `CAP_PROT == 1` (`BOOT_CAPS[2]` and `DEVICE_CAPS[24]`, permitted only when 
   - Special operand `126` is `view_idx` (`ViewIndex`, §8.4, §12.3); operand `127` is reserved (reads `0`).
 - Reference implementation: `mk/gsi1asm.py` (the assembler and the
   decode table), `mk/gsi1dis.py` (the disassembler), together with the
-  reference execution model (`gsi1model`) and bit-exact arithmetic model
+  reference execution model (`gsi1model`) and arithmetic model
   (`gsi1fp`).
 
 ### 12.2 Execution model
@@ -2886,7 +2888,22 @@ When `CAP_PROT == 1` (`BOOT_CAPS[2]` and `DEVICE_CAPS[24]`, permitted only when 
   `atom64`, `atoms`, `atoms64`, `stsb`, `stsh`, `sts`, `exp`, including `.a64` forms), except `sw.x`, the store to the warp's scratch memory
   (section 12.8), which every lane in EXEC makes.
 - Branches are per warp; the hardware does not reconverge. The compiler
-  manages divergence with EXEC.
+  manages divergence with EXEC. A warp runs until `end`, also when EXEC is
+  empty or every lane is killed.
+- **Register contents at entry**: only the registers that section 12.10.3
+  lists hold defined values when a warp starts. Any other register holds an
+  undefined value, which may be one that an earlier warp of the same
+  session left. When `CAP_MMU == 1` or `CAP_PROT == 1`, registers, shared
+  memory, the constant bank and the post-transform buffer never show the
+  values of another session. A device with neither bit does not isolate
+  sessions, in memory or here.
+- **`kill`** sets KILLED and leaves EXEC as it is. `vote`, `ballot` and
+  `shfl` look at EXEC only, so a killed lane still takes part in them. A
+  compiler that ends an invocation (rather than demoting it to a helper)
+  also removes the lane from EXEC. `kill` does not take back what the lane
+  did before: a value that `exp` wrote stays, and the lane still reaches
+  the render output with it. A compiler puts every `exp` of a fragment
+  program after the last `kill`.
 - Instructions issue in order per warp. Results of long instructions
   (memory, texture, transcendental, divide) may return out of order; the
   hardware keeps register dependences, so a program never waits for a
@@ -2896,8 +2913,8 @@ When `CAP_PROT == 1` (`BOOT_CAPS[2]` and `DEVICE_CAPS[24]`, permitted only when 
 - **Compute Workgroup Partitioning & Special Operands**:
   A compute workgroup with $N = \text{local\_size\_x} \times \text{local\_size\_y} \times \text{local\_size\_z}$ invocations ($1 \le N \le \min(256, 32 \times \lfloor \text{RESIDENT\_WARPS} / \text{NUM\_SU} \rfloor)$, arbitrary $N$ with no multiple-of-32 padding required) runs as $\lceil N / 32 \rceil$ warps on a single Shader Unit. Warp $k$ ($0 \le k < \lceil N / 32 \rceil$) holds invocations with $\text{lidn} = 32k \dots \min(32k + 31, N - 1)$; invocation $i$ runs in lane $i \bmod 32$ of warp $\lfloor i / 32 \rfloor$, with $\text{lidx} = \text{lidn} \bmod X$, $\text{lidy} = \lfloor \text{lidn} / X \rfloor \bmod Y$, and $\text{lidz} = \lfloor \text{lidn} / (X \times Y) \rfloor$. Operand `mask` (`119`) and the initial `EXEC` have `0xFFFFFFFF` for full warps and `(1 << (N % 32)) - 1` for the final partial warp (only existing invocations are set). All warps of a workgroup are resident together on the same SU (required by `bar`).
 - **Fragment Warp Entry, `EXEC` & `kill`**:
-  At fragment warp entry, initial `EXEC` and `mask` (`119`) have all 4 lanes of every non-empty 2x2 quad set (`1` for both covered and helper lanes, `0` for unused quads); `r6` holds the per-lane 4-bit MSAA sample coverage mask after sample-mask testing (`0` in helper lanes). `exec.set` and `exec.or` write `EXEC` directly without hardware masking against initial lane count (in ATG1), so compilers MUST NOT enable non-existent lanes. Lanes outside `mask` that a program enables execute with undefined register contents; their stores and faults are those of the session and never affect another session. `kill` in a non-fragment warp suppresses the side effects of the selected lanes for the rest of the program (executing `kill` outside a fragment shader is forbidden by Vulkan/SPIR-V).
-- Booleans are all ones (`0xFFFFFFFF`, true) and `0` (false). Every compare (`slt`, `sltu`, `slti`, `sltiu`, `feq.s`, `flt.s`, `fle.s`, `fne.s`, `fcmp2.*`, `vote.*`) writes `0xFFFFFFFF` for true and `0` for false; instructions that read a Boolean take any non-zero value as true.
+  At fragment warp entry, initial `EXEC` and `mask` (`119`) have all 4 lanes of every non-empty 2x2 quad set (`1` for both covered and helper lanes, `0` for unused quads); `r6` holds the per-lane 4-bit MSAA sample coverage mask after sample-mask testing (`0` in helper lanes). `exec.set` and `exec.or` write `EXEC` directly without hardware masking against initial lane count (in ATG1), so compilers MUST NOT enable non-existent lanes. Lanes outside `mask` that a fragment program enables run with undefined register contents and count as helper lanes: they write registers but have no side effects. `kill` in a non-fragment warp suppresses the side effects of the selected lanes for the rest of the program (executing `kill` outside a fragment shader is forbidden by Vulkan/SPIR-V).
+- Booleans are all ones (`0xFFFFFFFF`, true) and `0` (false). Every 32-bit compare (`slt`, `sltu`, `slti`, `sltiu`, `feq.s`, `flt.s`, `fle.s`, `fne.s`) and `vote.*` writes `0xFFFFFFFF` for true and `0` for false; `fcmp2.*` writes `0xFFFF` or `0` to each half and `icmp4.*` writes `0xFF` or `0` to each byte; instructions that read a Boolean take any non-zero value as true.
 
 ### 12.3 Operands
 
@@ -2915,25 +2932,30 @@ Operand numbers have 7 bits:
 | 100 | `two` (2.0) |
 | 101 | `mone` (-1.0) |
 | 102 | `lane` (0-31) |
-| 103 | `warp` (the warp's number: different for every warp the GPU runs at once, 0 to the GPU's resident warps - 1; with several shader units, unit u's numbers follow unit u - 1's) |
+| 103 | `warp` (the warp's number: different for every warp the GPU runs at once, 0 to the GPU's resident warps - 1; with several shader units, unit u's numbers follow unit u - 1's; a number is used again only after every store of the warp that had it is complete, so memory indexed by it is free) |
 | 104 | `exec` (the EXEC mask) |
 | 105 | `killed` (the lane's KILLED bit, as a Boolean) |
 | 106-108 | `wgx` `wgy` `wgz` (workgroup ID: `base_group_* + g_*` for `CMD_DISPATCH_BASE`, `g_*` for `CMD_DISPATCH`) |
 | 109-111 | `lidx` `lidy` `lidz` (local ID) |
 | 112 | `lidn` (local index) |
 | 113 | `prim` (primitive index in FS/GS/TCS/TES) |
-| 114 | `front` (front facing, a Boolean) |
+| 114 | `front` (front facing, a Boolean; true for points and lines) |
 | 115-117 | `nwgx` `nwgy` `nwgz` (workgroup counts: `group_count_*` for both `CMD_DISPATCH` and `CMD_DISPATCH_BASE`) |
 | 118 | `oneh2` (packed 1.0h, 1.0h: `0x3C003C00`) |
 | 119 | `mask` (quad-level initial `EXEC` in fragment warps, `1` for all 4 lanes of packed quads; for compute and vertex warps, the initial `EXEC`) |
 | 120 | `vtx_idx` (vertex index, uint32, Vertex Shader only; reads 0 in other stages) |
 | 121 | `inst_idx` (instance index, uint32, Vertex Shader only; reads 0 in other stages) |
-| 122 | `invid` (invocation ID within Geometry / Tessellation Control invocation) |
+| 122 | `invid` (invocation ID within Geometry / Tessellation Control invocation); 122-125 are undefined in a stage that does not have them |
 | 123 | `patch_vtx` (input patch vertex count) |
 | 124 | `tess_u` (Tessellation Evaluation domain coordinate u) |
 | 125 | `tess_v` (Tessellation Evaluation domain coordinate v) |
-| 126 | `view_idx` (`ViewIndex`, uint32, active multiview index `0..31` when `CAP_MULTIVIEW == 1` and `view_mask != 0`; reads `0` when `view_mask == 0`, in non-graphics stages, or when `CAP_MULTIVIEW == 0`) |
+| 126 | `view_idx` (`ViewIndex`, uint32, active multiview index `0..31` when `CAP_MULTIVIEW == 1` and `view_mask != 0`; reads `0` when `view_mask == 0` or when `CAP_MULTIVIEW == 0`) |
 | 127 | reserved (read 0; preserved for future system built-ins) |
+
+An operand that a stage does not have never faults. Outside compute and
+mesh warps, 106-112 and 115-117 are undefined; outside graphics warps, 126
+is undefined; 113 is 0 and 114 is undefined outside the stages that have
+them.
 
 ### 12.4 Instruction format
 
@@ -2971,7 +2993,25 @@ word1 (bits 63:32):
   uses r0-r31 only and reads like the RISC-V instruction.
 - Source modifiers: the absolute value is applied first, then the
   negation. They apply to the float instructions (the FPU, transcendental
-  and packed ones; on packed operands, to both halves).
+  and packed ones; on packed operands, to both halves), also to `fmin.s`,
+  `fmax.s`, `fsgnj.s`, `packh` and `unpackh`. They act on the sign bit of
+  the operand: bit 31 of a 32-bit operand and bits 31 and 15 of a packed
+  one. They are for float operands only: on an integer operand of an
+  instruction of these groups (such as the source of `fcvt.s.w`) they do
+  not fault, but the result is undefined, so a compiler writes 0. On an
+  operand that the instruction does not read they have no effect.
+- `sat` applies to a float result of an FPU or packed arithmetic
+  instruction (`fadd.s fsub.s fmul.s`, the `fmadd.s` family, `fmin.s`,
+  `fmax.s`, `fsgnj.s`, `fround.s`, `fcvt.s.w[u]`, `fract`, `fadd2 fsub2
+  fmul2 ffma2 fmin2 fmax2`). It has no effect, and does not fault, on
+  the compares, `fcvt.w[u].s`, `packh`, `unpackh`, `swaph`, `fsqrt.s`
+  and `rcp`, `rsq`, `exp2`, `log2`, `sin`, `cos`: use a following
+  `fadd.s.sat rd, rs, zero`.
+- `hsel` 01 and 10 compute one half; the other half of `rd` gets the same
+  half of `rs1`, after `n1` and `a1` and without `sat`; this holds for
+  `iadd2`, `isub2` and `fcmp2` too. `hsel` 11 exchanges the halves of `rs2` only, before the
+  operation. On `packh`, `unpackh` and `swaph` it is ignored. `n1` and `a1`
+  of `swaph` act on the sign of each half.
 - `movi rd, imm32` is `lui` with imm[11:0] in word1.
 - `nop` is custom-3 funct3 111, sub 0.
 - **Instruction Fetch Read-Ahead Bound**: Instruction fetch does not speculatively fetch past `end` or statically unreachable branch targets, but an I$ line fill may read up to the end of any 64-byte aligned block that contains at least one executed instruction (and never reads any 64-byte aligned block containing no executed instruction). Compilers MUST ensure at least 64 bytes of padding (e.g., `nop`s) after the end of a shader program (`end = start + code_bytes`). In configurations without an MMU (`CAP_MMU == 0`), kernel drivers MUST place and validate the entire 64-byte-aligned fetch and padding span `[rounddown(start, 64), roundup(end + 64, 64))` so that it lies entirely within **one contiguous unit-reachable flat range** of §11.2 (either host memory or local VRAM — never crossing a host/VRAM boundary, `MEM_HOST_LIMIT`, `MEM_VRAM_BASE + MEM_VRAM_SIZE`, or $2^{\max(\text{VA\_BITS}, 32)}$), does not overlap permanently reserved `MEM_FW_VRAM` (§11.2, §13.3), and — when `CAP_PROT == 1` — is permitted for the session by the `PROT` table (for the executed program alone, `[rounddown(start, 64), roundup(end, 64))` is at most `code_bytes + 112` bytes because instructions are 8-byte aligned, or at most `code_bytes + 56` bytes when the stage instruction base `*_code_va` is 64-byte aligned, which compilers and drivers SHOULD ensure; including the 64-byte post-program padding adds 64 bytes). The device is not required to clamp 64-byte I$ line fills at host/VRAM or `MEM_FW_VRAM` boundaries in hardware.
@@ -2983,13 +3023,13 @@ word1 (bits 63:32):
 | 0110011 OP | `add sub sll slt sltu xor srl sra or and`; funct7 0000001: `mul mulh mulhsu mulhu div divu rem remu`; funct7 0000101: `min max minu maxu` (funct3 100, 110, 101, 111); funct7 0100000: `andn orn xnor` (funct3 111, 110, 100) besides `sub sra` |
 | 0010011 OP-IMM | `addi slti sltiu xori ori andi slli srli srai` |
 | 0110111 LUI | `lui`, `movi` |
-| 0000011 LOAD | funct3 `000` `lb` / `001` `lh` / `100` `lbu` / `101` `lhu` (`sub[1:0] = 0` 32-bit EA, `sub[1:0] = 2` `.a64` 64-bit EA; `lb`/`lbu` gated by `CAP_STORAGE_8BIT`, `lh`/`lhu` gated by `CAP_STORAGE_16BIT`); funct3 `010` `lw rd, imm(rs1)` (`sub[1:0] = 0`: global 32-bit EA), `lw.a64 rd, imm(rs1)` (`sub[1:0] = 2`: global 64-bit EA); funct3 `011` `ld.64 rd, imm(rs1)` (`sub[1:0] = 0`: global 32-bit EA), `ld.64.a64 rd, imm(rs1)` (`sub[1:0] = 2`: global 64-bit EA) loading 64-bit pair into consecutive registers `rd, rd+1`; `sub[3:2] = 01` (`.acq` acquire at device scope, gated by `CAP_VULKAN_MEMORY_MODEL`, `00` = relaxed); `110` `lwc rd, imm(rs1)` (constant bank, word index rs1 + imm, `sub = 0`) |
+| 0000011 LOAD | funct3 `000` `lb` / `001` `lh` / `100` `lbu` / `101` `lhu` (`sub[1:0] = 0` 32-bit EA, `sub[1:0] = 2` `.a64` 64-bit EA; `lb`/`lbu` gated by `CAP_STORAGE_8BIT`, `lh`/`lhu` gated by `CAP_STORAGE_16BIT`); funct3 `010` `lw rd, imm(rs1)` (`sub[1:0] = 0`: global 32-bit EA), `lw.x rd, imm(rs1)` (`sub[1:0] = 1`: 32-bit EA, load of every lane in EXEC, helper and killed lanes included, §12.8, needs `CAP_LOAD_EXEC`), `lw.a64 rd, imm(rs1)` (`sub[1:0] = 2`: global 64-bit EA); funct3 `011` `ld.64 rd, imm(rs1)` (`sub[1:0] = 0`: global 32-bit EA), `ld.64.x rd, imm(rs1)` (`sub[1:0] = 1`: the 64-bit form of `lw.x`), `ld.64.a64 rd, imm(rs1)` (`sub[1:0] = 2`: global 64-bit EA) loading 64-bit pair into consecutive registers `rd, rd+1`; `sub[3:2] = 01` (`.acq` acquire at device scope, gated by `CAP_VULKAN_MEMORY_MODEL`, `00` = relaxed); `110` `lwc rd, imm(rs1)` (constant bank, word index rs1 + imm, `sub = 0`) |
 | 0100011 STORE | funct3 `000` `sb` / `001` `sh` (`sub[1:0] = 0` 32-bit EA, `sub[1:0] = 2` `.a64` 64-bit EA; `sb` gated by `CAP_STORAGE_8BIT`, `sh` gated by `CAP_STORAGE_16BIT`); funct3 `010` `sw rs2, imm(rs1)` (`sub[1:0] = 0`: 32-bit EA), `sw.x rs2, imm(rs1)` (`sub[1:0] = 1`: 32-bit EA, store of every lane in EXEC, helper and killed lanes included, for warp scratch memory, §12.8), `sw.a64 rs2, imm(rs1)` (`sub[1:0] = 2`: 64-bit EA); funct3 `011` `sd.64 rs2, imm(rs1)` (`sub[1:0] = 0`: 32-bit EA), `sd.64.a64 rs2, imm(rs1)` (`sub[1:0] = 2`: 64-bit EA) storing 64-bit pair from consecutive registers `rs2, rs2+1`; `sub[3:2] = 10` (`.rel` release at device scope, gated by `CAP_VULKAN_MEMORY_MODEL`, `00` = relaxed) |
-| 1100011 BRANCH | funct3 000 `bany rs1, off`, 001 `bnone`, 010 `ball`, 011 `j off`, 100 `bexnz off`, 101 `bexz off` (`bany`/`bnone`/`ball` read only `EXEC` lanes; target is `pc_of_branch + off`) |
+| 1100011 BRANCH | funct3 000 `bany rs1, off`, 001 `bnone`, 010 `ball`, 011 `j off`, 100 `bexnz off`, 101 `bexz off` (`bany`/`bnone`/`ball` read only `EXEC` lanes; target is `(pc_of_branch + off) mod 2^PC_BITS`) |
 | 1010011 OP-FP (single) | `fadd.s fsub.s fmul.s` (funct7 0000000/0000100/0001000), `fsgnj.s` (0010000, funct3 000), `fmin.s fmax.s` (0010100, funct3 000/001), `fsqrt.s` (0101100, rs2 0), `fcvt.w.s fcvt.wu.s` (1100000, rs2 0/1), `fcvt.s.w fcvt.s.wu` (1101000, rs2 0/1), `feq.s flt.s fle.s fne.s` (1010000, funct3 010/001/000/011), `fround.s` (0100000, rs2 00100) |
 | 1000011 1000111 1001011 1001111 | `fmadd.s fmsub.s fnmsub.s fnmadd.s` (R4) |
 | 0001011 custom-0 | funct3 `000` `lds rd, imm(rs1)` (`sub = 0` 32-bit; `sub = 1..2` `ldsb`/`ldsbu` gated by `CAP_STORAGE_8BIT`; `sub = 3..4` `ldsh`/`ldshu` gated by `CAP_STORAGE_16BIT`; `w1[16:15] = 01` `.acq` gated by `CAP_VULKAN_MEMORY_MODEL`), `001` `sts rs2, imm(rs1)` (`sub = 0` 32-bit; `sub = 1` `stsb` gated by `CAP_STORAGE_8BIT`; `sub = 2` `stsh` gated by `CAP_STORAGE_16BIT`; `w1[16:15] = 10` `.rel` gated by `CAP_VULKAN_MEMORY_MODEL`), `010` `atom.<op>` (`fmt = 00`: 32-bit data) / `atom64.<op>` (`fmt = 01`: 64-bit data `{rd+1,rd}`, `{rs2+1,rs2}`, `{rs3+1,rs3}`, gated by `CAP_SHADER_INT64_ATOMIC`) (R4, 32-bit EA; `sub[4] == 1` selects shared memory `atoms`/`atoms64`; `w1[16:15]` memory order `00` relaxed, `01` `.acq`, `10` `.rel`, `11` `.acq_rel` gated by `CAP_VULKAN_MEMORY_MODEL`), `011` `atom.<op>.a64` (`fmt = 00`) / `atom64.<op>.a64` (`fmt = 01`, gated by `CAP_SHADER_INT64_ATOMIC`) (R4, 64-bit EA `{rs1+1, rs1}`, global only; `w1[16:15]` memory order), `100` `fence imm`, `101` `bar`, `110` `wait cm, ct, cx` (I: imm[3:0] cm, [7:4] ct, [11:8] cx), `111` `end` |
-| 0101011 custom-1 | funct3 000 `texl`, 001 `texb`, 010 `texf` (rd..rd+3; rs1, rs1+1 coordinates; single 6-bit `.idx` encoding §12.9: `w1[21] I/R`, `tex_field = {w1[15:14], w1[20:17]}`, `samp_field = {w1[30], w1[16], w1[9:6]}`, `w1[31] = 0`; funct7 modifiers: `texl`/`texb` [0] `.c` (Dref after the coordinates), `texl` [1] gather `texg` with the component in [3:2], `texb` 0010000 `texqlod`, [5] `.3` (a third coordinate in rs1+2); word1 [25:22] du, [29:26] dv, [13:10] dw texel offsets), 011 `texsz` (I; immediate 1: `texsz.l`, 2: `texsz.d`, 3: `texsz.s`; uses `tex_field` with single 6-bit `.idx` encoding; the I-form `imm_hi` `w1[31:22]` overlaps `samp_field[5]` (`w1[30]`) and MUST be `0` in full, as must `w1[16]` and `w1[9:6]`; non-zero raises `INVALID_OP`, §12.6), 100 `exp rs2, target` (S), 101 `lda rd, imm(rs1)` (I; sub[0] dynamic index flag, imm layout §12.10.3), 110 `qd` (sub 0 qdx, 1 qdy, 2-4 qswap1-3, 5 qbcast), 111 `shfl` (sub 0 idx, 1 xor, 2 up, 3 down, 4 rot) |
+| 0101011 custom-1 | funct3 000 `texl`, 001 `texb`, 010 `texf` (rd..rd+3; rs1, rs1+1 coordinates; single 6-bit `.idx` encoding §12.9: `w1[21] I/R`, `tex_field = {w1[15:14], w1[20:17]}`, `samp_field = {w1[30], w1[16], w1[9:6]}`, `w1[31] = 0`; funct7 modifiers: `texl`/`texb` [0] `.c` (Dref after the coordinates), `texl` [1] gather `texg` with the component in [3:2], `texb` 0010000 `texqlod`, `texf` [2] `.x` (`texf.x`, the fetch of the helper and killed lanes too, §12.9, needs `CAP_LOAD_EXEC`), [5] `.3` (a third coordinate in rs1+2); word1 [25:22] du, [29:26] dv, [13:10] dw texel offsets), 011 `texsz` (I; immediate 1: `texsz.l`, 2: `texsz.d`, 3: `texsz.s`; uses `tex_field` with single 6-bit `.idx` encoding; the I-form `imm_hi` `w1[31:22]` overlaps `samp_field[5]` (`w1[30]`) and MUST be `0` in full, as must `w1[16]` and `w1[9:6]`; non-zero raises `INVALID_OP`, §12.6), 100 `exp rs2, target` (S), 101 `lda rd, imm(rs1)` (I; sub[0] dynamic index flag, imm layout §12.10.3), 110 `qd` (sub 0 qdx, 1 qdy, 2-4 qswap1-3, 5 qbcast), 111 `shfl` (sub 0 idx, 1 xor, 2 up, 3 down, 4 rot) |
 | 1011011 custom-2 (packed) | funct3 `000` `fadd2`, `001` `fsub2`, `010` `fmul2`, `011` `ffma2` (`fmt = 00`, R4, `CAP_FP16`) / integer dot product (`fmt = 01`, R4, `CAP_SHADER_INT_DOT_PRODUCT`: `sub = 0..5` `sdot4`/`udot4`/`sudot4`/`sdot2`/`udot2`/`sudot2` `rd = rs3 + dot(rs1, rs2)` with `rs1` signed and `rs2` unsigned on `sudot*`, exact >=34-bit intermediate, `w1[14] sat = 1` saturates), `100` `fmin2`/`fmax2` (funct7 0/1, `CAP_FP16`), `101` `iadd2`/`isub2`/`imul2` (funct7 0..2, `CAP_FP16`) / `iadd4`/`isub4`/`imul4`/`imin4`/`imax4`/`umin4`/`umax4` (funct7 3..9, 4×8-bit wraparound/min/max, `CAP_SHADER_INT8`), `110` `fcmp2.lt/ge/eq/ne` (funct7 0..3, `CAP_FP16`) / `icmp4.lt/ge/eq/ne/ult/uge` (funct7 4..9, 4×8-bit per-byte `0xFF`/`0x00`, `CAP_SHADER_INT8`), `111`: funct7 `0` `packh`, `1` `unpackh` (sub 0 low, 1 high), `2` `swaph` (`CAP_FP16`), `3` `sext.b`, `4` `zext.b` (byte lane `sub[1:0]`, `rs2 == 0`), `5` `packb4` (`{rs2[15:0], rs1[15:0]}`) (`CAP_SHADER_INT8`) |
 | 1111011 custom-3 | funct3 000 `sel rd, rs1, rs2, rs3` (R4, bitwise: (rs1 & rs2) \| (~rs1 & rs3)), 001 `exec.set rs1` / `exec.and rs1` / `exec.or rs1` / `exec.save rd` (sub 0-3; `exec.set`/`exec.or` read all 32 lanes, `exec.and` reads `EXEC` lanes, `exec.save` writes `Boolean(EXEC bit)`), 010 `kill rs1` (`KILLED \|= rs1 & EXEC`), 011 transcendental (sub 0 `rcp`, 1 `rsq`, 2 `exp2`, 3 `log2`, 4 `sin`, 5 `cos`, 6 `fract`), 100 `vote.any/all rd, rs1` (sub 0/1), 101 `ballot rd, rs1`, 111 `nop` |
 | 0000111 0100111 0001111 1110011 1010111 1110111 | Vendor extensions (not GSI1) |
@@ -3027,15 +3067,21 @@ The warp stops, and the GPU reports an ISA execution fault:
 - **Fault Classification**:
   - `kind 1` (`GHCI_FAULT_KIND_INVALID_OP`): Reported for illegal opcodes, undefined funct3/funct7/sub, unsupported sub-operations, invalid rounding modes, `.a64` forms when `VA_BITS <= 32`, or out-of-range / non-GPR register pairs `r_k` (`k > min(NREGS - 2, 61)`).
   - `kind 9` (`GHCI_FAULT_KIND_PAGE_FAULT`): Reported (when `CAP_MMU == 1`) when an executed active lane's global memory load/store/atomic references an unmapped virtual address or a `.a64` effective address has non-zero upper bits `EA[63:VA_BITS] != 0` (`FAULT_INFO[20]`: `0` Read, `1` Write).
-  - `kind 10` (`GHCI_FAULT_KIND_PERM_FAULT`): Reported for VM page permission violations (`GHCI_VM_FLAG_READ`/`WRITE`/`EXEC` or Protected Memory unidirectional isolation violations, §11.6) or unaligned global/LDS memory access (`lh`/`lhu`/`sh`/`ldsh`/`ldshu`/`stsh` with `EA[0] != 0`, `lw`/`sw`/`sw.x`/`atom.<op>` with `EA[1:0] != 0`, or `ld.64`/`sd.64`/`atom64.<op>`/`atoms64.<op>` with `EA[2:0] != 0`, including `.a64` forms; `FAULT_INFO[20]`: `0` Read, `1` Write / Atomic). (Shared memory 32-bit `lds`/`sts`/`atoms` and 8-bit `ldsb`/`ldsbu`/`stsb` wrap at the LDS size without alignment faulting, §12.8.)
+  - `kind 10` (`GHCI_FAULT_KIND_PERM_FAULT`): Reported for VM page permission violations (`GHCI_VM_FLAG_READ`/`WRITE`/`EXEC` or Protected Memory unidirectional isolation violations, §11.6) or unaligned global memory access (`lh`/`lhu`/`sh` with `EA[0] != 0`, `lw`/`sw`/`sw.x`/`atom.<op>` with `EA[1:0] != 0`, or `ld.64`/`sd.64`/`atom64.<op>` with `EA[2:0] != 0`, including `.a64` forms; `FAULT_INFO[20]`: `0` Read, `1` Write / Atomic). (Shared memory never raises an alignment fault, §12.8.)
 - **Diagnostic Information**:
-  - `FAULT_ADDR` latches the faulting data GPU VA for `KIND` 9 (`PAGE_FAULT`) and `KIND` 10 (`PERM_FAULT`) with `UNIT = 2` (Shader Unit) (for kinds 9 and 10 the instruction index is not reported), and latches the faulting instruction index (`PC`, up to `2^PC_BITS` instructions where `PC_BITS` is reported in Word 5`[31:24]`, `0` = effective 16 bits = 65,536 instructions; instruction fetch or branch target outside `[0, 2^PC_BITS)` raises `INVALID_OP`) for non-MMU Shader Unit ISA faults (`UNIT = 2`, `KIND = 1` `INVALID_OP`).
+  - `FAULT_ADDR` latches the faulting data GPU VA for `KIND` 9 (`PAGE_FAULT`) and `KIND` 10 (`PERM_FAULT`) with `UNIT = 2` (Shader Unit) (for kinds 9 and 10 the instruction index is not reported), and latches the faulting instruction index (`PC`, up to `2^PC_BITS` instructions where `PC_BITS` is reported in Word 5`[31:24]`, `0` = effective 16 bits = 65,536 instructions; the PC wraps at `2^PC_BITS` without a fault, so a program must not be longer) for non-MMU Shader Unit ISA faults (`UNIT = 2`, `KIND = 1` `INVALID_OP`).
   - `FAULT_INFO[7:4]` (`UNIT = 2`, Shader Unit) and `FAULT_INFO[19:16]` identifies the active shader stage (`0`: VS, `1`: FS, `2`: CS, `3`: MS, `4`: TS, `5`: TCS, `6`: TES, `7`: GS, matching §3.5).
   - `FAULT_SESSION[15:0]` (or `GhciFaultRecord.session_id[15:0]` when the fault log ring is enabled) identifies the 16-bit `session_id`.
+  - For a fault that address translation finds (an unmapped address or a page permission), the stage field may be `0` whatever the stage is, `FAULT_ADDR` may be rounded down to a 64-byte line, and an atomic on an unmapped address may be reported as a read. For an alignment fault or non-zero upper address bits, `FAULT_ADDR` is the exact address of the lowest faulting lane of the first group of lanes that faults.
+  - A fault of an instruction fetch reports the GPU VA of the instruction's line with `UNIT = 2`. A fault that the Texture Unit finds (a texture instruction that the descriptor does not allow, or the read of a descriptor or a texel) has `UNIT = 4`, not `2`; for kind 1 its `FAULT_ADDR` is the address of the descriptor. A watchdog expiry has `UNIT = 0`, stage `0` and `FAULT_ADDR = 0`: it does not tell which program ran.
+- **What a fault depends on**: an illegal encoding, register number or `exp` target faults whenever the warp reaches the instruction, also with an empty EXEC. A memory fault, and the fault of `lds*`/`sts*`/`atoms*` with `lds_bytes == 0`, needs a lane that makes the access: an active lane, or for `sw.x` any lane in EXEC.
+- **What a faulting instruction leaves behind**: a memory instruction runs in groups of lanes (`PHYS_LANES` lanes, in lane order). A group in which a lane has a misaligned address or non-zero upper address bits accesses nothing; the other groups of the instruction may still store. In a group whose fault only translation or the memory system finds, the lanes that do not fault may store or not. Within a group misalignment is reported in preference to the upper address bits, with the address of the lowest misaligned lane, and both before anything that translation finds. When translation or the memory system finds the fault (kinds 5, 6, 9 and 10), any faulting lane may be the one that is reported. When several warps or units fault at about the same time, any one of the faults may be the one that is reported. Colours and depths that finished warps already gave to the render output may still be written.
+
+The following encodings raise `GHCI_FAULT_KIND_INVALID_OP`:
 
 - an undefined opcode, funct3, funct7 or sub; word0[1:0] other than 11;
 - operand `63` as a source or destination that the instruction uses;
-- non-zero Word-1 reserved bits on non-texture forms (`hsel` `w1[16:15]` except `custom-2` and `CAP_VULKAN_MEMORY_MODEL` `lds`/`sts`/`atom`/`atom64`, `sat` except float / `custom-2 f3=3 fmt=01`, `n/a`, `rs3[6:5]`, `imm_hi`, U-form `w1[31:14]`, R4 `fmt` except `custom-0 f3=2..3` and `custom-2 f3=3`) are must-be-zero (MBZ) and raise `GHCI_FAULT_KIND_INVALID_OP`;
+- non-zero Word-1 reserved bits on non-texture forms (`hsel` `w1[16:15]` except `custom-2` and `CAP_VULKAN_MEMORY_MODEL` `lds`/`sts`/`atom`/`atom64`, `sat` and `n/a` except on the float and packed instructions and `sat` on `custom-2 f3=3 fmt=01` (§12.4), `rs3[6:5]`, `imm_hi` except where it is part of an immediate or listed as ignored below, U-form `w1[31:14]`, R4 `fmt` except `custom-0 f3=2..3` and `custom-2 f3=3`) are must-be-zero (MBZ) and raise `GHCI_FAULT_KIND_INVALID_OP`;
 - a rounding mode 5 or 6; `fround.s` with rm above 3; an R4 fmt other than
   00 (except `atom` `custom-0 f3=2..3` and `custom-2 f3=3` where `fmt == 01` is valid when `CAP_SHADER_INT64_ATOMIC` / `CAP_SHADER_INT_DOT_PRODUCT` is `1`);
 - a general register `r_k` with `k >= NREGS` where `NREGS = min(used_regs_stage, Word5[23:16])` (and `used_regs_stage > Word5[23:16]` raises `GHCI_FAULT_KIND_INVALID_OP` at `CMD_BIND_PIPELINE`), including
@@ -3046,12 +3092,13 @@ The warp stops, and the GPU reports an ISA execution fault:
   are invalid for pair operands); `.a64` forms (`LOAD`/`STORE` `sub[1:0] == 2`, `custom-0` `funct3 = 3`) when `VA_BITS <= 32`; a destination of 64 or above;
 - an optional instruction (section 12.5) without its CAPS bit.
 
-- **Unused Fields & Out-of-Range `lda`/`exp`**: Register fields that an instruction does not use (`rs1` on `exp`/`lda` with `sub[0]==0`, `rs2` on `texg`/`texqlod`, `rs1`/`rs2` on `j`/`bexz`/`bexnz`) are ignored by hardware (assemblers write `0`). `lda` targeting a PT word `>= 4 + 4 * varying_count`, other than PT words `68` and `69` in a fragment program (§12.10.3), or `exp` to `0x010 + w` with `w >= 4 * varying_count`, returns an undefined value (`lda`) or is discarded (`exp`) without faulting.
+- **Unused Fields & Out-of-Range `lda`/`exp`**: Register fields that an instruction does not use (such as `rs1` on `exp`/`lda` with `sub[0]==0`, `rs2` on `texg`/`texqlod`, `rs1`/`rs2` on `j`/`bexz`/`bexnz`, `rs3[4:0]` on `atom`/`atom64` other than `cmpxchg`) are ignored by hardware (assemblers write `0`). `imm_hi` is ignored on `slli`, `srli`, `srai`, `wait` and `lda`, as are `w1[13:10]` on `texsz`. `sub[4:1]` of `lda` is not ignored: a non-zero value raises `INVALID_OP`. The ignored fields are reserved, and assemblers write `0`. `lda` targeting a PT word `>= 4 + 4 * varying_count`, other than PT words `68` and `69` in a fragment program (§12.10.3), or `exp` to `0x010 + w` with `w >= 4 * varying_count`, returns an undefined value (`lda`) or is discarded (`exp`) without faulting.
 
 Undefined encodings, in detail: OP funct7 0100000 with funct3 001, 010 or
-011; funct7 0000101 with funct3 0xx; an R-form custom instruction whose
-funct7 differs from its defined value (`texl`: `0, 1, 2, 3, 6, 10, 14` and `.3` forms `32, 33, 34, 35, 38, 42, 46` [i.e. `funct7[5]` `.3` with `funct7[4:0]` in `{0, 1, 2, 3, 6, 10, 14}` and `funct7[6] == 0`]; `texb`: `0, 1, 16 (0010000)` and `.3` forms `32, 33, 48` [i.e. `funct7[5]` `.3` with `funct7[4:0]` in `{0, 1, 16}` and `funct7[6] == 0`]; `texf`: `0` and `.3` form `32` [i.e. `funct7[5]` `.3` with `funct7[4:0] == 0` and `funct7[6] == 0`]); in `texl`/`texg`/`texb`/`texqlod`/`texf` (`custom-1, f3 = 0..2`), an undefined `funct7`, `w1[31] != 0`, a non-zero `samp_field` on `texf`, or when `w1[21] == 1` (Register mode) `tex_field >= min(NREGS, 63)` or (for sampler-using forms) `samp_field >= min(NREGS, 63)` raises `GHCI_FAULT_KIND_INVALID_OP`; in `texsz` (`custom-1, f3 = 3`), `w0[31:25] != 0`, `w0[24:20]` other than `0, 1, 2` or (with `DEVICE_CAPS[31]` `CAP_MSAA`) `3`, `w1[31:22] != 0` (including `w1[30]`), `w1[16] != 0`, `w1[9:6] != 0`, or when `w1[21] == 1` `tex_field >= min(NREGS, 63)` raises `INVALID_OP` (Register-mode index operands accept GPRs `r0..r62` only, never constant bank `c` or special operands); a `.c` form (`texl.c`, `texb.c`, `texg.c`) with rs1+2 past r62, NREGS, c31 or the specials;
-`LOAD` `sub[1:0]` other than `0` or `2` on `lb`/`lbu`/`lh`/`lhu`/`lw`/`ld.64` (or `sub != 0` on `lwc`), or `sub[3:2]` other than `0` (`01` `.acq` when `CAP_VULKAN_MEMORY_MODEL == 1`), or `sub[4] != 0`; `STORE` `sub[1:0]` other than `0, 1, 2` on `sw` (or `0, 2` on `sb`/`sh`/`sd.64`), or `sub[3:2]` other than `0` (`10` `.rel` when `CAP_VULKAN_MEMORY_MODEL == 1`; forbidden on `sw.x`), or `sub[4] != 0`; `custom-0` `funct3 = 3` (`atom.<op>.a64`/`atom64.<op>.a64`) with `sub[4] != 0`; `atom`/`atom64` `sub[3:0]` above `10`, `rs3 != 0` when `sub[3:0] != 10`, or `w1[16:15] != 0` when `CAP_VULKAN_MEMORY_MODEL == 0`; `lds` `sub` above `4` or `w1[16:15]` not in `{0, 1}` (or `!= 0` when `CAP_VULKAN_MEMORY_MODEL == 0`); `sts` `sub` above `2` or `w1[16:15]` not in `{0, 2}` (or `!= 0` when `CAP_VULKAN_MEMORY_MODEL == 0`); `custom-2` `funct3 = 3` `fmt = 01` with `sub` above `5` or `w1[16:15] != 0` or `w1[13:8] != 0`; `custom-2` Int8 ops (`f3 = 5` `f7 = 3..9`, `f3 = 6` `f7 = 4..9`, `f3 = 7` `f7 = 3..5`) with `f7` above range, `w1[16:8] != 0`, `sub != 0` (except `sext.b`/`zext.b` `sub > 3`), or `rs2 != 0` on `sext.b`/`zext.b`; `qd` `sub` above `5`; `shfl` `sub` above `4`; transcendental
+011; funct7 0000101 with funct3 0xx; `slli` with imm[11:5] other than 0,
+`srli`/`srai` with imm[11:5] other than 0 and 0100000; an R-form custom instruction whose
+funct7 differs from its defined value (`texl`: `0, 1, 2, 3, 6, 10, 14` and `.3` forms `32, 33, 34, 35, 38, 42, 46` [i.e. `funct7[5]` `.3` with `funct7[4:0]` in `{0, 1, 2, 3, 6, 10, 14}` and `funct7[6] == 0`]; `texb`: `0, 1, 16 (0010000)` and `.3` forms `32, 33, 48` [i.e. `funct7[5]` `.3` with `funct7[4:0]` in `{0, 1, 16}` and `funct7[6] == 0`]; `texf`: `0`, `4` (`.x`, with `CAP_LOAD_EXEC`) and `.3` forms `32, 36` [i.e. `funct7[5]` `.3` and `funct7[2]` `.x`, with the other bits `0`]); in `texl`/`texg`/`texb`/`texqlod`/`texf` (`custom-1, f3 = 0..2`), an undefined `funct7`, `w1[31] != 0`, a non-zero `samp_field` on `texf`, or when `w1[21] == 1` (Register mode) `tex_field >= min(NREGS, 63)` or (for sampler-using forms) `samp_field >= min(NREGS, 63)` raises `GHCI_FAULT_KIND_INVALID_OP`; in `texsz` (`custom-1, f3 = 3`), `w0[31:25] != 0`, `w0[24:20]` other than `0, 1, 2` or (with `DEVICE_CAPS[31]` `CAP_MSAA`) `3`, `w1[31:22] != 0` (including `w1[30]`), `w1[16] != 0`, `w1[9:6] != 0`, or when `w1[21] == 1` `tex_field >= min(NREGS, 63)` raises `INVALID_OP` (Register-mode index operands accept GPRs `r0..r62` only, never constant bank `c` or special operands); a `.c` form (`texl.c`, `texb.c`, `texg.c`) with rs1+2 past r62, NREGS, c31 or the specials;
+`LOAD` `sub[1:0]` other than `0` or `2` on `lb`/`lbu`/`lh`/`lhu` (or `sub != 0` on `lwc`), `sub[1:0]` other than `0`, `2` or (with `CAP_LOAD_EXEC`) `1` on `lw`/`ld.64`, or `sub[3:2]` other than `0` (`01` `.acq` when `CAP_VULKAN_MEMORY_MODEL == 1`; forbidden on `lw.x`/`ld.64.x`), or `sub[4] != 0`; `STORE` `sub[1:0]` other than `0, 1, 2` on `sw` (or `0, 2` on `sb`/`sh`/`sd.64`), or `sub[3:2]` other than `0` (`10` `.rel` when `CAP_VULKAN_MEMORY_MODEL == 1`; forbidden on `sw.x`), or `sub[4] != 0`; `custom-0` `funct3 = 3` (`atom.<op>.a64`/`atom64.<op>.a64`) with `sub[4] != 0`; `atom`/`atom64` `sub[3:0]` above `10`, or `w1[16:15] != 0` when `CAP_VULKAN_MEMORY_MODEL == 0`; `lds` `sub` above `4` or `w1[16:15]` not in `{0, 1}` (or `!= 0` when `CAP_VULKAN_MEMORY_MODEL == 0`); `sts` `sub` above `2` or `w1[16:15]` not in `{0, 2}` (or `!= 0` when `CAP_VULKAN_MEMORY_MODEL == 0`); `custom-2` `funct3 = 3` `fmt = 01` with `sub` above `5` or `w1[16:15] != 0` or `w1[13:8] != 0`; `custom-2` Int8 ops (`f3 = 5` `f7 = 3..9`, `f3 = 6` `f7 = 4..9`, `f3 = 7` `f7 = 3..5`) with `f7` above range, `w1[16:8] != 0`, `sub != 0` (except `sext.b`/`zext.b` `sub > 3`), or `rs2 != 0` on `sext.b`/`zext.b`; `qd` `sub` above `5`; `shfl` `sub` above `4`; transcendental
 sub above `6`; `exec.*` `sub` above `3`; `vote` `sub` above `1`; `unpackh` `sub` above
 `1`; `nop` `sub` other than `0`.
 
@@ -3059,7 +3106,9 @@ sub above `6`; `exec.*` `sub` above `3`; `vote` `sub` above `1`; `unpackh` `sub`
 
 - **Integers:** 32-bit two's complement. Division by zero gives all ones
   (`div`, `divu`) and the dividend (`rem`, `remu`); INT_MIN / -1 gives
-  INT_MIN and remainder 0 (as RISC-V).
+  INT_MIN and remainder 0 (as RISC-V). Shifts use the low 5 bits of the
+  amount. `mulhsu` takes rs1 as signed and rs2 as unsigned.
+  `andn` = rs1 & ~rs2, `orn` = rs1 | ~rs2, `xnor` = ~(rs1 ^ rs2).
 - **fp32:** IEEE binary32 with one rounding under the instruction's rm
   (0 RNE, 1 RTZ, 2 RDN, 3 RUP, 4 RMM; 7, "dynamic", is RNE, as there is no
   CSR).
@@ -3072,26 +3121,41 @@ sub above `6`; `exec.*` `sub` above `3`; `vote` `sub` above `1`; `unpackh` `sub`
 - The fmadd family is fused (one rounding). `fmul` has no addend: the sign
   of a zero product survives every rounding mode.
 - `fmin`/`fmax` return the other operand when one is NaN (`0x7FC00000`
-  when both), and order -0 below +0. `feq`, `flt`, `fle` are false, and
+  when both), and order -0 below +0; a denormal operand is returned as a
+  zero of its sign. `feq`, `flt`, `fle` are false, and
   `fne` is true, when an operand is NaN. `fsgnj.s` copies bits (no flush).
-- `fcvt.w.s`/`fcvt.wu.s` round under rm and saturate; NaN converts like
+- `fcvt.s.w`/`fcvt.s.wu` round under rm. `fcvt.w.s`/`fcvt.wu.s` round under rm and saturate; NaN converts like
   +infinity; negative values give 0 for `fcvt.wu.s`. `fround.s` rounds to
   an integral value under rm (0-3) and keeps the sign of zero.
-  `fract x` = RNE(x - floor(x)) (it can give 1.0 for tiny negative x).
-- `sat` clamps a float result to [0, 1]; NaN, negatives and -0 give +0. On `custom-2` `funct3 = 3` `fmt = 01` integer dot product, `sat = 1` saturates the >=34-bit intermediate sum to `[INT32_MIN, INT32_MAX]` (`sdot*`, `sudot*`) or `[0, UINT32_MAX]` (`udot*`).
-- **Transcendentals** (draft accuracy): `rcp` and `fsqrt.s` are correctly
-  rounded; `rsq` and `exp2` within 1 ulp; `log2` within 2^-21 absolute in
+  `fract x` = RNE(x - floor(x)) (it can give 1.0 for tiny negative x);
+  `fract` of an infinity is NaN and of -0 is +0.
+- `sat` clamps a float result to [0, 1]; NaN, negatives and -0 give +0. On `custom-2` `funct3 = 3` `fmt = 01` integer dot product, `sat = 1` saturates the >=34-bit intermediate sum to `[INT32_MIN, INT32_MAX]` (`sdot*`, `sudot*`) or `[0, UINT32_MAX]` (`udot*`); `rs3` is a signed number for the former and an unsigned one for the latter.
+- **Transcendentals**: they always round as RNE; the rm field of `fsqrt.s`
+  must be a valid one but has no effect. `rcp` and `fsqrt.s` are correctly
+  rounded; `rsq` and `exp2` within 1 ulp (an `exp2` result that rounds to
+  2^128 or more is +inf); `log2` within 2^-21 absolute in
   [0.5, 2] and 2 ulp elsewhere; `sin` and `cos` perform argument range
   reduction in hardware (compilers are not required to reduce arguments into
   `[-pi, pi]`): they achieve within `2^-20` absolute accuracy on `[-pi, pi]`
   (and evaluate the reduced angle `x mod (2*pi)` for finite inputs outside
-  `[-pi, pi]`, where reduction precision for large `|x|` is implementation-defined);
+  `[-pi, pi]`, where reduction precision for large `|x|` is implementation-defined), and
+  their results never leave `[-1, 1]`;
   `sin(±inf)`, `cos(±inf)`, `sin(NaN)`, and `cos(NaN)` return NaN (`0x7FC00000`). There is no `fdiv.s`; `OpFDiv` is compiled as `fmul.s(x, rcp(y))`, which meets Vulkan's 2.5 ULP bound for `|y|` in `[2^-126, 2^126]`. Bit operations (`FindILsb`, `FindSMsb`, `FindUMsb`, `OpBitCount`, `OpBitReverse`, bitfield insert/extract) are compiler sequences; `subgroupElect` without `ballot` is `((1 << lane) & (exec & -exec)) != 0`. Special values follow IEEE: `rcp(±0)` = ±inf, `rsq(-0)` =
   -inf, `log2(0)` = -inf; negative inputs of `rsq`, `fsqrt.s` and `log2`
-  give NaN. Transcendental instructions (`fsqrt.s` and `custom-3 funct3 = 3 sub 0..6`: `rcp`, `rsq`, `exp2`, `log2`, `sin`, `cos`, `fract`) are mandatory on every GHCI implementation with a Shader Unit (`NUM_SU > 0`); there is no capability bit for them in `CMD_QUERY_CAPS`.
-- **fp16 halves** (packed): the same rules in binary16 (NaN `0x7E00`).
-  `packh` converts two fp32 values (rs1 to the low half, rs2 to the high
-  half) with RNE; `unpackh` converts one half exactly.
+  give NaN. `rcp(±inf)` = ±0, `rcp(y)` is a zero of the sign of y for
+  `|y| > 2^126`, `rsq(+0)` = `rsq` of a positive denormal = +inf, and
+  `rsq(+inf)` = +0. These results are exact: `exp2` of an integer in
+  `[-126, 127]`, `log2` of a power of two, `sin(±0)` = ±0 and `cos(±0)` =
+  1.0. Within the bounds above, two implementations may give different
+  bits, but one device gives the same bits for the same operand every time,
+  in every stage. Transcendental instructions (`fsqrt.s` and `custom-3 funct3 = 3 sub 0..6`: `rcp`, `rsq`, `exp2`, `log2`, `sin`, `cos`, `fract`) are mandatory on every GHCI implementation with a Shader Unit (`NUM_SU > 0`); there is no capability bit for them in `CMD_QUERY_CAPS`.
+- **fp16 halves** (packed): the same rules in binary16 (NaN `0x7E00`),
+  always rounded as RNE, because funct3 selects the operation and there is no
+  rm field. `packh` converts two fp32 values (rs1 to the low half, rs2 to
+  the high half) with RNE; a result below the normal range of binary16 is a
+  zero of its sign. `unpackh` converts one half exactly, except that a
+  denormal half gives a zero of its sign. A program that needs a binary16
+  denormal builds the value with integer instructions.
 
 ### 12.8 Memory
 
@@ -3107,16 +3171,28 @@ sub above `6`; `exec.*` `sub` above `3`; `vote` `sub` above `1`; `unpackh` `sub`
   - **Alignment & Active-Lane Fault Rules**: Every global memory access enforces natural alignment:
     - 8-bit operations (`lb`, `lbu`, `sb`, including `.a64` forms) require 1-byte alignment (always aligned).
     - 16-bit operations (`lh`, `lhu`, `sh`, including `.a64` forms) require 2-byte alignment (`EA[0] == 0`).
-    - 32-bit operations (`lw`, `sw`, `sw.x`, `atom.<op>`, including `.a64` forms) require 4-byte alignment (`EA[1:0] == 0`).
-    - 64-bit operations (`ld.64`, `sd.64`, `atom64.<op>`, including `.a64` forms) require 8-byte alignment (`EA[2:0] == 0`).
+    - 32-bit operations (`lw`, `lw.x`, `sw`, `sw.x`, `atom.<op>`, including `.a64` forms) require 4-byte alignment (`EA[1:0] == 0`).
+    - 64-bit operations (`ld.64`, `ld.64.x`, `sd.64`, `atom64.<op>`, including `.a64` forms) require 8-byte alignment (`EA[2:0] == 0`).
     - Any misaligned access raises `GHCI_FAULT_KIND_PERM_FAULT` (`kind 10`, with `FAULT_INFO[20]` distinguishing `0 = Read`, `1 = Write`).
     - Lanes outside `EXEC`, as well as killed or fragment helper lanes on `sb`, `sh`, `sw`, `sd.64`, `atom.<op>`, and `atom64.<op>` (including `.a64` forms), perform no memory access and NEVER trigger alignment or address faults (`sw.x` executes and checks alignment/addressing for all lanes in `EXEC`, including helper and killed lanes).
-    - **Helper/Killed Lane Loads (`GHCI 1.1` vs ATG1)**: In GHCI 1.1, loads (`lb`..`ld.64`, `lwc`, `lds*`, including `.a64` and `.acq` forms) and texture fetches (`tex*`) executed by a fragment helper lane or killed lane never raise `PAGE_FAULT` or `PERM_FAULT` (on an unmapped, non-readable, or misaligned address, the lane's result is undefined/0 without accessing outside the session's mappings); "active lane" in §12.6 means a lane in `EXEC` that is neither a helper lane nor killed. *(Erratum for ATG1: `atg_su_lsu`/`atg_su_lds`/`atg_su_tex` execute loads/fetches for all lanes in `EXEC`, so compilers targeting ATG1 guard potentially OOB fragment loads with `r6 != 0 && !killed`.)*
+    - **Loads of Helper and Killed Lanes**: The plain loads (`lb`, `lbu`, `lh`, `lhu`, `lw`, `ld.64`, including the `.a64` and `.acq` forms) of a fragment helper lane or a killed lane in `EXEC` make no memory access, never raise `PAGE_FAULT` or `PERM_FAULT` whatever the address is, and write `0` to `rd` (and to `rd+1` for `ld.64`). `lw.x` and `ld.64.x` load in every lane in `EXEC`: a helper lane or a killed lane gets the value in memory, and its address is checked like that of any other lane, so a misaligned one raises `PERM_FAULT` and one that is not mapped or not readable raises the fault of a live lane. `lw.x` and `ld.64.x` are thus to the loads what `sw.x` is to the stores, and outside fragment programs they do what `lw` and `ld.64` do. An atomic of a helper lane or a killed lane does nothing and leaves `rd` unchanged. In §12.6 an "active lane" is a lane in `EXEC` that is neither a helper lane nor killed; for `lw.x`, `ld.64.x`, `sw.x`, `texf.x`, `texsz` and the sampling instructions it is every lane that makes the access.
+    - **Which Load a Compiler Uses**: A value that a helper lane computes can reach a derivative, an implicit level of detail, an address or a loop's condition of a live lane. In a fragment program a compiler therefore uses `lw.x` or `ld.64.x` for every load whose address it knows to be mapped in the helper lanes as well: scratch memory, the driver's own tables, and uniform and storage buffer words at an offset that is constant or was compared with the size. It uses the plain load where only a live lane is known to have a valid address, such as a pointer that the application computes. 8-bit and 16-bit loads have no `.x` form; `lw.x` of the containing word and a shift do the same.
+      *(Erratum for ATG1: `atg_su_lsu`/`atg_su_lds`/`atg_su_tex` execute loads/fetches for all lanes in `EXEC`, so compilers targeting ATG1 guard potentially OOB fragment loads with `r6 != 0 && !killed`.)*
     - **Store Granularity Across Agents**: Every store modifies only the bytes it addresses, as observed by every agent (warps of any Shader Unit, `ROP`, `BLT`, `CP`). When two agents store to disjoint byte ranges (even within the same 32-bit word or cache line), both stores take effect via per-byte write-enable masks (`be`) regardless of cache write-back order.
   - The data cache is not coherent with other agents: use `fence 4`
     (acquire) before reading data that another agent wrote, and `fence 1`
     and `wait` before a result is read by another agent. `end` completes
     the warp's stores. When `CAP_VULKAN_MEMORY_MODEL == 1`, device-scope `.acq` on global `LOAD` invalidates **L1D only** (re-reading coherent lines from Shared L2 without discarding dirty L2 lines), device-scope `.rel` on global `STORE` drains prior stores and flushes **L1D -> Shared L2** before the releasing write becomes visible, `.acq_rel` on global `atom`/`atom64` performs both (`L2` flush/invalidation applies only to queue-family/host scope via `fence` `scope = 11`), workgroup-scope `.acq`/`.rel`/`.acq_rel` on `lds`/`sts`/`atoms`/`atoms64` enforce workgroup-local LDS ordering, and `CAP_VULKAN_MEMORY_MODEL == 1` guarantees `vulkanMemoryModel`, `vulkanMemoryModelDeviceScope`, and `vulkanMemoryModelAvailabilityVisibilityChains`.
+  - **Bounds**: a buffer access is an ordinary global access; no hardware
+    compares it with the size in a buffer descriptor. A compiler that must
+    give `robustBufferAccess` compares the offset with the size itself and
+    removes the lane from the access.
+  - An atomic needs pages with both READ and WRITE permission, and writes
+    the word also when a `cmpxchg` fails (the old value).
+  - Accesses of different warps have no order unless `fence` and `bar`, or
+    an atomic, make one. `fence imm[2]` invalidates the data cache only, not
+    the texture cache or the instruction cache, which `CMD_BARRIER`
+    (section 7.3) covers.
   - Within a warp, memory accesses take effect in program order. When
     several lanes of one `sb`/`sh`/`sw` write the same byte/halfword/word, the highest lane wins (writes to distinct bytes/halfwords within the same 32-bit word never clobber each other).
   - The lanes of one `atom`/`atom64` act in lane order. An `atom`/`atom64` is indivisible
@@ -3128,11 +3204,13 @@ sub above `6`; `exec.*` `sub` above `3`; `vote` `sub` above `1`; `unpackh` `sub`
   it stores them with `sw.x`, which every lane in EXEC makes (a helper
   lane's or a killed lane's value can still reach a derivative, an
   implicit level of detail, an address or a loop's condition), and reads
-  them back with `lw`.
-- **Shared memory (LDS):** `lds`/`ldsb`/`ldsbu`/`ldsh`/`ldshu`/`sts`/`stsb`/`stsh`/`atoms`/`atoms64` with byte addresses wrapping at the LDS size (`ldsh`/`ldshu`/`stsh` require `addr[0] == 0`, `atoms64` requires `addr[2:0] == 0`, else `GHCI_FAULT_KIND_PERM_FAULT`; `lds`/`sts`/`atoms` and `ldsb`/`ldsbu`/`stsb` wrap at the LDS size without alignment faulting; `lds_bytes < access_bytes` raises `GHCI_FAULT_KIND_INVALID_OP`; `stsb`/`stsh` write only their target byte/halfword without clobbering adjacent bytes); `bar` synchronizes all warps of a
-  workgroup regardless of per-lane `EXEC` (`qd*` reads partner lanes regardless of `EXEC`; only lanes in `EXEC` are written).
+  them back with `lw.x`, which gives those lanes their values back (a plain
+  `lw` gives them `0`).
+- **Shared memory (LDS):** `lds`/`ldsb`/`ldsbu`/`ldsh`/`ldshu`/`sts`/`stsb`/`stsh`/`atoms`/`atoms64` with byte addresses wrapping at the LDS size (the low address bits inside the access size are ignored: `addr[0]` for `ldsh`/`ldshu`/`stsh`, `addr[1:0]` for `lds`/`sts`/`atoms`, `addr[2:0]` for `atoms64`; shared memory has no alignment fault; the address of `atoms`/`atoms64` is `rs1`, without an immediate; `stsb`/`stsh` write only their target byte/halfword without clobbering adjacent bytes); `bar` synchronizes all warps of a
+  workgroup regardless of per-lane `EXEC` (`qd*` reads partner lanes regardless of `EXEC`; only lanes in `EXEC` are written). A warp waits at `bar` until every other warp of its workgroup is at a `bar` or has executed `end`; a warp that ended is not waited for. Outside compute, mesh and tessellation control warps `bar` does nothing.
+  - Vertex and fragment programs have no shared memory: `lds*`, `sts*` and `atoms*` there do not fault, but read and write undefined words, which may be words that a running workgroup of the same session uses (never those of another session). A compiler does not emit them there.
   - Wrap range:
-    - For **CS and MS**, a workgroup's LDS address wraps modulo `lds_bytes` (`GhciPipelineState.compute_lds_and_flags[15:0]`, §8.2; `lds_bytes` must be `0` or a power of two and `lds_bytes <= min(32768, CAP_LDS_SIZE_KB * 1024)`, with non-power-of-two or oversized `lds_bytes` raising `GHCI_FAULT_KIND_INVALID_OP` at `CMD_BIND_PIPELINE`; executing `lds*`/`sts*`/`atoms*` when `lds_bytes == 0` raises `GHCI_FAULT_KIND_INVALID_OP`), so an access never reaches the LDS of another workgroup. An implementation that runs only one workgroup at a time on a Shader Unit may instead wrap at the Shader Unit's whole LDS (`LDS_BYTES`).
+    - For **CS and MS**, a workgroup's LDS address wraps modulo `lds_bytes` (`GhciPipelineState.compute_lds_and_flags[15:0]`, §8.2; `lds_bytes` must be `0` or a power of two and `lds_bytes <= min(32768, CAP_LDS_SIZE_KB * 1024)`, with non-power-of-two or oversized `lds_bytes` raising `GHCI_FAULT_KIND_INVALID_OP` at `CMD_BIND_PIPELINE`; executing `lds*`/`sts*`/`atoms*` when `lds_bytes == 0` raises `GHCI_FAULT_KIND_INVALID_OP`), so an access never reaches the LDS of another workgroup. An implementation that runs only one workgroup at a time on a Shader Unit may instead wrap at the Shader Unit's whole LDS (`LDS_BYTES`). A program therefore does not use an address at or above `lds_bytes`: what it reads or overwrites there is undefined, but always shared memory of its own workgroup or undefined words. An access that is larger than `lds_bytes` is such an access.
     - For **TCS and TES**, the LDS window is `patch_bytes = tess_state.patch_stride_128b * 128` (§12.10.4), wrapping within `patch_bytes` (`patch_stride_128b == 0` on `lds*`/`sts*`/`atoms*` raises `GHCI_FAULT_KIND_INVALID_OP`).
     - For **GS**, LDS allocation and management are implementation-defined.
   - Session isolation: LDS contents written by a workgroup of one session
@@ -3163,9 +3241,9 @@ sub above `6`; `exec.*` `sub` above `3`; `vote` `sub` above `1`; `unpackh` `sub`
   - **`w1[21] == 0` (Immediate Mode)**: `tex_field[5:0]` is a static immediate index (`0..63`) into Set `0`'s texture table (`tex_table_va[0] + tex_field * 32`), and `samp_field[5:0]` is a static immediate index (`0..63`) into Set `0`'s sampler table (`samp_table_va[0] + samp_field * 16`). Indices `0..15` keep `w1[15:14]=0`, `w1[30]=0`, `w1[16]=0`.
   - **`w1[21] == 1` (Register Mode, `.idx`)**: `tex_field[5:0]` and `samp_field[5:0]` name general-purpose registers (`r0..r62` only; `>= min(NREGS, 63)` raises `INVALID_OP`; constant bank `c` and system operands cannot be used directly). Hardware reads the low 16 bits of each GPR as `{set_id[2:0] = [15:13], index[12:0] = [12:0]}` (`set_id 0..7`, `index 0..8191`) to address `tex_table_va[set_id] + index * 32` and `samp_table_va[set_id] + index * 16`.
     - When `CAP_NON_UNIFORM_TEX_IDX == 1` (Word 26`[20]`, GHCI 1.1 optional): dynamically **non-uniform** (divergent) `{set_id, index}` values across active `EXEC` lanes are natively supported (hardware iterates across distinct descriptor indices per active lane, enabling `VK_EXT_descriptor_indexing` non-uniform sampled image indexing).
-    - When `CAP_NON_UNIFORM_TEX_IDX == 0`: the GPR index value must be uniform across `EXEC` lanes; otherwise, hardware uses the index of an unspecified active lane in `EXEC` (the first active lane in ATG1's `su/atg_su_tex.v`), applies the normal descriptor-table bounds check to it, and does not fault (result registers of lanes in `EXEC` are undefined).
+    - When `CAP_NON_UNIFORM_TEX_IDX == 0`: the GPR index value must be uniform across `EXEC` lanes; otherwise, hardware uses the index of an unspecified active lane in `EXEC` (the first active lane in ATG1's `su/atg_su_tex.v`; the lane may differ between groups of `PHYS_LANES` lanes, and the texture and sampler indices come from the same lane), applies the normal descriptor-table bounds check to it, and does not fault (result registers of lanes in `EXEC` are undefined).
   - **Typed Uniform Texel Buffers (`GhciTextureDescriptor.flags[6] TEXEL_BUFFER == 1`, GHCI 1.1)**:
-    - **Permitted Instructions**: Only `texf` (plain 2D/1D non-`.3` form, `funct7 == 0`) and `texsz` (`texsz`, `texsz.l`, `texsz.d`, `texsz.s`) may target a descriptor with `flags[6] == 1`. Executing `texl`, `texb`, `texg`, `texqlod`, or any `.3`/`.c` form on a `TEXEL_BUFFER` descriptor raises `GHCI_FAULT_KIND_INVALID_OP` (Kind 1).
+    - **Permitted Instructions**: Only `texf` and `texf.x` (plain 2D/1D non-`.3` form, `funct7 == 0` or `4`) and `texsz` (`texsz`, `texsz.l`, `texsz.d`, `texsz.s`) may target a descriptor with `flags[6] == 1`. Executing `texl`, `texb`, `texg`, `texqlod`, or any `.3`/`.c` form on a `TEXEL_BUFFER` descriptor raises `GHCI_FAULT_KIND_INVALID_OP` (Kind 1).
     - **`ConstOffset` Rule**: `du`, `dv`, and `dw` (`w1[25:22]`, `w1[29:26]`, `w1[13:10]`) on `texf` targeting a `TEXEL_BUFFER` descriptor MUST be `0` (non-zero raises `GHCI_FAULT_KIND_INVALID_OP`).
     - **Addressing & Out-of-Bounds**: `texf rd, rs1, rs2` ignores `rs1+1` and `rs2`, computes the 64-bit unsigned byte address `base_address + (uint64_t)(uint32_t)rs1 * element_bytes`, decodes the element according to `format`, and applies `component_swizzle`. If `(uint32_t)rs1 >= texel_count` (where `texel_count = ((uint32_t)height << 16) | width`), hardware performs no memory read and returns typed zero-black with alpha 1 without faulting: `(0.0f, 0.0f, 0.0f, 1.0f)` for UNORM/SNORM/SFLOAT/SRGB formats and `(0u, 0u, 0u, 1u)` for UINT/SINT formats.
     - **`texsz` Semantics**: `texsz rd, rs1` writes the 32-bit `texel_count` to `rd` when `rs1 == 0` and writes `0` when `rs1 != 0`; `texsz.l rd` writes `1`; `texsz.d rd, rs1` writes `1`; `texsz.s rd` writes `1` (or raises `GHCI_FAULT_KIND_INVALID_OP` if `CAP_MSAA == 0`).
@@ -3180,8 +3258,14 @@ sub above `6`; `exec.*` `sub` above `3`; `vote` `sub` above `1`; `unpackh` `sub`
 - `texb rd, rs1, rs2`: normalized coordinates; the level of detail comes
   from the quad's coarse derivatives (lane 0 against lane 1 for x + 1 and
   lane 2 for y + 1), plus `rs2` bias and sampler `lod_bias_fx8` (clamped by `min_lod`/`max_lod`). Helper lanes take part, so a
-  fragment program keeps them in EXEC up to the texture instruction.
+  fragment program keeps them in EXEC up to the texture instruction. The
+  coordinates of all four lanes are read whatever EXEC is, so a lane that
+  left EXEC takes part with the value its registers hold. A texture
+  instruction with an empty EXEC makes no request and writes nothing.
+- **Helper and killed lanes**: `texl`, `texb`, `texg`, `texqlod`, `texf.x` and `texsz` run in every lane in `EXEC` of a quad that has at least one live lane (a lane in `EXEC` that is neither a helper lane nor killed). Such a helper or killed lane gets the result that a live lane would get, and what it reads from memory can fault as for a live lane. In a quad without a live lane they read nothing, raise no memory fault and write `0`.
 - `texf rd, rs1, rs2`: integer texel coordinates and the level in rs2.
+  A fragment helper lane or a killed lane makes no fetch, raises no fault for it and gets `0` in rd..rd+3.
+  `texf.x` (and `texf.3.x`) is the same fetch, made also by the helper and killed lanes in `EXEC`. A compiler uses it in a fragment program wherever it would use `texf`, because a coordinate outside the image does not fault.
   For `.3` array forms, the layer coordinate is an integer for `texf` and float rounded to nearest for `texl`/`texb`/`texg` (clamped to `[0, layers - 1]` for `texl`/`texb`/`texg` only).
   In GHCI 1.1 (`robustImageAccess`), `texf` with an integer coordinate outside `[0, size_l)` in x, y, z, or layer (after texel offsets) or a level outside `[0, mip_levels)` performs no memory read and returns `(0, 0, 0, 1)` in the format's numeric type (with `component_swizzle` applied to the replacement value) without faulting, and `texsz`/`texsz.d` with an out-of-range level returns `0` without faulting. For multisampled images, the sample index is taken modulo `S`. *(Note: ATG1 clamps out-of-range `texf` coordinates/levels/layers to `[0, size_l - 1]` / `[0, mip_levels - 1]` / `[0, layers - 1]` without faulting; compilers targeting ATG1 emit bounds checks for `texf` when `robustImageAccess` is enabled.)*
 - `texsz rd, rs1`: writes {height[31:16], width[15:0]} of level rs1 to rd
@@ -3319,12 +3403,13 @@ Vertex shaders write output values to the Post-Transform Buffer (PT) using the `
 | `0x004` | `POINT_SIZE` | Point Size (`fp32`). Ignored in GHCI 1.0 (fixed at 1.0). Not stored in PT. | - |
 | `0x005` | `LAYER` | Render Layer (`uint32`, layered rendering) | Primitive Header |
 | `0x006` | `VIEWPORT_INDEX` | Viewport Index (`uint32`, multi-viewport) | Primitive Header |
-| `0x007` | `PRIMITIVE_ID` | Primitive ID output (`uint32`, Geometry Shader output) | Primitive Header |
+| `0x007` | `PRIMITIVE_ID` | Primitive ID output (`uint32`, Geometry Shader output). A vertex program may export it without a fault, but the value is ignored: operand `113` stays the primitive number. | Primitive Header |
 | `0x008 .. 0x00F` | *Reserved* | Reserved by hardware (`exp` to any reserved target or to a target not defined for the current shader stage raises `GHCI_FAULT_KIND_INVALID_OP`, e.g., FS `0x106`/`0x107`/`0x10C+`, VS->`0x100`, non-GS->`0x200`/`0x201`) | - |
 | `0x010 + w` ($w = 0..63$) | `VARYING(w)` | Varying output word $w$ ($0 \le w \le 63$) | PT Word $4 + w$ |
 | `0x200` | `EMIT_VERTEX` / `EXP_MESH` | GS: emits vertex to primitive buffer. MS: Meshlet primitive/vertex export. Stream Out (Transform Feedback) export requires `Word 19 [4] CAP_STREAM_OUT = 1` | LDS / Stream Out |
 | `0x201` | `END_PRIMITIVE` | GS: terminates current primitive strip cut | LDS metadata |
 
+- **Words that are not exported**: a `POS` or varying word that a program does not export for a lane holds an undefined value (`LAYER` and `VIEWPORT_INDEX` read as `0`). When one word is exported more than once, the last value counts.
 - **Varying Slot Mapping & Direct Position Access**:
   - User-defined vertex output Location $L \in [0, 15]$, component $c \in [0, 3]$ maps to varying word index $w = 4L + c$:
     $$\text{Target}(L, c) = 0\text{x}010 + 4L + c, \quad \text{PT Word} = 4 + 4L + c$$
@@ -3332,14 +3417,15 @@ Vertex shaders write output values to the Post-Transform Buffer (PT) using the `
   - **Direct Clip-space Position Access**: PT words $0..3$ store raw clip-space position components ($POS.x, y, z, w$). Fragment shaders can directly access $POS.w$ from PT Word 3 using `lda rd, GSI1_LDA(3, vtx)` without exporting $POS.w$ to varying space, preserving all 64 varying words ($w = 0..63$) exclusively for user attributes.
 
 - **Clip to Window Space Transformation**:
-  - Clip Volume: Standard GHCI clip bounds ($-w \le x, y \le w$ and $0 \le z \le w$).
+  - Clip Volume: $-w \le x, y \le w$ and $0 \le z \le w$. §12.13 gives the exact edges, which are whole pixels in $x$ and $y$.
   - Perspective Division: Normalized device coordinates $x_d = x/w$, $y_d = y/w$, $z_d = z/w$.
   - Viewport Mapping: Configured via `CMD_SET_VIEWPORT` (§7.3):
     $$x_w = \frac{\text{width}}{2} x_d + \left(x + \frac{\text{width}}{2}\right)$$
-    $$y_w = \frac{\text{height}}{2} y_d + \left(y + \frac{\text{height}}{2}\right) \quad (\text{or negated when height} < 0)$$
+    $$y_w = \frac{\text{height}}{2} y_d + \left(y + \frac{\text{height}}{2}\right)$$
+    A negative height goes into this formula as it is; nothing else is negated.
     $$z_w = \text{minDepth} + z_d \times (\text{maxDepth} - \text{minDepth})$$
-  - Depth Clamp (`PSO.flags[4] = 1`): Disables near/far plane clipping; rasterizer clamps resulting depth to $[\text{minDepth}, \text{maxDepth}]$.
-  - **Hardware Polygon Clipping (`CAP_CLIP_POLY`)**: Controlled by `EXT_CAP_FEATURE[30]` (`CAP_CLIP_POLY`). When 1, primitives crossing the clip boundaries are subdivided into polygons in hardware. When 0, hardware operates in guard-band bypass mode (primitives within the guard band pass directly to rasterization and viewport scissoring; primitives crossing behind the camera near plane are trivially rejected or handled by driver/geometry software fallback).
+  - Depth Clamp (`PSO.flags[4] = 1`): Disables near/far plane clipping; the depth that is tested and written is clamped to $[\text{minDepth}, \text{maxDepth}]$ (§12.13).
+  - **Hardware Polygon Clipping (`CAP_CLIP_POLY`)**: `EXT_CAP_FEATURE[30]`. §12.13 gives the clipping rules, with and without it.
   - **Non-Finite Vertex Positions (`NaN` / `±Inf`)**: If any vertex of a primitive exports a non-finite (`NaN` or `±Inf`) component in clip-space position (`POS.x..w`, targets `0x000..0x003`), the rasterization output for that primitive is **undefined** (it may be discarded or may produce arbitrary fragments), EXCEPT that hardware MUST NOT hang, MUST NOT raise a fault, and MUST NOT write outside the active scissor rectangle or render-target bounds.
 
 - **Primitive Assembly & Provoking Vertex**:
@@ -3352,15 +3438,15 @@ Before a fragment warp commences execution, the hardware rasterizer initializes 
 | Register | Contents | Description |
 | :--- | :--- | :--- |
 | `r0, r1, r2` | Barycentrics $b_0, b_1, b_2$ | Perspective-correct barycentric coordinates at pixel center (or sample location if `sample_shading` is enabled). For point primitives, `r0, r1` contain `PointCoord` ($s, t$), and `r2` is undefined. |
-| `r3` | Depth ($Z$) | Depth value at pixel center (clamped to $[0, 1]$ for 1 sample, unclamped for multisample). |
-| `r4, r5` | `FragCoord` ($X, Y$) | Window coordinates $(x + 0.5, y + 0.5)$. |
+| `r3` | Depth ($Z$) | Depth value at the same position as `r0..r2` (§12.11, §12.13). |
+| `r4, r5` | `FragCoord` ($X, Y$) | Window coordinates $(x + 0.5, y + 0.5)$, or the sample's position under `sample_shading`. |
 | `r6` | Sample Mask In | Coverage bitmask ($[3:0]$ for MSAA samples $0..3$). 0 for helper lanes. Without `CAP_MSAA` only bit 0 is used: `1` in a covered lane, `0` in a helper lane (bits `[31:1]` are `0`). Under `sample_shading` (`PSO.flags[11] == 1`), `r6` has a single bit set (the sample being shaded) and `r4, r5` hold that sample's position. |
-| `r7, r8, r9` | Centroid Barycentrics | Barycentrics evaluated at primitive centroid (valid only when `PSO.compute_lds_and_flags[16]` `fs_centroid` is 1). |
+| `r7, r8, r9` | Centroid Barycentrics | Barycentrics at the centroid (§12.11). Written only when `PSO.compute_lds_and_flags[16]` `fs_centroid` is 1, with any sample count; otherwise their contents are undefined. |
 
 - **Fragment Built-in Derivation**:
   - `HelperInvocation`: A lane is a helper when `r6 == 0` at entry or `killed` is true.
   - `FragCoord.w` and `noperspective`: `FragCoord.w = rcp(b0 * w0 + b1 * w1 + b2 * w2)` using `lda ... GSI1_LDA(3, k)` (`POS.w` from PT Word 3); `noperspective` interpolation weights are `b_k * w_k / (b0 * w0 + b1 * w1 + b2 * w2)`.
-  - `Layer` and `ViewportIndex`: In a fragment program, `lda` of PT word `68` returns the primitive's `LAYER` and of PT word `69` its `VIEWPORT_INDEX` (`0` when the last pre-rasterization stage exported none; the vertex selector `imm[1:0]` / `imm[11:9]` is ignored and assemblers write `0`; *erratum: ATG1 returns `0` for PT words `68` and `69`*). Under multiview (`view_mask != 0`), `view_idx` (operand `126`) provides the active view index.
+  - `Layer` and `ViewportIndex`: In a fragment program, `lda` of PT word `68` returns the primitive's `LAYER` and of PT word `69` its `VIEWPORT_INDEX` (`0` when the last pre-rasterization stage exported none; the vertex selector `imm[1:0]` / `imm[11:9]` is ignored and assemblers write `0`; *erratum: ATG1 returns `0` for PT words `68` and `69`*). Under multiview (`view_mask != 0`), `view_idx` (operand `126`) provides the active view index, and `lda` of PT word `68` returns the same number.
 
 - **Vertex Attribute Fetching via `lda` (Post-Transform Buffer Access)**:
   - Shaders read per-vertex varying outputs and clip-space position directly from the Post-Transform Buffer (PT) using the standard `lda rd, imm(rs1)` instruction (I-type, `custom-1 funct3 101`).
@@ -3375,8 +3461,10 @@ Before a fragment warp commences execution, the hardware rasterizer initializes 
         The runtime value of scalar register `rs1` (`r0..r62`) is added dynamically to the immediate vertex index:
         $$\text{effective\_vertex\_id} = (\text{GPR}[rs1] + \{imm[11:9], imm[1:0]\}) \pmod{32}$$
         If `rs1` is encoded as operand 96 (`zero`), the dynamic addition base is 0.
+  - In a fragment program a vertex index of `3` or more returns `0`. In a vertex or compute program `lda` returns an undefined value. In dynamic mode a fragment program uses the index of lane `4q` for the four lanes of the quad; in a tessellation control or evaluation program each lane uses its own index.
   - In Fragment Shaders, attribute interpolation evaluates:
     $$V = b_0 \times \text{lda}(w, 0) + b_1 \times \text{lda}(w, 1) + b_2 \times \text{lda}(w, 2)$$
+    The hardware has no interpolator: this is ordinary arithmetic, and its precision and order of operations are the compiler's. Two pipelines give the same bits only when they use the same sequence of instructions.
   - In Geometry Shaders, inputs across all vertices of the input primitive ($vtx \in [0, 5]$, covering lines/triangles with adjacency) are read directly via `lda rd, imm(vtx)` (with `sub[0] = 0`).
   - In Tessellation Control Shaders, input patch control points exported by the Vertex Shader are fetched directly from the PT via dynamic `lda rd, imm(rs1)` (with `sub[0] = 1`) or static `lda rd, imm` (with `sub[0] = 0`).
 
@@ -3386,11 +3474,11 @@ Fragment shaders export final pixel results to the ROP backend using the `exp rs
 | Export Target (`target`) | Mnemonic | Description |
 | :---: | :--- | :--- |
 | `0x100 + 16k + c` | `COLOR(k, c)` | Color Attachment $k$ ($0 \le k \le 7$), component $c$ ($0: R, 1: G, 2: B, 3: A$). Targets range `0x100` to `0x173`. |
-| `0x104` | `DEPTH` | Exported fragment depth (`fp32`, requires `PSO dw15 [17] fs_depth_export`). |
+| `0x104` | `DEPTH` | Exported fragment depth (`fp32`, requires `PSO dw15 [17] fs_depth_export`; a program that exports it without the flag does not fault, but which depth is tested and written is undefined). |
 | `0x105` | `SAMPLE_MASK` | Exported sample mask (`uint32`, optional). |
-| `0x108 .. 0x10B` | `COLOR0_SRC1(c)` | Dual-source blending second color output for Attachment 0 (components $0..3$). |
+| `0x108 .. 0x10B` | `COLOR0_SRC1(c)` | Dual-source blending second color output for Attachment 0 (components $0..3$). An export that is discarded because `CAP_DUAL_SOURCE == 0` does not make the lane reach the render output. |
 
-- **Multi-Render-Target Support**: Multi-Render-Target (MRT) exports up to 8 attachments ($k = 0..7$) are part of core hardware rasterization/ROP output and do NOT depend on `DEVICE_CAPS[26]` (`CAP_ROP_PACK`). `CAP_ROP_PACK` solely gates hardware packing for non-blended integer and 32-bit float attachments. Exports targeting unbound color attachments (`image_va == 0` / `format == 0`, including `k == 0`), attachments $k \ge \text{MAX\_MRT}$, or `COLOR0_SRC1` when `CAP_DUAL_SOURCE == 0` (or attachment `0` is unbound) are silently discarded by hardware without reading/writing memory or raising a fault.
+- **Multi-Render-Target Support**: Multi-Render-Target (MRT) exports up to 8 attachments ($k = 0..7$) are part of core hardware rasterization/ROP output and do NOT depend on `DEVICE_CAPS[26]` (`CAP_ROP_PACK`). `CAP_ROP_PACK` solely gates hardware packing for non-blended integer and 32-bit float attachments. Exports targeting unbound color attachments (`image_va == 0` / `format == 0`, including `k == 0`), attachments $k \ge \text{MAX\_MRT}$, or `COLOR0_SRC1` when `CAP_DUAL_SOURCE == 0` (or attachment `0` is unbound) are silently discarded by hardware without reading/writing memory or raising a fault. A discarded export to an attachment `k < MAX_MRT` still makes the lane reach the render output (§12.11), so depth, stencil and occlusion counting work without a colour attachment; an export only to attachments `k >= MAX_MRT` does not.
 
 ##### 5. Compute & Shader Stage Built-in Operand Interface
 Shaders access workgroup, invocation, grid, and tessellation coordinates directly via native GSI1 ISA operands (§12.3) in 1 cycle, without register consumption:
@@ -3443,7 +3531,7 @@ When enabled via `DEVICE_CAPS` (`CAP_MESH_SHADER`) or Capability Block Word 19 (
 ### 12.11 Multisampling
 
 With `DEVICE_CAPS[31]` (`CAP_MSAA`), the GPU rasterizes with 1, 2, or 4 samples per pixel.
-- **Sample Shading**: When `GhciPipelineState.flags[11]` (`sample_shading`) is 1, the rasterizer runs fragment shader invocations per covered sample location (with `FragCoord` and barycentrics computed at each sample). When `sample_shading` is 0, the fragment program executes once per pixel at pixel center (or centroid if `compute_lds_and_flags[16]` `fs_centroid` (PSO dw15 [16]) is set).
+- **Sample Shading**: When `GhciPipelineState.flags[11]` (`sample_shading`) is 1, the rasterizer runs fragment shader invocations per covered sample location (with `FragCoord` and barycentrics computed at each sample). When `sample_shading` is 0, the fragment program executes once per pixel. `r0..r5` are those of the pixel center; `compute_lds_and_flags[16]` `fs_centroid` (PSO dw15 [16]) adds `r7..r9` and changes none of the others.
 - **Autonomous State Programming**: In GHCI 1.x, the immutable Pipeline State Object (`GhciPipelineState`, §8.2) and Render Pass Descriptor (`GhciRenderPassDesc`, §8.4) are authoritative; sample count, centroid interpolation, alpha-to-coverage, and sample mask states are configured autonomously by the Command Processor upon `CMD_BEGIN_RENDER_PASS` and `CMD_BIND_PIPELINE`.
 - **Resource Descriptor Fields**: Texture and sampler fields follow `GhciTextureDescriptor` and `GhciSamplerDescriptor` (§8.3):
   - `GhciTextureDescriptor.mip_levels`: mip level count (`1..MAX_MIP_LEVELS`).
@@ -3455,8 +3543,8 @@ With `DEVICE_CAPS[31]` (`CAP_MSAA`), the GPU rasterizes with 1, 2, or 4 samples 
 **Sample locations.** The standard locations: with 1 sample (0.5, 0.5);
 with 2 samples, sample 0 (0.75, 0.75), sample 1 (0.25, 0.25);
 with 4 samples, sample 0 (0.375, 0.125), 1 (0.875, 0.375), 2 (0.125, 0.625), 3
-(0.625, 0.875) inside the pixel. A sample on an edge follows the same
-tie rule as a pixel centre.
+(0.625, 0.875) inside the pixel. A sample on an edge follows the
+tie rule of §12.13, as a pixel centre does.
 
 **Fragment program inputs and outputs** (GSI1; the rasterizer writes the
 registers before the warp starts):
@@ -3464,10 +3552,10 @@ registers before the warp starts):
 | Register | Contents |
 | --- | --- |
 | r0, r1, r2 | Barycentrics b0, b1, b2 at the pixel centre (or sample location if sample shading active), perspective-correct, relative to the original vertices |
-| r3 | Depth at the pixel centre (with 1 sample clamped to [0, 1]; with 2 or 4 samples not clamped) |
-| r4, r5 | x + 0.5, y + 0.5 (FragCoord) |
-| r6 | The sample mask in: bit s = sample s covered, after the sample mask test (bit 0 with 1 sample); 0 in helper lanes. Without `DEVICE_CAPS[31]` (`CAP_MSAA`), only bit 0 is used: `1` in a covered lane, `0` in a helper lane (bits `[31:1]` are `0`) |
-| r7, r8, r9 | With `fs_centroid` (`PSO dw15 [16]`): b0, b1, b2 at the centroid: the pixel centre when it is inside the primitive, otherwise the covered sample of the lowest index |
+| r3 | Depth at the pixel centre (or sample location if sample shading active), with the depth bias. It may lie outside the depth range of the viewport. With depth clamp and 1 sample it is limited to [0, 1], otherwise it may lie outside [0, 1] too; a program that needs FragCoord.z clamps it to [0, 1] |
+| r4, r5 | x + 0.5, y + 0.5 (FragCoord), or the sample's position if sample shading active |
+| r6 | The sample mask in: bit s = sample s covered, after the sample mask test and, with `fs_force_early_tests`, only the samples that passed the early tests (bit 0 with 1 sample); 0 in helper lanes. With sample shading, only the bit of the sample being shaded. Without `DEVICE_CAPS[31]` (`CAP_MSAA`), only bit 0 is used: `1` in a covered lane, `0` in a helper lane (bits `[31:1]` are `0`) |
+| r7, r8, r9 | With `fs_centroid` (`PSO dw15 [16]`): b0, b1, b2 at the centroid: the pixel centre when it is inside the primitive or the lane is a helper, otherwise the sample of the lowest index that r6 has. With sample shading they equal r0, r1, r2 |
 
 Export targets of a fragment warp: 0x100 + c COLOR0 component c, 0x104
 DEPTH (the same depth for every sample), **0x105 SAMPLE_MASK** (the last
@@ -3490,8 +3578,8 @@ is the plane of the primitive at the sample, or the exported depth.
 Alpha-to-coverage mask generation is implementation-defined (for example, a hardware implementation may evaluate fixed alpha thresholds such as `0.125`, `0.375`, `0.625`, and `0.875`).
 
 - **Early Fragment Tests vs. Shader Side Effects (`dw15[20:19]`, GHCI 1.1)**:
-  - When `PSO.compute_lds_and_flags[20]` (`fs_force_early_tests == 1`), depth, stencil, and depth-bounds tests, their depth/stencil writes, and occlusion sample counting run **before** the fragment program even when `fs_discard == 1` or `fs_side_effects == 1` (`fs_force_early_tests` takes precedence over `fs_side_effects`); lanes killed by `kill`, and samples removed by the exported `SAMPLE_MASK` or by alpha to coverage, lose only their colour writes. The combination `fs_force_early_tests == 1 && fs_depth_export == 1` raises `GHCI_FAULT_KIND_INVALID_OP` at `CMD_BIND_PIPELINE`. `sw.x` to scratch memory does not count as a side effect.
-  - When `PSO.compute_lds_and_flags[19]` (`fs_side_effects == 1`, shader performs global/LDS/image stores or atomics) and `fs_force_early_tests == 0`, early-Z and coarse Hi-Z culling MUST NOT suppress fragment shader execution. (`fs_side_effects` is retained as an informational/future-optimization hint; under GHCI 1.x hardware early rejection is gated solely on `fs_force_early_tests == 1`.)
+  - When `PSO.compute_lds_and_flags[20]` (`fs_force_early_tests == 1`), depth, stencil, and depth-bounds tests, their depth/stencil writes, and occlusion sample counting run **before** the fragment program even when `fs_discard == 1` or `fs_side_effects == 1` (`fs_force_early_tests` takes precedence over `fs_side_effects`); lanes that `kill` killed before they wrote a colour, and samples removed by the exported `SAMPLE_MASK` or by alpha to coverage, lose only their colour writes. The combination `fs_force_early_tests == 1 && fs_depth_export == 1` raises `GHCI_FAULT_KIND_INVALID_OP` at `CMD_BIND_PIPELINE`. `sw.x` to scratch memory does not count as a side effect.
+  - When `PSO.compute_lds_and_flags[19]` (`fs_side_effects == 1`, shader performs global or image stores or atomics) and `fs_force_early_tests == 0`, early-Z and coarse Hi-Z culling MUST NOT suppress fragment shader execution. (`fs_side_effects` is retained as an informational/future-optimization hint; under GHCI 1.x hardware early rejection is gated solely on `fs_force_early_tests == 1`.)
   - When both `fs_side_effects == 0` and `fs_force_early_tests == 0`, early rejection is NOT performed (preserving unconditional GHCI 1.0 driver compatibility, since GHCI 1.0 drivers never set `fs_side_effects`); early depth/stencil/bounds rejection is permitted ONLY when `fs_force_early_tests == 1`. *(Note: ATG1 runs Late-Z only.)*
 
 **Multisampled images.** A multisampled image is 2D (or a 2D array) with
@@ -3521,8 +3609,8 @@ Multi-Render-Target (MRT) exports up to 8 attachments are part of core hardware 
   attachment some lane exported, a covered lane that exported another
   target but not this attachment writes undefined values.
 - **Inputs of a point's fragment warp**: r0 and r1 hold PointCoord (s, t)
-  = (1/2 + x_p - x_f, 1/2 + y_p - y_f) at the pixel centre (x_p, y_p) for
-  the vertex at (x_f, y_f) (points of size 1); r2 has no meaning. A
+  = (1/2 + x_p - x_f, 1/2 + y_p - y_f) at the pixel centre (or sample
+  location if sample shading active) (x_p, y_p) for the vertex at (x_f, y_f) (points of size 1); r2 is undefined. A
   compiler that builds the program of a pipeline drawing points reads the
   inputs of vertex 0 with `lda` and does not interpolate them.
 - **Inputs of a line's fragment warp**: as a triangle's, with b2 = 0 up
@@ -3532,6 +3620,59 @@ Multi-Render-Target (MRT) exports up to 8 attachments are part of core hardware 
   rd..rd+3.
 - **Integer & Float Render Target Packing (`CAP_ROP_PACK`):**
   When `DEVICE_CAPS[26]` (`CAP_ROP_PACK`) is 1, hardware supports render-target packing for non-blended integer (`UINT`, `SINT`) and 32-bit floating-point attachments. When `CAP_ROP_PACK == 0`, these formats are unsupported as color attachments (`FMT_OPTIMAL` clears `COLOR_ATTACHMENT` for them).
+
+### 12.13 Rasterization
+
+The rules below apply to every point, line, and triangle that §8.2 forms, in this order. "Vertex `0`..`2`" are the vertices of §8.2.
+
+**Clipping**
+
+- **Depth planes**: Without depth clamp (`PSO.flags[4] == 0`) the part of a primitive with `z < 0` or `z > w` is cut off; the planes themselves are inside. With depth clamp nothing is cut by `z`.
+- **`w`**: The part with `w <= 0` is always cut off. A device may also cut off the part below a small positive limit (`2^-16` in ATG3).
+- **`x` and `y`**: Nothing is drawn outside the rectangle of the viewport. Its four edges, `x` to `x + width` and `y` to `y + height`, have no subpixel precision: a device may move each of them down to a whole pixel (drivers report `viewportSubPixelBits = 0`). This also cuts a wide line or a point that reaches over the edge; no primitive draws outside its viewport.
+- **New vertices**: Where a primitive is cut, the depth and the weights of the original vertices are interpolated linearly in clip space. Two primitives that share an edge get the same new vertex on it, so no gap opens between them.
+- **Points**: A point is drawn or dropped as a whole by `w` and `z`; its square is then cut by the rectangle of the viewport.
+- **Without `CAP_CLIP_POLY`**: A line or triangle is drawn only when no vertex would have to be cut off by `w` or `z` and every vertex has `|x| <= 4w` and `|y| <= 4w`, with a viewport of at most 4096 x 4096 pixels whose center is at most 6144 from the origin in `x` and `y`. Otherwise it is dropped as a whole. Points are not affected. The device does not report a dropped primitive, so a driver that needs correct clipping must use a device with `CAP_CLIP_POLY`.
+- **Invalid viewports**: A width or height of `0` draws nothing. A negative width, and any value that is infinite or NaN, gives undefined fragments, but only inside the scissor rectangle and the attachments.
+
+**Window coordinates**
+
+- The position is divided by `w` and mapped by the viewport (§12.10.3) in fp32, one correctly rounded operation at a time. A denormal operand or result may be taken as `0`.
+- `x` and `y` are then rounded to the nearest subpixel position (ties to even); facing, coverage, depth, and the barycentrics all use the rounded position. The number of subpixel bits is in §8.6.
+
+**Facing and culling**
+
+- A triangle is counterclockwise when its vertices `0`, `1`, `2` turn counterclockwise on the screen, `y` pointing down. A negative viewport height therefore reverses the facing.
+- A triangle of area `0` after the rounding draws nothing. When a triangle was cut, facing and area may be taken from each piece; only a triangle thinner than a subpixel can then show a piece with the other facing.
+- Points and lines are always front facing and are never culled.
+
+**Coverage**
+
+- **Triangles**: A sample is covered when it is inside the triangle. A sample exactly on an edge is covered when the edge is a left edge (the inside is to its right) or a horizontal top edge (the inside is below it). Two triangles that share an edge never cover the same sample, and no sample on the edge is missed.
+- **Lines**: Always drawn as a parallelogram, with any sample count (drivers report `strictLines = false`). When `|dx| >= |dy|`, its corners are the two end points moved by half the line width up and down; otherwise, left and right. The ends are thus vertical or horizontal, and the width is measured along `y` or `x`, not across the line. The rule for edges is that of triangles.
+- **Line width**: Rounded to the nearest 1/256 pixel after the clamp of §8.2 and §7.3. Half of it is rounded down to 1/256 pixel.
+- **Points**: The square of size `1` around the rounded position, with the rule for edges of triangles. `POINT_SIZE` (`0x004`) is ignored.
+- **Limits**: A sample is kept only when its pixel is inside the scissor rectangle, the rectangle of the viewport, and the framebuffer. The render area is not used (§8.4). `sample_mask` applies with every sample count, bit `0` with one sample. A quad in which nothing is left runs no fragment program.
+- Conservative rasterization and programmable sample locations are not supported.
+
+**Depth**
+
+- The depth of a sample is the plane through the three vertices at the position of the sample, plus the bias.
+- **Depth bias** (triangles only): `o = m * slope + r * constant`. `m` is the larger of `|dz/dx|` and `|dz/dy|` of the plane. `r` is `2^-16` for `D16`, `2^-24` for `X8D24` and `D24S8`, and `2^(e - 23)` for `D32_SFLOAT` and `D32_SFLOAT_S8_UINT`, where `e` is the exponent of the largest `|z|` of the three window depths. A triangle that was cut may take `m` and `e` from each piece on its own, so the bias of a `D32` format can change by a power of two from one piece to the next. A positive `depth_bias_clamp` limits `o` from above, a negative one from below, and `0` does not limit it. When one of the three values is infinite or NaN, the depth is undefined.
+- **Range**: With depth clamp, the depth that is tested and written is limited to the range between `min_depth` and `max_depth`, whichever is larger. Without depth clamp it is not limited: the bias, or a pixel center that is not covered, can move it out of `[0, 1]`. A `UNORM` attachment then takes the nearest end of `[0, 1]`, and a `D32_SFLOAT` attachment keeps the value.
+- **Repeatable depth**: Two draws of the same triangle give the same depth, bit for bit, when the state that §12.13 uses is the same. A different scissor rectangle or framebuffer size, and sample shading in only one of the two pipelines, may change the last bits. A driver or application that compares with `EQUAL` between passes keeps these the same.
+- The fragment tests use this depth unless the program exports `DEPTH`. A program that changes `r3` does not change it.
+
+**Barycentrics**
+
+- `b0`, `b1`, `b2` belong to the original vertices `0`, `1`, `2`, also after clipping. They are computed in fp32, `b2` as `(1 - b0) - b1`. Outside the primitive (helper lanes, and pixel centers that are not covered) they continue on the same plane, so they can be negative.
+- For a line, the values change only along the longer of `x` and `y`.
+- A primitive that is cut, and a line, may be drawn in pieces. No sample is covered by two of them, but a pixel on the border of two pieces runs the fragment program once for each, with the samples of that piece in `r6` (with one sample, once as a covered pixel and possibly once more as a helper). "Inside the primitive" in the centroid rule of §12.11 then means inside the piece.
+- Registers that this specification does not define for a primitive or pipeline have undefined contents.
+
+**Order**
+
+- A warp holds quads of one primitive only, at most 8. The order of the quads within a primitive is not defined; with sample shading, the samples of one quad run in the order of their indices, from the lowest. The results in the attachments are those of primitive order.
 
 13. The display subsystem (DSQ, modes, events, I2C, and boot display)
 -----------------------------------------------------------------------
@@ -3762,12 +3903,12 @@ A generic driver scanning the PCI capability list matches a device when `cap_id 
   Any device reporting `GHCI_VERSION[15:0] >= 1` MUST:
   - Report `BLOCK_INFO[15:0] >= 2` with `FMT2_FIRST_REG != 0` (`32 + ((FMT_COUNT + 1) & ~1)`) and a complete 64-bit `FMT2` table (`CAP_DWORDS = FMT2_FIRST_REG + 2 * FMT_COUNT`), and implement `CMD_BARRIER` `flags[7]` (`INVAL_L2`). (A GHCI 1.0 device with minor `0` reports `BLOCK_INFO[15:0] == 1` and `FMT2_FIRST_REG == 0`, and raises `INVALID_OP` on `0x2F`/`0x38`.)
   - When `CAP_BLT == 1`, implement `CMD_COPY_IMAGE` `dw10[13:10]` (`aspect`, `samples_log2`).
-  - When `NUM_SU > 0`, implement: `SUBGROUP_BASIC` (fixed 32-lane warp, `lane`, `exec.*`, `fence`, `qd*`), `CMD_DISPATCH_BASE` (`0x2F`), `CMD_SET_DYNAMIC_STATE` `state_id` `0x05` (`enable = 0`), `0x11..0x16`, the `header.flags` forms of `0x24`/`0x25` within `MAX_VIEWPORTS`, `rp_flags[0]` and the 256-byte `GhciRenderPassDescExt` (with `layers` up to `MAX_FB_LAYERS`, `StoreOp = None (2)`, and depth/stencil resolve when `CAP_MSAA == 1`), `tess_state_ext` when `CAP_TESSELLATION == 1`, `GhciTextureDescriptor.flags[6]` (`TEXEL_BUFFER`) for formats with `BUFFER.UNIFORM_TEXEL_BUFFER == 1`, `GhciTextureDescriptor.flags[7]` (`ROW_ALIGN_64B`), `GhciTextureDescriptor.slice_pitch_bytes >= computed`, all-zero 32B null `GhciTextureDescriptor`, `texf` OOB returning typed `(0, 0, 0, 1)`, helper/killed-lane global load fault suppression, fragment-shader `lda` of PT words `68`/`69` (`LAYER`, `VIEWPORT_INDEX`), `TRIANGLE_FAN` topology (`5`) in `PSO.flags[2:0]` and `0x12`, `PSO.dw15[20:19]` (`fs_side_effects`, `fs_force_early_tests`), and `OPTIMAL.STORAGE_IMAGE` / `LINEAR >= OPTIMAL` rules (§3.2.5, §8.5.1).
+  - When `NUM_SU > 0`, implement: `SUBGROUP_BASIC` (fixed 32-lane warp, `lane`, `exec.*`, `fence`, `qd*`), `CMD_DISPATCH_BASE` (`0x2F`), `CMD_SET_DYNAMIC_STATE` `state_id` `0x05` (`enable = 0`), `0x11..0x16`, the `header.flags` forms of `0x24`/`0x25` within `MAX_VIEWPORTS`, `rp_flags[0]` and the 256-byte `GhciRenderPassDescExt` (with `layers` up to `MAX_FB_LAYERS`, `StoreOp = None (2)`, and depth/stencil resolve when `CAP_MSAA == 1`), `tess_state_ext` when `CAP_TESSELLATION == 1`, `GhciTextureDescriptor.flags[6]` (`TEXEL_BUFFER`) for formats with `BUFFER.UNIFORM_TEXEL_BUFFER == 1`, `GhciTextureDescriptor.flags[7]` (`ROW_ALIGN_64B`), `GhciTextureDescriptor.slice_pitch_bytes >= computed`, all-zero 32B null `GhciTextureDescriptor`, `texf` OOB returning typed `(0, 0, 0, 1)`, the loads of helper and killed lanes of §12.8 and §12.9 with `lw.x`, `ld.64.x` and `texf.x`, fragment-shader `lda` of PT words `68`/`69` (`LAYER`, `VIEWPORT_INDEX`), `TRIANGLE_FAN` topology (`5`) in `PSO.flags[2:0]` and `0x12`, `PSO.dw15[20:19]` (`fs_side_effects`, `fs_force_early_tests`), and `OPTIMAL.STORAGE_IMAGE` / `LINEAR >= OPTIMAL` rules (§3.2.5, §8.5.1).
   - An event-ring DMA write error disables the display event ring (`ENABLE = 0`, `event_status[0]` reads `0`, `event_status[1] = 1`, §13.2).
   - `CAP_VK13_PROFILE` (`Word 18[0] == 1`) adds the minimum limits, required capabilities, and mandatory format set of §16.2 on top of this baseline.
 - **Strict Binary Superset & Unconditional Compatibility Invariants**:
   - All GHCI 1.0 MMIO registers (`0x000..0x1FF`), control-path windows, opcodes (`0x00`, `0x10..0x18`, `0x20..0x2E`, `0x30..0x37`, `0x3C`, `0x40..0x46`, `0x50..0x57`), packet layouts, and in-memory structures retain identical binary layouts and semantics when newly defined GHCI 1.1 flags/fields are left `0`. Exceptions (GHCI 1.1 tightening): a `GhciTextureDescriptor` with `dimension == 3` and `ARRAY == 1`, one with `TILED == 1` and a block format or an element size other than 2 or 4 bytes, `CMD_COPY_IMAGE` with `tiled == 1` on a block format or non-2/4B format, `CMD_BEGIN_RENDER_PASS` with a zero-size or out-of-range `render_area`, `CMD_BEGIN_RENDER_PASS` attachment/resolve `row_pitch_bytes < roundup(width, 2) * S_a * ps` or not a multiple of `min(64, 2 * S_a * ps)` (ATG1 checks only the resolve target against `width * bytes`), the render-pass scoping faults of §7.2, `CMD_DISPATCH` counts `> 65535`, and `CMD_VM_MAP` / `CMD_VM_UNMAP` 64-bit unsigned address+size overflow checks, `CMD_VM_MAP` `phys + size_bytes > 2^PA_BITS`, and `CMD_VM_UNMAP` `2^VA_BITS` / `2^max(VA_BITS, 32)` / `PROT`-aperture range checks (§7.3), and a PSO whose polygon mode is LINE or POINT when `CAP_FILL_MODE_NON_SOLID == 0` (§8.2) raise `INVALID_OP` on a GHCI 1.1 device.
-  - Every GHCI 1.1+ device (`GHCI_VERSION[15:0] >= 1`) MUST report `CAP_DRAW_INDIRECT_COUNT == CAP_INDIRECT_DRAW` (Word 18`[5]` == Word 2`[3]`), `CAP_BUFFER_DEVICE_ADDRESS == (NUM_SU > 0 && VA_BITS > 32)` (Word 18`[4]`), and, whenever `NUM_SU > 0`, `CAP_MIRROR_CLAMP_TO_EDGE == 1` (Word 18`[6]`), `CAP_SEPARATE_DS_LAYOUTS == 1` (Word 18`[7]`), `CAP_SHADER_TERMINATE_INVOCATION == 1` (Word 18`[8]`), `CAP_SHADER_DEMOTE_HELPER == 1` (Word 18`[9]`), and `CAP_SUBGROUP_SIZE_CONTROL == 1` (Word 18`[23]`). (GHCI 1.0 devices report `Word 18 == 0` while implementing the underlying 1.0 features unconditionally.)
+  - Every GHCI 1.1+ device (`GHCI_VERSION[15:0] >= 1`) MUST report `CAP_DRAW_INDIRECT_COUNT == CAP_INDIRECT_DRAW` (Word 18`[5]` == Word 2`[3]`), `CAP_BUFFER_DEVICE_ADDRESS == (NUM_SU > 0 && VA_BITS > 32)` (Word 18`[4]`), and, whenever `NUM_SU > 0`, `CAP_MIRROR_CLAMP_TO_EDGE == 1` (Word 18`[6]`), `CAP_SEPARATE_DS_LAYOUTS == 1` (Word 18`[7]`), `CAP_SHADER_TERMINATE_INVOCATION == 1` (Word 18`[8]`), `CAP_SHADER_DEMOTE_HELPER == 1` (Word 18`[9]`), `CAP_SUBGROUP_SIZE_CONTROL == 1` (Word 18`[23]`), and `CAP_LOAD_EXEC == 1` (Word 18`[26]`). (GHCI 1.0 devices report `Word 18 == 0` while implementing the underlying 1.0 features unconditionally.)
   - A GHCI 1.0 driver operates unchanged on a GHCI 1.1 device (`CMD_QUERY_CAPS` Words `0..31` and `32..32+FMT_COUNT-1` keep their GHCI 1.0 locations), except that a GHCI 1.0 driver fails device attach on a flat-physical discrete configuration (`CAP_MMU == 0 && CAP_PROT == 0 && MEM_VRAM_SIZE != 0`), which was forbidden in GHCI 1.0 (`ghci-1.0.md`).
 - **GHCI 1.1 Driver on a GHCI 1.0 Device (`GHCI_VERSION[15:0] == 0`)**:
   On a GHCI 1.0 device, `Word 18` reads `0`; a GHCI 1.1 driver MUST interpret `Word 18` as: `CAP_DRAW_INDIRECT_COUNT = CAP_INDIRECT_DRAW`, `CAP_MIRROR_CLAMP_TO_EDGE = CAP_SEPARATE_DS_LAYOUTS = CAP_SHADER_TERMINATE_INVOCATION = CAP_SHADER_DEMOTE_HELPER = CAP_SUBGROUP_SIZE_CONTROL = (NUM_SU > 0)` (note: `CAP_SEPARATE_DS_LAYOUTS` holds on ATG1 only when the driver obeys rule 4 below), `CAP_BUFFER_DEVICE_ADDRESS = (NUM_SU > 0 && VA_BITS > 32)`, all other Word 18 bits `= 0` (so `CAP_FILL_MODE_NON_SOLID == 0`: the driver reports `fillModeNonSolid = VK_FALSE` and leaves `PSO.raster_state[4:3]` at `FILL`), `MAX_VIEWPORTS = 1`, `MAX_FB_LAYERS = 1`, and `FMT2_FIRST_REG = 0`. A device reporting minor version `0` (`GHCI_VERSION == 0x00010000`, such as ATG1 built with `CAP_MMU == 0 && CAP_PROT == 0 && MEM_VRAM_SIZE != 0`) MAY implement the flat-physical discrete configuration (`CAP_MMU == 0 && CAP_PROT == 0 && MEM_VRAM_SIZE != 0`, subject to the attach invariants of §3.2.0 and the flat physical rules of §11.2 and §11.3), and a GHCI 1.1 driver attaches to it normally.
