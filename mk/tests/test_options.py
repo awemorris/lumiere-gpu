@@ -133,6 +133,14 @@ class Changes(unittest.TestCase):
         self.assertEqual(config.set({"CONFIG_TU_ENABLE_FFILT": "0",
                                      "CONFIG_TU_ENABLE_BC": "0"}), [])
 
+    def test_errors_are_mended_one_by_one(self):
+        config = menuconfig.Config({"CONFIG_TU_ENABLE_BC": "1",
+                                    "CONFIG_TU_ENABLE_ETC2": "1"})
+        self.assertEqual(config.set({"CONFIG_TU_ENABLE_BC": "0"}), [])
+        with self.assertRaises(options.ConfigError):
+            config.write(work_root("mend"))
+        self.assertEqual(config.set({"CONFIG_TU_ENABLE_ETC2": "0"}), [])
+
     def test_changes_are_checked_together(self):
         config = menuconfig.Config()
         self.assertEqual(config.set({"CONFIG_TARGET_PLATFORM": "asic",

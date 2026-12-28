@@ -710,7 +710,8 @@ def change(explicit, changes):
 
     Returns (new explicit values, errors).  A change is refused when a value
     cannot be chosen or when it breaks a dependency that held before, a known
-    one included."""
+    one included.  An error the configuration already has does not refuse it,
+    so that the errors can be mended one by one; write_config checks all."""
     errors = []
     before = effective(explicit)
     new = dict(explicit)
@@ -745,7 +746,9 @@ def change(explicit, changes):
     old = {(key, dep) for key, dep, _ in violations(before)}
     errors += [message for key, dep, message in violations(after)
                if (key, dep) not in old]
-    errors += [e for e in config_errors(after) if e not in errors]
+    had = set(config_errors(before))
+    errors += [e for e in config_errors(after)
+               if e not in had and e not in errors]
     return (explicit, errors) if errors else (new, [])
 
 
