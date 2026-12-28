@@ -87,6 +87,7 @@ module atg_tu_addr #(
 	`include "atg_tu_fmt.vh"
 	`include "atg_tu_fmt_v003.vh"
 	`include "atg_tu_fn.vh"
+	localparam NO_LOD = (ENABLE_MIPMAP == 0) && (ENABLE_BILINEAR == 0) && (ENABLE_TRILINEAR == 0);
 	localparam [1:0] OP_TEXL = 2'd0, OP_TEXB = 2'd1, OP_TEXF = 2'd2, OP_TEXSZ = 2'd3;
 	localparam [5:0] IDLE         = 6'd0,
 	                 CUBE         = 6'd1,
@@ -182,17 +183,9 @@ module atg_tu_addr #(
 	reg ta_valid_r;
 	reg [4:0] r_nxt;
 	(* extract_reset = "no" *) reg [639:0] crd;
-	(* extract_reset = "no" *) reg [31:0] r_tcrd_w0 [0:3];
-	(* extract_reset = "no" *) reg [31:0] r_tcrd_w1 [0:3];
-	(* extract_reset = "no" *) reg [31:0] r_tcrd_w4 [0:3];
-	(* extract_reset = "no" *) reg [31:0] r_tcrd_un0 [0:3];
-	(* extract_reset = "no" *) reg [31:0] r_tcrd_un1 [0:3];
 	(* extract_reset = "no" *) reg [31:0] r_lyr_w4 [0:3];
 	(* extract_reset = "no" *) reg [3:0]  r_cw4_neg_lo, r_cw4_neg_hi;
 	(* extract_reset = "no" *) reg [31:0] r_sfl [0:3];
-	(* extract_reset = "no" *) reg [31:0] r_foot_x [0:3];
-	(* extract_reset = "no" *) reg [31:0] r_foot_y [0:3];
-	(* extract_reset = "no" *) reg [31:0] r_foot_z [0:3];
 	(* extract_reset = "no" *) reg [1:0]  r_foot_smp [0:3];
 	(* extract_reset = "no" *) reg [11:0] r_foot_off [0:3];
 	reg [11:0] offs;
@@ -205,43 +198,16 @@ module atg_tu_addr #(
 	(* extract_reset = "no" *) reg signed [26:0] ls1, lt1, ls2, lt2;	/* lanes 1, 2 on lane 0's face (LOD) */
 
 	/* Intermediate registers for pipelined Stage A */
-	(* extract_reset = "no" *) reg signed [16:0] r_lam_u, r_lam_v, r_lam_w;
-	(* extract_reset = "no" *) reg signed [16:0] r_lam_uv, r_lam_w_d;
-	(* extract_reset = "no" *) reg r_uv_ge_v, r_uv_ge_w_lo, r_uv_ge_w_hi;
-	/* Extract reset attributes and anti-merge replication on wide control/lane registers */
-	(* extract_reset = "no" *) reg signed [16:0] r_lam_quad [0:3];
-	(* extract_reset = "no" *) reg [16:0] r_lfx [0:3];
-	(* extract_reset = "no" *) reg [16:0] r_lfx_hi [0:3];
-	(* extract_reset = "no" *) reg [3:0] r_lfx_ov_pos, r_lfx_ov_neg;
-	(* extract_reset = "no" *) reg signed [16:0] r_lam1 [0:3];
-	(* extract_reset = "no" *) reg [32:0] r_lsum [0:3];
-	(* extract_reset = "no" *) reg signed [16:0] r_lraw [0:3];
-	(* extract_reset = "no" *) reg [32:0] r_bsum [0:3];
-	(* extract_reset = "no" *) reg signed [16:0] r_lamp [0:3];
-	(* extract_reset = "no" *) reg r_gt_maxlod [0:3];
-	(* extract_reset = "no" *) reg r_lt_minlod [0:3];
-	(* extract_reset = "no" *) reg signed [16:0] r_lam [0:3];
-	(* extract_reset = "no" *) reg [16:0] r_lrnd [0:3];
-	(* extract_reset = "no" *) reg [3:0]  r_lnx [0:3];
-	(* extract_reset = "no" *) reg [3:0]  r_lfetch [0:3];
-	(* extract_reset = "no" *) reg        r_mag [0:3];
-	(* extract_reset = "no" *) reg        r_lend [0:3];
-	(* extract_reset = "no" *) reg [3:0]  r_lsize [0:3];
-	(* extract_reset = "no" *) reg [15:0] r_wl_s [0:3], r_hl_s [0:3], r_dl_s [0:3];
 	(* extract_reset = "no" *) reg        r_sfl_ge_cnt [0:3];
 	(* extract_reset = "no" *) reg        r_sfl_gt5 [0:3];
 	(* extract_reset = "no" *) reg [15:0] r_cnt1 [0:3];
 	(* extract_reset = "no" *) reg [15:0] r_lay [0:3];
 	(* extract_reset = "no" *) reg [31:0] r_lstr [0:3];
 	(* extract_reset = "no" *) reg [31:0] r_lb1 [0:3];
-	(* extract_reset = "no" *) reg [3:0] r_lvl [0:3];
 	(* extract_reset = "no" *) reg r_lin_a [0:3];
-	(* extract_reset = "no" *) reg [7:0] r_fl_a [0:3];
-	(* extract_reset = "no" *) reg [15:0] r_dq [0:3];
 
 	/* Lane stages A -> B registers (4 lanes parallel) */
 	(* extract_reset = "no" *) reg [3:0] r_lin, r_lin_wts;
-	(* extract_reset = "no" *) reg [7:0] r_fl [0:3];
 	(* extract_reset = "no" *) reg [15:0] r_wl [0:3], r_hl [0:3], r_dl [0:3], r_hl1 [0:3];
 	(* extract_reset = "no" *) reg [31:0] r_lbase [0:3], r_plane [0:3], r_val [0:3];
 
@@ -284,7 +250,10 @@ module atg_tu_addr #(
 	(* extract_reset = "no" *) reg        r_row64_raw, r_tbuf_raw, r_is1d_raw;
 
 	/* The descriptor of the quad's slot (4 parallel level read ports). */
-	wire [3:0] lvl_l [0:3];
+	wire [3:0]  r_lvl_w  [0:3];
+	wire [7:0]  r_fl_w   [0:3];
+	wire [15:0] r_dq_w   [0:3];
+	wire [15:0] r_lamp_w [0:3];
 	wire [31:0] loff_l [0:3];
 	wire [31:0] plane_l [0:3];
 	wire [31:0] base, dsize, image, stride, samp, dlod;
@@ -306,7 +275,7 @@ module atg_tu_addr #(
 		.rd_slot_bram1(slot_bram1),
 		.rd_samp_slot(samp_slot),
 		.rd_samp_slot_bram(samp_slot_bram),
-		.rd_level(r_lvl[0]), .rd_level1(r_lvl[1]), .rd_level2(r_lvl[2]), .rd_level3(r_lvl[3]),
+		.rd_level(r_lvl_w[0]), .rd_level1(r_lvl_w[1]), .rd_level2(r_lvl_w[2]), .rd_level3(r_lvl_w[3]),
 		.rd_base(base), .rd_base_hi(base_hi), .rd_size(dsize), .rd_image(image), .rd_stride(stride), .rd_samp(samp),
 		.rd_lod(dlod), .rd_fmt(tfmt), .rd_row(rowa), .rd_row64(row64_w), .rd_tbuf(tbuf_w), .rd_is1d(is1d_w),
 		.rd_loff(loff_l[0]), .rd_plane(plane_l[0]),
@@ -481,22 +450,22 @@ module atg_tu_addr #(
 	wire [2:0] jnext = job == 3'd0 && !cb_lod ? 3'd3 : job == 3'd2 && !cb_lane ? 3'd6 : job1;
 
 	wire [31:0] jcrd_x = {
-		r_jlane_mux[1][1] ? (r_jlane_mux[1][0] ? r_foot_x[3][31:24] : r_foot_x[2][31:24]) : (r_jlane_mux[1][0] ? r_foot_x[1][31:24] : r_foot_x[0][31:24]),
-		r_jlane_mux[0][1] ? (r_jlane_mux[0][0] ? r_foot_x[3][23:16] : r_foot_x[2][23:16]) : (r_jlane_mux[0][0] ? r_foot_x[1][23:16] : r_foot_x[0][23:16]),
-		r_jlane_mux[3][1] ? (r_jlane_mux[3][0] ? r_foot_x[3][15:8]  : r_foot_x[2][15:8])  : (r_jlane_mux[3][0] ? r_foot_x[1][15:8]  : r_foot_x[0][15:8]),
-		r_jlane_mux[2][1] ? (r_jlane_mux[2][0] ? r_foot_x[3][7:0]   : r_foot_x[2][7:0])   : (r_jlane_mux[2][0] ? r_foot_x[1][7:0]   : r_foot_x[0][7:0])
+		r_jlane_mux[1][1] ? (r_jlane_mux[1][0] ? crd[504 +: 8] : crd[344 +: 8]) : (r_jlane_mux[1][0] ? crd[184 +: 8] : crd[24 +: 8]),
+		r_jlane_mux[0][1] ? (r_jlane_mux[0][0] ? crd[496 +: 8] : crd[336 +: 8]) : (r_jlane_mux[0][0] ? crd[176 +: 8] : crd[16 +: 8]),
+		r_jlane_mux[3][1] ? (r_jlane_mux[3][0] ? crd[488 +: 8] : crd[328 +: 8]) : (r_jlane_mux[3][0] ? crd[168 +: 8] : crd[8 +: 8]),
+		r_jlane_mux[2][1] ? (r_jlane_mux[2][0] ? crd[480 +: 8] : crd[320 +: 8]) : (r_jlane_mux[2][0] ? crd[160 +: 8] : crd[0 +: 8])
 	};
 	wire [31:0] jcrd_y = {
-		r_jlane_mux[5][1] ? (r_jlane_mux[5][0] ? r_foot_y[3][31:24] : r_foot_y[2][31:24]) : (r_jlane_mux[5][0] ? r_foot_y[1][31:24] : r_foot_y[0][31:24]),
-		r_jlane_mux[4][1] ? (r_jlane_mux[4][0] ? r_foot_y[3][23:16] : r_foot_y[2][23:16]) : (r_jlane_mux[4][0] ? r_foot_y[1][23:16] : r_foot_y[0][23:16]),
-		r_jlane_mux[7][1] ? (r_jlane_mux[7][0] ? r_foot_y[3][15:8]  : r_foot_y[2][15:8])  : (r_jlane_mux[7][0] ? r_foot_y[1][15:8]  : r_foot_y[0][15:8]),
-		r_jlane_mux[6][1] ? (r_jlane_mux[6][0] ? r_foot_y[3][7:0]   : r_foot_y[2][7:0])   : (r_jlane_mux[6][0] ? r_foot_y[1][7:0]   : r_foot_y[0][7:0])
+		r_jlane_mux[5][1] ? (r_jlane_mux[5][0] ? crd[536 +: 8] : crd[376 +: 8]) : (r_jlane_mux[5][0] ? crd[216 +: 8] : crd[56 +: 8]),
+		r_jlane_mux[4][1] ? (r_jlane_mux[4][0] ? crd[528 +: 8] : crd[368 +: 8]) : (r_jlane_mux[4][0] ? crd[208 +: 8] : crd[48 +: 8]),
+		r_jlane_mux[7][1] ? (r_jlane_mux[7][0] ? crd[520 +: 8] : crd[360 +: 8]) : (r_jlane_mux[7][0] ? crd[200 +: 8] : crd[40 +: 8]),
+		r_jlane_mux[6][1] ? (r_jlane_mux[6][0] ? crd[512 +: 8] : crd[352 +: 8]) : (r_jlane_mux[6][0] ? crd[192 +: 8] : crd[32 +: 8])
 	};
 	wire [31:0] jcrd_z = {
-		r_jlane_mux[9][1]  ? (r_jlane_mux[9][0]  ? r_foot_z[3][31:24] : r_foot_z[2][31:24]) : (r_jlane_mux[9][0]  ? r_foot_z[1][31:24] : r_foot_z[0][31:24]),
-		r_jlane_mux[8][1]  ? (r_jlane_mux[8][0]  ? r_foot_z[3][23:16] : r_foot_z[2][23:16]) : (r_jlane_mux[8][0]  ? r_foot_z[1][23:16] : r_foot_z[0][23:16]),
-		r_jlane_mux[11][1] ? (r_jlane_mux[11][0] ? r_foot_z[3][15:8]  : r_foot_z[2][15:8])  : (r_jlane_mux[11][0] ? r_foot_z[1][15:8]  : r_foot_z[0][15:8]),
-		r_jlane_mux[10][1] ? (r_jlane_mux[10][0] ? r_foot_z[3][7:0]   : r_foot_z[2][7:0])   : (r_jlane_mux[10][0] ? r_foot_z[1][7:0]   : r_foot_z[0][7:0])
+		r_jlane_mux[9][1]  ? (r_jlane_mux[9][0]  ? crd[632 +: 8] : crd[472 +: 8]) : (r_jlane_mux[9][0]  ? crd[312 +: 8] : crd[152 +: 8]),
+		r_jlane_mux[8][1]  ? (r_jlane_mux[8][0]  ? crd[624 +: 8] : crd[464 +: 8]) : (r_jlane_mux[8][0]  ? crd[304 +: 8] : crd[144 +: 8]),
+		r_jlane_mux[11][1] ? (r_jlane_mux[11][0] ? crd[616 +: 8] : crd[456 +: 8]) : (r_jlane_mux[11][0] ? crd[296 +: 8] : crd[136 +: 8]),
+		r_jlane_mux[10][1] ? (r_jlane_mux[10][0] ? crd[608 +: 8] : crd[448 +: 8]) : (r_jlane_mux[10][0] ? crd[288 +: 8] : crd[128 +: 8])
 	};
 	wire c_bsy;
 	wire [2:0] c_face;
@@ -521,94 +490,11 @@ module atg_tu_addr #(
 	end
 	endgenerate
 
-	/* Parallel Quad LOD Evaluation across u, v, w axes (LAT=5 -> 11 cycles) */
-	wire signed [16:0] lam_u, lam_v;
-	generate
-	if (ENABLE_MIPMAP) begin : g_lodu_uv
-`ifndef SYNTH_ASIC
-	
-`endif
-	atg_tu_lod #(.LAT(5)) lodu_u (
-		.clk(clk), .rst_n(rst_n), .en(1'b1),
-		.u({crd[320 +: 32], crd[160 +: 32], crd[0 +: 32]}),
-		.v({crd[352 +: 32], crd[192 +: 32], crd[32 +: 32]}),
-		.w({crd[448 +: 32], crd[288 +: 32], crd[128 +: 32]}),
-		.cs({ls2, ls1, cs[0]}), .ct({lt2, lt1, ct[0]}), .is3d(r_is3d_lod[0]), .cube(r_cube_lod[0]),
-		.w0(r_w0_u), .h0(r_h0_u), .d0(r_cnt), .ax(2'd0), .lam(lam_u)
-	);
-`ifndef SYNTH_ASIC
-	
-`endif
-	atg_tu_lod #(.LAT(5)) lodu_v (
-		.clk(clk), .rst_n(rst_n), .en(1'b1),
-		.u({crd[320 +: 32], crd[160 +: 32], crd[0 +: 32]}),
-		.v({crd[352 +: 32], crd[192 +: 32], crd[32 +: 32]}),
-		.w({crd[448 +: 32], crd[288 +: 32], crd[128 +: 32]}),
-		.cs({ls2, ls1, cs[0]}), .ct({lt2, lt1, ct[0]}), .is3d(r_is3d_lod[1]), .cube(r_cube_lod[1]),
-		.w0(r_w0_v), .h0(r_h0_v), .d0(r_cnt), .ax(2'd1), .lam(lam_v)
-	);
-	end else begin : g_no_lodu_uv
-		assign lam_u = 17'sh1000;
-		assign lam_v = 17'sh1000;
-	end
-	endgenerate
-	wire [16:0] uv_cmp_d;
-	wire        uv_cmp_bo;
-	am_sub #(.W(17)) u_uv_cmp (.a({~r_lam_u[16], r_lam_u[15:0]}), .b({~r_lam_v[16], r_lam_v[15:0]}), .bi(1'b0), .d(uv_cmp_d), .bo(uv_cmp_bo));
-	wire uv_ge_v_lo = r_uv_ge_v;
-	wire uv_ge_v_hi = r_uv_ge_v;
-	wire signed [16:0] lam_uv_sel = $signed({uv_ge_v_hi ? r_lam_u[16:9] : r_lam_v[16:9], uv_ge_v_lo ? r_lam_u[8:0] : r_lam_v[8:0]});
-
-	wire signed [16:0] lam_w;
-	wire [16:0] uvw_cmp_d;
-	wire        uvw_cmp_bo;
-	wire signed [16:0] lam_quad;
-	generate
-	if (ENABLE_MIPMAP && ENABLE_3D_CUBE) begin : g_lodu_w
-`ifndef SYNTH_ASIC
-		
-`endif
-		atg_tu_lod #(.LAT(5)) lodu_w (
-			.clk(clk), .rst_n(rst_n), .en(1'b1),
-			.u({crd[320 +: 32], crd[160 +: 32], crd[0 +: 32]}),
-			.v({crd[352 +: 32], crd[192 +: 32], crd[32 +: 32]}),
-			.w({crd[448 +: 32], crd[288 +: 32], crd[128 +: 32]}),
-			.cs({ls2, ls1, cs[0]}), .ct({lt2, lt1, ct[0]}), .is3d(r_is3d_lod[2]), .cube(r_cube_lod[2]),
-			.w0(r_w0_w), .h0(r_h0_w), .d0(r_cnt), .ax(2'd2), .lam(lam_w)
-		);
-		am_sub #(.W(17)) u_uvw_cmp (.a({~r_lam_uv[16], r_lam_uv[15:0]}), .b({~r_lam_w_d[16], r_lam_w_d[15:0]}), .bi(1'b0), .d(uvw_cmp_d), .bo(uvw_cmp_bo));
-		assign lam_quad = $signed({r_uv_ge_w_hi ? r_lam_uv[16:9] : r_lam_w_d[16:9], r_uv_ge_w_lo ? r_lam_uv[8:0] : r_lam_w_d[8:0]});
-	end else begin : g_no_lodu_w
-		assign lam_w = 17'sh1000;
-		assign uvw_cmp_d = 17'd0;
-		assign uvw_cmp_bo = 1'b0;
-		assign lam_quad = r_lam_uv;
-	end
-	endgenerate
-
 	/* 4 Lanes Parallel Stage A and Stage B */
-	wire [31:0] lfx_w_l [0:3];
-	wire signed [16:0] lam1_l [0:3];
-	wire [32:0] lsum_l [0:3];
-	wire signed [16:0] lraw_w [0:3];
-	wire [32:0] bsum_l [0:3];
-	wire signed [16:0] lamp_l [0:3];
-	wire gt_maxlod_l [0:3];
-	wire lt_minlod_l [0:3];
-	wire signed [16:0] lam_l [0:3];
-	wire [16:0] lrnd_l [0:3];
-	wire [3:0]  lnx_l [0:3];
-	wire [3:0]  lfetch_l [0:3];
-	wire        mag_l [0:3];
-	wire        lend_l [0:3];
-	wire [3:0]  lsize_l [0:3];
-	wire [15:0] wl_s_nxt_l [0:3], hl_s_nxt_l [0:3], dl_s_nxt_l [0:3];
 	wire        sfl_ge_cnt_l [0:3];
 	wire        sfl_gt5_l [0:3];
 	wire [15:0] cnt1_l [0:3];
-	wire lin_l [0:3];
-	wire [7:0] fl_l [0:3];
-	wire [15:0] dq_l [0:3];
+	wire        lin_l [0:3];
 	wire [15:0] wl_l [0:3], hl_l [0:3], dl_l [0:3], hl1_l [0:3];
 	wire signed [30:0] cu_l [0:3], cv_l [0:3], cwz_l [0:3];
 	wire [31:0] lbase_n_l [0:3], val_l [0:3];
@@ -626,159 +512,15 @@ module atg_tu_addr #(
 	wire [3:0] cnt1_bo_unused;
 	wire [3:0] lb1_co_unused;
 	wire [3:0] lbase_co_unused;
-	wire [7:0] lsum_carry_unused;
-	wire [7:0] lvl_carry_unused;
-	wire [8:0] lrnd_unused [0:3];
-	wire [3:0] lmaxf_unused;
 	wire [47:0] lstr_l [0:3];
 
 	genvar gl;
 	generate
 	for (gl = 0; gl < 4; gl = gl + 1) begin : g_lanes
-		wire [31:0] cw0 = r_tcrd_w0[gl];
-		wire [31:0] cw1 = r_tcrd_w1[gl];
-		wire [31:0] cw2 = crd[160*gl + 64 +: 32];
-		wire [31:0] cw3 = crd[160*gl + 96 +: 32];
-		wire [31:0] cw4 = r_tcrd_w4[gl];
-
-		/* Stage A0: FP32 to Fix32 for cw2 (LAT=2) */
-		wire [31:0] lfx_w;
-`ifndef SYNTH_ASIC
-		
-`endif
-		atg_tu_fx32 #(.LAT(2)) u_lfx (.clk(clk), .rst_n(rst_n), .en(1'b1), .f(cw2), .sh(5'd8), .q(lfx_w));
-		assign lfx_w_l[gl] = lfx_w;
-		wire signed [16:0] lam1_sat = r_lfx_ov_pos[gl] ? 17'sd32767 : r_lfx_ov_neg[gl] ? -17'sd32768 : $signed(r_lfx[gl]);
-		assign lam1_l[gl] = lam1_sat;
-
-		/* Stage A0B: LOD Raw Selection (using r_lam_quad[gl] and r_lam1[gl]) */
-`ifndef SYNTH_KINTEX_ULTRASCALE
-		
-`endif
-		wire lq_s_lo   = r_lam_quad[gl][16];
-`ifndef SYNTH_KINTEX_ULTRASCALE
-		
-`endif
-		wire lq_s_hi   = r_lam_quad[gl][16];
-		wire lam1_s_lo = r_lam1[gl][16];
-		wire lam1_s_hi = r_lam1[gl][16];
-		wire [32:0] lsum;
-		am_add #(.W(33)) u_lsum (
-			.a({{8{lq_s_hi}}, {8{lq_s_lo}}, r_lam_quad[gl]}),
-			.b({{8{lam1_s_hi}}, {8{lam1_s_lo}}, r_lam1[gl]}),
-			.ci(1'b0), .s(lsum), .co(lsum_carry_unused[gl*2 + 0])
-		);
-		assign lsum_l[gl] = lsum;
-		wire signed [16:0] lsum_sat = tu_sat16(r_lsum[gl]);
-		assign lraw_w[gl] = $signed({
-			r_not_texb_lraw[gl] ? r_lam1[gl][16:9] : r_qlod_lraw[gl] ? r_lam_quad[gl][16:9] : lsum_sat[16:9],
-			r_not_texb_lraw[gl] ? r_lam1[gl][8:0]  : r_qlod_lraw[gl] ? r_lam_quad[gl][8:0]  : lsum_sat[8:0]
-		});
-
-		/* Stage A0C: LOD Bias Accumulation & Clamp (using r_lraw) */
-		wire lraw_s_lo  = r_lraw[gl][16];
-		wire lraw_s_hi  = r_lraw[gl][16];
-		wire sbias_s_lo = r_sbias[16];
-		wire sbias_s_hi = r_sbias[16];
-		wire [32:0] bsum;
-		am_add #(.W(33)) u_bsum (
-			.a({{8{lraw_s_hi}}, {8{lraw_s_lo}}, r_lraw[gl]}),
-			.b({{8{sbias_s_hi}}, {8{sbias_s_lo}}, r_sbias}),
-			.ci(1'b0), .s(bsum), .co(lsum_carry_unused[gl*2 + 1])
-		);
-		assign bsum_l[gl] = bsum;
-`ifndef SYNTH_KINTEX_ULTRASCALE
-		
-`endif
-		wire lamp_unn_lo = r_unn_lamp[gl];
-`ifndef SYNTH_KINTEX_ULTRASCALE
-		
-`endif
-		wire lamp_unn_hi = r_unn_lamp[gl];
-		wire signed [16:0] bsum_sat = tu_sat16(r_bsum[gl]);
-		assign lamp_l[gl] = $signed({
-			lamp_unn_hi ? 8'd0 : bsum_sat[16:9],
-			lamp_unn_lo ? 9'd0 : bsum_sat[8:0]
-		});
-
-		wire [16:0] maxlod_cmp_d, minlod_cmp_d;
-		wire        maxlod_cmp_bo, minlod_cmp_bo;
-		am_sub #(.W(17)) u_maxlod_cmp (.a({~r_maxlod[16], r_maxlod[15:0]}), .b({~r_lamp[gl][16], r_lamp[gl][15:0]}), .bi(1'b0), .d(maxlod_cmp_d), .bo(maxlod_cmp_bo));
-		am_sub #(.W(17)) u_minlod_cmp (.a({~r_lamp[gl][16], r_lamp[gl][15:0]}), .b({~r_minlod[16], r_minlod[15:0]}), .bi(1'b0), .d(minlod_cmp_d), .bo(minlod_cmp_bo));
-		assign gt_maxlod_l[gl] = maxlod_cmp_bo;
-		assign lt_minlod_l[gl] = minlod_cmp_bo;
-		wire gt_max_lo = r_gt_maxlod[gl];
-		wire gt_max_hi = r_gt_maxlod[gl];
-`ifndef SYNTH_KINTEX_ULTRASCALE
-		
-`endif
-		wire lam_unn_lo = r_unn_lam[gl];
-`ifndef SYNTH_KINTEX_ULTRASCALE
-		
-`endif
-		wire lam_unn_hi = r_unn_lam[gl];
-		wire use_min_lo = r_lt_minlod[gl] || r_max_lt_min;
-		wire use_min_hi = r_lt_minlod[gl] || r_max_lt_min;
-		wire [8:0] lamc_lo = gt_max_lo ? r_maxlod[8:0]  : r_lamp[gl][8:0];
-		wire [7:0] lamc_hi = gt_max_hi ? r_maxlod[16:9] : r_lamp[gl][16:9];
-		assign lam_l[gl] = $signed({
-			lam_unn_hi ? 8'd0 : use_min_hi ? r_minlod[16:9] : lamc_hi,
-			lam_unn_lo ? 9'd0 : use_min_lo ? r_minlod[8:0]  : lamc_lo
-		});
-
-		/* Stage A1A: Rounding & Level Fetch Pre-computation */
-		wire [16:0] lrnd;
-		wire [3:0] lnx;
-		am_add #(.W(17)) u_lrnd (.a(r_lam[gl]), .b(17'd127), .ci(1'b0), .s(lrnd), .co(lvl_carry_unused[gl*2 + 0]));
-		am_add #(.W(4)) u_lnx (.a(r_lam[gl][11:8]), .b(4'd0), .ci(pas[1]), .s(lnx), .co(lvl_carry_unused[gl*2 + 1]));
-		assign lrnd_l[gl]   = lrnd;
-		assign lnx_l[gl]    = lnx;
-		wire [3:0] lsize_w  = cw0[31:4] != 28'd0 ? 4'd15 : cw0[3:0];
-		assign lfetch_l[gl] = r_lfetch_const[gl];
-		assign mag_l[gl]    = r_lam[gl][16] || (r_lam[gl][15:0] == 16'd0);
-		assign lend_l[gl]   = (r_lam[gl][15:12] != 4'd0 || r_lam[gl][11:8] >= r_maxl);
-		assign lsize_l[gl]  = lsize_w;
-
-		/* Stage A1: Level Selection (using r_lam, r_lrnd, r_lnx, r_lfetch, r_mag, r_lend, r_lsize) */
-		wire mag = r_mag[gl];
-		wire signed [16:0] lmaxf = $signed({5'd0, r_maxl, 8'd0});
-		wire lam_gt_lmaxf = !r_lam[gl][16] && (r_lam[gl][15:12] != 4'd0 || r_lam[gl][11:8] > r_maxl || (r_lam[gl][11:8] == r_maxl && r_lam[gl][7:0] != 8'd0));
-		wire lam_neg_dq   = r_lam[gl][16];
-		assign dq_l[gl] = lam_neg_dq ? 16'd0 : lam_gt_lmaxf ? lmaxf[15:0] : r_lam[gl][15:0];
-		wire [3:0] lmin = (r_lrnd[gl][15:12] != 4'd0 || r_lrnd[gl][11:8] > r_maxl) ? r_maxl : r_lrnd[gl][11:8];
-		wire lend = r_lend[gl];
-		wire [3:0] llin = lend ? r_maxl : r_lnx[gl];
-		wire miplin_fl  = !mag && r_miplin[gl] && !lend && !r_op_b1[gl] && !r_qlod[gl];
-		wire miplin_lvl = r_miplin[gl];
-		assign fl_l[gl] = miplin_fl ? r_lam[gl][7:0] : 8'd0;
-		wire [3:0] lsize = r_lsize[gl];
-		wire [3:0] lvl_w = r_op_texsz[gl] ? lsize : r_op_texf[4 + gl] ? (r_ms_b[gl] ? 4'd0 : r_lfetch[gl]) : gather_lane[gl] || mag ? 4'd0 :
-			miplin_lvl ? llin : lmin;
-		wire lin_filt = ENABLE_BILINEAR ? (filt && (mag ? r_samp_mag_lin : r_samp_min_lin)) : 1'b0;
-		wire lin_w = r_op_b1[gl] || r_qlod[gl] ? 1'b0 : gather_lane[gl] ? 1'b1 : lin_filt;
-		assign lvl_l[gl] = ENABLE_MIPMAP ? lvl_w : 4'd0;
-		assign lin_l[gl] = lin_w;
-		assign lrnd_unused[gl] = {r_lrnd[gl][16], r_lrnd[gl][7:0]};
-		assign lmaxf_unused[gl] = lmaxf[16];
-		wire unused_lod_cmp = &{1'b0, maxlod_cmp_d, minlod_cmp_d};
-
-		wire [15:0] wl_s_nxt, hl_s_nxt, dl_s_nxt;
-		am_shift #(.W(16), .SW(4)) u_wl_s (.a((gl < 2) ? r_w0_a : r_w0_b), .amt(r_lvl[gl]), .left(1'b0), .arith(1'b0), .y(wl_s_nxt));
-		am_shift #(.W(16), .SW(4)) u_hl_s (.a((gl < 2) ? r_h0_a : r_h0_b), .amt(r_lvl[gl]), .left(1'b0), .arith(1'b0), .y(hl_s_nxt));
-		am_shift #(.W(16), .SW(4)) u_dl_s (.a(r_cnt), .amt(r_lvl[gl]), .left(1'b0), .arith(1'b0), .y(dl_s_nxt));
-		assign wl_s_nxt_l[gl] = wl_s_nxt;
-		assign hl_s_nxt_l[gl] = hl_s_nxt;
-		assign dl_s_nxt_l[gl] = dl_s_nxt;
-
-		wire [15:0] wl_nxt = r_wl_s[gl] == 16'd0 ? 16'd1 : r_wl_s[gl];
-		wire [15:0] hl1_nxt = r_hl_s[gl] == 16'd0 ? 16'd1 : r_hl_s[gl];
-		wire is3dr_dl_l = r_is3dr;
-		wire [15:0] hl_nxt = r_cube_hl[gl] ? wl_nxt : hl1_nxt;
-		wire [15:0] dl_nxt = !is3dr_dl_l || r_dl_s[gl] == 16'd0 ? 16'd1 : r_dl_s[gl];
-		assign wl_l[gl] = wl_nxt;
-		assign hl_l[gl] = hl_nxt;
-		assign dl_l[gl] = dl_nxt;
-		assign hl1_l[gl] = hl1_nxt;
+		wire [31:0] cw0 = crd[160*gl + 0   +: 32];
+		wire [31:0] cw1 = crd[160*gl + 32  +: 32];
+		wire [31:0] cw3 = crd[160*gl + 96  +: 32];
+		wire [31:0] cw4 = crd[160*gl + 128 +: 32];
 
 `ifndef SYNTH_ASIC
 		
@@ -789,7 +531,7 @@ module atg_tu_addr #(
 		) u_tcrd (
 			.clk(clk), .rst_n(rst_n), .en(1'b1),
 			.cw0(cw0), .cw1(cw1), .cw4(cw4),
-			.cw0_un(r_tcrd_un0[gl]), .cw1_un(r_tcrd_un1[gl]),
+			.cw0_un(cw0), .cw1_un(cw1),
 			.mu(r_mu[2] ? 2'd2 : r_mu[1:0]), .mv(r_mv[2] ? 2'd2 : r_mv[1:0]), .mw(r_mw[2] ? 2'd2 : r_mw[1:0]),
 			.wl(r_wl[gl]), .hl(r_hl[gl]), .dl(r_dl[gl]),
 			.fcs(cs[gl]), .fct(ct[gl]), .cube(r_cube_tcrd[gl]), .unn(r_unn_tcrd[gl]),
@@ -838,7 +580,7 @@ module atg_tu_addr #(
 			assign lb1_w = r_base;
 			assign lb1_co_unused[gl] = 1'b0;
 		end
-		wire unused_sfl_cmp = &{1'b0, sfl_cmp_d, unused_lod_cmp};
+		wire unused_sfl_cmp = &{1'b0, sfl_cmp_d};
 		assign lb1_w_l[gl] = lb1_w;
 		if (ENABLE_MIPMAP) begin : g_lbase
 			am_add #(.W(32)) u_lbase (.a(r_lb1[gl]), .b(loff_l[gl]), .ci(1'b0), .s(lbase_n_l[gl]),
@@ -855,15 +597,15 @@ module atg_tu_addr #(
 		wire [15:0] val_lo = {
 			r_val_dsz_b1[gl]      ? dsz[15:8]       :
 			r_val_texsz_lo_b1[gl] ? r_wl[gl][15:8]  :
-			r_val_qlod_lo[gl]     ? r_dq[gl][15:8]  :
+			r_val_qlod_lo[gl]     ? r_dq_w[gl][15:8] :
 			r_val_cmp_lo[gl]      ? cw3[15:8]       : val_lo_s0[15:8],
 			r_val_dsz_b0[gl]      ? dsz[7:0]        :
 			r_val_texsz_lo_b0[gl] ? r_wl[gl][7:0]   :
-			r_val_qlod_lo[gl]     ? r_dq[gl][7:0]   :
+			r_val_qlod_lo[gl]     ? r_dq_w[gl][7:0] :
 			r_val_cmp_lo[gl]      ? cw3[7:0]        : val_lo_s0[7:0]
 		};
 		wire [15:0] val_hi = r_val_texsz_hi[gl] ? r_hl1[gl] :
-		                     r_val_qlod_hi[gl]  ? r_lamp[gl][15:0] :
+		                     r_val_qlod_hi[gl]  ? r_lamp_w[gl] :
 		                     r_val_cmp_hi[gl]   ? cw3[31:16] : 16'd0;
 		wire        tbuf_sz_nz = (cw0 != 32'd0);
 		wire [31:0] val_tbuf   = (smpq || nlevq) ? 32'd1 :
@@ -898,7 +640,7 @@ module atg_tu_addr #(
 			.bw(r_bw), .bh(r_bh), .blk(r_blk),
 			.row(pas[2]), .col(pas[3]), .gwi(gwi), .p0(pas[0]),
 			.mu(r_mu), .mv(r_mv), .mw(r_mw), .off(r_foot_off[gl]),
-			.x(r_foot_x[gl]), .y(r_foot_y[gl]), .z(r_foot_z[gl]),
+			.x(cw0), .y(cw1), .z(cw4),
 			.cu(cu_l[gl]), .cv(cv_l[gl]), .cw(cwz_l[gl]),
 			.wl(r_wl[gl]), .hl(r_hl[gl]), .dl(r_dl[gl]), .face(cf[gl]),
 			.lbase(r_lbase[gl]), .plane(r_plane[gl]),
@@ -962,15 +704,15 @@ module atg_tu_addr #(
 `endif
 	wire [2:0]  out_rdy_g = {3{st[OUT] && ta_ready}};
 `ifdef SYNTH_KINTEX_ULTRASCALE
-	wire [32:0] wdesc1_ce   = {33{st[WAIT_DESC1]}};
-	wire [52:0] wdesc2_ce   = {53{st[WAIT_DESC2]}};
+	wire [8:0]  wdesc1_ce   = {9{st[WAIT_DESC1]}};
+	wire [12:0] wdesc2_ce   = {13{st[WAIT_DESC2]}};
 	wire [31:0] lb3_ce_a    = {32{st[LB3]}};
 	wire [7:0]  lb3_ce_wts  = {8{st[LB3]}};
 	wire [7:0]  lb3_ce_val  = {8{st[LB3]}};
 	wire        lb3_ce_bord = st[LB3];
 `else
-	reg [32:0] wdesc1_ce;
-	reg [52:0] wdesc2_ce;
+	reg [8:0]  wdesc1_ce;
+	reg [12:0] wdesc2_ce;
 	reg [31:0] lb3_ce_a;
 	reg [7:0]  lb3_ce_wts;
 	reg [7:0]  lb3_ce_val;
@@ -1112,8 +854,8 @@ module atg_tu_addr #(
 			job <= 3'd0;
 			ta_bord <= 16'd0;
 `ifndef SYNTH_KINTEX_ULTRASCALE
-			wdesc1_ce    <= 33'd0;
-			wdesc2_ce    <= 53'd0;
+			wdesc1_ce    <= 9'd0;
+			wdesc2_ce    <= 13'd0;
 			ld_desc_ce   <= 16'd0;
 			dec_desc_ce  <= 29'd0;
 			dec_desc2_ce <= 16'd0;
@@ -1151,8 +893,8 @@ module atg_tu_addr #(
 `else
 			st_is_idle_crd <= 8'hFF;
 			st_is_idle_wd1 <= 4'hF;
-			wdesc1_ce    <= 33'd0;
-			wdesc2_ce    <= 53'd0;
+			wdesc1_ce    <= 9'd0;
+			wdesc2_ce    <= 13'd0;
 			ld_desc_ce   <= 16'd0;
 			dec_desc_ce  <= 29'd0;
 			dec_desc2_ce <= 16'd0;
@@ -1237,7 +979,7 @@ module atg_tu_addr #(
 				r_op_texsz   <= {5{opr[1:0] == OP_TEXSZ}};
 				r_op_texl    <= (opr[1:0] == OP_TEXL);
 				r_op_b1      <= {5{opr[1]}};
-				r_gather_ctl <= (opr[1:0] == OP_TEXL) && opr[3];
+				r_gather_ctl <= (ONE_TAP == 0) && (opr[1:0] == OP_TEXL) && opr[3];
 				r_qlod       <= {7{(opr[1:0] == OP_TEXB) && opr[6]}};
 				r_qlod_ctl   <= (opr[1:0] == OP_TEXB) && opr[6];
 				r_nlevq      <= (opr[1:0] == OP_TEXSZ) && opr[6] && !opr[3];
@@ -1267,12 +1009,12 @@ module atg_tu_addr #(
 				r_miplin <= {5{miplin_d2}};
 			end
 			if (dec_desc2_ce[14]) begin
-				r_lfetch_const[0] <= tbuf_d2 ? 4'd0 : r_cw2_neg[0] ? 4'd0 : (r_cw2_gt0[0] || (crd[64 +: 4]  > r_maxl)) ? r_maxl : crd[64 +: 4];
-				r_lfetch_const[1] <= tbuf_d2 ? 4'd0 : r_cw2_neg[1] ? 4'd0 : (r_cw2_gt0[1] || (crd[224 +: 4] > r_maxl)) ? r_maxl : crd[224 +: 4];
+				r_lfetch_const[0] <= (ENABLE_MIPMAP == 0 || tbuf_d2) ? 4'd0 : r_cw2_neg[0] ? 4'd0 : (r_cw2_gt0[0] || (crd[64 +: 4]  > r_maxl)) ? r_maxl : crd[64 +: 4];
+				r_lfetch_const[1] <= (ENABLE_MIPMAP == 0 || tbuf_d2) ? 4'd0 : r_cw2_neg[1] ? 4'd0 : (r_cw2_gt0[1] || (crd[224 +: 4] > r_maxl)) ? r_maxl : crd[224 +: 4];
 			end
 			if (dec_desc2_ce[15]) begin
-				r_lfetch_const[2] <= tbuf_d2 ? 4'd0 : r_cw2_neg[2] ? 4'd0 : (r_cw2_gt0[2] || (crd[384 +: 4] > r_maxl)) ? r_maxl : crd[384 +: 4];
-				r_lfetch_const[3] <= tbuf_d2 ? 4'd0 : r_cw2_neg[3] ? 4'd0 : (r_cw2_gt0[3] || (crd[544 +: 4] > r_maxl)) ? r_maxl : crd[544 +: 4];
+				r_lfetch_const[2] <= (ENABLE_MIPMAP == 0 || tbuf_d2) ? 4'd0 : r_cw2_neg[2] ? 4'd0 : (r_cw2_gt0[2] || (crd[384 +: 4] > r_maxl)) ? r_maxl : crd[384 +: 4];
+				r_lfetch_const[3] <= (ENABLE_MIPMAP == 0 || tbuf_d2) ? 4'd0 : r_cw2_neg[3] ? 4'd0 : (r_cw2_gt0[3] || (crd[544 +: 4] > r_maxl)) ? r_maxl : crd[544 +: 4];
 			end
 
 			if (st[CUBE]) begin
@@ -1281,8 +1023,8 @@ module atg_tu_addr #(
 			end
 
 `ifndef SYNTH_KINTEX_ULTRASCALE
-			wdesc1_ce    <= {{9{wdesc1_en[3]}}, {8{wdesc1_en[2]}}, {8{wdesc1_en[1]}}, {8{wdesc1_en[0]}}};
-			wdesc2_ce    <= {{11{wdesc2_en[4]}}, {11{wdesc2_en[3]}}, {10{wdesc2_en[2]}}, {10{wdesc2_en[1]}}, {11{wdesc2_en[0]}}};
+			wdesc1_ce    <= {{3{wdesc1_en[3]}}, {2{wdesc1_en[2]}}, {2{wdesc1_en[1]}}, {2{wdesc1_en[0]}}};
+			wdesc2_ce    <= {{3{wdesc2_en[4]}}, {3{wdesc2_en[3]}}, {2{wdesc2_en[2]}}, {2{wdesc2_en[1]}}, {3{wdesc2_en[0]}}};
 			ld_desc_ce   <= {{8{ld_desc_en[1]}}, {8{ld_desc_en[0]}}};
 			dec_desc_ce  <= {{15{dec_desc_en[1]}}, {14{dec_desc_en[0]}}};
 			dec_desc2_ce <= {16{st[DECODE_DESC]}};
@@ -1401,14 +1143,14 @@ module atg_tu_addr #(
 					        (r_lin[2] && ta_mask[2]) || (r_lin[3] && ta_mask[3]);
 					depf <= (f_fw_l[0] != 8'd0 && ta_mask[0]) || (f_fw_l[1] != 8'd0 && ta_mask[1]) ||
 					        (f_fw_l[2] != 8'd0 && ta_mask[2]) || (f_fw_l[3] != 8'd0 && ta_mask[3]);
-					mipf <= (r_fl[0] != 8'd0 && ta_mask[0]) || (r_fl[1] != 8'd0 && ta_mask[1]) ||
-					        (r_fl[2] != 8'd0 && ta_mask[2]) || (r_fl[3] != 8'd0 && ta_mask[3]);
+					mipf <= (r_fl_w[0] != 8'd0 && ta_mask[0]) || (r_fl_w[1] != 8'd0 && ta_mask[1]) ||
+					        (r_fl_w[2] != 8'd0 && ta_mask[2]) || (r_fl_w[3] != 8'd0 && ta_mask[3]);
 					begin : b_lb3_nxt
 						reg lin_n, dep_n, mip_n, split_n, quad_n;
 						reg [2:0] nxb_n;
 						lin_n   = (r_lin[0] && ta_mask[0]) || (r_lin[1] && ta_mask[1]) || (r_lin[2] && ta_mask[2]) || (r_lin[3] && ta_mask[3]);
 						dep_n   = (f_fw_l[0] != 8'd0 && ta_mask[0]) || (f_fw_l[1] != 8'd0 && ta_mask[1]) || (f_fw_l[2] != 8'd0 && ta_mask[2]) || (f_fw_l[3] != 8'd0 && ta_mask[3]);
-						mip_n   = (r_fl[0] != 8'd0 && ta_mask[0]) || (r_fl[1] != 8'd0 && ta_mask[1]) || (r_fl[2] != 8'd0 && ta_mask[2]) || (r_fl[3] != 8'd0 && ta_mask[3]);
+						mip_n   = (r_fl_w[0] != 8'd0 && ta_mask[0]) || (r_fl_w[1] != 8'd0 && ta_mask[1]) || (r_fl_w[2] != 8'd0 && ta_mask[2]) || (r_fl_w[3] != 8'd0 && ta_mask[3]);
 						split_n = f32 && (r_psl == 3'd3) && lin_n && (r_blk || !gather_ctl);
 						quad_n  = f32 && (r_psl == 3'd4) && r_blk && lin_n;
 						nxb_n   = (pas[1:0] == 2'd0) ? (dep_n ? 3'd1 : mip_n ? 3'd2 : 3'd4) :
@@ -1438,33 +1180,17 @@ module atg_tu_addr #(
 				crd[si*8 +: 8] <= tx_coord[si*8 +: 8];
 		end
 		for (k = 0; k < 4; k = k + 1) begin
-			if (wdesc1_ce[k*8 + 0]) r_tcrd_w0[k][15:0]  <= crd[160*k + 0   +: 16];
-			if (wdesc1_ce[k*8 + 1]) r_tcrd_w0[k][31:16] <= crd[160*k + 16  +: 16];
-			if (wdesc1_ce[k*8 + 2]) r_tcrd_w1[k][15:0]  <= crd[160*k + 32  +: 16];
-			if (wdesc1_ce[k*8 + 3]) r_tcrd_w1[k][31:16] <= crd[160*k + 48  +: 16];
-			if (wdesc1_ce[k*8 + 4]) r_tcrd_w4[k][15:0]  <= crd[160*k + 128 +: 16];
-			if (wdesc1_ce[k*8 + 5]) r_tcrd_w4[k][31:16] <= crd[160*k + 144 +: 16];
-			if (wdesc1_ce[k*8 + 6]) r_lyr_w4[k][15:0]   <= crd[160*k + 128 +: 16];
-			if (wdesc1_ce[k*8 + 7]) r_lyr_w4[k][31:16]  <= crd[160*k + 144 +: 16];
-			if (wdesc1_ce[32]) begin
+			if (wdesc1_ce[k*2 + 0]) r_lyr_w4[k][15:0]   <= crd[160*k + 128 +: 16];
+			if (wdesc1_ce[k*2 + 1]) r_lyr_w4[k][31:16]  <= crd[160*k + 144 +: 16];
+			if (wdesc1_ce[8]) begin
 				r_cw4_neg_lo[k] <= crd[160*k + 159];
 				r_cw4_neg_hi[k] <= crd[160*k + 159];
 			end
 
-			if (wdesc2_ce[k*8 + 0]) r_foot_x[k][15:0]   <= crd[160*k + 0   +: 16];
-			if (wdesc2_ce[k*8 + 1]) r_foot_x[k][31:16]  <= crd[160*k + 16  +: 16];
-			if (wdesc2_ce[k*8 + 2]) r_foot_y[k][15:0]   <= crd[160*k + 32  +: 16];
-			if (wdesc2_ce[k*8 + 3]) r_foot_y[k][31:16]  <= crd[160*k + 48  +: 16];
-			if (wdesc2_ce[k*8 + 4]) r_foot_z[k][15:0]   <= crd[160*k + 128 +: 16];
-			if (wdesc2_ce[k*8 + 5]) r_foot_z[k][31:16]  <= crd[160*k + 144 +: 16];
-			if (wdesc2_ce[k*8 + 6]) r_sfl[k][7:0]       <= r_cw4_neg_lo[k] ? 8'd0  : r_tcrd_w4[k][7:0];
-			if (wdesc2_ce[33 + k])  r_sfl[k][15:8]      <= r_cw4_neg_lo[k] ? 8'd0  : r_tcrd_w4[k][15:8];
-			if (wdesc2_ce[k*8 + 7]) r_sfl[k][31:16]     <= r_cw4_neg_hi[k] ? 16'd0 : r_tcrd_w4[k][31:16];
-			if (wdesc2_ce[32])      r_foot_smp[k]       <= crd[160*k + 64  +: 2];
-			if (wdesc2_ce[37 + k*4 + 0]) r_tcrd_un0[k][15:0]  <= crd[160*k + 0  +: 16];
-			if (wdesc2_ce[37 + k*4 + 1]) r_tcrd_un0[k][31:16] <= crd[160*k + 16 +: 16];
-			if (wdesc2_ce[37 + k*4 + 2]) r_tcrd_un1[k][15:0]  <= crd[160*k + 32 +: 16];
-			if (wdesc2_ce[37 + k*4 + 3]) r_tcrd_un1[k][31:16] <= crd[160*k + 48 +: 16];
+			if (wdesc2_ce[k*3 + 0]) r_sfl[k][7:0]       <= r_cw4_neg_lo[k] ? 8'd0  : crd[160*k + 128 +: 8];
+			if (wdesc2_ce[k*3 + 1]) r_sfl[k][15:8]      <= r_cw4_neg_lo[k] ? 8'd0  : crd[160*k + 136 +: 8];
+			if (wdesc2_ce[k*3 + 2]) r_sfl[k][31:16]     <= r_cw4_neg_hi[k] ? 16'd0 : crd[160*k + 144 +: 16];
+			if (wdesc2_ce[12])      r_foot_smp[k]       <= crd[160*k + 64  +: 2];
 
 			for (si = 0; si < 8; si = si + 1) begin
 				if (lb3_ce_a[k*8 + si])
@@ -1473,7 +1199,7 @@ module atg_tu_addr #(
 			if (lb3_ce_wts[k*2 + 0])
 				ta_wts[k*32 + 0 +: 16]    <= wts_lo_l[k];
 			if (lb3_ce_wts[k*2 + 1])
-				ta_wts[k*32 + 16 +: 16]   <= {f_fw_l[k], r_fl[k]};
+				ta_wts[k*32 + 16 +: 16]   <= {f_fw_l[k], r_fl_w[k]};
 			if (lb3_ce_val[k*2 + 0])
 				ta_value[k*32 + 0 +: 16]  <= r_val[k][15:0];
 			if (lb3_ce_val[k*2 + 1])
@@ -1601,18 +1327,18 @@ module atg_tu_addr #(
 		if (dec_desc2_ce[14]) begin
 			r_texf_lod_oob[0]  <= !r_ms_ctl && (r_cw2_neg[0] || r_cw2_gt0[0] || (crd[64 +: 4]  > r_maxl));
 			r_texf_lod_oob[1]  <= !r_ms_ctl && (r_cw2_neg[1] || r_cw2_gt0[1] || (crd[224 +: 4] > r_maxl));
-			r_texf_tbuf_oob[0] <= (r_foot_x[0] >= r_dsize_raw);
-			r_texf_tbuf_oob[1] <= (r_foot_x[1] >= r_dsize_raw);
-			r_texsz_lod_oob[0] <= (r_tcrd_w0[0][31:4] != 28'd0) || (r_tcrd_w0[0][3:0] > r_maxl);
-			r_texsz_lod_oob[1] <= (r_tcrd_w0[1][31:4] != 28'd0) || (r_tcrd_w0[1][3:0] > r_maxl);
+			r_texf_tbuf_oob[0] <= (crd[0   +: 32] >= r_dsize_raw);
+			r_texf_tbuf_oob[1] <= (crd[160 +: 32] >= r_dsize_raw);
+			r_texsz_lod_oob[0] <= (crd[4   +: 28] != 28'd0) || (crd[0   +: 4] > r_maxl);
+			r_texsz_lod_oob[1] <= (crd[164 +: 28] != 28'd0) || (crd[160 +: 4] > r_maxl);
 		end
 		if (dec_desc2_ce[15]) begin
 			r_texf_lod_oob[2]  <= !r_ms_ctl && (r_cw2_neg[2] || r_cw2_gt0[2] || (crd[384 +: 4] > r_maxl));
 			r_texf_lod_oob[3]  <= !r_ms_ctl && (r_cw2_neg[3] || r_cw2_gt0[3] || (crd[544 +: 4] > r_maxl));
-			r_texf_tbuf_oob[2] <= (r_foot_x[2] >= r_dsize_raw);
-			r_texf_tbuf_oob[3] <= (r_foot_x[3] >= r_dsize_raw);
-			r_texsz_lod_oob[2] <= (r_tcrd_w0[2][31:4] != 28'd0) || (r_tcrd_w0[2][3:0] > r_maxl);
-			r_texsz_lod_oob[3] <= (r_tcrd_w0[3][31:4] != 28'd0) || (r_tcrd_w0[3][3:0] > r_maxl);
+			r_texf_tbuf_oob[2] <= (crd[320 +: 32] >= r_dsize_raw);
+			r_texf_tbuf_oob[3] <= (crd[480 +: 32] >= r_dsize_raw);
+			r_texsz_lod_oob[2] <= (crd[324 +: 28] != 28'd0) || (crd[320 +: 4] > r_maxl);
+			r_texsz_lod_oob[3] <= (crd[484 +: 28] != 28'd0) || (crd[480 +: 4] > r_maxl);
 		end
 		if (dec_desc2_ce[1]) begin
 			r_qlod_lraw     <= r_qlod[3:0];
@@ -1679,59 +1405,12 @@ module atg_tu_addr #(
 				r_sfl_ge_cnt[k] <= sfl_ge_cnt_l[k];
 				r_sfl_gt5[k]    <= sfl_gt5_l[k];
 			end
-			if (la0b_hi_ce[k*2 + 0]) r_lfx_hi[k][7:0]  <= lfx_w_l[k][22:15];
-			if (la0b_hi_ce[k*2 + 1]) r_lfx_hi[k][16:8] <= lfx_w_l[k][31:23];
-			if (la0bb_ce[k*4 + 0]) r_lfx[k][7:0]   <= lfx_w_l[k][7:0];
-			if (la0bb_ce[k*4 + 1]) r_lfx[k][15:8]  <= lfx_w_l[k][15:8];
-			if (la0bb_ce[k*4 + 2]) begin
-				r_lfx[k][16]    <= lfx_w_l[k][16];
-				r_lfx_ov_pos[k] <= !r_lfx_hi[k][16] && (r_lfx_hi[k][15:0] != 16'd0);
-			end
-			if (la0bb_ce[k*4 + 3]) r_lfx_ov_neg[k] <= r_lfx_hi[k][16] && (r_lfx_hi[k][15:0] != 16'hFFFF);
-			if (la0bc_ce[k*2 + 0]) r_lam1[k][8:0]  <= lam1_l[k][8:0];
-			if (la0bc_ce[k*2 + 1]) r_lam1[k][16:9] <= lam1_l[k][16:9];
 			if (la0bc_ce[8 + k])   r_lay[k]        <= lay_w[k];
 			if (la0bf_ce[k*2 + 0]) r_lstr[k][15:0]  <= lstr_l[k][15:0];
 			if (la0bf_ce[k*2 + 1]) r_lstr[k][31:16] <= lstr_l[k][31:16];
 			if (la0bg_ce[k*2 + 0]) r_lb1[k][15:0]   <= lb1_w_l[k][15:0];
 			if (la0bg_ce[k*2 + 1]) r_lb1[k][31:16]  <= lb1_w_l[k][31:16];
-			if (la0c_ce[k*2 + 0])  r_lam_quad[k][8:0]  <= lam_quad[8:0];
-			if (la0c_ce[k*2 + 1])  r_lam_quad[k][16:9] <= lam_quad[16:9];
-			if (la0c2_ce[k*3 + 0]) r_lsum[k][10:0]  <= lsum_l[k][10:0];
-			if (la0c2_ce[k*3 + 1]) r_lsum[k][21:11] <= lsum_l[k][21:11];
-			if (la0c2_ce[k*3 + 2]) r_lsum[k][32:22] <= lsum_l[k][32:22];
-			if (la0d_ce[k*2 + 0])  r_lraw[k][8:0]  <= lraw_w[k][8:0];
-			if (la0d_ce[k*2 + 1])  r_lraw[k][16:9] <= lraw_w[k][16:9];
-			if (la0e_ce[k*3 + 0])  r_bsum[k][10:0]  <= bsum_l[k][10:0];
-			if (la0e_ce[k*3 + 1])  r_bsum[k][21:11] <= bsum_l[k][21:11];
-			if (la0e_ce[k*3 + 2])  r_bsum[k][32:22] <= bsum_l[k][32:22];
-			if (la0e2_ce[k*2 + 0]) r_lamp[k][8:0]  <= lamp_l[k][8:0];
-			if (la0e2_ce[k*2 + 1]) r_lamp[k][16:9] <= lamp_l[k][16:9];
-			if (la0f_ce) begin
-				r_gt_maxlod[k] <= gt_maxlod_l[k];
-				r_lt_minlod[k] <= lt_minlod_l[k];
-			end
-			if (la0g_ce[k*2 + 0])  r_lam[k][8:0]  <= lam_l[k][8:0];
-			if (la0g_ce[k*2 + 1])  r_lam[k][16:9] <= lam_l[k][16:9];
-			if (la1a_ce[k*2 + 0])  r_lrnd[k][8:0]  <= lrnd_l[k][8:0];
-			if (la1a_ce[k*2 + 1])  r_lrnd[k][16:9] <= lrnd_l[k][16:9];
-			if (la1a_ce[8 + k]) begin
-				r_lnx[k]    <= lnx_l[k];
-				r_lfetch[k] <= lfetch_l[k];
-				r_mag[k]    <= mag_l[k];
-				r_lend[k]   <= lend_l[k];
-				r_lsize[k]  <= lsize_l[k];
-			end
-			if (la1_ce[k])      r_lvl[k][1:0] <= lvl_l[k][1:0];
-			if (la1_ce[12 + k]) begin
-				r_lvl[k][3:2] <= lvl_l[k][3:2];
-				r_lin_a[k]    <= lin_l[k];
-			end
-			if (la1_ce[4 + k]) r_fl_a[k] <= fl_l[k];
-			if (la1_ce[8 + k]) r_dq[k]   <= dq_l[k];
-			if (la1ba_ce[k*3 + 0]) r_wl_s[k] <= wl_s_nxt_l[k];
-			if (la1ba_ce[k*3 + 1]) r_hl_s[k] <= hl_s_nxt_l[k];
-			if (la1ba_ce[k*3 + 2]) r_dl_s[k] <= dl_s_nxt_l[k];
+			if (la1_ce[12 + k])    r_lin_a[k]       <= lin_l[k];
 			if (la1b_ce[k*4 + 0])  r_wl[k]   <= wl_l[k];
 			if (la1b_ce[k*4 + 1])  r_hl[k]   <= hl_l[k];
 			if (la1b_ce[k*4 + 2])  r_dl[k]   <= dl_l[k];
@@ -1739,7 +1418,6 @@ module atg_tu_addr #(
 			if (la1b_ce[16 + (k >> 1)]) begin
 				r_lin[k]     <= r_lin_a[k];
 				r_lin_wts[k] <= r_lin_a[k];
-				r_fl[k]      <= r_fl_a[k];
 			end
 			if (la2d_ce[k*6 + 0])  r_lbase[k][15:0]  <= lbase_n_l[k][15:0];
 			if (la2d_ce[k*6 + 1])  r_lbase[k][31:16] <= lbase_n_l[k][31:16];
@@ -1748,28 +1426,360 @@ module atg_tu_addr #(
 			if (la2d_ce[k*6 + 4])  r_val[k][15:0]    <= val_l[k][15:0];
 			if (la2d_ce[k*6 + 5])  r_val[k][31:16]   <= val_l[k][31:16];
 		end
+	end
 
-		if (la0bh_ce[0]) r_lam_u[8:0]  <= lam_u[8:0];
-		if (la0bh_ce[1]) r_lam_u[16:9] <= lam_u[16:9];
-		if (la0bh_ce[2]) r_lam_v[8:0]  <= lam_v[8:0];
-		if (la0bh_ce[3]) r_lam_v[16:9] <= lam_v[16:9];
-		if (la0bh_ce[4]) r_lam_w[8:0]  <= lam_w[8:0];
-		if (la0bh_ce[5]) r_lam_w[16:9] <= lam_w[16:9];
+	/* Parallel Quad LOD Evaluation across u, v, w axes (omitted when ENABLE_MIPMAP == 0) */
+	wire signed [16:0] lam_quad;
+	generate
+	if (ENABLE_MIPMAP != 0) begin : g_qlod_full
+		wire signed [16:0] lam_u, lam_v, lam_w;
+		(* extract_reset = "no" *) reg signed [16:0] r_lam_u, r_lam_v, r_lam_w;
+		(* extract_reset = "no" *) reg signed [16:0] r_lam_uv, r_lam_w_d;
+		(* extract_reset = "no" *) reg r_uv_ge_v, r_uv_ge_w_lo, r_uv_ge_w_hi;
 
-		if (la0bi_ce[0]) begin
-			r_uv_ge_v      <= !uv_cmp_bo;
-			r_lam_w_d[8:0] <= r_lam_w[8:0];
+		atg_tu_lod #(.LAT(5)) lodu_u (
+			.clk(clk), .rst_n(rst_n), .en(1'b1),
+			.u({crd[320 +: 32], crd[160 +: 32], crd[0 +: 32]}),
+			.v({crd[352 +: 32], crd[192 +: 32], crd[32 +: 32]}),
+			.w({crd[448 +: 32], crd[288 +: 32], crd[128 +: 32]}),
+			.cs({ls2, ls1, cs[0]}), .ct({lt2, lt1, ct[0]}), .is3d(r_is3d_lod[0]), .cube(r_cube_lod[0]),
+			.w0(r_w0_u), .h0(r_h0_u), .d0(r_cnt), .ax(2'd0), .lam(lam_u)
+		);
+		atg_tu_lod #(.LAT(5)) lodu_v (
+			.clk(clk), .rst_n(rst_n), .en(1'b1),
+			.u({crd[320 +: 32], crd[160 +: 32], crd[0 +: 32]}),
+			.v({crd[352 +: 32], crd[192 +: 32], crd[32 +: 32]}),
+			.w({crd[448 +: 32], crd[288 +: 32], crd[128 +: 32]}),
+			.cs({ls2, ls1, cs[0]}), .ct({lt2, lt1, ct[0]}), .is3d(r_is3d_lod[1]), .cube(r_cube_lod[1]),
+			.w0(r_w0_v), .h0(r_h0_v), .d0(r_cnt), .ax(2'd1), .lam(lam_v)
+		);
+
+		wire [16:0] uv_cmp_d;
+		wire        uv_cmp_bo;
+		am_sub #(.W(17)) u_uv_cmp (.a({~r_lam_u[16], r_lam_u[15:0]}), .b({~r_lam_v[16], r_lam_v[15:0]}), .bi(1'b0), .d(uv_cmp_d), .bo(uv_cmp_bo));
+		wire signed [16:0] lam_uv_sel = $signed({r_uv_ge_v ? r_lam_u[16:9] : r_lam_v[16:9], r_uv_ge_v ? r_lam_u[8:0] : r_lam_v[8:0]});
+
+		wire [16:0] uvw_cmp_d;
+		wire        uvw_cmp_bo;
+		if (ENABLE_3D_CUBE != 0) begin : g_lodu_w
+			atg_tu_lod #(.LAT(5)) lodu_w (
+				.clk(clk), .rst_n(rst_n), .en(1'b1),
+				.u({crd[320 +: 32], crd[160 +: 32], crd[0 +: 32]}),
+				.v({crd[352 +: 32], crd[192 +: 32], crd[32 +: 32]}),
+				.w({crd[448 +: 32], crd[288 +: 32], crd[128 +: 32]}),
+				.cs({ls2, ls1, cs[0]}), .ct({lt2, lt1, ct[0]}), .is3d(r_is3d_lod[2]), .cube(r_cube_lod[2]),
+				.w0(r_w0_w), .h0(r_h0_w), .d0(r_cnt), .ax(2'd2), .lam(lam_w)
+			);
+			am_sub #(.W(17)) u_uvw_cmp (.a({~r_lam_uv[16], r_lam_uv[15:0]}), .b({~r_lam_w_d[16], r_lam_w_d[15:0]}), .bi(1'b0), .d(uvw_cmp_d), .bo(uvw_cmp_bo));
+			assign lam_quad = $signed({r_uv_ge_w_hi ? r_lam_uv[16:9] : r_lam_w_d[16:9], r_uv_ge_w_lo ? r_lam_uv[8:0] : r_lam_w_d[8:0]});
+		end else begin : g_no_lodu_w
+			assign lam_w = 17'sh1000;
+			assign uvw_cmp_d = 17'd0;
+			assign uvw_cmp_bo = 1'b0;
+			assign lam_quad = r_lam_uv;
 		end
-		if (la0bi_ce[1]) r_lam_w_d[16:9] <= r_lam_w[16:9];
 
-		if (la0bj_ce[0]) r_lam_uv[8:0]  <= lam_uv_sel[8:0];
-		if (la0bj_ce[1]) r_lam_uv[16:9] <= lam_uv_sel[16:9];
+		always @(posedge clk) begin
+			if (la0bh_ce[0]) r_lam_u[8:0]  <= lam_u[8:0];
+			if (la0bh_ce[1]) r_lam_u[16:9] <= lam_u[16:9];
+			if (la0bh_ce[2]) r_lam_v[8:0]  <= lam_v[8:0];
+			if (la0bh_ce[3]) r_lam_v[16:9] <= lam_v[16:9];
+			if (la0bh_ce[4]) r_lam_w[8:0]  <= lam_w[8:0];
+			if (la0bh_ce[5]) r_lam_w[16:9] <= lam_w[16:9];
 
-		if (la0bk_ce) begin
-			r_uv_ge_w_lo <= !uvw_cmp_bo;
-			r_uv_ge_w_hi <= !uvw_cmp_bo;
+			if (la0bi_ce[0]) begin
+				r_uv_ge_v      <= !uv_cmp_bo;
+				r_lam_w_d[8:0] <= r_lam_w[8:0];
+			end
+			if (la0bi_ce[1]) r_lam_w_d[16:9] <= r_lam_w[16:9];
+
+			if (la0bj_ce[0]) r_lam_uv[8:0]  <= lam_uv_sel[8:0];
+			if (la0bj_ce[1]) r_lam_uv[16:9] <= lam_uv_sel[16:9];
+
+			if (la0bk_ce) begin
+				r_uv_ge_w_lo <= !uvw_cmp_bo;
+				r_uv_ge_w_hi <= !uvw_cmp_bo;
+			end
+		end
+		wire unused_qlod = &{1'b0, uv_cmp_d, uvw_cmp_d, r_lam_w_d, r_uv_ge_w_lo, r_uv_ge_w_hi};
+	end else begin : g_qlod_const
+		assign lam_quad = 17'sh1000;
+	end
+	endgenerate
+
+	/* Per-lane LOD pipeline (or scalar texqlod path when mipmap/bilinear/trilinear are all disabled) */
+	generate
+	if (NO_LOD == 0) begin : g_lod_full
+		(* extract_reset = "no" *) reg signed [16:0] r_lam_quad [0:3];
+		(* extract_reset = "no" *) reg [16:0] r_lfx [0:3];
+		(* extract_reset = "no" *) reg [16:0] r_lfx_hi [0:3];
+		(* extract_reset = "no" *) reg [3:0] r_lfx_ov_pos, r_lfx_ov_neg;
+		(* extract_reset = "no" *) reg signed [16:0] r_lam1 [0:3];
+		(* extract_reset = "no" *) reg [32:0] r_lsum [0:3];
+		(* extract_reset = "no" *) reg signed [16:0] r_lraw [0:3];
+		(* extract_reset = "no" *) reg [32:0] r_bsum [0:3];
+		(* extract_reset = "no" *) reg signed [16:0] r_lamp [0:3];
+		(* extract_reset = "no" *) reg r_gt_maxlod [0:3];
+		(* extract_reset = "no" *) reg r_lt_minlod [0:3];
+		(* extract_reset = "no" *) reg signed [16:0] r_lam [0:3];
+		(* extract_reset = "no" *) reg [16:0] r_lrnd [0:3];
+		(* extract_reset = "no" *) reg [3:0]  r_lnx [0:3];
+		(* extract_reset = "no" *) reg [3:0]  r_lfetch [0:3];
+		(* extract_reset = "no" *) reg        r_mag [0:3];
+		(* extract_reset = "no" *) reg        r_lend [0:3];
+		(* extract_reset = "no" *) reg [3:0]  r_lsize [0:3];
+		(* extract_reset = "no" *) reg [3:0]  r_lvl [0:3];
+		(* extract_reset = "no" *) reg [7:0]  r_fl_a [0:3];
+		(* extract_reset = "no" *) reg [15:0] r_dq [0:3];
+		(* extract_reset = "no" *) reg [7:0]  r_fl [0:3];
+
+		wire [31:0] lfx_w_l [0:3];
+		wire signed [16:0] lam1_l [0:3];
+		wire [32:0] lsum_l [0:3];
+		wire signed [16:0] lraw_w [0:3];
+		wire [32:0] bsum_l [0:3];
+		wire signed [16:0] lamp_l [0:3];
+		wire gt_maxlod_l [0:3];
+		wire lt_minlod_l [0:3];
+		wire signed [16:0] lam_l [0:3];
+		wire [16:0] lrnd_l [0:3];
+		wire [3:0]  lnx_l [0:3];
+		wire [3:0]  lfetch_l [0:3];
+		wire        mag_l [0:3];
+		wire        lend_l [0:3];
+		wire [3:0]  lsize_l [0:3];
+		wire [3:0]  lvl_l [0:3];
+		wire [7:0]  fl_l [0:3];
+		wire [15:0] dq_l [0:3];
+		wire [7:0]  lsum_carry_unused;
+		wire [7:0]  lvl_carry_unused;
+
+		for (gl = 0; gl < 4; gl = gl + 1) begin : g_l
+			wire [31:0] cw0 = crd[160*gl + 0 +: 32];
+			wire [31:0] cw2 = crd[160*gl + 64 +: 32];
+
+			wire [31:0] lfx_w;
+			atg_tu_fx32 #(.LAT(2)) u_lfx (.clk(clk), .rst_n(rst_n), .en(1'b1), .f(cw2), .sh(5'd8), .q(lfx_w));
+			assign lfx_w_l[gl] = lfx_w;
+			assign lam1_l[gl]  = r_lfx_ov_pos[gl] ? 17'sd32767 : r_lfx_ov_neg[gl] ? -17'sd32768 : $signed(r_lfx[gl]);
+
+			wire lq_s_lo   = r_lam_quad[gl][16];
+			wire lq_s_hi   = r_lam_quad[gl][16];
+			wire lam1_s_lo = r_lam1[gl][16];
+			wire lam1_s_hi = r_lam1[gl][16];
+			wire [32:0] lsum;
+			am_add #(.W(33)) u_lsum (
+				.a({{8{lq_s_hi}}, {8{lq_s_lo}}, r_lam_quad[gl]}),
+				.b({{8{lam1_s_hi}}, {8{lam1_s_lo}}, r_lam1[gl]}),
+				.ci(1'b0), .s(lsum), .co(lsum_carry_unused[gl*2 + 0])
+			);
+			assign lsum_l[gl] = lsum;
+			wire signed [16:0] lsum_sat = tu_sat16(r_lsum[gl]);
+			assign lraw_w[gl] = $signed({
+				r_not_texb_lraw[gl] ? r_lam1[gl][16:9] : r_qlod_lraw[gl] ? r_lam_quad[gl][16:9] : lsum_sat[16:9],
+				r_not_texb_lraw[gl] ? r_lam1[gl][8:0]  : r_qlod_lraw[gl] ? r_lam_quad[gl][8:0]  : lsum_sat[8:0]
+			});
+
+			wire lraw_s_lo  = r_lraw[gl][16];
+			wire lraw_s_hi  = r_lraw[gl][16];
+			wire sbias_s_lo = r_sbias[16];
+			wire sbias_s_hi = r_sbias[16];
+			wire [32:0] bsum;
+			am_add #(.W(33)) u_bsum (
+				.a({{8{lraw_s_hi}}, {8{lraw_s_lo}}, r_lraw[gl]}),
+				.b({{8{sbias_s_hi}}, {8{sbias_s_lo}}, r_sbias}),
+				.ci(1'b0), .s(bsum), .co(lsum_carry_unused[gl*2 + 1])
+			);
+			assign bsum_l[gl] = bsum;
+			wire lamp_unn_lo = r_unn_lamp[gl];
+			wire lamp_unn_hi = r_unn_lamp[gl];
+			wire signed [16:0] bsum_sat = tu_sat16(r_bsum[gl]);
+			assign lamp_l[gl] = $signed({
+				lamp_unn_hi ? 8'd0 : bsum_sat[16:9],
+				lamp_unn_lo ? 9'd0 : bsum_sat[8:0]
+			});
+
+			wire [16:0] maxlod_cmp_d, minlod_cmp_d;
+			wire        maxlod_cmp_bo, minlod_cmp_bo;
+			am_sub #(.W(17)) u_maxlod_cmp (.a({~r_maxlod[16], r_maxlod[15:0]}), .b({~r_lamp[gl][16], r_lamp[gl][15:0]}), .bi(1'b0), .d(maxlod_cmp_d), .bo(maxlod_cmp_bo));
+			am_sub #(.W(17)) u_minlod_cmp (.a({~r_lamp[gl][16], r_lamp[gl][15:0]}), .b({~r_minlod[16], r_minlod[15:0]}), .bi(1'b0), .d(minlod_cmp_d), .bo(minlod_cmp_bo));
+			assign gt_maxlod_l[gl] = maxlod_cmp_bo;
+			assign lt_minlod_l[gl] = minlod_cmp_bo;
+			wire gt_max_lo  = r_gt_maxlod[gl];
+			wire gt_max_hi  = r_gt_maxlod[gl];
+			wire lam_unn_lo = r_unn_lam[gl];
+			wire lam_unn_hi = r_unn_lam[gl];
+			wire use_min_lo = r_lt_minlod[gl] || r_max_lt_min;
+			wire use_min_hi = r_lt_minlod[gl] || r_max_lt_min;
+			wire [8:0] lamc_lo = gt_max_lo ? r_maxlod[8:0]  : r_lamp[gl][8:0];
+			wire [7:0] lamc_hi = gt_max_hi ? r_maxlod[16:9] : r_lamp[gl][16:9];
+			assign lam_l[gl] = $signed({
+				lam_unn_hi ? 8'd0 : use_min_hi ? r_minlod[16:9] : lamc_hi,
+				lam_unn_lo ? 9'd0 : use_min_lo ? r_minlod[8:0]  : lamc_lo
+			});
+
+			wire [16:0] lrnd;
+			wire [3:0]  lnx;
+			am_add #(.W(17)) u_lrnd (.a(r_lam[gl]), .b(17'd127), .ci(1'b0), .s(lrnd), .co(lvl_carry_unused[gl*2 + 0]));
+			am_add #(.W(4))  u_lnx  (.a(r_lam[gl][11:8]), .b(4'd0), .ci(pas[1]), .s(lnx), .co(lvl_carry_unused[gl*2 + 1]));
+			assign lrnd_l[gl]   = lrnd;
+			assign lnx_l[gl]    = lnx;
+			assign lsize_l[gl]  = cw0[31:4] != 28'd0 ? 4'd15 : cw0[3:0];
+			assign lfetch_l[gl] = r_lfetch_const[gl];
+			assign mag_l[gl]    = r_lam[gl][16] || (r_lam[gl][15:0] == 16'd0);
+			assign lend_l[gl]   = (r_lam[gl][15:12] != 4'd0 || r_lam[gl][11:8] >= r_maxl);
+
+			wire mag = r_mag[gl];
+			wire signed [16:0] lmaxf = $signed({5'd0, r_maxl, 8'd0});
+			wire lam_gt_lmaxf = !r_lam[gl][16] && (r_lam[gl][15:12] != 4'd0 || r_lam[gl][11:8] > r_maxl || (r_lam[gl][11:8] == r_maxl && r_lam[gl][7:0] != 8'd0));
+			assign dq_l[gl] = r_lam[gl][16] ? 16'd0 : lam_gt_lmaxf ? lmaxf[15:0] : r_lam[gl][15:0];
+			wire [3:0] lmin = (r_lrnd[gl][15:12] != 4'd0 || r_lrnd[gl][11:8] > r_maxl) ? r_maxl : r_lrnd[gl][11:8];
+			wire lend = r_lend[gl];
+			wire [3:0] llin = lend ? r_maxl : r_lnx[gl];
+			wire miplin_fl  = !mag && r_miplin[gl] && !lend && !r_op_b1[gl] && !r_qlod[gl];
+			assign fl_l[gl] = miplin_fl ? r_lam[gl][7:0] : 8'd0;
+			wire [3:0] lvl_w = r_op_texsz[gl] ? r_lsize[gl] : r_op_texf[4 + gl] ? (r_ms_b[gl] ? 4'd0 : r_lfetch[gl]) : gather_lane[gl] || mag ? 4'd0 :
+				r_miplin[gl] ? llin : lmin;
+			wire lin_filt = ENABLE_BILINEAR ? (filt && (mag ? r_samp_mag_lin : r_samp_min_lin)) : 1'b0;
+			assign lvl_l[gl]   = ENABLE_MIPMAP ? lvl_w : 4'd0;
+			assign lin_l[gl]   = r_op_b1[gl] || r_qlod[gl] ? 1'b0 : gather_lane[gl] ? 1'b1 : lin_filt;
+			assign r_lvl_w[gl]  = r_lvl[gl];
+			assign r_fl_w[gl]   = r_fl[gl];
+			assign r_dq_w[gl]   = r_dq[gl];
+			assign r_lamp_w[gl] = r_lamp[gl][15:0];
+
+			wire unused_lod_l = &{1'b0, maxlod_cmp_d, minlod_cmp_d, r_lrnd[gl][16], r_lrnd[gl][7:0], lmaxf[16],
+				r_lam_quad[gl], lamp_l[gl][16], r_lamp[gl][16], lsum_carry_unused[gl*2 +: 2], lvl_carry_unused[gl*2 +: 2]};
+		end
+
+		integer kl;
+		always @(posedge clk) begin
+			for (kl = 0; kl < 4; kl = kl + 1) begin
+				if (la0b_hi_ce[kl*2 + 0]) r_lfx_hi[kl][7:0]  <= lfx_w_l[kl][22:15];
+				if (la0b_hi_ce[kl*2 + 1]) r_lfx_hi[kl][16:8] <= lfx_w_l[kl][31:23];
+				if (la0bb_ce[kl*4 + 0]) r_lfx[kl][7:0]   <= lfx_w_l[kl][7:0];
+				if (la0bb_ce[kl*4 + 1]) r_lfx[kl][15:8]  <= lfx_w_l[kl][15:8];
+				if (la0bb_ce[kl*4 + 2]) begin
+					r_lfx[kl][16]    <= lfx_w_l[kl][16];
+					r_lfx_ov_pos[kl] <= !r_lfx_hi[kl][16] && (r_lfx_hi[kl][15:0] != 16'd0);
+				end
+				if (la0bb_ce[kl*4 + 3]) r_lfx_ov_neg[kl] <= r_lfx_hi[kl][16] && (r_lfx_hi[kl][15:0] != 16'hFFFF);
+				if (la0bc_ce[kl*2 + 0]) r_lam1[kl][8:0]  <= lam1_l[kl][8:0];
+				if (la0bc_ce[kl*2 + 1]) r_lam1[kl][16:9] <= lam1_l[kl][16:9];
+				if (la0c_ce[kl*2 + 0])  r_lam_quad[kl][8:0]  <= lam_quad[8:0];
+				if (la0c_ce[kl*2 + 1])  r_lam_quad[kl][16:9] <= lam_quad[16:9];
+				if (la0c2_ce[kl*3 + 0]) r_lsum[kl][10:0]  <= lsum_l[kl][10:0];
+				if (la0c2_ce[kl*3 + 1]) r_lsum[kl][21:11] <= lsum_l[kl][21:11];
+				if (la0c2_ce[kl*3 + 2]) r_lsum[kl][32:22] <= lsum_l[kl][32:22];
+				if (la0d_ce[kl*2 + 0])  r_lraw[kl][8:0]  <= lraw_w[kl][8:0];
+				if (la0d_ce[kl*2 + 1])  r_lraw[kl][16:9] <= lraw_w[kl][16:9];
+				if (la0e_ce[kl*3 + 0])  r_bsum[kl][10:0]  <= bsum_l[kl][10:0];
+				if (la0e_ce[kl*3 + 1])  r_bsum[kl][21:11] <= bsum_l[kl][21:11];
+				if (la0e_ce[kl*3 + 2])  r_bsum[kl][32:22] <= bsum_l[kl][32:22];
+				if (la0e2_ce[kl*2 + 0]) r_lamp[kl][8:0]  <= lamp_l[kl][8:0];
+				if (la0e2_ce[kl*2 + 1]) r_lamp[kl][16:9] <= lamp_l[kl][16:9];
+				if (la0f_ce) begin
+					r_gt_maxlod[kl] <= gt_maxlod_l[kl];
+					r_lt_minlod[kl] <= lt_minlod_l[kl];
+				end
+				if (la0g_ce[kl*2 + 0])  r_lam[kl][8:0]  <= lam_l[kl][8:0];
+				if (la0g_ce[kl*2 + 1])  r_lam[kl][16:9] <= lam_l[kl][16:9];
+				if (la1a_ce[kl*2 + 0])  r_lrnd[kl][8:0]  <= lrnd_l[kl][8:0];
+				if (la1a_ce[kl*2 + 1])  r_lrnd[kl][16:9] <= lrnd_l[kl][16:9];
+				if (la1a_ce[8 + kl]) begin
+					r_lnx[kl]    <= lnx_l[kl];
+					r_lfetch[kl] <= lfetch_l[kl];
+					r_mag[kl]    <= mag_l[kl];
+					r_lend[kl]   <= lend_l[kl];
+					r_lsize[kl]  <= lsize_l[kl];
+				end
+				if (la1_ce[kl])      r_lvl[kl][1:0] <= lvl_l[kl][1:0];
+				if (la1_ce[12 + kl]) r_lvl[kl][3:2] <= lvl_l[kl][3:2];
+				if (la1_ce[4 + kl])  r_fl_a[kl] <= fl_l[kl];
+				if (la1_ce[8 + kl])  r_dq[kl]   <= dq_l[kl];
+				if (la1b_ce[16 + (kl >> 1)])
+					r_fl[kl] <= r_fl_a[kl];
+			end
+		end
+	end else begin : g_lod_scalar
+		/* Scalar LOD bias and clamp for texqlod (base lambda is constant 16.0). */
+		wire [16:0] bsum_s_w;
+		wire        bsum_s_co_u;
+		am_add #(.W(17)) u_bsum_s (.a(17'h01000), .b(r_sbias), .ci(1'b0), .s(bsum_s_w), .co(bsum_s_co_u));
+		(* extract_reset = "no" *) reg signed [16:0] r_bsum_s;
+		(* extract_reset = "no" *) reg signed [16:0] r_lamp_s;
+		wire [16:0] maxlod_cmp_s_d, minlod_cmp_s_d;
+		wire        maxlod_cmp_s_bo, minlod_cmp_s_bo;
+		am_sub #(.W(17)) u_maxlod_cmp_s (.a({~r_maxlod[16], r_maxlod[15:0]}), .b({~r_lamp_s[16], r_lamp_s[15:0]}), .bi(1'b0), .d(maxlod_cmp_s_d), .bo(maxlod_cmp_s_bo));
+		am_sub #(.W(17)) u_minlod_cmp_s (.a({~r_lamp_s[16], r_lamp_s[15:0]}), .b({~r_minlod[16], r_minlod[15:0]}), .bi(1'b0), .d(minlod_cmp_s_d), .bo(minlod_cmp_s_bo));
+		(* extract_reset = "no" *) reg r_gt_maxlod_s, r_lt_minlod_s;
+		(* extract_reset = "no" *) reg signed [16:0] r_lam_s;
+		(* extract_reset = "no" *) reg [15:0] r_dq_s;
+
+		wire use_min_s = r_lt_minlod_s || r_max_lt_min;
+		wire signed [16:0] lamc_s  = r_gt_maxlod_s ? r_maxlod : r_lamp_s;
+		wire signed [16:0] lam_s_w = r_unn_lam[0] ? 17'sd0 : use_min_s ? r_minlod : lamc_s;
+		wire [15:0] lmaxf_s_lo     = {4'd0, r_maxl, 8'd0};
+		wire lam_gt_lmaxf_s        = !r_lam_s[16] && (r_lam_s[15:12] != 4'd0 || r_lam_s[11:8] > r_maxl || (r_lam_s[11:8] == r_maxl && r_lam_s[7:0] != 8'd0));
+		wire [15:0] dq_s_w         = r_lam_s[16] ? 16'd0 : lam_gt_lmaxf_s ? lmaxf_s_lo : r_lam_s[15:0];
+
+		always @(posedge clk) begin
+			if (la0e_ce[0])  r_bsum_s <= $signed(bsum_s_w);
+			if (la0e2_ce[0]) r_lamp_s <= r_unn_lamp[0] ? 17'sd0 : r_bsum_s;
+			if (la0f_ce) begin
+				r_gt_maxlod_s <= maxlod_cmp_s_bo;
+				r_lt_minlod_s <= minlod_cmp_s_bo;
+			end
+			if (la0g_ce[0])  r_lam_s <= lam_s_w;
+			if (la1_ce[8])   r_dq_s  <= dq_s_w;
+		end
+
+		for (gl = 0; gl < 4; gl = gl + 1) begin : g_ls
+			assign r_lvl_w[gl]  = 4'd0;
+			assign r_fl_w[gl]   = 8'd0;
+			assign r_dq_w[gl]   = r_dq_s;
+			assign r_lamp_w[gl] = r_lamp_s[15:0];
+			assign lin_l[gl]    = (r_op_b1[gl] || r_qlod[gl]) ? 1'b0 : gather_lane[gl];
+		end
+		wire unused_lod_s = &{1'b0, bsum_s_co_u, maxlod_cmp_s_d, minlod_cmp_s_d, r_lamp_s[16]};
+	end
+	endgenerate
+
+	/* Mip-level dimension shifts (direct level-0 dimensions when ENABLE_MIPMAP == 0) */
+	generate
+	if (ENABLE_MIPMAP != 0) begin : g_mip_dim
+		(* extract_reset = "no" *) reg [15:0] r_wl_s [0:3], r_hl_s [0:3], r_dl_s [0:3];
+		wire [15:0] wl_s_nxt_l [0:3], hl_s_nxt_l [0:3], dl_s_nxt_l [0:3];
+		for (gl = 0; gl < 4; gl = gl + 1) begin : g_md
+			am_shift #(.W(16), .SW(4)) u_wl_s (.a((gl < 2) ? r_w0_a : r_w0_b), .amt(r_lvl_w[gl]), .left(1'b0), .arith(1'b0), .y(wl_s_nxt_l[gl]));
+			am_shift #(.W(16), .SW(4)) u_hl_s (.a((gl < 2) ? r_h0_a : r_h0_b), .amt(r_lvl_w[gl]), .left(1'b0), .arith(1'b0), .y(hl_s_nxt_l[gl]));
+			am_shift #(.W(16), .SW(4)) u_dl_s (.a(r_cnt), .amt(r_lvl_w[gl]), .left(1'b0), .arith(1'b0), .y(dl_s_nxt_l[gl]));
+			wire [15:0] wl_nxt  = r_wl_s[gl] == 16'd0 ? 16'd1 : r_wl_s[gl];
+			wire [15:0] hl1_nxt = r_hl_s[gl] == 16'd0 ? 16'd1 : r_hl_s[gl];
+			assign wl_l[gl]  = wl_nxt;
+			assign hl_l[gl]  = r_cube_hl[gl] ? wl_nxt : hl1_nxt;
+			assign dl_l[gl]  = !r_is3dr || r_dl_s[gl] == 16'd0 ? 16'd1 : r_dl_s[gl];
+			assign hl1_l[gl] = hl1_nxt;
+		end
+		integer km;
+		always @(posedge clk) begin
+			for (km = 0; km < 4; km = km + 1) begin
+				if (la1ba_ce[km*3 + 0]) r_wl_s[km] <= wl_s_nxt_l[km];
+				if (la1ba_ce[km*3 + 1]) r_hl_s[km] <= hl_s_nxt_l[km];
+				if (la1ba_ce[km*3 + 2]) r_dl_s[km] <= dl_s_nxt_l[km];
+			end
+		end
+	end else begin : g_no_mip_dim
+		for (gl = 0; gl < 4; gl = gl + 1) begin : g_md0
+			wire [15:0] wl_nxt  = (gl < 2) ? r_w0_a : r_w0_b;
+			wire [15:0] hl1_nxt = (gl < 2) ? r_h0_a : r_h0_b;
+			assign wl_l[gl]  = wl_nxt;
+			assign hl_l[gl]  = r_cube_hl[gl] ? wl_nxt : hl1_nxt;
+			assign dl_l[gl]  = (!r_is3dr || r_cnt == 16'd0) ? 16'd1 : r_cnt;
+			assign hl1_l[gl] = hl1_nxt;
 		end
 	end
+	endgenerate
 
 	/* Cube seamless edge mapping reference */
 	wire [2:0] cube_edge_fout;
@@ -1803,12 +1813,15 @@ module atg_tu_addr #(
 		r_samp_raw[18:17], bcol[0], opr[7], opr[2],
 		r_dlod_raw[31:24], r_image_raw[15:12], OP_TEXL, maxl_bo_unused, max_lt_min_d,
 		cnt1_bo_unused, lb1_co_unused, lbase_co_unused,
-		lsum_carry_unused, lvl_carry_unused,
-		lrnd_unused[0], lrnd_unused[1], lrnd_unused[2], lrnd_unused[3], lmaxf_unused,
-		uv_cmp_d, uvw_cmp_d, r_lam_quad[0], r_lam_quad[1], r_lam_quad[2], r_lam_quad[3],
-		lamp_l[0][16], lamp_l[1][16], lamp_l[2][16], lamp_l[3][16],
-		r_lamp[0][16], r_lamp[1][16], r_lamp[2][16], r_lamp[3][16],
 		lstr_l[0][47:32], lstr_l[1][47:32], lstr_l[2][47:32], lstr_l[3][47:32],
+		lam_quad, r_not_texb_lraw, r_qlod_lraw,
+		r_lfetch_const[0], r_lfetch_const[1], r_lfetch_const[2], r_lfetch_const[3],
+		r_w0_u, r_w0_v, r_w0_w, r_h0_u, r_h0_v, r_h0_w,
+		r_is3d_lod, r_cube_lod, r_unn_lamp, r_unn_lam,
+		r_samp_mag_lin, r_samp_min_lin, r_miplin, filt,
+		la0b_hi_ce, la0bb_ce, la0bc_ce, la0bh_ce, la0bi_ce, la0bj_ce, la0bk_ce,
+		la0c_ce, la0c2_ce, la0d_ce, la0e_ce, la0e2_ce, la0f_ce, la0g_ce,
+		la1a_ce, la1_ce, la1ba_ce,
 		cube_edge_fout, cube_edge_uout, cube_edge_vout, unused_cube_signals, r_op_texf[9], r_qlod[6]};
 endmodule
 

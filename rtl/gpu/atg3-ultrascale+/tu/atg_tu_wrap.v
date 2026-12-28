@@ -28,6 +28,25 @@ module atg_tu_wrap #(
 	input wire [2:0] mode,
 	output wire [16:0] w
 );
+	atg_tu_wrap_core #(.LAT(LAT), .USE_EXT_ROM(0)) u_core (
+		.clk(clk), .rst_n(rst_n), .en(en),
+		.i(i), .n(n), .mode(mode), .ext_m_small(4'd0), .w(w)
+	);
+endmodule
+
+module atg_tu_wrap_core #(
+	parameter LAT = 0,
+	parameter USE_EXT_ROM = 0
+) (
+	input wire clk,
+	input wire rst_n,
+	input wire en,
+	input wire signed [23:0] i,
+	input wire [15:0] n,
+	input wire [2:0] mode,
+	input wire [3:0] ext_m_small,
+	output wire [16:0] w
+);
 	wire lt = i[23];
 
 	/* Parallel arithmetic operations directly on inputs i and n (no mode[0] mux before add/sub) */
@@ -92,30 +111,69 @@ module atg_tu_wrap #(
 	/* u_n1: n - 1 */
 	am_sub #(.W(16)) u_n1 (.a(n_c), .b(16'd0), .bi(1'b1), .d(n1), .bo(carry_unused[2]));
 
-	/* Compact 2048x4 distributed ROM for p < 16 */
+	/* Small-period remainder ROM (block ROM when LAT >= 1, or shared externally) */
 	wire [3:0] p_idx = mode_b[0] ? {n_d[2:0], 1'b0} : n_d[3:0];
-	(* rom_style = "distributed" *) reg [3:0] lut_small [0:2047];
-	integer init_p, init_m, init_u, s_val, m_val, w_val, n_val;
-	initial begin
-		for (init_p = 0; init_p < 16; init_p = init_p + 1) begin
-			for (init_m = 0; init_m < 2; init_m = init_m + 1) begin
-				for (init_u = 0; init_u < 64; init_u = init_u + 1) begin
-					s_val = (init_u < 32) ? init_u : (init_u - 64);
-					m_val = (init_p > 0) ? (s_val % init_p) : 0;
-					if (m_val < 0)
-						m_val = m_val + init_p;
-					if (init_m == 0) begin
-						w_val = m_val;
-					end else begin
-						n_val = init_p >> 1;
-						w_val = (m_val < n_val) ? m_val : (init_p - 1 - m_val);
+	wire [10:0] rom_addr = {p_idx, mode_a0_0, i[5:0]};
+	wire [3:0] s_m_small;
+	generate
+	if (USE_EXT_ROM != 0) begin : g_ext_rom
+		assign s_m_small = ext_m_small;
+		wire unused_rom_addr = &{1'b0, rom_addr};
+	end else if (LAT >= 1) begin : g_bram_rom
+		(* rom_style = "block" *) reg [3:0] lut_small [0:2047];
+		integer init_p, init_m, init_u, s_val, m_val, w_val, n_val;
+		initial begin
+			for (init_p = 0; init_p < 16; init_p = init_p + 1) begin
+				for (init_m = 0; init_m < 2; init_m = init_m + 1) begin
+					for (init_u = 0; init_u < 64; init_u = init_u + 1) begin
+						s_val = (init_u < 32) ? init_u : (init_u - 64);
+						m_val = (init_p > 0) ? (s_val % init_p) : 0;
+						if (m_val < 0)
+							m_val = m_val + init_p;
+						if (init_m == 0) begin
+							w_val = m_val;
+						end else begin
+							n_val = init_p >> 1;
+							w_val = (m_val < n_val) ? m_val : (init_p - 1 - m_val);
+						end
+						lut_small[{init_p[3:0], init_m[0], init_u[5:0]}] = w_val[3:0];
 					end
-					lut_small[{init_p[3:0], init_m[0], init_u[5:0]}] = w_val[3:0];
 				end
 			end
 		end
+		reg [3:0] r_m_small;
+		always @(posedge clk) begin
+			if (!rst_n)
+				r_m_small <= 4'd0;
+			else if (en)
+				r_m_small <= lut_small[rom_addr];
+		end
+		assign s_m_small = r_m_small;
+	end else begin : g_dist_rom
+		(* rom_style = "distributed" *) reg [3:0] lut_small [0:2047];
+		integer init_p, init_m, init_u, s_val, m_val, w_val, n_val;
+		initial begin
+			for (init_p = 0; init_p < 16; init_p = init_p + 1) begin
+				for (init_m = 0; init_m < 2; init_m = init_m + 1) begin
+					for (init_u = 0; init_u < 64; init_u = init_u + 1) begin
+						s_val = (init_u < 32) ? init_u : (init_u - 64);
+						m_val = (init_p > 0) ? (s_val % init_p) : 0;
+						if (m_val < 0)
+							m_val = m_val + init_p;
+						if (init_m == 0) begin
+							w_val = m_val;
+						end else begin
+							n_val = init_p >> 1;
+							w_val = (m_val < n_val) ? m_val : (init_p - 1 - m_val);
+						end
+						lut_small[{init_p[3:0], init_m[0], init_u[5:0]}] = w_val[3:0];
+					end
+				end
+			end
+		end
+		assign s_m_small = lut_small[rom_addr];
 	end
-	wire [3:0] m_small_s0 = lut_small[{p_idx, mode_a0_0, i[5:0]}];
+	endgenerate
 	wire n_ge16_s0 = (n_c[15:4] != 12'd0);
 	wire n_ge8_s0  = (n_c[15:3] != 13'd0);
 
@@ -133,7 +191,6 @@ module atg_tu_wrap #(
 `endif
 	reg [3:0] r_lt_n, r_ge_2n, r_n_ge16, r_n_ge8;
 	(* extract_reset = "no" *) reg [15:0] r_mb0_add, r_mb0_sub, r_mb1_add, r_mb1_sub, r_mir, r_n1, r_i;
-	(* extract_reset = "no", rom_style = "distributed" *) reg [3:0]  r_m_small;
 `ifndef SYNTH_KINTEX_ULTRASCALE
 	(* extract_reset = "no" *)
 `endif
@@ -153,7 +210,6 @@ module atg_tu_wrap #(
 			r_mir       <= 16'd0;
 			r_n1        <= 16'd0;
 			r_i         <= 16'd0;
-			r_m_small   <= 4'd0;
 			r_mode[0]   <= 3'd0; r_mode[1] <= 3'd0; r_mode[2] <= 3'd0; r_mode[3] <= 3'd0; r_mode[4] <= 3'd0;
 		end else if (en) begin
 			r_lt     <= {13{lt}};
@@ -169,7 +225,6 @@ module atg_tu_wrap #(
 			r_mir       <= mir;
 			r_n1        <= n1;
 			r_i         <= i[15:0];
-			r_m_small   <= m_small_s0;
 			r_mode[0]   <= mode_b; r_mode[1] <= mode_b; r_mode[2] <= mode_b; r_mode[3] <= mode_b; r_mode[4] <= mode_b;
 		end
 	end
@@ -187,7 +242,6 @@ module atg_tu_wrap #(
 	wire [15:0] s_mir     = (LAT >= 1) ? r_mir     : mir;
 	wire [15:0] s_n1      = (LAT >= 1) ? r_n1      : n1;
 	wire [15:0] s_i       = (LAT >= 1) ? r_i       : i[15:0];
-	wire [3:0]  s_m_small = (LAT >= 1) ? r_m_small : m_small_s0;
 
 	wire [16:0] w_out;
 	genvar gn_w;
@@ -212,7 +266,7 @@ module atg_tu_wrap #(
 	assign w = w_out;
 
 	wire unused_lat0 = (LAT == 0) ? &{1'b0, clk, en} : 1'b0;
-	wire unused_ok = &{1'b0, unused_lat0, mode_a0_1, mb1_add[16], gen_d[22:0], ge2n_d[22:0], in_sum[22:0]};
+	wire unused_ok = &{1'b0, unused_lat0, ext_m_small, mode_a0_1, mb1_add[16], gen_d[22:0], ge2n_d[22:0], in_sum[22:0]};
 endmodule
 
 `default_nettype wire
