@@ -2422,18 +2422,12 @@ module atg_blt_2d #(
 	endgenerate
 `elsif SYNTH_KINTEX_ULTRASCALE
 	localparam integer NUM_CP_CE = LINE_BITS / 16;
-	localparam integer NUM_CP_MID = (NUM_CP_CE + 7) / 8;
-	wire [NUM_CP_CE-1:0] cp_ce_buf;
-	wire [NUM_CP_MID-1:0] cp_ce_mid;
-	genvar g_cpm, g_cpi;
+	(* equivalent_register_removal = "no" *) reg [7:0] r_st_cwait_cp;
+	genvar g_cpi;
 	generate
-		for (g_cpm = 0; g_cpm < NUM_CP_MID; g_cpm = g_cpm + 1) begin : g_cp_cem
-			assign cp_ce_mid[g_cpm] = r_st_cwait;
-		end
 		for (g_cpi = 0; g_cpi < NUM_CP_CE; g_cpi = g_cpi + 1) begin : g_cp_ce
-			assign cp_ce_buf[g_cpi] = cp_ce_mid[g_cpi / 8];
 			always @(posedge clk) begin
-				if (cp_ce_buf[g_cpi])
+				if (r_st_cwait_cp[g_cpi / 4])
 					r_copy_line[g_cpi*16 +: 16] <= copy_line[g_cpi*16 +: 16];
 			end
 		end
@@ -6959,6 +6953,9 @@ module atg_blt_2d #(
 			r_st_sd     <= 1'b0;
 			r_st_crd    <= 1'b0;
 			r_st_cwait  <= 1'b0;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+			r_st_cwait_cp <= 8'd0;
+`endif
 			r_st_drd    <= 1'b0;
 			r_st_dwait  <= 1'b0;
 			r_st_blend  <= 1'b0;
@@ -7000,6 +6997,9 @@ module atg_blt_2d #(
 			r_st_sd         <= r_st_sd_next;
 			r_st_crd        <= r_st_crd_next;
 			r_st_cwait      <= r_st_cwait_next;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+			r_st_cwait_cp   <= {8{r_st_cwait_next}};
+`endif
 			r_st_drd        <= r_st_drd_next;
 			r_st_dwait      <= r_st_dwait_next;
 			r_st_blend      <= r_st_blend_next;
