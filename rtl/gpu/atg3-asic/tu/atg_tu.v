@@ -308,6 +308,10 @@ module atg_tu #(
 	reg        dt_tex_cs, dt_samp_cs;
 	reg [15:0] dt_tex_idx, dt_samp_idx;
 	reg        dt_tex_inval_seen_r, dt_samp_inval_seen_r, dt_ycbcr_inval_seen_r;
+	reg        dt_abort_drain_r;
+	reg        cache_rsp_pending_r, cache_abort_drain_r;
+	reg        sab_q4_d1, sab_q4_d2;
+	reg        cache_sab_d1, cache_sab_d2;
 	reg [4:0]  dt_addr_tex_ent_r, dt_addr_samp_ent_r;
 	reg        dt_addr_has_samp_r;
 
@@ -387,15 +391,49 @@ module atg_tu #(
 	assign req_tag   = dt_req_active ? ((dt_st == DT_TEX_REQ) ? 8'h80 : (dt_st == DT_YCBCR_REQ) ? 8'h82 : 8'h81) : cache_req_tag;
 	assign cache_req_ready = req_ready && !dt_req_active;
 
+	wire cache_req_fire    = cache_req_valid && cache_req_ready;
+	wire cache_rsp_fire    = rsp_valid && !rsp_tag[7];
+	wire cache_sab_hold    = sab_q[4] || sab_q4_d1 || sab_q4_d2;
+	wire cache_sab_in      = cache_sab_hold || cache_abort_drain_r;
+	wire cache_abort_block = cache_sab_hold || cache_abort_drain_r || cache_sab_d1 || cache_sab_d2;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			cache_rsp_pending_r <= 1'b0;
+			cache_abort_drain_r <= 1'b0;
+			sab_q4_d1           <= 1'b0;
+			sab_q4_d2           <= 1'b0;
+			cache_sab_d1        <= 1'b0;
+			cache_sab_d2        <= 1'b0;
+		end else begin
+			sab_q4_d1    <= sab_q[4];
+			sab_q4_d2    <= sab_q4_d1;
+			cache_sab_d1 <= cache_sab_in;
+			cache_sab_d2 <= cache_sab_d1;
+
+			if (cache_req_fire)
+				cache_rsp_pending_r <= 1'b1;
+			else if (cache_rsp_fire)
+				cache_rsp_pending_r <= 1'b0;
+
+			if (cache_abort_drain_r) begin
+				if (cache_rsp_fire)
+					cache_abort_drain_r <= 1'b0;
+			end else if ((cache_sab_hold || cache_sab_d1 || cache_sab_d2) &&
+			             (cache_rsp_pending_r || cache_req_fire) && !cache_rsp_fire) begin
+				cache_abort_drain_r <= 1'b1;
+			end
+		end
+	end
+
 	wire [127:0] dt_rsp_samp128 = rsp_rdata[{dt_samp_byte_addr[LINE_SHIFT-1:4], 7'd0} +: 128];
 
 	reg        dt_st_we;
 	reg [9:0]  dt_st_idx;
 	reg [31:0] dt_st_wdata;
 
-	wire addr_tx_valid = !sab_q[2] && ((dt_st == DT_ISSUE) ? 1'b1 : (!use_mem_desc && !leg_oob && (dt_st == DT_IDLE) && tx_valid));
+	wire addr_tx_valid = !sab_q[2] && !cache_abort_block && ((dt_st == DT_ISSUE) ? 1'b1 : (!use_mem_desc && !leg_oob && (dt_st == DT_IDLE) && tx_valid));
 	wire addr_tx_ready;
-	assign tx_ready = !sab_q[0] && (dt_st == DT_IDLE) && ((use_mem_desc || leg_oob) ? 1'b1 : addr_tx_ready);
+	assign tx_ready = !sab_q[0] && !cache_abort_block && (dt_st == DT_IDLE) && ((use_mem_desc || leg_oob) ? 1'b1 : addr_tx_ready);
 
 	function [2:0] inc3;
 		input [2:0] v;
@@ -781,6 +819,7 @@ module atg_tu #(
 			dt_tex_inval_seen_r   <= 1'b0;
 			dt_samp_inval_seen_r  <= 1'b0;
 			dt_ycbcr_inval_seen_r <= 1'b0;
+			dt_abort_drain_r      <= 1'b0;
 			dt_addr_tex_ent_r  <= 5'd0;
 			dt_addr_samp_ent_r <= 5'd0;
 			dt_addr_has_samp_r <= 1'b0;
@@ -971,7 +1010,10 @@ module atg_tu #(
 			end
 			DT_TEX_RSP: if (rsp_valid && rsp_tag == 8'h80) begin
 				dt_tex_valid <= 1'b0;
-				if (rsp_error) begin
+				if (dt_abort_drain_r) begin
+					dt_abort_drain_r <= 1'b0;
+					dt_st <= DT_IDLE;
+				end else if (rsp_error) begin
 					/* Primary bus/MMU/PROT fault is already reported by atg_mc/atg_mmu;
 					 * drain downstream via DT_NULL without raising a secondary dt_fault. */
 					dt_st <= DT_NULL;
@@ -1314,7 +1356,10 @@ module atg_tu #(
 				reg bad_addr, bad_mm, bad_ycc, bad_samp;
 				s_raw = dt_rsp_samp128;
 				dt_samp_valid <= 1'b0;
-				if (rsp_error) begin
+				if (dt_abort_drain_r) begin
+					dt_abort_drain_r <= 1'b0;
+					dt_st <= DT_IDLE;
+				end else if (rsp_error) begin
 					/* Primary bus/MMU/PROT fault is already reported by atg_mc/atg_mmu;
 					 * drain downstream via DT_NULL without raising a secondary dt_fault. */
 					dt_st <= DT_NULL;
@@ -1355,7 +1400,10 @@ module atg_tu #(
 				reg [255:0] y_raw;
 				reg bad_ydesc;
 				y_raw = rsp_rdata[255:0];
-				if (rsp_error) begin
+				if (dt_abort_drain_r) begin
+					dt_abort_drain_r <= 1'b0;
+					dt_st <= DT_IDLE;
+				end else if (rsp_error) begin
 					dt_st <= DT_NULL;
 				end else begin
 					bad_ydesc = (y_raw[7:0] > 8'd4) || (y_raw[15:8] > 8'd1) ||
@@ -1431,20 +1479,28 @@ module atg_tu #(
 			end
 			if (sab_q[21]) begin
 				/* Drain in-flight DT AMB responses cleanly without issuing new requests */
-				if ((dt_st == DT_TEX_RSP) && !(rsp_valid && rsp_tag == 8'h80))
+				if ((dt_st == DT_TEX_RSP) && !(rsp_valid && rsp_tag == 8'h80)) begin
 					dt_st <= DT_TEX_RSP;
-				else if ((dt_st == DT_SAMP_RSP) && !(rsp_valid && rsp_tag == 8'h81))
+					dt_abort_drain_r <= 1'b1;
+				end else if ((dt_st == DT_SAMP_RSP) && !(rsp_valid && rsp_tag == 8'h81)) begin
 					dt_st <= DT_SAMP_RSP;
-				else if ((dt_st == DT_YCBCR_RSP) && !(rsp_valid && rsp_tag == 8'h82))
+					dt_abort_drain_r <= 1'b1;
+				end else if ((dt_st == DT_YCBCR_RSP) && !(rsp_valid && rsp_tag == 8'h82)) begin
 					dt_st <= DT_YCBCR_RSP;
-				else if ((dt_st == DT_TEX_REQ) && req_ready)
+					dt_abort_drain_r <= 1'b1;
+				end else if ((dt_st == DT_TEX_REQ) && req_ready) begin
 					dt_st <= DT_TEX_RSP;
-				else if ((dt_st == DT_SAMP_REQ) && req_ready)
+					dt_abort_drain_r <= 1'b1;
+				end else if ((dt_st == DT_SAMP_REQ) && req_ready) begin
 					dt_st <= DT_SAMP_RSP;
-				else if ((dt_st == DT_YCBCR_REQ) && req_ready)
+					dt_abort_drain_r <= 1'b1;
+				end else if ((dt_st == DT_YCBCR_REQ) && req_ready) begin
 					dt_st <= DT_YCBCR_RSP;
-				else
+					dt_abort_drain_r <= 1'b1;
+				end else begin
 					dt_st <= DT_IDLE;
+					dt_abort_drain_r <= 1'b0;
+				end
 			end
 		end
 	end
@@ -1495,7 +1551,7 @@ module atg_tu #(
 		.NBANKS(L1_BANKS),
 		.CTL_W(61)
 	) cache (
-		.clk(clk), .rst_n(rst_n_sub[1]), .sess_abort(sab_q[4]), .inv(inv), .cache_busy(cache_busy),
+		.clk(clk), .rst_n(rst_n_sub[1]), .sess_abort(cache_sab_in), .inv(inv), .cache_busy(cache_busy),
 		.ta_valid(ta_valid), .ta_ready(ta_ready), .ta_addr(ta_addr), .ta_base_hi(ta_base_hi), .ta_addr_cy(ta_addr_cy),
 		.ta_tbuf_hi(ta_tbuf_hi), .ta_bord(ta_bord),
 		.ta_wts(ta_wts), .ta_tag(ta_tag), .ta_mask(ta_mask),
@@ -1714,7 +1770,8 @@ module atg_tu #(
 	assign order_out_ready = !dt_null_active && tr_fire;
 
 	assign busy = addr_busy || ta_valid || tc_valid || tr_valid || desc_busy || cache_busy || (dt_st != DT_IDLE) ||
-		!u_idle || !f_idle || order_out_valid || f_tr_valid || (abort_drain_cnt != 3'd0);
+		!u_idle || !f_idle || order_out_valid || f_tr_valid || (abort_drain_cnt != 3'd0) ||
+		cache_abort_block || dt_abort_drain_r;
 
 	/* Anisotropic filtering engine */
 	wire aniso_req_ready;
