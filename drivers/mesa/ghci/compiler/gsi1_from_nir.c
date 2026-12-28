@@ -1198,6 +1198,35 @@ emit_store_output(struct ctx *c, nir_intrinsic_instr *intr)
 
 /* Memory --------------------------------------------------------------- */
 
+/*
+ * A load with ACCESS_INCLUDE_HELPERS in a fragment program on a GPU with
+ * CAP_LOAD_EXEC: lw.x, which the helper and killed lanes make too (a plain
+ * load gives them 0).  lbu and lhu have no .x form, so an 8 or 16-bit value
+ * is taken out of the word that holds it; it does not cross the word, since
+ * 16-bit accesses are 2-byte aligned.
+ */
+static void
+emit_load_global_exec(struct ctx *c, uint32_t d, unsigned bits, uint32_t addr)
+{
+   if (bits == 32) {
+      emit_i(c, GSI1_OP_LOAD, GSI1_F3_LW, d, addr, 0, SUB(GSI1_LD_X));
+      return;
+   }
+
+   uint32_t word_addr = new_value(c);
+   uint32_t word = new_value(c);
+   uint32_t byte = new_value(c);
+   uint32_t shift = new_value(c);
+   uint32_t value = new_value(c);
+   emit_i(c, GSI1_OP_OPIMM, GSI1_F3_AND, word_addr, addr, -4, 0);
+   emit_i(c, GSI1_OP_LOAD, GSI1_F3_LW, word, word_addr, 0, SUB(GSI1_LD_X));
+   emit_i(c, GSI1_OP_OPIMM, GSI1_F3_AND, byte, addr, 3, 0);
+   emit_shift_imm(c, GSI1_F3_SLL, 0, shift, byte, 3);
+   emit_op(c, GSI1_F3_SRL, 0, value, word, shift);
+   emit_i(c, GSI1_OP_OPIMM, GSI1_F3_AND, d, value,
+          bits == 8 ? 0xff : 0xffff, 0);
+}
+
 static void
 emit_load_global(struct ctx *c, nir_intrinsic_instr *intr)
 {
@@ -1217,6 +1246,11 @@ emit_load_global(struct ctx *c, nir_intrinsic_instr *intr)
       f3 = GSI1_F3_LHU;
    }
    uint32_t d = def_value(c, &intr->def, 0);
+   if (c->nir->info.stage == MESA_SHADER_FRAGMENT && c->o->has_load_exec &&
+       (nir_intrinsic_access(intr) & ACCESS_INCLUDE_HELPERS)) {
+      emit_load_global_exec(c, d, bits, src_ref(c, intr->src[0], 0));
+      return;
+   }
    if (c->fs_alive != GSI1_NONE &&
        !(nir_intrinsic_access(intr) & ACCESS_INCLUDE_HELPERS)) {
       /* C-07(b) / V17-C1 (§16.1 rule 3): On GHCI 1.0 fragment shaders, guard
@@ -2131,6 +2165,13 @@ emit_tex(struct ctx *c, nir_tex_instr *tex)
       fail(c, "gsi1: unsupported tex op %d", tex->op);
       return;
    }
+
+   /* A fetch of a fragment program is texf.x on a GPU with CAP_LOAD_EXEC, so
+    * that the helper and killed lanes get the texel too; a coordinate outside
+    * the texture does not fault. */
+   if (f3 == GSI1_F3_TEXF && c->o->has_load_exec &&
+       c->nir->info.stage == MESA_SHADER_FRAGMENT)
+      f7 |= GSI1_TEX_F7_FETCH_X;
 
    uint32_t coord_vals[4] = { GSI1_ZERO, GSI1_ZERO, GSI1_ZERO, GSI1_ZERO };
    unsigned n_coords = 2;

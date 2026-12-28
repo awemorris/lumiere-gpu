@@ -1057,6 +1057,124 @@ test_c03_c04_c08_c09_c11_c15(void)
    }
 }
 
+/*
+ * CAP_LOAD_EXEC: with has_load_exec a fragment program's global loads that
+ * carry ACCESS_INCLUDE_HELPERS are lw.x (an 8 or 16-bit one through the
+ * word that holds it) and its texf is texf.x; without it, and in a compute
+ * program, they are the plain forms.  The values loaded are the same.
+ */
+static void
+test_load_exec(const struct nir_shader_compiler_options *nir_opts)
+{
+   /* Little endian: byte 7 is 0x44, the halfword at 10 is 0x8877. */
+   static const unsigned bit_sizes[3] = { 32, 16, 8 };
+   static const uint32_t addresses[3] = { 12u, 10u, 7u };
+   static const uint32_t values[3] = { 0xccbbaa99u, 0x8877u, 0x44u };
+
+   for (unsigned size = 0; size < 3; size++) {
+      for (unsigned cap = 0; cap < 2; cap++) {
+         nir_builder b = nir_builder_init_simple_shader(MESA_SHADER_FRAGMENT,
+                                                        nir_opts, "load_x");
+         nir_variable *v_out = nir_variable_create(b.shader, nir_var_shader_out,
+                                                   glsl_uint_type(), "col");
+         v_out->data.location = FRAG_RESULT_DATA0;
+         nir_def *val = nir_load_global(&b, 1, bit_sizes[size],
+                                        nir_imm_int(&b, addresses[size]),
+                                        .align_mul = bit_sizes[size] / 8,
+                                        .access = ACCESS_INCLUDE_HELPERS);
+         nir_store_var(&b, v_out, nir_u2u32(&b, val), 1);
+
+         struct gsi1_compile_options opts = {
+            .max_regs = 32, .is_v11 = true, .has_storage_8bit = true,
+            .has_storage_16bit = true, .has_load_exec = cap != 0,
+         };
+         TEST_CHECK(gsi1_lower_nir(b.shader, &opts));
+         struct gsi1_binary bin = {0};
+         TEST_CHECK(gsi1_compile(b.shader, &opts, &bin, NULL));
+
+         unsigned loads = 0;
+         for (unsigned i = 0; i < bin.info.instr_count; i++) {
+            uint32_t w0 = (uint32_t)bin.code[i];
+            uint32_t w1 = (uint32_t)(bin.code[i] >> 32);
+            uint32_t f3 = (w0 >> 12) & 0x7u;
+            if ((w0 & 0x7fu) != GSI1_OP_LOAD || f3 == GSI1_F3_LWC)
+               continue;
+            loads++;
+            TEST_CHECK(((w1 >> GSI1_W1_SUB_SHIFT) & 0x1fu) ==
+                       (cap ? GSI1_LD_X : 0u));
+            if (cap)
+               TEST_CHECK(f3 == GSI1_F3_LW);
+         }
+         TEST_CHECK(loads == 1);
+
+         uint32_t regs[32][128];
+         memset(regs, 0, sizeof(regs));
+         uint32_t mem[4] = { 0u, 0x44332211u, 0x88776655u, 0xccbbaa99u };
+         uint32_t exp_out[32] = {0};
+         TEST_CHECK(exec_warp(bin.code, bin.info.instr_count, 4u, 0xFu,
+                              regs, mem, NULL, 4u, exp_out, false, NULL));
+         for (unsigned l = 0; l < 4; l++)
+            TEST_CHECK(exp_out[l] == values[size]);
+         gsi1_binary_finish(&bin);
+         ralloc_free(b.shader);
+      }
+   }
+
+   /* texelFetch: texf.x in a fragment program with the capability alone. */
+   for (unsigned cap = 0; cap < 2; cap++) {
+      for (unsigned stage = 0; stage < 2; stage++) {
+         nir_builder b = nir_builder_init_simple_shader(
+            stage ? MESA_SHADER_COMPUTE : MESA_SHADER_FRAGMENT, nir_opts,
+            "texf_x");
+         nir_tex_instr *tex = nir_tex_instr_create(b.shader, 2);
+         tex->op = nir_texop_txf;
+         tex->sampler_dim = GLSL_SAMPLER_DIM_2D;
+         tex->dest_type = nir_type_float32;
+         tex->coord_components = 2;
+         tex->src[0] = nir_tex_src_for_ssa(nir_tex_src_coord,
+                                           nir_imm_ivec2(&b, 1, 2));
+         tex->src[1] = nir_tex_src_for_ssa(nir_tex_src_lod, nir_imm_int(&b, 0));
+         nir_def_init(&tex->instr, &tex->def, 4, 32);
+         nir_builder_instr_insert(&b, &tex->instr);
+         if (stage) {
+            b.shader->info.workgroup_size[0] = 1;
+            b.shader->info.workgroup_size[1] = 1;
+            b.shader->info.workgroup_size[2] = 1;
+            b.shader->info.shared_size = 16;
+            nir_store_shared(&b, nir_channel(&b, &tex->def, 0),
+                             nir_imm_int(&b, 0), .write_mask = 1);
+         } else {
+            nir_variable *v_out = nir_variable_create(
+               b.shader, nir_var_shader_out, glsl_vec4_type(), "col");
+            v_out->data.location = FRAG_RESULT_DATA0;
+            nir_store_var(&b, v_out, &tex->def, 0xf);
+         }
+
+         struct gsi1_compile_options opts = {
+            .max_regs = 32, .is_v11 = true, .has_load_exec = cap != 0,
+            .max_wg_invocations = 256,
+         };
+         TEST_CHECK(gsi1_lower_nir(b.shader, &opts));
+         struct gsi1_binary bin = {0};
+         TEST_CHECK(gsi1_compile(b.shader, &opts, &bin, NULL));
+
+         unsigned fetches = 0;
+         for (unsigned i = 0; i < bin.info.instr_count; i++) {
+            uint32_t w0 = (uint32_t)bin.code[i];
+            if ((w0 & 0x7fu) != GSI1_OP_CUSTOM1 ||
+                ((w0 >> 12) & 0x7u) != GSI1_F3_TEXF)
+               continue;
+            fetches++;
+            TEST_CHECK(((w0 >> GSI1_W0_FUNCT7_SHIFT) & GSI1_TEX_F7_FETCH_X) ==
+                       ((cap && !stage) ? GSI1_TEX_F7_FETCH_X : 0u));
+         }
+         TEST_CHECK(fetches == 1);
+         gsi1_binary_finish(&bin);
+         ralloc_free(b.shader);
+      }
+   }
+}
+
 int
 main(void)
 {
@@ -1066,6 +1184,7 @@ main(void)
    test_c01_zero_init_workgroup_mem(8, 8, 2, 1024, true, 0, 16);
    test_c02_loop_exit_live_range();
    test_c03_c04_c08_c09_c11_c15();
+   test_load_exec(gsi1_nir_options_ex(true));
    glsl_type_singleton_decref();
    printf("gsi1_compiler_test: ALL PASSED\n");
    return 0;
