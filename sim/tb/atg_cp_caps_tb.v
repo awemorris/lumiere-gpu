@@ -794,7 +794,7 @@ module atg_cp_caps_tb;
 		/* ------------------------------------------------------------- */
 		r_idx10 = 10'd18; #1;
 		check_val(r_data_v11_def[25], 1'b0, "v11_def dw18[25]");
-		check_val(r_data_v11_def[31:26], 6'd0, "v11_def dw18 hi");
+		check_val(r_data_v11_def[31:26], 6'd1, "v11_def dw18 hi");	/* LOAD_EXEC */
 		check_val(r_data_v11_opt[25], 1'b1, "v11_opt dw18[25]");
 		check_val(r_data_v11_opt ^ r_data_v11_def, 32'h02000000, "v11 dw18 diff");
 		check_val(r_data_v11_no_rx[25], 1'b0, "v11_norx dw18");
