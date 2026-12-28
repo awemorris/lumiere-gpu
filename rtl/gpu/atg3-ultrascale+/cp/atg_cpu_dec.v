@@ -144,18 +144,23 @@ module atg_cpu_dec (
 		(f3 == 3'd6) ? A_OR : A_AND;
 	assign alu_op = is_lui ? A_PASS_B : (is_auipc ? A_ADD : alu_norm);
 
-	wire fmt_u = is_lui || is_auipc;
-	wire fmt_j = is_jal_w;
-	wire fmt_b = (opc == OPC_BRANCH);
-	wire fmt_s = (opc == OPC_STORE);
+	/* Decode immediate format directly from opcode bits [6:2]. */
+	wire [4:0] op5 = inst[6:2];
+	wire fmt_u   = !op5[4] && (op5[2:0] == 3'b101);
+	wire fmt_j   = (op5 == 5'b11011);
+	wire fmt_b   = (op5 == 5'b11000);
+	wire fmt_s   = (op5 == 5'b01000);
+	wire fmt_uj  = (!op5[4] && (op5[2:0] == 3'b101)) || (op5 == 5'b11011);
+	wire fmt_sb  = (op5[3:0] == 4'b1000);
+	wire fmt_ujb = (!op5[4] && (op5[2:0] == 3'b101)) || (op5 == 5'b11011) || (op5 == 5'b11000);
 
 	assign imm = {
-		fmt_u ? inst[31:20] : {12{inst[31]}},
-		(fmt_u || fmt_j) ? inst[19:12] : {8{inst[31]}},
-		fmt_u ? 1'b0 : (fmt_j ? inst[20] : (fmt_b ? inst[7] : inst[31])),
-		fmt_u ? 6'd0 : inst[30:25],
-		fmt_u ? 4'd0 : ((fmt_s || fmt_b) ? inst[11:8] : inst[24:21]),
-		(fmt_u || fmt_j || fmt_b) ? 1'b0 : (fmt_s ? inst[7] : inst[20])
+		fmt_u   ? inst[31:20] : {12{inst[31]}},
+		fmt_uj  ? inst[19:12] : {8{inst[31]}},
+		fmt_u   ? 1'b0 : (fmt_j ? inst[20] : (fmt_b ? inst[7] : inst[31])),
+		fmt_u   ? 6'd0 : inst[30:25],
+		fmt_u   ? 4'd0 : (fmt_sb ? inst[11:8] : inst[24:21]),
+		fmt_ujb ? 1'b0 : (fmt_s ? inst[7] : inst[20])
 	};
 endmodule
 
