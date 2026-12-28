@@ -197,9 +197,10 @@ pub fn clip
     } else if !clip_poly {
         NO_POLYGON
     } else {
-        // Each plane is used when its own test failed; the guard planes also when w did.
+        // The w plane is always used and the depth planes unless depth is clamped; the guard
+        // planes when x, y or w is outside the guard band.
         let guard = !xy_ok || !w_ok;
-        let used = [!w_ok, !near_ok, !far_ok, guard, guard, guard, guard];
+        let used = [true, !depth_clamp, !depth_clamp, guard, guard, guard, guard];
         for (plane, acc) in u32:0..NUM_PLANES {
             if used[plane] && acc.count != u4:0 { cut_polygon(acc, plane as u3, port) } else { acc }
         }(whole)

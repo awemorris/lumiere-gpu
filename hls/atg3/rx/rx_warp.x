@@ -91,7 +91,7 @@ pub struct RxWarp {
     depth_offset: u32[4],
 }
 
-// One quad for the early test.  Bit and entry 4 * l + s are sample s of lane l; the depth
+// One quad for the early test, with sample shading only one sample of it.  Bit and entry 4 * l + s are sample s of lane l; the depth
 // of a sample that is not in the mask is 0.
 pub struct RxTest { x: u16, y: u16, layer: u12, front: u1, mask: u16, depth: u32[16] }
 
@@ -148,7 +148,7 @@ struct Walk<N: u32, T: u32> {
     part: u4,
     p: Part,
     cursor: Cursor,
-    alive: u4[4],  // Of the quad at the cursor, from sample 1 on.
+    covered: u4[4],  // Of the quad at the cursor, from sample 1 on.
     sample: u3,
     open: RxWarp,  // The warp that is being filled.
 }
@@ -207,22 +207,22 @@ pub fn primitive_warps<N: u32, T: u32, STEPS: u32>
         } else {
             let (x, y) = (w.cursor.x, w.cursor.y);
             let sample = w.sample as u2;
-            // The test comes once for each quad.
+            // With sample shading each sample is tested on its own, just before it is shaded.
             let first = w.sample == u3:0;
-            let mask = if first { rx_fragment::quad_masks(state, w.p, x, y) } else { w.alive };
-            let (w, alive) = if first && state.early_tests && !rx_fragment::quad_empty(mask) {
+            let covered = if first { rx_fragment::quad_masks(state, w.p, x, y) } else { w.covered };
+            let mask = rx_fragment::invocation_masks(state, covered, sample);
+            let (w, live) = if state.early_tests && !rx_fragment::quad_empty(mask) {
                 let t = test_request(state, prim, w.p, x, y, mask);
                 (append_request(w, t), unpack_masks(test_answer(rule, t)))
             } else {
                 (w, mask)
             };
-            let live = rx_fragment::invocation_masks(state, alive, sample);
             let next_sample = w.sample + u3:1;
             let quad_end = next_sample >= rx_fragment::invocations(state);
             let cursor =
                 if quad_end { rx_fragment::next_quad(config, w.p, w.cursor) } else { w.cursor };
             let sample_after = if quad_end { u3:0 } else { next_sample };
-            let w = Walk<N, T> { cursor, sample: sample_after, alive, ..w };
+            let w = Walk<N, T> { cursor, sample: sample_after, covered, ..w };
             if rx_fragment::quad_empty(live) {
                 (w, false)
             } else {
@@ -488,11 +488,13 @@ fn early_warps_test() {
         single, state, TRIANGLE, u32:0, u16:0, TestRule::DROP_ODD);
     assert_eq((odd.warp[0].header.mask, odd.warp[0].header.qbc), (u32:0xff, u32:0x99));
     assert_eq(odd.test[0].mask, u16:0x1111);
-    // With sample shading each quad is tested once and runs once for each sample.
+    // With sample shading each quad is tested and runs once for each sample.
     let shading = RxState { sample_shading: u1:1, ..state };
-    let odd = primitive_warps<u32:1, u32:2, u32:10>(
+    let odd = primitive_warps<u32:1, u32:8, u32:10>(
         FULL, shading, TRIANGLE, u32:0, u16:0, TestRule::DROP_ODD);
-    assert_eq((odd.complete, odd.test_count, odd.warp[0].quads), (u1:1, u32:2, u4:8));
+    assert_eq((odd.complete, odd.test_count, odd.warp[0].quads), (u1:1, u32:8, u4:8));
+    assert_eq((odd.test[0].mask, odd.test[3].mask), (u16:0x1111, u16:0x8888));
+    assert_eq((odd.test[4].x, odd.test[4].mask), (u16:2, u16:0x1111));
     assert_eq(odd.warp[0].header.qbc, u32:0x6969_6969);
     let none = primitive_warps<u32:1, u32:2, u32:8>(
         FULL, state, TRIANGLE, u32:0, u16:0, TestRule::DROP_ALL);

@@ -257,6 +257,8 @@ pub fn line_width_q8(state: RxState) -> u12 {
     if state.line_width[23:32] == u9:0 {
         if state.line_width < u32:256 {
             u12:256
+        } else if state.line_width >= u32:0x10000 {
+            u12:256
         } else if state.line_width > u32:4080 {
             u12:4080
         } else {
@@ -362,7 +364,10 @@ fn line_width_test() {
     assert_eq(width_of(u32:255), u12:256);
     assert_eq(width_of(u32:257), u12:257);
     assert_eq(width_of(u32:4081), u12:4080);
-    assert_eq(width_of(u32:0x7f_ffff), u12:4080);
+    assert_eq(width_of(u32:0xffff), u12:4080);
+    // Neither an integer nor a float of 1.0 or more.
+    assert_eq(width_of(u32:0x1_0000), u12:256);
+    assert_eq(width_of(u32:0x7f_ffff), u12:256);
 }
 
 #[test]

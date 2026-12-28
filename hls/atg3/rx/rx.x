@@ -41,7 +41,8 @@
 //   work of the shader unit and the render output may still go on.
 //
 // Early tests
-//   Each quad goes to the depth and stencil test before it enters a warp.  A quad without
+//   Each quad goes to the depth and stencil test before it enters a warp; with sample
+//   shading it goes once for each sample, with that sample alone.  A quad without
 //   a surviving sample is dropped; other lanes that lose all their samples stay as helper
 //   lanes.  Who changes EARLY_Z between two draws waits for the render output; the RX does
 //   not.
@@ -119,7 +120,7 @@ enum Phase : u4 {
     OUTLINE = 3,  // Clip.
     PART = 4,  // Set up one sub-triangle.
     SCAN = 5,  // One quad position.
-    TEST = 6,  // Early tests.
+    TEST = 6,  // Early tests of one quad, or of one sample of it.
     EMIT = 7,  // One quad into the warp, or none for this sample.
     SLOT = 8,
     GRANT = 9,
@@ -146,8 +147,8 @@ struct Proc {
     cursor: Cursor,  // Next quad position.
     quad_x: s32,  // The quad between SCAN and EMIT.
     quad_y: s32,
-    alive: u4[4],  // Its samples; after TEST those that passed.
-    sample: u3,  // Next sample to shade; without sample shading 0, then 1.
+    alive: u4[4],  // Its samples; TEST takes away those that fail.
+    sample: u3,  // Next sample to test and shade; without sample shading 0, then 1.
     flush: u1,  // The sub-triangle ends: LAUNCH goes on to the next one.
     open: u1,  // A warp is granted.
     quads: u4,  // Quads in it.
@@ -163,7 +164,12 @@ fn vertex_count(kind: PrimKind) -> u2 {
     }
 }
 
-fn and_masks(a: u4[4], b: u4[4]) -> u4[4] { [a[0] & b[0], a[1] & b[1], a[2] & b[2], a[3] & b[3]] }
+// `alive` after the test of the samples `tested`, of which `passed` survive.
+fn keep_passed(alive: u4[4], tested: u4[4], passed: u4[4]) -> u4[4] {
+    for (i, acc) in u32:0..u32:4 {
+        update(acc, i, alive[i] & (passed[i] | !tested[i]))
+    }(alive)
+}
 
 // Word k of the last part of the table, k = 0..6, and whether it is written.
 fn system_word(state: RxState, h: WarpHeader, offsets: u32[4], k: u3) -> (bool, RxTableWrite) {
@@ -270,10 +276,16 @@ pub proc Rx<CLIP_POLY: u1, COARSE_SCAN: u1, MSAA: u1> {
         };
         let found = scan && !rx_fragment::quad_empty(mask);
 
+        // The samples of the quad that are tested and shaded together.
+        let sample = p.sample as u2;
+        let samples_end = p.sample >= rx_fragment::invocations(state);
+        let live = rx_fragment::invocation_masks(state, p.alive, sample);
+        let shade = !samples_end && !rx_fragment::quad_empty(live);
+
         // Early tests.
-        let testing = phase == Phase::TEST;
+        let testing = phase == Phase::TEST && shade;
         let test = if testing && !p.asked {
-            rx_warp::test_request(state, p.primitive, shape, p.quad_x, p.quad_y, p.alive)
+            rx_warp::test_request(state, p.primitive, shape, p.quad_x, p.quad_y, live)
         } else {
             zero!<RxTest>()
         };
@@ -282,11 +294,9 @@ pub proc Rx<CLIP_POLY: u1, COARSE_SCAN: u1, MSAA: u1> {
             recv_if_non_blocking(tok, tested_r, testing && p.asked, u16:0);
 
         // One quad for each pass of EMIT that finds work and room.
-        let sample = p.sample as u2;
-        let samples_end = p.sample >= rx_fragment::invocations(state);
-        let live = rx_fragment::invocation_masks(state, p.alive, sample);
-        let wanted = phase == Phase::EMIT && !samples_end && !rx_fragment::quad_empty(live);
+        let wanted = phase == Phase::EMIT && shade;
         let emit = wanted && p.open && p.quads != QUADS_PER_WARP as u4;
+        let skip = (phase == Phase::EMIT || phase == Phase::TEST) && !samples_end && !shade;
         let quad = if emit {
             WarpQuad {
                 x: p.quad_x as u16,
@@ -342,11 +352,17 @@ pub proc Rx<CLIP_POLY: u1, COARSE_SCAN: u1, MSAA: u1> {
             } else {
                 Phase::PART
             },
-            Phase::TEST => if got_passed { Phase::EMIT } else { Phase::TEST },
+            Phase::TEST => if samples_end {
+                Phase::SCAN
+            } else if got_passed {
+                Phase::EMIT
+            } else {
+                Phase::TEST
+            },
             Phase::EMIT => if samples_end {
                 Phase::SCAN
-            } else if !wanted || emit {
-                Phase::EMIT
+            } else if skip || emit {
+                if state.early_tests { Phase::TEST } else { Phase::EMIT }
             } else if p.open {
                 Phase::LAUNCH
             } else {
@@ -430,13 +446,13 @@ pub proc Rx<CLIP_POLY: u1, COARSE_SCAN: u1, MSAA: u1> {
             alive: if found {
                 mask
             } else if got_passed {
-                and_masks(rx_warp::unpack_masks(passed), p.alive)
+                keep_passed(p.alive, live, rx_warp::unpack_masks(passed))
             } else {
                 p.alive
             },
             sample: if found {
                 u3:0
-            } else if phase == Phase::EMIT && (emit || !wanted) && !samples_end {
+            } else if emit || skip {
                 p.sample + u3:1
             } else {
                 p.sample
