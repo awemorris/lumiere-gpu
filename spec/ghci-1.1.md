@@ -3462,7 +3462,7 @@ registers before the warp starts):
 | Register | Contents |
 | --- | --- |
 | r0, r1, r2 | Barycentrics b0, b1, b2 at the pixel centre (or sample location if sample shading active), perspective-correct, relative to the original vertices |
-| r3 | Depth at the pixel centre (or sample location if sample shading active), with the depth bias. It may lie outside the depth range of the viewport, and outside [0, 1] unless depth clamp is enabled with 1 sample; a program that needs FragCoord.z clamps it to [0, 1] |
+| r3 | Depth at the pixel centre (or sample location if sample shading active), with the depth bias. It may lie outside the depth range of the viewport. With depth clamp and 1 sample it is limited to [0, 1], otherwise it may lie outside [0, 1] too; a program that needs FragCoord.z clamps it to [0, 1] |
 | r4, r5 | x + 0.5, y + 0.5 (FragCoord), or the sample's position if sample shading active |
 | r6 | The sample mask in: bit s = sample s covered, after the sample mask test and, with `fs_force_early_tests`, only the samples that passed the early tests (bit 0 with 1 sample); 0 in helper lanes. With sample shading, only the bit of the sample being shaded. Without `DEVICE_CAPS[31]` (`CAP_MSAA`), only bit 0 is used: `1` in a covered lane, `0` in a helper lane (bits `[31:1]` are `0`) |
 | r7, r8, r9 | With `fs_centroid` (`PSO dw15 [16]`): b0, b1, b2 at the centroid: the pixel centre when it is inside the primitive or the lane is a helper, otherwise the sample of the lowest index that r6 has. With sample shading they equal r0, r1, r2 |
@@ -3553,7 +3553,7 @@ The rules below apply to every point, line, and triangle that §8.2 forms, in th
 **Facing and culling**
 
 - A triangle is counterclockwise when its vertices `0`, `1`, `2` turn counterclockwise on the screen, `y` pointing down. A negative viewport height therefore reverses the facing.
-- A triangle of area `0` after the rounding draws nothing.
+- A triangle of area `0` after the rounding draws nothing. When a triangle was cut, facing and area may be taken from each piece; only a triangle thinner than a subpixel can then show a piece with the other facing.
 - Points and lines are always front facing and are never culled.
 
 **Coverage**
@@ -3568,7 +3568,7 @@ The rules below apply to every point, line, and triangle that §8.2 forms, in th
 **Depth**
 
 - The depth of a sample is the plane through the three vertices at the position of the sample, plus the bias.
-- **Depth bias** (triangles only): `o = m * slope + r * constant`. `m` is the larger of `|dz/dx|` and `|dz/dy|` of the plane. `r` is `2^-16` for `D16`, `2^-24` for `X8D24` and `D24S8`, and `2^(e - 23)` for `D32_SFLOAT` and `D32_SFLOAT_S8_UINT`, where `e` is the exponent of the largest `|z|` of the three window depths. A positive `depth_bias_clamp` limits `o` from above, a negative one from below, and `0` does not limit it. When one of the three values is infinite or NaN, the depth is undefined.
+- **Depth bias** (triangles only): `o = m * slope + r * constant`. `m` is the larger of `|dz/dx|` and `|dz/dy|` of the plane. `r` is `2^-16` for `D16`, `2^-24` for `X8D24` and `D24S8`, and `2^(e - 23)` for `D32_SFLOAT` and `D32_SFLOAT_S8_UINT`, where `e` is the exponent of the largest `|z|` of the three window depths. A triangle that was cut may take `m` and `e` from each piece on its own, so the bias of a `D32` format can change by a power of two from one piece to the next. A positive `depth_bias_clamp` limits `o` from above, a negative one from below, and `0` does not limit it. When one of the three values is infinite or NaN, the depth is undefined.
 - **Range**: With depth clamp, the depth that is tested and written is limited to the range between `min_depth` and `max_depth`, whichever is larger. Without depth clamp it is not limited: the bias, or a pixel center that is not covered, can move it out of `[0, 1]`. A `UNORM` attachment then takes the nearest end of `[0, 1]`, and a `D32_SFLOAT` attachment keeps the value.
 - The fragment tests use this depth unless the program exports `DEPTH`. A program that changes `r3` does not change it.
 
@@ -3576,6 +3576,7 @@ The rules below apply to every point, line, and triangle that §8.2 forms, in th
 
 - `b0`, `b1`, `b2` belong to the original vertices `0`, `1`, `2`, also after clipping. They are computed in fp32, `b2` as `(1 - b0) - b1`. Outside the primitive (helper lanes, and pixel centers that are not covered) they continue on the same plane, so they can be negative.
 - For a line, the values change only along the longer of `x` and `y`.
+- A primitive that is cut, and a line, may be drawn in pieces. No sample is covered by two of them, but a pixel on the border of two pieces runs the fragment program once for each, with the samples of that piece in `r6` (with one sample, once as a covered pixel and possibly once more as a helper). "Inside the primitive" in the centroid rule of §12.11 then means inside the piece.
 - Registers that this specification does not define for a primitive or pipeline have undefined contents.
 
 **Order**
