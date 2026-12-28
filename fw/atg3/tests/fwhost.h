@@ -91,6 +91,7 @@ void host_fault_clear(void);
 void host_dma_counts_clear(void);
 void host_set_v11_caps(int v11);
 void host_cap_set(uint32_t idx, uint32_t value);
+uint32_t host_cap_get(uint32_t idx);
 void host_set_device_caps(uint32_t caps);
 void host_set_units(uint32_t units);
 void host_set_su_caps(uint32_t su_caps);

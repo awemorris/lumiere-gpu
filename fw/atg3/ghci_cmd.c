@@ -239,6 +239,20 @@ ghci_ext_cap_feature2(void)
 	return ghci_is_v11() ? ghci_cap_word(GHCI_CAP_W_EXT_CAP_FEATURE2) : 0u;
 }
 
+/*
+ * Whether the format table lets fmt be a depth/stencil attachment
+ * (LINEAR.DEPTH_STENCIL of FMT[fmt]).  A device without a format table, which
+ * reads 0 for R8G8B8A8_UNORM, leaves the other rules to decide.
+ */
+static int
+ghci_ds_format_ok(
+	uint32_t fmt)
+{
+	if (ghci_cap_word(GHCI_CAP_W_FMT_BASE + 0x20u) == 0u)
+		return 1;
+	return (ghci_cap_word(GHCI_CAP_W_FMT_BASE + fmt) & (1u << 13)) != 0u;
+}
+
 static uint32_t
 ghci_max_viewports(void)
 {
@@ -949,6 +963,8 @@ fw_cmd_bind_pipeline_pso(
 		if ((!has_gfx && !has_cs) || (has_gfx && has_cs) ||
 		    (pso.flags >> 17) != 0u ||
 		    (pso.raster_state >> 15) != 0u || ((pso.raster_state >> 3) & 3u) == 3u ||
+		    (has_gfx && ((pso.raster_state >> 3) & 3u) != 0u &&
+		     (ghci_ext_cap_feature2() & GHCI_CAP2_FILL_MODE_NON_SOLID) == 0u) ||
 		    (pso.depth_stencil_state >> 31) != 0u ||
 		    (pso.blend_state >> 31) != 0u ||
 		    (v11 ? ((pso.compute_lds_and_flags >> 21) != 0u) : ((pso.compute_lds_and_flags >> 20) != 0u)) ||
@@ -3461,7 +3477,8 @@ fw_cmd_begin_render_pass_packet(
 		uint32_t ds_fmt = rp->depth_stencil.format;
 		uint32_t res_fmt = rp->resolve.format;
 		int ds_ok = (ds_fmt == 0u) ? 1 : (ghci_fmt_info(ds_fmt, &ds_fd) && ds_fd.is_ds &&
-			(v11 || (ds_fmt != GHCI_FMT_S8_UINT && ds_fmt != GHCI_FMT_D32_SFLOAT_S8_UINT)));
+			(v11 || (ds_fmt != GHCI_FMT_S8_UINT && ds_fmt != GHCI_FMT_D32_SFLOAT_S8_UINT)) &&
+			ghci_ds_format_ok(ds_fmt));
 		if (rp->width == 0u || rp->width > 16384u || rp->height == 0u || rp->height > 16384u ||
 		    rp->layers == 0u || rp->layers > max_layers ||
 		    (rp->layers > 1u && !has_ext) ||

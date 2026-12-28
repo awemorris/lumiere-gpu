@@ -55,6 +55,7 @@ static void test_v003_dispatch_and_barrier2(void);
 static void test_v003_dynamic_states_and_pso(void);
 static void test_v003_render_pass2_and_scoping(void);
 static void test_v003_copy_astc_indirect_query(void);
+static void test_v003_fill_mode_and_ds_formats(void);
 
 int
 main(void)
@@ -72,6 +73,7 @@ main(void)
 	test_v003_dynamic_states_and_pso();
 	test_v003_render_pass2_and_scoping();
 	test_v003_copy_astc_indirect_query();
+	test_v003_fill_mode_and_ds_formats();
 
 	if (host_failures != 0) {
 		printf("FAIL fwtest: %d failures\n", host_failures);
@@ -2317,4 +2319,153 @@ test_v003_copy_astc_indirect_query(void)
 	}
 
 	(void)test_case("v003.copy_astc_indirect_query", before);
+}
+
+/* The fault count and kind after a BIND_PIPELINE of the PSO at pso_va. */
+static int
+bind_is_invalid(uint32_t pso_va)
+{
+	uint32_t a[2] = { pso_va, 0u };
+
+	host_fault_clear();
+	host_raw(0u, v003_hdr(GHCI_CMD_BIND_PIPELINE, 3u, 0u), a, 2u);
+	return host_fault_count == 1u && host_last_fault_kind == 1u;
+}
+
+static int
+bind_is_taken(uint32_t pso_va)
+{
+	uint32_t a[2] = { pso_va, 0u };
+
+	host_fault_clear();
+	host_raw(0u, v003_hdr(GHCI_CMD_BIND_PIPELINE, 3u, 0u), a, 2u);
+	return host_fault_count == 0u;
+}
+
+/* A graphics PSO with the polygon mode (raster_state[4:3]). */
+static void
+make_polygon_pso(uint32_t pso_va, uint32_t mode)
+{
+	GhciPipelineState pso;
+
+	v003_make_gfx_pso(pso_va);
+	memcpy(&pso, &host_mem[pso_va], sizeof(pso));
+	pso.raster_state |= mode << 3;
+	memcpy(&host_mem[pso_va], &pso, sizeof(pso));
+}
+
+/*
+ * Begins and ends a 4x4 render pass with only a depth/stencil attachment of
+ * format fmt.  Returns 0 when the pass is taken and 1 when it raises
+ * INVALID_OP; -1 for anything else.
+ */
+static int
+ds_render_pass(uint32_t fmt)
+{
+	uint32_t rp_va = 0x00250000u;
+	uint32_t bpa[9] = { rp_va, 0u, 0u, (4u << 16) | 4u, 0u, 0u, 0u, 0u, 0u };
+	GhciRenderPassDesc rp;
+
+	memset(&rp, 0, sizeof(rp));
+	rp.depth_stencil.depth_stencil_va = 0x00270000u;
+	rp.depth_stencil.row_pitch_bytes = 64u;
+	rp.depth_stencil.format = (uint8_t)fmt;
+	rp.width = 4u;
+	rp.height = 4u;
+	rp.layers = 1u;
+	rp.samples = 1u;
+	memcpy(&host_mem[rp_va], &rp, sizeof(rp));
+	host_fault_clear();
+	host_raw(0u, v003_hdr(GHCI_CMD_BEGIN_RENDER_PASS, 10u, 0u), bpa, 9u);
+	if (host_fault_count == 1u && host_last_fault_kind == 1u)
+		return 1;
+	if (host_fault_count != 0u)
+		return -1;
+	host_raw(0u, v003_hdr(GHCI_CMD_END_RENDER_PASS, 1u, 0u), NULL, 0u);
+	return (host_fault_count == 0u) ? 0 : -1;
+}
+
+/*
+ * 7. The polygon modes LINE and POINT (CAP_FILL_MODE_NON_SOLID) and the
+ * depth/stencil formats of the format table
+ */
+static void
+test_v003_fill_mode_and_ds_formats(void)
+{
+	static const uint32_t formats[6] = {
+		GHCI_FMT_D16_UNORM, GHCI_FMT_X8D24_UNORM_P32, GHCI_FMT_D32_SFLOAT,
+		GHCI_FMT_S8_UINT, GHCI_FMT_D24_UNORM_S8_UINT, GHCI_FMT_D32_SFLOAT_S8_UINT
+	};
+	uint32_t pso_va = 0x00240000u;
+	uint32_t cap2;
+	uint32_t i;
+	GhciPipelineState pso;
+	int before = host_failures;
+
+	/* The bit is set: all three polygon modes are taken. */
+	v003_start_flat_simple();
+	for (i = 0u; i <= 2u; i++) {
+		make_polygon_pso(pso_va, i);
+		host_check(bind_is_taken(pso_va), "polygon mode taken with CAP_FILL_MODE_NON_SOLID");
+	}
+
+	/* The bit is clear: LINE and POINT are not, FILL is. */
+	cap2 = host_cap_get(GHCI_CAP_W_EXT_CAP_FEATURE2);
+	host_cap_set(GHCI_CAP_W_EXT_CAP_FEATURE2, cap2 & ~GHCI_CAP2_FILL_MODE_NON_SOLID);
+	make_polygon_pso(pso_va, 1u);
+	host_check(bind_is_invalid(pso_va), "LINE without CAP_FILL_MODE_NON_SOLID -> INVALID_OP");
+	make_polygon_pso(pso_va, 2u);
+	host_check(bind_is_invalid(pso_va), "POINT without CAP_FILL_MODE_NON_SOLID -> INVALID_OP");
+	make_polygon_pso(pso_va, 0u);
+	host_check(bind_is_taken(pso_va), "FILL without CAP_FILL_MODE_NON_SOLID");
+
+	/* A compute pipeline does not rasterize. */
+	memset(&pso, 0, sizeof(pso));
+	pso.cs_code_va = 0x00221000ull;
+	pso.shader_resource_limits = (16u << 16);
+	pso.compute_local_size = (32u << 0) | (1u << 10) | (1u << 20);
+	pso.raster_state = (1u << 3);
+	memcpy(&host_mem[pso_va], &pso, sizeof(pso));
+	host_check(bind_is_taken(pso_va), "compute PSO ignores the polygon mode");
+
+	/* A GHCI 1.0 device reads Word 18 as 0. */
+	host_set_v11_caps(0);
+	make_polygon_pso(pso_va, 1u);
+	host_check(bind_is_invalid(pso_va), "LINE on GHCI_MINOR==0 -> INVALID_OP");
+	make_polygon_pso(pso_va, 0u);
+	host_check(bind_is_taken(pso_va), "FILL on GHCI_MINOR==0");
+
+	/* Every depth/stencil format whose LINEAR.DEPTH_STENCIL is set. */
+	v003_start_flat_simple();
+	for (i = 0u; i < 6u; i++)
+		host_check(ds_render_pass(formats[i]) == 0, "render pass of a supported ds format");
+
+	/* A format whose word is 0 is refused; the others stay. */
+	for (i = 0u; i < 6u; i++) {
+		v003_start_flat_simple();
+		host_cap_set(GHCI_CAP_W_FMT_BASE + formats[i], 0u);
+		host_check(ds_render_pass(formats[i]) == 1, "render pass of an unsupported ds format -> INVALID_OP");
+		host_check(ds_render_pass(formats[(i + 1u) % 6u]) == 0, "render pass of another ds format");
+	}
+
+	/* OPTIMAL.DEPTH_STENCIL alone does not: attachments are linear. */
+	v003_start_flat_simple();
+	host_cap_set(GHCI_CAP_W_FMT_BASE + GHCI_FMT_D24_UNORM_S8_UINT, (1u << 4));
+	host_check(ds_render_pass(GHCI_FMT_D24_UNORM_S8_UINT) == 1,
+		   "render pass without LINEAR.DEPTH_STENCIL -> INVALID_OP");
+
+	/* A device without a format table takes the formats of its version. */
+	v003_start_flat_simple();
+	host_cap_set(GHCI_CAP_W_FMT_BASE + 0x20u, 0u);
+	for (i = 0u; i < 6u; i++) {
+		host_cap_set(GHCI_CAP_W_FMT_BASE + formats[i], 0u);
+		host_check(ds_render_pass(formats[i]) == 0, "render pass with no format table");
+	}
+	v003_start_flat_simple();
+	host_set_v11_caps(0);
+	host_check(ds_render_pass(GHCI_FMT_D24_UNORM_S8_UINT) == 0, "D24S8 on GHCI_MINOR==0");
+	host_check(ds_render_pass(GHCI_FMT_S8_UINT) == 1, "S8 on GHCI_MINOR==0 -> INVALID_OP");
+	host_check(ds_render_pass(GHCI_FMT_D32_SFLOAT_S8_UINT) == 1, "D32S8 on GHCI_MINOR==0 -> INVALID_OP");
+
+	(void)test_case("v003.fill_mode_ds_formats", before);
 }
