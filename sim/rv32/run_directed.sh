@@ -3,9 +3,9 @@
 # Copyright (C) 2026 Awe Morris
 # SPDX-License-Identifier: Zlib
 #
-# Builds and runs the bubble count and directed sequence suite under
-# directed sequences) verifier on real atg_cpu + atg_cp_state + atg_cp_caps +
-# atg_cp_prot with -DSYNTH_KINTEX_ULTRASCALE.
+# Builds and runs the bubble count and directed sequence verifier on
+# atg_cpu + atg_cp_state + atg_cp_caps + atg_cp_prot with
+# -DSYNTH_KINTEX_ULTRASCALE.
 # Optional overrides for mutation checks:
 #   OUT_DIR=...  CORE_SRC=...  WIN_SRC=...  ALU_SRC=...
 set -eu
