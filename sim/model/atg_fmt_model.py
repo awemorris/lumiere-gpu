@@ -93,7 +93,7 @@ import fmt.fmt_caps;
 
 fn cmp_mask(a: u32, b: u32) -> u8 {
     for (i, acc) in u32:0..u32:8 {
-        let r = fmt_depth::compare_f32((i as u3) as fmt_depth::CompareOp, a, b);
+        let r = fmt_depth::compare_depth(u8:0x72, (i as u3) as fmt_depth::CompareOp, a, b as uN[128]);
         acc | ((r as u8) << i)
     }(u8:0)
 }

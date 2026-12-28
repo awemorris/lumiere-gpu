@@ -101,8 +101,7 @@ fn choose(op: CompareOp, less: bool, equal: bool, greater: bool) -> bool {
 }
 
 // `a op b` for two binary32 values.  With a NaN all comparisons are false but
-// NEQUAL; ALWAYS stays true.  -0 equals +0, and denormals keep their value
-// (section 8.5.3, "Depth test").
+// NEQUAL; ALWAYS stays true.  -0 equals +0 (section 8.5.3, "Depth test").
 pub fn compare_f32(op: CompareOp, a: u32, b: u32) -> bool {
     let unordered = is_nan(a) || is_nan(b);
     let less = !unordered && f32_less(a, b);
@@ -120,6 +119,9 @@ pub fn compare_stencil(format: u8, op: CompareOp, reference: u8, compare_mask: u
     compare_uint(op, (reference & compare_mask) as u32, (stored & compare_mask) as u32)
 }
 
+// The depth test compares denormals as 0 (atg3.md section 5.7, "Precision").
+fn flush(x: u32) -> u32 { if x[23:31] == u8:0 { x & u32:0x80000000 } else { x } }
+
 // `reference op stored`: the depth test with the depth of a fragment as the
 // reference, and the depth comparison of a texture instruction with Dref.  The
 // reference is converted to the type of the format first.
@@ -127,7 +129,7 @@ pub fn compare_depth(format: u8, op: CompareOp, reference: u32, pixel: uN[128]) 
     let info = fmt_table::format_info(format);
     let a = encode_depth(format, reference);
     let b = depth_code(format, pixel);
-    if info.depth.kind == Kind::SFLOAT { compare_f32(op, a, b) } else { compare_uint(op, a, b) }
+    if info.depth.kind == Kind::SFLOAT { compare_f32(op, flush(a), flush(b)) } else { compare_uint(op, a, b) }
 }
 
 // The depth bounds test: min <= stored <= max, with the stored depth converted
@@ -266,7 +268,7 @@ fn compare_f32_test() {
     assert_eq(all_ops(NEG | ONE, NEG | HALF), IS_LESS);
     assert_eq(all_ops(NEG | HALF, NEG | ONE), IS_GREATER);
     assert_eq(all_ops(NEG | ONE, ONE), IS_LESS);
-    // Denormals are not zeros.
+    // The bare comparison tells denormals from zeros.
     assert_eq(all_ops(u32:0, u32:1), IS_LESS);
     assert_eq(all_ops(NEG | u32:1, NEG), IS_LESS);
     assert_eq(all_ops(u32:2, u32:1), IS_GREATER);
@@ -283,6 +285,9 @@ fn compare_depth_test() {
     let le = CompareOp::LEQUAL;
     let lt = CompareOp::LESS;
     let eq = CompareOp::EQUAL;
+    // A denormal compares as 0.
+    assert_eq(compare_depth(u8:0x72, eq, u32:0, uN[128]:1), true);
+    assert_eq(compare_depth(u8:0x72, lt, u32:0, uN[128]:0x00800000), true);
     // The reference is rounded to the grid first, so a value near a code is
     // equal to it.
     assert_eq(compare_depth(u8:0x70, eq, HALF, uN[128]:0x8000), true);
