@@ -6,9 +6,9 @@
  */
 
 /*
- * atg_rx_fadd: optimized fp32 adder / subtractor for RX pipeline (LAT = 0 or 4).
+ * atg_rx_fadd: optimized fp32 adder / subtractor for RX pipeline (LAT = 0, 4, or 5).
  * Dual-path normalisation & rounding architecture compliant with ASIC 5nm 1.5 GHz
- * timing and primitive limits (LAT = 4).
+ * timing and primitive limits (LAT = 4 or 5).
  */
 
 `timescale 1ns / 1ps
@@ -2013,10 +2013,37 @@ module atg_rx_fadd_asic_dual_core #(
 				r_or_b   <= o_r_comb;
 			end
 
-			assign o_valid   = r_ovalid;
-			assign o_valid_v = r_ovalid_v;
-			assign o_r       = r_or;
-			assign o_r_b     = r_or_b;
+			if (LAT == 5) begin : g_lat5_out
+				reg r_ovalid5;
+				reg [79:0] r_ovalid_v5;
+				(* extract_reset = "no" *) reg [31:0] r_or5;
+				(* extract_reset = "no" *) reg [31:0] r_or_b5;
+
+				always @(posedge clk or negedge rst_n) begin
+					if (!rst_n) begin
+						r_ovalid5   <= 1'b0;
+						r_ovalid_v5 <= 80'd0;
+					end else begin
+						r_ovalid5   <= r_ovalid;
+						r_ovalid_v5 <= r_ovalid_v;
+					end
+				end
+
+				always @(posedge clk) begin
+					r_or5   <= r_or;
+					r_or_b5 <= r_or_b;
+				end
+
+				assign o_valid   = r_ovalid5;
+				assign o_valid_v = r_ovalid_v5;
+				assign o_r       = r_or5;
+				assign o_r_b     = r_or_b5;
+			end else begin : g_lat4_out
+				assign o_valid   = r_ovalid;
+				assign o_valid_v = r_ovalid_v;
+				assign o_r       = r_or;
+				assign o_r_b     = r_or_b;
+			end
 
 			wire unused_lat4 = &{1'b0, unused_bits};
 		end
@@ -2342,22 +2369,31 @@ module atg_rx_fadd_ku_core #(
 		lza_1h_m0[10] | lza_1h_m0[8]  | lza_1h_m0[6]  | lza_1h_m0[4]  |
 		lza_1h_m0[2]  | lza_1h_m0[0]  | ~lza_any
 	};
-	wire [26:0] nl_est;
-	am_shift #(.W(27), .SW(5), .DIR(2)) u_nl (.a(sum[26:0]), .amt(lz_in), .left(1'b1), .arith(1'b0), .y(nl_est));
-	wire [26:0] nl = (sub2 && !nl_est[26]) ? {nl_est[25:0], 1'b0} : nl_est;
-	wire [4:0] lz = (!sub2 || sum[27]) ? 5'd0 : (nl_est[26] ? lz_est : lz_est_p1_e);
-	wire [26:0] n_comb = sum[27] ? {sum[27:2], sum[1] | sum[0]} : nl;
 	wire sz_comb = sub2 && (px2 == py2);
 
-	wire v3_w = rst_n && v2;
-	wire sp3_w = sp2;
-	wire [31:0] spv3_w = spv2;
-	wire sx3_w = sx2;
+	wire v2a;
+	wire sp2a, sx2a, sub2a, sz2a;
+	wire [31:0] spv2a;
+	wire [7:0] ex2a;
+	wire [27:0] sum2a;
+	wire [4:0] lz_in2a, lz_p1_2a;
+
+	/* Stage 3b (LAT == 5) or Stage 3 tail (LAT == 4): normalise shift. */
+	wire [26:0] nl_est;
+	am_shift #(.W(27), .SW(5), .DIR(2)) u_nl (.a(sum2a[26:0]), .amt(lz_in2a), .left(1'b1), .arith(1'b0), .y(nl_est));
+	wire [26:0] nl = (sub2a && !nl_est[26]) ? {nl_est[25:0], 1'b0} : nl_est;
+	wire [4:0] lz = (!sub2a || sum2a[27]) ? 5'd0 : (nl_est[26] ? lz_in2a : lz_p1_2a);
+	wire [26:0] n_comb = sum2a[27] ? {sum2a[27:2], sum2a[1] | sum2a[0]} : nl;
+
+	wire v3_w = rst_n && v2a;
+	wire sp3_w = sp2a;
+	wire [31:0] spv3_w = spv2a;
+	wire sx3_w = sx2a;
 	wire [26:0] n3_w = n_comb;
-	wire [7:0] ex3_w = ex2;
-	wire sum27_3_w = sum[27];
+	wire [7:0] ex3_w = ex2a;
+	wire sum27_3_w = sum2a[27];
 	wire [4:0] lz3_w = lz;
-	wire sz3_w = sz_comb;
+	wire sz3_w = sz2a;
 
 	wire v3;
 	wire sp3, sx3, sz3, sum27_3;
@@ -2410,7 +2446,18 @@ module atg_rx_fadd_ku_core #(
 			assign px2 = px2_w;
 			assign py2 = py2_w;
 
-			assign v3 = v2;
+			assign v2a = v2;
+			assign sp2a = sp2;
+			assign spv2a = spv2;
+			assign sx2a = sx2;
+			assign sub2a = sub2;
+			assign ex2a = ex2;
+			assign sum2a = sum;
+			assign lz_in2a = lz_in;
+			assign lz_p1_2a = lz_est_p1_e;
+			assign sz2a = sz_comb;
+
+			assign v3 = v2a;
 			assign sp3 = sp3_w;
 			assign spv3 = spv3_w;
 			assign sx3 = sx3_w;
@@ -2491,6 +2538,56 @@ module atg_rx_fadd_ku_core #(
 			assign px2  = r_px2;
 			assign py2  = r_py2;
 
+			if (LAT == 5) begin : g_s3_cut
+				reg r_v2a;
+				reg r_sp2a, r_sx2a, r_sub2a, r_sz2a;
+				reg [31:0] r_spv2a;
+				reg [7:0] r_ex2a;
+				reg [27:0] r_sum2a;
+				reg [4:0] r_lz_in2a, r_lz_p1_2a;
+
+				always @(posedge clk or negedge rst_n) begin
+					if (!rst_n)
+						r_v2a <= 1'b0;
+					else
+						r_v2a <= v2;
+				end
+
+				always @(posedge clk) begin
+					r_sp2a     <= sp2;
+					r_spv2a    <= spv2;
+					r_sx2a     <= sx2;
+					r_sub2a    <= sub2;
+					r_ex2a     <= ex2;
+					r_sum2a    <= sum;
+					r_lz_in2a  <= lz_in;
+					r_lz_p1_2a <= lz_est_p1_e;
+					r_sz2a     <= sz_comb;
+				end
+
+				assign v2a      = r_v2a;
+				assign sp2a     = r_sp2a;
+				assign spv2a    = r_spv2a;
+				assign sx2a     = r_sx2a;
+				assign sub2a    = r_sub2a;
+				assign ex2a     = r_ex2a;
+				assign sum2a    = r_sum2a;
+				assign lz_in2a  = r_lz_in2a;
+				assign lz_p1_2a = r_lz_p1_2a;
+				assign sz2a     = r_sz2a;
+			end else begin : g_s3_thru
+				assign v2a      = v2;
+				assign sp2a     = sp2;
+				assign spv2a    = spv2;
+				assign sx2a     = sx2;
+				assign sub2a    = sub2;
+				assign ex2a     = ex2;
+				assign sum2a    = sum;
+				assign lz_in2a  = lz_in;
+				assign lz_p1_2a = lz_est_p1_e;
+				assign sz2a     = sz_comb;
+			end
+
 			reg r_v3;
 			reg r_sp3, r_sx3, r_sz3, r_sum27_3;
 			reg [31:0] r_spv3;
@@ -2502,7 +2599,7 @@ module atg_rx_fadd_ku_core #(
 				if (!rst_n)
 					r_v3 <= 1'b0;
 				else
-					r_v3 <= v2;
+					r_v3 <= v2a;
 			end
 
 			always @(posedge clk) begin

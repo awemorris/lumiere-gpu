@@ -405,8 +405,11 @@ module atg_rx_bary #(
 		(st == S_BC && c == 6'd5) ||
 		((ENABLE_MSAA != 0) && (st == S_DZ) && (c == 6'd6));
 	wire fa2_v_nxt =
-		(st == S_PL && (c == 6'd11 || c == 6'd13 || c == 6'd15 || c == 6'd17)) ||
-		(st == S_BC && c == 6'd10);
+		(st == S_PL && (c == 6'd13 || c == 6'd14 || c == 6'd16 || c == 6'd18)) ||
+		(st == S_BC && c == 6'd11);
+	wire fa_use_fa1r =
+		(st == S_PL && (c == 6'd14 || c == 6'd16 || c == 6'd18)) ||
+		(st == S_BC && c == 6'd11);
 	wire fa_v_nxt = fa1_v_nxt || fa2_v_nxt;
 	wire is_bc_raw = (st == S_BC);
 	wire [1:0] is_bc_mid;
@@ -441,23 +444,24 @@ module atg_rx_bary #(
 			(is_pl_u ? (c[0] ? r_fj_w[gl] : r_fi_w[gl]) : (is_bc_raw ? rw[gl] : (c[0] ? sdy_c : sdx_c))) :
 			(is_bc_raw ? rw[gl] : (c[0] ? r_fj_w[gl] : r_fi_w[gl]));
 		wire [31:0] fa1_a_u = is_bc_raw ? ONE : r_t1_curr[gl];
-		wire [31:0] fa2b_plc_u = c[2] ? (c[1] ? pl_c[2] : pl_c[1]) : (c[1] ? pl_c[0] : pl_c[3]);
+		wire [31:0] fa2b_plc_u = c[2] ? (c[1] ? pl_c[1] : pl_c[0]) : (c[1] ? pl_c[3] : pl_c[2]);
 		wire [31:0] fa2b_nxt_u = is_bc_raw ? b1[gl] : fa2b_plc_u;
-		wire [31:0] fa_a_u = fa2_v_nxt ? fa1_r[gl] : fa1_a_u;
+		wire [31:0] fa_a_u = fa_use_fa1r ? fa1_r[gl] : fa1_a_u;
 		wire [31:0] fa_b_u = fa2_v_nxt ? fa2b_nxt_u : fm_r[gl];
 
-		wire we_t1_u = !rst_sync && ((is_pl_u && (c == 6'd5 || c == 6'd7 || c == 6'd9 || c == 6'd11)) || ((ENABLE_MSAA != 0) && (st == S_DZ) && (c == 6'd5)));
+		wire we_t1_fa_u = is_pl_u && (c == 6'd12);
+		wire we_t1_u = !rst_sync && ((is_pl_u && (c == 6'd5 || c == 6'd7 || c == 6'd9 || c == 6'd11 || c == 6'd12)) || ((ENABLE_MSAA != 0) && (st == S_DZ) && (c == 6'd5)));
 		wire we_rw_u = !rst_sync && (st == S_DIV) && fd_done[0];
 		wire we_b0_u = !rst_sync && (st == S_BC) && (c == 6'd5);
 		wire we_b1_u = !rst_sync && (st == S_BC) && (c == 6'd6);
-		wire we_b2_u = !rst_sync && (st == S_BC) && (c == 6'd15);
+		wire we_b2_u = !rst_sync && (st == S_BC) && (c == 6'd17);
 
 		always @(posedge clk) begin
 			r_fm_a[gl]  <= fm_a_u;
 			r_fm_b[gl]  <= fm_b_u;
 			r_fa1_a[gl] <= ((gl == 0) && i_ext_fa_v) ? i_ext_fa_a : fa_a_u;
 			r_fa1_b[gl] <= ((gl == 0) && i_ext_fa_v) ? i_ext_fa_b : fa_b_u;
-			if (we_t1_u)   r_t1_curr[gl] <= fm_r[gl];
+			if (we_t1_u)   r_t1_curr[gl] <= we_t1_fa_u ? fa1_r[gl] : fm_r[gl];
 			if (we_rw_u)   rw[gl]        <= fd_r[gl];
 			if (we_b0_u)   b0[gl]        <= fm_r[gl];
 			if (we_b1_u)   b1[gl]        <= fm_r[gl];
@@ -466,7 +470,7 @@ module atg_rx_bary #(
 
 		if (ENABLE_MSAA != 0) begin : g_ds_u
 			(* extract_reset = "no" *) reg [31:0] ds_lane;
-			wire we_ds_u = !rst_sync && (st == S_DZ) && (c == 6'd11);
+			wire we_ds_u = !rst_sync && (st == S_DZ) && (c == 6'd12);
 			always @(posedge clk) begin
 				if (we_ds_u) ds_lane <= ds_nxt;
 			end
@@ -476,7 +480,7 @@ module atg_rx_bary #(
 		end
 
 		for (gp = 0; gp < 4; gp = gp + 1) begin : g_v_plane
-			localparam [5:0] V_CYC = 6'd16 + 2 * gp;
+			localparam [5:0] V_CYC = (gp == 0) ? 6'd19 : (gp == 1) ? 6'd20 : (gp == 2) ? 6'd22 : 6'd24;
 			always @(posedge clk) begin
 				if (!rst_sync && is_pl_u && (c == V_CYC))
 					v[gp][gl] <= fa1_r[gl];
@@ -566,19 +570,20 @@ module atg_rx_bary #(
 			} : (is_bc_fmb ? rw[gl][16 * gh +: 16] : (c0_fma ? r_fj_w[gl][16 * gh +: 16] : r_fi_w[gl][16 * gh +: 16]));
 			wire [15:0] fa1_a_s = is_bc_fa1 ? ONE[16 * gh +: 16] : r_t1_curr[gl][16 * gh +: 16];
 			wire [15:0] fa2b_plc_s = c[2] ?
-				(c[1] ? pl_c[2][16 * gh +: 16] : pl_c[1][16 * gh +: 16]) :
-				(c[1] ? pl_c[0][16 * gh +: 16] : pl_c[3][16 * gh +: 16]);
+				(c[1] ? pl_c[1][16 * gh +: 16] : pl_c[0][16 * gh +: 16]) :
+				(c[1] ? pl_c[3][16 * gh +: 16] : pl_c[2][16 * gh +: 16]);
 			wire [15:0] fa2b_nxt_s = is_bc_fa1 ? b1[gl][16 * gh +: 16] : fa2b_plc_s;
-			wire [15:0] fa_a_s = fa2_v_nxt ? fa1_r[gl][16 * gh +: 16] : fa1_a_s;
+			wire [15:0] fa_a_s = fa_use_fa1r ? fa1_r[gl][16 * gh +: 16] : fa1_a_s;
 			wire [15:0] fa_b_s = fa2_v_nxt ? fa2b_nxt_s : fm_r[gl][16 * gh +: 16];
 
+			wire we_t1_fa_s = is_pl_v && (c == 6'd12);
 			wire we_t1_raw = nr_h && (
-				(is_pl_v && (c == 6'd5 || c == 6'd7 || c == 6'd9 || c == 6'd11)) ||
+				(is_pl_v && (c == 6'd5 || c == 6'd7 || c == 6'd9 || c == 6'd11 || c == 6'd12)) ||
 				((ENABLE_MSAA != 0) && (st == S_DZ) && (c == 6'd5)));
 			wire we_rw_raw = nr_h && (st == S_DIV) && fd_done[0];
 			wire we_b0_raw = nr_h && (st == S_BC) && (c == 6'd5);
 			wire we_b1_raw = nr_h && (st == S_BC) && (c == 6'd6);
-			wire we_b2_raw = nr_h && (st == S_BC) && (c == 6'd15);
+			wire we_b2_raw = nr_h && (st == S_BC) && (c == 6'd17);
 			wire we_t1_s, we_rw_s, we_b0_s, we_b1_s, we_b2_s;
 `ifdef SYNTH_KINTEX7
 			LUT1 #(.INIT(2'h2)) u_wt1   (.I0(we_t1_raw),   .O(we_t1_s));
@@ -605,7 +610,7 @@ module atg_rx_bary #(
 				r_fm_b[gl][16 * gh +: 16]  <= fm_b_s;
 				r_fa1_a[gl][16 * gh +: 16] <= ((gl == 0) && i_ext_fa_v) ? i_ext_fa_a[16 * gh +: 16] : fa_a_s;
 				r_fa1_b[gl][16 * gh +: 16] <= ((gl == 0) && i_ext_fa_v) ? i_ext_fa_b[16 * gh +: 16] : fa_b_s;
-				if (we_t1_s)   r_t1_curr[gl][16 * gh +: 16] <= fm_r[gl][16 * gh +: 16];
+				if (we_t1_s)   r_t1_curr[gl][16 * gh +: 16] <= we_t1_fa_s ? fa1_r[gl][16 * gh +: 16] : fm_r[gl][16 * gh +: 16];
 				if (we_rw_s)   rw[gl][16 * gh +: 16]        <= fd_r[gl][16 * gh +: 16];
 				if (we_b0_s)   b0[gl][16 * gh +: 16]        <= fm_r[gl][16 * gh +: 16];
 				if (we_b1_s)   b1[gl][16 * gh +: 16]        <= fm_r[gl][16 * gh +: 16];
@@ -614,7 +619,7 @@ module atg_rx_bary #(
 
 			if (ENABLE_MSAA != 0) begin : g_ds_s
 				(* extract_reset = "no" *) reg [15:0] ds_half;
-				wire we_ds_raw = nr_h && (st == S_DZ) && (c == 6'd11);
+				wire we_ds_raw = nr_h && (st == S_DZ) && (c == 6'd12);
 				wire we_ds_s;
 `ifdef SYNTH_KINTEX7
 				LUT1 #(.INIT(2'h2)) u_wds (.I0(we_ds_raw), .O(we_ds_s));
@@ -630,7 +635,7 @@ module atg_rx_bary #(
 			end
 
 			for (gp = 0; gp < 4; gp = gp + 1) begin : g_v_plane
-				localparam [5:0] V_CYC = 6'd16 + 2 * gp;
+				localparam [5:0] V_CYC = (gp == 0) ? 6'd19 : (gp == 1) ? 6'd20 : (gp == 2) ? 6'd22 : 6'd24;
 				wire we_v_raw = nr_h && is_pl_v && (c == V_CYC);
 				wire we_v_s;
 `ifdef SYNTH_KINTEX7
@@ -666,7 +671,7 @@ module atg_rx_bary #(
 			.o_valid(fm_o[gl]), .o_r(fm_r[gl])
 		);
 
-		atg_rx_fadd #(.LAT(4)) u_fadd1 (
+		atg_rx_fadd #(.LAT(5)) u_fadd1 (
 			.clk(clk), .rst_n(rst_n),
 			.i_valid(r_fa1_v[gl]), .i_a(r_fa1_a[gl]), .i_b(r_fa1_b[gl]),
 			.i_sub(r_fa1_sub[gl]), .o_valid(fa1_o[gl]), .o_r(fa1_r[gl])
@@ -698,17 +703,17 @@ module atg_rx_bary #(
 	assign o_ext_fa_r = fa1_r[0];
 
 `ifndef SYNTHESIS
-	reg [4:0] bary_fa1_pipe;
+	reg [5:0] bary_fa1_pipe;
 	always @(posedge clk or posedge rst_sync) begin
 		if (rst_sync) begin
-			bary_fa1_pipe <= 5'd0;
+			bary_fa1_pipe <= 6'd0;
 		end else begin
-			bary_fa1_pipe <= {bary_fa1_pipe[3:0], fa_v_nxt};
-			if (i_ext_fa_v && (busy || (bary_fa1_pipe != 5'd0))) begin
+			bary_fa1_pipe <= {bary_fa1_pipe[4:0], fa_v_nxt};
+			if (i_ext_fa_v && (busy || (bary_fa1_pipe != 6'd0))) begin
 				$display("FAIL atg_rx_bary: ext fadd req while busy=%b pipe=%b", busy, bary_fa1_pipe);
 				$fatal(1);
 			end
-			if (o_done && (bary_fa1_pipe != 5'd0)) begin
+			if (o_done && (bary_fa1_pipe != 6'd0)) begin
 				$display("FAIL atg_rx_bary: fadd1 pipe non-empty on o_done pipe=%b", bary_fa1_pipe);
 				$fatal(1);
 			end
@@ -757,7 +762,7 @@ module atg_rx_bary #(
 
 			S_PL: begin
 				c <= c1;
-				if (c == 6'd22) begin
+				if (c == 6'd24) begin
 					div_start <= 1'b1;
 					c <= 6'd0;
 					st <= S_DIV;
@@ -774,7 +779,7 @@ module atg_rx_bary #(
 
 			S_BC: begin
 				c <= c1;
-				if (c == 6'd15) begin
+				if (c == 6'd17) begin
 					o_done <= 1'b1;
 					st <= S_IDLE;
 				end
@@ -783,7 +788,7 @@ module atg_rx_bary #(
 			S_DZ: begin
 				if (ENABLE_MSAA != 0) begin
 					c <= c1;
-					if (c == 6'd11) begin
+					if (c == 6'd12) begin
 						o_done <= 1'b1;
 						st <= S_IDLE;
 					end
