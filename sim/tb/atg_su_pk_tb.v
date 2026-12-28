@@ -8,7 +8,8 @@
 /*
  * atg_su_pk_tb: atg_su_pk (NPHYS 8) with PACKED = 1 and PACKED = 0 against
  * the vectors of the reference model gsi1fp --pk-vec (sim/tb/su/pk_vec.hex: op, rm,
- * hsel, sub, sat, a, b, c and the exact model's result).  One vector per
+ * hsel, sub, sat, a, b, c and the exact model's result; rm is any value and
+ * the result is rounded to nearest even).  One vector per
  * group in every lane, a random EXEC mask; the result SHORT_LAT cycles
  * later with rd and the mask.
  *   pack:  packh/unpackh/swaph on both units;
@@ -17,7 +18,8 @@
  *          (the fp16 operations on the FPU, two cycles a group: the
  *          vectors wait for x_ready), the results from either s_* port,
  *          then ffma2 cases that a fp32 result rounded to nearest would
- *          round twice wrongly (the fp32 rounding is to odd).
+ *          round twice wrongly (the fp32 rounding is to odd) and one
+ *          whose result differs under rounding up, with rm 1 to 3.
  * The PACKED unit and the PK_SHARED pair are also built with NPHYS 4 (the
  * KC705's, GRP_W 3) on the low 4 lanes of the same inputs; their outputs
  * must equal those lanes of the NPHYS 8 units every cycle (nphys4).
@@ -33,7 +35,7 @@ module atg_su_pk_tb;
 	localparam DW = NPHYS * 32;
 	localparam LAT = 6;
 	localparam NV = 4000;
-	localparam ND = 6;	/* the ffma2 double-rounding cases: a, b, c, the result */
+	localparam ND = 7;	/* the directed ffma2 cases: a, b, c, the result */
 	reg [63:0] dvec [0:ND-1];
 	initial begin
 		dvec[0] = 64'h104b_3d63_1fb4_2037;
@@ -42,6 +44,7 @@ module atg_su_pk_tb;
 		dvec[3] = 64'h0e31_336e_a0e7_a0db;
 		dvec[4] = 64'h6600_479e_0969_71b7;
 		dvec[5] = 64'hf3e8_332b_9ffb_eb15;
+		dvec[6] = 64'h3c01_3c01_0000_3c02;	/* 3c03 if rounded up */
 	end
 
 	reg clk = 1'b0;
@@ -198,7 +201,7 @@ module atg_su_pk_tb;
 			@(negedge clk);
 			xs_uop[ATG_UOP_RD +: 7] = is % 63;
 			xs_uop[ATG_UOP_OP +: 8] = ATG_PK_FFMA2;
-			xs_uop[ATG_UOP_RM +: 3] = 3'd0;
+			xs_uop[ATG_UOP_RM +: 3] = 1 + (is % 3);
 			xs_uop[ATG_UOP_HSEL +: 2] = 2'd0;
 			xs_uop[ATG_UOP_SUB +: 5] = 5'd0;
 			xs_uop[ATG_UOP_MOD + 6] = 1'b0;

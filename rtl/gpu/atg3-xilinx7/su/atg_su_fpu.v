@@ -29,10 +29,11 @@
  * kept then) in the next, in which x_ready is 0 (atg_su_pk's x_ready is 0
  * in that cycle too, and no FPU or PK group is taken).  The result is the
  * same, SHORT_LAT cycles after x_valid: the operands to fp32 (exact,
- * flushed, am_fp_h2f), fma rounded to odd (rm 5, 6 for RDN's zero
- * sign; am_fp_rnd), the result to fp16 under rm with am_fp_hrnd
- * (one rounding of the exact result), min, max and the compares exact;
- * then hsel and sat as in atg_su_pk.
+ * flushed, am_fp_h2f), fma rounded to odd (am_fp_rnd's rm 5), the
+ * result to fp16 to nearest even with am_fp_hrnd (one rounding of the
+ * exact result; the packed operations have no rounding operand, the
+ * uop's rm is not used), min, max and the compares exact; then hsel
+ * and sat as in atg_su_pk.
  */
 
 `timescale 1ns / 1ps
@@ -115,7 +116,6 @@ wire rst_p = !rst_n;
 	wire [1:0] hsel = x_uop[ATG_UOP_HSEL +: 2];
 	/* The high halves' operation and operands, kept for the busy cycle. */
 	reg [3:0] k_op;
-	reg [2:0] k_rm;
 	reg [1:0] k_hs;
 	reg k_sat;
 reg [NPHYS*16-1:0] k_a, k_b, k_c;
@@ -164,7 +164,7 @@ wire [DW-1:0] s_data_lat6;
 		wire [31:0] la = pk ? fa : x_a[gl*32 +: 32];
 		wire [31:0] lb = pk ? fb : x_b[gl*32 +: 32];
 		wire [31:0] lc = pk ? fc : x_c[gl*32 +: 32];
-		wire [2:0] lr = pk ? ((busy ? k_rm : rm) == 3'd2 ? 3'd6 : 3'd5) : rm;
+		wire [2:0] lr = pk ? 3'd5 : rm;
 			am_fpu_core #(.LAT(4)) u_core (
 				.clk(clk),
 				.rst_n(rst_n),
@@ -259,11 +259,9 @@ wire [DW-1:0] s_data_lat6;
 		reg [1:0] s1_hsel, s2_hsel, s3_hsel, s4_hsel;
 		reg s1_sat, s2_sat, s3_sat, s4_sat;
 		reg [3:0] s1_pop, s2_pop, s3_pop, s4_pop;
-		reg [2:0] s1_rm, s2_rm, s3_rm, s4_rm;
 		reg [NPHYS*16-1:0] s1_xa, s2_xa, s3_xa, s4_xa;
 		reg s1_busy, s2_busy, s3_busy, s4_busy;
 		reg [3:0] s1_k_op, s2_k_op, s3_k_op, s4_k_op, s5_k_op;
-		reg [2:0] s1_k_rm, s2_k_rm, s3_k_rm, s4_k_rm, s5_k_rm;
 		reg [1:0] s1_k_hs, s2_k_hs, s3_k_hs, s4_k_hs, s5_k_hs;
 		reg s1_k_sat, s2_k_sat, s3_k_sat, s4_k_sat, s5_k_sat;
 		reg [NPHYS*16-1:0] s1_k_a, s2_k_a, s3_k_a, s4_k_a, s5_k_a;
@@ -275,14 +273,13 @@ wire [DW-1:0] s_data_lat6;
 		for (g4 = 0; g4 < NPHYS; g4 = g4 + 1) begin : g_pko
 		wire [31:0] res4 = fpu_res[g4*32 +: 32];
 		wire [3:0] po4 = s5_pk ? s5_k_op : s4_pop;
-		wire [2:0] hr4 = s5_pk ? s5_k_rm : s4_rm;
 		wire sat4 = s5_pk ? s5_k_sat : s4_sat;
 		wire [9:0] he4;
 		wire he4_bo;
 		wire [15:0] hn4;
 			am_sub #(.W(10)) u_he (.a({2'd0, res4[30:23]}), .b(10'd112), .bi(1'b0), .d(he4), .bo(he4_bo));
 			am_fp_hrnd #(.LAT(0)) u_hn (.s(res4[31]), .e(he4), .m({1'b1, res4[22:13]}), .g(res4[12]), .st(|res4[11:0]),
-				.rm(hr4), .h(hn4));
+				.rm(3'd0), .h(hn4));
 		wire [15:0] f2h4 = res4[30:23] == 8'hFF ? (res4[22:0] != 0 ? 16'h7E00 : {res4[31], 5'h1F, 10'd0}) :
 				res4[30:23] == 8'd0 ? {res4[31], 15'd0} : hn4;
 		wire [15:0] ph4 = po4 >= ATG_PK_FCMPLT2[3:0] ? res4[15:0] : f2h4;
@@ -298,11 +295,9 @@ wire [DW-1:0] s_data_lat6;
 				s1_hsel  <= 0; s2_hsel  <= 0; s3_hsel  <= 0; s4_hsel  <= 0;
 				s1_sat   <= 0; s2_sat   <= 0; s3_sat   <= 0; s4_sat   <= 0;
 				s1_pop   <= 0; s2_pop   <= 0; s3_pop   <= 0; s4_pop   <= 0;
-				s1_rm    <= 0; s2_rm    <= 0; s3_rm    <= 0; s4_rm    <= 0;
 				s1_xa    <= 0; s2_xa    <= 0; s3_xa    <= 0; s4_xa    <= 0;
 				s1_busy  <= 0; s2_busy  <= 0; s3_busy  <= 0; s4_busy  <= 0;
 				s1_k_op  <= 0; s2_k_op  <= 0; s3_k_op  <= 0; s4_k_op  <= 0; s5_k_op  <= 0;
-				s1_k_rm  <= 0; s2_k_rm  <= 0; s3_k_rm  <= 0; s4_k_rm  <= 0; s5_k_rm  <= 0;
 				s1_k_hs  <= 0; s2_k_hs  <= 0; s3_k_hs  <= 0; s4_k_hs  <= 0; s5_k_hs  <= 0;
 				s1_k_sat <= 0; s2_k_sat <= 0; s3_k_sat <= 0; s4_k_sat <= 0; s5_k_sat <= 0;
 				s1_k_a   <= 0; s2_k_a   <= 0; s3_k_a   <= 0; s4_k_a   <= 0; s5_k_a   <= 0;
@@ -312,35 +307,32 @@ wire [DW-1:0] s_data_lat6;
 				s1_hsel  <= hsel;
 				s1_sat   <= sat;
 				s1_pop   <= pop;
-				s1_rm    <= rm;
 				for (p = 0; p < NPHYS; p = p + 1)
 					s1_xa[p*16 +: 16] <= x_a[p*32 +: 16];
 				s1_busy  <= busy;
 				s1_k_op  <= pop;
-				s1_k_rm  <= rm;
 				s1_k_hs  <= hsel;
 				s1_k_sat <= sat;
 				for (p = 0; p < NPHYS; p = p + 1)
 					s1_k_a[p*16 +: 16] <= x_a[p*32 + 16 +: 16];
 
 				s2_pk   <= s1_pk;   s2_hsel <= s1_hsel; s2_sat <= s1_sat;
-				s2_pop  <= s1_pop;  s2_rm   <= s1_rm;   s2_xa  <= s1_xa;   s2_busy  <= s1_busy;
-				s2_k_op <= s1_k_op; s2_k_rm <= s1_k_rm; s2_k_hs <= s1_k_hs; s2_k_sat <= s1_k_sat;
+				s2_pop  <= s1_pop;  s2_xa  <= s1_xa;   s2_busy  <= s1_busy;
+				s2_k_op <= s1_k_op; s2_k_hs <= s1_k_hs; s2_k_sat <= s1_k_sat;
 				s2_k_a  <= s1_k_a;
 
 				s3_pk   <= s2_pk;   s3_hsel <= s2_hsel; s3_sat <= s2_sat;
-				s3_pop  <= s2_pop;  s3_rm   <= s2_rm;   s3_xa  <= s2_xa;   s3_busy  <= s2_busy;
-				s3_k_op <= s2_k_op; s3_k_rm <= s2_k_rm; s3_k_hs <= s2_k_hs; s3_k_sat <= s2_k_sat;
+				s3_pop  <= s2_pop;  s3_xa  <= s2_xa;   s3_busy  <= s2_busy;
+				s3_k_op <= s2_k_op; s3_k_hs <= s2_k_hs; s3_k_sat <= s2_k_sat;
 				s3_k_a  <= s2_k_a;
 
 				s4_pk   <= s3_pk;   s4_hsel <= s3_hsel; s4_sat <= s3_sat;
-				s4_pop  <= s3_pop;  s4_rm   <= s3_rm;   s4_xa  <= s3_xa;   s4_busy  <= s3_busy;
-				s4_k_op <= s3_k_op; s4_k_rm <= s3_k_rm; s4_k_hs <= s3_k_hs; s4_k_sat <= s3_k_sat;
+				s4_pop  <= s3_pop;  s4_xa  <= s3_xa;   s4_busy  <= s3_busy;
+				s4_k_op <= s3_k_op; s4_k_hs <= s3_k_hs; s4_k_sat <= s3_k_sat;
 				s4_k_a  <= s3_k_a;
 
 				s5_pk    <= s4_pk;
 				s5_k_op  <= s4_k_op;
-				s5_k_rm  <= s4_k_rm;
 				s5_k_sat <= s4_k_sat;
 				s5_k_hs  <= s4_k_hs;
 				s5_k_a   <= s4_k_a;
@@ -374,7 +366,6 @@ wire [DW-1:0] s_data_lat6;
 		if (rst_p) begin
 			busy <= 1'b0;
 			k_op <= 4'd0;
-			k_rm <= 3'd0;
 			k_hs <= 2'd0;
 			k_sat <= 1'b0;
 			k_a <= {(NPHYS*16){1'b0}};
@@ -385,7 +376,6 @@ wire [DW-1:0] s_data_lat6;
 				busy <= mine_pk;
 			if (mine_pk && en) begin
 				k_op <= pop;
-				k_rm <= rm;
 				k_hs <= hsel;
 				k_sat <= sat;
 				for (q = 0; q < NPHYS; q = q + 1) begin
@@ -481,7 +471,7 @@ assign fwd_ex5_lanes = {NPHYS{1'b0}};
 
 wire unused_s5 = &{1'b0, s5_valid, s5_warp, s5_grp, s5_rd, s5_mask};
 wire unused_ok = &{1'b0, x_last, x_sbe, x_pc, x_mask[2*NPHYS-1:NPHYS], x_info, x_uop,
-		k_op, k_rm, k_hs, k_sat, k_a, k_b, k_c, hsel, (SHORT_LAT != 0), (NWARPS != 0), unused_s5};
+		k_op, k_hs, k_sat, k_a, k_b, k_c, hsel, (SHORT_LAT != 0), (NWARPS != 0), unused_s5};
 endmodule
 
 `default_nettype wire

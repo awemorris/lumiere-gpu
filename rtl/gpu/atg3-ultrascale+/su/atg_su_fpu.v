@@ -30,10 +30,11 @@
  * kept then) in the next, in which x_ready is 0 (atg_su_pk's x_ready is 0
  * in that cycle too, and no FPU or PK group is taken).  The result is the
  * same, SHORT_LAT cycles after x_valid: the operands to fp32 (exact,
- * flushed, am_fp_h2f), fma rounded to odd (rm 5, 6 for RDN's zero
- * sign; am_fp_rnd), the result to fp16 under rm with am_fp_hrnd
- * (one rounding of the exact result), min, max and the compares exact;
- * then hsel and sat as in atg_su_pk.
+ * flushed, am_fp_h2f), fma rounded to odd (am_fp_rnd's rm 5), the
+ * result to fp16 to nearest even with am_fp_hrnd (one rounding of the
+ * exact result; the packed operations have no rounding operand, the
+ * uop's rm is not used), min, max and the compares exact; then hsel
+ * and sat as in atg_su_pk.
  */
 
 `timescale 1ns / 1ps
@@ -116,7 +117,6 @@ module atg_su_fpu #(
 	wire [7:0] pop8 = x_uop[ATG_UOP_OP +: 8];
 	wire [3:0] pop = pop8[3:0];
 	wire [3:0] pop_k = pop;
-	wire [2:0] rm_k  = rm;
 	wire [1:0] hs_k  = x_uop[ATG_UOP_HSEL +: 2];
 	wire       sat_k = sat;
 	wire pk_fp = (pop8[7:4] == 4'd0) && (pop <= ATG_PK_FMAX2[3:0] || (pop >= ATG_PK_FCMPLT2[3:0] && pop <= ATG_PK_FCMPNE2[3:0]));
@@ -143,7 +143,6 @@ module atg_su_fpu #(
 	wire [1:0] hsel = x_uop[ATG_UOP_HSEL +: 2];
 	/* The high halves' operation and operands, kept for the busy cycle. */
 	reg [3:0] k_op;
-	reg [2:0] k_rm;
 	reg [1:0] k_hs;
 	reg k_sat;
 	reg [NPHYS*16-1:0] k_a, k_b, k_c;
@@ -256,7 +255,7 @@ module atg_su_fpu #(
 				pk_lc[1] ? fc[15:8]  : x_c[gl*32 + 8  +: 8],
 				pk_lc[0] ? fc[7:0]   : x_c[gl*32      +: 8]
 			};
-			wire [2:0] lr = pk_op_l ? ((b_op_l ? k_rm : rm_sh_l) == 3'd2 ? 3'd6 : 3'd5) : rm_sh_l;
+			wire [2:0] lr = pk_op_l ? 3'd5 : rm_sh_l;
 			am_fpu_core_usp #(.LAT(SH_CORE_LAT)) u_core (
 				.clk(clk),
 				.rst_n(rst_n),
@@ -379,17 +378,14 @@ module atg_su_fpu #(
 		reg [1:0]           sp_hsel  [1:SP+R_STAGE];
 		reg                 sp_sat   [1:SP+R_STAGE];
 		reg [3:0]           sp_pop   [1:SP+R_STAGE];
-		reg [2:0]           sp_rm    [1:SP+R_STAGE];
 		reg [NPHYS*16-1:0]  sp_xa    [1:SP+R_STAGE];
 		reg                 sp_busy  [1:SP+R_STAGE];
 		reg [3:0]           sp_k_op  [1:SP+1+R_STAGE];
-		reg [2:0]           sp_k_rm  [1:SP+1+R_STAGE];
 		reg [1:0]           sp_k_hs  [1:SP+1+R_STAGE];
 		reg                 sp_k_sat [1:SP+1+R_STAGE];
 		reg [NPHYS*16-1:0]  sp_k_a   [1:SP+1+R_STAGE];
 		reg [NPHYS*4-1:0] sp_pk_mid, sp_pk_end;
 		reg [NPHYS*2-1:0] sp_hsel2_r, sp_khs1_r;
-		reg [NPHYS*3-1:0] sp_pko_hr;
 		reg [NPHYS*4-1:0] sp_pko_cmp, sp_pko_nsat;
 		reg [DW-1:0] fpu_res_r;
 		reg [DW-1:0] sp_mid_data;
@@ -408,11 +404,7 @@ module atg_su_fpu #(
 			wire [10:0] p4_m  = {1'b1, res4[22:13]};
 			wire        p4_g  = res4[12];
 			wire        p4_st = |res4[11:0];
-			wire [2:0]  p4_rm = sp_pko_hr[g4*3 +: 3];
-			wire p4_up = (p4_rm == 3'd1) ? 1'b0 :
-			             (p4_rm == 3'd2) ? (p4_s && (p4_g || p4_st)) :
-			             (p4_rm == 3'd3) ? (!p4_s && (p4_g || p4_st)) :
-			             (p4_rm == 3'd4) ? p4_g : (p4_g && (p4_st || p4_m[0]));
+			wire p4_up = p4_g && (p4_st || p4_m[0]);
 			wire p4_m_carry = (&p4_m) && p4_up;
 			wire [3:0] p4_g4 = {1'b0, &p4_m[10:8], &p4_m[7:4], &p4_m[3:0]};
 			wire [2:0] p4_p4 = {p4_g4[1] & p4_g4[0], p4_g4[0], 1'b1};
@@ -430,7 +422,6 @@ module atg_su_fpu #(
 			wire p4_udf_1   = p4_e_lt70;
 			wire p4_ovf_0   = p4_e[7] && ((|p4_e[6:4]) || (&p4_e[3:0]));
 			wire p4_ovf_1   = p4_e[7] && ((|p4_e[6:4]) || (&p4_e[3:1]));
-			wire p4_ovf_inf = (p4_rm == 3'd1) || (p4_rm == 3'd2 && !p4_s) || (p4_rm == 3'd3 && p4_s);
 			wire p4_is_ff   = (p4_e == 8'hFF);
 			wire p4_is_nan  = p4_is_ff && (|res4[22:0]);
 			wire p4_is_z    = (p4_e == 8'd0);
@@ -439,15 +430,13 @@ module atg_su_fpu #(
 			wire [4:0] p4_er = p4_m_carry ? p4_ep1 : p4_e0;
 			wire [9:0] p4_mr = p4_m_carry ? 10'd0 : (p4_up ? p4_mp1 : p4_m[9:0]);
 			wire p4_res_nan  = p4_is_nan;
-			wire p4_res_inf  = (p4_is_ff && !p4_is_nan) || (!p4_is_ff && p4_ovf && !p4_ovf_inf);
-			wire p4_res_max  = !p4_is_ff && p4_ovf && p4_ovf_inf;
+			wire p4_res_inf  = (p4_is_ff && !p4_is_nan) || (!p4_is_ff && p4_ovf);
 			wire p4_res_zero = !p4_is_ff && (p4_is_z || p4_udf);
 			assign f2h4 = p4_res_nan  ? 16'h7E00 :
 			              p4_res_inf  ? {p4_s, 5'h1F, 10'd0} :
-			              p4_res_max  ? {p4_s, 5'h1E, 10'h3FF} :
 			              p4_res_zero ? {p4_s, 15'd0} : {p4_s, p4_er, p4_mr};
 			wire p4_gt1_norm = p4_er[4] || (&p4_er[3:0] && (|p4_mr));
-			wire p4_gt1_pre  = p4_res_inf || p4_res_max || (!p4_res_zero && p4_gt1_norm);
+			wire p4_gt1_pre  = p4_res_inf || (!p4_res_zero && p4_gt1_norm);
 			wire [15:0] p4_sat_v = (p4_s || p4_res_nan) ? 16'd0 : (p4_gt1_pre ? 16'h3C00 : f2h4);
 			assign f2h4_sat = {
 				sp_pko_nsat[g4*4 + 3] ? p4_sat_v[15:12] : f2h4[15:12],
@@ -462,7 +451,7 @@ module atg_su_fpu #(
 			wire [15:0] hn4;
 			am_sub #(.W(10)) u_he (.a({2'd0, res4[30:23]}), .b(10'd112), .bi(1'b0), .d(he4), .bo(he4_bo));
 			am_fp_hrnd #(.LAT(0)) u_hn (.s(res4[31]), .e(he4), .m({1'b1, res4[22:13]}), .g(res4[12]), .st(|res4[11:0]),
-				.rm(sp_pko_hr[g4*3 +: 3]), .h(hn4));
+				.rm(3'd0), .h(hn4));
 			assign f2h4 = res4[30:23] == 8'hFF ? (res4[22:0] != 0 ? 16'h7E00 : {res4[31], 5'h1F, 10'd0}) :
 				res4[30:23] == 8'd0 ? {res4[31], 15'd0} : hn4;
 			wire f2h4_zero = f2h4[15] || (f2h4[14:10] == 5'h1F && f2h4[9:0] != 10'd0);
@@ -480,11 +469,10 @@ module atg_su_fpu #(
 				sp_pko_cmp[g4*4 + 0] ? res4[3:0]   : f2h4_sat[3:0]
 			};
 			assign pko_comb[g4*16 +: 16] = pko4;
-			wire unused_he4 = &{1'b0, he4_bo, sp_busy[SP+R_STAGE], sp_pk[SP+2+R_STAGE], sp_hsel[SP+R_STAGE], sp_k_hs[SP+1+R_STAGE], sp_k_op[SP+1+R_STAGE], sp_k_rm[SP+1+R_STAGE], sp_k_sat[SP+1+R_STAGE], sp_pop[SP+R_STAGE], sp_rm[SP+R_STAGE], sp_sat[SP+R_STAGE]};
+			wire unused_he4 = &{1'b0, he4_bo, sp_busy[SP+R_STAGE], sp_pk[SP+2+R_STAGE], sp_hsel[SP+R_STAGE], sp_k_hs[SP+1+R_STAGE], sp_k_op[SP+1+R_STAGE], sp_k_sat[SP+1+R_STAGE], sp_pop[SP+R_STAGE], sp_sat[SP+R_STAGE]};
 		end
 
 		wire [3:0] pko_op_next   = sp_pk_mid_c ? sp_pop[SP-1+R_STAGE] : sp_k_op[SP+R_STAGE];
-		wire [2:0] pko_rm_next   = sp_pk_mid_c ? sp_rm[SP-1+R_STAGE]  : sp_k_rm[SP+R_STAGE];
 		wire       pko_sat_next  = sp_pk_mid_c ? sp_sat[SP-1+R_STAGE] : sp_k_sat[SP+R_STAGE];
 		wire       pko_cmp_next  = (pko_op_next >= ATG_PK_FCMPLT2[3:0]);
 		wire       pko_nsat_next = pko_sat_next && !pko_cmp_next;
@@ -497,17 +485,16 @@ module atg_su_fpu #(
 				sp_pk_end_a <= 1'b0; sp_pk_end_b <= 1'b0;
 				for (ks = 1; ks <= SP+R_STAGE; ks = ks + 1) begin
 					sp_hsel[ks] <= 2'd0; sp_sat[ks] <= 1'b0; sp_pop[ks] <= 4'd0;
-					sp_rm[ks] <= 3'd0; sp_xa[ks] <= {(NPHYS*16){1'b0}}; sp_busy[ks] <= 1'b0;
+					sp_xa[ks] <= {(NPHYS*16){1'b0}}; sp_busy[ks] <= 1'b0;
 				end
 				for (ks = 1; ks <= SP+1+R_STAGE; ks = ks + 1) begin
-					sp_k_op[ks] <= 4'd0; sp_k_rm[ks] <= 3'd0; sp_k_hs[ks] <= 2'd0;
+					sp_k_op[ks] <= 4'd0; sp_k_hs[ks] <= 2'd0;
 					sp_k_sat[ks] <= 1'b0; sp_k_a[ks] <= {(NPHYS*16){1'b0}};
 				end
 				sp_pk_mid   <= {(NPHYS*4){1'b0}};
 				sp_pk_end   <= {(NPHYS*4){1'b0}};
 				sp_hsel2_r  <= {(NPHYS*2){1'b0}};
 				sp_khs1_r   <= {(NPHYS*2){1'b0}};
-				sp_pko_hr   <= {(NPHYS*3){1'b0}};
 				sp_pko_cmp  <= {(NPHYS*4){1'b0}};
 				sp_pko_nsat <= {(NPHYS*4){1'b0}};
 				fpu_res_r   <= {DW{1'b0}};
@@ -518,12 +505,10 @@ module atg_su_fpu #(
 				sp_hsel[1]  <= hs_k;
 				sp_sat[1]   <= sat_k;
 				sp_pop[1]   <= pop_k;
-				sp_rm[1]    <= rm_k;
 				for (p = 0; p < NPHYS; p = p + 1)
 					sp_xa[1][p*16 +: 16] <= x_a[p*32 +: 16];
 				sp_busy[1]  <= busy;
 				sp_k_op[1]  <= pop_k;
-				sp_k_rm[1]  <= rm_k;
 				sp_k_hs[1]  <= hs_k;
 				sp_k_sat[1] <= sat_k;
 				for (p = 0; p < NPHYS; p = p + 1)
@@ -534,13 +519,11 @@ module atg_su_fpu #(
 					sp_hsel[ks] <= sp_hsel[ks-1];
 					sp_sat[ks]  <= sp_sat[ks-1];
 					sp_pop[ks]  <= sp_pop[ks-1];
-					sp_rm[ks]   <= sp_rm[ks-1];
 					sp_xa[ks]   <= sp_xa[ks-1];
 					sp_busy[ks] <= sp_busy[ks-1];
 				end
 				for (ks = 2; ks <= SP+1+R_STAGE; ks = ks + 1) begin
 					sp_k_op[ks]  <= sp_k_op[ks-1];
-					sp_k_rm[ks]  <= sp_k_rm[ks-1];
 					sp_k_hs[ks]  <= sp_k_hs[ks-1];
 					sp_k_sat[ks] <= sp_k_sat[ks-1];
 					sp_k_a[ks]   <= sp_k_a[ks-1];
@@ -560,7 +543,6 @@ module atg_su_fpu #(
 				sp_pk_end[NPHYS*4-1:NPHYS*2]   <= {(NPHYS*2){sp_pk_end_b}};
 				sp_hsel2_r  <= {(NPHYS*2){(sp_hsel[SP-1+R_STAGE] == 2'd2)}};
 				sp_khs1_r   <= {(NPHYS*2){(sp_k_hs[SP+R_STAGE] == 2'd1)}};
-				sp_pko_hr   <= {NPHYS{pko_rm_next}};
 				sp_pko_cmp  <= {(NPHYS*4){pko_cmp_next}};
 				sp_pko_nsat <= {(NPHYS*4){pko_nsat_next}};
 				fpu_res_r   <= fpu_res;
@@ -600,7 +582,6 @@ module atg_su_fpu #(
 			busy_b_l  <= {(NPHYS*4){1'b0}};
 			busy_c_l  <= {(NPHYS*4){1'b0}};
 			k_op  <= 4'd0;
-			k_rm  <= 3'd0;
 			k_hs  <= 2'd0;
 			k_sat <= 1'b0;
 			k_a   <= {(NPHYS*16){1'b0}};
@@ -623,7 +604,6 @@ module atg_su_fpu #(
 			end
 			if (mine_pk && en) begin
 				k_op  <= pop_k;
-				k_rm  <= rm_k;
 				k_hs  <= hs_k;
 				k_sat <= sat_k;
 			end
@@ -743,7 +723,7 @@ module atg_su_fpu #(
 
 	wire unused_s5 = &{1'b0, s5_valid, s5_warp, s5_grp, s5_rd, s5_mask};
 	wire unused_ok = &{1'b0, x_last, x_sbe, x_pc, x_mask[2*NPHYS-1:NPHYS], x_info, x_uop,
-		k_op, k_rm, k_hs, k_sat, k_a, k_b, k_c, hsel, (SHORT_LAT != 0), (NWARPS != 0), unused_s5};
+		k_op, k_hs, k_sat, k_a, k_b, k_c, hsel, (SHORT_LAT != 0), (NWARPS != 0), unused_s5};
 endmodule
 
 `default_nettype wire
@@ -779,10 +759,11 @@ endmodule
  * kept then) in the next, in which x_ready is 0 (atg_su_pk's x_ready is 0
  * in that cycle too, and no FPU or PK group is taken).  The result is the
  * same, SHORT_LAT cycles after x_valid: the operands to fp32 (exact,
- * flushed, am_fp_h2f), fma rounded to odd (rm 5, 6 for RDN's zero
- * sign; am_fp_rnd), the result to fp16 under rm with am_fp_hrnd
- * (one rounding of the exact result), min, max and the compares exact;
- * then hsel and sat as in atg_su_pk.
+ * flushed, am_fp_h2f), fma rounded to odd (am_fp_rnd's rm 5), the
+ * result to fp16 to nearest even with am_fp_hrnd (one rounding of the
+ * exact result; the packed operations have no rounding operand, the
+ * uop's rm is not used), min, max and the compares exact; then hsel
+ * and sat as in atg_su_pk.
  */
 
 `timescale 1ns / 1ps
@@ -865,7 +846,6 @@ module atg_su_fpu #(
 	wire [1:0] hsel = x_uop[ATG_UOP_HSEL +: 2];
 	/* The high halves' operation and operands, kept for the busy cycle. */
 	reg [3:0] k_op;
-	reg [2:0] k_rm;
 	reg [1:0] k_hs;
 	reg k_sat;
 	reg [NPHYS*16-1:0] k_a, k_b, k_c;
@@ -914,7 +894,7 @@ module atg_su_fpu #(
 			wire [31:0] la = pk ? fa : x_a[gl*32 +: 32];
 			wire [31:0] lb = pk ? fb : x_b[gl*32 +: 32];
 			wire [31:0] lc = pk ? fc : x_c[gl*32 +: 32];
-			wire [2:0] lr = pk ? ((busy ? k_rm : rm) == 3'd2 ? 3'd6 : 3'd5) : rm;
+			wire [2:0] lr = pk ? 3'd5 : rm;
 			am_fpu_core_usp #(.LAT(4)) u_core (
 				.clk(clk),
 				.rst_n(rst_n),
@@ -1024,11 +1004,9 @@ module atg_su_fpu #(
 		reg [1:0] s1_hsel, s2_hsel, s3_hsel, s4_hsel;
 		reg s1_sat, s2_sat, s3_sat, s4_sat;
 		reg [3:0] s1_pop, s2_pop, s3_pop, s4_pop;
-		reg [2:0] s1_rm, s2_rm, s3_rm, s4_rm;
 		reg [NPHYS*16-1:0] s1_xa, s2_xa, s3_xa, s4_xa;
 		reg s1_busy, s2_busy, s3_busy, s4_busy;
 		reg [3:0] s1_k_op, s2_k_op, s3_k_op, s4_k_op, s5_k_op;
-		reg [2:0] s1_k_rm, s2_k_rm, s3_k_rm, s4_k_rm, s5_k_rm;
 		reg [1:0] s1_k_hs, s2_k_hs, s3_k_hs, s4_k_hs, s5_k_hs;
 		reg s1_k_sat, s2_k_sat, s3_k_sat, s4_k_sat, s5_k_sat;
 		reg [NPHYS*16-1:0] s1_k_a, s2_k_a, s3_k_a, s4_k_a, s5_k_a;
@@ -1040,14 +1018,13 @@ module atg_su_fpu #(
 		for (g4 = 0; g4 < NPHYS; g4 = g4 + 1) begin : g_pko
 			wire [31:0] res4 = fpu_res[g4*32 +: 32];
 			wire [3:0] po4 = s5_pk ? s5_k_op : s4_pop;
-			wire [2:0] hr4 = s5_pk ? s5_k_rm : s4_rm;
 			wire sat4 = s5_pk ? s5_k_sat : s4_sat;
 			wire [9:0] he4;
 			wire he4_bo;
 			wire [15:0] hn4;
 			am_sub #(.W(10)) u_he (.a({2'd0, res4[30:23]}), .b(10'd112), .bi(1'b0), .d(he4), .bo(he4_bo));
 			am_fp_hrnd #(.LAT(0)) u_hn (.s(res4[31]), .e(he4), .m({1'b1, res4[22:13]}), .g(res4[12]), .st(|res4[11:0]),
-				.rm(hr4), .h(hn4));
+				.rm(3'd0), .h(hn4));
 			wire [15:0] f2h4 = res4[30:23] == 8'hFF ? (res4[22:0] != 0 ? 16'h7E00 : {res4[31], 5'h1F, 10'd0}) :
 				res4[30:23] == 8'd0 ? {res4[31], 15'd0} : hn4;
 			wire [15:0] ph4 = po4 >= ATG_PK_FCMPLT2[3:0] ? res4[15:0] : f2h4;
@@ -1063,11 +1040,9 @@ module atg_su_fpu #(
 				s1_hsel  <= 0; s2_hsel  <= 0; s3_hsel  <= 0; s4_hsel  <= 0;
 				s1_sat   <= 0; s2_sat   <= 0; s3_sat   <= 0; s4_sat   <= 0;
 				s1_pop   <= 0; s2_pop   <= 0; s3_pop   <= 0; s4_pop   <= 0;
-				s1_rm    <= 0; s2_rm    <= 0; s3_rm    <= 0; s4_rm    <= 0;
 				s1_xa    <= 0; s2_xa    <= 0; s3_xa    <= 0; s4_xa    <= 0;
 				s1_busy  <= 0; s2_busy  <= 0; s3_busy  <= 0; s4_busy  <= 0;
 				s1_k_op  <= 0; s2_k_op  <= 0; s3_k_op  <= 0; s4_k_op  <= 0; s5_k_op  <= 0;
-				s1_k_rm  <= 0; s2_k_rm  <= 0; s3_k_rm  <= 0; s4_k_rm  <= 0; s5_k_rm  <= 0;
 				s1_k_hs  <= 0; s2_k_hs  <= 0; s3_k_hs  <= 0; s4_k_hs  <= 0; s5_k_hs  <= 0;
 				s1_k_sat <= 0; s2_k_sat <= 0; s3_k_sat <= 0; s4_k_sat <= 0; s5_k_sat <= 0;
 				s1_k_a   <= 0; s2_k_a   <= 0; s3_k_a   <= 0; s4_k_a   <= 0; s5_k_a   <= 0;
@@ -1077,35 +1052,32 @@ module atg_su_fpu #(
 				s1_hsel  <= hsel;
 				s1_sat   <= sat;
 				s1_pop   <= pop;
-				s1_rm    <= rm;
 				for (p = 0; p < NPHYS; p = p + 1)
 					s1_xa[p*16 +: 16] <= x_a[p*32 +: 16];
 				s1_busy  <= busy;
 				s1_k_op  <= pop;
-				s1_k_rm  <= rm;
 				s1_k_hs  <= hsel;
 				s1_k_sat <= sat;
 				for (p = 0; p < NPHYS; p = p + 1)
 					s1_k_a[p*16 +: 16] <= x_a[p*32 + 16 +: 16];
 
 				s2_pk   <= s1_pk;   s2_hsel <= s1_hsel; s2_sat <= s1_sat;
-				s2_pop  <= s1_pop;  s2_rm   <= s1_rm;   s2_xa  <= s1_xa;   s2_busy  <= s1_busy;
-				s2_k_op <= s1_k_op; s2_k_rm <= s1_k_rm; s2_k_hs <= s1_k_hs; s2_k_sat <= s1_k_sat;
+				s2_pop  <= s1_pop;  s2_xa  <= s1_xa;   s2_busy  <= s1_busy;
+				s2_k_op <= s1_k_op; s2_k_hs <= s1_k_hs; s2_k_sat <= s1_k_sat;
 				s2_k_a  <= s1_k_a;
 
 				s3_pk   <= s2_pk;   s3_hsel <= s2_hsel; s3_sat <= s2_sat;
-				s3_pop  <= s2_pop;  s3_rm   <= s2_rm;   s3_xa  <= s2_xa;   s3_busy  <= s2_busy;
-				s3_k_op <= s2_k_op; s3_k_rm <= s2_k_rm; s3_k_hs <= s2_k_hs; s3_k_sat <= s2_k_sat;
+				s3_pop  <= s2_pop;  s3_xa  <= s2_xa;   s3_busy  <= s2_busy;
+				s3_k_op <= s2_k_op; s3_k_hs <= s2_k_hs; s3_k_sat <= s2_k_sat;
 				s3_k_a  <= s2_k_a;
 
 				s4_pk   <= s3_pk;   s4_hsel <= s3_hsel; s4_sat <= s3_sat;
-				s4_pop  <= s3_pop;  s4_rm   <= s3_rm;   s4_xa  <= s3_xa;   s4_busy  <= s3_busy;
-				s4_k_op <= s3_k_op; s4_k_rm <= s3_k_rm; s4_k_hs <= s3_k_hs; s4_k_sat <= s3_k_sat;
+				s4_pop  <= s3_pop;  s4_xa  <= s3_xa;   s4_busy  <= s3_busy;
+				s4_k_op <= s3_k_op; s4_k_hs <= s3_k_hs; s4_k_sat <= s3_k_sat;
 				s4_k_a  <= s3_k_a;
 
 				s5_pk    <= s4_pk;
 				s5_k_op  <= s4_k_op;
-				s5_k_rm  <= s4_k_rm;
 				s5_k_sat <= s4_k_sat;
 				s5_k_hs  <= s4_k_hs;
 				s5_k_a   <= s4_k_a;
@@ -1139,7 +1111,6 @@ module atg_su_fpu #(
 		if (rst_p) begin
 			busy <= 1'b0;
 			k_op <= 4'd0;
-			k_rm <= 3'd0;
 			k_hs <= 2'd0;
 			k_sat <= 1'b0;
 			k_a <= {(NPHYS*16){1'b0}};
@@ -1150,7 +1121,6 @@ module atg_su_fpu #(
 				busy <= mine_pk;
 			if (mine_pk && en) begin
 				k_op <= pop;
-				k_rm <= rm;
 				k_hs <= hsel;
 				k_sat <= sat;
 				for (q = 0; q < NPHYS; q = q + 1) begin
@@ -1246,7 +1216,7 @@ module atg_su_fpu #(
 
 	wire unused_s5 = &{1'b0, s5_valid, s5_warp, s5_grp, s5_rd, s5_mask};
 	wire unused_ok = &{1'b0, x_last, x_sbe, x_pc, x_mask[2*NPHYS-1:NPHYS], x_info, x_uop,
-		k_op, k_rm, k_hs, k_sat, k_a, k_b, k_c, hsel, (SHORT_LAT != 0), (NWARPS != 0), unused_s5};
+		k_op, k_hs, k_sat, k_a, k_b, k_c, hsel, (SHORT_LAT != 0), (NWARPS != 0), unused_s5};
 endmodule
 
 `default_nettype wire
