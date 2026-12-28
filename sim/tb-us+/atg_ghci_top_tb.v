@@ -156,7 +156,7 @@ module ghci_probe #(
 		`ifdef CFG_DC_ENABLE_CURSOR (`CFG_DC_ENABLE_CURSOR != 0) ? 1'b1 : 1'b0 `else 1'b0 `endif, /* [13] CURSOR */
 		`ifdef CFG_ENABLE_EARLY_Z (`CFG_ENABLE_EARLY_Z != 0) ? 1'b1 : 1'b0 `else 1'b0 `endif,     /* [12] EARLY_Z */
 		`ifdef CFG_ROP_ENABLE_LOGICOP (`CFG_ROP_ENABLE_LOGICOP != 0) ? 1'b1 : 1'b0 `else (`ifdef CFG_ENABLE_LOGICOP (`CFG_ENABLE_LOGICOP != 0) ? 1'b1 : 1'b0 `else 1'b0 `endif) `endif, /* [11] LOGICOP */
-		`ifdef CFG_ROP_FAST_CLEAR (`CFG_ROP_FAST_CLEAR != 0) ? 1'b1 : 1'b0 `else 1'b0 `endif,     /* [10] FAST_CLEAR */
+		1'b0,                                                      /* [10] FAST_CLEAR */
 		`ifdef CFG_COARSE_SCAN (`CFG_COARSE_SCAN != 0) ? 1'b1 : 1'b0 `else 1'b0 `endif,          /* [9] COARSE_SCAN */
 		`ifdef CFG_ROP_DUAL_SOURCE (`CFG_ROP_DUAL_SOURCE != 0) ? 1'b1 : 1'b0 `else (`ifdef CFG_ENABLE_DUAL_SOURCE (`CFG_ENABLE_DUAL_SOURCE != 0) ? 1'b1 : 1'b0 `else 1'b0 `endif) `endif, /* [8] DUAL_SRC */
 		CALC_PA_ENC,                               /* [7:4] PA_BITS_ENC */

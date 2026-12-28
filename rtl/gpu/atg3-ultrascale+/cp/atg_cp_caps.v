@@ -130,7 +130,6 @@ module atg_cp_caps #(
 	parameter RX_ENABLE_POLYGON_MODE = 0,
 	parameter RX_ENABLE_EARLY_Z = 0,
 	parameter RX_COARSE_SCAN = 0,
-	parameter ROP_FAST_CLEAR = 0,
 	parameter ROP_ENABLE_LOGICOP = 0,
 	parameter ROP_DUAL_SOURCE = 0,
 	parameter GHCI_MINOR = 0,
@@ -146,8 +145,6 @@ module atg_cp_caps #(
 	parameter ENABLE_SYNC2 = 0,
 	parameter ENABLE_DEPTH_BOUNDS = 0,
 	parameter ENABLE_DYNAMIC_RENDERING = 0,
-	parameter ENABLE_BDA = 0,
-	parameter ENABLE_DRAW_INDIRECT_COUNT = 0,
 	parameter ENABLE_SEPARATE_DS_LAYOUTS = 0,
 	parameter ENABLE_NON_UNIFORM_TEX_IDX = 0,
 	parameter ENABLE_ZERO_INIT_WG_MEM = 0,
@@ -644,7 +641,7 @@ module atg_cp_caps #(
 
 	assign r_data = caps_rom[r_idx];
 
-	wire unused_ok = &{1'b0, clk, rst_n, ENABLE_EDS[0], ENABLE_DISPATCH_BASE[0], ENABLE_DS_RESOLVE[0], ENABLE_BDA[0], ENABLE_DRAW_INDIRECT_COUNT[0]};
+	wire unused_ok = &{1'b0, clk, rst_n, ENABLE_EDS[0], ENABLE_DISPATCH_BASE[0], ENABLE_DS_RESOLVE[0]};
 endmodule
 
 `default_nettype wire
