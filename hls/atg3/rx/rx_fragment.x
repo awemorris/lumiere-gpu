@@ -74,22 +74,24 @@ pub fn rop_depth_offsets(state: RxState, p: Part) -> u32[4] {
 }
 
 // The depth that the tests use, for the samples in `mask`; 0 for the others.  `port` is
-// the viewport of the primitive.
+// the viewport of the primitive.  An early test always adds the offset to the depth at the
+// centre; a late one takes r3, which with sample shading is the depth of the sample.
 pub fn tested_depths
     (state: RxState, p: Part, port: rx_state::Viewport, x: s32, y: s32, mask: u4) -> u32[4] {
-    let offsets = sample_offsets(state, p);
+    let direct = state.sample_shading && !state.early_tests;
+    let offsets = sample_offsets(RxState { sample_shading: direct, ..state }, p);
     let end = rx_fp::from_bits(port.z_offset);
     let other = rx_fp::add(end, rx_fp::from_bits(port.z_scale));
     let (low, high) = (rx_fp::min(end, other), rx_fp::max(end, other));
     for (i, acc) in u32:0..u32:4 {
         if mask[i+:u1] {
-            let inside = if state.sample_shading {
+            let inside = if direct {
                 rx_coverage::sample_offset(state.samples, i as u2)
             } else {
                 rx_coverage::PIXEL_CENTER
             };
             let r3 = register_depth(state, p, x, y, inside);
-            let z = if state.samples == u3:1 || state.sample_shading {
+            let z = if state.samples == u3:1 || direct {
                 r3
             } else {
                 rx_fp::add(r3, offsets[i])
@@ -696,7 +698,7 @@ fn scan_order_test() {
 #[test]
 fn sample_depth_test() {
     // z = x / 3 in a viewport of 8 pixels, z_scale 8 / 3.  At pixel (3, 0): the centre is
-    // 3.5 / 3; early tests add the offset, sample shading goes to the sample directly.
+    // 3.5 / 3; the offset is added, or a late test with sample shading goes to the sample.
     let port = rx_state::Viewport { z_scale: u32:0x402a_aaab, ..STATE.viewports[0] };
     let state = RxState { samples: u3:4, viewports: update(STATE.viewports, u32:0, port), ..STATE };
     let prim =
@@ -709,6 +711,9 @@ fn sample_depth_test() {
     let sum = rx_fp::add(rx_fp::from_bits(p.regs[3]), rx_fp::from_bits(offsets[0]));
     assert_eq(p.depth[0], rx_fp::bits_of(sum));
     assert_eq(q.depth[0], q.regs[3]);
+    let early = RxState { early_tests: u1:1, ..shading };
+    let e = fragment_at(FULL, early, prim, u4:0, s32:3, s32:0, u2:0);
+    assert_eq((e.depth[0], e.regs[3]), (p.depth[0], q.regs[3]));
     // Without RX_ENABLE_MSAA both are one sample at the centre.
     let single = rx_state::RxConfig { msaa: u1:0, ..FULL };
     let p = fragment_at(single, shading, prim, u4:0, s32:3, s32:0, u2:0);
