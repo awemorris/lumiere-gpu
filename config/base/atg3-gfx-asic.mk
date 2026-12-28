@@ -71,7 +71,12 @@ CONFIG_MC_ENABLE_PROT          = 1
 CONFIG_MC_L2_CACHE_KB          = 256
 CONFIG_MC_L2_WAYS              = 16
 CONFIG_VF_CACHE_LINES          = 8
-CONFIG_DC_ENABLE_CURSOR        = 1
+CONFIG_DC_NUM                  = 1
+CONFIG_DC_MODE                 = FREE_1920x1080
+CONFIG_DC_CURSOR               = ALPHA
+CONFIG_DC_LANES                = 0
+CONFIG_DC_LANE_BLEND           = NONE
+CONFIG_DC_LANE_STRETCH         = 0
 
 # 6. GHCI 1.1 / Vulkan 1.3 Features
 CONFIG_VK13_PROFILE               = 1

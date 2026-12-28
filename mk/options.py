@@ -18,7 +18,8 @@ Fields of an entry:
   label     the menu's text
   type      "bool", "choice", "int" or "derived"
   default   the value of a configuration that does not name the option
-  follows   (source, value, then, else): the default follows another option
+  follows   (source, value, then, else): the default follows another option;
+            a tuple of sources is matched against their values joined with "-"
   choices   the values of a "choice"; those of an "int" are the menu's steps
   range     (lowest, highest) of an "int"
   kind      "user" (a function), "size", "build" (board or platform),
@@ -27,7 +28,8 @@ Fields of an entry:
   cfg       the macro of include/atg_config.vh, or None
   form      how the header writes it: "flag1" (defined only when 1),
             "ifndef0" (1 or 0), "value", "nondefault" (only when it differs
-            from the default)
+            from the default), "selects" (1 when the value is `on`, else 0)
+  on        the value at which a "selects" macro is 1
   also      other macros of the header that change with it
   probe     other settings under which the macro shows the value
   off       the value that needs nothing of other options
@@ -36,6 +38,9 @@ Fields of an entry:
   param     the parameter of atg_top, or None
   cap       (capability word, bit, name), or None
   trees     the RTL trees that implement the value 1; [] none
+  unimplemented
+            values that no circuit implements yet; they are shown and cannot
+            be chosen
   lock      why only the default can be chosen
   spec_only the name is in the specification alone, not in the build
 """
@@ -92,7 +97,8 @@ def option(key, section, label, help_text, **fields):
         "type": "bool", "default": "0", "follows": None, "choices": None,
         "range": None, "kind": "user", "cfg": None, "form": None, "also": [],
         "probe": {}, "off": "0", "needs": [], "param": None, "cap": None,
-        "trees": None, "lock": None, "spec_only": False,
+        "trees": None, "lock": None, "spec_only": False, "on": None,
+        "unimplemented": [],
     }
     unknown = set(fields) - set(entry)
     if unknown:
@@ -383,10 +389,41 @@ OPTIONS = [
            "has a fixed number of entries.", ["2", "4", "8", "16"], "8",
            kind="noeffect", cfg="CFG_VF_CACHE_LINES", form="value",
            param="VF_CACHE_LINES"),
-    flag("CONFIG_DC_ENABLE_CURSOR", "cp", "Hardware cursor",
-         "Cursor plane of the display controller.", "CFG_DC_ENABLE_CURSOR",
-         "ifndef0", "DC_HAS_CURSOR", default="1",
-         needs=[("CONFIG_HAS_DISP", "1", None)]),
+    choice("CONFIG_DC_NUM", "cp", "Display controllers",
+           "Number of display controllers.",
+           [str(n) for n in range(1, 8)], "1", kind="size", param="NUM_DC",
+           unimplemented=[str(n) for n in range(2, 8)],
+           needs=[("CONFIG_HAS_DISP", "1",
+                   tuple(str(n) for n in range(2, 8)))]),
+    choice("CONFIG_DC_MODE", "cp", "Display modes",
+           "FIXED_*: one fixed mode.  FREE_*: the host sets a mode up to that "
+           "size.  The board top sets it.",
+           ["FIXED_640x480", "FIXED_1280x720", "FIXED_1920x1080",
+            "FREE_1280x720", "FREE_1920x1080"], "FREE_1920x1080",
+           kind="build", param="DC_FIXED_VGA",
+           follows=((PLATFORM, "TARGET_PRESET"), "fpga-xcku5p",
+                    "FIXED_640x480", "FREE_1920x1080"),
+           unimplemented=["FIXED_1280x720", "FIXED_1920x1080",
+                          "FREE_1280x720"],
+           lock="the board top sets DC_FIXED_VGA"),
+    choice("CONFIG_DC_CURSOR", "cp", "Hardware cursor",
+           "Cursor plane of the display controller: NONE, 1BIT or ALPHA.",
+           ["NONE", "1BIT", "ALPHA"], "NONE", cfg="CFG_DC_ENABLE_CURSOR",
+           form="selects", on="ALPHA", param="DC_HAS_CURSOR",
+           unimplemented=["1BIT"],
+           needs=[("CONFIG_HAS_DISP", "1", None),
+                  ("CONFIG_DC_MODE", "FREE_1920x1080", ("ALPHA",))]),
+    option("CONFIG_DC_LANES", "cp", "Video underlay lane",
+           "An NV12 linear video lane below the primary plane.",
+           unimplemented=["1"], needs=[("CONFIG_HAS_DISP", "1", None)]),
+    choice("CONFIG_DC_LANE_BLEND", "cp", "Video underlay blending",
+           "NONE: video where the primary pixel is transparent.  ALPHA: blended "
+           "by the primary alpha.",
+           ["NONE", "ALPHA"], "NONE", unimplemented=["ALPHA"],
+           needs=[("CONFIG_DC_LANES", "1", None)]),
+    option("CONFIG_DC_LANE_STRETCH", "cp", "Video underlay scaling",
+           "Scales the video lane to the size of its window.",
+           unimplemented=["1"], needs=[("CONFIG_DC_LANES", "1", None)]),
     flag("CONFIG_BOARD_LOCAL_DRAM", "cp", "Board local memory",
          "Attaches the board's local DRAM as video memory.",
          "CFG_BOARD_LOCAL_DRAM", "flag1", kind="build"),
@@ -495,6 +532,12 @@ OPTIONS = [
 
 BY_KEY = {entry["key"]: entry for entry in OPTIONS}
 
+# Names that another option replaced: (the new name, how the values map).  A
+# configuration that has one is refused.
+RENAMED = {
+    "CONFIG_DC_ENABLE_CURSOR": ("CONFIG_DC_CURSOR", "1: ALPHA, 0: NONE"),
+}
+
 # Names the specification uses for an entry under another key.
 SPEC_ALIASES = {"CONFIG_GHCI_MINOR": "GHCI_MINOR"}
 
@@ -558,31 +601,13 @@ KNOWN = [
            source="fw/atg3/ghci_v003.h", word=3, bit=26),
     _known("cap", "firmware header bit on FP16",
            source="fw/atg3/ghci_v003.h", word=3, bit=28),
+    _known("cap-missing", "the specification defines it; no tree and no C "
+           "header names it", word=18, bit=27),
+    _known("cap-missing", "the specification defines it; no tree and no C "
+           "header names it", word=18, bit=28),
     # spec/atg3.md section 2.
-    _known("spec", "lists an option that had no effect",
-           key="CONFIG_TU_ENABLE_FP_FILTER"),
-    _known("spec", "lists an option that had no effect",
-           key="CONFIG_TU_ENABLE_MSHR"),
-    _known("spec", "lists an option that had no effect",
-           key="CONFIG_FMT_ENABLE_FP16"),
-    _known("spec", "lists an option that had no effect",
-           key="CONFIG_FMT_ENABLE_FP32"),
-    _known("spec", "lists an option that had no effect",
-           key="CONFIG_ROP_FAST_CLEAR"),
-    _known("spec", "lists an option that had no effect",
-           key="CONFIG_ENABLE_BDA"),
-    _known("spec", "lists an option that had no effect",
-           key="CONFIG_ENABLE_DRAW_INDIRECT_COUNT"),
-    _known("spec-values", "gives the board's memory range, not the option's "
-           "values", key="CONFIG_BOARD_LOCAL_DRAM"),
-    _known("spec-default", "gives 16; the template and the Makefile's "
-           "configurations without one use 8", key="CONFIG_MC_L2_WAYS"),
-    _known("spec-param", "gives no parameter; atg_top has HAS_TEX_MIPMAP",
-           key="CONFIG_TU_ENABLE_MIPMAP"),
-    _known("spec-param", "gives no parameter; atg_top has TU_L1_CACHE_KB",
-           key="CONFIG_TU_L1_CACHE_KB"),
-    _known("spec-param", "gives no parameter; atg_top has VF_CACHE_LINES",
-           key="CONFIG_VF_CACHE_LINES"),
+    _known("spec", "the display rows name the option that CONFIG_DC_CURSOR "
+           "replaced", key="CONFIG_DC_ENABLE_CURSOR"),
 ]
 
 
@@ -596,7 +621,9 @@ def default_of(entry, values):
     """The value of an option that a configuration does not name."""
     if entry["follows"]:
         source, match, then, other = entry["follows"]
-        return then if values.get(source) == match else other
+        sources = source if isinstance(source, tuple) else (source,)
+        have = "-".join(values.get(name, "") for name in sources)
+        return then if have == match else other
     return entry["default"]
 
 
@@ -638,6 +665,8 @@ def value_error(entry, value, values):
                                                ", ".join(entry["choices"]))
     if entry["trees"] is not None and not entry["trees"] and value != "0":
         return "%s = %s: no RTL tree implements it" % (key, value)
+    if value in entry["unimplemented"]:
+        return "%s = %s: there is no implementation yet" % (key, value)
     if entry["lock"] and value != default_of(entry, values):
         return "%s = %s: fixed at %s, %s" % (key, value,
                                              default_of(entry, values),
@@ -705,6 +734,19 @@ def config_errors(values, used=None):
     return errors
 
 
+def _apply(explicit, changes, before):
+    """The explicit values after `changes`.  An option that cannot be chosen
+    keeps following its default."""
+    new = dict(explicit)
+    new.update(changes)
+    for entry in OPTIONS:
+        key = entry["key"]
+        if (entry["lock"] and key not in changes and key in new
+                and new[key] == default_of(entry, before)):
+            del new[key]
+    return new
+
+
 def change(explicit, changes):
     """Apply {key: value} to a configuration.
 
@@ -714,29 +756,26 @@ def change(explicit, changes):
     so that the errors can be mended one by one; write_config checks all."""
     errors = []
     before = effective(explicit)
-    new = dict(explicit)
+    wanted = {}
     for key, value in changes.items():
         entry = BY_KEY.get(key)
         if key in REMOVED:
             errors.append("%s: not an option (it had no effect)" % key)
+        elif key in RENAMED:
+            errors.append(renamed_text(key))
         elif entry is None:
             errors.append("%s: unknown option" % key)
         elif value == before.get(key):
-            new[key] = value
+            wanted[key] = value
         elif entry["type"] == "derived":
             errors.append("%s: computed from the other options" % key)
         elif not is_offered(entry):
             errors.append("%s: cannot be chosen (it has no effect)" % key)
         else:
-            new[key] = value
-    # An option that cannot be chosen keeps following its default.
-    for entry in OPTIONS:
-        key = entry["key"]
-        if (entry["lock"] and key not in changes and key in new
-                and new[key] == default_of(entry, before)):
-            del new[key]
+            wanted[key] = value
     if errors:
         return explicit, errors
+    new = _apply(explicit, wanted, before)
     after = effective(new)
     for key in changes:
         if after.get(key) != before.get(key):
@@ -752,14 +791,25 @@ def change(explicit, changes):
     return (explicit, errors) if errors else (new, [])
 
 
-def dependents(values, key, value):
-    """The options that stop holding when `key` becomes `value`."""
-    after = dict(values)
-    after[key] = value
-    after["GHCI_MINOR"] = ghci_minor(after)
-    old = {(k, d) for k, d, _ in violations(values)}
-    return [k for k, d, _ in violations(after)
-            if (k, d) not in old and k != key]
+def cascade(explicit, key, value):
+    """Turning `key` off to `value` together with what then stops holding.
+
+    Returns {key: value} of all the changes, the turned off options after
+    `key`, or None when one of them cannot be turned off."""
+    before = effective(explicit)
+    old = {(k, d) for k, d, _ in violations(before)}
+    changes = {key: value}
+    while True:
+        after = effective(_apply(explicit, changes, before))
+        broken = [k for k, d, _ in violations(after)
+                  if (k, d) not in old and k not in changes]
+        if not broken:
+            return changes
+        for name in broken:
+            entry = BY_KEY[name]
+            if entry["lock"] or after[name] == entry["off"]:
+                return None
+            changes[name] = entry["off"]
 
 
 # ------------------------------------------------------------------ files
@@ -803,6 +853,11 @@ def read_mk(path, root, assigned=None, seen=()):
     return assigned
 
 
+def renamed_text(name):
+    new, mapping = RENAMED[name]
+    return "%s changed to %s (%s)" % (name, new, mapping)
+
+
 def split_config(assigned):
     """(option values, other variables, unknown names, removed names)."""
 
@@ -814,6 +869,8 @@ def split_config(assigned):
 
     explicit, extra, unknown, removed = {}, {}, [], []
     for name, value in assigned.items():
+        if name in RENAMED:
+            raise ConfigError(renamed_text(name))
         entry = BY_KEY.get(name)
         if entry is not None and entry["type"] != "derived":
             explicit[name] = expand(value)
@@ -882,10 +939,13 @@ def _wrap(text, width):
 
 
 def follow_expression(entry):
+    """The default of `follows` as make writes it."""
     source, match, then, other = entry["follows"]
-    if (match, then, other) == ("1", "1", "0"):
+    sources = source if isinstance(source, tuple) else (source,)
+    if (match, then, other) == ("1", "1", "0") and len(sources) == 1:
         return "$(%s)" % source
-    return "$(if $(filter %s,$(%s)),%s,%s)" % (match, source, then, other)
+    have = "-".join("$(%s)" % name for name in sources)
+    return "$(if $(filter %s,%s),%s,%s)" % (match, have, then, other)
 
 
 def template_text():
@@ -927,6 +987,9 @@ def template_text():
             text += "  Values: %s." % ", ".join(entry["choices"])
         elif entry["trees"] is not None and not entry["trees"]:
             text += "  No RTL tree implements 1."
+        if entry["unimplemented"]:
+            text += "  No implementation yet: %s." % ", ".join(
+                entry["unimplemented"])
         lines.append("")
         wrapped = list(_wrap(text, 76))
         lines.append("# " + wrapped[0])

@@ -71,7 +71,12 @@ CONFIG_MC_ENABLE_PROT          = 0
 CONFIG_MC_L2_CACHE_KB          = 0
 CONFIG_MC_L2_WAYS              = 2
 CONFIG_VF_CACHE_LINES          = 2
-CONFIG_DC_ENABLE_CURSOR        = 0
+CONFIG_DC_NUM                  = 1
+CONFIG_DC_MODE                 = FIXED_640x480
+CONFIG_DC_CURSOR               = NONE
+CONFIG_DC_LANES                = 0
+CONFIG_DC_LANE_BLEND           = NONE
+CONFIG_DC_LANE_STRETCH         = 0
 
 # 6. Board
 # CONFIG_BOARD_LOCAL_DRAM: 1 attaches the board's local DRAM (XCKU5P: DDR4 via

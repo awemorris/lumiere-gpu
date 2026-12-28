@@ -152,18 +152,28 @@ patent licenses.
    requirements to enable or disable specific functional blocks.  Enabling or disabling
    any preset or option does not guarantee freedom from patent infringement.
 
-`make menuconfig` opens a text menu of these switches, one line for each, with
-the sections below.  *Space* or *Enter* changes a line and *S* saves the
-configuration.
+`make menuconfig` opens a text menu of these switches.  It lists the sections
+below; *Enter* opens one, where every option is a line: `[*]` on, `[ ]` off,
+`<value>` for a choice.  A line that cannot be changed now is dimmed (`-*-`,
+`- -` or `-value-`), and the text under the list says why.  *Space* or *Enter*
+changes a line, *H* shows its help, */* searches by name, *S* saves
+`config.mk` and *Q* quits.  Turning off an option that others need asks first
+and turns them off with it.
 
 | Section | Examples of the switches |
 | :--- | :--- |
-| Platform & Top Architecture | target platform, shader unit count, which blocks are present |
-| Shader Unit (SU) | SIMD lanes, warp slots, registers per thread, packed FP16, subgroup operations, SFU, LDS size |
-| Rasterizer (RX) | multisampling, early depth test, coarse tile scanning, polygon clipper |
-| Texture Unit (TU) | BC and ETC2 / EAC decompression, anisotropic, bilinear and trilinear filtering, 3D and cube maps |
-| Render Output Backend (ROP) | float, sRGB, depth and stencil formats, blending, logic operations, 2D blitter |
-| Command Processor (CP) & Memory Hierarchy | address widths |
+| Platform & Top Architecture | board, target platform, shader unit count, which blocks are present |
+| Shader Unit (SU) | SIMD lanes, warp slots, registers per thread, packed FP16, subgroup operations, SFU, LDS size, mesh shaders |
+| Rasterizer (RX) | multisampling, coarse tile scanning, polygon clipper, line and point polygon modes |
+| Texture Unit (TU) | BC and ETC2 / EAC decompression, bilinear and trilinear filtering, mipmaps, array, 3D and cube textures |
+| Render Output (ROP), Formats & Blitter | sRGB, 16-bit color, depth and stencil formats, blending, logic operations, color attachments, 2D blitter |
+| Command Processor, Memory & Display | address widths, page table walker, indirect draw, L2 cache, display modes, hardware cursor, video underlay |
+| GHCI 1.1 Features | Vulkan 1.3 profile, viewports, dynamic state, ASTC and Y'CbCr textures, 8 and 16-bit storage, multiview, protected memory |
+
+The same can be done without a terminal: `mk/menuconfig.py --list` prints every
+option with its value and dependencies, `--why NAME` explains one, `--set
+NAME=VALUE` changes it, `--preset NAME` starts from `config/NAME.mk`,
+`--save-as NAME` writes a preset and `--check` verifies a configuration.
 
 ---
 
@@ -406,7 +416,8 @@ Running `make` lists all supported build and simulation targets.
 
 The RTL is configured by `include/atg_config.vh`, which no target writes from
 defaults.  Generate it first from one of the configurations of `config/` (or
-from your own `config.mk`); lint, simulation and synthesis stop without it.
+from your own `config.mk`, which `make menuconfig` writes); lint, simulation
+and synthesis stop without it.
 `<name>` is a file of `config/` without its `.mk`:
 
 ```bash

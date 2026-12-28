@@ -104,7 +104,7 @@ Build parameters are defined in `config/*.mk` (base presets in `config/base/*.mk
 | — | — | `LINE_BYTES` / `LINE_SHIFT` | `32`/`5`, `64`/`6` | `32`/`5` | AMB cache-line width (`64`/`6` on KC705 / ASIC). |
 | — | — | `DATA_W` | `64`, `512` | `64` | External AXI4 master `m_wdata`/`m_rdata` width (`512` on KC705 / ASIC). |
 | — | — | `S_ID_W` / `S_LEN_W` | `4..12` / `4, 8` | `12` / `4` | Host AXI slave ID width and AxLEN width (4=AXI3, 8=AXI4). |
-| `CONFIG_BOARD_LOCAL_DRAM` | `CFG_BOARD_LOCAL_DRAM` | `LOCAL_BASE`, `LOCAL_BYTES`, `WINDOW_BYTES`, `HOST_LIMIT` | `0` or board range | `0` | Local VRAM aperture (nothing in `rtl/` reads `CFG_BOARD_LOCAL_DRAM`; board wrapper sets the four parameters, e.g. KC705: `0x8000_0000`, `1 GiB`, `64 MiB` BAR2, `HOST_LIMIT=0x8000_0000`). |
+| `CONFIG_BOARD_LOCAL_DRAM` | `CFG_BOARD_LOCAL_DRAM` | `LOCAL_BASE`, `LOCAL_BYTES`, `WINDOW_BYTES`, `HOST_LIMIT` | `0`, `1` | `0` | `1` attaches the board's local DRAM as the local VRAM aperture: the board's range in the four parameters (nothing in `rtl/` reads `CFG_BOARD_LOCAL_DRAM`; board wrapper sets the four parameters, e.g. KC705: `0x8000_0000`, `1 GiB`, `64 MiB` BAR2, `HOST_LIMIT=0x8000_0000`). |
 
 ### 2.2 Shader Unit (SU) Parameters
 
@@ -136,21 +136,20 @@ Build parameters are defined in `config/*.mk` (base presets in `config/base/*.mk
 | `CONFIG_TU_ENABLE_ETC2` | `CFG_ENABLE_ETC2` | `HAS_ETC` | `0, 1` | `0` | ETC2/EAC (`GhciFormat` `0x90..0x99`); requires `CFG_TU_ENABLE_FFILT == 1`. |
 | `CONFIG_TU_ENABLE_ANISO` | `CFG_ENABLE_ANISO` | `TU_ENABLE_ANISO` | `0, 1` | `0` (`1` bare) | Up to 16x EWA anisotropic filtering (`atg_tu_aniso`). |
 | `CONFIG_TU_ENABLE_SEAMLESS_CUBE` | `CFG_ENABLE_SEAMLESS_CUBE` | `TU_ENABLE_SEAMLESS_CUBE` | `0, 1` | `0` (`1` bare) | Seamless cube-map edge interpolation. |
-| `CONFIG_TU_ENABLE_FP_FILTER` | `CFG_ENABLE_FP_FILTER` | — | `0, 1` | `0` | No effect. `DEVICE_CAPS[25]` (`CAP_TEX_FFILT`) & `EXT_CAP_FMT0[11:10]` are driven by `HAS_FFILT`. |
 | `CONFIG_TU_ENABLE_ARRAY` | `CFG_ENABLE_ARRAY` | `HAS_TEX_ARRAY` | `0, 1` | `0` (`1` bare) | 1D/2D texture arrays. |
 | `CONFIG_TU_ENABLE_TRILINEAR` | `CFG_ENABLE_TRILINEAR` | `HAS_TEX_TRILINEAR` | `0, 1` | `1` | Mipmap trilinear filtering. |
 | `CONFIG_TU_ENABLE_BILINEAR` | `CFG_TU_ENABLE_BILINEAR` | `TU_BILINEAR` | `0, 1` | `1` (`0` bare) | 4-texel bilinear footprint. |
-| `CONFIG_TU_ENABLE_MIPMAP` | `CFG_TU_ENABLE_MIPMAP` | — | `0, 1` | `0` | Mipmap enable in `atg_tu`. |
+| `CONFIG_TU_ENABLE_MIPMAP` | `CFG_TU_ENABLE_MIPMAP` | `HAS_TEX_MIPMAP` | `0, 1` | `0` | Mipmap enable in `atg_tu`. |
 | `CONFIG_TU_ENABLE_3D_CUBE` | `CFG_ENABLE_3D_CUBE` | `HAS_TEX_3D_CUBE` | `0, 1` | `0` (`1` bare) | 3D & Cube map addressing (`EXT_CAP_FMT0[21]` also requires `SEAMLESS_CUBE`). |
-| `CONFIG_TU_L1_BANKS` / `CACHE_KB` | `CFG_TU_L1_BANKS` / `CACHE_KB` | — | `1,2,4` / `2,4,8,16` | `4` / `8` | Texture L1 cache banks and capacity (KB). |
-| `CONFIG_TU_ENABLE_MSHR` | `CFG_ENABLE_MSHR` | — | `0, 1` | `1` | Note: `atg_tu_cache.v` uses a blocking 1-miss FSM (`atg_tu_mshr` uninstantiated). |
-| `CONFIG_TU_ENABLE_FFILT` | `CFG_TU_ENABLE_FFILT` | `HAS_FFILT`, `TU_NEAREST_ONLY`, `TU_ONE_TAP` | `0, 1` | `0` (`1` menuconfig) | FP32 filter path (`atg_tu_ffilt`); `TU_NEAREST_ONLY=0`, `TU_ONE_TAP=0` default. |
-| `CONFIG_FMT_ENABLE_FP16/FP32/SRGB/RGB565` | `CFG_FMT_ENABLE_*` | `HAS_FMT_SRGB`, `HAS_FMT_RGB565` | `0, 1` | `0/0/1/1` | Format family enables. `SRGB = 0` clears every bit of the sRGB formats, compressed ones and scanout included; `RGB565 = 0` clears `0x01..0x03`. `FP16` and `FP32` have no effect: the bits of the 16- and 32-bit float formats follow `HAS_FFILT`, `HAS_ROP_FBLEND`, and `HAS_ROP_PACK` (§5.7). |
-| `CONFIG_FMT_ENABLE_DEPTH24_S8/DEPTH32F/DEPTH16` | `CFG_FMT_ENABLE_DEPTH*` | `ROP_ENABLE_DEPTH*`, `ROP_STENCIL` | `0, 1` | `1/0/1`, `0` | Depth/stencil format enables: `0x71` and `0x74` follow `DEPTH24_S8`, `0x72` follows `DEPTH32F`, `0x70` follows `DEPTH16`. An option that is `0` clears every bit of its formats. `0x73` needs `ROP_STENCIL` and `FMT_ENABLE_STENCIL8`, `0x75` needs `DEPTH32F`, `ROP_STENCIL`, and `FMT_ENABLE_DEPTH32F_S8`, and the `DEPTH_STENCIL` bit of `0x74` needs `ROP_STENCIL` in addition to `DEPTH24_S8`. `ROP_STENCIL` is a parameter of `atg_top` without a `CONFIG_*` name. `CFG_VK13_PROFILE` does not set these options; a build of the profile must set `DEPTH32F = 1`. |
+| `CONFIG_TU_L1_BANKS` / `CACHE_KB` | `CFG_TU_L1_BANKS` / `CACHE_KB` | —, `TU_L1_CACHE_KB` | `1,2,4` / `2,4,8,16` | `4` / `8` | Texture L1 cache banks and capacity (KB). |
+| `CONFIG_TU_ENABLE_FFILT` | `CFG_TU_ENABLE_FFILT` | `HAS_FFILT`, `TU_NEAREST_ONLY`, `TU_ONE_TAP` | `0, 1` | `0` (`1` menuconfig) | FP32 filter path (`atg_tu_ffilt`; `HAS_FFILT` drives `DEVICE_CAPS[25]` `CAP_TEX_FFILT` and `EXT_CAP_FMT0[11:10]`); `TU_NEAREST_ONLY=0`, `TU_ONE_TAP=0` default. |
+| `CONFIG_FMT_ENABLE_SRGB/RGB565` | `CFG_FMT_ENABLE_*` | `HAS_FMT_SRGB`, `HAS_FMT_RGB565` | `0, 1` | `1/1` | Format family enables. `SRGB = 0` clears every bit of the sRGB formats, compressed ones and scanout included; `RGB565 = 0` clears `0x01..0x03`. The bits of the 16- and 32-bit float formats follow `HAS_FFILT`, `HAS_ROP_FBLEND`, and `HAS_ROP_PACK` (§5.7). |
+| `CONFIG_FMT_ENABLE_DEPTH24_S8/DEPTH32F/DEPTH16` | `CFG_FMT_ENABLE_DEPTH*` | `ROP_ENABLE_DEPTH*` | `0, 1` | `1/0/1` | Depth/stencil format enables: `0x71` and `0x74` follow `DEPTH24_S8`, `0x72` follows `DEPTH32F`, `0x70` follows `DEPTH16`. An option that is `0` clears every bit of its formats. `0x73` needs `ROP_STENCIL` and `FMT_ENABLE_STENCIL8`, `0x75` needs `DEPTH32F`, `ROP_STENCIL`, and `FMT_ENABLE_DEPTH32F_S8`, and the `DEPTH_STENCIL` bit of `0x74` needs `ROP_STENCIL` in addition to `DEPTH24_S8`. `CFG_VK13_PROFILE` does not set these options; a build of the profile must set `DEPTH32F = 1`. |
 | `CONFIG_FMT_ENABLE_DEPTH32F_S8` | `CFG_FMT_ENABLE_DEPTH32F_S8` | `ROP_ENABLE_DEPTH32F_S8` | `0, 1` | `0` | `D32_SFLOAT_S8_UINT` (`0x75`). Needs `FMT_ENABLE_DEPTH32F`, `ROP_STENCIL`, `GHCI_MINOR == 1`, and 64-byte lines. A tree without the circuit stops the elaboration at `1`. |
 | `CONFIG_FMT_ENABLE_STENCIL8` | `CFG_FMT_ENABLE_STENCIL8` | `ROP_ENABLE_STENCIL8` | `0, 1` | `0` | `S8_UINT` (`0x73`). Needs `ROP_STENCIL` and `GHCI_MINOR == 1`. A tree without the circuit stops the elaboration at `1`. |
+| `CONFIG_ROP_STENCIL` | `CFG_ROP_STENCIL` | `ROP_STENCIL` | `0, 1` | `1` (`0` for `asic`) | Stencil test and stencil writes. The board tops pass `ROP_STENCIL = 1`, `atg_top` alone has `0`, and nothing in `rtl/` reads `CFG_ROP_STENCIL`, so only the default can be chosen. |
 | `CONFIG_ROP_ENABLE_FBLEND` / `PACK` | `CFG_ROP_ENABLE_FBLEND` / `PACK` | `HAS_ROP_FBLEND`, `HAS_ROP_PACK` | `0, 1` | `1` / `1` | Float blend & Path 2 integer/float packing. |
-| `CONFIG_ROP_DUAL_SOURCE` / `LOGICOP` / `FAST_CLEAR` | `CFG_ROP_*` | `ROP_DUAL_SOURCE`, `ROP_ENABLE_LOGICOP`, `ROP_FAST_CLEAR` | `0, 1` | `0/0/1` | Note: `atg_cp_caps` hardcodes `EXT_CAP_FEATURE[10]` (`FAST_CLEAR`) to `0`. |
+| `CONFIG_ROP_DUAL_SOURCE` / `LOGICOP` | `CFG_ROP_*` | `ROP_DUAL_SOURCE`, `ROP_ENABLE_LOGICOP` | `0, 1` | `0/0` | `ROP_FAST_CLEAR` is a parameter of `atg_top` without a `CONFIG_*` name; `atg_cp_caps` hardcodes `EXT_CAP_FEATURE[10]` (`FAST_CLEAR`) to `0`. |
 | `CONFIG_ROP_MRT_COUNT` | `CFG_ROP_MRT_COUNT` | `MRT_COUNT` | `1..8` | `1` | Simultaneous MRTs (`>= 4` for `CAP_VK13_PROFILE`). |
 | `CONFIG_BLT_ENABLE_SCALE/BLEND/TILE` | `CFG_BLT_ENABLE_*` | `BLT_SCALE`, `BLT_BLEND`, `BLT_TILE` | `0, 1` | `1/1/1` | Blitter blend-over, 4x4 tile/untile (`BLT_SCALE` enables CP firmware scaled `CMD_BLIT` and `EXT_CAP_FEATURE[31]`). |
 
@@ -164,8 +163,8 @@ Build parameters are defined in `config/*.mk` (base presets in `config/base/*.mk
 | `CONFIG_CP_ENABLE_SECONDARY_RING` | `CFG_CP_ENABLE_SECONDARY_RING` | `HAS_SECONDARY_RING` | `0, 1` | `0` | Secondary command buffer ring (`HAS_CPU = 1`). |
 | `CONFIG_MC_ENABLE_PROT` | `CFG_MC_ENABLE_PROT` | `HAS_PROT` | `0, 1` | `0` (`1` menuconfig) | Active only when `PROT = HAS_PROT && HAS_CPU && !HAS_HW_WALKER && (LOCAL_BYTES == 0)` (`CAP_PROT` uses this same expression; UMA-only). |
 | — | — | `PROT_SLOTS`, `PROT_GRANTS`/`GIDX_W`, `PROT_PLB`/`PLB_W` | `31`, `8,64`/`3,6`, `4,16`/`2,4` | `31`, `8`/`3`, `4`/`2` | `PROT` table slots, Grant CAM entries, PLB lines. |
-| `CONFIG_MC_L2_CACHE_KB` / `WAYS` | `CFG_MC_L2_CACHE_KB` / `WAYS` | `HAS_L2`, `L2_WAYS`, `L2_SET_W` | `0,4,8,16,32,64,128,256` / `4, 16` | `64` / `16` | Shared L2 cache (`atg_mc_l2` implements 4-way and 16-way Tree-PLRU; `2` and `8` are unsupported). `L2_SET_W = clog2(KB * 1024 / (LINE_BYTES * L2_WAYS))`. |
-| `CONFIG_VF_CACHE_LINES` | `CFG_VF_CACHE_LINES` | — | `2, 4, 8, 16` | `8` (`4` caps) | `atg_vf_fetch` hardcodes 4 streams × 8 entries = 32 entries. |
+| `CONFIG_MC_L2_CACHE_KB` / `WAYS` | `CFG_MC_L2_CACHE_KB` / `WAYS` | `HAS_L2`, `L2_WAYS`, `L2_SET_W` | `0,4,8,16,32,64,128,256` / `4, 16` | `64` / `8` (`16` for `atg_top` alone) | Shared L2 cache (`atg_mc_l2` implements 4-way and 16-way Tree-PLRU; `2` and `8` are unsupported). `L2_SET_W = clog2(KB * 1024 / (LINE_BYTES * L2_WAYS))`. |
+| `CONFIG_VF_CACHE_LINES` | `CFG_VF_CACHE_LINES` | `VF_CACHE_LINES` | `2, 4, 8, 16` | `8` (`4` caps) | `atg_vf_fetch` hardcodes 4 streams × 8 entries = 32 entries. |
 | `CONFIG_DC_ENABLE_CURSOR` | `CFG_DC_ENABLE_CURSOR` | `DC_HAS_CURSOR` | `0, 1` | `1` | Hardware cursor plane (`plane 1`). |
 | — | — | `DC_FIFO_LOG2`, `DC_HAS_I2C`, `DC_PX_FMT`, `DC_TEST_MODE`, `DC_FIXED_VGA`, `DC_ARBITRARY_PCLK`, `DC_TMDS_SCRAMBLE`, `DC_HAS_SENSE`, `DC_VGA_PCLK_KHZ` | `11`, `0/1`, `0/1`, `0/1`, `0/1`, `0/1`, `0/1`, `0/1`, `25200/25000` | `11`, `0`, `0`, `0`, `0`, `0`, `0`, `0`, `25200` | `DC_FIXED_VGA=1` locks 640x480@60 and requires `LINE_BYTES=64`, `DC_HAS_CURSOR=0`, `DC_HAS_I2C=0`, `DC_PX_FMT=0`, `DC_TEST_MODE=0`. |
 
@@ -190,8 +189,8 @@ Full-feature GHCI 1.1 / Vulkan 1.3 presets (`config/base/atg3-gfx-asic.mk`, and 
 | `CONFIG_ENABLE_SYNC2` | `CFG_ENABLE_SYNC2` | `Word 18[1]` `CAP_SYNC2` (`CMD_BARRIER2` `0x38`) | `1` | `0` |
 | `CONFIG_ENABLE_DEPTH_BOUNDS` | `CFG_ENABLE_DEPTH_BOUNDS` | `Word 18[2]` `CAP_DEPTH_BOUNDS` | `1` | `0` |
 | `CONFIG_ENABLE_DYNAMIC_RENDERING` | `CFG_ENABLE_DYNAMIC_RENDERING` | `Word 18[3]` `CAP_DYNAMIC_RENDERING` | `1` | `0` |
-| `CONFIG_ENABLE_BDA` | `CFG_ENABLE_BDA` | `Word 18[4]` `CAP_BUFFER_DEVICE_ADDRESS` (needs `VA_BITS > 32`) | `1` (`VA_BITS > 32`) | `0` |
-| `CONFIG_ENABLE_DRAW_INDIRECT_COUNT` | `CFG_ENABLE_DRAW_INDIRECT_COUNT` | `Word 18[5]` `CAP_DRAW_INDIRECT_COUNT` | `1` (`CAP_INDIRECT_DRAW`) | `0` |
+| *(derived: `NSU > 0`, `VA_BITS > 32`)* | — | `Word 18[4]` `CAP_BUFFER_DEVICE_ADDRESS` | `1` | `0` |
+| *(derived: `CAP_INDIRECT_DRAW`)* | — | `Word 18[5]` `CAP_DRAW_INDIRECT_COUNT` | `1` | `0` |
 | *(derived: `NSU > 0`)* | — | `Word 18[6]` `CAP_MIRROR_CLAMP_TO_EDGE` (GHCI 1.0 base) | `1` | `0` (`Word 18 = 0` when `GHCI_MINOR == 0`; base feature present when `HAS_TU`) |
 | `CONFIG_ENABLE_SEPARATE_DS_LAYOUTS` | `CFG_ENABLE_SEPARATE_DS_LAYOUTS` | `Word 18[7]` `CAP_SEPARATE_DS_LAYOUTS` | `1` | `0` |
 | *(derived: `NSU > 0`)* | — | `Word 18[8]` `CAP_SHADER_TERMINATE_INVOCATION` (base `kill`) | `1` | `0` (`Word 18 = 0` when `GHCI_MINOR == 0`; base `kill` present when `NSU > 0`) |

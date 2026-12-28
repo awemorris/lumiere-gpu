@@ -74,6 +74,30 @@ CONFIG_CP_ENABLE_SECONDARY_RING ?= 0
 ROP_STENCIL_DEFAULT := $(if $(filter asic,$(CONFIG_TARGET_PLATFORM)),0,1)
 CONFIG_ROP_STENCIL ?= $(ROP_STENCIL_DEFAULT)
 
+# Display controller.  Only CONFIG_DC_CURSOR reaches the header; the board top
+# passes DC_FIXED_VGA to atg_top itself.
+CONFIG_DC_NUM ?= 1
+CONFIG_DC_MODE ?= $(if $(filter fpga-xcku5p,$(CONFIG_TARGET_PLATFORM)-$(TARGET_PRESET)),FIXED_640x480,FREE_1920x1080)
+# CONFIG_DC_ENABLE_CURSOR changed to CONFIG_DC_CURSOR (1: ALPHA, 0: NONE).  A
+# configuration that still has it is built only when both mean the same.
+ifneq ($(origin CONFIG_DC_ENABLE_CURSOR),undefined)
+DC_OLD_CURSOR := $(if $(filter 1,$(CONFIG_DC_ENABLE_CURSOR)),ALPHA,$(if $(filter 0,$(CONFIG_DC_ENABLE_CURSOR)),NONE))
+ifeq ($(DC_OLD_CURSOR),)
+$(error CONFIG_DC_ENABLE_CURSOR changed to CONFIG_DC_CURSOR (1: ALPHA, 0: NONE))
+endif
+ifeq ($(origin CONFIG_DC_CURSOR),undefined)
+CONFIG_DC_CURSOR := $(DC_OLD_CURSOR)
+endif
+ifneq ($(strip $(CONFIG_DC_CURSOR)),$(DC_OLD_CURSOR))
+$(error CONFIG_DC_ENABLE_CURSOR changed to CONFIG_DC_CURSOR: it says $(DC_OLD_CURSOR), CONFIG_DC_CURSOR says $(strip $(CONFIG_DC_CURSOR)))
+endif
+$(warning CONFIG_DC_ENABLE_CURSOR changed to CONFIG_DC_CURSOR; write CONFIG_DC_CURSOR = $(DC_OLD_CURSOR))
+endif
+CONFIG_DC_CURSOR ?= NONE
+CONFIG_DC_LANES ?= 0
+CONFIG_DC_LANE_BLEND ?= NONE
+CONFIG_DC_LANE_STRETCH ?= 0
+
 # Derive SU group width (GRP_W) from physical lanes (NPHYS)
 ifeq ($(CONFIG_SU_NPHYS),32)
 CFG_SU_GRP_W := 1
@@ -511,7 +535,7 @@ endif
 	@echo "\`define CFG_MC_L2_CACHE_KB $(CONFIG_MC_L2_CACHE_KB)" >> $@
 	@echo "\`define CFG_MC_L2_WAYS $(CONFIG_MC_L2_WAYS)" >> $@
 	@echo "\`define CFG_VF_CACHE_LINES $(CONFIG_VF_CACHE_LINES)" >> $@
-ifeq ($(CONFIG_DC_ENABLE_CURSOR),1)
+ifeq ($(strip $(CONFIG_DC_CURSOR)),ALPHA)
 	@echo "\`define CFG_DC_ENABLE_CURSOR 1" >> $@
 else
 	@echo "\`ifndef CFG_DC_ENABLE_CURSOR" >> $@

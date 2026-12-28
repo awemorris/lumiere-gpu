@@ -93,6 +93,7 @@ class Checker:
             for number, line in enumerate(self.read(name).split("\n"), 1):
                 for found in re.findall(r"\bCONFIG_[A-Z0-9_]+\b", line):
                     if (found not in options.BY_KEY
+                            and found not in options.RENAMED
                             and found not in options.NOT_OPTIONS
                             and not found.endswith("_")):
                         self.error("%s:%d: %s is not in the table of "
@@ -155,6 +156,8 @@ class Checker:
     @staticmethod
     def expected_macro(entry, value):
         form = entry["form"]
+        if form == "selects":
+            return "1" if value == entry["on"] else "0"
         if form == "flag1":
             return "1" if value == "1" else None
         if form == "ifndef0":
@@ -385,8 +388,9 @@ class Checker:
         for source, found in sources:
             for (word, bit), name in sorted(bits.items()):
                 if word == 18 and (word, bit) not in found:
-                    self.error("%s: word 18 bit %d (%s) is missing"
-                               % (source, bit, name))
+                    self.differ("%s: word 18 bit %d (%s) is missing"
+                                % (source, bit, name), "cap-missing",
+                                word=word, bit=bit)
         # The bits the table gives.
         for entry in options.OPTIONS:
             if not entry["cap"]:

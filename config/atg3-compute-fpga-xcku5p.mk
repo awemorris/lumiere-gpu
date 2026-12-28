@@ -70,7 +70,7 @@ CONFIG_MC_ENABLE_PROT          = 0
 CONFIG_MC_L2_CACHE_KB          = 4
 CONFIG_MC_L2_WAYS              = 2
 CONFIG_VF_CACHE_LINES          = 2
-CONFIG_DC_ENABLE_CURSOR        = 0
+CONFIG_DC_CURSOR               = NONE
 
 # 6. Board
 CONFIG_BOARD_LOCAL_DRAM        = 1

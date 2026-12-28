@@ -180,6 +180,249 @@ class Changes(unittest.TestCase):
         self.assertIn("CONFIG_TU_ENABLE_FFILT", message)
 
 
+def make_header(text):
+    """(exit status, header lines, make's messages) of a configuration."""
+    root = work_root("make")
+    path = os.path.join(root, "one.mk")
+    with open(path, "w", encoding="utf-8") as stream:
+        stream.write(text)
+    environment = {name: value for name, value in os.environ.items()
+                   if not name.startswith("CONFIG_")
+                   and name not in ("MAKEFLAGS", "MFLAGS", "MAKELEVEL", "CFG")}
+    result = subprocess.run(
+        ["make", "-s", "-n", "-B", "include/atg_config.vh", "CFG=%s" % path],
+        cwd=ROOT, env=environment, capture_output=True, text=True, timeout=60)
+    return result.returncode, result.stdout, result.stderr
+
+
+XCKU5P = {"CONFIG_TARGET_PLATFORM": "fpga", "TARGET_PRESET": "xcku5p"}
+ASIC = {"CONFIG_TARGET_PLATFORM": "asic", "CONFIG_USE_NOC_FABRIC": "1"}
+
+
+class Display(unittest.TestCase):
+    CURSOR_ON = "`define CFG_DC_ENABLE_CURSOR 1"
+    CURSOR_OFF = "`define CFG_DC_ENABLE_CURSOR 0"
+
+    def test_preset_display(self):
+        for name, mode, cursor in (
+                ("atg3-gfx-vk10-fpga-xcku5p", "FIXED_640x480", "NONE"),
+                ("atg3-gfx-vk13-fpga-xcku5p", "FIXED_640x480", "NONE"),
+                ("atg3-gfx-su1-asic", "FREE_1920x1080", "ALPHA")):
+            with self.subTest(preset=name):
+                values = menuconfig.load_preset(ROOT, name).values
+                self.assertEqual(values["CONFIG_DC_MODE"], mode)
+                self.assertEqual(values["CONFIG_DC_CURSOR"], cursor)
+                self.assertEqual(values["CONFIG_DC_NUM"], "1")
+
+    def test_cursor_macro(self):
+        for value, line in (("ALPHA", self.CURSOR_ON),
+                            ("NONE", self.CURSOR_OFF)):
+            status, out, _ = make_header("CONFIG_DC_CURSOR = %s\n" % value)
+            self.assertEqual(status, 0)
+            self.assertIn(line.replace("`", "\\`"), out)
+
+    def test_mode_follows_the_board(self):
+        self.assertEqual(options.effective(XCKU5P)["CONFIG_DC_MODE"],
+                         "FIXED_640x480")
+        for explicit in (ASIC, {"TARGET_PRESET": "zcu106"}):
+            self.assertEqual(options.effective(explicit)["CONFIG_DC_MODE"],
+                             "FREE_1920x1080")
+
+    def test_board_fixes_the_mode_and_refuses_the_alpha_cursor(self):
+        config = menuconfig.Config(XCKU5P)
+        self.assertIn("fixed at FIXED_640x480",
+                      config.set({"CONFIG_DC_MODE": "FREE_1920x1080"})[0])
+        self.assertIn("CONFIG_DC_MODE = FREE_1920x1080",
+                      config.set({"CONFIG_DC_CURSOR": "ALPHA"})[0])
+        self.assertEqual(menuconfig.Config(ASIC).set(
+            {"CONFIG_DC_CURSOR": "ALPHA"}), [])
+
+    def test_changing_the_board_moves_the_mode(self):
+        config = menuconfig.Config({"TARGET_PRESET": "zcu106",
+                                    "CONFIG_DC_MODE": "FREE_1920x1080",
+                                    "CONFIG_DC_CURSOR": "ALPHA"})
+        # The ALPHA cursor cannot stay on the board with the fixed mode.
+        self.assertEqual(
+            options.cascade(config.explicit, "TARGET_PRESET", "xcku5p"),
+            {"TARGET_PRESET": "xcku5p", "CONFIG_DC_CURSOR": "NONE"})
+        self.assertEqual(config.set({"TARGET_PRESET": "xcku5p",
+                                     "CONFIG_DC_CURSOR": "NONE"}), [])
+        self.assertEqual(config.values["CONFIG_DC_MODE"], "FIXED_640x480")
+
+    def test_unimplemented_values(self):
+        for key, value in (("CONFIG_DC_CURSOR", "1BIT"),
+                           ("CONFIG_DC_NUM", "2"),
+                           ("CONFIG_DC_MODE", "FIXED_1280x720"),
+                           ("CONFIG_DC_LANES", "1"),
+                           ("CONFIG_DC_LANE_BLEND", "ALPHA"),
+                           ("CONFIG_DC_LANE_STRETCH", "1")):
+            with self.subTest(option=key):
+                errors = menuconfig.Config(ASIC).set({key: value})
+                self.assertIn("there is no implementation yet", errors[0])
+
+    def test_old_cursor_name_is_refused(self):
+        root = work_root("old", "CONFIG_DC_ENABLE_CURSOR = 0\n")
+        for arguments in (["--check"], ["--show"], []):
+            status, _, err = run("--root", root, *arguments)
+            self.assertEqual(status, 1, arguments)
+            self.assertIn("changed to CONFIG_DC_CURSOR", err)
+        status, _, err = run("--root", work_root("old2"), "--set",
+                             "CONFIG_DC_ENABLE_CURSOR=1")
+        self.assertEqual(status, 1)
+        self.assertIn("changed to CONFIG_DC_CURSOR", err)
+
+    def test_old_cursor_name_in_make(self):
+        old, new = "CONFIG_DC_ENABLE_CURSOR = %s\n", "CONFIG_DC_CURSOR = %s\n"
+        for text, line in (
+                (old % "1", self.CURSOR_ON),
+                (old % "0", self.CURSOR_OFF),
+                (old % "1" + new % "ALPHA", self.CURSOR_ON),
+                (old % "0" + new % "NONE", self.CURSOR_OFF)):
+            with self.subTest(text=text):
+                status, out, err = make_header(text)
+                self.assertEqual(status, 0, err)
+                self.assertIn("changed to CONFIG_DC_CURSOR; write", err)
+                self.assertIn(line.replace("`", "\\`"), out)
+        for text in (old % "1" + new % "NONE", old % "1" + new % "1BIT",
+                     old % "0" + new % "1BIT", old % "0" + new % "ALPHA",
+                     old % "yes"):
+            with self.subTest(text=text):
+                status, _, err = make_header(text)
+                self.assertNotEqual(status, 0)
+                self.assertIn("changed to CONFIG_DC_CURSOR", err)
+
+
+class Cascade(unittest.TestCase):
+    def test_turning_off_takes_the_dependents(self):
+        explicit = {"CONFIG_TU_ENABLE_FFILT": "1", "CONFIG_TU_ENABLE_BC": "1",
+                    "CONFIG_TU_ENABLE_ETC2": "1"}
+        self.assertEqual(
+            options.cascade(explicit, "CONFIG_TU_ENABLE_FFILT", "0"),
+            {"CONFIG_TU_ENABLE_FFILT": "0", "CONFIG_TU_ENABLE_BC": "0",
+             "CONFIG_TU_ENABLE_ETC2": "0"})
+
+    def test_a_chain_is_followed(self):
+        explicit = dict(ASIC, CONFIG_DC_LANES="0", CONFIG_DC_CURSOR="ALPHA")
+        self.assertEqual(
+            options.cascade(explicit, "CONFIG_HAS_DISP", "0"),
+            {"CONFIG_HAS_DISP": "0", "CONFIG_DC_CURSOR": "NONE"})
+
+    def test_minor_version_dependents(self):
+        explicit = {key: "1" for key in options.MINOR_KEYS}
+        explicit["CONFIG_ENABLE_SYNC2"] = "1"
+        self.assertEqual(
+            options.cascade(explicit, "CONFIG_ENABLE_EDS", "0"),
+            {"CONFIG_ENABLE_EDS": "0", "CONFIG_ENABLE_SYNC2": "0"})
+
+
+class MenuState(unittest.TestCase):
+    def menu(self, explicit=None, name="menu"):
+        return menuconfig.Menu(menuconfig.Config(explicit), work_root(name))
+
+    def at(self, menu, key):
+        menu.search(key)
+        self.assertEqual(menu.entry()["key"], key)
+        return menu
+
+    def row(self, menu):
+        return menu.rows()[menu.cursor]
+
+    def test_sections_then_options(self):
+        menu = self.menu()
+        self.assertEqual(menu.entry(), None)
+        self.assertEqual(len(menu.rows()), len(options.SECTIONS))
+        menu.move(1)
+        menu.change()
+        self.assertEqual(menu.section, "su")
+        menu.back()
+        self.assertEqual((menu.section, menu.cursor), (None, 1))
+
+    def test_every_offered_option_is_shown(self):
+        menu = self.menu()
+        shown = []
+        for index in range(len(menu.sections())):
+            menu.cursor = index
+            menu.open()
+            shown += [entry["key"] for entry in menu.entries()]
+            self.assertEqual(len(menu.rows()), len(menu.entries()))
+            menu.back()
+        self.assertEqual(sorted(shown), sorted(
+            e["key"] for e in options.OPTIONS if options.is_offered(e)))
+
+    def test_marks(self):
+        menu = self.menu()
+        self.at(menu, "CONFIG_HAS_VF")
+        self.assertEqual(self.row(menu), ("  %-17s Vertex fetcher (VF)"
+                                          % "[*]", False))
+        self.at(menu, "CONFIG_TU_ENABLE_BC")
+        self.assertEqual(self.row(menu), ("  %-17s BC1-BC7 textures"
+                                          % "- -", True))
+        self.at(menu, "CONFIG_ROP_STENCIL")
+        self.assertTrue(self.row(menu)[0].startswith("  -*-"))
+        self.at(menu, "CONFIG_DC_MODE")
+        self.assertTrue(self.row(menu)[0].startswith("  -FIXED_640x480-"))
+        self.at(menu, "CONFIG_SU_NPHYS")
+        self.assertTrue(self.row(menu)[0].startswith("  <8>"))
+
+    def test_the_reason_is_shown_and_nothing_changes(self):
+        menu = self.at(self.menu(), "CONFIG_TU_ENABLE_BC")
+        menu.change()
+        self.assertIn("Floating-point filter = 1 (now 0)", menu.status)
+        self.assertIn("BC1-BC7 textures = 1 needs Floating-point filter = 1 "
+                      "(now 0)", menu.info())
+        self.assertFalse(menu.modified)
+        self.assertEqual(menu.config.values["CONFIG_TU_ENABLE_BC"], "0")
+
+    def test_disabling_asks_first(self):
+        explicit = {"CONFIG_TU_ENABLE_FFILT": "1", "CONFIG_TU_ENABLE_BC": "1"}
+        menu = self.at(self.menu(explicit), "CONFIG_TU_ENABLE_FFILT")
+        menu.change()
+        self.assertIn("  BC1-BC7 textures = 0", menu.pending_lines())
+        menu.answer(False)
+        self.assertEqual(menu.config.values["CONFIG_TU_ENABLE_FFILT"], "1")
+        self.assertFalse(menu.modified)
+        menu.change()
+        menu.answer(True)
+        self.assertEqual(menu.config.values["CONFIG_TU_ENABLE_FFILT"], "0")
+        self.assertEqual(menu.config.values["CONFIG_TU_ENABLE_BC"], "0")
+        self.assertTrue(menu.modified)
+
+    def test_search_wraps_and_repeats(self):
+        menu = self.menu()
+        menu.search("lane")
+        first = menu.entry()["key"]
+        seen = [first]
+        while True:
+            menu.search("")
+            if menu.entry()["key"] == first:
+                break
+            seen.append(menu.entry()["key"])
+        self.assertIn("CONFIG_SU_NPHYS", seen)
+        self.assertIn("CONFIG_DC_LANES", seen)
+        menu.search("no such thing")
+        self.assertIn("No option matches", menu.status)
+
+    def test_save(self):
+        menu = self.at(self.menu(name="menu-save"), "CONFIG_HAS_VF")
+        menu.change()
+        self.assertTrue(menu.modified)
+        menu.save()
+        self.assertFalse(menu.modified)
+        config = menuconfig.Config.load(menu.root)
+        self.assertEqual(config.values["CONFIG_HAS_VF"], "0")
+
+    def test_frame(self):
+        menu = self.at(self.menu(), "CONFIG_DC_CURSOR")
+        for height, width in ((24, 80), (10, 40), (60, 200)):
+            frame = menu.frame(height, width)
+            self.assertEqual(len(frame), height)
+            self.assertTrue(all(len(text) <= width for text, _ in frame))
+            self.assertTrue(any(style.startswith("cursor")
+                                for _, style in frame))
+        self.assertIn("no implementation yet: 1BIT",
+                      "\n".join(menu.help_lines()))
+
+
 class CommandLine(unittest.TestCase):
     def test_refused_set_writes_nothing(self):
         root = work_root("set")
