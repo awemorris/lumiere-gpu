@@ -14,7 +14,9 @@
  * and rx-msaa-scene) and the memory words of the E lines must
  * equal the model's.  A line "C NAME" among the E lines starts a case:
  * the harness prints "PASS TB(NAME).CASE" (or FAIL) for the E lines up to
- * the next C line.  CAPS[29] must be MS4 && HAS_VF && HAS_TU && NSU,
+ * the next C line.  The CP's firmware (fw/atg3, the KC705's images) runs
+ * the ring.  A line "W addr value" before the first E line: the memory word
+ * the harness waits for (the last fence) before it reads memory.  CAPS[29] must be MS4 && HAS_VF && HAS_TU && NSU,
  * CAPS[30] and CAPS[9] (Vulkan 1.0 core rendering, the KC705's shape)
  * HAS_VF && HAS_TU && NSU && SU_VARY_WORDS >= 64.  Lines "F vkformat
  * optimal linear buffer limits" (before the first E line, CORE scenes)
@@ -54,12 +56,12 @@ module atg_top_scene_harness #(
 	parameter HAS_ETC = 0,
 	/* where the ring is, log2 of its bytes (RING_SIZE), and how many
 	 * FENCE_LAST reads to wait for the scene's end */
-	parameter [31:0] RING = 32'h0005F000,
+	parameter [31:0] RING = 32'h000F0000,
 	parameter RING_LOG2 = 11,
 	parameter WAIT_READS = 200000,
 	/* the memory's bytes (log2) and the aperture's limit */
-	parameter MEM_LOG2 = 19,
-	parameter [31:0] APER_LIMIT = 32'h00060000,
+	parameter MEM_LOG2 = 20,
+	parameter [31:0] APER_LIMIT = 32'h00100000,
 	parameter ENABLE_CASE_SELECT = 0
 ) (
 	input wire clk,
@@ -68,6 +70,7 @@ module atg_top_scene_harness #(
 	output integer errors
 );
 	`include "ghci_regs.vh"
+	`include "atg1_regs.vh"
 
 	integer seed = SEED;
 
@@ -118,7 +121,11 @@ module atg_top_scene_harness #(
 		.HAS_ROP_PACK(HAS_ROP_PACK),
 		.HAS_ETC(HAS_ETC),
 		.APERTURE_BASE_INIT(32'h00020000), .APERTURE_LIMIT_INIT(APER_LIMIT),
-		.HAS_BLT(1), .HAS_L2(0)) dut (
+		.HAS_BLT(1), .HAS_L2(0), .HAS_CPU(1),
+		.CPU_IMEM_WORDS(32768), .CPU_DMEM_WORDS(16384),
+		.CPU_IMEM_INIT("fw/atg3/images/atg1-cp-kc705.imem.hex"),
+		.CPU_DMEM_INIT("fw/atg3/images/atg1-cp-kc705.dmem.hex"),
+		.HAS_DISP(0), .HAS_HW_WALKER(0), .HAS_PROT(0)) dut (
 		.clk(clk), .rst_n(rst_n), .irq(irq), .mem_ready(1'b1),
 		.s_awaddr(h_awaddr), .s_awid(h_awid), .s_awvalid(h_awvalid), .s_awready(h_awready),
 		.s_wdata(h_wdata), .s_wstrb(h_wstrb), .s_wlast(h_wlast), .s_wvalid(h_wvalid),
@@ -201,6 +208,8 @@ module atg_top_scene_harness #(
 	reg [8*256-1:0] scene_path;
 	reg [8*64-1:0] case_name;
 	reg fmt_only_req;
+	reg [31:0] wait_addr, wait_value;
+	reg wait_set;
 
 	initial begin
 		finished = 1'b0;
@@ -213,6 +222,7 @@ module atg_top_scene_harness #(
 		nfmt = 0;
 		fmt_bad = 0;
 		wp = 0;
+		wait_set = 1'b0;
 		@(posedge rst_n);
 		repeat (8) @(posedge clk);
 
@@ -302,6 +312,9 @@ module atg_top_scene_harness #(
 					rc = $fscanf(fd, " %h\n", v);
 					mem.poke32(RING + wp * 4, v);
 					wp = wp + 1;
+				end else if (kind == "W") begin
+					rc = $fscanf(fd, " %h %h\n", wait_addr, wait_value);
+					wait_set = 1'b1;
 				end else if (kind == "F") begin
 					rc = $fscanf(fd, " %h %h %h %h %h\n", f0, f1, f2, f3, f4);
 					fmt_w[5 * nfmt] = f0;
@@ -312,6 +325,7 @@ module atg_top_scene_harness #(
 					nfmt = nfmt + 1;
 				end
 			end
+			start_fw;
 			if (nfmt != 0)
 				check_fmt;
 			if ($test$plusargs("fmt_only") || fmt_only_req || wp == 0) begin
@@ -323,6 +337,8 @@ module atg_top_scene_harness #(
 				host_write(GHCI_RING_WPTR, wp);
 				wait_reg(GHCI_REG_RING_RPTR, wp, 32'hFFFFFFFF);
 				wait_reg(GHCI_STATUS, 32'd1 << GHCI_STATUS_RING_EMPTY, 32'd1 << GHCI_STATUS_RING_EMPTY);
+				if (wait_set)
+					wait_mem(wait_addr, wait_value);
 				expect_status;
 				/* The first E or C line's kind was read already. */
 				rc = 1;
@@ -479,6 +495,47 @@ module atg_top_scene_harness #(
 				errors = errors + 1;
 			else
 				$display("PASS %0s(%0s).fmt: %0d formats", TB, NAME, nfmt);
+		end
+	endtask
+
+	/* CPFW_CTRL.RUN, then READY in state IDLE. */
+	task start_fw;
+		reg [31:0] st;
+		integer n;
+		begin
+			host_write(GHCI_CPFW_CTRL, 32'd1 << GHCI_CPFW_CTRL_RUN);
+			st = 32'd0;
+			n = 0;
+			while ((st & 32'h0000FF09) != 32'h00000201 && n < WAIT_READS) begin
+				host_read(GHCI_CPFW_STATUS, st);
+				n = n + 1;
+			end
+			if ((st & 32'h0000FF09) != 32'h00000201) begin
+				errors = errors + 1;
+				$display("FAIL %0s(%0s): the firmware does not start, CPFW_STATUS %h", TB, NAME, st);
+			end
+		end
+	endtask
+
+	task wait_mem;
+		input [31:0] addr;
+		input [31:0] want;
+		reg [31:0] st;
+		integer n;
+		begin
+			n = 0;
+			while (mem.peek32(addr) !== want && n < WAIT_READS) begin
+				host_read(GHCI_STATUS, st);
+				if (st[GHCI_STATUS_FAULTED])
+					n = WAIT_READS;
+				else
+					n = n + 1;
+			end
+			if (mem.peek32(addr) !== want) begin
+				errors = errors + 1;
+				$display("FAIL %0s(%0s): mem %h stays %h, waiting for %h", TB, NAME, addr,
+					mem.peek32(addr), want);
+			end
 		end
 	endtask
 
