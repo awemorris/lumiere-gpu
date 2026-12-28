@@ -161,7 +161,7 @@ wire vc_gt_64 = vc_hi0 || vc_hi1 || vc_hi2 || vc_hi3 || (st_wdata[6] && vc_lo_nz
 		end else if (st_we && st_idx == GHCI_S_MS_CTRL) begin
 			ms4 <= (ENABLE_MSAA != 0) && ((st_wdata[3:0] == 4'd1) || (st_wdata[3:0] == 4'd2));
 			ms2 <= (ENABLE_MSAA != 0) && (st_wdata[3:0] == 4'd1);
-			cent <= (ENABLE_MSAA != 0) && st_wdata[4];
+			cent <= st_wdata[4];
 			sample_sh <= (ENABLE_MSAA != 0) && st_wdata[5];
 		end
 

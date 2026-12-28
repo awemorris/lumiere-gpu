@@ -220,7 +220,7 @@ module atg_rx_frag_asic #(
 		end else if (st_we && st_idx == GHCI_S_MS_CTRL) begin
 			ms4 <= (ENABLE_MSAA != 0) && ((st_wdata[3:0] == 4'd1) || (st_wdata[3:0] == 4'd2));
 			ms2 <= (ENABLE_MSAA != 0) && (st_wdata[3:0] == 4'd1);
-			cent <= (ENABLE_MSAA != 0) && st_wdata[4];
+			cent <= st_wdata[4];
 			sample_sh <= (ENABLE_MSAA != 0) && st_wdata[5];
 		end
 
