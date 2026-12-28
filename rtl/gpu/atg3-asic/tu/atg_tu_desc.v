@@ -1172,7 +1172,7 @@ module atg_tu_desc #(
 	wire [67:0] fmt_info_w = atg_fmt_info_v3(r_fmt_raw[7:0]);
 	wire [31:0] fmt_feat_w = atg_fmt_feat_v3(r_fmt_raw[7:0], 1'b1, 1'b1, 1'b1,
 		(ENABLE_ASTC != 0), (ENABLE_ASTC_HDR != 0), (ENABLE_SAMPLER_YCBCR != 0),
-		1'b1, 1'b1, 1'b1, 1'b1, 1'b1, 1'b1, 1'b1, 1'b1);
+		1'b1, 1'b1, 1'b1, 1'b1, 1'b1, 1'b1, 1'b1, 1'b1, 1'b1, 1'b1);
 	integer pi;
 	always @(posedge clk) begin
 		wslot_b_base    <= wslot_d_a0;

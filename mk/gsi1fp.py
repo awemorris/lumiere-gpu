@@ -374,9 +374,11 @@ def pk_half(op, a, b, c, rm):
     raise ValueError("pk op %d" % op)
 
 
-def pk(op, a, b, c, rm, hsel, sub, sat_bit=0):
+def pk(op, a, b, c, hsel, sub, sat_bit=0):
     """One lane of atg_su_pk.  hsel: 0 both halves, 1 low only (high from
-    a), 2 high only (low from a), 3 swap b's halves, both."""
+    a), 2 high only (low from a), 3 swap b's halves, both.  The packed
+    arithmetic has no rounding operand (funct3 is the operation): always
+    RNE."""
     if op == PK_PACKH:
         return f32_to_f16(b) << 16 | f32_to_f16(a)
     if op == PK_UNPACKH:
@@ -385,8 +387,8 @@ def pk(op, a, b, c, rm, hsel, sub, sat_bit=0):
         return (a >> 16 | a << 16) & M32
     if hsel == 3:
         b = (b >> 16 | b << 16) & M32
-    lo = pk_half(op, a & 0xFFFF, b & 0xFFFF, c & 0xFFFF, rm)
-    hi = pk_half(op, a >> 16, b >> 16, c >> 16, rm)
+    lo = pk_half(op, a & 0xFFFF, b & 0xFFFF, c & 0xFFFF, RNE)
+    hi = pk_half(op, a >> 16, b >> 16, c >> 16, RNE)
     if sat_bit and op in (PK_FADD2, PK_FSUB2, PK_FMUL2, PK_FFMA2, PK_FMIN2, PK_FMAX2):
         lo, hi = sat(F16, lo), sat(F16, hi)
     if hsel == 1:
@@ -658,11 +660,11 @@ def pk_vec(path, seed):
             if r.random() < 0.5:
                 e = r.randrange(100, 150)
                 a = r.getrandbits(1) << 31 | e << 23 | r.getrandbits(23)
-        rm = r.choice([0, 1, 2, 3, 4, 7])
+        rm = r.choice([0, 1, 2, 3, 4, 7])     # any value: the result is RNE
         hsel = r.randrange(4)
         sub = r.randrange(2) if op == PK_UNPACKH else 0
         st = 1 if r.random() < 0.1 else 0
-        y = pk(op, a, b, c, rm, hsel, sub, st)
+        y = pk(op, a, b, c, hsel, sub, st)
         vec.append((op, rm, hsel, sub, st, a, b, c, y))
     with open(path, "w") as f:
         for op, rm, hsel, sub, st, a, b, c, y in vec:

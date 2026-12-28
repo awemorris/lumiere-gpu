@@ -838,10 +838,12 @@ module atg_cp_seq #(
 	assign pay_hold_0 = ph_g0_n;
 	assign pay_hold_1 = ph_g1_n;
 	assign pay_hold_2 = ph_g2_n;
-	wire pay_hold_n = ~(ph_g0_n | ph_g1_n | ph_g2_n);
+	wire pay_hold_lo_n = ~(ph_g0_n | ph_g1_n);
+	wire pay_hold_n = pay_hold_lo_n && !ph_g2_n;
 	wire pay_hold_any = !pay_hold_n;
 	wire pay_pre_go = st_is_pay_r && !seq_abort && in_valid;
-	wire pay_go_ok = pay_hold_n && pay_pre_go;
+	wire pay_go_ok_nodw = pay_hold_lo_n && pay_pre_go;
+	wire pay_go_ok = pay_go_ok_nodw && !ph_g2_n;
 	wire pay_take_fast = st_is_pay_r && pay_hold_n && !seq_abort;
 	assign pay_take_b = {4{pay_go_ok}};
 `endif
@@ -1514,11 +1516,15 @@ module atg_cp_seq #(
 `elsif SYNTH_KINTEX_ULTRASCALE
 	assign pre_busy_0 = |(((64'hFFFFF888F888F888) >> ({busy_in[2], exec_pre[2], busy_in[1], exec_pre[1], busy_in[0], exec_pre[0]})) & 1'b1);
 	assign pre_busy_1 = |(((64'hFFFFF888F888F888) >> ({busy_in[5], exec_pre[5], busy_in[4], exec_pre[4], busy_in[3], exec_pre[3]})) & 1'b1);
-	assign pre_busy_2 = |(((64'hFFFFF888F888F888) >> ({busy_in[8], exec_pre[8], busy_in[7], exec_pre[7], busy_in[6], exec_pre[6]})) & 1'b1);
+	wire pre_busy_67 = (exec_pre[6] && busy_in[6]) || (exec_pre[7] && busy_in[7]);
+	wire pre_busy_dw = exec_pre[8] && busy_in[8];
+	assign pre_busy_2 = pre_busy_67 || pre_busy_dw;
 	assign ego_ok = |(((32'h2A2A002A) >> ({u_ok, exec_unit_op, f_busy, exec_pre_f, st_exec_rdy_r})) & 1'b1);
-	assign exec_go_b[0] = |(((16'h0002) >> ({pre_busy_2, pre_busy_1, pre_busy_0, ego_ok})) & 1'b1);
-	assign exec_go_b[1] = |(((16'h0002) >> ({pre_busy_2, pre_busy_1, pre_busy_0, ego_ok})) & 1'b1);
-	wire pb_all_ok = !pre_busy_0 && !pre_busy_1 && !pre_busy_2;
+	wire pb_lo_ok = !pre_busy_0 && !pre_busy_1 && !pre_busy_67;
+	wire ego_lo_ok = ego_ok && pb_lo_ok;
+	assign exec_go_b[0] = ego_lo_ok && !pre_busy_dw;
+	assign exec_go_b[1] = ego_lo_ok && !pre_busy_dw;
+	wire pb_all_ok = pb_lo_ok && !pre_busy_dw;
 `else
 	assign pre_busy_0 = |(exec_pre[2:0] & busy_in[2:0]);
 	assign pre_busy_1 = |(exec_pre[5:3] & busy_in[5:3]);
@@ -1654,10 +1660,11 @@ module atg_cp_seq #(
 	assign f_ready_b[0] = f_ready;
 	assign f_ready_b[1] = f_ready;
 	assign f_ready_b[2] = f_ready;
+	/* pay_wait_r[8] is always 0 at p==0 (loaded in Q_DEC2 while !st_is_pay_r). */
 	wire [2:0] p_is0_ce_b;
-	assign p_is0_ce_b[0] = |(((4'h8) >> ({p_is_0_r, pay_take_b[2]})) & 1'b1);
-	assign p_is0_ce_b[1] = |(((4'h8) >> ({p_is_0_r, pay_take_b[2]})) & 1'b1);
-	assign p_is0_ce_b[2] = |(((4'h8) >> ({p_is_0_r, pay_take_b[2]})) & 1'b1);
+	assign p_is0_ce_b[0] = pay_go_ok_nodw && p_is_0_r;
+	assign p_is0_ce_b[1] = pay_go_ok_nodw && p_is_0_r;
+	assign p_is0_ce_b[2] = pay_go_ok_nodw && p_is_0_r;
 `else
 	wire [3:0] cfws_b = {4{caps_fw_stall}};
 	wire cfws_w0_lo = caps_fw_stall;
@@ -2107,11 +2114,12 @@ module atg_cp_seq #(
 	assign f_fa_we_b[0] = |(((4'h2) >> ({p[0], pay_take_b[1]})) & 1'b1);
 	assign f_fa_we_b[1] = |(((4'h2) >> ({p[0], pay_take_b[1]})) & 1'b1);
 
-	assign a0_we_b[0] = |(((4'h8) >> ({p_is_0_r, pay_take_b[2]})) & 1'b1);
-	assign a0_we_b[1] = |(((4'h8) >> ({p_is_0_r, pay_take_b[2]})) & 1'b1);
+	/* pay_wait_r[8] is 0 at p==0 and for non-OP_DISP_SET commands at p==1. */
+	assign a0_we_b[0] = pay_go_ok_nodw && p_is_0_r;
+	assign a0_we_b[1] = pay_go_ok_nodw && p_is_0_r;
 
-	assign a0_hi_we_b[0] = pay_take_b[2] && p_is_1_r && (is_fence_cmd_r || is_query_caps_r);
-	assign a0_hi_we_b[1] = pay_take_b[2] && p_is_1_r && (is_fence_cmd_r || is_query_caps_r);
+	assign a0_hi_we_b[0] = pay_go_ok_nodw && p_is_1_r && (is_fence_cmd_r || is_query_caps_r);
+	assign a0_hi_we_b[1] = pay_go_ok_nodw && p_is_1_r && (is_fence_cmd_r || is_query_caps_r);
 
 	assign a1_we_b[0] = |(((16'hA280) >> ({p_is_1_r, p_is_2_r, is_fence_cmd_r, pay_take_b[2]})) & 1'b1);
 	assign a1_we_b[1] = |(((16'hA280) >> ({p_is_1_r, p_is_2_r, is_fence_cmd_r, pay_take_b[2]})) & 1'b1);
@@ -2501,14 +2509,15 @@ module atg_cp_seq #(
 		.O(st_exec_next)
 	);
 `elsif SYNTH_KINTEX_ULTRASCALE
-	wire pay_done_c = p_is_last_r && !seq_abort_b[2] && !pay_hold_2 && !pay_hold_1 && !pay_hold_0 && in_valid;
+	/* Evaluate next-state paths without busy_in[8] / disp_enq_ready, then apply them at the final mux. */
+	wire pay_done_nodw = p_is_last_r && !seq_abort_b[2] && !pay_hold_1 && !pay_hold_0 && in_valid;
 	wire ku_cli_en_pay = ((HAS_PROT != 0) || (HAS_HW_WALKER != 0)) && (u_active || bound_sess_closed) && (|bound_session) && (|tag);
 	wire seq_cli_fault_pay = ku_cli_en_pay && bad_inv_op_comb;
 	wire pay_chk_en_k7 = !nop_r || (bound_sess_closed && !is_allowed_op_r && !dec_fault_r2);
 	wire ku_dead_base = pay_chk_en_k7 && (bad_idx_comb || (bad_inv_op_comb && !seq_cli_fault_pay));
-	wire ku_dead_last_bad_en = pay_done_c && pay_chk_en_k7;
-	wire ku_inv_fatal_last = pay_done_c && pay_chk_en_k7 && !use_fw && !ku_cli_en_pay;
-	wire ku_inv_nop_last   = pay_done_c && pay_chk_en_k7 && !bad_idx_comb && !bad_inv_op_comb && !use_fw && ku_cli_en_pay;
+	wire ku_dead_last_bad_en = pay_done_nodw && pay_chk_en_k7;
+	wire ku_inv_fatal_last = pay_done_nodw && pay_chk_en_k7 && !use_fw && !ku_cli_en_pay;
+	wire ku_inv_nop_last   = pay_done_nodw && pay_chk_en_k7 && !bad_idx_comb && !bad_inv_op_comb && !use_fw && ku_cli_en_pay;
 	wire ku_fk_en          = st_is_pay_r && ku_inv_fatal_last && !bad_idx_comb;
 	wire ku_dead_g0 = ku_dead_base || (ku_dead_last_bad_en && pay_last_bad_c) || (ku_inv_fatal_last && ku_hit_hi) || (ku_inv_fatal_last && ku_en_const);
 	wire ku_dead_lo_nz = (ku_en_b01_r && (|n_data[1:0])) || (ku_en_b2_r && n_data[2]) || (ku_en_b3_r && n_data[3]) || (ku_en_lo5_r && n_data[4]);
@@ -2518,39 +2527,32 @@ module atg_cp_seq #(
 	wire pay_bad_idx_eff_k7 = ku_pay_dead_c;
 	wire pay_bad_inv_fatal_k7 = 1'b0;
 	wire pay_nop_eff_k7 = nop_r || (pay_chk_en_k7 && seq_cli_fault_pay) || (ku_inv_nop_last && ku_inv_raw_c);
-	wire [3:0] pay_nx_c;
-	assign pay_nx_c[0] = |(((32'hEEFFEEFF) >> ({is_barrier_r, pay_done_c, pay_nop_eff_k7, pay_bad_inv_fatal_k7, pay_bad_idx_eff_k7})) & 1'b1);
-	assign pay_nx_c[1] = |(((32'hEFEEEFEE) >> ({is_barrier_r, pay_done_c, pay_nop_eff_k7, pay_bad_inv_fatal_k7, pay_bad_idx_eff_k7})) & 1'b1);
-	assign pay_nx_c[2] = |(((32'hEEEEEEEE) >> ({is_barrier_r, pay_done_c, pay_nop_eff_k7, pay_bad_inv_fatal_k7, pay_bad_idx_eff_k7})) & 1'b1);
-	wire ku_bar_en = is_barrier_r && pay_done_c && !pay_nop_eff_k7;
-	assign pay_nx_c[3] = ku_bar_en && !ku_dead_g0 && !ku_dead_g1;
-	wire pay_is_idle_c;
-	assign pay_is_idle_c = |(((32'h10001000) >> ({is_barrier_r, pay_done_c, pay_nop_eff_k7, pay_bad_inv_fatal_k7, pay_bad_idx_eff_k7})) & 1'b1);
+	wire [3:0] pay_nx_nodw;
+	assign pay_nx_nodw[0] = |(((32'hEEFFEEFF) >> ({is_barrier_r, pay_done_nodw, pay_nop_eff_k7, pay_bad_inv_fatal_k7, pay_bad_idx_eff_k7})) & 1'b1);
+	assign pay_nx_nodw[1] = |(((32'hEFEEEFEE) >> ({is_barrier_r, pay_done_nodw, pay_nop_eff_k7, pay_bad_inv_fatal_k7, pay_bad_idx_eff_k7})) & 1'b1);
+	assign pay_nx_nodw[2] = |(((32'hEEEEEEEE) >> ({is_barrier_r, pay_done_nodw, pay_nop_eff_k7, pay_bad_inv_fatal_k7, pay_bad_idx_eff_k7})) & 1'b1);
+	wire ku_bar_en = is_barrier_r && pay_done_nodw && !pay_nop_eff_k7;
+	assign pay_nx_nodw[3] = ku_bar_en && !ku_dead_g0 && !ku_dead_g1;
+	wire pay_is_idle_nodw = pay_done_nodw && pay_nop_eff_k7 && !pay_bad_idx_eff_k7;
 
 	wire exec_spec_c = seq_abort_b[3] || nop_r || is_query_caps_r || is_disp_ghci_r;
-	wire [3:0] exec_alt_nx = seq_abort_b[3] ? Q_DEAD :
+	wire [3:0] disp_exec_nx_base = disp_bad_w ? Q_DEAD : Q_EXEC;
+	wire [3:0] exec_alt_nx_base = seq_abort_b[3] ? Q_DEAD :
 		nop_r ? Q_IDLE :
 		is_query_caps_r ? (qc_align_err ? Q_DEAD : (qc_zero_r ? Q_IDLE : Q_QCAPS_R0)) :
-		disp_exec_nx;
-	wire [3:0] exec_nx_c;
+		disp_exec_nx_base;
+	wire [3:0] exec_nx_nodw;
 	genvar g_exn;
 	generate
 		for (g_exn = 0; g_exn < 4; g_exn = g_exn + 1) begin : g_exec_nx
-			assign exec_nx_c[g_exn] = |(((16'hCAC0 | ({16{Q_EXEC[g_exn]}} & 16'h000F)) >> ({exec_go_b[0], exec_spec_c, exec_alt_nx[g_exn], exec_done_st_r[g_exn]})) & 1'b1);
+			assign exec_nx_nodw[g_exn] = |(((16'hCAC0 | ({16{Q_EXEC[g_exn]}} & 16'h000F)) >> ({ego_lo_ok, exec_spec_c, exec_alt_nx_base[g_exn], exec_done_st_r[g_exn]})) & 1'b1);
 		end
 	endgenerate
-	/* A special command leaves EXEC for exec_alt_nx without waiting for exec_go, as exec_nx_c does. */
-	wire exec_no_abort_idle = (nop_r || is_query_caps_r || is_disp_ghci_r) ?
-		(nop_r || (is_query_caps_r ? (!qc_align_err && qc_zero_r) : (!disp_bad_w && disp_enq_ready))) :
-		(exec_go_b[0] && (exec_done_st_r == Q_IDLE));
-	wire exec_is_idle_c = !seq_abort_b[3] && exec_no_abort_idle;
-	wire exec_disp_stay_c = !seq_abort_b[3] && !nop_r && !is_query_caps_r && is_disp_ghci_r && !disp_bad_w && !disp_enq_ready;
-	wire exec_is_exec_c = exec_spec_c ? exec_disp_stay_c : !exec_go_b[0];
 
-	wire post_done_c = !settle && !(|(exec_post & busy_in));
-	wire bar_done_c  = !settle && !bar_l2_wait_w && !pre_busy_0 && !pre_busy_1 && !pre_busy_2;
+	wire post_done_nodw = !settle && !(|(exec_post[7:0] & busy_in[7:0]));
+	wire bar_done_nodw  = !settle && !bar_l2_wait_w && pb_lo_ok;
 	wire [3:0] idle_nx = hdr_take_fsm ? Q_DEC : Q_IDLE;
-	wire [3:0] post_nx = post_done_c ? Q_IDLE : Q_POST;
+	wire [3:0] post_nx_nodw = post_done_nodw ? Q_IDLE : Q_POST;
 	wire [3:0] freq_nx = (freq_fire_ok || (bound_sess_closed && !is_allowed_op_r)) ? ((is_wait_fence_r && !(bound_sess_closed && !is_allowed_op_r)) ? Q_FWAIT : Q_IDLE) : Q_FREQ;
 	wire [3:0] fwait_nx = !f_busy ? Q_IDLE : Q_FWAIT;
 	wire [3:0] vsync_nx = vsync ? Q_IDLE : Q_VSYNC;
@@ -2559,7 +2561,7 @@ module atg_cp_seq #(
 		!(use_fw && !hdr_r[31] && !hdr_r[30] && (hdr_r[29:24] == 6'h3F) && (hdr_r[23:16] == 8'd0)) &&
 		!((!is_ghci_hdr_r && !use_fw && !hdr_r[31] && !hdr_r[30] && (hdr_r[29:24] == 6'h3F)) ? (hdr_r[11:8] == 4'd3) : dec_short_r2);
 	wire [3:0] dec2_nx = dec2_wait_r ? ((dec_fault_r2 && !(bound_sess_closed && !is_allowed_op_r && seq_cli_fault_dec)) ? (seq_cli_fault_dec ? (h_zero_r ? Q_IDLE : Q_PAY) : Q_DEAD) : (h_zero_r ? (is_barrier_r ? Q_BARRIER : Q_EXEC) : Q_PAY)) : Q_DEC2;
-	wire [3:0] bar_nx  = bar_done_c ? Q_IDLE : Q_BARRIER;
+	wire [3:0] bar_nx_nodw = bar_done_nodw ? Q_IDLE : Q_BARRIER;
 	wire [3:0] flush_nx = l2_flush_done ? Q_FREQ : Q_FLUSH;
 	wire [3:0] qcr0_nx  = (!cfws_b[0] && qc_r_rdy) ? Q_QCAPS_R1 : Q_QCAPS_R0;
 	wire [3:0] qcr1_nx  = (!cfws_b[2] && qc_r_rdy) ? Q_QCAPS_REQ : Q_QCAPS_R1;
@@ -2568,33 +2570,67 @@ module atg_cp_seq #(
 	wire st_next_is_qcreq = ((st_c == Q_QCAPS_R1) && !cfws_b[2] && qc_r_rdy) || ((st_c == Q_QCAPS_REQ) && !f_ready_b[2] && !(bound_sess_closed && !is_allowed_op_r));
 
 	wire dec2_done_idle_c = dec2_wait_r && dec_fault_r2 && !(bound_sess_closed && !is_allowed_op_r && seq_cli_fault_dec) && seq_cli_fault_dec && h_zero_r;
+	wire [3:0] st_next_base;
 	wire [3:0] st_next;
 	wire st_idle_next, st_exec_next;
 	genvar g_st;
 	generate
 		for (g_st = 0; g_st < 4; g_st = g_st + 1) begin : g_st_tree
 			wire nx_0, nx_1, nx_2, nx_3, other_nx;
-			assign nx_0 = |(((64'hFF00F0F0CCCCAAAA) >> ({st_g0[1], st_g0[0], post_nx[g_st], 1'b0, 1'b0, idle_nx[g_st]})) & 1'b1);
+			assign nx_0 = |(((64'hFF00F0F0CCCCAAAA) >> ({st_g0[1], st_g0[0], post_nx_nodw[g_st], 1'b0, 1'b0, idle_nx[g_st]})) & 1'b1);
 			assign nx_1 = |(((64'hFF00F0F0CCCCAAAA) >> ({st_g1[1], st_g1[0], Q_DEAD[g_st], vsync_nx[g_st], fwait_nx[g_st], freq_nx[g_st]})) & 1'b1);
-			assign nx_2 = |(((64'hFF00F0F0CCCCAAAA) >> ({st_g2[1], st_g2[0], flush_nx[g_st], bar_nx[g_st], dec2_nx[g_st], Q_DEC2[g_st]})) & 1'b1);
+			assign nx_2 = |(((64'hFF00F0F0CCCCAAAA) >> ({st_g2[1], st_g2[0], flush_nx[g_st], bar_nx_nodw[g_st], dec2_nx[g_st], Q_DEC2[g_st]})) & 1'b1);
 			assign nx_3 = |(((64'hFF00F0F0CCCCAAAA) >> ({st_g3[1], st_g3[0], qcwait_nx[g_st], qcreq_nx[g_st], qcr1_nx[g_st], qcr0_nx[g_st]})) & 1'b1);
 			assign other_nx = |(((64'hFF00F0F0CCCCAAAA) >> ({st_g4[3], st_g4[2], nx_3, nx_2, nx_1, nx_0})) & 1'b1);
-			assign st_next[g_st] = st_is_exec_r ? exec_nx_c[g_st] : (st_is_pay_r ? pay_nx_c[g_st] : other_nx);
+			assign st_next_base[g_st] = st_is_exec_r ? exec_nx_nodw[g_st] : (st_is_pay_r ? pay_nx_nodw[g_st] : other_nx);
 		end
 	endgenerate
-	wire id_0, id_1, id_2, id_3, id_oth;
-	assign id_0 = |(((64'hFF00F0F0CCCCAAAA) >> ({st_g0[1], st_g0[0], post_done_c, 1'b0, 1'b0, 1'b0})) & 1'b1);
+	wire st_dw_exec = st_is_exec_r && !exec_spec_c && exec_pre[8];
+	wire st_dw_pay  = st_is_pay_r && pay_wait_r[8];
+	wire st_dw_post = (st_g0 == Q_POST) && exec_post[8];
+	wire st_dw_bar  = (st_g2 == Q_BARRIER) && exec_pre[8];
+	wire st_dw_en   = st_dw_exec || st_dw_pay || st_dw_post || st_dw_bar;
+	wire [3:0] st_dw_val = {
+		st_dw_bar,
+		st_dw_pay && ku_dead_base,
+		st_dw_exec || st_dw_post || st_dw_bar || (st_dw_pay && ku_dead_base),
+		st_dw_pay || st_dw_post
+	};
+	wire st_disp_clr_b1 = st_is_exec_r && !seq_abort_b[3] && !nop_r && !is_query_caps_r && is_disp_ghci_r && !disp_bad_w;
+	assign st_next[0] = (busy_in[8] && st_dw_en) ? st_dw_val[0] : st_next_base[0];
+	assign st_next[1] = (busy_in[8] && st_dw_en) ? st_dw_val[1] :
+	                    (st_disp_clr_b1 && disp_enq_ready) ? 1'b0 : st_next_base[1];
+	assign st_next[2] = (busy_in[8] && st_dw_en) ? st_dw_val[2] : st_next_base[2];
+	assign st_next[3] = (busy_in[8] && st_dw_en) ? st_dw_val[3] : st_next_base[3];
+
+	wire post_idle_fast = post_done_nodw && !exec_post[8];
+	wire bar_idle_fast  = bar_done_nodw && !exec_pre[8];
+	wire id_0, id_1, id_2, id_3, id_oth_fast;
+	assign id_0 = |(((64'hFF00F0F0CCCCAAAA) >> ({st_g0[1], st_g0[0], post_idle_fast, 1'b0, 1'b0, 1'b0})) & 1'b1);
 	assign id_1 = |(((64'hFF00F0F0CCCCAAAA) >> ({st_g1[1], st_g1[0], 1'b0, vsync, !f_busy, (freq_fire_ok && !is_wait_fence_r) || (bound_sess_closed && !is_allowed_op_r)})) & 1'b1);
-	assign id_2 = |(((64'hFF00F0F0CCCCAAAA) >> ({st_g2[1], st_g2[0], 1'b0, bar_done_c, dec2_done_idle_c, 1'b0})) & 1'b1);
+	assign id_2 = |(((64'hFF00F0F0CCCCAAAA) >> ({st_g2[1], st_g2[0], 1'b0, bar_idle_fast, dec2_done_idle_c, 1'b0})) & 1'b1);
 	assign id_3 = |(((64'hFF00F0F0CCCCAAAA) >> ({st_g3[1], st_g3[0], !f_busy && qc_last_r, bound_sess_closed && !is_allowed_op_r, 1'b0, 1'b0})) & 1'b1);
-	assign id_oth = |(((64'hFF00F0F0CCCCAAAA) >> ({st_g4[3], st_g4[2], id_3, id_2, id_1, id_0})) & 1'b1);
+	assign id_oth_fast = |(((64'hFF00F0F0CCCCAAAA) >> ({st_g4[3], st_g4[2], id_3, id_2, id_1, id_0})) & 1'b1);
+	wire id_oth_nodw = (st_dw_post && post_done_nodw) || (st_dw_bar && bar_done_nodw);
 	wire idle_stay_c = st_is_idle_r && (halt || seq_abort_b[2] || !hdr_valid);
-	assign st_idle_next = idle_stay_c || (st_is_exec_r ? exec_is_idle_c : (st_is_pay_r ? pay_is_idle_c : id_oth));
+	wire exec_idle_fast = !seq_abort_b[3] && (nop_r || (is_query_caps_r && !qc_align_err && qc_zero_r) ||
+		(!is_disp_ghci_r && exec_done_is_idle_r && ego_lo_ok && !exec_pre[8]));
+	wire exec_idle_nodw = !seq_abort_b[3] && !nop_r && !is_query_caps_r && !is_disp_ghci_r &&
+		exec_done_is_idle_r && ego_lo_ok && exec_pre[8];
+	wire pay_idle_fast = pay_is_idle_nodw && !pay_wait_r[8];
+	wire pay_idle_nodw = pay_is_idle_nodw && pay_wait_r[8];
+	wire idle_fast_c = idle_stay_c || (st_is_exec_r ? exec_idle_fast : (st_is_pay_r ? pay_idle_fast : id_oth_fast));
+	wire idle_nodw_c = st_is_exec_r ? exec_idle_nodw : (st_is_pay_r ? pay_idle_nodw : id_oth_nodw);
+	assign st_idle_next = idle_fast_c || (st_disp_clr_b1 && disp_enq_ready) || (idle_nodw_c && !busy_in[8]);
+
 	wire ex_from_dec2 = dec2_wait_r && !(dec_fault_r2 && !(bound_sess_closed && !is_allowed_op_r && seq_cli_fault_dec)) && h_zero_r && !is_barrier_r;
-	wire ku_ex_en  = !is_barrier_r && pay_done_c && !pay_nop_eff_k7;
-	wire ex_from_pay = ku_ex_en && !ku_dead_g0 && !ku_dead_g1;
+	wire ku_ex_en  = !is_barrier_r && pay_done_nodw && !pay_nop_eff_k7;
+	wire ex_from_pay_nodw = ku_ex_en && !ku_dead_g0 && !ku_dead_g1;
 	wire ex_2 = (st_g2[1:0] == 2'b01) ? ex_from_dec2 : 1'b0;
-	assign st_exec_next = st_is_exec_r ? exec_is_exec_c : (st_is_pay_r ? ex_from_pay : (st_g4[3] && !st_g4[2] ? ex_2 : 1'b0));
+	wire exec_stay_nodw = exec_spec_c ? 1'b0 : !ego_lo_ok;
+	wire st_exec_base = st_is_exec_r ? exec_stay_nodw : (st_is_pay_r ? ex_from_pay_nodw : (st_g4[3] && !st_g4[2] ? ex_2 : 1'b0));
+	assign st_exec_next = (busy_in[8] && (st_dw_exec || st_dw_pay)) ? st_dw_exec :
+	                      (st_exec_base || (st_disp_clr_b1 && !disp_enq_ready));
 `else
 	reg st_is_barrier_r, st_is_post_r, st_is_other_nobar_r;
 	reg st_is_fwait_r, st_is_vsync_r, st_is_qcwait_r;
@@ -3895,10 +3931,10 @@ module atg_cp_seq #(
 			st_exec_rdy_r <= st_exec_next;
 			st_is_dec_r <= 1'b0;
 			f_valid_r <= st_next_is_qcreq || ((st_c == Q_FREQ) && !freq_fire_ok && !(bound_sess_closed && !is_allowed_op_r)) || ((st_c == Q_FLUSH) && l2_flush_done) ||
-				(st_is_exec_r && !seq_abort_b[0] && ego_ok && exec_done_is_freq_r && !pre_busy_0 && !pre_busy_1 && !pre_busy_2);
+				(st_is_exec_r && !seq_abort_b[0] && exec_done_is_freq_r && ego_lo_ok && !pre_busy_dw);
 			f_flush_r <= ((st_c == Q_FLUSH) && !l2_flush_done) ||
-				(st_is_exec_r && !seq_abort_b[1] && ego_ok && exec_done_is_flush_r && !pre_busy_0 && !pre_busy_1 && !pre_busy_2) ||
-				((st_c == Q_BARRIER) && !settle && !pre_busy_0 && !pre_busy_1 && !pre_busy_2 && bar_flush_l2_r && !l2_flush_done);
+				(st_is_exec_r && !seq_abort_b[1] && exec_done_is_flush_r && ego_lo_ok && !pre_busy_dw) ||
+				((st_c == Q_BARRIER) && !settle && pb_lo_ok && !pre_busy_dw && bar_flush_l2_r && !l2_flush_done);
 `else
 			st_exec_rdy_r <= st_exec_next;
 			st_is_dec_r <= hdr_take_fsm;
@@ -4320,7 +4356,7 @@ module atg_cp_seq #(
 	end
 `endif
 
-	wire unused_p = &{1'b0, p_co, ghci_sub_bo, n_m1_bo, n_m2_bo, is_ghci_hdr, dec_hdr_fault, dec_hdr_absent, dec_hdr_short, dec_fault_r, dec_short_r, dec_absent_r, set_bad, pay_absent, bad_absent_comb, lc_end_co, lc_need_co, pay_chk_p0_r, pay_nz32_r, pay_take, s_wait_in[0], s_wait_in[7], pay_wait, fence_flags[31:3], l2_idle, qc_addr_co, qc_addr_hi_co, qc_k_co, qc_k_cap[9], qca_ce_lo, qca_ce_hi, is_fc_b, p_is0_ce_b[1:0], st_exec_qca_lo, st_exec_qca_hi};
+	wire unused_p = &{1'b0, p_co, ghci_sub_bo, n_m1_bo, n_m2_bo, is_ghci_hdr, dec_hdr_fault, dec_hdr_absent, dec_hdr_short, dec_fault_r, dec_short_r, dec_absent_r, set_bad, pay_absent, bad_absent_comb, lc_end_co, lc_need_co, pay_chk_p0_r, pay_nz32_r, pay_take, s_wait_in[0], s_wait_in[7], pay_wait, fence_flags[31:3], l2_idle, qc_addr_co, qc_addr_hi_co, qc_k_co, qc_k_cap[9], qca_ce_lo, qca_ce_hi, is_fc_b, p_is0_ce_b[1:0], st_exec_qca_lo, st_exec_qca_hi, disp_exec_nx, pre_busy_2};
 endmodule
 
 `default_nettype wire

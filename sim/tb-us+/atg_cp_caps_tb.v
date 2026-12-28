@@ -339,6 +339,106 @@ module atg_cp_caps_tb;
 		.fmt_idx(fmt_idx), .fmt_val()
 	);
 
+	/* DUT 10..13: GHCI 1.1 optional polygon mode, D32S8, and S8 gates */
+	wire [31:0] r_data_v11_def, fmt_val_v11_def;
+	wire [31:0] r_data_v11_opt, fmt_val_v11_opt;
+	wire [31:0] r_data_v11_no_rx;
+	wire [31:0] r_data_v10_opt;
+	atg_cp_caps #(
+		.GHCI_MINOR(1),
+		.MRT_COUNT(4'd4),
+		.NSU(4),
+		.HAS_BLT(1),
+		.HAS_DISP(1),
+		.HAS_TU(1),
+		.TU_BILINEAR(1),
+		.HAS_FFILT(1),
+		.HAS_ROP(1),
+		.HAS_D16(1),
+		.HAS_D24S8(1),
+		.HAS_D32F(1),
+		.HAS_STENCIL(1),
+		.HAS_VF(1),
+		.HAS_RX(1)
+	) dut_v11_def (
+		.clk(clk), .rst_n(rst_n),
+		.r_idx(r_idx), .r_data(r_data_v11_def), .cap_dwords_out(),
+		.boot_caps(), .device_caps(), .ext_cap_feature(),
+		.ext_cap_fmt0(), .resident_warps(), .native_isa_id(),
+		.gclk_hz(), .vendor_id(), .device_id(), .subsystem(),
+		.device_version(), .mem_cache_cfg(), .prot_caps(),
+		.fmt_limits(), .extcap_present(),
+		.fmt_idx(fmt_idx), .fmt_val(fmt_val_v11_def)
+	);
+	atg_cp_caps #(
+		.GHCI_MINOR(1),
+		.MRT_COUNT(4'd4),
+		.NSU(4),
+		.HAS_BLT(1),
+		.HAS_DISP(1),
+		.HAS_TU(1),
+		.TU_BILINEAR(1),
+		.HAS_FFILT(1),
+		.HAS_ROP(1),
+		.HAS_D16(1),
+		.HAS_D24S8(1),
+		.HAS_D32F(1),
+		.HAS_STENCIL(1),
+		.HAS_D32S8(1),
+		.HAS_S8(1),
+		.HAS_VF(1),
+		.HAS_RX(1),
+		.RX_ENABLE_POLYGON_MODE(1)
+	) dut_v11_opt (
+		.clk(clk), .rst_n(rst_n),
+		.r_idx(r_idx), .r_data(r_data_v11_opt), .cap_dwords_out(),
+		.boot_caps(), .device_caps(), .ext_cap_feature(),
+		.ext_cap_fmt0(), .resident_warps(), .native_isa_id(),
+		.gclk_hz(), .vendor_id(), .device_id(), .subsystem(),
+		.device_version(), .mem_cache_cfg(), .prot_caps(),
+		.fmt_limits(), .extcap_present(),
+		.fmt_idx(fmt_idx), .fmt_val(fmt_val_v11_opt)
+	);
+	atg_cp_caps #(
+		.GHCI_MINOR(1),
+		.NSU(4),
+		.HAS_RX(0),
+		.RX_ENABLE_POLYGON_MODE(1)
+	) dut_v11_no_rx (
+		.clk(clk), .rst_n(rst_n),
+		.r_idx(r_idx), .r_data(r_data_v11_no_rx), .cap_dwords_out(),
+		.boot_caps(), .device_caps(), .ext_cap_feature(),
+		.ext_cap_fmt0(), .resident_warps(), .native_isa_id(),
+		.gclk_hz(), .vendor_id(), .device_id(), .subsystem(),
+		.device_version(), .mem_cache_cfg(), .prot_caps(),
+		.fmt_limits(), .extcap_present(),
+		.fmt_idx(fmt_idx), .fmt_val()
+	);
+	atg_cp_caps #(
+		.GHCI_MINOR(0),
+		.MRT_COUNT(4'd4),
+		.NSU(4),
+		.HAS_TU(1),
+		.HAS_FFILT(1),
+		.HAS_ROP(1),
+		.HAS_D32F(1),
+		.HAS_STENCIL(1),
+		.HAS_D32S8(1),
+		.HAS_S8(1),
+		.HAS_VF(1),
+		.HAS_RX(1),
+		.RX_ENABLE_POLYGON_MODE(1)
+	) dut_v10_opt (
+		.clk(clk), .rst_n(rst_n),
+		.r_idx(r_idx), .r_data(r_data_v10_opt), .cap_dwords_out(),
+		.boot_caps(), .device_caps(), .ext_cap_feature(),
+		.ext_cap_fmt0(), .resident_warps(), .native_isa_id(),
+		.gclk_hz(), .vendor_id(), .device_id(), .subsystem(),
+		.device_version(), .mem_cache_cfg(), .prot_caps(),
+		.fmt_limits(), .extcap_present(),
+		.fmt_idx(fmt_idx), .fmt_val()
+	);
+
 	/* Check helper task */
 	task check_val;
 		input [31:0] act;
@@ -690,6 +790,49 @@ module atg_cp_caps_tb;
 		check_val({31'd0, r_data_v11[26]}, 32'd1, "v11 dw18[26]");
 		check_val({31'd0, r_data_v11_nosu[26]}, 32'd0, "v11 nosu [26]");
 		check_val({26'd0, r_data_v11[31:27], r_data_v11[25]}, 32'd0, "v11 dw18 rsvd");
+
+		/* ------------------------------------------------------------- */
+		/* Test 11: GHCI 1.1 polygon mode, D32S8, and S8 gates           */
+		/* ------------------------------------------------------------- */
+		r_idx = 10'd18; #1;
+		check_val(r_data_v11_def[25], 1'b0, "v11_def dw18[25]");
+		check_val(r_data_v11_def[31:26], 6'd0, "v11_def dw18 hi");
+		check_val(r_data_v11_opt[25], 1'b1, "v11_opt dw18[25]");
+		check_val(r_data_v11_opt ^ r_data_v11_def, 32'h02000000, "v11 dw18 diff");
+		check_val(r_data_v11_no_rx[25], 1'b0, "v11_norx dw18");
+		check_val(r_data_v10_opt, 32'd0, "v10_opt dw18");
+
+		/* 0x73 (S8_UINT): 0 by default, OPT_DS|LIN_DS when enabled */
+		r_idx = 10'd32 + 10'h73; fmt_idx = 8'h73; #1;
+		check_val(r_data_v11_def, 32'd0, "v11_def FMT 73");
+		check_val(fmt_val_v11_def, 32'd0, "v11_def val 73");
+		check_val(r_data_v11_opt, 32'h00002010, "v11_opt FMT 73");
+		check_val(fmt_val_v11_opt, 32'h00002010, "v11_opt val 73");
+		check_val(r_data_v10_opt, 32'd0, "v10_opt FMT 73");
+
+		/* 0x75 (D32_SFLOAT_S8_UINT): 0 by default, SAMPLED|DS when enabled */
+		r_idx = 10'd32 + 10'h75; fmt_idx = 8'h75; #1;
+		check_val(r_data_v11_def, 32'd0, "v11_def FMT 75");
+		check_val(fmt_val_v11_def, 32'd0, "v11_def val 75");
+		check_val(r_data_v11_opt, 32'h00002211, "v11_opt FMT 75");
+		check_val(fmt_val_v11_opt, 32'h00002211, "v11_opt val 75");
+		check_val(r_data_v10_opt, 32'd0, "v10_opt FMT 75");
+
+		/* FMT2[0x73] and FMT2[0x75] are 0 by default (FMT2_FIRST_REG = 192) */
+		r_idx = 10'd192 + 10'd2 * 10'h73; #1;
+		check_val(r_data_v11_def, 32'd0, "v11_def F2lo 73");
+		r_idx = 10'd192 + 10'd2 * 10'h73 + 10'd1; #1;
+		check_val(r_data_v11_def, 32'd0, "v11_def F2hi 73");
+		r_idx = 10'd192 + 10'd2 * 10'h75; #1;
+		check_val(r_data_v11_def, 32'd0, "v11_def F2lo 75");
+		r_idx = 10'd192 + 10'd2 * 10'h75 + 10'd1; #1;
+		check_val(r_data_v11_def, 32'd0, "v11_def F2hi 75");
+
+		/* Existing D32F (0x72) and D24S8 (0x74) remain active */
+		r_idx = 10'd32 + 10'h72; #1;
+		check_val(r_data_v11_def, 32'h00002613, "v11_def FMT 72");
+		r_idx = 10'd32 + 10'h74; #1;
+		check_val(r_data_v11_def, 32'h00002613, "v11_def FMT 74");
 
 		/* ------------------------------------------------------------- */
 		/* Completion                                                    */

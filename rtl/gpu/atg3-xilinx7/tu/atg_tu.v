@@ -154,7 +154,9 @@ module atg_tu #(
 	parameter ENABLE_SAMPLER_MINMAX = 0,
 	parameter ENABLE_MIRROR_CLAMP_TO_EDGE = 1,
 	parameter ENABLE_SAMPLER_YCBCR = 0,
-	parameter ENABLE_NON_UNIFORM_TEX_IDX = 0
+	parameter ENABLE_NON_UNIFORM_TEX_IDX = 0,
+	parameter ENABLE_DEPTH32F_S8 = 0,
+	parameter ENABLE_STENCIL8 = 0
 ) (
 input wire clk,
 input wire rst_n,
@@ -569,7 +571,9 @@ wire [255:0] dt_rsp_raw_w  = rsp_rdata[(LINE_BYTES > 32 ? (dt_req_addr_r[5] ? 25
 		1'b1,
 		(ENABLE_TEXEL_BUFFER != 0),
 		1'b1, 1'b1, 1'b1, 1'b1, 1'b1,
-		dt_ghci11_en
+		dt_ghci11_en,
+		(ENABLE_DEPTH32F_S8 != 0),
+		(ENABLE_STENCIL8 != 0)
 );
 	wire [31:0]  dt_fmt_feat2_w = atg_fmt_feat2_hi_v3(
 		dt_rsp_raw_w[119:112], dt_fmt_feat_w, 1'b1,

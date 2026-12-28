@@ -427,35 +427,59 @@ module am_fpu_core_usp #(
 		wire        s1r_xs  = s1r_enz && s1_a[31];
 		wire [23:0] s1r_m   = {s1r_enz, s1_a[22:0]};
 		wire        s1r_st  = |s1_rint_st4;
-		wire [23:0] s1r_sh_raw;
-		am_shift #(.W(24), .SW(5), .DIR(1)) u_s1r_sh (
-			.a(s1_rint_en ? {1'b1, s1_a[22:0]} : 24'd0),
-			.amt(s1_rint_sh),
-			.left(1'b0),
-			.arith(1'b0),
-			.y(s1r_sh_raw)
-		);
-		wire        s1r_g = s1r_sh_raw[0];
-		reg         s1r_up;
-		always @(*) begin
-			case (s1_rm)
-			3'd1: s1r_up = 1'b0;
-			3'd2: s1r_up = s1r_xs && (s1r_g || s1r_st);
-			3'd3: s1r_up = !s1r_xs && (s1r_g || s1r_st);
-			3'd4: s1r_up = s1r_g;
-			default: s1r_up = s1r_g && (s1r_st || s1r_sh_raw[1]);
-			endcase
+
+		/* Two-stage right shift of significand for integer rounding (s1_rint_sh is 0..23 when s1_rint_en is set). */
+		wire [26:0] s1r_pad = {3'd0, 1'b1, s1_a[22:0]};
+		wire [23:0] s1r_sh1;
+		genvar g_rsh1;
+		for (g_rsh1 = 0; g_rsh1 < 24; g_rsh1 = g_rsh1 + 1) begin : g_s1r_sh1
+			assign s1r_sh1[g_rsh1] =
+				(s1_rint_sh[1:0] == 2'd0) ? s1r_pad[g_rsh1]     :
+				(s1_rint_sh[1:0] == 2'd1) ? s1r_pad[g_rsh1 + 1] :
+				(s1_rint_sh[1:0] == 2'd2) ? s1r_pad[g_rsh1 + 2] :
+				                            s1r_pad[g_rsh1 + 3];
 		end
-		wire [23:0] s1r_inc_sum;
+		wire [43:0] s1r_sh1_pad = {20'd0, s1r_sh1};
+		wire        s1r_en_lo   = s1_rint_en && !s1_rint_sh[4];
+		wire        s1r_en_hi   = s1_rint_en && s1_rint_sh[4] && !s1_rint_sh[3];
+		wire [23:0] s1r_sh_raw;
+		genvar g_rsh2;
+		for (g_rsh2 = 0; g_rsh2 < 24; g_rsh2 = g_rsh2 + 1) begin : g_s1r_sh2
+			if (g_rsh2 >= 12) begin : g_hi12
+				assign s1r_sh_raw[g_rsh2] = s1r_en_lo ? (
+					(s1_rint_sh[3:2] == 2'd0) ? s1r_sh1_pad[g_rsh2]     :
+					(s1_rint_sh[3:2] == 2'd1) ? s1r_sh1_pad[g_rsh2 + 4] :
+					(s1_rint_sh[3:2] == 2'd2) ? s1r_sh1_pad[g_rsh2 + 8] :
+					                            1'b0) : 1'b0;
+			end else if (g_rsh2 >= 8) begin : g_mid4
+				wire lo4 =
+					(s1_rint_sh[3:2] == 2'd0) ? s1r_sh1_pad[g_rsh2]      :
+					(s1_rint_sh[3:2] == 2'd1) ? s1r_sh1_pad[g_rsh2 + 4]  :
+					(s1_rint_sh[3:2] == 2'd2) ? s1r_sh1_pad[g_rsh2 + 8]  :
+					                            s1r_sh1_pad[g_rsh2 + 12];
+				assign s1r_sh_raw[g_rsh2] = s1r_en_lo && lo4;
+			end else begin : g_lo8
+				wire lo4 =
+					(s1_rint_sh[3:2] == 2'd0) ? s1r_sh1_pad[g_rsh2]      :
+					(s1_rint_sh[3:2] == 2'd1) ? s1r_sh1_pad[g_rsh2 + 4]  :
+					(s1_rint_sh[3:2] == 2'd2) ? s1r_sh1_pad[g_rsh2 + 8]  :
+					                            s1r_sh1_pad[g_rsh2 + 12];
+				wire hi2 = s1r_en_hi && (s1_rint_sh[2] ? s1r_sh1_pad[g_rsh2 + 20] : s1r_sh1_pad[g_rsh2 + 16]);
+				assign s1r_sh_raw[g_rsh2] = (s1r_en_lo && lo4) || hi2;
+			end
+		end
+
+		/* Precompute rounded-up integer magnitude in parallel with rounding decision. */
+		wire [22:0] s1r_q = s1r_sh_raw[23:1];
+		wire [23:0] s1r_q_p1;
 		wire        carry_unused1_rint;
 		am_add #(.W(24)) u_s1r_inc (
-			.a({1'b0, s1r_sh_raw[23:1]}),
+			.a({1'b0, s1r_q}),
 			.b(24'd0),
-			.ci(s1r_up),
-			.s(s1r_inc_sum),
+			.ci(1'b1),
+			.s(s1r_q_p1),
 			.co(carry_unused1_rint)
 		);
-		wire [24:0] s1_n = s1_rint_e_ge150 ? {1'b0, s1r_m} : {1'b0, s1r_inc_sum};
 
 		wire [31:0] s1_nega;
 		wire carry_unused1_neg;
@@ -495,7 +519,28 @@ module am_fpu_core_usp #(
 		wire        s1_is_i2f   = s1_op_neg_s || s1_op_negu || s1_is_fract;
 		wire        s1_s_val    = s1_op_neg_s ? s1_a[31] : (s1_op_negu || s1_is_fract) ? 1'b0 : s1_a[31];
 		wire [31:0] s1_i2f_base = (s1_op_neg_s && s1_a[31]) ? s1_nega : s1_a;
-		wire [31:0] s1_norm_in  = s1_is_fract ? {9'd0, s1_frac_val} : s1_is_i2f ? s1_i2f_base : {7'd0, s1_n};
+
+		/* Round-up select from the rounding mode, sign, guard, sticky and LSB bits. */
+		wire s1r_g       = s1r_sh_raw[0];
+		wire s1r_rm_dir  = (s1_rm == 3'd2 && s1r_xs) || (s1_rm == 3'd3 && !s1r_xs);
+		wire s1r_rm_rne  = (s1_rm != 3'd1) && (s1_rm != 3'd2) && (s1_rm != 3'd3) && (s1_rm != 3'd4);
+		wire s1r_pick_en = !s1_is_i2f && !s1_rint_e_ge150;
+		wire s1r_pick_st = s1r_pick_en && s1r_rm_dir && s1r_st;
+		wire s1r_pick_g1 = s1r_pick_en && (s1r_rm_dir || (s1_rm == 3'd4) || (s1r_rm_rne && s1r_st));
+		wire s1r_pick_rn = s1r_pick_en && s1r_rm_rne;
+		wire s1_pick_qp1 = s1r_pick_st || (s1r_g && (s1r_pick_g1 || (s1r_pick_rn && s1r_q[0])));
+
+		wire [22:0] s1_norm_fast   = s1_is_i2f ? s1_i2f_base[22:0] : (s1_rint_e_ge150 ? s1r_m[22:0] : s1r_q);
+		wire        s1_norm23_fast = s1_is_fract ? 1'b0 : s1_is_i2f ? s1_i2f_base[23] : (s1_rint_e_ge150 && s1r_m[23]);
+		wire [31:0] s1_norm_in;
+		assign s1_norm_in[31:24] = (!s1_is_fract && s1_is_i2f) ? s1_i2f_base[31:24] : 8'd0;
+		assign s1_norm_in[23]    = s1_pick_qp1 ? s1r_q_p1[23] : s1_norm23_fast;
+		genvar g_nin;
+		for (g_nin = 0; g_nin < 23; g_nin = g_nin + 1) begin : g_s1_norm_in
+			assign s1_norm_in[g_nin] = s1_is_fract ? s1_frac_val[g_nin] :
+			                           s1_pick_qp1 ? s1r_q_p1[g_nin] :
+			                                         s1_norm_fast[g_nin];
+		end
 
 		wire s1_a_nan_w    = s1_e_ff_w && (s1_a[22:0] != 23'd0);
 		wire s1_fl_ov_nan  = s1_is_fract ? s1_e_ff_w : (s1_is_fround && s1_a_nan_w);

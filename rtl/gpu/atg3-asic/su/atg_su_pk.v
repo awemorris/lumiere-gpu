@@ -9,6 +9,8 @@
  * atg_su_pk: The 16-bit packed unit:
  * fadd2/fsub2/fmul2/ffma2/fmin2/fmax2/fcmp2, iadd2/isub2/imul2, swaph, and
  * the always-present packh/unpackh. Short pipeline (SHORT_LAT = 6 stages).
+ * The packed operations have no rounding operand (funct3 is the operation):
+ * fp16 results are rounded to nearest even and the uop's rm is not used.
  */
 
 `timescale 1ns / 1ps
@@ -123,7 +125,6 @@ module atg_su_pk #(
 			en_post_pk12 <= 16'hFFFF;
 		end
 	end
-	wire [2:0] rm = x_uop[ATG_UOP_RM +: 3];
 	wire [1:0] hsel = x_uop[ATG_UOP_HSEL +: 2];
 	wire [2:0] sub3 = x_uop[ATG_UOP_SUB +: 3];
 	wire sub = sub3[0];
@@ -144,14 +145,11 @@ module atg_su_pk #(
 	wire hsel_swap = (hsel == 2'd3);
 
 	wire [3:0] op_q0, op_q1;
-	wire [2:0] rm_q0, rm_q1;
 	wire sat_q0, sat_q1, mine_q0, mine_q1;
 	wire ovr_lo_q0, ovr_lo_q1, ovr_hi_q0, ovr_hi_q1;
 	wire hsel_sw_q0, hsel_sw_q1;
 	assign op_q0 = op & {4{en_post_pk0[0]}};
 	assign op_q1 = op & {4{en_post_pk0[1]}};
-	assign rm_q0 = rm & {3{en_post_pk0[2]}};
-	assign rm_q1 = rm & {3{en_post_pk0[3]}};
 	assign sat_q0 = sat && en_post_pk0[4];
 	assign sat_q1 = sat && en_post_pk0[5];
 	assign mine_q0 = mine && en_post_pk0[6];
@@ -167,7 +165,6 @@ module atg_su_pk #(
 	generate
 	for (l = 0; l < NPHYS; l = l + 1) begin : g_lane
 		wire [3:0] op_lane = (l < 4) ? op_q0 : op_q1;
-		wire [2:0] rm_lane = (l < 4) ? rm_q0 : rm_q1;
 		wire sat_lane      = (l < 4) ? sat_q0 : sat_q1;
 		wire mine_lane     = (l < 4) ? mine_q0 : mine_q1;
 		wire ovr_lo_lane   = (l < 4) ? ovr_lo_q0 : ovr_lo_q1;
@@ -198,14 +195,11 @@ module atg_su_pk #(
 		wire [31:0] lb = {lb_hi, lb_lo};
 		wire sub_l;
 		wire [3:0] op_lo_l, op_hi_l;
-		wire [2:0] rm_lo_l, rm_hi_l;
 		wire sat_lo_l, sat_hi_l;
 		wire mine_lo_l, mine_hi_l;
 		wire ovr_lo_l, ovr_hi_l;
 		assign op_lo_l = op_lane & {4{en_post_pk2[(l % 8) * 2 + 0]}};
 		assign op_hi_l = op_lane & {4{en_post_pk2[(l % 8) * 2 + 1]}};
-		assign rm_lo_l = rm_lane & {3{en_post_pk2[(l % 8) * 2 + 0]}};
-		assign rm_hi_l = rm_lane & {3{en_post_pk2[(l % 8) * 2 + 1]}};
 		assign sat_lo_l = sat_lane && en_post_pk2[(l % 8) * 2 + 0];
 		assign sat_hi_l = sat_lane && en_post_pk2[(l % 8) * 2 + 1];
 		assign mine_lo_l = mine_lane && en_post_pk2[(l % 8) * 2 + 0];
@@ -246,13 +240,13 @@ module atg_su_pk #(
 		atg_su_pk_half #(.ARITH(PACKED), .FP(!SH), .LAT(SHORT_LAT)) u_lo (
 			.clk(clk), .rst_n(rst_n),
 			.valid_in(mine_lo_l), .ovr_en(ovr_lo_l), .ovr_val(ovr_val_lo),
-			.o(op_lo_l), .ha(la[15:0]), .hb(lb[15:0]), .hc(lc[15:0]), .r(rm_lo_l), .sat(sat_lo_l), .xw(la),
+			.o(op_lo_l), .ha(la[15:0]), .hb(lb[15:0]), .hc(lc[15:0]), .r(3'd0), .sat(sat_lo_l), .xw(la),
 			.y(lo)
 		);
 		atg_su_pk_half #(.ARITH(PACKED), .FP(!SH), .LAT(SHORT_LAT)) u_hi (
 			.clk(clk), .rst_n(rst_n),
 			.valid_in(mine_hi_l), .ovr_en(ovr_hi_l), .ovr_val(ovr_val_hi),
-			.o(op_hi_l), .ha(la[31:16]), .hb(lb[31:16]), .hc(lc[31:16]), .r(rm_hi_l), .sat(sat_hi_l), .xw(lb0),
+			.o(op_hi_l), .ha(la[31:16]), .hb(lb[31:16]), .hc(lc[31:16]), .r(3'd0), .sat(sat_hi_l), .xw(lb0),
 			.y(hi)
 		);
 		assign pk16_data[l*32 +: 32] = {hi, lo};
