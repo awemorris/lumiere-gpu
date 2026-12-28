@@ -312,6 +312,8 @@ module atg_tu #(
 	reg        dt_tex_cs, dt_samp_cs;
 	reg [15:0] dt_tex_idx, dt_samp_idx;
 	reg        dt_tex_inval_seen_r, dt_samp_inval_seen_r;
+	reg        dt_abort_drain_r;
+	reg        cache_rsp_pending_r, cache_abort_drain_r;
 	reg [4:0]  dt_addr_tex_ent_r, dt_addr_samp_ent_r;
 	reg        dt_addr_has_samp_r;
 
@@ -439,6 +441,27 @@ module atg_tu #(
 	assign req_tag   = dt_req_active ? ((dt_st == DT_TEX_REQ) ? 8'h80 : ((DT_HAS_YCBCR != 0) && (dt_st == DT_YCBCR_REQ)) ? 8'h82 : 8'h81) : cache_req_tag;
 	assign cache_req_ready = req_ready && !dt_req_active;
 
+	wire cache_req_fire = cache_req_valid && cache_req_ready;
+	wire cache_rsp_fire = rsp_valid && !rsp_tag[7];
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			cache_rsp_pending_r <= 1'b0;
+			cache_abort_drain_r <= 1'b0;
+		end else begin
+			if (cache_req_fire)
+				cache_rsp_pending_r <= 1'b1;
+			else if (cache_rsp_fire)
+				cache_rsp_pending_r <= 1'b0;
+
+			if (cache_abort_drain_r) begin
+				if (cache_rsp_fire)
+					cache_abort_drain_r <= 1'b0;
+			end else if (sess_abort && (cache_rsp_pending_r || cache_req_fire) && !cache_rsp_fire) begin
+				cache_abort_drain_r <= 1'b1;
+			end
+		end
+	end
+
 `ifdef SYNTH_KINTEX_ULTRASCALE
 	wire [127:0] dt_rsp_samp128 = rsp_rdata[{dt_rsp_samp_off_r, 7'd0} +: 128];
 `else
@@ -478,13 +501,13 @@ module atg_tu #(
 `endif
 
 `ifdef SYNTH_KINTEX_ULTRASCALE
-	wire addr_tx_valid = !sess_abort && (dt_st_issue_r ? 1'b1 : (!use_mem_desc && !leg_oob && dt_st_idle_r && tx_valid));
+	wire addr_tx_valid = !sess_abort && !cache_abort_drain_r && (dt_st_issue_r ? 1'b1 : (!use_mem_desc && !leg_oob && dt_st_idle_r && tx_valid));
 	wire addr_tx_ready;
-	assign tx_ready = !sess_abort && dt_st_idle_r && ((use_mem_desc || leg_oob) ? 1'b1 : addr_tx_ready);
+	assign tx_ready = !sess_abort && !cache_abort_drain_r && dt_st_idle_r && ((use_mem_desc || leg_oob) ? 1'b1 : addr_tx_ready);
 `else
-	wire addr_tx_valid = !sess_abort && ((dt_st == DT_ISSUE) ? 1'b1 : (!use_mem_desc && !leg_oob && (dt_st == DT_IDLE) && tx_valid));
+	wire addr_tx_valid = !sess_abort && !cache_abort_drain_r && ((dt_st == DT_ISSUE) ? 1'b1 : (!use_mem_desc && !leg_oob && (dt_st == DT_IDLE) && tx_valid));
 	wire addr_tx_ready;
-	assign tx_ready = !sess_abort && (dt_st == DT_IDLE) && ((use_mem_desc || leg_oob) ? 1'b1 : addr_tx_ready);
+	assign tx_ready = !sess_abort && !cache_abort_drain_r && (dt_st == DT_IDLE) && ((use_mem_desc || leg_oob) ? 1'b1 : addr_tx_ready);
 `endif
 
 	wire [9:0] dt_slot0_base = dt_vs ? GHCI_S_TU_VS : {1'b0, GHCI_S_TU};
@@ -839,9 +862,9 @@ module atg_tu #(
 					ycbcr_tbl_va[31:0] <= st_wdata;
 				if (st_we && (st_idx == {1'b0, S_YCBCR_TBL_HI}))
 					ycbcr_tbl_va[63:32] <= st_wdata;
-				if ((dt_st == DT_SAMP_RSP) && rsp_valid && (rsp_tag == 8'h81) && !rsp_error)
+				if ((dt_st == DT_SAMP_RSP) && !dt_abort_drain_r && rsp_valid && (rsp_tag == 8'h81) && !rsp_error)
 					dt_ycbcr_inval_seen_r <= 1'b0;
-				if ((dt_st == DT_YCBCR_RSP) && rsp_valid && (rsp_tag == 8'h82) && !rsp_error && !bad_ydesc_w) begin
+				if ((dt_st == DT_YCBCR_RSP) && !dt_abort_drain_r && rsp_valid && (rsp_tag == 8'h82) && !rsp_error && !bad_ydesc_w) begin
 					dt_ycbcr_cfg <= {y_raw_w[8], y_raw_w[2:0]};
 					dt_ycbcr_idx <= dt_samp_raw[127:124];
 					if (!dt_ycbcr_inval_seen_r && !dt_ycbcr_inval_all)
@@ -1082,6 +1105,7 @@ module atg_tu #(
 			dt_samp_idx   <= 16'd0;
 			dt_tex_inval_seen_r  <= 1'b0;
 			dt_samp_inval_seen_r <= 1'b0;
+			dt_abort_drain_r     <= 1'b0;
 			dt_addr_tex_ent_r  <= 5'd0;
 			dt_addr_samp_ent_r <= 5'd0;
 			dt_addr_has_samp_r <= 1'b0;
@@ -1139,24 +1163,49 @@ module atg_tu #(
 			if ((dt_st == DT_TEX_RSP) && !(rsp_valid && rsp_tag == 8'h80)) begin
 				dt_st <= DT_TEX_RSP;
 				dt_req_active_r <= 1'b0;
+				dt_abort_drain_r <= 1'b1;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+				dt_st_idle_r <= 1'b0;
+`endif
 			end else if ((dt_st == DT_SAMP_RSP) && !(rsp_valid && rsp_tag == 8'h81)) begin
 				dt_st <= DT_SAMP_RSP;
 				dt_req_active_r <= 1'b0;
+				dt_abort_drain_r <= 1'b1;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+				dt_st_idle_r <= 1'b0;
+`endif
 			end else if ((DT_HAS_YCBCR != 0) && (dt_st == DT_YCBCR_RSP) && !(rsp_valid && rsp_tag == 8'h82)) begin
 				dt_st <= DT_YCBCR_RSP;
 				dt_req_active_r <= 1'b0;
+				dt_abort_drain_r <= 1'b1;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+				dt_st_idle_r <= 1'b0;
+`endif
 			end else if ((dt_st == DT_TEX_REQ) && dt_req_active_r && req_ready) begin
 				dt_st <= DT_TEX_RSP;
 				dt_req_active_r <= 1'b0;
+				dt_abort_drain_r <= 1'b1;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+				dt_st_idle_r <= 1'b0;
+`endif
 			end else if ((dt_st == DT_SAMP_REQ) && dt_req_active_r && req_ready) begin
 				dt_st <= DT_SAMP_RSP;
 				dt_req_active_r <= 1'b0;
+				dt_abort_drain_r <= 1'b1;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+				dt_st_idle_r <= 1'b0;
+`endif
 			end else if ((DT_HAS_YCBCR != 0) && (dt_st == DT_YCBCR_REQ) && dt_req_active_r && req_ready) begin
 				dt_st <= DT_YCBCR_RSP;
 				dt_req_active_r <= 1'b0;
+				dt_abort_drain_r <= 1'b1;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+				dt_st_idle_r <= 1'b0;
+`endif
 			end else begin
 				dt_st <= DT_IDLE;
 				dt_req_active_r <= 1'b0;
+				dt_abort_drain_r <= 1'b0;
 `ifdef SYNTH_KINTEX_ULTRASCALE
 				dt_st_idle_r <= 1'b1;
 `endif
@@ -1298,7 +1347,13 @@ module atg_tu #(
 			end
 			DT_TEX_RSP: if (rsp_valid && rsp_tag == 8'h80) begin
 				dt_tex_valid <= 1'b0;
-				if (rsp_error) begin
+				if (dt_abort_drain_r) begin
+					dt_abort_drain_r <= 1'b0;
+					dt_st <= DT_IDLE;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+					dt_st_idle_r <= 1'b1;
+`endif
+				end else if (rsp_error) begin
 					/* Primary bus/MMU/PROT fault is already reported by atg_mc/atg_mmu;
 					 * drain downstream via DT_NULL without raising a secondary dt_fault. */
 					dt_st <= DT_NULL;
@@ -1685,7 +1740,13 @@ module atg_tu #(
 				reg bad_addr, bad_mm, bad_ycc, bad_samp;
 				s_raw = dt_rsp_samp128;
 				dt_samp_valid <= 1'b0;
-				if (rsp_error) begin
+				if (dt_abort_drain_r) begin
+					dt_abort_drain_r <= 1'b0;
+					dt_st <= DT_IDLE;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+					dt_st_idle_r <= 1'b1;
+`endif
+				end else if (rsp_error) begin
 					/* Primary bus/MMU/PROT fault is already reported by atg_mc/atg_mmu;
 					 * drain downstream via DT_NULL without raising a secondary dt_fault. */
 					dt_st <= DT_NULL;
@@ -1760,7 +1821,13 @@ module atg_tu #(
 					reg [255:0] y_raw;
 					reg bad_ydesc;
 					y_raw = rsp_rdata[255:0];
-					if (rsp_error) begin
+					if (dt_abort_drain_r) begin
+						dt_abort_drain_r <= 1'b0;
+						dt_st <= DT_IDLE;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+						dt_st_idle_r <= 1'b1;
+`endif
+					end else if (rsp_error) begin
 						dt_st <= DT_NULL;
 					end else begin
 						bad_ydesc = (y_raw[7:0] > 8'd4) || (y_raw[15:8] > 8'd1) ||
@@ -1934,7 +2001,7 @@ module atg_tu #(
 		.CTL_W(61),
 		.ONE_TAP(ONE_TAP)
 	) cache (
-		.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort), .inv(inv), .cache_busy(cache_busy),
+		.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort || cache_abort_drain_r), .inv(inv), .cache_busy(cache_busy),
 		.ta_valid(ta_valid), .ta_ready(ta_ready), .ta_addr(ta_addr), .ta_base_hi(ta_base_hi), .ta_addr_cy(ta_addr_cy),
 		.ta_tbuf_hi(ta_tbuf_hi), .ta_bord(ta_bord),
 		.ta_wts(ta_wts), .ta_tag(ta_tag), .ta_mask(ta_mask),
@@ -2194,7 +2261,7 @@ module atg_tu #(
 	assign order_out_ready = !dt_null_active && tr_fire;
 
 	assign busy = addr_busy || ta_valid || tc_valid || tr_valid || desc_busy || cache_busy || (dt_st != DT_IDLE) ||
-		!u_idle || !f_idle || order_out_valid || f_tr_valid;
+		!u_idle || !f_idle || order_out_valid || f_tr_valid || cache_abort_drain_r || dt_abort_drain_r;
 
 	/* Anisotropic filtering engine */
 	wire aniso_req_ready;
