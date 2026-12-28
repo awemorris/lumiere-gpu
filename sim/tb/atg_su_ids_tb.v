@@ -72,7 +72,7 @@ module atg_su_ids_tb;
 	wire x_rsp_write, x_rsp_error;
 
 	atg_su #(.NPHYS(NPHYS), .NWARPS(2), .GRP_W(GRP_W), .NREGS(NREGS), .SUBGROUP(0),
-		.PACKED(0), .HAS_SFU(1), .HAS_SA(0), .HAS_MESH(0), .LDS_BYTES(1024), .FRAG_RESERVE(1)) dut (
+		.PACKED(0), .HAS_SFU(1), .HAS_MESH(0), .LDS_BYTES(1024), .FRAG_RESERVE(1)) dut (
 		.clk(clk), .rst_n(rst_n), .st_we(st_we), .st_idx(st_idx), .st_wdata(st_wdata),
 		.scrub(1'b0), .scrub_busy(),
 		.cs_kick(cs_kick), .cs_mesh(1'b0), .lc_kick(lc_kick), .inv(4'd0),
@@ -102,9 +102,6 @@ module atg_su_ids_tb;
 		.at_valid(at_valid), .at_ready(at_ready), .at_op(at_op), .at_addr(at_addr),
 		.at_a(at_a), .at_b(at_b), .at_rsp_valid(at_rsp_valid), .at_old(at_old),
 		.at_error(at_error),
-		.sa_push_valid(), .sa_push_ready(1'b1), .sa_push_data(), .sa_pop_valid(1'b0),
-		.sa_pop_ready(), .sa_pop_data({(NPHYS*32){1'b0}}), .sa_ctl_valid(), .sa_ctl_data(),
-		.sa_qstat(32'd0), .sa_stat(32'd0), .sa_qtag(32'd0),
 		.busy(busy), .fault(fault), .fault_addr(fault_addr), .fsm()
 	);
 	atg_mc_atom #(.NATOM(1), .AW(1)) atom (
