@@ -46,6 +46,8 @@ module atg_cpu_fetch #(
 	reg        r_v;
 	reg [2:0]  cnt;
 	reg        q_vld;
+	reg [1:0]  rptr;
+	reg [1:0]  wptr;
 
 	reg [31:0] f2_pc;
 	reg [31:0] r_pc;
@@ -67,9 +69,20 @@ module atg_cpu_fetch #(
 	assign i_addr = {pc_io, 2'b00};
 
 	/* Decode output: queue head when non-empty, else BRAM output register. */
+	reg [31:0] q_head_inst;
+	reg [31:0] q_head_pc;
+	always @(*) begin
+		case (rptr)
+		2'd0: begin q_head_inst = q_inst0; q_head_pc = q_pc0; end
+		2'd1: begin q_head_inst = q_inst1; q_head_pc = q_pc1; end
+		2'd2: begin q_head_inst = q_inst2; q_head_pc = q_pc2; end
+		default: begin q_head_inst = q_inst3; q_head_pc = q_pc3; end
+		endcase
+	end
+
 	assign d_valid = q_vld || r_v;
-	assign d_inst  = q_vld ? q_inst0 : i_rdata;
-	assign d_pc    = q_vld ? q_pc0   : r_pc;
+	assign d_inst  = q_vld ? q_head_inst : i_rdata;
+	assign d_pc    = q_vld ? q_head_pc   : r_pc;
 
 	wire popq = q_vld && d_ready;
 	wire push = r_v && (q_vld || !d_ready);
@@ -102,10 +115,14 @@ module atg_cpu_fetch #(
 		end
 	end
 
-	wire q0_push = push && (cnt_after_pop == 3'd0);
-	wire q1_push = push && (cnt_after_pop == 3'd1);
-	wire q2_push = push && (cnt_after_pop == 3'd2);
-	wire q3_push = push && (cnt_after_pop == 3'd3);
+	wire [1:0] rptr_inc = {rptr[1] ^ rptr[0], ~rptr[0]};
+	wire [1:0] wptr_inc = {wptr[1] ^ wptr[0], ~wptr[0]};
+
+	/* Always write incoming IMEM words at wptr; pointers track active entries. */
+	wire wr_q0 = r_v && (wptr == 2'd0);
+	wire wr_q1 = r_v && (wptr == 2'd1);
+	wire wr_q2 = r_v && (wptr == 2'd2);
+	wire wr_q3 = r_v && (wptr == 2'd3);
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
@@ -115,6 +132,8 @@ module atg_cpu_fetch #(
 			r_v   <= 1'b0;
 			cnt   <= 3'd0;
 			q_vld <= 1'b0;
+			rptr  <= 2'd0;
+			wptr  <= 2'd0;
 		end else if (redir_valid) begin
 			pc_f  <= redir_pc;
 			pc_io <= redir_pc[31:2];
@@ -122,6 +141,8 @@ module atg_cpu_fetch #(
 			r_v   <= 1'b0;
 			cnt   <= 3'd0;
 			q_vld <= 1'b0;
+			rptr  <= 2'd0;
+			wptr  <= 2'd0;
 		end else begin
 			if (i_en_w) begin
 				pc_f  <= pc_f_4;
@@ -131,6 +152,8 @@ module atg_cpu_fetch #(
 			r_v   <= f2_v;
 			cnt   <= cnt_next;
 			q_vld <= (cnt_next != 3'd0);
+			rptr  <= popq ? rptr_inc : rptr;
+			wptr  <= push ? wptr_inc : wptr;
 		end
 	end
 
@@ -139,19 +162,19 @@ module atg_cpu_fetch #(
 			f2_pc <= pc_f;
 		if (f2_v)
 			r_pc <= f2_pc;
-		if (q0_push || popq) begin
-			q_inst0 <= q0_push ? i_rdata : q_inst1;
-			q_pc0   <= q0_push ? r_pc    : q_pc1;
+		if (wr_q0) begin
+			q_inst0 <= i_rdata;
+			q_pc0   <= r_pc;
 		end
-		if (q1_push || popq) begin
-			q_inst1 <= q1_push ? i_rdata : q_inst2;
-			q_pc1   <= q1_push ? r_pc    : q_pc2;
+		if (wr_q1) begin
+			q_inst1 <= i_rdata;
+			q_pc1   <= r_pc;
 		end
-		if (q2_push || popq) begin
-			q_inst2 <= q2_push ? i_rdata : q_inst3;
-			q_pc2   <= q2_push ? r_pc    : q_pc3;
+		if (wr_q2) begin
+			q_inst2 <= i_rdata;
+			q_pc2   <= r_pc;
 		end
-		if (q3_push) begin
+		if (wr_q3) begin
 			q_inst3 <= i_rdata;
 			q_pc3   <= r_pc;
 		end
