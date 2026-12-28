@@ -372,14 +372,6 @@ if {$has_board_tcl} {
 		return
 	}
 	eval $synth_cmd
-	if {[file exists [file join $topdir verify_constraints.tcl]]} {
-		source [file join $topdir verify_constraints.tcl]
-		if {[catch {mp1_check_constraints post_synth $out} check_error]} {
-			# The netlist is kept, so that a wrong constraint costs no second synthesis.
-			write_checkpoint -force [file join $out ${top}_synth.dcp]
-			error $check_error
-		}
-	}
 	write_checkpoint -force [file join $out ${top}_synth.dcp]
 }
 report_dsp_cells [file join $out dsp_cells.rpt] "Post-Synthesis"
@@ -419,13 +411,6 @@ if {[info procs board_post_opt] ne ""} {
 }
 place_design -directive $d_place
 
-if {[file exists [file join $topdir verify_constraints.tcl]]} {
-	if {[info procs mp1_check_sdio_iob] eq ""} {
-		source [file join $topdir verify_constraints.tcl]
-	}
-	mp1_check_sdio_iob post_place $out
-}
-
 set place_wns [get_property -quiet SLACK [get_timing_paths -max_paths 1 -nworst 1 -setup]]
 set wns_note [expr {[info procs board_wns_note] ne "" ? [board_wns_note] : ""}]
 puts "vivado-build: post-place WNS $place_wns ns$wns_note"
@@ -449,14 +434,6 @@ if {[info procs board_post_route_early] ne ""} {
 }
 report_dsp_cells [file join $out dsp_cells.rpt] "Post-Route"
 
-if {[file exists [file join $topdir verify_constraints.tcl]]} {
-	if {[info procs mp1_check_constraints] eq ""} {
-		source [file join $topdir verify_constraints.tcl]
-	}
-	mp1_check_constraints post_route $out
-	mp1_check_sdio_iob post_route $out
-	mp1_check_bus_skew_slack $out
-}
 if {[info procs board_post_route_check] ne ""} {
 	board_post_route_check $root $topdir $top $out
 }

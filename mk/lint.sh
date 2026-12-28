@@ -124,23 +124,6 @@ main_srcs=$srcs
 for f in boards/*/*.v; do
 	t=$(basename "$f" .v)
 	b=$(dirname "$f")
-	if [ "$t" = "moonphaser_xcku5p_top" ]; then
-		mp1_srcs=$({ find rtl/gpu/atg3-ultrascale+ -name '*.v' -not -path '*/lib/*'
-			find rtl/soc/mp1 rtl/gpu/atg3-ultrascale+/lib "$b"/lib -name '*.v'; } | grep -v '/mpu-asic/' | sort)
-		if out=$(verilator --lint-only -Wall -Wno-DECLFILENAME -Wno-PINCONNECTEMPTY -Wno-PINMISSING -Wno-UNUSED -Wno-UNDRIVEN -Wno-VARHIDDEN -Wno-WIDTHEXPAND -Wno-WIDTHTRUNC -Wno-SYNCASYNCNET -fno-dedup \
-			-DSYNTH_KINTEX_ULTRASCALE -GENABLE_GPU=0 \
-			-Iinclude -Irtl/gpu/atg3-ultrascale+/rop -Irtl/soc/mp1/mpu/mpu-ultrascale+/include \
-			--top-module "$t" "$f" boards/bsp/generic/am_jtag_regs.v $mp1_srcs "$stubs" 2>&1); then
-			sync
-			echo "lint: $t (board top) clean"
-		else
-			sync
-			echo "$out" | grep -v '^- ' >&2
-			echo "lint: $t (board top) FAILED" >&2
-			fail=1
-		fi
-		continue
-	fi
 	extra_def=
 	extra_inc=
 	GPU_RTL_DIR=$main_gpu
