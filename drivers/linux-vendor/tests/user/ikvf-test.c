@@ -1009,55 +1009,82 @@ test_mmap_suite(void)
 	close(fd);
 }
 
-/* Shared state for the 100,000-iteration poll vs completion wakeup race. */
+/* Shared state for the 100,000-iteration poll vs notification wakeup race. */
 struct poll_race_ctx {
 	int gpu_fd;
 	unsigned int iterations;
-	volatile unsigned int submitted;
-	volatile unsigned int consumed;
-	volatile uint64_t current_seq;
+	volatile unsigned int poller_ready;
+	volatile unsigned int acked;
+	volatile unsigned int slow_wakeups;
 	volatile int error;
 };
 
-/* Poller thread for /dev/gpu0 POLLIN race verification. */
+/* Poller thread using POLLIN|POLLPRI (wildcard global queue) across 100k notifications. */
 static void *
 poll_race_thread(
 	void *arg)
 {
 	struct poll_race_ctx *ctx;
 	struct pollfd pfd;
-	struct gpu_command_wait wreq;
+	struct gpu_display_events ereq;
 	unsigned int i;
+	uint64_t t0;
+	uint64_t elapsed;
+	uint64_t target;
 	int rc;
 
 	ctx = (struct poll_race_ctx *)arg;
 	for (i = 1U; i <= ctx->iterations; i++) {
-		while (__atomic_load_n(&ctx->submitted, __ATOMIC_ACQUIRE) < i) {
-			if (__atomic_load_n(&ctx->error, __ATOMIC_ACQUIRE) != 0)
-				return NULL;
-		}
+		/* Signals readiness immediately before entering poll() so notify races poll_wait(). */
+		__atomic_store_n(&ctx->poller_ready, i, __ATOMIC_RELEASE);
 
 		pfd.fd = ctx->gpu_fd;
-		pfd.events = POLLIN;
+		pfd.events = POLLIN | POLLPRI;
 		pfd.revents = 0;
-		rc = poll(&pfd, 1, 5000);
-		if (rc <= 0 || (pfd.revents & POLLIN) == 0) {
+		t0 = monotonic_ms();
+		rc = poll(&pfd, 1, 1000);
+		elapsed = monotonic_ms() - t0;
+		if (rc <= 0 || (pfd.revents & POLLPRI) == 0) {
 			__atomic_store_n(&ctx->error, 1, __ATOMIC_RELEASE);
 			return NULL;
 		}
 
-		memset(&wreq, 0, sizeof(wreq));
-		wreq.version = GPU_ABI_VERSION;
-		wreq.size = sizeof(wreq);
-		wreq.sequence = __atomic_load_n(&ctx->current_seq, __ATOMIC_ACQUIRE);
-		wreq.timeout_ns = 5000000000ULL;
-		wreq.flags = GPU_WAIT_CONSUME;
-		if (ioctl(ctx->gpu_fd, GPU_COMMAND_WAIT, &wreq) != 0) {
+		/*
+		 * Linux do_sys_poll() performs a final f_op->poll() scan on timeout,
+		 * so a lost wakeup still returns POLLPRI after sleeping the full 1000ms.
+		 * Three or more timeout-length sleeps prove missed notifications.
+		 */
+		if (elapsed >= 900ULL) {
+			unsigned int slow;
+
+			slow = __atomic_add_fetch(&ctx->slow_wakeups, 1U, __ATOMIC_RELEASE);
+			if (slow >= 3U) {
+				__atomic_store_n(&ctx->error, 5, __ATOMIC_RELEASE);
+				return NULL;
+			}
+		}
+
+		/* Queries the updated display sequence so ACK is authorized, then ACKs it. */
+		memset(&ereq, 0, sizeof(ereq));
+		ereq.version = GPU_ABI_VERSION;
+		ereq.size = sizeof(ereq);
+		if (ioctl(ctx->gpu_fd, GPU_DISPLAY_EVENTS, &ereq) != 0) {
 			__atomic_store_n(&ctx->error, 2, __ATOMIC_RELEASE);
 			return NULL;
 		}
 
-		__atomic_store_n(&ctx->consumed, i, __ATOMIC_RELEASE);
+		target = ereq.sequence;
+		memset(&ereq, 0, sizeof(ereq));
+		ereq.version = GPU_ABI_VERSION;
+		ereq.size = sizeof(ereq);
+		ereq.flags = GPU_DISPLAY_EVENT_ACK;
+		ereq.ack_sequence = target;
+		if (ioctl(ctx->gpu_fd, GPU_DISPLAY_EVENTS, &ereq) != 0) {
+			__atomic_store_n(&ctx->error, 4, __ATOMIC_RELEASE);
+			return NULL;
+		}
+
+		__atomic_store_n(&ctx->acked, i, __ATOMIC_RELEASE);
 	}
 
 	return NULL;
@@ -1094,13 +1121,10 @@ test_poll_suite(
 {
 	struct poll_race_ctx race;
 	struct pollpri_thread_ctx pri_ctx;
-	struct gpu_command_submit sreq;
 	struct gpu_display_events ereq;
 	struct epoll_event ev;
 	struct pollfd pfd;
 	pthread_t th;
-	uint32_t delay_ms;
-	uint32_t cmd_word;
 	uint64_t ev_before;
 	uint64_t ev_after;
 	uint64_t seq;
@@ -1127,49 +1151,66 @@ test_poll_suite(
 		return;
 	}
 
-	/* 1. 100,000-iteration poll vs completion notification race on global queue. */
-	delay_ms = 0U;
-	(void)ioctl(ctl_fd, IKVF_TEST_CTL_SET_JOB_DELAY_MS, &delay_ms);
+	/*
+	 * 1. 100,000-iteration wildcard (global queue) poll vs notification race.
+	 * Uses POLLIN|POLLPRI so gpu_poll() does not register an object key and
+	 * relies on poll.c's global-queue poll_wait() + re-read pass while the
+	 * second hart fires drv_gpu_display_changed() -> poll_notify() directly.
+	 */
+	memset(&ereq, 0, sizeof(ereq));
+	ereq.version = GPU_ABI_VERSION;
+	ereq.size = sizeof(ereq);
+	(void)ioctl(gpu_fd, GPU_DISPLAY_EVENTS, &ereq);
+	seq = ereq.sequence;
+	memset(&ereq, 0, sizeof(ereq));
+	ereq.version = GPU_ABI_VERSION;
+	ereq.size = sizeof(ereq);
+	ereq.flags = GPU_DISPLAY_EVENT_ACK;
+	ereq.ack_sequence = seq;
+	(void)ioctl(gpu_fd, GPU_DISPLAY_EVENTS, &ereq);
+
 	memset(&race, 0, sizeof(race));
 	race.gpu_fd = gpu_fd;
 	race.iterations = 100000U;
-	cmd_word = 0x12345678U;
 
 	if (pthread_create(&th, NULL, poll_race_thread, &race) == 0) {
 		for (i = 1U; i <= race.iterations; i++) {
+			volatile unsigned int spin;
+			unsigned int jitter;
+			uint64_t new_seq;
+
+			while (__atomic_load_n(&race.poller_ready, __ATOMIC_ACQUIRE) < i) {
+				if (__atomic_load_n(&race.error, __ATOMIC_ACQUIRE) != 0)
+					break;
+			}
 			if (__atomic_load_n(&race.error, __ATOMIC_ACQUIRE) != 0)
 				break;
 
-			memset(&sreq, 0, sizeof(sreq));
-			sreq.version = GPU_ABI_VERSION;
-			sreq.size = sizeof(sreq);
-			sreq.address = (uint64_t)(uintptr_t)&cmd_word;
-			sreq.bytes = sizeof(cmd_word);
-			if (ioctl(gpu_fd, GPU_COMMAND_SUBMIT, &sreq) != 0) {
+			/* Sweeps notifier timing across the first poll scan and poll_wait() window. */
+			jitter = (i & 127U) * 8U;
+			for (spin = 0U; spin < jitter; spin++)
+				;
+
+			new_seq = 0ULL;
+			if (ioctl(ctl_fd, IKVF_TEST_CTL_BUMP_DISPLAY_SEQ, &new_seq) != 0) {
 				__atomic_store_n(&race.error, 3, __ATOMIC_RELEASE);
 				break;
 			}
 
-			__atomic_store_n(&race.current_seq, sreq.sequence, __ATOMIC_RELEASE);
-			__atomic_store_n(&race.submitted, i, __ATOMIC_RELEASE);
-
-			while (__atomic_load_n(&race.consumed, __ATOMIC_ACQUIRE) < i) {
+			while (__atomic_load_n(&race.acked, __ATOMIC_ACQUIRE) < i) {
 				if (__atomic_load_n(&race.error, __ATOMIC_ACQUIRE) != 0)
 					break;
 			}
 		}
 		pthread_join(th, NULL);
-		ok = (race.error == 0 && race.consumed == race.iterations) ? 1 : 0;
-		snprintf(msg, sizeof(msg), "consumed=%u/%u err=%d",
-			 race.consumed, race.iterations, race.error);
+		ok = (race.error == 0 && race.acked == race.iterations) ? 1 : 0;
+		snprintf(msg, sizeof(msg), "acked=%u/%u err=%d slow=%u",
+			 race.acked, race.iterations, race.error, race.slow_wakeups);
 	} else {
 		ok = 0;
 		snprintf(msg, sizeof(msg), "pthread_create failed");
 	}
 	report_item("poll.notify_race_100k", ok, msg);
-
-	delay_ms = 2U;
-	(void)ioctl(ctl_fd, IKVF_TEST_CTL_SET_JOB_DELAY_MS, &delay_ms);
 
 	/*
 	 * 2. POLLPRI-only poll must subscribe by session object key and NOT be

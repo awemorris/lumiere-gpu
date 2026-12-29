@@ -158,13 +158,14 @@ def run_qemu(cmd, log_path, timeout_sec):
     if timed_out:
         return 1, "timeout after %d seconds" % timeout_sec
 
-    match = RESULT_RE.search(text)
-    if not match:
+    matches = list(RESULT_RE.finditer(text))
+    if not matches:
         return 1, "missing IKVF-RESULT line (qemu rc=%d)" % process.returncode
-    if match.group(1) == "PASS":
-        return 0, "PASS"
-    detail = match.group(2) or "unknown reason"
-    return 1, "FAIL: %s" % detail
+    for match in matches:
+        if match.group(1) != "PASS":
+            detail = match.group(2) or "unknown reason"
+            return 1, "FAIL: %s" % detail
+    return 0, "PASS"
 
 
 def main():
