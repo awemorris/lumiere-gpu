@@ -57,6 +57,7 @@ static void test_v003_render_pass2_and_scoping(void);
 static void test_v003_copy_astc_indirect_query(void);
 static void test_v003_fill_mode_and_ds_formats(void);
 static void test_v003_ds_aspects(void);
+static void test_v003_resolve_d32_nan(void);
 
 int
 main(void)
@@ -76,6 +77,7 @@ main(void)
 	test_v003_copy_astc_indirect_query();
 	test_v003_fill_mode_and_ds_formats();
 	test_v003_ds_aspects();
+	test_v003_resolve_d32_nan();
 
 	if (host_failures != 0) {
 		printf("FAIL fwtest: %d failures\n", host_failures);
@@ -2584,4 +2586,92 @@ test_v003_ds_aspects(void)
 	ds_pass_end();
 
 	(void)test_case("v003.ds_aspects", before);
+}
+
+/* Four pixels of four D32_SFLOAT samples at va, with NaN samples of both signs. */
+static void
+poke_nan_depths(uint32_t va)
+{
+	static const uint32_t samples[16] = {
+		0x7FC00000u, 0x3F000000u, 0x3F400000u, 0x3F800000u,	/* NaN .5 .75 1 */
+		0x3F000000u, 0x7FC00000u, 0x3F400000u, 0xFFC00000u,	/* .5 NaN .75 -NaN */
+		0xFFC00000u, 0x3F800000u, 0x3F000000u, 0x7FC00000u,	/* -NaN 1 .5 NaN */
+		0x7FC00000u, 0xFFC00000u, 0x7FC00000u, 0x7FC00000u	/* all NaN */
+	};
+	uint32_t i;
+
+	for (i = 0u; i < 16u; i++)
+		host_poke(va + i * 4u, samples[i]);
+}
+
+/* The Min (mode 1) or Max (mode 2) of the four pixels of poke_nan_depths. */
+static void
+check_nan_depths(uint32_t va, uint32_t mode, const char *what)
+{
+	static const uint32_t min_want[3] = { 0x3F000000u, 0x3F000000u, 0x3F000000u };
+	static const uint32_t max_want[3] = { 0x3F800000u, 0x3F400000u, 0x3F800000u };
+	uint32_t i;
+	int ok = 1;
+
+	for (i = 0u; i < 3u; i++) {
+		if (host_peek(va + i * 4u) != (mode == 1u ? min_want[i] : max_want[i]))
+			ok = 0;
+	}
+	if ((host_peek(va + 12u) & 0x7FFFFFFFu) <= 0x7F800000u)
+		ok = 0;
+	host_check(ok, what);
+}
+
+/* 9. Min and Max of D32_SFLOAT ignore a NaN sample unless all are NaN. */
+static void
+test_v003_resolve_d32_nan(void)
+{
+	uint32_t src_va = 0x00310000u;
+	uint32_t dst_va = 0x00320000u;
+	uint32_t rp_va = 0x00250000u;
+	uint32_t rs[10], bpa[9], mode;
+	GhciRenderPassDescExt rp;
+	int before = host_failures;
+
+	v003_start_flat_simple();
+	for (mode = 1u; mode <= 2u; mode++) {
+		poke_nan_depths(src_va);
+		rs[0] = src_va; rs[1] = 0u; rs[2] = dst_va; rs[3] = 0u;
+		rs[4] = 64u; rs[5] = 64u;
+		rs[6] = 0u; rs[7] = 0u; rs[8] = (1u << 16) | 4u;
+		rs[9] = GHCI_FMT_D32_SFLOAT | (mode << 8) | (2u << 10);
+		host_fault_clear();
+		host_raw(0u, v003_hdr(GHCI_CMD_RESOLVE_IMAGE, 11u, 0u), rs, 10u);
+		host_check(host_fault_count == 0u, "CMD_RESOLVE_IMAGE D32 taken");
+		check_nan_depths(dst_va, mode, "CMD_RESOLVE_IMAGE D32 Min/Max skips NaN");
+	}
+
+	/* The resolve at the end of a pass, without the blitter. */
+	v003_start_flat_simple();
+	host_set_units((1u << 6) | (1u << 5) | (1u << 4) | (1u << 3) | (1u << 2) | 1u);
+	for (mode = 1u; mode <= 2u; mode++) {
+		poke_nan_depths(src_va);
+		memset(&rp, 0, sizeof(rp));
+		rp.base.depth_stencil.depth_stencil_va = src_va;
+		rp.base.depth_stencil.row_pitch_bytes = 64u;
+		rp.base.depth_stencil.format = GHCI_FMT_D32_SFLOAT;
+		rp.base.width = 4u; rp.base.height = 1u; rp.base.layers = 1u; rp.base.samples = 4u;
+		rp.base.reserved0 = GHCI_RP_FLAG_HAS_EXT;
+		rp.depth_stencil_resolve.resolve_va = dst_va;
+		rp.depth_stencil_resolve.row_pitch_bytes = 64u;
+		rp.depth_stencil_resolve.format = GHCI_FMT_D32_SFLOAT;
+		rp.depth_stencil_resolve.resolve_modes =
+			(mode == 1u) ? GHCI_DS_RESOLVE_MIN : GHCI_DS_RESOLVE_MAX;
+		memcpy(&host_mem[rp_va], &rp, sizeof(rp));
+		memset(bpa, 0, sizeof(bpa));
+		bpa[0] = rp_va;
+		bpa[3] = (1u << 16) | 4u;
+		host_fault_clear();
+		host_raw(0u, v003_hdr(GHCI_CMD_BEGIN_RENDER_PASS, 10u, 0u), bpa, 9u);
+		host_raw(0u, v003_hdr(GHCI_CMD_END_RENDER_PASS, 1u, 0u), NULL, 0u);
+		host_check(host_fault_count == 0u, "D32 resolve pass taken");
+		check_nan_depths(dst_va, mode, "render pass D32 Min/Max resolve skips NaN");
+	}
+
+	(void)test_case("v003.resolve_d32_nan", before);
 }

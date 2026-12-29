@@ -4069,6 +4069,29 @@ ghci_f32_ord(uint32_t f)
 	return (f & 0x80000000u) ? ~f : (f | 0x80000000u);
 }
 
+static int
+ghci_f32_is_nan(uint32_t f)
+{
+	return (f & 0x7FFFFFFFu) > 0x7F800000u;
+}
+
+/*
+ * Whether depth sample f takes the place of best in a Min (max == 0) or Max
+ * resolve.  A NaN is ignored: it stays only when all samples are NaN.
+ */
+static int
+ghci_f32_depth_takes(
+	uint32_t f,
+	uint32_t best,
+	int max)
+{
+	if (ghci_f32_is_nan(f))
+		return 0;
+	if (ghci_f32_is_nan(best))
+		return 1;
+	return max ? (ghci_f32_ord(f) > ghci_f32_ord(best)) : (ghci_f32_ord(f) < ghci_f32_ord(best));
+}
+
 static uint32_t
 ghci_f32_div_n(uint32_t f, uint32_t n)
 {
@@ -4168,8 +4191,8 @@ ghci_sw_resolve(
 					for (i = 1u; i < n_samples; i++) {
 						uint32_t vi;
 						memcpy(&vi, &sbuf[i * tb], 4u);
-						if ((mode == 1u && ghci_f32_ord(vi) < ghci_f32_ord(v0)) ||
-						    (mode == 2u && ghci_f32_ord(vi) > ghci_f32_ord(v0)))
+						if ((mode == 1u && ghci_f32_depth_takes(vi, v0, 0)) ||
+						    (mode == 2u && ghci_f32_depth_takes(vi, v0, 1)))
 							v0 = vi;
 					}
 					memcpy(out, &v0, 4u);
@@ -4322,8 +4345,8 @@ ghci_sw_ds_resolve(
 					for (i = 1u; i < n_samples; i++) {
 						uint32_t di;
 						memcpy(&di, &sbuf[i * tb], 4u);
-						if ((dm == GHCI_DS_RESOLVE_MIN && ghci_f32_ord(di) < ghci_f32_ord(d0)) ||
-						    (dm == GHCI_DS_RESOLVE_MAX && ghci_f32_ord(di) > ghci_f32_ord(d0)))
+						if ((dm == GHCI_DS_RESOLVE_MIN && ghci_f32_depth_takes(di, d0, 0)) ||
+						    (dm == GHCI_DS_RESOLVE_MAX && ghci_f32_depth_takes(di, d0, 1)))
 							d0 = di;
 					}
 					memcpy(dst_cur, &d0, 4u);
