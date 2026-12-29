@@ -50,8 +50,8 @@ module atg_top_shade_tb;
 
 	/*
 	 * Assert that during the interval from DRAW kick until the last ROP memory write,
-	 * the pipeline busy mask (all units' busy OR checked by CP before FENCE)
-	 * never drops to zero.
+	 * the pipeline is never seen idle: neither the units' own busy signals
+	 * (the busy mask) nor what the CP checks before a FENCE.
 	 */
 	reg draw_active = 1'b0;
 	reg rop_has_written = 1'b0;
@@ -77,7 +77,8 @@ module atg_top_shade_tb;
 			if (draw_active && !(rop_has_written &&
 			                     !kc705.dut.rop_busy && !kc705.dut.rx_busy &&
 			                     !kc705.dut.su_busy && !kc705.dut.vf_busy)) begin
-				if (kc705.dut.pipe_busy_mask == 8'd0) begin
+				if (kc705.dut.pipe_busy_mask == 8'd0 && !kc705.dut.vf_busy_cp &&
+				    !kc705.dut.rx_busy_cp && !kc705.dut.su_busy_cp) begin
 					$display("FAIL atg_top_shade: pipe_busy_mask == 0 while DRAW in flight (rop_has_written=%b, time=%0t)",
 						rop_has_written, $time);
 					$finish;

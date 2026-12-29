@@ -54,6 +54,7 @@ module atg_top_cs_harness #(
 	output integer errors
 );
 	`include "ghci_regs.vh"
+	`include "atg1_regs.vh"
 
 	integer seed = SEED;
 
@@ -96,6 +97,8 @@ module atg_top_cs_harness #(
 	atg_top #(.LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT), .DATA_W(DATA_W),
 		.HAS_CPU(HAS_CPU), .CPU_IMEM_INIT(CPU_IMEM_INIT), .CPU_DMEM_INIT(CPU_DMEM_INIT),
 		.CPU_IMEM_WORDS(CPU_IMEM_WORDS), .CPU_DMEM_WORDS(CPU_DMEM_WORDS),
+		.HAS_HW_WALKER(0), .HAS_PROT(0),
+		.APERTURE_BASE_INIT(32'd0), .APERTURE_LIMIT_INIT(32'h00080000),
 		.NSU(1), .SU_NPHYS(SU_NPHYS), .SU_GRP_W(SU_GRP_W), .SU_NREGS(SU_NREGS),
 		.SU_SB_ENTRIES(SU_SB_ENTRIES), .SU_SBE_W(SU_SBE_W), .SU_PACKED(SU_PACKED),
 		.SU_LDS_BYTES(SU_LDS_BYTES)) dut (
@@ -226,6 +229,24 @@ module atg_top_cs_harness #(
 		end
 	endtask
 
+	task start_fw;
+		reg [31:0] st;
+		integer n;
+		begin
+			host_write(GHCI_CPFW_CTRL, 32'd1 << GHCI_CPFW_CTRL_RUN);
+			st = 32'd0;
+			n = 0;
+			while ((st & 32'h0000FF09) != 32'h00000201 && n < 400000) begin
+				host_read(GHCI_CPFW_STATUS, st);
+				n = n + 1;
+			end
+			if ((st & 32'h0000FF09) != 32'h00000201) begin
+				errors = errors + 1;
+				$display("FAIL atg_top_cs(%0s): the firmware does not start, CPFW_STATUS %h", NAME, st);
+			end
+		end
+	endtask
+
 	initial begin
 		finished = 1'b0;
 		errors = 0;
@@ -237,6 +258,7 @@ module atg_top_cs_harness #(
 		@(posedge rst_n);
 		repeat (8) @(posedge clk);
 
+		start_fw;
 		host_write(GHCI_RING_BASE, RING);
 		host_write(GHCI_RING_SIZE, 32'h00010000);
 		host_write(GHCI_CTRL, 32'd1 << GHCI_CTRL_RUN);
