@@ -1,0 +1,13 @@
+# Kernel build outputs (the modules are built in this directory).
+*.o
+*.ko
+*.mod
+*.mod.c
+*.cmd
+.*.cmd
+.*.d
+*.o.symversions
+.*.o.symversions
+Module.symvers
+modules.order
+.module-common.o
