@@ -101,6 +101,7 @@ static uint64_t host_fault_addr_ovr;
 static uint32_t host_fault_addr_ovr_v;
 static uint64_t host_dma_fail_addr;
 static uint32_t host_query_val;
+static uint64_t host_occ_count;	/* the ROP's occlusion counter */
 static uint32_t host_lc_ptr;
 static uint64_t host_ts_counter;
 
@@ -376,6 +377,7 @@ host_reset(void)
 	host_host_limit = 0;
 	host_dma_fail_addr = ~0ull;
 	host_query_val = 7u;
+	host_occ_count = 0ull;
 	host_lc_ptr = 0u;
 	host_ts_counter = 1000ull;
 	host_set_v11_caps(1);
@@ -979,15 +981,24 @@ host_run_uop(
 			host_check(0, "OP_RESULT outside host_mem");
 		}
 	}
+	/* Each draw that the ROP counts passes host_query_val samples. */
+	if (op == GHCI_OP_DRAW && (host_state[GHCI_S_ROP_CTRL] & 1u) != 0u)
+		host_occ_count += host_query_val;
+	/* QUERY: flags[0] only clears the counter, flags[1] clears it with the write. */
+	if (op == GHCI_OP_QUERY && (packet[0] & 0x100u) != 0u)
+		host_occ_count = 0ull;
 	if (op == GHCI_OP_QUERY && (count == 2u || count == 3u) && (packet[0] & 0x100u) == 0) {
+		uint64_t value = host_occ_count;
+		if ((packet[0] & 0x200u) != 0u)
+			host_occ_count = 0ull;
 		uint64_t qpa = (uint64_t)packet[1];
 		if (host_walker_has && host_state[0x1FBu] != 0u) {
 			if (fw_mmu_translate_ex(ghci_bound_session(), qpa, 1, &qpa, NULL) != 0)
 				return;
 		}
 		if (qpa + 8ull <= HOST_MEM_BYTES) {
-			host_poke((uint32_t)qpa, host_query_val);
-			host_poke((uint32_t)qpa + 4u, 0);
+			host_poke((uint32_t)qpa, (uint32_t)value);
+			host_poke((uint32_t)qpa + 4u, (uint32_t)(value >> 32));
 		}
 	}
 }

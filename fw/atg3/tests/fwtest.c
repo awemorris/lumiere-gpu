@@ -59,6 +59,7 @@ static void test_v003_fill_mode_and_ds_formats(void);
 static void test_v003_ds_aspects(void);
 static void test_v003_resolve_d32_nan(void);
 static void test_v003_resolve_ycbcr(void);
+static void test_v003_query_multiview_mix(void);
 
 int
 main(void)
@@ -80,6 +81,7 @@ main(void)
 	test_v003_ds_aspects();
 	test_v003_resolve_d32_nan();
 	test_v003_resolve_ycbcr();
+	test_v003_query_multiview_mix();
 
 	if (host_failures != 0) {
 		printf("FAIL fwtest: %d failures\n", host_failures);
@@ -2707,4 +2709,79 @@ test_v003_resolve_ycbcr(void)
 	}
 
 	(void)test_case("v003.resolve_ycbcr", before);
+}
+
+/* One pass of one draw over a 4x4 colour image; two views when multiview. */
+static void
+one_draw_pass(int multiview)
+{
+	uint32_t rp_va = 0x00250000u;
+	uint32_t bpa[9] = { rp_va, 0u, 0u, (4u << 16) | 4u, 0u, 0u, 0u, 0u, 0u };
+	uint32_t dr[4] = { 3u, 1u, 0u, 0u };
+	GhciRenderPassDescExt rp;
+
+	memset(&rp, 0, sizeof(rp));
+	rp.base.colors[0].image_va = 0x00280000u;
+	rp.base.colors[0].row_pitch_bytes = 64u;
+	rp.base.colors[0].format = GHCI_FMT_R8G8B8A8_UNORM;
+	rp.base.width = 4u;
+	rp.base.height = 4u;
+	rp.base.layers = 1u;
+	rp.base.samples = 1u;
+	if (multiview) {
+		rp.base.layers = 2u;
+		rp.base.reserved0 = GHCI_RP_FLAG_HAS_EXT;
+		rp.color_layer_stride_bytes[0] = 4096u;
+		rp.view_mask = 0x3u;
+	}
+	memcpy(&host_mem[rp_va], &rp, sizeof(rp));
+	host_fault_clear();
+	host_raw(0u, v003_hdr(GHCI_CMD_BEGIN_RENDER_PASS, 10u, 0u), bpa, 9u);
+	host_raw(0u, v003_hdr(GHCI_CMD_DRAW, 5u, 0u), dr, 4u);
+	host_raw(0u, v003_hdr(GHCI_CMD_END_RENDER_PASS, 1u, 0u), NULL, 0u);
+	host_check(host_fault_count == 0u, "pass with one draw taken");
+}
+
+/*
+ * 11. An occlusion query over passes with and without multiview counts all
+ * of them: a pass without multiview counts into the query's first slot.
+ */
+static void
+test_v003_query_multiview_mix(void)
+{
+	/* The passes of a query, 1 = multiview; the two slots' draws. */
+	static const struct {
+		uint32_t count;
+		uint8_t multiview[4];
+		uint32_t slot0, slot1;
+	} cases[3] = {
+		{ 2u, { 0u, 1u }, 2u, 1u },
+		{ 3u, { 1u, 0u, 0u }, 3u, 1u },
+		{ 4u, { 0u, 1u, 0u, 1u }, 4u, 2u }
+	};
+	uint32_t qpool = 0x002B0000u;
+	uint32_t qa[3] = { qpool, 0u, 0u };
+	uint32_t i, p;
+	int before = host_failures;
+
+	v003_start_flat_simple();
+	v003_bind_valid_gfx_pso(0u, 0x00240000u);
+	host_set_query_val(5u);
+	for (i = 0u; i < 3u; i++) {
+		host_poke(qpool, 0u);
+		host_poke(qpool + 8u, 0u);
+		host_fault_clear();
+		host_raw(0u, v003_hdr(GHCI_CMD_BEGIN_QUERY, 4u, 0u), qa, 3u);
+		host_check(host_fault_count == 0u, "BEGIN_QUERY");
+		for (p = 0u; p < cases[i].count; p++)
+			one_draw_pass(cases[i].multiview[p]);
+		host_fault_clear();
+		host_raw(0u, v003_hdr(GHCI_CMD_END_QUERY, 4u, 0u), qa, 3u);
+		host_check(host_fault_count == 0u, "END_QUERY");
+		host_check(host_peek(qpool) == 5u * cases[i].slot0 &&
+			   host_peek(qpool + 8u) == 5u * cases[i].slot1,
+			   "query over passes with and without multiview counts all");
+	}
+
+	(void)test_case("v003.query_multiview_mix", before);
 }
