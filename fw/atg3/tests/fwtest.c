@@ -60,6 +60,7 @@ static void test_v003_ds_aspects(void);
 static void test_v003_resolve_d32_nan(void);
 static void test_v003_resolve_ycbcr(void);
 static void test_v003_query_multiview_mix(void);
+static void test_v003_query_multiview_no_draw(void);
 
 int
 main(void)
@@ -82,6 +83,7 @@ main(void)
 	test_v003_resolve_d32_nan();
 	test_v003_resolve_ycbcr();
 	test_v003_query_multiview_mix();
+	test_v003_query_multiview_no_draw();
 
 	if (host_failures != 0) {
 		printf("FAIL fwtest: %d failures\n", host_failures);
@@ -2711,13 +2713,12 @@ test_v003_resolve_ycbcr(void)
 	(void)test_case("v003.resolve_ycbcr", before);
 }
 
-/* One pass of one draw over a 4x4 colour image; two views when multiview. */
+/* A pass over a 4x4 colour image, of two views when multiview. */
 static void
-one_draw_pass(int multiview)
+begin_query_pass(int multiview)
 {
 	uint32_t rp_va = 0x00250000u;
 	uint32_t bpa[9] = { rp_va, 0u, 0u, (4u << 16) | 4u, 0u, 0u, 0u, 0u, 0u };
-	uint32_t dr[4] = { 3u, 1u, 0u, 0u };
 	GhciRenderPassDescExt rp;
 
 	memset(&rp, 0, sizeof(rp));
@@ -2737,9 +2738,33 @@ one_draw_pass(int multiview)
 	memcpy(&host_mem[rp_va], &rp, sizeof(rp));
 	host_fault_clear();
 	host_raw(0u, v003_hdr(GHCI_CMD_BEGIN_RENDER_PASS, 10u, 0u), bpa, 9u);
+	host_check(host_fault_count == 0u, "BEGIN_RENDER_PASS of a query test");
+}
+
+static void
+query_pass_draw(void)
+{
+	uint32_t dr[4] = { 3u, 1u, 0u, 0u };
+
+	host_fault_clear();
 	host_raw(0u, v003_hdr(GHCI_CMD_DRAW, 5u, 0u), dr, 4u);
+	host_check(host_fault_count == 0u, "DRAW of a query test");
+}
+
+static void
+end_query_pass(void)
+{
+	host_fault_clear();
 	host_raw(0u, v003_hdr(GHCI_CMD_END_RENDER_PASS, 1u, 0u), NULL, 0u);
-	host_check(host_fault_count == 0u, "pass with one draw taken");
+	host_check(host_fault_count == 0u, "END_RENDER_PASS of a query test");
+}
+
+static void
+one_draw_pass(int multiview)
+{
+	begin_query_pass(multiview);
+	query_pass_draw();
+	end_query_pass();
 }
 
 /*
@@ -2784,4 +2809,70 @@ test_v003_query_multiview_mix(void)
 	}
 
 	(void)test_case("v003.query_multiview_mix", before);
+}
+
+static void
+test_v003_query_multiview_no_draw(void)
+{
+	/*
+	 * A query over a pass of views 0 and 1: begun outside the pass or
+	 * inside it, after a draw without multiview or not, and with a draw in
+	 * the pass or not.
+	 */
+	static const struct {
+		uint8_t inside, plain_draw, mv_draw;
+		uint32_t slot0, slot1;
+	} cases[4] = {
+		{ 0u, 0u, 0u, 0u, 0u },
+		{ 1u, 0u, 0u, 0u, 0u },
+		{ 0u, 1u, 0u, 1u, 0u },
+		{ 1u, 0u, 1u, 1u, 1u }
+	};
+	uint32_t qpool = 0x002B0000u;
+	uint32_t i, k, avail, stride;
+	int before = host_failures;
+
+	v003_start_flat_simple();
+	v003_bind_valid_gfx_pso(0u, 0x00240000u);
+	host_set_query_val(5u);
+	for (avail = 0u; avail < 2u; avail++) {
+		stride = avail ? 16u : 8u;
+		for (i = 0u; i < 4u; i++) {
+			uint32_t qa[3] = { qpool, 0u, avail << 25 };
+
+			for (k = 0u; k < 3u * stride; k += 4u)
+				host_poke(qpool + k, 0xFFFFFFFFu);
+			if (cases[i].inside)
+				begin_query_pass(1);
+			host_fault_clear();
+			host_raw(0u, v003_hdr(GHCI_CMD_BEGIN_QUERY, 4u, 0u), qa, 3u);
+			host_check(host_fault_count == 0u, "BEGIN_QUERY");
+			if (!cases[i].inside) {
+				if (cases[i].plain_draw)
+					one_draw_pass(0);
+				begin_query_pass(1);
+			}
+			if (cases[i].mv_draw)
+				query_pass_draw();
+			end_query_pass();
+			host_fault_clear();
+			host_raw(0u, v003_hdr(GHCI_CMD_END_QUERY, 4u, 0u), qa, 3u);
+			host_check(host_fault_count == 0u, "END_QUERY");
+			host_check(host_peek(qpool) == 5u * cases[i].slot0 &&
+				   host_peek(qpool + 4u) == 0u &&
+				   host_peek(qpool + stride) == 5u * cases[i].slot1 &&
+				   host_peek(qpool + stride + 4u) == 0u,
+				   "one result per view, drawn or not");
+			if (avail != 0u)
+				host_check(host_peek(qpool + 8u) == 1u &&
+					   host_peek(qpool + 12u) == 0u &&
+					   host_peek(qpool + 24u) == 1u &&
+					   host_peek(qpool + 28u) == 0u,
+					   "one availability word per view");
+			host_check(host_peek(qpool + 2u * stride) == 0xFFFFFFFFu,
+				   "nothing past the last view's slot");
+		}
+	}
+
+	(void)test_case("v003.query_multiview_no_draw", before);
 }
