@@ -32,6 +32,7 @@
 
 #include <drm/drm_gem.h>
 #include <drm/drm_print.h>
+#include <drm/drm_vblank.h>
 
 #include "ghci_drv.h"
 
@@ -293,12 +294,23 @@ static void ghci_dc_run_actions(struct ghci_dc *dc, struct ghci_act *act,
 				bool watch_active)
 {
 	struct ghci_device *gdev;
+	u64 frame_ns;
 	u32 i;
 
 	gdev = dc->gdev;
 
-	/* VBLANK and DRM event delivery are wired once CRTC objects exist. */
-	(void)act->event;
+	if (dc->crtc) {
+		if ((act->flags & GHCI_ACT_VBLANK) || act->event)
+			drm_crtc_handle_vblank(dc->crtc);
+		if (act->event) {
+			unsigned long ev_flags;
+
+			spin_lock_irqsave(&gdev->drm.event_lock, ev_flags);
+			drm_crtc_send_vblank_event(dc->crtc, act->event);
+			spin_unlock_irqrestore(&gdev->drm.event_lock, ev_flags);
+			drm_crtc_vblank_put(dc->crtc);
+		}
+	}
 
 	for (i = 0; i < act->nput; i++)
 		ghci_scan_ref_put(act->put[i]);
@@ -315,11 +327,19 @@ static void ghci_dc_run_actions(struct ghci_dc *dc, struct ghci_act *act,
 				    "display %u: display hung; entering dark mode\n",
 				    dc->id);
 
-	if (act->flags & GHCI_ACT_DARK_OFF)
+	if (act->flags & GHCI_ACT_DARK_OFF) {
 		hrtimer_try_to_cancel(&dc->dark_timer);
-	else if (act->flags & GHCI_ACT_DARK_ON)
-		hrtimer_start(&dc->dark_timer, ns_to_ktime(dc->o.frame_ns),
+	} else if (act->flags & GHCI_ACT_DARK_ON) {
+		unsigned long lock_flags;
+
+		spin_lock_irqsave(&dc->lock, lock_flags);
+		frame_ns = dc->o.frame_ns;
+		spin_unlock_irqrestore(&dc->lock, lock_flags);
+		if (frame_ns == 0u)
+			frame_ns = GHCI_FRAME_NS_DEFAULT;
+		hrtimer_start(&dc->dark_timer, ns_to_ktime(frame_ns),
 			      HRTIMER_MODE_REL);
+	}
 
 	if (act->flags & GHCI_ACT_WAKE)
 		wake_up_all(&dc->wq);
@@ -2161,6 +2181,15 @@ void ghci_dc_fini(struct ghci_dc *dc)
 		dc->stats.stuck_slots = stuck_slots;
 	}
 	spin_unlock_irqrestore(&dc->lock, flags);
+
+	if (act.event && dc->crtc) {
+		unsigned long ev_flags;
+
+		spin_lock_irqsave(&gdev->drm.event_lock, ev_flags);
+		drm_crtc_send_vblank_event(dc->crtc, act.event);
+		spin_unlock_irqrestore(&gdev->drm.event_lock, ev_flags);
+		drm_crtc_vblank_put(dc->crtc);
+	}
 
 	for (i = 0; i < act.nput; i++)
 		ghci_scan_ref_put(act.put[i]);

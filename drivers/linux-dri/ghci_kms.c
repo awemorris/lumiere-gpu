@@ -23,12 +23,14 @@
 #include <drm/drm_fourcc.h>
 #include <drm/drm_framebuffer.h>
 #include <drm/drm_gem.h>
+#include <drm/drm_gem_atomic_helper.h>
 #include <drm/drm_gem_framebuffer_helper.h>
 #include <drm/drm_managed.h>
 #include <drm/drm_modes.h>
 #include <drm/drm_modeset_helper_vtables.h>
 #include <drm/drm_plane.h>
 #include <drm/drm_probe_helper.h>
+#include <drm/drm_vblank.h>
 
 #include "ghci_drv.h"
 
@@ -473,6 +475,10 @@ static int ghci_primary_prepare_fb(struct drm_plane *plane,
 		return 0;
 	}
 
+	ret = drm_gem_plane_helper_prepare_fb(plane, new_state);
+	if (ret)
+		return ret;
+
 	fb = new_state->fb;
 	fmt = ghci_find_scanout_fmt(gdev, fb->format->format);
 	if (!fmt)
@@ -571,9 +577,12 @@ static void ghci_crtc_atomic_flush(struct drm_crtc *crtc,
 {
 	struct drm_crtc_state *new_crtc_state;
 	struct drm_plane_state *prim_state;
+	struct drm_pending_vblank_event *event;
 	struct ghci_output *out;
 	struct ghci_want want;
 	u32 change;
+	bool taken;
+	int vbl_ret;
 
 	new_crtc_state = drm_atomic_get_new_crtc_state(state, crtc);
 	if (!new_crtc_state || drm_atomic_crtc_needs_modeset(new_crtc_state))
@@ -595,14 +604,47 @@ static void ghci_crtc_atomic_flush(struct drm_crtc *crtc,
 		change |= GHCI_CH_PRIM;
 	}
 
+	event = new_crtc_state->event;
+	new_crtc_state->event = NULL;
+
+	if (!event) {
+		if (change != 0u)
+			(void)ghci_dc_update(out->dc, &want, change, NULL);
+		return;
+	}
+
+	/* Acquire vblank ref before ghci_dc_update so enable_vblank never nests in dc->lock. */
+	vbl_ret = drm_crtc_vblank_get(crtc);
+	if (vbl_ret != 0) {
+		unsigned long flags;
+
+		if (change != 0u)
+			(void)ghci_dc_update(out->dc, &want, change, NULL);
+
+		spin_lock_irqsave(&crtc->dev->event_lock, flags);
+		drm_crtc_send_vblank_event(crtc, event);
+		spin_unlock_irqrestore(&crtc->dev->event_lock, flags);
+		return;
+	}
+
+	taken = false;
 	if (change != 0u)
-		(void)ghci_dc_update(out->dc, &want, change, NULL);
+		taken = ghci_dc_update(out->dc, &want, change, event);
+
+	if (!taken) {
+		unsigned long flags;
+
+		spin_lock_irqsave(&crtc->dev->event_lock, flags);
+		drm_crtc_arm_vblank_event(crtc, event);
+		spin_unlock_irqrestore(&crtc->dev->event_lock, flags);
+	}
 }
 
 static void ghci_crtc_atomic_enable(struct drm_crtc *crtc,
 				    struct drm_atomic_state *state)
 {
 	struct drm_crtc_state *new_crtc_state;
+	struct drm_pending_vblank_event *event;
 	struct ghci_output *out;
 	struct ghci_plane_state *ps;
 	struct ghci_want want;
@@ -613,43 +655,108 @@ static void ghci_crtc_atomic_enable(struct drm_crtc *crtc,
 
 	memset(&want, 0, sizeof(want));
 	want.on = true;
-	if (!ghci_drm_mode_to_desc(&new_crtc_state->adjusted_mode, &want.mode))
-		return;
+	if (ghci_drm_mode_to_desc(&new_crtc_state->adjusted_mode, &want.mode)) {
+		if (crtc->primary && crtc->primary->state) {
+			ps = to_ghci_plane_state(crtc->primary->state);
+			if (crtc->primary->state->visible && ps->scan_ref) {
+				ghci_scan_ref_get(ps->scan_ref);
+				want.img[GHCI_PL_PRIM] = ps->scan_ref->img;
+			}
+		}
 
-	if (crtc->primary && crtc->primary->state) {
-		ps = to_ghci_plane_state(crtc->primary->state);
-		if (crtc->primary->state->visible && ps->scan_ref) {
-			ghci_scan_ref_get(ps->scan_ref);
-			want.img[GHCI_PL_PRIM] = ps->scan_ref->img;
+		ret = ghci_dc_prog_begin(out->dc, &want);
+		if (ret == 0) {
+			for (;;) {
+				u64 epoch;
+
+				ret = ghci_dc_prepare(out->dc, &epoch);
+				if (ret == 0)
+					ret = ghci_dc_enable(out->dc, epoch);
+				if (ret != -EAGAIN)
+					break;
+			}
+			ghci_dc_prog_end(out->dc);
 		}
 	}
 
-	ret = ghci_dc_prog_begin(out->dc, &want);
-	if (ret != 0)
-		return;
+	/* Enable vblank and arm the modeset event even if hardware enable failed. */
+	drm_crtc_vblank_on(crtc);
 
-	for (;;) {
-		u64 epoch;
+	event = new_crtc_state->event;
+	new_crtc_state->event = NULL;
+	if (event) {
+		unsigned long flags;
 
-		ret = ghci_dc_prepare(out->dc, &epoch);
-		if (ret == 0)
-			ret = ghci_dc_enable(out->dc, epoch);
-		if (ret != -EAGAIN)
-			break;
+		spin_lock_irqsave(&crtc->dev->event_lock, flags);
+		if (drm_crtc_vblank_get(crtc) == 0)
+			drm_crtc_arm_vblank_event(crtc, event);
+		else
+			drm_crtc_send_vblank_event(crtc, event);
+		spin_unlock_irqrestore(&crtc->dev->event_lock, flags);
 	}
-
-	ghci_dc_prog_end(out->dc);
 }
 
 /* Never guard disable with drm_dev_enter: remove() calls this after unplug. */
 static void ghci_crtc_atomic_disable(struct drm_crtc *crtc,
 				     struct drm_atomic_state *state)
 {
+	struct drm_crtc_state *new_crtc_state;
+	struct drm_pending_vblank_event *event;
 	struct ghci_output *out;
 
-	(void)state;
+	new_crtc_state = drm_atomic_get_new_crtc_state(state, crtc);
 	out = crtc_to_output(crtc);
+
+	drm_crtc_vblank_off(crtc);
 	(void)ghci_dc_disable(out->dc);
+
+	if (new_crtc_state && new_crtc_state->event) {
+		unsigned long flags;
+
+		event = new_crtc_state->event;
+		new_crtc_state->event = NULL;
+		spin_lock_irqsave(&crtc->dev->event_lock, flags);
+		drm_crtc_send_vblank_event(crtc, event);
+		spin_unlock_irqrestore(&crtc->dev->event_lock, flags);
+	}
+}
+
+static int ghci_crtc_enable_vblank(struct drm_crtc *crtc)
+{
+	struct ghci_output *out;
+
+	out = crtc_to_output(crtc);
+	ghci_dc_vblank_enable(out->dc, true);
+	return 0;
+}
+
+static void ghci_crtc_disable_vblank(struct drm_crtc *crtc)
+{
+	struct ghci_output *out;
+
+	out = crtc_to_output(crtc);
+	ghci_dc_vblank_enable(out->dc, false);
+}
+
+static u32 ghci_crtc_get_vblank_counter(struct drm_crtc *crtc)
+{
+	struct ghci_output *out;
+
+	out = crtc_to_output(crtc);
+	return ghci_dc_vblank_count(out->dc);
+}
+
+static bool ghci_crtc_get_vblank_timestamp(struct drm_crtc *crtc,
+					   int *max_error,
+					   ktime_t *vblank_time,
+					   bool in_vblank_irq)
+{
+	struct ghci_output *out;
+
+	(void)in_vblank_irq;
+	out = crtc_to_output(crtc);
+	*max_error = 0;
+	return ghci_dc_vblank_time(out->dc, vblank_time);
 }
 
 static const struct drm_crtc_funcs ghci_crtc_funcs = {
@@ -658,6 +765,10 @@ static const struct drm_crtc_funcs ghci_crtc_funcs = {
 	.reset = drm_atomic_helper_crtc_reset,
 	.atomic_duplicate_state = drm_atomic_helper_crtc_duplicate_state,
 	.atomic_destroy_state = drm_atomic_helper_crtc_destroy_state,
+	.enable_vblank = ghci_crtc_enable_vblank,
+	.disable_vblank = ghci_crtc_disable_vblank,
+	.get_vblank_counter = ghci_crtc_get_vblank_counter,
+	.get_vblank_timestamp = ghci_crtc_get_vblank_timestamp,
 };
 
 static const struct drm_crtc_helper_funcs ghci_crtc_helper_funcs = {
@@ -903,6 +1014,11 @@ int ghci_kms_init(struct ghci_device *gdev)
 		dc->crtc = &out->crtc;
 		dc->connector = &out->connector;
 	}
+
+	drm->max_vblank_count = 0xffffffffu;
+	ret = drm_vblank_init(drm, gdev->display_count);
+	if (ret)
+		return ret;
 
 	drm_mode_config_reset(drm);
 	return 0;
