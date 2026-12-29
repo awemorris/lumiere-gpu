@@ -81,7 +81,7 @@ void ikvf_ghci_stop_threads(struct ikvf_ghci_bridge *bridge);
 /* Handles one device interrupt; returns 1 if handled, 0 otherwise. */
 int ikvf_ghci_interrupt(struct ikvf_ghci_bridge *bridge);
 
-/* Marks the published GPU core device lost with ENODEV, if registered. */
+/* Marks the published GPU core device and GHCI state lost with ENODEV, if running. */
 void ikvf_ghci_mark_lost(struct ikvf_ghci_bridge *bridge);
 
 /* Reports nonzero when the mirrored driver still holds an active interrupt registration. */
