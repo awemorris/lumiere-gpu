@@ -482,11 +482,21 @@ ghci_u8_to_f32_unorm(
 static void
 ghci_emit_depth_reg(void)
 {
+	uint32_t stencil = (bound_ds_state >> 5) & 1u;
+
+	/*
+	 * No stencil test on a format without stencil: X8D24 has the format
+	 * code of D24S8, and the ROP would test and write its unused byte.
+	 */
+	if (bound_rp_ds_fmt == GHCI_FMT_D16_UNORM ||
+	    bound_rp_ds_fmt == GHCI_FMT_X8D24_UNORM_P32 ||
+	    bound_rp_ds_fmt == GHCI_FMT_D32_SFLOAT)
+		stencil = 0u;
 	fw_emit_set(GHCI_S_DEPTH,
 		(bound_ds_state & 3u) |
 		(((bound_ds_state >> 2) & 7u) << 2) |
 		bound_ds_fmt_bits |
-		(((bound_ds_state >> 5) & 1u) << 8) |
+		(stencil << 8) |
 		((bound_depth_bounds_en & 1u) << 9));
 }
 
@@ -512,6 +522,7 @@ ghci_reset_all_state(
 	bound_index_format = 0u;
 	bound_pso_strides = 0u;
 	bound_ds_fmt_bits = (1u << 5);
+	bound_rp_ds_fmt = 0u;
 	bound_ds_state = 0u;
 	bound_raster_state = 0u;
 	bound_stencil_front = 0x00FFFF00u;

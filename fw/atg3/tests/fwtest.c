@@ -56,6 +56,7 @@ static void test_v003_dynamic_states_and_pso(void);
 static void test_v003_render_pass2_and_scoping(void);
 static void test_v003_copy_astc_indirect_query(void);
 static void test_v003_fill_mode_and_ds_formats(void);
+static void test_v003_ds_aspects(void);
 
 int
 main(void)
@@ -74,6 +75,7 @@ main(void)
 	test_v003_render_pass2_and_scoping();
 	test_v003_copy_astc_indirect_query();
 	test_v003_fill_mode_and_ds_formats();
+	test_v003_ds_aspects();
 
 	if (host_failures != 0) {
 		printf("FAIL fwtest: %d failures\n", host_failures);
@@ -2477,4 +2479,109 @@ test_v003_fill_mode_and_ds_formats(void)
 	host_check(ds_render_pass(GHCI_FMT_D32_SFLOAT_S8_UINT) == 1, "D32S8 on GHCI_MINOR==0 -> INVALID_OP");
 
 	(void)test_case("v003.fill_mode_ds_formats", before);
+}
+
+/* Begins a 4x4 render pass with only a depth/stencil attachment of format fmt. */
+static void
+ds_pass_begin(uint32_t fmt)
+{
+	uint32_t rp_va = 0x00250000u;
+	uint32_t bpa[9] = { rp_va, 0u, 0u, (4u << 16) | 4u, 0u, 0u, 0u, 0u, 0u };
+	GhciRenderPassDesc rp;
+
+	memset(&rp, 0, sizeof(rp));
+	rp.depth_stencil.depth_stencil_va = 0x00270000u;
+	rp.depth_stencil.row_pitch_bytes = 64u;
+	rp.depth_stencil.format = (uint8_t)fmt;
+	rp.width = 4u;
+	rp.height = 4u;
+	rp.layers = 1u;
+	rp.samples = 1u;
+	memcpy(&host_mem[rp_va], &rp, sizeof(rp));
+	host_fault_clear();
+	host_raw(0u, v003_hdr(GHCI_CMD_BEGIN_RENDER_PASS, 10u, 0u), bpa, 9u);
+	host_check(host_fault_count == 0u, "ds pass begins");
+}
+
+static void
+ds_pass_end(void)
+{
+	host_fault_clear();
+	host_raw(0u, v003_hdr(GHCI_CMD_END_RENDER_PASS, 1u, 0u), NULL, 0u);
+	host_check(host_fault_count == 0u, "ds pass ends");
+}
+
+/* A dynamic state of four words; it must be taken. */
+static void
+set_dynamic(uint32_t state, uint32_t p0, uint32_t p1)
+{
+	uint32_t ds[5] = { state, p0, p1, 0u, 0u };
+
+	host_fault_clear();
+	host_raw(0u, v003_hdr(GHCI_CMD_SET_DYNAMIC_STATE, 6u, 0u), ds, 5u);
+	host_check(host_fault_count == 0u, "dynamic state taken");
+}
+
+/*
+ * 8. The stencil test stays off with a depth format without stencil,
+ * whichever of the pipeline, the dynamic state and the pass comes last.
+ */
+static void
+test_v003_ds_aspects(void)
+{
+	static const uint32_t formats[4] = {
+		GHCI_FMT_D16_UNORM, GHCI_FMT_X8D24_UNORM_P32, GHCI_FMT_D32_SFLOAT,
+		GHCI_FMT_D24_UNORM_S8_UINT
+	};
+	uint32_t pso_va = 0x00240000u;
+	uint32_t i;
+	GhciPipelineState pso;
+	int before = host_failures;
+
+	v003_start_flat_simple();
+	v003_make_gfx_pso(pso_va);
+	memcpy(&pso, &host_mem[pso_va], sizeof(pso));
+	pso.depth_stencil_state = 1u | (1u << 1) | (7u << 2) | (1u << 5);
+	memcpy(&host_mem[pso_va], &pso, sizeof(pso));
+
+	for (i = 0u; i < 4u; i++) {
+		uint32_t fmt = formats[i];
+		uint32_t want = (fmt == GHCI_FMT_D24_UNORM_S8_UINT) ? 1u : 0u;
+
+		/* The pipeline after the pass. */
+		ds_pass_begin(fmt);
+		host_check(bind_is_taken(pso_va), "stencil PSO taken");
+		host_check(((host_state[GHCI_S_DEPTH] >> 8) & 1u) == want, "stencil enable: PSO after pass");
+		ds_pass_end();
+
+		/* The pass after the pipeline, itself after a pass with stencil. */
+		ds_pass_begin(GHCI_FMT_D24_UNORM_S8_UINT);
+		ds_pass_end();
+		host_check(bind_is_taken(pso_va), "stencil PSO taken");
+		ds_pass_begin(fmt);
+		host_check(((host_state[GHCI_S_DEPTH] >> 8) & 1u) == want, "stencil enable: pass after PSO");
+
+		/* The dynamic states after the pass. */
+		set_dynamic(GHCI_DYNAMIC_STATE_STENCIL_EXT, 1u, 1u << 5);
+		host_check(((host_state[GHCI_S_DEPTH] >> 8) & 1u) == want, "stencil enable: STENCIL_EXT after pass");
+		set_dynamic(GHCI_DYNAMIC_STATE_DEPTH_EXT, 2u, 2u);
+		host_check(((host_state[GHCI_S_DEPTH] >> 8) & 1u) == want, "stencil enable: DEPTH_EXT after pass");
+		host_check((host_state[GHCI_S_DEPTH] & 3u) == 3u, "depth bits of a depth format are kept");
+		ds_pass_end();
+
+		/* The pass after the dynamic state. */
+		ds_pass_begin(GHCI_FMT_D24_UNORM_S8_UINT);
+		ds_pass_end();
+		set_dynamic(GHCI_DYNAMIC_STATE_STENCIL_EXT, 1u, 1u << 5);
+		ds_pass_begin(fmt);
+		host_check(((host_state[GHCI_S_DEPTH] >> 8) & 1u) == want, "stencil enable: pass after STENCIL_EXT");
+		ds_pass_end();
+	}
+
+	/* X8D24 keeps the code of D24S8 in DEPTH[7:5]. */
+	ds_pass_begin(GHCI_FMT_X8D24_UNORM_P32);
+	host_check(((host_state[GHCI_S_DEPTH] >> 5) & 7u) == 1u, "X8D24 format code");
+	ds_pass_end();
+
+	(void)test_case("v003.ds_aspects", before);
 }
