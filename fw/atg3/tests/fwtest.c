@@ -58,6 +58,7 @@ static void test_v003_copy_astc_indirect_query(void);
 static void test_v003_fill_mode_and_ds_formats(void);
 static void test_v003_ds_aspects(void);
 static void test_v003_resolve_d32_nan(void);
+static void test_v003_resolve_ycbcr(void);
 
 int
 main(void)
@@ -78,6 +79,7 @@ main(void)
 	test_v003_fill_mode_and_ds_formats();
 	test_v003_ds_aspects();
 	test_v003_resolve_d32_nan();
+	test_v003_resolve_ycbcr();
 
 	if (host_failures != 0) {
 		printf("FAIL fwtest: %d failures\n", host_failures);
@@ -2674,4 +2676,35 @@ test_v003_resolve_d32_nan(void)
 	}
 
 	(void)test_case("v003.resolve_d32_nan", before);
+}
+
+/* 10. CMD_RESOLVE_IMAGE of a Y'CbCr format without CAP_SAMPLER_YCBCR. */
+static void
+test_v003_resolve_ycbcr(void)
+{
+	uint32_t src_va = 0x00310000u;
+	uint32_t dst_va = 0x00320000u;
+	uint32_t rs[10] = { 0u };
+	uint32_t fmt, cap2;
+	int before = host_failures;
+
+	v003_start_flat_simple();
+	rs[0] = src_va; rs[2] = dst_va;
+	rs[4] = 64u; rs[5] = 64u;
+	rs[8] = (1u << 16) | 1u;
+	cap2 = host_cap_get(GHCI_CAP_W_EXT_CAP_FEATURE2);
+	for (fmt = 0xD0u; fmt <= 0xD5u; fmt++) {
+		rs[9] = fmt | (3u << 8) | (2u << 10); /* SAMPLE_ZERO, 4x */
+		host_cap_set(GHCI_CAP_W_EXT_CAP_FEATURE2, cap2 & ~GHCI_CAP2_SAMPLER_YCBCR);
+		host_fault_clear();
+		host_raw(0u, v003_hdr(GHCI_CMD_RESOLVE_IMAGE, 11u, 0u), rs, 10u);
+		host_check(host_fault_count == 1u && host_last_fault_kind == 1u,
+			   "Y'CbCr resolve without CAP_SAMPLER_YCBCR -> INVALID_OP");
+		host_cap_set(GHCI_CAP_W_EXT_CAP_FEATURE2, cap2);
+		host_fault_clear();
+		host_raw(0u, v003_hdr(GHCI_CMD_RESOLVE_IMAGE, 11u, 0u), rs, 10u);
+		host_check(host_fault_count == 0u, "Y'CbCr resolve with CAP_SAMPLER_YCBCR is taken");
+	}
+
+	(void)test_case("v003.resolve_ycbcr", before);
 }

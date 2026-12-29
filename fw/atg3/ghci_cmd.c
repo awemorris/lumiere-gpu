@@ -5220,6 +5220,7 @@ fw_cmd_resolve_image_packet(
 		return;
 	}
 	if (in_render_pass != 0u || !f_ok || fd.is_blk || ghci_va_oob(src_va) || ghci_va_oob(dst_va) ||
+	    (fd.is_ycbcr && (ghci_ext_cap_feature2() & GHCI_CAP2_SAMPLER_YCBCR) == 0u) ||
 	    (params >> 12) != 0u || (samples != 1u && samples != 2u) ||
 	    (mode == 0u && f_ok && (fd.is_ds || fd.is_int)) ||
 	    (extent & 0xFFFFu) == 0u || (extent >> 16) == 0u) {
