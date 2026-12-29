@@ -33,6 +33,10 @@ GFX="-GHAS_VF=1 -GHAS_RX=1 -GHAS_TU=1 -GHAS_ROP=1 -GROP_STENCIL=1"
 FW='-GHAS_HW_WALKER=1 -GHAS_CPU=1 -GCPU_IMEM_WORDS=32768 -GCPU_DMEM_WORDS=16384
 	-GCPU_IMEM_INIT="fw/atg3/images/atg1-cp-kc705.imem.hex"
 	-GCPU_DMEM_INIT="fw/atg3/images/atg1-cp-kc705.dmem.hex"'
+FW_FLAT='-GHAS_HW_WALKER=0 -GHAS_PROT=0 -GHAS_CPU=1 -GCPU_IMEM_WORDS=32768 -GCPU_DMEM_WORDS=16384
+	-GCPU_IMEM_INIT="fw/atg3/images/atg1-cp-kc705.imem.hex"
+	-GCPU_DMEM_INIT="fw/atg3/images/atg1-cp-kc705.dmem.hex"
+	-GAPERTURE_BASE_INIT=131072 -GAPERTURE_LIMIT_INIT=1048576'
 
 CFG_BILINEAR=1
 CFG_FFILT=1
@@ -53,7 +57,7 @@ if [ -f "$root/config.mk" ]; then
 	done < "$root/config.mk"
 fi
 CFG_CFLAGS="-DCFG_TU_ENABLE_BILINEAR=$CFG_BILINEAR -DCFG_TU_ENABLE_FFILT=$CFG_FFILT -DCFG_ROP_ENABLE_PACK=$CFG_ROP_PACK -DCFG_ENABLE_EARLY_Z=$CFG_EARLY_Z"
-CFG_VFLAGS="$CFG_CFLAGS -DCFG_FMT_ENABLE_DEPTH32F=$CFG_DEPTH32F -DCFG_ENABLE_ARRAY=1 -DCFG_ENABLE_3D_CUBE=1 -DCFG_ENABLE_SEAMLESS_CUBE=1 -DCFG_ENABLE_TRILINEAR=1 -DCFG_TU_ENABLE_MIPMAP=1"
+CFG_VFLAGS="$CFG_CFLAGS -DCFG_RX_ENABLE_CPOLY=1 -DCFG_FMT_ENABLE_DEPTH32F=$CFG_DEPTH32F -DCFG_ENABLE_ARRAY=1 -DCFG_ENABLE_3D_CUBE=1 -DCFG_ENABLE_SEAMLESS_CUBE=1 -DCFG_ENABLE_TRILINEAR=1 -DCFG_TU_ENABLE_MIPMAP=1"
 
 # build NAME DEFINE PARAMS...: the harness as build/verilator/atg_top_NAME, then its run.
 GPU_RTL_DIR=${GPU_RTL_DIR:-rtl/gpu/atg3-ultrascale+}
@@ -88,18 +92,18 @@ for m in ${*:-basic raster shade tex msaa compute core}; do
 	# The registers, GHCI 1.0 FILL_BUFFER/COPY_IMAGE/BLIT/FENCE through the ring with CPFW.
 	basic) build basic "" -GNSU=0 -GHAS_VF=0 -GHAS_RX=0 -GHAS_TU=0 -GHAS_ROP=0 -GHAS_BLT=1 -GBLT_BLEND=1 -GBLT_TILE=1 -GBLT_SCALE=1 $FW ;;
 	# The raster scene: VF, SU, RX, ROP, CPFW, the colour buffer to a PNG.
-	raster) build raster -DRASTER -GHAS_VF=1 -GHAS_RX=1 -GHAS_TU=0 -GHAS_ROP=1 $SU $FW ;;
+	raster) build raster -DRASTER -GHAS_VF=1 -GHAS_RX=1 -GHAS_TU=0 -GHAS_ROP=1 $SU $FW_FLAT ;;
 	# The shaded scene: VF, SU, RX, ROP, CPFW, the colour buffer to a PNG.
-	shade) build shade -DSHADE -GHAS_VF=1 -GHAS_RX=1 -GHAS_TU=0 -GHAS_ROP=1 $SU $FW ;;
+	shade) build shade -DSHADE -GHAS_VF=1 -GHAS_RX=1 -GHAS_TU=0 -GHAS_ROP=1 $SU $FW_FLAT ;;
 	# The textured scene: VF, SU, RX, TU, ROP, CPFW, the colour buffer to a PNG.
-	tex) build tex -DTEX $GFX $SU $FW ;;
+	tex) build tex -DTEX $GFX $SU $FW_FLAT ;;
 	# The multisampling scene (MS4), CPFW, the resolved image to a PNG.
-	msaa) build msaa -DMSAA $GFX $SU $FW -GMS4=1 ;;
+	msaa) build msaa -DMSAA $GFX $SU $FW_FLAT -GMS4=1 ;;
 	# The compute scene: GSI1 programs dispatched through the ring, CPFW,
 	# the memory against the reference model gsi1model, an ISA fault.
-	compute) build compute -DCOMPUTE -GHAS_VF=0 -GHAS_RX=0 -GHAS_TU=0 -GHAS_ROP=0 $SU $FW ;;
+	compute) build compute -DCOMPUTE -GHAS_VF=0 -GHAS_RX=0 -GHAS_TU=0 -GHAS_ROP=0 $SU $FW_FLAT ;;
 	# The Vulkan 1.0 core scene (CAPS[30], reference scene generator rx-core-scene).
-	core) build core -DCORE $GFX $SU $FW -GMS4=1 -GHAS_ETC=1 ;;
+	core) build core -DCORE $GFX $SU $FW_FLAT -GMS4=1 -GHAS_ETC=1 ;;
 	*) echo "verilator: no mode $m" >&2; exit 1 ;;
 	esac
 done

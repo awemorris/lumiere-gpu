@@ -490,18 +490,19 @@ void cmd_fence(uint32_t addr, uint32_t seq, uint32_t flags)
  * and the image written to the PNG. */
 #if defined(CORE)
 #define SCENE_NAME "core"
-#define SCENE_RING 0xD0000u
-#define SCENE_RING_LOG2 15
+#define SCENE_RING 0xF0000u
+#define SCENE_RING_LOG2 16
 #define SCENE_WAIT 8000000
-#define SCENE_APER_LIMIT 0xF0000u
+#define SCENE_APER_LIMIT 0x100000u
 #define PNG_W 32u
 #define PNG_H 24u
 #define PNG_STRIDE 128u
 #elif defined(MSAA)
 #define SCENE_NAME "msaa"
-#define SCENE_RING 0x5C000u
-#define SCENE_RING_LOG2 13
+#define SCENE_RING 0xF0000u
+#define SCENE_RING_LOG2 16
 #define SCENE_WAIT 4000000
+#define SCENE_APER_LIMIT 0x100000u
 #define PNG_W 32u
 #define PNG_H 24u
 #define PNG_STRIDE 128u
@@ -513,11 +514,11 @@ void cmd_fence(uint32_t addr, uint32_t seq, uint32_t flags)
 #define SCENE_NAME "raster"
 #endif
 #ifndef SCENE_APER_LIMIT
-#define SCENE_APER_LIMIT 0x60000u
+#define SCENE_APER_LIMIT 0x100000u
 #endif
 #ifndef SCENE_RING
-#define SCENE_RING 0x5F000u
-#define SCENE_RING_LOG2 12
+#define SCENE_RING 0xF0000u
+#define SCENE_RING_LOG2 16
 #define SCENE_WAIT 1000000
 #define PNG_W 64u
 #define PNG_H 48u
@@ -620,7 +621,10 @@ int scene_main()
 	}
 	const uint32_t ring = SCENE_RING;
 	uint32_t wp = 0, a, v, nr;
+	uint32_t wait_addr = 0, wait_val = 0;
+	bool wait_set = false;
 	char k[4], name[64] = "";
+	std::vector<uint32_t> ring_words;
 	std::vector<std::pair<uint32_t, uint32_t>> exp;
 	std::vector<std::pair<size_t, std::string>> cases;	/* (first E line, name) */
 	std::vector<std::vector<uint32_t>> fmts;	/* F lines */
@@ -630,8 +634,12 @@ int scene_main()
 		if (k[0] == 'I' && std::fscanf(f, "%x %x", &a, &v) == 2)
 			poke32(a, v);
 		else if (k[0] == 'R' && std::fscanf(f, "%x", &v) == 1)
-			poke32(ring + 4 * wp++, v);
-		else if (k[0] == 'E' && std::fscanf(f, "%x %x", &a, &v) == 2)
+			ring_words.push_back(v);
+		else if (k[0] == 'W' && std::fscanf(f, "%x %x", &a, &v) == 2) {
+			wait_addr = a;
+			wait_val = v;
+			wait_set = true;
+		} else if (k[0] == 'E' && std::fscanf(f, "%x %x", &a, &v) == 2)
 			exp.push_back({a, v});
 		else if (k[0] == 'C' && std::fscanf(f, "%63s", name) == 1)
 			cases.push_back({exp.size(), name});
@@ -749,13 +757,16 @@ int scene_main()
 #endif
 	if (!start_cpfw())
 		return 1;
+	for (uint32_t w : ring_words)
+		poke32(ring + 4 * wp++, w);
 	host_write(GHCI_RING_BASE, ring);
 	host_write(GHCI_RING_SIZE, 1u << SCENE_RING_LOG2);
 	host_write(GHCI_CTRL, GHCI_CTRL_RUN | GHCI_CTRL_IRQ_GLOBAL);
 	host_write(GHCI_RING_WPTR, wp);
 	for (int i = 0; i < SCENE_WAIT; i++) {
 		uint32_t st = host_read(GHCI_STATUS);
-		if (host_read(GHCI_RING_RPTR) == wp && (st & GHCI_STATUS_RING_EMPTY))
+		if (host_read(GHCI_RING_RPTR) == wp && (st & GHCI_STATUS_RING_EMPTY) &&
+		    (!wait_set || peek32(wait_addr) == wait_val))
 			break;
 		if (st & GHCI_STATUS_FAULTED) {
 			std::printf("FAIL verilator " SCENE_NAME ": FAULTED, FAULT_INFO %08x FAULT_ADDR %08x RPTR %08x\n",
@@ -763,6 +774,11 @@ int scene_main()
 			errors++;
 			break;
 		}
+	}
+	if (wait_set && peek32(wait_addr) != wait_val) {
+		std::printf("FAIL verilator " SCENE_NAME ": mem %08x stays %08x, waiting for %08x\n",
+		    wait_addr, peek32(wait_addr), wait_val);
+		errors++;
 	}
 	expect("RING_RPTR", host_read(GHCI_RING_RPTR), wp);
 	if (host_read(GHCI_IRQ_STATUS) & GHCI_IRQ_FAULT) {
