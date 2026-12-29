@@ -47,6 +47,164 @@ module atg_rop_ds #(
 	parameter ENABLE_DEPTH32F = 1,
 	parameter ENABLE_DEPTH24_S8 = 1,
 	parameter ENABLE_DEPTH16 = 1,
+	parameter ENABLE_MSAA = 1,
+	parameter HAS_DS_CACHE = 1,
+	parameter ENABLE_DS_PREFETCH = 0
+) (
+	input wire clk,
+	input wire rst_n,
+	input wire sess_abort,
+	input wire up_busy,
+	input wire flush_hint,
+	/* STATE broadcast (from atg_cp_state) */
+	input wire st_we,
+	input wire [8:0] st_idx,
+	input wire [31:0] st_wdata,
+	/* From atg_rop_ms */
+	input wire q_valid,
+	output wire q_ready,
+	input wire [31:0] q_xy,
+	input wire [15:0] q_smask,	/* bit 4 l + s: sample s of lane l */
+	input wire [511:0] q_color,
+	input wire [511:0] q_color1,
+	input wire [511:0] q_sdepth,	/* sample s of lane l at 32 (4 l + s) */
+	input wire q_dbg,
+	input wire q_front,	/* front facing (CAPS[30]; the direct path: 1) */
+	input wire [4:0] q_beat,	/* {rt[2:0], nocol, first} */
+	input wire [11:0] q_layer,
+	/* Early-DS request/response (from/to atg_rx_frag) */
+	input wire eds_req_valid,
+	output wire eds_req_ready,
+	input wire [31:0] eds_req_xy,
+	input wire [15:0] eds_req_smask,
+	input wire [511:0] eds_req_sdepth,
+	input wire eds_req_front,
+	input wire [11:0] eds_req_layer,
+	output wire eds_rsp_valid,
+	output wire [15:0] eds_rsp_smask,
+	/* To atg_rop_wb */
+	output wire d_valid,
+	input wire d_ready,
+	output wire [31:0] d_xy,
+	output wire [15:0] d_smask,
+	output wire [511:0] d_color,
+	output wire [511:0] d_color1,
+	output wire [4:0] d_beat,
+	output wire [11:0] d_layer,
+	output wire d_occ_skip,
+	output wire busy,
+	/* AMB client port (design §4.1) */
+	output wire req_valid,
+	input wire req_ready,
+	output wire req_write,
+	output wire [ADDR_W-LINE_SHIFT-1:0] req_line,
+	output wire [LINE_BYTES-1:0] req_be,
+	output wire [LINE_BYTES*8-1:0] req_wdata,
+	output wire [7:0] req_tag,
+	input wire rsp_valid,
+	input wire rsp_write,
+	input wire [7:0] rsp_tag,
+	input wire [LINE_BYTES*8-1:0] rsp_rdata,
+	input wire rsp_error
+);
+	localparam integer LA_W = ADDR_W - LINE_SHIFT;
+
+	wire c_req_valid, c_req_ready, c_req_write;
+	wire [LA_W-1:0] c_req_line;
+	wire [LINE_BYTES-1:0] c_req_be;
+	wire [LINE_BYTES*8-1:0] c_req_wdata;
+	wire [7:0] c_req_tag;
+	wire c_rsp_valid, c_rsp_write, c_rsp_error;
+	wire [7:0] c_rsp_tag;
+	wire [LINE_BYTES*8-1:0] c_rsp_rdata;
+	wire [LA_W-1:0] pair_l0_w, pair_l1_w;
+	wire [1:0] pair_row_nz_w;
+	wire pair_row_sel_w, ds_st_we_w, ds_core_busy_w, core_busy_w;
+
+	atg_rop_ds_core #(
+		.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
+		.STENCIL(STENCIL), .MAX_FB_LAYERS(MAX_FB_LAYERS),
+		.ENABLE_DEPTH_BOUNDS(ENABLE_DEPTH_BOUNDS), .ENABLE_EARLY_DS(ENABLE_EARLY_DS),
+		.ENABLE_DEPTH32F(ENABLE_DEPTH32F), .ENABLE_DEPTH24_S8(ENABLE_DEPTH24_S8),
+		.ENABLE_DEPTH16(ENABLE_DEPTH16), .ENABLE_MSAA(ENABLE_MSAA)
+	) u_core (
+		.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort),
+		.st_we(st_we), .st_idx(st_idx), .st_wdata(st_wdata),
+		.q_valid(q_valid), .q_ready(q_ready), .q_xy(q_xy), .q_smask(q_smask),
+		.q_color(q_color), .q_color1(q_color1), .q_sdepth(q_sdepth),
+		.q_dbg(q_dbg), .q_front(q_front), .q_beat(q_beat), .q_layer(q_layer),
+		.eds_req_valid(eds_req_valid), .eds_req_ready(eds_req_ready),
+		.eds_req_xy(eds_req_xy), .eds_req_smask(eds_req_smask),
+		.eds_req_sdepth(eds_req_sdepth), .eds_req_front(eds_req_front), .eds_req_layer(eds_req_layer),
+		.eds_rsp_valid(eds_rsp_valid), .eds_rsp_smask(eds_rsp_smask),
+		.d_valid(d_valid), .d_ready(d_ready), .d_xy(d_xy), .d_smask(d_smask),
+		.d_color(d_color), .d_color1(d_color1), .d_beat(d_beat), .d_layer(d_layer),
+		.d_occ_skip(d_occ_skip), .busy(core_busy_w),
+		.req_valid(c_req_valid), .req_ready(c_req_ready), .req_write(c_req_write),
+		.req_line(c_req_line), .req_be(c_req_be), .req_wdata(c_req_wdata), .req_tag(c_req_tag),
+		.rsp_valid(c_rsp_valid), .rsp_write(c_rsp_write), .rsp_tag(c_rsp_tag),
+		.rsp_rdata(c_rsp_rdata), .rsp_error(c_rsp_error),
+		.pair_l0_o(pair_l0_w), .pair_l1_o(pair_l1_w),
+		.pair_row_nz_o(pair_row_nz_w), .pair_row_sel_o(pair_row_sel_w),
+		.ds_st_we_o(ds_st_we_w), .ds_core_busy_o(ds_core_busy_w)
+	);
+
+	generate
+	if (HAS_DS_CACHE != 0) begin : g_dcache
+		wire cache_busy_w;
+		atg_rop_dcache #(
+			.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
+			.ENABLE_PREFETCH(ENABLE_DS_PREFETCH)
+		) u_dcache (
+			.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort),
+			.up_busy(up_busy), .flush_hint(flush_hint),
+			.ds_core_busy(ds_core_busy_w), .ds_st_we(ds_st_we_w),
+			.pair_l0(pair_l0_w), .pair_l1(pair_l1_w),
+			.pair_row_nz(pair_row_nz_w), .pair_row_sel(pair_row_sel_w),
+			.c_req_valid(c_req_valid), .c_req_ready(c_req_ready), .c_req_write(c_req_write),
+			.c_req_line(c_req_line), .c_req_be(c_req_be), .c_req_wdata(c_req_wdata),
+			.c_rsp_valid(c_rsp_valid), .c_rsp_write(c_rsp_write),
+			.c_rsp_rdata(c_rsp_rdata), .c_rsp_error(c_rsp_error),
+			.m_req_valid(req_valid), .m_req_ready(req_ready), .m_req_write(req_write),
+			.m_req_line(req_line), .m_req_be(req_be), .m_req_wdata(req_wdata), .m_req_tag(req_tag),
+			.m_rsp_valid(rsp_valid), .m_rsp_write(rsp_write), .m_rsp_tag(rsp_tag),
+			.m_rsp_rdata(rsp_rdata), .m_rsp_error(rsp_error),
+			.cache_busy(cache_busy_w)
+		);
+		assign c_rsp_tag = 8'd0;
+		assign busy = core_busy_w || cache_busy_w;
+		wire unused_dc_w = &{1'b0, c_req_tag};
+	end else begin : g_no_dcache
+		assign req_valid   = c_req_valid;
+		assign c_req_ready = req_ready;
+		assign req_write   = c_req_write;
+		assign req_line    = c_req_line;
+		assign req_be      = c_req_be;
+		assign req_wdata   = c_req_wdata;
+		assign req_tag     = c_req_tag;
+		assign c_rsp_valid = rsp_valid;
+		assign c_rsp_write = rsp_write;
+		assign c_rsp_tag   = rsp_tag;
+		assign c_rsp_rdata = rsp_rdata;
+		assign c_rsp_error = rsp_error;
+		assign busy        = core_busy_w;
+		wire unused_nodc_w = &{1'b0, up_busy, flush_hint, pair_l0_w, pair_l1_w,
+			pair_row_nz_w, pair_row_sel_w, ds_st_we_w, ds_core_busy_w, ENABLE_DS_PREFETCH[0]};
+	end
+	endgenerate
+endmodule
+
+module atg_rop_ds_core #(
+	parameter ADDR_W = 32,	/* GPU address width */
+	parameter LINE_BYTES = 32,	/* AMB line size: 32 or 64 (KC705) */
+	parameter LINE_SHIFT = 5,	/* log2(LINE_BYTES) */
+	parameter STENCIL = 0,	/* Stencil present (ROP_STENCIL) */
+	parameter MAX_FB_LAYERS = 1,
+	parameter ENABLE_DEPTH_BOUNDS = 0,
+	parameter ENABLE_EARLY_DS = 1,
+	parameter ENABLE_DEPTH32F = 1,
+	parameter ENABLE_DEPTH24_S8 = 1,
+	parameter ENABLE_DEPTH16 = 1,
 	parameter ENABLE_MSAA = 1
 ) (
 	input wire clk,
@@ -101,7 +259,14 @@ module atg_rop_ds #(
 	input wire rsp_write,
 	input wire [7:0] rsp_tag,
 	input wire [LINE_BYTES*8-1:0] rsp_rdata,
-	input wire rsp_error
+	input wire rsp_error,
+	/* Pair cache metadata outputs */
+	output reg [ADDR_W-LINE_SHIFT-1:0] pair_l0_o,
+	output reg [ADDR_W-LINE_SHIFT-1:0] pair_l1_o,
+	output wire [1:0] pair_row_nz_o,
+	output wire pair_row_sel_o,
+	output wire ds_st_we_o,
+	output wire ds_core_busy_o
 );
 	`include "atg_rop_unorm8.vh"
 	`include "ghci_regs.vh"
@@ -2268,6 +2433,22 @@ module atg_rop_ds #(
 	wire dsbhi_p1_co_unused;
 	am_add #(.W(32)) u_dsbhi_p1 (.a(ds_base_hi_eff_w), .b(32'd0), .ci(1'b1), .s(ds_base_hi_p1), .co(dsbhi_p1_co_unused));
 	wire [63:0] addr_ext = {addr_cy ? ds_base_hi_p1 : ds_base_hi_eff_w, addr};
+
+	/* Registered pair line addresses computed at S_ROW_SETUP4 */
+	wire [31:0] pair_addr0_w, pair_addr1_w;
+	wire pair_co0_w, pair_co1_w;
+	am_add #(.W(32)) u_pair_a0 (.a(row_base0), .b(r_xo), .ci(1'b0), .s(pair_addr0_w), .co(pair_co0_w));
+	am_add #(.W(32)) u_pair_a1 (.a(row_base1), .b(r_xo), .ci(1'b0), .s(pair_addr1_w), .co(pair_co1_w));
+	wire [63:0] pair_ext0_w = {(rb0_cy || pair_co0_w) ? ds_base_hi_p1 : ds_base_hi_eff_w, pair_addr0_w};
+	wire [63:0] pair_ext1_w = {(rb1_cy || pair_co1_w) ? ds_base_hi_p1 : ds_base_hi_eff_w, pair_addr1_w};
+	assign pair_row_nz_o  = r_row_nz;
+	assign pair_row_sel_o = r_rep[4];
+	assign ds_core_busy_o = (st != S_IDLE) || d_valid || eds_rsp_valid;
+	assign ds_st_we_o     = st_we && (
+		(st_idx == GHCI_S_DS_BASE) || (st_idx == GHCI_S_DS_BASE_HI) ||
+		(st_idx == GHCI_S_DS_STRIDE) || (st_idx == S_DS_LAYER_STRIDE) ||
+		(st_idx == GHCI_S_DEPTH) || (st_idx == GHCI_S_MS_CTRL)
+	);
 	/* Free-running datapath registers for row base setup and S_TEST0..S_TEST2B pipeline */
 	always @(posedge clk) begin
 		r_xo <= xo;
@@ -2277,6 +2458,10 @@ module atg_rop_ds #(
 		rb0_cy <= ra_co;
 		row_base1 <= row_base1_comb;
 		rb1_cy <= rb0_cy || rb1_co_w;
+		if ((st == S_RD) && !wait_rsp && !req_valid) begin
+			pair_l0_o <= pair_ext0_w[ADDR_W - 1 : LINE_SHIFT];
+			pair_l1_o <= pair_ext1_w[ADDR_W - 1 : LINE_SHIFT];
+		end
 
 		if (en_addr_buf[0]) addr[15:0]  <= row_addr[15:0];
 		if (en_addr_buf[1]) begin
@@ -3158,7 +3343,8 @@ module atg_rop_ds #(
 		dbgf_ch3_lo[31:16], dbgf_ch3_hi[15:0], dbgf_ch2_lo[31:16], dbgf_ch2_hi[15:0],
 		dbgf_ch1_lo[31:16], dbgf_ch1_hi[15:0], dbgf_ch0_lo[31:16], dbgf_ch0_hi[15:0],
 		test_bo_rep[0][0], test_bo_rep[1][0], test_bo_rep[2][0], test_bo_rep[3][0],
-		test_bo_rep[4][0], test_bo_rep[5][0], test_bo_rep[6][0], test_bo_rep[7][0], sops[15:9]};
+		test_bo_rep[4][0], test_bo_rep[5][0], test_bo_rep[6][0], test_bo_rep[7][0], sops[15:9],
+		pair_ext0_w[LINE_SHIFT-1:0], pair_ext1_w[LINE_SHIFT-1:0]};
 `ifndef SYNTH_KINTEX7
 `ifndef SYNTH_KINTEX_ULTRASCALE
 	wire unused_ok_asic = &{1'b0, wait_rsp_rep[7:5]};

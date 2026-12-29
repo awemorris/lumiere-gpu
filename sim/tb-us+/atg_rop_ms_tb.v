@@ -73,7 +73,7 @@ module atg_rop_ms_tbc #(
 		.LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
 		.ENABLE_MSAA(1), .ENABLE_FBLEND(1), .ENABLE_PACK(1)
 	) dut (
-		.clk(clk), .rst_n(rst_n), .sess_abort(1'b0), .st_we(st_we), .st_idx(st_idx), .st_wdata(st_wdata),
+		.clk(clk), .rst_n(rst_n), .sess_abort(1'b0), .up_busy(1'b0), .flush_hint(1'b0), .st_we(st_we), .st_idx(st_idx), .st_wdata(st_wdata),
 		.busy(busy), .ex_valid(ex_valid), .ex_ready(ex_ready), .ex_seq(ex_seq), .ex_xy(ex_xy),
 		.ex_mask(ex_mask), .ex_color(ex_color), .ex_color1(512'd0), .ex_has_src1(1'b0), .ex_depth(ex_depth), .ex_last(ex_last),
 		.ex_next(ex_next), .ex_aux({12'd0, ex_aux}),

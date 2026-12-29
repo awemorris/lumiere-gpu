@@ -48,6 +48,7 @@ module atg_top #(
 	parameter [15:0] SUBSYSTEM_DEVICE = 16'h0000,
 	parameter [31:0] DEVICE_VERSION = 32'h00000003,
 	parameter [31:0] MEM_CACHE_CFG = 32'd0,
+	parameter HAS_DS_CACHE = 1,
 `ifdef CFG_TU_ENABLE_BILINEAR
 	parameter TU_BILINEAR = `CFG_TU_ENABLE_BILINEAR,
 `else
@@ -972,6 +973,7 @@ module atg_top #(
 	wire l2_flush;
 	wire l2_flush_done;
 	wire l2_idle;
+	wire cp_rop_wait;
 	wire [MC_ADDR_W-1:0] aperture_base;
 	wire [MC_ADDR_W-1:0] aperture_limit;
 	wire mc_idle;
@@ -1318,6 +1320,7 @@ module atg_top #(
 		.l2_flush(l2_flush),
 		.l2_flush_done(l2_flush_done),
 		.l2_idle(l2_idle),
+		.rop_wait(cp_rop_wait),
 		.aperture_base(aperture_base),
 		.aperture_limit(aperture_limit),
 		.mc_idle(mc_idle_regs),
@@ -2487,9 +2490,12 @@ module atg_top #(
 			.ENABLE_RGB565(HAS_FMT_RGB565),
 			.MAX_FB_LAYERS(MAX_FB_LAYERS),
 			.ENABLE_DEPTH_BOUNDS(ENABLE_DEPTH_BOUNDS),
-			.ENABLE_EARLY_DS(HAS_RX != 0 ? 1 : 0)
+			.ENABLE_EARLY_DS(HAS_RX != 0 ? 1 : 0),
+			.HAS_DS_CACHE(HAS_DS_CACHE)
 		) rop (
-			.clk(clk), .rst_n(rop_rst_n_u), .sess_abort(rop_sess_abort_u), .st_we(rop_st_we_u), .st_idx(rop_st_idx_u), .st_wdata(rop_st_wdata_u),
+			.clk(clk), .rst_n(rop_rst_n_u), .sess_abort(rop_sess_abort_u),
+			.up_busy(vf_busy_r || rx_busy_r || su_busy_r), .flush_hint(cp_rop_wait),
+			.st_we(rop_st_we_u), .st_idx(rop_st_idx_u), .st_wdata(rop_st_wdata_u),
 			.busy(rop_busy), .fsm(rop_fsm),
 			.ex_valid(ex_valid), .ex_ready(ex_ready), .ex_seq(ex_seq), .ex_xy(ex_xy),
 			.ex_mask(ex_mask), .ex_color(ex_color), .ex_color1(ex_color1), .ex_has_src1(ex_has_src1), .ex_depth(ex_depth), .ex_last(ex_last),

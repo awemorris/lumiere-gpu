@@ -48,7 +48,7 @@ module atg_rop_ds_tb;
 	wire [7:0] req_tag, rsp_tag;
 	integer seed;
 
-	atg_rop_ds #(.STENCIL(1), .ENABLE_DEPTH_BOUNDS(1)) dut (.clk(clk), .rst_n(rst_n), .sess_abort(1'b0), .st_we(st_we), .st_idx(st_idx),
+	atg_rop_ds #(.STENCIL(1), .ENABLE_DEPTH_BOUNDS(1)) dut (.clk(clk), .rst_n(rst_n), .sess_abort(1'b0), .up_busy(1'b0), .flush_hint(1'b0), .st_we(st_we), .st_idx(st_idx),
 		.st_wdata(st_wdata), .q_valid(q_valid), .q_ready(q_ready), .q_xy(q_xy),
 		.q_smask({3'd0, q_mask[3], 3'd0, q_mask[2], 3'd0, q_mask[1], 3'd0, q_mask[0]}),
 		.q_color(q_color), .q_color1(512'd0),
@@ -97,6 +97,7 @@ module atg_rop_ds_tb;
 		.ENABLE_MSAA(0)
 	) dut_ku (
 		.clk(clk), .rst_n(rst_n), .sess_abort(1'b0),
+		.up_busy(1'b0), .flush_hint(1'b0),
 		.st_we(ku_st_we), .st_idx(ku_st_idx), .st_wdata(ku_st_wdata),
 		.q_valid(ku_q_valid), .q_ready(ku_q_ready), .q_xy(ku_q_xy),
 		.q_smask({3'd0, ku_q_mask[3], 3'd0, ku_q_mask[2], 3'd0, ku_q_mask[1], 3'd0, ku_q_mask[0]}),
