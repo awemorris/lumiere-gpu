@@ -227,15 +227,6 @@ struct ghci_device {
 	/* Display state (DSQ multi-DC, §13.2). */
 	bool has_display;
 	u32 display_count;
-	void *disp_scratch;
-	dma_addr_t disp_scratch_dma;
-	GhciDisplayEventRecord *disp_event_rings[GHCI_DISP_MAX_DISPLAYS];
-	dma_addr_t disp_event_dmas[GHCI_DISP_MAX_DISPLAYS];
-	u64 disp_event_setup_seq[GHCI_DISP_MAX_DISPLAYS];
-	u64 disp_event_seq[GHCI_DISP_MAX_DISPLAYS];
-	u64 disp_comp_seq;
-	wait_queue_head_t disp_wq;
-	struct mutex disp_lock;
 	struct ghci_dc *dcs;
 	struct ghci_dsq_use dsq_use;
 	u8 disp_restore_fails;
@@ -670,21 +661,8 @@ struct ghci_job *ghci_job_alloc(struct ghci_vm *vm, struct drm_file *file,
 				enum ghci_job_type type);
 void ghci_job_free_partial(struct ghci_job *job);
 
-/* ghci_disp.c */
+/* ghci_dc.c */
 void ghci_scan_free_work_fn(struct work_struct *work);
-int ghci_disp_init(struct ghci_device *gdev);
-int ghci_disp_reinit_after_reset(struct ghci_device *gdev);
-void ghci_disp_fini(struct ghci_device *gdev);
-void ghci_disp_irq(struct ghci_device *gdev);
-void ghci_disp_poll_all(struct ghci_device *gdev);
-int ghci_disp_validate_mode(const struct ghci_device *gdev,
-			    const GhciDisplayModeDesc *mode);
-int ghci_disp_set_mode(struct ghci_device *gdev, u32 display_id,
-		       const GhciDisplayModeDesc *mode, bool check_only,
-		       u32 *out_status);
-int ghci_disp_flip(struct ghci_device *gdev, u32 display_id, u64 base_pa,
-		   u32 stride_bytes, u8 scanout_format, u32 flags,
-		   u32 flip_cookie);
 
 /* ghci_ioctl.c */
 #define GHCI_NUM_IOCTLS		(DRM_GHCI_BO_WAIT + 1)

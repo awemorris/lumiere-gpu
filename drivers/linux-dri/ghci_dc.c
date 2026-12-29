@@ -1336,6 +1336,176 @@ void ghci_dc_settle(struct ghci_dc *dc)
 		ghci_sched_kick_poll(gdev);
 }
 
+/*
+ * Classifies a failed slot-0 restore command: returns false when the ring
+ * faulted, stopped, or stalled (restore exit), or true after wedging just this
+ * display controller.
+ */
+static bool ghci_dc_restore_handle_err(struct ghci_dc *dc, enum ghci_res res)
+{
+	struct ghci_device *gdev;
+	unsigned long flags;
+	bool wedged;
+
+	gdev = dc->gdev;
+	if (!READ_ONCE(gdev->running) ||
+	    (ghci_read(gdev, GHCI_REG_STATUS) & GHCI_STATUS_FAULTED) ||
+	    res == GHCI_RES_CANCELLED)
+		return false;
+
+	if (res == GHCI_RES_TIMEOUT) {
+		ghci_dc_mark(dc, GHCI_MARK_WEDGE, 0u);
+		return true;
+	}
+
+	spin_lock_irqsave(&dc->lock, flags);
+	wedged = dc->o.wedged;
+	spin_unlock_irqrestore(&dc->lock, flags);
+
+	if (wedged)
+		return true;
+
+	return false;
+}
+
+/* Waits for the ring fence of a restore push while watching for restore exit. */
+static bool ghci_dc_restore_wait_fence(struct ghci_dc *dc, u64 target_fence)
+{
+	struct ghci_device *gdev;
+	struct ghci_stall stall;
+
+	gdev = dc->gdev;
+	memset(&stall, 0, sizeof(stall));
+
+	for (;;) {
+		u32 rptr;
+		u64 fence;
+
+		ghci_dc_process(dc);
+
+		if (!READ_ONCE(gdev->running) ||
+		    (ghci_read(gdev, GHCI_REG_STATUS) & GHCI_STATUS_FAULTED))
+			return false;
+
+		fence = gdev->fence ? ghci_fence_read(gdev) : 0u;
+		if ((s64)(fence - target_fence) >= 0)
+			return true;
+
+		rptr = ghci_read(gdev, GHCI_REG_RING_RPTR);
+		if (ghci_stall_step(&stall, true, rptr, fence,
+				    ktime_get_ns(), GHCI_RESTORE_STALL_NS))
+			return false;
+
+		usleep_range(100, 500);
+	}
+}
+
+/*
+ * Runs post-reset restoration steps R1 to R4 on one display controller with
+ * reset_lock held. Returns false if the ring faulted or stalled and the whole
+ * restore must exit immediately.
+ */
+bool ghci_dc_restore_one(struct ghci_dc *dc, bool state_lost)
+{
+	struct ghci_device *gdev;
+	GhciDisplayState state;
+	struct ghci_dc_cmd cmd;
+	struct ghci_act act;
+	enum ghci_res res;
+	enum ghci_goal goal;
+	unsigned long flags;
+	u64 watch_dl;
+	bool watch_active;
+	int pl;
+
+	gdev = dc->gdev;
+
+	spin_lock_irqsave(&dc->lock, flags);
+	if (dc->o.life == GHCI_LIFE_SUSPENDED) {
+		spin_unlock_irqrestore(&dc->lock, flags);
+		return true;
+	}
+	spin_unlock_irqrestore(&dc->lock, flags);
+
+	if (state_lost)
+		ghci_dc_mark(dc, GHCI_MARK_CLEAR_OK, 0u);
+
+	/* R1: query live state to settle pre-reset flips and inspect hw state. */
+	memset(&state, 0, sizeof(state));
+	memset(&cmd, 0, sizeof(cmd));
+	cmd.op = GHCI_CMD_DISP_QUERY_STATE;
+	cmd.arg[0] = (u32)sizeof(state);
+	cmd.payload = &state;
+	cmd.len = (u32)sizeof(state);
+
+	res = ghci_dc_ctrl_run(dc, GHCI_SLOT_RESTORE, &cmd);
+	if (res != GHCI_RES_OK)
+		return ghci_dc_restore_handle_err(dc, res);
+
+	memset(&act, 0, sizeof(act));
+	spin_lock_irqsave(&dc->lock, flags);
+	dc->connected = (state.state_flags & GHCI_DISP_STATE_CONNECTED) != 0u;
+	ghci_out_resolve(&dc->o, &dc->slot[GHCI_SLOT_RESTORE], &state,
+			 GHCI_WHY_RESTORE, ktime_get_ns(), &act);
+	for (pl = 0; pl < GHCI_PL_NUM; pl++) {
+		if (act.get[pl])
+			ghci_scan_ref_get(act.get[pl]);
+	}
+	watch_dl = ghci_out_deadline(&dc->o, dc->slot, 2u);
+	watch_active = ghci_dc_has_active_wait_locked(dc);
+	spin_unlock_irqrestore(&dc->lock, flags);
+	ghci_dc_run_actions(dc, &act, false, watch_dl, watch_active);
+
+	/* R2: zero and re-enable the display event ring. */
+	res = ghci_dc_event_setup(dc, GHCI_SLOT_RESTORE, true);
+	if (res != GHCI_RES_OK)
+		return ghci_dc_restore_handle_err(dc, res);
+
+	/* R3: query state again to refresh connection and vblank baseline. */
+	memset(&state, 0, sizeof(state));
+	memset(&cmd, 0, sizeof(cmd));
+	cmd.op = GHCI_CMD_DISP_QUERY_STATE;
+	cmd.arg[0] = (u32)sizeof(state);
+	cmd.payload = &state;
+	cmd.len = (u32)sizeof(state);
+
+	res = ghci_dc_ctrl_run(dc, GHCI_SLOT_RESTORE, &cmd);
+	if (res != GHCI_RES_OK)
+		return ghci_dc_restore_handle_err(dc, res);
+
+	memset(&act, 0, sizeof(act));
+	spin_lock_irqsave(&dc->lock, flags);
+	dc->connected = (state.state_flags & GHCI_DISP_STATE_CONNECTED) != 0u;
+	ghci_out_resolve(&dc->o, &dc->slot[GHCI_SLOT_RESTORE], &state,
+			 GHCI_WHY_BASE, ktime_get_ns(), &act);
+	goal = ghci_out_goal(&dc->o, &state.active_mode, false);
+	watch_dl = ghci_out_deadline(&dc->o, dc->slot, 2u);
+	watch_active = ghci_dc_has_active_wait_locked(dc);
+	spin_unlock_irqrestore(&dc->lock, flags);
+	ghci_dc_run_actions(dc, &act, false, watch_dl, watch_active);
+
+	/* R4: push pending flips when the active mode already matches want. */
+	if (goal == GHCI_GOAL_PUSH) {
+		u64 f_target;
+		int ret;
+
+		ret = ghci_dc_push(dc, GHCI_WHO_RESTORE);
+		if (ret != 0)
+			return false;
+
+		mutex_lock(&gdev->ring_lock);
+		f_target = gdev->fence_emitted;
+		mutex_unlock(&gdev->ring_lock);
+
+		if (!ghci_dc_restore_wait_fence(dc, f_target))
+			return false;
+
+		ghci_dc_mark(dc, GHCI_MARK_ON_OK, 0u);
+	}
+
+	return true;
+}
+
 /* ---- Workqueues and timers ---- */
 
 /* Processes once and pushes pending flips/cursor without self-requeue loops. */

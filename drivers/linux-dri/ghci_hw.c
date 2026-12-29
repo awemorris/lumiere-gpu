@@ -642,7 +642,6 @@ static bool ghci_cp_stop(struct ghci_device *gdev)
 	}
 
 	ghci_write(gdev, GHCI_REG_CTRL, 0);
-	ghci_set_master(gdev, false);
 	WRITE_ONCE(gdev->running, false);
 	if (stopped) {
 		gdev->reset_failed = false;
@@ -731,9 +730,12 @@ int ghci_hw_reset_and_restart(struct ghci_device *gdev)
 	int ret;
 
 	mutex_lock(&gdev->ring_lock);
+	ghci_disp_reset_begin(gdev);
 	stopped = ghci_cp_stop(gdev);
 	if (!stopped) {
+		ghci_set_master(gdev, false);
 		mutex_unlock(&gdev->ring_lock);
+		ghci_disp_reset_failed(gdev);
 		return -EIO;
 	}
 
@@ -746,8 +748,11 @@ int ghci_hw_reset_and_restart(struct ghci_device *gdev)
 	ghci_hw_setup_prot(gdev);
 	ret = ghci_cp_run(gdev);
 	mutex_unlock(&gdev->ring_lock);
-	if (ret)
+	if (ret) {
+		ghci_set_master(gdev, false);
+		ghci_disp_reset_failed(gdev);
 		return ret;
+	}
 
 	/* 1.0 reset erratum (§5 l.746): wait for first HOST_FLUSH fence
 	 * using VRAM-scaled timeout so protected-VRAM scrub finishes cleanly. */
@@ -772,14 +777,9 @@ int ghci_hw_reset_and_restart(struct ghci_device *gdev)
 			goto fail_stop;
 	}
 
-	/* CTRL.RESET disables DSQ event rings; re-enable them after restart. */
-	if (gdev->has_display) {
-		ret = ghci_disp_reinit_after_reset(gdev);
-		if (ret)
-			drm_warn(&gdev->drm,
-				 "display event ring re-init after reset failed (%d)\n",
-				 ret);
-	}
+	/* CTRL.RESET disables DSQ event rings; restore displays after restart. */
+	if (gdev->has_display)
+		ghci_disp_restore(gdev, false);
 
 	return 0;
 
@@ -787,7 +787,9 @@ fail_stop:
 	/* never leave gdev->running == true if MMU / fault log setup failed. */
 	mutex_lock(&gdev->ring_lock);
 	ghci_cp_stop(gdev);
+	ghci_set_master(gdev, false);
 	mutex_unlock(&gdev->ring_lock);
+	ghci_disp_reset_failed(gdev);
 	return ret;
 }
 
@@ -835,15 +837,13 @@ irqreturn_t ghci_irq_handler(int irq, void *arg)
 	ghci_write(gdev, GHCI_REG_IRQ_STATUS, status);
 	(void)ghci_read(gdev, GHCI_REG_IRQ_STATUS);
 
-	if (status & GHCI_IRQ_DISPLAY) {
-		ghci_disp_irq(gdev);
-		wake_up_all(&gdev->disp_wq);
-	}
-
 	if (status & GHCI_IRQ_FENCE) {
 		ghci_fence_process(gdev);
 		wake_up_all(&gdev->fence_wq);
 	}
+
+	if (status & (GHCI_IRQ_DISPLAY | GHCI_IRQ_FENCE))
+		ghci_disp_irq(gdev);
 
 	if (status & (GHCI_IRQ_FAULT | GHCI_IRQ_WATCHDOG)) {
 		drm_err_ratelimited(&gdev->drm,
@@ -851,7 +851,6 @@ irqreturn_t ghci_irq_handler(int irq, void *arg)
 				    status,
 				    ghci_read(gdev, GHCI_REG_FAULT_INFO));
 		wake_up_all(&gdev->fence_wq);
-		wake_up_all(&gdev->disp_wq);
 		ghci_sched_queue_fault(gdev);
 	}
 
@@ -983,7 +982,6 @@ int ghci_hw_init(struct ghci_device *gdev)
 	int ret;
 
 	init_waitqueue_head(&gdev->fence_wq);
-	init_waitqueue_head(&gdev->disp_wq);
 	spin_lock_init(&gdev->fence_lock);
 	INIT_LIST_HEAD(&gdev->pending_fences);
 	gdev->fence_context = dma_fence_context_alloc(1);
@@ -1003,7 +1001,6 @@ int ghci_hw_init(struct ghci_device *gdev)
 	INIT_LIST_HEAD(&gdev->pt_pages);
 	mutex_init(&gdev->vram_lock);
 	mutex_init(&gdev->vram_clear_lock);
-	mutex_init(&gdev->disp_lock);
 
 	ret = devm_mutex_init(gdev->drm.dev, &gdev->ring_lock);
 	if (ret)
@@ -1163,9 +1160,11 @@ void ghci_hw_fini(struct ghci_device *gdev)
 {
 	/* if an earlier reset already failed, never free GPU DMA memory. */
 	if (!gdev->reset_failed && ghci_cp_stop(gdev)) {
+		ghci_set_master(gdev, false);
 		ghci_vm_reap_zombies(gdev);
 		ghci_free_memory(gdev);
 	} else {
+		ghci_set_master(gdev, false);
 		/* The GPU may still write the ring and the fence page: they
 		 * stay allocated for the life of the system. */
 		drm_err(&gdev->drm, "the GPU did not stop; its memory is kept\n");

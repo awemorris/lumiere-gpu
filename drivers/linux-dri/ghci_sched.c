@@ -419,8 +419,10 @@ static void ghci_recover_impl(struct ghci_device *gdev,
 	ghci_vm_put(offending_vm);
 
 	WRITE_ONCE(gdev->in_recovery, false);
-	if (READ_ONCE(gdev->running))
+	if (READ_ONCE(gdev->running)) {
 		ghci_sched_resume_poll(gdev);
+		ghci_sched_kick_poll(gdev);
+	}
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 13, 0)
 	drm_sched_start(&gdev->sched, 0);
 #else
@@ -685,6 +687,8 @@ static enum hrtimer_restart ghci_poll_timer_fn(struct hrtimer *timer)
 	unsigned long flags;
 	u32 irq_stat;
 	bool keep_polling;
+	bool disp_poll;
+	bool has_fences;
 
 	/* KMS-2: Clear poll_requested before draining so any concurrent kick
 	 * arriving during this tick keeps the timer armed. */
@@ -703,24 +707,22 @@ static enum hrtimer_restart ghci_poll_timer_fn(struct hrtimer *timer)
 		ghci_fence_process(gdev);
 		wake_up_all(&gdev->fence_wq);
 	}
-	/* drain display events and wake disp_wq in polled mode too. */
-	if (irq_stat & GHCI_IRQ_DISPLAY) {
-		ghci_disp_poll_all(gdev);
-		wake_up_all(&gdev->disp_wq);
-	} else if (READ_ONCE(gdev->has_display)) {
-		ghci_disp_poll_all(gdev);
-	}
+	if ((irq_stat & (GHCI_IRQ_DISPLAY | GHCI_IRQ_FENCE)) ||
+	    READ_ONCE(gdev->has_display))
+		ghci_disp_irq(gdev);
 	if (irq_stat & (GHCI_IRQ_FAULT | GHCI_IRQ_WATCHDOG)) {
 		wake_up_all(&gdev->fence_wq);
-		wake_up_all(&gdev->disp_wq);
 		ghci_sched_queue_fault(gdev);
 	}
 
+	/* Read display poll demand before taking fence_lock to keep lock order. */
+	disp_poll = ghci_disp_needs_poll(gdev);
+
 	spin_lock_irqsave(&gdev->fence_lock, flags);
+	has_fences = !list_empty(&gdev->pending_fences);
 	keep_polling = !gdev->poll_stopped &&
 		       READ_ONCE(gdev->running) &&
-		       (!list_empty(&gdev->pending_fences) ||
-			gdev->poll_requested);
+		       (has_fences || disp_poll || gdev->poll_requested);
 	if (!keep_polling)
 		gdev->poll_running = false;
 	spin_unlock_irqrestore(&gdev->fence_lock, flags);
@@ -728,7 +730,9 @@ static enum hrtimer_restart ghci_poll_timer_fn(struct hrtimer *timer)
 	if (!keep_polling)
 		return HRTIMER_NORESTART;
 
-	hrtimer_forward_now(timer, ns_to_ktime(GHCI_POLL_INTERVAL_NS));
+	hrtimer_forward_now(timer,
+			    ns_to_ktime(has_fences ? GHCI_POLL_INTERVAL_NS :
+					(1000ULL * NSEC_PER_USEC)));
 	return HRTIMER_RESTART;
 }
 
