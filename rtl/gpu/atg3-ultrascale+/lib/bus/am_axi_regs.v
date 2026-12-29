@@ -13,7 +13,7 @@
  *   reg_wr     one cycle per written 32-bit beat; reg_waddr is the byte
  *              offset, reg_wdata and reg_wstrb the beat.
  *   reg_rd     one cycle per read 32-bit beat with reg_raddr; the target drives
- *              reg_rdata in the next cycle (registered, never waits).
+ *              reg_rdata two cycles later (registered, never waits).
  *
  * Write behaviour (64-bit AXI):
  *   - Lower 32-bit only (wstrb[3:0] != 0, wstrb[7:4] == 0): 1 cycle write
@@ -226,9 +226,10 @@ module am_axi_regs #(
 	end
 
 	/* Read channel: fully registered reg_rd and reg_raddr outputs (Rule 3 & Rule 4 compliant).
-	 *   - R_WAIT_HI: reg_rd_q == 1 at +4; next cycle R_FETCH_HI latches reg_rdata on both lanes.
-	 *   - R_WAIT_LO: reg_rd_q == 1 at +0 and sets reg_rd_q <= 1 at +4;
-	 *     next cycle R_FETCH_LO latches lower reg_rdata, then R_FETCH_LO_HI latches upper reg_rdata.
+	 * 2-cycle read latency (reg_rd at cycle T -> reg_rdata valid at cycle T+2):
+	 *   - R_WAIT_HI -> R_WAIT_HI2 -> R_FETCH_HI latches reg_rdata on both lanes.
+	 *   - R_WAIT_LO (reg_rd at +0) -> R_WAIT_LO2 (reg_rd at +4) ->
+	 *     R_FETCH_LO (latches lower reg_rdata) -> R_FETCH_LO_HI (latches upper reg_rdata).
 	 */
 	localparam [2:0] R_IDLE        = 3'd0;
 	localparam [2:0] R_WAIT_HI     = 3'd1;
@@ -236,6 +237,8 @@ module am_axi_regs #(
 	localparam [2:0] R_WAIT_LO     = 3'd3;
 	localparam [2:0] R_FETCH_LO    = 3'd4;
 	localparam [2:0] R_FETCH_LO_HI = 3'd5;
+	localparam [2:0] R_WAIT_HI2    = 3'd6;
+	localparam [2:0] R_WAIT_LO2    = 3'd7;
 
 	reg [2:0] r_state;
 	reg r_valid;
@@ -339,6 +342,10 @@ module am_axi_regs #(
 			end
 			R_WAIT_HI: begin
 				r_reg_rd <= 1'b0;
+				r_state <= R_WAIT_HI2;
+			end
+			R_WAIT_HI2: begin
+				r_reg_rd <= 1'b0;
 				r_state <= R_FETCH_HI;
 			end
 			R_FETCH_HI: begin
@@ -348,6 +355,10 @@ module am_axi_regs #(
 			end
 			R_WAIT_LO: begin
 				r_reg_rd <= 1'b1;
+				r_state <= R_WAIT_LO2;
+			end
+			R_WAIT_LO2: begin
+				r_reg_rd <= 1'b0;
 				r_state <= R_FETCH_LO;
 			end
 			R_FETCH_LO: begin

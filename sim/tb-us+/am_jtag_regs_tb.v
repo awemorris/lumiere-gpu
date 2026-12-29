@@ -34,6 +34,16 @@ module am_jtag_regs_tb;
 	wire [31:0] reg_wdata;
 	wire [3:0] reg_wstrb;
 
+	/* Second instance: RD_LAT = 2 (UltraScale+ 2-cycle read latency). */
+	wire tck2, tdi2, tdo2, sel2, capture2, shift2, update2;
+	wire reg_wr2, reg_rd2;
+	wire [16:0] reg_waddr2, reg_raddr2;
+	wire [31:0] reg_wdata2;
+	wire [3:0] reg_wstrb2;
+	reg [31:0] reg_rdata2_d1 = 32'd0;
+	reg [31:0] reg_rdata2 = 32'd0;
+	reg [31:0] regfile2 [0:15];
+
 	integer errors = 0;
 	integer wr_count = 0;
 	integer rd_count = 0;
@@ -49,13 +59,36 @@ module am_jtag_regs_tb;
 		.TCK(tck), .TDI(tdi), .TMS(), .UPDATE(update), .TDO(tdo)
 	);
 
-	am_jtag_regs dut (
+	am_jtag_regs #(.RD_LAT(1)) dut (
 		.clk(clk), .rst_n(rst_n),
 		.tck(tck), .tdi(tdi), .tdo(tdo), .sel(sel), .capture(capture), .shift(shift),
 		.update(update),
 		.reg_wr(reg_wr), .reg_waddr(reg_waddr), .reg_wdata(reg_wdata), .reg_wstrb(reg_wstrb),
 		.reg_rd(reg_rd), .reg_raddr(reg_raddr), .reg_rdata(reg_rdata), .bus_busy(bus_busy)
 	);
+
+	BSCANE2 #(.JTAG_CHAIN(3), .TCK_HALF(20)) bscan2 (
+		.CAPTURE(capture2), .DRCK(), .RESET(), .RUNTEST(), .SEL(sel2), .SHIFT(shift2),
+		.TCK(tck2), .TDI(tdi2), .TMS(), .UPDATE(update2), .TDO(tdo2)
+	);
+
+	am_jtag_regs #(.RD_LAT(2)) dut2 (
+		.clk(clk), .rst_n(rst_n),
+		.tck(tck2), .tdi(tdi2), .tdo(tdo2), .sel(sel2), .capture(capture2), .shift(shift2),
+		.update(update2),
+		.reg_wr(reg_wr2), .reg_waddr(reg_waddr2), .reg_wdata(reg_wdata2), .reg_wstrb(reg_wstrb2),
+		.reg_rd(reg_rd2), .reg_raddr(reg_raddr2), .reg_rdata(reg_rdata2), .bus_busy(bus_busy)
+	);
+
+	always @(posedge clk) begin
+		if (reg_wr2)
+			regfile2[reg_waddr2[5:2]] <= reg_wdata2;
+		if (reg_rd2)
+			reg_rdata2_d1 <= regfile2[reg_raddr2[5:2]];
+		else
+			reg_rdata2_d1 <= 32'hDEADBEEF;
+		reg_rdata2 <= reg_rdata2_d1;
+	end
 
 	/* The bus side: a register file, read data the next cycle. */
 	always @(posedge clk) begin
@@ -99,6 +132,33 @@ module am_jtag_regs_tb;
 		end
 	endtask
 
+	task scan72_2;
+		input [7:0] cmd;
+		input [31:0] addr;
+		input [31:0] data;
+		output [71:0] got;
+		reg [127:0] o;
+		begin
+			bscan2.scan(72, {56'd0, data, addr, cmd}, o);
+			got = o[71:0];
+		end
+	endtask
+
+	task wait_done2;
+		output [71:0] got;
+		integer n;
+		begin
+			n = 0;
+			scan72_2(8'd3, 32'd0, 32'd0, got);
+			while (!got[0] && n < 50) begin
+				scan72_2(8'd3, 32'd0, 32'd0, got);
+				n = n + 1;
+			end
+			if (!got[0])
+				fail("dut2 status never done");
+		end
+	endtask
+
 	/* Status scans until done; the last captured word. */
 	task wait_done;
 		output [71:0] got;
@@ -119,9 +179,12 @@ module am_jtag_regs_tb;
 	integer w0, r0;
 
 	initial begin
-		for (k = 0; k < 16; k = k + 1)
+		for (k = 0; k < 16; k = k + 1) begin
 			regfile[k] = 32'h1000 + k;
+			regfile2[k] = 32'h2000 + k;
+		end
 		bscan.idle(4);
+		bscan2.idle(4);
 		repeat (5) @(posedge clk);
 		rst_n = 1'b1;
 
@@ -181,6 +244,20 @@ module am_jtag_regs_tb;
 			fail("dropped not cleared or read after busy");
 		if (errors == 0)
 			$display("PASS am_jtag_regs.busy");
+
+		/* RD_LAT = 2: A -> B -> A, LO+HI pair, read immediately after write */
+		scan72_2(8'd1, 32'h0000_0000, 32'hCAFE_0001, got); wait_done2(got);
+		scan72_2(8'd2, 32'h0000_0000, 32'd0, got); wait_done2(got);
+		if (got[71:40] !== 32'hCAFE_0001) fail("dut2 RAW A");
+		scan72_2(8'd1, 32'h0000_0004, 32'hBEEF_0002, got); wait_done2(got);
+		scan72_2(8'd2, 32'h0000_0004, 32'd0, got); wait_done2(got);
+		if (got[71:40] !== 32'hBEEF_0002) fail("dut2 RAW B");
+		scan72_2(8'd2, 32'h0000_0000, 32'd0, got); wait_done2(got);
+		if (got[71:40] !== 32'hCAFE_0001) fail("dut2 ABA A");
+		scan72_2(8'd2, 32'h0000_0004, 32'd0, got); wait_done2(got);
+		if (got[71:40] !== 32'hBEEF_0002) fail("dut2 ABA B");
+		if (errors == 0)
+			$display("PASS am_jtag_regs.rd_lat2");
 
 		if (errors == 0)
 			$display("PASS am_jtag_regs");

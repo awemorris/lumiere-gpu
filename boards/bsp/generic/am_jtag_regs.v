@@ -32,7 +32,9 @@
 `timescale 1ns / 1ps
 `default_nettype none
 
-module am_jtag_regs (
+module am_jtag_regs #(
+	parameter RD_LAT = 1	/* 1: reg_rdata next cycle (xilinx7); 2: reg_rdata 2 cycles later (US+) */
+) (
 	input wire clk,
 	input wire rst_n,
 	/* From BSCANE2 (tck domain) */
@@ -56,10 +58,11 @@ module am_jtag_regs (
 	localparam [7:0] CMD_WRITE = 8'd1;
 	localparam [7:0] CMD_READ = 8'd2;
 
-	localparam [1:0] S_IDLE = 2'd0;
-	localparam [1:0] S_WAIT_BUS = 2'd1;
-	localparam [1:0] S_READ_DATA = 2'd2;
-	localparam [1:0] S_DONE = 2'd3;
+	localparam [2:0] S_IDLE = 3'd0;
+	localparam [2:0] S_WAIT_BUS = 3'd1;
+	localparam [2:0] S_READ_DATA = 3'd2;
+	localparam [2:0] S_DONE = 3'd3;
+	localparam [2:0] S_READ_WAIT = 3'd4;
 
 	/* tck side (no reset: configuration values). */
 	reg [71:0] sr = 72'd0;
@@ -71,7 +74,7 @@ module am_jtag_regs (
 	wire ack_t;
 
 	/* clk side. */
-	reg [1:0] state;
+	reg [2:0] state;
 	reg req_seen;
 	reg ack_g;
 	reg [31:0] rdata_g;
@@ -130,7 +133,9 @@ module am_jtag_regs (
 				end
 			S_WAIT_BUS:
 				if (go)
-					state <= is_read_t ? S_READ_DATA : S_DONE;
+					state <= is_read_t ? ((RD_LAT > 1) ? S_READ_WAIT : S_READ_DATA) : S_DONE;
+			S_READ_WAIT:
+				state <= S_READ_DATA;
 			S_READ_DATA: begin
 				rdata_g <= reg_rdata;
 				state <= S_DONE;

@@ -105,8 +105,9 @@ module am_axi_regs_tb;
 	end
 
 	/* The target: 16 registers at 0x10000 + 4 * n, 0 elsewhere; counts
-	 * the reads and writes it sees. */
+	 * the reads and writes it sees (2-cycle read latency: reg_rd -> +2 cycles). */
 	reg [31:0] r [0:15];
+	reg [31:0] reg_rdata_d1;
 	integer nwr = 0;
 	integer nrd = 0;
 	integer i;
@@ -124,10 +125,11 @@ module am_axi_regs_tb;
 		end
 		if (reg_rd) begin
 			nrd = nrd + 1;
-			reg_rdata <= hit_r ? r[reg_raddr[5:2]] : 32'd0;
+			reg_rdata_d1 <= hit_r ? r[reg_raddr[5:2]] : 32'd0;
 		end else begin
-			reg_rdata <= 32'hDEADBEEF;	/* only valid after reg_rd */
+			reg_rdata_d1 <= 32'hDEADBEEF;	/* only 2 cycles after reg_rd counts */
 		end
+		reg_rdata <= reg_rdata_d1;
 	end
 
 	`include "axi_host.vh"
@@ -179,9 +181,11 @@ module am_axi_regs_tb;
 		expect(32'h10008, 32'h22BB00DD);
 		expect(32'h00008, 32'd0);
 
-		/* 64-bit access: writes r[0] and r[1] in 2 cycles, reads back 64 bits. */
+		/* 64-bit access: writes r[0] and r[1] in 2 cycles, reads back 64 bits (A -> B -> A). */
 		host_write64(32'h10000, 64'hFEDCBA98_76543210);
 		expect64(32'h10000, 64'hFEDCBA98_76543210);
+		expect(32'h10000, 32'h76543210);
+		expect(32'h10004, 32'hFEDCBA98);
 		expect(32'h10000, 32'h76543210);
 		expect(32'h10004, 32'hFEDCBA98);
 
