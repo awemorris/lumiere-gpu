@@ -205,6 +205,8 @@ ikvf_ghci_remove_common(
 
 	/* Pins modules and leaves MMIO/device state intact for lingering holders. */
 	ikvf_driver_keep(gdev->dev, "device removed while sessions or DMA memory remained live");
+	ikvf_pmem_abandon();
+	ikvf_node_revoke();
 }
 
 /*
@@ -323,6 +325,8 @@ glue_teardown_post_attach(
 
 	/* Pins modules when physical memory could not be reclaimed on failure. */
 	ikvf_driver_keep(gdev->dev, "probe failure left DMA memory live");
+	ikvf_pmem_abandon();
+	ikvf_node_revoke();
 }
 
 /* Bridge bus_ops callback acquiring the platform or PCI interrupt. */

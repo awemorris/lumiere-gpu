@@ -290,6 +290,41 @@ ikvf_driver_put(void)
 }
 
 /*
+ * Acquires one module reference on the active device's backend module and
+ * returns that module pointer, or NULL if no device is attached, the device
+ * has been withdrawn, or the owner module is unloading.
+ */
+struct module *
+ikvf_driver_get_owner(void)
+{
+	struct module *owner;
+	unsigned long flags;
+	bool acquired;
+
+	/* Attempts to take a module reference while attached and not withdrawn. */
+	spin_lock_irqsave(&ikvf_driver_lock, flags);
+
+	owner = NULL;
+	acquired = false;
+	if (ikvf_active_dev != NULL &&
+	    !ikvf_active_withdrawn &&
+	    ikvf_active_owner != NULL) {
+		acquired = try_module_get(ikvf_active_owner);
+		if (acquired)
+			owner = ikvf_active_owner;
+	}
+
+	spin_unlock_irqrestore(&ikvf_driver_lock, flags);
+
+	/* Reports absence when no active owner reference could be taken. */
+	if (owner == NULL)
+		return NULL;
+
+	/* Succeeded: caller owns one module reference on the returned module. */
+	return owner;
+}
+
+/*
  * Records entry into a kernel thread whose entry function lives outside
  * ikvf.ko so backend unload can wait until all such threads return.
  */
