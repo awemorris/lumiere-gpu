@@ -1428,6 +1428,23 @@ fw_cmd_set_scissor_packet(
 }
 
 /*
+ * A query has one result slot for each view of the widest multiview pass it
+ * covers, drawn in or not.  Called when the pass or the query begins.
+ */
+static void
+ghci_query_note_views(void)
+{
+	uint32_t mask, count = 0u;
+
+	for (mask = bound_rp_view_mask; mask != 0u; mask &= mask - 1u)
+		count++;
+	if (count > query_mv_count)
+		query_mv_count = count;
+	if (count != 0u)
+		query_mv_used = 1u;
+}
+
+/*
  * With an occlusion query active each view is drawn alone and its count added
  * to the view's sum, then cleared.  Outside of these draws the counter thus
  * holds only what passes without multiview counted; it goes to the first sum,
@@ -1496,7 +1513,6 @@ ghci_emit_draw_op_mv(
 			if (err != 0)
 				return FW_VK_ERROR_DEVICE_LOST;
 			query_mv_accum[k] += val;
-			query_mv_used = 1u;
 		} else {
 			if (is_mesh)
 				fw_emit_op(GHCI_OP_DISPATCH, 1u, mesh_grid, 3u);
@@ -1505,8 +1521,6 @@ ghci_emit_draw_op_mv(
 		}
 		k++;
 	}
-	if (query_active != 0u && k > query_mv_count)
-		query_mv_count = k;
 	return 0;
 }
 
@@ -3902,6 +3916,8 @@ fw_cmd_begin_render_pass_packet(
 		}
 	}
 	in_render_pass = 1u;
+	if (query_active != 0u)
+		ghci_query_note_views();
 	(void)fw_emit_end();
 }
 
@@ -5716,6 +5732,8 @@ fw_cmd_begin_query_packet(
 	query_mv_used = 0u;
 	query_mv_count = 0u;
 	memset(query_mv_accum, 0, sizeof(query_mv_accum));
+	if (in_render_pass != 0u)
+		ghci_query_note_views();
 	fw_emit_begin_hw(command->tag);
 	fw_emit_op(GHCI_OP_QUERY, 1u, &zero, 1u);
 	bound_rop_ctrl |= 1u;
