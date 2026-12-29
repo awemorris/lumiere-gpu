@@ -496,6 +496,38 @@ module atg_tu_spec_tb;
 		end
 	endtask
 
+	/* A texel buffer of more than 2^32 bytes faults; exactly 2^32 does not.
+	 * {height, width} is the count: 1, 2, 4, 8 and 16-byte elements. */
+	task tbuf_size(input [7:0] fmt, input [31:0] count, input bad);
+		integer before;
+		begin
+			start_case(1);
+			set_tex(0, mk_tex(fmt, count[15:0], count[31:16], 16'd1, 8'd0, 16'h0040, SWZ_ID));
+			before = faults;
+			send(8'h03, 16'd0, 16'd0, quad(F_0, F_0, F_0, F_0, F_0), 16'd1);
+			drain;
+			if (faults - before != bad) begin
+				errs = errs + 1;
+				$display("FAIL atg_tu_spec tbuf size fmt %h count %h: faults %0d, expected %0d",
+				         fmt, count, faults - before, bad);
+			end
+		end
+	endtask
+
+	task case_tbuf_size;
+		begin
+			tbuf_size(8'h10, 32'hFFFFFFFF, 1'b0);
+			tbuf_size(8'h18, 32'h80000000, 1'b0);
+			tbuf_size(8'h18, 32'h80000001, 1'b1);
+			tbuf_size(8'h52, 32'h40000000, 1'b0);
+			tbuf_size(8'h52, 32'h40000001, 1'b1);
+			tbuf_size(8'h5A, 32'h20000000, 1'b0);
+			tbuf_size(8'h5A, 32'h20000001, 1'b1);
+			tbuf_size(8'h6A, 32'h10000000, 1'b0);
+			tbuf_size(8'h6A, 32'h10000001, 1'b1);
+		end
+	endtask
+
 	initial begin
 		case_border_index;
 		case_1d_ignores_v;
@@ -506,6 +538,7 @@ module atg_tu_spec_tb;
 		case_gather_border_missing;
 		case_cube_array;
 		case_3d_slice_pitch;
+		case_tbuf_size;
 		if (errs == 0)
 			$display("PASS atg_tu_spec");
 		$finish;

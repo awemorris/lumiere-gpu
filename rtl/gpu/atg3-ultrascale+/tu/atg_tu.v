@@ -590,6 +590,7 @@ module atg_tu #(
 	reg        dt_mip_r64_co_r, dt_mip_r64_co_r2, dt_mip_acc_gt_4g_r;
 	reg [15:0] dt_h_eff_r;
 	reg        dt_fmt_ok_r, dt_fmt_utb_ok_r, dt_fmt_is_blk_r;
+	reg [4:0]  dt_fmt_bytes_r;	/* one-hot: 1, 2, 4, 8 or 16 */
 
 	wire [3:0]  dt_mip_idx_w, dt_mip_idx_p1_w;
 	wire [15:0] dt_mip_w_w, dt_mip_h_w, dt_mip_d_w;
@@ -1173,6 +1174,7 @@ module atg_tu #(
 `endif
 			dt_fmt_ok_r       <= 1'b0;
 			dt_fmt_utb_ok_r   <= 1'b0;
+			dt_fmt_bytes_r    <= 5'd0;
 			dt_fmt_is_blk_r   <= 1'b0;
 		end else if (sess_abort) begin
 			dt_fault      <= 1'b0;
@@ -1432,6 +1434,7 @@ module atg_tu #(
 					dt_fmt_ok_r     <= dt_fmt_inf_w[0] && dt_fmt_ffilt_ok_w && dt_fmt_tiled_ok_w &&
 					                   (dt_rsp_raw_w[208] ? dt_fmt_feat_w[0] : dt_fmt_feat_w[9]);
 					dt_fmt_utb_ok_r <= dt_fmt_feat_w[18];
+					dt_fmt_bytes_r  <= dt_fmt_inf_w[5:1];
 					dt_fmt_is_blk_r <= dt_fmt_inf_w[14];
 					dt_st           <= DT_TEX_CHK;
 				end
@@ -1440,6 +1443,7 @@ module atg_tu #(
 				reg [255:0] raw_v;
 				reg bad_sc, bad_ext, bad_depth, bad_fmt, is_blk_v, is_ycc_v, is_tbuf_v, is_row64_v;
 				reg bad_tbuf, bad_row64, bad_ycc, bad_align, bad_swz;
+				reg tbuf_big, cnt_lo_nz;
 				raw_v = dt_tex_raw;
 				is_blk_v   = dt_fmt_is_blk_r;
 				is_ycc_v   = (raw_v[119:112] >= 8'hD0) && (raw_v[119:112] <= 8'hD5);
@@ -1472,8 +1476,15 @@ module atg_tu #(
 					else
 						bad_depth = (ENABLE_ARRAY == 0) || (raw_v[111:96] == 16'd0) || (raw_v[111:96] > 16'd2048);
 				end
-				bad_tbuf = is_tbuf_v && (
-					(ENABLE_TEXEL_BUFFER == 0) || !dt_fmt_utb_ok_r ||
+				/* A texel buffer of more than 2^32 bytes: its count
+				 * against 2^32 / the element size. */
+				cnt_lo_nz = |raw_v[91:64];
+				tbuf_big  = (dt_fmt_bytes_r[1] && raw_v[95] && (|raw_v[94:92] || cnt_lo_nz)) ||
+				            (dt_fmt_bytes_r[2] && (raw_v[95] || (raw_v[94] && (|raw_v[93:92] || cnt_lo_nz)))) ||
+				            (dt_fmt_bytes_r[3] && (|raw_v[95:94] || (raw_v[93] && (raw_v[92] || cnt_lo_nz)))) ||
+				            (dt_fmt_bytes_r[4] && (|raw_v[95:93] || (raw_v[92] && cnt_lo_nz)));
+				            bad_tbuf = is_tbuf_v && (
+					(ENABLE_TEXEL_BUFFER == 0) || !dt_fmt_utb_ok_r || tbuf_big ||
 					(raw_v[3:0] != 4'd0) || (raw_v[207:200] != 8'd0) ||
 					(raw_v[127:120] != 8'd1) || (raw_v[199:192] != 8'd1) ||
 					(raw_v[111:96] != 16'd1) || raw_v[208] || raw_v[210] ||
