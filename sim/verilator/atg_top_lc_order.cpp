@@ -229,9 +229,10 @@ static void tick()
 	                  (rp->atg_top__DOT__g_su_legacy_xbar__DOT__g_su__BRA__0__KET____DOT__su__DOT__sch_wc_op == 1);
 	uint8_t su0_wc_w = rp->atg_top__DOT__g_su_legacy_xbar__DOT__g_su__BRA__0__KET____DOT__su__DOT__sch_wc_warp;
 	uint8_t su0_wc_stg = rp->atg_top__DOT__g_su_legacy_xbar__DOT__g_su__BRA__0__KET____DOT__su__DOT__warp_stage[su0_wc_w & 1u];
-	bool vf_busy_cp = rp->atg_top__DOT__vf_busy_r || (rp->atg_top__DOT__vf_kick_hold != 0);
-	bool rx_busy_cp = rp->atg_top__DOT__rx_busy_r || (rp->atg_top__DOT__rx_kick_hold != 0);
-	bool su_busy_cp = rp->atg_top__DOT__su_busy_r || (rp->atg_top__DOT__su_kick_hold != 0);
+	/* The bits the CP's sequencer waits on (bit 0 the BLT, then VF, RX, ROP, TU, SU). */
+	bool vf_busy_cp = (rp->atg_top__DOT__cp__DOT__seq_busy_r & (1u << 1)) != 0;
+	bool rx_busy_cp = (rp->atg_top__DOT__cp__DOT__seq_busy_r & (1u << 2)) != 0;
+	bool su_busy_cp = (rp->atg_top__DOT__cp__DOT__seq_busy_r & (1u << 5)) != 0;
 
 	if (rst_hi && (pend_draw > 0 || pend_prim > 0 || pend_vtx_w > 0 || pend_frag_w > 0 || pend_cs_w > 0)) {
 		busy_chk_cycs++;

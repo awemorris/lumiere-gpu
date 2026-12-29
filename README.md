@@ -454,7 +454,7 @@ make oxc           # Run openXC7 (Yosys + nextpnr) open-source FPGA flow
 | ATG2 | XCKU5P (`xcku5p-ffvb676-2-i`) | [`config/gfx-fpga-xcku5p.mk`](https://github.com/awemorris/lumiere-gpu/blob/d37afdb20619a40800c730880f4032d60ffe096a/config/gfx-fpga-xcku5p.mk) | 400 MHz | 127,956 (58.98%) | Routed, WNS +0.020 ns |
 | ATG3 | KC705 (`xc7k325tffg900-2`) | [`config/gfx-fpga-kc705.mk`](https://github.com/awemorris/lumiere-gpu/blob/3ee11fdc91ace5c90a1ce5fc9a02c66ba03a05f6/config/gfx-fpga-kc705.mk) | 200 MHz | 155,959 (76.53%) | Routed, WNS +0.043 ns |
 | ATG3 | XCKU5P (`xcku5p-ffvb676-2-i`) | | 300 MHz | | On the board: see [Releases for the Board](#releases-for-the-board) |
-| ATG3 | XCKU5P (`xcku5p-ffvb676-2-i`) | — | 400 MHz (target) | — | Timing closure in progress |
+| ATG3 | XCKU5P (`xcku5p-ffvb676-2-i`) | [`config/atg3-gfx-vk13-fpga-xcku5p.mk`](https://github.com/awemorris/lumiere-gpu/blob/atg3-vk13-xcku5p-400mhz/config/atg3-gfx-vk13-fpga-xcku5p.mk) | 400 MHz | 107,092 (49.36%) | GPU core routed out of context, WNS +0.016 ns, no failing endpoint: tag [`atg3-vk13-xcku5p-400mhz`](https://github.com/awemorris/lumiere-gpu/tree/atg3-vk13-xcku5p-400mhz) |
 
 ---
 

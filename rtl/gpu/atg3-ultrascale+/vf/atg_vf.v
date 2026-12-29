@@ -287,7 +287,8 @@ module atg_vf #(
 	 */
 	reg          r_rsp_valid, r_ix_rsp_valid, r_fx_rsp_valid;
 	reg [7:0] r_ix_rsp_tag, r_fx_rsp_tag;
-	reg [LB-1:0] r_rsp_rdata;
+	/* Kept as the VF's own register: not merged with an equal one of another block. */
+	(* equivalent_register_removal = "no", keep = "true" *) reg [LB-1:0] r_rsp_rdata;
 
 	always @(posedge clk or posedge rst_sync) begin
 		if (rst_sync) begin
