@@ -9,6 +9,7 @@ the kernel themselves and need no desktop; any Vulkan driver that offers
 | Demo | What it shows |
 | :--- | :--- |
 | [`cube/`](cube/) | A turning cube with the digits 1 to 6 on its faces |
+| [`aurora/`](aurora/) | An animated character that idles, walks, runs, jumps, waves and dances while it slowly turns |
 
 ## Requirements
 
@@ -26,6 +27,8 @@ build.  `make shaders` rebuilds it with `glslangValidator` and `spirv-val`.
 make -C demo/cube           # build into build/demo/cube/
 make -C demo/cube run       # show it full screen; Ctrl+C ends it
 make -C demo/cube check     # draw a few frames offscreen and check the picture
+
+make -C demo/aurora run     # the same targets for the model demo
 ```
 
 ## Options
@@ -41,6 +44,8 @@ make -C demo/cube check     # draw a few frames offscreen and check the picture
 | `--time=S` | Draw every offscreen frame at S seconds |
 | `--list` | List the GPUs, displays and modes |
 | `--help` | Show the usage |
+| `--model=DIR` | aurora: another model directory (default `demo/aurora/model`) |
+| `--clip=NAME` | aurora: repeat one clip (Idle, Walk, Run, Jump, Wave, Dance, Twirl or Cheer) |
 
 While showing, a demo prints its frame rate once a second.
 
@@ -49,3 +54,7 @@ While showing, a demo prints its frame rate once a second.
 `common/` holds what the demos share: the display selection and swapchain
 (`display.c`) and the device, render target and frame loop (`app.c`).  Each
 demo's directory holds its own drawing, shaders and Makefile.
+
+`aurora/model/` holds the character as a text model, its skeleton and clips,
+and its texture, under the zlib license in `aurora/model/LICENSE`.  `aurora`
+draws every material unlit, as this model asks.
