@@ -1,7 +1,8 @@
 # Lumiere GPU Vendor Driver for Linux (IKVF and GHCI)
 
-This directory builds two out-of-tree Linux kernel modules from an unmodified
-mechanical mirror of the zedBSD GPU subsystem:
+This directory builds two out-of-tree Linux kernel modules from a mechanical
+mirror of the zedBSD GPU subsystem with Linux-specific patches applied
+mechanically from `patches/`:
 
 - `ikvf.ko`: the GPU core framework, display helpers, SPIR-V compiler,
   Vulkan wire codec, Linux kapi shim (`shim/`), and built-in self-test suite.
@@ -9,10 +10,14 @@ mechanical mirror of the zedBSD GPU subsystem:
 
 ## Directory Layout
 
-- `zed/`: read-only mechanical mirror of upstream zedBSD sources, tracked by
-  `zed/FILES` and `zed/MANIFEST`. Do not edit files under `zed/` by hand.
-- `tools/zed-sync.py`: synchronizes `zed/` from upstream git objects and
-  verifies file integrity, `#include` closure, and kapi compatibility.
+- `zed/`: read-only mechanical mirror of upstream zedBSD sources (with
+  `patches/` applied by `tools/zed-sync.py`), tracked by `zed/FILES` and
+  `zed/MANIFEST`. Do not edit files under `zed/` by hand.
+- `patches/`: Linux-specific patches applied mechanically to the mirror by
+  `tools/zed-sync.py` in numerical order (`NNNN-<name>.patch`).
+- `tools/zed-sync.py`: synchronizes `zed/` from upstream git objects, applies
+  `patches/` strictly without fuzz, and verifies file integrity, `#include`
+  closure, kapi compatibility, and patch host tests.
 - `compat/`: minimal freestanding C headers (`stdint.h`, `stddef.h`,
   `stdbool.h`, `limits.h`, `stdarg.h`, `errno.h`, `sys/ioctl.h`) used by the
   mirrored sources without pulling in Linux kernel type headers.
@@ -22,8 +27,9 @@ mechanical mirror of the zedBSD GPU subsystem:
   (`shim/ikvf-abi.h`), symbol exports, and `ikvf.ko` module entry point.
 - `ghci/`: bridge and Linux module entry point for `ikvf_ghci.ko`.
 - `tests/`: kernel self-test (`selftest.c`), header compatibility checker
-  (`kapi-check/`), symbol audit (`check-symbols.py`), and QEMU runner
-  (`qemu/`).
+  (`kapi-check/`), sync tool test suite (`zed-sync/`), patched `gpu_mmap` host
+  and mutation tests (`mmap-admission/`), symbol audit (`check-symbols.py`),
+  and QEMU runner (`qemu/`).
 
 ## Two-World Compilation Model
 
@@ -75,41 +81,92 @@ make -j4 -C /path/to/kernel-build M=$(pwd) W=1 ARCH=riscv CROSS_COMPILE=riscv64-
 ## Updating and Checking the Mirror
 
 Never edit files under `zed/` manually; Kbuild runs `tools/zed-sync.py --check`
-before compiling mirrored objects and fails on any mismatch.
+before compiling mirrored objects and fails on any mismatch in `zed/`,
+`zed/MANIFEST`, or `patches/`.
 
 Update the mirror from a local zedBSD git checkout (reading from git objects
-only, never the working tree):
+only, never the working tree), apply `patches/` in a temporary directory,
+atomically update `zed/`, and run `tests/mmap-admission/run.sh`:
 
 ```sh
-/usr/bin/python3 tools/zed-sync.py --from /path/to/zedBSD --commit <sha>
+/usr/bin/python3 -I tools/zed-sync.py --from /path/to/zedBSD --commit <sha>
 ```
 
-Verify local mirror integrity without an upstream checkout:
+Verify local mirror and patch integrity without an upstream checkout:
 
 ```sh
-/usr/bin/python3 tools/zed-sync.py --check
+/usr/bin/python3 -I tools/zed-sync.py --check
 ```
 
-Verify against upstream git objects and run the `kapi/` header compatibility
-check (`tests/kapi-check/`):
+Verify against upstream git objects (checking pre-patch upstream digests,
+re-applying `patches/` in a temporary directory, and running both
+`tests/kapi-check/` and `tests/mmap-admission/run.sh`):
 
 ```sh
-/usr/bin/python3 tools/zed-sync.py --check --from /path/to/zedBSD
+/usr/bin/python3 -I tools/zed-sync.py --check --from /path/to/zedBSD
 ```
 
 Verify `#include` closure across `kapi/`, `compat/`, and `zed/`:
 
 ```sh
-/usr/bin/python3 tools/zed-sync.py --deps
+/usr/bin/python3 -I tools/zed-sync.py --deps
 ```
 
-List mirrored files that differ from upstream `main`:
+List mirrored files whose pre-patch upstream contents differ from upstream
+`main`:
 
 ```sh
-/usr/bin/python3 tools/zed-sync.py --behind --from /path/to/zedBSD
+/usr/bin/python3 -I tools/zed-sync.py --behind --from /path/to/zedBSD
 ```
 
+## Patches applied to the mirror
+
+Linux-only adjustments that do not apply to upstream zedBSD live under
+`patches/` as `NNNN-<name>.patch` files and are applied mechanically by
+`tools/zed-sync.py` in numerical order. Never edit files under `zed/` by hand.
+
+During synchronization, `tools/zed-sync.py` extracts every file listed in
+`zed/FILES` from upstream git objects into a temporary directory, applies each
+patch strictly without fuzz (`git apply` with whitespace and CRLF overrides),
+verifies that every declared target file changed, no undeclared file changed,
+no files were added, removed, renamed, or chmodded, and reverse application
+restores the exact pre-patch bytes, then atomically replaces only changed
+files in `zed/` (writing `zed/MANIFEST` last) and runs
+`tests/mmap-admission/run.sh`. `zed/MANIFEST` records the post-patch SHA-256
+of every mirrored file, an `upstream` pre-patch SHA-256 for each patched file,
+and a `patch` SHA-256 for each file under `patches/`.
+
+Current patches:
+
+- `patches/0001-gpu-mmap-without-session-admission.patch`
+  (`zed/src/drivers/gpu/gpu.c`): validates device/session health under
+  `gpu_registry_lock`, looks up the mapping token and increments
+  `mapping_count` under `session->table_lock`, publishes mapping tokens under
+  `session->table_lock` in `gpu_map_ioctl`, and rechecks `mapping_count` under
+  `session->table_lock` in `gpu_destroy_ioctl` before unlinking. Linux holds
+  `mmap_lock` for write when calling driver `mmap` while user copies inside
+  ioctls fault on `mmap_lock` for read, so waiting on session admission in
+  `gpu_mmap` would deadlock with a concurrent ioctl; upstream zedBSD calls
+  driver `mmap` before locking the address space, so this change is needed on
+  Linux only.
+
+Maintenance policy:
+
+- If upstream changes cause a patch to stop applying, synchronization fails
+  immediately instead of skipping or fuzz-applying; regenerate the patch
+  against the new upstream commit and re-run synchronization and its host
+  tests.
+- Changes that are also needed in zedBSD do not belong in `patches/`; fix
+  upstream zedBSD first and then synchronize the mirror.
+
 ## Testing
+
+Run the host test suites for the mirror sync tool and patched `gpu_mmap` path:
+
+```sh
+make test
+make test-mmap-admission-mutations
+```
 
 Load `ikvf.ko` with `selftest=1` to run the built-in self-test suite on load
 (load fails with `-EIO` if any item fails). Pass `selftest=2` only when

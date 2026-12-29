@@ -102,8 +102,10 @@ f364a6efcf49a97eb45e1597b82acccdfd5aa1519e9c42d60506873cf2249a53  src/drivers/gp
 c9e4870232c66aad1b1c7998bcabcb7b1993e9094d633b92ffd646fdf7f3854b  src/drivers/gpu/gpu-display-flags.h
 f672f639087c0328c009aa337d1ecaee6ef927067d285eb43d73872e3a10778a  src/drivers/gpu/gpu-fence.c
 4be6644d0f391c3b5ac6e91054993192dcaefdfc7f7286765eafb537bc818766  src/drivers/gpu/gpu-image-check.h
-2ba61264eddae46d891c4f55e9a378d62e1ec9de15f6bb370e6691ebd1066536  src/drivers/gpu/gpu.c
+c8f5a830491d4cf10c9cc9305ccc176a935ccf46ab4780f286b9542d77393401  src/drivers/gpu/gpu.c
 44e18f80d0b3ffd88997d05b5877a24c7476856f66fa6fc5d8324d82cdca6aad  src/drivers/gpu/i915/vk/vk-codec.c
 2521f93fef302bee0e9004fd001d286a1ec6c76314d875493dbd0d47609088c7  src/drivers/gpu/i915/vk/vk-codec.h
 14b41228ba599f046a9017a127c17c847f5032ac05773f3f8199102fa7a94bb7  src/drivers/gpu/i915/vk/vk-codec.inc
 5a289d709db95671490ba18258978e32e8d5b180304d81598f05cce66ec8b20c  src/drivers/gpu/i915/vk/vk-internal.h
+upstream 2ba61264eddae46d891c4f55e9a378d62e1ec9de15f6bb370e6691ebd1066536  src/drivers/gpu/gpu.c
+patch 683cec45734f5b2a5dde9343e0c97b232a6f3b0f2f97584c39cba3c8971feca4  patches/0001-gpu-mmap-without-session-admission.patch
