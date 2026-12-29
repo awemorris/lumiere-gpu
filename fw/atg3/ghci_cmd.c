@@ -1427,6 +1427,12 @@ fw_cmd_set_scissor_packet(
 	(void)fw_emit_end();
 }
 
+/*
+ * With an occlusion query active each view is drawn alone and its count added
+ * to the view's sum, then cleared.  Outside of these draws the counter thus
+ * holds only what passes without multiview counted; it goes to the first sum,
+ * with the next view or at CMD_END_QUERY.
+ */
 static int
 ghci_emit_draw_op_mv(
 	uint32_t tag,
@@ -1449,7 +1455,6 @@ ghci_emit_draw_op_mv(
 			continue;
 		fw_emit_set(GHCI_S_VIEW_IDX, (v & 0x1Fu) | (1u << 8) | ((bound_rp_layers & 0xFFFu) << 9));
 		if (query_active != 0u) {
-			uint32_t zero = 0u;
 			uint32_t avail = (query_flags >> 1) & 1u;
 			uint64_t slot_va = query_pool_va + (uint64_t)(query_idx + k) * (avail ? 16ull : 8ull);
 			uint64_t pa = slot_va;
@@ -1468,7 +1473,6 @@ ghci_emit_draw_op_mv(
 					return -102;
 				}
 			}
-			fw_emit_op(GHCI_OP_QUERY, 1u, &zero, 1u);
 			if (is_mesh)
 				fw_emit_op(GHCI_OP_DISPATCH, 1u, mesh_grid, 3u);
 			else
@@ -1478,10 +1482,10 @@ ghci_emit_draw_op_mv(
 				uint32_t addr2[2];
 				addr2[0] = (uint32_t)pa;
 				addr2[1] = (uint32_t)(pa >> 32);
-				fw_emit_op(GHCI_OP_QUERY, 0u, addr2, 2u);
+				fw_emit_op(GHCI_OP_QUERY, 2u, addr2, 2u);
 			} else {
 				uint32_t addr32 = (uint32_t)pa;
-				fw_emit_op(GHCI_OP_QUERY, 0u, &addr32, 1u);
+				fw_emit_op(GHCI_OP_QUERY, 2u, &addr32, 1u);
 			}
 			(void)fw_emit_end();
 			(void)fw_wait_units();
@@ -4069,6 +4073,29 @@ ghci_f32_ord(uint32_t f)
 	return (f & 0x80000000u) ? ~f : (f | 0x80000000u);
 }
 
+static int
+ghci_f32_is_nan(uint32_t f)
+{
+	return (f & 0x7FFFFFFFu) > 0x7F800000u;
+}
+
+/*
+ * Whether depth sample f takes the place of best in a Min (max == 0) or Max
+ * resolve.  A NaN is ignored: it stays only when all samples are NaN.
+ */
+static int
+ghci_f32_depth_takes(
+	uint32_t f,
+	uint32_t best,
+	int max)
+{
+	if (ghci_f32_is_nan(f))
+		return 0;
+	if (ghci_f32_is_nan(best))
+		return 1;
+	return max ? (ghci_f32_ord(f) > ghci_f32_ord(best)) : (ghci_f32_ord(f) < ghci_f32_ord(best));
+}
+
 static uint32_t
 ghci_f32_div_n(uint32_t f, uint32_t n)
 {
@@ -4168,8 +4195,8 @@ ghci_sw_resolve(
 					for (i = 1u; i < n_samples; i++) {
 						uint32_t vi;
 						memcpy(&vi, &sbuf[i * tb], 4u);
-						if ((mode == 1u && ghci_f32_ord(vi) < ghci_f32_ord(v0)) ||
-						    (mode == 2u && ghci_f32_ord(vi) > ghci_f32_ord(v0)))
+						if ((mode == 1u && ghci_f32_depth_takes(vi, v0, 0)) ||
+						    (mode == 2u && ghci_f32_depth_takes(vi, v0, 1)))
 							v0 = vi;
 					}
 					memcpy(out, &v0, 4u);
@@ -4322,8 +4349,8 @@ ghci_sw_ds_resolve(
 					for (i = 1u; i < n_samples; i++) {
 						uint32_t di;
 						memcpy(&di, &sbuf[i * tb], 4u);
-						if ((dm == GHCI_DS_RESOLVE_MIN && ghci_f32_ord(di) < ghci_f32_ord(d0)) ||
-						    (dm == GHCI_DS_RESOLVE_MAX && ghci_f32_ord(di) > ghci_f32_ord(d0)))
+						if ((dm == GHCI_DS_RESOLVE_MIN && ghci_f32_depth_takes(di, d0, 0)) ||
+						    (dm == GHCI_DS_RESOLVE_MAX && ghci_f32_depth_takes(di, d0, 1)))
 							d0 = di;
 					}
 					memcpy(dst_cur, &d0, 4u);
@@ -5197,6 +5224,7 @@ fw_cmd_resolve_image_packet(
 		return;
 	}
 	if (in_render_pass != 0u || !f_ok || fd.is_blk || ghci_va_oob(src_va) || ghci_va_oob(dst_va) ||
+	    (fd.is_ycbcr && (ghci_ext_cap_feature2() & GHCI_CAP2_SAMPLER_YCBCR) == 0u) ||
 	    (params >> 12) != 0u || (samples != 1u && samples != 2u) ||
 	    (mode == 0u && f_ok && (fd.is_ds || fd.is_int)) ||
 	    (extent & 0xFFFFu) == 0u || (extent >> 16) == 0u) {
@@ -5709,6 +5737,7 @@ fw_cmd_end_query_packet(
 	uint64_t slot_va = pool_va + (uint64_t)q_idx * (avail ? 16ull : 8ull);
 	uint64_t pa = slot_va;
 	uint64_t pa_avail = slot_va + 8ull;
+	uint32_t dflags = 0u;
 	uint32_t dflags_avail = 0u;
 	uint32_t addr32;
 
@@ -5731,33 +5760,8 @@ fw_cmd_end_query_packet(
 		return;
 	}
 	query_active = 0u;
-	if (query_mv_used != 0u) {
-		uint32_t k;
-		uint64_t one = 1ull;
-		fw_emit_begin_hw(command->tag);
-		bound_rop_ctrl &= ~1u;
-		fw_emit_set(GHCI_S_ROP_CTRL, bound_rop_ctrl);
-		(void)fw_emit_end();
-		(void)fw_wait_units();
-		for (k = 0u; k < query_mv_count; k++) {
-			uint64_t sva = pool_va + (uint64_t)(q_idx + k) * (avail ? 16ull : 8ull);
-			int err = ghci_sw_copy_va(sva, &query_mv_accum[k], 8u, 1);
-			if (err != 0) {
-				command->status = err;
-				return;
-			}
-			if (avail != 0u) {
-				err = ghci_sw_copy_va(sva + 8ull, &one, 8u, 1);
-				if (err != 0) {
-					command->status = err;
-					return;
-				}
-			}
-		}
-		return;
-	}
 	if (fw_mmu_walker_present()) {
-		int tr = fw_mmu_translate_ex(bound_session_id, slot_va, 1, &pa, NULL);
+		int tr = fw_mmu_translate_ex(bound_session_id, slot_va, 1, &pa, &dflags);
 		if (tr != 0) {
 			ghci_fault_va_set(slot_va);
 			command->aux = 1;
@@ -5797,6 +5801,39 @@ fw_cmd_end_query_packet(
 		bound_rop_ctrl &= ~1u;
 		fw_emit_set(GHCI_S_ROP_CTRL, bound_rop_ctrl);
 		(void)fw_emit_end();
+	}
+	if (query_mv_used != 0u) {
+		uint32_t k, old_mode;
+		uint64_t val = 0ull;
+		uint64_t one = 1ull;
+		int err;
+
+		/* The counter is now in the first slot; see ghci_emit_draw_op_mv(). */
+		(void)fw_wait_units();
+		old_mode = fw_dma_mode(dflags);
+		err = fw_copy_in64(pa, &val, sizeof(val));
+		(void)fw_dma_mode(old_mode);
+		if (err != 0) {
+			command->status = FW_VK_ERROR_DEVICE_LOST;
+			return;
+		}
+		query_mv_accum[0] += val;
+		for (k = 0u; k < query_mv_count; k++) {
+			uint64_t sva = pool_va + (uint64_t)(q_idx + k) * (avail ? 16ull : 8ull);
+			err = ghci_sw_copy_va(sva, &query_mv_accum[k], 8u, 1);
+			if (err != 0) {
+				command->status = err;
+				return;
+			}
+			if (avail != 0u) {
+				err = ghci_sw_copy_va(sva + 8ull, &one, 8u, 1);
+				if (err != 0) {
+					command->status = err;
+					return;
+				}
+			}
+		}
+		return;
 	}
 	if (avail != 0u) {
 		(void)fw_wait_units();
