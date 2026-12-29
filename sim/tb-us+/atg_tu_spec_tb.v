@@ -403,11 +403,31 @@ module atg_tu_spec_tb;
 		end
 	endtask
 
+	/* border_color_idx is checked only with the custom border color. */
+	task case_border_idx_unused;
+		begin
+			start_case(16);
+			set_tex(0, mk_tex(8'h20, 16'd2, 16'd2, 16'd1, 8'd1, 16'd0, SWZ_ID));
+			/* transparent black, index 16 */
+			set_samp(0, mk_samp(1'b0, WRAP_BORDER, WRAP_BORDER, 1'b0, 8'd0, 8'd0, 8'd16));
+			/* custom, index 16 */
+			set_samp(1, mk_samp(1'b0, WRAP_BORDER, WRAP_BORDER, 1'b0, 8'd0, 8'd3, 8'd16));
+			send(8'h00, 16'd0, 16'd0, quad(32'hBF000000, 32'h3F000000, F_0, F_0, F_0), 16'd1);
+			drain;
+			expect_rgba("unused border index", 4'd1, F_0, F_0, F_0, F_0);
+			expect_fault("unused border index", 0, 64'd0);
+			send(8'h00, 16'd0, 16'd1, quad(32'hBF000000, 32'h3F000000, F_0, F_0, F_0), 16'd2);
+			drain;
+			expect_fault("custom border index 16", 1, 64'h2010);
+		end
+	endtask
+
 	initial begin
 		case_border_index;
 		case_1d_ignores_v;
 		case_compare_swizzle;
 		case_tbuf_null_sampler;
+		case_border_idx_unused;
 		if (errs == 0)
 			$display("PASS atg_tu_spec");
 		$finish;

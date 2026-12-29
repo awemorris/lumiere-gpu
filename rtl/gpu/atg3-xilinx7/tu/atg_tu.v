@@ -1123,7 +1123,9 @@ wire order_out_valid, order_out_ready;
 				           (dt_samp_raw[47:40] > ((ENABLE_MIRROR_CLAMP_TO_EDGE != 0) ? 8'd4 : 8'd3));
 				bad_samp = (|dt_samp_raw[7:1]) || (|dt_samp_raw[15:9]) || (|dt_samp_raw[23:17]) ||
 				           (|dt_samp_raw[55:49]) || (|dt_samp_raw[63:59]) ||
-				           (|dt_samp_raw[111:106]) || (|dt_samp_raw[119:116]);
+				           (|dt_samp_raw[111:106]) ||
+				           /* the border color index, of a custom border color only */
+				           ((dt_samp_raw[105:104] == 2'd3) && (|dt_samp_raw[119:116]));
 				bad_mm   = (dt_samp_raw[122:121] == 2'd3) ||
 				           ((dt_samp_raw[122:121] != 2'd0) && ((ENABLE_SAMPLER_MINMAX == 0) || dt_samp_raw[48] || dt_samp_raw[123]));
 				bad_ycc  = (dt_samp_raw[123] && ((ENABLE_SAMPLER_YCBCR == 0) || (ycbcr_tbl_va == 64'd0) ||

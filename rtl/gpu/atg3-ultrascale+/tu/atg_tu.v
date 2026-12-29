@@ -1837,7 +1837,9 @@ module atg_tu #(
 					           (s_raw[47:40] > ((ENABLE_MIRROR_CLAMP_TO_EDGE != 0) ? 8'd4 : 8'd3));
 					bad_samp = (|s_raw[7:1]) || (|s_raw[15:9]) || (|s_raw[23:17]) ||
 					           (|s_raw[55:49]) || (|s_raw[63:59]) ||
-					           (|s_raw[111:106]) || (|s_raw[119:116]);
+					           (|s_raw[111:106]) ||
+					           /* the border color index, of a custom border color only */
+					           ((s_raw[105:104] == 2'd3) && (|s_raw[119:116]));
 					bad_mm   = (s_raw[122:121] == 2'd3) ||
 					           ((s_raw[122:121] != 2'd0) && ((ENABLE_SAMPLER_MINMAX == 0) || s_raw[48] || s_raw[123]));
 					bad_ycc  = (s_raw[123] && ((DT_HAS_YCBCR == 0) || (ycbcr_tbl_va_w == 64'd0) ||
