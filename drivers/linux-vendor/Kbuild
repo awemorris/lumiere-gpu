@@ -1,0 +1,121 @@
+# SPDX-License-Identifier: Zlib
+#
+# Lumiere GPU
+# Copyright (C) 2026 Awe Morris
+#
+# Kbuild rules for the ikvf core and ikvf_ghci driver modules.
+#
+# Two compilation worlds are enforced:
+#   - Mirrored zedBSD sources and ghci/bridge.c receive ZED_CFLAGS and see
+#     only kapi/, zed/, and compat/ headers (no Linux kernel headers).
+#   - Linux shim sources, ghci/glue.c, and tests/selftest.c use normal
+#     kernel headers and never include kapi/ or zed/.
+
+ZED_CORE := \
+	zed/src/drivers/gpu/compiler/optimize.o \
+	zed/src/drivers/gpu/compiler/spirv.o \
+	zed/src/drivers/gpu/display/edid.o \
+	zed/src/drivers/gpu/display/link.o \
+	zed/src/drivers/gpu/display/modes.o \
+	zed/src/drivers/gpu/display/timing.o \
+	zed/src/drivers/gpu/gpu-console.o \
+	zed/src/drivers/gpu/gpu-fence.o \
+	zed/src/drivers/gpu/gpu.o \
+	zed/src/drivers/gpu/i915/vk/vk-codec.o
+
+ZED_GHCI := \
+	zed/src/drivers/gpu/ghci/caps.o \
+	zed/src/drivers/gpu/ghci/capset.o \
+	zed/src/drivers/gpu/ghci/check.o \
+	zed/src/drivers/gpu/ghci/cmd.o \
+	zed/src/drivers/gpu/ghci/compiler/gsi1-compile.o \
+	zed/src/drivers/gpu/ghci/compiler/gsi1-encode.o \
+	zed/src/drivers/gpu/ghci/compiler/gsi1-image.o \
+	zed/src/drivers/gpu/ghci/compiler/gsi1-io.o \
+	zed/src/drivers/gpu/ghci/compiler/gsi1-memory.o \
+	zed/src/drivers/gpu/ghci/compiler/gsi1-schedule.o \
+	zed/src/drivers/gpu/ghci/compiler/gsi1-spill.o \
+	zed/src/drivers/gpu/ghci/compiler/gsi1-texture.o \
+	zed/src/drivers/gpu/ghci/cp.o \
+	zed/src/drivers/gpu/ghci/display-scan.o \
+	zed/src/drivers/gpu/ghci/display.o \
+	zed/src/drivers/gpu/ghci/ghci.o \
+	zed/src/drivers/gpu/ghci/isa.o \
+	zed/src/drivers/gpu/ghci/jobs.o \
+	zed/src/drivers/gpu/ghci/memory.o \
+	zed/src/drivers/gpu/ghci/range.o \
+	zed/src/drivers/gpu/ghci/recover.o \
+	zed/src/drivers/gpu/ghci/service.o \
+	zed/src/drivers/gpu/ghci/share.o \
+	zed/src/drivers/gpu/ghci/vk/vk-caps.o \
+	zed/src/drivers/gpu/ghci/vk/vk-command.o \
+	zed/src/drivers/gpu/ghci/vk/vk-device.o \
+	zed/src/drivers/gpu/ghci/vk/vk-dispatch.o \
+	zed/src/drivers/gpu/ghci/vk/vk-execute.o \
+	zed/src/drivers/gpu/ghci/vk/vk-format.o \
+	zed/src/drivers/gpu/ghci/vk/vk-layout.o \
+	zed/src/drivers/gpu/ghci/vk/vk-memory.o \
+	zed/src/drivers/gpu/ghci/vk/vk-meta.o \
+	zed/src/drivers/gpu/ghci/vk/vk-node.o \
+	zed/src/drivers/gpu/ghci/vk/vk-object.o \
+	zed/src/drivers/gpu/ghci/vk/vk-pass.o \
+	zed/src/drivers/gpu/ghci/vk/vk-pipeline.o \
+	zed/src/drivers/gpu/ghci/vk/vk-queue.o \
+	zed/src/drivers/gpu/ghci/vk/vk-reply.o \
+	zed/src/drivers/gpu/ghci/vk/vk-stream.o \
+	zed/src/drivers/gpu/ghci/vm.o
+
+SHIM_OBJS := \
+	shim/calls.o \
+	shim/clock.o \
+	shim/console.o \
+	shim/driver.o \
+	shim/exports.o \
+	shim/lock.o \
+	shim/log.o \
+	shim/main.o \
+	shim/memory.o \
+	shim/mmio.o \
+	shim/string.o \
+	shim/todo-node.o \
+	shim/todo-wait.o
+
+ZED_CFLAGS := \
+	-DIKVF_WORLD_ZED=1 \
+	-I$(src)/kapi \
+	-I$(src)/zed/include \
+	-I$(src)/zed/src \
+	-I$(src)/zed \
+	-I$(src)/compat \
+	-DCONFIG_DRIVER_GPU=1 \
+	-DCONFIG_GPU_JOB_RESERVATION_MS=10000 \
+	-DCONFIG_GPU_JOB_EXECUTION_MS=60000 \
+	-DCONFIG_GPU_JOB_STOP_MS=10000 \
+	-DCONFIG_GPU_CONTROL_MS=10000
+
+IKVF_ZED_COMMIT ?= $(shell sed -n '1s/^zedBSD //p' $(src)/zed/MANIFEST)
+
+obj-m += ikvf.o
+obj-m += ikvf_ghci.o
+
+ikvf-y := \
+	$(ZED_CORE) \
+	$(SHIM_OBJS) \
+	tests/selftest.o
+
+ikvf_ghci-y := \
+	$(ZED_GHCI) \
+	ghci/bridge.o \
+	ghci/glue.o
+
+$(foreach o,$(ZED_CORE) $(ZED_GHCI) ghci/bridge.o,$(eval CFLAGS_$(o) := $(ZED_CFLAGS)))
+CFLAGS_shim/main.o := -DIKVF_ZED_COMMIT=\"$(IKVF_ZED_COMMIT)\"
+
+quiet_cmd_zed_check = CHECK   $(src)/zed
+      cmd_zed_check = $(PYTHON3) -I $(src)/tools/zed-sync.py --check
+
+PHONY += zed-check
+zed-check: FORCE
+	$(call cmd,zed_check)
+
+$(addprefix $(obj)/,$(ZED_CORE) $(ZED_GHCI)): | zed-check

@@ -1,0 +1,147 @@
+# Lumiere GPU Vendor Driver for Linux (IKVF and GHCI)
+
+This directory builds two out-of-tree Linux kernel modules from an unmodified
+mechanical mirror of the zedBSD GPU subsystem:
+
+- `ikvf.ko`: the GPU core framework, display helpers, SPIR-V compiler,
+  Vulkan wire codec, Linux kapi shim (`shim/`), and built-in self-test suite.
+- `ikvf_ghci.ko`: the GHCI backend driver and Linux bus glue (`ghci/`).
+
+## Directory Layout
+
+- `zed/`: read-only mechanical mirror of upstream zedBSD sources, tracked by
+  `zed/FILES` and `zed/MANIFEST`. Do not edit files under `zed/` by hand.
+- `tools/zed-sync.py`: synchronizes `zed/` from upstream git objects and
+  verifies file integrity, `#include` closure, and kapi compatibility.
+- `compat/`: minimal freestanding C headers (`stdint.h`, `stddef.h`,
+  `stdbool.h`, `limits.h`, `stdarg.h`, `errno.h`, `sys/ioctl.h`) used by the
+  mirrored sources without pulling in Linux kernel type headers.
+- `kapi/drivers/kapi/`: kapi headers that redirect mirrored driver calls to
+  `ikvf_*` symbols declared in `shim/ikvf-abi.h`.
+- `shim/`: Linux implementation of the kapi layer, shared ABI header
+  (`shim/ikvf-abi.h`), symbol exports, and `ikvf.ko` module entry point.
+- `ghci/`: bridge and Linux module entry point for `ikvf_ghci.ko`.
+- `tests/`: kernel self-test (`selftest.c`), header compatibility checker
+  (`kapi-check/`), symbol audit (`check-symbols.py`), and QEMU runner
+  (`qemu/`).
+
+## Two-World Compilation Model
+
+Mirrored sources under `zed/` and `ghci/bridge.c` are compiled without Linux
+kernel headers (`-DIKVF_WORLD_ZED=1`), receiving only `kapi/`, `zed/`, and
+`compat/`. Linux-side files (`shim/*.c`, `ghci/glue.c`, `tests/selftest.c`)
+compile against ordinary Linux kernel headers and never include `kapi/` or
+`zed/`. All shared structures, constants, and function signatures live in the
+single header `shim/ikvf-abi.h`.
+
+Because neither `__ZEDBSD__` nor `KERN_UAPI_NATIVE` is defined, errno values
+and ioctl encodings follow Linux kernel numbers directly, matching Linux
+user-space clients compiled against the same UAPI headers.
+
+## Building
+
+Build against a prepared 64-bit Linux kernel build tree:
+
+```sh
+make -j4 W=1 KDIR=/path/to/kernel-build ARCH=riscv CROSS_COMPILE=riscv64-linux-gnu-
+```
+
+Direct Kbuild invocation also runs the mirror integrity check automatically:
+
+```sh
+make -j4 -C /path/to/kernel-build M=$(pwd) W=1 ARCH=riscv CROSS_COMPILE=riscv64-linux-gnu- modules
+```
+
+### Kernel Configuration Notes
+
+- **Preemption**: `CONFIG_PREEMPT_LAZY` is recommended so long shader
+  compilations inside ioctls do not stall other tasks. The modules also run
+  on `CONFIG_PREEMPT_NONE`, where a core stays occupied during shader
+  compilation.
+- **Stack protection**: `CONFIG_VMAP_STACK`, `CONFIG_DEBUG_STACK_USAGE`, and
+  `CONFIG_SCHED_STACK_END_CHECK` are recommended on target kernels.
+- **Coexistence with `drivers/linux-dri`**: both drivers match the same GHCI
+  device identifiers. Do not bind both drivers to the same device; blacklist
+  the unused module (for example `blacklist ghci` or `blacklist ikvf_ghci`)
+  or build a kernel configuration without `CONFIG_DRM_GHCI`.
+- **Security**: `/dev/gpu0` and exported GPU buffer handles grant direct
+  device access on systems without a hardware page walker. Do not pass open
+  `/dev/gpu0` file descriptors or GPU buffer handle descriptors to untrusted
+  processes.
+- **Uncached memory**: on non-coherent targets where host-visible GPU memory
+  is mapped uncached, CPU read-modify-write atomics on `vkMapMemory` regions
+  may fault. Use plain loads, stores, and barriers on mapped GPU buffers.
+
+## Updating and Checking the Mirror
+
+Never edit files under `zed/` manually; Kbuild runs `tools/zed-sync.py --check`
+before compiling mirrored objects and fails on any mismatch.
+
+Update the mirror from a local zedBSD git checkout (reading from git objects
+only, never the working tree):
+
+```sh
+/usr/bin/python3 tools/zed-sync.py --from /path/to/zedBSD --commit <sha>
+```
+
+Verify local mirror integrity without an upstream checkout:
+
+```sh
+/usr/bin/python3 tools/zed-sync.py --check
+```
+
+Verify against upstream git objects and run the `kapi/` header compatibility
+check (`tests/kapi-check/`):
+
+```sh
+/usr/bin/python3 tools/zed-sync.py --check --from /path/to/zedBSD
+```
+
+Verify `#include` closure across `kapi/`, `compat/`, and `zed/`:
+
+```sh
+/usr/bin/python3 tools/zed-sync.py --deps
+```
+
+List mirrored files that differ from upstream `main`:
+
+```sh
+/usr/bin/python3 tools/zed-sync.py --behind --from /path/to/zedBSD
+```
+
+## Testing
+
+Load `ikvf.ko` with `selftest=1` to run the built-in self-test suite on load
+(load fails with `-EIO` if any item fails). Pass `selftest=2` only when
+deliberately exercising warning-emitting reference-count misuse paths.
+
+Verify module symbol resolution (including weak `U`/`w`/`v` references):
+
+```sh
+/usr/bin/python3 tests/check-symbols.py \
+  --nm riscv64-linux-gnu-nm \
+  --kdir-symvers /path/to/kernel-build/Module.symvers \
+  --mod-symvers Module.symvers \
+  --core ikvf.ko \
+  --ghci ikvf_ghci.ko
+```
+
+Assemble a QEMU test initramfs or run the QEMU load/unload test:
+
+```sh
+/usr/bin/python3 tests/qemu/run.py \
+  --sbi /path/to/sbi.bin \
+  --image /path/to/Image \
+  --ramdisk /path/to/rootfs.cpio.gz \
+  --cpio-tool /path/to/gen_init_cpio \
+  --core-ko ikvf.ko \
+  --ghci-ko ikvf_ghci.ko \
+  --work /path/to/work-dir
+```
+
+## Licensing
+
+See [LICENSES.md](LICENSES.md) for source license terms, Linux kernel module
+licensing (`GPL and additional rights`), and the temporary restriction on
+distributing compiled `.ko` binaries while mirrored Apache-2.0 Vulkan headers
+remain in use.
