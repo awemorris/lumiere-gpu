@@ -17,16 +17,22 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
+#include <pthread.h>
+#include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/epoll.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <sys/types.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 #include <uapi/gpu.h>
@@ -66,8 +72,18 @@ static int gpu_destroy_res(int fd, uint64_t handle);
 static int gpu_read_res(int fd, uint64_t handle, uint64_t offset, void *buf, uint32_t bytes);
 static int gpu_write_res(int fd, uint64_t handle, uint64_t offset, const void *buf, uint32_t bytes);
 static int gpu_map_res(int fd, uint64_t handle, uint64_t *offset_out, uint64_t *bytes_out);
+static int open_ctl(void);
+static uint64_t monotonic_ms(void);
+static int send_fd_scm(int sock, int fd_to_send);
+static int recv_fd_scm(int sock);
+static int fence_create(int gpu_fd, uint32_t flags, uint32_t signaled, int *fd_out, uint64_t *gen_out);
+static int fence_bind(int gpu_fd, int fence_fd, uint64_t gen);
+static int fence_signal(int gpu_fd, int fence_fd, uint64_t gen, int32_t err);
+static int fence_reset(int gpu_fd, int fence_fd, uint64_t gen, uint64_t *new_gen_out);
 static void test_node_suite(const char *test_ko_path);
 static void test_mmap_suite(void);
+static void test_poll_suite(const char *test_ko_path);
+static void test_fence_suite(void);
 
 /* Prints one standardized result line and updates suite counters. */
 static void
@@ -267,6 +283,189 @@ gpu_map_res(
 
 	*offset_out = req.offset;
 	*bytes_out = req.bytes;
+	return 0;
+}
+
+/* Opens the debugfs test backend control file. */
+static int
+open_ctl(void)
+{
+	return open("/sys/kernel/debug/ikvf_test/ctl", O_RDWR | O_CLOEXEC);
+}
+
+/* Returns monotonic clock time in milliseconds. */
+static uint64_t
+monotonic_ms(void)
+{
+	struct timespec ts;
+
+	if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0)
+		return 0ULL;
+
+	return (uint64_t)ts.tv_sec * 1000ULL + (uint64_t)ts.tv_nsec / 1000000ULL;
+}
+
+/* Sends one file descriptor over a UNIX socket using SCM_RIGHTS. */
+static int
+send_fd_scm(
+	int sock,
+	int fd_to_send)
+{
+	struct msghdr msg;
+	struct iovec iov;
+	struct cmsghdr *cmsg;
+	char payload;
+	union {
+		char buf[CMSG_SPACE(sizeof(int))];
+		struct cmsghdr align;
+	} ctrl;
+	ssize_t sent;
+
+	payload = 'F';
+	memset(&msg, 0, sizeof(msg));
+	memset(&ctrl, 0, sizeof(ctrl));
+	iov.iov_base = &payload;
+	iov.iov_len = 1U;
+	msg.msg_iov = &iov;
+	msg.msg_iovlen = 1U;
+	msg.msg_control = ctrl.buf;
+	msg.msg_controllen = sizeof(ctrl.buf);
+
+	cmsg = CMSG_FIRSTHDR(&msg);
+	cmsg->cmsg_level = SOL_SOCKET;
+	cmsg->cmsg_type = SCM_RIGHTS;
+	cmsg->cmsg_len = CMSG_LEN(sizeof(int));
+	memcpy(CMSG_DATA(cmsg), &fd_to_send, sizeof(int));
+
+	sent = sendmsg(sock, &msg, 0);
+	if (sent != 1)
+		return -1;
+
+	return 0;
+}
+
+/* Receives one file descriptor over a UNIX socket using SCM_RIGHTS. */
+static int
+recv_fd_scm(
+	int sock)
+{
+	struct msghdr msg;
+	struct iovec iov;
+	struct cmsghdr *cmsg;
+	char payload;
+	union {
+		char buf[CMSG_SPACE(sizeof(int))];
+		struct cmsghdr align;
+	} ctrl;
+	int received_fd;
+	ssize_t got;
+
+	payload = 0;
+	received_fd = -1;
+	memset(&msg, 0, sizeof(msg));
+	memset(&ctrl, 0, sizeof(ctrl));
+	iov.iov_base = &payload;
+	iov.iov_len = 1U;
+	msg.msg_iov = &iov;
+	msg.msg_iovlen = 1U;
+	msg.msg_control = ctrl.buf;
+	msg.msg_controllen = sizeof(ctrl.buf);
+
+	got = recvmsg(sock, &msg, 0);
+	if (got != 1)
+		return -1;
+
+	cmsg = CMSG_FIRSTHDR(&msg);
+	if (cmsg == NULL ||
+	    cmsg->cmsg_level != SOL_SOCKET ||
+	    cmsg->cmsg_type != SCM_RIGHTS ||
+	    cmsg->cmsg_len < CMSG_LEN(sizeof(int)))
+		return -1;
+
+	memcpy(&received_fd, CMSG_DATA(cmsg), sizeof(int));
+	return received_fd;
+}
+
+/* Creates a GPU fence descriptor on gpu_fd. */
+static int
+fence_create(
+	int gpu_fd,
+	uint32_t flags,
+	uint32_t signaled,
+	int *fd_out,
+	uint64_t *gen_out)
+{
+	struct gpu_fence_create req;
+
+	memset(&req, 0, sizeof(req));
+	req.version = GPU_ABI_VERSION;
+	req.size = sizeof(req);
+	req.flags = flags;
+	req.fd = -1;
+	req.signaled = signaled;
+	if (ioctl(gpu_fd, GPU_FENCE_CREATE, &req) != 0)
+		return -1;
+
+	*fd_out = req.fd;
+	*gen_out = req.generation;
+	return 0;
+}
+
+/* Binds gpu_fd as producer of fence_fd at gen. */
+static int
+fence_bind(
+	int gpu_fd,
+	int fence_fd,
+	uint64_t gen)
+{
+	struct gpu_fence_bind req;
+
+	memset(&req, 0, sizeof(req));
+	req.version = GPU_ABI_VERSION;
+	req.size = sizeof(req);
+	req.fd = fence_fd;
+	req.generation = gen;
+	return ioctl(gpu_fd, GPU_FENCE_BIND, &req);
+}
+
+/* Signals fence_fd at gen with error status err (0 for normal completion). */
+static int
+fence_signal(
+	int gpu_fd,
+	int fence_fd,
+	uint64_t gen,
+	int32_t err)
+{
+	struct gpu_fence_state req;
+
+	memset(&req, 0, sizeof(req));
+	req.version = GPU_ABI_VERSION;
+	req.size = sizeof(req);
+	req.fd = fence_fd;
+	req.generation = gen;
+	req.error = err;
+	return ioctl(gpu_fd, GPU_FENCE_SIGNAL, &req);
+}
+
+/* Resets fence_fd from gen to its next pending generation. */
+static int
+fence_reset(
+	int gpu_fd,
+	int fence_fd,
+	uint64_t gen,
+	uint64_t *new_gen_out)
+{
+	struct gpu_fence_state req;
+
+	memset(&req, 0, sizeof(req));
+	req.version = GPU_ABI_VERSION;
+	req.size = sizeof(req);
+	req.fd = fence_fd;
+	req.generation = gen;
+	if (ioctl(gpu_fd, GPU_FENCE_RESET, &req) != 0)
+		return -1;
+
+	*new_gen_out = req.generation;
 	return 0;
 }
 
@@ -609,6 +808,559 @@ test_mmap_suite(void)
 	close(fd);
 }
 
+/* Shared state for the 100,000-iteration poll vs completion wakeup race. */
+struct poll_race_ctx {
+	int gpu_fd;
+	unsigned int iterations;
+	volatile unsigned int submitted;
+	volatile unsigned int consumed;
+	volatile uint64_t current_seq;
+	volatile int error;
+};
+
+/* Poller thread for /dev/gpu0 POLLIN race verification. */
+static void *
+poll_race_thread(
+	void *arg)
+{
+	struct poll_race_ctx *ctx;
+	struct pollfd pfd;
+	struct gpu_command_wait wreq;
+	unsigned int i;
+	int rc;
+
+	ctx = (struct poll_race_ctx *)arg;
+	for (i = 1U; i <= ctx->iterations; i++) {
+		while (__atomic_load_n(&ctx->submitted, __ATOMIC_ACQUIRE) < i) {
+			if (__atomic_load_n(&ctx->error, __ATOMIC_ACQUIRE) != 0)
+				return NULL;
+		}
+
+		pfd.fd = ctx->gpu_fd;
+		pfd.events = POLLIN;
+		pfd.revents = 0;
+		rc = poll(&pfd, 1, 5000);
+		if (rc <= 0 || (pfd.revents & POLLIN) == 0) {
+			__atomic_store_n(&ctx->error, 1, __ATOMIC_RELEASE);
+			return NULL;
+		}
+
+		memset(&wreq, 0, sizeof(wreq));
+		wreq.version = GPU_ABI_VERSION;
+		wreq.size = sizeof(wreq);
+		wreq.sequence = __atomic_load_n(&ctx->current_seq, __ATOMIC_ACQUIRE);
+		wreq.timeout_ns = 5000000000ULL;
+		wreq.flags = GPU_WAIT_CONSUME;
+		if (ioctl(ctx->gpu_fd, GPU_COMMAND_WAIT, &wreq) != 0) {
+			__atomic_store_n(&ctx->error, 2, __ATOMIC_RELEASE);
+			return NULL;
+		}
+
+		__atomic_store_n(&ctx->consumed, i, __ATOMIC_RELEASE);
+	}
+
+	return NULL;
+}
+
+/* State for POLLPRI isolation check against concurrent unrelated notifications. */
+struct pollpri_thread_ctx {
+	int gpu_fd;
+	int rc;
+	short revents;
+};
+
+/* Blocks in poll(POLLPRI, 220ms) while main thread fires unrelated fence wakeups. */
+static void *
+pollpri_wait_thread(
+	void *arg)
+{
+	struct pollpri_thread_ctx *ctx;
+	struct pollfd pfd;
+
+	ctx = (struct pollpri_thread_ctx *)arg;
+	pfd.fd = ctx->gpu_fd;
+	pfd.events = POLLPRI;
+	pfd.revents = 0;
+	ctx->rc = poll(&pfd, 1, 220);
+	ctx->revents = pfd.revents;
+	return NULL;
+}
+
+/* Exercises /dev/gpu0 poll race (100k), POLLPRI isolation, closed epoll, and POLLERR. */
+static void
+test_poll_suite(
+	const char *test_ko_path)
+{
+	struct poll_race_ctx race;
+	struct pollpri_thread_ctx pri_ctx;
+	struct gpu_command_submit sreq;
+	struct gpu_display_events ereq;
+	struct epoll_event ev;
+	struct pollfd pfd;
+	pthread_t th;
+	uint32_t delay_ms;
+	uint32_t cmd_word;
+	uint64_t ev_before;
+	uint64_t ev_after;
+	uint64_t seq;
+	int32_t err_code;
+	int gpu_fd;
+	int ctl_fd;
+	int epfd;
+	int fence_fds[3];
+	uint64_t fence_gens[3];
+	unsigned int quiet_fences;
+	unsigned int fidx;
+	unsigned int i;
+	int ok;
+	char msg[160];
+
+	gpu_fd = open("/dev/gpu0", O_RDWR | O_CLOEXEC);
+	ctl_fd = open_ctl();
+	if (gpu_fd < 0 || ctl_fd < 0) {
+		report_item("poll.open", 0, "open /dev/gpu0 or ctl failed");
+		if (gpu_fd >= 0)
+			close(gpu_fd);
+		if (ctl_fd >= 0)
+			close(ctl_fd);
+		return;
+	}
+
+	/* 1. 100,000-iteration poll vs completion notification race on global queue. */
+	delay_ms = 0U;
+	(void)ioctl(ctl_fd, IKVF_TEST_CTL_SET_JOB_DELAY_MS, &delay_ms);
+	memset(&race, 0, sizeof(race));
+	race.gpu_fd = gpu_fd;
+	race.iterations = 100000U;
+	cmd_word = 0x12345678U;
+
+	if (pthread_create(&th, NULL, poll_race_thread, &race) == 0) {
+		for (i = 1U; i <= race.iterations; i++) {
+			if (__atomic_load_n(&race.error, __ATOMIC_ACQUIRE) != 0)
+				break;
+
+			memset(&sreq, 0, sizeof(sreq));
+			sreq.version = GPU_ABI_VERSION;
+			sreq.size = sizeof(sreq);
+			sreq.address = (uint64_t)(uintptr_t)&cmd_word;
+			sreq.bytes = sizeof(cmd_word);
+			if (ioctl(gpu_fd, GPU_COMMAND_SUBMIT, &sreq) != 0) {
+				__atomic_store_n(&race.error, 3, __ATOMIC_RELEASE);
+				break;
+			}
+
+			__atomic_store_n(&race.current_seq, sreq.sequence, __ATOMIC_RELEASE);
+			__atomic_store_n(&race.submitted, i, __ATOMIC_RELEASE);
+
+			while (__atomic_load_n(&race.consumed, __ATOMIC_ACQUIRE) < i) {
+				if (__atomic_load_n(&race.error, __ATOMIC_ACQUIRE) != 0)
+					break;
+			}
+		}
+		pthread_join(th, NULL);
+		ok = (race.error == 0 && race.consumed == race.iterations) ? 1 : 0;
+		snprintf(msg, sizeof(msg), "consumed=%u/%u err=%d",
+			 race.consumed, race.iterations, race.error);
+	} else {
+		ok = 0;
+		snprintf(msg, sizeof(msg), "pthread_create failed");
+	}
+	report_item("poll.notify_race_100k", ok, msg);
+
+	delay_ms = 2U;
+	(void)ioctl(ctl_fd, IKVF_TEST_CTL_SET_JOB_DELAY_MS, &delay_ms);
+
+	/*
+	 * 2. POLLPRI-only poll must subscribe by session object key and NOT be
+	 * woken by unrelated fence object notifications.  We probe three distinct
+	 * fences; at most one could collide in the 64-bucket hash, so at least
+	 * two must cause zero extra display->events() invocations.
+	 */
+	memset(&ereq, 0, sizeof(ereq));
+	ereq.version = GPU_ABI_VERSION;
+	ereq.size = sizeof(ereq);
+	(void)ioctl(gpu_fd, GPU_DISPLAY_EVENTS, &ereq);
+	seq = ereq.sequence;
+	memset(&ereq, 0, sizeof(ereq));
+	ereq.version = GPU_ABI_VERSION;
+	ereq.size = sizeof(ereq);
+	ereq.flags = GPU_DISPLAY_EVENT_ACK;
+	ereq.ack_sequence = seq;
+	(void)ioctl(gpu_fd, GPU_DISPLAY_EVENTS, &ereq);
+
+	quiet_fences = 0U;
+	for (fidx = 0U; fidx < 3U; fidx++) {
+		fence_fds[fidx] = -1;
+		fence_gens[fidx] = 0U;
+		if (fence_create(gpu_fd, GPU_HANDLE_CLOEXEC, 0U,
+				 &fence_fds[fidx], &fence_gens[fidx]) != 0)
+			continue;
+
+		ev_before = 0ULL;
+		ev_after = 0ULL;
+		(void)ioctl(ctl_fd, IKVF_TEST_CTL_DISPLAY_EVENTS_COUNT, &ev_before);
+
+		memset(&pri_ctx, 0, sizeof(pri_ctx));
+		pri_ctx.gpu_fd = gpu_fd;
+		if (pthread_create(&th, NULL, pollpri_wait_thread, &pri_ctx) == 0) {
+			usleep(30000);
+			/*
+			 * GPU_FENCE_RESET emits poll_notify_object(fence) only, waking
+			 * global waiters and the fence's hash bucket, never an unrelated
+			 * session's object bucket.
+			 */
+			for (i = 0U; i < 15U; i++) {
+				(void)fence_reset(gpu_fd, fence_fds[fidx], fence_gens[fidx], &fence_gens[fidx]);
+				usleep(5000);
+			}
+			pthread_join(th, NULL);
+			(void)ioctl(ctl_fd, IKVF_TEST_CTL_DISPLAY_EVENTS_COUNT, &ev_after);
+
+			/* Initial poll scan invokes display->events() once (or twice at most); global fallback wakes ~15+ times. */
+			if (pri_ctx.rc == 0 && (ev_after - ev_before) <= 2ULL)
+				quiet_fences++;
+		}
+		close(fence_fds[fidx]);
+	}
+	ok = (quiet_fences >= 2U) ? 1 : 0;
+	snprintf(msg, sizeof(msg), "quiet_fences=%u/3", quiet_fences);
+	report_item("poll.pollpri_ignores_other_notify", ok, msg);
+
+	/* 3. Notifications after closing epoll must not fault or warn. */
+	epfd = epoll_create1(EPOLL_CLOEXEC);
+	ok = 0;
+	if (epfd >= 0) {
+		memset(&ev, 0, sizeof(ev));
+		ev.events = EPOLLIN | EPOLLPRI;
+		ev.data.fd = gpu_fd;
+		if (epoll_ctl(epfd, EPOLL_CTL_ADD, gpu_fd, &ev) == 0) {
+			close(epfd);
+			seq = 0ULL;
+			(void)ioctl(ctl_fd, IKVF_TEST_CTL_BUMP_DISPLAY_SEQ, &seq);
+			(void)ioctl(ctl_fd, IKVF_TEST_CTL_BUMP_DISPLAY_SEQ, &seq);
+			ok = (seq > 1ULL) ? 1 : 0;
+		} else {
+			close(epfd);
+		}
+	}
+	report_item("poll.notify_after_epoll_close", ok, "ok");
+
+	/* 4. Device failure reports POLLERR on poll(). */
+	err_code = EIO;
+	(void)ioctl(ctl_fd, IKVF_TEST_CTL_REPORT_ERROR, &err_code);
+	pfd.fd = gpu_fd;
+	pfd.events = POLLIN;
+	pfd.revents = 0;
+	ok = (poll(&pfd, 1, 200) > 0 && (pfd.revents & POLLERR) != 0) ? 1 : 0;
+	snprintf(msg, sizeof(msg), "revents=0x%x", (unsigned int)pfd.revents);
+	report_item("poll.device_failure_pollerr", ok, msg);
+
+	close(gpu_fd);
+	close(ctl_fd);
+
+	/* Reloads ikvf_test.ko to clear the injected device-wide fault for later suites. */
+	if (test_ko_path != NULL) {
+		if (sys_delete_module("ikvf_test", O_NONBLOCK) == 0)
+			(void)load_module_file(test_ko_path, "");
+	}
+}
+
+/* Arguments for delayed fence signaling during blocking poll verification. */
+struct fence_delay_ctx {
+	int gpu_fd;
+	int fence_fd;
+	uint64_t gen;
+	unsigned int delay_ms;
+};
+
+/* Signals fence_fd after delay_ms milliseconds. */
+static void *
+fence_delayed_signal_thread(
+	void *arg)
+{
+	struct fence_delay_ctx *ctx;
+
+	ctx = (struct fence_delay_ctx *)arg;
+	usleep(ctx->delay_ms * 1000U);
+	(void)fence_signal(ctx->gpu_fd, ctx->fence_fd, ctx->gen, 0);
+	return NULL;
+}
+
+/* Shared state for the 100,000-iteration fence signal vs poll race. */
+struct fence_race_ctx {
+	int fence_fd;
+	unsigned int iterations;
+	volatile unsigned int ready_round;
+	volatile unsigned int done_round;
+	volatile int error;
+};
+
+/* Poller thread waiting on fence_fd across 100,000 reset/signal rounds. */
+static void *
+fence_race_poll_thread(
+	void *arg)
+{
+	struct fence_race_ctx *ctx;
+	struct pollfd pfd;
+	unsigned int i;
+	int rc;
+
+	ctx = (struct fence_race_ctx *)arg;
+	for (i = 1U; i <= ctx->iterations; i++) {
+		while (__atomic_load_n(&ctx->ready_round, __ATOMIC_ACQUIRE) < i) {
+			if (__atomic_load_n(&ctx->error, __ATOMIC_ACQUIRE) != 0)
+				return NULL;
+		}
+
+		pfd.fd = ctx->fence_fd;
+		pfd.events = POLLIN;
+		pfd.revents = 0;
+		rc = poll(&pfd, 1, 5000);
+		if (rc <= 0 || (pfd.revents & POLLIN) == 0) {
+			__atomic_store_n(&ctx->error, 1, __ATOMIC_RELEASE);
+			return NULL;
+		}
+
+		__atomic_store_n(&ctx->done_round, i, __ATOMIC_RELEASE);
+	}
+
+	return NULL;
+}
+
+/* Exercises fence descriptor poll before/after signal, 100k race, epoll, error, reset, and SCM_RIGHTS. */
+static void
+test_fence_suite(void)
+{
+	struct fence_delay_ctx dctx;
+	struct fence_race_ctx rctx;
+	struct pollfd pfd;
+	struct epoll_event ev;
+	struct epoll_event out_ev;
+	pthread_t th;
+	uint64_t gen;
+	uint64_t t0;
+	uint64_t elapsed;
+	int gpu_fd;
+	int fence_fd;
+	int epfd;
+	int sv[2];
+	pid_t pid;
+	int status;
+	int rc;
+	int ok;
+	unsigned int i;
+	char msg[160];
+
+	gpu_fd = open("/dev/gpu0", O_RDWR | O_CLOEXEC);
+	if (gpu_fd < 0) {
+		report_item("fence.open", 0, "open /dev/gpu0 failed");
+		return;
+	}
+
+	fence_fd = -1;
+	gen = 0ULL;
+	if (fence_create(gpu_fd, GPU_HANDLE_CLOEXEC, 0U, &fence_fd, &gen) != 0) {
+		report_item("fence.create", 0, "GPU_FENCE_CREATE failed");
+		close(gpu_fd);
+		return;
+	}
+
+	/* 1. Before signal: 0 ms poll returns 0 (NOT prematurely readable). */
+	pfd.fd = fence_fd;
+	pfd.events = POLLIN;
+	pfd.revents = 0;
+	rc = poll(&pfd, 1, 0);
+	ok = (rc == 0 && pfd.revents == 0) ? 1 : 0;
+	snprintf(msg, sizeof(msg), "rc=%d revents=0x%x", rc, (unsigned int)pfd.revents);
+	report_item("fence.poll_zero_before_signal", ok, msg);
+
+	/* 2. Before signal: infinite poll(-1) blocks until delayed signal arrives. */
+	(void)fence_bind(gpu_fd, fence_fd, gen);
+	dctx.gpu_fd = gpu_fd;
+	dctx.fence_fd = fence_fd;
+	dctx.gen = gen;
+	dctx.delay_ms = 80U;
+	t0 = monotonic_ms();
+	ok = 0;
+	if (pthread_create(&th, NULL, fence_delayed_signal_thread, &dctx) == 0) {
+		pfd.fd = fence_fd;
+		pfd.events = POLLIN;
+		pfd.revents = 0;
+		rc = poll(&pfd, 1, -1);
+		elapsed = monotonic_ms() - t0;
+		pthread_join(th, NULL);
+		ok = (rc == 1 && (pfd.revents & POLLIN) != 0 && elapsed >= 50ULL) ? 1 : 0;
+		snprintf(msg, sizeof(msg), "rc=%d revents=0x%x elapsed=%llums",
+			 rc, (unsigned int)pfd.revents, (unsigned long long)elapsed);
+	} else {
+		snprintf(msg, sizeof(msg), "pthread_create failed");
+	}
+	report_item("fence.poll_infinite_waits_for_signal", ok, msg);
+
+	/* 3. After reset, fence is no longer readable. */
+	rc = fence_reset(gpu_fd, fence_fd, gen, &gen);
+	pfd.fd = fence_fd;
+	pfd.events = POLLIN;
+	pfd.revents = 0;
+	ok = (rc == 0 && poll(&pfd, 1, 0) == 0) ? 1 : 0;
+	report_item("fence.not_readable_after_reset", ok, "ok");
+
+	/* 4. 100,000-iteration fence signal vs poll race. */
+	memset(&rctx, 0, sizeof(rctx));
+	rctx.fence_fd = fence_fd;
+	rctx.iterations = 100000U;
+	if (pthread_create(&th, NULL, fence_race_poll_thread, &rctx) == 0) {
+		for (i = 1U; i <= rctx.iterations; i++) {
+			if (__atomic_load_n(&rctx.error, __ATOMIC_ACQUIRE) != 0)
+				break;
+
+			if (fence_bind(gpu_fd, fence_fd, gen) != 0) {
+				__atomic_store_n(&rctx.error, 2, __ATOMIC_RELEASE);
+				break;
+			}
+			__atomic_store_n(&rctx.ready_round, i, __ATOMIC_RELEASE);
+
+			if (fence_signal(gpu_fd, fence_fd, gen, 0) != 0) {
+				__atomic_store_n(&rctx.error, 3, __ATOMIC_RELEASE);
+				break;
+			}
+
+			while (__atomic_load_n(&rctx.done_round, __ATOMIC_ACQUIRE) < i) {
+				if (__atomic_load_n(&rctx.error, __ATOMIC_ACQUIRE) != 0)
+					break;
+			}
+			if (__atomic_load_n(&rctx.error, __ATOMIC_ACQUIRE) != 0)
+				break;
+
+			if (fence_reset(gpu_fd, fence_fd, gen, &gen) != 0) {
+				__atomic_store_n(&rctx.error, 4, __ATOMIC_RELEASE);
+				break;
+			}
+		}
+		pthread_join(th, NULL);
+		ok = (rctx.error == 0 && rctx.done_round == rctx.iterations) ? 1 : 0;
+		snprintf(msg, sizeof(msg), "done=%u/%u err=%d",
+			 rctx.done_round, rctx.iterations, rctx.error);
+	} else {
+		ok = 0;
+		snprintf(msg, sizeof(msg), "pthread_create failed");
+	}
+	report_item("fence.signal_poll_race_100k", ok, msg);
+
+	/* 5. epoll reports pending (0) before signal and EPOLLIN after signal. */
+	epfd = epoll_create1(EPOLL_CLOEXEC);
+	ok = 0;
+	if (epfd >= 0) {
+		memset(&ev, 0, sizeof(ev));
+		ev.events = EPOLLIN;
+		ev.data.fd = fence_fd;
+		if (epoll_ctl(epfd, EPOLL_CTL_ADD, fence_fd, &ev) == 0) {
+			int r0;
+			int r1;
+
+			r0 = epoll_wait(epfd, &out_ev, 1, 20);
+			(void)fence_bind(gpu_fd, fence_fd, gen);
+			(void)fence_signal(gpu_fd, fence_fd, gen, 0);
+			memset(&out_ev, 0, sizeof(out_ev));
+			r1 = epoll_wait(epfd, &out_ev, 1, 1000);
+			ok = (r0 == 0 && r1 == 1 && (out_ev.events & EPOLLIN) != 0) ? 1 : 0;
+			snprintf(msg, sizeof(msg), "before=%d after=%d ev=0x%x",
+				 r0, r1, (unsigned int)out_ev.events);
+		}
+		close(epfd);
+	}
+	report_item("fence.epoll", ok, msg);
+
+	/* 6. Failed fence (nonzero error) reports POLLERR. */
+	(void)fence_reset(gpu_fd, fence_fd, gen, &gen);
+	(void)fence_bind(gpu_fd, fence_fd, gen);
+	(void)fence_signal(gpu_fd, fence_fd, gen, EIO);
+	pfd.fd = fence_fd;
+	pfd.events = POLLIN;
+	pfd.revents = 0;
+	rc = poll(&pfd, 1, 100);
+	ok = (rc == 1 && (pfd.revents & POLLERR) != 0) ? 1 : 0;
+	snprintf(msg, sizeof(msg), "rc=%d revents=0x%x", rc, (unsigned int)pfd.revents);
+	report_item("fence.error_pollerr", ok, msg);
+
+	/* 7. SCM_RIGHTS to another process: child observes pending then woken poll & epoll. */
+	(void)fence_reset(gpu_fd, fence_fd, gen, &gen);
+	(void)fence_bind(gpu_fd, fence_fd, gen);
+	ok = 0;
+	if (socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0) {
+		pid = fork();
+		if (pid == 0) {
+			int rfd;
+			int cep;
+			char ack;
+
+			close(sv[0]);
+			close(fence_fd);
+			close(gpu_fd);
+			rfd = recv_fd_scm(sv[1]);
+			if (rfd < 0)
+				_exit(10);
+
+			/* Before signal: poll(0) must be 0. */
+			pfd.fd = rfd;
+			pfd.events = POLLIN;
+			pfd.revents = 0;
+			if (poll(&pfd, 1, 0) != 0)
+				_exit(11);
+
+			cep = epoll_create1(EPOLL_CLOEXEC);
+			if (cep < 0)
+				_exit(12);
+			memset(&ev, 0, sizeof(ev));
+			ev.events = EPOLLIN;
+			ev.data.fd = rfd;
+			if (epoll_ctl(cep, EPOLL_CTL_ADD, rfd, &ev) != 0)
+				_exit(13);
+
+			/* Notifies parent to signal the fence. */
+			ack = 'R';
+			if (write(sv[1], &ack, 1) != 1)
+				_exit(14);
+
+			/* Both epoll_wait and poll must report readable once signaled. */
+			memset(&out_ev, 0, sizeof(out_ev));
+			if (epoll_wait(cep, &out_ev, 1, 5000) != 1 ||
+			    (out_ev.events & EPOLLIN) == 0)
+				_exit(15);
+
+			pfd.fd = rfd;
+			pfd.events = POLLIN;
+			pfd.revents = 0;
+			if (poll(&pfd, 1, 1000) != 1 || (pfd.revents & POLLIN) == 0)
+				_exit(16);
+
+			close(cep);
+			close(rfd);
+			close(sv[1]);
+			_exit(0);
+		}
+		close(sv[1]);
+		if (pid > 0) {
+			char ready;
+
+			if (send_fd_scm(sv[0], fence_fd) == 0 &&
+			    read(sv[0], &ready, 1) == 1) {
+				usleep(30000);
+				(void)fence_signal(gpu_fd, fence_fd, gen, 0);
+			}
+			status = -1;
+			(void)waitpid(pid, &status, 0);
+			ok = (WIFEXITED(status) && WEXITSTATUS(status) == 0) ? 1 : 0;
+			snprintf(msg, sizeof(msg), "child_status=0x%x", status);
+		}
+		close(sv[0]);
+	}
+	report_item("fence.scm_rights_poll_epoll", ok, msg);
+
+	close(fence_fd);
+	close(gpu_fd);
+}
+
 /* Entry point selecting which test group(s) to execute. */
 int
 main(
@@ -635,6 +1387,10 @@ main(
 		test_node_suite(test_ko);
 	if (strcmp(suite, "mmap") == 0 || strcmp(suite, "all") == 0)
 		test_mmap_suite();
+	if (strcmp(suite, "poll") == 0 || strcmp(suite, "all") == 0)
+		test_poll_suite(test_ko);
+	if (strcmp(suite, "fence") == 0 || strcmp(suite, "all") == 0)
+		test_fence_suite();
 
 	printf("ikvf-user-test: passed=%u failed=%u\n", g_passed, g_failed);
 	if (g_failed != 0U || g_passed == 0U) {
