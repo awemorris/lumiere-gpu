@@ -1506,6 +1506,422 @@ bool ghci_dc_restore_one(struct ghci_dc *dc, bool state_lost)
 	return true;
 }
 
+/* ---- Enable / disable sequences and fast plane updates ---- */
+
+/* Executes one Control command for a sequence, taking ctrl_mutex for slot 1. */
+static enum ghci_res ghci_dc_seq_ctrl(struct ghci_dc *dc, u32 slot_idx,
+				      struct ghci_dc_cmd *cmd)
+{
+	enum ghci_res res;
+
+	if (slot_idx == GHCI_SLOT_CTRL) {
+		mutex_lock(&dc->ctrl_mutex);
+		res = ghci_dc_ctrl_run(dc, slot_idx, cmd);
+		mutex_unlock(&dc->ctrl_mutex);
+	} else {
+		res = ghci_dc_ctrl_run(dc, slot_idx, cmd);
+	}
+
+	if (res == GHCI_RES_TIMEOUT) {
+		ghci_dc_mark(dc, GHCI_MARK_WEDGE, 0u);
+		return GHCI_RES_GONE;
+	}
+
+	return res;
+}
+
+/* Waits for S2 flips and cursor position to settle on the given slot. */
+static enum ghci_res ghci_dc_seq_do_flips(struct ghci_dc *dc, u32 slot_idx)
+{
+	struct ghci_device *gdev;
+	struct ghci_stall stall;
+	unsigned long flags;
+	u32 who;
+
+	gdev = dc->gdev;
+	who = GHCI_WHO_SEQ;
+	if (slot_idx == GHCI_SLOT_RESTORE)
+		who |= GHCI_WHO_RESTORE;
+	memset(&stall, 0, sizeof(stall));
+
+	for (;;) {
+		enum ghci_res fl;
+		int ret;
+
+		spin_lock_irqsave(&dc->lock, flags);
+		fl = ghci_seq_flips(&dc->seq, &dc->o);
+		spin_unlock_irqrestore(&dc->lock, flags);
+		if (fl != GHCI_RES_WAIT)
+			return fl;
+
+		ret = ghci_dc_push(dc, who);
+		if (ret != 0)
+			return dc->seq.in_restore ? GHCI_RES_GONE :
+						    GHCI_RES_CANCELLED;
+
+		ghci_dc_process(dc);
+
+		spin_lock_irqsave(&dc->lock, flags);
+		fl = ghci_seq_flips(&dc->seq, &dc->o);
+		spin_unlock_irqrestore(&dc->lock, flags);
+		if (fl != GHCI_RES_WAIT)
+			return fl;
+
+		if (slot_idx == GHCI_SLOT_RESTORE) {
+			u32 rptr;
+			u64 fence;
+			bool bad_hw;
+
+			bad_hw = !READ_ONCE(gdev->running) ||
+				 (ghci_read(gdev, GHCI_REG_STATUS) &
+				  GHCI_STATUS_FAULTED) != 0u;
+			rptr = bad_hw ? 0u : ghci_read(gdev, GHCI_REG_RING_RPTR);
+			fence = gdev->fence ? ghci_fence_read(gdev) : 0u;
+			if (bad_hw ||
+			    ghci_stall_step(&stall, true, rptr, fence,
+					    ktime_get_ns(),
+					    GHCI_RESTORE_STALL_NS))
+				return GHCI_RES_GONE;
+		}
+
+		ghci_dc_wait_brief(dc, slot_idx);
+	}
+}
+
+/* Executes the sequence in dc->seq until DONE, FAIL, or YIELD. */
+enum ghci_seq_cmd ghci_dc_seq_run(struct ghci_dc *dc, u32 slot_idx)
+{
+	unsigned long flags;
+
+	for (;;) {
+		struct ghci_dc_cmd dcmd;
+		struct ghci_act act;
+		enum ghci_seq_cmd at;
+		enum ghci_seq_cmd next;
+		enum ghci_res res;
+		u64 watch_dl;
+		bool watch_active;
+		int pl;
+
+		spin_lock_irqsave(&dc->lock, flags);
+		at = dc->seq.at;
+		spin_unlock_irqrestore(&dc->lock, flags);
+
+		if (at == GHCI_SEQ_DONE || at == GHCI_SEQ_FAIL ||
+		    at == GHCI_SEQ_YIELD)
+			return at;
+
+		if (at == GHCI_SEQ_RETRY) {
+			for (;;) {
+				bool ready;
+
+				ghci_dc_process(dc);
+				spin_lock_irqsave(&dc->lock, flags);
+				ready = ghci_seq_may_retry(&dc->seq, &dc->o);
+				if (ready)
+					next = ghci_seq_start(&dc->seq, &dc->o);
+				spin_unlock_irqrestore(&dc->lock, flags);
+				if (ready)
+					break;
+				wait_event_timeout(dc->wq,
+						   !dc->o.in_reset ||
+						   dc->o.wedged ||
+						   dc->o.life != GHCI_LIFE_RUN,
+						   msecs_to_jiffies(20));
+			}
+			continue;
+		}
+
+		memset(&dcmd, 0, sizeof(dcmd));
+		dcmd.check_epoch = !dc->seq.in_restore;
+		dcmd.epoch = dc->seq.epoch;
+		res = GHCI_RES_GONE;
+
+		switch (at) {
+		case GHCI_SEQ_CLEAR:
+			dcmd.op = GHCI_CMD_DISP_SET;
+			dcmd.flags = GHCI_DISP_SET_FLAG_RESET;
+			res = ghci_dc_seq_ctrl(dc, slot_idx, &dcmd);
+			break;
+
+		case GHCI_SEQ_FLIPS:
+			res = ghci_dc_seq_do_flips(dc, slot_idx);
+			break;
+
+		case GHCI_SEQ_MODE: {
+			GhciDisplayModeDesc mode_desc;
+
+			spin_lock_irqsave(&dc->lock, flags);
+			mode_desc = dc->o.want.mode;
+			spin_unlock_irqrestore(&dc->lock, flags);
+
+			dcmd.op = GHCI_CMD_DISP_SET_MODE;
+			dcmd.payload = &mode_desc;
+			dcmd.len = (u32)sizeof(mode_desc);
+			res = ghci_dc_seq_ctrl(dc, slot_idx, &dcmd);
+			if (res == GHCI_RES_OK || res == GHCI_RES_BADSTATE) {
+				u32 mstat;
+
+				mstat = le32_to_cpu(mode_desc.status);
+				if (mstat == GHCI_DISP_MODE_STATUS_OK) {
+					res = GHCI_RES_OK;
+				} else if (mstat == GHCI_DISP_MODE_STATUS_ENABLED) {
+					res = GHCI_RES_BADSTATE;
+				} else if (mstat == GHCI_DISP_MODE_STATUS_CANCELLED) {
+					res = GHCI_RES_CANCELLED;
+				} else {
+					drm_err(&dc->gdev->drm,
+						"display %u: mode rejected (status %u, %ux%u@%ukHz)\n",
+						dc->id, mstat,
+						mode_desc.hactive,
+						mode_desc.vactive,
+						mode_desc.pixel_clock_khz);
+					res = GHCI_RES_REJECTED;
+				}
+			}
+			break;
+		}
+
+		case GHCI_SEQ_ON:
+			dcmd.op = GHCI_CMD_DISP_SET;
+			dcmd.flags = GHCI_DISP_SET_FLAG_ENABLE;
+			res = ghci_dc_seq_ctrl(dc, slot_idx, &dcmd);
+			break;
+
+		case GHCI_SEQ_QUERY: {
+			GhciDisplayState st;
+
+			memset(&st, 0, sizeof(st));
+			dcmd.op = GHCI_CMD_DISP_QUERY_STATE;
+			dcmd.arg[0] = (u32)sizeof(st);
+			dcmd.payload = &st;
+			dcmd.len = (u32)sizeof(st);
+			res = ghci_dc_seq_ctrl(dc, slot_idx, &dcmd);
+			if (res == GHCI_RES_OK) {
+				memset(&act, 0, sizeof(act));
+				spin_lock_irqsave(&dc->lock, flags);
+				dc->connected = (st.state_flags &
+						 GHCI_DISP_STATE_CONNECTED) != 0u;
+				ghci_out_resolve(&dc->o, &dc->slot[slot_idx],
+						 &st, GHCI_WHY_BASE,
+						 ktime_get_ns(), &act);
+				watch_dl = ghci_out_deadline(&dc->o, dc->slot, 2u);
+				watch_active = ghci_dc_has_active_wait_locked(dc);
+				spin_unlock_irqrestore(&dc->lock, flags);
+				ghci_dc_run_actions(dc, &act, false,
+						    watch_dl, watch_active);
+			}
+			break;
+		}
+
+		default:
+			return at;
+		}
+
+		memset(&act, 0, sizeof(act));
+		spin_lock_irqsave(&dc->lock, flags);
+		next = ghci_seq_step(&dc->seq, res, &dc->o, ktime_get_ns(), &act);
+		if (next == GHCI_SEQ_FAIL && dc->seq.bad_mode)
+			dc->link_bad = true;
+		for (pl = 0; pl < GHCI_PL_NUM; pl++) {
+			if (act.get[pl])
+				ghci_scan_ref_get(act.get[pl]);
+		}
+		watch_dl = ghci_out_deadline(&dc->o, dc->slot, 2u);
+		watch_active = ghci_dc_has_active_wait_locked(dc);
+		spin_unlock_irqrestore(&dc->lock, flags);
+
+		ghci_dc_run_actions(dc, &act, false, watch_dl, watch_active);
+
+		if (next == GHCI_SEQ_DONE || next == GHCI_SEQ_FAIL ||
+		    next == GHCI_SEQ_YIELD)
+			return next;
+	}
+}
+
+/* Takes sequence ownership and writes want atomically under ring_lock + dc->lock. */
+int ghci_dc_prog_begin(struct ghci_dc *dc, const struct ghci_want *want)
+{
+	struct ghci_device *gdev;
+	struct ghci_act act;
+	unsigned long flags;
+	u64 watch_dl;
+	bool watch_active;
+
+	gdev = dc->gdev;
+
+	for (;;) {
+		enum ghci_res r;
+
+		memset(&act, 0, sizeof(act));
+		mutex_lock(&gdev->ring_lock);
+		spin_lock_irqsave(&dc->lock, flags);
+		r = ghci_out_prog_begin(&dc->o, &dc->seq, false);
+		if (r == GHCI_RES_WAIT) {
+			spin_unlock_irqrestore(&dc->lock, flags);
+			mutex_unlock(&gdev->ring_lock);
+			ghci_dc_process(dc);
+			wait_event_timeout(dc->wq,
+					   (!dc->o.programming && !dc->o.in_reset) ||
+					   dc->o.wedged ||
+					   dc->o.life != GHCI_LIFE_RUN,
+					   msecs_to_jiffies(20));
+			continue;
+		}
+
+		/* Takes ownership of want's image references for both OK and GONE. */
+		(void)ghci_out_set_want(&dc->o, want,
+					GHCI_CH_MODE | GHCI_CH_PRIM |
+					GHCI_CH_CURS | GHCI_CH_POS,
+					NULL, ktime_get_ns(), &act);
+		watch_dl = ghci_out_deadline(&dc->o, dc->slot, 2u);
+		watch_active = ghci_dc_has_active_wait_locked(dc);
+		spin_unlock_irqrestore(&dc->lock, flags);
+		mutex_unlock(&gdev->ring_lock);
+
+		ghci_dc_run_actions(dc, &act, false, watch_dl, watch_active);
+		return (r == GHCI_RES_OK) ? 0 : -EIO;
+	}
+}
+
+/* Releases sequence ownership under ring_lock + dc->lock and kicks pending work. */
+void ghci_dc_prog_end(struct ghci_dc *dc)
+{
+	struct ghci_device *gdev;
+	struct ghci_act act;
+	unsigned long flags;
+	u64 watch_dl;
+	bool watch_active;
+
+	gdev = dc->gdev;
+	memset(&act, 0, sizeof(act));
+
+	mutex_lock(&gdev->ring_lock);
+	spin_lock_irqsave(&dc->lock, flags);
+	ghci_out_prog_end(&dc->o, &dc->seq, ktime_get_ns(), &act);
+	watch_dl = ghci_out_deadline(&dc->o, dc->slot, 2u);
+	watch_active = ghci_dc_has_active_wait_locked(dc);
+	spin_unlock_irqrestore(&dc->lock, flags);
+	mutex_unlock(&gdev->ring_lock);
+
+	ghci_dc_run_actions(dc, &act, false, watch_dl, watch_active);
+	if (gdev->polled)
+		ghci_sched_kick_poll(gdev);
+}
+
+/* Runs S0 to S4 (YIELD) of the LIGHT sequence and reports the sequence epoch. */
+int ghci_dc_prepare(struct ghci_dc *dc, u64 *epoch)
+{
+	unsigned long flags;
+	enum ghci_seq_cmd end;
+
+	spin_lock_irqsave(&dc->lock, flags);
+	if (dc->seq.at != GHCI_SEQ_YIELD) {
+		dc->seq.kind = GHCI_SEQ_LIGHT;
+		dc->seq.nested = false;
+		dc->seq.in_restore = false;
+		(void)ghci_seq_start(&dc->seq, &dc->o);
+	}
+	spin_unlock_irqrestore(&dc->lock, flags);
+
+	end = ghci_dc_seq_run(dc, GHCI_SLOT_CTRL);
+	if (end == GHCI_SEQ_YIELD) {
+		*epoch = dc->seq.epoch;
+		return 0;
+	}
+
+	return -EIO;
+}
+
+/* Resumes from S4 (YIELD) through S5 and S6, returning -EAGAIN to re-run SCDC. */
+int ghci_dc_enable(struct ghci_dc *dc, u64 epoch)
+{
+	struct ghci_act act;
+	unsigned long flags;
+	enum ghci_seq_cmd next;
+	enum ghci_seq_cmd end;
+	enum ghci_res res;
+	u64 watch_dl;
+	bool watch_active;
+
+	memset(&act, 0, sizeof(act));
+	spin_lock_irqsave(&dc->lock, flags);
+	if (dc->seq.at == GHCI_SEQ_YIELD && !dc->o.in_reset &&
+	    dc->o.settled_epoch == epoch && dc->o.life == GHCI_LIFE_RUN &&
+	    !dc->o.wedged)
+		res = GHCI_RES_OK;
+	else
+		res = GHCI_RES_CANCELLED;
+	next = ghci_seq_step(&dc->seq, res, &dc->o, ktime_get_ns(), &act);
+	watch_dl = ghci_out_deadline(&dc->o, dc->slot, 2u);
+	watch_active = ghci_dc_has_active_wait_locked(dc);
+	spin_unlock_irqrestore(&dc->lock, flags);
+
+	ghci_dc_run_actions(dc, &act, false, watch_dl, watch_active);
+
+	if (next == GHCI_SEQ_FAIL)
+		return -EIO;
+
+	end = ghci_dc_seq_run(dc, GHCI_SLOT_CTRL);
+	if (end == GHCI_SEQ_DONE)
+		return 0;
+	if (end == GHCI_SEQ_YIELD)
+		return -EAGAIN;
+
+	return -EIO;
+}
+
+/* Turns the display off via DARKEN (DISP_SET RESET=1) and releases images. */
+int ghci_dc_disable(struct ghci_dc *dc)
+{
+	struct ghci_want want;
+	unsigned long flags;
+	enum ghci_seq_cmd end;
+	int ret;
+
+	memset(&want, 0, sizeof(want));
+	want.on = false;
+
+	ret = ghci_dc_prog_begin(dc, &want);
+	if (ret != 0)
+		return ret;
+
+	spin_lock_irqsave(&dc->lock, flags);
+	dc->seq.kind = GHCI_SEQ_DARKEN;
+	dc->seq.nested = true;
+	dc->seq.in_restore = false;
+	(void)ghci_seq_start(&dc->seq, &dc->o);
+	spin_unlock_irqrestore(&dc->lock, flags);
+
+	end = ghci_dc_seq_run(dc, GHCI_SLOT_CTRL);
+	ghci_dc_prog_end(dc);
+
+	return (end == GHCI_SEQ_DONE) ? 0 : -EIO;
+}
+
+/* Updates wanted images and/or cursor position and pushes without waiting. */
+bool ghci_dc_update(struct ghci_dc *dc, const struct ghci_want *want,
+		    u32 change, struct drm_pending_vblank_event *event)
+{
+	struct ghci_act act;
+	unsigned long flags;
+	u64 watch_dl;
+	bool watch_active;
+	bool taken;
+
+	memset(&act, 0, sizeof(act));
+	spin_lock_irqsave(&dc->lock, flags);
+	taken = ghci_out_set_want(&dc->o, want, change, event, ktime_get_ns(),
+				  &act);
+	watch_dl = ghci_out_deadline(&dc->o, dc->slot, 2u);
+	watch_active = ghci_dc_has_active_wait_locked(dc);
+	spin_unlock_irqrestore(&dc->lock, flags);
+
+	ghci_dc_run_actions(dc, &act, false, watch_dl, watch_active);
+	(void)ghci_dc_push(dc, 0u);
+	return taken;
+}
+
 /* ---- Workqueues and timers ---- */
 
 /* Processes once and pushes pending flips/cursor without self-requeue loops. */

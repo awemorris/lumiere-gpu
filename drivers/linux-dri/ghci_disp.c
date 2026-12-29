@@ -10,6 +10,7 @@
  * and post-reset / suspend / failure transitions.
  */
 
+#include <linux/dma-mapping.h>
 #include <linux/interrupt.h>
 #include <linux/slab.h>
 
@@ -19,6 +20,104 @@
 
 /* Maximum consecutive failed restores before giving up display restoration. */
 #define GHCI_DISP_MAX_RESTORE_FAILS	3u
+/* Maximum fixed-mode buffer size (header + up to 255 descriptors = 16 KiB). */
+#define GHCI_DISP_MAX_FIXED_MODES	255u
+
+/* Reads and validates the fixed mode table for a display without arbitrary pclk. */
+static int ghci_disp_query_fixed_modes(struct ghci_device *gdev,
+				       struct ghci_dc *dc, u32 pclk_info)
+{
+	struct ghci_dc_cmd cmd;
+	GhciDisplayModesHeader *hdr;
+	const GhciDisplayModeDesc *src;
+	GhciDisplayModeDesc *dst;
+	void *buf;
+	dma_addr_t buf_pa;
+	size_t buf_bytes;
+	enum ghci_res res;
+	u32 fixed_cnt;
+	u32 returned;
+	u32 valid;
+	u32 k;
+	u64 end;
+
+	if (pclk_info & GHCI_DISP_INFO_ARBITRARY_PCLK)
+		return 0;
+
+	fixed_cnt = GHCI_DISP_INFO_FIXED_MODE_COUNT(pclk_info);
+	if (fixed_cnt == 0u)
+		fixed_cnt = 1u;
+	if (fixed_cnt > GHCI_DISP_MAX_FIXED_MODES)
+		fixed_cnt = GHCI_DISP_MAX_FIXED_MODES;
+
+	buf_bytes = sizeof(GhciDisplayModesHeader) +
+		    (size_t)fixed_cnt * sizeof(GhciDisplayModeDesc);
+	buf = dma_alloc_coherent(gdev->dev, buf_bytes, &buf_pa, GFP_KERNEL);
+	if (!buf)
+		return -ENOMEM;
+
+	if (check_add_overflow((u64)buf_pa, (u64)buf_bytes, &end) ||
+	    (gdev->host_limit && end > gdev->host_limit) ||
+	    (gdev->local_size && (u64)buf_pa < gdev->local_base + gdev->local_size &&
+	     end > gdev->local_base)) {
+		dma_free_coherent(gdev->dev, buf_bytes, buf, buf_pa);
+		return -ERANGE;
+	}
+
+	memset(buf, 0, buf_bytes);
+	dma_wmb();
+
+	memset(&cmd, 0, sizeof(cmd));
+	cmd.op = GHCI_CMD_DISP_QUERY_MODES;
+	cmd.ext_pa = buf_pa;
+	cmd.arg[0] = fixed_cnt;
+
+	mutex_lock(&dc->ctrl_mutex);
+	res = ghci_dc_ctrl_run(dc, GHCI_SLOT_CTRL, &cmd);
+	mutex_unlock(&dc->ctrl_mutex);
+
+	if (res == GHCI_RES_GONE) {
+		drm_err(&gdev->drm,
+			"display %u: fixed mode query did not complete; keeping DMA buffer\n",
+			dc->id);
+		return -EIO;
+	}
+
+	if (res != GHCI_RES_OK) {
+		dma_free_coherent(gdev->dev, buf_bytes, buf, buf_pa);
+		return -EIO;
+	}
+
+	dma_rmb();
+	hdr = (GhciDisplayModesHeader *)buf;
+	returned = min_t(u32, le32_to_cpu(hdr->returned_modes), fixed_cnt);
+	src = (const GhciDisplayModeDesc *)((const u8 *)buf +
+					    sizeof(GhciDisplayModesHeader));
+
+	if (returned > 0u) {
+		dst = kcalloc(returned, sizeof(*dst), GFP_KERNEL);
+		if (!dst) {
+			dma_free_coherent(gdev->dev, buf_bytes, buf, buf_pa);
+			return -ENOMEM;
+		}
+
+		valid = 0u;
+		for (k = 0; k < returned; k++) {
+			if (ghci_mode_desc_ok(&src[k]))
+				dst[valid++] = src[k];
+		}
+
+		if (valid > 0u) {
+			dc->fixed = dst;
+			dc->num_fixed = valid;
+		} else {
+			kfree(dst);
+		}
+	}
+
+	dma_free_coherent(gdev->dev, buf_bytes, buf, buf_pa);
+	return 0;
+}
 
 /* Initializes display controllers when CAP_DISP is advertised. */
 int ghci_disp_init(struct ghci_device *gdev)
@@ -100,6 +199,15 @@ int ghci_disp_init(struct ghci_device *gdev)
 		if (qret) {
 			drm_warn(&gdev->drm,
 				 "display %u initial state query failed (%d); continuing render-only\n",
+				 i, qret);
+			ghci_disp_fini(gdev);
+			return 0;
+		}
+
+		qret = ghci_disp_query_fixed_modes(gdev, dc, pclk_info);
+		if (qret) {
+			drm_warn(&gdev->drm,
+				 "display %u fixed mode query failed (%d); continuing render-only\n",
 				 i, qret);
 			ghci_disp_fini(gdev);
 			return 0;
