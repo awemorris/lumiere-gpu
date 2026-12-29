@@ -3387,7 +3387,7 @@ sub above `6`; `exec.*` `sub` above `3`; `vote` `sub` above `1`; `unpackh` `sub`
   with funct7 0010000; no rs2, no bias) writes to rd the level that would
   be accessed, clamp(lambda, 0, LEVELS - 1), and to rd+1 lambda' (before
   minLod / maxLod), both as fp32 multiples of 1/256; rd+2 and rd+3 are 0
-  (the accessed level first, relative to the base level). `texqlod.3` for 3D images and cube maps.
+  (the accessed level first, relative to the base level). `texqlod.3` for 3D images and cube maps. On a device with `MAX_MIP_LEVELS == 1` (`CMD_QUERY_CAPS` Word 27`[3:0]`), rd is `0.0` and rd+1 is undefined.
 - **Instruction Form Mapping**: Implicit-LOD sampling uses `texb` (with optional bias `rs2`, `zero` otherwise); explicit-LOD uses `texl`; depth-compare variants use `texb.c` / `texl.c`; bilinear gather uses `texg.*` / `texg.c`; integer coordinate fetch uses `texf`; mip-dimension / array-depth / level-count / LOD queries use `texsz` / `texsz.d` / `texsz.l` / `texqlod`. Projective coordinates divide prior to sampling; 1D textures behave as height-1 2D textures; arrayed, 3D, and cube views use `.3` forms; integer texel offsets use the offset fields; gradient-based explicit LOD is compiled via `texsz` + gradient calculation + `texl`.
 - **Optional Texture Features & Border Colors**:
   - Integer border colors (`OpaqueWhite`, `CustomTable`) use the texture format's numeric type (integer `1` / integer custom table entries for `UINT`/`SINT` formats).
