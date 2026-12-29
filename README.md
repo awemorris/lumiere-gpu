@@ -471,6 +471,8 @@ lumiere-gpu/
 ├── rtl/                          # Synthesizable Verilog-2005 RTL
 │   └── gpu/                      # Target-Separated GPU Core RTL
 │       └── atg3-{asic,xilinx7,ultrascale+}/  # ATG3 (one tree per target, primitive library in lib/)
+├── demo/                         # Vulkan demos drawn straight to a display (VK_KHR_display)
+│   └── cube/                     # A turning cube with numbered faces
 ├── boards/                       # Board Top-Level Wrappers, Constraints & BSPs
 │   ├── bsp/                      # Shared Board Support Packages (generic, xilinx7, pcie)
 │   ├── atg1-pcie-dgpu-kc705/     # Standalone PCIe dGPU on Xilinx KC705
