@@ -25,11 +25,14 @@ mechanically from `patches/`:
   `ikvf_*` symbols declared in `shim/ikvf-abi.h`.
 - `shim/`: Linux implementation of the kapi layer, shared ABI header
   (`shim/ikvf-abi.h`), symbol exports, and `ikvf.ko` module entry point.
-- `ghci/`: bridge and Linux module entry point for `ikvf_ghci.ko`.
+- `ghci/`: bridge (`bridge.c`), non-devm attach/teardown (`glue.c`), Open Firmware
+  platform driver (`platform.c`), and PCI driver (`pci.c`) for `ikvf_ghci.ko`.
 - `tests/`: kernel self-test (`selftest.c`), header compatibility checker
   (`kapi-check/`), sync tool test suite (`zed-sync/`), patched `gpu_mmap` host
   and mutation tests (`mmap-admission/`), symbol audit (`check-symbols.py`),
-  and QEMU runner (`qemu/`).
+  SPDX audit (`check-spdx.py`), QEMU load/unload runner (`qemu/`), QEMU platform
+  attach/reset runner (`attach/`), and standalone user-space SPIR-V to GSI1
+  compile-time benchmark (`compile-time/`).
 
 ## Two-World Compilation Model
 
@@ -194,6 +197,27 @@ Assemble a QEMU test initramfs or run the QEMU load/unload test:
   --core-ko ikvf.ko \
   --ghci-ko ikvf_ghci.ko \
   --work /path/to/work-dir
+```
+
+Run the QEMU platform attach, boot-cap magic probe, and sysregs reset-polarity
+tests (`no-magic` and `magic-bootcaps` modes):
+
+```sh
+/usr/bin/python3 tests/attach/run.py \
+  --sbi /path/to/sbi.bin \
+  --image /path/to/Image \
+  --ramdisk /path/to/rootfs.cpio.gz \
+  --cpio-tool /path/to/gen_init_cpio \
+  --core-ko ikvf.ko \
+  --ghci-ko ikvf_ghci.ko \
+  --work /path/to/work-dir
+```
+
+Build and run the standalone user-space SPIR-V to GSI1 compiler benchmark and
+two-run bytewise determinism test:
+
+```sh
+make -C tests/compile-time ZEDBSD=/path/to/zedBSD MP1_CC=mp1-linux-cc host mp1 test
 ```
 
 ## Licensing
