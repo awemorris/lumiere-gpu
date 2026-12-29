@@ -23,7 +23,7 @@ DKMS_SRC ?= $(TOP)/build/linux/ghci-$(GHCI_VERSION)
 SOURCES := Kbuild dkms.conf $(filter-out %.mod.c,$(wildcard *.c *.h)) compat/stdint.h \
 	include/uapi/drm/ghci_drm.h
 
-TESTS := test_ghci_validate test_ghci_disp_calc
+TESTS := test_ghci_validate test_ghci_disp_calc test_ghci_disp_logic
 RUN_TESTS := $(addprefix run-,$(TESTS))
 TEST_BINS := $(addprefix $(CURDIR)/tests/,$(TESTS))
 SANITIZE := -g -fsanitize=address,undefined -fno-sanitize-recover=all
