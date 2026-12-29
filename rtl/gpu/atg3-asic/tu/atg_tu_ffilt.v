@@ -951,6 +951,9 @@ module atg_tu_ffilt #(
 			r_ycbcr_en  <= (ENABLE_SAMPLER_YCBCR != 0)  ? i_ycbcr_en  : 1'b0;
 			r_ycc_act   <= {4{(ENABLE_SAMPLER_YCBCR != 0) && i_ycbcr_en}};
 			r_ycbcr_cfg <= (ENABLE_SAMPLER_YCBCR != 0)  ? i_ycbcr_cfg : 4'd0;
+			/* The sampler's custom border color, of the same entry of the
+			 * cache's queue as ctl: the queue moves on in this cycle. */
+			r_bcol_custom <= i_bcol_custom;
 		end
 		if (ld_s[45])
 			r_ycc_fin_r[7:0]  <= {8{(ENABLE_SAMPLER_YCBCR != 0) && i_ycbcr_en}};
@@ -1670,7 +1673,7 @@ module atg_tu_ffilt #(
 			pr_q[15:12] <= pr_l[15:12];
 			nz_q[11:0]  <= nz_l[11:0];
 		end
-		if (!load_ce_r[17]) begin gath_b2_r <= gath; r_bcol_custom <= i_bcol_custom; end
+		if (!load_ce_r[17]) begin gath_b2_r <= gath; end
 
 		if (load1_ce_r[0])  begin inf_q[0] <= inf[0]; inf_q[13:9] <= inf[13:9]; inf_q[15] <= inf[15]; inf_q[28:23] <= inf[28:23]; end
 		if (!load1_ce_r[1]) begin inf_q[41:36] <= inf[41:36]; inf_q[54:49] <= inf[54:49]; end
