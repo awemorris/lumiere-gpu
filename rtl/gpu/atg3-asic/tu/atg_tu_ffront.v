@@ -410,6 +410,8 @@ module atg_tu_ffront #(
 	/* Pre-decoded at PE-1 -> PE (FO <= 8 per byte/slice, depth <= 8 at PE -> PC) */
 	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [15:0] is_bc_pe_r, is_astc_pe_r, is_ycc_pe_r, is_etc_pe_r;
 	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [7:0]  bc_fp16_pe_r, astc_hdr_pe_r;
+	/* BC1_RGB has no alpha: a punch-through texel of it keeps A = 1. */
+	reg         bc1_rgb_pe_r;
 	(* keep = "true", dont_touch = "true", extract_reset = "no" *) reg [2:0]  ycc_d0_pe_r, ycc_d1_pe_r;
 	(* extract_reset = "no" *) reg [67:0] bc_inf_pe_q, astc_inf_pe_q;
 
@@ -476,6 +478,7 @@ module atg_tu_ffront #(
 		is_ycc_pe_r     <= {16{is_ycc_pre}};
 		is_etc_pe_r     <= {16{is_etc_pre}};
 		bc_fp16_pe_r    <= {8{bc_fp16_pre}};
+		bc1_rgb_pe_r    <= (ENABLE_BC != 0) && (vkf_pre[7:1] == 7'h40);
 		astc_hdr_pe_r   <= {8{astc_hdr_pre}};
 		ycc_d0_pe_r     <= {3{vkf_pre == 8'hD0}};
 		ycc_d1_pe_r     <= {3{vkf_pre == 8'hD1}};
@@ -531,7 +534,8 @@ module atg_tu_ffront #(
 	generate
 	for (gb = 0; gb < 8; gb = gb + 1) begin : g_pe_raw64
 		if (gb < 4) begin : g_lo4
-			assign bc_raw64[gb*8 +: 8]   = bc_fp16_pe_r[gb]  ? bc_fp16_pe[gb*8 +: 8]   : bc_rgba_pe[gb*8 +: 8];
+			assign bc_raw64[gb*8 +: 8]   = bc_fp16_pe_r[gb]  ? bc_fp16_pe[gb*8 +: 8]   :
+			                               bc_rgba_pe[gb*8 +: 8] | {8{(gb == 3) && bc1_rgb_pe_r}};
 			assign astc_raw64[gb*8 +: 8] = astc_hdr_pe_r[gb] ? astc_fp16_pe[gb*8 +: 8] : astc_rgba_pe[gb*8 +: 8];
 			assign non_etc_raw[gb*8 +: 8] =
 				is_ycc_pe_r[gb]  ? ycc_raw32[gb*8 +: 8]  :

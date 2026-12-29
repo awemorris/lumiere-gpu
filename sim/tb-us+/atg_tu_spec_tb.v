@@ -422,12 +422,33 @@ module atg_tu_spec_tb;
 		end
 	endtask
 
+	/* BC1_RGB has no alpha: the texel of index 3 of a punch-through block
+	 * gathers A = 1; BC1_RGBA gathers 0. */
+	task case_bc1_rgb_alpha;
+		begin
+			start_case(1);
+			set_tex(0, mk_tex(8'h80, 16'd4, 16'd4, 16'd1, 8'd1, 16'd0, SWZ_ID));
+			set_tex(1, mk_tex(8'h82, 16'd4, 16'd4, 16'd1, 8'd1, 16'd0, SWZ_ID));
+			set_samp(0, mk_samp(1'b0, WRAP_CLAMP, WRAP_CLAMP, 1'b0, 8'd0, 8'd0, 8'd0));
+			set_word(32'h3000, {16'hFFE0, 16'h001F});	/* c0, c1 */
+			set_word(32'h3004, 32'hFFFFFFFF);	/* index 3 everywhere */
+			/* texg.a (0.5, 0.5) */
+			send(8'h38, 16'd0, 16'd0, quad(32'h3F000000, 32'h3F000000, F_0, F_0, F_0), 16'd1);
+			drain;
+			expect_rgba("bc1 rgb texg.a", 4'd1, F_1, F_1, F_1, F_1);
+			send(8'h38, 16'd1, 16'd0, quad(32'h3F000000, 32'h3F000000, F_0, F_0, F_0), 16'd2);
+			drain;
+			expect_rgba("bc1 rgba texg.a", 4'd2, F_0, F_0, F_0, F_0);
+		end
+	endtask
+
 	initial begin
 		case_border_index;
 		case_1d_ignores_v;
 		case_compare_swizzle;
 		case_tbuf_null_sampler;
 		case_border_idx_unused;
+		case_bc1_rgb_alpha;
 		if (errs == 0)
 			$display("PASS atg_tu_spec");
 		$finish;
