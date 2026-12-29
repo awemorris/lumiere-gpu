@@ -98,12 +98,12 @@ for m in ${*:-basic raster shade tex msaa compute core}; do
 	# The textured scene: VF, SU, RX, TU, ROP, CPFW, the colour buffer to a PNG.
 	tex) build tex -DTEX $GFX $SU $FW_FLAT ;;
 	# The multisampling scene (MS4), CPFW, the resolved image to a PNG.
-	msaa) build msaa -DMSAA $GFX $SU $FW_FLAT -GMS4=1 ;;
+	msaa) build msaa -DMSAA $GFX $SU $FW_FLAT -GMS4=1 -GRX_ENABLE_MSAA=1 -GRX_MSAA_SAMPLES=4 -GBLT_TILE=1 ;;
 	# The compute scene: GSI1 programs dispatched through the ring, CPFW,
 	# the memory against the reference model gsi1model, an ISA fault.
-	compute) build compute -DCOMPUTE -GHAS_VF=0 -GHAS_RX=0 -GHAS_TU=0 -GHAS_ROP=0 $SU $FW_FLAT ;;
+	compute) build compute -DCOMPUTE -GHAS_VF=0 -GHAS_RX=0 -GHAS_TU=0 -GHAS_ROP=0 $SU $FW_FLAT -GAPERTURE_BASE_INIT=0 -GAPERTURE_LIMIT_INIT=1048576 ;;
 	# The Vulkan 1.0 core scene (CAPS[30], reference scene generator rx-core-scene).
-	core) build core -DCORE $GFX $SU $FW_FLAT -GMS4=1 -GHAS_ETC=1 ;;
+	core) build core -DCORE $GFX $SU $FW_FLAT -GMS4=1 -GRX_ENABLE_MSAA=1 -GRX_MSAA_SAMPLES=4 -GBLT_TILE=1 -GHAS_ETC=1 ;;
 	*) echo "verilator: no mode $m" >&2; exit 1 ;;
 	esac
 done

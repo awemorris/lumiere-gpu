@@ -29,6 +29,12 @@
 `ifndef CFG_FMT_ENABLE_DEPTH32F
 `define CFG_FMT_ENABLE_DEPTH32F 1
 `endif
+`ifndef CFG_FMT_ENABLE_RGB565
+`define CFG_FMT_ENABLE_RGB565 1
+`endif
+`ifndef CFG_TU_ENABLE_BILINEAR
+`define CFG_TU_ENABLE_BILINEAR 1
+`endif
 
 `include "atg_top_scene.vh"
 
@@ -42,8 +48,8 @@ module atg_top_msaa_tb;
 
 	atg_top_scene_harness #(.LINE_BYTES(64), .LINE_SHIFT(6), .DATA_W(512), .NAME("kc705"),
 		.TB("atg_top_msaa"), .SCENE("sim/vec/msaa_scene.txt"), .SEED(9), .HAS_VF(1),
-		.NSU(1), .HAS_TU(1), .SU_NPHYS(8), .SU_GRP_W(2), .SU_VARY_WORDS(64), .MS4(1),
-		.RING(32'h0005C000), .RING_LOG2(13), .WAIT_READS(100000)) kc705 (
+		.NSU(1), .HAS_TU(1), .HAS_FFILT(1), .SU_NPHYS(8), .SU_GRP_W(2), .SU_VARY_WORDS(64), .MS4(1),
+		.RING(32'h000F0000), .RING_LOG2(16), .WAIT_READS(100000)) kc705 (
 		.clk(clk), .rst_n(rst_n), .finished(done_kc705), .errors(err_kc705)
 	);
 
