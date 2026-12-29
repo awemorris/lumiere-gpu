@@ -34,7 +34,7 @@ module atg_xcku5p_jtag (
 
 	BUFG tck_bufg (.I(tck_raw), .O(tck));
 
-	am_jtag_regs bridge (
+	am_jtag_regs #(.RD_LAT(2)) bridge (
 		.clk(clk), .rst_n(rst_n),
 		.tck(tck), .tdi(tdi), .tdo(tdo), .sel(sel), .capture(capture), .shift(shift),
 		.update(update),

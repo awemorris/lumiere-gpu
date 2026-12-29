@@ -703,8 +703,17 @@ module atg_top #(
 	wire [3:0] reg_wstrb;
 	wire reg_rd;
 	wire [16:0] reg_raddr;
-	wire [31:0] reg_rdata;
+	wire [31:0] reg_rdata_c;
+	reg  [31:0] reg_rdata_q;
+	wire [31:0] reg_rdata = reg_rdata_q;
 	wire [31:0] cp_reg_rdata;
+
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
+			reg_rdata_q <= 32'd0;
+		else
+			reg_rdata_q <= reg_rdata_c;
+	end
 
 	/* The AXI slave's bus (a_*) and the JTAG master (j_*, HAS_JTAG) share it. */
 	wire a_reg_wr, a_reg_rd;
@@ -894,7 +903,7 @@ module atg_top #(
 		end
 	endgenerate
 `ifdef SYNTH_KINTEX7
-	assign reg_rdata = cp_reg_rdata | xr_rdata;
+	assign reg_rdata_c = cp_reg_rdata | xr_rdata;
 	assign xr_wr = reg_wr_q[1];
 	assign xr_waddr = reg_waddr_xr;
 	assign xr_wdata = reg_wdata_xr;
@@ -902,7 +911,7 @@ module atg_top #(
 	assign xr_rd = reg_rd_d;
 	assign xr_raddr = reg_raddr_d;
 `elsif SYNTH_KINTEX_ULTRASCALE
-	assign reg_rdata = cp_reg_rdata | xr_rdata;
+	assign reg_rdata_c = cp_reg_rdata | xr_rdata;
 	assign xr_wr = reg_wr_q[1];
 	assign xr_waddr = reg_waddr_xr;
 	assign xr_wdata = reg_wdata_xr;
@@ -910,7 +919,7 @@ module atg_top #(
 	assign xr_rd = reg_rd_d;
 	assign xr_raddr = reg_raddr_d;
 `else
-	assign reg_rdata = cp_reg_rdata | xr_rdata;
+	assign reg_rdata_c = cp_reg_rdata | xr_rdata;
 	assign xr_wr = reg_wr;
 	assign xr_waddr = reg_waddr;
 	assign xr_wdata = reg_wdata;
