@@ -1,4 +1,4 @@
-zedBSD 4469e1cb05565e178e1b1ff9cb986fe6c6d7fd42
+zedBSD 79b99e79908dd295069b388ecb64e92f20a6f71b
 f89602115b3edd8073b2faee6a4eb2179410b9afa8f9754cedd571d5752e2698  include/drivers/gpu/gpu-display.h
 d56b7be8dfd85730f10d9676fe132744be924a680cd44508cc0e27ba11d56ae3  include/drivers/gpu/gpu-fence.h
 63a388fc3d80970166a61daa67d753a8e13ce15d2e707fdda78a8a6369046f85  include/drivers/gpu/gpu-scanout.h
@@ -24,7 +24,7 @@ cc81ced07a631b35f279f27db16d1fe813119590c02526ba2101ebaf748b29be  include/uapi/h
 a24fcf9ea92e14611056d116a0a774bdcb0cd25e8416aa7fce8265e27be74eb8  src/drivers/gpu/compiler/ir.h
 ed969868fc7d199b1dce3c62b09f8d23a0acc814f54aeab21d8baf397eda6f5b  src/drivers/gpu/compiler/optimize.c
 257f1dcec97376482e3385e1773ecbd27842aaa89b5ac0996e3f7681c71c1eab  src/drivers/gpu/compiler/optimize.h
-8ee4fabb6eabb90bcbe320ac0279edaedfee5cedffb659976d88f158c05ef21e  src/drivers/gpu/compiler/spirv-compute.inc
+0507630caa4046ca393f3dd6a931a96fcb130efa16797efb4fb20f887eb5e24b  src/drivers/gpu/compiler/spirv-compute.inc
 a209e3a987fc1baf4e87ee6194e01bec659b89e4fa9e1b0eda65fa9b35237a62  src/drivers/gpu/compiler/spirv-descriptor.inc
 e496f513cd7a5a7197c3f2136ec7e6fcc130e7153933689ac637bbca4204cff2  src/drivers/gpu/compiler/spirv-geometry.inc
 e766a426accc2bfafc4c2905f516d240c18b86eb0b497310dbb52237f4e7c3ec  src/drivers/gpu/compiler/spirv-image.inc
@@ -33,8 +33,8 @@ c8cd35e5ec6836c9bcae6a271e903507fd25e9dfffb1660f2a4f98b0759f44b7  src/drivers/gp
 5170667e77e0a472b28515a0222424f611a762780dd99ffd2c6fe63faa8902a1  src/drivers/gpu/compiler/spirv-lower-input.inc
 fac9fa8d2505e5080a304c3d5e52cf79e94c4ae6ee6a6eca09eeb4a0e14c897c  src/drivers/gpu/compiler/spirv-math.inc
 5f8a379e38c1da47d2d1d79339a72cfc63a7d7e86718f2dd7e1f51b115ee4ce9  src/drivers/gpu/compiler/spirv-subgroup.inc
-b8b07c78b357fdaad8ae07f33b0915c2882ae6cdf502b447527f388246ec2223  src/drivers/gpu/compiler/spirv.c
-83173841406ea07ca22d90c57b446d36355b34b632a6a2f76d14287ddb14aee2  src/drivers/gpu/compiler/spirv.h
+f85828680738f56d411fec8a66cd75f729b69abaf6d2e4c011cbb3110bd69dbf  src/drivers/gpu/compiler/spirv.c
+6fa5404d624757cab82e39a37ddd57e52d804b7361382776efa34785efa97421  src/drivers/gpu/compiler/spirv.h
 b399b59798f4d703886d87feab7b45e6f195cf1ba4b3fe250cb2795f540fe785  src/drivers/gpu/display/edid.c
 33080f98241e83e6ce4daa5a3a3942ee83b98bc8f30a5f44b0870751b6b1a92d  src/drivers/gpu/display/edid.h
 03322267602933f189159524f26b2048774645b6abf51f3ddb8e7fa7839829f1  src/drivers/gpu/display/link.c
@@ -57,7 +57,7 @@ aedd34c0c56789c58cac8e95ec13572994ed283470fea6cadcaa07b227e021d0  src/drivers/gp
 f55d48d7ece42a5c27d61bc117e6cc486084ff981eda3f0698f26cbb41a01efb  src/drivers/gpu/ghci/compiler/gsi1-io.c
 7bf64873568a9a3d4973e402d0bf1092515666e4f08275cbc3843770683c1b63  src/drivers/gpu/ghci/compiler/gsi1-memory.c
 48c3b67caf005225b377505eab98ccb2353dd8c442427d570ab369fc95891718  src/drivers/gpu/ghci/compiler/gsi1-private.h
-8b211d7888fa415aa9ef8a215b93e624da0efc447015a845ca81c7a20b6725d2  src/drivers/gpu/ghci/compiler/gsi1-schedule.c
+7fb0ceb7b31d6969b5e38a1db954afcb9a643f5175bdceb21affa00e9e7d0e80  src/drivers/gpu/ghci/compiler/gsi1-schedule.c
 355c3e1e5e06ad8f787ffcfb7a1311c79adad8db8b53cc490c1773e15aa0bb66  src/drivers/gpu/ghci/compiler/gsi1-spill.c
 8dadebe265c9080ca7ec782833bb820478c40e2798aa52741c274d3366068fb5  src/drivers/gpu/ghci/compiler/gsi1-texture.c
 2270064128ac8481cc8a9d2946ed2b0bdb7019255d2ed39b9b402a8c42f3ace4  src/drivers/gpu/ghci/compiler/gsi1_isa.h
