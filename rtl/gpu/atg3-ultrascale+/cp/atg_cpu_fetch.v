@@ -40,14 +40,14 @@ module atg_cpu_fetch #(
 	output wire [31:0] d_inst,
 	output wire [31:0] d_pc
 );
-	reg [31:0] pc_f;
-	(* equivalent_register_removal = "no", max_fanout = 8 *) reg [29:0] pc_io;
+	(* extract_enable = "no" *) reg [31:0] pc_f;
+	(* equivalent_register_removal = "no", max_fanout = 8, extract_enable = "no" *) reg [29:0] pc_io;
 	reg        f2_v;
 	reg        r_v;
 	reg [2:0]  cnt;
 	reg        q_vld;
-	reg [1:0]  rptr;
-	reg [1:0]  wptr;
+	(* extract_enable = "no" *) reg [1:0]  rptr;
+	(* extract_enable = "no" *) reg [1:0]  wptr;
 
 	reg [31:0] f2_pc;
 	reg [31:0] r_pc;
@@ -124,6 +124,12 @@ module atg_cpu_fetch #(
 	wire wr_q2 = r_v && (wptr == 2'd2);
 	wire wr_q3 = r_v && (wptr == 2'd3);
 
+	/* Next-state D muxes for pc_f, pc_io, rptr, and wptr. */
+	wire [31:0] pc_f_next  = redir_valid ? redir_pc       : (i_en_w ? pc_f_4    : pc_f);
+	wire [29:0] pc_io_next = redir_valid ? redir_pc[31:2] : (i_en_w ? pc_f_4_hi : pc_io);
+	wire [1:0]  rptr_next  = redir_valid ? 2'd0           : (popq   ? rptr_inc  : rptr);
+	wire [1:0]  wptr_next  = redir_valid ? 2'd0           : (push   ? wptr_inc  : wptr);
+
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			pc_f  <= RESET_PC;
@@ -134,26 +140,22 @@ module atg_cpu_fetch #(
 			q_vld <= 1'b0;
 			rptr  <= 2'd0;
 			wptr  <= 2'd0;
-		end else if (redir_valid) begin
-			pc_f  <= redir_pc;
-			pc_io <= redir_pc[31:2];
-			f2_v  <= 1'b0;
-			r_v   <= 1'b0;
-			cnt   <= 3'd0;
-			q_vld <= 1'b0;
-			rptr  <= 2'd0;
-			wptr  <= 2'd0;
 		end else begin
-			if (i_en_w) begin
-				pc_f  <= pc_f_4;
-				pc_io <= pc_f_4_hi;
+			pc_f  <= pc_f_next;
+			pc_io <= pc_io_next;
+			rptr  <= rptr_next;
+			wptr  <= wptr_next;
+			if (redir_valid) begin
+				f2_v  <= 1'b0;
+				r_v   <= 1'b0;
+				cnt   <= 3'd0;
+				q_vld <= 1'b0;
+			end else begin
+				f2_v  <= i_en_w;
+				r_v   <= f2_v;
+				cnt   <= cnt_next;
+				q_vld <= (cnt_next != 3'd0);
 			end
-			f2_v  <= i_en_w;
-			r_v   <= f2_v;
-			cnt   <= cnt_next;
-			q_vld <= (cnt_next != 3'd0);
-			rptr  <= popq ? rptr_inc : rptr;
-			wptr  <= push ? wptr_inc : wptr;
 		end
 	end
 
