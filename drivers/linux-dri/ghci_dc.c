@@ -1306,10 +1306,14 @@ enum ghci_res ghci_dc_event_setup(struct ghci_dc *dc, u32 slot_idx, bool on)
 		memset(dc->page->event, 0, sizeof(dc->page->event));
 		dma_wmb();
 
+		/*
+		 * A starved display can report an underflow for every pixel,
+		 * which fills the ring and raises an interrupt each time.  The
+		 * sticky UNDERFLOW bit of the display state tells it instead.
+		 */
 		ring_cfg = (GHCI_DC_EVENTS & 0xFFFFu) |
 			   ((GHCI_DISP_EVENT_MASK_VSYNC |
 			     GHCI_DISP_EVENT_MASK_HOTPLUG |
-			     GHCI_DISP_EVENT_MASK_UNDERFLOW |
 			     GHCI_DISP_EVENT_MASK_DISP_ERROR) << 16);
 		if (!gdev->polled)
 			ring_cfg |= GHCI_DISP_EVENT_CFG_IRQ_ENABLE;
