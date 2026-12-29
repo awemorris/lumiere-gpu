@@ -79,6 +79,7 @@ static void ikvf_test_foreign_release(struct dma_buf *dmabuf);
 static int ikvf_test_make_foreign_dmabuf(void);
 static int ikvf_test_attach_dmabuf(int fd);
 static void ikvf_test_do_force_remove(void);
+static void ikvf_test_do_unbind_only(void);
 static int ikvf_test_force_remove_param_set(const char *val, const struct kernel_param *kp);
 static long ikvf_test_ctl_ioctl(struct file *file, unsigned int cmd, unsigned long arg);
 static void ikvf_test_probe_iommu(struct device *dev);
@@ -286,6 +287,25 @@ ikvf_test_do_force_remove(void)
 	}
 }
 
+/*
+ * Performs a clean device unbind (stopping the backend and detaching from
+ * ikvf_driver) without keeping the module, so standalone fence handles can
+ * verify they release their recorded module owner even after detach.
+ */
+static void
+ikvf_test_do_unbind_only(void)
+{
+	struct platform_device *pdev;
+
+	if (ikvf_test_pci_mode != 0 || ikvf_test_forced_remove)
+		return;
+
+	pdev = ikvf_test_pdev;
+	ikvf_test_pdev = NULL;
+	if (pdev != NULL)
+		platform_device_unregister(pdev);
+}
+
 /* Handles writes to /sys/module/ikvf_test/parameters/force_remove. */
 static int
 ikvf_test_force_remove_param_set(
@@ -391,6 +411,10 @@ ikvf_test_ctl_ioctl(
 				 &ikvf_test_iommu_state,
 				 sizeof(ikvf_test_iommu_state)) != 0UL)
 			return -EFAULT;
+		return 0L;
+
+	case IKVF_TEST_CTL_UNBIND_ONLY:
+		ikvf_test_do_unbind_only();
 		return 0L;
 
 	default:

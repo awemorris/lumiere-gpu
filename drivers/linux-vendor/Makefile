@@ -25,7 +25,7 @@ ifneq ($(CROSS_COMPILE),)
 KBUILD_ARGS += CROSS_COMPILE=$(CROSS_COMPILE)
 endif
 
-.PHONY: all modules check deps test test-zed-sync test-mmap-admission test-mmap-admission-mutations clean
+.PHONY: all modules check deps test test-zed-sync test-mmap-admission test-mmap-admission-mutations test-pmem-mmap test-reply-ioctls clean
 
 all: modules
 
@@ -38,7 +38,7 @@ check:
 deps:
 	$(PYTHON3) -I $(CURDIR)/tools/zed-sync.py --deps
 
-test: test-zed-sync test-mmap-admission
+test: test-zed-sync test-mmap-admission test-pmem-mmap test-reply-ioctls
 
 test-zed-sync:
 	$(PYTHON3) -I $(CURDIR)/tests/zed-sync/run.py
@@ -48,6 +48,12 @@ test-mmap-admission:
 
 test-mmap-admission-mutations:
 	/bin/sh $(CURDIR)/tests/mmap-admission/mutations.sh
+
+test-pmem-mmap:
+	/bin/sh $(CURDIR)/tests/pmem-mmap/run.sh
+
+test-reply-ioctls:
+	/bin/sh $(CURDIR)/tests/reply-ioctls/run.sh
 
 clean:
 	$(MAKE) $(KBUILD_ARGS) clean

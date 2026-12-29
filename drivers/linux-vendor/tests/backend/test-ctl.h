@@ -53,5 +53,6 @@ struct ikvf_test_iommu_info {
 #define IKVF_TEST_CTL_PMEM_LIVE			_IOR('T', 9, uint64_t)
 #define IKVF_TEST_CTL_FORCE_REMOVE		_IO('T', 10)
 #define IKVF_TEST_CTL_IOMMU_INFO		_IOR('T', 11, struct ikvf_test_iommu_info)
+#define IKVF_TEST_CTL_UNBIND_ONLY		_IO('T', 12)
 
 #endif /* IKVF_TEST_BACKEND_CTL_H */
