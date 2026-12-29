@@ -21,6 +21,7 @@
 `default_nettype none
 
 module atg_cpu_dma_harness #(
+	parameter ADDR_W = 32,
 	parameter LB = 32,
 	parameter LS = 5
 ) (
@@ -30,11 +31,13 @@ module atg_cpu_dma_harness #(
 	output reg [31:0] fails,
 	output reg [3:0] passed
 );
-	localparam LW = 32 - LS;
+	localparam LW = ADDR_W - LS;
+	localparam LO_LW = 32 - LS;
 	localparam WPL = LB / 4;
 	localparam MLINES = 1024;	/* AMB model: lines 0x100.. */
 	localparam BASE = 32'h0010_0000;
-	localparam [LW-1:0] BAD_LINE = (BASE >> LS) + 700;
+	localparam [31:0] BASE_HI = (ADDR_W > 32) ? 32'h0000_5A00 : 32'd0;
+	localparam [LO_LW-1:0] BAD_LINE_LO = (BASE >> LS) + 700;
 
 	reg rst_n = 1'b0;
 	reg sb_we = 1'b0, sb_re = 1'b0;
@@ -74,7 +77,7 @@ module atg_cpu_dma_harness #(
 	reg [LB*8-1:0] rsp_rdata = 0;
 	wire [31:0] i_rdata, d_rdata;
 
-	atg_cpu_dma #(.ADDR_W(32), .LINE_BYTES(LB), .LINE_SHIFT(LS)) dut (
+	atg_cpu_dma #(.ADDR_W(ADDR_W), .LINE_BYTES(LB), .LINE_SHIFT(LS)) dut (
 		.clk(clk), .rst_n(rst_n),
 		.req_chk(req_chk), .req_tbl(req_tbl), .req_slot(req_slot), .dma_slot(dslot),
 		.sb_we(sb_we), .sb_re(sb_re), .sb_idx(sb_idx), .sb_idx_rep({6{sb_idx}}), .sb_wdata(sb_wdata), .sb_rdata(sb_rdata),
@@ -130,9 +133,16 @@ module atg_cpu_dma_harness #(
 	endtask
 	reg [31:0] w;
 
+	reg [31:0] cur_hi = 32'd0;
 	function bad;
 		input [LW-1:0] l;
-		bad = l == BAD_LINE || l < (BASE >> LS) || l >= (BASE >> LS) + MLINES;
+		reg [LO_LW-1:0] l_lo;
+		reg [31:0] l_hi;
+		begin
+			l_lo = l[LO_LW-1:0];
+			l_hi = (ADDR_W > 32) ? (l >> LO_LW) : 32'd0;
+			bad = (l_hi !== cur_hi) || l_lo == BAD_LINE_LO || l_lo < (BASE >> LS) || l_lo >= (BASE >> LS) + MLINES;
+		end
 	endfunction
 
 	always @(posedge clk) begin
@@ -141,7 +151,7 @@ module atg_cpu_dma_harness #(
 		if (req_valid && req_ready) begin
 			if (req_write) begin
 				if (!bad(req_line))
-					amem[req_line - (BASE >> LS)] <= req_wdata;
+					amem[req_line[LO_LW-1:0] - (BASE >> LS)] <= req_wdata;
 				wq_line[wq_w % 64] = req_line;
 				wq_w = wq_w + 1;
 				if (req_be != {LB{1'b1}}) begin
@@ -165,7 +175,7 @@ module atg_cpu_dma_harness #(
 			rsp_tag <= rq_tag[rq_r % 64];
 			rsp_error <= bad(rq_line[rq_r % 64]);
 			rsp_rdata <= bad(rq_line[rq_r % 64]) ? {LB{8'hEE}} :
-				amem[rq_line[rq_r % 64] - (BASE >> LS)];
+				amem[rq_line[rq_r % 64][LO_LW-1:0] - (BASE >> LS)];
 			rq_r = rq_r + 1;
 			rq_t = $random(seed) & 15;
 		end else if (wq_w != wq_r && wq_t <= 0) begin
@@ -274,6 +284,8 @@ module atg_cpu_dma_harness #(
 
 		/* read: 20 lines from line 10 into DMEM at 2 lines in. */
 		e0 = errors;
+		cur_hi = BASE_HI;
+		sbw(6'h14, BASE_HI);
 		sbw(6'h10, BASE + 10 * LB);
 		sbw(6'h11, 2 * LB);
 		sbr(6'h10);
@@ -338,6 +350,7 @@ module atg_cpu_dma_harness #(
 
 		/* load: 5 lines + 3 words into IMEM, then 2 words into DMEM. */
 		e0 = errors;
+		cur_hi = 32'd0;
 		load(1, BASE + 300 * LB, 5 * WPL + 3);
 		if (!ld_done || ld_error) begin
 			$display("FAIL LB=%0d load done %b error %b", LB, ld_done, ld_error);
@@ -367,6 +380,7 @@ module atg_cpu_dma_harness #(
 
 		/* error: a read across the bad line, a write onto it, a load across it. */
 		e0 = errors;
+		cur_hi = BASE_HI;
 		sbw(6'h10, BASE + 690 * LB);
 		sbw(6'h11, 0);
 		sbw(6'h12, 30);
@@ -400,6 +414,7 @@ module atg_cpu_dma_harness #(
 			$display("FAIL LB=%0d error not cleared by the next copy", LB);
 			errors = errors + 1;
 		end
+		cur_hi = 32'd0;
 		load(1, BASE + 698 * LB, 4 * WPL);
 		if (!ld_done || !ld_error) begin
 			$display("FAIL LB=%0d load error: done %b error %b", LB, ld_done, ld_error);
@@ -407,6 +422,7 @@ module atg_cpu_dma_harness #(
 		end
 		/* Session protection: [17] chk with the packet's slot, [18] tbl; a slot of 0
 		 * (an unprotected session) is not checked. */
+		cur_hi = BASE_HI;
 		x_chk = 1'b1;
 		x_tbl = 1'b1;
 		x_slot = 6'd5;
@@ -437,9 +453,9 @@ endmodule
 module atg_cpu_dma_tb;
 	reg clk = 1'b0;
 	integer seed = 1;
-	wire done32, done64;
-	wire [31:0] f32, f64;
-	wire [3:0] p32, p64;
+	wire done32, done64, done48;
+	wire [31:0] f32, f64, f48;
+	wire [3:0] p32, p64, p48;
 	reg [31:0] s32, s64;
 
 	always #5 clk = !clk;
@@ -448,22 +464,24 @@ module atg_cpu_dma_tb;
 		.fails(f32), .passed(p32));
 	atg_cpu_dma_harness #(.LB(64), .LS(6)) h64 (.clk(clk), .seed0(s64), .done(done64),
 		.fails(f64), .passed(p64));
+	atg_cpu_dma_harness #(.ADDR_W(48), .LB(64), .LS(6)) h48 (.clk(clk), .seed0(s64), .done(done48),
+		.fails(f48), .passed(p48));
 
 	initial begin
 		if ($value$plusargs("seed=%d", seed))
 			;
 		s32 = seed;
 		s64 = seed + 1000;
-		wait (done32 && done64);
-		if (p32[0] && p64[0])
+		wait (done32 && done64 && done48);
+		if (p32[0] && p64[0] && p48[0])
 			$display("PASS atg_cpu_dma.read");
-		if (p32[1] && p64[1])
+		if (p32[1] && p64[1] && p48[1])
 			$display("PASS atg_cpu_dma.write");
-		if (p32[2] && p64[2])
+		if (p32[2] && p64[2] && p48[2])
 			$display("PASS atg_cpu_dma.load");
-		if (p32[3] && p64[3])
+		if (p32[3] && p64[3] && p48[3])
 			$display("PASS atg_cpu_dma.error");
-		if (f32 == 0 && f64 == 0 && (&p32) && (&p64))
+		if (f32 == 0 && f64 == 0 && f48 == 0 && (&p32) && (&p64) && (&p48))
 			$display("PASS atg_cpu_dma");
 		$finish;
 	end
