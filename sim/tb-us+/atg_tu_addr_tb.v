@@ -134,7 +134,10 @@ module atg_tu_addr_tb;
 								x_wts[l*32 +: 32], x_value[l*32 +: 32]);
 						gerrs = gerrs + 1;
 					end
-				if (ta_ctl !== {x_ctl[49:35], vk_to_ghci(x_ctl[34:27]), x_ctl[26:0]} ||
+				/* A compare (ctl[9]) that is no gather (ctl[13]) takes no
+				 * component swizzle (ctl[47:36]): R, G, B, A. */
+				if (ta_ctl !== {x_ctl[49:48], (x_ctl[9] && !x_ctl[13]) ? 12'hD63 : x_ctl[47:36], x_ctl[35],
+				                vk_to_ghci(x_ctl[34:27]), x_ctl[26:0]} ||
 				    ta_tag !== tag || ta_mask !== mask || ta_last !== last) begin
 					if (gerrs < 10)
 						$display("FAIL atg_tu_addr: quad %0d: ctl %h tag %h mask %h last %b, model %h %h %h %b",

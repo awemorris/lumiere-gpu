@@ -400,12 +400,14 @@ reg [2:0]  dt_mip_wait_cnt;
 	reg [47:0] dt_mip_acc_48, dt_mip_acc_next_r, dt_total_acc_48, dt_total_acc_next_r;
 	reg [47:0] dt_slice_calc_r, dt_mip_plane_eff_r;
 	reg        dt_mip_r64_co_r, dt_mip_acc_gt_4g_r, dt_slice_lt_acc_r, dt_total_acc_gt_4g_r, dt_total_mul_gt_4g_r;
+	reg        dt_slice_ne_acc_r;	/* a 3D image takes the computed slice only */
 	reg [7:0]  dt_blk_wh_r;
 	reg [15:0] dt_mip_w_eff_r, dt_wb_eff_r, dt_wb_vp_r, dt_h_vp_r, dt_w_p3_r, dt_h_p3_r;
 	reg [22:0] dt_wb_s1_r, dt_h_s1_r;
 reg [15:0] dt_h_eff_r;
 	reg [15:0] dt_mip_w, dt_mip_h, dt_mip_d;
-	reg        dt_tex_div3_r, dt_fmt_ok_r, dt_fmt_utb_ok_r, dt_fmt_mm_ok_r, dt_fmt_is_blk_r;
+	reg        dt_fmt_ok_r, dt_fmt_utb_ok_r, dt_fmt_mm_ok_r, dt_fmt_is_blk_r;
+	reg [4:0]  dt_fmt_bytes_r;	/* one-hot: 1, 2, 4, 8 or 16 */
 	reg        dt_mul_total_r;
 wire [3:0] dt_mip_idx_p1;
 	am_add #(.W(4)) u_dt_mip_idx_add (.a(dt_mip_idx), .b(4'd1), .ci(1'b0), .s(dt_mip_idx_p1), .co());
@@ -413,20 +415,6 @@ wire [3:0] dt_mip_idx_p1;
 	`include "atg_fmt_info.vh"
 	`include "atg_fmt_v003.vh"
 	`include "atg_tu_fmt_v003.vh"
-
-	function dt_is_div3;
-	input [15:0] v;
-	reg [3:0] sum_pos, sum_neg;
-	reg [3:0] diff;
-		begin
-			sum_pos = {3'd0, v[0]} + {3'd0, v[2]} + {3'd0, v[4]} + {3'd0, v[6]} +
-			          {3'd0, v[8]} + {3'd0, v[10]} + {3'd0, v[12]} + {3'd0, v[14]};
-			sum_neg = {3'd0, v[1]} + {3'd0, v[3]} + {3'd0, v[5]} + {3'd0, v[7]} +
-			          {3'd0, v[9]} + {3'd0, v[11]} + {3'd0, v[13]} + {3'd0, v[15]};
-			diff = (sum_pos >= sum_neg) ? (sum_pos - sum_neg) : (sum_neg - sum_pos);
-			dt_is_div3 = (diff == 4'd0) || (diff == 4'd3) || (diff == 4'd6) || (diff == 4'd9);
-		end
-	endfunction
 
 wire [15:0] dt_ra_mask = (dt_samples_log2 != 4'd0) ? 16'd1 :
 	                         dt_tex_raw[208] ? 16'd3 :
@@ -596,7 +584,6 @@ wire [255:0] dt_rsp_raw_w  = rsp_rdata[(LINE_BYTES > 32 ? (dt_req_addr_r[5] ? 25
 		(ENABLE_SAMPLER_MINMAX != 0),
 		(ENABLE_SAMPLER_YCBCR != 0) && (ENABLE_FFILT != 0)
 	);
-wire         dt_rsp_div3_w = dt_is_div3(dt_rsp_raw_w[111:96]);
 	wire         dt_op_need_samp = (dt_op[1:0] != 2'd2) && (dt_op[1:0] != 2'd3);
 	wire         dt_tex_is_ycbcr = (dt_tex_raw[119:112] >= 8'hD0) && (dt_tex_raw[119:112] <= 8'hD5);
 	wire         dt_op_bad_tbuf  = dt_tex_raw[214] && !((dt_op[1:0] == 2'd2 && !dt_op[2] && dt_off == 12'd0) || (dt_op[1:0] == 2'd3));
@@ -680,6 +667,7 @@ wire order_out_valid, order_out_ready;
 			dt_mip_r64_co_r   <= 1'b0;
 			dt_mip_acc_gt_4g_r <= 1'b0;
 			dt_slice_lt_acc_r <= 1'b0;
+			dt_slice_ne_acc_r <= 1'b0;
 			dt_total_acc_gt_4g_r <= 1'b0;
 			dt_total_mul_gt_4g_r <= 1'b0;
 			dt_blk_wh_r       <= 8'h11;
@@ -698,10 +686,10 @@ wire order_out_valid, order_out_ready;
 			dt_mip_d          <= 16'd1;
 			dt_fmt_ok_r       <= 1'b0;
 			dt_fmt_utb_ok_r   <= 1'b0;
+			dt_fmt_bytes_r    <= 5'd0;
 			dt_fmt_mm_ok_r    <= 1'b0;
 			dt_fmt_is_blk_r   <= 1'b0;
 			dt_mul_total_r    <= 1'b0;
-			dt_tex_div3_r     <= 1'b0;
 		end else if (sess_abort) begin
 			dt_fault      <= 1'b0;
 			dt_tex_valid  <= 1'b0;
@@ -793,10 +781,12 @@ wire order_out_valid, order_out_ready;
 				dt_wr_cnt <= 3'd0;
 				if (leg_oob || dt_tex_null_in)
 					dt_st <= DT_NULL;
-				else if (dt_tex_hit_in && dt_tex_raw[214] && dt_need_samp)
-					dt_st <= DT_OP_CHK;
+				/* A null sampler comes first, so that the result of an
+				 * instruction on a texel buffer does not depend on the cache. */
 				else if (dt_samp_null_in)
 					dt_st <= DT_NULL;
+				else if (dt_tex_hit_in && dt_tex_raw[214] && dt_need_samp)
+					dt_st <= DT_OP_CHK;
 				else if (!dt_tex_hit_in) begin
 					dt_req_kind_r <= 2'd0;
 					dt_st <= DT_REQ_PREP;
@@ -833,10 +823,10 @@ wire order_out_valid, order_out_ready;
 					dt_st <= DT_NULL;
 				end else begin
 					dt_tex_raw      <= dt_rsp_raw_w;
-					dt_tex_div3_r   <= dt_rsp_div3_w;
 					dt_fmt_ok_r     <= dt_fmt_inf_w[0] && dt_fmt_ffilt_ok_w && dt_fmt_tiled_ok_w &&
 					                   (dt_rsp_raw_w[208] ? dt_fmt_feat_w[0] : dt_fmt_feat_w[9]);
 					dt_fmt_utb_ok_r <= dt_fmt_feat_w[18];
+					dt_fmt_bytes_r  <= dt_fmt_inf_w[5:1];
 					dt_fmt_mm_ok_r  <= dt_rsp_raw_w[208] ? dt_fmt_feat2_w[2] : dt_fmt_feat2_w[14];
 					dt_fmt_is_blk_r <= dt_fmt_inf_w[14];
 					dt_st           <= DT_TEX_CHK;
@@ -846,6 +836,7 @@ wire order_out_valid, order_out_ready;
 			reg [255:0] raw_v;
 				reg bad_sc, bad_ext, bad_depth, bad_fmt, is_blk_v, is_ycc_v, is_tbuf_v, is_row64_v;
 				reg bad_tbuf, bad_row64, bad_ycc, bad_align, bad_swz;
+				reg tbuf_big, cnt_lo_nz;
 				raw_v = dt_tex_raw;
 				is_blk_v   = dt_fmt_is_blk_r;
 				is_ycc_v   = (raw_v[119:112] >= 8'hD0) && (raw_v[119:112] <= 8'hD5);
@@ -864,24 +855,30 @@ wire order_out_valid, order_out_ready;
 				             (raw_v[232] && raw_v[231]) || (raw_v[235] && raw_v[234]);
 				bad_depth = 1'b0;
 				if (raw_v[207:200] == 8'd2) begin
-					if (raw_v[213] || (ENABLE_3D_CUBE == 0) || (raw_v[111:96] == 16'd0) || (raw_v[111:96] > 16'd2048))
+					if (raw_v[213] || (ENABLE_3D_CUBE == 0) || (raw_v[111:96] == 16'd0) || (raw_v[111:96] > 16'd2048) ||
+					    (raw_v[79:64] > 16'd2048) || (raw_v[95:80] > 16'd2048))
 						bad_depth = 1'b1;
 				end else if (raw_v[207:200] == 8'd3) begin
 					if (ENABLE_3D_CUBE == 0)
 						bad_depth = 1'b1;
-					else if (!raw_v[213])
-						bad_depth = (raw_v[111:96] != 16'd6);
 					else
-						bad_depth = (ENABLE_ARRAY == 0) || (raw_v[111:96] == 16'd0) ||
-						            (raw_v[111:96] > 16'd2048) || raw_v[96] || !dt_tex_div3_r;
+						/* an arrayed cube map is not allowed */
+						bad_depth = raw_v[213] || (raw_v[111:96] != 16'd6);
 				end else begin
 					if (!raw_v[213])
 						bad_depth = (raw_v[111:96] != 16'd1);
 					else
 						bad_depth = (ENABLE_ARRAY == 0) || (raw_v[111:96] == 16'd0) || (raw_v[111:96] > 16'd2048);
 				end
+				/* A texel buffer of more than 2^32 bytes: its count
+				 * against 2^32 / the element size. */
+				cnt_lo_nz = |raw_v[91:64];
+				tbuf_big  = (dt_fmt_bytes_r[1] && raw_v[95] && (|raw_v[94:92] || cnt_lo_nz)) ||
+				            (dt_fmt_bytes_r[2] && (raw_v[95] || (raw_v[94] && (|raw_v[93:92] || cnt_lo_nz)))) ||
+				            (dt_fmt_bytes_r[3] && (|raw_v[95:94] || (raw_v[93] && (raw_v[92] || cnt_lo_nz)))) ||
+				            (dt_fmt_bytes_r[4] && (|raw_v[95:93] || (raw_v[92] && cnt_lo_nz)));
 				bad_tbuf = is_tbuf_v && (
-					(ENABLE_TEXEL_BUFFER == 0) || !dt_fmt_utb_ok_r ||
+					(ENABLE_TEXEL_BUFFER == 0) || !dt_fmt_utb_ok_r || tbuf_big ||
 					(raw_v[3:0] != 4'd0) || (raw_v[207:200] != 8'd0) ||
 					(raw_v[127:120] != 8'd1) || (raw_v[199:192] != 8'd1) ||
 					(raw_v[111:96] != 16'd1) || raw_v[208] || raw_v[210] ||
@@ -982,6 +979,7 @@ wire order_out_valid, order_out_ready;
 					dt_mip_wait_cnt    <= 3'd6;
 				end else if (dt_mip_wait_cnt == 3'd6) begin
 					dt_slice_lt_acc_r  <= ({16'd0, dt_tex_raw[191:160]} < dt_mip_acc_next_r);
+					dt_slice_ne_acc_r  <= ({16'd0, dt_tex_raw[191:160]} != dt_mip_acc_next_r);
 					dt_mip_wait_cnt    <= 3'd7;
 				end else begin
 					if (dt_mip_acc_gt_4g_r) begin
@@ -992,7 +990,7 @@ wire order_out_valid, order_out_ready;
 					end else if (dt_img_type == 3'd2) begin
 						/* 3D image: validate level-0 slice_pitch_bytes and compute plane_l * depth_l */
 						if ((dt_mip_idx == 4'd0) && (dt_tex_raw[191:160] != 32'd0) &&
-						    ((dt_tex_raw[165:160] != 6'd0) || dt_slice_lt_acc_r)) begin
+						    ((dt_tex_raw[165:160] != 6'd0) || dt_slice_ne_acc_r)) begin
 							dt_fault <= 1'b1;
 							dt_fault_addr <= dt_req_addr_r;
 							dt_tex_valid <= 1'b0;
@@ -1121,7 +1119,9 @@ wire order_out_valid, order_out_ready;
 				           (dt_samp_raw[47:40] > ((ENABLE_MIRROR_CLAMP_TO_EDGE != 0) ? 8'd4 : 8'd3));
 				bad_samp = (|dt_samp_raw[7:1]) || (|dt_samp_raw[15:9]) || (|dt_samp_raw[23:17]) ||
 				           (|dt_samp_raw[55:49]) || (|dt_samp_raw[63:59]) ||
-				           (|dt_samp_raw[111:106]) || (|dt_samp_raw[119:116]);
+				           (|dt_samp_raw[111:106]) ||
+				           /* the border color index, of a custom border color only */
+				           ((dt_samp_raw[105:104] == 2'd3) && (|dt_samp_raw[119:116]));
 				bad_mm   = (dt_samp_raw[122:121] == 2'd3) ||
 				           ((dt_samp_raw[122:121] != 2'd0) && ((ENABLE_SAMPLER_MINMAX == 0) || dt_samp_raw[48] || dt_samp_raw[123]));
 				bad_ycc  = (dt_samp_raw[123] && ((ENABLE_SAMPLER_YCBCR == 0) || (ycbcr_tbl_va == 64'd0) ||
