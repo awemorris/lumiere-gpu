@@ -26,9 +26,10 @@ SOURCES := Kbuild dkms.conf $(filter-out %.mod.c,$(wildcard *.c *.h)) compat/std
 TESTS := test_ghci_validate test_ghci_disp_calc test_ghci_disp_logic test_ghci_disp_seq
 RUN_TESTS := $(addprefix run-,$(TESTS))
 TEST_BINS := $(addprefix $(CURDIR)/tests/,$(TESTS))
+KMS_TEST_OUT ?= $(CURDIR)/tests/ghci_kms_test
 SANITIZE := -g -fsanitize=address,undefined -fno-sanitize-recover=all
 
-.PHONY: all modules clean test dkms-source $(RUN_TESTS)
+.PHONY: all modules clean test kms-test dkms-source $(RUN_TESTS)
 
 all: modules
 
@@ -45,9 +46,15 @@ $(RUN_TESTS): run-%: tests/%.c
 	$(CURDIR)/tests/$*
 	rm -f $(CURDIR)/tests/$*
 
+# Real-hardware KMS test binary (built on demand; not run by `make test`).
+kms-test: tests/ghci_kms_test.c
+	$(CC) -std=c11 -Wall -Wextra -Werror -O2 \
+		-I/usr/include/drm -I$(CURDIR)/include/uapi/drm \
+		$< -o $(KMS_TEST_OUT)
+
 clean:
 	$(MAKE) -C $(KDIR) M=$(CURDIR) clean
-	rm -f $(TEST_BINS)
+	rm -f $(TEST_BINS) $(CURDIR)/tests/ghci_kms_test
 
 # A tree that does not need the rest of the repository: the GHCI headers
 # go to hw/.
