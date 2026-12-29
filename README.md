@@ -32,14 +32,20 @@ instead.
 | [`atg3-vk10-xcku5p-300mhz`](https://github.com/awemorris/lumiere-gpu/tree/atg3-vk10-xcku5p-300mhz) | HamGeek XCKU5P, PCIe card, HDMI output | `atg3-gfx-vk10-fpga-xcku5p` (Vulkan 1.0) | 300 MHz | 161,084 (74.25%) / +0.047 ns | [`85324371`](https://github.com/awemorris/zedBSD/tree/8532437126915c52440529005288c60559b8b6ee) | [Build and Run](boards/atg1-pcie-dgpu-xcku5p/README.md#build-and-run) |
 | the same tag | the same | `atg3-gfx-vk13-fpga-xcku5p` (Vulkan 1.3) | 300 MHz | 162,275 (74.79%) / +0.035 ns | the same | the same, with this configuration |
 
-### GPU Generation: ATG3
+### GPU Generations: ATG3 and ATG4
 
 The GPU core of this repository is **ATG3**, the third generation. It
 implements GHCI 1.1, a superset of GHCI 1.0, and the Vulkan 1.3 feature set.
 Among other things it has ASTC and Y'CbCr texture support, which a
 configuration may leave out to save area. It keeps one tree per target, each
 with its own primitive library in `lib/`, and it is the GPU of the Moonphaser
-SoC (see below). New work goes here; its main branch changes often.
+SoC (see below). Its last revision is the tag
+[`atg3-final`](https://github.com/awemorris/lumiere-gpu/tree/atg3-final), which
+has run on the XCKU5P board as the GPU of the Moonphaser SoC at 200 MHz.
+
+The main branch now moves to **ATG4**, which keeps the host interface and the
+shader ISA and groups the units into complexes with registered boundaries:
+[`spec/atg4.md`](spec/atg4.md). It changes often.
 
 The first two generations, ATG1 and ATG2, implement GHCI 1.0 and Vulkan 1.0;
 their sources are not in this tree.
@@ -58,7 +64,8 @@ Khronos conformance is claimed.
 | Host interface | [`spec/ghci-1.1.md`](spec/ghci-1.1.md) |
 
 The internal design is described separately from the host interface in
-[`spec/atg3.md`](spec/atg3.md) (it describes ATG3).
+[`spec/atg3.md`](spec/atg3.md) for ATG3 and in [`spec/atg4.md`](spec/atg4.md)
+for what ATG4 changes.
 
 ### Moonphaser SoC
 
@@ -466,7 +473,8 @@ lumiere-gpu/
 ├── spec/                         # Architecture & Interface Specifications
 │   ├── ghci-1.0.md               # GHCI 1.0 Specification & GSI1 Shader ISA (Vulkan 1.0)
 │   ├── ghci-1.1.md               # GHCI 1.1 Specification & GSI1 Shader ISA (Vulkan 1.3)
-│   └── atg3.md                   # Internal (Microarchitecture) Specification
+│   ├── atg3.md                   # Internal (Microarchitecture) Specification, ATG3
+│   └── atg4.md                   # Internal (Microarchitecture) Specification, ATG4
 ├── config/                       # Preset Build Configurations (atg3-gfx-vk10-fpga-xcku5p.mk, atg3-gfx-suN-asic.mk, ...)
 ├── rtl/                          # Synthesizable Verilog-2005 RTL
 │   └── gpu/                      # Target-Separated GPU Core RTL
