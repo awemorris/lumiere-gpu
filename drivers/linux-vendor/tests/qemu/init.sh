@@ -324,9 +324,14 @@ if [ -f /ikvf/ikvf_test.ko ] && [ -x /ikvf/ikvf-test ]; then
 	echo "user-suite-warns: delta=$warn_delta keep=$keep_warn"
 
 	if [ "$ikvf_suite" = "remove" ] || [ "$ikvf_suite" = "all" ]; then
-		if [ "$warn_delta" -ne "$keep_warn" ]; then
+		if ! dmesg | grep -q "ikvf: pmem abandoned: leaked [1-9][0-9]* allocation(s) ([1-9][0-9]* bytes) without dma_free_attrs"; then
+			dmesg | grep "ikvf:" | tail -n 40
+			fail "missing abandoned pmem leak log line after forced removal"
+		fi
+		dmesg | grep "ikvf: pmem abandoned:"
+		if [ "$keep_warn" -ne 1 ] || [ "$warn_delta" -ne 1 ]; then
 			dmesg | grep -E "WARNING:|ikvf:" | tail -n 60
-			fail "unexpected WARNING during user-suite (delta=$warn_delta keep=$keep_warn)"
+			fail "unexpected WARNING count after forced removal (delta=$warn_delta keep=$keep_warn)"
 		fi
 	else
 		if [ "$warn_delta" -ne 0 ]; then

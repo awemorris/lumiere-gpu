@@ -88,11 +88,16 @@ static int gpu_export_alloc(int fd, uint64_t handle, uint64_t bytes, uint32_t fl
 static int gpu_import_image(int fd, int export_fd, uint64_t *handle_out);
 static int count_open_fds(void);
 static int read_module_refcnt(const char *modname);
+static long long read_meminfo_kb(const char *key);
 static void test_node_suite(const char *test_ko_path);
 static void test_mmap_suite(void);
+static void test_race_suite(void);
 static void test_poll_suite(const char *test_ko_path);
 static void test_fence_suite(void);
 static void test_handle_suite(const char *test_ko_path);
+static void test_stress_suite(void);
+static void test_remove_suite(void);
+static void test_iommu_suite(void);
 
 /* Prints one standardized result line and updates suite counters. */
 static void
@@ -103,7 +108,10 @@ report_item(
 {
 	if (ok != 0) {
 		g_passed++;
-		printf("IKVF-TEST PASS %s\n", name);
+		if (detail != NULL && detail[0] != '\0' && strcmp(detail, "ok") != 0)
+			printf("IKVF-TEST PASS %s (%s)\n", name, detail);
+		else
+			printf("IKVF-TEST PASS %s\n", name);
 	} else {
 		g_failed++;
 		if (detail != NULL)
@@ -634,6 +642,32 @@ read_module_refcnt(
 	}
 	fclose(fp);
 	return refcnt;
+}
+
+/* Reads a kilobyte counter from /proc/meminfo, or returns -1 if absent. */
+static long long
+read_meminfo_kb(
+	const char *key)
+{
+	FILE *fp;
+	char line[256];
+	size_t klen;
+	long long val;
+
+	fp = fopen("/proc/meminfo", "r");
+	if (fp == NULL)
+		return -1LL;
+
+	klen = strlen(key);
+	val = -1LL;
+	while (fgets(line, sizeof(line), fp) != NULL) {
+		if (strncmp(line, key, klen) == 0) {
+			if (sscanf(line + klen, "%lld", &val) == 1)
+				break;
+		}
+	}
+	fclose(fp);
+	return val;
 }
 
 /* Exercises /dev/gpu0 mode, credentials, basic ioctls, EFAULT, and module refcount. */
@@ -2073,6 +2107,641 @@ test_handle_suite(
 	report_item("handle.fence_put_after_detach_releases_owner", ok, msg);
 }
 
+/* Shared context for the 60-second ioctl-copyout (MADV_DONTNEED) vs mmap/munmap race. */
+struct ioctl_mmap_race_ctx {
+	int gpu_fd;
+	uint64_t handle;
+	uint64_t map_offset;
+	uint64_t map_bytes;
+	volatile int stop;
+	volatile int ioctl_err;
+	volatile int mmap_err;
+	volatile uint64_t ioctl_iters;
+	volatile uint64_t mmap_iters;
+};
+
+/* Thread A: triggers page faults on every 64 KiB copyout while holding session admission. */
+static void *
+race_ioctl_copyout_thread(
+	void *arg)
+{
+	struct ioctl_mmap_race_ctx *ctx;
+	uint8_t *buf;
+
+	ctx = (struct ioctl_mmap_race_ctx *)arg;
+	buf = mmap(NULL, GPU_COPY_MAX, PROT_READ | PROT_WRITE,
+		   MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	if (buf == MAP_FAILED) {
+		__atomic_store_n(&ctx->ioctl_err, 1, __ATOMIC_RELEASE);
+		return NULL;
+	}
+
+	while (__atomic_load_n(&ctx->stop, __ATOMIC_ACQUIRE) == 0) {
+		(void)madvise(buf, GPU_COPY_MAX, MADV_DONTNEED);
+		if (gpu_read_res(ctx->gpu_fd, ctx->handle, 0U, buf, GPU_COPY_MAX) != 0) {
+			__atomic_store_n(&ctx->ioctl_err, 2, __ATOMIC_RELEASE);
+			break;
+		}
+		if (buf[0] != 0x5AU || buf[GPU_COPY_MAX - 1U] != 0x5AU) {
+			__atomic_store_n(&ctx->ioctl_err, 3, __ATOMIC_RELEASE);
+			break;
+		}
+		__atomic_fetch_add(&ctx->ioctl_iters, 1ULL, __ATOMIC_RELAXED);
+	}
+
+	munmap(buf, GPU_COPY_MAX);
+	return NULL;
+}
+
+/* Thread B: rapidly maps and unmaps the same open fd under mmap_lock write. */
+static void *
+race_mmap_munmap_thread(
+	void *arg)
+{
+	struct ioctl_mmap_race_ctx *ctx;
+	uint8_t *ptr;
+
+	ctx = (struct ioctl_mmap_race_ctx *)arg;
+	while (__atomic_load_n(&ctx->stop, __ATOMIC_ACQUIRE) == 0) {
+		ptr = mmap(NULL, (size_t)ctx->map_bytes, PROT_READ | PROT_WRITE,
+			   MAP_SHARED, ctx->gpu_fd, (off_t)ctx->map_offset);
+		if (ptr == MAP_FAILED) {
+			__atomic_store_n(&ctx->mmap_err, 1, __ATOMIC_RELEASE);
+			break;
+		}
+		if (ptr[0] != 0x5AU) {
+			munmap(ptr, (size_t)ctx->map_bytes);
+			__atomic_store_n(&ctx->mmap_err, 2, __ATOMIC_RELEASE);
+			break;
+		}
+		munmap(ptr, (size_t)ctx->map_bytes);
+		__atomic_fetch_add(&ctx->mmap_iters, 1ULL, __ATOMIC_RELAXED);
+	}
+
+	return NULL;
+}
+
+/* Runs the 60-second ioctl-copyout (MADV_DONTNEED) vs mmap/munmap deadlock stress test. */
+static void
+test_race_suite(void)
+{
+	struct ioctl_mmap_race_ctx ctx;
+	uint8_t seed[GPU_COPY_MAX];
+	pthread_t th_ioctl;
+	pthread_t th_mmap;
+	uint64_t t0;
+	int gpu_fd;
+	int ok;
+	char msg[160];
+
+	gpu_fd = open("/dev/gpu0", O_RDWR | O_CLOEXEC);
+	if (gpu_fd < 0) {
+		report_item("race.open", 0, "open /dev/gpu0 failed");
+		return;
+	}
+
+	memset(&ctx, 0, sizeof(ctx));
+	ctx.gpu_fd = gpu_fd;
+	if (gpu_create_res(gpu_fd, GPU_COPY_MAX, &ctx.handle) != 0) {
+		report_item("race.create_res", 0, "GPU_RESOURCE_CREATE failed");
+		close(gpu_fd);
+		return;
+	}
+
+	memset(seed, 0x5A, sizeof(seed));
+	(void)gpu_write_res(gpu_fd, ctx.handle, 0U, seed, GPU_COPY_MAX);
+
+	if (gpu_map_res(gpu_fd, ctx.handle, &ctx.map_offset, &ctx.map_bytes) != 0) {
+		report_item("race.map_token", 0, "GPU_RESOURCE_MAP failed");
+		close(gpu_fd);
+		return;
+	}
+
+	ok = 0;
+	if (pthread_create(&th_ioctl, NULL, race_ioctl_copyout_thread, &ctx) == 0) {
+		if (pthread_create(&th_mmap, NULL, race_mmap_munmap_thread, &ctx) == 0) {
+			t0 = monotonic_ms();
+			while (monotonic_ms() - t0 < 60000ULL) {
+				if (__atomic_load_n(&ctx.ioctl_err, __ATOMIC_ACQUIRE) != 0 ||
+				    __atomic_load_n(&ctx.mmap_err, __ATOMIC_ACQUIRE) != 0)
+					break;
+				usleep(100000);
+			}
+			__atomic_store_n(&ctx.stop, 1, __ATOMIC_RELEASE);
+			pthread_join(th_mmap, NULL);
+			pthread_join(th_ioctl, NULL);
+
+			ok = (ctx.ioctl_err == 0 &&
+			      ctx.mmap_err == 0 &&
+			      ctx.ioctl_iters > 0ULL &&
+			      ctx.mmap_iters > 0ULL) ? 1 : 0;
+			snprintf(msg, sizeof(msg),
+				 "ioctl_iters=%llu mmap_iters=%llu errs=%d,%d",
+				 (unsigned long long)ctx.ioctl_iters,
+				 (unsigned long long)ctx.mmap_iters,
+				 ctx.ioctl_err, ctx.mmap_err);
+		} else {
+			__atomic_store_n(&ctx.stop, 1, __ATOMIC_RELEASE);
+			pthread_join(th_ioctl, NULL);
+			snprintf(msg, sizeof(msg), "pthread_create mmap failed");
+		}
+	} else {
+		snprintf(msg, sizeof(msg), "pthread_create ioctl failed");
+	}
+	report_item("race.ioctl_copyout_vs_mmap_60s", ok, msg);
+
+	(void)gpu_destroy_res(gpu_fd, ctx.handle);
+	close(gpu_fd);
+}
+
+/* Shared state for concurrent healthy-session monitoring during kill-9 stress. */
+struct stress_monitor_ctx {
+	volatile int stop;
+	volatile int error;
+	volatile uint64_t ops;
+};
+
+/* Keeps an independent /dev/gpu0 session healthy across 1000 concurrent kill-9s. */
+static void *
+stress_monitor_thread(
+	void *arg)
+{
+	struct stress_monitor_ctx *ctx;
+	struct gpu_info info;
+	uint64_t h;
+	int fd;
+
+	ctx = (struct stress_monitor_ctx *)arg;
+	fd = open("/dev/gpu0", O_RDWR | O_CLOEXEC);
+	if (fd < 0) {
+		__atomic_store_n(&ctx->error, 1, __ATOMIC_RELEASE);
+		return NULL;
+	}
+
+	while (__atomic_load_n(&ctx->stop, __ATOMIC_ACQUIRE) == 0) {
+		memset(&info, 0, sizeof(info));
+		info.version = GPU_ABI_VERSION;
+		info.size = sizeof(info);
+		if (ioctl(fd, GPU_GET_INFO, &info) != 0) {
+			__atomic_store_n(&ctx->error, 2, __ATOMIC_RELEASE);
+			break;
+		}
+		h = 0ULL;
+		if (gpu_create_res(fd, 4096U, &h) != 0) {
+			__atomic_store_n(&ctx->error, 3, __ATOMIC_RELEASE);
+			break;
+		}
+		if (gpu_destroy_res(fd, h) != 0) {
+			__atomic_store_n(&ctx->error, 4, __ATOMIC_RELEASE);
+			break;
+		}
+		__atomic_fetch_add(&ctx->ops, 1ULL, __ATOMIC_RELAXED);
+		usleep(5000);
+	}
+
+	close(fd);
+	return NULL;
+}
+
+/* Runs 1000 open -> resource -> job -> kill -9 cycles across 4 parallel worker processes. */
+static void
+test_stress_suite(void)
+{
+	struct stress_monitor_ctx mon;
+	pthread_t mon_th;
+	pid_t workers[4];
+	int ctl_fd;
+	uint32_t delay_ms;
+	uint64_t live_after;
+	long long mem_before;
+	long long mem_after;
+	long long cma_before;
+	long long cma_after;
+	long long mem_drop;
+	long long cma_drop;
+	int w;
+	int ok;
+	int workers_ok;
+	int status;
+	unsigned int wait_ms;
+	char msg[200];
+
+	ctl_fd = open_ctl();
+	if (ctl_fd < 0) {
+		report_item("stress.open_ctl", 0, "open ctl failed");
+		return;
+	}
+
+	delay_ms = 10U;
+	(void)ioctl(ctl_fd, IKVF_TEST_CTL_SET_JOB_DELAY_MS, &delay_ms);
+
+	mem_before = read_meminfo_kb("MemFree:");
+	cma_before = read_meminfo_kb("CmaFree:");
+
+	memset(&mon, 0, sizeof(mon));
+	if (pthread_create(&mon_th, NULL, stress_monitor_thread, &mon) != 0) {
+		report_item("stress.monitor_start", 0, "pthread_create failed");
+		close(ctl_fd);
+		return;
+	}
+
+	/* Spawns 4 worker processes, each running 250 open/resource/job/kill-9 rounds (1000 total). */
+	for (w = 0; w < 4; w++) {
+		workers[w] = fork();
+		if (workers[w] == 0) {
+			unsigned int iter;
+
+			close(ctl_fd);
+			for (iter = 0U; iter < 250U; iter++) {
+				int p[2];
+				pid_t victim;
+				char ch;
+				int vst;
+
+				if (pipe(p) != 0)
+					_exit(10);
+
+				victim = fork();
+				if (victim == 0) {
+					int gfd;
+					uint64_t rh;
+					struct gpu_command_submit sreq;
+					uint32_t word;
+
+					close(p[0]);
+					gfd = open("/dev/gpu0", O_RDWR | O_CLOEXEC);
+					if (gfd < 0)
+						_exit(20);
+					rh = 0ULL;
+					if (gpu_create_res(gfd, 8192U, &rh) != 0)
+						_exit(21);
+					word = 0xCAFEBABEU;
+					memset(&sreq, 0, sizeof(sreq));
+					sreq.version = GPU_ABI_VERSION;
+					sreq.size = sizeof(sreq);
+					sreq.address = (uint64_t)(uintptr_t)&word;
+					sreq.bytes = sizeof(word);
+					if (ioctl(gfd, GPU_COMMAND_SUBMIT, &sreq) != 0)
+						_exit(22);
+
+					ch = 'K';
+					(void)write(p[1], &ch, 1);
+					close(p[1]);
+					for (;;)
+						pause();
+				}
+
+				close(p[1]);
+				if (victim < 0) {
+					close(p[0]);
+					_exit(11);
+				}
+
+				if (read(p[0], &ch, 1) != 1) {
+					kill(victim, SIGKILL);
+					(void)waitpid(victim, &vst, 0);
+					close(p[0]);
+					_exit(12);
+				}
+				close(p[0]);
+
+				kill(victim, SIGKILL);
+				(void)waitpid(victim, &vst, 0);
+			}
+			_exit(0);
+		}
+	}
+
+	workers_ok = 1;
+	for (w = 0; w < 4; w++) {
+		status = -1;
+		if (workers[w] <= 0) {
+			workers_ok = 0;
+			continue;
+		}
+		(void)waitpid(workers[w], &status, 0);
+		if (!WIFEXITED(status) || WEXITSTATUS(status) != 0)
+			workers_ok = 0;
+	}
+
+	__atomic_store_n(&mon.stop, 1, __ATOMIC_RELEASE);
+	pthread_join(mon_th, NULL);
+
+	/* Waits briefly for final fput task_work drains to complete. */
+	live_after = 1ULL;
+	for (wait_ms = 0U; wait_ms < 2000U; wait_ms += 20U) {
+		(void)ioctl(ctl_fd, IKVF_TEST_CTL_PMEM_LIVE, &live_after);
+		if (live_after == 0ULL)
+			break;
+		usleep(20000);
+	}
+
+	mem_after = read_meminfo_kb("MemFree:");
+	cma_after = read_meminfo_kb("CmaFree:");
+	mem_drop = (mem_before >= 0 && mem_after >= 0) ? (mem_before - mem_after) : 0LL;
+	cma_drop = (cma_before >= 0 && cma_after >= 0) ? (cma_before - cma_after) : 0LL;
+
+	ok = (workers_ok != 0 && mon.error == 0 && mon.ops > 0ULL) ? 1 : 0;
+	snprintf(msg, sizeof(msg), "workers_ok=%d mon_err=%d mon_ops=%llu",
+		 workers_ok, mon.error, (unsigned long long)mon.ops);
+	report_item("stress.kill9_1000x_no_session_loss", ok, msg);
+
+	ok = (live_after == 0ULL && mem_drop <= 8192LL && cma_drop <= 4096LL) ? 1 : 0;
+	snprintf(msg, sizeof(msg), "pmem_live=%llu MemFree=%lld->%lld(drop=%lldkB) CmaFree=%lld->%lld(drop=%lldkB)",
+		 (unsigned long long)live_after,
+		 mem_before, mem_after, mem_drop,
+		 cma_before, cma_after, cma_drop);
+	report_item("stress.kill9_1000x_no_leak", ok, msg);
+
+	delay_ms = 2U;
+	(void)ioctl(ctl_fd, IKVF_TEST_CTL_SET_JOB_DELAY_MS, &delay_ms);
+	close(ctl_fd);
+}
+
+/*
+ * Final test: triggers forced device removal while an open session, RAM mmap,
+ * exported image dma-buf fd, and fence fd remain live; verifies ENODEV on
+ * ioctl, live RAM mmap access, and safe teardown without dma_free_attrs().
+ */
+static void
+test_remove_suite(void)
+{
+	struct gpu_info info;
+	uint64_t blob_h;
+	uint64_t map_off;
+	uint64_t map_bytes;
+	uint64_t fence_gen;
+	uint64_t live_after;
+	uint8_t *mapped;
+	int gpu_fd;
+	int ctl_fd;
+	int img_fd;
+	int fence_fd;
+	int rc;
+	int saved_errno;
+	int ok;
+	char msg[160];
+
+	gpu_fd = open("/dev/gpu0", O_RDWR | O_CLOEXEC);
+	ctl_fd = open_ctl();
+	if (gpu_fd < 0 || ctl_fd < 0) {
+		report_item("remove.open", 0, "open /dev/gpu0 or ctl failed");
+		if (gpu_fd >= 0)
+			close(gpu_fd);
+		if (ctl_fd >= 0)
+			close(ctl_fd);
+		return;
+	}
+
+	blob_h = 0ULL;
+	img_fd = -1;
+	fence_fd = -1;
+	fence_gen = 0ULL;
+	mapped = MAP_FAILED;
+	map_off = 0ULL;
+	map_bytes = 0ULL;
+
+	if (gpu_create_blob(gpu_fd, 16384U, GPU_BLOB_MAPPABLE | GPU_BLOB_SHAREABLE, &blob_h) != 0 ||
+	    gpu_map_res(gpu_fd, blob_h, &map_off, &map_bytes) != 0 ||
+	    gpu_export_image(gpu_fd, blob_h, 16384U, GPU_HANDLE_CLOEXEC, &img_fd) != 0 ||
+	    fence_create(gpu_fd, GPU_HANDLE_CLOEXEC, 0U, &fence_fd, &fence_gen) != 0) {
+		report_item("remove.setup", 0, "failed to prepare live handles");
+		goto cleanup;
+	}
+
+	mapped = mmap(NULL, (size_t)map_bytes, PROT_READ | PROT_WRITE,
+		      MAP_SHARED, gpu_fd, (off_t)map_off);
+	if (mapped == MAP_FAILED) {
+		report_item("remove.setup_mmap", 0, "mmap failed");
+		goto cleanup;
+	}
+	mapped[0] = 0x3CU;
+	mapped[8192] = 0xC3U;
+
+	/* Triggers forced removal while gpu_fd, mapped, img_fd, and fence_fd stay open. */
+	rc = ioctl(ctl_fd, IKVF_TEST_CTL_FORCE_REMOVE);
+	ok = (rc == 0) ? 1 : 0;
+	snprintf(msg, sizeof(msg), "rc=%d errno=%d", rc, errno);
+	report_item("remove.force_remove_triggered", ok, msg);
+
+	/* 1. Subsequent ioctl on the existing open must report ENODEV. */
+	memset(&info, 0, sizeof(info));
+	info.version = GPU_ABI_VERSION;
+	info.size = sizeof(info);
+	rc = ioctl(gpu_fd, GPU_GET_INFO, &info);
+	saved_errno = errno;
+	ok = (rc < 0 && saved_errno == ENODEV) ? 1 : 0;
+	snprintf(msg, sizeof(msg), "rc=%d errno=%d", rc, saved_errno);
+	report_item("remove.ioctl_returns_enodev", ok, msg);
+
+	/* 2. Existing RAM mmap remains readable and writable. */
+	ok = 0;
+	if (mapped[0] == 0x3CU && mapped[8192] == 0xC3U) {
+		mapped[0] = 0x7EU;
+		mapped[8192] = 0xE7U;
+		if (mapped[0] == 0x7EU && mapped[8192] == 0xE7U)
+			ok = 1;
+	}
+	report_item("remove.ram_mmap_stays_live", ok, "ok");
+
+cleanup:
+	/* 3. Closes everything cleanly; abandoned frees must skip dma_free_attrs(). */
+	if (mapped != MAP_FAILED)
+		munmap(mapped, (size_t)map_bytes);
+	if (img_fd >= 0)
+		close(img_fd);
+	if (fence_fd >= 0)
+		close(fence_fd);
+	if (gpu_fd >= 0)
+		close(gpu_fd);
+
+	live_after = 1ULL;
+	(void)ioctl(ctl_fd, IKVF_TEST_CTL_PMEM_LIVE, &live_after);
+	close(ctl_fd);
+
+	ok = (live_after == 0ULL) ? 1 : 0;
+	snprintf(msg, sizeof(msg), "pmem_live=%llu", (unsigned long long)live_after);
+	report_item("remove.all_closed_records_drained", ok, msg);
+}
+
+/*
+ * x86_64 IOMMU verification suite: confirms active IOMMU_DOMAIN_DMA with a
+ * vmalloc physically-discontiguous allocation, then verifies second-resource
+ * and mid-allocation subrange mmap, split munmap, and image export.
+ */
+static void
+test_iommu_suite(void)
+{
+	struct ikvf_test_iommu_info iinfo;
+	uint64_t h1;
+	uint64_t h2;
+	uint64_t h3;
+	uint64_t off1;
+	uint64_t off2;
+	uint64_t off3;
+	uint64_t len1;
+	uint64_t len2;
+	uint64_t len3;
+	uint8_t *seed;
+	uint8_t *checkbuf;
+	uint8_t *p2;
+	uint8_t *p3;
+	int gpu_fd;
+	int ctl_fd;
+	int img_fd;
+	int ok;
+	size_t alloc_sz;
+	size_t sub_off;
+	size_t sub_len;
+	size_t i;
+	off_t end_off;
+	void *mptr;
+	char msg[200];
+
+	ctl_fd = open_ctl();
+	gpu_fd = open("/dev/gpu0", O_RDWR | O_CLOEXEC);
+	if (ctl_fd < 0 || gpu_fd < 0) {
+		report_item("iommu.open", 0, "open ctl or /dev/gpu0 failed");
+		if (ctl_fd >= 0)
+			close(ctl_fd);
+		if (gpu_fd >= 0)
+			close(gpu_fd);
+		return;
+	}
+
+	/* 1. Verifies IOMMU_DOMAIN_DMA + is_vmalloc_addr + discontiguous PFNs. */
+	memset(&iinfo, 0, sizeof(iinfo));
+	ok = 0;
+	if (ioctl(ctl_fd, IKVF_TEST_CTL_IOMMU_INFO, &iinfo) == 0 &&
+	    iinfo.domain_is_dma != 0U &&
+	    iinfo.vmalloc_ok != 0U &&
+	    iinfo.discontig_ok != 0U) {
+		ok = 1;
+	}
+	snprintf(msg, sizeof(msg),
+		 "domain_type=%u is_dma=%u vmalloc=%u discontig=%u bytes=%llu page=%u",
+		 iinfo.domain_type, iinfo.domain_is_dma, iinfo.vmalloc_ok,
+		 iinfo.discontig_ok, (unsigned long long)iinfo.alloc_bytes,
+		 iinfo.discontig_page);
+	report_item("iommu.dma_vmalloc_discontig_proof", ok, msg);
+
+	/* 2. Second resource (256 KiB, vmalloc discontiguous under IOMMU) + subrange mmap. */
+	alloc_sz = 262144U;
+	sub_off = 12288U;
+	sub_len = 16384U;
+	seed = malloc(alloc_sz);
+	checkbuf = malloc(alloc_sz);
+	h1 = 0ULL;
+	h2 = 0ULL;
+	h3 = 0ULL;
+	ok = 0;
+	if (seed != NULL && checkbuf != NULL &&
+	    gpu_create_blob(gpu_fd, 65536U, GPU_BLOB_MAPPABLE | GPU_BLOB_SHAREABLE, &h1) == 0 &&
+	    gpu_create_blob(gpu_fd, alloc_sz, GPU_BLOB_MAPPABLE | GPU_BLOB_SHAREABLE, &h2) == 0 &&
+	    gpu_create_res(gpu_fd, 12288U, &h3) == 0 &&
+	    gpu_map_res(gpu_fd, h1, &off1, &len1) == 0 &&
+	    gpu_map_res(gpu_fd, h2, &off2, &len2) == 0 &&
+	    gpu_map_res(gpu_fd, h3, &off3, &len3) == 0) {
+		for (i = 0U; i < alloc_sz; i++)
+			seed[i] = (uint8_t)(0x10U + ((i / 4096U) & 0x3fU));
+
+		/* Writes 256 KiB in 64 KiB chunks via GPU_RESOURCE_WRITE. */
+		for (i = 0U; i < alloc_sz; i += GPU_COPY_MAX)
+			(void)gpu_write_res(gpu_fd, h2, i, seed + i, GPU_COPY_MAX);
+
+		/* Maps subrange starting at page 3 (offset 12 KiB, 4 pages = 16 KiB). */
+		p2 = mmap(NULL, sub_len, PROT_READ | PROT_WRITE, MAP_SHARED,
+			  gpu_fd, (off_t)(off2 + sub_off));
+		if (p2 != MAP_FAILED) {
+			/* Checks initial bytes match pages 3..6 (NOT page 0!). */
+			ok = 1;
+			if (p2[0] != (uint8_t)(0x10U + 3U) ||
+			    p2[4096] != (uint8_t)(0x10U + 4U) ||
+			    p2[8192] != (uint8_t)(0x10U + 5U) ||
+			    p2[12288] != (uint8_t)(0x10U + 6U)) {
+				ok = 0;
+				snprintf(msg, sizeof(msg),
+					 "wrong initial pages: got 0x%02x,0x%02x,0x%02x,0x%02x exp 0x13..0x16",
+					 p2[0], p2[4096], p2[8192], p2[12288]);
+			}
+
+			/* Writes distinct markers into pages 3..6 via mmap and verifies full 256 KiB readback. */
+			for (i = 0U; i < sub_len; i++)
+				p2[i] = (uint8_t)(0xC0U + ((i / 4096U) & 0x0fU));
+
+			memset(checkbuf, 0, alloc_sz);
+			for (i = 0U; i < alloc_sz; i += GPU_COPY_MAX)
+				(void)gpu_read_res(gpu_fd, h2, i, checkbuf + i, GPU_COPY_MAX);
+
+			if (ok != 0) {
+				for (i = 0U; i < alloc_sz; i++) {
+					size_t pg = i / 4096U;
+					uint8_t exp;
+
+					if (pg >= 3U && pg <= 6U)
+						exp = (uint8_t)(0xC0U + (pg - 3U));
+					else
+						exp = (uint8_t)(0x10U + (pg & 0x3fU));
+					if (checkbuf[i] != exp) {
+						ok = 0;
+						snprintf(msg, sizeof(msg),
+							 "readback mismatch byte=%zu pg=%zu got=0x%02x exp=0x%02x",
+							 i, pg, checkbuf[i], exp);
+						break;
+					}
+				}
+			}
+			munmap(p2, sub_len);
+		} else {
+			snprintf(msg, sizeof(msg), "subrange mmap failed errno=%d", errno);
+		}
+	}
+	report_item("iommu.second_resource_subrange_mmap", ok, ok ? "ok" : msg);
+	free(seed);
+	free(checkbuf);
+
+	/* 3. Split munmap (remove middle page) releases exactly once on final unmap. */
+	p3 = mmap(NULL, 12288U, PROT_READ | PROT_WRITE, MAP_SHARED, gpu_fd, (off_t)off3);
+	ok = 0;
+	if (p3 != MAP_FAILED) {
+		int b1;
+		int b2;
+		int d3;
+
+		(void)munmap(p3 + 4096U, 4096U);
+		b1 = (gpu_destroy_res(gpu_fd, h3) < 0 && errno == EBUSY) ? 1 : 0;
+		(void)munmap(p3, 4096U);
+		b2 = (gpu_destroy_res(gpu_fd, h3) < 0 && errno == EBUSY) ? 1 : 0;
+		(void)munmap(p3 + 8192U, 4096U);
+		d3 = (gpu_destroy_res(gpu_fd, h3) == 0) ? 1 : 0;
+		ok = (b1 && b2 && d3) ? 1 : 0;
+		snprintf(msg, sizeof(msg), "b1=%d b2=%d d3=%d", b1, b2, d3);
+	}
+	report_item("iommu.split_munmap_single_release", ok, msg);
+
+	/* 4. Image export dma-buf lseek size + mmap refusal under IOMMU. */
+	img_fd = -1;
+	ok = 0;
+	if (gpu_export_image(gpu_fd, h1, 65536U, GPU_HANDLE_CLOEXEC, &img_fd) == 0 && img_fd >= 0) {
+		end_off = lseek(img_fd, 0, SEEK_END);
+		mptr = mmap(NULL, 4096U, PROT_READ, MAP_SHARED, img_fd, 0);
+		if (end_off == 65536 && mptr == MAP_FAILED)
+			ok = 1;
+		if (mptr != MAP_FAILED)
+			munmap(mptr, 4096U);
+		snprintf(msg, sizeof(msg), "size=%lld mmap_errno=%d", (long long)end_off, errno);
+		close(img_fd);
+	} else {
+		snprintf(msg, sizeof(msg), "export failed errno=%d", errno);
+	}
+	report_item("iommu.image_export", ok, msg);
+
+	(void)gpu_destroy_res(gpu_fd, h2);
+	(void)gpu_destroy_res(gpu_fd, h1);
+	close(gpu_fd);
+	close(ctl_fd);
+}
+
 /* Entry point selecting which test group(s) to execute. */
 int
 main(
@@ -2100,12 +2769,20 @@ main(
 		test_node_suite(test_ko);
 	if (strcmp(suite, "mmap") == 0 || strcmp(suite, "all") == 0)
 		test_mmap_suite();
+	if (strcmp(suite, "race") == 0 || strcmp(suite, "all") == 0)
+		test_race_suite();
 	if (strcmp(suite, "poll") == 0 || strcmp(suite, "all") == 0)
 		test_poll_suite(test_ko);
 	if (strcmp(suite, "fence") == 0 || strcmp(suite, "all") == 0)
 		test_fence_suite();
 	if (strcmp(suite, "handle") == 0 || strcmp(suite, "all") == 0)
 		test_handle_suite(test_ko);
+	if (strcmp(suite, "stress") == 0 || strcmp(suite, "all") == 0)
+		test_stress_suite();
+	if (strcmp(suite, "remove") == 0 || strcmp(suite, "all") == 0)
+		test_remove_suite();
+	if (strcmp(suite, "iommu") == 0)
+		test_iommu_suite();
 
 	printf("ikvf-user-test: passed=%u failed=%u\n", g_passed, g_failed);
 	if (g_failed != 0U || g_passed == 0U) {
