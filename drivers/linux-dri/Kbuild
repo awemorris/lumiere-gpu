@@ -19,7 +19,7 @@ else
 obj-$(CONFIG_DRM_GHCI) += ghci.o
 endif
 ghci-y := ghci_dc.o ghci_disp.o ghci_drv.o ghci_gem.o ghci_hw.o ghci_ioctl.o \
-	  ghci_ring.o ghci_sched.o ghci_vm.o
+	  ghci_kms.o ghci_ring.o ghci_sched.o ghci_vm.o
 ghci-$(CONFIG_PCI) += ghci_pci.o
 ghci-$(CONFIG_OF) += ghci_platform.o
 

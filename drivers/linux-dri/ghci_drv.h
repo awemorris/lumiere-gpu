@@ -611,6 +611,8 @@ int ghci_bo_gpu_addr(struct ghci_device *gdev, struct ghci_bo *bo, u64 *addr);
 int ghci_bo_scanout_addr(struct ghci_device *gdev, struct ghci_bo *bo, u64 *pa);
 int ghci_bo_get_sgt(struct ghci_device *gdev, struct ghci_bo *bo,
 		    struct sg_table **out_sgt);
+int ghci_dumb_create(struct drm_file *file, struct drm_device *drm,
+		     struct drm_mode_create_dumb *args);
 
 /* ghci_vm.c */
 int ghci_vm_init_dev(struct ghci_device *gdev);
@@ -663,6 +665,9 @@ void ghci_job_free_partial(struct ghci_job *job);
 
 /* ghci_dc.c */
 void ghci_scan_free_work_fn(struct work_struct *work);
+
+/* ghci_kms.c */
+int ghci_kms_init(struct ghci_device *gdev);
 
 /* ghci_ioctl.c */
 #define GHCI_NUM_IOCTLS		(DRM_GHCI_BO_WAIT + 1)

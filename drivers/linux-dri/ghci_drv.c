@@ -14,6 +14,7 @@
 #include <linux/module.h>
 #include <linux/version.h>
 
+#include <drm/drm_atomic_helper.h>
 #include <drm/drm_drv.h>
 #include <drm/drm_gem.h>
 #include <drm/drm_gem_shmem_helper.h>
@@ -58,7 +59,8 @@ static const struct drm_driver ghci_drm_driver = {
 	.num_ioctls = ARRAY_SIZE(ghci_ioctls),
 	.fops = &ghci_fops,
 	.gem_create_object = ghci_gem_create_object,
-	DRM_GEM_SHMEM_DRIVER_OPS,
+	.dumb_create = ghci_dumb_create,
+	.gem_prime_import_sg_table = drm_gem_shmem_prime_import_sg_table,
 	.debugfs_init = ghci_debugfs_init,
 	.name = DRM_GHCI_DRIVER_NAME,
 	.desc = GHCI_DRIVER_DESC,
@@ -148,6 +150,16 @@ int ghci_device_probe(struct device *dev, void __iomem *mmio, int irq,
 	if (ret)
 		goto err_sched;
 
+	if (gdev->has_display) {
+		ret = ghci_kms_init(gdev);
+		if (ret) {
+			drm_warn(&gdev->drm,
+				 "KMS init failed (%d); continuing render-only\n",
+				 ret);
+			ghci_disp_fini(gdev);
+		}
+	}
+
 	if (!gdev->has_display || !gdev->drm.mode_config.funcs)
 		gdev->drm.driver_features &= ~(DRIVER_MODESET | DRIVER_ATOMIC);
 
@@ -171,6 +183,8 @@ void ghci_device_remove(struct device *dev)
 	struct ghci_device *gdev = dev_get_drvdata(dev);
 
 	drm_dev_unplug(&gdev->drm);
+	if (gdev->drm.mode_config.funcs)
+		drm_atomic_helper_shutdown(&gdev->drm);
 	ghci_disp_fini(gdev);
 	ghci_sched_fini(gdev);
 	ghci_hw_fini(gdev);
@@ -183,6 +197,8 @@ void ghci_device_shutdown(struct device *dev)
 	if (!gdev)
 		return;
 
+	if (gdev->drm.mode_config.funcs)
+		drm_atomic_helper_shutdown(&gdev->drm);
 	ghci_disp_fini(gdev);
 	ghci_sched_fini(gdev);
 	ghci_hw_fini(gdev);

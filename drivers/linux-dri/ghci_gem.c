@@ -341,13 +341,13 @@ struct ghci_bo *ghci_bo_create(struct ghci_device *gdev, size_t size,
 		return ghci_bo_create_vram(gdev, aligned_size, flags);
 
 	/*
-	 * without a system IOMMU, shmem pages above DMA_BIT_MASK(dma_bits)
-	 * (e.g. KC705 MEM_HOST_LIMIT = 2 GiB on hosts with >2 GiB RAM) would be
-	 * silently swiotlb-bounced with no cache/bounce sync between CPU and GPU.
-	 * Use coherent DMA allocations below the device mask directly instead.
+	 * Platform devices need not snoop CPU caches, and hosts without a
+	 * system IOMMU would bounce shmem pages above DMA_BIT_MASK(dma_bits).
+	 * Allocate coherent DMA memory directly in both cases.
 	 */
-	if (!device_iommu_mapped(gdev->dev) &&
-	    (gdev->host_limit != 0 || gdev->dma_bits < 64u))
+	if (dev_is_platform(gdev->dev) ||
+	    (!device_iommu_mapped(gdev->dev) &&
+	     (gdev->host_limit != 0 || gdev->dma_bits < 64u)))
 		return ghci_bo_create_dma(gdev, aligned_size, flags);
 
 	shmem = drm_gem_shmem_create(&gdev->drm, aligned_size);
@@ -595,5 +595,52 @@ int ghci_bo_get_sgt(struct ghci_device *gdev, struct ghci_bo *bo,
 
 out:
 	mutex_unlock(&bo->lock);
+	return ret;
+}
+
+/* Creates a 64-byte-pitch contiguous scanout dumb buffer in host memory. */
+int ghci_dumb_create(struct drm_file *file, struct drm_device *drm,
+		     struct drm_mode_create_dumb *args)
+{
+	struct ghci_device *gdev;
+	struct ghci_bo *bo;
+	u64 cpp;
+	u64 row_bytes;
+	u64 pitch;
+	u64 size;
+	int ret;
+
+	gdev = to_ghci(drm);
+
+	if (args->width == 0u || args->height == 0u || args->bpp == 0u)
+		return -EINVAL;
+
+	cpp = DIV_ROUND_UP_ULL((u64)args->bpp, 8ULL);
+	if (check_mul_overflow((u64)args->width, cpp, &row_bytes))
+		return -EINVAL;
+	if (check_add_overflow(row_bytes, (u64)(GHCI_SCAN_ALIGN - 1u), &pitch))
+		return -EINVAL;
+	pitch = round_down(pitch, (u64)GHCI_SCAN_ALIGN);
+	if (pitch == 0u || pitch > U32_MAX)
+		return -EINVAL;
+	if (check_mul_overflow(pitch, (u64)args->height, &size) ||
+	    size == 0u || size > SIZE_MAX)
+		return -EINVAL;
+
+	bo = ghci_bo_create(gdev, (size_t)size, DRM_GHCI_BO_SCANOUT);
+	if (IS_ERR(bo)) {
+		if (PTR_ERR(bo) == -ENOMEM && !device_iommu_mapped(gdev->dev))
+			drm_warn_once(drm,
+				      "contiguous scanout buffer (%llu bytes) failed without IOMMU; enable IOMMU for large modes\n",
+				      (unsigned long long)size);
+		return PTR_ERR(bo);
+	}
+
+	ret = drm_gem_handle_create(file, &bo->base.base, &args->handle);
+	if (ret == 0) {
+		args->pitch = (u32)pitch;
+		args->size = bo->base.base.size;
+	}
+	drm_gem_object_put(&bo->base.base);
 	return ret;
 }

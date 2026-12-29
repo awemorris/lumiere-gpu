@@ -235,8 +235,19 @@ void ghci_disp_fini(struct ghci_device *gdev)
 	if (READ_ONCE(gdev->running)) {
 		for (i = 0; i < gdev->display_count; i++) {
 			struct ghci_dc *dc;
+			unsigned long flags;
+			bool need_darken;
 
 			dc = &gdev->dcs[i];
+			spin_lock_irqsave(&dc->lock, flags);
+			need_darken = dc->o.taken_over &&
+				      dc->o.hw != GHCI_HW_CLEAR &&
+				      !dc->o.wedged &&
+				      dc->o.life == GHCI_LIFE_RUN;
+			spin_unlock_irqrestore(&dc->lock, flags);
+			if (need_darken)
+				(void)ghci_dc_disable(dc);
+
 			mutex_lock(&dc->ctrl_mutex);
 			(void)ghci_dc_event_setup(dc, GHCI_SLOT_CTRL, false);
 			mutex_unlock(&dc->ctrl_mutex);
