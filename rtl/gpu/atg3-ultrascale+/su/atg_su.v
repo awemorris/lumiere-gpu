@@ -529,6 +529,17 @@ module atg_su #(
 	output wire [3:0] fault_stage,
 	output wire fault_wr
 );
+	/*
+	 * The atomic paths (LSU, LDS and the MC's atomic unit) carry 32 bits: a
+	 * 64-bit atomic would update the low word only.  Stop the build rather
+	 * than offer it (the unknown module's name is the message).
+	 */
+	generate
+		if (ENABLE_INT64_ATOMIC != 0) begin : g_no_int64_atomic
+			atg_error_64bit_atomics_are_32bit_only_set_ENABLE_INT64_ATOMIC_to_0 u_stop ();
+		end
+	endgenerate
+
 	/* The memories' scrubs (session protection). */
 	wire rst_p = !rst_n;
 	wire scrub_rf, scrub_lda, scrub_lds, scrub_cbank, scrub_exp, scrub_pt;
