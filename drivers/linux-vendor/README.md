@@ -198,7 +198,5 @@ Assemble a QEMU test initramfs or run the QEMU load/unload test:
 
 ## Licensing
 
-See [LICENSES.md](LICENSES.md) for source license terms, Linux kernel module
-licensing (`GPL and additional rights`), and the temporary restriction on
-distributing compiled `.ko` binaries while mirrored Apache-2.0 Vulkan headers
-remain in use.
+See [LICENSES.md](LICENSES.md) for source license terms and Linux kernel module
+licensing (`GPL and additional rights`).
