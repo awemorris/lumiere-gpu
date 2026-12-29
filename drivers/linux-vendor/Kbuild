@@ -11,6 +11,13 @@
 #   - Linux shim sources, ghci/glue.c, and tests/selftest.c use normal
 #     kernel headers and never include kapi/ or zed/.
 
+# Require DMA_SHARED_BUFFER (selected by CONFIG_SYNC_FILE=y) for dma-buf handles.
+ifdef CONFIG_MODULES
+ifneq ($(CONFIG_DMA_SHARED_BUFFER),y)
+$(error ikvf requires CONFIG_DMA_SHARED_BUFFER=y (enable CONFIG_SYNC_FILE=y))
+endif
+endif
+
 ZED_CORE := \
 	zed/src/drivers/gpu/compiler/optimize.o \
 	zed/src/drivers/gpu/compiler/spirv.o \
@@ -71,14 +78,19 @@ SHIM_OBJS := \
 	shim/console.o \
 	shim/driver.o \
 	shim/exports.o \
+	shim/handle.o \
 	shim/lock.o \
 	shim/log.o \
 	shim/main.o \
 	shim/memory.o \
 	shim/mmio.o \
+	shim/node.o \
+	shim/pmem.o \
+	shim/poll.o \
+	shim/reply.o \
 	shim/string.o \
-	shim/todo-node.o \
-	shim/todo-wait.o
+	shim/thread.o \
+	shim/wait.o
 
 ZED_CFLAGS := \
 	-DIKVF_WORLD_ZED=1 \
@@ -94,6 +106,7 @@ ZED_CFLAGS := \
 	-DCONFIG_GPU_CONTROL_MS=10000
 
 IKVF_ZED_COMMIT ?= $(shell sed -n '1s/^zedBSD //p' $(src)/zed/MANIFEST)
+IKVF_TESTS ?= 0
 
 obj-m += ikvf.o
 obj-m += ikvf_ghci.o
@@ -101,7 +114,8 @@ obj-m += ikvf_ghci.o
 ikvf-y := \
 	$(ZED_CORE) \
 	$(SHIM_OBJS) \
-	tests/selftest.o
+	tests/selftest.o \
+	tests/selftest-wait.o
 
 ikvf_ghci-y := \
 	$(ZED_GHCI) \
@@ -110,7 +124,19 @@ ikvf_ghci-y := \
 	ghci/platform.o \
 	ghci/pci.o
 
-$(foreach o,$(ZED_CORE) $(ZED_GHCI) ghci/bridge.o,$(eval CFLAGS_$(o) := $(ZED_CFLAGS)))
+ifeq ($(IKVF_TESTS),1)
+obj-m += ikvf_test_thread.o
+ikvf_test_thread-y := tests/thread-module.o
+obj-m += ikvf_test.o
+ikvf_test-y := \
+	tests/backend/backend.o \
+	tests/backend/module.o
+CFLAGS_shim/handle.o := -DIKVF_TESTS=1
+CFLAGS_tests/selftest.o := -DIKVF_TESTS=1
+CFLAGS_tests/backend/backend.o := $(ZED_CFLAGS)
+endif
+
+$(foreach o,$(ZED_CORE) $(ZED_GHCI) ghci/bridge.o shim/reply.o,$(eval CFLAGS_$(o) := $(ZED_CFLAGS)))
 CFLAGS_shim/main.o := -DIKVF_ZED_COMMIT=\"$(IKVF_ZED_COMMIT)\"
 
 quiet_cmd_zed_check = CHECK   $(src)/zed
