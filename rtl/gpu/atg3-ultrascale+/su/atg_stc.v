@@ -6,11 +6,11 @@
  */
 
 /*
- * atg_stc: Shader Texture Cluster (one atg_su paired with one optional
+ * atg_stc: Shader/Texture Complex (one atg_su paired with one optional
  * atg_tu, plus their local CP state/reset pipeline slices).
  *
  * Keeps the wide SU <-> TU texture request (715-bit) and return (529-bit)
- * buses internal to the cluster so external ports carry only VF/RX/ROP/MC/CP
+ * buses internal to the complex so external ports carry only VF/RX/ROP/MC/CP
  * interfaces.  STC_TU_PIPE = 0 (default) connects SU and TU directly with
  * zero added cycles; STC_TU_PIPE != 0 inserts skid slices on tx and tr.
  */
