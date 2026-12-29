@@ -359,7 +359,9 @@ module atg_su_opd #(
 	wire a_sd64_s0 = a_sd64_op && !a_pair_ctl_r;
 	wire a_sd64_a64 = a_sd64_op && a_pair_ctl_r;
 	wire a_extra_pass = a_tex_rmode || a_sd64_a64;
-	wire a_wide = a_pair_ctl_r && a_uop[ATG_UOP_USE3];
+	/* A second coordinate pass is pending only before the Register-mode
+	 * pass, which is the last one of its group. */
+	wire a_wide = a_pair_ctl_r && a_uop[ATG_UOP_USE3] && !a_rmode_pass_r;
 	wire a_needs_step1 = !a_rmode_pass_r && (a_uop[ATG_UOP_USE3] || a_pair_ctl_r || a_sd64_s0);
 	wire a_step_done = !a_needs_step1 || a_step_ctl;
 	wire a_pass_done = (!a_wide || a_pass_ctl) && (!a_extra_pass || a_rmode_pass_r) && a_step_done;
