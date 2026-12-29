@@ -204,6 +204,8 @@ EXPORT_SYMBOL_GPL(ikvf_driver_get);
 EXPORT_SYMBOL_GPL(ikvf_driver_put);
 EXPORT_SYMBOL_GPL(ikvf_mmio_block);
 EXPORT_SYMBOL_GPL(ikvf_pmem_live);
+EXPORT_SYMBOL_GPL(ikvf_pmem_abandon);
+EXPORT_SYMBOL_GPL(ikvf_node_revoke);
 EXPORT_SYMBOL_GPL(ikvf_thread_begin);
 EXPORT_SYMBOL_GPL(ikvf_thread_end);
 EXPORT_SYMBOL_GPL(ikvf_driver_wait_threads);

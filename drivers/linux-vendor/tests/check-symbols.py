@@ -78,6 +78,12 @@ def main():
     parser.add_argument("--mod-symvers", required=True, help="Path to built module Module.symvers")
     parser.add_argument("--core", required=True, help="Path to ikvf.ko")
     parser.add_argument("--ghci", required=True, help="Path to ikvf_ghci.ko")
+    parser.add_argument(
+        "--extra",
+        action="append",
+        default=[],
+        help="Optional additional backend/test .ko module(s) to verify",
+    )
     args = parser.parse_args()
 
     kdir_exports = read_symvers(args.kdir_symvers)
@@ -108,17 +114,38 @@ def main():
         else:
             problems.append("ikvf_ghci.ko unresolved (%s): %s" % (kind, name))
 
+    extra_summary = []
+    for extra_path in args.extra:
+        extra_undef = read_undefined_symbols(args.nm, extra_path)
+        ex_core = 0
+        ex_kdir = 0
+        for kind, name in extra_undef:
+            if name in core_exports:
+                ex_core += 1
+            elif name in kdir_exports:
+                ex_kdir += 1
+            else:
+                problems.append("%s unresolved (%s): %s" % (extra_path, kind, name))
+        extra_summary.append("%s=%d[core=%d,kdir=%d]" % (
+            Path(extra_path).name,
+            len(extra_undef),
+            ex_core,
+            ex_kdir,
+        ))
+
     if problems:
         for line in problems:
             print(line, file=sys.stderr)
         return 1
 
-    print("check-symbols: ok (core_exports=%d core_undef=%d ghci_undef=%d [core=%d kdir=%d])" % (
+    extra_text = (" extra=" + ",".join(extra_summary)) if extra_summary else ""
+    print("check-symbols: ok (core_exports=%d core_undef=%d ghci_undef=%d [core=%d kdir=%d]%s)" % (
         len(core_exports),
         len(core_undef),
         len(ghci_undef),
         ghci_from_core,
         ghci_from_kdir,
+        extra_text,
     ))
     return 0
 

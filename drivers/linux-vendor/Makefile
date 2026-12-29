@@ -8,6 +8,7 @@
 KDIR ?= /lib/modules/$(shell uname -r)/build
 JOBS ?= 4
 PYTHON3 ?= /usr/bin/python3
+IKVF_TESTS ?= 0
 ZED_COMMIT := $(shell sed -n '1s/^zedBSD //p' $(CURDIR)/zed/MANIFEST)
 
 ifeq ($(findstring -j,$(MAKEFLAGS))$(findstring --jobserver,$(MAKEFLAGS)),)
@@ -16,7 +17,7 @@ else
 MAKE_JOBS :=
 endif
 
-KBUILD_ARGS := -C $(KDIR) M=$(CURDIR) W=1 PYTHON3=$(PYTHON3) IKVF_ZED_COMMIT=$(ZED_COMMIT)
+KBUILD_ARGS := -C $(KDIR) M=$(CURDIR) W=1 PYTHON3=$(PYTHON3) IKVF_ZED_COMMIT=$(ZED_COMMIT) IKVF_TESTS=$(IKVF_TESTS)
 ifneq ($(ARCH),)
 KBUILD_ARGS += ARCH=$(ARCH)
 endif

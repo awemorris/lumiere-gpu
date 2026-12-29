@@ -60,6 +60,16 @@ def make_ramdisk(args, work):
             "file /ikvf/ikvf_test_thread.ko %s 0644 0 0"
             % os.path.abspath(args.thread_ko)
         )
+    if args.test_ko:
+        lines.append(
+            "file /ikvf/ikvf_test.ko %s 0644 0 0"
+            % os.path.abspath(args.test_ko)
+        )
+    if args.user_bin:
+        lines.append(
+            "file /ikvf/ikvf-test %s 0755 0 0"
+            % os.path.abspath(args.user_bin)
+        )
     listing.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
     proc = subprocess.run(
@@ -104,7 +114,9 @@ def build_qemu_cmd(args, ramdisk):
         "-initrd",
         str(ramdisk),
         "-append",
-        "console=ttyS0,115200 earlycon=sbi rdinit=/ikvf-init",
+        "console=ttyS0,115200 earlycon=sbi rdinit=/ikvf-init"
+        + (" ikvf_suite=" + args.user_suite if args.user_bin else "")
+        + (" ikvf_skip_base=1" if args.skip_selftest else ""),
     ]
 
 
@@ -170,6 +182,26 @@ def main():
         default=None,
         help="Optional path to ikvf_test_thread.ko (built with IKVF_TESTS=1)",
     )
+    parser.add_argument(
+        "--test-ko",
+        default=None,
+        help="Optional path to ikvf_test.ko (built with IKVF_TESTS=1)",
+    )
+    parser.add_argument(
+        "--user-bin",
+        default=None,
+        help="Optional path to static guest user test binary",
+    )
+    parser.add_argument(
+        "--user-suite",
+        default="all",
+        help="Guest user test suite selector passed to /ikvf/ikvf-test (default all)",
+    )
+    parser.add_argument(
+        "--skip-selftest",
+        action="store_true",
+        help="Skip earlier selftest/thread loops and run only the guest /dev/gpu0 test binary",
+    )
     parser.add_argument("--work", required=True, help="Working directory for ramdisk and log")
     parser.add_argument("--timeout", type=int, default=300, help="QEMU timeout in seconds (default 300)")
     parser.add_argument(
@@ -190,6 +222,10 @@ def main():
     ]
     if args.thread_ko:
         required_files.append(("thread-ko", args.thread_ko))
+    if args.test_ko:
+        required_files.append(("test-ko", args.test_ko))
+    if args.user_bin:
+        required_files.append(("user-bin", args.user_bin))
 
     for label, path in required_files:
         if not Path(path).is_file():

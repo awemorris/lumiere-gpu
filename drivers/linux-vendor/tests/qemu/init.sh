@@ -13,7 +13,22 @@
 mount -t proc proc /proc
 mount -t sysfs sysfs /sys
 mount -t devtmpfs devtmpfs /dev
+mkdir -p /sys/kernel/debug
+mount -t debugfs none /sys/kernel/debug 2>/dev/null || true
 dmesg -n 4
+
+ikvf_suite="all"
+ikvf_skip_base="0"
+for arg in $(cat /proc/cmdline); do
+	case "$arg" in
+		ikvf_suite=*)
+			ikvf_suite="${arg#ikvf_suite=}"
+			;;
+		ikvf_skip_base=*)
+			ikvf_skip_base="${arg#ikvf_skip_base=}"
+			;;
+	esac
+done
 
 fail() {
 	echo "IKVF-RESULT FAIL $1"
@@ -32,6 +47,7 @@ module_loaded() {
 	grep -q "^$1 " "${2:-/proc/modules}"
 }
 
+if [ "$ikvf_skip_base" != "1" ]; then
 # Step 1: Load ikvf.ko with selftest=1 and verify zero failures.
 mark "step1 selftest=1 begin"
 if ! insmod /ikvf/ikvf.ko selftest=1; then
@@ -274,6 +290,56 @@ echo "selftest2-warns: total=$warn_count refcount=$ref_warn mmap=$mmap_warn"
 if [ "$warn_count" -ne 2 ] || [ "$ref_warn" -ne 1 ] || [ "$mmap_warn" -ne 1 ]; then
 	dmesg | grep -E "WARNING:|ikvf: "
 	fail "unexpected WARN count after selftest=2 (total=$warn_count ref=$ref_warn mmap=$mmap_warn)"
+fi
+fi
+
+# Step 6: Run /dev/gpu0 user-space tests against ikvf_test.ko when present.
+if [ -f /ikvf/ikvf_test.ko ] && [ -x /ikvf/ikvf-test ]; then
+	mark "step6 user-suite ($ikvf_suite) begin"
+	warn_before=$(dmesg | grep -c "WARNING:")
+	if ! insmod /ikvf/ikvf.ko; then
+		fail "user-suite: insmod ikvf.ko failed"
+	fi
+	if ! insmod /ikvf/ikvf_test.ko; then
+		dmesg | grep ikvf
+		fail "user-suite: insmod ikvf_test.ko failed"
+	fi
+
+	/ikvf/ikvf-test --suite "$ikvf_suite" --test-ko /ikvf/ikvf_test.ko
+	user_rc=$?
+	if [ "$user_rc" -ne 0 ]; then
+		dmesg | grep -E "ikvf|BUG|WARNING|Oops|hung" | tail -n 80
+		fail "user-suite failed (rc=$user_rc)"
+	fi
+
+	bad_fatal=$(dmesg | grep -E "BUG|Oops|hung task")
+	if [ -n "$bad_fatal" ]; then
+		echo "$bad_fatal"
+		fail "BUG/Oops/hung task after user-suite"
+	fi
+
+	warn_after=$(dmesg | grep -c "WARNING:")
+	keep_warn=$(dmesg | grep -c "ikvf: pinning driver modules permanently:")
+	warn_delta=$((warn_after - warn_before))
+	echo "user-suite-warns: delta=$warn_delta keep=$keep_warn"
+
+	if [ "$ikvf_suite" = "remove" ] || [ "$ikvf_suite" = "all" ]; then
+		if [ "$warn_delta" -ne "$keep_warn" ]; then
+			dmesg | grep -E "WARNING:|ikvf:" | tail -n 60
+			fail "unexpected WARNING during user-suite (delta=$warn_delta keep=$keep_warn)"
+		fi
+	else
+		if [ "$warn_delta" -ne 0 ]; then
+			dmesg | grep -E "WARNING:|ikvf:" | tail -n 60
+			fail "unexpected WARNING during user-suite (delta=$warn_delta)"
+		fi
+		if module_loaded ikvf_test; then
+			rmmod ikvf_test || fail "user-suite: rmmod ikvf_test failed"
+		fi
+		if module_loaded ikvf; then
+			rmmod ikvf || fail "user-suite: rmmod ikvf failed"
+		fi
+	fi
 fi
 
 echo "IKVF-RESULT PASS"
