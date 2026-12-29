@@ -421,7 +421,7 @@ static inline void ghci_calc_frame_timing(const GhciDisplayModeDesc *mode,
 #endif
 		if (ghci_u64_mul_ovf(q, (uint64_t)ts_hz, &hi) ||
 		    ghci_u64_add_ovf(hi, lo, &half_ticks))
-			half_ticks = UINT64_MAX;
+			half_ticks = (~(uint64_t)0);
 	}
 
 	*frame_ns_out = frame_ns;

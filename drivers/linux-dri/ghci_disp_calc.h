@@ -46,7 +46,7 @@
 /* Adds two 64-bit unsigned integers and reports whether the sum overflowed. */
 static inline bool ghci_u64_add_ovf(uint64_t a, uint64_t b, uint64_t *out)
 {
-	if (a > UINT64_MAX - b)
+	if (a > (~(uint64_t)0) - b)
 		return true;
 
 	*out = a + b;
@@ -56,7 +56,7 @@ static inline bool ghci_u64_add_ovf(uint64_t a, uint64_t b, uint64_t *out)
 /* Multiplies two 64-bit unsigned integers and reports whether the product overflowed. */
 static inline bool ghci_u64_mul_ovf(uint64_t a, uint64_t b, uint64_t *out)
 {
-	if (b != 0u && a > UINT64_MAX / b)
+	if (b != 0u && a > (~(uint64_t)0) / b)
 		return true;
 
 	*out = a * b;
@@ -384,8 +384,8 @@ static inline uint64_t ghci_evring_resync(const uint64_t *seqs, uint32_t cap,
 		}
 	}
 
-	if (largest == UINT64_MAX)
-		return UINT64_MAX;
+	if (largest == (~(uint64_t)0))
+		return (~(uint64_t)0);
 
 	return largest + 1ULL;
 }

@@ -42,6 +42,7 @@
 
 #include "ghci_cmd.h"
 #include "ghci_regs.h"
+#include "ghci_dc.h"
 
 #include "include/uapi/drm/ghci_drm.h"
 
@@ -235,6 +236,11 @@ struct ghci_device {
 	u64 disp_comp_seq;
 	wait_queue_head_t disp_wq;
 	struct mutex disp_lock;
+	struct ghci_dc *dcs;
+	struct ghci_dsq_use dsq_use;
+	u8 disp_restore_fails;
+	struct llist_head scan_free;
+	struct work_struct scan_free_work;
 
 	bool hw_configured;
 	bool reset_failed;
@@ -665,6 +671,7 @@ struct ghci_job *ghci_job_alloc(struct ghci_vm *vm, struct drm_file *file,
 void ghci_job_free_partial(struct ghci_job *job);
 
 /* ghci_disp.c */
+void ghci_scan_free_work_fn(struct work_struct *work);
 int ghci_disp_init(struct ghci_device *gdev);
 int ghci_disp_reinit_after_reset(struct ghci_device *gdev);
 void ghci_disp_fini(struct ghci_device *gdev);
