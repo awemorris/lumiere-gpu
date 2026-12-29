@@ -45,6 +45,7 @@
 #include "ghci_cmd.h"
 #include "ghci_regs.h"
 #include "ghci_dc.h"
+#include "ghci_pm_calc.h"
 
 #include "include/uapi/drm/ghci_drm.h"
 

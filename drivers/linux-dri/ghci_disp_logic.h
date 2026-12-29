@@ -1592,9 +1592,12 @@ static inline enum ghci_res ghci_slot_may_issue(const struct ghci_slot *slot,
 
 /*
  * Fills a FREE slot for a command that is about to be written, before the
- * doorbell. async is for the query that probe asks for, in either slot: probe
- * becomes SENT and its deadline ends here, so that an answer that comes at
- * once finds it. restore is not changed.
+ * doorbell. The caller must clear the slot's DMA completion word to 0 under
+ * dc->lock before calling ghci_slot_issue(), so a concurrent ghci_slot_step()
+ * cannot match a stale completion word (in particular for EVENT_SETUP).
+ * async is for the query that probe asks for, in either slot: probe becomes
+ * SENT and its deadline ends here, so that an answer that comes at once finds
+ * it. restore is not changed.
  */
 static inline void ghci_slot_issue(struct ghci_slot *slot, uint8_t op,
 				   uint64_t val, uint64_t fence, uint64_t epoch,

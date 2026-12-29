@@ -1141,6 +1141,72 @@ test_deadline(void)
 	      "heal_at not counted while programming");
 }
 
+/* Verifies EVENT_SETUP stale-word hazard, pre-issue zeroing, and slot undo. */
+static void
+test_event_setup_comp_clear_and_undo(void)
+{
+	struct ghci_out o;
+	struct ghci_slot s1;
+	struct ghci_step_in sin;
+	struct ghci_act act;
+	uint64_t comp_word;
+
+	ghci_out_init(&o, false, 0u, 1u);
+	memset(&s1, 0, sizeof(s1));
+	s1.restore = false;
+	sin = make_step_in(100u, 5u);
+
+	/* A prior non-EVENT_SETUP command leaves its non-zero completion word. */
+	comp_word = 0u;
+	ghci_slot_issue(&s1, GHCI_CMD_DISP_QUERY_STATE, 7u, 5u, 1u, false, &o);
+	comp_word = 7u;
+	memset(&act, 0, sizeof(act));
+	CHECK(ghci_slot_step(&s1, comp_word, &sin, &o, &act) == GHCI_RES_OK &&
+	      ghci_slot_take(&s1) == GHCI_RES_OK && s1.st == GHCI_SLOT_FREE,
+	      "prior QUERY_STATE completes and leaves non-zero comp word");
+
+	/*
+	 * Zeroing comp_word before ghci_slot_issue() ensures a concurrent step
+	 * before emit does not match the prior command's word.
+	 */
+	comp_word = 0u;
+	ghci_slot_issue(&s1, GHCI_CMD_DISP_EVENT_SETUP, 0u, 6u, 1u, false, &o);
+	memset(&act, 0, sizeof(act));
+	CHECK(ghci_slot_step(&s1, comp_word, &sin, &o, &act) == GHCI_RES_WAIT &&
+	      s1.st == GHCI_SLOT_BUSY && act.rel_ctrl[1].n == 0u,
+	      "zeroed comp_word before EVENT_SETUP keeps slot BUSY");
+
+	/* Emit failure undoes slot cleanly with no DSQ release. */
+	ghci_slot_undo(&s1, &o, 110u);
+	CHECK(s1.st == GHCI_SLOT_FREE && comp_word == 0u,
+	      "undo returns EVENT_SETUP slot to FREE");
+
+	/* Re-issuing EVENT_SETUP finishes only when the device writes non-zero. */
+	comp_word = 0u;
+	ghci_slot_issue(&s1, GHCI_CMD_DISP_EVENT_SETUP, 0u, 7u, 1u, false, &o);
+	memset(&act, 0, sizeof(act));
+	CHECK(ghci_slot_step(&s1, comp_word, &sin, &o, &act) == GHCI_RES_WAIT,
+	      "re-issued EVENT_SETUP waits on zero comp_word");
+	comp_word = 1u;
+	CHECK(ghci_slot_step(&s1, comp_word, &sin, &o, &act) == GHCI_RES_OK &&
+	      act.rel_ctrl[1].n == 1u && ghci_slot_take(&s1) == GHCI_RES_OK &&
+	      s1.st == GHCI_SLOT_FREE,
+	      "re-issued EVENT_SETUP completes on device-written seq");
+
+	/* Async probe pre-zero + undo restores PROBE_WANTED without corrupting slot. */
+	o.probe = GHCI_PROBE_WANTED;
+	comp_word = 0u;
+	ghci_slot_issue(&s1, GHCI_CMD_DISP_QUERY_STATE, 8u, 8u, 1u, true, &o);
+	memset(&act, 0, sizeof(act));
+	CHECK(ghci_slot_step(&s1, comp_word, &sin, &o, &act) == GHCI_RES_WAIT &&
+	      o.probe == GHCI_PROBE_SENT,
+	      "async probe with pre-zeroed comp waits in PROBE_SENT");
+	ghci_slot_undo(&s1, &o, 200u);
+	CHECK(s1.st == GHCI_SLOT_FREE && o.probe == GHCI_PROBE_WANTED &&
+	      o.probe_deadline == 200u + GHCI_T_PROBE,
+	      "async probe undo restores FREE slot and PROBE_WANTED");
+}
+
 int
 main(void)
 {
@@ -1158,6 +1224,7 @@ main(void)
 	test_release_older();
 	test_goal_table();
 	test_deadline();
+	test_event_setup_comp_clear_and_undo();
 
 	if (failures != 0) {
 		fprintf(stderr, "test_ghci_disp_seq: %d FAILURE(S) out of %d checks\n",

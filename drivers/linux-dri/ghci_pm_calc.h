@@ -32,6 +32,22 @@
 #define GHCI_PM_4G_BOUNDARY	0x100000000ULL
 #define GHCI_PM_COPY_ALIGN	4u
 
+/*
+ * Node kinds stored in drm_mm_node.color for the local VRAM allocator.
+ * Zero is left unassigned so untagged nodes are never treated as user BOs.
+ */
+enum ghci_vram_node_kind {
+	GHCI_VRAM_NODE_FW = 1u,
+	GHCI_VRAM_NODE_BO = 2u,
+	GHCI_VRAM_NODE_PT = 3u,
+};
+
+/* Reports whether a VRAM allocator node belongs to a user BO to back up. */
+static inline bool ghci_vram_node_needs_backup(unsigned long color)
+{
+	return color == GHCI_VRAM_NODE_BO;
+}
+
 struct ghci_pm_span {
 	uint64_t addr;
 	uint64_t len;

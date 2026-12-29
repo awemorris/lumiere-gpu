@@ -918,6 +918,8 @@ static bool ghci_dc_try_issue_probe(struct ghci_dc *dc, u32 slot_idx)
 		dc->comp_seq = 1u;
 	comp_val = dc->comp_seq;
 
+	/* Clear any previous completion word under dc->lock before exposing BUSY. */
+	WRITE_ONCE(dc->page->comp[slot_idx], 0);
 	ghci_slot_issue(&dc->slot[slot_idx], GHCI_CMD_DISP_QUERY_STATE,
 			comp_val, gdev->fence_emitted + 1u, epoch, true,
 			&dc->o);
@@ -928,7 +930,6 @@ static bool ghci_dc_try_issue_probe(struct ghci_dc *dc, u32 slot_idx)
 	cmd.arg[0] = (u32)sizeof(GhciDisplayState);
 
 	memset(dc->page->payload[slot_idx], 0, sizeof(GhciDisplayState));
-	WRITE_ONCE(dc->page->comp[slot_idx], 0);
 	dma_wmb();
 
 	pkt_dw = ghci_dc_build_ctrl_pkt(dc, slot_idx, &cmd, comp_val, pkt);
@@ -1054,6 +1055,8 @@ enum ghci_res ghci_dc_ctrl_run(struct ghci_dc *dc, u32 slot_idx,
 			comp_val = dc->comp_seq;
 		}
 
+		/* Clear any previous completion word under dc->lock before exposing BUSY. */
+		WRITE_ONCE(dc->page->comp[slot_idx], 0);
 		ghci_slot_issue(&dc->slot[slot_idx], cmd->op, comp_val,
 				gdev->fence_emitted + 1u, epoch, false, &dc->o);
 		spin_unlock_irqrestore(&dc->lock, flags);
@@ -1066,7 +1069,6 @@ enum ghci_res ghci_dc_ctrl_run(struct ghci_dc *dc, u32 slot_idx,
 			else
 				memset(dc->page->payload[slot_idx], 0, cmd->len);
 		}
-		WRITE_ONCE(dc->page->comp[slot_idx], 0);
 		dma_wmb();
 
 		pkt_dw = ghci_dc_build_ctrl_pkt(dc, slot_idx, cmd, comp_val, pkt);

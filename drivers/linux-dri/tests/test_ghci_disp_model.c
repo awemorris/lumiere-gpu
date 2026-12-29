@@ -312,6 +312,7 @@ struct sim_drv {
 	bool reset_requested;
 	uint64_t reset_request_count;
 	bool inject_emit_fail;
+	bool inject_irq_after_slot_issue;
 
 	struct sim_restore_op rst;
 
@@ -1664,10 +1665,11 @@ sim_dc_ctrl_try_issue(struct sim_drv *drv, uint32_t d, uint32_t slot_idx,
 
 	comp_val = (op == GHCI_CMD_DISP_EVENT_SETUP) ? 0u : (++dc->comp_seq);
 	fence = drv->fence_emitted + 1ULL;
+	dc->page.comp[slot_idx] = 0u;
 	ghci_slot_issue(slot, op, comp_val, fence, drv->reset_epoch, async,
 			&dc->o);
-
-	dc->page.comp[slot_idx] = 0u;
+	if (drv->inject_irq_after_slot_issue)
+		sim_dc_process(drv, d, false);
 	if (payload_in != NULL && payload_len > 0u) {
 		memcpy(dc->page.payload[slot_idx], payload_in, payload_len);
 	} else if (op == GHCI_CMD_DISP_QUERY_STATE) {
@@ -5191,7 +5193,88 @@ scenario_long_slow_client_job_behind_modeset_no_reset(void)
 	sim_shutdown_all(&drv);
 }
 
-/* ---- Pairwise hardware toggle generator ---- */
+/*
+ * Scenario 15: Issuing EVENT_SETUP after a prior command left a non-zero word
+ * in comp[slot] must not match the stale word if an IRQ runs immediately after
+ * ghci_slot_issue(), and emit failure must undo the slot cleanly.
+ */
+static void
+scenario_event_setup_stale_comp_and_undo(void)
+{
+	struct ghci_dsq_cfg cfg;
+	struct sim_drv drv;
+	GhciDisplayState st;
+	enum ghci_res res;
+	uint64_t ev_word;
+	int emit_err;
+
+	cfg = sim_default_cfg(1u, false);
+	sim_init(&drv, &cfg, 0u, "event_setup_stale_comp_and_undo");
+
+	/* Run QUERY_STATE on slot 1 so comp[1] retains a non-zero completion word. */
+	memset(&st, 0, sizeof(st));
+	res = sim_dc_ctrl_try_issue(&drv, 0u, 1u, GHCI_CMD_DISP_QUERY_STATE,
+				    0u, NULL, 0u, false, false, 0u,
+				    0u, 0u, 0u, NULL);
+	SIM_CHECK(&drv, res == GHCI_RES_OK, "initial QUERY_STATE issue failed");
+	sim_drain(&drv, 500u);
+	res = sim_dc_ctrl_poll_done(&drv, 0u, 1u, &st, sizeof(st), NULL);
+	SIM_CHECK(&drv, res == GHCI_RES_OK, "initial QUERY_STATE did not complete");
+	SIM_CHECK(&drv, drv.dc[0].page.comp[1] != 0u,
+		  "expected prior command to leave non-zero comp[1]");
+
+	/*
+	 * Trigger a concurrent process pass right after ghci_slot_issue() on
+	 * EVENT_SETUP; the slot must stay BUSY until hardware actually writes
+	 * the new completion word.
+	 */
+	drv.inject_irq_after_slot_issue = true;
+	res = sim_dc_ctrl_try_issue(&drv, 0u, 1u, GHCI_CMD_DISP_EVENT_SETUP,
+				    GHCI_DISP_EVENT_FLAG_ENABLE, NULL, 0u,
+				    false, false, 0u, 0u, 0u, 0u, NULL);
+	drv.inject_irq_after_slot_issue = false;
+	SIM_CHECK(&drv, res == GHCI_RES_OK, "EVENT_SETUP issue failed");
+	SIM_CHECK(&drv, drv.dc[0].slot[1].st == GHCI_SLOT_BUSY,
+		  "EVENT_SETUP must not finish from stale comp word before emit");
+
+	sim_drain(&drv, 500u);
+	ev_word = 0u;
+	res = sim_dc_ctrl_poll_done(&drv, 0u, 1u, NULL, 0u, &ev_word);
+	SIM_CHECK(&drv, res == GHCI_RES_OK && ev_word != 0u,
+		  "EVENT_SETUP must finish with device-written next_seq");
+
+	/* Emitting EVENT_SETUP with a ring refusal must undo cleanly. */
+	drv.inject_emit_fail = true;
+	drv.inject_irq_after_slot_issue = true;
+	emit_err = 0;
+	res = sim_dc_ctrl_try_issue(&drv, 0u, 1u, GHCI_CMD_DISP_EVENT_SETUP,
+				    0u, NULL, 0u, false, false, 0u,
+				    0u, 0u, 0u, &emit_err);
+	drv.inject_irq_after_slot_issue = false;
+	drv.inject_emit_fail = false;
+	SIM_CHECK(&drv, res == GHCI_RES_CANCELLED && emit_err != 0,
+		  "failed emit must return CANCELLED");
+	SIM_CHECK(&drv, drv.dc[0].slot[1].st == GHCI_SLOT_FREE &&
+		  drv.dsq.ctrl == 0u,
+		  "failed EVENT_SETUP emit must undo slot and keep DSQ count 0");
+
+	/* Drain the reset requested by the simulated ring timeout before re-issuing. */
+	sim_drain(&drv, 500u);
+
+	/* Subsequent EVENT_SETUP disable must still succeed cleanly. */
+	res = sim_dc_ctrl_try_issue(&drv, 0u, 1u, GHCI_CMD_DISP_EVENT_SETUP,
+				    0u, NULL, 0u, false, false, 0u,
+				    0u, 0u, 0u, NULL);
+	SIM_CHECK(&drv, res == GHCI_RES_OK, "follow-up EVENT_SETUP issue failed");
+	sim_drain(&drv, 500u);
+	res = sim_dc_ctrl_poll_done(&drv, 0u, 1u, NULL, 0u, &ev_word);
+	SIM_CHECK(&drv, res == GHCI_RES_OK && ev_word != 0u,
+		  "follow-up EVENT_SETUP disable did not complete");
+	drv.dc[0].ev_base = 0u;
+	drv.dc[0].ev_next = 0u;
+
+	sim_shutdown_all(&drv);
+}
 
 static struct ghci_dsq_cfg
 sim_cfg_for_seed(uint64_t seed, uint64_t *rng)
@@ -5679,6 +5762,7 @@ main(int argc, char **argv)
 	scenario_reset_during_active_probe_then_modeset();
 	scenario_failed_reset_dead_then_successful_reset_recovers();
 	scenario_long_slow_client_job_behind_modeset_no_reset();
+	scenario_event_setup_stale_comp_and_undo();
 
 	if (g_failures != 0) {
 		fprintf(stderr, "FAILED in deterministic scenarios (%d failures)\n",
@@ -5719,7 +5803,7 @@ main(int argc, char **argv)
 		return 1;
 	}
 
-	printf("PASS: 14 scenarios + %" PRIu64 " randomized seeds "
+	printf("PASS: 15 scenarios + %" PRIu64 " randomized seeds "
 	       "(%" PRIu64 " checks, %.3fs)\n",
 	       num_seeds, g_checks, secs);
 	return 0;

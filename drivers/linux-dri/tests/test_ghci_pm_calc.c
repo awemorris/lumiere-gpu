@@ -221,6 +221,35 @@ static void test_invalid_inputs(void)
 	CHECK(ghci_pm_plan_copies(&ok, 1u, &ok, 1u, 4096u, 4096u, NULL, 0u, NULL) == -EINVAL);
 }
 
+static void test_vram_node_classification(void)
+{
+	static const unsigned long nodes[] = {
+		GHCI_VRAM_NODE_FW,
+		GHCI_VRAM_NODE_BO,
+		GHCI_VRAM_NODE_PT,
+		GHCI_VRAM_NODE_BO,
+		GHCI_VRAM_NODE_PT,
+		0u,
+	};
+	size_t bo_count;
+	size_t i;
+
+	CHECK(!ghci_vram_node_needs_backup(0u));
+	CHECK(!ghci_vram_node_needs_backup(GHCI_VRAM_NODE_FW));
+	CHECK(ghci_vram_node_needs_backup(GHCI_VRAM_NODE_BO));
+	CHECK(!ghci_vram_node_needs_backup(GHCI_VRAM_NODE_PT));
+	CHECK(!ghci_vram_node_needs_backup(99u));
+
+	bo_count = 0u;
+	for (i = 0u; i < sizeof(nodes) / sizeof(nodes[0]); i++) {
+		if (ghci_vram_node_needs_backup(nodes[i])) {
+			CHECK(nodes[i] == GHCI_VRAM_NODE_BO);
+			bo_count++;
+		}
+	}
+	CHECK(bo_count == 2u);
+}
+
 int main(void)
 {
 	test_zero_bytes();
@@ -230,6 +259,7 @@ int main(void)
 	test_max_chunk_split();
 	test_all_single_page_scatter();
 	test_invalid_inputs();
+	test_vram_node_classification();
 
 	if (g_fails != 0u) {
 		fprintf(stderr, "test_ghci_pm_calc: FAILED (%lu/%lu checks failed)\n",

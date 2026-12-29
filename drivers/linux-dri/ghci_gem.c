@@ -211,7 +211,7 @@ static struct ghci_bo *ghci_bo_create_vram(struct ghci_device *gdev,
 
 	mutex_lock(&gdev->vram_lock);
 	ret = drm_mm_insert_node_generic(&gdev->vram_mm, &bo->vram_node,
-					 size, PAGE_SIZE, 0,
+					 size, PAGE_SIZE, GHCI_VRAM_NODE_BO,
 					 DRM_MM_INSERT_BEST);
 	mutex_unlock(&gdev->vram_lock);
 	if (ret) {

@@ -1199,6 +1199,7 @@ int ghci_hw_init(struct ghci_device *gdev)
 		if (gdev->fw_local_size != 0) {
 			gdev->fw_vram_node.start = gdev->fw_local_base;
 			gdev->fw_vram_node.size = gdev->fw_local_size;
+			gdev->fw_vram_node.color = GHCI_VRAM_NODE_FW;
 			ret = drm_mm_reserve_node(&gdev->vram_mm,
 						  &gdev->fw_vram_node);
 			if (ret) {

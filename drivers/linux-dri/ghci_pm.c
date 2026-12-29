@@ -194,7 +194,8 @@ static int ghci_vram_prepare_backups(struct ghci_device *gdev)
 	drm_mm_for_each_node(node, &gdev->vram_mm) {
 		struct ghci_bo *bo;
 
-		if (gdev->fw_vram_reserved && node == &gdev->fw_vram_node)
+		/* Skip firmware reservations and page-table blocks; only BOs are backed up. */
+		if (!ghci_vram_node_needs_backup(node->color))
 			continue;
 
 		bo = container_of(node, struct ghci_bo, vram_node);
