@@ -9,12 +9,12 @@
  * atg_blt_rsv_tb: the blitter's RESOLVE (atg_blt with MS4, so through the
  * wrapper and atg_blt_rsv, atg_blt_rsv_px, atg_blt_avg) against a reference
  * model written here from docs/ghci.md section 8.2, in the two line sizes
- * at once (atg_blt_rsv_tbc LINE_BYTES 32 and 64), and the wrapper without
- * MS4.  Each instance has its own memory behind the AMB port (in order,
- * random latency and ready, error responses at and above 0x8000; a stream
- * mode with latency 1 and ready always 1), filled with random bytes; after
- * each case the whole memory is compared with the model's.  Prints, when
- * both line sizes pass:
+ * at once (atg_blt_rsv_tbc LINE_BYTES 32 and 64), a 40-bit address 64-byte
+ * line instance (c40), and the wrapper without MS4.  Each instance has its
+ * own memory behind the AMB port (in order, random latency and ready, error
+ * responses at and above 0x8000; a stream mode with latency 1 and ready
+ * always 1), filled with random bytes; after each case the whole memory is
+ * compared with the model's.  Prints, when all instances pass:
  *
  *   PASS atg_blt_rsv.unorm8    UNORM8, 32-bit pixels, aligned
  *   PASS atg_blt_rsv.rgb565    UNORM565, 16-bit pixels
@@ -36,6 +36,7 @@
  *                              the wrapper
  *   PASS atg_blt_rsv.halt      ready held at 0 for 300 cycles in the middle
  *   PASS atg_blt_rsv.nms4      without MS4: RESOLVE is kind 2, FILL works
+ *   PASS atg_blt_rsv.addr40    40-bit addresses on 64-byte lines
  *   PASS atg_blt_rsv
  *
  * Mutations (iverilog -D): MUT_RSV_RNE (unorm8, rgb565, random fail),
@@ -47,10 +48,12 @@
 `default_nettype none
 
 module atg_blt_rsv_tbc #(
+	parameter ADDR_W = 32,
 	parameter LINE_BYTES = 32,
 	parameter LINE_SHIFT = 5,
 	parameter MS4 = 1,
-	parameter SEED0 = 1
+	parameter SEED0 = 1,
+	parameter QUICK40 = 0
 ) (
 	input wire clk,
 	input wire rst_n,
@@ -62,7 +65,8 @@ module atg_blt_rsv_tbc #(
 
 	localparam LB = LINE_BYTES;
 	localparam LBITS = LINE_BYTES * 8;
-	localparam LA_W = 32 - LINE_SHIFT;
+	localparam LA_W = ADDR_W - LINE_SHIFT;
+	localparam LO_LW = 32 - LINE_SHIFT;
 	localparam MEMB = 32768;
 	localparam NT = 13;
 
@@ -82,7 +86,7 @@ module atg_blt_rsv_tbc #(
 	reg [7:0] rsp_tag = 8'd0;
 	reg [LBITS-1:0] rsp_rdata = {LBITS{1'b0}};
 
-	atg_blt #(.ADDR_W(32), .LINE_BYTES(LB), .LINE_SHIFT(LINE_SHIFT), .MS4(MS4)) dut (
+	atg_blt #(.ADDR_W(ADDR_W), .LINE_BYTES(LB), .LINE_SHIFT(LINE_SHIFT), .MS4(MS4)) dut (
 		.clk(clk), .rst_n(rst_n), .sess_abort(1'b0), .st_we(st_we), .st_idx(st_idx), .st_wdata(st_wdata),
 		.kick(kick), .busy(busy), .done(done), .error(error), .error_kind(error_kind),
 		.req_valid(req_valid), .req_ready(req_ready), .req_write(req_write),
@@ -93,6 +97,8 @@ module atg_blt_rsv_tbc #(
 	/* ------------------------------------------------ the memory */
 	reg [7:0] mem [0:MEMB-1];
 	reg [7:0] rmem [0:MEMB-1];
+	reg [31:0] c_dbase_hi = 32'd0, c_sbase_hi = 32'd0;
+	reg hi_chk = 1'b0;
 	reg stream = 1'b0;
 	reg hold = 1'b0;
 	integer seed;
@@ -109,6 +115,9 @@ module atg_blt_rsv_tbc #(
 	integer lat_fix = 0;
 	reg pulse_hold = 1'b0;
 	integer i, b, a;
+	reg [LA_W-1:0] pq_lcur;
+	reg [31:0] pq_hi, pq_exp_hi;
+	reg bad_hi;
 
 	always @(posedge clk) begin
 		cyc <= cyc + 1;
@@ -124,15 +133,25 @@ module atg_blt_rsv_tbc #(
 			nreq = nreq + 1;
 		end
 		if (pq_h != pq_t && cyc >= pq_due[pq_h % 64]) begin
-			a = pq_line[pq_h % 64] * LB;
+			pq_lcur = pq_line[pq_h % 64];
+			a = pq_lcur[LO_LW-1:0] * LB;
+			pq_hi = (ADDR_W > 32) ? (pq_lcur >> LO_LW) : 32'd0;
+			pq_exp_hi = pq_w[pq_h % 64] ? c_dbase_hi : c_sbase_hi;
+			bad_hi = hi_chk && (ADDR_W > 32) && (pq_hi !== pq_exp_hi);
+			if (bad_hi) begin
+				errs[tn] = errs[tn] + 1;
+				if (errs[tn] < 4)
+					$display("FAIL atg_blt_rsv LB %0d test %0d: high addr %h, want %h",
+						LB, tn, pq_hi, pq_exp_hi);
+			end
 			rsp_valid <= 1'b1;
 			rsp_write <= pq_w[pq_h % 64];
 			rsp_tag <= pq_tag[pq_h % 64];
-			rsp_error <= a >= MEMB;
+			rsp_error <= (a >= MEMB);
 			for (b = 0; b < LB; b = b + 1) begin
 				if (a < MEMB && pq_w[pq_h % 64] && pq_be[pq_h % 64][b])
 					mem[a + b] = pq_wd[pq_h % 64][8 * b +: 8];
-				rsp_rdata[8 * b +: 8] <= a < MEMB ? mem[a + b] : 8'hxx;
+				rsp_rdata[8 * b +: 8] <= (a < MEMB) ? mem[a + b] : 8'hxx;
 			end
 			pq_h = pq_h + 1;
 		end
@@ -174,9 +193,10 @@ module atg_blt_rsv_tbc #(
 	/* Kick and wait: ok = done (1) or error (0, its kind in ekind). */
 	reg ok;
 	reg [3:0] ekind;
+	reg timed_out = 1'b0;
 	integer t0, tcy;
 	task run;
-		integer n;
+		integer n, lim;
 		begin
 			@(posedge clk);
 			kick <= 1'b1;
@@ -184,8 +204,9 @@ module atg_blt_rsv_tbc #(
 			kick <= 1'b0;
 			t0 = cyc;
 			n = 0;
+			lim = QUICK40 ? 10000 : 60000;
 			ok = 1'bx;
-			while (ok === 1'bx && n < 60000) begin
+			while (ok === 1'bx && n < lim) begin
 				@(posedge clk);
 				if (done)
 					ok = 1'b1;
@@ -197,9 +218,11 @@ module atg_blt_rsv_tbc #(
 			end
 			tcy = cyc - t0;
 			if (ok === 1'bx) begin
-				$display("FAIL atg_blt_rsv LB %0d: timeout", LB);
+				$display("FAIL atg_blt_rsv ADDR_W %0d LB %0d test %0d: timeout", ADDR_W, LB, tn);
 				ok = 1'b0;
 				ekind = 4'hF;
+				timed_out = 1'b1;
+				errs[tn] = errs[tn] + 1;
 			end
 		end
 	endtask
@@ -317,23 +340,27 @@ module atg_blt_rsv_tbc #(
 	task do_case;
 		input check;
 		begin
-			st(GHCI_S_BLT_OP, {19'd0, 3'd0, (c_ps == 2) ? 2'd1 : 2'd0, 5'd0, 3'd4});
-			st(GHCI_S_BLT_DST_BASE, c_dbase);
-			st(GHCI_S_BLT_DST_STRIDE, c_dstride);
-			st(GHCI_S_BLT_SRC_BASE, c_sbase);
-			st(GHCI_S_BLT_SRC_STRIDE, c_sstride);
-			st(GHCI_S_BLT_DST_XY, {c_dy[15:0], c_dx[15:0]});
-			st(GHCI_S_BLT_SRC_XY, {c_sy[15:0], c_sx[15:0]});
-			st(GHCI_S_BLT_SIZE, {c_h[15:0], c_w[15:0]});
-			st(GHCI_S_BLT_CLIP_MIN, {c_cy0[15:0], c_cx0[15:0]});
-			st(GHCI_S_BLT_CLIP_MAX, {c_cy1[15:0], c_cx1[15:0]});
-			st(GHCI_S_BLT_RESOLVE, {23'd0, c_tiled[0], c_fmt[3:0], 4'd2});
-			run;
-			if (check) begin
-				if (ok !== 1'b1)
-					fail_msg("no done");
-				ref_resolve;
-				compare;
+			if (!timed_out) begin
+				st(GHCI_S_BLT_OP, {19'd0, 3'd0, (c_ps == 2) ? 2'd1 : 2'd0, 5'd0, 3'd4});
+				st(GHCI_S_BLT_DST_BASE, c_dbase);
+				st(GHCI_S_BLT_DST_BASE_HI, c_dbase_hi);
+				st(GHCI_S_BLT_DST_STRIDE, c_dstride);
+				st(GHCI_S_BLT_SRC_BASE, c_sbase);
+				st(GHCI_S_BLT_SRC_BASE_HI, c_sbase_hi);
+				st(GHCI_S_BLT_SRC_STRIDE, c_sstride);
+				st(GHCI_S_BLT_DST_XY, {c_dy[15:0], c_dx[15:0]});
+				st(GHCI_S_BLT_SRC_XY, {c_sy[15:0], c_sx[15:0]});
+				st(GHCI_S_BLT_SIZE, {c_h[15:0], c_w[15:0]});
+				st(GHCI_S_BLT_CLIP_MIN, {c_cy0[15:0], c_cx0[15:0]});
+				st(GHCI_S_BLT_CLIP_MAX, {c_cy1[15:0], c_cx1[15:0]});
+				st(GHCI_S_BLT_RESOLVE, {23'd0, c_tiled[0], c_fmt[3:0], 4'd2});
+				run;
+				if (check && !timed_out) begin
+					if (ok !== 1'b1)
+						fail_msg("no done");
+					ref_resolve;
+					compare;
+				end
 			end
 		end
 	endtask
@@ -346,6 +373,15 @@ module atg_blt_rsv_tbc #(
 			c_ps = ps; c_fmt = fmt; c_tiled = tiled;
 			c_sx = sx; c_sy = sy; c_dx = dx; c_dy = dy; c_w = w; c_h = h;
 			c_cx0 = 0; c_cy0 = 0; c_cx1 = 0; c_cy1 = 0;
+			if (ADDR_W > 32) begin
+				c_dbase_hi = 32'h0000_005A;
+				c_sbase_hi = 32'h0000_00A5;
+				hi_chk = 1'b1;
+			end else begin
+				c_dbase_hi = 32'd0;
+				c_sbase_hi = 32'd0;
+				hi_chk = 1'b0;
+			end
 			wp = sx + w;
 			wp = wp + (wp % 2);
 			c_sbase = 32'h0400 + 64 * ($random(seed) & 7);
@@ -429,7 +465,7 @@ module atg_blt_rsv_tbc #(
 		do_case(1);
 		/* 7 random */
 		tn = 7;
-		for (k = 0; k < 60; k = k + 1) begin
+		for (k = 0; k < (QUICK40 ? 4 : 60); k = k + 1) begin
 			n = $random(seed) & 1;
 			mk(n ? 2 : 4, n ? ($random(seed) & 1) + (($random(seed) & 3) == 0) : 2 * ($random(seed) & 1),
 				$random(seed) & 1, $random(seed) & 7, $random(seed) & 3, $random(seed) & 15,
@@ -441,6 +477,7 @@ module atg_blt_rsv_tbc #(
 			end
 			do_case(1);
 		end
+		if (!QUICK40) begin
 		/* 8 stream */
 		tn = 8;
 		stream = 1'b1;
@@ -489,9 +526,14 @@ module atg_blt_rsv_tbc #(
 		mk(4, 0, 0, 1, 0, 2, 0, 9, 3, 0, 0);
 		do_case(1);
 		end
+		end
 
+		if (!QUICK40) begin
 		/* 10 2d (and nms4 without MS4): FILL, RESOLVE, COPY, RESOLVE */
 		tn = MS4 ? 10 : 12;
+		hi_chk = 1'b0;
+		c_dbase_hi = 32'd0;
+		c_sbase_hi = 32'd0;
 		st(GHCI_S_BLT_OP, 32'h0);
 		st(GHCI_S_BLT_DST_BASE, 32'h6000);
 		st(GHCI_S_BLT_DST_STRIDE, 32'd64);
@@ -535,12 +577,14 @@ module atg_blt_rsv_tbc #(
 			mk(2, 1, 1, 0, 0, 0, 0, 8, 4, 0, 0);
 			do_case(1);
 		end
+		end
 
 		if (MS4 != 0) begin
 		/* 11 halt */
 		tn = 11;
 		mk(4, 0, 0, 0, 0, 0, 0, 30, 8, 0, 0);
-		fork
+		if (timed_out) begin
+		end else fork
 			do_case(1);
 			begin
 				repeat (150) @(posedge clk);
@@ -558,9 +602,10 @@ module atg_blt_rsv_tb;
 	reg clk = 1'b0;
 	reg rst_n = 1'b0;
 	reg start = 1'b0;
+	reg start40 = 1'b0;
 	always #5 clk = !clk;
-	wire f32, f64, fn;
-	integer seed, k, bad;
+	wire f32, f64, fn, f40;
+	integer seed, k, bad, bad40;
 
 	atg_blt_rsv_tbc #(.LINE_BYTES(32), .LINE_SHIFT(5), .MS4(1), .SEED0(11)) c32 (
 		.clk(clk), .rst_n(rst_n), .start(start), .fin(f32));
@@ -568,12 +613,14 @@ module atg_blt_rsv_tb;
 		.clk(clk), .rst_n(rst_n), .start(start), .fin(f64));
 	atg_blt_rsv_tbc #(.LINE_BYTES(32), .LINE_SHIFT(5), .MS4(0), .SEED0(37)) cn (
 		.clk(clk), .rst_n(rst_n), .start(start), .fin(fn));
+	atg_blt_rsv_tbc #(.ADDR_W(40), .LINE_BYTES(64), .LINE_SHIFT(6), .MS4(1), .SEED0(43), .QUICK40(1)) c40 (
+		.clk(clk), .rst_n(rst_n), .start(start40), .fin(f40));
 
 	task report;
 		input integer t;
 		input [8*12-1:0] name;
 		begin
-			if (c32.errs[t] == 0 && c64.errs[t] == 0 && cn.errs[t] == 0)
+			if (c32.errs[t] == 0 && c64.errs[t] == 0 && cn.errs[t] == 0 && c40.errs[t] == 0)
 				$display("PASS atg_blt_rsv.%0s", name);
 			else begin
 				$display("FAIL atg_blt_rsv.%0s", name);
@@ -593,10 +640,25 @@ module atg_blt_rsv_tb;
 			seed = 1;
 		c32.seed = c32.seed + seed;
 		bad = 0;
+		bad40 = 0;
 		repeat (4) @(posedge clk);
 		rst_n = 1'b1;
+		if ($test$plusargs("addr40")) begin
+			start40 = 1'b1;
+			wait (f40);
+			for (k = 0; k < 13; k = k + 1)
+				bad40 = bad40 + c40.errs[k];
+			if (bad40 == 0) begin
+				$display("PASS atg_blt_rsv.addr40");
+				$display("PASS atg_blt_rsv");
+			end else begin
+				$display("FAIL atg_blt_rsv.addr40");
+			end
+			$finish;
+		end
 		start = 1'b1;
-		wait (f32 && f64 && fn);
+		start40 = 1'b1;
+		wait (f32 && f64 && fn && f40);
 		report(0, "unorm8");
 		report(1, "rgb565");
 		report(2, "sample0");
@@ -610,6 +672,14 @@ module atg_blt_rsv_tb;
 		report(10, "2d");
 		report(11, "halt");
 		report(12, "nms4");
+		for (k = 0; k < 13; k = k + 1)
+			bad40 = bad40 + c40.errs[k];
+		if (bad40 == 0)
+			$display("PASS atg_blt_rsv.addr40");
+		else begin
+			$display("FAIL atg_blt_rsv.addr40");
+			bad = bad + 1;
+		end
 		if (bad == 0)
 			$display("PASS atg_blt_rsv");
 		$finish;
