@@ -844,6 +844,8 @@ module atg_su_opd #(
 	wire [6:0] a_mods = a_uop[ATG_UOP_MOD +: 7];
 	wire a_fp_unit = (a_unit == ATG_UNIT_FPU) || (a_unit == ATG_UNIT_XU);
 	wire a_pk_unit = (a_unit == ATG_UNIT_PK);
+	/* packh takes fp32 sources: no modifier on bit 15 of its operands. */
+	wire a_packh = a_op[3:0] == ATG_PK_PACKH[3:0];
 
 	/* Warp-common operand pre-selection (once per SU, broadcast to lanes) */
 	wire [31:0] a_uni1_raw = a_u1_cr_r ? cr_data[31:0]  : (a_u1_q_r ? q_exec : a_cval1_r);
@@ -1307,16 +1309,16 @@ module atg_su_opd #(
 				b_mask_r[2*NPHYS-1:NPHYS]   <= a_exec_g & a_cov_g_r & ~a_kill_g;
 				b_clr31_1 <= (a1_fp_unit || a1_pk_unit) && a1_mods_cr[1];
 				b_inv31_1 <= (a1_fp_unit || a1_pk_unit) && a1_mods_cr[0];
-				b_clr15_1 <= a1_pk_unit && a1_mods_cr[1];
-				b_inv15_1 <= a1_pk_unit && a1_mods_cr[0];
+				b_clr15_1 <= a1_clr15_1;
+				b_inv15_1 <= a1_inv15_1;
 				b_clr31_2 <= (a1_fp_unit || a1_pk_unit) && a1_mods_cr[3];
 				b_inv31_2 <= (a1_fp_unit || a1_pk_unit) && a1_mods_cr[2];
-				b_clr15_2 <= a1_pk_unit && a1_mods_cr[3];
-				b_inv15_2 <= a1_pk_unit && a1_mods_cr[2];
+				b_clr15_2 <= a1_clr15_2;
+				b_inv15_2 <= a1_inv15_2;
 				b_clr31_3 <= (a1_fp_unit || a1_pk_unit) && a1_mods_cr[5];
 				b_inv31_3 <= (a1_fp_unit || a1_pk_unit) && a1_mods_cr[4];
-				b_clr15_3 <= a1_pk_unit && a1_mods_cr[5];
-				b_inv15_3 <= a1_pk_unit && a1_mods_cr[4];
+				b_clr15_3 <= a1_clr15_3;
+				b_inv15_3 <= a1_inv15_3;
 				b_info_r  <= a_info_r;
 			end
 			if (b_adv) begin
@@ -1385,11 +1387,11 @@ module atg_su_opd #(
 					a1_pk_unit     <= a_pk_unit;
 					a1_mods_cr     <= a_mods_cr_r;
 					a1_clr31_1 <= a_clr31_1_cr_r; a1_inv31_1 <= a_inv31_1_cr_r;
-					a1_clr15_1 <= a_clr15_1_cr_r; a1_inv15_1 <= a_inv15_1_cr_r;
+					a1_clr15_1 <= a_clr15_1_cr_r && !a_packh; a1_inv15_1 <= a_inv15_1_cr_r && !a_packh;
 					a1_clr31_2 <= a_clr31_2_cr_r; a1_inv31_2 <= a_inv31_2_cr_r;
-					a1_clr15_2 <= a_clr15_2_cr_r; a1_inv15_2 <= a_inv15_2_cr_r;
+					a1_clr15_2 <= a_clr15_2_cr_r && !a_packh; a1_inv15_2 <= a_inv15_2_cr_r && !a_packh;
 					a1_clr31_3 <= a_clr31_3_cr_r; a1_inv31_3 <= a_inv31_3_cr_r;
-					a1_clr15_3 <= a_clr15_3_cr_r; a1_inv15_3 <= a_inv15_3_cr_r;
+					a1_clr15_3 <= a_clr15_3_cr_r && !a_packh; a1_inv15_3 <= a_inv15_3_cr_r && !a_packh;
 					a1_n1          <= a_n1;
 					a1_n2          <= a_n2;
 					a1_n3          <= a_n3;
@@ -1535,6 +1537,10 @@ module atg_su_opd #(
 	wire [6:0] mods = b_uop[ATG_UOP_MOD +: 7];
 	wire fp_unit = b_unit == ATG_UNIT_FPU || b_unit == ATG_UNIT_XU;
 	wire pk_unit = b_unit == ATG_UNIT_PK;
+	/* packh takes fp32 sources: its modifiers act on bit 31 only. */
+	wire b_packh = pk_unit && (b_uop[ATG_UOP_OP +: 4] == ATG_PK_PACKH[3:0]);
+	wire fm_fp = fp_unit || b_packh;
+	wire fm_pk = pk_unit && !b_packh;
 	wire [4:0] grp_base = (G > 1) ? {b_grp, {($clog2(NPHYS)){1'b0}}} : 5'd0;
 
 	reg [NPHYS-1:0] exec_g, kill_g, cov_g;
@@ -1912,8 +1918,8 @@ module atg_su_opd #(
 				wire use_rf1 = (k1 == 3'd1) && !fwd_hit_1 && !b_step1;
 				wire [31:0] early_gpr1 = fwd_hit_1 ? fwd_data_1 : hold_r1[l*32 +: 32];
 				wire [31:0] early_op1 = (k1 == 3'd1) ? early_gpr1 : opl(k1, com1, 32'd0, ln, kill_g[l], cl_1);
-				wire [31:0] early_va1 = fmod(early_op1, mods[0], mods[1], fp_unit, pk_unit);
-				wire [31:0] rf_va1_0 = fmod(r_data[l*32 +: 32], mods[0], mods[1], fp_unit, pk_unit);
+				wire [31:0] early_va1 = fmod(early_op1, mods[0], mods[1], fm_fp, fm_pk);
+				wire [31:0] rf_va1_0 = fmod(r_data[l*32 +: 32], mods[0], mods[1], fm_fp, fm_pk);
 				assign va[l*32 +: 32] = use_rf1 ? rf_va1_0 : early_va1;
 
 				wire fwd_hit_2 = (hit_alu_ex4_2 && fwd_alu_ex4_lanes[l]) ||
@@ -1931,8 +1937,8 @@ module atg_su_opd #(
 				wire use_rf2 = (k2 == 3'd1) && !fwd_hit_2 && !b_step1;
 				wire [31:0] early_gpr2 = fwd_hit_2 ? fwd_data_2 : hold_r2[l*32 +: 32];
 				wire [31:0] early_op2 = (k2 == 3'd1) ? early_gpr2 : opl(k2, com2, 32'd0, ln, kill_g[l], cl_2);
-				wire [31:0] early_vb2 = fmod(early_op2, mods[2], mods[3], fp_unit, pk_unit);
-				wire [31:0] rf_vb2_0 = fmod(r_data[DW + l*32 +: 32], mods[2], mods[3], fp_unit, pk_unit);
+				wire [31:0] early_vb2 = fmod(early_op2, mods[2], mods[3], fm_fp, fm_pk);
+				wire [31:0] rf_vb2_0 = fmod(r_data[DW + l*32 +: 32], mods[2], mods[3], fm_fp, fm_pk);
 				assign vb[l*32 +: 32] = use_rf2 ? rf_vb2_0 : early_vb2;
 
 				wire fwd_hit_3 = (hit_alu_ex4_3 && fwd_alu_ex4_lanes[l]) ||
@@ -1949,8 +1955,8 @@ module atg_su_opd #(
 
 				wire use_rf3 = (k3 == 3'd1) && !fwd_hit_3;
 				wire [31:0] early_op3 = (k3 == 3'd1) ? fwd_data_3 : opl(k3, com3, 32'd0, ln, kill_g[l], cl_3);
-				wire [31:0] early_vc3 = fmod(early_op3, mods[4], mods[5], fp_unit, pk_unit);
-				wire [31:0] rf_vc3_0 = fmod(r_data[0 + l*32 +: 32], mods[4], mods[5], fp_unit, pk_unit);
+				wire [31:0] early_vc3 = fmod(early_op3, mods[4], mods[5], fm_fp, fm_pk);
+				wire [31:0] rf_vc3_0 = fmod(r_data[0 + l*32 +: 32], mods[4], mods[5], fm_fp, fm_pk);
 				assign vc[l*32 +: 32] = use_rf3 ? rf_vc3_0 : early_vc3;
 			end
 		end else begin : g_lane_reg
