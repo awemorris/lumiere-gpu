@@ -133,7 +133,7 @@ module atg_su_cbank #(
 	reg [1:0] st_sh, st_sh2;
 	reg [3:0] st_lwait_g, lc_pend_r, lc_pend_s;
 	reg [7:0] st_idle_v, st_lwr_v, st_lwr_r;
-	reg [LB/8-1:0] st_lwait_rep;
+	(* equivalent_register_removal = "no" *) reg [LB/8-1:0] st_lwait_rep;
 	reg lc_pend_d;
 	reg req_valid_r;
 	reg valid, lc_pend;

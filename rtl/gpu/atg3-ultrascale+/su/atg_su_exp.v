@@ -191,7 +191,9 @@ module atg_su_exp #(
 	reg [GRP_W-1:0] r_x_grp;
 	reg [3:0] r_x_unit;
 	reg [31:0] r_x_tgt;
-	reg [NPHYS-1:0] r_x_side;
+	(* equivalent_register_removal = "no" *) reg [NPHYS-1:0] r_x_side;
+	(* equivalent_register_removal = "no" *) reg [NPHYS-1:0] r_x_side_bnk;
+	(* equivalent_register_removal = "no" *) reg [G*NPHYS-1:0] r_x_side_shf;
 	reg [17:0] r_x_info;
 	reg r_ex_col, r_ex_col1, r_ex_dep, r_ex_sm, r_ex_mesh;
 	reg [NPHYS*32-1:0] r_x_b;
@@ -212,7 +214,9 @@ module atg_su_exp #(
 			r_x_grp   <= {GRP_W{1'b0}};
 			r_x_unit  <= 4'd0;
 			r_x_tgt   <= 32'd0;
-			r_x_side  <= {NPHYS{1'b0}};
+			r_x_side     <= {NPHYS{1'b0}};
+			r_x_side_bnk <= {NPHYS{1'b0}};
+			r_x_side_shf <= {(G*NPHYS){1'b0}};
 			r_x_info  <= 18'd0;
 			r_ex_col  <= 1'b0;
 			r_ex_col1 <= 1'b0;
@@ -240,7 +244,9 @@ module atg_su_exp #(
 			r_x_grp   <= x_grp;
 			r_x_unit  <= x_uop[ATG_UOP_UNIT +: 4];
 			r_x_tgt   <= imm_in;
-			r_x_side  <= x_mask[2*NPHYS-1:NPHYS];
+			r_x_side     <= x_mask[2*NPHYS-1:NPHYS];
+			r_x_side_bnk <= x_mask[2*NPHYS-1:NPHYS];
+			r_x_side_shf <= {G{x_mask[2*NPHYS-1:NPHYS]}};
 			r_x_info  <= x_info[17:0];
 			r_ex_col  <= ex_frag_in && (imm_in[31:7] == 25'd2) && (imm_in[3:2] == 2'd0) &&
 				((MRT_COUNT >= 8) || (tk_in <= RT_MAX));
@@ -327,25 +333,30 @@ module atg_su_exp #(
 	endgenerate
 
 	wire [31:0] xrow = ({{(32-WARP_W){1'b0}}, x_warp_row} << G_W) | ({{(32-GRP_W){1'b0}}, x_grp_row} % G);
-	wire [NPHYS-1:0] side = r_x_side;
-	wire [NPHYS-1:0] side_shf;
+	wire [31:0] side_shf_g;
 	wire [NPHYS-1:0] side_cmp;
 	wire [NPHYS-1:0] side_bnk;
-	genvar gsb;
+	genvar gsb, gsh;
 	generate
 		for (gsb = 0; gsb < NPHYS; gsb = gsb + 1) begin : g_side_buf
 `ifdef SYNTH_KINTEX7
-			LUT1 #(.INIT(2'b10)) u_sshf (.I0(side[gsb]), .O(side_shf[gsb]));
-			LUT1 #(.INIT(2'b10)) u_scmp (.I0(side[gsb]), .O(side_cmp[gsb]));
-			LUT1 #(.INIT(2'b10)) u_sbnk (.I0(side[gsb]), .O(side_bnk[gsb]));
+			LUT1 #(.INIT(2'b10)) u_scmp (.I0(r_x_side[gsb]),     .O(side_cmp[gsb]));
+			LUT1 #(.INIT(2'b10)) u_sbnk (.I0(r_x_side_bnk[gsb]), .O(side_bnk[gsb]));
 `elsif SYNTH_KINTEX_ULTRASCALE
-			assign side_shf[gsb] = side[gsb];
-			assign side_cmp[gsb] = side[gsb];
-			assign side_bnk[gsb] = side[gsb];
+			assign side_cmp[gsb] = r_x_side[gsb];
+			assign side_bnk[gsb] = r_x_side_bnk[gsb];
 `else
-			assign side_shf[gsb] = side[gsb];
-			assign side_cmp[gsb] = side[gsb];
-			assign side_bnk[gsb] = side[gsb];
+			assign side_cmp[gsb] = r_x_side[gsb];
+			assign side_bnk[gsb] = r_x_side_bnk[gsb];
+`endif
+		end
+		for (gsh = 0; gsh < 32; gsh = gsh + 1) begin : g_side_shf_buf
+`ifdef SYNTH_KINTEX7
+			LUT1 #(.INIT(2'b10)) u_sshf (.I0(r_x_side_shf[gsh]), .O(side_shf_g[gsh]));
+`elsif SYNTH_KINTEX_ULTRASCALE
+			assign side_shf_g[gsh] = r_x_side_shf[gsh];
+`else
+			assign side_shf_g[gsh] = r_x_side_shf[gsh];
 `endif
 		end
 	endgenerate
@@ -354,11 +365,11 @@ module atg_su_exp #(
 	genvar gg;
 	generate
 		if (G == 1) begin : g_sw_g1
-			assign side_w_raw = side_shf;
+			assign side_w_raw = side_shf_g;
 		end else begin : g_sw_gn
 			for (gg = 0; gg < G; gg = gg + 1) begin : g_sw_loop
 				wire [GRP_W-1:0] xg_sw = (gg < G / 2) ? x_grp_sw0 : x_grp_sw1;
-				assign side_w_raw[gg * NPHYS +: NPHYS] = (xg_sw == gg[GRP_W-1:0]) ? side_shf : {NPHYS{1'b0}};
+				assign side_w_raw[gg * NPHYS +: NPHYS] = (xg_sw == gg[GRP_W-1:0]) ? side_shf_g[gg * NPHYS +: NPHYS] : {NPHYS{1'b0}};
 			end
 		end
 		for (gg = 0; gg < 32; gg = gg + 1) begin : g_sw_out
