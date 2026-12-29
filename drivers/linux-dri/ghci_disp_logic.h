@@ -861,7 +861,9 @@ static inline bool ghci_out_plan(struct ghci_out *o, uint32_t who,
 	want_pos = false;
 	if (o->has_cursor && o->pos_dirty && !o->pos_inflight &&
 	    (ghci_pl_settled(o, GHCI_PL_CURS) || issue->flip[GHCI_PL_CURS]) &&
-	    (who != 0u || o->vbl_count != o->pos_vbl))
+	    (who == GHCI_WHO_RESTORE ||
+	     ((who & GHCI_WHO_SEQ) != 0u && !o->pos_sent) ||
+	     o->vbl_count != o->pos_vbl))
 		want_pos = true;
 
 	if (want_pos) {
@@ -1025,7 +1027,7 @@ static inline void ghci_out_step(struct ghci_out *o,
 	}
 
 	if (o->pos_inflight && o->pl[GHCI_PL_CURS].st == GHCI_PL_IDLE &&
-	    ghci_out_trust(o, o->pos_epoch, in->faulted)) {
+	    in->slots_free && ghci_out_trust(o, o->pos_epoch, in->faulted)) {
 		if ((int64_t)(in->fence - o->pos_fence) >= 0)
 			ghci_pos_drop(o, act);
 	}
@@ -1731,7 +1733,8 @@ static inline enum ghci_res ghci_slot_step(struct ghci_slot *slot,
 	}
 
 	/* Non-restore slot is cancelled once a restore settles past its epoch. */
-	if (!slot->restore && !o->wedged && o->settled_epoch > slot->epoch) {
+	if (!slot->restore && !o->wedged && !o->in_reset &&
+	    o->life == GHCI_LIFE_RUN && o->settled_epoch > slot->epoch) {
 		slot->st = GHCI_SLOT_DONE;
 		slot->res = GHCI_RES_CANCELLED;
 		slot->deadline = 0u;

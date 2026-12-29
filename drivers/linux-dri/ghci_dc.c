@@ -255,7 +255,14 @@ static void ghci_dc_resched_watch(struct ghci_dc *dc, u64 deadline,
 	if (delay_j == 0)
 		delay_j = 1;
 
-	mod_delayed_work(system_wq, &dc->watch, delay_j);
+	/*
+	 * Use schedule_delayed_work for the 1 s periodic stall fallback so
+	 * frequent VSYNC interrupts do not keep pushing it forward.
+	 */
+	if (deadline == 0u)
+		schedule_delayed_work(&dc->watch, delay_j);
+	else
+		mod_delayed_work(system_wq, &dc->watch, delay_j);
 }
 
 /*
@@ -974,7 +981,7 @@ enum ghci_res ghci_dc_ctrl_run(struct ghci_dc *dc, u32 slot_idx,
 	room_limit = (slot_idx == GHCI_SLOT_RESTORE) ?
 		     GHCI_RESTORE_ROOM_WAIT_NS : GHCI_CTRL_ROOM_WAIT_NS;
 
-	/* Phase 1: wait for slot/gate availability and DSQ room, then emit. */
+	/* Stage 1: wait for slot/gate availability and DSQ room, then emit. */
 	for (;;) {
 		enum ghci_res may;
 		unsigned long dsq_flags;
@@ -1096,7 +1103,7 @@ enum ghci_res ghci_dc_ctrl_run(struct ghci_dc *dc, u32 slot_idx,
 		break;
 	}
 
-	/* Phase 2: wait for completion, cancellation, or timeout/give-up. */
+	/* Stage 2: wait for completion, cancellation, or timeout/give-up. */
 	memset(&restore_stall, 0, sizeof(restore_stall));
 	for (;;) {
 		enum ghci_res res;
