@@ -77,7 +77,10 @@ module atg_blt_acc #(
 	reg [7:0] mul_pipe;
 	(* keep = "true", equivalent_register_removal = "no" *) reg [3:0] add_hi_q;
 	reg c16_q;
-	reg [15:0] d_hi_q;
+	localparam integer HI_W  = W - 16;
+	localparam integer HI_N  = (HI_W + 3) / 4;
+	localparam integer TOP_W = W - 28;
+	reg [HI_W-1:0] d_hi_q;
 	reg [6:0] mul_en_d;
 	reg idle_q;
 	assign idle = idle_q;
@@ -87,7 +90,8 @@ module atg_blt_acc #(
 
 	reg [6:0] c_q;
 
-	wire [3:0] sum_n [0:7];
+	wire [3:0] sum_n [0:6];
+	wire [TOP_W-1:0] sum_n7;
 	wire [7:0] c_w;
 	genvar gn;
 	generate
@@ -101,27 +105,40 @@ module atg_blt_acc #(
 				assign en_m = mul_en_d[gn-1];
 				assign ci_w = c_q[gn-1];
 			end
-			wire [3:0] op_b = {4{en_m}} & ms_pipe[gn][gn*4 +: 4];
 			if (gn == 7) begin : g_nib7_fast
+				wire [TOP_W-1:0] op_b7 = {TOP_W{en_m}} & ms_pipe[7][W-1:28];
 				wire [1:0] s7_lo, s7_hi0, s7_hi1;
-				wire c7_lo, c7_hi0, c7_hi1;
-				am_add #(.W(2)) u_add_n7_lo  (.a(r_q[29:28]), .b(op_b[1:0]), .ci(ci_w), .s(s7_lo),  .co(c7_lo));
-				am_add #(.W(2)) u_add_n7_hi0 (.a(r_q[31:30]), .b(op_b[3:2]), .ci(1'b0), .s(s7_hi0), .co(c7_hi0));
-				am_add #(.W(2)) u_add_n7_hi1 (.a(r_q[31:30]), .b(op_b[3:2]), .ci(1'b1), .s(s7_hi1), .co(c7_hi1));
-				assign sum_n[7] = {c7_lo ? s7_hi1 : s7_hi0, s7_lo};
-				assign c_w[7]   = c7_lo ? c7_hi1 : c7_hi0;
+				wire c7_lo, c7_hi0, c7_hi1, c7_31;
+				am_add #(.W(2)) u_add_n7_lo  (.a(r_q[29:28]), .b(op_b7[1:0]), .ci(ci_w), .s(s7_lo),  .co(c7_lo));
+				am_add #(.W(2)) u_add_n7_hi0 (.a(r_q[31:30]), .b(op_b7[3:2]), .ci(1'b0), .s(s7_hi0), .co(c7_hi0));
+				am_add #(.W(2)) u_add_n7_hi1 (.a(r_q[31:30]), .b(op_b7[3:2]), .ci(1'b1), .s(s7_hi1), .co(c7_hi1));
+				assign sum_n7[3:0] = {c7_lo ? s7_hi1 : s7_hi0, s7_lo};
+				assign c7_31       = c7_lo ? c7_hi1 : c7_hi0;
+				if (TOP_W > 4) begin : g_nib7_ext
+					localparam integer EXT_W = TOP_W - 4;
+					wire [EXT_W-1:0] ext_s0, ext_s1;
+					wire ext_co0, ext_co1;
+					am_add #(.W(EXT_W)) u_add_n7_e0 (.a(r_q[W-1:32]), .b(op_b7[TOP_W-1:4]), .ci(1'b0), .s(ext_s0), .co(ext_co0));
+					am_add #(.W(EXT_W)) u_add_n7_e1 (.a(r_q[W-1:32]), .b(op_b7[TOP_W-1:4]), .ci(1'b1), .s(ext_s1), .co(ext_co1));
+					assign sum_n7[TOP_W-1:4] = c7_31 ? ext_s1 : ext_s0;
+					assign c_w[7]            = c7_31 ? ext_co1 : ext_co0;
+				end else begin : g_nib7_32
+					assign c_w[7] = c7_31;
+				end
 			end else begin : g_nib_4
+				wire [3:0] op_b = {4{en_m}} & ms_pipe[gn][gn*4 +: 4];
 				am_add #(.W(4)) u_add_n (.a(r_q[gn*4 +: 4]), .b(op_b), .ci(ci_w), .s(sum_n[gn]), .co(c_w[gn]));
 			end
 		end
 	endgenerate
 
-	/* Dedicated 16-bit carry-select adders: 4+3+3+3+3 for lo16 (<= 11 cmos3) and 4+4+4+4 for hi16. */
+	/* Dedicated carry-select adders: 4+3+3+3+3 for lo16 (<= 11 cmos3) and 4b chunks for hi. */
 	wire [3:0]  cs_lo0_s;
 	wire        cs_lo0_co;
 	wire [2:0]  cs_lo_s0 [1:4], cs_lo_s1 [1:4];
 	wire [4:1]  cs_lo_co0, cs_lo_co1, cs_lo_p, cs_lo_c;
-	wire [3:0]  cs_hi_s0 [0:3], cs_hi_s1 [0:3], cs_hi_co0, cs_hi_co1, cs_hi_p, cs_hi_c;
+	wire [3:0]  cs_hi_s0 [0:HI_N-1], cs_hi_s1 [0:HI_N-1];
+	wire [HI_N-1:0] cs_hi_co0, cs_hi_co1, cs_hi_p, cs_hi_c;
 	am_add #(.W(4)) u_lo0 (.a(r_q[3:0]), .b(d[3:0]), .ci(1'b0), .s(cs_lo0_s), .co(cs_lo0_co));
 	genvar ga;
 	generate
@@ -132,18 +149,22 @@ module atg_blt_acc #(
 			am_add #(.W(3)) u_lo3_0 (.a(al3), .b(bl3), .ci(1'b0), .s(cs_lo_s0[ga]), .co(cs_lo_co0[ga]));
 			am_add #(.W(3)) u_lo3_1 (.a(al3), .b(bl3), .ci(1'b1), .s(cs_lo_s1[ga]), .co(cs_lo_co1[ga]));
 		end
-		for (ga = 0; ga < 4; ga = ga + 1) begin : g_cs4
-			wire [3:0] ah4 = r_q[16 + ga*4 +: 4];
-			wire [3:0] bh4 = d_hi_q[ga*4 +: 4];
-			assign cs_hi_p[ga] = &(ah4 ^ bh4);
+		for (ga = 0; ga < HI_N; ga = ga + 1) begin : g_cs4
+			localparam integer GW = ((ga * 4 + 4) <= HI_W) ? 4 : (HI_W - ga * 4);
+			wire [GW-1:0] ah_g = r_q[16 + ga*4 +: GW];
+			wire [GW-1:0] bh_g = d_hi_q[ga*4 +: GW];
+			wire [GW-1:0] hs0, hs1;
+			assign cs_hi_p[ga] = &(ah_g ^ bh_g);
 			if (ga == 0) begin : g_hi0
-				am_add #(.W(4)) u_hi0 (.a(ah4), .b(bh4), .ci(c16_q), .s(cs_hi_s0[0]), .co(cs_hi_co0[0]));
-				assign cs_hi_s1[0] = cs_hi_s0[0];
+				am_add #(.W(GW)) u_hi0 (.a(ah_g), .b(bh_g), .ci(c16_q), .s(hs0), .co(cs_hi_co0[0]));
+				assign hs1 = hs0;
 				assign cs_hi_co1[0] = cs_hi_co0[0];
 			end else begin : g_hin
-				am_add #(.W(4)) u_hi0 (.a(ah4), .b(bh4), .ci(1'b0), .s(cs_hi_s0[ga]), .co(cs_hi_co0[ga]));
-				am_add #(.W(4)) u_hi1 (.a(ah4), .b(bh4), .ci(1'b1), .s(cs_hi_s1[ga]), .co(cs_hi_co1[ga]));
+				am_add #(.W(GW)) u_hi0 (.a(ah_g), .b(bh_g), .ci(1'b0), .s(hs0), .co(cs_hi_co0[ga]));
+				am_add #(.W(GW)) u_hi1 (.a(ah_g), .b(bh_g), .ci(1'b1), .s(hs1), .co(cs_hi_co1[ga]));
 			end
+			assign cs_hi_s0[ga] = {{(4-GW){1'b0}}, hs0};
+			assign cs_hi_s1[ga] = {{(4-GW){1'b0}}, hs1};
 		end
 	endgenerate
 	assign cs_lo_c[1] = cs_lo0_co;
@@ -160,16 +181,30 @@ module atg_blt_acc #(
 		cs_lo0_s
 	};
 
-	assign cs_hi_c[0] = c16_q;
-	assign cs_hi_c[1] = cs_hi_co0[0];
-	assign cs_hi_c[2] = cs_hi_co0[1] | (cs_hi_p[1] & cs_hi_co0[0]);
-	assign cs_hi_c[3] = cs_hi_co0[2] | (cs_hi_p[2] & cs_hi_co0[1]) | (cs_hi_p[2] & cs_hi_p[1] & cs_hi_co0[0]);
-	wire [15:0] add_sum_hi = {
-		cs_hi_c[3] ? cs_hi_s1[3] : cs_hi_s0[3],
-		cs_hi_c[2] ? cs_hi_s1[2] : cs_hi_s0[2],
-		cs_hi_c[1] ? cs_hi_s1[1] : cs_hi_s0[1],
-		cs_hi_s0[0]
-	};
+	function [HI_N-1:0] fn_cs_hi_c;
+		input [HI_N-1:0] co0_in;
+		input [HI_N-1:0] p_in;
+		input c0_in;
+		integer fk;
+		begin
+			fn_cs_hi_c[0] = c0_in;
+			for (fk = 1; fk < HI_N; fk = fk + 1)
+				fn_cs_hi_c[fk] = co0_in[fk-1] | (p_in[fk-1] & fn_cs_hi_c[fk-1]);
+		end
+	endfunction
+	assign cs_hi_c = fn_cs_hi_c(cs_hi_co0, cs_hi_p, c16_q);
+	wire [HI_N*4-1:0] add_sum_hi_full;
+	genvar gc;
+	generate
+		for (gc = 0; gc < HI_N; gc = gc + 1) begin : g_his
+			if (gc == 0) begin : g_hs0
+				assign add_sum_hi_full[3:0] = cs_hi_s0[0];
+			end else begin : g_hsn
+				assign add_sum_hi_full[gc*4 +: 4] = cs_hi_c[gc] ? cs_hi_s1[gc] : cs_hi_s0[gc];
+			end
+		end
+	endgenerate
+	wire [HI_W-1:0] add_sum_hi = add_sum_hi_full[HI_W-1:0];
 
 	wire mul_last = mul_sr[0];
 	wire idle_next = mul_pipe[7] || add_hi_q[0];
@@ -279,9 +314,9 @@ module atg_blt_acc #(
 
 	always @(posedge clk or negedge rst_s1_q[9]) begin
 		if (!rst_s1_q[9]) begin
-			d_hi_q[15:8] <= 8'd0;
+			d_hi_q[HI_W-1:8] <= {(HI_W-8){1'b0}};
 		end else if (!add_n[5]) begin
-			d_hi_q[15:8] <= d[W-1:24];
+			d_hi_q[HI_W-1:8] <= d[W-1:24];
 		end
 	end
 
@@ -367,7 +402,7 @@ module atg_blt_acc #(
 	wire [7:0] r_q_d0 = go_n[8]  ? b[7:0]    : (!add_n[2] ? add_sum_lo[7:0]  : {sum_n[1], sum_n[0]});
 	wire [7:0] r_q_d1 = go_n[9]  ? b[15:8]   : (!add_n[3] ? add_sum_lo[15:8] : {sum_n[3], sum_n[2]});
 	wire [7:0] r_q_d2 = go_n[10] ? b[23:16]  : (add_hi_q[1] ? add_sum_hi[7:0]  : {sum_n[5], sum_n[4]});
-	wire [7:0] r_q_d3 = go_n[11] ? b[W-1:24] : (add_hi_q[2] ? add_sum_hi[15:8] : {sum_n[7], sum_n[6]});
+	wire [W-25:0] r_q_d3 = go_n[11] ? b[W-1:24] : (add_hi_q[2] ? add_sum_hi[HI_W-1:8] : {sum_n7, sum_n[6]});
 
 	always @(posedge clk or negedge rst_s1_q[6]) begin
 		if (!rst_s1_q[6]) r_q[7:0] <= 8'd0;
@@ -395,7 +430,7 @@ module atg_blt_acc #(
 			ms_pipe[kp] <= ms_pipe[kp-1];
 		end
 	end
-	wire unused_ok = &{1'b0, cs_lo_co1, cs_hi_co1, cs_hi_co0[3], add_hi_q[3], c_w[7], go_n[15], rst_s1_q[19], rst_s1_q[15]};
+	wire unused_ok = &{1'b0, cs_lo_co1, cs_hi_co1, cs_hi_co0[HI_N-1], cs_hi_p[HI_N-1], cs_hi_c[0], add_hi_q[3], c_w[7], go_n[15], rst_s1_q[19], rst_s1_q[15]};
 endmodule
 
 `default_nettype wire
