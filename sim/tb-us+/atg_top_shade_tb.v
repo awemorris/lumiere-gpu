@@ -55,7 +55,7 @@ module atg_top_shade_tb;
 	 */
 	reg draw_active = 1'b0;
 	reg rop_has_written = 1'b0;
-	wire rop_mem_wr = kc705.dut.g_rop.rop.req_valid && kc705.dut.g_rop.rop.req_ready && kc705.dut.g_rop.rop.req_write;
+	wire rop_mem_wr = kc705.dut.fpc.g_rop.rop.req_valid && kc705.dut.fpc.g_rop.rop.req_ready && kc705.dut.fpc.g_rop.rop.req_write;
 
 	always @(posedge clk) begin
 		if (!rst_n) begin

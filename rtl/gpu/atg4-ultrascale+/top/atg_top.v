@@ -1989,28 +1989,8 @@ module atg_top #(
 	wire [5:0] vl_reg;
 	wire [4:0] vl_lane;
 	wire [31:0] vl_data, vl_mask;
-	/* VF → RX (a primitive waits until SU 0's vertex warp of its PT block has
-	 * ended: pt_done, atg_su_pt). */
-	wire vf_prim_valid, vf_prim_ready, vf_prim_last;
-	wire [25:0] vf_prim_vtx;
-	wire [31:0] vf_prim_id;
-	wire [2:0] vf_prim_free;
-	wire prim_valid, prim_ready, prim_last, rx_prim_ready;
-	wire [7:0] pt_done;
-	reg [7:0] pt_done_r;
-	always @(posedge clk or negedge core_rst_n) begin
-		if (!core_rst_n)
-			pt_done_r <= 8'd0;
-		else if (sess_abort)
-			pt_done_r <= 8'd0;
-		else
-			pt_done_r <= pt_done;
-	end
-	wire [25:0] prim_vtx;
-	wire [31:0] prim_id;
-	wire prim_ok = pt_done_r[prim_vtx[7:5]];
-	wire [2:0] prim_free;
 	/* RX ↔ SU 0. */
+	wire [7:0] pt_done;
 	wire pt_rd, pt_free;
 	wire [7:0] pt_idx, pt_free_idx;
 	wire [6:0] pt_word;
@@ -2021,27 +2001,10 @@ module atg_top #(
 	wire [31:0] fl_data, fl_pw_data, fl_mask;
 	wire [11:0] fl_pw_addr;
 	wire [95:0] fl_info;
-	/* Early Fragment Tests handshake: RX ↔ ROP (PSO.dw15[20]) */
-	wire eds_req_valid, eds_req_ready, eds_req_front, eds_rsp_valid;
-	wire [31:0] eds_req_xy;
-	wire [15:0] eds_req_smask, eds_rsp_smask;
-	wire [511:0] eds_req_sdepth;
-	wire [11:0] eds_req_layer;
 	/* Mesh Stream: SU 0 → RX */
 	wire su_mesh_valid, su_mesh_ready, su_mesh_last;
 	wire [701:0] su_mesh_tri;
 	wire [15:0] su_mesh_id;
-	/* RX → ROP. */
-	wire rx_dx_valid, rx_dx_ready, rx_dx_last;
-	wire [15:0] rx_dx_seq;
-	wire [31:0] rx_dx_xy;
-	wire [3:0] rx_dx_mask;
-	wire [127:0] rx_dx_depth;
-	wire dx_valid, dx_ready, dx_last, ord_valid;
-	wire [15:0] dx_seq, ord_seq;
-	wire [31:0] dx_xy;
-	wire [3:0] dx_mask;
-	wire [127:0] dx_depth;
 	/* SU 0 ↔ TU. */
 	wire su_tx_valid, su_tx_ready, su_tx_last;
 	wire [7:0] su_tx_op;
@@ -2108,20 +2071,6 @@ module atg_top #(
 `else
 		if (USE_NOC_FABRIC != 0) begin : g_noc_inter_rep
 `endif
-			atg_ex_rt_skid #(.WIDTH(62), .SL_S(7)) u_prim_rep (
-				.clk(clk), .rst_n(core_rst_n), .flush(sess_abort),
-				.in_valid(vf_prim_valid), .in_ready(vf_prim_ready),
-				.in_data({vf_prim_id, vf_prim_vtx, vf_prim_free, vf_prim_last}),
-				.out_valid(prim_valid), .out_ready(prim_ready),
-				.out_data({prim_id, prim_vtx, prim_free, prim_last})
-			);
-			atg_ex_rt_skid #(.WIDTH(181), .SL_S(7)) u_dx_rep (
-				.clk(clk), .rst_n(core_rst_n), .flush(sess_abort),
-				.in_valid(rx_dx_valid), .in_ready(rx_dx_ready),
-				.in_data({rx_dx_seq, rx_dx_xy, rx_dx_mask, rx_dx_depth, rx_dx_last}),
-				.out_valid(dx_valid), .out_ready(dx_ready),
-				.out_data({dx_seq, dx_xy, dx_mask, dx_depth, dx_last})
-			);
 			if (!USE_STC) begin : g_tx_rep
 				atg_ex_rt_skid #(.WIDTH(715), .SL_S(7)) u_tx_rep (
 					.clk(clk), .rst_n(core_rst_n), .flush(sess_abort),
@@ -2188,19 +2137,6 @@ module atg_top #(
 			assign at_old       = at_old_r;
 			assign at_error     = at_error_r;
 		end else begin : g_noc_inter_direct
-			assign prim_valid    = vf_prim_valid;
-			assign vf_prim_ready = prim_ready;
-			assign prim_vtx      = vf_prim_vtx;
-			assign prim_id       = vf_prim_id;
-			assign prim_free     = vf_prim_free;
-			assign prim_last     = vf_prim_last;
-			assign dx_valid      = rx_dx_valid;
-			assign rx_dx_ready   = dx_ready;
-			assign dx_seq        = rx_dx_seq;
-			assign dx_xy         = rx_dx_xy;
-			assign dx_mask       = rx_dx_mask;
-			assign dx_depth      = rx_dx_depth;
-			assign dx_last       = rx_dx_last;
 			if (!USE_STC) begin : g_tx_direct
 				assign tx_valid      = su_tx_valid;
 				assign su_tx_ready   = tx_ready;
@@ -2279,143 +2215,132 @@ module atg_top #(
 `endif
 	wire unused_su_fsm = &{1'b0, su_fsm_v};
 
+	/* Registers on the paths VF -> RX and RX -> ROP (atg_fpc). */
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	localparam FPC_PATH_REGS = 0;
+`else
+	localparam FPC_PATH_REGS = (USE_NOC_FABRIC != 0) ? 1 : 0;
+`endif
+
 	generate
-	if (HAS_VF != 0) begin : g_vf
-		wire        vf_st_we_u;
-		wire [8:0]  vf_st_idx_u;
-		wire [31:0] vf_st_wdata_u;
-		wire        vf_draw_kick_u;
-		wire        vf_sess_abort_u;
-		wire        vf_rst_n_u;
-		atg_cp_st_pipe #(.IDX_W(9), .CTRL_W(2)) u_vf_st_pipe (
-			.clk(clk), .rst_n(core_rst_n),
-			.in_we(ust_we), .in_idx(ust_idx), .in_wdata(st_wdata), .in_ctrl({sess_abort, draw_kick}),
-			.out_we(vf_st_we_u), .out_idx(vf_st_idx_u), .out_wdata(vf_st_wdata_u), .out_ctrl({vf_sess_abort_u, vf_draw_kick_u}),
-			.out_rst_n(vf_rst_n_u)
-		);
-
-		atg_vf #(.ADDR_W(UNIT_ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT)) vf (
-			.clk(clk), .rst_n(vf_rst_n_u), .sess_abort(vf_sess_abort_u), .st_we(vf_st_we_u), .st_idx(vf_st_idx_u), .st_wdata(vf_st_wdata_u),
-			.draw_kick(vf_draw_kick_u), .busy(vf_busy), .fsm(vf_fsm),
-			.vl_req(vl_req), .vl_gnt(vl_gnt), .vl_ptbase(vl_ptbase), .vl_go(vl_go),
-			.vl_mask(vl_mask), .vl_we(vl_we), .vl_reg(vl_reg), .vl_lane(vl_lane),
-			.vl_data(vl_data),
-			.prim_valid(vf_prim_valid), .prim_ready(vf_prim_ready), .prim_vtx(vf_prim_vtx),
-			.prim_id(vf_prim_id), .prim_free(vf_prim_free), .prim_last(vf_prim_last),
-			.req_valid(u_req_valid[C_VF]), .req_ready(u_req_ready[C_VF]),
-			.req_write(u_req_write[C_VF]), .req_line(u_req_line[C_VF*UNIT_LA_W +: UNIT_LA_W]),
-			.req_be(u_req_be[C_VF*LINE_BYTES +: LINE_BYTES]),
-			.req_wdata(u_req_wdata[C_VF*LINE_BITS +: LINE_BITS]),
-			.req_tag(u_req_tag[C_VF*8 +: 8]),
-			.rsp_valid(u_rsp_valid[C_VF]), .rsp_write(u_rsp_write[C_VF]), .rsp_tag(u_rsp_tag[C_VF*8 +: 8]),
-			.rsp_rdata(u_rsp_rdata[C_VF*LINE_BITS +: LINE_BITS]), .rsp_error(u_rsp_error[C_VF])
-		);
-	end else begin : g_no_vf
-		assign vf_busy = 1'b0;
-		assign vf_fsm = 4'd0;
-		assign vl_req = 1'b0;
-		assign vl_go = 1'b0;
-		assign vl_mask = 32'd0;
-		assign vl_we = 1'b0;
-		assign vl_reg = 6'd0;
-		assign vl_lane = 5'd0;
-		assign vl_data = 32'd0;
-		assign vf_prim_valid = 1'b0;
-		assign vf_prim_vtx = 26'd0;
-		assign vf_prim_id = 32'd0;
-		assign vf_prim_free = 3'd0;
-		assign vf_prim_last = 1'b0;
-		wire unused_vf = &{1'b0, draw_kick, vl_gnt, vl_ptbase, vf_prim_ready};
+	/*
+	 * The fixed pipeline complex: the VF, the RX and the ROP.  The memory
+	 * port of the VF or of the ROP joins its MC client only where the block
+	 * is present: otherwise C_VF or C_ROP is another client's number.
+	 */
+	wire fpc_v_req_valid, fpc_v_req_ready, fpc_v_req_write;
+	wire [UNIT_LA_W-1:0] fpc_v_req_line;
+	wire [LINE_BYTES-1:0] fpc_v_req_be;
+	wire [LINE_BITS-1:0] fpc_v_req_wdata;
+	wire [7:0] fpc_v_req_tag;
+	wire fpc_v_rsp_valid, fpc_v_rsp_write, fpc_v_rsp_error;
+	wire [7:0] fpc_v_rsp_tag;
+	wire [LINE_BITS-1:0] fpc_v_rsp_rdata;
+	wire fpc_r_req_valid, fpc_r_req_ready, fpc_r_req_write;
+	wire [UNIT_LA_W-1:0] fpc_r_req_line;
+	wire [LINE_BYTES-1:0] fpc_r_req_be;
+	wire [LINE_BITS-1:0] fpc_r_req_wdata;
+	wire [7:0] fpc_r_req_tag;
+	wire fpc_r_rsp_valid, fpc_r_rsp_write, fpc_r_rsp_error;
+	wire [7:0] fpc_r_rsp_tag;
+	wire [LINE_BITS-1:0] fpc_r_rsp_rdata;
+	if (HAS_VF != 0) begin : g_fpc_v_amb
+		assign u_req_valid[C_VF] = fpc_v_req_valid;
+		assign u_req_write[C_VF] = fpc_v_req_write;
+		assign u_req_line[C_VF*UNIT_LA_W +: UNIT_LA_W] = fpc_v_req_line;
+		assign u_req_be[C_VF*LINE_BYTES +: LINE_BYTES] = fpc_v_req_be;
+		assign u_req_wdata[C_VF*LINE_BITS +: LINE_BITS] = fpc_v_req_wdata;
+		assign u_req_tag[C_VF*8 +: 8] = fpc_v_req_tag;
+		assign fpc_v_req_ready = u_req_ready[C_VF];
+		assign fpc_v_rsp_valid = u_rsp_valid[C_VF];
+		assign fpc_v_rsp_write = u_rsp_write[C_VF];
+		assign fpc_v_rsp_tag = u_rsp_tag[C_VF*8 +: 8];
+		assign fpc_v_rsp_rdata = u_rsp_rdata[C_VF*LINE_BITS +: LINE_BITS];
+		assign fpc_v_rsp_error = u_rsp_error[C_VF];
+	end else begin : g_fpc_no_v_amb
+		assign fpc_v_req_ready = 1'b0;
+		assign fpc_v_rsp_valid = 1'b0;
+		assign fpc_v_rsp_write = 1'b0;
+		assign fpc_v_rsp_tag = 8'd0;
+		assign fpc_v_rsp_rdata = {LINE_BITS{1'b0}};
+		assign fpc_v_rsp_error = 1'b0;
+		wire unused_fpc_v = &{1'b0, fpc_v_req_valid, fpc_v_req_write, fpc_v_req_line,
+			fpc_v_req_be, fpc_v_req_wdata, fpc_v_req_tag};
+	end
+	if (HAS_ROP != 0) begin : g_fpc_r_amb
+		assign u_req_valid[C_ROP] = fpc_r_req_valid;
+		assign u_req_write[C_ROP] = fpc_r_req_write;
+		assign u_req_line[C_ROP*UNIT_LA_W +: UNIT_LA_W] = fpc_r_req_line;
+		assign u_req_be[C_ROP*LINE_BYTES +: LINE_BYTES] = fpc_r_req_be;
+		assign u_req_wdata[C_ROP*LINE_BITS +: LINE_BITS] = fpc_r_req_wdata;
+		assign u_req_tag[C_ROP*8 +: 8] = fpc_r_req_tag;
+		assign fpc_r_req_ready = u_req_ready[C_ROP];
+		assign fpc_r_rsp_valid = u_rsp_valid[C_ROP];
+		assign fpc_r_rsp_write = u_rsp_write[C_ROP];
+		assign fpc_r_rsp_tag = u_rsp_tag[C_ROP*8 +: 8];
+		assign fpc_r_rsp_rdata = u_rsp_rdata[C_ROP*LINE_BITS +: LINE_BITS];
+		assign fpc_r_rsp_error = u_rsp_error[C_ROP];
+	end else begin : g_fpc_no_r_amb
+		assign fpc_r_req_ready = 1'b0;
+		assign fpc_r_rsp_valid = 1'b0;
+		assign fpc_r_rsp_write = 1'b0;
+		assign fpc_r_rsp_tag = 8'd0;
+		assign fpc_r_rsp_rdata = {LINE_BITS{1'b0}};
+		assign fpc_r_rsp_error = 1'b0;
+		wire unused_fpc_r = &{1'b0, fpc_r_req_valid, fpc_r_req_write, fpc_r_req_line,
+			fpc_r_req_be, fpc_r_req_wdata, fpc_r_req_tag};
 	end
 
-	if (HAS_RX != 0) begin : g_rx
-		wire        rx_st_we_u;
-		wire [8:0]  rx_st_idx_u;
-		wire [31:0] rx_st_wdata_u;
-		wire        rx_raw_kick_u;
-		wire        rx_sess_abort_u;
-		wire        rx_rst_n_u;
-		atg_cp_st_pipe #(.IDX_W(9), .CTRL_W(2)) u_rx_st_pipe (
-			.clk(clk), .rst_n(core_rst_n),
-			.in_we(ust_we), .in_idx(ust_idx), .in_wdata(st_wdata), .in_ctrl({sess_abort, raw_kick}),
-			.out_we(rx_st_we_u), .out_idx(rx_st_idx_u), .out_wdata(rx_st_wdata_u), .out_ctrl({rx_sess_abort_u, rx_raw_kick_u}),
-			.out_rst_n(rx_rst_n_u)
-		);
-
-		atg_rx #(
-			.HAS_SU(NSU > 0 ? 1 : 0),
-			.ENABLE_MSAA(RX_ENABLE_MSAA),
-			.MSAA_SAMPLES(RX_MSAA_SAMPLES),
-			.ENABLE_EARLY_Z(RX_ENABLE_EARLY_Z),
-			.COARSE_SCAN(RX_COARSE_SCAN),
-			.ENABLE_CPOLY(RX_ENABLE_CPOLY),
-			.ENABLE_MULTIVIEWPORT(RX_ENABLE_MULTIVIEWPORT),
-			.MAX_VIEWPORTS(MAX_VIEWPORTS),
-			.MAX_FB_LAYERS(MAX_FB_LAYERS),
-			.ENABLE_EARLY_DS(HAS_ROP != 0 ? 1 : 0)
-		) rx (
-			.clk(clk), .rst_n(rx_rst_n_u), .sess_abort(rx_sess_abort_u), .st_we(rx_st_we_u), .st_idx(rx_st_idx_u), .st_wdata(rx_st_wdata_u),
-			.raw_kick(rx_raw_kick_u), .busy(rx_busy), .fsm(rx_fsm),
-			.prim_valid(prim_valid && prim_ok), .prim_ready(rx_prim_ready),
-			.prim_vtx(prim_vtx), .prim_id(prim_id), .prim_free(prim_free), .prim_last(prim_last),
-			.pt_rd(pt_rd), .pt_idx(pt_idx), .pt_word(pt_word), .pt_rdata(pt_rdata),
-			.pt_free(pt_free), .pt_free_idx(pt_free_idx),
-			.fl_req(fl_req), .fl_gnt(fl_gnt), .fl_we(fl_we), .fl_reg(fl_reg), .fl_lane(fl_lane),
-			.fl_data(fl_data), .fl_pw_we(fl_pw_we), .fl_pw_addr(fl_pw_addr),
-			.fl_pw_data(fl_pw_data), .fl_go(fl_go), .fl_mask(fl_mask), .fl_info(fl_info),
-			.eds_req_valid(eds_req_valid), .eds_req_ready(eds_req_ready),
-			.eds_req_xy(eds_req_xy), .eds_req_smask(eds_req_smask),
-			.eds_req_sdepth(eds_req_sdepth), .eds_req_front(eds_req_front),
-			.eds_req_layer(eds_req_layer),
-			.eds_rsp_valid(eds_rsp_valid), .eds_rsp_smask(eds_rsp_smask),
-			.dx_valid(rx_dx_valid), .dx_ready(rx_dx_ready), .dx_seq(rx_dx_seq), .dx_xy(rx_dx_xy),
-			.dx_mask(rx_dx_mask), .dx_depth(rx_dx_depth), .dx_last(rx_dx_last),
-			.ord_valid(ord_valid), .ord_seq(ord_seq),
-			.mesh_valid(su_mesh_valid), .mesh_ready(su_mesh_ready),
-			.mesh_tri(su_mesh_tri), .mesh_last(su_mesh_last), .mesh_id(su_mesh_id)
-		);
-		assign prim_ready = rx_prim_ready && prim_ok;
-	end else begin : g_no_rx
-		assign rx_busy = 1'b0;
-		assign rx_fsm = 4'd0;
-		assign prim_ready = 1'b0;
-		assign rx_prim_ready = 1'b0;
-		assign su_mesh_ready = 1'b0;
-		assign pt_rd = 1'b0;
-		assign pt_idx = 8'd0;
-		assign pt_word = 7'd0;
-		assign pt_free = 1'b0;
-		assign pt_free_idx = 8'd0;
-		assign fl_req = 1'b0;
-		assign fl_we = 1'b0;
-		assign fl_reg = 6'd0;
-		assign fl_lane = 5'd0;
-		assign fl_data = 32'd0;
-		assign fl_pw_we = 1'b0;
-		assign fl_pw_addr = 12'd0;
-		assign fl_pw_data = 32'd0;
-		assign fl_go = 1'b0;
-		assign fl_mask = 32'd0;
-		assign fl_info = 96'd0;
-		assign eds_req_valid = 1'b0;
-		assign eds_req_xy = 32'd0;
-		assign eds_req_smask = 16'd0;
-		assign eds_req_sdepth = 512'd0;
-		assign eds_req_front = 1'b0;
-		assign eds_req_layer = 12'd0;
-		assign rx_dx_valid = 1'b0;
-		assign rx_dx_seq = 16'd0;
-		assign rx_dx_xy = 32'd0;
-		assign rx_dx_mask = 4'd0;
-		assign rx_dx_depth = 128'd0;
-		assign rx_dx_last = 1'b0;
-		assign ord_valid = 1'b0;
-		assign ord_seq = 16'd0;
-		wire unused_rx = &{1'b0, raw_kick, prim_valid, prim_vtx, prim_id, prim_free, prim_last,
-			pt_rdata, fl_gnt, rx_dx_ready, prim_ok, rx_prim_ready,
-			eds_req_ready, eds_rsp_valid, eds_rsp_smask,
-			su_mesh_valid, su_mesh_last, su_mesh_tri, su_mesh_id};
-	end
+	atg_fpc #(
+		.HAS_VF(HAS_VF), .HAS_RX(HAS_RX), .HAS_ROP(HAS_ROP), .HAS_SU(NSU > 0 ? 1 : 0),
+		.ADDR_W(UNIT_ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
+		.PATH_REGS(FPC_PATH_REGS),
+		.RX_ENABLE_MSAA(RX_ENABLE_MSAA),
+		.RX_MSAA_SAMPLES(RX_MSAA_SAMPLES),
+		.RX_ENABLE_EARLY_Z(RX_ENABLE_EARLY_Z),
+		.RX_COARSE_SCAN(RX_COARSE_SCAN),
+		.RX_ENABLE_CPOLY(RX_ENABLE_CPOLY),
+		.RX_ENABLE_MULTIVIEWPORT(RX_ENABLE_MULTIVIEWPORT),
+		.MAX_VIEWPORTS(MAX_VIEWPORTS),
+		.MAX_FB_LAYERS(MAX_FB_LAYERS),
+		.ROP_STENCIL(ROP_STENCIL),
+		.MRT_COUNT((HAS_VF != 0 && HAS_RX != 0 && HAS_ROP != 0) ? MRT_COUNT : 4'd0),
+		.ROP_ENABLE_DEPTH32F(ROP_ENABLE_DEPTH32F),
+		.ROP_ENABLE_DEPTH24_S8(ROP_ENABLE_DEPTH24_S8),
+		.ROP_ENABLE_DEPTH16(ROP_ENABLE_DEPTH16),
+		.HAS_ROP_FBLEND(HAS_ROP_FBLEND),
+		.HAS_ROP_PACK(HAS_ROP_PACK),
+		.HAS_FMT_RGB565(HAS_FMT_RGB565),
+		.ENABLE_DEPTH_BOUNDS(ENABLE_DEPTH_BOUNDS),
+		.HAS_DS_CACHE(HAS_DS_CACHE)
+	) fpc (
+		.clk(clk), .rst_n(core_rst_n), .sess_abort(sess_abort),
+		.st_we(ust_we), .st_idx(ust_idx), .st_wdata(st_wdata),
+		.draw_kick(draw_kick), .raw_kick(raw_kick), .occ_clear(occ_clear), .occ_count(occ_count),
+		.up_busy(vf_busy_r || rx_busy_r || su_busy_r), .flush_hint(cp_rop_wait),
+		.vf_busy(vf_busy), .rx_busy(rx_busy), .rop_busy(rop_busy),
+		.vf_fsm(vf_fsm), .rx_fsm(rx_fsm), .rop_fsm(rop_fsm),
+		.vl_req(vl_req), .vl_gnt(vl_gnt), .vl_ptbase(vl_ptbase), .vl_we(vl_we), .vl_reg(vl_reg),
+		.vl_lane(vl_lane), .vl_data(vl_data), .vl_go(vl_go), .vl_mask(vl_mask),
+		.fl_req(fl_req), .fl_gnt(fl_gnt), .fl_we(fl_we), .fl_reg(fl_reg), .fl_lane(fl_lane),
+		.fl_data(fl_data), .fl_pw_we(fl_pw_we), .fl_pw_addr(fl_pw_addr), .fl_pw_data(fl_pw_data),
+		.fl_go(fl_go), .fl_mask(fl_mask), .fl_info(fl_info),
+		.pt_rd(pt_rd), .pt_idx(pt_idx), .pt_word(pt_word), .pt_rdata(pt_rdata),
+		.pt_free(pt_free), .pt_free_idx(pt_free_idx), .pt_done(pt_done),
+		.ex_valid(ex_valid), .ex_ready(ex_ready), .ex_seq(ex_seq), .ex_xy(ex_xy), .ex_mask(ex_mask),
+		.ex_color(ex_color), .ex_color1(ex_color1), .ex_has_src1(ex_has_src1), .ex_depth(ex_depth),
+		.ex_last(ex_last), .ex_aux(ex_aux), .ex_next(rop_ex_next),
+		.mesh_valid(su_mesh_valid), .mesh_ready(su_mesh_ready), .mesh_tri(su_mesh_tri),
+		.mesh_last(su_mesh_last), .mesh_id(su_mesh_id),
+		.v_req_valid(fpc_v_req_valid), .v_req_ready(fpc_v_req_ready), .v_req_write(fpc_v_req_write),
+		.v_req_line(fpc_v_req_line), .v_req_be(fpc_v_req_be), .v_req_wdata(fpc_v_req_wdata),
+		.v_req_tag(fpc_v_req_tag), .v_rsp_valid(fpc_v_rsp_valid), .v_rsp_write(fpc_v_rsp_write),
+		.v_rsp_tag(fpc_v_rsp_tag), .v_rsp_rdata(fpc_v_rsp_rdata), .v_rsp_error(fpc_v_rsp_error),
+		.r_req_valid(fpc_r_req_valid), .r_req_ready(fpc_r_req_ready), .r_req_write(fpc_r_req_write),
+		.r_req_line(fpc_r_req_line), .r_req_be(fpc_r_req_be), .r_req_wdata(fpc_r_req_wdata),
+		.r_req_tag(fpc_r_req_tag), .r_rsp_valid(fpc_r_rsp_valid), .r_rsp_write(fpc_r_rsp_write),
+		.r_rsp_tag(fpc_r_rsp_tag), .r_rsp_rdata(fpc_r_rsp_rdata), .r_rsp_error(fpc_r_rsp_error)
+	);
 
 	if (!USE_STC && (HAS_TU != 0)) begin : g_tu
 		wire        tu_st_we_u;
@@ -2491,75 +2416,6 @@ module atg_top #(
 		assign tu_tr_last = 1'b0;
 		wire unused_tu = &{1'b0, tx_valid, tx_op, tx_slot, tx_samp_slot, tx_vs, tx_cs, tx_mask, tx_coord, tx_off, tx_tag, tx_last,
 			tu_tr_ready, tu_desc_inval};
-	end
-
-	if (HAS_ROP != 0) begin : g_rop
-		wire        rop_st_we_u;
-		wire [8:0]  rop_st_idx_u;
-		wire [31:0] rop_st_wdata_u;
-		wire        rop_occ_clear_u;
-		wire        rop_sess_abort_u;
-		wire        rop_rst_n_u;
-		atg_cp_st_pipe #(.IDX_W(9), .CTRL_W(2)) u_rop_st_pipe (
-			.clk(clk), .rst_n(core_rst_n),
-			.in_we(ust_we), .in_idx(ust_idx), .in_wdata(st_wdata), .in_ctrl({sess_abort, occ_clear}),
-			.out_we(rop_st_we_u), .out_idx(rop_st_idx_u), .out_wdata(rop_st_wdata_u), .out_ctrl({rop_sess_abort_u, rop_occ_clear_u}),
-			.out_rst_n(rop_rst_n_u)
-		);
-
-		atg_rop #(
-			.ADDR_W(UNIT_ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
-			.STENCIL(ROP_STENCIL),
-			.MRT_COUNT((HAS_VF != 0 && HAS_RX != 0 && HAS_ROP != 0) ? MRT_COUNT : 4'd0),
-			.ENABLE_MSAA(RX_ENABLE_MSAA),
-			.ENABLE_DEPTH32F(ROP_ENABLE_DEPTH32F),
-			.ENABLE_DEPTH24_S8(ROP_ENABLE_DEPTH24_S8),
-			.ENABLE_DEPTH16(ROP_ENABLE_DEPTH16),
-			.ENABLE_FBLEND(HAS_ROP_FBLEND),
-			.ENABLE_PACK(HAS_ROP_PACK),
-			.ENABLE_RGB565(HAS_FMT_RGB565),
-			.MAX_FB_LAYERS(MAX_FB_LAYERS),
-			.ENABLE_DEPTH_BOUNDS(ENABLE_DEPTH_BOUNDS),
-			.ENABLE_EARLY_DS(HAS_RX != 0 ? 1 : 0),
-			.HAS_DS_CACHE(HAS_DS_CACHE)
-		) rop (
-			.clk(clk), .rst_n(rop_rst_n_u), .sess_abort(rop_sess_abort_u),
-			.up_busy(vf_busy_r || rx_busy_r || su_busy_r), .flush_hint(cp_rop_wait),
-			.st_we(rop_st_we_u), .st_idx(rop_st_idx_u), .st_wdata(rop_st_wdata_u),
-			.busy(rop_busy), .fsm(rop_fsm),
-			.ex_valid(ex_valid), .ex_ready(ex_ready), .ex_seq(ex_seq), .ex_xy(ex_xy),
-			.ex_mask(ex_mask), .ex_color(ex_color), .ex_color1(ex_color1), .ex_has_src1(ex_has_src1), .ex_depth(ex_depth), .ex_last(ex_last),
-			.ex_next(rop_ex_next), .ex_aux(ex_aux),
-			.eds_req_valid(eds_req_valid), .eds_req_ready(eds_req_ready),
-			.eds_req_xy(eds_req_xy), .eds_req_smask(eds_req_smask),
-			.eds_req_sdepth(eds_req_sdepth), .eds_req_front(eds_req_front),
-			.eds_req_layer(eds_req_layer),
-			.eds_rsp_valid(eds_rsp_valid), .eds_rsp_smask(eds_rsp_smask),
-			.dx_valid(dx_valid), .dx_ready(dx_ready), .dx_seq(dx_seq), .dx_xy(dx_xy),
-			.dx_mask(dx_mask), .dx_depth(dx_depth), .dx_last(dx_last),
-			.ord_valid(ord_valid), .ord_seq(ord_seq),
-			.occ_count(occ_count), .occ_clear(rop_occ_clear_u),
-			.req_valid(u_req_valid[C_ROP]), .req_ready(u_req_ready[C_ROP]),
-			.req_write(u_req_write[C_ROP]), .req_line(u_req_line[C_ROP*UNIT_LA_W +: UNIT_LA_W]),
-			.req_be(u_req_be[C_ROP*LINE_BYTES +: LINE_BYTES]),
-			.req_wdata(u_req_wdata[C_ROP*LINE_BITS +: LINE_BITS]),
-			.req_tag(u_req_tag[C_ROP*8 +: 8]),
-			.rsp_valid(u_rsp_valid[C_ROP]), .rsp_write(u_rsp_write[C_ROP]), .rsp_tag(u_rsp_tag[C_ROP*8 +: 8]),
-			.rsp_rdata(u_rsp_rdata[C_ROP*LINE_BITS +: LINE_BITS]), .rsp_error(u_rsp_error[C_ROP])
-		);
-	end else begin : g_no_rop
-		assign rop_busy = 1'b0;
-		assign rop_fsm = 4'd0;
-		assign occ_count = 40'd0;
-		assign ex_ready = 1'b0;
-		assign rop_ex_next = 16'd0;
-		assign dx_ready = 1'b0;
-		assign eds_req_ready = 1'b0;
-		assign eds_rsp_valid = 1'b0;
-		assign eds_rsp_smask = 16'd0;
-		wire unused_rop = &{1'b0, ex_valid, ex_seq, ex_xy, ex_mask, ex_color, ex_color1, ex_has_src1, ex_depth, ex_last, ex_aux,
-			dx_valid, dx_seq, dx_xy, dx_mask, dx_depth, dx_last, ord_valid, ord_seq, occ_clear,
-			eds_req_valid, eds_req_xy, eds_req_smask, eds_req_sdepth, eds_req_front, eds_req_layer};
 	end
 
 	wire dc_urgent, dc_panic;
