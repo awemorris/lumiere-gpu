@@ -1997,9 +1997,18 @@ module atg_top #(
 	wire [2:0] vf_prim_free;
 	wire prim_valid, prim_ready, prim_last, rx_prim_ready;
 	wire [7:0] pt_done;
+	reg [7:0] pt_done_r;
+	always @(posedge clk or negedge core_rst_n) begin
+		if (!core_rst_n)
+			pt_done_r <= 8'd0;
+		else if (sess_abort)
+			pt_done_r <= 8'd0;
+		else
+			pt_done_r <= pt_done;
+	end
 	wire [25:0] prim_vtx;
 	wire [31:0] prim_id;
-	wire prim_ok = pt_done[prim_vtx[7:5]];
+	wire prim_ok = pt_done_r[prim_vtx[7:5]];
 	wire [2:0] prim_free;
 	/* RX ↔ SU 0. */
 	wire pt_rd, pt_free;
