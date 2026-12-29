@@ -21,7 +21,8 @@
  * the level in word 0), its tx_op the uop's TEX op bits 6:0 (the operation
  * and its modifiers), tx_off the uop's imm[11:0] (the texel offsets), its
  * mask the EXEC lanes (helper and killed lanes included; a texf without .x
- * sends the live lanes only; a lane that is not sent gets 0), its tag {0,
+ * sends the live lanes only, unless GHCI_MINOR is 0; a lane that is not
+ * sent gets 0), its tag {0,
  * warp, quad number in the warp, rd}, tx_last on the last sent quad of the
  * instruction's last group.  A .c or .3 form's group comes twice
  * (atg_su_opd): the first pass is kept and the second (TEX op bit 7)
@@ -45,7 +46,8 @@ module atg_su_tex #(
 	parameter GRP_W = 2,	/* log2(32/NPHYS): the lane-group number of a warp (0 for NPHYS 32 is given as 1 bit) */
 	parameter SBE_W = 2,	/* log2(SB_ENTRIES); the value of all ones above the entries is "no entry" (an entry index is SBE_W+1 bits) */
 	parameter UOP_W = 113,	/* Width of the decoded instruction (= ATG_UOP_W of include/atg_su_uop.vh) */
-	parameter ENABLE_NON_UNIFORM_TEX_IDX = 0	/* 1: iterate divergent per-lane .idx (tex_slot, samp_slot) per quad */
+	parameter ENABLE_NON_UNIFORM_TEX_IDX = 0,	/* 1: iterate divergent per-lane .idx (tex_slot, samp_slot) per quad */
+	parameter GHCI_MINOR = 1	/* GHCI minor version; 0 has no texf.x (no CAP_LOAD_EXEC) */
 ) (
 input wire clk,
 input wire rst_n,
@@ -142,7 +144,7 @@ wire three = x_uop[ATG_UOP_THREE];	/* a .3 form (atg_su_dec) */
 wire wide = cform || three;	/* two operand passes */
 	wire is_texf = x_uop[ATG_UOP_OP +: 2] == 2'd2;
 wire is_texsz = x_uop[ATG_UOP_OP +: 2] == 2'd3;
-	wire texf_live = is_texf && !x_uop[ATG_UOP_OP + ATG_TEX_FETCHX];	/* texf without .x */
+	wire texf_live = (GHCI_MINOR != 0) && is_texf && !x_uop[ATG_UOP_OP + ATG_TEX_FETCHX];	/* texf without .x */
 wire rmode = x_uop[ATG_UOP_SUB + 4];	/* w1[21] Register mode (.idx) */
 wire rmode_pass = rmode && !is_texsz;
 wire [NPHYS-1:0] exec = x_mask[NPHYS-1:0];
@@ -174,7 +176,8 @@ reg [15:0] rm_xa, rm_xb;
 	/* Helper & killed lane fault suppression (§5.12):
 	 * - Skip any quad with no live (side = EXEC & COV & ~KILL) lanes.
 	 * - A texf without .x takes the side lanes, so its helper/killed lanes never fetch or fault.
-	 * - texf.x, texsz, texl, texb, texg and texqlod keep the EXEC lanes of live quads. */
+	 * - texf.x, texsz, texl, texb, texg and texqlod keep the EXEC lanes of live quads.
+	 * - With GHCI_MINOR 0 there is no texf.x, and texf keeps them too. */
 reg [NQ-1:0] qm;
 reg [QW-1:0] ql;
 	reg [NPHYS-1:0] send_lanes;
