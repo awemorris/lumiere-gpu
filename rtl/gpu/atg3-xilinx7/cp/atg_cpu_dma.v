@@ -594,7 +594,7 @@ wire go_idle_req = go;
 		end
 	end
 
-wire unused_ok = &{1'b0, jl_ext_p[40], rsp_tag[7:2], dma_mem[LINE_SHIFT-1:0], dma_amb[LINE_SHIFT-1:0],
+wire unused_ok = &{1'b0, jl_res[47:LW], rsp_tag[7:2], dma_mem[LINE_SHIFT-1:0], dma_amb[LINE_SHIFT-1:0],
 		ld_paddr[LINE_SHIFT-1:0], ar_co, unused_wnm1_bo};
 endmodule
 
