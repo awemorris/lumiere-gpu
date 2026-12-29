@@ -53,7 +53,7 @@ TEMPLATE_FILE = "config.mk.template"
 CONFIG_FILE = "config.mk"
 PRESET_DIR = "config"
 
-RTL_TREES = ("atg3-ultrascale+", "atg3-asic", "atg3-xilinx7")
+RTL_TREES = ("atg4-ultrascale+", "atg3-asic", "atg3-xilinx7")
 
 SECTIONS = [
     ("platform", "0. Platform & Top Architecture"),

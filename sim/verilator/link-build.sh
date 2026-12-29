@@ -27,7 +27,7 @@ out=${1:-$root/build/verilator-link}
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
 command -v verilator >/dev/null || { echo "verilator: not installed" >&2; exit 1; }
-GPU_RTL_DIR=${GPU_RTL_DIR:-rtl/gpu/atg3-ultrascale+}
+GPU_RTL_DIR=${GPU_RTL_DIR:-rtl/gpu/atg4-ultrascale+}
 case "${GPU_RTL_DIR##*/}" in
 	*asic*) lib_default=$GPU_RTL_DIR/lib/asic ;;
 	*) lib_default=$GPU_RTL_DIR/lib ;;

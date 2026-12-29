@@ -81,6 +81,10 @@ proc vivado_cp_image_dir {root gpu_rtl_dir} {
 	if {![regexp {^(atg[0-9]+)(?:$|-)} $base -> ver]} {
 		error "vivado-build: ERROR: cannot determine GPU firmware version from GPU RTL directory '$gpu_rtl_dir'"
 	}
+	# ATG4 runs the CP firmware of ATG3.
+	if {$ver eq "atg4"} {
+		set ver atg3
+	}
 	return [file join $root fw $ver images]
 }
 
@@ -151,7 +155,7 @@ proc gpu_rtl_files {dir} {
 set is_ku_board [expr {![string match "*7k*" $part] && ![string match "*kc705*" $topdir] && \
 	![string match "*zu*" $part] && ![string match "*zcu106*" $topdir] && \
 	([string match "*ku*" $part] || [string match "*xcku5p*" $topdir])}]
-set default_gpu_rtl_dir [expr {$is_ku_board ? "rtl/gpu/atg3-ultrascale+" : "rtl/gpu/atg3-xilinx7"}]
+set default_gpu_rtl_dir [expr {$is_ku_board ? "rtl/gpu/atg4-ultrascale+" : "rtl/gpu/atg3-xilinx7"}]
 set gpu_rtl_dir [env_or GPU_RTL_DIR $default_gpu_rtl_dir]
 set lib_sub [expr {[string match *asic* [file tail $gpu_rtl_dir]] ? "lib/asic" : "lib"}]
 set default_lib_rtl_dir [file join $gpu_rtl_dir $lib_sub]

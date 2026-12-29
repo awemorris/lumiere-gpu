@@ -57,7 +57,7 @@ Khronos conformance is claimed.
 | :--- | :--- |
 | ASIC RTL | `rtl/gpu/atg3-asic/` |
 | Xilinx 7-Series RTL | `rtl/gpu/atg3-xilinx7/` |
-| UltraScale+ RTL | `rtl/gpu/atg3-ultrascale+/` |
+| UltraScale+ RTL | `rtl/gpu/atg4-ultrascale+/` (ATG4; ATG3 is at the tag `atg3-final`) |
 | Primitive library | `rtl/gpu/atg3-*/lib/` |
 | CP firmware | `fw/atg3/` |
 | API level | Vulkan 1.3 |

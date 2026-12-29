@@ -133,7 +133,7 @@ FAMILY ?= kintex7
 BUILD := build
 OXC := $(BUILD)/openxc7/$(TOP)
 CHIPDB := $(BUILD)/openxc7/chipdb/$(DIE).bin
-GPU_RTL_DIR ?= rtl/gpu/atg3-ultrascale+
+GPU_RTL_DIR ?= rtl/gpu/atg4-ultrascale+
 export GPU_RTL_DIR
 LIB_RTL_DIR ?= $(GPU_RTL_DIR)/lib$(if $(findstring asic,$(notdir $(GPU_RTL_DIR))),/asic)
 export LIB_RTL_DIR
