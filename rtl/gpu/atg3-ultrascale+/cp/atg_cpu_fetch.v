@@ -40,8 +40,9 @@ module atg_cpu_fetch #(
 	output wire [31:0] d_inst,
 	output wire [31:0] d_pc
 );
-	(* extract_enable = "no" *) reg [31:0] pc_f;
-	(* equivalent_register_removal = "no", max_fanout = 8, extract_enable = "no" *) reg [29:0] pc_io;
+	reg        redir_v_r;
+	reg [31:0] redir_pc_r;
+	(* extract_enable = "no" *) reg [31:0] pc_seq;
 	reg        f2_v;
 	reg        r_v;
 	reg [2:0]  cnt;
@@ -54,6 +55,8 @@ module atg_cpu_fetch #(
 	reg [31:0] q_inst0, q_inst1, q_inst2, q_inst3;
 	reg [31:0] q_pc0,   q_pc1,   q_pc2,   q_pc3;
 
+	wire [31:0] pc_f = redir_v_r ? redir_pc_r : pc_seq;
+
 	wire [29:0] pc_f_4_hi;
 	wire        pc_f_co;
 	am_add #(.W(30)) u_pc_add (
@@ -62,11 +65,11 @@ module atg_cpu_fetch #(
 	wire [31:0] pc_f_4 = {pc_f_4_hi, pc_f[1:0]};
 
 	/* Issue a read when cnt + f2_v + r_v <= 3 (all in-flight reads fit in the 4-entry queue). */
-	wire can_fetch = !cnt[2] &&
-		!(cnt[1] && ((cnt[0] && (f2_v || r_v)) || (f2_v && r_v)));
+	wire can_fetch = redir_v_r || (!cnt[2] &&
+		!(cnt[1] && ((cnt[0] && (f2_v || r_v)) || (f2_v && r_v))));
 	(* max_fanout = 8 *) wire i_en_w = fetch_en && can_fetch;
 	assign i_en   = i_en_w;
-	assign i_addr = {pc_io, 2'b00};
+	assign i_addr = {pc_f[31:2], 2'b00};
 
 	/* Decode output: queue head when non-empty, else BRAM output register. */
 	reg [31:0] q_head_inst;
@@ -80,12 +83,12 @@ module atg_cpu_fetch #(
 		endcase
 	end
 
-	assign d_valid = q_vld || r_v;
+	assign d_valid = (q_vld || r_v) && !redir_v_r;
 	assign d_inst  = q_vld ? q_head_inst : i_rdata;
 	assign d_pc    = q_vld ? q_head_pc   : r_pc;
 
-	wire popq = q_vld && d_ready;
-	wire push = r_v && (q_vld || !d_ready);
+	wire popq = q_vld && !redir_v_r && d_ready;
+	wire push = r_v && !redir_v_r && (q_vld || !d_ready);
 
 	reg [2:0] cnt_after_pop;
 	always @(*) begin
@@ -124,34 +127,34 @@ module atg_cpu_fetch #(
 	wire wr_q2 = r_v && (wptr == 2'd2);
 	wire wr_q3 = r_v && (wptr == 2'd3);
 
-	/* Next-state D muxes for pc_f, pc_io, rptr, and wptr. */
-	wire [31:0] pc_f_next  = redir_valid ? redir_pc       : (i_en_w ? pc_f_4    : pc_f);
-	wire [29:0] pc_io_next = redir_valid ? redir_pc[31:2] : (i_en_w ? pc_f_4_hi : pc_io);
-	wire [1:0]  rptr_next  = redir_valid ? 2'd0           : (popq   ? rptr_inc  : rptr);
-	wire [1:0]  wptr_next  = redir_valid ? 2'd0           : (push   ? wptr_inc  : wptr);
+	/* Next-state D muxes for pc_seq, rptr, and wptr. */
+	wire [31:0] pc_seq_next = i_en_w ? pc_f_4 : pc_f;
+	wire [1:0]  rptr_next   = redir_v_r ? 2'd0 : (popq ? rptr_inc : rptr);
+	wire [1:0]  wptr_next   = redir_v_r ? 2'd0 : (push ? wptr_inc : wptr);
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
-			pc_f  <= RESET_PC;
-			pc_io <= RESET_PC[31:2];
-			f2_v  <= 1'b0;
-			r_v   <= 1'b0;
-			cnt   <= 3'd0;
-			q_vld <= 1'b0;
-			rptr  <= 2'd0;
-			wptr  <= 2'd0;
+			redir_v_r  <= 1'b0;
+			redir_pc_r <= 32'd0;
+			pc_seq     <= RESET_PC;
+			f2_v       <= 1'b0;
+			r_v        <= 1'b0;
+			cnt        <= 3'd0;
+			q_vld      <= 1'b0;
+			rptr       <= 2'd0;
+			wptr       <= 2'd0;
 		end else begin
-			pc_f  <= pc_f_next;
-			pc_io <= pc_io_next;
-			rptr  <= rptr_next;
-			wptr  <= wptr_next;
-			if (redir_valid) begin
-				f2_v  <= 1'b0;
+			redir_v_r  <= redir_valid;
+			redir_pc_r <= redir_pc;
+			pc_seq     <= pc_seq_next;
+			rptr       <= rptr_next;
+			wptr       <= wptr_next;
+			f2_v       <= i_en_w;
+			if (redir_v_r) begin
 				r_v   <= 1'b0;
 				cnt   <= 3'd0;
 				q_vld <= 1'b0;
 			end else begin
-				f2_v  <= i_en_w;
 				r_v   <= f2_v;
 				cnt   <= cnt_next;
 				q_vld <= (cnt_next != 3'd0);
