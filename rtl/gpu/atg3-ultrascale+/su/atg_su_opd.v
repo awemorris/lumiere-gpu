@@ -630,21 +630,26 @@ module atg_su_opd #(
 	wire a_cl_hi_co_unused;
 	am_add #(.W(4)) u_acl_hi (.a(a_cl_hi0), .b(4'd1), .ci(1'b0), .s(a_cl_hi1), .co(a_cl_hi_co_unused));
 	wire [NPHYS-1:0] a_cl_co_unused;
-	wire [NPHYS*6-1:0] a_cl_s_all;
-	reg [5:0] a_wg_x_eff_r, a_wg_y_eff_r;
+	/*
+	 * A workgroup is at most min(256, 32 x NWARPS) threads, so the linear local
+	 * index and an axis size the divider must tell apart need LID_W bits.
+	 */
+	localparam LID_W = (NWARPS <= 2) ? 6 : (NWARPS <= 4) ? 7 : 8;
+	wire [NPHYS*LID_W-1:0] a_cl_s_all;
+	reg [LID_W-1:0] a_wg_x_eff_r, a_wg_y_eff_r;
 `ifndef SYNTH_KINTEX_ULTRASCALE
 	reg [7:0] a_wg_y_full_r;
 `endif
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
-			a_wg_x_eff_r <= 6'd0;
-			a_wg_y_eff_r <= 6'd0;
+			a_wg_x_eff_r <= {LID_W{1'b0}};
+			a_wg_y_eff_r <= {LID_W{1'b0}};
 `ifndef SYNTH_KINTEX_ULTRASCALE
 			a_wg_y_full_r <= 8'd0;
 `endif
 		end else if (a_pre_en_0) begin
-			a_wg_x_eff_r <= (|q_ext[7:6])   ? 6'd0 : q_ext[5:0];
-			a_wg_y_eff_r <= (|q_ext[15:14]) ? 6'd0 : q_ext[13:8];
+			a_wg_x_eff_r <= (|(q_ext[7:0] >> LID_W))  ? {LID_W{1'b0}} : q_ext[0 +: LID_W];
+			a_wg_y_eff_r <= (|(q_ext[15:8] >> LID_W)) ? {LID_W{1'b0}} : q_ext[8 +: LID_W];
 `ifndef SYNTH_KINTEX_ULTRASCALE
 			a_wg_y_full_r <= q_ext[15:8];
 `endif
@@ -724,7 +729,7 @@ module atg_su_opd #(
 					a_cl_l <= a_cl_s;
 			end
 			assign a_cl_r[la*9 +: 9]     = a_cl_l;
-			assign a_cl_s_all[la*6 +: 6] = a_cl_l[5:0];
+			assign a_cl_s_all[la*LID_W +: LID_W] = a_cl_l[LID_W-1:0];
 `ifndef SYNTH_KINTEX_ULTRASCALE
 			reg [7:0] a_lidx_l, a_dm_x_hi_l, a_lidy_l, a_lidz_l;
 			reg       a_wg_z_zero_l, a_wg_y_zero_l;
@@ -761,33 +766,40 @@ module atg_su_opd #(
 	endgenerate
 
 `ifdef SYNTH_KINTEX_ULTRASCALE
-	/* Shared TDP BRAM ROM (4096x12b, DOA_REG=1) per lane pair for 6-bit local-ID divmod */
+	/*
+	 * Shared TDP BRAM ROM (DOA_REG=1) per lane pair for the local-ID divmod,
+	 * addressed by {divisor, dividend} of LID_W bits each: 4096x12b up to 64
+	 * threads a workgroup.  A divisor of 0 gives quotient 0 and the dividend
+	 * as the remainder, which is also the result for one above the dividend
+	 * (an axis size that does not fit LID_W bits is given as 0).
+	 */
 	generate
 		if (REG_IO != 0) begin : g_dm_rom_all
 			genvar ldp;
 			for (ldp = 0; ldp < NPHYS; ldp = ldp + 2) begin : g_dm_pair
-				(* rom_style = "block" *) reg [11:0] dm_rom [0:4095];
+				(* rom_style = "block" *) reg [2*LID_W-1:0] dm_rom [0:(1<<(2*LID_W))-1];
 				integer dmi, dmd, dmn, dmq, dmr;
 				initial begin
-					for (dmi = 0; dmi < 4096; dmi = dmi + 1) begin
-						dmd = dmi / 64;
-						dmn = dmi % 64;
-						if (dmd == 0 || dmd > 38) begin
-							dm_rom[dmi] = {6'd0, dmn[5:0]};
+					for (dmi = 0; dmi < (1<<(2*LID_W)); dmi = dmi + 1) begin
+						dmd = dmi / (1<<LID_W);
+						dmn = dmi % (1<<LID_W);
+						/* With 6 bits a divisor above 38 is above every dividend that reaches it. */
+						if (dmd == 0 || (LID_W == 6 && dmd > 38)) begin
+							dm_rom[dmi] = {{LID_W{1'b0}}, dmn[LID_W-1:0]};
 						end else if (dmd == 1) begin
-							dm_rom[dmi] = {dmn[5:0], 6'd0};
+							dm_rom[dmi] = {dmn[LID_W-1:0], {LID_W{1'b0}}};
 						end else begin
 							dmq = dmn / dmd;
 							dmr = dmn % dmd;
-							dm_rom[dmi] = {dmq[5:0], dmr[5:0]};
+							dm_rom[dmi] = {dmq[LID_W-1:0], dmr[LID_W-1:0]};
 						end
 					end
 				end
-				reg [11:0] dm_q1_a, dm_q2_a;
-				reg [11:0] dm_q1_b, dm_q2_b;
-				reg [5:0]  lidx_a_r, lidx_b_r;
-				wire [11:0] dm_addr_a = a_wait_s3_r ? {a_wg_y_eff_r, dm_q2_a[11:6]} : {a_wg_x_eff_r, a_cl_s_all[ldp*6 +: 6]};
-				wire [11:0] dm_addr_b = a_wait_s3_r ? {a_wg_y_eff_r, dm_q2_b[11:6]} : {a_wg_x_eff_r, a_cl_s_all[(ldp + 1)*6 +: 6]};
+				reg [2*LID_W-1:0] dm_q1_a, dm_q2_a;
+				reg [2*LID_W-1:0] dm_q1_b, dm_q2_b;
+				reg [LID_W-1:0]   lidx_a_r, lidx_b_r;
+				wire [2*LID_W-1:0] dm_addr_a = a_wait_s3_r ? {a_wg_y_eff_r, dm_q2_a[LID_W +: LID_W]} : {a_wg_x_eff_r, a_cl_s_all[ldp*LID_W +: LID_W]};
+				wire [2*LID_W-1:0] dm_addr_b = a_wait_s3_r ? {a_wg_y_eff_r, dm_q2_b[LID_W +: LID_W]} : {a_wg_x_eff_r, a_cl_s_all[(ldp + 1)*LID_W +: LID_W]};
 				wire dm_re    = a_wait_s1_r || a_wait_s3_r;
 				wire dm_regce = a_wait_s2_r || a_wait_s4_r;
 				always @(posedge clk) begin
@@ -804,19 +816,19 @@ module atg_su_opd #(
 				end
 				always @(posedge clk or posedge rst_p) begin
 					if (rst_p) begin
-						lidx_a_r <= 6'd0;
-						lidx_b_r <= 6'd0;
+						lidx_a_r <= {LID_W{1'b0}};
+						lidx_b_r <= {LID_W{1'b0}};
 					end else if (a_wait_s3_r) begin
-						lidx_a_r <= dm_q2_a[5:0];
-						lidx_b_r <= dm_q2_b[5:0];
+						lidx_a_r <= dm_q2_a[0 +: LID_W];
+						lidx_b_r <= dm_q2_b[0 +: LID_W];
 					end
 				end
-				assign a_lidx_r[ldp*8 +: 8]       = {2'd0, lidx_a_r};
-				assign a_lidy_r[ldp*8 +: 8]       = {2'd0, dm_q2_a[5:0]};
-				assign a_lidz_r[ldp*8 +: 8]       = {2'd0, dm_q2_a[11:6]};
-				assign a_lidx_r[(ldp + 1)*8 +: 8] = {2'd0, lidx_b_r};
-				assign a_lidy_r[(ldp + 1)*8 +: 8] = {2'd0, dm_q2_b[5:0]};
-				assign a_lidz_r[(ldp + 1)*8 +: 8] = {2'd0, dm_q2_b[11:6]};
+				assign a_lidx_r[ldp*8 +: 8]       = {{(8-LID_W){1'b0}}, lidx_a_r};
+				assign a_lidy_r[ldp*8 +: 8]       = {{(8-LID_W){1'b0}}, dm_q2_a[0 +: LID_W]};
+				assign a_lidz_r[ldp*8 +: 8]       = {{(8-LID_W){1'b0}}, dm_q2_a[LID_W +: LID_W]};
+				assign a_lidx_r[(ldp + 1)*8 +: 8] = {{(8-LID_W){1'b0}}, lidx_b_r};
+				assign a_lidy_r[(ldp + 1)*8 +: 8] = {{(8-LID_W){1'b0}}, dm_q2_b[0 +: LID_W]};
+				assign a_lidz_r[(ldp + 1)*8 +: 8] = {{(8-LID_W){1'b0}}, dm_q2_b[LID_W +: LID_W]};
 			end
 		end else begin : g_dm_rom_none
 			assign a_lidx_r = {(NPHYS*8){1'b0}};
