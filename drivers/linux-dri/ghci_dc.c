@@ -1858,6 +1858,14 @@ enum ghci_seq_cmd ghci_dc_seq_run(struct ghci_dc *dc, u32 slot_idx)
 			dcmd.op = GHCI_CMD_DISP_SET;
 			dcmd.flags = GHCI_DISP_SET_FLAG_RESET;
 			res = ghci_dc_seq_ctrl(dc, slot_idx, &dcmd);
+			/*
+			 * Completing the first DISP_SET(RESET=1) hands display
+			 * ownership over from any boot framebuffer; close the
+			 * local BAR window now.
+			 */
+			if (res == GHCI_RES_OK &&
+			    (dc->gdev->boot_caps & GHCI_BOOT_CAP_BOOT_DISP))
+				ghci_hw_close_local_window(dc->gdev);
 			break;
 
 		case GHCI_SEQ_FLIPS:

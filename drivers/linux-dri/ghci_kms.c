@@ -13,6 +13,7 @@
 #include <linux/dma-resv.h>
 #include <linux/i2c.h>
 #include <linux/overflow.h>
+#include <linux/seq_file.h>
 #include <linux/slab.h>
 
 #include <drm/drm_atomic.h>
@@ -1646,4 +1647,193 @@ int ghci_kms_init(struct ghci_device *gdev)
 	}
 
 	return 0;
+}
+
+/* ---- Debugfs ---- */
+
+static const char *ghci_hw_st_name(enum ghci_hw_st st)
+{
+	switch (st) {
+	case GHCI_HW_ON:
+		return "ON";
+	case GHCI_HW_HELD:
+		return "HELD";
+	case GHCI_HW_CLEAR:
+		return "CLEAR";
+	}
+	return "?";
+}
+
+static const char *ghci_life_name(enum ghci_life life)
+{
+	switch (life) {
+	case GHCI_LIFE_RUN:
+		return "RUN";
+	case GHCI_LIFE_SUSPENDED:
+		return "SUSPENDED";
+	case GHCI_LIFE_DEAD:
+		return "DEAD";
+	}
+	return "?";
+}
+
+static const char *ghci_slot_st_name(enum ghci_slot_st st)
+{
+	switch (st) {
+	case GHCI_SLOT_FREE:
+		return "FREE";
+	case GHCI_SLOT_BUSY:
+		return "BUSY";
+	case GHCI_SLOT_DONE:
+		return "DONE";
+	case GHCI_SLOT_TIMEDOUT:
+		return "TIMEDOUT";
+	}
+	return "?";
+}
+
+static const char *ghci_pl_st_name(enum ghci_pl_st st)
+{
+	switch (st) {
+	case GHCI_PL_IDLE:
+		return "IDLE";
+	case GHCI_PL_QUEUED:
+		return "QUEUED";
+	case GHCI_PL_DECODED:
+		return "DECODED";
+	case GHCI_PL_PROBE:
+		return "PROBE";
+	}
+	return "?";
+}
+
+static int ghci_display_debugfs_show(struct seq_file *m, void *unused)
+{
+	struct ghci_device *gdev;
+	int idx;
+	u32 i;
+
+	(void)unused;
+	gdev = m->private;
+	if (!gdev->has_display || !gdev->dcs) {
+		seq_puts(m, "display: none\n");
+		return 0;
+	}
+
+	if (!drm_dev_enter(&gdev->drm, &idx))
+		return -ENODEV;
+
+	for (i = 0; i < gdev->display_count; i++) {
+		struct ghci_dc *dc;
+		struct ghci_dc_stats stats;
+		GhciDisplayState hw_state;
+		enum ghci_hw_st hw;
+		enum ghci_life life;
+		enum ghci_slot_st s0;
+		enum ghci_slot_st s1;
+		enum ghci_pl_st p0;
+		enum ghci_pl_st p1;
+		unsigned long flags;
+		bool wedged;
+		bool dark;
+		bool in_reset;
+		bool programming;
+		bool taken_over;
+		bool want_on;
+		bool connected;
+		bool link_bad;
+		bool edid_stale;
+		bool scdc_on;
+		u32 vbl_count;
+		u64 ev_next;
+		int qret;
+
+		dc = &gdev->dcs[i];
+		spin_lock_irqsave(&dc->lock, flags);
+		hw = dc->o.hw;
+		life = dc->o.life;
+		wedged = dc->o.wedged;
+		dark = dc->o.dark;
+		in_reset = dc->o.in_reset;
+		programming = dc->o.programming;
+		taken_over = dc->o.taken_over;
+		want_on = dc->o.want.on;
+		vbl_count = dc->o.vbl_count;
+		ev_next = dc->ev_next;
+		connected = dc->connected;
+		link_bad = dc->link_bad;
+		edid_stale = dc->edid_stale;
+		scdc_on = dc->scdc_on;
+		s0 = dc->slot[0].st;
+		s1 = dc->slot[1].st;
+		p0 = dc->o.pl[0].st;
+		p1 = dc->o.pl[1].st;
+		stats = dc->stats;
+		spin_unlock_irqrestore(&dc->lock, flags);
+
+		seq_printf(m, "display %u:\n", dc->id);
+		seq_printf(m,
+			   "  state: hw=%s life=%s wedged=%d dark=%d in_reset=%d programming=%d taken_over=%d want_on=%d\n",
+			   ghci_hw_st_name(hw), ghci_life_name(life),
+			   wedged, dark, in_reset, programming,
+			   taken_over, want_on);
+		seq_printf(m,
+			   "  link: connected=%d link_bad=%d edid_stale=%d scdc_on=%d\n",
+			   connected, link_bad, edid_stale, scdc_on);
+		seq_printf(m,
+			   "  vblank: vbl_count=%u ev_next=%llu slots=%s,%s planes=%s,%s\n",
+			   vbl_count, (unsigned long long)ev_next,
+			   ghci_slot_st_name(s0), ghci_slot_st_name(s1),
+			   ghci_pl_st_name(p0), ghci_pl_st_name(p1));
+
+		/* Never issue QUERY_STATE on a wedged or non-running controller. */
+		if (!wedged && life == GHCI_LIFE_RUN) {
+			memset(&hw_state, 0, sizeof(hw_state));
+			qret = ghci_dc_query_state(dc, &hw_state, GHCI_WHY_LOOK);
+			if (qret == 0) {
+				seq_printf(m,
+					   "  hw_state: ok=1 flags=0x%08x frame_count=%u event_status=0x%08x active_mode=%ux%u@%ukHz\n",
+					   hw_state.state_flags,
+					   hw_state.frame_count,
+					   hw_state.event_status,
+					   hw_state.active_mode.hactive,
+					   hw_state.active_mode.vactive,
+					   hw_state.active_mode.pixel_clock_khz);
+			} else {
+				seq_printf(m, "  hw_state: ok=0 err=%d\n", qret);
+			}
+		} else {
+			seq_puts(m, "  hw_state: ok=0 skipped\n");
+		}
+
+		seq_printf(m,
+			   "  stats: flips=%llu refused=%llu reissued=%llu underflows=%llu event_skips=%llu event_errors=%llu hangs=%llu heals=%llu restore_exits=%llu stuck_slots=%u kept_images=%u\n",
+			   (unsigned long long)stats.flips,
+			   (unsigned long long)stats.refused,
+			   (unsigned long long)stats.reissued,
+			   (unsigned long long)stats.underflows,
+			   (unsigned long long)stats.event_skips,
+			   (unsigned long long)stats.event_errors,
+			   (unsigned long long)stats.hangs,
+			   (unsigned long long)stats.heals,
+			   (unsigned long long)stats.restore_exits,
+			   stats.stuck_slots, stats.kept_images);
+	}
+
+	drm_dev_exit(idx);
+	return 0;
+}
+
+DEFINE_SHOW_ATTRIBUTE(ghci_display_debugfs);
+
+void ghci_kms_debugfs_init(struct drm_minor *minor)
+{
+	struct ghci_device *gdev;
+
+	gdev = to_ghci(minor->dev);
+	if (!gdev->has_display || !gdev->dcs)
+		return;
+
+	debugfs_create_file("ghci_display", 0444, minor->debugfs_root,
+			    gdev, &ghci_display_debugfs_fops);
 }

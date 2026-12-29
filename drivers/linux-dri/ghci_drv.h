@@ -89,6 +89,8 @@ struct ghci_bus_ops {
 	int (*reset)(struct ghci_device *gdev);
 	/* The PCI IDs user space is told, zero where the bus has none. */
 	void (*identify)(struct ghci_device *gdev, u32 *vendor, u32 *device);
+	/* Removes conflicting firmware framebuffers; NULL on non-PCI buses. */
+	int (*remove_conflicting_fb)(struct ghci_device *gdev);
 };
 
 struct ghci_hw_fence {
@@ -673,6 +675,7 @@ bool ghci_scdc_setup(struct drm_connector *connector, bool high);
 /* ghci_kms.c */
 int ghci_kms_init(struct ghci_device *gdev);
 void ghci_kms_hpd_work(struct ghci_dc *dc);
+void ghci_kms_debugfs_init(struct drm_minor *minor);
 
 /* ghci_ioctl.c */
 #define GHCI_NUM_IOCTLS		(DRM_GHCI_BO_WAIT + 1)

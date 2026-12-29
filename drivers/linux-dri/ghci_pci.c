@@ -11,6 +11,7 @@
  * it never touches another vendor's 3D controller.
  */
 
+#include <linux/aperture.h>
 #include <linux/module.h>
 #include <linux/pci.h>
 
@@ -35,9 +36,16 @@ static void ghci_pci_identify(struct ghci_device *gdev, u32 *vendor,
 	*device = pdev->device;
 }
 
+static int ghci_pci_remove_conflicting_fb(struct ghci_device *gdev)
+{
+	return aperture_remove_conflicting_pci_devices(to_pci_dev(gdev->dev),
+						       DRM_GHCI_DRIVER_NAME);
+}
+
 static const struct ghci_bus_ops ghci_pci_bus_ops = {
 	.set_master = ghci_pci_set_master,
 	.identify = ghci_pci_identify,
+	.remove_conflicting_fb = ghci_pci_remove_conflicting_fb,
 };
 
 static int ghci_pci_probe(struct pci_dev *pdev, const struct pci_device_id *id)

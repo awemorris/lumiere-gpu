@@ -15,7 +15,11 @@
 #include <linux/version.h>
 
 #include <drm/drm_atomic_helper.h>
+#if __has_include(<drm/drm_client_setup.h>)
+#include <drm/drm_client_setup.h>
+#endif
 #include <drm/drm_drv.h>
+#include <drm/drm_fbdev_ttm.h>
 #include <drm/drm_gem.h>
 #include <drm/drm_gem_shmem_helper.h>
 #include <drm/drm_ioctl.h>
@@ -45,6 +49,7 @@ static void ghci_debugfs_init(struct drm_minor *minor)
 	 * (GHCI_SHIM_CAPS). */
 	debugfs_create_blob("ghci_caps", 0444, minor->debugfs_root,
 			    &gdev->caps_blob);
+	ghci_kms_debugfs_init(minor);
 }
 
 DEFINE_DRM_GEM_FOPS(ghci_fops);
@@ -61,6 +66,7 @@ static const struct drm_driver ghci_drm_driver = {
 	.gem_create_object = ghci_gem_create_object,
 	.dumb_create = ghci_dumb_create,
 	.gem_prime_import_sg_table = drm_gem_shmem_prime_import_sg_table,
+	DRM_FBDEV_TTM_DRIVER_OPS,
 	.debugfs_init = ghci_debugfs_init,
 	.name = DRM_GHCI_DRIVER_NAME,
 	.desc = GHCI_DRIVER_DESC,
@@ -151,6 +157,17 @@ int ghci_device_probe(struct device *dev, void __iomem *mmio, int irq,
 		goto err_sched;
 
 	if (gdev->has_display) {
+		if ((gdev->boot_caps & GHCI_BOOT_CAP_BOOT_DISP) &&
+		    (ghci_read(gdev, GHCI_REG_BOOT_DISP_STATUS) &
+		     GHCI_BOOT_DISP_STATUS_ACTIVE) &&
+		    gdev->bus->remove_conflicting_fb) {
+			ret = gdev->bus->remove_conflicting_fb(gdev);
+			if (ret)
+				drm_warn(&gdev->drm,
+					 "failed to remove conflicting framebuffer (%d)\n",
+					 ret);
+		}
+
 		ret = ghci_kms_init(gdev);
 		if (ret) {
 			drm_warn(&gdev->drm,
@@ -166,6 +183,14 @@ int ghci_device_probe(struct device *dev, void __iomem *mmio, int irq,
 	ret = drm_dev_register(&gdev->drm, 0);
 	if (ret)
 		goto err_disp;
+
+	if (gdev->has_display && gdev->drm.mode_config.funcs) {
+#if __has_include(<drm/drm_client_setup.h>)
+		drm_client_setup(&gdev->drm, NULL);
+#else
+		drm_fbdev_ttm_setup(&gdev->drm, 32);
+#endif
+	}
 
 	return 0;
 
