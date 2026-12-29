@@ -650,6 +650,12 @@ module atg_tu_desc #(
 	wire we_lod_d  = in_tu_a && (s_off[3:0] == GHCI_TEX_LOD);
 	wire we_fmt_d  = in_tu_a && (s_off[3:0] == GHCI_TEX_FORMAT);
 	wire we_row_d  = in_tu_a && (s_off[3:0] == GHCI_TEX_ROW);
+	wire we_bhi_d  = in_tu_a && (s_off[3:0] == GHCI_TEX_BASE_HI);
+
+	reg we_base_mem_q, we_size_mem_q, we_img_mem_q, we_str_mem_q;
+	reg we_samp_mem_q, we_lod_mem_q, we_fmt_mem_q, we_row_mem_q, we_bhi_mem_q;
+	(* extract_reset = "no" *) reg [4:0]  wslot_mem_a0_q, wslot_mem_a1_q;
+	(* extract_reset = "no" *) reg [31:0] wdata_mem_q;
 
 	reg [31:0] clr, set;
 	integer o;
@@ -737,6 +743,9 @@ module atg_tu_desc #(
 			ce_lf      <= 6'd0;
 			b_we_off0_q <= 1'b0; b_we_off1_q <= 1'b0; b_we_off2_q <= 1'b0; b_we_off3_q <= 1'b0;
 			b_we_pl0_q  <= 1'b0; b_we_pl1_q  <= 1'b0; b_we_pl2_q  <= 1'b0; b_we_pl3_q  <= 1'b0;
+			we_base_mem_q <= 1'b0; we_size_mem_q <= 1'b0; we_img_mem_q  <= 1'b0; we_str_mem_q <= 1'b0;
+			we_samp_mem_q <= 1'b0; we_lod_mem_q  <= 1'b0; we_fmt_mem_q  <= 1'b0; we_row_mem_q <= 1'b0;
+			we_bhi_mem_q  <= 1'b0;
 		end else begin
 			acc_clr_q  <= {4{(st == S_LOAD_WAIT)}};
 			done_lo0 <= done_next_w; done_lo1 <= done_next_w;
@@ -752,6 +761,15 @@ module atg_tu_desc #(
 			we_lod_vlo   <= we_lod_d;  we_lod_vhi  <= we_lod_d;
 			we_fmt_vlo   <= we_fmt_d;  we_fmt_vhi  <= we_fmt_d;
 			we_row_vlo   <= we_row_d;  we_row_vhi  <= we_row_d;
+			we_base_mem_q <= we_base_d;
+			we_size_mem_q <= we_size_d;
+			we_img_mem_q  <= we_img_d;
+			we_str_mem_q  <= we_str_d;
+			we_samp_mem_q <= we_samp_d;
+			we_lod_mem_q  <= we_lod_d;
+			we_fmt_mem_q  <= we_fmt_d;
+			we_row_mem_q  <= we_row_d;
+			we_bhi_mem_q  <= we_bhi_d;
 			mark_q_lo <= mark;
 			mark_q_hi <= mark;
 
@@ -902,18 +920,20 @@ module atg_tu_desc #(
 		wslot_fmt_lo  <= wslot_d_b1; wslot_fmt_hi  <= wslot_d_b1;
 		wslot_row_lo  <= wslot_d_b1; wslot_row_hi  <= wslot_d_b1;
 		wslot_v4_lo   <= wslot_d_vlo; wslot_v4_hi  <= wslot_d_vhi;
+		wslot_mem_a0_q <= wslot_d_a0;
+		wslot_mem_a1_q <= wslot_d_a1;
+		wdata_mem_q    <= st_wdata;
 
-		/* Distributed LUTRAM writes for slot words 0-7 */
-		if (we_base_d) base_mem[wslot_d_a0] <= st_wdata;
-		if (we_size_d) size_mem[wslot_d_a0] <= st_wdata;
-		if (we_img_d)  img_mem[wslot_d_a0]  <= st_wdata;
-		if (we_str_d)  str_mem[wslot_d_a0]  <= st_wdata;
-		if (we_samp_d) samp_mem[wslot_d_a0] <= st_wdata;
-		if (we_lod_d)  lod_mem[wslot_d_a0]  <= st_wdata;
-		if (we_fmt_d)  fmt_mem[wslot_d_a1]  <= st_wdata[20:0];
-		if (we_row_d)  row_mem[wslot_d_a1]  <= st_wdata[4:0];
-		if (in_tu_a && (s_off[3:0] == GHCI_TEX_BASE_HI))
-			base_hi_mem[wslot_d_a0] <= st_wdata;
+		/* Distributed LUTRAM writes for slot words 0-7 (1-cycle registered, aligned with *_vld) */
+		if (we_base_mem_q) base_mem[wslot_mem_a0_q]    <= wdata_mem_q;
+		if (we_size_mem_q) size_mem[wslot_mem_a0_q]    <= wdata_mem_q;
+		if (we_img_mem_q)  img_mem[wslot_mem_a0_q]     <= wdata_mem_q;
+		if (we_str_mem_q)  str_mem[wslot_mem_a0_q]     <= wdata_mem_q;
+		if (we_samp_mem_q) samp_mem[wslot_mem_a0_q]    <= wdata_mem_q;
+		if (we_lod_mem_q)  lod_mem[wslot_mem_a0_q]     <= wdata_mem_q;
+		if (we_fmt_mem_q)  fmt_mem[wslot_mem_a1_q]     <= wdata_mem_q[20:0];
+		if (we_row_mem_q)  row_mem[wslot_mem_a1_q]     <= wdata_mem_q[4:0];
+		if (we_bhi_mem_q)  base_hi_mem[wslot_mem_a0_q] <= wdata_mem_q;
 
 		/* 1-cycle delayed read addresses -> 2-cycle total read latency */
 		rd_slot_d1_0         <= rd_slot_bram0;
