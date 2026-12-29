@@ -15,7 +15,9 @@
 `timescale 1ns / 1ps
 `default_nettype none
 
-module atg_rop_ds_cache_tb;
+module atg_rop_ds_cache_tb #(
+	parameter HAS_DS_CACHE = 1
+);
 	`include "atg1_regs.vh"
 
 	localparam [8:0] S_DS_LAYER_STRIDE = 9'h06F;
@@ -30,6 +32,8 @@ module atg_rop_ds_cache_tb;
 	always #5 clk = !clk;
 
 	reg         sess_abort = 1'b0;
+	reg         up_busy = 1'b0;
+	reg         flush_hint = 1'b0;
 	reg         st_we = 1'b0;
 	reg  [8:0]  st_idx = 9'd0;
 	reg  [31:0] st_wdata = 32'd0;
@@ -81,9 +85,11 @@ module atg_rop_ds_cache_tb;
 		.ENABLE_DEPTH32F(1),
 		.ENABLE_DEPTH24_S8(1),
 		.ENABLE_DEPTH16(1),
-		.ENABLE_MSAA(1)
+		.ENABLE_MSAA(1),
+		.HAS_DS_CACHE(HAS_DS_CACHE)
 	) dut (
 		.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort),
+		.up_busy(up_busy), .flush_hint(flush_hint),
 		.st_we(st_we), .st_idx(st_idx), .st_wdata(st_wdata),
 		.q_valid(q_valid), .q_ready(q_ready), .q_xy(q_xy), .q_smask(q_smask),
 		.q_color(q_color), .q_color1(512'd0), .q_sdepth(q_sdepth),
@@ -608,9 +614,166 @@ module atg_rop_ds_cache_tb;
 		check_word(BASE_A + STRIDE + 4, 32'h0040_0000, "S12_discard_ooo");
 		report_scene("S12_discard_ooo", 3);
 
+		lat_min = 4; lat_rand = 4; ooo_en = 1'b0; stall_en = 1'b0;
+
+		/* ------------------------------------------------------------
+		 * S13: Odd-height last row (only row 0 covered -> must read 1 line only)
+		 * ------------------------------------------------------------ */
+		clear_mem(32'h00FF_FFFF);
+		st_put(GHCI_S_DEPTH, DEP_D24_LESS_WR);
+		cap_cnt = 0; c0 = cyc; r0 = cnt_rd_lines; w0 = cnt_wr_lines; err_before = total_err;
+		send_quad(16'd0, 16'd6, 16'h0011, 12'd0, 1'b1, FP_0_50, FP_0_25, FP_0_25, FP_0_25);
+		wait_idle();
+		if ((cnt_rd_lines - r0) != 1) begin
+			$display("FAIL S13_odd_h_last: rd_lines=%0d exp 1", cnt_rd_lines - r0);
+			total_err = total_err + 1;
+		end
+		check_word(BASE_A + 6 * STRIDE + 0, 32'h0080_0000, "S13_odd_h_last");
+		check_word(BASE_A + 6 * STRIDE + 4, 32'h0040_0000, "S13_odd_h_last");
+		check_word(BASE_A + 7 * STRIDE + 0, 32'h00FF_FFFF, "S13_odd_h_last");
+		report_scene("S13_odd_h_last", 1);
+
+		/* ------------------------------------------------------------
+		 * S14: Single-row quad followed by both-row quad in same pair (M1 refill)
+		 * ------------------------------------------------------------ */
+		clear_mem(32'h00FF_FFFF);
+		st_put(GHCI_S_DEPTH, DEP_D24_LESS_WR);
+		cap_cnt = 0; c0 = cyc; r0 = cnt_rd_lines; w0 = cnt_wr_lines; err_before = total_err;
+		up_busy <= 1'b1;
+		send_quad(16'd0, 16'd0, 16'h0011, 12'd0, 1'b1, FP_0_50, FP_0_50, FP_0_50, FP_0_50);
+		send_quad(16'd2, 16'd0, 16'h1111, 12'd0, 1'b1, FP_0_25, FP_0_25, FP_0_75, FP_0_75);
+		up_busy <= 1'b0;
+		wait_idle();
+		if ((HAS_DS_CACHE != 0) && ((cnt_rd_lines - r0) != 2)) begin
+			$display("FAIL S14_half_then_both: rd_lines=%0d exp 2", cnt_rd_lines - r0);
+			total_err = total_err + 1;
+		end
+		check_word(BASE_A + 0,          32'h0080_0000, "S14_half_then_both");
+		check_word(BASE_A + 8,          32'h0040_0000, "S14_half_then_both");
+		check_word(BASE_A + STRIDE + 8, 32'h00BF_FFFF, "S14_half_then_both");
+		report_scene("S14_half_then_both", 2);
+
+		/* ------------------------------------------------------------
+		 * S15: Non-64B-multiple stride (STRIDE=76 bytes)
+		 * ------------------------------------------------------------ */
+		clear_mem(32'h00FF_FFFF);
+		st_put(GHCI_S_DS_STRIDE, 32'd76);
+		st_put(GHCI_S_DEPTH, DEP_D24_LESS_WR);
+		cap_cnt = 0; c0 = cyc; r0 = cnt_rd_lines; w0 = cnt_wr_lines; err_before = total_err;
+		send_quad(16'd0, 16'd0, 16'h1111, 12'd0, 1'b1, FP_0_50, FP_0_50, FP_0_50, FP_0_50);
+		send_quad(16'd2, 16'd0, 16'h1111, 12'd0, 1'b1, FP_0_25, FP_0_25, FP_0_25, FP_0_25);
+		send_quad(16'd14, 16'd0, 16'h1111, 12'd0, 1'b1, FP_0_50, FP_0_25, FP_0_75, FP_0_50);
+		wait_idle();
+		check_word(BASE_A + 0,       32'h0080_0000, "S15_unaligned");
+		check_word(BASE_A + 76 + 8,  32'h0040_0000, "S15_unaligned");
+		check_word(BASE_A + 14 * 4,  32'h0080_0000, "S15_unaligned");
+		check_word(BASE_A + 76 + 56, 32'h00BF_FFFF, "S15_unaligned");
+		st_put(GHCI_S_DS_STRIDE, STRIDE);
+		report_scene("S15_unaligned_str", 3);
+
+		/* ------------------------------------------------------------
+		 * S16: Both rows in the SAME 64B line (STRIDE=16 bytes)
+		 * ------------------------------------------------------------ */
+		clear_mem(32'h00FF_FFFF);
+		st_put(GHCI_S_DS_STRIDE, 32'd16);
+		st_put(GHCI_S_DEPTH, DEP_D24_LESS_WR);
+		cap_cnt = 0; c0 = cyc; r0 = cnt_rd_lines; w0 = cnt_wr_lines; err_before = total_err;
+		send_quad(16'd0, 16'd0, 16'h1111, 12'd0, 1'b1, FP_0_50, FP_0_25, FP_0_75, FP_0_25);
+		wait_idle();
+		if ((HAS_DS_CACHE != 0) && ((cnt_rd_lines - r0) != 1)) begin
+			$display("FAIL S16_same_line: rd_lines=%0d exp 1", cnt_rd_lines - r0);
+			total_err = total_err + 1;
+		end
+		check_word(BASE_A + 0,  32'h0080_0000, "S16_same_line");
+		check_word(BASE_A + 4,  32'h0040_0000, "S16_same_line");
+		check_word(BASE_A + 16, 32'h00BF_FFFF, "S16_same_line");
+		check_word(BASE_A + 20, 32'h0040_0000, "S16_same_line");
+		st_put(GHCI_S_DS_STRIDE, STRIDE);
+		report_scene("S16_same_line", 1);
+
+		/* ------------------------------------------------------------
+		 * S17: >=17 cycle gap between quads (up_busy=1 keeps cache warm)
+		 * ------------------------------------------------------------ */
+		clear_mem(32'h00FF_FFFF);
+		st_put(GHCI_S_DEPTH, DEP_D24_LESS_WR);
+		cap_cnt = 0; c0 = cyc; r0 = cnt_rd_lines; w0 = cnt_wr_lines; err_before = total_err;
+		up_busy <= 1'b1;
+		send_quad(16'd0, 16'd0, 16'h1111, 12'd0, 1'b1, FP_0_50, FP_0_50, FP_0_50, FP_0_50);
+		repeat (30) @(posedge clk);
+		send_quad(16'd2, 16'd0, 16'h1111, 12'd0, 1'b1, FP_0_25, FP_0_25, FP_0_25, FP_0_25);
+		up_busy <= 1'b0;
+		wait_idle();
+		if ((HAS_DS_CACHE != 0) && ((cnt_rd_lines - r0) != 2)) begin
+			$display("FAIL S17_gap_17cyc: rd_lines=%0d exp 2 (premature flush)", cnt_rd_lines - r0);
+			total_err = total_err + 1;
+		end
+		check_word(BASE_A + 0, 32'h0080_0000, "S17_gap_17cyc");
+		check_word(BASE_A + 8, 32'h0040_0000, "S17_gap_17cyc");
+		report_scene("S17_gap_17cyc", 2);
+
+		/* ------------------------------------------------------------
+		 * S18: Quad arrives mid-flush (flush_hint triggers flush, then quad sent)
+		 * ------------------------------------------------------------ */
+		clear_mem(32'h00FF_FFFF);
+		st_put(GHCI_S_DEPTH, DEP_D24_LESS_WR);
+		lat_min = 8; lat_rand = 4;
+		cap_cnt = 0; c0 = cyc; r0 = cnt_rd_lines; w0 = cnt_wr_lines; err_before = total_err;
+		up_busy <= 1'b1;
+		send_quad(16'd0, 16'd0, 16'h1111, 12'd0, 1'b1, FP_0_50, FP_0_50, FP_0_50, FP_0_50);
+		repeat (60) @(posedge clk);
+		flush_hint <= 1'b1;
+		repeat (2) @(posedge clk);
+		flush_hint <= 1'b0;
+		up_busy <= 1'b0;
+		/* Send new quad immediately while flush is active */
+		send_quad(16'd0, 16'd0, 16'h1111, 12'd0, 1'b1, FP_0_25, FP_0_25, FP_0_25, FP_0_25);
+		wait_idle();
+		lat_min = 4; lat_rand = 4;
+		check_word(BASE_A + 0, 32'h0040_0000, "S18_mid_flush");
+		check_word(BASE_A + STRIDE + 4, 32'h0040_0000, "S18_mid_flush");
+		report_scene("S18_mid_flush", 2);
+
+		/* ------------------------------------------------------------
+		 * S19: sess_abort while 2 AMB reads are simultaneously in flight
+		 * ------------------------------------------------------------ */
+		clear_mem(32'h00FF_FFFF);
+		st_put(GHCI_S_DEPTH, DEP_D24_LESS_WR);
+		lat_min = 16; lat_rand = 4; ooo_en = 1'b1;
+		cap_cnt = 0; c0 = cyc; r0 = cnt_rd_lines; w0 = cnt_wr_lines; err_before = total_err;
+		send_quad(16'd0, 16'd0, 16'h1111, 12'd0, 1'b1, FP_0_50, FP_0_50, FP_0_50, FP_0_50);
+		repeat (10) @(posedge clk);
+		sess_abort <= 1'b1;
+		/* Hold sess_abort until busy drops (models atg_cp_ctl behavior) */
+		wait_idle();
+		sess_abort <= 1'b0;
+		lat_min = 4; lat_rand = 4; ooo_en = 1'b0;
+		clear_mem(32'h00FF_FFFF);
+		cap_cnt = 0;
+		send_quad(16'd0, 16'd0, 16'h1111, 12'd0, 1'b1, FP_0_25, FP_0_25, FP_0_25, FP_0_25);
+		wait_idle();
+		check_smask(0, 16'h1111, "S19_abort_2infl");
+		check_word(BASE_A + 0, 32'h0040_0000, "S19_abort_2infl");
+		report_scene("S19_abort_2infl", 2);
+
+		/* ------------------------------------------------------------
+		 * S20: 2 read responses arriving on consecutive cycles (lat_rand=1)
+		 * ------------------------------------------------------------ */
+		clear_mem(32'h00FF_FFFF);
+		st_put(GHCI_S_DEPTH, DEP_D24_LESS_WR);
+		lat_min = 6; lat_rand = 1; ooo_en = 1'b0; stall_en = 1'b0;
+		cap_cnt = 0; c0 = cyc; r0 = cnt_rd_lines; w0 = cnt_wr_lines; err_before = total_err;
+		send_quad(16'd0, 16'd0, 16'h1111, 12'd0, 1'b1, FP_0_50, FP_0_25, FP_0_75, FP_0_25);
+		wait_idle();
+		check_word(BASE_A + 0,          32'h0080_0000, "S20_b2b_rsp");
+		check_word(BASE_A + 4,          32'h0040_0000, "S20_b2b_rsp");
+		check_word(BASE_A + STRIDE + 0, 32'h00BF_FFFF, "S20_b2b_rsp");
+		check_word(BASE_A + STRIDE + 4, 32'h0040_0000, "S20_b2b_rsp");
+		lat_min = 4; lat_rand = 4;
+		report_scene("S20_b2b_rsp", 1);
+
 		if (total_err == 0) begin
-			$display("PASS atg_rop_ds_cache (rd_lines=%0d wr_lines=%0d cyc=%0d)",
-				cnt_rd_lines, cnt_wr_lines, cyc);
+			$display("PASS atg_rop_ds_cache (HAS_DS_CACHE=%0d rd_lines=%0d wr_lines=%0d cyc=%0d)",
+				HAS_DS_CACHE, cnt_rd_lines, cnt_wr_lines, cyc);
 		end else begin
 			$display("FAIL atg_rop_ds_cache: %0d errors", total_err);
 			$fatal(1);

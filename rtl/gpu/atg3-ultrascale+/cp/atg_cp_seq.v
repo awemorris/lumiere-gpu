@@ -101,6 +101,7 @@ module atg_cp_seq #(
 	input wire vsync,
 	input wire l2_flush_done,
 	input wire l2_idle,
+	output reg rop_wait,
 	/* Fences (to atg_cp_fence) */
 	output wire f_valid,
 	input wire f_ready,
@@ -4355,6 +4356,14 @@ module atg_cp_seq #(
 		if (occ_we_b[2]) occ_q[39:28] <= occ_count[39:28];
 	end
 `endif
+
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
+			rop_wait <= 1'b0;
+		else
+			rop_wait <= (((st == Q_BARRIER) || (st == Q_EXEC)) && exec_pre[4]) ||
+				(st_is_pay_r && pay_wait_r[4]);
+	end
 
 	wire unused_p = &{1'b0, p_co, ghci_sub_bo, n_m1_bo, n_m2_bo, is_ghci_hdr, dec_hdr_fault, dec_hdr_absent, dec_hdr_short, dec_fault_r, dec_short_r, dec_absent_r, set_bad, pay_absent, bad_absent_comb, lc_end_co, lc_need_co, pay_chk_p0_r, pay_nz32_r, pay_take, s_wait_in[0], s_wait_in[7], pay_wait, fence_flags[31:3], l2_idle, qc_addr_co, qc_addr_hi_co, qc_k_co, qc_k_cap[9], qca_ce_lo, qca_ce_hi, is_fc_b, p_is0_ce_b[1:0], st_exec_qca_lo, st_exec_qca_hi, disp_exec_nx, pre_busy_2};
 endmodule
