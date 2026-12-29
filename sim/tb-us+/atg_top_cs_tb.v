@@ -54,6 +54,7 @@ module atg_top_cs_harness #(
 	output integer errors
 );
 	`include "ghci_regs.vh"
+	`include "atg1_regs.vh"
 
 	integer seed = SEED;
 
