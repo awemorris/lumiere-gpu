@@ -54,6 +54,10 @@ static void ghci_dc_run_actions(struct ghci_dc *dc, struct ghci_act *act,
 				bool from_push_work, u64 watch_dl,
 				bool watch_active);
 static void ghci_dc_process_impl(struct ghci_dc *dc, bool from_push_work);
+static bool ghci_dc_try_issue_probe(struct ghci_dc *dc, u32 slot_idx);
+static bool ghci_dc_goal_run(struct ghci_dc *dc, u32 slot_idx,
+			     const GhciDisplayModeDesc *active_mode,
+			     bool in_restore, bool owner);
 
 /* ---- Scanout image reference counting ---- */
 
@@ -839,6 +843,99 @@ static void ghci_dc_wait_brief(struct ghci_dc *dc, u32 slot_idx)
 			   msecs_to_jiffies(5));
 }
 
+/*
+ * Attempts to issue an asynchronous QUERY_STATE probe without waiting.
+ * Caller holds ctrl_mutex for GHCI_SLOT_CTRL or reset_lock for GHCI_SLOT_RESTORE.
+ */
+static bool ghci_dc_try_issue_probe(struct ghci_dc *dc, u32 slot_idx)
+{
+	struct ghci_device *gdev;
+	struct ghci_dc_cmd cmd;
+	unsigned long flags;
+	unsigned long dsq_flags;
+	u32 pkt[10 + 6];
+	u32 pkt_dw;
+	u64 epoch;
+	u64 comp_val;
+	u64 watch_dl;
+	bool watch_active;
+	bool has_room;
+	int ret;
+
+	gdev = dc->gdev;
+	if (!dc->page || !READ_ONCE(gdev->running))
+		return false;
+
+	mutex_lock(&gdev->ring_lock);
+	epoch = atomic64_read(&gdev->reset_epoch);
+
+	spin_lock_irqsave(&dc->lock, flags);
+	if (dc->o.probe != GHCI_PROBE_WANTED ||
+	    ghci_slot_may_issue(&dc->slot[slot_idx], &dc->o) != GHCI_RES_OK) {
+		spin_unlock_irqrestore(&dc->lock, flags);
+		mutex_unlock(&gdev->ring_lock);
+		return false;
+	}
+
+	spin_lock_irqsave(&gdev->dsq_use.lock, dsq_flags);
+	has_room = (gdev->dsq_use.epoch != epoch) ||
+		   (gdev->dsq_use.ctrl < GHCI_DSQ_CTRL);
+	spin_unlock_irqrestore(&gdev->dsq_use.lock, dsq_flags);
+
+	if (!has_room) {
+		spin_unlock_irqrestore(&dc->lock, flags);
+		mutex_unlock(&gdev->ring_lock);
+		return false;
+	}
+
+	dc->comp_seq = (dc->comp_seq + 1u) & GHCI_DISP_COMP_VAL_MASK;
+	if (dc->comp_seq == 0u)
+		dc->comp_seq = 1u;
+	comp_val = dc->comp_seq;
+
+	ghci_slot_issue(&dc->slot[slot_idx], GHCI_CMD_DISP_QUERY_STATE,
+			comp_val, gdev->fence_emitted + 1u, epoch, true,
+			&dc->o);
+	spin_unlock_irqrestore(&dc->lock, flags);
+
+	memset(&cmd, 0, sizeof(cmd));
+	cmd.op = GHCI_CMD_DISP_QUERY_STATE;
+	cmd.arg[0] = (u32)sizeof(GhciDisplayState);
+
+	memset(dc->page->payload[slot_idx], 0, sizeof(GhciDisplayState));
+	WRITE_ONCE(dc->page->comp[slot_idx], 0);
+	dma_wmb();
+
+	pkt_dw = ghci_dc_build_ctrl_pkt(dc, slot_idx, &cmd, comp_val, pkt);
+	ret = ghci_dc_emit_locked(dc, pkt, pkt_dw, epoch, NULL);
+	if (ret != 0) {
+		spin_lock_irqsave(&dc->lock, flags);
+		ghci_slot_undo(&dc->slot[slot_idx], &dc->o, ktime_get_ns());
+		watch_dl = ghci_out_deadline(&dc->o, dc->slot, 2u);
+		watch_active = ghci_dc_has_active_wait_locked(dc);
+		spin_unlock_irqrestore(&dc->lock, flags);
+		mutex_unlock(&gdev->ring_lock);
+		ghci_dc_resched_watch(dc, watch_dl, watch_active, false);
+		return false;
+	}
+
+	spin_lock_irqsave(&gdev->dsq_use.lock, dsq_flags);
+	if (gdev->dsq_use.epoch == epoch)
+		gdev->dsq_use.ctrl++;
+	spin_unlock_irqrestore(&gdev->dsq_use.lock, dsq_flags);
+
+	spin_lock_irqsave(&dc->lock, flags);
+	watch_dl = ghci_out_deadline(&dc->o, dc->slot, 2u);
+	watch_active = ghci_dc_has_active_wait_locked(dc);
+	spin_unlock_irqrestore(&dc->lock, flags);
+	mutex_unlock(&gdev->ring_lock);
+
+	if (gdev->polled && slot_idx != GHCI_SLOT_RESTORE)
+		ghci_sched_kick_poll(gdev);
+	ghci_dc_resched_watch(dc, watch_dl, watch_active, false);
+	return true;
+}
+
 /* Executes one synchronous Control command on the given slot. */
 enum ghci_res ghci_dc_ctrl_run(struct ghci_dc *dc, u32 slot_idx,
 			       struct ghci_dc_cmd *cmd)
@@ -1427,18 +1524,14 @@ static bool ghci_dc_restore_wait_fence(struct ghci_dc *dc, u64 target_fence)
  */
 bool ghci_dc_restore_one(struct ghci_dc *dc, bool state_lost)
 {
-	struct ghci_device *gdev;
 	GhciDisplayState state;
 	struct ghci_dc_cmd cmd;
 	struct ghci_act act;
 	enum ghci_res res;
-	enum ghci_goal goal;
 	unsigned long flags;
 	u64 watch_dl;
 	bool watch_active;
 	int pl;
-
-	gdev = dc->gdev;
 
 	spin_lock_irqsave(&dc->lock, flags);
 	if (dc->o.life == GHCI_LIFE_SUSPENDED) {
@@ -1498,29 +1591,101 @@ bool ghci_dc_restore_one(struct ghci_dc *dc, bool state_lost)
 	dc->connected = (state.state_flags & GHCI_DISP_STATE_CONNECTED) != 0u;
 	ghci_out_resolve(&dc->o, &dc->slot[GHCI_SLOT_RESTORE], &state,
 			 GHCI_WHY_BASE, ktime_get_ns(), &act);
-	goal = ghci_out_goal(&dc->o, &state.active_mode, false);
 	watch_dl = ghci_out_deadline(&dc->o, dc->slot, 2u);
 	watch_active = ghci_dc_has_active_wait_locked(dc);
 	spin_unlock_irqrestore(&dc->lock, flags);
 	ghci_dc_run_actions(dc, &act, false, watch_dl, watch_active);
 
-	/* R4: push pending flips when the active mode already matches want. */
-	if (goal == GHCI_GOAL_PUSH) {
-		u64 f_target;
+	/* R4: converge hardware to want using the shared goal runner. */
+	return ghci_dc_goal_run(dc, GHCI_SLOT_RESTORE, &state.active_mode,
+				true, false);
+}
+
+/* Converges one display to want for both post-reset restore and heal_work. */
+static bool ghci_dc_goal_run(struct ghci_dc *dc, u32 slot_idx,
+			     const GhciDisplayModeDesc *active_mode,
+			     bool in_restore, bool owner)
+{
+	struct ghci_device *gdev;
+	enum ghci_goal goal;
+	enum ghci_seq_cmd end;
+	unsigned long flags;
+
+	gdev = dc->gdev;
+
+	spin_lock_irqsave(&dc->lock, flags);
+	goal = ghci_out_goal(&dc->o, active_mode, owner);
+	spin_unlock_irqrestore(&dc->lock, flags);
+
+	switch (goal) {
+	case GHCI_GOAL_NONE:
+		return true;
+
+	case GHCI_GOAL_PUSH: {
 		int ret;
 
-		ret = ghci_dc_push(dc, GHCI_WHO_RESTORE);
+		ret = ghci_dc_push(dc, in_restore ? GHCI_WHO_RESTORE : 0u);
 		if (ret != 0)
 			return false;
 
-		mutex_lock(&gdev->ring_lock);
-		f_target = gdev->fence_emitted;
-		mutex_unlock(&gdev->ring_lock);
+		if (in_restore) {
+			u64 f_target;
 
-		if (!ghci_dc_restore_wait_fence(dc, f_target))
-			return false;
+			mutex_lock(&gdev->ring_lock);
+			f_target = gdev->fence_emitted;
+			mutex_unlock(&gdev->ring_lock);
+
+			if (!ghci_dc_restore_wait_fence(dc, f_target))
+				return false;
+		}
 
 		ghci_dc_mark(dc, GHCI_MARK_ON_OK, 0u);
+		return true;
+	}
+
+	case GHCI_GOAL_DARKEN:
+	case GHCI_GOAL_LINK_BAD:
+		spin_lock_irqsave(&dc->lock, flags);
+		memset(&dc->seq, 0, sizeof(dc->seq));
+		dc->seq.kind = GHCI_SEQ_DARKEN;
+		dc->seq.nested = true;
+		dc->seq.in_restore = in_restore;
+		(void)ghci_seq_start(&dc->seq, &dc->o);
+		spin_unlock_irqrestore(&dc->lock, flags);
+
+		end = ghci_dc_seq_run(dc, slot_idx);
+		if (in_restore && end != GHCI_SEQ_DONE) {
+			if (!ghci_dc_restore_handle_err(dc, dc->seq.gone ?
+							GHCI_RES_GONE :
+							GHCI_RES_OK))
+				return false;
+		}
+
+		if (goal == GHCI_GOAL_LINK_BAD) {
+			ghci_dc_mark(dc, GHCI_MARK_DARK, 0u);
+			spin_lock_irqsave(&dc->lock, flags);
+			dc->link_bad = true;
+			spin_unlock_irqrestore(&dc->lock, flags);
+		}
+		return true;
+
+	case GHCI_GOAL_LIGHT:
+		spin_lock_irqsave(&dc->lock, flags);
+		memset(&dc->seq, 0, sizeof(dc->seq));
+		dc->seq.kind = GHCI_SEQ_LIGHT;
+		dc->seq.nested = true;
+		dc->seq.in_restore = in_restore;
+		(void)ghci_seq_start(&dc->seq, &dc->o);
+		spin_unlock_irqrestore(&dc->lock, flags);
+
+		end = ghci_dc_seq_run(dc, slot_idx);
+		if (in_restore && end != GHCI_SEQ_DONE) {
+			if (!ghci_dc_restore_handle_err(dc, dc->seq.gone ?
+							GHCI_RES_GONE :
+							GHCI_RES_OK))
+				return false;
+		}
+		return true;
 	}
 
 	return true;
@@ -1591,6 +1756,13 @@ static enum ghci_res ghci_dc_seq_do_flips(struct ghci_dc *dc, u32 slot_idx)
 			u32 rptr;
 			u64 fence;
 			bool bad_hw;
+			bool need_probe;
+
+			spin_lock_irqsave(&dc->lock, flags);
+			need_probe = (dc->o.probe == GHCI_PROBE_WANTED);
+			spin_unlock_irqrestore(&dc->lock, flags);
+			if (need_probe)
+				(void)ghci_dc_try_issue_probe(dc, GHCI_SLOT_RESTORE);
 
 			bad_hw = !READ_ONCE(gdev->running) ||
 				 (ghci_read(gdev, GHCI_REG_STATUS) &
@@ -1968,6 +2140,7 @@ static void ghci_dc_watch_fn(struct work_struct *work)
 	u32 status;
 	u32 rptr;
 	bool waiting_decode;
+	bool need_probe;
 	bool faulted;
 	bool watch_active;
 
@@ -1985,6 +2158,18 @@ static void ghci_dc_watch_fn(struct work_struct *work)
 		ghci_sched_queue_fault(gdev);
 
 	ghci_dc_process(dc);
+
+	/* Issue an async QUERY_STATE probe if requested and slot 1 is available. */
+	spin_lock_irqsave(&dc->lock, flags);
+	need_probe = !faulted && dc->o.probe == GHCI_PROBE_WANTED &&
+		     !dc->o.in_reset && !dc->o.wedged &&
+		     dc->o.life == GHCI_LIFE_RUN;
+	spin_unlock_irqrestore(&dc->lock, flags);
+
+	if (need_probe && mutex_trylock(&dc->ctrl_mutex)) {
+		(void)ghci_dc_try_issue_probe(dc, GHCI_SLOT_CTRL);
+		mutex_unlock(&dc->ctrl_mutex);
+	}
 
 	/* Watch for a primary ring stall before decode of queued display work. */
 	spin_lock_irqsave(&dc->lock, flags);
@@ -2018,10 +2203,138 @@ static void ghci_dc_watch_fn(struct work_struct *work)
 	ghci_dc_resched_watch(dc, watch_dl, watch_active, false);
 }
 
-/* Placeholder heal work implemented when full recovery is wired. */
+/* Attempts to recover a wedged or ring-disabled display controller. */
 static void ghci_dc_heal_fn(struct work_struct *work)
 {
-	(void)work;
+	struct ghci_dc *dc;
+	struct ghci_device *gdev;
+	unsigned long flags;
+	enum ghci_res r;
+	u32 attempt;
+
+	dc = container_of(work, struct ghci_dc, heal_work);
+	gdev = dc->gdev;
+
+	if (!READ_ONCE(gdev->has_display))
+		return;
+
+	/* Take programming ownership without blocking; step retries in 1 s if busy. */
+	mutex_lock(&gdev->ring_lock);
+	spin_lock_irqsave(&dc->lock, flags);
+	r = ghci_out_prog_begin(&dc->o, &dc->seq, true);
+	if (r == GHCI_RES_OK)
+		dc->stats.heals++;
+	spin_unlock_irqrestore(&dc->lock, flags);
+	mutex_unlock(&gdev->ring_lock);
+
+	if (r != GHCI_RES_OK)
+		return;
+
+	for (attempt = 0; attempt <= GHCI_SEQ_TRIES; attempt++) {
+		GhciDisplayState state;
+		struct ghci_dc_cmd cmd;
+		struct ghci_act act;
+		enum ghci_res res;
+		u64 watch_dl;
+		bool watch_active;
+		bool need_ring;
+		int pl;
+
+		/* Wait for any active reset to settle before querying. */
+		wait_event_timeout(dc->wq,
+				   !dc->o.in_reset ||
+				   dc->o.life != GHCI_LIFE_RUN,
+				   msecs_to_jiffies(2000));
+
+		spin_lock_irqsave(&dc->lock, flags);
+		if (dc->o.life != GHCI_LIFE_RUN || dc->o.in_reset) {
+			spin_unlock_irqrestore(&dc->lock, flags);
+			break;
+		}
+		spin_unlock_irqrestore(&dc->lock, flags);
+
+		ghci_dc_mark(dc, GHCI_MARK_UNWEDGE, 0u);
+
+		memset(&state, 0, sizeof(state));
+		memset(&cmd, 0, sizeof(cmd));
+		cmd.op = GHCI_CMD_DISP_QUERY_STATE;
+		cmd.arg[0] = (u32)sizeof(state);
+		cmd.payload = &state;
+		cmd.len = (u32)sizeof(state);
+
+		mutex_lock(&dc->ctrl_mutex);
+		res = ghci_dc_ctrl_run(dc, GHCI_SLOT_CTRL, &cmd);
+		mutex_unlock(&dc->ctrl_mutex);
+
+		if (res == GHCI_RES_TIMEOUT) {
+			ghci_dc_mark(dc, GHCI_MARK_WEDGE, 0u);
+			break;
+		}
+		if (res == GHCI_RES_CANCELLED) {
+			if (attempt == GHCI_SEQ_TRIES) {
+				spin_lock_irqsave(&dc->lock, flags);
+				dc->o.heal_at = ktime_get_ns() + GHCI_T_HEAL_LONG;
+				spin_unlock_irqrestore(&dc->lock, flags);
+				break;
+			}
+			continue;
+		}
+		if (res != GHCI_RES_OK)
+			break;
+
+		memset(&act, 0, sizeof(act));
+		spin_lock_irqsave(&dc->lock, flags);
+		dc->connected = (state.state_flags &
+				 GHCI_DISP_STATE_CONNECTED) != 0u;
+		ghci_out_resolve(&dc->o, &dc->slot[GHCI_SLOT_CTRL], &state,
+				 GHCI_WHY_HEAL, ktime_get_ns(), &act);
+		need_ring = dc->o.ring_bad ||
+			    !(state.event_status & GHCI_DISP_EVENT_RING_ENABLED);
+		for (pl = 0; pl < GHCI_PL_NUM; pl++) {
+			if (act.get[pl])
+				ghci_scan_ref_get(act.get[pl]);
+		}
+		watch_dl = ghci_out_deadline(&dc->o, dc->slot, 2u);
+		watch_active = ghci_dc_has_active_wait_locked(dc);
+		spin_unlock_irqrestore(&dc->lock, flags);
+		ghci_dc_run_actions(dc, &act, false, watch_dl, watch_active);
+
+		/* Re-initialize the event ring if hardware disabled it on DMA error. */
+		if (need_ring) {
+			mutex_lock(&dc->ctrl_mutex);
+			res = ghci_dc_event_setup(dc, GHCI_SLOT_CTRL, false);
+			if (res == GHCI_RES_OK)
+				res = ghci_dc_event_setup(dc, GHCI_SLOT_CTRL, true);
+			mutex_unlock(&dc->ctrl_mutex);
+
+			if (res == GHCI_RES_TIMEOUT) {
+				ghci_dc_mark(dc, GHCI_MARK_WEDGE, 0u);
+				break;
+			}
+			if (res == GHCI_RES_CANCELLED) {
+				if (attempt == GHCI_SEQ_TRIES) {
+					spin_lock_irqsave(&dc->lock, flags);
+					dc->o.heal_at = ktime_get_ns() +
+							GHCI_T_HEAL_LONG;
+					spin_unlock_irqrestore(&dc->lock, flags);
+					break;
+				}
+				continue;
+			}
+			if (res != GHCI_RES_OK)
+				break;
+
+			spin_lock_irqsave(&dc->lock, flags);
+			dc->o.ring_bad = false;
+			spin_unlock_irqrestore(&dc->lock, flags);
+		}
+
+		(void)ghci_dc_goal_run(dc, GHCI_SLOT_CTRL, &state.active_mode,
+				       false, true);
+		break;
+	}
+
+	ghci_dc_prog_end(dc);
 }
 
 /* Placeholder HPD work implemented when connector hotplug is wired. */
