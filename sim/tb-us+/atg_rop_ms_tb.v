@@ -54,8 +54,8 @@ module atg_rop_ms_tbc #(
 	reg st_we = 1'b0;
 	reg [8:0] st_idx = 0;
 	reg [31:0] st_wdata = 0;
-	reg ex_valid = 1'b0, ex_last = 1'b1, dx_valid = 1'b0, dx_last = 1'b1;
-	reg [15:0] ex_seq = 0, dx_seq = 0;
+	reg ex_valid = 1'b0, ex_last = 1'b1, dx_valid = 1'b0, dx_last = 1'b1, ord_valid = 1'b0;
+	reg [15:0] ex_seq = 0, dx_seq = 0, ord_seq = 0;
 	reg [31:0] ex_xy = 0, dx_xy = 0;
 	reg [3:0] ex_mask = 0, dx_mask = 0;
 	reg [511:0] ex_color = 0;
@@ -71,7 +71,7 @@ module atg_rop_ms_tbc #(
 
 	atg_rop #(
 		.LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
-		.ENABLE_MSAA(1), .ENABLE_FBLEND(1), .ENABLE_PACK(1)
+		.ENABLE_MSAA(1), .ENABLE_DEPTH32F(1), .ENABLE_FBLEND(1), .ENABLE_PACK(1), .ENABLE_RGB565(1)
 	) dut (
 		.clk(clk), .rst_n(rst_n), .sess_abort(1'b0), .up_busy(1'b0), .flush_hint(1'b0), .st_we(st_we), .st_idx(st_idx), .st_wdata(st_wdata),
 		.busy(busy), .ex_valid(ex_valid), .ex_ready(ex_ready), .ex_seq(ex_seq), .ex_xy(ex_xy),
@@ -79,7 +79,7 @@ module atg_rop_ms_tbc #(
 		.ex_next(ex_next), .ex_aux({12'd0, ex_aux}),
 		.dx_valid(dx_valid), .dx_ready(dx_ready), .dx_seq(dx_seq), .dx_xy(dx_xy),
 		.dx_mask(dx_mask), .dx_depth(dx_depth), .dx_last(dx_last),
-		.ord_valid(1'b0), .ord_seq(16'd0), .occ_count(), .occ_clear(1'b0),
+		.ord_valid(ord_valid), .ord_seq(ord_seq), .occ_count(), .occ_clear(1'b0),
 		.eds_req_valid(1'b0), .eds_req_xy(32'd0), .eds_req_smask(16'd0),
 		.eds_req_sdepth(512'd0), .eds_req_front(1'b1), .eds_req_layer(12'd0),
 		.req_valid(req_valid), .req_ready(req_ready), .req_write(req_write),
@@ -108,12 +108,13 @@ module atg_rop_ms_tbc #(
 		input [8:0] idx;
 		input [31:0] val;
 		begin
+			@(negedge clk);
+			st_we = 1'b1;
+			st_idx = idx;
+			st_wdata = val;
 			@(posedge clk);
-			st_we <= 1'b1;
-			st_idx <= idx;
-			st_wdata <= val;
-			@(posedge clk);
-			st_we <= 1'b0;
+			#1;
+			st_we = 1'b0;
 		end
 	endtask
 
@@ -122,8 +123,8 @@ module atg_rop_ms_tbc #(
 		for (i = 0; i < 8; i = i + 1)
 			errs[i] = 0;
 		@(posedge go);
-		repeat (3) @(posedge clk);
-		rst_n <= 1'b1;
+		repeat (3) @(negedge clk);
+		rst_n = 1'b1;
 		seq = 16'd0;
 		fd = $fopen("sim/vec/rop_ms.txt", "r");
 		if (fd == 0) begin
@@ -161,29 +162,39 @@ module atg_rop_ms_tbc #(
 				code = $fscanf(fd, "%c", tag);	/* newline */
 				for (n = 0; n < nq; n = n + 1) begin
 					code = $fscanf(fd, "Q %h %h %h %h %h %h %h\n", dbg, x, y, m, msv, cv, zv);
+					@(negedge clk);
+					ord_valid = 1'b1;
+					ord_seq = seq;
 					@(posedge clk);
+					#1;
+					ord_valid = 1'b0;
+					@(negedge clk);
 					if (dbg[0]) begin
-						dx_valid <= 1'b1;
-						dx_seq <= seq;
-						dx_xy <= {y[15:0], x[15:0]};
-						dx_mask <= m;
-						dx_depth <= zv;
-						@(posedge clk);
+						dx_valid = 1'b1;
+						dx_seq = seq;
+						dx_xy = {y[15:0], x[15:0]};
+						dx_mask = m;
+						dx_depth = zv;
+						#1;
 						while (!dx_ready)
-							@(posedge clk);
-						dx_valid <= 1'b0;
-					end else begin
-						ex_valid <= 1'b1;
-						ex_seq <= seq;
-						ex_xy <= {y[15:0], x[15:0]};
-						ex_mask <= m;
-						ex_color <= cv;
-						ex_depth <= zv;
-						ex_aux <= {2'd0, 3'b110, msv};
+							@(negedge clk);
 						@(posedge clk);
+						#1;
+						dx_valid = 1'b0;
+					end else begin
+						ex_valid = 1'b1;
+						ex_seq = seq;
+						ex_xy = {y[15:0], x[15:0]};
+						ex_mask = m;
+						ex_color = cv;
+						ex_depth = zv;
+						ex_aux = {2'd0, 3'b110, msv};
+						#1;
 						while (!ex_ready)
-							@(posedge clk);
-						ex_valid <= 1'b0;
+							@(negedge clk);
+						@(posedge clk);
+						#1;
+						ex_valid = 1'b0;
 					end
 					seq = seq + 16'd1;
 				end
