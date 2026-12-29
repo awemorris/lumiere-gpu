@@ -1491,7 +1491,7 @@ module atg_tu_addr #(
 			if (la0bh_ce[5]) r_lam_w[16:9] <= lam_w[16:9];
 
 			if (la0bi_ce[0]) begin
-				r_uv_ge_v      <= !uv_cmp_bo;
+				r_uv_ge_v      <= !uv_cmp_bo || r_is1d;	/* 1D: no dv */
 				r_lam_w_d[8:0] <= r_lam_w[8:0];
 			end
 			if (la0bi_ce[1]) r_lam_w_d[16:9] <= r_lam_w[16:9];

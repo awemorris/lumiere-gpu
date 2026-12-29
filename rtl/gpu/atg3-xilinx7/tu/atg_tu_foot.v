@@ -57,7 +57,7 @@ input wire [2:0] psl,	/* log2 of the texel's bytes */
 input wire [1:0] ra,	/* log2 of a row's texel multiple (TEX_ROW) */
 	input wire row64,	/* ROW_ALIGN_64B */
 	input wire tbuf,	/* TEXEL_BUFFER */
-	input wire is1d,	/* 1D dimension flag */
+	input wire is1d,	/* 1D: the second coordinate and offset are ignored */
 	input wire texf_ext_oob,/* external texf OOB (lod/layer/tbuf count) */
 	input wire [3:0] bw,	/* block width (4 for BC/ETC2, 4..12 ASTC, 2 for YCbCr422) */
 	input wire [3:0] bh,	/* block height */
@@ -295,6 +295,11 @@ wire dv_s_ext = dv[23];
 	am_add #(.W(33)) u_yd (.a({y[31], y}), .b({{9{dv_s_ext}}, dv}), .ci(1'b0), .s(yd),
 		.co(carry_unused[10]));
 
+	/* A 1D image is one texel high and has no v: the row index stays 0
+	 * with no border (clamp to edge) and the v weight is 0. */
+	wire [2:0]  mv_eff   = is1d ? 3'd2 : mv;
+	wire [15:0] fuv_keep = {{8{!is1d}}, 8'hFF};
+
 	/* ========================================================================= */
 	/* Stage 0A -> Stage 0B Pipeline Registers (when LAT >= 2)                   */
 	/* ========================================================================= */
@@ -353,13 +358,13 @@ reg [1:0]  rA_gwi;
 			rA_j1_wj <= j1; rA_j1_c01 <= j1; rA_j1_c11 <= j1;
 			rA_ki <= ki;
 			rA_zd <= zd; rA_xd <= xd; rA_yd <= yd;
-			rA_fuv <= a_fuv; rA_fw <= a_fw;
+			rA_fuv <= a_fuv & fuv_keep; rA_fw <= a_fw;
 			rA_wl_wi0 <= wl; rA_wl_wi1 <= wl; rA_wl_fi <= wl;
 			rA_wl_c00 <= wl; rA_wl_c10 <= wl; rA_wl_c01 <= wl; rA_wl_c11 <= wl;
 			rA_wl_ci <= wl; rA_wl_cj <= wl; rA_wl_misc <= wl;
 			rA_hl_wj0 <= hl; rA_hl_wj1 <= hl; rA_hl_fj <= hl;
 			rA_dl_kw <= dl; rA_dl_kf <= dl;
-			rA_mu_0 <= mu; rA_mu_1 <= mu; rA_mv_0 <= mv; rA_mv_1 <= mv; rA_mw <= mw;
+			rA_mu_0 <= mu; rA_mu_1 <= mu; rA_mv_0 <= mv_eff; rA_mv_1 <= mv_eff; rA_mw <= mw;
 			rA_face_0 <= face; rA_face_1 <= face; rA_face_2 <= face; rA_face_3 <= face; rA_face <= face;
 			rA_stride <= stride; rA_lbase <= lbase; rA_plane <= plane;
 			rA_op <= op; rA_gather <= gather; rA_cube <= cube; rA_is3d <= is3d;
@@ -389,7 +394,7 @@ wire signed [23:0] inB_ki     = (LAT >= 2) ? rA_ki     : ki;
 wire signed [32:0] inB_zd     = (LAT >= 2) ? rA_zd     : zd;
 wire signed [32:0] inB_xd     = (LAT >= 2) ? rA_xd     : xd;
 wire signed [32:0] inB_yd     = (LAT >= 2) ? rA_yd     : yd;
-wire [15:0] inB_fuv           = (LAT >= 2) ? rA_fuv    : s0_fuv;
+wire [15:0] inB_fuv           = (LAT >= 2) ? rA_fuv    : s0_fuv & fuv_keep;
 wire [7:0]  inB_fw            = (LAT >= 2) ? rA_fw     : s0_fw;
 wire [15:0] inB_wl_wi0        = (LAT >= 2) ? rA_wl_wi0 : wl;
 wire [15:0] inB_wl_wi1        = (LAT >= 2) ? rA_wl_wi1 : wl;
@@ -408,8 +413,8 @@ wire [15:0] inB_dl_kw         = (LAT >= 2) ? rA_dl_kw  : dl;
 wire [15:0] inB_dl_kf         = (LAT >= 2) ? rA_dl_kf  : dl;
 wire [2:0]  inB_mu_0          = (LAT >= 2) ? rA_mu_0   : mu;
 wire [2:0]  inB_mu_1          = (LAT >= 2) ? rA_mu_1   : mu;
-wire [2:0]  inB_mv_0          = (LAT >= 2) ? rA_mv_0   : mv;
-wire [2:0]  inB_mv_1          = (LAT >= 2) ? rA_mv_1   : mv;
+wire [2:0]  inB_mv_0          = (LAT >= 2) ? rA_mv_0   : mv_eff;
+wire [2:0]  inB_mv_1          = (LAT >= 2) ? rA_mv_1   : mv_eff;
 wire [2:0]  inB_mw            = (LAT >= 2) ? rA_mw     : mw;
 wire [2:0]  inB_face_0        = (LAT >= 2) ? rA_face_0 : face;
 wire [2:0]  inB_face_1        = (LAT >= 2) ? rA_face_1 : face;

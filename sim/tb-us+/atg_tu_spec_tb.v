@@ -312,8 +312,44 @@ module atg_tu_spec_tb;
 		end
 	endtask
 
+	/* A 1D texture has no second coordinate: v chooses no texel, mixes in
+	 * no border, and its derivatives take no part in the level. */
+	task case_1d_ignores_v;
+		reg [127:0] s;
+		reg [639:0] crd;
+		integer i;
+		begin
+			start_case(16);
+			/* 4 x 1, levels 4 (white), 2 and 1 (black), 64 bytes apart */
+			set_tex(0, mk_tex(8'h20, 16'd4, 16'd1, 16'd1, 8'd0, 16'd0, SWZ_ID));
+			mem[32'h3000 >> LINE_SHIFT] = {{128{1'b0}}, {4{32'hFFFFFFFF}}};
+			/* texl (0.5, 0), bilinear, v beside a transparent border */
+			set_samp(0, mk_samp(1'b1, WRAP_CLAMP, WRAP_BORDER, 1'b0, 8'd0, 8'd0, 8'd0));
+			send(8'h00, 16'd0, 16'd0, quad(32'h3F000000, F_0, F_0, F_0, F_0), 16'd1);
+			drain;
+			expect_rgba("1d bilinear", 4'd1, F_1, F_1, F_1, F_1);
+			/* texl (0.5, 5.0), nearest */
+			set_samp(1, mk_samp(1'b0, WRAP_CLAMP, WRAP_BORDER, 1'b0, 8'd0, 8'd0, 8'd0));
+			send(8'h00, 16'd0, 16'd1, quad(32'h3F000000, 32'h40A00000, F_0, F_0, F_0), 16'd2);
+			drain;
+			expect_rgba("1d nearest", 4'd2, F_1, F_1, F_1, F_1);
+			/* texb: u the same in every lane, v 8 apart between the rows */
+			s = mk_samp(1'b0, WRAP_CLAMP, WRAP_CLAMP, 1'b0, 8'd0, 8'd0, 8'd0);
+			s[95:88] = 8'hF0;	/* max_lod */
+			set_samp(2, s);
+			set_tex(1, mk_tex(8'h20, 16'd4, 16'd1, 16'd1, 8'd0, 16'd0, SWZ_ID) | ({248'd0, 8'd2} << 120));
+			for (i = 0; i < 4; i = i + 1)
+				crd[i * 160 +: 160] = {F_0, F_0, F_0, (i < 2) ? 32'h3F000000 : 32'h41080000, 32'h3F000000};
+			send(8'h01, 16'd1, 16'd2, crd, 16'd3);
+			drain;
+			expect_rgba("1d implicit lod", 4'd3, F_1, F_1, F_1, F_1);
+			expect_fault("1d", 0, 64'd0);
+		end
+	endtask
+
 	initial begin
 		case_border_index;
+		case_1d_ignores_v;
 		if (errs == 0)
 			$display("PASS atg_tu_spec");
 		$finish;
