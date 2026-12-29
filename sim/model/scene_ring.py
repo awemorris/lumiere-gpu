@@ -29,7 +29,8 @@ M32 = 0xFFFFFFFF
 RING_BASE = 0x000F0000
 
 # Operations of the input ring: [29:24] of a header, [7:0] payload words.
-OP_SET_REG, OP_BLT, OP_DRAW, OP_FENCE, OP_WAIT_IDLE, OP_INVALIDATE = 1, 2, 3, 5, 6, 12
+OP_SET_REG, OP_BLT, OP_DRAW, OP_DISPATCH, OP_FENCE, OP_WAIT_IDLE = 1, 2, 3, 4, 5, 6
+OP_LOAD_CONST, OP_LOAD_PROGRAM, OP_INVALIDATE = 7, 8, 12
 
 # STATE words (spec/atg3.md, the STATE map).
 S_BLT = 0x000		# + 0..11 blitter registers
@@ -490,10 +491,96 @@ def convert(path, regs):
     return init, out, waits, rest
 
 
+def convert_cs_segment(name, init, ring):
+    mem = dict(init)
+    out = Out(0x50000)
+    s = {}
+    i = 0
+    while i < len(ring):
+        head = ring[i]
+        op, flags, n = head >> 24 & 0x3F, head >> 8 & 0xFF, head & 0xFF
+        words = ring[i + 1:i + 1 + n]
+        i += 1 + n
+        if op == OP_SET_REG and n % 2 == 0:
+            for k in range(0, n, 2):
+                s[words[k]] = words[k + 1]
+        elif op == OP_INVALIDATE and n == 0:
+            bflags = (1 << 4 if flags & 1 else 0) | (1 << 2 if flags & 2 else 0)
+            if bflags:
+                out.packet(0x31, [0, 0, bflags])
+        elif op == OP_LOAD_PROGRAM and n == 1 and words[0] == 2:
+            wg = s.get(0x199, 0x00010120)
+            lx, ly, lz = wg & 0xFF, (wg >> 8) & 0xFF, (wg >> 16) & 0xFF
+            d = [0] * 32
+            d[4] = s.get(0x194, 0)
+            d[13] = 63 << 16
+            d[14] = lx | (ly << 10) | (lz << 20)
+            d[15] = 4096
+            va = out.place(d)
+            out.packet(0x20, [va, 0])
+        elif op == OP_LOAD_CONST and n == 3:
+            dst_off, src_addr, count = words
+            off = 0
+            while off < count:
+                chunk = min(32, count - off)
+                data = [mem.get(src_addr + 4 * (off + k), 0) for k in range(chunk)]
+                out.packet(0x2D, [dst_off + off, chunk] + data)
+                off += chunk
+        elif op == OP_DISPATCH and n == 3:
+            out.packet(0x30, words)
+        elif op == OP_FENCE and n == 2:
+            out.packet(0x33, [words[0], 0, words[1], 0, 7])
+        else:
+            raise Unsupported('compute op %d, flags %d, %d words' % (op, flags, n))
+    return init + out.mem, out.ring
+
+
+def convert_cs(in_path, out_path):
+    segs = []
+    cur = None
+    with open(in_path) as fp:
+        first = fp.readline()
+        for line in fp:
+            p = line.split()
+            if not p:
+                continue
+            if p[0] == 'S':
+                cur = {'name': p[1], 'init': [], 'ring': [], 'tail': []}
+                segs.append(cur)
+            elif p[0] == 'I':
+                cur['init'].append((int(p[1], 16), int(p[2], 16)))
+            elif p[0] == 'R':
+                cur['ring'].append(int(p[1], 16))
+            elif p[0] in ('F', 'X', 'E'):
+                cur['tail'].append(line)
+            else:
+                raise Unsupported('line %r' % line)
+    total_r, total_m = 0, 0
+    with open(out_path, 'w') as fp:
+        fp.write(first)
+        for seg in segs:
+            init_all, ring_out = convert_cs_segment(seg['name'], seg['init'], seg['ring'])
+            total_r += len(ring_out)
+            total_m += len(init_all) - len(seg['init'])
+            fp.write('S %s\n' % seg['name'])
+            for a, v in init_all:
+                fp.write('I %08x %08x\n' % (a, v))
+            for w in ring_out:
+                fp.write('R %08x\n' % w)
+            fp.writelines(seg['tail'])
+    print('scene_ring: %d segments, %d ring words, %d new memory words -> %s'
+          % (len(segs), total_r, total_m, out_path))
+
+
 def main():
     if len(sys.argv) != 3:
         sys.exit('usage: scene_ring.py IN OUT')
+    with open(sys.argv[1]) as fp:
+        is_cs = any(ln.startswith('S ') for ln in fp)
     try:
+        if is_cs:
+            convert_cs(sys.argv[1], sys.argv[2])
+            return
         init, out, waits, rest = convert(sys.argv[1], 32)
     except Unsupported as e:
         sys.exit('scene_ring: %s: %s' % (sys.argv[1], e))
