@@ -528,6 +528,33 @@ module atg_tu_spec_tb;
 		end
 	endtask
 
+	/* A 3D image is at most 2048 texels on each axis. */
+	task size_3d(input [15:0] w, input [15:0] h, input bad);
+		integer before;
+		begin
+			start_case(1);
+			set_tex(0, mk_tex(8'h10, w, h, 16'd1, 8'd2, 16'd0, SWZ_ID));
+			before = faults;
+			send(8'h03, 16'd0, 16'd0, quad(F_0, F_0, F_0, F_0, F_0), 16'd1);
+			drain;
+			if (faults - before != bad) begin
+				errs = errs + 1;
+				$display("FAIL atg_tu_spec 3d size %0d x %0d: faults %0d, expected %0d",
+				         w, h, faults - before, bad);
+			end
+		end
+	endtask
+
+	task case_3d_size;
+		begin
+			size_3d(16'd2048, 16'd1, 1'b0);
+			size_3d(16'd1, 16'd2048, 1'b0);
+			size_3d(16'd4096, 16'd1, 1'b1);
+			size_3d(16'd2049, 16'd1, 1'b1);
+			size_3d(16'd1, 16'd4096, 1'b1);
+		end
+	endtask
+
 	initial begin
 		case_border_index;
 		case_1d_ignores_v;
@@ -539,6 +566,7 @@ module atg_tu_spec_tb;
 		case_cube_array;
 		case_3d_slice_pitch;
 		case_tbuf_size;
+		case_3d_size;
 		if (errs == 0)
 			$display("PASS atg_tu_spec");
 		$finish;

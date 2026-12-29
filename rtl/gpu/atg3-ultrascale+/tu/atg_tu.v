@@ -1462,7 +1462,8 @@ module atg_tu #(
 				             (raw_v[232] && raw_v[231]) || (raw_v[235] && raw_v[234]);
 				bad_depth = 1'b0;
 				if (raw_v[207:200] == 8'd2) begin
-					if (raw_v[213] || (ENABLE_3D_CUBE == 0) || (raw_v[111:96] == 16'd0) || (raw_v[111:96] > 16'd2048))
+					if (raw_v[213] || (ENABLE_3D_CUBE == 0) || (raw_v[111:96] == 16'd0) || (raw_v[111:96] > 16'd2048) ||
+					    (raw_v[79:64] > 16'd2048) || (raw_v[95:80] > 16'd2048))
 						bad_depth = 1'b1;
 				end else if (raw_v[207:200] == 8'd3) begin
 					if (ENABLE_3D_CUBE == 0)
