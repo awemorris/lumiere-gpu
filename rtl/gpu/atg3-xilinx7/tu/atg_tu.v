@@ -793,10 +793,12 @@ wire order_out_valid, order_out_ready;
 				dt_wr_cnt <= 3'd0;
 				if (leg_oob || dt_tex_null_in)
 					dt_st <= DT_NULL;
-				else if (dt_tex_hit_in && dt_tex_raw[214] && dt_need_samp)
-					dt_st <= DT_OP_CHK;
+				/* A null sampler comes first, so that the result of an
+				 * instruction on a texel buffer does not depend on the cache. */
 				else if (dt_samp_null_in)
 					dt_st <= DT_NULL;
+				else if (dt_tex_hit_in && dt_tex_raw[214] && dt_need_samp)
+					dt_st <= DT_OP_CHK;
 				else if (!dt_tex_hit_in) begin
 					dt_req_kind_r <= 2'd0;
 					dt_st <= DT_REQ_PREP;

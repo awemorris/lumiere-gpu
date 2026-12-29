@@ -1009,10 +1009,12 @@ module atg_tu #(
 				end
 				if (dt_lk_leg_oob_r || dt_lk_tex_null_r)
 					dt_st <= DT_NULL;
-				else if (dt_chk_tex_hit && dt_lk_tex_meta_r[2] && dt_chk_need_samp)
-					dt_st <= DT_OP_CHK;
+				/* A null sampler comes first, so that the result of an
+				 * instruction on a texel buffer does not depend on the cache. */
 				else if (dt_lk_samp_null_r)
 					dt_st <= DT_NULL;
+				else if (dt_chk_tex_hit && dt_lk_tex_meta_r[2] && dt_chk_need_samp)
+					dt_st <= DT_OP_CHK;
 				else if (!dt_chk_tex_hit || !dt_chk_samp_hit) begin
 					if (!dt_chk_tex_hit)
 						dt_tex_vld[dt_tex_ent] <= 1'b0;

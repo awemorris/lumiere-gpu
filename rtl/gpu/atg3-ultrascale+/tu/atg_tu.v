@@ -1330,10 +1330,12 @@ module atg_tu #(
 				end
 				if (leg_oob || dt_tex_null_in)
 					dt_st <= DT_NULL;
-				else if (dt_tex_hit_in && tx_tex_meta_rd[2] && dt_need_samp)
-					dt_st <= DT_OP_CHK;
+				/* A null sampler comes first, so that the result of an
+				 * instruction on a texel buffer does not depend on the cache. */
 				else if (dt_samp_null_in)
 					dt_st <= DT_NULL;
+				else if (dt_tex_hit_in && tx_tex_meta_rd[2] && dt_need_samp)
+					dt_st <= DT_OP_CHK;
 				else if (!dt_tex_hit_in) begin
 					dt_st <= DT_TEX_REQ;
 					dt_req_active_r <= 1'b1;
@@ -1386,10 +1388,12 @@ module atg_tu #(
 				end
 				if (dt_chk_leg_oob || dt_chk_tex_null)
 					dt_st <= DT_NULL;
-				else if (dt_chk_tex_hit && dt_lk_tex_meta_r[2] && dt_chk_need_samp)
-					dt_st <= DT_OP_CHK;
+				/* A null sampler comes first, so that the result of an
+				 * instruction on a texel buffer does not depend on the cache. */
 				else if (dt_chk_samp_null)
 					dt_st <= DT_NULL;
+				else if (dt_chk_tex_hit && dt_lk_tex_meta_r[2] && dt_chk_need_samp)
+					dt_st <= DT_OP_CHK;
 				else if (!dt_chk_tex_hit) begin
 					dt_st <= DT_TEX_REQ;
 					dt_req_active_r <= 1'b1;

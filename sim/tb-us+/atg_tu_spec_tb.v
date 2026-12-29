@@ -376,10 +376,38 @@ module atg_tu_spec_tb;
 		end
 	endtask
 
+	/* A sampler index past the table reads a null descriptor before the
+	 * instruction is checked against a texel buffer, whether the texture
+	 * descriptor is in the cache or not; with a sampler the texl faults. */
+	task case_tbuf_null_sampler;
+		begin
+			start_case(1);	/* one sampler */
+			set_tex(0, mk_tex(8'h52, 16'd4, 16'd0, 16'd1, 8'd0, 16'h0040, SWZ_ID));
+			set_samp(0, mk_samp(1'b0, WRAP_CLAMP, WRAP_CLAMP, 1'b0, 8'd0, 8'd0, 8'd0));
+			/* texl, sampler 1: not cached, then cached after a texf */
+			send(8'h00, 16'd0, 16'd1, quad(F_0, F_0, F_0, F_0, F_0), 16'd1);
+			drain;
+			expect_rgba("tbuf null sampler, miss", 4'd1, F_0, F_0, F_0, F_1);
+			send(8'h02, 16'd0, 16'd0, quad(F_0, F_0, F_0, F_0, F_0), 16'd2);
+			drain;
+			send(8'h00, 16'd0, 16'd1, quad(F_0, F_0, F_0, F_0, F_0), 16'd3);
+			drain;
+			expect_rgba("tbuf null sampler, hit", 4'd3, F_0, F_0, F_0, F_1);
+			expect_fault("tbuf null sampler", 0, 64'd0);
+			send(8'h00, 16'd0, 16'd0, quad(F_0, F_0, F_0, F_0, F_0), 16'd4);
+			drain;
+			if (faults != 1) begin
+				errs = errs + 1;
+				$display("FAIL atg_tu_spec tbuf texl: faults %0d, expected 1", faults);
+			end
+		end
+	endtask
+
 	initial begin
 		case_border_index;
 		case_1d_ignores_v;
 		case_compare_swizzle;
+		case_tbuf_null_sampler;
 		if (errs == 0)
 			$display("PASS atg_tu_spec");
 		$finish;
