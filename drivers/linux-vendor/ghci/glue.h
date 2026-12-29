@@ -58,6 +58,7 @@ struct ikvf_ghci_dev {
 	bool coherent;
 	bool bus_master_found;
 	bool attached;
+	bool mmio_open;
 	struct ikvf_ghci_bar bars[IKVF_GHCI_MAX_BARS];
 	unsigned int bar_count;
 };

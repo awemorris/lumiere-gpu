@@ -94,6 +94,7 @@ ikvf_ghci_probe_common(
 
 	/* Opens the MMIO gate only after attach and board reset have succeeded. */
 	ikvf_mmio_block(false);
+	gdev->mmio_open = true;
 
 	/* Builds creation parameters for the mirrored GHCI bridge. */
 	memset(&params, 0, sizeof(params));
@@ -162,9 +163,12 @@ ikvf_ghci_remove_common(
 	/* Withdraws new opens/handles and publishes ENODEV to retained descriptors. */
 	ikvf_driver_withdraw(gdev->dev);
 
+	/* Serializes teardown while marking lost and stopping the device. */
 	mutex_lock(&gdev->state_lock);
 
-	ikvf_ghci_mark_lost(gdev->bridge);
+	/* Marks the device lost while MMIO is open and service is still running. */
+	if (gdev->mmio_open)
+		ikvf_ghci_mark_lost(gdev->bridge);
 
 	/* Retries ghci_device_stop() uninterruptibly for up to 30 seconds on EBUSY. */
 	stop_error = ikvf_ghci_stop(gdev->bridge);
@@ -180,6 +184,8 @@ ikvf_ghci_remove_common(
 		ikvf_ghci_quiet(gdev->bridge);
 		ikvf_ghci_stop_threads(gdev->bridge);
 	}
+
+	gdev->mmio_open = false;
 
 	mutex_unlock(&gdev->state_lock);
 
@@ -221,13 +227,19 @@ ikvf_ghci_shutdown_common(
 	if (gdev == NULL)
 		return;
 
-	/* Serializes against removal while quieting hardware and stopping threads. */
+	/* Serializes against removal while marking lost, quieting, and stopping threads. */
 	mutex_lock(&gdev->state_lock);
 
+	/* Marks the device lost before quieting while MMIO and service remain active. */
+	if (gdev->mmio_open)
+		ikvf_ghci_mark_lost(gdev->bridge);
+
+	/* Quiesces hardware and stops service and poll threads. */
 	ikvf_ghci_quiet(gdev->bridge);
 	ikvf_ghci_stop_threads(gdev->bridge);
 
 	/* Blocks further MMIO accesses, asserts reset, and releases the IRQ. */
+	gdev->mmio_open = false;
 	ikvf_mmio_block(true);
 	if (gdev->bus->reset_hold != NULL)
 		gdev->bus->reset_hold(gdev);
@@ -302,6 +314,7 @@ glue_teardown_post_attach(
 	unsigned long live;
 
 	/* Blocks MMIO, asserts reset, releases any taken IRQ, and drains threads. */
+	gdev->mmio_open = false;
 	ikvf_mmio_block(true);
 	if (gdev->bus->reset_hold != NULL)
 		gdev->bus->reset_hold(gdev);

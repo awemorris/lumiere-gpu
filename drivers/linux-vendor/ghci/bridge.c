@@ -34,6 +34,10 @@ struct ikvf_ghci_bridge {
 	const struct ikvf_ghci_bus_ops *bus_ops;
 	void *bus_ctx;
 	int start_called;
+	int started;
+	int stopped;
+	int quieted;
+	int threads_stopped;
 };
 
 static int bridge_interrupt_take(struct ghci_device *device);
@@ -189,6 +193,7 @@ ikvf_ghci_start(
 		return error;
 
 	/* Succeeded: GHCI device is running and published. */
+	bridge->started = 1;
 	return 0;
 }
 
@@ -205,8 +210,8 @@ ikvf_ghci_stop(
 	if (bridge == NULL)
 		return EINVAL;
 
-	/* Returns immediately if ghci_device_start() was never entered. */
-	if (bridge->start_called == 0)
+	/* Returns immediately if start never succeeded or stop already succeeded. */
+	if (bridge->start_called == 0 || bridge->started == 0 || bridge->stopped != 0)
 		return 0;
 
 	/* Stops the device through the mirrored teardown path. */
@@ -215,6 +220,7 @@ ikvf_ghci_stop(
 		return error;
 
 	/* Succeeded: GHCI device has stopped cleanly. */
+	bridge->stopped = 1;
 	return 0;
 }
 
@@ -225,11 +231,12 @@ void
 ikvf_ghci_quiet(
 	struct ikvf_ghci_bridge *bridge)
 {
-	/* Ignores a missing or unstarted bridge handle. */
-	if (bridge == NULL || bridge->start_called == 0)
+	/* Ignores a missing, unstarted, or already-stopped bridge handle. */
+	if (bridge == NULL || bridge->start_called == 0 || bridge->stopped != 0)
 		return;
 
 	/* Stops display scan-out, interrupts, and the command processor. */
+	bridge->quieted = 1;
 	ghci_device_quiet(&bridge->device);
 }
 
@@ -240,11 +247,12 @@ void
 ikvf_ghci_stop_threads(
 	struct ikvf_ghci_bridge *bridge)
 {
-	/* Ignores a missing or unstarted bridge handle. */
-	if (bridge == NULL || bridge->start_called == 0)
+	/* Ignores a missing, unstarted, or already-stopped bridge handle. */
+	if (bridge == NULL || bridge->start_called == 0 || bridge->stopped != 0)
 		return;
 
 	/* Stops the service thread first, then any poll thread. */
+	bridge->threads_stopped = 1;
 	ghci_service_stop(&bridge->device);
 	(void)ghci_poll_stop(&bridge->device);
 }
@@ -258,8 +266,8 @@ ikvf_ghci_interrupt(
 {
 	int handled;
 
-	/* Ignores interrupts before start is entered. */
-	if (bridge == NULL || bridge->start_called == 0)
+	/* Ignores interrupts before start is entered or after stop succeeded. */
+	if (bridge == NULL || bridge->start_called == 0 || bridge->stopped != 0)
 		return 0;
 
 	/* Forwards to the GHCI command processor interrupt handler. */
@@ -272,18 +280,39 @@ ikvf_ghci_interrupt(
 }
 
 /*
- * Marks the published GPU core device lost with ENODEV when registered.
+ * Marks the published GPU core device and GHCI state lost with ENODEV while
+ * the service thread is still running and hardware MMIO remains open.
  */
 void
 ikvf_ghci_mark_lost(
 	struct ikvf_ghci_bridge *bridge)
 {
-	/* Ignores a missing bridge handle; drv_gpu_report_error ignores NULL gpu. */
-	if (bridge == NULL)
+	unsigned long irq;
+	int running;
+
+	/* Ignores a missing bridge, unstarted device, or torn-down state. */
+	if (bridge == NULL ||
+	    bridge->start_called == 0 ||
+	    bridge->started == 0 ||
+	    bridge->stopped != 0 ||
+	    bridge->quieted != 0 ||
+	    bridge->threads_stopped != 0)
 		return;
 
-	/* Reports device loss to all open core descriptors without racing stop. */
+	/* Samples service thread liveness before faulting GHCI state. */
+	irq = spin_lock_irqsave(&bridge->device.irq_lock);
+
+	running = bridge->device.service_running;
+
+	spin_unlock_irqrestore(&bridge->device.irq_lock, irq);
+
+	/* Refuses to mark lost once the service thread has stopped. */
+	if (running == 0)
+		return;
+
+	/* Reports device loss to open core descriptors, then faults GHCI state. */
 	drv_gpu_report_error(bridge->device.gpu, ENODEV);
+	ghci_recover_fault(&bridge->device);
 }
 
 /*
