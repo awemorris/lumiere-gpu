@@ -445,11 +445,12 @@ module atg_tu_cache #(
 	genvar gol;
 	generate
 		for (gol = 0; gol < 4; gol = gol + 1) begin : g_tc_out
+			wire lane_tex_v = q_mask[q_head][gol] && !q_ctl[q_head][2];
 			if (ONE_TAP != 0) begin : g_one
-				assign tc_texels[gol*128 +: 32]      = q_tex[q_head][gol*32 +: 32];
+				assign tc_texels[gol*128 +: 32]      = lane_tex_v ? q_tex[q_head][gol*32 +: 32] : 32'd0;
 				assign tc_texels[gol*128 + 32 +: 96] = 96'd0;
 			end else begin : g_full
-				assign tc_texels[gol*128 +: 128]     = q_tex[q_head][gol*128 +: 128];
+				assign tc_texels[gol*128 +: 128]     = lane_tex_v ? q_tex[q_head][gol*128 +: 128] : 128'd0;
 			end
 		end
 	endgenerate
@@ -538,8 +539,6 @@ module atg_tu_cache #(
 					for (qi = 0; qi < Q_DEPTH; qi = qi + 1)
 						q_tex[qi] <= {Q_TEX_W{1'b0}};
 				end else if (!sess_abort) begin
-					if (ta_accept)
-						q_tex[q_tail] <= {Q_TEX_W{1'b0}};
 					if (s6_v) begin
 						for (qi = 0; qi < 4; qi = qi + 1) begin
 							if (s6_lvec[qi])
@@ -554,8 +553,6 @@ module atg_tu_cache #(
 					for (qi = 0; qi < Q_DEPTH; qi = qi + 1)
 						q_tex[qi] <= {Q_TEX_W{1'b0}};
 				end else if (!sess_abort) begin
-					if (ta_accept)
-						q_tex[q_tail] <= {Q_TEX_W{1'b0}};
 					if (s6_v)
 						q_tex[s6_qid][s6_lane*128 +: 128] <= {s6_tex[3], s6_tex[2], s6_tex[1], s6_tex[0]};
 				end
