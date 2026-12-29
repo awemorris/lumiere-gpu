@@ -854,7 +854,24 @@ static u32 ghci_dc_build_ctrl_pkt(struct ghci_dc *dc, u32 slot_idx,
 	return n;
 }
 
-/* Waits briefly for a slot or gate state change depending on restore vs normal path. */
+/* Reports whether waiting on dc->wq for a BUSY slot can now return. */
+static bool ghci_dc_slot_wait_done(struct ghci_dc *dc, u32 slot_idx)
+{
+	unsigned long flags;
+	bool done;
+
+	spin_lock_irqsave(&dc->lock, flags);
+	done = !ghci_slot_wait_can_block(&dc->slot[slot_idx], &dc->o);
+	spin_unlock_irqrestore(&dc->lock, flags);
+	return done;
+}
+
+/*
+ * Waits briefly between polling iterations. Blocks on dc->wq only when
+ * interrupts are active and the slot is genuinely BUSY; otherwise sleeps with
+ * usleep_range() so non-BUSY waits (in_reset, TIMEDOUT, DSQ room, S2 flips)
+ * never spin on PREEMPT_NONE kernels. Sleepable process context only.
+ */
 static void ghci_dc_wait_brief(struct ghci_dc *dc, u32 slot_idx)
 {
 	if (slot_idx == GHCI_SLOT_RESTORE || dc->gdev->polled) {
@@ -862,9 +879,12 @@ static void ghci_dc_wait_brief(struct ghci_dc *dc, u32 slot_idx)
 		return;
 	}
 
-	wait_event_timeout(dc->wq,
-			   dc->slot[slot_idx].st != GHCI_SLOT_BUSY ||
-			   dc->o.wedged || dc->o.life != GHCI_LIFE_RUN,
+	if (ghci_dc_slot_wait_done(dc, slot_idx)) {
+		usleep_range(100, 500);
+		return;
+	}
+
+	wait_event_timeout(dc->wq, ghci_dc_slot_wait_done(dc, slot_idx),
 			   msecs_to_jiffies(5));
 }
 
@@ -1817,6 +1837,31 @@ static enum ghci_res ghci_dc_seq_do_flips(struct ghci_dc *dc, u32 slot_idx)
 	}
 }
 
+/* Reports whether a GHCI_SEQ_RETRY wait can leave its wait loop. */
+static bool ghci_dc_seq_retry_ready(struct ghci_dc *dc)
+{
+	unsigned long flags;
+	bool ready;
+
+	spin_lock_irqsave(&dc->lock, flags);
+	ready = ghci_seq_may_retry(&dc->seq, &dc->o);
+	spin_unlock_irqrestore(&dc->lock, flags);
+	return ready;
+}
+
+/* Reports whether programming ownership wait in ghci_dc_prog_begin can resume. */
+static bool ghci_dc_prog_ready(struct ghci_dc *dc)
+{
+	unsigned long flags;
+	bool ready;
+
+	spin_lock_irqsave(&dc->lock, flags);
+	ready = (!dc->o.programming && !dc->o.in_reset) ||
+		dc->o.wedged || dc->o.life != GHCI_LIFE_RUN;
+	spin_unlock_irqrestore(&dc->lock, flags);
+	return ready;
+}
+
 /* Sends want.mode to the device, for the step GHCI_SEQ_MODE. */
 static enum ghci_res ghci_dc_seq_mode(struct ghci_dc *dc, u32 slot_idx,
 				      struct ghci_dc_cmd *cmd)
@@ -1836,21 +1881,18 @@ static enum ghci_res ghci_dc_seq_mode(struct ghci_dc *dc, u32 slot_idx,
 	cmd->len = (u32)sizeof(desc);
 	for (try = 0u;; try++) {
 		desc = want;
+		/* Pre-fill sentinel so a bus error cannot leave status == 0 (OK). */
+		desc.status = GHCI_DISP_MODE_STATUS_UNWRITTEN;
 		cmd->flags = try == 0u ? GHCI_DISP_SET_MODE_FLAG_CHECK_ONLY : 0u;
 		res = ghci_dc_seq_ctrl(dc, slot_idx, cmd);
-		if (res != GHCI_RES_OK && res != GHCI_RES_BADSTATE)
-			return res;
 		mstat = le32_to_cpu(desc.status);
-		if (!ghci_mode_ask_again(try, mstat))
+		res = ghci_mode_cmd_result(try, res, mstat);
+		if (res != GHCI_RES_WAIT)
 			break;
 	}
 
-	if (mstat == GHCI_DISP_MODE_STATUS_OK)
-		return GHCI_RES_OK;
-	if (mstat == GHCI_DISP_MODE_STATUS_ENABLED)
-		return GHCI_RES_BADSTATE;
-	if (mstat == GHCI_DISP_MODE_STATUS_CANCELLED)
-		return GHCI_RES_CANCELLED;
+	if (res != GHCI_RES_REJECTED)
+		return res;
 
 	/* Once for each mode; dc->refused is written at the end of the sequence. */
 	if (!ghci_mode_same(&dc->refused, &want)) {
@@ -1902,9 +1944,7 @@ enum ghci_seq_cmd ghci_dc_seq_run(struct ghci_dc *dc, u32 slot_idx)
 				if (ready)
 					break;
 				wait_event_timeout(dc->wq,
-						   !dc->o.in_reset ||
-						   dc->o.wedged ||
-						   dc->o.life != GHCI_LIFE_RUN,
+						   ghci_dc_seq_retry_ready(dc),
 						   msecs_to_jiffies(20));
 			}
 			continue;
@@ -2025,9 +2065,7 @@ int ghci_dc_prog_begin(struct ghci_dc *dc, const struct ghci_want *want)
 			mutex_unlock(&gdev->ring_lock);
 			ghci_dc_process(dc);
 			wait_event_timeout(dc->wq,
-					   (!dc->o.programming && !dc->o.in_reset) ||
-					   dc->o.wedged ||
-					   dc->o.life != GHCI_LIFE_RUN,
+					   ghci_dc_prog_ready(dc),
 					   msecs_to_jiffies(20));
 			continue;
 		}

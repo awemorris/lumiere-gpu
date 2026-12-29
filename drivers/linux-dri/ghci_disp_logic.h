@@ -1764,6 +1764,57 @@ static inline enum ghci_res ghci_slot_step(struct ghci_slot *slot,
 }
 
 /*
+ * Reports whether waiting on dc->wq for a slot to leave BUSY will actually
+ * block. Returns false whenever the slot is not BUSY or the display is no
+ * longer running cleanly, so callers must sleep explicitly instead of
+ * re-checking immediately.
+ */
+static inline bool ghci_slot_wait_can_block(const struct ghci_slot *slot,
+					    const struct ghci_out *o)
+{
+	if (slot->st != GHCI_SLOT_BUSY)
+		return false;
+	if (o->wedged || o->life != GHCI_LIFE_RUN)
+		return false;
+
+	return true;
+}
+
+/*
+ * Interprets one CMD_DISP_SET_MODE completion from the Control slot result
+ * and the descriptor status word. Returns GHCI_RES_WAIT when another attempt
+ * should be issued, or the final result for the GHCI_SEQ_MODE step.
+ */
+static inline enum ghci_res ghci_mode_cmd_result(uint32_t try,
+						 enum ghci_res ctrl_res,
+						 uint32_t mstat)
+{
+	if (ctrl_res != GHCI_RES_OK && ctrl_res != GHCI_RES_BADSTATE)
+		return ctrl_res;
+
+	/*
+	 * A descriptor bus error finishes the Control slot with BADSTATE
+	 * without writing desc.status. Return BADSTATE instead of interpreting
+	 * the untouched sentinel as OK or a mode refusal.
+	 */
+	if (ctrl_res == GHCI_RES_BADSTATE &&
+	    mstat == GHCI_DISP_MODE_STATUS_UNWRITTEN)
+		return GHCI_RES_BADSTATE;
+
+	if (ghci_mode_ask_again(try, mstat))
+		return GHCI_RES_WAIT;
+
+	if (mstat == GHCI_DISP_MODE_STATUS_OK)
+		return GHCI_RES_OK;
+	if (mstat == GHCI_DISP_MODE_STATUS_ENABLED)
+		return GHCI_RES_BADSTATE;
+	if (mstat == GHCI_DISP_MODE_STATUS_CANCELLED)
+		return GHCI_RES_CANCELLED;
+
+	return GHCI_RES_REJECTED;
+}
+
+/*
  * Takes the result of a DONE slot and makes it FREE. WAIT if it is not DONE.
  * op, epoch and pl_cookie stay as they are for ghci_out_resolve.
  */

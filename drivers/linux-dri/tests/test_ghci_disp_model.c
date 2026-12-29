@@ -1682,7 +1682,7 @@ sim_dc_ctrl_try_issue(struct sim_drv *drv, uint32_t d, uint32_t slot_idx,
 		GhciDisplayModeDesc *md;
 
 		md = (GhciDisplayModeDesc *)dc->page.payload[slot_idx];
-		md->status = 0xFFFFFFFFu;
+		md->status = GHCI_DISP_MODE_STATUS_UNWRITTEN;
 	}
 
 	memset(cmds, 0, sizeof(cmds));

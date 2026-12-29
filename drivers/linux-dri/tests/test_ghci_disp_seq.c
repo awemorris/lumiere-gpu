@@ -1207,6 +1207,67 @@ test_event_setup_comp_clear_and_undo(void)
 	      "async probe undo restores FREE slot and PROBE_WANTED");
 }
 
+/* Verifies wait-blocking predicates that avoid PREEMPT_NONE busy loops. */
+static void
+test_wait_predicates(void)
+{
+	struct ghci_out o;
+	struct ghci_slot s1;
+	struct ghci_seq seq;
+	struct ghci_act act;
+
+	ghci_out_init(&o, false, 0u, 1u);
+	memset(&s1, 0, sizeof(s1));
+	s1.restore = false;
+
+	/* Slot FREE during in_reset or DSQ/flip wait cannot block on slot BUSY. */
+	CHECK(!ghci_slot_wait_can_block(&s1, &o),
+	      "FREE slot must not rely on slot-BUSY wait_event");
+	o.in_reset = true;
+	CHECK(ghci_slot_may_issue(&s1, &o) == GHCI_RES_WAIT &&
+	      !ghci_slot_wait_can_block(&s1, &o),
+	      "in_reset with FREE slot returns WAIT and must sleep explicitly");
+	o.in_reset = false;
+
+	/* Slot BUSY while running cleanly can block on dc->wq. */
+	ghci_slot_issue(&s1, GHCI_CMD_DISP_QUERY_STATE, 1u, 1u, 1u, false, &o);
+	CHECK(ghci_slot_wait_can_block(&s1, &o),
+	      "BUSY slot on healthy display can block on dc->wq");
+
+	/* Slot TIMEDOUT or wedged/dead display cannot block on slot BUSY. */
+	ghci_slot_abandon(&s1);
+	CHECK(s1.st == GHCI_SLOT_TIMEDOUT && !ghci_slot_wait_can_block(&s1, &o),
+	      "TIMEDOUT slot must not rely on slot-BUSY wait_event");
+
+	s1.st = GHCI_SLOT_FREE;
+	ghci_slot_issue(&s1, GHCI_CMD_DISP_QUERY_STATE, 2u, 2u, 1u, false, &o);
+	memset(&act, 0, sizeof(act));
+	ghci_out_mark(&o, GHCI_MARK_WEDGE, 0u, 100u, &act);
+	CHECK(!ghci_slot_wait_can_block(&s1, &o),
+	      "wedged display must not block on slot-BUSY wait_event");
+
+	/* RETRY waiting for settle before in_reset begins must stay false. */
+	ghci_out_init(&o, false, 0u, 5u);
+	memset(&seq, 0, sizeof(seq));
+	seq.kind = GHCI_SEQ_LIGHT;
+	(void)ghci_seq_start(&seq, &o);
+	memset(&act, 0, sizeof(act));
+	CHECK(ghci_seq_step(&seq, GHCI_RES_CANCELLED, &o, 200u, &act) ==
+	      GHCI_SEQ_RETRY,
+	      "CANCELLED moves sequence to RETRY");
+	CHECK(!o.in_reset && seq.wait_settle && !ghci_seq_may_retry(&seq, &o),
+	      "wait_settle with !in_reset keeps ghci_seq_may_retry false");
+
+	/* Once SETTLE advances settled_epoch past seq.epoch, retry becomes ready. */
+	memset(&act, 0, sizeof(act));
+	ghci_out_mark(&o, GHCI_MARK_RESET_BEGIN, 0u, 210u, &act);
+	CHECK(!ghci_seq_may_retry(&seq, &o), "in_reset keeps retry false");
+	memset(&act, 0, sizeof(act));
+	ghci_out_mark(&o, GHCI_MARK_SETTLE, 6u, 220u, &act);
+	CHECK(ghci_seq_may_retry(&seq, &o) && (act.flags & GHCI_ACT_WAKE) != 0u,
+	      "SETTLE to newer epoch unblocks retry and wakes waiters");
+}
+
 int
 main(void)
 {
@@ -1225,6 +1286,7 @@ main(void)
 	test_goal_table();
 	test_deadline();
 	test_event_setup_comp_clear_and_undo();
+	test_wait_predicates();
 
 	if (failures != 0) {
 		fprintf(stderr, "test_ghci_disp_seq: %d FAILURE(S) out of %d checks\n",

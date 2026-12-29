@@ -40,13 +40,19 @@ struct sim_disp {
 	bool inv, ok;			/* the last comparison; 0 after reset */
 	bool mode_set;
 	bool never;			/* refuses every mode */
+	bool bus_error;			/* fails descriptor read without writing status */
 	unsigned int commands;
 };
 
-static void
+static enum ghci_res
 sim_set_mode(struct sim_disp *d, GhciDisplayModeDesc *desc, bool check_only)
 {
 	uint32_t dw[16];
+
+	if (d->bus_error) {
+		d->commands++;
+		return GHCI_RES_BADSTATE;
+	}
 
 	memcpy(dw, desc, sizeof(dw));
 	if (!d->stale) {
@@ -63,21 +69,40 @@ sim_set_mode(struct sim_disp *d, GhciDisplayModeDesc *desc, bool check_only)
 		desc->status = GHCI_DISP_MODE_STATUS_OK;
 	if (desc->status == GHCI_DISP_MODE_STATUS_OK && !check_only)
 		d->mode_set = true;
+
+	return GHCI_RES_OK;
 }
 
 /* The commands of one modeset, as ghci_dc_seq_mode() sends them. */
-static uint32_t
-modeset(struct sim_disp *d, const GhciDisplayModeDesc *want)
+static enum ghci_res
+modeset_res(struct sim_disp *d, const GhciDisplayModeDesc *want,
+	    uint32_t *status_out)
 {
 	GhciDisplayModeDesc desc;
+	enum ghci_res res;
 	uint32_t try;
 
 	for (try = 0u;; try++) {
 		desc = *want;
-		sim_set_mode(d, &desc, try == 0u);
-		if (!ghci_mode_ask_again(try, desc.status))
-			return desc.status;
+		desc.status = GHCI_DISP_MODE_STATUS_UNWRITTEN;
+		res = sim_set_mode(d, &desc, try == 0u);
+		res = ghci_mode_cmd_result(try, res, desc.status);
+		if (res != GHCI_RES_WAIT) {
+			if (status_out != NULL)
+				*status_out = desc.status;
+			return res;
+		}
 	}
+}
+
+static uint32_t
+modeset(struct sim_disp *d, const GhciDisplayModeDesc *want)
+{
+	uint32_t status;
+
+	status = GHCI_DISP_MODE_STATUS_UNWRITTEN;
+	(void)modeset_res(d, want, &status);
+	return status;
 }
 
 static GhciDisplayModeDesc
@@ -170,12 +195,78 @@ test_refused_once(void)
 	CHECK(ghci_mode_refused(&last, &m), "another refused mode is news");
 }
 
+static void
+test_bus_error_unwritten_status(void)
+{
+	struct sim_disp d;
+	GhciDisplayModeDesc m;
+	enum ghci_res res;
+	uint32_t status;
+
+	m = board_mode();
+	memset(&d, 0, sizeof(d));
+	d.bus_error = true;
+
+	/*
+	 * A descriptor DMA bus error leaves desc.status unwritten and finishes
+	 * the Control slot with BADSTATE. It must return BADSTATE immediately
+	 * rather than treating an unwritten descriptor as OK or REJECTED.
+	 */
+	status = 0u;
+	res = modeset_res(&d, &m, &status);
+	CHECK(res == GHCI_RES_BADSTATE,
+	      "SET_MODE bus error with unwritten status returns BADSTATE");
+	CHECK(status == GHCI_DISP_MODE_STATUS_UNWRITTEN,
+	      "unwritten sentinel remains intact on bus error");
+	CHECK(d.commands == 1u,
+	      "BADSTATE with unwritten status stops without treating it as refusal");
+
+	/* Direct helper checks for all outcomes. */
+	CHECK(ghci_mode_cmd_result(0u, GHCI_RES_BADSTATE,
+				   GHCI_DISP_MODE_STATUS_UNWRITTEN) ==
+	      GHCI_RES_BADSTATE,
+	      "CHECK_ONLY BADSTATE + unwritten -> BADSTATE");
+	CHECK(ghci_mode_cmd_result(1u, GHCI_RES_BADSTATE,
+				   GHCI_DISP_MODE_STATUS_UNWRITTEN) ==
+	      GHCI_RES_BADSTATE,
+	      "apply BADSTATE + unwritten -> BADSTATE");
+	CHECK(ghci_mode_cmd_result(1u, GHCI_RES_BADSTATE,
+				   GHCI_DISP_MODE_STATUS_ENABLED) ==
+	      GHCI_RES_BADSTATE,
+	      "BADSTATE + ENABLED -> BADSTATE");
+	CHECK(ghci_mode_cmd_result(0u, GHCI_RES_OK,
+				   GHCI_DISP_MODE_STATUS_OK) ==
+	      GHCI_RES_WAIT,
+	      "CHECK_ONLY OK advances to apply command");
+	CHECK(ghci_mode_cmd_result(1u, GHCI_RES_OK,
+				   GHCI_DISP_MODE_STATUS_OK) ==
+	      GHCI_RES_OK,
+	      "apply OK -> OK");
+	CHECK(ghci_mode_cmd_result(1u, GHCI_RES_OK,
+				   GHCI_DISP_MODE_STATUS_UNSUPPORTED) ==
+	      GHCI_RES_WAIT,
+	      "refusal before try limit retries");
+	CHECK(ghci_mode_cmd_result(GHCI_MODE_TRIES - 1u, GHCI_RES_OK,
+				   GHCI_DISP_MODE_STATUS_UNSUPPORTED) ==
+	      GHCI_RES_REJECTED,
+	      "refusal at try limit returns REJECTED");
+	CHECK(ghci_mode_cmd_result(1u, GHCI_RES_OK,
+				   GHCI_DISP_MODE_STATUS_CANCELLED) ==
+	      GHCI_RES_CANCELLED,
+	      "descriptor CANCELLED returns CANCELLED");
+	CHECK(ghci_mode_cmd_result(1u, GHCI_RES_GONE,
+				   GHCI_DISP_MODE_STATUS_OK) ==
+	      GHCI_RES_GONE,
+	      "Control slot GONE propagates directly");
+}
+
 int
 main(void)
 {
 	test_descriptor();
 	test_modeset();
 	test_refused_once();
+	test_bus_error_unwritten_status();
 
 	if (failures != 0) {
 		fprintf(stderr, "test_ghci_disp_mode: %d FAILURE(S) out of %d checks\n",

@@ -183,6 +183,8 @@ static inline bool ghci_mode_same(const GhciDisplayModeDesc *a,
 
 /* The SET_MODE commands of one modeset: a CHECK_ONLY, then up to three. */
 #define GHCI_MODE_TRIES	4u
+/* Sentinel placed in desc.status before SET_MODE to detect unwritten descriptors. */
+#define GHCI_DISP_MODE_STATUS_UNWRITTEN	0xffffffffu
 
 /*
  * Whether SET_MODE number try (from 0) must be followed by another one.
