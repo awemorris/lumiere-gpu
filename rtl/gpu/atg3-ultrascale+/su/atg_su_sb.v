@@ -384,7 +384,7 @@ module atg_su_sb #(
 			({32{wide4}} & ({oh_rd[29:0], 2'b00} | {oh_rd[28:0], 3'b000})));
 		wire [31:0] long_chk_w = src_m_w | dst_m_w;
 
-		/* Per-entry 32-bit long-op busy masks (cleared synchronously on release/reset/abort). */
+		/* Per-entry 32-bit long-op busy masks (gated by e_valid on read). */
 		reg [NE*32-1:0] e_mask;
 		wire [NWARPS*32-1:0] warp_lm_w;
 		genvar glm_w, glm_j;
@@ -394,7 +394,7 @@ module atg_su_sb #(
 			always @(*) begin
 				wlm = 32'd0;
 				for (ej = 0; ej < SB_ENTRIES; ej = ej + 1)
-					wlm = wlm | e_mask[(glm_w * SB_ENTRIES + ej) * 32 +: 32];
+					wlm = wlm | ({32{e_valid[glm_w * SB_ENTRIES + ej]}} & e_mask[(glm_w * SB_ENTRIES + ej) * 32 +: 32]);
 			end
 			assign warp_lm_w[glm_w*32 +: 32] = wlm;
 		end
@@ -573,22 +573,16 @@ module atg_su_sb #(
 
 		integer sw, sk, sq, sb_w, sb_s;
 		always @(posedge clk) begin
-			/* Long-op entry masks (FDRE synchronous clear on release/reset/abort) */
+			/* Long-op entry masks (read-gated by e_valid, no synchronous clear on release) */
 			for (sq = 0; sq < NE; sq = sq + 1) begin
-				if (clr_s || (!alloc_v_en[sq] && rel_clr_mask[sq]))
-					e_mask[sq*32 +: 32] <= 32'd0;
-				else if (alloc_v_en[sq])
+				if (alloc_v_en[sq])
 					e_mask[sq*32 +: 32] <= r_dst_mask_r;
 			end
 
-			/* Short-writer ring buffer payload */
+			/* Short-writer ring buffer payload (read-gated by f_occ) */
 			for (sk = 0; sk < NIF; sk = sk + 1) begin
-				if (clr_s || ((f_pop && f_hd_oh[sk]) && !(f_push && f_tl_oh[sk])) ||
-				    ((f_push && f_tl_oh[sk]) && !(short_w && !rd[5])))
-					f_ent_m[sk*32 +: 32] <= 32'd0;
-				else if (f_push && f_tl_oh[sk])
-					f_ent_m[sk*32 +: 32] <= oh_rd;
 				if (f_push && f_tl_oh[sk]) begin
+					f_ent_m[sk*32 +: 32]         <= (short_w && !rd[5]) ? oh_rd : 32'd0;
 					f_ent_w[sk*WARP_W +: WARP_W] <= u_warp_r;
 					f_ent_short[sk]              <= short_w;
 				end
