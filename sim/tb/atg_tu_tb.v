@@ -71,6 +71,43 @@ module atg_tu_tb_run #(
 	`include "atg_vk_to_ghci.vh"
 	localparam LB = LINE_BYTES * 8;
 
+	/* The state words a depth compare's expected value depends on. */
+	reg [31:0] c_img [0:31], c_samp [0:31], c_fmt [0:31];
+
+	/* A depth compare gives (r, 0, 0, 1): it takes no component swizzle.
+	 * The vectors have the texture's swizzle applied to it, so r is taken
+	 * from a component whose code selects it. */
+	function [511:0] cmp_expect;
+		input [7:0] f_op;
+		input [4:0] f_slot;
+		input [3:0] f_mask;
+		input [511:0] f_data;
+		reg [31:0] tf, r;
+		reg depth;
+		integer gl, c;
+		begin
+			cmp_expect = f_data;
+			tf = c_fmt[f_slot];
+			/* a depth format, or a legacy D24 or D32 image */
+			depth = (tf[7:0] == 8'h70) || (tf[7:0] == 8'h71) || (tf[7:0] == 8'h72) ||
+			        (tf[7:0] == 8'h74) || (tf[7:0] == 8'h75) ||
+			        ((tf[7:0] == 8'h00) && (c_img[f_slot][7:5] == 3'b001));
+			/* texl or texb, not a gather nor a LOD query */
+			if (!f_op[1] && !f_op[3] && !f_op[6] && c_samp[f_slot][9] && !tf[8] && depth) begin
+				for (gl = 0; gl < 4; gl = gl + 1) begin
+					if (f_mask[gl]) begin
+						r = f_data[gl*128 +: 32];
+						if (tf[11:9] != 3'd0 && tf[11:9] != 3'd3 && tf[11:9] != 3'd7)
+							for (c = 1; c < 4; c = c + 1)
+								if (tf[9 + c*3 +: 3] == 3'd3)
+									r = f_data[gl*128 + c*32 +: 32];
+						cmp_expect[gl*128 +: 128] = {32'h3F800000, 64'd0, r};
+					end
+				end
+			end
+		end
+	endfunction
+
 	reg st_we = 1'b0;
 	reg [9:0] st_idx = 0;
 	reg [31:0] st_wdata = 0;
@@ -233,6 +270,13 @@ module atg_tu_tb_run #(
 				/* end of file */
 			end else if (kind == "S") begin
 				code = $fscanf(fd, "%h %h\n", sidx, sval);
+				if (sidx >= 10'h090 && sidx < 10'h190 || sidx >= 10'h200 && sidx < 10'h300) begin : note_state
+					reg [4:0] s;
+					s = (sidx < 10'h190) ? (sidx - 10'h090) >> 4 : 5'd16 + sidx[7:4];
+					if (sidx[3:0] == 4'h2) c_img[s] = sval;
+					if (sidx[3:0] == 4'h4) c_samp[s] = sval;
+					if (sidx[3:0] == 4'h6) c_fmt[s] = {sval[31:8], vk_to_ghci(sval[7:0])};
+				end
 				/* STATE changes only between quads (the CP waits for the TU). */
 				while (nr < nx || busy)
 					@(posedge clk);
@@ -251,7 +295,7 @@ module atg_tu_tb_run #(
 					op = op | 8'h10;
 				while (nx - nr >= 2000)
 					@(posedge clk);
-				x_data[nx % 2048] = data;
+				x_data[nx % 2048] = cmp_expect(op, slot, mask, data);
 				x_last[nx % 2048] = $random(seed);
 				while (($random(seed) & 3) == 0)
 					@(posedge clk);
