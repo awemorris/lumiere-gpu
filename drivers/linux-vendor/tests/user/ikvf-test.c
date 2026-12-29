@@ -15,6 +15,7 @@
 
 #define _GNU_SOURCE
 
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
@@ -27,6 +28,7 @@
 #include <sys/epoll.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
@@ -80,10 +82,17 @@ static int fence_create(int gpu_fd, uint32_t flags, uint32_t signaled, int *fd_o
 static int fence_bind(int gpu_fd, int fence_fd, uint64_t gen);
 static int fence_signal(int gpu_fd, int fence_fd, uint64_t gen, int32_t err);
 static int fence_reset(int gpu_fd, int fence_fd, uint64_t gen, uint64_t *new_gen_out);
+static int gpu_create_blob(int fd, uint64_t bytes, uint32_t flags, uint64_t *handle_out);
+static int gpu_export_image(int fd, uint64_t handle, uint64_t bytes, uint32_t flags, int *fd_out);
+static int gpu_export_alloc(int fd, uint64_t handle, uint64_t bytes, uint32_t flags, int *fd_out);
+static int gpu_import_image(int fd, int export_fd, uint64_t *handle_out);
+static int count_open_fds(void);
+static int read_module_refcnt(const char *modname);
 static void test_node_suite(const char *test_ko_path);
 static void test_mmap_suite(void);
 static void test_poll_suite(const char *test_ko_path);
 static void test_fence_suite(void);
+static void test_handle_suite(const char *test_ko_path);
 
 /* Prints one standardized result line and updates suite counters. */
 static void
@@ -467,6 +476,164 @@ fence_reset(
 
 	*new_gen_out = req.generation;
 	return 0;
+}
+
+/* Creates a shareable/mappable blob resource on fd. */
+static int
+gpu_create_blob(
+	int fd,
+	uint64_t bytes,
+	uint32_t flags,
+	uint64_t *handle_out)
+{
+	struct gpu_blob_create req;
+
+	memset(&req, 0, sizeof(req));
+	req.version = GPU_ABI_VERSION;
+	req.size = sizeof(req);
+	req.bytes = bytes;
+	req.flags = flags;
+	if (ioctl(fd, GPU_BLOB_CREATE, &req) != 0)
+		return -1;
+
+	*handle_out = req.handle;
+	return 0;
+}
+
+/* Exports a blob resource as a linear BGRA8888 image dma-buf fd. */
+static int
+gpu_export_image(
+	int fd,
+	uint64_t handle,
+	uint64_t bytes,
+	uint32_t flags,
+	int *fd_out)
+{
+	struct gpu_resource_export req;
+
+	memset(&req, 0, sizeof(req));
+	req.version = GPU_ABI_VERSION;
+	req.size = sizeof(req);
+	req.handle = handle;
+	req.flags = flags;
+	req.fd = -1;
+	req.image.version = GPU_ABI_VERSION;
+	req.image.size = sizeof(req.image);
+	req.image.width = 64U;
+	req.image.height = (uint32_t)(bytes / 256U);
+	req.image.format = GPU_PIXEL_BGRA8888;
+	req.image.stride = 256U;
+	req.image.offset = 0ULL;
+	req.image.allocation_bytes = bytes;
+	req.image.usage = 1U;
+	req.image.tiling = GPU_IMAGE_LINEAR;
+	if (ioctl(fd, GPU_RESOURCE_EXPORT, &req) != 0)
+		return -1;
+
+	*fd_out = req.fd;
+	return 0;
+}
+
+/* Exports a blob resource as an allocation capability dma-buf fd. */
+static int
+gpu_export_alloc(
+	int fd,
+	uint64_t handle,
+	uint64_t bytes,
+	uint32_t flags,
+	int *fd_out)
+{
+	struct gpu_allocation_export req;
+
+	memset(&req, 0, sizeof(req));
+	req.version = GPU_ABI_VERSION;
+	req.size = sizeof(req);
+	req.handle = handle;
+	req.flags = flags;
+	req.fd = -1;
+	req.allocation.version = GPU_ABI_VERSION;
+	req.allocation.size = sizeof(req.allocation);
+	req.allocation.allocation_bytes = bytes;
+	req.allocation.schema = 1U;
+	req.allocation.metadata_bytes = 4U;
+	req.allocation.metadata[0] = 0x11U;
+	req.allocation.metadata[1] = 0x22U;
+	req.allocation.metadata[2] = 0x33U;
+	req.allocation.metadata[3] = 0x44U;
+	if (ioctl(fd, GPU_ALLOCATION_EXPORT, &req) != 0)
+		return -1;
+
+	*fd_out = req.fd;
+	return 0;
+}
+
+/* Imports an exported image dma-buf fd into fd and returns the resource handle. */
+static int
+gpu_import_image(
+	int fd,
+	int export_fd,
+	uint64_t *handle_out)
+{
+	struct gpu_resource_import req;
+
+	memset(&req, 0, sizeof(req));
+	req.version = GPU_ABI_VERSION;
+	req.size = sizeof(req);
+	req.fd = export_fd;
+	if (ioctl(fd, GPU_RESOURCE_IMPORT, &req) != 0)
+		return -1;
+
+	*handle_out = req.handle;
+	return 0;
+}
+
+/* Counts currently open file descriptors in /proc/self/fd. */
+static int
+count_open_fds(void)
+{
+	DIR *dir;
+	struct dirent *ent;
+	int count;
+
+	dir = opendir("/proc/self/fd");
+	if (dir == NULL)
+		return -1;
+
+	count = 0;
+	while ((ent = readdir(dir)) != NULL) {
+		if (ent->d_name[0] == '.')
+			continue;
+		count++;
+	}
+	closedir(dir);
+	return count;
+}
+
+/* Reads the live reference count of modname from /proc/modules, or -1 if absent. */
+static int
+read_module_refcnt(
+	const char *modname)
+{
+	FILE *fp;
+	char line[256];
+	char name[64];
+	unsigned long size;
+	int refcnt;
+
+	fp = fopen("/proc/modules", "r");
+	if (fp == NULL)
+		return -1;
+
+	refcnt = -1;
+	while (fgets(line, sizeof(line), fp) != NULL) {
+		if (sscanf(line, "%63s %lu %d", name, &size, &refcnt) == 3) {
+			if (strcmp(name, modname) == 0)
+				break;
+		}
+		refcnt = -1;
+	}
+	fclose(fp);
+	return refcnt;
 }
 
 /* Exercises /dev/gpu0 mode, credentials, basic ioctls, EFAULT, and module refcount. */
@@ -1361,6 +1528,551 @@ test_fence_suite(void)
 	close(gpu_fd);
 }
 
+/* Helper running one SCM_RIGHTS lifetime pattern and verifying rmmod locking. */
+static int
+run_scm_rights_pattern(
+	int mode,
+	const char *test_ko_path,
+	char *msg,
+	size_t msg_len)
+{
+	int sv[2];
+	int sync_pipe[2];
+	pid_t pid;
+	int status;
+	int recv_fd;
+	int gpu_fd;
+	uint64_t imp_h;
+	uint8_t verify[4096];
+	int busy_rc;
+	int busy_err;
+	int rm_rc;
+	int reload_rc;
+	size_t i;
+
+	if (socketpair(AF_UNIX, SOCK_STREAM, 0, sv) != 0)
+		return 0;
+	if (pipe(sync_pipe) != 0) {
+		close(sv[0]);
+		close(sv[1]);
+		return 0;
+	}
+
+	pid = fork();
+	if (pid == 0) {
+		int cgpu;
+		int cfd;
+		uint64_t ch;
+		uint8_t pat[16384];
+		char ch_ack;
+
+		close(sv[0]);
+		close(sync_pipe[1]);
+		cgpu = open("/dev/gpu0", O_RDWR | O_CLOEXEC);
+		if (cgpu < 0)
+			_exit(10);
+		if (gpu_create_blob(cgpu, 16384U, GPU_BLOB_MAPPABLE | GPU_BLOB_SHAREABLE, &ch) != 0)
+			_exit(11);
+		memset(pat, (int)(0x60 + mode), sizeof(pat));
+		if (gpu_write_res(cgpu, ch, 0U, pat, 16384U) != 0)
+			_exit(12);
+		cfd = -1;
+		if (gpu_export_image(cgpu, ch, 16384U, GPU_HANDLE_CLOEXEC, &cfd) != 0)
+			_exit(13);
+		if (send_fd_scm(sv[1], cfd) != 0)
+			_exit(14);
+
+		if (mode == 0) {
+			/* Mode 0: close original export fd and /dev/gpu0 immediately, stay alive until signaled. */
+			close(cfd);
+			close(cgpu);
+			(void)read(sync_pipe[0], &ch_ack, 1);
+			_exit(0);
+		} else if (mode == 1) {
+			/* Mode 1: sender dies BEFORE receiver calls recvmsg. */
+			_exit(0);
+		} else {
+			/* Mode 2: wait for receiver to recvmsg, then sender dies. */
+			(void)read(sync_pipe[0], &ch_ack, 1);
+			_exit(0);
+		}
+	}
+
+	close(sv[1]);
+	close(sync_pipe[0]);
+	if (pid < 0) {
+		close(sv[0]);
+		close(sync_pipe[1]);
+		return 0;
+	}
+
+	if (mode == 1) {
+		/* Waits until sender has completely exited while fd sits in socket queue. */
+		status = 0;
+		(void)waitpid(pid, &status, 0);
+		busy_rc = sys_delete_module("ikvf_test", O_NONBLOCK);
+		busy_err = errno;
+		if (busy_rc == 0) {
+			snprintf(msg, msg_len, "rmmod succeeded while fd queued in socket");
+			close(sv[0]);
+			close(sync_pipe[1]);
+			return 0;
+		}
+		recv_fd = recv_fd_scm(sv[0]);
+	} else if (mode == 0) {
+		recv_fd = recv_fd_scm(sv[0]);
+		usleep(40000);
+	} else {
+		recv_fd = recv_fd_scm(sv[0]);
+		(void)write(sync_pipe[1], "G", 1);
+		status = 0;
+		(void)waitpid(pid, &status, 0);
+	}
+
+	close(sv[0]);
+	if (recv_fd < 0) {
+		if (mode == 0) {
+			(void)write(sync_pipe[1], "G", 1);
+			(void)waitpid(pid, &status, 0);
+		}
+		close(sync_pipe[1]);
+		snprintf(msg, msg_len, "recv_fd_scm failed");
+		return 0;
+	}
+
+	/* Imports received fd into a fresh /dev/gpu0 open and verifies content. */
+	gpu_fd = open("/dev/gpu0", O_RDWR | O_CLOEXEC);
+	if (gpu_fd < 0) {
+		close(recv_fd);
+		close(sync_pipe[1]);
+		snprintf(msg, msg_len, "open /dev/gpu0 failed");
+		return 0;
+	}
+
+	imp_h = 0ULL;
+	if (gpu_import_image(gpu_fd, recv_fd, &imp_h) != 0) {
+		snprintf(msg, msg_len, "import failed errno=%d", errno);
+		close(gpu_fd);
+		close(recv_fd);
+		if (mode == 0) {
+			(void)write(sync_pipe[1], "G", 1);
+			(void)waitpid(pid, &status, 0);
+		}
+		close(sync_pipe[1]);
+		return 0;
+	}
+
+	memset(verify, 0, sizeof(verify));
+	if (gpu_read_res(gpu_fd, imp_h, 0U, verify, sizeof(verify)) != 0) {
+		snprintf(msg, msg_len, "read imported resource failed");
+		close(gpu_fd);
+		close(recv_fd);
+		close(sync_pipe[1]);
+		return 0;
+	}
+	for (i = 0U; i < sizeof(verify); i++) {
+		if (verify[i] != (uint8_t)(0x60 + mode)) {
+			snprintf(msg, msg_len, "data mismatch at %zu", i);
+			close(gpu_fd);
+			close(recv_fd);
+			close(sync_pipe[1]);
+			return 0;
+		}
+	}
+
+	/* Closes /dev/gpu0 while keeping only recv_fd; rmmod must still be refused. */
+	close(gpu_fd);
+	busy_rc = sys_delete_module("ikvf_test", O_NONBLOCK);
+	busy_err = errno;
+	if (busy_rc == 0) {
+		snprintf(msg, msg_len, "rmmod succeeded while recv_fd still open");
+		close(recv_fd);
+		close(sync_pipe[1]);
+		return 0;
+	}
+
+	/* Closes final handle fd; rmmod must now succeed. */
+	close(recv_fd);
+	if (mode == 0) {
+		(void)write(sync_pipe[1], "G", 1);
+		(void)waitpid(pid, &status, 0);
+	}
+	close(sync_pipe[1]);
+
+	rm_rc = sys_delete_module("ikvf_test", O_NONBLOCK);
+	if (rm_rc != 0) {
+		snprintf(msg, msg_len, "rmmod after final close failed errno=%d", errno);
+		return 0;
+	}
+
+	reload_rc = load_module_file(test_ko_path, "");
+	if (reload_rc != 0) {
+		snprintf(msg, msg_len, "reload after rmmod failed errno=%d", errno);
+		return 0;
+	}
+
+	snprintf(msg, msg_len, "busy_errno=%d rm_rc=0 reload=0", busy_err);
+	return 1;
+}
+
+/* Exercises dma-buf exports, SCM_RIGHTS lifetimes, foreign fd refusal, attach, CLOFORK, RLIMIT_NOFILE, and leak safety. */
+static void
+test_handle_suite(
+	const char *test_ko_path)
+{
+	struct ikvf_test_attach_req att;
+	struct gpu_resource_import imp_img;
+	struct gpu_allocation_import imp_alloc;
+	struct gpu_fence_state fstate;
+	struct gpu_resource_export *ro_img;
+	struct gpu_fence_create *ro_fence;
+	void *ro_page;
+	void *mptr;
+	off_t end_off;
+	uint64_t blob_h;
+	uint64_t live_before;
+	uint64_t live_after;
+	uint64_t fgen;
+	int gpu_fd;
+	int ctl_fd;
+	int img_fd;
+	int buf_fd;
+	int foreign_fd;
+	int null_fd;
+	int pfd[2];
+	int fence_fd;
+	int fds_before;
+	int fds_after;
+	int ref_before;
+	int ref_after;
+	int dummy_fd;
+	int rc;
+	int ok;
+	pid_t pid;
+	int status;
+	char msg[160];
+
+	gpu_fd = open("/dev/gpu0", O_RDWR | O_CLOEXEC);
+	ctl_fd = open_ctl();
+	if (gpu_fd < 0 || ctl_fd < 0) {
+		report_item("handle.open", 0, "open /dev/gpu0 or ctl failed");
+		if (gpu_fd >= 0)
+			close(gpu_fd);
+		if (ctl_fd >= 0)
+			close(ctl_fd);
+		return;
+	}
+
+	blob_h = 0ULL;
+	if (gpu_create_blob(gpu_fd, 16384U, GPU_BLOB_MAPPABLE | GPU_BLOB_SHAREABLE, &blob_h) != 0) {
+		report_item("handle.create_blob", 0, "GPU_BLOB_CREATE failed");
+		close(gpu_fd);
+		close(ctl_fd);
+		return;
+	}
+
+	/* 1. Image export dma-buf: lseek(SEEK_END) == allocation_bytes, mmap refused. */
+	img_fd = -1;
+	ok = 0;
+	if (gpu_export_image(gpu_fd, blob_h, 16384U, GPU_HANDLE_CLOEXEC, &img_fd) == 0 && img_fd >= 0) {
+		end_off = lseek(img_fd, 0, SEEK_END);
+		mptr = mmap(NULL, 4096U, PROT_READ, MAP_SHARED, img_fd, 0);
+		if (end_off == 16384 && mptr == MAP_FAILED)
+			ok = 1;
+		if (mptr != MAP_FAILED)
+			munmap(mptr, 4096U);
+		snprintf(msg, sizeof(msg), "fd=%d size=%lld mmap_errno=%d",
+			 img_fd, (long long)end_off, errno);
+	} else {
+		snprintf(msg, sizeof(msg), "export failed errno=%d", errno);
+	}
+	report_item("handle.image_lseek_and_no_mmap", ok, msg);
+
+	/* 2. Buffer allocation export dma-buf: lseek(SEEK_END) == allocation_bytes, mmap refused. */
+	buf_fd = -1;
+	ok = 0;
+	if (gpu_export_alloc(gpu_fd, blob_h, 16384U, GPU_HANDLE_CLOEXEC, &buf_fd) == 0 && buf_fd >= 0) {
+		end_off = lseek(buf_fd, 0, SEEK_END);
+		mptr = mmap(NULL, 4096U, PROT_READ, MAP_SHARED, buf_fd, 0);
+		if (end_off == 16384 && mptr == MAP_FAILED)
+			ok = 1;
+		if (mptr != MAP_FAILED)
+			munmap(mptr, 4096U);
+		snprintf(msg, sizeof(msg), "fd=%d size=%lld mmap_errno=%d",
+			 buf_fd, (long long)end_off, errno);
+	} else {
+		snprintf(msg, sizeof(msg), "alloc export failed errno=%d", errno);
+	}
+	report_item("handle.alloc_lseek_and_no_mmap", ok, msg);
+
+	/* 3. In-kernel dma_buf_attach() on both image and buffer fds returns -EOPNOTSUPP. */
+	ok = 0;
+	if (img_fd >= 0 && buf_fd >= 0) {
+		int r_img;
+		int r_buf;
+
+		memset(&att, 0, sizeof(att));
+		att.fd = img_fd;
+		r_img = (ioctl(ctl_fd, IKVF_TEST_CTL_ATTACH_DMABUF, &att) == 0) ? att.result : 0;
+
+		memset(&att, 0, sizeof(att));
+		att.fd = buf_fd;
+		r_buf = (ioctl(ctl_fd, IKVF_TEST_CTL_ATTACH_DMABUF, &att) == 0) ? att.result : 0;
+
+		ok = (r_img == -EOPNOTSUPP && r_buf == -EOPNOTSUPP) ? 1 : 0;
+		snprintf(msg, sizeof(msg), "img=%d buf=%d", r_img, r_buf);
+	}
+	report_item("handle.kernel_attach_eopnotsupp", ok, msg);
+
+	if (img_fd >= 0)
+		close(img_fd);
+	if (buf_fd >= 0)
+		close(buf_fd);
+
+	/* 4. Foreign fds (/dev/null, pipe, foreign-ops dma-buf) are rejected by import and fence. */
+	null_fd = open("/dev/null", O_RDWR | O_CLOEXEC);
+	pfd[0] = -1;
+	pfd[1] = -1;
+	(void)pipe(pfd);
+	foreign_fd = -1;
+	(void)ioctl(ctl_fd, IKVF_TEST_CTL_MAKE_FOREIGN_DMABUF, &foreign_fd);
+
+	ok = 1;
+	{
+		int bad_fds[3];
+		int idx;
+
+		bad_fds[0] = null_fd;
+		bad_fds[1] = pfd[0];
+		bad_fds[2] = foreign_fd;
+		for (idx = 0; idx < 3; idx++) {
+			if (bad_fds[idx] < 0) {
+				ok = 0;
+				break;
+			}
+			memset(&imp_img, 0, sizeof(imp_img));
+			imp_img.version = GPU_ABI_VERSION;
+			imp_img.size = sizeof(imp_img);
+			imp_img.fd = bad_fds[idx];
+			if (ioctl(gpu_fd, GPU_RESOURCE_IMPORT, &imp_img) == 0)
+				ok = 0;
+
+			memset(&imp_alloc, 0, sizeof(imp_alloc));
+			imp_alloc.version = GPU_ABI_VERSION;
+			imp_alloc.size = sizeof(imp_alloc);
+			imp_alloc.fd = bad_fds[idx];
+			if (ioctl(gpu_fd, GPU_ALLOCATION_IMPORT, &imp_alloc) == 0)
+				ok = 0;
+
+			memset(&fstate, 0, sizeof(fstate));
+			fstate.version = GPU_ABI_VERSION;
+			fstate.size = sizeof(fstate);
+			fstate.fd = bad_fds[idx];
+			if (ioctl(gpu_fd, GPU_FENCE_QUERY, &fstate) == 0)
+				ok = 0;
+		}
+	}
+	if (null_fd >= 0)
+		close(null_fd);
+	if (pfd[0] >= 0)
+		close(pfd[0]);
+	if (pfd[1] >= 0)
+		close(pfd[1]);
+	if (foreign_fd >= 0)
+		close(foreign_fd);
+	report_item("handle.foreign_fds_rejected", ok, "null+pipe+foreign_dmabuf");
+
+	/* 5. GPU_HANDLE_CLOFORK is rejected with EINVAL on image, alloc, and fence exports. */
+	ok = 1;
+	dummy_fd = -1;
+	if (gpu_export_image(gpu_fd, blob_h, 16384U, GPU_HANDLE_CLOFORK, &dummy_fd) == 0 || errno != EINVAL)
+		ok = 0;
+	if (gpu_export_alloc(gpu_fd, blob_h, 16384U, GPU_HANDLE_CLOFORK, &dummy_fd) == 0 || errno != EINVAL)
+		ok = 0;
+	fgen = 0ULL;
+	if (fence_create(gpu_fd, GPU_HANDLE_CLOFORK, 0U, &dummy_fd, &fgen) == 0 || errno != EINVAL)
+		ok = 0;
+	report_item("handle.clofork_einval", ok, "ok");
+
+	/* 6. Hitting RLIMIT_NOFILE fails cleanly with EMFILE. */
+	pid = fork();
+	if (pid == 0) {
+		struct rlimit rl;
+		int fillers[64];
+		int nf;
+		int dfd;
+		uint64_t dg;
+
+		rl.rlim_cur = 24;
+		rl.rlim_max = 24;
+		if (setrlimit(RLIMIT_NOFILE, &rl) != 0)
+			_exit(10);
+
+		nf = 0;
+		while (nf < 64) {
+			int n = open("/dev/null", O_RDONLY);
+			if (n < 0)
+				break;
+			fillers[nf++] = n;
+		}
+
+		dfd = -1;
+		if (gpu_export_image(gpu_fd, blob_h, 16384U, GPU_HANDLE_CLOEXEC, &dfd) == 0 ||
+		    errno != EMFILE)
+			_exit(11);
+
+		dg = 0ULL;
+		if (fence_create(gpu_fd, GPU_HANDLE_CLOEXEC, 0U, &dfd, &dg) == 0 ||
+		    errno != EMFILE)
+			_exit(12);
+
+		while (nf > 0)
+			close(fillers[--nf]);
+		_exit(0);
+	}
+	status = -1;
+	if (pid > 0)
+		(void)waitpid(pid, &status, 0);
+	ok = (pid > 0 && WIFEXITED(status) && WEXITSTATUS(status) == 0) ? 1 : 0;
+	snprintf(msg, sizeof(msg), "child_status=0x%x", status);
+	report_item("handle.rlimit_nofile_emfile", ok, msg);
+
+	/*
+	 * 7. Publish copyout failure (read-only user page) AND post-publish
+	 * file creation failure must leak zero fds, zero module refs, and zero pmem.
+	 */
+	fds_before = count_open_fds();
+	ref_before = read_module_refcnt("ikvf_test");
+	live_before = 0ULL;
+	(void)ioctl(ctl_fd, IKVF_TEST_CTL_PMEM_LIVE, &live_before);
+
+	ok = 1;
+	ro_page = mmap(NULL, 4096U, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	if (ro_page == MAP_FAILED) {
+		ok = 0;
+	} else {
+		ro_img = (struct gpu_resource_export *)ro_page;
+		memset(ro_img, 0, sizeof(*ro_img));
+		ro_img->version = GPU_ABI_VERSION;
+		ro_img->size = sizeof(*ro_img);
+		ro_img->handle = blob_h;
+		ro_img->flags = GPU_HANDLE_CLOEXEC;
+		ro_img->fd = -1;
+		ro_img->image.version = GPU_ABI_VERSION;
+		ro_img->image.size = sizeof(ro_img->image);
+		ro_img->image.width = 64U;
+		ro_img->image.height = 64U;
+		ro_img->image.format = GPU_PIXEL_BGRA8888;
+		ro_img->image.stride = 256U;
+		ro_img->image.allocation_bytes = 16384U;
+		ro_img->image.usage = 1U;
+		ro_img->image.tiling = GPU_IMAGE_LINEAR;
+
+		ro_fence = (struct gpu_fence_create *)((uint8_t *)ro_page + 512U);
+		memset(ro_fence, 0, sizeof(*ro_fence));
+		ro_fence->version = GPU_ABI_VERSION;
+		ro_fence->size = sizeof(*ro_fence);
+		ro_fence->flags = GPU_HANDLE_CLOEXEC;
+		ro_fence->fd = -1;
+
+		(void)mprotect(ro_page, 4096U, PROT_READ);
+
+		/* Both copyin succeeds, then publish copyout faults with EFAULT. */
+		rc = ioctl(gpu_fd, GPU_RESOURCE_EXPORT, ro_img);
+		if (rc == 0 || errno != EFAULT)
+			ok = 0;
+		rc = ioctl(gpu_fd, GPU_FENCE_CREATE, ro_fence);
+		if (rc == 0 || errno != EFAULT)
+			ok = 0;
+		munmap(ro_page, 4096U);
+	}
+
+	/* Injects post-publish file-creation failures for image, alloc, and fence. */
+	dummy_fd = -1;
+	(void)ioctl(ctl_fd, IKVF_TEST_CTL_FAIL_NEXT_HANDLE_FILE);
+	if (gpu_export_image(gpu_fd, blob_h, 16384U, GPU_HANDLE_CLOEXEC, &dummy_fd) == 0)
+		ok = 0;
+
+	(void)ioctl(ctl_fd, IKVF_TEST_CTL_FAIL_NEXT_HANDLE_FILE);
+	if (gpu_export_alloc(gpu_fd, blob_h, 16384U, GPU_HANDLE_CLOEXEC, &dummy_fd) == 0)
+		ok = 0;
+
+	(void)ioctl(ctl_fd, IKVF_TEST_CTL_FAIL_NEXT_HANDLE_FILE);
+	fgen = 0ULL;
+	if (fence_create(gpu_fd, GPU_HANDLE_CLOEXEC, 0U, &dummy_fd, &fgen) == 0)
+		ok = 0;
+
+	fds_after = count_open_fds();
+	ref_after = read_module_refcnt("ikvf_test");
+	live_after = 0ULL;
+	(void)ioctl(ctl_fd, IKVF_TEST_CTL_PMEM_LIVE, &live_after);
+
+	if (fds_before != fds_after || ref_before != ref_after || live_before != live_after)
+		ok = 0;
+	snprintf(msg, sizeof(msg), "fds=%d->%d ref=%d->%d pmem=%llu->%llu",
+		 fds_before, fds_after, ref_before, ref_after,
+		 (unsigned long long)live_before, (unsigned long long)live_after);
+	report_item("handle.publish_and_file_fail_no_leak", ok, msg);
+
+	/* Closes open handles so SCM_RIGHTS and detach tests can unload ikvf_test.ko. */
+	close(gpu_fd);
+	close(ctl_fd);
+
+	/* 8-10. Three SCM_RIGHTS lifecycle patterns with rmmod verification. */
+	msg[0] = '\0';
+	ok = run_scm_rights_pattern(0, test_ko_path, msg, sizeof(msg));
+	report_item("handle.scm_rights_sender_closes", ok, msg);
+
+	msg[0] = '\0';
+	ok = run_scm_rights_pattern(1, test_ko_path, msg, sizeof(msg));
+	report_item("handle.scm_rights_sender_dies_before_recv", ok, msg);
+
+	msg[0] = '\0';
+	ok = run_scm_rights_pattern(2, test_ko_path, msg, sizeof(msg));
+	report_item("handle.scm_rights_sender_dies_after_recv", ok, msg);
+
+	/*
+	 * 11. Fence surviving device unbind/detach must still release its
+	 * recorded owner module reference so rmmod succeeds after final close.
+	 */
+	gpu_fd = open("/dev/gpu0", O_RDWR | O_CLOEXEC);
+	ctl_fd = open_ctl();
+	ok = 0;
+	if (gpu_fd >= 0 && ctl_fd >= 0) {
+		fence_fd = -1;
+		fgen = 0ULL;
+		if (fence_create(gpu_fd, GPU_HANDLE_CLOEXEC, 0U, &fence_fd, &fgen) == 0) {
+			int busy_rc;
+			int rm_rc;
+			int rel_rc;
+
+			/* Closes /dev/gpu0 so only the standalone fence holds a module ref. */
+			close(gpu_fd);
+			gpu_fd = -1;
+
+			/* Detaches device cleanly (ikvf_active_owner becomes NULL). */
+			(void)ioctl(ctl_fd, IKVF_TEST_CTL_UNBIND_ONLY);
+			close(ctl_fd);
+			ctl_fd = -1;
+
+			/* Module must still be pinned while fence_fd is open. */
+			busy_rc = sys_delete_module("ikvf_test", O_NONBLOCK);
+			close(fence_fd);
+
+			/* After closing fence_fd, recorded owner ref must drop to 0 and rmmod succeed. */
+			rm_rc = sys_delete_module("ikvf_test", O_NONBLOCK);
+			rel_rc = (rm_rc == 0 && test_ko_path != NULL) ? load_module_file(test_ko_path, "") : -1;
+			ok = (busy_rc < 0 && rm_rc == 0 && rel_rc == 0) ? 1 : 0;
+			snprintf(msg, sizeof(msg), "busy_rc=%d rm_rc=%d reload=%d", busy_rc, rm_rc, rel_rc);
+		}
+	}
+	if (gpu_fd >= 0)
+		close(gpu_fd);
+	if (ctl_fd >= 0)
+		close(ctl_fd);
+	report_item("handle.fence_put_after_detach_releases_owner", ok, msg);
+}
+
 /* Entry point selecting which test group(s) to execute. */
 int
 main(
@@ -1373,6 +2085,7 @@ main(
 
 	suite = "node";
 	test_ko = "/ikvf/ikvf_test.ko";
+	signal(SIGPIPE, SIG_IGN);
 
 	/* Parses command-line options. */
 	for (i = 1; i < argc; i++) {
@@ -1391,6 +2104,8 @@ main(
 		test_poll_suite(test_ko);
 	if (strcmp(suite, "fence") == 0 || strcmp(suite, "all") == 0)
 		test_fence_suite();
+	if (strcmp(suite, "handle") == 0 || strcmp(suite, "all") == 0)
+		test_handle_suite(test_ko);
 
 	printf("ikvf-user-test: passed=%u failed=%u\n", g_passed, g_failed);
 	if (g_failed != 0U || g_passed == 0U) {
