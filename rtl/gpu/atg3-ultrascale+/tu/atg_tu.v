@@ -1483,7 +1483,7 @@ module atg_tu #(
 				            (dt_fmt_bytes_r[2] && (raw_v[95] || (raw_v[94] && (|raw_v[93:92] || cnt_lo_nz)))) ||
 				            (dt_fmt_bytes_r[3] && (|raw_v[95:94] || (raw_v[93] && (raw_v[92] || cnt_lo_nz)))) ||
 				            (dt_fmt_bytes_r[4] && (|raw_v[95:93] || (raw_v[92] && cnt_lo_nz)));
-				            bad_tbuf = is_tbuf_v && (
+				bad_tbuf = is_tbuf_v && (
 					(ENABLE_TEXEL_BUFFER == 0) || !dt_fmt_utb_ok_r || tbuf_big ||
 					(raw_v[3:0] != 4'd0) || (raw_v[207:200] != 8'd0) ||
 					(raw_v[127:120] != 8'd1) || (raw_v[199:192] != 8'd1) ||
