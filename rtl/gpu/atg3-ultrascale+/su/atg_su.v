@@ -544,6 +544,55 @@ module atg_su #(
 	wire rst_p = !rst_n;
 	wire scrub_rf, scrub_lda, scrub_lds, scrub_cbank, scrub_exp, scrub_pt;
 	/*
+	 * The VF's vertex bundle and allocation handshake, registered at the SU's
+	 * port (the VF is far).  vl_gnt and vl_ptbase are registered together so
+	 * pt_take and ptbase stay cycle-aligned; vl_wait in sched prevents a
+	 * second grant while vl_req drops.  vl_slot needs no register for the
+	 * same reason as fl_slot.
+	 */
+	reg        vl_req_r;
+	wire       vl_gnt_int;
+	wire [7:0] vl_ptbase_int;
+	reg        vl_gnt_out_r;
+	reg [7:0]  vl_ptbase_out_r;
+	always @(posedge clk or posedge rst_p) begin
+		if (rst_p) begin
+			vl_req_r     <= 1'b0;
+			vl_gnt_out_r <= 1'b0;
+		end else if (sess_abort) begin
+			vl_req_r     <= 1'b0;
+			vl_gnt_out_r <= 1'b0;
+		end else begin
+			vl_req_r     <= vl_req;
+			vl_gnt_out_r <= vl_gnt_int;
+		end
+	end
+	always @(posedge clk)
+		vl_ptbase_out_r <= vl_ptbase_int;
+	assign vl_gnt    = vl_gnt_out_r;
+	assign vl_ptbase = vl_ptbase_out_r;
+
+	wire [1:0]  vl_vld_d = {vl_we, vl_go} & {2{!sess_abort}};
+	wire [82:0] vl_pay_d = {vl_reg, vl_lane, vl_data, vl_mask, vl_go_ptbase};
+	reg [1:0]   vl_vld_r;
+	reg [82:0]  vl_pay_r;
+	always @(posedge clk or posedge rst_p) begin
+		if (rst_p)
+			vl_vld_r <= 2'd0;
+		else
+			vl_vld_r <= vl_vld_d;
+	end
+	always @(posedge clk)
+		vl_pay_r <= vl_pay_d;
+	wire        vl_we_q, vl_go_q;
+	wire [5:0]  vl_reg_q;
+	wire [4:0]  vl_lane_q;
+	wire [31:0] vl_data_q, vl_mask_q;
+	wire [7:0]  vl_go_ptbase_q;
+	assign {vl_we_q, vl_go_q} = vl_vld_r & {2{!sess_abort}};
+	assign {vl_reg_q, vl_lane_q, vl_data_q, vl_mask_q, vl_go_ptbase_q} = vl_pay_r;
+
+	/*
 	 * The RX's fragment bundle, registered at the SU's port (the RX is far).
 	 * Every receiver in the SU takes the registered side, so the register
 	 * writes, the parameter writes and fl_go arrive together, one cycle
@@ -584,9 +633,9 @@ module atg_su #(
 	LUT1 #(.INIT(2'b10)) u_sc_pt  (.I0(scrub), .O(scrub_pt));
 	LUT1 #(.INIT(2'b10)) u_fl_sch (.I0(fl_go_q), .O(fl_go_sch));
 	LUT1 #(.INIT(2'b10)) u_fl_exp (.I0(fl_go_q), .O(fl_go_exp));
-	LUT1 #(.INIT(2'b10)) u_vl_sch (.I0(vl_go), .O(vl_go_sch));
-	LUT1 #(.INIT(2'b10)) u_vl_ws  (.I0(vl_go), .O(vl_go_ws));
-	LUT1 #(.INIT(2'b10)) u_vl_pt  (.I0(vl_go), .O(vl_go_pt));
+	LUT1 #(.INIT(2'b10)) u_vl_sch (.I0(vl_go_q), .O(vl_go_sch));
+	LUT1 #(.INIT(2'b10)) u_vl_ws  (.I0(vl_go_q), .O(vl_go_ws));
+	LUT1 #(.INIT(2'b10)) u_vl_pt  (.I0(vl_go_q), .O(vl_go_pt));
 	genvar gflb, gswb;
 	for (gflb = 0; gflb < 5; gflb = gflb + 1) begin : g_fllb
 		LUT1 #(.INIT(2'b10)) u_fle  (.I0(fl_lane_q[gflb]), .O(fl_lane_exp[gflb]));
@@ -613,9 +662,9 @@ module atg_su #(
 	assign scrub_pt = scrub;
 	assign fl_go_sch = fl_go_q;
 	assign fl_go_exp = fl_go_q;
-	assign vl_go_sch = vl_go;
-	assign vl_go_ws = vl_go;
-	assign vl_go_pt = vl_go;
+	assign vl_go_sch = vl_go_q;
+	assign vl_go_ws = vl_go_q;
+	assign vl_go_pt = vl_go_q;
 	genvar gflb, gswb;
 	for (gflb = 0; gflb < 5; gflb = gflb + 1) begin : g_fllb
 		assign fl_lane_exp[gflb] = fl_lane_q[gflb];
@@ -642,9 +691,9 @@ module atg_su #(
 	assign scrub_pt    = scrub;
 	assign fl_go_sch   = fl_go_q;
 	assign fl_go_exp   = fl_go_q;
-	assign vl_go_sch   = vl_go;
-	assign vl_go_ws    = vl_go;
-	assign vl_go_pt    = vl_go;
+	assign vl_go_sch   = vl_go_q;
+	assign vl_go_ws    = vl_go_q;
+	assign vl_go_pt    = vl_go_q;
 	assign fl_lane_exp   = fl_lane_q;
 	assign fl_lane_exp_w = fl_lane_q;
 	assign fl_lane_wb    = fl_lane_q;
@@ -1021,8 +1070,8 @@ module atg_su #(
 		.st_we(st_we), .st_idx(st_idx), .st_wdata(st_wdata),
 		.vs_base_hi(sch_vs_base_hi), .fs_base_hi(sch_fs_base_hi), .cs_base_hi(sch_cs_base_hi),
 		.cs_kick(cs_kick), .cs_mesh(cs_mesh), .cs_is_mesh_act(cs_is_mesh_act),
-		.vl_req(vl_req), .vl_gnt(vl_gnt), .vl_slot(vl_slot), .vl_avail(vl_avail),
-		.vl_go(vl_go_sch), .vl_mask(vl_mask),
+		.vl_req(vl_req_r), .vl_gnt(vl_gnt_int), .vl_slot(vl_slot), .vl_avail(vl_avail),
+		.vl_go(vl_go_sch), .vl_mask(vl_mask_q),
 		.fl_req(fl_req), .fl_gnt(fl_gnt), .fl_slot(fl_slot), .fl_avail(fl_avail),
 		.fl_go(fl_go_sch), .fl_mask(fl_mask_q),
 		.fl_info(fl_info_q),
@@ -1231,8 +1280,8 @@ module atg_su #(
 	wire [2*UOP_W-1:0] x_uop_rep;
 	wire [UOP_W-1:0] x_uop_lds_ded;
 
-	wire vl_sys_hit = vl_we && (vl_reg == 6'd60 || vl_reg == 6'd61);
-	wire vl_we_rf   = vl_we && !(vl_sys_hit && (!vs_ge62_r || (NREGS < 62)));
+	wire vl_sys_hit = vl_we_q && (vl_reg_q == 6'd60 || vl_reg_q == 6'd61);
+	wire vl_we_rf   = vl_we_q && !(vl_sys_hit && (!vs_ge62_r || (NREGS < 62)));
 
 	wire [NWARPS*GRP_W-1:0] exec_last_grp;
 	wire [NWARPS-1:0] exec_pend;
@@ -1266,7 +1315,7 @@ module atg_su #(
 		.fwd_fpu_ex5_rd(fpu_fwd_ex5_rd), .fwd_fpu_ex5_data(fpu_fwd_ex5_data), .fwd_fpu_ex5_lanes(fpu_fwd_ex5_lanes),
 		.fwd_wb_valid(fwd_wb_valid), .fwd_wb_warp(fwd_wb_warp), .fwd_wb_grp(fwd_wb_grp),
 		.fwd_wb_rd(fwd_wb_rd), .fwd_wb_data(fwd_wb_data), .fwd_wb_lanes(fwd_wb_lanes),
-		.vl_sys_we(vl_sys_hit), .vl_sys_sel(vl_reg[0]), .vl_sys_warp(vl_slot_wb), .vl_sys_lane(vl_lane), .vl_sys_data(vl_data),
+		.vl_sys_we(vl_sys_hit), .vl_sys_sel(vl_reg_q[0]), .vl_sys_warp(vl_slot_wb), .vl_sys_lane(vl_lane_q), .vl_sys_data(vl_data_q),
 		.x_end_out(x_end)
 	);
 
@@ -1789,17 +1838,17 @@ module atg_su #(
 					.pt_exp_mask({NPHYS{1'b0}}), .pt_exp_data({DW{1'b0}}),
 					.pt_rd(pt_rd), .pt_idx(pt_idx), .pt_word(pt_word), .pt_rdata(pt_rdata),
 					.pt_free(pt_free), .pt_free_idx(pt_free_idx),
-					.pt_ok(pt_ok), .pt_take(vl_gnt), .pt_warp(vl_slot_rf), .pt_base(vl_ptbase),
-					.vl_go(vl_go_pt), .vl_mask(vl_mask), .pt_done(pt_done),
+					.pt_ok(pt_ok), .pt_take(vl_gnt_int), .pt_warp(vl_slot_rf), .pt_base(vl_ptbase_int),
+					.vl_go(vl_go_pt), .vl_mask(vl_mask_q), .pt_done(pt_done),
 					.wc_end(wc_valid && wc_op == 2'd1), .wc_warp(wc_warp)
 				);
-				wire unused_spt = &{1'b0, vl_go_ptbase, pt_exp_ready};
+				wire unused_spt = &{1'b0, vl_go_ptbase_q, pt_exp_ready};
 			end else begin : g_shared_pt
 				localparam PT_PKT_W = 1 + 3 + GRP_W + 7 + NPHYS + DW;
 				localparam [7:0] VARY_LIM = 8'd16 + VARY_WORDS[7:0];
 
 				assign pt_ok = 1'b1;
-				assign vl_ptbase = 8'd0;
+				assign vl_ptbase_int = 8'd0;
 				assign pt_rdata = 32'd0;
 				assign pt_done = 8'd0;
 				assign scb_pt = 1'b0;
@@ -1893,7 +1942,7 @@ module atg_su #(
 						wc_pend <= {NWARPS{1'b0}};
 					end else begin
 						if (vl_go_pt)
-							pt_wblk[vl_slot_rf*3 +: 3] <= vl_go_ptbase[7:5];
+							pt_wblk[vl_slot_rf*3 +: 3] <= vl_go_ptbase_q[7:5];
 						if (end_push)
 							wc_pend[pend_w] <= 1'b0;
 						if (wc_vtx_end)
@@ -1927,7 +1976,7 @@ module atg_su #(
 			assign scb_exp = 1'b0;
 			assign scb_pt = 1'b0;
 			assign pt_ok = 1'b1;
-			assign vl_ptbase = 8'd0;
+			assign vl_ptbase_int = 8'd0;
 			assign pt_rdata = 32'd0;
 			assign pt_done = 8'd0;
 			assign pt_q_busy = 1'b0;
@@ -1960,7 +2009,7 @@ module atg_su #(
 				x_valid_pt, x_warp_pt, x_grp_pt, x_b_pt, x_mask_pt, x_uop_pt_ded,
 				ex_ready, ex_next, fl_we_q, fl_reg_q, fl_lane_exp, fl_data_exp, fl_go_exp, fl_info_q,
 				fl_pw_we_q, fl_pw_addr_q, fl_pw_data_q, mesh_ready, mesh_lds_rd_data,
-				pt_rd, pt_idx, pt_word, pt_free, pt_free_idx, vl_go_pt, vl_go_ptbase,
+				pt_rd, pt_idx, pt_word, pt_free, pt_free_idx, vl_go_pt, vl_go_ptbase_q,
 				pt_exp_ready, vl_slot_rf, fl_slot_exp};
 		end
 	endgenerate
@@ -1986,8 +2035,8 @@ module atg_su #(
 		.l_last({div_l_last, xu_l_last, tex_l_last, cbank_l_last, lds_l_last, lsu_l_last}),
 		.l_sbe({div_l_sbe, xu_l_sbe, tex_l_sbe, cbank_l_sbe, lds_l_sbe, lsu_l_sbe}),
 		.l_cls({div_l_cls, xu_l_cls, tex_l_cls, cbank_l_cls, lds_l_cls, lsu_l_cls}),
-		.in_we({fl_we_q, vl_we_rf}), .in_warp({fl_slot_wb, vl_slot_wb}), .in_reg({fl_reg_q, vl_reg}),
-		.in_lane({fl_lane_wb, vl_lane}), .in_data({fl_data_wb, vl_data}),
+		.in_we({fl_we_q, vl_we_rf}), .in_warp({fl_slot_wb, vl_slot_wb}), .in_reg({fl_reg_q, vl_reg_q}),
+		.in_lane({fl_lane_wb, vl_lane_q}), .in_data({fl_data_wb, vl_data_q}),
 		.w_en(w_en), .w_warp(w_warp), .w_grp(w_grp), .w_reg(w_reg), .w_data(w_data),
 		.w_lanes(w_lanes),
 		.rel_valid(rel_valid), .rel_warp(rel_warp), .rel_sbe(rel_sbe), .rel_cls(rel_cls),
@@ -2039,7 +2088,7 @@ module atg_su #(
 		if (rst_p)
 			r_busy <= 1'b0;
 		else
-			r_busy <= (!sess_abort && (lc_kick || cs_kick || vl_req || fl_req || vl_go || fl_go)) || fl_go_q ||
+			r_busy <= (!sess_abort && (lc_kick || cs_kick || vl_req_r || fl_req || vl_go || fl_go)) || vl_go_q || fl_go_q ||
 				sched_busy || sb_busy || cbank_busy || pt_q_busy ||
 				lsu_busy || tex_busy || exp_busy || lds_busy || div_busy || xu_busy || front_busy;
 	end
