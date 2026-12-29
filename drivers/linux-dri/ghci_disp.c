@@ -5,515 +5,238 @@
  */
 
 /*
- * ghci_disp.c: GHCI 1.0/1.1 Display Service Queue (DSQ) multi-DC support
- * (spec/ghci-1.1.md §7.3, §13.2).
+ * ghci_disp.c: device-wide display coordination across all display
+ * controllers: bring-up, teardown, interrupt dispatch, polled-mode liveness,
+ * and post-reset / suspend / failure transitions.
  */
 
-#include <linux/delay.h>
 #include <linux/dma-mapping.h>
 #include <linux/interrupt.h>
 #include <linux/slab.h>
 
+#include <drm/drm_managed.h>
 #include <drm/drm_print.h>
 
 #include "ghci_drv.h"
 
-#define GHCI_DISP_EVENT_RING_ENTRIES	32u
-#define GHCI_DISP_EVENT_RING_BYTES	(GHCI_DISP_EVENT_RING_ENTRIES * \
-					 sizeof(GhciDisplayEventRecord))
-#define GHCI_DISP_WAIT_MS		1000u
+/* Maximum consecutive failed restores before giving up display restoration. */
+#define GHCI_DISP_MAX_RESTORE_FAILS	3u
+/* Maximum fixed-mode buffer size (header + up to 255 descriptors = 16 KiB). */
+#define GHCI_DISP_MAX_FIXED_MODES	255u
 
-/* Scratch layout inside 4 KiB disp_scratch DMA page. */
-#define GHCI_DISP_SCRATCH_MODE_OFF	0x000u	/* 64B GhciDisplayModeDesc */
-#define GHCI_DISP_SCRATCH_COMP_OFF	0x100u	/* 8B completion value */
-/* per-DC flip record slot (up to GHCI_DISP_MAX_DISPLAYS * 16B). */
-#define GHCI_DISP_SCRATCH_FLIP_OFF	0x140u
-
-/*
- * Waits for an asynchronous DSQ COMP_WRITE writeback word (never relies
- * on a ring CMD_FENCE for DSQ completion, spec §13.2 l.3463/l.3491/l.1757).
- */
-static int ghci_disp_wait_comp(struct ghci_device *gdev, __le64 *comp,
-			       u64 expected_val, bool is_event_setup,
-			       u64 *out_word)
+/* Reads and validates the fixed mode table for a display without arbitrary pclk. */
+static int ghci_disp_query_fixed_modes(struct ghci_device *gdev,
+				       struct ghci_dc *dc, u32 pclk_info)
 {
-	unsigned long deadline = jiffies + msecs_to_jiffies(GHCI_DISP_WAIT_MS);
+	struct ghci_dc_cmd cmd;
+	GhciDisplayModesHeader *hdr;
+	const GhciDisplayModeDesc *src;
+	GhciDisplayModeDesc *dst;
+	void *buf;
+	dma_addr_t buf_pa;
+	size_t buf_bytes;
+	enum ghci_res res;
+	u32 fixed_cnt;
+	u32 returned;
+	u32 valid;
+	u32 k;
+	u64 end;
 
-	for (;;) {
-		bool expired = time_after(jiffies, deadline);
-		u64 word;
+	if (pclk_info & GHCI_DISP_INFO_ARBITRARY_PCLK)
+		return 0;
 
-		dma_rmb();
-		word = le64_to_cpu(READ_ONCE(*comp));
-		if (is_event_setup) {
-			if (word != 0) {
-				if (out_word)
-					*out_word = word;
-				if (word & GHCI_DISP_COMP_CANCEL_BIT)
-					return -ECANCELED;
-				return 0;
-			}
-		} else {
-			if ((word & GHCI_DISP_COMP_VAL_MASK) == expected_val) {
-				u32 status = (u32)((word >> GHCI_DISP_COMP_STATUS_SHIFT) &
-						   GHCI_DISP_COMP_STATUS_MASK);
-				if (out_word)
-					*out_word = word;
-				if (word & GHCI_DISP_COMP_CANCEL_BIT)
-					return -ECANCELED;
-				if (status != 0)
-					return -EINVAL;
-				return 0;
-			}
+	fixed_cnt = GHCI_DISP_INFO_FIXED_MODE_COUNT(pclk_info);
+	if (fixed_cnt == 0u)
+		fixed_cnt = 1u;
+	if (fixed_cnt > GHCI_DISP_MAX_FIXED_MODES)
+		fixed_cnt = GHCI_DISP_MAX_FIXED_MODES;
+
+	buf_bytes = sizeof(GhciDisplayModesHeader) +
+		    (size_t)fixed_cnt * sizeof(GhciDisplayModeDesc);
+	buf = dma_alloc_coherent(gdev->dev, buf_bytes, &buf_pa, GFP_KERNEL);
+	if (!buf)
+		return -ENOMEM;
+
+	if (check_add_overflow((u64)buf_pa, (u64)buf_bytes, &end) ||
+	    (gdev->host_limit && end > gdev->host_limit) ||
+	    (gdev->local_size && (u64)buf_pa < gdev->local_base + gdev->local_size &&
+	     end > gdev->local_base)) {
+		dma_free_coherent(gdev->dev, buf_bytes, buf, buf_pa);
+		return -ERANGE;
+	}
+
+	memset(buf, 0, buf_bytes);
+	dma_wmb();
+
+	memset(&cmd, 0, sizeof(cmd));
+	cmd.op = GHCI_CMD_DISP_QUERY_MODES;
+	cmd.ext_pa = buf_pa;
+	cmd.arg[0] = fixed_cnt;
+
+	mutex_lock(&dc->ctrl_mutex);
+	res = ghci_dc_ctrl_run(dc, GHCI_SLOT_CTRL, &cmd);
+	mutex_unlock(&dc->ctrl_mutex);
+
+	if (res == GHCI_RES_GONE) {
+		drm_err(&gdev->drm,
+			"display %u: fixed mode query did not complete; keeping DMA buffer\n",
+			dc->id);
+		return -EIO;
+	}
+
+	if (res != GHCI_RES_OK) {
+		dma_free_coherent(gdev->dev, buf_bytes, buf, buf_pa);
+		return -EIO;
+	}
+
+	dma_rmb();
+	hdr = (GhciDisplayModesHeader *)buf;
+	returned = min_t(u32, le32_to_cpu(hdr->returned_modes), fixed_cnt);
+	src = (const GhciDisplayModeDesc *)((const u8 *)buf +
+					    sizeof(GhciDisplayModesHeader));
+
+	if (returned > 0u) {
+		dst = drmm_kcalloc(&gdev->drm, returned, sizeof(*dst),
+				   GFP_KERNEL);
+		if (!dst) {
+			dma_free_coherent(gdev->dev, buf_bytes, buf, buf_pa);
+			return -ENOMEM;
 		}
 
-		if (!READ_ONCE(gdev->running) ||
-		    (ghci_read(gdev, GHCI_REG_STATUS) & GHCI_STATUS_FAULTED))
-			return -EIO;
+		valid = 0u;
+		for (k = 0; k < returned; k++) {
+			if (ghci_mode_desc_ok(&src[k]))
+				dst[valid++] = src[k];
+		}
 
-		if (expired)
-			return -ETIMEDOUT;
-
-		if (gdev->polled) {
-			usleep_range(200, 1000);
+		if (valid > 0u) {
+			dc->fixed = dst;
+			dc->num_fixed = valid;
 		} else {
-			wait_event_timeout(gdev->disp_wq,
-					   le64_to_cpu(READ_ONCE(*comp)) != 0 ||
-					   !READ_ONCE(gdev->running),
-					   msecs_to_jiffies(5));
+			drmm_kfree(&gdev->drm, dst);
 		}
 	}
-}
 
-/*
- * Drains display events for DC dc using the spec slot formula
- * (seq - setup_next_seq) % capacity, with resynchronization on ring overflow.
- */
-static void ghci_disp_poll_ring(struct ghci_device *gdev, u32 dc)
-{
-	GhciDisplayEventRecord *ring = gdev->disp_event_rings[dc];
-	u64 base_seq = gdev->disp_event_setup_seq[dc];
-	u32 taken;
-
-	if (!ring)
-		return;
-	if (!base_seq)
-		base_seq = 1u;
-
-	for (taken = 0; taken < GHCI_DISP_EVENT_RING_ENTRIES; taken++) {
-		u64 expected = gdev->disp_event_seq[dc];
-		u32 slot = (u32)((expected - base_seq) % GHCI_DISP_EVENT_RING_ENTRIES);
-		u64 seq = le64_to_cpu(READ_ONCE(ring[slot].seq));
-		u32 ev_type;
-		u32 payload;
-
-		if (seq != expected) {
-			/* resync if ring wrapped past expected. */
-			if (seq > expected) {
-				u64 max_seq = seq;
-				u32 k;
-
-				for (k = 0; k < GHCI_DISP_EVENT_RING_ENTRIES; k++) {
-					u64 s = le64_to_cpu(READ_ONCE(ring[k].seq));
-					if (s > max_seq)
-						max_seq = s;
-				}
-				dev_warn_ratelimited(gdev->drm.dev,
-						     "display %u: event ring overflow (%llu -> %llu)\n",
-						     dc,
-						     (unsigned long long)expected,
-						     (unsigned long long)max_seq);
-				gdev->disp_event_seq[dc] = max_seq + 1u;
-			}
-			break;
-		}
-		rmb();
-
-		ev_type = le32_to_cpu(ring[slot].event_type);
-		payload = le32_to_cpu(ring[slot].payload);
-		if (ev_type == GHCI_DISP_EVENT_DISP_ERROR) {
-			if (payload == GHCI_DISP_ERR_PROTECTED_SCANOUT)
-				dev_warn_ratelimited(gdev->drm.dev,
-						     "display %u: protected scanout refused\n",
-						     dc);
-			else
-				drm_err_ratelimited(&gdev->drm,
-						    "display %u: DISP_ERROR code %u\n",
-						    dc, payload);
-		} else if (ev_type == GHCI_DISP_EVENT_UNDERFLOW) {
-			dev_warn_ratelimited(gdev->drm.dev,
-					     "display %u: scanout underflow\n",
-					     dc);
-		} else if (ev_type == GHCI_DISP_EVENT_HOTPLUG) {
-			drm_dbg_driver(&gdev->drm,
-				       "display %u: hotplug connected=%u\n",
-				       dc, payload & 1u);
-		}
-
-		gdev->disp_event_seq[dc] = expected + 1u;
-	}
-}
-
-void ghci_disp_irq(struct ghci_device *gdev)
-{
-	u32 dc;
-
-	if (!READ_ONCE(gdev->has_display))
-		return;
-
-	for (dc = 0; dc < gdev->display_count; dc++)
-		ghci_disp_poll_ring(gdev, dc);
-}
-
-void ghci_disp_poll_all(struct ghci_device *gdev)
-{
-	ghci_disp_irq(gdev);
-}
-
-/*
- * Validates a free HDMI / arbitrary timing descriptor against capability block
- * Words 21..25 and 28..29 (ghci-1.1.md §3.2.5, §13.2).
- */
-int ghci_disp_validate_mode(const struct ghci_device *gdev,
-			    const GhciDisplayModeDesc *mode)
-{
-	u32 pclk_min, pclk_max, pclk_info;
-	u32 lim_h, lim_v, min_h, min_v;
-	u32 max_hactive, max_htotal, max_vactive, max_vtotal;
-	u32 hfp, hsync, hbp, vfp, vsync, vbp;
-
-	if (!mode || mode->struct_bytes != sizeof(*mode) ||
-	    mode->pixel_clock_khz == 0 ||
-	    mode->hactive == 0 || mode->vactive == 0)
-		return -EINVAL;
-
-	if (mode->flags & ~(GHCI_DISP_MODE_FLAG_HSYNC_POS |
-			    GHCI_DISP_MODE_FLAG_VSYNC_POS))
-		return -EINVAL;
-
-	if (!(mode->hactive <= mode->hsync_start &&
-	      mode->hsync_start < mode->hsync_end &&
-	      mode->hsync_end < mode->htotal))
-		return -EINVAL;
-
-	if (!(mode->vactive <= mode->vsync_start &&
-	      mode->vsync_start < mode->vsync_end &&
-	      mode->vsync_end < mode->vtotal))
-		return -EINVAL;
-
-	pclk_min = ghci_caps_word(gdev, GHCI_CAPS_WORD_DISP_PCLK_MIN_KHZ);
-	pclk_max = ghci_caps_word(gdev, GHCI_CAPS_WORD_DISP_PCLK_MAX_KHZ);
-	pclk_info = ghci_caps_word(gdev, GHCI_CAPS_WORD_DISP_PCLK_INFO);
-	lim_h = ghci_caps_word(gdev, GHCI_CAPS_WORD_DISP_LIMITS_H);
-	lim_v = ghci_caps_word(gdev, GHCI_CAPS_WORD_DISP_LIMITS_V);
-	min_h = ghci_caps_word(gdev, GHCI_CAPS_WORD_DISP_MIN_H_BLANK);
-	min_v = ghci_caps_word(gdev, GHCI_CAPS_WORD_DISP_MIN_V_BLANK);
-
-	if (mode->mode_id == GHCI_DISP_MODE_ID_ARBITRARY &&
-	    !(pclk_info & GHCI_DISP_INFO_ARBITRARY_PCLK))
-		return -EOPNOTSUPP;
-
-	if (pclk_min && mode->pixel_clock_khz < pclk_min)
-		return -ERANGE;
-	if (pclk_max && mode->pixel_clock_khz > pclk_max)
-		return -ERANGE;
-	if (mode->pixel_clock_khz > GHCI_HDMI_TMDS_SCRAMBLE_KHZ &&
-	    !(pclk_info & GHCI_DISP_INFO_TMDS_SCRAMBLE))
-		return -EOPNOTSUPP;
-
-	max_hactive = lim_h & 0xFFFFu;
-	max_htotal = lim_h >> 16;
-	max_vactive = lim_v & 0xFFFFu;
-	max_vtotal = lim_v >> 16;
-	if ((max_hactive && mode->hactive > max_hactive) ||
-	    (max_htotal && mode->htotal > max_htotal) ||
-	    (max_vactive && mode->vactive > max_vactive) ||
-	    (max_vtotal && mode->vtotal > max_vtotal))
-		return -ERANGE;
-
-	hfp = mode->hsync_start - mode->hactive;
-	hsync = mode->hsync_end - mode->hsync_start;
-	hbp = mode->htotal - mode->hsync_end;
-	vfp = mode->vsync_start - mode->vactive;
-	vsync = mode->vsync_end - mode->vsync_start;
-	vbp = mode->vtotal - mode->vsync_end;
-
-	if (hfp < (min_h & 0xFFu) ||
-	    hsync < ((min_h >> 8) & 0xFFu) ||
-	    hbp < ((min_h >> 16) & 0xFFu) ||
-	    vfp < (min_v & 0xFFu) ||
-	    vsync < ((min_v >> 8) & 0xFFu) ||
-	    vbp < ((min_v >> 16) & 0xFFu))
-		return -EINVAL;
-
+	dma_free_coherent(gdev->dev, buf_bytes, buf, buf_pa);
 	return 0;
 }
 
-int ghci_disp_set_mode(struct ghci_device *gdev, u32 display_id,
-		       const GhciDisplayModeDesc *mode, bool check_only,
-		       u32 *out_status)
+/* Drains deferred scanout reference frees during final DRM device teardown. */
+static void ghci_disp_release_action(struct drm_device *dev, void *res)
 {
-	GhciDisplayModeDesc *dm;
-	__le64 *comp;
-	u64 comp_val;
-	u32 p[8];
-	u32 hdr_flags = GHCI_DISP_FLAG_COMP_WRITE | GHCI_DISP_FLAG_COMP_IRQ;
-	int ret;
+	struct ghci_device *gdev;
 
-	if (!gdev->has_display || !gdev->disp_scratch ||
-	    display_id >= gdev->display_count)
-		return -EINVAL;
-
-	ret = ghci_disp_validate_mode(gdev, mode);
-	if (ret)
-		return ret;
-
-	if (check_only)
-		hdr_flags |= GHCI_DISP_SET_MODE_FLAG_CHECK_ONLY;
-
-	mutex_lock(&gdev->disp_lock);
-	dm = (GhciDisplayModeDesc *)((u8 *)gdev->disp_scratch +
-				     GHCI_DISP_SCRATCH_MODE_OFF);
-	comp = (__le64 *)((u8 *)gdev->disp_scratch +
-			  GHCI_DISP_SCRATCH_COMP_OFF);
-
-	memcpy(dm, mode, sizeof(*dm));
-	dm->status = 0;
-	comp_val = (++gdev->disp_comp_seq) & GHCI_DISP_COMP_VAL_MASK;
-	if (!comp_val)
-		comp_val = (++gdev->disp_comp_seq) & GHCI_DISP_COMP_VAL_MASK;
-	WRITE_ONCE(*comp, 0);
-	wmb();
-
-	p[0] = GHCI_MAKE_HEADER(GHCI_CMD_DISP_SET_MODE, 8, hdr_flags);
-	p[1] = display_id;
-	p[2] = lower_32_bits(gdev->disp_scratch_dma + GHCI_DISP_SCRATCH_MODE_OFF);
-	p[3] = upper_32_bits(gdev->disp_scratch_dma + GHCI_DISP_SCRATCH_MODE_OFF);
-	p[4] = lower_32_bits(gdev->disp_scratch_dma + GHCI_DISP_SCRATCH_COMP_OFF);
-	p[5] = upper_32_bits(gdev->disp_scratch_dma + GHCI_DISP_SCRATCH_COMP_OFF);
-	p[6] = lower_32_bits(comp_val);
-	p[7] = upper_32_bits(comp_val);
-
-	{
-		u64 req_epoch = atomic64_read(&gdev->reset_epoch);
-
-		ret = ghci_ring_emit(gdev, p, ARRAY_SIZE(p));
-		if (!ret)
-			/* wait for DSQ COMP_WRITE completion word, NOT ring fence. */
-			ret = ghci_disp_wait_comp(gdev, comp, comp_val, false, NULL);
-
-		if (!ret && out_status) {
-			dma_rmb();
-			*out_status = le32_to_cpu(dm->status);
-		}
-		if (ret == -ETIMEDOUT)
-			ghci_request_reset(gdev, req_epoch);
-	}
-	mutex_unlock(&gdev->disp_lock);
-	return ret;
+	(void)res;
+	gdev = to_ghci(dev);
+	flush_work(&gdev->scan_free_work);
 }
 
-/*
- * Queues a multi-DC CMD_FLIP: uses a privileged CMD_FENCE(HOST_FLUSH)
- * instead of a client-session CMD_BARRIER (so a faulted bound session cannot
- * drop the flush as a NOP), sets WAIT_GPU_IDLE, and uses a per-DC flip record.
- */
-int ghci_disp_flip(struct ghci_device *gdev, u32 display_id, u64 base_pa,
-		   u32 stride_bytes, u8 scanout_format, u32 flags,
-		   u32 flip_cookie)
-{
-	u32 pkt[6 + 10];
-	u32 count = 0;
-	u32 flip_flags = flags | GHCI_FLIP_FLAG_WAIT_GPU_IDLE;
-	u64 rec_pa = 0;
-	u64 seq;
-	int ret;
-
-	if (!gdev->has_display || display_id >= gdev->display_count)
-		return -EINVAL;
-	if (!IS_ALIGNED(base_pa, 64u) ||
-	    (base_pa >> gdev->pa_bits) != 0)
-		return -EINVAL;
-	if (flip_flags & GHCI_FLIP_FLAG_PLANE_CURSOR) {
-		u32 pclk_info = ghci_caps_word(gdev, GHCI_CAPS_WORD_DISP_PCLK_INFO);
-
-		if (!(pclk_info & GHCI_DISP_INFO_HAS_CURSOR) ||
-		    stride_bytes != 0 || scanout_format != 0)
-			return -EINVAL;
-	} else {
-		if (!stride_bytes || !IS_ALIGNED(stride_bytes, 64u))
-			return -EINVAL;
-	}
-
-	if ((flip_flags & GHCI_FLIP_FLAG_RECORD_ENABLE) && gdev->disp_scratch) {
-		rec_pa = gdev->disp_scratch_dma + GHCI_DISP_SCRATCH_FLIP_OFF +
-			 (u64)display_id * sizeof(GhciFlipRecord);
-	} else {
-		flip_flags &= ~(GHCI_FLIP_FLAG_RECORD_ENABLE |
-				GHCI_FLIP_FLAG_RECORD_IRQ);
-	}
-
-	mutex_lock(&gdev->ring_lock);
-	/* Privileged HOST_FLUSH fence always drains & flushes L1/L2. */
-	seq = gdev->fence_emitted + 1u;
-	ghci_fence_packet(gdev, &pkt[count], seq);
-	count += 6u;
-
-	pkt[count++] = GHCI_MAKE_HEADER(GHCI_CMD_FLIP, 10, 0);
-	pkt[count++] = display_id;
-	pkt[count++] = lower_32_bits(base_pa);
-	pkt[count++] = upper_32_bits(base_pa);
-	pkt[count++] = stride_bytes;
-	pkt[count++] = scanout_format;
-	pkt[count++] = flip_flags;
-	pkt[count++] = flip_cookie & 0x7FFFFFFFu;
-	pkt[count++] = lower_32_bits(rec_pa);
-	pkt[count++] = upper_32_bits(rec_pa);
-
-	ret = ghci_ring_emit_locked(gdev, pkt, count);
-	if (!ret)
-		gdev->fence_emitted = seq;
-	mutex_unlock(&gdev->ring_lock);
-
-	return ret;
-}
-
-/*
- * Configures or disables a DC's event ring and waits for the DSQ COMP_WRITE
- * completion word. Caller holds gdev->disp_lock.
- */
-static int ghci_disp_setup_event_ring_locked(struct ghci_device *gdev, u32 dc,
-					     bool enable)
-{
-	u32 p[7];
-	u32 hdr_flags = GHCI_DISP_FLAG_COMP_WRITE | GHCI_DISP_FLAG_COMP_IRQ |
-			(enable ? GHCI_DISP_EVENT_FLAG_ENABLE : 0u);
-	u32 ring_cfg = 0;
-	u64 ring_pa = enable ? gdev->disp_event_dmas[dc] : 0;
-	u64 comp_pa = gdev->disp_scratch_dma + GHCI_DISP_SCRATCH_COMP_OFF;
-	__le64 *comp = (__le64 *)((u8 *)gdev->disp_scratch +
-				  GHCI_DISP_SCRATCH_COMP_OFF);
-	u64 comp_word = 0;
-	int ret;
-
-	if (enable) {
-		ring_cfg = (GHCI_DISP_EVENT_RING_ENTRIES & 0xFFFFu) |
-			   ((GHCI_DISP_EVENT_MASK_VSYNC |
-			     GHCI_DISP_EVENT_MASK_HOTPLUG |
-			     GHCI_DISP_EVENT_MASK_UNDERFLOW |
-			     GHCI_DISP_EVENT_MASK_DISP_ERROR) << 16);
-		if (!gdev->polled)
-			ring_cfg |= GHCI_DISP_EVENT_CFG_IRQ_ENABLE;
-		memset(gdev->disp_event_rings[dc], 0, GHCI_DISP_EVENT_RING_BYTES);
-	}
-
-	WRITE_ONCE(*comp, 0);
-	wmb();
-
-	p[0] = GHCI_MAKE_HEADER(GHCI_CMD_DISP_EVENT_SETUP, 7, hdr_flags);
-	p[1] = dc;
-	p[2] = lower_32_bits(ring_pa);
-	p[3] = upper_32_bits(ring_pa);
-	p[4] = ring_cfg;
-	p[5] = lower_32_bits(comp_pa);
-	p[6] = upper_32_bits(comp_pa);
-
-	ret = ghci_ring_emit(gdev, p, ARRAY_SIZE(p));
-	if (ret)
-		return ret;
-
-	/* ALWAYS wait for DSQ completion on both enable and disable! */
-	ret = ghci_disp_wait_comp(gdev, comp, 0, true, &comp_word);
-	if (!ret && enable) {
-		/* mask cancel bit [63] and store setup_next_seq for slot math. */
-		u64 next_seq = comp_word & GHCI_DISP_COMP_VAL_MASK;
-
-		if (!next_seq)
-			next_seq = 1u;
-		gdev->disp_event_setup_seq[dc] = next_seq;
-		gdev->disp_event_seq[dc] = next_seq;
-	}
-	return ret;
-}
-
-int ghci_disp_reinit_after_reset(struct ghci_device *gdev)
-{
-	u32 dc;
-	int ret = 0;
-
-	if (!gdev->has_display || !gdev->disp_scratch)
-		return 0;
-
-	mutex_lock(&gdev->disp_lock);
-	for (dc = 0; dc < gdev->display_count; dc++) {
-		if (!gdev->disp_event_rings[dc])
-			continue;
-		ret = ghci_disp_setup_event_ring_locked(gdev, dc, true);
-		if (ret)
-			break;
-	}
-	mutex_unlock(&gdev->disp_lock);
-	return ret;
-}
-
+/* Initializes display controllers when CAP_DISP is advertised. */
 int ghci_disp_init(struct ghci_device *gdev)
 {
-	struct device *dev = gdev->dev;
-	u32 dev_caps = ghci_caps_word(gdev, GHCI_CAPS_WORD_DEVICE_CAPS);
-	u32 pclk_info = ghci_caps_word(gdev, GHCI_CAPS_WORD_DISP_PCLK_INFO);
+	u32 dev_caps;
+	u32 pclk_info;
 	u32 count;
-	u32 dc;
+	u32 i;
 	int ret;
 
-	gdev->has_display = false;
-	gdev->display_count = 0;
+	spin_lock_init(&gdev->dsq_use.lock);
+	gdev->dsq_use.epoch = atomic64_read(&gdev->reset_epoch);
+	gdev->dsq_use.ctrl = 0;
+	gdev->dsq_use.prim = 0;
+	gdev->dsq_use.curs = 0;
+	init_llist_head(&gdev->scan_free);
+	INIT_WORK(&gdev->scan_free_work, ghci_scan_free_work_fn);
 
+	gdev->has_display = false;
+	gdev->disp_fini_done = false;
+	gdev->display_count = 0;
+	gdev->dcs = NULL;
+	gdev->disp_restore_fails = 0;
+
+	/*
+	 * Register before drmm_mode_config_init() so LIFO cleanup flushes
+	 * scan_free_work after plane states drop their final scan_ref.
+	 */
+	ret = drmm_add_action_or_reset(&gdev->drm, ghci_disp_release_action,
+				       NULL);
+	if (ret)
+		return ret;
+
+	dev_caps = ghci_caps_word(gdev, GHCI_CAP_WORD_DEVICE_CAPS);
 	if (!(dev_caps & GHCI_DEV_CAP_DISP))
 		return 0;
 
+	pclk_info = ghci_caps_word(gdev, GHCI_CAP_WORD_DISP_PCLK_INFO);
 	count = GHCI_DISP_INFO_DISPLAY_COUNT(pclk_info);
-	if (!count)
+	if (count == 0u)
 		count = 1u;
 	if (count > GHCI_DISP_MAX_DISPLAYS)
 		count = GHCI_DISP_MAX_DISPLAYS;
 
-	gdev->disp_scratch = dma_alloc_coherent(dev, PAGE_SIZE,
-						&gdev->disp_scratch_dma,
-						GFP_KERNEL);
-	if (!gdev->disp_scratch)
-		return -ENOMEM;
-
-	for (dc = 0; dc < count; dc++) {
-		gdev->disp_event_rings[dc] =
-			dma_alloc_coherent(dev, GHCI_DISP_EVENT_RING_BYTES,
-					   &gdev->disp_event_dmas[dc],
-					   GFP_KERNEL);
-		if (!gdev->disp_event_rings[dc]) {
-			gdev->display_count = dc;
-			ghci_disp_fini(gdev);
-			return -ENOMEM;
-		}
-		gdev->disp_event_setup_seq[dc] = 1u;
-		gdev->disp_event_seq[dc] = 1u;
+	/* Tie dcs array lifetime to drm_device so late DRM/I2C readers stay safe. */
+	gdev->dcs = drmm_kcalloc(&gdev->drm, count, sizeof(*gdev->dcs),
+				 GFP_KERNEL);
+	if (!gdev->dcs) {
+		drm_warn(&gdev->drm,
+			 "failed to allocate display state; continuing render-only\n");
+		return 0;
 	}
 
-	gdev->display_count = count;
-	mutex_lock(&gdev->disp_lock);
-	for (dc = 0; dc < count; dc++) {
-		ret = ghci_disp_setup_event_ring_locked(gdev, dc, true);
+	for (i = 0; i < count; i++) {
+		ret = ghci_dc_init(gdev, &gdev->dcs[i], i);
 		if (ret) {
-			mutex_unlock(&gdev->disp_lock);
 			drm_warn(&gdev->drm,
-				 "display %u event ring setup failed (%d)\n",
-				 dc, ret);
+				 "display %u init failed (%d); continuing render-only\n",
+				 i, ret);
+			gdev->display_count = i;
 			ghci_disp_fini(gdev);
 			return 0;
 		}
 	}
-	mutex_unlock(&gdev->disp_lock);
 
+	gdev->display_count = count;
 	WRITE_ONCE(gdev->has_display, true);
 	ghci_hw_update_irq_mask(gdev);
+
+	/* Enable event rings and capture initial display state for each DC. */
+	for (i = 0; i < count; i++) {
+		struct ghci_dc *dc;
+		GhciDisplayState st;
+		enum ghci_res res;
+		int qret;
+
+		dc = &gdev->dcs[i];
+		mutex_lock(&dc->ctrl_mutex);
+		res = ghci_dc_event_setup(dc, GHCI_SLOT_CTRL, true);
+		mutex_unlock(&dc->ctrl_mutex);
+		if (res != GHCI_RES_OK) {
+			drm_warn(&gdev->drm,
+				 "display %u event ring setup failed; continuing render-only\n",
+				 i);
+			ghci_disp_fini(gdev);
+			return 0;
+		}
+
+		qret = ghci_dc_query_state(dc, &st, GHCI_WHY_BASE);
+		if (qret) {
+			drm_warn(&gdev->drm,
+				 "display %u initial state query failed (%d); continuing render-only\n",
+				 i, qret);
+			ghci_disp_fini(gdev);
+			return 0;
+		}
+
+		qret = ghci_disp_query_fixed_modes(gdev, dc, pclk_info);
+		if (qret) {
+			drm_warn(&gdev->drm,
+				 "display %u fixed mode query failed (%d); continuing render-only\n",
+				 i, qret);
+			ghci_disp_fini(gdev);
+			return 0;
+		}
+	}
+
 	drm_info(&gdev->drm,
 		 "GHCI DSQ display ready: %u display controller(s), arbitrary_pclk=%u, tmds_scramble=%u\n",
 		 gdev->display_count,
@@ -522,58 +245,241 @@ int ghci_disp_init(struct ghci_device *gdev)
 	return 0;
 }
 
+/*
+ * Disables event rings, synchronizes IRQs/timers/works, and frees DMA pages
+ * for proven-idle controllers. The dcs array itself stays alive with the
+ * drm_device via drmm. Safe to call more than once (shutdown then remove).
+ */
 void ghci_disp_fini(struct ghci_device *gdev)
 {
-	struct device *dev = gdev->dev;
-	bool disable_ok = true;
-	u32 dc;
+	u32 i;
 
-	/* disable each event ring and wait for DSQ COMP_WRITE before freeing! */
-	if (gdev->disp_scratch && READ_ONCE(gdev->running)) {
-		mutex_lock(&gdev->disp_lock);
-		for (dc = 0; dc < gdev->display_count; dc++) {
-			if (!gdev->disp_event_rings[dc])
-				continue;
-			if (ghci_disp_setup_event_ring_locked(gdev, dc, false))
-				disable_ok = false;
-		}
-		mutex_unlock(&gdev->disp_lock);
-	}
-
-	WRITE_ONCE(gdev->has_display, false);
-	if (READ_ONCE(gdev->running))
-		ghci_hw_update_irq_mask(gdev);
-
-	/* wait for any in-flight IRQ handler to leave ghci_disp_irq. */
-	if (!gdev->polled && gdev->irq > 0)
-		synchronize_irq(gdev->irq);
-
-	/*
-	 * Unified timeout policy: if DSQ disable timed out while the
-	 * device is still running, DO NOT free event rings / scratch memory
-	 * while the DSQ may still DMA into them.
-	 */
-	if (!disable_ok && READ_ONCE(gdev->running)) {
-		drm_err(&gdev->drm,
-			"display event disable timed out; keeping DSQ DMA memory until reset\n");
+	if (!gdev->dcs || READ_ONCE(gdev->disp_fini_done)) {
+		flush_work(&gdev->scan_free_work);
 		return;
 	}
 
-	for (dc = 0; dc < GHCI_DISP_MAX_DISPLAYS; dc++) {
-		if (gdev->disp_event_rings[dc]) {
-			dma_free_coherent(dev, GHCI_DISP_EVENT_RING_BYTES,
-					  gdev->disp_event_rings[dc],
-					  gdev->disp_event_dmas[dc]);
-			gdev->disp_event_rings[dc] = NULL;
-			gdev->disp_event_dmas[dc] = 0;
+	if (READ_ONCE(gdev->running) && READ_ONCE(gdev->has_display)) {
+		for (i = 0; i < gdev->display_count; i++) {
+			struct ghci_dc *dc;
+			unsigned long flags;
+			bool need_darken;
+
+			dc = &gdev->dcs[i];
+			spin_lock_irqsave(&dc->lock, flags);
+			need_darken = dc->o.taken_over &&
+				      dc->o.hw != GHCI_HW_CLEAR &&
+				      !dc->o.wedged &&
+				      dc->o.life == GHCI_LIFE_RUN;
+			spin_unlock_irqrestore(&dc->lock, flags);
+			if (need_darken)
+				(void)ghci_dc_disable(dc);
+
+			mutex_lock(&dc->ctrl_mutex);
+			(void)ghci_dc_event_setup(dc, GHCI_SLOT_CTRL, false);
+			mutex_unlock(&dc->ctrl_mutex);
 		}
 	}
 
-	if (gdev->disp_scratch) {
-		dma_free_coherent(dev, PAGE_SIZE, gdev->disp_scratch,
-				  gdev->disp_scratch_dma);
-		gdev->disp_scratch = NULL;
-		gdev->disp_scratch_dma = 0;
+	/*
+	 * Serialize teardown state transition with GPU reset/restore under
+	 * reset_lock so a concurrent recovery cannot re-enable displays or
+	 * event rings after has_display becomes false.
+	 */
+	mutex_lock(&gdev->reset_lock);
+	if (gdev->disp_fini_done) {
+		mutex_unlock(&gdev->reset_lock);
+		flush_work(&gdev->scan_free_work);
+		return;
 	}
-	gdev->display_count = 0;
+
+	WRITE_ONCE(gdev->has_display, false);
+
+	if (READ_ONCE(gdev->running)) {
+		for (i = 0; i < gdev->display_count; i++) {
+			struct ghci_dc *dc;
+			unsigned long flags;
+			bool need_ev_off;
+
+			dc = &gdev->dcs[i];
+			spin_lock_irqsave(&dc->lock, flags);
+			need_ev_off = dc->ev_base != 0u &&
+				      dc->o.life == GHCI_LIFE_RUN &&
+				      !dc->o.wedged &&
+				      dc->slot[GHCI_SLOT_RESTORE].st ==
+					GHCI_SLOT_FREE;
+			spin_unlock_irqrestore(&dc->lock, flags);
+			if (need_ev_off)
+				(void)ghci_dc_event_setup(dc, GHCI_SLOT_RESTORE,
+							  false);
+		}
+	}
+
+	for (i = 0; i < gdev->display_count; i++)
+		ghci_dc_stop(&gdev->dcs[i]);
+
+	if (READ_ONCE(gdev->running))
+		ghci_hw_update_irq_mask(gdev);
+
+	ghci_sched_sync_poll(gdev);
+	WRITE_ONCE(gdev->disp_fini_done, true);
+	mutex_unlock(&gdev->reset_lock);
+
+	if (!gdev->polled && gdev->irq > 0)
+		synchronize_irq(gdev->irq);
+
+	for (i = 0; i < gdev->display_count; i++)
+		ghci_dc_fini(&gdev->dcs[i]);
+
+	flush_work(&gdev->scan_free_work);
+}
+
+/* Processes display events, flip records, and Control completions for all DCs. */
+void ghci_disp_irq(struct ghci_device *gdev)
+{
+	u32 i;
+
+	if (!READ_ONCE(gdev->has_display) || !gdev->dcs)
+		return;
+
+	for (i = 0; i < gdev->display_count; i++)
+		ghci_dc_process(&gdev->dcs[i]);
+}
+
+/* Reports whether polled mode must keep running for active display work. */
+bool ghci_disp_needs_poll(struct ghci_device *gdev)
+{
+	u32 i;
+
+	if (!READ_ONCE(gdev->has_display) || !gdev->dcs)
+		return false;
+
+	for (i = 0; i < gdev->display_count; i++) {
+		struct ghci_dc *dc;
+		unsigned long flags;
+		bool need;
+
+		dc = &gdev->dcs[i];
+		need = false;
+
+		spin_lock_irqsave(&dc->lock, flags);
+		if (!dc->o.wedged && dc->o.life == GHCI_LIFE_RUN) {
+			if ((dc->o.taken_over && dc->o.hw == GHCI_HW_ON) ||
+			    dc->o.pl[GHCI_PL_PRIM].st != GHCI_PL_IDLE ||
+			    dc->o.pl[GHCI_PL_CURS].st != GHCI_PL_IDLE ||
+			    dc->o.pos_inflight ||
+			    dc->slot[0].st == GHCI_SLOT_BUSY ||
+			    dc->slot[1].st == GHCI_SLOT_BUSY)
+				need = true;
+		}
+		spin_unlock_irqrestore(&dc->lock, flags);
+
+		if (need)
+			return true;
+	}
+
+	return false;
+}
+
+/* Drains events/records and closes every display gate before CTRL.RESET. */
+void ghci_disp_reset_begin(struct ghci_device *gdev)
+{
+	u32 i;
+
+	lockdep_assert_held(&gdev->ring_lock);
+
+	if (!READ_ONCE(gdev->has_display) || !gdev->dcs)
+		return;
+
+	for (i = 0; i < gdev->display_count; i++)
+		ghci_dc_reset_begin(&gdev->dcs[i]);
+}
+
+/* Restores all display controllers after CTRL.RESET completes. */
+void ghci_disp_restore(struct ghci_device *gdev, bool state_lost)
+{
+	u32 i;
+	u32 j;
+	bool exited;
+
+	lockdep_assert_held(&gdev->reset_lock);
+
+	if (!READ_ONCE(gdev->has_display) || !gdev->dcs)
+		return;
+
+	mutex_lock(&gdev->ring_lock);
+	ghci_dsq_reset(gdev, atomic64_read(&gdev->reset_epoch));
+	mutex_unlock(&gdev->ring_lock);
+
+	if (gdev->disp_restore_fails >= GHCI_DISP_MAX_RESTORE_FAILS) {
+		drm_err(&gdev->drm,
+			"display restore failed %u times; keeping displays wedged\n",
+			gdev->disp_restore_fails);
+		for (i = 0; i < gdev->display_count; i++) {
+			struct ghci_dc *dc;
+			unsigned long flags;
+
+			dc = &gdev->dcs[i];
+			ghci_dc_mark(dc, GHCI_MARK_WEDGE, 0u);
+			spin_lock_irqsave(&dc->lock, flags);
+			dc->o.heal_at = 0u;
+			spin_unlock_irqrestore(&dc->lock, flags);
+			ghci_dc_settle(dc);
+		}
+		return;
+	}
+
+	for (i = 0; i < gdev->display_count; i++)
+		ghci_dc_restore_begin(&gdev->dcs[i]);
+
+	exited = false;
+	for (i = 0; i < gdev->display_count; i++) {
+		if (!ghci_dc_restore_one(&gdev->dcs[i], state_lost)) {
+			unsigned long flags;
+
+			exited = true;
+			gdev->disp_restore_fails++;
+			spin_lock_irqsave(&gdev->dcs[i].lock, flags);
+			gdev->dcs[i].stats.restore_exits++;
+			spin_unlock_irqrestore(&gdev->dcs[i].lock, flags);
+
+			for (j = i; j < gdev->display_count; j++)
+				ghci_dc_mark(&gdev->dcs[j], GHCI_MARK_WEDGE, 0u);
+			break;
+		}
+	}
+
+	if (!exited)
+		gdev->disp_restore_fails = 0u;
+
+	for (i = 0; i < gdev->display_count; i++)
+		ghci_dc_settle(&gdev->dcs[i]);
+}
+
+/* Marks all displays DEAD when a device reset fails to complete. */
+void ghci_disp_reset_failed(struct ghci_device *gdev)
+{
+	u32 i;
+
+	lockdep_assert_held(&gdev->reset_lock);
+
+	if (!READ_ONCE(gdev->has_display) || !gdev->dcs)
+		return;
+
+	for (i = 0; i < gdev->display_count; i++)
+		ghci_dc_mark(&gdev->dcs[i], GHCI_MARK_DEAD, 0u);
+}
+
+/* Marks all displays SUSPENDED before putting the device to sleep. */
+void ghci_disp_suspend(struct ghci_device *gdev)
+{
+	u32 i;
+
+	lockdep_assert_held(&gdev->reset_lock);
+
+	if (!READ_ONCE(gdev->has_display) || !gdev->dcs)
+		return;
+
+	for (i = 0; i < gdev->display_count; i++)
+		ghci_dc_mark(&gdev->dcs[i], GHCI_MARK_SUSPEND, 0u);
 }

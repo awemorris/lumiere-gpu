@@ -23,22 +23,38 @@ DKMS_SRC ?= $(TOP)/build/linux/ghci-$(GHCI_VERSION)
 SOURCES := Kbuild dkms.conf $(filter-out %.mod.c,$(wildcard *.c *.h)) compat/stdint.h \
 	include/uapi/drm/ghci_drm.h
 
-.PHONY: all modules clean test dkms-source
+TESTS := test_ghci_validate test_ghci_disp_calc test_ghci_disp_mode test_ghci_disp_logic test_ghci_disp_seq test_ghci_disp_model test_ghci_pm_calc
+RUN_TESTS := $(addprefix run-,$(TESTS))
+TEST_BINS := $(addprefix $(CURDIR)/tests/,$(TESTS))
+KMS_TEST_OUT ?= $(CURDIR)/tests/ghci_kms_test
+SANITIZE := -g -fsanitize=address,undefined -fno-sanitize-recover=all
+
+.PHONY: all modules clean test kms-test dkms-source $(RUN_TESTS)
 
 all: modules
 
 modules:
 	$(MAKE) -j$(JOBS) -C $(KDIR) M=$(CURDIR) W=1 modules
 
-test:
-	$(CC) -std=c11 -Wall -Wextra -Werror -I$(CURDIR) -I$(TOP)/include \
-		tests/test_ghci_validate.c -o $(CURDIR)/tests/test_ghci_validate
-	$(CURDIR)/tests/test_ghci_validate
-	rm -f $(CURDIR)/tests/test_ghci_validate
+test: $(RUN_TESTS)
+
+# Every test except the validator test is built with ASan and UBSan.
+$(RUN_TESTS): run-%: tests/%.c
+	$(CC) -std=c11 -Wall -Wextra -Werror \
+		$(if $(filter test_ghci_validate,$*),,$(SANITIZE)) \
+		-I$(CURDIR) -I$(TOP)/include $< -o $(CURDIR)/tests/$*
+	$(CURDIR)/tests/$*
+	rm -f $(CURDIR)/tests/$*
+
+# Real-hardware KMS test binary (built on demand; not run by `make test`).
+kms-test: tests/ghci_kms_test.c
+	$(CC) -std=c11 -Wall -Wextra -Werror -O2 \
+		-I/usr/include/drm -I$(CURDIR)/include/uapi/drm \
+		$< -o $(KMS_TEST_OUT)
 
 clean:
 	$(MAKE) -C $(KDIR) M=$(CURDIR) clean
-	rm -f $(CURDIR)/tests/test_ghci_validate
+	rm -f $(TEST_BINS) $(CURDIR)/tests/ghci_kms_test
 
 # A tree that does not need the rest of the repository: the GHCI headers
 # go to hw/.

@@ -255,7 +255,8 @@ static int ghci_pt_alloc_impl(struct ghci_device *gdev, u32 session_id,
 		mutex_lock(&gdev->vram_lock);
 		ret = drm_mm_insert_node_generic(&gdev->vram_mm,
 						 &blk->mm_node, bytes,
-						 align ? align : page_sz, 0,
+						 align ? align : page_sz,
+						 GHCI_VRAM_NODE_PT,
 						 DRM_MM_INSERT_BEST);
 		if (!ret) {
 			blk->base_pa = blk->mm_node.start;

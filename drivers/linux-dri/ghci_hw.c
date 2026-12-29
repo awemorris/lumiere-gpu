@@ -642,7 +642,6 @@ static bool ghci_cp_stop(struct ghci_device *gdev)
 	}
 
 	ghci_write(gdev, GHCI_REG_CTRL, 0);
-	ghci_set_master(gdev, false);
 	WRITE_ONCE(gdev->running, false);
 	if (stopped) {
 		gdev->reset_failed = false;
@@ -731,9 +730,12 @@ int ghci_hw_reset_and_restart(struct ghci_device *gdev)
 	int ret;
 
 	mutex_lock(&gdev->ring_lock);
+	ghci_disp_reset_begin(gdev);
 	stopped = ghci_cp_stop(gdev);
 	if (!stopped) {
+		ghci_set_master(gdev, false);
 		mutex_unlock(&gdev->ring_lock);
+		ghci_disp_reset_failed(gdev);
 		return -EIO;
 	}
 
@@ -746,8 +748,11 @@ int ghci_hw_reset_and_restart(struct ghci_device *gdev)
 	ghci_hw_setup_prot(gdev);
 	ret = ghci_cp_run(gdev);
 	mutex_unlock(&gdev->ring_lock);
-	if (ret)
+	if (ret) {
+		ghci_set_master(gdev, false);
+		ghci_disp_reset_failed(gdev);
 		return ret;
+	}
 
 	/* 1.0 reset erratum (§5 l.746): wait for first HOST_FLUSH fence
 	 * using VRAM-scaled timeout so protected-VRAM scrub finishes cleanly. */
@@ -772,14 +777,9 @@ int ghci_hw_reset_and_restart(struct ghci_device *gdev)
 			goto fail_stop;
 	}
 
-	/* CTRL.RESET disables DSQ event rings; re-enable them after restart. */
-	if (gdev->has_display) {
-		ret = ghci_disp_reinit_after_reset(gdev);
-		if (ret)
-			drm_warn(&gdev->drm,
-				 "display event ring re-init after reset failed (%d)\n",
-				 ret);
-	}
+	/* CTRL.RESET disables DSQ event rings; restore displays after restart. */
+	if (gdev->has_display)
+		ghci_disp_restore(gdev, false);
 
 	return 0;
 
@@ -787,7 +787,9 @@ fail_stop:
 	/* never leave gdev->running == true if MMU / fault log setup failed. */
 	mutex_lock(&gdev->ring_lock);
 	ghci_cp_stop(gdev);
+	ghci_set_master(gdev, false);
 	mutex_unlock(&gdev->ring_lock);
+	ghci_disp_reset_failed(gdev);
 	return ret;
 }
 
@@ -799,6 +801,177 @@ void ghci_hw_close_local_window(struct ghci_device *gdev)
 	if (ghci_read(gdev, GHCI_REG_MEM_WINDOW_CTRL) &
 	    GHCI_MEM_WINDOW_ENABLE)
 		ghci_write(gdev, GHCI_REG_MEM_WINDOW_CTRL, 0);
+}
+
+/*
+ * Halts the CP for system suspend while preserving ring registers and writing a
+ * non-zero IRQ_ENABLE sentinel (with CTRL.IRQ_GLOBAL cleared) so resume can
+ * reliably distinguish preserved D0 registers from power-lost hardware.
+ * Caller holds reset_lock and ring_lock.
+ */
+void ghci_hw_pm_halt_cp(struct ghci_device *gdev)
+{
+	u32 sentinel;
+
+	if (!READ_ONCE(gdev->running)) {
+		gdev->pm_saved_irq_en = 0u;
+		ghci_set_master(gdev, false);
+		return;
+	}
+
+	if (ghci_read(gdev, GHCI_REG_STATUS) & GHCI_STATUS_FAULTED)
+		goto fallback_reset;
+
+	ghci_write(gdev, GHCI_REG_CTRL, GHCI_CTRL_HALT);
+	if (ghci_wait_reg(gdev, GHCI_REG_STATUS, GHCI_STATUS_HALTED,
+			  GHCI_STATUS_HALTED, gdev->halt_wait_ms)) {
+		drm_warn(&gdev->drm, "CP did not halt for suspend; resetting\n");
+		goto fallback_reset;
+	}
+
+	sentinel = gdev->irq_mask ? gdev->irq_mask : GHCI_IRQ_FENCE;
+	ghci_write(gdev, GHCI_REG_IRQ_ENABLE, sentinel);
+	gdev->pm_saved_irq_en = sentinel;
+	gdev->pm_saved_ring_lo = lower_32_bits(gdev->ring_dma);
+	gdev->pm_saved_ring_hi = upper_32_bits(gdev->ring_dma);
+
+	ghci_set_master(gdev, false);
+	WRITE_ONCE(gdev->running, false);
+	return;
+
+fallback_reset:
+	(void)ghci_cp_stop(gdev);
+	ghci_set_master(gdev, false);
+	gdev->pm_saved_irq_en = 0u;
+}
+
+/*
+ * Detects whether hardware registers survived suspend by matching the
+ * IRQ_ENABLE and RING_BASE_LO/HI values recorded before stopping the CP.
+ */
+bool ghci_hw_pm_regs_intact(struct ghci_device *gdev)
+{
+	if (gdev->pm_saved_irq_en == 0u)
+		return false;
+	if (ghci_read(gdev, GHCI_REG_MAGIC) != GHCI_MAGIC)
+		return false;
+	if (ghci_read(gdev, GHCI_REG_STATUS) & GHCI_STATUS_FAULTED)
+		return false;
+	if (ghci_read(gdev, GHCI_REG_IRQ_ENABLE) != gdev->pm_saved_irq_en)
+		return false;
+	if (ghci_read(gdev, GHCI_REG_RING_BASE_LO) != gdev->pm_saved_ring_lo)
+		return false;
+	if (ghci_read(gdev, GHCI_REG_RING_BASE_HI) != gdev->pm_saved_ring_hi)
+		return false;
+	return true;
+}
+
+/* Resumes a halted CP whose register state survived suspend (s2idle / D0). */
+int ghci_hw_pm_resume_warm(struct ghci_device *gdev)
+{
+	u32 ctrl;
+	u64 f_epoch;
+	u64 f_seq;
+
+	lockdep_assert_held(&gdev->reset_lock);
+
+	mutex_lock(&gdev->ring_lock);
+	ghci_irq_enable(gdev);
+	ctrl = GHCI_CTRL_RUN | GHCI_CTRL_WDT_EN;
+	if (!gdev->polled)
+		ctrl |= GHCI_CTRL_IRQ_GLOBAL;
+	ghci_set_master(gdev, true);
+	wmb();
+	ghci_write(gdev, GHCI_REG_CTRL, ctrl);
+	WRITE_ONCE(gdev->running, true);
+	mutex_unlock(&gdev->ring_lock);
+
+	f_epoch = 0u;
+	f_seq = ghci_ring_emit_fence_epoch(gdev, &f_epoch);
+	return ghci_fence_wait_epoch(gdev, f_seq, f_epoch,
+				     ghci_first_fence_timeout_ms(gdev));
+}
+
+/*
+ * Performs full hardware re-initialization after power loss (S3 / hibernate):
+ * CTRL.RESET, PROT, CPFW + CP restart, capability verification, and MMU/fault
+ * log setup. Does not restore displays or replay VMs (handled by ghci_pm.c).
+ */
+int ghci_hw_pm_resume_cold(struct ghci_device *gdev)
+{
+	u32 saved_dev_caps;
+	u32 saved_ext;
+	u32 saved_ext2;
+	u64 f_epoch;
+	u64 f_seq;
+	bool stopped;
+	int ret;
+
+	lockdep_assert_held(&gdev->reset_lock);
+
+	if (ghci_read(gdev, GHCI_REG_MAGIC) != GHCI_MAGIC ||
+	    ghci_read(gdev, GHCI_REG_VERSION) != gdev->version) {
+		drm_err(&gdev->drm, "device identity mismatch on resume\n");
+		return -ENODEV;
+	}
+
+	saved_dev_caps = ghci_caps_word(gdev, GHCI_CAPS_WORD_DEVICE_CAPS);
+	saved_ext = ghci_caps_word(gdev, GHCI_CAPS_WORD_EXT_CAP_FEATURE);
+	saved_ext2 = gdev->ext_cap_feature2;
+
+	mutex_lock(&gdev->ring_lock);
+	stopped = ghci_cp_stop(gdev);
+	if (!stopped) {
+		ghci_set_master(gdev, false);
+		mutex_unlock(&gdev->ring_lock);
+		return -EIO;
+	}
+	atomic64_inc(&gdev->reset_epoch);
+	ghci_hw_setup_prot(gdev);
+	ret = ghci_cp_run(gdev);
+	mutex_unlock(&gdev->ring_lock);
+	if (ret) {
+		ghci_set_master(gdev, false);
+		return ret;
+	}
+
+	f_epoch = 0u;
+	f_seq = ghci_ring_emit_fence_epoch(gdev, &f_epoch);
+	ret = ghci_fence_wait_epoch(gdev, f_seq, f_epoch,
+				    ghci_first_fence_timeout_ms(gdev));
+	if (ret)
+		goto fail_stop;
+
+	ret = ghci_ring_query_caps(gdev);
+	if (ret)
+		goto fail_stop;
+	if (ghci_caps_word(gdev, GHCI_CAPS_WORD_DEVICE_CAPS) != saved_dev_caps ||
+	    ghci_caps_word(gdev, GHCI_CAPS_WORD_EXT_CAP_FEATURE) != saved_ext ||
+	    gdev->ext_cap_feature2 != saved_ext2) {
+		drm_err(&gdev->drm, "hardware capabilities changed across resume\n");
+		ret = -ENODEV;
+		goto fail_stop;
+	}
+
+	if (ghci_has_walker(gdev)) {
+		ghci_pt_free_session(gdev, GHCI_SESSION_ALL, true);
+		ret = ghci_hw_enable_mmu(gdev);
+		if (ret)
+			goto fail_stop;
+	} else if (ghci_has_prot(gdev)) {
+		ret = ghci_hw_enable_fault_log(gdev);
+		if (ret)
+			goto fail_stop;
+	}
+
+	return 0;
+
+fail_stop:
+	mutex_lock(&gdev->ring_lock);
+	(void)ghci_cp_stop(gdev);
+	ghci_set_master(gdev, false);
+	mutex_unlock(&gdev->ring_lock);
+	return ret;
 }
 
 /*
@@ -835,15 +1008,13 @@ irqreturn_t ghci_irq_handler(int irq, void *arg)
 	ghci_write(gdev, GHCI_REG_IRQ_STATUS, status);
 	(void)ghci_read(gdev, GHCI_REG_IRQ_STATUS);
 
-	if (status & GHCI_IRQ_DISPLAY) {
-		ghci_disp_irq(gdev);
-		wake_up_all(&gdev->disp_wq);
-	}
-
 	if (status & GHCI_IRQ_FENCE) {
 		ghci_fence_process(gdev);
 		wake_up_all(&gdev->fence_wq);
 	}
+
+	if (status & (GHCI_IRQ_DISPLAY | GHCI_IRQ_FENCE))
+		ghci_disp_irq(gdev);
 
 	if (status & (GHCI_IRQ_FAULT | GHCI_IRQ_WATCHDOG)) {
 		drm_err_ratelimited(&gdev->drm,
@@ -851,7 +1022,6 @@ irqreturn_t ghci_irq_handler(int irq, void *arg)
 				    status,
 				    ghci_read(gdev, GHCI_REG_FAULT_INFO));
 		wake_up_all(&gdev->fence_wq);
-		wake_up_all(&gdev->disp_wq);
 		ghci_sched_queue_fault(gdev);
 	}
 
@@ -983,7 +1153,6 @@ int ghci_hw_init(struct ghci_device *gdev)
 	int ret;
 
 	init_waitqueue_head(&gdev->fence_wq);
-	init_waitqueue_head(&gdev->disp_wq);
 	spin_lock_init(&gdev->fence_lock);
 	INIT_LIST_HEAD(&gdev->pending_fences);
 	gdev->fence_context = dma_fence_context_alloc(1);
@@ -1003,7 +1172,6 @@ int ghci_hw_init(struct ghci_device *gdev)
 	INIT_LIST_HEAD(&gdev->pt_pages);
 	mutex_init(&gdev->vram_lock);
 	mutex_init(&gdev->vram_clear_lock);
-	mutex_init(&gdev->disp_lock);
 
 	ret = devm_mutex_init(gdev->drm.dev, &gdev->ring_lock);
 	if (ret)
@@ -1031,6 +1199,7 @@ int ghci_hw_init(struct ghci_device *gdev)
 		if (gdev->fw_local_size != 0) {
 			gdev->fw_vram_node.start = gdev->fw_local_base;
 			gdev->fw_vram_node.size = gdev->fw_local_size;
+			gdev->fw_vram_node.color = GHCI_VRAM_NODE_FW;
 			ret = drm_mm_reserve_node(&gdev->vram_mm,
 						  &gdev->fw_vram_node);
 			if (ret) {
@@ -1163,9 +1332,11 @@ void ghci_hw_fini(struct ghci_device *gdev)
 {
 	/* if an earlier reset already failed, never free GPU DMA memory. */
 	if (!gdev->reset_failed && ghci_cp_stop(gdev)) {
+		ghci_set_master(gdev, false);
 		ghci_vm_reap_zombies(gdev);
 		ghci_free_memory(gdev);
 	} else {
+		ghci_set_master(gdev, false);
 		/* The GPU may still write the ring and the fence page: they
 		 * stay allocated for the life of the system. */
 		drm_err(&gdev->drm, "the GPU did not stop; its memory is kept\n");

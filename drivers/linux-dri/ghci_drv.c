@@ -14,12 +14,22 @@
 #include <linux/module.h>
 #include <linux/version.h>
 
+#include <drm/drm_atomic_helper.h>
+#if __has_include(<drm/clients/drm_client_setup.h>)
+#include <drm/clients/drm_client_setup.h>
+#define GHCI_HAVE_CLIENT_SETUP
+#elif __has_include(<drm/drm_client_setup.h>)
+#include <drm/drm_client_setup.h>
+#define GHCI_HAVE_CLIENT_SETUP
+#endif
 #include <drm/drm_drv.h>
+#include <drm/drm_fbdev_ttm.h>
 #include <drm/drm_gem.h>
 #include <drm/drm_gem_shmem_helper.h>
 #include <drm/drm_ioctl.h>
 #include <drm/drm_prime.h>
 #include <drm/drm_print.h>
+#include <drm/drm_probe_helper.h>
 
 #include "ghci_drv.h"
 
@@ -44,6 +54,7 @@ static void ghci_debugfs_init(struct drm_minor *minor)
 	 * (GHCI_SHIM_CAPS). */
 	debugfs_create_blob("ghci_caps", 0444, minor->debugfs_root,
 			    &gdev->caps_blob);
+	ghci_kms_debugfs_init(minor);
 }
 
 DEFINE_DRM_GEM_FOPS(ghci_fops);
@@ -58,7 +69,9 @@ static const struct drm_driver ghci_drm_driver = {
 	.num_ioctls = ARRAY_SIZE(ghci_ioctls),
 	.fops = &ghci_fops,
 	.gem_create_object = ghci_gem_create_object,
-	DRM_GEM_SHMEM_DRIVER_OPS,
+	.dumb_create = ghci_dumb_create,
+	.gem_prime_import_sg_table = drm_gem_shmem_prime_import_sg_table,
+	DRM_FBDEV_TTM_DRIVER_OPS,
 	.debugfs_init = ghci_debugfs_init,
 	.name = DRM_GHCI_DRIVER_NAME,
 	.desc = GHCI_DRIVER_DESC,
@@ -148,16 +161,54 @@ int ghci_device_probe(struct device *dev, void __iomem *mmio, int irq,
 	if (ret)
 		goto err_sched;
 
-	if (!gdev->has_display || !gdev->drm.mode_config.funcs)
+	if (gdev->has_display) {
+		if ((gdev->boot_caps & GHCI_BOOT_CAP_BOOT_DISP) &&
+		    (ghci_read(gdev, GHCI_REG_BOOT_DISP_STATUS) &
+		     GHCI_BOOT_DISP_STATUS_ACTIVE) &&
+		    gdev->bus->remove_conflicting_fb) {
+			ret = gdev->bus->remove_conflicting_fb(gdev);
+			if (ret)
+				drm_warn(&gdev->drm,
+					 "failed to remove conflicting framebuffer (%d)\n",
+					 ret);
+		}
+
+		ret = ghci_kms_init(gdev);
+		if (ret) {
+			drm_warn(&gdev->drm,
+				 "KMS init failed (%d); continuing render-only\n",
+				 ret);
+			drm_kms_helper_poll_fini(&gdev->drm);
+			ghci_disp_fini(gdev);
+		} else {
+			gdev->kms_ready = true;
+		}
+	}
+
+	if (!gdev->has_display || !gdev->kms_ready)
 		gdev->drm.driver_features &= ~(DRIVER_MODESET | DRIVER_ATOMIC);
 
 	ret = drm_dev_register(&gdev->drm, 0);
 	if (ret)
 		goto err_disp;
 
+	if (gdev->has_display && gdev->kms_ready) {
+#ifdef GHCI_HAVE_CLIENT_SETUP
+		drm_client_setup(&gdev->drm, NULL);
+#else
+		drm_fbdev_ttm_setup(&gdev->drm, 32);
+#endif
+	}
+
+	ret = ghci_pm_init(gdev);
+	if (ret)
+		drm_warn(&gdev->drm, "PM notifier init failed (%d)\n", ret);
+
 	return 0;
 
 err_disp:
+	drm_kms_helper_poll_fini(&gdev->drm);
+	gdev->kms_ready = false;
 	ghci_disp_fini(gdev);
 err_sched:
 	ghci_sched_fini(gdev);
@@ -170,7 +221,13 @@ void ghci_device_remove(struct device *dev)
 {
 	struct ghci_device *gdev = dev_get_drvdata(dev);
 
+	ghci_pm_fini(gdev);
+	drm_kms_helper_poll_fini(&gdev->drm);
 	drm_dev_unplug(&gdev->drm);
+	if (gdev->kms_ready) {
+		drm_atomic_helper_shutdown(&gdev->drm);
+		gdev->kms_ready = false;
+	}
 	ghci_disp_fini(gdev);
 	ghci_sched_fini(gdev);
 	ghci_hw_fini(gdev);
@@ -183,6 +240,12 @@ void ghci_device_shutdown(struct device *dev)
 	if (!gdev)
 		return;
 
+	ghci_pm_fini(gdev);
+	drm_kms_helper_poll_fini(&gdev->drm);
+	if (gdev->kms_ready) {
+		drm_atomic_helper_shutdown(&gdev->drm);
+		gdev->kms_ready = false;
+	}
 	ghci_disp_fini(gdev);
 	ghci_sched_fini(gdev);
 	ghci_hw_fini(gdev);

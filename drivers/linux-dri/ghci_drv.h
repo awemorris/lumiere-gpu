@@ -25,6 +25,8 @@
 #include <linux/kref.h>
 #include <linux/list.h>
 #include <linux/mutex.h>
+#include <linux/notifier.h>
+#include <linux/pm.h>
 #include <linux/rbtree.h>
 #include <linux/spinlock.h>
 #include <linux/wait.h>
@@ -42,6 +44,8 @@
 
 #include "ghci_cmd.h"
 #include "ghci_regs.h"
+#include "ghci_dc.h"
+#include "ghci_pm_calc.h"
 
 #include "include/uapi/drm/ghci_drm.h"
 
@@ -88,6 +92,8 @@ struct ghci_bus_ops {
 	int (*reset)(struct ghci_device *gdev);
 	/* The PCI IDs user space is told, zero where the bus has none. */
 	void (*identify)(struct ghci_device *gdev, u32 *vendor, u32 *device);
+	/* Removes conflicting firmware framebuffers; NULL on non-PCI buses. */
+	int (*remove_conflicting_fb)(struct ghci_device *gdev);
 };
 
 struct ghci_hw_fence {
@@ -225,16 +231,25 @@ struct ghci_device {
 
 	/* Display state (DSQ multi-DC, §13.2). */
 	bool has_display;
+	bool disp_fini_done;
+	bool kms_ready;
 	u32 display_count;
-	void *disp_scratch;
-	dma_addr_t disp_scratch_dma;
-	GhciDisplayEventRecord *disp_event_rings[GHCI_DISP_MAX_DISPLAYS];
-	dma_addr_t disp_event_dmas[GHCI_DISP_MAX_DISPLAYS];
-	u64 disp_event_setup_seq[GHCI_DISP_MAX_DISPLAYS];
-	u64 disp_event_seq[GHCI_DISP_MAX_DISPLAYS];
-	u64 disp_comp_seq;
-	wait_queue_head_t disp_wq;
-	struct mutex disp_lock;
+	struct ghci_dc *dcs;
+	struct ghci_dsq_use dsq_use;
+	u8 disp_restore_fails;
+	struct llist_head scan_free;
+	struct work_struct scan_free_work;
+
+	/* Suspend/resume state and VRAM backup tracking. */
+	struct notifier_block pm_nb;
+	bool pm_nb_registered;
+	struct mutex pm_backup_lock;
+	struct list_head pm_backups;
+	bool pm_backed_up;
+	int pm_prepare_err;
+	u32 pm_saved_irq_en;
+	u32 pm_saved_ring_lo;
+	u32 pm_saved_ring_hi;
 
 	bool hw_configured;
 	bool reset_failed;
@@ -551,6 +566,10 @@ int ghci_hw_reset_and_restart(struct ghci_device *gdev);
 void ghci_hw_log_fault(struct ghci_device *gdev, const char *what);
 void ghci_hw_update_irq_mask(struct ghci_device *gdev);
 void ghci_hw_close_local_window(struct ghci_device *gdev);
+void ghci_hw_pm_halt_cp(struct ghci_device *gdev);
+bool ghci_hw_pm_regs_intact(struct ghci_device *gdev);
+int ghci_hw_pm_resume_warm(struct ghci_device *gdev);
+int ghci_hw_pm_resume_cold(struct ghci_device *gdev);
 irqreturn_t ghci_irq_handler(int irq, void *arg);
 u32 ghci_protection(const struct ghci_device *gdev);
 
@@ -614,6 +633,8 @@ int ghci_bo_gpu_addr(struct ghci_device *gdev, struct ghci_bo *bo, u64 *addr);
 int ghci_bo_scanout_addr(struct ghci_device *gdev, struct ghci_bo *bo, u64 *pa);
 int ghci_bo_get_sgt(struct ghci_device *gdev, struct ghci_bo *bo,
 		    struct sg_table **out_sgt);
+int ghci_dumb_create(struct drm_file *file, struct drm_device *drm,
+		     struct drm_mode_create_dumb *args);
 
 /* ghci_vm.c */
 int ghci_vm_init_dev(struct ghci_device *gdev);
@@ -656,6 +677,7 @@ void ghci_pt_free_all(struct ghci_device *gdev);
 int ghci_sched_init(struct ghci_device *gdev);
 void ghci_sched_fini(struct ghci_device *gdev);
 void ghci_sched_kick_poll(struct ghci_device *gdev);
+void ghci_sched_sync_poll(struct ghci_device *gdev);
 void ghci_sched_queue_fault(struct ghci_device *gdev);
 void ghci_sched_process_fault(struct ghci_device *gdev);
 void ghci_sched_recover(struct ghci_device *gdev);
@@ -664,20 +686,22 @@ struct ghci_job *ghci_job_alloc(struct ghci_vm *vm, struct drm_file *file,
 				enum ghci_job_type type);
 void ghci_job_free_partial(struct ghci_job *job);
 
-/* ghci_disp.c */
-int ghci_disp_init(struct ghci_device *gdev);
-int ghci_disp_reinit_after_reset(struct ghci_device *gdev);
-void ghci_disp_fini(struct ghci_device *gdev);
-void ghci_disp_irq(struct ghci_device *gdev);
-void ghci_disp_poll_all(struct ghci_device *gdev);
-int ghci_disp_validate_mode(const struct ghci_device *gdev,
-			    const GhciDisplayModeDesc *mode);
-int ghci_disp_set_mode(struct ghci_device *gdev, u32 display_id,
-		       const GhciDisplayModeDesc *mode, bool check_only,
-		       u32 *out_status);
-int ghci_disp_flip(struct ghci_device *gdev, u32 display_id, u64 base_pa,
-		   u32 stride_bytes, u8 scanout_format, u32 flags,
-		   u32 flip_cookie);
+/* ghci_dc.c */
+void ghci_scan_free_work_fn(struct work_struct *work);
+
+/* ghci_ddc.c */
+struct i2c_adapter *ghci_ddc_init(struct ghci_dc *dc);
+bool ghci_scdc_setup(struct drm_connector *connector, bool high);
+
+/* ghci_kms.c */
+int ghci_kms_init(struct ghci_device *gdev);
+void ghci_kms_hpd_work(struct ghci_dc *dc);
+void ghci_kms_debugfs_init(struct drm_minor *minor);
+
+/* ghci_pm.c */
+extern const struct dev_pm_ops ghci_pm_ops;
+int ghci_pm_init(struct ghci_device *gdev);
+void ghci_pm_fini(struct ghci_device *gdev);
 
 /* ghci_ioctl.c */
 #define GHCI_NUM_IOCTLS		(DRM_GHCI_BO_WAIT + 1)
