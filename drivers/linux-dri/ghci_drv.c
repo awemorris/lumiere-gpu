@@ -15,8 +15,12 @@
 #include <linux/version.h>
 
 #include <drm/drm_atomic_helper.h>
-#if __has_include(<drm/drm_client_setup.h>)
+#if __has_include(<drm/clients/drm_client_setup.h>)
+#include <drm/clients/drm_client_setup.h>
+#define GHCI_HAVE_CLIENT_SETUP
+#elif __has_include(<drm/drm_client_setup.h>)
 #include <drm/drm_client_setup.h>
+#define GHCI_HAVE_CLIENT_SETUP
 #endif
 #include <drm/drm_drv.h>
 #include <drm/drm_fbdev_ttm.h>
@@ -185,7 +189,7 @@ int ghci_device_probe(struct device *dev, void __iomem *mmio, int irq,
 		goto err_disp;
 
 	if (gdev->has_display && gdev->drm.mode_config.funcs) {
-#if __has_include(<drm/drm_client_setup.h>)
+#ifdef GHCI_HAVE_CLIENT_SETUP
 		drm_client_setup(&gdev->drm, NULL);
 #else
 		drm_fbdev_ttm_setup(&gdev->drm, 32);

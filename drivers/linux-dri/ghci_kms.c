@@ -15,6 +15,7 @@
 #include <linux/overflow.h>
 #include <linux/seq_file.h>
 #include <linux/slab.h>
+#include <linux/version.h>
 
 #include <drm/drm_atomic.h>
 #include <drm/drm_atomic_helper.h>
@@ -268,6 +269,9 @@ static const struct drm_framebuffer_funcs ghci_fb_funcs = {
 /* Validates scanout requirements before creating a linear GEM framebuffer. */
 static struct drm_framebuffer *
 ghci_fb_create(struct drm_device *dev, struct drm_file *file,
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 17, 0)
+	       const struct drm_format_info *info,
+#endif
 	       const struct drm_mode_fb_cmd2 *mode_cmd)
 {
 	struct ghci_device *gdev;
@@ -325,7 +329,12 @@ ghci_fb_create(struct drm_device *dev, struct drm_file *file,
 	if (ret)
 		return ERR_PTR(-EINVAL);
 
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 17, 0)
+	return drm_gem_fb_create_with_funcs(dev, file, info, mode_cmd,
+					    &ghci_fb_funcs);
+#else
 	return drm_gem_fb_create_with_funcs(dev, file, mode_cmd, &ghci_fb_funcs);
+#endif
 }
 
 /* ---- Primary plane ---- */
@@ -727,7 +736,12 @@ static void ghci_cursor_atomic_update(struct drm_plane *plane,
  * a WRITE fence is still unsignaled so DRM falls back to a regular commit.
  */
 static int ghci_cursor_atomic_async_check(struct drm_plane *plane,
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 15, 0)
+					  struct drm_atomic_state *state,
+					  bool flip)
+#else
 					  struct drm_atomic_state *state)
+#endif
 {
 	struct drm_plane_state *new_state;
 	struct drm_gem_object *obj;
@@ -1360,7 +1374,11 @@ static int ghci_connector_get_modes(struct drm_connector *connector)
 
 static enum drm_mode_status
 ghci_connector_mode_valid(struct drm_connector *connector,
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 15, 0)
+			  const struct drm_display_mode *mode)
+#else
 			  struct drm_display_mode *mode)
+#endif
 {
 	struct ghci_output *out;
 
@@ -1641,9 +1659,13 @@ int ghci_kms_init(struct ghci_device *gdev)
 	drm_mode_config_reset(drm);
 
 	if (has_sense || has_i2c) {
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 16, 0)
+		drmm_kms_helper_poll_init(drm);
+#else
 		ret = drmm_kms_helper_poll_init(drm);
 		if (ret)
 			return ret;
+#endif
 	}
 
 	return 0;
