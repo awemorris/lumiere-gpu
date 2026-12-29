@@ -56,7 +56,8 @@ module atg_su_lsu #(
 	parameter ENABLE_STORAGE_8BIT = 0,	/* 1: lb/lbu/sb byte accesses */
 	parameter ENABLE_STORAGE_16BIT = 0,	/* 1: lh/lhu/sh halfword accesses */
 	parameter ENABLE_INT64_ATOMIC = 0,	/* 1: 64-bit global atomics (atom64) */
-	parameter ENABLE_VULKAN_MEMORY_MODEL = 0	/* 1: VMM fence vis / .acq L1D invalidate */
+	parameter ENABLE_VULKAN_MEMORY_MODEL = 0,	/* 1: VMM fence vis / .acq L1D invalidate */
+	parameter GHCI_MINOR = 1	/* GHCI minor version; 0 has no lw.x and ld.64.x (no CAP_LOAD_EXEC) */
 ) (
 	input wire clk,
 	input wire rst_n,
@@ -449,11 +450,14 @@ module atg_su_lsu #(
 	 * - amask (MC/D$ pending requests): EXEC for lw.x, ld.64.x and sw.x (the
 	 *   uop's sub[0]), side_mask for all other loads, stores and atomics, so a
 	 *   helper or killed lane of a plain load makes no access, cannot fault and
-	 *   receives 0. */
+	 *   receives 0.  With GHCI_MINOR 0 a plain load has no .x form, and every
+	 *   lane in EXEC makes it like a live lane. */
 	wire use_exec_wb_raw  = (({op_ctl_b, op[3:0]} == ATG_LSU_LW) || ({op_ctl_b, op[3:0]} == ATG_LSU_LD64)) ||
 	                        (({op_ctl_b, op[3:0]} == ATG_LSU_SW) && x_uop[ATG_UOP_SUB]);
-	wire use_exec_req_raw = (({op_ctl_b, op[3:0]} == ATG_LSU_SW) || ({op_ctl_b, op[3:0]} == ATG_LSU_LW) ||
-	                         ({op_ctl_b, op[3:0]} == ATG_LSU_LD64)) && x_uop[ATG_UOP_SUB];
+	wire use_exec_req_raw = ((({op_ctl_b, op[3:0]} == ATG_LSU_SW) || ({op_ctl_b, op[3:0]} == ATG_LSU_LW) ||
+	                         ({op_ctl_b, op[3:0]} == ATG_LSU_LD64)) && x_uop[ATG_UOP_SUB]) ||
+	                        ((GHCI_MINOR == 0) && (({op_ctl_b, op[3:0]} == ATG_LSU_LW) ||
+	                                               ({op_ctl_b, op[3:0]} == ATG_LSU_LD64)));
 	wire [NPHYS-1:0] wb_mask = use_exec_wb_raw ? x_mask[NPHYS-1:0] : x_mask[2*NPHYS-1:NPHYS];
 `ifdef SYNTH_KINTEX7
 	wire use_exec = use_exec_req_raw;

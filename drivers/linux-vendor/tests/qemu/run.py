@@ -47,7 +47,7 @@ RESULT_RE = re.compile(r"^IKVF-RESULT\s+(PASS|FAIL)(?:\s+(.*))?$", re.M)
 
 
 def make_ramdisk(args, work):
-    """Appends an overlay cpio with /ikvf-init and both modules to the base ramdisk."""
+    """Appends an overlay cpio with /ikvf-init and test modules to the base ramdisk."""
     listing = work / "initramfs.list"
     lines = [
         "file /ikvf-init %s 0755 0 0" % os.path.abspath(str(INIT_SCRIPT)),
@@ -55,6 +55,21 @@ def make_ramdisk(args, work):
         "file /ikvf/ikvf.ko %s 0644 0 0" % os.path.abspath(args.core_ko),
         "file /ikvf/ikvf_ghci.ko %s 0644 0 0" % os.path.abspath(args.ghci_ko),
     ]
+    if args.thread_ko:
+        lines.append(
+            "file /ikvf/ikvf_test_thread.ko %s 0644 0 0"
+            % os.path.abspath(args.thread_ko)
+        )
+    if args.test_ko:
+        lines.append(
+            "file /ikvf/ikvf_test.ko %s 0644 0 0"
+            % os.path.abspath(args.test_ko)
+        )
+    if args.user_bin:
+        lines.append(
+            "file /ikvf/ikvf-test %s 0755 0 0"
+            % os.path.abspath(args.user_bin)
+        )
     listing.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
     proc = subprocess.run(
@@ -99,7 +114,9 @@ def build_qemu_cmd(args, ramdisk):
         "-initrd",
         str(ramdisk),
         "-append",
-        "console=ttyS0,115200 earlycon=sbi rdinit=/ikvf-init",
+        "console=ttyS0,115200 earlycon=sbi rdinit=/ikvf-init"
+        + (" ikvf_suite=" + args.user_suite if args.user_bin else "")
+        + (" ikvf_skip_base=1" if args.skip_selftest else ""),
     ]
 
 
@@ -141,13 +158,14 @@ def run_qemu(cmd, log_path, timeout_sec):
     if timed_out:
         return 1, "timeout after %d seconds" % timeout_sec
 
-    match = RESULT_RE.search(text)
-    if not match:
+    matches = list(RESULT_RE.finditer(text))
+    if not matches:
         return 1, "missing IKVF-RESULT line (qemu rc=%d)" % process.returncode
-    if match.group(1) == "PASS":
-        return 0, "PASS"
-    detail = match.group(2) or "unknown reason"
-    return 1, "FAIL: %s" % detail
+    for match in matches:
+        if match.group(1) != "PASS":
+            detail = match.group(2) or "unknown reason"
+            return 1, "FAIL: %s" % detail
+    return 0, "PASS"
 
 
 def main():
@@ -160,6 +178,31 @@ def main():
     parser.add_argument("--cpio-tool", required=True, help="Path to gen_init_cpio binary")
     parser.add_argument("--core-ko", required=True, help="Path to ikvf.ko")
     parser.add_argument("--ghci-ko", required=True, help="Path to ikvf_ghci.ko")
+    parser.add_argument(
+        "--thread-ko",
+        default=None,
+        help="Optional path to ikvf_test_thread.ko (built with IKVF_TESTS=1)",
+    )
+    parser.add_argument(
+        "--test-ko",
+        default=None,
+        help="Optional path to ikvf_test.ko (built with IKVF_TESTS=1)",
+    )
+    parser.add_argument(
+        "--user-bin",
+        default=None,
+        help="Optional path to static guest user test binary",
+    )
+    parser.add_argument(
+        "--user-suite",
+        default="all",
+        help="Guest user test suite selector passed to /ikvf/ikvf-test (default all)",
+    )
+    parser.add_argument(
+        "--skip-selftest",
+        action="store_true",
+        help="Skip earlier selftest/thread loops and run only the guest /dev/gpu0 test binary",
+    )
     parser.add_argument("--work", required=True, help="Working directory for ramdisk and log")
     parser.add_argument("--timeout", type=int, default=300, help="QEMU timeout in seconds (default 300)")
     parser.add_argument(
@@ -169,7 +212,7 @@ def main():
     )
     args = parser.parse_args()
 
-    for label, path in (
+    required_files = [
         ("init.sh", str(INIT_SCRIPT)),
         ("sbi", args.sbi),
         ("image", args.image),
@@ -177,7 +220,15 @@ def main():
         ("cpio-tool", args.cpio_tool),
         ("core-ko", args.core_ko),
         ("ghci-ko", args.ghci_ko),
-    ):
+    ]
+    if args.thread_ko:
+        required_files.append(("thread-ko", args.thread_ko))
+    if args.test_ko:
+        required_files.append(("test-ko", args.test_ko))
+    if args.user_bin:
+        required_files.append(("user-bin", args.user_bin))
+
+    for label, path in required_files:
         if not Path(path).is_file():
             print("qemu-run: missing %s: %s" % (label, path), file=sys.stderr)
             return 1

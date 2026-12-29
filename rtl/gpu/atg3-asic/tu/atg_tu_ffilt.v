@@ -560,11 +560,15 @@ module atg_tu_ffilt #(
 	wire [1:0] csv_pre = meta_pre[9:8];
 	wire tbv_pre = meta_pre[3], esv_pre = meta_pre[2], ersv_pre = meta_pre[1], egsv_pre = meta_pre[0];
 	wire [3:0] bval_pre_use_v;
+	/* A custom border color gives only the components the format has; the
+	 * others are 0 (alpha 1), as with the other border colors. */
+	wire [3:0] bcus_pre_v;
 	genvar gbv;
 	generate
 	for (gbv = 0; gbv < 4; gbv = gbv + 1) begin : g_bv_use
 		assign bval_pre_use_v[gbv] = ({1'b0, csv_pre} < ncomp_bv_r[gbv]) ?
 			(bcls_bv_r[gbv] == 2'd2 || (bcls_bv_r[gbv] == 2'd1 && csv_pre == 2'd3)) : (csv_pre == 2'd3);
+		assign bcus_pre_v[gbv] = (bcls_bv_r[gbv] == 2'd3) && ({1'b0, csv_pre} < ncomp_bv_r[gbv]);
 	end
 	endgenerate
 	(* extract_reset = "no", keep = "true", equivalent_register_removal = "no" *) reg val_tb_0_q, val_tb_1_q, val_tb_2_q, val_tb_3_q;
@@ -576,10 +580,10 @@ module atg_tu_ffilt #(
 		val_tb_1_q <= tbv_pre;   wval_tb_1_q <= tbv_pre;
 		val_tb_2_q <= tbv_pre;   wval_tb_2_q <= tbv_pre;
 		val_tb_3_q <= tbv_pre;   wval_tb_3_q <= tbv_pre;
-		val_bval_q[15:0]   <= (bcls_bv_r[0] == 2'd3) ? r_bcol_custom_q[csv_pre * 32 +: 16] : (bval_pre_use_v[0] ? one[15:0]  : 16'd0);
-		val_bval_q[31:16]  <= (bcls_bv_r[1] == 2'd3) ? r_bcol_custom_q[csv_pre * 32 + 16 +: 16] : (bval_pre_use_v[1] ? one[31:16] : 16'd0);
-		wval_bval_q[15:0]  <= (bcls_bv_r[2] == 2'd3) ? r_bcol_custom_q[csv_pre * 32 +: 16] : (bval_pre_use_v[2] ? one[15:0]  : 16'd0);
-		wval_bval_q[31:16] <= (bcls_bv_r[3] == 2'd3) ? r_bcol_custom_q[csv_pre * 32 + 16 +: 16] : (bval_pre_use_v[3] ? one[31:16] : 16'd0);
+		val_bval_q[15:0]   <= bcus_pre_v[0] ? r_bcol_custom_q[csv_pre * 32 +: 16] : (bval_pre_use_v[0] ? one[15:0]  : 16'd0);
+		val_bval_q[31:16]  <= bcus_pre_v[1] ? r_bcol_custom_q[csv_pre * 32 + 16 +: 16] : (bval_pre_use_v[1] ? one[31:16] : 16'd0);
+		wval_bval_q[15:0]  <= bcus_pre_v[2] ? r_bcol_custom_q[csv_pre * 32 +: 16] : (bval_pre_use_v[2] ? one[15:0]  : 16'd0);
+		wval_bval_q[31:16] <= bcus_pre_v[3] ? r_bcol_custom_q[csv_pre * 32 + 16 +: 16] : (bval_pre_use_v[3] ? one[31:16] : 16'd0);
 		val_ev_sgn_en_q  <= blk && !tbv_pre && esv_pre && (csv_pre == 2'd0 || csv_pre == 2'd1);
 		wval_ev_sgn_en_q <= blk && !tbv_pre && esv_pre && (csv_pre == 2'd0 || csv_pre == 2'd1);
 		val_ev_sgn_q     <= (csv_pre == 2'd0) ? (esv_pre && ersv_pre) : (esv_pre && egsv_pre);
@@ -951,6 +955,9 @@ module atg_tu_ffilt #(
 			r_ycbcr_en  <= (ENABLE_SAMPLER_YCBCR != 0)  ? i_ycbcr_en  : 1'b0;
 			r_ycc_act   <= {4{(ENABLE_SAMPLER_YCBCR != 0) && i_ycbcr_en}};
 			r_ycbcr_cfg <= (ENABLE_SAMPLER_YCBCR != 0)  ? i_ycbcr_cfg : 4'd0;
+			/* The sampler's custom border color, of the same entry of the
+			 * cache's queue as ctl: the queue moves on in this cycle. */
+			r_bcol_custom <= i_bcol_custom;
 		end
 		if (ld_s[45])
 			r_ycc_fin_r[7:0]  <= {8{(ENABLE_SAMPLER_YCBCR != 0) && i_ycbcr_en}};
@@ -1670,7 +1677,7 @@ module atg_tu_ffilt #(
 			pr_q[15:12] <= pr_l[15:12];
 			nz_q[11:0]  <= nz_l[11:0];
 		end
-		if (!load_ce_r[17]) begin gath_b2_r <= gath; r_bcol_custom <= i_bcol_custom; end
+		if (!load_ce_r[17]) begin gath_b2_r <= gath; end
 
 		if (load1_ce_r[0])  begin inf_q[0] <= inf[0]; inf_q[13:9] <= inf[13:9]; inf_q[15] <= inf[15]; inf_q[28:23] <= inf[28:23]; end
 		if (!load1_ce_r[1]) begin inf_q[41:36] <= inf[41:36]; inf_q[54:49] <= inf[54:49]; end

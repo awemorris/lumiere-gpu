@@ -268,7 +268,9 @@ module atg_su_opd #(
 	wire a_sd64_s0 = a_sd64_op && !a_pair_r;
 	wire a_sd64_a64 = a_sd64_op && a_pair_r;
 	wire a_extra_pass = a_tex_rmode || a_sd64_a64;
-	wire a_wide = a_pair_r && a_uop[ATG_UOP_USE3];
+	/* A second coordinate pass is pending only before the Register-mode
+	 * pass, which is the last one of its group. */
+	wire a_wide = a_pair_r && a_uop[ATG_UOP_USE3] && !a_rmode_pass_r;
 	wire a_needs_step1 = !a_rmode_pass_r && (a_uop[ATG_UOP_USE3] || a_pair_r || a_sd64_s0);
 	wire a_step_done = !a_needs_step1 || a_step_ctl;
 	wire a_pass_done = (!a_wide || a_pass_r) && (!a_extra_pass || a_rmode_pass_r) && a_step_done;
@@ -628,21 +630,26 @@ module atg_su_opd #(
 	wire a_cl_hi_co_unused;
 	am_add #(.W(4)) u_acl_hi (.a(a_cl_hi0), .b(4'd1), .ci(1'b0), .s(a_cl_hi1), .co(a_cl_hi_co_unused));
 	wire [NPHYS-1:0] a_cl_co_unused;
-	wire [NPHYS*6-1:0] a_cl_s_all;
-	reg [5:0] a_wg_x_eff_r, a_wg_y_eff_r;
+	/*
+	 * A workgroup is at most min(256, 32 x NWARPS) threads, so the linear local
+	 * index and an axis size the divider must tell apart need LID_W bits.
+	 */
+	localparam LID_W = (NWARPS <= 2) ? 6 : (NWARPS <= 4) ? 7 : 8;
+	wire [NPHYS*LID_W-1:0] a_cl_s_all;
+	reg [LID_W-1:0] a_wg_x_eff_r, a_wg_y_eff_r;
 `ifndef SYNTH_KINTEX_ULTRASCALE
 	reg [7:0] a_wg_y_full_r;
 `endif
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
-			a_wg_x_eff_r <= 6'd0;
-			a_wg_y_eff_r <= 6'd0;
+			a_wg_x_eff_r <= {LID_W{1'b0}};
+			a_wg_y_eff_r <= {LID_W{1'b0}};
 `ifndef SYNTH_KINTEX_ULTRASCALE
 			a_wg_y_full_r <= 8'd0;
 `endif
 		end else if (a_pre_en_0) begin
-			a_wg_x_eff_r <= (|q_ext[7:6])   ? 6'd0 : q_ext[5:0];
-			a_wg_y_eff_r <= (|q_ext[15:14]) ? 6'd0 : q_ext[13:8];
+			a_wg_x_eff_r <= (|(q_ext[7:0] >> LID_W))  ? {LID_W{1'b0}} : q_ext[0 +: LID_W];
+			a_wg_y_eff_r <= (|(q_ext[15:8] >> LID_W)) ? {LID_W{1'b0}} : q_ext[8 +: LID_W];
 `ifndef SYNTH_KINTEX_ULTRASCALE
 			a_wg_y_full_r <= q_ext[15:8];
 `endif
@@ -722,7 +729,7 @@ module atg_su_opd #(
 					a_cl_l <= a_cl_s;
 			end
 			assign a_cl_r[la*9 +: 9]     = a_cl_l;
-			assign a_cl_s_all[la*6 +: 6] = a_cl_l[5:0];
+			assign a_cl_s_all[la*LID_W +: LID_W] = a_cl_l[LID_W-1:0];
 `ifndef SYNTH_KINTEX_ULTRASCALE
 			reg [7:0] a_lidx_l, a_dm_x_hi_l, a_lidy_l, a_lidz_l;
 			reg       a_wg_z_zero_l, a_wg_y_zero_l;
@@ -759,33 +766,40 @@ module atg_su_opd #(
 	endgenerate
 
 `ifdef SYNTH_KINTEX_ULTRASCALE
-	/* Shared TDP BRAM ROM (4096x12b, DOA_REG=1) per lane pair for 6-bit local-ID divmod */
+	/*
+	 * Shared TDP BRAM ROM (DOA_REG=1) per lane pair for the local-ID divmod,
+	 * addressed by {divisor, dividend} of LID_W bits each: 4096x12b up to 64
+	 * threads a workgroup.  A divisor of 0 gives quotient 0 and the dividend
+	 * as the remainder, which is also the result for one above the dividend
+	 * (an axis size that does not fit LID_W bits is given as 0).
+	 */
 	generate
 		if (REG_IO != 0) begin : g_dm_rom_all
 			genvar ldp;
 			for (ldp = 0; ldp < NPHYS; ldp = ldp + 2) begin : g_dm_pair
-				(* rom_style = "block" *) reg [11:0] dm_rom [0:4095];
+				(* rom_style = "block" *) reg [2*LID_W-1:0] dm_rom [0:(1<<(2*LID_W))-1];
 				integer dmi, dmd, dmn, dmq, dmr;
 				initial begin
-					for (dmi = 0; dmi < 4096; dmi = dmi + 1) begin
-						dmd = dmi / 64;
-						dmn = dmi % 64;
-						if (dmd == 0 || dmd > 38) begin
-							dm_rom[dmi] = {6'd0, dmn[5:0]};
+					for (dmi = 0; dmi < (1<<(2*LID_W)); dmi = dmi + 1) begin
+						dmd = dmi / (1<<LID_W);
+						dmn = dmi % (1<<LID_W);
+						/* With 6 bits a divisor above 38 is above every dividend that reaches it. */
+						if (dmd == 0 || (LID_W == 6 && dmd > 38)) begin
+							dm_rom[dmi] = {{LID_W{1'b0}}, dmn[LID_W-1:0]};
 						end else if (dmd == 1) begin
-							dm_rom[dmi] = {dmn[5:0], 6'd0};
+							dm_rom[dmi] = {dmn[LID_W-1:0], {LID_W{1'b0}}};
 						end else begin
 							dmq = dmn / dmd;
 							dmr = dmn % dmd;
-							dm_rom[dmi] = {dmq[5:0], dmr[5:0]};
+							dm_rom[dmi] = {dmq[LID_W-1:0], dmr[LID_W-1:0]};
 						end
 					end
 				end
-				reg [11:0] dm_q1_a, dm_q2_a;
-				reg [11:0] dm_q1_b, dm_q2_b;
-				reg [5:0]  lidx_a_r, lidx_b_r;
-				wire [11:0] dm_addr_a = a_wait_s3_r ? {a_wg_y_eff_r, dm_q2_a[11:6]} : {a_wg_x_eff_r, a_cl_s_all[ldp*6 +: 6]};
-				wire [11:0] dm_addr_b = a_wait_s3_r ? {a_wg_y_eff_r, dm_q2_b[11:6]} : {a_wg_x_eff_r, a_cl_s_all[(ldp + 1)*6 +: 6]};
+				reg [2*LID_W-1:0] dm_q1_a, dm_q2_a;
+				reg [2*LID_W-1:0] dm_q1_b, dm_q2_b;
+				reg [LID_W-1:0]   lidx_a_r, lidx_b_r;
+				wire [2*LID_W-1:0] dm_addr_a = a_wait_s3_r ? {a_wg_y_eff_r, dm_q2_a[LID_W +: LID_W]} : {a_wg_x_eff_r, a_cl_s_all[ldp*LID_W +: LID_W]};
+				wire [2*LID_W-1:0] dm_addr_b = a_wait_s3_r ? {a_wg_y_eff_r, dm_q2_b[LID_W +: LID_W]} : {a_wg_x_eff_r, a_cl_s_all[(ldp + 1)*LID_W +: LID_W]};
 				wire dm_re    = a_wait_s1_r || a_wait_s3_r;
 				wire dm_regce = a_wait_s2_r || a_wait_s4_r;
 				always @(posedge clk) begin
@@ -802,19 +816,19 @@ module atg_su_opd #(
 				end
 				always @(posedge clk or posedge rst_p) begin
 					if (rst_p) begin
-						lidx_a_r <= 6'd0;
-						lidx_b_r <= 6'd0;
+						lidx_a_r <= {LID_W{1'b0}};
+						lidx_b_r <= {LID_W{1'b0}};
 					end else if (a_wait_s3_r) begin
-						lidx_a_r <= dm_q2_a[5:0];
-						lidx_b_r <= dm_q2_b[5:0];
+						lidx_a_r <= dm_q2_a[0 +: LID_W];
+						lidx_b_r <= dm_q2_b[0 +: LID_W];
 					end
 				end
-				assign a_lidx_r[ldp*8 +: 8]       = {2'd0, lidx_a_r};
-				assign a_lidy_r[ldp*8 +: 8]       = {2'd0, dm_q2_a[5:0]};
-				assign a_lidz_r[ldp*8 +: 8]       = {2'd0, dm_q2_a[11:6]};
-				assign a_lidx_r[(ldp + 1)*8 +: 8] = {2'd0, lidx_b_r};
-				assign a_lidy_r[(ldp + 1)*8 +: 8] = {2'd0, dm_q2_b[5:0]};
-				assign a_lidz_r[(ldp + 1)*8 +: 8] = {2'd0, dm_q2_b[11:6]};
+				assign a_lidx_r[ldp*8 +: 8]       = {{(8-LID_W){1'b0}}, lidx_a_r};
+				assign a_lidy_r[ldp*8 +: 8]       = {{(8-LID_W){1'b0}}, dm_q2_a[0 +: LID_W]};
+				assign a_lidz_r[ldp*8 +: 8]       = {{(8-LID_W){1'b0}}, dm_q2_a[LID_W +: LID_W]};
+				assign a_lidx_r[(ldp + 1)*8 +: 8] = {{(8-LID_W){1'b0}}, lidx_b_r};
+				assign a_lidy_r[(ldp + 1)*8 +: 8] = {{(8-LID_W){1'b0}}, dm_q2_b[0 +: LID_W]};
+				assign a_lidz_r[(ldp + 1)*8 +: 8] = {{(8-LID_W){1'b0}}, dm_q2_b[LID_W +: LID_W]};
 			end
 		end else begin : g_dm_rom_none
 			assign a_lidx_r = {(NPHYS*8){1'b0}};
@@ -842,6 +856,8 @@ module atg_su_opd #(
 	wire [6:0] a_mods = a_uop[ATG_UOP_MOD +: 7];
 	wire a_fp_unit = (a_unit == ATG_UNIT_FPU) || (a_unit == ATG_UNIT_XU);
 	wire a_pk_unit = (a_unit == ATG_UNIT_PK);
+	/* packh takes fp32 sources: no modifier on bit 15 of its operands. */
+	wire a_packh = a_op[3:0] == ATG_PK_PACKH[3:0];
 
 	/* Warp-common operand pre-selection (once per SU, broadcast to lanes) */
 	wire [31:0] a_uni1_raw = a_u1_cr_r ? cr_data[31:0]  : (a_u1_q_r ? q_exec : a_cval1_r);
@@ -1305,16 +1321,16 @@ module atg_su_opd #(
 				b_mask_r[2*NPHYS-1:NPHYS]   <= a_exec_g & a_cov_g_r & ~a_kill_g;
 				b_clr31_1 <= (a1_fp_unit || a1_pk_unit) && a1_mods_cr[1];
 				b_inv31_1 <= (a1_fp_unit || a1_pk_unit) && a1_mods_cr[0];
-				b_clr15_1 <= a1_pk_unit && a1_mods_cr[1];
-				b_inv15_1 <= a1_pk_unit && a1_mods_cr[0];
+				b_clr15_1 <= a1_clr15_1;
+				b_inv15_1 <= a1_inv15_1;
 				b_clr31_2 <= (a1_fp_unit || a1_pk_unit) && a1_mods_cr[3];
 				b_inv31_2 <= (a1_fp_unit || a1_pk_unit) && a1_mods_cr[2];
-				b_clr15_2 <= a1_pk_unit && a1_mods_cr[3];
-				b_inv15_2 <= a1_pk_unit && a1_mods_cr[2];
+				b_clr15_2 <= a1_clr15_2;
+				b_inv15_2 <= a1_inv15_2;
 				b_clr31_3 <= (a1_fp_unit || a1_pk_unit) && a1_mods_cr[5];
 				b_inv31_3 <= (a1_fp_unit || a1_pk_unit) && a1_mods_cr[4];
-				b_clr15_3 <= a1_pk_unit && a1_mods_cr[5];
-				b_inv15_3 <= a1_pk_unit && a1_mods_cr[4];
+				b_clr15_3 <= a1_clr15_3;
+				b_inv15_3 <= a1_inv15_3;
 				b_info_r  <= a_info_r;
 			end
 			if (b_adv) begin
@@ -1383,11 +1399,11 @@ module atg_su_opd #(
 					a1_pk_unit     <= a_pk_unit;
 					a1_mods_cr     <= a_mods_cr_r;
 					a1_clr31_1 <= a_clr31_1_cr_r; a1_inv31_1 <= a_inv31_1_cr_r;
-					a1_clr15_1 <= a_clr15_1_cr_r; a1_inv15_1 <= a_inv15_1_cr_r;
+					a1_clr15_1 <= a_clr15_1_cr_r && !a_packh; a1_inv15_1 <= a_inv15_1_cr_r && !a_packh;
 					a1_clr31_2 <= a_clr31_2_cr_r; a1_inv31_2 <= a_inv31_2_cr_r;
-					a1_clr15_2 <= a_clr15_2_cr_r; a1_inv15_2 <= a_inv15_2_cr_r;
+					a1_clr15_2 <= a_clr15_2_cr_r && !a_packh; a1_inv15_2 <= a_inv15_2_cr_r && !a_packh;
 					a1_clr31_3 <= a_clr31_3_cr_r; a1_inv31_3 <= a_inv31_3_cr_r;
-					a1_clr15_3 <= a_clr15_3_cr_r; a1_inv15_3 <= a_inv15_3_cr_r;
+					a1_clr15_3 <= a_clr15_3_cr_r && !a_packh; a1_inv15_3 <= a_inv15_3_cr_r && !a_packh;
 					a1_n1          <= a_n1;
 					a1_n2          <= a_n2;
 					a1_n3          <= a_n3;
@@ -1533,6 +1549,10 @@ module atg_su_opd #(
 	wire [6:0] mods = b_uop[ATG_UOP_MOD +: 7];
 	wire fp_unit = b_unit == ATG_UNIT_FPU || b_unit == ATG_UNIT_XU;
 	wire pk_unit = b_unit == ATG_UNIT_PK;
+	/* packh takes fp32 sources: its modifiers act on bit 31 only. */
+	wire b_packh = pk_unit && (b_uop[ATG_UOP_OP +: 4] == ATG_PK_PACKH[3:0]);
+	wire fm_fp = fp_unit || b_packh;
+	wire fm_pk = pk_unit && !b_packh;
 	wire [4:0] grp_base = (G > 1) ? {b_grp, {($clog2(NPHYS)){1'b0}}} : 5'd0;
 
 	reg [NPHYS-1:0] exec_g, kill_g, cov_g;
@@ -1910,8 +1930,8 @@ module atg_su_opd #(
 				wire use_rf1 = (k1 == 3'd1) && !fwd_hit_1 && !b_step1;
 				wire [31:0] early_gpr1 = fwd_hit_1 ? fwd_data_1 : hold_r1[l*32 +: 32];
 				wire [31:0] early_op1 = (k1 == 3'd1) ? early_gpr1 : opl(k1, com1, 32'd0, ln, kill_g[l], cl_1);
-				wire [31:0] early_va1 = fmod(early_op1, mods[0], mods[1], fp_unit, pk_unit);
-				wire [31:0] rf_va1_0 = fmod(r_data[l*32 +: 32], mods[0], mods[1], fp_unit, pk_unit);
+				wire [31:0] early_va1 = fmod(early_op1, mods[0], mods[1], fm_fp, fm_pk);
+				wire [31:0] rf_va1_0 = fmod(r_data[l*32 +: 32], mods[0], mods[1], fm_fp, fm_pk);
 				assign va[l*32 +: 32] = use_rf1 ? rf_va1_0 : early_va1;
 
 				wire fwd_hit_2 = (hit_alu_ex4_2 && fwd_alu_ex4_lanes[l]) ||
@@ -1929,8 +1949,8 @@ module atg_su_opd #(
 				wire use_rf2 = (k2 == 3'd1) && !fwd_hit_2 && !b_step1;
 				wire [31:0] early_gpr2 = fwd_hit_2 ? fwd_data_2 : hold_r2[l*32 +: 32];
 				wire [31:0] early_op2 = (k2 == 3'd1) ? early_gpr2 : opl(k2, com2, 32'd0, ln, kill_g[l], cl_2);
-				wire [31:0] early_vb2 = fmod(early_op2, mods[2], mods[3], fp_unit, pk_unit);
-				wire [31:0] rf_vb2_0 = fmod(r_data[DW + l*32 +: 32], mods[2], mods[3], fp_unit, pk_unit);
+				wire [31:0] early_vb2 = fmod(early_op2, mods[2], mods[3], fm_fp, fm_pk);
+				wire [31:0] rf_vb2_0 = fmod(r_data[DW + l*32 +: 32], mods[2], mods[3], fm_fp, fm_pk);
 				assign vb[l*32 +: 32] = use_rf2 ? rf_vb2_0 : early_vb2;
 
 				wire fwd_hit_3 = (hit_alu_ex4_3 && fwd_alu_ex4_lanes[l]) ||
@@ -1947,8 +1967,8 @@ module atg_su_opd #(
 
 				wire use_rf3 = (k3 == 3'd1) && !fwd_hit_3;
 				wire [31:0] early_op3 = (k3 == 3'd1) ? fwd_data_3 : opl(k3, com3, 32'd0, ln, kill_g[l], cl_3);
-				wire [31:0] early_vc3 = fmod(early_op3, mods[4], mods[5], fp_unit, pk_unit);
-				wire [31:0] rf_vc3_0 = fmod(r_data[0 + l*32 +: 32], mods[4], mods[5], fp_unit, pk_unit);
+				wire [31:0] early_vc3 = fmod(early_op3, mods[4], mods[5], fm_fp, fm_pk);
+				wire [31:0] rf_vc3_0 = fmod(r_data[0 + l*32 +: 32], mods[4], mods[5], fm_fp, fm_pk);
 				assign vc[l*32 +: 32] = use_rf3 ? rf_vc3_0 : early_vc3;
 			end
 		end else begin : g_lane_reg

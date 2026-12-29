@@ -448,13 +448,17 @@ wire [67:0] e_inf_37 = atg_fmt_info(8'h20);
 	wire is_astc_pe = (ENABLE_ASTC != 0) && ((vkfe >= 8'hA0 && vkfe <= 8'hBB) || (ENABLE_ASTC_HDR != 0 && vkfe >= 8'hC0 && vkfe <= 8'hCD));
 	wire is_ycc_pe  = (ENABLE_SAMPLER_YCBCR != 0) && (vkfe >= 8'hD0) && (vkfe <= 8'hD5);
 
+	/* BC1_RGB has no alpha: a punch-through texel of it keeps A = 1. */
+	wire [7:0]  bc1_a_one = {8{(ENABLE_BC != 0) && (vkfe[7:1] == 7'h40)}};
+	wire [31:0] bc_rgba_a = {bc_rgba_pe[31:24] | bc1_a_one, bc_rgba_pe[23:0]};
+
 	reg [67:0]  bc_inf_pe;
 	reg [127:0] bc_raw_pe;
 	always @(*) begin
 		case (vkfe)
 		8'h81, 8'h83, 8'h85, 8'h87, 8'h8F: begin
 			bc_inf_pe = e_inf_43;
-			bc_raw_pe = {96'd0, bc_rgba_pe};
+			bc_raw_pe = {96'd0, bc_rgba_a};
 		end
 		8'h88: begin
 			bc_inf_pe = atg_fmt_info(8'h10);
@@ -478,7 +482,7 @@ wire [67:0] e_inf_37 = atg_fmt_info(8'h20);
 		end
 		default: begin
 			bc_inf_pe = e_inf_37;
-			bc_raw_pe = {96'd0, bc_rgba_pe};
+			bc_raw_pe = {96'd0, bc_rgba_a};
 		end
 		endcase
 	end

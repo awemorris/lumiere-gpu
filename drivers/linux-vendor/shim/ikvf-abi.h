@@ -465,6 +465,9 @@ int ikvf_vm_device_create(struct IKVF_TAG(file) *file, ikvf_u64 physical, void *
 			  void (*release)(void *), void *owner,
 			  struct IKVF_TAG(vm_device_mapping) **result);
 
+/* Extracts the allocation byte size from an export ioctl reply, or returns 0. */
+ikvf_size ikvf_reply_bytes(ikvf_u32 command, const void *source, ikvf_size bytes);
+
 /*
  * Boot console handover (Linux vendor driver does not manage a text console).
  */
@@ -642,7 +645,8 @@ struct task_struct;
  */
 enum ikvf_call_kind {
 	IKVF_CALL_POLL = 1,
-	IKVF_CALL_MMAP = 2
+	IKVF_CALL_MMAP = 2,
+	IKVF_CALL_IOCTL = 3
 };
 
 /*
@@ -685,11 +689,20 @@ bool ikvf_driver_get(void);
 /* Releases a module reference acquired by ikvf_driver_get(). */
 void ikvf_driver_put(void);
 
+/* Takes a module reference on the active device's owner and returns it, or NULL. */
+struct module *ikvf_driver_get_owner(void);
+
 /* Blocks or unblocks MMIO access; blocking waits for in-flight accesses via RCU. */
 void ikvf_mmio_block(bool block);
 
 /* Returns the count of live physical memory allocations not yet freed. */
 unsigned long ikvf_pmem_live(void);
+
+/* Abandons future DMA allocations, frees, and mmaps after unbind; drains active calls. */
+void ikvf_pmem_abandon(void);
+
+/* Revokes active MMIO user mappings on device removal and refuses new ones. */
+void ikvf_node_revoke(void);
 
 /* Counts entry into a kernel thread whose entry function lives outside ikvf.ko. */
 void ikvf_thread_begin(const void *entry);
