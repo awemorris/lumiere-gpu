@@ -137,6 +137,22 @@ module atg_su_lsu #(
 	localparam [7:0] ATG_LSU_ATOMD64_A64 = 8'd9;
 
 	wire rst_p = !rst_n;
+	/* Register atomic return bundle at LSU entry while AWAIT holds lsu_busy. */
+	reg        at_rsp_valid_r;
+	reg [31:0] at_old_r;
+	reg        at_error_r;
+	always @(posedge clk or posedge rst_p) begin
+		if (rst_p)
+			at_rsp_valid_r <= 1'b0;
+		else if (sess_abort)
+			at_rsp_valid_r <= 1'b0;
+		else
+			at_rsp_valid_r <= at_rsp_valid;
+	end
+	always @(posedge clk) begin
+		at_old_r   <= at_old;
+		at_error_r <= at_error;
+	end
 	reg [3:0] st;
 	wire [3:0] unit;
 	wire [7:0] op;
@@ -652,11 +668,11 @@ module atg_su_lsu #(
 	generate
 	for (gop_l = 0; gop_l < NPHYS; gop_l = gop_l + 1) begin : g_buf_opl
 `ifdef SYNTH_KINTEX7
-		LUT1 #(.INIT(2'b10)) u_b_ae (.I0(at_error), .O(at_err_l[gop_l]));
+		LUT1 #(.INIT(2'b10)) u_b_ae (.I0(at_error_r), .O(at_err_l[gop_l]));
 `elsif SYNTH_KINTEX_ULTRASCALE
-		assign at_err_l[gop_l] = at_error;
+		assign at_err_l[gop_l] = at_error_r;
 `else
-		assign at_err_l[gop_l] = at_error;
+		assign at_err_l[gop_l] = at_error_r;
 `endif
 	end
 	endgenerate
@@ -667,8 +683,8 @@ module atg_su_lsu #(
 `ifdef SYNTH_KINTEX7
 `elsif SYNTH_KINTEX_ULTRASCALE
 `else
-			wire at_we_la_lo = (st == AWAIT) && at_rsp_valid && (ali == la[LW-1:0]);
-			wire at_we_la_hi = (st == AWAIT) && at_rsp_valid && (ali == la[LW-1:0]);
+			wire at_we_la_lo = (st == AWAIT) && at_rsp_valid_r && (ali == la[LW-1:0]);
+			wire at_we_la_hi = (st == AWAIT) && at_rsp_valid_r && (ali == la[LW-1:0]);
 `endif
 			wire co_lo;
 `ifdef SYNTH_KINTEX7
@@ -810,11 +826,11 @@ module atg_su_lsu #(
 				wire dc_we_h, dc_err_h;
 `ifdef SYNTH_KINTEX7
 				wire dc_err_src = dc_err_g_r[la / 4];
-				wire at_we_h = (st == AWAIT) && at_rsp_valid && (ali == la[LW-1:0]);
+				wire at_we_h = (st == AWAIT) && at_rsp_valid_r && (ali == la[LW-1:0]);
 				wire at_err_h = (gh < 2) ? at_err_la0 : at_err_la1;
 `elsif SYNTH_KINTEX_ULTRASCALE
 				wire dc_err_src = dc_err_g_r[la / 4];
-				wire at_we_h = (st == AWAIT) && at_rsp_valid && (ali == la[LW-1:0]);
+				wire at_we_h = (st == AWAIT) && at_rsp_valid_r && (ali == la[LW-1:0]);
 				wire at_err_h = (gh < 2) ? at_err_la0 : at_err_la1;
 `else
 				wire at_we_h_lo = ((gh < 2) ? at_we_la_lo : at_we_la_hi);
@@ -910,7 +926,7 @@ module atg_su_lsu #(
 					end else if (dc_we_h) begin
 						res_h <= dc_err_h ? 8'd0 : rsel_h_ext;
 					end else if (at_we_h) begin
-						res_h <= at_err_h ? 8'd0 : at_old[gh*8 +: 8];
+						res_h <= at_err_h ? 8'd0 : at_old_r[gh*8 +: 8];
 					end
 `elsif SYNTH_KINTEX_ULTRASCALE
 					if (take_res_h) begin
@@ -918,7 +934,7 @@ module atg_su_lsu #(
 					end else if (dc_we_h) begin
 						res_h <= dc_err_h ? 8'd0 : rsel_h_ext;
 					end else if (at_we_h) begin
-						res_h <= at_err_h ? 8'd0 : at_old[gh*8 +: 8];
+						res_h <= at_err_h ? 8'd0 : at_old_r[gh*8 +: 8];
 					end
 `else
 					if (take_res_h_lo) begin
@@ -926,14 +942,14 @@ module atg_su_lsu #(
 					end else if (dc_we_h_lo) begin
 						res_h[3:0] <= dc_err_h ? 4'd0 : rsel_h_ext[3:0];
 					end else if (at_we_h_lo) begin
-						res_h[3:0] <= at_err_h ? 4'd0 : at_old[gh*8 +: 4];
+						res_h[3:0] <= at_err_h ? 4'd0 : at_old_r[gh*8 +: 4];
 					end
 					if (take_res_h_hi) begin
 						res_h[7:4] <= 4'd0;
 					end else if (dc_we_h_hi) begin
 						res_h[7:4] <= dc_err_h ? 4'd0 : rsel_h_ext[7:4];
 					end else if (at_we_h_hi) begin
-						res_h[7:4] <= at_err_h ? 4'd0 : at_old[gh*8 + 4 +: 4];
+						res_h[7:4] <= at_err_h ? 4'd0 : at_old_r[gh*8 + 4 +: 4];
 					end
 `endif
 				end
@@ -1739,7 +1755,7 @@ module atg_su_lsu #(
 					idle_r      <= {NPHYS{1'b1}};
 				end
 			end else if (st == AWAIT) begin
-				if (at_rsp_valid) begin
+				if (at_rsp_valid_r) begin
 					st          <= IDLE;
 `ifdef SYNTH_KINTEX_ULTRASCALE
 					x_ready_r   <= 1'b1;
@@ -1946,7 +1962,7 @@ module atg_su_lsu #(
 				end
 			end
 			AWAIT: begin
-				if (at_rsp_valid) begin
+				if (at_rsp_valid_r) begin
 					st          <= AREQ;
 					st_areq_rep <= 4'hF;
 					at_valid_r  <= pend_nz;
