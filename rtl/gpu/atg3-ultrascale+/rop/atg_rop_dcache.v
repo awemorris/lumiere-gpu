@@ -29,7 +29,7 @@
  *     AMB request, or in-flight AMB response exists.
  *   - Flush drains all dirty lines and invalidates all valid bits when
  *     (!ds_core_busy && !c_req_valid) and either (idle_cnt == 16 && !up_busy)
- *     or flush_hint.
+ *     or flush_hint.  up_busy is registered at the input of the cache.
  *   - On sess_abort, any asserted m_req_valid is held until m_req_ready, no
  *     new requests are issued, and all valid/dirty bits clear once all
  *     in-flight responses drain.
@@ -241,8 +241,17 @@ module atg_rop_dcache #(
 	assign c_req_ready = (st == ST_IDLE) && !c_pending_q;
 	assign cache_busy  = any_valid || (st != ST_IDLE) || (inflight_cnt != 4'd0) || m_req_valid || c_rsp_valid || c_pending_q;
 
+	/* up_busy comes from a 16-bit compare in atg_rop_order: use it a cycle later. */
+	reg up_busy_r;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
+			up_busy_r <= 1'b0;
+		else
+			up_busy_r <= up_busy;
+	end
+
 	wire flush_trig = any_valid && !ds_core_busy && !c_req_valid && !sess_abort &&
-		((idle_cnt == 5'd16 && !up_busy) || flush_hint);
+		((idle_cnt == 5'd16 && !up_busy_r) || flush_hint);
 
 	/* Flush scan slot check */
 	wire [1:0] fl_w = flush_idx_q[2:1];
@@ -311,7 +320,7 @@ module atg_rop_dcache #(
 				m_req_valid <= 1'b0;
 
 			/* Idle counter update */
-			if (ds_core_busy || c_req_valid || (st != ST_IDLE) || !any_valid || up_busy || sess_abort)
+			if (ds_core_busy || c_req_valid || (st != ST_IDLE) || !any_valid || up_busy_r || sess_abort)
 				idle_cnt <= 5'd0;
 			else if (idle_cnt != 5'd16)
 				idle_cnt <= idle_cnt + 5'd1;
