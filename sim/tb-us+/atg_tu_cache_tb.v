@@ -556,12 +556,13 @@ module atg_tu_cache_run_onetap #(
 	reg rsp_valid = 1'b0;
 	reg rsp_error = 1'b0;
 	reg [LB-1:0] rsp_rdata = 0;
+	reg sess_abort = 1'b0;
 
 	atg_tu_cache #(
 		.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
 		.TC_BYTES(TC_BYTES), .NBANKS(4), .ONE_TAP(1)
 	) dut (
-		.clk(clk), .rst_n(rst_n), .sess_abort(1'b0), .inv(inv), .cache_busy(cache_busy),
+		.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort), .inv(inv), .cache_busy(cache_busy),
 		.ta_valid(ta_valid), .ta_ready(ta_ready), .ta_addr(ta_addr), .ta_base_hi(ta_base_hi),
 		.ta_addr_cy(ta_addr_cy), .ta_tbuf_hi(ta_tbuf_hi), .ta_bord(ta_bord),
 		.ta_wts(ta_wts), .ta_tag(ta_tag), .ta_mask(ta_mask), .ta_ctl(ta_ctl), .ta_value(ta_value),
@@ -830,6 +831,65 @@ module atg_tu_cache_run_onetap #(
 			if (nreq != n0 + 1) begin
 				errs = errs + 1;
 				$display("FAIL atg_tu_cache(one_tap): evicted l3 did not miss");
+			end
+		end
+
+		/* Short-pulse sess_abort while M_WAIT is draining normal and error responses */
+		begin : b_short_abort
+			integer ab_k, ab_w;
+			reg [31:0] ab_addr;
+			for (ab_k = 0; ab_k < 2; ab_k = ab_k + 1) begin
+				inv <= 1'b1;
+				@(posedge clk);
+				inv <= 1'b0;
+				ab_addr = ab_k ? 32'h00E00080 : 32'h00002400;
+				ta_valid   <= 1'b1;
+				ta_addr    <= {16{ab_addr}};
+				ta_base_hi <= 32'h0;
+				ta_addr_cy <= 16'd0;
+				ta_tbuf_hi <= 16'd0;
+				ta_bord    <= 16'd0;
+				ta_wts     <= 128'd0;
+				ta_tag     <= 16'hA500 + ab_k[15:0];
+				ta_mask    <= 4'h1;
+				ta_ctl     <= 50'd0;
+				ta_value   <= 128'd0;
+				ta_last    <= 1'b1;
+				@(posedge clk);
+				while (!ta_ready)
+					@(posedge clk);
+				ta_valid <= 1'b0;
+				ab_w = 0;
+				while (!(req_valid && req_ready) && ab_w < 200) begin
+					@(posedge clk);
+					ab_w = ab_w + 1;
+				end
+				/* 1-cycle sess_abort pulse while response is in flight */
+				sess_abort <= 1'b1;
+				@(posedge clk);
+				sess_abort <= 1'b0;
+				@(posedge clk);
+				if (mq_cnt > 0 && ta_ready) begin
+					errs = errs + 1;
+					$display("FAIL atg_tu_cache(short_abort): ta_ready asserted while draining (k=%0d)", ab_k);
+				end
+				ab_w = 0;
+				while (cache_busy && ab_w < 500) begin
+					if (tc_valid) begin
+						errs = errs + 1;
+						$display("FAIL atg_tu_cache(short_abort): aborted quad emitted tc_valid (k=%0d)", ab_k);
+					end
+					@(posedge clk);
+					ab_w = ab_w + 1;
+				end
+				/* Next valid quad must fetch cleanly with no stale error or stale line */
+				n0 = nreq;
+				quad({16{32'h00002400}}, 32'h0, 16'd0, 16'd0, 16'd0, 4'hF, 50'd0, e);
+				errs = errs + e;
+				if (nreq != n0 + 1) begin
+					errs = errs + 1;
+					$display("FAIL atg_tu_cache(short_abort): aborted line filled cache (k=%0d)", ab_k);
+				end
 			end
 		end
 		done = 1'b1;

@@ -341,7 +341,7 @@ module atg_tu_cache #(
 
 	/* S0 input acceptance: no combinational path from tc_ready or ta_valid */
 	wire s0_can_accept = !s0_v || (s0_last_req && pipe_adv);
-	assign ta_ready = !sess_abort && !q_full && s0_can_accept;
+	assign ta_ready = !sess_abort && !(mshr_drop && (mshr_st != M_IDLE)) && !q_full && s0_can_accept;
 	wire ta_accept  = ta_valid && ta_ready;
 	wire ta_bypass  = ta_ctl[2] || (ta_mask == 4'd0);
 
@@ -855,13 +855,16 @@ module atg_tu_cache #(
 			end
 			M_WAIT: begin
 				if (rsp_valid) begin
-					if (rsp_error) begin
+					if (mshr_drop) begin
+						mshr_drop <= 1'b0;
+						mshr_st   <= M_IDLE;
+					end else if (rsp_error) begin
 						for (i = 0; i < NT; i = i + 1) begin
 							if (s3_line[i] == mline)
 								s3_slot_err[i] <= 1'b1;
 						end
 						mshr_st <= M_IDLE;
-					end else if (mshr_drop || inv) begin
+					end else if (inv) begin
 						mshr_st <= M_IDLE;
 					end else begin
 						fill_way_q  <= mshr_vway_w;
@@ -885,7 +888,8 @@ module atg_tu_cache #(
 							s3_hit_w[i][fill_way_q] <= 1'b0;
 					end
 				end
-				mshr_st <= s2_v ? M_RETAG : M_IDLE;
+				mshr_drop <= 1'b0;
+				mshr_st   <= s2_v ? M_RETAG : M_IDLE;
 			end
 			M_RETAG: begin
 				for (i = 0; i < NT; i = i + 1)
