@@ -592,6 +592,17 @@ module atg_su #(
 	assign {vl_we_q, vl_go_q} = vl_vld_r & {2{!sess_abort}};
 	assign {vl_reg_q, vl_lane_q, vl_data_q, vl_mask_q, vl_go_ptbase_q} = vl_pay_r;
 
+	/* Register ROP export sequence tag at the SU's port before seq_eq_r. */
+	reg [15:0] ex_next_r;
+	always @(posedge clk or posedge rst_p) begin
+		if (rst_p)
+			ex_next_r <= 16'd0;
+		else if (sess_abort)
+			ex_next_r <= 16'd0;
+		else
+			ex_next_r <= ex_next;
+	end
+
 	/*
 	 * Register RX warp allocation request and PT entry free pulse at the SU's
 	 * port.  fl_wait in sched prevents a second grant while fl_req drops.
@@ -1822,7 +1833,7 @@ module atg_su #(
 				.x_info(x_info), .x_ready(exp_x_ready),
 				.ex_valid(ex_valid), .ex_ready(ex_ready), .ex_seq(ex_seq), .ex_xy(ex_xy),
 				.ex_mask(ex_mask), .ex_color(ex_color), .ex_color1(ex_color1), .ex_has_src1(ex_has_src1), .ex_depth(ex_depth), .ex_last(ex_last),
-				.ex_next(ex_next),
+				.ex_next(ex_next_r),
 				.fl_we(fl_we_q), .fl_slot(fl_slot_exp), .fl_reg(fl_reg_q), .fl_lane(fl_lane_exp), .fl_data(fl_data_exp),
 				.fl_go(fl_go_exp), .fl_info(fl_info_q),
 				.fl_pw_we(fl_pw_we_q), .fl_pw_addr(fl_pw_addr_q), .fl_pw_data(fl_pw_data_q), .ex_aux(ex_aux),
@@ -2029,7 +2040,7 @@ module atg_su #(
 			wire unused_nogfx = &{1'b0, scrub_exp, scrub_pt, x_valid_exp, x_warp_exp, x_grp_exp,
 				x_last_exp, x_sbe_exp, x_uop_exp, x_a_exp, x_b_exp, x_c_exp, x_mask_exp,
 				x_valid_pt, x_warp_pt, x_grp_pt, x_b_pt, x_mask_pt, x_uop_pt_ded,
-				ex_ready, ex_next, fl_we_q, fl_reg_q, fl_lane_exp, fl_data_exp, fl_go_exp, fl_info_q,
+				ex_ready, ex_next_r, fl_we_q, fl_reg_q, fl_lane_exp, fl_data_exp, fl_go_exp, fl_info_q,
 				fl_pw_we_q, fl_pw_addr_q, fl_pw_data_q, mesh_ready, mesh_lds_rd_data,
 				pt_rd, pt_idx, pt_word, pt_free_r, pt_free_idx_r, vl_go_pt, vl_go_ptbase_q,
 				pt_exp_ready, vl_slot_rf, fl_slot_exp};
