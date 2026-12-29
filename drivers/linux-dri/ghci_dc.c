@@ -1815,6 +1815,54 @@ static enum ghci_res ghci_dc_seq_do_flips(struct ghci_dc *dc, u32 slot_idx)
 	}
 }
 
+/* Sends want.mode to the device, for the step GHCI_SEQ_MODE. */
+static enum ghci_res ghci_dc_seq_mode(struct ghci_dc *dc, u32 slot_idx,
+				      struct ghci_dc_cmd *cmd)
+{
+	GhciDisplayModeDesc want, desc;
+	enum ghci_res res;
+	unsigned long flags;
+	u32 mstat;
+	u32 try;
+
+	spin_lock_irqsave(&dc->lock, flags);
+	want = dc->o.want.mode;
+	spin_unlock_irqrestore(&dc->lock, flags);
+
+	cmd->op = GHCI_CMD_DISP_SET_MODE;
+	cmd->payload = &desc;
+	cmd->len = (u32)sizeof(desc);
+	for (try = 0u;; try++) {
+		desc = want;
+		cmd->flags = try == 0u ? GHCI_DISP_SET_MODE_FLAG_CHECK_ONLY : 0u;
+		res = ghci_dc_seq_ctrl(dc, slot_idx, cmd);
+		if (res != GHCI_RES_OK && res != GHCI_RES_BADSTATE)
+			return res;
+		mstat = le32_to_cpu(desc.status);
+		if (!ghci_mode_ask_again(try, mstat))
+			break;
+	}
+
+	if (mstat == GHCI_DISP_MODE_STATUS_OK)
+		return GHCI_RES_OK;
+	if (mstat == GHCI_DISP_MODE_STATUS_ENABLED)
+		return GHCI_RES_BADSTATE;
+	if (mstat == GHCI_DISP_MODE_STATUS_CANCELLED)
+		return GHCI_RES_CANCELLED;
+
+	/* Once for each mode; dc->refused is written at the end of the sequence. */
+	if (!ghci_mode_same(&dc->refused, &want)) {
+		drm_err(&dc->gdev->drm,
+			"display %u: mode refused (status %u): sent %*ph\n",
+			dc->id, mstat, 28, &want);
+		if (dc->num_fixed > 0u)
+			drm_err(&dc->gdev->drm,
+				"display %u: the device's first mode: %*ph\n",
+				dc->id, 28, &dc->fixed[0]);
+	}
+	return GHCI_RES_REJECTED;
+}
+
 /* Executes the sequence in dc->seq until DONE, FAIL, or YIELD. */
 enum ghci_seq_cmd ghci_dc_seq_run(struct ghci_dc *dc, u32 slot_idx)
 {
@@ -1828,6 +1876,7 @@ enum ghci_seq_cmd ghci_dc_seq_run(struct ghci_dc *dc, u32 slot_idx)
 		enum ghci_res res;
 		u64 watch_dl;
 		bool watch_active;
+		bool notify;
 		int pl;
 
 		spin_lock_irqsave(&dc->lock, flags);
@@ -1883,39 +1932,9 @@ enum ghci_seq_cmd ghci_dc_seq_run(struct ghci_dc *dc, u32 slot_idx)
 			res = ghci_dc_seq_do_flips(dc, slot_idx);
 			break;
 
-		case GHCI_SEQ_MODE: {
-			GhciDisplayModeDesc mode_desc;
-
-			spin_lock_irqsave(&dc->lock, flags);
-			mode_desc = dc->o.want.mode;
-			spin_unlock_irqrestore(&dc->lock, flags);
-
-			dcmd.op = GHCI_CMD_DISP_SET_MODE;
-			dcmd.payload = &mode_desc;
-			dcmd.len = (u32)sizeof(mode_desc);
-			res = ghci_dc_seq_ctrl(dc, slot_idx, &dcmd);
-			if (res == GHCI_RES_OK || res == GHCI_RES_BADSTATE) {
-				u32 mstat;
-
-				mstat = le32_to_cpu(mode_desc.status);
-				if (mstat == GHCI_DISP_MODE_STATUS_OK) {
-					res = GHCI_RES_OK;
-				} else if (mstat == GHCI_DISP_MODE_STATUS_ENABLED) {
-					res = GHCI_RES_BADSTATE;
-				} else if (mstat == GHCI_DISP_MODE_STATUS_CANCELLED) {
-					res = GHCI_RES_CANCELLED;
-				} else {
-					drm_err(&dc->gdev->drm,
-						"display %u: mode rejected (status %u, %ux%u@%ukHz)\n",
-						dc->id, mstat,
-						mode_desc.hactive,
-						mode_desc.vactive,
-						mode_desc.pixel_clock_khz);
-					res = GHCI_RES_REJECTED;
-				}
-			}
+		case GHCI_SEQ_MODE:
+			res = ghci_dc_seq_mode(dc, slot_idx, &dcmd);
 			break;
-		}
 
 		case GHCI_SEQ_ON:
 			dcmd.op = GHCI_CMD_DISP_SET;
@@ -1956,7 +1975,11 @@ enum ghci_seq_cmd ghci_dc_seq_run(struct ghci_dc *dc, u32 slot_idx)
 		memset(&act, 0, sizeof(act));
 		spin_lock_irqsave(&dc->lock, flags);
 		next = ghci_seq_step(&dc->seq, res, &dc->o, ktime_get_ns(), &act);
-		if (next == GHCI_SEQ_FAIL && dc->seq.bad_mode)
+		if (next == GHCI_SEQ_YIELD || next == GHCI_SEQ_DONE)
+			memset(&dc->refused, 0, sizeof(dc->refused));
+		notify = next == GHCI_SEQ_FAIL && dc->seq.bad_mode &&
+			 ghci_mode_refused(&dc->refused, &dc->o.want.mode);
+		if (notify)
 			dc->link_bad = true;
 		for (pl = 0; pl < GHCI_PL_NUM; pl++) {
 			if (act.get[pl])
@@ -1967,7 +1990,7 @@ enum ghci_seq_cmd ghci_dc_seq_run(struct ghci_dc *dc, u32 slot_idx)
 		spin_unlock_irqrestore(&dc->lock, flags);
 
 		ghci_dc_run_actions(dc, &act, false, watch_dl, watch_active);
-		if (next == GHCI_SEQ_FAIL && dc->seq.bad_mode && dc->connector)
+		if (notify && dc->connector)
 			mod_delayed_work(system_wq, &dc->hpd_work,
 					 msecs_to_jiffies(100));
 

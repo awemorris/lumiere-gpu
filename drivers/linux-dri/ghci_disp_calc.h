@@ -181,6 +181,47 @@ static inline bool ghci_mode_same(const GhciDisplayModeDesc *a,
 	return true;
 }
 
+/* The SET_MODE commands of one modeset: a CHECK_ONLY, then up to three. */
+#define GHCI_MODE_TRIES	4u
+
+/*
+ * Whether SET_MODE number try (from 0) must be followed by another one.
+ *
+ * A device may answer the first SET_MODE after a flip record or an event
+ * record without reading the descriptor, from what the SET_MODE before it
+ * left. Any completed control command ends that state. So the first one is
+ * a CHECK_ONLY whose answer does not count, and a refusal is asked again,
+ * as only modes that ghci_mode_check accepts get here. status is the
+ * descriptor's.
+ */
+static inline bool ghci_mode_ask_again(uint32_t try, uint32_t status)
+{
+	if (try + 1u >= GHCI_MODE_TRIES)
+		return false;
+	if (status == GHCI_DISP_MODE_STATUS_CANCELLED ||
+	    status == GHCI_DISP_MODE_STATUS_ENABLED)
+		return false;
+	if (try == 0u)
+		return true;
+
+	return status != GHCI_DISP_MODE_STATUS_OK;
+}
+
+/*
+ * Records that the device refused mode in *last. Returns true if this is
+ * news: the same mode refused again must not send another hotplug event,
+ * because the answer to that event is the same modeset once more.
+ */
+static inline bool ghci_mode_refused(GhciDisplayModeDesc *last,
+				     const GhciDisplayModeDesc *mode)
+{
+	if (ghci_mode_same(last, mode))
+		return false;
+
+	*last = *mode;
+	return true;
+}
+
 /*
  * Applies the table "Mode Validation Rules" of 13.2, row by row in its order,
  * and returns the status the device would write for this descriptor:

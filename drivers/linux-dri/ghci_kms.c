@@ -1421,7 +1421,9 @@ void ghci_kms_hpd_work(struct ghci_dc *dc)
 		drm_connector_set_link_status_property(connector,
 						       DRM_LINK_STATUS_BAD);
 
-	changed = drm_connector_helper_hpd_irq_event(connector);
+	/* An output without a sense line has no hotplug to look for. */
+	changed = (connector->polled & DRM_CONNECTOR_POLL_HPD) &&
+		  drm_connector_helper_hpd_irq_event(connector);
 
 	mutex_lock(&connector->dev->mode_config.mutex);
 	new_status = connector->status;

@@ -102,6 +102,7 @@ struct ghci_dc {
 	bool scdc_on;			/* ghci_kms.c only */
 	GhciDisplayModeDesc *fixed;
 	u32 num_fixed;
+	GhciDisplayModeDesc refused;	/* the last mode refused, or 0 */
 
 	struct work_struct push_work;	/* one ghci_dc_process, then a push */
 	struct delayed_work watch;	/* wakes at ghci_out_deadline */
