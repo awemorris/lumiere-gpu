@@ -666,8 +666,13 @@ void ghci_job_free_partial(struct ghci_job *job);
 /* ghci_dc.c */
 void ghci_scan_free_work_fn(struct work_struct *work);
 
+/* ghci_ddc.c */
+struct i2c_adapter *ghci_ddc_init(struct ghci_dc *dc);
+bool ghci_scdc_setup(struct drm_connector *connector, bool high);
+
 /* ghci_kms.c */
 int ghci_kms_init(struct ghci_device *gdev);
+void ghci_kms_hpd_work(struct ghci_dc *dc);
 
 /* ghci_ioctl.c */
 #define GHCI_NUM_IOCTLS		(DRM_GHCI_BO_WAIT + 1)

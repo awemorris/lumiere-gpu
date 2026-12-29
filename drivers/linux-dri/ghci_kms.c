@@ -10,6 +10,7 @@
  * display command layer in ghci_dc.h.
  */
 
+#include <linux/i2c.h>
 #include <linux/overflow.h>
 #include <linux/slab.h>
 
@@ -17,6 +18,7 @@
 #include <drm/drm_atomic_helper.h>
 #include <drm/drm_connector.h>
 #include <drm/drm_crtc.h>
+#include <drm/drm_drv.h>
 #include <drm/drm_edid.h>
 #include <drm/drm_encoder.h>
 #include <drm/drm_fb_helper.h>
@@ -77,6 +79,9 @@ struct ghci_output {
 	struct drm_connector connector;
 	struct ghci_dc *dc;
 	struct ghci_device *gdev;
+	struct i2c_adapter *ddc;
+	const struct drm_edid *cached_edid;
+	enum drm_connector_status last_status;
 };
 
 static inline struct ghci_plane_state *
@@ -198,16 +203,21 @@ static void ghci_desc_to_drm_mode(const GhciDisplayModeDesc *desc,
 
 /* Validates a DRM mode against capabilities and optionally snaps to a fixed mode. */
 static enum drm_mode_status
-ghci_validate_drm_mode(struct ghci_dc *dc, const struct drm_display_mode *mode,
+ghci_validate_drm_mode(struct ghci_output *out,
+		       const struct drm_display_mode *mode,
 		       struct drm_display_mode *adjusted)
 {
+	struct ghci_dc *dc;
+	const struct drm_display_info *info;
 	struct ghci_disp_caps caps;
 	GhciDisplayModeDesc desc;
 
 	if (!ghci_drm_mode_to_desc(mode, &desc))
 		return MODE_BAD;
 
-	ghci_read_disp_caps(dc->gdev, &caps);
+	dc = out->dc;
+	info = &out->connector.display_info;
+	ghci_read_disp_caps(out->gdev, &caps);
 
 	if (!(caps.pclk_info & GHCI_DISP_INFO_ARBITRARY_PCLK)) {
 		int idx;
@@ -220,9 +230,19 @@ ghci_validate_drm_mode(struct ghci_dc *dc, const struct drm_display_mode *mode,
 			ghci_desc_to_drm_mode(&desc, adjusted);
 	}
 
-	/* Scrambling above 340 MHz requires SCDC support (wired separately). */
-	if (desc.pixel_clock_khz > GHCI_HDMI_TMDS_SCRAMBLE_KHZ)
+	if (info->max_tmds_clock > 0 &&
+	    desc.pixel_clock_khz > (u32)info->max_tmds_clock)
 		return MODE_CLOCK_HIGH;
+
+	/* Clocks above 340 MHz require hardware scrambling, DDC, and sink SCDC. */
+	if (desc.pixel_clock_khz > GHCI_HDMI_TMDS_SCRAMBLE_KHZ) {
+		if (!(caps.pclk_info & GHCI_DISP_INFO_TMDS_SCRAMBLE) ||
+		    !(caps.pclk_info & GHCI_DISP_INFO_HAS_I2C) ||
+		    !out->ddc ||
+		    !info->hdmi.scdc.supported ||
+		    !info->hdmi.scdc.scrambling.supported)
+			return MODE_CLOCK_HIGH;
+	}
 
 	if (ghci_mode_check(&caps, &desc, dc->fixed, dc->num_fixed) !=
 	    GHCI_DISP_MODE_STATUS_OK)
@@ -543,7 +563,7 @@ ghci_crtc_mode_valid(struct drm_crtc *crtc, const struct drm_display_mode *mode)
 	struct ghci_output *out;
 
 	out = crtc_to_output(crtc);
-	return ghci_validate_drm_mode(out->dc, mode, NULL);
+	return ghci_validate_drm_mode(out, mode, NULL);
 }
 
 static int ghci_crtc_atomic_check(struct drm_crtc *crtc,
@@ -564,7 +584,7 @@ static int ghci_crtc_atomic_check(struct drm_crtc *crtc,
 	if (ret)
 		return ret;
 
-	status = ghci_validate_drm_mode(out->dc, &crtc_state->mode,
+	status = ghci_validate_drm_mode(out, &crtc_state->mode,
 					&crtc_state->adjusted_mode);
 	if (status != MODE_OK)
 		return -EINVAL;
@@ -656,6 +676,8 @@ static void ghci_crtc_atomic_enable(struct drm_crtc *crtc,
 	memset(&want, 0, sizeof(want));
 	want.on = true;
 	if (ghci_drm_mode_to_desc(&new_crtc_state->adjusted_mode, &want.mode)) {
+		want.need_scdc =
+			want.mode.pixel_clock_khz > GHCI_HDMI_TMDS_SCRAMBLE_KHZ;
 		if (crtc->primary && crtc->primary->state) {
 			ps = to_ghci_plane_state(crtc->primary->state);
 			if (crtc->primary->state->visible && ps->scan_ref) {
@@ -670,6 +692,17 @@ static void ghci_crtc_atomic_enable(struct drm_crtc *crtc,
 				u64 epoch;
 
 				ret = ghci_dc_prepare(out->dc, &epoch);
+				if (ret == 0 &&
+				    (want.need_scdc || out->dc->scdc_on)) {
+					bool scdc_ok;
+
+					scdc_ok = ghci_scdc_setup(&out->connector,
+								  want.need_scdc);
+					if (want.need_scdc)
+						out->dc->scdc_on = true;
+					else if (scdc_ok)
+						out->dc->scdc_on = false;
+				}
 				if (ret == 0)
 					ret = ghci_dc_enable(out->dc, epoch);
 				if (ret != -EAGAIN)
@@ -781,42 +814,192 @@ static const struct drm_crtc_helper_funcs ghci_crtc_helper_funcs = {
 
 /* ---- Connector ---- */
 
+/* Returns true if the display controller is currently active or wanted on. */
+static bool ghci_dc_is_active(struct ghci_dc *dc)
+{
+	unsigned long flags;
+	bool active;
+
+	spin_lock_irqsave(&dc->lock, flags);
+	active = dc->o.want.on || (dc->o.taken_over && dc->o.hw == GHCI_HW_ON);
+	spin_unlock_irqrestore(&dc->lock, flags);
+	return active;
+}
+
+/* Clears cached EDID state when a connector disconnects. */
+static void ghci_connector_drop_edid(struct ghci_output *out, bool has_i2c)
+{
+	unsigned long flags;
+
+	if (out->cached_edid) {
+		drm_edid_free(out->cached_edid);
+		out->cached_edid = NULL;
+	}
+	if (has_i2c)
+		drm_edid_connector_update(&out->connector, NULL);
+
+	spin_lock_irqsave(&out->dc->lock, flags);
+	out->dc->edid_stale = true;
+	spin_unlock_irqrestore(&out->dc->lock, flags);
+}
+
 static int ghci_connector_detect_ctx(struct drm_connector *connector,
 				     struct drm_modeset_acquire_ctx *ctx,
 				     bool force)
 {
 	struct ghci_output *out;
 	u32 pclk_info;
-	GhciDisplayState st;
+	bool has_sense;
+	bool has_i2c;
 
 	(void)ctx;
 	(void)force;
 	out = connector_to_output(connector);
 	pclk_info = ghci_caps_word(out->gdev, GHCI_CAP_WORD_DISP_PCLK_INFO);
+	has_sense = (pclk_info & GHCI_DISP_INFO_HAS_SENSE) != 0u;
+	has_i2c = (pclk_info & GHCI_DISP_INFO_HAS_I2C) != 0u && out->ddc != NULL;
 
-	if (!(pclk_info & GHCI_DISP_INFO_HAS_SENSE))
+	if (!has_sense && !has_i2c) {
+		out->last_status = connector_status_connected;
 		return connector_status_connected;
+	}
 
-	if (ghci_dc_query_state(out->dc, &st, GHCI_WHY_LOOK) == 0)
-		return (st.state_flags & GHCI_DISP_STATE_CONNECTED) ?
-		       connector_status_connected :
-		       connector_status_disconnected;
+	if (has_sense) {
+		GhciDisplayState st;
+		unsigned long flags;
+		bool connected;
 
-	return out->dc->connected ? connector_status_connected :
-				    connector_status_disconnected;
+		if (ghci_dc_query_state(out->dc, &st, GHCI_WHY_LOOK) == 0) {
+			connected = (st.state_flags &
+				     GHCI_DISP_STATE_CONNECTED) != 0u;
+			spin_lock_irqsave(&out->dc->lock, flags);
+			out->dc->connected = connected;
+			spin_unlock_irqrestore(&out->dc->lock, flags);
+		} else {
+			spin_lock_irqsave(&out->dc->lock, flags);
+			connected = out->dc->connected;
+			spin_unlock_irqrestore(&out->dc->lock, flags);
+		}
+
+		if (!connected) {
+			ghci_connector_drop_edid(out, has_i2c);
+			out->last_status = connector_status_disconnected;
+			return connector_status_disconnected;
+		}
+		out->last_status = connector_status_connected;
+		return connector_status_connected;
+	}
+
+	/* No sense bit, I2C present: avoid DDC while active unless stale. */
+	{
+		unsigned long flags;
+		bool stale;
+		bool active;
+
+		active = ghci_dc_is_active(out->dc);
+		spin_lock_irqsave(&out->dc->lock, flags);
+		stale = out->dc->edid_stale;
+		spin_unlock_irqrestore(&out->dc->lock, flags);
+
+		if (active && !stale &&
+		    out->last_status != connector_status_unknown)
+			return out->last_status;
+
+		if (drm_probe_ddc(out->ddc)) {
+			out->last_status = connector_status_connected;
+			return connector_status_connected;
+		}
+
+		ghci_connector_drop_edid(out, true);
+		out->last_status = connector_status_disconnected;
+		return connector_status_disconnected;
+	}
+}
+
+/*
+ * Selects the fixed mode matching the EDID's preferred mode (size and refresh
+ * within 1%), cleaning up the temporary EDID probed modes afterwards.
+ */
+static int ghci_find_fixed_pref_from_edid(struct drm_connector *connector,
+					  struct ghci_dc *dc)
+{
+	struct list_head *prev_tail;
+	struct list_head *pos;
+	struct list_head *tmp;
+	int pref_idx;
+
+	pref_idx = -1;
+	prev_tail = connector->probed_modes.prev;
+	(void)drm_edid_connector_add_modes(connector);
+
+	for (pos = prev_tail->next, tmp = pos->next;
+	     pos != &connector->probed_modes;
+	     pos = tmp, tmp = pos->next) {
+		struct drm_display_mode *m;
+
+		m = list_entry(pos, struct drm_display_mode, head);
+		if (pref_idx < 0 && (m->type & DRM_MODE_TYPE_PREFERRED)) {
+			GhciDisplayModeDesc pref_desc;
+
+			if (ghci_drm_mode_to_desc(m, &pref_desc))
+				pref_idx = ghci_mode_match_fixed(dc->fixed,
+								 dc->num_fixed,
+								 &pref_desc);
+		}
+		list_del(&m->head);
+		drm_mode_destroy(connector->dev, m);
+	}
+
+	return pref_idx >= 0 ? pref_idx : 0;
 }
 
 static int ghci_connector_get_modes(struct drm_connector *connector)
 {
 	struct ghci_output *out;
 	struct ghci_disp_caps caps;
+	bool has_i2c;
 	int count;
 	u32 i;
 
 	out = connector_to_output(connector);
 	ghci_read_disp_caps(out->gdev, &caps);
+	has_i2c = (caps.pclk_info & GHCI_DISP_INFO_HAS_I2C) != 0u &&
+		  out->ddc != NULL;
+
+	if (has_i2c) {
+		unsigned long flags;
+		bool stale;
+		bool active;
+
+		active = ghci_dc_is_active(out->dc);
+		spin_lock_irqsave(&out->dc->lock, flags);
+		stale = out->dc->edid_stale;
+		spin_unlock_irqrestore(&out->dc->lock, flags);
+
+		/* Never touch DDC while active unless EDID was marked stale. */
+		if (stale || (!out->cached_edid && !active)) {
+			const struct drm_edid *edid;
+
+			edid = drm_edid_read_ddc(connector, out->ddc);
+			drm_edid_free(out->cached_edid);
+			out->cached_edid = edid;
+			drm_edid_connector_update(connector, edid);
+			if (edid) {
+				spin_lock_irqsave(&out->dc->lock, flags);
+				out->dc->edid_stale = false;
+				spin_unlock_irqrestore(&out->dc->lock, flags);
+			}
+		} else {
+			drm_edid_connector_update(connector, out->cached_edid);
+		}
+	}
 
 	if (!(caps.pclk_info & GHCI_DISP_INFO_ARBITRARY_PCLK)) {
+		int pref_idx;
+
+		pref_idx = out->cached_edid ?
+			   ghci_find_fixed_pref_from_edid(connector, out->dc) :
+			   0;
 		count = 0;
 		for (i = 0; i < out->dc->num_fixed; i++) {
 			struct drm_display_mode *mode;
@@ -825,12 +1008,18 @@ static int ghci_connector_get_modes(struct drm_connector *connector)
 			if (!mode)
 				break;
 			ghci_desc_to_drm_mode(&out->dc->fixed[i], mode);
-			if (i == 0u)
+			if ((int)i == pref_idx)
 				mode->type |= DRM_MODE_TYPE_PREFERRED;
 			drm_mode_probed_add(connector, mode);
 			count++;
 		}
 		return count;
+	}
+
+	if (out->cached_edid) {
+		count = drm_edid_connector_add_modes(connector);
+		if (count > 0)
+			return count;
 	}
 
 	{
@@ -858,7 +1047,61 @@ ghci_connector_mode_valid(struct drm_connector *connector,
 	struct ghci_output *out;
 
 	out = connector_to_output(connector);
-	return ghci_validate_drm_mode(out->dc, mode, NULL);
+	return ghci_validate_drm_mode(out, mode, NULL);
+}
+
+/*
+ * Debounced hotplug handler (the sole path that updates link_status).
+ * Emits an explicit hotplug uevent when link_bad was set even if the
+ * connector status did not change across a brief unplug/replug.
+ */
+void ghci_kms_hpd_work(struct ghci_dc *dc)
+{
+	struct drm_connector *connector;
+	enum drm_connector_status old_status;
+	enum drm_connector_status new_status;
+	unsigned long flags;
+	bool bad;
+	bool changed;
+	int idx;
+
+	if (!dc || !dc->gdev || !dc->connector)
+		return;
+
+	connector = dc->connector;
+	if (!drm_dev_enter(&dc->gdev->drm, &idx))
+		return;
+
+	spin_lock_irqsave(&dc->lock, flags);
+	bad = dc->link_bad;
+	dc->link_bad = false;
+	spin_unlock_irqrestore(&dc->lock, flags);
+
+	mutex_lock(&connector->dev->mode_config.mutex);
+	old_status = connector->status;
+	mutex_unlock(&connector->dev->mode_config.mutex);
+
+	if (bad)
+		drm_connector_set_link_status_property(connector,
+						       DRM_LINK_STATUS_BAD);
+
+	changed = drm_connector_helper_hpd_irq_event(connector);
+
+	mutex_lock(&connector->dev->mode_config.mutex);
+	new_status = connector->status;
+	mutex_unlock(&connector->dev->mode_config.mutex);
+
+	if (!bad &&
+	    old_status == connector_status_disconnected &&
+	    new_status == connector_status_connected) {
+		drm_connector_set_link_status_property(connector,
+						       DRM_LINK_STATUS_BAD);
+		drm_kms_helper_connector_hotplug_event(connector);
+	} else if (bad && !changed) {
+		drm_kms_helper_connector_hotplug_event(connector);
+	}
+
+	drm_dev_exit(idx);
 }
 
 static const struct drm_connector_funcs ghci_connector_funcs = {
@@ -902,6 +1145,17 @@ static const struct drm_mode_config_helper_funcs ghci_mode_config_helper_funcs =
 	.atomic_commit_tail = ghci_commit_tail,
 };
 
+/* Frees cached EDID when a DRM output is released. */
+static void ghci_output_release_edid(struct drm_device *drm, void *res)
+{
+	struct ghci_output *out;
+
+	(void)drm;
+	out = res;
+	drm_edid_free(out->cached_edid);
+	out->cached_edid = NULL;
+}
+
 /* Drains deferred scanout reference frees during final DRM device teardown. */
 static void ghci_kms_release_action(struct drm_device *dev, void *res)
 {
@@ -917,6 +1171,9 @@ int ghci_kms_init(struct ghci_device *gdev)
 {
 	struct drm_device *drm;
 	u32 formats[ARRAY_SIZE(ghci_scanout_fmts)];
+	u32 pclk_info;
+	bool has_sense;
+	bool has_i2c;
 	unsigned int nfmt;
 	size_t f;
 	u32 i;
@@ -926,6 +1183,9 @@ int ghci_kms_init(struct ghci_device *gdev)
 		return 0;
 
 	drm = &gdev->drm;
+	pclk_info = ghci_caps_word(gdev, GHCI_CAP_WORD_DISP_PCLK_INFO);
+	has_sense = (pclk_info & GHCI_DISP_INFO_HAS_SENSE) != 0u;
+	has_i2c = (pclk_info & GHCI_DISP_INFO_HAS_I2C) != 0u;
 
 	nfmt = 0;
 	for (f = 0; f < ARRAY_SIZE(ghci_scanout_fmts); f++) {
@@ -972,6 +1232,17 @@ int ghci_kms_init(struct ghci_device *gdev)
 
 		out->dc = dc;
 		out->gdev = gdev;
+		out->last_status = connector_status_unknown;
+
+		ret = drmm_add_action_or_reset(drm, ghci_output_release_edid, out);
+		if (ret)
+			return ret;
+
+		if (has_i2c) {
+			out->ddc = ghci_ddc_init(dc);
+			if (IS_ERR(out->ddc))
+				return PTR_ERR(out->ddc);
+		}
 
 		primary = drmm_universal_plane_alloc(drm, struct ghci_plane,
 						     base, 0, &ghci_plane_funcs,
@@ -1000,11 +1271,18 @@ int ghci_kms_init(struct ghci_device *gdev)
 
 		ret = drmm_connector_init(drm, &out->connector,
 					  &ghci_connector_funcs,
-					  DRM_MODE_CONNECTOR_HDMIA, NULL);
+					  DRM_MODE_CONNECTOR_HDMIA, out->ddc);
 		if (ret)
 			return ret;
 		drm_connector_helper_add(&out->connector,
 					 &ghci_connector_helper_funcs);
+
+		if (has_sense)
+			out->connector.polled = DRM_CONNECTOR_POLL_HPD;
+		else if (has_i2c)
+			out->connector.polled = DRM_CONNECTOR_POLL_CONNECT;
+		else
+			out->connector.polled = 0;
 
 		ret = drm_connector_attach_encoder(&out->connector,
 						   &out->encoder);
@@ -1021,5 +1299,12 @@ int ghci_kms_init(struct ghci_device *gdev)
 		return ret;
 
 	drm_mode_config_reset(drm);
+
+	if (has_sense || has_i2c) {
+		ret = drmm_kms_helper_poll_init(drm);
+		if (ret)
+			return ret;
+	}
+
 	return 0;
 }

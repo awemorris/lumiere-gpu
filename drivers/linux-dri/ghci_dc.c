@@ -384,13 +384,15 @@ static void ghci_dc_evring_resync_locked(struct ghci_dc *dc)
 }
 
 /* Drains ready records from the display's event ring under dc->lock. */
-static void ghci_dc_read_events_locked(struct ghci_dc *dc, u64 now,
+static bool ghci_dc_read_events_locked(struct ghci_dc *dc, u64 now,
 				       struct ghci_act *act)
 {
 	u32 taken;
+	bool hpd_needed;
 
+	hpd_needed = false;
 	if (dc->ev_base == 0u || !dc->page)
-		return;
+		return false;
 
 	for (taken = 0; taken < GHCI_DC_EVENTS; taken++) {
 		u32 idx;
@@ -412,6 +414,7 @@ static void ghci_dc_read_events_locked(struct ghci_dc *dc, u64 now,
 			break;
 		if (look == GHCI_EVRING_LOST) {
 			ghci_dc_evring_resync_locked(dc);
+			hpd_needed = true;
 			break;
 		}
 
@@ -425,6 +428,7 @@ static void ghci_dc_read_events_locked(struct ghci_dc *dc, u64 now,
 		seq2 = le64_to_cpu(READ_ONCE(rec->seq));
 		if (ghci_evring_look(seq2, dc->ev_next) != GHCI_EVRING_READY) {
 			ghci_dc_evring_resync_locked(dc);
+			hpd_needed = true;
 			break;
 		}
 
@@ -433,8 +437,16 @@ static void ghci_dc_read_events_locked(struct ghci_dc *dc, u64 now,
 		if (ev_type == GHCI_DISP_EVENT_VSYNC) {
 			ghci_out_vsync(&dc->o, frame, ts, now, act);
 		} else if (ev_type == GHCI_DISP_EVENT_HOTPLUG) {
-			dc->connected = (payload & 1u) != 0u;
+			bool was_connected;
+			bool now_connected;
+
+			was_connected = dc->connected;
+			now_connected = (payload & 1u) != 0u;
+			dc->connected = now_connected;
 			dc->edid_stale = true;
+			if (!was_connected && now_connected)
+				dc->link_bad = true;
+			hpd_needed = true;
 		} else if (ev_type == GHCI_DISP_EVENT_UNDERFLOW) {
 			dc->stats.underflows++;
 			dev_warn_ratelimited(dc->gdev->drm.dev,
@@ -452,6 +464,8 @@ static void ghci_dc_read_events_locked(struct ghci_dc *dc, u64 now,
 						    dc->id, payload);
 		}
 	}
+
+	return hpd_needed;
 }
 
 /* Runs one pass of event, record, completion, and deadline processing. */
@@ -466,6 +480,7 @@ static void ghci_dc_process_impl(struct ghci_dc *dc, bool from_push_work)
 	u64 watch_dl;
 	bool watch_active;
 	bool was_wedged;
+	bool hpd_needed;
 	u32 s;
 	int pl;
 
@@ -500,7 +515,7 @@ static void ghci_dc_process_impl(struct ghci_dc *dc, bool from_push_work)
 	}
 
 	/* 1. Drain display event ring. */
-	ghci_dc_read_events_locked(dc, now, &act);
+	hpd_needed = ghci_dc_read_events_locked(dc, now, &act);
 
 	/* 2. Sample in-flight flip completion records. */
 	for (pl = 0; pl < GHCI_PL_NUM; pl++) {
@@ -588,6 +603,9 @@ static void ghci_dc_process_impl(struct ghci_dc *dc, bool from_push_work)
 	spin_unlock_irqrestore(&dc->lock, flags);
 
 	ghci_dc_run_actions(dc, &act, from_push_work, watch_dl, watch_active);
+	if (hpd_needed && dc->connector)
+		mod_delayed_work(system_wq, &dc->hpd_work,
+				 msecs_to_jiffies(100));
 }
 
 /* Public entry point: drains events, records, completions, and acts. */
@@ -1449,6 +1467,9 @@ void ghci_dc_settle(struct ghci_dc *dc)
 	mutex_unlock(&gdev->ring_lock);
 
 	ghci_dc_run_actions(dc, &act, false, watch_dl, watch_active);
+	if (dc->connector)
+		mod_delayed_work(system_wq, &dc->hpd_work,
+				 msecs_to_jiffies(100));
 	if (gdev->polled)
 		ghci_sched_kick_poll(gdev);
 }
@@ -1666,6 +1687,9 @@ static bool ghci_dc_goal_run(struct ghci_dc *dc, u32 slot_idx,
 			spin_lock_irqsave(&dc->lock, flags);
 			dc->link_bad = true;
 			spin_unlock_irqrestore(&dc->lock, flags);
+			if (dc->connector)
+				mod_delayed_work(system_wq, &dc->hpd_work,
+						 msecs_to_jiffies(100));
 		}
 		return true;
 
@@ -1924,6 +1948,9 @@ enum ghci_seq_cmd ghci_dc_seq_run(struct ghci_dc *dc, u32 slot_idx)
 		spin_unlock_irqrestore(&dc->lock, flags);
 
 		ghci_dc_run_actions(dc, &act, false, watch_dl, watch_active);
+		if (next == GHCI_SEQ_FAIL && dc->seq.bad_mode && dc->connector)
+			mod_delayed_work(system_wq, &dc->hpd_work,
+					 msecs_to_jiffies(100));
 
 		if (next == GHCI_SEQ_DONE || next == GHCI_SEQ_FAIL ||
 		    next == GHCI_SEQ_YIELD)
@@ -2337,10 +2364,13 @@ static void ghci_dc_heal_fn(struct work_struct *work)
 	ghci_dc_prog_end(dc);
 }
 
-/* Placeholder HPD work implemented when connector hotplug is wired. */
+/* Debounced HPD work: updates link_status and emits hotplug events in KMS. */
 static void ghci_dc_hpd_fn(struct work_struct *work)
 {
-	(void)work;
+	struct ghci_dc *dc;
+
+	dc = container_of(to_delayed_work(work), struct ghci_dc, hpd_work);
+	ghci_kms_hpd_work(dc);
 }
 
 /* Synthetic vblank timer for dark displays (wired to DRM vblank later). */
