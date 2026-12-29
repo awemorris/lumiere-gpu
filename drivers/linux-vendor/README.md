@@ -210,7 +210,6 @@ tests (`no-magic` and `magic-bootcaps` modes):
   --cpio-tool /path/to/gen_init_cpio \
   --core-ko ikvf.ko \
   --ghci-ko ikvf_ghci.ko \
-  --dtc /usr/bin/dtc \
   --work /path/to/work-dir
 ```
 
