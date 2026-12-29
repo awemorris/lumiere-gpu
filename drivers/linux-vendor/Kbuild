@@ -12,8 +12,10 @@
 #     kernel headers and never include kapi/ or zed/.
 
 # Require DMA_SHARED_BUFFER (selected by CONFIG_SYNC_FILE=y) for dma-buf handles.
+ifdef CONFIG_MODULES
 ifneq ($(CONFIG_DMA_SHARED_BUFFER),y)
 $(error ikvf requires CONFIG_DMA_SHARED_BUFFER=y (enable CONFIG_SYNC_FILE=y))
+endif
 endif
 
 ZED_CORE := \
