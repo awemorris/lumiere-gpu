@@ -1561,7 +1561,8 @@ module atg_su #(
 		.NPHYS(NPHYS), .NWARPS(NWARPS), .WARP_W(WARP_W), .GRP_W(GRP_W), .SBE_W(SBE_W), .UOP_W(UOP_W),
 		.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
 		.ENABLE_STORAGE_8BIT(ENABLE_STORAGE_8BIT), .ENABLE_STORAGE_16BIT(ENABLE_STORAGE_16BIT),
-		.ENABLE_INT64_ATOMIC(ENABLE_INT64_ATOMIC), .ENABLE_VULKAN_MEMORY_MODEL(ENABLE_VULKAN_MEMORY_MODEL)
+		.ENABLE_INT64_ATOMIC(ENABLE_INT64_ATOMIC), .ENABLE_VULKAN_MEMORY_MODEL(ENABLE_VULKAN_MEMORY_MODEL),
+		.GHCI_MINOR(GHCI_MINOR)
 	) lsu (
 		.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort), .lsu_busy(lsu_busy),
 		.x_valid(x_valid_lsu), .x_warp(x_warp_lsu), .warp_stage(warp_stage_packed), .x_grp(x_grp_lsu), .x_last(x_last_lsu), .x_sbe(x_sbe_lsu),
@@ -1618,7 +1619,8 @@ module atg_su #(
 		if (HAS_TU != 0) begin : g_tex
 			atg_su_tex #(
 				.NPHYS(NPHYS), .NWARPS(NWARPS), .WARP_W(WARP_W), .GRP_W(GRP_W), .SBE_W(SBE_W), .UOP_W(UOP_W),
-				.ENABLE_NON_UNIFORM_TEX_IDX(ENABLE_NON_UNIFORM_TEX_IDX)
+				.ENABLE_NON_UNIFORM_TEX_IDX(ENABLE_NON_UNIFORM_TEX_IDX),
+				.GHCI_MINOR(GHCI_MINOR)
 			) tex (
 				.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort), .tex_busy(tex_busy),
 				.x_valid(x_valid_tex), .x_warp(x_warp_tex), .x_grp(x_grp_tex), .x_last(x_last_tex), .x_sbe(x_sbe_tex),
