@@ -860,7 +860,10 @@ wire [7:0] vkf = r_legacy || r_fc[4] ? 8'd0 : r_tfmt[7:0];
 
 wire qlod_ctl = r_qlod_ctl;
 
-wire [49:0] ta_ctl_w = {quad, pas[3], r_tfmt[20:9], r_fc[8], vkf, nsl, tsz, pas[2], split, f32, r_f565,
+/* A depth compare gives (r, 0, 0, 1), which takes no component
+ * swizzle: the codes of R, G, B, A.  (A gather takes none of them.) */
+wire [11:0] swz_ctl = (cmp && !gather_ctl) ? {3'd6, 3'd5, 3'd4, 3'd3} : r_tfmt[20:9];
+wire [49:0] ta_ctl_w = {quad, pas[3], swz_ctl, r_fc[8], vkf, nsl, tsz, pas[2], split, f32, r_f565,
 		pas[1:0], qlod_ctl, gather_ctl ? opr[5:4] : 2'd0, gather_ctl, r_cmp_op, cmp, r_depth, r_bcls, pas != 4'd0,
 		!r_nxt[4],
 		r_op_texf[8], r_nofetch_ctl, r_fc[9], linq};

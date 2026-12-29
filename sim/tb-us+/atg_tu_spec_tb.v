@@ -347,9 +347,39 @@ module atg_tu_spec_tb;
 		end
 	endtask
 
+	/* The result of a depth compare is (r, 0, 0, 1) whatever the view's
+	 * component swizzle; a depth texel without compare is swizzled. */
+	task case_compare_swizzle;
+		localparam [31:0] SWZ_0R1A = 32'h00000A50;	/* ZERO, R, ONE, A */
+		reg [255:0] d;
+		begin
+			start_case(16);
+			/* 2 x 2 D16: texture 0 all 0.0, texture 1 all 1.0 */
+			set_tex(0, mk_tex(8'h70, 16'd2, 16'd2, 16'd1, 8'd1, 16'd0, SWZ_0R1A));
+			d = mk_tex(8'h70, 16'd2, 16'd2, 16'd1, 8'd1, 16'd0, SWZ_0R1A);
+			d[31:0] = 32'h3040;
+			set_tex(1, d);
+			mem[32'h3040 >> LINE_SHIFT] = {LB{1'b1}};
+			set_samp(0, mk_samp(1'b0, WRAP_CLAMP, WRAP_CLAMP, 1'b1, 8'd4, 8'd0, 8'd0));	/* GREATER */
+			set_samp(1, mk_samp(1'b0, WRAP_CLAMP, WRAP_CLAMP, 1'b0, 8'd0, 8'd0, 8'd0));
+			/* texl.c, texb.c (0.25, 0.25), Dref 0.5 */
+			send(8'h04, 16'd0, 16'd0, quad(32'h3E800000, 32'h3E800000, F_0, 32'h3F000000, F_0), 16'd1);
+			drain;
+			expect_rgba("texl.c swizzle", 4'd1, F_1, F_0, F_0, F_1);
+			send(8'h05, 16'd0, 16'd0, quad(32'h3E800000, 32'h3E800000, F_0, 32'h3F000000, F_0), 16'd2);
+			drain;
+			expect_rgba("texb.c swizzle", 4'd2, F_1, F_0, F_0, F_1);
+			send(8'h00, 16'd1, 16'd1, quad(32'h3E800000, 32'h3E800000, F_0, F_0, F_0), 16'd3);
+			drain;
+			expect_rgba("depth swizzle", 4'd3, F_0, F_1, F_1, F_1);
+			expect_fault("compare swizzle", 0, 64'd0);
+		end
+	endtask
+
 	initial begin
 		case_border_index;
 		case_1d_ignores_v;
+		case_compare_swizzle;
 		if (errs == 0)
 			$display("PASS atg_tu_spec");
 		$finish;
