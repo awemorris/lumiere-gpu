@@ -24,7 +24,7 @@ ifneq ($(CROSS_COMPILE),)
 KBUILD_ARGS += CROSS_COMPILE=$(CROSS_COMPILE)
 endif
 
-.PHONY: all modules check deps test test-zed-sync test-mmap-admission test-mmap-admission-mutations clean
+.PHONY: all modules check deps test test-zed-sync test-mmap-admission test-mmap-admission-mutations test-compile-time clean
 
 all: modules
 
@@ -47,6 +47,9 @@ test-mmap-admission:
 
 test-mmap-admission-mutations:
 	/bin/sh $(CURDIR)/tests/mmap-admission/mutations.sh
+
+test-compile-time:
+	$(MAKE) -C $(CURDIR)/tests/compile-time test
 
 clean:
 	$(MAKE) $(KBUILD_ARGS) clean
