@@ -2508,7 +2508,7 @@ static void ghci_dc_hpd_fn(struct work_struct *work)
 	ghci_kms_hpd_work(dc);
 }
 
-/* Synthetic vblank timer for dark displays (wired to DRM vblank later). */
+/* Synthetic vblank timer for dark displays; delivers DRM vblank events. */
 static enum hrtimer_restart ghci_dc_dark_timer_fn(struct hrtimer *timer)
 {
 	struct ghci_dc *dc;

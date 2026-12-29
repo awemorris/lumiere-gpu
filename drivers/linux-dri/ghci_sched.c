@@ -87,8 +87,13 @@ static struct dma_fence *ghci_sched_run_job(struct drm_sched_job *sched_job)
 	if (WARN_ON_ONCE(!hf))
 		return ERR_PTR(-ENOMEM);
 
-	if (!READ_ONCE(gdev->running) ||
-	    READ_ONCE(vm->state) != DRM_GHCI_VM_USABLE) {
+	if (!READ_ONCE(gdev->running)) {
+		if (is_bind)
+			job->bind_failed = true;
+		return ghci_init_aborted_fence(gdev, hf, -ENODEV);
+	}
+
+	if (READ_ONCE(vm->state) != DRM_GHCI_VM_USABLE) {
 		if (is_bind)
 			job->bind_failed = true;
 		return ghci_init_aborted_fence(gdev, hf, -ECANCELED);
@@ -100,8 +105,15 @@ static struct dma_fence *ghci_sched_run_job(struct drm_sched_job *sched_job)
 		mutex_lock(&gdev->vm_comp_lock);
 
 	mutex_lock(&gdev->ring_lock);
-	if (!READ_ONCE(gdev->running) ||
-	    READ_ONCE(vm->state) != DRM_GHCI_VM_USABLE) {
+	if (!READ_ONCE(gdev->running)) {
+		if (is_bind)
+			job->bind_failed = true;
+		mutex_unlock(&gdev->ring_lock);
+		if (is_bind)
+			mutex_unlock(&gdev->vm_comp_lock);
+		return ghci_init_aborted_fence(gdev, hf, -ENODEV);
+	}
+	if (READ_ONCE(vm->state) != DRM_GHCI_VM_USABLE) {
 		if (is_bind)
 			job->bind_failed = true;
 		mutex_unlock(&gdev->ring_lock);

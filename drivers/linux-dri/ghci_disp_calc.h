@@ -14,7 +14,7 @@
  * never sleep. Every input may come from user space or from the device, so
  * no function may overflow, divide by zero or read outside its arguments.
  *
- * Section numbers are those of spec/ghci-v003.md.
+ * Section numbers are those of spec/ghci-1.0.md.
  */
 
 #ifndef GHCI_DISP_CALC_H

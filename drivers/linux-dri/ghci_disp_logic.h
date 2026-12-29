@@ -23,7 +23,7 @@
  * CTRL.RESET and across ENABLE = 0, and reads them again. An image is held
  * until the device has shown that it will not read it.
  *
- * Section numbers are those of spec/ghci-v003.md.
+ * Section numbers are those of spec/ghci-1.0.md.
  */
 
 #ifndef GHCI_DISP_LOGIC_H

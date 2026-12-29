@@ -246,6 +246,7 @@ struct ghci_device {
 	struct mutex pm_backup_lock;
 	struct list_head pm_backups;
 	bool pm_backed_up;
+	int pm_prepare_err;
 	u32 pm_saved_irq_en;
 	u32 pm_saved_ring_lo;
 	u32 pm_saved_ring_hi;

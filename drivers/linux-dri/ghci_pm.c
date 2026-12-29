@@ -88,6 +88,7 @@ static void ghci_vram_free_backups(struct ghci_device *gdev)
 		ghci_vram_backup_free_one(gdev, entry);
 	}
 	gdev->pm_backed_up = false;
+	gdev->pm_prepare_err = 0;
 	mutex_unlock(&gdev->pm_backup_lock);
 }
 
@@ -232,6 +233,7 @@ static int ghci_vram_prepare_backups(struct ghci_device *gdev)
 
 	mutex_lock(&gdev->pm_backup_lock);
 	list_splice_tail(&local_list, &gdev->pm_backups);
+	gdev->pm_prepare_err = 0;
 	mutex_unlock(&gdev->pm_backup_lock);
 	return 0;
 
@@ -594,6 +596,13 @@ static int ghci_vram_backup(struct ghci_device *gdev)
 	if (!gdev->vram_mm_init || gdev->local_size == 0u)
 		return 0;
 
+	/* Fail here if pre-allocation already ran out of pages during prepare. */
+	mutex_lock(&gdev->pm_backup_lock);
+	ret = gdev->pm_prepare_err;
+	mutex_unlock(&gdev->pm_backup_lock);
+	if (ret)
+		return ret;
+
 	/* Ensure backups exist even if PM_SUSPEND_PREPARE did not run. */
 	ret = ghci_vram_prepare_backups(gdev);
 	if (ret)
@@ -864,9 +873,7 @@ static int ghci_pm_resume(struct device *dev)
 				"pci_enable_device failed on resume (%d)\n",
 				ret);
 			mutex_lock(&gdev->reset_lock);
-			ghci_disp_reset_failed(gdev);
-			mutex_unlock(&gdev->reset_lock);
-			return ret;
+			goto err_fail;
 		}
 	}
 #endif
@@ -888,17 +895,13 @@ static int ghci_pm_resume(struct device *dev)
 		ret = ghci_hw_pm_resume_cold(gdev);
 		if (ret) {
 			drm_err(&gdev->drm, "cold resume failed (%d)\n", ret);
-			ghci_disp_reset_failed(gdev);
-			mutex_unlock(&gdev->reset_lock);
-			return ret;
+			goto err_fail;
 		}
 
 		ret = ghci_vram_restore(gdev);
 		if (ret) {
 			drm_err(&gdev->drm, "VRAM restore failed (%d)\n", ret);
-			ghci_disp_reset_failed(gdev);
-			mutex_unlock(&gdev->reset_lock);
-			return ret;
+			goto err_fail;
 		}
 
 		(void)ghci_vm_replay_all(gdev);
@@ -922,6 +925,23 @@ static int ghci_pm_resume(struct device *dev)
 	}
 
 	return ret;
+
+err_fail:
+	/* Stop the CP if cold resume restarted it before VRAM restore failed. */
+	if (READ_ONCE(gdev->running)) {
+		mutex_lock(&gdev->ring_lock);
+		ghci_hw_pm_halt_cp(gdev);
+		mutex_unlock(&gdev->ring_lock);
+	}
+	ghci_fence_abort_all(gdev, -ENODEV);
+	wake_up_all(&gdev->fence_wq);
+	ghci_disp_reset_failed(gdev);
+	/* Restart the scheduler so pending and new jobs complete with -ENODEV. */
+	if (READ_ONCE(gdev->sched_ready))
+		drm_sched_wqueue_start(&gdev->sched);
+	mutex_unlock(&gdev->reset_lock);
+	ghci_vram_free_backups(gdev);
+	return ret;
 }
 
 DEFINE_SIMPLE_DEV_PM_OPS(ghci_pm_ops, ghci_pm_suspend, ghci_pm_resume);
@@ -937,6 +957,22 @@ static int ghci_pm_notifier_fn(struct notifier_block *nb,
 
 	switch (action) {
 	case PM_SUSPEND_PREPARE:
+		/*
+		 * s2idle does not back up VRAM and pm_suspend_target_state is
+		 * not set yet at prepare time; record the error and warn here,
+		 * then fail in ghci_vram_backup() if a deeper sleep is entered.
+		 */
+		ret = ghci_vram_prepare_backups(gdev);
+		if (ret) {
+			mutex_lock(&gdev->pm_backup_lock);
+			gdev->pm_prepare_err = ret;
+			mutex_unlock(&gdev->pm_backup_lock);
+			drm_warn(&gdev->drm,
+				 "unable to pre-allocate VRAM suspend backup (%d); non-s2idle suspend will fail\n",
+				 ret);
+		}
+		break;
+
 	case PM_HIBERNATION_PREPARE:
 		ret = ghci_vram_prepare_backups(gdev);
 		if (ret) {
