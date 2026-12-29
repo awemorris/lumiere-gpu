@@ -10,6 +10,7 @@
  * display command layer in ghci_dc.h.
  */
 
+#include <linux/dma-resv.h>
 #include <linux/i2c.h>
 #include <linux/overflow.h>
 #include <linux/slab.h>
@@ -58,6 +59,11 @@ static const struct ghci_fmt_entry ghci_scanout_fmts[] = {
 static const u64 ghci_linear_modifiers[] = {
 	DRM_FORMAT_MOD_LINEAR,
 	DRM_FORMAT_MOD_INVALID,
+};
+
+/* Hardware cursor supports fixed 64x64 linear ARGB8888 only. */
+static const u32 ghci_cursor_formats[] = {
+	DRM_FORMAT_ARGB8888,
 };
 
 /* Per-plane atomic state carrying the pre-allocated scanout reference. */
@@ -555,6 +561,269 @@ static const struct drm_plane_helper_funcs ghci_primary_helper_funcs = {
 	.atomic_update = ghci_primary_atomic_update,
 };
 
+/* ---- Cursor plane ---- */
+
+/* Validates 64x64 ARGB8888 hardware cursor bounds, pitch, and protection. */
+static int ghci_cursor_atomic_check(struct drm_plane *plane,
+				    struct drm_atomic_state *state)
+{
+	struct drm_plane_state *new_state;
+	struct drm_crtc_state *crtc_state;
+	struct ghci_device *gdev;
+	struct drm_framebuffer *fb;
+	struct drm_gem_object *obj;
+	struct ghci_bo *bo;
+	struct ghci_scan_req req;
+	u64 pa;
+	u64 start;
+	u32 prot_maps;
+	int ret;
+
+	new_state = drm_atomic_get_new_plane_state(state, plane);
+	gdev = to_ghci(plane->dev);
+
+	if (!new_state->crtc || !new_state->fb)
+		return 0;
+
+	crtc_state = drm_atomic_get_new_crtc_state(state, new_state->crtc);
+	if (!crtc_state)
+		return -EINVAL;
+
+	ret = drm_atomic_helper_check_plane_state(new_state, crtc_state,
+						  DRM_PLANE_NO_SCALING,
+						  DRM_PLANE_NO_SCALING,
+						  true, true);
+	if (ret)
+		return ret;
+
+	if (new_state->crtc_x < S16_MIN || new_state->crtc_x > S16_MAX ||
+	    new_state->crtc_y < S16_MIN || new_state->crtc_y > S16_MAX)
+		return -EINVAL;
+
+	fb = new_state->fb;
+	if (fb->format->format != DRM_FORMAT_ARGB8888 ||
+	    fb->pitches[0] != GHCI_CURSOR_PITCH)
+		return -EINVAL;
+
+	if (new_state->crtc_w != GHCI_CURSOR_SIZE ||
+	    new_state->crtc_h != GHCI_CURSOR_SIZE ||
+	    (new_state->src_w >> 16) != GHCI_CURSOR_SIZE ||
+	    (new_state->src_h >> 16) != GHCI_CURSOR_SIZE ||
+	    new_state->src_x != 0 || new_state->src_y != 0)
+		return -EINVAL;
+
+	obj = drm_gem_fb_get_obj(fb, 0);
+	if (!obj)
+		return -EINVAL;
+	bo = to_ghci_bo(obj);
+
+	mutex_lock(&bo->lock);
+	prot_maps = bo->prot_maps;
+	mutex_unlock(&bo->lock);
+	if (prot_maps != 0u &&
+	    !(gdev->ext_cap_feature2 & GHCI_CAP2_DISP_PROTECTED))
+		return -EINVAL;
+
+	ret = ghci_bo_scanout_addr(gdev, bo, &pa);
+	if (ret)
+		return -EINVAL;
+
+	memset(&req, 0, sizeof(req));
+	req.base = pa;
+	req.size = obj->size;
+	req.pa_bits = gdev->pa_bits;
+	req.offset = fb->offsets[0];
+	req.pitch = GHCI_CURSOR_PITCH;
+	req.cpp = 4u;
+	req.width = GHCI_CURSOR_SIZE;
+	req.height = GHCI_CURSOR_SIZE;
+
+	return ghci_scan_check(&req, &start);
+}
+
+/*
+ * Allocates a new cursor scanout reference only when the framebuffer changed;
+ * position-only updates inherit the duplicated reference from plane->state.
+ */
+static int ghci_cursor_prepare_fb(struct drm_plane *plane,
+				  struct drm_plane_state *new_state)
+{
+	struct ghci_plane_state *new_ps;
+	struct drm_framebuffer *old_fb;
+	struct ghci_device *gdev;
+	struct drm_framebuffer *fb;
+	struct drm_gem_object *obj;
+	struct ghci_scan_ref *sref;
+	struct ghci_scan_req req;
+	u64 pa;
+	u64 start;
+	int ret;
+
+	new_ps = to_ghci_plane_state(new_state);
+	gdev = to_ghci(plane->dev);
+
+	if (!new_state->fb) {
+		ghci_scan_ref_put(new_ps->scan_ref);
+		new_ps->scan_ref = NULL;
+		return 0;
+	}
+
+	ret = drm_gem_plane_helper_prepare_fb(plane, new_state);
+	if (ret)
+		return ret;
+
+	old_fb = plane->state ? plane->state->fb : NULL;
+	if (new_state->fb == old_fb && new_ps->scan_ref != NULL)
+		return 0;
+
+	fb = new_state->fb;
+	obj = drm_gem_fb_get_obj(fb, 0);
+	if (!obj)
+		return -EINVAL;
+
+	ret = ghci_bo_scanout_addr(gdev, to_ghci_bo(obj), &pa);
+	if (ret)
+		return -EINVAL;
+
+	memset(&req, 0, sizeof(req));
+	req.base = pa;
+	req.size = obj->size;
+	req.pa_bits = gdev->pa_bits;
+	req.offset = fb->offsets[0];
+	req.pitch = GHCI_CURSOR_PITCH;
+	req.cpp = 4u;
+	req.width = GHCI_CURSOR_SIZE;
+	req.height = GHCI_CURSOR_SIZE;
+
+	ret = ghci_scan_check(&req, &start);
+	if (ret)
+		return ret;
+
+	sref = ghci_scan_ref_new(gdev, obj);
+	if (!sref)
+		return -ENOMEM;
+
+	/* Cursor flip packets carry stride 0 and format 0. */
+	sref->img.pa = start;
+	sref->img.stride = 0u;
+	sref->img.format = 0u;
+
+	ghci_scan_ref_put(new_ps->scan_ref);
+	new_ps->scan_ref = sref;
+	return 0;
+}
+
+/* Cursor updates in normal atomic commits are applied in crtc->atomic_flush. */
+static void ghci_cursor_atomic_update(struct drm_plane *plane,
+				      struct drm_atomic_state *state)
+{
+	(void)plane;
+	(void)state;
+}
+
+/*
+ * Legacy cursor ioctls bypass fence waiting via async commit; reject whenever
+ * a WRITE fence is still unsignaled so DRM falls back to a regular commit.
+ */
+static int ghci_cursor_atomic_async_check(struct drm_plane *plane,
+					  struct drm_atomic_state *state)
+{
+	struct drm_plane_state *new_state;
+	struct drm_gem_object *obj;
+
+	new_state = drm_atomic_get_new_plane_state(state, plane);
+	if (!new_state || !new_state->crtc || !new_state->fb ||
+	    !plane->state || plane->state->crtc != new_state->crtc)
+		return -EINVAL;
+
+	if (new_state->crtc_x < S16_MIN || new_state->crtc_x > S16_MAX ||
+	    new_state->crtc_y < S16_MIN || new_state->crtc_y > S16_MAX)
+		return -EINVAL;
+
+	if (new_state->fb->format->format != DRM_FORMAT_ARGB8888 ||
+	    new_state->fb->pitches[0] != GHCI_CURSOR_PITCH ||
+	    new_state->crtc_w != GHCI_CURSOR_SIZE ||
+	    new_state->crtc_h != GHCI_CURSOR_SIZE ||
+	    (new_state->src_w >> 16) != GHCI_CURSOR_SIZE ||
+	    (new_state->src_h >> 16) != GHCI_CURSOR_SIZE ||
+	    new_state->src_x != 0 || new_state->src_y != 0)
+		return -EINVAL;
+
+	if (new_state->fence)
+		return -EBUSY;
+
+	obj = drm_gem_fb_get_obj(new_state->fb, 0);
+	if (!obj)
+		return -EINVAL;
+
+	if (!dma_resv_test_signaled(obj->resv, DMA_RESV_USAGE_WRITE))
+		return -EBUSY;
+
+	return 0;
+}
+
+/*
+ * Applies a legacy cursor move or image change in-place, swapping fb and
+ * scan_ref with new_state so the helper cleans up the replaced references.
+ */
+static void ghci_cursor_atomic_async_update(struct drm_plane *plane,
+					    struct drm_atomic_state *state)
+{
+	struct drm_plane_state *new_state;
+	struct ghci_plane_state *cur_ps;
+	struct ghci_plane_state *new_ps;
+	struct ghci_plane *gplane;
+	struct ghci_want want;
+	bool fb_changed;
+	u32 change;
+
+	new_state = drm_atomic_get_new_plane_state(state, plane);
+	cur_ps = to_ghci_plane_state(plane->state);
+	new_ps = to_ghci_plane_state(new_state);
+	gplane = to_ghci_plane(plane);
+
+	fb_changed = (plane->state->fb != new_state->fb);
+
+	swap(plane->state->fb, new_state->fb);
+	swap(cur_ps->scan_ref, new_ps->scan_ref);
+
+	plane->state->crtc_x = new_state->crtc_x;
+	plane->state->crtc_y = new_state->crtc_y;
+	plane->state->crtc_w = new_state->crtc_w;
+	plane->state->crtc_h = new_state->crtc_h;
+	plane->state->src_x = new_state->src_x;
+	plane->state->src_y = new_state->src_y;
+	plane->state->src_w = new_state->src_w;
+	plane->state->src_h = new_state->src_h;
+	plane->state->src = new_state->src;
+	plane->state->dst = new_state->dst;
+	plane->state->visible = new_state->visible;
+
+	memset(&want, 0, sizeof(want));
+	want.x = (s16)plane->state->crtc_x;
+	want.y = (s16)plane->state->crtc_y;
+	want.show = (plane->state->fb != NULL);
+	change = GHCI_CH_POS;
+
+	if (fb_changed) {
+		change |= GHCI_CH_CURS;
+		if (plane->state->fb && cur_ps->scan_ref) {
+			ghci_scan_ref_get(cur_ps->scan_ref);
+			want.img[GHCI_PL_CURS] = cur_ps->scan_ref->img;
+		}
+	}
+
+	(void)ghci_dc_update(gplane->dc, &want, change, NULL);
+}
+
+static const struct drm_plane_helper_funcs ghci_cursor_helper_funcs = {
+	.prepare_fb = ghci_cursor_prepare_fb,
+	.atomic_check = ghci_cursor_atomic_check,
+	.atomic_update = ghci_cursor_atomic_update,
+	.atomic_async_check = ghci_cursor_atomic_async_check,
+	.atomic_async_update = ghci_cursor_atomic_async_update,
+};
+
 /* ---- CRTC ---- */
 
 static enum drm_mode_status
@@ -624,6 +893,43 @@ static void ghci_crtc_atomic_flush(struct drm_crtc *crtc,
 		change |= GHCI_CH_PRIM;
 	}
 
+	if (crtc->cursor) {
+		struct drm_plane_state *old_curs;
+		struct drm_plane_state *new_curs;
+
+		old_curs = drm_atomic_get_old_plane_state(state, crtc->cursor);
+		new_curs = drm_atomic_get_new_plane_state(state, crtc->cursor);
+		if (new_curs) {
+			struct ghci_plane_state *cps;
+			bool fb_changed;
+			bool pos_changed;
+
+			cps = to_ghci_plane_state(new_curs);
+			fb_changed = !old_curs ||
+				     (old_curs->fb != new_curs->fb) ||
+				     (to_ghci_plane_state(old_curs)->scan_ref !=
+				      cps->scan_ref);
+			pos_changed = !old_curs ||
+				      (old_curs->crtc_x != new_curs->crtc_x) ||
+				      (old_curs->crtc_y != new_curs->crtc_y);
+
+			if (fb_changed) {
+				change |= GHCI_CH_CURS;
+				if (new_curs->fb && cps->scan_ref) {
+					ghci_scan_ref_get(cps->scan_ref);
+					want.img[GHCI_PL_CURS] =
+						cps->scan_ref->img;
+				}
+			}
+			if (pos_changed || (fb_changed && new_curs->fb)) {
+				change |= GHCI_CH_POS;
+				want.x = (s16)new_curs->crtc_x;
+				want.y = (s16)new_curs->crtc_y;
+				want.show = (new_curs->fb != NULL);
+			}
+		}
+	}
+
 	event = new_crtc_state->event;
 	new_crtc_state->event = NULL;
 
@@ -683,6 +989,17 @@ static void ghci_crtc_atomic_enable(struct drm_crtc *crtc,
 			if (crtc->primary->state->visible && ps->scan_ref) {
 				ghci_scan_ref_get(ps->scan_ref);
 				want.img[GHCI_PL_PRIM] = ps->scan_ref->img;
+			}
+		}
+		if (crtc->cursor && crtc->cursor->state) {
+			ps = to_ghci_plane_state(crtc->cursor->state);
+			want.x = (s16)crtc->cursor->state->crtc_x;
+			want.y = (s16)crtc->cursor->state->crtc_y;
+			want.show = (crtc->cursor->state->fb != NULL &&
+				     ps->scan_ref != NULL);
+			if (want.show) {
+				ghci_scan_ref_get(ps->scan_ref);
+				want.img[GHCI_PL_CURS] = ps->scan_ref->img;
 			}
 		}
 
@@ -1174,6 +1491,7 @@ int ghci_kms_init(struct ghci_device *gdev)
 	u32 pclk_info;
 	bool has_sense;
 	bool has_i2c;
+	bool has_cursor;
 	unsigned int nfmt;
 	size_t f;
 	u32 i;
@@ -1186,6 +1504,7 @@ int ghci_kms_init(struct ghci_device *gdev)
 	pclk_info = ghci_caps_word(gdev, GHCI_CAP_WORD_DISP_PCLK_INFO);
 	has_sense = (pclk_info & GHCI_DISP_INFO_HAS_SENSE) != 0u;
 	has_i2c = (pclk_info & GHCI_DISP_INFO_HAS_I2C) != 0u;
+	has_cursor = (pclk_info & GHCI_DISP_INFO_HAS_CURSOR) != 0u;
 
 	nfmt = 0;
 	for (f = 0; f < ARRAY_SIZE(ghci_scanout_fmts); f++) {
@@ -1224,6 +1543,7 @@ int ghci_kms_init(struct ghci_device *gdev)
 		struct ghci_dc *dc;
 		struct ghci_output *out;
 		struct ghci_plane *primary;
+		struct ghci_plane *cursor;
 
 		dc = &gdev->dcs[i];
 		out = drmm_kzalloc(drm, sizeof(*out), GFP_KERNEL);
@@ -1255,8 +1575,27 @@ int ghci_kms_init(struct ghci_device *gdev)
 		primary->dc = dc;
 		drm_plane_helper_add(&primary->base, &ghci_primary_helper_funcs);
 
+		cursor = NULL;
+		if (has_cursor) {
+			cursor = drmm_universal_plane_alloc(drm,
+							    struct ghci_plane,
+							    base, 0,
+							    &ghci_plane_funcs,
+							    ghci_cursor_formats,
+							    ARRAY_SIZE(ghci_cursor_formats),
+							    ghci_linear_modifiers,
+							    DRM_PLANE_TYPE_CURSOR,
+							    "cursor-%u", i);
+			if (IS_ERR(cursor))
+				return PTR_ERR(cursor);
+			cursor->dc = dc;
+			drm_plane_helper_add(&cursor->base,
+					     &ghci_cursor_helper_funcs);
+		}
+
 		ret = drmm_crtc_init_with_planes(drm, &out->crtc,
-						 &primary->base, NULL,
+						 &primary->base,
+						 cursor ? &cursor->base : NULL,
 						 &ghci_crtc_funcs,
 						 "crtc-%u", i);
 		if (ret)
