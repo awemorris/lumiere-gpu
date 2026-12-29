@@ -83,11 +83,14 @@ module atg_rop #(
 	parameter ENABLE_DEPTH16 = `ATG_DEFAULT_ENABLE_DEPTH16,
 	parameter ENABLE_FBLEND = `ATG_DEFAULT_ENABLE_FBLEND,
 	parameter ENABLE_PACK = `ATG_DEFAULT_ENABLE_PACK,
-	parameter ENABLE_RGB565 = `ATG_DEFAULT_ENABLE_RGB565
+	parameter ENABLE_RGB565 = `ATG_DEFAULT_ENABLE_RGB565,
+	parameter HAS_DS_CACHE = 1
 ) (
 	input wire clk,
 	input wire rst_n,
 	input wire sess_abort,
+	input wire up_busy,
+	input wire flush_hint,
 	/* STATE broadcast (from atg_cp_state) */
 	input wire st_we,
 	input wire [8:0] st_idx,
@@ -434,9 +437,11 @@ module atg_rop #(
 		.ENABLE_DEPTH32F(ENABLE_DEPTH32F),
 		.ENABLE_DEPTH24_S8(ENABLE_DEPTH24_S8),
 		.ENABLE_DEPTH16(ENABLE_DEPTH16),
-		.ENABLE_MSAA(ENABLE_MSAA)
+		.ENABLE_MSAA(ENABLE_MSAA),
+		.HAS_DS_CACHE(HAS_DS_CACHE)
 	) ds (
 		.clk(clk), .rst_n(rst_n_net), .sess_abort(sess_abort),
+		.up_busy(up_busy || order_busy || ms_busy), .flush_hint(flush_hint),
 		.st_we(ds_st_we), .st_idx(ds_st_idx), .st_wdata(ds_st_wdata),
 		.q_valid(m_valid), .q_ready(m_ready), .q_xy(m_xy), .q_smask(m_smask), .q_color(m_color),
 		.q_color1(m_color1),
