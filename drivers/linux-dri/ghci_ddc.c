@@ -25,6 +25,7 @@
 
 struct ghci_ddc {
 	struct i2c_adapter adap;
+	struct ghci_device *gdev;
 	struct ghci_dc *dc;
 };
 
@@ -49,8 +50,6 @@ static int ghci_ddc_xfer(struct i2c_adapter *adap, struct i2c_msg *msgs,
 	int ret;
 
 	ddc = i2c_get_adapdata(adap);
-	dc = ddc->dc;
-
 	if (num <= 0 || num > 3)
 		return -EOPNOTSUPP;
 
@@ -66,9 +65,16 @@ static int ghci_ddc_xfer(struct i2c_adapter *adap, struct i2c_msg *msgs,
 	if (ret < 0)
 		return ret;
 
-	if (!drm_dev_enter(&dc->gdev->drm, &idx))
+	/* Enter DRM critical section via ddc->gdev before dereferencing ddc->dc. */
+	if (!drm_dev_enter(&ddc->gdev->drm, &idx))
 		return -ENODEV;
 
+	if (!READ_ONCE(ddc->gdev->has_display)) {
+		drm_dev_exit(idx);
+		return -ENODEV;
+	}
+
+	dc = ddc->dc;
 	done = 0u;
 	ret = ghci_dc_i2c(dc, &cmd, msgs[cmd.data].buf, &done);
 	drm_dev_exit(idx);
@@ -112,6 +118,7 @@ struct i2c_adapter *ghci_ddc_init(struct ghci_dc *dc)
 	if (!ddc)
 		return ERR_PTR(-ENOMEM);
 
+	ddc->gdev = gdev;
 	ddc->dc = dc;
 	ddc->adap.owner = THIS_MODULE;
 	ddc->adap.algo = &ghci_ddc_algo;

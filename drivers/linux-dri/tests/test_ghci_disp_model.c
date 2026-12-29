@@ -5276,6 +5276,86 @@ scenario_event_setup_stale_comp_and_undo(void)
 	sim_shutdown_all(&drv);
 }
 
+/*
+ * Scenario 16: Teardown marks displays DEAD, returns any pending flip event,
+ * blocks late plan/slot/prog attempts without re-arming dark_timer or works,
+ * and preserves the safety rule of keeping DMA state when event ring disable
+ * or hardware clear cannot be proven.
+ */
+static void
+scenario_teardown_dead_and_late_access(void)
+{
+	struct ghci_dsq_cfg cfg;
+	struct sim_drv drv;
+	struct ghci_want w;
+	struct ghci_act act;
+	struct ghci_plan_in pin;
+	struct ghci_issue iss;
+	struct ghci_seq late_seq;
+
+	cfg = sim_default_cfg(1u, false);
+	sim_init(&drv, &cfg, 0u, "teardown_dead_and_late_access");
+
+	/* Light the display and queue a flip with a pending event. */
+	w = sim_make_light_want(&drv, sim_mode_vga(), false, 0u, -1, 0, 0, false);
+	sim_request_modeset(&drv, 0u, &w);
+	sim_drain(&drv, 500u);
+	SIM_CHECK(&drv, drv.hw.dc[0].enable, "display should be lit before teardown");
+
+	/* Hold a flip in flight and pause the ring so the event stays pending. */
+	drv.hw.ring_paused = true;
+	drv.hw.dirty = true;
+	memset(&w, 0, sizeof(w));
+	w.img[GHCI_PL_PRIM] = sim_make_img(&drv, 1u, false);
+	(void)sim_update(&drv, 0u, &w, GHCI_CH_PRIM, true, true);
+	SIM_CHECK(&drv, drv.dc[0].o.event != NULL,
+		  "expected pending flip event before DEAD teardown");
+
+	/* Mark DEAD as ghci_dc_stop() does, stripping DARK_ON during teardown. */
+	memset(&act, 0, sizeof(act));
+	ghci_out_mark(&drv.dc[0].o, GHCI_MARK_DEAD, 0u, drv.now_ns, &act);
+	SIM_CHECK(&drv, act.event != NULL && (act.flags & GHCI_ACT_WAKE) != 0u,
+		  "DEAD mark must return pending event and wake waiters");
+	act.flags &= ~GHCI_ACT_DARK_ON;
+	act.flags |= GHCI_ACT_DARK_OFF;
+	sim_run_act(&drv, 0u, &act, false);
+	SIM_CHECK(&drv, !drv.dc[0].dark_timer_on,
+		  "teardown DEAD must not arm dark_timer");
+
+	/* Late callers after DEAD must never queue work, commands, or sequences. */
+	memset(&pin, 0, sizeof(pin));
+	pin.now = drv.now_ns;
+	pin.epoch = drv.reset_epoch;
+	pin.fence = drv.fence_emitted + 1u;
+	pin.room_prim = SIM_DSQ_PRIM_LIM;
+	pin.room_curs = SIM_DSQ_CURS_LIM;
+	SIM_CHECK(&drv, !ghci_out_plan(&drv.dc[0].o, 0u, &pin, &iss),
+		  "late ghci_out_plan after DEAD must queue nothing");
+	SIM_CHECK(&drv, ghci_slot_may_issue(&drv.dc[0].slot[1], &drv.dc[0].o) ==
+			GHCI_RES_GONE,
+		  "late Control command after DEAD must return GONE");
+	memset(&late_seq, 0, sizeof(late_seq));
+	SIM_CHECK(&drv, ghci_out_prog_begin(&drv.dc[0].o, &late_seq, false) ==
+			GHCI_RES_GONE,
+		  "late modeset after DEAD must return GONE");
+
+	/*
+	 * While the ring is paused and hardware is not proven CLEAR with event
+	 * ring off, readable images must remain referenced.
+	 */
+	check_readable_images_referenced(&drv);
+	check_events_returned_once(&drv);
+
+	/* Unpause ring, reset and restore back to live, then perform clean shutdown. */
+	drv.hw.ring_paused = false;
+	drv.hw.dirty = true;
+	sim_start_reset(&drv, false);
+	sim_drain(&drv, 500u);
+	sim_shutdown_all(&drv);
+}
+
+/* ---- Pairwise hardware toggle generator ---- */
+
 static struct ghci_dsq_cfg
 sim_cfg_for_seed(uint64_t seed, uint64_t *rng)
 {
@@ -5763,6 +5843,7 @@ main(int argc, char **argv)
 	scenario_failed_reset_dead_then_successful_reset_recovers();
 	scenario_long_slow_client_job_behind_modeset_no_reset();
 	scenario_event_setup_stale_comp_and_undo();
+	scenario_teardown_dead_and_late_access();
 
 	if (g_failures != 0) {
 		fprintf(stderr, "FAILED in deterministic scenarios (%d failures)\n",
@@ -5803,7 +5884,7 @@ main(int argc, char **argv)
 		return 1;
 	}
 
-	printf("PASS: 15 scenarios + %" PRIu64 " randomized seeds "
+	printf("PASS: 16 scenarios + %" PRIu64 " randomized seeds "
 	       "(%" PRIu64 " checks, %.3fs)\n",
 	       num_seeds, g_checks, secs);
 	return 0;

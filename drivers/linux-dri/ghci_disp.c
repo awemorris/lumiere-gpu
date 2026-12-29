@@ -14,6 +14,7 @@
 #include <linux/interrupt.h>
 #include <linux/slab.h>
 
+#include <drm/drm_managed.h>
 #include <drm/drm_print.h>
 
 #include "ghci_drv.h"
@@ -95,7 +96,8 @@ static int ghci_disp_query_fixed_modes(struct ghci_device *gdev,
 					    sizeof(GhciDisplayModesHeader));
 
 	if (returned > 0u) {
-		dst = kcalloc(returned, sizeof(*dst), GFP_KERNEL);
+		dst = drmm_kcalloc(&gdev->drm, returned, sizeof(*dst),
+				   GFP_KERNEL);
 		if (!dst) {
 			dma_free_coherent(gdev->dev, buf_bytes, buf, buf_pa);
 			return -ENOMEM;
@@ -111,12 +113,22 @@ static int ghci_disp_query_fixed_modes(struct ghci_device *gdev,
 			dc->fixed = dst;
 			dc->num_fixed = valid;
 		} else {
-			kfree(dst);
+			drmm_kfree(&gdev->drm, dst);
 		}
 	}
 
 	dma_free_coherent(gdev->dev, buf_bytes, buf, buf_pa);
 	return 0;
+}
+
+/* Drains deferred scanout reference frees during final DRM device teardown. */
+static void ghci_disp_release_action(struct drm_device *dev, void *res)
+{
+	struct ghci_device *gdev;
+
+	(void)res;
+	gdev = to_ghci(dev);
+	flush_work(&gdev->scan_free_work);
 }
 
 /* Initializes display controllers when CAP_DISP is advertised. */
@@ -126,6 +138,7 @@ int ghci_disp_init(struct ghci_device *gdev)
 	u32 pclk_info;
 	u32 count;
 	u32 i;
+	int ret;
 
 	spin_lock_init(&gdev->dsq_use.lock);
 	gdev->dsq_use.epoch = atomic64_read(&gdev->reset_epoch);
@@ -136,9 +149,19 @@ int ghci_disp_init(struct ghci_device *gdev)
 	INIT_WORK(&gdev->scan_free_work, ghci_scan_free_work_fn);
 
 	gdev->has_display = false;
+	gdev->disp_fini_done = false;
 	gdev->display_count = 0;
 	gdev->dcs = NULL;
 	gdev->disp_restore_fails = 0;
+
+	/*
+	 * Register before drmm_mode_config_init() so LIFO cleanup flushes
+	 * scan_free_work after plane states drop their final scan_ref.
+	 */
+	ret = drmm_add_action_or_reset(&gdev->drm, ghci_disp_release_action,
+				       NULL);
+	if (ret)
+		return ret;
 
 	dev_caps = ghci_caps_word(gdev, GHCI_CAP_WORD_DEVICE_CAPS);
 	if (!(dev_caps & GHCI_DEV_CAP_DISP))
@@ -151,7 +174,9 @@ int ghci_disp_init(struct ghci_device *gdev)
 	if (count > GHCI_DISP_MAX_DISPLAYS)
 		count = GHCI_DISP_MAX_DISPLAYS;
 
-	gdev->dcs = kcalloc(count, sizeof(*gdev->dcs), GFP_KERNEL);
+	/* Tie dcs array lifetime to drm_device so late DRM/I2C readers stay safe. */
+	gdev->dcs = drmm_kcalloc(&gdev->drm, count, sizeof(*gdev->dcs),
+				 GFP_KERNEL);
 	if (!gdev->dcs) {
 		drm_warn(&gdev->drm,
 			 "failed to allocate display state; continuing render-only\n");
@@ -159,8 +184,6 @@ int ghci_disp_init(struct ghci_device *gdev)
 	}
 
 	for (i = 0; i < count; i++) {
-		int ret;
-
 		ret = ghci_dc_init(gdev, &gdev->dcs[i], i);
 		if (ret) {
 			drm_warn(&gdev->drm,
@@ -222,17 +245,21 @@ int ghci_disp_init(struct ghci_device *gdev)
 	return 0;
 }
 
-/* Disables event rings, synchronizes IRQs, and tears down all display controllers. */
+/*
+ * Disables event rings, synchronizes IRQs/timers/works, and frees DMA pages
+ * for proven-idle controllers. The dcs array itself stays alive with the
+ * drm_device via drmm. Safe to call more than once (shutdown then remove).
+ */
 void ghci_disp_fini(struct ghci_device *gdev)
 {
 	u32 i;
 
-	if (!gdev->dcs) {
+	if (!gdev->dcs || READ_ONCE(gdev->disp_fini_done)) {
 		flush_work(&gdev->scan_free_work);
 		return;
 	}
 
-	if (READ_ONCE(gdev->running)) {
+	if (READ_ONCE(gdev->running) && READ_ONCE(gdev->has_display)) {
 		for (i = 0; i < gdev->display_count; i++) {
 			struct ghci_dc *dc;
 			unsigned long flags;
@@ -254,9 +281,49 @@ void ghci_disp_fini(struct ghci_device *gdev)
 		}
 	}
 
+	/*
+	 * Serialize teardown state transition with GPU reset/restore under
+	 * reset_lock so a concurrent recovery cannot re-enable displays or
+	 * event rings after has_display becomes false.
+	 */
+	mutex_lock(&gdev->reset_lock);
+	if (gdev->disp_fini_done) {
+		mutex_unlock(&gdev->reset_lock);
+		flush_work(&gdev->scan_free_work);
+		return;
+	}
+
 	WRITE_ONCE(gdev->has_display, false);
+
+	if (READ_ONCE(gdev->running)) {
+		for (i = 0; i < gdev->display_count; i++) {
+			struct ghci_dc *dc;
+			unsigned long flags;
+			bool need_ev_off;
+
+			dc = &gdev->dcs[i];
+			spin_lock_irqsave(&dc->lock, flags);
+			need_ev_off = dc->ev_base != 0u &&
+				      dc->o.life == GHCI_LIFE_RUN &&
+				      !dc->o.wedged &&
+				      dc->slot[GHCI_SLOT_RESTORE].st ==
+					GHCI_SLOT_FREE;
+			spin_unlock_irqrestore(&dc->lock, flags);
+			if (need_ev_off)
+				(void)ghci_dc_event_setup(dc, GHCI_SLOT_RESTORE,
+							  false);
+		}
+	}
+
+	for (i = 0; i < gdev->display_count; i++)
+		ghci_dc_stop(&gdev->dcs[i]);
+
 	if (READ_ONCE(gdev->running))
 		ghci_hw_update_irq_mask(gdev);
+
+	ghci_sched_sync_poll(gdev);
+	WRITE_ONCE(gdev->disp_fini_done, true);
+	mutex_unlock(&gdev->reset_lock);
 
 	if (!gdev->polled && gdev->irq > 0)
 		synchronize_irq(gdev->irq);
@@ -265,10 +332,6 @@ void ghci_disp_fini(struct ghci_device *gdev)
 		ghci_dc_fini(&gdev->dcs[i]);
 
 	flush_work(&gdev->scan_free_work);
-
-	kfree(gdev->dcs);
-	gdev->dcs = NULL;
-	gdev->display_count = 0;
 }
 
 /* Processes display events, flip records, and Control completions for all DCs. */
@@ -325,7 +388,7 @@ void ghci_disp_reset_begin(struct ghci_device *gdev)
 
 	lockdep_assert_held(&gdev->ring_lock);
 
-	if (!gdev->dcs)
+	if (!READ_ONCE(gdev->has_display) || !gdev->dcs)
 		return;
 
 	for (i = 0; i < gdev->display_count; i++)
@@ -341,7 +404,7 @@ void ghci_disp_restore(struct ghci_device *gdev, bool state_lost)
 
 	lockdep_assert_held(&gdev->reset_lock);
 
-	if (!gdev->dcs)
+	if (!READ_ONCE(gdev->has_display) || !gdev->dcs)
 		return;
 
 	mutex_lock(&gdev->ring_lock);
@@ -400,7 +463,7 @@ void ghci_disp_reset_failed(struct ghci_device *gdev)
 
 	lockdep_assert_held(&gdev->reset_lock);
 
-	if (!gdev->dcs)
+	if (!READ_ONCE(gdev->has_display) || !gdev->dcs)
 		return;
 
 	for (i = 0; i < gdev->display_count; i++)
@@ -414,7 +477,7 @@ void ghci_disp_suspend(struct ghci_device *gdev)
 
 	lockdep_assert_held(&gdev->reset_lock);
 
-	if (!gdev->dcs)
+	if (!READ_ONCE(gdev->has_display) || !gdev->dcs)
 		return;
 
 	for (i = 0; i < gdev->display_count; i++)

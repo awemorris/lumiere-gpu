@@ -1180,20 +1180,31 @@ static int ghci_connector_detect_ctx(struct drm_connector *connector,
 				     bool force)
 {
 	struct ghci_output *out;
+	enum drm_connector_status status;
 	u32 pclk_info;
 	bool has_sense;
 	bool has_i2c;
+	int idx;
 
 	(void)ctx;
 	(void)force;
 	out = connector_to_output(connector);
+	if (!drm_dev_enter(&out->gdev->drm, &idx))
+		return connector_status_disconnected;
+
+	if (!READ_ONCE(out->gdev->has_display)) {
+		drm_dev_exit(idx);
+		return connector_status_disconnected;
+	}
+
 	pclk_info = ghci_caps_word(out->gdev, GHCI_CAP_WORD_DISP_PCLK_INFO);
 	has_sense = (pclk_info & GHCI_DISP_INFO_HAS_SENSE) != 0u;
 	has_i2c = (pclk_info & GHCI_DISP_INFO_HAS_I2C) != 0u && out->ddc != NULL;
 
 	if (!has_sense && !has_i2c) {
 		out->last_status = connector_status_connected;
-		return connector_status_connected;
+		status = connector_status_connected;
+		goto out_exit;
 	}
 
 	if (has_sense) {
@@ -1216,10 +1227,12 @@ static int ghci_connector_detect_ctx(struct drm_connector *connector,
 		if (!connected) {
 			ghci_connector_drop_edid(out, has_i2c);
 			out->last_status = connector_status_disconnected;
-			return connector_status_disconnected;
+			status = connector_status_disconnected;
+			goto out_exit;
 		}
 		out->last_status = connector_status_connected;
-		return connector_status_connected;
+		status = connector_status_connected;
+		goto out_exit;
 	}
 
 	/* No sense bit, I2C present: avoid DDC while active unless stale. */
@@ -1234,18 +1247,25 @@ static int ghci_connector_detect_ctx(struct drm_connector *connector,
 		spin_unlock_irqrestore(&out->dc->lock, flags);
 
 		if (active && !stale &&
-		    out->last_status != connector_status_unknown)
-			return out->last_status;
+		    out->last_status != connector_status_unknown) {
+			status = out->last_status;
+			goto out_exit;
+		}
 
 		if (drm_probe_ddc(out->ddc)) {
 			out->last_status = connector_status_connected;
-			return connector_status_connected;
+			status = connector_status_connected;
+			goto out_exit;
 		}
 
 		ghci_connector_drop_edid(out, true);
 		out->last_status = connector_status_disconnected;
-		return connector_status_disconnected;
+		status = connector_status_disconnected;
 	}
+
+out_exit:
+	drm_dev_exit(idx);
+	return status;
 }
 
 /*
@@ -1494,16 +1514,6 @@ static void ghci_output_release_edid(struct drm_device *drm, void *res)
 	out->cached_edid = NULL;
 }
 
-/* Drains deferred scanout reference frees during final DRM device teardown. */
-static void ghci_kms_release_action(struct drm_device *dev, void *res)
-{
-	struct ghci_device *gdev;
-
-	(void)res;
-	gdev = to_ghci(dev);
-	flush_work(&gdev->scan_free_work);
-}
-
 /* Initializes DRM atomic KMS objects for every display controller. */
 int ghci_kms_init(struct ghci_device *gdev)
 {
@@ -1542,10 +1552,6 @@ int ghci_kms_init(struct ghci_device *gdev)
 	}
 
 	ret = drmm_mode_config_init(drm);
-	if (ret)
-		return ret;
-
-	ret = drmm_add_action_or_reset(drm, ghci_kms_release_action, NULL);
 	if (ret)
 		return ret;
 
@@ -1739,7 +1745,7 @@ static int ghci_display_debugfs_show(struct seq_file *m, void *unused)
 
 	(void)unused;
 	gdev = m->private;
-	if (!gdev->has_display || !gdev->dcs) {
+	if (!READ_ONCE(gdev->has_display) || !gdev->dcs) {
 		seq_puts(m, "display: none\n");
 		return 0;
 	}
@@ -1855,7 +1861,7 @@ void ghci_kms_debugfs_init(struct drm_minor *minor)
 	struct ghci_device *gdev;
 
 	gdev = to_ghci(minor->dev);
-	if (!gdev->has_display || !gdev->dcs)
+	if (!READ_ONCE(gdev->has_display) || !gdev->dcs)
 		return;
 
 	debugfs_create_file("ghci_display", 0444, minor->debugfs_root,

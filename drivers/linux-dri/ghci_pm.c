@@ -663,7 +663,7 @@ static void ghci_pm_cancel_display_works(struct ghci_device *gdev)
 {
 	u32 i;
 
-	if (!gdev->dcs)
+	if (!READ_ONCE(gdev->has_display) || !gdev->dcs)
 		return;
 
 	for (i = 0; i < gdev->display_count; i++) {
@@ -746,7 +746,7 @@ static void ghci_pm_resume_displays_locked(struct ghci_device *gdev,
 
 	lockdep_assert_held(&gdev->reset_lock);
 
-	if (!gdev->dcs)
+	if (!READ_ONCE(gdev->has_display) || !gdev->dcs)
 		return;
 
 	mutex_lock(&gdev->ring_lock);
@@ -775,7 +775,7 @@ static int ghci_pm_suspend(struct device *dev)
 		return 0;
 
 	/* 1. Turn off displays via DRM atomic helper. */
-	if (gdev->has_display && gdev->drm.mode_config.funcs) {
+	if (READ_ONCE(gdev->has_display) && gdev->kms_ready) {
 		ret = drm_mode_config_helper_suspend(&gdev->drm);
 		if (ret) {
 			drm_err(&gdev->drm, "KMS suspend failed (%d)\n", ret);
@@ -785,7 +785,7 @@ static int ghci_pm_suspend(struct device *dev)
 	}
 
 	/* 2. Mark all displays SUSPENDED and flush/cancel all display works. */
-	if (gdev->dcs) {
+	if (READ_ONCE(gdev->has_display) && gdev->dcs) {
 		mutex_lock(&gdev->reset_lock);
 		ghci_disp_suspend(gdev);
 		mutex_unlock(&gdev->reset_lock);
@@ -915,7 +915,7 @@ static int ghci_pm_resume(struct device *dev)
 
 	ghci_vram_free_backups(gdev);
 
-	if (gdev->has_display && gdev->drm.mode_config.funcs) {
+	if (READ_ONCE(gdev->has_display) && gdev->kms_ready) {
 		ret = drm_mode_config_helper_resume(&gdev->drm);
 		if (ret)
 			drm_err(&gdev->drm, "KMS resume failed (%d)\n", ret);

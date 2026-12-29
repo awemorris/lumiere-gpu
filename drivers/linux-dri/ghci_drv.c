@@ -29,6 +29,7 @@
 #include <drm/drm_ioctl.h>
 #include <drm/drm_prime.h>
 #include <drm/drm_print.h>
+#include <drm/drm_probe_helper.h>
 
 #include "ghci_drv.h"
 
@@ -177,18 +178,21 @@ int ghci_device_probe(struct device *dev, void __iomem *mmio, int irq,
 			drm_warn(&gdev->drm,
 				 "KMS init failed (%d); continuing render-only\n",
 				 ret);
+			drm_kms_helper_poll_fini(&gdev->drm);
 			ghci_disp_fini(gdev);
+		} else {
+			gdev->kms_ready = true;
 		}
 	}
 
-	if (!gdev->has_display || !gdev->drm.mode_config.funcs)
+	if (!gdev->has_display || !gdev->kms_ready)
 		gdev->drm.driver_features &= ~(DRIVER_MODESET | DRIVER_ATOMIC);
 
 	ret = drm_dev_register(&gdev->drm, 0);
 	if (ret)
 		goto err_disp;
 
-	if (gdev->has_display && gdev->drm.mode_config.funcs) {
+	if (gdev->has_display && gdev->kms_ready) {
 #ifdef GHCI_HAVE_CLIENT_SETUP
 		drm_client_setup(&gdev->drm, NULL);
 #else
@@ -203,6 +207,8 @@ int ghci_device_probe(struct device *dev, void __iomem *mmio, int irq,
 	return 0;
 
 err_disp:
+	drm_kms_helper_poll_fini(&gdev->drm);
+	gdev->kms_ready = false;
 	ghci_disp_fini(gdev);
 err_sched:
 	ghci_sched_fini(gdev);
@@ -216,9 +222,12 @@ void ghci_device_remove(struct device *dev)
 	struct ghci_device *gdev = dev_get_drvdata(dev);
 
 	ghci_pm_fini(gdev);
+	drm_kms_helper_poll_fini(&gdev->drm);
 	drm_dev_unplug(&gdev->drm);
-	if (gdev->drm.mode_config.funcs)
+	if (gdev->kms_ready) {
 		drm_atomic_helper_shutdown(&gdev->drm);
+		gdev->kms_ready = false;
+	}
 	ghci_disp_fini(gdev);
 	ghci_sched_fini(gdev);
 	ghci_hw_fini(gdev);
@@ -231,8 +240,12 @@ void ghci_device_shutdown(struct device *dev)
 	if (!gdev)
 		return;
 
-	if (gdev->drm.mode_config.funcs)
+	ghci_pm_fini(gdev);
+	drm_kms_helper_poll_fini(&gdev->drm);
+	if (gdev->kms_ready) {
 		drm_atomic_helper_shutdown(&gdev->drm);
+		gdev->kms_ready = false;
+	}
 	ghci_disp_fini(gdev);
 	ghci_sched_fini(gdev);
 	ghci_hw_fini(gdev);

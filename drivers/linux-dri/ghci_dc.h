@@ -100,6 +100,8 @@ struct ghci_dc {
 
 	bool connected, link_bad, edid_stale;
 	bool scdc_on;			/* ghci_kms.c only */
+	bool stopping;			/* under lock: block new works/timers */
+	bool fini_done;			/* teardown ran for this DC */
 	GhciDisplayModeDesc *fixed;
 	u32 num_fixed;
 	GhciDisplayModeDesc refused;	/* the last mode refused, or 0 */
@@ -129,6 +131,8 @@ struct ghci_dsq_use {
 
 /* 0, -ENOMEM. Nothing is written into the ring. */
 int ghci_dc_init(struct ghci_device *gdev, struct ghci_dc *dc, u32 id);
+/* Marks the display DEAD and stops future work/timer arming under lock. */
+void ghci_dc_stop(struct ghci_dc *dc);
 /*
  * Stops the works and timers and frees the page. If the display was not seen
  * to be CLEAR with its event ring off, the page and the images stay allocated

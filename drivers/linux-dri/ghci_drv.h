@@ -231,6 +231,8 @@ struct ghci_device {
 
 	/* Display state (DSQ multi-DC, §13.2). */
 	bool has_display;
+	bool disp_fini_done;
+	bool kms_ready;
 	u32 display_count;
 	struct ghci_dc *dcs;
 	struct ghci_dsq_use dsq_use;
@@ -674,6 +676,7 @@ void ghci_pt_free_all(struct ghci_device *gdev);
 int ghci_sched_init(struct ghci_device *gdev);
 void ghci_sched_fini(struct ghci_device *gdev);
 void ghci_sched_kick_poll(struct ghci_device *gdev);
+void ghci_sched_sync_poll(struct ghci_device *gdev);
 void ghci_sched_queue_fault(struct ghci_device *gdev);
 void ghci_sched_process_fault(struct ghci_device *gdev);
 void ghci_sched_recover(struct ghci_device *gdev);

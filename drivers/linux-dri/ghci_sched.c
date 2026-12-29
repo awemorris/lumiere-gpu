@@ -339,6 +339,39 @@ static void ghci_sched_resume_poll(struct ghci_device *gdev)
 	spin_unlock_irqrestore(&gdev->fence_lock, flags);
 }
 
+/*
+ * Waits for any running poll_timer callback to finish so display teardown knows
+ * no tick still reads display state after has_display becomes false.
+ * Caller holds reset_lock so poll_stopped cannot race with recovery.
+ */
+void ghci_sched_sync_poll(struct ghci_device *gdev)
+{
+	unsigned long flags;
+	bool was_stopped;
+
+	lockdep_assert_held(&gdev->reset_lock);
+
+	if (!gdev->polled || !READ_ONCE(gdev->sched_ready))
+		return;
+
+	spin_lock_irqsave(&gdev->fence_lock, flags);
+	was_stopped = gdev->poll_stopped;
+	gdev->poll_stopped = true;
+	spin_unlock_irqrestore(&gdev->fence_lock, flags);
+
+	hrtimer_cancel(&gdev->poll_timer);
+
+	spin_lock_irqsave(&gdev->fence_lock, flags);
+	gdev->poll_running = false;
+	gdev->poll_requested = false;
+	if (!was_stopped)
+		gdev->poll_stopped = false;
+	spin_unlock_irqrestore(&gdev->fence_lock, flags);
+
+	if (!was_stopped && READ_ONCE(gdev->running))
+		ghci_sched_kick_poll(gdev);
+}
+
 static void ghci_recover_impl(struct ghci_device *gdev,
 			      struct drm_sched_job *bad_job,
 			      bool check_epoch, u64 expected_epoch)
