@@ -219,8 +219,46 @@ module atg_tu_cache #(
 	reg [3:0]        s0_rem;
 	reg [ADDR_W-1:0] s0_addr [0:3][0:NT-1];
 	reg [3:0]        s0_bord [0:NT-1];
+	reg [5:0]        s0_eq;
 	reg              s0_bil;
 	reg [1:0]        s0_lsz;
+
+	/* Pairwise line equality for S0 capture (ONE_TAP=1) */
+	wire [5:0] ta_eq_w;
+	generate
+		if (ONE_TAP != 0) begin : g_ta_eq
+			wire [ADDR_W-LINE_SHIFT-1:0] ta_key [0:3];
+			genvar gek;
+			for (gek = 0; gek < 4; gek = gek + 1) begin : g_key
+				if (ADDR_W > 32) begin : g_khi
+					wire [31:0] k_tbhi = {28'd0, ta_tbuf_hi[gek*4 +: 4]};
+					wire [HI_W-1:0] k_hi;
+					wire k_hi_co_u;
+					am_add #(.W(HI_W)) u_khi (
+						.a(k_tbhi[HI_W-1:0]),
+						.b({HI_W{1'b0}}),
+						.ci(ta_addr_cy[gek*4]),
+						.s(k_hi),
+						.co(k_hi_co_u)
+					);
+					assign ta_key[gek] = {k_hi, ta_addr[gek*128 + LINE_SHIFT +: (32 - LINE_SHIFT)]};
+					wire unused_k = &{1'b0, k_hi_co_u, k_tbhi};
+				end else begin : g_klo
+					assign ta_key[gek] = ta_addr[gek*128 + LINE_SHIFT +: (ADDR_W - LINE_SHIFT)];
+				end
+			end
+			assign ta_eq_w = {
+				(ta_key[2] == ta_key[3]),
+				(ta_key[1] == ta_key[3]),
+				(ta_key[1] == ta_key[2]),
+				(ta_key[0] == ta_key[3]),
+				(ta_key[0] == ta_key[2]),
+				(ta_key[0] == ta_key[1])
+			};
+		end else begin : g_ta_noeq
+			assign ta_eq_w = 6'd0;
+		end
+	endgenerate
 
 	/* S0 combinational issuer */
 	wire [1:0] s0_pick_ln = s0_rem[0] ? 2'd0 : s0_rem[1] ? 2'd1 : s0_rem[2] ? 2'd2 : 2'd3;
@@ -238,11 +276,15 @@ module atg_tu_cache #(
 		if (ONE_TAP != 0) begin : g_s0_one
 			wire pick_bord = s0_bord[0][s0_pick_ln];
 			wire [ADDR_W-LINE_SHIFT-1:0] pick_line = s0_addr[s0_pick_ln][0][ADDR_W-1:LINE_SHIFT];
+			wire [3:0] pick_eq =
+				(s0_pick_ln == 2'd0) ? {s0_eq[2], s0_eq[1], s0_eq[0], 1'b1} :
+				(s0_pick_ln == 2'd1) ? {s0_eq[4], s0_eq[3], 1'b1, s0_eq[0]} :
+				(s0_pick_ln == 2'd2) ? {s0_eq[5], 1'b1, s0_eq[3], s0_eq[1]} :
+				                       {1'b1, s0_eq[5], s0_eq[4], s0_eq[2]};
 			wire [3:0] line_match;
 			genvar gl0;
 			for (gl0 = 0; gl0 < 4; gl0 = gl0 + 1) begin : g_lm
-				assign line_match[gl0] = s0_rem[gl0] && !s0_bord[0][gl0] &&
-				                         (s0_addr[gl0][0][ADDR_W-1:LINE_SHIFT] == pick_line);
+				assign line_match[gl0] = s0_rem[gl0] && !s0_bord[0][gl0] && pick_eq[gl0];
 				assign s0_iss_pw[gl0]  = s0_addr[gl0][0][2 +: WW];
 				assign s0_iss_pby[gl0] = s0_addr[gl0][0][1:0];
 			end
@@ -445,11 +487,12 @@ module atg_tu_cache #(
 	genvar gol;
 	generate
 		for (gol = 0; gol < 4; gol = gol + 1) begin : g_tc_out
+			wire lane_tex_v = q_mask[q_head][gol] && !q_ctl[q_head][2];
 			if (ONE_TAP != 0) begin : g_one
-				assign tc_texels[gol*128 +: 32]      = q_tex[q_head][gol*32 +: 32];
+				assign tc_texels[gol*128 +: 32]      = lane_tex_v ? q_tex[q_head][gol*32 +: 32] : 32'd0;
 				assign tc_texels[gol*128 + 32 +: 96] = 96'd0;
 			end else begin : g_full
-				assign tc_texels[gol*128 +: 128]     = q_tex[q_head][gol*128 +: 128];
+				assign tc_texels[gol*128 +: 128]     = lane_tex_v ? q_tex[q_head][gol*128 +: 128] : 128'd0;
 			end
 		end
 	endgenerate
@@ -538,8 +581,6 @@ module atg_tu_cache #(
 					for (qi = 0; qi < Q_DEPTH; qi = qi + 1)
 						q_tex[qi] <= {Q_TEX_W{1'b0}};
 				end else if (!sess_abort) begin
-					if (ta_accept)
-						q_tex[q_tail] <= {Q_TEX_W{1'b0}};
 					if (s6_v) begin
 						for (qi = 0; qi < 4; qi = qi + 1) begin
 							if (s6_lvec[qi])
@@ -554,8 +595,6 @@ module atg_tu_cache #(
 					for (qi = 0; qi < Q_DEPTH; qi = qi + 1)
 						q_tex[qi] <= {Q_TEX_W{1'b0}};
 				end else if (!sess_abort) begin
-					if (ta_accept)
-						q_tex[q_tail] <= {Q_TEX_W{1'b0}};
 					if (s6_v)
 						q_tex[s6_qid][s6_lane*128 +: 128] <= {s6_tex[3], s6_tex[2], s6_tex[1], s6_tex[0]};
 				end
@@ -572,7 +611,7 @@ module atg_tu_cache #(
 			q_cnt  <= {(Q_LOG2+1){1'b0}};
 			q_done <= {Q_DEPTH{1'b0}};
 			q_last <= {Q_DEPTH{1'b0}};
-			s0_v <= 1'b0; s0_qid <= {Q_LOG2{1'b0}}; s0_rem <= 4'd0; s0_bil <= 1'b0; s0_lsz <= 2'd0;
+			s0_v <= 1'b0; s0_qid <= {Q_LOG2{1'b0}}; s0_rem <= 4'd0; s0_eq <= 6'd0; s0_bil <= 1'b0; s0_lsz <= 2'd0;
 			s1_v <= 1'b0; s1_qid <= {Q_LOG2{1'b0}}; s1_is_last <= 1'b0; s1_lane <= 2'd0;
 			s1_lvec <= 4'd0; s1_bvec <= 4'd0; s1_use <= {NT{1'b0}}; s1_bord <= {NT{1'b0}}; s1_need <= {NT{1'b0}};
 			s2_v <= 1'b0; s2_qid <= {Q_LOG2{1'b0}}; s2_is_last <= 1'b0; s2_lane <= 2'd0;
@@ -717,6 +756,7 @@ module atg_tu_cache #(
 					s0_v   <= 1'b1;
 					s0_qid <= q_tail;
 					s0_rem <= ta_mask;
+					s0_eq  <= ta_eq_w;
 					s0_bil <= ta_ctl[0];
 					s0_lsz <= ta_ctl[26:25];
 					for (i = 0; i < 4; i = i + 1)
@@ -774,6 +814,7 @@ module atg_tu_cache #(
 					s0_v   <= 1'b1;
 					s0_qid <= q_tail;
 					s0_rem <= ta_mask;
+					s0_eq  <= ta_eq_w;
 					s0_bil <= ta_ctl[0];
 					s0_lsz <= ta_ctl[26:25];
 					for (i = 0; i < 4; i = i + 1)
@@ -917,7 +958,7 @@ module atg_tu_cache #(
 	end
 
 	wire unused_ok = &{1'b0, rsp_write, rsp_tag, ta_base_hi, ta_addr_cy, ta_tbuf_hi,
-	                   s0_bil, s0_lsz, s4_bvec, s5_bvec, s6_bvec, s5_bord, s6_lane, s6_lvec,
+	                   s0_bil, s0_lsz, s0_eq, s4_bvec, s5_bvec, s6_bvec, s5_bord, s6_lane, s6_lvec,
 	                   (NBANKS != 0), s5_ctl};
 
 `ifndef SYNTHESIS
