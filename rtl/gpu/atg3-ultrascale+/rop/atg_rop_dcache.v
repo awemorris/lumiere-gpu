@@ -111,12 +111,12 @@ module atg_rop_dcache #(
 	reg [LINE_BYTES-1:0] dirty1_q [0:3];
 	reg [2:0] plru_q;
 
-	/* In-flight AMB transaction counter (0..2) */
-	reg [1:0] inflight_cnt;
+	/* In-flight AMB transaction counter (0..8) */
+	reg [3:0] inflight_cnt;
 	wire m_fire = m_req_valid && m_req_ready;
-	wire [1:0] inflight_next =
-		(m_fire && !m_rsp_valid) ? (inflight_cnt + 2'd1) :
-		(!m_fire && m_rsp_valid) ? (inflight_cnt - 2'd1) :
+	wire [3:0] inflight_next =
+		(m_fire && !m_rsp_valid) ? (inflight_cnt + 4'd1) :
+		(!m_fire && m_rsp_valid) ? (inflight_cnt - 4'd1) :
 		inflight_cnt;
 
 	/* Idle counter (0..16) */
@@ -239,7 +239,7 @@ module atg_rop_dcache #(
 
 	/* Client handshake and busy */
 	assign c_req_ready = (st == ST_IDLE) && !c_pending_q;
-	assign cache_busy  = any_valid || (st != ST_IDLE) || (inflight_cnt != 2'd0) || m_req_valid || c_rsp_valid || c_pending_q;
+	assign cache_busy  = any_valid || (st != ST_IDLE) || (inflight_cnt != 4'd0) || m_req_valid || c_rsp_valid || c_pending_q;
 
 	wire flush_trig = any_valid && !ds_core_busy && !c_req_valid && !sess_abort &&
 		((idle_cnt == 5'd16 && !up_busy) || flush_hint);
@@ -266,7 +266,7 @@ module atg_rop_dcache #(
 			v0_q            <= 4'd0;
 			v1_q            <= 4'd0;
 			plru_q          <= 3'd0;
-			inflight_cnt    <= 2'd0;
+			inflight_cnt    <= 4'd0;
 			idle_cnt        <= 5'd0;
 			same_line_q     <= 1'b0;
 			eff_row_q       <= 1'b0;
@@ -317,7 +317,7 @@ module atg_rop_dcache #(
 				idle_cnt <= idle_cnt + 5'd1;
 
 			if (sess_abort && (st != ST_ABORT_DRN) &&
-			    (any_valid || (st != ST_IDLE) || (inflight_cnt != 2'd0) || m_req_valid || c_pending_q || c_req_valid)) begin
+			    (any_valid || (st != ST_IDLE) || (inflight_cnt != 4'd0) || m_req_valid || c_pending_q || c_req_valid)) begin
 				if ((st == ST_IDLE) && c_req_valid && !c_pending_q)
 					c_pending_q <= 1'b1;
 				st <= ST_ABORT_DRN;
@@ -418,7 +418,7 @@ module atg_rop_dcache #(
 				end
 
 				ST_EVICT_WAIT: begin
-					if (inflight_next == 2'd0) begin
+					if (inflight_next == 4'd0) begin
 						v0_q[work_way_q]     <= 1'b0;
 						v1_q[work_way_q]     <= 1'b0;
 						dirty0_q[work_way_q] <= {LINE_BYTES{1'b0}};
@@ -466,7 +466,7 @@ module atg_rop_dcache #(
 						if (m_rsp_tag[0] == eff_row_q)
 							refill_ret_q <= m_rsp_rdata;
 					end
-					if (!m_req_valid && (inflight_next == 2'd0)) begin
+					if (!m_req_valid && (inflight_next == 4'd0)) begin
 						if (!tag_hit_q) begin
 							tag0_q[work_way_q]   <= pair_l0;
 							tag1_q[work_way_q]   <= pair_l1;
@@ -532,7 +532,7 @@ module atg_rop_dcache #(
 				end
 
 				ST_FLUSH_WAIT: begin
-					if (!m_req_valid && (inflight_next == 2'd0)) begin
+					if (!m_req_valid && (inflight_next == 4'd0)) begin
 						v0_q <= 4'd0;
 						v1_q <= 4'd0;
 `ifndef SYNTHESIS
@@ -544,7 +544,7 @@ module atg_rop_dcache #(
 
 				/* Abort drain: hold asserted m_req_valid until accepted, drain all responses, clear state */
 				ST_ABORT_DRN: begin
-					if (!m_req_valid && (inflight_next == 2'd0)) begin
+					if (!m_req_valid && (inflight_next == 4'd0)) begin
 						v0_q <= 4'd0;
 						v1_q <= 4'd0;
 						for (fi = 0; fi < 4; fi = fi + 1) begin
