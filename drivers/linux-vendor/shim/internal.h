@@ -24,7 +24,10 @@ int ikvf_lock_class_slot(const char *name);
 /* Reports whether MMIO accesses are currently blocked. */
 bool ikvf_mmio_is_blocked(void);
 
-/* Runs the built-in kernel self-test suite (level 1=normal, 2=with refcount bug checks). */
+/* Runs the built-in kernel self-test suite (level 1=normal, 2=with WARN paths). */
 int ikvf_selftest_run(int level);
+
+/* Runs wait-queue and kernel-thread self-tests, adding counts to *total and *failed. */
+void ikvf_selftest_wait_run(int level, bool skip_timed, unsigned int *total, unsigned int *failed);
 
 #endif /* IKVF_SHIM_INTERNAL_H */

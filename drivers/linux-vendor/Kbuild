@@ -77,8 +77,9 @@ SHIM_OBJS := \
 	shim/memory.o \
 	shim/mmio.o \
 	shim/string.o \
+	shim/thread.o \
 	shim/todo-node.o \
-	shim/todo-wait.o
+	shim/wait.o
 
 ZED_CFLAGS := \
 	-DIKVF_WORLD_ZED=1 \
@@ -94,6 +95,7 @@ ZED_CFLAGS := \
 	-DCONFIG_GPU_CONTROL_MS=10000
 
 IKVF_ZED_COMMIT ?= $(shell sed -n '1s/^zedBSD //p' $(src)/zed/MANIFEST)
+IKVF_TESTS ?= 0
 
 obj-m += ikvf.o
 obj-m += ikvf_ghci.o
@@ -101,12 +103,19 @@ obj-m += ikvf_ghci.o
 ikvf-y := \
 	$(ZED_CORE) \
 	$(SHIM_OBJS) \
-	tests/selftest.o
+	tests/selftest.o \
+	tests/selftest-wait.o
 
 ikvf_ghci-y := \
 	$(ZED_GHCI) \
 	ghci/bridge.o \
 	ghci/glue.o
+
+ifeq ($(IKVF_TESTS),1)
+obj-m += ikvf_test_thread.o
+ikvf_test_thread-y := tests/thread-module.o
+CFLAGS_tests/selftest.o := -DIKVF_TESTS=1
+endif
 
 $(foreach o,$(ZED_CORE) $(ZED_GHCI) ghci/bridge.o,$(eval CFLAGS_$(o) := $(ZED_CFLAGS)))
 CFLAGS_shim/main.o := -DIKVF_ZED_COMMIT=\"$(IKVF_ZED_COMMIT)\"

@@ -168,9 +168,35 @@ make test
 make test-mmap-admission-mutations
 ```
 
+Build without test-only modules (default, `IKVF_TESTS=0`):
+
+```sh
+make -j4 W=1 KDIR=/path/to/kernel-build ARCH=riscv CROSS_COMPILE=riscv64-linux-gnu- IKVF_TESTS=0 modules
+```
+
+Build with test-only artifacts (`IKVF_TESTS=1`), which additionally produces
+`ikvf_test_thread.ko` and enables the `selftest_fail` parameter on `ikvf.ko`:
+
+```sh
+make -j4 W=1 KDIR=/path/to/kernel-build ARCH=riscv CROSS_COMPILE=riscv64-linux-gnu- IKVF_TESTS=1 modules
+```
+
 Load `ikvf.ko` with `selftest=1` to run the built-in self-test suite on load
 (load fails with `-EIO` if any item fails). Pass `selftest=2` only when
-deliberately exercising warning-emitting reference-count misuse paths.
+deliberately exercising warning-emitting paths (reference-count saturation and
+`waitq_sleep` inside `IKVF_CALL_MMAP`). In `IKVF_TESTS=1` builds, pass
+`selftest=1 selftest_fail=1` to force one failure after thread cleanup and
+verify `-EIO` module teardown safety.
+
+For detached external-thread lifecycle tests (built only when `IKVF_TESTS=1`),
+load `ikvf_test_thread.ko` after `ikvf.ko`:
+
+- `insmod ikvf_test_thread.ko count=1000`: spawns and drains 1000 short-lived
+  detached threads once during init, plus 8 persistent workers stopped on `rmmod`.
+- `insmod ikvf_test_thread.ko`: launches 8 persistent detached workers stopped
+  on `rmmod` (suitable for repeated load/unload stress).
+- `insmod ikvf_test_thread.ko fail_init=1`: launches 8 persistent detached
+  workers, drains them with `ikvf_driver_wait_threads()`, and returns `-EIO`.
 
 Verify module symbol resolution (including weak `U`/`w`/`v` references):
 
@@ -183,7 +209,8 @@ Verify module symbol resolution (including weak `U`/`w`/`v` references):
   --ghci ikvf_ghci.ko
 ```
 
-Assemble a QEMU test initramfs or run the QEMU load/unload test:
+Assemble a QEMU test initramfs or run the full QEMU test suite (pass
+`--thread-ko ikvf_test_thread.ko` when built with `IKVF_TESTS=1`):
 
 ```sh
 /usr/bin/python3 tests/qemu/run.py \
@@ -193,6 +220,7 @@ Assemble a QEMU test initramfs or run the QEMU load/unload test:
   --cpio-tool /path/to/gen_init_cpio \
   --core-ko ikvf.ko \
   --ghci-ko ikvf_ghci.ko \
+  --thread-ko ikvf_test_thread.ko \
   --work /path/to/work-dir
 ```
 

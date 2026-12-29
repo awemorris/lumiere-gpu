@@ -47,7 +47,7 @@ RESULT_RE = re.compile(r"^IKVF-RESULT\s+(PASS|FAIL)(?:\s+(.*))?$", re.M)
 
 
 def make_ramdisk(args, work):
-    """Appends an overlay cpio with /ikvf-init and both modules to the base ramdisk."""
+    """Appends an overlay cpio with /ikvf-init and test modules to the base ramdisk."""
     listing = work / "initramfs.list"
     lines = [
         "file /ikvf-init %s 0755 0 0" % os.path.abspath(str(INIT_SCRIPT)),
@@ -55,6 +55,11 @@ def make_ramdisk(args, work):
         "file /ikvf/ikvf.ko %s 0644 0 0" % os.path.abspath(args.core_ko),
         "file /ikvf/ikvf_ghci.ko %s 0644 0 0" % os.path.abspath(args.ghci_ko),
     ]
+    if args.thread_ko:
+        lines.append(
+            "file /ikvf/ikvf_test_thread.ko %s 0644 0 0"
+            % os.path.abspath(args.thread_ko)
+        )
     listing.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
     proc = subprocess.run(
@@ -160,6 +165,11 @@ def main():
     parser.add_argument("--cpio-tool", required=True, help="Path to gen_init_cpio binary")
     parser.add_argument("--core-ko", required=True, help="Path to ikvf.ko")
     parser.add_argument("--ghci-ko", required=True, help="Path to ikvf_ghci.ko")
+    parser.add_argument(
+        "--thread-ko",
+        default=None,
+        help="Optional path to ikvf_test_thread.ko (built with IKVF_TESTS=1)",
+    )
     parser.add_argument("--work", required=True, help="Working directory for ramdisk and log")
     parser.add_argument("--timeout", type=int, default=300, help="QEMU timeout in seconds (default 300)")
     parser.add_argument(
@@ -169,7 +179,7 @@ def main():
     )
     args = parser.parse_args()
 
-    for label, path in (
+    required_files = [
         ("init.sh", str(INIT_SCRIPT)),
         ("sbi", args.sbi),
         ("image", args.image),
@@ -177,7 +187,11 @@ def main():
         ("cpio-tool", args.cpio_tool),
         ("core-ko", args.core_ko),
         ("ghci-ko", args.ghci_ko),
-    ):
+    ]
+    if args.thread_ko:
+        required_files.append(("thread-ko", args.thread_ko))
+
+    for label, path in required_files:
         if not Path(path).is_file():
             print("qemu-run: missing %s: %s" % (label, path), file=sys.stderr)
             return 1

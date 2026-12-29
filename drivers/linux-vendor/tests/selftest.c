@@ -99,6 +99,16 @@ static struct ikvf_spinlock ikvf_test_static_spin = {
 	{ 0 }, IKVF_LOCK_RANK_DEVICE, "selftest-static-spin", 0U, 0U
 };
 
+#ifdef IKVF_TESTS
+/*
+ * Forces one deliberate self-test failure after thread cleanup so init
+ * returns -EIO and exercises safe module-text teardown on failure.
+ */
+static int ikvf_selftest_force_fail;
+module_param_named(selftest_fail, ikvf_selftest_force_fail, int, 0444);
+MODULE_PARM_DESC(selftest_fail, "Force one self-test failure on load (test builds only)");
+#endif
+
 static void ikvf_test_report(struct ikvf_test_suite *suite, const char *name, const char *reason);
 static int ikvf_spin_worker_fn(void *data);
 static int ikvf_mutex_worker_fn(void *data);
@@ -133,9 +143,15 @@ ikvf_selftest_run(
 {
 	struct ikvf_test_suite suite;
 	const char *reason;
+	bool skip_timed;
 
 	suite.total = 0U;
 	suite.failed = 0U;
+	skip_timed = false;
+#ifdef IKVF_TESTS
+	if (ikvf_selftest_force_fail != 0)
+		skip_timed = true;
+#endif
 
 	/* Runs string comparison and length boundary checks. */
 	reason = ikvf_test_string();
@@ -194,6 +210,15 @@ ikvf_selftest_run(
 		reason = ikvf_test_refcount_bugs();
 		ikvf_test_report(&suite, "refcount_bugs", reason);
 	}
+
+	/* Runs wait-queue and kernel-thread self-test items. */
+	ikvf_selftest_wait_run(level, skip_timed, &suite.total, &suite.failed);
+
+#ifdef IKVF_TESTS
+	/* Deliberately fails one item after wait/thread cleanup when requested. */
+	if (ikvf_selftest_force_fail != 0)
+		ikvf_test_report(&suite, "forced_fail", "requested by selftest_fail");
+#endif
 
 	/* Emits the summary line parsed by automated test runners. */
 	pr_info("ikvf-selftest: total %u failed %u\n",
