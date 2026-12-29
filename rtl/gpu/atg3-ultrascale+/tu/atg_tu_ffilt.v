@@ -639,11 +639,15 @@ module atg_tu_ffilt #(
 	wire [1:0] csv_pre = meta_pre[9:8];
 	wire tbv_pre = meta_pre[3], esv_pre = meta_pre[2], ersv_pre = meta_pre[1], egsv_pre = meta_pre[0];
 	wire [3:0] bval_pre_use_v;
+	/* A custom border color gives only the components the format has; the
+	 * others are 0 (alpha 1), as with the other border colors. */
+	wire [3:0] bcus_pre_v;
 	genvar gbv;
 	generate
 	for (gbv = 0; gbv < 4; gbv = gbv + 1) begin : g_bv_use
 		assign bval_pre_use_v[gbv] = ({1'b0, csv_pre} < ncomp_bv_r[gbv]) ?
 			(bcls_bv_r[gbv] == 2'd2 || (bcls_bv_r[gbv] == 2'd1 && csv_pre == 2'd3)) : (csv_pre == 2'd3);
+		assign bcus_pre_v[gbv] = (bcls_bv_r[gbv] == 2'd3) && ({1'b0, csv_pre} < ncomp_bv_r[gbv]);
 	end
 	endgenerate
 	(* extract_reset = "no" *) reg val_tb_0_q, val_tb_1_q, val_tb_2_q, val_tb_3_q;
@@ -655,10 +659,10 @@ module atg_tu_ffilt #(
 		val_tb_1_q <= tbv_pre;   wval_tb_1_q <= tbv_pre;
 		val_tb_2_q <= tbv_pre;   wval_tb_2_q <= tbv_pre;
 		val_tb_3_q <= tbv_pre;   wval_tb_3_q <= tbv_pre;
-		val_bval_q[15:0]   <= (bcls_bv_r[0] == 2'd3) ? r_bcol_custom_q[csv_pre * 32 +: 16] : (bval_pre_use_v[0] ? one[15:0]  : 16'd0);
-		val_bval_q[31:16]  <= (bcls_bv_r[1] == 2'd3) ? r_bcol_custom_q[csv_pre * 32 + 16 +: 16] : (bval_pre_use_v[1] ? one[31:16] : 16'd0);
-		wval_bval_q[15:0]  <= (bcls_bv_r[2] == 2'd3) ? r_bcol_custom_q[csv_pre * 32 +: 16] : (bval_pre_use_v[2] ? one[15:0]  : 16'd0);
-		wval_bval_q[31:16] <= (bcls_bv_r[3] == 2'd3) ? r_bcol_custom_q[csv_pre * 32 + 16 +: 16] : (bval_pre_use_v[3] ? one[31:16] : 16'd0);
+		val_bval_q[15:0]   <= bcus_pre_v[0] ? r_bcol_custom_q[csv_pre * 32 +: 16] : (bval_pre_use_v[0] ? one[15:0]  : 16'd0);
+		val_bval_q[31:16]  <= bcus_pre_v[1] ? r_bcol_custom_q[csv_pre * 32 + 16 +: 16] : (bval_pre_use_v[1] ? one[31:16] : 16'd0);
+		wval_bval_q[15:0]  <= bcus_pre_v[2] ? r_bcol_custom_q[csv_pre * 32 +: 16] : (bval_pre_use_v[2] ? one[15:0]  : 16'd0);
+		wval_bval_q[31:16] <= bcus_pre_v[3] ? r_bcol_custom_q[csv_pre * 32 + 16 +: 16] : (bval_pre_use_v[3] ? one[31:16] : 16'd0);
 		val_ev_sgn_en_q  <= blk && !tbv_pre && esv_pre && (csv_pre == 2'd0 || csv_pre == 2'd1);
 		wval_ev_sgn_en_q <= blk && !tbv_pre && esv_pre && (csv_pre == 2'd0 || csv_pre == 2'd1);
 		val_ev_sgn_q     <= (csv_pre == 2'd0) ? (esv_pre && ersv_pre) : (esv_pre && egsv_pre);

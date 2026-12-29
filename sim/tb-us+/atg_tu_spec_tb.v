@@ -442,6 +442,27 @@ module atg_tu_spec_tb;
 		end
 	endtask
 
+	/* A component the format does not have is 0 (alpha 1) in a gathered
+	 * border texel too, with a custom border color. */
+	task case_gather_border_missing;
+		begin
+			start_case(1);
+			set_tex(0, mk_tex(8'h10, 16'd2, 16'd2, 16'd1, 8'd1, 16'd0, SWZ_ID));
+			set_samp(0, mk_samp(1'b0, WRAP_BORDER, WRAP_BORDER, 1'b0, 8'd0, 8'd3, 8'd0));
+			border(0, 32'h3E800000, 32'h3F000000, 32'h3F400000, 32'h3E000000);
+			/* texg.r, .g, .a (-0.5, 0.5) */
+			send(8'h08, 16'd0, 16'd0, quad(32'hBF000000, 32'h3F000000, F_0, F_0, F_0), 16'd1);
+			drain;
+			expect_rgba("gather border r", 4'd1, 32'h3E800000, 32'h3E800000, 32'h3E800000, 32'h3E800000);
+			send(8'h18, 16'd0, 16'd0, quad(32'hBF000000, 32'h3F000000, F_0, F_0, F_0), 16'd2);
+			drain;
+			expect_rgba("gather border g", 4'd2, F_0, F_0, F_0, F_0);
+			send(8'h38, 16'd0, 16'd0, quad(32'hBF000000, 32'h3F000000, F_0, F_0, F_0), 16'd3);
+			drain;
+			expect_rgba("gather border a", 4'd3, F_1, F_1, F_1, F_1);
+		end
+	endtask
+
 	initial begin
 		case_border_index;
 		case_1d_ignores_v;
@@ -449,6 +470,7 @@ module atg_tu_spec_tb;
 		case_tbuf_null_sampler;
 		case_border_idx_unused;
 		case_bc1_rgb_alpha;
+		case_gather_border_missing;
 		if (errs == 0)
 			$display("PASS atg_tu_spec");
 		$finish;
