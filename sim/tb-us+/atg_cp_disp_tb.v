@@ -199,6 +199,56 @@ module atg_cp_disp_tb;
 		.ev_flip(d32_ev_flip), .disp_irq(d32_disp_irq)
 	);
 
+	/* Fourth DUT: FIXED_VGA=1, VGA_PCLK_KHZ=25000 */
+	reg        fv_pkt_clr = 1'b0, fv_pay_we = 1'b0, fv_enq_valid = 1'b0;
+	reg [3:0]  fv_pay_idx = 4'd0;
+	reg [31:0] fv_pay_data = 32'd0, fv_hdr = 32'd0;
+	reg [2:0]  fv_dc_ev = 3'b000;
+	wire       fv_enq_ready, fv_pkt_invalid, fv_pkt_absent, fv_takeover;
+	wire       fv_d_we, fv_flip_valid, fv_flip_plane, fv_req_valid, fv_req_write;
+	wire [5:0] fv_d_idx, fv_d_ridx;
+	wire [31:0] fv_d_wdata, fv_d_wmask, fv_flip_base;
+	wire [1:0] fv_dc_err;
+	wire [ADDR_W-LINE_SHIFT-1:0] fv_req_line;
+	wire [LINE_BYTES-1:0] fv_req_be;
+	wire [LINE_BYTES*8-1:0] fv_req_wdata;
+	wire [7:0] fv_req_tag;
+	wire       fv_ev_flip, fv_disp_irq, fv_reset_busy, fv_wait;
+	reg        fv_rsp_valid = 1'b0, fv_rsp_write = 1'b0;
+	reg  [7:0] fv_rsp_tag = 8'd0;
+	reg  [LINE_BYTES*8-1:0] fv_rsp_rdata = {(LINE_BYTES*8){1'b0}};
+
+	atg_cp_disp #(
+		.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
+		.NPLANES(1), .HAS_CURSOR(0), .HAS_I2C(0), .HAS_BOOT_DISP(0),
+		.HAS_FMT_SRGB(1), .HAS_FMT_RGB565(0), .DC_TEST_MODE(0),
+		.FIXED_VGA(1), .VGA_PCLK_KHZ(32'd25000)
+	) dut_fvga (
+		.clk(clk), .rst_n(rst_n), .prot_chk_ready(1'b1), .prot_chk_hit(1'b0),
+		.lc_state(GHCI_LC_RUNNING), .cp_halted(1'b0), .cp_faulted(1'b0),
+		.disp_reset_wait(1'b0), .disp_reset_pulse(1'b0),
+		.disp_reset_busy(fv_reset_busy), .disp_wait(fv_wait),
+		.disp_pkt_clr(fv_pkt_clr), .disp_pay_we(fv_pay_we),
+		.disp_pay_idx(fv_pay_idx), .disp_pay_data(fv_pay_data),
+		.disp_hdr(fv_hdr), .disp_enq_valid(fv_enq_valid),
+		.disp_enq_ready(fv_enq_ready), .disp_pkt_invalid(fv_pkt_invalid),
+		.disp_pkt_absent(fv_pkt_absent), .seq_tag(8'h44),
+		.submit_epoch(32'd0), .done_epoch(32'd0),
+		.aperture_base(32'd0), .aperture_limit(32'hFFFF_FFFF),
+		.timestamp_lo(ts_lo), .timestamp_hi(ts_hi),
+		.disp_takeover(fv_takeover),
+		.d_we(fv_d_we), .d_idx(fv_d_idx), .d_wdata(fv_d_wdata), .d_wmask(fv_d_wmask),
+		.d_ridx(fv_d_ridx), .d_rdata(32'h1000_0000),
+		.flip_valid(fv_flip_valid), .flip_plane(fv_flip_plane), .flip_base(fv_flip_base),
+		.taken(2'b00), .taken_cancel(2'b00), .dc_pending(2'b00),
+		.dc_idle(1'b1), .frame_count(frame_count), .dc_err(fv_dc_err), .dc_ev(fv_dc_ev),
+		.req_valid(fv_req_valid), .req_ready(1'b1), .req_write(fv_req_write),
+		.req_line(fv_req_line), .req_be(fv_req_be), .req_wdata(fv_req_wdata), .req_tag(fv_req_tag),
+		.rsp_valid(fv_rsp_valid), .rsp_write(fv_rsp_write), .rsp_tag(fv_rsp_tag),
+		.rsp_rdata(fv_rsp_rdata), .rsp_error(1'b0),
+		.ev_flip(fv_ev_flip), .disp_irq(fv_disp_irq)
+	);
+
 	/* Real atg_dc_i2c wired to DC indices 0x18..0x1A */
 	wire scl_t, sda_t;
 	reg  slave_scl_drv_low = 1'b0;
@@ -558,6 +608,127 @@ module atg_cp_disp_tb;
 				t = t + 1;
 			end
 			check64(msg, read_mem64_l32(comp_pa), exp_val);
+		end
+	endtask
+
+	/* Memory and helpers for dut_fvga (FIXED_VGA=1, LINE_BYTES=64) */
+	reg [511:0] mem_fv_lines [0:1023];
+
+	always @(posedge clk) begin
+		if (!rst_n) begin
+			fv_rsp_valid <= 1'b0;
+			fv_rsp_write <= 1'b0;
+			fv_rsp_tag   <= 8'd0;
+			fv_rsp_rdata <= 512'd0;
+		end else begin
+			fv_rsp_valid <= 1'b0;
+			if (fv_req_valid) begin : mem_fv_blk
+				integer bfv;
+				reg [511:0] curfv;
+				fv_rsp_valid <= 1'b1;
+				fv_rsp_write <= fv_req_write;
+				fv_rsp_tag   <= fv_req_tag;
+				if (fv_req_write) begin
+					curfv = mem_fv_lines[fv_req_line[9:0]];
+					for (bfv = 0; bfv < 64; bfv = bfv + 1)
+						if (fv_req_be[bfv])
+							curfv[bfv*8 +: 8] = fv_req_wdata[bfv*8 +: 8];
+					mem_fv_lines[fv_req_line[9:0]] <= curfv;
+				end else begin
+					fv_rsp_rdata <= mem_fv_lines[fv_req_line[9:0]];
+				end
+			end
+		end
+	end
+
+	task clear_mem_fv;
+		integer mfv;
+		begin
+			for (mfv = 0; mfv < 1024; mfv = mfv + 1)
+				mem_fv_lines[mfv] = 512'd0;
+		end
+	endtask
+
+	task write_mem32_fv;
+		input [31:0] addr;
+		input [31:0] val;
+		reg [511:0] ln;
+		begin
+			ln = mem_fv_lines[addr[15:6]];
+			ln[addr[5:2]*32 +: 32] = val;
+			mem_fv_lines[addr[15:6]] = ln;
+		end
+	endtask
+
+	function [31:0] read_mem32_fv;
+		input [31:0] addr;
+		reg [511:0] ln;
+		begin
+			ln = mem_fv_lines[addr[15:6]];
+			read_mem32_fv = ln[addr[5:2]*32 +: 32];
+		end
+	endfunction
+
+	function [63:0] read_mem64_fv;
+		input [31:0] addr;
+		begin
+			read_mem64_fv = {read_mem32_fv(addr + 32'd4), read_mem32_fv(addr)};
+		end
+	endfunction
+
+	task send_pkt_fv;
+		input [31:0] h;
+		input [31:0] d1, d2, d3, d4, d5, d6, d7, d8, d9;
+		reg [7:0] ndw;
+		integer t;
+		begin
+			ndw = h[15:8];
+			@(negedge clk);
+			fv_hdr = h;
+			fv_pkt_clr = 1'b1;
+			@(negedge clk);
+			fv_pkt_clr = 1'b0;
+			if (ndw >= 8'd2) begin fv_pay_we = 1; fv_pay_idx = 4'd0; fv_pay_data = d1; @(negedge clk); end
+			if (ndw >= 8'd3) begin fv_pay_we = 1; fv_pay_idx = 4'd1; fv_pay_data = d2; @(negedge clk); end
+			if (ndw >= 8'd4) begin fv_pay_we = 1; fv_pay_idx = 4'd2; fv_pay_data = d3; @(negedge clk); end
+			if (ndw >= 8'd5) begin fv_pay_we = 1; fv_pay_idx = 4'd3; fv_pay_data = d4; @(negedge clk); end
+			if (ndw >= 8'd6) begin fv_pay_we = 1; fv_pay_idx = 4'd4; fv_pay_data = d5; @(negedge clk); end
+			if (ndw >= 8'd7) begin fv_pay_we = 1; fv_pay_idx = 4'd5; fv_pay_data = d6; @(negedge clk); end
+			if (ndw >= 8'd8) begin fv_pay_we = 1; fv_pay_idx = 4'd6; fv_pay_data = d7; @(negedge clk); end
+			if (ndw >= 8'd9) begin fv_pay_we = 1; fv_pay_idx = 4'd7; fv_pay_data = d8; @(negedge clk); end
+			if (ndw >= 8'd10)begin fv_pay_we = 1; fv_pay_idx = 4'd8; fv_pay_data = d9; @(negedge clk); end
+			fv_pay_we = 1'b0;
+			repeat (5) @(negedge clk);
+			#1;
+			if (fv_pkt_invalid || fv_pkt_absent) begin
+				$display("FAIL atg_cp_disp.fv: unexpected decode fault op=%02x inv=%b abs=%b",
+					h[7:0], fv_pkt_invalid, fv_pkt_absent);
+				errors = errors + 1;
+			end else begin
+				t = 0;
+				while (!fv_enq_ready && t < 500) begin
+					@(negedge clk);
+					t = t + 1;
+				end
+				fv_enq_valid = 1'b1;
+				@(negedge clk);
+				fv_enq_valid = 1'b0;
+			end
+		end
+	endtask
+
+	task wait_comp64_fv;
+		input [31:0] comp_pa;
+		input [63:0] exp_val;
+		input [8*48-1:0] msg;
+		integer t;
+		begin
+			t = 0;
+			while (read_mem64_fv(comp_pa) === 64'd0 && t < 5000) begin
+				@(posedge clk);
+				t = t + 1;
+			end
+			check64(msg, read_mem64_fv(comp_pa), exp_val);
 		end
 	endtask
 
@@ -1005,6 +1176,92 @@ module atg_cp_disp_tb;
 		check32("l32_qstate2_ev_en", (read_mem32_l32(32'h1B0C) >> 16) & 32'h1, 32'd0);
 		check64("l32_qstate2_seq",   read_mem64_l32(32'h1B30), 64'd0);
 		if (errors == e0) $display("PASS atg_cp_disp.line32_query_snap");
+
+		/* ---------------- 10. EVENT -> SET_MODE (FIXED_VGA=0) ---------------- */
+		e0 = errors;
+		/* Setup event ring on primary dut (FIXED_VGA=0), emit VSYNC event */
+		send_pkt({16'h0301, 8'd7, 8'h56}, 32'd0, 32'h2800, 0, 32'h001F_0004, 32'h1880, 0, 0, 0, 0);
+		wait_comp64(32'h1880, 64'd1, "ev_var_setup");
+		@(negedge clk); dc_ev = 3'b001; @(negedge clk); dc_ev = 3'b000;
+		repeat (25) @(negedge clk);
+		check32("ev_var_rec0", read_mem32(32'h2800), 32'd1);
+
+		/* Valid 640x480@25200 SET_MODE (CHECK_ONLY=1) immediately after event */
+		write_mem32(32'h1400, 32'd64);
+		write_mem32(32'h1404, 32'd25200);
+		write_mem32(32'h1408, {16'd656, 16'd640});
+		write_mem32(32'h140C, {16'd800, 16'd752});
+		write_mem32(32'h1410, {16'd490, 16'd480});
+		write_mem32(32'h1414, {16'd525, 16'd492});
+		write_mem32(32'h141C, 32'hDEAD_BEEF);
+		send_pkt({16'h0101, 8'd8, 8'h52}, 32'd0, 32'h1400, 0, 32'h1888, 0, 32'hF1, 0, 0, 0);
+		wait_comp64(32'h1888, 64'hF1, "ev_var_sm_ok_comp");
+		check32("ev_var_sm_ok_st", read_mem32(32'h141C), 32'd0);
+
+		/* Emit another VSYNC event, then unsupported 800x600 SET_MODE (CHECK_ONLY=1) */
+		@(negedge clk); dc_ev = 3'b001; @(negedge clk); dc_ev = 3'b000;
+		repeat (25) @(negedge clk);
+		check32("ev_var_rec1", read_mem32(32'h2820), 32'd2);
+		write_mem32(32'h1440, 32'd64);
+		write_mem32(32'h1444, 32'd40000);
+		write_mem32(32'h1448, {16'd840, 16'd800});
+		write_mem32(32'h144C, {16'd1056, 16'd968});
+		write_mem32(32'h1450, {16'd601, 16'd600});
+		write_mem32(32'h1454, {16'd628, 16'd605});
+		write_mem32(32'h145C, 32'hDEAD_BEEF);
+		send_pkt({16'h0101, 8'd8, 8'h52}, 32'd0, 32'h1440, 0, 32'h1890, 0, 32'hF2, 0, 0, 0);
+		wait_comp64(32'h1890, 64'hF2, "ev_var_sm_bad_comp");
+		check32("ev_var_sm_bad_st", read_mem32(32'h145C), 32'd1);
+
+		/* Emit VSYNC event, then EVENT_SETUP to verify ST_COMP_STEP completion write */
+		@(negedge clk); dc_ev = 3'b001; @(negedge clk); dc_ev = 3'b000;
+		repeat (25) @(negedge clk);
+		send_pkt({16'h0301, 8'd7, 8'h56}, 32'd0, 32'h2800, 0, 32'h001F_0004, 32'h1898, 0, 0, 0, 0);
+		wait_comp64(32'h1898, 64'd4, "ev_var_setup_after_ev");
+		if (errors == e0) $display("PASS atg_cp_disp.ev_set_mode_var");
+
+		/* ---------------- 11. EVENT -> SET_MODE (FIXED_VGA=1, 25000 kHz) ---------------- */
+		e0 = errors;
+		clear_mem_fv;
+		send_pkt_fv({16'h0101, 8'd7, 8'h56}, 32'd0, 32'h2000, 0, 32'h000F_0004, 32'h1800, 0, 0, 0, 0);
+		wait_comp64_fv(32'h1800, 64'd1, "ev_fv_setup");
+		@(negedge clk); fv_dc_ev = 3'b001; @(negedge clk); fv_dc_ev = 3'b000;
+		repeat (25) @(negedge clk);
+		check32("ev_fv_rec0", read_mem32_fv(32'h2000), 32'd1);
+
+		/* Valid 640x480@25000 SET_MODE immediately after event (before any prior SET_MODE) */
+		write_mem32_fv(32'h1200, 32'd64);
+		write_mem32_fv(32'h1204, 32'd25000);
+		write_mem32_fv(32'h1208, {16'd656, 16'd640});
+		write_mem32_fv(32'h120C, {16'd800, 16'd752});
+		write_mem32_fv(32'h1210, {16'd490, 16'd480});
+		write_mem32_fv(32'h1214, {16'd525, 16'd492});
+		write_mem32_fv(32'h121C, 32'hDEAD_BEEF);
+		send_pkt_fv({16'h0100, 8'd8, 8'h52}, 32'd0, 32'h1200, 0, 32'h1808, 0, 32'hA1, 0, 0, 0);
+		wait_comp64_fv(32'h1808, 64'hA1, "ev_fv_sm_ok_comp");
+		check32("ev_fv_sm_ok_st", read_mem32_fv(32'h121C), 32'd0);
+
+		/* Run a clean valid SET_MODE (without preceding event), then emit VSYNC, then bad SET_MODE */
+		write_mem32_fv(32'h121C, 32'hDEAD_BEEF);
+		send_pkt_fv({16'h0100, 8'd8, 8'h52}, 32'd0, 32'h1200, 0, 32'h1810, 0, 32'hA3, 0, 0, 0);
+		wait_comp64_fv(32'h1810, 64'hA3, "ev_fv_sm_ok2_comp");
+		check32("ev_fv_sm_ok2_st", read_mem32_fv(32'h121C), 32'd0);
+
+		/* Emit another VSYNC event, then unsupported 800x600 SET_MODE after prior success */
+		@(negedge clk); fv_dc_ev = 3'b001; @(negedge clk); fv_dc_ev = 3'b000;
+		repeat (25) @(negedge clk);
+		check32("ev_fv_rec1", read_mem32_fv(32'h2020), 32'd2);
+		write_mem32_fv(32'h1240, 32'd64);
+		write_mem32_fv(32'h1244, 32'd40000);
+		write_mem32_fv(32'h1248, {16'd840, 16'd800});
+		write_mem32_fv(32'h124C, {16'd1056, 16'd968});
+		write_mem32_fv(32'h1250, {16'd601, 16'd600});
+		write_mem32_fv(32'h1254, {16'd628, 16'd605});
+		write_mem32_fv(32'h125C, 32'hDEAD_BEEF);
+		send_pkt_fv({16'h0101, 8'd8, 8'h52}, 32'd0, 32'h1240, 0, 32'h1818, 0, 32'hA2, 0, 0, 0);
+		wait_comp64_fv(32'h1818, 64'hA2, "ev_fv_sm_bad_comp");
+		check32("ev_fv_sm_bad_st", read_mem32_fv(32'h125C), 32'd1);
+		if (errors == e0) $display("PASS atg_cp_disp.ev_set_mode_fvga");
 
 		if (errors == 0)
 			$display("PASS atg_cp_disp");

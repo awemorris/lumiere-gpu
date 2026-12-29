@@ -434,7 +434,8 @@ module atg_cpu_core #(
 	wire d_need_drain  = d_irq_want || d_is_drain_op;
 	wire d_md_stall    = (x_valid && x_is_muldiv) || md_busy;
 
-	wire d_can_act     = d_valid && run_b && !faulted && !m1_stall && !x_flush_d;
+	wire d_can_act_raw = d_valid && run_b && !faulted && !m1_stall;
+	wire d_can_act     = d_can_act_raw && !x_flush_d;
 	wire d_take_irq    = d_can_act && d_irq_want && drained;
 	wire d_do_fence    = d_can_act && !d_irq_want && d_is_fence_e && drained;
 	wire d_do_mret     = d_can_act && !d_irq_want && d_is_mret_e && !d_mis_mret && drained;
@@ -443,7 +444,9 @@ module atg_cpu_core #(
 	wire d_issue       = d_can_act && !d_need_drain && !d_md_stall && !d_ld_stall;
 	wire d_jal_redir   = d_can_act && !d_irq_want && !d_md_stall && d_is_jal_e && !d_mis_jal;
 
-	assign d_ready     = d_issue || d_do_fence || d_do_mis_mret || d_do_wfi_nop;
+	assign d_ready     = d_can_act_raw && (
+		(!d_need_drain && !d_md_stall && !d_ld_stall) ||
+		(!d_irq_want && (d_is_fence_e || (d_is_mret_e && d_mis_mret) || (d_is_wfi_e && irq_r)) && drained));
 	assign redir_valid = x_take_redir || d_take_irq || d_do_mret || d_jal_redir;
 	assign redir_pc    =
 		x_take_redir ? x_jump_tgt :
@@ -723,6 +726,7 @@ module atg_cpu_core #(
 	end
 
 	wire unused_ok = &{1'b0, run, run_rep, d_is_alu, d_is_csr, d_is_div,
+		d_do_fence, d_do_wfi_nop,
 		d_pc4_co, d_pci_co, d_jalt_co, x_ea_co};
 endmodule
 

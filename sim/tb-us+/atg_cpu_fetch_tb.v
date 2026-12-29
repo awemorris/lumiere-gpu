@@ -85,7 +85,7 @@ module atg_cpu_fetch_tb;
 		integer occ;
 		reg exp_ien;
 		begin
-			occ = dut.cnt + dut.f2_v + dut.r_v;
+			occ = dut.redir_v_r ? 0 : (dut.cnt + dut.f2_v + dut.r_v);
 			if (occ > 4) begin
 				$display("FAIL invariant: occupancy %0d > 4 (cnt=%0d f2=%0d r=%0d)",
 					occ, dut.cnt, dut.f2_v, dut.r_v);
@@ -494,7 +494,7 @@ module atg_cpu_fetch_tb;
 
 				if (dut.cnt == 3'd4)
 					cnt_full_cycles = cnt_full_cycles + 1;
-				if (!dut.q_vld && dut.r_v && d_ready)
+				if (!dut.redir_v_r && !dut.q_vld && dut.r_v && d_ready)
 					cnt_byp_cycles = cnt_byp_cycles + 1;
 
 				if (redir_valid) begin

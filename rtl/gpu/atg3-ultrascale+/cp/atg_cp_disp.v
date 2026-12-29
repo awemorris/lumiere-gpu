@@ -2020,6 +2020,7 @@ module atg_cp_disp #(
 							st <= ST_I2C_DMA_WR;
 						end else begin
 							amb_err_acc <= 1'b0;
+							sub_step <= 4'd0;
 							st <= ST_I2C_HDR_WR;
 						end
 					end else if (pri_rec_due) begin
@@ -2511,6 +2512,7 @@ module atg_cp_disp #(
 				OP_DISP_SET_MODE: begin
 					amb_half_beat <= 1'b0;
 					amb_err_acc <= 1'b0;
+					sub_step <= 4'd0;
 					st <= ST_MODE_RD;
 				end
 				OP_DISP_QUERY_STATE: begin
@@ -2551,6 +2553,7 @@ module atg_cp_disp #(
 						end
 					end
 					comp_lat_val <= cur_ev_seq_next;
+					sub_step <= 4'd0;
 					st <= ST_COMP_STEP;
 				end
 				OP_DISP_I2C_XFER: begin
@@ -3239,6 +3242,7 @@ module atg_cp_disp #(
 						if (cur_ev_irq_en)
 							disp_irq <= 1'b1;
 					end
+					sub_step <= 4'd0;
 					st <= ST_IDLE;
 				end
 			end
