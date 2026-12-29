@@ -103,7 +103,7 @@ for m in ${*:-basic raster shade tex msaa compute core}; do
 	# the memory against the reference model gsi1model, an ISA fault.
 	compute) build compute -DCOMPUTE -GHAS_VF=0 -GHAS_RX=0 -GHAS_TU=0 -GHAS_ROP=0 $SU $FW_FLAT -GAPERTURE_BASE_INIT=0 -GAPERTURE_LIMIT_INIT=1048576 ;;
 	# The Vulkan 1.0 core scene (CAPS[30], reference scene generator rx-core-scene).
-	core) build core -DCORE $GFX $SU $FW_FLAT -GMS4=1 -GRX_ENABLE_MSAA=1 -GRX_MSAA_SAMPLES=4 -GBLT_TILE=1 -GHAS_ETC=1 ;;
+	core) build core -DCORE $GFX $SU $FW_FLAT -GMS4=1 -GRX_ENABLE_MSAA=1 -GRX_MSAA_SAMPLES=4 -GBLT_TILE=1 -GHAS_ETC=1 -GMRT_COUNT=4 -GHAS_FFILT=1 -GHAS_ROP_PACK=1 -GHAS_ROP_FBLEND=1 -GTU_BILINEAR=1 -GHAS_FMT_RGB565=1 -GROP_ENABLE_DEPTH16=1 -GROP_ENABLE_DEPTH32F=1 ;;
 	*) echo "verilator: no mode $m" >&2; exit 1 ;;
 	esac
 done

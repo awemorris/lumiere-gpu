@@ -680,76 +680,16 @@ int scene_main()
 #else
 	expect("EXT_CAP_FEATURE[12] (early-z)", (cap_words[GHCI_CAP_WORD_EXT_CAP_FEATURE] >> 12) & 1, 0);
 #endif
-	auto vk_to_ghci = [](uint32_t vk) -> uint32_t {
-		switch (vk) {
-		case 3:   return GHCI_FMT_B4G4R4A4_UNORM_P16;
-		case 4:   return GHCI_FMT_R5G6B5_UNORM_P16;
-		case 8:   return GHCI_FMT_A1R5G5B5_UNORM_P16;
-		case 9:   return GHCI_FMT_R8_UNORM;
-		case 10:  return GHCI_FMT_R8_SNORM;
-		case 13:  return GHCI_FMT_R8_UINT;
-		case 14:  return GHCI_FMT_R8_SINT;
-		case 16:  return GHCI_FMT_R8G8_UNORM;
-		case 17:  return GHCI_FMT_R8G8_SNORM;
-		case 20:  return GHCI_FMT_R8G8_UINT;
-		case 21:  return GHCI_FMT_R8G8_SINT;
-		case 37:  return GHCI_FMT_R8G8B8A8_UNORM;
-		case 38:  return GHCI_FMT_R8G8B8A8_SNORM;
-		case 41:  return GHCI_FMT_R8G8B8A8_UINT;
-		case 42:  return GHCI_FMT_R8G8B8A8_SINT;
-		case 43:  return GHCI_FMT_R8G8B8A8_SRGB;
-		case 44:  return GHCI_FMT_B8G8R8A8_UNORM;
-		case 50:  return GHCI_FMT_B8G8R8A8_SRGB;
-		case 64:  return GHCI_FMT_A2B10G10R10_UNORM_P32;
-		case 68:  return GHCI_FMT_A2B10G10R10_UINT_P32;
-		case 70:  return GHCI_FMT_R16_UNORM;
-		case 71:  return GHCI_FMT_R16_SNORM;
-		case 74:  return GHCI_FMT_R16_UINT;
-		case 75:  return GHCI_FMT_R16_SINT;
-		case 76:  return GHCI_FMT_R16_SFLOAT;
-		case 77:  return GHCI_FMT_R16G16_UNORM;
-		case 78:  return GHCI_FMT_R16G16_SNORM;
-		case 81:  return GHCI_FMT_R16G16_UINT;
-		case 82:  return GHCI_FMT_R16G16_SINT;
-		case 83:  return GHCI_FMT_R16G16_SFLOAT;
-		case 91:  return GHCI_FMT_R16G16B16A16_UNORM;
-		case 92:  return GHCI_FMT_R16G16B16A16_SNORM;
-		case 95:  return GHCI_FMT_R16G16B16A16_UINT;
-		case 96:  return GHCI_FMT_R16G16B16A16_SINT;
-		case 97:  return GHCI_FMT_R16G16B16A16_SFLOAT;
-		case 98:  return GHCI_FMT_R32_UINT;
-		case 99:  return GHCI_FMT_R32_SINT;
-		case 100: return GHCI_FMT_R32_SFLOAT;
-		case 101: return GHCI_FMT_R32G32_UINT;
-		case 102: return GHCI_FMT_R32G32_SINT;
-		case 103: return GHCI_FMT_R32G32_SFLOAT;
-		case 104: return GHCI_FMT_R32G32B32_UINT;
-		case 105: return GHCI_FMT_R32G32B32_SINT;
-		case 106: return GHCI_FMT_R32G32B32_SFLOAT;
-		case 107: return GHCI_FMT_R32G32B32A32_UINT;
-		case 108: return GHCI_FMT_R32G32B32A32_SINT;
-		case 109: return GHCI_FMT_R32G32B32A32_SFLOAT;
-		case 122: return GHCI_FMT_B10G11R11_UFLOAT_P32;
-		case 123: return GHCI_FMT_E5B9G9R9_UFLOAT_P32;
-		case 124: return GHCI_FMT_D16_UNORM;
-		case 125: return GHCI_FMT_X8D24_UNORM_P32;
-		case 126: return GHCI_FMT_D32_SFLOAT;
-		case 127: return GHCI_FMT_S8_UINT;
-		case 129: return GHCI_FMT_D24_UNORM_S8_UINT;
-		case 130: return GHCI_FMT_D32_SFLOAT_S8_UINT;
-		default:  return GHCI_FMT_INVALID;
-		}
-	};
 	for (auto &w : fmts) {
-		uint32_t gf = vk_to_ghci(w[0]);
+		uint32_t gf = w[0];
 		if (gf < GHCI_CAPS_MAX_FMT_COUNT) {
 			uint32_t packed = cap_words[GHCI_CAP_WORD_FMT_BASE + gf];
 			uint32_t opt_got = packed & 0x1FFu;
 			uint32_t lin_got = (packed >> 9) & 0x1FFu;
 			uint32_t buf_got = (packed >> 18) & 0xFu;
 			if (opt_got != (w[1] & 0x1FFu) || lin_got != (w[2] & 0x1FFu) || buf_got != ((w[3] >> 3) & 0xFu)) {
-				std::printf("FAIL verilator core: FMT %u (gf %u) packed=%08x, model=%08x/%08x/%08x\n",
-				    w[0], gf, packed, w[1], w[2], w[3]);
+				std::printf("FAIL verilator core: FMT 0x%02x packed=%08x, model=%08x/%08x/%08x\n",
+				    gf, packed, w[1], w[2], w[3]);
 				errors++;
 			}
 		}

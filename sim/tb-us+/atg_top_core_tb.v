@@ -29,6 +29,18 @@
 `ifndef CFG_FMT_ENABLE_DEPTH32F
 `define CFG_FMT_ENABLE_DEPTH32F 1
 `endif
+`ifndef CFG_FMT_ENABLE_DEPTH16
+`define CFG_FMT_ENABLE_DEPTH16 1
+`endif
+`ifndef CFG_FMT_ENABLE_RGB565
+`define CFG_FMT_ENABLE_RGB565 1
+`endif
+`ifndef CFG_ROP_ENABLE_FBLEND
+`define CFG_ROP_ENABLE_FBLEND 1
+`endif
+`ifndef CFG_TU_ENABLE_BILINEAR
+`define CFG_TU_ENABLE_BILINEAR 1
+`endif
 
 `include "atg_top_scene.vh"
 
