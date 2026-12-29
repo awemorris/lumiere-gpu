@@ -355,6 +355,33 @@ module atg_stc #(
 			.out_rst_n(tu_rst_n_u)
 		);
 
+		/* Keep descriptor bind and invalidation aligned with u_tu_st_pipe. */
+		(* equivalent_register_removal = "no" *) reg        tu_desc_bind_valid_r;
+		(* equivalent_register_removal = "no" *) reg        tu_desc_bind_cs_r;
+		(* equivalent_register_removal = "no" *) reg        tu_desc_bind_kind_r;
+		(* equivalent_register_removal = "no" *) reg [2:0]  tu_desc_bind_set_r;
+		(* equivalent_register_removal = "no" *) reg [63:0] tu_desc_bind_va_r;
+		(* equivalent_register_removal = "no" *) reg [15:0] tu_desc_bind_size_r;
+		(* equivalent_register_removal = "no" *) reg        tu_desc_inval_r;
+
+		always @(posedge clk or negedge rst_n) begin
+			if (!rst_n) begin
+				tu_desc_bind_valid_r <= 1'b0;
+				tu_desc_inval_r      <= 1'b0;
+			end else begin
+				tu_desc_bind_valid_r <= desc_bind_valid;
+				tu_desc_inval_r      <= desc_inval;
+			end
+		end
+
+		always @(posedge clk) begin
+			tu_desc_bind_cs_r   <= desc_bind_cs;
+			tu_desc_bind_kind_r <= desc_bind_kind;
+			tu_desc_bind_set_r  <= desc_bind_set;
+			tu_desc_bind_va_r   <= desc_bind_va;
+			tu_desc_bind_size_r <= desc_bind_size;
+		end
+
 		wire tu_tx_valid, tu_tx_ready, tu_tx_last;
 		wire [7:0] tu_tx_op;
 		wire [15:0] tu_tx_slot, tu_tx_samp_slot;
@@ -433,10 +460,10 @@ module atg_stc #(
 			.clk(clk), .rst_n(tu_rst_n_u), .sess_abort(tu_sess_abort_u),
 			.st_we(tu_st_we_u), .st_idx(tu_st_idx_u), .st_wdata(tu_st_wdata_u),
 			.inv(tu_inv1_u), .busy(tu_busy),
-			.desc_bind_valid(desc_bind_valid), .desc_bind_cs(desc_bind_cs),
-			.desc_bind_kind(desc_bind_kind), .desc_bind_set(desc_bind_set),
-			.desc_bind_va(desc_bind_va), .desc_bind_size(desc_bind_size),
-			.desc_inval(desc_inval),
+			.desc_bind_valid(tu_desc_bind_valid_r), .desc_bind_cs(tu_desc_bind_cs_r),
+			.desc_bind_kind(tu_desc_bind_kind_r), .desc_bind_set(tu_desc_bind_set_r),
+			.desc_bind_va(tu_desc_bind_va_r), .desc_bind_size(tu_desc_bind_size_r),
+			.desc_inval(tu_desc_inval_r),
 			.tx_valid(tu_tx_valid), .tx_ready(tu_tx_ready), .tx_op(tu_tx_op), .tx_slot(tu_tx_slot),
 			.tx_samp_slot(tu_tx_samp_slot), .tx_vs(tu_tx_vs), .tx_cs(tu_tx_cs),
 			.tx_mask(tu_tx_mask), .tx_coord(tu_tx_coord), .tx_off(tu_tx_off), .tx_tag(tu_tx_tag),

@@ -2344,8 +2344,20 @@ module atg_tu #(
 	assign f_tr_ready = !dt_null_active && order_out_valid &&  cur_is_f32 && tr_ready;
 	assign order_out_ready = !dt_null_active && tr_fire;
 
-	assign busy = addr_busy || ta_valid || tc_valid || tr_valid || desc_busy || cache_busy || (dt_st != DT_IDLE) ||
+	/* Register busy output locally so the 12-term OR stays inside TU. */
+	wire tu_st_hit = st_we && ((st_idx[9:8] == 2'b10) ||
+		(!st_idx[9] && (st_idx[8] ? (!st_idx[7] || (st_idx[6:4] == 3'd0)) : (st_idx[7] && (|st_idx[6:4])))));
+	wire busy_d = tu_st_hit || (tx_valid && !sess_abort) ||
+		addr_busy || ta_valid || tc_valid || tr_valid || desc_busy || cache_busy || (dt_st != DT_IDLE) ||
 		!u_idle || !f_idle || order_out_valid || f_tr_valid || cache_abort_drain_r || dt_abort_drain_r;
+	reg busy_r;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
+			busy_r <= 1'b0;
+		else
+			busy_r <= busy_d;
+	end
+	assign busy = busy_r;
 
 	/* Anisotropic filtering engine */
 	wire aniso_req_ready;

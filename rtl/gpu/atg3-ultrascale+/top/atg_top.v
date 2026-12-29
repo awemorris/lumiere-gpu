@@ -1942,7 +1942,7 @@ module atg_top #(
 
 	wire vf_busy, rx_busy, tu_busy, rop_busy, su_busy, tu_dt_fault;
 	wire [63:0] tu_dt_fault_addr;
-	reg blt_busy_r, vf_busy_r, rx_busy_r, tu_busy_r, rop_busy_r, su_busy_r;
+	reg blt_busy_r, vf_busy_r, rx_busy_r, rop_busy_r, su_busy_r;
 	reg [1:0] blt_kick_hold, vf_kick_hold, rx_kick_hold, tu_st_hold, su_kick_hold;
 	wire tu_st_hit_cp = st_we && ((st_idx[9:8] == 2'b10) ||
 		(!st_idx[9] && (st_idx[8] ? (!st_idx[7] || (st_idx[6:4] == 3'd0)) : (st_idx[7] && (|st_idx[6:4])))));
@@ -1951,7 +1951,6 @@ module atg_top #(
 			blt_busy_r    <= 1'b0;
 			vf_busy_r     <= 1'b0;
 			rx_busy_r     <= 1'b0;
-			tu_busy_r     <= 1'b0;
 			rop_busy_r    <= 1'b0;
 			su_busy_r     <= 1'b0;
 			blt_kick_hold <= 2'd0;
@@ -1963,7 +1962,6 @@ module atg_top #(
 			blt_busy_r    <= blt_busy;
 			vf_busy_r     <= vf_busy;
 			rx_busy_r     <= rx_busy;
-			tu_busy_r     <= tu_busy;
 			rop_busy_r    <= rop_busy;
 			su_busy_r     <= su_busy;
 			blt_kick_hold <= {blt_kick_hold[0], blt_kick};
@@ -1976,7 +1974,7 @@ module atg_top #(
 	assign blt_busy_cp = blt_busy_r || (|blt_kick_hold);
 	assign vf_busy_cp  = vf_busy_r  || (|vf_kick_hold);
 	assign rx_busy_cp  = rx_busy_r  || (|rx_kick_hold);
-	assign tu_busy_cp  = tu_busy_r  || (|tu_st_hold);
+	assign tu_busy_cp  = tu_busy    || (|tu_st_hold);
 	assign rop_busy_cp = rop_busy_r;
 	assign su_busy_cp  = su_busy_r  || (|su_kick_hold);
 	wire su_fault;
