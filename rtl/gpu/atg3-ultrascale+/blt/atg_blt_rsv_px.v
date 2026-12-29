@@ -2043,6 +2043,8 @@ module atg_blt_rsv_px #(
 	localparam integer AON_W96 = (AON_COPIES * 32) / 128;
 	localparam integer P2L_B0  = LA_W / 5;
 	localparam integer P2L_B4  = LA_W - 4 * P2L_B0;
+	localparam integer AL_W0   = (6 * LA_W <= 162) ? 3 : ((6 * LA_W + 53) / 54);
+	localparam integer AL_W1   = (6 * LA_W <= 165) ? 5 : ((6 * LA_W + 32) / 33);
 	genvar gsl, gx;
 	generate
 		for (gsl = 0; gsl < 64; gsl = gsl + 1) begin : g_dp_sl
@@ -2275,17 +2277,17 @@ module atg_blt_rsv_px #(
 				integer gab;
 				always @(posedge clk or negedge rst_n) begin
 					if (!rst_n) begin
-						for (gab = 0; gab < 3; gab = gab + 1)
-							if ((gsl * 3 + gab) < (6 * LA_W))
-								a_line_rep[gsl*3 + gab] <= 1'b0;
+						for (gab = 0; gab < AL_W0; gab = gab + 1)
+							if ((gsl * AL_W0 + gab) < (6 * LA_W))
+								a_line_rep[gsl*AL_W0 + gab] <= 1'b0;
 					end else if (a_en_p2_sl[gsl]) begin
-						for (gab = 0; gab < 3; gab = gab + 1)
-							if ((gsl * 3 + gab) < (6 * LA_W))
-								a_line_rep[gsl*3 + gab] <= p2_line[(gsl * 3 + gab) % LA_W];
+						for (gab = 0; gab < AL_W0; gab = gab + 1)
+							if ((gsl * AL_W0 + gab) < (6 * LA_W))
+								a_line_rep[gsl*AL_W0 + gab] <= p2_line[(gsl * AL_W0 + gab) % LA_W];
 					end else if (a_en_f_sl[gsl]) begin
-						for (gab = 0; gab < 3; gab = gab + 1)
-							if ((gsl * 3 + gab) < (6 * LA_W))
-								a_line_rep[gsl*3 + gab] <= p_line[(gsl * 3 + gab) % LA_W];
+						for (gab = 0; gab < AL_W0; gab = gab + 1)
+							if ((gsl * AL_W0 + gab) < (6 * LA_W))
+								a_line_rep[gsl*AL_W0 + gab] <= p_line[(gsl * AL_W0 + gab) % LA_W];
 					end
 				end
 			end else if (gsl == 54) begin : g_aoff_lo
@@ -2601,17 +2603,17 @@ module atg_blt_rsv_px #(
 					integer gab;
 					always @(posedge clk or negedge rst_n) begin
 						if (!rst_n) begin
-							for (gab = 0; gab < 5; gab = gab + 1)
-								if ((ASI * 5 + gab) < (6 * LA_W))
-									a_line_rep[6*LA_W + ASI*5 + gab] <= 1'b0;
+							for (gab = 0; gab < AL_W1; gab = gab + 1)
+								if ((ASI * AL_W1 + gab) < (6 * LA_W))
+									a_line_rep[6*LA_W + ASI*AL_W1 + gab] <= 1'b0;
 						end else if (a_en_p2_sl[gv]) begin
-							for (gab = 0; gab < 5; gab = gab + 1)
-								if ((ASI * 5 + gab) < (6 * LA_W))
-									a_line_rep[6*LA_W + ASI*5 + gab] <= p2_line[(ASI * 5 + gab) % LA_W];
+							for (gab = 0; gab < AL_W1; gab = gab + 1)
+								if ((ASI * AL_W1 + gab) < (6 * LA_W))
+									a_line_rep[6*LA_W + ASI*AL_W1 + gab] <= p2_line[(ASI * AL_W1 + gab) % LA_W];
 						end else if (a_en_f_sl[gv]) begin
-							for (gab = 0; gab < 5; gab = gab + 1)
-								if ((ASI * 5 + gab) < (6 * LA_W))
-									a_line_rep[6*LA_W + ASI*5 + gab] <= p_line[(ASI * 5 + gab) % LA_W];
+							for (gab = 0; gab < AL_W1; gab = gab + 1)
+								if ((ASI * AL_W1 + gab) < (6 * LA_W))
+									a_line_rep[6*LA_W + ASI*AL_W1 + gab] <= p_line[(ASI * AL_W1 + gab) % LA_W];
 						end
 					end
 				end
