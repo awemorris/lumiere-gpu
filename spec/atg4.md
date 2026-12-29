@@ -240,10 +240,10 @@ Also open: whether the L2 is indexed by virtual or physical addresses, and the p
 
 | Part | State |
 | --- | --- |
-| STC (`atg_stc`): `SU` and `TU` in one complex | in the RTL (`atg3-ultrascale+`) |
+| STC (`atg_stc`): `SU` and `TU` in one complex | in the RTL (`atg4-ultrascale+`) |
 | Registers at the boundaries of `CP` and `SU` | partly in the RTL |
-| Depth and stencil cache in `ROP` (`atg_rop_dcache`) | in the RTL (`atg3-ultrascale+`) |
-| Directory `rtl/gpu/atg4-ultrascale+/` | not yet |
+| Depth and stencil cache in `ROP` (`atg_rop_dcache`) | in the RTL (`atg4-ultrascale+`) |
+| Directory `rtl/gpu/atg4-ultrascale+/` | in the RTL |
 | `PT` in the FPC; `atg_fpc` with one memory port | not yet |
 | `atg_rx_front` and `atg_rx_back` | not yet |
 | Links (1) to (4) in the form of §3 | not yet |

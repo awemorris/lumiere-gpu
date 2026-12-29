@@ -16,7 +16,7 @@ cd "$root"
 out="${OUT_DIR:-$root/build/rv32/directed}"
 mkdir -p "$out"
 
-GPU_RTL="$root/rtl/gpu/atg3-ultrascale+"
+GPU_RTL="$root/rtl/gpu/atg4-ultrascale+"
 CORE_SRC="${CORE_SRC:-$GPU_RTL/cp/atg_cpu_core.v}"
 WIN_SRC="${WIN_SRC:-$GPU_RTL/cp/atg_cpu_win.v}"
 ALU_SRC="${ALU_SRC:-$GPU_RTL/cp/atg_cpu_alu.v}"

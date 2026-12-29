@@ -131,8 +131,8 @@ proc make_fake_root {dst {cfg_vh_override ""}} {
 	file mkdir [file join $dst fw]
 }
 
-# 1. A board with GPU_RTL_DIR=rtl/gpu/atg3-ultrascale+: copies atg3 images
-lassign [run_mock atg1-pcie-dgpu-kc705 atg_kc705_top xc7k325tffg900-2 [dict create GPU_RTL_DIR rtl/gpu/atg3-ultrascale+] "" out_v3] rc out
+# 1. A board with GPU_RTL_DIR=rtl/gpu/atg4-ultrascale+: copies atg3 images
+lassign [run_mock atg1-pcie-dgpu-kc705 atg_kc705_top xc7k325tffg900-2 [dict create GPU_RTL_DIR rtl/gpu/atg4-ultrascale+] "" out_v3] rc out
 set v3_ok 1
 set v3_err ""
 if {$rc != 0} {
@@ -152,7 +152,7 @@ if {$rc != 0} {
 	}
 }
 if {$v3_ok} {
-	pass "cp-images: a board selects fw/atg3/images for atg3-ultrascale+"
+	pass "cp-images: a board selects fw/atg3/images for atg4-ultrascale+"
 } else {
 	fail "cp-images: atg3" "$v3_err\n$out"
 }
@@ -187,7 +187,7 @@ if {$rc != 0 \
 	fail "cp-images: unrecognized GPU_RTL_DIR (cwd trap)" "rc=$rc\n$out"
 }
 
-# 4. KU board (atg1-pcie-dgpu-xcku5p) defaults to rtl/gpu/atg3-ultrascale+ and fw/atg3/images
+# 4. KU board (atg1-pcie-dgpu-xcku5p) defaults to rtl/gpu/atg4-ultrascale+ and fw/atg3/images
 lassign [run_mock atg1-pcie-dgpu-xcku5p atg_xcku5p_top xcku5p-ffvb676-2-i [dict create] "" out_ku_def] rc out
 set ku_def_ok 1
 set ku_def_err ""
@@ -195,9 +195,9 @@ if {$rc != 0} {
 	set ku_def_ok 0
 	set ku_def_err "rc=$rc"
 } else {
-	if {[string first "rtl/gpu/atg3-ultrascale+" $out] < 0} {
+	if {[string first "rtl/gpu/atg4-ultrascale+" $out] < 0} {
 		set ku_def_ok 0
-		append ku_def_err "missing atg3-ultrascale+ in output; "
+		append ku_def_err "missing atg4-ultrascale+ in output; "
 	}
 	if {[string first "vivado-build: copied 6 CP firmware image(s) from [file join $root fw atg3 images] to " $out] < 0} {
 		set ku_def_ok 0
@@ -213,7 +213,7 @@ if {$rc != 0} {
 	}
 }
 if {$ku_def_ok} {
-	pass "ku-default: atg1-pcie-dgpu-xcku5p defaults to atg3-ultrascale+ and fw/atg3/images"
+	pass "ku-default: atg1-pcie-dgpu-xcku5p defaults to atg4-ultrascale+ and fw/atg3/images"
 } else {
 	fail "ku-default: atg1-pcie-dgpu-xcku5p" "$ku_def_err\n$out"
 }

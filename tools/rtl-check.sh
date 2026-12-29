@@ -60,7 +60,7 @@ if [ -n "${ATG_CONFIG_VH:-}" ]; then
 else
 	rm -f "$out/include/atg_config.vh"
 fi
-GPU_RTL_DIR=${GPU_RTL_DIR:-rtl/gpu/atg3-ultrascale+}
+GPU_RTL_DIR=${GPU_RTL_DIR:-rtl/gpu/atg4-ultrascale+}
 export GPU_RTL_DIR
 case "${GPU_RTL_DIR##*/}" in
 	*asic*) lib_default=$GPU_RTL_DIR/lib/asic ;;

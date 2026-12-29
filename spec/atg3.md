@@ -11,7 +11,7 @@ Hardware Microarchitecture Specification for Lumiere GPU ATG3
 
 ### 1.1 `atg_top` Hierarchy
 
-`atg_top` (`top/atg_top.v` in the RTL directory of each target, `rtl/gpu/atg3-asic/`, `rtl/gpu/atg3-ultrascale+/`, and `rtl/gpu/atg3-xilinx7/`) is the top-level GPU IP module. It exposes a 64-bit AXI4/AXI3 host register slave (`s_*`, low 17 address bits), a single AXI4 memory master (`m_*`, `DATA_W` = 64 or 512), optional external DC/JTAG/AMB bridges, and a level interrupt (`irq`).
+`atg_top` (`top/atg_top.v` in the RTL directory of each target: `rtl/gpu/atg3-asic/`, `rtl/gpu/atg3-xilinx7/`, and, at the tag `atg3-final`, `rtl/gpu/atg3-ultrascale+/`) is the top-level GPU IP module. It exposes a 64-bit AXI4/AXI3 host register slave (`s_*`, low 17 address bits), a single AXI4 memory master (`m_*`, `DATA_W` = 64 or 512), optional external DC/JTAG/AMB bridges, and a level interrupt (`irq`).
 
 ```
 atg_top

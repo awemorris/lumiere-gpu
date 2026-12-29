@@ -13,7 +13,7 @@ cd "$root"
 out="$root/build/rv32/dec_verify"
 mkdir -p "$out"
 
-GPU_RTL="$root/rtl/gpu/atg3-ultrascale+"
+GPU_RTL="$root/rtl/gpu/atg4-ultrascale+"
 verilator --cc --exe --build -j 2 -O2 \
 	-DSYNTH_KINTEX_ULTRASCALE \
 	-Wno-DECLFILENAME -Wno-PINCONNECTEMPTY -Wno-PINMISSING -Wno-UNUSED \

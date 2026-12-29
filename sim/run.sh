@@ -73,7 +73,7 @@ missing_header() {
 	[ -f include/atg_config.vh ] || \
 		echo 'sim: include/atg_config.vh is missing: run "make include/atg_config.vh CFG=<name>" at the top of the repository, <name> being a configuration of config/' >&2
 }
-GPU_RTL_DIR=${GPU_RTL_DIR:-rtl/gpu/atg3-ultrascale+}
+GPU_RTL_DIR=${GPU_RTL_DIR:-rtl/gpu/atg4-ultrascale+}
 case "${GPU_RTL_DIR##*/}" in
 	*asic*) lib_default=$GPU_RTL_DIR/lib/asic ;;
 	*) lib_default=$GPU_RTL_DIR/lib ;;
