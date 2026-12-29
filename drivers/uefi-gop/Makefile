@@ -104,7 +104,7 @@ $(EFI_IMAGE): $(EFI_OBJS)
 
 $(ROM_IMAGE): $(EFI_IMAGE) tools/mk_oprom.py
 	@mkdir -p $(dir $@) $(TMP_DIR)
-	ZEDBSD_DIRECT_PYTHON=1 TMPDIR=$(TMP_DIR) $(PYTHON) tools/mk_oprom.py \
+	TMPDIR=$(TMP_DIR) $(PYTHON) -B tools/mk_oprom.py \
 		--vendor $(PCI_VENDOR) \
 		--device $(PCI_DEVICE) \
 		--class $(PCI_CLASS) \
@@ -113,7 +113,7 @@ $(ROM_IMAGE): $(EFI_IMAGE) tools/mk_oprom.py
 		$(EFI_IMAGE)
 
 verify: $(EFI_IMAGE) $(ROM_IMAGE) tools/verify_oprom.py
-	ZEDBSD_DIRECT_PYTHON=1 TMPDIR=$(TMP_DIR) $(PYTHON) tools/verify_oprom.py \
+	TMPDIR=$(TMP_DIR) $(PYTHON) -B tools/verify_oprom.py \
 		--vendor $(PCI_VENDOR) \
 		--device $(PCI_DEVICE) \
 		--class $(PCI_CLASS) \
@@ -133,7 +133,7 @@ test-host: $(HOST_TEST_BIN)
 
 test-rom: $(EFI_IMAGE) $(ROM_IMAGE) tools/mk_oprom.py tools/verify_oprom.py tests/test_mk_oprom.py
 	@mkdir -p $(TMP_DIR)
-	ZEDBSD_DIRECT_PYTHON=1 TMPDIR=$(TMP_DIR) $(PYTHON) tests/test_mk_oprom.py \
+	TMPDIR=$(TMP_DIR) $(PYTHON) -B tests/test_mk_oprom.py \
 		--efi $(EFI_IMAGE) \
 		--rom $(ROM_IMAGE) \
 		--tmp-dir $(TMP_DIR)

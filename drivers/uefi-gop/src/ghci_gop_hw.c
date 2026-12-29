@@ -30,8 +30,7 @@ static EFI_STATUS validate_boot_geometry(uint32_t ghci_format, uint32_t width, u
  * Determines whether a PCIe function matches a GHCI display controller using
  * PCI configuration space alone.
  *
- * MMIO registers are not read here so unrelated devices are never disturbed
- * during UEFI driver binding discovery.
+ * Only PCI configuration space is read; MMIO registers are not accessed.
  */
 EFI_STATUS
 ghci_gop_pci_match(

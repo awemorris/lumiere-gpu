@@ -106,8 +106,7 @@ static EFI_COMPONENT_NAME2_PROTOCOL ghci_gop_component_name2 = {
 
 /*
  * UTF-16 driver, controller, and Display 0 output names returned by
- * Component Name 2.  Stored as explicit CHAR16 arrays so wchar_t width
- * differences across toolchains cannot alter their encoding.
+ * Component Name 2.
  */
 static CHAR16 ghci_gop_driver_name_str[] = {
 	'L', 'u', 'm', 'i', 'e', 'r', 'e', ' ',
@@ -292,7 +291,7 @@ ghci_gop_supported(
 	/* Checks PCI vendor, device, class, or GHCI capability without MMIO access. */
 	status = ghci_gop_pci_match(pci_io);
 
-	/* Closes PCI I/O immediately because Supported() must leave no state behind. */
+	/* Closes PCI I/O before returning from Supported(). */
 	(void)ghci_gop_boot_services->CloseProtocol(controller,
 						    &ghci_efi_pci_io_protocol_guid,
 						    self->DriverBindingHandle,
@@ -397,7 +396,7 @@ ghci_gop_start(
 		goto fail;
 	}
 
-	/* Enables memory decode only; Bus Master is never enabled because GOP does no DMA. */
+	/* Enables PCI memory space decoding without enabling Bus Master. */
 	status = pci_io->Attributes(pci_io,
 				    EfiPciIoAttributeOperationEnable,
 				    EFI_PCI_IO_ATTRIBUTE_MEMORY,
@@ -765,7 +764,7 @@ build_child_device_path(
 	for (index = 0U; index < prefix_bytes; index++)
 		buffer[index] = cursor[index];
 
-	/* Appends the ACPI _ADR node byte-by-byte so arbitrary parent lengths remain aligned-safe. */
+	/* Appends the 8-byte ACPI _ADR node for Display 0. */
 	node = buffer + prefix_bytes;
 	node[0] = EFI_DP_TYPE_ACPI;
 	node[1] = EFI_DP_SUBTYPE_ACPI_ADR;

@@ -93,8 +93,7 @@ struct ghci_gop_boot_info {
  * Per-output state published on the child handle created for Display 0.
  *
  * Lives from Start() child creation until Stop() destroys the child handle.
- * The shadow buffer holds the current framebuffer image in system memory so
- * Blt reads and VideoToVideo copies never read across PCIe.
+ * The shadow buffer holds a system-memory copy of the active framebuffer.
  */
 struct ghci_gop_child {
 	EFI_GRAPHICS_OUTPUT_PROTOCOL gop;

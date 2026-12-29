@@ -57,7 +57,7 @@ ghci_gop_init_protocol(
 	child->gop.Blt = ghci_gop_blt;
 	child->gop.Mode = &child->mode;
 
-	/* Publishes empty EDID protocols because no I2C EDID read is performed. */
+	/* Initializes zero-length EDID Discovered and Active protocol structures. */
 	child->edid_discovered.SizeOfEdid = 0U;
 	child->edid_discovered.Edid = NULL;
 	child->edid_active.SizeOfEdid = 0U;

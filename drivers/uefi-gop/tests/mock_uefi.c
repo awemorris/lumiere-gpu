@@ -855,7 +855,7 @@ mock_pci_cfg_read(
 	return EFI_SUCCESS;
 }
 
-/* Rejects PCI configuration writes because the GOP driver only reads config space. */
+/* Rejects PCI configuration writes in the host mock. */
 static EFI_STATUS EFIAPI
 mock_pci_cfg_write(
 	EFI_PCI_IO_PROTOCOL *self,
