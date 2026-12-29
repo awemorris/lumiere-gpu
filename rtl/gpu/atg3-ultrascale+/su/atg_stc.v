@@ -267,6 +267,16 @@ module atg_stc #(
 	wire su_tr_valid, su_tr_ready, su_tr_last;
 	wire [15:0] su_tr_tag;
 	wire [511:0] su_tr_data;
+	wire su_scrub_busy_u;
+	/* Register scrub_busy output with su_scrub_u ORed for zero-gap rise. */
+	reg su_scrub_busy_r;
+	always @(posedge clk or negedge su_rst_n_u) begin
+		if (!su_rst_n_u)
+			su_scrub_busy_r <= 1'b0;
+		else
+			su_scrub_busy_r <= su_scrub_busy_u || su_scrub_u;
+	end
+	assign su_scrub_busy = su_scrub_busy_r;
 
 	atg_su #(
 		.NPHYS(NPHYS), .NWARPS(NWARPS), .WARP_W(WARP_W), .GRP_W(GRP_W),
@@ -334,7 +344,7 @@ module atg_stc #(
 		.at_addr(at_addr), .at_a(at_a), .at_b(at_b),
 		.at_rsp_valid(at_rsp_valid), .at_old(at_old), .at_error(at_error),
 		.busy(su_busy), .fault(su_fault),
-		.scrub(su_scrub_u), .scrub_busy(su_scrub_busy),
+		.scrub(su_scrub_u), .scrub_busy(su_scrub_busy_u),
 		.fault_kind(su_fault_kind), .fault_addr(su_fault_addr),
 		.fault_stage(su_fault_stage), .fault_wr(su_fault_wr),
 		.fsm(su_fsm)

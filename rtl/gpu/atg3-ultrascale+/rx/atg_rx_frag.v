@@ -1280,6 +1280,7 @@ module atg_rx_frag #(
 	(* extract_reset = "no" *) reg [31:0] r_fl_data;
 
 	reg fl_req_r;
+	reg fl_gnt_r;
 	reg r_fl_go;
 	(* extract_reset = "no" *) reg [15:0] r_sq_seq;
 	(* extract_reset = "no" *) reg r_front;
@@ -1343,7 +1344,7 @@ module atg_rx_frag #(
 			w_cnt_m1 <= head_cnt_m1;
 		end
 
-		if ((ws == WS_ALLOC) && fl_gnt) begin
+		if ((ws == WS_ALLOC) && fl_gnt_r) begin
 			cur_xc[0]   <= r_xc[0];
 			cur_xc[1]   <= r_xc[1];
 			cur_yc[0]   <= r_yc[0];
@@ -1385,6 +1386,7 @@ module atg_rx_frag #(
 			ws <= WS_IDLE;
 			res_ret_ptr <= 4'd0;
 			fl_req_r <= 1'b0;
+			fl_gnt_r <= 1'b0;
 			r_fl_go <= 1'b0;
 			go_seq_done <= 1'b0;
 			r_fl_we <= 1'b0;
@@ -1411,6 +1413,7 @@ module atg_rx_frag #(
 			ws <= WS_IDLE;
 			res_ret_ptr <= 4'd0;
 			fl_req_r <= 1'b0;
+			fl_gnt_r <= 1'b0;
 			r_fl_go <= 1'b0;
 			go_seq_done <= 1'b0;
 			r_fl_we <= 1'b0;
@@ -1428,6 +1431,7 @@ module atg_rx_frag #(
 			wr_gen_done <= 1'b0;
 		end else begin
 			r_rv_q <= {r_rv_q[1:0], r_pt_rd};
+			fl_gnt_r <= fl_gnt;
 			r_fl_pw_we <= pw_we_nxt;
 			r_pt_rd <= 1'b0;
 			r_nreg_m1_cent <= cent;
@@ -1444,7 +1448,7 @@ module atg_rx_frag #(
 			end
 
 			WS_ALLOC: begin
-				if (fl_gnt) begin
+				if (fl_gnt_r) begin
 					fl_req_r <= 1'b0;
 					cv <= 2'd0;
 					cw <= 7'd0;
