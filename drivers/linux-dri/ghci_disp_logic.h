@@ -1207,7 +1207,110 @@ static inline void ghci_out_resolve(struct ghci_out *o,
 				    enum ghci_why why, uint64_t now,
 				    struct ghci_act *act)
 {
-	(void)o; (void)slot; (void)state; (void)why; (void)now; (void)act;
+	bool settle_flips;
+	bool read_hw;
+	bool new_base;
+	bool was_vbl;
+	int pl;
+
+	if (why == GHCI_WHY_LOOK || state == NULL)
+		return;
+
+	settle_flips = (why == GHCI_WHY_PROBE || why == GHCI_WHY_HEAL ||
+			why == GHCI_WHY_RESTORE);
+	read_hw = (why == GHCI_WHY_HEAL || why == GHCI_WHY_RESTORE);
+	new_base = (why == GHCI_WHY_HEAL || why == GHCI_WHY_BASE);
+
+	/* Settles any in-flight flips that were already out when this query was issued. */
+	if (settle_flips && slot != NULL) {
+		for (pl = 0; pl < GHCI_PL_NUM; pl++) {
+			struct ghci_pl *p;
+			uint32_t last_cookie;
+
+			p = &o->pl[pl];
+			if (p->st == GHCI_PL_IDLE)
+				continue;
+			if (slot->pl_cookie[pl] != p->cookie)
+				continue;
+
+			last_cookie = (pl == GHCI_PL_PRIM) ?
+				      state->last_flip_cookie_primary :
+				      state->last_flip_cookie_cursor;
+
+			if (p->epoch == slot->epoch) {
+				if (last_cookie == p->cookie) {
+					ghci_pl_take(o, pl, state->frame_count,
+						     state->snapshot_timestamp,
+						     act);
+				} else if (last_cookie ==
+					   (p->cookie | GHCI_REC_CANCELLED)) {
+					ghci_pl_refuse(o, pl, act);
+				} else {
+					ghci_out_mark(o, GHCI_MARK_WEDGE, 0u,
+						      now, act);
+				}
+			} else {
+				if (last_cookie == p->cookie) {
+					ghci_pl_take(o, pl, state->frame_count,
+						     state->snapshot_timestamp,
+						     act);
+				} else {
+					ghci_pl_lost(o, pl, act);
+				}
+			}
+		}
+	}
+
+	/* Updates hardware power/memory state from the snapshot. */
+	if (read_hw && !o->wedged) {
+		if ((state->state_flags & GHCI_DISP_STATE_ENABLE) != 0u) {
+			o->hw = GHCI_HW_ON;
+		} else if ((state->state_flags &
+			    (GHCI_DISP_STATE_HAS_IMAGE |
+			     GHCI_DISP_STATE_HAS_CURSOR_IMAGE)) != 0u) {
+			o->hw = GHCI_HW_HELD;
+		} else {
+			ghci_out_mark(o, GHCI_MARK_CLEAR_OK, 0u, now, act);
+		}
+	}
+
+	/* Finishes a PROBE query, checking vblank progress and remaining late flips. */
+	if (why == GHCI_WHY_PROBE) {
+		was_vbl = o->probe_vbl;
+		o->probe = GHCI_PROBE_NONE;
+		o->probe_vbl = false;
+		o->probe_deadline = 0u;
+
+		if (was_vbl && !o->wedged) {
+			int32_t diff;
+
+			diff = (int32_t)(state->frame_count - o->vbl_frame);
+			if (diff >= 2) {
+				o->ring_bad = true;
+				o->heal_at = now;
+			} else {
+				ghci_out_mark(o, GHCI_MARK_WEDGE, 0u, now, act);
+			}
+		}
+
+		if (!o->wedged &&
+		    (o->pl[GHCI_PL_PRIM].st == GHCI_PL_PROBE ||
+		     o->pl[GHCI_PL_CURS].st == GHCI_PL_PROBE))
+			ghci_ask_probe(o, now, false, act);
+	}
+
+	/* Resets the VSYNC frame baseline so the next VSYNC counts as +1. */
+	if (new_base) {
+		o->vbl_frame = state->frame_count;
+		o->vbl_ts = state->snapshot_timestamp;
+		o->vbl_valid = false;
+		o->vbl_deadline = 0u;
+	}
+
+	ghci_ev_check(o, act);
+
+	if (ghci_out_has_work(o))
+		act->flags |= GHCI_ACT_KICK;
 }
 
 /*
@@ -1379,8 +1482,24 @@ static inline enum ghci_goal ghci_out_goal(const struct ghci_out *o,
 					   const GhciDisplayModeDesc *active,
 					   bool owner)
 {
-	(void)o; (void)active; (void)owner;
-	return GHCI_GOAL_NONE;	/* not implemented */
+	if (o->life != GHCI_LIFE_RUN || o->wedged ||
+	    (!owner && o->programming) || !o->taken_over)
+		return GHCI_GOAL_NONE;
+
+	if (!o->want.on && o->hw != GHCI_HW_CLEAR)
+		return GHCI_GOAL_DARKEN;
+
+	if (!o->want.on)
+		return GHCI_GOAL_NONE;
+
+	if (o->hw == GHCI_HW_ON && active != NULL &&
+	    ghci_mode_same(active, &o->want.mode))
+		return GHCI_GOAL_PUSH;
+
+	if (o->want.need_scdc)
+		return GHCI_GOAL_LINK_BAD;
+
+	return GHCI_GOAL_LIGHT;
 }
 
 /* DRM starts or stops to wait for vblanks: writes vbl_on. */
@@ -1457,8 +1576,16 @@ static inline void ghci_out_prog_end(struct ghci_out *o,
 static inline enum ghci_res ghci_slot_may_issue(const struct ghci_slot *slot,
 						const struct ghci_out *o)
 {
-	(void)slot; (void)o;
-	return GHCI_RES_GONE;	/* not implemented */
+	if (o->life != GHCI_LIFE_RUN || o->wedged)
+		return GHCI_RES_GONE;
+
+	if (slot->st != GHCI_SLOT_FREE)
+		return GHCI_RES_WAIT;
+
+	if (o->in_reset && !slot->restore)
+		return GHCI_RES_WAIT;
+
+	return GHCI_RES_OK;
 }
 
 /*
@@ -1471,8 +1598,29 @@ static inline void ghci_slot_issue(struct ghci_slot *slot, uint8_t op,
 				   uint64_t val, uint64_t fence, uint64_t epoch,
 				   bool async, struct ghci_out *o)
 {
-	(void)slot; (void)op; (void)val; (void)fence; (void)epoch; (void)async;
-	(void)o;
+	int pl;
+
+	slot->st = GHCI_SLOT_BUSY;
+	slot->op = op;
+	slot->async = async;
+	slot->val = val;
+	slot->fence = fence;
+	slot->epoch = epoch;
+	slot->deadline = 0u;
+	slot->word = 0u;
+	slot->res = GHCI_RES_WAIT;
+
+	for (pl = 0; pl < GHCI_PL_NUM; pl++) {
+		if (o->pl[pl].st != GHCI_PL_IDLE)
+			slot->pl_cookie[pl] = o->pl[pl].cookie;
+		else
+			slot->pl_cookie[pl] = 0u;
+	}
+
+	if (async) {
+		o->probe = GHCI_PROBE_SENT;
+		o->probe_deadline = 0u;
+	}
 }
 
 /*
@@ -1483,7 +1631,31 @@ static inline void ghci_slot_issue(struct ghci_slot *slot, uint8_t op,
 static inline void ghci_slot_undo(struct ghci_slot *slot, struct ghci_out *o,
 				  uint64_t now)
 {
-	(void)slot; (void)o; (void)now;
+	bool was_async;
+
+	was_async = slot->async;
+	slot->st = GHCI_SLOT_FREE;
+	slot->async = false;
+	slot->deadline = 0u;
+	slot->res = GHCI_RES_WAIT;
+
+	if (was_async && o->probe == GHCI_PROBE_SENT) {
+		o->probe = GHCI_PROBE_WANTED;
+		o->probe_deadline = now + GHCI_T_PROBE;
+	}
+}
+
+/* Checks whether a completion word belongs to slot. */
+static inline bool ghci_slot_word_matches(const struct ghci_slot *slot,
+					  uint64_t word)
+{
+	if (slot->op == GHCI_CMD_DISP_EVENT_SETUP)
+		return word != 0u;
+
+	if (slot->val == 0u)
+		return false;
+
+	return (word & GHCI_DISP_COMP_VAL_MASK) == slot->val;
 }
 
 /*
@@ -1504,8 +1676,85 @@ static inline enum ghci_res ghci_slot_step(struct ghci_slot *slot,
 					   const struct ghci_out *o,
 					   struct ghci_act *act)
 {
-	(void)slot; (void)word; (void)in; (void)o; (void)act;
-	return GHCI_RES_WAIT;	/* not implemented */
+	int idx;
+	bool matched;
+
+	idx = slot->restore ? 0 : 1;
+
+	if (slot->st == GHCI_SLOT_FREE || slot->st == GHCI_SLOT_DONE)
+		return GHCI_RES_WAIT;
+
+	matched = ghci_slot_word_matches(slot, word);
+
+	if (slot->st == GHCI_SLOT_TIMEDOUT) {
+		if (matched) {
+			slot->word = word;
+			slot->st = GHCI_SLOT_FREE;
+			slot->async = false;
+			slot->deadline = 0u;
+			ghci_rel_add(&act->rel_ctrl[idx], slot->epoch);
+		}
+		return GHCI_RES_WAIT;
+	}
+
+	/* BUSY: inspect completion word first. */
+	if (matched) {
+		slot->word = word;
+		slot->deadline = 0u;
+		slot->st = GHCI_SLOT_DONE;
+		ghci_rel_add(&act->rel_ctrl[idx], slot->epoch);
+
+		if ((word & GHCI_DISP_COMP_CANCEL_BIT) != 0u) {
+			slot->res = GHCI_RES_CANCELLED;
+		} else if (slot->op == GHCI_CMD_DISP_EVENT_SETUP) {
+			slot->res = GHCI_RES_OK;
+		} else {
+			uint32_t status;
+
+			status = (uint32_t)((word >> GHCI_DISP_COMP_STATUS_SHIFT) &
+					    GHCI_DISP_COMP_STATUS_MASK);
+			if (status == 0u)
+				slot->res = GHCI_RES_OK;
+			else
+				slot->res = GHCI_RES_BADSTATE;
+		}
+
+		act->flags |= GHCI_ACT_WAKE;
+		return slot->res;
+	}
+
+	/* An async slot on a given-up display has no waiter to abandon it. */
+	if (slot->async && (o->wedged || o->life != GHCI_LIFE_RUN)) {
+		slot->st = GHCI_SLOT_TIMEDOUT;
+		slot->deadline = 0u;
+		return GHCI_RES_GONE;
+	}
+
+	/* Non-restore slot is cancelled once a restore settles past its epoch. */
+	if (!slot->restore && !o->wedged && o->settled_epoch > slot->epoch) {
+		slot->st = GHCI_SLOT_DONE;
+		slot->res = GHCI_RES_CANCELLED;
+		slot->deadline = 0u;
+		ghci_rel_add(&act->rel_ctrl[idx], slot->epoch);
+		act->flags |= GHCI_ACT_WAKE;
+		return GHCI_RES_CANCELLED;
+	}
+
+	/* Evaluates decode fence and post-decode completion deadline. */
+	if (ghci_out_trust(o, slot->epoch, in->faulted)) {
+		if (slot->deadline == 0u) {
+			if ((int64_t)(in->fence - slot->fence) >= 0)
+				slot->deadline = in->now + GHCI_T_CTRL;
+		} else if (in->now >= slot->deadline) {
+			slot->st = GHCI_SLOT_TIMEDOUT;
+			slot->deadline = 0u;
+			slot->res = GHCI_RES_TIMEOUT;
+			act->flags |= GHCI_ACT_WAKE;
+			return GHCI_RES_TIMEOUT;
+		}
+	}
+
+	return GHCI_RES_WAIT;
 }
 
 /*
@@ -1514,8 +1763,16 @@ static inline enum ghci_res ghci_slot_step(struct ghci_slot *slot,
  */
 static inline enum ghci_res ghci_slot_take(struct ghci_slot *slot)
 {
-	(void)slot;
-	return GHCI_RES_WAIT;	/* not implemented */
+	enum ghci_res res;
+
+	if (slot->st != GHCI_SLOT_DONE)
+		return GHCI_RES_WAIT;
+
+	res = slot->res;
+	slot->st = GHCI_SLOT_FREE;
+	slot->async = false;
+	slot->deadline = 0u;
+	return res;
 }
 
 /*
@@ -1530,13 +1787,36 @@ static inline void ghci_out_probe_done(struct ghci_out *o,
 				       const GhciDisplayState *state,
 				       uint64_t now, struct ghci_act *act)
 {
-	(void)o; (void)slot; (void)res; (void)state; (void)now; (void)act;
+	if (o->probe != GHCI_PROBE_SENT)
+		return;
+
+	if (res == GHCI_RES_OK) {
+		ghci_out_resolve(o, slot, state, GHCI_WHY_PROBE, now, act);
+		return;
+	}
+
+	if (res == GHCI_RES_CANCELLED) {
+		o->probe = GHCI_PROBE_WANTED;
+		o->probe_deadline = now + GHCI_T_PROBE;
+		return;
+	}
+
+	o->probe = GHCI_PROBE_NONE;
+	o->probe_vbl = false;
+	o->probe_deadline = 0u;
 }
 
 /* A waiter leaves without a result: BUSY becomes TIMEDOUT, DONE becomes FREE. */
 static inline void ghci_slot_abandon(struct ghci_slot *slot)
 {
-	(void)slot;
+	if (slot->st == GHCI_SLOT_BUSY) {
+		slot->st = GHCI_SLOT_TIMEDOUT;
+		slot->deadline = 0u;
+	} else if (slot->st == GHCI_SLOT_DONE) {
+		slot->st = GHCI_SLOT_FREE;
+		slot->async = false;
+		slot->deadline = 0u;
+	}
 }
 
 /*
@@ -1549,7 +1829,62 @@ static inline void ghci_slot_abandon(struct ghci_slot *slot)
 static inline void ghci_slot_release_older(struct ghci_slot *other,
 					   const struct ghci_slot *done)
 {
-	(void)other; (void)done;
+	if (done->word == 0u || (done->word & GHCI_DISP_COMP_CANCEL_BIT) != 0u)
+		return;
+
+	if (done->epoch <= other->epoch)
+		return;
+
+	if (other->st == GHCI_SLOT_BUSY) {
+		other->st = GHCI_SLOT_DONE;
+		other->res = GHCI_RES_CANCELLED;
+		other->deadline = 0u;
+	} else if (other->st == GHCI_SLOT_TIMEDOUT) {
+		other->st = GHCI_SLOT_FREE;
+		other->async = false;
+		other->deadline = 0u;
+	}
+}
+
+/* Enters S2 (FLIPS) after setting hw to HELD and snapshotting wanted generations. */
+static inline enum ghci_seq_cmd ghci_seq_enter_flips(struct ghci_seq *seq,
+						     struct ghci_out *o)
+{
+	o->hw = GHCI_HW_HELD;
+	seq->gen[GHCI_PL_PRIM] = o->pl[GHCI_PL_PRIM].want_gen;
+	seq->gen[GHCI_PL_CURS] = o->pl[GHCI_PL_CURS].want_gen;
+	seq->at = GHCI_SEQ_FLIPS;
+	return GHCI_SEQ_FLIPS;
+}
+
+/* Ends the sequence in FAIL, marking the display dark and scheduling heal if needed. */
+static inline enum ghci_seq_cmd ghci_seq_fail(struct ghci_seq *seq,
+					      struct ghci_out *o, uint64_t now,
+					      struct ghci_act *act,
+					      bool mode_or_img)
+{
+	seq->at = GHCI_SEQ_FAIL;
+	ghci_out_mark(o, GHCI_MARK_DARK, 0u, now, act);
+
+	if (!mode_or_img && !seq->gone && o->life == GHCI_LIFE_RUN && !o->wedged)
+		o->heal_at = now + GHCI_T_HEAL_LONG;
+
+	return GHCI_SEQ_FAIL;
+}
+
+/* Schedules a sequence retry or fails when retry budget is exhausted or in_restore. */
+static inline enum ghci_seq_cmd ghci_seq_retry(struct ghci_seq *seq,
+					       struct ghci_out *o, uint64_t now,
+					       struct ghci_act *act,
+					       bool wait_settle)
+{
+	seq->tries++;
+	if (seq->in_restore || seq->tries > GHCI_SEQ_TRIES)
+		return ghci_seq_fail(seq, o, now, act, false);
+
+	seq->wait_settle = wait_settle;
+	seq->at = GHCI_SEQ_RETRY;
+	return GHCI_SEQ_RETRY;
 }
 
 /*
@@ -1560,8 +1895,35 @@ static inline void ghci_slot_release_older(struct ghci_slot *other,
 static inline enum ghci_seq_cmd ghci_seq_start(struct ghci_seq *seq,
 					       struct ghci_out *o)
 {
-	(void)seq; (void)o;
-	return GHCI_SEQ_FAIL;	/* not implemented */
+	o->refused = false;
+	seq->failing = false;
+	seq->bad_mode = false;
+	seq->gone = false;
+	seq->wait_settle = false;
+
+	if (o->life != GHCI_LIFE_RUN || o->wedged) {
+		seq->gone = true;
+		seq->at = GHCI_SEQ_FAIL;
+		return GHCI_SEQ_FAIL;
+	}
+
+	seq->epoch = o->settled_epoch;
+
+	if (seq->kind == GHCI_SEQ_DARKEN) {
+		if (o->hw == GHCI_HW_CLEAR) {
+			o->dark = false;
+			seq->at = GHCI_SEQ_DONE;
+			return GHCI_SEQ_DONE;
+		}
+		seq->at = GHCI_SEQ_CLEAR;
+		return GHCI_SEQ_CLEAR;
+	}
+
+	if (o->hw == GHCI_HW_CLEAR)
+		return ghci_seq_enter_flips(seq, o);
+
+	seq->at = GHCI_SEQ_CLEAR;
+	return GHCI_SEQ_CLEAR;
 }
 
 /*
@@ -1573,8 +1935,30 @@ static inline enum ghci_seq_cmd ghci_seq_start(struct ghci_seq *seq,
 static inline enum ghci_res ghci_seq_flips(const struct ghci_seq *seq,
 					   const struct ghci_out *o)
 {
-	(void)seq; (void)o;
-	return GHCI_RES_WAIT;	/* not implemented */
+	int pl;
+
+	if (o->life != GHCI_LIFE_RUN || o->wedged)
+		return GHCI_RES_GONE;
+
+	if (!seq->in_restore && (o->in_reset || o->settled_epoch != seq->epoch))
+		return GHCI_RES_CANCELLED;
+
+	if (o->refused)
+		return GHCI_RES_REFUSED;
+
+	/* Verifies each plane is idle and has shown at least its S2-entry generation. */
+	for (pl = 0; pl < GHCI_PL_NUM; pl++) {
+		if (o->pl[pl].st != GHCI_PL_IDLE)
+			return GHCI_RES_WAIT;
+		if (o->want.img[pl].ref != NULL &&
+		    (int32_t)(o->pl[pl].done_gen - seq->gen[pl]) < 0)
+			return GHCI_RES_WAIT;
+	}
+
+	if (o->has_cursor && !o->pos_sent)
+		return GHCI_RES_WAIT;
+
+	return GHCI_RES_OK;
 }
 
 /*
@@ -1594,8 +1978,110 @@ static inline enum ghci_seq_cmd ghci_seq_step(struct ghci_seq *seq,
 					      struct ghci_out *o, uint64_t now,
 					      struct ghci_act *act)
 {
-	(void)seq; (void)res; (void)o; (void)now; (void)act;
-	return GHCI_SEQ_FAIL;	/* not implemented */
+	if (res == GHCI_RES_GONE || o->life != GHCI_LIFE_RUN || o->wedged) {
+		seq->gone = true;
+		seq->at = GHCI_SEQ_FAIL;
+		return GHCI_SEQ_FAIL;
+	}
+
+	if (res == GHCI_RES_TIMEOUT) {
+		ghci_out_mark(o, GHCI_MARK_WEDGE, 0u, now, act);
+		seq->gone = true;
+		seq->at = GHCI_SEQ_FAIL;
+		return GHCI_SEQ_FAIL;
+	}
+
+	if (!seq->in_restore && (o->in_reset || o->settled_epoch != seq->epoch))
+		res = GHCI_RES_CANCELLED;
+
+	if (res == GHCI_RES_CANCELLED)
+		return ghci_seq_retry(seq, o, now, act, true);
+
+	/* Advances the sequence state machine according to the current step. */
+	switch (seq->at) {
+	case GHCI_SEQ_CLEAR:
+		if (res != GHCI_RES_OK)
+			return ghci_seq_fail(seq, o, now, act, false);
+
+		ghci_out_mark(o, GHCI_MARK_CLEAR_OK, 0u, now, act);
+
+		if (seq->kind == GHCI_SEQ_DARKEN) {
+			if (o->dark) {
+				o->dark = false;
+				act->flags |= GHCI_ACT_DARK_OFF;
+			}
+			seq->at = GHCI_SEQ_DONE;
+			return GHCI_SEQ_DONE;
+		}
+
+		if (seq->failing)
+			return ghci_seq_fail(seq, o, now, act, true);
+
+		return ghci_seq_enter_flips(seq, o);
+
+	case GHCI_SEQ_FLIPS:
+		if (res == GHCI_RES_OK) {
+			seq->at = GHCI_SEQ_MODE;
+			return GHCI_SEQ_MODE;
+		}
+		if (res == GHCI_RES_REFUSED) {
+			o->refused = false;
+			seq->failing = true;
+			seq->at = GHCI_SEQ_CLEAR;
+			return GHCI_SEQ_CLEAR;
+		}
+		return ghci_seq_fail(seq, o, now, act, false);
+
+	case GHCI_SEQ_MODE:
+		if (res == GHCI_RES_OK) {
+			if (seq->nested) {
+				o->hw = GHCI_HW_ON;
+				seq->at = GHCI_SEQ_ON;
+				return GHCI_SEQ_ON;
+			}
+			seq->at = GHCI_SEQ_YIELD;
+			return GHCI_SEQ_YIELD;
+		}
+		if (res == GHCI_RES_REJECTED) {
+			seq->failing = true;
+			seq->bad_mode = true;
+			seq->at = GHCI_SEQ_CLEAR;
+			return GHCI_SEQ_CLEAR;
+		}
+		if (res == GHCI_RES_BADSTATE) {
+			o->hw = GHCI_HW_ON;
+			return ghci_seq_retry(seq, o, now, act, false);
+		}
+		return ghci_seq_fail(seq, o, now, act, false);
+
+	case GHCI_SEQ_YIELD:
+		if (res == GHCI_RES_OK) {
+			o->hw = GHCI_HW_ON;
+			seq->at = GHCI_SEQ_ON;
+			return GHCI_SEQ_ON;
+		}
+		return ghci_seq_fail(seq, o, now, act, false);
+
+	case GHCI_SEQ_ON:
+		if (res == GHCI_RES_OK) {
+			ghci_out_mark(o, GHCI_MARK_ON_OK, 0u, now, act);
+			seq->at = GHCI_SEQ_QUERY;
+			return GHCI_SEQ_QUERY;
+		}
+		if (res == GHCI_RES_BADSTATE)
+			return ghci_seq_retry(seq, o, now, act, false);
+		return ghci_seq_fail(seq, o, now, act, false);
+
+	case GHCI_SEQ_QUERY:
+		if (res == GHCI_RES_OK) {
+			seq->at = GHCI_SEQ_DONE;
+			return GHCI_SEQ_DONE;
+		}
+		return ghci_seq_fail(seq, o, now, act, false);
+
+	default:
+		return seq->at;
+	}
 }
 
 /*
@@ -1606,8 +2092,27 @@ static inline enum ghci_seq_cmd ghci_seq_step(struct ghci_seq *seq,
 static inline bool ghci_seq_may_retry(const struct ghci_seq *seq,
 				      const struct ghci_out *o)
 {
-	(void)seq; (void)o;
-	return true;	/* not implemented */
+	if (o->life != GHCI_LIFE_RUN || o->wedged)
+		return true;
+
+	if (o->in_reset)
+		return false;
+
+	if (seq->wait_settle && o->settled_epoch <= seq->epoch)
+		return false;
+
+	return true;
+}
+
+/* Returns the earlier of two non-zero deadlines, treating 0 as unset. */
+static inline uint64_t ghci_min_deadline(uint64_t best, uint64_t cand)
+{
+	if (cand == 0u)
+		return best;
+	if (best == 0u || cand < best)
+		return cand;
+
+	return best;
 }
 
 /*
@@ -1618,8 +2123,46 @@ static inline uint64_t ghci_out_deadline(const struct ghci_out *o,
 					 const struct ghci_slot *slots,
 					 uint32_t num_slots)
 {
-	(void)o; (void)slots; (void)num_slots;
-	return 0;	/* not implemented */
+	uint64_t best;
+	bool slots_free;
+	uint32_t i;
+	int pl;
+
+	best = 0u;
+
+	if (!o->wedged) {
+		for (pl = 0; pl < GHCI_PL_NUM; pl++) {
+			if (o->pl[pl].st == GHCI_PL_DECODED &&
+			    ghci_out_current(o, o->pl[pl].epoch))
+				best = ghci_min_deadline(best, o->pl[pl].deadline);
+		}
+
+		if (ghci_vbl_watch_needed(o))
+			best = ghci_min_deadline(best, o->vbl_deadline);
+
+		if (o->probe == GHCI_PROBE_WANTED && o->life == GHCI_LIFE_RUN)
+			best = ghci_min_deadline(best, o->probe_deadline);
+
+		if (o->life == GHCI_LIFE_RUN)
+			best = ghci_min_deadline(best, o->room_deadline);
+	}
+
+	slots_free = true;
+	if (slots != NULL) {
+		for (i = 0u; i < num_slots; i++) {
+			if (slots[i].st != GHCI_SLOT_FREE)
+				slots_free = false;
+			if (slots[i].st == GHCI_SLOT_BUSY && !o->wedged &&
+			    ghci_out_current(o, slots[i].epoch))
+				best = ghci_min_deadline(best, slots[i].deadline);
+		}
+	}
+
+	if (o->heal_at != 0u && slots_free && o->life == GHCI_LIFE_RUN &&
+	    !o->programming && !o->in_reset)
+		best = ghci_min_deadline(best, o->heal_at);
+
+	return best;
 }
 
 #endif /* GHCI_DISP_LOGIC_H */
