@@ -1264,7 +1264,7 @@ module atg_tu #(
 					if (dt_img_type == 3'd2) begin
 						/* 3D image: validate level-0 slice_pitch_bytes and compute plane_l * depth_l */
 						if ((dt_mip_idx == 4'd0) && (dt_tex_raw[191:160] != 32'd0) &&
-						    ((dt_tex_raw[165:160] != 6'd0) || ({16'd0, dt_tex_raw[191:160]} < dt_mip_acc_next_r))) begin
+						    ((dt_tex_raw[165:160] != 6'd0) || ({16'd0, dt_tex_raw[191:160]} != dt_mip_acc_next_r))) begin
 							dt_fault <= 1'b1;
 							dt_fault_addr <= dt_cur_byte_addr;
 							dt_tex_vld[dt_tex_ent] <= 1'b0;

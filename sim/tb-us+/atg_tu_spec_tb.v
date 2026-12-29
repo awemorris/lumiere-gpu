@@ -475,6 +475,27 @@ module atg_tu_spec_tb;
 		end
 	endtask
 
+	/* The slice pitch of a 3D image is 0 or the computed bytes of a level 0
+	 * slice (64 here). */
+	task case_3d_slice_pitch;
+		reg [255:0] d;
+		begin
+			start_case(1);
+			d = mk_tex(8'h20, 16'd2, 16'd2, 16'd2, 8'd2, 16'd0, SWZ_ID);
+			d[191:160] = 32'd64;
+			set_tex(0, d);
+			d[191:160] = 32'd128;
+			set_tex(1, d);
+			set_samp(0, mk_samp(1'b0, WRAP_CLAMP, WRAP_CLAMP, 1'b0, 8'd0, 8'd0, 8'd0));
+			send(8'h00, 16'd0, 16'd0, quad(32'h3E800000, 32'h3E800000, F_0, F_0, 32'h3F400000), 16'd1);
+			drain;
+			expect_fault("3d slice pitch equal", 0, 64'd0);
+			send(8'h00, 16'd1, 16'd0, quad(32'h3E800000, 32'h3E800000, F_0, F_0, 32'h3F400000), 16'd2);
+			drain;
+			expect_fault("3d slice pitch larger", 1, 64'h1020);
+		end
+	endtask
+
 	initial begin
 		case_border_index;
 		case_1d_ignores_v;
@@ -484,6 +505,7 @@ module atg_tu_spec_tb;
 		case_bc1_rgb_alpha;
 		case_gather_border_missing;
 		case_cube_array;
+		case_3d_slice_pitch;
 		if (errs == 0)
 			$display("PASS atg_tu_spec");
 		$finish;
