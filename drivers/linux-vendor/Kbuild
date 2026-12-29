@@ -106,7 +106,9 @@ ikvf-y := \
 ikvf_ghci-y := \
 	$(ZED_GHCI) \
 	ghci/bridge.o \
-	ghci/glue.o
+	ghci/glue.o \
+	ghci/platform.o \
+	ghci/pci.o
 
 $(foreach o,$(ZED_CORE) $(ZED_GHCI) ghci/bridge.o,$(eval CFLAGS_$(o) := $(ZED_CFLAGS)))
 CFLAGS_shim/main.o := -DIKVF_ZED_COMMIT=\"$(IKVF_ZED_COMMIT)\"
