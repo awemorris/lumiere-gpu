@@ -904,6 +904,11 @@ typedef struct GhciCmdDispatchIndirect {
 /* GHCI 1.1 PSO dw15 fragment flags, descriptor flags, viewport & dynamic state IDs */
 #define GHCI_PSO_FLAG_FS_SIDE_EFFECTS           (1u << 19)
 #define GHCI_PSO_FLAG_FS_FORCE_EARLY_TESTS      (1u << 20)
+/* The fragment program does not read these registers (CAP_FS_INPUT_SKIP) */
+#define GHCI_PSO_FLAG_FS_NO_BARYCENTRICS        (1u << 21) /* r0..r2 */
+#define GHCI_PSO_FLAG_FS_NO_DEPTH_IN            (1u << 22) /* r3 */
+#define GHCI_PSO_FLAG_FS_NO_FRAG_COORD          (1u << 23) /* r4, r5 */
+#define GHCI_PSO_FLAG_FS_NO_SAMPLE_MASK_IN      (1u << 24) /* r6 */
 
 #define GHCI_TEX_FLAG_TEXEL_BUFFER              (1u << 6)
 #define GHCI_TEX_FLAG_ROW_ALIGN_64B             (1u << 7)

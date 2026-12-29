@@ -458,7 +458,7 @@ def parse_minor0_passthrough(spec):
         r"^### 16\.2 Vulkan 1\.3 Compliance Profile",
     )
     m = re.search(
-        r"Bits `\[(\d+)\]` `(CAP_[A-Z0-9_]+)`, `\[(\d+)\]` `(CAP_[A-Z0-9_]+)`, `\[(\d+)\]` `(CAP_[A-Z0-9_]+)` and `\[(\d+)\]` `(CAP_[A-Z0-9_]+)`",
+        r"Bits `\[(\d+)\]` `(CAP_[A-Z0-9_]+)`, `\[(\d+)\]` `(CAP_[A-Z0-9_]+)`, `\[(\d+)\]` `(CAP_[A-Z0-9_]+)`, `\[(\d+)\]` `(CAP_[A-Z0-9_]+)` and `\[(\d+)\]` `(CAP_[A-Z0-9_]+)`",
         sec,
     )
     if not m:
@@ -468,6 +468,7 @@ def parse_minor0_passthrough(spec):
         (int(m.group(3)), m.group(4)),
         (int(m.group(5)), m.group(6)),
         (int(m.group(7)), m.group(8)),
+        (int(m.group(9)), m.group(10)),
     ]
 
 

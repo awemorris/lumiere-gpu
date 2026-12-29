@@ -510,11 +510,13 @@ extern "C" {
 #define GHCI_CAP2_CONST_BASE                    (1u << 28)
 #define GHCI_CAP2_DISP_UNDERLAY                 (1u << 29)
 #define GHCI_CAP2_DISP_CURSOR_MONO              (1u << 30)
+#define GHCI_CAP2_FS_INPUT_SKIP                 (1u << 31)
 #define GHCI_CAP2_MINOR0_PASSTHROUGH_MASK \
 	(GHCI_CAP2_LOAD_CONST_BUFFER | \
 	 GHCI_CAP2_CONST_BASE | \
 	 GHCI_CAP2_DISP_UNDERLAY | \
-	 GHCI_CAP2_DISP_CURSOR_MONO)
+	 GHCI_CAP2_DISP_CURSOR_MONO | \
+	 GHCI_CAP2_FS_INPUT_SKIP)
 
 /* 64-bit FMT2[id] extended per-format feature bits (ghci-1.1.md §3.2.5) */
 #define GHCI_FMT2_OPT_TRANSFER_SRC              (1ULL << 32)
