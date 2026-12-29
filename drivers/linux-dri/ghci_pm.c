@@ -941,6 +941,13 @@ err_fail:
 		drm_sched_wqueue_start(&gdev->sched);
 	mutex_unlock(&gdev->reset_lock);
 	ghci_vram_free_backups(gdev);
+
+	/*
+	 * The displays are dead and refuse the commit; this drops the state
+	 * saved by the suspend and what it refers to. ret stays the first error.
+	 */
+	if (READ_ONCE(gdev->has_display) && gdev->kms_ready)
+		(void)drm_mode_config_helper_resume(&gdev->drm);
 	return ret;
 }
 
