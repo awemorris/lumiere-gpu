@@ -25,6 +25,8 @@
 #include <linux/kref.h>
 #include <linux/list.h>
 #include <linux/mutex.h>
+#include <linux/notifier.h>
+#include <linux/pm.h>
 #include <linux/rbtree.h>
 #include <linux/spinlock.h>
 #include <linux/wait.h>
@@ -234,6 +236,16 @@ struct ghci_device {
 	u8 disp_restore_fails;
 	struct llist_head scan_free;
 	struct work_struct scan_free_work;
+
+	/* Suspend/resume state and VRAM backup tracking. */
+	struct notifier_block pm_nb;
+	bool pm_nb_registered;
+	struct mutex pm_backup_lock;
+	struct list_head pm_backups;
+	bool pm_backed_up;
+	u32 pm_saved_irq_en;
+	u32 pm_saved_ring_lo;
+	u32 pm_saved_ring_hi;
 
 	bool hw_configured;
 	bool reset_failed;
@@ -550,6 +562,10 @@ int ghci_hw_reset_and_restart(struct ghci_device *gdev);
 void ghci_hw_log_fault(struct ghci_device *gdev, const char *what);
 void ghci_hw_update_irq_mask(struct ghci_device *gdev);
 void ghci_hw_close_local_window(struct ghci_device *gdev);
+void ghci_hw_pm_halt_cp(struct ghci_device *gdev);
+bool ghci_hw_pm_regs_intact(struct ghci_device *gdev);
+int ghci_hw_pm_resume_warm(struct ghci_device *gdev);
+int ghci_hw_pm_resume_cold(struct ghci_device *gdev);
 irqreturn_t ghci_irq_handler(int irq, void *arg);
 u32 ghci_protection(const struct ghci_device *gdev);
 
@@ -676,6 +692,11 @@ bool ghci_scdc_setup(struct drm_connector *connector, bool high);
 int ghci_kms_init(struct ghci_device *gdev);
 void ghci_kms_hpd_work(struct ghci_dc *dc);
 void ghci_kms_debugfs_init(struct drm_minor *minor);
+
+/* ghci_pm.c */
+extern const struct dev_pm_ops ghci_pm_ops;
+int ghci_pm_init(struct ghci_device *gdev);
+void ghci_pm_fini(struct ghci_device *gdev);
 
 /* ghci_ioctl.c */
 #define GHCI_NUM_IOCTLS		(DRM_GHCI_BO_WAIT + 1)

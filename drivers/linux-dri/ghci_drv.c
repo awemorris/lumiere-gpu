@@ -192,6 +192,10 @@ int ghci_device_probe(struct device *dev, void __iomem *mmio, int irq,
 #endif
 	}
 
+	ret = ghci_pm_init(gdev);
+	if (ret)
+		drm_warn(&gdev->drm, "PM notifier init failed (%d)\n", ret);
+
 	return 0;
 
 err_disp:
@@ -207,6 +211,7 @@ void ghci_device_remove(struct device *dev)
 {
 	struct ghci_device *gdev = dev_get_drvdata(dev);
 
+	ghci_pm_fini(gdev);
 	drm_dev_unplug(&gdev->drm);
 	if (gdev->drm.mode_config.funcs)
 		drm_atomic_helper_shutdown(&gdev->drm);

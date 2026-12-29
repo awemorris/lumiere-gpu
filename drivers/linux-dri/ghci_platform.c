@@ -128,6 +128,7 @@ static struct platform_driver ghci_platform_driver = {
 	.driver = {
 		.name = DRM_GHCI_DRIVER_NAME,
 		.of_match_table = ghci_of_ids,
+		.pm = pm_sleep_ptr(&ghci_pm_ops),
 	},
 	.probe = ghci_platform_probe,
 	.remove = ghci_platform_remove,

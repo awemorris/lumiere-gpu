@@ -101,6 +101,9 @@ static struct pci_driver ghci_pci_driver = {
 	.probe = ghci_pci_probe,
 	.remove = ghci_pci_remove,
 	.shutdown = ghci_pci_shutdown,
+	.driver = {
+		.pm = pm_sleep_ptr(&ghci_pm_ops),
+	},
 };
 
 int ghci_pci_register(void)
