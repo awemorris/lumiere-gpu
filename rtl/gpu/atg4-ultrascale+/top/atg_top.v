@@ -2339,7 +2339,10 @@ module atg_top #(
 		.r_req_valid(fpc_r_req_valid), .r_req_ready(fpc_r_req_ready), .r_req_write(fpc_r_req_write),
 		.r_req_line(fpc_r_req_line), .r_req_be(fpc_r_req_be), .r_req_wdata(fpc_r_req_wdata),
 		.r_req_tag(fpc_r_req_tag), .r_rsp_valid(fpc_r_rsp_valid), .r_rsp_write(fpc_r_rsp_write),
-		.r_rsp_tag(fpc_r_rsp_tag), .r_rsp_rdata(fpc_r_rsp_rdata), .r_rsp_error(fpc_r_rsp_error)
+		.r_rsp_tag(fpc_r_rsp_tag), .r_rsp_rdata(fpc_r_rsp_rdata), .r_rsp_error(fpc_r_rsp_error),
+		.vl_go_ptbase(), .scrub(1'b0), .pt_scrub_busy(),
+		.pt_exp_valid(1'b0), .pt_exp_ready(), .pt_exp_end(1'b0), .pt_exp_blk(3'd0),
+		.pt_exp_grp(2'd0), .pt_exp_word(7'd0), .pt_exp_mask(8'd0), .pt_exp_data(256'd0)
 	);
 
 	if (!USE_STC && (HAS_TU != 0)) begin : g_tu
