@@ -2007,14 +2007,43 @@ module atg_su #(
 	assign scrub_busy = scb_rf || scb_lda || scb_lds || scb_cbank || scb_exp || scb_pt;
 
 	wire lsu_is_mem_flt = (lsu_fault_kind == 8'd9) || (lsu_fault_kind == 8'd10);
-	assign fault = !sess_abort && (sb_fault || lsu_fault || lds_fault || exp_fault);
-	assign fault_kind = sb_fault ? 8'h01 : lds_fault ? 8'h01 : exp_fault ? 8'h01 : lsu_fault_kind;
-	assign fault_addr = sb_fault ? {48'd0, sb_fault_pc} :
+	/*
+	 * The fault report to the CP, registered (the CP is far): the five values
+	 * arrive together, one cycle after the source.  A fault is not taken
+	 * under sess_abort and not shown under it.  The release of the faulted
+	 * warp (fault_rel_*) starts from the sources themselves and keeps the SU
+	 * busy long after the report.
+	 */
+	wire fault_d = !sess_abort && (sb_fault || lsu_fault || lds_fault || exp_fault);
+	wire [7:0] fault_kind_d = sb_fault ? 8'h01 : lds_fault ? 8'h01 : exp_fault ? 8'h01 : lsu_fault_kind;
+	wire [63:0] fault_addr_d = sb_fault ? {48'd0, sb_fault_pc} :
 		lds_fault ? {48'd0, x_pc} :
 		exp_fault ? {48'd0, exp_fault_pc} :
 		lsu_is_mem_flt ? lsu_fault_addr : {48'd0, lsu_pc_r[lsu_fault_warp]};
-	assign fault_stage = {2'd0, warp_stage[sb_fault ? sb_fault_warp : lds_fault ? x_warp_lds : exp_fault ? exp_fault_warp : lsu_fault_warp]};
-	assign fault_wr = sb_fault ? 1'b0 : lds_fault ? 1'b0 : exp_fault ? 1'b0 : lsu_fault_wr;
+	wire [3:0] fault_stage_d = {2'd0, warp_stage[sb_fault ? sb_fault_warp : lds_fault ? x_warp_lds : exp_fault ? exp_fault_warp : lsu_fault_warp]};
+	wire fault_wr_d = sb_fault ? 1'b0 : lds_fault ? 1'b0 : exp_fault ? 1'b0 : lsu_fault_wr;
+	reg fault_r;
+	reg [7:0] fault_kind_r;
+	reg [63:0] fault_addr_r;
+	reg [3:0] fault_stage_r;
+	reg fault_wr_r;
+	always @(posedge clk or posedge rst_p) begin
+		if (rst_p)
+			fault_r <= 1'b0;
+		else
+			fault_r <= fault_d;
+	end
+	always @(posedge clk) begin
+		fault_kind_r <= fault_kind_d;
+		fault_addr_r <= fault_addr_d;
+		fault_stage_r <= fault_stage_d;
+		fault_wr_r <= fault_wr_d;
+	end
+	assign fault = fault_r && !sess_abort;
+	assign fault_kind = fault_kind_r;
+	assign fault_addr = fault_addr_r;
+	assign fault_stage = fault_stage_r;
+	assign fault_wr = fault_wr_r;
 
 	wire unused_ok = &{1'b0, inv[1], mesh_busy_unused};	/* T$: the TU's */
 endmodule

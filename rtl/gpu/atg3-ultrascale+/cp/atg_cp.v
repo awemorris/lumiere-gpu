@@ -2658,6 +2658,13 @@ module atg_cp #(
 	wire [31:0] s_f_value, s_f_aux;
 	wire lc_halting, lc_halted, s_seq_abort, s_seq_abort_seq;
 	wire unused_lc_st = &{1'b0, s_lc_state};
+	/*
+	 * The units' busy bits towards the sequencer, registered at the CP:
+	 * busy_ext[7:2] and blt_busy (bit 0).  A unit's kick (and a STATE write
+	 * of the TU) is ORed in, so the sequencer sees a unit busy no later
+	 * than from the unregistered bits; the bit falls one cycle later.
+	 */
+	reg [6:0] seq_busy_r;
 
 	reg step_active;
 `ifdef SYNTH_KINTEX7
@@ -3001,7 +3008,7 @@ module atg_cp #(
 		.fw_active(fw_act_b[0]), .fw_side(s_fw_side), .halt(s_seq_halt), .seq_abort(s_seq_abort_seq),
 		.uop_we(s_uop_we), .uop_we_state_rep(s_uop_we_state_rep), .uop_idx(s_uop_idx), .uop_wdata(s_uop_wdata),
 		.kick(s_kick), .kick_code(s_kick_code), .cs_mesh(s_seq_cs_mesh), .inv(s_seq_inv),
-		.busy_in({s_disp_wait, busy_ext[7:2], blt_busy, busy_ext[0]}), .vsync(vsync),
+		.busy_in({s_disp_wait, seq_busy_r, busy_ext[0]}), .vsync(vsync),
 		.l2_flush_done(l2_flush_done), .l2_idle(l2_idle),
 		.f_valid(s_f_valid), .f_ready(s_f_ready), .f_op(s_f_op), .f_addr(s_f_addr),
 		.f_value(s_f_value), .f_aux(s_f_aux), .f_irq(s_f_irq),
@@ -3044,6 +3051,9 @@ module atg_cp #(
 	reg blt_kick_r, draw_kick_r, cs_kick_r, cs_mesh_r, lc_kick_r, raw_kick_r, occ_clear_r;
 	reg perf_reset_r, kick_flip_r, kick_idle_r;
 	reg [3:0] inv_r;
+	/* The STATE writes after which the TU is busy (as in the TU's own busy bit towards the CP). */
+	wire seq_tu_st_hit = st_we && ((st_idx[9:8] == 2'b10) ||
+		(!st_idx[9] && (st_idx[8] ? (!st_idx[7] || (st_idx[6:4] == 3'd0)) : (st_idx[7] && (|st_idx[6:4])))));
 	wire [7:0] sk_dec = {
 		s_kick_code == 3'd7, s_kick_code == 3'd6, s_kick_code == 3'd5, s_kick_code == 3'd4,
 		s_kick_code == 3'd3, s_kick_code == 3'd2, s_kick_code == 3'd1, s_kick_code == 3'd0
@@ -3069,6 +3079,7 @@ module atg_cp #(
 			perf_reset_r <= 1'b0;
 			kick_flip_r  <= 1'b0;
 			kick_idle_r  <= 1'b0;
+			seq_busy_r   <= 7'd0;
 		end else begin
 			blt_kick_r   <= s_host_kick[0] || (s_kick && sk_dec[0]);
 			draw_kick_r  <= s_host_kick[1] || (s_kick && sk_dec[1]);
@@ -3081,6 +3092,13 @@ module atg_cp #(
 			perf_reset_r <= s_kick && sk_dec[5];
 			kick_flip_r  <= s_kick && sk_dec[6];
 			kick_idle_r  <= s_kick && sk_dec[7];
+			seq_busy_r   <= {busy_ext[7],
+				busy_ext[6] || cs_kick_r || lc_kick_r,
+				busy_ext[5] || seq_tu_st_hit,
+				busy_ext[4],
+				busy_ext[3] || raw_kick_r,
+				busy_ext[2] || draw_kick_r,
+				blt_busy || blt_kick_r};
 		end
 	end
 	assign blt_kick = blt_kick_r;
