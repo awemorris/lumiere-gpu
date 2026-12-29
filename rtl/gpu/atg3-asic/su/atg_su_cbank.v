@@ -293,6 +293,7 @@ module atg_su_cbank #(
 	reg [SBE_W:0] out_sbe [0:2];
 	reg [1:0] out_wr_ptr, out_rd_ptr, out_cnt;
 	reg [1:0] inflight_cnt;
+	reg x_ready_int_r;
 	(* dont_touch = "true" *)
 	reg [CW-1:0] ra_r;
 	reg [31:0] q;
@@ -321,7 +322,7 @@ module atg_su_cbank #(
 			assign lword[glwb] = lbuf[{lwo_s, glwb[4:0]}];
 		end
 	endgenerate
-	assign x_ready = st_idle_r && !lc_pend && !lc_kick && !b_we_r && !sc_on && !scrub && c0_can_accept && credit_ok;
+	assign x_ready = x_ready_int_r && !lc_kick && !scrub;
 	wire lwc_accept = x_valid && (x_uop[ATG_UOP_UNIT +: 4] == ATG_UNIT_CBANK) && x_ready;
 	wire out_push = p3_v && p3_end;
 	wire out_pop = (out_cnt != 2'd0) && l_ready;
@@ -471,6 +472,20 @@ module atg_su_cbank #(
 	};
 	am_add #(.W(LW)) u_li (.a(li), .b({LW{1'b0}}), .ci(1'b1), .s(li_next), .co(li_co_unused));
 	assign nw_clamp = (s_words > CONST_WORDS) ? CONST_WORDS[CW:0] : s_words[CW:0];
+
+	wire [1:0] inflight_next = (lwc_accept && !out_pop) ? (inflight_cnt + 2'd1) :
+	                           (!lwc_accept && out_pop) ? (inflight_cnt - 2'd1) : inflight_cnt;
+	wire st_idle_next = (st == IDLE) ? !(lc_pend && pipe_empty && s_region_z_r && s_words_nz_r) :
+	                    (st == LWAIT) ? (rsp_valid && rsp_error) :
+	                    (st == LWR) ? wi_last_r2 : 1'b0;
+	wire lc_pend_next = (st == IDLE && lc_pend && pipe_empty) ? lc_kick : (lc_kick || lc_pend);
+	wire sc_on_next = scrub_sc ? 1'b1 : (sc_on && !sc_done);
+	wire b_we_next = scrub_ctl ? 1'b1 : sc_on ? !sc_done : (s_lc_dat_we || st_lwr_r[2]);
+	wire c0_can_accept_next = lwc_accept ? ((x_mask[NPHYS-1:0] == {NPHYS{1'b0}}) || (NPHYS == 1)) :
+	                          (c0_v && !c0_last_lane) ? ({{(32-LW){1'b0}}, li_next} == NPHYS - 1) : 1'b1;
+	wire credit_ok_next = (inflight_next != 2'd3);
+	wire x_ready_int_next = st_idle_next && !lc_pend_next && !b_we_next && !sc_on_next &&
+	                        c0_can_accept_next && credit_ok_next;
 
 	/* Sliced wide registers lbuf, ridx, crq */
 	wire lbuf_we_raw = (st == LWAIT) && rsp_valid;
@@ -806,6 +821,7 @@ module atg_su_cbank #(
 			out_rd_ptr <= 2'd0;
 			out_cnt <= 2'd0;
 			inflight_cnt <= 2'd0;
+			x_ready_int_r <= 1'b1;
 			out_last <= 3'd0;
 			for (kcb = 0; kcb < 3; kcb = kcb + 1) begin
 				out_data[kcb] <= {DW{1'b0}};
@@ -918,6 +934,7 @@ module atg_su_cbank #(
 				inflight_cnt <= inflight_cnt + 2'd1;
 			else if (!lwc_accept && out_pop)
 				inflight_cnt <= inflight_cnt - 2'd1;
+			x_ready_int_r <= x_ready_int_next;
 		end
 	end
 
@@ -1190,7 +1207,19 @@ module atg_su_cbank #(
 	wire unused_ok = &{1'b0, x_pc, x_b, x_c, x_mask[2*NPHYS-1:NPHYS], x_info, x_uop, imm, x_a,
 		rsp_write, rsp_tag, sc_a_co_unused, wr_bo_unused, lc_off_co_unused, (NWARPS != 0),
 		ladr[1:0], ladr_ext, s_addr[1:0], cw_we_r, cw_wa_r, nw, lbuf_we_h0, lbuf_we_h1,
-		lc_pend_r[3:2], st_lwr_r[7:6], res_acc[DW-1:(NPHYS-1)*32]};
+		lc_pend_r[3:2], st_lwr_r[7:6], res_acc[DW-1:(NPHYS-1)*32],
+		st_idle_r, c0_can_accept, credit_ok};
+
+`ifndef SYNTHESIS
+	always @(posedge clk or posedge rst_l2_p[19]) begin
+		if (!rst_l2_p[19]) begin
+			if (x_ready_int_r !== (st_idle_r && !lc_pend && !b_we_r && !sc_on && c0_can_accept && credit_ok)) begin
+				$display("ERROR [atg_su_cbank]: x_ready_int_r mismatch");
+				$fatal(1);
+			end
+		end
+	end
+`endif
 endmodule
 
 `default_nettype wire
