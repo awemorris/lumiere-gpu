@@ -463,6 +463,18 @@ module atg_tu_spec_tb;
 		end
 	endtask
 
+	/* An arrayed cube map is not allowed. */
+	task case_cube_array;
+		begin
+			start_case(1);
+			set_tex(0, mk_tex(8'h20, 16'd2, 16'd2, 16'd12, 8'd3, 16'h0020, SWZ_ID));
+			set_samp(0, mk_samp(1'b0, WRAP_CLAMP, WRAP_CLAMP, 1'b0, 8'd0, 8'd0, 8'd0));
+			send(8'h00, 16'd0, 16'd0, quad(F_1, F_0, F_0, F_0, F_0), 16'd1);
+			drain;
+			expect_fault("cube array", 1, 64'h1000);
+		end
+	endtask
+
 	initial begin
 		case_border_index;
 		case_1d_ignores_v;
@@ -471,6 +483,7 @@ module atg_tu_spec_tb;
 		case_border_idx_unused;
 		case_bc1_rgb_alpha;
 		case_gather_border_missing;
+		case_cube_array;
 		if (errs == 0)
 			$display("PASS atg_tu_spec");
 		$finish;

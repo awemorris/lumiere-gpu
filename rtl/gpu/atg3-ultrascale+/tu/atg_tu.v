@@ -589,7 +589,7 @@ module atg_tu #(
 	reg [41:0] dt_mip_plane_64_r;
 	reg        dt_mip_r64_co_r, dt_mip_r64_co_r2, dt_mip_acc_gt_4g_r;
 	reg [15:0] dt_h_eff_r;
-	reg        dt_tex_div3_r, dt_fmt_ok_r, dt_fmt_utb_ok_r, dt_fmt_is_blk_r;
+	reg        dt_fmt_ok_r, dt_fmt_utb_ok_r, dt_fmt_is_blk_r;
 
 	wire [3:0]  dt_mip_idx_w, dt_mip_idx_p1_w;
 	wire [15:0] dt_mip_w_w, dt_mip_h_w, dt_mip_d_w;
@@ -604,20 +604,6 @@ module atg_tu #(
 	`include "atg_fmt_info.vh"
 	`include "atg_fmt_v003.vh"
 	`include "atg_tu_fmt_v003.vh"
-
-	function dt_is_div3;
-		input [15:0] v;
-		reg [3:0] sum_pos, sum_neg;
-		reg [3:0] diff;
-		begin
-			sum_pos = {3'd0, v[0]} + {3'd0, v[2]} + {3'd0, v[4]} + {3'd0, v[6]} +
-			          {3'd0, v[8]} + {3'd0, v[10]} + {3'd0, v[12]} + {3'd0, v[14]};
-			sum_neg = {3'd0, v[1]} + {3'd0, v[3]} + {3'd0, v[5]} + {3'd0, v[7]} +
-			          {3'd0, v[9]} + {3'd0, v[11]} + {3'd0, v[13]} + {3'd0, v[15]};
-			diff = (sum_pos >= sum_neg) ? (sum_pos - sum_neg) : (sum_neg - sum_pos);
-			dt_is_div3 = (diff == 4'd0) || (diff == 4'd3) || (diff == 4'd6) || (diff == 4'd9);
-		end
-	endfunction
 
 	wire [15:0] dt_ra_mask = (dt_samples_log2 != 4'd0) ? 16'd1 :
 	                         dt_tex_raw[208] ? 16'd3 :
@@ -1090,7 +1076,6 @@ module atg_tu #(
 		assign dt_fmt_mm_ok_w = 1'b0;
 	end
 	endgenerate
-	wire         dt_rsp_div3_w = (ENABLE_3D_CUBE != 0 && ENABLE_ARRAY != 0) ? dt_is_div3(dt_rsp_raw_w[111:96]) : 1'b0;
 	wire         dt_op_need_samp = (dt_op[1:0] != 2'd2) && (dt_op[1:0] != 2'd3);
 	wire         dt_op_bad_tbuf  = dt_cur_tbuf_r && !((dt_op[1:0] == 2'd2 && !dt_op[2] && dt_off == 12'd0) || (dt_op[1:0] == 2'd3));
 	wire         dt_op_bad_ycc   = (DT_HAS_YCBCR != 0) && dt_cur_tex_ycc_r && ((dt_op[1:0] == 2'd2) || (dt_op[1:0] == 2'd0 && dt_op[3]) || dt_op[2] ||
@@ -1189,7 +1174,6 @@ module atg_tu #(
 			dt_fmt_ok_r       <= 1'b0;
 			dt_fmt_utb_ok_r   <= 1'b0;
 			dt_fmt_is_blk_r   <= 1'b0;
-			dt_tex_div3_r     <= 1'b0;
 		end else if (sess_abort) begin
 			dt_fault      <= 1'b0;
 			dt_tex_vld    <= 32'd0;
@@ -1445,7 +1429,6 @@ module atg_tu #(
 				end else begin
 					dt_tex_raw      <= dt_rsp_raw_w;
 					dt_row_mode_r   <= tu_fmt_row_mode(dt_rsp_raw_w[119:112]);
-					dt_tex_div3_r   <= dt_rsp_div3_w;
 					dt_fmt_ok_r     <= dt_fmt_inf_w[0] && dt_fmt_ffilt_ok_w && dt_fmt_tiled_ok_w &&
 					                   (dt_rsp_raw_w[208] ? dt_fmt_feat_w[0] : dt_fmt_feat_w[9]);
 					dt_fmt_utb_ok_r <= dt_fmt_feat_w[18];
@@ -1480,11 +1463,9 @@ module atg_tu #(
 				end else if (raw_v[207:200] == 8'd3) begin
 					if (ENABLE_3D_CUBE == 0)
 						bad_depth = 1'b1;
-					else if (!raw_v[213])
-						bad_depth = (raw_v[111:96] != 16'd6);
 					else
-						bad_depth = (ENABLE_ARRAY == 0) || (raw_v[111:96] == 16'd0) ||
-						            (raw_v[111:96] > 16'd2048) || raw_v[96] || !dt_tex_div3_r;
+						/* an arrayed cube map is not allowed */
+						bad_depth = raw_v[213] || (raw_v[111:96] != 16'd6);
 				end else begin
 					if (!raw_v[213])
 						bad_depth = (raw_v[111:96] != 16'd1);
