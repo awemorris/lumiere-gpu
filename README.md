@@ -219,20 +219,70 @@ Table of Contents
 ATG4 groups the units into complexes. The **FPC** (Fixed Pipeline Complex)
 holds the vertex fetcher, the rasterizer, and the render output unit. The
 **STC** (Shader/Texture Complex) holds a shader unit and its texture unit. Four
-independent links connect them, and the memory traffic goes over a NoC:
+independent links connect them, and the memory traffic goes over the Top Level
+Fabric. There are three types, from the smallest to the largest:
 
-![ATG4 with one FPC and one STC](docs/svg/atg4_one_fpc.svg)
+| Type | Structure | For an SoC or a chip | For an FPGA |
+| :--- | :--- | :--- | :--- |
+| **A** | `CP` + FPC + STC | very low-cost SoCs | the Kintex class |
+| **B** | `CP` + FPC + STG | SoCs of ordinary smartphones, integrated GPUs of low-cost PCs | the Virtex class |
+| **C** | `CP` + GPCs | discrete GPUs, expensive PCs | the top of the range, such as Alveo |
 
-Larger GPUs repeat this structure. Several STCs with a shared L2 cache form an
-**STG** (Shader/Texture Group), and an FPC with its STG forms a **GPC**
-(Graphics Processor Complex). A GPC is also the unit in which a GPU can be
-divided into chiplets, several chips, or several boards. This part of ATG4 is
-an outlook, and its details are open:
+#### Type A
 
-![ATG4 with several GPCs](docs/svg/atg4_several_gpcs.svg)
+One FPC and one STC. This is the type that the RTL has today:
 
-[`spec/atg4.md`](spec/atg4.md) describes both, and its last section says which
-parts the RTL has.
+![ATG4 Type A: one FPC and one STC](docs/svg/atg4_one_fpc.svg)
+
+#### Type B
+
+Several STCs with a shared L2 cache form an **STG** (Shader/Texture Group),
+which takes the place of the STC. From outside it looks like one STC, so the FPC
+stays the same. Here with two STCs:
+
+![ATG4 Type B: one FPC and one STG](docs/svg/atg4_type_b.svg)
+
+#### Type C
+
+An FPC with its STG forms a **GPC** (Graphics Processor Complex), and a GPU has
+two or more of them. The Primitive Network carries primitives between the GPCs,
+and `CP` controls them with messages on the Top Level Fabric. Here with two GPCs
+of two STCs each:
+
+![ATG4 Type C: two GPCs](docs/svg/atg4_two_gpcs.svg)
+
+A GPC is also the unit in which a GPU can be divided into chiplets, several
+chips, or several boards:
+
+![ATG4 Type C on one die and on chiplets](docs/svg/atg4_several_gpcs.svg)
+
+#### Inside an STG
+
+Types B and C have an STG of up to four STCs. The STG Fabric, a chain with one
+node for each STC and one for the shared L2 cache, connects them, so that no wire
+is longer than the distance between two neighbours:
+
+![Inside an STG](docs/svg/atg4_stg_inside.svg)
+
+#### Inside an STC
+
+The shader unit (SU) starts its warps, issues their instructions, and sends one
+group of lanes per cycle to its execution units. The texture unit (TU) takes
+quads of texture coordinates from it and returns filtered texels:
+
+![Inside an STC](docs/svg/atg4_stc_inside.svg)
+
+#### Inside the FPC
+
+The vertex fetcher (VF) sends vertex warps to the shaders and primitives to the
+rasterizer. The rasterizer (RX) clips them, finds the pixels that they cover,
+and sends fragment warps. The render output unit (ROP) takes the results in draw
+order, tests depth and stencil, and blends:
+
+![Inside the FPC](docs/svg/atg4_fpc_inside.svg)
+
+[`spec/atg4.md`](spec/atg4.md) describes the three types, and its last section says
+which parts the RTL has.
 
 ### Earlier Generations
 
@@ -289,7 +339,9 @@ DRAM Framebuffer ──> MC Priority Arbiter ──> Dual-Clock CDC AFIFO ──
 Lumiere GPU implements the **GHCI (GPU Host Controller Interface)**
 specification. ATG1 and ATG2 implement GHCI 1.0
 ([`spec/ghci-1.0.md`](spec/ghci-1.0.md)), and ATG3 implements GHCI 1.1
-([`spec/ghci-1.1.md`](spec/ghci-1.1.md)). GHCI defines an AHCI/xHCI-style
+([`spec/ghci-1.1.md`](spec/ghci-1.1.md)). GHCI 1.2
+([`spec/ghci-1.2.md`](spec/ghci-1.2.md)) is GHCI 1.1 without the physical-range
+protection table. GHCI defines an AHCI/xHCI-style
 unified programming interface for high-efficiency graphics and parallel
 compute GPUs.
 
@@ -473,7 +525,7 @@ make oxc           # Run openXC7 (Yosys + nextpnr) open-source FPGA flow
 
 - **Verilator Lint:** `mk/lint.sh` enforces strict `-Wall -lint-only` compliance with **0 warnings**.
 - **Arithmetic Linter:** `mk/arith_lint.py` verifies that all signal arithmetic operators (`+`, `-`, `*`, etc.) remain strictly confined to the `lib/.../arith/` directories of the RTL, guaranteeing DSP / ASIC primitive mapping and **0 bare operators**.
-- **Diagram Verification:** `python3 docs/svg/generate_svgs.py` and `python3 docs/svg/generate_atg4.py` (the ATG4 figures) generate the architecture SVG diagrams and check that they are valid XML.
+- **Diagram Verification:** `python3 docs/svg/generate_svgs.py` generates the architecture SVG diagrams, except the ATG4 figures, and checks that they are valid XML.
 
 ### FPGA Results
 
@@ -495,6 +547,7 @@ lumiere-gpu/
 ├── spec/                         # Architecture & Interface Specifications
 │   ├── ghci-1.0.md               # GHCI 1.0 Specification & GSI1 Shader ISA (Vulkan 1.0)
 │   ├── ghci-1.1.md               # GHCI 1.1 Specification & GSI1 Shader ISA (Vulkan 1.3)
+│   ├── ghci-1.2.md               # GHCI 1.2 Specification & GSI1 Shader ISA (Vulkan 1.3)
 │   ├── atg3.md                   # Internal (Microarchitecture) Specification, ATG3
 │   └── atg4.md                   # Internal (Microarchitecture) Specification, ATG4
 ├── config/                       # Preset Build Configurations (atg3-gfx-vk10-fpga-xcku5p.mk, atg3-gfx-suN-asic.mk, ...)
