@@ -2173,33 +2173,9 @@ module atg_rx_fadd_ku_core #(
 	am_sub #(.W(8)) u_eab (.a(ea), .b(eb), .bi(1'b0), .d(dab_ab), .bo(eb_gt_ea));
 	am_sub #(.W(8)) u_eba (.a(eb), .b(ea), .bi(1'b0), .d(dab_ba), .bo(ea_gt_eb));
 
-	wire [7:0] mg_g, mg_e;
-	wire [31:0] mag_a = {1'b0, ea, i_a[22:0]};
-	wire [31:0] mag_b = {1'b0, eb, b_in[22:0]};
-	genvar gmg;
-	generate
-		for (gmg = 0; gmg < 8; gmg = gmg + 1) begin : g_mge
-			wire [3:0] ma4 = mag_a[4*gmg +: 4];
-			wire [3:0] mb4 = mag_b[4*gmg +: 4];
-			assign mg_g[gmg] = (ma4 > mb4);
-			assign mg_e[gmg] = (ma4 == mb4);
-		end
-	endgenerate
-	wire [3:0] mg_g2, mg_e2;
-	assign mg_g2[0] = mg_g[1] || (mg_e[1] && (mg_g[0] || mg_e[0]));
-	assign mg_e2[0] = mg_e[1] && mg_e[0];
-	assign mg_g2[1] = mg_g[3] || (mg_e[3] && mg_g[2]);
-	assign mg_e2[1] = mg_e[3] && mg_e[2];
-	assign mg_g2[2] = mg_g[5] || (mg_e[5] && mg_g[4]);
-	assign mg_e2[2] = mg_e[5] && mg_e[4];
-	assign mg_g2[3] = mg_g[7] || (mg_e[7] && mg_g[6]);
-	assign mg_e2[3] = mg_e[7] && mg_e[6];
-	wire m_ge_lo = mg_g2[1] || (mg_e2[1] && mg_g2[0]);
-	wire m_ge_hi = mg_g2[3] || (mg_e2[3] && mg_g2[2]);
-	wire m_e_hi  = mg_e2[3] && mg_e2[2];
-	wire a_big   = m_ge_hi || (m_e_hi && m_ge_lo);
+	wire a_big = {ea, i_a[22:0]} >= {eb, b_in[22:0]};
 	wire [7:0] dab = eb_gt_ea ? dab_ba : dab_ab;
-	wire unused_ea_gt_eb = ea_gt_eb ^ mg_e2[0];
+	wire unused_ea_gt_eb = ea_gt_eb;
 
 	wire a_zero = (ea == 8'd0);
 	wire b_zero = (eb == 8'd0);
@@ -2267,20 +2243,12 @@ module atg_rx_fadd_ku_core #(
 	wire [26:0] px2_w = {mx1, 3'b000};
 	wire [26:0] py2_w = {sh[26:1], sh[0] | stk};
 
-	wire v2;
-	wire sp2, sx2, sub2;
-	wire [31:0] spv2;
-	wire [7:0] ex2;
-	wire [26:0] px2, py2;
-
-	/* Stage 3: add or subtract, parallel LZA + zero detect, normalise shift & exponent. */
-	wire [27:0] sum;
-	wire sum_co_unused;
-	am_addsub #(.W(28)) u_sum (.a({1'b0, px2}), .b({1'b0, py2}), .sub(sub2), .s(sum), .co(sum_co_unused));
-
-	wire [26:0] lza_g = px2 & ~py2;
-	wire [26:0] lza_z = ~px2 & py2;
-	wire [26:0] lza_p = ~(px2 ^ py2);
+	/* Precompute LZA in Stage 2 for near-exponent subtraction (d1 <= 1). */
+	wire near = (d1[7:1] == 7'd0);
+	wire [26:0] py_near = d1[0] ? {1'b0, my1, 2'b00} : {my1, 3'b000};
+	wire [26:0] lza_g = px2_w & ~py_near;
+	wire [26:0] lza_z = ~px2_w & py_near;
+	wire [26:0] lza_p = ~(px2_w ^ py_near);
 	wire [26:0] lza_f;
 	assign lza_f[26] = lza_g[26] & ~lza_z[25];
 	genvar gi_lza;
@@ -2295,7 +2263,6 @@ module atg_rx_fadd_ku_core #(
 
 	wire [27:0] lza_v28 = {lza_f, 1'b0};
 	wire [6:0]  lza_nib_nz, lza_nib_b1, lza_nib_b0;
-	wire [27:0] lza_nib_1h;
 	genvar gi_lzn;
 	generate
 		for (gi_lzn = 0; gi_lzn < 7; gi_lzn = gi_lzn + 1) begin : g_lza_nib
@@ -2303,12 +2270,6 @@ module atg_rx_fadd_ku_core #(
 			assign lza_nib_nz[gi_lzn] = |nb;
 			assign lza_nib_b1[gi_lzn] = ~(nb[3] | nb[2]);
 			assign lza_nib_b0[gi_lzn] = (~nb[3]) & (nb[2] | (~nb[1] & nb[0]));
-			assign lza_nib_1h[gi_lzn*4 +: 4] = {
-				nb[3],
-				~nb[3] & nb[2],
-				~nb[3] & ~nb[2] & nb[1],
-				~(|nb[3:1]) & nb[0]
-			};
 		end
 	endgenerate
 	wire lza_hi_nz = |lza_nib_nz[6:4];
@@ -2325,14 +2286,6 @@ module atg_rx_fadd_ku_core #(
 	};
 	wire [6:0] lza_nw = {lza_hw, {4{~lza_hi_nz}} & lza_lw};
 	wire lza_any = lza_hi_nz | (|lza_nib_nz[3:0]);
-	wire [27:0] lza_1h_28;
-	generate
-		for (gi_lzn = 0; gi_lzn < 7; gi_lzn = gi_lzn + 1) begin : g_lza_1h
-			assign lza_1h_28[gi_lzn*4 +: 4] = {4{lza_nw[gi_lzn]}} & lza_nib_1h[gi_lzn*4 +: 4];
-		end
-	endgenerate
-	wire [26:0] lza_1h = lza_1h_28[27:1];
-
 	wire lza_hi_b1 = lza_nib_nz[6] ? lza_nib_b1[6] : lza_nib_nz[5] ? lza_nib_b1[5] : lza_nib_b1[4];
 	wire lza_hi_b0 = lza_nib_nz[6] ? lza_nib_b0[6] : lza_nib_nz[5] ? lza_nib_b0[5] : lza_nib_b0[4];
 	wire lza_lo_b1 = lza_nib_nz[3] ? lza_nib_b1[3] : lza_nib_nz[2] ? lza_nib_b1[2] : lza_nib_nz[1] ? lza_nib_b1[1] : (lza_nib_nz[0] ? lza_nib_b1[0] : 1'b1);
@@ -2344,31 +2297,24 @@ module atg_rx_fadd_ku_core #(
 		lza_hi_nz ? lza_hi_b1 : lza_lo_b1,
 		lza_hi_nz ? lza_hi_b0 : lza_lo_b0
 	};
-	wire [4:0] lz_in = sub2 ? lz_est : 5'd0;
-	wire [26:0] lza_1h_m0 = lza_1h;
-	wire [4:0] lz_est_p1_e = {
-		lza_1h_m0[11] | lza_1h_m0[10] | lza_1h_m0[9]  | lza_1h_m0[8]  |
-		lza_1h_m0[7]  | lza_1h_m0[6]  | lza_1h_m0[5]  | lza_1h_m0[4]  |
-		lza_1h_m0[3]  | lza_1h_m0[2]  | lza_1h_m0[1]  | lza_1h_m0[0]  | ~lza_any,
+	wire [4:0] lz2_w = (sub1 && near) ? lz_est : 5'd0;
 
-		lza_1h_m0[19] | lza_1h_m0[18] | lza_1h_m0[17] | lza_1h_m0[16] |
-		lza_1h_m0[15] | lza_1h_m0[14] | lza_1h_m0[13] | lza_1h_m0[12] |
-		lza_1h_m0[3]  | lza_1h_m0[2]  | lza_1h_m0[1]  | lza_1h_m0[0]  | ~lza_any,
+	wire v2;
+	wire sp2, sx2, sub2;
+	wire [31:0] spv2;
+	wire [7:0] ex2;
+	wire [26:0] px2, py2;
+	wire [4:0] lz2;
 
-		lza_1h_m0[23] | lza_1h_m0[22] | lza_1h_m0[21] | lza_1h_m0[20] |
-		lza_1h_m0[15] | lza_1h_m0[14] | lza_1h_m0[13] | lza_1h_m0[12] |
-		lza_1h_m0[7]  | lza_1h_m0[6]  | lza_1h_m0[5]  | lza_1h_m0[4],
+	/* Stage 3: add or subtract, zero detect, increment precomputed LZA. */
+	wire [27:0] sum;
+	wire sum_co_unused;
+	am_addsub #(.W(28)) u_sum (.a({1'b0, px2}), .b({1'b0, py2}), .sub(sub2), .s(sum), .co(sum_co_unused));
 
-		lza_1h_m0[25] | lza_1h_m0[24] | lza_1h_m0[21] | lza_1h_m0[20] |
-		lza_1h_m0[17] | lza_1h_m0[16] | lza_1h_m0[13] | lza_1h_m0[12] |
-		lza_1h_m0[9]  | lza_1h_m0[8]  | lza_1h_m0[5]  | lza_1h_m0[4]  |
-		lza_1h_m0[1]  | lza_1h_m0[0]  | ~lza_any,
-
-		lza_1h_m0[26] | lza_1h_m0[24] | lza_1h_m0[22] | lza_1h_m0[20] |
-		lza_1h_m0[18] | lza_1h_m0[16] | lza_1h_m0[14] | lza_1h_m0[12] |
-		lza_1h_m0[10] | lza_1h_m0[8]  | lza_1h_m0[6]  | lza_1h_m0[4]  |
-		lza_1h_m0[2]  | lza_1h_m0[0]  | ~lza_any
-	};
+	wire [4:0] lz_in = lz2;
+	wire [4:0] lz_p1;
+	wire lz_p1_co_unused;
+	am_add #(.W(5)) u_lz_p1 (.a(lz2), .b(5'd1), .ci(1'b0), .s(lz_p1), .co(lz_p1_co_unused));
 	wire sz_comb = sub2 && (px2 == py2);
 
 	wire v2a;
@@ -2378,29 +2324,31 @@ module atg_rx_fadd_ku_core #(
 	wire [27:0] sum2a;
 	wire [4:0] lz_in2a, lz_p1_2a;
 
-	/* Stage 3b (LAT == 5) or Stage 3 tail (LAT == 4): normalise shift. */
+	/* Stage 3b (LAT == 5) or Stage 3 tail (LAT == 4): normalise shift and exponent select. */
 	wire [26:0] nl_est;
 	am_shift #(.W(27), .SW(5), .DIR(2)) u_nl (.a(sum2a[26:0]), .amt(lz_in2a), .left(1'b1), .arith(1'b0), .y(nl_est));
 	wire [26:0] nl = (sub2a && !nl_est[26]) ? {nl_est[25:0], 1'b0} : nl_est;
-	wire [4:0] lz = (!sub2a || sum2a[27]) ? 5'd0 : (nl_est[26] ? lz_in2a : lz_p1_2a);
 	wire [26:0] n_comb = sum2a[27] ? {sum2a[27:2], sum2a[1] | sum2a[0]} : nl;
+
+	wire [9:0] e_a, e_b, e_c;
+	wire e_a_co_unused, e_b_co_unused, e_c_co_unused;
+	am_sub #(.W(10)) u_e_a (.a({2'b00, ex2a}), .b({5'd0, lz_in2a}), .bi(1'b0), .d(e_a), .bo(e_a_co_unused));
+	am_sub #(.W(10)) u_e_b (.a({2'b00, ex2a}), .b({5'd0, lz_p1_2a}), .bi(1'b0), .d(e_b), .bo(e_b_co_unused));
+	am_add #(.W(10)) u_e_c (.a({2'b00, ex2a}), .b(10'd1), .ci(1'b0), .s(e_c), .co(e_c_co_unused));
+	wire [9:0] e0_3_w = sum2a[27] ? e_c : (!sub2a || nl_est[26]) ? e_a : e_b;
 
 	wire v3_w = rst_n && v2a;
 	wire sp3_w = sp2a;
 	wire [31:0] spv3_w = spv2a;
 	wire sx3_w = sx2a;
 	wire [26:0] n3_w = n_comb;
-	wire [7:0] ex3_w = ex2a;
-	wire sum27_3_w = sum2a[27];
-	wire [4:0] lz3_w = lz;
 	wire sz3_w = sz2a;
 
 	wire v3;
-	wire sp3, sx3, sz3, sum27_3;
+	wire sp3, sx3, sz3;
 	wire [31:0] spv3;
 	wire [26:0] n3;
-	wire [7:0] ex3;
-	wire [4:0] lz3;
+	wire [9:0] e0_3;
 
 	/* Stage 4: round to nearest even, pack. */
 	wire inc = n3[2] && (n3[1] || n3[0] || n3[3]);
@@ -2409,14 +2357,10 @@ module atg_rx_fadd_ku_core #(
 	wire m_co_unused;
 	am_add #(.W(25)) u_m0 (.a({1'b0, n3[26:3]}), .b(25'd0), .ci(inc), .s(m0), .co(m_co_unused));
 	wire [24:0] m = m0[24] ? {1'b0, m0[24:1]} : m0;
-	wire [9:0] e0_4;
-	wire e0_co_unused;
-	am_addsub #(.W(10)) u_e0 (.a({2'b00, ex3}), .b(sum27_3 ? 10'd1 : {5'd0, lz3}), .sub(!sum27_3),
-		.s(e0_4), .co(e0_co_unused));
 	wire [9:0] e;
 	wire e_co_unused;
-	am_add #(.W(10)) u_e (.a(e0_4), .b(10'd0), .ci(m0_ovf), .s(e), .co(e_co_unused));
-	wire unused_m = &{1'b0, m[24:23], e0_co_unused, e_co_unused, m_co_unused, sum_co_unused, unused_ea_gt_eb, lza_1h_28[0]};
+	am_add #(.W(10)) u_e (.a(e0_3), .b(10'd0), .ci(m0_ovf), .s(e), .co(e_co_unused));
+	wire unused_m = &{1'b0, m[24:23], e_a_co_unused, e_b_co_unused, e_c_co_unused, lz_p1_co_unused, e_co_unused, m_co_unused, sum_co_unused, unused_ea_gt_eb};
 
 	wire o_valid_comb = rst_n && v3;
 	wire [31:0] o_r_comb = sp3 ? spv3 :
@@ -2445,6 +2389,7 @@ module atg_rx_fadd_ku_core #(
 			assign ex2 = ex2_w;
 			assign px2 = px2_w;
 			assign py2 = py2_w;
+			assign lz2 = lz2_w;
 
 			assign v2a = v2;
 			assign sp2a = sp2;
@@ -2454,7 +2399,7 @@ module atg_rx_fadd_ku_core #(
 			assign ex2a = ex2;
 			assign sum2a = sum;
 			assign lz_in2a = lz_in;
-			assign lz_p1_2a = lz_est_p1_e;
+			assign lz_p1_2a = lz_p1;
 			assign sz2a = sz_comb;
 
 			assign v3 = v2a;
@@ -2462,9 +2407,7 @@ module atg_rx_fadd_ku_core #(
 			assign spv3 = spv3_w;
 			assign sx3 = sx3_w;
 			assign n3 = n3_w;
-			assign ex3 = ex3_w;
-			assign sum27_3 = sum27_3_w;
-			assign lz3 = lz3_w;
+			assign e0_3 = e0_3_w;
 			assign sz3 = sz3_w;
 
 			assign o_valid = o_valid_comb;
@@ -2511,6 +2454,7 @@ module atg_rx_fadd_ku_core #(
 			reg [31:0] r_spv2;
 			reg [7:0] r_ex2;
 			reg [26:0] r_px2, r_py2;
+			reg [4:0] r_lz2;
 
 			always @(posedge clk or negedge rst_n) begin
 				if (!rst_n)
@@ -2527,6 +2471,7 @@ module atg_rx_fadd_ku_core #(
 				r_ex2  <= ex2_w;
 				r_px2  <= px2_w;
 				r_py2  <= py2_w;
+				r_lz2  <= lz2_w;
 			end
 
 			assign v2   = r_v2;
@@ -2537,6 +2482,7 @@ module atg_rx_fadd_ku_core #(
 			assign ex2  = r_ex2;
 			assign px2  = r_px2;
 			assign py2  = r_py2;
+			assign lz2  = r_lz2;
 
 			if (LAT == 5) begin : g_s3_cut
 				reg r_v2a;
@@ -2561,7 +2507,7 @@ module atg_rx_fadd_ku_core #(
 					r_ex2a     <= ex2;
 					r_sum2a    <= sum;
 					r_lz_in2a  <= lz_in;
-					r_lz_p1_2a <= lz_est_p1_e;
+					r_lz_p1_2a <= lz_p1;
 					r_sz2a     <= sz_comb;
 				end
 
@@ -2584,16 +2530,15 @@ module atg_rx_fadd_ku_core #(
 				assign ex2a     = ex2;
 				assign sum2a    = sum;
 				assign lz_in2a  = lz_in;
-				assign lz_p1_2a = lz_est_p1_e;
+				assign lz_p1_2a = lz_p1;
 				assign sz2a     = sz_comb;
 			end
 
 			reg r_v3;
-			reg r_sp3, r_sx3, r_sz3, r_sum27_3;
+			reg r_sp3, r_sx3, r_sz3;
 			reg [31:0] r_spv3;
 			reg [26:0] r_n3;
-			reg [7:0] r_ex3;
-			reg [4:0] r_lz3;
+			reg [9:0] r_e0_3;
 
 			always @(posedge clk or negedge rst_n) begin
 				if (!rst_n)
@@ -2603,25 +2548,21 @@ module atg_rx_fadd_ku_core #(
 			end
 
 			always @(posedge clk) begin
-				r_sp3     <= sp3_w;
-				r_spv3    <= spv3_w;
-				r_sx3     <= sx3_w;
-				r_n3      <= n3_w;
-				r_ex3     <= ex3_w;
-				r_sum27_3 <= sum27_3_w;
-				r_lz3     <= lz3_w;
-				r_sz3     <= sz3_w;
+				r_sp3  <= sp3_w;
+				r_spv3 <= spv3_w;
+				r_sx3  <= sx3_w;
+				r_n3   <= n3_w;
+				r_e0_3 <= e0_3_w;
+				r_sz3  <= sz3_w;
 			end
 
-			assign v3      = r_v3;
-			assign sp3     = r_sp3;
-			assign spv3    = r_spv3;
-			assign sx3     = r_sx3;
-			assign n3      = r_n3;
-			assign ex3     = r_ex3;
-			assign sum27_3 = r_sum27_3;
-			assign lz3     = r_lz3;
-			assign sz3     = r_sz3;
+			assign v3   = r_v3;
+			assign sp3  = r_sp3;
+			assign spv3 = r_spv3;
+			assign sx3  = r_sx3;
+			assign n3   = r_n3;
+			assign e0_3 = r_e0_3;
+			assign sz3  = r_sz3;
 
 			reg r_ovalid;
 			reg [31:0] r_or;

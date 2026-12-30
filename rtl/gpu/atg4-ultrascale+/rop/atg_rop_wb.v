@@ -1324,7 +1324,12 @@ module atg_rop_wb #(
 	endgenerate
 	wire hit_g0 = &hit_eq3[N_HEQ/2-1:0];
 	wire hit_g1 = &hit_eq3[N_HEQ-1:N_HEQ/2];
-	reg r_row_drop, r_row_lw, r_row_multi, r_row_read;
+	reg r_row_drop, r_row_lw, r_row_multi;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* max_fanout = 64 *) reg r_row_read;
+`else
+	reg r_row_read;
+`endif
 	wire hit = ev[r_tag] && hit_g0 && hit_g1 && (erd[r_tag] || !r_row_read);
 
 	localparam integer N_DGRP = (LINE_BYTES + 5) / 6;
@@ -2079,13 +2084,13 @@ module atg_rop_wb #(
 	localparam integer N_CW_A  = 2 * N_NIB + 2 * N_BE8;
 	localparam integer N_LPE_P = (N_LPE_A + 9) / 10;
 	localparam integer N_CW_P  = (N_CW_A + 9) / 10;
-	reg [N_NIB-1:0] r_wdata_ce_r;
-	reg [N_FW-1:0] r_st_fill_fw;
+	(* equivalent_register_removal = "no" *) reg [N_NIB-1:0] r_wdata_ce_r;
+	(* equivalent_register_removal = "no" *) reg [N_FW-1:0] r_st_fill_fw;
 	reg [3:0] wait_rsp_fw, req_valid_fw;
-	reg [N_FW-1:0] r_row_read_fw;
-	reg [N_NIB-1:0] r_fill_fw0, r_fill_fw1;
+	(* equivalent_register_removal = "no" *) reg [N_FW-1:0] r_row_read_fw;
+	(* equivalent_register_removal = "no" *) reg [N_NIB-1:0] r_fill_fw0, r_fill_fw1;
 	reg [2*N_BE16-1:0] r_fill_edclr, r_edclr_r;
-	reg [N_NIB-1:0] r_wdata_r;
+	(* equivalent_register_removal = "no" *) reg [N_NIB-1:0] r_wdata_r;
 	reg [7:0] r_st_blend_ebl;
 	reg [9:0] r_pmask_z_ebl;
 	reg r_st_bp2_pz;

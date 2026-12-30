@@ -250,6 +250,7 @@ module atg_rop #(
 	end
 	wire unused_rmux = &{1'b0, rmux_k_leaf[23], ds_req_tag[7], wb_req_tag[7]};
 `elsif SYNTH_KINTEX_ULTRASCALE
+	localparam SLA_W = ADDR_W - LINE_SHIFT;
 	reg rmux_lock, rmux_lock_k;
 	wire rmux_pick = !ds_req_valid && wb_req_valid;
 	wire rmux_any = ds_req_valid || wb_req_valid;
@@ -265,41 +266,75 @@ module atg_rop #(
 	for (g_rk = 0; g_rk < 24; g_rk = g_rk + 1) begin : g_rmux_k_leaf
 		assign rmux_k_leaf[g_rk] = rmux_k_mid[g_rk / 12];
 	end
+	endgenerate
+
+	wire rmux_req_valid = rmux_lock ? 1'b1 : rmux_any;
+	wire rmux_req_ready;
+	wire rmux_req_write = rmux_k_leaf[20] ? wb_req_write : ds_req_write;
+	wire [SLA_W-1:0] rmux_req_line = {
+		rmux_k_leaf[19] ? wb_req_line[SLA_W-1:16] : ds_req_line[SLA_W-1:16],
+		rmux_k_leaf[18] ? wb_req_line[15:0] : ds_req_line[15:0]
+	};
+	wire [LINE_BYTES-1:0] rmux_req_be;
+	wire [LINE_BYTES*8-1:0] rmux_req_wdata;
+	generate
 	for (g_rk = 0; g_rk < (LINE_BYTES/2); g_rk = g_rk + 1) begin : g_rmux_wdata
-		assign req_wdata[16 * g_rk +: 16] = rmux_k_leaf[g_rk & 15] ?
+		assign rmux_req_wdata[16 * g_rk +: 16] = rmux_k_leaf[g_rk & 15] ?
 			wb_req_wdata[16 * g_rk +: 16] : ds_req_wdata[16 * g_rk +: 16];
 	end
 	for (g_rk = 0; g_rk < (LINE_BYTES/16); g_rk = g_rk + 1) begin : g_rmux_be
-		assign req_be[16 * g_rk +: 16] = rmux_k_leaf[16 + (g_rk & 1)] ?
+		assign rmux_req_be[16 * g_rk +: 16] = rmux_k_leaf[16 + (g_rk & 1)] ?
 			wb_req_be[16 * g_rk +: 16] : ds_req_be[16 * g_rk +: 16];
 	end
 	endgenerate
+	wire [7:0] rmux_req_tag = {rmux_k_leaf[20], rmux_k_leaf[20] ? wb_req_tag[6:0] : ds_req_tag[6:0]};
 
-	localparam SLA_W = ADDR_W - LINE_SHIFT;
-	assign req_line[15:0] = rmux_k_leaf[18] ? wb_req_line[15:0] : ds_req_line[15:0];
-	assign req_line[SLA_W-1:16] = rmux_k_leaf[19] ? wb_req_line[SLA_W-1:16] : ds_req_line[SLA_W-1:16];
-	assign req_write = rmux_k_leaf[20] ? wb_req_write : ds_req_write;
-	assign req_tag = {rmux_k_leaf[20], rmux_k_leaf[20] ? wb_req_tag[6:0] : ds_req_tag[6:0]};
-	assign req_valid = rmux_lock ? 1'b1 : rmux_any;
-	assign ds_req_ready = req_valid && req_ready && !rmux_k_leaf[21];
-	assign wb_req_ready = req_valid && req_ready && rmux_k_leaf[21];
-	assign ds_rsp_valid = rsp_valid && !rsp_tag[7];
-	assign wb_rsp_valid = rsp_valid && rsp_tag[7];
-	assign ds_rsp_write = rsp_write;
-	assign wb_rsp_write = rsp_write;
-	assign ds_rsp_tag = {1'b0, rsp_tag[6:0]};
-	assign wb_rsp_tag = {1'b0, rsp_tag[6:0]};
-	assign ds_rsp_rdata = rsp_rdata;
-	assign wb_rsp_rdata = rsp_rdata;
-	assign ds_rsp_error = rsp_error;
-	assign wb_rsp_error = rsp_error;
+	atg_rop_skid #(.W(1 + SLA_W + LINE_BYTES + LINE_BYTES * 8 + 8)) u_req_skid (
+		.clk(clk), .rst_n(rst_n_net),
+		.in_valid(rmux_req_valid), .in_ready(rmux_req_ready),
+		.in_data({rmux_req_write, rmux_req_line, rmux_req_be, rmux_req_wdata, rmux_req_tag}),
+		.out_valid(req_valid), .out_ready(req_ready),
+		.out_data({req_write, req_line, req_be, req_wdata, req_tag})
+	);
+
+	assign ds_req_ready = rmux_req_valid && rmux_req_ready && !rmux_k_leaf[21];
+	assign wb_req_ready = rmux_req_valid && rmux_req_ready && rmux_k_leaf[21];
+
+	reg rsp_valid_r, rsp_write_r, rsp_error_r;
+	reg [7:0] rsp_tag_r;
+	reg [LINE_BYTES*8-1:0] rsp_rdata_r;
+	always @(posedge clk or posedge rst_sync) begin
+		if (rst_sync)
+			rsp_valid_r <= 1'b0;
+		else
+			rsp_valid_r <= rsp_valid;
+	end
+	always @(posedge clk) begin
+		if (rsp_valid) begin
+			rsp_write_r <= rsp_write;
+			rsp_tag_r   <= rsp_tag;
+			rsp_rdata_r <= rsp_rdata;
+			rsp_error_r <= rsp_error;
+		end
+	end
+
+	assign ds_rsp_valid = rsp_valid_r && !rsp_tag_r[7];
+	assign wb_rsp_valid = rsp_valid_r && rsp_tag_r[7];
+	assign ds_rsp_write = rsp_write_r;
+	assign wb_rsp_write = rsp_write_r;
+	assign ds_rsp_tag = {1'b0, rsp_tag_r[6:0]};
+	assign wb_rsp_tag = {1'b0, rsp_tag_r[6:0]};
+	assign ds_rsp_rdata = rsp_rdata_r;
+	assign wb_rsp_rdata = rsp_rdata_r;
+	assign ds_rsp_error = rsp_error_r;
+	assign wb_rsp_error = rsp_error_r;
 
 	always @(posedge clk or posedge rst_sync) begin
 		if (rst_sync) begin
 			rmux_lock <= 1'b0;
 			rmux_lock_k <= 1'b0;
 		end else begin
-			rmux_lock <= req_valid && !req_ready;
+			rmux_lock <= rmux_req_valid && !rmux_req_ready;
 			rmux_lock_k <= rmux_k_leaf[22];
 		end
 	end
@@ -631,7 +666,11 @@ module atg_rop #(
 	);
 
 	reg busy_r;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	wire busy_fast_a = ms_busy || ds_busy || wb_busy || req_valid || rsp_valid_r || (ex_valid && !sess_abort);
+`else
 	wire busy_fast_a = ms_busy || ds_busy || wb_busy || (ex_valid && !sess_abort);
+`endif
 	wire busy_fast_b = (dx_valid && !sess_abort) || occ_v0 || occ_inc_v || ((ENABLE_EARLY_DS != 0) && eds_req_valid && !sess_abort);
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n)

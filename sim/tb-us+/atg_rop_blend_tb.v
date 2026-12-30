@@ -409,6 +409,50 @@ module atg_rop_blend_tb;
 			end
 			@(posedge clk);
 
+			/* SRC_ALPHA_SATURATE (14) boundary pairs for source and destination factors */
+			begin : blk_sat
+				integer ia, id, imode;
+				reg [7:0] sa_tbl [0:5];
+				reg [7:0] sa_v, da_v, sat_exp;
+				reg [31:0] sa_fp;
+				sa_tbl[0] = 8'd0; sa_tbl[1] = 8'd1; sa_tbl[2] = 8'd127;
+				sa_tbl[3] = 8'd128; sa_tbl[4] = 8'd254; sa_tbl[5] = 8'd255;
+				for (imode = 0; imode < 2; imode = imode + 1) begin
+					/* imode 0: src*sat + dst*0, imode 1: src*0 + dst*sat */
+					ku_st_put(9'h07A, imode == 0 ?
+						{9'd0, 3'd0, 4'd0, 4'd0, 3'd0, 4'd0, 4'd14, 1'b1} :
+						{9'd0, 3'd0, 4'd0, 4'd0, 3'd0, 4'd14, 4'd0, 1'b1});
+					for (ia = 0; ia < 6; ia = ia + 1) begin
+						for (id = 0; id < 6; id = id + 1) begin
+							sa_v = sa_tbl[ia];
+							da_v = sa_tbl[id];
+							/* Exact fp32 for sa_v / 255.0: use $bitstoreal or integer? 0..255/255.0 */
+							if (sa_v == 8'd0) sa_fp = 32'h00000000;
+							else if (sa_v == 8'd1) sa_fp = 32'h3B808081;
+							else if (sa_v == 8'd127) sa_fp = 32'h3EFF7F80;
+							else if (sa_v == 8'd128) sa_fp = 32'h3F008081;
+							else if (sa_v == 8'd254) sa_fp = 32'h3F7EFEFF;
+							else sa_fp = 32'h3F800000;
+							sat_exp = (sa_v < (8'd255 - da_v)) ? sa_v : (8'd255 - da_v);
+							ku_b_valid <= 1'b1;
+							ku_b_src <= {4{sa_fp, 32'h00000000, 32'h00000000, 32'h3F800000}};
+							ku_b_dst <= {4{da_v, 8'h00, 8'h00, 8'hFF}};
+							ku_b_mask <= 4'b1111;
+							@(posedge clk);
+							ku_b_valid <= 1'b0;
+							repeat (10) @(posedge clk);
+							#1;
+							if (!ku_b_rvalid || ku_b_pix[7:0] !== sat_exp) begin
+								e_ku = e_ku + 1;
+								$display("FAIL atg_rop_blend.sat mode=%0d sa=%0d da=%0d got=%0d exp=%0d",
+									imode, sa_v, da_v, ku_b_pix[7:0], sat_exp);
+							end
+							@(posedge clk);
+						end
+					end
+				end
+			end
+
 			if (e_ku == 0)
 				$display("PASS atg_rop_blend.ku_cfg");
 		end

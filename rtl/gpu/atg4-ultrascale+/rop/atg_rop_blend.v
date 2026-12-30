@@ -135,7 +135,11 @@ module atg_rop_blend #(
 	reg [3:0] kcf_v0c_lo, kcf_v0c_hi;
 `endif
 	atg_rop_blend_f2u8_pipe u_kcf_pipe (
-		.clk(clk), .rst_sync(rst_sync), .f(st_wdata_bl2), .u(kcf_pipe_u)
+		.clk(clk), .rst_sync(rst_sync), .f(st_wdata_bl2),
+`ifdef SYNTH_KINTEX_ULTRASCALE
+		.da(8'd0), .lt_a(), .lt_b(),
+`endif
+		.u(kcf_pipe_u)
 	);
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
@@ -1200,11 +1204,20 @@ module atg_rop_blend #(
 `endif
 
 		/* Stages 0B, 0C, 1 (cycles 1 -> 2 -> 3 -> 4): 3-stage f2u8 + destination unpack */
+		reg [127:0] d0c;
 		wire [127:0] s1;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+		wire [15:0] s1_lt_a, s1_lt_b;
+`endif
 		for (gl = 0; gl < 16; gl = gl + 1) begin : g_f2u8_p
 			atg_rop_blend_f2u8_pipe u_f2u8 (
 				.clk(b_clk), .rst_sync(rst_sync),
 				.f(src0a[128 * (gl / 4) + 32 * (gl % 4) +: 32]),
+`ifdef SYNTH_KINTEX_ULTRASCALE
+				.da((gl % 4 == 3) ? d0c[32 * (gl / 4) + 24 +: 8] : 8'd0),
+				.lt_a(s1_lt_a[gl]),
+				.lt_b(s1_lt_b[gl]),
+`endif
 				.u(s1[32 * (gl / 4) + 8 * (gl % 4) +: 8])
 			);
 		end
@@ -1214,6 +1227,9 @@ module atg_rop_blend #(
 			atg_rop_blend_f2u8_pipe u_f2u8_1 (
 				.clk(b_clk), .rst_sync(rst_sync),
 				.f(src1_0a[128 * (gl / 4) + 32 * (gl % 4) +: 32]),
+`ifdef SYNTH_KINTEX_ULTRASCALE
+				.da(8'd0), .lt_a(), .lt_b(),
+`endif
 				.u(s1_1[32 * (gl / 4) + 8 * (gl % 4) +: 8])
 			);
 		end
@@ -1233,7 +1249,7 @@ module atg_rop_blend #(
 		reg [3:0] lop_op0b, lop_op0c, lop_op1;
 `endif
 		reg [31:0] kc1_ku;
-		reg [127:0] dst0b, o0c, d0c, o1, d1;
+		reg [127:0] dst0b, o0c, o1, d1;
 `else
 		reg [2:0] fmt0b_l_lo_a [0:3], fmt0b_l_lo_b [0:3];
 		reg [2:0] fmt0b_l_hi_a [0:3], fmt0b_l_hi_b [0:3];
@@ -1252,7 +1268,7 @@ module atg_rop_blend #(
 		reg [3:0] lop_op0b, lop_op0c, lop_op1;
 `endif
 		reg [31:0] kc1_l [0:3];
-		reg [127:0] dst0b, o0c, d0c, o1, d1;
+		reg [127:0] dst0b, o0c, o1, d1;
 		reg [127:0] d1_f;
 		reg [31:0]  d1_da_rep;
 `endif
@@ -1435,9 +1451,19 @@ module atg_rop_blend #(
 			assign da_cur_23 = da_cur;
 `endif
 			wire [7:0] da_inv = ~da_cur;
-			wire sat_cond = u8_lt(sa_cur, da_inv);
-			wire [7:0] sat_a = sat_cond ? sa_cur : da_inv;
 `ifdef SYNTH_KINTEX_ULTRASCALE
+			wire lt_a = s1_lt_a[4 * gl + 3];
+			wire lt_b = s1_lt_b[4 * gl + 3];
+			wire [7:0] sat_as = lt_a ? sa_cur : da_inv;
+			wire [7:0] sat_ad = lt_b ? sa_cur : da_inv;
+`ifndef SYNTHESIS
+			always @(posedge b_clk) begin
+				if (m1[gl] && ((lt_a ? sa_cur : da_inv) !== (u8_lt(sa_cur, da_inv) ? sa_cur : da_inv))) begin
+					$display("FAIL atg_rop_blend: sat_as mismatch sa=%h da=%h lt=%b", sa_cur, da_cur, lt_a);
+					$fatal(1);
+				end
+			end
+`endif
 			wire [31:0] kc1_lane = kc1_ku;
 			for (gc = 0; gc < 4; gc = gc + 1) begin : g_c2
 				wire [7:0] sc = s1[32 * gl + 8 * gc +: 8];
@@ -1457,9 +1483,11 @@ module atg_rop_blend #(
 				wire [7:0] fd_base = factor_nosat(f_d, sc, dc, kc1_lane[8 * gc +: 8], sa_f, da_f, kc1_lane[31:24], s1c, s1a);
 				wire is_sat_s = (gc < 3) && (f_s == 5'd14);
 				wire is_sat_d = (gc < 3) && (f_d == 5'd14);
-				wire [7:0] fs = is_sat_s ? sat_a : fs_base;
-				wire [7:0] fd = is_sat_d ? sat_a : fd_base;
+				wire [7:0] fs = is_sat_s ? sat_as : fs_base;
+				wire [7:0] fd = is_sat_d ? sat_ad : fd_base;
 `else
+			wire sat_cond = u8_lt(sa_cur, da_inv);
+			wire [7:0] sat_a = sat_cond ? sa_cur : da_inv;
 			wire [31:0] kc1_lane = kc1_l[gl];
 			for (gc = 0; gc < 4; gc = gc + 1) begin : g_c2
 				wire [26:0] bl1_lo   = bl1_c_lo[gl][gc];
@@ -2261,8 +2289,10 @@ module atg_rop_blend_f2u8_pipe (
 	input wire clk,
 	input wire rst_sync,
 	input wire [31:0] f,
-`ifndef SYNTH_KINTEX_ULTRASCALE
-	
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	input wire [7:0] da,
+	(* keep = "true" *) output reg lt_a,
+	(* keep = "true" *) output reg lt_b,
 `endif
 	output reg [7:0] u
 );
@@ -2330,11 +2360,25 @@ module atg_rop_blend_f2u8_pipe (
 	am_add #(.W(8)) u_r (
 		.a(hi_s2), .b(8'd0), .ci(ci_s2), .s(r_w), .co(r_co_unused)
 	);
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	wire [7:0] lt_s;
+	wire lt_co;
+	am_add #(.W(8)) u_lt (
+		.a(hi_s2), .b(da), .ci(ci_s2), .s(lt_s), .co(lt_co)
+	);
+	wire lt_w = sat_s2 ? 1'b0 : (in_range_s2 ? !(lt_co || (&lt_s)) : 1'b1);
+	always @(posedge clk) begin
+		u <= sat_s2 ? 8'hFF : (in_range_s2 ? r_w : 8'h00);
+		lt_a <= lt_w;
+		lt_b <= lt_w;
+	end
+	wire unused_f2u8 = &{1'b0, rst_sync, p_bo_unused, p_w[13:0], sh_w[8:0], r_co_unused, lt_s};
+`else
 	always @(posedge clk) begin
 		u <= sat_s2 ? 8'hFF : (in_range_s2 ? r_w : 8'h00);
 	end
-
 	wire unused_f2u8 = &{1'b0, rst_sync, p_bo_unused, p_w[13:0], sh_w[8:0], r_co_unused};
+`endif
 endmodule
 
 `default_nettype wire

@@ -664,14 +664,20 @@
 	localparam integer OUT_SLICES = (ENABLE_CPOLY != 0) ? 14 : 8;
 `ifndef SYNTH_KINTEX_ULTRASCALE
 	(* extract_reset = "no" *)
+`else
+	(* keep = "true" *)
 `endif
 	reg [1:0] r_osel0_s [0:OUT_SLICES-1];
 `ifndef SYNTH_KINTEX_ULTRASCALE
 	(* extract_reset = "no" *)
+`else
+	(* keep = "true" *)
 `endif
 	reg [1:0] r_osel1_s [0:OUT_SLICES-1];
 `ifndef SYNTH_KINTEX_ULTRASCALE
 	(* extract_reset = "no" *)
+`else
+	(* keep = "true" *)
 `endif
 	reg [1:0] r_osel2_s [0:OUT_SLICES-1];
 `ifndef SYNTH_KINTEX_ULTRASCALE
