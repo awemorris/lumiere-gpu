@@ -71,6 +71,10 @@ Type B, here with two STCs:
 
 ![ATG4 Type B](../docs/svg/atg4_type_b.svg)
 
+The inside of an STC, whose structure is the same in all three types:
+
+![Inside an STC](../docs/svg/atg4_stc_inside.svg)
+
 ---
 
 ## §2 FPC

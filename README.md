@@ -256,7 +256,23 @@ chips, or several boards:
 
 ![ATG4 Type C on one die and on chiplets](docs/svg/atg4_several_gpcs.svg)
 
-[`spec/atg4.md`](spec/atg4.md) describes all three, and its last section says
+#### Inside an STG
+
+Types B and C have an STG of up to four STCs. The STG Fabric, a chain with one
+node for each STC and one for the shared L2 cache, connects them, so that no wire
+is longer than the distance between two neighbours:
+
+![Inside an STG](docs/svg/atg4_stg_inside.svg)
+
+#### Inside an STC
+
+The shader unit (SU) starts its warps, issues their instructions, and sends one
+group of lanes per cycle to its execution units. The texture unit (TU) takes
+quads of texture coordinates from it and returns filtered texels:
+
+![Inside an STC](docs/svg/atg4_stc_inside.svg)
+
+[`spec/atg4.md`](spec/atg4.md) describes the three types, and its last section says
 which parts the RTL has.
 
 ### Earlier Generations
