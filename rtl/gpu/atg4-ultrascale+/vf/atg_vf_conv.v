@@ -28,7 +28,14 @@
 `timescale 1ns / 1ps
 `default_nettype none
 
-module atg_vf_conv (
+module atg_vf_conv
+`ifdef CFG_HAS_STG
+#(
+	parameter NPHYS = 4,
+	parameter BEAT_W = NPHYS * 32
+)
+`endif
+(
 	input wire clk,
 	input wire rst_n,
 
@@ -58,7 +65,12 @@ module atg_vf_conv (
 	output reg vl_we,
 	output reg [5:0] vl_reg,
 	output reg [4:0] vl_lane,
+`ifdef CFG_HAS_STG
+	output reg [NPHYS-1:0] vl_lmask,
+	output reg [BEAT_W-1:0] vl_data,
+`else
 	output reg [31:0] vl_data,
+`endif
 	output reg conv_done
 );
 	`include "ghci_regs.vh"
@@ -532,12 +544,29 @@ module atg_vf_conv (
 		end
 	end
 
+`ifdef CFG_HAS_STG
+	wire [4:0] vl_lane_nxt = sys_active_ctrl ? sys_lane_r : out_lane;
+	wire [31:0] vl_word_nxt = {
+		sys_active_b[1] ? sys_data_pipe[31:16] : cvt_out[31:16],
+		sys_active_b[0] ? sys_data_pipe[15:0]  : cvt_out[15:0]
+	};
+	integer bl;
+	always @(posedge clk) begin
+		vl_reg <= sys_active_ctrl ? sys_reg_pipe : out_reg;
+		vl_lane <= vl_lane_nxt;
+		for (bl = 0; bl < NPHYS; bl = bl + 1) begin
+			vl_data[bl*32 +: 32] <= vl_word_nxt;
+			vl_lmask[bl] <= ({27'd0, vl_lane_nxt} % NPHYS == bl);
+		end
+	end
+`else
 	always @(posedge clk) begin
 		vl_reg <= sys_active_ctrl ? sys_reg_pipe : out_reg;
 		vl_lane <= sys_active_ctrl ? sys_lane_r : out_lane;
 		vl_data[15:0]  <= sys_active_b[0] ? sys_data_pipe[15:0]  : cvt_out[15:0];
 		vl_data[31:16] <= sys_active_b[1] ? sys_data_pipe[31:16] : cvt_out[31:16];
 	end
+`endif
 
 	wire unused_ok = &{1'b0, st_wdata_r[23:20], st_wdata_r[15:8], s_off[8:5],
 		so_bo_unused, vk_feat[22], vk_feat[20:0], sc_ctrl_unused,

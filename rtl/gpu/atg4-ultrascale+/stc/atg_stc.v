@@ -22,6 +22,9 @@
 
 module atg_stc #(
 	parameter NPHYS = 8,
+`ifdef CFG_HAS_STG
+	parameter BEAT_W = NPHYS * 32,
+`endif
 	parameter NWARPS = 4,
 	parameter WARP_W = (NWARPS <= 2) ? 1 : ((NWARPS <= 4) ? 2 : 3),
 	parameter GRP_W = 2,
@@ -116,7 +119,12 @@ module atg_stc #(
 	input wire vl_we,
 	input wire [5:0] vl_reg,
 	input wire [4:0] vl_lane,
+`ifdef CFG_HAS_STG
+	input wire [NPHYS-1:0] vl_lmask,
+	input wire [BEAT_W-1:0] vl_data,
+`else
 	input wire [31:0] vl_data,
+`endif
 	input wire vl_go,
 	input wire [31:0] vl_mask,
 	input wire [7:0] vl_go_ptbase,
@@ -128,7 +136,12 @@ module atg_stc #(
 	input wire fl_we,
 	input wire [5:0] fl_reg,
 	input wire [4:0] fl_lane,
+`ifdef CFG_HAS_STG
+	input wire [NPHYS-1:0] fl_lmask,
+	input wire [BEAT_W-1:0] fl_data,
+`else
 	input wire [31:0] fl_data,
+`endif
 	input wire fl_pw_we,
 	input wire [11:0] fl_pw_addr,
 	input wire [31:0] fl_pw_data,
@@ -291,6 +304,9 @@ module atg_stc #(
 	assign su_scrub_busy = su_scrub_busy_r;
 
 	atg_su #(
+`ifdef CFG_HAS_STG
+		.BEAT_W(BEAT_W),
+`endif
 		.NPHYS(NPHYS), .NWARPS(NWARPS), .WARP_W(WARP_W), .GRP_W(GRP_W),
 		.NREGS(NREGS), .SB_ENTRIES(SB_ENTRIES), .SBE_W(SBE_W), .NSU(NSU),
 		.SU_INDEX(SU_INDEX), .FRAG_RESERVE(FRAG_RESERVE), .PACKED(PACKED),
@@ -316,11 +332,19 @@ module atg_stc #(
 		.cs_kick(su_cs_kick_u), .cs_mesh(su_cs_mesh_u), .lc_kick(su_lc_kick_u), .inv(su_inv_u),
 		.vl_req(vl_req), .vl_gnt(vl_gnt), .vl_slot(vl_slot),
 		.vl_ptbase(vl_ptbase), .vl_avail(vl_avail),
-		.vl_we(vl_we), .vl_reg(vl_reg), .vl_lane(vl_lane), .vl_data(vl_data),
+		.vl_we(vl_we), .vl_reg(vl_reg), .vl_lane(vl_lane),
+`ifdef CFG_HAS_STG
+		.vl_lmask(vl_lmask),
+`endif
+		.vl_data(vl_data),
 		.vl_go(vl_go), .vl_mask(vl_mask), .vl_go_ptbase(vl_go_ptbase),
 		.fl_req(fl_req), .fl_gnt(fl_gnt), .fl_slot(fl_slot),
 		.fl_avail(fl_avail),
-		.fl_we(fl_we), .fl_reg(fl_reg), .fl_lane(fl_lane), .fl_data(fl_data),
+		.fl_we(fl_we), .fl_reg(fl_reg), .fl_lane(fl_lane),
+`ifdef CFG_HAS_STG
+		.fl_lmask(fl_lmask),
+`endif
+		.fl_data(fl_data),
 		.fl_pw_we(fl_pw_we), .fl_pw_addr(fl_pw_addr), .fl_pw_data(fl_pw_data),
 		.fl_go(fl_go), .fl_mask(fl_mask), .fl_info(fl_info),
 		.pt_rd(pt_rd), .pt_idx(pt_idx), .pt_word(pt_word), .pt_rdata(pt_rdata),

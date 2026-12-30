@@ -56,6 +56,10 @@ module atg_rx #(
 	parameter ENABLE_MULTIVIEWPORT = 0,
 	parameter MAX_VIEWPORTS = 1,
 	parameter MAX_FB_LAYERS = 1,
+`ifdef CFG_HAS_STG
+	parameter NPHYS = 4,
+	parameter BEAT_W = NPHYS * 32,
+`endif
 	parameter ENABLE_EARLY_DS = 1
 ) (
 	input wire clk,
@@ -88,7 +92,12 @@ module atg_rx #(
 	output wire fl_we,
 	output wire [5:0] fl_reg,
 	output wire [4:0] fl_lane,
+`ifdef CFG_HAS_STG
+	output wire [NPHYS-1:0] fl_lmask,
+	output wire [BEAT_W-1:0] fl_data,
+`else
 	output wire [31:0] fl_data,
+`endif
 	output wire fl_pw_we,
 	output wire [11:0] fl_pw_addr,
 	output wire [31:0] fl_pw_data,
@@ -167,6 +176,10 @@ module atg_rx #(
 		.ENABLE_EARLY_Z(ENABLE_EARLY_Z),
 		.COARSE_SCAN(COARSE_SCAN),
 		.ENABLE_MULTIVIEWPORT(RX_MVP),
+`ifdef CFG_HAS_STG
+		.NPHYS(NPHYS),
+		.BEAT_W(BEAT_W),
+`endif
 		.ENABLE_EARLY_DS(ENABLE_EARLY_DS)
 	) back (
 		.clk(clk), .rst_n(rst_n), .st_we(st_we), .st_idx(st_idx), .st_wdata(st_wdata),
@@ -181,6 +194,9 @@ module atg_rx #(
 		.front_pt_active(c_pt_busy),
 		.pt_free(pt_free), .pt_free_idx(pt_free_idx),
 		.fl_req(fl_req), .fl_gnt(fl_gnt), .fl_we(fl_we), .fl_reg(fl_reg), .fl_lane(fl_lane),
+`ifdef CFG_HAS_STG
+		.fl_lmask(fl_lmask),
+`endif
 		.fl_data(fl_data), .fl_pw_we(fl_pw_we), .fl_pw_addr(fl_pw_addr), .fl_pw_data(fl_pw_data),
 		.fl_go(fl_go), .fl_mask(fl_mask), .fl_info(fl_info),
 		.eds_req_valid(eds_req_valid), .eds_req_ready(eds_req_ready),

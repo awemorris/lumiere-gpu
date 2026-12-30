@@ -32,6 +32,10 @@
 
 module atg_rx_frag #(
 	parameter ENABLE_MSAA = `ATG_RX_DEFAULT_ENABLE_MSAA,
+`ifdef CFG_HAS_STG
+	parameter NPHYS = 4,
+	parameter BEAT_W = NPHYS * 32,
+`endif
 	parameter ENABLE_EARLY_DS = 1
 ) (
 	input wire clk,
@@ -68,7 +72,12 @@ module atg_rx_frag #(
 	output wire fl_we,
 	output wire [5:0] fl_reg,
 	output wire [4:0] fl_lane,
+`ifdef CFG_HAS_STG
+	output wire [NPHYS-1:0] fl_lmask,
+	output wire [BEAT_W-1:0] fl_data,
+`else
 	output wire [31:0] fl_data,
+`endif
 	output wire fl_pw_we,
 	output wire [11:0] fl_pw_addr,
 	output wire [31:0] fl_pw_data,
@@ -1277,7 +1286,12 @@ module atg_rx_frag #(
 	reg r_fl_we_int;
 	(* extract_reset = "no" *) reg [5:0] r_fl_reg;
 	(* extract_reset = "no" *) reg [4:0] r_fl_lane;
+`ifdef CFG_HAS_STG
+	(* extract_reset = "no" *) reg [NPHYS-1:0] r_fl_lmask;
+	(* extract_reset = "no" *) reg [BEAT_W-1:0] r_fl_data;
+`else
 	(* extract_reset = "no" *) reg [31:0] r_fl_data;
+`endif
 
 	reg fl_req_r;
 	reg fl_gnt_r;
@@ -1290,6 +1304,9 @@ module atg_rx_frag #(
 	assign fl_we   = r_fl_we;
 	assign fl_reg  = r_fl_reg;
 	assign fl_lane = r_fl_lane;
+`ifdef CFG_HAS_STG
+	assign fl_lmask = r_fl_lmask;
+`endif
 	assign fl_data = r_fl_data;
 	assign fl_go   = r_fl_go && !sess_abort;
 	assign sq_req  = r_fl_go && !sess_abort;
@@ -1336,7 +1353,17 @@ module atg_rx_frag #(
 
 		r_fl_reg  <= {2'd0, r_w1_wr};
 		r_fl_lane <= {r_w1_qi, r_w1_wl};
+`ifdef CFG_HAS_STG
+		begin : b_fl_pack
+			integer bl;
+			for (bl = 0; bl < NPHYS; bl = bl + 1) begin
+				r_fl_data[bl*32 +: 32] <= fl_data_comb;
+				r_fl_lmask[bl] <= ({27'd0, r_w1_qi, r_w1_wl} % NPHYS == bl);
+			end
+		end
+`else
 		r_fl_data <= fl_data_comb;
+`endif
 
 		if (grp_claim_en) begin
 			w_base   <= head_base;

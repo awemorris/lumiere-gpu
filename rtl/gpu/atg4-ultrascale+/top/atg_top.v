@@ -1340,9 +1340,15 @@ module atg_top #(
 		.ENABLE_PROTECTED_MEMORY(PMEM),
 		.ENABLE_VULKAN_MEMORY_MODEL(ENABLE_VULKAN_MEMORY_MODEL),
 		.ENABLE_DISP_PROTECTED(ENABLE_DISP_PROTECTED),
+`ifdef CFG_HAS_STG
+		.HAS_L2((HAS_L2 != 0) ? 1 : (NSU > 0)),
+		.L2_WAYS((HAS_L2 != 0) ? L2_WAYS : 4),
+		.L2_SET_W((HAS_L2 != 0) ? L2_SET_W : 6),
+`else
 		.HAS_L2(HAS_L2),
 		.L2_WAYS(L2_WAYS),
 		.L2_SET_W(L2_SET_W),
+`endif
 		.TU_L1_CACHE_KB(TU_L1_CACHE_KB)
 	) cp (
 		.clk(clk),
@@ -1798,9 +1804,15 @@ module atg_top #(
 		.PROT_PLB_W(PROT_PLB_W),
 		.PROT_GRANTS(PROT_GRANTS),
 		.PROT_GIDX_W(PROT_GIDX_W),
+`ifdef CFG_HAS_STG
+		.HAS_L2((HAS_L2 != 0) ? 1 : (NSU > 0)),
+		.L2_WAYS((HAS_L2 != 0) ? L2_WAYS : 4),
+		.L2_SET_W((HAS_L2 != 0) ? L2_SET_W : 6),
+`else
 		.HAS_L2(HAS_L2),
 		.L2_WAYS(L2_WAYS),
 		.L2_SET_W(L2_SET_W),
+`endif
 		.USE_FLUSH_REP(1),
 		.HAS_MMU_WALK(0),
 		.HAS_MMU_L1(HAS_HW_WALKER != 0 ? 1 : 0),
@@ -2197,7 +2209,14 @@ module atg_top #(
 	wire [7:0] vl_ptbase;
 	wire [5:0] vl_reg;
 	wire [4:0] vl_lane;
+`ifdef CFG_HAS_STG
+	localparam SU_BEAT_W = SU_NPHYS * 32;
+	wire [SU_NPHYS-1:0] vl_lmask;
+	wire [SU_BEAT_W-1:0] vl_data;
+	wire [31:0] vl_mask;
+`else
 	wire [31:0] vl_data, vl_mask;
+`endif
 	/* RX ↔ SU 0. */
 	wire [7:0] pt_done;
 	wire pt_rd, pt_free;
@@ -2207,7 +2226,13 @@ module atg_top #(
 	wire fl_req, fl_gnt, fl_we, fl_pw_we, fl_go;
 	wire [5:0] fl_reg;
 	wire [4:0] fl_lane;
+`ifdef CFG_HAS_STG
+	wire [SU_NPHYS-1:0] fl_lmask;
+	wire [SU_BEAT_W-1:0] fl_data;
+	wire [31:0] fl_pw_data, fl_mask;
+`else
 	wire [31:0] fl_data, fl_pw_data, fl_mask;
+`endif
 	wire [11:0] fl_pw_addr;
 	wire [95:0] fl_info;
 	/* Mesh Stream: SU 0 → RX */
@@ -2548,6 +2573,9 @@ module atg_top #(
 		.HAS_DS_CACHE(HAS_DS_CACHE),
 		.HAS_PT(FPC_HAS_PT), .LINK_FF(FPC_HAS_PT),
 		.NPHYS(SU_NPHYS),
+`ifdef CFG_HAS_STG
+		.BEAT_W(SU_BEAT_W),
+`endif
 		.GRP_W(SU_GRP_W),
 		.PT_ENTRIES(SU_PT_ENTRIES),
 		.VARY_WORDS(SU_VARY_WORDS)
@@ -2559,8 +2587,14 @@ module atg_top #(
 		.vf_busy(vf_busy), .rx_busy(rx_busy), .rop_busy(rop_busy),
 		.vf_fsm(vf_fsm), .rx_fsm(rx_fsm), .rop_fsm(rop_fsm),
 		.vl_req(vl_req), .vl_gnt(vl_gnt), .vl_ptbase(vl_ptbase), .vl_we(vl_we), .vl_reg(vl_reg),
+`ifdef CFG_HAS_STG
+		.vl_lmask(vl_lmask),
+`endif
 		.vl_lane(vl_lane), .vl_data(vl_data), .vl_go(vl_go), .vl_mask(vl_mask),
 		.fl_req(fl_req), .fl_gnt(fl_gnt), .fl_we(fl_we), .fl_reg(fl_reg), .fl_lane(fl_lane),
+`ifdef CFG_HAS_STG
+		.fl_lmask(fl_lmask),
+`endif
 		.fl_data(fl_data), .fl_pw_we(fl_pw_we), .fl_pw_addr(fl_pw_addr), .fl_pw_data(fl_pw_data),
 		.fl_go(fl_go), .fl_mask(fl_mask), .fl_info(fl_info),
 		.pt_rd(pt_rd), .pt_idx(pt_idx), .pt_word(pt_word), .pt_rdata(pt_rdata),
@@ -2863,7 +2897,7 @@ module atg_top #(
 		wire stg_abort_empty_u;
 		atg_stg #(
 			.NSTC(STG_NSTC),
-			.NPHYS(SU_NPHYS), .BEAT_W(32), .NWARPS(SU_NWARPS), .WARP_W(SU_WARP_W), .GRP_W(SU_GRP_W),
+			.NPHYS(SU_NPHYS), .BEAT_W(SU_BEAT_W), .NWARPS(SU_NWARPS), .WARP_W(SU_WARP_W), .GRP_W(SU_GRP_W),
 			.NREGS(SU_NREGS), .SB_ENTRIES(SU_SB_ENTRIES), .SBE_W(SU_SBE_W),
 			.FRAG_RESERVE(SU_FRAG_RESERVE), .PACKED(SU_PACKED),
 			.PK_SHARED(SU_PK_SHARED), .SUBGROUP(SU_SUBGROUP),
@@ -2920,11 +2954,19 @@ module atg_top #(
 			.desc_inval(tu_desc_inval),
 			.vl_req(vl_req), .vl_gnt(vl_gnt), .vl_slot(stc_vl_slot_u),
 			.vl_ptbase(), .vl_avail(stc_vl_avail_u),
-			.vl_we(vl_we), .vl_reg(vl_reg), .vl_lane(vl_lane), .vl_data(vl_data),
+			.vl_we(vl_we), .vl_reg(vl_reg), .vl_lane(vl_lane),
+`ifdef CFG_HAS_STG
+			.vl_lmask(vl_lmask),
+`endif
+			.vl_data(vl_data),
 			.vl_go(vl_go), .vl_mask(vl_mask), .vl_go_ptbase(fpc_vl_go_ptbase),
 			.fl_req(fl_req), .fl_gnt(fl_gnt), .fl_slot(stc_fl_slot_u),
 			.fl_avail(stc_fl_avail_u),
-			.fl_we(fl_we), .fl_reg(fl_reg), .fl_lane(fl_lane), .fl_data(fl_data),
+			.fl_we(fl_we), .fl_reg(fl_reg), .fl_lane(fl_lane),
+`ifdef CFG_HAS_STG
+			.fl_lmask(fl_lmask),
+`endif
+			.fl_data(fl_data),
 			.fl_pw_we(fl_pw_we), .fl_pw_addr(fl_pw_addr), .fl_pw_data(fl_pw_data),
 			.fl_go(fl_go), .fl_mask(fl_mask), .fl_info(fl_info),
 			.pt_exp_valid(fpc_pt_exp_valid), .pt_exp_ready(FPC_HAS_PT != 0 ? fpc_pt_exp_ready : 1'b1),
@@ -3009,11 +3051,19 @@ module atg_top #(
 			.desc_inval(tu_desc_inval),
 			.vl_req(vl_req), .vl_gnt(vl_gnt), .vl_slot(stc_vl_slot_u),
 			.vl_ptbase(stc_vl_ptbase_u), .vl_avail(stc_vl_avail_u),
-			.vl_we(vl_we), .vl_reg(vl_reg), .vl_lane(vl_lane), .vl_data(vl_data),
+			.vl_we(vl_we), .vl_reg(vl_reg), .vl_lane(vl_lane),
+`ifdef CFG_HAS_STG
+			.vl_lmask(vl_lmask),
+`endif
+			.vl_data(vl_data),
 			.vl_go(vl_go), .vl_mask(vl_mask), .vl_go_ptbase(fpc_vl_go_ptbase),
 			.fl_req(fl_req), .fl_gnt(fl_gnt), .fl_slot(stc_fl_slot_u),
 			.fl_avail(stc_fl_avail_u),
-			.fl_we(fl_we), .fl_reg(fl_reg), .fl_lane(fl_lane), .fl_data(fl_data),
+			.fl_we(fl_we), .fl_reg(fl_reg), .fl_lane(fl_lane),
+`ifdef CFG_HAS_STG
+			.fl_lmask(fl_lmask),
+`endif
+			.fl_data(fl_data),
 			.fl_pw_we(fl_pw_we), .fl_pw_addr(fl_pw_addr), .fl_pw_data(fl_pw_data),
 			.fl_go(fl_go), .fl_mask(fl_mask), .fl_info(fl_info),
 			.pt_rd(pt_rd), .pt_idx(pt_idx), .pt_word(pt_word), .pt_rdata(stc_pt_rdata_u),
@@ -3162,6 +3212,9 @@ module atg_top #(
 		);
 
 		atg_su #(
+`ifdef CFG_HAS_STG
+			.BEAT_W(32),
+`endif
 			.NPHYS(SU_NPHYS), .NWARPS(SU_NWARPS), .WARP_W(SU_WARP_W), .GRP_W(SU_GRP_W),
 			.NREGS(SU_NREGS), .SB_ENTRIES(SU_SB_ENTRIES), .SBE_W(SU_SBE_W), .NSU(NSU),
 			.SU_INDEX(k), .FRAG_RESERVE(SU_FRAG_RESERVE), .PACKED(SU_PACKED),
@@ -3189,12 +3242,18 @@ module atg_top #(
 			.vl_req(su_vl_req_v[k]), .vl_gnt(s_vl_gnt), .vl_slot(s_vl_slot),
 			.vl_ptbase(s_vl_ptbase), .vl_avail(s_vl_avail),
 			.vl_we(su_vl_we_v[k]), .vl_reg(su_vl_reg_v[k*6 +: 6]),
+`ifdef CFG_HAS_STG
+			.vl_lmask({SU_NPHYS{1'b0}}),
+`endif
 			.vl_lane(su_vl_lane_v[k*5 +: 5]), .vl_data(su_vl_data_v[k*32 +: 32]),
 			.vl_go(su_vl_go_v[k]), .vl_mask(su_vl_mask_v[k*32 +: 32]),
 			.vl_go_ptbase(su_vl_go_ptbase_v[k*8 +: 8]),
 			.fl_req(su_fl_req_v[k]), .fl_gnt(s_fl_gnt), .fl_slot(s_fl_slot),
 			.fl_avail(s_fl_avail),
 			.fl_we(su_fl_we_v[k]), .fl_reg(su_fl_reg_v[k*6 +: 6]),
+`ifdef CFG_HAS_STG
+			.fl_lmask({SU_NPHYS{1'b0}}),
+`endif
 			.fl_lane(su_fl_lane_v[k*5 +: 5]), .fl_data(su_fl_data_v[k*32 +: 32]),
 			.fl_pw_we(su_fl_pw_we_v[k]), .fl_pw_addr(su_fl_pw_addr_v[k*12 +: 12]),
 			.fl_pw_data(su_fl_pw_data_v[k*32 +: 32]),

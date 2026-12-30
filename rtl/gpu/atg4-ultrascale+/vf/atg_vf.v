@@ -19,6 +19,10 @@
 module atg_vf #(
 	parameter ADDR_W = 32,	/* GPU address width */
 	parameter LINE_BYTES = 32,	/* AMB line size: 32 or 64 (KC705) */
+`ifdef CFG_HAS_STG
+	parameter NPHYS = 4,
+	parameter BEAT_W = NPHYS * 32,
+`endif
 	parameter LINE_SHIFT = 5	/* log2(LINE_BYTES) */
 ) (
 	input wire clk,
@@ -40,7 +44,12 @@ module atg_vf #(
 	output wire vl_we,
 	output wire [5:0] vl_reg,
 	output wire [4:0] vl_lane,
+`ifdef CFG_HAS_STG
+	output wire [NPHYS-1:0] vl_lmask,
+	output wire [BEAT_W-1:0] vl_data,
+`else
 	output wire [31:0] vl_data,
+`endif
 	/* Primitives to the RX */
 	output wire prim_valid,
 	input wire prim_ready,
@@ -360,13 +369,20 @@ module atg_vf #(
 		.req_valid(fx_req_valid), .req_ready(fx_req_ready), .req_write(fx_req_write), .req_line(fx_req_line), .req_be(fx_req_be), .req_wdata(fx_req_wdata), .req_tag(fx_req_tag), .rsp_valid(fx_rsp_valid), .rsp_write(fx_rsp_write), .rsp_tag(fx_rsp_tag), .rsp_rdata(fx_rsp_rdata), .rsp_error(fx_rsp_error)
 	);
 
+`ifdef CFG_HAS_STG
+	atg_vf_conv #(.NPHYS(NPHYS), .BEAT_W(BEAT_W)) conv (
+`else
 	atg_vf_conv conv (
+`endif
 		.clk(clk), .rst_n(rst_n), .st_we(st_we_cv), .st_idx(st_idx_cv), .st_wdata(st_wdata_cv),
 		.sess_abort(sess_abort),
 		.af_valid(af_valid), .af_ready(af_ready), .af_attr(af_attr), .af_lane(af_lane),
 		.af_raw(af_raw), .af_oob(af_oob), .af_last(af_last),
 		.vb_valid(vb_valid), .vb_ready(vb_ready), .vb_index(vb_index), .vb_inst(vb_inst),
 		.vb_lane(vb_lane),
+`ifdef CFG_HAS_STG
+		.vl_lmask(vl_lmask),
+`endif
 		.vl_we(vl_we), .vl_reg(vl_reg), .vl_lane(vl_lane), .vl_data(vl_data),
 		.conv_done(conv_done)
 	);

@@ -55,6 +55,9 @@ module atg_fpc #(
 	parameter GRP_W = 2,	/* log2(32/NPHYS) */
 	parameter PT_ENTRIES = 64,
 	parameter VARY_WORDS = 16,
+`ifdef CFG_HAS_STG
+	parameter BEAT_W = NPHYS * 32,
+`endif
 	parameter LINK_FF = 0	/* 1: flip-flops on the four links to the SUs */
 ) (
 	input wire clk,
@@ -83,7 +86,12 @@ module atg_fpc #(
 	output wire vl_we,
 	output wire [5:0] vl_reg,
 	output wire [4:0] vl_lane,
+`ifdef CFG_HAS_STG
+	output wire [NPHYS-1:0] vl_lmask,
+	output wire [BEAT_W-1:0] vl_data,
+`else
 	output wire [31:0] vl_data,
+`endif
 	output wire vl_go,
 	output wire [31:0] vl_mask,
 	/* Link 2: fragment warps to the SU */
@@ -92,7 +100,12 @@ module atg_fpc #(
 	output wire fl_we,
 	output wire [5:0] fl_reg,
 	output wire [4:0] fl_lane,
+`ifdef CFG_HAS_STG
+	output wire [NPHYS-1:0] fl_lmask,
+	output wire [BEAT_W-1:0] fl_data,
+`else
 	output wire [31:0] fl_data,
+`endif
 	output wire fl_pw_we,
 	output wire [11:0] fl_pw_addr,
 	output wire [31:0] fl_pw_data,
@@ -171,12 +184,24 @@ module atg_fpc #(
 	wire vl_req_i, vl_gnt_i, vl_we_i, vl_go_i;
 	wire [5:0] vl_reg_i;
 	wire [4:0] vl_lane_i;
+`ifdef CFG_HAS_STG
+	wire [NPHYS-1:0] vl_lmask_i;
+	wire [BEAT_W-1:0] vl_data_i;
+	wire [31:0] vl_mask_i;
+`else
 	wire [31:0] vl_data_i, vl_mask_i;
+`endif
 	wire [7:0] vl_go_ptbase_i;
 	wire fl_req_i, fl_gnt_i, fl_we_i, fl_pw_we_i, fl_go_i;
 	wire [5:0] fl_reg_i;
 	wire [4:0] fl_lane_i;
+`ifdef CFG_HAS_STG
+	wire [NPHYS-1:0] fl_lmask_i;
+	wire [BEAT_W-1:0] fl_data_i;
+	wire [31:0] fl_pw_data_i, fl_mask_i;
+`else
 	wire [31:0] fl_data_i, fl_pw_data_i, fl_mask_i;
+`endif
 	wire [11:0] fl_pw_addr_i;
 	wire [95:0] fl_info_i;
 	wire pxq_valid, pxq_ready, pxq_end;	/* exports to the PT */
@@ -325,12 +350,24 @@ module atg_fpc #(
 		reg vl_req_r, vl_we_r, vl_go_r, vl_gnt_r;
 		reg [5:0] vl_reg_r;
 		reg [4:0] vl_lane_r;
+`ifdef CFG_HAS_STG
+		reg [NPHYS-1:0] vl_lmask_r;
+		reg [BEAT_W-1:0] vl_data_r;
+		reg [31:0] vl_mask_r;
+`else
 		reg [31:0] vl_data_r, vl_mask_r;
+`endif
 		reg [7:0] vl_go_ptbase_r;
 		reg fl_req_r, fl_we_r, fl_pw_we_r, fl_go_r, fl_gnt_r;
 		reg [5:0] fl_reg_r;
 		reg [4:0] fl_lane_r;
+`ifdef CFG_HAS_STG
+		reg [NPHYS-1:0] fl_lmask_r;
+		reg [BEAT_W-1:0] fl_data_r;
+		reg [31:0] fl_pw_data_r, fl_mask_r;
+`else
 		reg [31:0] fl_data_r, fl_pw_data_r, fl_mask_r;
+`endif
 		reg [11:0] fl_pw_addr_r;
 		reg [95:0] fl_info_r;
 		always @(posedge clk or negedge rst_n) begin
@@ -349,11 +386,17 @@ module atg_fpc #(
 		always @(posedge clk) begin
 			vl_reg_r <= vl_reg_i;
 			vl_lane_r <= vl_lane_i;
+`ifdef CFG_HAS_STG
+			vl_lmask_r <= vl_lmask_i;
+`endif
 			vl_data_r <= vl_data_i;
 			vl_mask_r <= vl_mask_i;
 			vl_go_ptbase_r <= vl_go_ptbase_i;
 			fl_reg_r <= fl_reg_i;
 			fl_lane_r <= fl_lane_i;
+`ifdef CFG_HAS_STG
+			fl_lmask_r <= fl_lmask_i;
+`endif
 			fl_data_r <= fl_data_i;
 			fl_pw_addr_r <= fl_pw_addr_i;
 			fl_pw_data_r <= fl_pw_data_i;
@@ -365,6 +408,9 @@ module atg_fpc #(
 		assign vl_we = vl_we_r;
 		assign vl_reg = vl_reg_r;
 		assign vl_lane = vl_lane_r;
+`ifdef CFG_HAS_STG
+		assign vl_lmask = vl_lmask_r;
+`endif
 		assign vl_data = vl_data_r;
 		assign vl_go = vl_go_r;
 		assign vl_mask = vl_mask_r;
@@ -374,6 +420,9 @@ module atg_fpc #(
 		assign fl_we = fl_we_r;
 		assign fl_reg = fl_reg_r;
 		assign fl_lane = fl_lane_r;
+`ifdef CFG_HAS_STG
+		assign fl_lmask = fl_lmask_r;
+`endif
 		assign fl_data = fl_data_r;
 		assign fl_pw_we = fl_pw_we_r;
 		assign fl_pw_addr = fl_pw_addr_r;
@@ -448,6 +497,9 @@ module atg_fpc #(
 		assign vl_we = vl_we_i;
 		assign vl_reg = vl_reg_i;
 		assign vl_lane = vl_lane_i;
+`ifdef CFG_HAS_STG
+		assign vl_lmask = vl_lmask_i;
+`endif
 		assign vl_data = vl_data_i;
 		assign vl_go = vl_go_i;
 		assign vl_mask = vl_mask_i;
@@ -457,6 +509,9 @@ module atg_fpc #(
 		assign fl_we = fl_we_i;
 		assign fl_reg = fl_reg_i;
 		assign fl_lane = fl_lane_i;
+`ifdef CFG_HAS_STG
+		assign fl_lmask = fl_lmask_i;
+`endif
 		assign fl_data = fl_data_i;
 		assign fl_pw_we = fl_pw_we_i;
 		assign fl_pw_addr = fl_pw_addr_i;
@@ -532,11 +587,18 @@ module atg_fpc #(
 			.out_rst_n(vf_rst_n_u)
 		);
 
+`ifdef CFG_HAS_STG
+		atg_vf #(.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .NPHYS(NPHYS), .BEAT_W(BEAT_W), .LINE_SHIFT(LINE_SHIFT)) vf (
+`else
 		atg_vf #(.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT)) vf (
+`endif
 			.clk(clk), .rst_n(vf_rst_n_u), .sess_abort(vf_sess_abort_u), .st_we(vf_st_we_u), .st_idx(vf_st_idx_u), .st_wdata(vf_st_wdata_u),
 			.draw_kick(vf_draw_kick_u), .busy(vf_busy), .fsm(vf_fsm),
 			.vl_req(vf_vl_req), .vl_gnt(vl_gnt_i), .vl_ptbase(vf_vl_ptbase), .vl_go(vl_go_i),
 			.vl_mask(vl_mask_i), .vl_we(vl_we_i), .vl_reg(vl_reg_i), .vl_lane(vl_lane_i),
+`ifdef CFG_HAS_STG
+			.vl_lmask(vl_lmask_i),
+`endif
 			.vl_data(vl_data_i),
 			.prim_valid(vf_prim_valid), .prim_ready(vf_prim_ready), .prim_vtx(vf_prim_vtx),
 			.prim_id(vf_prim_id), .prim_free(vf_prim_free), .prim_last(vf_prim_last),
@@ -557,7 +619,12 @@ module atg_fpc #(
 		assign vl_we_i = 1'b0;
 		assign vl_reg_i = 6'd0;
 		assign vl_lane_i = 5'd0;
+`ifdef CFG_HAS_STG
+		assign vl_lmask_i = {NPHYS{1'b0}};
+		assign vl_data_i = {BEAT_W{1'b0}};
+`else
 		assign vl_data_i = 32'd0;
+`endif
 		assign vf_prim_valid = 1'b0;
 		assign vf_prim_vtx = 26'd0;
 		assign vf_prim_id = 32'd0;
@@ -597,6 +664,10 @@ module atg_fpc #(
 			.ENABLE_MULTIVIEWPORT(RX_ENABLE_MULTIVIEWPORT),
 			.MAX_VIEWPORTS(MAX_VIEWPORTS),
 			.MAX_FB_LAYERS(MAX_FB_LAYERS),
+`ifdef CFG_HAS_STG
+			.NPHYS(NPHYS),
+			.BEAT_W(BEAT_W),
+`endif
 			.ENABLE_EARLY_DS(HAS_ROP != 0 ? 1 : 0)
 		) rx (
 			.clk(clk), .rst_n(rx_rst_n_u), .sess_abort(rx_sess_abort_u), .st_we(rx_st_we_u), .st_idx(rx_st_idx_u), .st_wdata(rx_st_wdata_u),
@@ -606,7 +677,11 @@ module atg_fpc #(
 			.pt_rd(rx_pt_rd), .pt_idx(rx_pt_idx), .pt_word(rx_pt_word), .pt_rdata(rx_pt_rdata),
 			.pt_free(rx_pt_free), .pt_free_idx(rx_pt_free_idx),
 			.fl_req(fl_req_i), .fl_gnt(fl_gnt_i), .fl_we(fl_we_i), .fl_reg(fl_reg_i),
-			.fl_lane(fl_lane_i), .fl_data(fl_data_i), .fl_pw_we(fl_pw_we_i),
+			.fl_lane(fl_lane_i),
+`ifdef CFG_HAS_STG
+			.fl_lmask(fl_lmask_i),
+`endif
+			.fl_data(fl_data_i), .fl_pw_we(fl_pw_we_i),
 			.fl_pw_addr(fl_pw_addr_i), .fl_pw_data(fl_pw_data_i), .fl_go(fl_go_i),
 			.fl_mask(fl_mask_i), .fl_info(fl_info_i),
 			.eds_req_valid(eds_req_valid), .eds_req_ready(eds_req_ready),
@@ -636,7 +711,12 @@ module atg_fpc #(
 		assign fl_we_i = 1'b0;
 		assign fl_reg_i = 6'd0;
 		assign fl_lane_i = 5'd0;
+`ifdef CFG_HAS_STG
+		assign fl_lmask_i = {NPHYS{1'b0}};
+		assign fl_data_i = {BEAT_W{1'b0}};
+`else
 		assign fl_data_i = 32'd0;
+`endif
 		assign fl_pw_we_i = 1'b0;
 		assign fl_pw_addr_i = 12'd0;
 		assign fl_pw_data_i = 32'd0;

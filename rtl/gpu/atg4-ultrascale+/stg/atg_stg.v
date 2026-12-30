@@ -117,6 +117,7 @@ module atg_stg #(
 	input wire vl_we,
 	input wire [5:0] vl_reg,
 	input wire [4:0] vl_lane,
+	input wire [NPHYS-1:0] vl_lmask,
 	input wire [BEAT_W-1:0] vl_data,
 	input wire vl_go,
 	input wire [31:0] vl_mask,
@@ -129,6 +130,7 @@ module atg_stg #(
 	input wire fl_we,
 	input wire [5:0] fl_reg,
 	input wire [4:0] fl_lane,
+	input wire [NPHYS-1:0] fl_lmask,
 	input wire [BEAT_W-1:0] fl_data,
 	input wire fl_pw_we,
 	input wire [11:0] fl_pw_addr,
@@ -195,6 +197,7 @@ module atg_stg #(
 	wire [WARP_W-1:0] l1_slot [0:NSTC];
 	wire [5:0] l1_reg [0:NSTC];
 	wire [4:0] l1_lane [0:NSTC];
+	wire [NPHYS-1:0] l1_lmask [0:NSTC];
 	wire [BEAT_W-1:0] l1_data [0:NSTC];
 	wire [31:0] l1_mask [0:NSTC];
 	wire [7:0] l1_ptbase [0:NSTC];
@@ -204,6 +207,7 @@ module atg_stg #(
 	wire [WARP_W-1:0] l2_slot [0:NSTC];
 	wire [5:0] l2_reg [0:NSTC];
 	wire [4:0] l2_lane [0:NSTC];
+	wire [NPHYS-1:0] l2_lmask [0:NSTC];
 	wire [BEAT_W-1:0] l2_data [0:NSTC];
 	wire [11:0] l2_pw_addr [0:NSTC];
 	wire [31:0] l2_pw_data [0:NSTC];
@@ -255,22 +259,22 @@ module atg_stg #(
 	/* Distributor at index 0 */
 	atg_stg_dist #(
 		.NSTC(NSTC), .NWARPS(NWARPS), .WARP_W(WARP_W),
-		.FRAG_RESERVE(FRAG_RESERVE), .BEAT_W(BEAT_W)
+		.FRAG_RESERVE(FRAG_RESERVE), .NPHYS(NPHYS), .BEAT_W(BEAT_W)
 	) u_dist (
 		.clk(clk), .rst_n(rst_n),
 		.vl_req(vl_req), .vl_gnt(vl_gnt), .vl_slot(vl_slot), .vl_ptbase(vl_ptbase), .vl_avail(vl_avail),
-		.vl_we(vl_we), .vl_reg(vl_reg), .vl_lane(vl_lane), .vl_data(vl_data),
+		.vl_we(vl_we), .vl_reg(vl_reg), .vl_lane(vl_lane), .vl_lmask(vl_lmask), .vl_data(vl_data),
 		.vl_go(vl_go), .vl_mask(vl_mask), .vl_go_ptbase(vl_go_ptbase),
 		.fl_req(fl_req), .fl_gnt(fl_gnt), .fl_slot(fl_slot), .fl_avail(fl_avail),
-		.fl_we(fl_we), .fl_reg(fl_reg), .fl_lane(fl_lane), .fl_data(fl_data),
+		.fl_we(fl_we), .fl_reg(fl_reg), .fl_lane(fl_lane), .fl_lmask(fl_lmask), .fl_data(fl_data),
 		.fl_pw_we(fl_pw_we), .fl_pw_addr(fl_pw_addr), .fl_pw_data(fl_pw_data),
 		.fl_go(fl_go), .fl_mask(fl_mask), .fl_info(fl_info),
 		.sess_abort(sess_abort), .cs_kick(cs_kick), .lc_kick(lc_kick),
 		.l1_valid(l1_valid[0]), .l1_stc(l1_stc[0]), .l1_slot(l1_slot[0]),
-		.l1_we(l1_we[0]), .l1_reg(l1_reg[0]), .l1_lane(l1_lane[0]), .l1_data(l1_data[0]),
+		.l1_we(l1_we[0]), .l1_reg(l1_reg[0]), .l1_lane(l1_lane[0]), .l1_lmask(l1_lmask[0]), .l1_data(l1_data[0]),
 		.l1_go(l1_go[0]), .l1_mask(l1_mask[0]), .l1_ptbase(l1_ptbase[0]),
 		.l2_valid(l2_valid[0]), .l2_stc(l2_stc[0]), .l2_slot(l2_slot[0]),
-		.l2_we(l2_we[0]), .l2_reg(l2_reg[0]), .l2_lane(l2_lane[0]), .l2_data(l2_data[0]),
+		.l2_we(l2_we[0]), .l2_reg(l2_reg[0]), .l2_lane(l2_lane[0]), .l2_lmask(l2_lmask[0]), .l2_data(l2_data[0]),
 		.l2_pw_we(l2_pw_we[0]), .l2_pw_addr(l2_pw_addr[0]), .l2_pw_data(l2_pw_data[0]),
 		.l2_go(l2_go[0]), .l2_mask(l2_mask[0]), .l2_info(l2_info[0]),
 		.l8_ret_valid(l8_ret_valid[0]), .l8_ret_stc(l8_ret_stc[0]),
@@ -378,6 +382,7 @@ module atg_stg #(
 		wire        s_vl_req, s_vl_we, s_vl_go;
 		wire [5:0]  s_vl_reg;
 		wire [4:0]  s_vl_lane;
+		wire [NPHYS-1:0] s_vl_lmask;
 		wire [BEAT_W-1:0] s_vl_data;
 		wire [31:0] s_vl_mask;
 		wire [7:0]  s_vl_go_ptbase;
@@ -385,6 +390,7 @@ module atg_stg #(
 		wire        s_fl_req, s_fl_we, s_fl_pw_we, s_fl_go;
 		wire [5:0]  s_fl_reg;
 		wire [4:0]  s_fl_lane;
+		wire [NPHYS-1:0] s_fl_lmask;
 		wire [BEAT_W-1:0] s_fl_data;
 		wire [11:0] s_fl_pw_addr;
 		wire [31:0] s_fl_pw_data, s_fl_mask;
@@ -441,17 +447,17 @@ module atg_stg #(
 		) u_node (
 			.clk(clk), .rst_n(rst_n),
 			.up_l1_valid(l1_valid[gi]), .up_l1_stc(l1_stc[gi]), .up_l1_slot(l1_slot[gi]),
-			.up_l1_we(l1_we[gi]), .up_l1_reg(l1_reg[gi]), .up_l1_lane(l1_lane[gi]), .up_l1_data(l1_data[gi]),
+			.up_l1_we(l1_we[gi]), .up_l1_reg(l1_reg[gi]), .up_l1_lane(l1_lane[gi]), .up_l1_lmask(l1_lmask[gi]), .up_l1_data(l1_data[gi]),
 			.up_l1_go(l1_go[gi]), .up_l1_mask(l1_mask[gi]), .up_l1_ptbase(l1_ptbase[gi]),
 			.dn_l1_valid(l1_valid[gi+1]), .dn_l1_stc(l1_stc[gi+1]), .dn_l1_slot(l1_slot[gi+1]),
-			.dn_l1_we(l1_we[gi+1]), .dn_l1_reg(l1_reg[gi+1]), .dn_l1_lane(l1_lane[gi+1]), .dn_l1_data(l1_data[gi+1]),
+			.dn_l1_we(l1_we[gi+1]), .dn_l1_reg(l1_reg[gi+1]), .dn_l1_lane(l1_lane[gi+1]), .dn_l1_lmask(l1_lmask[gi+1]), .dn_l1_data(l1_data[gi+1]),
 			.dn_l1_go(l1_go[gi+1]), .dn_l1_mask(l1_mask[gi+1]), .dn_l1_ptbase(l1_ptbase[gi+1]),
 			.up_l2_valid(l2_valid[gi]), .up_l2_stc(l2_stc[gi]), .up_l2_slot(l2_slot[gi]),
-			.up_l2_we(l2_we[gi]), .up_l2_reg(l2_reg[gi]), .up_l2_lane(l2_lane[gi]), .up_l2_data(l2_data[gi]),
+			.up_l2_we(l2_we[gi]), .up_l2_reg(l2_reg[gi]), .up_l2_lane(l2_lane[gi]), .up_l2_lmask(l2_lmask[gi]), .up_l2_data(l2_data[gi]),
 			.up_l2_pw_we(l2_pw_we[gi]), .up_l2_pw_addr(l2_pw_addr[gi]), .up_l2_pw_data(l2_pw_data[gi]),
 			.up_l2_go(l2_go[gi]), .up_l2_mask(l2_mask[gi]), .up_l2_info(l2_info[gi]),
 			.dn_l2_valid(l2_valid[gi+1]), .dn_l2_stc(l2_stc[gi+1]), .dn_l2_slot(l2_slot[gi+1]),
-			.dn_l2_we(l2_we[gi+1]), .dn_l2_reg(l2_reg[gi+1]), .dn_l2_lane(l2_lane[gi+1]), .dn_l2_data(l2_data[gi+1]),
+			.dn_l2_we(l2_we[gi+1]), .dn_l2_reg(l2_reg[gi+1]), .dn_l2_lane(l2_lane[gi+1]), .dn_l2_lmask(l2_lmask[gi+1]), .dn_l2_data(l2_data[gi+1]),
 			.dn_l2_pw_we(l2_pw_we[gi+1]), .dn_l2_pw_addr(l2_pw_addr[gi+1]), .dn_l2_pw_data(l2_pw_data[gi+1]),
 			.dn_l2_go(l2_go[gi+1]), .dn_l2_mask(l2_mask[gi+1]), .dn_l2_info(l2_info[gi+1]),
 			.dn_l3_valid(l3_valid[gi+1]), .dn_l3_ready(l3_ready[gi+1]), .dn_l3_end(l3_end[gi+1]),
@@ -505,10 +511,10 @@ module atg_stg #(
 			.stc_desc_bind_kind(s_desc_bind_kind), .stc_desc_bind_set(s_desc_bind_set),
 			.stc_desc_bind_va(s_desc_bind_va), .stc_desc_bind_size(s_desc_bind_size), .stc_desc_inval(s_desc_inval),
 			.stc_vl_req(s_vl_req), .stc_vl_we(s_vl_we), .stc_vl_reg(s_vl_reg),
-			.stc_vl_lane(s_vl_lane), .stc_vl_data(s_vl_data), .stc_vl_go(s_vl_go),
+			.stc_vl_lane(s_vl_lane), .stc_vl_lmask(s_vl_lmask), .stc_vl_data(s_vl_data), .stc_vl_go(s_vl_go),
 			.stc_vl_mask(s_vl_mask), .stc_vl_go_ptbase(s_vl_go_ptbase),
 			.stc_fl_req(s_fl_req), .stc_fl_we(s_fl_we), .stc_fl_reg(s_fl_reg),
-			.stc_fl_lane(s_fl_lane), .stc_fl_data(s_fl_data),
+			.stc_fl_lane(s_fl_lane), .stc_fl_lmask(s_fl_lmask), .stc_fl_data(s_fl_data),
 			.stc_fl_pw_we(s_fl_pw_we), .stc_fl_pw_addr(s_fl_pw_addr), .stc_fl_pw_data(s_fl_pw_data),
 			.stc_fl_go(s_fl_go), .stc_fl_mask(s_fl_mask), .stc_fl_info(s_fl_info),
 			.stc_pt_exp_valid(s_pt_exp_valid), .stc_pt_exp_ready(s_pt_exp_ready), .stc_pt_exp_end(s_pt_exp_end),
@@ -539,7 +545,7 @@ module atg_stg #(
 		);
 
 		atg_stc #(
-			.NPHYS(NPHYS), .NWARPS(NWARPS), .WARP_W(WARP_W), .GRP_W(GRP_W),
+			.NPHYS(NPHYS), .BEAT_W(BEAT_W), .NWARPS(NWARPS), .WARP_W(WARP_W), .GRP_W(GRP_W),
 			.NREGS(NREGS), .SB_ENTRIES(SB_ENTRIES), .SBE_W(SBE_W), .UOP_W(UOP_W),
 			.SHORT_LAT(SHORT_LAT), .NSU(NSTC), .SU_INDEX(gi),
 			.FRAG_RESERVE((gi == 0) ? FRAG_RESERVE : 0),
@@ -580,10 +586,10 @@ module atg_stg #(
 			.desc_bind_kind(s_desc_bind_kind), .desc_bind_set(s_desc_bind_set),
 			.desc_bind_va(s_desc_bind_va), .desc_bind_size(s_desc_bind_size), .desc_inval(s_desc_inval),
 			.vl_req(s_vl_req), .vl_gnt(), .vl_slot(), .vl_ptbase(), .vl_avail(),
-			.vl_we(s_vl_we), .vl_reg(s_vl_reg), .vl_lane(s_vl_lane), .vl_data(s_vl_data[31:0]),
+			.vl_we(s_vl_we), .vl_reg(s_vl_reg), .vl_lane(s_vl_lane), .vl_lmask(s_vl_lmask), .vl_data(s_vl_data),
 			.vl_go(s_vl_go), .vl_mask(s_vl_mask), .vl_go_ptbase(s_vl_go_ptbase),
 			.fl_req(s_fl_req), .fl_gnt(), .fl_slot(), .fl_avail(),
-			.fl_we(s_fl_we), .fl_reg(s_fl_reg), .fl_lane(s_fl_lane), .fl_data(s_fl_data[31:0]),
+			.fl_we(s_fl_we), .fl_reg(s_fl_reg), .fl_lane(s_fl_lane), .fl_lmask(s_fl_lmask), .fl_data(s_fl_data),
 			.fl_pw_we(s_fl_pw_we), .fl_pw_addr(s_fl_pw_addr), .fl_pw_data(s_fl_pw_data),
 			.fl_go(s_fl_go), .fl_mask(s_fl_mask), .fl_info(s_fl_info),
 			.pt_rd(1'b0), .pt_idx(8'd0), .pt_word(7'd0), .pt_rdata(),

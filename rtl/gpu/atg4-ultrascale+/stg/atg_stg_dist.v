@@ -23,6 +23,7 @@ module atg_stg_dist #(
 	parameter NWARPS = 4,
 	parameter WARP_W = (NWARPS <= 2) ? 1 : ((NWARPS <= 4) ? 2 : 3),
 	parameter FRAG_RESERVE = 1,
+	parameter NPHYS = 4,
 	parameter BEAT_W = 32
 ) (
 	input wire clk,
@@ -37,6 +38,7 @@ module atg_stg_dist #(
 	input wire vl_we,
 	input wire [5:0] vl_reg,
 	input wire [4:0] vl_lane,
+	input wire [NPHYS-1:0] vl_lmask,
 	input wire [BEAT_W-1:0] vl_data,
 	input wire vl_go,
 	input wire [31:0] vl_mask,
@@ -50,6 +52,7 @@ module atg_stg_dist #(
 	input wire fl_we,
 	input wire [5:0] fl_reg,
 	input wire [4:0] fl_lane,
+	input wire [NPHYS-1:0] fl_lmask,
 	input wire [BEAT_W-1:0] fl_data,
 	input wire fl_pw_we,
 	input wire [11:0] fl_pw_addr,
@@ -70,6 +73,7 @@ module atg_stg_dist #(
 	output reg l1_we,
 	output reg [5:0] l1_reg,
 	output reg [4:0] l1_lane,
+	output reg [NPHYS-1:0] l1_lmask,
 	output reg [BEAT_W-1:0] l1_data,
 	output reg l1_go,
 	output reg [31:0] l1_mask,
@@ -82,6 +86,7 @@ module atg_stg_dist #(
 	output reg l2_we,
 	output reg [5:0] l2_reg,
 	output reg [4:0] l2_lane,
+	output reg [NPHYS-1:0] l2_lmask,
 	output reg [BEAT_W-1:0] l2_data,
 	output reg l2_pw_we,
 	output reg [11:0] l2_pw_addr,
@@ -202,6 +207,7 @@ module atg_stg_dist #(
 			l1_we      <= 1'b0;
 			l1_reg     <= 6'd0;
 			l1_lane    <= 5'd0;
+			l1_lmask   <= {NPHYS{1'b0}};
 			l1_data    <= {BEAT_W{1'b0}};
 			l1_go      <= 1'b0;
 			l1_mask    <= 32'd0;
@@ -212,6 +218,7 @@ module atg_stg_dist #(
 			l2_we      <= 1'b0;
 			l2_reg     <= 6'd0;
 			l2_lane    <= 5'd0;
+			l2_lmask   <= {NPHYS{1'b0}};
 			l2_data    <= {BEAT_W{1'b0}};
 			l2_pw_we   <= 1'b0;
 			l2_pw_addr <= 12'd0;
@@ -288,6 +295,7 @@ module atg_stg_dist #(
 			l1_we     <= vl_we;
 			l1_reg    <= vl_reg;
 			l1_lane   <= vl_lane;
+			l1_lmask  <= vl_lmask;
 			l1_data   <= vl_data;
 			l1_go     <= vl_go;
 			l1_mask   <= vl_mask;
@@ -300,6 +308,7 @@ module atg_stg_dist #(
 			l2_we      <= fl_we;
 			l2_reg     <= fl_reg;
 			l2_lane    <= fl_lane;
+			l2_lmask   <= fl_lmask;
 			l2_data    <= fl_data;
 			l2_pw_we   <= fl_pw_we;
 			l2_pw_addr <= fl_pw_addr;

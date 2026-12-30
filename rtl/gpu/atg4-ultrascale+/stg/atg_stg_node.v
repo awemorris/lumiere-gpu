@@ -44,6 +44,7 @@ module atg_stg_node #(
 	input wire up_l1_we,
 	input wire [5:0] up_l1_reg,
 	input wire [4:0] up_l1_lane,
+	input wire [NPHYS-1:0] up_l1_lmask,
 	input wire [BEAT_W-1:0] up_l1_data,
 	input wire up_l1_go,
 	input wire [31:0] up_l1_mask,
@@ -55,6 +56,7 @@ module atg_stg_node #(
 	output reg dn_l1_we,
 	output reg [5:0] dn_l1_reg,
 	output reg [4:0] dn_l1_lane,
+	output reg [NPHYS-1:0] dn_l1_lmask,
 	output reg [BEAT_W-1:0] dn_l1_data,
 	output reg dn_l1_go,
 	output reg [31:0] dn_l1_mask,
@@ -67,6 +69,7 @@ module atg_stg_node #(
 	input wire up_l2_we,
 	input wire [5:0] up_l2_reg,
 	input wire [4:0] up_l2_lane,
+	input wire [NPHYS-1:0] up_l2_lmask,
 	input wire [BEAT_W-1:0] up_l2_data,
 	input wire up_l2_pw_we,
 	input wire [11:0] up_l2_pw_addr,
@@ -81,6 +84,7 @@ module atg_stg_node #(
 	output reg dn_l2_we,
 	output reg [5:0] dn_l2_reg,
 	output reg [4:0] dn_l2_lane,
+	output reg [NPHYS-1:0] dn_l2_lmask,
 	output reg [BEAT_W-1:0] dn_l2_data,
 	output reg dn_l2_pw_we,
 	output reg [11:0] dn_l2_pw_addr,
@@ -248,6 +252,7 @@ module atg_stg_node #(
 	output wire stc_vl_we,
 	output wire [5:0] stc_vl_reg,
 	output wire [4:0] stc_vl_lane,
+	output wire [NPHYS-1:0] stc_vl_lmask,
 	output wire [BEAT_W-1:0] stc_vl_data,
 	output wire stc_vl_go,
 	output wire [31:0] stc_vl_mask,
@@ -257,6 +262,7 @@ module atg_stg_node #(
 	output wire stc_fl_we,
 	output wire [5:0] stc_fl_reg,
 	output wire [4:0] stc_fl_lane,
+	output wire [NPHYS-1:0] stc_fl_lmask,
 	output wire [BEAT_W-1:0] stc_fl_data,
 	output wire stc_fl_pw_we,
 	output wire [11:0] stc_fl_pw_addr,
@@ -347,6 +353,7 @@ module atg_stg_node #(
 	assign stc_vl_we        = l1_for_me && up_l1_we;
 	assign stc_vl_reg       = up_l1_reg;
 	assign stc_vl_lane      = up_l1_lane;
+	assign stc_vl_lmask     = up_l1_lmask;
 	assign stc_vl_data      = up_l1_data;
 	assign stc_vl_go        = l1_for_me && up_l1_go;
 	assign stc_vl_mask      = up_l1_mask;
@@ -356,6 +363,7 @@ module atg_stg_node #(
 	assign stc_fl_we      = l2_for_me && up_l2_we;
 	assign stc_fl_reg     = up_l2_reg;
 	assign stc_fl_lane    = up_l2_lane;
+	assign stc_fl_lmask   = up_l2_lmask;
 	assign stc_fl_data    = up_l2_data;
 	assign stc_fl_pw_we   = l2_for_me && up_l2_pw_we;
 	assign stc_fl_pw_addr = up_l2_pw_addr;
@@ -460,6 +468,7 @@ module atg_stg_node #(
 			dn_l1_we     <= 1'b0;
 			dn_l1_reg    <= 6'd0;
 			dn_l1_lane   <= 5'd0;
+			dn_l1_lmask  <= {NPHYS{1'b0}};
 			dn_l1_data   <= {BEAT_W{1'b0}};
 			dn_l1_go     <= 1'b0;
 			dn_l1_mask   <= 32'd0;
@@ -470,6 +479,7 @@ module atg_stg_node #(
 			dn_l2_we      <= 1'b0;
 			dn_l2_reg     <= 6'd0;
 			dn_l2_lane    <= 5'd0;
+			dn_l2_lmask   <= {NPHYS{1'b0}};
 			dn_l2_data    <= {BEAT_W{1'b0}};
 			dn_l2_pw_we   <= 1'b0;
 			dn_l2_pw_addr <= 12'd0;
@@ -542,6 +552,7 @@ module atg_stg_node #(
 			dn_l1_we     <= up_l1_we;
 			dn_l1_reg    <= up_l1_reg;
 			dn_l1_lane   <= up_l1_lane;
+			dn_l1_lmask  <= up_l1_lmask;
 			dn_l1_data   <= up_l1_data;
 			dn_l1_go     <= up_l1_go;
 			dn_l1_mask   <= up_l1_mask;
@@ -553,6 +564,7 @@ module atg_stg_node #(
 			dn_l2_we      <= up_l2_we;
 			dn_l2_reg     <= up_l2_reg;
 			dn_l2_lane    <= up_l2_lane;
+			dn_l2_lmask   <= up_l2_lmask;
 			dn_l2_data    <= up_l2_data;
 			dn_l2_pw_we   <= up_l2_pw_we;
 			dn_l2_pw_addr <= up_l2_pw_addr;
