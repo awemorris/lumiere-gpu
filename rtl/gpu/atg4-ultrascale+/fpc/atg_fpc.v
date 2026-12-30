@@ -410,6 +410,38 @@ module atg_fpc #(
 				ex_next_r <= exq_next;
 		end
 		assign ex_next = ex_next_r;
+
+`ifndef SYNTHESIS
+		/* A link's writes come between its grant and its go, and the next
+		 * grant comes after the go. */
+		reg vl_open, fl_open;	/* granted, the go not yet out */
+		always @(posedge clk or negedge rst_n) begin
+			if (!rst_n) begin
+				vl_open <= 1'b0;
+				fl_open <= 1'b0;
+			end else if (sess_abort) begin
+				vl_open <= 1'b0;
+				fl_open <= 1'b0;
+			end else begin
+				if ((vl_we && !vl_open) || (vl_gnt && vl_open)) begin
+					$display("ERROR [atg_fpc]: VF to SU link out of order");
+					$fatal(1);
+				end
+				if (((fl_we || fl_pw_we) && !fl_open) || (fl_gnt && fl_open)) begin
+					$display("ERROR [atg_fpc]: RX to SU link out of order");
+					$fatal(1);
+				end
+				if (vl_gnt)
+					vl_open <= 1'b1;
+				else if (vl_go)
+					vl_open <= 1'b0;
+				if (fl_gnt)
+					fl_open <= 1'b1;
+				else if (fl_go)
+					fl_open <= 1'b0;
+			end
+		end
+`endif
 	end else begin : g_link_direct
 		assign vl_req = vl_req_i;
 		assign vl_gnt_i = vl_gnt;
