@@ -2085,7 +2085,7 @@ module atg_rop_wb #(
 	reg [N_FW-1:0] r_row_read_fw;
 	reg [N_NIB-1:0] r_fill_fw0, r_fill_fw1;
 	reg [2*N_BE16-1:0] r_fill_edclr, r_edclr_r;
-	reg [N_NIB-1:0] r_wdata_r;
+	(* equivalent_register_removal = "no" *) reg [N_NIB-1:0] r_wdata_r;
 	reg [7:0] r_st_blend_ebl;
 	reg [9:0] r_pmask_z_ebl;
 	reg r_st_bp2_pz;

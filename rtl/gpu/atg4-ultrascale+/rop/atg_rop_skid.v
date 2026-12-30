@@ -46,11 +46,11 @@ module atg_rop_skid #(
 	assign in_ready = r_in_ready;
 	assign out_valid = r_out_valid;
 `ifdef SYNTH_KINTEX_ULTRASCALE
-	(* max_fanout = 64 *) reg skid_valid;
+	(* max_fanout = 32 *) reg skid_valid;
 	wire rdy_gate_w = skid_valid || in_valid;
 	wire bypass_w   = !skid_valid && in_valid && !r_out_valid;
-	(* max_fanout = 64 *) wire load_out_raw = !(!(out_ready && rdy_gate_w) && !bypass_w);
-	(* max_fanout = 64 *) wire load_skid_raw = in_valid && r_in_ready && !out_ready && r_out_valid;
+	(* max_fanout = 32 *) wire load_out_raw = !(!(out_ready && rdy_gate_w) && !bypass_w);
+	(* max_fanout = 32 *) wire load_skid_raw = in_valid && r_in_ready && !out_ready && r_out_valid;
 `else
 	reg skid_valid;
 
