@@ -127,89 +127,20 @@ module atg_rx #(
 
 	wire cl_valid, cl_ready, cl_last;
 	wire [701:0] cl_tri;
-	wire [31:0] cl_prim_id, sp_prim_id;
-	wire [31:0] cl_layer, sp_layer;
-	wire [31:0] cl_vp_idx, sp_vp_idx;
+	wire [31:0] cl_prim_id;
+	wire [31:0] cl_layer;
+	wire [31:0] cl_vp_idx;
 	wire [3:0] cl_sel_vp, cl_sel_sc;
-	wire sp_valid, sp_ready, sp_last;
-	wire sp_valid_scan = sp_valid;
-	wire sp_valid_frag = sp_valid;
-	wire [767:0] sp_tri;
 	wire c_pt_rd, f_pt_rd, f_pt_busy, c_pt_busy;
 	wire [7:0] c_pt_idx, f_pt_idx;
 	wire [6:0] c_pt_word, f_pt_word;
-	wire s_sq_req, f_sq_req, sq_req;
-	wire [15:0] sq_seq;
-	wire front_busy, clip_busy, setup_busy, scan_busy, frag_busy;
-	wire fq_valid, fq_ready, fq_end;
-	wire fq_ready_scan = fq_ready;
-	wire [31:0] fq_xy;
-	wire [15:0] fq_scov;
-	wire [3:0] fq_ccov;
+	wire front_busy, clip_busy;
+	wire [2:0] stage_busy;
 
 	/* One PT read port: atg_rx_frag's copy has priority, the clip waits while pt_busy. */
 	assign pt_rd = c_pt_rd || f_pt_rd;
 	assign pt_idx = f_pt_rd ? f_pt_idx : c_pt_idx;
 	assign pt_word = f_pt_rd ? f_pt_word : c_pt_word;
-	/* Sequence numbers: the scan's (direct quads) and the warps' never overlap. */
-	assign sq_req = s_sq_req || f_sq_req;
-
-	wire rst_sync = !rst_n;
-
-	reg r_fl_pw_we;
-	reg [11:0] r_fl_pw_addr;
-	reg [31:0] r_fl_pw_data;
-
-	wire w_fl_pw_we;
-	wire [11:0] w_fl_pw_addr;
-	wire [31:0] w_fl_pw_data;
-
-	always @(posedge clk or posedge rst_sync) begin
-		if (rst_sync) begin
-			r_fl_pw_we <= 1'b0;
-			r_fl_pw_addr <= 12'd0;
-			r_fl_pw_data <= 32'd0;
-		end else if (sess_abort) begin
-			r_fl_pw_we <= 1'b0;
-		end else begin
-			r_fl_pw_we <= w_fl_pw_we;
-			r_fl_pw_addr <= w_fl_pw_addr;
-			r_fl_pw_data <= w_fl_pw_data;
-		end
-	end
-
-	assign fl_pw_we = r_fl_pw_we;
-	assign fl_pw_addr = r_fl_pw_addr;
-	assign fl_pw_data = r_fl_pw_data;
-
-`ifdef SYNTH_KINTEX7
-	wire setup_st_we, scan_st_we, frag_st_we;
-	wire [8:0] setup_st_idx, scan_st_idx, frag_st_idx;
-	wire [31:0] setup_st_wdata, scan_st_wdata, frag_st_wdata;
-	LUT1 #(.INIT(2'h2)) u_swe_su (.I0(st_we),    .O(setup_st_we));
-	LUT1 #(.INIT(2'h2)) u_swe_sc (.I0(st_we),    .O(scan_st_we));
-	LUT1 #(.INIT(2'h2)) u_swe_fg (.I0(st_we),    .O(frag_st_we));
-	genvar g_stb;
-	generate
-	for (g_stb = 0; g_stb < 9; g_stb = g_stb + 1) begin : g_stidx_buf
-		LUT1 #(.INIT(2'h2)) u_sisu (.I0(st_idx[g_stb]), .O(setup_st_idx[g_stb]));
-		LUT1 #(.INIT(2'h2)) u_sisc (.I0(st_idx[g_stb]), .O(scan_st_idx[g_stb]));
-		LUT1 #(.INIT(2'h2)) u_sifg (.I0(st_idx[g_stb]), .O(frag_st_idx[g_stb]));
-	end
-	for (g_stb = 0; g_stb < 32; g_stb = g_stb + 1) begin : g_stwdata_buf
-		LUT1 #(.INIT(2'h2)) u_swsu (.I0(st_wdata[g_stb]), .O(setup_st_wdata[g_stb]));
-		LUT1 #(.INIT(2'h2)) u_swsc (.I0(st_wdata[g_stb]), .O(scan_st_wdata[g_stb]));
-		LUT1 #(.INIT(2'h2)) u_swfg (.I0(st_wdata[g_stb]), .O(frag_st_wdata[g_stb]));
-	end
-	endgenerate
-`else
-	wire setup_st_we = st_we, scan_st_we = st_we, frag_st_we = st_we;
-	wire [8:0] setup_st_idx = st_idx, scan_st_idx = st_idx, frag_st_idx = st_idx;
-	wire [31:0] setup_st_wdata = st_wdata, scan_st_wdata = st_wdata, frag_st_wdata = st_wdata;
-`endif
-	wire cl_valid_setup = cl_valid;
-	wire dx_ready_scan = dx_ready;
-	wire rst_n_setup = rst_n, rst_n_scan = rst_n, rst_n_frag = rst_n, rst_n_order = rst_n;
 
 	atg_rx_front #(
 		.ENABLE_CPOLY(ENABLE_CPOLY),
@@ -229,79 +160,40 @@ module atg_rx #(
 		.cl_last(cl_last)
 	);
 
-	wire [2:0] rx_prim_type;
-	wire [15:0] rx_line_width, rx_point_size;
-	wire [3:0] rx_viewport_idx;
-
-	atg_rx_setup #(
-		.ENABLE_MULTIVIEWPORT(RX_MVP)
-	) setup (
-		.clk(clk), .rst_n(rst_n_setup), .st_we(setup_st_we), .st_idx(setup_st_idx), .st_wdata(setup_st_wdata),
-		.sess_abort(sess_abort),
-		.cl_valid(cl_valid_setup), .cl_ready(cl_ready), .cl_tri(cl_tri), .cl_prim_id(cl_prim_id),
-		.cl_layer(cl_layer), .cl_vp_idx(cl_vp_idx), .cl_sel_vp(cl_sel_vp), .cl_sel_sc(cl_sel_sc),
-		.cl_last(cl_last),
-		.mesh_valid(mesh_valid), .mesh_ready(mesh_ready), .mesh_tri(mesh_tri),
-		.mesh_last(mesh_last), .mesh_id(mesh_id),
-		.sp_valid(sp_valid), .sp_ready(sp_ready), .sp_tri(sp_tri), .sp_prim_id(sp_prim_id),
-		.sp_layer(sp_layer), .sp_vp_idx(sp_vp_idx), .sp_last(sp_last),
-		.busy(setup_busy),
-		.prim_type(rx_prim_type),
-		.cur_line_width(rx_line_width),
-		.cur_point_size(rx_point_size),
-		.cur_viewport_idx(rx_viewport_idx)
-	);
-
-	atg_rx_scan #(
+	atg_rx_back #(
 		.HAS_SU(HAS_SU),
 		.ENABLE_MSAA(ENABLE_MSAA),
 		.MSAA_SAMPLES(MSAA_SAMPLES),
 		.ENABLE_EARLY_Z(ENABLE_EARLY_Z),
-		.COARSE_SCAN(COARSE_SCAN)
-	) scan (
-		.clk(clk), .rst_n(rst_n_scan), .st_we(scan_st_we), .st_idx(scan_st_idx), .st_wdata(scan_st_wdata),
-		.sess_abort(sess_abort),
-		.sp_valid(sp_valid_scan), .sp_ready(sp_ready), .sp_tri(sp_tri), .sp_last(sp_last),
-		.pt_free(pt_free), .pt_free_idx(pt_free_idx),
-		.fq_valid(fq_valid), .fq_ready(fq_ready_scan), .fq_xy(fq_xy), .fq_scov(fq_scov), .fq_ccov(fq_ccov),
-		.fq_end(fq_end), .f_busy(frag_busy),
-		.dx_valid(dx_valid), .dx_ready(dx_ready_scan), .dx_seq(dx_seq), .dx_xy(dx_xy),
-		.dx_mask(dx_mask), .dx_depth(dx_depth), .dx_last(dx_last),
-		.sq_req(s_sq_req), .sq_seq(sq_seq), .busy(scan_busy)
-	);
-
-	atg_rx_frag #(
-		.ENABLE_MSAA(ENABLE_MSAA),
+		.COARSE_SCAN(COARSE_SCAN),
+		.ENABLE_MULTIVIEWPORT(RX_MVP),
 		.ENABLE_EARLY_DS(ENABLE_EARLY_DS)
-	) frag (
-		.clk(clk), .rst_n(rst_n_frag), .st_we(frag_st_we), .st_idx(frag_st_idx), .st_wdata(frag_st_wdata),
-		.sess_abort(sess_abort),
-		.t_load(sp_valid_frag && sp_ready), .t_tri(sp_tri), .t_prim_id(sp_prim_id),
-		.t_layer(sp_layer), .t_vp_idx(sp_vp_idx),
-		.fq_valid(fq_valid), .fq_ready(fq_ready), .fq_xy(fq_xy), .fq_scov(fq_scov), .fq_ccov(fq_ccov),
-		.fq_end(fq_end), .busy(frag_busy),
+	) back (
+		.clk(clk), .rst_n(rst_n), .st_we(st_we), .st_idx(st_idx), .st_wdata(st_wdata),
+		.sess_abort(sess_abort), .stage_busy(stage_busy),
+		.cl_valid(cl_valid), .cl_ready(cl_ready), .cl_tri(cl_tri), .cl_prim_id(cl_prim_id),
+		.cl_layer(cl_layer), .cl_vp_idx(cl_vp_idx), .cl_sel_vp(cl_sel_vp), .cl_sel_sc(cl_sel_sc),
+		.cl_last(cl_last),
+		.mesh_valid(mesh_valid), .mesh_ready(mesh_ready), .mesh_tri(mesh_tri),
+		.mesh_last(mesh_last), .mesh_id(mesh_id),
 		.pt_rd(f_pt_rd), .pt_idx(f_pt_idx), .pt_word(f_pt_word), .pt_rdata(pt_rdata),
 		.pt_busy(f_pt_busy),
-		.c_pt_busy(c_pt_busy),
+		.front_pt_active(c_pt_busy),
+		.pt_free(pt_free), .pt_free_idx(pt_free_idx),
 		.fl_req(fl_req), .fl_gnt(fl_gnt), .fl_we(fl_we), .fl_reg(fl_reg), .fl_lane(fl_lane),
-		.fl_data(fl_data), .fl_pw_we(w_fl_pw_we), .fl_pw_addr(w_fl_pw_addr), .fl_pw_data(w_fl_pw_data),
+		.fl_data(fl_data), .fl_pw_we(fl_pw_we), .fl_pw_addr(fl_pw_addr), .fl_pw_data(fl_pw_data),
 		.fl_go(fl_go), .fl_mask(fl_mask), .fl_info(fl_info),
 		.eds_req_valid(eds_req_valid), .eds_req_ready(eds_req_ready),
 		.eds_req_xy(eds_req_xy), .eds_req_smask(eds_req_smask), .eds_req_sdepth(eds_req_sdepth),
 		.eds_req_front(eds_req_front), .eds_req_layer(eds_req_layer),
 		.eds_rsp_valid(eds_rsp_valid), .eds_rsp_smask(eds_rsp_smask),
-		.sq_req(f_sq_req), .sq_seq(sq_seq)
-	);
-
-	atg_rx_order order (
-		.clk(clk), .rst_n(rst_n_order), .sq_req(sq_req), .sq_seq(sq_seq),
+		.dx_valid(dx_valid), .dx_ready(dx_ready), .dx_seq(dx_seq), .dx_xy(dx_xy),
+		.dx_mask(dx_mask), .dx_depth(dx_depth), .dx_last(dx_last),
 		.ord_valid(ord_valid), .ord_seq(ord_seq)
 	);
 
-	assign busy = front_busy || setup_busy || scan_busy || frag_busy;
-	assign fsm = {frag_busy, scan_busy, setup_busy, clip_busy};
-
-	wire unused_ok = &{1'b0, rx_prim_type, rx_line_width, rx_point_size, rx_viewport_idx};
+	assign busy = front_busy || |stage_busy;
+	assign fsm = {stage_busy, clip_busy};
 endmodule
 
 `default_nettype wire
