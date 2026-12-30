@@ -1,0 +1,146 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1900 1276" width="1900" height="1276" role="img" aria-label="Block diagram of the inside of the ATG4 FPC" font-family="Helvetica, Arial, sans-serif"><defs><marker id="m" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#1f5fa8"/></marker><marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#c0272d"/></marker><marker id="p" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#c77700"/></marker><marker id="c" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#6b3fa0"/></marker><marker id="w" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#3f4a56"/></marker></defs><rect width="1900" height="1276" fill="#ffffff"/><text x="40" y="42" font-size="24" text-anchor="start" font-weight="700" fill="#1b2430">Lumiere GPU ATG4: inside the FPC</text>
+<text x="40" y="68" font-size="15" text-anchor="start" font-weight="400" fill="#1b2430">FPC (fixed pipeline complex) = the vertex fetcher VF, the vertex results PT, the rasterizer RX, and the render output ROP. Drawn as in Types A and B.</text>
+<rect x="190" y="92" width="1670" height="46" rx="6" fill="#dfe5ec" stroke="#4a5561" stroke-width="1.5"/>
+<text x="1025" y="121" font-size="18" text-anchor="middle" font-weight="700" fill="#1b2430">Top Level Fabric</text>
+<rect x="190" y="170" width="1390" height="926" rx="8" fill="#e4eefa" stroke="#1f5fa8" stroke-width="2"/>
+<text x="250" y="200" font-size="20" text-anchor="start" font-weight="700" fill="#1b2430">FPC</text>
+<rect x="250" y="214" width="1310" height="206" rx="6" fill="#f7fafe" stroke="#1f5fa8" stroke-width="1.6"/>
+<text x="266" y="240" font-size="18" text-anchor="start" font-weight="700" fill="#1b2430">VF</text>
+<rect x="310" y="230" width="810" height="32" rx="4" fill="#cfe0f5" stroke="#1f5fa8" stroke-width="1.2"/>
+<text x="715.0" y="251.0" font-size="14" text-anchor="middle" font-weight="600" fill="#1b2430">AMB port of VF</text>
+<path d="M715 142 L715 226" fill="none" stroke="#c0272d" stroke-width="3" marker-end="url(#a)" marker-start="url(#a)"/>
+<rect x="310" y="326" width="160" height="62" rx="4" fill="#ffe39a" stroke="#a87400" stroke-width="1.2"/>
+<text x="390.0" y="354.0" font-size="14" text-anchor="middle" font-weight="600" fill="#1b2430">Index walk</text>
+<text x="390.0" y="371.0" font-size="12" text-anchor="middle" font-weight="400" fill="#1b2430">index buffer, restart</text>
+<rect x="530" y="326" width="200" height="62" rx="4" fill="#ffe39a" stroke="#a87400" stroke-width="1.2"/>
+<text x="630.0" y="354.0" font-size="14" text-anchor="middle" font-weight="600" fill="#1b2430">Assembly</text>
+<text x="630.0" y="371.0" font-size="12" text-anchor="middle" font-weight="400" fill="#1b2430">vertex warps, primitives</text>
+<rect x="960" y="326" width="160" height="62" rx="4" fill="#ffe39a" stroke="#a87400" stroke-width="1.2"/>
+<text x="1040.0" y="354.0" font-size="14" text-anchor="middle" font-weight="600" fill="#1b2430">Attribute fetch</text>
+<text x="1040.0" y="371.0" font-size="12" text-anchor="middle" font-weight="400" fill="#1b2430">vertex buffers</text>
+<rect x="1200" y="326" width="170" height="62" rx="4" fill="#ffe39a" stroke="#a87400" stroke-width="1.2"/>
+<text x="1285.0" y="354.0" font-size="14" text-anchor="middle" font-weight="600" fill="#1b2430">Format conversion</text>
+<text x="1285.0" y="371.0" font-size="12" text-anchor="middle" font-weight="400" fill="#1b2430">to 32-bit words</text>
+<path d="M390 266 L390 322" fill="none" stroke="#c0272d" stroke-width="2.4" marker-end="url(#a)" marker-start="url(#a)"/>
+<path d="M1040 266 L1040 322" fill="none" stroke="#c0272d" stroke-width="2.4" marker-end="url(#a)" marker-start="url(#a)"/>
+<path d="M474 357 L526 357" fill="none" stroke="#3f4a56" stroke-width="2.2" marker-end="url(#w)"/>
+<path d="M734 357 L956 357" fill="none" stroke="#3f4a56" stroke-width="2.2" marker-end="url(#w)"/>
+<text x="845.0" y="348" font-size="12" text-anchor="middle" font-weight="400" fill="#3f4a56">the vertices of a warp</text>
+<path d="M1124 357 L1196 357" fill="none" stroke="#3f4a56" stroke-width="2.2" marker-end="url(#w)"/>
+<path d="M1374 357 L1666 357" fill="none" stroke="#3f4a56" stroke-width="3" marker-end="url(#w)"/>
+<text x="1624" y="346" font-size="14" text-anchor="middle" font-weight="600" fill="#1b2430">(1)</text>
+<text x="1624" y="378" font-size="12" text-anchor="middle" font-weight="400" fill="#3f4a56">vertex warps</text>
+<rect x="1230" y="476" width="330" height="66" rx="4" fill="#d9dde3" stroke="#5d6874" stroke-width="1.2"/>
+<text x="1395.0" y="506.0" font-size="14" text-anchor="middle" font-weight="600" fill="#1b2430">PT</text>
+<text x="1395.0" y="523.0" font-size="12" text-anchor="middle" font-weight="400" fill="#1b2430">positions and varyings of vertices, in blocks of 32</text>
+<path d="M1666 509 L1564 509" fill="none" stroke="#3f4a56" stroke-width="3" marker-end="url(#w)"/>
+<text x="1624" y="498" font-size="14" text-anchor="middle" font-weight="600" fill="#1b2430">(3)</text>
+<text x="1624" y="530" font-size="12" text-anchor="middle" font-weight="400" fill="#3f4a56">vertex exports</text>
+<path d="M690 392 L690 446 L1300 446 L1300 472" fill="none" stroke="#3f4a56" stroke-width="2.2" marker-end="url(#w)"/>
+<text x="1010" y="438" font-size="12" text-anchor="middle" font-weight="400" fill="#3f4a56">takes a block for each warp</text>
+<rect x="250" y="586" width="170" height="156" rx="6" fill="#f7fafe" stroke="#1f5fa8" stroke-width="1.6"/>
+<text x="335" y="728" font-size="16" text-anchor="middle" font-weight="700" fill="#1b2430">RX front</text>
+<rect x="440" y="586" width="1120" height="156" rx="6" fill="#f7fafe" stroke="#1f5fa8" stroke-width="1.6"/>
+<text x="500" y="728" font-size="16" text-anchor="middle" font-weight="700" fill="#1b2430">RX back</text>
+<rect x="270" y="636" width="130" height="62" rx="4" fill="#ffe39a" stroke="#a87400" stroke-width="1.2"/>
+<text x="335.0" y="664.0" font-size="14" text-anchor="middle" font-weight="600" fill="#1b2430">Clip</text>
+<text x="335.0" y="681.0" font-size="12" text-anchor="middle" font-weight="400" fill="#1b2430">to the view volume</text>
+<rect x="460" y="636" width="160" height="62" rx="4" fill="#ffe39a" stroke="#a87400" stroke-width="1.2"/>
+<text x="540.0" y="664.0" font-size="14" text-anchor="middle" font-weight="600" fill="#1b2430">Setup</text>
+<text x="540.0" y="681.0" font-size="12" text-anchor="middle" font-weight="400" fill="#1b2430">window, culling, edges</text>
+<rect x="680" y="636" width="140" height="62" rx="4" fill="#ffe39a" stroke="#a87400" stroke-width="1.2"/>
+<text x="750.0" y="664.0" font-size="14" text-anchor="middle" font-weight="600" fill="#1b2430">Tile scan</text>
+<text x="750.0" y="681.0" font-size="12" text-anchor="middle" font-weight="400" fill="#1b2430">8 x 8 pixels</text>
+<rect x="880" y="636" width="140" height="62" rx="4" fill="#ffe39a" stroke="#a87400" stroke-width="1.2"/>
+<text x="950.0" y="664.0" font-size="14" text-anchor="middle" font-weight="600" fill="#1b2430">Quad scan</text>
+<text x="950.0" y="681.0" font-size="12" text-anchor="middle" font-weight="400" fill="#1b2430">2 x 2, samples</text>
+<rect x="1080" y="636" width="140" height="62" rx="4" fill="#ffe39a" stroke="#a87400" stroke-width="1.2"/>
+<text x="1150.0" y="664.0" font-size="14" text-anchor="middle" font-weight="600" fill="#1b2430">Interpolation</text>
+<text x="1150.0" y="681.0" font-size="12" text-anchor="middle" font-weight="400" fill="#1b2430">depth, weights</text>
+<rect x="1280" y="636" width="180" height="62" rx="4" fill="#ffe39a" stroke="#a87400" stroke-width="1.2"/>
+<text x="1370.0" y="664.0" font-size="14" text-anchor="middle" font-weight="600" fill="#1b2430">Fragment warps</text>
+<text x="1370.0" y="681.0" font-size="12" text-anchor="middle" font-weight="400" fill="#1b2430">up to 8 quads each</text>
+<path d="M404 667 L456 667" fill="none" stroke="#3f4a56" stroke-width="2.2" marker-end="url(#w)"/>
+<path d="M624 667 L676 667" fill="none" stroke="#3f4a56" stroke-width="2.2" marker-end="url(#w)"/>
+<path d="M824 667 L876 667" fill="none" stroke="#3f4a56" stroke-width="2.2" marker-end="url(#w)"/>
+<path d="M1024 667 L1076 667" fill="none" stroke="#3f4a56" stroke-width="2.2" marker-end="url(#w)"/>
+<path d="M1224 667 L1276 667" fill="none" stroke="#3f4a56" stroke-width="2.2" marker-end="url(#w)"/>
+<path d="M570 392 L570 446 L300 446 L300 632" fill="none" stroke="#3f4a56" stroke-width="2.2" marker-end="url(#w)"/>
+<text x="435" y="438" font-size="12" text-anchor="middle" font-weight="400" fill="#3f4a56">primitives: PT entries</text>
+<path d="M1226 509 L370 509 L370 632" fill="none" stroke="#3f4a56" stroke-width="2.2" marker-end="url(#w)"/>
+<text x="800" y="500" font-size="12" text-anchor="middle" font-weight="400" fill="#3f4a56">positions</text>
+<path d="M1360 546 L1360 632" fill="none" stroke="#3f4a56" stroke-width="2.2" marker-end="url(#w)"/>
+<text x="1370" y="574" font-size="12" text-anchor="start" font-weight="400" fill="#3f4a56">varyings</text>
+<path d="M950 632 L950 560 L1260 560 L1260 546" fill="none" stroke="#6b3fa0" stroke-width="2.2" marker-end="url(#c)"/>
+<text x="1100" y="553" font-size="12" text-anchor="middle" font-weight="400" fill="#6b3fa0">last use of an entry</text>
+<path d="M1464 667 L1666 667" fill="none" stroke="#3f4a56" stroke-width="3" marker-end="url(#w)"/>
+<text x="1624" y="656" font-size="14" text-anchor="middle" font-weight="600" fill="#1b2430">(2)</text>
+<text x="1624" y="688" font-size="12" text-anchor="middle" font-weight="400" fill="#3f4a56">fragm. warps</text>
+<rect x="250" y="800" width="1310" height="276" rx="6" fill="#f7fafe" stroke="#1f5fa8" stroke-width="1.6"/>
+<text x="266" y="826" font-size="18" text-anchor="start" font-weight="700" fill="#1b2430">ROP</text>
+<rect x="1280" y="866" width="180" height="62" rx="4" fill="#ffe39a" stroke="#a87400" stroke-width="1.2"/>
+<text x="1370.0" y="894.0" font-size="14" text-anchor="middle" font-weight="600" fill="#1b2430">Order</text>
+<text x="1370.0" y="911.0" font-size="12" text-anchor="middle" font-weight="400" fill="#1b2430">retires in draw order</text>
+<rect x="1080" y="866" width="140" height="62" rx="4" fill="#ffe39a" stroke="#a87400" stroke-width="1.2"/>
+<text x="1150.0" y="894.0" font-size="14" text-anchor="middle" font-weight="600" fill="#1b2430">Coverage</text>
+<text x="1150.0" y="911.0" font-size="12" text-anchor="middle" font-weight="400" fill="#1b2430">samples, alpha</text>
+<rect x="830" y="866" width="190" height="62" rx="4" fill="#ffe39a" stroke="#a87400" stroke-width="1.2"/>
+<text x="925.0" y="894.0" font-size="14" text-anchor="middle" font-weight="600" fill="#1b2430">Depth and stencil</text>
+<text x="925.0" y="911.0" font-size="12" text-anchor="middle" font-weight="400" fill="#1b2430">test, write</text>
+<rect x="570" y="866" width="200" height="62" rx="4" fill="#ffe39a" stroke="#a87400" stroke-width="1.2"/>
+<text x="670.0" y="894.0" font-size="14" text-anchor="middle" font-weight="600" fill="#1b2430">Color write</text>
+<text x="670.0" y="911.0" font-size="12" text-anchor="middle" font-weight="400" fill="#1b2430">lines being written</text>
+<rect x="310" y="866" width="200" height="62" rx="4" fill="#ffe39a" stroke="#a87400" stroke-width="1.2"/>
+<text x="410.0" y="894.0" font-size="14" text-anchor="middle" font-weight="600" fill="#1b2430">Blend</text>
+<text x="410.0" y="911.0" font-size="12" text-anchor="middle" font-weight="400" fill="#1b2430">factors, formats, sRGB</text>
+<path d="M1276 897 L1224 897" fill="none" stroke="#3f4a56" stroke-width="2.2" marker-end="url(#w)"/>
+<path d="M1076 897 L1024 897" fill="none" stroke="#3f4a56" stroke-width="2.2" marker-end="url(#w)"/>
+<path d="M826 897 L774 897" fill="none" stroke="#3f4a56" stroke-width="2.2" marker-end="url(#w)"/>
+<path d="M566 897 L514 897" fill="none" stroke="#3f4a56" stroke-width="2.2" marker-end="url(#w)" marker-start="url(#w)"/>
+<path d="M1666 897 L1464 897" fill="none" stroke="#3f4a56" stroke-width="3" marker-end="url(#w)"/>
+<text x="1624" y="886" font-size="14" text-anchor="middle" font-weight="600" fill="#1b2430">(4)</text>
+<text x="1624" y="918" font-size="12" text-anchor="middle" font-weight="400" fill="#3f4a56">fragm. exports</text>
+<path d="M1370 702 L1370 862" fill="none" stroke="#3f4a56" stroke-width="2.2" marker-end="url(#w)" marker-start="url(#w)"/>
+<text x="1380" y="776" font-size="12" text-anchor="start" font-weight="400" fill="#3f4a56">order numbers</text>
+<path d="M1000 702 L1000 784 L1310 784 L1310 862" fill="none" stroke="#3f4a56" stroke-width="2.2" marker-end="url(#w)"/>
+<text x="1155" y="777" font-size="12" text-anchor="middle" font-weight="400" fill="#3f4a56">quads without a shader</text>
+<path d="M1110 702 L1110 758 L925 758 L925 862" fill="none" stroke="#3f4a56" stroke-width="2.2" marker-end="url(#w)" marker-start="url(#w)"/>
+<text x="915" y="776" font-size="12" text-anchor="end" font-weight="400" fill="#3f4a56">early depth test</text>
+<rect x="830" y="968" width="190" height="40" rx="4" fill="#d9dde3" stroke="#5d6874" stroke-width="1.2"/>
+<text x="925.0" y="985.0" font-size="14" text-anchor="middle" font-weight="600" fill="#1b2430">Depth cache</text>
+<text x="925.0" y="1002.0" font-size="12" text-anchor="middle" font-weight="400" fill="#1b2430">write-back</text>
+<path d="M910 932 L910 964" fill="none" stroke="#c0272d" stroke-width="2.4" marker-end="url(#a)" marker-start="url(#a)"/>
+<rect x="1080" y="968" width="140" height="40" rx="4" fill="#d9dde3" stroke="#5d6874" stroke-width="1.2"/>
+<text x="1150.0" y="985.0" font-size="14" text-anchor="middle" font-weight="600" fill="#1b2430">Sample counter</text>
+<text x="1150.0" y="1002.0" font-size="12" text-anchor="middle" font-weight="400" fill="#1b2430">occlusion queries</text>
+<path d="M1004 932 L1004 948 L1150 948 L1150 964" fill="none" stroke="#3f4a56" stroke-width="2.2" marker-end="url(#w)"/>
+<rect x="310" y="1030" width="710" height="32" rx="4" fill="#cfe0f5" stroke="#1f5fa8" stroke-width="1.2"/>
+<text x="665.0" y="1051.0" font-size="14" text-anchor="middle" font-weight="600" fill="#1b2430">AMB port of ROP</text>
+<path d="M670 932 L670 1026" fill="none" stroke="#c0272d" stroke-width="2.4" marker-end="url(#a)" marker-start="url(#a)"/>
+<path d="M925 1012 L925 1026" fill="none" stroke="#c0272d" stroke-width="1.8" marker-end="url(#a)" marker-start="url(#a)"/>
+<path d="M306 1046 L220 1046 L220 142" fill="none" stroke="#c0272d" stroke-width="3" marker-end="url(#a)" marker-start="url(#a)"/>
+<rect x="30" y="250" width="120" height="70" rx="4" fill="#eadff6" stroke="#6b3fa0" stroke-width="1.2"/>
+<text x="90.0" y="290.0" font-size="14" text-anchor="middle" font-weight="600" fill="#1b2430">CP</text>
+<path d="M154 285 L186 285" fill="none" stroke="#6b3fa0" stroke-width="2.6" marker-end="url(#c)" marker-start="url(#c)"/>
+<text x="90" y="340" font-size="12" text-anchor="middle" font-weight="400" fill="#6b3fa0">STATE, draws,</text>
+<text x="90" y="357" font-size="12" text-anchor="middle" font-weight="400" fill="#6b3fa0">busy, flush,</text>
+<text x="90" y="374" font-size="12" text-anchor="middle" font-weight="400" fill="#6b3fa0">sample counts</text>
+<rect x="1670" y="214" width="190" height="862" rx="8" fill="#e3f3e8" stroke="#2c7a4b" stroke-width="2"/>
+<text x="1765" y="650" font-size="18" text-anchor="middle" font-weight="700" fill="#1b2430">STC or STG</text>
+<path d="M190 1130 L234 1130" fill="none" stroke="#c0272d" stroke-width="2.6" marker-end="url(#a)"/>
+<text x="244" y="1135" font-size="14" text-anchor="start" font-weight="400" fill="#1b2430">Memory, virtual address</text>
+<path d="M441.0 1130 L485.0 1130" fill="none" stroke="#3f4a56" stroke-width="2.6" marker-end="url(#w)"/>
+<text x="495.0" y="1135" font-size="14" text-anchor="start" font-weight="400" fill="#1b2430">Vertices, primitives, quads, links (1) to (4)</text>
+<path d="M846.0 1130 L890.0 1130" fill="none" stroke="#6b3fa0" stroke-width="2.6" marker-end="url(#c)"/>
+<text x="900.0" y="1135" font-size="14" text-anchor="start" font-weight="400" fill="#1b2430">Control</text>
+<rect x="985.0" y="1120" width="44" height="20" rx="4" fill="#ffe39a" stroke="#a87400" stroke-width="1.2"/>
+<text x="1039.0" y="1135" font-size="14" text-anchor="start" font-weight="400" fill="#1b2430">Active unit</text>
+<rect x="1154.4" y="1120" width="44" height="20" rx="4" fill="#d9dde3" stroke="#5d6874" stroke-width="1.2"/>
+<text x="1208.4" y="1135" font-size="14" text-anchor="start" font-weight="400" fill="#1b2430">Storage</text>
+<rect x="1294.2" y="1120" width="44" height="20" rx="4" fill="#cfe0f5" stroke="#1f5fa8" stroke-width="1.2"/>
+<text x="1348.2" y="1135" font-size="14" text-anchor="start" font-weight="400" fill="#1b2430">Memory port</text>
+<text x="190" y="1166" font-size="13" text-anchor="start" font-weight="400" fill="#4a5561">Links: (1) vertex warps, (2) fragment warps, (3) vertex exports, (4) fragment exports. A primitive waits before the RX until the vertex warps of its entries have ended. The two halves of the RX share the one read port of the PT, and the back goes first.</text>
+<text x="190" y="1186" font-size="13" text-anchor="start" font-weight="400" fill="#4a5561">The VF and the RX send a warp only when the SU has given them a free slot. The VF also takes a block of the PT first, so a vertex warp can always finish its exports.</text>
+<text x="190" y="1206" font-size="13" text-anchor="start" font-weight="400" fill="#4a5561">The RX numbers the fragment warps in draw order, and the ROP takes their exports in that order. The early depth test drops quads before they reach a shader.</text>
+<text x="190" y="1226" font-size="13" text-anchor="start" font-weight="400" fill="#4a5561">In Type C the VF and the ROP share one port, the setup is in RX front, and primitives go from RX front to the RX back of a GPC over the Primitive Network.</text>
+<text x="190" y="1246" font-size="13" text-anchor="start" font-weight="400" fill="#4a5561">The early depth test, multisampling, the depth cache, and most formats are options of the build. The FPC has no TLB: the MC translates its addresses.</text></svg>

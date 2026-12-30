@@ -272,6 +272,15 @@ quads of texture coordinates from it and returns filtered texels:
 
 ![Inside an STC](docs/svg/atg4_stc_inside.svg)
 
+#### Inside the FPC
+
+The vertex fetcher (VF) sends vertex warps to the shaders and primitives to the
+rasterizer. The rasterizer (RX) clips them, finds the pixels that they cover,
+and sends fragment warps. The render output unit (ROP) takes the results in draw
+order, tests depth and stencil, and blends:
+
+![Inside the FPC](docs/svg/atg4_fpc_inside.svg)
+
 [`spec/atg4.md`](spec/atg4.md) describes the three types, and its last section says
 which parts the RTL has.
 

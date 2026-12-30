@@ -79,6 +79,8 @@ The inside of an STC, whose structure is the same in all three types:
 
 ## §2 FPC
 
+![Inside the FPC](../docs/svg/atg4_fpc_inside.svg)
+
 ### 2.1 Paths inside the FPC
 
 | Path | Contents | Rule |
