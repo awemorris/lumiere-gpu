@@ -109,10 +109,10 @@ module atg_cp_kick_busy_tb;
 		.HAS_PROT(0),
 		.HAS_HW_WALKER(0)
 	) u_cp (
-		.clk(clk), .rst_n(rst_n), .disp_prot_chk_ready(1'b1), .disp_prot_chk_hit(1'b0), .wdt_hold_fw(1'b0), .fw_prot_zero_done(1'b1), .sess_protected(16'd0), .mc_bus_stall(1'b0),
+		.clk(clk), .rst_n(rst_n), .disp_prot_chk_ready(1'b1), .disp_prot_chk_hit(1'b0), .sess_protected(16'd0), .mc_bus_stall(1'b0),
 		.reg_wr(1'b0), .reg_waddr(17'd0), .reg_wdata(32'd0), .reg_wstrb(4'd0),
 		.reg_rd(1'b0), .reg_raddr(17'd0), .reg_rdata(),
-		.diag_cp_pc(32'd0), .diag_cp_status(32'd0), .diag_pipe_fsm(32'd0),
+		.diag_pipe_fsm(32'd0),
 		.irq(), .mem_ready(1'b1), .core_rst_n(), .win_en(),
 		.mc_quiesce(), .mc_flush(), .mc_flush_rep(), .l2_flush(), .l2_flush_done(1'b1), .l2_idle(1'b1),
 		.aperture_base(), .aperture_limit(), .mc_idle(1'b1), .mc_fault(1'b0),
@@ -135,22 +135,27 @@ module atg_cp_kick_busy_tb;
 		.x_fault_addr(64'd0), .x_fault_addr1(64'd0), .x_fault_tag(16'd0), .su_fault_stage(4'd0), .x_fault_wr(2'd0),
 		.hcr_we(), .hcr_widx(), .hcr_wdata(), .hcr_wmask(), .hcr_ridx(),
 		.x_rdata(32'd0),
-		.v_valid(), .v_addr(), .v_dwords(), .v_tag(), .v_done(1'b0),
-		.fw_valid(fw_valid), .fw_ready(fw_ready), .fw_data(fw_data), .fw_last(1'b0), .fw_active(1'b1), .fw_side(7'd0),
+		.v_tag(), .v_slot(6'd0),
 		.u_fw(), .u_side(), .u_req(), .u_tag(), .u_ok(1'b1), .u_active(1'b1),
 		.fault_session_clear(), .fault_session_tag(), .wdt_tag(8'd0),
 		.f_chk(1'b0), .f_slot(6'd0),
-		.cpu_st_ridx(10'd0), .cpu_st_rdata(), .cp_fence_last(), .cp_fence_ev(),
-		.cp_halt(), .cp_open(), .cp_idle(), .prot_sess_open(1'b0), .cpu_fault(1'b0), .cpu_fault_addr(32'd0),
-		.cpu_stall(1'b0), .cpu_result(1'b0),
+		.cp_idle(), .prot_sess_open(1'b0),
+		.cpu_req_ready(1'b1), .cpu_rsp_valid(1'b0), .cpu_rsp_write(1'b0), .cpu_rsp_tag(8'd0), .cpu_rsp_rdata(512'd0), .cpu_rsp_error(1'b0),
 		.occ_count(40'd0), .occ_clear(),
 		.d_we(), .d_idx(), .d_wdata(), .d_wmask(), .d_ridx(), .d_rdata(32'd0),
 		.flip_valid(), .flip_plane(), .flip_base(), .taken(2'd0), .taken_cancel(2'd0),
 		.dc_pending(2'd0), .dc_idle(1'b1), .frame_count(32'd0), .dc_err(),
 		.dc_ev(3'd0), .dc_irq_display(1'b0),
-		.sb_we(1'b0), .sb_re(1'b0), .sb_idx(6'd0), .sb_wdata(32'd0),
-		.sb_rdata(), .active_session(), .active_sess_id(), .boot_caps()
+		.sb_we(), .sb_re(), .sb_idx(), .sb_wdata(),
+		.sb_rdata_ext(32'd0), .active_session(), .active_sess_id(), .boot_caps()
 	);
+
+	assign fw_ready = u_cp.fw_ready;
+	initial begin
+		force u_cp.fw_valid = fw_valid;
+		force u_cp.fw_data = fw_data;
+		force u_cp.fw_active = 1'b1;
+	end
 
 	wire [8:0] seq_busy_in = u_cp.u_seq.busy_in;
 

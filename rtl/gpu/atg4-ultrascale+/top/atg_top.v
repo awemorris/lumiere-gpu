@@ -1153,24 +1153,14 @@ module atg_top #(
 	wire hcr_we;
 	wire [9:0] hcr_widx, hcr_ridx;
 	wire [31:0] hcr_wdata, hcr_wmask;
-	wire v_valid, v_done;
-	wire [31:0] v_addr;
-	wire [31:0] v_addr_hi;
-	wire [15:0] v_dwords;
 	wire [7:0] v_tag;
-	wire [31:0] v_hdr;
-	wire [31:0] cp_bind_epoch;
-	wire fw_valid, fw_ready, fw_last, fw_active;
-	wire [31:0] fw_data;
-	wire [9:0] cpu_st_ridx;
-	wire [31:0] cpu_st_rdata, cp_fence_last, cpu_hcr_rdata, cpu_fault_addr;
-	wire [31:0] diag_cp_pc, diag_cp_status, diag_pipe_fsm;
+	wire [31:0] diag_pipe_fsm;
 	wire [3:0] blt_fsm, mc_fsm, vf_fsm, rx_fsm, rop_fsm;
-	wire cp_fence_ev, cp_halt, cp_open, cp_idle, cpu_fault, cpu_stall, cpu_result;
+	wire cp_idle;
 	wire [39:0] occ_count;	/* atg_rop's occlusion counter, for QUERY */
 	wire occ_clear, cp_occ_clear;
 	/* The sequencer's µop and the CPU's window, for atg_cp_prot. */
-	wire [6:0] fw_side, u_side;
+	wire [6:0] u_side;
 	wire u_fw, u_ok, u_active, f_chk;
 	wire prot_kick_ok;	/* KICK: the units are session 0's */
 	wire [7:0] prot_wdt_tag;	/* a watchdog fault's job tag */
@@ -1180,7 +1170,7 @@ module atg_top #(
 	wire [5:0] f_slot, v_slot;
 	wire sb_we, sb_re;
 	wire [5:0] sb_idx;
-	wire [31:0] sb_wdata, prot_sb_rdata, prot_hcr_rdata, cp_sb_rdata;
+	wire [31:0] sb_wdata, prot_sb_rdata, prot_hcr_rdata;
 	wire cp_fault_session_clear;
 	wire [7:0] cp_fault_session_tag;
 
@@ -1200,6 +1190,14 @@ module atg_top #(
 		.UNITS({1'b0, NSU != 0, HAS_TU != 0, HAS_ROP != 0, HAS_RX != 0, HAS_VF != 0,
 			(HAS_BLT != 0), 1'b1}),
 		.HAS_CPU(HAS_CPU),
+		.CPU_IMEM_INIT(CPU_IMEM_INIT),
+		.CPU_DMEM_INIT(CPU_DMEM_INIT),
+		.CPU_DMEM_INIT_B0(CPU_DMEM_INIT_B0),
+		.CPU_DMEM_INIT_B1(CPU_DMEM_INIT_B1),
+		.CPU_DMEM_INIT_B2(CPU_DMEM_INIT_B2),
+		.CPU_DMEM_INIT_B3(CPU_DMEM_INIT_B3),
+		.CPU_IMEM_WORDS(CPU_IMEM_WORDS),
+		.CPU_DMEM_WORDS(CPU_DMEM_WORDS),
 		.HAS_DISP(HAS_DISP),
 		.NUM_DC(NUM_DC),
 		.DISP_PLANES(DC_HAS_CURSOR ? 2 : 1),
@@ -1407,21 +1405,9 @@ module atg_top #(
 		.hcr_wdata(hcr_wdata),
 		.hcr_wmask(hcr_wmask),
 		.hcr_ridx(hcr_ridx),
-		.x_rdata(cpu_hcr_rdata | prot_hcr_rdata | mmu_hcr_rdata),
-		.v_valid(v_valid),
-		.v_addr(v_addr),
-		.v_addr_hi(v_addr_hi),
-		.v_dwords(v_dwords),
+		.x_rdata(prot_hcr_rdata | mmu_hcr_rdata),
 		.v_tag(v_tag),
-		.v_hdr(v_hdr),
-		.bind_epoch(cp_bind_epoch),
-		.v_done(v_done),
-		.fw_valid(fw_valid),
-		.fw_ready(fw_ready),
-		.fw_data(fw_data),
-		.fw_last(fw_last),
-		.fw_active(fw_active),
-		.fw_side(fw_side),
+		.v_slot(v_slot),
 		.u_fw(u_fw),
 		.u_side(u_side),
 		.u_req(u_req),
@@ -1429,8 +1415,6 @@ module atg_top #(
 		.u_ok(u_ok),
 		.u_active(u_active),
 		.wdt_tag(prot_wdt_tag),
-		.wdt_hold_fw(cpu_wdt_hold_fw),
-		.fw_prot_zero_done(PMEM ? cpu_fw_prot_zero_done : 1'b1),
 		.sess_protected(mmu_sess_protected),
 		.disp_prot_chk_valid(disp_prot_chk_valid),
 		.disp_prot_chk_pa(disp_prot_chk_pa),
@@ -1440,18 +1424,25 @@ module atg_top #(
 		.fault_session_tag(cp_fault_session_tag),
 		.f_chk(f_chk),
 		.f_slot(f_slot),
-		.cpu_st_ridx(cpu_st_ridx),
-		.cpu_st_rdata(cpu_st_rdata),
-		.cp_fence_last(cp_fence_last),
-		.cp_fence_ev(cp_fence_ev),
-		.cp_halt(cp_halt),
-		.cp_open(cp_open),
 		.cp_idle(cp_idle),
 		.prot_sess_open(prot_any_open),
-		.cpu_fault(cpu_fault),
-		.cpu_fault_addr(cpu_fault_addr),
-		.cpu_stall(cpu_stall),
-		.cpu_result(cpu_result),
+		.cpu_req_valid(c_req_valid[C_CPU]),
+		.cpu_req_ready(c_req_ready[C_CPU]),
+		.cpu_req_write(c_req_write[C_CPU]),
+		.cpu_req_line(c_req_line[C_CPU*LA_W +: LA_W]),
+		.cpu_req_be(c_req_be[C_CPU*LINE_BYTES +: LINE_BYTES]),
+		.cpu_req_wdata(c_req_wdata[C_CPU*LINE_BITS +: LINE_BITS]),
+		.cpu_req_tag(c_req_tag[C_CPU*8 +: 8]),
+		.cpu_req_chk(cpu_req_chk),
+		.cpu_req_tbl(cpu_req_tbl),
+		.cpu_req_slot(cpu_req_slot),
+		.cpu_req_nocache(cpu_req_nocache),
+		.cpu_req_prot(cpu_req_prot),
+		.cpu_rsp_valid(rsp_valid[C_CPU]),
+		.cpu_rsp_write(rsp_write_v[C_CPU]),
+		.cpu_rsp_tag(rsp_tag_v[C_CPU*8 +: 8]),
+		.cpu_rsp_rdata(rsp_rdata_v[C_CPU*LINE_BITS +: LINE_BITS]),
+		.cpu_rsp_error(rsp_error_v[C_CPU]),
 		.occ_count(occ_count), .occ_clear(cp_occ_clear),
 		.desc_bind_valid(cp_desc_bind_valid),
 		.desc_bind_cs(cp_desc_bind_cs),
@@ -1467,14 +1458,12 @@ module atg_top #(
 		.frame_count(dc_frame_count), .dc_err(dc_err),
 		.dc_ev(dc_ev_packed),
 		.dc_irq_display(dc_irq_display),
-		.diag_cp_pc(diag_cp_pc),
-		.diag_cp_status(diag_cp_status),
 		.diag_pipe_fsm(diag_pipe_fsm),
 		.sb_we(sb_we),
 		.sb_re(sb_re),
 		.sb_idx(sb_idx),
 		.sb_wdata(sb_wdata),
-		.sb_rdata(cp_sb_rdata),
+		.sb_rdata_ext(prot_sb_rdata | mmu_sb_rdata),
 		.active_session(cp_active_session),
 		.active_sess_id(),
 		.mc_fault_sess_id(PROT ? (mc_fault_prot ? prot_fault_session_id : prot_unit_session_id) : 16'd0),
@@ -1805,73 +1794,7 @@ module atg_top #(
 		.fsm(mc_fsm)
 	);
 
-	/* The CP's firmware processor. */
-	generate
-	if (HAS_CPU != 0) begin : g_cpu
-		atg_cpu #(
-			.ADDR_W(MC_ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
-			.IMEM_WORDS(CPU_IMEM_WORDS), .DMEM_WORDS(CPU_DMEM_WORDS),
-			.IMEM_INIT(CPU_IMEM_INIT), .DMEM_INIT(CPU_DMEM_INIT),
-			.DMEM_INIT_B0(CPU_DMEM_INIT_B0), .DMEM_INIT_B1(CPU_DMEM_INIT_B1),
-			.DMEM_INIT_B2(CPU_DMEM_INIT_B2), .DMEM_INIT_B3(CPU_DMEM_INIT_B3)
-		) cpu (
-			.clk(clk), .rst_n(core_rst_n), .por_n(rst_n),
-			.hcr_we(hcr_we), .hcr_widx(hcr_widx), .hcr_wdata(hcr_wdata),
-			.hcr_wmask(hcr_wmask), .hcr_ridx(hcr_ridx), .hcr_rdata(cpu_hcr_rdata),
-			.v_valid(v_valid), .v_addr(v_addr), .v_addr_hi(v_addr_hi), .v_dwords(v_dwords), .v_tag(v_tag),
-			.v_hdr(v_hdr),
-		.bind_epoch(cp_bind_epoch), .v_done(v_done),
-			.fw_valid(fw_valid), .fw_ready(fw_ready), .fw_data(fw_data), .fw_last(fw_last),
-			.fw_active(fw_active), .fw_side(fw_side),
-			.sb_we(sb_we), .sb_re(sb_re), .sb_idx(sb_idx), .sb_wdata(sb_wdata),
-			.prot_rdata(prot_sb_rdata | cp_sb_rdata | mmu_sb_rdata), .v_slot(v_slot),
-			.st_ridx(cpu_st_ridx), .st_rdata(cpu_st_rdata), .fence_last(cp_fence_last),
-			.fence_ev(cp_fence_ev), .halt_req(cp_halt), .open(cp_open),
-			.diag_cp_pc(diag_cp_pc), .diag_cp_status(diag_cp_status),
-			.ev_result(cpu_result), .stall(cpu_stall), .fault(cpu_fault),
-			.fault_addr(cpu_fault_addr),
-			.req_valid(c_req_valid[C_CPU]), .req_ready(c_req_ready[C_CPU]),
-			.req_write(c_req_write[C_CPU]), .req_line(c_req_line[C_CPU*LA_W +: LA_W]),
-			.req_be(c_req_be[C_CPU*LINE_BYTES +: LINE_BYTES]),
-			.req_wdata(c_req_wdata[C_CPU*LINE_BITS +: LINE_BITS]),
-			.req_tag(c_req_tag[C_CPU*8 +: 8]),
-			.req_chk(cpu_req_chk), .req_tbl(cpu_req_tbl), .req_slot(cpu_req_slot),
-			.req_nocache(cpu_req_nocache), .req_prot(cpu_req_prot),
-			.wdt_hold_fw(cpu_wdt_hold_fw), .fw_prot_zero_done(cpu_fw_prot_zero_done),
-			.rsp_valid(rsp_valid[C_CPU]), .rsp_write(rsp_write_v[C_CPU]), .rsp_tag(rsp_tag_v[C_CPU*8 +: 8]),
-			.rsp_rdata(rsp_rdata_v[C_CPU*LINE_BITS +: LINE_BITS]), .rsp_error(rsp_error_v[C_CPU])
-		);
-	end else begin : g_no_cpu
-		assign cpu_hcr_rdata = 32'd0;
-		assign v_done = 1'b0;
-		assign fw_valid = 1'b0;
-		assign fw_data = 32'd0;
-		assign fw_last = 1'b0;
-		assign fw_active = 1'b0;
-		assign fw_side = 7'd0;
-		assign sb_we = 1'b0;
-		assign sb_re = 1'b0;
-		assign sb_idx = 6'd0;
-		assign sb_wdata = 32'd0;
-		assign cpu_req_chk = 1'b0;
-		assign cpu_req_tbl = 1'b0;
-		assign cpu_req_slot = 6'd0;
-		assign cpu_req_nocache = 1'b0;
-		assign cpu_req_prot = 1'b0;
-		assign cpu_wdt_hold_fw = 1'b0;
-		assign cpu_fw_prot_zero_done = 1'b1;
-		assign cpu_st_ridx = 10'd0;
-		assign cpu_result = 1'b0;
-		assign cpu_stall = 1'b0;
-		assign cpu_fault = 1'b0;
-		assign cpu_fault_addr = 32'd0;
-		assign diag_cp_pc = 32'd0;
-		assign diag_cp_status = 32'd0;
-		wire unused_cpu = &{1'b0, hcr_we, hcr_widx, hcr_wdata, hcr_wmask, hcr_ridx, v_valid,
-			v_addr, v_dwords, v_tag, v_hdr, fw_ready, cpu_st_rdata, cp_fence_last, cp_fence_ev,
-			cp_halt, cp_open, cp_sb_rdata, mmu_sb_rdata};
-	end
-	endgenerate
+	/* atg_cpu is instantiated inside atg_cp. */
 
 	/*
 	 * Session protection (PROT): atg_cp_prot beside the CPU.  The units'

@@ -343,10 +343,10 @@ module atg_cp_tb;
 		.HAS_VF(1),
 		.HAS_PROT(1)
 	) u_cp_inst (
-		.clk(clk), .rst_n(rst_n), .disp_prot_chk_ready(1'b1), .disp_prot_chk_hit(1'b0), .wdt_hold_fw(1'b0), .fw_prot_zero_done(1'b1), .sess_protected(16'd0), .mc_bus_stall(1'b0),
+		.clk(clk), .rst_n(rst_n), .disp_prot_chk_ready(1'b1), .disp_prot_chk_hit(1'b0), .sess_protected(16'd0), .mc_bus_stall(1'b0),
 		.reg_wr(cp_reg_wr), .reg_waddr(cp_reg_waddr), .reg_wdata(cp_reg_wdata), .reg_wstrb(cp_reg_wstrb),
 		.reg_rd(cp_reg_rd), .reg_raddr(cp_reg_raddr), .reg_rdata(cp_reg_rdata),
-		.diag_cp_pc(32'd0), .diag_cp_status(32'd0), .diag_pipe_fsm(cp_diag),
+		.diag_pipe_fsm(cp_diag),
 		.irq(), .mem_ready(1'b1), .core_rst_n(), .win_en(),
 		.mc_quiesce(), .mc_flush(), .mc_flush_rep(), .l2_flush(), .l2_flush_done(1'b1), .l2_idle(1'b1),
 		.aperture_base(), .aperture_limit(), .mc_idle(1'b1), .mc_fault(1'b0),
@@ -368,21 +368,19 @@ module atg_cp_tb;
 		.x_fault_addr(64'd0), .x_fault_addr1(64'd0), .x_fault_tag(16'd0), .su_fault_stage(4'd0), .x_fault_wr(2'd0),
 		.hcr_we(), .hcr_widx(), .hcr_wdata(), .hcr_wmask(), .hcr_ridx(),
 		.x_rdata(32'd0),
-		.v_valid(), .v_addr(), .v_dwords(), .v_tag(), .v_done(1'b0),
-		.fw_valid(1'b0), .fw_ready(), .fw_data(32'd0), .fw_last(1'b0), .fw_active(1'b0), .fw_side(7'd0),
+		.v_tag(), .v_slot(6'd0),
 		.u_fw(), .u_side(), .u_req(), .u_tag(), .u_ok(1'b1), .u_active(1'b1),
 		.fault_session_clear(), .fault_session_tag(), .wdt_tag(8'd0),
 		.f_chk(1'b0), .f_slot(6'd0),
-		.cpu_st_ridx(10'd0), .cpu_st_rdata(), .cp_fence_last(), .cp_fence_ev(),
-		.cp_halt(), .cp_open(), .cp_idle(), .prot_sess_open(1'b0), .cpu_fault(1'b0), .cpu_fault_addr(32'd0),
-		.cpu_stall(1'b0), .cpu_result(1'b0),
+		.cp_idle(), .prot_sess_open(1'b0),
+		.cpu_req_ready(1'b1), .cpu_rsp_valid(1'b0), .cpu_rsp_write(1'b0), .cpu_rsp_tag(8'd0), .cpu_rsp_rdata(256'd0), .cpu_rsp_error(1'b0),
 		.occ_count(40'd0), .occ_clear(),
 		.d_we(), .d_idx(), .d_wdata(), .d_wmask(), .d_ridx(), .d_rdata(32'd0),
 		.flip_valid(), .flip_plane(), .flip_base(), .taken(2'd0), .taken_cancel(2'd0),
 		.dc_pending(2'd0), .dc_idle(1'b1), .frame_count(32'd0), .dc_err(),
 		.dc_ev(3'd0), .dc_irq_display(1'b0),
-		.sb_we(sb_we_t), .sb_re(sb_re_t), .sb_idx(sb_idx_t), .sb_wdata(sb_wdata_t),
-		.sb_rdata(sb_rdata_t), .active_session(), .boot_caps()
+		.sb_we(), .sb_re(), .sb_idx(), .sb_wdata(),
+		.sb_rdata_ext(32'd0), .active_session(), .boot_caps()
 	);
 
 	/* Board-configuration atg_cp (HAS_PROT=0, HAS_HW_WALKER=0, 40-bit 64B lines). */
@@ -454,10 +452,10 @@ module atg_cp_tb;
 		.HAS_PROT(0),
 		.HAS_HW_WALKER(0)
 	) u_cp_board (
-		.clk(clk), .rst_n(rst_n), .disp_prot_chk_ready(1'b1), .disp_prot_chk_hit(1'b0), .wdt_hold_fw(1'b0), .fw_prot_zero_done(1'b1), .sess_protected(16'd0), .mc_bus_stall(1'b0),
+		.clk(clk), .rst_n(rst_n), .disp_prot_chk_ready(1'b1), .disp_prot_chk_hit(1'b0), .sess_protected(16'd0), .mc_bus_stall(1'b0),
 		.reg_wr(bd_reg_wr), .reg_waddr(bd_reg_waddr), .reg_wdata(bd_reg_wdata), .reg_wstrb(bd_reg_wstrb),
 		.reg_rd(bd_reg_rd), .reg_raddr(bd_reg_raddr), .reg_rdata(bd_reg_rdata),
-		.diag_cp_pc(32'd0), .diag_cp_status(32'd0), .diag_pipe_fsm(32'd0),
+		.diag_pipe_fsm(32'd0),
 		.irq(), .mem_ready(1'b1), .core_rst_n(), .win_en(),
 		.mc_quiesce(), .mc_flush(), .mc_flush_rep(), .l2_flush(), .l2_flush_done(1'b1), .l2_idle(1'b1),
 		.aperture_base(), .aperture_limit(), .mc_idle(1'b1), .mc_fault(1'b0),
@@ -479,22 +477,33 @@ module atg_cp_tb;
 		.x_fault_addr(64'd0), .x_fault_addr1(64'd0), .x_fault_tag(16'd0), .su_fault_stage(4'd0), .x_fault_wr(2'd0),
 		.hcr_we(), .hcr_widx(), .hcr_wdata(), .hcr_wmask(), .hcr_ridx(),
 		.x_rdata(32'd0),
-		.v_valid(), .v_addr(), .v_dwords(), .v_tag(), .v_done(1'b0),
-		.fw_valid(1'b0), .fw_ready(), .fw_data(32'd0), .fw_last(1'b0), .fw_active(1'b0), .fw_side(7'd0),
+		.v_tag(), .v_slot(6'd0),
 		.u_fw(), .u_side(), .u_req(), .u_tag(), .u_ok(1'b1), .u_active(1'b1),
 		.fault_session_clear(), .fault_session_tag(), .wdt_tag(8'd0),
 		.f_chk(1'b0), .f_slot(6'd0),
-		.cpu_st_ridx(10'd0), .cpu_st_rdata(), .cp_fence_last(), .cp_fence_ev(),
-		.cp_halt(), .cp_open(), .cp_idle(), .prot_sess_open(1'b0), .cpu_fault(1'b0), .cpu_fault_addr(32'd0),
-		.cpu_stall(1'b0), .cpu_result(1'b0),
+		.cp_idle(), .prot_sess_open(1'b0),
+		.cpu_req_ready(1'b1), .cpu_rsp_valid(1'b0), .cpu_rsp_write(1'b0), .cpu_rsp_tag(8'd0), .cpu_rsp_rdata(512'd0), .cpu_rsp_error(1'b0),
 		.occ_count(40'd0), .occ_clear(),
 		.d_we(), .d_idx(), .d_wdata(), .d_wmask(), .d_ridx(), .d_rdata(32'd0),
 		.flip_valid(), .flip_plane(), .flip_base(), .taken(2'd0), .taken_cancel(2'd0),
 		.dc_pending(2'd0), .dc_idle(1'b1), .frame_count(32'd0), .dc_err(),
 		.dc_ev(3'd0), .dc_irq_display(1'b0),
-		.sb_we(bd_sb_we), .sb_re(bd_sb_re), .sb_idx(bd_sb_idx), .sb_wdata(bd_sb_wdata),
-		.sb_rdata(bd_sb_rdata), .active_session(bd_active_session), .active_sess_id(bd_active_sess_id), .boot_caps()
+		.sb_we(), .sb_re(), .sb_idx(), .sb_wdata(),
+		.sb_rdata_ext(32'd0), .active_session(bd_active_session), .active_sess_id(bd_active_sess_id), .boot_caps()
 	);
+
+	assign sb_rdata_t = u_cp_inst.sb_rdata;
+	assign bd_sb_rdata = u_cp_board.sb_rdata;
+	initial begin
+		force u_cp_inst.sb_we = sb_we_t;
+		force u_cp_inst.sb_re = sb_re_t;
+		force u_cp_inst.sb_idx = sb_idx_t;
+		force u_cp_inst.sb_wdata = sb_wdata_t;
+		force u_cp_board.sb_we = bd_sb_we;
+		force u_cp_board.sb_re = bd_sb_re;
+		force u_cp_board.sb_idx = bd_sb_idx;
+		force u_cp_board.sb_wdata = bd_sb_wdata;
+	end
 
 	task bd_host_write;
 		input [16:0] addr;
