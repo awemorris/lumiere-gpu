@@ -46,7 +46,10 @@
  * granted one is answered and its response has left the tree.  flush (with
  * quiesce held) empties the tree and the root (the CP's RESET resets the
  * clients in the same cycle).  The AXI ports are those of am_axi_master.
- * The atomic unit (atg_mc_atom) is a client of its own.
+ * With ATOM_IN_MC the SUs' atomics are performed at the root, between the
+ * checks and the L2/AXI subsystem (atg_mc_atom_root), and axi_idle waits for
+ * the one running; otherwise the atomic unit (atg_mc_atom) is a client of its
+ * own.
  *
  * Session protection (HAS_PROT, spec/gpu/mc/atg_mc_prot.md, docs/ghci.md
  * section 11.6): each client gives its requests chk, tbl and a 6-bit slot
@@ -114,7 +117,9 @@ module atg_mc #(
 	parameter USE_NOC_FABRIC = 0,	/* 0: flat crossbar (FPGA minimal), 1: Fat-Tree NoC (atg_rt2/3/4) */
 	parameter SU_BASE = NCLIENT,	/* client index where SU subtree starts (used when USE_NOC_FABRIC=1) */
 	parameter HAS_BLT = 1,		/* 0 when BLT client slot 1 is unused */
-	parameter [NCLIENT-1:0] AXE_SELF_MASK = {NCLIENT{1'b0}}	/* clients that report their own AXI errors */
+	parameter [NCLIENT-1:0] AXE_SELF_MASK = {NCLIENT{1'b0}},	/* clients that report their own AXI errors */
+	parameter ATOM_IN_MC = 0,	/* 1: atg_mc_atom_root performs the atomics in the stream */
+	parameter [7:0] ATOM_CLIENT = 8'd0	/* ... that client ATOM_CLIENT writes with tag bit 7 */
 ) (
 	input wire clk,
 	input wire rst_n,
@@ -531,6 +536,12 @@ module atg_mc #(
 	wire [LINE_BYTES-1:0] pg_be;
 	wire [LINE_BITS-1:0] pg_wdata;
 	wire [16+RW-1:0] pg_user;
+	/* The checked stream (gi_*), and past the atomic unit (g_*). */
+	wire gi_valid, gi_ready, gi_write, gi_nc;
+	wire [LA_W-1:0] gi_line;
+	wire [LINE_BYTES-1:0] gi_be;
+	wire [LINE_BITS-1:0] gi_wdata;
+	wire [UW-1:0] gi_user;
 	wire g_valid, g_ready, g_write, g_nc;
 	wire [LA_W-1:0] g_line;
 	wire [LINE_BYTES-1:0] g_be;
@@ -540,7 +551,13 @@ module atg_mc #(
 	wire [HPW-1:0] bad_head;
 	wire [LA_W-1:0] bad_line;
 
-	/* Responses from L2 cache / AXI master subsystem */
+	/* Responses from L2 cache / AXI master subsystem (l2_rsp_ds_*), and past
+	 * the atomic unit (l2_rsp_raw_*). */
+	wire l2_rsp_ds_valid;
+	wire l2_rsp_ds_write;
+	wire [UW-1:0] l2_rsp_ds_user;
+	wire [LINE_BITS-1:0] l2_rsp_ds_rdata;
+	wire l2_rsp_ds_error;
 	wire l2_rsp_raw_valid;
 	wire l2_rsp_raw_write;
 	wire [UW-1:0] l2_rsp_raw_user;
@@ -679,7 +696,7 @@ module atg_mc #(
 	wire mmu_walk_busy_c = (HAS_MMU_WALK != 0) ? mmu_walk_busy_r : 1'b0;
 	wire mmu_walk_sel = (HAS_MMU_WALK != 0) && mmu_walk_req_valid && !mmu_walk_busy_c;
 	wire [UW-1:0] mmu_walk_user = { 1'b0, {(RW){1'b0}}, MMU_WALK_KEY, 8'd0 } | ( {{(UW-1){1'b0}}, 1'b1} << 16 );
-	assign mmu_walk_req_ready = (HAS_MMU_WALK != 0) && !mmu_walk_busy_c && g_ready;
+	assign mmu_walk_req_ready = (HAS_MMU_WALK != 0) && !mmu_walk_busy_c && gi_ready;
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
@@ -708,20 +725,62 @@ module atg_mc #(
 		end
 	end
 
-	assign pg_ready = mmu_walk_sel ? 1'b0 : g_ready;
-	assign g_valid = mmu_walk_sel ? 1'b1 : pg_valid;
-	assign g_write = mmu_walk_sel ? 1'b0 : pg_write;
-	assign g_line  = mmu_walk_sel ? mmu_walk_req_addr[ADDR_W-1:LINE_SHIFT] : pg_line;
-	assign g_be    = mmu_walk_sel ? MMU_ZERO_BE : pg_be;
-	assign g_wdata = mmu_walk_sel ? MMU_ZERO_LINE : pg_wdata;
-	assign g_nc    = mmu_walk_sel ? 1'b0 : pg_nc;
-	assign g_user  = mmu_walk_sel ? mmu_walk_user : {pg_nc, pg_user};
+	assign pg_ready = mmu_walk_sel ? 1'b0 : gi_ready;
+	assign gi_valid = mmu_walk_sel ? 1'b1 : pg_valid;
+	assign gi_write = mmu_walk_sel ? 1'b0 : pg_write;
+	assign gi_line  = mmu_walk_sel ? mmu_walk_req_addr[ADDR_W-1:LINE_SHIFT] : pg_line;
+	assign gi_be    = mmu_walk_sel ? MMU_ZERO_BE : pg_be;
+	assign gi_wdata = mmu_walk_sel ? MMU_ZERO_LINE : pg_wdata;
+	assign gi_nc    = mmu_walk_sel ? 1'b0 : pg_nc;
+	assign gi_user  = mmu_walk_sel ? mmu_walk_user : {pg_nc, pg_user};
+
+	/*
+	 * The atomic unit: in the stream, and beside the responses.  The counters
+	 * below see one request and one response of an atomic.
+	 */
+	wire atom_busy;
+	generate
+	if (ATOM_IN_MC != 0) begin : g_atom_root
+		wire atom_p_valid;
+		wire [31:0] atom_p_rdata_lo;
+		atg_mc_atom_root #(
+			.LA_W(LA_W), .LINE_BYTES(LINE_BYTES), .UW(UW), .ATOM_CLIENT(ATOM_CLIENT)
+		) atom (
+			.clk(clk), .rst_n(rst_n), .busy(atom_busy),
+			.i_valid(gi_valid), .i_ready(gi_ready), .i_write(gi_write), .i_line(gi_line),
+			.i_be(gi_be), .i_wdata(gi_wdata), .i_nc(gi_nc), .i_user(gi_user),
+			.o_valid(g_valid), .o_ready(g_ready), .o_write(g_write), .o_line(g_line),
+			.o_be(g_be), .o_wdata(g_wdata), .o_nc(g_nc), .o_user(g_user),
+			.r_valid(l2_rsp_ds_valid), .r_write(l2_rsp_ds_write), .r_user(l2_rsp_ds_user),
+			.r_rdata(l2_rsp_ds_rdata), .r_error(l2_rsp_ds_error),
+			.p_valid(atom_p_valid), .p_rdata_lo(atom_p_rdata_lo)
+		);
+		assign l2_rsp_raw_valid = atom_p_valid;
+		assign l2_rsp_raw_rdata = {l2_rsp_ds_rdata[LINE_BITS-1:32], atom_p_rdata_lo};
+	end else begin : g_no_atom_root
+		assign gi_ready = g_ready;
+		assign g_valid = gi_valid;
+		assign g_write = gi_write;
+		assign g_line = gi_line;
+		assign g_be = gi_be;
+		assign g_wdata = gi_wdata;
+		assign g_nc = gi_nc;
+		assign g_user = gi_user;
+		assign atom_busy = 1'b0;
+		assign l2_rsp_raw_valid = l2_rsp_ds_valid;
+		assign l2_rsp_raw_rdata = l2_rsp_ds_rdata;
+		wire unused_atom = &{1'b0, ATOM_CLIENT};
+	end
+	endgenerate
+	assign l2_rsp_raw_write = l2_rsp_ds_write;
+	assign l2_rsp_raw_user = l2_rsp_ds_user;
+	assign l2_rsp_raw_error = l2_rsp_ds_error;
 
 `ifdef SYNTH_KINTEX7
 	generate
 		if (HAS_PROT == 0 && HAS_PMEM == 0 && HAS_DC == 0 && HAS_MMU_WALK == 0) begin : g_fast_atake
 			LUT5 #(.INIT(32'h44444404)) u_atake (
-				.I0(err_v), .I1(a_full), .I2(a_ap), .I3(a_head[2]), .I4(g_ready),
+				.I0(err_v), .I1(a_full), .I2(a_ap), .I3(a_head[2]), .I4(gi_ready),
 				.O(a_take)
 			);
 			assign t_req_ready = t_req_ready_raw;
@@ -734,7 +793,7 @@ module atg_mc #(
 `elsif SYNTH_KINTEX_ULTRASCALE
 	generate
 		if (HAS_PROT == 0 && HAS_PMEM == 0 && HAS_DC == 0 && HAS_MMU_WALK == 0) begin : g_fast_atake
-			assign a_take = a_full && !err_v && (!a_ap || a_head[2] || g_ready);
+			assign a_take = a_full && !err_v && (!a_ap || a_head[2] || gi_ready);
 			assign t_req_ready = t_req_ready_raw;
 			wire unused_at_raw = a_take_raw;
 		end else begin : g_gen_atake
@@ -842,9 +901,10 @@ module atg_mc #(
 	 * responses and refusals, left out of axi_idle.
 	 */
 	wire g_dc_walk = HAS_KEEP != 0 && g_user[15:8] == 8'hFF && g_user[0];
+	wire gi_dc_walk = HAS_KEEP != 0 && gi_user[15:8] == 8'hFF && gi_user[0];
 	wire pg_dc_walk = HAS_KEEP != 0 && pg_user[15:8] == 8'hFF && pg_user[0];
 	wire l2_dc_walk = HAS_KEEP != 0 && l2_walk && l2_rsp_user[0];
-	wire g_keep = (HAS_KEEP != 0 && g_user[15:8] != 8'hFF && !(HAS_MMU_WALK != 0 && g_user[15:8] == MMU_WALK_KEY) && !g_user[16]) || g_dc_walk;
+	wire gi_keep = (HAS_KEEP != 0 && gi_user[15:8] != 8'hFF && !(HAS_MMU_WALK != 0 && gi_user[15:8] == MMU_WALK_KEY) && !gi_user[16]) || gi_dc_walk;
 	wire pg_keep = (HAS_KEEP != 0 && pg_user[15:8] != 8'hFF && !pg_user[16]) || pg_dc_walk;
 	wire l2_keep = (HAS_KEEP != 0 && !l2_walk && !l2_mmu_walk && !l2_rsp_user[16]) || l2_dc_walk;
 	wire bad_keep = HAS_KEEP != 0 && !bad_head[20];
@@ -855,12 +915,13 @@ module atg_mc #(
 		.clk(clk), .rst_n(rst_n), .flush(flush_cnt), .take(c_req_valid & c_req_ready_raw),
 		.take_chk(HAS_PROT != 0 ? c_req_chk : {NCLIENT{1'b0}}), .rsp(rsp_valid), .done(done),
 		.done_chk(done_chk), .done_keep(pg_valid && pg_ready ? pg_keep : bad && bad_keep),
-		.ax_inc(g_valid && g_ready && !g_keep), .ax_dec(l2_rsp_valid && !l2_keep),
+		.ax_inc(gi_valid && gi_ready && !gi_keep), .ax_dec(l2_rsp_valid && !l2_keep),
 		.pend_zero(pend_zero), .chk_idle(chk_idle), .unit_idle(unit_idle), .ax_zero(ax_zero)
 	);
 
 	assign axi_idle = (HAS_KEEP != 0 ? ax_zero && l2_idle && !(err_v && !err_keep) :
-		(m_idle_fsm && l2_idle) && !err_v) && axi_pipe_idle && t_rsp_idle && pend_zero;
+		(m_idle_fsm && l2_idle) && !err_v) && axi_pipe_idle && t_rsp_idle && pend_zero &&
+		!atom_busy;
 
 	/*
 	 * A granted request's AXI error (SLVERR/DECERR at the root's response,
@@ -1292,11 +1353,11 @@ module atg_mc #(
 		assign axi_req_key = l2_m_req_data[7:0];
 		assign axi_req_key_r = l2_m_req_data[7:0];
 
-		assign l2_rsp_raw_valid = l2_s_rsp_valid || dc_rf_out_v;
-		assign l2_rsp_raw_write = l2_s_rsp_valid ? l2_s_rsp_write : dc_rf_out_d[DC_RFIFO_W-1];
-		assign l2_rsp_raw_error = l2_s_rsp_valid ? l2_s_rsp_error : dc_rf_out_d[DC_RFIFO_W-2];
-		assign l2_rsp_raw_user  = l2_s_rsp_valid ? l2_s_rsp_user  : dc_rf_out_d[LINE_BITS +: UW];
-		assign l2_rsp_raw_rdata = l2_s_rsp_valid ? l2_s_rsp_rdata : dc_rf_out_d[LINE_BITS-1:0];
+		assign l2_rsp_ds_valid = l2_s_rsp_valid || dc_rf_out_v;
+		assign l2_rsp_ds_write = l2_s_rsp_valid ? l2_s_rsp_write : dc_rf_out_d[DC_RFIFO_W-1];
+		assign l2_rsp_ds_error = l2_s_rsp_valid ? l2_s_rsp_error : dc_rf_out_d[DC_RFIFO_W-2];
+		assign l2_rsp_ds_user  = l2_s_rsp_valid ? l2_s_rsp_user  : dc_rf_out_d[LINE_BITS +: UW];
+		assign l2_rsp_ds_rdata = l2_s_rsp_valid ? l2_s_rsp_rdata : dc_rf_out_d[LINE_BITS-1:0];
 
 		wire l2_m_non_dc = l2_m_out_vb && !axi_req_user[UW];
 		assign l2_idle = l2_idle_raw && !l2_s_req_valid && !l2_m_non_dc &&
@@ -1437,11 +1498,11 @@ module atg_mc #(
 		wire unused_nl2_r = &{1'b0, nl2_r_in_rdy[N_NL2_RS-1:1], nl2_r_out_vb[1], nl2_r_out_vb[3]};
 `endif
 
-		assign l2_rsp_raw_valid = ax_rsp_valid;
-		assign l2_rsp_raw_write = ax_rsp_write;
-		assign l2_rsp_raw_user = ax_rsp_user[UW-1:0];
-		assign l2_rsp_raw_rdata = ax_rsp_rdata;
-		assign l2_rsp_raw_error = ax_rsp_error;
+		assign l2_rsp_ds_valid = ax_rsp_valid;
+		assign l2_rsp_ds_write = ax_rsp_write;
+		assign l2_rsp_ds_user = ax_rsp_user[UW-1:0];
+		assign l2_rsp_ds_rdata = ax_rsp_rdata;
+		assign l2_rsp_ds_error = ax_rsp_error;
 		assign l2_flush_done = 1'b1;
 		wire unused_nol2_dc = &{1'b0, ax_rsp_user[UW], g_nc};
 	end
