@@ -694,7 +694,8 @@ module atg_top #(
 	 * is client port_client(p), and port_mask moves a client mask to the ports.
 	 * The client numbers elsewhere do not change.
 	 */
-	localparam FPC_PORT = (USE_STC && HAS_VF != 0 && HAS_ROP != 0) ? 1 : 0;
+	/* In 1-STC builds without an STG, VF and ROP use separate NoC/MC ports (FPC_PORT = 0). */
+	localparam FPC_PORT = 0;
 	localparam NPORT = NCLIENT - FPC_PORT;
 	function integer port_client;
 		input integer p;
