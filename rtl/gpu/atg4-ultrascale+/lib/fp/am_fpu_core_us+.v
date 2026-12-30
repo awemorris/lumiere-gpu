@@ -715,26 +715,15 @@ module am_fpu_core_usp #(
 		am_sub #(.W(12)) u_fma2_k   (.a(s2_fma_c150), .b(s2_fma_ab), .bi(1'b0), .d(s2_fma_k),   .bo(s2_fma_sub_carry_unused[0]));
 		am_sub #(.W(12)) u_fma2_kp2 (.a(s2_fma_c152), .b(s2_fma_ab), .bi(1'b0), .d(s2_fma_kp2), .bo(s2_fma_sub_carry_unused[1]));
 
-		/* Unified Stage 2 compare, fmin/fmax, and fsgnj result formation */
-		wire s2_cmp_un    = s2_a_nan || s2_b_nan;
-		wire s2_mag_eq    = &s2_eq_b;
-		wire s2_mag_lt    = s2_lt_b[3] | (s2_eq_b[3] & (s2_lt_b[2] | (s2_eq_b[2] & (s2_lt_b[1] | (s2_eq_b[1] & s2_lt_b[0])))));
-		wire s2_a_lt_b    = (s2_a[31] && !s2_b[31]) || (!s2_a[31] && !s2_b[31] && s2_mag_lt) || (s2_a[31] && s2_b[31] && !s2_mag_lt && !s2_mag_eq);
-		wire s2_b_lt_a    = (s2_b[31] && !s2_a[31]) || (!s2_b[31] && !s2_a[31] && !s2_mag_lt && !s2_mag_eq) || (s2_b[31] && s2_a[31] && s2_mag_lt);
+		/* Unified Stage 2 compare, fmin/fmax, and fsgnj precompute (muxed in Stage 3) */
+		wire s2_cmp_un     = s2_a_nan || s2_b_nan;
+		wire s2_mag_eq     = &s2_eq_b;
+		wire s2_mag_lt     = s2_lt_b[3] | (s2_eq_b[3] & (s2_lt_b[2] | (s2_eq_b[2] & (s2_lt_b[1] | (s2_eq_b[1] & s2_lt_b[0])))));
+		wire s2_a_lt_b     = (s2_a[31] && !s2_b[31]) || (!s2_a[31] && !s2_b[31] && s2_mag_lt) || (s2_a[31] && s2_b[31] && !s2_mag_lt && !s2_mag_eq);
+		wire s2_b_lt_a     = (s2_b[31] && !s2_a[31]) || (!s2_b[31] && !s2_a[31] && !s2_mag_lt && !s2_mag_eq) || (s2_b[31] && s2_a[31] && s2_mag_lt);
 		wire s2_cmp_both_n = s2_a_nan && s2_b_nan;
-		wire s2_mm_pick_b = s2_a_nan || (!s2_b_nan && ((s2_op == OP_FMAX) ? s2_a_lt_b : s2_b_lt_a));
-		wire [31:0] s2_fminmax_w = s2_cmp_both_n ? 32'h7FC00000 : (s2_mm_pick_b ? s2_bf : s2_xf);
-		wire s2_fc_eq = ((s2_a[31] == s2_b[31]) && s2_mag_eq) || (s2_a_exp0 && s2_b_exp0);
-		wire s2_fc_lt = !s2_fc_eq && s2_a_lt_b;
-		wire s2_cmp_bit_w =
-			((s2_op == OP_FEQ) && !s2_cmp_un && s2_fc_eq) ||
-			((s2_op == OP_FLT) && !s2_cmp_un && s2_fc_lt) ||
-			((s2_op == OP_FLE) && !s2_cmp_un && (s2_fc_lt || s2_fc_eq)) ||
-			((s2_op == OP_FNE) && (s2_cmp_un || !s2_fc_eq));
-		wire [31:0] s2_misc_w =
-			(s2_op == OP_FSGNJ) ? {s2_b[31], s2_a[30:0]} :
-			(s2_op == OP_FMIN || s2_op == OP_FMAX) ? s2_fminmax_w :
-			{32{s2_cmp_bit_w}};
+		wire s2_fc_eq      = ((s2_a[31] == s2_b[31]) && s2_mag_eq) || (s2_a_exp0 && s2_b_exp0);
+		wire s2_fc_lt      = !s2_fc_eq && s2_a_lt_b;
 
 		/* Stage 2 FMA alignment shift controls */
 		function [7:0] f_st_msk8;
@@ -778,7 +767,10 @@ module am_fpu_core_usp #(
 		reg [31:0] s3_w;
 		reg        s3_fl_ov;
 		reg [31:0] s3_fl_ov_val;
-		reg [31:0] s3_misc;
+		reg [31:0] s3_xf, s3_bf;
+		reg [30:0] s3_a_lo;
+		reg        s3_b_sgn, s3_a_nan, s3_b_nan;
+		reg        s3_a_lt_b, s3_b_lt_a, s3_cmp_un, s3_cmp_both_n, s3_fc_eq, s3_fc_lt;
 		reg        s3_is_flt;
 
 		/* Precomputed FMA operands latched into Stage 3 */
@@ -808,7 +800,18 @@ module am_fpu_core_usp #(
 				s3_w               <= s2_w;
 				s3_fl_ov           <= s2_fl_ov_w;
 				s3_fl_ov_val       <= s2_fl_ov_val_w;
-				s3_misc            <= s2_misc_w;
+				s3_xf              <= s2_xf;
+				s3_bf              <= s2_bf;
+				s3_a_lo            <= s2_a[30:0];
+				s3_b_sgn           <= s2_b[31];
+				s3_a_nan           <= s2_a_nan;
+				s3_b_nan           <= s2_b_nan;
+				s3_a_lt_b          <= s2_a_lt_b;
+				s3_b_lt_a          <= s2_b_lt_a;
+				s3_cmp_un          <= s2_cmp_un;
+				s3_cmp_both_n      <= s2_cmp_both_n;
+				s3_fc_eq           <= s2_fc_eq;
+				s3_fc_lt           <= s2_fc_lt;
 				s3_fx              <= s2_fx;
 				s3_fy              <= s2_fy;
 				s3_fz              <= s2_fz;
@@ -870,6 +873,17 @@ module am_fpu_core_usp #(
 		wire s3_sel_mlo_w = (s3_op == OP_MUL);
 		wire s3_sel_mhi_w = (s3_op == OP_MULH) || (s3_op == OP_MULHSU) || (s3_op == OP_MULHU);
 		wire s3_fma_w     = (s3_op <= OP_FNMADD) || ((s3_op == OP_FRACT) && s3_fract_fma);
+		wire s3_mm_pick_b = s3_a_nan || (!s3_b_nan && ((s3_op == OP_FMAX) ? s3_a_lt_b : s3_b_lt_a));
+		wire [31:0] s3_fminmax_w = s3_cmp_both_n ? 32'h7FC00000 : (s3_mm_pick_b ? s3_bf : s3_xf);
+		wire s3_cmp_bit_w =
+			((s3_op == OP_FEQ) && !s3_cmp_un && s3_fc_eq) ||
+			((s3_op == OP_FLT) && !s3_cmp_un && s3_fc_lt) ||
+			((s3_op == OP_FLE) && !s3_cmp_un && (s3_fc_lt || s3_fc_eq)) ||
+			((s3_op == OP_FNE) && (s3_cmp_un || !s3_fc_eq));
+		wire [31:0] s3_misc =
+			(s3_op == OP_FSGNJ) ? {s3_b_sgn, s3_a_lo} :
+			(s3_op == OP_FMIN || s3_op == OP_FMAX) ? s3_fminmax_w :
+			{32{s3_cmp_bit_w}};
 		wire [31:0] s3_nonmul = s3_sel_i2f_w ? s3_i2f_res : s3_sel_f2i_w ? s3_ri : s3_misc;
 
 		/* --- Stage 3: FMA Alignment Precomputation for LAT >= 6 --- */

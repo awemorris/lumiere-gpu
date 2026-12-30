@@ -35,10 +35,11 @@ module atg_cp_st_pipe #(
 	(* equivalent_register_removal = "no" *) reg              r_we;
 	(* equivalent_register_removal = "no" *) reg [IDX_W-1:0]  r_idx;
 	(* equivalent_register_removal = "no" *) reg [31:0]       r_wdata;
-	/* Kept as this unit's own register: not merged with an equal one of another block. */
-	(* equivalent_register_removal = "no", keep = "true" *) reg [CTRL_W-1:0] r_ctrl;
+	/* Kept as this unit's own register: not merged with an equal one of another block,
+	 * while allowing Vivado to replicate within the unit to cut net delay. */
+	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [CTRL_W-1:0] r_ctrl;
 	/* Local pipeline reset register; Vivado may replicate or buffer as needed. */
-	(* equivalent_register_removal = "no" *) reg r_rst_n;
+	(* equivalent_register_removal = "no", max_fanout = 16 *) reg r_rst_n;
 
 	/* Async reset only on tiny strobe/control bits to keep **async_default** load minimal. */
 	always @(posedge clk or negedge rst_n) begin

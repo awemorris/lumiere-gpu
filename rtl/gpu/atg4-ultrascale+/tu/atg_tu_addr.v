@@ -712,7 +712,7 @@ module atg_tu_addr #(
 `ifdef SYNTH_KINTEX_ULTRASCALE
 	wire [8:0]  wdesc1_ce   = {9{st[WAIT_DESC1]}};
 	wire [12:0] wdesc2_ce   = {13{st[WAIT_DESC2]}};
-	wire [31:0] lb3_ce_a    = {32{st[LB3]}};
+	(* equivalent_register_removal = "no" *) reg [31:0] lb3_ce_a;
 	wire [7:0]  lb3_ce_wts  = {8{st[LB3]}};
 	wire [7:0]  lb3_ce_val  = {8{st[LB3]}};
 	wire        lb3_ce_bord = st[LB3];
@@ -890,12 +890,15 @@ module atg_tu_addr #(
 			lb3_ce_wts   <= 8'd0;
 			lb3_ce_val   <= 8'd0;
 			lb3_ce_bord  <= 1'b0;
+`else
+			lb3_ce_a     <= 32'd0;
 `endif
 		end else if (sess_abort) begin
 			st <= 51'd1 << IDLE;
 `ifdef SYNTH_KINTEX_ULTRASCALE
 			st_is_idle_crd <= 1'b1;
 			st_is_idle_wd1 <= 1'b1;
+			lb3_ce_a     <= 32'd0;
 `else
 			st_is_idle_crd <= 8'hFF;
 			st_is_idle_wd1 <= 4'hF;
@@ -1059,6 +1062,8 @@ module atg_tu_addr #(
 			lb3_ce_wts   <= {8{lb3_en[3]}};
 			lb3_ce_val   <= {8{lb3_en[3]}};
 			lb3_ce_bord  <= lb3_en[2];
+`else
+			lb3_ce_a     <= {32{st[LB2F]}};
 `endif
 
 			/* Flat parallel one-hot FSM transitions (no priority mux chain) */
