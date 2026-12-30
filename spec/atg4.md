@@ -5,7 +5,7 @@ Hardware Microarchitecture Specification for Lumiere GPU ATG4
 >
 > **Relation to ATG3**: ATG3 ends at the tag `atg3-final`, and `atg3.md` describes it. ATG4 starts from that revision. Everything in `atg3.md` that this document does not replace also holds for ATG4: the configuration parameters, the MMU and the protection, the arithmetic and the rules of each unit, and the rules that span blocks (`atg3.md` §5.11).
 >
-> **State of this document**: §1 to §7 are the final form for builds with one cluster and one STC, which the XCKU5P builds are. §8 holds the ideas for several STCs and several clusters; it is **not final**, and no RTL is written from it. §9 says which parts the RTL has.
+> **State of this document**: §1 to §7 are the final form for builds with one FPC and one STC, which the XCKU5P builds are. §8 describes configurations with several STCs and several FPCs: the GPC and its use cases (§8.1, §8.8) are decided, the rest is **not final**, and no RTL is written from it. §9 says which parts the RTL has.
 
 ---
 
@@ -165,21 +165,21 @@ A build without graphics has no FPC and no links (1) to (4). `CP` starts compute
 
 ---
 
-## §8 Several STCs and Several Clusters (Not Final)
+## §8 Several STCs and Several GPCs (Not Final)
 
-> Nothing in this section is decided. It records what a larger configuration has to solve.
+> Decided: the GPC as a module, its name, and the use cases in §8.8. Everything else in this section is open and records what a larger configuration has to solve.
 
 ### 8.1 Structure
 
 | Name | Contents | Number |
 | --- | --- | --- |
-| **STG**, Shader/Texture Group | two or more STCs and an L2 cache that they share | one per cluster with two or more STCs |
-| **Cluster** | one FPC and its STG or its single STC | one or more |
+| **STG**, Shader/Texture Group | two or more STCs and an L2 cache that they share | one per GPC with two or more STCs |
+| **GPC**, Graphics Processor Complex | one FPC and its STG (or its single STC), with the links (1) to (4) between them | two or more; a build with one FPC has no GPC level |
 
 ```
              CP / CPU  (draws go to the FPCs in turn)
                  |                                   |
-  cluster 0   FPC 0  <==== primitive network ====>  FPC 1   cluster 1
+  GPC 0       FPC 0  <==== primitive network ====>  FPC 1       GPC 1
               ^ | links (1)..(4)                    ^ |
               | v                                   | v
               STG 0: STC 0..n-1, L2                 STG 1: STC 0..n-1, L2
@@ -189,7 +189,8 @@ A build without graphics has no FPC and no links (1) to (4). `CP` starts compute
                 BLT       DC       MC (ATOM, LLC) --- DRAM
 ```
 
-- A vertex warp and a fragment warp run on the STCs of the cluster whose FPC started them. Only primitives and memory traffic cross clusters.
+- The GPC is a module of its own. The top module is `atg_gpc`.
+- A vertex warp and a fragment warp run on the STCs of the GPC whose FPC started them. The four links never leave a GPC. Only primitives, memory traffic, and the control by `CP` cross its boundary.
 - The four links end at the STG, which hands the warps out to its STCs and merges links (3) and (4).
 - `FRAG_RESERVE` holds for the group: at least one STC keeps a slot for a fragment warp.
 
@@ -231,8 +232,41 @@ Also open: whether the L2 is indexed by virtual or physical addresses, and the p
 
 - `CP` tells every `RX` back explicitly which FPC has the draw with number *n*. The end mark of a draw carries *n*.
 - `RX` front sends the end mark to every FPC in every case: also for a draw without primitives, after a fetch error, and to an FPC that got no primitive.
-- An abort of a session resets the numbers of all FPCs in the same cycle.
+- An abort of a session resets the numbers of all FPCs. Where all GPCs are on one die, this can happen in the same cycle. Across dies it cannot (§8.8).
 - `RX` back has one FIFO per source FPC, its own included. A source sends a primitive only when the FIFO at each destination has room. A later draw can therefore never block an earlier one on the network.
+
+### 8.8 Chiplets, Several Chips, and Several Boards
+
+The GPC is the unit in which a GPU is divided over silicon. These use cases belong to the architecture:
+
+| Use case | What holds the GPCs | Connection |
+| --- | --- | --- |
+| One die | all GPCs on the die | on the die |
+| Chiplets | one chiplet holds one GPC or several | between the dies of a package |
+| Several LSIs | each LSI holds one GPC or several | on a board |
+| Several boards, FPGA or ASIC | each board holds one GPC or several | QSFP28, used as plain serial transceivers |
+
+On QSFP28 only the transceivers are used. The link has its own framing; it is not Ethernet, and there is no MAC and no switch.
+
+A GPC must work in all four cases without a change inside it. This gives the rules for its boundary:
+
+- **Three kinds of traffic cross it**: the primitive network (§8.6), the memory requests and responses, and the control (`STATE`, kicks, busy, faults, order of draws, abort). No other signal may leave a GPC.
+- **No fixed latency**: nothing at the boundary may depend on a number of cycles, and both sides may have clocks of their own.
+- **Control as messages**: busy, kick, fault, and abort are messages, not levels that both sides see in the same cycle. An abort is a request that each GPC answers when it is empty. Messages carry the number of the session, so a late one from before an abort is recognized and dropped.
+- **Credits**: a ready signal cannot stop a sender at a distance in time. Between dies the sender holds credits for the buffer of the receiver, and the buffer covers a round trip.
+- **Separate flow control**: the three kinds may share the wires of a link, but not their credits. A stalled kind must not block another one.
+- **Link layer**: it delivers in order and without loss. A link between boards needs a check code and a resend. A link that goes down is reported as a fault and must not hang the GPU.
+
+The rate of a link sets what may cross it. QSFP28 has 4 lanes of 25 Gb/s in each direction: 12.5 GB/s before the cost of the coding, or about 31 bytes per cycle at 400 MHz.
+
+Open:
+
+- **Place of the memory**: whether each die or board has its own `MC` and DRAM, or all of them use one `MC`. Over QSFP28, color, depth, and textures should be in the memory next to the GPC that uses them; the tiles of §8.5 decide the place of color and depth. Textures would then be copied or fetched from a distance.
+- **Coherence and `ATOM`** with several `MC`s: which `MC` owns an address, and how `fence` reaches all of them.
+- **Address translation** in each die, and the invalidation of its TLBs.
+- **Place of `CP`, `DC`, and the host interface**: in one of the dies, or in a die of their own.
+- **Topology**: ring, mesh, or full connection, and the route of a primitive that has several destinations.
+- **Form of the network on the die**: the same messages without the link layer.
 
 ---
 
