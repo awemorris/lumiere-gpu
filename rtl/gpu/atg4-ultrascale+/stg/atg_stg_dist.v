@@ -108,6 +108,7 @@ module atg_stg_dist #(
 
 	/* Combinational availability per STC */
 	wire [NSTC-1:0] v_stc_ok, f_stc_ok;
+	wire [NSTC*WARP_W-1:0] stc_first_slot_flat;
 	genvar gs;
 	wire [WARP_W:0] free_cnt_nxt [0:NSTC-1];
 	wire [NSTC-1:0] free_cnt_co;
@@ -117,6 +118,17 @@ module atg_stg_dist #(
 		wire take_v_w = vl_gnt && (v_pick_stc == gs[1:0]);
 		wire take_f_w = fl_gnt && (f_pick_stc == gs[1:0]);
 		wire ret_s_w  = l8_ret_valid && (l8_ret_stc == gs[1:0]);
+		wire [NWARPS-1:0] sf_gs = slot_free[gs];
+		reg [WARP_W-1:0] first_slot_gs;
+		integer wj;
+		always @(*) begin
+			first_slot_gs = {WARP_W{1'b0}};
+			for (wj = NWARPS - 1; wj >= 0; wj = wj - 1)
+				if (sf_gs[wj])
+					first_slot_gs = wj[WARP_W-1:0];
+		end
+		assign stc_first_slot_flat[gs*WARP_W +: WARP_W] = first_slot_gs;
+
 		reg [WARP_W:0] delta_w;
 		always @(*) begin
 			case ({take_v_w, take_f_w, ret_s_w})
@@ -142,26 +154,22 @@ module atg_stg_dist #(
 
 	reg [1:0] v_pick_stc, f_pick_stc;
 	reg [WARP_W-1:0] v_pick_slot, f_pick_slot;
-	integer si, wi;
+	integer si;
 	always @(*) begin
 		v_pick_stc  = 2'd0;
 		v_pick_slot = {WARP_W{1'b0}};
 		for (si = NSTC - 1; si >= 0; si = si - 1) begin
 			if (v_stc_ok[si]) begin
-				v_pick_stc = si[1:0];
-				for (wi = NWARPS - 1; wi >= 0; wi = wi - 1)
-					if (slot_free[si][wi])
-						v_pick_slot = wi[WARP_W-1:0];
+				v_pick_stc  = si[1:0];
+				v_pick_slot = stc_first_slot_flat[si*WARP_W +: WARP_W];
 			end
 		end
 		f_pick_stc  = 2'd0;
 		f_pick_slot = {WARP_W{1'b0}};
 		for (si = NSTC - 1; si >= 0; si = si - 1) begin
 			if (f_stc_ok[si]) begin
-				f_pick_stc = si[1:0];
-				for (wi = NWARPS - 1; wi >= 0; wi = wi - 1)
-					if (slot_free[si][wi])
-						f_pick_slot = wi[WARP_W-1:0];
+				f_pick_stc  = si[1:0];
+				f_pick_slot = stc_first_slot_flat[si*WARP_W +: WARP_W];
 			end
 		end
 	end

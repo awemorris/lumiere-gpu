@@ -661,7 +661,11 @@ module atg_top #(
 	 * and two per SU.
 	 */
 	localparam SU_NOC_ACTIVE = (NSU > 0) && ((USE_NOC_FABRIC != 0) || (NSU > 2));
+`ifdef CFG_HAS_STG
+	localparam USE_STC = 1;
+`else
 	localparam USE_STC = (NSU == 1) && !SU_NOC_ACTIVE;
+`endif
 	/* One STC sends its atomics on its D$ port and the MC performs them. */
 	localparam HAS_ATOM = (NSU > 0 && !USE_STC) ? 1 : 0;
 	/* Vulkan 1.0 core rendering (CAPS[30] and the FMT capability): every graphics block and
@@ -683,9 +687,13 @@ module atg_top #(
 	localparam [7:0] C_DC8 = C_DC;
 	localparam HAS_EXT = EXT_CLIENT != 0 || HAS_DISP != 0;
 	localparam C_SU = C_EXT + (HAS_EXT ? 1 : 0);	/* SU/trunk base MC client index */
+`ifdef CFG_HAS_STG
+	localparam SU_TRUNKS = (NSU == 0) ? 0 : 1;
+`else
 	localparam SU_TRUNKS = (NSU == 0) ? 0 :
 	                       (!SU_NOC_ACTIVE ? (2 * NSU) :
 	                       ((NSU >= 128) ? 8 : ((NSU >= 16) ? 4 : ((NSU >= 8) ? 2 : 1))));
+`endif
 	localparam ATOM_PORTS = (NSU == 0 || SU_NOC_ACTIVE) ? 1 : NSU;
 	localparam SU_STAT_PORTS = (NSU == 0 || SU_NOC_ACTIVE) ? 1 : NSU;
 	localparam NCLIENT = C_SU + SU_TRUNKS;
@@ -1759,6 +1767,10 @@ module atg_top #(
 		.rsp_idle(fab_rsp_idle)
 	);
 
+`ifdef CFG_HAS_STG
+	wire stg_mc_inv_valid;
+	wire [LA_W-1:0] stg_mc_inv_line;
+`endif
 	atg_mc #(
 		.NCLIENT(NPORT),
 		.HIGH_MASK(port_mask(HIGH)),
@@ -1911,6 +1923,10 @@ module atg_top #(
 		.m_rlast(m_rlast),
 		.m_rvalid(m_rvalid),
 		.m_rready(m_rready),
+`ifdef CFG_HAS_STG
+		.mc_inv_valid(stg_mc_inv_valid),
+		.mc_inv_line(stg_mc_inv_line),
+`endif
 		.fsm(mc_fsm)
 	);
 
@@ -2819,6 +2835,122 @@ module atg_top #(
 				stc_t_req_be, stc_t_req_wdata, stc_t_req_tag};
 		end
 
+`ifdef CFG_HAS_STG
+		localparam integer STG_NSTC =
+`ifdef CFG_NSTC
+			`CFG_NSTC;
+`else
+			2;
+`endif
+		assign stc_vl_ptbase_u = 8'd0;
+		assign stc_pt_rdata_u  = 32'd0;
+		assign stc_pt_done_u   = 8'd0;
+		assign stc_t_req_valid = 1'b0;
+		assign stc_t_req_write = 1'b0;
+		assign stc_t_req_line  = {UNIT_LA_W{1'b0}};
+		assign stc_t_req_be    = {LINE_BYTES{1'b0}};
+		assign stc_t_req_wdata = {LINE_BITS{1'b0}};
+		assign stc_t_req_tag   = 8'd0;
+		assign su_fsm_v[3:0]   = 4'd0;
+		assign su_scrub_v[0]   = 1'b0;
+		assign tu_busy         = 1'b0;
+		assign tu_dt_fault     = 1'b0;
+		assign tu_dt_fault_addr = 64'd0;
+		assign su_mesh_valid   = 1'b0;
+		assign su_mesh_tri     = 702'd0;
+		assign su_mesh_last    = 1'b0;
+		assign su_mesh_id      = 16'd0;
+		wire stg_abort_empty_u;
+		atg_stg #(
+			.NSTC(STG_NSTC),
+			.NPHYS(SU_NPHYS), .BEAT_W(32), .NWARPS(SU_NWARPS), .WARP_W(SU_WARP_W), .GRP_W(SU_GRP_W),
+			.NREGS(SU_NREGS), .SB_ENTRIES(SU_SB_ENTRIES), .SBE_W(SU_SBE_W),
+			.FRAG_RESERVE(SU_FRAG_RESERVE), .PACKED(SU_PACKED),
+			.PK_SHARED(SU_PK_SHARED), .SUBGROUP(SU_SUBGROUP),
+			.MS4((HAS_RX != 0 && HAS_ROP != 0) ? MS4 : 0),
+			.HAS_MESH((HAS_VF != 0 && HAS_RX != 0 && HAS_ROP != 0) ? HAS_MESH : 0),
+			.LDS_BYTES(SU_LDS_BYTES), .PT_ENTRIES(SU_PT_ENTRIES), .VARY_WORDS(SU_VARY_WORDS),
+			.ADDR_W(UNIT_ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
+			.MRT_COUNT((HAS_VF != 0 && HAS_RX != 0 && HAS_ROP != 0) ? MRT_COUNT : 4'd0),
+			.DUAL_SOURCE((HAS_ROP != 0) ? ROP_DUAL_SOURCE : 0),
+			.HAS_GFX(SU_HAS_GFX ? 1 : 0), .HAS_TU(HAS_TU != 0 ? 1 : 0),
+			.SKIP_EMPTY(SU_SKIP_EMPTY), .GHCI_MINOR(GHCI_MINOR),
+			.ENABLE_DISPATCH_BASE(ENABLE_DISPATCH_BASE),
+			.ENABLE_MULTIVIEW(ENABLE_MULTIVIEW),
+			.ENABLE_NON_UNIFORM_TEX_IDX(ENABLE_NON_UNIFORM_TEX_IDX),
+			.ENABLE_ZERO_INIT_WG_MEM(ENABLE_ZERO_INIT_WG_MEM),
+			.ENABLE_STORAGE_8BIT(ENABLE_STORAGE_8BIT),
+			.ENABLE_STORAGE_16BIT(ENABLE_STORAGE_16BIT),
+			.ENABLE_SHADER_INT8(ENABLE_SHADER_INT8),
+			.ENABLE_INT64_ATOMIC(ENABLE_INT64_ATOMIC),
+			.ENABLE_INT_DOT_PRODUCT(ENABLE_INT_DOT_PRODUCT),
+			.ENABLE_VULKAN_MEMORY_MODEL(ENABLE_VULKAN_MEMORY_MODEL),
+			.TU_BILINEAR(TU_BILINEAR != 0),
+			.HAS_FFILT(HAS_FFILT != 0),
+			.TU_ENABLE_ETC2(HAS_ETC != 0 && HAS_FFILT != 0),
+			.TU_ENABLE_ARRAY(HAS_TEX_ARRAY != 0),
+			.TU_ENABLE_3D_CUBE(HAS_TEX_3D_CUBE != 0),
+			.TU_ENABLE_MIPMAP(HAS_TEX_MIPMAP != 0),
+			.TU_ENABLE_TRILINEAR((HAS_TEX_MIPMAP != 0) && (HAS_TEX_TRILINEAR != 0)),
+			.TU_ENABLE_BC(TU_ENABLE_BC != 0 && HAS_FFILT != 0),
+			.TU_ENABLE_BC6H(TU_ENABLE_BC6H != 0 && TU_ENABLE_BC != 0 && HAS_FFILT != 0),
+			.TU_ENABLE_BC7(TU_ENABLE_BC7 != 0 && TU_ENABLE_BC != 0 && HAS_FFILT != 0),
+			.TU_ENABLE_ANISO(TU_ENABLE_ANISO != 0),
+			.TU_ENABLE_SEAMLESS_CUBE(TU_ENABLE_SEAMLESS_CUBE != 0),
+			.TU_ENABLE_MSAA(RX_ENABLE_MSAA != 0),
+			.TU_NEAREST_ONLY(TU_NEAREST_ONLY != 0),
+			.TU_ONE_TAP(TU_ONE_TAP != 0),
+			.ENABLE_TEXEL_BUFFER(ENABLE_TEXEL_BUFFER),
+			.TU_ENABLE_ASTC(HAS_ASTC_EFF),
+			.TU_ENABLE_ASTC_HDR(HAS_ASTC_HDR_EFF),
+			.ENABLE_SAMPLER_MINMAX(ENABLE_SAMPLER_MINMAX),
+			.ENABLE_MIRROR_CLAMP_TO_EDGE(ENABLE_MIRROR_CLAMP_TO_EDGE),
+			.TU_ENABLE_SAMPLER_YCBCR(HAS_YCBCR_EFF),
+			.TU_ENABLE_DEPTH32F_S8((ROP_ENABLE_DEPTH32F_S8 != 0) && (ROP_ENABLE_DEPTH32F != 0) && (ROP_STENCIL != 0) && (HAS_ROP != 0)),
+			.TU_ENABLE_STENCIL8((ROP_ENABLE_STENCIL8 != 0) && (ROP_STENCIL != 0) && (HAS_ROP != 0)),
+			.STC_TU_PIPE(0)
+		) u_stg (
+			.clk(clk), .rst_n(core_rst_n), .sess_abort(sess_abort),
+			.st_we(st_we), .st_idx(st_idx), .st_wdata(st_wdata),
+			.cs_kick(cs_kick), .cs_mesh(cs_mesh), .lc_kick(lc_kick), .inv(inv), .scrub(prot_scrub),
+			.inval_l2(tlb_flush_valid || (|inv) || prot_scrub),
+			.desc_bind_valid(cp_desc_bind_valid), .desc_bind_cs(cp_desc_bind_cs),
+			.desc_bind_kind(cp_desc_bind_kind), .desc_bind_set(cp_desc_bind_set),
+			.desc_bind_va(cp_desc_bind_va), .desc_bind_size(cp_desc_bind_size),
+			.desc_inval(tu_desc_inval),
+			.vl_req(vl_req), .vl_gnt(vl_gnt), .vl_slot(stc_vl_slot_u),
+			.vl_ptbase(), .vl_avail(stc_vl_avail_u),
+			.vl_we(vl_we), .vl_reg(vl_reg), .vl_lane(vl_lane), .vl_data(vl_data),
+			.vl_go(vl_go), .vl_mask(vl_mask), .vl_go_ptbase(fpc_vl_go_ptbase),
+			.fl_req(fl_req), .fl_gnt(fl_gnt), .fl_slot(stc_fl_slot_u),
+			.fl_avail(stc_fl_avail_u),
+			.fl_we(fl_we), .fl_reg(fl_reg), .fl_lane(fl_lane), .fl_data(fl_data),
+			.fl_pw_we(fl_pw_we), .fl_pw_addr(fl_pw_addr), .fl_pw_data(fl_pw_data),
+			.fl_go(fl_go), .fl_mask(fl_mask), .fl_info(fl_info),
+			.pt_exp_valid(fpc_pt_exp_valid), .pt_exp_ready(FPC_HAS_PT != 0 ? fpc_pt_exp_ready : 1'b1),
+			.pt_exp_end(fpc_pt_exp_end), .pt_exp_blk(fpc_pt_exp_blk),
+			.pt_exp_grp(fpc_pt_exp_grp), .pt_exp_word(fpc_pt_exp_word),
+			.pt_exp_mask(fpc_pt_exp_mask), .pt_exp_data(fpc_pt_exp_data),
+			.ex_valid(su_ex_valid), .ex_ready(su_ex_ready),
+			.ex_seq(su_ex_seq), .ex_xy(su_ex_xy),
+			.ex_mask(su_ex_mask), .ex_color(su_ex_color), .ex_color1(su_ex_color1),
+			.ex_has_src1(su_ex_has_src1), .ex_depth(su_ex_depth),
+			.ex_last(su_ex_last), .ex_next(ex_next), .ex_aux(su_ex_aux),
+			.m_req_valid(u_req_valid[C_SU]), .m_req_ready(u_req_ready[C_SU]),
+			.m_req_write(u_req_write[C_SU]), .m_req_line(u_req_line[C_SU*UNIT_LA_W +: UNIT_LA_W]),
+			.m_req_be(u_req_be[C_SU*LINE_BYTES +: LINE_BYTES]),
+			.m_req_wdata(u_req_wdata[C_SU*LINE_BITS +: LINE_BITS]),
+			.m_req_tag(u_req_tag[C_SU*8 +: 8]),
+			.m_rsp_valid(u_rsp_valid[C_SU]), .m_rsp_write(u_rsp_write[C_SU]), .m_rsp_tag(u_rsp_tag[C_SU*8 +: 8]),
+			.m_rsp_rdata(u_rsp_rdata[C_SU*LINE_BITS +: LINE_BITS]), .m_rsp_error(u_rsp_error[C_SU]),
+			.m_rsp_nocache(u_rsp_nocache[C_SU]),
+			.mc_inv_valid(stg_mc_inv_valid), .mc_inv_line(stg_mc_inv_line[UNIT_LA_W-1:0]),
+			.stg_busy(su_busy_v[0]), .stg_abort_empty(stg_abort_empty_u),
+			.stg_fault(su_fault_v[0]), .stg_fault_kind(su_fault_kind_v[7:0]),
+			.stg_fault_addr(su_fault_addr_v[63:0]), .stg_fault_stage(su_fault_stage_v[3:0]),
+			.stg_fault_wr(su_fault_wr_v[0])
+		);
+`else
 		atg_stc #(
 			.NPHYS(SU_NPHYS), .NWARPS(SU_NWARPS), .WARP_W(SU_WARP_W), .GRP_W(SU_GRP_W),
 			.NREGS(SU_NREGS), .SB_ENTRIES(SU_SB_ENTRIES), .SBE_W(SU_SBE_W), .NSU(NSU),
@@ -2932,6 +3064,7 @@ module atg_top #(
 			.su_fault_wr(su_fault_wr_v[0]),
 			.tu_busy(tu_busy), .tu_dt_fault(tu_dt_fault), .tu_dt_fault_addr(tu_dt_fault_addr)
 		);
+`endif
 
 		/* The STC sends its atomics on its D$ port: none for the MC's atomic unit. */
 		assign su_at_valid = 1'b0;
@@ -3113,6 +3246,9 @@ module atg_top #(
 			.fault_addr(su_fault_addr_v[k*64 +: 64]),
 			.fault_stage(su_fault_stage_v[k*4 +: 4]),
 			.fault_wr(su_fault_wr_v[k]),
+`ifdef CFG_HAS_STG
+			.warp_ret_valid(), .warp_ret_slot(),
+`endif
 			.fsm(su_fsm_v[k*4 +: 4])
 		);
 

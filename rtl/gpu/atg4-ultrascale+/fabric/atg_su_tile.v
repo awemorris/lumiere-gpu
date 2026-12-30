@@ -439,6 +439,9 @@ module atg_su_tile #(
 		.busy(busy), .fsm(fsm),
 		.scrub(t_scrub), .sess_abort(t_sess_abort), .scrub_busy(scrub_busy),
 		.fault(fault), .fault_kind(fault_kind), .fault_addr(fault_addr), .fault_stage(fault_stage), .fault_wr(fault_wr)
+`ifdef CFG_HAS_STG
+		, .warp_ret_valid(), .warp_ret_slot()
+`endif
 	);
 
 	wire d_t_req_v, d_t_req_r, d_t_req_l, d_t_rsp_v, d_t_rsp_r;

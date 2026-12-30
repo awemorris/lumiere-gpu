@@ -250,6 +250,10 @@ module atg_mc #(
 	input wire m_rlast,
 	input wire m_rvalid,
 	output wire m_rready
+`ifdef CFG_HAS_STG
+	, output reg mc_inv_valid,
+	output reg [ADDR_W-LINE_SHIFT-1:0] mc_inv_line
+`endif
 );
 	localparam LA_W = ADDR_W - LINE_SHIFT;
 	localparam LINE_BITS = LINE_BYTES * 8;
@@ -611,6 +615,48 @@ module atg_mc #(
 		.disp_prot_chk_pa(disp_prot_chk_pa), .disp_prot_chk_ready(disp_prot_chk_ready),
 		.disp_prot_chk_hit(disp_prot_chk_hit)
 	);
+
+`ifdef CFG_HAS_STG
+	reg [LA_W-1:0] stg_va_fifo [0:3];
+	reg [1:0] stg_va_wp, stg_va_rp;
+	wire stg_va_push = tlb_o_valid && !tlb_o_tlb_fault && a_take_raw && tlb_o_head[1] && !(HAS_DC != 0 && dc_panic && d_full);
+	wire stg_va_pop  = (pg_valid && pg_ready && pg_write && (pg_user[15:8] != 8'hFF)) || (bad && bad_head[1]);
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			stg_va_wp    <= 2'd0;
+			stg_va_rp    <= 2'd0;
+			mc_inv_valid <= 1'b0;
+			mc_inv_line  <= {LA_W{1'b0}};
+		end else if (flush_cnt) begin
+			stg_va_wp    <= 2'd0;
+			stg_va_rp    <= 2'd0;
+			mc_inv_valid <= 1'b0;
+		end else begin
+			mc_inv_valid <= 1'b0;
+			if (stg_va_push) begin
+				stg_va_fifo[stg_va_wp] <= a_head[20 + RW +: LAW];
+				case (stg_va_wp)
+				2'd0: stg_va_wp <= 2'd1;
+				2'd1: stg_va_wp <= 2'd2;
+				2'd2: stg_va_wp <= 2'd3;
+				default: stg_va_wp <= 2'd0;
+				endcase
+			end
+			if (stg_va_pop) begin
+				case (stg_va_rp)
+				2'd0: stg_va_rp <= 2'd1;
+				2'd1: stg_va_rp <= 2'd2;
+				2'd2: stg_va_rp <= 2'd3;
+				default: stg_va_rp <= 2'd0;
+				endcase
+				if (pg_valid && pg_ready && pg_write && (pg_user[15:8] != 8'hFF)) begin
+					mc_inv_valid <= 1'b1;
+					mc_inv_line  <= (HAS_MMU_L1 != 0) ? stg_va_fifo[stg_va_rp] : pg_line;
+				end
+			end
+		end
+	end
+`endif
 
 	/* Hardware MMU walker read-only bypass mux into L2/AXI */
 	localparam [LINE_BITS-1:0] MMU_ZERO_LINE = {LINE_BITS{1'b0}};

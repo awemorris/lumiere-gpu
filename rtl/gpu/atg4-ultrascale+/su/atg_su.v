@@ -529,6 +529,10 @@ module atg_su #(
 	output wire [63:0] fault_addr,
 	output wire [3:0] fault_stage,
 	output wire fault_wr
+`ifdef CFG_HAS_STG
+	, output wire warp_ret_valid,
+	output wire [WARP_W-1:0] warp_ret_slot
+`endif
 );
 	/*
 	 * The atomic paths (LSU, LDS and the MC's atomic unit) carry 32 bits: a
@@ -808,6 +812,10 @@ module atg_su #(
 	wire pt_ok, xr_valid;
 	wire [WARP_W-1:0] xr_warp;
 	reg r_xr_valid;
+`ifdef CFG_HAS_STG
+	assign warp_ret_valid = r_xr_valid;
+	assign warp_ret_slot = r_xr_warp;
+`endif
 	reg [WARP_W-1:0] r_xr_warp;
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
