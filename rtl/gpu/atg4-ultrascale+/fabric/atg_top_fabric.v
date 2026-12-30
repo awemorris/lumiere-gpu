@@ -53,6 +53,7 @@ module atg_top_fabric #(
 	input wire [NCLIENT*2-1:0] c_req_exec_type,
 	input wire [NCLIENT-1:0] c_req_nocache,
 	input wire [NCLIENT-1:0] c_req_prot,
+	input wire [NCLIENT-1:0] c_req_virt,
 
 	output wire [NCLIENT-1:0] rsp_valid,
 	output wire [NCLIENT-1:0] rsp_write,
@@ -176,8 +177,11 @@ module atg_top_fabric #(
 			.c_req_chk(HAS_PROT != 0 ? c_req_chk : {NCLIENT{1'b0}}),
 			.c_req_tbl((HAS_PROT != 0 || HAS_PMEM != 0) ? c_req_tbl : {NCLIENT{1'b0}}),
 			.c_req_slot(HAS_PROT != 0 ? c_req_slot : {6*NCLIENT{1'b0}}),
+			.c_req_session(c_req_session),
+			.c_req_exec_type(c_req_exec_type),
 			.c_req_nocache(c_req_nocache),
 			.c_req_prot(c_req_prot),
+			.c_req_virt(c_req_virt),
 			.c_rsp_valid(rsp_valid), .c_rsp_write(rsp_write), .c_rsp_tag(rsp_tag),
 			.c_rsp_rdata(rsp_rdata), .c_rsp_error(rsp_error), .rsp_nocache(rsp_nocache),
 			.r_req_valid(r_req_valid), .r_req_ready(r_req_ready), .r_req_data(r_req_data),
@@ -201,8 +205,11 @@ module atg_top_fabric #(
 			.c_req_chk(HAS_PROT != 0 ? c_req_chk : {NCLIENT{1'b0}}),
 			.c_req_tbl((HAS_PROT != 0 || HAS_PMEM != 0) ? c_req_tbl : {NCLIENT{1'b0}}),
 			.c_req_slot(HAS_PROT != 0 ? c_req_slot : {6*NCLIENT{1'b0}}),
+			.c_req_session(c_req_session),
+			.c_req_exec_type(c_req_exec_type),
 			.c_req_nocache(c_req_nocache),
 			.c_req_prot(c_req_prot),
+			.c_req_virt(c_req_virt),
 			.c_rsp_valid(rsp_valid), .c_rsp_write(rsp_write), .c_rsp_tag(rsp_tag),
 			.c_rsp_rdata(rsp_rdata), .c_rsp_error(rsp_error), .rsp_nocache(rsp_nocache),
 			.r_req_valid(r_req_valid), .r_req_ready(r_req_ready), .r_req_data(r_req_data),
@@ -213,7 +220,7 @@ module atg_top_fabric #(
 			.rsp_idle(rsp_idle)
 		);
 `endif
-		wire unused_noc_meta = &{1'b0, c_req_session, c_req_exec_type, SU_BASE[0]};
+		wire unused_noc_meta = &{1'b0, SU_BASE[0]};
 	end else begin : g_noc
 		atg_mc_noc #(
 			.NCLIENT(NCLIENT), .HIGH_MASK(HIGH_MASK), .HAS_ROOT(HAS_ROOT), .ROOT_SPLIT(HAS_DC),
@@ -232,6 +239,7 @@ module atg_top_fabric #(
 			.c_req_exec_type(c_req_exec_type),
 			.c_req_nocache(c_req_nocache),
 			.c_req_prot(c_req_prot),
+			.c_req_virt(c_req_virt),
 			.c_rsp_valid(rsp_valid), .c_rsp_write(rsp_write), .c_rsp_tag(rsp_tag),
 			.c_rsp_rdata(rsp_rdata), .c_rsp_error(rsp_error), .rsp_nocache(rsp_nocache),
 			.r_req_valid(r_req_valid), .r_req_ready(r_req_ready), .r_req_data(r_req_data),

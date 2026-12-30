@@ -306,7 +306,7 @@ module atg_mc_case #(
 		.c_req_line(c_req_line), .c_req_be(c_req_be), .c_req_wdata(c_req_wdata),
 		.c_req_tag(c_req_tag), .c_req_chk({N{1'b0}}), .c_req_tbl({N{1'b0}}),
 		.c_req_slot({6*N{1'b0}}), .c_req_session({4*N{1'b0}}), .c_req_exec_type({2*N{1'b0}}),
-		.c_req_nocache({N{1'b0}}), .c_req_prot({N{1'b0}}),
+		.c_req_nocache({N{1'b0}}), .c_req_prot({N{1'b0}}), .c_req_virt({N{1'b0}}),
 		.rsp_valid(rsp_valid), .rsp_write(rsp_write), .rsp_tag(rsp_tag),
 		.rsp_rdata(rsp_rdata), .rsp_error(rsp_error), .rsp_nocache(),
 		.quiesce(quiesce), .flush(flush), .flush_rep(4'd0),

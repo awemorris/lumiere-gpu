@@ -1091,6 +1091,7 @@ module atg_top #(
 	wire [NCLIENT*2-1:0] c_req_exec_type;
 	wire [NCLIENT-1:0] c_req_nocache;
 	wire [NCLIENT-1:0] c_req_prot;
+	wire [NCLIENT-1:0] c_req_virt = {NCLIENT{1'b0}};
 	wire [NCLIENT-1:0] rsp_valid;
 	wire [NCLIENT-1:0] rsp_write_v;
 	wire [NCLIENT*8-1:0] rsp_tag_v;
@@ -1560,7 +1561,7 @@ module atg_top #(
 	wire [NPORT*6-1:0] p_req_slot;
 	wire [NPORT*4-1:0] p_req_session;
 	wire [NPORT*2-1:0] p_req_exec_type;
-	wire [NPORT-1:0] p_req_nocache, p_req_prot;
+	wire [NPORT-1:0] p_req_nocache, p_req_prot, p_req_virt;
 	wire [NPORT-1:0] p_rsp_valid, p_rsp_write, p_rsp_error, p_rsp_nocache;
 	wire [NPORT*8-1:0] p_rsp_tag;
 	wire [NPORT*LINE_BITS-1:0] p_rsp_rdata;
@@ -1647,6 +1648,7 @@ module atg_top #(
 			assign p_req_exec_type[pp*2 +: 2] = c_req_exec_type[CC*2 +: 2];
 			assign p_req_nocache[pp] = c_req_nocache[CC];
 			assign p_req_prot[pp] = c_req_prot[CC];
+			assign p_req_virt[pp] = c_req_virt[CC];
 			assign rsp_valid[CC] = p_rsp_valid[pp];
 			assign rsp_write_v[CC] = p_rsp_write[pp];
 			assign rsp_tag_v[CC*8 +: 8] = p_rsp_tag[pp*8 +: 8];
@@ -1711,6 +1713,7 @@ module atg_top #(
 		.c_req_exec_type(p_req_exec_type),
 		.c_req_nocache(p_req_nocache),
 		.c_req_prot(p_req_prot),
+		.c_req_virt(p_req_virt),
 		.rsp_valid(p_rsp_valid),
 		.rsp_write(p_rsp_write),
 		.rsp_tag(p_rsp_tag),
