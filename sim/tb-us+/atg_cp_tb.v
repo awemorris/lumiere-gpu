@@ -919,17 +919,17 @@ module atg_cp_tb;
 			$display("FAIL: MMIO 0x080 returned 0x%08h, expected 0", val);
 			errors = errors + 1;
 		end
-		/* W25: Word 14 SESSION_LIMITS == 31 (HAS_PROT=1), 0x058 SESSION_ACTIVE == 0, 0x05C FAULT_SESSION == 0 */
+		/* CAP_PROT removed: Word 14 SESSION_LIMITS == 0 (HAS_HW_WALKER=0), 0x058 SESSION_ACTIVE == 0, 0x05C FAULT_SESSION == 0 */
 		begin : b_w25_chk
 			reg [31:0] fw_val14;
 			sb_write(6'h34, 32'd14);
 			@(posedge clk);
 			sb_read(6'h35, fw_val14);
-			if (fw_val14 !== 32'd30) begin
-				$display("FAIL: Firmware read word 14 SESSION_LIMITS: 0x%08h != 30", fw_val14);
+			if (fw_val14 !== 32'd0) begin
+				$display("FAIL: Firmware read word 14 SESSION_LIMITS: 0x%08h != 0", fw_val14);
 				errors = errors + 1;
 			end else begin
-				$display("PASS: Firmware read word 14 SESSION_LIMITS = 30");
+				$display("PASS: Firmware read word 14 SESSION_LIMITS = 0");
 			end
 		end
 		cp_host_read(GHCI_REG_SESSION_ACTIVE, val);

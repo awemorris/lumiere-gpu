@@ -228,8 +228,8 @@ module atg_cp_caps #(
 	localparam [31:0] RAW_PA_ENC = (PA_BITS >= 40) ? (PA_BITS - 40) : 0;
 	localparam [3:0] CALC_PA_ENC = RAW_PA_ENC[3:0];
 
-	/* Effective PROT and MAX_SESSIONS (W01/W25: PROT only when MMU==0) */
-	localparam HAS_PROT_EFF = (HAS_PROT != 0) && (HAS_HW_WALKER == 0);
+	/* CAP_PROT removed in ATG4; keep PMEM and MMU session limits */
+	localparam HAS_PROT_EFF = 1'b0;
 	localparam [15:0] PROT_MAX_SESSIONS_RAW = ({8'd0, PROT_SLOTS} - 16'd1);
 	localparam [15:0] PROT_MAX_SESSIONS =
 		(PROT_MAX_SESSIONS_RAW > 16'd30) ? 16'd30 : PROT_MAX_SESSIONS_RAW;

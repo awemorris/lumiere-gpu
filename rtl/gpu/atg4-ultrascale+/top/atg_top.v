@@ -1035,7 +1035,7 @@ module atg_top #(
 	localparam GHCI_MINOR = ((ENABLE_EDS != 0) && (ENABLE_DISPATCH_BASE != 0) &&
 		(ENABLE_TEXEL_BUFFER != 0) && ((MS4 == 0) || (ENABLE_DS_RESOLVE != 0)) &&
 		(ENABLE_OPT_STORAGE_IMAGE != 0) && (ENABLE_SEPARATE_DS_LAYOUTS != 0)) ? 1 : 0;
-	localparam PROT = (HAS_PROT != 0) && (HAS_CPU != 0) && (HAS_HW_WALKER == 0) && (LOCAL_BYTES == 32'd0);
+	localparam PROT = 0;
 	localparam PMEM = (ENABLE_PROTECTED_MEMORY != 0) && (HAS_HW_WALKER != 0) && (LOCAL_BYTES != 32'd0) && (GHCI_MINOR != 0);
 	localparam HAS_ASTC_EFF = (ENABLE_ASTC != 0) && (HAS_TU != 0) && (HAS_FFILT != 0) && (GHCI_MINOR != 0);
 	localparam HAS_ASTC_HDR_EFF = (ENABLE_ASTC_HDR != 0) && HAS_ASTC_EFF;
