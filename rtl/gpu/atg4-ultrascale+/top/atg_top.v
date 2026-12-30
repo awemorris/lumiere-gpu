@@ -4573,11 +4573,17 @@ module atg_top #(
 	end
 
 	if (HAS_HW_WALKER != 0) begin : g_mmu
-		wire mmu_cp_pt_we, mmu_cp_fl_trig, mmu_cp_fl_all;
+		wire mmu_cp_pt_we, mmu_cp_fl_trig, mmu_cp_fl_all, mmu_cp_fl_busy;
 		wire [3:0] mmu_cp_pt_sess, mmu_cp_fl_sess;
 		wire [PA_BITS-13:0] mmu_cp_pt_base;
 		wire mmu_f_valid, mmu_f_write;
 		wire [3:0] mmu_f_kind, mmu_f_sess;
+		wire mmu_mb_valid, mmu_mb_write;
+		wire [3:0] mmu_mb_kind, mmu_mb_sess;
+		wire [7:0] mmu_mb_client;
+		wire [VA_BITS-1:0] mmu_mb_addr;
+		reg mmu_mb_sent_r;
+		wire mmu_mb_pulse = mmu_mb_valid && !mmu_mb_sent_r;
 		wire [MMU_FC_W-1:0] mmu_f_client;
 		wire [VA_BITS-1:0] mmu_f_addr;
 
@@ -4610,12 +4616,15 @@ module atg_top #(
 			.cp_flush_trigger(mmu_cp_fl_trig),
 			.cp_flush_all(mmu_cp_fl_all),
 			.cp_flush_session(mmu_cp_fl_sess),
+			.mmu_flush_busy(mmu_cp_fl_busy),
 			.bridge_inflight({MMU_NCLIENTS*8{1'b0}}),
 			.client_mc_map(mmu_client_mc_map),
 			.mmu_fault_valid(mmu_f_valid),
 			.mmu_fault_kind(mmu_f_kind),
 			.mmu_fault_session(mmu_f_sess),
 			.mmu_fault_client(mmu_f_client),
+			.mmu_mc_client_valid(mmu_mb_pulse),
+			.mmu_mc_client(mmu_mb_client),
 			.mmu_fault_addr(mmu_f_addr),
 			.mmu_fault_write(mmu_f_write),
 			.brg_fault_valid({MMU_NCLIENTS{1'b0}}),
@@ -4645,12 +4654,6 @@ module atg_top #(
 			.sess_protected(mmu_sess_protected)
 		);
 
-		wire mmu_mb_valid, mmu_mb_write;
-		wire [3:0] mmu_mb_kind, mmu_mb_sess;
-		wire [7:0] mmu_mb_client;
-		wire [VA_BITS-1:0] mmu_mb_addr;
-		reg mmu_mb_sent_r;
-		wire mmu_mb_pulse = mmu_mb_valid && !mmu_mb_sent_r;
 		wire mmu_mb_ready = mmu_mb_sent_r && ctl_mmu_fault;
 		always @(posedge clk or negedge core_rst_n) begin
 			if (!core_rst_n)
@@ -4713,6 +4716,7 @@ module atg_top #(
 			.tlb_flush_all(tlb_flush_all),
 			.tlb_flush_session(tlb_flush_session),
 			.tlb_flush_done(tlb_flush_done),
+			.cp_flush_busy(mmu_cp_fl_busy),
 			.mb_valid(mmu_mb_valid),
 			.mb_ready(mmu_mb_ready),
 			.mb_kind(mmu_mb_kind),
@@ -4721,7 +4725,7 @@ module atg_top #(
 			.mb_addr(mmu_mb_addr),
 			.mb_write(mmu_mb_write)
 		);
-		wire unused_mmu_node = &{1'b0, mmu_mb_client, rsp_nocache[C_MMU]};
+		wire unused_mmu_node = &{1'b0, rsp_nocache[C_MMU]};
 	end else begin : g_no_mmu
 		assign tlb_mmu_req_ready = 1'b0;
 		assign tlb_mmu_rsp_valid = 1'b0;

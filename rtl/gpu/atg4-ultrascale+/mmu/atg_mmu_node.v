@@ -69,6 +69,7 @@ module atg_mmu_node #(
 	output reg tlb_flush_all,
 	output reg [3:0] tlb_flush_session,
 	input wire tlb_flush_done,
+	output wire cp_flush_busy,
 
 	/* (d) MMU -> CP fault mailbox write (acked before MC fault response) */
 	output reg mb_valid,
@@ -183,6 +184,7 @@ module atg_mmu_node #(
 
 	/* (c) Forward CP TLB flush to atg_mc_tlb */
 	reg flush_pend_r;
+	assign cp_flush_busy = flush_pend_r;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			tlb_flush_valid <= 1'b0;

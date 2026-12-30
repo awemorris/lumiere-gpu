@@ -60,6 +60,7 @@ module atg_cp_mmu #(
 	output reg cp_flush_trigger,
 	output reg cp_flush_all,
 	output reg [3:0] cp_flush_session,
+	input wire mmu_flush_busy,
 
 	/* Exact per-bridge in-flight counts [7:0] per client */
 	input wire [NUM_CLIENTS*8-1:0] bridge_inflight,
@@ -70,6 +71,8 @@ module atg_cp_mmu #(
 	input wire [3:0] mmu_fault_kind,
 	input wire [3:0] mmu_fault_session,
 	input wire [FC_W-1:0] mmu_fault_client,
+	input wire mmu_mc_client_valid,
+	input wire [7:0] mmu_mc_client,
 	input wire [VA_BITS-1:0] mmu_fault_addr,
 	input wire mmu_fault_write,
 
@@ -201,6 +204,8 @@ module atg_cp_mmu #(
 	reg [3:0]         r_s0_mmu_fk;
 	reg [3:0]         r_s0_mmu_fs;
 	reg [FC_W-1:0]    r_s0_mmu_fc;
+	reg               r_s0_mmu_mc_v;
+	reg [7:0]         r_s0_mmu_mc_c;
 	reg [VA_BITS-1:0] r_s0_mmu_fa;
 	reg               r_s0_mmu_fw;
 
@@ -222,6 +227,8 @@ module atg_cp_mmu #(
 			r_s0_mmu_fk      <= 4'd0;
 			r_s0_mmu_fs      <= 4'd0;
 			r_s0_mmu_fc      <= {FC_W{1'b0}};
+			r_s0_mmu_mc_v    <= 1'b0;
+			r_s0_mmu_mc_c    <= 8'd0;
 			r_s0_mmu_fa      <= {VA_BITS{1'b0}};
 			r_s0_mmu_fw      <= 1'b0;
 			r_s0_brg_fv_ctl  <= {NUM_CLIENTS{1'b0}};
@@ -240,6 +247,8 @@ module atg_cp_mmu #(
 			r_s0_mmu_fk      <= mmu_fault_kind;
 			r_s0_mmu_fs      <= mmu_fault_session;
 			r_s0_mmu_fc      <= mmu_fault_client;
+			r_s0_mmu_mc_v    <= mmu_mc_client_valid;
+			r_s0_mmu_mc_c    <= mmu_mc_client;
 			r_s0_mmu_fw      <= mmu_fault_write;
 			r_s0_mmu_fa      <= mmu_fault_addr;
 			r_s0_brg_fv_ctl  <= brg_fault_valid;
@@ -300,13 +309,17 @@ module atg_cp_mmu #(
 	integer mc_i;
 	always @(*) begin
 		f_mc_client = 8'd0;
-		for (mc_i = 0; mc_i < NUM_CLIENTS; mc_i = mc_i + 1) begin
-			if (f_cl == mc_i[FC_W-1:0])
-				f_mc_client = (USE_MAP_PORT != 0) ? client_mc_map[mc_i*8 +: 8] : CLIENT_MC_MAP[mc_i*8 +: 8];
+		if (r_s0_mmu_fv_fc && r_s0_mmu_mc_v) begin
+			f_mc_client = r_s0_mmu_mc_c;
+		end else begin
+			for (mc_i = 0; mc_i < NUM_CLIENTS; mc_i = mc_i + 1) begin
+				if (f_cl == mc_i[FC_W-1:0])
+					f_mc_client = (USE_MAP_PORT != 0) ? client_mc_map[mc_i*8 +: 8] : CLIENT_MC_MAP[mc_i*8 +: 8];
+			end
 		end
 	end
 
-	wire [7:0] f_cl8 = {{(8-FC_W){1'b0}}, f_cl};
+	wire [7:0] f_cl8 = (r_s0_mmu_fv_fc && r_s0_mmu_mc_v) ? r_s0_mmu_mc_c : {{(8-FC_W){1'b0}}, f_cl};
 	wire [3:0] f_cl4 = f_cl8[3:0];
 
 	reg        r_s1_any_ctl_v;
@@ -590,11 +603,23 @@ module atg_cp_mmu #(
 		end
 	end
 
+	reg r_flush_pending;
+	wire w_flush_busy = r_flush_pending || mmu_flush_busy;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
+			r_flush_pending <= 1'b0;
+		else if (r_sb_we_flush && r_sb_wdata_ctl[0])
+			r_flush_pending <= 1'b1;
+		else if (!cp_flush_trigger && !mmu_flush_busy)
+			r_flush_pending <= 1'b0;
+	end
+
 	wire [63:0] fault_va64 = {{(64-VA_BITS){1'b0}}, r_fault_addr};
 	wire [31:0] w_fault_va_hi = fault_va64[63:32];
 	wire [31:0] w_session     = {28'd0, r_session};
+	wire [31:0] w_flush       = {31'd0, w_flush_busy};
 	wire [31:0] w_inflight    = {16'd0, r_inflight_total};
-	wire [31:0] w_status      = {18'd0, r_fault_write, r_fault_client, r_fault_sess, r_fault_kind, r_fault_valid};
+	wire [31:0] w_status      = {17'd0, w_flush_busy, r_fault_write, r_fault_client, r_fault_sess, r_fault_kind, r_fault_valid};
 	wire [31:0] w_fault_va_lo = fault_va64[31:0];
 
 	genvar gsb;
@@ -609,6 +634,7 @@ module atg_cp_mmu #(
 				W_BOOT_CAPS:       rdata_b = boot_caps[SB_LO +: 8];
 				W_MMU_FAULT_VA_HI: rdata_b = w_fault_va_hi[SB_LO +: 8];
 				W_MMU_SESSION:     rdata_b = w_session[SB_LO +: 8];
+				W_MMU_FLUSH:       rdata_b = w_flush[SB_LO +: 8];
 				W_MMU_INFLIGHT:    rdata_b = w_inflight[SB_LO +: 8];
 				W_MMU_STATUS:      rdata_b = w_status[SB_LO +: 8];
 				W_MMU_FAULT_VA:    rdata_b = w_fault_va_lo[SB_LO +: 8];
