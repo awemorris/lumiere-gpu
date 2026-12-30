@@ -114,6 +114,12 @@ module atg_mc #(
 	parameter L2_SET_W = 8,
 	parameter USE_FLUSH_REP = 0,
 	parameter HAS_MMU_WALK = 0,
+	parameter HAS_MMU_L1 = 0,
+	parameter MMU_VA_BITS = 32,
+	parameter MMU_PA_BITS = 40,
+	parameter MMU_TLB_SETS = 16,
+	parameter MMU_TLB_WAYS = 4,
+	parameter MMU_MQ_DEPTH = 8,
 	parameter USE_NOC_FABRIC = 0,	/* 0: flat crossbar (FPGA minimal), 1: Fat-Tree NoC (atg_rt2/3/4) */
 	parameter SU_BASE = NCLIENT,	/* client index where SU subtree starts (used when USE_NOC_FABRIC=1) */
 	parameter HAS_BLT = 1,		/* 0 when BLT client slot 1 is unused */
@@ -192,6 +198,24 @@ module atg_mc #(
 	output reg mmu_walk_rsp_valid,
 	output reg [63:0] mmu_walk_rsp_data,
 	output reg mmu_walk_rsp_error,
+
+	/* Unified L1 TLB miss/flush interface (HAS_MMU_L1=1) */
+	output wire tlb_mmu_req_valid,
+	output wire [3:0] tlb_mmu_req_session,
+	output wire [MMU_VA_BITS-1:0] tlb_mmu_req_va,
+	output wire [1:0] tlb_mmu_req_type,
+	output wire [7:0] tlb_mmu_req_client,
+	output wire tlb_mmu_req_perm_viol,
+	input wire tlb_mmu_req_ready,
+	input wire tlb_mmu_rsp_valid,
+	input wire [MMU_PA_BITS-13:0] tlb_mmu_rsp_ppn,
+	input wire [5:0] tlb_mmu_rsp_flags,
+	input wire tlb_mmu_rsp_coherent,
+	input wire tlb_mmu_rsp_fault,
+	input wire tlb_flush_valid,
+	input wire tlb_flush_all,
+	input wire [3:0] tlb_flush_session,
+	output wire tlb_flush_done,
 
 	output wire m_awid,	/* 0 local, 1 host */
 	output wire [ADDR_W-1:0] m_awaddr,
@@ -347,12 +371,60 @@ module atg_mc #(
 
 	wire a_full, d_full, a_take, a_take_raw, d_take, t_req_ready_raw;
 	wire [LINE_BITS-1:0] a_head, a_data, d_head, d_data;
+	wire tlb_o_valid, tlb_o_ap, tlb_o_tlb_fault, tlb_o_take, tlb_idle, tlb_a_take;
+	wire [LINE_BITS-1:0] tlb_o_head, tlb_o_data;
 
 	atg_mc_asm #(.LINE_BYTES(LINE_BYTES)) asm_a (
 		.clk(clk), .rst_n(rst_n), .flush(flush_asm), .t_valid(t_req_valid), .t_ready(t_req_ready_raw),
 		.t_data(t_req_data), .t_last(t_req_last), .t_ap(t_req_ap), .full(a_full), .head(a_head),
 		.data(a_data), .ap_ok(a_ap), .take(a_take)
 	);
+
+	generate
+	if (HAS_MMU_L1 != 0) begin : g_mmu_l1
+		atg_mc_tlb #(
+			.ADDR_W(ADDR_W), .VA_BITS(MMU_VA_BITS), .PA_BITS(MMU_PA_BITS),
+			.LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
+			.VRAM_AW(VRAM_AW), .RW(RW),
+			.SETS(MMU_TLB_SETS), .WAYS(MMU_TLB_WAYS), .MQ_DEPTH(MMU_MQ_DEPTH)
+		) u_tlb (
+			.clk(clk), .rst_n(rst_n), .flush(flush_asm),
+			.a_full(a_full), .a_head(a_head), .a_data(a_data), .a_ap(a_ap),
+			.a_take(tlb_a_take),
+			.aperture_base(aperture_base), .aperture_limit(aperture_limit),
+			.o_valid(tlb_o_valid), .o_head(tlb_o_head), .o_data(tlb_o_data),
+			.o_ap(tlb_o_ap), .o_tlb_fault(tlb_o_tlb_fault), .o_take(tlb_o_take),
+			.mmu_req_valid(tlb_mmu_req_valid), .mmu_req_session(tlb_mmu_req_session),
+			.mmu_req_va(tlb_mmu_req_va), .mmu_req_type(tlb_mmu_req_type),
+			.mmu_req_client(tlb_mmu_req_client), .mmu_req_perm_viol(tlb_mmu_req_perm_viol),
+			.mmu_req_ready(tlb_mmu_req_ready),
+			.mmu_rsp_valid(tlb_mmu_rsp_valid), .mmu_rsp_ppn(tlb_mmu_rsp_ppn),
+			.mmu_rsp_flags(tlb_mmu_rsp_flags), .mmu_rsp_coherent(tlb_mmu_rsp_coherent),
+			.mmu_rsp_fault(tlb_mmu_rsp_fault),
+			.tlb_flush_valid(tlb_flush_valid), .tlb_flush_all(tlb_flush_all),
+			.tlb_flush_session(tlb_flush_session), .tlb_flush_done(tlb_flush_done),
+			.tlb_idle(tlb_idle)
+		);
+	end else begin : g_no_mmu_l1
+		assign tlb_o_valid = a_full;
+		assign tlb_o_head = a_head;
+		assign tlb_o_data = a_data;
+		assign tlb_o_ap = a_ap;
+		assign tlb_o_tlb_fault = 1'b0;
+		assign tlb_a_take = tlb_o_take;
+		assign tlb_idle = 1'b1;
+		assign tlb_mmu_req_valid = 1'b0;
+		assign tlb_mmu_req_session = 4'd0;
+		assign tlb_mmu_req_va = {MMU_VA_BITS{1'b0}};
+		assign tlb_mmu_req_type = 2'd0;
+		assign tlb_mmu_req_client = 8'd0;
+		assign tlb_mmu_req_perm_viol = 1'b0;
+		assign tlb_flush_done = 1'b0;
+		wire unused_tlb = &{1'b0, tlb_mmu_req_ready, tlb_mmu_rsp_valid, tlb_mmu_rsp_ppn,
+			tlb_mmu_rsp_flags, tlb_mmu_rsp_coherent, tlb_mmu_rsp_fault,
+			tlb_flush_valid, tlb_flush_all, tlb_flush_session};
+	end
+	endgenerate
 `ifdef SYNTH_KINTEX7
 	atg_mc_asm #(.LINE_BYTES(LINE_BYTES)) asm_d (
 		.clk(clk), .rst_n(rst_n), .flush(flush_asm && HAS_KEEP == 0), .t_valid(HAS_DC != 0 && s_req_valid),
@@ -523,8 +595,8 @@ module atg_mc #(
 		.NGRANT(PROT_GRANTS), .GIDX_W(PROT_GIDX_W), .ROOT_KEEP(HAS_KEEP)
 	) grant (
 		.clk(clk), .rst_n(rst_n), .flush(flush_prot),
-		.a_valid(a_full && !(HAS_DC != 0 && dc_panic && d_full)), .a_head(a_head), .a_data(a_data),
-		.a_ap(a_ap), .a_take(a_take_raw),
+		.a_valid(tlb_o_valid && !tlb_o_tlb_fault && !(HAS_DC != 0 && dc_panic && d_full)), .a_head(tlb_o_head), .a_data(tlb_o_data),
+		.a_ap(tlb_o_ap), .a_take(a_take_raw),
 		.d_valid(d_full), .d_head(d_head), .d_data(d_data), .d_ap(d_ap), .d_take(d_take),
 		.aperture_base(aperture_base), .aperture_limit(aperture_limit),
 		.g_valid(pg_valid), .g_ready(pg_ready), .g_write(pg_write), .g_line(pg_line), .g_be(pg_be),
@@ -628,9 +700,13 @@ module atg_mc #(
 	assign l2_rsp_raw_user = l2_rsp_ds_user;
 	assign l2_rsp_raw_error = l2_rsp_ds_error;
 
+	wire tlb_fault_fire = (HAS_MMU_L1 != 0) && tlb_o_valid && tlb_o_tlb_fault &&
+		!err_busy_w && !bad && !(HAS_DC != 0 && dc_panic && d_full);
+	assign tlb_o_take = tlb_fault_fire || a_take_raw;
+
 `ifdef SYNTH_KINTEX7
 	generate
-		if (HAS_PROT == 0 && HAS_PMEM == 0 && HAS_DC == 0 && HAS_MMU_WALK == 0) begin : g_fast_atake
+		if (HAS_PROT == 0 && HAS_PMEM == 0 && HAS_DC == 0 && HAS_MMU_WALK == 0 && HAS_MMU_L1 == 0) begin : g_fast_atake
 			LUT5 #(.INIT(32'h44444404)) u_atake (
 				.I0(err_v), .I1(a_full), .I2(a_ap), .I3(a_head[2]), .I4(gi_ready),
 				.O(a_take)
@@ -638,23 +714,23 @@ module atg_mc #(
 			assign t_req_ready = t_req_ready_raw;
 			wire unused_at_raw = a_take_raw;
 		end else begin : g_gen_atake
-			assign a_take = a_take_raw;
+			assign a_take = (HAS_MMU_L1 != 0) ? tlb_a_take : a_take_raw;
 			assign t_req_ready = t_req_ready_raw;
 		end
 	endgenerate
 `elsif SYNTH_KINTEX_ULTRASCALE
 	generate
-		if (HAS_PROT == 0 && HAS_PMEM == 0 && HAS_DC == 0 && HAS_MMU_WALK == 0) begin : g_fast_atake
+		if (HAS_PROT == 0 && HAS_PMEM == 0 && HAS_DC == 0 && HAS_MMU_WALK == 0 && HAS_MMU_L1 == 0) begin : g_fast_atake
 			assign a_take = a_full && !err_v && (!a_ap || a_head[2] || gi_ready);
 			assign t_req_ready = t_req_ready_raw;
 			wire unused_at_raw = a_take_raw;
 		end else begin : g_gen_atake
-			assign a_take = a_take_raw;
+			assign a_take = (HAS_MMU_L1 != 0) ? tlb_a_take : a_take_raw;
 			assign t_req_ready = t_req_ready_raw;
 		end
 	endgenerate
 `else
-	assign a_take = a_take_raw;
+	assign a_take = (HAS_MMU_L1 != 0) ? tlb_a_take : a_take_raw;
 	assign t_req_ready = t_req_ready_raw;
 `endif
 
@@ -759,21 +835,25 @@ module atg_mc #(
 	wire gi_keep = (HAS_KEEP != 0 && gi_user[15:8] != 8'hFF && !(HAS_MMU_WALK != 0 && gi_user[15:8] == MMU_WALK_KEY) && !gi_user[16]) || gi_dc_walk;
 	wire pg_keep = (HAS_KEEP != 0 && pg_user[15:8] != 8'hFF && !pg_user[16]) || pg_dc_walk;
 	wire l2_keep = (HAS_KEEP != 0 && !l2_walk && !l2_mmu_walk && !l2_rsp_user[16]) || l2_dc_walk;
-	wire bad_keep = HAS_KEEP != 0 && !bad_head[20];
+	wire bad_eff = bad || tlb_fault_fire;
+	wire [HPW-1:0] bad_head_eff = tlb_fault_fire ? tlb_o_head[HPW-1:0] : bad_head;
+	wire bad_nofault_eff = tlb_fault_fire ? 1'b1 : bad_nofault;
+	wire bad_keep = HAS_KEEP != 0 && !bad_head_eff[20];
 	wire err_keep = HAS_KEEP != 0 && !err_route[0];
 	wire ax_zero;
 
 	atg_mc_cnt #(.NCLIENT(NCLIENT), .UNIT_MASK(UNIT_MASK), .KEEP_MASK(KEEP_MASK)) cnt (
 		.clk(clk), .rst_n(rst_n), .flush(flush_cnt), .take(c_take),
-		.take_chk(c_take_chk), .rsp(c_rsp_done), .done(done),
-		.done_chk(done_chk), .done_keep(pg_valid && pg_ready ? pg_keep : bad && bad_keep),
+		.take_chk(c_take_chk), .rsp(c_rsp_done), .done(done || tlb_fault_fire),
+		.done_chk(done_chk || (tlb_fault_fire && tlb_o_head[HW])),
+		.done_keep(pg_valid && pg_ready ? pg_keep : bad_eff && bad_keep),
 		.ax_inc(gi_valid && gi_ready && !gi_keep), .ax_dec(l2_rsp_valid && !l2_keep),
 		.pend_zero(pend_zero), .chk_idle(chk_idle), .unit_idle(unit_idle), .ax_zero(ax_zero)
 	);
 
 	assign axi_idle = (HAS_KEEP != 0 ? ax_zero && l2_idle && !(err_v && !err_keep) :
 		(m_idle_fsm && l2_idle) && !err_v) && axi_pipe_idle && t_rsp_idle && pend_zero &&
-		!atom_busy;
+		!atom_busy && (HAS_MMU_L1 == 0 || tlb_idle);
 
 	/*
 	 * A granted request's AXI error (SLVERR/DECERR at the root's response,
@@ -823,13 +903,13 @@ module atg_mc #(
 			bad_mem_r <= 1'b0;
 			bad_nofault_r <= 1'b0;
 		end else begin
-			bad_r  <= bad && (!flush_cnt || bad_keep);
-			bad_rq <= {7{bad && (!flush_cnt || bad_keep)}};
-			bad_head_r <= bad_head;
+			bad_r  <= bad_eff && (!flush_cnt || bad_keep);
+			bad_rq <= {7{bad_eff && (!flush_cnt || bad_keep)}};
+			bad_head_r <= bad_head_eff;
 			bad_line_r <= bad_line;
 			bad_prot_r <= bad_prot;
 			bad_mem_r <= bad_mem;
-			bad_nofault_r <= bad_nofault;
+			bad_nofault_r <= bad_nofault_eff;
 		end
 	end
 
