@@ -602,7 +602,7 @@ The L2 is one bank and takes one request per cycle. A second bank may be added t
 | G-CPT and R-CPT (`atg_g_cpt`, `atg_r_cpt`, §8.9) | not yet |
 | L2 of the STG (`atg_stg_l2`, `atg_stg_l2_txn`) | not yet |
 | Addresses of writes from `MC` to the STGs (§8.2) | not yet |
-| L1 TLB and miss queue in `MC`, the MMU as a node, the messages of §4.2, the mailbox in `CP` | not yet: each port has an `atg_mmu_bridge` in front of the fabric that translates one request at a time, `atg_mmu` holds the TLBs of all ports, and one miss stops all of them |
+| L1 TLB and miss queue in `MC`, the MMU as a node, the messages of §4.2, the mailbox in `CP` | in the RTL (`atg4-ultrascale+`): `atg_mc_tlb` in `atg_mc` (`HAS_MMU_L1`), `atg_mmu_node` as `C_MMU` on `atg_top_fabric` for page-table walk reads (b), `atg_mmu_bridge` removed, units emit VA with `c_req_virt = 1`; messages (a), (c), and (d) use dedicated sideband handshake wires between `MC`, `MMU`, and `CP` (`atg_cp_mmu`) |
 | Wide links (1) and (2) (§8.3) | not yet |
 | Workgroups to the STCs and GPCs with room (§8.5) | not yet: each `SU` takes the workgroups of its number |
 | STG Fabric (§8.10) | not yet |
