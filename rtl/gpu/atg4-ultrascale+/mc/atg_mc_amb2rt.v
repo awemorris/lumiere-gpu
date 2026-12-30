@@ -23,6 +23,8 @@ module atg_mc_amb2rt #(
 	parameter [RW-1:0] ROUTE = {RW{1'b0}},
 	parameter [7:0] CLIENT = 8'd0,
 	parameter [3:0] CLIENT_HI = 4'd0,
+	parameter SPLIT = 0,	/* 1: requests with tag bit 6 carry ALT_CLIENT */
+	parameter [7:0] ALT_CLIENT = 8'd0,
 	parameter PRIO = 0,
 	parameter FW = LINE_BYTES * 8,
 	parameter RFW = LINE_BYTES * 8 + 10 + RW + 1
@@ -78,8 +80,9 @@ module atg_mc_amb2rt #(
 	end
 	endgenerate
 
+	wire [7:0] client_w = (SPLIT != 0 && req_tag[6]) ? ALT_CLIENT : CLIENT;
 	wire [EXTHW2-1:0] header = {req_prot, req_nocache, req_exec_type, req_session, CLIENT_HI,
-		req_slot, req_tbl, req_be, req_line[LAW-1:0], ROUTE, CLIENT, req_tag,
+		req_slot, req_tbl, req_be, req_line[LAW-1:0], ROUTE, client_w, req_tag,
 		req_chk, outside, req_write, PRIO != 0};
 
 `ifdef SYNTH_KINTEX_ULTRASCALE

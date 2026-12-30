@@ -84,6 +84,8 @@
 module atg_mc #(
 	parameter NCLIENT = 2,
 	parameter [NCLIENT-1:0] HIGH_MASK = {NCLIENT{1'b0}},
+	parameter [NCLIENT-1:0] SPLIT_MASK = {NCLIENT{1'b0}},	/* clients whose tag bit 6 requests */
+	parameter [7:0] ALT_CLIENT = 8'd0,			/* carry this client number */
 	parameter [NCLIENT-1:0] QUIESCE_EXEMPT = {NCLIENT{1'b0}},	/* clients that quiesce does not hold */
 	parameter ROOT_CLIENT = -1,	/* the client one hop from the root, or -1 */
 	parameter ROOT_KEEP = 0,	/* 1: flush and axi_idle leave ROOT_CLIENT alone */
@@ -380,6 +382,7 @@ module atg_mc #(
 		atg_mc_ring #(
 			.NCLIENT(NCLIENT), .HIGH_MASK(HIGH_MASK), .HAS_ROOT(HAS_ROOT), .ROOT_SPLIT(HAS_DC),
 			.ROOT_KEEP(HAS_KEEP), .ROOT_CLIENT(RC), .HAS_BLT(HAS_BLT), .TREE_L(TREE_L), .RW(RW),
+			.SPLIT_MASK(SPLIT_MASK), .ALT_CLIENT(ALT_CLIENT),
 			.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
 			.VRAM_AW(VRAM_AW), .VRAM_BASE(VRAM_BASE)
 		) tree (
@@ -405,6 +408,7 @@ module atg_mc #(
 		atg_mc_tree #(
 			.NCLIENT(NCLIENT), .HIGH_MASK(HIGH_MASK), .HAS_ROOT(HAS_ROOT), .ROOT_SPLIT(HAS_DC),
 			.ROOT_KEEP(HAS_KEEP), .ROOT_CLIENT(RC), .TREE_L(TREE_L), .RW(RW), .ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES),
+			.SPLIT_MASK(SPLIT_MASK), .ALT_CLIENT(ALT_CLIENT),
 			.LINE_SHIFT(LINE_SHIFT), .VRAM_AW(VRAM_AW), .VRAM_BASE(VRAM_BASE)
 		) tree (
 			.clk(clk), .rst_n(rst_n), .flush(flush_tree), .hold(tree_hold),

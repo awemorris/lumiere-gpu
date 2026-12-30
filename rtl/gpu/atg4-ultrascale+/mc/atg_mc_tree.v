@@ -39,6 +39,8 @@
 module atg_mc_tree #(
 	parameter NCLIENT = 2,
 	parameter [NCLIENT-1:0] HIGH_MASK = {NCLIENT{1'b0}},
+	parameter [NCLIENT-1:0] SPLIT_MASK = {NCLIENT{1'b0}},	/* clients whose tag bit 6 requests */
+	parameter [7:0] ALT_CLIENT = 8'd0,			/* carry this client number */
 	parameter HAS_ROOT = 0,	/* 1: ROOT_CLIENT sits next to the root */
 	parameter ROOT_SPLIT = 0,	/* 1: ROOT_CLIENT has its own channel to the root (s_*) */
 	parameter ROOT_KEEP = 0,	/* 1 (with ROOT_SPLIT): flush leaves ROOT_CLIENT's leaf alone */
@@ -171,7 +173,8 @@ module atg_mc_tree #(
 			atg_mc_amb2rt #(
 				.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
 				.VRAM_AW(VRAM_AW), .VRAM_BASE(VRAM_BASE), .RW(RW), .ROUTE(client_route(c)),
-				.CLIENT(C8), .CLIENT_HI(4'd0), .PRIO(HIGH_MASK[c] ? 1 : 0)
+				.CLIENT(C8), .CLIENT_HI(4'd0), .PRIO(HIGH_MASK[c] ? 1 : 0),
+				.SPLIT(SPLIT_MASK[c] ? 1 : 0), .ALT_CLIENT(ALT_CLIENT)
 			) leaf_split (
 `ifdef MUT_MC_NOKEEP
 				.clk(clk), .rst_n(rst_n), .flush(flush), .hold(hold[c]),
@@ -216,7 +219,8 @@ module atg_mc_tree #(
 			wire [EXTHW2_C-1:0] header_c = {
 				c_req_prot[c], c_req_nocache[c], 10'd0,
 				c_req_slot[c*6 +: 6], c_req_tbl[c], c_req_be[c*LINE_BYTES +: LINE_BYTES],
-				c_req_line[c*LA_W +: LAW_C], CRT_C, C8, c_req_tag[c*8 +: 8],
+				c_req_line[c*LA_W +: LAW_C], CRT_C,
+				(SPLIT_MASK[c] && c_req_tag[c*8 + 6]) ? ALT_CLIENT : C8, c_req_tag[c*8 +: 8],
 				c_req_chk[c], outside_c, c_req_write[c], PRIO_C != 0
 			};
 			wire [FW-1:0] header_pad = {{(FW - EXTHW2_C){1'b0}}, header_c};
@@ -268,7 +272,8 @@ module atg_mc_tree #(
 			atg_mc_amb2rt #(
 				.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
 				.VRAM_AW(VRAM_AW), .VRAM_BASE(VRAM_BASE), .RW(RW), .ROUTE(client_route(c)),
-				.CLIENT(C8), .CLIENT_HI(4'd0), .PRIO(HIGH_MASK[c] ? 1 : 0)
+				.CLIENT(C8), .CLIENT_HI(4'd0), .PRIO(HIGH_MASK[c] ? 1 : 0),
+				.SPLIT(SPLIT_MASK[c] ? 1 : 0), .ALT_CLIENT(ALT_CLIENT)
 			) leaf_cross (
 				.clk(clk), .rst_n(rst_n), .flush(flush), .hold(hold[c]),
 				.req_valid(c_req_valid[c]), .req_ready(c_req_ready[c]),
@@ -302,7 +307,8 @@ module atg_mc_tree #(
 			atg_mc_amb2rt #(
 				.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
 				.VRAM_AW(VRAM_AW), .VRAM_BASE(VRAM_BASE), .RW(RW), .ROUTE(client_route(c)),
-				.CLIENT(C8), .CLIENT_HI(4'd0), .PRIO(HIGH_MASK[c] ? 1 : 0)
+				.CLIENT(C8), .CLIENT_HI(4'd0), .PRIO(HIGH_MASK[c] ? 1 : 0),
+				.SPLIT(SPLIT_MASK[c] ? 1 : 0), .ALT_CLIENT(ALT_CLIENT)
 			) leaf_cross (
 				.clk(clk), .rst_n(rst_n), .flush(flush_cross_q[c]), .hold(hold[c]),
 				.req_valid(c_req_valid[c]), .req_ready(c_req_ready[c]),
@@ -1095,6 +1101,8 @@ endmodule
 module atg_mc_tree #(
 	parameter NCLIENT = 2,
 	parameter [NCLIENT-1:0] HIGH_MASK = {NCLIENT{1'b0}},
+	parameter [NCLIENT-1:0] SPLIT_MASK = {NCLIENT{1'b0}},	/* clients whose tag bit 6 requests */
+	parameter [7:0] ALT_CLIENT = 8'd0,			/* carry this client number */
 	parameter HAS_ROOT = 0,	/* 1: ROOT_CLIENT sits next to the root */
 	parameter ROOT_SPLIT = 0,	/* 1: ROOT_CLIENT has its own channel to the root (s_*) */
 	parameter ROOT_KEEP = 0,	/* 1 (with ROOT_SPLIT): flush leaves ROOT_CLIENT's leaf alone */
@@ -1198,7 +1206,8 @@ module atg_mc_tree #(
 			atg_mc_amb2rt #(
 				.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
 				.VRAM_AW(VRAM_AW), .VRAM_BASE(VRAM_BASE), .RW(RW), .ROUTE(client_route(c)),
-				.CLIENT(C8), .CLIENT_HI(4'd0), .PRIO(HIGH_MASK[c] ? 1 : 0)
+				.CLIENT(C8), .CLIENT_HI(4'd0), .PRIO(HIGH_MASK[c] ? 1 : 0),
+				.SPLIT(SPLIT_MASK[c] ? 1 : 0), .ALT_CLIENT(ALT_CLIENT)
 			) leaf_split (
 `ifdef MUT_MC_NOKEEP
 				.clk(clk), .rst_n(rst_n), .flush(flush), .hold(hold[c]),
@@ -1243,7 +1252,8 @@ module atg_mc_tree #(
 			wire [EXTHW2_C-1:0] header_c = {
 				c_req_prot[c], c_req_nocache[c], 10'd0,
 				c_req_slot[c*6 +: 6], c_req_tbl[c], c_req_be[c*LINE_BYTES +: LINE_BYTES],
-				c_req_line[c*LA_W +: LAW_C], CRT_C, C8, c_req_tag[c*8 +: 8],
+				c_req_line[c*LA_W +: LAW_C], CRT_C,
+				(SPLIT_MASK[c] && c_req_tag[c*8 + 6]) ? ALT_CLIENT : C8, c_req_tag[c*8 +: 8],
 				c_req_chk[c], outside_c, c_req_write[c], PRIO_C != 0
 			};
 			wire [FW-1:0] header_pad = {{(FW - EXTHW2_C){1'b0}}, header_c};
@@ -1293,7 +1303,8 @@ module atg_mc_tree #(
 			atg_mc_amb2rt #(
 				.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
 				.VRAM_AW(VRAM_AW), .VRAM_BASE(VRAM_BASE), .RW(RW), .ROUTE(client_route(c)),
-				.CLIENT(C8), .CLIENT_HI(4'd0), .PRIO(HIGH_MASK[c] ? 1 : 0)
+				.CLIENT(C8), .CLIENT_HI(4'd0), .PRIO(HIGH_MASK[c] ? 1 : 0),
+				.SPLIT(SPLIT_MASK[c] ? 1 : 0), .ALT_CLIENT(ALT_CLIENT)
 			) leaf_cross (
 				.clk(clk), .rst_n(rst_n), .flush(flush), .hold(hold[c]),
 				.req_valid(c_req_valid[c]), .req_ready(c_req_ready[c]),
@@ -1325,7 +1336,8 @@ module atg_mc_tree #(
 			atg_mc_amb2rt #(
 				.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
 				.VRAM_AW(VRAM_AW), .VRAM_BASE(VRAM_BASE), .RW(RW), .ROUTE(client_route(c)),
-				.CLIENT(C8), .CLIENT_HI(4'd0), .PRIO(HIGH_MASK[c] ? 1 : 0)
+				.CLIENT(C8), .CLIENT_HI(4'd0), .PRIO(HIGH_MASK[c] ? 1 : 0),
+				.SPLIT(SPLIT_MASK[c] ? 1 : 0), .ALT_CLIENT(ALT_CLIENT)
 			) leaf_cross (
 				.clk(clk), .rst_n(rst_n), .flush(flush), .hold(hold[c]),
 				.req_valid(c_req_valid[c]), .req_ready(c_req_ready[c]),
