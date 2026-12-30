@@ -12,8 +12,12 @@
  * PT block has ended (pt_done).  With HAS_PT the post-transform buffer (PT,
  * atg_su_pt) and its allocator are here as well: the VF takes a block with
  * the grant of a vertex warp, the SU sends the exports and the end of the
- * warp over pt_exp_*, and the RX reads.  Absent units (HAS_* = 0) drive
- * constants.
+ * warp over pt_exp_*, and the RX reads.  With LINK_FF (which needs HAS_PT)
+ * the links to the SUs have one stage of flip-flops in here: the signals of
+ * the VF's and of the RX's link all take the same stage, so that vl_go and
+ * fl_go stay behind the last write; the exports to the PT and to the ROP
+ * pass a skid each (the RX is busy while the PT's holds one), and ex_next
+ * passes a register.  Absent units (HAS_* = 0) drive constants.
  */
 
 `timescale 1ns / 1ps
@@ -50,7 +54,8 @@ module atg_fpc #(
 	parameter NPHYS = 8,	/* physical lanes of the SU */
 	parameter GRP_W = 2,	/* log2(32/NPHYS) */
 	parameter PT_ENTRIES = 64,
-	parameter VARY_WORDS = 16
+	parameter VARY_WORDS = 16,
+	parameter LINK_FF = 0	/* 1: flip-flops on the four links to the SUs */
 ) (
 	input wire clk,
 	input wire rst_n,
@@ -161,6 +166,35 @@ module atg_fpc #(
 	input wire [NPHYS-1:0] pt_exp_mask,
 	input wire [NPHYS*32-1:0] pt_exp_data
 );
+	/* The inner ends of the links to the SUs (the FPC's side of the
+	 * flip-flops of g_link_ff). */
+	wire vl_req_i, vl_gnt_i, vl_we_i, vl_go_i;
+	wire [5:0] vl_reg_i;
+	wire [4:0] vl_lane_i;
+	wire [31:0] vl_data_i, vl_mask_i;
+	wire [7:0] vl_go_ptbase_i;
+	wire fl_req_i, fl_gnt_i, fl_we_i, fl_pw_we_i, fl_go_i;
+	wire [5:0] fl_reg_i;
+	wire [4:0] fl_lane_i;
+	wire [31:0] fl_data_i, fl_pw_data_i, fl_mask_i;
+	wire [11:0] fl_pw_addr_i;
+	wire [95:0] fl_info_i;
+	wire pxq_valid, pxq_ready, pxq_end;	/* exports to the PT */
+	wire [2:0] pxq_blk;
+	wire [GRP_W-1:0] pxq_grp;
+	wire [6:0] pxq_word;
+	wire [NPHYS-1:0] pxq_mask;
+	wire [NPHYS*32-1:0] pxq_data;
+	wire pt_exp_wait;	/* a word waits in the skid */
+	wire rx_busy_i;
+	assign rx_busy = rx_busy_i || pt_exp_wait;
+	wire exq_valid, exq_ready, exq_has_src1, exq_last;	/* exports to the ROP */
+	wire [15:0] exq_seq, exq_next;
+	wire [31:0] exq_xy;
+	wire [3:0] exq_mask;
+	wire [511:0] exq_color, exq_color1;
+	wire [127:0] exq_depth;
+	wire [166:0] exq_aux;
 	/* VF -> RX (a primitive waits until the vertex warp of its PT block has
 	 * ended: pt_done, atg_su_pt). */
 	wire vf_prim_valid, vf_prim_ready, vf_prim_last;
@@ -221,15 +255,15 @@ module atg_fpc #(
 			end else if (sess_abort) begin
 				vl_hold <= 1'b0;
 				vl_blk <= 8'd0;
-			end else if (vl_gnt) begin
+			end else if (vl_gnt_i) begin
 				vl_hold <= 1'b1;
 				vl_blk <= pt_base;
-			end else if (vl_go) begin
+			end else if (vl_go_i) begin
 				vl_hold <= 1'b0;
 			end
 		end
-		assign vl_req = vf_vl_req && pt_ok && !vl_hold;
-		assign vl_go_ptbase = vl_blk;
+		assign vl_req_i = vf_vl_req && pt_ok && !vl_hold;
+		assign vl_go_ptbase_i = vl_blk;
 		assign vf_vl_ptbase = pt_base;
 
 		atg_su_pt #(
@@ -239,14 +273,14 @@ module atg_fpc #(
 			.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort),
 			.x_valid(1'b0), .x_warp(1'b0), .x_grp({GRP_W{1'b0}}),
 			.x_uop(113'd0), .x_b({(NPHYS*32){1'b0}}), .x_mask({(2*NPHYS){1'b0}}), .x_info(32'd0),
-			.pt_exp_valid(pt_exp_valid), .pt_exp_ready(pt_exp_ready),
-			.pt_exp_end(pt_exp_end), .pt_exp_blk(pt_exp_blk),
-			.pt_exp_grp(pt_exp_grp), .pt_exp_word(pt_exp_word),
-			.pt_exp_mask(pt_exp_mask), .pt_exp_data(pt_exp_data),
+			.pt_exp_valid(pxq_valid), .pt_exp_ready(pxq_ready),
+			.pt_exp_end(pxq_end), .pt_exp_blk(pxq_blk),
+			.pt_exp_grp(pxq_grp), .pt_exp_word(pxq_word),
+			.pt_exp_mask(pxq_mask), .pt_exp_data(pxq_data),
 			.pt_rd(rx_pt_rd), .pt_idx(rx_pt_idx), .pt_word(rx_pt_word), .pt_rdata(rx_pt_rdata),
 			.pt_free(rx_pt_free), .pt_free_idx(rx_pt_free_idx),
-			.pt_ok(pt_ok), .pt_take(vl_gnt), .pt_warp(1'b0),
-			.pt_base(pt_base), .vl_go(vl_go), .vl_mask(vl_mask), .pt_done(blk_done),
+			.pt_ok(pt_ok), .pt_take(vl_gnt_i), .pt_warp(1'b0),
+			.pt_base(pt_base), .vl_go(vl_go_i), .vl_mask(vl_mask_i), .pt_done(blk_done),
 			.wc_end(1'b0), .wc_warp(1'b0),
 			.scrub(scrub), .scrub_busy(pt_scrub_busy)
 		);
@@ -262,16 +296,16 @@ module atg_fpc #(
 		/* The block of a warp without lanes would be free again at vl_go, and
 		 * the end of the warp would then mark its next owner. */
 		always @(posedge clk) begin
-			if (vl_go && vl_mask == 32'd0) begin
+			if (vl_go_i && vl_mask_i == 32'd0) begin
 				$display("ERROR [atg_fpc]: vertex warp without lanes");
 				$fatal(1);
 			end
 		end
 `endif
 	end else begin : g_no_pt
-		assign vl_req = vf_vl_req;
+		assign vl_req_i = vf_vl_req;
 		assign vf_vl_ptbase = vl_ptbase;
-		assign vl_go_ptbase = 8'd0;
+		assign vl_go_ptbase_i = 8'd0;
 		assign pt_rd = rx_pt_rd;
 		assign pt_idx = rx_pt_idx;
 		assign pt_word = rx_pt_word;
@@ -280,9 +314,177 @@ module atg_fpc #(
 		assign rx_pt_rdata = pt_rdata;
 		assign blk_done = pt_done;
 		assign pt_scrub_busy = 1'b0;
-		assign pt_exp_ready = 1'b0;
-		wire unused_no_pt = &{1'b0, scrub, pt_exp_valid, pt_exp_end, pt_exp_blk, pt_exp_grp,
-			pt_exp_word, pt_exp_mask, pt_exp_data};
+		assign pxq_ready = 1'b0;
+		wire unused_no_pt = &{1'b0, scrub, pxq_valid, pxq_end, pxq_blk, pxq_grp,
+			pxq_word, pxq_mask, pxq_data};
+	end
+
+	if (LINK_FF != 0) begin : g_link_ff
+		/* VF -> SU and RX -> SU, one stage each way; the valid bits are
+		 * cleared by an abort. */
+		reg vl_req_r, vl_we_r, vl_go_r, vl_gnt_r;
+		reg [5:0] vl_reg_r;
+		reg [4:0] vl_lane_r;
+		reg [31:0] vl_data_r, vl_mask_r;
+		reg [7:0] vl_go_ptbase_r;
+		reg fl_req_r, fl_we_r, fl_pw_we_r, fl_go_r, fl_gnt_r;
+		reg [5:0] fl_reg_r;
+		reg [4:0] fl_lane_r;
+		reg [31:0] fl_data_r, fl_pw_data_r, fl_mask_r;
+		reg [11:0] fl_pw_addr_r;
+		reg [95:0] fl_info_r;
+		always @(posedge clk or negedge rst_n) begin
+			if (!rst_n) begin
+				{vl_req_r, vl_we_r, vl_go_r, vl_gnt_r} <= 4'd0;
+				{fl_req_r, fl_we_r, fl_pw_we_r, fl_go_r, fl_gnt_r} <= 5'd0;
+			end else if (sess_abort) begin
+				{vl_req_r, vl_we_r, vl_go_r, vl_gnt_r} <= 4'd0;
+				{fl_req_r, fl_we_r, fl_pw_we_r, fl_go_r, fl_gnt_r} <= 5'd0;
+			end else begin
+				{vl_req_r, vl_we_r, vl_go_r, vl_gnt_r} <= {vl_req_i, vl_we_i, vl_go_i, vl_gnt};
+				{fl_req_r, fl_we_r, fl_pw_we_r, fl_go_r, fl_gnt_r} <=
+					{fl_req_i, fl_we_i, fl_pw_we_i, fl_go_i, fl_gnt};
+			end
+		end
+		always @(posedge clk) begin
+			vl_reg_r <= vl_reg_i;
+			vl_lane_r <= vl_lane_i;
+			vl_data_r <= vl_data_i;
+			vl_mask_r <= vl_mask_i;
+			vl_go_ptbase_r <= vl_go_ptbase_i;
+			fl_reg_r <= fl_reg_i;
+			fl_lane_r <= fl_lane_i;
+			fl_data_r <= fl_data_i;
+			fl_pw_addr_r <= fl_pw_addr_i;
+			fl_pw_data_r <= fl_pw_data_i;
+			fl_mask_r <= fl_mask_i;
+			fl_info_r <= fl_info_i;
+		end
+		assign vl_req = vl_req_r;
+		assign vl_gnt_i = vl_gnt_r;
+		assign vl_we = vl_we_r;
+		assign vl_reg = vl_reg_r;
+		assign vl_lane = vl_lane_r;
+		assign vl_data = vl_data_r;
+		assign vl_go = vl_go_r;
+		assign vl_mask = vl_mask_r;
+		assign vl_go_ptbase = vl_go_ptbase_r;
+		assign fl_req = fl_req_r;
+		assign fl_gnt_i = fl_gnt_r;
+		assign fl_we = fl_we_r;
+		assign fl_reg = fl_reg_r;
+		assign fl_lane = fl_lane_r;
+		assign fl_data = fl_data_r;
+		assign fl_pw_we = fl_pw_we_r;
+		assign fl_pw_addr = fl_pw_addr_r;
+		assign fl_pw_data = fl_pw_data_r;
+		assign fl_go = fl_go_r;
+		assign fl_mask = fl_mask_r;
+		assign fl_info = fl_info_r;
+
+		/* SU -> PT: not cleared by an abort, as the SU's own FIFO is not. */
+		atg_ex_rt_skid #(.WIDTH(1 + 3 + GRP_W + 7 + NPHYS + NPHYS*32), .SL_S(7)) u_exp (
+			.clk(clk), .rst_n(rst_n), .flush(1'b0),
+			.in_valid(pt_exp_valid), .in_ready(pt_exp_ready),
+			.in_data({pt_exp_end, pt_exp_blk, pt_exp_grp, pt_exp_word, pt_exp_mask, pt_exp_data}),
+			.out_valid(pxq_valid), .out_ready(pxq_ready),
+			.out_data({pxq_end, pxq_blk, pxq_grp, pxq_word, pxq_mask, pxq_data})
+		);
+		assign pt_exp_wait = pxq_valid;
+
+		/* SU -> ROP: one quad a beat, and the next number back. */
+		atg_ex_rt_skid #(.WIDTH(1373), .SL_S(7)) u_ex (
+			.clk(clk), .rst_n(rst_n), .flush(sess_abort),
+			.in_valid(ex_valid), .in_ready(ex_ready),
+			.in_data({ex_seq, ex_xy, ex_mask, ex_color, ex_color1, ex_has_src1, ex_depth, ex_aux, ex_last}),
+			.out_valid(exq_valid), .out_ready(exq_ready),
+			.out_data({exq_seq, exq_xy, exq_mask, exq_color, exq_color1, exq_has_src1, exq_depth, exq_aux, exq_last})
+		);
+		reg [15:0] ex_next_r;
+		always @(posedge clk or negedge rst_n) begin
+			if (!rst_n)
+				ex_next_r <= 16'd0;
+			else if (sess_abort)
+				ex_next_r <= 16'd0;
+			else
+				ex_next_r <= exq_next;
+		end
+		assign ex_next = ex_next_r;
+
+`ifndef SYNTHESIS
+		/* A link's writes come between its grant and its go, and the next
+		 * grant comes after the go. */
+		reg vl_open, fl_open;	/* granted, the go not yet out */
+		always @(posedge clk or negedge rst_n) begin
+			if (!rst_n) begin
+				vl_open <= 1'b0;
+				fl_open <= 1'b0;
+			end else if (sess_abort) begin
+				vl_open <= 1'b0;
+				fl_open <= 1'b0;
+			end else begin
+				if ((vl_we && !vl_open) || (vl_gnt && vl_open)) begin
+					$display("ERROR [atg_fpc]: VF to SU link out of order");
+					$fatal(1);
+				end
+				if (((fl_we || fl_pw_we) && !fl_open) || (fl_gnt && fl_open)) begin
+					$display("ERROR [atg_fpc]: RX to SU link out of order");
+					$fatal(1);
+				end
+				if (vl_gnt)
+					vl_open <= 1'b1;
+				else if (vl_go)
+					vl_open <= 1'b0;
+				if (fl_gnt)
+					fl_open <= 1'b1;
+				else if (fl_go)
+					fl_open <= 1'b0;
+			end
+		end
+`endif
+	end else begin : g_link_direct
+		assign vl_req = vl_req_i;
+		assign vl_gnt_i = vl_gnt;
+		assign vl_we = vl_we_i;
+		assign vl_reg = vl_reg_i;
+		assign vl_lane = vl_lane_i;
+		assign vl_data = vl_data_i;
+		assign vl_go = vl_go_i;
+		assign vl_mask = vl_mask_i;
+		assign vl_go_ptbase = vl_go_ptbase_i;
+		assign fl_req = fl_req_i;
+		assign fl_gnt_i = fl_gnt;
+		assign fl_we = fl_we_i;
+		assign fl_reg = fl_reg_i;
+		assign fl_lane = fl_lane_i;
+		assign fl_data = fl_data_i;
+		assign fl_pw_we = fl_pw_we_i;
+		assign fl_pw_addr = fl_pw_addr_i;
+		assign fl_pw_data = fl_pw_data_i;
+		assign fl_go = fl_go_i;
+		assign fl_mask = fl_mask_i;
+		assign fl_info = fl_info_i;
+		assign pxq_valid = pt_exp_valid;
+		assign pt_exp_ready = pxq_ready;
+		assign pxq_end = pt_exp_end;
+		assign pxq_blk = pt_exp_blk;
+		assign pxq_grp = pt_exp_grp;
+		assign pxq_word = pt_exp_word;
+		assign pxq_mask = pt_exp_mask;
+		assign pxq_data = pt_exp_data;
+		assign pt_exp_wait = 1'b0;
+		assign exq_valid = ex_valid;
+		assign ex_ready = exq_ready;
+		assign exq_seq = ex_seq;
+		assign exq_xy = ex_xy;
+		assign exq_mask = ex_mask;
+		assign exq_color = ex_color;
+		assign exq_color1 = ex_color1;
+		assign exq_has_src1 = ex_has_src1;
+		assign exq_depth = ex_depth;
+		assign exq_aux = ex_aux;
+		assign exq_last = ex_last;
+		assign ex_next = exq_next;
 	end
 
 	if (PATH_REGS != 0) begin : g_path_reg
@@ -333,9 +535,9 @@ module atg_fpc #(
 		atg_vf #(.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT)) vf (
 			.clk(clk), .rst_n(vf_rst_n_u), .sess_abort(vf_sess_abort_u), .st_we(vf_st_we_u), .st_idx(vf_st_idx_u), .st_wdata(vf_st_wdata_u),
 			.draw_kick(vf_draw_kick_u), .busy(vf_busy), .fsm(vf_fsm),
-			.vl_req(vf_vl_req), .vl_gnt(vl_gnt), .vl_ptbase(vf_vl_ptbase), .vl_go(vl_go),
-			.vl_mask(vl_mask), .vl_we(vl_we), .vl_reg(vl_reg), .vl_lane(vl_lane),
-			.vl_data(vl_data),
+			.vl_req(vf_vl_req), .vl_gnt(vl_gnt_i), .vl_ptbase(vf_vl_ptbase), .vl_go(vl_go_i),
+			.vl_mask(vl_mask_i), .vl_we(vl_we_i), .vl_reg(vl_reg_i), .vl_lane(vl_lane_i),
+			.vl_data(vl_data_i),
 			.prim_valid(vf_prim_valid), .prim_ready(vf_prim_ready), .prim_vtx(vf_prim_vtx),
 			.prim_id(vf_prim_id), .prim_free(vf_prim_free), .prim_last(vf_prim_last),
 			.req_valid(v_req_valid), .req_ready(v_req_ready),
@@ -350,12 +552,12 @@ module atg_fpc #(
 		assign vf_busy = 1'b0;
 		assign vf_fsm = 4'd0;
 		assign vf_vl_req = 1'b0;
-		assign vl_go = 1'b0;
-		assign vl_mask = 32'd0;
-		assign vl_we = 1'b0;
-		assign vl_reg = 6'd0;
-		assign vl_lane = 5'd0;
-		assign vl_data = 32'd0;
+		assign vl_go_i = 1'b0;
+		assign vl_mask_i = 32'd0;
+		assign vl_we_i = 1'b0;
+		assign vl_reg_i = 6'd0;
+		assign vl_lane_i = 5'd0;
+		assign vl_data_i = 32'd0;
 		assign vf_prim_valid = 1'b0;
 		assign vf_prim_vtx = 26'd0;
 		assign vf_prim_id = 32'd0;
@@ -367,7 +569,7 @@ module atg_fpc #(
 		assign v_req_be = {LINE_BYTES{1'b0}};
 		assign v_req_wdata = {LINE_BYTES*8{1'b0}};
 		assign v_req_tag = 8'd0;
-		wire unused_vf = &{1'b0, draw_kick, vl_gnt, vf_vl_ptbase, vf_prim_ready,
+		wire unused_vf = &{1'b0, draw_kick, vl_gnt_i, vf_vl_ptbase, vf_prim_ready,
 			v_req_ready, v_rsp_valid, v_rsp_write, v_rsp_tag, v_rsp_rdata, v_rsp_error};
 	end
 
@@ -398,14 +600,15 @@ module atg_fpc #(
 			.ENABLE_EARLY_DS(HAS_ROP != 0 ? 1 : 0)
 		) rx (
 			.clk(clk), .rst_n(rx_rst_n_u), .sess_abort(rx_sess_abort_u), .st_we(rx_st_we_u), .st_idx(rx_st_idx_u), .st_wdata(rx_st_wdata_u),
-			.raw_kick(rx_raw_kick_u), .busy(rx_busy), .fsm(rx_fsm),
+			.raw_kick(rx_raw_kick_u), .busy(rx_busy_i), .fsm(rx_fsm),
 			.prim_valid(prim_valid && prim_ok), .prim_ready(rx_prim_ready),
 			.prim_vtx(prim_vtx), .prim_id(prim_id), .prim_free(prim_free), .prim_last(prim_last),
 			.pt_rd(rx_pt_rd), .pt_idx(rx_pt_idx), .pt_word(rx_pt_word), .pt_rdata(rx_pt_rdata),
 			.pt_free(rx_pt_free), .pt_free_idx(rx_pt_free_idx),
-			.fl_req(fl_req), .fl_gnt(fl_gnt), .fl_we(fl_we), .fl_reg(fl_reg), .fl_lane(fl_lane),
-			.fl_data(fl_data), .fl_pw_we(fl_pw_we), .fl_pw_addr(fl_pw_addr),
-			.fl_pw_data(fl_pw_data), .fl_go(fl_go), .fl_mask(fl_mask), .fl_info(fl_info),
+			.fl_req(fl_req_i), .fl_gnt(fl_gnt_i), .fl_we(fl_we_i), .fl_reg(fl_reg_i),
+			.fl_lane(fl_lane_i), .fl_data(fl_data_i), .fl_pw_we(fl_pw_we_i),
+			.fl_pw_addr(fl_pw_addr_i), .fl_pw_data(fl_pw_data_i), .fl_go(fl_go_i),
+			.fl_mask(fl_mask_i), .fl_info(fl_info_i),
 			.eds_req_valid(eds_req_valid), .eds_req_ready(eds_req_ready),
 			.eds_req_xy(eds_req_xy), .eds_req_smask(eds_req_smask),
 			.eds_req_sdepth(eds_req_sdepth), .eds_req_front(eds_req_front),
@@ -419,7 +622,7 @@ module atg_fpc #(
 		);
 		assign prim_ready = rx_prim_ready && prim_ok;
 	end else begin : g_no_rx
-		assign rx_busy = 1'b0;
+		assign rx_busy_i = 1'b0;
 		assign rx_fsm = 4'd0;
 		assign prim_ready = 1'b0;
 		assign rx_prim_ready = 1'b0;
@@ -429,17 +632,17 @@ module atg_fpc #(
 		assign rx_pt_word = 7'd0;
 		assign rx_pt_free = 1'b0;
 		assign rx_pt_free_idx = 8'd0;
-		assign fl_req = 1'b0;
-		assign fl_we = 1'b0;
-		assign fl_reg = 6'd0;
-		assign fl_lane = 5'd0;
-		assign fl_data = 32'd0;
-		assign fl_pw_we = 1'b0;
-		assign fl_pw_addr = 12'd0;
-		assign fl_pw_data = 32'd0;
-		assign fl_go = 1'b0;
-		assign fl_mask = 32'd0;
-		assign fl_info = 96'd0;
+		assign fl_req_i = 1'b0;
+		assign fl_we_i = 1'b0;
+		assign fl_reg_i = 6'd0;
+		assign fl_lane_i = 5'd0;
+		assign fl_data_i = 32'd0;
+		assign fl_pw_we_i = 1'b0;
+		assign fl_pw_addr_i = 12'd0;
+		assign fl_pw_data_i = 32'd0;
+		assign fl_go_i = 1'b0;
+		assign fl_mask_i = 32'd0;
+		assign fl_info_i = 96'd0;
 		assign eds_req_valid = 1'b0;
 		assign eds_req_xy = 32'd0;
 		assign eds_req_smask = 16'd0;
@@ -455,7 +658,7 @@ module atg_fpc #(
 		assign ord_valid = 1'b0;
 		assign ord_seq = 16'd0;
 		wire unused_rx = &{1'b0, raw_kick, prim_valid, prim_vtx, prim_id, prim_free, prim_last,
-			rx_pt_rdata, fl_gnt, rx_dx_ready, prim_ok, rx_prim_ready,
+			rx_pt_rdata, fl_gnt_i, rx_dx_ready, prim_ok, rx_prim_ready,
 			eds_req_ready, eds_rsp_valid, eds_rsp_smask,
 			mesh_valid, mesh_last, mesh_tri, mesh_id};
 	end
@@ -494,9 +697,10 @@ module atg_fpc #(
 			.up_busy(up_busy), .flush_hint(flush_hint),
 			.st_we(rop_st_we_u), .st_idx(rop_st_idx_u), .st_wdata(rop_st_wdata_u),
 			.busy(rop_busy), .fsm(rop_fsm),
-			.ex_valid(ex_valid), .ex_ready(ex_ready), .ex_seq(ex_seq), .ex_xy(ex_xy),
-			.ex_mask(ex_mask), .ex_color(ex_color), .ex_color1(ex_color1), .ex_has_src1(ex_has_src1), .ex_depth(ex_depth), .ex_last(ex_last),
-			.ex_next(ex_next), .ex_aux(ex_aux),
+			.ex_valid(exq_valid), .ex_ready(exq_ready), .ex_seq(exq_seq), .ex_xy(exq_xy),
+			.ex_mask(exq_mask), .ex_color(exq_color), .ex_color1(exq_color1),
+			.ex_has_src1(exq_has_src1), .ex_depth(exq_depth), .ex_last(exq_last),
+			.ex_next(exq_next), .ex_aux(exq_aux),
 			.eds_req_valid(eds_req_valid), .eds_req_ready(eds_req_ready),
 			.eds_req_xy(eds_req_xy), .eds_req_smask(eds_req_smask),
 			.eds_req_sdepth(eds_req_sdepth), .eds_req_front(eds_req_front),
@@ -518,8 +722,8 @@ module atg_fpc #(
 		assign rop_busy = 1'b0;
 		assign rop_fsm = 4'd0;
 		assign occ_count = 40'd0;
-		assign ex_ready = 1'b0;
-		assign ex_next = 16'd0;
+		assign exq_ready = 1'b0;
+		assign exq_next = 16'd0;
 		assign dx_ready = 1'b0;
 		assign eds_req_ready = 1'b0;
 		assign eds_rsp_valid = 1'b0;
@@ -530,7 +734,8 @@ module atg_fpc #(
 		assign r_req_be = {LINE_BYTES{1'b0}};
 		assign r_req_wdata = {LINE_BYTES*8{1'b0}};
 		assign r_req_tag = 8'd0;
-		wire unused_rop = &{1'b0, ex_valid, ex_seq, ex_xy, ex_mask, ex_color, ex_color1, ex_has_src1, ex_depth, ex_last, ex_aux,
+		wire unused_rop = &{1'b0, exq_valid, exq_seq, exq_xy, exq_mask, exq_color, exq_color1,
+			exq_has_src1, exq_depth, exq_last, exq_aux,
 			dx_valid, dx_seq, dx_xy, dx_mask, dx_depth, dx_last, ord_valid, ord_seq, occ_clear,
 			eds_req_valid, eds_req_xy, eds_req_smask, eds_req_sdepth, eds_req_front, eds_req_layer,
 			up_busy, flush_hint, r_req_ready, r_rsp_valid, r_rsp_write, r_rsp_tag, r_rsp_rdata, r_rsp_error};
