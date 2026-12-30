@@ -686,6 +686,28 @@ module atg_top #(
 	localparam ATOM_PORTS = (NSU == 0 || SU_NOC_ACTIVE) ? 1 : NSU;
 	localparam SU_STAT_PORTS = (NSU == 0 || SU_NOC_ACTIVE) ? 1 : NSU;
 	localparam NCLIENT = C_SU + SU_TRUNKS;
+	/*
+	 * With one STC the VF and the ROP of the FPC share one port of the MC
+	 * (atg_fpc_port).  The MC's ports are the clients without the ROP: port p
+	 * is client port_client(p), and port_mask moves a client mask to the ports.
+	 * The client numbers elsewhere do not change.
+	 */
+	localparam FPC_PORT = (USE_STC && HAS_VF != 0 && HAS_ROP != 0) ? 1 : 0;
+	localparam NPORT = NCLIENT - FPC_PORT;
+	function integer port_client;
+		input integer p;
+		begin
+			port_client = (FPC_PORT != 0 && p >= C_ROP) ? p + 1 : p;
+		end
+	endfunction
+	function [NPORT-1:0] port_mask;
+		input [NCLIENT-1:0] m;
+		integer p;
+		begin
+			for (p = 0; p < NPORT; p = p + 1)
+				port_mask[p] = m[port_client(p)];
+		end
+	endfunction
 	localparam [NCLIENT-1:0] HIGH = {{(NCLIENT-1){1'b0}}, 1'b1} |
 		({{(NCLIENT-1){1'b0}}, HAS_EXT} << C_EXT);
 	localparam UNIT_ADDR_W = (HAS_HW_WALKER != 0) ? VA_BITS : ((PA_BITS < 32) ? 32 : PA_BITS);
@@ -1537,14 +1559,122 @@ module atg_top #(
 	assign m_awaddr = {{(64-MC_ADDR_W){1'b0}}, mc_awaddr};
 	assign m_araddr = {{(64-MC_ADDR_W){1'b0}}, mc_araddr};
 
+	/* The MC's ports: the clients, the VF and the ROP sharing one. */
+	wire [NPORT-1:0] p_req_valid, p_req_ready, p_req_write, p_req_chk, p_req_tbl;
+	wire [NPORT*LA_W-1:0] p_req_line;
+	wire [NPORT*LINE_BYTES-1:0] p_req_be;
+	wire [NPORT*LINE_BITS-1:0] p_req_wdata;
+	wire [NPORT*8-1:0] p_req_tag;
+	wire [NPORT*6-1:0] p_req_slot;
+	wire [NPORT*4-1:0] p_req_session;
+	wire [NPORT*2-1:0] p_req_exec_type;
+	wire [NPORT-1:0] p_req_nocache, p_req_prot;
+	wire [NPORT-1:0] p_rsp_valid, p_rsp_write, p_rsp_error, p_rsp_nocache;
+	wire [NPORT*8-1:0] p_rsp_tag;
+	wire [NPORT*LINE_BITS-1:0] p_rsp_rdata;
+	wire [7:0] mc_fault_port;
+	wire fpc_port_busy;
+	/* A fault names the client: the ROP's requests carry port NPORT. */
+	assign mc_fault_client = (FPC_PORT == 0) ? mc_fault_port :
+		(mc_fault_port == NPORT) ? C_ROP :
+		(mc_fault_port >= C_ROP && mc_fault_port < NPORT) ? mc_fault_port + 8'd1 :
+		mc_fault_port;
+
+	genvar pp;
+	generate
+	if (FPC_PORT != 0 && NPORT > 15) begin : g_fpc_port_numbers
+		atg_error_the_FPC_port_needs_a_client_number_below_16 u_stop ();
+	end
+	if (FPC_PORT == 0) begin : g_no_fpc_port
+		assign fpc_port_busy = 1'b0;
+	end
+	for (pp = 0; pp < NPORT; pp = pp + 1) begin : g_port
+		localparam CC = port_client(pp);
+		if (FPC_PORT != 0 && pp == C_VF) begin : g_fpc
+			wire v_rsp_valid, r_rsp_valid;
+			wire [7:0] fpc_rsp_tag;
+			atg_fpc_port #(
+				.ADDR_W(MC_ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT), .SW(16)
+			) u_port (
+				.clk(clk), .rst_n(core_rst_n), .busy(fpc_port_busy),
+				.v_req_valid(c_req_valid[C_VF]), .v_req_ready(c_req_ready[C_VF]),
+				.v_req_line(c_req_line[C_VF*LA_W +: LA_W]),
+				.v_req_tag(c_req_tag[C_VF*8 +: 8]),
+				.v_req_side({c_req_chk[C_VF], c_req_tbl[C_VF], c_req_slot[C_VF*6 +: 6],
+					c_req_session[C_VF*4 +: 4], c_req_exec_type[C_VF*2 +: 2],
+					c_req_nocache[C_VF], c_req_prot[C_VF]}),
+				.v_rsp_valid(v_rsp_valid),
+				.r_req_valid(c_req_valid[C_ROP]), .r_req_ready(c_req_ready[C_ROP]),
+				.r_req_write(c_req_write[C_ROP]),
+				.r_req_line(c_req_line[C_ROP*LA_W +: LA_W]),
+				.r_req_be(c_req_be[C_ROP*LINE_BYTES +: LINE_BYTES]),
+				.r_req_wdata(c_req_wdata[C_ROP*LINE_BITS +: LINE_BITS]),
+				.r_req_tag(c_req_tag[C_ROP*8 +: 8]),
+				.r_req_side({c_req_chk[C_ROP], c_req_tbl[C_ROP], c_req_slot[C_ROP*6 +: 6],
+					c_req_session[C_ROP*4 +: 4], c_req_exec_type[C_ROP*2 +: 2],
+					c_req_nocache[C_ROP], c_req_prot[C_ROP]}),
+				.r_rsp_valid(r_rsp_valid), .rsp_tag(fpc_rsp_tag),
+				.m_req_valid(p_req_valid[pp]), .m_req_ready(p_req_ready[pp]),
+				.m_req_write(p_req_write[pp]),
+				.m_req_line(p_req_line[pp*LA_W +: LA_W]),
+				.m_req_be(p_req_be[pp*LINE_BYTES +: LINE_BYTES]),
+				.m_req_wdata(p_req_wdata[pp*LINE_BITS +: LINE_BITS]),
+				.m_req_tag(p_req_tag[pp*8 +: 8]),
+				.m_req_side({p_req_chk[pp], p_req_tbl[pp], p_req_slot[pp*6 +: 6],
+					p_req_session[pp*4 +: 4], p_req_exec_type[pp*2 +: 2],
+					p_req_nocache[pp], p_req_prot[pp]}),
+				.m_rsp_valid(p_rsp_valid[pp]), .m_rsp_tag(p_rsp_tag[pp*8 +: 8])
+			);
+			/* The VF never writes. */
+			wire unused_v = &{1'b0, c_req_write[C_VF], c_req_be[C_VF*LINE_BYTES +: LINE_BYTES],
+				c_req_wdata[C_VF*LINE_BITS +: LINE_BITS]};
+			assign rsp_valid[C_VF] = v_rsp_valid;
+			assign rsp_valid[C_ROP] = r_rsp_valid;
+			assign rsp_write_v[C_VF] = p_rsp_write[pp];
+			assign rsp_write_v[C_ROP] = p_rsp_write[pp];
+			assign rsp_tag_v[C_VF*8 +: 8] = fpc_rsp_tag;
+			assign rsp_tag_v[C_ROP*8 +: 8] = fpc_rsp_tag;
+			assign rsp_rdata_v[C_VF*LINE_BITS +: LINE_BITS] = p_rsp_rdata[pp*LINE_BITS +: LINE_BITS];
+			assign rsp_rdata_v[C_ROP*LINE_BITS +: LINE_BITS] = p_rsp_rdata[pp*LINE_BITS +: LINE_BITS];
+			assign rsp_error_v[C_VF] = p_rsp_error[pp];
+			assign rsp_error_v[C_ROP] = p_rsp_error[pp];
+			assign rsp_nocache[C_VF] = p_rsp_nocache[pp];
+			assign rsp_nocache[C_ROP] = p_rsp_nocache[pp];
+		end else begin : g_client
+			assign p_req_valid[pp] = c_req_valid[CC];
+			assign c_req_ready[CC] = p_req_ready[pp];
+			assign p_req_write[pp] = c_req_write[CC];
+			assign p_req_line[pp*LA_W +: LA_W] = c_req_line[CC*LA_W +: LA_W];
+			assign p_req_be[pp*LINE_BYTES +: LINE_BYTES] = c_req_be[CC*LINE_BYTES +: LINE_BYTES];
+			assign p_req_wdata[pp*LINE_BITS +: LINE_BITS] = c_req_wdata[CC*LINE_BITS +: LINE_BITS];
+			assign p_req_tag[pp*8 +: 8] = c_req_tag[CC*8 +: 8];
+			assign p_req_chk[pp] = c_req_chk[CC];
+			assign p_req_tbl[pp] = c_req_tbl[CC];
+			assign p_req_slot[pp*6 +: 6] = c_req_slot[CC*6 +: 6];
+			assign p_req_session[pp*4 +: 4] = c_req_session[CC*4 +: 4];
+			assign p_req_exec_type[pp*2 +: 2] = c_req_exec_type[CC*2 +: 2];
+			assign p_req_nocache[pp] = c_req_nocache[CC];
+			assign p_req_prot[pp] = c_req_prot[CC];
+			assign rsp_valid[CC] = p_rsp_valid[pp];
+			assign rsp_write_v[CC] = p_rsp_write[pp];
+			assign rsp_tag_v[CC*8 +: 8] = p_rsp_tag[pp*8 +: 8];
+			assign rsp_rdata_v[CC*LINE_BITS +: LINE_BITS] = p_rsp_rdata[pp*LINE_BITS +: LINE_BITS];
+			assign rsp_error_v[CC] = p_rsp_error[pp];
+			assign rsp_nocache[CC] = p_rsp_nocache[pp];
+		end
+	end
+	endgenerate
+
 	atg_mc #(
-		.NCLIENT(NCLIENT),
-		.HIGH_MASK(HIGH),
+		.NCLIENT(NPORT),
+		.HIGH_MASK(port_mask(HIGH)),
+		.SPLIT_MASK(FPC_PORT != 0 ? {{(NPORT-1){1'b0}}, 1'b1} << C_VF : {NPORT{1'b0}}),
+		.ALT_CLIENT(NPORT),
 		/* the CP (its debug port) and the DC (scan-out goes on through HALTED, FAULTED
 		 * and RESET; design §18.2) */
-		.QUIESCE_EXEMPT({{(NCLIENT-1){1'b0}}, 1'b1} |
-			(HAS_DISP != 0 ? {{(NCLIENT-1){1'b0}}, 1'b1} << C_DC : {NCLIENT{1'b0}})),
-		.ROOT_CLIENT(HAS_EXT ? C_EXT : -1),
+		.QUIESCE_EXEMPT(port_mask({{(NCLIENT-1){1'b0}}, 1'b1} |
+			(HAS_DISP != 0 ? {{(NCLIENT-1){1'b0}}, 1'b1} << C_DC : {NCLIENT{1'b0}}))),
+		.ROOT_CLIENT(HAS_EXT ? C_EXT - FPC_PORT : -1),
 		.ROOT_KEEP(HAS_DISP != 0 ? 1 : 0),	/* flush and axi_idle leave the DC alone */
 		.ADDR_W(MC_ADDR_W),
 		.VRAM_AW(MC_ADDR_W),
@@ -1554,10 +1684,10 @@ module atg_top #(
 		.OUTSTANDING_LOG2(2),
 		.LOCAL_BASE(P_LOCAL_BASE_64[MC_ADDR_W-1:0]),
 		.LOCAL_BYTES(P_LOCAL_BYTES_64[MC_ADDR_W-1:0]),
-		.UNIT_MASK(MC_UNITS),
+		.UNIT_MASK(port_mask(MC_UNITS)),
 		.HAS_PROT(PROT),
 		.HAS_PMEM(PMEM),
-		.RMW_MASK(RMW),
+		.RMW_MASK(port_mask(RMW)),
 		.PROT_PLB(PROT_PLB),
 		.PROT_PLB_W(PROT_PLB_W),
 		.PROT_GRANTS(PROT_GRANTS),
@@ -1568,32 +1698,32 @@ module atg_top #(
 		.USE_FLUSH_REP(1),
 		.HAS_MMU_WALK(HAS_HW_WALKER != 0 ? 1 : 0),
 		.USE_NOC_FABRIC(SU_NOC_ACTIVE ? 1 : 0),
-		.SU_BASE(C_SU),
+		.SU_BASE(C_SU - FPC_PORT),
 		.HAS_BLT(HAS_BLT),
-		.AXE_SELF_MASK(AXE_SELF)
+		.AXE_SELF_MASK(port_mask(AXE_SELF))
 	) mc (
 		.clk(clk),
 		.rst_n(rst_n),
-		.c_req_valid(c_req_valid),
-		.c_req_ready(c_req_ready),
-		.c_req_write(c_req_write),
-		.c_req_line(c_req_line),
-		.c_req_be(c_req_be),
-		.c_req_wdata(c_req_wdata),
-		.c_req_tag(c_req_tag),
-		.c_req_chk(c_req_chk),
-		.c_req_tbl(c_req_tbl),
-		.c_req_slot(c_req_slot),
-		.c_req_session(c_req_session),
-		.c_req_exec_type(c_req_exec_type),
-		.c_req_nocache(c_req_nocache),
-		.c_req_prot(c_req_prot),
-		.rsp_valid(rsp_valid),
-		.rsp_write(rsp_write_v),
-		.rsp_tag(rsp_tag_v),
-		.rsp_rdata(rsp_rdata_v),
-		.rsp_error(rsp_error_v),
-		.rsp_nocache(rsp_nocache),
+		.c_req_valid(p_req_valid),
+		.c_req_ready(p_req_ready),
+		.c_req_write(p_req_write),
+		.c_req_line(p_req_line),
+		.c_req_be(p_req_be),
+		.c_req_wdata(p_req_wdata),
+		.c_req_tag(p_req_tag),
+		.c_req_chk(p_req_chk),
+		.c_req_tbl(p_req_tbl),
+		.c_req_slot(p_req_slot),
+		.c_req_session(p_req_session),
+		.c_req_exec_type(p_req_exec_type),
+		.c_req_nocache(p_req_nocache),
+		.c_req_prot(p_req_prot),
+		.rsp_valid(p_rsp_valid),
+		.rsp_write(p_rsp_write),
+		.rsp_tag(p_rsp_tag),
+		.rsp_rdata(p_rsp_rdata),
+		.rsp_error(p_rsp_error),
+		.rsp_nocache(p_rsp_nocache),
 		.quiesce(mc_quiesce),
 		.flush(mc_flush),
 		.flush_rep(mc_flush_rep),
@@ -1605,7 +1735,7 @@ module atg_top #(
 		.axi_idle(mc_idle),
 		.mc_bus_stall(mc_bus_stall),
 		.fault(mc_fault),
-		.fault_client(mc_fault_client),
+		.fault_client(mc_fault_port),
 		.fault_addr(mc_fault_addr),
 		.fault_write(mc_fault_write),
 		.fault_prot(mc_fault_prot),
@@ -1750,7 +1880,8 @@ module atg_top #(
 	wire prot_scrub, su_scrub_any;
 	wire [7:0] prot_fault_tag, prot_unit_tag;
 	wire units_busy = blt_busy_cp || vf_busy_cp || rx_busy_cp || rop_busy_cp || tu_busy_cp || su_busy_cp;
-	wire drain_ok = !units_busy && !(|(c_req_valid & UNIT_LEAF)) && !any_brg_inflight && mc_chk_idle && mc_unit_idle;
+	wire drain_ok = !units_busy && !(|(c_req_valid & UNIT_LEAF)) && !any_brg_inflight && mc_chk_idle && mc_unit_idle &&
+		!fpc_port_busy;
 
 	genvar pc;
 	generate

@@ -24,6 +24,8 @@
 module atg_mc_ring #(
 	parameter NCLIENT = 2,
 	parameter [NCLIENT-1:0] HIGH_MASK = {NCLIENT{1'b0}},
+	parameter [NCLIENT-1:0] SPLIT_MASK = {NCLIENT{1'b0}},	/* clients whose tag bit 6 requests */
+	parameter [7:0] ALT_CLIENT = 8'd0,			/* carry this client number */
 	parameter HAS_ROOT = 0,
 	parameter ROOT_SPLIT = 0,
 	parameter ROOT_KEEP = 0,
@@ -132,7 +134,8 @@ module atg_mc_ring #(
 			atg_mc_amb2rt #(
 				.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
 				.VRAM_AW(VRAM_AW), .VRAM_BASE(VRAM_BASE), .RW(RW), .ROUTE(client_route(c)),
-				.CLIENT(C8), .CLIENT_HI(C4_HI), .PRIO(HIGH_MASK[c] ? 1 : 0)
+				.CLIENT(C8), .CLIENT_HI(C4_HI), .PRIO(HIGH_MASK[c] ? 1 : 0),
+				.SPLIT(SPLIT_MASK[c] ? 1 : 0), .ALT_CLIENT(ALT_CLIENT)
 			) leaf_split (
 `ifdef MUT_MC_NOKEEP
 				.clk(clk), .rst_n(rst_n), .flush(flush), .hold(hold[c]),
@@ -176,7 +179,8 @@ module atg_mc_ring #(
 			atg_mc_amb2rt #(
 				.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
 				.VRAM_AW(VRAM_AW), .VRAM_BASE(VRAM_BASE), .RW(RW), .ROUTE(client_route(c)),
-				.CLIENT(C8), .CLIENT_HI(C4_HI), .PRIO(HIGH_MASK[c] ? 1 : 0)
+				.CLIENT(C8), .CLIENT_HI(C4_HI), .PRIO(HIGH_MASK[c] ? 1 : 0),
+				.SPLIT(SPLIT_MASK[c] ? 1 : 0), .ALT_CLIENT(ALT_CLIENT)
 			) leaf_ring (
 				.clk(clk), .rst_n(rst_n), .flush(flush), .hold(hold[c]),
 				.req_valid(c_req_valid[c]), .req_ready(c_req_ready[c]),
