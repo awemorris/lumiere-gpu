@@ -15,7 +15,8 @@
  * warp over pt_exp_*, and the RX reads.  With LINK_FF (which needs HAS_PT)
  * the links to the SUs have one stage of flip-flops in here: the signals of
  * the VF's and of the RX's link all take the same stage, so that vl_go and
- * fl_go stay behind the last write.  Absent units (HAS_* = 0) drive
+ * fl_go stay behind the last write; the exports to the PT pass a skid, and
+ * the RX is busy while the skid holds one.  Absent units (HAS_* = 0) drive
  * constants.
  */
 
@@ -178,6 +179,15 @@ module atg_fpc #(
 	wire [31:0] fl_data_i, fl_pw_data_i, fl_mask_i;
 	wire [11:0] fl_pw_addr_i;
 	wire [95:0] fl_info_i;
+	wire pxq_valid, pxq_ready, pxq_end;	/* exports to the PT */
+	wire [2:0] pxq_blk;
+	wire [GRP_W-1:0] pxq_grp;
+	wire [6:0] pxq_word;
+	wire [NPHYS-1:0] pxq_mask;
+	wire [NPHYS*32-1:0] pxq_data;
+	wire pt_exp_wait;	/* a word waits in the skid */
+	wire rx_busy_i;
+	assign rx_busy = rx_busy_i || pt_exp_wait;
 	/* VF -> RX (a primitive waits until the vertex warp of its PT block has
 	 * ended: pt_done, atg_su_pt). */
 	wire vf_prim_valid, vf_prim_ready, vf_prim_last;
@@ -256,10 +266,10 @@ module atg_fpc #(
 			.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort),
 			.x_valid(1'b0), .x_warp(1'b0), .x_grp({GRP_W{1'b0}}),
 			.x_uop(113'd0), .x_b({(NPHYS*32){1'b0}}), .x_mask({(2*NPHYS){1'b0}}), .x_info(32'd0),
-			.pt_exp_valid(pt_exp_valid), .pt_exp_ready(pt_exp_ready),
-			.pt_exp_end(pt_exp_end), .pt_exp_blk(pt_exp_blk),
-			.pt_exp_grp(pt_exp_grp), .pt_exp_word(pt_exp_word),
-			.pt_exp_mask(pt_exp_mask), .pt_exp_data(pt_exp_data),
+			.pt_exp_valid(pxq_valid), .pt_exp_ready(pxq_ready),
+			.pt_exp_end(pxq_end), .pt_exp_blk(pxq_blk),
+			.pt_exp_grp(pxq_grp), .pt_exp_word(pxq_word),
+			.pt_exp_mask(pxq_mask), .pt_exp_data(pxq_data),
 			.pt_rd(rx_pt_rd), .pt_idx(rx_pt_idx), .pt_word(rx_pt_word), .pt_rdata(rx_pt_rdata),
 			.pt_free(rx_pt_free), .pt_free_idx(rx_pt_free_idx),
 			.pt_ok(pt_ok), .pt_take(vl_gnt_i), .pt_warp(1'b0),
@@ -297,9 +307,9 @@ module atg_fpc #(
 		assign rx_pt_rdata = pt_rdata;
 		assign blk_done = pt_done;
 		assign pt_scrub_busy = 1'b0;
-		assign pt_exp_ready = 1'b0;
-		wire unused_no_pt = &{1'b0, scrub, pt_exp_valid, pt_exp_end, pt_exp_blk, pt_exp_grp,
-			pt_exp_word, pt_exp_mask, pt_exp_data};
+		assign pxq_ready = 1'b0;
+		wire unused_no_pt = &{1'b0, scrub, pxq_valid, pxq_end, pxq_blk, pxq_grp,
+			pxq_word, pxq_mask, pxq_data};
 	end
 
 	if (LINK_FF != 0) begin : g_link_ff
@@ -364,6 +374,16 @@ module atg_fpc #(
 		assign fl_go = fl_go_r;
 		assign fl_mask = fl_mask_r;
 		assign fl_info = fl_info_r;
+
+		/* SU -> PT: not cleared by an abort, as the SU's own FIFO is not. */
+		atg_ex_rt_skid #(.WIDTH(1 + 3 + GRP_W + 7 + NPHYS + NPHYS*32), .SL_S(7)) u_exp (
+			.clk(clk), .rst_n(rst_n), .flush(1'b0),
+			.in_valid(pt_exp_valid), .in_ready(pt_exp_ready),
+			.in_data({pt_exp_end, pt_exp_blk, pt_exp_grp, pt_exp_word, pt_exp_mask, pt_exp_data}),
+			.out_valid(pxq_valid), .out_ready(pxq_ready),
+			.out_data({pxq_end, pxq_blk, pxq_grp, pxq_word, pxq_mask, pxq_data})
+		);
+		assign pt_exp_wait = pxq_valid;
 	end else begin : g_link_direct
 		assign vl_req = vl_req_i;
 		assign vl_gnt_i = vl_gnt;
@@ -386,6 +406,15 @@ module atg_fpc #(
 		assign fl_go = fl_go_i;
 		assign fl_mask = fl_mask_i;
 		assign fl_info = fl_info_i;
+		assign pxq_valid = pt_exp_valid;
+		assign pt_exp_ready = pxq_ready;
+		assign pxq_end = pt_exp_end;
+		assign pxq_blk = pt_exp_blk;
+		assign pxq_grp = pt_exp_grp;
+		assign pxq_word = pt_exp_word;
+		assign pxq_mask = pt_exp_mask;
+		assign pxq_data = pt_exp_data;
+		assign pt_exp_wait = 1'b0;
 	end
 
 	if (PATH_REGS != 0) begin : g_path_reg
@@ -501,7 +530,7 @@ module atg_fpc #(
 			.ENABLE_EARLY_DS(HAS_ROP != 0 ? 1 : 0)
 		) rx (
 			.clk(clk), .rst_n(rx_rst_n_u), .sess_abort(rx_sess_abort_u), .st_we(rx_st_we_u), .st_idx(rx_st_idx_u), .st_wdata(rx_st_wdata_u),
-			.raw_kick(rx_raw_kick_u), .busy(rx_busy), .fsm(rx_fsm),
+			.raw_kick(rx_raw_kick_u), .busy(rx_busy_i), .fsm(rx_fsm),
 			.prim_valid(prim_valid && prim_ok), .prim_ready(rx_prim_ready),
 			.prim_vtx(prim_vtx), .prim_id(prim_id), .prim_free(prim_free), .prim_last(prim_last),
 			.pt_rd(rx_pt_rd), .pt_idx(rx_pt_idx), .pt_word(rx_pt_word), .pt_rdata(rx_pt_rdata),
@@ -523,7 +552,7 @@ module atg_fpc #(
 		);
 		assign prim_ready = rx_prim_ready && prim_ok;
 	end else begin : g_no_rx
-		assign rx_busy = 1'b0;
+		assign rx_busy_i = 1'b0;
 		assign rx_fsm = 4'd0;
 		assign prim_ready = 1'b0;
 		assign rx_prim_ready = 1'b0;
