@@ -214,7 +214,29 @@ Table of Contents
 1. Top-Level Architecture
 -------------------------
 
-Lumiere GPU is partitioned into modular, latency-insensitive
+### ATG4
+
+ATG4 groups the units into complexes. The **FPC** (Fixed Pipeline Complex)
+holds the vertex fetcher, the rasterizer, and the render output unit. The
+**STC** (Shader/Texture Complex) holds a shader unit and its texture unit. Four
+independent links connect them, and the memory traffic goes over a NoC:
+
+![ATG4 with one FPC and one STC](docs/svg/atg4_one_fpc.svg)
+
+Larger GPUs repeat this structure. Several STCs with a shared L2 cache form an
+**STG** (Shader/Texture Group), and an FPC with its STG forms a **GPC**
+(Graphics Processor Complex). A GPC is also the unit in which a GPU can be
+divided into chiplets, several chips, or several boards. This part of ATG4 is
+an outlook, and its details are open:
+
+![ATG4 with several GPCs](docs/svg/atg4_several_gpcs.svg)
+
+[`spec/atg4.md`](spec/atg4.md) describes both, and its last section says which
+parts the RTL has.
+
+### Earlier Generations
+
+The earlier generations are partitioned into modular, latency-insensitive
 processing blocks interconnected by a high-bandwidth internal routing
 tree (`atg_rt`), converging onto a unified Shared Last-Level Cache
 (LLC) and memory subsystem:
@@ -451,7 +473,7 @@ make oxc           # Run openXC7 (Yosys + nextpnr) open-source FPGA flow
 
 - **Verilator Lint:** `mk/lint.sh` enforces strict `-Wall -lint-only` compliance with **0 warnings**.
 - **Arithmetic Linter:** `mk/arith_lint.py` verifies that all signal arithmetic operators (`+`, `-`, `*`, etc.) remain strictly confined to the `lib/.../arith/` directories of the RTL, guaranteeing DSP / ASIC primitive mapping and **0 bare operators**.
-- **Diagram Verification:** `python3 docs/svg/generate_svgs.py` generates and validates all architecture SVG diagrams with 100% compliant XML parsing.
+- **Diagram Verification:** `python3 docs/svg/generate_svgs.py` and `python3 docs/svg/generate_atg4.py` (the ATG4 figures) generate the architecture SVG diagrams and check that they are valid XML.
 
 ### FPGA Results
 

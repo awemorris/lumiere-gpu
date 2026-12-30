@@ -1,0 +1,169 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2000 1230" width="2000" height="1230" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" role="img">
+<title>ATG4 with several GPCs (large FPGAs, ASICs, chiplets; two shown)</title>
+<defs>
+<marker id="link-end" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="17" markerHeight="17" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L10 5L0 10z" fill="#1f5fbf"/></marker>
+<marker id="link-start" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="17" markerHeight="17" markerUnits="userSpaceOnUse" orient="auto"><path d="M10 0L0 5L10 10z" fill="#1f5fbf"/></marker>
+<marker id="shader-end" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="17" markerHeight="17" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L10 5L0 10z" fill="#6a4bb0"/></marker>
+<marker id="shader-start" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="17" markerHeight="17" markerUnits="userSpaceOnUse" orient="auto"><path d="M10 0L0 5L10 10z" fill="#6a4bb0"/></marker>
+<marker id="pixel-end" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="26" markerHeight="26" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L10 5L0 10z" fill="#c62828"/></marker>
+<marker id="pixel-start" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="26" markerHeight="26" markerUnits="userSpaceOnUse" orient="auto"><path d="M10 0L0 5L10 10z" fill="#c62828"/></marker>
+<marker id="memory-end" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="17" markerHeight="17" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L10 5L0 10z" fill="#1a7f4b"/></marker>
+<marker id="memory-start" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="17" markerHeight="17" markerUnits="userSpaceOnUse" orient="auto"><path d="M10 0L0 5L10 10z" fill="#1a7f4b"/></marker>
+<marker id="fixed-end" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="17" markerHeight="17" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L10 5L0 10z" fill="#b8650a"/></marker>
+<marker id="fixed-start" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="17" markerHeight="17" markerUnits="userSpaceOnUse" orient="auto"><path d="M10 0L0 5L10 10z" fill="#b8650a"/></marker>
+</defs>
+<rect width="2000" height="1230" fill="#ffffff"/>
+<text x="40" y="46" font-size="30" font-weight="700" fill="#112233" text-anchor="start">ATG4 with several GPCs (large FPGAs, ASICs, chiplets; two shown)</text>
+<rect x="40" y="72" width="1920" height="58" rx="10" fill="#e8eefb" stroke="#333344" stroke-width="2.5"/>
+<text x="1000.0" y="109.0" font-size="22" font-weight="700" fill="#112233" text-anchor="middle">CP / CPU</text>
+<text x="1940" y="108" font-size="17" font-weight="400" fill="#334455" text-anchor="end">draws go to the FPCs in turn</text>
+<rect x="40" y="160" width="820" height="800" rx="20" fill="#fafbfc" stroke="#5b6472" stroke-width="3"/>
+<text x="60" y="192" font-size="21" font-weight="700" fill="#444455" text-anchor="start">GPC 0 (Graphics Processor Complex)</text>
+<rect x="60" y="205" width="780" height="365" rx="16" fill="#fdf3e1" stroke="#b8650a" stroke-width="3"/>
+<text x="78" y="235" font-size="20" font-weight="700" fill="#b8650a" text-anchor="start">FPC 0</text>
+<rect x="80" y="285" width="120" height="90" rx="10" fill="#ffffff" stroke="#333344" stroke-width="2.5"/>
+<text x="140.0" y="338.0" font-size="22" font-weight="700" fill="#112233" text-anchor="middle">VF</text>
+<rect x="260" y="285" width="180" height="90" rx="10" fill="#ffffff" stroke="#333344" stroke-width="2.5"/>
+<text x="350.0" y="327.5" font-size="22" font-weight="700" fill="#112233" text-anchor="middle">RX front</text>
+<text x="350.0" y="350.5" font-size="16" font-weight="400" fill="#444455" text-anchor="middle">clip, find the tiles</text>
+<rect x="480" y="285" width="150" height="90" rx="10" fill="#ffffff" stroke="#333344" stroke-width="2.5"/>
+<text x="555.0" y="327.5" font-size="22" font-weight="700" fill="#112233" text-anchor="middle">RX back</text>
+<text x="555.0" y="350.5" font-size="16" font-weight="400" fill="#444455" text-anchor="middle">its own tiles</text>
+<rect x="685" y="285" width="135" height="90" rx="10" fill="#ffffff" stroke="#333344" stroke-width="2.5"/>
+<text x="752.5" y="327.5" font-size="22" font-weight="700" fill="#112233" text-anchor="middle">ROP</text>
+<text x="752.5" y="350.5" font-size="16" font-weight="400" fill="#444455" text-anchor="middle">its own tiles</text>
+<rect x="260" y="455" width="180" height="80" rx="10" fill="#ffffff" stroke="#333344" stroke-width="2.5"/>
+<text x="350.0" y="492.5" font-size="22" font-weight="700" fill="#112233" text-anchor="middle">PT</text>
+<text x="350.0" y="515.5" font-size="16" font-weight="400" fill="#444455" text-anchor="middle">vertex outputs</text>
+<rect x="470" y="455" width="180" height="80" rx="10" fill="#ffffff" stroke="#333344" stroke-width="2.5"/>
+<text x="560.0" y="492.5" font-size="22" font-weight="700" fill="#112233" text-anchor="middle">Draw order</text>
+<text x="560.0" y="515.5" font-size="16" font-weight="400" fill="#444455" text-anchor="middle">one FIFO per FPC</text>
+<path d="M200 330 L260 330" fill="none" stroke="#b8650a" stroke-width="4" marker-end="url(#fixed-end)"/>
+<path d="M630 330 L685 330" fill="none" stroke="#b8650a" stroke-width="4" marker-end="url(#fixed-end)" marker-start="url(#fixed-start)"/>
+<path d="M330 455 L330 375" fill="none" stroke="#b8650a" stroke-width="4" marker-end="url(#fixed-end)"/>
+<path d="M410 375 L410 415 L520 415 L520 455" fill="none" stroke="#b8650a" stroke-width="5" marker-end="url(#fixed-end)"/>
+<text x="465" y="405" font-size="15" font-weight="700" fill="#b8650a" text-anchor="middle">to itself</text>
+<path d="M590 455 L590 375" fill="none" stroke="#b8650a" stroke-width="5" marker-end="url(#fixed-end)"/>
+<path d="M350 285 L350 258 L905 258 L905 330" fill="none" stroke="#b8650a" stroke-width="6" marker-end="url(#fixed-end)"/>
+<text x="600" y="250" font-size="16" font-weight="700" fill="#b8650a" text-anchor="middle">to other FPCs</text>
+<path d="M920 500 L650 500" fill="none" stroke="#b8650a" stroke-width="6" marker-end="url(#fixed-end)"/>
+<rect x="60" y="700" width="780" height="240" rx="16" fill="#f3effb" stroke="#6a4bb0" stroke-width="3"/>
+<text x="78" y="730" font-size="20" font-weight="700" fill="#6a4bb0" text-anchor="start">STG 0 (Shader/Texture Group)</text>
+<rect x="85" y="742" width="170" height="74" rx="10" fill="#ffffff" stroke="#6a4bb0" stroke-width="2.5"/>
+<text x="170.0" y="776.5" font-size="20" font-weight="700" fill="#112233" text-anchor="middle">STC 0</text>
+<text x="170.0" y="799.5" font-size="16" font-weight="400" fill="#444455" text-anchor="middle">SU + TU</text>
+<path d="M170 816 L170 862" fill="none" stroke="#6a4bb0" stroke-width="4" marker-end="url(#shader-end)" marker-start="url(#shader-start)"/>
+<rect x="270" y="742" width="170" height="74" rx="10" fill="#ffffff" stroke="#6a4bb0" stroke-width="2.5"/>
+<text x="355.0" y="776.5" font-size="20" font-weight="700" fill="#112233" text-anchor="middle">STC 1</text>
+<text x="355.0" y="799.5" font-size="16" font-weight="400" fill="#444455" text-anchor="middle">SU + TU</text>
+<path d="M355 816 L355 862" fill="none" stroke="#6a4bb0" stroke-width="4" marker-end="url(#shader-end)" marker-start="url(#shader-start)"/>
+<rect x="455" y="742" width="170" height="74" rx="10" fill="#ffffff" stroke="#6a4bb0" stroke-width="2.5"/>
+<text x="540.0" y="776.5" font-size="20" font-weight="700" fill="#112233" text-anchor="middle">STC 2</text>
+<text x="540.0" y="799.5" font-size="16" font-weight="400" fill="#444455" text-anchor="middle">SU + TU</text>
+<path d="M540 816 L540 862" fill="none" stroke="#6a4bb0" stroke-width="4" marker-end="url(#shader-end)" marker-start="url(#shader-start)"/>
+<rect x="640" y="742" width="170" height="74" rx="10" fill="#ffffff" stroke="#6a4bb0" stroke-width="2.5"/>
+<text x="725.0" y="776.5" font-size="20" font-weight="700" fill="#112233" text-anchor="middle">STC 3</text>
+<text x="725.0" y="799.5" font-size="16" font-weight="400" fill="#444455" text-anchor="middle">SU + TU</text>
+<path d="M725 816 L725 862" fill="none" stroke="#6a4bb0" stroke-width="4" marker-end="url(#shader-end)" marker-start="url(#shader-start)"/>
+<rect x="85" y="862" width="725" height="58" rx="10" fill="#ffffff" stroke="#6a4bb0" stroke-width="2.5"/>
+<text x="447.5" y="899.0" font-size="19" font-weight="700" fill="#112233" text-anchor="middle">L2 (textures, instructions, constants, shader reads)</text>
+<path d="M140 375 L140 700" fill="none" stroke="#1f5fbf" stroke-width="5" marker-end="url(#link-end)"/>
+<text x="152" y="660" font-size="19" font-weight="700" fill="#1f5fbf" text-anchor="start">(1)</text>
+<path d="M350 700 L350 535" fill="none" stroke="#1f5fbf" stroke-width="5" marker-end="url(#link-end)"/>
+<text x="362" y="660" font-size="19" font-weight="700" fill="#1f5fbf" text-anchor="start">(3)</text>
+<path d="M615 375 L615 425 L670 425 L670 610 L560 610 L560 700" fill="none" stroke="#1f5fbf" stroke-width="5" marker-end="url(#link-end)"/>
+<text x="572" y="660" font-size="19" font-weight="700" fill="#1f5fbf" text-anchor="start">(2)</text>
+<path d="M752 700 L752 375" fill="none" stroke="#c62828" stroke-width="8" marker-end="url(#pixel-end)"/>
+<text x="766" y="660" font-size="19" font-weight="700" fill="#c62828" text-anchor="start">(4)</text>
+<path d="M70 570 L70 690 L48 690 L48 1010" fill="none" stroke="#1a7f4b" stroke-width="5" marker-end="url(#memory-end)" marker-start="url(#memory-start)"/>
+<text x="60" y="985" font-size="16" font-weight="700" fill="#1a7f4b" text-anchor="start">port of the FPC</text>
+<path d="M450 940 L450 1010" fill="none" stroke="#1a7f4b" stroke-width="5" marker-end="url(#memory-end)" marker-start="url(#memory-start)"/>
+<text x="466" y="985" font-size="16" font-weight="700" fill="#1a7f4b" text-anchor="start">port of the STG</text>
+<rect x="1140" y="160" width="820" height="800" rx="20" fill="#fafbfc" stroke="#5b6472" stroke-width="3"/>
+<text x="1160" y="192" font-size="21" font-weight="700" fill="#444455" text-anchor="start">GPC 1 (Graphics Processor Complex)</text>
+<rect x="1160" y="205" width="780" height="365" rx="16" fill="#fdf3e1" stroke="#b8650a" stroke-width="3"/>
+<text x="1178" y="235" font-size="20" font-weight="700" fill="#b8650a" text-anchor="start">FPC 1</text>
+<rect x="1800" y="285" width="120" height="90" rx="10" fill="#ffffff" stroke="#333344" stroke-width="2.5"/>
+<text x="1860.0" y="338.0" font-size="22" font-weight="700" fill="#112233" text-anchor="middle">VF</text>
+<rect x="1560" y="285" width="180" height="90" rx="10" fill="#ffffff" stroke="#333344" stroke-width="2.5"/>
+<text x="1650.0" y="327.5" font-size="22" font-weight="700" fill="#112233" text-anchor="middle">RX front</text>
+<text x="1650.0" y="350.5" font-size="16" font-weight="400" fill="#444455" text-anchor="middle">clip, find the tiles</text>
+<rect x="1370" y="285" width="150" height="90" rx="10" fill="#ffffff" stroke="#333344" stroke-width="2.5"/>
+<text x="1445.0" y="327.5" font-size="22" font-weight="700" fill="#112233" text-anchor="middle">RX back</text>
+<text x="1445.0" y="350.5" font-size="16" font-weight="400" fill="#444455" text-anchor="middle">its own tiles</text>
+<rect x="1180" y="285" width="135" height="90" rx="10" fill="#ffffff" stroke="#333344" stroke-width="2.5"/>
+<text x="1247.5" y="327.5" font-size="22" font-weight="700" fill="#112233" text-anchor="middle">ROP</text>
+<text x="1247.5" y="350.5" font-size="16" font-weight="400" fill="#444455" text-anchor="middle">its own tiles</text>
+<rect x="1560" y="455" width="180" height="80" rx="10" fill="#ffffff" stroke="#333344" stroke-width="2.5"/>
+<text x="1650.0" y="492.5" font-size="22" font-weight="700" fill="#112233" text-anchor="middle">PT</text>
+<text x="1650.0" y="515.5" font-size="16" font-weight="400" fill="#444455" text-anchor="middle">vertex outputs</text>
+<rect x="1350" y="455" width="180" height="80" rx="10" fill="#ffffff" stroke="#333344" stroke-width="2.5"/>
+<text x="1440.0" y="492.5" font-size="22" font-weight="700" fill="#112233" text-anchor="middle">Draw order</text>
+<text x="1440.0" y="515.5" font-size="16" font-weight="400" fill="#444455" text-anchor="middle">one FIFO per FPC</text>
+<path d="M1800 330 L1740 330" fill="none" stroke="#b8650a" stroke-width="4" marker-end="url(#fixed-end)"/>
+<path d="M1370 330 L1315 330" fill="none" stroke="#b8650a" stroke-width="4" marker-end="url(#fixed-end)" marker-start="url(#fixed-start)"/>
+<path d="M1670 455 L1670 375" fill="none" stroke="#b8650a" stroke-width="4" marker-end="url(#fixed-end)"/>
+<path d="M1590 375 L1590 415 L1480 415 L1480 455" fill="none" stroke="#b8650a" stroke-width="5" marker-end="url(#fixed-end)"/>
+<text x="1535" y="405" font-size="15" font-weight="700" fill="#b8650a" text-anchor="middle">to itself</text>
+<path d="M1410 455 L1410 375" fill="none" stroke="#b8650a" stroke-width="5" marker-end="url(#fixed-end)"/>
+<path d="M1650 285 L1650 258 L1095 258 L1095 330" fill="none" stroke="#b8650a" stroke-width="6" marker-end="url(#fixed-end)"/>
+<text x="1400" y="250" font-size="16" font-weight="700" fill="#b8650a" text-anchor="middle">to other FPCs</text>
+<path d="M1080 500 L1350 500" fill="none" stroke="#b8650a" stroke-width="6" marker-end="url(#fixed-end)"/>
+<rect x="1160" y="700" width="780" height="240" rx="16" fill="#f3effb" stroke="#6a4bb0" stroke-width="3"/>
+<text x="1178" y="730" font-size="20" font-weight="700" fill="#6a4bb0" text-anchor="start">STG 1 (Shader/Texture Group)</text>
+<rect x="1185" y="742" width="170" height="74" rx="10" fill="#ffffff" stroke="#6a4bb0" stroke-width="2.5"/>
+<text x="1270.0" y="776.5" font-size="20" font-weight="700" fill="#112233" text-anchor="middle">STC 0</text>
+<text x="1270.0" y="799.5" font-size="16" font-weight="400" fill="#444455" text-anchor="middle">SU + TU</text>
+<path d="M1270 816 L1270 862" fill="none" stroke="#6a4bb0" stroke-width="4" marker-end="url(#shader-end)" marker-start="url(#shader-start)"/>
+<rect x="1370" y="742" width="170" height="74" rx="10" fill="#ffffff" stroke="#6a4bb0" stroke-width="2.5"/>
+<text x="1455.0" y="776.5" font-size="20" font-weight="700" fill="#112233" text-anchor="middle">STC 1</text>
+<text x="1455.0" y="799.5" font-size="16" font-weight="400" fill="#444455" text-anchor="middle">SU + TU</text>
+<path d="M1455 816 L1455 862" fill="none" stroke="#6a4bb0" stroke-width="4" marker-end="url(#shader-end)" marker-start="url(#shader-start)"/>
+<rect x="1555" y="742" width="170" height="74" rx="10" fill="#ffffff" stroke="#6a4bb0" stroke-width="2.5"/>
+<text x="1640.0" y="776.5" font-size="20" font-weight="700" fill="#112233" text-anchor="middle">STC 2</text>
+<text x="1640.0" y="799.5" font-size="16" font-weight="400" fill="#444455" text-anchor="middle">SU + TU</text>
+<path d="M1640 816 L1640 862" fill="none" stroke="#6a4bb0" stroke-width="4" marker-end="url(#shader-end)" marker-start="url(#shader-start)"/>
+<rect x="1740" y="742" width="170" height="74" rx="10" fill="#ffffff" stroke="#6a4bb0" stroke-width="2.5"/>
+<text x="1825.0" y="776.5" font-size="20" font-weight="700" fill="#112233" text-anchor="middle">STC 3</text>
+<text x="1825.0" y="799.5" font-size="16" font-weight="400" fill="#444455" text-anchor="middle">SU + TU</text>
+<path d="M1825 816 L1825 862" fill="none" stroke="#6a4bb0" stroke-width="4" marker-end="url(#shader-end)" marker-start="url(#shader-start)"/>
+<rect x="1185" y="862" width="725" height="58" rx="10" fill="#ffffff" stroke="#6a4bb0" stroke-width="2.5"/>
+<text x="1547.5" y="899.0" font-size="19" font-weight="700" fill="#112233" text-anchor="middle">L2 (textures, instructions, constants, shader reads)</text>
+<path d="M1860 375 L1860 700" fill="none" stroke="#1f5fbf" stroke-width="5" marker-end="url(#link-end)"/>
+<text x="1872" y="660" font-size="19" font-weight="700" fill="#1f5fbf" text-anchor="start">(1)</text>
+<path d="M1650 700 L1650 535" fill="none" stroke="#1f5fbf" stroke-width="5" marker-end="url(#link-end)"/>
+<text x="1662" y="660" font-size="19" font-weight="700" fill="#1f5fbf" text-anchor="start">(3)</text>
+<path d="M1385 375 L1385 425 L1330 425 L1330 610 L1440 610 L1440 700" fill="none" stroke="#1f5fbf" stroke-width="5" marker-end="url(#link-end)"/>
+<text x="1452" y="660" font-size="19" font-weight="700" fill="#1f5fbf" text-anchor="start">(2)</text>
+<path d="M1248 700 L1248 375" fill="none" stroke="#c62828" stroke-width="8" marker-end="url(#pixel-end)"/>
+<text x="1258" y="660" font-size="19" font-weight="700" fill="#c62828" text-anchor="start">(4)</text>
+<path d="M1930 570 L1930 690 L1952 690 L1952 1010" fill="none" stroke="#1a7f4b" stroke-width="5" marker-end="url(#memory-end)" marker-start="url(#memory-start)"/>
+<text x="1940" y="985" font-size="16" font-weight="700" fill="#1a7f4b" text-anchor="end">port of the FPC</text>
+<path d="M1550 940 L1550 1010" fill="none" stroke="#1a7f4b" stroke-width="5" marker-end="url(#memory-end)" marker-start="url(#memory-start)"/>
+<text x="1566" y="985" font-size="16" font-weight="700" fill="#1a7f4b" text-anchor="start">port of the STG</text>
+<rect x="885" y="330" width="230" height="200" rx="10" fill="#fff7ea" stroke="#b8650a" stroke-width="2.5"/>
+<text x="1000.0" y="438.0" font-size="22" font-weight="700" fill="#112233" text-anchor="middle"></text>
+<text x="1000" y="388" font-size="22" font-weight="700" fill="#112233" text-anchor="middle">Primitive</text>
+<text x="1000" y="416" font-size="22" font-weight="700" fill="#112233" text-anchor="middle">network</text>
+<text x="1000" y="450" font-size="16" font-weight="400" fill="#334455" text-anchor="middle">positions, varyings,</text>
+<text x="1000" y="472" font-size="16" font-weight="400" fill="#334455" text-anchor="middle">mask of destinations</text>
+<rect x="40" y="1010" width="1920" height="62" rx="10" fill="#e6f4ec" stroke="#1a7f4b" stroke-width="2.5"/>
+<text x="1000.0" y="1049.0" font-size="22" font-weight="700" fill="#112233" text-anchor="middle">Memory NoC</text>
+<rect x="40" y="1115" width="260" height="64" rx="10" fill="#ffffff" stroke="#333344" stroke-width="2.5"/>
+<text x="170.0" y="1155.0" font-size="22" font-weight="700" fill="#112233" text-anchor="middle">BLT</text>
+<rect x="340" y="1115" width="260" height="64" rx="10" fill="#ffffff" stroke="#333344" stroke-width="2.5"/>
+<text x="470.0" y="1155.0" font-size="22" font-weight="700" fill="#112233" text-anchor="middle">DC</text>
+<rect x="640" y="1115" width="900" height="64" rx="10" fill="#e6f4ec" stroke="#1a7f4b" stroke-width="2.5"/>
+<text x="664" y="1155.0" font-size="22" font-weight="700" fill="#112233" text-anchor="start">MC</text>
+<rect x="730" y="1126" width="220" height="42" rx="10" fill="#ffffff" stroke="#1a7f4b" stroke-width="2.5"/>
+<text x="840.0" y="1155.0" font-size="18" font-weight="700" fill="#112233" text-anchor="middle">ATOM (atomics)</text>
+<rect x="980" y="1126" width="540" height="42" rx="10" fill="#ffffff" stroke="#1a7f4b" stroke-width="2.5"/>
+<text x="1250.0" y="1155.0" font-size="18" font-weight="700" fill="#112233" text-anchor="middle">LLC (cache, optional)</text>
+<rect x="1610" y="1115" width="350" height="64" rx="10" fill="#e6f4ec" stroke="#1a7f4b" stroke-width="2.5"/>
+<text x="1785.0" y="1155.0" font-size="22" font-weight="700" fill="#112233" text-anchor="middle">DRAM</text>
+<path d="M1540 1147 L1610 1147" fill="none" stroke="#1a7f4b" stroke-width="5" marker-end="url(#memory-end)" marker-start="url(#memory-start)"/>
+<path d="M170 1072 L170 1115" fill="none" stroke="#1a7f4b" stroke-width="5" marker-end="url(#memory-end)" marker-start="url(#memory-start)"/>
+<path d="M470 1072 L470 1115" fill="none" stroke="#1a7f4b" stroke-width="5" marker-end="url(#memory-end)" marker-start="url(#memory-start)"/>
+<path d="M1090 1072 L1090 1115" fill="none" stroke="#1a7f4b" stroke-width="5" marker-end="url(#memory-end)" marker-start="url(#memory-start)"/>
+<text x="40" y="1212" font-size="17" font-weight="400" fill="#334455" text-anchor="start">(1) VF → SU, (2) RX → SU, (3) SU → PT, (4) SU → ROP (as wide as ROP takes). A GPC with a single STC has no STG: the links go to the STC.</text>
+</svg>

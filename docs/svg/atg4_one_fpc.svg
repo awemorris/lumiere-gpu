@@ -1,0 +1,100 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1130" width="1600" height="1130" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" role="img">
+<title>ATG4: one FPC and one STC (XCKU5P)</title>
+<defs>
+<marker id="link-end" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="17" markerHeight="17" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L10 5L0 10z" fill="#1f5fbf"/></marker>
+<marker id="link-start" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="17" markerHeight="17" markerUnits="userSpaceOnUse" orient="auto"><path d="M10 0L0 5L10 10z" fill="#1f5fbf"/></marker>
+<marker id="shader-end" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="17" markerHeight="17" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L10 5L0 10z" fill="#6a4bb0"/></marker>
+<marker id="shader-start" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="17" markerHeight="17" markerUnits="userSpaceOnUse" orient="auto"><path d="M10 0L0 5L10 10z" fill="#6a4bb0"/></marker>
+<marker id="pixel-end" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="26" markerHeight="26" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L10 5L0 10z" fill="#c62828"/></marker>
+<marker id="pixel-start" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="26" markerHeight="26" markerUnits="userSpaceOnUse" orient="auto"><path d="M10 0L0 5L10 10z" fill="#c62828"/></marker>
+<marker id="memory-end" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="17" markerHeight="17" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L10 5L0 10z" fill="#1a7f4b"/></marker>
+<marker id="memory-start" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="17" markerHeight="17" markerUnits="userSpaceOnUse" orient="auto"><path d="M10 0L0 5L10 10z" fill="#1a7f4b"/></marker>
+<marker id="fixed-end" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="17" markerHeight="17" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L10 5L0 10z" fill="#b8650a"/></marker>
+<marker id="fixed-start" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="17" markerHeight="17" markerUnits="userSpaceOnUse" orient="auto"><path d="M10 0L0 5L10 10z" fill="#b8650a"/></marker>
+</defs>
+<rect width="1600" height="1130" fill="#ffffff"/>
+<text x="40" y="46" font-size="30" font-weight="700" fill="#112233" text-anchor="start">ATG4: one FPC and one STC (XCKU5P)</text>
+<rect x="40" y="72" width="1520" height="58" rx="10" fill="#e8eefb" stroke="#333344" stroke-width="2.5"/>
+<text x="800.0" y="109.0" font-size="22" font-weight="700" fill="#112233" text-anchor="middle">CP / CPU</text>
+<text x="1540" y="108" font-size="16" font-weight="400" fill="#334455" text-anchor="end">state, kicks, busy, faults: to every complex</text>
+<rect x="40" y="165" width="1520" height="335" rx="16" fill="#fdf3e1" stroke="#b8650a" stroke-width="3"/>
+<text x="58" y="195" font-size="20" font-weight="700" fill="#b8650a" text-anchor="start">FPC (Fixed Pipeline Complex)</text>
+<rect x="80" y="225" width="190" height="100" rx="10" fill="#ffffff" stroke="#333344" stroke-width="2.5"/>
+<text x="175.0" y="262.0" font-size="22" font-weight="700" fill="#112233" text-anchor="middle">VF</text>
+<text x="175.0" y="285.0" font-size="16" font-weight="400" fill="#444455" text-anchor="middle">vertex fetch</text>
+<text x="175.0" y="306.0" font-size="16" font-weight="400" fill="#444455" text-anchor="middle">primitive assembly</text>
+<rect x="420" y="225" width="240" height="100" rx="10" fill="#ffffff" stroke="#333344" stroke-width="2.5"/>
+<text x="540.0" y="272.5" font-size="22" font-weight="700" fill="#112233" text-anchor="middle">RX front</text>
+<text x="540.0" y="295.5" font-size="16" font-weight="400" fill="#444455" text-anchor="middle">clip, cull</text>
+<rect x="800" y="225" width="260" height="100" rx="10" fill="#ffffff" stroke="#333344" stroke-width="2.5"/>
+<text x="930.0" y="272.5" font-size="22" font-weight="700" fill="#112233" text-anchor="middle">RX back</text>
+<text x="930.0" y="295.5" font-size="16" font-weight="400" fill="#444455" text-anchor="middle">setup, scan, interpolation</text>
+<rect x="1260" y="225" width="250" height="100" rx="10" fill="#ffffff" stroke="#333344" stroke-width="2.5"/>
+<text x="1385.0" y="272.5" font-size="22" font-weight="700" fill="#112233" text-anchor="middle">ROP</text>
+<text x="1385.0" y="295.5" font-size="16" font-weight="400" fill="#444455" text-anchor="middle">depth, stencil, color</text>
+<rect x="420" y="385" width="240" height="90" rx="10" fill="#ffffff" stroke="#333344" stroke-width="2.5"/>
+<text x="540.0" y="427.5" font-size="22" font-weight="700" fill="#112233" text-anchor="middle">PT</text>
+<text x="540.0" y="450.5" font-size="16" font-weight="400" fill="#444455" text-anchor="middle">vertex shader outputs</text>
+<path d="M270 275 L420 275" fill="none" stroke="#b8650a" stroke-width="5" marker-end="url(#fixed-end)"/>
+<text x="343" y="262" font-size="16" font-weight="700" fill="#b8650a" text-anchor="middle">primitives</text>
+<path d="M660 275 L800 275" fill="none" stroke="#b8650a" stroke-width="5" marker-end="url(#fixed-end)"/>
+<text x="728" y="262" font-size="16" font-weight="700" fill="#b8650a" text-anchor="middle">primitives</text>
+<path d="M1060 275 L1260 275" fill="none" stroke="#b8650a" stroke-width="5" marker-end="url(#fixed-end)" marker-start="url(#fixed-start)"/>
+<text x="1160" y="240" font-size="16" font-weight="700" fill="#b8650a" text-anchor="middle">order numbers,</text>
+<text x="1160" y="262" font-size="16" font-weight="700" fill="#b8650a" text-anchor="middle">early depth tests</text>
+<path d="M540 385 L540 325" fill="none" stroke="#b8650a" stroke-width="5" marker-end="url(#fixed-end)"/>
+<text x="556" y="362" font-size="16" font-weight="700" fill="#b8650a" text-anchor="start">positions</text>
+<path d="M660 430 L880 430 L880 325" fill="none" stroke="#b8650a" stroke-width="5" marker-end="url(#fixed-end)"/>
+<text x="690" y="418" font-size="16" font-weight="700" fill="#b8650a" text-anchor="start">varyings</text>
+<text x="690" y="454" font-size="16" font-weight="400" fill="#334455" text-anchor="start">(fixed latency, 3 cycles)</text>
+<rect x="40" y="640" width="1190" height="220" rx="16" fill="#f3effb" stroke="#6a4bb0" stroke-width="3"/>
+<text x="765" y="670" font-size="20" font-weight="700" fill="#6a4bb0" text-anchor="start">STC (Shader/Texture Complex)</text>
+<rect x="80" y="695" width="640" height="130" rx="10" fill="#ffffff" stroke="#6a4bb0" stroke-width="2.5"/>
+<text x="400.0" y="757.5" font-size="22" font-weight="700" fill="#112233" text-anchor="middle">SU</text>
+<text x="400.0" y="780.5" font-size="16" font-weight="400" fill="#444455" text-anchor="middle">warps, ALUs, registers, D$, I$</text>
+<rect x="930" y="695" width="260" height="130" rx="10" fill="#ffffff" stroke="#6a4bb0" stroke-width="2.5"/>
+<text x="1060.0" y="757.5" font-size="22" font-weight="700" fill="#112233" text-anchor="middle">TU</text>
+<text x="1060.0" y="780.5" font-size="16" font-weight="400" fill="#444455" text-anchor="middle">texture cache, filter</text>
+<path d="M720 760 L930 760" fill="none" stroke="#6a4bb0" stroke-width="5" marker-end="url(#shader-end)" marker-start="url(#shader-start)"/>
+<text x="825" y="745" font-size="16" font-weight="700" fill="#6a4bb0" text-anchor="middle">direct</text>
+<path d="M130 325 L130 695" fill="none" stroke="#1f5fbf" stroke-width="5" marker-end="url(#link-end)"/>
+<text x="144" y="560" font-size="17" font-weight="700" fill="#1f5fbf" text-anchor="start">(1) VF → SU</text>
+<text x="144" y="582" font-size="16" font-weight="400" fill="#334455" text-anchor="start">vertex inputs</text>
+<path d="M960 325 L960 600 L400 600 L400 695" fill="none" stroke="#1f5fbf" stroke-width="5" marker-end="url(#link-end)"/>
+<text x="974" y="560" font-size="17" font-weight="700" fill="#1f5fbf" text-anchor="start">(2) RX → SU</text>
+<text x="974" y="582" font-size="16" font-weight="400" fill="#334455" text-anchor="start">fragment inputs</text>
+<path d="M500 695 L500 475" fill="none" stroke="#1f5fbf" stroke-width="5" marker-end="url(#link-end)"/>
+<text x="514" y="560" font-size="17" font-weight="700" fill="#1f5fbf" text-anchor="start">(3) SU → PT</text>
+<text x="514" y="582" font-size="16" font-weight="400" fill="#334455" text-anchor="start">vertex outputs (write only)</text>
+<path d="M700 695 L700 622 L1385 622 L1385 325" fill="none" stroke="#c62828" stroke-width="8" marker-end="url(#pixel-end)"/>
+<text x="1370" y="560" font-size="17" font-weight="700" fill="#c62828" text-anchor="end">(4) SU → ROP</text>
+<text x="1370" y="582" font-size="16" font-weight="400" fill="#334455" text-anchor="end">color, depth, coverage (widest)</text>
+<text x="1250" y="690" font-size="16" font-weight="700" fill="#334455" text-anchor="start">Links (1) to (4) are independent.</text>
+<text x="1250" y="714" font-size="16" font-weight="400" fill="#334455" text-anchor="start">Each is registered at the</text>
+<text x="1250" y="736" font-size="16" font-weight="400" fill="#334455" text-anchor="start">boundary of each complex.</text>
+<rect x="40" y="930" width="1520" height="58" rx="10" fill="#e6f4ec" stroke="#1a7f4b" stroke-width="2.5"/>
+<text x="800.0" y="967.0" font-size="22" font-weight="700" fill="#112233" text-anchor="middle">Memory NoC (a ring on the XCKU5P)</text>
+<path d="M1530 500 L1530 930" fill="none" stroke="#1a7f4b" stroke-width="5" marker-end="url(#memory-end)" marker-start="url(#memory-start)"/>
+<text x="1514" y="880" font-size="16" font-weight="700" fill="#1a7f4b" text-anchor="end">one port of the FPC</text>
+<text x="1514" y="902" font-size="16" font-weight="400" fill="#334455" text-anchor="end">(VF and ROP, arbitrated)</text>
+<path d="M400 860 L400 930" fill="none" stroke="#1a7f4b" stroke-width="5" marker-end="url(#memory-end)" marker-start="url(#memory-start)"/>
+<text x="416" y="901" font-size="16" font-weight="700" fill="#1a7f4b" text-anchor="start">memory of SU and TU</text>
+<rect x="40" y="1030" width="220" height="70" rx="10" fill="#ffffff" stroke="#333344" stroke-width="2.5"/>
+<text x="150.0" y="1062.5" font-size="22" font-weight="700" fill="#112233" text-anchor="middle">BLT</text>
+<text x="150.0" y="1085.5" font-size="16" font-weight="400" fill="#444455" text-anchor="middle">copy, fill</text>
+<rect x="300" y="1030" width="220" height="70" rx="10" fill="#ffffff" stroke="#333344" stroke-width="2.5"/>
+<text x="410.0" y="1062.5" font-size="22" font-weight="700" fill="#112233" text-anchor="middle">DC</text>
+<text x="410.0" y="1085.5" font-size="16" font-weight="400" fill="#444455" text-anchor="middle">display</text>
+<rect x="560" y="1030" width="660" height="70" rx="10" fill="#e6f4ec" stroke="#1a7f4b" stroke-width="2.5"/>
+<text x="584" y="1073.0" font-size="22" font-weight="700" fill="#112233" text-anchor="start">MC</text>
+<rect x="650" y="1041" width="220" height="48" rx="10" fill="#ffffff" stroke="#1a7f4b" stroke-width="2.5"/>
+<text x="760.0" y="1073.0" font-size="18" font-weight="700" fill="#112233" text-anchor="middle">ATOM (atomics)</text>
+<rect x="900" y="1041" width="300" height="48" rx="10" fill="#ffffff" stroke="#1a7f4b" stroke-width="2.5"/>
+<text x="1050.0" y="1073.0" font-size="18" font-weight="700" fill="#112233" text-anchor="middle">LLC (cache, optional)</text>
+<rect x="1290" y="1030" width="270" height="70" rx="10" fill="#e6f4ec" stroke="#1a7f4b" stroke-width="2.5"/>
+<text x="1425.0" y="1073.0" font-size="22" font-weight="700" fill="#112233" text-anchor="middle">DRAM</text>
+<path d="M1220 1065 L1290 1065" fill="none" stroke="#1a7f4b" stroke-width="5" marker-end="url(#memory-end)" marker-start="url(#memory-start)"/>
+<path d="M150 988 L150 1030" fill="none" stroke="#1a7f4b" stroke-width="5" marker-end="url(#memory-end)" marker-start="url(#memory-start)"/>
+<path d="M410 988 L410 1030" fill="none" stroke="#1a7f4b" stroke-width="5" marker-end="url(#memory-end)" marker-start="url(#memory-start)"/>
+<path d="M890 988 L890 1030" fill="none" stroke="#1a7f4b" stroke-width="5" marker-end="url(#memory-end)" marker-start="url(#memory-start)"/>
+</svg>
