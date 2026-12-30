@@ -592,6 +592,7 @@ The L2 is one bank and takes one request per cycle. A second bank may be added t
 | Depth and stencil cache in `ROP` (`atg_rop_dcache`) | in the RTL (`atg4-ultrascale+`) |
 | Directory `rtl/gpu/atg4-ultrascale+/` | in the RTL |
 | `PT` in the FPC (`atg_fpc`) | in the RTL (`atg4-ultrascale+`) |
+| Vertex cache in `VF` (`atg_vf_vc`) | partly in the RTL: the module is there, but no result is stored in it and its hits are not used, so every vertex of a warp runs the shader |
 | Separate memory ports of `VF` and `ROP` in Types A and B (§2.4) | in the RTL (`FPC_PORT == 0` in `atg_top`; `atg_fpc_port` joins them otherwise) |
 | Top Level Fabric as a module of its own, `MC` as a node (`atg_top_fabric`, §4.1) | partly in the RTL: `atg_top_fabric` holds the switch (`atg_mc_ring`, `atg_mc_tree`, `atg_mc_noc`). Not yet: `MC` as a node like the others, and `DC` without a path of its own to the root |
 | `atg_rx_front` and `atg_rx_back` | in the RTL (`atg4-ultrascale+`) |
