@@ -120,23 +120,31 @@ module atg_mc_tlb #(
 	reg [WAY_W-1:0]   tlb_repl  [0:SETS-1];
 
 	/* Combinational L1 TLB lookup for incoming virtual request */
-	reg               l1_hit;
+	wire [WAYS-1:0]         l1_way_hit;
+	wire [WAYS*PPN_W-1:0]   l1_way_ppn;
+	wire [WAYS*6-1:0]       l1_way_flags;
+	wire [WAYS-1:0]         l1_way_coh;
+	genvar gw;
+	generate
+	for (gw = 0; gw < WAYS; gw = gw + 1) begin : g_l1_lk
+		assign l1_way_hit[gw] = tlb_v[a_set][gw] && (tlb_sess[a_set][gw] == a_session) && (tlb_vpn[a_set][gw] == a_vpn);
+		assign l1_way_ppn[gw*PPN_W +: PPN_W] = l1_way_hit[gw] ? tlb_ppn[a_set][gw] : {PPN_W{1'b0}};
+		assign l1_way_flags[gw*6 +: 6] = l1_way_hit[gw] ? tlb_flags[a_set][gw] : 6'd0;
+		assign l1_way_coh[gw] = l1_way_hit[gw] ? tlb_coh[a_set][gw] : 1'b0;
+	end
+	endgenerate
+
+	wire              l1_hit = |l1_way_hit;
 	reg [PPN_W-1:0]   l1_ppn;
 	reg [5:0]         l1_flags;
-	reg               l1_coh;
+	wire              l1_coh = |l1_way_coh;
 	integer lw;
 	always @(*) begin
-		l1_hit   = 1'b0;
 		l1_ppn   = {PPN_W{1'b0}};
 		l1_flags = 6'd0;
-		l1_coh   = 1'b0;
 		for (lw = 0; lw < WAYS; lw = lw + 1) begin
-			if (tlb_v[a_set][lw] && (tlb_sess[a_set][lw] == a_session) && (tlb_vpn[a_set][lw] == a_vpn)) begin
-				l1_hit   = 1'b1;
-				l1_ppn   = tlb_ppn[a_set][lw];
-				l1_flags = tlb_flags[a_set][lw];
-				l1_coh   = tlb_coh[a_set][lw];
-			end
+			l1_ppn   = l1_ppn | l1_way_ppn[lw*PPN_W +: PPN_W];
+			l1_flags = l1_flags | l1_way_flags[lw*6 +: 6];
 		end
 	end
 
@@ -155,57 +163,41 @@ module atg_mc_tlb #(
 	reg                  mq_stale  [0:MQ_DEPTH-1];
 	reg                  mq_pviol  [0:MQ_DEPTH-1];
 
-	/* Check if incoming request shares {client, session, vpn} with any active MQ entry */
-	reg a_same_page_in_mq;
-	reg mq_has_free;
+	/* Per-entry status & key match vectors (avoids unpacked array @* warnings) */
+	wire [MQ_DEPTH-1:0] mq_free_vec, mq_same_vec, mq_ready_vec, mq_wait_vec, mq_asked_vec, mq_active_vec;
+	genvar gm;
+	generate
+	for (gm = 0; gm < MQ_DEPTH; gm = gm + 1) begin : g_mq_vec
+		assign mq_active_vec[gm] = (mq_st[gm] != MQ_EMPTY);
+		assign mq_free_vec[gm]   = (mq_st[gm] == MQ_EMPTY);
+		assign mq_ready_vec[gm]  = (mq_st[gm] == MQ_READY);
+		assign mq_wait_vec[gm]   = (mq_st[gm] == MQ_WAIT);
+		assign mq_asked_vec[gm]  = (mq_st[gm] == MQ_ASKED);
+		assign mq_same_vec[gm]   = mq_active_vec[gm] &&
+			(mq_head[gm][12 +: 8] == a_client) &&
+			(mq_head[gm][EXTHW +: 4] == a_session) &&
+			(mq_head[gm][20 + RW + PG_OFF_BITS +: VPN_W] == a_vpn);
+	end
+	endgenerate
+
+	wire a_same_page_in_mq = |mq_same_vec;
+	wire mq_has_free = |mq_free_vec;
+	wire mq_ready_v = |mq_ready_vec;
+	wire mq_wait_v = |mq_wait_vec;
+	wire mmu_in_flight = |mq_asked_vec;
+
 	reg [$clog2(MQ_DEPTH)-1:0] mq_free_idx;
+	reg [$clog2(MQ_DEPTH)-1:0] mq_ready_idx;
+	reg [$clog2(MQ_DEPTH)-1:0] mq_wait_idx;
 	integer mi;
 	always @(*) begin
-		a_same_page_in_mq = 1'b0;
-		mq_has_free = 1'b0;
-		mq_free_idx = {$clog2(MQ_DEPTH){1'b0}};
-		for (mi = MQ_DEPTH - 1; mi >= 0; mi = mi - 1) begin
-			if (mq_st[mi] == MQ_EMPTY) begin
-				mq_has_free = 1'b1;
-				mq_free_idx = mi[$clog2(MQ_DEPTH)-1:0];
-			end else begin
-				if ((mq_head[mi][12 +: 8] == a_client) &&
-				    (mq_head[mi][EXTHW +: 4] == a_session) &&
-				    (mq_head[mi][20 + RW + PG_OFF_BITS +: VPN_W] == a_vpn))
-					a_same_page_in_mq = 1'b1;
-			end
-		end
-	end
-
-	/* Select oldest MQ_READY entry to drain to grant */
-	reg mq_ready_v;
-	reg [$clog2(MQ_DEPTH)-1:0] mq_ready_idx;
-	always @(*) begin
-		mq_ready_v   = 1'b0;
+		mq_free_idx  = {$clog2(MQ_DEPTH){1'b0}};
 		mq_ready_idx = {$clog2(MQ_DEPTH){1'b0}};
+		mq_wait_idx  = {$clog2(MQ_DEPTH){1'b0}};
 		for (mi = MQ_DEPTH - 1; mi >= 0; mi = mi - 1) begin
-			if (mq_st[mi] == MQ_READY) begin
-				mq_ready_v   = 1'b1;
-				mq_ready_idx = mi[$clog2(MQ_DEPTH)-1:0];
-			end
-		end
-	end
-
-	/* Select oldest MQ_WAIT entry to send to MMU */
-	reg mq_wait_v;
-	reg [$clog2(MQ_DEPTH)-1:0] mq_wait_idx;
-	reg mmu_in_flight;
-	always @(*) begin
-		mq_wait_v     = 1'b0;
-		mq_wait_idx   = {$clog2(MQ_DEPTH){1'b0}};
-		mmu_in_flight = 1'b0;
-		for (mi = MQ_DEPTH - 1; mi >= 0; mi = mi - 1) begin
-			if (mq_st[mi] == MQ_ASKED)
-				mmu_in_flight = 1'b1;
-			if (mq_st[mi] == MQ_WAIT) begin
-				mq_wait_v   = 1'b1;
-				mq_wait_idx = mi[$clog2(MQ_DEPTH)-1:0];
-			end
+			if (mq_free_vec[mi])  mq_free_idx  = mi[$clog2(MQ_DEPTH)-1:0];
+			if (mq_ready_vec[mi]) mq_ready_idx = mi[$clog2(MQ_DEPTH)-1:0];
+			if (mq_wait_vec[mi])  mq_wait_idx  = mi[$clog2(MQ_DEPTH)-1:0];
 		end
 	end
 
@@ -387,13 +379,7 @@ module atg_mc_tlb #(
 		end
 	end
 
-	reg mq_empty_all;
-	always @(*) begin
-		mq_empty_all = 1'b1;
-		for (mi = 0; mi < MQ_DEPTH; mi = mi + 1)
-			if (mq_st[mi] != MQ_EMPTY)
-				mq_empty_all = 1'b0;
-	end
+	wire mq_empty_all = ~(|mq_active_vec);
 	assign tlb_idle = mq_empty_all && !mmu_req_valid;
 
 	wire unused_ok = &{1'b0, mq_head[0], mq_data[0]};

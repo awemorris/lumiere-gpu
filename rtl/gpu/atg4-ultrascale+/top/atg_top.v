@@ -677,7 +677,8 @@ module atg_top #(
 	localparam C_TU = C_VF + (HAS_VF != 0 ? 1 : 0);
 	localparam C_ROP = C_TU + (HAS_TU != 0 ? 1 : 0);
 	localparam C_ATOM = C_ROP + (HAS_ROP != 0 ? 1 : 0);
-	localparam C_EXT = C_ATOM + HAS_ATOM;
+	localparam C_MMU = C_ATOM + HAS_ATOM;
+	localparam C_EXT = C_MMU + (HAS_HW_WALKER != 0 ? 1 : 0);
 	localparam C_DC = C_EXT;	/* the DC takes the outside client's place (HAS_DISP) */
 	localparam [7:0] C_DC8 = C_DC;
 	localparam HAS_EXT = EXT_CLIENT != 0 || HAS_DISP != 0;
@@ -1061,7 +1062,8 @@ module atg_top #(
 	wire prot_sw_inv;
 	wire cp_req_chk, cpu_req_chk, cpu_req_tbl;
 	wire cp_req_nocache, cp_req_prot;
-	wire cpu_req_nocache, cpu_req_prot, cpu_wdt_hold_fw, cpu_fw_prot_zero_done;
+	wire cpu_req_nocache, cpu_req_prot, cpu_req_virt, cpu_wdt_hold_fw, cpu_fw_prot_zero_done;
+	wire [3:0] cpu_req_session;
 	wire disp_prot_chk_valid, disp_prot_chk_ready, disp_prot_chk_hit;
 	wire [MC_ADDR_W-1:0] disp_prot_chk_pa;
 	wire sess_abort;
@@ -1091,7 +1093,7 @@ module atg_top #(
 	wire [NCLIENT*2-1:0] c_req_exec_type;
 	wire [NCLIENT-1:0] c_req_nocache;
 	wire [NCLIENT-1:0] c_req_prot;
-	wire [NCLIENT-1:0] c_req_virt = {NCLIENT{1'b0}};
+	wire [NCLIENT-1:0] c_req_virt;
 	wire [NCLIENT-1:0] rsp_valid;
 	wire [NCLIENT-1:0] rsp_write_v;
 	wire [NCLIENT*8-1:0] rsp_tag_v;
@@ -1139,6 +1141,16 @@ module atg_top #(
 	wire mmu_walk_req_valid, mmu_walk_req_ready, mmu_walk_rsp_valid, mmu_walk_rsp_error;
 	wire [PA_BITS-1:0] mmu_walk_req_addr;
 	wire [63:0] mmu_walk_rsp_data;
+	wire tlb_mmu_req_valid, tlb_mmu_req_ready, tlb_mmu_req_perm_viol;
+	wire [3:0] tlb_mmu_req_session;
+	wire [VA_BITS-1:0] tlb_mmu_req_va;
+	wire [1:0] tlb_mmu_req_type;
+	wire [7:0] tlb_mmu_req_client;
+	wire tlb_mmu_rsp_valid, tlb_mmu_rsp_coherent, tlb_mmu_rsp_fault;
+	wire [PA_BITS-13:0] tlb_mmu_rsp_ppn;
+	wire [5:0] tlb_mmu_rsp_flags;
+	wire tlb_flush_valid, tlb_flush_all, tlb_flush_done;
+	wire [3:0] tlb_flush_session;
 	wire any_brg_inflight;
 	wire effective_mc_unit_idle = mc_unit_idle && !any_brg_inflight;
 	reg effective_mc_unit_idle_r;
@@ -1382,6 +1394,7 @@ module atg_top #(
 		.req_slot(cp_req_slot),
 		.req_nocache(cp_req_nocache),
 		.req_prot(cp_req_prot),
+		.req_virt(),
 		.rsp_valid(rsp_valid[0]),
 		.rsp_write(rsp_write_v[0]),
 		.rsp_tag(rsp_tag_v[0*8 +: 8]),
@@ -1440,6 +1453,8 @@ module atg_top #(
 		.cpu_req_slot(cpu_req_slot),
 		.cpu_req_nocache(cpu_req_nocache),
 		.cpu_req_prot(cpu_req_prot),
+		.cpu_req_virt(cpu_req_virt),
+		.cpu_req_session(cpu_req_session),
 		.cpu_rsp_valid(rsp_valid[C_CPU]),
 		.cpu_rsp_write(rsp_write_v[C_CPU]),
 		.cpu_rsp_tag(rsp_tag_v[C_CPU*8 +: 8]),
@@ -1775,7 +1790,10 @@ module atg_top #(
 		.L2_WAYS(L2_WAYS),
 		.L2_SET_W(L2_SET_W),
 		.USE_FLUSH_REP(1),
-		.HAS_MMU_WALK(HAS_HW_WALKER != 0 ? 1 : 0),
+		.HAS_MMU_WALK(0),
+		.HAS_MMU_L1(HAS_HW_WALKER != 0 ? 1 : 0),
+		.MMU_VA_BITS(VA_BITS),
+		.MMU_PA_BITS(PA_BITS),
 		.USE_NOC_FABRIC(SU_NOC_ACTIVE ? 1 : 0),
 		.SU_BASE(C_SU - FPC_PORT),
 		.ATOM_IN_MC(USE_STC ? 1 : 0),
@@ -1838,28 +1856,28 @@ module atg_top #(
 		.prot_gw_valid(prot_gw_valid),
 		.prot_gw_idx(prot_gw_idx),
 		.prot_gw_data(prot_gw_data),
-		.mmu_walk_req_valid(mmu_walk_req_valid),
-		.mmu_walk_req_ready(mmu_walk_req_ready),
-		.mmu_walk_req_addr(mmu_walk_req_addr),
-		.mmu_walk_rsp_valid(mmu_walk_rsp_valid),
-		.mmu_walk_rsp_data(mmu_walk_rsp_data),
-		.mmu_walk_rsp_error(mmu_walk_rsp_error),
-		.tlb_mmu_req_valid(),
-		.tlb_mmu_req_session(),
-		.tlb_mmu_req_va(),
-		.tlb_mmu_req_type(),
-		.tlb_mmu_req_client(),
-		.tlb_mmu_req_perm_viol(),
-		.tlb_mmu_req_ready(1'b0),
-		.tlb_mmu_rsp_valid(1'b0),
-		.tlb_mmu_rsp_ppn(28'd0),
-		.tlb_mmu_rsp_flags(6'd0),
-		.tlb_mmu_rsp_coherent(1'b0),
-		.tlb_mmu_rsp_fault(1'b0),
-		.tlb_flush_valid(1'b0),
-		.tlb_flush_all(1'b0),
-		.tlb_flush_session(4'd0),
-		.tlb_flush_done(),
+		.mmu_walk_req_valid(1'b0),
+		.mmu_walk_req_ready(),
+		.mmu_walk_req_addr({MC_ADDR_W{1'b0}}),
+		.mmu_walk_rsp_valid(),
+		.mmu_walk_rsp_data(),
+		.mmu_walk_rsp_error(),
+		.tlb_mmu_req_valid(tlb_mmu_req_valid),
+		.tlb_mmu_req_session(tlb_mmu_req_session),
+		.tlb_mmu_req_va(tlb_mmu_req_va),
+		.tlb_mmu_req_type(tlb_mmu_req_type),
+		.tlb_mmu_req_client(tlb_mmu_req_client),
+		.tlb_mmu_req_perm_viol(tlb_mmu_req_perm_viol),
+		.tlb_mmu_req_ready(tlb_mmu_req_ready),
+		.tlb_mmu_rsp_valid(tlb_mmu_rsp_valid),
+		.tlb_mmu_rsp_ppn(tlb_mmu_rsp_ppn),
+		.tlb_mmu_rsp_flags(tlb_mmu_rsp_flags),
+		.tlb_mmu_rsp_coherent(tlb_mmu_rsp_coherent),
+		.tlb_mmu_rsp_fault(tlb_mmu_rsp_fault),
+		.tlb_flush_valid(tlb_flush_valid),
+		.tlb_flush_all(tlb_flush_all),
+		.tlb_flush_session(tlb_flush_session),
+		.tlb_flush_done(tlb_flush_done),
 		.m_awid(m_awid),
 		.m_awaddr(mc_awaddr),
 		.m_awlen(m_awlen),
@@ -1923,6 +1941,7 @@ module atg_top #(
 			assign c_req_exec_type[pc*2 +: 2] = c_req_write[pc] ? 2'b01 : 2'b00;
 			assign c_req_nocache[pc] = cp_req_nocache;
 			assign c_req_prot[pc] = PMEM && cp_req_prot;
+			assign c_req_virt[pc] = 1'b0;
 			assign u_req_chk[pc] = 1'b0;
 			assign u_req_tbl[pc] = 1'b0;
 			assign u_req_slot[pc*6 +: 6] = 6'd0;
@@ -1930,10 +1949,23 @@ module atg_top #(
 			assign c_req_chk[pc] = PROT && cpu_req_chk;
 			assign c_req_tbl[pc] = (PROT || PMEM) && cpu_req_tbl;
 			assign c_req_slot[pc*6 +: 6] = PROT ? cpu_req_slot : 6'd0;
-			assign c_req_session[pc*4 +: 4] = 4'd0;
+			assign c_req_session[pc*4 +: 4] = cpu_req_session;
 			assign c_req_exec_type[pc*2 +: 2] = c_req_write[pc] ? 2'b01 : 2'b00;
 			assign c_req_nocache[pc] = cpu_req_nocache;
 			assign c_req_prot[pc] = PMEM && cpu_req_prot;
+			assign c_req_virt[pc] = cpu_req_virt;
+			assign u_req_chk[pc] = 1'b0;
+			assign u_req_tbl[pc] = 1'b0;
+			assign u_req_slot[pc*6 +: 6] = 6'd0;
+		end else if (HAS_HW_WALKER != 0 && pc == C_MMU) begin : g_mmu_port
+			assign c_req_chk[pc] = 1'b0;
+			assign c_req_tbl[pc] = 1'b0;
+			assign c_req_slot[pc*6 +: 6] = 6'd0;
+			assign c_req_session[pc*4 +: 4] = 4'd0;
+			assign c_req_exec_type[pc*2 +: 2] = 2'b00;
+			assign c_req_nocache[pc] = 1'b0;
+			assign c_req_prot[pc] = 1'b0;
+			assign c_req_virt[pc] = 1'b0;
 			assign u_req_chk[pc] = 1'b0;
 			assign u_req_tbl[pc] = 1'b0;
 			assign u_req_slot[pc*6 +: 6] = 6'd0;
@@ -1945,6 +1977,7 @@ module atg_top #(
 			assign c_req_exec_type[pc*2 +: 2] = 2'b00;
 			assign c_req_nocache[pc] = HAS_DISP != 0 ? 1'b1 : 1'b0;
 			assign c_req_prot[pc] = 1'b0;
+			assign c_req_virt[pc] = 1'b0;
 			assign u_req_chk[pc] = 1'b0;
 			assign u_req_tbl[pc] = 1'b0;
 			assign u_req_slot[pc*6 +: 6] = 6'd0;
@@ -4018,22 +4051,8 @@ module atg_top #(
 	end
 	endgenerate
 
-	/* Hardware MMU + per-unit atg_mmu_bridge (HAS_HW_WALKER=1) or flat bypass */
+	/* Hardware MMU node on atg_top_fabric (HAS_HW_WALKER=1) or flat bypass */
 	assign active_mmu_session = (PROT && prot_unit != 6'd0) ? prot_unit_tag[3:0] : cp_active_session;
-	wire [MMU_NCLIENTS-1:0] mmu_req_valid;
-	wire [MMU_NCLIENTS*4-1:0] mmu_req_session;
-	wire [MMU_NCLIENTS*VA_BITS-1:0] mmu_req_va;
-	wire [MMU_NCLIENTS*2-1:0] mmu_req_type;
-	wire [MMU_NCLIENTS-1:0] mmu_ack;
-	wire [MMU_NCLIENTS*PA_BITS-1:0] mmu_pa;
-	wire [MMU_NCLIENTS*7-1:0] mmu_flags;
-	wire [MMU_NCLIENTS-1:0] mmu_fault;
-	wire [MMU_NCLIENTS*8-1:0] mmu_brg_inflight;
-	wire [MMU_NCLIENTS-1:0] mmu_brg_busy;
-	wire [MMU_NCLIENTS-1:0] mmu_perm_fv;
-	wire [MMU_NCLIENTS*4-1:0] mmu_perm_fs;
-	wire [MMU_NCLIENTS*VA_BITS-1:0] mmu_perm_fa;
-	wire [MMU_NCLIENTS-1:0] mmu_perm_fw;
 	wire [MMU_NCLIENTS*8-1:0] mmu_client_mc_map;
 
 	genvar gi;
@@ -4052,107 +4071,35 @@ module atg_top #(
 		                        (HAS_ATOM != 0 && gi == C_ATOM) ? MMU_ATOM :
 		                        (gi >= C_SU) ? (MMU_SU + (gi - C_SU)) : 0;
 		localparam GI_EXEC = (gi >= C_SU) && !SU_NOC_ACTIVE && (((gi - C_SU) & 1) != 0);
-		localparam GI_IS_ATOM = (HAS_ATOM != 0 && gi == C_ATOM) ? 1 : 0;
 
 		if ((gi < C_SU) || !SU_NOC_ACTIVE) begin : g_exec_static
 			assign u_req_exec[gi] = GI_EXEC ? 1'b1 : 1'b0;
 		end
 
 		if (IS_UNIT_CLIENT) begin : g_u
-			if (HAS_HW_WALKER != 0) begin : g_brg
-				wire [7:0] brg_if_cnt;
-				assign mmu_brg_inflight[GI_MMU_IDX*8 +: 8] = brg_if_cnt;
-				assign mmu_brg_busy[GI_MMU_IDX] = (|brg_if_cnt) || u_req_valid[gi];
-				assign mmu_client_mc_map[GI_MMU_IDX*8 +: 8] = gi[7:0];
-				atg_mmu_bridge #(
-					.UNIT_ADDR_W(UNIT_ADDR_W),
-					.MC_ADDR_W(MC_ADDR_W),
-					.VA_BITS(VA_BITS),
-					.PA_BITS(PA_BITS),
-					.LINE_BYTES(LINE_BYTES),
-					.LINE_SHIFT(LINE_SHIFT),
-					.CHECK_PERM(1),
-					.HAS_PMEM(PMEM),
-					.IS_ATOM(GI_IS_ATOM)
-				) u_brg (
-					.clk(clk),
-					.rst_n(core_rst_n),
-					.u_req_valid(u_req_valid[gi]),
-					.u_req_ready(u_req_ready[gi]),
-					.u_req_write(u_req_write[gi]),
-					.u_req_exec(u_req_exec[gi]),
-					.u_req_line(u_req_line[gi*UNIT_LA_W +: UNIT_LA_W]),
-					.u_req_be(u_req_be[gi*LINE_BYTES +: LINE_BYTES]),
-					.u_req_wdata(u_req_wdata[gi*LINE_BITS +: LINE_BITS]),
-					.u_req_tag(u_req_tag[gi*8 +: 8]),
-					.u_req_session(active_mmu_session),
-					.u_req_chk(u_req_chk[gi]),
-					.u_req_tbl(u_req_tbl[gi]),
-					.u_req_slot(u_req_slot[gi*6 +: 6]),
-					.u_rsp_valid(u_rsp_valid[gi]),
-					.u_rsp_write(u_rsp_write[gi]),
-					.u_rsp_tag(u_rsp_tag[gi*8 +: 8]),
-					.u_rsp_rdata(u_rsp_rdata[gi*LINE_BITS +: LINE_BITS]),
-					.u_rsp_error(u_rsp_error[gi]),
-					.u_rsp_nocache(u_rsp_nocache[gi]),
-					.mmu_req_valid(mmu_req_valid[GI_MMU_IDX]),
-					.mmu_req_session(mmu_req_session[GI_MMU_IDX*4 +: 4]),
-					.mmu_req_va(mmu_req_va[GI_MMU_IDX*VA_BITS +: VA_BITS]),
-					.mmu_req_type(mmu_req_type[GI_MMU_IDX*2 +: 2]),
-					.mmu_ack(mmu_ack[GI_MMU_IDX]),
-					.mmu_pa(mmu_pa[GI_MMU_IDX*PA_BITS +: PA_BITS]),
-					.mmu_flags(mmu_flags[GI_MMU_IDX*7 +: 7]),
-					.mmu_fault(mmu_fault[GI_MMU_IDX]),
-					.sess_protected(mmu_sess_protected),
-					.m_req_valid(c_req_valid[gi]),
-					.m_req_ready(c_req_ready[gi]),
-					.m_req_write(c_req_write[gi]),
-					.m_req_line(c_req_line[gi*LA_W +: LA_W]),
-					.m_req_be(c_req_be[gi*LINE_BYTES +: LINE_BYTES]),
-					.m_req_wdata(c_req_wdata[gi*LINE_BITS +: LINE_BITS]),
-					.m_req_tag(c_req_tag[gi*8 +: 8]),
-					.m_req_chk(c_req_chk[gi]),
-					.m_req_tbl(c_req_tbl[gi]),
-					.m_req_slot(c_req_slot[gi*6 +: 6]),
-					.m_req_session(c_req_session[gi*4 +: 4]),
-					.m_req_exec_type(c_req_exec_type[gi*2 +: 2]),
-					.m_req_nocache(c_req_nocache[gi]),
-					.m_req_prot(c_req_prot[gi]),
-					.m_rsp_valid(rsp_valid[gi]),
-					.m_rsp_write(rsp_write_v[gi]),
-					.m_rsp_tag(rsp_tag_v[gi*8 +: 8]),
-					.m_rsp_rdata(rsp_rdata_v[gi*LINE_BITS +: LINE_BITS]),
-					.m_rsp_error(rsp_error_v[gi]),
-					.m_rsp_nocache(rsp_nocache[gi]),
-					.perm_fault_valid(mmu_perm_fv[GI_MMU_IDX]),
-					.perm_fault_session(mmu_perm_fs[GI_MMU_IDX*4 +: 4]),
-					.perm_fault_addr(mmu_perm_fa[GI_MMU_IDX*VA_BITS +: VA_BITS]),
-					.perm_fault_write(mmu_perm_fw[GI_MMU_IDX]),
-					.inflight_cnt(brg_if_cnt)
-				);
-			end else begin : g_bypass
-				wire [63:0] u_line64 = {{(64-UNIT_LA_W){1'b0}}, u_req_line[gi*UNIT_LA_W +: UNIT_LA_W]};
-				assign c_req_valid[gi] = u_req_valid[gi];
-				assign u_req_ready[gi] = c_req_ready[gi];
-				assign c_req_write[gi] = u_req_write[gi];
-				assign c_req_line[gi*LA_W +: LA_W] = u_line64[LA_W-1:0];
-				assign c_req_be[gi*LINE_BYTES +: LINE_BYTES] = u_req_be[gi*LINE_BYTES +: LINE_BYTES];
-				assign c_req_wdata[gi*LINE_BITS +: LINE_BITS] = u_req_wdata[gi*LINE_BITS +: LINE_BITS];
-				assign c_req_tag[gi*8 +: 8] = u_req_tag[gi*8 +: 8];
-				assign c_req_chk[gi] = u_req_chk[gi];
-				assign c_req_tbl[gi] = u_req_tbl[gi];
-				assign c_req_slot[gi*6 +: 6] = u_req_slot[gi*6 +: 6];
-				assign c_req_session[gi*4 +: 4] = active_mmu_session;
-				assign c_req_exec_type[gi*2 +: 2] = u_req_exec[gi] ? 2'b10 : (u_req_write[gi] ? 2'b01 : 2'b00);
-				assign c_req_nocache[gi] = 1'b0;
-				assign c_req_prot[gi] = 1'b0;
-				assign u_rsp_valid[gi] = rsp_valid[gi];
-				assign u_rsp_write[gi] = rsp_write_v[gi];
-				assign u_rsp_tag[gi*8 +: 8] = rsp_tag_v[gi*8 +: 8];
-				assign u_rsp_rdata[gi*LINE_BITS +: LINE_BITS] = rsp_rdata_v[gi*LINE_BITS +: LINE_BITS];
-				assign u_rsp_error[gi] = rsp_error_v[gi];
-				assign u_rsp_nocache[gi] = rsp_nocache[gi];
-			end
+			wire [63:0] u_line64 = {{(64-UNIT_LA_W){1'b0}}, u_req_line[gi*UNIT_LA_W +: UNIT_LA_W]};
+			assign mmu_client_mc_map[GI_MMU_IDX*8 +: 8] = gi[7:0];
+			assign c_req_valid[gi] = u_req_valid[gi];
+			assign u_req_ready[gi] = c_req_ready[gi];
+			assign c_req_write[gi] = u_req_write[gi];
+			assign c_req_line[gi*LA_W +: LA_W] = u_line64[LA_W-1:0];
+			assign c_req_be[gi*LINE_BYTES +: LINE_BYTES] = u_req_be[gi*LINE_BYTES +: LINE_BYTES];
+			assign c_req_wdata[gi*LINE_BITS +: LINE_BITS] = u_req_wdata[gi*LINE_BITS +: LINE_BITS];
+			assign c_req_tag[gi*8 +: 8] = u_req_tag[gi*8 +: 8];
+			assign c_req_chk[gi] = u_req_chk[gi];
+			assign c_req_tbl[gi] = u_req_tbl[gi];
+			assign c_req_slot[gi*6 +: 6] = u_req_slot[gi*6 +: 6];
+			assign c_req_session[gi*4 +: 4] = active_mmu_session;
+			assign c_req_exec_type[gi*2 +: 2] = u_req_exec[gi] ? 2'b10 : (u_req_write[gi] ? 2'b01 : 2'b00);
+			assign c_req_nocache[gi] = 1'b0;
+			assign c_req_prot[gi] = 1'b0;
+			assign c_req_virt[gi] = (HAS_HW_WALKER != 0) ? 1'b1 : 1'b0;
+			assign u_rsp_valid[gi] = rsp_valid[gi];
+			assign u_rsp_write[gi] = rsp_write_v[gi];
+			assign u_rsp_tag[gi*8 +: 8] = rsp_tag_v[gi*8 +: 8];
+			assign u_rsp_rdata[gi*LINE_BITS +: LINE_BITS] = rsp_rdata_v[gi*LINE_BITS +: LINE_BITS];
+			assign u_rsp_error[gi] = rsp_error_v[gi];
+			assign u_rsp_nocache[gi] = rsp_nocache[gi];
 		end else begin : g_phys_unused
 			assign u_req_ready[gi] = 1'b0;
 			assign u_rsp_valid[gi] = 1'b0;
@@ -4183,6 +4130,7 @@ module atg_top #(
 				assign c_req_exec_type[1*2 +: 2] = 2'd0;
 				assign c_req_nocache[1] = 1'b0;
 				assign c_req_prot[1] = 1'b0;
+				assign c_req_virt[1] = 1'b0;
 				wire unused_no_blt = &{1'b0, u_req_line[1*UNIT_LA_W +: UNIT_LA_W],
 					u_req_chk[1], u_req_tbl[1], u_req_slot[1*6 +: 6], u_req_exec[1]};
 			end
@@ -4199,20 +4147,10 @@ module atg_top #(
 		wire [VA_BITS-1:0] mmu_f_addr;
 
 		if (MMU_NCLIENTS_RAW == 0) begin : g_mmu_empty_client
-			assign mmu_req_valid = 1'b0;
-			assign mmu_req_session = 4'd0;
-			assign mmu_req_va = {VA_BITS{1'b0}};
-			assign mmu_req_type = 2'd0;
-			assign mmu_brg_inflight = 8'd0;
-			assign mmu_brg_busy = 1'b0;
-			assign mmu_perm_fv = 1'b0;
-			assign mmu_perm_fs = 4'd0;
-			assign mmu_perm_fa = {VA_BITS{1'b0}};
-			assign mmu_perm_fw = 1'b0;
 			assign mmu_client_mc_map = 8'd0;
 		end
 
-		assign any_brg_inflight = |mmu_brg_busy;
+		assign any_brg_inflight = 1'b0;
 
 		atg_cp_mmu #(
 			.VA_BITS(VA_BITS),
@@ -4237,7 +4175,7 @@ module atg_top #(
 			.cp_flush_trigger(mmu_cp_fl_trig),
 			.cp_flush_all(mmu_cp_fl_all),
 			.cp_flush_session(mmu_cp_fl_sess),
-			.bridge_inflight(mmu_brg_inflight),
+			.bridge_inflight({MMU_NCLIENTS*8{1'b0}}),
 			.client_mc_map(mmu_client_mc_map),
 			.mmu_fault_valid(mmu_f_valid),
 			.mmu_fault_kind(mmu_f_kind),
@@ -4245,10 +4183,10 @@ module atg_top #(
 			.mmu_fault_client(mmu_f_client),
 			.mmu_fault_addr(mmu_f_addr),
 			.mmu_fault_write(mmu_f_write),
-			.brg_fault_valid(mmu_perm_fv),
-			.brg_fault_session(mmu_perm_fs),
-			.brg_fault_addr(mmu_perm_fa),
-			.brg_fault_write(mmu_perm_fw),
+			.brg_fault_valid({MMU_NCLIENTS{1'b0}}),
+			.brg_fault_session({MMU_NCLIENTS*4{1'b0}}),
+			.brg_fault_addr({MMU_NCLIENTS*VA_BITS{1'b0}}),
+			.brg_fault_write({MMU_NCLIENTS{1'b0}}),
 			.ctl_fault_valid(ctl_mmu_fault),
 			.ctl_fault_kind(ctl_mmu_fault_kind),
 			.ctl_fault_session(ctl_mmu_fault_session),
@@ -4272,46 +4210,93 @@ module atg_top #(
 			.sess_protected(mmu_sess_protected)
 		);
 
-		atg_mmu #(
-			.NUM_CLIENTS(MMU_NCLIENTS),
-			.MAX_SESSIONS(16),
+		wire mmu_mb_valid, mmu_mb_write;
+		wire [3:0] mmu_mb_kind, mmu_mb_sess;
+		wire [7:0] mmu_mb_client;
+		wire [VA_BITS-1:0] mmu_mb_addr;
+		reg mmu_mb_sent_r;
+		wire mmu_mb_pulse = mmu_mb_valid && !mmu_mb_sent_r;
+		wire mmu_mb_ready = mmu_mb_sent_r && ctl_mmu_fault;
+		always @(posedge clk or negedge core_rst_n) begin
+			if (!core_rst_n)
+				mmu_mb_sent_r <= 1'b0;
+			else if (mmu_mb_pulse)
+				mmu_mb_sent_r <= 1'b1;
+			else if (mmu_mb_ready)
+				mmu_mb_sent_r <= 1'b0;
+		end
+		assign mmu_f_valid = mmu_mb_pulse;
+		assign mmu_f_kind = mmu_mb_kind;
+		assign mmu_f_sess = mmu_mb_sess;
+		assign mmu_f_client = {MMU_FC_W{1'b0}};
+		assign mmu_f_addr = mmu_mb_addr;
+		assign mmu_f_write = mmu_mb_write;
+		assign mmu_walk_req_valid = 1'b0;
+		assign mmu_walk_req_addr = {PA_BITS{1'b0}};
+
+		atg_mmu_node #(
 			.VA_BITS(VA_BITS),
 			.PA_BITS(PA_BITS),
-			.FC_W(MMU_FC_W)
+			.VRAM_AW(MC_ADDR_W),
+			.LINE_BYTES(LINE_BYTES),
+			.LINE_SHIFT(LINE_SHIFT)
 		) u_mmu (
 			.clk(clk),
 			.rst_n(core_rst_n),
-			.client_req_valid(mmu_req_valid),
-			.client_req_session(mmu_req_session),
-			.client_req_va(mmu_req_va),
-			.client_req_type(mmu_req_type),
-			.client_ack(mmu_ack),
-			.client_pa(mmu_pa),
-			.client_flags(mmu_flags),
-			.client_fault(mmu_fault),
-			.mem_req_fire(1'b0),
-			.mem_rsp_fire(1'b0),
-			.inflight_count(),
+			.tlb_mmu_req_valid(tlb_mmu_req_valid),
+			.tlb_mmu_req_session(tlb_mmu_req_session),
+			.tlb_mmu_req_va(tlb_mmu_req_va),
+			.tlb_mmu_req_type(tlb_mmu_req_type),
+			.tlb_mmu_req_client(tlb_mmu_req_client),
+			.tlb_mmu_req_perm_viol(tlb_mmu_req_perm_viol),
+			.tlb_mmu_req_ready(tlb_mmu_req_ready),
+			.tlb_mmu_rsp_valid(tlb_mmu_rsp_valid),
+			.tlb_mmu_rsp_ppn(tlb_mmu_rsp_ppn),
+			.tlb_mmu_rsp_flags(tlb_mmu_rsp_flags),
+			.tlb_mmu_rsp_coherent(tlb_mmu_rsp_coherent),
+			.tlb_mmu_rsp_fault(tlb_mmu_rsp_fault),
+			.fab_req_valid(c_req_valid[C_MMU]),
+			.fab_req_ready(c_req_ready[C_MMU]),
+			.fab_req_write(c_req_write[C_MMU]),
+			.fab_req_line(c_req_line[C_MMU*LA_W +: LA_W]),
+			.fab_req_be(c_req_be[C_MMU*LINE_BYTES +: LINE_BYTES]),
+			.fab_req_wdata(c_req_wdata[C_MMU*LINE_BITS +: LINE_BITS]),
+			.fab_req_tag(c_req_tag[C_MMU*8 +: 8]),
+			.fab_req_virt(),
+			.fab_rsp_valid(rsp_valid[C_MMU]),
+			.fab_rsp_write(rsp_write_v[C_MMU]),
+			.fab_rsp_tag(rsp_tag_v[C_MMU*8 +: 8]),
+			.fab_rsp_rdata(rsp_rdata_v[C_MMU*LINE_BITS +: LINE_BITS]),
+			.fab_rsp_error(rsp_error_v[C_MMU]),
 			.cp_pt_root_we(mmu_cp_pt_we),
 			.cp_pt_root_session(mmu_cp_pt_sess),
 			.cp_pt_root_base(mmu_cp_pt_base),
 			.cp_flush_trigger(mmu_cp_fl_trig),
 			.cp_flush_all(mmu_cp_fl_all),
 			.cp_flush_session(mmu_cp_fl_sess),
-			.fault_valid(mmu_f_valid),
-			.fault_kind(mmu_f_kind),
-			.fault_session(mmu_f_sess),
-			.fault_client(mmu_f_client),
-			.fault_addr(mmu_f_addr),
-			.fault_write(mmu_f_write),
-			.walker_mem_req_valid(mmu_walk_req_valid),
-			.walker_mem_req_addr(mmu_walk_req_addr),
-			.walker_mem_req_ready(mmu_walk_req_ready),
-			.walker_mem_rsp_valid(mmu_walk_rsp_valid),
-			.walker_mem_rsp_data(mmu_walk_rsp_data),
-			.walker_mem_rsp_error(mmu_walk_rsp_error)
+			.tlb_flush_valid(tlb_flush_valid),
+			.tlb_flush_all(tlb_flush_all),
+			.tlb_flush_session(tlb_flush_session),
+			.tlb_flush_done(tlb_flush_done),
+			.mb_valid(mmu_mb_valid),
+			.mb_ready(mmu_mb_ready),
+			.mb_kind(mmu_mb_kind),
+			.mb_session(mmu_mb_sess),
+			.mb_client(mmu_mb_client),
+			.mb_addr(mmu_mb_addr),
+			.mb_write(mmu_mb_write)
 		);
+		wire unused_mmu_node = &{1'b0, mmu_mb_client, rsp_nocache[C_MMU]};
 	end else begin : g_no_mmu
+		assign tlb_mmu_req_ready = 1'b0;
+		assign tlb_mmu_rsp_valid = 1'b0;
+		assign tlb_mmu_rsp_ppn = {(PA_BITS-12){1'b0}};
+		assign tlb_mmu_rsp_flags = 6'd0;
+		assign tlb_mmu_rsp_coherent = 1'b0;
+		assign tlb_mmu_rsp_fault = 1'b0;
+		assign tlb_flush_valid = 1'b0;
+		assign tlb_flush_all = 1'b0;
+		assign tlb_flush_session = 4'd0;
 		assign any_brg_inflight = 1'b0;
 		assign mmu_sb_rdata = 32'd0;
 		assign mmu_hcr_rdata = 32'd0;
@@ -4329,25 +4314,9 @@ module atg_top #(
 		assign mmu_sess_protected = 16'd0;
 		assign mmu_walk_req_valid = 1'b0;
 		assign mmu_walk_req_addr = {PA_BITS{1'b0}};
-		assign mmu_req_valid = {MMU_NCLIENTS{1'b0}};
-		assign mmu_req_session = {MMU_NCLIENTS*4{1'b0}};
-		assign mmu_req_va = {MMU_NCLIENTS*VA_BITS{1'b0}};
-		assign mmu_req_type = {MMU_NCLIENTS*2{1'b0}};
-		assign mmu_ack = {MMU_NCLIENTS{1'b0}};
-		assign mmu_pa = {MMU_NCLIENTS*PA_BITS{1'b0}};
-		assign mmu_flags = {MMU_NCLIENTS*7{1'b0}};
-		assign mmu_fault = {MMU_NCLIENTS{1'b0}};
-		assign mmu_brg_inflight = {MMU_NCLIENTS*8{1'b0}};
-		assign mmu_brg_busy = {MMU_NCLIENTS{1'b0}};
-		assign mmu_perm_fv = {MMU_NCLIENTS{1'b0}};
-		assign mmu_perm_fs = {MMU_NCLIENTS*4{1'b0}};
-		assign mmu_perm_fa = {MMU_NCLIENTS*VA_BITS{1'b0}};
-		assign mmu_perm_fw = {MMU_NCLIENTS{1'b0}};
 		assign mmu_client_mc_map = {MMU_NCLIENTS*8{1'b0}};
 		wire unused_no_mmu = &{1'b0, active_mmu_session, mmu_walk_req_ready, mmu_walk_rsp_valid,
-			mmu_walk_rsp_data, mmu_walk_rsp_error, mmu_req_valid, mmu_req_session, mmu_req_va, mmu_req_type,
-			mmu_ack, mmu_pa, mmu_flags, mmu_fault, mmu_brg_inflight, mmu_brg_busy,
-			mmu_perm_fv, mmu_perm_fs, mmu_perm_fa, mmu_client_mc_map};
+			mmu_walk_rsp_data, mmu_walk_rsp_error, mmu_client_mc_map};
 	end
 	endgenerate
 

@@ -109,6 +109,8 @@
 #define HW_DMA_GO_TBL 0x40000u	/* the copy writes the protection table / PMEM bitmap */
 #define HW_DMA_GO_NOCACHE 0x80000u	/* bypass shared L2 cache */
 #define HW_DMA_GO_PROT 0x100000u	/* protected-session tagged request (c_req_prot = 1) */
+#define HW_DMA_GO_VIRT 0x200000u	/* virtual-addressed DMA request (c_req_virt = 1) */
+#define HW_DMA_GO_SESSION_SHIFT 22u	/* [25:22] session slot for virtual DMA */
 #define HW_FW_PMEM_WDT_HOLD 0x1u
 #define HW_FW_PMEM_ZERO_DONE 0x2u
 #define HW_MMU_SESSION_PROT (1u << 10)

@@ -263,6 +263,7 @@ module atg_cp #(
 	output wire [5:0] req_slot,
 	output wire req_nocache,
 	output wire req_prot,
+	output wire req_virt,
 	input wire rsp_valid,
 	input wire rsp_write,
 	input wire [7:0] rsp_tag,
@@ -322,6 +323,8 @@ module atg_cp #(
 	output wire [5:0] cpu_req_slot,
 	output wire cpu_req_nocache,
 	output wire cpu_req_prot,
+	output wire cpu_req_virt,
+	output wire [3:0] cpu_req_session,
 	input wire cpu_rsp_valid,
 	input wire cpu_rsp_write,
 	input wire [7:0] cpu_rsp_tag,
@@ -3391,6 +3394,7 @@ module atg_cp #(
 			.req_tag(cpu_req_tag),
 			.req_chk(cpu_req_chk), .req_tbl(cpu_req_tbl), .req_slot(cpu_req_slot),
 			.req_nocache(cpu_req_nocache), .req_prot(cpu_req_prot),
+			.req_virt(cpu_req_virt), .req_session(cpu_req_session),
 			.wdt_hold_fw(wdt_hold_fw), .fw_prot_zero_done(cpu_fw_prot_zero_done),
 			.rsp_valid(cpu_rsp_valid), .rsp_write(cpu_rsp_write), .rsp_tag(cpu_rsp_tag),
 			.rsp_rdata(cpu_rsp_rdata), .rsp_error(cpu_rsp_error)
@@ -3418,6 +3422,8 @@ module atg_cp #(
 		assign cpu_req_slot = 6'd0;
 		assign cpu_req_nocache = 1'b0;
 		assign cpu_req_prot = 1'b0;
+		assign cpu_req_virt = 1'b0;
+		assign cpu_req_session = 4'd0;
 		assign wdt_hold_fw = 1'b0;
 		assign cpu_fw_prot_zero_done = 1'b1;
 		assign cpu_st_ridx = 10'd0;
@@ -3430,6 +3436,7 @@ module atg_cp #(
 	end
 	endgenerate
 
+	assign req_virt = 1'b0;
 	wire unused_indirect = &{1'b0, ind_cmd_ready, ind_dma_req_valid, ind_dma_req_line,
 		ind_draw_valid, ind_vertex_count, ind_instance_count, ind_first_vertex,
 		ind_first_instance, ind_first_index, ind_vertex_offset};

@@ -80,6 +80,8 @@ module atg_cpu_dma #(
 	output wire [5:0] req_slot,
 	output wire req_nocache,
 	output wire req_prot,
+	output wire req_virt,
+	output wire [3:0] req_session,
 	input wire [5:0] dma_slot,	/* the class V packet's protection slot */
 	input wire rsp_valid,
 	input wire rsp_write,
@@ -117,13 +119,16 @@ module atg_cpu_dma #(
 	reg [31:0] j_rem;	/* words not yet requested */
 	reg j_chk, j_tbl;	/* session protection of the copy */
 	reg [5:0] j_slot;
-	reg j_nocache, j_prot;
+	reg j_nocache, j_prot, j_virt;
+	reg [3:0] j_session;
 
 	assign req_chk = j_chk;
 	assign req_tbl = j_tbl;
 	assign req_slot = j_slot;
 	assign req_nocache = j_nocache;
 	assign req_prot = j_prot;
+	assign req_virt = j_virt;
+	assign req_session = j_session;
 
 	/* Read side: 4 line buffers (stored in discrete lbuf0..3 registers below). */
 	reg [3:0] s_busy;	/* requested, not yet stored */
@@ -690,6 +695,8 @@ module atg_cpu_dma #(
 			j_slot <= 6'd0;
 			j_nocache <= 1'b0;
 			j_prot <= 1'b0;
+			j_virt <= 1'b0;
+			j_session <= 4'd0;
 			s_busy <= 4'd0;
 			s_busy_err_r <= 4'd0;
 			s_full <= 4'd0;
@@ -1807,6 +1814,8 @@ module atg_cpu_dma #(
 					j_slot <= dma_slot;
 					j_nocache <= sb_wdata[19];
 					j_prot <= sb_wdata[20];
+					j_virt <= sb_wdata[21];
+					j_session <= sb_wdata[25:22];
 					is_idle_r <= 1'b0;
 					is_read_r <= !sb_wdata[16];
 					is_gather_r <= sb_wdata[16];
@@ -1817,6 +1826,8 @@ module atg_cpu_dma #(
 					j_slot <= 6'd0;
 					j_nocache <= 1'b0;
 					j_prot <= 1'b0;
+					j_virt <= 1'b0;
+					j_session <= 4'd0;
 					j_imem <= ld_pimem;
 					is_idle_r <= 1'b0;
 					is_read_r <= 1'b1;
@@ -2107,6 +2118,8 @@ module atg_cpu_dma #(
 	output wire [5:0] req_slot,
 	output wire req_nocache,
 	output wire req_prot,
+	output wire req_virt,
+	output wire [3:0] req_session,
 	input wire [5:0] dma_slot,	/* the class V packet's protection slot */
 	input wire rsp_valid,
 	input wire rsp_write,
@@ -2144,13 +2157,16 @@ module atg_cpu_dma #(
 	reg [31:0] j_rem;	/* words not yet requested */
 	reg j_chk, j_tbl;	/* session protection of the copy */
 	reg [5:0] j_slot;
-	reg j_nocache, j_prot;
+	reg j_nocache, j_prot, j_virt;
+	reg [3:0] j_session;
 
 	assign req_chk = j_chk;
 	assign req_tbl = j_tbl;
 	assign req_slot = j_slot;
 	assign req_nocache = j_nocache;
 	assign req_prot = j_prot;
+	assign req_virt = j_virt;
+	assign req_session = j_session;
 
 	/* Read side: 4 line buffers (stored in discrete lbuf0..3 registers below). */
 	reg [3:0] s_busy;	/* requested, not yet stored */
@@ -2510,6 +2526,8 @@ module atg_cpu_dma #(
 			j_slot <= 6'd0;
 			j_nocache <= 1'b0;
 			j_prot <= 1'b0;
+			j_virt <= 1'b0;
+			j_session <= 4'd0;
 			s_busy <= 4'd0;
 			s_full <= 4'd0;
 			for (k = 0; k < 4; k = k + 1) begin
@@ -2661,6 +2679,8 @@ module atg_cpu_dma #(
 					j_slot <= dma_slot;
 					j_nocache <= sb_wdata[19];
 					j_prot <= sb_wdata[20];
+					j_virt <= sb_wdata[21];
+					j_session <= sb_wdata[25:22];
 					state <= sb_wdata[16] ? S_GATHER : S_READ;
 					is_idle_r <= 1'b0;
 					is_read_r <= !sb_wdata[16];
@@ -2672,6 +2692,8 @@ module atg_cpu_dma #(
 					j_slot <= 6'd0;
 					j_nocache <= 1'b0;
 					j_prot <= 1'b0;
+					j_virt <= 1'b0;
+					j_session <= 4'd0;
 					j_imem <= ld_pimem;
 					state <= S_READ;
 					is_idle_r <= 1'b0;
