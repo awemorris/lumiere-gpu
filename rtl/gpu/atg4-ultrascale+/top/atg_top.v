@@ -2221,6 +2221,9 @@ module atg_top #(
 `else
 	localparam FPC_PATH_REGS = (USE_NOC_FABRIC != 0) ? 1 : 0;
 `endif
+	/* With one STC the PT is in the FPC; with several SUs it is outside both. */
+	localparam FPC_HAS_PT = (USE_STC && HAS_VF != 0 && HAS_RX != 0) ? 1 : 0;
+	localparam SU_PT_ENTRIES = (NSU >= 8) ? 256 : ((NSU >= 4) ? 128 : 64);
 
 	generate
 	/*
@@ -2291,6 +2294,27 @@ module atg_top #(
 			fpc_r_req_be, fpc_r_req_wdata, fpc_r_req_tag};
 	end
 
+	/* The FPC's PT and the STC: the exports of vertex warps, the block of the
+	 * warp that vl_go starts, the scrub. */
+	wire fpc_pt_exp_valid, fpc_pt_exp_ready, fpc_pt_exp_end;
+	wire [2:0] fpc_pt_exp_blk;
+	wire [SU_GRP_W-1:0] fpc_pt_exp_grp;
+	wire [6:0] fpc_pt_exp_word;
+	wire [SU_NPHYS-1:0] fpc_pt_exp_mask;
+	wire [DW-1:0] fpc_pt_exp_data;
+	wire [7:0] fpc_vl_go_ptbase;
+	wire fpc_pt_scrub_busy;
+	if (!USE_STC) begin : g_fpc_no_stc
+		assign fpc_pt_exp_valid = 1'b0;
+		assign fpc_pt_exp_end = 1'b0;
+		assign fpc_pt_exp_blk = 3'd0;
+		assign fpc_pt_exp_grp = {SU_GRP_W{1'b0}};
+		assign fpc_pt_exp_word = 7'd0;
+		assign fpc_pt_exp_mask = {SU_NPHYS{1'b0}};
+		assign fpc_pt_exp_data = {DW{1'b0}};
+		wire unused_fpc_pt = &{1'b0, fpc_pt_exp_ready, fpc_vl_go_ptbase, fpc_pt_scrub_busy};
+	end
+
 	atg_fpc #(
 		.HAS_VF(HAS_VF), .HAS_RX(HAS_RX), .HAS_ROP(HAS_ROP), .HAS_SU(NSU > 0 ? 1 : 0),
 		.ADDR_W(UNIT_ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
@@ -2312,7 +2336,12 @@ module atg_top #(
 		.HAS_ROP_PACK(HAS_ROP_PACK),
 		.HAS_FMT_RGB565(HAS_FMT_RGB565),
 		.ENABLE_DEPTH_BOUNDS(ENABLE_DEPTH_BOUNDS),
-		.HAS_DS_CACHE(HAS_DS_CACHE)
+		.HAS_DS_CACHE(HAS_DS_CACHE),
+		.HAS_PT(FPC_HAS_PT),
+		.NPHYS(SU_NPHYS),
+		.GRP_W(SU_GRP_W),
+		.PT_ENTRIES(SU_PT_ENTRIES),
+		.VARY_WORDS(SU_VARY_WORDS)
 	) fpc (
 		.clk(clk), .rst_n(core_rst_n), .sess_abort(sess_abort),
 		.st_we(ust_we), .st_idx(ust_idx), .st_wdata(st_wdata),
@@ -2340,9 +2369,10 @@ module atg_top #(
 		.r_req_line(fpc_r_req_line), .r_req_be(fpc_r_req_be), .r_req_wdata(fpc_r_req_wdata),
 		.r_req_tag(fpc_r_req_tag), .r_rsp_valid(fpc_r_rsp_valid), .r_rsp_write(fpc_r_rsp_write),
 		.r_rsp_tag(fpc_r_rsp_tag), .r_rsp_rdata(fpc_r_rsp_rdata), .r_rsp_error(fpc_r_rsp_error),
-		.vl_go_ptbase(), .scrub(1'b0), .pt_scrub_busy(),
-		.pt_exp_valid(1'b0), .pt_exp_ready(), .pt_exp_end(1'b0), .pt_exp_blk(3'd0),
-		.pt_exp_grp(2'd0), .pt_exp_word(7'd0), .pt_exp_mask(8'd0), .pt_exp_data(256'd0)
+		.vl_go_ptbase(fpc_vl_go_ptbase), .scrub(prot_scrub), .pt_scrub_busy(fpc_pt_scrub_busy),
+		.pt_exp_valid(fpc_pt_exp_valid), .pt_exp_ready(fpc_pt_exp_ready),
+		.pt_exp_end(fpc_pt_exp_end), .pt_exp_blk(fpc_pt_exp_blk), .pt_exp_grp(fpc_pt_exp_grp),
+		.pt_exp_word(fpc_pt_exp_word), .pt_exp_mask(fpc_pt_exp_mask), .pt_exp_data(fpc_pt_exp_data)
 	);
 
 	if (!USE_STC && (HAS_TU != 0)) begin : g_tu
@@ -2555,26 +2585,34 @@ module atg_top #(
 	localparam SU_SHARED_PT = (NSU > 1 && SU_HAS_GFX != 0) ? 1 : 0;
 	localparam SU_PT_W = 1 + 3 + SU_GRP_W + 7 + SU_NPHYS + DW;
 	localparam NSU_V = (NSU > 0) ? NSU : 1;
-	localparam SU_PT_ENTRIES = (NSU >= 8) ? 256 : ((NSU >= 4) ? 128 : 64);
 
 	genvar k, gs, gg, gl, gt;
 	generate
 	if (USE_STC) begin : g_stc
 		wire stc_vl_avail_u, stc_fl_avail_u;
 		wire [SU_WARP_W-1:0] stc_vl_slot_u, stc_fl_slot_u;
-		wire stc_pt_exp_valid_u, stc_pt_exp_end_u;
-		wire [2:0] stc_pt_exp_blk_u;
-		wire [SU_GRP_W-1:0] stc_pt_exp_grp_u;
-		wire [6:0] stc_pt_exp_word_u;
-		wire [SU_NPHYS-1:0] stc_pt_exp_mask_u;
-		wire [DW-1:0] stc_pt_exp_data_u;
+		wire [7:0] stc_vl_ptbase_u, stc_pt_done_u;
+		wire [31:0] stc_pt_rdata_u;
 		wire stc_t_req_valid, stc_t_req_write;
 		wire [UNIT_LA_W-1:0] stc_t_req_line;
 		wire [LINE_BYTES-1:0] stc_t_req_be;
 		wire [LINE_BITS-1:0] stc_t_req_wdata;
 		wire [7:0] stc_t_req_tag;
 
-		assign spine_pt_scrub_busy = 1'b0;
+		assign spine_pt_scrub_busy = fpc_pt_scrub_busy;
+
+		/* The STC's own PT outputs serve the VF and the RX only when the FPC
+		 * has no PT. */
+		if (FPC_HAS_PT == 0) begin : g_stc_pt
+			assign vl_ptbase = stc_vl_ptbase_u;
+			assign pt_rdata = stc_pt_rdata_u;
+			assign pt_done = stc_pt_done_u;
+		end else begin : g_stc_no_pt
+			assign vl_ptbase = 8'd0;
+			assign pt_rdata = 32'd0;
+			assign pt_done = 8'd0;
+			wire unused_stc_pt = &{1'b0, stc_vl_ptbase_u, stc_pt_rdata_u, stc_pt_done_u};
+		end
 
 		if (HAS_TU != 0) begin : g_stc_tu_amb
 			assign u_req_valid[C_TU] = stc_t_req_valid;
@@ -2599,7 +2637,7 @@ module atg_top #(
 			.ADDR_W(UNIT_ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
 			.MRT_COUNT((HAS_VF != 0 && HAS_RX != 0 && HAS_ROP != 0) ? MRT_COUNT : 4'd0),
 			.DUAL_SOURCE((HAS_ROP != 0) ? ROP_DUAL_SOURCE : 0),
-			.SHARED_PT(SU_SHARED_PT), .HAS_GFX(SU_HAS_GFX ? 1 : 0), .HAS_TU(HAS_TU != 0 ? 1 : 0),
+			.SHARED_PT(FPC_HAS_PT), .HAS_GFX(SU_HAS_GFX ? 1 : 0), .HAS_TU(HAS_TU != 0 ? 1 : 0),
 			.SKIP_EMPTY(SU_SKIP_EMPTY),
 			.GHCI_MINOR(GHCI_MINOR),
 			.ENABLE_DISPATCH_BASE(ENABLE_DISPATCH_BASE),
@@ -2645,20 +2683,20 @@ module atg_top #(
 			.desc_bind_va(cp_desc_bind_va), .desc_bind_size(cp_desc_bind_size),
 			.desc_inval(tu_desc_inval),
 			.vl_req(vl_req), .vl_gnt(vl_gnt), .vl_slot(stc_vl_slot_u),
-			.vl_ptbase(vl_ptbase), .vl_avail(stc_vl_avail_u),
+			.vl_ptbase(stc_vl_ptbase_u), .vl_avail(stc_vl_avail_u),
 			.vl_we(vl_we), .vl_reg(vl_reg), .vl_lane(vl_lane), .vl_data(vl_data),
-			.vl_go(vl_go), .vl_mask(vl_mask), .vl_go_ptbase(8'd0),
+			.vl_go(vl_go), .vl_mask(vl_mask), .vl_go_ptbase(fpc_vl_go_ptbase),
 			.fl_req(fl_req), .fl_gnt(fl_gnt), .fl_slot(stc_fl_slot_u),
 			.fl_avail(stc_fl_avail_u),
 			.fl_we(fl_we), .fl_reg(fl_reg), .fl_lane(fl_lane), .fl_data(fl_data),
 			.fl_pw_we(fl_pw_we), .fl_pw_addr(fl_pw_addr), .fl_pw_data(fl_pw_data),
 			.fl_go(fl_go), .fl_mask(fl_mask), .fl_info(fl_info),
-			.pt_rd(pt_rd), .pt_idx(pt_idx), .pt_word(pt_word), .pt_rdata(pt_rdata),
-			.pt_free(pt_free), .pt_free_idx(pt_free_idx), .pt_done(pt_done),
-			.pt_exp_valid(stc_pt_exp_valid_u), .pt_exp_ready(1'b1),
-			.pt_exp_end(stc_pt_exp_end_u), .pt_exp_blk(stc_pt_exp_blk_u),
-			.pt_exp_grp(stc_pt_exp_grp_u), .pt_exp_word(stc_pt_exp_word_u),
-			.pt_exp_mask(stc_pt_exp_mask_u), .pt_exp_data(stc_pt_exp_data_u),
+			.pt_rd(pt_rd), .pt_idx(pt_idx), .pt_word(pt_word), .pt_rdata(stc_pt_rdata_u),
+			.pt_free(pt_free), .pt_free_idx(pt_free_idx), .pt_done(stc_pt_done_u),
+			.pt_exp_valid(fpc_pt_exp_valid), .pt_exp_ready(FPC_HAS_PT != 0 ? fpc_pt_exp_ready : 1'b1),
+			.pt_exp_end(fpc_pt_exp_end), .pt_exp_blk(fpc_pt_exp_blk),
+			.pt_exp_grp(fpc_pt_exp_grp), .pt_exp_word(fpc_pt_exp_word),
+			.pt_exp_mask(fpc_pt_exp_mask), .pt_exp_data(fpc_pt_exp_data),
 			.ex_valid(su_ex_valid), .ex_ready(su_ex_ready),
 			.ex_seq(su_ex_seq), .ex_xy(su_ex_xy),
 			.ex_mask(su_ex_mask), .ex_color(su_ex_color), .ex_color1(su_ex_color1),
@@ -2706,9 +2744,7 @@ module atg_top #(
 			.tu_busy(tu_busy), .tu_dt_fault(tu_dt_fault), .tu_dt_fault_addr(tu_dt_fault_addr)
 		);
 
-		wire unused_stc = &{1'b0, stc_vl_avail_u, stc_fl_avail_u, stc_vl_slot_u, stc_fl_slot_u,
-			stc_pt_exp_valid_u, stc_pt_exp_end_u, stc_pt_exp_blk_u, stc_pt_exp_grp_u,
-			stc_pt_exp_word_u, stc_pt_exp_mask_u, stc_pt_exp_data_u};
+		wire unused_stc = &{1'b0, stc_vl_avail_u, stc_fl_avail_u, stc_vl_slot_u, stc_fl_slot_u};
 	end else if (NSU > 0 && !SU_NOC_ACTIVE) begin : g_su_legacy_xbar
 		/* Packed per-SU fabric vectors (flat crossbar for FPGA NSU <= 2) */
 		wire [NSU_V-1:0] su_vl_req_v, su_vl_gnt_v, su_vl_avail_v, su_vl_we_v, su_vl_go_v;
