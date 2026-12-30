@@ -22,24 +22,9 @@ Hardware Microarchitecture Specification for Lumiere GPU ATG4
 
 ### 1.2 One FPC with One STC
 
-```
-             CP / CPU  (STATE, kicks, busy, faults: to every complex)
+![ATG4 with one FPC and one STC](../docs/svg/atg4_one_fpc.svg)
 
-  FPC  +----------------------------------------------------------+
-       |  VF ---> RX front ---> RX back <-------------> ROP       |
-       |              ^            ^                      ^       |
-       |              +---- PT ----+                      |       |
-       +--|-----------------^-----------|-----------------|----|--+
-          | (1)             | (3)       | (2)             |(4) |
-          v                 |           v                 |    |
-  STC  +------------------------------------------+-------+    |
-       |  SU <--------------------------------> TU|            |
-       +-------------------|----------------------+            |
-                           |                                   |
-  NoC  =====================================================================
-             |          |                     |
-            BLT         DC            MC (ATOM, LLC) --- DRAM
-```
+(1) to (4) are the links between the FPC and the STC (§3). `CP` sends `STATE` and kicks to every complex and gets busy and faults back; these signals are not drawn.
 
 ### 1.3 Paths Not in the Figure
 
@@ -176,18 +161,7 @@ A build without graphics has no FPC and no links (1) to (4). `CP` starts compute
 | **STG**, Shader/Texture Group | two or more STCs and an L2 cache that they share | one per GPC with two or more STCs |
 | **GPC**, Graphics Processor Complex | one FPC and its STG (or its single STC), with the links (1) to (4) between them | two or more; a build with one FPC has no GPC level |
 
-```
-             CP / CPU  (draws go to the FPCs in turn)
-                 |                                   |
-  GPC 0       FPC 0  <==== primitive network ====>  FPC 1       GPC 1
-              ^ | links (1)..(4)                    ^ |
-              | v                                   | v
-              STG 0: STC 0..n-1, L2                 STG 1: STC 0..n-1, L2
-                 |                                   |
-  memory NoC  =============================================
-                 |        |              |
-                BLT       DC       MC (ATOM, LLC) --- DRAM
-```
+![ATG4 with several GPCs](../docs/svg/atg4_several_gpcs.svg)
 
 - The GPC is a module of its own. The top module is `atg_gpc`.
 - A vertex warp and a fragment warp run on the STCs of the GPC whose FPC started them. The four links never leave a GPC. Only primitives, memory traffic, and the control by `CP` cross its boundary.
