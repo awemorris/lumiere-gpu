@@ -1063,16 +1063,26 @@ module atg_su #(
 	wire [LB-1:0] im_rsp_rdata;
 
 	wire cs_is_mesh_act;
+	reg init_valid_q, fl_init_valid_q;
+	reg [WARP_W-1:0] init_warp_q, fl_init_warp_q;
 	integer wsi;
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
+			init_valid_q <= 1'b0;
+			init_warp_q <= {WARP_W{1'b0}};
+			fl_init_valid_q <= 1'b0;
+			fl_init_warp_q <= {WARP_W{1'b0}};
 			for (wsi = 0; wsi < NWARPS; wsi = wsi + 1)
 				warp_stage[wsi] <= 2'd0;
 		end else begin
-			if (init_valid)
-				warp_stage[init_warp] <= vl_go_ws ? 2'd0 : (cs_is_mesh_act ? 2'd3 : 2'd2);
-			if (fl_init_valid)
-				warp_stage[fl_init_warp] <= 2'd1;
+			init_valid_q <= init_valid;
+			init_warp_q <= init_warp;
+			fl_init_valid_q <= fl_init_valid;
+			fl_init_warp_q <= fl_init_warp;
+			if (init_valid_q)
+				warp_stage[init_warp_q] <= vl_go_ws ? 2'd0 : (cs_is_mesh_act ? 2'd3 : 2'd2);
+			if (fl_init_valid_q)
+				warp_stage[fl_init_warp_q] <= 2'd1;
 		end
 	end
 
@@ -1274,6 +1284,9 @@ module atg_su #(
 		.fault_warp(sb_fault_warp)
 	);
 
+	wire r_oe;
+	wire [NWARPS*32-1:0] q_exec_all, q_killed_all;
+
 	atg_su_rf #(
 		.NPHYS(NPHYS), .NWARPS(NWARPS), .WARP_W(WARP_W), .GRP_W(GRP_W), .NREGS(NREGS), .REG_IO(1), .USE_REN_REP(1)
 	) rf (
@@ -1281,9 +1294,27 @@ module atg_su #(
 		.clk(clk), .rst_n(rst_n),
 		.w_en(w_en), .w_warp(w_warp), .w_grp(w_grp), .w_reg(w_reg), .w_data(w_data),
 		.w_lanes(w_lanes),
-		.r_en(r_en), .r_en_rep(r_en_rep), .r_warp(r_warp), .r_grp(r_grp), .r_reg1(r_regs[5:0]), .r_reg2(r_regs[11:6]),
+		.r_en(r_en), .r_en_rep(r_en_rep), .r_oe(r_oe), .r_warp(r_warp), .r_grp(r_grp), .r_reg1(r_regs[5:0]), .r_reg2(r_regs[11:6]),
 		.r_data1(r_data1), .r_data2(r_data2)
 	);
+
+`ifndef SYNTHESIS
+	reg r_oe_prev_q;
+	reg [2*DW-1:0] r_data_prev_q;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			r_oe_prev_q <= 1'b1;
+			r_data_prev_q <= {(2*DW){1'b0}};
+		end else begin
+			r_oe_prev_q <= r_oe;
+			r_data_prev_q <= {r_data2, r_data1};
+			if (!r_oe_prev_q && ({r_data2, r_data1} !== r_data_prev_q)) begin
+				$display("FATAL atg_su: r_data changed while r_oe was 0");
+				$finish;
+			end
+		end
+	end
+`endif
 
 	wire alu_fwd_ex4_valid, alu_fwd_ex5_valid;
 	wire [WARP_W-1:0] alu_fwd_ex4_warp, alu_fwd_ex5_warp;
@@ -1328,10 +1359,11 @@ module atg_su #(
 		.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort), .view_idx(view_idx_r),
 		.i_valid(i_valid), .i_ready(i_ready), .i_warp(i_warp), .i_pc(i_pc), .i_uop(i_uop),
 		.i_sbe(i_sbe),
-		.r_en(r_en), .r_en_rep(r_en_rep), .r_warp(r_warp), .r_grp(r_grp), .r_regs(r_regs),
+		.r_en(r_en), .r_en_rep(r_en_rep), .r_oe(r_oe), .r_warp(r_warp), .r_grp(r_grp), .r_regs(r_regs),
 		.r_data({r_data2, r_data1}),
 		.cr_en(cr_en), .cr_idx(cr_idx), .cr_data(cr_data),
 		.a_q_warp(a_q_warp), .a_q_warp_rep(a_q_warp_rep), .q_warp(q_warp), .q_info(q_info), .q_ext(q_ext), .q_exec(q_exec), .q_killed(q_killed),
+		.q_exec_all(q_exec_all), .q_killed_all(q_killed_all),
 		.exec_last_grp(exec_last_grp), .exec_pend(exec_pend),
 		.x_valid(x_valid), .x_warp(x_warp), .x_grp(x_grp), .x_last(x_last), .x_sbe(x_sbe),
 		.x_pc(x_pc), .x_uop(x_uop), .x_uop_pt(x_uop_pt_ded), .x_uop_rep(x_uop_rep), .x_uop_lds(x_uop_lds_ded), .x_a(x_a), .x_b(x_b), .x_c(x_c), .x_mask(x_mask),
@@ -1637,6 +1669,7 @@ module atg_su #(
 		.s_data(exec_s_data), .s_lanes(exec_s_lanes),
 		.wc_valid(wc_valid), .wc_warp(wc_warp), .wc_op(wc_op), .wc_pc(wc_pc),
 		.q_warp(q_warp), .q_exec(q_exec), .q_killed(q_killed),
+		.q_exec_all(q_exec_all), .q_killed_all(q_killed_all),
 		.exec_last_grp(exec_last_grp), .exec_pend(exec_pend),
 		.init_valid(init_valid), .init_warp(init_warp), .init_mask(init_mask),
 		.fl_init_valid(fl_init_valid), .fl_init_warp(fl_init_warp), .fl_init_mask(fl_init_mask)
@@ -1933,7 +1966,7 @@ module atg_su #(
 					(pt_q_cnt == 4'd7 && pt_p1_valid && !pt_exp_ready);
 
 				wire [PT_PKT_W-1:0] pt_wr_pkt = {1'b0, pt_wblk[x_warp_pt*3 +: 3], x_grp_pt, pt_wword7, x_mask_pt[2*NPHYS-1:NPHYS], x_b_pt};
-				wire [PT_PKT_W-1:0] pt_end_pkt = {1'b1, pt_wblk[pend_w*3 +: 3], {GRP_W{1'b0}}, 7'd0, {NPHYS{1'b0}}, {DW{1'b0}}};
+				wire [PT_PKT_W-1:0] pt_end_pkt = {1'b1, pt_wblk[pend_w*3 +: 3], {GRP_W{1'b0}}, 7'd0, {NPHYS{1'b0}}, x_b_pt};
 				wire [PT_PKT_W-1:0] pt_q_in_data = pt_wr_want ? pt_wr_pkt : pt_end_pkt;
 
 				always @(posedge clk or posedge rst_p) begin

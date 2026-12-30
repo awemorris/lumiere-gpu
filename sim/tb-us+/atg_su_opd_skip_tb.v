@@ -55,7 +55,7 @@ module atg_su_opd_skip_tb;
 	reg [15:0] unit_ready = 16'hFFFF;
 
 	/* RF interface (2-cycle registered read matching REG_IO=1) */
-	wire r_en;
+	wire r_en, r_oe;
 	wire [7:0] r_en_rep;
 	wire [WARP_W-1:0] r_warp;
 	wire [GRP_W-1:0] r_grp;
@@ -91,6 +91,7 @@ module atg_su_opd_skip_tb;
 	reg [WARP_W-1:0] init_warp = 2'd0;
 	reg [31:0] init_mask = 32'd0;
 	wire exec_ready;
+	wire [NWARPS*32-1:0] q_exec_all, q_killed_all;
 
 	atg_su_opd #(
 		.NPHYS(NPHYS), .WARP_W(WARP_W), .NWARPS(NWARPS), .GRP_W(GRP_W),
@@ -99,12 +100,13 @@ module atg_su_opd_skip_tb;
 		.clk(clk), .rst_n(rst_n), .sess_abort(1'b0), .view_idx(5'd0),
 		.i_valid(i_valid), .i_ready(i_ready), .i_warp(i_warp),
 		.i_pc(i_pc), .i_uop(i_uop), .i_sbe(i_sbe),
-		.r_en(r_en), .r_en_rep(r_en_rep), .r_warp(r_warp), .r_grp(r_grp), .r_regs(r_regs),
+		.r_en(r_en), .r_en_rep(r_en_rep), .r_oe(r_oe), .r_warp(r_warp), .r_grp(r_grp), .r_regs(r_regs),
 		.r_data(rf_q2),
 		.cr_en(cr_en), .cr_idx(cr_idx), .cr_data(96'd0),
 		.a_q_warp(a_q_warp), .a_q_warp_rep(a_q_warp_rep), .q_warp(q_warp),
 		.q_info(w_info[a_q_warp]), .q_ext(q_ext_r),
 		.q_exec(q_exec), .q_killed(q_killed),
+		.q_exec_all(q_exec_all), .q_killed_all(q_killed_all),
 		.exec_last_grp(exec_last_grp), .exec_pend(exec_pend),
 		.x_valid(x_valid), .x_warp(x_warp), .x_grp(x_grp), .x_last(x_last),
 		.x_sbe(x_sbe), .x_pc(x_pc), .x_uop(x_uop), .x_uop_pt(x_uop_pt),
@@ -138,6 +140,7 @@ module atg_su_opd_skip_tb;
 		.s_valid(), .s_valid_rep(), .s_warp(), .s_grp(), .s_rd(), .s_data(), .s_lanes(),
 		.wc_valid(), .wc_warp(), .wc_op(), .wc_pc(),
 		.q_warp(q_warp), .q_exec(q_exec), .q_killed(q_killed),
+		.q_exec_all(q_exec_all), .q_killed_all(q_killed_all),
 		.exec_last_grp(exec_last_grp), .exec_pend(exec_pend),
 		.init_valid(init_valid), .init_warp(init_warp), .init_mask(init_mask),
 		.fl_init_valid(1'b0), .fl_init_warp({WARP_W{1'b0}}), .fl_init_mask(32'd0)
@@ -156,12 +159,13 @@ module atg_su_opd_skip_tb;
 		.clk(clk), .rst_n(rst_n), .sess_abort(1'b0), .view_idx(5'd0),
 		.i_valid(i0_valid), .i_ready(i0_ready), .i_warp(i_warp),
 		.i_pc(i_pc), .i_uop(i_uop), .i_sbe(i_sbe),
-		.r_en(), .r_en_rep(), .r_warp(), .r_grp(), .r_regs(),
+		.r_en(), .r_en_rep(), .r_oe(), .r_warp(), .r_grp(), .r_regs(),
 		.r_data({(2*DW){1'b0}}),
 		.cr_en(), .cr_idx(), .cr_data(96'd0),
 		.a_q_warp(), .a_q_warp_rep(), .q_warp(),
 		.q_info(w_info[0]), .q_ext(48'd0),
 		.q_exec(32'h0000_000F), .q_killed(32'd0),
+		.q_exec_all({NWARPS{32'h0000_000F}}), .q_killed_all({(NWARPS*32){1'b0}}),
 		.exec_last_grp({NWARPS{3'd0}}), .exec_pend({NWARPS{1'b0}}),
 		.x_valid(x0_valid), .x_warp(x0_warp), .x_grp(x0_grp), .x_last(x0_last),
 		.x_sbe(), .x_pc(), .x_uop(), .x_uop_pt(), .x_uop_rep(),
@@ -194,7 +198,8 @@ module atg_su_opd_skip_tb;
 				rf_q1[DW + rl*32 +: 32] <= {r_warp, 2'd1, r_regs[11:6], 17'd0, r_grp, rl[1:0]};
 			end
 		end
-		rf_q2 <= rf_q1;
+		if (r_oe)
+			rf_q2 <= rf_q1;
 	end
 
 	/* Helper to build a uop */

@@ -46,6 +46,7 @@ module atg_su_rf #(
 	/* Read (from atg_su_opd) */
 	input wire r_en,
 	input wire [7:0] r_en_rep,
+	input wire r_oe,	/* load the output registers (REG_IO) */
 	input wire [WARP_W-1:0] r_warp,
 	input wire [GRP_W-1:0] r_grp,
 	input wire [5:0] r_reg1,
@@ -395,8 +396,10 @@ module atg_su_rf #(
 					q1 <= m1[ra1_l];
 					q2 <= m2[ra2_l];
 				end
-				q1_pipe <= q1;
-				q2_pipe <= q2;
+				if (r_oe) begin
+					q1_pipe <= q1;
+					q2_pipe <= q2;
+				end
 			end
 
 			assign r_data1[l*32 +: 32] = REG_IO ? q1_pipe : q1;

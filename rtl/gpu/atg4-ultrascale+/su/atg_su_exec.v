@@ -62,6 +62,8 @@ module atg_su_exec #(
 	input wire [WARP_W-1:0] q_warp,
 	output wire [31:0] q_exec,
 	output wire [31:0] q_killed,
+	output wire [NWARPS*32-1:0] q_exec_all,
+	output wire [NWARPS*32-1:0] q_killed_all,
 	output wire [NWARPS*GRP_W-1:0] exec_last_grp,
 	output wire [NWARPS-1:0] exec_pend,
 	input wire init_valid,
@@ -592,6 +594,8 @@ module atg_su_exec #(
 	endgenerate
 	assign q_exec   = q_exec_w;
 	assign q_killed = q_kill_w;
+	assign q_exec_all   = exec_r;
+	assign q_killed_all = kill_r;
 
 	/*
 	 * Per-warp registered highest non-empty EXEC group (1 cycle after exec_sl_r)
@@ -602,8 +606,8 @@ module atg_su_exec #(
 	 *   s2: beat in s2_* registers (exec_sl_r writes on next posedge)
 	 *   s3: exec_sl_r updated, exec_last_grp registers on next posedge
 	 * (init_valid also sets s3 for 1 cycle; in atg_su, init_valid to first i_valid
-	 * for that warp is >= 13 cycles via sched->fetch_skid->fetch/icache->fet_skid->
-	 * dec->dec_skid->sb, well above the 2-cycle exec_sl_r->exec_last_grp latency.)
+	 * for that warp is >= 14 cycles via registered init + sched->fetch_skid->fetch/icache->fet_skid->
+	 * dec->dec_skid->sb, well above the 3-cycle registered init->exec_sl_r->exec_last_grp latency.)
 	 */
 	genvar glw, glg;
 	generate

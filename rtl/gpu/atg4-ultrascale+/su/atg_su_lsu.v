@@ -718,9 +718,14 @@ module atg_su_lsu #(
 				.ci(1'b0), .s(x_adr[la*32 +: 32]), .co(co_lo));
 			wire rimm_sign = rimm_l[la][31];
 `endif
-			wire co_hi_unused;
-			am_add #(.W(32)) u_adr_hi (.a(rcmp[la*32 +: 32]), .b({32{rimm_sign}}),
-				.ci(co_lo), .s(x_adr_hi[la*32 +: 32]), .co(co_hi_unused));
+			wire [31:0] adr_hi0, adr_hi1;
+			wire co_hi0_unused, co_hi1_unused;
+			am_add #(.W(32)) u_adr_hi0 (.a(rcmp[la*32 +: 32]), .b({32{rimm_sign}}),
+				.ci(1'b0), .s(adr_hi0), .co(co_hi0_unused));
+			am_add #(.W(32)) u_adr_hi1 (.a(rcmp[la*32 +: 32]), .b({32{rimm_sign}}),
+				.ci(1'b1), .s(adr_hi1), .co(co_hi1_unused));
+			assign x_adr_hi[la*32 +: 32] = co_lo ? adr_hi1 : adr_hi0;
+			wire co_hi_unused = co_hi0_unused ^ co_hi1_unused;
 			wire [N_LEQ-1:0] leq_g;
 			for (gleq = 0; gleq < N_LEQ; gleq = gleq + 1) begin : g_leq
 				localparam LB_B = gleq * 3;
@@ -1890,11 +1895,11 @@ module atg_su_lsu #(
 					st <= PREP2;
 			end
 			PREP2: begin
+				lsu_fault_kind_r <= prep_fault_kind;
+				lsu_fault_addr_r <= prep_fault_addr;
 				if (prep_any_fault) begin
 					lsu_fault_r <= 1'b1;
 					lsu_fault_pulse_r <= 1'b1;
-					lsu_fault_kind_r <= prep_fault_kind;
-					lsu_fault_addr_r <= prep_fault_addr;
 					lsu_fault_wr_r <= rwr || ratom;
 					lsu_fault_warp_r <= rwarp;
 					st <= BEAT;

@@ -433,10 +433,17 @@ module atg_su_div #(
 	endgenerate
 	wire [NPHYS-1:0] first_1h_a = first_1h_raw;
 	wire [NPHYS-1:0] first_1h_b = first_1h_raw;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	wire cur_load_raw_a0 = (st_idle_rep[4] && x_valid) || (st_div_rep[4] && step_ph_e && s_end_cur && after_nz_qa0);
+	wire cur_load_raw_a1 = (st_idle_rep[5] && x_valid) || (st_div_rep[5] && step_ph_e && s_end_cur && after_nz_qa1);
+	wire cur_load_raw_b0 = (st_idle_rep[6] && x_valid) || (st_div_rep[6] && step_ph_e && s_end_cur && after_nz_qb0);
+	wire cur_load_raw_b1 = (st_idle_rep[7] && x_valid) || (st_div_rep[7] && step_ph_e && s_end_cur && after_nz_qb1);
+`else
 	wire cur_load_raw_a0 = (st_idle_rep[4] && mine && first_nz) || (st_div_rep[4] && step_ph_e && s_end_cur && after_nz_qa0);
 	wire cur_load_raw_a1 = (st_idle_rep[5] && mine && first_nz) || (st_div_rep[5] && step_ph_e && s_end_cur && after_nz_qa1);
 	wire cur_load_raw_b0 = (st_idle_rep[6] && mine && first_nz) || (st_div_rep[6] && step_ph_e && s_end_cur && after_nz_qb0);
 	wire cur_load_raw_b1 = (st_idle_rep[7] && mine && first_nz) || (st_div_rep[7] && step_ph_e && s_end_cur && after_nz_qb1);
+`endif
 	wire cur_load_raw = cur_load_raw_a0;
 	wire idle_sel_raw = st_idle_rep[4];
 
@@ -608,7 +615,7 @@ module atg_su_div #(
 `ifdef SYNTH_KINTEX7
 			LUT1 #(.INIT(2'b10)) u_b_im (.I0((st == IDLE) && mine), .O(idle_mine_g[gimg]));
 `elsif SYNTH_KINTEX_ULTRASCALE
-			assign idle_mine_g[gimg] = (st == IDLE) && mine;
+			assign idle_mine_g[gimg] = (st == IDLE) && x_valid;
 `else
 			assign idle_mine_g[gimg] = (st == IDLE) && mine;
 `endif

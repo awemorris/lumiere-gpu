@@ -36,7 +36,7 @@ module atg_su_opd_pipe_tb;
 	reg [UOP_W-1:0] i_uop = 0;
 	reg [SBE_W:0] i_sbe = 0;
 
-	wire r_en;
+	wire r_en, r_oe;
 	wire [WARP_W-1:0] r_warp;
 	wire [GRP_W-1:0] r_grp;
 	wire [11:0] r_regs;
@@ -66,7 +66,8 @@ module atg_su_opd_pipe_tb;
 				rf_s1[DW + rl*32 +: 32] <= rf_mem[r_warp][r_grp][r_regs[11:6]][rl];
 			end
 		end
-		rf_s2 <= rf_s1;
+		if (r_oe)
+			rf_s2 <= rf_s1;
 		if (cr_en)
 			cr_data <= {cb_mem[cr_idx[14:10]], cb_mem[cr_idx[9:5]], cb_mem[cr_idx[4:0]]};
 	end
@@ -78,11 +79,13 @@ module atg_su_opd_pipe_tb;
 		.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort), .view_idx(5'd0),
 		.i_valid(i_valid), .i_ready(i_ready), .i_warp(i_warp), .i_pc(i_pc),
 		.i_uop(i_uop), .i_sbe(i_sbe),
-		.r_en(r_en), .r_en_rep(), .r_warp(r_warp), .r_grp(r_grp), .r_regs(r_regs), .r_data(rf_s2),
+		.r_en(r_en), .r_en_rep(), .r_oe(r_oe), .r_warp(r_warp), .r_grp(r_grp), .r_regs(r_regs), .r_data(rf_s2),
 		.cr_en(cr_en), .cr_idx(cr_idx), .cr_data(cr_data),
 		.a_q_warp(a_q_warp), .a_q_warp_rep(), .q_warp(q_warp),
 		.q_info(w_info[a_q_warp]), .q_ext(w_ext[a_q_warp]),
 		.q_exec(w_exec[q_warp]), .q_killed(w_kill[q_warp]),
+		.q_exec_all({w_exec[3], w_exec[2], w_exec[1], w_exec[0]}),
+		.q_killed_all({w_kill[3], w_kill[2], w_kill[1], w_kill[0]}),
 		.exec_last_grp(exec_last_grp), .exec_pend(exec_pend),
 		.x_valid(x_valid), .x_warp(x_warp), .x_grp(x_grp), .x_last(x_last), .x_sbe(x_sbe),
 		.x_pc(x_pc), .x_uop(x_uop), .x_uop_pt(), .x_uop_rep(), .x_uop_lds(),
