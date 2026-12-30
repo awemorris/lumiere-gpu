@@ -13,6 +13,8 @@
  * buses internal to the complex so external ports carry only VF/RX/ROP/MC/CP
  * interfaces.  STC_TU_PIPE = 0 (default) connects SU and TU directly with
  * zero added cycles; STC_TU_PIPE != 0 inserts skid slices on tx and tr.
+ * The SU's atomics go out on its data cache port (atg_su_atreq), to be
+ * performed in the MC (atg_mc_atom_root); su_busy covers the one running.
  */
 
 `timescale 1ns / 1ps
@@ -209,17 +211,6 @@ module atg_stc #(
 	input wire [7:0] t_rsp_tag,
 	input wire [LINE_BYTES*8-1:0] t_rsp_rdata,
 	input wire t_rsp_error,
-	/* Atomics (atg_mc_atom) */
-	output wire at_valid,
-	output wire [1:0] at_stage,
-	input wire at_ready,
-	output wire [3:0] at_op,
-	output wire [ADDR_W-3:0] at_addr,
-	output wire [31:0] at_a,
-	output wire [31:0] at_b,
-	input wire at_rsp_valid,
-	input wire [31:0] at_old,
-	input wire at_error,
 	/* SU Status & Fault */
 	output wire su_busy,
 	output wire [3:0] su_fsm,
@@ -254,6 +245,22 @@ module atg_stc #(
 		.out_ctrl({su_sess_abort_u, su_cs_kick_u, su_cs_mesh_u, su_lc_kick_u, su_inv_u, su_scrub_u}),
 		.out_rst_n(su_rst_n_u)
 	);
+
+	/* The SU's data cache port and its atomics, which atg_su_atreq puts on the
+	 * one D$ port of the complex. */
+	wire su_d_req_valid, su_d_req_ready, su_d_req_write;
+	wire [ADDR_W-LINE_SHIFT-1:0] su_d_req_line;
+	wire [LINE_BYTES-1:0] su_d_req_be;
+	wire [LINE_BYTES*8-1:0] su_d_req_wdata;
+	wire [7:0] su_d_req_tag;
+	wire su_d_rsp_valid;
+	wire at_valid, at_ready, at_rsp_valid, at_error;
+	wire [1:0] at_stage;
+	wire [3:0] at_op;
+	wire [ADDR_W-3:0] at_addr;
+	wire [31:0] at_a, at_b, at_old;
+	wire su_core_busy, atreq_busy;
+	assign su_busy = su_core_busy || atreq_busy;
 
 	/* Internal SU <-> TU texture wires */
 	wire su_tx_valid, su_tx_ready, su_tx_last;
@@ -330,10 +337,10 @@ module atg_stc #(
 		.ex_last(ex_last), .ex_next(ex_next), .ex_aux(ex_aux),
 		.mesh_valid(mesh_valid), .mesh_ready(mesh_ready), .mesh_tri(mesh_tri),
 		.mesh_last(mesh_last), .mesh_id(mesh_id),
-		.d_req_valid(d_req_valid), .d_req_ready(d_req_ready),
-		.d_req_write(d_req_write), .d_req_line(d_req_line),
-		.d_req_be(d_req_be), .d_req_wdata(d_req_wdata), .d_req_tag(d_req_tag),
-		.d_rsp_valid(d_rsp_valid), .d_rsp_write(d_rsp_write), .d_rsp_tag(d_rsp_tag),
+		.d_req_valid(su_d_req_valid), .d_req_ready(su_d_req_ready),
+		.d_req_write(su_d_req_write), .d_req_line(su_d_req_line),
+		.d_req_be(su_d_req_be), .d_req_wdata(su_d_req_wdata), .d_req_tag(su_d_req_tag),
+		.d_rsp_valid(su_d_rsp_valid), .d_rsp_write(d_rsp_write), .d_rsp_tag(d_rsp_tag),
 		.d_rsp_rdata(d_rsp_rdata), .d_rsp_error(d_rsp_error), .d_rsp_nocache(d_rsp_nocache),
 		.i_req_valid(i_req_valid), .i_req_ready(i_req_ready),
 		.i_req_write(i_req_write), .i_req_line(i_req_line),
@@ -343,11 +350,26 @@ module atg_stc #(
 		.at_valid(at_valid), .at_stage(at_stage), .at_ready(at_ready), .at_op(at_op),
 		.at_addr(at_addr), .at_a(at_a), .at_b(at_b),
 		.at_rsp_valid(at_rsp_valid), .at_old(at_old), .at_error(at_error),
-		.busy(su_busy), .fault(su_fault),
+		.busy(su_core_busy), .fault(su_fault),
 		.scrub(su_scrub_u), .scrub_busy(su_scrub_busy_u),
 		.fault_kind(su_fault_kind), .fault_addr(su_fault_addr),
 		.fault_stage(su_fault_stage), .fault_wr(su_fault_wr),
 		.fsm(su_fsm)
+	);
+
+	atg_su_atreq #(.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT)) u_atreq (
+		.clk(clk), .rst_n(su_rst_n_u), .sess_abort(su_sess_abort_u), .busy(atreq_busy),
+		.d_req_valid(su_d_req_valid), .d_req_ready(su_d_req_ready),
+		.d_req_write(su_d_req_write), .d_req_line(su_d_req_line),
+		.d_req_be(su_d_req_be), .d_req_wdata(su_d_req_wdata), .d_req_tag(su_d_req_tag),
+		.d_rsp_valid(su_d_rsp_valid),
+		.at_valid(at_valid), .at_ready(at_ready), .at_op(at_op), .at_addr(at_addr),
+		.at_a(at_a), .at_b(at_b), .at_stage(at_stage),
+		.at_rsp_valid(at_rsp_valid), .at_old(at_old), .at_error(at_error),
+		.m_req_valid(d_req_valid), .m_req_ready(d_req_ready), .m_req_write(d_req_write),
+		.m_req_line(d_req_line), .m_req_be(d_req_be), .m_req_wdata(d_req_wdata),
+		.m_req_tag(d_req_tag), .m_rsp_valid(d_rsp_valid), .m_rsp_tag(d_rsp_tag),
+		.m_rsp_old(d_rsp_rdata[31:0]), .m_rsp_error(d_rsp_error)
 	);
 
 	generate
