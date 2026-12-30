@@ -171,14 +171,22 @@ module atg_tu_cache #(
 	reg [Q_LOG2:0]   q_cnt;
 	reg [Q_DEPTH-1:0] q_done;
 
-	(* extract_reset = "no" *) reg [15:0]      q_bord  [0:Q_DEPTH-1];
-	(* extract_reset = "no" *) reg [31:0]      q_lo    [0:Q_DEPTH-1];
-	(* extract_reset = "no" *) reg [127:0]     q_wts   [0:Q_DEPTH-1];
-	(* extract_reset = "no" *) reg [15:0]      q_tag   [0:Q_DEPTH-1];
+	(* ram_style = "distributed" *) reg [15:0]      q_bord  [0:Q_DEPTH-1];
+	(* ram_style = "distributed" *) reg [31:0]      q_lo    [0:Q_DEPTH-1];
+	(* ram_style = "distributed" *) reg [127:0]     q_wts   [0:Q_DEPTH-1];
+	(* ram_style = "distributed" *) reg [15:0]      q_tag   [0:Q_DEPTH-1];
 	(* extract_reset = "no" *) reg [3:0]       q_mask  [0:Q_DEPTH-1];
-	(* extract_reset = "no" *) reg [CTL_W-1:0] q_ctl   [0:Q_DEPTH-1];
-	(* extract_reset = "no" *) reg [127:0]     q_value [0:Q_DEPTH-1];
+	(* ram_style = "distributed" *) reg [CTL_W-1:0] q_ctl   [0:Q_DEPTH-1];
+	(* ram_style = "distributed" *) reg [127:0]     q_value [0:Q_DEPTH-1];
 	(* extract_reset = "no" *) reg [Q_DEPTH-1:0] q_last;
+
+	wire [31:0] ta_lo_w;
+	genvar glo;
+	generate
+		for (glo = 0; glo < 16; glo = glo + 1) begin : g_ta_lo
+			assign ta_lo_w[glo*2 +: 2] = ta_addr[glo*32 +: 2];
+		end
+	endgenerate
 
 	/* Quad texel data (Q_DATA): 128b/quad for ONE_TAP=1, 512b/quad for ONE_TAP=0 */
 	localparam integer Q_TEX_W = (ONE_TAP != 0) ? 128 : 512;
@@ -329,6 +337,7 @@ module atg_tu_cache #(
 
 	/* MSHR registers */
 	reg [2:0] mshr_st;
+	reg mshr_idle_r;
 	reg req_valid_r;
 	reg mshr_drop;
 	reg [ADDR_W-LINE_SHIFT-1:0] mline;
@@ -370,12 +379,12 @@ module atg_tu_cache #(
 	endgenerate
 
 	/* Pipeline advance: freezes S0..S3 on S3 miss or MSHR active */
-	wire pipe_adv = (mshr_st == M_IDLE) && !s3_any_miss;
+	wire pipe_adv = mshr_idle_r && !s3_any_miss;
 	wire s3_fire  = s3_v && pipe_adv;
 
 	/* S0 input acceptance: no combinational path from tc_ready or ta_valid */
 	wire s0_can_accept = !s0_v || (s0_last_req && pipe_adv);
-	assign ta_ready = !sess_abort && !(mshr_drop && (mshr_st != M_IDLE)) && !q_full && s0_can_accept;
+	assign ta_ready = !sess_abort && !(mshr_drop && !mshr_idle_r) && !q_full && s0_can_accept;
 	wire ta_accept  = ta_valid && ta_ready;
 	wire ta_bypass  = ta_ctl[2] || (ta_mask == 4'd0);
 
@@ -472,7 +481,15 @@ module atg_tu_cache #(
 		end
 	endgenerate
 
-	/* S7: In-order output from Q_TAB[q_head] / Q_DATA[q_head] */
+	/* S7: Registered texel write stage */
+	reg               s7_v;
+	reg [Q_LOG2-1:0]  s7_qid;
+	reg               s7_is_last;
+	reg [1:0]         s7_lane;
+	reg [3:0]         s7_lvec;
+	(* extract_reset = "no" *) reg [31:0] s7_tex [0:3];
+
+	/* S8: In-order output from Q_TAB[q_head] / Q_DATA[q_head] */
 	assign tc_valid = !q_empty && q_done[q_head];
 	wire tc_pop = tc_valid && tc_ready;
 
@@ -498,7 +515,7 @@ module atg_tu_cache #(
 	assign tc_value = q_value[q_head];
 	assign tc_last  = q_last[q_head];
 
-	assign cache_busy = !q_empty || s0_v || s1_v || s2_v || s3_v || s4_v || s5_v || s6_v || (mshr_st != M_IDLE);
+	assign cache_busy = !q_empty || s0_v || s1_v || s2_v || s3_v || s4_v || s5_v || s6_v || s7_v || !mshr_idle_r;
 	assign req_valid  = req_valid_r;
 	assign req_write  = 1'b0;
 	assign req_line   = mline;
@@ -573,10 +590,10 @@ module atg_tu_cache #(
 					for (qi = 0; qi < Q_DEPTH; qi = qi + 1)
 						q_tex[qi] <= {Q_TEX_W{1'b0}};
 				end else if (!sess_abort) begin
-					if (s6_v) begin
+					if (s7_v) begin
 						for (qi = 0; qi < 4; qi = qi + 1) begin
-							if (s6_lvec[qi])
-								q_tex[s6_qid][qi*32 +: 32] <= s6_tex[qi];
+							if (s7_lvec[qi])
+								q_tex[s7_qid][qi*32 +: 32] <= s7_tex[qi];
 						end
 					end
 				end
@@ -587,12 +604,23 @@ module atg_tu_cache #(
 					for (qi = 0; qi < Q_DEPTH; qi = qi + 1)
 						q_tex[qi] <= {Q_TEX_W{1'b0}};
 				end else if (!sess_abort) begin
-					if (s6_v)
-						q_tex[s6_qid][s6_lane*128 +: 128] <= {s6_tex[3], s6_tex[2], s6_tex[1], s6_tex[0]};
+					if (s7_v)
+						q_tex[s7_qid][s7_lane*128 +: 128] <= {s7_tex[3], s7_tex[2], s7_tex[1], s7_tex[0]};
 				end
 			end
 		end
 	endgenerate
+
+	always @(posedge clk) begin
+		if (ta_accept && !sess_abort) begin
+			q_bord[q_tail]  <= ta_bord;
+			q_lo[q_tail]    <= ta_lo_w;
+			q_wts[q_tail]   <= ta_wts;
+			q_tag[q_tail]   <= ta_tag;
+			q_ctl[q_tail]   <= ta_ctl;
+			q_value[q_tail] <= ta_value;
+		end
+	end
 
 	/* Main sequential block */
 	integer i, j, k;
@@ -619,7 +647,10 @@ module atg_tu_cache #(
 			s6_lvec <= 4'd0; s6_bvec <= 4'd0;
 			s6_b1_sel <= 4'd0; s6_b1_zero <= 4'd0; s6_b23_zero <= 4'd0;
 			s6_pb <= 4'd0; s6_use_eff <= 4'd0; s6_braw <= 32'd0;
+			s7_v <= 1'b0; s7_qid <= {Q_LOG2{1'b0}}; s7_is_last <= 1'b0;
+			s7_lane <= 2'd0; s7_lvec <= 4'd0;
 			mshr_st     <= M_IDLE;
+			mshr_idle_r <= 1'b1;
 			req_valid_r <= 1'b0;
 			mshr_drop   <= 1'b0;
 			mline       <= {(ADDR_W-LINE_SHIFT){1'b0}};
@@ -653,15 +684,8 @@ module atg_tu_cache #(
 			end
 			for (i = 0; i < NSETS; i = i + 1)
 				vld[i] <= {WAYS{1'b0}};
-			for (i = 0; i < Q_DEPTH; i = i + 1) begin
-				q_bord[i]  <= 16'd0;
-				q_lo[i]    <= 32'd0;
-				q_wts[i]   <= 128'd0;
-				q_tag[i]   <= 16'd0;
-				q_mask[i]  <= 4'd0;
-				q_ctl[i]   <= {CTL_W{1'b0}};
-				q_value[i] <= 128'd0;
-			end
+			for (i = 0; i < Q_DEPTH; i = i + 1)
+				q_mask[i] <= 4'd0;
 		end else if (sess_abort) begin
 			if (inv) begin
 				for (i = 0; i < NSETS; i = i + 1)
@@ -669,11 +693,13 @@ module atg_tu_cache #(
 			end
 			/* Drain any in-flight AMB response cleanly, stop issuing new requests */
 			if ((mshr_st == M_WAIT && !rsp_valid) || (mshr_st == M_REQ && req_valid_r && req_ready)) begin
-				mshr_st   <= M_WAIT;
-				mshr_drop <= 1'b1;
+				mshr_st     <= M_WAIT;
+				mshr_idle_r <= 1'b0;
+				mshr_drop   <= 1'b1;
 			end else begin
-				mshr_st   <= M_IDLE;
-				mshr_drop <= 1'b0;
+				mshr_st     <= M_IDLE;
+				mshr_idle_r <= 1'b1;
+				mshr_drop   <= 1'b0;
 			end
 			req_valid_r <= 1'b0;
 			b_we_q      <= {NS{1'b0}};
@@ -689,6 +715,7 @@ module atg_tu_cache #(
 			s4_v        <= 1'b0;
 			s5_v        <= 1'b0;
 			s6_v        <= 1'b0;
+			s7_v        <= 1'b0;
 			s3_slot_err <= {NT{1'b0}};
 		end else begin
 			/* Default single-cycle write enables */
@@ -701,14 +728,7 @@ module atg_tu_cache #(
 
 			/* Q_TAB allocation & retirement */
 			if (ta_accept) begin
-				q_bord[q_tail]  <= ta_bord;
-				for (i = 0; i < 16; i = i + 1)
-					q_lo[q_tail][i*2 +: 2] <= ta_addr[i*32 +: 2];
-				q_wts[q_tail]   <= ta_wts;
-				q_tag[q_tail]   <= ta_tag;
 				q_mask[q_tail]  <= ta_mask;
-				q_ctl[q_tail]   <= ta_ctl;
-				q_value[q_tail] <= ta_value;
 				q_last[q_tail]  <= ta_last;
 				q_done[q_tail]  <= ta_bypass;
 				q_tail          <= q_tail + {{(Q_LOG2-1){1'b0}}, 1'b1};
@@ -869,9 +889,18 @@ module atg_tu_cache #(
 				s6_b23_zero[i] <= !s5_use_eff_w[i] || s5_is_8 || s5_is_16;
 			end
 
-			/* S6: mark q_done on last request of quad */
-			if (s6_v && s6_is_last)
-				q_done[s6_qid] <= 1'b1;
+			/* S6 -> S7: capture extracted texels */
+			s7_v       <= s6_v;
+			s7_qid     <= s6_qid;
+			s7_is_last <= s6_is_last;
+			s7_lane    <= s6_lane;
+			s7_lvec    <= s6_lvec;
+			for (i = 0; i < 4; i = i + 1)
+				s7_tex[i] <= s6_tex[i];
+
+			/* S7: mark q_done on last request of quad */
+			if (s7_v && s7_is_last)
+				q_done[s7_qid] <= 1'b1;
 
 			/* MSHR FSM (single miss engine) */
 			case (mshr_st)
@@ -881,27 +910,32 @@ module atg_tu_cache #(
 					mshr_drop   <= inv;
 					req_valid_r <= 1'b1;
 					mshr_st     <= M_REQ;
+					mshr_idle_r <= 1'b0;
 				end
 			end
 			M_REQ: begin
 				if (req_ready) begin
 					req_valid_r <= 1'b0;
 					mshr_st     <= M_WAIT;
+					mshr_idle_r <= 1'b0;
 				end
 			end
 			M_WAIT: begin
 				if (rsp_valid) begin
 					if (mshr_drop) begin
-						mshr_drop <= 1'b0;
-						mshr_st   <= M_IDLE;
+						mshr_drop   <= 1'b0;
+						mshr_st     <= M_IDLE;
+						mshr_idle_r <= 1'b1;
 					end else if (rsp_error) begin
 						for (i = 0; i < NT; i = i + 1) begin
 							if (s3_line[i] == mline)
 								s3_slot_err[i] <= 1'b1;
 						end
-						mshr_st <= M_IDLE;
+						mshr_st     <= M_IDLE;
+						mshr_idle_r <= 1'b1;
 					end else if (inv) begin
-						mshr_st <= M_IDLE;
+						mshr_st     <= M_IDLE;
+						mshr_idle_r <= 1'b1;
 					end else begin
 						fill_way_q  <= mshr_vway_w;
 						b_wdata_q   <= rsp_rdata;
@@ -911,6 +945,7 @@ module atg_tu_cache #(
 						tag_waddr_q <= mline_set;
 						tag_wdata_q <= mline_tag;
 						mshr_st     <= M_WRITE;
+						mshr_idle_r <= 1'b0;
 					end
 				end
 			end
@@ -924,15 +959,20 @@ module atg_tu_cache #(
 							s3_hit_w[i][fill_way_q] <= 1'b0;
 					end
 				end
-				mshr_drop <= 1'b0;
-				mshr_st   <= s2_v ? M_RETAG : M_IDLE;
+				mshr_drop   <= 1'b0;
+				mshr_st     <= s2_v ? M_RETAG : M_IDLE;
+				mshr_idle_r <= !s2_v;
 			end
 			M_RETAG: begin
 				for (i = 0; i < NT; i = i + 1)
 					s2_vld[i] <= inv ? {WAYS{1'b0}} : vld[s2_line[i][IW-1:0]];
-				mshr_st <= M_IDLE;
+				mshr_st     <= M_IDLE;
+				mshr_idle_r <= 1'b1;
 			end
-			default: mshr_st <= M_IDLE;
+			default: begin
+				mshr_st     <= M_IDLE;
+				mshr_idle_r <= 1'b1;
+			end
 			endcase
 
 			/* Cache invalidation (overrides any concurrent vld/hit set) */
@@ -960,10 +1000,14 @@ module atg_tu_cache #(
 				$display("ERROR [atg_tu_cache]: Q_TAB overflow");
 				$fatal(1);
 			end
-			if (s6_v && q_done[s6_qid]) begin
+			if (s7_v && q_done[s7_qid]) begin
 				$display("ERROR [atg_tu_cache]: duplicate q_done write");
 				$fatal(1);
 			end
+		end
+		if (!rst_inv && (mshr_idle_r !== (mshr_st == M_IDLE))) begin
+			$display("ERROR [atg_tu_cache]: mshr_idle_r mismatch");
+			$fatal(1);
 		end
 	end
 `endif

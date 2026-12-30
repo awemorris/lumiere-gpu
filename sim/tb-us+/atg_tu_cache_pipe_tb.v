@@ -281,7 +281,7 @@ module atg_tu_cache_pipe_tb;
 		run_ot1(0, 0);
 		run_ot0(0, 0);
 
-		/* 1-line hit throughput (32 quads): OT1 <= 44 cyc (~1.13 cyc/q), OT0 <= 140 cyc (~4 cyc/q) */
+		/* 1-line hit throughput (32 quads): OT1 <= 48 cyc (includes S7 +1), OT0 <= 140 cyc (~4 cyc/q) */
 		q_len = 32;
 		for (i = 0; i < 32; i = i + 1) begin
 			q_tag[i] = 16'h100 + i[15:0]; q_mask[i] = 4'hF; q_ctl[i] = {CTL_W{1'b0}}; q_ctl[i][0] = 1'b1;
@@ -289,7 +289,7 @@ module atg_tu_cache_pipe_tb;
 				for (s = 0; s < 4; s = s + 1)
 					q_addr[i][(l*4+s)*32 +: 32] = ((i & 15) << LINE_SHIFT) + ((l*4+s) * 4);
 		end
-		run_ot1(0, 44);
+		run_ot1(0, 48);
 		run_ot0(0, 140);
 
 		/* 2-line hit throughput (32 quads): OT1 <= 76 cyc (~2 cyc/q) */
