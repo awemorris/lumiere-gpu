@@ -99,6 +99,8 @@ module atg_su_fpu #(
 	localparam DW = NPHYS * 32;
 
 	localparam SH = PK_SHARED != 0 && PACKED != 0;
+	localparam integer CORE_LAT = (!SH && SHORT_LAT >= 7) ? 7 : (SHORT_LAT > 6 ? 6 : SHORT_LAT);
+	localparam integer BASE_LAT = (!SH && SHORT_LAT >= 7) ? 7 : 6;
 	localparam SH_CORE_LAT = (SHORT_LAT >= 8) ? 6 : 4;
 	localparam SH_REG_RES  = SH && (SHORT_LAT >= 9);
 	localparam SH_PIPE_LAT = SH ? (SH_CORE_LAT + (SH_REG_RES ? 3 : 2)) : 6;
@@ -310,7 +312,7 @@ module atg_su_fpu #(
 			wire [31:0] sim_b   = x_b[gl*32 +: 32];
 			wire [31:0] sim_c   = x_c[gl*32 +: 32];
 `endif
-			am_fpu_core_usp #(.LAT(SHORT_LAT > 6 ? 6 : SHORT_LAT)) u_core (
+			am_fpu_core_usp #(.LAT(CORE_LAT)) u_core (
 				.clk(clk),
 				.rst_n(rst_n),
 				.en(en),
@@ -361,6 +363,8 @@ module atg_su_fpu #(
 			s5_valid <= s4_valid; s5_warp <= s4_warp; s5_grp <= s4_grp; s5_rd <= s4_rd; s5_mask  <= s4_mask;
 			s6_valid <= s5_valid; s6_warp <= s5_warp; s6_grp <= s5_grp; s6_rd <= s5_rd; s6_lanes <= s5_mask;
 			s6_valid_rep <= {8{s5_valid}};
+			s7_valid <= s6_valid; s7_warp <= s6_warp; s7_grp <= s6_grp; s7_rd <= s6_rd; s7_lanes <= s6_lanes;
+			s7_valid_rep <= {8{s6_valid}};
 			s7_valid <= s6_valid; s7_warp <= s6_warp; s7_grp <= s6_grp; s7_rd <= s6_rd; s7_mask  <= s6_lanes;
 			s8_valid <= s7_valid; s8_warp <= s7_warp; s8_grp <= s7_grp; s8_rd <= s7_rd; s8_lanes <= s7_mask;
 			s8_valid_rep <= {8{s7_valid}};
@@ -828,6 +832,8 @@ module atg_su_fpu #(
 	localparam DW = NPHYS * 32;
 
 	localparam SH = PK_SHARED != 0 && PACKED != 0;
+	localparam integer CORE_LAT = (!SH && SHORT_LAT >= 7) ? 7 : (SHORT_LAT > 6 ? 6 : SHORT_LAT);
+	localparam integer BASE_LAT = (!SH && SHORT_LAT >= 7) ? 7 : 6;
 
 	wire rst_p = !rst_n;
 
@@ -949,7 +955,7 @@ module atg_su_fpu #(
 			wire [31:0] sim_b   = x_b[gl*32 +: 32];
 			wire [31:0] sim_c   = x_c[gl*32 +: 32];
 `endif
-			am_fpu_core_usp #(.LAT(SHORT_LAT > 6 ? 6 : SHORT_LAT)) u_core (
+			am_fpu_core_usp #(.LAT(CORE_LAT)) u_core (
 				.clk(clk),
 				.rst_n(rst_n),
 				.en(en),
@@ -966,22 +972,22 @@ module atg_su_fpu #(
 	end
 	endgenerate
 
-	/* Pipeline control registers for Stages 1 to 6 */
-	(* shreg_extract = "no" *) reg s1_valid, s2_valid, s3_valid, s4_valid, s5_valid, s6_valid;
-	(* shreg_extract = "no" *) reg [7:0] s6_valid_rep;
-	(* shreg_extract = "no" *) reg [WARP_W-1:0] s1_warp, s2_warp, s3_warp, s4_warp, s5_warp, s6_warp;
-	(* shreg_extract = "no" *) reg [GRP_W-1:0]  s1_grp,  s2_grp,  s3_grp,  s4_grp,  s5_grp,  s6_grp;
-	(* shreg_extract = "no" *) reg [6:0]        s1_rd,   s2_rd,   s3_rd,   s4_rd,   s5_rd,   s6_rd;
-	(* shreg_extract = "no" *) reg [NPHYS-1:0]  s1_mask, s2_mask, s3_mask, s4_mask, s5_mask, s6_lanes;
+	/* Pipeline control registers for Stages 1 to 7 */
+	(* shreg_extract = "no" *) reg s1_valid, s2_valid, s3_valid, s4_valid, s5_valid, s6_valid, s7_valid;
+	(* shreg_extract = "no" *) reg [7:0] s6_valid_rep, s7_valid_rep;
+	(* shreg_extract = "no" *) reg [WARP_W-1:0] s1_warp, s2_warp, s3_warp, s4_warp, s5_warp, s6_warp, s7_warp;
+	(* shreg_extract = "no" *) reg [GRP_W-1:0]  s1_grp,  s2_grp,  s3_grp,  s4_grp,  s5_grp,  s6_grp,  s7_grp;
+	(* shreg_extract = "no" *) reg [6:0]        s1_rd,   s2_rd,   s3_rd,   s4_rd,   s5_rd,   s6_rd,   s7_rd;
+	(* shreg_extract = "no" *) reg [NPHYS-1:0]  s1_mask, s2_mask, s3_mask, s4_mask, s5_mask, s6_lanes, s7_lanes;
 
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
-			s1_valid <= 1'b0; s2_valid <= 1'b0; s3_valid <= 1'b0; s4_valid <= 1'b0; s5_valid <= 1'b0; s6_valid <= 1'b0;
-			s6_valid_rep <= 8'd0;
-			s1_warp  <= 0;    s2_warp  <= 0;    s3_warp  <= 0;    s4_warp  <= 0;    s5_warp  <= 0;    s6_warp  <= 0;
-			s1_grp   <= 0;    s2_grp   <= 0;    s3_grp   <= 0;    s4_grp   <= 0;    s5_grp   <= 0;    s6_grp   <= 0;
-			s1_rd    <= 0;    s2_rd    <= 0;    s3_rd    <= 0;    s4_rd    <= 0;    s5_rd    <= 0;    s6_rd    <= 0;
-			s1_mask  <= 0;    s2_mask  <= 0;    s3_mask  <= 0;    s4_mask  <= 0;    s5_mask  <= 0;    s6_lanes <= 0;
+			s1_valid <= 1'b0; s2_valid <= 1'b0; s3_valid <= 1'b0; s4_valid <= 1'b0; s5_valid <= 1'b0; s6_valid <= 1'b0; s7_valid <= 1'b0;
+			s6_valid_rep <= 8'd0; s7_valid_rep <= 8'd0;
+			s1_warp  <= 0;    s2_warp  <= 0;    s3_warp  <= 0;    s4_warp  <= 0;    s5_warp  <= 0;    s6_warp  <= 0;    s7_warp  <= 0;
+			s1_grp   <= 0;    s2_grp   <= 0;    s3_grp   <= 0;    s4_grp   <= 0;    s5_grp   <= 0;    s6_grp   <= 0;    s7_grp   <= 0;
+			s1_rd    <= 0;    s2_rd    <= 0;    s3_rd    <= 0;    s4_rd    <= 0;    s5_rd    <= 0;    s6_rd    <= 0;    s7_rd    <= 0;
+			s1_mask  <= 0;    s2_mask  <= 0;    s3_mask  <= 0;    s4_mask  <= 0;    s5_mask  <= 0;    s6_lanes <= 0;    s7_lanes <= 0;
 		end else if (en) begin
 			s1_valid <= mine || mine_pk;
 			s1_warp  <= x_warp;
@@ -995,6 +1001,8 @@ module atg_su_fpu #(
 			s5_valid <= s4_valid; s5_warp <= s4_warp; s5_grp <= s4_grp; s5_rd <= s4_rd; s5_mask  <= s4_mask;
 			s6_valid <= s5_valid; s6_warp <= s5_warp; s6_grp <= s5_grp; s6_rd <= s5_rd; s6_lanes <= s5_mask;
 			s6_valid_rep <= {8{s5_valid}};
+			s7_valid <= s6_valid; s7_warp <= s6_warp; s7_grp <= s6_grp; s7_rd <= s6_rd; s7_lanes <= s6_lanes;
+			s7_valid_rep <= {8{s6_valid}};
 		end
 	end
 
@@ -1132,11 +1140,17 @@ module atg_su_fpu #(
 		end
 	end
 
-	/* Optional Stage 7 output register when SHORT_LAT > 6 */
+	/* Optional Stage 7+ output register when SHORT_LAT > BASE_LAT */
 	wire [DW-1:0] s_data_pre = s_data_lat6;
+	wire          base_valid     = (BASE_LAT == 7) ? s7_valid     : s6_valid;
+	wire [7:0]    base_valid_rep = (BASE_LAT == 7) ? s7_valid_rep : s6_valid_rep;
+	wire [WARP_W-1:0] base_warp  = (BASE_LAT == 7) ? s7_warp      : s6_warp;
+	wire [GRP_W-1:0]  base_grp   = (BASE_LAT == 7) ? s7_grp       : s6_grp;
+	wire [6:0]        base_rd    = (BASE_LAT == 7) ? s7_rd        : s6_rd;
+	wire [NPHYS-1:0]  base_lanes = (BASE_LAT == 7) ? s7_lanes     : s6_lanes;
 	generate
-	if (SHORT_LAT > 6) begin : g_lat7_out
-		localparam integer EXTRA = SHORT_LAT - 6;
+	if (SHORT_LAT > BASE_LAT) begin : g_lat7_out
+		localparam integer EXTRA = SHORT_LAT - BASE_LAT;
 		(* shreg_extract = "no" *) reg [EXTRA-1:0]      ex_valid;
 		(* shreg_extract = "no" *) reg [7:0]            ex_valid_rep_out;
 		(* shreg_extract = "no" *) reg [WARP_W-1:0]     ex_warp  [0:EXTRA-1];
@@ -1156,12 +1170,12 @@ module atg_su_fpu #(
 					ex_lanes[ke]     <= {NPHYS{1'b0}};
 				end
 			end else if (en) begin
-				ex_valid[0]      <= s6_valid;
-				ex_valid_rep_out <= (EXTRA > 1) ? {8{ex_valid[EXTRA-2]}} : {8{s6_valid}};
-				ex_warp[0]       <= s6_warp;
-				ex_grp[0]        <= s6_grp;
-				ex_rd[0]         <= s6_rd;
-				ex_lanes[0]      <= s6_lanes;
+				ex_valid[0]      <= base_valid;
+				ex_valid_rep_out <= (EXTRA > 1) ? {8{ex_valid[EXTRA-2]}} : {8{base_valid}};
+				ex_warp[0]       <= base_warp;
+				ex_grp[0]        <= base_grp;
+				ex_rd[0]         <= base_rd;
+				ex_lanes[0]      <= base_lanes;
 				for (ke = 1; ke < EXTRA; ke = ke + 1) begin
 					ex_valid[ke]     <= ex_valid[ke-1];
 					ex_warp[ke]      <= ex_warp[ke-1];
@@ -1185,15 +1199,16 @@ module atg_su_fpu #(
 		assign s_rd        = ex_rd[EXTRA-1];
 		assign s_lanes     = ex_lanes[EXTRA-1];
 		assign s_data      = ex_data[EXTRA-1];
-		wire unused_s6_vrep = &{1'b0, s6_valid_rep};
+		wire unused_s6_vrep = &{1'b0, base_valid_rep, s6_valid_rep, s7_valid_rep};
 	end else begin : g_lat6_out
-		assign s_valid     = s6_valid;
-		assign s_valid_rep = s6_valid_rep;
-		assign s_warp      = s6_warp;
-		assign s_grp       = s6_grp;
-		assign s_rd        = s6_rd;
-		assign s_lanes     = s6_lanes;
+		assign s_valid     = base_valid;
+		assign s_valid_rep = base_valid_rep;
+		assign s_warp      = base_warp;
+		assign s_grp       = base_grp;
+		assign s_rd        = base_rd;
+		assign s_lanes     = base_lanes;
 		assign s_data      = s_data_pre;
+		wire unused_s6_vrep = &{1'b0, s6_valid_rep, s7_valid_rep};
 	end
 	endgenerate
 

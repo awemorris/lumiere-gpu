@@ -24,7 +24,7 @@
 `default_nettype none
 
 module am_fpu_core_usp #(
-	parameter LAT = 0	/* latency: 0 = combinational, 4 = 4-stage pipelined */
+	parameter LAT = 0	/* latency: 0 = combinational, 4/5/6/7 = pipelined */
 ) (
 	input wire clk,
 	input wire rst_n,
@@ -1180,7 +1180,56 @@ module am_fpu_core_usp #(
 			s6_os ? 32'h3F800000 :
 			s6_za ? {(s6_sat ? 1'b0 : s6_sr), 31'd0} :
 			{(s6_sat ? 1'b0 : s6_sr), s6_er_fin, s6_mr[22:0]};
-		wire [31:0] cur_rs = (LAT >= 6) ? (s6_byp ? s6_bypass_val : s6_fma_res) :
+		reg        s7_byp, s7_sat, s7_sr, s7_odd, s7_ovf_inf;
+		reg        s7_g, s7_st, s7_m_all1, s7_up;
+		reg        s7_os_c0, s7_os_c1, s7_on_c0, s7_on_c1, s7_za_c0, s7_za_c1;
+		reg [31:0] s7_bypass_val;
+		reg [23:0] s7_m, s7_m_p1;
+		reg [7:0]  s7_er, s7_er_p1;
+
+		always @(posedge clk) begin
+			if (en) begin
+				s7_byp        <= s6_byp;
+				s7_bypass_val <= s6_bypass_val;
+				s7_sat        <= s6_sat;
+				s7_sr         <= s6_sr;
+				s7_odd        <= s6_odd;
+				s7_ovf_inf    <= s6_ovf_inf;
+				s7_m          <= s6_m;
+				s7_g          <= s6_g;
+				s7_st         <= s6_st;
+				s7_m_p1       <= s6_m_p1[23:0];
+				s7_m_all1     <= s6_m_all1;
+				s7_er         <= s6_er[7:0];
+				s7_er_p1      <= s6_er_p1;
+				s7_os_c0      <= s6_os_c0;
+				s7_os_c1      <= s6_os_c1;
+				s7_on_c0      <= s6_on_c0;
+				s7_on_c1      <= s6_on_c1;
+				s7_za_c0      <= s6_za_c0;
+				s7_za_c1      <= s6_za_c1;
+				s7_up         <= s6_up;
+			end
+		end
+
+		wire s7_mc = s7_m_all1 & s7_up;
+		wire s7_os = s7_mc ? s7_os_c1 : s7_os_c0;
+		wire s7_on = s7_mc ? s7_on_c1 : s7_on_c0;
+		wire s7_za = s7_mc ? s7_za_c1 : s7_za_c0;
+		wire [7:0] s7_er_fin = s7_mc ? s7_er_p1 : s7_er;
+		wire [23:0] s7_mr = {
+			s7_up ? s7_m_p1[23:1] : s7_m[23:1],
+			s7_mc ? 1'b0 : s7_odd ? (s7_m[0] | s7_g | s7_st) : (s7_up ? s7_m_p1[0] : s7_m[0])
+		};
+		wire [31:0] s7_fma_res =
+			s7_on ? {s7_sr, s7_ovf_inf ? 31'h7F7FFFFF : 31'h7F800000} :
+			s7_os ? 32'h3F800000 :
+			s7_za ? {(s7_sat ? 1'b0 : s7_sr), 31'd0} :
+			{(s7_sat ? 1'b0 : s7_sr), s7_er_fin, s7_mr[22:0]};
+		wire [31:0] s7_res_w = s7_byp ? s7_bypass_val : s7_fma_res;
+
+		wire [31:0] cur_rs = (LAT >= 7) ? s7_res_w :
+		                     (LAT >= 6) ? (s6_byp ? s6_bypass_val : s6_fma_res) :
 		                     (LAT >= 5) ? (s5_fma ? fma_r : s5_rs_other) :
 		                     s4_fma ? fma_r : s4_other;
 		wire        cur_sat = (LAT >= 5) ? s5_sat : s4_sat;
@@ -1189,7 +1238,7 @@ module am_fpu_core_usp #(
 		assign res = (LAT >= 6) ? cur_rs : ((cur_sat && cur_flt) ? f_sat(cur_rs) : cur_rs);
 		wire unused_c4 = &{1'b0, carry_unused0_rsh, carry_unused1_rint, carry_unused1_neg, carry_unused2_e,
 			s1_fma_carry_unused, s2_fma_sub_carry_unused, carry_unused3_mr, fma3_exp_bo_unused,
-			carry_unused_hi, fma_carry_unused5, s3_w[31], pr_s4[65:64], s6_inc_co_unused, s6_mr[23], s6_m_p1[24],
+			carry_unused_hi, fma_carry_unused5, s3_w[31], pr_s4[65:64], s6_inc_co_unused, s6_mr[23], s7_mr[23], s6_m_p1[24],
 			s4_fx, s4_fy, s4_fz, s4_noc};
 	end
 	endgenerate

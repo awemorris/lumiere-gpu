@@ -44,9 +44,14 @@ module am_fp_add_usp #(
 	am_sub #(.W(8)) u_eab (.a(ea), .b(eb), .bi(1'b0), .d(dab_ab), .bo(eb_gt_ea));
 	am_sub #(.W(8)) u_eba (.a(eb), .b(ea), .bi(1'b0), .d(dab_ba), .bo(ea_gt_eb));
 
-	wire [7:0] mg_g, mg_e;
 	wire [31:0] mag_a = {1'b0, ea, i_a[22:0]};
 	wire [31:0] mag_b = {1'b0, eb, b_in[22:0]};
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	wire a_big   = (mag_a >= mag_b);
+	wire [7:0] dab = eb_gt_ea ? dab_ba : dab_ab;
+	wire unused_ea_gt_eb = ea_gt_eb;
+`else
+	wire [7:0] mg_g, mg_e;
 	genvar gmg;
 	generate
 		for (gmg = 0; gmg < 8; gmg = gmg + 1) begin : g_mge
@@ -72,6 +77,7 @@ module am_fp_add_usp #(
 	wire a_big   = m_ge_hi || (m_e_hi && m_ge_lo);
 	wire [7:0] dab = eb_gt_ea ? dab_ba : dab_ab;
 	wire unused_ea_gt_eb = ea_gt_eb ^ mg_e2[0];
+`endif
 
 	wire a_zero = (ea == 8'd0);
 	wire b_zero = (eb == 8'd0);
