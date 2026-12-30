@@ -1,7 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2190 1480" width="2190" height="1480" role="img" aria-label="Block diagram of the ATG4 configuration of Type C" font-family="Helvetica, Arial, sans-serif"><defs><marker id="m" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#1f5fa8"/></marker><marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#c0272d"/></marker><marker id="p" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#c77700"/></marker><marker id="c" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#6b3fa0"/></marker><marker id="w" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#3f4a56"/></marker></defs><rect width="2190" height="1480" fill="#ffffff"/><text x="40" y="42" font-size="24" text-anchor="start" font-weight="700" fill="#1b2430">Lumiere GPU ATG4: Type C (CP + GPCs)</text>
-<text x="40" y="68" font-size="15" text-anchor="start" font-weight="400" fill="#1b2430">Here with two GPCs. Each GPC: one FPC (fixed pipeline) + one STG with two STCs (each one SU and one TU). Four SUs in all, on one die.</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -30 2190 1510" width="2190" height="1510" role="img" aria-label="Block diagram of the ATG4 configuration of Type C" font-family="Helvetica, Arial, sans-serif"><defs><marker id="m" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#1f5fa8"/></marker><marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#c0272d"/></marker><marker id="p" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#c77700"/></marker><marker id="c" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#6b3fa0"/></marker><marker id="w" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#3f4a56"/></marker></defs><rect y="-30" width="2190" height="1510" fill="#ffffff"/><text x="40" y="12" font-size="24" text-anchor="start" font-weight="700" fill="#1b2430">Lumiere GPU ATG4: Type C (CP + GPCs)</text>
+<text x="40" y="38" font-size="15" text-anchor="start" font-weight="400" fill="#1b2430">Here with two GPCs. Each GPC: one FPC (fixed pipeline) + one STG with two STCs (each one SU and one TU). Four SUs in all, on one die.</text>
 <g transform="translate(200,0)">
-<rect x="36" y="92" width="1918" height="1204" rx="8" fill="#ffffff" stroke="#4a5561" stroke-width="2"/>
+<rect x="36" y="58" width="1918" height="1238" rx="8" fill="#ffffff" stroke="#4a5561" stroke-width="2"/>
+<rect x="48" y="70" width="1207" height="404" rx="8" fill="#fbf7ff" stroke="#6b3fa0" stroke-width="2.2"/>
+<text x="62" y="97" font-size="18" text-anchor="start" font-weight="700" fill="#6b3fa0">CC (Controller Complex)</text>
 <rect x="60" y="112" width="370" height="350" rx="4" fill="#f7f8fa" stroke="#4a5561" stroke-width="1.5"/>
 <text x="245" y="138" font-size="18" text-anchor="middle" font-weight="700" fill="#1b2430">MC</text>
 <rect x="75" y="156" width="340" height="46" rx="4" fill="#d9dde3" stroke="#5d6874" stroke-width="1.2"/>
@@ -21,12 +23,10 @@
 <path d="M131 312 L131 274" fill="none" stroke="#1f5fa8" stroke-width="2.2" marker-end="url(#m)" marker-start="url(#m)"/>
 <text x="140" y="298" font-size="12" text-anchor="start" font-weight="400" fill="#1f5fa8">hit</text>
 <path d="M187 344 L210 344" fill="none" stroke="#3f4a56" stroke-width="1.8" marker-end="url(#w)"/>
-<path d="M270 376 L270 408" fill="none" stroke="#6b3fa0" stroke-width="2.2" marker-end="url(#c)" marker-start="url(#c)"/>
-<text x="279" y="397" font-size="13" text-anchor="start" font-weight="700" fill="#6b3fa0">(a)</text>
 <path d="M350 408 L350 274" fill="none" stroke="#1f5fa8" stroke-width="2.2" marker-end="url(#m)" marker-start="url(#m)"/>
-<text x="358" y="326" font-size="12" text-anchor="start" font-weight="400" fill="#1f5fa8">physical:</text>
-<text x="358" y="342" font-size="12" text-anchor="start" font-weight="400" fill="#1f5fa8">CP, DC,</text>
-<text x="358" y="358" font-size="12" text-anchor="start" font-weight="400" fill="#1f5fa8">walker</text>
+<text x="358" y="373" font-size="12" text-anchor="start" font-weight="400" fill="#1f5fa8">physical:</text>
+<text x="358" y="388" font-size="12" text-anchor="start" font-weight="400" fill="#1f5fa8">CP, DC,</text>
+<text x="358" y="403" font-size="12" text-anchor="start" font-weight="400" fill="#1f5fa8">walker</text>
 <rect x="455" y="112" width="200" height="350" rx="4" fill="#fdf1f1" stroke="#c0272d" stroke-width="1.8"/>
 <text x="555" y="138" font-size="18" text-anchor="middle" font-weight="700" fill="#1b2430">MMU</text>
 <rect x="487" y="156" width="136" height="56" rx="4" fill="#d9dde3" stroke="#5d6874" stroke-width="1.2"/>
@@ -40,11 +40,8 @@
 <text x="555.0" y="358.0" font-size="12" text-anchor="middle" font-weight="400" fill="#1b2430">256 entries</text>
 <rect x="470" y="412" width="170" height="36" rx="4" fill="#cfe0f5" stroke="#1f5fa8" stroke-width="1.2"/>
 <text x="555.0" y="435.0" font-size="14" text-anchor="middle" font-weight="600" fill="#1b2430">AMB port</text>
-<path d="M555 408 L555 376" fill="none" stroke="#6b3fa0" stroke-width="2.2" marker-end="url(#c)" marker-start="url(#c)"/>
-<text x="564" y="397" font-size="13" text-anchor="start" font-weight="700" fill="#6b3fa0">(a)</text>
 <path d="M555 312 L555 296" fill="none" stroke="#3f4a56" stroke-width="1.8" marker-end="url(#w)" marker-start="url(#w)"/>
 <path d="M555 216 L555 232" fill="none" stroke="#3f4a56" stroke-width="1.8" marker-end="url(#w)"/>
-<path d="M474 408 L474 184 L483 184" fill="none" stroke="#6b3fa0" stroke-width="2.2" marker-end="url(#c)" marker-start="url(#c)"/>
 <path d="M636 408 L636 264 L627 264" fill="none" stroke="#1f5fa8" stroke-width="2.2" marker-end="url(#m)" marker-start="url(#m)"/>
 <path d="M56 182 L-150 182" fill="none" stroke="#1f5fa8" stroke-width="4" marker-end="url(#m)" marker-start="url(#m)"/>
 <text x="-60" y="168" font-size="18" text-anchor="middle" font-weight="700" fill="#1f5fa8">AXI4</text>
@@ -83,18 +80,21 @@
 <rect x="784" y="300" width="84" height="46" rx="4" fill="#d9dde3" stroke="#5d6874" stroke-width="1.2"/>
 <text x="826.0" y="320.0" font-size="14" text-anchor="middle" font-weight="600" fill="#1b2430">Mailbox</text>
 <text x="826.0" y="337.0" font-size="12" text-anchor="middle" font-weight="400" fill="#1b2430">faults</text>
-<rect x="784" y="412" width="84" height="36" rx="4" fill="#cfe0f5" stroke="#1f5fa8" stroke-width="1.2"/>
-<text x="826.0" y="435.0" font-size="14" text-anchor="middle" font-weight="600" fill="#1b2430">AMB</text>
-<path d="M826 408 L826 350" fill="none" stroke="#6b3fa0" stroke-width="2.2" marker-end="url(#c)"/>
-<text x="835" y="384" font-size="13" text-anchor="start" font-weight="700" fill="#6b3fa0">(d)</text>
 <path d="M826 296 L826 268 L892 268 L892 210" fill="none" stroke="#6b3fa0" stroke-width="2.2" marker-end="url(#c)"/>
 <text x="887" y="288" font-size="12" text-anchor="middle" font-weight="400" fill="#6b3fa0">interrupt</text>
-<path d="M826 500 L826 452" fill="none" stroke="#6b3fa0" stroke-width="3" marker-end="url(#c)"/>
 <path d="M603 452 L603 500" fill="none" stroke="#1f5fa8" stroke-width="3" marker-end="url(#m)" marker-start="url(#m)"/>
 <path d="M621 452 L621 500" fill="none" stroke="#c0272d" stroke-width="3" marker-end="url(#a)" marker-start="url(#a)"/>
 <path d="M932 452 L932 500" fill="none" stroke="#1f5fa8" stroke-width="3" marker-end="url(#m)" marker-start="url(#m)"/>
 <path d="M950 452 L950 500" fill="none" stroke="#c0272d" stroke-width="3" marker-end="url(#a)" marker-start="url(#a)"/>
 </g>
+<path d="M330 344 L483 344" fill="none" stroke="#6b3fa0" stroke-width="2.2" marker-end="url(#c)" marker-start="url(#c)"/>
+<text x="442.5" y="337" font-size="13" text-anchor="middle" font-weight="700" fill="#6b3fa0">(a)</text>
+<path d="M483 184 L434 184" fill="none" stroke="#6b3fa0" stroke-width="2.2" marker-end="url(#c)" marker-start="url(#c)"/>
+<text x="442.5" y="177" font-size="13" text-anchor="middle" font-weight="700" fill="#6b3fa0">(c)</text>
+<path d="M741 184 L627 184" fill="none" stroke="#6b3fa0" stroke-width="2.2" marker-end="url(#c)" marker-start="url(#c)"/>
+<text x="700.0" y="177" font-size="13" text-anchor="middle" font-weight="700" fill="#6b3fa0">(c)</text>
+<path d="M659 323 L1005 323" fill="none" stroke="#6b3fa0" stroke-width="2.2" marker-end="url(#c)" marker-start="url(#c)"/>
+<text x="700.0" y="316" font-size="13" text-anchor="middle" font-weight="700" fill="#6b3fa0">(d)</text>
 <rect x="1360" y="112" width="250" height="350" rx="4" fill="#ffe39a" stroke="#a87400" stroke-width="1.2"/>
 <text x="1485.0" y="284.0" font-size="14" text-anchor="middle" font-weight="600" fill="#1b2430">BLT</text>
 <text x="1485.0" y="301.0" font-size="12" text-anchor="middle" font-weight="400" fill="#1b2430">copy, fill</text>
@@ -335,5 +335,5 @@
 <text x="60" y="1188" font-size="13" text-anchor="start" font-weight="400" fill="#4a5561">The CP sends every draw to every GPC. The VFs take turns with runs of primitives (32 in a long list). The screen is a checkerboard of 64 x 64 pixel tiles, and each tile belongs to one GPC.</text>
 <text x="60" y="1208" font-size="13" text-anchor="start" font-weight="400" fill="#4a5561">RX front sends a primitive to every GPC whose tiles it covers, its own included, and only when that GPC has a free slot reserved for it. RX back reads the slots in draw order.</text>
 <text x="60" y="1248" font-size="13" text-anchor="start" font-weight="400" fill="#4a5561">The wires from the sequencer to the BLT and the DC are not drawn. The Top Level Fabric serves the DC first (QoS).</text>
-<text x="60" y="1228" font-size="13" text-anchor="start" font-weight="400" fill="#4a5561">Address translation as in Type A: the L1 TLB in the MC and the L2 TLB in the MMU are the only TLBs. (a) missing translation, (d) fault. The GPCs, and the CP for the memory of a session, use virtual addresses, and the MC checks the rights when it fills a cache.</text>
+<text x="60" y="1228" font-size="13" text-anchor="start" font-weight="400" fill="#4a5561">Address translation as in Type A: the L1 TLB in the MC and the L2 TLB in the MMU are the only TLBs. (a) missing translation, (c) root page table and flush, (d) fault: wires in the CC. The GPCs, and the CP for the memory of a session, use virtual addresses, and the MC checks the rights when it fills a cache.</text>
 </g></g></svg>

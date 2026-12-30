@@ -17,16 +17,17 @@ Hardware Microarchitecture Specification for Lumiere GPU ATG4
 | --- | --- | --- |
 | **FPC**, Fixed Pipeline Complex | one `VF`, one `RX`, one `ROP`, and the post-transform buffer `PT` | one; none in a compute-only build |
 | **STC**, Shader/Texture Complex | one `SU` and one `TU` | one |
+| **CC**, Controller Complex | `CP`, the MMU, and `MC` | one |
 
-`CP`, `BLT`, `DC`, `MC`, the MMU, and the Top Level Fabric exist once per GPU (`DC` once per display) and belong to no complex. `MC` and the MMU are nodes of the fabric like the others (§4.1). The unit for atomic operations (`ATOM`) and the first level of the TLB are parts of `MC`.
+`BLT`, `DC`, and the Top Level Fabric exist once per GPU (`DC` once per display) and belong to no complex. The CC holds the parts that manage memory and commands. Inside it, the messages of the address translation have wires of their own (§4.2). For memory traffic, `CP`, the MMU, and `MC` each keep their ports to the Top Level Fabric (§4.1). The unit for atomic operations (`ATOM`) and the first level of the TLB are parts of `MC`.
 
-`CP` consists of the command ring, a RISC-V processor (RV32IM) that runs the firmware, and the sequencer. The firmware turns GHCI commands into micro-operations, and the sequencer carries them out. `CP` has two memory ports: one only for the processor, and one for the command ring, the fence unit, and the records of page flips. In a build with an MMU, a third, narrow port only takes messages about faults (§4.2). The sequencer has no port. It takes operations from the command ring and the processor and drives the units over wires.
+`CP` consists of the command ring, a RISC-V processor (RV32IM) that runs the firmware, and the sequencer. The firmware turns GHCI commands into micro-operations, and the sequencer carries them out. `CP` has two memory ports: one only for the processor, and one for the command ring, the fence unit, and the records of page flips. In a build with an MMU, it also takes messages about faults from the MMU, over wires inside the CC (§4.2). The sequencer has no port. It takes operations from the command ring and the processor and drives the units over wires.
 
 ### 1.2 One FPC with One STC
 
 ![ATG4 with one FPC and one STC](../docs/svg/atg4_one_fpc.svg)
 
-(1) to (4) are the links between the FPC and the STC (§3). `CP` controls every unit over direct wires: it sends `STATE` and kicks, and it gets busy and the faults of the units back. The Top Level Fabric carries memory traffic and the messages of the address translation (§4.2), which the table in the figure lists.
+(1) to (4) are the links between the FPC and the STC (§3). `CP` controls every unit over direct wires: it sends `STATE` and kicks, and it gets busy and the faults of the units back. The Top Level Fabric carries memory traffic. The table in the figure lists the messages of the address translation (§4.2).
 
 ### 1.3 Smaller Paths
 
@@ -59,7 +60,7 @@ ATG4 comes in three types. Each one adds a level to the one before it.
 | Primitive network | no | no | yes (§8.6) |
 | Between the units and `MC` | Top Level Fabric (§4.1) | Top Level Fabric (§4.1) | Top Level Fabric (§4.1), with the additions of §8.8 |
 | Width of links (1) and (2) (§8.3) | 32 bits | `NPHYS` x 32 bits | `NPHYS` x 32 bits |
-| Address translation (§4.2) | in `MC`, with the MMU as a node | the same | the same |
+| Address translation (§4.2) | in the CC: in `MC`, with the MMU beside it | the same | the same |
 | Memory ports of the FPC | two: `VF` and `ROP` | two: `VF` and `ROP` | one per GPC |
 
 - An STG looks from outside like one STC. The FPC and the links (1) to (4) are therefore the same in Type A and Type B.
@@ -179,7 +180,8 @@ The **Top Level Fabric** connects the memory ports of all units to `MC`. All thr
 - **Idle**: memory is idle when neither the switch nor `MC` nor the MMU has work. A request that waits for a translation is work of `MC`. Each reports its own part, and what passes from one to another is counted by at least one of them in every cycle.
 - **Responses** have no ready signal. A unit sends a request only when it has room for the response.
 - **Address translation** is at the entry of `MC`, in all types (§4.2). On the fabric, a request has a virtual or a physical address, and a bit says which.
-- **Messages**: the fabric also carries the messages of the translation between `MC`, the MMU, and `CP` (§4.2). They are ordinary AMB reads and writes.
+- **Page tables**: the reads of the page walker are ordinary AMB reads with a physical address. The other messages of the translation stay inside the CC (§4.2).
+- **Places of the ports**: the ports of `DC` and `BLT` are next to those of the CC. Where the switch is a tree or a ring, their traffic, which is large, then takes the shortest way to `MC` and does not use the part of the switch that the FPC, the STC, or the GPCs use. In a crossbar this only concerns the floorplan.
 - **Writes seen by an STG** (Types B and C): the fabric also carries the virtual line addresses of writes from `MC` to every STG (§8.2).
 - **In Type C** the units are `CP`, `BLT`, `DC`, and the GPCs. In addition to memory traffic, the fabric then carries the messages between `CP` and the GPCs, and between chiplets also primitives (§8). The rules above hold for the memory traffic of every type.
 - **Identity**: the switch gives `MC` the number of the port with every request, for the translation, protection, faults, and the way back.
@@ -192,7 +194,7 @@ In a build with an MMU, the units send virtual addresses. The translation is at 
 | --- | --- | --- |
 | L1 TLB | `MC` | the translations in use, for all units together |
 | Miss queue | `MC` | the requests that wait for a translation |
-| **MMU** (`atg_mmu`) | a node of the Top Level Fabric | L2 TLB (256 entries), page walker, root page tables of the sessions, records of faults |
+| **MMU** (`atg_mmu`) | the CC, with a port to the Top Level Fabric for the walker | L2 TLB (256 entries), page walker, root page tables of the sessions, records of faults |
 | Mailbox | `CP` | the last message about a fault, for the RISC-V processor |
 
 **What a request carries** on the fabric, in addition to its address:
@@ -201,14 +203,14 @@ In a build with an MMU, the units send virtual addresses. The translation is at 
 - the **session**, for a virtual address.
 - whether it is an **instruction fetch**, which needs the right `EXEC`.
 
-**Messages.** All parts talk over the fabric, with AMB reads and writes:
+**Messages.** `CP`, the MMU, and `MC` are in one complex, the CC, and talk over wires of their own. Only the page walker reads memory over the Top Level Fabric, like any unit:
 
 | | Message | From, to | Form |
 | --- | --- | --- | --- |
-| (a) | missing translation | `MC` to the MMU | read; the answer has the physical page, the rights, and `COHERENT`, or says that there is a fault. `MC` reports a violation of the rights that it finds in the L1 TLB in the same way |
-| (b) | page table | the walker to `MC` | read with a physical address |
-| (c) | root page table, TLB flush | the RISC-V processor to the MMU; the flush goes on from the MMU to `MC` | write to a register. The answer of a flush comes when both levels of the TLB are empty |
-| (d) | fault | the MMU to `CP` | write to the mailbox, which interrupts the RISC-V processor |
+| (a) | missing translation | `MC` to the MMU | wires, with a request and an answer; the answer has the physical page, the rights, and `COHERENT`, or says that there is a fault. `MC` reports a violation of the rights that it finds in the L1 TLB in the same way |
+| (b) | page table | the walker to `MC` | AMB read with a physical address |
+| (c) | root page table, TLB flush | the RISC-V processor to the MMU; the flush goes on from the MMU to `MC` | wires, from a write to a register of `CP`. The answer of a flush comes back to the processor when both levels of the TLB are empty |
+| (d) | fault | the MMU to `CP` | wires to the mailbox, which interrupts the RISC-V processor; the mailbox answers |
 
 **Rules**
 
@@ -218,9 +220,10 @@ In a build with an MMU, the units send virtual addresses. The translation is at 
 - **Order**: requests of one port to the same page go on in the order in which they came. A read therefore never passes an earlier write to its address. Requests to different pages have no order, and the tag says which request a response belongs to.
 - **Physical addresses have a way of their own**: on the fabric up to the entry of `MC`, and inside `MC`, a request with a physical address never waits behind one with a virtual address. Otherwise a full miss queue would hold up the walker, which has to empty it. `DC` keeps its own class above both (§4.1).
 - **The messages always get through**: the MMU has a place for every miss that `MC` can have on the way, and it takes messages (a) and (c) without waiting for memory. `MC` always takes the answers and the flush.
-- **Fault**: a request without a valid translation or without the right never reaches the memory. The order of the steps is fixed: the MMU writes the message to the mailbox, waits for its answer, and only then answers `MC`; `MC` then answers the unit with an error. The unit is busy until that answer. When `CP` sees the unit idle, it has therefore already received the fault, however long either way is. The other requests go on.
+- **Fault**: a request without a valid translation or without the right never reaches the memory. The order of the steps is fixed: the MMU sends the message to the mailbox, waits for its answer, and only then answers `MC`; `MC` then answers the unit with an error. The unit is busy until that answer. When `CP` sees the unit idle, it has therefore already received the fault, however long either way is. The other requests go on.
 - **The mailbox always takes a message**. It keeps the first fault: the unit, kind, address, session, stage of the shader, and whether it was a write. Later ones before the processor has read it only set a mark that there were more. A mailbox that could refuse a message would hold up the MMU, and with it the requests that the processor waits for.
 - **`CP` does not walk page tables to reach memory.** Each of its two memory ports marks every request as virtual or physical. An access of the RISC-V processor with a virtual address that fails is answered with an error like that of any unit: it does not stop the processor, and the firmware reports the fault of the command. The mailbox takes the message without the processor, so that an access that the processor waits for cannot hold up its own answer.
+- **Registered wires**: every message in the CC has a request and an answer, and nothing depends on a number of cycles. The wires are registered at the boundary of each unit.
 - **Flush**: a TLB flush also drops a translation that is on the way. Its requests ask again. `CP` empties the L2 of every STG as well (§8.2), because that L2 is found by virtual address.
 - **Caches in front of the translation**: `I$`, `D$`, `T$`, the L2 of an STG, and the depth and stencil cache of `ROP` hold virtual addresses. For the caches that never hold a dirty line, the rights were checked when the line was filled. The depth and stencil cache is write-back: the right to write is checked when a line is written back, and the fault comes only then. A fence is complete only after every line has been written back and answered, so such a fault comes before the fence. The cache is written back before another session is bound and before a mapping changes.
 
@@ -239,7 +242,7 @@ A build without graphics has no FPC and no links (1) to (4). `CP` starts compute
 ## §6 Naming
 
 - The RTL of ATG4 is in `rtl/gpu/atg4-<target>/`.
-- The top module of a complex is `atg_fpc`, `atg_stc`, `atg_stg`, or `atg_gpc`, each in a directory of its own: `fpc/`, `stc/`, `stg/`, `gpc/`. A unit keeps its name and its directory (`atg_vf`, `atg_rx`, `atg_rop`, `atg_su`, `atg_tu`).
+- The top module of a complex is `atg_cc`, `atg_fpc`, `atg_stc`, `atg_stg`, or `atg_gpc`, each in a directory of its own: `cc/`, `fpc/`, `stc/`, `stg/`, `gpc/`. A unit keeps its name and its directory (`atg_vf`, `atg_rx`, `atg_rop`, `atg_su`, `atg_tu`).
 - The Top Level Fabric is in `fabric/`, and the ring of the primitive network in `primring/`. `PT` is in `fpc/`, as `atg_pt`.
 - The halves of `RX` are `atg_rx_front` and `atg_rx_back`.
 - The cache in `MC` is called LLC in new text. The parameters and modules keep the name `L2`.
@@ -493,7 +496,7 @@ A GPC must work in all four cases without a change inside it. This gives the rul
 - **No fixed latency**: nothing at the boundary may depend on a number of cycles, and both sides may have clocks of their own.
 - **Control as messages** (§8.9): busy, kick, fault, and abort are messages, not levels that both sides see in the same cycle. An abort is a request that each GPC answers when it is empty. Messages carry the number of the session, so a late one from before an abort is recognized and dropped.
 - **Credits**: a ready signal cannot stop a sender at a distance in time. Between dies the sender holds credits for the buffer of the receiver, and the buffer covers a round trip.
-- **Paths that ATG3 did not need**: `CP` and the GPCs send each other messages, and on chiplets the GPCs send each other primitives (§8.6). In Types A and B the Top Level Fabric knows only the paths to `MC` and those of the address translation (§4.2), so it needs these paths in addition in Type C.
+- **Paths that ATG3 did not need**: `CP` and the GPCs send each other messages, and on chiplets the GPCs send each other primitives (§8.6). In Types A and B the Top Level Fabric knows only the paths to `MC`, so it needs these paths in addition in Type C.
 - **Separate flow control**: the three kinds may share the wires of a link, and with one connection (§8.1) also the Top Level Fabric, but not their credits. A stalled kind must not block another one.
 - **Link layer**: it delivers in order and without loss. A link between boards needs a check code and a resend. A link that goes down is reported as a fault and must not hang the GPU.
 
@@ -503,7 +506,7 @@ Open:
 
 - **Place of the memory**: whether each die or board has its own `MC` and DRAM, or all of them use one `MC`. Over QSFP28, color, depth, and textures should be in the memory next to the GPC that uses them; the tiles of §8.5 decide the place of color and depth. Textures would then be copied or fetched from a distance.
 - **Coherence and `ATOM`** with several `MC`s: which `MC` owns an address, and how `fence` reaches all of them.
-- **Address translation** with several `MC`s: each one has its own L1 TLB, and a flush has to reach all of them. Whether they share one MMU depends on the place of the memory.
+- **Address translation** with several `MC`s: each one has its own L1 TLB, and a flush has to reach all of them. Whether they share one MMU depends on the place of the memory. An `MC` outside the CC has no wires to the MMU, so its messages (a) and (c) would have to cross the Top Level Fabric.
 - **Place of `CP`, `DC`, and the host interface**: in one of the dies, or in a die of their own.
 - **Topology** between dies: ring, mesh, or full connection, and the route of a primitive that has several destinations.
 
@@ -599,13 +602,14 @@ The L2 is one bank and takes one request per cycle. A second bank may be added t
 | Links (1) to (4) in the form of §3 | in the RTL (`atg4-ultrascale+`) |
 | `ATOM` in `MC` (`atg_mc_atom_root`) | in the RTL, for builds with one STC |
 | `CP` with its RISC-V processor inside (§1.1) | in the RTL (`atg4-ultrascale+`) |
-| G-CPT and R-CPT (`atg_g_cpt`, `atg_r_cpt`, §8.9) | not yet |
-| L2 of the STG (`atg_stg_l2`, `atg_stg_l2_txn`) | not yet |
-| Addresses of writes from `MC` to the STGs (§8.2) | not yet |
-| L1 TLB and miss queue in `MC`, the MMU as a node, the messages of §4.2, the mailbox in `CP` | in the RTL (`atg4-ultrascale+`): `atg_mc_tlb` in `atg_mc` (`HAS_MMU_L1`), `atg_mmu_node` as `C_MMU` on `atg_top_fabric` for page-table walk reads (b), `atg_mmu_bridge` removed, units emit VA with `c_req_virt = 1`; messages (a), (c), and (d) use dedicated sideband handshake wires between `MC`, `MMU`, and `CP` (`atg_cp_mmu`) |
-| Wide links (1) and (2) (§8.3) | not yet |
+| G-CPT and R-CPT (`atg_g_cpt`, `atg_r_cpt`, §8.9) | in the RTL (`atg4-ultrascale+`, `CFG_HAS_GPC`) |
+| L2 of the STG (`atg_stg_l2`, `atg_stg_l2_txn`) | in the RTL (`atg4-ultrascale+`, `CFG_HAS_STG`/`CFG_HAS_GPC`) |
+| Addresses of writes from `MC` to the STGs (§8.2) | in the RTL (`atg4-ultrascale+`, `CFG_HAS_STG`/`CFG_HAS_GPC`) |
+| CC (`atg_cc`) | not yet |
+| L1 TLB and miss queue in `MC`, the MMU with a port for its walker, the messages of §4.2, the mailbox in `CP` | in the RTL (`atg4-ultrascale+`): `atg_mc_tlb` in `atg_mc` (`HAS_MMU_L1`), `atg_mmu_node` as `C_MMU` on `atg_top_fabric` for page-table walk reads (b), `atg_mmu_bridge` removed, units emit VA with `c_req_virt = 1`; messages (a), (c), and (d) use dedicated sideband handshake wires inside CC (`atg_cp_mmu`) |
+| Wide links (1) and (2) (§8.3) | in the RTL (`atg4-ultrascale+`, `CFG_HAS_STG`/`CFG_HAS_GPC`) |
 | Workgroups to the STCs and GPCs with room (§8.5) | not yet: each `SU` takes the workgroups of its number |
-| STG Fabric (§8.10) | not yet |
+| STG Fabric (§8.10) | in the RTL (`atg4-ultrascale+`, `CFG_HAS_STG`/`CFG_HAS_GPC`) |
 | STG (`atg_stg`, `atg_stg_pt_mux`) | not yet |
 | GPC (`atg_gpc`) | not yet |
 | Layouts of Types B and C in `atg_top` (§1.4) | not yet |
