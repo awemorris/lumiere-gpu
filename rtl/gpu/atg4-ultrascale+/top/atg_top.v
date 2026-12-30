@@ -657,9 +657,13 @@ module atg_top #(
 	wire [3:0] active_mmu_session;	/* forward-declared: the fabric and x_fault_tag connections below use it before the MMU block assigns it */
 	/*
 	 * MC clients: 0 CP, 1 BLT, then the present blocks in this order: CPU,
-	 * VF, TU, ROP, the atomic unit (with any SU), EXT, and two per SU.
+	 * VF, TU, ROP, the atomic unit (with SUs, unless there is one STC), EXT,
+	 * and two per SU.
 	 */
-	localparam HAS_ATOM = NSU > 0 ? 1 : 0;
+	localparam SU_NOC_ACTIVE = (NSU > 0) && ((USE_NOC_FABRIC != 0) || (NSU > 2));
+	localparam USE_STC = (NSU == 1) && !SU_NOC_ACTIVE;
+	/* One STC sends its atomics on its D$ port and the MC performs them. */
+	localparam HAS_ATOM = (NSU > 0 && !USE_STC) ? 1 : 0;
 	/* Vulkan 1.0 core rendering (CAPS[30] and the FMT capability): every graphics block and
 	 * Vulkan's 64 varying components (the KC705's shape). */
 	localparam CORE1 = HAS_VF != 0 && HAS_RX != 0 && HAS_ROP != 0 && HAS_TU != 0 && NSU != 0 &&
@@ -678,8 +682,6 @@ module atg_top #(
 	localparam [7:0] C_DC8 = C_DC;
 	localparam HAS_EXT = EXT_CLIENT != 0 || HAS_DISP != 0;
 	localparam C_SU = C_EXT + (HAS_EXT ? 1 : 0);	/* SU/trunk base MC client index */
-	localparam SU_NOC_ACTIVE = (NSU > 0) && ((USE_NOC_FABRIC != 0) || (NSU > 2));
-	localparam USE_STC = (NSU == 1) && !SU_NOC_ACTIVE;
 	localparam SU_TRUNKS = (NSU == 0) ? 0 :
 	                       (!SU_NOC_ACTIVE ? (2 * NSU) :
 	                       ((NSU >= 128) ? 8 : ((NSU >= 16) ? 4 : ((NSU >= 8) ? 2 : 1))));
@@ -1699,6 +1701,8 @@ module atg_top #(
 		.HAS_MMU_WALK(HAS_HW_WALKER != 0 ? 1 : 0),
 		.USE_NOC_FABRIC(SU_NOC_ACTIVE ? 1 : 0),
 		.SU_BASE(C_SU - FPC_PORT),
+		.ATOM_IN_MC(USE_STC ? 1 : 0),
+		.ATOM_CLIENT(C_SU - FPC_PORT),	/* the STC's D$ port */
 		.HAS_BLT(HAS_BLT),
 		.AXE_SELF_MASK(port_mask(AXE_SELF))
 	) mc (
@@ -2864,10 +2868,6 @@ module atg_top #(
 			.t_rsp_tag(HAS_TU != 0 ? u_rsp_tag[C_TU*8 +: 8] : 8'd0),
 			.t_rsp_rdata(HAS_TU != 0 ? u_rsp_rdata[C_TU*LINE_BITS +: LINE_BITS] : {LINE_BITS{1'b0}}),
 			.t_rsp_error(HAS_TU != 0 ? u_rsp_error[C_TU] : 1'b0),
-			.at_valid(su_at_valid[0]), .at_stage(su_at_stage[1:0]), .at_ready(su_at_ready[0]),
-			.at_op(su_at_op[3:0]), .at_addr(su_at_addr[ATOM_AW-1:0]),
-			.at_a(su_at_a[31:0]), .at_b(su_at_b[31:0]),
-			.at_rsp_valid(at_rsp_valid[0]), .at_old(at_old), .at_error(at_error),
 			.su_busy(su_busy_v[0]), .su_fsm(su_fsm_v[3:0]), .su_scrub_busy(su_scrub_v[0]),
 			.su_fault(su_fault_v[0]), .su_fault_kind(su_fault_kind_v[7:0]),
 			.su_fault_addr(su_fault_addr_v[63:0]), .su_fault_stage(su_fault_stage_v[3:0]),
@@ -2875,7 +2875,16 @@ module atg_top #(
 			.tu_busy(tu_busy), .tu_dt_fault(tu_dt_fault), .tu_dt_fault_addr(tu_dt_fault_addr)
 		);
 
-		wire unused_stc = &{1'b0, stc_vl_avail_u, stc_fl_avail_u, stc_vl_slot_u, stc_fl_slot_u};
+		/* The STC sends its atomics on its D$ port: none for the MC's atomic unit. */
+		assign su_at_valid = 1'b0;
+		assign su_at_op = 4'd0;
+		assign su_at_addr = {(ATOM_PORTS*ATOM_AW){1'b0}};
+		assign su_at_a = 32'd0;
+		assign su_at_b = 32'd0;
+		assign su_at_stage = 2'd0;
+
+		wire unused_stc = &{1'b0, stc_vl_avail_u, stc_fl_avail_u, stc_vl_slot_u, stc_fl_slot_u,
+			su_at_ready, at_rsp_valid, at_old, at_error};
 	end else if (NSU > 0 && !SU_NOC_ACTIVE) begin : g_su_legacy_xbar
 		/* Packed per-SU fabric vectors (flat crossbar for FPGA NSU <= 2) */
 		wire [NSU_V-1:0] su_vl_req_v, su_vl_gnt_v, su_vl_avail_v, su_vl_we_v, su_vl_go_v;
@@ -3891,23 +3900,33 @@ module atg_top #(
 		assign su_fault_stage = fault_stg;
 		assign su_fault_wr = fault_w;
 
-		atg_mc_atom #(
-			.ADDR_W(UNIT_ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT), .NATOM(ATOM_PORTS),
-			.AW(ATOM_PORTS > 1 ? $clog2(ATOM_PORTS) : 1),
-			.ENABLE_INT64_ATOMIC(ENABLE_INT64_ATOMIC)
-		) atom (
-			.clk(clk), .rst_n(core_rst_n), .sess_abort(sess_abort),
-			.at_valid(at_valid), .at_ready(at_ready), .at_op(at_op), .at_addr(at_addr),
-			.at_a(at_a), .at_b(at_b), .at_stage(su_mc_at_stage), .at_rsp_valid(mc_at_rsp_valid), .at_old(mc_at_old),
-			.at_error(mc_at_error), .busy(atom_busy),
-			.req_valid(u_req_valid[C_ATOM]), .req_ready(u_req_ready[C_ATOM]),
-			.req_write(u_req_write[C_ATOM]), .req_line(u_req_line[C_ATOM*UNIT_LA_W +: UNIT_LA_W]),
-			.req_be(u_req_be[C_ATOM*LINE_BYTES +: LINE_BYTES]),
-			.req_wdata(u_req_wdata[C_ATOM*LINE_BITS +: LINE_BITS]),
-			.req_tag(u_req_tag[C_ATOM*8 +: 8]),
-			.rsp_valid(u_rsp_valid[C_ATOM]), .rsp_write(u_rsp_write[C_ATOM]), .rsp_tag(u_rsp_tag[C_ATOM*8 +: 8]),
-			.rsp_rdata(u_rsp_rdata[C_ATOM*LINE_BITS +: LINE_BITS]), .rsp_error(u_rsp_error[C_ATOM])
-		);
+		if (HAS_ATOM != 0) begin : g_mc_atom
+			atg_mc_atom #(
+				.ADDR_W(UNIT_ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT), .NATOM(ATOM_PORTS),
+				.AW(ATOM_PORTS > 1 ? $clog2(ATOM_PORTS) : 1),
+				.ENABLE_INT64_ATOMIC(ENABLE_INT64_ATOMIC)
+			) atom (
+				.clk(clk), .rst_n(core_rst_n), .sess_abort(sess_abort),
+				.at_valid(at_valid), .at_ready(at_ready), .at_op(at_op), .at_addr(at_addr),
+				.at_a(at_a), .at_b(at_b), .at_stage(su_mc_at_stage), .at_rsp_valid(mc_at_rsp_valid), .at_old(mc_at_old),
+				.at_error(mc_at_error), .busy(atom_busy),
+				.req_valid(u_req_valid[C_ATOM]), .req_ready(u_req_ready[C_ATOM]),
+				.req_write(u_req_write[C_ATOM]), .req_line(u_req_line[C_ATOM*UNIT_LA_W +: UNIT_LA_W]),
+				.req_be(u_req_be[C_ATOM*LINE_BYTES +: LINE_BYTES]),
+				.req_wdata(u_req_wdata[C_ATOM*LINE_BITS +: LINE_BITS]),
+				.req_tag(u_req_tag[C_ATOM*8 +: 8]),
+				.rsp_valid(u_rsp_valid[C_ATOM]), .rsp_write(u_rsp_write[C_ATOM]), .rsp_tag(u_rsp_tag[C_ATOM*8 +: 8]),
+				.rsp_rdata(u_rsp_rdata[C_ATOM*LINE_BITS +: LINE_BITS]), .rsp_error(u_rsp_error[C_ATOM])
+			);
+		end else begin : g_atom_in_mc
+			/* The STC's busy covers its atomic. */
+			assign atom_busy = 1'b0;
+			assign at_ready = {ATOM_PORTS{1'b0}};
+			assign mc_at_rsp_valid = {ATOM_PORTS{1'b0}};
+			assign mc_at_old = 32'd0;
+			assign mc_at_error = 1'b0;
+			wire unused_at = &{1'b0, at_valid, at_op, at_addr, at_a, at_b, su_mc_at_stage};
+		end
 	end else begin : g_no_su
 		assign spine_pt_scrub_busy = 1'b0;
 		assign su_at_stage = 2'd0;
