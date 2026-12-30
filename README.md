@@ -1,7 +1,6 @@
 Lumiere GPU
 ===========
 
-[![CI](https://github.com/awemorris/lumiere-gpu/actions/workflows/ci.yml/badge.svg)](https://github.com/awemorris/lumiere-gpu/actions/workflows/ci.yml)
 [![License: Zlib](https://img.shields.io/badge/License-Zlib-blue.svg)](https://opensource.org/licenses/Zlib)
 [![GHCI 1.0 / 1.1](https://img.shields.io/badge/GHCI-1.0%20%7C%201.1-indigo.svg)](spec/ghci-1.1.md)
 [![Target: Xilinx KC705 / XCKU5P](https://img.shields.io/badge/Target-KC705%20200MHz%20%7C%20XCKU5P%20400MHz-emerald.svg)](boards/)
