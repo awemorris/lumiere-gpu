@@ -2559,7 +2559,7 @@ module atg_top #(
 			.desc_bind_va(cp_desc_bind_va), .desc_bind_size(cp_desc_bind_size),
 			.desc_inval(tu_desc_inval),
 			.tx_valid(tx_valid), .tx_ready(tx_ready), .tx_op(tx_op), .tx_slot(tx_slot),
-			.tx_samp_slot(tx_samp_slot), .tx_vs(tx_vs), .tx_cs(tx_cs),
+			.tx_samp_slot(tx_samp_slot), .tx_slot_oob(2'd0), .tx_vs(tx_vs), .tx_cs(tx_cs),
 			.tx_mask(tx_mask), .tx_coord(tx_coord), .tx_off(tx_off), .tx_tag(tx_tag),
 			.tx_last(tx_last),
 			.tr_valid(tu_tr_valid), .tr_ready(tu_tr_ready), .tr_tag(tu_tr_tag), .tr_data(tu_tr_data),

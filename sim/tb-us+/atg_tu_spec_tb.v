@@ -79,7 +79,7 @@ module atg_tu_spec_tb;
 		.desc_bind_va(desc_bind_va), .desc_bind_size(desc_bind_size),
 		.desc_inval(desc_inval),
 		.tx_valid(tx_valid), .tx_ready(tx_ready), .tx_op(tx_op),
-		.tx_slot(tx_slot), .tx_samp_slot(tx_samp_slot), .tx_cs(1'b0), .tx_vs(1'b0),
+		.tx_slot(tx_slot), .tx_samp_slot(tx_samp_slot), .tx_slot_oob(2'd0), .tx_cs(1'b0), .tx_vs(1'b0),
 		.tx_mask(4'hF), .tx_coord(tx_coord), .tx_off(12'd0), .tx_tag(tx_tag), .tx_last(1'b1),
 		.tr_valid(tr_valid), .tr_ready(1'b1), .tr_tag(tr_tag), .tr_data(tr_data), .tr_last(tr_last),
 		.req_valid(req_valid), .req_ready(1'b1), .req_write(req_write),

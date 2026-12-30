@@ -266,6 +266,7 @@ module atg_stc #(
 	wire su_tx_valid, su_tx_ready, su_tx_last;
 	wire [7:0] su_tx_op;
 	wire [15:0] su_tx_slot, su_tx_samp_slot;
+	wire [1:0] su_tx_slot_oob;
 	wire [3:0] su_tx_mask;
 	wire su_tx_vs, su_tx_cs;
 	wire [639:0] su_tx_coord;
@@ -325,7 +326,7 @@ module atg_stc #(
 		.pt_exp_grp(pt_exp_grp), .pt_exp_word(pt_exp_word),
 		.pt_exp_mask(pt_exp_mask), .pt_exp_data(pt_exp_data),
 		.tx_valid(su_tx_valid), .tx_ready(su_tx_ready), .tx_op(su_tx_op),
-		.tx_slot(su_tx_slot), .tx_samp_slot(su_tx_samp_slot), .tx_slot_oob(), .tx_vs(su_tx_vs), .tx_cs(su_tx_cs),
+		.tx_slot(su_tx_slot), .tx_samp_slot(su_tx_samp_slot), .tx_slot_oob(su_tx_slot_oob), .tx_vs(su_tx_vs), .tx_cs(su_tx_cs),
 		.tx_mask(su_tx_mask), .tx_coord(su_tx_coord), .tx_off(su_tx_off),
 		.tx_tag(su_tx_tag), .tx_last(su_tx_last),
 		.tr_valid(su_tr_valid), .tr_ready(su_tr_ready),
@@ -417,6 +418,7 @@ module atg_stc #(
 		wire tu_tx_valid, tu_tx_ready, tu_tx_last;
 		wire [7:0] tu_tx_op;
 		wire [15:0] tu_tx_slot, tu_tx_samp_slot;
+		wire [1:0] tu_tx_slot_oob;
 		wire [3:0] tu_tx_mask;
 		wire tu_tx_vs, tu_tx_cs;
 		wire [639:0] tu_tx_coord;
@@ -427,12 +429,12 @@ module atg_stc #(
 		wire [511:0] tu_tr_data;
 
 		if (STC_TU_PIPE != 0) begin : g_tu_pipe
-			atg_ex_rt_skid #(.WIDTH(715), .SL_S(7)) u_tx_pipe (
+			atg_ex_rt_skid #(.WIDTH(717), .SL_S(7)) u_tx_pipe (
 				.clk(clk), .rst_n(rst_n), .flush(sess_abort),
 				.in_valid(su_tx_valid), .in_ready(su_tx_ready),
-				.in_data({su_tx_op, su_tx_slot, su_tx_samp_slot, su_tx_vs, su_tx_cs, su_tx_mask, su_tx_coord, su_tx_off, su_tx_tag, su_tx_last}),
+				.in_data({su_tx_op, su_tx_slot, su_tx_samp_slot, su_tx_slot_oob, su_tx_vs, su_tx_cs, su_tx_mask, su_tx_coord, su_tx_off, su_tx_tag, su_tx_last}),
 				.out_valid(tu_tx_valid), .out_ready(tu_tx_ready),
-				.out_data({tu_tx_op, tu_tx_slot, tu_tx_samp_slot, tu_tx_vs, tu_tx_cs, tu_tx_mask, tu_tx_coord, tu_tx_off, tu_tx_tag, tu_tx_last})
+				.out_data({tu_tx_op, tu_tx_slot, tu_tx_samp_slot, tu_tx_slot_oob, tu_tx_vs, tu_tx_cs, tu_tx_mask, tu_tx_coord, tu_tx_off, tu_tx_tag, tu_tx_last})
 			);
 			atg_ex_rt_skid #(.WIDTH(529), .SL_S(7)) u_tr_pipe (
 				.clk(clk), .rst_n(rst_n), .flush(sess_abort),
@@ -447,6 +449,7 @@ module atg_stc #(
 			assign tu_tx_op        = su_tx_op;
 			assign tu_tx_slot      = su_tx_slot;
 			assign tu_tx_samp_slot = su_tx_samp_slot;
+			assign tu_tx_slot_oob  = su_tx_slot_oob;
 			assign tu_tx_vs        = su_tx_vs;
 			assign tu_tx_cs        = su_tx_cs;
 			assign tu_tx_mask      = su_tx_mask;
@@ -487,7 +490,8 @@ module atg_stc #(
 			.ENABLE_SAMPLER_YCBCR(TU_ENABLE_SAMPLER_YCBCR),
 			.ENABLE_NON_UNIFORM_TEX_IDX(ENABLE_NON_UNIFORM_TEX_IDX),
 			.ENABLE_DEPTH32F_S8(TU_ENABLE_DEPTH32F_S8),
-			.ENABLE_STENCIL8(TU_ENABLE_STENCIL8)
+			.ENABLE_STENCIL8(TU_ENABLE_STENCIL8),
+			.EXT_SLOT_OOB(1)
 		) u_tu (
 			.clk(clk), .rst_n(tu_rst_n_u), .sess_abort(tu_sess_abort_u),
 			.st_we(tu_st_we_u), .st_idx(tu_st_idx_u), .st_wdata(tu_st_wdata_u),
@@ -497,7 +501,7 @@ module atg_stc #(
 			.desc_bind_va(tu_desc_bind_va_r), .desc_bind_size(tu_desc_bind_size_r),
 			.desc_inval(tu_desc_inval_r),
 			.tx_valid(tu_tx_valid), .tx_ready(tu_tx_ready), .tx_op(tu_tx_op), .tx_slot(tu_tx_slot),
-			.tx_samp_slot(tu_tx_samp_slot), .tx_vs(tu_tx_vs), .tx_cs(tu_tx_cs),
+			.tx_samp_slot(tu_tx_samp_slot), .tx_slot_oob(tu_tx_slot_oob), .tx_vs(tu_tx_vs), .tx_cs(tu_tx_cs),
 			.tx_mask(tu_tx_mask), .tx_coord(tu_tx_coord), .tx_off(tu_tx_off), .tx_tag(tu_tx_tag),
 			.tx_last(tu_tx_last),
 			.tr_valid(tu_tr_valid), .tr_ready(tu_tr_ready), .tr_tag(tu_tr_tag), .tr_data(tu_tr_data),
