@@ -569,6 +569,9 @@ module atg_vf_fetch #(
 `endif
 	reg [LA_W-1:0] l2_r1;
 	reg [LINE_SHIFT-1:0] off_r;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* equivalent_register_removal = "no" *) reg [2:0] off_hi_rep [0:5];
+`endif
 	reg xline_r;
 
 	/* Upper bits of off_r for Stage 1 of byte aligner */
@@ -595,9 +598,7 @@ module atg_vf_fetch #(
 			
 			LUT1 #(.INIT(2'b10)) u_oh2 (.O(off_hi_b[gb][2]), .I0(off_hi[2]));
 `elsif SYNTH_KINTEX_ULTRASCALE
-			assign off_hi_b[gb][0] = off_hi[0];
-			assign off_hi_b[gb][1] = off_hi[1];
-			assign off_hi_b[gb][2] = off_hi[2];
+			assign off_hi_b[gb] = off_hi_rep[gb / 4];
 `else
 			assign off_hi_b[gb] = off_hi;
 `endif
@@ -1495,6 +1496,10 @@ module atg_vf_fetch #(
 			l2_r0 <= {LA_W{1'b0}};
 			l2_r1 <= {LA_W{1'b0}};
 			off_r <= {LINE_SHIFT{1'b0}};
+`ifdef SYNTH_KINTEX_ULTRASCALE
+			for (ri = 0; ri < 6; ri = ri + 1)
+				off_hi_rep[ri] <= 3'd0;
+`endif
 			xline_r <= 1'b0;
 			s_val_8_r <= 8'd0;
 			s_pnd_8_r <= 8'd0;
@@ -1779,6 +1784,10 @@ module atg_vf_fetch #(
 			if (ce_oob_b[0]) begin
 				oob_r     <= cur_chk && (boff_hi_nz_r || bend_cy_r || lim_lt_bend);
 				off_r     <= addr[LINE_SHIFT-1:0];
+`ifdef SYNTH_KINTEX_ULTRASCALE
+				for (ri = 0; ri < 6; ri = ri + 1)
+					off_hi_rep[ri] <= (LINE_SHIFT == 5) ? {1'b0, addr[4:3]} : addr[5:3];
+`endif
 				xline_r   <= xline_w;
 				rr0_r     <= s_rr[k_lo_b[35]];
 				st_is_oob <= 1'b0;
