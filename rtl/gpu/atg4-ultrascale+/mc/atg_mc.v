@@ -119,32 +119,29 @@ module atg_mc #(
 	parameter HAS_BLT = 1,		/* 0 when BLT client slot 1 is unused */
 	parameter [NCLIENT-1:0] AXE_SELF_MASK = {NCLIENT{1'b0}},	/* clients that report their own AXI errors */
 	parameter ATOM_IN_MC = 0,	/* 1: atg_mc_atom_root performs the atomics in the stream */
-	parameter [7:0] ATOM_CLIENT = 8'd0	/* ... that client ATOM_CLIENT writes with tag bit 7 */
+	parameter [7:0] ATOM_CLIENT = 8'd0,	/* ... that client ATOM_CLIENT writes with tag bit 7 */
+	parameter RFW_PORT = LINE_BYTES*8 + 11 + ((USE_NOC_FABRIC != 0) ? (((ROOT_CLIENT >= 0 && ROOT_CLIENT < NCLIENT) ? 1 : 0) + 6) : 4)
 ) (
 	input wire clk,
 	input wire rst_n,
 
-	input wire [NCLIENT-1:0] c_req_valid,
-	output wire [NCLIENT-1:0] c_req_ready,
-	input wire [NCLIENT-1:0] c_req_write,
-	input wire [NCLIENT*(ADDR_W-LINE_SHIFT)-1:0] c_req_line,
-	input wire [NCLIENT*LINE_BYTES-1:0] c_req_be,
-	input wire [NCLIENT*LINE_BYTES*8-1:0] c_req_wdata,
-	input wire [NCLIENT*8-1:0] c_req_tag,
-	input wire [NCLIENT-1:0] c_req_chk,
-	input wire [NCLIENT-1:0] c_req_tbl,
-	input wire [NCLIENT*6-1:0] c_req_slot,
-	input wire [NCLIENT*4-1:0] c_req_session,
-	input wire [NCLIENT*2-1:0] c_req_exec_type,
-	input wire [NCLIENT-1:0] c_req_nocache,
-	input wire [NCLIENT-1:0] c_req_prot,
-
-	output wire [NCLIENT-1:0] rsp_valid,
-	output wire [NCLIENT-1:0] rsp_write,
-	output wire [NCLIENT*8-1:0] rsp_tag,
-	output wire [NCLIENT*LINE_BYTES*8-1:0] rsp_rdata,
-	output wire [NCLIENT-1:0] rsp_error,
-	output wire [NCLIENT-1:0] rsp_nocache,
+	input wire [NCLIENT-1:0] c_take,
+	input wire [NCLIENT-1:0] c_take_chk,
+	input wire [NCLIENT-1:0] c_rsp_done,
+	input wire t_req_valid,
+	output wire t_req_ready,
+	input wire [LINE_BYTES*8-1:0] t_req_data,
+	input wire t_req_last,
+	output wire t_rsp_valid,
+	input wire t_rsp_ready,
+	output wire [RFW_PORT-1:0] t_rsp_data,
+	input wire s_req_valid,
+	output wire s_req_ready,
+	input wire [LINE_BYTES*8-1:0] s_req_data,
+	input wire s_req_last,
+	output wire s_rsp_valid,
+	output wire [RFW_PORT-1:0] s_rsp_data,
+	input wire t_rsp_idle,
 
 	input wire quiesce,
 	input wire flush,
@@ -250,56 +247,6 @@ module atg_mc #(
 	localparam HAS_LOCAL = LOCAL_BYTES != {ADDR_W{1'b0}} ? 1 : 0;
 	localparam [ADDR_W:0] LOCAL_END = {1'b0, LOCAL_BASE} + {1'b0, LOCAL_BYTES};
 
-	/* The tree. */
-	wire t_req_valid, t_req_ready, t_req_last;
-	wire [LINE_BITS-1:0] t_req_data;
-	wire t_rsp_valid, t_rsp_ready, t_rsp_idle;
-	wire [RFW-1:0] t_rsp_data;
-	wire s_req_valid, s_req_ready, s_req_last, s_rsp_valid;
-	wire [LINE_BITS-1:0] s_req_data;
-	wire [RFW-1:0] s_rsp_data;
-
-	/* DC preemption: when dc_urgent or dc_panic is asserted AND DC is requesting,
-	 * hold other rendering clients (exempting Client 0: CP). */
-	wire [NCLIENT-1:0] dc_preempt = (HAS_DC != 0 && (dc_urgent || dc_panic) && c_req_valid[RC]) ?
-		(~({{(NCLIENT-1){1'b0}}, 1'b1} << RC) & ~{{(NCLIENT-1){1'b0}}, 1'b1}) : {NCLIENT{1'b0}};
-
-	reg [NCLIENT-1:0] tree_hold_r;
-`ifdef SYNTH_KINTEX7
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n)
-			tree_hold_r <= {NCLIENT{1'b0}};
-		else
-			tree_hold_r <= ({NCLIENT{quiesce}} & ~QUIESCE_EXEMPT) | dc_preempt;
-	end
-`elsif SYNTH_KINTEX_ULTRASCALE
-	/* Keep non-root clients held across a flush and a few cycles after it, as the generic build does. */
-	reg [9:0] flush_hold_sr;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
-			flush_hold_sr <= 10'd0;
-			tree_hold_r   <= {NCLIENT{1'b0}};
-		end else begin
-			flush_hold_sr <= {flush_hold_sr[8:0], flush || (USE_FLUSH_REP != 0 && (|flush_rep))};
-			tree_hold_r   <= ({NCLIENT{quiesce || flush || (|flush_hold_sr)}} & ~QUIESCE_EXEMPT) | dc_preempt;
-		end
-	end
-`else
-	/* Keep non-root clients held until pipelined tree/router flush waves drain. */
-	reg [9:0] flush_hold_sr;
-	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) begin
-			flush_hold_sr <= 10'd0;
-			tree_hold_r   <= {NCLIENT{1'b0}};
-		end else begin
-			flush_hold_sr <= {flush_hold_sr[8:0], flush || (USE_FLUSH_REP != 0 && (|flush_rep))};
-			tree_hold_r   <= ({NCLIENT{quiesce || flush || (|flush_hold_sr)}} & ~QUIESCE_EXEMPT) | dc_preempt;
-		end
-	end
-`endif
-
-	wire [NCLIENT-1:0] tree_hold = tree_hold_r;
-	wire [NCLIENT-1:0] c_req_ready_raw;
 	wire m_bready_raw;
 
 `ifdef SYNTH_KINTEX7
@@ -308,7 +255,6 @@ module atg_mc #(
 	LUT1 #(.INIT(2'h1)) u_mc_rst1 (.I0(rst_n), .O(mc_rst_sync1));
 	LUT1 #(.INIT(2'h1)) u_mc_rst2 (.I0(rst_n), .O(mc_rst_sync2));
 
-	assign c_req_ready = c_req_ready_raw;
 	assign m_bready = m_bready_raw;
 `elsif SYNTH_KINTEX_ULTRASCALE
 	wire mc_rst_sync, mc_rst_sync1, mc_rst_sync2;
@@ -316,155 +262,61 @@ module atg_mc #(
 	assign mc_rst_sync1 = mc_rst_sync;
 	assign mc_rst_sync2 = mc_rst_sync;
 
-	assign c_req_ready = c_req_ready_raw;
 	assign m_bready = m_bready_raw;
 `else
-	assign c_req_ready = c_req_ready_raw;
 	assign m_bready = m_bready_raw;
 `endif
 
 	/* Split flush fanout across independent replicated CP registers or LUT1 buffers */
 `ifdef SYNTH_KINTEX7
-	wire flush_tree_raw, flush_asm_raw, flush_cnt_raw, flush_l2_raw, flush_prot;
+	wire flush_asm_raw, flush_cnt_raw, flush_l2_raw, flush_prot;
 	generate
 		if (USE_FLUSH_REP) begin : g_frep
-			assign flush_tree_raw = flush_rep[0];
 			assign flush_asm_raw  = flush_rep[1];
 			assign flush_cnt_raw  = flush_rep[2];
 			assign flush_l2_raw   = flush_rep[3];
 			LUT1 #(.INIT(2'h2)) u_flp (.I0(flush_rep[1]), .O(flush_prot));
 		end else begin : g_fbuf
-			LUT1 #(.INIT(2'h2)) u_flt (.I0(flush), .O(flush_tree_raw));
 			LUT1 #(.INIT(2'h2)) u_fla (.I0(flush), .O(flush_asm_raw));
 			LUT1 #(.INIT(2'h2)) u_flc (.I0(flush), .O(flush_cnt_raw));
 			LUT1 #(.INIT(2'h2)) u_fll (.I0(flush), .O(flush_l2_raw));
 			LUT1 #(.INIT(2'h2)) u_flp (.I0(flush), .O(flush_prot));
 		end
 	endgenerate
-	wire flush_tree = flush_tree_raw;
 	wire flush_asm  = flush_asm_raw;
 	wire flush_cnt  = flush_cnt_raw;
 	wire flush_l2   = flush_l2_raw;
 `elsif SYNTH_KINTEX_ULTRASCALE
-	wire flush_tree_raw, flush_asm_raw, flush_cnt_raw, flush_l2_raw, flush_prot;
+	wire flush_asm_raw, flush_cnt_raw, flush_l2_raw, flush_prot;
 	generate
 		if (USE_FLUSH_REP) begin : g_frep
-			assign flush_tree_raw = flush_rep[0];
 			assign flush_asm_raw  = flush_rep[1];
 			assign flush_cnt_raw  = flush_rep[2];
 			assign flush_l2_raw   = flush_rep[3];
 			assign flush_prot = flush_rep[1];
 		end else begin : g_fbuf
-			assign flush_tree_raw = flush;
 			assign flush_asm_raw = flush;
 			assign flush_cnt_raw = flush;
 			assign flush_l2_raw = flush;
 			assign flush_prot = flush;
 		end
 	endgenerate
-	wire flush_tree = flush_tree_raw;
 	wire flush_asm  = flush_asm_raw;
 	wire flush_cnt  = flush_cnt_raw;
 	wire flush_l2   = flush_l2_raw;
 `else
-	reg [5:0] flush_mc_q;
+	reg [4:0] flush_mc_q;
 	always @(posedge clk or negedge rst_n) begin
-		if (!rst_n) flush_mc_q <= 6'd0;
-		else if (USE_FLUSH_REP) flush_mc_q <= {flush_rep[1], flush_rep[1], flush_rep[3], flush_rep[2], flush_rep[1], flush_rep[0]};
-		else flush_mc_q <= {6{flush}};
+		if (!rst_n) flush_mc_q <= 5'd0;
+		else if (USE_FLUSH_REP) flush_mc_q <= {flush_rep[1], flush_rep[1], flush_rep[3], flush_rep[2], flush_rep[1]};
+		else flush_mc_q <= {5{flush}};
 	end
-	wire flush_tree = flush_mc_q[0];
-	wire flush_asm  = flush_mc_q[1];
-	wire flush_cnt  = flush_mc_q[2];
-	wire flush_l2   = flush_mc_q[3];
-	wire flush_prot = flush_mc_q[4];
-	wire flush_asmb = flush_mc_q[5];
+	wire flush_asm  = flush_mc_q[0];
+	wire flush_cnt  = flush_mc_q[1];
+	wire flush_l2   = flush_mc_q[2];
+	wire flush_prot = flush_mc_q[3];
+	wire flush_asmb = flush_mc_q[4];
 `endif
-
-	generate
-	if (USE_NOC_FABRIC == 0) begin : g_xbar
-`ifdef SYNTH_KINTEX_ULTRASCALE
-		atg_mc_ring #(
-			.NCLIENT(NCLIENT), .HIGH_MASK(HIGH_MASK), .HAS_ROOT(HAS_ROOT), .ROOT_SPLIT(HAS_DC),
-			.ROOT_KEEP(HAS_KEEP), .ROOT_CLIENT(RC), .HAS_BLT(HAS_BLT), .TREE_L(TREE_L), .RW(RW),
-			.SPLIT_MASK(SPLIT_MASK), .ALT_CLIENT(ALT_CLIENT),
-			.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
-			.VRAM_AW(VRAM_AW), .VRAM_BASE(VRAM_BASE)
-		) tree (
-			.clk(clk), .rst_n(rst_n), .flush(flush_tree), .hold(tree_hold),
-			.c_req_valid(c_req_valid), .c_req_ready(c_req_ready_raw), .c_req_write(c_req_write),
-			.c_req_line(c_req_line), .c_req_be(c_req_be), .c_req_wdata(c_req_wdata),
-			.c_req_tag(c_req_tag),
-			.c_req_chk(HAS_PROT != 0 ? c_req_chk : {NCLIENT{1'b0}}),
-			.c_req_tbl((HAS_PROT != 0 || HAS_PMEM != 0) ? c_req_tbl : {NCLIENT{1'b0}}),
-			.c_req_slot(HAS_PROT != 0 ? c_req_slot : {6*NCLIENT{1'b0}}),
-			.c_req_nocache(c_req_nocache),
-			.c_req_prot(c_req_prot),
-			.c_rsp_valid(rsp_valid), .c_rsp_write(rsp_write), .c_rsp_tag(rsp_tag),
-			.c_rsp_rdata(rsp_rdata), .c_rsp_error(rsp_error), .rsp_nocache(rsp_nocache),
-			.r_req_valid(t_req_valid), .r_req_ready(t_req_ready), .r_req_data(t_req_data),
-			.r_req_last(t_req_last),
-			.r_rsp_valid(t_rsp_valid), .r_rsp_ready(t_rsp_ready), .r_rsp_data(t_rsp_data),
-			.s_req_valid(s_req_valid), .s_req_ready(s_req_ready), .s_req_data(s_req_data),
-			.s_req_last(s_req_last), .s_rsp_valid(s_rsp_valid), .s_rsp_data(s_rsp_data),
-			.rsp_idle(t_rsp_idle)
-		);
-`else
-		atg_mc_tree #(
-			.NCLIENT(NCLIENT), .HIGH_MASK(HIGH_MASK), .HAS_ROOT(HAS_ROOT), .ROOT_SPLIT(HAS_DC),
-			.ROOT_KEEP(HAS_KEEP), .ROOT_CLIENT(RC), .TREE_L(TREE_L), .RW(RW), .ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES),
-			.SPLIT_MASK(SPLIT_MASK), .ALT_CLIENT(ALT_CLIENT),
-			.LINE_SHIFT(LINE_SHIFT), .VRAM_AW(VRAM_AW), .VRAM_BASE(VRAM_BASE)
-		) tree (
-			.clk(clk), .rst_n(rst_n), .flush(flush_tree), .hold(tree_hold),
-			.c_req_valid(c_req_valid), .c_req_ready(c_req_ready_raw), .c_req_write(c_req_write),
-			.c_req_line(c_req_line), .c_req_be(c_req_be), .c_req_wdata(c_req_wdata),
-			.c_req_tag(c_req_tag),
-			.c_req_chk(HAS_PROT != 0 ? c_req_chk : {NCLIENT{1'b0}}),
-			.c_req_tbl((HAS_PROT != 0 || HAS_PMEM != 0) ? c_req_tbl : {NCLIENT{1'b0}}),
-			.c_req_slot(HAS_PROT != 0 ? c_req_slot : {6*NCLIENT{1'b0}}),
-			.c_req_nocache(c_req_nocache),
-			.c_req_prot(c_req_prot),
-			.c_rsp_valid(rsp_valid), .c_rsp_write(rsp_write), .c_rsp_tag(rsp_tag),
-			.c_rsp_rdata(rsp_rdata), .c_rsp_error(rsp_error), .rsp_nocache(rsp_nocache),
-			.r_req_valid(t_req_valid), .r_req_ready(t_req_ready), .r_req_data(t_req_data),
-			.r_req_last(t_req_last),
-			.r_rsp_valid(t_rsp_valid), .r_rsp_ready(t_rsp_ready), .r_rsp_data(t_rsp_data),
-			.s_req_valid(s_req_valid), .s_req_ready(s_req_ready), .s_req_data(s_req_data),
-			.s_req_last(s_req_last), .s_rsp_valid(s_rsp_valid), .s_rsp_data(s_rsp_data),
-			.rsp_idle(t_rsp_idle)
-		);
-`endif
-		wire unused_noc_meta = &{1'b0, c_req_session, c_req_exec_type, SU_BASE[0]};
-	end else begin : g_noc
-		atg_mc_noc #(
-			.NCLIENT(NCLIENT), .HIGH_MASK(HIGH_MASK), .HAS_ROOT(HAS_ROOT), .ROOT_SPLIT(HAS_DC),
-			.ROOT_KEEP(HAS_KEEP), .ROOT_CLIENT(RC), .SU_BASE(SU_BASE), .HAS_BLT(HAS_BLT), .RW(RW),
-			.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
-			.VRAM_AW(VRAM_AW), .VRAM_BASE(VRAM_BASE)
-		) tree (
-			.clk(clk), .rst_n(rst_n), .flush(flush_tree), .hold(tree_hold),
-			.c_req_valid(c_req_valid), .c_req_ready(c_req_ready_raw), .c_req_write(c_req_write),
-			.c_req_line(c_req_line), .c_req_be(c_req_be), .c_req_wdata(c_req_wdata),
-			.c_req_tag(c_req_tag),
-			.c_req_chk(HAS_PROT != 0 ? c_req_chk : {NCLIENT{1'b0}}),
-			.c_req_tbl((HAS_PROT != 0 || HAS_PMEM != 0) ? c_req_tbl : {NCLIENT{1'b0}}),
-			.c_req_slot(HAS_PROT != 0 ? c_req_slot : {6*NCLIENT{1'b0}}),
-			.c_req_session(c_req_session),
-			.c_req_exec_type(c_req_exec_type),
-			.c_req_nocache(c_req_nocache),
-			.c_req_prot(c_req_prot),
-			.c_rsp_valid(rsp_valid), .c_rsp_write(rsp_write), .c_rsp_tag(rsp_tag),
-			.c_rsp_rdata(rsp_rdata), .c_rsp_error(rsp_error), .rsp_nocache(rsp_nocache),
-			.r_req_valid(t_req_valid), .r_req_ready(t_req_ready), .r_req_data(t_req_data),
-			.r_req_last(t_req_last),
-			.r_rsp_valid(t_rsp_valid), .r_rsp_ready(t_rsp_ready), .r_rsp_data(t_rsp_data),
-			.s_req_valid(s_req_valid), .s_req_ready(s_req_ready), .s_req_data(s_req_data),
-			.s_req_last(s_req_last), .s_rsp_valid(s_rsp_valid), .s_rsp_data(s_rsp_data),
-			.rsp_idle(t_rsp_idle)
-		);
-	end
-	endgenerate
 
 	/*
 	 * The requests being assembled at the root: the tree's (A) and the DC's
@@ -912,8 +764,8 @@ module atg_mc #(
 	wire ax_zero;
 
 	atg_mc_cnt #(.NCLIENT(NCLIENT), .UNIT_MASK(UNIT_MASK), .KEEP_MASK(KEEP_MASK)) cnt (
-		.clk(clk), .rst_n(rst_n), .flush(flush_cnt), .take(c_req_valid & c_req_ready_raw),
-		.take_chk(HAS_PROT != 0 ? c_req_chk : {NCLIENT{1'b0}}), .rsp(rsp_valid), .done(done),
+		.clk(clk), .rst_n(rst_n), .flush(flush_cnt), .take(c_take),
+		.take_chk(c_take_chk), .rsp(c_rsp_done), .done(done),
 		.done_chk(done_chk), .done_keep(pg_valid && pg_ready ? pg_keep : bad && bad_keep),
 		.ax_inc(gi_valid && gi_ready && !gi_keep), .ax_dec(l2_rsp_valid && !l2_keep),
 		.pend_zero(pend_zero), .chk_idle(chk_idle), .unit_idle(unit_idle), .ax_zero(ax_zero)
@@ -2716,7 +2568,8 @@ module atg_mc #(
 	assign l2_idle_out = l2_idle;
 	assign mc_bus_stall = (m_awvalid && !m_awready) || (m_wvalid && !m_wready) || (m_arvalid && !m_arready);
 	assign fsm = {!(m_idle_fsm && l2_idle), !axi_idle, !chk_idle, !unit_idle};
-	wire unused_ok = &{1'b0, bad_head, s_req_valid, mmu_walk_req_addr[2:0]};
+	wire unused_ok = &{1'b0, bad_head, s_req_valid, mmu_walk_req_addr[2:0],
+		HIGH_MASK, SPLIT_MASK, ALT_CLIENT, QUIESCE_EXEMPT, (SU_BASE != 0), (HAS_BLT != 0), dc_urgent};
 endmodule
 
 `default_nettype wire

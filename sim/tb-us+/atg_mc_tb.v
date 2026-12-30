@@ -284,18 +284,55 @@ module atg_mc_case #(
 
 	wire awid, arid, bid, rid;
 
+	localparam FAB_HAS_ROOT = (ROOT >= 0 && ROOT < N) ? 1 : 0;
+	localparam FAB_NT = N - FAB_HAS_ROOT;
+	localparam FAB_TREE_L = FAB_NT > 1 ? $clog2(FAB_NT) : 0;
+	localparam FAB_RW = (USE_NOC != 0) ? (FAB_HAS_ROOT + 6) : ((FAB_TREE_L + FAB_HAS_ROOT > 0) ? (FAB_TREE_L + FAB_HAS_ROOT) : 1);
+	localparam FAB_RFW = 256 + 10 + FAB_RW + 1;
+	wire fab_r_req_valid, fab_r_req_ready, fab_r_req_last;
+	wire [255:0] fab_r_req_data;
+	wire fab_r_rsp_valid, fab_r_rsp_ready, fab_rsp_idle;
+	wire [FAB_RFW-1:0] fab_r_rsp_data;
+	wire fab_s_req_valid, fab_s_req_ready, fab_s_req_last, fab_s_rsp_valid;
+	wire [255:0] fab_s_req_data;
+	wire [FAB_RFW-1:0] fab_s_rsp_data;
+	wire [N-1:0] fab_c_take, fab_c_take_chk, fab_c_rsp_done;
+
+	atg_top_fabric #(.NCLIENT(N), .HIGH_MASK(HIGH), .ROOT_CLIENT(ROOT), .VRAM_AW(VRAM_AW),
+		.HAS_PROT(PROT), .ROOT_KEEP(KEEP), .QUIESCE_EXEMPT(EXEMPT),
+		.USE_NOC_FABRIC(USE_NOC), .SU_BASE(SU_BASE), .RFW(FAB_RFW)) u_fabric (
+		.clk(clk), .rst_n(rst_n),
+		.c_req_valid(c_req_valid), .c_req_ready(c_req_ready), .c_req_write(c_req_write),
+		.c_req_line(c_req_line), .c_req_be(c_req_be), .c_req_wdata(c_req_wdata),
+		.c_req_tag(c_req_tag), .c_req_chk({N{1'b0}}), .c_req_tbl({N{1'b0}}),
+		.c_req_slot({6*N{1'b0}}), .c_req_session({4*N{1'b0}}), .c_req_exec_type({2*N{1'b0}}),
+		.c_req_nocache({N{1'b0}}), .c_req_prot({N{1'b0}}),
+		.rsp_valid(rsp_valid), .rsp_write(rsp_write), .rsp_tag(rsp_tag),
+		.rsp_rdata(rsp_rdata), .rsp_error(rsp_error), .rsp_nocache(),
+		.quiesce(quiesce), .flush(flush), .flush_rep(4'd0),
+		.dc_urgent(dc_urgent), .dc_panic(dc_panic),
+		.r_req_valid(fab_r_req_valid), .r_req_ready(fab_r_req_ready), .r_req_data(fab_r_req_data),
+		.r_req_last(fab_r_req_last), .r_rsp_valid(fab_r_rsp_valid), .r_rsp_ready(fab_r_rsp_ready),
+		.r_rsp_data(fab_r_rsp_data), .s_req_valid(fab_s_req_valid), .s_req_ready(fab_s_req_ready),
+		.s_req_data(fab_s_req_data), .s_req_last(fab_s_req_last), .s_rsp_valid(fab_s_rsp_valid),
+		.s_rsp_data(fab_s_rsp_data), .c_take(fab_c_take), .c_take_chk(fab_c_take_chk),
+		.c_rsp_done(fab_c_rsp_done), .rsp_idle(fab_rsp_idle)
+	);
+
 	atg_mc #(.NCLIENT(N), .HIGH_MASK(HIGH), .ROOT_CLIENT(ROOT), .VRAM_AW(VRAM_AW),
 		.UNIT_MASK(~EXEMPT), .HAS_PROT(PROT), .ROOT_KEEP(KEEP),
 		.QUIESCE_EXEMPT(EXEMPT),
 		.USE_NOC_FABRIC(USE_NOC), .SU_BASE(SU_BASE),
 		.LOCAL_BASE(TWO != 0 ? 32'h00020000 : 32'd0),
-		.LOCAL_BYTES(TWO != 0 ? 32'h00020000 : 32'd0)) dut (
-		.clk(clk), .rst_n(rst_n), .c_req_nocache({N{1'b0}}), .c_req_prot({N{1'b0}}), .dc_prot_allow(1'b0), .disp_prot_chk_valid(1'b0), .disp_prot_chk_pa(32'd0),
-		.c_req_valid(c_req_valid), .c_req_ready(c_req_ready), .c_req_write(c_req_write),
-		.c_req_line(c_req_line), .c_req_be(c_req_be), .c_req_wdata(c_req_wdata),
-		.c_req_tag(c_req_tag), .c_req_chk({N{1'b0}}), .c_req_tbl({N{1'b0}}),
-		.c_req_slot({6*N{1'b0}}), .c_req_session({4*N{1'b0}}), .c_req_exec_type({2*N{1'b0}}), .rsp_valid(rsp_valid), .rsp_write(rsp_write),
-		.rsp_tag(rsp_tag), .rsp_rdata(rsp_rdata), .rsp_error(rsp_error),
+		.LOCAL_BYTES(TWO != 0 ? 32'h00020000 : 32'd0),
+		.RFW_PORT(FAB_RFW)) dut (
+		.clk(clk), .rst_n(rst_n), .dc_prot_allow(1'b0), .disp_prot_chk_valid(1'b0), .disp_prot_chk_pa(32'd0),
+		.c_take(fab_c_take), .c_take_chk(fab_c_take_chk), .c_rsp_done(fab_c_rsp_done),
+		.t_req_valid(fab_r_req_valid), .t_req_ready(fab_r_req_ready), .t_req_data(fab_r_req_data),
+		.t_req_last(fab_r_req_last), .t_rsp_valid(fab_r_rsp_valid), .t_rsp_ready(fab_r_rsp_ready),
+		.t_rsp_data(fab_r_rsp_data), .s_req_valid(fab_s_req_valid), .s_req_ready(fab_s_req_ready),
+		.s_req_data(fab_s_req_data), .s_req_last(fab_s_req_last), .s_rsp_valid(fab_s_rsp_valid),
+		.s_rsp_data(fab_s_rsp_data), .t_rsp_idle(fab_rsp_idle),
 		.quiesce(quiesce), .flush(flush), .flush_rep(4'd0), .l2_flush(1'b0),
 		.aperture_base(32'h00002000), .aperture_limit(32'h00080000),
 		.axi_idle(axi_idle), .fault(fault), .fault_client(fault_client),
