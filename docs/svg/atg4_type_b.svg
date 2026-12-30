@@ -1,0 +1,258 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1730 1625" width="1730" height="1625" role="img" aria-label="Block diagram of the ATG4 configuration of Type B" font-family="Helvetica, Arial, sans-serif"><defs><marker id="m" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#1f5fa8"/></marker><marker id="p" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#c0272d"/></marker><marker id="c" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#6b3fa0"/></marker><marker id="w" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#3f4a56"/></marker></defs><rect width="1730" height="1625" fill="#ffffff"/><text x="40" y="42" font-size="24" text-anchor="start" font-weight="700" fill="#1b2430">Lumiere GPU ATG4: Type B (CP + FPC + STG)</text>
+<text x="40" y="68" font-size="15" text-anchor="start" font-weight="400" fill="#1b2430">One FPC (fixed pipeline) + one STG, here with two STCs (each one SU and one TU). The CP controls both over direct wires, as in Type A.</text>
+<g transform="translate(200,0)">
+<rect x="36" y="92" width="1468" height="1184" rx="8" fill="#ffffff" stroke="#4a5561" stroke-width="2"/>
+<rect x="60" y="112" width="370" height="350" rx="4" fill="#f7f8fa" stroke="#4a5561" stroke-width="1.5"/>
+<text x="245" y="138" font-size="18" text-anchor="middle" font-weight="700" fill="#1b2430">MC</text>
+<rect x="75" y="156" width="340" height="46" rx="4" fill="#d9dde3" stroke="#5d6874" stroke-width="1.2"/>
+<text x="245.0" y="184.0" font-size="14" text-anchor="middle" font-weight="600" fill="#1b2430">LLC (optional)</text>
+<rect x="75" y="224" width="340" height="46" rx="4" fill="#ffe39a" stroke="#a87400" stroke-width="1.2"/>
+<text x="245.0" y="252.0" font-size="14" text-anchor="middle" font-weight="600" fill="#1b2430">ATOM (atomics)</text>
+<path d="M245 206 L245 220" fill="none" stroke="#1f5fa8" stroke-width="1.8" marker-end="url(#m)" marker-start="url(#m)"/>
+<rect x="75" y="316" width="112" height="56" rx="4" fill="#d9dde3" stroke="#5d6874" stroke-width="1.2"/>
+<text x="131.0" y="341.0" font-size="14" text-anchor="middle" font-weight="600" fill="#1b2430">L1 TLB</text>
+<text x="131.0" y="358.0" font-size="12" text-anchor="middle" font-weight="400" fill="#1b2430">for all units</text>
+<rect x="214" y="316" width="112" height="56" rx="4" fill="#ffe39a" stroke="#a87400" stroke-width="1.2"/>
+<text x="270.0" y="341.0" font-size="14" text-anchor="middle" font-weight="600" fill="#1b2430">Miss queue</text>
+<text x="270.0" y="358.0" font-size="12" text-anchor="middle" font-weight="400" fill="#1b2430">hits go on</text>
+<rect x="75" y="412" width="340" height="36" rx="4" fill="#cfe0f5" stroke="#1f5fa8" stroke-width="1.2"/>
+<text x="245.0" y="435.0" font-size="14" text-anchor="middle" font-weight="600" fill="#1b2430">AMB port</text>
+<path d="M131 408 L131 376" fill="none" stroke="#c0272d" stroke-width="2.2" marker-end="url(#p)" marker-start="url(#p)"/>
+<path d="M131 312 L131 274" fill="none" stroke="#1f5fa8" stroke-width="2.2" marker-end="url(#m)" marker-start="url(#m)"/>
+<text x="140" y="298" font-size="12" text-anchor="start" font-weight="400" fill="#1f5fa8">hit</text>
+<path d="M187 344 L210 344" fill="none" stroke="#3f4a56" stroke-width="1.8" marker-end="url(#w)"/>
+<path d="M270 376 L270 408" fill="none" stroke="#6b3fa0" stroke-width="2.2" marker-end="url(#c)" marker-start="url(#c)"/>
+<text x="279" y="397" font-size="13" text-anchor="start" font-weight="700" fill="#6b3fa0">(a)</text>
+<path d="M350 408 L350 274" fill="none" stroke="#1f5fa8" stroke-width="2.2" marker-end="url(#m)" marker-start="url(#m)"/>
+<text x="358" y="326" font-size="12" text-anchor="start" font-weight="400" fill="#1f5fa8">physical:</text>
+<text x="358" y="342" font-size="12" text-anchor="start" font-weight="400" fill="#1f5fa8">CP, DC,</text>
+<text x="358" y="358" font-size="12" text-anchor="start" font-weight="400" fill="#1f5fa8">walker</text>
+<rect x="455" y="112" width="200" height="350" rx="4" fill="#fdf1f1" stroke="#c0272d" stroke-width="1.8"/>
+<text x="555" y="138" font-size="18" text-anchor="middle" font-weight="700" fill="#1b2430">MMU</text>
+<rect x="487" y="156" width="136" height="56" rx="4" fill="#d9dde3" stroke="#5d6874" stroke-width="1.2"/>
+<text x="555.0" y="181.0" font-size="14" text-anchor="middle" font-weight="600" fill="#1b2430">Registers</text>
+<text x="555.0" y="198.0" font-size="12" text-anchor="middle" font-weight="400" fill="#1b2430">root PTs, faults</text>
+<rect x="487" y="236" width="136" height="56" rx="4" fill="#ffe39a" stroke="#a87400" stroke-width="1.2"/>
+<text x="555.0" y="261.0" font-size="14" text-anchor="middle" font-weight="600" fill="#1b2430">Walker</text>
+<text x="555.0" y="278.0" font-size="12" text-anchor="middle" font-weight="400" fill="#1b2430">page tables</text>
+<rect x="487" y="316" width="136" height="56" rx="4" fill="#d9dde3" stroke="#5d6874" stroke-width="1.2"/>
+<text x="555.0" y="341.0" font-size="14" text-anchor="middle" font-weight="600" fill="#1b2430">L2 TLB</text>
+<text x="555.0" y="358.0" font-size="12" text-anchor="middle" font-weight="400" fill="#1b2430">256 entries</text>
+<rect x="470" y="412" width="170" height="36" rx="4" fill="#cfe0f5" stroke="#1f5fa8" stroke-width="1.2"/>
+<text x="555.0" y="435.0" font-size="14" text-anchor="middle" font-weight="600" fill="#1b2430">AMB port</text>
+<path d="M555 408 L555 376" fill="none" stroke="#6b3fa0" stroke-width="2.2" marker-end="url(#c)" marker-start="url(#c)"/>
+<text x="564" y="397" font-size="13" text-anchor="start" font-weight="700" fill="#6b3fa0">(a)</text>
+<path d="M555 312 L555 296" fill="none" stroke="#3f4a56" stroke-width="1.8" marker-end="url(#w)" marker-start="url(#w)"/>
+<path d="M555 216 L555 232" fill="none" stroke="#3f4a56" stroke-width="1.8" marker-end="url(#w)"/>
+<path d="M474 408 L474 184 L483 184" fill="none" stroke="#6b3fa0" stroke-width="2.2" marker-end="url(#c)" marker-start="url(#c)"/>
+<path d="M636 408 L636 264 L627 264" fill="none" stroke="#1f5fa8" stroke-width="2.2" marker-end="url(#m)" marker-start="url(#m)"/>
+<path d="M56 182 L-150 182" fill="none" stroke="#1f5fa8" stroke-width="4" marker-end="url(#m)" marker-start="url(#m)"/>
+<text x="-60" y="168" font-size="18" text-anchor="middle" font-weight="700" fill="#1f5fa8">AXI4</text>
+<text x="-60" y="206" font-size="13" text-anchor="middle" font-weight="400" fill="#1b2430">to the DRAM controller</text>
+<text x="-60" y="223" font-size="13" text-anchor="middle" font-weight="400" fill="#1b2430">or the NoC of the SoC</text>
+<g transform="translate(160,0)">
+<rect x="520" y="112" width="500" height="350" rx="6" fill="#f3ecfa" stroke="#6b3fa0" stroke-width="1.5"/>
+<text x="770" y="134" font-size="18" text-anchor="middle" font-weight="700" fill="#1b2430">CP</text>
+<rect x="534" y="170" width="130" height="36" rx="4" fill="#ffffff" stroke="#7a8794" stroke-width="1.2"/>
+<text x="599.0" y="193.0" font-size="14" text-anchor="middle" font-weight="600" fill="#1b2430">Cmd ring</text>
+<rect x="705" y="170" width="130" height="36" rx="4" fill="#ffffff" stroke="#7a8794" stroke-width="1.2"/>
+<text x="770.0" y="193.0" font-size="14" text-anchor="middle" font-weight="600" fill="#1b2430">Sequencer</text>
+<rect x="876" y="170" width="130" height="36" rx="4" fill="#ffffff" stroke="#7a8794" stroke-width="1.2"/>
+<text x="941.0" y="193.0" font-size="14" text-anchor="middle" font-weight="600" fill="#1b2430">RISC-V (RV32IM)</text>
+<rect x="580" y="234" width="110" height="34" rx="4" fill="#ffffff" stroke="#7a8794" stroke-width="1.2"/>
+<text x="635.0" y="256.0" font-size="14" text-anchor="middle" font-weight="600" fill="#1b2430">Fence unit</text>
+<rect x="534" y="412" width="156" height="36" rx="4" fill="#cfe0f5" stroke="#1f5fa8" stroke-width="1.2"/>
+<text x="612.0" y="435.0" font-size="14" text-anchor="middle" font-weight="600" fill="#1b2430">AMB port</text>
+<rect x="876" y="412" width="130" height="36" rx="4" fill="#cfe0f5" stroke="#1f5fa8" stroke-width="1.2"/>
+<text x="941.0" y="435.0" font-size="14" text-anchor="middle" font-weight="600" fill="#1b2430">AMB port</text>
+<path d="M668 188 L701 188" fill="none" stroke="#6b3fa0" stroke-width="2.2" marker-end="url(#c)"/>
+<path d="M872 188 L839 188" fill="none" stroke="#6b3fa0" stroke-width="2.2" marker-end="url(#c)"/>
+<path d="M599 168 L599 154 L941 154 L941 166" fill="none" stroke="#6b3fa0" stroke-width="2.2" marker-end="url(#c)"/>
+<text x="650" y="149" font-size="12" text-anchor="middle" font-weight="400" fill="#6b3fa0">packets for the firmware</text>
+<path d="M735 208 L735 251 L694 251" fill="none" stroke="#6b3fa0" stroke-width="2.2" marker-end="url(#c)"/>
+<path d="M557 208 L557 408" fill="none" stroke="#1f5fa8" stroke-width="2.4" marker-end="url(#m)" marker-start="url(#m)"/>
+<path d="M622 270 L622 408" fill="none" stroke="#1f5fa8" stroke-width="2.4" marker-end="url(#m)" marker-start="url(#m)"/>
+<path d="M648 270 L648 408" fill="none" stroke="#c0272d" stroke-width="2.4" marker-end="url(#p)" marker-start="url(#p)"/>
+<path d="M932 208 L932 408" fill="none" stroke="#1f5fa8" stroke-width="2.4" marker-end="url(#m)" marker-start="url(#m)"/>
+<path d="M950 208 L950 408" fill="none" stroke="#c0272d" stroke-width="2.4" marker-end="url(#p)" marker-start="url(#p)"/>
+<path d="M770 208 L770 500" fill="none" stroke="#6b3fa0" stroke-width="2.2"/>
+<rect x="784" y="300" width="84" height="46" rx="4" fill="#d9dde3" stroke="#5d6874" stroke-width="1.2"/>
+<text x="826.0" y="320.0" font-size="14" text-anchor="middle" font-weight="600" fill="#1b2430">Mailbox</text>
+<text x="826.0" y="337.0" font-size="12" text-anchor="middle" font-weight="400" fill="#1b2430">faults</text>
+<rect x="784" y="412" width="84" height="36" rx="4" fill="#cfe0f5" stroke="#1f5fa8" stroke-width="1.2"/>
+<text x="826.0" y="435.0" font-size="14" text-anchor="middle" font-weight="600" fill="#1b2430">AMB</text>
+<path d="M826 408 L826 350" fill="none" stroke="#6b3fa0" stroke-width="2.2" marker-end="url(#c)"/>
+<text x="835" y="384" font-size="13" text-anchor="start" font-weight="700" fill="#6b3fa0">(d)</text>
+<path d="M826 296 L826 268 L892 268 L892 210" fill="none" stroke="#6b3fa0" stroke-width="2.2" marker-end="url(#c)"/>
+<text x="887" y="288" font-size="12" text-anchor="middle" font-weight="400" fill="#6b3fa0">interrupt</text>
+</g>
+<rect x="1200" y="112" width="120" height="350" rx="4" fill="#ffe39a" stroke="#a87400" stroke-width="1.2"/>
+<text x="1260.0" y="284.0" font-size="14" text-anchor="middle" font-weight="600" fill="#1b2430">BLT</text>
+<text x="1260.0" y="301.0" font-size="12" text-anchor="middle" font-weight="400" fill="#1b2430">copy, fill</text>
+<rect x="1345" y="112" width="135" height="350" rx="4" fill="#ffe39a" stroke="#a87400" stroke-width="1.2"/>
+<text x="1412.5" y="284.0" font-size="14" text-anchor="middle" font-weight="600" fill="#1b2430">DC</text>
+<text x="1412.5" y="301.0" font-size="12" text-anchor="middle" font-weight="400" fill="#1b2430">display</text>
+<path d="M245 466 L245 500" fill="none" stroke="#1f5fa8" stroke-width="3" marker-end="url(#m)" marker-start="url(#m)"/>
+<path d="M555 466 L555 500" fill="none" stroke="#1f5fa8" stroke-width="3" marker-end="url(#m)" marker-start="url(#m)"/>
+<path d="M763 452 L763 500" fill="none" stroke="#1f5fa8" stroke-width="3" marker-end="url(#m)" marker-start="url(#m)"/>
+<path d="M781 452 L781 500" fill="none" stroke="#c0272d" stroke-width="3" marker-end="url(#p)" marker-start="url(#p)"/>
+<path d="M986 500 L986 452" fill="none" stroke="#6b3fa0" stroke-width="3" marker-end="url(#c)"/>
+<path d="M1092 452 L1092 500" fill="none" stroke="#1f5fa8" stroke-width="3" marker-end="url(#m)" marker-start="url(#m)"/>
+<path d="M1110 452 L1110 500" fill="none" stroke="#c0272d" stroke-width="3" marker-end="url(#p)" marker-start="url(#p)"/>
+<path d="M1260 466 L1260 500" fill="none" stroke="#c0272d" stroke-width="3" marker-end="url(#p)" marker-start="url(#p)"/>
+<path d="M1412 466 L1412 500" fill="none" stroke="#1f5fa8" stroke-width="3" marker-end="url(#m)" marker-start="url(#m)"/>
+<text x="1404" y="486" font-size="12" text-anchor="end" font-weight="400" fill="#1f5fa8">high priority</text>
+<g transform="translate(0,210)">
+<rect x="60" y="294" width="1420" height="46" rx="6" fill="#dfe5ec" stroke="#4a5561" stroke-width="1.5"/>
+<text x="420" y="323" font-size="18" text-anchor="middle" font-weight="700" fill="#1b2430">Top Level Fabric</text>
+<rect x="923" y="295" width="14" height="44" fill="#ffffff"/>
+<path d="M930 290 L930 362 L770 362 L770 467" fill="none" stroke="#6b3fa0" stroke-width="2.2"/>
+<text x="760" y="366" font-size="12" text-anchor="end" font-weight="400" fill="#6b3fa0">direct wires, not on the fabric</text>
+<rect x="76" y="420" width="564" height="608" rx="6" fill="#e4eefa" stroke="#1f5fa8" stroke-width="1.5"/>
+<text x="590" y="446" font-size="18" text-anchor="middle" font-weight="700" fill="#1b2430">FPC</text>
+<rect x="860" y="420" width="604" height="608" rx="6" fill="#e3f3e8" stroke="#2c7a4b" stroke-width="1.5"/>
+<text x="956" y="446" font-size="18" text-anchor="middle" font-weight="700" fill="#1b2430">STG</text>
+<rect x="88" y="462" width="130" height="40" rx="4" fill="#cfe0f5" stroke="#1f5fa8" stroke-width="1.2"/>
+<text x="153.0" y="487.0" font-size="14" text-anchor="middle" font-weight="600" fill="#1b2430">AMB port</text>
+<rect x="290" y="462" width="130" height="40" rx="4" fill="#cfe0f5" stroke="#1f5fa8" stroke-width="1.2"/>
+<text x="355.0" y="487.0" font-size="14" text-anchor="middle" font-weight="600" fill="#1b2430">AMB port</text>
+<path d="M153 344 L153 458" fill="none" stroke="#c0272d" stroke-width="3" marker-end="url(#p)" marker-start="url(#p)"/>
+<path d="M355 344 L355 458" fill="none" stroke="#c0272d" stroke-width="3" marker-end="url(#p)" marker-start="url(#p)"/>
+<rect x="245" y="554" width="220" height="62" rx="4" fill="#ffe39a" stroke="#a87400" stroke-width="1.2"/>
+<text x="355.0" y="582.0" font-size="14" text-anchor="middle" font-weight="600" fill="#1b2430">VF</text>
+<text x="355.0" y="599.0" font-size="12" text-anchor="middle" font-weight="400" fill="#1b2430">index and vertex fetch</text>
+<rect x="118" y="666" width="180" height="62" rx="4" fill="#ffe39a" stroke="#a87400" stroke-width="1.2"/>
+<text x="208.0" y="694.0" font-size="14" text-anchor="middle" font-weight="600" fill="#1b2430">RX front</text>
+<text x="208.0" y="711.0" font-size="12" text-anchor="middle" font-weight="400" fill="#1b2430">clip</text>
+<rect x="440" y="674" width="180" height="46" rx="4" fill="#d9dde3" stroke="#5d6874" stroke-width="1.2"/>
+<text x="530.0" y="694.0" font-size="14" text-anchor="middle" font-weight="600" fill="#1b2430">PT</text>
+<text x="530.0" y="711.0" font-size="12" text-anchor="middle" font-weight="400" fill="#1b2430">vertex results</text>
+<rect x="400" y="794" width="220" height="70" rx="4" fill="#ffe39a" stroke="#a87400" stroke-width="1.2"/>
+<text x="510.0" y="826.0" font-size="14" text-anchor="middle" font-weight="600" fill="#1b2430">RX back</text>
+<text x="510.0" y="843.0" font-size="12" text-anchor="middle" font-weight="400" fill="#1b2430">setup, cull, scan, interpolation</text>
+<rect x="400" y="928" width="220" height="62" rx="4" fill="#ffe39a" stroke="#a87400" stroke-width="1.2"/>
+<text x="510.0" y="956.0" font-size="14" text-anchor="middle" font-weight="600" fill="#1b2430">ROP</text>
+<text x="510.0" y="973.0" font-size="12" text-anchor="middle" font-weight="400" fill="#1b2430">depth, stencil, blend</text>
+<path d="M355 506 L355 550" fill="none" stroke="#c0272d" stroke-width="2.4" marker-end="url(#p)" marker-start="url(#p)"/>
+<path d="M396 959 L98 959 L98 506" fill="none" stroke="#c0272d" stroke-width="2.4" marker-end="url(#p)" marker-start="url(#p)"/>
+<path d="M452 618 L452 670" fill="none" stroke="#3f4a56" stroke-width="2.2" marker-end="url(#w)"/>
+<text x="462" y="649" font-size="12" text-anchor="start" font-weight="400" fill="#3f4a56">takes a block</text>
+<path d="M266 618 L266 662" fill="none" stroke="#3f4a56" stroke-width="2.2" marker-end="url(#w)"/>
+<text x="256" y="645" font-size="12" text-anchor="end" font-weight="400" fill="#3f4a56">primitives</text>
+<path d="M438 697 L302 697" fill="none" stroke="#3f4a56" stroke-width="2.2" marker-end="url(#w)"/>
+<text x="370" y="689" font-size="12" text-anchor="middle" font-weight="400" fill="#3f4a56">positions</text>
+<path d="M208 730 L208 829 L396 829" fill="none" stroke="#3f4a56" stroke-width="2.2" marker-end="url(#w)"/>
+<text x="302" y="821" font-size="12" text-anchor="middle" font-weight="400" fill="#3f4a56">primitives</text>
+<path d="M530 722 L530 790" fill="none" stroke="#3f4a56" stroke-width="2.2" marker-end="url(#w)"/>
+<text x="540" y="760" font-size="12" text-anchor="start" font-weight="400" fill="#3f4a56">varyings</text>
+<path d="M510 868 L510 924" fill="none" stroke="#3f4a56" stroke-width="2.2" marker-end="url(#w)" marker-start="url(#w)"/>
+<text x="520" y="901" font-size="12" text-anchor="start" font-weight="400" fill="#3f4a56">order, early Z</text>
+<path d="M644 467 L888 467" fill="none" stroke="#6b3fa0" stroke-width="2.2" marker-end="url(#c)" marker-start="url(#c)"/>
+<rect x="892" y="456" width="116" height="556" rx="5" fill="#fdf6e6" stroke="#8a6d3b" stroke-width="1.8"/>
+<text x="950" y="730" font-size="18" text-anchor="middle" font-weight="700" fill="#1b2430">STG</text>
+<text x="950" y="754" font-size="18" text-anchor="middle" font-weight="700" fill="#1b2430">Fabric</text>
+<rect x="1068" y="432" width="380" height="30" rx="4" fill="#cfe0f5" stroke="#1f5fa8" stroke-width="1.2"/>
+<text x="1258.0" y="452.0" font-size="14" text-anchor="middle" font-weight="600" fill="#1b2430">AMB port</text>
+<rect x="1068" y="490" width="380" height="40" rx="4" fill="#d9dde3" stroke="#5d6874" stroke-width="1.2"/>
+<text x="1258.0" y="515.0" font-size="14" text-anchor="middle" font-weight="600" fill="#1b2430">Shared L2 cache (virtual addresses, never dirty)</text>
+<path d="M1258 344 L1258 428" fill="none" stroke="#c0272d" stroke-width="3" marker-end="url(#p)" marker-start="url(#p)"/>
+<path d="M1258 464 L1258 488" fill="none" stroke="#c0272d" stroke-width="2.4" marker-end="url(#p)" marker-start="url(#p)"/>
+<path d="M1012 510 L1064 510" fill="none" stroke="#c0272d" stroke-width="2.6" marker-end="url(#p)" marker-start="url(#p)"/>
+<rect x="1068" y="552" width="380" height="224" rx="6" fill="#ffffff" stroke="#2c7a4b" stroke-width="1.8"/>
+<text x="1258" y="572" font-size="15" text-anchor="middle" font-weight="700" fill="#1b2430">STC 0</text>
+<rect x="1082" y="586" width="104" height="50" rx="4" fill="#d9dde3" stroke="#5d6874" stroke-width="1.2"/>
+<text x="1134.0" y="608.0" font-size="14" text-anchor="middle" font-weight="600" fill="#1b2430">I$</text>
+<text x="1134.0" y="625.0" font-size="12" text-anchor="middle" font-weight="400" fill="#1b2430">+ constants</text>
+<rect x="1198" y="586" width="104" height="50" rx="4" fill="#d9dde3" stroke="#5d6874" stroke-width="1.2"/>
+<text x="1250.0" y="608.0" font-size="14" text-anchor="middle" font-weight="600" fill="#1b2430">D$</text>
+<text x="1250.0" y="625.0" font-size="12" text-anchor="middle" font-weight="400" fill="#1b2430">+ atomics</text>
+<rect x="1342" y="586" width="94" height="50" rx="4" fill="#d9dde3" stroke="#5d6874" stroke-width="1.2"/>
+<text x="1389.0" y="616.0" font-size="14" text-anchor="middle" font-weight="600" fill="#1b2430">T$</text>
+<rect x="1082" y="664" width="220" height="98" rx="4" fill="#ffe39a" stroke="#a87400" stroke-width="1.2"/>
+<text x="1192" y="704" font-size="18" text-anchor="middle" font-weight="700" fill="#1b2430">SU</text>
+<text x="1192" y="724" font-size="12" text-anchor="middle" font-weight="400" fill="#1b2430">warp slots, registers,</text>
+<text x="1192" y="740" font-size="12" text-anchor="middle" font-weight="400" fill="#1b2430">ALUs, SFU, LDS</text>
+<rect x="1342" y="664" width="94" height="98" rx="4" fill="#ffe39a" stroke="#a87400" stroke-width="1.2"/>
+<text x="1389.0" y="710.0" font-size="14" text-anchor="middle" font-weight="600" fill="#1b2430">TU</text>
+<text x="1389.0" y="727.0" font-size="12" text-anchor="middle" font-weight="400" fill="#1b2430">filter</text>
+<path d="M1134 638 L1134 662" fill="none" stroke="#c0272d" stroke-width="1.8" marker-end="url(#p)" marker-start="url(#p)"/>
+<path d="M1250 638 L1250 662" fill="none" stroke="#c0272d" stroke-width="1.8" marker-end="url(#p)" marker-start="url(#p)"/>
+<path d="M1389 638 L1389 662" fill="none" stroke="#c0272d" stroke-width="1.8" marker-end="url(#p)" marker-start="url(#p)"/>
+<path d="M1304 713 L1340 713" fill="none" stroke="#3f4a56" stroke-width="1.8" marker-end="url(#w)" marker-start="url(#w)"/>
+<path d="M1012 611 L1064 611" fill="none" stroke="#c0272d" stroke-width="2.6" marker-end="url(#p)" marker-start="url(#p)"/>
+<path d="M1012 687 L1064 687" fill="none" stroke="#6b3fa0" stroke-width="2.2" marker-end="url(#c)" marker-start="url(#c)"/>
+<path d="M1012 713 L1064 713" fill="none" stroke="#3f4a56" stroke-width="2.6" marker-end="url(#w)" marker-start="url(#w)"/>
+<rect x="1068" y="788" width="380" height="224" rx="6" fill="#ffffff" stroke="#2c7a4b" stroke-width="1.8"/>
+<text x="1258" y="808" font-size="15" text-anchor="middle" font-weight="700" fill="#1b2430">STC 1</text>
+<rect x="1082" y="822" width="104" height="50" rx="4" fill="#d9dde3" stroke="#5d6874" stroke-width="1.2"/>
+<text x="1134.0" y="844.0" font-size="14" text-anchor="middle" font-weight="600" fill="#1b2430">I$</text>
+<text x="1134.0" y="861.0" font-size="12" text-anchor="middle" font-weight="400" fill="#1b2430">+ constants</text>
+<rect x="1198" y="822" width="104" height="50" rx="4" fill="#d9dde3" stroke="#5d6874" stroke-width="1.2"/>
+<text x="1250.0" y="844.0" font-size="14" text-anchor="middle" font-weight="600" fill="#1b2430">D$</text>
+<text x="1250.0" y="861.0" font-size="12" text-anchor="middle" font-weight="400" fill="#1b2430">+ atomics</text>
+<rect x="1342" y="822" width="94" height="50" rx="4" fill="#d9dde3" stroke="#5d6874" stroke-width="1.2"/>
+<text x="1389.0" y="852.0" font-size="14" text-anchor="middle" font-weight="600" fill="#1b2430">T$</text>
+<rect x="1082" y="900" width="220" height="98" rx="4" fill="#ffe39a" stroke="#a87400" stroke-width="1.2"/>
+<text x="1192" y="940" font-size="18" text-anchor="middle" font-weight="700" fill="#1b2430">SU</text>
+<text x="1192" y="960" font-size="12" text-anchor="middle" font-weight="400" fill="#1b2430">warp slots, registers,</text>
+<text x="1192" y="976" font-size="12" text-anchor="middle" font-weight="400" fill="#1b2430">ALUs, SFU, LDS</text>
+<rect x="1342" y="900" width="94" height="98" rx="4" fill="#ffe39a" stroke="#a87400" stroke-width="1.2"/>
+<text x="1389.0" y="946.0" font-size="14" text-anchor="middle" font-weight="600" fill="#1b2430">TU</text>
+<text x="1389.0" y="963.0" font-size="12" text-anchor="middle" font-weight="400" fill="#1b2430">filter</text>
+<path d="M1134 874 L1134 898" fill="none" stroke="#c0272d" stroke-width="1.8" marker-end="url(#p)" marker-start="url(#p)"/>
+<path d="M1250 874 L1250 898" fill="none" stroke="#c0272d" stroke-width="1.8" marker-end="url(#p)" marker-start="url(#p)"/>
+<path d="M1389 874 L1389 898" fill="none" stroke="#c0272d" stroke-width="1.8" marker-end="url(#p)" marker-start="url(#p)"/>
+<path d="M1304 949 L1340 949" fill="none" stroke="#3f4a56" stroke-width="1.8" marker-end="url(#w)" marker-start="url(#w)"/>
+<path d="M1012 847 L1064 847" fill="none" stroke="#c0272d" stroke-width="2.6" marker-end="url(#p)" marker-start="url(#p)"/>
+<path d="M1012 923 L1064 923" fill="none" stroke="#6b3fa0" stroke-width="2.2" marker-end="url(#c)" marker-start="url(#c)"/>
+<path d="M1012 949 L1064 949" fill="none" stroke="#3f4a56" stroke-width="2.6" marker-end="url(#w)" marker-start="url(#w)"/>
+<path d="M469 585 L888 585" fill="none" stroke="#3f4a56" stroke-width="3" marker-end="url(#w)"/>
+<text x="750" y="575" font-size="15" text-anchor="middle" font-weight="600" fill="#1b2430">(1) vertex warps</text>
+<path d="M888 697 L624 697" fill="none" stroke="#3f4a56" stroke-width="3" marker-end="url(#w)"/>
+<text x="750" y="687" font-size="15" text-anchor="middle" font-weight="600" fill="#1b2430">(3) vertex exports</text>
+<path d="M624 829 L888 829" fill="none" stroke="#3f4a56" stroke-width="3" marker-end="url(#w)"/>
+<text x="750" y="819" font-size="15" text-anchor="middle" font-weight="600" fill="#1b2430">(2) fragment warps</text>
+<path d="M888 959 L624 959" fill="none" stroke="#3f4a56" stroke-width="3" marker-end="url(#w)"/>
+<text x="750" y="949" font-size="15" text-anchor="middle" font-weight="600" fill="#1b2430">(4) fragment exports</text>
+<path d="M60 1102 L104 1102" fill="none" stroke="#1f5fa8" stroke-width="2.6" marker-end="url(#m)"/>
+<text x="114" y="1107" font-size="14" text-anchor="start" font-weight="400" fill="#1b2430">Memory, physical address</text>
+<path d="M322.0 1102 L366.0 1102" fill="none" stroke="#c0272d" stroke-width="2.6" marker-end="url(#p)"/>
+<text x="376.0" y="1107" font-size="14" text-anchor="start" font-weight="400" fill="#1b2430">Memory, virtual address</text>
+<path d="M577.0 1102 L621.0 1102" fill="none" stroke="#3f4a56" stroke-width="2.6" marker-end="url(#w)"/>
+<text x="631.0" y="1107" font-size="14" text-anchor="start" font-weight="400" fill="#1b2430">Warps, exports, data between units</text>
+<path d="M909.0 1102 L953.0 1102" fill="none" stroke="#6b3fa0" stroke-width="2.6" marker-end="url(#c)"/>
+<text x="963.0" y="1107" font-size="14" text-anchor="start" font-weight="400" fill="#1b2430">Control and messages</text>
+<rect x="60" y="1122" width="44" height="20" rx="4" fill="#ffe39a" stroke="#a87400" stroke-width="1.2"/>
+<text x="114" y="1137" font-size="14" text-anchor="start" font-weight="400" fill="#1b2430">Active unit</text>
+<rect x="241.6" y="1122" width="44" height="20" rx="4" fill="#d9dde3" stroke="#5d6874" stroke-width="1.2"/>
+<text x="295.6" y="1137" font-size="14" text-anchor="start" font-weight="400" fill="#1b2430">Storage</text>
+<rect x="392.79999999999995" y="1122" width="44" height="20" rx="4" fill="#cfe0f5" stroke="#1f5fa8" stroke-width="1.2"/>
+<text x="446.79999999999995" y="1137" font-size="14" text-anchor="start" font-weight="400" fill="#1b2430">Memory port</text>
+<rect x="574.4" y="1122" width="44" height="20" rx="4" fill="#fdf6e6" stroke="#8a6d3b" stroke-width="1.2"/>
+<text x="628.4" y="1137" font-size="14" text-anchor="start" font-weight="400" fill="#1b2430">STG Fabric</text>
+<text x="60" y="1174" font-size="14" text-anchor="start" font-weight="700" fill="#1b2430"></text>
+<text x="100" y="1174" font-size="14" text-anchor="start" font-weight="700" fill="#1b2430">Message on the fabric</text>
+<text x="310" y="1174" font-size="14" text-anchor="start" font-weight="700" fill="#1b2430">From, to</text>
+<text x="620" y="1174" font-size="14" text-anchor="start" font-weight="700" fill="#1b2430">Form</text>
+<text x="60" y="1197" font-size="14" text-anchor="start" font-weight="700" fill="#6b3fa0">(a)</text>
+<text x="100" y="1197" font-size="14" text-anchor="start" font-weight="400" fill="#1b2430">missing translation</text>
+<text x="310" y="1197" font-size="14" text-anchor="start" font-weight="400" fill="#1b2430">MC to MMU</text>
+<text x="620" y="1197" font-size="14" text-anchor="start" font-weight="400" fill="#1b2430">read; the answer has the physical page and the rights.  A violation found by the MC is told to the MMU on the same way</text>
+<text x="60" y="1220" font-size="14" text-anchor="start" font-weight="700" fill="#6b3fa0">(b)</text>
+<text x="100" y="1220" font-size="14" text-anchor="start" font-weight="400" fill="#1b2430">page table</text>
+<text x="310" y="1220" font-size="14" text-anchor="start" font-weight="400" fill="#1b2430">MMU (walker) to MC</text>
+<text x="620" y="1220" font-size="14" text-anchor="start" font-weight="400" fill="#1b2430">read with a physical address</text>
+<text x="60" y="1243" font-size="14" text-anchor="start" font-weight="700" fill="#6b3fa0">(c)</text>
+<text x="100" y="1243" font-size="14" text-anchor="start" font-weight="400" fill="#1b2430">root page table, TLB flush</text>
+<text x="310" y="1243" font-size="14" text-anchor="start" font-weight="400" fill="#1b2430">RISC-V to MMU, and the flush on to the MC</text>
+<text x="620" y="1243" font-size="14" text-anchor="start" font-weight="400" fill="#1b2430">write to a register (MMIO); the answer of a flush comes when both TLBs are empty</text>
+<text x="60" y="1266" font-size="14" text-anchor="start" font-weight="700" fill="#6b3fa0">(d)</text>
+<text x="100" y="1266" font-size="14" text-anchor="start" font-weight="400" fill="#1b2430">fault</text>
+<text x="310" y="1266" font-size="14" text-anchor="start" font-weight="400" fill="#1b2430">MMU to CP</text>
+<text x="620" y="1266" font-size="14" text-anchor="start" font-weight="400" fill="#1b2430">write to the mailbox, which interrupts the RISC-V.  Its answer comes before the unit gets the error</text>
+<text x="60" y="1299" font-size="14" text-anchor="start" font-weight="400" fill="#4a5561">TLBs: the L1 TLB in the MC and the L2 TLB in the MMU. No unit and no other port has one. The I$, D$, T$ and the L2 of the STG hold virtual addresses; the MC checks the rights when it fills them.</text>
+<text x="60" y="1321" font-size="14" text-anchor="start" font-weight="400" fill="#4a5561">Requests with a physical address have a way of their own into the MC, so that a full miss queue never holds up the walker. Without an MMU, all addresses are physical.</text>
+<text x="60" y="1343" font-size="14" text-anchor="start" font-weight="400" fill="#4a5561">The CP uses virtual addresses for the memory of a session (state, descriptors, queries), and physical ones for the command ring, fences and its own memory.</text>
+<text x="60" y="1365" font-size="14" text-anchor="start" font-weight="400" fill="#4a5561">There is no Primitive Network: primitives go straight from RX front to RX back, and RX back reads the varyings from the PT.</text>
+<text x="60" y="1387" font-size="14" text-anchor="start" font-weight="400" fill="#4a5561">The FPC is the same as in Type A, because from outside an STG looks like one STC. The wires from the sequencer to the BLT and the DC are not drawn. The Top Level Fabric serves the DC first (QoS).</text>
+</g></g></svg>

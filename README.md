@@ -219,7 +219,8 @@ Table of Contents
 ATG4 groups the units into complexes. The **FPC** (Fixed Pipeline Complex)
 holds the vertex fetcher, the rasterizer, and the render output unit. The
 **STC** (Shader/Texture Complex) holds a shader unit and its texture unit. Four
-independent links connect them, and the memory traffic goes over a NoC:
+independent links connect them, and the memory traffic goes over the Top Level
+Fabric:
 
 ![ATG4 with one FPC and one STC](docs/svg/atg4_one_fpc.svg)
 
@@ -289,7 +290,9 @@ DRAM Framebuffer ──> MC Priority Arbiter ──> Dual-Clock CDC AFIFO ──
 Lumiere GPU implements the **GHCI (GPU Host Controller Interface)**
 specification. ATG1 and ATG2 implement GHCI 1.0
 ([`spec/ghci-1.0.md`](spec/ghci-1.0.md)), and ATG3 implements GHCI 1.1
-([`spec/ghci-1.1.md`](spec/ghci-1.1.md)). GHCI defines an AHCI/xHCI-style
+([`spec/ghci-1.1.md`](spec/ghci-1.1.md)). GHCI 1.2
+([`spec/ghci-1.2.md`](spec/ghci-1.2.md)) is GHCI 1.1 without the physical-range
+protection table. GHCI defines an AHCI/xHCI-style
 unified programming interface for high-efficiency graphics and parallel
 compute GPUs.
 
@@ -473,7 +476,7 @@ make oxc           # Run openXC7 (Yosys + nextpnr) open-source FPGA flow
 
 - **Verilator Lint:** `mk/lint.sh` enforces strict `-Wall -lint-only` compliance with **0 warnings**.
 - **Arithmetic Linter:** `mk/arith_lint.py` verifies that all signal arithmetic operators (`+`, `-`, `*`, etc.) remain strictly confined to the `lib/.../arith/` directories of the RTL, guaranteeing DSP / ASIC primitive mapping and **0 bare operators**.
-- **Diagram Verification:** `python3 docs/svg/generate_svgs.py` and `python3 docs/svg/generate_atg4.py` (the ATG4 figures) generate the architecture SVG diagrams and check that they are valid XML.
+- **Diagram Verification:** `python3 docs/svg/generate_svgs.py` generates the architecture SVG diagrams, except the ATG4 figures, and checks that they are valid XML.
 
 ### FPGA Results
 
@@ -495,6 +498,7 @@ lumiere-gpu/
 ├── spec/                         # Architecture & Interface Specifications
 │   ├── ghci-1.0.md               # GHCI 1.0 Specification & GSI1 Shader ISA (Vulkan 1.0)
 │   ├── ghci-1.1.md               # GHCI 1.1 Specification & GSI1 Shader ISA (Vulkan 1.3)
+│   ├── ghci-1.2.md               # GHCI 1.2 Specification & GSI1 Shader ISA (Vulkan 1.3)
 │   ├── atg3.md                   # Internal (Microarchitecture) Specification, ATG3
 │   └── atg4.md                   # Internal (Microarchitecture) Specification, ATG4
 ├── config/                       # Preset Build Configurations (atg3-gfx-vk10-fpga-xcku5p.mk, atg3-gfx-suN-asic.mk, ...)
