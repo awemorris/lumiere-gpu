@@ -515,7 +515,7 @@ module atg_su_opd_skip_tb;
 		check_beats("tex_rmode_g0", 2'd0, 1, 2, 32'h0000_000F, 32'hFFFF_FFFF, 32'd0);
 
 		issue_and_wait(2'd0, 16'h0051, mk_uop(ATG_UNIT_TEX, ATG_TEX_TEXB, 7'd3, 7'd4, 7'd5, 1'b1, 1'b1, 5'b10001, 32'd0));
-		check_beats("tex_rmode_wide_g0", 2'd0, 1, 4, 32'h0000_000F, 32'hFFFF_FFFF, 32'd0);
+		check_beats("tex_rmode_wide_g0", 2'd0, 1, 3, 32'h0000_000F, 32'hFFFF_FFFF, 32'd0);
 
 		issue_and_wait(2'd0, 16'h0052, mk_uop(ATG_UNIT_TEX, ATG_TEX_TEXSZ, 7'd3, 7'd4, 7'd0, 1'b0, 1'b0, 5'b10001, 32'd0));
 		check_beats("texsz_rmode_g0", 2'd0, 1, 1, 32'h0000_000F, 32'hFFFF_FFFF, 32'd0);
@@ -525,7 +525,7 @@ module atg_su_opd_skip_tb;
 		check_beats("tex_rmode_g1", 2'd0, 2, 2, 32'h0000_00FF, 32'hFFFF_FFFF, 32'd0);
 
 		issue_and_wait(2'd0, 16'h0054, mk_uop(ATG_UNIT_TEX, ATG_TEX_TEXB, 7'd3, 7'd4, 7'd5, 1'b1, 1'b1, 5'b10001, 32'd0));
-		check_beats("tex_rmode_wide_g1", 2'd0, 2, 4, 32'h0000_00FF, 32'hFFFF_FFFF, 32'd0);
+		check_beats("tex_rmode_wide_g1", 2'd0, 2, 3, 32'h0000_00FF, 32'hFFFF_FFFF, 32'd0);
 		if (errs == e_before) $display("PASS atg_su_opd_skip.tex_rmode");
 
 		/* ------------------------------------------------------------
