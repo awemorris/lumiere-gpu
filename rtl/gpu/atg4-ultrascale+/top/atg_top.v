@@ -3018,7 +3018,7 @@ module atg_top #(
 			.pt_exp_grp(s_pt_exp_grp), .pt_exp_word(s_pt_exp_word),
 			.pt_exp_mask(s_pt_exp_mask), .pt_exp_data(s_pt_exp_data),
 			.tx_valid(s_tx_valid), .tx_ready(su_tx_ready_v[k]), .tx_op(s_tx_op),
-			.tx_slot(s_tx_slot), .tx_samp_slot(s_tx_samp_slot), .tx_vs(s_tx_vs), .tx_cs(s_tx_cs),
+			.tx_slot(s_tx_slot), .tx_samp_slot(s_tx_samp_slot), .tx_slot_oob(), .tx_vs(s_tx_vs), .tx_cs(s_tx_cs),
 			.tx_mask(s_tx_mask), .tx_coord(s_tx_coord), .tx_off(s_tx_off),
 			.tx_tag(s_tx_tag), .tx_last(s_tx_last),
 			.tr_valid(su_tr_valid_v[k]), .tr_ready(s_tr_ready),

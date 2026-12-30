@@ -325,7 +325,7 @@ module atg_stc #(
 		.pt_exp_grp(pt_exp_grp), .pt_exp_word(pt_exp_word),
 		.pt_exp_mask(pt_exp_mask), .pt_exp_data(pt_exp_data),
 		.tx_valid(su_tx_valid), .tx_ready(su_tx_ready), .tx_op(su_tx_op),
-		.tx_slot(su_tx_slot), .tx_samp_slot(su_tx_samp_slot), .tx_vs(su_tx_vs), .tx_cs(su_tx_cs),
+		.tx_slot(su_tx_slot), .tx_samp_slot(su_tx_samp_slot), .tx_slot_oob(), .tx_vs(su_tx_vs), .tx_cs(su_tx_cs),
 		.tx_mask(su_tx_mask), .tx_coord(su_tx_coord), .tx_off(su_tx_off),
 		.tx_tag(su_tx_tag), .tx_last(su_tx_last),
 		.tr_valid(su_tr_valid), .tr_ready(su_tr_ready),

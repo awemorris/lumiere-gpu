@@ -20,8 +20,12 @@
  *   5  texl.idx       (VS, 2 quads / 8 lanes, 2D control)
  *   6  sd.64.a64      (VS, 2 lane groups / 8 lanes, extra-pass store control)
  *
+ *   7-10  texl.idx with texture / sampler slots 15, 16, 0x1000 around the
+ *       range limit of 16
+ *
  * For each texture scene, checks completion without fault or timeout, exact
- * quad count sent to the TU, tx_op, tx_slot, tx_samp_slot, tx_mask, tx_last,
+ * quad count sent to the TU, tx_op, tx_slot, tx_samp_slot, tx_slot_oob (a
+ * slot of 16 or more, on the cycle of tx_valid), tx_mask, tx_last,
  * per-lane tx_coord words, returned texel values stored to memory, and warp
  * slot release (confirmed by launching a follow-up warp without reset).
  */
@@ -86,6 +90,7 @@ module atg_su_tex_rmode_tb;
 	wire tx_valid, tx_vs, tx_cs, tx_last, tr_ready;
 	wire [7:0] tx_op;
 	wire [15:0] tx_slot, tx_samp_slot, tx_tag;
+	wire [1:0] tx_slot_oob;
 	wire [3:0] tx_mask;
 	wire [639:0] tx_coord;
 	wire [11:0] tx_off;
@@ -155,7 +160,8 @@ module atg_su_tex_rmode_tb;
 		.pt_exp_valid(), .pt_exp_ready(1'b1), .pt_exp_end(), .pt_exp_blk(),
 		.pt_exp_grp(), .pt_exp_word(), .pt_exp_mask(), .pt_exp_data(),
 		.tx_valid(tx_valid), .tx_ready(1'b1), .tx_op(tx_op), .tx_slot(tx_slot),
-		.tx_samp_slot(tx_samp_slot), .tx_vs(tx_vs), .tx_cs(tx_cs), .tx_mask(tx_mask),
+		.tx_samp_slot(tx_samp_slot), .tx_slot_oob(tx_slot_oob), .tx_vs(tx_vs), .tx_cs(tx_cs),
+		.tx_mask(tx_mask),
 		.tx_coord(tx_coord), .tx_off(tx_off), .tx_tag(tx_tag), .tx_last(tx_last),
 		.tr_valid(tr_valid), .tr_ready(tr_ready), .tr_tag(tr_tag), .tr_data(tr_data),
 		.tr_last(tr_last),
@@ -229,6 +235,7 @@ module atg_su_tex_rmode_tb;
 	reg [7:0] cap_op [0:MAXTEX-1];
 	reg [15:0] cap_slot [0:MAXTEX-1];
 	reg [15:0] cap_samp [0:MAXTEX-1];
+	reg [1:0] cap_oob [0:MAXTEX-1];
 	reg [3:0] cap_mask [0:MAXTEX-1];
 	reg cap_last [0:MAXTEX-1];
 	reg [2:0] cap_quad [0:MAXTEX-1];
@@ -257,6 +264,7 @@ module atg_su_tex_rmode_tb;
 					cap_op[ntex] <= tx_op;
 					cap_slot[ntex] <= tx_slot;
 					cap_samp[ntex] <= tx_samp_slot;
+					cap_oob[ntex] <= tx_slot_oob;
 					cap_mask[ntex] <= tx_mask;
 					cap_last[ntex] <= tx_last;
 					cap_quad[ntex] <= tx_tag[9:7];
@@ -450,6 +458,9 @@ module atg_su_tex_rmode_tb;
 		input has_w;
 		input has_dref;
 		input [2:0] dref_reg;
+		input [15:0] slot_v;
+		input [15:0] samp_v;
+		input [1:0] exp_oob;	/* {sampler slot >= 16, texture slot >= 16} */
 		integer ln, q, c, t;
 		reg [WARP_W-1:0] s0;
 		reg [31:0] got, want;
@@ -487,8 +498,8 @@ module atg_su_tex_rmode_tb;
 					write_fs_reg(6'd2, ln[4:0], 32'h3F40_0000 + ln);
 					write_fs_reg(6'd3, ln[4:0], 32'h3F80_0000 + ln);
 					write_fs_reg(6'd4, ln[4:0], 32'h3D00_0000 + ln);
-					write_fs_reg(6'd5, ln[4:0], 32'h0000_2003);
-					write_fs_reg(6'd6, ln[4:0], 32'h0000_4005);
+					write_fs_reg(6'd5, ln[4:0], {16'd0, slot_v});
+					write_fs_reg(6'd6, ln[4:0], {16'd0, samp_v});
 					write_fs_reg(6'd7, ln[4:0], DATA + ln * 4);
 				end else begin
 					write_vs_reg(6'd0, ln[4:0], 32'h3E80_0000 + ln);
@@ -496,8 +507,8 @@ module atg_su_tex_rmode_tb;
 					write_vs_reg(6'd2, ln[4:0], 32'h3F40_0000 + ln);
 					write_vs_reg(6'd3, ln[4:0], 32'h3F80_0000 + ln);
 					write_vs_reg(6'd4, ln[4:0], 32'h3D00_0000 + ln);
-					write_vs_reg(6'd5, ln[4:0], 32'h0000_2003);
-					write_vs_reg(6'd6, ln[4:0], 32'h0000_4005);
+					write_vs_reg(6'd5, ln[4:0], {16'd0, slot_v});
+					write_vs_reg(6'd6, ln[4:0], {16'd0, samp_v});
 					write_vs_reg(6'd7, ln[4:0], DATA + ln * 4);
 				end
 			end
@@ -536,13 +547,19 @@ module atg_su_tex_rmode_tb;
 					errs = errs + 1;
 				end
 				for (q = 0; q < 2 && q < ntex; q = q + 1) begin
-					if (cap_op[q] !== exp_op || cap_slot[q] !== 16'h2003 ||
-					    (chk_samp && cap_samp[q] !== 16'h4005) ||
+					if (cap_op[q] !== exp_op || cap_slot[q] !== slot_v ||
+					    (chk_samp && cap_samp[q] !== samp_v) ||
 					    cap_mask[q] !== 4'hF || cap_quad[q] !== q[2:0] ||
 					    cap_last[q] !== (q == 1)) begin
 						$display("FAIL atg_su_tex_rmode.%0s q%0d: op=%h(want %h) slot=%h samp=%h mask=%h quad=%0d last=%b",
 							name, q, cap_op[q], exp_op, cap_slot[q], cap_samp[q],
 							cap_mask[q], cap_quad[q], cap_last[q]);
+						errs = errs + 1;
+					end
+					if (cap_oob[q][0] !== exp_oob[0] || (chk_samp && cap_oob[q][1] !== exp_oob[1]) ||
+					    cap_oob[q] !== {|cap_samp[q][15:4], |cap_slot[q][15:4]}) begin
+						$display("FAIL atg_su_tex_rmode.%0s q%0d: slot %h samp %h: oob=%b want %b",
+							name, q, slot_v, samp_v, cap_oob[q], exp_oob);
 						errs = errs + 1;
 					end
 					for (ln = 0; ln < 4; ln = ln + 1) begin
@@ -653,12 +670,28 @@ module atg_su_tex_rmode_tb;
 
 	initial begin
 		errs = 0;
-		run_tex_scene("texl_3_idx",   1'b0, INSN_TEXL_3_IDX,   8'h00, 1'b1, 1'b1, 1'b0, 3'd2);
-		run_tex_scene("texl_c_idx",   1'b0, INSN_TEXL_C_IDX,   8'h04, 1'b1, 1'b0, 1'b1, 3'd2);
-		run_tex_scene("texl_3_c_idx", 1'b0, INSN_TEXL_3_C_IDX, 8'h04, 1'b1, 1'b1, 1'b1, 3'd3);
-		run_tex_scene("texb_3_idx",   1'b1, INSN_TEXB_3_IDX,   8'h01, 1'b1, 1'b1, 1'b0, 3'd2);
-		run_tex_scene("texf_3_idx",   1'b0, INSN_TEXF_3_IDX,   8'h02, 1'b0, 1'b1, 1'b0, 3'd2);
-		run_tex_scene("texl_idx_2d",  1'b0, INSN_TEXL_IDX,     8'h00, 1'b1, 1'b0, 1'b0, 3'd2);
+		/* texture slot 0x2003 and sampler slot 0x4005 are both 16 or more */
+		run_tex_scene("texl_3_idx",   1'b0, INSN_TEXL_3_IDX,   8'h00, 1'b1, 1'b1, 1'b0, 3'd2,
+			16'h2003, 16'h4005, 2'b11);
+		run_tex_scene("texl_c_idx",   1'b0, INSN_TEXL_C_IDX,   8'h04, 1'b1, 1'b0, 1'b1, 3'd2,
+			16'h2003, 16'h4005, 2'b11);
+		run_tex_scene("texl_3_c_idx", 1'b0, INSN_TEXL_3_C_IDX, 8'h04, 1'b1, 1'b1, 1'b1, 3'd3,
+			16'h2003, 16'h4005, 2'b11);
+		run_tex_scene("texb_3_idx",   1'b1, INSN_TEXB_3_IDX,   8'h01, 1'b1, 1'b1, 1'b0, 3'd2,
+			16'h2003, 16'h4005, 2'b11);
+		/* a texf has no sampler: only the texture slot's bit is checked */
+		run_tex_scene("texf_3_idx",   1'b0, INSN_TEXF_3_IDX,   8'h02, 1'b0, 1'b1, 1'b0, 3'd2,
+			16'h2003, 16'h4005, 2'b01);
+		run_tex_scene("texl_idx_2d",  1'b0, INSN_TEXL_IDX,     8'h00, 1'b1, 1'b0, 1'b0, 3'd2,
+			16'h2003, 16'h4005, 2'b11);
+		run_tex_scene("idx_15_15",    1'b0, INSN_TEXL_IDX,     8'h00, 1'b1, 1'b0, 1'b0, 3'd2,
+			16'd15, 16'd15, 2'b00);
+		run_tex_scene("idx_16_16",    1'b0, INSN_TEXL_IDX,     8'h00, 1'b1, 1'b0, 1'b0, 3'd2,
+			16'd16, 16'd16, 2'b11);
+		run_tex_scene("idx_1000_15",  1'b0, INSN_TEXL_IDX,     8'h00, 1'b1, 1'b0, 1'b0, 3'd2,
+			16'h1000, 16'd15, 2'b01);
+		run_tex_scene("idx_15_16",    1'b0, INSN_TEXL_IDX,     8'h00, 1'b1, 1'b0, 1'b0, 3'd2,
+			16'd15, 16'd16, 2'b10);
 		run_sd64_a64_scene;
 
 		if (errs == 0)

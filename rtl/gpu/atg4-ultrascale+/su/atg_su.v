@@ -448,6 +448,7 @@ module atg_su #(
 	output wire [7:0] tx_op,
 	output wire [15:0] tx_slot,
 	output wire [15:0] tx_samp_slot,
+	output wire [1:0] tx_slot_oob,	/* tx_samp_slot[15:4] != 0, tx_slot[15:4] != 0 */
 	output wire tx_vs,
 	output wire tx_cs,
 	output wire [3:0] tx_mask,
@@ -1724,6 +1725,7 @@ module atg_su #(
 				.l_wr(tex_l_wr), .l_last(tex_l_last), .l_sbe(tex_l_sbe), .l_cls(tex_l_cls),
 				.tx_valid(tx_valid), .tx_ready(tx_ready), .tx_op(tx_op), .tx_slot(tx_slot),
 				.tx_samp_slot(tx_samp_slot),
+				.tx_slot_oob(tx_slot_oob),
 				.tx_vs(tx_vs),
 				.tx_cs(tx_cs),
 				.tx_mask(tx_mask), .tx_coord(tx_coord), .tx_off(tx_off), .tx_tag(tx_tag),
@@ -1748,6 +1750,7 @@ module atg_su #(
 			assign tx_op = 8'd0;
 			assign tx_slot = 16'd0;
 			assign tx_samp_slot = 16'd0;
+			assign tx_slot_oob = 2'd0;
 			assign tx_vs = 1'b0;
 			assign tx_cs = 1'b0;
 			assign tx_mask = 4'd0;

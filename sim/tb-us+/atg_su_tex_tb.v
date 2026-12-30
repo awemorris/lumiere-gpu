@@ -26,6 +26,9 @@
  *         the instruction
  *   ret   per group, in order: rd..rd+3 (texsz rd) with the EXEC lanes'
  *         returned words (0 in a lane that was not sent), class t, l_last on the instruction's last beat
+ *   oob   on the cycle of tx_valid, tx_slot_oob = {sampler slot >= 16,
+ *         texture slot >= 16}: immediate slots, and texsz.idx slots from a
+ *         register, each instruction after one with another value
  */
 
 `timescale 1ns / 1ps
@@ -357,12 +360,137 @@ module atg_su_tex_run #(
 	end
 endmodule
 
+module atg_su_tex_oob (
+	input wire clk,
+	input wire rst_n,
+	output reg done,
+	output reg [31:0] e_oob
+);
+	`include "atg_su_uop.vh"
+
+	localparam NPHYS = 4;
+	localparam DW = NPHYS * 32;
+
+	reg x_valid = 1'b0;
+	reg [ATG_UOP_W-1:0] x_uop = 0;
+	reg [DW-1:0] x_b = 0;
+	reg tr_valid = 1'b0;
+	wire x_ready, tx_valid, tr_ready, l_valid;
+	wire [15:0] tx_slot, tx_samp_slot, tx_tag;
+	wire [1:0] tx_slot_oob;
+
+	atg_su_tex #(.NPHYS(NPHYS), .NWARPS(4), .WARP_W(2), .GRP_W(3), .SBE_W(2)) dut (
+		.clk(clk), .rst_n(rst_n), .sess_abort(1'b0), .x_valid(x_valid), .x_warp(2'd0),
+		.x_grp(3'd0), .x_last(1'b1), .x_sbe(3'd0), .x_pc(16'd0), .x_uop(x_uop),
+		.x_a({DW{1'b0}}), .x_b(x_b), .x_c({DW{1'b0}}), .x_mask({8{1'b1}}), .x_info(32'd0),
+		.x_ready(x_ready), .l_valid(l_valid), .l_ready(1'b1), .l_warp(), .l_grp(), .l_rd(),
+		.l_data(), .l_lanes(), .l_wr(), .l_last(), .l_sbe(), .l_cls(),
+		.tx_valid(tx_valid), .tx_ready(1'b1), .tx_op(), .tx_slot(tx_slot),
+		.tx_samp_slot(tx_samp_slot), .tx_slot_oob(tx_slot_oob), .tx_vs(), .tx_cs(), .tx_mask(),
+		.tx_coord(), .tx_off(), .tx_tag(tx_tag), .tx_last(), .tr_valid(tr_valid),
+		.tr_ready(tr_ready), .tr_tag(16'd0), .tr_data(512'd0), .tr_last(1'b1)
+	);
+
+	/* the model TU answers each quad a few cycles later */
+	reg [3:0] ans_d = 4'd0;
+	always @(posedge clk) begin
+		ans_d <= {ans_d[2:0], tx_valid};
+		if (ans_d[3])
+			tr_valid <= 1'b1;
+		else if (tr_valid && tr_ready)
+			tr_valid <= 1'b0;
+	end
+
+	task run_case;
+		input [ATG_UOP_W-1:0] uop;
+		input [15:0] rslot;	/* the register's slot (texsz.idx) */
+		input [15:0] exp_slot;
+		input [15:0] exp_samp;
+		input [1:0] exp_oob;
+		integer t;
+		reg seen;
+		begin
+			x_uop <= uop;
+			x_b <= {NPHYS{{16'd0, rslot}}};
+			x_valid <= 1'b1;
+			@(negedge clk);
+			while (!x_ready)
+				@(negedge clk);
+			@(posedge clk);
+			x_valid <= 1'b0;
+			x_b <= {NPHYS{32'hFFFF_FFFF}};
+			seen = 1'b0;
+			for (t = 0; t < 40; t = t + 1) begin
+				@(negedge clk);
+				if (tx_valid) begin
+					seen = 1'b1;
+					if (tx_slot !== exp_slot || tx_samp_slot !== exp_samp ||
+					    tx_slot_oob !== exp_oob) begin
+						$display("FAIL atg_su_tex.oob: slot %h samp %h oob %b, want %h %h %b",
+							tx_slot, tx_samp_slot, tx_slot_oob, exp_slot, exp_samp,
+							exp_oob);
+						e_oob = e_oob + 1;
+					end
+				end
+			end
+			if (!seen) begin
+				$display("FAIL atg_su_tex.oob: no request for slot %h", exp_slot);
+				e_oob = e_oob + 1;
+			end
+		end
+	endtask
+
+	/* texl with immediate slots */
+	function [ATG_UOP_W-1:0] imm_uop;
+		input [5:0] slot;
+		input [5:0] samp;
+		begin
+			imm_uop = {ATG_UOP_W{1'b0}};
+			imm_uop[ATG_UOP_UNIT +: 4] = ATG_UNIT_TEX;
+			imm_uop[ATG_UOP_SUB +: 4] = slot[3:0];
+			imm_uop[ATG_UOP_TEX_HI +: 2] = slot[5:4];
+			imm_uop[ATG_UOP_SAMP_SLOT +: 6] = samp;
+			imm_uop[ATG_UOP_RD +: 7] = 7'd8;
+		end
+	endfunction
+
+	/* texsz.idx: the slot is read from rs2 */
+	function [ATG_UOP_W-1:0] szidx_uop;
+		input unused;
+		begin
+			szidx_uop = {ATG_UOP_W{1'b0}};
+			szidx_uop[ATG_UOP_UNIT +: 4] = ATG_UNIT_TEX;
+			szidx_uop[ATG_UOP_OP +: 2] = 2'd3;
+			szidx_uop[ATG_UOP_SUB + 4] = 1'b1;
+			szidx_uop[ATG_UOP_RD +: 7] = 7'd8;
+		end
+	endfunction
+
+	initial begin
+		done = 1'b0;
+		e_oob = 0;
+		@(posedge rst_n);
+		repeat (2) @(posedge clk);
+		run_case(imm_uop(6'd15, 6'd15), 16'd0, 16'd15, 16'd15, 2'b00);
+		run_case(imm_uop(6'd16, 6'd16), 16'd0, 16'd16, 16'd16, 2'b11);
+		run_case(imm_uop(6'd32, 6'd15), 16'd0, 16'd32, 16'd15, 2'b01);
+		run_case(imm_uop(6'd15, 6'd32), 16'd0, 16'd15, 16'd32, 2'b10);
+		run_case(szidx_uop(1'b0), 16'd15, 16'd15, 16'd0, 2'b00);
+		run_case(szidx_uop(1'b0), 16'h1000, 16'h1000, 16'd0, 2'b01);
+		run_case(szidx_uop(1'b0), 16'd16, 16'd16, 16'd0, 2'b01);
+		run_case(imm_uop(6'd63, 6'd63), 16'd0, 16'd63, 16'd63, 2'b11);
+		run_case(szidx_uop(1'b0), 16'd0, 16'd0, 16'd0, 2'b00);
+		done = 1'b1;
+	end
+endmodule
+
 module atg_su_tex_tb;
 	reg clk = 1'b0;
 	reg rst_n = 1'b0;
 	always #5 clk = !clk;
 
-	wire d4, d8, d16, d32;
+	wire d4, d8, d16, d32, dob;
+	wire [31:0] sob;
 	wire [31:0] s4, r4, s8, r8, s16, r16, s32, r32;
 	atg_su_tex_run #(.NPHYS(4), .GRP_W(3), .SEED(24)) n4 (
 		.clk(clk), .rst_n(rst_n), .done(d4), .e_send(s4), .e_ret(r4));
@@ -373,19 +501,23 @@ module atg_su_tex_tb;
 	atg_su_tex_run #(.NPHYS(32), .GRP_W(1), .SEED(23)) n32 (
 		.clk(clk), .rst_n(rst_n), .done(d32), .e_send(s32), .e_ret(r32));
 
+	atg_su_tex_oob ob (.clk(clk), .rst_n(rst_n), .done(dob), .e_oob(sob));
+
 	initial begin
 		repeat (3) @(posedge clk);
 		rst_n <= 1'b1;
-		wait (d4 && d8 && d16 && d32);
+		wait (d4 && d8 && d16 && d32 && dob);
 		if (s4 + s8 + s16 + s32 == 0)
 			$display("PASS atg_su_tex.send");
 		if (r4 + r8 + r16 + r32 == 0)
 			$display("PASS atg_su_tex.ret");
-		if (s4 + s8 + s16 + s32 + r4 + r8 + r16 + r32 == 0)
+		if (sob == 0)
+			$display("PASS atg_su_tex.oob");
+		if (s4 + s8 + s16 + s32 + r4 + r8 + r16 + r32 + sob == 0)
 			$display("PASS atg_su_tex");
 		else
-			$display("FAIL atg_su_tex: send %0d %0d %0d %0d, ret %0d %0d %0d %0d", s4, s8, s16,
-				s32, r4, r8, r16, r32);
+			$display("FAIL atg_su_tex: send %0d %0d %0d %0d, ret %0d %0d %0d %0d, oob %0d", s4,
+				s8, s16, s32, r4, r8, r16, r32, sob);
 		$finish;
 	end
 

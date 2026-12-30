@@ -31,6 +31,11 @@
  * (atg_su_tex_ret) gathers the returned quads, in request order, into
  * lane groups and writes rd..rd+3 (texsz: rd).
  *
+ * tx_slot_oob tells the TU which slots are 16 or more, so that the TU does
+ * not compare the 16-bit numbers itself.  An immediate slot gives it with the
+ * instruction's load; a slot read from a register (.idx) gives it the cycle
+ * after, and tx_valid waits that cycle.
+ *
  * States: IDLE →(group with a quad)→ SEND (quad q, NPHYS/4 of them)
  * →(last quad taken)→ IDLE; IDLE →(the first pass of a .c or .3 group)→ DREF
  * →(its second pass)→ SEND or IDLE.
@@ -85,6 +90,7 @@ module atg_su_tex #(
 	output reg [7:0] tx_op,
 	(* MAX_FANOUT = 16 *) output wire [15:0] tx_slot,
 	(* MAX_FANOUT = 16 *) output wire [15:0] tx_samp_slot,
+	output wire [1:0] tx_slot_oob,	/* tx_samp_slot[15:4] != 0, tx_slot[15:4] != 0 */
 	output reg tx_vs,	/* a vertex warp's request (the vertex stage's slots) */
 	(* MAX_FANOUT = 16 *) output reg tx_cs,	/* a compute warp's request (compute bind point) */
 	output wire [3:0] tx_mask,
@@ -137,6 +143,8 @@ module atg_su_tex #(
 	reg [6:0] rd;
 	reg last;
 	reg [15:0] tx_slot_r, tx_samp_slot_r;
+	reg [1:0] oob_r;	/* {sampler, texture}: the registered slot is 16 or more */
+	reg oob_pend;	/* the slots came from a register: oob_r is loaded next cycle */
 	reg [5:0] inflight_q_cnt;
 	reg nu_mode;
 	reg nu_nosamp;
@@ -260,10 +268,11 @@ module atg_su_tex #(
 	wire [3:0] eff_tx_mask = nu_active ? nu_sub_mask : qmask;
 	wire eff_sub_last = nu_active ? ((nu_rem & ~nu_sub_mask) == 4'd0) : 1'b1;
 	wire q_empty = (qmask == 4'd0);
-	assign tx_valid = !sess_abort && (st_d == SEND) && !q_empty && sb_ready;
+	assign tx_valid = !sess_abort && (st_d == SEND) && !q_empty && sb_ready && !oob_pend;
 	assign tx_mask = eff_tx_mask;
 	assign tx_slot = nu_active ? nu_cur_slot : tx_slot_r;
 	assign tx_samp_slot = nu_active ? (nu_nosamp ? 16'd0 : nu_cur_samp) : tx_samp_slot_r;
+	assign tx_slot_oob = nu_active ? {!nu_nosamp && (|nu_cur_samp[15:4]), |nu_cur_slot[15:4]} : oob_r;
 
 	/* Quad q's coordinates (640 bits = 4 lanes in quad × 10 16-bit half-words per lane),
 	 * stored in per-slice registers so each CE/mux net drives at most 16 bits. */
@@ -491,6 +500,8 @@ module atg_su_tex #(
 			tx_op <= 8'd0;
 			tx_slot_r <= 16'd0;
 			tx_samp_slot_r <= 16'd0;
+			oob_r <= 2'd0;
+			oob_pend <= 1'b0;
 			tx_off <= 12'd0;
 			nu_mode <= 1'b0;
 			nu_nosamp <= 1'b0;
@@ -514,7 +525,13 @@ module atg_su_tex #(
 			nu_mode <= 1'b0;
 			nu_nosamp <= 1'b0;
 			nu_done <= 4'd0;
+			oob_pend <= 1'b0;
 		end else begin
+			/* Before the state machine: a load below sets oob_pend again. */
+			if (oob_pend) begin
+				oob_r <= {|tx_samp_slot_r[15:4], |tx_slot_r[15:4]};
+				oob_pend <= 1'b0;
+			end
 			if (take_idle_a) begin
 				warp <= x_warp;
 				grp <= x_grp;
@@ -530,9 +547,12 @@ module atg_su_tex #(
 				if (!rmode) begin
 					tx_slot_r <= {10'd0, x_uop[ATG_UOP_TEX_HI +: 2], x_uop[ATG_UOP_SUB +: 4]};
 					tx_samp_slot_r <= {10'd0, x_uop[ATG_UOP_SAMP_SLOT +: 6]};
+					oob_r <= {|x_uop[ATG_UOP_SAMP_SLOT + 4 +: 2], |x_uop[ATG_UOP_TEX_HI +: 2]};
+					oob_pend <= 1'b0;
 				end else if (is_texsz) begin
 					tx_slot_r <= rm_xb;
 					tx_samp_slot_r <= 16'd0;
+					oob_pend <= 1'b1;
 					if (ENABLE_NON_UNIFORM_TEX_IDX != 0) begin
 						for (knu = 0; knu < NPHYS; knu = knu + 1) begin
 							nu_slot_r[knu*16 +: 16] <= x_b[knu*32 +: 16];
@@ -611,6 +631,7 @@ module atg_su_tex #(
 			RMODE: if (take_rmode) begin
 				tx_slot_r <= rm_xa;
 				tx_samp_slot_r <= rm_xb;
+				oob_pend <= 1'b1;
 				if (ENABLE_NON_UNIFORM_TEX_IDX != 0) begin
 					for (knu = 0; knu < NPHYS; knu = knu + 1) begin
 						nu_slot_r[knu*16 +: 16] <= x_a[knu*32 +: 16];

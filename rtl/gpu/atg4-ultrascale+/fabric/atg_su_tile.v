@@ -412,7 +412,7 @@ module atg_su_tile #(
 		.pt_exp_grp(pt_exp_grp), .pt_exp_word(pt_exp_word),
 		.pt_exp_mask(pt_exp_mask), .pt_exp_data(pt_exp_data),
 		.tx_valid(tx_valid), .tx_ready(tx_ready), .tx_op(tx_op),
-		.tx_slot(tx_slot), .tx_samp_slot(tx_samp_slot), .tx_vs(tx_vs), .tx_cs(tx_cs),
+		.tx_slot(tx_slot), .tx_samp_slot(tx_samp_slot), .tx_slot_oob(), .tx_vs(tx_vs), .tx_cs(tx_cs),
 		.tx_mask(tx_mask), .tx_coord(tx_coord), .tx_off(tx_off),
 		.tx_tag(tx_tag), .tx_last(tx_last),
 		.tr_valid(tr_valid), .tr_ready(tr_ready), .tr_tag(tr_tag),
