@@ -377,9 +377,9 @@ module atg_top_scene_harness #(
 	 * kick came a cycle early, the third vertex's z still unwritten). */
 	integer k9;
 	always @(posedge clk)
-		if (dut.fpc.g_rx.rx.clip.raw_kick)
+		if (dut.fpc.g_rx.rx.front.clip.raw_kick)
 			for (k9 = 0; k9 < 9; k9 = k9 + 1)
-				if (^dut.fpc.g_rx.rx.clip.rw[k9] === 1'bx) begin
+				if (^dut.fpc.g_rx.rx.front.clip.rw[k9] === 1'bx) begin
 					errors = errors + 1;
 					$display("FAIL %0s(%0s): DRAW_RAW kicked with word %0d unwritten", TB, NAME, k9);
 				end
