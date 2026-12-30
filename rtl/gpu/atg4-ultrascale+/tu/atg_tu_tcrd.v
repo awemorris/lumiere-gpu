@@ -98,37 +98,62 @@ module atg_tu_tcrd #(
 	wire signed [26:0] in_fcs = (LAT >= 1) ? r_fcs : fcs;
 	wire signed [26:0] in_fct = (LAT >= 1) ? r_fct : fct;
 	wire final_cube           = (LAT >= 1) ? r_cube_d2 : cube;
-	wire in_unn               = (LAT >= 2) ? r_unn_p[3] : (LAT >= 1) ? r_unn_p[1] : unn;
 	wire unn_m                = (LAT >= 2) ? r_unn_p[6] : (LAT >= 1) ? r_unn_p[3] : unn;
-	wire [15:0] wl_u          = in_unn ? 16'h8000 : wl;
-	wire [15:0] hl_v          = in_unn ? 16'h8000 : hl;
 
 	wire mclk = (LAT >= 1) ? clk : 1'b0;
 	localparam MLAT = (LAT >= 2) ? 3 : (LAT >= 1) ? 2 : 0;
+
+	/*
+	 * An unnormalized coordinate is not scaled by the size: it is carried
+	 * beside the multiplier, in step with the product, and selected at the
+	 * multiplier's output.
+	 */
+	wire signed [29:0] un_u, un_v;
+	generate
+	if (MLAT == 0) begin : g_un_comb
+		assign un_u = in_nu;
+		assign un_v = in_nv;
+	end else begin : g_un_pipe
+		reg signed [29:0] r_un_u [0:MLAT-1];
+		reg signed [29:0] r_un_v [0:MLAT-1];
+		integer i;
+		always @(posedge clk) begin
+			if (en) begin
+				r_un_u[0] <= in_nu;
+				r_un_v[0] <= in_nv;
+				for (i = 1; i < MLAT; i = i + 1) begin
+					r_un_u[i] <= r_un_u[i-1];
+					r_un_v[i] <= r_un_v[i-1];
+				end
+			end
+		end
+		assign un_u = r_un_u[MLAT-1];
+		assign un_v = r_un_v[MLAT-1];
+	end
+	endgenerate
 
 	wire signed [30:0] pu_w, pv_w, pw_w;
 `ifdef SYNTH_ASIC
 	wire signed [38:0] pu_lo, pu_hi, pv_lo, pv_hi;
 	wire [38:0] pu_sum, pv_sum;
 	wire pu_sum_co_unused, pv_sum_co_unused;
-	am_mul_us #(.AW(30), .BW(9), .SIGNED(1), .LAT(MLAT)) u_pu_lo (.clk(mclk), .en(en), .a(in_nu), .b({1'b0, wl_u[7:0]}),  .p(pu_lo));
-	am_mul_us #(.AW(30), .BW(9), .SIGNED(1), .LAT(MLAT)) u_pu_hi (.clk(mclk), .en(en), .a(in_nu), .b({1'b0, wl_u[15:8]}), .p(pu_hi));
+	am_mul_us #(.AW(30), .BW(9), .SIGNED(1), .LAT(MLAT)) u_pu_lo (.clk(mclk), .en(en), .a(in_nu), .b({1'b0, wl[7:0]}),  .p(pu_lo));
+	am_mul_us #(.AW(30), .BW(9), .SIGNED(1), .LAT(MLAT)) u_pu_hi (.clk(mclk), .en(en), .a(in_nu), .b({1'b0, wl[15:8]}), .p(pu_hi));
 	am_add #(.W(39)) u_pu_sum (.a({{8{pu_lo[38]}}, pu_lo[38:8]}), .b(pu_hi), .ci(1'b0), .s(pu_sum), .co(pu_sum_co_unused));
-	am_mul_us #(.AW(30), .BW(9), .SIGNED(1), .LAT(MLAT)) u_pv_lo (.clk(mclk), .en(en), .a(in_nv), .b({1'b0, hl_v[7:0]}),  .p(pv_lo));
-	am_mul_us #(.AW(30), .BW(9), .SIGNED(1), .LAT(MLAT)) u_pv_hi (.clk(mclk), .en(en), .a(in_nv), .b({1'b0, hl_v[15:8]}), .p(pv_hi));
+	am_mul_us #(.AW(30), .BW(9), .SIGNED(1), .LAT(MLAT)) u_pv_lo (.clk(mclk), .en(en), .a(in_nv), .b({1'b0, hl[7:0]}),  .p(pv_lo));
+	am_mul_us #(.AW(30), .BW(9), .SIGNED(1), .LAT(MLAT)) u_pv_hi (.clk(mclk), .en(en), .a(in_nv), .b({1'b0, hl[15:8]}), .p(pv_hi));
 	am_add #(.W(39)) u_pv_sum (.a({{8{pv_lo[38]}}, pv_lo[38:8]}), .b(pv_hi), .ci(1'b0), .s(pv_sum), .co(pv_sum_co_unused));
-	assign pu_w = unn_m ? pu_sum[37:7] : pu_sum[38:8];
-	assign pv_w = unn_m ? pv_sum[37:7] : pv_sum[38:8];
+	assign pu_w = unn_m ? {un_u[29], un_u} : pu_sum[38:8];
+	assign pv_w = unn_m ? {un_v[29], un_v} : pv_sum[38:8];
 	assign pu   = {pu_sum[38:8], pu_sum[7:0], pu_lo[7:0]};
 	assign pv   = {pv_sum[38:8], pv_sum[7:0], pv_lo[7:0]};
 `else
-	/* Unnormalized coordinates pass through * 2^15 and slice [45:15] to preserve latency */
-	am_mul_us #(.AW(30), .BW(17), .SIGNED(1), .LAT(MLAT)) u_pu (.clk(mclk), .en(en), .a(in_nu), .b({1'b0, wl_u}),
+	am_mul_us #(.AW(30), .BW(17), .SIGNED(1), .LAT(MLAT)) u_pu (.clk(mclk), .en(en), .a(in_nu), .b({1'b0, wl}),
 		.p(pu));
-	am_mul_us #(.AW(30), .BW(17), .SIGNED(1), .LAT(MLAT)) u_pv (.clk(mclk), .en(en), .a(in_nv), .b({1'b0, hl_v}),
+	am_mul_us #(.AW(30), .BW(17), .SIGNED(1), .LAT(MLAT)) u_pv (.clk(mclk), .en(en), .a(in_nv), .b({1'b0, hl}),
 		.p(pv));
-	assign pu_w = unn_m ? pu[45:15] : pu[46:16];
-	assign pv_w = unn_m ? pv[45:15] : pv[46:16];
+	assign pu_w = unn_m ? {un_u[29], un_u} : pu[46:16];
+	assign pv_w = unn_m ? {un_v[29], un_v} : pv[46:16];
 `endif
 	generate
 	if (ENABLE_3D_CUBE) begin : g_mul_3d_cube
