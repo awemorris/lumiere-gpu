@@ -58,6 +58,11 @@ module atg_fpc #(
 `ifdef CFG_HAS_STG
 	parameter BEAT_W = NPHYS * 32,
 `endif
+`ifdef CFG_HAS_GPC
+	parameter NGPC = 2,
+	parameter GPC_W = (NGPC <= 2) ? 1 : ((NGPC <= 4) ? 2 : 3),
+	parameter MSG_W = 808,
+`endif
 	parameter LINK_FF = 0	/* 1: flip-flops on the four links to the SUs */
 ) (
 	input wire clk,
@@ -177,7 +182,24 @@ module atg_fpc #(
 	input wire [GRP_W-1:0] pt_exp_grp,
 	input wire [6:0] pt_exp_word,
 	input wire [NPHYS-1:0] pt_exp_mask,
+`ifdef CFG_HAS_GPC
+	input wire [NPHYS*32-1:0] pt_exp_data,
+	/* Primitive ring interface (Type C) */
+	output wire pr_tx_valid,
+	input wire pr_tx_ready,
+	output wire [NGPC-1:0] pr_tx_dst_mask,
+	output wire [MSG_W-1:0] pr_tx_msg,
+	input wire pr_rx_valid,
+	input wire [GPC_W-1:0] pr_rx_src,
+	input wire [MSG_W-1:0] pr_rx_msg,
+	output wire pr_lret_valid,
+	input wire pr_lret_ready,
+	output wire [GPC_W-1:0] pr_lret_dst,
+	input wire pr_tx_ret_valid,
+	input wire [GPC_W-1:0] pr_tx_ret_dst
+`else
 	input wire [NPHYS*32-1:0] pt_exp_data
+`endif
 );
 	/* The inner ends of the links to the SUs (the FPC's side of the
 	 * flip-flops of g_link_ff). */
@@ -654,6 +676,53 @@ module atg_fpc #(
 			.out_rst_n(rx_rst_n_u)
 		);
 
+`ifdef CFG_HAS_GPC
+		atg_rx_gpc #(
+			.NGPC(NGPC),
+			.GPC_W(GPC_W),
+			.MSG_W(MSG_W),
+			.HAS_SU(HAS_SU),
+			.ENABLE_MSAA(RX_ENABLE_MSAA),
+			.MSAA_SAMPLES(RX_MSAA_SAMPLES),
+			.ENABLE_EARLY_Z(RX_ENABLE_EARLY_Z),
+			.COARSE_SCAN(RX_COARSE_SCAN),
+			.ENABLE_CPOLY(RX_ENABLE_CPOLY),
+			.ENABLE_MULTIVIEWPORT(RX_ENABLE_MULTIVIEWPORT),
+			.MAX_VIEWPORTS(MAX_VIEWPORTS),
+			.MAX_FB_LAYERS(MAX_FB_LAYERS),
+			.NPHYS(NPHYS),
+			.BEAT_W(BEAT_W),
+			.ENABLE_EARLY_DS(HAS_ROP != 0 ? 1 : 0)
+		) rx (
+			.clk(clk), .rst_n(rx_rst_n_u), .sess_abort(rx_sess_abort_u), .st_we(rx_st_we_u), .st_idx(rx_st_idx_u), .st_wdata(rx_st_wdata_u),
+			.raw_kick(rx_raw_kick_u), .vf_run_inc(draw_kick || raw_kick), .busy(rx_busy_i), .fsm(rx_fsm),
+			.prim_valid(prim_valid && prim_ok), .prim_ready(rx_prim_ready),
+			.prim_vtx(prim_vtx), .prim_id(prim_id), .prim_free(prim_free), .prim_last(prim_last),
+			.pt_rd(rx_pt_rd), .pt_idx(rx_pt_idx), .pt_word(rx_pt_word), .pt_rdata(rx_pt_rdata),
+			.pt_free(rx_pt_free), .pt_free_idx(rx_pt_free_idx),
+			.fl_req(fl_req_i), .fl_gnt(fl_gnt_i), .fl_we(fl_we_i), .fl_reg(fl_reg_i),
+			.fl_lane(fl_lane_i),
+			.fl_lmask(fl_lmask_i),
+			.fl_data(fl_data_i), .fl_pw_we(fl_pw_we_i),
+			.fl_pw_addr(fl_pw_addr_i), .fl_pw_data(fl_pw_data_i), .fl_go(fl_go_i),
+			.fl_mask(fl_mask_i), .fl_info(fl_info_i),
+			.eds_req_valid(eds_req_valid), .eds_req_ready(eds_req_ready),
+			.eds_req_xy(eds_req_xy), .eds_req_smask(eds_req_smask),
+			.eds_req_sdepth(eds_req_sdepth), .eds_req_front(eds_req_front),
+			.eds_req_layer(eds_req_layer),
+			.eds_rsp_valid(eds_rsp_valid), .eds_rsp_smask(eds_rsp_smask),
+			.dx_valid(rx_dx_valid), .dx_ready(rx_dx_ready), .dx_seq(rx_dx_seq), .dx_xy(rx_dx_xy),
+			.dx_mask(rx_dx_mask), .dx_depth(rx_dx_depth), .dx_last(rx_dx_last),
+			.ord_valid(ord_valid), .ord_seq(ord_seq),
+			.mesh_valid(mesh_valid), .mesh_ready(mesh_ready),
+			.mesh_tri(mesh_tri), .mesh_last(mesh_last), .mesh_id(mesh_id),
+			.pr_tx_valid(pr_tx_valid), .pr_tx_ready(pr_tx_ready),
+			.pr_tx_dst_mask(pr_tx_dst_mask), .pr_tx_msg(pr_tx_msg),
+			.pr_rx_valid(pr_rx_valid), .pr_rx_src(pr_rx_src), .pr_rx_msg(pr_rx_msg),
+			.pr_lret_valid(pr_lret_valid), .pr_lret_ready(pr_lret_ready), .pr_lret_dst(pr_lret_dst),
+			.pr_tx_ret_valid(pr_tx_ret_valid), .pr_tx_ret_dst(pr_tx_ret_dst)
+		);
+`else
 		atg_rx #(
 			.HAS_SU(HAS_SU),
 			.ENABLE_MSAA(RX_ENABLE_MSAA),
@@ -695,6 +764,7 @@ module atg_fpc #(
 			.mesh_valid(mesh_valid), .mesh_ready(mesh_ready),
 			.mesh_tri(mesh_tri), .mesh_last(mesh_last), .mesh_id(mesh_id)
 		);
+`endif
 		assign prim_ready = rx_prim_ready && prim_ok;
 	end else begin : g_no_rx
 		assign rx_busy_i = 1'b0;
