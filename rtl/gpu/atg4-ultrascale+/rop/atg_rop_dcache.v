@@ -109,6 +109,8 @@ module atg_rop_dcache #(
 	reg [LA_W-1:0] tag1_q [0:3];
 	reg [LINE_BYTES-1:0] dirty0_q [0:3];
 	reg [LINE_BYTES-1:0] dirty1_q [0:3];
+	/* Per way and row: the dirty mask is not all zero.  Updated with the mask. */
+	reg [3:0] dirty0_any_q, dirty1_any_q;
 	reg [2:0] plru_q;
 
 	/* In-flight AMB transaction counter (0..8) */
@@ -257,12 +259,11 @@ module atg_rop_dcache #(
 	wire [1:0] fl_w = flush_idx_q[2:1];
 	wire       fl_r = flush_idx_q[0];
 	wire       fl_v = fl_r ? v1_q[fl_w] : v0_q[fl_w];
-	wire [LINE_BYTES-1:0] fl_be = fl_r ? dirty1_q[fl_w] : dirty0_q[fl_w];
-	wire       fl_dirty = fl_v && (|fl_be);
+	wire       fl_dirty = fl_v && (fl_r ? dirty1_any_q[fl_w] : dirty0_any_q[fl_w]);
 
 	/* Victim dirty flags (evaluated in ST_ACT using registered victim_q) */
-	wire vic_d0 = v0_q[victim_q] && (|dirty0_q[victim_q]);
-	wire vic_d1 = v1_q[victim_q] && (|dirty1_q[victim_q]);
+	wire vic_d0 = v0_q[victim_q] && dirty0_any_q[victim_q];
+	wire vic_d1 = v1_q[victim_q] && dirty1_any_q[victim_q];
 
 	integer fi;
 `ifndef SYNTHESIS
@@ -305,6 +306,8 @@ module atg_rop_dcache #(
 			m_req_be        <= {LINE_BYTES{1'b0}};
 			m_req_wdata     <= {DATA_W{1'b0}};
 			m_req_tag       <= 8'd0;
+			dirty0_any_q    <= 4'd0;
+			dirty1_any_q    <= 4'd0;
 			for (fi = 0; fi < 4; fi = fi + 1) begin
 				tag0_q[fi]   <= {LA_W{1'b0}};
 				tag1_q[fi]   <= {LA_W{1'b0}};
@@ -335,10 +338,13 @@ module atg_rop_dcache #(
 				ST_IDLE: begin
 					if (c_req_valid && !c_pending_q) begin
 						if (c_req_write) begin
-							if (cur_row_q)
-								dirty1_q[cur_way_q] <= dirty1_q[cur_way_q] | c_req_be;
-							else
-								dirty0_q[cur_way_q] <= dirty0_q[cur_way_q] | c_req_be;
+							if (cur_row_q) begin
+								dirty1_q[cur_way_q]     <= dirty1_q[cur_way_q] | c_req_be;
+								dirty1_any_q[cur_way_q] <= dirty1_any_q[cur_way_q] | (|c_req_be);
+							end else begin
+								dirty0_q[cur_way_q]     <= dirty0_q[cur_way_q] | c_req_be;
+								dirty0_any_q[cur_way_q] <= dirty0_any_q[cur_way_q] | (|c_req_be);
+							end
 							c_rsp_valid <= 1'b1;
 							c_rsp_write <= 1'b1;
 						end else begin
@@ -393,6 +399,8 @@ module atg_rop_dcache #(
 							v1_q[victim_q]     <= 1'b0;
 							dirty0_q[victim_q] <= {LINE_BYTES{1'b0}};
 							dirty1_q[victim_q] <= {LINE_BYTES{1'b0}};
+							dirty0_any_q[victim_q] <= 1'b0;
+							dirty1_any_q[victim_q] <= 1'b0;
 							st                 <= ST_REFILL_REQ;
 						end
 					end
@@ -406,10 +414,13 @@ module atg_rop_dcache #(
 					m_req_be    <= evict_row_q ? dirty1_q[work_way_q] : dirty0_q[work_way_q];
 					m_req_wdata <= ram_rdata;
 					m_req_tag   <= {7'd0, evict_row_q};
-					if (evict_row_q)
-						dirty1_q[work_way_q] <= {LINE_BYTES{1'b0}};
-					else
-						dirty0_q[work_way_q] <= {LINE_BYTES{1'b0}};
+					if (evict_row_q) begin
+						dirty1_q[work_way_q]     <= {LINE_BYTES{1'b0}};
+						dirty1_any_q[work_way_q] <= 1'b0;
+					end else begin
+						dirty0_q[work_way_q]     <= {LINE_BYTES{1'b0}};
+						dirty0_any_q[work_way_q] <= 1'b0;
+					end
 					st <= ST_EVICT_SEND;
 				end
 
@@ -432,6 +443,8 @@ module atg_rop_dcache #(
 						v1_q[work_way_q]     <= 1'b0;
 						dirty0_q[work_way_q] <= {LINE_BYTES{1'b0}};
 						dirty1_q[work_way_q] <= {LINE_BYTES{1'b0}};
+						dirty0_any_q[work_way_q] <= 1'b0;
+						dirty1_any_q[work_way_q] <= 1'b0;
 						st                   <= ST_REFILL_REQ;
 					end
 				end
@@ -483,6 +496,8 @@ module atg_rop_dcache #(
 							v1_q[work_way_q]     <= same_line_q ? 1'b0 : pair_row_nz[1];
 							dirty0_q[work_way_q] <= {LINE_BYTES{1'b0}};
 							dirty1_q[work_way_q] <= {LINE_BYTES{1'b0}};
+							dirty0_any_q[work_way_q] <= 1'b0;
+							dirty1_any_q[work_way_q] <= 1'b0;
 						end else begin
 							if (eff_row_q)
 								v1_q[work_way_q] <= 1'b1;
@@ -522,10 +537,13 @@ module atg_rop_dcache #(
 					m_req_be    <= flush_cur_row_q ? dirty1_q[flush_cur_way_q] : dirty0_q[flush_cur_way_q];
 					m_req_wdata <= ram_rdata;
 					m_req_tag   <= {7'd0, flush_cur_row_q};
-					if (flush_cur_row_q)
-						dirty1_q[flush_cur_way_q] <= {LINE_BYTES{1'b0}};
-					else
-						dirty0_q[flush_cur_way_q] <= {LINE_BYTES{1'b0}};
+					if (flush_cur_row_q) begin
+						dirty1_q[flush_cur_way_q]     <= {LINE_BYTES{1'b0}};
+						dirty1_any_q[flush_cur_way_q] <= 1'b0;
+					end else begin
+						dirty0_q[flush_cur_way_q]     <= {LINE_BYTES{1'b0}};
+						dirty0_any_q[flush_cur_way_q] <= 1'b0;
+					end
 					st <= ST_FLUSH_SEND;
 				end
 
@@ -556,6 +574,8 @@ module atg_rop_dcache #(
 					if (!m_req_valid && (inflight_next == 4'd0)) begin
 						v0_q <= 4'd0;
 						v1_q <= 4'd0;
+						dirty0_any_q <= 4'd0;
+						dirty1_any_q <= 4'd0;
 						for (fi = 0; fi < 4; fi = fi + 1) begin
 							dirty0_q[fi] <= {LINE_BYTES{1'b0}};
 							dirty1_q[fi] <= {LINE_BYTES{1'b0}};
@@ -584,6 +604,18 @@ module atg_rop_dcache #(
 			    (|dirty1_q[0]) || (|dirty1_q[1]) || (|dirty1_q[2]) || (|dirty1_q[3])) begin
 				$display("ERROR [atg_rop_dcache]: DS state write while dirty data present");
 				$fatal(1);
+			end
+		end
+	end
+
+	integer ck;
+	always @(posedge clk) begin
+		if (rst_n) begin
+			for (ck = 0; ck < 4; ck = ck + 1) begin
+				if (dirty0_any_q[ck] !== (|dirty0_q[ck]) || dirty1_any_q[ck] !== (|dirty1_q[ck])) begin
+					$display("ERROR [atg_rop_dcache]: dirty flag of way %0d differs from its mask", ck);
+					$fatal(1);
+				end
 			end
 		end
 	end
