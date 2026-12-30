@@ -220,20 +220,44 @@ ATG4 groups the units into complexes. The **FPC** (Fixed Pipeline Complex)
 holds the vertex fetcher, the rasterizer, and the render output unit. The
 **STC** (Shader/Texture Complex) holds a shader unit and its texture unit. Four
 independent links connect them, and the memory traffic goes over the Top Level
-Fabric:
+Fabric. There are three types, from the smallest to the largest:
 
-![ATG4 with one FPC and one STC](docs/svg/atg4_one_fpc.svg)
+| Type | Structure | For an SoC or a chip | For an FPGA |
+| :--- | :--- | :--- | :--- |
+| **A** | `CP` + FPC + STC | very low-cost SoCs | the Kintex class |
+| **B** | `CP` + FPC + STG | SoCs of ordinary smartphones, integrated GPUs of low-cost PCs | the Virtex class |
+| **C** | `CP` + GPCs | discrete GPUs, expensive PCs | the top of the range, such as Alveo |
 
-Larger GPUs repeat this structure. Several STCs with a shared L2 cache form an
-**STG** (Shader/Texture Group), and an FPC with its STG forms a **GPC**
-(Graphics Processor Complex). A GPC is also the unit in which a GPU can be
-divided into chiplets, several chips, or several boards. This part of ATG4 is
-an outlook, and its details are open:
+#### Type A
 
-![ATG4 with several GPCs](docs/svg/atg4_several_gpcs.svg)
+One FPC and one STC. This is the type that the RTL has today:
 
-[`spec/atg4.md`](spec/atg4.md) describes both, and its last section says which
-parts the RTL has.
+![ATG4 Type A: one FPC and one STC](docs/svg/atg4_one_fpc.svg)
+
+#### Type B
+
+Several STCs with a shared L2 cache form an **STG** (Shader/Texture Group),
+which takes the place of the STC. From outside it looks like one STC, so the FPC
+stays the same. Here with two STCs:
+
+![ATG4 Type B: one FPC and one STG](docs/svg/atg4_type_b.svg)
+
+#### Type C
+
+An FPC with its STG forms a **GPC** (Graphics Processor Complex), and a GPU has
+two or more of them. The Primitive Network carries primitives between the GPCs,
+and `CP` controls them with messages on the Top Level Fabric. Here with two GPCs
+of two STCs each:
+
+![ATG4 Type C: two GPCs](docs/svg/atg4_two_gpcs.svg)
+
+A GPC is also the unit in which a GPU can be divided into chiplets, several
+chips, or several boards:
+
+![ATG4 Type C on one die and on chiplets](docs/svg/atg4_several_gpcs.svg)
+
+[`spec/atg4.md`](spec/atg4.md) describes all three, and its last section says
+which parts the RTL has.
 
 ### Earlier Generations
 
