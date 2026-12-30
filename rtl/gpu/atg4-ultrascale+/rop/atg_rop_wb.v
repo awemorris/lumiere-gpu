@@ -2080,10 +2080,10 @@ module atg_rop_wb #(
 	localparam integer N_LPE_P = (N_LPE_A + 9) / 10;
 	localparam integer N_CW_P  = (N_CW_A + 9) / 10;
 	(* equivalent_register_removal = "no" *) reg [N_NIB-1:0] r_wdata_ce_r;
-	reg [N_FW-1:0] r_st_fill_fw;
+	(* equivalent_register_removal = "no" *) reg [N_FW-1:0] r_st_fill_fw;
 	reg [3:0] wait_rsp_fw, req_valid_fw;
-	reg [N_FW-1:0] r_row_read_fw;
-	reg [N_NIB-1:0] r_fill_fw0, r_fill_fw1;
+	(* equivalent_register_removal = "no" *) reg [N_FW-1:0] r_row_read_fw;
+	(* equivalent_register_removal = "no" *) reg [N_NIB-1:0] r_fill_fw0, r_fill_fw1;
 	reg [2*N_BE16-1:0] r_fill_edclr, r_edclr_r;
 	(* equivalent_register_removal = "no" *) reg [N_NIB-1:0] r_wdata_r;
 	reg [7:0] r_st_blend_ebl;
