@@ -1324,7 +1324,12 @@ module atg_rop_wb #(
 	endgenerate
 	wire hit_g0 = &hit_eq3[N_HEQ/2-1:0];
 	wire hit_g1 = &hit_eq3[N_HEQ-1:N_HEQ/2];
-	reg r_row_drop, r_row_lw, r_row_multi, r_row_read;
+	reg r_row_drop, r_row_lw, r_row_multi;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* max_fanout = 64 *) reg r_row_read;
+`else
+	reg r_row_read;
+`endif
 	wire hit = ev[r_tag] && hit_g0 && hit_g1 && (erd[r_tag] || !r_row_read);
 
 	localparam integer N_DGRP = (LINE_BYTES + 5) / 6;
