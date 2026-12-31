@@ -275,6 +275,9 @@ module atg_blt_rsv_px #(
 	reg [LBITS-1:0] buf0;
 	reg [LBITS-1:0] buf1;
 	reg head;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* max_fanout = 4 *)
+`endif
 	reg [127:0] head_rep;
 	localparam integer HSZ     = LBITS / 128;
 	localparam integer BUF_HSZ = LBITS / 64;
