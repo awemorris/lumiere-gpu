@@ -394,39 +394,70 @@ module atg_su_pk #(
 			wire signed [8:0] db8_1 = {dot_b_sg ? lb0[15] : 1'b0, lb0[15:8]};
 			wire signed [8:0] db8_2 = {dot_b_sg ? lb0[23] : 1'b0, lb0[23:16]};
 			wire signed [8:0] db8_3 = {dot_b_sg ? lb0[31] : 1'b0, lb0[31:24]};
-			wire signed [17:0] dp8_0 = da8_0 * db8_0;
-			wire signed [17:0] dp8_1 = da8_1 * db8_1;
-			wire signed [17:0] dp8_2 = da8_2 * db8_2;
-			wire signed [17:0] dp8_3 = da8_3 * db8_3;
-			wire signed [18:0] dp8_01 = {dp8_0[17], dp8_0} + {dp8_1[17], dp8_1};
-			wire signed [18:0] dp8_23 = {dp8_2[17], dp8_2} + {dp8_3[17], dp8_3};
-
-			wire signed [16:0] da16_0 = {dot_a_sg ? la[15] : 1'b0, la[15:0]};
-			wire signed [16:0] da16_1 = {dot_a_sg ? la[31] : 1'b0, la[31:16]};
+			wire signed [16:0] da16_0 = {dot_a_sg ? la[15]  : 1'b0, la[15:0]};
+			wire signed [16:0] da16_1 = {dot_a_sg ? la[31]  : 1'b0, la[31:16]};
 			wire signed [16:0] db16_0 = {dot_b_sg ? lb0[15] : 1'b0, lb0[15:0]};
 			wire signed [16:0] db16_1 = {dot_b_sg ? lb0[31] : 1'b0, lb0[31:16]};
-			wire signed [33:0] dp16_0 = da16_0 * db16_0;
-			wire signed [33:0] dp16_1 = da16_1 * db16_1;
+			/* Stage 0 -> 1a: register operands (DSP AREG/BREG) */
+			reg signed [8:0]  s0_da8_0, s0_da8_1, s0_da8_2, s0_da8_3;
+			reg signed [8:0]  s0_db8_0, s0_db8_1, s0_db8_2, s0_db8_3;
+			reg signed [16:0] s0_da16_0, s0_da16_1, s0_db16_0, s0_db16_1;
+			reg [31:0] s0_int8, s0_lc;
+			reg s0_dot_is2, s0_is_dot, s0_dot_uns, s0_sat;
+			always @(posedge clk) begin
+				s0_da8_0   <= da8_0;  s0_da8_1   <= da8_1;  s0_da8_2   <= da8_2;  s0_da8_3   <= da8_3;
+				s0_db8_0   <= db8_0;  s0_db8_1   <= db8_1;  s0_db8_2   <= db8_2;  s0_db8_3   <= db8_3;
+				s0_da16_0  <= da16_0; s0_da16_1  <= da16_1;
+				s0_db16_0  <= db16_0; s0_db16_1  <= db16_1;
+				s0_int8    <= int8_c;
+				s0_lc      <= lc;
+				s0_dot_is2 <= dot_is2;
+				s0_is_dot  <= (ENABLE_INT_DOT_PRODUCT != 0) && (op8 == ATG_PK_DOT);
+				s0_dot_uns <= dot_uns;
+				s0_sat     <= sat;
+			end
 
-			wire signed [33:0] dot_p0_c = (ENABLE_INT_DOT_PRODUCT != 0) ? (dot_is2 ? dp16_0 : {{15{dp8_01[18]}}, dp8_01}) : 34'sd0;
-			wire signed [33:0] dot_p1_c = (ENABLE_INT_DOT_PRODUCT != 0) ? (dot_is2 ? dp16_1 : {{15{dp8_23[18]}}, dp8_23}) : 34'sd0;
+			/* Stage 1a -> 1b: DSP multiplies (MREG) */
+			reg signed [17:0] s1a_dp8_0, s1a_dp8_1, s1a_dp8_2, s1a_dp8_3;
+			reg signed [33:0] s1a_dp16_0, s1a_dp16_1;
+			reg [31:0] s1a_int8, s1a_lc;
+			reg s1a_dot_is2, s1a_is_dot, s1a_dot_uns, s1a_sat;
+			always @(posedge clk) begin
+				s1a_dp8_0   <= s0_da8_0  * s0_db8_0;
+				s1a_dp8_1   <= s0_da8_1  * s0_db8_1;
+				s1a_dp8_2   <= s0_da8_2  * s0_db8_2;
+				s1a_dp8_3   <= s0_da8_3  * s0_db8_3;
+				s1a_dp16_0  <= s0_da16_0 * s0_db16_0;
+				s1a_dp16_1  <= s0_da16_1 * s0_db16_1;
+				s1a_int8    <= s0_int8;
+				s1a_lc      <= s0_lc;
+				s1a_dot_is2 <= s0_dot_is2;
+				s1a_is_dot  <= s0_is_dot;
+				s1a_dot_uns <= s0_dot_uns;
+				s1a_sat     <= s0_sat;
+			end
 
-			/* Stage 1 registers */
+			wire signed [18:0] dp8_01 = {s1a_dp8_0[17], s1a_dp8_0} + {s1a_dp8_1[17], s1a_dp8_1};
+			wire signed [18:0] dp8_23 = {s1a_dp8_2[17], s1a_dp8_2} + {s1a_dp8_3[17], s1a_dp8_3};
+			wire signed [33:0] dot_p0_c = (ENABLE_INT_DOT_PRODUCT != 0) ? (s1a_dot_is2 ? s1a_dp16_0 : {{15{dp8_01[18]}}, dp8_01}) : 34'sd0;
+			wire signed [33:0] dot_p1_c = (ENABLE_INT_DOT_PRODUCT != 0) ? (s1a_dot_is2 ? s1a_dp16_1 : {{15{dp8_23[18]}}, dp8_23}) : 34'sd0;
+
+			/* Stage 1b -> 2: register dot_p0/p1 (PREG) */
 			reg [31:0] s1_int8;
 			reg signed [33:0] s1_p0, s1_p1;
 			reg [31:0] s1_lc;
 			reg s1_is_dot, s1_dot_uns, s1_sat;
 			always @(posedge clk) begin
-				s1_int8    <= int8_c;
+				s1_int8    <= s1a_int8;
 				s1_p0      <= dot_p0_c;
 				s1_p1      <= dot_p1_c;
-				s1_lc      <= lc;
-				s1_is_dot  <= (ENABLE_INT_DOT_PRODUCT != 0) && (op8 == ATG_PK_DOT);
-				s1_dot_uns <= dot_uns;
-				s1_sat     <= sat;
+				s1_lc      <= s1a_lc;
+				s1_is_dot  <= s1a_is_dot;
+				s1_dot_uns <= s1a_dot_uns;
+				s1_sat     <= s1a_sat;
 			end
 
-			/* Stage 2: dot sum + saturation */
+			/* Stage 2 -> 3: dot sum + saturation */
 			wire signed [35:0] s1_c_ext = s1_dot_uns ? {4'd0, s1_lc} : {{4{s1_lc[31]}}, s1_lc};
 			wire signed [35:0] dot_sum36 = {{2{s1_p0[33]}}, s1_p0} + {{2{s1_p1[33]}}, s1_p1} + s1_c_ext;
 			reg [31:0] dot_res_c;
@@ -449,15 +480,15 @@ module atg_su_pk #(
 			always @(posedge clk)
 				s2_res <= s1_is_dot ? dot_res_c : s1_int8;
 
-			if (SHORT_LAT > 2) begin : g_ext_delay
-				(* shreg_extract = "no" *) reg [31:0] ext_d [0:SHORT_LAT-3];
+			if (SHORT_LAT > 4) begin : g_ext_delay
+				(* shreg_extract = "no" *) reg [31:0] ext_d [0:SHORT_LAT-5];
 				integer ed;
 				always @(posedge clk) begin
 					ext_d[0] <= s2_res;
-					for (ed = 1; ed < SHORT_LAT - 2; ed = ed + 1)
+					for (ed = 1; ed < SHORT_LAT - 4; ed = ed + 1)
 						ext_d[ed] <= ext_d[ed-1];
 				end
-				assign ext_data[l*32 +: 32] = ext_d[SHORT_LAT-3];
+				assign ext_data[l*32 +: 32] = ext_d[SHORT_LAT-5];
 			end else begin : g_ext_nodelay
 				assign ext_data[l*32 +: 32] = s2_res;
 			end
