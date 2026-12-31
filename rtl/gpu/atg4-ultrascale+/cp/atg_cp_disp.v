@@ -766,7 +766,11 @@ module atg_cp_disp #(
 	assign disp_wait = disp_enq_valid && !(disp_settled && !disp_reset_wait && enq_space_ok);
 
 	/* ------------------------------------------------ Live Display & Event State (per DC) */
-	reg [2:0]  cur_disp_id, ctrl_act_did, pri_dc_did, cur_dc_did;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* max_fanout = 8 *)
+`endif
+	reg [2:0]  cur_disp_id;
+	reg [2:0]  ctrl_act_did, pri_dc_did, cur_dc_did;
 	reg        prot_chk_is_cur;
 	wire [2:0] cq_did_eff   = (NUM_DC <= 1) ? 3'd0 : cq_did_h;
 	wire [2:0] pq_did_eff   = (NUM_DC <= 1) ? 3'd0 : pq_did_h;

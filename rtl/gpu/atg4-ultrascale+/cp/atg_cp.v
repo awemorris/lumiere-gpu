@@ -1597,6 +1597,9 @@ module atg_cp #(
 	genvar sc_g;
 	generate
 	if ((HAS_HW_WALKER != 0) || (HAS_PROT != 0)) begin : g_sess_cam
+`ifdef SYNTH_KINTEX_ULTRASCALE
+		(* max_fanout = 8 *)
+`endif
 		reg [15:0] fw_bound_sess_r;
 		always @(posedge clk or negedge s_core_rst_n) begin
 			if (!s_core_rst_n)
