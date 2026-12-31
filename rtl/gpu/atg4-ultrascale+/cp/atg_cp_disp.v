@@ -105,9 +105,6 @@ module atg_cp_disp #(
 	output reg req_write,
 	output reg [ADDR_W-LINE_SHIFT-1:0] req_line,
 	output reg [LINE_BYTES-1:0] req_be,
-`ifdef SYNTH_KINTEX_ULTRASCALE
-	(* extract_reset = "no" *)
-`endif
 	output reg [LINE_BYTES*8-1:0] req_wdata,
 	output reg [7:0] req_tag,
 	input wire rsp_valid,
@@ -1639,15 +1636,26 @@ module atg_cp_disp #(
 	wire [LINE_BYTES*8-1:0] ku_qstate_d0, ku_qstate_d1, ku_qstate_m0, ku_qstate_m1, ku_qm_d0, ku_qm_d1;
 	generate
 	if (LINE_BYTES == 64) begin : g_amb64
+		reg [255:0] ku_qstate_lo256_r, ku_qstate_hi256_r;
+		reg [255:0] ku_qstate_m_lo256_r, ku_qstate_m_hi256_r;
+		reg [255:0] ku_qm_lo256_r, ku_qm_hi256_r;
+		always @(posedge clk) begin
+			ku_qstate_lo256_r   <= ku_qstate_lo256;
+			ku_qstate_hi256_r   <= ku_qstate_hi256;
+			ku_qstate_m_lo256_r <= ku_qstate_m_lo256;
+			ku_qstate_m_hi256_r <= ku_qstate_m_hi256;
+			ku_qm_lo256_r       <= ku_qm_lo256;
+			ku_qm_hi256_r       <= ku_qm_hi256;
+		end
 		assign amb_32l_wbe_ku = lb_wbe_ev_r ?
 			(amb_cur_addr[5] ? {32'hFFFF_FF00, 32'd0} : {32'd0, 32'hFFFF_FF00}) :
 			64'hFFFF_FFFF_FFFF_FFFF;
-		assign ku_qstate_d0 = {ku_qstate_hi256, ku_qstate_lo256};
-		assign ku_qstate_d1 = {ku_qstate_hi256, ku_qstate_lo256};
-		assign ku_qstate_m0 = {ku_qstate_m_hi256, ku_qstate_m_lo256};
-		assign ku_qstate_m1 = {ku_qstate_m_hi256, ku_qstate_m_lo256};
-		assign ku_qm_d0     = {ku_qm_hi256, ku_qm_lo256};
-		assign ku_qm_d1     = {ku_qm_hi256, ku_qm_lo256};
+		assign ku_qstate_d0 = {ku_qstate_hi256_r, ku_qstate_lo256_r};
+		assign ku_qstate_d1 = {ku_qstate_hi256_r, ku_qstate_lo256_r};
+		assign ku_qstate_m0 = {ku_qstate_m_hi256_r, ku_qstate_m_lo256_r};
+		assign ku_qstate_m1 = {ku_qstate_m_hi256_r, ku_qstate_m_lo256_r};
+		assign ku_qm_d0     = {ku_qm_hi256_r, ku_qm_lo256_r};
+		assign ku_qm_d1     = {ku_qm_hi256_r, ku_qm_lo256_r};
 		assign rsp_rdata_512 = rsp_rdata;
 	end else begin : g_amb32
 		/* Capture the upper 256 bits alongside beat 0 for 32-byte AMB lines. */
