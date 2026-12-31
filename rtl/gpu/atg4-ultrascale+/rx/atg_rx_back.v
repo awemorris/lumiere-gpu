@@ -15,6 +15,7 @@
 
 module atg_rx_back #(
 	parameter HAS_SU = 1,	/* Fragment warps to an SU (0: DEBUG_COLOR quads to the ROP) */
+	parameter HAS_SETUP = 1,	/* 1: instantiate atg_rx_setup; 0: take setup triangles directly (Type C) */
 	parameter ENABLE_MSAA = 0,
 	parameter MSAA_SAMPLES = 1,
 	parameter ENABLE_EARLY_Z = 0,
@@ -39,7 +40,7 @@ module atg_rx_back #(
 	input wire [31:0] st_wdata,
 	input wire sess_abort,
 	output wire [2:0] stage_busy,	/* {frag, scan, setup} */
-	/* Clipped triangles from the front half */
+	/* Clipped triangles from the front half (HAS_SETUP != 0) */
 	input wire cl_valid,
 	output wire cl_ready,
 	input wire [701:0] cl_tri,
@@ -49,6 +50,14 @@ module atg_rx_back #(
 	input wire [3:0] cl_sel_vp,
 	input wire [3:0] cl_sel_sc,
 	input wire cl_last,
+	/* Setup triangles from atg_prim_slots (HAS_SETUP == 0) */
+	input wire in_sp_valid,
+	output wire in_sp_ready,
+	input wire [767:0] in_sp_tri,
+	input wire [31:0] in_sp_prim_id,
+	input wire [31:0] in_sp_layer,
+	input wire [31:0] in_sp_vp_idx,
+	input wire in_sp_last,
 	/* Mesh Stream (from atg_su_exp_mesh) */
 	input wire mesh_valid,
 	output wire mesh_ready,
@@ -209,28 +218,47 @@ module atg_rx_back #(
 	wire dx_ready_scan = dx_ready;
 	wire rst_n_setup = rst_n, rst_n_scan = rst_n, rst_n_frag = rst_n, rst_n_order = rst_n;
 
-	wire [2:0] rx_prim_type;
-	wire [15:0] rx_line_width, rx_point_size;
-	wire [3:0] rx_viewport_idx;
+	generate
+	if (HAS_SETUP != 0) begin : g_setup
+		wire [2:0] rx_prim_type;
+		wire [15:0] rx_line_width, rx_point_size;
+		wire [3:0] rx_viewport_idx;
 
-	atg_rx_setup #(
-		.ENABLE_MULTIVIEWPORT(ENABLE_MULTIVIEWPORT)
-	) setup (
-		.clk(clk), .rst_n(rst_n_setup), .st_we(setup_st_we), .st_idx(setup_st_idx), .st_wdata(setup_st_wdata),
-		.sess_abort(sess_abort),
-		.cl_valid(cl_valid_setup), .cl_ready(cl_ready), .cl_tri(cl_tri), .cl_prim_id(cl_prim_id),
-		.cl_layer(cl_layer), .cl_vp_idx(cl_vp_idx), .cl_sel_vp(cl_sel_vp), .cl_sel_sc(cl_sel_sc),
-		.cl_last(cl_last),
-		.mesh_valid(mesh_valid), .mesh_ready(mesh_ready), .mesh_tri(mesh_tri),
-		.mesh_last(mesh_last), .mesh_id(mesh_id),
-		.sp_valid(sp_valid), .sp_ready(sp_ready), .sp_tri(sp_tri), .sp_prim_id(sp_prim_id),
-		.sp_layer(sp_layer), .sp_vp_idx(sp_vp_idx), .sp_last(sp_last),
-		.busy(setup_busy),
-		.prim_type(rx_prim_type),
-		.cur_line_width(rx_line_width),
-		.cur_point_size(rx_point_size),
-		.cur_viewport_idx(rx_viewport_idx)
-	);
+		atg_rx_setup #(
+			.ENABLE_MULTIVIEWPORT(ENABLE_MULTIVIEWPORT)
+		) setup (
+			.clk(clk), .rst_n(rst_n_setup), .st_we(setup_st_we), .st_idx(setup_st_idx), .st_wdata(setup_st_wdata),
+			.sess_abort(sess_abort),
+			.cl_valid(cl_valid_setup), .cl_ready(cl_ready), .cl_tri(cl_tri), .cl_prim_id(cl_prim_id),
+			.cl_layer(cl_layer), .cl_vp_idx(cl_vp_idx), .cl_sel_vp(cl_sel_vp), .cl_sel_sc(cl_sel_sc),
+			.cl_last(cl_last),
+			.mesh_valid(mesh_valid), .mesh_ready(mesh_ready), .mesh_tri(mesh_tri),
+			.mesh_last(mesh_last), .mesh_id(mesh_id),
+			.sp_valid(sp_valid), .sp_ready(sp_ready), .sp_tri(sp_tri), .sp_prim_id(sp_prim_id),
+			.sp_layer(sp_layer), .sp_vp_idx(sp_vp_idx), .sp_last(sp_last),
+			.busy(setup_busy),
+			.prim_type(rx_prim_type),
+			.cur_line_width(rx_line_width),
+			.cur_point_size(rx_point_size),
+			.cur_viewport_idx(rx_viewport_idx)
+		);
+		wire unused_setup_ok = &{1'b0, rx_prim_type, rx_line_width, rx_point_size, rx_viewport_idx};
+		assign in_sp_ready = 1'b0;
+	end else begin : g_no_setup
+		assign sp_valid    = in_sp_valid;
+		assign in_sp_ready = sp_ready;
+		assign sp_tri      = in_sp_tri;
+		assign sp_prim_id  = in_sp_prim_id;
+		assign sp_layer    = in_sp_layer;
+		assign sp_vp_idx   = in_sp_vp_idx;
+		assign sp_last     = in_sp_last;
+		assign setup_busy  = 1'b0;
+		assign cl_ready    = 1'b0;
+		assign mesh_ready  = 1'b0;
+		wire unused_no_setup = &{1'b0, cl_valid_setup, cl_tri, cl_prim_id, cl_layer, cl_vp_idx, cl_sel_vp, cl_sel_sc, cl_last,
+			mesh_valid, mesh_tri, mesh_last, mesh_id, setup_st_we, setup_st_idx, setup_st_wdata, rst_n_setup};
+	end
+	endgenerate
 
 	atg_rx_scan #(
 		.HAS_SU(HAS_SU),
@@ -299,7 +327,7 @@ module atg_rx_back #(
 
 	assign stage_busy = {frag_busy, scan_busy, setup_busy};
 
-	wire unused_ok = &{1'b0, rx_prim_type, rx_line_width, rx_point_size, rx_viewport_idx};
+	wire unused_ok = &{1'b0, 1'b0};
 endmodule
 
 `default_nettype wire

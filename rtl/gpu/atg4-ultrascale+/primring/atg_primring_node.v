@@ -19,7 +19,7 @@ module atg_primring_node #(
 	parameter NGPC = 2,
 	parameter GPC_W = (NGPC <= 2) ? 1 : ((NGPC <= 4) ? 2 : 3),
 	parameter [GPC_W-1:0] GPC_ID = 0,
-	parameter MSG_W = 808
+	parameter MSG_W = 866
 ) (
 	input wire clk,
 	input wire rst_n,

@@ -2611,9 +2611,9 @@ module atg_rx_scan #(
 	assign sq_req = (st_fsm_7 == S_SEQ && !wm) && !sess_abort;
 	assign fq_valid = (st_fsm_7 == S_FQ) && !sess_abort;
 	assign fq_xy = {qy, qx};
-	assign fq_scov = (fend ? 16'd0 : ms4_misc ? scov_reg :
-		{3'd0, cov_reg_scov[3] & ~kill[0], 3'd0, cov_reg_scov[2] & ~kill[0], 3'd0, cov_reg_scov[1] & ~kill[0], 3'd0, cov_reg_scov[0] & ~kill[0]}) & {16{tile_is_mine}};
-	assign fq_ccov = (fend ? 4'd0 : ms4_misc ? ccov_reg : cov_reg) & {4{tile_is_mine}};
+	assign fq_scov = fend ? 16'd0 : ms4_misc ? scov_reg :
+		{3'd0, cov_reg_scov[3] & ~kill[0], 3'd0, cov_reg_scov[2] & ~kill[0], 3'd0, cov_reg_scov[1] & ~kill[0], 3'd0, cov_reg_scov[0] & ~kill[0]};
+	assign fq_ccov = fend ? 4'd0 : ms4_misc ? ccov_reg : cov_reg;
 	assign fq_end = fend;
 	assign busy = (st_fsm_7 != S_IDLE);
 `elsif SYNTH_KINTEX_ULTRASCALE
@@ -2621,9 +2621,9 @@ module atg_rx_scan #(
 	assign sq_req = (st_fsm_7 == S_SEQ && !wm) && !sess_abort;
 	assign fq_valid = (st_fsm_7 == S_FQ) && !sess_abort;
 	assign fq_xy = {qy, qx};
-	assign fq_scov = (fend ? 16'd0 : ms4_misc ? scov_reg :
-		{3'd0, cov_reg_scov[3] & ~kill[0], 3'd0, cov_reg_scov[2] & ~kill[0], 3'd0, cov_reg_scov[1] & ~kill[0], 3'd0, cov_reg_scov[0] & ~kill[0]}) & {16{tile_is_mine}};
-	assign fq_ccov = (fend ? 4'd0 : ms4_misc ? ccov_reg : cov_reg) & {4{tile_is_mine}};
+	assign fq_scov = fend ? 16'd0 : ms4_misc ? scov_reg :
+		{3'd0, cov_reg_scov[3] & ~kill[0], 3'd0, cov_reg_scov[2] & ~kill[0], 3'd0, cov_reg_scov[1] & ~kill[0], 3'd0, cov_reg_scov[0] & ~kill[0]};
+	assign fq_ccov = fend ? 4'd0 : ms4_misc ? ccov_reg : cov_reg;
 	assign fq_end = fend;
 	assign busy = (st_fsm_7 != S_IDLE);
 `elsif SYNTH_ASIC
@@ -2631,10 +2631,10 @@ module atg_rx_scan #(
 	assign sq_req = (st == S_SEQ && !wm_r[8]) && !sess_abort;
 	assign fq_valid = (st == S_FQ) && !sess_abort;
 	assign fq_xy = {qy, qx};
-	assign fq_scov = (fend_r[8] ? 16'd0 :
+	assign fq_scov = fend_r[8] ? 16'd0 :
 		{ms4_fq_s_hi ? scov_reg[15:8] : {3'd0, cov_reg[3] & ~kill[0], 3'd0, cov_reg[2] & ~kill[0]},
-		 ms4_fq_s_lo ? scov_reg[7:0]  : {3'd0, cov_reg[1] & ~kill[0], 3'd0, cov_reg[0] & ~kill[0]}}) & {16{tile_is_mine}};
-	assign fq_ccov = (fend_r[9] ? 4'd0 : ms4_fq_c ? ccov_reg : cov_reg) & {4{tile_is_mine}};
+		 ms4_fq_s_lo ? scov_reg[7:0]  : {3'd0, cov_reg[1] & ~kill[0], 3'd0, cov_reg[0] & ~kill[0]}};
+	assign fq_ccov = fend_r[9] ? 4'd0 : ms4_fq_c ? ccov_reg : cov_reg;
 	assign fq_end = fend_r[20];
 	assign busy = (st != S_IDLE);
 `else
@@ -2642,9 +2642,9 @@ module atg_rx_scan #(
 	assign sq_req = (st == S_SEQ && !wm) && !sess_abort;
 	assign fq_valid = (st == S_FQ) && !sess_abort;
 	assign fq_xy = {qy, qx};
-	assign fq_scov = (fend ? 16'd0 : ms4_misc ? scov_reg :
-		{3'd0, cov_reg[3] & ~kill[0], 3'd0, cov_reg[2] & ~kill[0], 3'd0, cov_reg[1] & ~kill[0], 3'd0, cov_reg[0] & ~kill[0]}) & {16{tile_is_mine}};
-	assign fq_ccov = (fend ? 4'd0 : ms4_misc ? ccov_reg : cov_reg) & {4{tile_is_mine}};
+	assign fq_scov = fend ? 16'd0 : ms4_misc ? scov_reg :
+		{3'd0, cov_reg[3] & ~kill[0], 3'd0, cov_reg[2] & ~kill[0], 3'd0, cov_reg[1] & ~kill[0], 3'd0, cov_reg[0] & ~kill[0]};
+	assign fq_ccov = fend ? 4'd0 : ms4_misc ? ccov_reg : cov_reg;
 	assign fq_end = fend;
 	assign busy = (st != S_IDLE);
 `endif
@@ -3141,11 +3141,11 @@ module atg_rx_scan #(
 		S_EVAL2: `SET_ST_HI(S_EVAL)
 		S_EVAL: begin
 `ifdef SYNTH_KINTEX7
-			if (!r_w_empty_st && wm) `SET_ST_HI(S_FQ)
-			else if (!r_w_empty_st) `SET_ST_HI(S_Z)
+			if (!r_w_empty_st && tile_is_mine && wm) `SET_ST_HI(S_FQ)
+			else if (!r_w_empty_st && tile_is_mine) `SET_ST_HI(S_Z)
 `else
-			if (!w_empty && wm) `SET_ST_HI(S_FQ)
-			else if (!w_empty) `SET_ST_HI(S_Z)
+			if (!w_empty && tile_is_mine && wm) `SET_ST_HI(S_FQ)
+			else if (!w_empty && tile_is_mine) `SET_ST_HI(S_Z)
 `endif
 			else `SET_ST_HI(S_STEP)
 		end
@@ -3189,8 +3189,8 @@ module atg_rx_scan #(
 		S_EVAL1: `SET_ST_HI(S_EVAL2)
 		S_EVAL2: `SET_ST_HI(S_EVAL)
 		S_EVAL: begin
-			if (!r_w_empty_st && wm) `SET_ST_HI(S_FQ)
-			else if (!r_w_empty_st) `SET_ST_HI(S_Z)
+			if (!r_w_empty_st && tile_is_mine && wm) `SET_ST_HI(S_FQ)
+			else if (!r_w_empty_st && tile_is_mine) `SET_ST_HI(S_Z)
 			else `SET_ST_HI(S_STEP)
 		end
 		S_STEP: begin
@@ -3368,25 +3368,25 @@ module atg_rx_scan #(
 
 		S_EVAL: begin
 `ifdef SYNTH_KINTEX7
-			if (!r_w_empty_st && wm) begin
+			if (!r_w_empty_st && tile_is_mine && wm) begin
 				`SET_ST(S_FQ)
-			end else if (!r_w_empty_st) begin
+			end else if (!r_w_empty_st && tile_is_mine) begin
 				`SET_ST(S_Z)
 			end else begin
 				`SET_ST(S_STEP)
 			end
 `elsif SYNTH_KINTEX_ULTRASCALE
-			if (!r_w_empty_st && wm) begin
+			if (!r_w_empty_st && tile_is_mine && wm) begin
 				`SET_ST(S_FQ)
-			end else if (!r_w_empty_st) begin
+			end else if (!r_w_empty_st && tile_is_mine) begin
 				`SET_ST(S_Z)
 			end else begin
 				`SET_ST(S_STEP)
 			end
 `else
-			if (!w_empty && wm) begin
+			if (!w_empty && tile_is_mine && wm) begin
 				`SET_ST(S_FQ)
-			end else if (!w_empty) begin
+			end else if (!w_empty && tile_is_mine) begin
 				`SET_ST(S_Z)
 			end else begin
 				`SET_ST(S_STEP)

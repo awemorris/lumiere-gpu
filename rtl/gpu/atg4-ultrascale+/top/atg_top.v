@@ -2940,7 +2940,7 @@ module atg_top #(
 		assign su_mesh_id      = 16'd0;
 `ifdef CFG_HAS_GPC
 		localparam integer GPC_CTRL_W = 148;
-		localparam integer GPC_MSG_W  = 808;
+		localparam integer GPC_MSG_W  = 866;
 		wire [GPC_NGPC-1:0] g_ctrl_valid;
 		wire [GPC_NGPC*GPC_CTRL_W-1:0] g_ctrl_msg;
 		wire [GPC_NGPC*8-1:0] g_ctrl_seq;

@@ -19,7 +19,7 @@ module atg_prim_slots #(
 	parameter NGPC = 2,
 	parameter GPC_W = (NGPC <= 2) ? 1 : ((NGPC <= 4) ? 2 : 3),
 	parameter SLOTS_PER_SRC = 8,
-	parameter MSG_W = 808
+	parameter MSG_W = 866
 ) (
 	input wire clk,
 	input wire rst_n,
@@ -38,16 +38,14 @@ module atg_prim_slots #(
 	input wire lret_ready,
 	output reg [GPC_W-1:0] lret_dst,
 
-	/* To atg_rx_back */
-	output wire cl_valid,
-	input wire cl_ready,
-	output wire [701:0] cl_tri,
-	output wire [31:0] cl_prim_id,
-	output wire [31:0] cl_layer,
-	output wire [31:0] cl_vp_idx,
-	output wire [3:0] cl_sel_vp,
-	output wire [3:0] cl_sel_sc,
-	output wire cl_last,
+	/* To atg_rx_back (setup triangles) */
+	output wire sp_valid,
+	input wire sp_ready,
+	output wire [767:0] sp_tri,
+	output wire [31:0] sp_prim_id,
+	output wire [31:0] sp_layer,
+	output wire [31:0] sp_vp_idx,
+	output wire sp_last,
 
 	output wire busy
 );
@@ -76,11 +74,11 @@ module atg_prim_slots #(
 	wire head_valid = not_empty[round_src] && (vf_run_cnt != 8'd0) && !lret_valid && !sess_abort;
 
 	wire pop_end  = head_valid && head_end_mark;
-	wire pop_prim = head_valid && !head_end_mark && cl_ready;
+	wire pop_prim = head_valid && !head_end_mark && sp_ready;
 	wire pop_any  = pop_end || pop_prim;
 
-	assign cl_valid = head_valid && !head_end_mark;
-	assign {cl_last, cl_sel_sc, cl_sel_vp, cl_vp_idx, cl_layer, cl_prim_id, cl_tri} = head_msg[MSG_W-2:0];
+	assign sp_valid = head_valid && !head_end_mark;
+	assign {sp_last, sp_vp_idx, sp_layer, sp_prim_id, sp_tri} = head_msg[MSG_W-2:0];
 	assign busy = (vf_run_cnt != 8'd0) || (|not_empty) || lret_valid;
 
 	/* VF run counter */

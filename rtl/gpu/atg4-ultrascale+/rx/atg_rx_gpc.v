@@ -49,7 +49,7 @@ module atg_rx_gpc #(
 	parameter NGPC = 2,
 	parameter GPC_W = (NGPC <= 2) ? 1 : ((NGPC <= 4) ? 2 : 3),
 	parameter [GPC_W-1:0] GPC_ID = {GPC_W{1'b0}},
-	parameter MSG_W = 808,
+	parameter MSG_W = 866,
 	parameter HAS_SU = 1,
 	parameter ENABLE_MSAA = `ATG_RX_DEFAULT_ENABLE_MSAA,
 	parameter MSAA_SAMPLES = `ATG_RX_DEFAULT_MSAA_SAMPLES,
@@ -153,15 +153,24 @@ module atg_rx_gpc #(
 );
 	localparam RX_MVP = (ENABLE_MULTIVIEWPORT != 0) || (MAX_VIEWPORTS > 1);
 
-	wire f_cl_valid, f_cl_ready, f_cl_last;
+	wire f_cl_valid, f_cl_ready, f_cl_last, f_cl_end_mark;
 	wire [701:0] f_cl_tri;
 	wire [31:0] f_cl_prim_id, f_cl_layer, f_cl_vp_idx;
 	wire [3:0] f_cl_sel_vp, f_cl_sel_sc;
 
-	wire b_cl_valid, b_cl_ready, b_cl_last;
-	wire [701:0] b_cl_tri;
-	wire [31:0] b_cl_prim_id, b_cl_layer, b_cl_vp_idx;
-	wire [3:0] b_cl_sel_vp, b_cl_sel_sc;
+	wire s_cl_ready, sp_valid, sp_ready, sp_last, setup_busy;
+	wire [767:0] sp_tri;
+	wire [31:0] sp_prim_id, sp_layer, sp_vp_idx;
+	wire [2:0] unused_prim_type;
+	wire [15:0] unused_line_width, unused_point_size;
+	wire [3:0] unused_viewport_idx;
+	wire end_ready;
+	wire end_valid = f_cl_valid && f_cl_end_mark && !setup_busy && !sp_valid;
+	assign f_cl_ready = f_cl_end_mark ? (!setup_busy && !sp_valid && end_ready) : s_cl_ready;
+
+	wire b_sp_valid, b_sp_ready, b_sp_last;
+	wire [767:0] b_sp_tri;
+	wire [31:0] b_sp_prim_id, b_sp_layer, b_sp_vp_idx;
 
 	wire c_pt_rd, f_pt_rd, f_pt_busy, c_pt_busy;
 	wire [7:0] c_pt_idx, f_pt_idx;
@@ -172,8 +181,6 @@ module atg_rx_gpc #(
 	assign pt_rd = c_pt_rd || f_pt_rd;
 	assign pt_idx = f_pt_rd ? f_pt_idx : c_pt_idx;
 	assign pt_word = f_pt_rd ? f_pt_word : c_pt_word;
-
-	wire f_cl_end_mark;
 
 	atg_rx_front #(
 		.ENABLE_CPOLY(ENABLE_CPOLY),
@@ -193,14 +200,33 @@ module atg_rx_gpc #(
 		.cl_last(f_cl_last), .cl_end_mark(f_cl_end_mark)
 	);
 
+	atg_rx_setup #(
+		.ENABLE_MULTIVIEWPORT(RX_MVP)
+	) setup (
+		.clk(clk), .rst_n(rst_n), .st_we(st_we), .st_idx(st_idx), .st_wdata(st_wdata),
+		.sess_abort(sess_abort),
+		.cl_valid(f_cl_valid && !f_cl_end_mark), .cl_ready(s_cl_ready), .cl_tri(f_cl_tri),
+		.cl_prim_id(f_cl_prim_id), .cl_layer(f_cl_layer), .cl_vp_idx(f_cl_vp_idx),
+		.cl_sel_vp(f_cl_sel_vp), .cl_sel_sc(f_cl_sel_sc), .cl_last(f_cl_last),
+		.mesh_valid(mesh_valid), .mesh_ready(mesh_ready), .mesh_tri(mesh_tri),
+		.mesh_last(mesh_last), .mesh_id(mesh_id),
+		.sp_valid(sp_valid), .sp_ready(sp_ready), .sp_tri(sp_tri), .sp_prim_id(sp_prim_id),
+		.sp_layer(sp_layer), .sp_vp_idx(sp_vp_idx), .sp_last(sp_last),
+		.busy(setup_busy),
+		.prim_type(unused_prim_type),
+		.cur_line_width(unused_line_width),
+		.cur_point_size(unused_point_size),
+		.cur_viewport_idx(unused_viewport_idx)
+	);
+
 	atg_prim_send #(
 		.NGPC(NGPC), .GPC_W(GPC_W), .SLOTS_PER_SRC(8), .MSG_W(MSG_W)
 	) u_send (
 		.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort),
-		.cl_valid(f_cl_valid), .cl_ready(f_cl_ready), .cl_tri(f_cl_tri),
-		.cl_prim_id(f_cl_prim_id), .cl_layer(f_cl_layer), .cl_vp_idx(f_cl_vp_idx),
-		.cl_sel_vp(f_cl_sel_vp), .cl_sel_sc(f_cl_sel_sc), .cl_last(f_cl_last),
-		.cl_end_mark(f_cl_end_mark),
+		.sp_valid(sp_valid), .sp_ready(sp_ready), .sp_tri(sp_tri),
+		.sp_prim_id(sp_prim_id), .sp_layer(sp_layer), .sp_vp_idx(sp_vp_idx),
+		.sp_last(sp_last),
+		.end_valid(end_valid), .end_ready(end_ready),
 		.tx_valid(pr_tx_valid), .tx_ready(pr_tx_ready),
 		.tx_dst_mask(pr_tx_dst_mask), .tx_msg(pr_tx_msg),
 		.tx_ret_valid(pr_tx_ret_valid), .tx_ret_dst(pr_tx_ret_dst),
@@ -214,14 +240,15 @@ module atg_rx_gpc #(
 		.vf_run_inc(vf_run_inc),
 		.rx_valid(pr_rx_valid), .rx_src(pr_rx_src), .rx_msg(pr_rx_msg),
 		.lret_valid(pr_lret_valid), .lret_ready(pr_lret_ready), .lret_dst(pr_lret_dst),
-		.cl_valid(b_cl_valid), .cl_ready(b_cl_ready), .cl_tri(b_cl_tri),
-		.cl_prim_id(b_cl_prim_id), .cl_layer(b_cl_layer), .cl_vp_idx(b_cl_vp_idx),
-		.cl_sel_vp(b_cl_sel_vp), .cl_sel_sc(b_cl_sel_sc), .cl_last(b_cl_last),
+		.sp_valid(b_sp_valid), .sp_ready(b_sp_ready), .sp_tri(b_sp_tri),
+		.sp_prim_id(b_sp_prim_id), .sp_layer(b_sp_layer), .sp_vp_idx(b_sp_vp_idx),
+		.sp_last(b_sp_last),
 		.busy(slots_busy)
 	);
 
 	atg_rx_back #(
 		.HAS_SU(HAS_SU),
+		.HAS_SETUP(0),
 		.ENABLE_MSAA(ENABLE_MSAA),
 		.MSAA_SAMPLES(MSAA_SAMPLES),
 		.ENABLE_EARLY_Z(ENABLE_EARLY_Z),
@@ -236,11 +263,14 @@ module atg_rx_gpc #(
 	) back (
 		.clk(clk), .rst_n(rst_n), .st_we(st_we), .st_idx(st_idx), .st_wdata(st_wdata),
 		.sess_abort(sess_abort), .stage_busy(stage_busy),
-		.cl_valid(b_cl_valid), .cl_ready(b_cl_ready), .cl_tri(b_cl_tri), .cl_prim_id(b_cl_prim_id),
-		.cl_layer(b_cl_layer), .cl_vp_idx(b_cl_vp_idx), .cl_sel_vp(b_cl_sel_vp), .cl_sel_sc(b_cl_sel_sc),
-		.cl_last(b_cl_last),
-		.mesh_valid(mesh_valid), .mesh_ready(mesh_ready), .mesh_tri(mesh_tri),
-		.mesh_last(mesh_last), .mesh_id(mesh_id),
+		.cl_valid(1'b0), .cl_ready(), .cl_tri(702'd0), .cl_prim_id(32'd0),
+		.cl_layer(32'd0), .cl_vp_idx(32'd0), .cl_sel_vp(4'd0), .cl_sel_sc(4'd0),
+		.cl_last(1'b0),
+		.in_sp_valid(b_sp_valid), .in_sp_ready(b_sp_ready), .in_sp_tri(b_sp_tri),
+		.in_sp_prim_id(b_sp_prim_id), .in_sp_layer(b_sp_layer), .in_sp_vp_idx(b_sp_vp_idx),
+		.in_sp_last(b_sp_last),
+		.mesh_valid(1'b0), .mesh_ready(), .mesh_tri(702'd0),
+		.mesh_last(1'b0), .mesh_id(16'd0),
 		.pt_rd(f_pt_rd), .pt_idx(f_pt_idx), .pt_word(f_pt_word), .pt_rdata(pt_rdata),
 `ifdef CFG_HAS_STG
 		.pt_rdata_w(pt_rdata_w),
@@ -263,7 +293,7 @@ module atg_rx_gpc #(
 		.ord_valid(ord_valid), .ord_seq(ord_seq)
 	);
 
-	assign busy = front_busy || send_busy || slots_busy || (|stage_busy);
+	assign busy = front_busy || setup_busy || send_busy || slots_busy || (|stage_busy);
 	assign fsm  = {clip_busy, stage_busy};
 endmodule
 

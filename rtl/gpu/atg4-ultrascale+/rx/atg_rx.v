@@ -202,6 +202,8 @@ module atg_rx #(
 		.cl_valid(cl_valid), .cl_ready(cl_ready), .cl_tri(cl_tri), .cl_prim_id(cl_prim_id),
 		.cl_layer(cl_layer), .cl_vp_idx(cl_vp_idx), .cl_sel_vp(cl_sel_vp), .cl_sel_sc(cl_sel_sc),
 		.cl_last(cl_last),
+		.in_sp_valid(1'b0), .in_sp_ready(), .in_sp_tri(768'd0), .in_sp_prim_id(32'd0),
+		.in_sp_layer(32'd0), .in_sp_vp_idx(32'd0), .in_sp_last(1'b0),
 		.mesh_valid(mesh_valid), .mesh_ready(mesh_ready), .mesh_tri(mesh_tri),
 		.mesh_last(mesh_last), .mesh_id(mesh_id),
 		.pt_rd(f_pt_rd), .pt_idx(f_pt_idx), .pt_word(f_pt_word), .pt_rdata(pt_rdata),

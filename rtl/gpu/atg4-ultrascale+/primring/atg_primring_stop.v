@@ -23,7 +23,7 @@
 `default_nettype none
 
 module atg_primring_stop #(
-	parameter MSG_W = 808,
+	parameter MSG_W = 866,
 	parameter BEAT_W = 256,
 	parameter NBEATS = (MSG_W + BEAT_W - 1) / BEAT_W
 ) (
