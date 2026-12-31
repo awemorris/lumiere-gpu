@@ -684,6 +684,9 @@ module atg_vf_fetch #(
 	reg [LA_W-1:0] cur_stag [0:7];
 	reg [7:0]      s_val_8_r;
 	reg [7:0]      s_pnd_8_r;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* max_fanout = 8 *)
+`endif
 	reg [2:0]      rr0_r;
 
 	/* Buffered s_stream copies for cur_stag[0..7] 4:1 muxes (14 bits per buffer <= 16) */

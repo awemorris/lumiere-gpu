@@ -510,6 +510,9 @@ module atg_rx_frag #(
 	reg eds_z_pre_v;
 	(* extract_reset = "no" *) reg [3:0] eds_z_pre_idx;
 
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* max_fanout = 16 *)
+`endif
 	reg [31:0] vzs, vzo, zmin, zmax;
 	wire eds_fa_o;
 	wire [31:0] eds_fa_r;
