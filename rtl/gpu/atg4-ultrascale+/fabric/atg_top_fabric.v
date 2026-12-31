@@ -68,7 +68,11 @@ module atg_top_fabric #(
 	input wire dc_urgent,
 	input wire dc_panic,
 
-	/* Root interface to atg_mc (normal + DC priority class) */
+	/* Root interface to atg_mc (normal + DC priority class).
+	 * Spec §4.1: DC is an ordinary port (ROOT_CLIENT) on the fabric and is
+	 * carried in its own priority class (s_req_*/s_rsp_*) up to MC so DC
+	 * requests never wait behind other units' requests.  When ROOT_KEEP != 0,
+	 * GPU reset (flush) does not empty DC's class. */
 	output wire r_req_valid,
 	input wire r_req_ready,
 	output wire [LINE_BYTES*8-1:0] r_req_data,

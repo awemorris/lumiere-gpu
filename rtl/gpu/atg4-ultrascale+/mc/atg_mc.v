@@ -429,6 +429,9 @@ module atg_mc #(
 			tlb_flush_valid, tlb_flush_all, tlb_flush_session};
 	end
 	endgenerate
+	/* DC priority class assembler (s_req_*, spec §4.1):
+	 * - DC requests never wait behind other units' requests (arbitrated first in grant).
+	 * - GPU reset (flush_asm) does not empty DC's class when HAS_KEEP != 0 (ROOT_KEEP=1). */
 `ifdef SYNTH_KINTEX7
 	atg_mc_asm #(.LINE_BYTES(LINE_BYTES)) asm_d (
 		.clk(clk), .rst_n(rst_n), .flush(flush_asm && HAS_KEEP == 0), .t_valid(HAS_DC != 0 && s_req_valid),
