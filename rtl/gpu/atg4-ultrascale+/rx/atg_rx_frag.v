@@ -506,7 +506,7 @@ module atg_rx_frag #(
 	(* extract_reset = "no" *) reg [511:0] r_eds_sdepth;
 	reg [4:0] eds_z_cnt;
 	reg [3:0] eds_wr_idx;
-	(* extract_reset = "no" *) reg [31:0] eds_z_pre_r;
+	(* extract_reset = "no", max_fanout = 16 *) reg [31:0] eds_z_pre_r;
 	reg eds_z_pre_v;
 	(* extract_reset = "no" *) reg [3:0] eds_z_pre_idx;
 

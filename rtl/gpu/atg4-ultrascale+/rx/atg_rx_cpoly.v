@@ -67,7 +67,7 @@ module atg_rx_cpoly (
 `ifndef SYNTH_KINTEX_ULTRASCALE
 	
 `endif
-	reg [9:0] r_half_v [0:27];
+	(* max_fanout = 16 *) reg [9:0] r_half_v [0:27];
 `ifndef SYNTH_KINTEX_ULTRASCALE
 	
 `endif
