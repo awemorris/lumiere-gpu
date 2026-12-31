@@ -167,7 +167,7 @@ module atg_blt #(
 	reg req_valid_r;
 	wire blt_int_req_ready = !req_valid_r || req_ready;
 `elsif SYNTH_KINTEX_ULTRASCALE
-	reg req_valid_r;
+	(* max_fanout = 8 *) reg req_valid_r;
 	wire blt_int_req_ready = !req_valid_r || req_ready;
 `else
 	reg req_valid_r;
