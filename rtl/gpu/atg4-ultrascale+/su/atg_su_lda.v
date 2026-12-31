@@ -69,7 +69,12 @@ module atg_su_lda #(
 	input wire pw_we,
 	input wire [WARP_W-1:0] pw_warp,
 	input wire [11:0] pw_addr,
+`ifdef CFG_HAS_STG
+	input wire [3:0] pw_wmask,
+	input wire [127:0] pw_data,
+`else
 	input wire [31:0] pw_data,
+`endif
 	/* Session protection: clear the table */
 	input wire scrub,
 	output wire scrub_busy
@@ -167,7 +172,15 @@ module atg_su_lda #(
 
 	/* The write port: the RX's writes or the scrub's zeros (registered for 0-LUT BRAM ADDR, Rule 4). */
 	wire sc_on;
-	wire [AW-1:0] sc_a;
+`ifdef CFG_HAS_STG
+	localparam SC_DEPTH = DEPTH / 4;
+	localparam SC_AW = AW - 2;
+	wire [SC_AW-1:0] sc_a;
+`else
+	localparam SC_DEPTH = DEPTH;
+	localparam SC_AW = AW;
+	wire [SC_AW-1:0] sc_a;
+`endif
 
 	wire scrub_sc, scrub_we, wd_zero_lo, wd_zero_hi;
 `ifdef SYNTH_KINTEX7
@@ -186,18 +199,84 @@ module atg_su_lda #(
 	assign wd_zero_lo = scrub_i || sc_on;
 	assign wd_zero_hi = scrub_i || sc_on;
 `endif
-	atg_su_scrub #(.DEPTH(DEPTH), .AW(AW)) sc (
+	atg_su_scrub #(.DEPTH(SC_DEPTH), .AW(SC_AW)) sc (
 		.clk(clk), .rst_n(rst_n), .start(scrub_sc), .on(sc_on), .a(sc_a)
 	);
 
-	wire [AW-1:0] sc_a_next;
+	wire [SC_AW-1:0] sc_a_next;
 	wire sc_a_co_unused;
-	am_add #(.W(AW)) u_sc_a_next (.a(sc_a), .b({AW{1'b0}}), .ci(1'b1), .s(sc_a_next), .co(sc_a_co_unused));
-	wire [31:0] sc_a_next32 = {{(32-AW){1'b0}}, sc_a_next};
+	am_add #(.W(SC_AW)) u_sc_a_next (.a(sc_a), .b({SC_AW{1'b0}}), .ci(1'b1), .s(sc_a_next), .co(sc_a_co_unused));
+	wire [31:0] sc_a_next32 = {{(32-SC_AW){1'b0}}, sc_a_next};
 
 	assign scrub_busy = sc_on;
 	wire bram_we = tab_we || side_we;
 	wire [MEM_AW-1:0] bram_waddr = side_we ? w_side_addr : waddr[MEM_AW-1:0];
+`ifdef CFG_HAS_STG
+	reg [3:0] t_we_c0, t_we_c1;
+	reg [MEM_AW-3:0] t_wa_r0, t_wa_r1;
+	reg [3:0] t_side_we_r;
+	reg [NW_W-1:0] t_side_warp_r;
+	reg [1:0] t_side_off_r;
+	reg sc_last_r;
+	reg [127:0] t_wd_r;
+	wire wd_zero_b0 = (scrub_i || (sc_on));
+	wire sc_on_st = sc_on;
+	always @(posedge clk or posedge rst_p) begin
+		if (rst_p) begin
+			t_we_c0 <= 4'd0;
+			t_we_c1 <= 4'd0;
+			t_wa_r0 <= {(MEM_AW-2){1'b0}};
+			t_wa_r1 <= {(MEM_AW-2){1'b0}};
+			t_side_we_r <= 4'd0;
+			t_side_warp_r <= {NW_W{1'b0}};
+			t_side_off_r <= 2'd0;
+			sc_last_r <= (SC_DEPTH <= 1);
+			t_wd_r <= 128'd0;
+		end else begin
+			if (scrub_we) begin
+				t_we_c0 <= 4'hF;
+				t_we_c1 <= 4'hF;
+				t_wa_r0 <= {(MEM_AW-2){1'b0}};
+				t_wa_r1 <= {(MEM_AW-2){1'b0}};
+				t_side_we_r <= 4'd0;
+				sc_last_r <= (SC_DEPTH <= 1);
+			end else if (sc_on_st) begin
+				t_wa_r0 <= sc_a_next32[MEM_AW-3:0];
+				t_wa_r1 <= sc_a_next32[MEM_AW-3:0];
+				t_side_we_r <= 4'd0;
+				if (sc_last_r) begin
+					t_we_c0 <= 4'd0;
+					t_we_c1 <= 4'd0;
+				end else begin
+					t_we_c0 <= 4'hF;
+					t_we_c1 <= 4'hF;
+					sc_last_r <= ({{(32-SC_AW){1'b0}}, sc_a} == SC_DEPTH - 2);
+				end
+			end else begin
+				t_we_c0 <= bram_we ? pw_wmask : 4'd0;
+				t_we_c1 <= bram_we ? pw_wmask : 4'd0;
+				t_wa_r0 <= bram_waddr[MEM_AW-1:2];
+				t_wa_r1 <= bram_waddr[MEM_AW-1:2];
+				t_side_we_r <= side_we ? pw_wmask : 4'd0;
+				t_side_warp_r <= pw_warp[NW_W-1:0];
+				t_side_off_r <= w_side_idx32[3:2];
+			end
+			t_wd_r <= wd_zero_b0 ? 128'd0 : pw_data;
+		end
+	end
+	always @(posedge clk or posedge rst_p) begin
+		if (rst_p)
+			side_vld <= {(NWARPS*16){1'b0}};
+		else if (scrub_i)
+			side_vld <= {(NWARPS*16){1'b0}};
+		else begin
+			if (t_side_we_r[0]) side_vld[{t_side_warp_r, t_side_off_r, 2'd0}] <= 1'b1;
+			if (t_side_we_r[1]) side_vld[{t_side_warp_r, t_side_off_r, 2'd1}] <= 1'b1;
+			if (t_side_we_r[2]) side_vld[{t_side_warp_r, t_side_off_r, 2'd2}] <= 1'b1;
+			if (t_side_we_r[3]) side_vld[{t_side_warp_r, t_side_off_r, 2'd3}] <= 1'b1;
+		end
+	end
+`else
 	reg [3:0] t_we_c0, t_we_c1;
 	reg [MEM_AW-1:0] t_wa_r0, t_wa_r1;
 	reg t_side_we_r;
@@ -260,6 +339,7 @@ module atg_su_lda #(
 		else if (t_side_we_r)
 			side_vld[t_wa_r0[NW_W+3:0]] <= 1'b1;
 	end
+`endif
 
 	/* The read cycle of the group being read: 0 takes a group from x_*. */
 	reg [PW-1:0] ph;
@@ -371,18 +451,29 @@ module atg_su_lda #(
 	wire [31:0] qbase = ({{(32-GRP_W){1'b0}}, c_grp} * NQ) | ({{(32-PW){1'b0}}, ph} * NC);
 
 	/* The copies: registered read address raddr_r + synchronous BRAM read rq + fabric rq_pipe (Rule 4). */
+`ifndef CFG_HAS_STG
 	reg [NC*32-1:0] rq;
+`endif
 	reg [NC*32-1:0] rq_pipe;
 	reg [NC-1:0] rq_ok_r, rq_ok_p;
 	genvar q;
 	generate
 	for (q = 0; q < NC; q = q + 1) begin : g_copy
+`ifdef CFG_HAS_STG
+		wire [3:0] t_we_q = (q == 0) ? t_we_c0 : t_we_c1;
+		wire [MEM_AW-3:0] t_wa_q = (q == 0) ? t_wa_r0 : t_wa_r1;
+		reg [MEM_AW-1:0] raddr_r;
+		reg [1:0] rbank_r;
+		reg rok_r;
+		reg r_is_side;
+`else
 		(* ram_style = "block" *) reg [31:0] m [0:MEM_DEPTH-1];
 		reg [MEM_AW-1:0] raddr_r;
 		reg rok_r;
 		reg r_is_side;
 		wire [3:0] t_we_q = (q == 0) ? t_we_c0 : t_we_c1;
 		wire [MEM_AW-1:0] t_wa_q = (q == 0) ? t_wa_r0 : t_wa_r1;
+`endif
 		wire [31:0] qi = qbase | q;
 `ifdef MUT_LDA_PHASE
 		wire [31:0] qm = ({{(32-GRP_W){1'b0}}, c_grp} * NQ) | q;
@@ -484,6 +575,22 @@ module atg_su_lda #(
 			assign is_side_next = c_is_side;
 			wire unused_rs_hi = &{1'b0, r_side_idx32[31:MEM_AW]};
 		end
+`ifdef CFG_HAS_STG
+		reg [31:0] rq_b [0:3];
+		genvar gb;
+		for (gb = 0; gb < 4; gb = gb + 1) begin : g_bank
+			(* ram_style = "block" *) reg [31:0] m_b [0:(MEM_DEPTH/4)-1];
+			always @(posedge clk) begin
+				if (t_we_q[gb])
+					m_b[t_wa_q] <= t_wd_r[gb*32 +: 32];
+				rq_b[gb] <= m_b[raddr_r[MEM_AW-1:2]];
+			end
+		end
+		always @(posedge clk) begin
+			rbank_r <= raddr_r[1:0];
+			rq_pipe[32 * q +: 32] <= rq_b[rbank_r];
+		end
+`else
 		always @(posedge clk) begin
 			if (t_we_q[0]) m[t_wa_q][7:0]   <= t_wd_r[7:0];
 			if (t_we_q[1]) m[t_wa_q][15:8]  <= t_wd_r[15:8];
@@ -491,6 +598,7 @@ module atg_su_lda #(
 			if (t_we_q[3]) m[t_wa_q][31:24] <= t_wd_r[31:24];
 			rq[32 * q +: 32] <= m[raddr_r];
 		end
+`endif
 		always @(posedge clk or posedge rst_p) begin
 			if (rst_p) begin
 				raddr_r <= {MEM_AW{1'b0}};
@@ -508,8 +616,10 @@ module atg_su_lda #(
 	end
 	endgenerate
 
+`ifndef CFG_HAS_STG
 	always @(posedge clk)
 		rq_pipe <= rq;
+`endif
 
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p)

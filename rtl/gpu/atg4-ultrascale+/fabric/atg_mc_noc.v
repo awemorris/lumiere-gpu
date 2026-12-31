@@ -58,6 +58,8 @@ module atg_mc_noc #(
 	input wire [NCLIENT*2-1:0] c_req_exec_type,
 	input wire [NCLIENT-1:0] c_req_nocache,
 	input wire [NCLIENT-1:0] c_req_prot,
+	input wire [NCLIENT-1:0] c_req_virt,
+	input wire [NCLIENT-1:0] c_req_atom,
 	output wire [NCLIENT-1:0] c_rsp_valid,
 	output wire [NCLIENT-1:0] c_rsp_write,
 	output wire [NCLIENT*8-1:0] c_rsp_tag,
@@ -266,6 +268,8 @@ module atg_mc_noc #(
 				.req_exec_type(c_req_exec_type[c*2 +: 2]),
 				.req_nocache(c_req_nocache[c]),
 				.req_prot(c_req_prot[c]),
+				.req_virt(c_req_virt[c]),
+				.req_atom(c_req_atom[c]),
 				.rsp_valid(c_rsp_valid[c]), .rsp_write(c_rsp_write[c]),
 				.rsp_tag(c_rsp_tag[c*8 +: 8]), .rsp_rdata(c_rsp_rdata[c*LB +: LB]),
 				.rsp_error(c_rsp_error[c]), .rsp_nocache(rsp_nocache[c]),
@@ -288,7 +292,7 @@ module atg_mc_noc #(
 			assign leaf_req_last[1] = 1'b0;
 			assign leaf_rsp_ready[1] = 1'b1;
 			wire unused_blt_leaf = &{1'b0, leaf_req_ready[1], leaf_rsp_valid[1], leaf_rsp_data[1*RFW +: RFW],
-				c_req_nocache[1], c_req_prot[1]};
+				c_req_nocache[1], c_req_prot[1], c_req_virt[1], c_req_atom[1]};
 		end else begin : g_tree_leaf
 			localparam J = (SPLIT_ROOT && c > ROOT_CLIENT) ? (c - 1) : c;
 			atg_mc_amb2rt #(
@@ -307,6 +311,8 @@ module atg_mc_noc #(
 				.req_exec_type(c_req_exec_type[c*2 +: 2]),
 				.req_nocache(c_req_nocache[c]),
 				.req_prot(c_req_prot[c]),
+				.req_virt(c_req_virt[c]),
+				.req_atom(c_req_atom[c]),
 				.rsp_valid(c_rsp_valid[c]), .rsp_write(c_rsp_write[c]),
 				.rsp_tag(c_rsp_tag[c*8 +: 8]), .rsp_rdata(c_rsp_rdata[c*LB +: LB]),
 				.rsp_error(c_rsp_error[c]), .rsp_nocache(rsp_nocache[c]),

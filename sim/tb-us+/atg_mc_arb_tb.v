@@ -84,7 +84,7 @@ module atg_mc_arb_tb;
 		.LINE_SHIFT(LINE_SHIFT)
 	) uut (
 		.clk(clk),
-		.rst_n(rst_n), .c_req_nocache({NCLIENT{1'b0}}), .c_req_prot({NCLIENT{1'b0}}),
+		.rst_n(rst_n), .c_req_session({(NCLIENT*4){1'b0}}), .c_req_exec_type({(NCLIENT*2){1'b0}}), .c_req_nocache({NCLIENT{1'b0}}), .c_req_prot({NCLIENT{1'b0}}), .c_req_virt({NCLIENT{1'b0}}),
 		.flush(flush),
 		.hold({NCLIENT{1'b0}}),
 		.c_req_valid(c_req_valid),

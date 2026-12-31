@@ -19,6 +19,15 @@
 module atg_vf #(
 	parameter ADDR_W = 32,	/* GPU address width */
 	parameter LINE_BYTES = 32,	/* AMB line size: 32 or 64 (KC705) */
+`ifdef CFG_HAS_STG
+	parameter NPHYS = 4,
+	parameter BEAT_W = NPHYS * 32,
+`endif
+`ifdef CFG_HAS_GPC
+	parameter NGPC = 2,
+	parameter GPC_W = (NGPC <= 2) ? 1 : ((NGPC <= 4) ? 2 : 3),
+	parameter [GPC_W-1:0] GPC_ID = {GPC_W{1'b0}},
+`endif
 	parameter LINE_SHIFT = 5	/* log2(LINE_BYTES) */
 ) (
 	input wire clk,
@@ -28,6 +37,12 @@ module atg_vf #(
 	input wire [8:0] st_idx,
 	input wire [31:0] st_wdata,
 	input wire draw_kick,
+`ifdef CFG_HAS_GPC
+	input wire raw_kick,
+	output wire own_raw_kick,
+	output wire vf_run_inc,
+	output wire prim_is_end,
+`endif
 	input wire sess_abort,
 	output wire busy,
 	output wire [3:0] fsm,
@@ -40,7 +55,12 @@ module atg_vf #(
 	output wire vl_we,
 	output wire [5:0] vl_reg,
 	output wire [4:0] vl_lane,
+`ifdef CFG_HAS_STG
+	output wire [NPHYS-1:0] vl_lmask,
+	output wire [BEAT_W-1:0] vl_data,
+`else
 	output wire [31:0] vl_data,
+`endif
 	/* Primitives to the RX */
 	output wire prim_valid,
 	input wire prim_ready,
@@ -330,9 +350,34 @@ module atg_vf #(
 	wire unused_amb = &{1'b0, ix_req_be, fx_req_be, ix_req_wdata, fx_req_wdata,
 		ix_req_tag[7], fx_req_tag[7], r_rsp_valid, r_ix_rsp_error, r_fx_rsp_error};
 
+`ifdef CFG_HAS_GPC
+	wire ix_kick, run_busy;
+	wire [31:0] run_first, run_count, run_finst, run_icount, run_prim_base;
+	atg_vf_run #(
+		.NGPC(NGPC), .GPC_W(GPC_W), .GPC_ID(GPC_ID)
+	) u_run (
+		.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort),
+		.st_we(st_we_ix), .st_idx(st_idx_ix), .st_wdata(st_wdata_ix),
+		.draw_kick(draw_kick_ix), .raw_kick(raw_kick),
+		.vf_pipe_busy(index_busy || asm_busy || fetch_busy),
+		.run_kick(ix_kick), .own_raw_kick(own_raw_kick),
+		.run_first(run_first), .run_count(run_count),
+		.run_finst(run_finst), .run_icount(run_icount), .run_prim_base(run_prim_base),
+		.vf_run_inc(vf_run_inc), .busy(run_busy)
+	);
+`else
+	wire ix_kick = draw_kick_ix;
+	wire run_busy = 1'b0;
+`endif
+
 	atg_vf_index #(.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT)) index (
 		.clk(clk), .rst_n(rst_n), .st_we(st_we_ix), .st_idx(st_idx_ix), .st_wdata(st_wdata_ix),
-		.kick(draw_kick_ix), .sess_abort(sess_abort), .busy(index_busy),
+		.kick(ix_kick), .sess_abort(sess_abort),
+`ifdef CFG_HAS_GPC
+		.run_override(1'b1), .run_first(run_first), .run_count(run_count),
+		.run_finst(run_finst), .run_icount(run_icount),
+`endif
+		.busy(index_busy),
 		.iv_valid(iv_valid), .iv_ready(iv_ready), .iv_index(iv_index), .iv_inst(iv_inst),
 		.iv_restart(iv_restart), .iv_last(iv_last),
 		.req_valid(ix_req_valid), .req_ready(ix_req_ready), .req_write(ix_req_write), .req_line(ix_req_line), .req_be(ix_req_be), .req_wdata(ix_req_wdata), .req_tag(ix_req_tag), .rsp_valid(ix_rsp_valid), .rsp_write(ix_rsp_write), .rsp_tag(ix_rsp_tag), .rsp_rdata(ix_rsp_rdata), .rsp_error(ix_rsp_error)
@@ -341,6 +386,9 @@ module atg_vf #(
 	atg_vf_asm vasm (
 		.clk(clk), .rst_n(rst_n), .st_we(st_we_as), .st_idx(st_idx_as), .st_wdata(st_wdata_as),
 		.sess_abort(sess_abort),
+`ifdef CFG_HAS_GPC
+		.run_kick(ix_kick), .run_prim_base(run_prim_base), .prim_is_end(prim_is_end),
+`endif
 		.iv_valid(iv_valid), .iv_ready(iv_ready), .iv_index(iv_index), .iv_inst(iv_inst),
 		.iv_restart(iv_restart), .iv_last(iv_last),
 		.vb_valid(vb_valid), .vb_ready(vb_ready), .vb_index(vb_index), .vb_inst(vb_inst),
@@ -360,13 +408,20 @@ module atg_vf #(
 		.req_valid(fx_req_valid), .req_ready(fx_req_ready), .req_write(fx_req_write), .req_line(fx_req_line), .req_be(fx_req_be), .req_wdata(fx_req_wdata), .req_tag(fx_req_tag), .rsp_valid(fx_rsp_valid), .rsp_write(fx_rsp_write), .rsp_tag(fx_rsp_tag), .rsp_rdata(fx_rsp_rdata), .rsp_error(fx_rsp_error)
 	);
 
+`ifdef CFG_HAS_STG
+	atg_vf_conv #(.NPHYS(NPHYS), .BEAT_W(BEAT_W)) conv (
+`else
 	atg_vf_conv conv (
+`endif
 		.clk(clk), .rst_n(rst_n), .st_we(st_we_cv), .st_idx(st_idx_cv), .st_wdata(st_wdata_cv),
 		.sess_abort(sess_abort),
 		.af_valid(af_valid), .af_ready(af_ready), .af_attr(af_attr), .af_lane(af_lane),
 		.af_raw(af_raw), .af_oob(af_oob), .af_last(af_last),
 		.vb_valid(vb_valid), .vb_ready(vb_ready), .vb_index(vb_index), .vb_inst(vb_inst),
 		.vb_lane(vb_lane),
+`ifdef CFG_HAS_STG
+		.vl_lmask(vl_lmask),
+`endif
 		.vl_we(vl_we), .vl_reg(vl_reg), .vl_lane(vl_lane), .vl_data(vl_data),
 		.conv_done(conv_done)
 	);
@@ -384,7 +439,7 @@ module atg_vf #(
 
 	wire unused_vc = &{1'b0, vc_hit, vc_hit_slot, vc_hit_vdata};
 
-	assign busy = index_busy || asm_busy || fetch_busy;
+	assign busy = run_busy || index_busy || asm_busy || fetch_busy;
 	assign fsm = {prim_valid, fetch_busy, asm_busy, index_busy};
 endmodule
 

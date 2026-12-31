@@ -23,6 +23,11 @@ module atg_vf_asm (
 	input wire [8:0] st_idx,
 	input wire [31:0] st_wdata,
 	input wire sess_abort,
+`ifdef CFG_HAS_GPC
+	input wire run_kick,
+	input wire [31:0] run_prim_base,
+	output wire prim_is_end,
+`endif
 	/* Index stream (atg_vf_index → atg_vf_asm) */
 	input wire iv_valid,
 	output wire iv_ready,
@@ -321,6 +326,11 @@ module atg_vf_asm (
 	reg p_rst_pid;
 	reg new_inst_pend;
 	reg [31:0] prim_id_cnt;
+`ifdef CFG_HAS_GPC
+	reg [31:0] run_prim_base_r;
+	reg        run_prim_first_r;
+	reg        end_pend_r;
+`endif
 	reg [8:0] f_mem_lo [0:31];
 	reg [13:0] f_mem_hi [0:31];
 	reg [22:0] f_head_q;
@@ -483,13 +493,23 @@ module atg_vf_asm (
 		1'b1;
 
 	assign vl_req = st_is_alloc && !sess_abort;
+`ifdef CFG_HAS_GPC
+	assign busy = !st_is_idle || sk0_v || sk1_v || in_v || vb_valid || end_pend_r;
+	assign prim_valid = ((h_v && st_is_prims_1 && (f_n != 6'd0 || fin)) || end_pend_r) && !sess_abort;
+	assign prim_is_end = end_pend_r;
+`else
 	assign busy = !st_is_idle || sk0_v || sk1_v || in_v || vb_valid;
 	assign prim_valid = h_v && st_is_prims_1 && (f_n != 6'd0 || fin) && !sess_abort;
+`endif
 	/* The kind from TOPOLOGY (its SET_REG waits while the VF is busy). */
 	wire [1:0] p_kind = s_topo_3 == T_LINES || s_topo_3 == T_LSTRIP ? 2'd1 :
 		s_topo_3 == T_TRIS || s_topo_3 == T_STRIP || s_topo_3 == T_FAN ? 2'd2 : 2'd0;
 	assign prim_vtx = {p_kind, h_vtx};
+`ifdef CFG_HAS_GPC
+	assign prim_free = end_pend_r ? 3'd0 : h_free;
+`else
 	assign prim_free = h_free;
+`endif
 	assign prim_last = fin && f_n == 6'd0;
 	assign prim_id = prim_id_cnt;
 	assign h_take = prim_valid && prim_ready;
@@ -794,6 +814,11 @@ module atg_vf_asm (
 			p_rst_pid <= 1'b1;
 			new_inst_pend <= 1'b1;
 			prim_id_cnt <= 32'd0;
+`ifdef CFG_HAS_GPC
+			run_prim_base_r  <= 32'd0;
+			run_prim_first_r <= 1'b0;
+			end_pend_r       <= 1'b0;
+`endif
 			h_v <= 1'b0;
 			h_vtx <= 24'd0;
 			h_free <= 3'd0;
@@ -1023,7 +1048,13 @@ module atg_vf_asm (
 				if (f_n != 6'd0 && (!h_v || h_take)) begin
 					h_v <= 1'b1;
 					h_free <= f_top[17:15];
+`ifdef CFG_HAS_GPC
+					prim_id_cnt <= f_top_rst_pid ? (run_prim_first_r ? run_prim_base_r : 32'd0) : prim_id_next;
+					if (f_top_rst_pid)
+						run_prim_first_r <= 1'b0;
+`else
 					prim_id_cnt <= f_top_rst_pid ? 32'd0 : prim_id_next;
+`endif
 				end else if (h_take) begin
 					h_v <= 1'b0;
 				end
@@ -1035,10 +1066,24 @@ module atg_vf_asm (
 					end else if (!h_v || h_take) begin
 						st_is_prims   <= 1'b0;
 						st_is_prims_1 <= 1'b0;
+`ifdef CFG_HAS_GPC
+						end_pend_r    <= 1'b1;
+`else
 						st_is_idle    <= 1'b1;
+`endif
 					end
 				end
 			end
+`ifdef CFG_HAS_GPC
+			if (run_kick) begin
+				run_prim_base_r  <= run_prim_base;
+				run_prim_first_r <= 1'b1;
+			end
+			if (end_pend_r && prim_ready) begin
+				end_pend_r <= 1'b0;
+				st_is_idle <= 1'b1;
+			end
+`endif
 
 			if (sess_abort) begin
 				vl_go         <= 1'b0;
@@ -1069,6 +1114,10 @@ module atg_vf_asm (
 				p_rst_pid     <= 1'b1;
 				new_inst_pend <= 1'b1;
 				prim_id_cnt   <= 32'd0;
+`ifdef CFG_HAS_GPC
+				run_prim_first_r <= 1'b0;
+				end_pend_r       <= 1'b0;
+`endif
 				h_v           <= 1'b0;
 				f_wp_0        <= 5'd0;
 				f_wp_1        <= 5'd0;

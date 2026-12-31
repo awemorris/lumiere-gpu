@@ -308,6 +308,9 @@ module atg_su #(
 `else
 	parameter NPHYS = 8,
 `endif
+`ifdef CFG_HAS_STG
+	parameter BEAT_W = NPHYS * 32,
+`endif
 `ifdef CFG_SU_NWARPS
 	parameter NWARPS = `CFG_SU_NWARPS,	/* Resident warps (slots): 2, 4 or 8 */
 `else
@@ -406,7 +409,12 @@ module atg_su #(
 	input wire vl_we,
 	input wire [5:0] vl_reg,
 	input wire [4:0] vl_lane,
+`ifdef CFG_HAS_STG
+	input wire [NPHYS-1:0] vl_lmask,
+	input wire [BEAT_W-1:0] vl_data,
+`else
 	input wire [31:0] vl_data,
+`endif
 	input wire vl_go,
 	input wire [31:0] vl_mask,
 	input wire [7:0] vl_go_ptbase,
@@ -418,10 +426,20 @@ module atg_su #(
 	input wire fl_we,
 	input wire [5:0] fl_reg,
 	input wire [4:0] fl_lane,
+`ifdef CFG_HAS_STG
+	input wire [NPHYS-1:0] fl_lmask,
+	input wire [BEAT_W-1:0] fl_data,
+`else
 	input wire [31:0] fl_data,
+`endif
 	input wire fl_pw_we,
 	input wire [11:0] fl_pw_addr,
+`ifdef CFG_HAS_STG
+	input wire [3:0] fl_pw_wmask,
+	input wire [127:0] fl_pw_data,
+`else
 	input wire [31:0] fl_pw_data,
+`endif
 	input wire fl_go,
 	input wire [31:0] fl_mask,
 	input wire [95:0] fl_info,
@@ -529,6 +547,15 @@ module atg_su #(
 	output wire [63:0] fault_addr,
 	output wire [3:0] fault_stage,
 	output wire fault_wr
+`ifdef CFG_HAS_STG
+	, output wire warp_ret_valid,
+	output wire [WARP_W-1:0] warp_ret_slot,
+	input wire wg_valid,
+	input wire wg_mesh,
+	input wire [47:0] wg_id,
+	input wire [NWARPS-1:0] wg_slot_mask,
+	output wire wg_done
+`endif
 );
 	/*
 	 * The atomic paths (LSU, LDS and the MC's atomic unit) carry 32 bits: a
@@ -574,9 +601,15 @@ module atg_su #(
 	assign vl_ptbase = vl_ptbase_out_r;
 
 	wire [1:0]  vl_vld_d = {vl_we, vl_go} & {2{!sess_abort}};
+`ifdef CFG_HAS_STG
+	wire [6 + 5 + NPHYS + BEAT_W + 32 + 8 - 1:0] vl_pay_d = {vl_reg, vl_lane, vl_lmask, vl_data, vl_mask, vl_go_ptbase};
+	reg [1:0]   vl_vld_r;
+	reg [6 + 5 + NPHYS + BEAT_W + 32 + 8 - 1:0]  vl_pay_r;
+`else
 	wire [82:0] vl_pay_d = {vl_reg, vl_lane, vl_data, vl_mask, vl_go_ptbase};
 	reg [1:0]   vl_vld_r;
 	reg [82:0]  vl_pay_r;
+`endif
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p)
 			vl_vld_r <= 2'd0;
@@ -588,10 +621,19 @@ module atg_su #(
 	wire        vl_we_q, vl_go_q;
 	wire [5:0]  vl_reg_q;
 	wire [4:0]  vl_lane_q;
+`ifdef CFG_HAS_STG
+	wire [NPHYS-1:0] vl_lmask_q;
+	wire [BEAT_W-1:0] vl_data_q;
+	wire [31:0] vl_mask_q;
+	wire [7:0]  vl_go_ptbase_q;
+	assign {vl_we_q, vl_go_q} = vl_vld_r & {2{!sess_abort}};
+	assign {vl_reg_q, vl_lane_q, vl_lmask_q, vl_data_q, vl_mask_q, vl_go_ptbase_q} = vl_pay_r;
+`else
 	wire [31:0] vl_data_q, vl_mask_q;
 	wire [7:0]  vl_go_ptbase_q;
 	assign {vl_we_q, vl_go_q} = vl_vld_r & {2{!sess_abort}};
 	assign {vl_reg_q, vl_lane_q, vl_data_q, vl_mask_q, vl_go_ptbase_q} = vl_pay_r;
+`endif
 
 	/* Register ROP export sequence tag at the SU's port before seq_eq_r. */
 	reg [15:0] ex_next_r;
@@ -635,9 +677,15 @@ module atg_su #(
 	 * passed on under sess_abort.
 	 */
 	wire [2:0] fl_vld_d = {fl_we, fl_pw_we, fl_go} & {3{!sess_abort}};
+`ifdef CFG_HAS_STG
+	wire [6 + 5 + NPHYS + BEAT_W + 12 + 4 + 128 + 32 + 96 - 1:0] fl_pay_d = {fl_reg, fl_lane, fl_lmask, fl_data, fl_pw_addr, fl_pw_wmask, fl_pw_data, fl_mask, fl_info};
+	reg [2:0] fl_vld_r;
+	reg [6 + 5 + NPHYS + BEAT_W + 12 + 4 + 128 + 32 + 96 - 1:0] fl_pay_r;
+`else
 	wire [214:0] fl_pay_d = {fl_reg, fl_lane, fl_data, fl_pw_addr, fl_pw_data, fl_mask, fl_info};
 	reg [2:0] fl_vld_r;
 	reg [214:0] fl_pay_r;
+`endif
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p)
 			fl_vld_r <= 3'd0;
@@ -649,6 +697,21 @@ module atg_su #(
 	wire fl_we_q, fl_pw_we_q, fl_go_q;
 	wire [5:0] fl_reg_q;
 	wire [4:0] fl_lane_q;
+`ifdef CFG_HAS_STG
+	wire [NPHYS-1:0] fl_lmask_q;
+	wire [BEAT_W-1:0] fl_data_q;
+	wire [3:0] fl_pw_wmask_q;
+	wire [127:0] fl_pw_data_q;
+	wire [31:0] fl_mask_q;
+	wire [11:0] fl_pw_addr_q;
+	wire [95:0] fl_info_q;
+	assign {fl_we_q, fl_pw_we_q, fl_go_q} = fl_vld_r & {3{!sess_abort}};
+	assign {fl_reg_q, fl_lane_q, fl_lmask_q, fl_data_q, fl_pw_addr_q, fl_pw_wmask_q, fl_pw_data_q, fl_mask_q, fl_info_q} = fl_pay_r;
+	wire fl_go_sch, fl_go_exp, vl_go_sch, vl_go_ws, vl_go_pt;
+	wire [4:0] fl_lane_exp, fl_lane_exp_w, fl_lane_wb;
+	wire [31:0] fl_data_exp;
+	wire [BEAT_W-1:0] fl_data_wb;
+`else
 	wire [31:0] fl_data_q, fl_pw_data_q, fl_mask_q;
 	wire [11:0] fl_pw_addr_q;
 	wire [95:0] fl_info_q;
@@ -657,6 +720,7 @@ module atg_su #(
 	wire fl_go_sch, fl_go_exp, vl_go_sch, vl_go_ws, vl_go_pt;
 	wire [4:0] fl_lane_exp, fl_lane_exp_w, fl_lane_wb;
 	wire [31:0] fl_data_exp, fl_data_wb;
+`endif
 	wire [WARP_W-1:0] fl_slot_rf, fl_slot_exp, fl_slot_wb, vl_slot_rf, vl_slot_wb;
 `ifdef SYNTH_KINTEX7
 	LUT1 #(.INIT(2'b10)) u_sc_rf  (.I0(scrub), .O(scrub_rf));
@@ -731,8 +795,13 @@ module atg_su #(
 	assign fl_lane_exp   = fl_lane_q;
 	assign fl_lane_exp_w = fl_lane_q;
 	assign fl_lane_wb    = fl_lane_q;
+`ifdef CFG_HAS_STG
+	assign fl_data_exp = fl_data_q[({27'd0, fl_lane_q} % NPHYS) * 32 +: 32];
+	assign fl_data_wb  = fl_data_q;
+`else
 	assign fl_data_exp = fl_data_q;
 	assign fl_data_wb  = fl_data_q;
+`endif
 	assign fl_slot_rf  = fl_slot;
 	assign fl_slot_exp = fl_slot;
 	assign fl_slot_wb  = fl_slot;
@@ -808,6 +877,10 @@ module atg_su #(
 	wire pt_ok, xr_valid;
 	wire [WARP_W-1:0] xr_warp;
 	reg r_xr_valid;
+`ifdef CFG_HAS_STG
+	assign warp_ret_valid = r_xr_valid;
+	assign warp_ret_slot = r_xr_warp;
+`endif
 	reg [WARP_W-1:0] r_xr_warp;
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
@@ -1126,7 +1199,11 @@ module atg_su #(
 		.q_warp(a_q_warp), .q_warp_rep(a_q_warp_rep), .q_info(q_info), .q_ext(q_ext),
 		.init_valid(init_valid), .init_warp(init_warp), .init_mask(init_mask),
 		.fl_init_valid(fl_init_valid), .fl_init_warp(fl_init_warp), .fl_init_mask(fl_init_mask),
-		.pt_ok(pt_ok), .xr_valid(r_xr_valid), .xr_warp(r_xr_warp), .busy(sched_busy)
+		.pt_ok(pt_ok), .xr_valid(r_xr_valid), .xr_warp(r_xr_warp),
+`ifdef CFG_HAS_STG
+		.wg_valid(wg_valid), .wg_mesh(wg_mesh), .wg_id(wg_id), .wg_slot_mask(wg_slot_mask), .wg_done(wg_done),
+`endif
+		.busy(sched_busy)
 	);
 
 	atg_su_skid #(.W(WARP_W + 16 + 33)) u_fetch_skid (
@@ -1381,7 +1458,11 @@ module atg_su #(
 		.fwd_fpu_ex5_rd(fpu_fwd_ex5_rd), .fwd_fpu_ex5_data(fpu_fwd_ex5_data), .fwd_fpu_ex5_lanes(fpu_fwd_ex5_lanes),
 		.fwd_wb_valid(fwd_wb_valid), .fwd_wb_warp(fwd_wb_warp), .fwd_wb_grp(fwd_wb_grp),
 		.fwd_wb_rd(fwd_wb_rd), .fwd_wb_data(fwd_wb_data), .fwd_wb_lanes(fwd_wb_lanes),
+`ifdef CFG_HAS_STG
+		.vl_sys_we(vl_sys_hit), .vl_sys_sel(vl_reg_q[0]), .vl_sys_warp(vl_slot_wb), .vl_sys_lane(vl_lane_q), .vl_sys_data(vl_data_q[({27'd0, vl_lane_q} % NPHYS) * 32 +: 32]),
+`else
 		.vl_sys_we(vl_sys_hit), .vl_sys_sel(vl_reg_q[0]), .vl_sys_warp(vl_slot_wb), .vl_sys_lane(vl_lane_q), .vl_sys_data(vl_data_q),
+`endif
 		.x_end_out(x_end)
 	);
 
@@ -1654,7 +1735,11 @@ module atg_su #(
 		.x_info(x_info), .x_ready(lda_ready),
 		.s_valid(lda_s_valid), .s_valid_rep(lda_s_valid_rep), .s_warp(lda_s_warp), .s_grp(lda_s_grp), .s_rd(lda_s_rd),
 		.s_data(lda_s_data), .s_lanes(lda_s_lanes),
-		.pw_we(fl_pw_we_q), .pw_warp(fl_slot_rf), .pw_addr(fl_pw_addr_q), .pw_data(fl_pw_data_q)
+		.pw_we(fl_pw_we_q), .pw_warp(fl_slot_rf), .pw_addr(fl_pw_addr_q),
+`ifdef CFG_HAS_STG
+		.pw_wmask(fl_pw_wmask_q),
+`endif
+		.pw_data(fl_pw_data_q)
 	);
 
 	atg_su_exec #(
@@ -1872,7 +1957,11 @@ module atg_su #(
 				.ex_next(ex_next_r),
 				.fl_we(fl_we_q), .fl_slot(fl_slot_exp), .fl_reg(fl_reg_q), .fl_lane(fl_lane_exp), .fl_data(fl_data_exp),
 				.fl_go(fl_go_exp), .fl_info(fl_info_q),
-				.fl_pw_we(fl_pw_we_q), .fl_pw_addr(fl_pw_addr_q), .fl_pw_data(fl_pw_data_q), .ex_aux(ex_aux),
+				.fl_pw_we(fl_pw_we_q), .fl_pw_addr(fl_pw_addr_q),
+`ifdef CFG_HAS_STG
+				.fl_pw_wmask(fl_pw_wmask_q),
+`endif
+				.fl_pw_data(fl_pw_data_q), .ex_aux(ex_aux),
 				.xr_valid(exp_xr_valid), .xr_warp(exp_xr_warp),
 				.wc_end(exp_wc_end), .wc_warp(wc_warp),
 				.mesh_valid(mesh_valid), .mesh_ready(mesh_ready), .mesh_tri(mesh_tri), .mesh_last(mesh_last),
@@ -1905,7 +1994,7 @@ module atg_su #(
 					.pt_exp_valid(1'b0), .pt_exp_ready(), .pt_exp_end(1'b0),
 					.pt_exp_blk(3'd0), .pt_exp_grp({GRP_W{1'b0}}), .pt_exp_word(7'd0),
 					.pt_exp_mask({NPHYS{1'b0}}), .pt_exp_data({DW{1'b0}}),
-					.pt_rd(pt_rd), .pt_idx(pt_idx), .pt_word(pt_word), .pt_rdata(pt_rdata),
+					.pt_rd(pt_rd), .pt_idx(pt_idx), .pt_word(pt_word), .pt_rdata(pt_rdata), .pt_rdata_w(),
 					.pt_free(pt_free_r), .pt_free_idx(pt_free_idx_r),
 					.pt_ok(pt_ok), .pt_take(vl_gnt_int), .pt_warp(vl_slot_rf), .pt_base(vl_ptbase_int),
 					.vl_go(vl_go_pt), .vl_mask(vl_mask_q), .pt_done(pt_done),
@@ -2077,14 +2166,23 @@ module atg_su #(
 				x_last_exp, x_sbe_exp, x_uop_exp, x_a_exp, x_b_exp, x_c_exp, x_mask_exp,
 				x_valid_pt, x_warp_pt, x_grp_pt, x_b_pt, x_mask_pt, x_uop_pt_ded,
 				ex_ready, ex_next_r, fl_we_q, fl_reg_q, fl_lane_exp, fl_data_exp, fl_go_exp, fl_info_q,
-				fl_pw_we_q, fl_pw_addr_q, fl_pw_data_q, mesh_ready, mesh_lds_rd_data,
+				fl_pw_we_q, fl_pw_addr_q,
+`ifdef CFG_HAS_STG
+				fl_pw_wmask_q,
+`endif
+				fl_pw_data_q, mesh_ready, mesh_lds_rd_data,
 				pt_rd, pt_idx, pt_word, pt_free_r, pt_free_idx_r, vl_go_pt, vl_go_ptbase_q,
 				pt_exp_ready, vl_slot_rf, fl_slot_exp};
 		end
 	endgenerate
 
+`ifdef CFG_HAS_STG
+	atg_su_wb #(.NPHYS(NPHYS), .BEAT_W(BEAT_W), .WARP_W(WARP_W), .GRP_W(GRP_W), .SBE_W(SBE_W), .NS(6), .NL(6),
+		.SHORT_LAT(SHORT_LAT), .REG_LONG(1), .USE_SV_REP(1)) wb (
+`else
 	atg_su_wb #(.NPHYS(NPHYS), .WARP_W(WARP_W), .GRP_W(GRP_W), .SBE_W(SBE_W), .NS(6), .NL(6),
 		.SHORT_LAT(SHORT_LAT), .REG_LONG(1), .USE_SV_REP(1)) wb (
+`endif
 		.clk(clk), .rst_n(rst_n),
 		.s_valid({exec_s_valid, lda_s_valid, lane_s_valid, pk_s_valid, fpu_s_valid, alu_s_valid}),
 		.s_valid_rep({exec_s_valid_rep, lda_s_valid_rep, lane_s_valid_rep, pk_s_valid_rep, fpu_s_valid_rep, alu_s_valid_rep}),
@@ -2105,6 +2203,9 @@ module atg_su #(
 		.l_sbe({div_l_sbe, xu_l_sbe, tex_l_sbe, cbank_l_sbe, lds_l_sbe, lsu_l_sbe}),
 		.l_cls({div_l_cls, xu_l_cls, tex_l_cls, cbank_l_cls, lds_l_cls, lsu_l_cls}),
 		.in_we({fl_we_q, vl_we_rf}), .in_warp({fl_slot_wb, vl_slot_wb}), .in_reg({fl_reg_q, vl_reg_q}),
+`ifdef CFG_HAS_STG
+		.in_lmask({fl_lmask_q, vl_lmask_q}),
+`endif
 		.in_lane({fl_lane_wb, vl_lane_q}), .in_data({fl_data_wb, vl_data_q}),
 		.w_en(w_en), .w_warp(w_warp), .w_grp(w_grp), .w_reg(w_reg), .w_data(w_data),
 		.w_lanes(w_lanes),
@@ -2157,7 +2258,11 @@ module atg_su #(
 		if (rst_p)
 			r_busy <= 1'b0;
 		else
+`ifdef CFG_HAS_STG
+			r_busy <= (!sess_abort && (lc_kick || cs_kick || wg_valid || vl_req_r || fl_req_r || vl_go || fl_go || pt_free)) || vl_go_q || fl_go_q || pt_free_r ||
+`else
 			r_busy <= (!sess_abort && (lc_kick || cs_kick || vl_req_r || fl_req_r || vl_go || fl_go || pt_free)) || vl_go_q || fl_go_q || pt_free_r ||
+`endif
 				sched_busy || sb_busy || cbank_busy || pt_q_busy ||
 				lsu_busy || tex_busy || exp_busy || lds_busy || div_busy || xu_busy || front_busy;
 	end

@@ -50,9 +50,15 @@
 
 module atg_rx_scan #(
 	parameter HAS_SU = 1,	/* 1: fragment warps to the SU; 0: quads straight to the ROP with DEBUG_COLOR */
+	parameter HAS_SETUP = 1,	/* 1: free PT entries in S_FREE; 0: Type C (front frees PT, back frees slot) */
 	parameter ENABLE_MSAA = `ATG_RX_DEFAULT_ENABLE_MSAA,
 	parameter MSAA_SAMPLES = `ATG_RX_DEFAULT_MSAA_SAMPLES,
 	parameter ENABLE_EARLY_Z = `ATG_RX_DEFAULT_ENABLE_EARLY_Z,
+`ifdef CFG_HAS_GPC
+	parameter NGPC = 1,
+	parameter GPC_W = (NGPC <= 2) ? 1 : ((NGPC <= 4) ? 2 : 3),
+	parameter [GPC_W-1:0] GPC_ID = {GPC_W{1'b0}},
+`endif
 	parameter COARSE_SCAN = `ATG_RX_DEFAULT_COARSE_SCAN
 ) (
 	input wire clk,
@@ -69,6 +75,7 @@ module atg_rx_scan #(
 	input wire sp_last,
 	output reg pt_free,
 	output reg [7:0] pt_free_idx,
+	output reg slot_done,
 	/* Covered quads of a non-raw triangle to atg_rx_frag (HAS_SU) */
 	output wire fq_valid,
 	input wire fq_ready,
@@ -2586,6 +2593,21 @@ module atg_rx_scan #(
 	endgenerate
 `endif
 
+`ifdef CFG_HAS_GPC
+	wire [GPC_W-1:0] tile_owner_unused;
+	wire tile_is_mine;
+	atg_rx_tile #(
+		.NGPC(NGPC), .GPC_W(GPC_W), .GPC_ID(GPC_ID)
+	) u_tile_chk (
+		.tx({2'b00, qx[15:6]}),
+		.ty({2'b00, qy[15:6]}),
+		.owner(tile_owner_unused),
+		.is_mine(tile_is_mine)
+	);
+`else
+	wire tile_is_mine = 1'b1;
+`endif
+
 `ifdef SYNTH_KINTEX7
 	assign sp_ready = (st_fsm_7 == S_IDLE) && !sess_abort;
 	assign sq_req = (st_fsm_7 == S_SEQ && !wm) && !sess_abort;
@@ -3038,6 +3060,7 @@ module atg_rx_scan #(
 	always @(posedge clk or posedge rst_n_inv) begin
 		if (rst_n_inv) begin
 			pt_free <= 1'b0;
+			slot_done <= 1'b0;
 			coarse_tri_valid <= 1'b0;
 			coarse_tile_ready <= 1'b0;
 			fend <= 1'b0;
@@ -3045,12 +3068,14 @@ module atg_rx_scan #(
 			pt_free_idx <= 8'd0;
 		end else if (sess_abort) begin
 			pt_free <= 1'b0;
+			slot_done <= 1'b0;
 			coarse_tri_valid <= 1'b0;
 			coarse_tile_ready <= 1'b0;
 			fend <= 1'b0;
 			fi <= 2'd0;
 		end else begin
 		pt_free <= 1'b0;
+		slot_done <= 1'b0;
 		case (st_fsm_m7)
 		S_IDLE: begin
 			coarse_tile_ready <= 1'b0;
@@ -3086,9 +3111,13 @@ module atg_rx_scan #(
 		end
 		S_FREE: if (!f_busy) begin
 			fi <= fi1;
-			if (fi < 2'd3 && fl[fi] && !raw) begin
-				pt_free <= 1'b1;
-				pt_free_idx <= ent[8 * fi +: 8];
+			if (HAS_SETUP != 0) begin
+				if (fi < 2'd3 && fl[fi] && !raw) begin
+					pt_free <= 1'b1;
+					pt_free_idx <= ent[8 * fi +: 8];
+				end
+			end else if (fi == 2'd3) begin
+				slot_done <= 1'b1;
 			end
 		end
 		default: ;
@@ -3121,11 +3150,11 @@ module atg_rx_scan #(
 		S_EVAL2: `SET_ST_HI(S_EVAL)
 		S_EVAL: begin
 `ifdef SYNTH_KINTEX7
-			if (!r_w_empty_st && wm) `SET_ST_HI(S_FQ)
-			else if (!r_w_empty_st) `SET_ST_HI(S_Z)
+			if (!r_w_empty_st && tile_is_mine && wm) `SET_ST_HI(S_FQ)
+			else if (!r_w_empty_st && tile_is_mine) `SET_ST_HI(S_Z)
 `else
-			if (!w_empty && wm) `SET_ST_HI(S_FQ)
-			else if (!w_empty) `SET_ST_HI(S_Z)
+			if (!w_empty && tile_is_mine && wm) `SET_ST_HI(S_FQ)
+			else if (!w_empty && tile_is_mine) `SET_ST_HI(S_Z)
 `endif
 			else `SET_ST_HI(S_STEP)
 		end
@@ -3169,8 +3198,8 @@ module atg_rx_scan #(
 		S_EVAL1: `SET_ST_HI(S_EVAL2)
 		S_EVAL2: `SET_ST_HI(S_EVAL)
 		S_EVAL: begin
-			if (!r_w_empty_st && wm) `SET_ST_HI(S_FQ)
-			else if (!r_w_empty_st) `SET_ST_HI(S_Z)
+			if (!r_w_empty_st && tile_is_mine && wm) `SET_ST_HI(S_FQ)
+			else if (!r_w_empty_st && tile_is_mine) `SET_ST_HI(S_Z)
 			else `SET_ST_HI(S_STEP)
 		end
 		S_STEP: begin
@@ -3348,25 +3377,25 @@ module atg_rx_scan #(
 
 		S_EVAL: begin
 `ifdef SYNTH_KINTEX7
-			if (!r_w_empty_st && wm) begin
+			if (!r_w_empty_st && tile_is_mine && wm) begin
 				`SET_ST(S_FQ)
-			end else if (!r_w_empty_st) begin
+			end else if (!r_w_empty_st && tile_is_mine) begin
 				`SET_ST(S_Z)
 			end else begin
 				`SET_ST(S_STEP)
 			end
 `elsif SYNTH_KINTEX_ULTRASCALE
-			if (!r_w_empty_st && wm) begin
+			if (!r_w_empty_st && tile_is_mine && wm) begin
 				`SET_ST(S_FQ)
-			end else if (!r_w_empty_st) begin
+			end else if (!r_w_empty_st && tile_is_mine) begin
 				`SET_ST(S_Z)
 			end else begin
 				`SET_ST(S_STEP)
 			end
 `else
-			if (!w_empty && wm) begin
+			if (!w_empty && tile_is_mine && wm) begin
 				`SET_ST(S_FQ)
-			end else if (!w_empty) begin
+			end else if (!w_empty && tile_is_mine) begin
 				`SET_ST(S_Z)
 			end else begin
 				`SET_ST(S_STEP)

@@ -34,6 +34,9 @@ module atg_rx_front #(
 	input wire [25:0] prim_vtx,
 	input wire [2:0] prim_free,
 	input wire prim_last,
+`ifdef CFG_HAS_GPC
+	input wire prim_is_end,
+`endif
 	input wire [31:0] prim_id,
 	/* The PT, shared with the back half, which goes first */
 	output wire pt_rd,
@@ -51,8 +54,21 @@ module atg_rx_front #(
 	output wire [31:0] cl_vp_idx,
 	output wire [3:0] cl_sel_vp,
 	output wire [3:0] cl_sel_sc,
+`ifdef CFG_HAS_GPC
+	output wire cl_end_mark,
+`endif
 	output wire cl_last
 );
+`ifdef CFG_HAS_GPC
+	wire [30:0] prim_in_data = {prim_is_end, prim_last, prim_free, prim_vtx};
+	wire prim_pipe_valid, prim_pipe_ready;
+	wire [30:0] prim_pipe_data;
+
+	wire prim_pipe_valid_lo, prim_pipe_valid_hi, prim_pipe_valid_id;
+	wire prim_pipe_ready_lo, prim_pipe_ready_hi, prim_pipe_ready_id;
+	wire [14:0] prim_pipe_data_lo;
+	wire [15:0] prim_pipe_data_hi;
+`else
 	wire [29:0] prim_in_data = {prim_last, prim_free, prim_vtx};
 	wire prim_pipe_valid, prim_pipe_ready;
 	wire [29:0] prim_pipe_data;
@@ -60,6 +76,7 @@ module atg_rx_front #(
 	wire prim_pipe_valid_lo, prim_pipe_valid_hi, prim_pipe_valid_id;
 	wire prim_pipe_ready_lo, prim_pipe_ready_hi, prim_pipe_ready_id;
 	wire [14:0] prim_pipe_data_lo, prim_pipe_data_hi;
+`endif
 	wire [31:0] prim_pipe_id;
 	wire prim_skid_in_valid = prim_valid && !sess_abort;
 	wire prim_skid_out_ready = sess_abort ? 1'b1 : prim_pipe_ready;
@@ -75,6 +92,18 @@ module atg_rx_front #(
 		.out_data(prim_pipe_data_lo)
 	);
 
+`ifdef CFG_HAS_GPC
+	atg_rx_skid #(.W(16)) u_prim_skid_hi (
+		.clk(clk),
+		.rst_n(rst_n),
+		.in_valid(prim_skid_in_valid),
+		.in_ready(prim_pipe_ready_hi),
+		.in_data(prim_in_data[30:15]),
+		.out_valid(prim_pipe_valid_hi),
+		.out_ready(prim_skid_out_ready),
+		.out_data(prim_pipe_data_hi)
+	);
+`else
 	atg_rx_skid #(.W(15)) u_prim_skid_hi (
 		.clk(clk),
 		.rst_n(rst_n),
@@ -85,6 +114,7 @@ module atg_rx_front #(
 		.out_ready(prim_skid_out_ready),
 		.out_data(prim_pipe_data_hi)
 	);
+`endif
 
 	atg_rx_skid #(.W(32)) u_prim_skid_id (
 		.clk(clk),
@@ -108,6 +138,9 @@ module atg_rx_front #(
 	wire [25:0] prim_c_vtx = prim_pipe_data[25:0];
 	wire [2:0]  prim_c_free = prim_pipe_data[28:26];
 	wire        prim_c_last = prim_pipe_data[29];
+`ifdef CFG_HAS_GPC
+	wire        prim_c_is_end = prim_pipe_data[30];
+`endif
 	wire [31:0] prim_c_id = prim_pipe_id;
 
 `ifdef SYNTH_KINTEX7
@@ -140,7 +173,11 @@ module atg_rx_front #(
 		.clk(clk), .rst_n(rst_n_clip), .st_we(clip_st_we), .st_idx(clip_st_idx), .st_wdata(clip_st_wdata),
 		.raw_kick(raw_kick_clip), .sess_abort(sess_abort),
 		.prim_valid(prim_c_valid), .prim_ready(prim_c_ready), .prim_vtx(prim_c_vtx),
-		.prim_free(prim_c_free), .prim_last(prim_c_last), .prim_id(prim_c_id),
+		.prim_free(prim_c_free), .prim_last(prim_c_last),
+`ifdef CFG_HAS_GPC
+		.prim_is_end(prim_c_is_end), .cl_end_mark(cl_end_mark),
+`endif
+		.prim_id(prim_c_id),
 		.pt_rd(pt_rd), .pt_idx(pt_idx), .pt_word(pt_word), .pt_rdata(pt_rdata),
 		.pt_busy(pt_busy),
 		.pt_active(pt_active),

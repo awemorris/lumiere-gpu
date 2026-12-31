@@ -850,21 +850,17 @@ module atg_cp_caps_tb;
 		check_val(xcap_mem, 32'h00000518, "local_mem extcap_present port");
 
 		/* ------------------------------------------------------------- */
-		/* Test 10: Session protection present (HAS_PROT = 1)            */
+		/* Test 10: CAP_PROT removed in ATG4 (always reads 0)            */
 		/* ------------------------------------------------------------- */
-		/* DEVICE_CAPS[24] PROT must be 1 */
-		check_val(dev_caps_prot[24], 1'b1, "prot DEVICE_CAPS[24] PROT is 1");
-		/* dw 13 PROT_CAPS: {16'd8, 8'd12, 8'd31} = 0x00080C1F */
+		check_val(dev_caps_prot[24], 1'b0, "prot DEVICE_CAPS[24] PROT is 0");
 		r_idx = 9'd13; #1;
-		check_val(r_data_prot, 32'h00080C1F, "prot dw13 PROT_CAPS");
-		check_val(prot_caps_prot, 32'h00080C1F, "prot prot_caps port");
-		/* dw 14 SESSION_LIMITS: MAX_SESSIONS = PROT_SLOTS - 1 (30) */
+		check_val(r_data_prot, 32'd0, "prot dw13 PROT_CAPS is 0");
+		check_val(prot_caps_prot, 32'd0, "prot prot_caps port is 0");
 		r_idx = 9'd14; #1;
-		check_val(r_data_prot, 32'd30, "prot dw14 SESSION_LIMITS (MAX_SESSIONS=30)");
-		/* dw 18 EXTCAP_PRESENT retired (0 in ROM; extcap_present port keeps internal XCAP mask: PERF|VEND|PROT|FMT = 0x618) */
+		check_val(r_data_prot, 32'd0, "prot dw14 SESSION_LIMITS is 0");
 		r_idx = 9'd18; #1;
 		check_val(r_data_prot, 32'd0, "prot dw18 reserved 0");
-		check_val(xcap_prot, 32'h00000618, "prot extcap_present port");
+		check_val(xcap_prot, 32'h00000418, "prot extcap_present port");
 
 		/* GHCI 1.1: Word 18 [26] CAP_LOAD_EXEC is 1 with an SU. */
 		r_idx = 9'd18; #1;

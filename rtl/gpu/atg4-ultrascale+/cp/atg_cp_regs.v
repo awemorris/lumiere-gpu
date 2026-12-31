@@ -893,7 +893,7 @@ module atg_cp_regs #(
 		6: xcap_ptr = 32'h00000170;
 		7: xcap_ptr = 32'h00000140;
 		8: xcap_ptr = {20'd0, MEM_OFF};
-		9: xcap_ptr = 32'h000001D0;	/* PROT: atg_cp_prot answers its registers */
+		9: xcap_ptr = 32'd0;
 		10: xcap_ptr = 32'h00000140;
 		11: xcap_ptr = 32'd0;
 		default: xcap_ptr = 32'd0;

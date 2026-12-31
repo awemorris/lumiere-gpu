@@ -8,11 +8,17 @@
 /*
  * atg_mc_atom_root: Performs the SUs' atomic operations at the root of the
  * memory controller.  It sits in the stream of checked requests (i_* in,
- * o_* out) and beside the responses (r_* in, p_* out).  A write of
- * ATOM_CLIENT with tag bit 7 set is an atomic (its layout: atg_su_atreq);
- * this module takes it out of the stream, reads the line, writes the new
- * word, and lets the write's response through as the atomic's, with the
- * old value in rdata[31:0].  One atomic at a time; others pass it.
+ * o_* out) and beside the responses (r_* in, p_* out).  A write with
+ * i_atom asserted (dedicated is_atom bit on the request, spec §4) is an
+ * atomic (its layout: atg_su_atreq); this module takes it out of the stream,
+ * reads the line, writes the new word, and lets the write's response
+ * through as the atomic's, with the old value in rdata[31:0].  One atomic
+ * at a time; others pass it.
+ *
+ * Response matching relies on the uniqueness of user_r (r_user == user_r
+ * while st is RWAIT or WWAIT): atg_su_atreq (L2-less) guarantees tag[7]=1
+ * is exclusive to atomics, and atg_stg_l2 (L2) assigns a unique active
+ * store/fill slot tag per in-flight transaction.
  *
  * The read and the write carry the atomic's user bits.  A read with an
  * error is answered with the read's own response, and nothing is written.
@@ -35,8 +41,7 @@
 module atg_mc_atom_root #(
 	parameter LA_W = 26,	/* line address */
 	parameter LINE_BYTES = 64,
-	parameter UW = 32,	/* user bits: ..., client [15:8], tag [7:0] */
-	parameter [7:0] ATOM_CLIENT = 8'd0
+	parameter UW = 32	/* user bits: ..., client [15:8], tag [7:0] */
 ) (
 	input wire clk,
 	input wire rst_n,
@@ -44,6 +49,7 @@ module atg_mc_atom_root #(
 	input wire i_valid,
 	output wire i_ready,
 	input wire i_write,
+	input wire i_atom,
 	input wire [LA_W-1:0] i_line,
 	input wire [LINE_BYTES-1:0] i_be,
 	input wire [LINE_BYTES*8-1:0] i_wdata,
@@ -83,7 +89,9 @@ module atg_mc_atom_root #(
 	reg [3:0] op_r;
 	reg [WW-1:0] widx_r;
 
-	wire is_atom = i_write && i_user[7] && i_user[15:8] == ATOM_CLIENT;
+	/* Dedicated is_atom bit on the request (spec §4): works across any number
+	 * of STCs and GPCs without client-ID masking. */
+	wire is_atom = i_write && i_atom;
 	wire take = i_valid && i_ready && is_atom;
 
 	assign o_valid = own_r || (i_valid && !is_atom);
@@ -100,7 +108,8 @@ module atg_mc_atom_root #(
 	/* No plain request is left shown below after this cycle. */
 	wire below_free = !(o_valid && !o_ready);
 
-	wire mine = r_valid && r_user[7] && r_user[15:8] == ATOM_CLIENT;
+	/* One atomic is in flight at a time; match its latched user_r on response. */
+	wire mine = r_valid && (st == RWAIT || st == WWAIT) && (r_user == user_r);
 	assign p_valid = r_valid && !(mine && st == RWAIT && !r_error);
 	assign p_rdata_lo = (mine && st == WWAIT) ? old_r : r_rdata[31:0];
 

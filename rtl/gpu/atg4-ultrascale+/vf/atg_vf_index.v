@@ -41,6 +41,13 @@ module atg_vf_index #(
 	input wire [31:0] st_wdata,
 	input wire kick,
 	input wire sess_abort,
+`ifdef CFG_HAS_GPC
+	input wire run_override,
+	input wire [31:0] run_first,
+	input wire [31:0] run_count,
+	input wire [31:0] run_finst,
+	input wire [31:0] run_icount,
+`endif
 	output wire busy,
 	/* Index stream (atg_vf_index -> atg_vf_asm) */
 	output wire iv_valid,
@@ -172,6 +179,18 @@ module atg_vf_index #(
 				s_icount_is1 <= st_wdata_is1_r;
 			end
 			if (we_finst_r)  s_finst <= st_wd_r;
+`ifdef CFG_HAS_GPC
+			if (kick && run_override) begin
+				s_first      <= run_first;
+				s_count      <= run_count;
+				s_count_nz   <= (run_count != 32'd0);
+				s_count_is1  <= (run_count == 32'd1);
+				s_finst      <= run_finst;
+				s_icount     <= run_icount;
+				s_icount_nz  <= (run_icount != 32'd0);
+				s_icount_is1 <= (run_icount == 32'd1);
+			end
+`endif
 		end
 	end
 

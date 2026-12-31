@@ -661,7 +661,11 @@ module atg_top #(
 	 * and two per SU.
 	 */
 	localparam SU_NOC_ACTIVE = (NSU > 0) && ((USE_NOC_FABRIC != 0) || (NSU > 2));
+`ifdef CFG_HAS_STG
+	localparam USE_STC = 1;
+`else
 	localparam USE_STC = (NSU == 1) && !SU_NOC_ACTIVE;
+`endif
 	/* One STC sends its atomics on its D$ port and the MC performs them. */
 	localparam HAS_ATOM = (NSU > 0 && !USE_STC) ? 1 : 0;
 	/* Vulkan 1.0 core rendering (CAPS[30] and the FMT capability): every graphics block and
@@ -673,18 +677,28 @@ module atg_top #(
 	localparam [31:0] CP_RESIDENT_WARPS = NSU * SU_NWARPS;
 	/* RESIDENT_WARPS[23:16]: the general registers of a lane. */
 	localparam [31:0] CP_NREGS = NSU != 0 ? SU_NREGS : 0;
-	localparam C_VF = C_CPU + (HAS_CPU != 0 ? 1 : 0);
-	localparam C_TU = C_VF + (HAS_VF != 0 ? 1 : 0);
-	localparam C_ROP = C_TU + (HAS_TU != 0 ? 1 : 0);
-	localparam C_ATOM = C_ROP + (HAS_ROP != 0 ? 1 : 0);
-	localparam C_EXT = C_ATOM + HAS_ATOM;
+	/* Ports 0..4 keep CC (CP ring 0, CPU 2, MMU 3) beside BLT (1) and DC (4) (§4.1). */
+	localparam C_MMU = C_CPU + (HAS_CPU != 0 ? 1 : 0);
+	localparam C_EXT = C_MMU + (HAS_HW_WALKER != 0 ? 1 : 0);
 	localparam C_DC = C_EXT;	/* the DC takes the outside client's place (HAS_DISP) */
 	localparam [7:0] C_DC8 = C_DC;
 	localparam HAS_EXT = EXT_CLIENT != 0 || HAS_DISP != 0;
-	localparam C_SU = C_EXT + (HAS_EXT ? 1 : 0);	/* SU/trunk base MC client index */
+	localparam C_VF = C_EXT + (HAS_EXT ? 1 : 0);
+	localparam C_TU = C_VF + (HAS_VF != 0 ? 1 : 0);
+	localparam C_ROP = C_TU + (HAS_TU != 0 ? 1 : 0);
+	localparam C_ATOM = C_ROP + (HAS_ROP != 0 ? 1 : 0);
+	localparam C_SU = C_ATOM + HAS_ATOM;	/* SU/trunk base MC client index */
+`ifdef CFG_HAS_GPC
+	localparam integer GPC_NGPC = `ifdef CFG_NGPC `CFG_NGPC `else 2 `endif;
+	localparam integer GPC_W = (GPC_NGPC <= 2) ? 1 : ((GPC_NGPC <= 4) ? 2 : 3);
+	localparam SU_TRUNKS = (NSU == 0) ? 0 : (3 * GPC_NGPC);
+`elsif CFG_HAS_STG
+	localparam SU_TRUNKS = (NSU == 0) ? 0 : 1;
+`else
 	localparam SU_TRUNKS = (NSU == 0) ? 0 :
 	                       (!SU_NOC_ACTIVE ? (2 * NSU) :
 	                       ((NSU >= 128) ? 8 : ((NSU >= 16) ? 4 : ((NSU >= 8) ? 2 : 1))));
+`endif
 	localparam ATOM_PORTS = (NSU == 0 || SU_NOC_ACTIVE) ? 1 : NSU;
 	localparam SU_STAT_PORTS = (NSU == 0 || SU_NOC_ACTIVE) ? 1 : NSU;
 	localparam NCLIENT = C_SU + SU_TRUNKS;
@@ -1034,7 +1048,7 @@ module atg_top #(
 	localparam GHCI_MINOR = ((ENABLE_EDS != 0) && (ENABLE_DISPATCH_BASE != 0) &&
 		(ENABLE_TEXEL_BUFFER != 0) && ((MS4 == 0) || (ENABLE_DS_RESOLVE != 0)) &&
 		(ENABLE_OPT_STORAGE_IMAGE != 0) && (ENABLE_SEPARATE_DS_LAYOUTS != 0)) ? 1 : 0;
-	localparam PROT = (HAS_PROT != 0) && (HAS_CPU != 0) && (HAS_HW_WALKER == 0) && (LOCAL_BYTES == 32'd0);
+	localparam PROT = 0;
 	localparam PMEM = (ENABLE_PROTECTED_MEMORY != 0) && (HAS_HW_WALKER != 0) && (LOCAL_BYTES != 32'd0) && (GHCI_MINOR != 0);
 	localparam HAS_ASTC_EFF = (ENABLE_ASTC != 0) && (HAS_TU != 0) && (HAS_FFILT != 0) && (GHCI_MINOR != 0);
 	localparam HAS_ASTC_HDR_EFF = (ENABLE_ASTC_HDR != 0) && HAS_ASTC_EFF;
@@ -1061,7 +1075,8 @@ module atg_top #(
 	wire prot_sw_inv;
 	wire cp_req_chk, cpu_req_chk, cpu_req_tbl;
 	wire cp_req_nocache, cp_req_prot;
-	wire cpu_req_nocache, cpu_req_prot, cpu_wdt_hold_fw, cpu_fw_prot_zero_done;
+	wire cpu_req_nocache, cpu_req_prot, cpu_req_virt, cpu_wdt_hold_fw, cpu_fw_prot_zero_done;
+	wire [3:0] cpu_req_session;
 	wire disp_prot_chk_valid, disp_prot_chk_ready, disp_prot_chk_hit;
 	wire [MC_ADDR_W-1:0] disp_prot_chk_pa;
 	wire sess_abort;
@@ -1091,6 +1106,8 @@ module atg_top #(
 	wire [NCLIENT*2-1:0] c_req_exec_type;
 	wire [NCLIENT-1:0] c_req_nocache;
 	wire [NCLIENT-1:0] c_req_prot;
+	wire [NCLIENT-1:0] c_req_virt;
+	wire [NCLIENT-1:0] c_req_atom;
 	wire [NCLIENT-1:0] rsp_valid;
 	wire [NCLIENT-1:0] rsp_write_v;
 	wire [NCLIENT*8-1:0] rsp_tag_v;
@@ -1107,6 +1124,7 @@ module atg_top #(
 	wire [NCLIENT*LINE_BYTES-1:0] u_req_be;
 	wire [NCLIENT*LINE_BITS-1:0] u_req_wdata;
 	wire [NCLIENT*8-1:0] u_req_tag;
+	wire [NCLIENT-1:0] u_req_atom;
 	wire [NCLIENT-1:0] u_req_chk, u_req_tbl;
 	wire [NCLIENT*6-1:0] u_req_slot;
 	wire [NCLIENT-1:0] u_rsp_valid;
@@ -1138,6 +1156,16 @@ module atg_top #(
 	wire mmu_walk_req_valid, mmu_walk_req_ready, mmu_walk_rsp_valid, mmu_walk_rsp_error;
 	wire [PA_BITS-1:0] mmu_walk_req_addr;
 	wire [63:0] mmu_walk_rsp_data;
+	wire tlb_mmu_req_valid, tlb_mmu_req_ready, tlb_mmu_req_perm_viol;
+	wire [3:0] tlb_mmu_req_session;
+	wire [VA_BITS-1:0] tlb_mmu_req_va;
+	wire [1:0] tlb_mmu_req_type;
+	wire [7:0] tlb_mmu_req_client;
+	wire tlb_mmu_rsp_valid, tlb_mmu_rsp_coherent, tlb_mmu_rsp_fault;
+	wire [PA_BITS-13:0] tlb_mmu_rsp_ppn;
+	wire [5:0] tlb_mmu_rsp_flags;
+	wire tlb_flush_valid, tlb_flush_all, tlb_flush_done;
+	wire [3:0] tlb_flush_session;
 	wire any_brg_inflight;
 	wire effective_mc_unit_idle = mc_unit_idle && !any_brg_inflight;
 	reg effective_mc_unit_idle_r;
@@ -1183,297 +1211,9 @@ module atg_top #(
 	wire [2:0]  cp_desc_bind_set;
 	wire [63:0] cp_desc_bind_va;
 	wire [15:0] cp_desc_bind_size;
-	atg_cp #(
-		.ADDR_W(MC_ADDR_W),
-		.LINE_BYTES(LINE_BYTES),
-		.LINE_SHIFT(LINE_SHIFT),
-		.GCLK_HZ(GCLK_HZ),
-		.UNITS({1'b0, NSU != 0, HAS_TU != 0, HAS_ROP != 0, HAS_RX != 0, HAS_VF != 0,
-			(HAS_BLT != 0), 1'b1}),
-		.HAS_CPU(HAS_CPU),
-		.CPU_IMEM_INIT(CPU_IMEM_INIT),
-		.CPU_DMEM_INIT(CPU_DMEM_INIT),
-		.CPU_DMEM_INIT_B0(CPU_DMEM_INIT_B0),
-		.CPU_DMEM_INIT_B1(CPU_DMEM_INIT_B1),
-		.CPU_DMEM_INIT_B2(CPU_DMEM_INIT_B2),
-		.CPU_DMEM_INIT_B3(CPU_DMEM_INIT_B3),
-		.CPU_IMEM_WORDS(CPU_IMEM_WORDS),
-		.CPU_DMEM_WORDS(CPU_DMEM_WORDS),
-		.HAS_DISP(HAS_DISP),
-		.NUM_DC(NUM_DC),
-		.DISP_PLANES(DC_HAS_CURSOR ? 2 : 1),
-		.DC_HAS_I2C(DC_HAS_I2C),
-		.DC_TEST_MODE(DC_TEST_MODE),
-		.DC_FIXED_VGA(DC_FIXED_VGA),
-		.DC_VGA_PCLK_KHZ(DC_VGA_PCLK_KHZ),
-		.DC_CLIENT(C_DC8),
-		.HAS_DBG(HAS_JTAG),
-		.PACKED(NSU != 0 && SU_PACKED != 0),
-		.SUBGROUP(NSU != 0 && SU_SUBGROUP != 0),
-		.RESIDENT_WARPS(CP_RESIDENT_WARPS[15:0]),
-		.NREGS(CP_NREGS[7:0]),
-		.LOCAL_BASE(LOCAL_BASE),
-		.LOCAL_BYTES(LOCAL_BYTES),
-		.WINDOW_BYTES(WINDOW_BYTES),
-		.HOST_LIMIT(HOST_LIMIT),
-		.APERTURE_BASE_INIT(APERTURE_BASE_INIT),
-		.APERTURE_LIMIT_INIT(APERTURE_LIMIT_INIT),
-		.SUBSYSTEM_VENDOR(SUBSYSTEM_VENDOR),
-		.SUBSYSTEM_DEVICE(SUBSYSTEM_DEVICE),
-		.DEVICE_VERSION(DEVICE_VERSION),
-		.MEM_CACHE_CFG(MEM_CACHE_CFG),
-		.VA_BITS(VA_BITS),
-		.PA_BITS(PA_BITS),
-		.NSU(NSU),
-		.SU_NPHYS(SU_NPHYS),
-		.SU_PACKED(SU_PACKED),
-		.SU_SUBGROUP(SU_SUBGROUP),
-		.SU_LDS_KB(SU_LDS_BYTES >> 10),
-		.HAS_BLT(HAS_BLT),
-		.BLT_SCALE(BLT_SCALE),
-		.BLT_BLEND(BLT_BLEND),
-		.BLT_TILE(BLT_TILE),
-		.HAS_TU(HAS_TU),
-		.TU_BILINEAR(TU_BILINEAR),
-		.HAS_FFILT(HAS_FFILT && (HAS_TU != 0)),
-		.HAS_ROP(HAS_ROP),
-		.HAS_ROP_PACK(HAS_ROP_PACK && (HAS_ROP != 0)),
-		.HAS_D16(ROP_ENABLE_DEPTH16 && (HAS_ROP != 0)),
-		.HAS_D24S8(ROP_ENABLE_DEPTH24_S8 && (HAS_ROP != 0)),
-		.HAS_D32F(ROP_ENABLE_DEPTH32F && (HAS_ROP != 0)),
-		.HAS_STENCIL(ROP_STENCIL && (HAS_ROP != 0)),
-		.HAS_D32S8(ROP_ENABLE_DEPTH32F_S8 && (HAS_ROP != 0)),
-		.HAS_S8(ROP_ENABLE_STENCIL8 && (HAS_ROP != 0)),
-		.HAS_FBLEND(HAS_ROP_FBLEND && (HAS_ROP != 0)),
-		.HAS_VF(HAS_VF),
-		.HAS_RX(HAS_RX),
-		.HAS_TEX_ARRAY(HAS_TEX_ARRAY),
-		.HAS_TEX_3D_CUBE(HAS_TEX_3D_CUBE),
-		.HAS_SEAMLESS_CUBE(TU_ENABLE_SEAMLESS_CUBE != 0),
-		.HAS_TEX_TRILINEAR(HAS_TEX_TRILINEAR),
-		.HAS_TEX_MIPMAP(HAS_TEX_MIPMAP),
-		.HAS_FMT_SRGB(HAS_FMT_SRGB),
-		.HAS_FMT_RGB565(HAS_FMT_RGB565),
-		.HAS_MESH((HAS_VF != 0 && HAS_RX != 0 && HAS_ROP != 0) ? HAS_MESH : 0),
-		.MS4((HAS_RX != 0 && HAS_ROP != 0) ? MS4 : 0),
-		.CORE1(CORE1),
-		.HAS_ETC(HAS_ETC && (HAS_TU != 0) && (HAS_FFILT != 0)),
-		.HAS_BC(TU_ENABLE_BC && (HAS_TU != 0) && (HAS_FFILT != 0)),
-		.HAS_BC6H(TU_ENABLE_BC6H && TU_ENABLE_BC && (HAS_TU != 0) && (HAS_FFILT != 0)),
-		.HAS_BC7(TU_ENABLE_BC7 && TU_ENABLE_BC && (HAS_TU != 0) && (HAS_FFILT != 0)),
-		.HAS_PROT(PROT),
-		.PROT_SLOTS(PROT_SLOTS[7:0]),
-		.PROT_GRANTS(PROT_GRANTS[15:0]),
-		.HAS_INDIRECT_DRAW(HAS_INDIRECT_DRAW),
-		.HAS_SECONDARY_RING(HAS_SECONDARY_RING),
-		.HAS_HW_WALKER(HAS_HW_WALKER),
-		.TIMESTAMP_INIT(TIMESTAMP_INIT),
-		.MRT_COUNT((HAS_VF != 0 && HAS_RX != 0 && HAS_ROP != 0) ? MRT_COUNT : 4'd0),
-		.C_CPU(C_CPU),
-		.C_VF(C_VF),
-		.C_TU(C_TU),
-		.C_ROP(C_ROP),
-		.C_ATOM(C_ATOM),
-		.C_DC(C_DC),
-		.C_SU(C_SU),
-		.RX_ENABLE_CPOLY((HAS_RX != 0) ? RX_ENABLE_CPOLY : 0),
-		.RX_ENABLE_POLYGON_MODE((HAS_RX != 0) ? RX_ENABLE_POLYGON_MODE : 0),
-		.RX_ENABLE_EARLY_Z((HAS_RX != 0) ? RX_ENABLE_EARLY_Z : 0),
-		.RX_COARSE_SCAN((HAS_RX != 0) ? RX_COARSE_SCAN : 0),
-		.ROP_ENABLE_LOGICOP((HAS_ROP != 0) ? ROP_ENABLE_LOGICOP : 0),
-		.ROP_DUAL_SOURCE((HAS_ROP != 0) ? ROP_DUAL_SOURCE : 0),
-		.HAS_BOOT_DISP(HAS_BOOT_DISP),
-		.BOOT_DISP_FORMAT(BOOT_DISP_FORMAT),
-		.BOOT_DISP_WIDTH(BOOT_DISP_WIDTH),
-		.BOOT_DISP_HEIGHT(BOOT_DISP_HEIGHT),
-		.BOOT_DISP_STRIDE(BOOT_DISP_STRIDE),
-		.BOOT_DISP_FB_OFFSET_LO(BOOT_DISP_FB_OFFSET_LO),
-		.BOOT_DISP_FB_OFFSET_HI(BOOT_DISP_FB_OFFSET_HI),
-		.GHCI_MINOR(GHCI_MINOR),
-		.VK13_PROFILE(VK13_PROFILE),
-		.MAX_VIEWPORTS(MAX_VIEWPORTS),
-		.MAX_FB_LAYERS(MAX_FB_LAYERS),
-		.ENABLE_EDS(ENABLE_EDS),
-		.ENABLE_DISPATCH_BASE(ENABLE_DISPATCH_BASE),
-		.ENABLE_TEXEL_BUFFER(ENABLE_TEXEL_BUFFER),
-		.ENABLE_DS_RESOLVE(ENABLE_DS_RESOLVE),
-		.ENABLE_OPT_STORAGE_IMAGE(ENABLE_OPT_STORAGE_IMAGE),
-		.ENABLE_SYNC2(ENABLE_SYNC2),
-		.ENABLE_DEPTH_BOUNDS(ENABLE_DEPTH_BOUNDS),
-		.ENABLE_DYNAMIC_RENDERING(ENABLE_DYNAMIC_RENDERING),
-		.ENABLE_SEPARATE_DS_LAYOUTS(ENABLE_SEPARATE_DS_LAYOUTS),
-		.ENABLE_NON_UNIFORM_TEX_IDX(ENABLE_NON_UNIFORM_TEX_IDX),
-		.ENABLE_ZERO_INIT_WG_MEM(ENABLE_ZERO_INIT_WG_MEM),
-		.ENABLE_STORAGE_8BIT(ENABLE_STORAGE_8BIT),
-		.ENABLE_STORAGE_16BIT(ENABLE_STORAGE_16BIT),
-		.ENABLE_SHADER_INT8(ENABLE_SHADER_INT8),
-		.ENABLE_INT64_ATOMIC(ENABLE_INT64_ATOMIC),
-		.ENABLE_INT_DOT_PRODUCT(ENABLE_INT_DOT_PRODUCT),
-		.ENABLE_ASTC(HAS_ASTC_EFF),
-		.ENABLE_ASTC_HDR(HAS_ASTC_HDR_EFF),
-		.ENABLE_SAMPLER_MINMAX(ENABLE_SAMPLER_MINMAX),
-		.ENABLE_MIRROR_CLAMP_TO_EDGE(ENABLE_MIRROR_CLAMP_TO_EDGE),
-		.ENABLE_SAMPLER_YCBCR(HAS_YCBCR_EFF),
-		.ENABLE_INLINE_UNIFORM_BLOCK(ENABLE_INLINE_UNIFORM_BLOCK),
-		.ENABLE_MULTIVIEW(ENABLE_MULTIVIEW),
-		.ENABLE_PROTECTED_MEMORY(PMEM),
-		.ENABLE_VULKAN_MEMORY_MODEL(ENABLE_VULKAN_MEMORY_MODEL),
-		.ENABLE_DISP_PROTECTED(ENABLE_DISP_PROTECTED),
-		.HAS_L2(HAS_L2),
-		.L2_WAYS(L2_WAYS),
-		.L2_SET_W(L2_SET_W),
-		.TU_L1_CACHE_KB(TU_L1_CACHE_KB)
-	) cp (
-		.clk(clk),
-		.rst_n(rst_n),
-		.reg_wr(reg_wr),
-		.reg_waddr(reg_waddr),
-		.reg_wdata(reg_wdata),
-		.reg_wstrb(reg_wstrb),
-		.reg_rd(reg_rd),
-		.reg_raddr(reg_raddr),
-		.reg_rdata(cp_reg_rdata),
-		.irq(irq),
-		.mem_ready(mem_ready),
-		.core_rst_n(core_rst_n),
-		.sess_abort(sess_abort),
-		.win_en(win_en),
-		.mc_quiesce(mc_quiesce),
-		.mc_flush(mc_flush),
-		.mc_flush_rep(mc_flush_rep),
-		.l2_flush(l2_flush),
-		.l2_flush_done(l2_flush_done),
-		.l2_idle(l2_idle),
-		.rop_wait(cp_rop_wait),
-		.aperture_base(aperture_base),
-		.aperture_limit(aperture_limit),
-		.mc_idle(mc_idle_regs),
-		.mc_bus_stall(mc_bus_stall),
-		.mc_fault(mc_fault),
-		.mc_fault_client(mc_fault_client),
-		.mc_fault_addr(mc_fault_addr),
-		.mc_fault_write(mc_fault_write),
-		.mc_fault_prot(mc_fault_prot),
-		.mc_fault_mem(mc_fault_mem),
-		.mc_fault_tag(mc_fault_tag),
-		.mc_fault_req_tag(mc_fault_req_tag),
-		.mmu_fault(ctl_mmu_fault),
-		.mmu_fault_write(ctl_mmu_fault_write),
-		.mmu_fault_kind(ctl_mmu_fault_kind),
-		.mmu_fault_client(ctl_mmu_fault_client),
-		.mmu_fault_session(ctl_mmu_fault_session),
-		.mmu_fault_addr(ctl_mmu_fault_addr),
-		.st_we(st_we),
-		.st_idx(st_idx),
-		.st_wdata(st_wdata),
-		.blt_kick(blt_kick),
-		.blt_busy(blt_busy_cp),
-		.blt_error(blt_error),
-		.blt_error_kind(blt_error_kind),
-		.req_valid(c_req_valid[0]),
-		.req_ready(c_req_ready[0]),
-		.req_write(c_req_write[0]),
-		.req_line(c_req_line[0*LA_W +: LA_W]),
-		.req_be(c_req_be[0*LINE_BYTES +: LINE_BYTES]),
-		.req_wdata(c_req_wdata[0*LINE_BITS +: LINE_BITS]),
-		.req_tag(c_req_tag[0*8 +: 8]),
-		.req_chk(cp_req_chk),
-		.req_slot(cp_req_slot),
-		.req_nocache(cp_req_nocache),
-		.req_prot(cp_req_prot),
-		.rsp_valid(rsp_valid[0]),
-		.rsp_write(rsp_write_v[0]),
-		.rsp_tag(rsp_tag_v[0*8 +: 8]),
-		.rsp_rdata(rsp_rdata_v[0*LINE_BITS +: LINE_BITS]),
-		.rsp_error(rsp_error_v[0]),
-		.draw_kick(draw_kick),
-		.cs_kick(cs_kick),
-		.cs_mesh(cs_mesh),
-		.lc_kick(lc_kick),
-		.raw_kick(raw_kick),
-		.inv(cp_inv),
-		.busy_ext({1'b0, su_busy_cp, tu_busy_cp, rop_busy_cp, rx_busy_cp, vf_busy_cp, 1'b0, !effective_mc_unit_idle_r}),
-		.vsync(HAS_DISP != 0 ? dc_vsync[0] : x_vsync),
-		.x_fault({tu_dt_fault, su_fault}),
-		.x_fault_kind({4'd1, su_fault_kind[3:0]}),
-		.x_fault_addr(su_fault_addr),
-		.x_fault_addr1(tu_dt_fault_addr),
-		.x_fault_tag({((HAS_HW_WALKER != 0) ? {4'd0, active_mmu_session} : ((HAS_PROT != 0) ? prot_unit_tag : 8'd0)), ((HAS_HW_WALKER != 0) ? {4'd0, active_mmu_session} : ((HAS_PROT != 0) ? prot_unit_tag : 8'd0))}),
-		.su_fault_stage(su_fault_stage),
-		.x_fault_wr({1'b0, su_fault_wr}),
-		.hcr_we(hcr_we),
-		.hcr_widx(hcr_widx),
-		.hcr_wdata(hcr_wdata),
-		.hcr_wmask(hcr_wmask),
-		.hcr_ridx(hcr_ridx),
-		.x_rdata(prot_hcr_rdata | mmu_hcr_rdata),
-		.v_tag(v_tag),
-		.v_slot(v_slot),
-		.u_fw(u_fw),
-		.u_side(u_side),
-		.u_req(u_req),
-		.u_tag(u_tag),
-		.u_ok(u_ok),
-		.u_active(u_active),
-		.wdt_tag(prot_wdt_tag),
-		.sess_protected(mmu_sess_protected),
-		.disp_prot_chk_valid(disp_prot_chk_valid),
-		.disp_prot_chk_pa(disp_prot_chk_pa),
-		.disp_prot_chk_ready(disp_prot_chk_ready),
-		.disp_prot_chk_hit(disp_prot_chk_hit),
-		.fault_session_clear(cp_fault_session_clear),
-		.fault_session_tag(cp_fault_session_tag),
-		.f_chk(f_chk),
-		.f_slot(f_slot),
-		.cp_idle(cp_idle),
-		.prot_sess_open(prot_any_open),
-		.cpu_req_valid(c_req_valid[C_CPU]),
-		.cpu_req_ready(c_req_ready[C_CPU]),
-		.cpu_req_write(c_req_write[C_CPU]),
-		.cpu_req_line(c_req_line[C_CPU*LA_W +: LA_W]),
-		.cpu_req_be(c_req_be[C_CPU*LINE_BYTES +: LINE_BYTES]),
-		.cpu_req_wdata(c_req_wdata[C_CPU*LINE_BITS +: LINE_BITS]),
-		.cpu_req_tag(c_req_tag[C_CPU*8 +: 8]),
-		.cpu_req_chk(cpu_req_chk),
-		.cpu_req_tbl(cpu_req_tbl),
-		.cpu_req_slot(cpu_req_slot),
-		.cpu_req_nocache(cpu_req_nocache),
-		.cpu_req_prot(cpu_req_prot),
-		.cpu_rsp_valid(rsp_valid[C_CPU]),
-		.cpu_rsp_write(rsp_write_v[C_CPU]),
-		.cpu_rsp_tag(rsp_tag_v[C_CPU*8 +: 8]),
-		.cpu_rsp_rdata(rsp_rdata_v[C_CPU*LINE_BITS +: LINE_BITS]),
-		.cpu_rsp_error(rsp_error_v[C_CPU]),
-		.occ_count(occ_count), .occ_clear(cp_occ_clear),
-		.desc_bind_valid(cp_desc_bind_valid),
-		.desc_bind_cs(cp_desc_bind_cs),
-		.desc_bind_kind(cp_desc_bind_kind),
-		.desc_bind_set(cp_desc_bind_set),
-		.desc_bind_va(cp_desc_bind_va),
-		.desc_bind_size(cp_desc_bind_size),
-		.desc_inval(cp_desc_inval),
-		.d_we(cp_dc_d_we), .d_idx(cp_dc_d_idx), .d_wdata(cp_dc_d_wdata), .d_wmask(cp_dc_d_wmask),
-		.d_ridx(dc_d_ridx), .d_rdata(dc_d_rdata), .flip_valid(cp_dc_flip_valid),
-		.flip_plane(cp_dc_flip_plane), .flip_base(cp_dc_flip_base), .taken(dc_taken),
-		.taken_cancel(dc_taken_cancel), .dc_pending(cp_seen_dc_pending), .dc_idle(cp_seen_dc_idle),
-		.frame_count(dc_frame_count), .dc_err(dc_err),
-		.dc_ev(dc_ev_packed),
-		.dc_irq_display(dc_irq_display),
-		.diag_pipe_fsm(diag_pipe_fsm),
-		.sb_we(sb_we),
-		.sb_re(sb_re),
-		.sb_idx(sb_idx),
-		.sb_wdata(sb_wdata),
-		.sb_rdata_ext(prot_sb_rdata | mmu_sb_rdata),
-		.active_session(cp_active_session),
-		.active_sess_id(),
-		.mc_fault_sess_id(PROT ? (mc_fault_prot ? prot_fault_session_id : prot_unit_session_id) : 16'd0),
-		.mmu_fault_sess_id(ctl_mmu_fault_sess_id),
-		.active_sess_id_ext(PROT ? prot_unit_session_id : ((HAS_HW_WALKER != 0) ? mmu_active_sess_id : 16'd0)),
-		.submit_epoch(),
-		.done_epoch(),
-		.boot_caps()
-	);
+	wire [MMU_NCLIENTS*8-1:0] mmu_client_mc_map;
+	assign any_brg_inflight = 1'b0;
+	assign mmu_u_ok = 1'b1;
 
 	generate
 	if (HAS_BLT != 0) begin : g_blt
@@ -1544,6 +1284,7 @@ module atg_top #(
 		assign u_req_be[1*LINE_BYTES +: LINE_BYTES] = {LINE_BYTES{1'b0}};
 		assign u_req_wdata[1*LINE_BITS +: LINE_BITS] = {LINE_BITS{1'b0}};
 		assign u_req_tag[1*8 +: 8] = 8'd0;
+		assign u_req_atom[1] = 1'b0;
 	end
 	endgenerate
 
@@ -1560,7 +1301,7 @@ module atg_top #(
 	wire [NPORT*6-1:0] p_req_slot;
 	wire [NPORT*4-1:0] p_req_session;
 	wire [NPORT*2-1:0] p_req_exec_type;
-	wire [NPORT-1:0] p_req_nocache, p_req_prot;
+	wire [NPORT-1:0] p_req_nocache, p_req_prot, p_req_virt, p_req_atom;
 	wire [NPORT-1:0] p_rsp_valid, p_rsp_write, p_rsp_error, p_rsp_nocache;
 	wire [NPORT*8-1:0] p_rsp_tag;
 	wire [NPORT*LINE_BITS-1:0] p_rsp_rdata;
@@ -1632,6 +1373,7 @@ module atg_top #(
 			assign rsp_error_v[C_ROP] = p_rsp_error[pp];
 			assign rsp_nocache[C_VF] = p_rsp_nocache[pp];
 			assign rsp_nocache[C_ROP] = p_rsp_nocache[pp];
+			assign p_req_atom[pp] = 1'b0;
 		end else begin : g_client
 			assign p_req_valid[pp] = c_req_valid[CC];
 			assign c_req_ready[CC] = p_req_ready[pp];
@@ -1647,6 +1389,8 @@ module atg_top #(
 			assign p_req_exec_type[pp*2 +: 2] = c_req_exec_type[CC*2 +: 2];
 			assign p_req_nocache[pp] = c_req_nocache[CC];
 			assign p_req_prot[pp] = c_req_prot[CC];
+			assign p_req_virt[pp] = c_req_virt[CC];
+			assign p_req_atom[pp] = c_req_atom[CC];
 			assign rsp_valid[CC] = p_rsp_valid[pp];
 			assign rsp_write_v[CC] = p_rsp_write[pp];
 			assign rsp_tag_v[CC*8 +: 8] = p_rsp_tag[pp*8 +: 8];
@@ -1711,6 +1455,8 @@ module atg_top #(
 		.c_req_exec_type(p_req_exec_type),
 		.c_req_nocache(p_req_nocache),
 		.c_req_prot(p_req_prot),
+		.c_req_virt(p_req_virt),
+		.c_req_atom(p_req_atom),
 		.rsp_valid(p_rsp_valid),
 		.rsp_write(p_rsp_write),
 		.rsp_tag(p_rsp_tag),
@@ -1741,106 +1487,400 @@ module atg_top #(
 		.rsp_idle(fab_rsp_idle)
 	);
 
-	atg_mc #(
-		.NCLIENT(NPORT),
-		.HIGH_MASK(port_mask(HIGH)),
-		.SPLIT_MASK(FPC_PORT != 0 ? {{(NPORT-1){1'b0}}, 1'b1} << C_VF : {NPORT{1'b0}}),
-		.ALT_CLIENT(NPORT),
-		/* the CP (its debug port) and the DC (scan-out goes on through HALTED, FAULTED
-		 * and RESET; design §18.2) */
-		.QUIESCE_EXEMPT(port_mask({{(NCLIENT-1){1'b0}}, 1'b1} |
+`ifdef CFG_HAS_STG
+	wire stg_mc_inv_valid;
+	wire [LA_W-1:0] stg_mc_inv_line;
+`endif
+	wire        mmu_fab_req_valid, mmu_fab_req_write;
+	wire [LA_W-1:0] mmu_fab_req_line;
+	wire [LINE_BYTES-1:0] mmu_fab_req_be;
+	wire [LINE_BITS-1:0] mmu_fab_req_wdata;
+	wire [7:0]  mmu_fab_req_tag;
+	generate
+	if (HAS_HW_WALKER != 0) begin : g_mmu_fab_conn
+		assign c_req_valid[C_MMU]                   = mmu_fab_req_valid;
+		assign c_req_write[C_MMU]                   = mmu_fab_req_write;
+		assign c_req_line[C_MMU*LA_W +: LA_W]       = mmu_fab_req_line;
+		assign c_req_be[C_MMU*LINE_BYTES +: LINE_BYTES] = mmu_fab_req_be;
+		assign c_req_wdata[C_MMU*LINE_BITS +: LINE_BITS] = mmu_fab_req_wdata;
+		assign c_req_tag[C_MMU*8 +: 8]              = mmu_fab_req_tag;
+	end
+	endgenerate
+	atg_cc #(
+		.GCLK_HZ(GCLK_HZ),
+		.UNITS({1'b0, NSU != 0, HAS_TU != 0, HAS_ROP != 0, HAS_RX != 0, HAS_VF != 0,
+			(HAS_BLT != 0), 1'b1}),
+		.RESIDENT_WARPS(CP_RESIDENT_WARPS[15:0]),
+		.NREGS(CP_NREGS[7:0]),
+		.LOCAL_BASE(LOCAL_BASE),
+		.LOCAL_BYTES(LOCAL_BYTES),
+		.WINDOW_BYTES(WINDOW_BYTES),
+		.HOST_LIMIT(HOST_LIMIT),
+		.MEM_CACHE_CFG(MEM_CACHE_CFG),
+		.VA_BITS(VA_BITS),
+		.PA_BITS(PA_BITS),
+		.NSU(NSU),
+		.SU_NPHYS(SU_NPHYS),
+		.SU_PACKED(SU_PACKED),
+		.SU_SUBGROUP(SU_SUBGROUP),
+		.SU_LDS_KB(SU_LDS_BYTES >> 10),
+		.HAS_BLT(HAS_BLT),
+		.BLT_SCALE(BLT_SCALE),
+		.BLT_BLEND(BLT_BLEND),
+		.BLT_TILE(BLT_TILE),
+		.HAS_TU(HAS_TU),
+		.TU_BILINEAR(TU_BILINEAR),
+		.HAS_FFILT(HAS_FFILT && (HAS_TU != 0)),
+		.HAS_ROP(HAS_ROP),
+		.HAS_ROP_PACK(HAS_ROP_PACK && (HAS_ROP != 0)),
+		.HAS_D16(ROP_ENABLE_DEPTH16 && (HAS_ROP != 0)),
+		.HAS_D24S8(ROP_ENABLE_DEPTH24_S8 && (HAS_ROP != 0)),
+		.HAS_D32F(ROP_ENABLE_DEPTH32F && (HAS_ROP != 0)),
+		.HAS_STENCIL(ROP_STENCIL && (HAS_ROP != 0)),
+		.HAS_D32S8(ROP_ENABLE_DEPTH32F_S8 && (HAS_ROP != 0)),
+		.HAS_S8(ROP_ENABLE_STENCIL8 && (HAS_ROP != 0)),
+		.HAS_FBLEND(HAS_ROP_FBLEND && (HAS_ROP != 0)),
+		.HAS_VF(HAS_VF),
+		.HAS_RX(HAS_RX),
+		.HAS_TEX_ARRAY(HAS_TEX_ARRAY),
+		.HAS_TEX_3D_CUBE(HAS_TEX_3D_CUBE),
+		.HAS_SEAMLESS_CUBE(TU_ENABLE_SEAMLESS_CUBE != 0),
+		.HAS_TEX_TRILINEAR(HAS_TEX_TRILINEAR),
+		.HAS_TEX_MIPMAP(HAS_TEX_MIPMAP),
+		.HAS_FMT_SRGB(HAS_FMT_SRGB),
+		.HAS_FMT_RGB565(HAS_FMT_RGB565),
+		.HAS_MESH((HAS_VF != 0 && HAS_RX != 0 && HAS_ROP != 0) ? HAS_MESH : 0),
+		.MS4((HAS_RX != 0 && HAS_ROP != 0) ? MS4 : 0),
+		.CORE1(CORE1),
+		.HAS_ETC(HAS_ETC && (HAS_TU != 0) && (HAS_FFILT != 0)),
+		.HAS_BC(TU_ENABLE_BC && (HAS_TU != 0) && (HAS_FFILT != 0)),
+		.HAS_BC6H(TU_ENABLE_BC6H && TU_ENABLE_BC && (HAS_TU != 0) && (HAS_FFILT != 0)),
+		.HAS_BC7(TU_ENABLE_BC7 && TU_ENABLE_BC && (HAS_TU != 0) && (HAS_FFILT != 0)),
+		.HAS_PROT(PROT),
+		.PROT_SLOTS(PROT_SLOTS[7:0]),
+		.PROT_GRANTS(PROT_GRANTS[15:0]),
+		.HAS_INDIRECT_DRAW(HAS_INDIRECT_DRAW),
+		.HAS_SECONDARY_RING(HAS_SECONDARY_RING),
+		.HAS_HW_WALKER(HAS_HW_WALKER),
+		.TIMESTAMP_INIT(TIMESTAMP_INIT),
+		.MRT_COUNT((HAS_VF != 0 && HAS_RX != 0 && HAS_ROP != 0) ? MRT_COUNT : 4'd0),
+		.C_CPU(C_CPU),
+		.C_VF(C_VF),
+		.C_TU(C_TU),
+		.C_ROP(C_ROP),
+		.C_ATOM(C_ATOM),
+		.C_DC(C_DC),
+		.C_SU(C_SU),
+		.RX_ENABLE_CPOLY((HAS_RX != 0) ? RX_ENABLE_CPOLY : 0),
+		.RX_ENABLE_POLYGON_MODE((HAS_RX != 0) ? RX_ENABLE_POLYGON_MODE : 0),
+		.RX_ENABLE_EARLY_Z((HAS_RX != 0) ? RX_ENABLE_EARLY_Z : 0),
+		.RX_COARSE_SCAN((HAS_RX != 0) ? RX_COARSE_SCAN : 0),
+		.ROP_ENABLE_LOGICOP((HAS_ROP != 0) ? ROP_ENABLE_LOGICOP : 0),
+		.ROP_DUAL_SOURCE((HAS_ROP != 0) ? ROP_DUAL_SOURCE : 0),
+		.HAS_BOOT_DISP(HAS_BOOT_DISP),
+		.BOOT_DISP_FORMAT(BOOT_DISP_FORMAT),
+		.BOOT_DISP_WIDTH(BOOT_DISP_WIDTH),
+		.BOOT_DISP_HEIGHT(BOOT_DISP_HEIGHT),
+		.BOOT_DISP_STRIDE(BOOT_DISP_STRIDE),
+		.BOOT_DISP_FB_OFFSET_LO(BOOT_DISP_FB_OFFSET_LO),
+		.BOOT_DISP_FB_OFFSET_HI(BOOT_DISP_FB_OFFSET_HI),
+		.HAS_DISP(HAS_DISP),
+		.NUM_DC(NUM_DC),
+		.DISP_PLANES(DC_HAS_CURSOR ? 2 : 1),
+		.DC_HAS_I2C(DC_HAS_I2C),
+		.DC_TEST_MODE(DC_TEST_MODE),
+		.DC_FIXED_VGA(DC_FIXED_VGA),
+		.DC_VGA_PCLK_KHZ(DC_VGA_PCLK_KHZ),
+		.DC_CLIENT(C_DC8),
+		.HAS_DBG(HAS_JTAG),
+		.HAS_CPU(HAS_CPU),
+		.CPU_IMEM_WORDS(CPU_IMEM_WORDS),
+		.CPU_DMEM_WORDS(CPU_DMEM_WORDS),
+		.CPU_IMEM_INIT(CPU_IMEM_INIT),
+		.CPU_DMEM_INIT(CPU_DMEM_INIT),
+		.CPU_DMEM_INIT_B0(CPU_DMEM_INIT_B0),
+		.CPU_DMEM_INIT_B1(CPU_DMEM_INIT_B1),
+		.CPU_DMEM_INIT_B2(CPU_DMEM_INIT_B2),
+		.CPU_DMEM_INIT_B3(CPU_DMEM_INIT_B3),
+		.APERTURE_BASE_INIT(APERTURE_BASE_INIT),
+		.APERTURE_LIMIT_INIT(APERTURE_LIMIT_INIT),
+		.GHCI_MINOR(GHCI_MINOR),
+		.VK13_PROFILE(VK13_PROFILE),
+		.MAX_VIEWPORTS(MAX_VIEWPORTS),
+		.MAX_FB_LAYERS(MAX_FB_LAYERS),
+		.ENABLE_EDS(ENABLE_EDS),
+		.ENABLE_DISPATCH_BASE(ENABLE_DISPATCH_BASE),
+		.ENABLE_TEXEL_BUFFER(ENABLE_TEXEL_BUFFER),
+		.ENABLE_DS_RESOLVE(ENABLE_DS_RESOLVE),
+		.ENABLE_OPT_STORAGE_IMAGE(ENABLE_OPT_STORAGE_IMAGE),
+		.ENABLE_SYNC2(ENABLE_SYNC2),
+		.ENABLE_DEPTH_BOUNDS(ENABLE_DEPTH_BOUNDS),
+		.ENABLE_DYNAMIC_RENDERING(ENABLE_DYNAMIC_RENDERING),
+		.ENABLE_SEPARATE_DS_LAYOUTS(ENABLE_SEPARATE_DS_LAYOUTS),
+		.ENABLE_NON_UNIFORM_TEX_IDX(ENABLE_NON_UNIFORM_TEX_IDX),
+		.ENABLE_ZERO_INIT_WG_MEM(ENABLE_ZERO_INIT_WG_MEM),
+		.ENABLE_STORAGE_8BIT(ENABLE_STORAGE_8BIT),
+		.ENABLE_STORAGE_16BIT(ENABLE_STORAGE_16BIT),
+		.ENABLE_SHADER_INT8(ENABLE_SHADER_INT8),
+		.ENABLE_INT64_ATOMIC(ENABLE_INT64_ATOMIC),
+		.ENABLE_INT_DOT_PRODUCT(ENABLE_INT_DOT_PRODUCT),
+		.ENABLE_ASTC(HAS_ASTC_EFF),
+		.ENABLE_ASTC_HDR(HAS_ASTC_HDR_EFF),
+		.ENABLE_SAMPLER_MINMAX(ENABLE_SAMPLER_MINMAX),
+		.ENABLE_MIRROR_CLAMP_TO_EDGE(ENABLE_MIRROR_CLAMP_TO_EDGE),
+		.ENABLE_SAMPLER_YCBCR(HAS_YCBCR_EFF),
+		.ENABLE_INLINE_UNIFORM_BLOCK(ENABLE_INLINE_UNIFORM_BLOCK),
+		.ENABLE_MULTIVIEW(ENABLE_MULTIVIEW),
+		.ENABLE_PROTECTED_MEMORY(PMEM),
+		.ENABLE_VULKAN_MEMORY_MODEL(ENABLE_VULKAN_MEMORY_MODEL),
+		.ENABLE_DISP_PROTECTED(ENABLE_DISP_PROTECTED),
+`ifdef CFG_HAS_STG
+		.CP_HAS_L2((HAS_L2 != 0) ? 1 : (NSU > 0)),
+		.CP_L2_WAYS((HAS_L2 != 0) ? L2_WAYS : 4),
+		.CP_L2_SET_W((HAS_L2 != 0) ? L2_SET_W : 6),
+`elsif CFG_HAS_GPC
+		.CP_HAS_L2((HAS_L2 != 0) ? 1 : (NSU > 0)),
+		.CP_L2_WAYS((HAS_L2 != 0) ? L2_WAYS : 4),
+		.CP_L2_SET_W((HAS_L2 != 0) ? L2_SET_W : 6),
+`else
+		.CP_HAS_L2(HAS_L2),
+		.CP_L2_WAYS(L2_WAYS),
+		.CP_L2_SET_W(L2_SET_W),
+`endif
+		.TU_L1_CACHE_KB(TU_L1_CACHE_KB),
+		.NPORT(NPORT),
+		.MC_HIGH_MASK(port_mask(HIGH)),
+		.MC_SPLIT_MASK(FPC_PORT != 0 ? {{(NPORT-1){1'b0}}, 1'b1} << C_VF : {NPORT{1'b0}}),
+		.MC_ALT_CLIENT(NPORT),
+		.MC_QUIESCE_EXEMPT(port_mask({{(NCLIENT-1){1'b0}}, 1'b1} |
 			(HAS_DISP != 0 ? {{(NCLIENT-1){1'b0}}, 1'b1} << C_DC : {NCLIENT{1'b0}}))),
-		.ROOT_CLIENT(HAS_EXT ? C_EXT - FPC_PORT : -1),
-		.ROOT_KEEP(HAS_DISP != 0 ? 1 : 0),	/* flush and axi_idle leave the DC alone */
-		.ADDR_W(MC_ADDR_W),
-		.VRAM_AW(MC_ADDR_W),
+		.MC_ROOT_CLIENT(HAS_EXT ? C_EXT - FPC_PORT : -1),
+		.MC_ROOT_KEEP(HAS_DISP != 0 ? 1 : 0),
+		.MC_ADDR_W(MC_ADDR_W),
 		.LINE_BYTES(LINE_BYTES),
 		.LINE_SHIFT(LINE_SHIFT),
 		.DATA_W(DATA_W),
-		.OUTSTANDING_LOG2(2),
-		.LOCAL_BASE(P_LOCAL_BASE_64[MC_ADDR_W-1:0]),
-		.LOCAL_BYTES(P_LOCAL_BYTES_64[MC_ADDR_W-1:0]),
-		.UNIT_MASK(port_mask(MC_UNITS)),
-		.HAS_PROT(PROT),
-		.HAS_PMEM(PMEM),
-		.RMW_MASK(port_mask(RMW)),
+		.MC_HAS_L2(HAS_L2),
+		.MC_L2_WAYS(L2_WAYS),
+		.MC_L2_SET_W(L2_SET_W),
+		.MC_UNIT_MASK(port_mask(MC_UNITS)),
+		.MC_HAS_PMEM(PMEM),
+		.MC_RMW_MASK(port_mask(RMW)),
 		.PROT_PLB(PROT_PLB),
 		.PROT_PLB_W(PROT_PLB_W),
-		.PROT_GRANTS(PROT_GRANTS),
 		.PROT_GIDX_W(PROT_GIDX_W),
-		.HAS_L2(HAS_L2),
-		.L2_WAYS(L2_WAYS),
-		.L2_SET_W(L2_SET_W),
-		.USE_FLUSH_REP(1),
-		.HAS_MMU_WALK(HAS_HW_WALKER != 0 ? 1 : 0),
 		.USE_NOC_FABRIC(SU_NOC_ACTIVE ? 1 : 0),
 		.SU_BASE(C_SU - FPC_PORT),
 		.ATOM_IN_MC(USE_STC ? 1 : 0),
-		.ATOM_CLIENT(C_SU - FPC_PORT),	/* the STC's D$ port */
-		.HAS_BLT(HAS_BLT),
 		.AXE_SELF_MASK(port_mask(AXE_SELF)),
-		.RFW_PORT(FAB_RFW)
-	) mc (
+		.RFW_PORT(FAB_RFW),
+		.MMU_NCLIENTS(MMU_NCLIENTS),
+		.MMU_FC_W(MMU_FC_W),
+		.FAB_RT_W(LINE_BITS),
+		.FAB_RD_W(FAB_RFW),
+		.FAB_SA_W(LINE_BITS)
+	) cc (
 		.clk(clk),
 		.rst_n(rst_n),
-		.c_take(fab_c_take),
-		.c_take_chk(fab_c_take_chk),
-		.c_rsp_done(fab_c_rsp_done),
-		.t_req_valid(fab_r_req_valid),
-		.t_req_ready(fab_r_req_ready),
-		.t_req_data(fab_r_req_data),
-		.t_req_last(fab_r_req_last),
-		.t_rsp_valid(fab_r_rsp_valid),
-		.t_rsp_ready(fab_r_rsp_ready),
-		.t_rsp_data(fab_r_rsp_data),
-		.s_req_valid(fab_s_req_valid),
-		.s_req_ready(fab_s_req_ready),
-		.s_req_data(fab_s_req_data),
-		.s_req_last(fab_s_req_last),
-		.s_rsp_valid(fab_s_rsp_valid),
-		.s_rsp_data(fab_s_rsp_data),
-		.t_rsp_idle(fab_rsp_idle),
-		.quiesce(mc_quiesce),
-		.flush(mc_flush),
-		.flush_rep(mc_flush_rep),
-		.l2_flush(l2_flush),
-		.l2_flush_done(l2_flush_done),
-		.l2_idle_out(l2_idle),
+		.reg_wr(reg_wr),
+		.reg_waddr(reg_waddr),
+		.reg_wdata(reg_wdata),
+		.reg_wstrb(reg_wstrb),
+		.reg_rd(reg_rd),
+		.reg_raddr(reg_raddr),
+		.reg_rdata(cp_reg_rdata),
+		.irq(irq),
+		.mem_ready(mem_ready),
+		.core_rst_n(core_rst_n),
+		.sess_abort(sess_abort),
+		.win_en(win_en),
 		.aperture_base(aperture_base),
 		.aperture_limit(aperture_limit),
-		.axi_idle(mc_idle),
-		.mc_bus_stall(mc_bus_stall),
-		.fault(mc_fault),
-		.fault_client(mc_fault_port),
-		.fault_addr(mc_fault_addr),
-		.fault_write(mc_fault_write),
-		.fault_prot(mc_fault_prot),
-		.fault_slot(mc_fault_slot),
-		.fault_mem(mc_fault_mem),
-		.fault_tag(mc_fault_req_tag),
-		.chk_idle(mc_chk_idle),
-		.unit_idle(mc_unit_idle),
-		.dc_urgent(dc_urgent),
-		.dc_panic(dc_panic),
-		.dc_prot_allow(ENABLE_DISP_PROTECTED != 0 ? 1'b1 : 1'b0),
+		.mc_quiesce(mc_quiesce),
+		.mc_flush(mc_flush),
+		.mc_flush_rep(mc_flush_rep),
+		.rop_wait(cp_rop_wait),
+		.st_we(st_we),
+		.st_idx(st_idx),
+		.st_wdata(st_wdata),
+		.blt_kick(blt_kick),
+		.blt_busy_cp(blt_busy_cp),
+		.blt_error(blt_error),
+		.blt_error_kind(blt_error_kind),
+		.draw_kick(draw_kick),
+		.cs_kick(cs_kick),
+		.cs_mesh(cs_mesh),
+		.lc_kick(lc_kick),
+		.raw_kick(raw_kick),
+		.cp_inv(cp_inv),
+		.cp_busy_ext({1'b0, su_busy_cp, tu_busy_cp, rop_busy_cp, rx_busy_cp, vf_busy_cp, 1'b0, !effective_mc_unit_idle_r}),
+		.vsync(HAS_DISP != 0 ? dc_vsync[0] : x_vsync),
+		.x_fault({tu_dt_fault, su_fault}),
+		.x_fault_kind({4'd1, su_fault_kind[3:0]}),
+		.x_fault_addr(su_fault_addr),
+		.x_fault_addr1(tu_dt_fault_addr),
+		.su_fault_stage(su_fault_stage),
+		.x_fault_wr({1'b0, su_fault_wr}),
+		.occ_count(occ_count),
+		.occ_clear(cp_occ_clear),
+		.desc_bind_valid(cp_desc_bind_valid),
+		.desc_bind_cs(cp_desc_bind_cs),
+		.desc_bind_kind(cp_desc_bind_kind),
+		.desc_bind_set(cp_desc_bind_set),
+		.desc_bind_va(cp_desc_bind_va),
+		.desc_bind_size(cp_desc_bind_size),
+		.desc_inval(cp_desc_inval),
+		.dc_d_we(cp_dc_d_we),
+		.dc_d_idx(cp_dc_d_idx),
+		.dc_d_wdata(cp_dc_d_wdata),
+		.dc_d_wmask(cp_dc_d_wmask),
+		.dc_d_ridx(dc_d_ridx),
+		.dc_d_rdata(dc_d_rdata),
+		.dc_flip_valid(cp_dc_flip_valid),
+		.dc_flip_plane(cp_dc_flip_plane),
+		.dc_flip_base(cp_dc_flip_base),
+		.dc_taken(dc_taken),
+		.dc_taken_cancel(dc_taken_cancel),
+		.dc_pending(cp_seen_dc_pending),
+		.dc_idle(cp_seen_dc_idle),
+		.dc_frame_count(dc_frame_count),
+		.dc_err(dc_err),
+		.dc_ev(dc_ev_packed),
+		.dc_irq_display(dc_irq_display),
+		.diag_pipe_fsm(diag_pipe_fsm),
+		.cp_active_session(cp_active_session),
+		.active_mmu_session(active_mmu_session),
+		.mc_fault_client(mc_fault_client),
+		.mc_fault_sess_id(PROT ? (mc_fault_prot ? prot_fault_session_id : prot_unit_session_id) : 16'd0),
+		.prot_unit_session_id(prot_unit_session_id),
+		.prot_unit_tag(prot_unit_tag),
+		.prot_wdt_tag(prot_wdt_tag),
+		.prot_hcr_rdata(prot_hcr_rdata),
+		.prot_sb_rdata(prot_sb_rdata),
+		.hcr_we(hcr_we),
+		.hcr_widx(hcr_widx),
+		.hcr_wdata(hcr_wdata),
+		.hcr_wmask(hcr_wmask),
+		.hcr_ridx(hcr_ridx),
+		.sb_we(sb_we),
+		.sb_re(sb_re),
+		.sb_idx(sb_idx),
+		.sb_wdata(sb_wdata),
+		.v_tag(v_tag),
+		.v_slot(v_slot),
+		.u_fw(u_fw),
+		.u_side(u_side),
+		.u_req(u_req),
+		.u_tag(u_tag),
+		.u_ok(u_ok),
+		.u_active(u_active),
 		.disp_prot_chk_valid(disp_prot_chk_valid),
 		.disp_prot_chk_pa(disp_prot_chk_pa),
 		.disp_prot_chk_ready(disp_prot_chk_ready),
 		.disp_prot_chk_hit(disp_prot_chk_hit),
+		.fault_session_clear(cp_fault_session_clear),
+		.fault_session_tag(cp_fault_session_tag),
+		.f_chk(f_chk),
+		.f_slot(f_slot),
+		.cp_idle(cp_idle),
+		.prot_any_open(prot_any_open),
+		.drain_ok(drain_ok),
+		.scrub_busy(su_scrub_any),
+		.mmu_sw_inv(mmu_sw_inv),
+		.mmu_scrub(mmu_scrub),
+		.mmu_client_mc_map_o(),
+		.client_mc_map(mmu_client_mc_map),
+		.cp_req_valid(c_req_valid[0]),
+		.cp_req_ready(c_req_ready[0]),
+		.cp_req_write(c_req_write[0]),
+		.cp_req_line(c_req_line[0*LA_W +: LA_W]),
+		.cp_req_be(c_req_be[0*LINE_BYTES +: LINE_BYTES]),
+		.cp_req_wdata(c_req_wdata[0*LINE_BITS +: LINE_BITS]),
+		.cp_req_tag(c_req_tag[0*8 +: 8]),
+		.cp_req_chk(cp_req_chk),
+		.cp_req_slot(cp_req_slot),
+		.cp_req_nocache(cp_req_nocache),
+		.cp_req_prot(cp_req_prot),
+		.cp_rsp_valid(rsp_valid[0]),
+		.cp_rsp_write(rsp_write_v[0]),
+		.cp_rsp_tag(rsp_tag_v[0*8 +: 8]),
+		.cp_rsp_rdata(rsp_rdata_v[0*LINE_BITS +: LINE_BITS]),
+		.cp_rsp_error(rsp_error_v[0]),
+		.cpu_req_valid(c_req_valid[C_CPU]),
+		.cpu_req_ready(c_req_ready[C_CPU]),
+		.cpu_req_write(c_req_write[C_CPU]),
+		.cpu_req_line(c_req_line[C_CPU*LA_W +: LA_W]),
+		.cpu_req_be(c_req_be[C_CPU*LINE_BYTES +: LINE_BYTES]),
+		.cpu_req_wdata(c_req_wdata[C_CPU*LINE_BITS +: LINE_BITS]),
+		.cpu_req_tag(c_req_tag[C_CPU*8 +: 8]),
+		.cpu_req_chk(cpu_req_chk),
+		.cpu_req_tbl(cpu_req_tbl),
+		.cpu_req_slot(cpu_req_slot),
+		.cpu_req_nocache(cpu_req_nocache),
+		.cpu_req_prot(cpu_req_prot),
+		.cpu_req_virt(cpu_req_virt),
+		.cpu_req_session(cpu_req_session),
+		.cpu_rsp_valid(rsp_valid[C_CPU]),
+		.cpu_rsp_write(rsp_write_v[C_CPU]),
+		.cpu_rsp_tag(rsp_tag_v[C_CPU*8 +: 8]),
+		.cpu_rsp_rdata(rsp_rdata_v[C_CPU*LINE_BITS +: LINE_BITS]),
+		.cpu_rsp_error(rsp_error_v[C_CPU]),
+		.mmu_fab_req_valid(mmu_fab_req_valid),
+		.mmu_fab_req_ready((HAS_HW_WALKER != 0) ? c_req_ready[C_MMU] : 1'b0),
+		.mmu_fab_req_write(mmu_fab_req_write),
+		.mmu_fab_req_line(mmu_fab_req_line),
+		.mmu_fab_req_be(mmu_fab_req_be),
+		.mmu_fab_req_wdata(mmu_fab_req_wdata),
+		.mmu_fab_req_tag(mmu_fab_req_tag),
+		.mmu_fab_rsp_valid((HAS_HW_WALKER != 0) ? rsp_valid[C_MMU] : 1'b0),
+		.mmu_fab_rsp_write((HAS_HW_WALKER != 0) ? rsp_write_v[C_MMU] : 1'b0),
+		.mmu_fab_rsp_tag((HAS_HW_WALKER != 0) ? rsp_tag_v[C_MMU*8 +: 8] : 8'd0),
+		.mmu_fab_rsp_rdata((HAS_HW_WALKER != 0) ? rsp_rdata_v[C_MMU*LINE_BITS +: LINE_BITS] : {LINE_BITS{1'b0}}),
+		.mmu_fab_rsp_error((HAS_HW_WALKER != 0) ? rsp_error_v[C_MMU] : 1'b0),
+		.fab_c_take(fab_c_take),
+		.fab_c_take_chk(fab_c_take_chk),
+		.fab_c_rsp_done(fab_c_rsp_done),
+		.fab_r_req_valid(fab_r_req_valid),
+		.fab_r_req_ready(fab_r_req_ready),
+		.fab_r_req_data(fab_r_req_data),
+		.fab_r_req_last(fab_r_req_last),
+		.fab_r_rsp_valid(fab_r_rsp_valid),
+		.fab_r_rsp_ready(fab_r_rsp_ready),
+		.fab_r_rsp_data(fab_r_rsp_data),
+		.fab_s_req_valid(fab_s_req_valid),
+		.fab_s_req_ready(fab_s_req_ready),
+		.fab_s_req_data(fab_s_req_data),
+		.fab_s_req_last(fab_s_req_last),
+		.fab_s_rsp_valid(fab_s_rsp_valid),
+		.fab_s_rsp_data(fab_s_rsp_data),
+		.fab_rsp_idle(fab_rsp_idle),
+		.mc_idle(mc_idle),
+		.mc_chk_idle(mc_chk_idle),
+		.mc_unit_idle(mc_unit_idle),
+		.mc_fault(mc_fault),
+		.mc_fault_port(mc_fault_port),
+		.mc_fault_addr(mc_fault_addr),
+		.mc_fault_write(mc_fault_write),
+		.mc_fault_prot(mc_fault_prot),
+		.mc_fault_slot(mc_fault_slot),
+		.mc_fault_mem(mc_fault_mem),
+		.mc_fault_req_tag(mc_fault_req_tag),
+		.dc_urgent(dc_urgent),
+		.dc_panic(dc_panic),
 		.prot_tbase(prot_tbase),
 		.prot_inv_valid(prot_inv_valid),
 		.prot_inv_g(prot_inv_g),
 		.prot_inv_n(prot_inv_n),
-		.prot_inv_pending(mc_inv_pending),
+		.mc_inv_pending(mc_inv_pending),
 		.prot_gw_valid(prot_gw_valid),
 		.prot_gw_idx(prot_gw_idx),
 		.prot_gw_data(prot_gw_data),
-		.mmu_walk_req_valid(mmu_walk_req_valid),
-		.mmu_walk_req_ready(mmu_walk_req_ready),
-		.mmu_walk_req_addr(mmu_walk_req_addr),
-		.mmu_walk_rsp_valid(mmu_walk_rsp_valid),
-		.mmu_walk_rsp_data(mmu_walk_rsp_data),
-		.mmu_walk_rsp_error(mmu_walk_rsp_error),
+		.mc_fsm(mc_fsm),
+`ifdef CFG_HAS_STG
+		.stg_mc_inv_valid(stg_mc_inv_valid),
+		.stg_mc_inv_line(stg_mc_inv_line),
+`endif
+		.tlb_flush_valid_o(tlb_flush_valid),
 		.m_awid(m_awid),
 		.m_awaddr(mc_awaddr),
 		.m_awlen(m_awlen),
@@ -1873,8 +1913,7 @@ module atg_top #(
 		.m_rresp(m_rresp),
 		.m_rlast(m_rlast),
 		.m_rvalid(m_rvalid),
-		.m_rready(m_rready),
-		.fsm(mc_fsm)
+		.m_rready(m_rready)
 	);
 
 	/* atg_cpu is instantiated inside atg_cp. */
@@ -1904,6 +1943,8 @@ module atg_top #(
 			assign c_req_exec_type[pc*2 +: 2] = c_req_write[pc] ? 2'b01 : 2'b00;
 			assign c_req_nocache[pc] = cp_req_nocache;
 			assign c_req_prot[pc] = PMEM && cp_req_prot;
+			assign c_req_virt[pc] = 1'b0;
+			assign c_req_atom[pc] = 1'b0;
 			assign u_req_chk[pc] = 1'b0;
 			assign u_req_tbl[pc] = 1'b0;
 			assign u_req_slot[pc*6 +: 6] = 6'd0;
@@ -1911,10 +1952,25 @@ module atg_top #(
 			assign c_req_chk[pc] = PROT && cpu_req_chk;
 			assign c_req_tbl[pc] = (PROT || PMEM) && cpu_req_tbl;
 			assign c_req_slot[pc*6 +: 6] = PROT ? cpu_req_slot : 6'd0;
-			assign c_req_session[pc*4 +: 4] = 4'd0;
+			assign c_req_session[pc*4 +: 4] = cpu_req_session;
 			assign c_req_exec_type[pc*2 +: 2] = c_req_write[pc] ? 2'b01 : 2'b00;
 			assign c_req_nocache[pc] = cpu_req_nocache;
 			assign c_req_prot[pc] = PMEM && cpu_req_prot;
+			assign c_req_virt[pc] = cpu_req_virt;
+			assign c_req_atom[pc] = 1'b0;
+			assign u_req_chk[pc] = 1'b0;
+			assign u_req_tbl[pc] = 1'b0;
+			assign u_req_slot[pc*6 +: 6] = 6'd0;
+		end else if (HAS_HW_WALKER != 0 && pc == C_MMU) begin : g_mmu_port
+			assign c_req_chk[pc] = 1'b0;
+			assign c_req_tbl[pc] = 1'b0;
+			assign c_req_slot[pc*6 +: 6] = 6'd0;
+			assign c_req_session[pc*4 +: 4] = 4'd0;
+			assign c_req_exec_type[pc*2 +: 2] = 2'b00;
+			assign c_req_nocache[pc] = 1'b0;
+			assign c_req_prot[pc] = 1'b0;
+			assign c_req_virt[pc] = 1'b0;
+			assign c_req_atom[pc] = 1'b0;
 			assign u_req_chk[pc] = 1'b0;
 			assign u_req_tbl[pc] = 1'b0;
 			assign u_req_slot[pc*6 +: 6] = 6'd0;
@@ -1926,6 +1982,8 @@ module atg_top #(
 			assign c_req_exec_type[pc*2 +: 2] = 2'b00;
 			assign c_req_nocache[pc] = HAS_DISP != 0 ? 1'b1 : 1'b0;
 			assign c_req_prot[pc] = 1'b0;
+			assign c_req_virt[pc] = 1'b0;
+			assign c_req_atom[pc] = 1'b0;
 			assign u_req_chk[pc] = 1'b0;
 			assign u_req_tbl[pc] = 1'b0;
 			assign u_req_slot[pc*6 +: 6] = 6'd0;
@@ -2129,7 +2187,14 @@ module atg_top #(
 	wire [7:0] vl_ptbase;
 	wire [5:0] vl_reg;
 	wire [4:0] vl_lane;
+`ifdef CFG_HAS_STG
+	localparam SU_BEAT_W = SU_NPHYS * 32;
+	wire [SU_NPHYS-1:0] vl_lmask;
+	wire [SU_BEAT_W-1:0] vl_data;
+	wire [31:0] vl_mask;
+`else
 	wire [31:0] vl_data, vl_mask;
+`endif
 	/* RX ↔ SU 0. */
 	wire [7:0] pt_done;
 	wire pt_rd, pt_free;
@@ -2139,7 +2204,15 @@ module atg_top #(
 	wire fl_req, fl_gnt, fl_we, fl_pw_we, fl_go;
 	wire [5:0] fl_reg;
 	wire [4:0] fl_lane;
+`ifdef CFG_HAS_STG
+	wire [SU_NPHYS-1:0] fl_lmask;
+	wire [SU_BEAT_W-1:0] fl_data;
+	wire [3:0] fl_pw_wmask;
+	wire [127:0] fl_pw_data;
+	wire [31:0] fl_mask;
+`else
 	wire [31:0] fl_data, fl_pw_data, fl_mask;
+`endif
 	wire [11:0] fl_pw_addr;
 	wire [95:0] fl_info;
 	/* Mesh Stream: SU 0 → RX */
@@ -2395,6 +2468,7 @@ module atg_top #(
 		assign u_req_be[C_VF*LINE_BYTES +: LINE_BYTES] = fpc_v_req_be;
 		assign u_req_wdata[C_VF*LINE_BITS +: LINE_BITS] = fpc_v_req_wdata;
 		assign u_req_tag[C_VF*8 +: 8] = fpc_v_req_tag;
+		assign u_req_atom[C_VF] = 1'b0;
 		assign fpc_v_req_ready = u_req_ready[C_VF];
 		assign fpc_v_rsp_valid = u_rsp_valid[C_VF];
 		assign fpc_v_rsp_write = u_rsp_write[C_VF];
@@ -2418,6 +2492,7 @@ module atg_top #(
 		assign u_req_be[C_ROP*LINE_BYTES +: LINE_BYTES] = fpc_r_req_be;
 		assign u_req_wdata[C_ROP*LINE_BITS +: LINE_BITS] = fpc_r_req_wdata;
 		assign u_req_tag[C_ROP*8 +: 8] = fpc_r_req_tag;
+		assign u_req_atom[C_ROP] = 1'b0;
 		assign fpc_r_req_ready = u_req_ready[C_ROP];
 		assign fpc_r_rsp_valid = u_rsp_valid[C_ROP];
 		assign fpc_r_rsp_write = u_rsp_write[C_ROP];
@@ -2456,6 +2531,7 @@ module atg_top #(
 		wire unused_fpc_pt = &{1'b0, fpc_pt_exp_ready, fpc_vl_go_ptbase, fpc_pt_scrub_busy};
 	end
 
+`ifndef CFG_HAS_GPC
 	atg_fpc #(
 		.HAS_VF(HAS_VF), .HAS_RX(HAS_RX), .HAS_ROP(HAS_ROP), .HAS_SU(NSU > 0 ? 1 : 0),
 		.ADDR_W(UNIT_ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
@@ -2480,6 +2556,9 @@ module atg_top #(
 		.HAS_DS_CACHE(HAS_DS_CACHE),
 		.HAS_PT(FPC_HAS_PT), .LINK_FF(FPC_HAS_PT),
 		.NPHYS(SU_NPHYS),
+`ifdef CFG_HAS_STG
+		.BEAT_W(SU_BEAT_W),
+`endif
 		.GRP_W(SU_GRP_W),
 		.PT_ENTRIES(SU_PT_ENTRIES),
 		.VARY_WORDS(SU_VARY_WORDS)
@@ -2491,8 +2570,15 @@ module atg_top #(
 		.vf_busy(vf_busy), .rx_busy(rx_busy), .rop_busy(rop_busy),
 		.vf_fsm(vf_fsm), .rx_fsm(rx_fsm), .rop_fsm(rop_fsm),
 		.vl_req(vl_req), .vl_gnt(vl_gnt), .vl_ptbase(vl_ptbase), .vl_we(vl_we), .vl_reg(vl_reg),
+`ifdef CFG_HAS_STG
+		.vl_lmask(vl_lmask),
+`endif
 		.vl_lane(vl_lane), .vl_data(vl_data), .vl_go(vl_go), .vl_mask(vl_mask),
 		.fl_req(fl_req), .fl_gnt(fl_gnt), .fl_we(fl_we), .fl_reg(fl_reg), .fl_lane(fl_lane),
+`ifdef CFG_HAS_STG
+		.fl_lmask(fl_lmask),
+		.fl_pw_wmask(fl_pw_wmask),
+`endif
 		.fl_data(fl_data), .fl_pw_we(fl_pw_we), .fl_pw_addr(fl_pw_addr), .fl_pw_data(fl_pw_data),
 		.fl_go(fl_go), .fl_mask(fl_mask), .fl_info(fl_info),
 		.pt_rd(pt_rd), .pt_idx(pt_idx), .pt_word(pt_word), .pt_rdata(pt_rdata),
@@ -2515,6 +2601,65 @@ module atg_top #(
 		.pt_exp_end(fpc_pt_exp_end), .pt_exp_blk(fpc_pt_exp_blk), .pt_exp_grp(fpc_pt_exp_grp),
 		.pt_exp_word(fpc_pt_exp_word), .pt_exp_mask(fpc_pt_exp_mask), .pt_exp_data(fpc_pt_exp_data)
 	);
+`else
+	assign vf_fsm = 4'd0;
+	assign rx_fsm = 4'd0;
+	assign rop_fsm = 4'd0;
+	assign fpc_v_req_valid = 1'b0;
+	assign fpc_v_req_write = 1'b0;
+	assign fpc_v_req_line = {UNIT_LA_W{1'b0}};
+	assign fpc_v_req_be = {LINE_BYTES{1'b0}};
+	assign fpc_v_req_wdata = {LINE_BITS{1'b0}};
+	assign fpc_v_req_tag = 8'd0;
+	assign fpc_r_req_valid = 1'b0;
+	assign fpc_r_req_write = 1'b0;
+	assign fpc_r_req_line = {UNIT_LA_W{1'b0}};
+	assign fpc_r_req_be = {LINE_BYTES{1'b0}};
+	assign fpc_r_req_wdata = {LINE_BITS{1'b0}};
+	assign fpc_r_req_tag = 8'd0;
+	assign fpc_pt_scrub_busy = 1'b0;
+	assign vl_req = 1'b0;
+	assign vl_we = 1'b0;
+	assign vl_reg = 6'd0;
+	assign vl_lane = 5'd0;
+	assign vl_lmask = {SU_NPHYS{1'b0}};
+	assign vl_data = {SU_BEAT_W{1'b0}};
+	assign vl_go = 1'b0;
+	assign vl_mask = 32'd0;
+	assign fl_req = 1'b0;
+	assign fl_we = 1'b0;
+	assign fl_reg = 6'd0;
+	assign fl_lane = 5'd0;
+	assign fl_lmask = {SU_NPHYS{1'b0}};
+	assign fl_data = {SU_BEAT_W{1'b0}};
+	assign fl_pw_we = 1'b0;
+	assign fl_pw_addr = 12'd0;
+`ifdef CFG_HAS_STG
+	assign fl_pw_wmask = 4'd0;
+	assign fl_pw_data = 128'd0;
+`else
+	assign fl_pw_data = 32'd0;
+`endif
+	assign fl_go = 1'b0;
+	assign fl_mask = 32'd0;
+	assign fl_info = 96'd0;
+	assign pt_rd = 1'b0;
+	assign pt_idx = 8'd0;
+	assign pt_word = 7'd0;
+	assign pt_free = 1'b0;
+	assign pt_free_idx = 8'd0;
+	assign ex_ready = 1'b1;
+	assign rop_ex_next = 16'd0;
+	assign su_mesh_ready = 1'b1;
+	assign fpc_vl_go_ptbase = 8'd0;
+	assign fpc_pt_exp_ready = 1'b1;
+	if (NSU == 0) begin : g_no_gpc_su
+		assign vf_busy = 1'b0;
+		assign rx_busy = 1'b0;
+		assign rop_busy = 1'b0;
+		assign occ_count = 40'd0;
+	end
+`endif
 
 	if (!USE_STC && (HAS_TU != 0)) begin : g_tu
 		wire        tu_st_we_u;
@@ -2762,11 +2907,330 @@ module atg_top #(
 			assign u_req_be[C_TU*LINE_BYTES +: LINE_BYTES] = stc_t_req_be;
 			assign u_req_wdata[C_TU*LINE_BITS +: LINE_BITS] = stc_t_req_wdata;
 			assign u_req_tag[C_TU*8 +: 8] = stc_t_req_tag;
+			assign u_req_atom[C_TU] = 1'b0;
 		end else begin : g_stc_notu_amb
 			wire unused_stc_t = &{1'b0, stc_t_req_valid, stc_t_req_write, stc_t_req_line,
 				stc_t_req_be, stc_t_req_wdata, stc_t_req_tag};
 		end
 
+`ifdef CFG_HAS_STG
+		localparam integer STG_NSTC =
+`ifdef CFG_NSTC
+			`CFG_NSTC;
+`else
+			2;
+`endif
+		assign stc_vl_ptbase_u = 8'd0;
+		assign stc_pt_rdata_u  = 32'd0;
+		assign stc_pt_done_u   = 8'd0;
+		assign stc_t_req_valid = 1'b0;
+		assign stc_t_req_write = 1'b0;
+		assign stc_t_req_line  = {UNIT_LA_W{1'b0}};
+		assign stc_t_req_be    = {LINE_BYTES{1'b0}};
+		assign stc_t_req_wdata = {LINE_BITS{1'b0}};
+		assign stc_t_req_tag   = 8'd0;
+		assign su_fsm_v[3:0]   = 4'd0;
+		assign su_scrub_v[0]   = 1'b0;
+		assign tu_busy         = 1'b0;
+		assign tu_dt_fault     = 1'b0;
+		assign tu_dt_fault_addr = 64'd0;
+		assign su_mesh_valid   = 1'b0;
+		assign su_mesh_tri     = 702'd0;
+		assign su_mesh_last    = 1'b0;
+		assign su_mesh_id      = 16'd0;
+`ifdef CFG_HAS_GPC
+		localparam integer GPC_CTRL_W = 212;
+		localparam integer GPC_MSG_W  = 2792;
+		wire [GPC_NGPC-1:0] g_ctrl_valid;
+		wire [GPC_NGPC*GPC_CTRL_W-1:0] g_ctrl_msg;
+		wire [GPC_NGPC*8-1:0] g_ctrl_seq;
+		wire [GPC_NGPC-1:0] g_sts_valid, g_sts_vf_busy, g_sts_rx_busy, g_sts_rop_busy, g_sts_su_busy, g_sts_scrub_busy;
+		wire [GPC_NGPC*8-1:0] g_sts_chunk_rx, g_sts_chunk_done;
+		wire [GPC_NGPC*8-1:0] g_sts_seq;
+		wire [GPC_NGPC*40-1:0] g_sts_occ;
+		wire [GPC_NGPC-1:0] g_flt_valid, g_flt_wr;
+		wire [GPC_NGPC*3-1:0] g_flt_unit, g_flt_stage;
+		wire [GPC_NGPC*4-1:0] g_flt_kind;
+		wire [GPC_NGPC*32-1:0] g_flt_addr;
+		wire gpc_scrub_busy, gpc_cpt_stall;
+		wire gpc_flt_valid, gpc_flt_wr;
+		wire [2:0] gpc_flt_unit, gpc_flt_stage;
+		wire [3:0] gpc_flt_kind;
+		wire [31:0] gpc_flt_addr;
+
+		assign stc_vl_slot_u   = {SU_WARP_W{1'b0}};
+		assign stc_vl_avail_u  = 1'b0;
+		assign stc_fl_slot_u   = {SU_WARP_W{1'b0}};
+		assign stc_fl_avail_u  = 1'b0;
+		assign fpc_pt_exp_valid = 1'b0;
+		assign fpc_pt_exp_end   = 1'b0;
+		assign fpc_pt_exp_blk   = 3'd0;
+		assign fpc_pt_exp_grp   = {SU_GRP_W{1'b0}};
+		assign fpc_pt_exp_word  = 7'd0;
+		assign fpc_pt_exp_mask  = {SU_NPHYS{1'b0}};
+		assign fpc_pt_exp_data  = {DW{1'b0}};
+		assign su_ex_valid      = 1'b0;
+		assign su_ex_seq        = 16'd0;
+		assign su_ex_xy         = 32'd0;
+		assign su_ex_mask       = 4'd0;
+		assign su_ex_color      = 512'd0;
+		assign su_ex_color1     = 512'd0;
+		assign su_ex_has_src1   = 1'b0;
+		assign su_ex_depth      = 128'd0;
+		assign su_ex_last       = 1'b0;
+		assign su_ex_aux        = 167'd0;
+
+		atg_g_cpt #(.NGPC(GPC_NGPC), .CTRL_W(GPC_CTRL_W)) u_gcpt (
+			.clk(clk), .rst_n(core_rst_n),
+			.st_we(st_we), .st_idx(st_idx), .st_wdata(st_wdata),
+			.draw_kick(draw_kick), .raw_kick(raw_kick), .cs_kick(cs_kick),
+			.cs_mesh(cs_mesh), .lc_kick(lc_kick), .inv(inv), .scrub(prot_scrub),
+			.inval_l2(tlb_flush_valid || (|inv) || prot_scrub), .occ_clear(occ_clear),
+			.desc_bind_valid(cp_desc_bind_valid), .desc_bind_cs(cp_desc_bind_cs),
+			.desc_bind_kind({2'd0, cp_desc_bind_kind}), .desc_bind_set({1'b0, cp_desc_bind_set}),
+			.desc_bind_va(cp_desc_bind_va), .desc_bind_size(cp_desc_bind_size),
+			.desc_inval(tu_desc_inval), .sess_abort(sess_abort), .flush_hint(cp_rop_wait),
+			.vf_busy(vf_busy), .rx_busy(rx_busy), .rop_busy(rop_busy),
+			.su_busy(su_busy_v[0]), .scrub_busy(gpc_scrub_busy),
+			.occ_count(occ_count), .cpt_stall(gpc_cpt_stall),
+			.fault_valid(gpc_flt_valid), .fault_unit(gpc_flt_unit),
+			.fault_kind(gpc_flt_kind), .fault_addr(gpc_flt_addr),
+			.fault_stage(gpc_flt_stage), .fault_wr(gpc_flt_wr),
+			.g_ctrl_valid(g_ctrl_valid), .g_ctrl_msg(g_ctrl_msg), .g_ctrl_seq(g_ctrl_seq),
+			.g_sts_valid(g_sts_valid), .g_sts_seq(g_sts_seq),
+			.g_sts_vf_busy(g_sts_vf_busy), .g_sts_rx_busy(g_sts_rx_busy),
+			.g_sts_rop_busy(g_sts_rop_busy), .g_sts_su_busy(g_sts_su_busy),
+			.g_sts_chunk_rx(g_sts_chunk_rx),
+			.g_sts_chunk_done(g_sts_chunk_done),
+			.g_sts_scrub_busy(g_sts_scrub_busy), .g_sts_occ(g_sts_occ),
+			.g_flt_valid(g_flt_valid), .g_flt_unit(g_flt_unit), .g_flt_kind(g_flt_kind),
+			.g_flt_addr(g_flt_addr), .g_flt_stage(g_flt_stage), .g_flt_wr(g_flt_wr)
+		);
+
+		assign su_fault_v[0] = gpc_flt_valid;
+		assign su_fault_kind_v[7:0] = {4'd0, gpc_flt_kind};
+		assign su_fault_addr_v[63:0] = {32'd0, gpc_flt_addr};
+		assign su_fault_stage_v[3:0] = {1'b0, gpc_flt_stage};
+		assign su_fault_wr_v[0] = gpc_flt_wr;
+
+		wire [GPC_NGPC-1:0] pr_tx_valid, pr_tx_ready, pr_rx_valid, pr_lret_valid, pr_lret_ready, pr_tx_ret_valid;
+		wire [GPC_NGPC*GPC_NGPC-1:0] pr_tx_dst_mask;
+		wire [GPC_NGPC*GPC_MSG_W-1:0] pr_tx_msg, pr_rx_msg;
+		wire [GPC_NGPC*GPC_W-1:0] pr_rx_src, pr_lret_dst, pr_tx_ret_dst;
+
+		atg_primring #(.NGPC(GPC_NGPC), .GPC_W(GPC_W), .MSG_W(GPC_MSG_W)) u_primring (
+			.clk(clk), .rst_n(core_rst_n), .sess_abort(sess_abort),
+			.tx_valid(pr_tx_valid), .tx_ready(pr_tx_ready),
+			.tx_dst_mask(pr_tx_dst_mask), .tx_msg(pr_tx_msg),
+			.rx_valid(pr_rx_valid), .rx_src(pr_rx_src), .rx_msg(pr_rx_msg),
+			.lret_valid(pr_lret_valid), .lret_ready(pr_lret_ready), .lret_dst(pr_lret_dst),
+			.tx_ret_valid(pr_tx_ret_valid), .tx_ret_dst(pr_tx_ret_dst)
+		);
+
+		genvar gg;
+		for (gg = 0; gg < GPC_NGPC; gg = gg + 1) begin : g_gpc
+			localparam integer GM = C_SU + 3 * gg + 0;
+			localparam integer GV = C_SU + 3 * gg + 1;
+			localparam integer GR = C_SU + 3 * gg + 2;
+			atg_gpc #(
+				.NGPC(GPC_NGPC), .GPC_W(GPC_W), .GPC_ID(gg[GPC_W-1:0]), .MSG_W(GPC_MSG_W), .CTRL_W(GPC_CTRL_W),
+				.NSTC(STG_NSTC), .NPHYS(SU_NPHYS), .BEAT_W(SU_BEAT_W),
+				.NWARPS(SU_NWARPS), .WARP_W(SU_WARP_W), .GRP_W(SU_GRP_W),
+				.NREGS(SU_NREGS), .SB_ENTRIES(SU_SB_ENTRIES), .SBE_W(SU_SBE_W),
+				.FRAG_RESERVE(SU_FRAG_RESERVE), .PACKED(SU_PACKED),
+				.PK_SHARED(SU_PK_SHARED), .SUBGROUP(SU_SUBGROUP),
+				.MS4((HAS_RX != 0 && HAS_ROP != 0) ? MS4 : 0),
+				.HAS_MESH((HAS_VF != 0 && HAS_RX != 0 && HAS_ROP != 0) ? HAS_MESH : 0),
+				.LDS_BYTES(SU_LDS_BYTES), .PT_ENTRIES(SU_PT_ENTRIES), .VARY_WORDS(SU_VARY_WORDS),
+				.ADDR_W(UNIT_ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
+				.MRT_COUNT((HAS_VF != 0 && HAS_RX != 0 && HAS_ROP != 0) ? MRT_COUNT : 4'd0),
+				.DUAL_SOURCE((HAS_ROP != 0) ? ROP_DUAL_SOURCE : 0),
+				.HAS_VF(HAS_VF), .HAS_RX(HAS_RX), .HAS_ROP(HAS_ROP),
+				.HAS_TU(HAS_TU != 0 ? 1 : 0), .SKIP_EMPTY(SU_SKIP_EMPTY), .GHCI_MINOR(GHCI_MINOR),
+				.RX_ENABLE_MSAA(RX_ENABLE_MSAA), .RX_MSAA_SAMPLES(RX_MSAA_SAMPLES),
+				.RX_ENABLE_EARLY_Z(RX_ENABLE_EARLY_Z), .RX_COARSE_SCAN(RX_COARSE_SCAN),
+				.RX_ENABLE_CPOLY(RX_ENABLE_CPOLY), .RX_ENABLE_MULTIVIEWPORT(RX_ENABLE_MULTIVIEWPORT),
+				.MAX_VIEWPORTS(MAX_VIEWPORTS), .MAX_FB_LAYERS(MAX_FB_LAYERS),
+				.ROP_STENCIL(ROP_STENCIL), .ROP_ENABLE_DEPTH32F(ROP_ENABLE_DEPTH32F),
+				.ROP_ENABLE_DEPTH24_S8(ROP_ENABLE_DEPTH24_S8), .ROP_ENABLE_DEPTH16(ROP_ENABLE_DEPTH16),
+				.HAS_ROP_FBLEND(HAS_ROP_FBLEND), .HAS_ROP_PACK(HAS_ROP_PACK),
+				.HAS_FMT_RGB565(HAS_FMT_RGB565), .ENABLE_DEPTH_BOUNDS(ENABLE_DEPTH_BOUNDS),
+				.HAS_DS_CACHE(HAS_DS_CACHE),
+				.ENABLE_DISPATCH_BASE(ENABLE_DISPATCH_BASE), .ENABLE_MULTIVIEW(ENABLE_MULTIVIEW),
+				.ENABLE_NON_UNIFORM_TEX_IDX(ENABLE_NON_UNIFORM_TEX_IDX),
+				.ENABLE_ZERO_INIT_WG_MEM(ENABLE_ZERO_INIT_WG_MEM),
+				.ENABLE_STORAGE_8BIT(ENABLE_STORAGE_8BIT), .ENABLE_STORAGE_16BIT(ENABLE_STORAGE_16BIT),
+				.ENABLE_SHADER_INT8(ENABLE_SHADER_INT8), .ENABLE_INT64_ATOMIC(ENABLE_INT64_ATOMIC),
+				.ENABLE_INT_DOT_PRODUCT(ENABLE_INT_DOT_PRODUCT),
+				.ENABLE_VULKAN_MEMORY_MODEL(ENABLE_VULKAN_MEMORY_MODEL),
+				.TU_BILINEAR(TU_BILINEAR != 0), .HAS_FFILT(HAS_FFILT != 0),
+				.TU_ENABLE_ETC2(HAS_ETC != 0 && HAS_FFILT != 0),
+				.TU_ENABLE_ARRAY(HAS_TEX_ARRAY != 0), .TU_ENABLE_3D_CUBE(HAS_TEX_3D_CUBE != 0),
+				.TU_ENABLE_MIPMAP(HAS_TEX_MIPMAP != 0),
+				.TU_ENABLE_TRILINEAR((HAS_TEX_MIPMAP != 0) && (HAS_TEX_TRILINEAR != 0)),
+				.TU_ENABLE_BC(TU_ENABLE_BC != 0 && HAS_FFILT != 0),
+				.TU_ENABLE_BC6H(TU_ENABLE_BC6H != 0 && TU_ENABLE_BC != 0 && HAS_FFILT != 0),
+				.TU_ENABLE_BC7(TU_ENABLE_BC7 != 0 && TU_ENABLE_BC != 0 && HAS_FFILT != 0),
+				.TU_ENABLE_ANISO(TU_ENABLE_ANISO != 0),
+				.TU_ENABLE_SEAMLESS_CUBE(TU_ENABLE_SEAMLESS_CUBE != 0),
+				.TU_ENABLE_MSAA(RX_ENABLE_MSAA != 0),
+				.TU_NEAREST_ONLY(TU_NEAREST_ONLY != 0), .TU_ONE_TAP(TU_ONE_TAP != 0),
+				.ENABLE_TEXEL_BUFFER(ENABLE_TEXEL_BUFFER),
+				.TU_ENABLE_ASTC(HAS_ASTC_EFF), .TU_ENABLE_ASTC_HDR(HAS_ASTC_HDR_EFF),
+				.ENABLE_SAMPLER_MINMAX(ENABLE_SAMPLER_MINMAX),
+				.ENABLE_MIRROR_CLAMP_TO_EDGE(ENABLE_MIRROR_CLAMP_TO_EDGE),
+				.TU_ENABLE_SAMPLER_YCBCR(HAS_YCBCR_EFF),
+				.TU_ENABLE_DEPTH32F_S8((ROP_ENABLE_DEPTH32F_S8 != 0) && (ROP_ENABLE_DEPTH32F != 0) && (ROP_STENCIL != 0) && (HAS_ROP != 0)),
+				.TU_ENABLE_STENCIL8((ROP_ENABLE_STENCIL8 != 0) && (ROP_STENCIL != 0) && (HAS_ROP != 0))
+			) u_gpc (
+				.clk(clk), .rst_n(core_rst_n),
+				.ctrl_valid(g_ctrl_valid[gg]), .ctrl_msg(g_ctrl_msg[gg*GPC_CTRL_W +: GPC_CTRL_W]),
+				.ctrl_seq(g_ctrl_seq[gg*8 +: 8]),
+				.sts_valid(g_sts_valid[gg]), .sts_seq(g_sts_seq[gg*8 +: 8]),
+				.sts_vf_busy(g_sts_vf_busy[gg]), .sts_rx_busy(g_sts_rx_busy[gg]),
+				.sts_rop_busy(g_sts_rop_busy[gg]), .sts_su_busy(g_sts_su_busy[gg]),
+				.sts_chunk_rx(g_sts_chunk_rx[gg*8 +: 8]),
+				.sts_chunk_done(g_sts_chunk_done[gg*8 +: 8]),
+				.sts_scrub_busy(g_sts_scrub_busy[gg]), .sts_occ(g_sts_occ[gg*40 +: 40]),
+				.flt_valid(g_flt_valid[gg]), .flt_unit(g_flt_unit[gg*3 +: 3]),
+				.flt_kind(g_flt_kind[gg*4 +: 4]), .flt_addr(g_flt_addr[gg*32 +: 32]),
+				.flt_stage(g_flt_stage[gg*3 +: 3]), .flt_wr(g_flt_wr[gg]),
+				.pr_tx_valid(pr_tx_valid[gg]), .pr_tx_ready(pr_tx_ready[gg]),
+				.pr_tx_dst_mask(pr_tx_dst_mask[gg*GPC_NGPC +: GPC_NGPC]),
+				.pr_tx_msg(pr_tx_msg[gg*GPC_MSG_W +: GPC_MSG_W]),
+				.pr_rx_valid(pr_rx_valid[gg]), .pr_rx_src(pr_rx_src[gg*GPC_W +: GPC_W]),
+				.pr_rx_msg(pr_rx_msg[gg*GPC_MSG_W +: GPC_MSG_W]),
+				.pr_lret_valid(pr_lret_valid[gg]), .pr_lret_ready(pr_lret_ready[gg]),
+				.pr_lret_dst(pr_lret_dst[gg*GPC_W +: GPC_W]),
+				.pr_tx_ret_valid(pr_tx_ret_valid[gg]), .pr_tx_ret_dst(pr_tx_ret_dst[gg*GPC_W +: GPC_W]),
+				.v_req_valid(u_req_valid[GV]), .v_req_ready(u_req_ready[GV]), .v_req_write(u_req_write[GV]),
+				.v_req_line(u_req_line[GV*UNIT_LA_W +: UNIT_LA_W]), .v_req_be(u_req_be[GV*LINE_BYTES +: LINE_BYTES]),
+				.v_req_wdata(u_req_wdata[GV*LINE_BITS +: LINE_BITS]), .v_req_tag(u_req_tag[GV*8 +: 8]),
+				.v_rsp_valid(u_rsp_valid[GV]), .v_rsp_write(u_rsp_write[GV]), .v_rsp_tag(u_rsp_tag[GV*8 +: 8]),
+				.v_rsp_rdata(u_rsp_rdata[GV*LINE_BITS +: LINE_BITS]), .v_rsp_error(u_rsp_error[GV]),
+				.r_req_valid(u_req_valid[GR]), .r_req_ready(u_req_ready[GR]), .r_req_write(u_req_write[GR]),
+				.r_req_line(u_req_line[GR*UNIT_LA_W +: UNIT_LA_W]), .r_req_be(u_req_be[GR*LINE_BYTES +: LINE_BYTES]),
+				.r_req_wdata(u_req_wdata[GR*LINE_BITS +: LINE_BITS]), .r_req_tag(u_req_tag[GR*8 +: 8]),
+				.r_rsp_valid(u_rsp_valid[GR]), .r_rsp_write(u_rsp_write[GR]), .r_rsp_tag(u_rsp_tag[GR*8 +: 8]),
+				.r_rsp_rdata(u_rsp_rdata[GR*LINE_BITS +: LINE_BITS]), .r_rsp_error(u_rsp_error[GR]),
+				.m_req_valid(u_req_valid[GM]), .m_req_ready(u_req_ready[GM]), .m_req_write(u_req_write[GM]),
+				.m_req_line(u_req_line[GM*UNIT_LA_W +: UNIT_LA_W]), .m_req_be(u_req_be[GM*LINE_BYTES +: LINE_BYTES]),
+				.m_req_wdata(u_req_wdata[GM*LINE_BITS +: LINE_BITS]), .m_req_tag(u_req_tag[GM*8 +: 8]),
+				.m_req_atom(u_req_atom[GM]),
+				.m_rsp_valid(u_rsp_valid[GM]), .m_rsp_write(u_rsp_write[GM]), .m_rsp_tag(u_rsp_tag[GM*8 +: 8]),
+				.m_rsp_rdata(u_rsp_rdata[GM*LINE_BITS +: LINE_BITS]), .m_rsp_error(u_rsp_error[GM]),
+				.m_rsp_nocache(u_rsp_nocache[GM]),
+				.mc_inv_valid(stg_mc_inv_valid), .mc_inv_line(stg_mc_inv_line[UNIT_LA_W-1:0])
+			);
+			assign u_req_atom[GV] = 1'b0;
+			assign u_req_atom[GR] = 1'b0;
+		end
+`else
+		wire stg_abort_empty_u;
+		atg_stg #(
+			.NSTC(STG_NSTC),
+			.NPHYS(SU_NPHYS), .BEAT_W(SU_BEAT_W), .NWARPS(SU_NWARPS), .WARP_W(SU_WARP_W), .GRP_W(SU_GRP_W),
+			.NREGS(SU_NREGS), .SB_ENTRIES(SU_SB_ENTRIES), .SBE_W(SU_SBE_W),
+			.FRAG_RESERVE(SU_FRAG_RESERVE), .PACKED(SU_PACKED),
+			.PK_SHARED(SU_PK_SHARED), .SUBGROUP(SU_SUBGROUP),
+			.MS4((HAS_RX != 0 && HAS_ROP != 0) ? MS4 : 0),
+			.HAS_MESH((HAS_VF != 0 && HAS_RX != 0 && HAS_ROP != 0) ? HAS_MESH : 0),
+			.LDS_BYTES(SU_LDS_BYTES), .PT_ENTRIES(SU_PT_ENTRIES), .VARY_WORDS(SU_VARY_WORDS),
+			.ADDR_W(UNIT_ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
+			.MRT_COUNT((HAS_VF != 0 && HAS_RX != 0 && HAS_ROP != 0) ? MRT_COUNT : 4'd0),
+			.DUAL_SOURCE((HAS_ROP != 0) ? ROP_DUAL_SOURCE : 0),
+			.HAS_GFX(SU_HAS_GFX ? 1 : 0), .HAS_TU(HAS_TU != 0 ? 1 : 0),
+			.SKIP_EMPTY(SU_SKIP_EMPTY), .GHCI_MINOR(GHCI_MINOR),
+			.ENABLE_DISPATCH_BASE(ENABLE_DISPATCH_BASE),
+			.ENABLE_MULTIVIEW(ENABLE_MULTIVIEW),
+			.ENABLE_NON_UNIFORM_TEX_IDX(ENABLE_NON_UNIFORM_TEX_IDX),
+			.ENABLE_ZERO_INIT_WG_MEM(ENABLE_ZERO_INIT_WG_MEM),
+			.ENABLE_STORAGE_8BIT(ENABLE_STORAGE_8BIT),
+			.ENABLE_STORAGE_16BIT(ENABLE_STORAGE_16BIT),
+			.ENABLE_SHADER_INT8(ENABLE_SHADER_INT8),
+			.ENABLE_INT64_ATOMIC(ENABLE_INT64_ATOMIC),
+			.ENABLE_INT_DOT_PRODUCT(ENABLE_INT_DOT_PRODUCT),
+			.ENABLE_VULKAN_MEMORY_MODEL(ENABLE_VULKAN_MEMORY_MODEL),
+			.TU_BILINEAR(TU_BILINEAR != 0),
+			.HAS_FFILT(HAS_FFILT != 0),
+			.TU_ENABLE_ETC2(HAS_ETC != 0 && HAS_FFILT != 0),
+			.TU_ENABLE_ARRAY(HAS_TEX_ARRAY != 0),
+			.TU_ENABLE_3D_CUBE(HAS_TEX_3D_CUBE != 0),
+			.TU_ENABLE_MIPMAP(HAS_TEX_MIPMAP != 0),
+			.TU_ENABLE_TRILINEAR((HAS_TEX_MIPMAP != 0) && (HAS_TEX_TRILINEAR != 0)),
+			.TU_ENABLE_BC(TU_ENABLE_BC != 0 && HAS_FFILT != 0),
+			.TU_ENABLE_BC6H(TU_ENABLE_BC6H != 0 && TU_ENABLE_BC != 0 && HAS_FFILT != 0),
+			.TU_ENABLE_BC7(TU_ENABLE_BC7 != 0 && TU_ENABLE_BC != 0 && HAS_FFILT != 0),
+			.TU_ENABLE_ANISO(TU_ENABLE_ANISO != 0),
+			.TU_ENABLE_SEAMLESS_CUBE(TU_ENABLE_SEAMLESS_CUBE != 0),
+			.TU_ENABLE_MSAA(RX_ENABLE_MSAA != 0),
+			.TU_NEAREST_ONLY(TU_NEAREST_ONLY != 0),
+			.TU_ONE_TAP(TU_ONE_TAP != 0),
+			.ENABLE_TEXEL_BUFFER(ENABLE_TEXEL_BUFFER),
+			.TU_ENABLE_ASTC(HAS_ASTC_EFF),
+			.TU_ENABLE_ASTC_HDR(HAS_ASTC_HDR_EFF),
+			.ENABLE_SAMPLER_MINMAX(ENABLE_SAMPLER_MINMAX),
+			.ENABLE_MIRROR_CLAMP_TO_EDGE(ENABLE_MIRROR_CLAMP_TO_EDGE),
+			.TU_ENABLE_SAMPLER_YCBCR(HAS_YCBCR_EFF),
+			.TU_ENABLE_DEPTH32F_S8((ROP_ENABLE_DEPTH32F_S8 != 0) && (ROP_ENABLE_DEPTH32F != 0) && (ROP_STENCIL != 0) && (HAS_ROP != 0)),
+			.TU_ENABLE_STENCIL8((ROP_ENABLE_STENCIL8 != 0) && (ROP_STENCIL != 0) && (HAS_ROP != 0)),
+			.STC_TU_PIPE(0)
+		) u_stg (
+			.clk(clk), .rst_n(core_rst_n), .sess_abort(sess_abort),
+			.st_we(st_we), .st_idx(st_idx), .st_wdata(st_wdata),
+			.cs_kick(cs_kick), .cs_mesh(cs_mesh), .lc_kick(lc_kick),
+			.chunk_gx(16'd0), .chunk_gy(16'd0), .chunk_gz(16'd0), .chunk_cnt(16'd0),
+			.dist_cs_act(),
+			.inv(inv), .scrub(prot_scrub),
+			.inval_l2(tlb_flush_valid || (|inv) || prot_scrub),
+			.desc_bind_valid(cp_desc_bind_valid), .desc_bind_cs(cp_desc_bind_cs),
+			.desc_bind_kind(cp_desc_bind_kind), .desc_bind_set(cp_desc_bind_set),
+			.desc_bind_va(cp_desc_bind_va), .desc_bind_size(cp_desc_bind_size),
+			.desc_inval(tu_desc_inval),
+			.vl_req(vl_req), .vl_gnt(vl_gnt), .vl_slot(stc_vl_slot_u),
+			.vl_ptbase(), .vl_avail(stc_vl_avail_u),
+			.vl_we(vl_we), .vl_reg(vl_reg), .vl_lane(vl_lane),
+`ifdef CFG_HAS_STG
+			.vl_lmask(vl_lmask),
+`endif
+			.vl_data(vl_data),
+			.vl_go(vl_go), .vl_mask(vl_mask), .vl_go_ptbase(fpc_vl_go_ptbase),
+			.fl_req(fl_req), .fl_gnt(fl_gnt), .fl_slot(stc_fl_slot_u),
+			.fl_avail(stc_fl_avail_u),
+			.fl_we(fl_we), .fl_reg(fl_reg), .fl_lane(fl_lane),
+`ifdef CFG_HAS_STG
+			.fl_lmask(fl_lmask),
+			.fl_pw_wmask(fl_pw_wmask),
+`endif
+			.fl_data(fl_data),
+			.fl_pw_we(fl_pw_we), .fl_pw_addr(fl_pw_addr), .fl_pw_data(fl_pw_data),
+			.fl_go(fl_go), .fl_mask(fl_mask), .fl_info(fl_info),
+			.pt_exp_valid(fpc_pt_exp_valid), .pt_exp_ready(FPC_HAS_PT != 0 ? fpc_pt_exp_ready : 1'b1),
+			.pt_exp_end(fpc_pt_exp_end), .pt_exp_blk(fpc_pt_exp_blk),
+			.pt_exp_grp(fpc_pt_exp_grp), .pt_exp_word(fpc_pt_exp_word),
+			.pt_exp_mask(fpc_pt_exp_mask), .pt_exp_data(fpc_pt_exp_data),
+			.ex_valid(su_ex_valid), .ex_ready(su_ex_ready),
+			.ex_seq(su_ex_seq), .ex_xy(su_ex_xy),
+			.ex_mask(su_ex_mask), .ex_color(su_ex_color), .ex_color1(su_ex_color1),
+			.ex_has_src1(su_ex_has_src1), .ex_depth(su_ex_depth),
+			.ex_last(su_ex_last), .ex_next(ex_next), .ex_aux(su_ex_aux),
+			.m_req_valid(u_req_valid[C_SU]), .m_req_ready(u_req_ready[C_SU]),
+			.m_req_write(u_req_write[C_SU]), .m_req_line(u_req_line[C_SU*UNIT_LA_W +: UNIT_LA_W]),
+			.m_req_be(u_req_be[C_SU*LINE_BYTES +: LINE_BYTES]),
+			.m_req_wdata(u_req_wdata[C_SU*LINE_BITS +: LINE_BITS]),
+			.m_req_tag(u_req_tag[C_SU*8 +: 8]),
+			.m_req_atom(u_req_atom[C_SU]),
+			.m_rsp_valid(u_rsp_valid[C_SU]), .m_rsp_write(u_rsp_write[C_SU]), .m_rsp_tag(u_rsp_tag[C_SU*8 +: 8]),
+			.m_rsp_rdata(u_rsp_rdata[C_SU*LINE_BITS +: LINE_BITS]), .m_rsp_error(u_rsp_error[C_SU]),
+			.m_rsp_nocache(u_rsp_nocache[C_SU]),
+			.mc_inv_valid(stg_mc_inv_valid), .mc_inv_line(stg_mc_inv_line[UNIT_LA_W-1:0]),
+			.stg_busy(su_busy_v[0]), .stg_abort_empty(stg_abort_empty_u),
+			.stg_fault(su_fault_v[0]), .stg_fault_kind(su_fault_kind_v[7:0]),
+			.stg_fault_addr(su_fault_addr_v[63:0]), .stg_fault_stage(su_fault_stage_v[3:0]),
+			.stg_fault_wr(su_fault_wr_v[0])
+		);
+`endif
+`else
 		atg_stc #(
 			.NPHYS(SU_NPHYS), .NWARPS(SU_NWARPS), .WARP_W(SU_WARP_W), .GRP_W(SU_GRP_W),
 			.NREGS(SU_NREGS), .SB_ENTRIES(SU_SB_ENTRIES), .SBE_W(SU_SBE_W), .NSU(NSU),
@@ -2825,11 +3289,20 @@ module atg_top #(
 			.desc_inval(tu_desc_inval),
 			.vl_req(vl_req), .vl_gnt(vl_gnt), .vl_slot(stc_vl_slot_u),
 			.vl_ptbase(stc_vl_ptbase_u), .vl_avail(stc_vl_avail_u),
-			.vl_we(vl_we), .vl_reg(vl_reg), .vl_lane(vl_lane), .vl_data(vl_data),
+			.vl_we(vl_we), .vl_reg(vl_reg), .vl_lane(vl_lane),
+`ifdef CFG_HAS_STG
+			.vl_lmask(vl_lmask),
+`endif
+			.vl_data(vl_data),
 			.vl_go(vl_go), .vl_mask(vl_mask), .vl_go_ptbase(fpc_vl_go_ptbase),
 			.fl_req(fl_req), .fl_gnt(fl_gnt), .fl_slot(stc_fl_slot_u),
 			.fl_avail(stc_fl_avail_u),
-			.fl_we(fl_we), .fl_reg(fl_reg), .fl_lane(fl_lane), .fl_data(fl_data),
+			.fl_we(fl_we), .fl_reg(fl_reg), .fl_lane(fl_lane),
+`ifdef CFG_HAS_STG
+			.fl_lmask(fl_lmask),
+			.fl_pw_wmask(fl_pw_wmask),
+`endif
+			.fl_data(fl_data),
 			.fl_pw_we(fl_pw_we), .fl_pw_addr(fl_pw_addr), .fl_pw_data(fl_pw_data),
 			.fl_go(fl_go), .fl_mask(fl_mask), .fl_info(fl_info),
 			.pt_rd(pt_rd), .pt_idx(pt_idx), .pt_word(pt_word), .pt_rdata(stc_pt_rdata_u),
@@ -2850,6 +3323,7 @@ module atg_top #(
 			.d_req_be(u_req_be[C_SU*LINE_BYTES +: LINE_BYTES]),
 			.d_req_wdata(u_req_wdata[C_SU*LINE_BITS +: LINE_BITS]),
 			.d_req_tag(u_req_tag[C_SU*8 +: 8]),
+			.d_req_atom(u_req_atom[C_SU]),
 			.d_rsp_valid(u_rsp_valid[C_SU]), .d_rsp_write(u_rsp_write[C_SU]), .d_rsp_tag(u_rsp_tag[C_SU*8 +: 8]),
 			.d_rsp_rdata(u_rsp_rdata[C_SU*LINE_BITS +: LINE_BITS]), .d_rsp_error(u_rsp_error[C_SU]),
 			.d_rsp_nocache(u_rsp_nocache[C_SU]),
@@ -2880,6 +3354,7 @@ module atg_top #(
 			.su_fault_wr(su_fault_wr_v[0]),
 			.tu_busy(tu_busy), .tu_dt_fault(tu_dt_fault), .tu_dt_fault_addr(tu_dt_fault_addr)
 		);
+`endif
 
 		/* The STC sends its atomics on its D$ port: none for the MC's atomic unit. */
 		assign su_at_valid = 1'b0;
@@ -2977,6 +3452,9 @@ module atg_top #(
 		);
 
 		atg_su #(
+`ifdef CFG_HAS_STG
+			.BEAT_W(32),
+`endif
 			.NPHYS(SU_NPHYS), .NWARPS(SU_NWARPS), .WARP_W(SU_WARP_W), .GRP_W(SU_GRP_W),
 			.NREGS(SU_NREGS), .SB_ENTRIES(SU_SB_ENTRIES), .SBE_W(SU_SBE_W), .NSU(NSU),
 			.SU_INDEX(k), .FRAG_RESERVE(SU_FRAG_RESERVE), .PACKED(SU_PACKED),
@@ -3004,13 +3482,22 @@ module atg_top #(
 			.vl_req(su_vl_req_v[k]), .vl_gnt(s_vl_gnt), .vl_slot(s_vl_slot),
 			.vl_ptbase(s_vl_ptbase), .vl_avail(s_vl_avail),
 			.vl_we(su_vl_we_v[k]), .vl_reg(su_vl_reg_v[k*6 +: 6]),
+`ifdef CFG_HAS_STG
+			.vl_lmask({SU_NPHYS{1'b0}}),
+`endif
 			.vl_lane(su_vl_lane_v[k*5 +: 5]), .vl_data(su_vl_data_v[k*32 +: 32]),
 			.vl_go(su_vl_go_v[k]), .vl_mask(su_vl_mask_v[k*32 +: 32]),
 			.vl_go_ptbase(su_vl_go_ptbase_v[k*8 +: 8]),
 			.fl_req(su_fl_req_v[k]), .fl_gnt(s_fl_gnt), .fl_slot(s_fl_slot),
 			.fl_avail(s_fl_avail),
 			.fl_we(su_fl_we_v[k]), .fl_reg(su_fl_reg_v[k*6 +: 6]),
+`ifdef CFG_HAS_STG
+			.fl_lmask({SU_NPHYS{1'b0}}),
+`endif
 			.fl_lane(su_fl_lane_v[k*5 +: 5]), .fl_data(su_fl_data_v[k*32 +: 32]),
+`ifdef CFG_HAS_STG
+			.fl_pw_wmask(4'd0),
+`endif
 			.fl_pw_we(su_fl_pw_we_v[k]), .fl_pw_addr(su_fl_pw_addr_v[k*12 +: 12]),
 			.fl_pw_data(su_fl_pw_data_v[k*32 +: 32]),
 			.fl_go(su_fl_go_v[k]), .fl_mask(su_fl_mask_v[k*32 +: 32]),
@@ -3061,6 +3548,9 @@ module atg_top #(
 			.fault_addr(su_fault_addr_v[k*64 +: 64]),
 			.fault_stage(su_fault_stage_v[k*4 +: 4]),
 			.fault_wr(su_fault_wr_v[k]),
+`ifdef CFG_HAS_STG
+			.warp_ret_valid(), .warp_ret_slot(), .wg_valid(1'b0), .wg_mesh(1'b0), .wg_id(48'd0), .wg_slot_mask({SU_NWARPS{1'b0}}), .wg_done(),
+`endif
 			.fsm(su_fsm_v[k*4 +: 4])
 		);
 
@@ -3232,7 +3722,7 @@ module atg_top #(
 				.pt_exp_end(sp_pt_exp_end), .pt_exp_blk(sp_pt_exp_blk),
 				.pt_exp_grp(sp_pt_exp_grp), .pt_exp_word(sp_pt_exp_word),
 				.pt_exp_mask(sp_pt_exp_mask), .pt_exp_data(sp_pt_exp_wdata),
-				.pt_rd(pt_rd), .pt_idx(pt_idx), .pt_word(pt_word), .pt_rdata(pt_rdata),
+				.pt_rd(pt_rd), .pt_idx(pt_idx), .pt_word(pt_word), .pt_rdata(pt_rdata), .pt_rdata_w(),
 				.pt_free(pt_free), .pt_free_idx(pt_free_idx),
 				.pt_ok(spine_pt_ok), .pt_take(dist_vl_gnt), .pt_warp({SU_WARP_W{1'b0}}),
 				.pt_base(spine_pt_base), .vl_go(vl_go), .vl_mask(vl_mask), .pt_done(pt_done),
@@ -3721,7 +4211,7 @@ module atg_top #(
 				.pt_exp_end(sp_pt_exp_end), .pt_exp_blk(sp_pt_exp_blk),
 				.pt_exp_grp(sp_pt_exp_grp), .pt_exp_word(sp_pt_exp_word),
 				.pt_exp_mask(sp_pt_exp_mask), .pt_exp_data(sp_pt_exp_wdata),
-				.pt_rd(pt_rd), .pt_idx(pt_idx), .pt_word(pt_word), .pt_rdata(pt_rdata),
+				.pt_rd(pt_rd), .pt_idx(pt_idx), .pt_word(pt_word), .pt_rdata(pt_rdata), .pt_rdata_w(),
 				.pt_free(pt_free), .pt_free_idx(pt_free_idx),
 				.pt_ok(spine_pt_ok), .pt_take(fab_vl_gnt), .pt_warp({SU_WARP_W{1'b0}}),
 				.pt_base(spine_pt_base), .vl_go(vl_go), .vl_mask(vl_mask), .pt_done(pt_done),
@@ -3999,23 +4489,8 @@ module atg_top #(
 	end
 	endgenerate
 
-	/* Hardware MMU + per-unit atg_mmu_bridge (HAS_HW_WALKER=1) or flat bypass */
+	/* Hardware MMU node on atg_top_fabric (HAS_HW_WALKER=1) or flat bypass */
 	assign active_mmu_session = (PROT && prot_unit != 6'd0) ? prot_unit_tag[3:0] : cp_active_session;
-	wire [MMU_NCLIENTS-1:0] mmu_req_valid;
-	wire [MMU_NCLIENTS*4-1:0] mmu_req_session;
-	wire [MMU_NCLIENTS*VA_BITS-1:0] mmu_req_va;
-	wire [MMU_NCLIENTS*2-1:0] mmu_req_type;
-	wire [MMU_NCLIENTS-1:0] mmu_ack;
-	wire [MMU_NCLIENTS*PA_BITS-1:0] mmu_pa;
-	wire [MMU_NCLIENTS*7-1:0] mmu_flags;
-	wire [MMU_NCLIENTS-1:0] mmu_fault;
-	wire [MMU_NCLIENTS*8-1:0] mmu_brg_inflight;
-	wire [MMU_NCLIENTS-1:0] mmu_brg_busy;
-	wire [MMU_NCLIENTS-1:0] mmu_perm_fv;
-	wire [MMU_NCLIENTS*4-1:0] mmu_perm_fs;
-	wire [MMU_NCLIENTS*VA_BITS-1:0] mmu_perm_fa;
-	wire [MMU_NCLIENTS-1:0] mmu_perm_fw;
-	wire [MMU_NCLIENTS*8-1:0] mmu_client_mc_map;
 
 	genvar gi;
 	generate
@@ -4033,107 +4508,36 @@ module atg_top #(
 		                        (HAS_ATOM != 0 && gi == C_ATOM) ? MMU_ATOM :
 		                        (gi >= C_SU) ? (MMU_SU + (gi - C_SU)) : 0;
 		localparam GI_EXEC = (gi >= C_SU) && !SU_NOC_ACTIVE && (((gi - C_SU) & 1) != 0);
-		localparam GI_IS_ATOM = (HAS_ATOM != 0 && gi == C_ATOM) ? 1 : 0;
 
 		if ((gi < C_SU) || !SU_NOC_ACTIVE) begin : g_exec_static
 			assign u_req_exec[gi] = GI_EXEC ? 1'b1 : 1'b0;
 		end
 
 		if (IS_UNIT_CLIENT) begin : g_u
-			if (HAS_HW_WALKER != 0) begin : g_brg
-				wire [7:0] brg_if_cnt;
-				assign mmu_brg_inflight[GI_MMU_IDX*8 +: 8] = brg_if_cnt;
-				assign mmu_brg_busy[GI_MMU_IDX] = (|brg_if_cnt) || u_req_valid[gi];
-				assign mmu_client_mc_map[GI_MMU_IDX*8 +: 8] = gi[7:0];
-				atg_mmu_bridge #(
-					.UNIT_ADDR_W(UNIT_ADDR_W),
-					.MC_ADDR_W(MC_ADDR_W),
-					.VA_BITS(VA_BITS),
-					.PA_BITS(PA_BITS),
-					.LINE_BYTES(LINE_BYTES),
-					.LINE_SHIFT(LINE_SHIFT),
-					.CHECK_PERM(1),
-					.HAS_PMEM(PMEM),
-					.IS_ATOM(GI_IS_ATOM)
-				) u_brg (
-					.clk(clk),
-					.rst_n(core_rst_n),
-					.u_req_valid(u_req_valid[gi]),
-					.u_req_ready(u_req_ready[gi]),
-					.u_req_write(u_req_write[gi]),
-					.u_req_exec(u_req_exec[gi]),
-					.u_req_line(u_req_line[gi*UNIT_LA_W +: UNIT_LA_W]),
-					.u_req_be(u_req_be[gi*LINE_BYTES +: LINE_BYTES]),
-					.u_req_wdata(u_req_wdata[gi*LINE_BITS +: LINE_BITS]),
-					.u_req_tag(u_req_tag[gi*8 +: 8]),
-					.u_req_session(active_mmu_session),
-					.u_req_chk(u_req_chk[gi]),
-					.u_req_tbl(u_req_tbl[gi]),
-					.u_req_slot(u_req_slot[gi*6 +: 6]),
-					.u_rsp_valid(u_rsp_valid[gi]),
-					.u_rsp_write(u_rsp_write[gi]),
-					.u_rsp_tag(u_rsp_tag[gi*8 +: 8]),
-					.u_rsp_rdata(u_rsp_rdata[gi*LINE_BITS +: LINE_BITS]),
-					.u_rsp_error(u_rsp_error[gi]),
-					.u_rsp_nocache(u_rsp_nocache[gi]),
-					.mmu_req_valid(mmu_req_valid[GI_MMU_IDX]),
-					.mmu_req_session(mmu_req_session[GI_MMU_IDX*4 +: 4]),
-					.mmu_req_va(mmu_req_va[GI_MMU_IDX*VA_BITS +: VA_BITS]),
-					.mmu_req_type(mmu_req_type[GI_MMU_IDX*2 +: 2]),
-					.mmu_ack(mmu_ack[GI_MMU_IDX]),
-					.mmu_pa(mmu_pa[GI_MMU_IDX*PA_BITS +: PA_BITS]),
-					.mmu_flags(mmu_flags[GI_MMU_IDX*7 +: 7]),
-					.mmu_fault(mmu_fault[GI_MMU_IDX]),
-					.sess_protected(mmu_sess_protected),
-					.m_req_valid(c_req_valid[gi]),
-					.m_req_ready(c_req_ready[gi]),
-					.m_req_write(c_req_write[gi]),
-					.m_req_line(c_req_line[gi*LA_W +: LA_W]),
-					.m_req_be(c_req_be[gi*LINE_BYTES +: LINE_BYTES]),
-					.m_req_wdata(c_req_wdata[gi*LINE_BITS +: LINE_BITS]),
-					.m_req_tag(c_req_tag[gi*8 +: 8]),
-					.m_req_chk(c_req_chk[gi]),
-					.m_req_tbl(c_req_tbl[gi]),
-					.m_req_slot(c_req_slot[gi*6 +: 6]),
-					.m_req_session(c_req_session[gi*4 +: 4]),
-					.m_req_exec_type(c_req_exec_type[gi*2 +: 2]),
-					.m_req_nocache(c_req_nocache[gi]),
-					.m_req_prot(c_req_prot[gi]),
-					.m_rsp_valid(rsp_valid[gi]),
-					.m_rsp_write(rsp_write_v[gi]),
-					.m_rsp_tag(rsp_tag_v[gi*8 +: 8]),
-					.m_rsp_rdata(rsp_rdata_v[gi*LINE_BITS +: LINE_BITS]),
-					.m_rsp_error(rsp_error_v[gi]),
-					.m_rsp_nocache(rsp_nocache[gi]),
-					.perm_fault_valid(mmu_perm_fv[GI_MMU_IDX]),
-					.perm_fault_session(mmu_perm_fs[GI_MMU_IDX*4 +: 4]),
-					.perm_fault_addr(mmu_perm_fa[GI_MMU_IDX*VA_BITS +: VA_BITS]),
-					.perm_fault_write(mmu_perm_fw[GI_MMU_IDX]),
-					.inflight_cnt(brg_if_cnt)
-				);
-			end else begin : g_bypass
-				wire [63:0] u_line64 = {{(64-UNIT_LA_W){1'b0}}, u_req_line[gi*UNIT_LA_W +: UNIT_LA_W]};
-				assign c_req_valid[gi] = u_req_valid[gi];
-				assign u_req_ready[gi] = c_req_ready[gi];
-				assign c_req_write[gi] = u_req_write[gi];
-				assign c_req_line[gi*LA_W +: LA_W] = u_line64[LA_W-1:0];
-				assign c_req_be[gi*LINE_BYTES +: LINE_BYTES] = u_req_be[gi*LINE_BYTES +: LINE_BYTES];
-				assign c_req_wdata[gi*LINE_BITS +: LINE_BITS] = u_req_wdata[gi*LINE_BITS +: LINE_BITS];
-				assign c_req_tag[gi*8 +: 8] = u_req_tag[gi*8 +: 8];
-				assign c_req_chk[gi] = u_req_chk[gi];
-				assign c_req_tbl[gi] = u_req_tbl[gi];
-				assign c_req_slot[gi*6 +: 6] = u_req_slot[gi*6 +: 6];
-				assign c_req_session[gi*4 +: 4] = active_mmu_session;
-				assign c_req_exec_type[gi*2 +: 2] = u_req_exec[gi] ? 2'b10 : (u_req_write[gi] ? 2'b01 : 2'b00);
-				assign c_req_nocache[gi] = 1'b0;
-				assign c_req_prot[gi] = 1'b0;
-				assign u_rsp_valid[gi] = rsp_valid[gi];
-				assign u_rsp_write[gi] = rsp_write_v[gi];
-				assign u_rsp_tag[gi*8 +: 8] = rsp_tag_v[gi*8 +: 8];
-				assign u_rsp_rdata[gi*LINE_BITS +: LINE_BITS] = rsp_rdata_v[gi*LINE_BITS +: LINE_BITS];
-				assign u_rsp_error[gi] = rsp_error_v[gi];
-				assign u_rsp_nocache[gi] = rsp_nocache[gi];
-			end
+			wire [63:0] u_line64 = {{(64-UNIT_LA_W){1'b0}}, u_req_line[gi*UNIT_LA_W +: UNIT_LA_W]};
+			assign mmu_client_mc_map[GI_MMU_IDX*8 +: 8] = gi[7:0];
+			assign c_req_valid[gi] = u_req_valid[gi];
+			assign u_req_ready[gi] = c_req_ready[gi];
+			assign c_req_write[gi] = u_req_write[gi];
+			assign c_req_line[gi*LA_W +: LA_W] = u_line64[LA_W-1:0];
+			assign c_req_be[gi*LINE_BYTES +: LINE_BYTES] = u_req_be[gi*LINE_BYTES +: LINE_BYTES];
+			assign c_req_wdata[gi*LINE_BITS +: LINE_BITS] = u_req_wdata[gi*LINE_BITS +: LINE_BITS];
+			assign c_req_tag[gi*8 +: 8] = u_req_tag[gi*8 +: 8];
+			assign c_req_chk[gi] = u_req_chk[gi];
+			assign c_req_tbl[gi] = u_req_tbl[gi];
+			assign c_req_slot[gi*6 +: 6] = u_req_slot[gi*6 +: 6];
+			assign c_req_session[gi*4 +: 4] = active_mmu_session;
+			assign c_req_exec_type[gi*2 +: 2] = u_req_exec[gi] ? 2'b10 : (u_req_write[gi] ? 2'b01 : 2'b00);
+			assign c_req_nocache[gi] = 1'b0;
+			assign c_req_prot[gi] = 1'b0;
+			assign c_req_virt[gi] = (HAS_HW_WALKER != 0) ? 1'b1 : 1'b0;
+			assign c_req_atom[gi] = u_req_atom[gi];
+			assign u_rsp_valid[gi] = rsp_valid[gi];
+			assign u_rsp_write[gi] = rsp_write_v[gi];
+			assign u_rsp_tag[gi*8 +: 8] = rsp_tag_v[gi*8 +: 8];
+			assign u_rsp_rdata[gi*LINE_BITS +: LINE_BITS] = rsp_rdata_v[gi*LINE_BITS +: LINE_BITS];
+			assign u_rsp_error[gi] = rsp_error_v[gi];
+			assign u_rsp_nocache[gi] = rsp_nocache[gi];
 		end else begin : g_phys_unused
 			assign u_req_ready[gi] = 1'b0;
 			assign u_rsp_valid[gi] = 1'b0;
@@ -4164,172 +4568,14 @@ module atg_top #(
 				assign c_req_exec_type[1*2 +: 2] = 2'd0;
 				assign c_req_nocache[1] = 1'b0;
 				assign c_req_prot[1] = 1'b0;
+				assign c_req_virt[1] = 1'b0;
+				assign c_req_atom[1] = 1'b0;
 				wire unused_no_blt = &{1'b0, u_req_line[1*UNIT_LA_W +: UNIT_LA_W],
 					u_req_chk[1], u_req_tbl[1], u_req_slot[1*6 +: 6], u_req_exec[1]};
 			end
 		end
 	end
 
-	if (HAS_HW_WALKER != 0) begin : g_mmu
-		wire mmu_cp_pt_we, mmu_cp_fl_trig, mmu_cp_fl_all;
-		wire [3:0] mmu_cp_pt_sess, mmu_cp_fl_sess;
-		wire [PA_BITS-13:0] mmu_cp_pt_base;
-		wire mmu_f_valid, mmu_f_write;
-		wire [3:0] mmu_f_kind, mmu_f_sess;
-		wire [MMU_FC_W-1:0] mmu_f_client;
-		wire [VA_BITS-1:0] mmu_f_addr;
-
-		if (MMU_NCLIENTS_RAW == 0) begin : g_mmu_empty_client
-			assign mmu_req_valid = 1'b0;
-			assign mmu_req_session = 4'd0;
-			assign mmu_req_va = {VA_BITS{1'b0}};
-			assign mmu_req_type = 2'd0;
-			assign mmu_brg_inflight = 8'd0;
-			assign mmu_brg_busy = 1'b0;
-			assign mmu_perm_fv = 1'b0;
-			assign mmu_perm_fs = 4'd0;
-			assign mmu_perm_fa = {VA_BITS{1'b0}};
-			assign mmu_perm_fw = 1'b0;
-			assign mmu_client_mc_map = 8'd0;
-		end
-
-		assign any_brg_inflight = |mmu_brg_busy;
-
-		atg_cp_mmu #(
-			.VA_BITS(VA_BITS),
-			.PA_BITS(PA_BITS),
-			.NUM_CLIENTS(MMU_NCLIENTS),
-			.FC_W(MMU_FC_W),
-			.USE_MAP_PORT(1),
-			.HAS_PMEM(PMEM)
-		) u_cp_mmu (
-			.clk(clk),
-			.rst_n(core_rst_n),
-			.sb_we(sb_we),
-			.sb_re(sb_re),
-			.sb_idx(sb_idx),
-			.sb_wdata(sb_wdata),
-			.sb_rdata(mmu_sb_rdata),
-			.boot_caps(32'd0),
-			.device_caps(32'd0),
-			.cp_pt_root_we(mmu_cp_pt_we),
-			.cp_pt_root_session(mmu_cp_pt_sess),
-			.cp_pt_root_base(mmu_cp_pt_base),
-			.cp_flush_trigger(mmu_cp_fl_trig),
-			.cp_flush_all(mmu_cp_fl_all),
-			.cp_flush_session(mmu_cp_fl_sess),
-			.bridge_inflight(mmu_brg_inflight),
-			.client_mc_map(mmu_client_mc_map),
-			.mmu_fault_valid(mmu_f_valid),
-			.mmu_fault_kind(mmu_f_kind),
-			.mmu_fault_session(mmu_f_sess),
-			.mmu_fault_client(mmu_f_client),
-			.mmu_fault_addr(mmu_f_addr),
-			.mmu_fault_write(mmu_f_write),
-			.brg_fault_valid(mmu_perm_fv),
-			.brg_fault_session(mmu_perm_fs),
-			.brg_fault_addr(mmu_perm_fa),
-			.brg_fault_write(mmu_perm_fw),
-			.ctl_fault_valid(ctl_mmu_fault),
-			.ctl_fault_kind(ctl_mmu_fault_kind),
-			.ctl_fault_session(ctl_mmu_fault_session),
-			.ctl_fault_sess_id(ctl_mmu_fault_sess_id),
-			.ctl_fault_mc_client(ctl_mmu_fault_client),
-			.ctl_fault_addr(ctl_mmu_fault_addr),
-			.ctl_fault_write(ctl_mmu_fault_write),
-			.hcr_ridx(hcr_ridx),
-			.hcr_rdata(mmu_hcr_rdata),
-			.fault_session_clear(cp_fault_session_clear),
-			.fault_session_tag(cp_fault_session_tag),
-			.u_req(u_req),
-			.active_session(active_mmu_session),
-			.drain_ok(drain_ok),
-			.scrub_busy(su_scrub_any),
-			.su_kick(draw_kick || cs_kick),
-			.u_ok(mmu_u_ok),
-			.sw_inv(mmu_sw_inv),
-			.su_scrub(mmu_scrub),
-			.active_sess_id(mmu_active_sess_id),
-			.sess_protected(mmu_sess_protected)
-		);
-
-		atg_mmu #(
-			.NUM_CLIENTS(MMU_NCLIENTS),
-			.MAX_SESSIONS(16),
-			.VA_BITS(VA_BITS),
-			.PA_BITS(PA_BITS),
-			.FC_W(MMU_FC_W)
-		) u_mmu (
-			.clk(clk),
-			.rst_n(core_rst_n),
-			.client_req_valid(mmu_req_valid),
-			.client_req_session(mmu_req_session),
-			.client_req_va(mmu_req_va),
-			.client_req_type(mmu_req_type),
-			.client_ack(mmu_ack),
-			.client_pa(mmu_pa),
-			.client_flags(mmu_flags),
-			.client_fault(mmu_fault),
-			.mem_req_fire(1'b0),
-			.mem_rsp_fire(1'b0),
-			.inflight_count(),
-			.cp_pt_root_we(mmu_cp_pt_we),
-			.cp_pt_root_session(mmu_cp_pt_sess),
-			.cp_pt_root_base(mmu_cp_pt_base),
-			.cp_flush_trigger(mmu_cp_fl_trig),
-			.cp_flush_all(mmu_cp_fl_all),
-			.cp_flush_session(mmu_cp_fl_sess),
-			.fault_valid(mmu_f_valid),
-			.fault_kind(mmu_f_kind),
-			.fault_session(mmu_f_sess),
-			.fault_client(mmu_f_client),
-			.fault_addr(mmu_f_addr),
-			.fault_write(mmu_f_write),
-			.walker_mem_req_valid(mmu_walk_req_valid),
-			.walker_mem_req_addr(mmu_walk_req_addr),
-			.walker_mem_req_ready(mmu_walk_req_ready),
-			.walker_mem_rsp_valid(mmu_walk_rsp_valid),
-			.walker_mem_rsp_data(mmu_walk_rsp_data),
-			.walker_mem_rsp_error(mmu_walk_rsp_error)
-		);
-	end else begin : g_no_mmu
-		assign any_brg_inflight = 1'b0;
-		assign mmu_sb_rdata = 32'd0;
-		assign mmu_hcr_rdata = 32'd0;
-		assign ctl_mmu_fault = 1'b0;
-		assign ctl_mmu_fault_write = 1'b0;
-		assign ctl_mmu_fault_kind = 4'd0;
-		assign ctl_mmu_fault_session = 4'd0;
-		assign ctl_mmu_fault_sess_id = 16'd0;
-		assign ctl_mmu_fault_client = 8'd0;
-		assign ctl_mmu_fault_addr = {VA_BITS{1'b0}};
-		assign mmu_u_ok = 1'b1;
-		assign mmu_sw_inv = 1'b0;
-		assign mmu_scrub = 1'b0;
-		assign mmu_active_sess_id = 16'd0;
-		assign mmu_sess_protected = 16'd0;
-		assign mmu_walk_req_valid = 1'b0;
-		assign mmu_walk_req_addr = {PA_BITS{1'b0}};
-		assign mmu_req_valid = {MMU_NCLIENTS{1'b0}};
-		assign mmu_req_session = {MMU_NCLIENTS*4{1'b0}};
-		assign mmu_req_va = {MMU_NCLIENTS*VA_BITS{1'b0}};
-		assign mmu_req_type = {MMU_NCLIENTS*2{1'b0}};
-		assign mmu_ack = {MMU_NCLIENTS{1'b0}};
-		assign mmu_pa = {MMU_NCLIENTS*PA_BITS{1'b0}};
-		assign mmu_flags = {MMU_NCLIENTS*7{1'b0}};
-		assign mmu_fault = {MMU_NCLIENTS{1'b0}};
-		assign mmu_brg_inflight = {MMU_NCLIENTS*8{1'b0}};
-		assign mmu_brg_busy = {MMU_NCLIENTS{1'b0}};
-		assign mmu_perm_fv = {MMU_NCLIENTS{1'b0}};
-		assign mmu_perm_fs = {MMU_NCLIENTS*4{1'b0}};
-		assign mmu_perm_fa = {MMU_NCLIENTS*VA_BITS{1'b0}};
-		assign mmu_perm_fw = {MMU_NCLIENTS{1'b0}};
-		assign mmu_client_mc_map = {MMU_NCLIENTS*8{1'b0}};
-		wire unused_no_mmu = &{1'b0, active_mmu_session, mmu_walk_req_ready, mmu_walk_rsp_valid,
-			mmu_walk_rsp_data, mmu_walk_rsp_error, mmu_req_valid, mmu_req_session, mmu_req_va, mmu_req_type,
-			mmu_ack, mmu_pa, mmu_flags, mmu_fault, mmu_brg_inflight, mmu_brg_busy,
-			mmu_perm_fv, mmu_perm_fs, mmu_perm_fa, mmu_client_mc_map};
-	end
 	endgenerate
 
 	/* Unimplemented optional features do not elaborate when enabled. */

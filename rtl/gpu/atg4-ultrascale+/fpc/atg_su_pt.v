@@ -62,6 +62,7 @@ module atg_su_pt #(
 	input wire [7:0] pt_idx,
 	input wire [6:0] pt_word,
 	output wire [31:0] pt_rdata,
+	output wire [NPHYS*32-1:0] pt_rdata_w,
 	input wire pt_free,
 	input wire [7:0] pt_free_idx,
 	/* Allocation (atg_su_sched, the VF) */
@@ -200,6 +201,28 @@ module atg_su_pt #(
 	always @(posedge clk)
 		wr_data_p1 <= wr_data_eff;
 
+	wire [NPHYS-1:0] wr_mask_diag;
+	wire [NPHYS*32-1:0] wr_data_diag;
+	localparam integer B_W = (NPHYS > 1) ? $clog2(NPHYS) : 1;
+	generate
+	if (SHARED_PT != 0 && NPHYS > 1) begin : g_diag_wr
+		genvar db;
+		for (db = 0; db < NPHYS; db = db + 1) begin : g_db
+			wire [B_W-1:0] wr_lane_db;
+			wire db_bo_unused;
+			am_sub #(.W(B_W)) u_wr_lane (
+				.a(db[B_W-1:0]), .b(wword_p1[B_W-1:0]), .bi(1'b0),
+				.d(wr_lane_db), .bo(db_bo_unused)
+			);
+			assign wr_mask_diag[db] = wr_mask_p1[wr_lane_db];
+			assign wr_data_diag[db*32 +: 32] = wr_data_p1[wr_lane_db*32 +: 32];
+		end
+	end else begin : g_flat_wr
+		assign wr_mask_diag = wr_mask_p1;
+		assign wr_data_diag = wr_data_p1;
+	end
+	endgenerate
+
 	wire [MEM_AW-1:0] waddr_a = {wrow_p1, wword_p1};
 	wire [MEM_AW-1:0] raddr_a = {rrow[RW-1:0], {{(WORD_W-7){1'b0}}, pt_word}};
 	wire unused_addr = &{1'b0, wword[31:WORD_W], wrow[31:RW], rrow[31:RW]};
@@ -247,19 +270,19 @@ module atg_su_pt #(
 		end else begin
 			if (scrub_i)         m_we_b0 <= {NPHYS{1'b1}};
 			else if (sc_on_raw)  m_we_b0 <= sc_last_w ? {NPHYS{1'b0}} : {NPHYS{1'b1}};
-			else                 m_we_b0 <= wr_p1 ? wr_mask_p1 : {NPHYS{1'b0}};
+			else                 m_we_b0 <= wr_p1 ? wr_mask_diag : {NPHYS{1'b0}};
 
 			if (scrub_i)         m_we_b1 <= {NPHYS{1'b1}};
 			else if (sc_on_raw)  m_we_b1 <= sc_last_w ? {NPHYS{1'b0}} : {NPHYS{1'b1}};
-			else                 m_we_b1 <= wr_p1 ? wr_mask_p1 : {NPHYS{1'b0}};
+			else                 m_we_b1 <= wr_p1 ? wr_mask_diag : {NPHYS{1'b0}};
 
 			if (scrub_i)         m_we_b2 <= {NPHYS{1'b1}};
 			else if (sc_on_raw)  m_we_b2 <= sc_last_w ? {NPHYS{1'b0}} : {NPHYS{1'b1}};
-			else                 m_we_b2 <= wr_p1 ? wr_mask_p1 : {NPHYS{1'b0}};
+			else                 m_we_b2 <= wr_p1 ? wr_mask_diag : {NPHYS{1'b0}};
 
 			if (scrub_i)         m_we_b3 <= {NPHYS{1'b1}};
 			else if (sc_on_raw)  m_we_b3 <= sc_last_w ? {NPHYS{1'b0}} : {NPHYS{1'b1}};
-			else                 m_we_b3 <= wr_p1 ? wr_mask_p1 : {NPHYS{1'b0}};
+			else                 m_we_b3 <= wr_p1 ? wr_mask_diag : {NPHYS{1'b0}};
 		end
 	end
 
@@ -298,14 +321,39 @@ module atg_su_pt #(
 				if (wd_zero_b)
 					m_wd_b <= 8'd0;
 				else
-					m_wd_b <= wr_data_p1[b*32 + gbh*8 +: 8];
+					m_wd_b <= wr_data_diag[b*32 + gbh*8 +: 8];
 			end
 			assign m_wd_r[b*32 + gbh*8 +: 8] = m_wd_b;
 		end
 		(* ram_style = "block" *) reg [31:0] m [0:MEM_DEPTH-1];
 		reg [31:0] rd_q_b;
 		reg [31:0] rd_q_pipe_b;
+		reg [MEM_AW-1:0] raddr_b_r;
+		wire [B_W-1:0] diag_off_b;
+		wire [WORD_W-1:0] diag_word_b;
+		wire diag_bo_unused, diag_co_unused;
+		wire [B_W-1:0] r_rot0_w;
+		wire r_rot0_co_unused;
+		am_add #(.W(B_W)) u_diag_rot0 (
+			.a(rbank[B_W-1:0]), .b(pt_word[B_W-1:0]), .ci(1'b0),
+			.s(r_rot0_w), .co(r_rot0_co_unused)
+		);
+		am_sub #(.W(B_W)) u_diag_off (
+			.a(b[B_W-1:0]), .b(r_rot0_w), .bi(1'b0),
+			.d(diag_off_b), .bo(diag_bo_unused)
+		);
+		am_add #(.W(WORD_W)) u_diag_word (
+			.a({{(WORD_W-7){1'b0}}, pt_word}), .b({{(WORD_W-B_W){1'b0}}, diag_off_b}), .ci(1'b0),
+			.s(diag_word_b), .co(diag_co_unused)
+		);
+		wire [MEM_AW-1:0] raddr_diag_b = (SHARED_PT != 0 && NPHYS > 1) ? {rrow[RW-1:0], diag_word_b} : raddr_a;
 		wire pt_rd_b = pt_rd_r1_rep[(b * 8) / NPHYS];
+		always @(posedge clk or posedge rst_p) begin
+			if (rst_p)
+				raddr_b_r <= {MEM_AW{1'b0}};
+			else if (pt_rd)
+				raddr_b_r <= raddr_diag_b;
+		end
 		always @(posedge clk) begin
 			if (m_we_b0[b])
 				m[m_wa_r][7:0]   <= m_wd_r[32 * b +: 8];
@@ -316,7 +364,7 @@ module atg_su_pt #(
 			if (m_we_b3[b])
 				m[m_wa_r][31:24] <= m_wd_r[32 * b + 24 +: 8];
 			if (pt_rd_b)
-				rd_q_b <= m[raddr_r];
+				rd_q_b <= m[raddr_b_r];
 			rd_q_pipe_b <= rd_q_b;
 		end
 		assign rd_q[32 * b +: 32] = rd_q_pipe_b;
@@ -394,7 +442,45 @@ module atg_su_pt #(
 				rb_r3_sl[grs] <= rb_r2_sl[grs];
 		end
 	end
-	assign pt_rdata = rd_hdr_mask_r3 ? pt_rdata_nxt : 32'd0;
+	/* Diagonal bank (l + w) mod NPHYS wide read (SHARED_PT != 0 && NPHYS > 1):
+	 * zero bank replication (1x BRAM), full NPHYS words/cycle for NPHYS=4,8,16,32. */
+	generate
+	if (SHARED_PT != 0 && NPHYS > 1) begin : g_pt_diag_rd
+		wire [B_W-1:0] rd_rot_c;
+		wire rd_rot_co_unused;
+		am_add #(.W(B_W)) u_rd_rot (
+			.a(rbank[B_W-1:0]), .b(pt_word[B_W-1:0]), .ci(1'b0),
+			.s(rd_rot_c), .co(rd_rot_co_unused)
+		);
+		reg [B_W-1:0] rd_rot_r1, rd_rot_r2, rd_rot_r3;
+		always @(posedge clk or posedge rst_p) begin
+			if (rst_p) begin
+				rd_rot_r1 <= {B_W{1'b0}};
+				rd_rot_r2 <= {B_W{1'b0}};
+				rd_rot_r3 <= {B_W{1'b0}};
+			end else begin
+				if (pt_rd)
+					rd_rot_r1 <= rd_rot_c;
+				rd_rot_r2 <= rd_rot_r1;
+				rd_rot_r3 <= rd_rot_r2;
+			end
+		end
+		genvar gdk;
+		for (gdk = 0; gdk < NPHYS; gdk = gdk + 1) begin : g_dk
+			wire [B_W-1:0] rd_bank_k;
+			wire dk_co_unused;
+			am_add #(.W(B_W)) u_dk_bank (
+				.a(rd_rot_r3), .b(gdk[B_W-1:0]), .ci(1'b0),
+				.s(rd_bank_k), .co(dk_co_unused)
+			);
+			assign pt_rdata_w[gdk*32 +: 32] = rd_hdr_mask_r3 ? rd_q[rd_bank_k*32 +: 32] : 32'd0;
+		end
+		assign pt_rdata = rd_hdr_mask_r3 ? pt_rdata_w[31:0] : 32'd0;
+	end else begin : g_pt_narrow_rd
+		assign pt_rdata   = rd_hdr_mask_r3 ? pt_rdata_nxt : 32'd0;
+		assign pt_rdata_w = {NPHYS{pt_rdata}};
+	end
+	endgenerate
 
 	/* ---- The allocator. */
 	reg [NB*6-1:0] cnt;	/* entries in use, 0..32 */

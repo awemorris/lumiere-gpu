@@ -372,6 +372,9 @@ module atg_su_tile #(
 `endif
 
 	atg_su #(
+`ifdef CFG_HAS_STG
+		.BEAT_W(32),
+`endif
 		.NPHYS(NPHYS), .NWARPS(NWARPS), .WARP_W(WARP_W), .GRP_W(GRP_W),
 		.NREGS(NREGS), .SB_ENTRIES(SB_ENTRIES), .SBE_W(SBE_W), .NSU(NSU),
 		.SU_INDEX(SU_INDEX), .FRAG_RESERVE(FRAG_RESERVE), .PACKED(PACKED),
@@ -398,11 +401,22 @@ module atg_su_tile #(
 		.cs_kick(t_cs_kick), .cs_mesh(t_cs_mesh), .lc_kick(t_lc_kick), .inv(t_inv),
 		.vl_req(vl_req), .vl_gnt(vl_gnt), .vl_slot(unused_vl_slot),
 		.vl_ptbase(vl_ptbase), .vl_avail(vl_avail),
-		.vl_we(t_vl_we), .vl_reg(t_vl_reg), .vl_lane(t_vl_lane), .vl_data(t_vl_data),
+		.vl_we(t_vl_we), .vl_reg(t_vl_reg), .vl_lane(t_vl_lane),
+`ifdef CFG_HAS_STG
+		.vl_lmask({NPHYS{1'b0}}),
+`endif
+		.vl_data(t_vl_data),
 		.vl_go(t_vl_go), .vl_mask(t_vl_mask), .vl_go_ptbase(t_vl_go_ptbase),
 		.fl_req(fl_req), .fl_gnt(fl_gnt), .fl_slot(unused_fl_slot),
 		.fl_avail(fl_avail),
-		.fl_we(t_fl_we), .fl_reg(t_fl_reg), .fl_lane(t_fl_lane), .fl_data(t_fl_data),
+		.fl_we(t_fl_we), .fl_reg(t_fl_reg), .fl_lane(t_fl_lane),
+`ifdef CFG_HAS_STG
+		.fl_lmask({NPHYS{1'b0}}),
+`endif
+		.fl_data(t_fl_data),
+`ifdef CFG_HAS_STG
+		.fl_pw_wmask(4'd0),
+`endif
 		.fl_pw_we(t_fl_pw_we), .fl_pw_addr(t_fl_pw_addr), .fl_pw_data(t_fl_pw_data),
 		.fl_go(t_fl_go), .fl_mask(t_fl_mask), .fl_info(t_fl_info),
 		.pt_rd(pt_rd), .pt_idx(pt_idx), .pt_word(pt_word), .pt_rdata(pt_rdata),
@@ -439,6 +453,9 @@ module atg_su_tile #(
 		.busy(busy), .fsm(fsm),
 		.scrub(t_scrub), .sess_abort(t_sess_abort), .scrub_busy(scrub_busy),
 		.fault(fault), .fault_kind(fault_kind), .fault_addr(fault_addr), .fault_stage(fault_stage), .fault_wr(fault_wr)
+`ifdef CFG_HAS_STG
+		, .warp_ret_valid(), .warp_ret_slot(), .wg_valid(1'b0), .wg_mesh(1'b0), .wg_id(48'd0), .wg_slot_mask({NWARPS{1'b0}}), .wg_done()
+`endif
 	);
 
 	wire d_t_req_v, d_t_req_r, d_t_req_l, d_t_rsp_v, d_t_rsp_r;

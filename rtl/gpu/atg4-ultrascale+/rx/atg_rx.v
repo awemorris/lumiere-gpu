@@ -56,6 +56,10 @@ module atg_rx #(
 	parameter ENABLE_MULTIVIEWPORT = 0,
 	parameter MAX_VIEWPORTS = 1,
 	parameter MAX_FB_LAYERS = 1,
+`ifdef CFG_HAS_STG
+	parameter NPHYS = 4,
+	parameter BEAT_W = NPHYS * 32,
+`endif
 	parameter ENABLE_EARLY_DS = 1
 ) (
 	input wire clk,
@@ -80,6 +84,9 @@ module atg_rx #(
 	output wire [7:0] pt_idx,
 	output wire [6:0] pt_word,
 	input wire [31:0] pt_rdata,
+`ifdef CFG_HAS_STG
+	input wire [BEAT_W-1:0] pt_rdata_w,
+`endif
 	output wire pt_free,
 	output wire [7:0] pt_free_idx,
 	/* Fragment warps to the SU (atg_su fl_*) */
@@ -88,10 +95,20 @@ module atg_rx #(
 	output wire fl_we,
 	output wire [5:0] fl_reg,
 	output wire [4:0] fl_lane,
+`ifdef CFG_HAS_STG
+	output wire [NPHYS-1:0] fl_lmask,
+	output wire [BEAT_W-1:0] fl_data,
+`else
 	output wire [31:0] fl_data,
+`endif
 	output wire fl_pw_we,
 	output wire [11:0] fl_pw_addr,
+`ifdef CFG_HAS_STG
+	output wire [3:0] fl_pw_wmask,
+	output wire [127:0] fl_pw_data,
+`else
 	output wire [31:0] fl_pw_data,
+`endif
 	output wire fl_go,
 	output wire [31:0] fl_mask,
 	output wire [95:0] fl_info,
@@ -142,6 +159,9 @@ module atg_rx #(
 	assign pt_idx = f_pt_rd ? f_pt_idx : c_pt_idx;
 	assign pt_word = f_pt_rd ? f_pt_word : c_pt_word;
 
+`ifdef CFG_HAS_GPC
+	wire cl_end_mark_unused;
+`endif
 	atg_rx_front #(
 		.ENABLE_CPOLY(ENABLE_CPOLY),
 		.ENABLE_MULTIVIEWPORT(RX_MVP),
@@ -151,7 +171,11 @@ module atg_rx #(
 		.raw_kick(raw_kick), .sess_abort(sess_abort),
 		.busy(front_busy), .clip_busy(clip_busy),
 		.prim_valid(prim_valid), .prim_ready(prim_ready), .prim_vtx(prim_vtx),
-		.prim_free(prim_free), .prim_last(prim_last), .prim_id(prim_id),
+		.prim_free(prim_free), .prim_last(prim_last),
+`ifdef CFG_HAS_GPC
+		.prim_is_end(1'b0), .cl_end_mark(cl_end_mark_unused),
+`endif
+		.prim_id(prim_id),
 		.pt_rd(c_pt_rd), .pt_idx(c_pt_idx), .pt_word(c_pt_word), .pt_rdata(pt_rdata),
 		.pt_busy(f_pt_busy),
 		.pt_active(c_pt_busy),
@@ -167,6 +191,10 @@ module atg_rx #(
 		.ENABLE_EARLY_Z(ENABLE_EARLY_Z),
 		.COARSE_SCAN(COARSE_SCAN),
 		.ENABLE_MULTIVIEWPORT(RX_MVP),
+`ifdef CFG_HAS_STG
+		.NPHYS(NPHYS),
+		.BEAT_W(BEAT_W),
+`endif
 		.ENABLE_EARLY_DS(ENABLE_EARLY_DS)
 	) back (
 		.clk(clk), .rst_n(rst_n), .st_we(st_we), .st_idx(st_idx), .st_wdata(st_wdata),
@@ -174,14 +202,32 @@ module atg_rx #(
 		.cl_valid(cl_valid), .cl_ready(cl_ready), .cl_tri(cl_tri), .cl_prim_id(cl_prim_id),
 		.cl_layer(cl_layer), .cl_vp_idx(cl_vp_idx), .cl_sel_vp(cl_sel_vp), .cl_sel_sc(cl_sel_sc),
 		.cl_last(cl_last),
+		.in_sp_valid(1'b0), .in_sp_ready(), .in_sp_tri(768'd0), .in_sp_prim_id(32'd0),
+		.in_sp_layer(32'd0), .in_sp_vp_idx(32'd0), .in_sp_last(1'b0), .in_sp_slot_id(5'd0),
+`ifdef CFG_HAS_STG
+		.slot_rd(), .slot_id(), .slot_vtx(), .slot_word(), .slot_rdata_w({BEAT_W{1'b0}}),
+`else
+		.slot_rd(), .slot_id(), .slot_vtx(), .slot_word(), .slot_rdata_w(128'd0),
+`endif
+		.slot_free(), .slot_free_id(),
 		.mesh_valid(mesh_valid), .mesh_ready(mesh_ready), .mesh_tri(mesh_tri),
 		.mesh_last(mesh_last), .mesh_id(mesh_id),
 		.pt_rd(f_pt_rd), .pt_idx(f_pt_idx), .pt_word(f_pt_word), .pt_rdata(pt_rdata),
+`ifdef CFG_HAS_STG
+		.pt_rdata_w(pt_rdata_w),
+`endif
 		.pt_busy(f_pt_busy),
 		.front_pt_active(c_pt_busy),
 		.pt_free(pt_free), .pt_free_idx(pt_free_idx),
 		.fl_req(fl_req), .fl_gnt(fl_gnt), .fl_we(fl_we), .fl_reg(fl_reg), .fl_lane(fl_lane),
-		.fl_data(fl_data), .fl_pw_we(fl_pw_we), .fl_pw_addr(fl_pw_addr), .fl_pw_data(fl_pw_data),
+`ifdef CFG_HAS_STG
+		.fl_lmask(fl_lmask),
+`endif
+		.fl_data(fl_data), .fl_pw_we(fl_pw_we), .fl_pw_addr(fl_pw_addr),
+`ifdef CFG_HAS_STG
+		.fl_pw_wmask(fl_pw_wmask),
+`endif
+		.fl_pw_data(fl_pw_data),
 		.fl_go(fl_go), .fl_mask(fl_mask), .fl_info(fl_info),
 		.eds_req_valid(eds_req_valid), .eds_req_ready(eds_req_ready),
 		.eds_req_xy(eds_req_xy), .eds_req_smask(eds_req_smask), .eds_req_sdepth(eds_req_sdepth),

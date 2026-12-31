@@ -129,6 +129,9 @@ endmodule
 
 module atg_su_wb #(
 	parameter NPHYS = 8,	/* Physical lanes: 4, 8, 16 or 32 (a warp is 32 lanes, one instruction takes 32/NPHYS cycles) */
+`ifdef CFG_HAS_STG
+	parameter BEAT_W = NPHYS * 32,
+`endif
 	parameter WARP_W = 2,	/* log2(NWARPS) */
 	parameter GRP_W = 2,	/* log2(32/NPHYS): the lane-group number of a warp (0 for NPHYS 32 is given as 1 bit) */
 	parameter SBE_W = 2,	/* log2(SB_ENTRIES); the value of all ones above the entries is "no entry" (an entry index is SBE_W+1 bits) */
@@ -165,7 +168,12 @@ module atg_su_wb #(
 	input wire [2*WARP_W-1:0] in_warp,
 	input wire [11:0] in_reg,
 	input wire [9:0] in_lane,
+`ifdef CFG_HAS_STG
+	input wire [2*NPHYS-1:0] in_lmask,
+	input wire [2*BEAT_W-1:0] in_data,
+`else
 	input wire [63:0] in_data,
+`endif
 	/* Outputs */
 	output wire w_en,
 	output wire [WARP_W-1:0] w_warp,
@@ -184,8 +192,13 @@ module atg_su_wb #(
 	localparam DW = NPHYS * 32;
 	localparam G = 32 / NPHYS;
 	localparam LP_W = NL > 1 ? $clog2(NL) : 1;
-	/* An input FIFO entry: {warp, reg, lane, data}. */
+	/* An input FIFO entry: {warp, reg, lane, [lmask,] data}. */
+`ifdef CFG_HAS_STG
+	localparam IN_LANE_OFF = BEAT_W + NPHYS;
+	localparam IW = WARP_W + 6 + 5 + NPHYS + BEAT_W;
+`else
 	localparam IW = WARP_W + 6 + 5 + 32;
+`endif
 	/*
 	 * The input FIFOs' depth.  A source writes one word a cycle and cannot
 	 * wait; a word waits while short results hold the port.  After the first
@@ -399,8 +412,13 @@ module atg_su_wb #(
 			wire [IN_LOG2:0] unused_count;
 			atg_su_wb_fifo #(.W(IW), .DEPTH_LOG2(IN_LOG2)) q (
 				.clk(clk), .rst_n(rst_n), .in_valid(in_we[s]), .in_ready(in_rdy),
+`ifdef CFG_HAS_STG
+				.in_data({in_warp[s*WARP_W +: WARP_W], in_reg[s*6 +: 6], in_lane[s*5 +: 5],
+					in_lmask[s*NPHYS +: NPHYS], in_data[s*BEAT_W +: BEAT_W]}),
+`else
 				.in_data({in_warp[s*WARP_W +: WARP_W], in_reg[s*6 +: 6], in_lane[s*5 +: 5],
 					in_data[s*32 +: 32]}),
+`endif
 				.out_valid(fi_valid[s]), .out_valid_rep(fi_valid_rep[s*16 +: 16]), .out_ready(fi_ready[s]),
 				.out_data(fi_data[s*IW +: IW]), .count(unused_count)
 			);
@@ -448,6 +466,17 @@ module atg_su_wb #(
 	wire in_src_w2    = !fi_valid_rep[0*16 + 2];
 	wire in_src_w3    = !fi_valid_rep[0*16 + 3];
 	wire [IW-1:0] fe       = in_src      ? fi_data[IW +: IW]      : fi_data[0 +: IW];
+`ifdef CFG_HAS_STG
+	wire [4:0] fe_lane     = fe[IN_LANE_OFF +: 5];
+	wire [4:0] fe_lane_c0  = in_src_ctl0 ? fi_data[IW + IN_LANE_OFF +: 5]  : fi_data[IN_LANE_OFF +: 5];
+	wire [4:0] fe_lane_c1  = in_src_ctl1 ? fi_data[IW + IN_LANE_OFF +: 5]  : fi_data[IN_LANE_OFF +: 5];
+	wire [WARP_W-1:0] fe_warp_c0 = in_src_ctl0 ? fi_data[IW + IW-1 -: WARP_W] : fi_data[IW-1 -: WARP_W];
+	wire [5:0] fe_reg_c0   = in_src_reg0 ? fi_data[IW + IN_LANE_OFF + 5 +: 6]  : fi_data[IN_LANE_OFF + 5 +: 6];
+
+	wire [DW-1:0] fe_data     = fe[0 +: DW];
+	wire [NPHYS-1:0] fe_lanes    = fe[DW +: NPHYS];
+	wire [NPHYS-1:0] fe_lanes_c1 = in_src_ctl1 ? fi_data[IW + DW +: NPHYS] : fi_data[DW +: NPHYS];
+`else
 	wire [4:0] fe_lane     = fe[36:32];
 	wire [4:0] fe_lane_c0  = in_src_ctl0 ? fi_data[IW + 32 +: 5]  : fi_data[32 +: 5];
 	wire [4:0] fe_lane_c1  = in_src_ctl1 ? fi_data[IW + 32 +: 5]  : fi_data[32 +: 5];
@@ -464,6 +493,7 @@ module atg_su_wb #(
 			fe_lanes_c1[l] = {27'd0, fe_lane_c1} % NPHYS == l;
 		end
 	end
+`endif
 	wire [31:0] fe_grp    = {27'd0, fe_lane} / NPHYS;
 	wire [31:0] fe_grp_c0 = {27'd0, fe_lane_c0} / NPHYS;
 
@@ -537,7 +567,11 @@ module atg_su_wb #(
 		reg [WARP_W-1:0] fq_warp;
 		reg [GRP_W-1:0]  fq_grp;
 		reg [5:0]        fq_reg;
+`ifdef CFG_HAS_STG
+		reg [BEAT_W-1:0] fq_word;
+`else
 		reg [31:0]       fq_word;
+`endif
 		reg [NPHYS-1:0]  fq_lanes;
 
 		wire fq_can_load  = !fq_valid || !sv_arb_fq;
@@ -584,7 +618,11 @@ module atg_su_wb #(
 				fq_grp        <= {GRP_W{1'b0}};
 				fq_reg        <= 6'd0;
 				fq_lanes      <= {NPHYS{1'b0}};
+`ifdef CFG_HAS_STG
+				fq_word       <= {BEAT_W{1'b0}};
+`else
 				fq_word       <= 32'd0;
+`endif
 			end else begin
 				if (fq_ld_ctrl) begin
 					fq_valid     <= fi_any_c;
@@ -610,14 +648,22 @@ module atg_su_wb #(
 				if (fq_ld_vld1) fq_valid_sl_ld[DW/32*1 +: DW/32] <= {(DW/32){fq_fi_any1_l}};
 				if (fq_ld_vld2) fq_valid_sl_ld[DW/32*2 +: DW/32] <= {(DW/32){fq_fi_any2_l}};
 				if (fq_ld_vld3) fq_valid_sl_ld[DW/32*3 +: DW/32] <= {(DW/32){fq_fi_any3_l}};
+`ifdef CFG_HAS_STG
+				if (fq_ld_w0)  fq_word <= in_src_w0 ? fi_data[IW + 0 +: BEAT_W] : fi_data[0 +: BEAT_W];
+`else
 				if (fq_ld_w0)  fq_word[7:0]   <= in_src_w0 ? fi_data[IW + 0  +: 8] : fi_data[0  +: 8];
 				if (fq_ld_w1)  fq_word[15:8]  <= in_src_w1 ? fi_data[IW + 8  +: 8] : fi_data[8  +: 8];
 				if (fq_ld_w2)  fq_word[23:16] <= in_src_w2 ? fi_data[IW + 16 +: 8] : fi_data[16 +: 8];
 				if (fq_ld_w3)  fq_word[31:24] <= in_src_w3 ? fi_data[IW + 24 +: 8] : fi_data[24 +: 8];
+`endif
 			end
 		end
 
+`ifdef CFG_HAS_STG
+		wire [DW-1:0] fq_data = fq_word;
+`else
 		wire [DW-1:0] fq_data = {NPHYS{fq_word}};
+`endif
 
 		/* Pre-decoded pairwise priority matrix (<= 9 cmos3 total through u_lskid). */
 		reg  [NL-1:0] rr_ge_r;

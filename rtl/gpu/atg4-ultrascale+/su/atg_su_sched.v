@@ -95,6 +95,13 @@ module atg_su_sched #(
 	input wire pt_ok,
 	input wire xr_valid,
 	input wire [WARP_W-1:0] xr_warp,
+`ifdef CFG_HAS_STG
+	input wire wg_valid,
+	input wire wg_mesh,
+	input wire [47:0] wg_id,
+	input wire [NWARPS-1:0] wg_slot_mask,
+	output reg wg_done,
+`endif
 	output wire busy
 );
 `include "atg_su_uop.vh"
@@ -316,6 +323,20 @@ module atg_su_sched #(
 
 	/* Register slot_free-derived allocation triggers. */
 	reg [WARP_W-1:0] free_slot_r;
+`ifdef CFG_HAS_STG
+	reg [NWARPS-1:0] wg_slot_mask_r;
+	reg [WARP_W-1:0] cs_slot_comb;
+	integer csi;
+	always @(*) begin
+		cs_slot_comb = {WARP_W{1'b0}};
+		for (csi = NWARPS - 1; csi >= 0; csi = csi - 1)
+			if (wg_slot_mask_r[csi])
+				cs_slot_comb = csi[WARP_W-1:0];
+	end
+	wire [WARP_W-1:0] cs_slot_w = cs_slot_comb;
+`else
+	wire [WARP_W-1:0] cs_slot_w = free_slot_r;
+`endif
 	reg any_free_r, n_free_ge_nw_r, n_free_gt_frag_r;
 	reg alloc_cool_r;
 
@@ -390,7 +411,7 @@ module atg_su_sched #(
 		!sess_abort && launching_info_r[0] && !vl_go && !fl_go && !alloc_cool_r && any_free_r
 	};
 	assign init_valid    = !sess_abort && (vl_go || cs_launch);
-	assign init_warp     = vl_go ? vl_s : free_slot_r;
+	assign init_warp     = vl_go ? vl_s : cs_slot_w;
 	assign fl_init_valid = !sess_abort && fl_go;
 	assign fl_init_warp  = fl_s;
 	assign fl_init_mask  = fl_mask;
@@ -420,7 +441,7 @@ module atg_su_sched #(
 			alloc_cool_r     <= 1'b0;
 		end else begin
 			free_slot_r      <= free_slot;
-			free_slot_info_r <= {free_slot, free_slot};
+			free_slot_info_r <= {cs_slot_w, cs_slot_w};
 			any_free_r       <= any_free;
 			n_free_ge_nw_r   <= n_free_ge_nw_nxt;
 			n_free_gt_frag_r <= n_free_gt_frag;
@@ -584,8 +605,8 @@ module atg_su_sched #(
 			);
 
 			wire [1:0] fa_d_cur = w_faddr_dirty_r[g_fa*2 +: 2];
-			wire fs_hit = (free_slot_r == g_fa[WARP_W-1:0]);
-			wire fa_any = (cs_launch || any_fl_vl) && fs_hit;
+			wire fs_hit = (cs_slot_w == g_fa[WARP_W-1:0]);
+			wire fa_any = (cs_launch && fs_hit) || (any_fl_vl && (free_slot_r == g_fa[WARP_W-1:0]));
 			wire fa_cs  = cs_launch && fs_hit;
 			wire fa_fl  = fl_g && fs_hit;
 			wire fa_wc  = st_wc_fa_r[g_fa] && wc_valid && (wc_warp == g_fa[WARP_W-1:0]);
@@ -773,11 +794,12 @@ module atg_su_sched #(
 	generate
 		for (gc = 0; gc < NWARPS; gc = gc + 1) begin : g_nxt_st
 			wire fs_hit_gc = (free_slot_r == gc[WARP_W-1:0]);
+			wire cs_hit_gc = (cs_slot_w == gc[WARP_W-1:0]);
 			wire vl_hit_gc = vl_go && (vl_s == gc[WARP_W-1:0]);
 			wire fl_hit_gc = fl_go && (fl_s == gc[WARP_W-1:0]);
-			assign s_rdy_free[gc] = (cs_launch && fs_hit_gc) || vl_hit_gc || fl_hit_gc;
+			assign s_rdy_free[gc] = (cs_launch && cs_hit_gc) || vl_hit_gc || fl_hit_gc;
 			assign s_alloc_free[gc] = !s_rdy_free[gc] && (fl_g || vl_g) && fs_hit_gc;
-			assign take_free_v[gc] = ((cs_launch || fl_g || vl_g) && fs_hit_gc) || vl_hit_gc || fl_hit_gc;
+			assign take_free_v[gc] = (cs_launch && cs_hit_gc) || ((fl_g || vl_g) && fs_hit_gc) || vl_hit_gc || fl_hit_gc;
 
 			wire [2:0] cur_st = st[gc*3 +: 3];
 			wire is_vl_or_fl = vl_hit_gc || fl_hit_gc;
@@ -878,6 +900,10 @@ module atg_su_sched #(
 			wg_tag        <= 4'd0;
 			wk            <= 4'd0;
 			wk_is_last_r  <= 1'b1;
+`ifdef CFG_HAS_STG
+			wg_done       <= 1'b0;
+			wg_slot_mask_r <= {NWARPS{1'b0}};
+`endif
 		end else if (sess_abort) begin
 			for (w = 0; w < NWARPS; w = w + 1) begin
 				gap[w*GAP_W +: GAP_W] <= {GAP_W{1'b0}};
@@ -904,6 +930,10 @@ module atg_su_sched #(
 			cs_is_mesh       <= 1'b0;
 			launching        <= 1'b0;
 			launching_info_r <= 2'd0;
+`ifdef CFG_HAS_STG
+			wg_done          <= 1'b0;
+			wg_slot_mask_r   <= {NWARPS{1'b0}};
+`endif
 		end else begin
 			for (w = 0; w < NWARPS; w = w + 1) begin
 				if (fsel_v && f_ready && fsel_oh[w])
@@ -949,6 +979,18 @@ module atg_su_sched #(
 			if (fl_go)
 				fl_wait <= 1'b0;
 			/* Compute. */
+`ifdef CFG_HAS_STG
+			wg_done <= 1'b0;
+			if (wg_valid && !cs_act) begin
+				cs_act     <= 1'b1;
+				cs_is_mesh <= wg_mesh;
+				{id_z, id_y, id_x} <= wg_id;
+				wg_slot_mask_r <= wg_slot_mask;
+				rot        <= 8'd0;
+				rot_last_r <= 1'b1;
+				mine_wg_r  <= 1'b1;
+			end
+`else
 			if (cs_kick && !cs_act) begin
 				cs_act     <= 1'b1;
 				cs_is_mesh <= cs_mesh;
@@ -957,12 +999,14 @@ module atg_su_sched #(
 				rot_last_r <= (NSU_M1 == 32'd0);
 				mine_wg_r  <= (SU_INDEX == 32'd0);
 			end
+`endif
 			if (cs_try) begin
 				launching        <= 1'b1;
 				launching_info_r <= 2'b11;
 				wk               <= 4'd0;
 				wk_is_last_r     <= (nw == 4'd1);
 			end
+`ifndef CFG_HAS_STG
 			if (rot_step_en) begin
 				rot        <= rot_last ? 8'd0 : rot1[7:0];
 				rot_last_r <= rot_last ? (NSU_M1 == 32'd0) : ({23'd0, rot1} == NSU_M1);
@@ -973,14 +1017,22 @@ module atg_su_sched #(
 			if (cs_adv_id) id_x <= id_x_last ? 16'd0 : id_x1;
 			if (cs_adv_id && id_x_last) id_y <= id_y_last ? 16'd0 : id_y1;
 			if (cs_adv_id && id_x_last && id_y_last) id_z <= id_z1;
+`endif
 			if (cs_launch) begin
 				wk           <= wk1;
 				wk_is_last_r <= nw_nz_r && (wk1 == nw_m1_r);
+`ifdef CFG_HAS_STG
+				wg_slot_mask_r[cs_slot_w] <= 1'b0;
+`endif
 			end
 			if (cs_launch_wk) begin
 				launching        <= 1'b0;
 				launching_info_r <= 2'b00;
 				wg_tag           <= tag1;
+`ifdef CFG_HAS_STG
+				cs_act           <= 1'b0;
+				wg_done          <= 1'b1;
+`endif
 			end
 		end
 	end

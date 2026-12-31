@@ -86,6 +86,8 @@ module atg_cpu #(
 	output wire [5:0] req_slot,
 	output wire req_nocache,
 	output wire req_prot,
+	output wire req_virt,
+	output wire [3:0] req_session,
 	input wire rsp_valid,
 	input wire rsp_write,
 	input wire [7:0] rsp_tag,
@@ -207,7 +209,7 @@ module atg_cpu #(
 		.req_valid(req_valid), .req_ready(req_ready), .req_write(req_write), .req_line(req_line),
 		.req_be(req_be), .req_wdata(req_wdata), .req_tag(req_tag),
 		.req_chk(req_chk), .req_tbl(req_tbl), .req_slot(req_slot),
-		.req_nocache(req_nocache), .req_prot(req_prot), .dma_slot(pkt_slot),
+		.req_nocache(req_nocache), .req_prot(req_prot), .req_virt(req_virt), .req_session(req_session), .dma_slot(pkt_slot),
 		.rsp_valid(rsp_valid), .rsp_write(rsp_write), .rsp_tag(rsp_tag), .rsp_rdata(rsp_rdata),
 		.rsp_error(rsp_error)
 	);

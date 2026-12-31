@@ -22,6 +22,9 @@
 
 module atg_stc #(
 	parameter NPHYS = 8,
+`ifdef CFG_HAS_STG
+	parameter BEAT_W = NPHYS * 32,
+`endif
 	parameter NWARPS = 4,
 	parameter WARP_W = (NWARPS <= 2) ? 1 : ((NWARPS <= 4) ? 2 : 3),
 	parameter GRP_W = 2,
@@ -116,7 +119,12 @@ module atg_stc #(
 	input wire vl_we,
 	input wire [5:0] vl_reg,
 	input wire [4:0] vl_lane,
+`ifdef CFG_HAS_STG
+	input wire [NPHYS-1:0] vl_lmask,
+	input wire [BEAT_W-1:0] vl_data,
+`else
 	input wire [31:0] vl_data,
+`endif
 	input wire vl_go,
 	input wire [31:0] vl_mask,
 	input wire [7:0] vl_go_ptbase,
@@ -128,10 +136,20 @@ module atg_stc #(
 	input wire fl_we,
 	input wire [5:0] fl_reg,
 	input wire [4:0] fl_lane,
+`ifdef CFG_HAS_STG
+	input wire [NPHYS-1:0] fl_lmask,
+	input wire [BEAT_W-1:0] fl_data,
+`else
 	input wire [31:0] fl_data,
+`endif
 	input wire fl_pw_we,
 	input wire [11:0] fl_pw_addr,
+`ifdef CFG_HAS_STG
+	input wire [3:0] fl_pw_wmask,
+	input wire [127:0] fl_pw_data,
+`else
 	input wire [31:0] fl_pw_data,
+`endif
 	input wire fl_go,
 	input wire [31:0] fl_mask,
 	input wire [95:0] fl_info,
@@ -179,6 +197,7 @@ module atg_stc #(
 	output wire [LINE_BYTES-1:0] d_req_be,
 	output wire [LINE_BYTES*8-1:0] d_req_wdata,
 	output wire [7:0] d_req_tag,
+	output wire d_req_atom,
 	input wire d_rsp_valid,
 	input wire d_rsp_write,
 	input wire [7:0] d_rsp_tag,
@@ -224,6 +243,15 @@ module atg_stc #(
 	output wire tu_busy,
 	output wire tu_dt_fault,
 	output wire [63:0] tu_dt_fault_addr
+`ifdef CFG_HAS_STG
+	, output wire warp_ret_valid,
+	output wire [WARP_W-1:0] warp_ret_slot,
+	input wire wg_valid,
+	input wire wg_mesh,
+	input wire [47:0] wg_id,
+	input wire [NWARPS-1:0] wg_slot_mask,
+	output wire wg_done
+`endif
 );
 	localparam LINE_BITS = LINE_BYTES * 8;
 	localparam LA_W = ADDR_W - LINE_SHIFT;
@@ -287,6 +315,9 @@ module atg_stc #(
 	assign su_scrub_busy = su_scrub_busy_r;
 
 	atg_su #(
+`ifdef CFG_HAS_STG
+		.BEAT_W(BEAT_W),
+`endif
 		.NPHYS(NPHYS), .NWARPS(NWARPS), .WARP_W(WARP_W), .GRP_W(GRP_W),
 		.NREGS(NREGS), .SB_ENTRIES(SB_ENTRIES), .SBE_W(SBE_W), .NSU(NSU),
 		.SU_INDEX(SU_INDEX), .FRAG_RESERVE(FRAG_RESERVE), .PACKED(PACKED),
@@ -312,12 +343,24 @@ module atg_stc #(
 		.cs_kick(su_cs_kick_u), .cs_mesh(su_cs_mesh_u), .lc_kick(su_lc_kick_u), .inv(su_inv_u),
 		.vl_req(vl_req), .vl_gnt(vl_gnt), .vl_slot(vl_slot),
 		.vl_ptbase(vl_ptbase), .vl_avail(vl_avail),
-		.vl_we(vl_we), .vl_reg(vl_reg), .vl_lane(vl_lane), .vl_data(vl_data),
+		.vl_we(vl_we), .vl_reg(vl_reg), .vl_lane(vl_lane),
+`ifdef CFG_HAS_STG
+		.vl_lmask(vl_lmask),
+`endif
+		.vl_data(vl_data),
 		.vl_go(vl_go), .vl_mask(vl_mask), .vl_go_ptbase(vl_go_ptbase),
 		.fl_req(fl_req), .fl_gnt(fl_gnt), .fl_slot(fl_slot),
 		.fl_avail(fl_avail),
-		.fl_we(fl_we), .fl_reg(fl_reg), .fl_lane(fl_lane), .fl_data(fl_data),
-		.fl_pw_we(fl_pw_we), .fl_pw_addr(fl_pw_addr), .fl_pw_data(fl_pw_data),
+		.fl_we(fl_we), .fl_reg(fl_reg), .fl_lane(fl_lane),
+`ifdef CFG_HAS_STG
+		.fl_lmask(fl_lmask),
+`endif
+		.fl_data(fl_data),
+		.fl_pw_we(fl_pw_we), .fl_pw_addr(fl_pw_addr),
+`ifdef CFG_HAS_STG
+		.fl_pw_wmask(fl_pw_wmask),
+`endif
+		.fl_pw_data(fl_pw_data),
 		.fl_go(fl_go), .fl_mask(fl_mask), .fl_info(fl_info),
 		.pt_rd(pt_rd), .pt_idx(pt_idx), .pt_word(pt_word), .pt_rdata(pt_rdata),
 		.pt_free(pt_free), .pt_free_idx(pt_free_idx), .pt_done(pt_done),
@@ -352,6 +395,10 @@ module atg_stc #(
 		.at_addr(at_addr), .at_a(at_a), .at_b(at_b),
 		.at_rsp_valid(at_rsp_valid), .at_old(at_old), .at_error(at_error),
 		.busy(su_core_busy), .fault(su_fault),
+`ifdef CFG_HAS_STG
+		.warp_ret_valid(warp_ret_valid), .warp_ret_slot(warp_ret_slot),
+		.wg_valid(wg_valid), .wg_mesh(wg_mesh), .wg_id(wg_id), .wg_slot_mask(wg_slot_mask), .wg_done(wg_done),
+`endif
 		.scrub(su_scrub_u), .scrub_busy(su_scrub_busy_u),
 		.fault_kind(su_fault_kind), .fault_addr(su_fault_addr),
 		.fault_stage(su_fault_stage), .fault_wr(su_fault_wr),
@@ -369,7 +416,7 @@ module atg_stc #(
 		.at_rsp_valid(at_rsp_valid), .at_old(at_old), .at_error(at_error),
 		.m_req_valid(d_req_valid), .m_req_ready(d_req_ready), .m_req_write(d_req_write),
 		.m_req_line(d_req_line), .m_req_be(d_req_be), .m_req_wdata(d_req_wdata),
-		.m_req_tag(d_req_tag), .m_rsp_valid(d_rsp_valid), .m_rsp_tag(d_rsp_tag),
+		.m_req_tag(d_req_tag), .m_req_atom(d_req_atom), .m_rsp_valid(d_rsp_valid), .m_rsp_tag(d_rsp_tag),
 		.m_rsp_old(d_rsp_rdata[31:0]), .m_rsp_error(d_rsp_error)
 	);
 

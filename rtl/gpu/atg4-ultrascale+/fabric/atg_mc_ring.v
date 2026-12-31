@@ -55,8 +55,12 @@ module atg_mc_ring #(
 	input wire [NCLIENT-1:0] c_req_chk,
 	input wire [NCLIENT-1:0] c_req_tbl,
 	input wire [NCLIENT*6-1:0] c_req_slot,
+	input wire [NCLIENT*4-1:0] c_req_session,
+	input wire [NCLIENT*2-1:0] c_req_exec_type,
 	input wire [NCLIENT-1:0] c_req_nocache,
 	input wire [NCLIENT-1:0] c_req_prot,
+	input wire [NCLIENT-1:0] c_req_virt,
+	input wire [NCLIENT-1:0] c_req_atom,
 	output wire [NCLIENT-1:0] c_rsp_valid,
 	output wire [NCLIENT-1:0] c_rsp_write,
 	output wire [NCLIENT*8-1:0] c_rsp_tag,
@@ -90,7 +94,7 @@ module atg_mc_ring #(
 	localparam LAW = VRAM_AW - LINE_SHIFT;
 	localparam BE_LO = 20 + RW + LAW;
 	localparam BE_HI = BE_LO + LINE_BYTES;
-	localparam EXTHW2 = BE_HI + 19;
+	localparam EXTHW2 = BE_HI + 20;
 	localparam SPLIT_ROOT = (HAS_ROOT != 0 && ROOT_SPLIT != 0) ? 1 : 0;
 	localparam NX = SPLIT_ROOT ? (NCLIENT - 1) : NCLIENT;
 
@@ -148,8 +152,8 @@ module atg_mc_ring #(
 				.req_wdata(c_req_wdata[c*LB +: LB]), .req_tag(c_req_tag[c*8 +: 8]),
 				.req_chk(c_req_chk[c]), .req_tbl(c_req_tbl[c]),
 				.req_slot(c_req_slot[c*6 +: 6]),
-				.req_session(4'd0), .req_exec_type(2'd0),
-				.req_nocache(c_req_nocache[c]), .req_prot(c_req_prot[c]),
+				.req_session(c_req_session[c*4 +: 4]), .req_exec_type(c_req_exec_type[c*2 +: 2]),
+				.req_nocache(c_req_nocache[c]), .req_prot(c_req_prot[c]), .req_virt(c_req_virt[c]), .req_atom(c_req_atom[c]),
 				.rsp_valid(c_rsp_valid[c]), .rsp_write(c_rsp_write[c]),
 				.rsp_tag(c_rsp_tag[c*8 +: 8]), .rsp_rdata(c_rsp_rdata[c*LB +: LB]),
 				.rsp_error(c_rsp_error[c]), .rsp_nocache(rsp_nocache[c]),
@@ -173,7 +177,8 @@ module atg_mc_ring #(
 			assign leaf_req_last[J] = 1'b0;
 			assign leaf_rsp_ready[J] = 1'b1;
 			wire unused_blt = &{1'b0, leaf_req_ready[J], leaf_rsp_valid[J], leaf_rsp_data[J*RFW +: RFW],
-				c_req_nocache[c], c_req_prot[c]};
+				c_req_session[c*4 +: 4], c_req_exec_type[c*2 +: 2],
+				c_req_nocache[c], c_req_prot[c], c_req_virt[c], c_req_atom[c]};
 		end else begin : g_ring_leaf
 			localparam J = (SPLIT_ROOT && c > ROOT_CLIENT) ? (c - 1) : c;
 			atg_mc_amb2rt #(
@@ -189,8 +194,8 @@ module atg_mc_ring #(
 				.req_wdata(c_req_wdata[c*LB +: LB]), .req_tag(c_req_tag[c*8 +: 8]),
 				.req_chk(c_req_chk[c]), .req_tbl(c_req_tbl[c]),
 				.req_slot(c_req_slot[c*6 +: 6]),
-				.req_session(4'd0), .req_exec_type(2'd0),
-				.req_nocache(c_req_nocache[c]), .req_prot(c_req_prot[c]),
+				.req_session(c_req_session[c*4 +: 4]), .req_exec_type(c_req_exec_type[c*2 +: 2]),
+				.req_nocache(c_req_nocache[c]), .req_prot(c_req_prot[c]), .req_virt(c_req_virt[c]), .req_atom(c_req_atom[c]),
 				.rsp_valid(c_rsp_valid[c]), .rsp_write(c_rsp_write[c]),
 				.rsp_tag(c_rsp_tag[c*8 +: 8]), .rsp_rdata(c_rsp_rdata[c*LB +: LB]),
 				.rsp_error(c_rsp_error[c]), .rsp_nocache(rsp_nocache[c]),
