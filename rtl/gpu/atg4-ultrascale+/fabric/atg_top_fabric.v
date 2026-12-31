@@ -54,6 +54,7 @@ module atg_top_fabric #(
 	input wire [NCLIENT-1:0] c_req_nocache,
 	input wire [NCLIENT-1:0] c_req_prot,
 	input wire [NCLIENT-1:0] c_req_virt,
+	input wire [NCLIENT-1:0] c_req_atom,
 
 	output wire [NCLIENT-1:0] rsp_valid,
 	output wire [NCLIENT-1:0] rsp_write,
@@ -70,7 +71,7 @@ module atg_top_fabric #(
 
 	/* Root interface to atg_mc (normal + DC priority class).
 	 * Spec §4.1: DC is an ordinary port (ROOT_CLIENT) on the fabric and is
-	 * carried in its own priority class (s_req_*/s_rsp_*) up to MC so DC
+	 * carried in its own priority class (s_req / s_rsp) up to MC so DC
 	 * requests never wait behind other units' requests.  When ROOT_KEEP != 0,
 	 * GPU reset (flush) does not empty DC's class. */
 	output wire r_req_valid,
@@ -185,7 +186,7 @@ module atg_top_fabric #(
 			.c_req_exec_type(c_req_exec_type),
 			.c_req_nocache(c_req_nocache),
 			.c_req_prot(c_req_prot),
-			.c_req_virt(c_req_virt),
+			.c_req_virt(c_req_virt), .c_req_atom(c_req_atom),
 			.c_rsp_valid(rsp_valid), .c_rsp_write(rsp_write), .c_rsp_tag(rsp_tag),
 			.c_rsp_rdata(rsp_rdata), .c_rsp_error(rsp_error), .rsp_nocache(rsp_nocache),
 			.r_req_valid(r_req_valid), .r_req_ready(r_req_ready), .r_req_data(r_req_data),
@@ -213,7 +214,7 @@ module atg_top_fabric #(
 			.c_req_exec_type(c_req_exec_type),
 			.c_req_nocache(c_req_nocache),
 			.c_req_prot(c_req_prot),
-			.c_req_virt(c_req_virt),
+			.c_req_virt(c_req_virt), .c_req_atom(c_req_atom),
 			.c_rsp_valid(rsp_valid), .c_rsp_write(rsp_write), .c_rsp_tag(rsp_tag),
 			.c_rsp_rdata(rsp_rdata), .c_rsp_error(rsp_error), .rsp_nocache(rsp_nocache),
 			.r_req_valid(r_req_valid), .r_req_ready(r_req_ready), .r_req_data(r_req_data),
@@ -243,7 +244,7 @@ module atg_top_fabric #(
 			.c_req_exec_type(c_req_exec_type),
 			.c_req_nocache(c_req_nocache),
 			.c_req_prot(c_req_prot),
-			.c_req_virt(c_req_virt),
+			.c_req_virt(c_req_virt), .c_req_atom(c_req_atom),
 			.c_rsp_valid(rsp_valid), .c_rsp_write(rsp_write), .c_rsp_tag(rsp_tag),
 			.c_rsp_rdata(rsp_rdata), .c_rsp_error(rsp_error), .rsp_nocache(rsp_nocache),
 			.r_req_valid(r_req_valid), .r_req_ready(r_req_ready), .r_req_data(r_req_data),

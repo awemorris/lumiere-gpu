@@ -83,6 +83,7 @@ module atg_mc_prot #(
 	input wire [LINE_BYTES*8-1:0] a_head,
 	input wire [LINE_BYTES*8-1:0] a_data,
 	input wire a_ap,
+	input wire a_atom,
 	output wire a_take,
 
 	/* D: the display controller's request (HAS_DC). */
@@ -104,6 +105,7 @@ module atg_mc_prot #(
 	output wire [LINE_BYTES*8-1:0] g_wdata,
 	output wire [16+RW-1:0] g_user,
 	output wire g_nc,
+	output wire g_atom,
 
 	/* Refusals and the requests that left the root. */
 	input wire err_busy,
@@ -530,6 +532,7 @@ module atg_mc_prot #(
 		assign g_user  = pm_sel_w ? {{RW{1'b0}}, 8'hFF, 7'd0, pm_keep_d} :
 			(pm_sel_d ? {d_head[20 +: RW], d_head[19:4]} : {a_head[20 +: RW], a_head[19:4]});
 		assign g_nc    = pm_sel_w ? 1'b1 : (pm_sel_d ? (d_head[EXTHW] || d_head[HW]) : pm_a_nc);
+		assign g_atom  = pm_sel_a && a_atom;
 
 		wire pm_b_idle_d = (pm_st == PM_IDLE) && pm_d_on && pm_d_dir_bad && (!flush || ROOT_KEEP != 0);
 		wire pm_b_idle_a = (pm_st == PM_IDLE) && !pm_d_on && !pm_dc_need_chk && a_valid && pm_a_dir_bad && !flush;
@@ -697,6 +700,7 @@ module atg_mc_prot #(
 		assign g_wdata  = a_data;
 		assign g_user   = {a_head[20 +: RW], a_head[19:4]};
 		assign g_nc     = a_head[EXTHW] || a_head[HW];
+		assign g_atom   = g_sel && a_atom;
 		assign bad      = !err_busy && a_valid && !a_inside;
 		assign bad_head = a_head[HPW-1:0];
 		assign bad_line = a_line;
@@ -734,6 +738,7 @@ module atg_mc_prot #(
 
 	/* State signals (aliased out to module-level wires for testbench visibility) */
 	reg j_v_r, j_write_r, j_nc_r, p_nc_r, d_r_nc, ad_r_nc;
+	reg j_atom_r, p_atom_r, ad_r_atom;
 	reg [HPW-1:0] j_head;
 	reg [LB-1:0] j_data;
 	reg [LA_W-1:0] j_line;
@@ -1110,6 +1115,8 @@ module atg_mc_prot #(
 	assign g_user   = g_user_mux_w;
 	wire x_nc_w     = j2_src_p ? p_nc_r : j_nc_r;
 	assign g_nc     = sel_w || (sel_d ? d_r_nc : (sel_x ? x_nc_w : ad_r_nc));
+	wire x_atom_w   = j2_src_p ? p_atom_r : j_atom_r;
+	assign g_atom   = !sel_w && !sel_d && (sel_x ? x_atom_w : ad_r_atom);
 
 	assign bad_head = bad_head_w;
 	assign bad_line = bad_line_w;
@@ -1884,6 +1891,7 @@ module atg_mc_prot #(
 			ad_r_tw     <= a_tw;
 			ad_r_chk    <= a_chk;
 			ad_r_nc     <= a_head[EXTHW] || a_head[HW];
+			ad_r_atom   <= a_atom;
 		end
 		if (!j_v_c[3])
 			j_idx[GW/2-1:0] <= a_idx[GW/2-1:0];
@@ -1893,6 +1901,7 @@ module atg_mc_prot #(
 			j_rng     <= a_rng;
 			j_write_r <= a_head[1] || rmw_of(a_head[19:12]);
 			j_nc_r    <= a_head[EXTHW] || a_head[HW];
+			j_atom_r  <= a_atom;
 		end
 		if (!p_v_c[12])
 			p_idx[GW/2-1:0] <= j_idx[GW/2-1:0];
@@ -1902,6 +1911,7 @@ module atg_mc_prot #(
 			p_rng     <= j_rng;
 			p_write_r <= j_write_r;
 			p_nc_r    <= j_nc_r;
+			p_atom_r  <= j_atom_r;
 		end
 	end
 
@@ -2077,6 +2087,7 @@ module atg_mc_prot #(
 	input wire [LINE_BYTES*8-1:0] a_head,
 	input wire [LINE_BYTES*8-1:0] a_data,
 	input wire a_ap,
+	input wire a_atom,
 	output wire a_take,
 
 	/* D: the display controller's request (HAS_DC). */
@@ -2098,6 +2109,7 @@ module atg_mc_prot #(
 	output wire [LINE_BYTES*8-1:0] g_wdata,
 	output wire [16+RW-1:0] g_user,
 	output wire g_nc,
+	output wire g_atom,
 
 	/* Refusals and the requests that left the root. */
 	input wire err_busy,
@@ -2447,6 +2459,7 @@ module atg_mc_prot #(
 		assign g_user  = pm_sel_w ? {{RW{1'b0}}, 8'hFF, 7'd0, pm_keep_d} :
 			(pm_sel_d ? {d_head[20 +: RW], d_head[19:4]} : {a_head[20 +: RW], a_head[19:4]});
 		assign g_nc    = pm_sel_w ? 1'b1 : (pm_sel_d ? (d_head[EXTHW] || d_head[HW]) : pm_a_nc);
+		assign g_atom  = pm_sel_a && a_atom;
 
 		wire pm_b_idle_d = (pm_st == PM_IDLE) && pm_d_on && pm_d_dir_bad && (!flush || ROOT_KEEP != 0);
 		wire pm_b_idle_a = (pm_st == PM_IDLE) && !pm_d_on && !pm_dc_need_chk && a_valid && pm_a_dir_bad && !flush;
@@ -2599,31 +2612,31 @@ module atg_mc_prot #(
 			lim_up_co, g_diff_bo, tgran_co, tend_co, aperture_base[11:0], disp_prot_chk_pa[11:0]};
 	end else begin : g_std
 
-	reg j_v, j_write_r, j_nc_r;
+	reg j_v, j_write_r, j_nc_r, j_atom_r;
 	reg [HPW-1:0] j_head;
 	reg [LB-1:0] j_data;
 	reg [LA_W-1:0] j_line;
 	reg [GW-1:0] j_idx, p_idx;
 	reg j_rng, p_rng;
-	reg p_v, p_walk, p_stale, p_err, p_write_r, p_nc_r, inv_pend;
+	reg p_v, p_walk, p_stale, p_err, p_write_r, p_nc_r, p_atom_r, inv_pend;
 	reg [HPW-1:0] p_head;
 	reg [LB-1:0] p_data;
 	reg [LA_W-1:0] p_line;
 
 	/* Stage 1a/1b/1c pipeline registers (matches 2-cycle PLB & CAM lookup latency) */
-	reg s1_v, s1_src_p, s1_p_err, s1_rng, s1_write, s1_nc;
+	reg s1_v, s1_src_p, s1_p_err, s1_rng, s1_write, s1_nc, s1_atom;
 	reg [HPW-1:0] s1_head;
 	reg [LB-1:0] s1_data;
 	reg [LA_W-1:0] s1_line;
 	reg [GW-1:0] s1_idx;
 
-	reg s1b_v, s1b_src_p, s1b_p_err, s1b_rng, s1b_write, s1b_nc;
+	reg s1b_v, s1b_src_p, s1b_p_err, s1b_rng, s1b_write, s1b_nc, s1b_atom;
 	reg [HPW-1:0] s1b_head;
 	reg [LB-1:0] s1b_data;
 	reg [LA_W-1:0] s1b_line;
 	reg [GW-1:0] s1b_idx;
 
-	reg s1c_v, s1c_src_p, s1c_p_err, s1c_rng, s1c_write, s1c_nc, s1c_cap;
+	reg s1c_v, s1c_src_p, s1c_p_err, s1c_rng, s1c_write, s1c_nc, s1c_cap, s1c_atom;
 	reg [HPW-1:0] s1c_head;
 	reg [LB-1:0] s1c_data;
 	reg [LA_W-1:0] s1c_line;
@@ -2643,7 +2656,7 @@ module atg_mc_prot #(
 	reg j2_src_p;
 	reg j2_p_err;
 	reg j2_write_r;
-	reg j2_nc;
+	reg j2_nc, j2_atom;
 	reg [HPW-1:0] j2_head;
 	reg [LB-1:0] j2_data;
 	reg [LA_W-1:0] j2_line;
@@ -2795,6 +2808,7 @@ module atg_mc_prot #(
 	assign g_wdata = sel_d ? d_data : sel_x ? j2_data : a_data;
 	assign g_user = sel_w ? {{RW{1'b0}}, 8'hFF, 8'h00} : {g_head[20 +: RW], g_head[19:4]};
 	assign g_nc = sel_w ? 1'b1 : (sel_d ? (d_head[EXTHW] || d_head[HW]) : (sel_x ? j2_nc : (a_head[EXTHW] || a_head[HW])));
+	assign g_atom = !sel_w && !sel_d && (sel_x ? j2_atom : a_atom);
 
 	/* The refusal: D, J or P, A; only when no AXI grant is made. */
 	wire bd_d = d_on && !d_inside;
@@ -2928,6 +2942,7 @@ module atg_mc_prot #(
 			s1_rng   <= j1_rng;
 			s1_write <= j1_write;
 			s1_nc    <= src_p ? p_nc_r : j_nc_r;
+			s1_atom  <= src_p ? p_atom_r : j_atom_r;
 		end
 		if (!flush && s1a_advance) begin
 			s1b_src_p <= s1_src_p;
@@ -2939,6 +2954,7 @@ module atg_mc_prot #(
 			s1b_rng   <= s1_rng;
 			s1b_write <= s1_write;
 			s1b_nc    <= s1_nc;
+			s1b_atom  <= s1_atom;
 		end
 		if (!flush && s1b_v && !chg) begin
 			s1c_src_p <= s1b_src_p;
@@ -2950,6 +2966,7 @@ module atg_mc_prot #(
 			s1c_rng   <= s1b_rng;
 			s1c_write <= s1b_write;
 			s1c_nc    <= s1b_nc;
+			s1c_atom  <= s1b_atom;
 		end
 		if (!flush && s1c_v && !s1c_cap && !s1c_advance && !chg) begin
 			s1c_b   <= s_b;
@@ -2961,6 +2978,7 @@ module atg_mc_prot #(
 			j2_p_err   <= s1c_p_err;
 			j2_write_r <= s1c_write;
 			j2_nc      <= s1c_nc;
+			j2_atom    <= s1c_atom;
 			j2_head    <= s1c_head;
 			j2_data    <= s1c_data;
 			j2_line    <= s1c_line;
@@ -3037,6 +3055,7 @@ module atg_mc_prot #(
 			j_rng <= a_rng;
 			j_write_r <= a_head[1] || rmw_of(a_head[19:12]);
 			j_nc_r <= a_head[EXTHW] || a_head[HW];
+			j_atom_r <= a_atom;
 		end
 		if (j_to_p) begin
 			p_head <= j2_head;
@@ -3046,6 +3065,7 @@ module atg_mc_prot #(
 			p_rng <= j2_rng;
 			p_write_r <= j2_write_r;
 			p_nc_r <= j2_nc;
+			p_atom_r <= j2_atom;
 		end
 	end
 

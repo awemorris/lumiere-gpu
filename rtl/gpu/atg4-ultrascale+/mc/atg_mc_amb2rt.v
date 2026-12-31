@@ -49,6 +49,7 @@ module atg_mc_amb2rt #(
 	input wire req_nocache,
 	input wire req_prot,
 	input wire req_virt,
+	input wire req_atom,
 	output wire rsp_valid,
 	output wire rsp_write,
 	output wire [7:0] rsp_tag,
@@ -67,7 +68,7 @@ module atg_mc_amb2rt #(
 	localparam integer LAW = VRAM_AW - LINE_SHIFT;
 	localparam integer HW = 20 + RW + LAW + LINE_BYTES + 7;
 	localparam integer EXTHW = HW + 10;
-	localparam integer EXTHW2 = EXTHW + 3;
+	localparam integer EXTHW2 = EXTHW + 4;
 	localparam integer LINE_BITS = LINE_BYTES * 8;
 
 	wire outside;
@@ -82,7 +83,7 @@ module atg_mc_amb2rt #(
 	endgenerate
 
 	wire [7:0] client_w = (SPLIT != 0 && req_tag[6]) ? ALT_CLIENT : CLIENT;
-	wire [EXTHW2-1:0] header = {req_virt, req_prot, req_nocache, req_exec_type, req_session, CLIENT_HI,
+	wire [EXTHW2-1:0] header = {req_atom, req_virt, req_prot, req_nocache, req_exec_type, req_session, CLIENT_HI,
 		req_slot, req_tbl, req_be, req_line[LAW-1:0], ROUTE, client_w, req_tag,
 		req_chk, outside, req_write, PRIO != 0};
 

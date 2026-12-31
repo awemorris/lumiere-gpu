@@ -1107,6 +1107,7 @@ module atg_top #(
 	wire [NCLIENT-1:0] c_req_nocache;
 	wire [NCLIENT-1:0] c_req_prot;
 	wire [NCLIENT-1:0] c_req_virt;
+	wire [NCLIENT-1:0] c_req_atom;
 	wire [NCLIENT-1:0] rsp_valid;
 	wire [NCLIENT-1:0] rsp_write_v;
 	wire [NCLIENT*8-1:0] rsp_tag_v;
@@ -1123,6 +1124,7 @@ module atg_top #(
 	wire [NCLIENT*LINE_BYTES-1:0] u_req_be;
 	wire [NCLIENT*LINE_BITS-1:0] u_req_wdata;
 	wire [NCLIENT*8-1:0] u_req_tag;
+	wire [NCLIENT-1:0] u_req_atom;
 	wire [NCLIENT-1:0] u_req_chk, u_req_tbl;
 	wire [NCLIENT*6-1:0] u_req_slot;
 	wire [NCLIENT-1:0] u_rsp_valid;
@@ -1282,6 +1284,7 @@ module atg_top #(
 		assign u_req_be[1*LINE_BYTES +: LINE_BYTES] = {LINE_BYTES{1'b0}};
 		assign u_req_wdata[1*LINE_BITS +: LINE_BITS] = {LINE_BITS{1'b0}};
 		assign u_req_tag[1*8 +: 8] = 8'd0;
+		assign u_req_atom[1] = 1'b0;
 	end
 	endgenerate
 
@@ -1298,7 +1301,7 @@ module atg_top #(
 	wire [NPORT*6-1:0] p_req_slot;
 	wire [NPORT*4-1:0] p_req_session;
 	wire [NPORT*2-1:0] p_req_exec_type;
-	wire [NPORT-1:0] p_req_nocache, p_req_prot, p_req_virt;
+	wire [NPORT-1:0] p_req_nocache, p_req_prot, p_req_virt, p_req_atom;
 	wire [NPORT-1:0] p_rsp_valid, p_rsp_write, p_rsp_error, p_rsp_nocache;
 	wire [NPORT*8-1:0] p_rsp_tag;
 	wire [NPORT*LINE_BITS-1:0] p_rsp_rdata;
@@ -1370,6 +1373,7 @@ module atg_top #(
 			assign rsp_error_v[C_ROP] = p_rsp_error[pp];
 			assign rsp_nocache[C_VF] = p_rsp_nocache[pp];
 			assign rsp_nocache[C_ROP] = p_rsp_nocache[pp];
+			assign p_req_atom[pp] = 1'b0;
 		end else begin : g_client
 			assign p_req_valid[pp] = c_req_valid[CC];
 			assign c_req_ready[CC] = p_req_ready[pp];
@@ -1386,6 +1390,7 @@ module atg_top #(
 			assign p_req_nocache[pp] = c_req_nocache[CC];
 			assign p_req_prot[pp] = c_req_prot[CC];
 			assign p_req_virt[pp] = c_req_virt[CC];
+			assign p_req_atom[pp] = c_req_atom[CC];
 			assign rsp_valid[CC] = p_rsp_valid[pp];
 			assign rsp_write_v[CC] = p_rsp_write[pp];
 			assign rsp_tag_v[CC*8 +: 8] = p_rsp_tag[pp*8 +: 8];
@@ -1451,6 +1456,7 @@ module atg_top #(
 		.c_req_nocache(p_req_nocache),
 		.c_req_prot(p_req_prot),
 		.c_req_virt(p_req_virt),
+		.c_req_atom(p_req_atom),
 		.rsp_valid(p_rsp_valid),
 		.rsp_write(p_rsp_write),
 		.rsp_tag(p_rsp_tag),
@@ -1939,6 +1945,7 @@ module atg_top #(
 			assign c_req_nocache[pc] = cp_req_nocache;
 			assign c_req_prot[pc] = PMEM && cp_req_prot;
 			assign c_req_virt[pc] = 1'b0;
+			assign c_req_atom[pc] = 1'b0;
 			assign u_req_chk[pc] = 1'b0;
 			assign u_req_tbl[pc] = 1'b0;
 			assign u_req_slot[pc*6 +: 6] = 6'd0;
@@ -1951,6 +1958,7 @@ module atg_top #(
 			assign c_req_nocache[pc] = cpu_req_nocache;
 			assign c_req_prot[pc] = PMEM && cpu_req_prot;
 			assign c_req_virt[pc] = cpu_req_virt;
+			assign c_req_atom[pc] = 1'b0;
 			assign u_req_chk[pc] = 1'b0;
 			assign u_req_tbl[pc] = 1'b0;
 			assign u_req_slot[pc*6 +: 6] = 6'd0;
@@ -1963,6 +1971,7 @@ module atg_top #(
 			assign c_req_nocache[pc] = 1'b0;
 			assign c_req_prot[pc] = 1'b0;
 			assign c_req_virt[pc] = 1'b0;
+			assign c_req_atom[pc] = 1'b0;
 			assign u_req_chk[pc] = 1'b0;
 			assign u_req_tbl[pc] = 1'b0;
 			assign u_req_slot[pc*6 +: 6] = 6'd0;
@@ -1975,6 +1984,7 @@ module atg_top #(
 			assign c_req_nocache[pc] = HAS_DISP != 0 ? 1'b1 : 1'b0;
 			assign c_req_prot[pc] = 1'b0;
 			assign c_req_virt[pc] = 1'b0;
+			assign c_req_atom[pc] = 1'b0;
 			assign u_req_chk[pc] = 1'b0;
 			assign u_req_tbl[pc] = 1'b0;
 			assign u_req_slot[pc*6 +: 6] = 6'd0;
@@ -2457,6 +2467,7 @@ module atg_top #(
 		assign u_req_be[C_VF*LINE_BYTES +: LINE_BYTES] = fpc_v_req_be;
 		assign u_req_wdata[C_VF*LINE_BITS +: LINE_BITS] = fpc_v_req_wdata;
 		assign u_req_tag[C_VF*8 +: 8] = fpc_v_req_tag;
+		assign u_req_atom[C_VF] = 1'b0;
 		assign fpc_v_req_ready = u_req_ready[C_VF];
 		assign fpc_v_rsp_valid = u_rsp_valid[C_VF];
 		assign fpc_v_rsp_write = u_rsp_write[C_VF];
@@ -2480,6 +2491,7 @@ module atg_top #(
 		assign u_req_be[C_ROP*LINE_BYTES +: LINE_BYTES] = fpc_r_req_be;
 		assign u_req_wdata[C_ROP*LINE_BITS +: LINE_BITS] = fpc_r_req_wdata;
 		assign u_req_tag[C_ROP*8 +: 8] = fpc_r_req_tag;
+		assign u_req_atom[C_ROP] = 1'b0;
 		assign fpc_r_req_ready = u_req_ready[C_ROP];
 		assign fpc_r_rsp_valid = u_rsp_valid[C_ROP];
 		assign fpc_r_rsp_write = u_rsp_write[C_ROP];
@@ -2888,6 +2900,7 @@ module atg_top #(
 			assign u_req_be[C_TU*LINE_BYTES +: LINE_BYTES] = stc_t_req_be;
 			assign u_req_wdata[C_TU*LINE_BITS +: LINE_BITS] = stc_t_req_wdata;
 			assign u_req_tag[C_TU*8 +: 8] = stc_t_req_tag;
+			assign u_req_atom[C_TU] = 1'b0;
 		end else begin : g_stc_notu_amb
 			wire unused_stc_t = &{1'b0, stc_t_req_valid, stc_t_req_write, stc_t_req_line,
 				stc_t_req_be, stc_t_req_wdata, stc_t_req_tag};
@@ -3091,11 +3104,14 @@ module atg_top #(
 				.m_req_valid(u_req_valid[GM]), .m_req_ready(u_req_ready[GM]), .m_req_write(u_req_write[GM]),
 				.m_req_line(u_req_line[GM*UNIT_LA_W +: UNIT_LA_W]), .m_req_be(u_req_be[GM*LINE_BYTES +: LINE_BYTES]),
 				.m_req_wdata(u_req_wdata[GM*LINE_BITS +: LINE_BITS]), .m_req_tag(u_req_tag[GM*8 +: 8]),
+				.m_req_atom(u_req_atom[GM]),
 				.m_rsp_valid(u_rsp_valid[GM]), .m_rsp_write(u_rsp_write[GM]), .m_rsp_tag(u_rsp_tag[GM*8 +: 8]),
 				.m_rsp_rdata(u_rsp_rdata[GM*LINE_BITS +: LINE_BITS]), .m_rsp_error(u_rsp_error[GM]),
 				.m_rsp_nocache(u_rsp_nocache[GM]),
 				.mc_inv_valid(stg_mc_inv_valid), .mc_inv_line(stg_mc_inv_line[UNIT_LA_W-1:0])
 			);
+			assign u_req_atom[GV] = 1'b0;
+			assign u_req_atom[GR] = 1'b0;
 		end
 `else
 		wire stg_abort_empty_u;
@@ -3187,6 +3203,7 @@ module atg_top #(
 			.m_req_be(u_req_be[C_SU*LINE_BYTES +: LINE_BYTES]),
 			.m_req_wdata(u_req_wdata[C_SU*LINE_BITS +: LINE_BITS]),
 			.m_req_tag(u_req_tag[C_SU*8 +: 8]),
+			.m_req_atom(u_req_atom[C_SU]),
 			.m_rsp_valid(u_rsp_valid[C_SU]), .m_rsp_write(u_rsp_write[C_SU]), .m_rsp_tag(u_rsp_tag[C_SU*8 +: 8]),
 			.m_rsp_rdata(u_rsp_rdata[C_SU*LINE_BITS +: LINE_BITS]), .m_rsp_error(u_rsp_error[C_SU]),
 			.m_rsp_nocache(u_rsp_nocache[C_SU]),
@@ -3289,6 +3306,7 @@ module atg_top #(
 			.d_req_be(u_req_be[C_SU*LINE_BYTES +: LINE_BYTES]),
 			.d_req_wdata(u_req_wdata[C_SU*LINE_BITS +: LINE_BITS]),
 			.d_req_tag(u_req_tag[C_SU*8 +: 8]),
+			.d_req_atom(u_req_atom[C_SU]),
 			.d_rsp_valid(u_rsp_valid[C_SU]), .d_rsp_write(u_rsp_write[C_SU]), .d_rsp_tag(u_rsp_tag[C_SU*8 +: 8]),
 			.d_rsp_rdata(u_rsp_rdata[C_SU*LINE_BITS +: LINE_BITS]), .d_rsp_error(u_rsp_error[C_SU]),
 			.d_rsp_nocache(u_rsp_nocache[C_SU]),
@@ -4493,6 +4511,7 @@ module atg_top #(
 			assign c_req_nocache[gi] = 1'b0;
 			assign c_req_prot[gi] = 1'b0;
 			assign c_req_virt[gi] = (HAS_HW_WALKER != 0) ? 1'b1 : 1'b0;
+			assign c_req_atom[gi] = u_req_atom[gi];
 			assign u_rsp_valid[gi] = rsp_valid[gi];
 			assign u_rsp_write[gi] = rsp_write_v[gi];
 			assign u_rsp_tag[gi*8 +: 8] = rsp_tag_v[gi*8 +: 8];
@@ -4530,6 +4549,7 @@ module atg_top #(
 				assign c_req_nocache[1] = 1'b0;
 				assign c_req_prot[1] = 1'b0;
 				assign c_req_virt[1] = 1'b0;
+				assign c_req_atom[1] = 1'b0;
 				wire unused_no_blt = &{1'b0, u_req_line[1*UNIT_LA_W +: UNIT_LA_W],
 					u_req_chk[1], u_req_tbl[1], u_req_slot[1*6 +: 6], u_req_exec[1]};
 			end

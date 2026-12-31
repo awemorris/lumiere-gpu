@@ -44,6 +44,7 @@ module atg_mc_atom_root #(
 	input wire i_valid,
 	output wire i_ready,
 	input wire i_write,
+	input wire i_atom,
 	input wire [LA_W-1:0] i_line,
 	input wire [LINE_BYTES-1:0] i_be,
 	input wire [LINE_BYTES*8-1:0] i_wdata,
@@ -83,7 +84,9 @@ module atg_mc_atom_root #(
 	reg [3:0] op_r;
 	reg [WW-1:0] widx_r;
 
-	wire is_atom = i_write && i_user[7] && i_user[15:8] == ATOM_CLIENT;
+	/* Dedicated is_atom bit on the request (spec §4): works across any number
+	 * of STCs and GPCs without client-ID masking. */
+	wire is_atom = i_write && i_atom;
 	wire take = i_valid && i_ready && is_atom;
 
 	assign o_valid = own_r || (i_valid && !is_atom);
@@ -100,7 +103,9 @@ module atg_mc_atom_root #(
 	/* No plain request is left shown below after this cycle. */
 	wire below_free = !(o_valid && !o_ready);
 
-	wire mine = r_valid && r_user[7] && r_user[15:8] == ATOM_CLIENT;
+	/* One atomic is in flight at a time; match its latched user_r on response. */
+	wire mine = r_valid && (st == RWAIT || st == WWAIT) && (r_user == user_r);
+	wire unused_atom_client = &{1'b0, ATOM_CLIENT};
 	assign p_valid = r_valid && !(mine && st == RWAIT && !r_error);
 	assign p_rdata_lo = (mine && st == WWAIT) ? old_r : r_rdata[31:0];
 

@@ -38,6 +38,7 @@ module atg_stg_l2 #(
 	output wire s_req_ready,
 	input wire s_req_write,
 	input wire s_req_insn,
+	input wire s_req_atom,
 	input wire [ADDR_W-LINE_SHIFT-1:0] s_req_line,
 	input wire [LINE_BYTES-1:0] s_req_be,
 	input wire [LINE_BYTES*8-1:0] s_req_wdata,
@@ -54,6 +55,7 @@ module atg_stg_l2 #(
 	output reg m_req_valid,
 	input wire m_req_ready,
 	output reg m_req_write,
+	output reg m_req_atom,
 	output reg [ADDR_W-LINE_SHIFT-1:0] m_req_line,
 	output reg [LINE_BYTES-1:0] m_req_be,
 	output reg [LINE_BYTES*8-1:0] m_req_wdata,
@@ -246,6 +248,7 @@ module atg_stg_l2 #(
 			s_rsp_error <= 1'b0;
 			m_req_valid <= 1'b0;
 			m_req_write <= 1'b0;
+			m_req_atom  <= 1'b0;
 			m_req_line  <= {LA_W{1'b0}};
 			m_req_be    <= {LINE_BYTES{1'b0}};
 			m_req_wdata <= {LINE_BITS{1'b0}};
@@ -296,6 +299,7 @@ module atg_stg_l2 #(
 					st_otag[free_st_idx] <= s_req_tag;
 					m_req_valid <= 1'b1;
 					m_req_write <= 1'b1;
+					m_req_atom  <= s_req_atom;
 					m_req_line  <= s_req_line;
 					m_req_be    <= s_req_be;
 					m_req_wdata <= s_req_wdata;
@@ -309,6 +313,7 @@ module atg_stg_l2 #(
 					fill_otag[free_fill_idx]  <= s_req_tag;
 					m_req_valid <= 1'b1;
 					m_req_write <= 1'b0;
+					m_req_atom  <= 1'b0;
 					m_req_line  <= s_req_line;
 					m_req_be    <= {LINE_BYTES{1'b0}};
 					m_req_wdata <= {LINE_BITS{1'b0}};

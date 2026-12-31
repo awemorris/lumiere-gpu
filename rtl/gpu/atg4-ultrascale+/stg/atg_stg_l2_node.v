@@ -29,6 +29,7 @@ module atg_stg_l2_node #(
 	output wire l5_ready,
 	input wire l5_write,
 	input wire l5_insn,
+	input wire l5_atom,
 	input wire [ADDR_W-LINE_SHIFT-1:0] l5_line,
 	input wire [LINE_BYTES-1:0] l5_be,
 	input wire [LINE_BYTES*8-1:0] l5_wdata,
@@ -56,6 +57,7 @@ module atg_stg_l2_node #(
 	input wire l2_s_req_ready,
 	output wire l2_s_req_write,
 	output wire l2_s_req_insn,
+	output wire l2_s_req_atom,
 	output wire [ADDR_W-LINE_SHIFT-1:0] l2_s_req_line,
 	output wire [LINE_BYTES-1:0] l2_s_req_be,
 	output wire [LINE_BYTES*8-1:0] l2_s_req_wdata,
@@ -76,6 +78,7 @@ module atg_stg_l2_node #(
 	assign l5_ready       = l2_s_req_ready;
 	assign l2_s_req_write = l5_write;
 	assign l2_s_req_insn  = l5_insn;
+	assign l2_s_req_atom  = l5_atom;
 	assign l2_s_req_line  = l5_line;
 	assign l2_s_req_be    = l5_be;
 	assign l2_s_req_wdata = l5_wdata;

@@ -60,6 +60,7 @@ module atg_su_atreq #(
 	output wire [LINE_BYTES-1:0] m_req_be,
 	output wire [LINE_BYTES*8-1:0] m_req_wdata,
 	output wire [7:0] m_req_tag,
+	output wire m_req_atom,
 	input wire m_rsp_valid,
 	input wire [7:0] m_rsp_tag,
 	input wire [31:0] m_rsp_old,	/* rdata[31:0] */
@@ -136,6 +137,7 @@ module atg_su_atreq #(
 	assign m_req_line = sel_at ? addr[ADDR_W-3:WW] : d_req_line;
 	assign m_req_be = sel_at ? be : d_req_be;
 	assign m_req_tag = sel_at ? {1'b1, 5'd0, stage} : d_req_tag;
+	assign m_req_atom = sel_at;
 	assign m_req_wdata[71:0] = sel_at ? {widx, op, b, a} : d_req_wdata[71:0];
 	assign m_req_wdata[LINE_BYTES*8-1:72] = d_req_wdata[LINE_BYTES*8-1:72];
 

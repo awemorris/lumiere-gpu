@@ -143,6 +143,7 @@ module atg_stg_node #(
 	output wire up_l5_ready,
 	input wire up_l5_write,
 	input wire up_l5_insn,
+	input wire up_l5_atom,
 	input wire [ADDR_W-LINE_SHIFT-1:0] up_l5_line,
 	input wire [LINE_BYTES-1:0] up_l5_be,
 	input wire [LINE_BYTES*8-1:0] up_l5_wdata,
@@ -152,6 +153,7 @@ module atg_stg_node #(
 	input wire dn_l5_ready,
 	output reg dn_l5_write,
 	output reg dn_l5_insn,
+	output reg dn_l5_atom,
 	output reg [ADDR_W-LINE_SHIFT-1:0] dn_l5_line,
 	output reg [LINE_BYTES-1:0] dn_l5_be,
 	output reg [LINE_BYTES*8-1:0] dn_l5_wdata,
@@ -296,6 +298,7 @@ module atg_stg_node #(
 	input wire stc_d_req_valid,
 	output wire stc_d_req_ready,
 	input wire stc_d_req_write,
+	input wire stc_d_req_atom,
 	input wire [ADDR_W-LINE_SHIFT-1:0] stc_d_req_line,
 	input wire [LINE_BYTES-1:0] stc_d_req_be,
 	input wire [LINE_BYTES*8-1:0] stc_d_req_wdata,
@@ -507,6 +510,7 @@ module atg_stg_node #(
 			dn_l5_valid <= 1'b0;
 			dn_l5_write <= 1'b0;
 			dn_l5_insn  <= 1'b0;
+			dn_l5_atom  <= 1'b0;
 			dn_l5_line  <= {LA_W{1'b0}};
 			dn_l5_be    <= {LINE_BYTES{1'b0}};
 			dn_l5_wdata <= {LINE_BITS{1'b0}};
@@ -628,6 +632,7 @@ module atg_stg_node #(
 				dn_l5_valid <= 1'b1;
 				dn_l5_write <= up_l5_write;
 				dn_l5_insn  <= up_l5_insn;
+				dn_l5_atom  <= up_l5_atom;
 				dn_l5_line  <= up_l5_line;
 				dn_l5_be    <= up_l5_be;
 				dn_l5_wdata <= up_l5_wdata;
@@ -638,6 +643,7 @@ module atg_stg_node #(
 				2'd0: begin
 					dn_l5_write <= stc_d_req_write;
 					dn_l5_insn  <= 1'b0;
+					dn_l5_atom  <= stc_d_req_atom;
 					dn_l5_line  <= stc_d_req_line;
 					dn_l5_be    <= stc_d_req_be;
 					dn_l5_wdata <= stc_d_req_wdata;
@@ -647,6 +653,7 @@ module atg_stg_node #(
 				2'd1: begin
 					dn_l5_write <= stc_i_req_write;
 					dn_l5_insn  <= 1'b1;
+					dn_l5_atom  <= 1'b0;
 					dn_l5_line  <= stc_i_req_line;
 					dn_l5_be    <= stc_i_req_be;
 					dn_l5_wdata <= stc_i_req_wdata;
@@ -656,6 +663,7 @@ module atg_stg_node #(
 				default: begin
 					dn_l5_write <= stc_t_req_write;
 					dn_l5_insn  <= 1'b0;
+					dn_l5_atom  <= 1'b0;
 					dn_l5_line  <= stc_t_req_line;
 					dn_l5_be    <= stc_t_req_be;
 					dn_l5_wdata <= stc_t_req_wdata;

@@ -192,6 +192,7 @@ module atg_stc #(
 	output wire [LINE_BYTES-1:0] d_req_be,
 	output wire [LINE_BYTES*8-1:0] d_req_wdata,
 	output wire [7:0] d_req_tag,
+	output wire d_req_atom,
 	input wire d_rsp_valid,
 	input wire d_rsp_write,
 	input wire [7:0] d_rsp_tag,
@@ -400,7 +401,7 @@ module atg_stc #(
 		.at_rsp_valid(at_rsp_valid), .at_old(at_old), .at_error(at_error),
 		.m_req_valid(d_req_valid), .m_req_ready(d_req_ready), .m_req_write(d_req_write),
 		.m_req_line(d_req_line), .m_req_be(d_req_be), .m_req_wdata(d_req_wdata),
-		.m_req_tag(d_req_tag), .m_rsp_valid(d_rsp_valid), .m_rsp_tag(d_rsp_tag),
+		.m_req_tag(d_req_tag), .m_req_atom(d_req_atom), .m_rsp_valid(d_rsp_valid), .m_rsp_tag(d_rsp_tag),
 		.m_rsp_old(d_rsp_rdata[31:0]), .m_rsp_error(d_rsp_error)
 	);
 

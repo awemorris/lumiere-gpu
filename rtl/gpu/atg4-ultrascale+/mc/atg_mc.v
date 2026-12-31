@@ -462,7 +462,7 @@ module atg_mc #(
 	reg [7:0] err_tag;
 	reg err_write;
 
-	wire pg_valid, pg_ready, pg_write, pg_nc;
+	wire pg_valid, pg_ready, pg_write, pg_nc, pg_atom;
 	wire [LA_W-1:0] pg_line;
 	wire [LINE_BYTES-1:0] pg_be;
 	wire [LINE_BITS-1:0] pg_wdata;
@@ -603,11 +603,11 @@ module atg_mc #(
 	) grant (
 		.clk(clk), .rst_n(rst_n), .flush(flush_prot),
 		.a_valid(tlb_o_valid && !tlb_o_tlb_fault && !(HAS_DC != 0 && dc_panic && d_full)), .a_head(tlb_o_head), .a_data(tlb_o_data),
-		.a_ap(tlb_o_ap), .a_take(a_take_raw),
+		.a_ap(tlb_o_ap), .a_atom(tlb_o_head[HW + 20]), .a_take(a_take_raw),
 		.d_valid(d_full), .d_head(d_head), .d_data(d_data), .d_ap(d_ap), .d_take(d_take),
 		.aperture_base(aperture_base), .aperture_limit(aperture_limit),
 		.g_valid(pg_valid), .g_ready(pg_ready), .g_write(pg_write), .g_line(pg_line), .g_be(pg_be),
-		.g_wdata(pg_wdata), .g_user(pg_user), .g_nc(pg_nc),
+		.g_wdata(pg_wdata), .g_user(pg_user), .g_nc(pg_nc), .g_atom(pg_atom),
 		.err_busy(err_busy_w), .bad(bad), .bad_head(bad_head), .bad_line(bad_line),
 		.bad_prot(bad_prot), .bad_mem(bad_mem), .bad_nofault(bad_nofault), .done(done), .done_chk(done_chk),
 		.w_valid(l2_rsp_valid && l2_walk), .w_error(l2_rsp_error), .w_rdata(l2_rsp_rdata),
@@ -720,7 +720,7 @@ module atg_mc #(
 			.LA_W(LA_W), .LINE_BYTES(LINE_BYTES), .UW(UW), .ATOM_CLIENT(ATOM_CLIENT)
 		) atom (
 			.clk(clk), .rst_n(rst_n), .busy(atom_busy),
-			.i_valid(gi_valid), .i_ready(gi_ready), .i_write(gi_write), .i_line(gi_line),
+			.i_valid(gi_valid), .i_ready(gi_ready), .i_write(gi_write), .i_atom(pg_atom), .i_line(gi_line),
 			.i_be(gi_be), .i_wdata(gi_wdata), .i_nc(gi_nc), .i_user(gi_user),
 			.o_valid(g_valid), .o_ready(g_ready), .o_write(g_write), .o_line(g_line),
 			.o_be(g_be), .o_wdata(g_wdata), .o_nc(g_nc), .o_user(g_user),
@@ -742,7 +742,7 @@ module atg_mc #(
 		assign atom_busy = 1'b0;
 		assign l2_rsp_raw_valid = l2_rsp_ds_valid;
 		assign l2_rsp_raw_rdata = l2_rsp_ds_rdata;
-		wire unused_atom = &{1'b0, ATOM_CLIENT};
+		wire unused_atom = &{1'b0, ATOM_CLIENT, pg_atom};
 	end
 	endgenerate
 	assign l2_rsp_raw_write = l2_rsp_ds_write;

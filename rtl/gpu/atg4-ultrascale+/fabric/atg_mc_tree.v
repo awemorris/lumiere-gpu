@@ -74,6 +74,7 @@ module atg_mc_tree #(
 	input wire [NCLIENT-1:0] c_req_nocache,
 	input wire [NCLIENT-1:0] c_req_prot,
 	input wire [NCLIENT-1:0] c_req_virt,
+	input wire [NCLIENT-1:0] c_req_atom,
 	output wire [NCLIENT-1:0] c_rsp_valid,
 	output wire [NCLIENT-1:0] c_rsp_write,
 	output wire [NCLIENT*8-1:0] c_rsp_tag,
@@ -192,7 +193,7 @@ module atg_mc_tree #(
 				.req_chk(c_req_chk[c]), .req_tbl(c_req_tbl[c]),
 				.req_slot(c_req_slot[c*6 +: 6]),
 				.req_session(c_req_session[c*4 +: 4]), .req_exec_type(c_req_exec_type[c*2 +: 2]),
-				.req_nocache(c_req_nocache[c]), .req_prot(c_req_prot[c]), .req_virt(c_req_virt[c]),
+				.req_nocache(c_req_nocache[c]), .req_prot(c_req_prot[c]), .req_virt(c_req_virt[c]), .req_atom(c_req_atom[c]),
 				.rsp_valid(c_rsp_valid[c]), .rsp_write(c_rsp_write[c]),
 				.rsp_tag(c_rsp_tag[c*8 +: 8]), .rsp_rdata(c_rsp_rdata[c*LB +: LB]),
 				.rsp_error(c_rsp_error[c]), .rsp_nocache(rsp_nocache[c]),
@@ -208,7 +209,7 @@ module atg_mc_tree #(
 			localparam LAW_C = VRAM_AW - LINE_SHIFT;
 			localparam HW_C = 20 + RW + LAW_C + LINE_BYTES + 7;
 			localparam EXTHW_C = HW_C + 10;
-			localparam EXTHW2_C = EXTHW_C + 3;
+			localparam EXTHW2_C = EXTHW_C + 4;
 			localparam [RW-1:0] CRT_C = client_route(c);
 			localparam PRIO_C = HIGH_MASK[c] ? 1 : 0;
 
@@ -220,7 +221,7 @@ module atg_mc_tree #(
 				 VRAM_BASE[ADDR_W-1 : (VRAM_AW < ADDR_W ? VRAM_AW : 0)]) : 1'b0;
 /* verilator lint_on SELRANGE */
 			wire [EXTHW2_C-1:0] header_c = {
-				c_req_virt[c], c_req_prot[c], c_req_nocache[c], c_req_exec_type[c*2 +: 2], c_req_session[c*4 +: 4], 4'd0,
+				c_req_atom[c], c_req_virt[c], c_req_prot[c], c_req_nocache[c], c_req_exec_type[c*2 +: 2], c_req_session[c*4 +: 4], 4'd0,
 				c_req_slot[c*6 +: 6], c_req_tbl[c], c_req_be[c*LINE_BYTES +: LINE_BYTES],
 				c_req_line[c*LA_W +: LAW_C], CRT_C,
 				(SPLIT_MASK[c] && c_req_tag[c*8 + 6]) ? ALT_CLIENT : C8, c_req_tag[c*8 +: 8],
@@ -286,7 +287,7 @@ module atg_mc_tree #(
 				.req_chk(c_req_chk[c]), .req_tbl(c_req_tbl[c]),
 				.req_slot(c_req_slot[c*6 +: 6]),
 				.req_session(c_req_session[c*4 +: 4]), .req_exec_type(c_req_exec_type[c*2 +: 2]),
-				.req_nocache(c_req_nocache[c]), .req_prot(c_req_prot[c]), .req_virt(c_req_virt[c]),
+				.req_nocache(c_req_nocache[c]), .req_prot(c_req_prot[c]), .req_virt(c_req_virt[c]), .req_atom(c_req_atom[c]),
 				.rsp_valid(c_rsp_valid[c]), .rsp_write(c_rsp_write[c]),
 				.rsp_tag(c_rsp_tag[c*8 +: 8]), .rsp_rdata(c_rsp_rdata[c*LB +: LB]),
 				.rsp_error(c_rsp_error[c]), .rsp_nocache(rsp_nocache[c]),
@@ -321,7 +322,7 @@ module atg_mc_tree #(
 				.req_chk(c_req_chk[c]), .req_tbl(c_req_tbl[c]),
 				.req_slot(c_req_slot[c*6 +: 6]),
 				.req_session(c_req_session[c*4 +: 4]), .req_exec_type(c_req_exec_type[c*2 +: 2]),
-				.req_nocache(c_req_nocache[c]), .req_prot(c_req_prot[c]), .req_virt(c_req_virt[c]),
+				.req_nocache(c_req_nocache[c]), .req_prot(c_req_prot[c]), .req_virt(c_req_virt[c]), .req_atom(c_req_atom[c]),
 				.rsp_valid(c_rsp_valid[c]), .rsp_write(c_rsp_write[c]),
 				.rsp_tag(c_rsp_tag[c*8 +: 8]), .rsp_rdata(c_rsp_rdata[c*LB +: LB]),
 				.rsp_error(c_rsp_error[c]), .rsp_nocache(rsp_nocache[c]),
@@ -1139,6 +1140,7 @@ module atg_mc_tree #(
 	input wire [NCLIENT-1:0] c_req_nocache,
 	input wire [NCLIENT-1:0] c_req_prot,
 	input wire [NCLIENT-1:0] c_req_virt,
+	input wire [NCLIENT-1:0] c_req_atom,
 	output wire [NCLIENT-1:0] c_rsp_valid,
 	output wire [NCLIENT-1:0] c_rsp_write,
 	output wire [NCLIENT*8-1:0] c_rsp_tag,
@@ -1228,7 +1230,7 @@ module atg_mc_tree #(
 				.req_chk(c_req_chk[c]), .req_tbl(c_req_tbl[c]),
 				.req_slot(c_req_slot[c*6 +: 6]),
 				.req_session(c_req_session[c*4 +: 4]), .req_exec_type(c_req_exec_type[c*2 +: 2]),
-				.req_nocache(c_req_nocache[c]), .req_prot(c_req_prot[c]), .req_virt(c_req_virt[c]),
+				.req_nocache(c_req_nocache[c]), .req_prot(c_req_prot[c]), .req_virt(c_req_virt[c]), .req_atom(c_req_atom[c]),
 				.rsp_valid(c_rsp_valid[c]), .rsp_write(c_rsp_write[c]),
 				.rsp_tag(c_rsp_tag[c*8 +: 8]), .rsp_rdata(c_rsp_rdata[c*LB +: LB]),
 				.rsp_error(c_rsp_error[c]), .rsp_nocache(rsp_nocache[c]),
@@ -1244,7 +1246,7 @@ module atg_mc_tree #(
 			localparam LAW_C = VRAM_AW - LINE_SHIFT;
 			localparam HW_C = 20 + RW + LAW_C + LINE_BYTES + 7;
 			localparam EXTHW_C = HW_C + 10;
-			localparam EXTHW2_C = EXTHW_C + 3;
+			localparam EXTHW2_C = EXTHW_C + 4;
 			localparam [RW-1:0] CRT_C = client_route(c);
 			localparam PRIO_C = HIGH_MASK[c] ? 1 : 0;
 
@@ -1256,7 +1258,7 @@ module atg_mc_tree #(
 				 VRAM_BASE[ADDR_W-1 : (VRAM_AW < ADDR_W ? VRAM_AW : 0)]) : 1'b0;
 /* verilator lint_on SELRANGE */
 			wire [EXTHW2_C-1:0] header_c = {
-				c_req_virt[c], c_req_prot[c], c_req_nocache[c], c_req_exec_type[c*2 +: 2], c_req_session[c*4 +: 4], 4'd0,
+				c_req_atom[c], c_req_virt[c], c_req_prot[c], c_req_nocache[c], c_req_exec_type[c*2 +: 2], c_req_session[c*4 +: 4], 4'd0,
 				c_req_slot[c*6 +: 6], c_req_tbl[c], c_req_be[c*LINE_BYTES +: LINE_BYTES],
 				c_req_line[c*LA_W +: LAW_C], CRT_C,
 				(SPLIT_MASK[c] && c_req_tag[c*8 + 6]) ? ALT_CLIENT : C8, c_req_tag[c*8 +: 8],
@@ -1320,7 +1322,7 @@ module atg_mc_tree #(
 				.req_chk(c_req_chk[c]), .req_tbl(c_req_tbl[c]),
 				.req_slot(c_req_slot[c*6 +: 6]),
 				.req_session(c_req_session[c*4 +: 4]), .req_exec_type(c_req_exec_type[c*2 +: 2]),
-				.req_nocache(c_req_nocache[c]), .req_prot(c_req_prot[c]), .req_virt(c_req_virt[c]),
+				.req_nocache(c_req_nocache[c]), .req_prot(c_req_prot[c]), .req_virt(c_req_virt[c]), .req_atom(c_req_atom[c]),
 				.rsp_valid(c_rsp_valid[c]), .rsp_write(c_rsp_write[c]),
 				.rsp_tag(c_rsp_tag[c*8 +: 8]), .rsp_rdata(c_rsp_rdata[c*LB +: LB]),
 				.rsp_error(c_rsp_error[c]), .rsp_nocache(rsp_nocache[c]),
@@ -1353,7 +1355,7 @@ module atg_mc_tree #(
 				.req_chk(c_req_chk[c]), .req_tbl(c_req_tbl[c]),
 				.req_slot(c_req_slot[c*6 +: 6]),
 				.req_session(c_req_session[c*4 +: 4]), .req_exec_type(c_req_exec_type[c*2 +: 2]),
-				.req_nocache(c_req_nocache[c]), .req_prot(c_req_prot[c]), .req_virt(c_req_virt[c]),
+				.req_nocache(c_req_nocache[c]), .req_prot(c_req_prot[c]), .req_virt(c_req_virt[c]), .req_atom(c_req_atom[c]),
 				.rsp_valid(c_rsp_valid[c]), .rsp_write(c_rsp_write[c]),
 				.rsp_tag(c_rsp_tag[c*8 +: 8]), .rsp_rdata(c_rsp_rdata[c*LB +: LB]),
 				.rsp_error(c_rsp_error[c]), .rsp_nocache(rsp_nocache[c]),

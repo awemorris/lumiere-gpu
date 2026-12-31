@@ -168,6 +168,7 @@ module atg_stg #(
 	output wire [LINE_BYTES-1:0] m_req_be,
 	output wire [LINE_BYTES*8-1:0] m_req_wdata,
 	output wire [7:0] m_req_tag,
+	output wire m_req_atom,
 	input wire m_rsp_valid,
 	input wire m_rsp_write,
 	input wire [7:0] m_rsp_tag,
@@ -230,7 +231,7 @@ module atg_stg #(
 	wire [127:0] l4_depth [0:NSTC];
 	wire [166:0] l4_aux [0:NSTC];
 
-	wire [NSTC:0] l5_valid, l5_ready, l5_write, l5_insn;
+	wire [NSTC:0] l5_valid, l5_ready, l5_write, l5_insn, l5_atom;
 	wire [LA_W-1:0] l5_line [0:NSTC];
 	wire [LINE_BYTES-1:0] l5_be [0:NSTC];
 	wire [LINE_BITS-1:0] l5_wdata [0:NSTC];
@@ -304,6 +305,7 @@ module atg_stg #(
 	assign l5_valid[0] = 1'b0;
 	assign l5_write[0] = 1'b0;
 	assign l5_insn[0]  = 1'b0;
+	assign l5_atom[0]  = 1'b0;
 	assign l5_line[0]  = {LA_W{1'b0}};
 	assign l5_be[0]    = {LINE_BYTES{1'b0}};
 	assign l5_wdata[0] = {LINE_BITS{1'b0}};
@@ -416,7 +418,7 @@ module atg_stg #(
 		wire [LINE_BYTES-1:0] s_d_req_be;
 		wire [LINE_BITS-1:0] s_d_req_wdata, s_d_rsp_rdata;
 		wire [7:0]  s_d_req_tag, s_d_rsp_tag;
-		wire        s_d_rsp_valid, s_d_rsp_write, s_d_rsp_error;
+		wire        s_d_rsp_valid, s_d_rsp_write, s_d_rsp_error, s_d_req_atom;
 
 		wire        s_i_req_valid, s_i_req_ready, s_i_req_write;
 		wire [LA_W-1:0] s_i_req_line;
@@ -475,10 +477,10 @@ module atg_stg #(
 			.up_l4_color1(l4_color1[gi]), .up_l4_has_src1(l4_has_src1[gi]), .up_l4_depth(l4_depth[gi]),
 			.up_l4_last(l4_last[gi]), .up_l4_aux(l4_aux[gi]), .ex_next(ex_next),
 			.up_l5_valid(l5_valid[gi]), .up_l5_ready(l5_ready[gi]), .up_l5_write(l5_write[gi]),
-			.up_l5_insn(l5_insn[gi]), .up_l5_line(l5_line[gi]), .up_l5_be(l5_be[gi]),
+			.up_l5_insn(l5_insn[gi]), .up_l5_atom(l5_atom[gi]), .up_l5_line(l5_line[gi]), .up_l5_be(l5_be[gi]),
 			.up_l5_wdata(l5_wdata[gi]), .up_l5_tag(l5_tag[gi]),
 			.dn_l5_valid(l5_valid[gi+1]), .dn_l5_ready(l5_ready[gi+1]), .dn_l5_write(l5_write[gi+1]),
-			.dn_l5_insn(l5_insn[gi+1]), .dn_l5_line(l5_line[gi+1]), .dn_l5_be(l5_be[gi+1]),
+			.dn_l5_insn(l5_insn[gi+1]), .dn_l5_atom(l5_atom[gi+1]), .dn_l5_line(l5_line[gi+1]), .dn_l5_be(l5_be[gi+1]),
 			.dn_l5_wdata(l5_wdata[gi+1]), .dn_l5_tag(l5_tag[gi+1]),
 			.dn_l6_valid(l6_valid[gi+1]), .dn_l6_write(l6_write[gi+1]), .dn_l6_tag(l6_tag[gi+1]),
 			.dn_l6_rdata(l6_rdata[gi+1]), .dn_l6_error(l6_error[gi+1]),
@@ -524,7 +526,7 @@ module atg_stg #(
 			.stc_ex_xy(s_ex_xy), .stc_ex_mask(s_ex_mask), .stc_ex_color(s_ex_color),
 			.stc_ex_color1(s_ex_color1), .stc_ex_has_src1(s_ex_has_src1), .stc_ex_depth(s_ex_depth),
 			.stc_ex_last(s_ex_last), .stc_ex_aux(s_ex_aux),
-			.stc_d_req_valid(s_d_req_valid), .stc_d_req_ready(s_d_req_ready), .stc_d_req_write(s_d_req_write),
+			.stc_d_req_valid(s_d_req_valid), .stc_d_req_ready(s_d_req_ready), .stc_d_req_write(s_d_req_write), .stc_d_req_atom(s_d_req_atom),
 			.stc_d_req_line(s_d_req_line), .stc_d_req_be(s_d_req_be), .stc_d_req_wdata(s_d_req_wdata), .stc_d_req_tag(s_d_req_tag),
 			.stc_d_rsp_valid(s_d_rsp_valid), .stc_d_rsp_write(s_d_rsp_write), .stc_d_rsp_tag(s_d_rsp_tag),
 			.stc_d_rsp_rdata(s_d_rsp_rdata), .stc_d_rsp_error(s_d_rsp_error),
@@ -603,7 +605,7 @@ module atg_stg #(
 			.ex_last(s_ex_last), .ex_next(ex_next), .ex_aux(s_ex_aux),
 			.mesh_valid(), .mesh_ready(1'b1), .mesh_tri(), .mesh_last(), .mesh_id(),
 			.d_req_valid(s_d_req_valid), .d_req_ready(s_d_req_ready), .d_req_write(s_d_req_write),
-			.d_req_line(s_d_req_line), .d_req_be(s_d_req_be), .d_req_wdata(s_d_req_wdata), .d_req_tag(s_d_req_tag),
+			.d_req_line(s_d_req_line), .d_req_be(s_d_req_be), .d_req_wdata(s_d_req_wdata), .d_req_tag(s_d_req_tag), .d_req_atom(s_d_req_atom),
 			.d_rsp_valid(s_d_rsp_valid), .d_rsp_write(s_d_rsp_write), .d_rsp_tag(s_d_rsp_tag),
 			.d_rsp_rdata(s_d_rsp_rdata), .d_rsp_error(s_d_rsp_error), .d_rsp_nocache(1'b0),
 			.i_req_valid(s_i_req_valid), .i_req_ready(s_i_req_ready), .i_req_write(s_i_req_write),
@@ -630,7 +632,7 @@ module atg_stg #(
 	endgenerate
 
 	/* L2 Node + Shared L2 at index NSTC */
-	wire        l2_s_req_valid, l2_s_req_ready, l2_s_req_write, l2_s_req_insn;
+	wire        l2_s_req_valid, l2_s_req_ready, l2_s_req_write, l2_s_req_insn, l2_s_req_atom;
 	wire [LA_W-1:0] l2_s_req_line;
 	wire [LINE_BYTES-1:0] l2_s_req_be;
 	wire [LINE_BITS-1:0] l2_s_req_wdata;
@@ -645,7 +647,7 @@ module atg_stg #(
 	) u_l2_node (
 		.clk(clk), .rst_n(rst_n),
 		.l5_valid(l5_valid[NSTC]), .l5_ready(l5_ready[NSTC]), .l5_write(l5_write[NSTC]),
-		.l5_insn(l5_insn[NSTC]), .l5_line(l5_line[NSTC]), .l5_be(l5_be[NSTC]),
+		.l5_insn(l5_insn[NSTC]), .l5_atom(l5_atom[NSTC]), .l5_line(l5_line[NSTC]), .l5_be(l5_be[NSTC]),
 		.l5_wdata(l5_wdata[NSTC]), .l5_tag(l5_tag[NSTC]),
 		.l6_valid(l6_valid[NSTC]), .l6_write(l6_write[NSTC]), .l6_tag(l6_tag[NSTC]),
 		.l6_rdata(l6_rdata[NSTC]), .l6_error(l6_error[NSTC]),
@@ -653,7 +655,7 @@ module atg_stg #(
 		.l7_scrub(l7_scrub[NSTC]), .l7_inval_l2(l7_inval_l2[NSTC]),
 		.l8_busy(l8_busy[NSTC]), .l8_abort_empty(l8_abort_empty[NSTC]),
 		.l2_s_req_valid(l2_s_req_valid), .l2_s_req_ready(l2_s_req_ready),
-		.l2_s_req_write(l2_s_req_write), .l2_s_req_insn(l2_s_req_insn),
+		.l2_s_req_write(l2_s_req_write), .l2_s_req_insn(l2_s_req_insn), .l2_s_req_atom(l2_s_req_atom),
 		.l2_s_req_line(l2_s_req_line), .l2_s_req_be(l2_s_req_be),
 		.l2_s_req_wdata(l2_s_req_wdata), .l2_s_req_tag(l2_s_req_tag),
 		.l2_s_rsp_valid(l2_s_rsp_valid), .l2_s_rsp_write(l2_s_rsp_write),
@@ -667,14 +669,14 @@ module atg_stg #(
 	) u_l2 (
 		.clk(clk), .rst_n(rst_n),
 		.s_req_valid(l2_s_req_valid), .s_req_ready(l2_s_req_ready),
-		.s_req_write(l2_s_req_write), .s_req_insn(l2_s_req_insn),
+		.s_req_write(l2_s_req_write), .s_req_insn(l2_s_req_insn), .s_req_atom(l2_s_req_atom),
 		.s_req_line(l2_s_req_line), .s_req_be(l2_s_req_be),
 		.s_req_wdata(l2_s_req_wdata), .s_req_tag(l2_s_req_tag),
 		.s_rsp_valid(l2_s_rsp_valid), .s_rsp_write(l2_s_rsp_write),
 		.s_rsp_tag(l2_s_rsp_tag), .s_rsp_rdata(l2_s_rsp_rdata), .s_rsp_error(l2_s_rsp_error),
 		.m_req_valid(m_req_valid), .m_req_ready(m_req_ready),
 		.m_req_write(m_req_write), .m_req_line(m_req_line),
-		.m_req_be(m_req_be), .m_req_wdata(m_req_wdata), .m_req_tag(m_req_tag),
+		.m_req_be(m_req_be), .m_req_wdata(m_req_wdata), .m_req_tag(m_req_tag), .m_req_atom(m_req_atom),
 		.m_rsp_valid(m_rsp_valid), .m_rsp_write(m_rsp_write),
 		.m_rsp_tag(m_rsp_tag), .m_rsp_rdata(m_rsp_rdata),
 		.m_rsp_error(m_rsp_error), .m_rsp_nocache(m_rsp_nocache),
