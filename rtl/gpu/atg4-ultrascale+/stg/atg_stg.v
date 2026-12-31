@@ -617,6 +617,7 @@ module atg_stg #(
 			.desc_bind_valid(s_desc_bind_valid), .desc_bind_cs(s_desc_bind_cs),
 			.desc_bind_kind(s_desc_bind_kind), .desc_bind_set(s_desc_bind_set),
 			.desc_bind_va(s_desc_bind_va), .desc_bind_size(s_desc_bind_size), .desc_inval(s_desc_inval),
+			.su_kick_ack(), .tu_st_ack(), .desc_bind_ack(),
 			.vl_req(s_vl_req), .vl_gnt(), .vl_slot(), .vl_ptbase(), .vl_avail(),
 			.vl_we(s_vl_we), .vl_reg(s_vl_reg), .vl_lane(s_vl_lane), .vl_lmask(s_vl_lmask), .vl_data(s_vl_data),
 			.vl_go(s_vl_go), .vl_mask(s_vl_mask), .vl_go_ptbase(s_vl_go_ptbase),

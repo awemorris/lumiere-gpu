@@ -110,6 +110,9 @@ module atg_stc #(
 	input wire [63:0] desc_bind_va,
 	input wire [15:0] desc_bind_size,
 	input wire desc_inval,
+	output reg su_kick_ack,
+	output reg tu_st_ack,
+	output reg desc_bind_ack,
 	/* Vertex warps from the VF */
 	input wire vl_req,
 	output wire vl_gnt,
@@ -273,6 +276,13 @@ module atg_stc #(
 		.out_ctrl({su_sess_abort_u, su_cs_kick_u, su_cs_mesh_u, su_lc_kick_u, su_inv_u, su_scrub_u}),
 		.out_rst_n(su_rst_n_u)
 	);
+
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
+			su_kick_ack <= 1'b0;
+		else
+			su_kick_ack <= su_cs_kick_u || su_lc_kick_u;
+	end
 
 	/* The SU's data cache port and its atomics, which atg_su_atreq puts on the
 	 * one D$ port of the complex. */
@@ -448,9 +458,14 @@ module atg_stc #(
 			if (!rst_n) begin
 				tu_desc_bind_valid_r <= 1'b0;
 				tu_desc_inval_r      <= 1'b0;
+				desc_bind_ack        <= 1'b0;
+				tu_st_ack            <= 1'b0;
 			end else begin
 				tu_desc_bind_valid_r <= desc_bind_valid;
 				tu_desc_inval_r      <= desc_inval;
+				desc_bind_ack        <= tu_desc_bind_valid_r;
+				tu_st_ack            <= tu_st_we_u && ((tu_st_idx_u[9:8] == 2'b10) ||
+					(!tu_st_idx_u[9] && (tu_st_idx_u[8] ? (!tu_st_idx_u[7] || (tu_st_idx_u[6:4] == 3'd0)) : (tu_st_idx_u[7] && (|tu_st_idx_u[6:4])))));
 			end
 		end
 
@@ -580,6 +595,16 @@ module atg_stc #(
 			su_tx_valid, su_tx_op, su_tx_slot, su_tx_samp_slot, su_tx_vs, su_tx_cs,
 			su_tx_mask, su_tx_coord, su_tx_off, su_tx_tag, su_tx_last, su_tr_ready,
 			t_req_ready, t_rsp_valid, t_rsp_write, t_rsp_tag, t_rsp_rdata, t_rsp_error};
+		always @(posedge clk or negedge rst_n) begin
+			if (!rst_n) begin
+				desc_bind_ack <= 1'b0;
+				tu_st_ack     <= 1'b0;
+			end else begin
+				desc_bind_ack <= desc_bind_valid;
+				tu_st_ack     <= st_we && ((st_idx[9:8] == 2'b10) ||
+					(!st_idx[9] && (st_idx[8] ? (!st_idx[7] || (st_idx[6:4] == 3'd0)) : (st_idx[7] && (|st_idx[6:4])))));
+			end
+		end
 	end
 	endgenerate
 endmodule
