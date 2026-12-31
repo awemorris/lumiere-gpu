@@ -609,6 +609,8 @@ module atg_fpc #(
 
 `ifdef CFG_HAS_GPC
 	wire        vf_run_inc;
+	wire        vf_own_raw_kick;
+	wire        vf_prim_is_end;
 `endif
 	if (HAS_VF != 0) begin : g_vf
 		wire        vf_st_we_u;
@@ -634,7 +636,7 @@ module atg_fpc #(
 `endif
 			.clk(clk), .rst_n(vf_rst_n_u), .sess_abort(vf_sess_abort_u), .st_we(vf_st_we_u), .st_idx(vf_st_idx_u), .st_wdata(vf_st_wdata_u),
 `ifdef CFG_HAS_GPC
-			.raw_kick(vf_raw_kick_u), .vf_run_inc(vf_run_inc),
+			.raw_kick(vf_raw_kick_u), .own_raw_kick(vf_own_raw_kick), .vf_run_inc(vf_run_inc), .prim_is_end(vf_prim_is_end),
 `endif
 			.draw_kick(vf_draw_kick_u), .busy(vf_busy), .fsm(vf_fsm),
 			.vl_req(vf_vl_req), .vl_gnt(vl_gnt_i), .vl_ptbase(vf_vl_ptbase), .vl_go(vl_go_i),
@@ -681,6 +683,8 @@ module atg_fpc #(
 		assign v_req_tag = 8'd0;
 `ifdef CFG_HAS_GPC
 		assign vf_run_inc = 1'b0;
+		assign vf_own_raw_kick = 1'b0;
+		assign vf_prim_is_end = 1'b0;
 `endif
 		wire unused_vf = &{1'b0, draw_kick, raw_kick, vl_gnt_i, vf_vl_ptbase, vf_prim_ready,
 			v_req_ready, v_rsp_valid, v_rsp_write, v_rsp_tag, v_rsp_rdata, v_rsp_error};
@@ -719,9 +723,10 @@ module atg_fpc #(
 			.ENABLE_EARLY_DS(HAS_ROP != 0 ? 1 : 0)
 		) rx (
 			.clk(clk), .rst_n(rx_rst_n_u), .sess_abort(rx_sess_abort_u), .st_we(rx_st_we_u), .st_idx(rx_st_idx_u), .st_wdata(rx_st_wdata_u),
-			.raw_kick(rx_raw_kick_u), .vf_run_inc(vf_run_inc), .busy(rx_busy_i), .fsm(rx_fsm),
+			.raw_kick(vf_own_raw_kick), .vf_run_inc(vf_run_inc), .busy(rx_busy_i), .fsm(rx_fsm),
 			.prim_valid(prim_valid && prim_ok), .prim_ready(rx_prim_ready),
 			.prim_vtx(prim_vtx), .prim_id(prim_id), .prim_free(prim_free), .prim_last(prim_last),
+			.prim_is_end(vf_prim_is_end),
 			.pt_rd(rx_pt_rd), .pt_idx(rx_pt_idx), .pt_word(rx_pt_word), .pt_rdata(rx_pt_rdata),
 `ifdef CFG_HAS_STG
 			.pt_rdata_w(rx_pt_rdata_w),

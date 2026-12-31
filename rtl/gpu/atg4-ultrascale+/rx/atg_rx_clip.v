@@ -54,6 +54,9 @@
 	input wire [25:0] prim_vtx,
 	input wire [2:0] prim_free,
 	input wire prim_last,
+`ifdef CFG_HAS_GPC
+	input wire prim_is_end,
+`endif
 	input wire [31:0] prim_id,
 	/* PT read (shared with atg_rx_scan in atg_rx: scan has priority) */
 	output wire pt_rd,
@@ -71,6 +74,9 @@
 	output wire [31:0] cl_vp_idx,
 	output wire [3:0] cl_sel_vp,
 	output wire [3:0] cl_sel_sc,
+`ifdef CFG_HAS_GPC
+	output reg cl_end_mark,
+`endif
 	output reg cl_last,
 	output wire busy
 );
@@ -824,7 +830,12 @@
 `endif
 
 	wire out_raw_trig   = (st == S_IDLE) && rk_trig && !sess_abort;
+`ifdef CFG_HAS_GPC
+	wire out_disc_trig  = (st == S_IDLE) && !rk_trig && prim_valid && !prim_is_end && discard && !sess_abort;
+	reg end_mark_r, raw_end_pend;
+`else
 	wire out_disc_trig  = (st == S_IDLE) && !rk_trig && prim_valid && discard && !sess_abort;
+`endif
 	wire out_layer_drop = (st == S_TRIV) && (triv_step == 3'd6) && r_layer_drop;
 	wire out_pt_ok      = (st == S_TRIV) && (triv_step == 3'd6) && !r_layer_drop && (kind == 2'd0) && (r_t0[1:0] == 2'b11);
 	wire out_pt_drop    = (st == S_TRIV) && (triv_step == 3'd6) && !r_layer_drop && (kind == 2'd0) && (r_t0[1:0] != 2'b11);
@@ -1029,6 +1040,11 @@
 			st        <= S_IDLE;
 			cl_valid  <= 1'b0;
 			cl_last   <= 1'b0;
+`ifdef CFG_HAS_GPC
+			cl_end_mark  <= 1'b0;
+			end_mark_r   <= 1'b0;
+			raw_end_pend <= 1'b0;
+`endif
 			cmd_valid <= 1'b0;
 			triv_step <= 3'd0;
 			r_t0      <= 3'd0;
@@ -1054,6 +1070,11 @@
 			st        <= S_IDLE;
 			cl_valid  <= 1'b0;
 			cl_last   <= 1'b0;
+`ifdef CFG_HAS_GPC
+			cl_end_mark  <= 1'b0;
+			end_mark_r   <= 1'b0;
+			raw_end_pend <= 1'b0;
+`endif
 			cmd_valid <= 1'b0;
 			triv_step <= 3'd0;
 			rd_n      <= 4'd0;
@@ -1071,19 +1092,42 @@
 				last <= 1'b1;
 				raw <= 1'b1;
 				kind <= 2'd2;
+`ifdef CFG_HAS_GPC
+				end_mark_r <= 1'b0;
+				raw_end_pend <= 1'b1;
+`endif
 				st <= S_OUT;
 			end else if (prim_valid) begin
+`ifdef CFG_HAS_GPC
+				if (prim_is_end) begin
+					fl <= 3'd0;
+					ofl <= 1'b1;
+					last <= 1'b1;
+					raw <= 1'b0;
+					kind <= 2'd2;
+					end_mark_r <= 1'b1;
+					raw_end_pend <= 1'b0;
+					st <= S_OUT;
+				end else begin
+`endif
 				fl <= prim_free;
 				ofl <= 1'b1;
 				last <= prim_last;
 				raw <= 1'b0;
 				kind <= prim_vtx[25:24] == 2'd3 ? 2'd2 : prim_vtx[25:24];
 				rd_n <= 4'd0;
+`ifdef CFG_HAS_GPC
+				end_mark_r <= 1'b0;
+				raw_end_pend <= 1'b0;
+`endif
 				if (discard) begin
 					kind <= 2'd2;
 					st <= S_OUT;
 				end else
 					st <= S_READ;
+`ifdef CFG_HAS_GPC
+				end
+`endif
 			end
 		S_READ: begin
 			if (pt_rd)
@@ -1176,9 +1220,19 @@
 		default:	/* S_OUT */
 			if (cl_valid && cl_ready) begin
 				cl_valid <= 1'b0;
+`ifdef CFG_HAS_GPC
+				if (raw_end_pend) begin
+					raw_end_pend <= 1'b0;
+					end_mark_r <= 1'b1;
+				end else if (ofl) begin
+					end_mark_r <= 1'b0;
+					st <= S_IDLE;
+				end else begin
+`else
 				if (ofl)
 					st <= S_IDLE;
 				else begin
+`endif
 					ti <= ti1;
 					es <= 3'd0;
 					st <= S_EMIT;
@@ -1186,6 +1240,9 @@
 			end else begin
 				cl_valid <= 1'b1;
 				cl_last <= last && ofl;
+`ifdef CFG_HAS_GPC
+				cl_end_mark <= end_mark_r;
+`endif
 			end
 		endcase
 		end

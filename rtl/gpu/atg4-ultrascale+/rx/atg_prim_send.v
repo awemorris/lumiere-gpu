@@ -27,8 +27,6 @@ module atg_prim_send #(
 	input wire sess_abort,
 
 	/* From atg_rx_front */
-	input wire run_start,
-	input wire front_busy,
 	input wire cl_valid,
 	output wire cl_ready,
 	input wire [701:0] cl_tri,
@@ -38,6 +36,7 @@ module atg_prim_send #(
 	input wire [3:0] cl_sel_vp,
 	input wire [3:0] cl_sel_sc,
 	input wire cl_last,
+	input wire cl_end_mark,
 
 	/* To atg_primring */
 	output wire tx_valid,
@@ -57,20 +56,17 @@ module atg_prim_send #(
 	wire [CRED_W-1:0] cred_nxt [0:NGPC-1];
 	wire [NGPC-1:0] cred_co;
 
-	reg run_active_r;
-	reg end_pend_r;
-
 	wire all_cred_ok = &cred_ok;
-	wire send_end  = end_pend_r && all_cred_ok;
-	wire send_prim = !end_pend_r && cl_valid && all_cred_ok;
+	wire send_end  = cl_valid && cl_end_mark && all_cred_ok;
+	wire send_prim = cl_valid && !cl_end_mark && all_cred_ok;
 
 	assign tx_valid    = (send_end || send_prim) && !sess_abort;
 	assign tx_dst_mask = {NGPC{1'b1}};
 	assign tx_msg      = send_end ?
 		{1'b1, {(MSG_W-1){1'b0}}} :
 		{1'b0, cl_last, cl_sel_sc, cl_sel_vp, cl_vp_idx, cl_layer, cl_prim_id, cl_tri};
-	assign cl_ready    = !end_pend_r && all_cred_ok && tx_ready && !sess_abort;
-	assign busy        = run_active_r || end_pend_r || cl_valid;
+	assign cl_ready    = all_cred_ok && tx_ready && !sess_abort;
+	assign busy        = cl_valid;
 
 	wire tx_fire = tx_valid && tx_ready;
 
@@ -100,26 +96,12 @@ module atg_prim_send #(
 		if (!rst_n) begin
 			for (i = 0; i < NGPC; i = i + 1)
 				credit[i] <= SLOTS_PER_SRC[CRED_W-1:0];
-			run_active_r <= 1'b0;
-			end_pend_r   <= 1'b0;
 		end else if (sess_abort) begin
 			for (i = 0; i < NGPC; i = i + 1)
 				credit[i] <= SLOTS_PER_SRC[CRED_W-1:0];
-			run_active_r <= 1'b0;
-			end_pend_r   <= 1'b0;
 		end else begin
 			for (i = 0; i < NGPC; i = i + 1)
 				credit[i] <= cred_nxt[i];
-
-			if (run_start)
-				run_active_r <= 1'b1;
-			else if (run_active_r && !front_busy && !cl_valid)
-				run_active_r <= 1'b0;
-
-			if (send_end && tx_ready)
-				end_pend_r <= 1'b0;
-			else if (run_active_r && !front_busy && !cl_valid && !end_pend_r)
-				end_pend_r <= 1'b1;
 		end
 	end
 endmodule

@@ -154,6 +154,9 @@ module atg_rx #(
 	assign pt_idx = f_pt_rd ? f_pt_idx : c_pt_idx;
 	assign pt_word = f_pt_rd ? f_pt_word : c_pt_word;
 
+`ifdef CFG_HAS_GPC
+	wire cl_end_mark_unused;
+`endif
 	atg_rx_front #(
 		.ENABLE_CPOLY(ENABLE_CPOLY),
 		.ENABLE_MULTIVIEWPORT(RX_MVP),
@@ -163,7 +166,11 @@ module atg_rx #(
 		.raw_kick(raw_kick), .sess_abort(sess_abort),
 		.busy(front_busy), .clip_busy(clip_busy),
 		.prim_valid(prim_valid), .prim_ready(prim_ready), .prim_vtx(prim_vtx),
-		.prim_free(prim_free), .prim_last(prim_last), .prim_id(prim_id),
+		.prim_free(prim_free), .prim_last(prim_last),
+`ifdef CFG_HAS_GPC
+		.prim_is_end(1'b0), .cl_end_mark(cl_end_mark_unused),
+`endif
+		.prim_id(prim_id),
 		.pt_rd(c_pt_rd), .pt_idx(c_pt_idx), .pt_word(c_pt_word), .pt_rdata(pt_rdata),
 		.pt_busy(f_pt_busy),
 		.pt_active(c_pt_busy),

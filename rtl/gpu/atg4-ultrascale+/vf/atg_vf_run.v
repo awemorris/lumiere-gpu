@@ -40,10 +40,11 @@ module atg_vf_run #(
 	/* Draw kicks */
 	input wire draw_kick,
 	input wire raw_kick,
-	input wire ix_busy,
+	input wire vf_pipe_busy,
 
 	/* Run interface to atg_vf_index */
 	output reg run_kick,
+	output reg own_raw_kick,
 	output reg [31:0] run_first,
 	output reg [31:0] run_count,
 	output reg [31:0] run_finst,
@@ -79,9 +80,17 @@ module atg_vf_run #(
 		end
 	end
 
-	/* Estimate primitives per instance for short/strip/fan instance-chunk sizing */
-	wire is_tri_list = (s_topo == 3'd0) && !s_restart;
-	wire is_long_list = is_tri_list && (s_count > C_IDX);
+	/* Topology encoding matches GHCI / atg_vf_asm:
+	 * 0: POINT_LIST, 1: LINE_LIST, 2: LINE_STRIP, 3: TRIANGLE_LIST, 4: TRIANGLE_STRIP, 5: TRIANGLE_FAN */
+	wire is_point_list = (s_topo == 3'd0) && !s_restart;
+	wire is_line_list  = (s_topo == 3'd1) && !s_restart;
+	wire is_tri_list   = (s_topo == 3'd3) && !s_restart;
+	wire is_long_list  = (is_point_list && (s_count >  32'd32)) ||
+	                     (is_line_list  && (s_count >= 32'd66)) ||
+	                     (is_tri_list   && (s_count >= 32'd99));
+
+	wire [31:0] list_chunk_idx = (s_topo == 3'd0) ? 32'd32 :
+	                             (s_topo == 3'd1) ? 32'd64 : 32'd96;
 
 	/* Prims per instance upper bound (for <= 32 prims, we only need exact/safe cap up to 33) */
 	wire [31:0] cnt_m2, cnt_m1;
@@ -91,24 +100,30 @@ module atg_vf_run #(
 
 	reg [5:0] ppi_cap;
 	always @(*) begin
-		if (s_count < 32'd3) begin
-			ppi_cap = 6'd0;
-		end else if (s_topo == 3'd0) begin
-			/* Triangle list: ceil/floor count/3 up to 33 */
-			if      (s_count <= 32'd5)  ppi_cap = 6'd1;
+		case (s_topo)
+		3'd0: begin /* POINT_LIST: n */
+			ppi_cap = (s_count > 32'd32) ? 6'd33 : s_count[5:0];
+		end
+		3'd1: begin /* LINE_LIST: floor(n/2) */
+			ppi_cap = (s_count >= 32'd66) ? 6'd33 : s_count[6:1];
+		end
+		3'd2: begin /* LINE_STRIP: max(0, n-1) */
+			ppi_cap = (s_count >= 32'd34) ? 6'd33 : ((s_count >= 32'd2) ? cnt_m1[5:0] : 6'd0);
+		end
+		3'd3: begin /* TRIANGLE_LIST: floor(n/3) */
+			if      (s_count <  32'd3)  ppi_cap = 6'd0;
+			else if (s_count <= 32'd5)  ppi_cap = 6'd1;
 			else if (s_count <= 32'd8)  ppi_cap = 6'd2;
 			else if (s_count <= 32'd14) ppi_cap = 6'd4;
 			else if (s_count <= 32'd26) ppi_cap = 6'd8;
 			else if (s_count <= 32'd50) ppi_cap = 6'd16;
 			else if (s_count <= 32'd98) ppi_cap = 6'd32;
 			else                        ppi_cap = 6'd33;
-		end else if ((s_topo == 3'd1) || (s_topo == 3'd2)) begin
-			/* Strip / fan: count - 2 */
-			ppi_cap = (cnt_m2 > 32'd32) ? 6'd33 : cnt_m2[5:0];
-		end else begin
-			/* Point / line / list-with-adj: conservative <= count */
-			ppi_cap = (s_count > 32'd32) ? 6'd33 : s_count[5:0];
 		end
+		default: begin /* TRIANGLE_STRIP (4) / TRIANGLE_FAN (5): max(0, n-2) */
+			ppi_cap = (s_count >= 32'd35) ? 6'd33 : ((s_count >= 32'd3) ? cnt_m2[5:0] : 6'd0);
+		end
+		endcase
 	end
 
 	/* Largest power-of-2 instances (1..128) with inst * ppi_cap <= 32 */
@@ -145,7 +160,7 @@ module atg_vf_run #(
 	wire [31:0] cur_off_p_c, cur_first_w, cur_finst_w, cur_inst_p1, cur_inst_p_chk, cur_prim_p_c;
 	wire [5:0]  add_co_unused;
 	wire [31:0] chunk_inst_w = (rem_inst >= {24'd0, inst_chunk_cfg}) ? {24'd0, inst_chunk_cfg} : rem_inst;
-	wire [31:0] chunk_idx_w  = (rem_idx  >= C_IDX) ? C_IDX : rem_idx;
+	wire [31:0] chunk_idx_w  = (rem_idx  >= list_chunk_idx) ? list_chunk_idx : rem_idx;
 
 	am_add #(.W(32)) u_off_p  (.a(cur_off),  .b(chunk_idx_w),      .ci(1'b0), .s(cur_off_p_c),    .co(add_co_unused[0]));
 	am_add #(.W(32)) u_fst_w  (.a(s_first),  .b(cur_off),          .ci(1'b0), .s(cur_first_w),    .co(add_co_unused[1]));
@@ -167,6 +182,7 @@ module atg_vf_run #(
 			r_st          <= R_IDLE;
 			run_owner     <= {GPC_W{1'b0}};
 			run_kick      <= 1'b0;
+			own_raw_kick  <= 1'b0;
 			run_first     <= 32'd0;
 			run_count     <= 32'd0;
 			run_finst     <= 32'd0;
@@ -183,15 +199,19 @@ module atg_vf_run #(
 			r_st         <= R_IDLE;
 			run_owner    <= {GPC_W{1'b0}};
 			run_kick     <= 1'b0;
+			own_raw_kick <= 1'b0;
 			vf_run_inc   <= 1'b0;
 			wait_ix_seen <= 1'b0;
 		end else begin
-			run_kick   <= 1'b0;
-			vf_run_inc <= 1'b0;
+			run_kick     <= 1'b0;
+			own_raw_kick <= 1'b0;
+			vf_run_inc   <= 1'b0;
 
 			case (r_st)
 			R_IDLE: begin
 				if (raw_kick) begin
+					if (run_owner == GPC_ID)
+						own_raw_kick <= 1'b1;
 					run_owner  <= nxt_owner;
 					vf_run_inc <= 1'b1;
 				end else if (draw_kick && (s_count != 32'd0) && (s_icount != 32'd0)) begin
@@ -235,9 +255,9 @@ module atg_vf_run #(
 			end
 
 			R_WAIT_IX: begin
-				if (ix_busy)
+				if (vf_pipe_busy)
 					wait_ix_seen <= 1'b1;
-				if (!run_kick && !ix_busy && (wait_ix_seen || (run_count == 32'd0))) begin
+				if (!run_kick && !vf_pipe_busy && (wait_ix_seen || (run_count == 32'd0))) begin
 					if (is_last_run) begin
 						r_st <= R_IDLE;
 					end else begin
