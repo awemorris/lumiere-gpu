@@ -257,7 +257,11 @@ module atg_blt_rsv_px #(
 	reg rem3_rb, rem3_rc, rem3_rd, rem3_rg, rem3_rh, rem3_rx;
 	reg rem_has_high;
 	reg lpm1_ge7_r, lpm1_eq3_r;
-	reg [15:0] ng_init_k_r, ng_k_r;
+	reg [15:0] ng_init_k_r;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* max_fanout = 8 *)
+`endif
+	reg [15:0] ng_k_r;
 	reg [2:0] r_n;
 	reg r_last_group;
 	reg [2:0] n_geom_init_r, n_geom_init_rb, n_geom_init_rc;
@@ -300,6 +304,9 @@ module atg_blt_rsv_px #(
 	reg [28*LS-1:0] ptr_tree;
 	reg [16*LS-1:0] ptr_tree_b;
 	reg [PTR_REPS*LS-1:0] ptr_rep_lo, ptr_rep_hi;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	reg [PTR_REPS*LS-1:0] ptr_rep_lo_fv, ptr_rep_hi_fv;
+`endif
 
 	/* The group: n pixels at x. */
 	wire [2:0] sh4;	/* log2 of S ps, modulo 8 as the 3-bit sum was */
@@ -990,7 +997,7 @@ module atg_blt_rsv_px #(
 	reg [127:0] p0_ds_d0, p0_ds_d1, p0_ds_d2, p0_ds_d3;
 	reg [31:0]  p0_ds_s0, p0_ds_s1, p0_ds_s2, p0_ds_s3;
 `ifdef SYNTH_KINTEX_ULTRASCALE
-	(* max_fanout = 8 *)
+	(* max_fanout = 4 *)
 `endif
 	reg [127:0] p1_ds_d01, p1_ds_d23;
 	reg [31:0]  p1_ds_s01, p1_ds_s23;
@@ -1556,7 +1563,7 @@ module atg_blt_rsv_px #(
 	) u_win_align_fv (
 		.in_data({w1_fv, w0_fv}),
 		.off(ptr),
-		.off_rep(ptr_rep_lo),
+		.off_rep(ptr_rep_lo_fv),
 		.out_data(win_align_fv_out)
 	);
 	wire [511:0] win_512_fv;
@@ -1569,7 +1576,7 @@ module atg_blt_rsv_px #(
 		) u_win_align_fv_hi (
 			.in_data({{LBITS{1'b0}}, w1_fv}),
 			.off(ptr),
-			.off_rep(ptr_rep_hi),
+			.off_rep(ptr_rep_hi_fv),
 			.out_data(win_align_fv_hi)
 		);
 		assign win_512_fv = {win_align_fv_hi, win_align_fv_out};
@@ -2790,6 +2797,10 @@ module atg_blt_rsv_px #(
 				if (!rst_n) begin
 					ptr_rep_lo[gct*PR_STEP*LS +: PR_STEP*LS] <= {(PR_STEP*LS){1'b0}};
 					ptr_rep_hi[gct*PR_STEP*LS +: PR_STEP*LS] <= {(PR_STEP*LS){1'b0}};
+`ifdef SYNTH_KINTEX_ULTRASCALE
+					ptr_rep_lo_fv[gct*PR_STEP*LS +: PR_STEP*LS] <= {(PR_STEP*LS){1'b0}};
+					ptr_rep_hi_fv[gct*PR_STEP*LS +: PR_STEP*LS] <= {(PR_STEP*LS){1'b0}};
+`endif
 					slow_sl[gct] <= 1'b0;
 				end else begin
 					if (setup_v3_sl[gct])
@@ -2801,6 +2812,17 @@ module atg_blt_rsv_px #(
 						ptr_rep_hi[gct*PR_STEP*LS +: PR_STEP*LS] <= {PR_STEP{ptr_tree[(gct / 4)*LS +: LS]}};
 					else if (ptr_fire_hi)
 						ptr_rep_hi[gct*PR_STEP*LS +: PR_STEP*LS] <= {PR_STEP{nptr_tree[(gct / 4)*LS +: LS]}};
+`ifdef SYNTH_KINTEX_ULTRASCALE
+					if (setup_v3_sl[gct])
+						ptr_rep_lo_fv[gct*PR_STEP*LS +: PR_STEP*LS] <= {PR_STEP{ptr_tree[(gct / 4)*LS +: LS]}};
+					else if (ptr_fire_lo)
+						ptr_rep_lo_fv[gct*PR_STEP*LS +: PR_STEP*LS] <= {PR_STEP{nptr_tree[(gct / 4)*LS +: LS]}};
+
+					if (setup_v3_hi[gct])
+						ptr_rep_hi_fv[gct*PR_STEP*LS +: PR_STEP*LS] <= {PR_STEP{ptr_tree[(gct / 4)*LS +: LS]}};
+					else if (ptr_fire_hi)
+						ptr_rep_hi_fv[gct*PR_STEP*LS +: PR_STEP*LS] <= {PR_STEP{nptr_tree[(gct / 4)*LS +: LS]}};
+`endif
 
 					if (setup_v2_sl[gct])
 						slow_sl[gct] <= fmt_mode_sl[(gct / 6)*10];
