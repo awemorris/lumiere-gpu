@@ -980,8 +980,10 @@ module atg_blt_rsv_px #(
 	reg p0_v;
 	reg [639:0] p0_u;
 	reg [127:0] p0_s0;
-	reg [127:0] p0_ds_d01, p0_ds_d23;
-	reg [31:0]  p0_ds_s01, p0_ds_s23;
+	reg [127:0] p0_ds_d0, p0_ds_d1, p0_ds_d2, p0_ds_d3;
+	reg [31:0]  p0_ds_s0, p0_ds_s1, p0_ds_s2, p0_ds_s3;
+	reg [127:0] p1_ds_d01, p1_ds_d23;
+	reg [31:0]  p1_ds_s01, p1_ds_s23;
 	reg [LA_W-1:0] p0_line;
 	reg [8*LS-1:0] p0_off_rep;
 	reg [4:0] p0_nb_lo, p0_nb_hi;
@@ -1039,6 +1041,8 @@ module atg_blt_rsv_px #(
 	wire        ds_is_fp    = (ds_fmt == 8'h72) || (ds_fmt == 8'h75);
 	wire        ds_d_is_max = (ds_d_mode == 3'd4);
 	wire        ds_s_is_max = (ds_s_mode == 3'd4);
+	wire [127:0] ds_d0_w, ds_d1_w, ds_d2_w, ds_d3_w;
+	wire [31:0]  ds_s0_w, ds_s1_w, ds_s2_w, ds_s3_w;
 	wire [127:0] ds_s1_d01, ds_s1_d23;
 	wire [31:0]  ds_s1_s01, ds_s1_s23;
 	wire [31:0]  ds_fin_d [0:3];
@@ -1072,18 +1076,31 @@ module atg_blt_rsv_px #(
 					                   (ds_fmt == 8'h74) ? d32_v[31:24] : 8'd0;
 				end
 			end
-			assign ds_s1_d01[gdp*32 +: 32] = (ds_d_mode == 3'd1) ? d_in[0] :
-				(ds_is_fp ? ds_f32_minmax(d_in[0], d_in[1], ds_d_is_max) : ds_u32_minmax(d_in[0], d_in[1], ds_d_is_max));
-			assign ds_s1_d23[gdp*32 +: 32] = (ds_d_mode == 3'd1) ? d_in[0] :
-				(ds_is_fp ? ds_f32_minmax(d_in[2], d_in[3], ds_d_is_max) : ds_u32_minmax(d_in[2], d_in[3], ds_d_is_max));
-			assign ds_s1_s01[gdp*8 +: 8]   = (ds_s_mode == 3'd1) ? s_in[0] : ds_u8_minmax(s_in[0], s_in[1], ds_s_is_max);
-			assign ds_s1_s23[gdp*8 +: 8]   = (ds_s_mode == 3'd1) ? s_in[0] : ds_u8_minmax(s_in[2], s_in[3], ds_s_is_max);
+			assign ds_d0_w[gdp*32 +: 32] = d_in[0];
+			assign ds_d1_w[gdp*32 +: 32] = d_in[1];
+			assign ds_d2_w[gdp*32 +: 32] = d_in[2];
+			assign ds_d3_w[gdp*32 +: 32] = d_in[3];
+			assign ds_s0_w[gdp*8 +: 8]   = s_in[0];
+			assign ds_s1_w[gdp*8 +: 8]   = s_in[1];
+			assign ds_s2_w[gdp*8 +: 8]   = s_in[2];
+			assign ds_s3_w[gdp*8 +: 8]   = s_in[3];
 
-			assign ds_fin_d[gdp] = (ds_d_mode == 3'd1) ? p0_ds_d01[gdp*32 +: 32] :
-				(ds_is_fp ? ds_f32_minmax(p0_ds_d01[gdp*32 +: 32], p0_ds_d23[gdp*32 +: 32], ds_d_is_max) :
-				            ds_u32_minmax(p0_ds_d01[gdp*32 +: 32], p0_ds_d23[gdp*32 +: 32], ds_d_is_max));
-			assign ds_fin_s[gdp] = (ds_s_mode == 3'd1) ? p0_ds_s01[gdp*8 +: 8] :
-				ds_u8_minmax(p0_ds_s01[gdp*8 +: 8], p0_ds_s23[gdp*8 +: 8], ds_s_is_max);
+			assign ds_s1_d01[gdp*32 +: 32] = (ds_d_mode == 3'd1) ? p0_ds_d0[gdp*32 +: 32] :
+				(ds_is_fp ? ds_f32_minmax(p0_ds_d0[gdp*32 +: 32], p0_ds_d1[gdp*32 +: 32], ds_d_is_max) :
+				            ds_u32_minmax(p0_ds_d0[gdp*32 +: 32], p0_ds_d1[gdp*32 +: 32], ds_d_is_max));
+			assign ds_s1_d23[gdp*32 +: 32] = (ds_d_mode == 3'd1) ? p0_ds_d0[gdp*32 +: 32] :
+				(ds_is_fp ? ds_f32_minmax(p0_ds_d2[gdp*32 +: 32], p0_ds_d3[gdp*32 +: 32], ds_d_is_max) :
+				            ds_u32_minmax(p0_ds_d2[gdp*32 +: 32], p0_ds_d3[gdp*32 +: 32], ds_d_is_max));
+			assign ds_s1_s01[gdp*8 +: 8]   = (ds_s_mode == 3'd1) ? p0_ds_s0[gdp*8 +: 8] :
+				ds_u8_minmax(p0_ds_s0[gdp*8 +: 8], p0_ds_s1[gdp*8 +: 8], ds_s_is_max);
+			assign ds_s1_s23[gdp*8 +: 8]   = (ds_s_mode == 3'd1) ? p0_ds_s0[gdp*8 +: 8] :
+				ds_u8_minmax(p0_ds_s2[gdp*8 +: 8], p0_ds_s3[gdp*8 +: 8], ds_s_is_max);
+
+			assign ds_fin_d[gdp] = (ds_d_mode == 3'd1) ? p1_ds_d01[gdp*32 +: 32] :
+				(ds_is_fp ? ds_f32_minmax(p1_ds_d01[gdp*32 +: 32], p1_ds_d23[gdp*32 +: 32], ds_d_is_max) :
+				            ds_u32_minmax(p1_ds_d01[gdp*32 +: 32], p1_ds_d23[gdp*32 +: 32], ds_d_is_max));
+			assign ds_fin_s[gdp] = (ds_s_mode == 3'd1) ? p1_ds_s01[gdp*8 +: 8] :
+				ds_u8_minmax(p1_ds_s01[gdp*8 +: 8], p1_ds_s23[gdp*8 +: 8], ds_s_is_max);
 		end
 	endgenerate
 
@@ -2083,15 +2100,24 @@ module atg_blt_rsv_px #(
 				always @(posedge clk) begin
 					if (p0_en_sl[gsl]) begin
 						p0_s0[(gsl-32)*4 +: 4] <= s0_val[(gsl-32)*4 +: 4];
-						p0_ds_d01[(gsl-32)*4 +: 4] <= ds_s1_d01[(gsl-32)*4 +: 4];
-						p0_ds_d23[(gsl-32)*4 +: 4] <= ds_s1_d23[(gsl-32)*4 +: 4];
-						p0_ds_s01[gsl-32]          <= ds_s1_s01[gsl-32];
-						p0_ds_s23[gsl-32]          <= ds_s1_s23[gsl-32];
+						p0_ds_d0[(gsl-32)*4 +: 4] <= ds_d0_w[(gsl-32)*4 +: 4];
+						p0_ds_d1[(gsl-32)*4 +: 4] <= ds_d1_w[(gsl-32)*4 +: 4];
+						p0_ds_d2[(gsl-32)*4 +: 4] <= ds_d2_w[(gsl-32)*4 +: 4];
+						p0_ds_d3[(gsl-32)*4 +: 4] <= ds_d3_w[(gsl-32)*4 +: 4];
+						p0_ds_s0[gsl-32]          <= ds_s0_w[gsl-32];
+						p0_ds_s1[gsl-32]          <= ds_s1_w[gsl-32];
+						p0_ds_s2[gsl-32]          <= ds_s2_w[gsl-32];
+						p0_ds_s3[gsl-32]          <= ds_s3_w[gsl-32];
 					end
-					if (p1_en_sl[gsl])
-						p1_s0[(gsl-32)*4 +: 4] <= ds_rsv_en ? ds_fin_128[(gsl-32)*4 +: 4] : p0_s0[(gsl-32)*4 +: 4];
+					if (p1_en_sl[gsl]) begin
+						p1_s0[(gsl-32)*4 +: 4]     <= p0_s0[(gsl-32)*4 +: 4];
+						p1_ds_d01[(gsl-32)*4 +: 4] <= ds_s1_d01[(gsl-32)*4 +: 4];
+						p1_ds_d23[(gsl-32)*4 +: 4] <= ds_s1_d23[(gsl-32)*4 +: 4];
+						p1_ds_s01[gsl-32]          <= ds_s1_s01[gsl-32];
+						p1_ds_s23[gsl-32]          <= ds_s1_s23[gsl-32];
+					end
 					if (p2_en_sl[gsl])
-						p2_s0[(gsl-32)*4 +: 4] <= p1_s0[(gsl-32)*4 +: 4];
+						p2_s0[(gsl-32)*4 +: 4] <= ds_rsv_en ? ds_fin_128[(gsl-32)*4 +: 4] : p1_s0[(gsl-32)*4 +: 4];
 				end
 			end
 			if (gsl >= 32 && gsl < 36) begin : g_pl_lo

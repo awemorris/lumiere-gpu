@@ -172,6 +172,9 @@ module atg_blt_rsv #(
 	reg [4:0] m_tiled_rep;
 	reg       m_ds_rsv_en;
 	reg [2:0] m_ds_d_mode, m_ds_s_mode;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* max_fanout = 16 *)
+`endif
 	reg [7:0] m_ds_fmt;
 	reg       abort_r;
 
