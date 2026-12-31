@@ -1092,6 +1092,13 @@ module atg_tu_bc #(
 			wire [21:0] c_1 = {(p0[20:0] & p1[20:0]) | (p0[20:0] & p2[20:0]) | (p1[20:0] & p2[20:0]), 1'b0};
 			wire [21:0] s_2 = s_1 ^ c_1 ^ p3;
 			wire [21:0] c_2 = {(s_1[20:0] & c_1[20:0]) | (s_1[20:0] & p3[20:0]) | (c_1[20:0] & p3[20:0]), 1'b0};
+`ifdef SYNTH_KINTEX_ULTRASCALE
+			wire [21:0] d7_sum;
+			wire        d7_co_u;
+			am_add #(.W(22)) u_d7_add (.a(s_2), .b(c_2), .ci(1'b0), .s(d7_sum), .co(d7_co_u));
+			assign d7_res[k7] = d7_sum[21:14];
+			assign d7_unused[k7] = &{1'b0, d7_sum[13:0], d7_co_u};
+`else
 			wire [13:0] slo_u;
 			wire [7:0]  hi0, hi1;
 			wire c14, co0u, co1u;
@@ -1100,6 +1107,7 @@ module atg_tu_bc #(
 			am_add #(.W(8))  u_hi1 (.a(s_2[21:14]), .b(c_2[21:14]), .ci(1'b1), .s(hi1),   .co(co1u));
 			assign d7_res[k7] = c14 ? hi1 : hi0;
 			assign d7_unused[k7] = &{1'b0, slo_u, co0u, co1u};
+`endif
 		end
 
 		wire [7:0] d5_res [0:3];
@@ -1116,6 +1124,13 @@ module atg_tu_bc #(
 			wire [20:0] c_1 = {(p0[19:0] & p1[19:0]) | (p0[19:0] & p2[19:0]) | (p1[19:0] & p2[19:0]), 1'b0};
 			wire [20:0] s_2 = s_1 ^ c_1 ^ p3;
 			wire [20:0] c_2 = {(s_1[19:0] & c_1[19:0]) | (s_1[19:0] & p3[19:0]) | (c_1[19:0] & p3[19:0]), 1'b0};
+`ifdef SYNTH_KINTEX_ULTRASCALE
+			wire [20:0] d5_sum;
+			wire        d5_co_u;
+			am_add #(.W(21)) u_d5_add (.a(s_2), .b(c_2), .ci(1'b0), .s(d5_sum), .co(d5_co_u));
+			assign d5_res[k5] = d5_sum[20:13];
+			assign d5_unused[k5] = &{1'b0, d5_sum[12:0], d5_co_u};
+`else
 			wire [12:0] slo_u;
 			wire [7:0]  hi0, hi1;
 			wire c13, co0u, co1u;
@@ -1124,6 +1139,7 @@ module atg_tu_bc #(
 			am_add #(.W(8))  u_hi1 (.a(s_2[20:13]), .b(c_2[20:13]), .ci(1'b1), .s(hi1),   .co(co1u));
 			assign d5_res[k5] = c13 ? hi1 : hi0;
 			assign d5_unused[k5] = &{1'b0, slo_u, co0u, co1u};
+`endif
 		end
 
 		if (PIPE_2STAGE >= 2) begin : g_interp_s2
