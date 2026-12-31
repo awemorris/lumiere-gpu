@@ -156,7 +156,7 @@
 		(* extract_reset = "no" *) reg [3:0] r_vp_idx_w [0:7];
 		(* extract_reset = "no" *) reg [1:0] r_vp_idx_r [0:7][0:3];
 		(* extract_reset = "no" *) reg [1:0] r_vp_rd_hi_d [0:7];
-		(* extract_reset = "no" *) reg [1:0] r_vp_idx_hi [0:7];
+		(* extract_reset = "no", max_fanout = 16 *) reg [1:0] r_vp_idx_hi [0:7];
 		(* extract_reset = "no" *) reg [127:0] r_vp_mvp;
 		assign r_vp = r_vp_mvp;
 

@@ -339,7 +339,7 @@ module atg_vf_fetch #(
 	reg st_is_req;
 	reg st_is_data;
 	reg st_is_rd;
-	reg st_is_sh1;
+	(* max_fanout = 16 *) reg st_is_sh1;
 	reg st_is_sh1_b;
 	reg st_is_sh2;
 	reg st_is_sh3;
