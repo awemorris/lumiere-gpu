@@ -272,7 +272,7 @@ module atg_tu #(
 		DT_LOOKUP = 5'd16, DT_TOTAL_WAIT = 5'd17, DT_YCBCR_REQ = 5'd18,
 		DT_YCBCR_RSP = 5'd19, DT_OP_CHK = 5'd20, DT_MIP_SUM1B = 5'd21,
 		DT_TEX_WR_WAIT = 5'd22, DT_SAMP_WR_WAIT = 5'd23,
-		DT_MIP_SUM0 = 5'd24, DT_MIP_SUM0B = 5'd25;
+		DT_MIP_SUM0 = 5'd24, DT_MIP_SUM0B = 5'd25, DT_MIP_SUM0C = 5'd26;
 
 	wire [63:0] ycbcr_tbl_va_w;
 	wire        ycbcr_tbl_va_zero_w;
@@ -621,7 +621,7 @@ module atg_tu #(
 	reg [31:0] dt_mip_row_base_r, dt_mip_row_raw_r, dt_mip_row_eff_r, dt_mip_row_ms_r;
 	reg [41:0] dt_mip_plane_64_r;
 	reg        dt_mip_r64_co_r, dt_mip_r64_co_r2, dt_mip_acc_gt_4g_r;
-	reg [15:0] dt_h_eff_r;
+	reg [15:0] dt_h_eff_r, dt_h_div_raw_r;
 	reg [7:0]  dt_blk_wh_r;
 	reg [15:0] dt_wb_vp_r, dt_h_vp_r, dt_mip_w_eff_r, dt_wb_eff_r, dt_w_p3_r, dt_h_p3_r;
 	reg        dt_fmt_ok_r, dt_fmt_utb_ok_r, dt_fmt_is_blk_r;
@@ -730,7 +730,7 @@ module atg_tu #(
 	am_add #(.W(16)) u_dt_wbvp (.a(dt_mip_w_w), .b({12'd0, dt_bw_m1}), .ci(1'b0), .s(dt_wb_vp_w), .co());
 	am_add #(.W(16)) u_dt_hvp  (.a(dt_mip_h_w), .b({12'd0, dt_bh_m1}), .ci(1'b0), .s(dt_h_vp_w), .co());
 	wire [15:0] dt_h_eff = ((ENABLE_BC != 0 || ENABLE_ETC2 != 0 || ENABLE_ASTC != 0) && dt_fmt_is_blk_r) ?
-	                       ((ENABLE_ASTC != 0) ? tu_div_blk(dt_h_vp_r, dt_blk_wh_r[7:4]) : {2'd0, dt_h_p3_r[15:2]}) :
+	                       ((ENABLE_ASTC != 0) ? dt_h_div_raw_r : {2'd0, dt_h_p3_r[15:2]}) :
 	                       dt_tex_raw[208] ? {dt_h_p3_r[15:2], 2'b00} : dt_mip_h_w;
 	wire [47:0] dt_slice_calc;
 	am_mul_us #(.AW(32), .BW(16), .LAT(3)) u_dt_slice_mul (
@@ -1222,6 +1222,7 @@ module atg_tu #(
 			dt_mip_r64_co_r2     <= 1'b0;
 			dt_mip_acc_gt_4g_r   <= 1'b0;
 			dt_h_eff_r        <= 16'd0;
+			dt_h_div_raw_r    <= 16'd0;
 `ifdef SYNTH_KINTEX_ULTRASCALE
 			dt_tbl_va_r       <= 64'd0;
 			dt_tbl_off_r      <= 64'd0;
@@ -1630,6 +1631,10 @@ module atg_tu #(
 			end
 			DT_MIP_SUM0B: begin
 				dt_wb_eff_r    <= dt_wb_eff_w;
+				dt_h_div_raw_r <= (ENABLE_ASTC != 0) ? tu_div_blk(dt_h_vp_r, dt_blk_wh_r[7:4]) : 16'd0;
+				dt_st          <= DT_MIP_SUM0C;
+			end
+			DT_MIP_SUM0C: begin
 				dt_h_eff_r     <= dt_h_eff;
 				dt_st          <= DT_MIP_SUM;
 			end

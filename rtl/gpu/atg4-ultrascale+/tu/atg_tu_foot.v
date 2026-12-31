@@ -1085,7 +1085,8 @@ module atg_tu_foot #(
 	reg [16:0]  r1_bm, r1b_bm, r1_wr_lin;
 	reg [3:0]   r1_tb_s;
 	reg [15:0]  r1_tw_4, r1_tw_div_raw;
-	reg [15:0]  r1_tj_m [0:3], r1b_tj_m [0:3], r1_tj_blk4 [0:3], r1_tj_div_raw [0:3];
+	reg [15:0]  r1_tj_m [0:3], r1b_tj_m [0:3], r1_tj_blk4 [0:3], r1_tj_div_raw [0:3], r1b_tj_div_raw [0:3], r1c_tj_div_raw [0:3];
+	reg [15:0]  r1_ti_div_raw [0:3], r1b_ti_div_raw [0:3];
 	reg [31:0]  r1_stride;
 	reg [2:0]   r1_tf [0:3];
 	wire [15:0] r1_tw_next = (ENABLE_ASTC != 0 && r0_blk) ? tu_div_blk(r0_tw_vp, r0_bw) : r0_tw_4;
@@ -1199,7 +1200,8 @@ module atg_tu_foot #(
 	genvar g_r1c;
 	generate
 	for (g_r1c = 0; g_r1c < NT; g_r1c = g_r1c + 1) begin : g_r1c_ti_off
-		wire [15:0] ti_div_astc = (ENABLE_ASTC != 0) ? tu_div_blk(r1b_ti[g_r1c], r1b_bw) : 16'd0;
+		wire [15:0] ti_div_astc = (LAT >= 5) ? r1b_ti_div_raw[g_r1c] :
+			(ENABLE_ASTC != 0) ? tu_div_blk(r1b_ti[g_r1c], r1b_bw) : 16'd0;
 		wire [15:0] ti_def_off = {
 			r1b_tb_s0[4 + g_r1c] ? {2'b00, r1b_ti[g_r1c][15:10]} : r1b_ti[g_r1c][15:8],
 			r1b_tb_s0[g_r1c]     ? r1b_ti[g_r1c][9:2]           : r1b_ti[g_r1c][7:0]
@@ -1238,7 +1240,11 @@ module atg_tu_foot #(
 			r1_fuv    <= s1_fuv;    r1b_fuv   <= r1_fuv;    r1c_fuv   <= r1b_fuv;
 			r1_fw     <= s1_fw;     r1b_fw    <= r1_fw;     r1c_fw    <= r1b_fw;
 			for (ki1 = 0; ki1 < NT; ki1 = ki1 + 1) begin
-				r1_tj_div_raw[ki1] <= (ENABLE_ASTC != 0) ? tu_div_blk(r0_tj[ki1], r0_bh) : 16'd0;
+				r1_ti_div_raw[ki1]  <= (ENABLE_ASTC != 0) ? tu_div_blk(r0_ti[ki1], r0_bw) : 16'd0;
+				r1b_ti_div_raw[ki1] <= r1_ti_div_raw[ki1];
+				r1_tj_div_raw[ki1]  <= (ENABLE_ASTC != 0) ? tu_div_blk(r0_tj[ki1], r0_bh) : 16'd0;
+				r1b_tj_div_raw[ki1] <= r1_tj_div_raw[ki1];
+				r1c_tj_div_raw[ki1] <= r1b_tj_div_raw[ki1];
 				r1_tj_blk4[ki1]    <= r0_tj_blk4[ki1];
 				r1_tj_m[ki1]       <= (ENABLE_ASTC != 0 && r0_blk) ? tu_div_blk(r0_tj[ki1], r0_bh) : r0_tj_blk4[ki1];
 				r1b_tj_m[ki1]      <= (ENABLE_ASTC != 0 && r1_blk) ? r1_tj_div_raw[ki1] : r1_tj_blk4[ki1];
@@ -1351,7 +1357,8 @@ module atg_tu_foot #(
 			for (ki1d = 0; ki1d < NT; ki1d = ki1d + 1) begin
 				r1d_psl[ki1d]  <= s1b_psl;
 				r1d_ti_q[ki1d] <= (ENABLE_ASTC != 0) ? r1c_ti_off[ki1d] : 16'd0;
-				r1d_tj_q[ki1d] <= (ENABLE_ASTC != 0 && s1b_blk) ? tu_div_blk(r1c_tj[ki1d], r1c_bh) : 16'd0;
+				r1d_tj_q[ki1d] <= (ENABLE_ASTC != 0 && s1b_blk) ?
+					((LAT >= 5) ? r1c_tj_div_raw[ki1d] : tu_div_blk(r1c_tj[ki1d], r1c_bh)) : 16'd0;
 				r1d_s1[ki1d]   <= s1_comb[ki1d];
 				r1d_fs[ki1d]   <= fs_comb[ki1d][31:0];
 				r1d_ti[ki1d]   <= (LAT >= 5) ? r1c_ti[ki1d]   : (LAT >= 3) ? r1b_ti[ki1d]   : (LAT >= 1) ? r0_ti[ki1d]   : ti_s0[ki1d];
