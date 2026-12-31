@@ -313,6 +313,7 @@ module atg_gpc #(
 		.draw_kick(draw_kick), .raw_kick(raw_kick), .occ_clear(occ_clear), .occ_count(occ_count),
 		.up_busy(vf_busy || rx_busy || su_busy), .flush_hint(flush_hint),
 		.vf_busy(vf_busy), .rx_busy(rx_busy), .rop_busy(rop_busy),
+		.draw_kick_ack(), .raw_kick_ack(),
 		.vf_fsm(unused_vf_fsm), .rx_fsm(unused_rx_fsm), .rop_fsm(unused_rop_fsm),
 		.vl_req(vl_req), .vl_gnt(vl_gnt), .vl_ptbase(8'd0),
 		.vl_we(vl_we), .vl_reg(vl_reg), .vl_lane(vl_lane),
