@@ -985,6 +985,9 @@ module atg_blt_rsv_px #(
 	reg [127:0] p0_s0;
 	reg [127:0] p0_ds_d0, p0_ds_d1, p0_ds_d2, p0_ds_d3;
 	reg [31:0]  p0_ds_s0, p0_ds_s1, p0_ds_s2, p0_ds_s3;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* max_fanout = 8 *)
+`endif
 	reg [127:0] p1_ds_d01, p1_ds_d23;
 	reg [31:0]  p1_ds_s01, p1_ds_s23;
 	reg [LA_W-1:0] p0_line;
@@ -1532,9 +1535,59 @@ module atg_blt_rsv_px #(
 	wire fv_end_co_unused;
 	am_add #(.W(7)) a_fv_end (.a({{(7-LS){1'b0}}, p_off_rep[7*LS +: LS]}), .b({2'd0, p_nb_lo}), .ci(1'b0), .s(fv_end_sum_w), .co(fv_end_co_unused));
 
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	wire [LBITS-1:0] win_align_fv_out;
+	atg_blt_align #(
+		.LINE_BYTES(LINE_BYTES),
+		.LINE_SHIFT(LINE_SHIFT),
+		.OFF_REPS(PTR_REPS)
+	) u_win_align_fv (
+		.in_data({w1, w0}),
+		.off(ptr),
+		.off_rep(ptr_rep_lo),
+		.out_data(win_align_fv_out)
+	);
+	wire [511:0] win_512_fv;
+	if (LBITS < 512) begin : g_win_fv_pad
+		wire [LBITS-1:0] win_align_fv_hi;
+		atg_blt_align #(
+			.LINE_BYTES(LINE_BYTES),
+			.LINE_SHIFT(LINE_SHIFT),
+			.OFF_REPS(PTR_REPS)
+		) u_win_align_fv_hi (
+			.in_data({{LBITS{1'b0}}, w1}),
+			.off(ptr),
+			.off_rep(ptr_rep_hi),
+			.out_data(win_align_fv_hi)
+		);
+		assign win_512_fv = {win_align_fv_hi, win_align_fv_out};
+	end else begin : g_win_fv_full
+		assign win_512_fv = win_align_fv_out[511:0];
+	end
+	wire [511:0] win_512_fv_m0 = {
+		{2{win_512_fv[63:48]}}, {2{win_512_fv[47:32]}}, {2{win_512_fv[31:16]}}, {2{win_512_fv[15:0]}}
+	};
+	wire [511:0] win_512_fv_m1 = {
+		{2{win_512_fv[127:96]}}, {2{win_512_fv[95:64]}}, {2{win_512_fv[63:32]}}, {2{win_512_fv[31:0]}}
+	};
+	wire [511:0] win_512_fv_m2 = {
+		{2{win_512_fv[255:192]}}, {2{win_512_fv[191:128]}}, {2{win_512_fv[127:64]}}, {2{win_512_fv[63:0]}}
+	};
+	wire [511:0] win_512_fv_m3 = {
+		{2{win_512_fv[255:128]}}, {2{win_512_fv[127:0]}}
+	};
+	wire [511:0] win_512_fv_m4 = {2{win_512_fv[255:0]}};
+	wire [511:0] win_512_fv_eff = !ms2 ? win_512_fv :
+		(psl_r == 3'd0) ? {384'd0, win_512_fv_m0[127:0]} :
+		(psl_r == 3'd1) ? {256'd0, win_512_fv_m1[255:0]} :
+		(psl_r == 3'd2) ? win_512_fv_m2 :
+		(psl_r == 3'd3) ? win_512_fv_m3 : win_512_fv_m4;
+`else
+	wire [511:0] win_512_fv_eff = win_512_eff;
+`endif
 	always @(posedge clk) begin
 		fv_n <= r_n_tree[2:0];
-		fv_in_s <= win_512_eff;
+		fv_in_s <= win_512_fv_eff;
 		if (fv_start) fv_end_rep <= {2{fv_end_sum_w}};
 	end
 
