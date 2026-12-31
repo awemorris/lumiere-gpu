@@ -105,6 +105,9 @@ module atg_cp_disp #(
 	output reg req_write,
 	output reg [ADDR_W-LINE_SHIFT-1:0] req_line,
 	output reg [LINE_BYTES-1:0] req_be,
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* extract_reset = "no" *)
+`endif
 	output reg [LINE_BYTES*8-1:0] req_wdata,
 	output reg [7:0] req_tag,
 	input wire rsp_valid,
@@ -767,7 +770,7 @@ module atg_cp_disp #(
 
 	/* ------------------------------------------------ Live Display & Event State (per DC) */
 `ifdef SYNTH_KINTEX_ULTRASCALE
-	(* max_fanout = 4 *)
+	(* max_fanout = 8 *)
 `endif
 	reg [2:0]  cur_disp_id;
 	reg [2:0]  ctrl_act_did, pri_dc_did, cur_dc_did;
