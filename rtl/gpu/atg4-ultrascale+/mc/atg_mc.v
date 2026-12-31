@@ -374,7 +374,7 @@ module atg_mc #(
 
 	wire a_full, d_full, a_take, a_take_raw, d_take, t_req_ready_raw;
 	wire [LINE_BITS-1:0] a_head, a_data, d_head, d_data;
-	wire tlb_o_valid, tlb_o_ap, tlb_o_tlb_fault, tlb_o_take, tlb_idle, tlb_a_take;
+	wire tlb_o_valid, tlb_o_ap, tlb_o_tlb_fault, tlb_o_take, tlb_idle, tlb_a_take, tlb_skid_busy;
 	wire [LINE_BITS-1:0] tlb_o_head, tlb_o_data;
 
 	atg_mc_asm #(.LINE_BYTES(LINE_BYTES)) asm_a (
@@ -385,6 +385,10 @@ module atg_mc #(
 
 	generate
 	if (HAS_MMU_L1 != 0) begin : g_mmu_l1
+		localparam TLB_SKID_W = 2 + LINE_BITS + LINE_BITS;
+		wire tlb_raw_valid, tlb_raw_ap, tlb_raw_fault, tlb_raw_take;
+		wire [LINE_BITS-1:0] tlb_raw_head, tlb_raw_data;
+		wire [TLB_SKID_W-1:0] tlb_skid_out;
 		atg_mc_tlb #(
 			.ADDR_W(ADDR_W), .VA_BITS(MMU_VA_BITS), .PA_BITS(MMU_PA_BITS),
 			.LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
@@ -395,8 +399,8 @@ module atg_mc #(
 			.a_full(a_full), .a_head(a_head), .a_data(a_data), .a_ap(a_ap),
 			.a_take(tlb_a_take),
 			.aperture_base(aperture_base), .aperture_limit(aperture_limit),
-			.o_valid(tlb_o_valid), .o_head(tlb_o_head), .o_data(tlb_o_data),
-			.o_ap(tlb_o_ap), .o_tlb_fault(tlb_o_tlb_fault), .o_take(tlb_o_take),
+			.o_valid(tlb_raw_valid), .o_head(tlb_raw_head), .o_data(tlb_raw_data),
+			.o_ap(tlb_raw_ap), .o_tlb_fault(tlb_raw_fault), .o_take(tlb_raw_take),
 			.mmu_req_valid(tlb_mmu_req_valid), .mmu_req_session(tlb_mmu_req_session),
 			.mmu_req_va(tlb_mmu_req_va), .mmu_req_type(tlb_mmu_req_type),
 			.mmu_req_client(tlb_mmu_req_client), .mmu_req_perm_viol(tlb_mmu_req_perm_viol),
@@ -408,7 +412,20 @@ module atg_mc #(
 			.tlb_flush_session(tlb_flush_session), .tlb_flush_done(tlb_flush_done),
 			.tlb_idle(tlb_idle)
 		);
+		atg_mc_skid #(.WIDTH(TLB_SKID_W), .RST_DATA(0)) u_tlb_skid (
+			.clk(clk), .rst_n(rst_n), .flush(flush_asm),
+			.in_valid(tlb_raw_valid), .in_ready(tlb_raw_take), .in_ready_b(), .in_ready_c(),
+			.in_data({tlb_raw_ap, tlb_raw_fault, tlb_raw_head, tlb_raw_data}),
+			.out_valid(tlb_o_valid), .out_valid_b(), .out_ready(tlb_o_take),
+			.out_data(tlb_skid_out)
+		);
+		assign tlb_o_ap        = tlb_skid_out[TLB_SKID_W-1];
+		assign tlb_o_tlb_fault = tlb_skid_out[TLB_SKID_W-2];
+		assign tlb_o_head      = tlb_skid_out[LINE_BITS +: LINE_BITS];
+		assign tlb_o_data      = tlb_skid_out[0 +: LINE_BITS];
+		assign tlb_skid_busy   = tlb_o_valid;
 	end else begin : g_no_mmu_l1
+		assign tlb_skid_busy = 1'b0;
 		assign tlb_o_valid = a_full;
 		assign tlb_o_head = a_head;
 		assign tlb_o_data = a_data;
@@ -936,7 +953,7 @@ module atg_mc #(
 
 	assign axi_idle = (HAS_KEEP != 0 ? ax_zero && l2_idle && !(err_v && !err_keep) :
 		(m_idle_fsm && l2_idle) && !err_v) && axi_pipe_idle && t_rsp_idle && pend_zero &&
-		!atom_busy && !pg_skid_busy && (HAS_MMU_L1 == 0 || tlb_idle);
+		!atom_busy && !pg_skid_busy && !tlb_skid_busy && (HAS_MMU_L1 == 0 || tlb_idle);
 
 	/*
 	 * A granted request's AXI error (SLVERR/DECERR at the root's response,
