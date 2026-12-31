@@ -473,7 +473,7 @@ module atg_su_pt #(
 				.a(rd_rot_r3), .b(gdk[B_W-1:0]), .ci(1'b0),
 				.s(rd_bank_k), .co(dk_co_unused)
 			);
-			assign pt_rdata_w[gdk*32 +: 32] = rd_q[rd_bank_k*32 +: 32];
+			assign pt_rdata_w[gdk*32 +: 32] = rd_hdr_mask_r3 ? rd_q[rd_bank_k*32 +: 32] : 32'd0;
 		end
 		assign pt_rdata = rd_hdr_mask_r3 ? pt_rdata_w[31:0] : 32'd0;
 	end else begin : g_pt_narrow_rd

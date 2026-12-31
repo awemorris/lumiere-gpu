@@ -1224,7 +1224,7 @@ module atg_rx_frag #(
 	wire [1:0] r_pw_cnt_m1 = (r_pw_cnt == 2'd3) ? 2'd2 : (r_pw_cnt == 2'd2) ? 2'd1 : 2'd0;
 	wire [1:0] r_rv_rem = r_rv_w3[6] ? 2'd3 :
 		(rv_rem_bo ? 2'd0 : ((rv_rem_w >= 7'd3) ? 2'd3 : rv_rem_w[1:0]));
-	wire rd_now  = (ws == WS_RUN) && r_copy_armed && !rd_done && !c_pt_busy && (r_pw_cnt == 2'd0) && !r_pt_rd && !(|r_rv_q);
+	wire rd_now  = (ws == WS_RUN) && r_copy_armed && !rd_done && !c_pt_busy && !r_pt_rd && !(|r_rv_q[1:0]);
 	wire map_we  = (ws == WS_RUN) && rd_done && !r_pt_rd && !(|r_rv_q) && (r_pw_cnt == 2'd0) && !map_done;
 	wire ds_we   = (ws == WS_RUN) && map_done && ms4 && (dsn != 3'd4);
 	wire meta_we = (ws == WS_RUN) && map_done && (!ms4 || (dsn == 3'd4)) && (meta_wr != 2'd2);
