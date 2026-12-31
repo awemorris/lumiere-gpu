@@ -275,6 +275,7 @@ module atg_tu #(
 		DT_MIP_SUM0 = 5'd24, DT_MIP_SUM0B = 5'd25;
 
 	wire [63:0] ycbcr_tbl_va_w;
+	wire        ycbcr_tbl_va_zero_w;
 	wire        dt_ycbcr_valid_w;
 	wire [3:0]  dt_ycbcr_idx_w;
 	wire [3:0]  dt_ycbcr_cfg_w;	/* {ycbcr_range[0], ycbcr_model[2:0]} */
@@ -898,6 +899,7 @@ module atg_tu #(
 	generate
 	if (DT_HAS_YCBCR != 0) begin : g_dt_ycbcr
 		reg [63:0] ycbcr_tbl_va;
+		reg        ycbcr_tbl_lo_z_r, ycbcr_tbl_hi_z_r;
 		reg        dt_ycbcr_valid;
 		reg        dt_ycbcr_inval_seen_r;
 		reg [3:0]  dt_ycbcr_idx;
@@ -912,6 +914,8 @@ module atg_tu #(
 		always @(posedge clk or negedge rst_n) begin
 			if (!rst_n) begin
 				ycbcr_tbl_va          <= 64'd0;
+				ycbcr_tbl_lo_z_r      <= 1'b1;
+				ycbcr_tbl_hi_z_r      <= 1'b1;
 				dt_ycbcr_valid        <= 1'b0;
 				dt_ycbcr_inval_seen_r <= 1'b0;
 				dt_ycbcr_idx          <= 4'd0;
@@ -919,19 +923,33 @@ module atg_tu #(
 			end else if (sess_abort) begin
 				dt_ycbcr_valid        <= 1'b0;
 				dt_ycbcr_inval_seen_r <= 1'b0;
-				if (dt_sess_clr)
-					ycbcr_tbl_va <= 64'd0;
-				if (st_we && (st_idx == {1'b0, S_YCBCR_TBL_LO}))
+				if (dt_sess_clr) begin
+					ycbcr_tbl_va     <= 64'd0;
+					ycbcr_tbl_lo_z_r <= 1'b1;
+					ycbcr_tbl_hi_z_r <= 1'b1;
+				end
+				if (st_we && (st_idx == {1'b0, S_YCBCR_TBL_LO})) begin
 					ycbcr_tbl_va[31:0]  <= st_wdata;
-				if (st_we && (st_idx == {1'b0, S_YCBCR_TBL_HI}))
+					ycbcr_tbl_lo_z_r    <= (st_wdata == 32'd0);
+				end
+				if (st_we && (st_idx == {1'b0, S_YCBCR_TBL_HI})) begin
 					ycbcr_tbl_va[63:32] <= st_wdata;
+					ycbcr_tbl_hi_z_r    <= (st_wdata == 32'd0);
+				end
 			end else begin
-				if (dt_sess_clr)
-					ycbcr_tbl_va <= 64'd0;
-				if (st_we && (st_idx == {1'b0, S_YCBCR_TBL_LO}))
+				if (dt_sess_clr) begin
+					ycbcr_tbl_va     <= 64'd0;
+					ycbcr_tbl_lo_z_r <= 1'b1;
+					ycbcr_tbl_hi_z_r <= 1'b1;
+				end
+				if (st_we && (st_idx == {1'b0, S_YCBCR_TBL_LO})) begin
 					ycbcr_tbl_va[31:0] <= st_wdata;
-				if (st_we && (st_idx == {1'b0, S_YCBCR_TBL_HI}))
+					ycbcr_tbl_lo_z_r   <= (st_wdata == 32'd0);
+				end
+				if (st_we && (st_idx == {1'b0, S_YCBCR_TBL_HI})) begin
 					ycbcr_tbl_va[63:32] <= st_wdata;
+					ycbcr_tbl_hi_z_r    <= (st_wdata == 32'd0);
+				end
 				if ((dt_st == DT_SAMP_RSP) && !dt_abort_drain_r && rsp_valid_r && (rsp_tag_r == 8'h81) && !rsp_error_r)
 					dt_ycbcr_inval_seen_r <= 1'b0;
 				if ((dt_st == DT_YCBCR_RSP) && !dt_abort_drain_r && rsp_valid_r && (rsp_tag_r == 8'h82) && !rsp_error_r && !bad_ydesc_w) begin
@@ -946,12 +964,14 @@ module atg_tu #(
 				end
 			end
 		end
-		assign ycbcr_tbl_va_w   = ycbcr_tbl_va;
+		assign ycbcr_tbl_va_w      = ycbcr_tbl_va;
+		assign ycbcr_tbl_va_zero_w = ycbcr_tbl_lo_z_r && ycbcr_tbl_hi_z_r;
 		assign dt_ycbcr_valid_w = dt_ycbcr_valid;
 		assign dt_ycbcr_idx_w   = dt_ycbcr_idx;
 		assign dt_ycbcr_cfg_w   = dt_ycbcr_cfg;
 	end else begin : g_dt_no_ycbcr
-		assign ycbcr_tbl_va_w   = 64'd0;
+		assign ycbcr_tbl_va_w      = 64'd0;
+		assign ycbcr_tbl_va_zero_w = 1'b1;
 		assign dt_ycbcr_valid_w = 1'b0;
 		assign dt_ycbcr_idx_w   = 4'd0;
 		assign dt_ycbcr_cfg_w   = 4'd0;
@@ -1944,7 +1964,7 @@ module atg_tu #(
 					           ((s_raw[105:104] == 2'd3) && (|s_raw[119:116]));
 					bad_mm   = (s_raw[122:121] == 2'd3) ||
 					           ((s_raw[122:121] != 2'd0) && ((ENABLE_SAMPLER_MINMAX == 0) || s_raw[48] || s_raw[123]));
-					bad_ycc  = (s_raw[123] && ((DT_HAS_YCBCR == 0) || (ycbcr_tbl_va_w == 64'd0) ||
+					bad_ycc  = (s_raw[123] && ((DT_HAS_YCBCR == 0) || ycbcr_tbl_va_zero_w ||
 					            s_raw[48] || (s_raw[122:121] != 2'd0) || s_raw[120] ||
 					            (s_raw[31:24] != 8'd2) || (s_raw[39:32] != 8'd2) || (s_raw[47:40] != 8'd2))) ||
 					           (!s_raw[123] && (s_raw[127:124] != 4'd0));
