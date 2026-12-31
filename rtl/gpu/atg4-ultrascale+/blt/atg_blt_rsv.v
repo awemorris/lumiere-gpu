@@ -233,6 +233,9 @@ module atg_blt_rsv #(
 	reg [15:0] fail_rep;
 	wire fail = fail_rep[0];
 	reg fail_px_r, fail_q_r;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* max_fanout = 8 *)
+`endif
 	reg [5:0]  fail_q_r_tree;
 	reg [63:0] fail_q_sl;
 	reg [4:0]  r_st_clip_sl, r_st_rcalc1_sl;
