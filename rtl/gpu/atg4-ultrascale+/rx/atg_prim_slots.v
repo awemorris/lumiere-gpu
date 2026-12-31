@@ -101,13 +101,15 @@ module atg_prim_slots #(
 	assign sp_slot_id = {round_src, rp[round_src]};
 	assign {sp_last, sp_vp_idx, sp_layer, sp_prim_id, sp_tri} = head_msg[MSG_W-8:1920];
 
-	reg [NGPC-1:0] ret_has;
+	reg [NGPC-1:0] cnt_has, ret_has;
 	integer rhi;
 	always @(*) begin
-		for (rhi = 0; rhi < NGPC; rhi = rhi + 1)
+		for (rhi = 0; rhi < NGPC; rhi = rhi + 1) begin
+			cnt_has[rhi] = (cnt[rhi] != {CNT_W{1'b0}});
 			ret_has[rhi] = (ret_pend[rhi] != {CNT_W{1'b0}});
+		end
 	end
-	assign busy = (vf_run_cnt != 8'd0) || (|cnt) || (|ret_has) || lret_valid;
+	assign busy = (vf_run_cnt != 8'd0) || (|cnt_has) || (|ret_has) || lret_valid;
 
 	/* 3-cycle BEAT_W slot read port matching PT read latency */
 	reg [BEAT_W-1:0] rd_s1, rd_s2;
@@ -123,11 +125,11 @@ module atg_prim_slots #(
 	genvar gck;
 	generate
 	for (gck = 0; gck < NCHUNKS; gck = gck + 1) begin : g_ck
-		localparam [2:0] CK_V = gck[2:0];
-		wire [2:0] ck_w;
+		localparam [3:0] CK_V = gck[3:0];
+		wire [3:0] ck_w;
 		wire ck_co;
-		am_add #(.W(3)) u_ck_add (.a({1'b0, vary_word[3:2]}), .b(CK_V), .ci(1'b0), .s(ck_w), .co(ck_co));
-		assign rd_vary_c[gck * 128 +: 128] = (ck_w <= 3'd3) ?
+		am_add #(.W(4)) u_ck_add (.a({2'b00, vary_word[3:2]}), .b(CK_V), .ci(1'b0), .s(ck_w), .co(ck_co));
+		assign rd_vary_c[gck * 128 +: 128] = (ck_w <= 4'd3) ?
 			rd_vary[{slot_vtx, ck_w[1:0], 7'd0} +: 128] : 128'd0;
 		wire unused_ck = ck_co;
 	end
