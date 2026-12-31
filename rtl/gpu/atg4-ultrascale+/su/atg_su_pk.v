@@ -420,6 +420,9 @@ module atg_su_pk #(
 			/* Stage 1a -> 1b: DSP multiplies (MREG) */
 			reg signed [17:0] s1a_dp8_0, s1a_dp8_1, s1a_dp8_2, s1a_dp8_3;
 			reg signed [33:0] s1a_dp16_0, s1a_dp16_1;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+			(* shreg_extract = "no" *)
+`endif
 			reg [31:0] s1a_int8, s1a_lc;
 			reg s1a_dot_is2, s1a_is_dot, s1a_dot_uns, s1a_sat;
 			always @(posedge clk) begin

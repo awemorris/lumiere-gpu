@@ -1126,21 +1126,55 @@ module atg_tu_bc #(
 			assign d5_unused[k5] = &{1'b0, slo_u, co0u, co1u};
 		end
 
-		wire [7:0] cand_2 = c_gt ? d7_res[0] : d5_res[0];
-		wire [7:0] cand_3 = c_gt ? d7_res[1] : d5_res[1];
-		wire [7:0] cand_4 = c_gt ? d7_res[2] : d5_res[2];
-		wire [7:0] cand_5 = c_gt ? d7_res[3] : d5_res[3];
-		wire [7:0] cand_6 = c_gt ? d7_res[4] : 8'd0;
-		wire [7:0] cand_7 = c_gt ? d7_res[5] : 8'hFF;
-
-		assign interp_val[gch] =
-			(cidx == 3'd0) ? c0 :
-			(cidx == 3'd1) ? c1 :
-			(cidx == 3'd2) ? cand_2 :
-			(cidx == 3'd3) ? cand_3 :
-			(cidx == 3'd4) ? cand_4 :
-			(cidx == 3'd5) ? cand_5 :
-			(cidx == 3'd6) ? cand_6 : cand_7;
+		if (PIPE_2STAGE >= 2) begin : g_interp_s2
+			reg [7:0] d7_res_r [0:5];
+			reg [7:0] d5_res_r [0:3];
+			reg [7:0] s2_c0_r, s2_c1_r;
+			reg [2:0] s2_cidx_r;
+			reg       s2_c_gt_r;
+			integer ki7, ki5;
+			always @(posedge clk) begin
+				if (in_ready) begin
+					s2_c0_r   <= c0;
+					s2_c1_r   <= c1;
+					s2_cidx_r <= cidx;
+					s2_c_gt_r <= c_gt;
+					for (ki7 = 0; ki7 < 6; ki7 = ki7 + 1)
+						d7_res_r[ki7] <= d7_res[ki7];
+					for (ki5 = 0; ki5 < 4; ki5 = ki5 + 1)
+						d5_res_r[ki5] <= d5_res[ki5];
+				end
+			end
+			wire [7:0] cand_2 = s2_c_gt_r ? d7_res_r[0] : d5_res_r[0];
+			wire [7:0] cand_3 = s2_c_gt_r ? d7_res_r[1] : d5_res_r[1];
+			wire [7:0] cand_4 = s2_c_gt_r ? d7_res_r[2] : d5_res_r[2];
+			wire [7:0] cand_5 = s2_c_gt_r ? d7_res_r[3] : d5_res_r[3];
+			wire [7:0] cand_6 = s2_c_gt_r ? d7_res_r[4] : 8'd0;
+			wire [7:0] cand_7 = s2_c_gt_r ? d7_res_r[5] : 8'hFF;
+			assign interp_val[gch] =
+				(s2_cidx_r == 3'd0) ? s2_c0_r :
+				(s2_cidx_r == 3'd1) ? s2_c1_r :
+				(s2_cidx_r == 3'd2) ? cand_2 :
+				(s2_cidx_r == 3'd3) ? cand_3 :
+				(s2_cidx_r == 3'd4) ? cand_4 :
+				(s2_cidx_r == 3'd5) ? cand_5 :
+				(s2_cidx_r == 3'd6) ? cand_6 : cand_7;
+		end else begin : g_interp_no_s2
+			wire [7:0] cand_2 = c_gt ? d7_res[0] : d5_res[0];
+			wire [7:0] cand_3 = c_gt ? d7_res[1] : d5_res[1];
+			wire [7:0] cand_4 = c_gt ? d7_res[2] : d5_res[2];
+			wire [7:0] cand_5 = c_gt ? d7_res[3] : d5_res[3];
+			wire [7:0] cand_6 = c_gt ? d7_res[4] : 8'd0;
+			wire [7:0] cand_7 = c_gt ? d7_res[5] : 8'hFF;
+			assign interp_val[gch] =
+				(cidx == 3'd0) ? c0 :
+				(cidx == 3'd1) ? c1 :
+				(cidx == 3'd2) ? cand_2 :
+				(cidx == 3'd3) ? cand_3 :
+				(cidx == 3'd4) ? cand_4 :
+				(cidx == 3'd5) ? cand_5 :
+				(cidx == 3'd6) ? cand_6 : cand_7;
+		end
 		assign interp_unused[gch] = &{1'b0, d7_unused, d5_unused};
 	end
 
@@ -1280,12 +1314,12 @@ module atg_tu_bc #(
 	reg        s1_valid_r, s2_valid_r;
 	reg [3:0]  s1_fmt_bc_r, s2_fmt_bc_r;
 	reg [7:0]  s1_bc2_alpha_r, s1_interp_val_a_r, s1_interp_val_g_r;
-	reg [7:0]  s2_bc2_alpha_r, s2_interp_val_a_r, s2_interp_val_g_r;
+	reg [7:0]  s2_bc2_alpha_r;
 	reg [63:0] s1_next_fp16_r, s2_next_fp16_r;
 	wire [3:0]  fmt_bc_eff       = (PIPE_2STAGE >= 2) ? s2_fmt_bc_r       : (PIPE_2STAGE != 0) ? s1_fmt_bc_r       : fmt_bc;
 	wire [7:0]  bc2_alpha_eff    = (PIPE_2STAGE >= 2) ? s2_bc2_alpha_r    : (PIPE_2STAGE != 0) ? s1_bc2_alpha_r    : bc2_alpha;
-	wire [7:0]  interp_val_a_eff = (PIPE_2STAGE >= 2) ? s2_interp_val_a_r : (PIPE_2STAGE != 0) ? s1_interp_val_a_r : interp_val_a;
-	wire [7:0]  interp_val_g_eff = (PIPE_2STAGE >= 2) ? s2_interp_val_g_r : (PIPE_2STAGE != 0) ? s1_interp_val_g_r : interp_val_g;
+	wire [7:0]  interp_val_a_eff = (PIPE_2STAGE >= 2) ? interp_val_a      : (PIPE_2STAGE != 0) ? s1_interp_val_a_r : interp_val_a;
+	wire [7:0]  interp_val_g_eff = (PIPE_2STAGE >= 2) ? interp_val_g      : (PIPE_2STAGE != 0) ? s1_interp_val_g_r : interp_val_g;
 	wire [63:0] next_fp16_eff    = (PIPE_2STAGE >= 2) ? s2_next_fp16_r    : (PIPE_2STAGE != 0) ? s1_next_fp16_r    : next_fp16;
 
 	reg [31:0] next_rgba;
@@ -1302,6 +1336,35 @@ module atg_tu_bc #(
 		endcase
 	end
 
+	always @(posedge clk) begin
+		if (in_ready) begin
+			s1_fmt_bc_r       <= fmt_bc;
+			bc_c_r_r          <= bc_c_r_w;
+			bc_c_g_r          <= bc_c_g_w;
+			bc_c_b_r          <= bc_c_b_w;
+			bc1_alpha_r       <= bc1_alpha_w;
+			s1_bc2_alpha_r    <= bc2_alpha;
+			s1_interp_val_a_r <= interp_val_a;
+			s1_interp_val_g_r <= interp_val_g;
+			s1_a0_r           <= a0;
+			s1_a1_r           <= a1;
+			s1_aidx_r         <= aidx;
+			s1_a_gt_r         <= a_gt_bo;
+			s1_g0_r           <= g0_bc5;
+			s1_g1_r           <= g1_bc5;
+			s1_gidx_r         <= gidx_bc5;
+			s1_g_gt_r         <= g_gt_bo;
+			s1_next_fp16_r    <= next_fp16;
+			s2_fmt_bc_r       <= s1_fmt_bc_r;
+			s2_bc_c_r_r       <= bc_c_r_r;
+			s2_bc_c_g_r       <= bc_c_g_r;
+			s2_bc_c_b_r       <= bc_c_b_r;
+			s2_bc1_alpha_r    <= bc1_alpha_r;
+			s2_bc2_alpha_r    <= s1_bc2_alpha_r;
+			s2_next_fp16_r    <= s1_next_fp16_r;
+		end
+	end
+
 	integer kout;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
@@ -1314,33 +1377,7 @@ module atg_tu_bc #(
 		end else begin
 			if (in_ready) begin
 				s1_valid_r        <= in_valid;
-				s1_fmt_bc_r       <= fmt_bc;
-				bc_c_r_r          <= bc_c_r_w;
-				bc_c_g_r          <= bc_c_g_w;
-				bc_c_b_r          <= bc_c_b_w;
-				bc1_alpha_r       <= bc1_alpha_w;
-				s1_bc2_alpha_r    <= bc2_alpha;
-				s1_interp_val_a_r <= interp_val_a;
-				s1_interp_val_g_r <= interp_val_g;
-				s1_a0_r           <= a0;
-				s1_a1_r           <= a1;
-				s1_aidx_r         <= aidx;
-				s1_a_gt_r         <= a_gt_bo;
-				s1_g0_r           <= g0_bc5;
-				s1_g1_r           <= g1_bc5;
-				s1_gidx_r         <= gidx_bc5;
-				s1_g_gt_r         <= g_gt_bo;
-				s1_next_fp16_r    <= next_fp16;
 				s2_valid_r        <= s1_valid_r;
-				s2_fmt_bc_r       <= s1_fmt_bc_r;
-				s2_bc_c_r_r       <= bc_c_r_r;
-				s2_bc_c_g_r       <= bc_c_g_r;
-				s2_bc_c_b_r       <= bc_c_b_r;
-				s2_bc1_alpha_r    <= bc1_alpha_r;
-				s2_bc2_alpha_r    <= s1_bc2_alpha_r;
-				s2_interp_val_a_r <= (PIPE_2STAGE >= 2) ? interp_val_a : s1_interp_val_a_r;
-				s2_interp_val_g_r <= (PIPE_2STAGE >= 2) ? interp_val_g : s1_interp_val_g_r;
-				s2_next_fp16_r    <= s1_next_fp16_r;
 				out_valid_r       <= (PIPE_2STAGE >= 2) ? s2_valid_r : (PIPE_2STAGE != 0) ? s1_valid_r : in_valid;
 			end
 			for (kout = 0; kout < 12; kout = kout + 1) begin
