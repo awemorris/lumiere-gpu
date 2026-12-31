@@ -20,7 +20,7 @@ module atg_gpc #(
 	parameter NGPC = 2,
 	parameter GPC_W = (NGPC <= 2) ? 1 : ((NGPC <= 4) ? 2 : 3),
 	parameter [GPC_W-1:0] GPC_ID = {GPC_W{1'b0}},
-	parameter MSG_W = 866,
+	parameter MSG_W = 2792,
 	parameter CTRL_W = 148,
 	parameter NSTC = 2,
 	parameter NPHYS = 4,

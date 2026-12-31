@@ -50,6 +50,7 @@
 
 module atg_rx_scan #(
 	parameter HAS_SU = 1,	/* 1: fragment warps to the SU; 0: quads straight to the ROP with DEBUG_COLOR */
+	parameter HAS_SETUP = 1,	/* 1: free PT entries in S_FREE; 0: Type C (front frees PT, back frees slot) */
 	parameter ENABLE_MSAA = `ATG_RX_DEFAULT_ENABLE_MSAA,
 	parameter MSAA_SAMPLES = `ATG_RX_DEFAULT_MSAA_SAMPLES,
 	parameter ENABLE_EARLY_Z = `ATG_RX_DEFAULT_ENABLE_EARLY_Z,
@@ -74,6 +75,7 @@ module atg_rx_scan #(
 	input wire sp_last,
 	output reg pt_free,
 	output reg [7:0] pt_free_idx,
+	output reg slot_done,
 	/* Covered quads of a non-raw triangle to atg_rx_frag (HAS_SU) */
 	output wire fq_valid,
 	input wire fq_ready,
@@ -3065,12 +3067,14 @@ module atg_rx_scan #(
 			pt_free_idx <= 8'd0;
 		end else if (sess_abort) begin
 			pt_free <= 1'b0;
+			slot_done <= 1'b0;
 			coarse_tri_valid <= 1'b0;
 			coarse_tile_ready <= 1'b0;
 			fend <= 1'b0;
 			fi <= 2'd0;
 		end else begin
 		pt_free <= 1'b0;
+		slot_done <= 1'b0;
 		case (st_fsm_m7)
 		S_IDLE: begin
 			coarse_tile_ready <= 1'b0;
@@ -3106,9 +3110,13 @@ module atg_rx_scan #(
 		end
 		S_FREE: if (!f_busy) begin
 			fi <= fi1;
-			if (fi < 2'd3 && fl[fi] && !raw) begin
-				pt_free <= 1'b1;
-				pt_free_idx <= ent[8 * fi +: 8];
+			if (HAS_SETUP != 0) begin
+				if (fi < 2'd3 && fl[fi] && !raw) begin
+					pt_free <= 1'b1;
+					pt_free_idx <= ent[8 * fi +: 8];
+				end
+			end else if (fi == 2'd3) begin
+				slot_done <= 1'b1;
 			end
 		end
 		default: ;

@@ -62,6 +62,7 @@ module atg_rx_frag #(
 	/* PT of SU 0 (read port shared with atg_rx_clip, which waits while pt_busy) */
 	output wire pt_rd,
 	output wire [7:0] pt_idx,
+	output wire [1:0] pt_vtx,
 	output wire [6:0] pt_word,
 	input wire [31:0] pt_rdata,
 `ifdef CFG_HAS_STG
@@ -1283,6 +1284,7 @@ module atg_rx_frag #(
 
 	assign pt_rd = r_pt_rd;
 	assign pt_idx = r_pt_idx;
+	assign pt_vtx = r_pt_v;
 	assign pt_word = r_pt_word;
 	assign pt_busy = ((ws == WS_RUN) && !rd_done) || (|r_rv_q) || r_pt_rd;
 	assign fl_pw_we = r_fl_pw_we;

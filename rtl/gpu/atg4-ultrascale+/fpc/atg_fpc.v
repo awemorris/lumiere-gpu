@@ -62,7 +62,7 @@ module atg_fpc #(
 	parameter NGPC = 2,
 	parameter GPC_W = (NGPC <= 2) ? 1 : ((NGPC <= 4) ? 2 : 3),
 	parameter [GPC_W-1:0] GPC_ID = {GPC_W{1'b0}},
-	parameter MSG_W = 866,
+	parameter MSG_W = 2792,
 `endif
 	parameter LINK_FF = 0	/* 1: flip-flops on the four links to the SUs */
 ) (

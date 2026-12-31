@@ -16,6 +16,7 @@
 module atg_rx_back #(
 	parameter HAS_SU = 1,	/* Fragment warps to an SU (0: DEBUG_COLOR quads to the ROP) */
 	parameter HAS_SETUP = 1,	/* 1: instantiate atg_rx_setup; 0: take setup triangles directly (Type C) */
+	parameter SLOT_W = 5,
 	parameter ENABLE_MSAA = 0,
 	parameter MSAA_SAMPLES = 1,
 	parameter ENABLE_EARLY_Z = 0,
@@ -58,6 +59,15 @@ module atg_rx_back #(
 	input wire [31:0] in_sp_layer,
 	input wire [31:0] in_sp_vp_idx,
 	input wire in_sp_last,
+	input wire [SLOT_W-1:0] in_sp_slot_id,
+	/* Slot read / free (HAS_SETUP == 0, Type C) */
+	output wire slot_rd,
+	output wire [SLOT_W-1:0] slot_id,
+	output wire [1:0] slot_vtx,
+	output wire [6:0] slot_word,
+	input wire [127:0] slot_rdata_w,
+	output wire slot_free,
+	output wire [SLOT_W-1:0] slot_free_id,
 	/* Mesh Stream (from atg_su_exp_mesh) */
 	input wire mesh_valid,
 	output wire mesh_ready,
@@ -260,8 +270,31 @@ module atg_rx_back #(
 	end
 	endgenerate
 
+	reg [SLOT_W-1:0] cur_slot_id;
+	always @(posedge clk or posedge rst_sync) begin
+		if (rst_sync)
+			cur_slot_id <= {SLOT_W{1'b0}};
+		else if (in_sp_valid && in_sp_ready)
+			cur_slot_id <= in_sp_slot_id;
+	end
+	wire f_pt_rd_w;
+	wire [7:0] f_pt_idx_w;
+	wire [1:0] f_pt_vtx_w;
+	wire [6:0] f_pt_word_w;
+	wire scan_slot_done;
+	assign pt_rd   = (HAS_SETUP != 0) ? f_pt_rd_w : 1'b0;
+	assign pt_idx  = f_pt_idx_w;
+	assign pt_word = f_pt_word_w;
+	assign slot_rd   = (HAS_SETUP == 0) ? f_pt_rd_w : 1'b0;
+	assign slot_id   = cur_slot_id;
+	assign slot_vtx  = f_pt_vtx_w;
+	assign slot_word = f_pt_word_w;
+	assign slot_free = (HAS_SETUP == 0) ? scan_slot_done : 1'b0;
+	assign slot_free_id = cur_slot_id;
+
 	atg_rx_scan #(
 		.HAS_SU(HAS_SU),
+		.HAS_SETUP(HAS_SETUP),
 		.ENABLE_MSAA(ENABLE_MSAA),
 		.MSAA_SAMPLES(MSAA_SAMPLES),
 		.ENABLE_EARLY_Z(ENABLE_EARLY_Z),
@@ -275,7 +308,7 @@ module atg_rx_back #(
 		.clk(clk), .rst_n(rst_n_scan), .st_we(scan_st_we), .st_idx(scan_st_idx), .st_wdata(scan_st_wdata),
 		.sess_abort(sess_abort),
 		.sp_valid(sp_valid_scan), .sp_ready(sp_ready), .sp_tri(sp_tri), .sp_last(sp_last),
-		.pt_free(pt_free), .pt_free_idx(pt_free_idx),
+		.pt_free(pt_free), .pt_free_idx(pt_free_idx), .slot_done(scan_slot_done),
 		.fq_valid(fq_valid), .fq_ready(fq_ready_scan), .fq_xy(fq_xy), .fq_scov(fq_scov), .fq_ccov(fq_ccov),
 		.fq_end(fq_end), .f_busy(frag_busy),
 		.dx_valid(dx_valid), .dx_ready(dx_ready_scan), .dx_seq(dx_seq), .dx_xy(dx_xy),
@@ -283,6 +316,11 @@ module atg_rx_back #(
 		.sq_req(s_sq_req), .sq_seq(sq_seq), .busy(scan_busy)
 	);
 
+`ifdef CFG_HAS_STG
+	/* verilator lint_off WIDTHEXPAND */
+	wire [BEAT_W-1:0] slot_rdata_ext = slot_rdata_w;
+	/* verilator lint_on WIDTHEXPAND */
+`endif
 	atg_rx_frag #(
 		.ENABLE_MSAA(ENABLE_MSAA),
 `ifdef CFG_HAS_STG
@@ -297,9 +335,9 @@ module atg_rx_back #(
 		.t_layer(sp_layer), .t_vp_idx(sp_vp_idx),
 		.fq_valid(fq_valid), .fq_ready(fq_ready), .fq_xy(fq_xy), .fq_scov(fq_scov), .fq_ccov(fq_ccov),
 		.fq_end(fq_end), .busy(frag_busy),
-		.pt_rd(pt_rd), .pt_idx(pt_idx), .pt_word(pt_word), .pt_rdata(pt_rdata),
+		.pt_rd(f_pt_rd_w), .pt_idx(f_pt_idx_w), .pt_vtx(f_pt_vtx_w), .pt_word(f_pt_word_w), .pt_rdata(pt_rdata),
 `ifdef CFG_HAS_STG
-		.pt_rdata_w(pt_rdata_w),
+		.pt_rdata_w((HAS_SETUP == 0) ? slot_rdata_ext : pt_rdata_w),
 `endif
 		.pt_busy(pt_busy),
 		.c_pt_busy(front_pt_active),

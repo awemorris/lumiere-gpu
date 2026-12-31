@@ -49,7 +49,7 @@ module atg_rx_gpc #(
 	parameter NGPC = 2,
 	parameter GPC_W = (NGPC <= 2) ? 1 : ((NGPC <= 4) ? 2 : 3),
 	parameter [GPC_W-1:0] GPC_ID = {GPC_W{1'b0}},
-	parameter MSG_W = 866,
+	parameter MSG_W = 2792,
 	parameter HAS_SU = 1,
 	parameter ENABLE_MSAA = `ATG_RX_DEFAULT_ENABLE_MSAA,
 	parameter MSAA_SAMPLES = `ATG_RX_DEFAULT_MSAA_SAMPLES,
@@ -178,9 +178,27 @@ module atg_rx_gpc #(
 	wire front_busy, clip_busy, send_busy, slots_busy;
 	wire [2:0] stage_busy;
 
-	assign pt_rd = c_pt_rd || f_pt_rd;
-	assign pt_idx = f_pt_rd ? f_pt_idx : c_pt_idx;
-	assign pt_word = f_pt_rd ? f_pt_word : c_pt_word;
+	wire s_pt_rd, s_pt_free;
+	wire [7:0] s_pt_idx, s_pt_free_idx;
+	wire [6:0] s_pt_word;
+	assign pt_rd = c_pt_rd || s_pt_rd;
+	assign pt_idx = s_pt_rd ? s_pt_idx : c_pt_idx;
+	assign pt_word = s_pt_rd ? s_pt_word : c_pt_word;
+	assign pt_free = s_pt_free;
+	assign pt_free_idx = s_pt_free_idx;
+
+	localparam SLOT_DEPTH_W = 3;
+	localparam SLOT_W = GPC_W + SLOT_DEPTH_W;
+	wire [SLOT_W-1:0] b_sp_slot_id, b_slot_id, b_slot_free_id;
+	wire b_slot_rd, b_slot_free;
+	wire [1:0] b_slot_vtx;
+	wire [6:0] b_slot_word;
+	wire [127:0] b_slot_rdata_w;
+	wire unused_f_pt_rd = f_pt_rd;
+	wire [7:0] unused_f_pt_idx = f_pt_idx;
+	wire [6:0] unused_f_pt_word = f_pt_word;
+	wire unused_back_pt_free;
+	wire [7:0] unused_back_pt_free_idx;
 
 	atg_rx_front #(
 		.ENABLE_CPOLY(ENABLE_CPOLY),
@@ -194,7 +212,7 @@ module atg_rx_gpc #(
 		.prim_vtx(prim_vtx), .prim_id(prim_id), .prim_free(prim_free), .prim_last(prim_last),
 		.prim_is_end(prim_is_end),
 		.pt_rd(c_pt_rd), .pt_idx(c_pt_idx), .pt_word(c_pt_word), .pt_rdata(pt_rdata),
-		.pt_busy(f_pt_busy), .pt_active(c_pt_busy),
+		.pt_busy(f_pt_busy || s_pt_rd), .pt_active(c_pt_busy),
 		.cl_valid(f_cl_valid), .cl_ready(f_cl_ready), .cl_tri(f_cl_tri), .cl_prim_id(f_cl_prim_id),
 		.cl_layer(f_cl_layer), .cl_vp_idx(f_cl_vp_idx), .cl_sel_vp(f_cl_sel_vp), .cl_sel_sc(f_cl_sel_sc),
 		.cl_last(f_cl_last), .cl_end_mark(f_cl_end_mark)
@@ -220,13 +238,16 @@ module atg_rx_gpc #(
 	);
 
 	atg_prim_send #(
-		.NGPC(NGPC), .GPC_W(GPC_W), .SLOTS_PER_SRC(8), .MSG_W(MSG_W)
+		.NGPC(NGPC), .GPC_W(GPC_W), .SLOTS_PER_SRC(8), .NPHYS(NPHYS), .BEAT_W(BEAT_W), .MSG_W(MSG_W)
 	) u_send (
 		.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort),
+		.st_we(st_we), .st_idx(st_idx), .st_wdata(st_wdata),
 		.sp_valid(sp_valid), .sp_ready(sp_ready), .sp_tri(sp_tri),
 		.sp_prim_id(sp_prim_id), .sp_layer(sp_layer), .sp_vp_idx(sp_vp_idx),
 		.sp_last(sp_last),
 		.end_valid(end_valid), .end_ready(end_ready),
+		.pt_rd(s_pt_rd), .pt_idx(s_pt_idx), .pt_word(s_pt_word), .pt_rdata_w(pt_rdata_w),
+		.pt_free(s_pt_free), .pt_free_idx(s_pt_free_idx),
 		.tx_valid(pr_tx_valid), .tx_ready(pr_tx_ready),
 		.tx_dst_mask(pr_tx_dst_mask), .tx_msg(pr_tx_msg),
 		.tx_ret_valid(pr_tx_ret_valid), .tx_ret_dst(pr_tx_ret_dst),
@@ -242,13 +263,16 @@ module atg_rx_gpc #(
 		.lret_valid(pr_lret_valid), .lret_ready(pr_lret_ready), .lret_dst(pr_lret_dst),
 		.sp_valid(b_sp_valid), .sp_ready(b_sp_ready), .sp_tri(b_sp_tri),
 		.sp_prim_id(b_sp_prim_id), .sp_layer(b_sp_layer), .sp_vp_idx(b_sp_vp_idx),
-		.sp_last(b_sp_last),
+		.sp_last(b_sp_last), .sp_slot_id(b_sp_slot_id),
+		.slot_rd(b_slot_rd), .slot_id(b_slot_id), .slot_vtx(b_slot_vtx), .slot_word(b_slot_word),
+		.slot_rdata_w(b_slot_rdata_w), .slot_free(b_slot_free), .slot_free_id(b_slot_free_id),
 		.busy(slots_busy)
 	);
 
 	atg_rx_back #(
 		.HAS_SU(HAS_SU),
 		.HAS_SETUP(0),
+		.SLOT_W(SLOT_W),
 		.ENABLE_MSAA(ENABLE_MSAA),
 		.MSAA_SAMPLES(MSAA_SAMPLES),
 		.ENABLE_EARLY_Z(ENABLE_EARLY_Z),
@@ -268,7 +292,9 @@ module atg_rx_gpc #(
 		.cl_last(1'b0),
 		.in_sp_valid(b_sp_valid), .in_sp_ready(b_sp_ready), .in_sp_tri(b_sp_tri),
 		.in_sp_prim_id(b_sp_prim_id), .in_sp_layer(b_sp_layer), .in_sp_vp_idx(b_sp_vp_idx),
-		.in_sp_last(b_sp_last),
+		.in_sp_last(b_sp_last), .in_sp_slot_id(b_sp_slot_id),
+		.slot_rd(b_slot_rd), .slot_id(b_slot_id), .slot_vtx(b_slot_vtx), .slot_word(b_slot_word),
+		.slot_rdata_w(b_slot_rdata_w), .slot_free(b_slot_free), .slot_free_id(b_slot_free_id),
 		.mesh_valid(1'b0), .mesh_ready(), .mesh_tri(702'd0),
 		.mesh_last(1'b0), .mesh_id(16'd0),
 		.pt_rd(f_pt_rd), .pt_idx(f_pt_idx), .pt_word(f_pt_word), .pt_rdata(pt_rdata),
@@ -276,7 +302,7 @@ module atg_rx_gpc #(
 		.pt_rdata_w(pt_rdata_w),
 `endif
 		.pt_busy(f_pt_busy), .front_pt_active(c_pt_busy),
-		.pt_free(pt_free), .pt_free_idx(pt_free_idx),
+		.pt_free(unused_back_pt_free), .pt_free_idx(unused_back_pt_free_idx),
 		.fl_req(fl_req), .fl_gnt(fl_gnt), .fl_we(fl_we), .fl_reg(fl_reg), .fl_lane(fl_lane),
 		.fl_lmask(fl_lmask), .fl_data(fl_data), .fl_pw_we(fl_pw_we), .fl_pw_addr(fl_pw_addr),
 `ifdef CFG_HAS_STG
