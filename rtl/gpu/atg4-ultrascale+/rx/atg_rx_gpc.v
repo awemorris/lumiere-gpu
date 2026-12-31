@@ -151,6 +151,10 @@ module atg_rx_gpc #(
 	input wire pr_tx_ret_valid,
 	input wire [GPC_W-1:0] pr_tx_ret_dst
 );
+`ifndef CFG_HAS_STG
+	wire [BEAT_W-1:0] pt_rdata_w = {BEAT_W{1'b0}};
+	wire [3:0] fl_pw_wmask;
+`endif
 	localparam RX_MVP = (ENABLE_MULTIVIEWPORT != 0) || (MAX_VIEWPORTS > 1);
 
 	wire f_cl_valid, f_cl_ready, f_cl_last, f_cl_end_mark;
