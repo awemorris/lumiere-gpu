@@ -1245,7 +1245,7 @@ module atg_rx_frag #(
 		((rv_rem_eff[6:2] >= ((NPHYS / 4) - 1)) ? ((NPHYS / 4) - 1) : rv_rem_eff[4:2]));
 	wire rd_now  = (NPHYS <= 4) ?
 		((ws == WS_RUN) && r_copy_armed && !rd_done && !c_pt_busy) :
-		((ws == WS_RUN) && r_copy_armed && !rd_done && !c_pt_busy && !r_pt_rd && !(|r_rv_q[1:0]));
+		((ws == WS_RUN) && r_copy_armed && !rd_done && !c_pt_busy && !r_pt_rd && !(|r_rv_q[1:0]) && (r_pw_cnt <= 3'd3));
 	wire map_we  = (ws == WS_RUN) && rd_done && !r_pt_rd && !(|r_rv_q) && (r_pw_cnt == 3'd0) && !map_done;
 	wire ds_we   = (ws == WS_RUN) && map_done && ms4 && (dsn == 3'd0);
 	wire meta_we = (ws == WS_RUN) && map_done && (!ms4 || (dsn != 3'd0)) && (meta_wr == 2'd0);
@@ -1257,7 +1257,7 @@ module atg_rx_frag #(
 		(pw_rem_cur == 7'd2) ? 4'b0111 :
 		(pw_rem_cur == 7'd1) ? 4'b0011 : 4'b0001;
 	wire [3:0] pw_wmask_nxt = map_we ? 4'b0001 : ds_we ? 4'b1111 : meta_we ? 4'b0011 : pw_wmask_4;
-	wire [11:0] pw_addr_nxt = map_we ? 12'hFFF : ds_we ? 12'hFE0 :
+	wire [11:0] pw_addr_nxt = map_we ? 12'hFFF : ds_we ? 12'hFF8 :
 		meta_we ? 12'hF44 :
 		(pw_w_cur[6] ? {4'hF, 4'd0, pw_v_cur, 2'b00} : {1'b0, 3'd0, pw_v_cur, pw_w_cur[5:0]});
 	wire [127:0] dsv_mux128 = {128{!ss_en}} & dsv[127:0];

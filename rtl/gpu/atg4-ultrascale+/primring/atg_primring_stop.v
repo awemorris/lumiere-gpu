@@ -9,8 +9,14 @@
  * atg_primring_stop: 256-bit ring beat splitter/reassembler (spec/atg4.md §8.7).
  *
  * Splits an MSG_W-bit primitive message into 256-bit beats on the TX side
- * (1 beat for end_mark where MSG_W-1 == 1, NBEATS beats for a triangle) and
- * reassembles 256-bit beats back into MSG_W-bit messages on the RX side.
+ * (1 beat at beat 0 with last=1 for end_mark where MSG_W-1 == 1; NBEATS beats
+ * for a triangle) and reassembles 256-bit beats back into MSG_W-bit messages
+ * on the RX side (a 1-beat packet at beat 0 with last=1 reconstructs end_mark
+ * {1'b1, {(MSG_W-1){1'b0}}}).
+ *
+ * Note (future §8.6 variable-length messages): once varying words are packed
+ * into primitive messages, TX/RX beat counts will vary per draw's varying_count
+ * instead of fixed NBEATS.
  */
 
 `timescale 1ns / 1ps
@@ -122,11 +128,14 @@ module atg_primring_stop #(
 				if (rx_beat_last) begin
 					rx_idx_r     <= {BW{1'b0}};
 					rx_out_valid <= 1'b1;
-					rx_out_msg   <= rx_buf_r[MSG_W-1:0];
-					if (rx_idx_r == {BW{1'b0}})
-						rx_out_msg[BEAT_W-1:0] <= rx_beat_data;
-					else if (rx_idx_r == LAST_BEAT)
-						rx_out_msg[MSG_W-1:(NBEATS-1)*BEAT_W] <= rx_beat_data[MSG_W-1-(NBEATS-1)*BEAT_W:0];
+					if (rx_idx_r == {BW{1'b0}}) begin
+						/* 1-beat packet at beat 0 is an end_mark */
+						rx_out_msg <= {1'b1, {(MSG_W-1){1'b0}}};
+					end else begin
+						rx_out_msg <= rx_buf_r[MSG_W-1:0];
+						if (rx_idx_r == LAST_BEAT)
+							rx_out_msg[MSG_W-1:(NBEATS-1)*BEAT_W] <= rx_beat_data[MSG_W-1-(NBEATS-1)*BEAT_W:0];
+					end
 				end else begin
 					rx_idx_r <= rx_idx_p1;
 				end
