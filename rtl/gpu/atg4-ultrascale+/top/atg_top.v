@@ -3022,7 +3022,7 @@ module atg_top #(
 			localparam integer GV = C_SU + 3 * gg + 1;
 			localparam integer GR = C_SU + 3 * gg + 2;
 			atg_gpc #(
-				.NGPC(GPC_NGPC), .GPC_W(GPC_W), .MSG_W(GPC_MSG_W), .CTRL_W(GPC_CTRL_W),
+				.NGPC(GPC_NGPC), .GPC_W(GPC_W), .GPC_ID(gg[GPC_W-1:0]), .MSG_W(GPC_MSG_W), .CTRL_W(GPC_CTRL_W),
 				.NSTC(STG_NSTC), .NPHYS(SU_NPHYS), .BEAT_W(SU_BEAT_W),
 				.NWARPS(SU_NWARPS), .WARP_W(SU_WARP_W), .GRP_W(SU_GRP_W),
 				.NREGS(SU_NREGS), .SB_ENTRIES(SU_SB_ENTRIES), .SBE_W(SU_SBE_W),

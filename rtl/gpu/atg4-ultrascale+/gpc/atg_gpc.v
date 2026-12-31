@@ -19,6 +19,7 @@
 module atg_gpc #(
 	parameter NGPC = 2,
 	parameter GPC_W = (NGPC <= 2) ? 1 : ((NGPC <= 4) ? 2 : 3),
+	parameter [GPC_W-1:0] GPC_ID = {GPC_W{1'b0}},
 	parameter MSG_W = 808,
 	parameter CTRL_W = 148,
 	parameter NSTC = 2,
@@ -295,7 +296,7 @@ module atg_gpc #(
 		.HAS_PT(1), .LINK_FF(1),
 		.NPHYS(NPHYS), .BEAT_W(BEAT_W), .GRP_W(GRP_W),
 		.PT_ENTRIES(PT_ENTRIES), .VARY_WORDS(VARY_WORDS),
-		.NGPC(NGPC), .GPC_W(GPC_W), .MSG_W(MSG_W)
+		.NGPC(NGPC), .GPC_W(GPC_W), .GPC_ID(GPC_ID), .MSG_W(MSG_W)
 	) u_fpc (
 		.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort),
 		.st_we(st_we), .st_idx(st_idx[8:0]), .st_wdata(st_wdata),

@@ -23,6 +23,11 @@ module atg_vf #(
 	parameter NPHYS = 4,
 	parameter BEAT_W = NPHYS * 32,
 `endif
+`ifdef CFG_HAS_GPC
+	parameter NGPC = 2,
+	parameter GPC_W = (NGPC <= 2) ? 1 : ((NGPC <= 4) ? 2 : 3),
+	parameter [GPC_W-1:0] GPC_ID = {GPC_W{1'b0}},
+`endif
 	parameter LINE_SHIFT = 5	/* log2(LINE_BYTES) */
 ) (
 	input wire clk,
@@ -32,6 +37,10 @@ module atg_vf #(
 	input wire [8:0] st_idx,
 	input wire [31:0] st_wdata,
 	input wire draw_kick,
+`ifdef CFG_HAS_GPC
+	input wire raw_kick,
+	output wire vf_run_inc,
+`endif
 	input wire sess_abort,
 	output wire busy,
 	output wire [3:0] fsm,
@@ -339,9 +348,37 @@ module atg_vf #(
 	wire unused_amb = &{1'b0, ix_req_be, fx_req_be, ix_req_wdata, fx_req_wdata,
 		ix_req_tag[7], fx_req_tag[7], r_rsp_valid, r_ix_rsp_error, r_fx_rsp_error};
 
+`ifdef CFG_HAS_GPC
+	wire ix_kick, run_busy;
+	wire [31:0] run_first, run_count, run_finst, run_icount, run_prim_base;
+	atg_vf_run #(
+		.NGPC(NGPC), .GPC_W(GPC_W), .GPC_ID(GPC_ID)
+	) u_run (
+		.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort),
+		.st_we(st_we_ix), .st_idx(st_idx_ix), .st_wdata(st_wdata_ix),
+		.draw_kick(draw_kick_ix), .raw_kick(raw_kick), .ix_busy(index_busy),
+		.run_kick(ix_kick), .run_first(run_first), .run_count(run_count),
+		.run_finst(run_finst), .run_icount(run_icount), .run_prim_base(run_prim_base),
+		.vf_run_inc(vf_run_inc), .busy(run_busy)
+	);
+	wire [31:0] prim_id_asm;
+	wire pid_co_unused;
+	am_add #(.W(32)) u_pid_add (.a(prim_id_asm), .b(run_prim_base), .ci(1'b0), .s(prim_id), .co(pid_co_unused));
+`else
+	wire ix_kick = draw_kick_ix;
+	wire run_busy = 1'b0;
+	wire [31:0] prim_id_asm;
+	assign prim_id = prim_id_asm;
+`endif
+
 	atg_vf_index #(.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT)) index (
 		.clk(clk), .rst_n(rst_n), .st_we(st_we_ix), .st_idx(st_idx_ix), .st_wdata(st_wdata_ix),
-		.kick(draw_kick_ix), .sess_abort(sess_abort), .busy(index_busy),
+		.kick(ix_kick), .sess_abort(sess_abort),
+`ifdef CFG_HAS_GPC
+		.run_override(1'b1), .run_first(run_first), .run_count(run_count),
+		.run_finst(run_finst), .run_icount(run_icount),
+`endif
+		.busy(index_busy),
 		.iv_valid(iv_valid), .iv_ready(iv_ready), .iv_index(iv_index), .iv_inst(iv_inst),
 		.iv_restart(iv_restart), .iv_last(iv_last),
 		.req_valid(ix_req_valid), .req_ready(ix_req_ready), .req_write(ix_req_write), .req_line(ix_req_line), .req_be(ix_req_be), .req_wdata(ix_req_wdata), .req_tag(ix_req_tag), .rsp_valid(ix_rsp_valid), .rsp_write(ix_rsp_write), .rsp_tag(ix_rsp_tag), .rsp_rdata(ix_rsp_rdata), .rsp_error(ix_rsp_error)
@@ -356,7 +393,7 @@ module atg_vf #(
 		.vb_lane(vb_lane), .vb_last(vb_last), .conv_done(conv_done),
 		.vl_req(vl_req), .vl_gnt(vl_gnt), .vl_ptbase(vl_ptbase), .vl_go(vl_go), .vl_mask(vl_mask),
 		.prim_valid(prim_valid), .prim_ready(prim_ready), .prim_vtx(prim_vtx),
-		.prim_free(prim_free), .prim_last(prim_last), .prim_id(prim_id), .busy(asm_busy)
+		.prim_free(prim_free), .prim_last(prim_last), .prim_id(prim_id_asm), .busy(asm_busy)
 	);
 
 	atg_vf_fetch #(.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT)) fetch (
