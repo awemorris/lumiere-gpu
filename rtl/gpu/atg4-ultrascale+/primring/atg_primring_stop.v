@@ -9,10 +9,12 @@
  * atg_primring_stop: 256-bit ring beat splitter/reassembler (spec/atg4.md §8.6, §8.7).
  *
  * Splits an MSG_W-bit primitive message into variable-length 256-bit beats
- * from MSB down so the header ({end_mark, has_pt, vary_cnt[4:0]}) is in beat 0:
+ * from MSB down so the header ({end_mark, has_pt, vary_cnt[4:0]}) is in beat 0,
+ * and packs varying words in word-major order (word 0 vtx 0..2, word 1 vtx 0..2,
+ * ..., 96 bits/word) so truncating at vary_cnt preserves all 3 vertices:
  *   - end_mark (msg[MSG_W-1] == 1): 1 beat (last at beat 0)
  *   - has_pt == 0 (DRAW_RAW): 4 beats (last at beat 3)
- *   - has_pt == 1, vary_cnt == 0..16: 6..11 beats (last determined by vary_cnt)
+ *   - has_pt == 1, vary_cnt == 0..16: 5..11 beats (last at 4..10)
  * Reassembles 256-bit beats back into MSG_W-bit messages on the RX side.
  */
 
@@ -62,21 +64,35 @@ module atg_primring_stop #(
 			else if (!has_pt)
 				calc_last_beat = 4'd3;
 			else if (vc == 5'd0)
-				calc_last_beat = 4'd5;
+				calc_last_beat = 4'd4;
 			else if (vc <= 5'd2)
-				calc_last_beat = 4'd6;
+				calc_last_beat = 4'd5;
 			else if (vc <= 5'd5)
-				calc_last_beat = 4'd7;
+				calc_last_beat = 4'd6;
 			else if (vc <= 5'd8)
-				calc_last_beat = 4'd8;
+				calc_last_beat = 4'd7;
 			else if (vc <= 5'd10)
-				calc_last_beat = 4'd9;
+				calc_last_beat = 4'd8;
 			else if (vc <= 5'd13)
-				calc_last_beat = 4'd10;
+				calc_last_beat = 4'd9;
 			else
 				calc_last_beat = LAST_MAX;
 		end
 	endfunction
+
+	/* Reorder varying from vertex-major [v2, v1, v0] to word-major [w0(v0..v2), w1(v0..v2), ...] */
+	wire [1535:0] tx_vary_word_major;
+	genvar gw;
+	generate
+	for (gw = 0; gw < 16; gw = gw + 1) begin : g_tx_pack
+		assign tx_vary_word_major[1535 - gw * 96 -: 96] = {
+			tx_in_msg[0 * 512 + gw * 32 +: 32],
+			tx_in_msg[1 * 512 + gw * 32 +: 32],
+			tx_in_msg[2 * 512 + gw * 32 +: 32]
+		};
+	end
+	endgenerate
+	wire [MSG_W-1:0] tx_packed_msg = {tx_in_msg[MSG_W-1:1536], tx_vary_word_major};
 
 	/* ---- TX splitter ---- */
 	reg tx_busy_r;
@@ -117,7 +133,7 @@ module atg_primring_stop #(
 				tx_busy_r     <= 1'b1;
 				tx_idx_r      <= {BW{1'b0}};
 				tx_last_idx_r <= calc_last_beat(tx_in_msg[MSG_W-1], tx_in_msg[MSG_W-2], tx_in_msg[MSG_W-3 -: 5]);
-				tx_buf_r      <= {tx_in_msg, {(PAD_W-MSG_W){1'b0}}};
+				tx_buf_r      <= {tx_packed_msg, {(PAD_W-MSG_W){1'b0}}};
 			end else if (tx_busy_r && tx_beat_ready) begin
 				if (tx_beat_last) begin
 					tx_busy_r <= 1'b0;
@@ -147,6 +163,17 @@ module atg_primring_stop #(
 				rx_next_buf[PAD_W - 1 - rb * BEAT_W -: BEAT_W] = rx_beat_data;
 	end
 
+	wire [MSG_W-1:0] rx_packed_msg = rx_next_buf[PAD_W-1 -: MSG_W];
+	wire [1535:0] rx_vary_vtx_major;
+	generate
+	for (gw = 0; gw < 16; gw = gw + 1) begin : g_rx_unpack
+		assign rx_vary_vtx_major[0 * 512 + gw * 32 +: 32] = rx_packed_msg[1535 - gw * 96 -: 32];
+		assign rx_vary_vtx_major[1 * 512 + gw * 32 +: 32] = rx_packed_msg[1535 - gw * 96 - 32 -: 32];
+		assign rx_vary_vtx_major[2 * 512 + gw * 32 +: 32] = rx_packed_msg[1535 - gw * 96 - 64 -: 32];
+	end
+	endgenerate
+	wire [MSG_W-1:0] rx_unpacked_msg = {rx_packed_msg[MSG_W-1:1536], rx_vary_vtx_major};
+
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			rx_out_valid <= 1'b0;
@@ -168,7 +195,7 @@ module atg_primring_stop #(
 					if (rx_idx_r == {BW{1'b0}})
 						rx_out_msg <= {1'b1, {(MSG_W-1){1'b0}}};
 					else
-						rx_out_msg <= rx_next_buf[PAD_W-1 -: MSG_W];
+						rx_out_msg <= rx_unpacked_msg;
 				end else begin
 					rx_idx_r <= rx_idx_p1;
 				end

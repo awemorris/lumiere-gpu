@@ -41,7 +41,7 @@ module atg_primring #(
 	output wire [NGPC-1:0] tx_ret_valid,
 	output wire [NGPC*GPC_W-1:0] tx_ret_dst
 );
-	wire [NGPC-1:0] r_valid, r_ready, r_last;
+	wire [NGPC-1:0] r_valid, r_last;
 	wire [GPC_W-1:0] r_src [0:NGPC-1];
 	wire [NGPC-1:0] r_dst_mask [0:NGPC-1];
 	wire [BEAT_W-1:0] r_data [0:NGPC-1];
@@ -118,13 +118,11 @@ module atg_primring #(
 			.tx_ret_valid(tx_ret_valid[gg]),
 			.tx_ret_dst(tx_ret_dst[gg*GPC_W +: GPC_W]),
 			.rin_valid(r_valid[PREV]),
-			.rin_ready(r_ready[PREV]),
 			.rin_src(r_src[PREV]),
 			.rin_dst_mask(r_dst_mask[PREV]),
 			.rin_data(r_data[PREV]),
 			.rin_last(r_last[PREV]),
 			.rout_valid(r_valid[gg]),
-			.rout_ready(r_ready[gg]),
 			.rout_src(r_src[gg]),
 			.rout_dst_mask(r_dst_mask[gg]),
 			.rout_data(r_data[gg]),
