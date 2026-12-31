@@ -92,7 +92,7 @@ module atg_vf #(
 	 * Per-submodule LUT1 fanout buffers for STATE broadcast (st_we, st_idx, st_wdata)
 	 * so top-level ports have fanout 4 and submodule internal fanouts do not sum.
 	 */
-	wire        st_we_ix, st_we_as, st_we_fx, st_we_cv, draw_kick_ix, draw_kick_vc;
+	wire        st_we_ix, st_we_as, st_we_fx, st_we_cv, draw_kick_ix, draw_kick_vc, kick_pend_busy;
 	wire [8:0]  st_idx_ix, st_idx_as, st_idx_fx, st_idx_cv;
 	wire [31:0] st_wdata_ix, st_wdata_as, st_wdata_fx, st_wdata_cv;
 
@@ -109,6 +109,7 @@ module atg_vf #(
 		LUT1 #(.INIT(2'b10)) u_we_cv (.O(st_we_cv), .I0(st_we));
 		assign draw_kick_ix = draw_kick;
 		assign draw_kick_vc = draw_kick;
+		assign kick_pend_busy = 1'b0;
 `elsif SYNTH_KINTEX_ULTRASCALE
 		assign st_we_ix = st_we;
 		assign st_we_as = st_we;
@@ -116,6 +117,7 @@ module atg_vf #(
 		assign st_we_cv = st_we;
 		assign draw_kick_ix = draw_kick;
 		assign draw_kick_vc = draw_kick;
+		assign kick_pend_busy = 1'b0;
 `else
 		reg [3:0]  st_we_r;
 		reg [8:0]  st_idx_r [0:3];
@@ -148,6 +150,7 @@ module atg_vf #(
 		assign st_we_cv     = st_we_r[3];
 		assign draw_kick_ix = draw_kick_ix_r;
 		assign draw_kick_vc = draw_kick_vc_r;
+		assign kick_pend_busy = draw_kick_ix_r;
 `endif
 		for (gb = 0; gb < 9; gb = gb + 1) begin : g_st_idx_buf
 `ifdef SYNTH_KINTEX7
@@ -442,7 +445,7 @@ module atg_vf #(
 
 	wire unused_vc = &{1'b0, vc_hit, vc_hit_slot, vc_hit_vdata};
 
-	assign busy = run_busy || index_busy || asm_busy || fetch_busy;
+	assign busy = run_busy || index_busy || asm_busy || fetch_busy || kick_pend_busy;
 	assign fsm = {prim_valid, fetch_busy, asm_busy, index_busy};
 endmodule
 
