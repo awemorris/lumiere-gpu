@@ -95,6 +95,12 @@ module atg_su_sched #(
 	input wire pt_ok,
 	input wire xr_valid,
 	input wire [WARP_W-1:0] xr_warp,
+`ifdef CFG_HAS_STG
+	input wire wg_valid,
+	input wire wg_mesh,
+	input wire [47:0] wg_id,
+	output reg wg_done,
+`endif
 	output wire busy
 );
 `include "atg_su_uop.vh"
@@ -878,6 +884,9 @@ module atg_su_sched #(
 			wg_tag        <= 4'd0;
 			wk            <= 4'd0;
 			wk_is_last_r  <= 1'b1;
+`ifdef CFG_HAS_STG
+			wg_done       <= 1'b0;
+`endif
 		end else if (sess_abort) begin
 			for (w = 0; w < NWARPS; w = w + 1) begin
 				gap[w*GAP_W +: GAP_W] <= {GAP_W{1'b0}};
@@ -904,6 +913,9 @@ module atg_su_sched #(
 			cs_is_mesh       <= 1'b0;
 			launching        <= 1'b0;
 			launching_info_r <= 2'd0;
+`ifdef CFG_HAS_STG
+			wg_done          <= 1'b0;
+`endif
 		end else begin
 			for (w = 0; w < NWARPS; w = w + 1) begin
 				if (fsel_v && f_ready && fsel_oh[w])
@@ -949,6 +961,17 @@ module atg_su_sched #(
 			if (fl_go)
 				fl_wait <= 1'b0;
 			/* Compute. */
+`ifdef CFG_HAS_STG
+			wg_done <= 1'b0;
+			if (wg_valid && !cs_act) begin
+				cs_act     <= 1'b1;
+				cs_is_mesh <= wg_mesh;
+				{id_z, id_y, id_x} <= wg_id;
+				rot        <= 8'd0;
+				rot_last_r <= 1'b1;
+				mine_wg_r  <= 1'b1;
+			end
+`else
 			if (cs_kick && !cs_act) begin
 				cs_act     <= 1'b1;
 				cs_is_mesh <= cs_mesh;
@@ -957,12 +980,14 @@ module atg_su_sched #(
 				rot_last_r <= (NSU_M1 == 32'd0);
 				mine_wg_r  <= (SU_INDEX == 32'd0);
 			end
+`endif
 			if (cs_try) begin
 				launching        <= 1'b1;
 				launching_info_r <= 2'b11;
 				wk               <= 4'd0;
 				wk_is_last_r     <= (nw == 4'd1);
 			end
+`ifndef CFG_HAS_STG
 			if (rot_step_en) begin
 				rot        <= rot_last ? 8'd0 : rot1[7:0];
 				rot_last_r <= rot_last ? (NSU_M1 == 32'd0) : ({23'd0, rot1} == NSU_M1);
@@ -973,6 +998,7 @@ module atg_su_sched #(
 			if (cs_adv_id) id_x <= id_x_last ? 16'd0 : id_x1;
 			if (cs_adv_id && id_x_last) id_y <= id_y_last ? 16'd0 : id_y1;
 			if (cs_adv_id && id_x_last && id_y_last) id_z <= id_z1;
+`endif
 			if (cs_launch) begin
 				wk           <= wk1;
 				wk_is_last_r <= nw_nz_r && (wk1 == nw_m1_r);
@@ -981,6 +1007,10 @@ module atg_su_sched #(
 				launching        <= 1'b0;
 				launching_info_r <= 2'b00;
 				wg_tag           <= tag1;
+`ifdef CFG_HAS_STG
+				cs_act           <= 1'b0;
+				wg_done          <= 1'b1;
+`endif
 			end
 		end
 	end

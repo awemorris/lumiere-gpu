@@ -544,7 +544,11 @@ module atg_su #(
 	output wire fault_wr
 `ifdef CFG_HAS_STG
 	, output wire warp_ret_valid,
-	output wire [WARP_W-1:0] warp_ret_slot
+	output wire [WARP_W-1:0] warp_ret_slot,
+	input wire wg_valid,
+	input wire wg_mesh,
+	input wire [47:0] wg_id,
+	output wire wg_done
 `endif
 );
 	/*
@@ -1187,7 +1191,11 @@ module atg_su #(
 		.q_warp(a_q_warp), .q_warp_rep(a_q_warp_rep), .q_info(q_info), .q_ext(q_ext),
 		.init_valid(init_valid), .init_warp(init_warp), .init_mask(init_mask),
 		.fl_init_valid(fl_init_valid), .fl_init_warp(fl_init_warp), .fl_init_mask(fl_init_mask),
-		.pt_ok(pt_ok), .xr_valid(r_xr_valid), .xr_warp(r_xr_warp), .busy(sched_busy)
+		.pt_ok(pt_ok), .xr_valid(r_xr_valid), .xr_warp(r_xr_warp),
+`ifdef CFG_HAS_STG
+		.wg_valid(wg_valid), .wg_mesh(wg_mesh), .wg_id(wg_id), .wg_done(wg_done),
+`endif
+		.busy(sched_busy)
 	);
 
 	atg_su_skid #(.W(WARP_W + 16 + 33)) u_fetch_skid (
@@ -2230,7 +2238,11 @@ module atg_su #(
 		if (rst_p)
 			r_busy <= 1'b0;
 		else
+`ifdef CFG_HAS_STG
+			r_busy <= (!sess_abort && (lc_kick || cs_kick || wg_valid || vl_req_r || fl_req_r || vl_go || fl_go || pt_free)) || vl_go_q || fl_go_q || pt_free_r ||
+`else
 			r_busy <= (!sess_abort && (lc_kick || cs_kick || vl_req_r || fl_req_r || vl_go || fl_go || pt_free)) || vl_go_q || fl_go_q || pt_free_r ||
+`endif
 				sched_busy || sb_busy || cbank_busy || pt_q_busy ||
 				lsu_busy || tex_busy || exp_busy || lds_busy || div_busy || xu_busy || front_busy;
 	end

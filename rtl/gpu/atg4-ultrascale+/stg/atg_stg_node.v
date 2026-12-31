@@ -190,6 +190,10 @@ module atg_stg_node #(
 	input wire [63:0] up_l7_desc_bind_va,
 	input wire [15:0] up_l7_desc_bind_size,
 	input wire up_l7_desc_inval,
+	input wire up_l7_wg_valid,
+	input wire [1:0] up_l7_wg_stc,
+	input wire up_l7_wg_mesh,
+	input wire [47:0] up_l7_wg_id,
 
 	output reg dn_l7_st_we,
 	output reg [9:0] dn_l7_st_idx,
@@ -208,6 +212,10 @@ module atg_stg_node #(
 	output reg [63:0] dn_l7_desc_bind_va,
 	output reg [15:0] dn_l7_desc_bind_size,
 	output reg dn_l7_desc_inval,
+	output reg dn_l7_wg_valid,
+	output reg [1:0] dn_l7_wg_stc,
+	output reg dn_l7_wg_mesh,
+	output reg [47:0] dn_l7_wg_id,
 
 	/* Lane 8: Status (L2 -> FPC) */
 	input wire dn_l8_ret_valid,
@@ -220,6 +228,8 @@ module atg_stg_node #(
 	input wire [63:0] dn_l8_fault_addr,
 	input wire [3:0] dn_l8_fault_stage,
 	input wire dn_l8_fault_wr,
+	input wire dn_l8_wg_done_valid,
+	input wire [1:0] dn_l8_wg_done_stc,
 
 	output reg up_l8_ret_valid,
 	output reg [1:0] up_l8_ret_stc,
@@ -231,6 +241,8 @@ module atg_stg_node #(
 	output reg [63:0] up_l8_fault_addr,
 	output reg [3:0] up_l8_fault_stage,
 	output reg up_l8_fault_wr,
+	output reg up_l8_wg_done_valid,
+	output reg [1:0] up_l8_wg_done_stc,
 
 	/* ---- Local STC interface ---- */
 	output wire stc_st_we,
@@ -249,6 +261,10 @@ module atg_stg_node #(
 	output wire [63:0] stc_desc_bind_va,
 	output wire [15:0] stc_desc_bind_size,
 	output wire stc_desc_inval,
+	output wire stc_wg_valid,
+	output wire stc_wg_mesh,
+	output wire [47:0] stc_wg_id,
+	input wire stc_wg_done,
 
 	output wire stc_vl_req,
 	output wire stc_vl_we,
@@ -392,6 +408,9 @@ module atg_stg_node #(
 	assign stc_desc_bind_va    = up_l7_desc_bind_va;
 	assign stc_desc_bind_size  = up_l7_desc_bind_size;
 	assign stc_desc_inval      = up_l7_desc_inval;
+	assign stc_wg_valid        = up_l7_wg_valid && (up_l7_wg_stc == STC_ID);
+	assign stc_wg_mesh         = up_l7_wg_mesh;
+	assign stc_wg_id           = up_l7_wg_id;
 
 	/* Lane 3 (PT export): upstream priority, keeps local order */
 	wire l3_can_take = !up_l3_valid || up_l3_ready;
@@ -700,8 +719,19 @@ module atg_stg_node #(
 			dn_l7_desc_bind_va    <= up_l7_desc_bind_va;
 			dn_l7_desc_bind_size  <= up_l7_desc_bind_size;
 			dn_l7_desc_inval      <= up_l7_desc_inval;
+			dn_l7_wg_valid        <= up_l7_wg_valid;
+			dn_l7_wg_stc          <= up_l7_wg_stc;
+			dn_l7_wg_mesh         <= up_l7_wg_mesh;
+			dn_l7_wg_id           <= up_l7_wg_id;
 
 			/* Lane 8 */
+			if (stc_wg_done) begin
+				up_l8_wg_done_valid <= 1'b1;
+				up_l8_wg_done_stc   <= STC_ID;
+			end else begin
+				up_l8_wg_done_valid <= dn_l8_wg_done_valid;
+				up_l8_wg_done_stc   <= dn_l8_wg_done_stc;
+			end
 			if (stc_ret_valid) begin
 				up_l8_ret_valid <= 1'b1;
 				up_l8_ret_stc   <= STC_ID;

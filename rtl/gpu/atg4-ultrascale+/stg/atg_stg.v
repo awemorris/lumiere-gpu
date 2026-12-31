@@ -242,6 +242,9 @@ module atg_stg #(
 	wire [LINE_BITS-1:0] l6_rdata [0:NSTC];
 
 	wire [NSTC:0] l7_st_we, l7_sess_abort, l7_cs_kick, l7_cs_mesh, l7_lc_kick, l7_scrub, l7_inval_l2;
+	wire [NSTC:0] l7_wg_valid, l7_wg_mesh;
+	wire [1:0]    l7_wg_stc [0:NSTC];
+	wire [47:0]   l7_wg_id  [0:NSTC];
 	wire [NSTC:0] l7_desc_bind_valid, l7_desc_bind_cs, l7_desc_bind_kind, l7_desc_inval;
 	wire [9:0] l7_st_idx [0:NSTC];
 	wire [31:0] l7_st_wdata [0:NSTC];
@@ -250,8 +253,9 @@ module atg_stg #(
 	wire [63:0] l7_desc_bind_va [0:NSTC];
 	wire [15:0] l7_desc_bind_size [0:NSTC];
 
-	wire [NSTC:0] l8_ret_valid, l8_busy, l8_abort_empty, l8_fault, l8_fault_wr;
+	wire [NSTC:0] l8_ret_valid, l8_busy, l8_abort_empty, l8_fault, l8_fault_wr, l8_wg_done_valid;
 	wire [1:0] l8_ret_stc [0:NSTC];
+	wire [1:0] l8_wg_done_stc [0:NSTC];
 	wire [WARP_W-1:0] l8_ret_slot [0:NSTC];
 	wire [7:0] l8_fault_kind [0:NSTC];
 	wire [63:0] l8_fault_addr [0:NSTC];
@@ -270,7 +274,10 @@ module atg_stg #(
 		.fl_we(fl_we), .fl_reg(fl_reg), .fl_lane(fl_lane), .fl_lmask(fl_lmask), .fl_data(fl_data),
 		.fl_pw_we(fl_pw_we), .fl_pw_addr(fl_pw_addr), .fl_pw_data(fl_pw_data),
 		.fl_go(fl_go), .fl_mask(fl_mask), .fl_info(fl_info),
-		.sess_abort(sess_abort), .cs_kick(cs_kick), .lc_kick(lc_kick),
+		.sess_abort(sess_abort), .st_we(st_we), .st_idx(st_idx), .st_wdata(st_wdata),
+		.cs_kick(cs_kick), .cs_mesh(cs_mesh), .lc_kick(lc_kick),
+		.l7_wg_valid(l7_wg_valid[0]), .l7_wg_stc(l7_wg_stc[0]),
+		.l7_wg_mesh(l7_wg_mesh[0]), .l7_wg_id(l7_wg_id[0]),
 		.l1_valid(l1_valid[0]), .l1_stc(l1_stc[0]), .l1_slot(l1_slot[0]),
 		.l1_we(l1_we[0]), .l1_reg(l1_reg[0]), .l1_lane(l1_lane[0]), .l1_lmask(l1_lmask[0]), .l1_data(l1_data[0]),
 		.l1_go(l1_go[0]), .l1_mask(l1_mask[0]), .l1_ptbase(l1_ptbase[0]),
@@ -279,7 +286,9 @@ module atg_stg #(
 		.l2_pw_we(l2_pw_we[0]), .l2_pw_addr(l2_pw_addr[0]), .l2_pw_data(l2_pw_data[0]),
 		.l2_go(l2_go[0]), .l2_mask(l2_mask[0]), .l2_info(l2_info[0]),
 		.l8_ret_valid(l8_ret_valid[0]), .l8_ret_stc(l8_ret_stc[0]),
-		.l8_ret_slot(l8_ret_slot[0]), .l8_busy(l8_busy[0]),
+		.l8_ret_slot(l8_ret_slot[0]),
+		.l8_wg_done_valid(l8_wg_done_valid[0]), .l8_wg_done_stc(l8_wg_done_stc[0]),
+		.l8_busy(l8_busy[0]),
 		.stg_busy(stg_busy)
 	);
 
@@ -359,9 +368,11 @@ module atg_stg #(
 	assign l4_last[NSTC]     = 1'b0;
 	assign l4_aux[NSTC]      = 167'd0;
 
-	assign l8_ret_valid[NSTC]   = 1'b0;
-	assign l8_ret_stc[NSTC]     = 2'd0;
-	assign l8_ret_slot[NSTC]    = {WARP_W{1'b0}};
+	assign l8_ret_valid[NSTC]     = 1'b0;
+	assign l8_ret_stc[NSTC]       = 2'd0;
+	assign l8_ret_slot[NSTC]      = {WARP_W{1'b0}};
+	assign l8_wg_done_valid[NSTC] = 1'b0;
+	assign l8_wg_done_stc[NSTC]   = 2'd0;
 	assign l8_fault[NSTC]       = 1'b0;
 	assign l8_fault_kind[NSTC]  = 8'd0;
 	assign l8_fault_addr[NSTC]  = 64'd0;
@@ -439,7 +450,8 @@ module atg_stg #(
 		wire [7:0]  s_su_fault_kind;
 		wire [63:0] s_su_fault_addr, s_tu_dt_fault_addr;
 		wire [3:0]  s_su_fault_stage;
-		wire        s_ret_valid;
+		wire        s_ret_valid, s_wg_valid, s_wg_mesh, s_wg_done;
+		wire [47:0] s_wg_id;
 		wire [WARP_W-1:0] s_ret_slot;
 
 		atg_stg_node #(
@@ -492,26 +504,31 @@ module atg_stg #(
 			.up_l7_desc_bind_valid(l7_desc_bind_valid[gi]), .up_l7_desc_bind_cs(l7_desc_bind_cs[gi]),
 			.up_l7_desc_bind_kind(l7_desc_bind_kind[gi]), .up_l7_desc_bind_set(l7_desc_bind_set[gi]),
 			.up_l7_desc_bind_va(l7_desc_bind_va[gi]), .up_l7_desc_bind_size(l7_desc_bind_size[gi]), .up_l7_desc_inval(l7_desc_inval[gi]),
+			.up_l7_wg_valid(l7_wg_valid[gi]), .up_l7_wg_stc(l7_wg_stc[gi]), .up_l7_wg_mesh(l7_wg_mesh[gi]), .up_l7_wg_id(l7_wg_id[gi]),
 			.dn_l7_st_we(l7_st_we[gi+1]), .dn_l7_st_idx(l7_st_idx[gi+1]), .dn_l7_st_wdata(l7_st_wdata[gi+1]),
 			.dn_l7_sess_abort(l7_sess_abort[gi+1]), .dn_l7_cs_kick(l7_cs_kick[gi+1]), .dn_l7_cs_mesh(l7_cs_mesh[gi+1]),
 			.dn_l7_lc_kick(l7_lc_kick[gi+1]), .dn_l7_inv(l7_inv[gi+1]), .dn_l7_scrub(l7_scrub[gi+1]), .dn_l7_inval_l2(l7_inval_l2[gi+1]),
 			.dn_l7_desc_bind_valid(l7_desc_bind_valid[gi+1]), .dn_l7_desc_bind_cs(l7_desc_bind_cs[gi+1]),
 			.dn_l7_desc_bind_kind(l7_desc_bind_kind[gi+1]), .dn_l7_desc_bind_set(l7_desc_bind_set[gi+1]),
 			.dn_l7_desc_bind_va(l7_desc_bind_va[gi+1]), .dn_l7_desc_bind_size(l7_desc_bind_size[gi+1]), .dn_l7_desc_inval(l7_desc_inval[gi+1]),
+			.dn_l7_wg_valid(l7_wg_valid[gi+1]), .dn_l7_wg_stc(l7_wg_stc[gi+1]), .dn_l7_wg_mesh(l7_wg_mesh[gi+1]), .dn_l7_wg_id(l7_wg_id[gi+1]),
 			.dn_l8_ret_valid(l8_ret_valid[gi+1]), .dn_l8_ret_stc(l8_ret_stc[gi+1]), .dn_l8_ret_slot(l8_ret_slot[gi+1]),
 			.dn_l8_busy(l8_busy[gi+1]), .dn_l8_abort_empty(l8_abort_empty[gi+1]),
 			.dn_l8_fault(l8_fault[gi+1]), .dn_l8_fault_kind(l8_fault_kind[gi+1]),
 			.dn_l8_fault_addr(l8_fault_addr[gi+1]), .dn_l8_fault_stage(l8_fault_stage[gi+1]), .dn_l8_fault_wr(l8_fault_wr[gi+1]),
+			.dn_l8_wg_done_valid(l8_wg_done_valid[gi+1]), .dn_l8_wg_done_stc(l8_wg_done_stc[gi+1]),
 			.up_l8_ret_valid(l8_ret_valid[gi]), .up_l8_ret_stc(l8_ret_stc[gi]), .up_l8_ret_slot(l8_ret_slot[gi]),
 			.up_l8_busy(l8_busy[gi]), .up_l8_abort_empty(l8_abort_empty[gi]),
 			.up_l8_fault(l8_fault[gi]), .up_l8_fault_kind(l8_fault_kind[gi]),
 			.up_l8_fault_addr(l8_fault_addr[gi]), .up_l8_fault_stage(l8_fault_stage[gi]), .up_l8_fault_wr(l8_fault_wr[gi]),
+			.up_l8_wg_done_valid(l8_wg_done_valid[gi]), .up_l8_wg_done_stc(l8_wg_done_stc[gi]),
 			.stc_st_we(s_st_we), .stc_st_idx(s_st_idx), .stc_st_wdata(s_st_wdata),
 			.stc_sess_abort(s_sess_abort), .stc_cs_kick(s_cs_kick), .stc_cs_mesh(s_cs_mesh),
 			.stc_lc_kick(s_lc_kick), .stc_inv(s_inv), .stc_scrub(s_scrub),
 			.stc_desc_bind_valid(s_desc_bind_valid), .stc_desc_bind_cs(s_desc_bind_cs),
 			.stc_desc_bind_kind(s_desc_bind_kind), .stc_desc_bind_set(s_desc_bind_set),
 			.stc_desc_bind_va(s_desc_bind_va), .stc_desc_bind_size(s_desc_bind_size), .stc_desc_inval(s_desc_inval),
+			.stc_wg_valid(s_wg_valid), .stc_wg_mesh(s_wg_mesh), .stc_wg_id(s_wg_id), .stc_wg_done(s_wg_done),
 			.stc_vl_req(s_vl_req), .stc_vl_we(s_vl_we), .stc_vl_reg(s_vl_reg),
 			.stc_vl_lane(s_vl_lane), .stc_vl_lmask(s_vl_lmask), .stc_vl_data(s_vl_data), .stc_vl_go(s_vl_go),
 			.stc_vl_mask(s_vl_mask), .stc_vl_go_ptbase(s_vl_go_ptbase),
@@ -622,6 +639,7 @@ module atg_stg #(
 			.tu_busy(s_tu_busy), .tu_dt_fault(s_tu_dt_fault), .tu_dt_fault_addr(s_tu_dt_fault_addr)
 `ifdef CFG_HAS_STG
 			, .warp_ret_valid(s_ret_valid), .warp_ret_slot(s_ret_slot)
+			, .wg_valid(s_wg_valid), .wg_mesh(s_wg_mesh), .wg_id(s_wg_id), .wg_done(s_wg_done)
 `endif
 		);
 `ifndef CFG_HAS_STG

@@ -240,7 +240,11 @@ module atg_stc #(
 	output wire [63:0] tu_dt_fault_addr
 `ifdef CFG_HAS_STG
 	, output wire warp_ret_valid,
-	output wire [WARP_W-1:0] warp_ret_slot
+	output wire [WARP_W-1:0] warp_ret_slot,
+	input wire wg_valid,
+	input wire wg_mesh,
+	input wire [47:0] wg_id,
+	output wire wg_done
 `endif
 );
 	localparam LINE_BITS = LINE_BYTES * 8;
@@ -383,6 +387,7 @@ module atg_stc #(
 		.busy(su_core_busy), .fault(su_fault),
 `ifdef CFG_HAS_STG
 		.warp_ret_valid(warp_ret_valid), .warp_ret_slot(warp_ret_slot),
+		.wg_valid(wg_valid), .wg_mesh(wg_mesh), .wg_id(wg_id), .wg_done(wg_done),
 `endif
 		.scrub(su_scrub_u), .scrub_busy(su_scrub_busy_u),
 		.fault_kind(su_fault_kind), .fault_addr(su_fault_addr),

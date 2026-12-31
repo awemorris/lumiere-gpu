@@ -63,8 +63,18 @@ module atg_stg_dist #(
 
 	/* Control from CP */
 	input wire sess_abort,
+	input wire st_we,
+	input wire [9:0] st_idx,
+	input wire [31:0] st_wdata,
 	input wire cs_kick,
+	input wire cs_mesh,
 	input wire lc_kick,
+
+	/* Lane 7 WG dispatch out (to node 0) */
+	output reg l7_wg_valid,
+	output reg [1:0] l7_wg_stc,
+	output reg l7_wg_mesh,
+	output reg [47:0] l7_wg_id,
 
 	/* Lane 1 out (to node 0) */
 	output reg l1_valid,
@@ -99,20 +109,58 @@ module atg_stg_dist #(
 	input wire l8_ret_valid,
 	input wire [1:0] l8_ret_stc,
 	input wire [WARP_W-1:0] l8_ret_slot,
+	input wire l8_wg_done_valid,
+	input wire [1:0] l8_wg_done_stc,
 	input wire l8_busy,
 
 	output wire stg_busy
 );
+`include "ghci_regs.vh"
+`include "atg1_regs.vh"
 	localparam CNT_W = WARP_W + 1;
 	/* Per-STC warp slot bitmasks (1 = free) */
 	reg [NWARPS-1:0] slot_free [0:NSTC-1];
 	reg [WARP_W:0]   free_cnt  [0:NSTC-1];
+	reg [NSTC-1:0]   wg_busy;
+
+	/* Snooped grid & workgroup size for STG workgroup distribution (§8.5, §8.10) */
+	reg [7:0]  wg_x, wg_y, wg_z;
+	reg [15:0] grid_x, grid_y, grid_z;
+	wire [8:0] wg_x_eff = (wg_x == 8'd0) ? 9'd256 : {1'b0, wg_x};
+	wire [8:0] wg_y_eff = (wg_y == 8'd0) ? 9'd256 : {1'b0, wg_y};
+	wire [17:0] wg_lanes_xy;
+	wire [23:0] wg_lanes_w;
+	reg [7:0] wg_z_r1, wg_z_r2, wg_z_r3;
+	reg [23:0] wg_lanes_r;
+	am_mul_us #(.AW(9),  .BW(9), .LAT(3)) u_wg_lxy   (.clk(clk), .en(1'b1), .a(wg_x_eff),          .b(wg_y_eff), .p(wg_lanes_xy));
+	am_mul_us #(.AW(16), .BW(8), .LAT(2)) u_wg_lanes (.clk(clk), .en(1'b1), .a(wg_lanes_xy[15:0]), .b(wg_z_r3),  .p(wg_lanes_w));
+
+	wire [3:0] wg_ql = wg_lanes_r[8:5];
+	wire       wg_rz = |wg_lanes_r[4:0];
+	wire       wg_hz = |wg_lanes_r[23:9];
+	wire [3:0] wg_qp1 = {wg_ql[3] ^ (&wg_ql[2:0]), wg_ql[2] ^ (&wg_ql[1:0]), wg_ql[1] ^ wg_ql[0], ~wg_ql[0]};
+	wire [3:0] wg_nc  = wg_rz ? wg_qp1 : wg_ql;
+	wire       wg_ovf = wg_hz || (wg_rz && (&wg_ql)) || ({28'd0, wg_nc} > NWARPS);
+	wire [3:0] wg_nw_nxt = wg_ovf ? NWARPS[3:0] : (wg_nc == 4'd0 ? 4'd1 : wg_nc);
+	reg [3:0]  wg_nw;
+
+	reg        cs_act, cs_is_mesh_r;
+	reg [15:0] gx, gy, gz;
+	wire [15:0] gx_p1, gy_p1, gz_p1;
+	wire [2:0] g_co_unused;
+	am_add #(.W(16)) u_gx_p1 (.a(gx), .b(16'd0), .ci(1'b1), .s(gx_p1), .co(g_co_unused[0]));
+	am_add #(.W(16)) u_gy_p1 (.a(gy), .b(16'd0), .ci(1'b1), .s(gy_p1), .co(g_co_unused[1]));
+	am_add #(.W(16)) u_gz_p1 (.a(gz), .b(16'd0), .ci(1'b1), .s(gz_p1), .co(g_co_unused[2]));
+	wire gx_last = (gx_p1 == grid_x) || (grid_x == 16'd0);
+	wire gy_last = (gy_p1 == grid_y) || (grid_y == 16'd0);
+	wire gz_last = (gz_p1 == grid_z) || (grid_z == 16'd0);
+	wire wg_grid_last = gx_last && gy_last && gz_last;
 
 	reg [1:0] v_cur_stc, f_cur_stc;
 	reg [WARP_W-1:0] v_cur_slot, f_cur_slot;
 
 	/* Combinational availability per STC */
-	wire [NSTC-1:0] v_stc_ok, f_stc_ok;
+	wire [NSTC-1:0] v_stc_ok, f_stc_ok, wg_stc_ok;
 	wire [NSTC*WARP_W-1:0] stc_first_slot_flat;
 	genvar gs;
 	wire [WARP_W:0] free_cnt_nxt [0:NSTC-1];
@@ -120,9 +168,10 @@ module atg_stg_dist #(
 	generate
 	for (gs = 0; gs < NSTC; gs = gs + 1) begin : g_avail
 		localparam [WARP_W:0] V_MIN = (gs == 0) ? FRAG_RESERVE[WARP_W:0] : {(WARP_W+1){1'b0}};
-		wire take_v_w = vl_gnt && (v_pick_stc == gs[1:0]);
-		wire take_f_w = fl_gnt && (f_pick_stc == gs[1:0]);
-		wire ret_s_w  = l8_ret_valid && (l8_ret_stc == gs[1:0]);
+		wire take_v_w  = vl_gnt && (v_pick_stc == gs[1:0]);
+		wire take_f_w  = fl_gnt && (f_pick_stc == gs[1:0]);
+		wire take_wg_w = wg_fire && (wg_pick_stc == gs[1:0]);
+		wire ret_s_w   = l8_ret_valid && (l8_ret_stc == gs[1:0]);
 		wire [NWARPS-1:0] sf_gs = slot_free[gs];
 		reg [WARP_W-1:0] first_slot_gs;
 		integer wj;
@@ -134,30 +183,41 @@ module atg_stg_dist #(
 		end
 		assign stc_first_slot_flat[gs*WARP_W +: WARP_W] = first_slot_gs;
 
-		reg [WARP_W:0] delta_w;
+		reg [WARP_W:0] delta_vf, delta_w;
+		wire [WARP_W:0] wg_nw_cnt = {1'b0, wg_nw[WARP_W-1:0]};
+		wire [WARP_W:0] wg_nw_neg;
+		wire wg_neg_co;
+		am_sub #(.W(CNT_W)) u_wg_neg (.a({CNT_W{1'b0}}), .b(wg_nw_cnt), .bi(1'b0), .d(wg_nw_neg), .bo(wg_neg_co));
 		always @(*) begin
 			case ({take_v_w, take_f_w, ret_s_w})
-			3'b110:  delta_w = {{(WARP_W-1){1'b1}}, 2'b10}; /* -2 */
+			3'b110:  delta_vf = {{(WARP_W-1){1'b1}}, 2'b10}; /* -2 */
 			3'b100,
 			3'b010,
-			3'b111:  delta_w = {CNT_W{1'b1}};               /* -1 */
-			3'b001:  delta_w = {{WARP_W{1'b0}}, 1'b1};      /* +1 */
-			default: delta_w = {CNT_W{1'b0}};               /*  0 */
+			3'b111:  delta_vf = {CNT_W{1'b1}};               /* -1 */
+			3'b001:  delta_vf = {{WARP_W{1'b0}}, 1'b1};      /* +1 */
+			default: delta_vf = {CNT_W{1'b0}};               /*  0 */
 			endcase
 		end
+		am_add #(.W(CNT_W)) u_delta_wg (
+			.a(delta_vf), .b(take_wg_w ? wg_nw_neg : {CNT_W{1'b0}}), .ci(1'b0),
+			.s(delta_w), .co()
+		);
 		am_add #(.W(CNT_W)) u_cnt_add (
 			.a(free_cnt[gs]), .b(delta_w), .ci(1'b0),
 			.s(free_cnt_nxt[gs]), .co(free_cnt_co[gs])
 		);
-		assign v_stc_ok[gs] = (free_cnt[gs] > V_MIN);
-		assign f_stc_ok[gs] = (free_cnt[gs] != {CNT_W{1'b0}});
+		assign v_stc_ok[gs]  = (free_cnt[gs] > V_MIN);
+		assign f_stc_ok[gs]  = (free_cnt[gs] != {CNT_W{1'b0}});
+		assign wg_stc_ok[gs] = !wg_busy[gs] && ({1'b0, free_cnt[gs]} >= {2'b00, wg_nw});
 	end
 	endgenerate
 
 	assign vl_avail = |v_stc_ok;
 	assign fl_avail = |f_stc_ok;
+	wire wg_avail = |wg_stc_ok;
+	wire wg_fire  = cs_act && wg_avail;
 
-	reg [1:0] v_pick_stc, f_pick_stc;
+	reg [1:0] v_pick_stc, f_pick_stc, wg_pick_stc;
 	reg [WARP_W-1:0] v_pick_slot, f_pick_slot;
 	integer si;
 	always @(*) begin
@@ -177,6 +237,11 @@ module atg_stg_dist #(
 				f_pick_slot = stc_first_slot_flat[si*WARP_W +: WARP_W];
 			end
 		end
+		wg_pick_stc = 2'd0;
+		for (si = NSTC - 1; si >= 0; si = si - 1) begin
+			if (wg_stc_ok[si])
+				wg_pick_stc = si[1:0];
+		end
 	end
 
 	assign vl_gnt    = vl_req && vl_avail;
@@ -188,8 +253,8 @@ module atg_stg_dist #(
 
 	/* Hold busy across the pipeline delay from kick entry until status returns */
 	reg [4:0] kick_hold_r;
-	wire any_kick = cs_kick || lc_kick || vl_go || fl_go;
-	assign stg_busy = (kick_hold_r != 5'd0) || any_kick || l8_busy || l1_valid || l2_valid;
+	wire any_kick = cs_kick || lc_kick || vl_go || fl_go || wg_fire;
+	assign stg_busy = (kick_hold_r != 5'd0) || any_kick || cs_act || (|wg_busy) || l8_busy || l1_valid || l2_valid;
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
@@ -227,6 +292,27 @@ module atg_stg_dist #(
 			l2_mask    <= 32'd0;
 			l2_info    <= 96'd0;
 			kick_hold_r <= 5'd0;
+			wg_busy    <= {NSTC{1'b0}};
+			wg_x       <= 8'd1;
+			wg_y       <= 8'd1;
+			wg_z       <= 8'd1;
+			wg_z_r1    <= 8'd1;
+			wg_z_r2    <= 8'd1;
+			wg_z_r3    <= 8'd1;
+			wg_lanes_r <= 24'd1;
+			wg_nw      <= 4'd1;
+			grid_x     <= 16'd1;
+			grid_y     <= 16'd1;
+			grid_z     <= 16'd1;
+			cs_act     <= 1'b0;
+			cs_is_mesh_r <= 1'b0;
+			gx         <= 16'd0;
+			gy         <= 16'd0;
+			gz         <= 16'd0;
+			l7_wg_valid <= 1'b0;
+			l7_wg_stc  <= 2'd0;
+			l7_wg_mesh <= 1'b0;
+			l7_wg_id   <= 48'd0;
 		end else if (sess_abort) begin
 			for (si = 0; si < NSTC; si = si + 1) begin
 				slot_free[si] <= {NWARPS{1'b1}};
@@ -240,7 +326,52 @@ module atg_stg_dist #(
 			l2_pw_we    <= 1'b0;
 			l2_go       <= 1'b0;
 			kick_hold_r <= 5'd0;
+			wg_busy     <= {NSTC{1'b0}};
+			cs_act      <= 1'b0;
+			cs_is_mesh_r <= 1'b0;
+			l7_wg_valid <= 1'b0;
 		end else begin
+			/* Snooped STATE & WG size pipeline */
+			if (st_we && (st_idx[8:0] == GHCI_S_WG_SIZE)) begin
+				wg_x <= st_wdata[7:0];
+				wg_y <= st_wdata[15:8];
+				wg_z <= st_wdata[23:16];
+			end
+			if (st_we && (st_idx[8:0] == GHCI_S_GRID_X)) grid_x <= st_wdata[15:0];
+			if (st_we && (st_idx[8:0] == GHCI_S_GRID_Y)) grid_y <= st_wdata[15:0];
+			if (st_we && (st_idx[8:0] == GHCI_S_GRID_Z)) grid_z <= st_wdata[15:0];
+			wg_z_r1 <= wg_z;
+			wg_z_r2 <= wg_z_r1;
+			wg_z_r3 <= wg_z_r2;
+			wg_lanes_r <= wg_lanes_w;
+			wg_nw <= wg_nw_nxt;
+
+			/* Workgroup distribution across free STCs */
+			l7_wg_valid <= 1'b0;
+			if (l8_wg_done_valid)
+				wg_busy[l8_wg_done_stc] <= 1'b0;
+			if (cs_kick && !cs_act) begin
+				cs_act <= 1'b1;
+				cs_is_mesh_r <= cs_mesh;
+				gx <= 16'd0;
+				gy <= 16'd0;
+				gz <= 16'd0;
+			end else if (wg_fire) begin
+				l7_wg_valid <= 1'b1;
+				l7_wg_stc   <= wg_pick_stc;
+				l7_wg_mesh  <= cs_is_mesh_r;
+				l7_wg_id    <= {gz, gy, gx};
+				wg_busy[wg_pick_stc] <= 1'b1;
+				if (wg_grid_last) begin
+					cs_act <= 1'b0;
+				end else begin
+					gx <= gx_last ? 16'd0 : gx_p1;
+					if (gx_last)
+						gy <= gy_last ? 16'd0 : gy_p1;
+					if (gx_last && gy_last)
+						gz <= gz_p1;
+				end
+			end
 			/* Kick hold counter (covers max 1-hop chain round-trip) */
 			if (any_kick)
 				kick_hold_r <= 5'd16;

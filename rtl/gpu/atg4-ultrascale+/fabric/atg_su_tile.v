@@ -451,7 +451,7 @@ module atg_su_tile #(
 		.scrub(t_scrub), .sess_abort(t_sess_abort), .scrub_busy(scrub_busy),
 		.fault(fault), .fault_kind(fault_kind), .fault_addr(fault_addr), .fault_stage(fault_stage), .fault_wr(fault_wr)
 `ifdef CFG_HAS_STG
-		, .warp_ret_valid(), .warp_ret_slot()
+		, .warp_ret_valid(), .warp_ret_slot(), .wg_valid(1'b0), .wg_mesh(1'b0), .wg_id(48'd0), .wg_done()
 `endif
 	);
 

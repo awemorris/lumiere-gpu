@@ -3528,7 +3528,7 @@ module atg_top #(
 			.fault_stage(su_fault_stage_v[k*4 +: 4]),
 			.fault_wr(su_fault_wr_v[k]),
 `ifdef CFG_HAS_STG
-			.warp_ret_valid(), .warp_ret_slot(),
+			.warp_ret_valid(), .warp_ret_slot(), .wg_valid(1'b0), .wg_mesh(1'b0), .wg_id(48'd0), .wg_done(),
 `endif
 			.fsm(su_fsm_v[k*4 +: 4])
 		);
