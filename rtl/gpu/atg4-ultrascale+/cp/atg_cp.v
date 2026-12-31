@@ -1617,7 +1617,8 @@ module atg_cp #(
 `ifdef SYNTH_KINTEX_ULTRASCALE
 		reg sess_cam_found_r;
 		reg [30:1] sess_cam_match_r;
-		reg [4:0] sess_slot_hit_r;
+		(* max_fanout = 8 *) reg [4:0] sess_slot_hit_r;
+		reg sess_faulted_hit_r;
 		reg s_uop_1fd_we_r;
 		reg [4:0] s_uop_1fd_slot_r;
 		reg [15:0] s_uop_1fd_id_r;
@@ -1660,7 +1661,8 @@ module atg_cp #(
 `ifdef SYNTH_KINTEX_ULTRASCALE
 				sess_cam_match_r <= 30'd0;
 				sess_cam_found_r <= 1'b0;
-				sess_slot_hit_r  <= 5'd0;
+				sess_slot_hit_r    <= 5'd0;
+				sess_faulted_hit_r <= 1'b0;
 				s_uop_1fd_we_r   <= 1'b0;
 				s_uop_1fd_slot_r <= 5'd0;
 				s_uop_1fd_id_r   <= 16'd0;
@@ -1676,7 +1678,8 @@ module atg_cp #(
 `ifdef SYNTH_KINTEX_ULTRASCALE
 				sess_cam_match_r <= sess_cam_match;
 				sess_cam_found_r <= sess_cam_found;
-				sess_slot_hit_r  <= sess_slot_hit;
+				sess_slot_hit_r    <= sess_slot_hit;
+				sess_faulted_hit_r <= sess_faulted[sess_slot_hit];
 				s_uop_1fd_we_r   <= (s_uop_we && (s_uop_idx == 10'h1FD)) && (|s_uop_wdata[20:16]) && (s_uop_wdata[20:16] <= 5'd30) && (|s_uop_wdata[15:0]);
 				s_uop_1fd_slot_r <= s_uop_wdata[20:16];
 				s_uop_1fd_id_r   <= s_uop_wdata[15:0];
@@ -1764,7 +1767,7 @@ module atg_cp #(
 		end
 `ifdef SYNTH_KINTEX_ULTRASCALE
 		assign active_slot_5 = (|eff_bound_sess_16 && sess_cam_found_r) ? sess_slot_hit_r : 5'd0;
-		assign bound_sess_closed_w = (|eff_bound_sess_16) && (!sess_cam_found_r || sess_faulted[sess_slot_hit_r] || ((HAS_HW_WALKER != 0) && sess_slot_hit_r[4]));
+		assign bound_sess_closed_w = (|eff_bound_sess_16) && (!sess_cam_found_r || sess_faulted_hit_r || ((HAS_HW_WALKER != 0) && sess_slot_hit_r[4]));
 `else
 		assign active_slot_5 = (|eff_bound_sess_16 && sess_cam_found) ? sess_slot_hit : 5'd0;
 		assign bound_sess_closed_w = (|eff_bound_sess_16) && (!sess_cam_found || sess_faulted[sess_slot_hit] || ((HAS_HW_WALKER != 0) && sess_slot_hit[4]));
