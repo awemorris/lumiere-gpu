@@ -35,7 +35,8 @@
 module atg_tu_bc #(
 	parameter ENABLE_BC = 1,
 	parameter ENABLE_BC6H = 0,
-	parameter ENABLE_BC7 = 0
+	parameter ENABLE_BC7 = 0,
+	parameter PIPE_2STAGE = 0
 ) (
 	input  wire         clk,
 	input  wire         rst_n,
@@ -957,22 +958,28 @@ module atg_tu_bc #(
 		if (gd3 == 11) begin : g_out11 assign d3_102_b_b = val; end
 	end
 
-	wire [7:0] bc_c_r =
+	wire [7:0] bc_c_r_w =
 		(c_idx == 2'b00) ? (is_bc23 ? r0_b : r0_a) :
 		(c_idx == 2'b01) ? (is_bc23 ? r1_b : r1_a) :
 		(c_idx == 2'b10) ? (is_bc23 ? d3_201_r_b : (bc1_4color ? d3_201_r_a : avg_r_a[8:1])) :
 		                   (is_bc23 ? d3_102_r_b : (bc1_4color ? d3_102_r_a : 8'd0));
-	wire [7:0] bc_c_g =
+	wire [7:0] bc_c_g_w =
 		(c_idx == 2'b00) ? (is_bc23 ? g0_b : g0_a) :
 		(c_idx == 2'b01) ? (is_bc23 ? g1_b : g1_a) :
 		(c_idx == 2'b10) ? (is_bc23 ? d3_201_g_b : (bc1_4color ? d3_201_g_a : avg_g_a[8:1])) :
 		                   (is_bc23 ? d3_102_g_b : (bc1_4color ? d3_102_g_a : 8'd0));
-	wire [7:0] bc_c_b =
+	wire [7:0] bc_c_b_w =
 		(c_idx == 2'b00) ? (is_bc23 ? b0_b : b0_a) :
 		(c_idx == 2'b01) ? (is_bc23 ? b1_b : b1_a) :
 		(c_idx == 2'b10) ? (is_bc23 ? d3_201_b_b : (bc1_4color ? d3_201_b_a : avg_b_a[8:1])) :
 		                   (is_bc23 ? d3_102_b_b : (bc1_4color ? d3_102_b_a : 8'd0));
-	wire [7:0] bc1_alpha = ((c_idx == 2'b11) && !bc1_4color) ? 8'd0 : 8'hFF;
+	wire [7:0] bc1_alpha_w = ((c_idx == 2'b11) && !bc1_4color) ? 8'd0 : 8'hFF;
+
+	reg [7:0] bc_c_r_r, bc_c_g_r, bc_c_b_r, bc1_alpha_r;
+	wire [7:0] bc_c_r    = (PIPE_2STAGE != 0) ? bc_c_r_r    : bc_c_r_w;
+	wire [7:0] bc_c_g    = (PIPE_2STAGE != 0) ? bc_c_g_r    : bc_c_g_w;
+	wire [7:0] bc_c_b    = (PIPE_2STAGE != 0) ? bc_c_b_r    : bc_c_b_w;
+	wire [7:0] bc1_alpha = (PIPE_2STAGE != 0) ? bc1_alpha_r : bc1_alpha_w;
 
 	/* -------------------------------------------------------------
 	 * 2. BC2 Alpha (Explicit 4-bit)
@@ -1160,12 +1167,25 @@ module atg_tu_bc #(
 			endcase
 		end
 
+		reg [3:0] m6_idx_r;
+		reg [7:0] bc7_e0_r [0:3];
+		reg [7:0] bc7_e1_r [0:3];
+		always @(posedge clk) begin
+			if (in_ready) begin
+				m6_idx_r <= m6_idx;
+				bc7_e0_r[0] <= m6_e0_r; bc7_e1_r[0] <= m6_e1_r;
+				bc7_e0_r[1] <= m6_e0_g; bc7_e1_r[1] <= m6_e1_g;
+				bc7_e0_r[2] <= m6_e0_b; bc7_e1_r[2] <= m6_e1_b;
+				bc7_e0_r[3] <= m6_e0_a; bc7_e1_r[3] <= m6_e1_a;
+			end
+		end
+		wire [3:0] m6_idx_eff = (PIPE_2STAGE != 0) ? m6_idx_r : m6_idx;
 		wire [7:0] bc7_ch [0:3];
 		wire [3:0] bc7_unused;
 		genvar gc7;
 		for (gc7 = 0; gc7 < 4; gc7 = gc7 + 1) begin : g_bc7_ch
-			wire [7:0] e0 = (gc7 == 0) ? m6_e0_r : (gc7 == 1) ? m6_e0_g : (gc7 == 2) ? m6_e0_b : m6_e0_a;
-			wire [7:0] e1 = (gc7 == 0) ? m6_e1_r : (gc7 == 1) ? m6_e1_g : (gc7 == 2) ? m6_e1_b : m6_e1_a;
+			wire [7:0] e0 = (PIPE_2STAGE != 0) ? bc7_e0_r[gc7] : ((gc7 == 0) ? m6_e0_r : (gc7 == 1) ? m6_e0_g : (gc7 == 2) ? m6_e0_b : m6_e0_a);
+			wire [7:0] e1 = (PIPE_2STAGE != 0) ? bc7_e1_r[gc7] : ((gc7 == 0) ? m6_e1_r : (gc7 == 1) ? m6_e1_g : (gc7 == 2) ? m6_e1_b : m6_e1_a);
 			wire [7:0] wres [0:15];
 			wire [13:0] w_unused;
 			assign wres[0]  = e0;
@@ -1191,7 +1211,7 @@ module atg_tu_bc #(
 				assign wres[wi] = c6 ? hi1 : hi0;
 				assign w_unused[wi - 1] = &{1'b0, slo_u, co0u, co1u};
 			end
-			assign bc7_ch[gc7] = wres[m6_idx];
+			assign bc7_ch[gc7] = wres[m6_idx_eff];
 			assign bc7_unused[gc7] = &{1'b0, w_unused};
 		end
 
@@ -1218,14 +1238,24 @@ module atg_tu_bc #(
 	/* -------------------------------------------------------------
 	 * 6. Format Multiplexing and Fanout-Decoupled Output Registers
 	 * ------------------------------------------------------------- */
+	reg        s1_valid_r;
+	reg [3:0]  s1_fmt_bc_r;
+	reg [7:0]  s1_bc2_alpha_r, s1_interp_val_a_r, s1_interp_val_g_r;
+	reg [63:0] s1_next_fp16_r;
+	wire [3:0]  fmt_bc_eff       = (PIPE_2STAGE != 0) ? s1_fmt_bc_r       : fmt_bc;
+	wire [7:0]  bc2_alpha_eff    = (PIPE_2STAGE != 0) ? s1_bc2_alpha_r    : bc2_alpha;
+	wire [7:0]  interp_val_a_eff = (PIPE_2STAGE != 0) ? s1_interp_val_a_r : interp_val_a;
+	wire [7:0]  interp_val_g_eff = (PIPE_2STAGE != 0) ? s1_interp_val_g_r : interp_val_g;
+	wire [63:0] next_fp16_eff    = (PIPE_2STAGE != 0) ? s1_next_fp16_r    : next_fp16;
+
 	reg [31:0] next_rgba;
 	always @(*) begin
-		case (fmt_bc)
+		case (fmt_bc_eff)
 		4'd1: next_rgba = {bc1_alpha, bc_c_b, bc_c_g, bc_c_r};
-		4'd2: next_rgba = {bc2_alpha, bc_c_b, bc_c_g, bc_c_r};
-		4'd3: next_rgba = {interp_val_a, bc_c_b, bc_c_g, bc_c_r};
-		4'd4: next_rgba = {8'hFF, 8'd0, 8'd0, interp_val_a};
-		4'd5: next_rgba = {8'hFF, 8'd0, interp_val_g, interp_val_a};
+		4'd2: next_rgba = {bc2_alpha_eff, bc_c_b, bc_c_g, bc_c_r};
+		4'd3: next_rgba = {interp_val_a_eff, bc_c_b, bc_c_g, bc_c_r};
+		4'd4: next_rgba = {8'hFF, 8'd0, 8'd0, interp_val_a_eff};
+		4'd5: next_rgba = {8'hFF, 8'd0, interp_val_g_eff, interp_val_a_eff};
 		4'd6: next_rgba = (ENABLE_BC6H != 0) ? {8'hFF, bc_c_b, bc_c_g, bc_c_r} : 32'd0;
 		4'd7: next_rgba = bc7_rgba;
 		default: next_rgba = {8'hFF, bc_c_b, bc_c_g, bc_c_r};
@@ -1235,16 +1265,28 @@ module atg_tu_bc #(
 	integer kout;
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
+			s1_valid_r      <= 1'b0;
 			out_valid_r     <= 1'b0;
 			out_valid_rep_r <= 12'd0;
 			out_rgba_r      <= 32'd0;
 			out_fp16_r      <= 64'd0;
 		end else begin
-			if (in_ready)
-				out_valid_r <= in_valid;
+			if (in_ready) begin
+				s1_valid_r        <= in_valid;
+				s1_fmt_bc_r       <= fmt_bc;
+				bc_c_r_r          <= bc_c_r_w;
+				bc_c_g_r          <= bc_c_g_w;
+				bc_c_b_r          <= bc_c_b_w;
+				bc1_alpha_r       <= bc1_alpha_w;
+				s1_bc2_alpha_r    <= bc2_alpha;
+				s1_interp_val_a_r <= interp_val_a;
+				s1_interp_val_g_r <= interp_val_g;
+				s1_next_fp16_r    <= next_fp16;
+				out_valid_r       <= (PIPE_2STAGE != 0) ? s1_valid_r : in_valid;
+			end
 			for (kout = 0; kout < 12; kout = kout + 1) begin
 				if (in_ready_s[kout])
-					out_valid_rep_r[kout] <= in_valid;
+					out_valid_rep_r[kout] <= (PIPE_2STAGE != 0) ? s1_valid_r : in_valid;
 			end
 			for (kout = 0; kout < 4; kout = kout + 1) begin
 				if (in_ready_s[kout])
@@ -1252,7 +1294,7 @@ module atg_tu_bc #(
 			end
 			for (kout = 0; kout < 8; kout = kout + 1) begin
 				if (in_ready_s[4 + kout])
-					out_fp16_r[kout*8 +: 8] <= next_fp16[kout*8 +: 8];
+					out_fp16_r[kout*8 +: 8] <= next_fp16_eff[kout*8 +: 8];
 			end
 		end
 	end

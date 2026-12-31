@@ -20,7 +20,8 @@
 module atg_tu_decp #(
 	parameter ENABLE_BC = 1,
 	parameter ENABLE_BC6H = 0,
-	parameter ENABLE_BC7 = 0
+	parameter ENABLE_BC7 = 0,
+	parameter PIPE_2STAGE = 0
 ) (
 	input  wire         clk,
 	input  wire         rst_n,
@@ -52,7 +53,8 @@ module atg_tu_decp #(
 		atg_tu_bc #(
 			.ENABLE_BC(ENABLE_BC),
 			.ENABLE_BC6H(ENABLE_BC6H),
-			.ENABLE_BC7(ENABLE_BC7)
+			.ENABLE_BC7(ENABLE_BC7),
+			.PIPE_2STAGE(PIPE_2STAGE)
 		) u_bc (
 			.clk(clk),
 			.rst_n(rst_n),
