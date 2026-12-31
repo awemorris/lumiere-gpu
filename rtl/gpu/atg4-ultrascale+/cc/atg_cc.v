@@ -191,7 +191,6 @@ module atg_cc #(
 	parameter USE_NOC_FABRIC = 0,
 	parameter SU_BASE = 2,
 	parameter ATOM_IN_MC = 0,
-	parameter ATOM_CLIENT = 2,
 	parameter [NPORT-1:0] AXE_SELF_MASK = {NPORT{1'b0}},
 	parameter RFW_PORT = 4,
 
@@ -1004,7 +1003,6 @@ module atg_cc #(
 		.USE_NOC_FABRIC(USE_NOC_FABRIC),
 		.SU_BASE(SU_BASE),
 		.ATOM_IN_MC(ATOM_IN_MC),
-		.ATOM_CLIENT(ATOM_CLIENT),
 		.HAS_BLT(HAS_BLT),
 		.AXE_SELF_MASK(AXE_SELF_MASK),
 		.RFW_PORT(RFW_PORT)

@@ -125,7 +125,6 @@ module atg_mc #(
 	parameter HAS_BLT = 1,		/* 0 when BLT client slot 1 is unused */
 	parameter [NCLIENT-1:0] AXE_SELF_MASK = {NCLIENT{1'b0}},	/* clients that report their own AXI errors */
 	parameter ATOM_IN_MC = 0,	/* 1: atg_mc_atom_root performs the atomics in the stream */
-	parameter [7:0] ATOM_CLIENT = 8'd0,	/* ... that client ATOM_CLIENT writes with tag bit 7 */
 	parameter RFW_PORT = LINE_BYTES*8 + 11 + ((USE_NOC_FABRIC != 0) ? (((ROOT_CLIENT >= 0 && ROOT_CLIENT < NCLIENT) ? 1 : 0) + 6) : 4)
 ) (
 	input wire clk,
@@ -717,7 +716,7 @@ module atg_mc #(
 		wire atom_p_valid;
 		wire [31:0] atom_p_rdata_lo;
 		atg_mc_atom_root #(
-			.LA_W(LA_W), .LINE_BYTES(LINE_BYTES), .UW(UW), .ATOM_CLIENT(ATOM_CLIENT)
+			.LA_W(LA_W), .LINE_BYTES(LINE_BYTES), .UW(UW)
 		) atom (
 			.clk(clk), .rst_n(rst_n), .busy(atom_busy),
 			.i_valid(gi_valid), .i_ready(gi_ready), .i_write(gi_write), .i_atom(pg_atom), .i_line(gi_line),
@@ -742,7 +741,7 @@ module atg_mc #(
 		assign atom_busy = 1'b0;
 		assign l2_rsp_raw_valid = l2_rsp_ds_valid;
 		assign l2_rsp_raw_rdata = l2_rsp_ds_rdata;
-		wire unused_atom = &{1'b0, ATOM_CLIENT, pg_atom};
+		wire unused_atom = &{1'b0, pg_atom};
 	end
 	endgenerate
 	assign l2_rsp_raw_write = l2_rsp_ds_write;
