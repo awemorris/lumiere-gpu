@@ -694,7 +694,7 @@
 	(* extract_reset = "no" *)
 `endif
 	reg [1:0] r_ovv2_s [0:OUT_SLICES-1];
-	reg [OUT_SLICES-1:0] r_owe0_s, r_owe1_s, r_owe2_s;
+	(* max_fanout = 16 *) reg [OUT_SLICES-1:0] r_owe0_s, r_owe1_s, r_owe2_s;
 
 	wire [223:0] raw_o0 = {64'd0, ONE, ONE, rw[2], rw[1], rw[0]};
 	wire [223:0] raw_o1 = {32'd0, ONE, 32'd0, ONE, rw[5], rw[4], rw[3]};
