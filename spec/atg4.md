@@ -451,12 +451,13 @@ The rules that make the two forms interchangeable:
 
 | Beats | Contents |
 | --- | --- |
-| 0 to 2 | the triangle after the setup: edges, bounding box, depth, and the planes |
-| 3 | primitive number, layer, viewport |
-| 4, 5 | the positions of the three vertices |
-| 6 and on | the varyings of the three vertices, two words of each per beat; only those that the pipeline uses |
+| 0 to 3 | a header (end mark, vertex data or not, number of varying words), viewport, layer, primitive number, and the triangle after the setup: edges, bounding box, depth, and the planes |
+| 3, 4 | the positions of the three vertices |
+| 4 and on | the varyings, word by word: word 0 of the three vertices, then word 1 of the three, and so on; only the words that the pipeline uses |
 
-With 16 varying words that is at most 14 beats, and with 64 at most 38. A triangle that reads no vertex data needs 4.
+The fields follow each other without gaps, so a beat can hold the end of one and the start of the next. With 16 varying words that is at most 11 beats, and with 64 at most 29. A triangle that reads no vertex data needs 4, and an end mark 1.
+
+A stop of the ring puts a message of its own between those that pass: it starts one only when nothing is passing, and what arrives meanwhile waits in a buffer of at least one whole message. The ring therefore never has to stop, also when every GPC starts to send in the same cycle.
 
 **Number of slots** (*provisional*: *N* = 8, *M* = 4; both are parameters). A source can send to one destination without a pause when
 
@@ -597,7 +598,7 @@ The L2 is one bank and takes one request per cycle. A second bank may be added t
 | `PT` in the FPC (`atg_fpc`) | in the RTL (`atg4-ultrascale+`) |
 | Vertex cache in `VF` (`atg_vf_vc`) | partly in the RTL: the module is there, but no result is stored in it and its hits are not used, so every vertex of a warp runs the shader |
 | Separate memory ports of `VF` and `ROP` in Types A and B (§2.4) | in the RTL (`FPC_PORT == 0` in `atg_top`; `atg_fpc_port` joins them otherwise) |
-| Top Level Fabric as a module of its own, `MC` as a node (`atg_top_fabric`, §4.1) | in the RTL (`atg4-ultrascale+`): `atg_top_fabric` holds the switch (`atg_mc_ring`, `atg_mc_tree`, `atg_mc_noc`), `MC` connects at the fabric root port, and `DC` traverses the fabric nodes in its own priority class (`s_*`) with no bypass wire around the fabric |
+| Top Level Fabric as a module of its own, `MC` as a node (`atg_top_fabric`, §4.1) | in the RTL (`atg4-ultrascale+`): `atg_top_fabric` holds the switch (`atg_mc_ring`, `atg_mc_tree`, `atg_mc_noc`), and `MC` is at its root. The class of `DC` has a channel of its own inside the switch, from its port to the entry of `MC` |
 | Workgroup chunking across GPCs (§8.5) | in the RTL (`atg4-ultrascale+`): `atg_g_cpt` / `atg_r_cpt` / `atg_stg_dist` 2-deep chunking (`CHUNK_MAX=4` provisional fixed size; dynamic tail shrinking left as future refinement) |
 | `atg_vf_fetch` >1 vertex/cycle (§8.5), `atg_noc_arb` integration, LDS 1-per-STC | open / deferred (not yet integrated in `atg4-ultrascale+`; `atg_noc_arb` exists standalone in `fabric/`, `atg_vf_fetch` remains 1-attr/pass) |
 | `atg_rx_front` and `atg_rx_back` | in the RTL (`atg4-ultrascale+`) |
