@@ -597,7 +597,9 @@ The L2 is one bank and takes one request per cycle. A second bank may be added t
 | `PT` in the FPC (`atg_fpc`) | in the RTL (`atg4-ultrascale+`) |
 | Vertex cache in `VF` (`atg_vf_vc`) | partly in the RTL: the module is there, but no result is stored in it and its hits are not used, so every vertex of a warp runs the shader |
 | Separate memory ports of `VF` and `ROP` in Types A and B (§2.4) | in the RTL (`FPC_PORT == 0` in `atg_top`; `atg_fpc_port` joins them otherwise) |
-| Top Level Fabric as a module of its own, `MC` as a node (`atg_top_fabric`, §4.1) | partly in the RTL: `atg_top_fabric` holds the switch (`atg_mc_ring`, `atg_mc_tree`, `atg_mc_noc`). Not yet: `MC` as a node like the others, and `DC` without a path of its own to the root |
+| Top Level Fabric as a module of its own, `MC` as a node (`atg_top_fabric`, §4.1) | in the RTL (`atg4-ultrascale+`): `atg_top_fabric` holds the switch (`atg_mc_ring`, `atg_mc_tree`, `atg_mc_noc`), `MC` connects at the fabric root port, and `DC` traverses the fabric nodes in its own priority class (`s_*`) with no bypass wire around the fabric |
+| Workgroup chunking across GPCs (§8.5) | in the RTL (`atg4-ultrascale+`): `atg_g_cpt` / `atg_r_cpt` / `atg_stg_dist` 2-deep chunking (`CHUNK_MAX=4` provisional fixed size; dynamic tail shrinking left as future refinement) |
+| `atg_vf_fetch` >1 vertex/cycle (§8.5), `atg_noc_arb` integration, LDS 1-per-STC | open / deferred (not yet integrated in `atg4-ultrascale+`; `atg_noc_arb` exists standalone in `fabric/`, `atg_vf_fetch` remains 1-attr/pass) |
 | `atg_rx_front` and `atg_rx_back` | in the RTL (`atg4-ultrascale+`) |
 | Links (1) to (4) in the form of §3 | in the RTL (`atg4-ultrascale+`) |
 | `ATOM` in `MC` (`atg_mc_atom_root`) | in the RTL, for builds with one STC |

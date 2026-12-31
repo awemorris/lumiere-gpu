@@ -2939,12 +2939,13 @@ module atg_top #(
 		assign su_mesh_last    = 1'b0;
 		assign su_mesh_id      = 16'd0;
 `ifdef CFG_HAS_GPC
-		localparam integer GPC_CTRL_W = 213;
+		localparam integer GPC_CTRL_W = 212;
 		localparam integer GPC_MSG_W  = 2792;
 		wire [GPC_NGPC-1:0] g_ctrl_valid;
 		wire [GPC_NGPC*GPC_CTRL_W-1:0] g_ctrl_msg;
 		wire [GPC_NGPC*8-1:0] g_ctrl_seq;
-		wire [GPC_NGPC-1:0] g_sts_valid, g_sts_vf_busy, g_sts_rx_busy, g_sts_rop_busy, g_sts_su_busy, g_sts_chunk_done, g_sts_scrub_busy;
+		wire [GPC_NGPC-1:0] g_sts_valid, g_sts_vf_busy, g_sts_rx_busy, g_sts_rop_busy, g_sts_su_busy, g_sts_scrub_busy;
+		wire [GPC_NGPC*8-1:0] g_sts_chunk_rx, g_sts_chunk_done;
 		wire [GPC_NGPC*8-1:0] g_sts_seq;
 		wire [GPC_NGPC*40-1:0] g_sts_occ;
 		wire [GPC_NGPC-1:0] g_flt_valid, g_flt_wr;
@@ -2999,6 +3000,7 @@ module atg_top #(
 			.g_sts_valid(g_sts_valid), .g_sts_seq(g_sts_seq),
 			.g_sts_vf_busy(g_sts_vf_busy), .g_sts_rx_busy(g_sts_rx_busy),
 			.g_sts_rop_busy(g_sts_rop_busy), .g_sts_su_busy(g_sts_su_busy),
+			.g_sts_chunk_rx(g_sts_chunk_rx),
 			.g_sts_chunk_done(g_sts_chunk_done),
 			.g_sts_scrub_busy(g_sts_scrub_busy), .g_sts_occ(g_sts_occ),
 			.g_flt_valid(g_flt_valid), .g_flt_unit(g_flt_unit), .g_flt_kind(g_flt_kind),
@@ -3087,7 +3089,8 @@ module atg_top #(
 				.sts_valid(g_sts_valid[gg]), .sts_seq(g_sts_seq[gg*8 +: 8]),
 				.sts_vf_busy(g_sts_vf_busy[gg]), .sts_rx_busy(g_sts_rx_busy[gg]),
 				.sts_rop_busy(g_sts_rop_busy[gg]), .sts_su_busy(g_sts_su_busy[gg]),
-				.sts_chunk_done(g_sts_chunk_done[gg]),
+				.sts_chunk_rx(g_sts_chunk_rx[gg*8 +: 8]),
+				.sts_chunk_done(g_sts_chunk_done[gg*8 +: 8]),
 				.sts_scrub_busy(g_sts_scrub_busy[gg]), .sts_occ(g_sts_occ[gg*40 +: 40]),
 				.flt_valid(g_flt_valid[gg]), .flt_unit(g_flt_unit[gg*3 +: 3]),
 				.flt_kind(g_flt_kind[gg*4 +: 4]), .flt_addr(g_flt_addr[gg*32 +: 32]),

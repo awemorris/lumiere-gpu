@@ -134,18 +134,25 @@ module atg_mc_ring #(
 		localparam [7:0] C8 = c;
 		localparam [3:0] C4_HI = c >> 8;
 		if (SPLIT_ROOT && c == ROOT_CLIENT) begin : g_root_split
+			localparam integer DC_HOPS = (NX > ROOT_CLIENT) ? (NX - ROOT_CLIENT) : 1;
 			wire rc_rsp_ready_unused;
+			wire dc_leaf_req_v, dc_leaf_req_r, dc_leaf_req_l;
+			wire [FW-1:0] dc_leaf_req_d;
+			wire dc_leaf_rsp_v;
+			wire [RFW-1:0] dc_leaf_rsp_d;
+			wire dc_flush =
+`ifdef MUT_MC_NOKEEP
+				flush;
+`else
+				flush && !(ROOT_KEEP != 0);
+`endif
 			atg_mc_amb2rt #(
 				.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
 				.VRAM_AW(VRAM_AW), .VRAM_BASE(VRAM_BASE), .RW(RW), .ROUTE(client_route(c)),
 				.CLIENT(C8), .CLIENT_HI(C4_HI), .PRIO(HIGH_MASK[c] ? 1 : 0),
 				.SPLIT(SPLIT_MASK[c] ? 1 : 0), .ALT_CLIENT(ALT_CLIENT)
 			) leaf_split (
-`ifdef MUT_MC_NOKEEP
-				.clk(clk), .rst_n(rst_n), .flush(flush), .hold(hold[c]),
-`else
-				.clk(clk), .rst_n(rst_n), .flush(flush && !(ROOT_KEEP != 0)), .hold(hold[c]),
-`endif
+				.clk(clk), .rst_n(rst_n), .flush(dc_flush), .hold(hold[c]),
 				.req_valid(c_req_valid[c]), .req_ready(c_req_ready[c]),
 				.req_write(c_req_write[c]), .req_line(c_req_line[c*LA_W +: LA_W]),
 				.req_be(c_req_be[c*LINE_BYTES +: LINE_BYTES]),
@@ -157,11 +164,65 @@ module atg_mc_ring #(
 				.rsp_valid(c_rsp_valid[c]), .rsp_write(c_rsp_write[c]),
 				.rsp_tag(c_rsp_tag[c*8 +: 8]), .rsp_rdata(c_rsp_rdata[c*LB +: LB]),
 				.rsp_error(c_rsp_error[c]), .rsp_nocache(rsp_nocache[c]),
-				.t_req_valid(s_req_valid), .t_req_ready(s_req_ready),
-				.t_req_data(s_req_data), .t_req_last(s_req_last),
-				.t_rsp_valid(s_rsp_valid), .t_rsp_ready(rc_rsp_ready_unused),
-				.t_rsp_data(s_rsp_data)
+				.t_req_valid(dc_leaf_req_v), .t_req_ready(dc_leaf_req_r),
+				.t_req_data(dc_leaf_req_d), .t_req_last(dc_leaf_req_l),
+				.t_rsp_valid(dc_leaf_rsp_v), .t_rsp_ready(rc_rsp_ready_unused),
+				.t_rsp_data(dc_leaf_rsp_d)
 			);
+			/* DC priority-class hops through the ring stations (no bypass around fabric) */
+			wire [DC_HOPS:0] dc_req_v, dc_req_r, dc_req_l;
+			wire [FW-1:0] dc_req_d [0:DC_HOPS];
+			wire [DC_HOPS:0] dc_rsp_v;
+			wire [RFW-1:0] dc_rsp_d [0:DC_HOPS];
+			assign dc_req_v[0] = dc_leaf_req_v;
+			assign dc_req_d[0] = dc_leaf_req_d;
+			assign dc_req_l[0] = dc_leaf_req_l;
+			assign dc_leaf_req_r = dc_req_r[0];
+			assign s_req_valid = dc_req_v[DC_HOPS];
+			assign s_req_data  = dc_req_d[DC_HOPS];
+			assign s_req_last  = dc_req_l[DC_HOPS];
+			assign dc_req_r[DC_HOPS] = s_req_ready;
+			assign dc_rsp_v[0] = s_rsp_valid;
+			assign dc_rsp_d[0] = s_rsp_data;
+			assign dc_leaf_rsp_v = dc_rsp_v[DC_HOPS];
+			assign dc_leaf_rsp_d = dc_rsp_d[DC_HOPS];
+			genvar dh;
+			for (dh = 0; dh < DC_HOPS; dh = dh + 1) begin : g_dc_hop
+				reg dv_r, dl_r, drv_r;
+				reg [FW-1:0] dd_r;
+				reg [RFW-1:0] drd_r;
+				assign dc_req_r[dh] = !dv_r;
+				assign dc_req_v[dh+1] = dv_r;
+				assign dc_req_d[dh+1] = dd_r;
+				assign dc_req_l[dh+1] = dl_r;
+				assign dc_rsp_v[dh+1] = drv_r;
+				assign dc_rsp_d[dh+1] = drd_r;
+				always @(posedge clk or negedge rst_n) begin
+					if (!rst_n) begin
+						dv_r  <= 1'b0;
+						dl_r  <= 1'b0;
+						drv_r <= 1'b0;
+					end else if (dc_flush) begin
+						dv_r  <= 1'b0;
+						dl_r  <= 1'b0;
+						drv_r <= 1'b0;
+					end else begin
+						if (dv_r) begin
+							if (dc_req_r[dh+1])
+								dv_r <= 1'b0;
+						end else if (dc_req_v[dh]) begin
+							dv_r <= 1'b1;
+							dl_r <= dc_req_l[dh];
+						end
+						drv_r <= dc_rsp_v[dh];
+					end
+				end
+				always @(posedge clk) begin
+					if (!dv_r)
+						dd_r <= dc_req_d[dh];
+					drd_r <= dc_rsp_d[dh];
+				end
+			end
 			wire unused_rc_rdy = rc_rsp_ready_unused;
 		end else if (HAS_BLT == 0 && c == 1 && !(SPLIT_ROOT && ROOT_CLIENT == 1)) begin : g_blt_unused
 			localparam J = (SPLIT_ROOT && c > ROOT_CLIENT) ? (c - 1) : c;

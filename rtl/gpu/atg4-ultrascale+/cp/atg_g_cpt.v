@@ -18,7 +18,7 @@
 
 module atg_g_cpt #(
 	parameter NGPC = 2,
-	parameter CTRL_W = 213
+	parameter CTRL_W = 212
 ) (
 	input wire clk,
 	input wire rst_n,
@@ -75,7 +75,8 @@ module atg_g_cpt #(
 	input wire [NGPC-1:0] g_sts_rx_busy,
 	input wire [NGPC-1:0] g_sts_rop_busy,
 	input wire [NGPC-1:0] g_sts_su_busy,
-	input wire [NGPC-1:0] g_sts_chunk_done,
+	input wire [NGPC*8-1:0] g_sts_chunk_rx,
+	input wire [NGPC*8-1:0] g_sts_chunk_done,
 	input wire [NGPC-1:0] g_sts_scrub_busy,
 	input wire [NGPC*40-1:0] g_sts_occ,
 
@@ -86,6 +87,12 @@ module atg_g_cpt #(
 	input wire [NGPC*3-1:0] g_flt_stage,
 	input wire [NGPC-1:0] g_flt_wr
 );
+`include "atg_cpt_msg.vh"
+	generate
+	if (CTRL_W != CPT_MSG_W) begin : g_ctrl_w_err
+		illegal_ctrl_w_mismatch u_ctrl_w_err ();
+	end
+	endgenerate
 	localparam integer TOTAL_CTRL_W = NGPC * CTRL_W;
 	localparam integer TOTAL_SEQ_W  = NGPC * 8;
 	reg [7:0] seq_tx;
@@ -145,8 +152,31 @@ module atg_g_cpt #(
 	localparam [15:0] CHUNK_MAX = 16'd4;
 	reg        chunk_act, chunk_mesh_r;
 	reg [15:0] c_gx, c_gy, c_gz;
-	reg [1:0]  chunk_free [0:NGPC-1];
+	reg [7:0]  chunk_tx [0:NGPC-1];
+	reg [7:0]  chunk_rx_seen [0:NGPC-1];
+	reg [7:0]  chunk_done_seen [0:NGPC-1];
+	wire [7:0] chunk_tx_p1 [0:NGPC-1];
+	wire [NGPC-1:0] chunk_tx_co_unused;
+	wire [NGPC-1:0] chunk_can_send;
+	wire [NGPC-1:0] chunk_rx_pend;
 	reg [7:0]  rr_ptr;
+
+	generate
+	for (gg = 0; gg < NGPC; gg = gg + 1) begin : g_chunk_cnt
+		wire [7:0] out_w;
+		wire out_bo_unused;
+		am_add #(.W(8)) u_ctx_p1 (
+			.a(chunk_tx[gg]), .b(8'd1), .ci(1'b0),
+			.s(chunk_tx_p1[gg]), .co(chunk_tx_co_unused[gg])
+		);
+		am_sub #(.W(8)) u_cout (
+			.a(chunk_tx[gg]), .b(chunk_done_seen[gg]), .bi(1'b0),
+			.d(out_w), .bo(out_bo_unused)
+		);
+		assign chunk_can_send[gg] = (out_w < 8'd2);
+		assign chunk_rx_pend[gg]  = (chunk_tx[gg] != chunk_rx_seen[gg]);
+	end
+	endgenerate
 
 	wire [15:0] rem_x, c_gx_nxt, c_gy_p1, c_gz_p1;
 	wire [2:0]  c_co_unused;
@@ -168,14 +198,14 @@ module atg_g_cpt #(
 		any_chunk_free = 1'b0;
 		pick_gpc = 8'd0;
 		for (pi = NGPC - 1; pi >= 0; pi = pi - 1) begin
-			if ((pi[7:0] >= rr_ptr) && (chunk_free[pi] != 2'd0)) begin
+			if ((pi[7:0] >= rr_ptr) && chunk_can_send[pi]) begin
 				any_chunk_free = 1'b1;
 				pick_gpc = pi[7:0];
 			end
 		end
 		if (!any_chunk_free) begin
 			for (pi = NGPC - 1; pi >= 0; pi = pi - 1) begin
-				if (chunk_free[pi] != 2'd0) begin
+				if (chunk_can_send[pi]) begin
 					any_chunk_free = 1'b1;
 					pick_gpc = pi[7:0];
 				end
@@ -190,7 +220,7 @@ module atg_g_cpt #(
 	assign vf_busy    = (|r_vf_busy) || kick_hold;
 	assign rx_busy    = (|r_rx_busy) || kick_hold;
 	assign rop_busy   = (|r_rop_busy) || kick_hold;
-	assign su_busy    = (|r_su_busy) || chunk_act || kick_hold;
+	assign su_busy    = (|r_su_busy) || (|chunk_rx_pend) || chunk_act || kick_hold;
 	assign scrub_busy = (|r_scrub_busy) || kick_hold;
 
 	/* Sum occlusion counters */
@@ -241,9 +271,11 @@ module atg_g_cpt #(
 			r_su_busy     <= {NGPC{1'b0}};
 			r_scrub_busy  <= {NGPC{1'b0}};
 			for (i = 0; i < NGPC; i = i + 1) begin
-				seq_seen[i]   <= 8'd0;
-				r_occ[i]      <= 40'd0;
-				chunk_free[i] <= 2'd2;
+				seq_seen[i]        <= 8'd0;
+				r_occ[i]           <= 40'd0;
+				chunk_tx[i]        <= 8'd0;
+				chunk_rx_seen[i]   <= 8'd0;
+				chunk_done_seen[i] <= 8'd0;
 			end
 			grid_x       <= 16'd1;
 			grid_y       <= 16'd1;
@@ -270,8 +302,11 @@ module atg_g_cpt #(
 
 			if (sess_abort) begin
 				chunk_act <= 1'b0;
-				for (i = 0; i < NGPC; i = i + 1)
-					chunk_free[i] <= 2'd2;
+				for (i = 0; i < NGPC; i = i + 1) begin
+					chunk_tx[i]        <= 8'd0;
+					chunk_rx_seen[i]   <= 8'd0;
+					chunk_done_seen[i] <= 8'd0;
+				end
 			end else begin
 				if (chunk_kick) begin
 					chunk_act    <= 1'b1;
@@ -290,23 +325,7 @@ module atg_g_cpt #(
 							c_gz <= c_gz_p1;
 					end
 					rr_ptr <= (rr_ptr_p1 >= NGPC[7:0]) ? 8'd0 : rr_ptr_p1;
-				end
-
-				for (i = 0; i < NGPC; i = i + 1) begin : b_cf
-					reg take_c, ret_c;
-					take_c = chunk_send && (pick_gpc == i[7:0]);
-					ret_c  = g_sts_chunk_done[i];
-					if (take_c && !ret_c) begin
-						case (chunk_free[i])
-						2'd2:    chunk_free[i] <= 2'd1;
-						default: chunk_free[i] <= 2'd0;
-						endcase
-					end else if (!take_c && ret_c) begin
-						case (chunk_free[i])
-						2'd0:    chunk_free[i] <= 2'd1;
-						default: chunk_free[i] <= 2'd2;
-						endcase
-					end
+					chunk_tx[pick_gpc] <= chunk_tx_p1[pick_gpc];
 				end
 			end
 
@@ -345,8 +364,10 @@ module atg_g_cpt #(
 					r_vf_busy[i]    <= g_sts_vf_busy[i];
 					r_rx_busy[i]    <= g_sts_rx_busy[i];
 					r_rop_busy[i]   <= g_sts_rop_busy[i];
-					r_su_busy[i]    <= g_sts_su_busy[i];
-					r_scrub_busy[i] <= g_sts_scrub_busy[i];
+					r_su_busy[i]       <= g_sts_su_busy[i];
+					chunk_rx_seen[i]   <= g_sts_chunk_rx[i*8 +: 8];
+					chunk_done_seen[i] <= g_sts_chunk_done[i*8 +: 8];
+					r_scrub_busy[i]    <= g_sts_scrub_busy[i];
 					r_occ[i]        <= g_sts_occ[i*40 +: 40];
 				end
 			end
