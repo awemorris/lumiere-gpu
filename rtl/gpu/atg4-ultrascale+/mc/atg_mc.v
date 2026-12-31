@@ -697,14 +697,49 @@ module atg_mc #(
 		end
 	end
 
-	assign pg_ready = mmu_walk_sel ? 1'b0 : gi_ready;
-	assign gi_valid = mmu_walk_sel ? 1'b1 : pg_valid;
-	assign gi_write = mmu_walk_sel ? 1'b0 : pg_write;
-	assign gi_line  = mmu_walk_sel ? mmu_walk_req_addr[ADDR_W-1:LINE_SHIFT] : pg_line;
-	assign gi_be    = mmu_walk_sel ? MMU_ZERO_BE : pg_be;
-	assign gi_wdata = mmu_walk_sel ? MMU_ZERO_LINE : pg_wdata;
-	assign gi_nc    = mmu_walk_sel ? 1'b0 : pg_nc;
-	assign gi_user  = mmu_walk_sel ? mmu_walk_user : {pg_nc, pg_user};
+	wire pg_skid_busy;
+	generate
+	if (HAS_MMU_L1 != 0 && HAS_L2 != 0) begin : g_pg_skid
+		localparam PG_SKID_W = 1 + LA_W + LINE_BYTES + LINE_BITS + 1 + UW;
+		wire pg_s_in_v = mmu_walk_sel ? 1'b1 : pg_valid;
+		wire [PG_SKID_W-1:0] pg_s_in_d = {
+			mmu_walk_sel ? 1'b0 : pg_write,
+			mmu_walk_sel ? mmu_walk_req_addr[ADDR_W-1:LINE_SHIFT] : pg_line,
+			mmu_walk_sel ? MMU_ZERO_BE : pg_be,
+			mmu_walk_sel ? MMU_ZERO_LINE : pg_wdata,
+			mmu_walk_sel ? 1'b0 : pg_nc,
+			mmu_walk_sel ? mmu_walk_user : {pg_nc, pg_user}
+		};
+		wire pg_s_in_r, pg_s_out_v;
+		wire [PG_SKID_W-1:0] pg_s_out_d;
+		atg_mc_skid #(.WIDTH(PG_SKID_W), .RST_DATA(0)) u_pg_skid (
+			.clk(clk), .rst_n(rst_n), .flush(flush_l2 && HAS_KEEP == 0),
+			.in_valid(pg_s_in_v), .in_ready(pg_s_in_r), .in_ready_b(), .in_ready_c(),
+			.in_data(pg_s_in_d),
+			.out_valid(pg_s_out_v), .out_valid_b(), .out_ready(gi_ready),
+			.out_data(pg_s_out_d)
+		);
+		assign pg_ready     = mmu_walk_sel ? 1'b0 : pg_s_in_r;
+		assign gi_valid     = pg_s_out_v;
+		assign gi_write     = pg_s_out_d[PG_SKID_W-1];
+		assign gi_line      = pg_s_out_d[PG_SKID_W-2 -: LA_W];
+		assign gi_be        = pg_s_out_d[PG_SKID_W-2-LA_W -: LINE_BYTES];
+		assign gi_wdata     = pg_s_out_d[1+UW +: LINE_BITS];
+		assign gi_nc        = pg_s_out_d[UW];
+		assign gi_user      = pg_s_out_d[UW-1:0];
+		assign pg_skid_busy = pg_s_out_v;
+	end else begin : g_no_pg_skid
+		assign pg_ready     = mmu_walk_sel ? 1'b0 : gi_ready;
+		assign gi_valid     = mmu_walk_sel ? 1'b1 : pg_valid;
+		assign gi_write     = mmu_walk_sel ? 1'b0 : pg_write;
+		assign gi_line      = mmu_walk_sel ? mmu_walk_req_addr[ADDR_W-1:LINE_SHIFT] : pg_line;
+		assign gi_be        = mmu_walk_sel ? MMU_ZERO_BE : pg_be;
+		assign gi_wdata     = mmu_walk_sel ? MMU_ZERO_LINE : pg_wdata;
+		assign gi_nc        = mmu_walk_sel ? 1'b0 : pg_nc;
+		assign gi_user      = mmu_walk_sel ? mmu_walk_user : {pg_nc, pg_user};
+		assign pg_skid_busy = 1'b0;
+	end
+	endgenerate
 
 	/*
 	 * The atomic unit: in the stream, and beside the responses.  The counters
@@ -901,7 +936,7 @@ module atg_mc #(
 
 	assign axi_idle = (HAS_KEEP != 0 ? ax_zero && l2_idle && !(err_v && !err_keep) :
 		(m_idle_fsm && l2_idle) && !err_v) && axi_pipe_idle && t_rsp_idle && pend_zero &&
-		!atom_busy && (HAS_MMU_L1 == 0 || tlb_idle);
+		!atom_busy && !pg_skid_busy && (HAS_MMU_L1 == 0 || tlb_idle);
 
 	/*
 	 * A granted request's AXI error (SLVERR/DECERR at the root's response,
