@@ -767,7 +767,7 @@ module atg_cp_disp #(
 
 	/* ------------------------------------------------ Live Display & Event State (per DC) */
 `ifdef SYNTH_KINTEX_ULTRASCALE
-	(* max_fanout = 8 *)
+	(* max_fanout = 4 *)
 `endif
 	reg [2:0]  cur_disp_id;
 	reg [2:0]  ctrl_act_did, pri_dc_did, cur_dc_did;
