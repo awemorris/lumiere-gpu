@@ -1410,7 +1410,7 @@ module atg_tu_ffilt #(
 			RUN:   if (rem_empty || (issue_v[1] && rem_one_left && lastc)) st <= more_main_r ? IDLE : DRAIN;
 			DRAIN: if (!busy_v[0]) st <= FIN;
 			FIN:   if (kf == 2'd3) st <= OUT;
-			default: if (tr_ready) st <= IDLE;
+			default: if (tr_ready && ycc_out_ready) st <= IDLE;
 			endcase
 			case (st_c_r)
 			IDLE:  if (load1_ce_r[58]) st_c_r <= LOAD2;
@@ -1496,7 +1496,7 @@ module atg_tu_ffilt #(
 			RUN:   if (rem_empty || (issue_v[2] && rem_one_left && lastc)) st_out_r <= more_main_r ? IDLE : DRAIN;
 			DRAIN: if (!busy_v[0]) st_out_r <= FIN;
 			FIN:   if (kf == 2'd3) st_out_r <= OUT;
-			default: if (tr_ready) st_out_r <= IDLE;
+			default: if (tr_ready && ycc_out_ready) st_out_r <= IDLE;
 			endcase
 			for (i = 0; i < 12; i = i + 1) begin
 				case (st_iss_r[i*3 +: 3])
@@ -1535,7 +1535,7 @@ module atg_tu_ffilt #(
 				RUN:   if (rem_empty_ld_r[i*2] || (issue_v[7] && rol_ld_r[i*2] && lastc_c)) st_ld_r[i*3 +: 3] <= more_ld_r ? IDLE : DRAIN;
 				DRAIN: if (!busy_v[3]) st_ld_r[i*3 +: 3] <= FIN;
 				FIN:   if ((i < 2 ? kf : kf_fin_c) == 2'd3) st_ld_r[i*3 +: 3] <= OUT;
-				default: if (tr_ready) st_ld_r[i*3 +: 3] <= IDLE;
+				default: if (tr_ready && ycc_out_ready) st_ld_r[i*3 +: 3] <= IDLE;
 				endcase
 			end
 			for (i = 0; i < 8; i = i + 1) begin
