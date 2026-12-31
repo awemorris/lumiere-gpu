@@ -451,12 +451,13 @@ The rules that make the two forms interchangeable:
 
 | Beats | Contents |
 | --- | --- |
-| 0 to 2 | the triangle after the setup: edges, bounding box, depth, and the planes |
-| 3 | primitive number, layer, viewport |
-| 4, 5 | the positions of the three vertices |
-| 6 and on | the varyings of the three vertices, two words of each per beat; only those that the pipeline uses |
+| 0 to 3 | a header (end mark, vertex data or not, number of varying words), viewport, layer, primitive number, and the triangle after the setup: edges, bounding box, depth, and the planes |
+| 3, 4 | the positions of the three vertices |
+| 4 and on | the varyings, word by word: word 0 of the three vertices, then word 1 of the three, and so on; only the words that the pipeline uses |
 
-With 16 varying words that is at most 14 beats, and with 64 at most 38. A triangle that reads no vertex data needs 4.
+The fields follow each other without gaps, so a beat can hold the end of one and the start of the next. With 16 varying words that is at most 11 beats, and with 64 at most 29. A triangle that reads no vertex data needs 4, and an end mark 1.
+
+A stop of the ring puts a message of its own between those that pass: it starts one only when nothing is passing, and what arrives meanwhile waits in a buffer of at least one whole message. The ring therefore never has to stop, also when every GPC starts to send in the same cycle.
 
 **Number of slots** (*provisional*: *N* = 8, *M* = 4; both are parameters). A source can send to one destination without a pause when
 
