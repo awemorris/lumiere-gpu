@@ -104,15 +104,33 @@ module atg_tu_cube_edge #(
 		endcase
 	end
 
-	wire [15:0] a_s0   = oi_s0 ? v_in[15:0] : u_in[15:0];
-	wire [15:0] n1a_s0 = oi_s0 ? n1v        : n1u;
-	wire [15:0] ci_s0  = oi_lo_s0 ? 16'd0 : n1;
-	wire [15:0] cj_s0  = oj_lo_s0 ? 16'd0 : n1;
-	wire [15:0] ri_s0  = (xi_s0 == 2'd0) ? 16'd0 : (xi_s0 == 2'd1) ? n1 : (xi_s0 == 2'd2) ? a_s0 : n1a_s0;
-	wire [15:0] rj_s0  = (xj_s0 == 2'd0) ? 16'd0 : (xj_s0 == 2'd1) ? n1 : (xj_s0 == 2'd2) ? a_s0 : n1a_s0;
-	wire [2:0]  comb_face = (oi_s0 && oj_s0) ? face_in : (!oi_s0 && !oj_s0) ? face_in : g_s0;
-	wire [15:0] comb_u    = (oi_s0 && oj_s0) ? ci_s0   : (!oi_s0 && !oj_s0) ? u_in[15:0] : ri_s0;
-	wire [15:0] comb_v    = (oi_s0 && oj_s0) ? cj_s0   : (!oi_s0 && !oj_s0) ? v_in[15:0] : rj_s0;
+	wire both_oob_s0 = oi_s0 && oj_s0;
+	wire in_bnd_s0   = !oi_s0 && !oj_s0;
+	wire one_oob_s0  = oi_s0 ^ oj_s0;
+
+	wire sel_u_n1  = (both_oob_s0 && !oi_lo_s0) || (one_oob_s0 && (xi_s0 == 2'd1));
+	wire sel_u_u   = in_bnd_s0 || (one_oob_s0 && (xi_s0 == 2'd2) && !oi_s0);
+	wire sel_u_v   = (one_oob_s0 && (xi_s0 == 2'd2) && oi_s0);
+	wire sel_u_n1u = (one_oob_s0 && (xi_s0 == 2'd3) && !oi_s0);
+	wire sel_u_n1v = (one_oob_s0 && (xi_s0 == 2'd3) && oi_s0);
+
+	wire sel_v_n1  = (both_oob_s0 && !oj_lo_s0) || (one_oob_s0 && (xj_s0 == 2'd1));
+	wire sel_v_u   = (one_oob_s0 && (xj_s0 == 2'd2) && !oi_s0);
+	wire sel_v_v   = in_bnd_s0 || (one_oob_s0 && (xj_s0 == 2'd2) && oi_s0);
+	wire sel_v_n1u = (one_oob_s0 && (xj_s0 == 2'd3) && !oi_s0);
+	wire sel_v_n1v = (one_oob_s0 && (xj_s0 == 2'd3) && oi_s0);
+
+	wire [2:0]  comb_face = one_oob_s0 ? g_s0 : face_in;
+	wire [15:0] comb_u = (sel_u_n1  ? n1         : 16'd0) |
+	                     (sel_u_u   ? u_in[15:0] : 16'd0) |
+	                     (sel_u_v   ? v_in[15:0] : 16'd0) |
+	                     (sel_u_n1u ? n1u        : 16'd0) |
+	                     (sel_u_n1v ? n1v        : 16'd0);
+	wire [15:0] comb_v = (sel_v_n1  ? n1         : 16'd0) |
+	                     (sel_v_u   ? u_in[15:0] : 16'd0) |
+	                     (sel_v_v   ? v_in[15:0] : 16'd0) |
+	                     (sel_v_n1u ? n1u        : 16'd0) |
+	                     (sel_v_n1v ? n1v        : 16'd0);
 
 	reg [2:0]  r_face_out;
 	reg [15:0] r_u_out, r_v_out;
