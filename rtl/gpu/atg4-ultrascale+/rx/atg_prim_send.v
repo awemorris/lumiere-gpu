@@ -8,7 +8,8 @@
 /*
  * atg_prim_send: Type C primitive sender (spec/atg4.md §8.5, §8.6, §8.7).
  *
- * - Reads clip positions and varyings from PT for non-raw triangles.
+ * - Reads clip positions and varyings from PT for non-raw triangles
+ *   (supports VARY_WORDS <= 16 words/vertex).
  * - Frees PT entries (keep[26:24]) as soon as the message is written into the
  *   M-entry TX buffer (or immediately when drop_prim discards an empty bbox).
  * - Holds M=4 messages with per-destination masks and sends to destinations
@@ -80,7 +81,7 @@ module atg_prim_send #(
 		if (!rst_n)
 			s_vary_cnt <= 5'd0;
 		else if (st_we && (st_idx == GHCI_S_VARYING_COUNT))
-			s_vary_cnt <= (st_wdata[5:0] > 6'd16) ? 5'd16 : st_wdata[4:0];
+			s_vary_cnt <= (st_wdata > 32'd16) ? 5'd16 : st_wdata[4:0];
 	end
 
 	/* Tile bounding box from sp_tri[351:288] = {by1, bx1, by0, bx0} (exclusive max) */
@@ -107,7 +108,7 @@ module atg_prim_send #(
 	);
 
 	wire drop_prim = bbox_empty || (tile_dst_mask == {NGPC{1'b0}});
-	wire in_raw    = sp_tri[765];
+	wire in_raw    = sp_tri[764];
 
 	/* M-entry TX buffer */
 	reg [MSG_W-1:0] buf_msg  [0:M_BUF-1];
@@ -136,9 +137,9 @@ module atg_prim_send #(
 	reg [1:0]  rd_v;
 	reg [3:0]  rd_w;
 	reg [2:0]  r_rv_q;
-	reg        r_rv_pos1, r_rv_pos2, r_rv_pos3;
-	reg [1:0]  r_rv_v1, r_rv_v2, r_rv_v3;
-	reg [3:0]  r_rv_w1, r_rv_w2, r_rv_w3;
+	reg        r_pt_pos, r_rv_pos1, r_rv_pos2, r_rv_pos3;
+	reg [1:0]  r_pt_v, r_rv_v1, r_rv_v2, r_rv_v3;
+	reg [3:0]  r_pt_w, r_rv_w1, r_rv_w2, r_rv_w3;
 
 	reg [767:0] cur_tri;
 	reg [31:0]  cur_prim_id, cur_layer, cur_vp_idx;
@@ -151,9 +152,9 @@ module atg_prim_send #(
 	reg [2:0]  pt_free_pend;
 	reg [23:0] pt_free_ents;
 
-	wire [3:0] rd_w_p4;
+	wire [4:0] rd_w_p4;
 	wire rdw_co;
-	am_add #(.W(4)) u_rdw_p4 (.a(rd_w), .b(4'd4), .ci(1'b0), .s(rd_w_p4), .co(rdw_co));
+	am_add #(.W(5)) u_rdw_p4 (.a({1'b0, rd_w}), .b(5'd4), .ci(1'b0), .s(rd_w_p4), .co(rdw_co));
 	wire [1:0] rd_v1 = {rd_v[1] ^ rd_v[0], ~rd_v[0]};
 
 	/* Pick oldest buffer entry with any credit-ready destination */
@@ -252,9 +253,9 @@ module atg_prim_send #(
 			rd_v <= 2'd0;
 			rd_w <= 4'd0;
 			r_rv_q <= 3'd0;
-			r_rv_pos1 <= 1'b0; r_rv_pos2 <= 1'b0; r_rv_pos3 <= 1'b0;
-			r_rv_v1 <= 2'd0; r_rv_v2 <= 2'd0; r_rv_v3 <= 2'd0;
-			r_rv_w1 <= 4'd0; r_rv_w2 <= 4'd0; r_rv_w3 <= 4'd0;
+			r_pt_pos <= 1'b0; r_rv_pos1 <= 1'b0; r_rv_pos2 <= 1'b0; r_rv_pos3 <= 1'b0;
+			r_pt_v   <= 2'd0; r_rv_v1   <= 2'd0; r_rv_v2   <= 2'd0; r_rv_v3   <= 2'd0;
+			r_pt_w   <= 4'd0; r_rv_w1   <= 4'd0; r_rv_w2   <= 4'd0; r_rv_w3   <= 4'd0;
 			pt_rd <= 1'b0;
 			pt_idx <= 8'd0;
 			pt_word <= 7'd0;
@@ -292,9 +293,9 @@ module atg_prim_send #(
 			pt_rd <= 1'b0;
 			pt_free <= 1'b0;
 			r_rv_q <= {r_rv_q[1:0], pt_rd};
-			r_rv_pos1 <= rd_pos; r_rv_pos2 <= r_rv_pos1; r_rv_pos3 <= r_rv_pos2;
-			r_rv_v1   <= rd_v;   r_rv_v2   <= r_rv_v1;   r_rv_v3   <= r_rv_v2;
-			r_rv_w1   <= rd_w;   r_rv_w2   <= r_rv_w1;   r_rv_w3   <= r_rv_w2;
+			r_rv_pos1 <= r_pt_pos; r_rv_pos2 <= r_rv_pos1; r_rv_pos3 <= r_rv_pos2;
+			r_rv_v1   <= r_pt_v;   r_rv_v2   <= r_rv_v1;   r_rv_v3   <= r_rv_v2;
+			r_rv_w1   <= r_pt_w;   r_rv_w2   <= r_rv_w1;   r_rv_w3   <= r_rv_w2;
 
 			/* PT free serializer (1 entry/cycle) */
 			if (pt_free_pend[0]) begin
@@ -348,10 +349,13 @@ module atg_prim_send #(
 
 			/* PT reader for non-raw triangle */
 			if (reading_pt && !rd_done) begin
-				pt_rd   <= 1'b1;
-				pt_idx  <= cur_tri[736 + 8 * rd_v +: 8];
-				pt_word <= rd_pos ? 7'd0 : {3'd0, rd_w_p4};
-				if (rd_pos || ({1'b0, rd_w_p4} >= cur_vc)) begin
+				pt_rd    <= 1'b1;
+				pt_idx   <= cur_tri[736 + 8 * rd_v +: 8];
+				pt_word  <= rd_pos ? 7'd0 : {2'd0, rd_w_p4};
+				r_pt_pos <= rd_pos;
+				r_pt_v   <= rd_v;
+				r_pt_w   <= rd_w;
+				if (rd_pos || (rd_w_p4 >= cur_vc)) begin
 					rd_w <= 4'd0;
 					if (rd_v == 2'd2) begin
 						rd_v <= 2'd0;
@@ -366,7 +370,7 @@ module atg_prim_send #(
 						rd_v <= rd_v1;
 					end
 				end else begin
-					rd_w <= rd_w_p4;
+					rd_w <= rd_w_p4[3:0];
 				end
 			end
 

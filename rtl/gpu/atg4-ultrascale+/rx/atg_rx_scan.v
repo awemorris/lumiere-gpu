@@ -3060,6 +3060,7 @@ module atg_rx_scan #(
 	always @(posedge clk or posedge rst_n_inv) begin
 		if (rst_n_inv) begin
 			pt_free <= 1'b0;
+			slot_done <= 1'b0;
 			coarse_tri_valid <= 1'b0;
 			coarse_tile_ready <= 1'b0;
 			fend <= 1'b0;

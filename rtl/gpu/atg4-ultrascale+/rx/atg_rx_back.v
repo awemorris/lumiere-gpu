@@ -65,7 +65,11 @@ module atg_rx_back #(
 	output wire [SLOT_W-1:0] slot_id,
 	output wire [1:0] slot_vtx,
 	output wire [6:0] slot_word,
+`ifdef CFG_HAS_STG
+	input wire [BEAT_W-1:0] slot_rdata_w,
+`else
 	input wire [127:0] slot_rdata_w,
+`endif
 	output wire slot_free,
 	output wire [SLOT_W-1:0] slot_free_id,
 	/* Mesh Stream (from atg_su_exp_mesh) */
@@ -316,11 +320,6 @@ module atg_rx_back #(
 		.sq_req(s_sq_req), .sq_seq(sq_seq), .busy(scan_busy)
 	);
 
-`ifdef CFG_HAS_STG
-	/* verilator lint_off WIDTHEXPAND */
-	wire [BEAT_W-1:0] slot_rdata_ext = slot_rdata_w;
-	/* verilator lint_on WIDTHEXPAND */
-`endif
 	atg_rx_frag #(
 		.ENABLE_MSAA(ENABLE_MSAA),
 `ifdef CFG_HAS_STG
@@ -337,7 +336,7 @@ module atg_rx_back #(
 		.fq_end(fq_end), .busy(frag_busy),
 		.pt_rd(f_pt_rd_w), .pt_idx(f_pt_idx_w), .pt_vtx(f_pt_vtx_w), .pt_word(f_pt_word_w), .pt_rdata(pt_rdata),
 `ifdef CFG_HAS_STG
-		.pt_rdata_w((HAS_SETUP == 0) ? slot_rdata_ext : pt_rdata_w),
+		.pt_rdata_w((HAS_SETUP == 0) ? slot_rdata_w : pt_rdata_w),
 `endif
 		.pt_busy(pt_busy),
 		.c_pt_busy(front_pt_active),

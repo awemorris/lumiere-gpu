@@ -72,13 +72,13 @@ module atg_primring_node #(
 	wire tx_for_me = tx_valid && tx_dst_mask[GPC_ID];
 	wire tx_fwd = tx_valid && (|tx_rem_mask);
 
-	/* Forward ring priority over local injection (prevents ring deadlock) */
-	assign tx_ready = !rin_fwd;
+	/* Forward ring priority over local injection (prevents ring deadlock and self-drop) */
+	assign tx_ready = !rin_fwd && !(rin_for_me && tx_dst_mask[GPC_ID]);
 
 	/* Return channel: ring return has priority over local return */
 	wire rret_for_me = rret_in_valid && (rret_in_dst == GPC_ID);
 	wire rret_fwd = rret_in_valid && !rret_for_me;
-	assign lret_ready = !rret_fwd;
+	assign lret_ready = !rret_fwd && !(rret_for_me && (lret_dst == GPC_ID));
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin

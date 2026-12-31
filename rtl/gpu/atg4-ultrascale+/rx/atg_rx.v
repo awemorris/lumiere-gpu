@@ -204,7 +204,11 @@ module atg_rx #(
 		.cl_last(cl_last),
 		.in_sp_valid(1'b0), .in_sp_ready(), .in_sp_tri(768'd0), .in_sp_prim_id(32'd0),
 		.in_sp_layer(32'd0), .in_sp_vp_idx(32'd0), .in_sp_last(1'b0), .in_sp_slot_id(5'd0),
+`ifdef CFG_HAS_STG
+		.slot_rd(), .slot_id(), .slot_vtx(), .slot_word(), .slot_rdata_w({BEAT_W{1'b0}}),
+`else
 		.slot_rd(), .slot_id(), .slot_vtx(), .slot_word(), .slot_rdata_w(128'd0),
+`endif
 		.slot_free(), .slot_free_id(),
 		.mesh_valid(mesh_valid), .mesh_ready(mesh_ready), .mesh_tri(mesh_tri),
 		.mesh_last(mesh_last), .mesh_id(mesh_id),
