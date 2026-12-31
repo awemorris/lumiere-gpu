@@ -125,7 +125,7 @@ module atg_blt_2d #(
 	reg m_rev;
 	reg [2:0] psl;		/* log2 of the pixel's bytes */
 	reg [3:0] m_keep;
-	reg m_burst;
+	(* max_fanout = 8 *) reg m_burst;
 `else
 	reg m_copy;		/* reads a source: COPY, TILE, UNTILE */
 	reg m_copy_a, m_copy_b;
