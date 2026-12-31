@@ -257,11 +257,7 @@ module atg_blt_rsv_px #(
 	reg rem3_rb, rem3_rc, rem3_rd, rem3_rg, rem3_rh, rem3_rx;
 	reg rem_has_high;
 	reg lpm1_ge7_r, lpm1_eq3_r;
-	reg [15:0] ng_init_k_r;
-`ifdef SYNTH_KINTEX_ULTRASCALE
-	(* max_fanout = 8 *)
-`endif
-	reg [15:0] ng_k_r;
+	reg [15:0] ng_init_k_r, ng_k_r;
 	reg [2:0] r_n;
 	reg r_last_group;
 	reg [2:0] n_geom_init_r, n_geom_init_rb, n_geom_init_rc;
