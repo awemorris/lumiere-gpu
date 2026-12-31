@@ -1088,6 +1088,7 @@ module atg_top #(
 	wire [8:0] ust_idx = st_idx[8:0];
 	wire [31:0] st_wdata;
 	wire blt_kick;
+	wire blt_kick_ack_u, tu_st_ack_u, su_kick_ack_u;
 	wire blt_busy;
 	wire blt_busy_cp, vf_busy_cp, rx_busy_cp, tu_busy_cp, rop_busy_cp, su_busy_cp;
 	wire blt_done;
@@ -1230,6 +1231,8 @@ module atg_top #(
 			.out_rst_n(blt_rst_n_u)
 		);
 
+		assign blt_kick_ack_u = blt_kick_u;
+
 		atg_blt #(
 			.ADDR_W(UNIT_ADDR_W),
 			.LINE_BYTES(LINE_BYTES),
@@ -1273,6 +1276,7 @@ module atg_top #(
 			else
 				r_blt_err <= blt_kick;
 		end
+		assign blt_kick_ack_u = r_blt_err;
 		assign blt_busy = 1'b0;
 		assign blt_done = 1'b0;
 		assign blt_error = r_blt_err;
@@ -2142,40 +2146,79 @@ module atg_top #(
 	wire vf_busy, rx_busy, tu_busy, rop_busy, su_busy, tu_dt_fault;
 	wire [63:0] tu_dt_fault_addr;
 	reg blt_busy_r, vf_busy_r, rx_busy_r, rop_busy_r, su_busy_r;
-	reg [1:0] blt_kick_hold, vf_kick_hold, rx_kick_hold, tu_st_hold, su_kick_hold;
+	reg blt_kick_pend, vf_kick_pend, rx_kick_pend, tu_st_pend, su_kick_pend, desc_bind_pend;
+	reg blt_kick_ack_r, vf_kick_ack_r, rx_kick_ack_r, tu_st_ack_r, su_kick_ack_r, desc_bind_ack_r;
 	wire tu_st_hit_cp = st_we && ((st_idx[9:8] == 2'b10) ||
 		(!st_idx[9] && (st_idx[8] ? (!st_idx[7] || (st_idx[6:4] == 3'd0)) : (st_idx[7] && (|st_idx[6:4])))));
 	always @(posedge clk or negedge core_rst_n) begin
 		if (!core_rst_n) begin
-			blt_busy_r    <= 1'b0;
-			vf_busy_r     <= 1'b0;
-			rx_busy_r     <= 1'b0;
-			rop_busy_r    <= 1'b0;
-			su_busy_r     <= 1'b0;
-			blt_kick_hold <= 2'd0;
-			vf_kick_hold  <= 2'd0;
-			rx_kick_hold  <= 2'd0;
-			tu_st_hold    <= 2'd0;
-			su_kick_hold  <= 2'd0;
+			blt_busy_r      <= 1'b0;
+			vf_busy_r       <= 1'b0;
+			rx_busy_r       <= 1'b0;
+			rop_busy_r      <= 1'b0;
+			su_busy_r       <= 1'b0;
+			blt_kick_pend   <= 1'b0;
+			vf_kick_pend    <= 1'b0;
+			rx_kick_pend    <= 1'b0;
+			tu_st_pend      <= 1'b0;
+			su_kick_pend    <= 1'b0;
+			desc_bind_pend  <= 1'b0;
+			blt_kick_ack_r  <= 1'b0;
+			vf_kick_ack_r   <= 1'b0;
+			rx_kick_ack_r   <= 1'b0;
+			tu_st_ack_r     <= 1'b0;
+			su_kick_ack_r   <= 1'b0;
+			desc_bind_ack_r <= 1'b0;
+		end else if (sess_abort) begin
+			blt_busy_r      <= blt_busy;
+			vf_busy_r       <= vf_busy;
+			rx_busy_r       <= rx_busy;
+			rop_busy_r      <= rop_busy;
+			su_busy_r       <= su_busy;
+			blt_kick_pend   <= 1'b0;
+			vf_kick_pend    <= 1'b0;
+			rx_kick_pend    <= 1'b0;
+			tu_st_pend      <= 1'b0;
+			su_kick_pend    <= 1'b0;
+			desc_bind_pend  <= 1'b0;
+			blt_kick_ack_r  <= 1'b0;
+			vf_kick_ack_r   <= 1'b0;
+			rx_kick_ack_r   <= 1'b0;
+			tu_st_ack_r     <= 1'b0;
+			su_kick_ack_r   <= 1'b0;
+			desc_bind_ack_r <= 1'b0;
 		end else begin
-			blt_busy_r    <= blt_busy;
-			vf_busy_r     <= vf_busy;
-			rx_busy_r     <= rx_busy;
-			rop_busy_r    <= rop_busy;
-			su_busy_r     <= su_busy;
-			blt_kick_hold <= {blt_kick_hold[0], blt_kick};
-			vf_kick_hold  <= {vf_kick_hold[0],  draw_kick};
-			rx_kick_hold  <= {rx_kick_hold[0],  raw_kick};
-			tu_st_hold    <= {tu_st_hold[0],    tu_st_hit_cp};
-			su_kick_hold  <= {su_kick_hold[0],  cs_kick || lc_kick};
+			blt_busy_r      <= blt_busy;
+			vf_busy_r       <= vf_busy;
+			rx_busy_r       <= rx_busy;
+			rop_busy_r      <= rop_busy;
+			su_busy_r       <= su_busy;
+			blt_kick_ack_r  <= blt_kick_ack_u;
+			vf_kick_ack_r   <= draw_kick;
+			rx_kick_ack_r   <= raw_kick;
+			tu_st_ack_r     <= tu_st_ack_u;
+			su_kick_ack_r   <= su_kick_ack_u;
+			desc_bind_ack_r <= cp_desc_bind_valid;
+			if (blt_kick)                 blt_kick_pend  <= 1'b1;
+			else if (blt_kick_ack_r)      blt_kick_pend  <= 1'b0;
+			if (draw_kick)                vf_kick_pend   <= 1'b1;
+			else if (vf_kick_ack_r)       vf_kick_pend   <= 1'b0;
+			if (raw_kick)                 rx_kick_pend   <= 1'b1;
+			else if (rx_kick_ack_r)       rx_kick_pend   <= 1'b0;
+			if (tu_st_hit_cp)             tu_st_pend     <= 1'b1;
+			else if (tu_st_ack_r)         tu_st_pend     <= 1'b0;
+			if (cs_kick || lc_kick)       su_kick_pend   <= 1'b1;
+			else if (su_kick_ack_r)       su_kick_pend   <= 1'b0;
+			if (cp_desc_bind_valid)       desc_bind_pend <= 1'b1;
+			else if (desc_bind_ack_r)     desc_bind_pend <= 1'b0;
 		end
 	end
-	assign blt_busy_cp = blt_busy_r || (|blt_kick_hold);
-	assign vf_busy_cp  = vf_busy_r  || (|vf_kick_hold);
-	assign rx_busy_cp  = rx_busy_r  || (|rx_kick_hold);
-	assign tu_busy_cp  = tu_busy    || (|tu_st_hold);
+	assign blt_busy_cp = blt_busy_r || blt_kick_pend;
+	assign vf_busy_cp  = vf_busy_r  || vf_kick_pend;
+	assign rx_busy_cp  = rx_busy_r  || rx_kick_pend;
+	assign tu_busy_cp  = tu_busy    || tu_st_pend || desc_bind_pend;
 	assign rop_busy_cp = rop_busy_r;
-	assign su_busy_cp  = su_busy_r  || (|su_kick_hold);
+	assign su_busy_cp  = su_busy_r  || su_kick_pend || desc_bind_pend;
 	wire su_fault;
 	wire [7:0] su_fault_kind;
 	wire [63:0] su_fault_addr;
@@ -2675,6 +2718,9 @@ module atg_top #(
 			.out_rst_n(tu_rst_n_u)
 		);
 
+		assign tu_st_ack_u = tu_st_we_u && ((tu_st_idx_u[9:8] == 2'b10) ||
+			(!tu_st_idx_u[9] && (tu_st_idx_u[8] ? (!tu_st_idx_u[7] || (tu_st_idx_u[6:4] == 3'd0)) : (tu_st_idx_u[7] && (|tu_st_idx_u[6:4])))));
+
 		atg_tu #(
 			.ADDR_W(UNIT_ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
 			.ENABLE_BILINEAR(TU_BILINEAR != 0),
@@ -2725,6 +2771,7 @@ module atg_top #(
 			.dt_fault(tu_dt_fault), .dt_fault_addr(tu_dt_fault_addr)
 		);
 	end else if (!USE_STC) begin : g_no_tu
+		assign tu_st_ack_u = tu_st_hit_cp;
 		assign tu_dt_fault = 1'b0;
 		assign tu_dt_fault_addr = 64'd0;
 		assign tu_busy = 1'b0;
@@ -2735,6 +2782,8 @@ module atg_top #(
 		assign tu_tr_last = 1'b0;
 		wire unused_tu = &{1'b0, tx_valid, tx_op, tx_slot, tx_samp_slot, tx_vs, tx_cs, tx_mask, tx_coord, tx_off, tx_tag, tx_last,
 			tu_tr_ready, tu_desc_inval};
+	end else begin : g_tu_stc
+		assign tu_st_ack_u = tu_st_hit_cp;
 	end
 
 	wire dc_urgent, dc_panic;
@@ -2944,6 +2993,7 @@ module atg_top #(
 		wire [GPC_NGPC-1:0] g_ctrl_valid;
 		wire [GPC_NGPC*GPC_CTRL_W-1:0] g_ctrl_msg;
 		wire [GPC_NGPC*8-1:0] g_ctrl_seq;
+		assign su_kick_ack_u = cs_kick || lc_kick;
 		wire [GPC_NGPC-1:0] g_sts_valid, g_sts_vf_busy, g_sts_rx_busy, g_sts_rop_busy, g_sts_su_busy, g_sts_scrub_busy;
 		wire [GPC_NGPC*8-1:0] g_sts_chunk_rx, g_sts_chunk_done;
 		wire [GPC_NGPC*8-1:0] g_sts_seq;
@@ -3126,6 +3176,7 @@ module atg_top #(
 			assign u_req_atom[GR] = 1'b0;
 		end
 `else
+		assign su_kick_ack_u = cs_kick || lc_kick;
 		wire stg_abort_empty_u;
 		atg_stg #(
 			.NSTC(STG_NSTC),
@@ -3450,6 +3501,9 @@ module atg_top #(
 			.out_ctrl({su_sess_abort_u, su_cs_kick_u, su_cs_mesh_u, su_lc_kick_u, su_inv_u, su_scrub_u}),
 			.out_rst_n(su_rst_n_u)
 		);
+		if (k == 0) begin : g_su_kack
+			assign su_kick_ack_u = su_cs_kick_u || su_lc_kick_u;
+		end
 
 		atg_su #(
 `ifdef CFG_HAS_STG
