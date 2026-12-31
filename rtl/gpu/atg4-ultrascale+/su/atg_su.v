@@ -548,6 +548,7 @@ module atg_su #(
 	input wire wg_valid,
 	input wire wg_mesh,
 	input wire [47:0] wg_id,
+	input wire [NWARPS-1:0] wg_slot_mask,
 	output wire wg_done
 `endif
 );
@@ -1193,7 +1194,7 @@ module atg_su #(
 		.fl_init_valid(fl_init_valid), .fl_init_warp(fl_init_warp), .fl_init_mask(fl_init_mask),
 		.pt_ok(pt_ok), .xr_valid(r_xr_valid), .xr_warp(r_xr_warp),
 `ifdef CFG_HAS_STG
-		.wg_valid(wg_valid), .wg_mesh(wg_mesh), .wg_id(wg_id), .wg_done(wg_done),
+		.wg_valid(wg_valid), .wg_mesh(wg_mesh), .wg_id(wg_id), .wg_slot_mask(wg_slot_mask), .wg_done(wg_done),
 `endif
 		.busy(sched_busy)
 	);

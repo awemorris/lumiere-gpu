@@ -244,6 +244,7 @@ module atg_stc #(
 	input wire wg_valid,
 	input wire wg_mesh,
 	input wire [47:0] wg_id,
+	input wire [NWARPS-1:0] wg_slot_mask,
 	output wire wg_done
 `endif
 );
@@ -387,7 +388,7 @@ module atg_stc #(
 		.busy(su_core_busy), .fault(su_fault),
 `ifdef CFG_HAS_STG
 		.warp_ret_valid(warp_ret_valid), .warp_ret_slot(warp_ret_slot),
-		.wg_valid(wg_valid), .wg_mesh(wg_mesh), .wg_id(wg_id), .wg_done(wg_done),
+		.wg_valid(wg_valid), .wg_mesh(wg_mesh), .wg_id(wg_id), .wg_slot_mask(wg_slot_mask), .wg_done(wg_done),
 `endif
 		.scrub(su_scrub_u), .scrub_busy(su_scrub_busy_u),
 		.fault_kind(su_fault_kind), .fault_addr(su_fault_addr),

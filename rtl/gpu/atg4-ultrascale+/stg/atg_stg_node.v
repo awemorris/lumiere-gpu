@@ -24,6 +24,7 @@
 
 module atg_stg_node #(
 	parameter [1:0] STC_ID = 2'd0,
+	parameter NWARPS = 4,
 	parameter WARP_W = 2,
 	parameter GRP_W = 2,
 	parameter NPHYS = 4,
@@ -194,6 +195,7 @@ module atg_stg_node #(
 	input wire [1:0] up_l7_wg_stc,
 	input wire up_l7_wg_mesh,
 	input wire [47:0] up_l7_wg_id,
+	input wire [NWARPS-1:0] up_l7_wg_slot_mask,
 
 	output reg dn_l7_st_we,
 	output reg [9:0] dn_l7_st_idx,
@@ -216,6 +218,7 @@ module atg_stg_node #(
 	output reg [1:0] dn_l7_wg_stc,
 	output reg dn_l7_wg_mesh,
 	output reg [47:0] dn_l7_wg_id,
+	output reg [NWARPS-1:0] dn_l7_wg_slot_mask,
 
 	/* Lane 8: Status (L2 -> FPC) */
 	input wire dn_l8_ret_valid,
@@ -264,6 +267,7 @@ module atg_stg_node #(
 	output wire stc_wg_valid,
 	output wire stc_wg_mesh,
 	output wire [47:0] stc_wg_id,
+	output wire [NWARPS-1:0] stc_wg_slot_mask,
 	input wire stc_wg_done,
 
 	output wire stc_vl_req,
@@ -411,6 +415,7 @@ module atg_stg_node #(
 	assign stc_wg_valid        = up_l7_wg_valid && (up_l7_wg_stc == STC_ID);
 	assign stc_wg_mesh         = up_l7_wg_mesh;
 	assign stc_wg_id           = up_l7_wg_id;
+	assign stc_wg_slot_mask    = up_l7_wg_slot_mask;
 
 	/* Lane 3 (PT export): upstream priority, keeps local order */
 	wire l3_can_take = !up_l3_valid || up_l3_ready;
@@ -723,6 +728,7 @@ module atg_stg_node #(
 			dn_l7_wg_stc          <= up_l7_wg_stc;
 			dn_l7_wg_mesh         <= up_l7_wg_mesh;
 			dn_l7_wg_id           <= up_l7_wg_id;
+			dn_l7_wg_slot_mask    <= up_l7_wg_slot_mask;
 
 			/* Lane 8 */
 			if (stc_wg_done) begin

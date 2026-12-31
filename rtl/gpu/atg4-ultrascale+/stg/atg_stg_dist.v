@@ -75,6 +75,7 @@ module atg_stg_dist #(
 	output reg [1:0] l7_wg_stc,
 	output reg l7_wg_mesh,
 	output reg [47:0] l7_wg_id,
+	output reg [NWARPS-1:0] l7_wg_slot_mask,
 
 	/* Lane 1 out (to node 0) */
 	output reg l1_valid,
@@ -118,10 +119,13 @@ module atg_stg_dist #(
 `include "ghci_regs.vh"
 `include "atg1_regs.vh"
 	localparam CNT_W = WARP_W + 1;
+	localparam [8:0] S_ZERO_INIT_WG = 9'h1F8;
 	/* Per-STC warp slot bitmasks (1 = free) */
 	reg [NWARPS-1:0] slot_free [0:NSTC-1];
 	reg [WARP_W:0]   free_cnt  [0:NSTC-1];
 	reg [NSTC-1:0]   wg_busy;
+	reg              lds_nz_r, zero_init_wg_r, gfx_active_r;
+	reg [2:0]        wg_calc_cnt;
 
 	/* Snooped grid & workgroup size for STG workgroup distribution (§8.5, §8.10) */
 	reg [7:0]  wg_x, wg_y, wg_z;
@@ -139,10 +143,10 @@ module atg_stg_dist #(
 	wire       wg_rz = |wg_lanes_r[4:0];
 	wire       wg_hz = |wg_lanes_r[23:9];
 	wire [3:0] wg_qp1 = {wg_ql[3] ^ (&wg_ql[2:0]), wg_ql[2] ^ (&wg_ql[1:0]), wg_ql[1] ^ wg_ql[0], ~wg_ql[0]};
-	wire [3:0] wg_nc  = wg_rz ? wg_qp1 : wg_ql;
-	wire       wg_ovf = wg_hz || (wg_rz && (&wg_ql)) || ({28'd0, wg_nc} > NWARPS);
-	wire [3:0] wg_nw_nxt = wg_ovf ? NWARPS[3:0] : (wg_nc == 4'd0 ? 4'd1 : wg_nc);
-	reg [3:0]  wg_nw;
+	wire [4:0] wg_nc  = wg_rz ? (wg_ql == 4'hF ? 5'd16 : {1'b0, wg_qp1}) : {1'b0, wg_ql};
+	wire       wg_ovf = wg_hz || ({27'd0, wg_nc} > NWARPS);
+	wire [4:0] wg_nw_nxt = wg_ovf ? NWARPS[4:0] : (wg_nc == 5'd0 ? 5'd1 : wg_nc);
+	reg  [4:0] wg_nw;
 
 	reg        cs_act, cs_is_mesh_r;
 	reg [15:0] gx, gy, gz;
@@ -151,9 +155,10 @@ module atg_stg_dist #(
 	am_add #(.W(16)) u_gx_p1 (.a(gx), .b(16'd0), .ci(1'b1), .s(gx_p1), .co(g_co_unused[0]));
 	am_add #(.W(16)) u_gy_p1 (.a(gy), .b(16'd0), .ci(1'b1), .s(gy_p1), .co(g_co_unused[1]));
 	am_add #(.W(16)) u_gz_p1 (.a(gz), .b(16'd0), .ci(1'b1), .s(gz_p1), .co(g_co_unused[2]));
-	wire gx_last = (gx_p1 == grid_x) || (grid_x == 16'd0);
-	wire gy_last = (gy_p1 == grid_y) || (grid_y == 16'd0);
-	wire gz_last = (gz_p1 == grid_z) || (grid_z == 16'd0);
+	wire grid_zero = (grid_x == 16'd0) || (grid_y == 16'd0) || (grid_z == 16'd0);
+	wire gx_last = (gx_p1 == grid_x);
+	wire gy_last = (gy_p1 == grid_y);
+	wire gz_last = (gz_p1 == grid_z);
 	wire wg_grid_last = gx_last && gy_last && gz_last;
 
 	reg [1:0] v_cur_stc, f_cur_stc;
@@ -184,8 +189,8 @@ module atg_stg_dist #(
 		assign stc_first_slot_flat[gs*WARP_W +: WARP_W] = first_slot_gs;
 
 		reg [WARP_W:0] delta_vf, delta_w;
-		wire [WARP_W:0] wg_nw_cnt = {1'b0, wg_nw[WARP_W-1:0]};
-		wire [WARP_W:0] wg_nw_neg;
+		wire [CNT_W-1:0] wg_nw_cnt = wg_nw[CNT_W-1:0];
+		wire [CNT_W-1:0] wg_nw_neg;
 		wire wg_neg_co;
 		am_sub #(.W(CNT_W)) u_wg_neg (.a({CNT_W{1'b0}}), .b(wg_nw_cnt), .bi(1'b0), .d(wg_nw_neg), .bo(wg_neg_co));
 		always @(*) begin
@@ -206,20 +211,40 @@ module atg_stg_dist #(
 			.a(free_cnt[gs]), .b(delta_w), .ci(1'b0),
 			.s(free_cnt_nxt[gs]), .co(free_cnt_co[gs])
 		);
+		wire [CNT_W:0] wg_req_cnt;
+		wire wg_req_co;
+		am_add #(.W(CNT_W+1)) u_wg_req (
+			.a({1'b0, wg_nw_cnt}),
+			.b((gs == 0 && gfx_active_r) ? {1'b0, V_MIN} : {(CNT_W+1){1'b0}}),
+			.ci(1'b0), .s(wg_req_cnt), .co(wg_req_co)
+		);
+		wire wg_lds_ok = !(lds_nz_r || zero_init_wg_r) || (&slot_free[gs]);
 		assign v_stc_ok[gs]  = (free_cnt[gs] > V_MIN);
 		assign f_stc_ok[gs]  = (free_cnt[gs] != {CNT_W{1'b0}});
-		assign wg_stc_ok[gs] = !wg_busy[gs] && ({1'b0, free_cnt[gs]} >= {2'b00, wg_nw});
+		assign wg_stc_ok[gs] = !wg_busy[gs] && wg_lds_ok && ({1'b0, free_cnt[gs]} >= wg_req_cnt);
 	end
 	endgenerate
 
 	assign vl_avail = |v_stc_ok;
 	assign fl_avail = |f_stc_ok;
 	wire wg_avail = |wg_stc_ok;
-	wire wg_fire  = cs_act && wg_avail;
+	wire wg_fire  = cs_act && (wg_calc_cnt == 3'd0) && wg_avail;
+
+	function [4:0] dec5;
+		input [4:0] x;
+		case (x)
+		5'd16: dec5 = 5'd15; 5'd15: dec5 = 5'd14; 5'd14: dec5 = 5'd13; 5'd13: dec5 = 5'd12;
+		5'd12: dec5 = 5'd11; 5'd11: dec5 = 5'd10; 5'd10: dec5 = 5'd9;  5'd9:  dec5 = 5'd8;
+		5'd8:  dec5 = 5'd7;  5'd7:  dec5 = 5'd6;  5'd6:  dec5 = 5'd5;  5'd5:  dec5 = 5'd4;
+		5'd4:  dec5 = 5'd3;  5'd3:  dec5 = 5'd2;  5'd2:  dec5 = 5'd1;  default: dec5 = 5'd0;
+		endcase
+	endfunction
 
 	reg [1:0] v_pick_stc, f_pick_stc, wg_pick_stc;
 	reg [WARP_W-1:0] v_pick_slot, f_pick_slot;
-	integer si;
+	reg [NWARPS-1:0] wg_pick_slot_mask;
+	integer si, sbi;
+	reg [4:0] sb_rem;
 	always @(*) begin
 		v_pick_stc  = 2'd0;
 		v_pick_slot = {WARP_W{1'b0}};
@@ -241,6 +266,14 @@ module atg_stg_dist #(
 		for (si = NSTC - 1; si >= 0; si = si - 1) begin
 			if (wg_stc_ok[si])
 				wg_pick_stc = si[1:0];
+		end
+		wg_pick_slot_mask = {NWARPS{1'b0}};
+		sb_rem = wg_nw;
+		for (sbi = 0; sbi < NWARPS; sbi = sbi + 1) begin
+			if (slot_free[wg_pick_stc][sbi] && (sb_rem != 5'd0)) begin
+				wg_pick_slot_mask[sbi] = 1'b1;
+				sb_rem = dec5(sb_rem);
+			end
 		end
 	end
 
@@ -293,6 +326,10 @@ module atg_stg_dist #(
 			l2_info    <= 96'd0;
 			kick_hold_r <= 5'd0;
 			wg_busy    <= {NSTC{1'b0}};
+			lds_nz_r   <= 1'b1;
+			zero_init_wg_r <= 1'b0;
+			gfx_active_r <= 1'b0;
+			wg_calc_cnt <= 3'd0;
 			wg_x       <= 8'd1;
 			wg_y       <= 8'd1;
 			wg_z       <= 8'd1;
@@ -300,7 +337,7 @@ module atg_stg_dist #(
 			wg_z_r2    <= 8'd1;
 			wg_z_r3    <= 8'd1;
 			wg_lanes_r <= 24'd1;
-			wg_nw      <= 4'd1;
+			wg_nw      <= 5'd1;
 			grid_x     <= 16'd1;
 			grid_y     <= 16'd1;
 			grid_z     <= 16'd1;
@@ -313,6 +350,7 @@ module atg_stg_dist #(
 			l7_wg_stc  <= 2'd0;
 			l7_wg_mesh <= 1'b0;
 			l7_wg_id   <= 48'd0;
+			l7_wg_slot_mask <= {NWARPS{1'b0}};
 		end else if (sess_abort) begin
 			for (si = 0; si < NSTC; si = si + 1) begin
 				slot_free[si] <= {NWARPS{1'b1}};
@@ -327,40 +365,59 @@ module atg_stg_dist #(
 			l2_go       <= 1'b0;
 			kick_hold_r <= 5'd0;
 			wg_busy     <= {NSTC{1'b0}};
+			gfx_active_r <= 1'b0;
 			cs_act      <= 1'b0;
 			cs_is_mesh_r <= 1'b0;
 			l7_wg_valid <= 1'b0;
+			l7_wg_slot_mask <= {NWARPS{1'b0}};
 		end else begin
 			/* Snooped STATE & WG size pipeline */
 			if (st_we && (st_idx[8:0] == GHCI_S_WG_SIZE)) begin
 				wg_x <= st_wdata[7:0];
 				wg_y <= st_wdata[15:8];
 				wg_z <= st_wdata[23:16];
+				wg_calc_cnt <= 3'd6;
+			end else if (wg_calc_cnt != 3'd0) begin
+				case (wg_calc_cnt)
+				3'd6: wg_calc_cnt <= 3'd5; 3'd5: wg_calc_cnt <= 3'd4;
+				3'd4: wg_calc_cnt <= 3'd3; 3'd3: wg_calc_cnt <= 3'd2;
+				3'd2: wg_calc_cnt <= 3'd1; default: wg_calc_cnt <= 3'd0;
+				endcase
 			end
 			if (st_we && (st_idx[8:0] == GHCI_S_GRID_X)) grid_x <= st_wdata[15:0];
 			if (st_we && (st_idx[8:0] == GHCI_S_GRID_Y)) grid_y <= st_wdata[15:0];
 			if (st_we && (st_idx[8:0] == GHCI_S_GRID_Z)) grid_z <= st_wdata[15:0];
+			if (st_we && (st_idx[8:0] == GHCI_S_LDS_BYTES)) lds_nz_r <= (st_wdata != 32'd0);
+			if (st_we && (st_idx[8:0] == S_ZERO_INIT_WG))   zero_init_wg_r <= st_wdata[0];
 			wg_z_r1 <= wg_z;
 			wg_z_r2 <= wg_z_r1;
 			wg_z_r3 <= wg_z_r2;
 			wg_lanes_r <= wg_lanes_w;
 			wg_nw <= wg_nw_nxt;
 
+			if (vl_gnt || fl_gnt)
+				gfx_active_r <= 1'b1;
+			else if (!l8_busy && !l1_valid && !l2_valid)
+				gfx_active_r <= 1'b0;
+
 			/* Workgroup distribution across free STCs */
 			l7_wg_valid <= 1'b0;
 			if (l8_wg_done_valid)
 				wg_busy[l8_wg_done_stc] <= 1'b0;
 			if (cs_kick && !cs_act) begin
-				cs_act <= 1'b1;
-				cs_is_mesh_r <= cs_mesh;
-				gx <= 16'd0;
-				gy <= 16'd0;
-				gz <= 16'd0;
+				if (!grid_zero) begin
+					cs_act <= 1'b1;
+					cs_is_mesh_r <= cs_mesh;
+					gx <= 16'd0;
+					gy <= 16'd0;
+					gz <= 16'd0;
+				end
 			end else if (wg_fire) begin
-				l7_wg_valid <= 1'b1;
-				l7_wg_stc   <= wg_pick_stc;
-				l7_wg_mesh  <= cs_is_mesh_r;
-				l7_wg_id    <= {gz, gy, gx};
+				l7_wg_valid     <= 1'b1;
+				l7_wg_stc       <= wg_pick_stc;
+				l7_wg_mesh      <= cs_is_mesh_r;
+				l7_wg_id        <= {gz, gy, gx};
+				l7_wg_slot_mask <= wg_pick_slot_mask;
 				wg_busy[wg_pick_stc] <= 1'b1;
 				if (wg_grid_last) begin
 					cs_act <= 1'b0;
@@ -397,15 +454,19 @@ module atg_stg_dist #(
 
 			/* Slot allocation & return */
 			for (si = 0; si < NSTC; si = si + 1) begin : b_slot_upd
-				reg take_v, take_f, ret_s;
-				take_v = vl_gnt && (v_pick_stc == si[1:0]);
-				take_f = fl_gnt && (f_pick_stc == si[1:0]);
-				ret_s  = l8_ret_valid && (l8_ret_stc == si[1:0]);
+				reg take_v, take_f, take_wg, ret_s;
+				take_v  = vl_gnt && (v_pick_stc == si[1:0]);
+				take_f  = fl_gnt && (f_pick_stc == si[1:0]);
+				take_wg = wg_fire && (wg_pick_stc == si[1:0]);
+				ret_s   = l8_ret_valid && (l8_ret_stc == si[1:0]);
 				if (take_v)
 					slot_free[si][v_pick_slot] <= 1'b0;
 				if (take_f)
 					slot_free[si][f_pick_slot] <= 1'b0;
-				if (ret_s)
+				if (take_wg)
+					slot_free[si] <= (slot_free[si] & ~wg_pick_slot_mask) |
+						((ret_s ? ({{(NWARPS-1){1'b0}}, 1'b1} << l8_ret_slot) : {NWARPS{1'b0}}));
+				else if (ret_s)
 					slot_free[si][l8_ret_slot] <= 1'b1;
 				free_cnt[si] <= free_cnt_nxt[si];
 			end
