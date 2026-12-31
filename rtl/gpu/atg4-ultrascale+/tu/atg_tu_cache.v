@@ -326,6 +326,9 @@ module atg_tu_cache #(
 	reg [NT-1:0] s1_bord, s2_bord, s3_bord;
 	reg [NT-1:0] s1_need, s2_need, s3_need;
 	reg [ADDR_W-LINE_SHIFT-1:0] s1_line [0:NT-1];
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* max_fanout = 8 *)
+`endif
 	reg [ADDR_W-LINE_SHIFT-1:0] s2_line [0:NT-1];
 	reg [ADDR_W-LINE_SHIFT-1:0] s3_line [0:NT-1];
 	reg [WW-1:0] s1_pw  [0:3], s2_pw  [0:3], s3_pw  [0:3];

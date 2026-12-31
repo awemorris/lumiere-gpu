@@ -871,6 +871,7 @@ module atg_tu_foot #(
 
 	wire [15:0] ti_s0 [0:3];
 	wire [15:0] tj_s0 [0:3];
+	wire [15:0] tj_m_blk4_s0 [0:3];
 	wire [15:0] tj_m_s0 [0:3];
 	wire [2:0]  tf_s0 [0:3];
 	wire [1:0]  part_s0 [0:3];
@@ -924,7 +925,8 @@ module atg_tu_foot #(
 		assign tj_s0[gt0][15:8] = texf_j[1] ? sB_fj[15:8] : cube_j[1] ? ct0_j_hi : (ft0_ti_hi[1] ? sB_wj1[15:8] : sB_wj0[15:8]);
 		wire [15:0] tj_m_blk4 = {s0_tb_tj_hi ? {2'b00, tj_s0[gt0][15:10]} : tj_s0[gt0][15:8],
 		                         s0_tb_tj_lo ? tj_s0[gt0][9:2]            : tj_s0[gt0][7:0]};
-		assign tj_m_s0[gt0] = (ENABLE_ASTC != 0 && sB_blk) ? tu_div_blk(tj_s0[gt0], sB_bh) : tj_m_blk4;
+		assign tj_m_blk4_s0[gt0] = tj_m_blk4;
+		assign tj_m_s0[gt0] = (ENABLE_ASTC != 0 && sB_blk && LAT < 5) ? tu_div_blk(tj_s0[gt0], sB_bh) : tj_m_blk4;
 		assign tf_s0[gt0]   = (texf_f || !cube_f) ? 3'd0 : ct0_f;
 		assign part_s0[gt0] = pt0;
 		assign tb_s0[gt0]   = texf_f ? sB_texf_oob : cube_f ? 1'b0 : ((ft0_f[0] ? sB_wi1[16] : sB_wi0[16]) | (ft0_f[1] ? sB_wj1[16] : sB_wj0[16]) | s0_bk);
@@ -932,6 +934,7 @@ module atg_tu_foot #(
 	for (gt0 = NT; gt0 < 4; gt0 = gt0 + 1) begin : g_slot0_off
 		assign ti_s0[gt0]   = 16'd0;
 		assign tj_s0[gt0]   = 16'd0;
+		assign tj_m_blk4_s0[gt0] = 16'd0;
 		assign tj_m_s0[gt0] = 16'd0;
 		assign tf_s0[gt0]   = 3'd0;
 		assign part_s0[gt0] = 2'd0;
@@ -988,6 +991,7 @@ module atg_tu_foot #(
 
 	reg [15:0] r0_ti [0:3];
 	reg [15:0] r0_tj [0:3];
+	reg [15:0] r0_tj_blk4 [0:3];
 	reg [15:0] r0_tj_m [0:3];
 	reg [2:0]  r0_tf [0:3];
 	reg [1:0]  r0_part [0:3];
@@ -1019,9 +1023,10 @@ module atg_tu_foot #(
 			r0_bh     <= sB_bh;
 			r0_tbuf_off <= sB_tbuf_off;
 			for (ki0 = 0; ki0 < NT; ki0 = ki0 + 1) begin
-				r0_ti[ki0]   <= ti_s0[ki0];
-				r0_tj[ki0]   <= tj_s0[ki0];
-				r0_tj_m[ki0] <= tj_m_s0[ki0];
+				r0_ti[ki0]      <= ti_s0[ki0];
+				r0_tj[ki0]      <= tj_s0[ki0];
+				r0_tj_blk4[ki0] <= tj_m_blk4_s0[ki0];
+				r0_tj_m[ki0]    <= tj_m_s0[ki0];
 				r0_tf[ki0]   <= tf_s0[ki0];
 				r0_part[ki0] <= part_s0[ki0];
 				r0_tb[ki0]   <= tb_s0[ki0];
@@ -1205,7 +1210,7 @@ module atg_tu_foot #(
 			r1_fuv    <= s1_fuv;    r1b_fuv   <= r1_fuv;    r1c_fuv   <= r1b_fuv;
 			r1_fw     <= s1_fw;     r1b_fw    <= r1_fw;     r1c_fw    <= r1b_fw;
 			for (ki1 = 0; ki1 < NT; ki1 = ki1 + 1) begin
-				r1_tj_m[ki1]  <= r0_tj_m[ki1];
+				r1_tj_m[ki1]  <= (ENABLE_ASTC != 0 && r0_blk) ? tu_div_blk(r0_tj[ki1], r0_bh) : r0_tj_blk4[ki1];
 				r1_tf[ki1]    <= r0_tf[ki1];
 				r1_ti[ki1]    <= (LAT >= 1) ? r0_ti[ki1]   : ti_s0[ki1];
 				r1b_ti[ki1]   <= r1_ti[ki1];

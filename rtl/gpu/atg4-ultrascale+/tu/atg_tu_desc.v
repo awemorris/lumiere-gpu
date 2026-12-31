@@ -356,6 +356,9 @@ module atg_tu_desc #(
 `endif
 	reg [1:0] r_dl6b_t;
 	(* extract_reset = "no" *) reg [15:0] r_tw_lo, r_tw_hi;
+	reg [15:0] r_tw_vp, r_th_vp, r_tw4_d1, r_th4_d1;
+	reg [3:0]  r_bw_d1, r_bh_d1;
+	reg        r_blk_d1;
 `ifndef SYNTH_KINTEX_ULTRASCALE
 	(* extract_reset = "no" *)
 `endif
@@ -472,8 +475,14 @@ module atg_tu_desc #(
 	wire [15:0] tw_4, th_4;
 	am_add #(.W(16)) u_tw (.a({2'b00, r_w[15:2]}), .b(16'd0), .ci(r_w[1:0] != 2'd0), .s(tw_4), .co(carry_unused[2]));
 	am_add #(.W(16)) u_th (.a({2'b00, r_h[15:2]}), .b(16'd0), .ci(r_h[1:0] != 2'd0), .s(th_4), .co(carry_unused[3]));
-	wire [15:0] tw = (ENABLE_ASTC != 0 && r_clay_a[4]) ? tu_ceil_div_blk(r_w, r_bw) : tw_4;
-	wire [15:0] th = (ENABLE_ASTC != 0 && r_clay_a[4]) ? tu_ceil_div_blk(r_h, r_bh) : th_4;
+	wire [3:0]  bw_m1, bh_m1;
+	wire [15:0] tw_vp_w, th_vp_w;
+	am_add #(.W(4))  u_bw_m1 (.a(r_bw), .b(4'hF), .ci(1'b0), .s(bw_m1), .co());
+	am_add #(.W(4))  u_bh_m1 (.a(r_bh), .b(4'hF), .ci(1'b0), .s(bh_m1), .co());
+	am_add #(.W(16)) u_tw_vp (.a(r_w),  .b({12'd0, bw_m1}), .ci(1'b0), .s(tw_vp_w), .co());
+	am_add #(.W(16)) u_th_vp (.a(r_h),  .b({12'd0, bh_m1}), .ci(1'b0), .s(th_vp_w), .co());
+	wire [15:0] tw = (ENABLE_ASTC != 0 && r_blk_d1) ? tu_div_blk(r_tw_vp, r_bw_d1) : r_tw4_d1;
+	wire [15:0] th = (ENABLE_ASTC != 0 && r_blk_d1) ? tu_div_blk(r_th_vp, r_bh_d1) : r_th4_d1;
 	wire [15:0] dl = !r_is3d || dsh == 16'd0 ? 16'd1 : dsh;
 
 	/* Stage 2..4: am_mul_us instances split <= 9x6 (LAT=3 -> <= 9 cmos3, FO <= 12); Stage 5: registered CSA; Stage 6: am_add -> r_t/r_wrh */
@@ -486,12 +495,12 @@ module atg_tu_desc #(
 	wire [11:0] wrh_hh_w;
 	wire [32:0] wrh_w;
 	wire t_add_nc, wrh_add_nc;
-	am_mul_us #(.AW(8), .BW(6), .LAT(3)) u_t_ll (.clk(clk), .en(1'b1), .a(r_tw_lo[7:0]),  .b(r_th_l0), .p(t_ll_w));
-	am_mul_us #(.AW(8), .BW(6), .LAT(3)) u_t_lm (.clk(clk), .en(1'b1), .a(r_tw_lo[7:0]),  .b(r_th_m0), .p(t_lm_w));
-	am_mul_us #(.AW(8), .BW(4), .LAT(3)) u_t_lh (.clk(clk), .en(1'b1), .a(r_tw_lo[7:0]),  .b(r_th_h0), .p(t_lh_w));
-	am_mul_us #(.AW(8), .BW(6), .LAT(3)) u_t_hl (.clk(clk), .en(1'b1), .a(r_tw_hi[15:8]), .b(r_th_l1), .p(t_hl_w));
-	am_mul_us #(.AW(8), .BW(6), .LAT(3)) u_t_hm (.clk(clk), .en(1'b1), .a(r_tw_hi[15:8]), .b(r_th_m1), .p(t_hm_w));
-	am_mul_us #(.AW(8), .BW(4), .LAT(3)) u_t_hh (.clk(clk), .en(1'b1), .a(r_tw_hi[15:8]), .b(r_th_h1), .p(t_hh_w));
+	am_mul_us #(.AW(8), .BW(6), .LAT(2)) u_t_ll (.clk(clk), .en(1'b1), .a(r_tw_lo[7:0]),  .b(r_th_l0), .p(t_ll_w));
+	am_mul_us #(.AW(8), .BW(6), .LAT(2)) u_t_lm (.clk(clk), .en(1'b1), .a(r_tw_lo[7:0]),  .b(r_th_m0), .p(t_lm_w));
+	am_mul_us #(.AW(8), .BW(4), .LAT(2)) u_t_lh (.clk(clk), .en(1'b1), .a(r_tw_lo[7:0]),  .b(r_th_h0), .p(t_lh_w));
+	am_mul_us #(.AW(8), .BW(6), .LAT(2)) u_t_hl (.clk(clk), .en(1'b1), .a(r_tw_hi[15:8]), .b(r_th_l1), .p(t_hl_w));
+	am_mul_us #(.AW(8), .BW(6), .LAT(2)) u_t_hm (.clk(clk), .en(1'b1), .a(r_tw_hi[15:8]), .b(r_th_m1), .p(t_hm_w));
+	am_mul_us #(.AW(8), .BW(4), .LAT(2)) u_t_hh (.clk(clk), .en(1'b1), .a(r_tw_hi[15:8]), .b(r_th_h1), .p(t_hh_w));
 	wire [25:0] t_p0 = {t_hh_r, 6'd0, t_ll_r[13:6]};
 	wire [25:0] t_p1 = {12'd0, t_lm_r};
 	wire [25:0] t_p2 = {10'd0, t_hl_r, 2'd0};
@@ -986,6 +995,13 @@ module atg_tu_desc #(
 		r_w      <= w;
 		r_h      <= h;
 		r_dl     <= dl;
+		r_tw_vp  <= tw_vp_w;
+		r_th_vp  <= th_vp_w;
+		r_tw4_d1 <= tw_4;
+		r_th4_d1 <= th_4;
+		r_bw_d1  <= r_bw;
+		r_bh_d1  <= r_bh;
+		r_blk_d1 <= r_clay_a[4];
 		r_tw_lo  <= tw; r_tw_hi <= tw;
 		r_th_l0  <= th[5:0];   r_th_l1 <= th[5:0];
 		r_th_m0  <= th[11:6];  r_th_m1 <= th[11:6];
