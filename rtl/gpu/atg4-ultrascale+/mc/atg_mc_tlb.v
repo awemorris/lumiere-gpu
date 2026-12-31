@@ -162,17 +162,28 @@ module atg_mc_tlb #(
 	reg                  mq_fault  [0:MQ_DEPTH-1];
 	reg                  mq_stale  [0:MQ_DEPTH-1];
 	reg                  mq_pviol  [0:MQ_DEPTH-1];
+	/* Age matrix for strict FIFO ordering: mq_older[i][j] == 1 means i arrived before j */
+	reg [MQ_DEPTH-1:0]   mq_older  [0:MQ_DEPTH-1];
 
 	/* Per-entry status & key match vectors (avoids unpacked array @* warnings) */
 	wire [MQ_DEPTH-1:0] mq_free_vec, mq_same_vec, mq_ready_vec, mq_wait_vec, mq_asked_vec, mq_active_vec;
-	genvar gm;
+	wire [MQ_DEPTH-1:0] mq_ready_oldest, mq_wait_oldest;
+	genvar gm, gj;
 	generate
 	for (gm = 0; gm < MQ_DEPTH; gm = gm + 1) begin : g_mq_vec
+		wire [MQ_DEPTH-1:0] older_ready_col;
+		wire [MQ_DEPTH-1:0] older_wait_col;
+		for (gj = 0; gj < MQ_DEPTH; gj = gj + 1) begin : g_mq_age
+			assign older_ready_col[gj] = (gj != gm) && mq_ready_vec[gj] && mq_older[gj][gm];
+			assign older_wait_col[gj]  = (gj != gm) && mq_wait_vec[gj]  && mq_older[gj][gm];
+		end
 		assign mq_active_vec[gm] = (mq_st[gm] != MQ_EMPTY);
 		assign mq_free_vec[gm]   = (mq_st[gm] == MQ_EMPTY);
 		assign mq_ready_vec[gm]  = (mq_st[gm] == MQ_READY);
 		assign mq_wait_vec[gm]   = (mq_st[gm] == MQ_WAIT);
 		assign mq_asked_vec[gm]  = (mq_st[gm] == MQ_ASKED);
+		assign mq_ready_oldest[gm] = mq_ready_vec[gm] && !(|older_ready_col);
+		assign mq_wait_oldest[gm]  = mq_wait_vec[gm]  && !(|older_wait_col);
 		assign mq_same_vec[gm]   = mq_active_vec[gm] &&
 			(mq_head[gm][12 +: 8] == a_client) &&
 			(mq_head[gm][EXTHW +: 4] == a_session) &&
@@ -195,9 +206,9 @@ module atg_mc_tlb #(
 		mq_ready_idx = {$clog2(MQ_DEPTH){1'b0}};
 		mq_wait_idx  = {$clog2(MQ_DEPTH){1'b0}};
 		for (mi = MQ_DEPTH - 1; mi >= 0; mi = mi - 1) begin
-			if (mq_free_vec[mi])  mq_free_idx  = mi[$clog2(MQ_DEPTH)-1:0];
-			if (mq_ready_vec[mi]) mq_ready_idx = mi[$clog2(MQ_DEPTH)-1:0];
-			if (mq_wait_vec[mi])  mq_wait_idx  = mi[$clog2(MQ_DEPTH)-1:0];
+			if (mq_free_vec[mi])     mq_free_idx  = mi[$clog2(MQ_DEPTH)-1:0];
+			if (mq_ready_oldest[mi]) mq_ready_idx = mi[$clog2(MQ_DEPTH)-1:0];
+			if (mq_wait_oldest[mi])  mq_wait_idx  = mi[$clog2(MQ_DEPTH)-1:0];
 		end
 	end
 
@@ -274,6 +285,7 @@ module atg_mc_tlb #(
 				mq_fault[mi] <= 1'b0;
 				mq_stale[mi] <= 1'b0;
 				mq_pviol[mi] <= 1'b0;
+				mq_older[mi] <= {MQ_DEPTH{1'b0}};
 			end
 			mmu_req_valid     <= 1'b0;
 			mmu_req_session   <= 4'd0;
@@ -287,6 +299,7 @@ module atg_mc_tlb #(
 			for (mi = 0; mi < MQ_DEPTH; mi = mi + 1) begin
 				mq_st[mi]    <= MQ_EMPTY;
 				mq_stale[mi] <= 1'b0;
+				mq_older[mi] <= {MQ_DEPTH{1'b0}};
 			end
 			mmu_req_valid  <= 1'b0;
 			tlb_flush_done <= 1'b0;
@@ -306,8 +319,12 @@ module atg_mc_tlb #(
 			end
 
 			/* 2. Drain completed MQ entry */
-			if (take_mq)
-				mq_st[mq_ready_idx] <= MQ_EMPTY;
+			if (take_mq) begin
+				mq_st[mq_ready_idx]    <= MQ_EMPTY;
+				mq_older[mq_ready_idx] <= {MQ_DEPTH{1'b0}};
+				for (mi = 0; mi < MQ_DEPTH; mi = mi + 1)
+					mq_older[mi][mq_ready_idx] <= 1'b0;
+			end
 
 			/* 3. Enqueue virtual miss / ordered request */
 			if (take_v_enq) begin
@@ -316,6 +333,9 @@ module atg_mc_tlb #(
 				mq_data[mq_free_idx]  <= a_data;
 				mq_stale[mq_free_idx] <= 1'b0;
 				mq_pviol[mq_free_idx] <= l1_hit && !a_perm_ok;
+				mq_older[mq_free_idx] <= {MQ_DEPTH{1'b0}};
+				for (mi = 0; mi < MQ_DEPTH; mi = mi + 1)
+					mq_older[mi][mq_free_idx] <= mq_active_vec[mi] && !(take_mq && (mi == mq_ready_idx));
 			end
 
 			/* 4. Launch next MQ_WAIT to MMU if channel idle */

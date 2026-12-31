@@ -182,7 +182,9 @@ module atg_mmu_node #(
 		end
 	end
 
-	/* (c) Forward CP TLB flush to atg_mc_tlb */
+	/* (c) Forward CP TLB flush to atg_mc_tlb.
+	 * cp_flush_busy stays asserted until both L2 TLB (atg_mmu) and L1 TLB
+	 * (atg_mc_tlb, via tlb_flush_done) have completed invalidation (spec §4.2 (c)). */
 	reg flush_pend_r;
 	assign cp_flush_busy = flush_pend_r;
 	always @(posedge clk or negedge rst_n) begin
@@ -276,7 +278,7 @@ module atg_mmu_node #(
 						tlb_mmu_rsp_valid <= 1'b1;
 						tlb_mmu_rsp_ppn <= mmu_c_pa[PA_BITS-1:12];
 						tlb_mmu_rsp_flags <= mmu_c_flags[5:0];
-						tlb_mmu_rsp_coherent <= 1'b0;
+						tlb_mmu_rsp_coherent <= mmu_c_flags[3];
 						tlb_mmu_rsp_fault <= 1'b0;
 						n_state <= N_IDLE;
 					end else begin
