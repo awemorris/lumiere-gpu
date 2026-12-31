@@ -46,8 +46,8 @@ module atg_cpu_fetch #(
 	reg        f2_v;
 	reg        r_v;
 	reg [2:0]  cnt;
-	(* max_fanout = 8 *) reg        q_vld;
-	(* extract_enable = "no", max_fanout = 8 *) reg [1:0]  rptr;
+	(* max_fanout = 4 *) reg        q_vld;
+	(* extract_enable = "no", max_fanout = 4 *) reg [1:0]  rptr;
 	(* extract_enable = "no" *) reg [1:0]  wptr;
 
 	reg [31:0] f2_pc;

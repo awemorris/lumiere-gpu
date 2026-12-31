@@ -90,7 +90,13 @@ module atg_cpu_core #(
 	reg [4:0]  x_rd;
 	reg        x_use_rd;
 	reg [3:0]  x_alu_op;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* max_fanout = 16 *)
+`endif
 	reg [31:0] x_op1;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* max_fanout = 16 *)
+`endif
 	reg [31:0] x_op2;
 	reg [31:0] x_imm;
 	reg [31:0] x_br_tgt;
