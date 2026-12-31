@@ -18,7 +18,7 @@
 
 module atg_g_cpt #(
 	parameter NGPC = 2,
-	parameter CTRL_W = 148
+	parameter CTRL_W = 213
 ) (
 	input wire clk,
 	input wire rst_n,
@@ -75,6 +75,7 @@ module atg_g_cpt #(
 	input wire [NGPC-1:0] g_sts_rx_busy,
 	input wire [NGPC-1:0] g_sts_rop_busy,
 	input wire [NGPC-1:0] g_sts_su_busy,
+	input wire [NGPC-1:0] g_sts_chunk_done,
 	input wire [NGPC-1:0] g_sts_scrub_busy,
 	input wire [NGPC*40-1:0] g_sts_occ,
 
@@ -95,11 +96,16 @@ module atg_g_cpt #(
 	reg kick_pending;
 
 	reg prev_abort, prev_flush;
-	wire ctrl_evt = st_we || draw_kick || raw_kick || cs_kick || cs_mesh ||
+	/* Snooped grid dimensions for GPC workgroup chunking */
+	reg [15:0] grid_x, grid_y, grid_z;
+	wire grid_zero = (grid_x == 16'd0) || (grid_y == 16'd0) || (grid_z == 16'd0);
+	wire chunk_kick = (cs_kick || cs_mesh) && !grid_zero;
+
+	wire ctrl_evt = st_we || draw_kick || raw_kick || ((cs_kick || cs_mesh) && grid_zero) ||
 		lc_kick || (|inv) || scrub || inval_l2 || occ_clear ||
 		desc_bind_valid || desc_inval ||
 		(sess_abort != prev_abort) || (flush_hint != prev_flush);
-	wire is_kick_evt = draw_kick || raw_kick || cs_kick || cs_mesh ||
+	wire is_kick_evt = draw_kick || raw_kick || ((cs_kick || cs_mesh) && grid_zero) ||
 		lc_kick || (|inv) || scrub || inval_l2 || desc_inval;
 
 	wire [7:0] seq_tx_nxt;
@@ -135,10 +141,56 @@ module atg_g_cpt #(
 	wire all_seen_kick = !(|kick_unseen);
 	wire kick_hold = kick_pending && !all_seen_kick;
 
+	/* Workgroup chunking FSM (2 in-flight chunks per GPC) */
+	localparam [15:0] CHUNK_MAX = 16'd4;
+	reg        chunk_act, chunk_mesh_r;
+	reg [15:0] c_gx, c_gy, c_gz;
+	reg [1:0]  chunk_free [0:NGPC-1];
+	reg [7:0]  rr_ptr;
+
+	wire [15:0] rem_x, c_gx_nxt, c_gy_p1, c_gz_p1;
+	wire [2:0]  c_co_unused;
+	wire        rem_x_bo_unused;
+	am_sub #(.W(16)) u_rem_x   (.a(grid_x), .b(c_gx), .bi(1'b0), .d(rem_x), .bo(rem_x_bo_unused));
+	wire [15:0] chunk_cnt_w = (rem_x > CHUNK_MAX) ? CHUNK_MAX : rem_x;
+	am_add #(.W(16)) u_c_gx_nxt (.a(c_gx), .b(chunk_cnt_w), .ci(1'b0), .s(c_gx_nxt), .co(c_co_unused[0]));
+	am_add #(.W(16)) u_c_gy_p1  (.a(c_gy), .b(16'd0), .ci(1'b1), .s(c_gy_p1), .co(c_co_unused[1]));
+	am_add #(.W(16)) u_c_gz_p1  (.a(c_gz), .b(16'd0), .ci(1'b1), .s(c_gz_p1), .co(c_co_unused[2]));
+	wire c_gx_last = (c_gx_nxt == grid_x);
+	wire c_gy_last = (c_gy_p1 == grid_y);
+	wire c_gz_last = (c_gz_p1 == grid_z);
+	wire c_grid_last = c_gx_last && c_gy_last && c_gz_last;
+
+	reg        any_chunk_free;
+	reg [7:0]  pick_gpc;
+	integer    pi;
+	always @(*) begin
+		any_chunk_free = 1'b0;
+		pick_gpc = 8'd0;
+		for (pi = NGPC - 1; pi >= 0; pi = pi - 1) begin
+			if ((pi[7:0] >= rr_ptr) && (chunk_free[pi] != 2'd0)) begin
+				any_chunk_free = 1'b1;
+				pick_gpc = pi[7:0];
+			end
+		end
+		if (!any_chunk_free) begin
+			for (pi = NGPC - 1; pi >= 0; pi = pi - 1) begin
+				if (chunk_free[pi] != 2'd0) begin
+					any_chunk_free = 1'b1;
+					pick_gpc = pi[7:0];
+				end
+			end
+		end
+	end
+	wire chunk_send = !ctrl_evt && chunk_act && any_chunk_free && !cpt_stall && !sess_abort;
+	wire [7:0] rr_ptr_p1;
+	wire       rr_co_unused;
+	am_add #(.W(8)) u_rr_p1 (.a(rr_ptr), .b(8'd1), .ci(1'b0), .s(rr_ptr_p1), .co(rr_co_unused));
+
 	assign vf_busy    = (|r_vf_busy) || kick_hold;
 	assign rx_busy    = (|r_rx_busy) || kick_hold;
 	assign rop_busy   = (|r_rop_busy) || kick_hold;
-	assign su_busy    = (|r_su_busy) || kick_hold;
+	assign su_busy    = (|r_su_busy) || chunk_act || kick_hold;
 	assign scrub_busy = (|r_scrub_busy) || kick_hold;
 
 	/* Sum occlusion counters */
@@ -156,10 +208,20 @@ module atg_g_cpt #(
 	assign occ_count = occ_sum[NGPC];
 
 	wire [CTRL_W-1:0] cur_msg = {
+		1'b0, 16'd0, 16'd0, 16'd0, 16'd0,
 		flush_hint, sess_abort, desc_inval, desc_bind_size, desc_bind_va,
 		desc_bind_set, desc_bind_kind, desc_bind_cs, desc_bind_valid,
-		occ_clear, inval_l2, scrub, inv, lc_kick, cs_mesh, cs_kick,
+		occ_clear, inval_l2, scrub, inv, lc_kick,
+		cs_mesh && grid_zero, cs_kick && grid_zero,
 		raw_kick, draw_kick, st_wdata, st_idx, st_we
+	};
+
+	wire [CTRL_W-1:0] chunk_msg = {
+		1'b1, c_gx, c_gy, c_gz, chunk_cnt_w,
+		flush_hint, 1'b0, 1'b0, 16'd0, 64'd0,
+		4'd0, 3'd0, 1'b0, 1'b0,
+		1'b0, 1'b0, 1'b0, 4'd0, 1'b0, chunk_mesh_r, 1'b1,
+		1'b0, 1'b0, 32'd0, 10'd0, 1'b0
 	};
 
 	integer i;
@@ -179,9 +241,19 @@ module atg_g_cpt #(
 			r_su_busy     <= {NGPC{1'b0}};
 			r_scrub_busy  <= {NGPC{1'b0}};
 			for (i = 0; i < NGPC; i = i + 1) begin
-				seq_seen[i] <= 8'd0;
-				r_occ[i]    <= 40'd0;
+				seq_seen[i]   <= 8'd0;
+				r_occ[i]      <= 40'd0;
+				chunk_free[i] <= 2'd2;
 			end
+			grid_x       <= 16'd1;
+			grid_y       <= 16'd1;
+			grid_z       <= 16'd1;
+			chunk_act    <= 1'b0;
+			chunk_mesh_r <= 1'b0;
+			c_gx         <= 16'd0;
+			c_gy         <= 16'd0;
+			c_gz         <= 16'd0;
+			rr_ptr       <= 8'd0;
 			fault_valid <= 1'b0;
 			fault_unit  <= 3'd0;
 			fault_kind  <= 4'd0;
@@ -191,6 +263,52 @@ module atg_g_cpt #(
 		end else begin
 			prev_abort <= sess_abort;
 			prev_flush <= flush_hint;
+
+			if (st_we && (st_idx[8:0] == 9'h1E9)) grid_x <= st_wdata[15:0];
+			if (st_we && (st_idx[8:0] == 9'h1EA)) grid_y <= st_wdata[15:0];
+			if (st_we && (st_idx[8:0] == 9'h1EB)) grid_z <= st_wdata[15:0];
+
+			if (sess_abort) begin
+				chunk_act <= 1'b0;
+				for (i = 0; i < NGPC; i = i + 1)
+					chunk_free[i] <= 2'd2;
+			end else begin
+				if (chunk_kick) begin
+					chunk_act    <= 1'b1;
+					chunk_mesh_r <= cs_mesh;
+					c_gx         <= 16'd0;
+					c_gy         <= 16'd0;
+					c_gz         <= 16'd0;
+				end else if (chunk_send) begin
+					if (c_grid_last) begin
+						chunk_act <= 1'b0;
+					end else begin
+						c_gx <= c_gx_last ? 16'd0 : c_gx_nxt;
+						if (c_gx_last)
+							c_gy <= c_gy_last ? 16'd0 : c_gy_p1;
+						if (c_gx_last && c_gy_last)
+							c_gz <= c_gz_p1;
+					end
+					rr_ptr <= (rr_ptr_p1 >= NGPC[7:0]) ? 8'd0 : rr_ptr_p1;
+				end
+
+				for (i = 0; i < NGPC; i = i + 1) begin : b_cf
+					reg take_c, ret_c;
+					take_c = chunk_send && (pick_gpc == i[7:0]);
+					ret_c  = g_sts_chunk_done[i];
+					if (take_c && !ret_c) begin
+						case (chunk_free[i])
+						2'd2:    chunk_free[i] <= 2'd1;
+						default: chunk_free[i] <= 2'd0;
+						endcase
+					end else if (!take_c && ret_c) begin
+						case (chunk_free[i])
+						2'd0:    chunk_free[i] <= 2'd1;
+						default: chunk_free[i] <= 2'd2;
+						endcase
+					end
+				end
+			end
 
 			if (ctrl_evt) begin
 				seq_tx       <= seq_tx_nxt;
@@ -203,6 +321,18 @@ module atg_g_cpt #(
 					last_kick_seq <= seq_tx_nxt;
 					kick_pending  <= 1'b1;
 				end
+			end else if (chunk_send) begin
+				g_ctrl_valid <= {NGPC{1'b0}};
+				for (i = 0; i < NGPC; i = i + 1) begin
+					if (pick_gpc == i[7:0]) begin
+						g_ctrl_valid[i]                <= 1'b1;
+						g_ctrl_msg[i*CTRL_W +: CTRL_W] <= chunk_msg;
+						g_ctrl_seq[i*8 +: 8]           <= seq_tx;
+						r_su_busy[i]                   <= 1'b1;
+					end
+				end
+				if (kick_pending && all_seen_kick)
+					kick_pending <= 1'b0;
 			end else begin
 				g_ctrl_valid <= {NGPC{1'b0}};
 				if (kick_pending && all_seen_kick)

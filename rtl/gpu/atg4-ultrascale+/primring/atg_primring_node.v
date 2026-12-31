@@ -72,6 +72,7 @@ module atg_primring_node #(
 	output reg [GPC_W-1:0] rret_out_dst
 );
 	localparam [NGPC-1:0] SELF_MASK = ({{(NGPC-1){1'b0}}, 1'b1} << GPC_ID);
+	/* FIFO_DEPTH must be >= max beats per message (currently 11 for VARY_WORDS=16); increase if VARY_WORDS grows. */
 	localparam FIFO_DEPTH = 16;
 	localparam FW = 4;
 	localparam FCW = FW + 1;

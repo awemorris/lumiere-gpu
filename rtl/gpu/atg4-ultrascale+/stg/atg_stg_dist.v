@@ -70,6 +70,11 @@ module atg_stg_dist #(
 	input wire cs_kick,
 	input wire cs_mesh,
 	input wire lc_kick,
+	input wire [15:0] chunk_gx,
+	input wire [15:0] chunk_gy,
+	input wire [15:0] chunk_gz,
+	input wire [15:0] chunk_cnt,
+	output wire dist_cs_act,
 
 	/* Lane 7 WG dispatch out (to node 0) */
 	output reg l7_wg_valid,
@@ -150,18 +155,22 @@ module atg_stg_dist #(
 	wire [4:0] wg_nw_nxt = wg_ovf ? NWARPS[4:0] : (wg_nc == 5'd0 ? 5'd1 : wg_nc);
 	reg  [4:0] wg_nw;
 
-	reg        cs_act, cs_is_mesh_r;
-	reg [15:0] gx, gy, gz;
-	wire [15:0] gx_p1, gy_p1, gz_p1;
+	reg        cs_act, cs_is_mesh_r, chunk_mode_r;
+	reg [15:0] gx, gy, gz, chunk_rem;
+	wire [15:0] gx_p1, gy_p1, gz_p1, chunk_rem_m1;
 	wire [2:0] g_co_unused;
+	wire       chunk_rem_bo_unused;
 	am_add #(.W(16)) u_gx_p1 (.a(gx), .b(16'd0), .ci(1'b1), .s(gx_p1), .co(g_co_unused[0]));
 	am_add #(.W(16)) u_gy_p1 (.a(gy), .b(16'd0), .ci(1'b1), .s(gy_p1), .co(g_co_unused[1]));
 	am_add #(.W(16)) u_gz_p1 (.a(gz), .b(16'd0), .ci(1'b1), .s(gz_p1), .co(g_co_unused[2]));
+	am_sub #(.W(16)) u_chunk_rem_m1 (.a(chunk_rem), .b(16'd1), .bi(1'b0), .d(chunk_rem_m1), .bo(chunk_rem_bo_unused));
 	wire grid_zero = (grid_x == 16'd0) || (grid_y == 16'd0) || (grid_z == 16'd0);
 	wire gx_last = (gx_p1 == grid_x);
 	wire gy_last = (gy_p1 == grid_y);
 	wire gz_last = (gz_p1 == grid_z);
 	wire wg_grid_last = gx_last && gy_last && gz_last;
+	wire wg_chunk_last = chunk_mode_r ? (chunk_rem == 16'd1) : wg_grid_last;
+	assign dist_cs_act = cs_act;
 
 	reg [1:0] v_cur_stc, f_cur_stc;
 	reg [WARP_W-1:0] v_cur_slot, f_cur_slot;
@@ -346,6 +355,8 @@ module atg_stg_dist #(
 			grid_z     <= 16'd1;
 			cs_act     <= 1'b0;
 			cs_is_mesh_r <= 1'b0;
+			chunk_mode_r <= 1'b0;
+			chunk_rem  <= 16'd0;
 			gx         <= 16'd0;
 			gy         <= 16'd0;
 			gz         <= 16'd0;
@@ -371,6 +382,8 @@ module atg_stg_dist #(
 			gfx_active_r <= 1'b0;
 			cs_act      <= 1'b0;
 			cs_is_mesh_r <= 1'b0;
+			chunk_mode_r <= 1'b0;
+			chunk_rem   <= 16'd0;
 			l7_wg_valid <= 1'b0;
 			l7_wg_slot_mask <= {NWARPS{1'b0}};
 		end else begin
@@ -411,9 +424,19 @@ module atg_stg_dist #(
 				if (!grid_zero) begin
 					cs_act <= 1'b1;
 					cs_is_mesh_r <= cs_mesh;
-					gx <= 16'd0;
-					gy <= 16'd0;
-					gz <= 16'd0;
+					if (chunk_cnt != 16'd0) begin
+						chunk_mode_r <= 1'b1;
+						chunk_rem <= chunk_cnt;
+						gx <= chunk_gx;
+						gy <= chunk_gy;
+						gz <= chunk_gz;
+					end else begin
+						chunk_mode_r <= 1'b0;
+						chunk_rem <= 16'd0;
+						gx <= 16'd0;
+						gy <= 16'd0;
+						gz <= 16'd0;
+					end
 				end
 			end else if (wg_fire) begin
 				l7_wg_valid     <= 1'b1;
@@ -422,9 +445,12 @@ module atg_stg_dist #(
 				l7_wg_id        <= {gz, gy, gx};
 				l7_wg_slot_mask <= wg_pick_slot_mask;
 				wg_busy[wg_pick_stc] <= 1'b1;
-				if (wg_grid_last) begin
+				if (wg_chunk_last) begin
 					cs_act <= 1'b0;
+					chunk_mode_r <= 1'b0;
 				end else begin
+					if (chunk_mode_r)
+						chunk_rem <= chunk_rem_m1;
 					gx <= gx_last ? 16'd0 : gx_p1;
 					if (gx_last)
 						gy <= gy_last ? 16'd0 : gy_p1;
@@ -514,7 +540,7 @@ module atg_stg_dist #(
 			l2_info    <= fl_info;
 		end
 	end
-	wire unused_ok = &{1'b0, free_cnt_co};
+	wire unused_ok = &{1'b0, free_cnt_co, g_co_unused, chunk_rem_bo_unused};
 endmodule
 
 `default_nettype wire

@@ -2939,12 +2939,12 @@ module atg_top #(
 		assign su_mesh_last    = 1'b0;
 		assign su_mesh_id      = 16'd0;
 `ifdef CFG_HAS_GPC
-		localparam integer GPC_CTRL_W = 148;
+		localparam integer GPC_CTRL_W = 213;
 		localparam integer GPC_MSG_W  = 2792;
 		wire [GPC_NGPC-1:0] g_ctrl_valid;
 		wire [GPC_NGPC*GPC_CTRL_W-1:0] g_ctrl_msg;
 		wire [GPC_NGPC*8-1:0] g_ctrl_seq;
-		wire [GPC_NGPC-1:0] g_sts_valid, g_sts_vf_busy, g_sts_rx_busy, g_sts_rop_busy, g_sts_su_busy, g_sts_scrub_busy;
+		wire [GPC_NGPC-1:0] g_sts_valid, g_sts_vf_busy, g_sts_rx_busy, g_sts_rop_busy, g_sts_su_busy, g_sts_chunk_done, g_sts_scrub_busy;
 		wire [GPC_NGPC*8-1:0] g_sts_seq;
 		wire [GPC_NGPC*40-1:0] g_sts_occ;
 		wire [GPC_NGPC-1:0] g_flt_valid, g_flt_wr;
@@ -2999,6 +2999,7 @@ module atg_top #(
 			.g_sts_valid(g_sts_valid), .g_sts_seq(g_sts_seq),
 			.g_sts_vf_busy(g_sts_vf_busy), .g_sts_rx_busy(g_sts_rx_busy),
 			.g_sts_rop_busy(g_sts_rop_busy), .g_sts_su_busy(g_sts_su_busy),
+			.g_sts_chunk_done(g_sts_chunk_done),
 			.g_sts_scrub_busy(g_sts_scrub_busy), .g_sts_occ(g_sts_occ),
 			.g_flt_valid(g_flt_valid), .g_flt_unit(g_flt_unit), .g_flt_kind(g_flt_kind),
 			.g_flt_addr(g_flt_addr), .g_flt_stage(g_flt_stage), .g_flt_wr(g_flt_wr)
@@ -3086,6 +3087,7 @@ module atg_top #(
 				.sts_valid(g_sts_valid[gg]), .sts_seq(g_sts_seq[gg*8 +: 8]),
 				.sts_vf_busy(g_sts_vf_busy[gg]), .sts_rx_busy(g_sts_rx_busy[gg]),
 				.sts_rop_busy(g_sts_rop_busy[gg]), .sts_su_busy(g_sts_su_busy[gg]),
+				.sts_chunk_done(g_sts_chunk_done[gg]),
 				.sts_scrub_busy(g_sts_scrub_busy[gg]), .sts_occ(g_sts_occ[gg*40 +: 40]),
 				.flt_valid(g_flt_valid[gg]), .flt_unit(g_flt_unit[gg*3 +: 3]),
 				.flt_kind(g_flt_kind[gg*4 +: 4]), .flt_addr(g_flt_addr[gg*32 +: 32]),
@@ -3173,7 +3175,10 @@ module atg_top #(
 		) u_stg (
 			.clk(clk), .rst_n(core_rst_n), .sess_abort(sess_abort),
 			.st_we(st_we), .st_idx(st_idx), .st_wdata(st_wdata),
-			.cs_kick(cs_kick), .cs_mesh(cs_mesh), .lc_kick(lc_kick), .inv(inv), .scrub(prot_scrub),
+			.cs_kick(cs_kick), .cs_mesh(cs_mesh), .lc_kick(lc_kick),
+			.chunk_gx(16'd0), .chunk_gy(16'd0), .chunk_gz(16'd0), .chunk_cnt(16'd0),
+			.dist_cs_act(),
+			.inv(inv), .scrub(prot_scrub),
 			.inval_l2(tlb_flush_valid || (|inv) || prot_scrub),
 			.desc_bind_valid(cp_desc_bind_valid), .desc_bind_cs(cp_desc_bind_cs),
 			.desc_bind_kind(cp_desc_bind_kind), .desc_bind_set(cp_desc_bind_set),

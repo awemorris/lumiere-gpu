@@ -16,7 +16,7 @@
 `default_nettype none
 
 module atg_r_cpt #(
-	parameter CTRL_W = 148
+	parameter CTRL_W = 213
 ) (
 	input wire clk,
 	input wire rst_n,
@@ -72,6 +72,12 @@ module atg_r_cpt #(
 	output reg sts_rx_busy,
 	output reg sts_rop_busy,
 	output reg sts_su_busy,
+	input wire dist_cs_act,
+	output reg [15:0] chunk_gx,
+	output reg [15:0] chunk_gy,
+	output reg [15:0] chunk_gz,
+	output reg [15:0] chunk_cnt,
+	output reg sts_chunk_done,
 	output reg sts_scrub_busy,
 	output reg [39:0] sts_occ,
 
@@ -86,9 +92,17 @@ module atg_r_cpt #(
 	reg prev_vf, prev_rx, prev_rop, prev_su, prev_scrub;
 	reg [39:0] prev_occ;
 
+	/* 2-entry workgroup chunk FIFO */
+	reg [64:0] chunk_q [0:1];
+	reg [1:0]  chunk_q_cnt;
+	reg        chunk_q_rd, chunk_q_wr;
+	wire       chunk_push = ctrl_valid && ctrl_msg[212] && !ctrl_msg[146] && (chunk_q_cnt != 2'd2);
+	wire       chunk_pop  = !(ctrl_valid && !ctrl_msg[212]) && !dist_cs_act && !cs_kick && (chunk_q_cnt != 2'd0);
+	wire       eff_su_busy = su_busy || (chunk_q_cnt != 2'd0) || cs_kick;
+
 	wire sts_chg = (seq_r != sts_seq) ||
 		(vf_busy != prev_vf) || (rx_busy != prev_rx) ||
-		(rop_busy != prev_rop) || (su_busy != prev_su) ||
+		(rop_busy != prev_rop) || (eff_su_busy != prev_su) ||
 		(scrub_busy != prev_scrub) || (occ_count != prev_occ);
 
 	always @(posedge clk or negedge rst_n) begin
@@ -121,8 +135,18 @@ module atg_r_cpt #(
 			sts_rx_busy     <= 1'b0;
 			sts_rop_busy    <= 1'b0;
 			sts_su_busy     <= 1'b0;
+			sts_chunk_done  <= 1'b0;
 			sts_scrub_busy  <= 1'b0;
 			sts_occ         <= 40'd0;
+			chunk_gx        <= 16'd0;
+			chunk_gy        <= 16'd0;
+			chunk_gz        <= 16'd0;
+			chunk_cnt       <= 16'd0;
+			chunk_q[0]      <= 65'd0;
+			chunk_q[1]      <= 65'd0;
+			chunk_q_cnt     <= 2'd0;
+			chunk_q_rd      <= 1'b0;
+			chunk_q_wr      <= 1'b0;
 			prev_vf         <= 1'b0;
 			prev_rx         <= 1'b0;
 			prev_rop        <= 1'b0;
@@ -136,14 +160,20 @@ module atg_r_cpt #(
 			flt_stage       <= 3'd0;
 			flt_wr          <= 1'b0;
 		end else begin
-			if (ctrl_valid) begin
+			sts_chunk_done <= 1'b0;
+			if (ctrl_valid && !ctrl_msg[212]) begin
 				{
 					flush_hint, sess_abort, desc_inval, desc_bind_size, desc_bind_va,
 					desc_bind_set, desc_bind_kind, desc_bind_cs, desc_bind_valid,
 					occ_clear, inval_l2, scrub, inv, lc_kick, cs_mesh, cs_kick,
 					raw_kick, draw_kick, st_wdata, st_idx, st_we
-				} <= ctrl_msg;
+				} <= ctrl_msg[147:0];
 				seq_r <= ctrl_seq;
+				if (ctrl_msg[146]) begin
+					chunk_q_cnt <= 2'd0;
+					chunk_q_rd  <= 1'b0;
+					chunk_q_wr  <= 1'b0;
+				end
 			end else begin
 				st_we           <= 1'b0;
 				draw_kick       <= 1'b0;
@@ -157,6 +187,24 @@ module atg_r_cpt #(
 				occ_clear       <= 1'b0;
 				desc_bind_valid <= 1'b0;
 				desc_inval      <= 1'b0;
+				if (chunk_push) begin
+					chunk_q[chunk_q_wr] <= {ctrl_msg[52], ctrl_msg[211:148]};
+					chunk_q_wr <= ~chunk_q_wr;
+				end
+				if (chunk_pop) begin
+					cs_kick        <= 1'b1;
+					cs_mesh        <= chunk_q[chunk_q_rd][64];
+					chunk_gx       <= chunk_q[chunk_q_rd][63:48];
+					chunk_gy       <= chunk_q[chunk_q_rd][47:32];
+					chunk_gz       <= chunk_q[chunk_q_rd][31:16];
+					chunk_cnt      <= chunk_q[chunk_q_rd][15:0];
+					chunk_q_rd     <= ~chunk_q_rd;
+					sts_chunk_done <= 1'b1;
+				end
+				if (chunk_push && !chunk_pop)
+					chunk_q_cnt <= (chunk_q_cnt == 2'd0) ? 2'd1 : 2'd2;
+				else if (!chunk_push && chunk_pop)
+					chunk_q_cnt <= (chunk_q_cnt == 2'd2) ? 2'd1 : 2'd0;
 			end
 
 			if (sts_chg) begin
@@ -165,13 +213,13 @@ module atg_r_cpt #(
 				sts_vf_busy    <= vf_busy;
 				sts_rx_busy    <= rx_busy;
 				sts_rop_busy   <= rop_busy;
-				sts_su_busy    <= su_busy;
+				sts_su_busy    <= eff_su_busy;
 				sts_scrub_busy <= scrub_busy;
 				sts_occ        <= occ_count;
 				prev_vf        <= vf_busy;
 				prev_rx        <= rx_busy;
 				prev_rop       <= rop_busy;
-				prev_su        <= su_busy;
+				prev_su        <= eff_su_busy;
 				prev_scrub     <= scrub_busy;
 				prev_occ       <= occ_count;
 			end else begin

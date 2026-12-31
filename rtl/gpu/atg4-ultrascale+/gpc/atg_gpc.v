@@ -21,7 +21,7 @@ module atg_gpc #(
 	parameter GPC_W = (NGPC <= 2) ? 1 : ((NGPC <= 4) ? 2 : 3),
 	parameter [GPC_W-1:0] GPC_ID = {GPC_W{1'b0}},
 	parameter MSG_W = 2792,
-	parameter CTRL_W = 148,
+	parameter CTRL_W = 213,
 	parameter NSTC = 2,
 	parameter NPHYS = 4,
 	parameter BEAT_W = NPHYS * 32,
@@ -116,6 +116,7 @@ module atg_gpc #(
 	output wire sts_rx_busy,
 	output wire sts_rop_busy,
 	output wire sts_su_busy,
+	output wire sts_chunk_done,
 	output wire sts_scrub_busy,
 	output wire [39:0] sts_occ,
 	output wire flt_valid,
@@ -191,6 +192,8 @@ module atg_gpc #(
 	wire [9:0] st_idx;
 	wire [31:0] st_wdata;
 	wire draw_kick, raw_kick, cs_kick, cs_mesh, lc_kick;
+	wire dist_cs_act;
+	wire [15:0] chunk_gx, chunk_gy, chunk_gz, chunk_cnt;
 	wire [3:0] inv;
 	wire scrub, inval_l2, occ_clear;
 	wire desc_bind_valid, desc_bind_cs;
@@ -226,6 +229,9 @@ module atg_gpc #(
 		.sts_valid(sts_valid), .sts_seq(sts_seq),
 		.sts_vf_busy(sts_vf_busy), .sts_rx_busy(sts_rx_busy),
 		.sts_rop_busy(sts_rop_busy), .sts_su_busy(sts_su_busy),
+		.dist_cs_act(dist_cs_act),
+		.chunk_gx(chunk_gx), .chunk_gy(chunk_gy), .chunk_gz(chunk_gz), .chunk_cnt(chunk_cnt),
+		.sts_chunk_done(sts_chunk_done),
 		.sts_scrub_busy(sts_scrub_busy), .sts_occ(sts_occ),
 		.flt_valid(flt_valid), .flt_unit(flt_unit), .flt_kind(flt_kind),
 		.flt_addr(flt_addr), .flt_stage(flt_stage), .flt_wr(flt_wr)
@@ -380,7 +386,10 @@ module atg_gpc #(
 	) u_stg (
 		.clk(clk), .rst_n(rst_n), .sess_abort(sess_abort),
 		.st_we(st_we), .st_idx(st_idx), .st_wdata(st_wdata),
-		.cs_kick(cs_kick), .cs_mesh(cs_mesh), .lc_kick(lc_kick), .inv(inv), .scrub(scrub),
+		.cs_kick(cs_kick), .cs_mesh(cs_mesh), .lc_kick(lc_kick),
+		.chunk_gx(chunk_gx), .chunk_gy(chunk_gy), .chunk_gz(chunk_gz), .chunk_cnt(chunk_cnt),
+		.dist_cs_act(dist_cs_act),
+		.inv(inv), .scrub(scrub),
 		.inval_l2(inval_l2),
 		.desc_bind_valid(desc_bind_valid), .desc_bind_cs(desc_bind_cs),
 		.desc_bind_kind(desc_bind_kind[0]), .desc_bind_set(desc_bind_set[2:0]),
