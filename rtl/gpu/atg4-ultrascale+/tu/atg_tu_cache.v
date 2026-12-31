@@ -399,6 +399,17 @@ module atg_tu_cache #(
 		for (gts = 0; gts < NT; gts = gts + 1) begin : g_tag_slot
 			wire [IW-1:0] tag_raddr_s = (mshr_st == M_RETAG) ? s2_line[gts][IW-1:0] : s1_line[gts][IW-1:0];
 			for (gtw = 0; gtw < WAYS; gtw = gtw + 1) begin : g_tag_way
+`ifdef SYNTH_KINTEX_ULTRASCALE
+				(* ram_style = "distributed" *) reg [TW-1:0] tag_mem [0:(1<<IW)-1];
+				reg [TW-1:0] tag_rdata_r;
+				always @(posedge clk) begin
+					if (tag_we_q[gtw])
+						tag_mem[tag_waddr_q] <= tag_wdata_q;
+					if (tag_re)
+						tag_rdata_r <= tag_mem[tag_raddr_s];
+				end
+				assign tag_rdata[gts][gtw] = tag_rdata_r;
+`else
 				am_bram_sdp #(.W(TW), .ADDR_W(IW)) u_tag (
 					.clk(clk),
 					.we(tag_we_q[gtw]),
@@ -408,6 +419,7 @@ module atg_tu_cache #(
 					.raddr(tag_raddr_s),
 					.rdata(tag_rdata[gts][gtw])
 				);
+`endif
 			end
 		end
 	endgenerate
