@@ -484,7 +484,7 @@ module atg_mc #(
 	wire [LINE_BITS-1:0] pg_wdata;
 	wire [16+RW-1:0] pg_user;
 	/* The checked stream (gi_*), and past the atomic unit (g_*). */
-	wire gi_valid, gi_ready, gi_write, gi_nc;
+	wire gi_valid, gi_ready, gi_write, gi_nc, gi_atom;
 	wire [LA_W-1:0] gi_line;
 	wire [LINE_BYTES-1:0] gi_be;
 	wire [LINE_BITS-1:0] gi_wdata;
@@ -685,7 +685,6 @@ module atg_mc #(
 	wire mmu_walk_busy_c = (HAS_MMU_WALK != 0) ? mmu_walk_busy_r : 1'b0;
 	wire mmu_walk_sel = (HAS_MMU_WALK != 0) && mmu_walk_req_valid && !mmu_walk_busy_c;
 	wire [UW-1:0] mmu_walk_user = { 1'b0, {(RW){1'b0}}, MMU_WALK_KEY, 8'd0 } | ( {{(UW-1){1'b0}}, 1'b1} << 16 );
-	assign mmu_walk_req_ready = (HAS_MMU_WALK != 0) && !mmu_walk_busy_c && gi_ready;
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
@@ -717,13 +716,14 @@ module atg_mc #(
 	wire pg_skid_busy;
 	generate
 	if (HAS_MMU_L1 != 0 && HAS_L2 != 0) begin : g_pg_skid
-		localparam PG_SKID_W = 1 + LA_W + LINE_BYTES + LINE_BITS + 1 + UW;
+		localparam PG_SKID_W = 1 + LA_W + LINE_BYTES + LINE_BITS + 1 + 1 + UW;
 		wire pg_s_in_v = mmu_walk_sel ? 1'b1 : pg_valid;
 		wire [PG_SKID_W-1:0] pg_s_in_d = {
 			mmu_walk_sel ? 1'b0 : pg_write,
 			mmu_walk_sel ? mmu_walk_req_addr[ADDR_W-1:LINE_SHIFT] : pg_line,
 			mmu_walk_sel ? MMU_ZERO_BE : pg_be,
 			mmu_walk_sel ? MMU_ZERO_LINE : pg_wdata,
+			mmu_walk_sel ? 1'b0 : pg_atom,
 			mmu_walk_sel ? 1'b0 : pg_nc,
 			mmu_walk_sel ? mmu_walk_user : {pg_nc, pg_user}
 		};
@@ -736,22 +736,26 @@ module atg_mc #(
 			.out_valid(pg_s_out_v), .out_valid_b(), .out_ready(gi_ready),
 			.out_data(pg_s_out_d)
 		);
+		assign mmu_walk_req_ready = (HAS_MMU_WALK != 0) && !mmu_walk_busy_c && pg_s_in_r;
 		assign pg_ready     = mmu_walk_sel ? 1'b0 : pg_s_in_r;
 		assign gi_valid     = pg_s_out_v;
 		assign gi_write     = pg_s_out_d[PG_SKID_W-1];
 		assign gi_line      = pg_s_out_d[PG_SKID_W-2 -: LA_W];
 		assign gi_be        = pg_s_out_d[PG_SKID_W-2-LA_W -: LINE_BYTES];
-		assign gi_wdata     = pg_s_out_d[1+UW +: LINE_BITS];
+		assign gi_wdata     = pg_s_out_d[2+UW +: LINE_BITS];
+		assign gi_atom      = pg_s_out_d[1+UW];
 		assign gi_nc        = pg_s_out_d[UW];
 		assign gi_user      = pg_s_out_d[UW-1:0];
 		assign pg_skid_busy = pg_s_out_v;
 	end else begin : g_no_pg_skid
+		assign mmu_walk_req_ready = (HAS_MMU_WALK != 0) && !mmu_walk_busy_c && gi_ready;
 		assign pg_ready     = mmu_walk_sel ? 1'b0 : gi_ready;
 		assign gi_valid     = mmu_walk_sel ? 1'b1 : pg_valid;
 		assign gi_write     = mmu_walk_sel ? 1'b0 : pg_write;
 		assign gi_line      = mmu_walk_sel ? mmu_walk_req_addr[ADDR_W-1:LINE_SHIFT] : pg_line;
 		assign gi_be        = mmu_walk_sel ? MMU_ZERO_BE : pg_be;
 		assign gi_wdata     = mmu_walk_sel ? MMU_ZERO_LINE : pg_wdata;
+		assign gi_atom      = mmu_walk_sel ? 1'b0 : pg_atom;
 		assign gi_nc        = mmu_walk_sel ? 1'b0 : pg_nc;
 		assign gi_user      = mmu_walk_sel ? mmu_walk_user : {pg_nc, pg_user};
 		assign pg_skid_busy = 1'b0;
@@ -771,7 +775,7 @@ module atg_mc #(
 			.LA_W(LA_W), .LINE_BYTES(LINE_BYTES), .UW(UW)
 		) atom (
 			.clk(clk), .rst_n(rst_n), .busy(atom_busy),
-			.i_valid(gi_valid), .i_ready(gi_ready), .i_write(gi_write), .i_atom(pg_atom), .i_line(gi_line),
+			.i_valid(gi_valid), .i_ready(gi_ready), .i_write(gi_write), .i_atom(gi_atom), .i_line(gi_line),
 			.i_be(gi_be), .i_wdata(gi_wdata), .i_nc(gi_nc), .i_user(gi_user),
 			.o_valid(g_valid), .o_ready(g_ready), .o_write(g_write), .o_line(g_line),
 			.o_be(g_be), .o_wdata(g_wdata), .o_nc(g_nc), .o_user(g_user),
