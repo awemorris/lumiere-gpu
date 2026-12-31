@@ -230,6 +230,9 @@ module atg_vf #(
 	wire vmux_k    = vmux_lock_r[5] ? vmux_lock_k_r[5] : vmux_pick;
 	wire [6:0] vmux_k_b;
 
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* max_fanout = 16 *)
+`endif
 	reg          r_rsp_write, r_ix_rsp_error, r_fx_rsp_error;
 `ifdef SYNTH_KINTEX7
 	

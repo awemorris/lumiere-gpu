@@ -111,6 +111,9 @@
 	reg [31:0] cur_draw_prim_id;
 	reg [31:0] r_out_pid_cur, r_out_layer_cur, r_out_vp_cur;
 	reg [31:0] r_out_prim_id, r_out_layer, r_out_vp_idx;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* max_fanout = 8 *)
+`endif
 	reg [3:0] r_out_sel_vp, r_out_sel_sc;
 	reg r_layer_drop;
 	integer s_idx;

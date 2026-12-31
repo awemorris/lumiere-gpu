@@ -294,6 +294,9 @@ module atg_rx_scan #(
 			kill <= st_wdata[3:0];
 
 	/* Coarse Tile Rasterizer Interface */
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* max_fanout = 16 *)
+`endif
 	reg coarse_tri_valid;
 	wire coarse_tri_ready;
 	reg coarse_tile_ready;
