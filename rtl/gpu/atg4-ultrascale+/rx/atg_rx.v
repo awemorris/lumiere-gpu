@@ -84,6 +84,9 @@ module atg_rx #(
 	output wire [7:0] pt_idx,
 	output wire [6:0] pt_word,
 	input wire [31:0] pt_rdata,
+`ifdef CFG_HAS_STG
+	input wire [BEAT_W-1:0] pt_rdata_w,
+`endif
 	output wire pt_free,
 	output wire [7:0] pt_free_idx,
 	/* Fragment warps to the SU (atg_su fl_*) */
@@ -190,6 +193,9 @@ module atg_rx #(
 		.mesh_valid(mesh_valid), .mesh_ready(mesh_ready), .mesh_tri(mesh_tri),
 		.mesh_last(mesh_last), .mesh_id(mesh_id),
 		.pt_rd(f_pt_rd), .pt_idx(f_pt_idx), .pt_word(f_pt_word), .pt_rdata(pt_rdata),
+`ifdef CFG_HAS_STG
+		.pt_rdata_w(pt_rdata_w),
+`endif
 		.pt_busy(f_pt_busy),
 		.front_pt_active(c_pt_busy),
 		.pt_free(pt_free), .pt_free_idx(pt_free_idx),

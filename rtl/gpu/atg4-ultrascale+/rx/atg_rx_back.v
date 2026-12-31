@@ -55,6 +55,9 @@ module atg_rx_back #(
 	output wire [7:0] pt_idx,
 	output wire [6:0] pt_word,
 	input wire [31:0] pt_rdata,
+`ifdef CFG_HAS_STG
+	input wire [BEAT_W-1:0] pt_rdata_w,
+`endif
 	output wire pt_busy,	/* this half reads */
 	input wire front_pt_active,	/* the front half reads */
 	output wire pt_free,
@@ -231,6 +234,9 @@ module atg_rx_back #(
 		.fq_valid(fq_valid), .fq_ready(fq_ready), .fq_xy(fq_xy), .fq_scov(fq_scov), .fq_ccov(fq_ccov),
 		.fq_end(fq_end), .busy(frag_busy),
 		.pt_rd(pt_rd), .pt_idx(pt_idx), .pt_word(pt_word), .pt_rdata(pt_rdata),
+`ifdef CFG_HAS_STG
+		.pt_rdata_w(pt_rdata_w),
+`endif
 		.pt_busy(pt_busy),
 		.c_pt_busy(front_pt_active),
 		.fl_req(fl_req), .fl_gnt(fl_gnt), .fl_we(fl_we), .fl_reg(fl_reg), .fl_lane(fl_lane),

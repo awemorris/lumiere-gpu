@@ -256,6 +256,9 @@ module atg_fpc #(
 	wire [7:0] rx_pt_idx, rx_pt_free_idx;
 	wire [6:0] rx_pt_word;
 	wire [31:0] rx_pt_rdata;
+`ifdef CFG_HAS_STG
+	wire [BEAT_W-1:0] rx_pt_rdata_w;
+`endif
 	wire [7:0] blk_done;
 	reg [7:0] pt_done_r;
 	always @(posedge clk or negedge rst_n) begin
@@ -324,7 +327,12 @@ module atg_fpc #(
 			.pt_exp_end(pxq_end), .pt_exp_blk(pxq_blk),
 			.pt_exp_grp(pxq_grp), .pt_exp_word(pxq_word),
 			.pt_exp_mask(pxq_mask), .pt_exp_data(pxq_data),
-			.pt_rd(rx_pt_rd), .pt_idx(rx_pt_idx), .pt_word(rx_pt_word), .pt_rdata(rx_pt_rdata), .pt_rdata_w(),
+			.pt_rd(rx_pt_rd), .pt_idx(rx_pt_idx), .pt_word(rx_pt_word), .pt_rdata(rx_pt_rdata),
+`ifdef CFG_HAS_STG
+			.pt_rdata_w(rx_pt_rdata_w),
+`else
+			.pt_rdata_w(),
+`endif
 			.pt_free(rx_pt_free), .pt_free_idx(rx_pt_free_idx),
 			.pt_ok(pt_ok), .pt_take(vl_gnt_i), .pt_warp(1'b0),
 			.pt_base(pt_base), .vl_go(vl_go_i), .vl_mask(vl_mask_i), .pt_done(blk_done),
@@ -359,6 +367,9 @@ module atg_fpc #(
 		assign pt_free = rx_pt_free;
 		assign pt_free_idx = rx_pt_free_idx;
 		assign rx_pt_rdata = pt_rdata;
+`ifdef CFG_HAS_STG
+		assign rx_pt_rdata_w = {NPHYS{pt_rdata}};
+`endif
 		assign blk_done = pt_done;
 		assign pt_scrub_busy = 1'b0;
 		assign pxq_ready = 1'b0;
@@ -699,6 +710,9 @@ module atg_fpc #(
 			.prim_valid(prim_valid && prim_ok), .prim_ready(rx_prim_ready),
 			.prim_vtx(prim_vtx), .prim_id(prim_id), .prim_free(prim_free), .prim_last(prim_last),
 			.pt_rd(rx_pt_rd), .pt_idx(rx_pt_idx), .pt_word(rx_pt_word), .pt_rdata(rx_pt_rdata),
+`ifdef CFG_HAS_STG
+			.pt_rdata_w(rx_pt_rdata_w),
+`endif
 			.pt_free(rx_pt_free), .pt_free_idx(rx_pt_free_idx),
 			.fl_req(fl_req_i), .fl_gnt(fl_gnt_i), .fl_we(fl_we_i), .fl_reg(fl_reg_i),
 			.fl_lane(fl_lane_i),
@@ -744,6 +758,9 @@ module atg_fpc #(
 			.prim_valid(prim_valid && prim_ok), .prim_ready(rx_prim_ready),
 			.prim_vtx(prim_vtx), .prim_id(prim_id), .prim_free(prim_free), .prim_last(prim_last),
 			.pt_rd(rx_pt_rd), .pt_idx(rx_pt_idx), .pt_word(rx_pt_word), .pt_rdata(rx_pt_rdata),
+`ifdef CFG_HAS_STG
+			.pt_rdata_w(rx_pt_rdata_w),
+`endif
 			.pt_free(rx_pt_free), .pt_free_idx(rx_pt_free_idx),
 			.fl_req(fl_req_i), .fl_gnt(fl_gnt_i), .fl_we(fl_we_i), .fl_reg(fl_reg_i),
 			.fl_lane(fl_lane_i),

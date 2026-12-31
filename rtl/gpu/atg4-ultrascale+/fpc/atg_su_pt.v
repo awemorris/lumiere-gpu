@@ -397,14 +397,16 @@ module atg_su_pt #(
 	end
 	assign pt_rdata = rd_hdr_mask_r3 ? pt_rdata_nxt : 32'd0;
 
-	/* Wide PT read port (NPHYS words/cycle, spec §8.3) for SHARED_PT != 0 */
+	/* Wide PT read port (up to 4 words/cycle, spec §8.3) for SHARED_PT != 0.
+	 * Capped at RD_W = min(NPHYS, 4) so NPHYS >= 8 does not scale banks by NPHYS^2. */
+	localparam integer RD_W = (NPHYS > 4) ? 4 : NPHYS;
 	generate
-	if (SHARED_PT != 0 && NPHYS > 1) begin : g_pt_wide_rd
+	if (SHARED_PT != 0 && RD_W > 1) begin : g_pt_wide_rd
 		genvar grp, grb;
 		for (grp = 0; grp < NPHYS; grp = grp + 1) begin : g_wrp
 			if (grp == 0) begin : g_rp0
 				assign pt_rdata_w[31:0] = pt_rdata;
-			end else begin : g_rpn
+			end else if (grp < RD_W) begin : g_rpn
 				wire [WORD_W-1:0] word_rp;
 				wire wrp_co_unused;
 				am_add #(.W(WORD_W)) u_wrp_add (
@@ -445,6 +447,8 @@ module atg_su_pt #(
 					assign rp_rdata_nxt[grpsl*2 +: 2] = rdata_rp_b[rb_r3_sl[grpsl]*2 +: 2];
 				end
 				assign pt_rdata_w[grp*32 +: 32] = rp_rdata_nxt;
+			end else begin : g_rp_zero
+				assign pt_rdata_w[grp*32 +: 32] = 32'd0;
 			end
 		end
 	end else begin : g_pt_narrow_rd
