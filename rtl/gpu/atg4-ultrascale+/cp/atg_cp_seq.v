@@ -290,6 +290,9 @@ module atg_cp_seq #(
 	
 `endif
 	reg st_is_exec_r;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* max_fanout = 8 *)
+`endif
 	reg use_fw;
 	reg [31:0] hdr_r;
 	wire ghci_priv_op_w = (hdr_r[7:4] == 4'h1 && (!hdr_r[3] || hdr_r[7:0] == 8'h18)) ||
