@@ -976,10 +976,11 @@ module atg_tu_bc #(
 	wire [7:0] bc1_alpha_w = ((c_idx == 2'b11) && !bc1_4color) ? 8'd0 : 8'hFF;
 
 	reg [7:0] bc_c_r_r, bc_c_g_r, bc_c_b_r, bc1_alpha_r;
-	wire [7:0] bc_c_r    = (PIPE_2STAGE != 0) ? bc_c_r_r    : bc_c_r_w;
-	wire [7:0] bc_c_g    = (PIPE_2STAGE != 0) ? bc_c_g_r    : bc_c_g_w;
-	wire [7:0] bc_c_b    = (PIPE_2STAGE != 0) ? bc_c_b_r    : bc_c_b_w;
-	wire [7:0] bc1_alpha = (PIPE_2STAGE != 0) ? bc1_alpha_r : bc1_alpha_w;
+	reg [7:0] s2_bc_c_r_r, s2_bc_c_g_r, s2_bc_c_b_r, s2_bc1_alpha_r;
+	wire [7:0] bc_c_r    = (PIPE_2STAGE >= 2) ? s2_bc_c_r_r    : (PIPE_2STAGE != 0) ? bc_c_r_r    : bc_c_r_w;
+	wire [7:0] bc_c_g    = (PIPE_2STAGE >= 2) ? s2_bc_c_g_r    : (PIPE_2STAGE != 0) ? bc_c_g_r    : bc_c_g_w;
+	wire [7:0] bc_c_b    = (PIPE_2STAGE >= 2) ? s2_bc_c_b_r    : (PIPE_2STAGE != 0) ? bc_c_b_r    : bc_c_b_w;
+	wire [7:0] bc1_alpha = (PIPE_2STAGE >= 2) ? s2_bc1_alpha_r : (PIPE_2STAGE != 0) ? bc1_alpha_r : bc1_alpha_w;
 
 	/* -------------------------------------------------------------
 	 * 2. BC2 Alpha (Explicit 4-bit)
@@ -1211,7 +1212,21 @@ module atg_tu_bc #(
 				assign wres[wi] = c6 ? hi1 : hi0;
 				assign w_unused[wi - 1] = &{1'b0, slo_u, co0u, co1u};
 			end
-			assign bc7_ch[gc7] = wres[m6_idx_eff];
+			if (PIPE_2STAGE >= 2) begin : g_bc7_s2
+				reg [7:0] wres_r [0:15];
+				reg [3:0] m6_idx_s2_r;
+				integer kw7;
+				always @(posedge clk) begin
+					if (in_ready) begin
+						m6_idx_s2_r <= m6_idx_eff;
+						for (kw7 = 0; kw7 < 16; kw7 = kw7 + 1)
+							wres_r[kw7] <= wres[kw7];
+					end
+				end
+				assign bc7_ch[gc7] = wres_r[m6_idx_s2_r];
+			end else begin : g_bc7_no_s2
+				assign bc7_ch[gc7] = wres[m6_idx_eff];
+			end
 			assign bc7_unused[gc7] = &{1'b0, w_unused};
 		end
 
@@ -1238,15 +1253,16 @@ module atg_tu_bc #(
 	/* -------------------------------------------------------------
 	 * 6. Format Multiplexing and Fanout-Decoupled Output Registers
 	 * ------------------------------------------------------------- */
-	reg        s1_valid_r;
-	reg [3:0]  s1_fmt_bc_r;
+	reg        s1_valid_r, s2_valid_r;
+	reg [3:0]  s1_fmt_bc_r, s2_fmt_bc_r;
 	reg [7:0]  s1_bc2_alpha_r, s1_interp_val_a_r, s1_interp_val_g_r;
-	reg [63:0] s1_next_fp16_r;
-	wire [3:0]  fmt_bc_eff       = (PIPE_2STAGE != 0) ? s1_fmt_bc_r       : fmt_bc;
-	wire [7:0]  bc2_alpha_eff    = (PIPE_2STAGE != 0) ? s1_bc2_alpha_r    : bc2_alpha;
-	wire [7:0]  interp_val_a_eff = (PIPE_2STAGE != 0) ? s1_interp_val_a_r : interp_val_a;
-	wire [7:0]  interp_val_g_eff = (PIPE_2STAGE != 0) ? s1_interp_val_g_r : interp_val_g;
-	wire [63:0] next_fp16_eff    = (PIPE_2STAGE != 0) ? s1_next_fp16_r    : next_fp16;
+	reg [7:0]  s2_bc2_alpha_r, s2_interp_val_a_r, s2_interp_val_g_r;
+	reg [63:0] s1_next_fp16_r, s2_next_fp16_r;
+	wire [3:0]  fmt_bc_eff       = (PIPE_2STAGE >= 2) ? s2_fmt_bc_r       : (PIPE_2STAGE != 0) ? s1_fmt_bc_r       : fmt_bc;
+	wire [7:0]  bc2_alpha_eff    = (PIPE_2STAGE >= 2) ? s2_bc2_alpha_r    : (PIPE_2STAGE != 0) ? s1_bc2_alpha_r    : bc2_alpha;
+	wire [7:0]  interp_val_a_eff = (PIPE_2STAGE >= 2) ? s2_interp_val_a_r : (PIPE_2STAGE != 0) ? s1_interp_val_a_r : interp_val_a;
+	wire [7:0]  interp_val_g_eff = (PIPE_2STAGE >= 2) ? s2_interp_val_g_r : (PIPE_2STAGE != 0) ? s1_interp_val_g_r : interp_val_g;
+	wire [63:0] next_fp16_eff    = (PIPE_2STAGE >= 2) ? s2_next_fp16_r    : (PIPE_2STAGE != 0) ? s1_next_fp16_r    : next_fp16;
 
 	reg [31:0] next_rgba;
 	always @(*) begin
@@ -1266,6 +1282,7 @@ module atg_tu_bc #(
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
 			s1_valid_r      <= 1'b0;
+			s2_valid_r      <= 1'b0;
 			out_valid_r     <= 1'b0;
 			out_valid_rep_r <= 12'd0;
 			out_rgba_r      <= 32'd0;
@@ -1282,11 +1299,21 @@ module atg_tu_bc #(
 				s1_interp_val_a_r <= interp_val_a;
 				s1_interp_val_g_r <= interp_val_g;
 				s1_next_fp16_r    <= next_fp16;
-				out_valid_r       <= (PIPE_2STAGE != 0) ? s1_valid_r : in_valid;
+				s2_valid_r        <= s1_valid_r;
+				s2_fmt_bc_r       <= s1_fmt_bc_r;
+				s2_bc_c_r_r       <= bc_c_r_r;
+				s2_bc_c_g_r       <= bc_c_g_r;
+				s2_bc_c_b_r       <= bc_c_b_r;
+				s2_bc1_alpha_r    <= bc1_alpha_r;
+				s2_bc2_alpha_r    <= s1_bc2_alpha_r;
+				s2_interp_val_a_r <= s1_interp_val_a_r;
+				s2_interp_val_g_r <= s1_interp_val_g_r;
+				s2_next_fp16_r    <= s1_next_fp16_r;
+				out_valid_r       <= (PIPE_2STAGE >= 2) ? s2_valid_r : (PIPE_2STAGE != 0) ? s1_valid_r : in_valid;
 			end
 			for (kout = 0; kout < 12; kout = kout + 1) begin
 				if (in_ready_s[kout])
-					out_valid_rep_r[kout] <= (PIPE_2STAGE != 0) ? s1_valid_r : in_valid;
+					out_valid_rep_r[kout] <= (PIPE_2STAGE >= 2) ? s2_valid_r : (PIPE_2STAGE != 0) ? s1_valid_r : in_valid;
 			end
 			for (kout = 0; kout < 4; kout = kout + 1) begin
 				if (in_ready_s[kout])

@@ -254,7 +254,7 @@ module atg_tu_ffront #(
 		wire bc_in_rdy_u, bc_out_vld_u;
 		wire [31:0] bc_rgba_p2;
 		wire [63:0] bc_fp16_p2;
-		atg_tu_decp #(.ENABLE_BC(ENABLE_BC), .ENABLE_BC6H(ENABLE_BC6H), .ENABLE_BC7(ENABLE_BC7), .PIPE_2STAGE(1)) u_decp (
+		atg_tu_decp #(.ENABLE_BC(ENABLE_BC), .ENABLE_BC6H(ENABLE_BC6H), .ENABLE_BC7(ENABLE_BC7), .PIPE_2STAGE(2)) u_decp (
 			.clk(clk), .rst_n(rst_n),
 			.in_valid(1'b1), .in_ready(bc_in_rdy_u),
 			.is_bc(1'b1), .fmt(bc_fmt_sel),
@@ -262,12 +262,12 @@ module atg_tu_ffront #(
 			.out_valid(bc_out_vld_u), .out_ready(1'b1),
 			.out_rgba(bc_rgba_p2), .out_fp16(bc_fp16_p2)
 		);
-		/* Align 2-cycle atg_tu_decp (P3) to 4-cycle PE (P5) */
-		(* extract_reset = "no" *) reg [31:0] bc_rgba_p4, bc_rgba_p5;
-		(* extract_reset = "no" *) reg [63:0] bc_fp16_p4, bc_fp16_p5;
+		/* Align 3-cycle atg_tu_decp (P4) to 4-cycle PE (P5) */
+		(* extract_reset = "no" *) reg [31:0] bc_rgba_p5;
+		(* extract_reset = "no" *) reg [63:0] bc_fp16_p5;
 		always @(posedge clk) begin
-			bc_rgba_p4 <= bc_rgba_p2; bc_rgba_p5 <= bc_rgba_p4;
-			bc_fp16_p4 <= bc_fp16_p2; bc_fp16_p5 <= bc_fp16_p4;
+			bc_rgba_p5 <= bc_rgba_p2;
+			bc_fp16_p5 <= bc_fp16_p2;
 		end
 		assign bc_rgba_pe = bc_rgba_p5;
 		assign bc_fp16_pe = bc_fp16_p5;
