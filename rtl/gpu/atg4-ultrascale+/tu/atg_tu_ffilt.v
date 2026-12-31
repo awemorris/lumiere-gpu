@@ -705,7 +705,9 @@ module atg_tu_ffilt #(
 	(* extract_reset = "no", shreg_extract = "no" *)
 `endif
 	reg [3:0] fma_tag_d2_p, fma_tag_d2_n;
-`ifndef SYNTH_KINTEX_ULTRASCALE
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* max_fanout = 4, shreg_extract = "no" *)
+`else
 	(* extract_reset = "no", shreg_extract = "no" *)
 `endif
 	reg [3:0] fma_tag_d3 [0:31];
@@ -783,8 +785,8 @@ module atg_tu_ffilt #(
 		reg [15:0] mm_init;
 		(* extract_reset = "no" *) reg [31:0] mm_val_d1, mm_val_d2, mm_val_d3;
 		(* extract_reset = "no" *) reg        mm_wnz_d1, mm_wnz_d2, mm_wnz_d3;
-		(* extract_reset = "no" *) reg [31:0] mm_res_d [4:10];
-		(* extract_reset = "no" *) reg [10:4] mm_wnz_d;
+		(* extract_reset = "no", shreg_extract = "no" *) reg [31:0] mm_res_d [4:10];
+		(* extract_reset = "no", shreg_extract = "no" *) reg [10:4] mm_wnz_d;
 		integer mmi;
 		always @(posedge clk or posedge rst_inv) begin
 			if (rst_inv) begin

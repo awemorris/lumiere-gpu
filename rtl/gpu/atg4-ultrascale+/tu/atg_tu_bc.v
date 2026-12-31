@@ -1049,8 +1049,12 @@ module atg_tu_bc #(
 	wire [7:0] g1_bc5 = g_blk[15:8];
 	wire [2:0] gidx_bc5 = get_aidx3(g_blk, sub_texel);
 
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* max_fanout = 4 *)
+`endif
 	reg [7:0] s1_a0_r, s1_a1_r, s1_g0_r, s1_g1_r;
 	reg [2:0] s1_aidx_r, s1_gidx_r;
+	reg       s1_a_gt_r, s1_g_gt_r;
 	wire [7:0] a0_eff   = (PIPE_2STAGE >= 2) ? s1_a0_r   : a0;
 	wire [7:0] a1_eff   = (PIPE_2STAGE >= 2) ? s1_a1_r   : a1;
 	wire [2:0] aidx_eff = (PIPE_2STAGE >= 2) ? s1_aidx_r : aidx;
@@ -1060,8 +1064,10 @@ module atg_tu_bc #(
 
 	wire [7:0] a_gt_d, g_gt_d;
 	wire a_gt_bo, g_gt_bo;
-	am_sub #(.W(8)) u_a_gt (.a(a1_eff), .b(a0_eff), .bi(1'b0), .d(a_gt_d), .bo(a_gt_bo));
-	am_sub #(.W(8)) u_g_gt (.a(g1_eff), .b(g0_eff), .bi(1'b0), .d(g_gt_d), .bo(g_gt_bo));
+	am_sub #(.W(8)) u_a_gt (.a(a1),     .b(a0),     .bi(1'b0), .d(a_gt_d), .bo(a_gt_bo));
+	am_sub #(.W(8)) u_g_gt (.a(g1_bc5), .b(g0_bc5), .bi(1'b0), .d(g_gt_d), .bo(g_gt_bo));
+	wire a_gt_eff = (PIPE_2STAGE >= 2) ? s1_a_gt_r : a_gt_bo;
+	wire g_gt_eff = (PIPE_2STAGE >= 2) ? s1_g_gt_r : g_gt_bo;
 
 	wire [7:0] interp_val [0:1];
 	wire [1:0] interp_unused;
@@ -1070,7 +1076,7 @@ module atg_tu_bc #(
 		wire [7:0] c0   = (gch == 0) ? a0_eff   : g0_eff;
 		wire [7:0] c1   = (gch == 0) ? a1_eff   : g1_eff;
 		wire [2:0] cidx = (gch == 0) ? aidx_eff : gidx_eff;
-		wire       c_gt = (gch == 0) ? a_gt_bo : g_gt_bo;
+		wire       c_gt = (gch == 0) ? a_gt_eff : g_gt_eff;
 
 		wire [7:0] d7_res [0:5];
 		wire [5:0] d7_unused;
@@ -1319,9 +1325,11 @@ module atg_tu_bc #(
 				s1_a0_r           <= a0;
 				s1_a1_r           <= a1;
 				s1_aidx_r         <= aidx;
+				s1_a_gt_r         <= a_gt_bo;
 				s1_g0_r           <= g0_bc5;
 				s1_g1_r           <= g1_bc5;
 				s1_gidx_r         <= gidx_bc5;
+				s1_g_gt_r         <= g_gt_bo;
 				s1_next_fp16_r    <= next_fp16;
 				s2_valid_r        <= s1_valid_r;
 				s2_fmt_bc_r       <= s1_fmt_bc_r;
