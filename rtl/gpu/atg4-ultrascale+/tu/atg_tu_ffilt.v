@@ -851,17 +851,74 @@ module atg_tu_ffilt #(
 		end
 	end
 	wire [127:0] fin;
+	wire [127:0] acc_kf_fin;
+	wire [31:0]  kf_fin_eff;
+	wire [7:0]   fin_we_p0_eff, fin_we_n1_eff, fin_we_p2_eff, fin_we_n3_eff;
+	wire         ycc_out_ready;
 	generate
 	if (ENABLE_SAMPLER_YCBCR != 0) begin : g_ycbcr
 		atg_tu_ycbcr u_ycbcr (
+			.clk(clk),
+			.rst_n(rst_n),
 			.i_en(r_ycbcr_en),
 			.i_model(r_ycbcr_cfg[2:0]),
 			.i_range(r_ycbcr_cfg[3]),
 			.i_rgba(fin_raw),
 			.o_rgba(fin)
 		);
+		(* shreg_extract = "no" *) reg [3:0]   ycc_we_p0_d, ycc_we_n1_d, ycc_we_p2_d, ycc_we_n3_d;
+		(* shreg_extract = "no" *) reg [1:0]   ycc_kf_d  [0:3];
+		(* shreg_extract = "no" *) reg [127:0] ycc_acc_d [0:3];
+		reg ycc_out_rdy_r;
+		integer gy;
+		always @(posedge clk or posedge rst_inv) begin
+			if (rst_inv) begin
+				ycc_we_p0_d   <= 4'd0;
+				ycc_we_n1_d   <= 4'd0;
+				ycc_we_p2_d   <= 4'd0;
+				ycc_we_n3_d   <= 4'd0;
+				ycc_out_rdy_r <= 1'b0;
+			end else if (sess_abort) begin
+				ycc_we_p0_d   <= 4'd0;
+				ycc_we_n1_d   <= 4'd0;
+				ycc_we_p2_d   <= 4'd0;
+				ycc_we_n3_d   <= 4'd0;
+				ycc_out_rdy_r <= 1'b0;
+			end else begin
+				ycc_we_p0_d <= {ycc_we_p0_d[2:0], fin_we_p0[0]};
+				ycc_we_n1_d <= {ycc_we_n1_d[2:0], !fin_we_n1[0]};
+				ycc_we_p2_d <= {ycc_we_p2_d[2:0], fin_we_p2[0]};
+				ycc_we_n3_d <= {ycc_we_n3_d[2:0], !fin_we_n3[0]};
+				if (ycc_we_n3_d[3])
+					ycc_out_rdy_r <= 1'b1;
+				else if (st_out_r == OUT && ycc_out_rdy_r && tr_ready)
+					ycc_out_rdy_r <= 1'b0;
+			end
+		end
+		always @(posedge clk) begin
+			ycc_kf_d[0]  <= kf_fin_r[1:0];
+			ycc_acc_d[0] <= acc_kf_q;
+			for (gy = 1; gy < 4; gy = gy + 1) begin
+				ycc_kf_d[gy]  <= ycc_kf_d[gy-1];
+				ycc_acc_d[gy] <= ycc_acc_d[gy-1];
+			end
+		end
+		assign fin_we_p0_eff = {8{ycc_we_p0_d[3]}};
+		assign fin_we_n1_eff = {8{~ycc_we_n1_d[3]}};
+		assign fin_we_p2_eff = {8{ycc_we_p2_d[3]}};
+		assign fin_we_n3_eff = {8{~ycc_we_n3_d[3]}};
+		assign acc_kf_fin    = ycc_acc_d[3];
+		assign kf_fin_eff    = {16{ycc_kf_d[3]}};
+		assign ycc_out_ready = ycc_out_rdy_r;
 	end else begin : g_no_ycbcr
-		assign fin = fin_raw;
+		assign fin           = fin_raw;
+		assign fin_we_p0_eff = fin_we_p0;
+		assign fin_we_n1_eff = fin_we_n1;
+		assign fin_we_p2_eff = fin_we_p2;
+		assign fin_we_n3_eff = fin_we_n3;
+		assign acc_kf_fin    = acc_kf_q;
+		assign kf_fin_eff    = kf_fin_r;
+		assign ycc_out_ready = 1'b1;
 	end
 	endgenerate
 
@@ -887,8 +944,8 @@ module atg_tu_ffilt #(
 	wire [127:0] fin_swz = fin_swz_raw;
 	always @(*) begin
 		for (i = 0; i < 16; i = i + 1) begin
-			fin_q_raw[i*8 +: 8] = !mask_fin_r[{i[3:0], kf_fin_r[i*2 +: 2]}] ? 8'd0 :
-				gathq_fin_r[i] ? acc_kf_q[i*8 +: 8] : fin_swz[i*8 +: 8];
+			fin_q_raw[i*8 +: 8] = !mask_fin_r[{i[3:0], kf_fin_eff[i*2 +: 2]}] ? 8'd0 :
+				gathq_fin_r[i] ? acc_kf_fin[i*8 +: 8] : fin_swz[i*8 +: 8];
 		end
 	end
 	wire [127:0] fin_q = fin_q_raw;
@@ -914,7 +971,7 @@ module atg_tu_ffilt #(
 	wire ld_n = ld_n_g[0];
 
 	assign tc_ready = ld && !sess_abort;
-	assign tr_valid = (st_out_r == OUT) && !sess_abort;
+	assign tr_valid = (st_out_r == OUT) && ycc_out_ready && !sess_abort;
 	assign idle = ld && !mid;
 
 	/* The pass's fields, taken in every cycle of IDLE (the enables do not
@@ -1588,10 +1645,10 @@ module atg_tu_ffilt #(
 				};
 		end
 		for (m = 0; m < 8; m = m + 1) begin
-			if (fin_we_p0[m])  tr_data[0*128 + m*16 +: 16] <= fin_q[m*16 +: 16];
-			if (!fin_we_n1[m]) tr_data[1*128 + m*16 +: 16] <= fin_q[m*16 +: 16];
-			if (fin_we_p2[m])  tr_data[2*128 + m*16 +: 16] <= fin_q[m*16 +: 16];
-			if (!fin_we_n3[m]) tr_data[3*128 + m*16 +: 16] <= fin_q[m*16 +: 16];
+			if (fin_we_p0_eff[m])  tr_data[0*128 + m*16 +: 16] <= fin_q[m*16 +: 16];
+			if (!fin_we_n1_eff[m]) tr_data[1*128 + m*16 +: 16] <= fin_q[m*16 +: 16];
+			if (fin_we_p2_eff[m])  tr_data[2*128 + m*16 +: 16] <= fin_q[m*16 +: 16];
+			if (!fin_we_n3_eff[m]) tr_data[3*128 + m*16 +: 16] <= fin_q[m*16 +: 16];
 		end
 		/* the accumulators: clear in LOAD1, bypass or gather (PV), term (am_fp_fma_usp), 4b-nibble for FMA (FO<=8) */
 		for (i = 0; i < 8; i = i + 1) begin
