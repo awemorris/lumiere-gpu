@@ -474,7 +474,7 @@ module atg_rop_wb #(
 `ifdef CFG_ROP_DUAL_SOURCE
 	reg [511:0] src1;
 `endif
-	(* max_fanout = 16 *) reg [2:0] rt;
+	(* max_fanout = 8 *) reg [2:0] rt;
 	reg [11:0] cur_layer;
 	reg [31:0] addr;
 	reg [LINE_SHIFT-1:0] off [0:1];
@@ -1900,7 +1900,7 @@ module atg_rop_wb #(
 	wire [N_BE16-1:0] ed0_clr_buf, ed1_clr_buf;
 
 `ifdef SYNTH_KINTEX7
-	reg [N_PRED-1:0] r_wdata_ce_r;
+	(* max_fanout = 8 *) reg [N_PRED-1:0] r_wdata_ce_r;
 	wire [1:0] fill_we0_mid, fill_we1_mid;
 	wire [N_PRED-1:0] fill_we0_leaf, fill_we1_leaf;
 	LUT1 #(.INIT(2'h2)) u_fw0m0 (.I0(fill_we0_w), .O(fill_we0_mid[0]));
@@ -1988,7 +1988,7 @@ module atg_rop_wb #(
 	end
 	endgenerate
 `elsif SYNTH_KINTEX_ULTRASCALE
-	reg [N_PRED-1:0] r_wdata_ce_r;
+	(* max_fanout = 8 *) reg [N_PRED-1:0] r_wdata_ce_r;
 	wire [1:0] fill_we0_mid, fill_we1_mid;
 	wire [N_PRED-1:0] fill_we0_leaf, fill_we1_leaf;
 	assign fill_we0_mid[0] = fill_we0_w;
@@ -2084,7 +2084,7 @@ module atg_rop_wb #(
 	localparam integer N_CW_A  = 2 * N_NIB + 2 * N_BE8;
 	localparam integer N_LPE_P = (N_LPE_A + 9) / 10;
 	localparam integer N_CW_P  = (N_CW_A + 9) / 10;
-	(* equivalent_register_removal = "no", max_fanout = 16 *) reg [N_NIB-1:0] r_wdata_ce_r;
+	(* equivalent_register_removal = "no", max_fanout = 8 *) reg [N_NIB-1:0] r_wdata_ce_r;
 	(* equivalent_register_removal = "no" *) reg [N_FW-1:0] r_st_fill_fw;
 	reg [3:0] wait_rsp_fw, req_valid_fw;
 	(* equivalent_register_removal = "no" *) reg [N_FW-1:0] r_row_read_fw;
