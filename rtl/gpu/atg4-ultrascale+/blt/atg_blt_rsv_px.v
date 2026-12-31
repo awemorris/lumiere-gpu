@@ -1526,7 +1526,20 @@ module atg_blt_rsv_px #(
 	reg fv_start;
 	reg [2:0] fv_n;
 	reg [511:0] fv_in_s;
-
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	reg fv_start_d0;
+	reg [2:0] fv_n_d0;
+	reg [6:0] fv_end_d0;
+	always @(posedge clk or negedge frst_n) begin
+		if (!frst_n) begin
+			fv_start_d0 <= 1'b0;
+			fv_start <= 1'b0;
+		end else begin
+			fv_start_d0 <= fire_t[11] && slow_t[11];
+			fv_start <= fv_start_d0;
+		end
+	end
+`else
 	always @(posedge clk or negedge frst_n) begin
 		if (!frst_n) begin
 			fv_start <= 1'b0;
@@ -1534,6 +1547,7 @@ module atg_blt_rsv_px #(
 			fv_start <= fire_t[11] && slow_t[11];
 		end
 	end
+`endif
 
 	wire [6:0] fv_end_sum_w;
 	wire fv_end_co_unused;
@@ -1576,20 +1590,24 @@ module atg_blt_rsv_px #(
 	end else begin : g_win_fv_full
 		assign win_512_fv = win_align_fv_out[511:0];
 	end
+	reg [511:0] win_512_fv_r;
+	always @(posedge clk) begin
+		win_512_fv_r <= win_512_fv;
+	end
 	wire [511:0] win_512_fv_m0 = {
-		{2{win_512_fv[63:48]}}, {2{win_512_fv[47:32]}}, {2{win_512_fv[31:16]}}, {2{win_512_fv[15:0]}}
+		{2{win_512_fv_r[63:48]}}, {2{win_512_fv_r[47:32]}}, {2{win_512_fv_r[31:16]}}, {2{win_512_fv_r[15:0]}}
 	};
 	wire [511:0] win_512_fv_m1 = {
-		{2{win_512_fv[127:96]}}, {2{win_512_fv[95:64]}}, {2{win_512_fv[63:32]}}, {2{win_512_fv[31:0]}}
+		{2{win_512_fv_r[127:96]}}, {2{win_512_fv_r[95:64]}}, {2{win_512_fv_r[63:32]}}, {2{win_512_fv_r[31:0]}}
 	};
 	wire [511:0] win_512_fv_m2 = {
-		{2{win_512_fv[255:192]}}, {2{win_512_fv[191:128]}}, {2{win_512_fv[127:64]}}, {2{win_512_fv[63:0]}}
+		{2{win_512_fv_r[255:192]}}, {2{win_512_fv_r[191:128]}}, {2{win_512_fv_r[127:64]}}, {2{win_512_fv_r[63:0]}}
 	};
 	wire [511:0] win_512_fv_m3 = {
-		{2{win_512_fv[255:128]}}, {2{win_512_fv[127:0]}}
+		{2{win_512_fv_r[255:128]}}, {2{win_512_fv_r[127:0]}}
 	};
-	wire [511:0] win_512_fv_m4 = {2{win_512_fv[255:0]}};
-	wire [511:0] win_512_fv_eff = !ms2 ? win_512_fv :
+	wire [511:0] win_512_fv_m4 = {2{win_512_fv_r[255:0]}};
+	wire [511:0] win_512_fv_eff = !ms2 ? win_512_fv_r :
 		(psl_r == 3'd0) ? {384'd0, win_512_fv_m0[127:0]} :
 		(psl_r == 3'd1) ? {256'd0, win_512_fv_m1[255:0]} :
 		(psl_r == 3'd2) ? win_512_fv_m2 :
@@ -1597,11 +1615,21 @@ module atg_blt_rsv_px #(
 `else
 	wire [511:0] win_512_fv_eff = win_512_eff;
 `endif
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	always @(posedge clk) begin
+		fv_n_d0 <= r_n_tree[2:0];
+		fv_n <= fv_n_d0;
+		fv_end_d0 <= fv_end_sum_w;
+		fv_in_s <= win_512_fv_eff;
+		if (fv_start) fv_end_rep <= {2{fv_end_d0}};
+	end
+`else
 	always @(posedge clk) begin
 		fv_n <= r_n_tree[2:0];
 		fv_in_s <= win_512_fv_eff;
 		if (fv_start) fv_end_rep <= {2{fv_end_sum_w}};
 	end
+`endif
 
 	atg_blt_favg fv (
 		.clk(clk), .rst_n(frst_n), .i_valid(fv_start), .i_ready(f_ready), .fmt(fmt), .psl(psl),
