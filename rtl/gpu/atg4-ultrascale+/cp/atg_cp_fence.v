@@ -618,7 +618,13 @@ module atg_cp_fence #(
 `ifdef SYNTH_ASIC
 	assign fault_addr = fault_addr_r;
 `else
-	assign fault_addr = addr[31:0];
+	generate
+	if (ADDR_W >= 32) begin : g_fa_ge32
+		assign fault_addr = addr[31:0];
+	end else begin : g_fa_lt32
+		assign fault_addr = {{(32-ADDR_W){1'b0}}, addr};
+	end
+	endgenerate
 `endif
 	assign fault_tag = 8'd0;
 `ifdef SYNTH_KINTEX7
