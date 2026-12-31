@@ -997,7 +997,7 @@ module atg_blt_rsv_px #(
 	reg [127:0] p0_ds_d0, p0_ds_d1, p0_ds_d2, p0_ds_d3;
 	reg [31:0]  p0_ds_s0, p0_ds_s1, p0_ds_s2, p0_ds_s3;
 `ifdef SYNTH_KINTEX_ULTRASCALE
-	(* max_fanout = 4 *)
+	(* max_fanout = 8 *)
 `endif
 	reg [127:0] p1_ds_d01, p1_ds_d23;
 	reg [31:0]  p1_ds_s01, p1_ds_s23;
