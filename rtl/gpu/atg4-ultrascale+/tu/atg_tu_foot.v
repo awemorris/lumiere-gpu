@@ -1133,6 +1133,7 @@ module atg_tu_foot #(
 	/* Stage 1A -> Stage 1B Pipeline Registers (when LAT >= 3) */
 	(* srl_style = "register" *) reg [31:0] r1_lbase, r1b_lbase, r1c_lbase;
 	(* srl_style = "register" *) reg [15:0] r1_ti [0:3], r1b_ti [0:3], r1c_ti [0:3], r1c_ti_off [0:3];
+	reg [15:0] r1d_ti_q [0:3], r1d_tj_q [0:3];
 	(* srl_style = "register" *) reg [15:0] r1_tj [0:3], r1b_tj [0:3], r1c_tj [0:3];
 	(* srl_style = "register" *) reg [1:0]  r1_part [0:3], r1b_part [0:3], r1c_part [0:3];
 	(* srl_style = "register" *) reg        r1_tb [0:3], r1b_tb [0:3], r1c_tb [0:3];
@@ -1319,6 +1320,8 @@ module atg_tu_foot #(
 			r1d_fw        <= s1b_fw;
 			for (ki1d = 0; ki1d < NT; ki1d = ki1d + 1) begin
 				r1d_psl[ki1d]  <= s1b_psl;
+				r1d_ti_q[ki1d] <= (ENABLE_ASTC != 0) ? r1c_ti_off[ki1d] : 16'd0;
+				r1d_tj_q[ki1d] <= (ENABLE_ASTC != 0 && s1b_blk) ? tu_div_blk(r1c_tj[ki1d], r1c_bh) : 16'd0;
 				r1d_s1[ki1d]   <= s1_comb[ki1d];
 				r1d_fs[ki1d]   <= fs_comb[ki1d][31:0];
 				r1d_ti[ki1d]   <= (LAT >= 5) ? r1c_ti[ki1d]   : (LAT >= 3) ? r1b_ti[ki1d]   : (LAT >= 1) ? r0_ti[ki1d]   : ti_s0[ki1d];
@@ -1411,8 +1414,12 @@ module atg_tu_foot #(
 	for (g_r2m = 0; g_r2m < NT; g_r2m = g_r2m + 1) begin : g_r2_mod
 		wire [15:0] ti_src = (LAT >= 5) ? r1d_ti[g_r2m] : (LAT >= 3) ? r1b_ti[g_r2m] : (LAT >= 1) ? r0_ti[g_r2m] : ti_s0[g_r2m];
 		wire [15:0] tj_src = (LAT >= 5) ? r1d_tj[g_r2m] : (LAT >= 3) ? r1b_tj[g_r2m] : (LAT >= 1) ? r0_tj[g_r2m] : tj_s0[g_r2m];
-		assign r2_ti_next[g_r2m] = (ENABLE_ASTC != 0 && s1d_blk) ? tu_mod_blk(ti_src, s1d_bw) : {2'd0, ti_src[1:0]};
-		assign r2_tj_next[g_r2m] = (ENABLE_ASTC != 0 && s1d_blk) ? tu_mod_blk(tj_src, s1d_bh) : {2'd0, tj_src[1:0]};
+		assign r2_ti_next[g_r2m] = (ENABLE_ASTC != 0 && s1d_blk) ?
+			((LAT >= 5) ? tu_rem_blk(ti_src, r1d_ti_q[g_r2m], s1d_bw) : tu_mod_blk(ti_src, s1d_bw)) :
+			{2'd0, ti_src[1:0]};
+		assign r2_tj_next[g_r2m] = (ENABLE_ASTC != 0 && s1d_blk) ?
+			((LAT >= 5) ? tu_rem_blk(tj_src, r1d_tj_q[g_r2m], s1d_bh) : tu_mod_blk(tj_src, s1d_bh)) :
+			{2'd0, tj_src[1:0]};
 	end
 	for (g_r2m = NT; g_r2m < 4; g_r2m = g_r2m + 1) begin : g_r2_mod_z
 		assign r2_ti_next[g_r2m] = 4'd0;

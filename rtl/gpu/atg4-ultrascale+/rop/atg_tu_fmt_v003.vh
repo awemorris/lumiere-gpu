@@ -116,4 +116,18 @@ function [3:0] tu_mod_blk;
 	end
 endfunction
 
+/* Exact v - q * b (0..11) given precomputed q = tu_div_blk(v, b) */
+function [3:0] tu_rem_blk;
+	input [15:0] v;
+	input [15:0] q;
+	input [3:0] b;
+	reg [19:0] qb;
+	reg [15:0] rem;
+	begin
+		qb = q * {12'd0, b};
+		rem = v - qb[15:0];
+		tu_rem_blk = rem[3:0];
+	end
+endfunction
+
 /* verilator lint_on UNUSED */

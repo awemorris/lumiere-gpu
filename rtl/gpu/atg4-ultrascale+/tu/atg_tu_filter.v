@@ -540,19 +540,29 @@ module atg_tu_filter #(
 				(w5_ch[gc][16:0]  != 17'd0) && (wp5 != 17'd0)
 			};
 			wire mm_is_min5 = (rm_p[5] == 2'd1);
-			wire [7:0] mb0 = mm_act[0] ? by5_ch[gc][0  +: 8] : (mm_is_min5 ? 8'hFF : 8'h00);
-			wire [7:0] mb1 = mm_act[1] ? by5_ch[gc][8  +: 8] : (mm_is_min5 ? 8'hFF : 8'h00);
-			wire [7:0] mb2 = mm_act[2] ? by5_ch[gc][16 +: 8] : (mm_is_min5 ? 8'hFF : 8'h00);
-			wire [7:0] mb3 = mm_act[3] ? by5_ch[gc][24 +: 8] : (mm_is_min5 ? 8'hFF : 8'h00);
-			wire [7:0] m01 = mm_is_min5 ? ((mb0 < mb1) ? mb0 : mb1) : ((mb0 > mb1) ? mb0 : mb1);
-			wire [7:0] m23 = mm_is_min5 ? ((mb2 < mb3) ? mb2 : mb3) : ((mb2 > mb3) ? mb2 : mb3);
-			wire [7:0] m03 = mm_is_min5 ? ((m01 < m23) ? m01 : m23) : ((m01 > m23) ? m01 : m23);
-			wire       ma5 = |mm_act;
-			(* extract_reset = "no" *) reg [8:0] mm_d [6:13];
+			wire mm_is_min6 = (rm_p[6] == 2'd1);
+			wire mm_is_min7 = (rm_p[7] == 2'd1);
+			(* extract_reset = "no" *) reg [3:0]  mm_act_r;
+			(* extract_reset = "no" *) reg [31:0] mm_by6_r;
+			(* extract_reset = "no" *) reg [7:0]  mm_m01_r, mm_m23_r;
+			(* extract_reset = "no" *) reg        mm_ma6_r;
+			wire [7:0] mb0 = mm_act_r[0] ? mm_by6_r[0  +: 8] : (mm_is_min6 ? 8'hFF : 8'h00);
+			wire [7:0] mb1 = mm_act_r[1] ? mm_by6_r[8  +: 8] : (mm_is_min6 ? 8'hFF : 8'h00);
+			wire [7:0] mb2 = mm_act_r[2] ? mm_by6_r[16 +: 8] : (mm_is_min6 ? 8'hFF : 8'h00);
+			wire [7:0] mb3 = mm_act_r[3] ? mm_by6_r[24 +: 8] : (mm_is_min6 ? 8'hFF : 8'h00);
+			wire [7:0] m01 = mm_is_min6 ? ((mb0 < mb1) ? mb0 : mb1) : ((mb0 > mb1) ? mb0 : mb1);
+			wire [7:0] m23 = mm_is_min6 ? ((mb2 < mb3) ? mb2 : mb3) : ((mb2 > mb3) ? mb2 : mb3);
+			wire [7:0] m03 = mm_is_min7 ? ((mm_m01_r < mm_m23_r) ? mm_m01_r : mm_m23_r) : ((mm_m01_r > mm_m23_r) ? mm_m01_r : mm_m23_r);
+			(* extract_reset = "no" *) reg [8:0] mm_d [8:13];
 			integer mi;
 			always @(posedge clk) begin
-				mm_d[6] <= {ma5, m03};
-				for (mi = 7; mi <= 13; mi = mi + 1)
+				mm_act_r <= mm_act;
+				mm_by6_r <= by5_ch[gc];
+				mm_m01_r <= m01;
+				mm_m23_r <= m23;
+				mm_ma6_r <= |mm_act_r;
+				mm_d[8]  <= {mm_ma6_r, m03};
+				for (mi = 9; mi <= 13; mi = mi + 1)
 					mm_d[mi] <= mm_d[mi - 1];
 			end
 			wire       p_any13   = mm_d[13][8];
@@ -1223,19 +1233,29 @@ module atg_tu_filter #(
 				(w5[16:0]  != 17'd0) && (wp5 != 17'd0)
 			};
 			wire mm_is_min5 = (rm_p[5] == 2'd1);
-			wire [7:0] mb0 = mm_act[0] ? by5_ch[gc][0  +: 8] : (mm_is_min5 ? 8'hFF : 8'h00);
-			wire [7:0] mb1 = mm_act[1] ? by5_ch[gc][8  +: 8] : (mm_is_min5 ? 8'hFF : 8'h00);
-			wire [7:0] mb2 = mm_act[2] ? by5_ch[gc][16 +: 8] : (mm_is_min5 ? 8'hFF : 8'h00);
-			wire [7:0] mb3 = mm_act[3] ? by5_ch[gc][24 +: 8] : (mm_is_min5 ? 8'hFF : 8'h00);
-			wire [7:0] m01 = mm_is_min5 ? ((mb0 < mb1) ? mb0 : mb1) : ((mb0 > mb1) ? mb0 : mb1);
-			wire [7:0] m23 = mm_is_min5 ? ((mb2 < mb3) ? mb2 : mb3) : ((mb2 > mb3) ? mb2 : mb3);
-			wire [7:0] m03 = mm_is_min5 ? ((m01 < m23) ? m01 : m23) : ((m01 > m23) ? m01 : m23);
-			wire       ma5 = |mm_act;
-			(* extract_reset = "no" *) reg [8:0] mm_d [6:13];
+			wire mm_is_min6 = (rm_p[6] == 2'd1);
+			wire mm_is_min7 = (rm_p[7] == 2'd1);
+			(* extract_reset = "no" *) reg [3:0]  mm_act_r;
+			(* extract_reset = "no" *) reg [31:0] mm_by6_r;
+			(* extract_reset = "no" *) reg [7:0]  mm_m01_r, mm_m23_r;
+			(* extract_reset = "no" *) reg        mm_ma6_r;
+			wire [7:0] mb0 = mm_act_r[0] ? mm_by6_r[0  +: 8] : (mm_is_min6 ? 8'hFF : 8'h00);
+			wire [7:0] mb1 = mm_act_r[1] ? mm_by6_r[8  +: 8] : (mm_is_min6 ? 8'hFF : 8'h00);
+			wire [7:0] mb2 = mm_act_r[2] ? mm_by6_r[16 +: 8] : (mm_is_min6 ? 8'hFF : 8'h00);
+			wire [7:0] mb3 = mm_act_r[3] ? mm_by6_r[24 +: 8] : (mm_is_min6 ? 8'hFF : 8'h00);
+			wire [7:0] m01 = mm_is_min6 ? ((mb0 < mb1) ? mb0 : mb1) : ((mb0 > mb1) ? mb0 : mb1);
+			wire [7:0] m23 = mm_is_min6 ? ((mb2 < mb3) ? mb2 : mb3) : ((mb2 > mb3) ? mb2 : mb3);
+			wire [7:0] m03 = mm_is_min7 ? ((mm_m01_r < mm_m23_r) ? mm_m01_r : mm_m23_r) : ((mm_m01_r > mm_m23_r) ? mm_m01_r : mm_m23_r);
+			(* extract_reset = "no" *) reg [8:0] mm_d [8:13];
 			integer mi;
 			always @(posedge clk) begin
-				mm_d[6] <= {ma5, m03};
-				for (mi = 7; mi <= 13; mi = mi + 1)
+				mm_act_r <= mm_act;
+				mm_by6_r <= by5_ch[gc];
+				mm_m01_r <= m01;
+				mm_m23_r <= m23;
+				mm_ma6_r <= |mm_act_r;
+				mm_d[8]  <= {mm_ma6_r, m03};
+				for (mi = 9; mi <= 13; mi = mi + 1)
 					mm_d[mi] <= mm_d[mi - 1];
 			end
 			wire       p_any13   = mm_d[13][8];

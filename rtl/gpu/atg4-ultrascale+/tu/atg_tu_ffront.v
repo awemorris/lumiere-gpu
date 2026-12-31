@@ -130,7 +130,11 @@ module atg_tu_ffront #(
 	(* extract_reset = "no" *) reg [1:0] op1, cs1;
 	(* extract_reset = "no" *) reg [3:0] aid1;
 	(* extract_reset = "no" *) reg tb1;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* extract_reset = "no", max_fanout = 8 *) reg [127:0] raw1;
+`else
 	(* extract_reset = "no" *) reg [127:0] raw1;
+`endif
 `ifndef SYNTH_KINTEX_ULTRASCALE
 	(* extract_reset = "no" *)
 `endif
