@@ -82,6 +82,8 @@ module atg_fpc #(
 	output wire vf_busy,
 	output wire rx_busy,
 	output wire rop_busy,
+	output reg draw_kick_ack,
+	output reg raw_kick_ack,
 	output wire [3:0] vf_fsm,
 	output wire [3:0] rx_fsm,
 	output wire [3:0] rop_fsm,
@@ -681,7 +683,19 @@ module atg_fpc #(
 			.rsp_valid(v_rsp_valid), .rsp_write(v_rsp_write), .rsp_tag(v_rsp_tag),
 			.rsp_rdata(v_rsp_rdata), .rsp_error(v_rsp_error)
 		);
+		always @(posedge clk or negedge rst_n) begin
+			if (!rst_n)
+				draw_kick_ack <= 1'b0;
+			else
+				draw_kick_ack <= vf_draw_kick_u;
+		end
 	end else begin : g_no_vf
+		always @(posedge clk or negedge rst_n) begin
+			if (!rst_n)
+				draw_kick_ack <= 1'b0;
+			else
+				draw_kick_ack <= draw_kick;
+		end
 		assign vf_busy = 1'b0;
 		assign vf_fsm = 4'd0;
 		assign vf_vl_req = 1'b0;
@@ -729,6 +743,12 @@ module atg_fpc #(
 			.out_we(rx_st_we_u), .out_idx(rx_st_idx_u), .out_wdata(rx_st_wdata_u), .out_ctrl({rx_sess_abort_u, rx_raw_kick_u}),
 			.out_rst_n(rx_rst_n_u)
 		);
+		always @(posedge clk or negedge rst_n) begin
+			if (!rst_n)
+				raw_kick_ack <= 1'b0;
+			else
+				raw_kick_ack <= rx_raw_kick_u;
+		end
 
 `ifdef CFG_HAS_GPC
 		atg_rx_gpc #(
@@ -890,6 +910,12 @@ module atg_fpc #(
 			rx_pt_rdata, fl_gnt_i, rx_dx_ready, prim_ok, rx_prim_ready,
 			eds_req_ready, eds_rsp_valid, eds_rsp_smask,
 			mesh_valid, mesh_last, mesh_tri, mesh_id};
+		always @(posedge clk or negedge rst_n) begin
+			if (!rst_n)
+				raw_kick_ack <= 1'b0;
+			else
+				raw_kick_ack <= raw_kick;
+		end
 	end
 
 	if (HAS_ROP != 0) begin : g_rop
