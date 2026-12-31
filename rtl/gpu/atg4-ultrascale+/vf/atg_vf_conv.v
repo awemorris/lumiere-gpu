@@ -499,6 +499,122 @@ module atg_vf_conv
 
 	wire sys_start = p_fin[6] & vb_seen;
 
+`ifdef CFG_HAS_STG
+	/* NPHYS-lane beat coalescer: packs consecutive lanes of the same (reg, lane_group)
+	 * into one BEAT_W beat on Link (1) so SU RF writes up to NPHYS lanes per cycle. */
+	localparam integer LMOD_W = (NPHYS > 1) ? $clog2(NPHYS) : 1;
+	wire in_we_nxt = sys_active_pipe || p_v[6];
+	wire [5:0] in_reg_nxt  = sys_active_ctrl ? sys_reg_pipe : out_reg;
+	wire [4:0] in_lane_nxt = sys_active_ctrl ? sys_lane_r : out_lane;
+	wire [31:0] in_word_nxt = {
+		sys_active_b[1] ? sys_data_pipe[31:16] : cvt_out[31:16],
+		sys_active_b[0] ? sys_data_pipe[15:0]  : cvt_out[15:0]
+	};
+	reg buf_v;
+	reg [5:0] buf_reg;
+	reg [4:0] buf_lgrp;
+	reg [NPHYS-1:0] buf_lmask;
+	reg [BEAT_W-1:0] buf_data;
+	reg conv_done_pend;
+
+	wire [LMOD_W-1:0] in_lmod = in_lane_nxt[LMOD_W-1:0];
+	wire [4:0] in_lgrp = {in_lane_nxt[4:LMOD_W], {LMOD_W{1'b0}}};
+	wire can_merge = buf_v && in_we_nxt && (in_reg_nxt == buf_reg) &&
+		(in_lgrp == buf_lgrp) && !buf_lmask[in_lmod];
+	wire grp_full = can_merge && (in_lmod == {LMOD_W{1'b1}});
+	wire need_flush = buf_v && (!in_we_nxt || !can_merge || grp_full);
+
+	always @(posedge clk or posedge rst_sys) begin
+		if (rst_sys) begin
+			vl_we <= 1'b0;
+			conv_done <= 1'b0;
+			sys_active <= 1'b0;
+			sys_active_b <= 2'd0;
+			sys_active_ctrl <= 1'b0;
+			sys_cnt_ctrl <= 6'd0;
+			buf_v <= 1'b0;
+			buf_reg <= 6'd0;
+			buf_lgrp <= 5'd0;
+			buf_lmask <= {NPHYS{1'b0}};
+			buf_data <= {BEAT_W{1'b0}};
+			conv_done_pend <= 1'b0;
+		end else if (sess_abort) begin
+			vl_we <= 1'b0;
+			conv_done <= 1'b0;
+			sys_active <= 1'b0;
+			sys_active_b <= 2'd0;
+			sys_active_ctrl <= 1'b0;
+			sys_cnt_ctrl <= 6'd0;
+			buf_v <= 1'b0;
+			buf_lmask <= {NPHYS{1'b0}};
+			conv_done_pend <= 1'b0;
+		end else begin
+			conv_done <= 1'b0;
+			if (sys_active)
+				sys_cnt_ctrl <= sys_cnt_ctrl_next;
+			else if (sys_start)
+				sys_cnt_ctrl <= 6'd0;
+
+			if (sys_active) begin
+				if (sys_cnt_ctrl == 6'd63)
+					sys_active <= 1'b0;
+			end else if (p_fin[6]) begin
+				if (sys_start)
+					sys_active <= 1'b1;
+				else
+					conv_done_pend <= 1'b1;
+			end
+
+			sys_active_b    <= {2{sys_active_d}};
+			sys_active_ctrl <= sys_active_d;
+
+			if (!sys_active_pipe && sys_active_prev)
+				conv_done_pend <= 1'b1;
+
+			/* Beat coalescer output */
+			if (need_flush) begin
+				vl_we <= 1'b1;
+				vl_reg <= buf_reg;
+				vl_lane <= buf_lgrp;
+				for (bl = 0; bl < NPHYS; bl = bl + 1) begin
+					if (grp_full && (bl[LMOD_W-1:0] == in_lmod)) begin
+						vl_lmask[bl] <= 1'b1;
+						vl_data[bl*32 +: 32] <= in_word_nxt;
+					end else begin
+						vl_lmask[bl] <= buf_lmask[bl];
+						vl_data[bl*32 +: 32] <= buf_data[bl*32 +: 32];
+					end
+				end
+			end else begin
+				vl_we <= 1'b0;
+			end
+
+			/* Beat coalescer buffer update */
+			if (grp_full) begin
+				buf_v <= 1'b0;
+				buf_lmask <= {NPHYS{1'b0}};
+			end else if (can_merge) begin
+				buf_lmask[in_lmod] <= 1'b1;
+				buf_data[in_lmod*32 +: 32] <= in_word_nxt;
+			end else if (in_we_nxt) begin
+				buf_v <= 1'b1;
+				buf_reg <= in_reg_nxt;
+				buf_lgrp <= in_lgrp;
+				buf_lmask <= ({{(NPHYS-1){1'b0}}, 1'b1} << in_lmod);
+				buf_data[in_lmod*32 +: 32] <= in_word_nxt;
+			end else if (need_flush) begin
+				buf_v <= 1'b0;
+				buf_lmask <= {NPHYS{1'b0}};
+			end
+
+			if (conv_done_pend && !in_we_nxt && (!buf_v || grp_full || need_flush)) begin
+				conv_done <= 1'b1;
+				conv_done_pend <= 1'b0;
+			end
+		end
+	end
+	integer bl;
+`else
 	always @(posedge clk or posedge rst_sys) begin
 		if (rst_sys) begin
 			vl_we <= 1'b0;
@@ -544,22 +660,6 @@ module atg_vf_conv
 		end
 	end
 
-`ifdef CFG_HAS_STG
-	wire [4:0] vl_lane_nxt = sys_active_ctrl ? sys_lane_r : out_lane;
-	wire [31:0] vl_word_nxt = {
-		sys_active_b[1] ? sys_data_pipe[31:16] : cvt_out[31:16],
-		sys_active_b[0] ? sys_data_pipe[15:0]  : cvt_out[15:0]
-	};
-	integer bl;
-	always @(posedge clk) begin
-		vl_reg <= sys_active_ctrl ? sys_reg_pipe : out_reg;
-		vl_lane <= vl_lane_nxt;
-		for (bl = 0; bl < NPHYS; bl = bl + 1) begin
-			vl_data[bl*32 +: 32] <= vl_word_nxt;
-			vl_lmask[bl] <= ({27'd0, vl_lane_nxt} % NPHYS == bl);
-		end
-	end
-`else
 	always @(posedge clk) begin
 		vl_reg <= sys_active_ctrl ? sys_reg_pipe : out_reg;
 		vl_lane <= sys_active_ctrl ? sys_lane_r : out_lane;

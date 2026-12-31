@@ -1282,6 +1282,32 @@ module atg_rx_frag #(
 		endcase
 	end
 
+`ifdef CFG_HAS_STG
+	wire [31:0] fl_data_q [0:3];
+	genvar gfq;
+	generate
+	for (gfq = 0; gfq < 4; gfq = gfq + 1) begin : g_fl_q
+		wire [31:0] res_q  = r_res_rd[gfq];
+		wire [31:0] cres_q = (ENABLE_MSAA != 0) ? r_cres_rd[gfq] : res_q;
+		wire [31:0] cb_q   = ((ENABLE_MSAA != 0) && r_w1_needc) ? cres_q : res_q;
+		wire [31:0] xc_q   = gfq[0] ? cur_xc[1] : cur_xc[0];
+		wire [31:0] yc_q   = gfq[1] ? cur_yc[1] : cur_yc[0];
+		wire [3:0]  sc_q   = r_w1_scov[gfq*4 +: 4];
+		reg  [31:0] d_q;
+		always @(*) begin
+			case (r_w1_wr)
+			4'd0, 4'd1, 4'd2, 4'd3: d_q = res_q;
+			4'd4: d_q = xc_q;
+			4'd5: d_q = yc_q;
+			4'd6: d_q = {28'd0, sc_q};
+			default: d_q = cb_q;
+			endcase
+		end
+		assign fl_data_q[gfq] = d_q;
+	end
+	endgenerate
+`endif
+
 	reg r_fl_we;
 	reg r_fl_we_int;
 	(* extract_reset = "no" *) reg [5:0] r_fl_reg;
@@ -1324,7 +1350,11 @@ module atg_rx_frag #(
 		(res_used != 5'd0) || (grp_count != 3'd0) || (open_cnt != 4'd0) ||
 		(ws != WS_IDLE) || r_fl_we_int || r_fl_pw_we || (|r_rv_q) || r_pt_rd || r_fl_go;
 
+`ifdef CFG_HAS_STG
+	wire w0_quad_last = r_w0_v && (r_w0_wr == nreg_m1);
+`else
 	wire w0_quad_last = r_w0_v && (r_w0_wr == nreg_m1) && (r_w0_wl == 2'd3);
+`endif
 	wire w0_next_quad = (ws == WS_RUN) && w0_quad_last && (r_w0_qi != w_cnt_m1);
 	wire wr_pipe_empty = wr_gen_done && !r_w0_v && !r_w1_v;
 
@@ -1357,8 +1387,9 @@ module atg_rx_frag #(
 		begin : b_fl_pack
 			integer bl;
 			for (bl = 0; bl < NPHYS; bl = bl + 1) begin
-				r_fl_data[bl*32 +: 32] <= fl_data_comb;
-				r_fl_lmask[bl] <= ({27'd0, r_w1_qi, r_w1_wl} % NPHYS == bl);
+				r_fl_data[bl*32 +: 32] <= fl_data_q[bl[1:0]];
+				r_fl_lmask[bl] <= (NPHYS <= 4) ? 1'b1 :
+					(({27'd0, r_w1_qi, 2'b00} % NPHYS) == (bl & ~(32'd3)));
 			end
 		end
 `else
@@ -1526,6 +1557,20 @@ module atg_rx_frag #(
 
 				/* WR engine (runs concurrently with COPY) */
 				if (r_w0_v) begin
+`ifdef CFG_HAS_STG
+					if (r_w0_wr == nreg_m1) begin
+						r_w0_wr <= 4'd0;
+						r_w0_wl <= 2'd0;
+						if (r_w0_qi == w_cnt_m1) begin
+							r_w0_v <= 1'b0;
+							wr_gen_done <= 1'b1;
+						end else begin
+							r_w0_qi <= w0_qi1;
+						end
+					end else begin
+						r_w0_wr <= w0_wr1;
+					end
+`else
 					if (r_w0_wr == nreg_m1) begin
 						r_w0_wr <= 4'd0;
 						if (r_w0_wl == 2'd3) begin
@@ -1542,6 +1587,7 @@ module atg_rx_frag #(
 					end else begin
 						r_w0_wr <= w0_wr1;
 					end
+`endif
 				end
 
 				if (copy_end && wr_pipe_empty) begin

@@ -324,7 +324,7 @@ module atg_fpc #(
 			.pt_exp_end(pxq_end), .pt_exp_blk(pxq_blk),
 			.pt_exp_grp(pxq_grp), .pt_exp_word(pxq_word),
 			.pt_exp_mask(pxq_mask), .pt_exp_data(pxq_data),
-			.pt_rd(rx_pt_rd), .pt_idx(rx_pt_idx), .pt_word(rx_pt_word), .pt_rdata(rx_pt_rdata),
+			.pt_rd(rx_pt_rd), .pt_idx(rx_pt_idx), .pt_word(rx_pt_word), .pt_rdata(rx_pt_rdata), .pt_rdata_w(),
 			.pt_free(rx_pt_free), .pt_free_idx(rx_pt_free_idx),
 			.pt_ok(pt_ok), .pt_take(vl_gnt_i), .pt_warp(1'b0),
 			.pt_base(pt_base), .vl_go(vl_go_i), .vl_mask(vl_mask_i), .pt_done(blk_done),

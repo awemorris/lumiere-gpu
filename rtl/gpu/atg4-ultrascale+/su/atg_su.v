@@ -1970,7 +1970,7 @@ module atg_su #(
 					.pt_exp_valid(1'b0), .pt_exp_ready(), .pt_exp_end(1'b0),
 					.pt_exp_blk(3'd0), .pt_exp_grp({GRP_W{1'b0}}), .pt_exp_word(7'd0),
 					.pt_exp_mask({NPHYS{1'b0}}), .pt_exp_data({DW{1'b0}}),
-					.pt_rd(pt_rd), .pt_idx(pt_idx), .pt_word(pt_word), .pt_rdata(pt_rdata),
+					.pt_rd(pt_rd), .pt_idx(pt_idx), .pt_word(pt_word), .pt_rdata(pt_rdata), .pt_rdata_w(),
 					.pt_free(pt_free_r), .pt_free_idx(pt_free_idx_r),
 					.pt_ok(pt_ok), .pt_take(vl_gnt_int), .pt_warp(vl_slot_rf), .pt_base(vl_ptbase_int),
 					.vl_go(vl_go_pt), .vl_mask(vl_mask_q), .pt_done(pt_done),

@@ -62,6 +62,7 @@ module atg_su_pt #(
 	input wire [7:0] pt_idx,
 	input wire [6:0] pt_word,
 	output wire [31:0] pt_rdata,
+	output wire [NPHYS*32-1:0] pt_rdata_w,
 	input wire pt_free,
 	input wire [7:0] pt_free_idx,
 	/* Allocation (atg_su_sched, the VF) */
@@ -395,6 +396,61 @@ module atg_su_pt #(
 		end
 	end
 	assign pt_rdata = rd_hdr_mask_r3 ? pt_rdata_nxt : 32'd0;
+
+	/* Wide PT read port (NPHYS words/cycle, spec §8.3) for SHARED_PT != 0 */
+	generate
+	if (SHARED_PT != 0 && NPHYS > 1) begin : g_pt_wide_rd
+		genvar grp, grb;
+		for (grp = 0; grp < NPHYS; grp = grp + 1) begin : g_wrp
+			if (grp == 0) begin : g_rp0
+				assign pt_rdata_w[31:0] = pt_rdata;
+			end else begin : g_rpn
+				wire [WORD_W-1:0] word_rp;
+				wire wrp_co_unused;
+				am_add #(.W(WORD_W)) u_wrp_add (
+					.a(pt_word[WORD_W-1:0]), .b(grp[WORD_W-1:0]), .ci(1'b0),
+					.s(word_rp), .co(wrp_co_unused)
+				);
+				wire [MEM_AW-1:0] raddr_rp_c = {rrow, word_rp};
+				reg [MEM_AW-1:0] raddr_rp_r;
+				wire [NPHYS*32-1:0] rd_q_rp;
+				for (grb = 0; grb < NPHYS; grb = grb + 1) begin : g_bk
+					(* ram_style = "block" *) reg [31:0] m_rp [0:MEM_DEPTH-1];
+					reg [31:0] rd_q_b_rp, rd_q_pipe_rp;
+					wire pt_rd_rp_b = pt_rd_r1_rep[(grb * 8) / NPHYS];
+					always @(posedge clk) begin
+						if (m_we_b0[grb]) m_rp[m_wa_r][7:0]   <= m_wd_r[32 * grb +: 8];
+						if (m_we_b1[grb]) m_rp[m_wa_r][15:8]  <= m_wd_r[32 * grb + 8 +: 8];
+						if (m_we_b2[grb]) m_rp[m_wa_r][23:16] <= m_wd_r[32 * grb + 16 +: 8];
+						if (m_we_b3[grb]) m_rp[m_wa_r][31:24] <= m_wd_r[32 * grb + 24 +: 8];
+						if (pt_rd_rp_b) rd_q_b_rp <= m_rp[raddr_rp_r];
+						rd_q_pipe_rp <= rd_q_b_rp;
+					end
+					assign rd_q_rp[32 * grb +: 32] = rd_q_pipe_rp;
+				end
+				always @(posedge clk or posedge rst_p) begin
+					if (rst_p)
+						raddr_rp_r <= {MEM_AW{1'b0}};
+					else if (pt_rd)
+						raddr_rp_r <= raddr_rp_c;
+				end
+				wire [31:0] rp_rdata_nxt;
+				genvar grpsl;
+				for (grpsl = 0; grpsl < 16; grpsl = grpsl + 1) begin : g_rp_sl
+					wire [NPHYS*2-1:0] rdata_rp_b;
+					genvar grpi;
+					for (grpi = 0; grpi < NPHYS; grpi = grpi + 1) begin : g_rpi
+						assign rdata_rp_b[grpi*2 +: 2] = rd_q_rp[grpi*32 + grpsl*2 +: 2];
+					end
+					assign rp_rdata_nxt[grpsl*2 +: 2] = rdata_rp_b[rb_r3_sl[grpsl]*2 +: 2];
+				end
+				assign pt_rdata_w[grp*32 +: 32] = rp_rdata_nxt;
+			end
+		end
+	end else begin : g_pt_narrow_rd
+		assign pt_rdata_w = {NPHYS{pt_rdata}};
+	end
+	endgenerate
 
 	/* ---- The allocator. */
 	reg [NB*6-1:0] cnt;	/* entries in use, 0..32 */
