@@ -272,19 +272,17 @@ module atg_blt_rsv_px #(
 	reg [22:0] xb_r, xb_init_r;
 	reg [16:0] lines_left;
 	reg lines_left_nz;
-`ifdef SYNTH_KINTEX_ULTRASCALE
-	(* max_fanout = 2 *)
-`endif
 	reg [LBITS-1:0] buf0;
-`ifdef SYNTH_KINTEX_ULTRASCALE
-	(* max_fanout = 2 *)
-`endif
 	reg [LBITS-1:0] buf1;
 	reg head;
 `ifdef SYNTH_KINTEX_ULTRASCALE
-	(* max_fanout = 2 *)
+	(* max_fanout = 4 *)
 `endif
 	reg [127:0] head_rep;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* max_fanout = 4 *)
+	reg [127:0] head_rep_fv;
+`endif
 	localparam integer HSZ     = LBITS / 128;
 	localparam integer BUF_HSZ = LBITS / 64;
 	localparam integer PTR_REPS = (LINE_BYTES >= 64) ? 128 : 64;
@@ -1542,13 +1540,21 @@ module atg_blt_rsv_px #(
 	am_add #(.W(7)) a_fv_end (.a({{(7-LS){1'b0}}, p_off_rep[7*LS +: LS]}), .b({2'd0, p_nb_lo}), .ci(1'b0), .s(fv_end_sum_w), .co(fv_end_co_unused));
 
 `ifdef SYNTH_KINTEX_ULTRASCALE
+	wire [LBITS-1:0] w0_fv, w1_fv;
+	genvar ghs_fv;
+	generate
+		for (ghs_fv = 0; ghs_fv < 128; ghs_fv = ghs_fv + 1) begin : g_head_fv_sl
+			assign w0_fv[ghs_fv*HSZ +: HSZ] = head_rep_fv[ghs_fv] ? buf1[ghs_fv*HSZ +: HSZ] : buf0[ghs_fv*HSZ +: HSZ];
+			assign w1_fv[ghs_fv*HSZ +: HSZ] = head_rep_fv[ghs_fv] ? buf0[ghs_fv*HSZ +: HSZ] : buf1[ghs_fv*HSZ +: HSZ];
+		end
+	endgenerate
 	wire [LBITS-1:0] win_align_fv_out;
 	atg_blt_align #(
 		.LINE_BYTES(LINE_BYTES),
 		.LINE_SHIFT(LINE_SHIFT),
 		.OFF_REPS(PTR_REPS)
 	) u_win_align_fv (
-		.in_data({w1, w0}),
+		.in_data({w1_fv, w0_fv}),
 		.off(ptr),
 		.off_rep(ptr_rep_lo),
 		.out_data(win_align_fv_out)
@@ -1561,7 +1567,7 @@ module atg_blt_rsv_px #(
 			.LINE_SHIFT(LINE_SHIFT),
 			.OFF_REPS(PTR_REPS)
 		) u_win_align_fv_hi (
-			.in_data({{LBITS{1'b0}}, w1}),
+			.in_data({{LBITS{1'b0}}, w1_fv}),
 			.off(ptr),
 			.off_rep(ptr_rep_hi),
 			.out_data(win_align_fv_hi)
@@ -2811,6 +2817,16 @@ module atg_blt_rsv_px #(
 					else if (shift_win_psl[gct])
 						head_rep[gct] <= ~head_rep[gct];
 				end
+`ifdef SYNTH_KINTEX_ULTRASCALE
+				always @(posedge clk or negedge rst_n) begin
+					if (!rst_n)
+						head_rep_fv[gct] <= 1'b0;
+					else if (setup_v2_sl[gct] || drop_both_psl[gct])
+						head_rep_fv[gct] <= 1'b0;
+					else if (shift_win_psl[gct])
+						head_rep_fv[gct] <= ~head_rep_fv[gct];
+				end
+`endif
 			end else begin : g_hr_hi
 				always @(posedge clk or negedge rst_n) begin
 					if (!rst_n)
@@ -2820,6 +2836,16 @@ module atg_blt_rsv_px #(
 					else if (shift_win_psl[gct - 64])
 						head_rep[gct] <= ~head_rep[gct];
 				end
+`ifdef SYNTH_KINTEX_ULTRASCALE
+				always @(posedge clk or negedge rst_n) begin
+					if (!rst_n)
+						head_rep_fv[gct] <= 1'b0;
+					else if (setup_v2_sl[gct - 64] || drop_both_psl[gct - 64])
+						head_rep_fv[gct] <= 1'b0;
+					else if (shift_win_psl[gct - 64])
+						head_rep_fv[gct] <= ~head_rep_fv[gct];
+				end
+`endif
 			end
 		end
 		for (gct = 0; gct < 36; gct = gct + 1) begin : g_pmu_sl
