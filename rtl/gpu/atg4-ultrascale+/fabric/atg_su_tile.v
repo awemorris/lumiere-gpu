@@ -414,6 +414,9 @@ module atg_su_tile #(
 		.fl_lmask({NPHYS{1'b0}}),
 `endif
 		.fl_data(t_fl_data),
+`ifdef CFG_HAS_STG
+		.fl_pw_wmask(4'd0),
+`endif
 		.fl_pw_we(t_fl_pw_we), .fl_pw_addr(t_fl_pw_addr), .fl_pw_data(t_fl_pw_data),
 		.fl_go(t_fl_go), .fl_mask(t_fl_mask), .fl_info(t_fl_info),
 		.pt_rd(pt_rd), .pt_idx(pt_idx), .pt_word(pt_word), .pt_rdata(pt_rdata),

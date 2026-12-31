@@ -144,7 +144,12 @@ module atg_stc #(
 `endif
 	input wire fl_pw_we,
 	input wire [11:0] fl_pw_addr,
+`ifdef CFG_HAS_STG
+	input wire [3:0] fl_pw_wmask,
+	input wire [127:0] fl_pw_data,
+`else
 	input wire [31:0] fl_pw_data,
+`endif
 	input wire fl_go,
 	input wire [31:0] fl_mask,
 	input wire [95:0] fl_info,
@@ -351,7 +356,11 @@ module atg_stc #(
 		.fl_lmask(fl_lmask),
 `endif
 		.fl_data(fl_data),
-		.fl_pw_we(fl_pw_we), .fl_pw_addr(fl_pw_addr), .fl_pw_data(fl_pw_data),
+		.fl_pw_we(fl_pw_we), .fl_pw_addr(fl_pw_addr),
+`ifdef CFG_HAS_STG
+		.fl_pw_wmask(fl_pw_wmask),
+`endif
+		.fl_pw_data(fl_pw_data),
 		.fl_go(fl_go), .fl_mask(fl_mask), .fl_info(fl_info),
 		.pt_rd(pt_rd), .pt_idx(pt_idx), .pt_word(pt_word), .pt_rdata(pt_rdata),
 		.pt_free(pt_free), .pt_free_idx(pt_free_idx), .pt_done(pt_done),

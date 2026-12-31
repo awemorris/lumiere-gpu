@@ -56,7 +56,8 @@ module atg_stg_dist #(
 	input wire [BEAT_W-1:0] fl_data,
 	input wire fl_pw_we,
 	input wire [11:0] fl_pw_addr,
-	input wire [31:0] fl_pw_data,
+	input wire [3:0] fl_pw_wmask,
+	input wire [127:0] fl_pw_data,
 	input wire fl_go,
 	input wire [31:0] fl_mask,
 	input wire [95:0] fl_info,
@@ -101,7 +102,8 @@ module atg_stg_dist #(
 	output reg [BEAT_W-1:0] l2_data,
 	output reg l2_pw_we,
 	output reg [11:0] l2_pw_addr,
-	output reg [31:0] l2_pw_data,
+	output reg [3:0] l2_pw_wmask,
+	output reg [127:0] l2_pw_data,
 	output reg l2_go,
 	output reg [31:0] l2_mask,
 	output reg [95:0] l2_info,
@@ -320,7 +322,8 @@ module atg_stg_dist #(
 			l2_data    <= {BEAT_W{1'b0}};
 			l2_pw_we   <= 1'b0;
 			l2_pw_addr <= 12'd0;
-			l2_pw_data <= 32'd0;
+			l2_pw_wmask <= 4'd0;
+			l2_pw_data <= 128'd0;
 			l2_go      <= 1'b0;
 			l2_mask    <= 32'd0;
 			l2_info    <= 96'd0;
@@ -504,6 +507,7 @@ module atg_stg_dist #(
 			l2_data    <= fl_data;
 			l2_pw_we   <= fl_pw_we;
 			l2_pw_addr <= fl_pw_addr;
+			l2_pw_wmask <= fl_pw_wmask;
 			l2_pw_data <= fl_pw_data;
 			l2_go      <= fl_go;
 			l2_mask    <= fl_mask;

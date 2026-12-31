@@ -100,7 +100,12 @@ module atg_rx_gpc #(
 	output wire [BEAT_W-1:0] fl_data,
 	output wire fl_pw_we,
 	output wire [11:0] fl_pw_addr,
+`ifdef CFG_HAS_STG
+	output wire [3:0] fl_pw_wmask,
+	output wire [127:0] fl_pw_data,
+`else
 	output wire [31:0] fl_pw_data,
+`endif
 	output wire fl_go,
 	output wire [31:0] fl_mask,
 	output wire [95:0] fl_info,
@@ -239,7 +244,11 @@ module atg_rx_gpc #(
 		.pt_busy(f_pt_busy), .front_pt_active(c_pt_busy),
 		.pt_free(pt_free), .pt_free_idx(pt_free_idx),
 		.fl_req(fl_req), .fl_gnt(fl_gnt), .fl_we(fl_we), .fl_reg(fl_reg), .fl_lane(fl_lane),
-		.fl_lmask(fl_lmask), .fl_data(fl_data), .fl_pw_we(fl_pw_we), .fl_pw_addr(fl_pw_addr), .fl_pw_data(fl_pw_data),
+		.fl_lmask(fl_lmask), .fl_data(fl_data), .fl_pw_we(fl_pw_we), .fl_pw_addr(fl_pw_addr),
+`ifdef CFG_HAS_STG
+		.fl_pw_wmask(fl_pw_wmask),
+`endif
+		.fl_pw_data(fl_pw_data),
 		.fl_go(fl_go), .fl_mask(fl_mask), .fl_info(fl_info),
 		.eds_req_valid(eds_req_valid), .eds_req_ready(eds_req_ready),
 		.eds_req_xy(eds_req_xy), .eds_req_smask(eds_req_smask),

@@ -175,7 +175,7 @@ module atg_vf_run #(
 	wire is_last_run = long_mode_r ? is_last_long_run : is_last_short_run;
 
 	reg wait_ix_seen;
-	assign busy = (r_st != R_IDLE) || run_kick;
+	assign busy = (r_st != R_IDLE) || run_kick || own_raw_kick;
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin

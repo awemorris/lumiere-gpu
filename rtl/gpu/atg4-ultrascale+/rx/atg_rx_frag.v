@@ -83,7 +83,12 @@ module atg_rx_frag #(
 `endif
 	output wire fl_pw_we,
 	output wire [11:0] fl_pw_addr,
+`ifdef CFG_HAS_STG
+	output wire [3:0] fl_pw_wmask,
+	output wire [127:0] fl_pw_data,
+`else
 	output wire [31:0] fl_pw_data,
+`endif
 	output wire fl_go,
 	output wire [31:0] fl_mask,
 	output wire [95:0] fl_info,
@@ -1200,7 +1205,12 @@ module atg_rx_frag #(
 	(* extract_reset = "no" *) reg [1:0] r_pt_v;
 	reg r_fl_pw_we;
 	(* extract_reset = "no" *) reg [11:0] r_fl_pw_addr;
+`ifdef CFG_HAS_STG
+	(* extract_reset = "no" *) reg [3:0] r_fl_pw_wmask;
+	(* extract_reset = "no" *) reg [127:0] r_fl_pw_data;
+`else
 	(* extract_reset = "no" *) reg [31:0] r_fl_pw_data;
+`endif
 
 	wire [6:0] cw_p4, cw1;
 	wire [1:0] fc_carry_unused;
@@ -1211,35 +1221,51 @@ module atg_rx_frag #(
 	wire [1:0] meta_wr1 = {meta_wr[1] ^ meta_wr[0], ~meta_wr[0]};
 
 `ifdef CFG_HAS_STG
-	reg [1:0]  r_pw_cnt;
-	reg [31:0] r_pw_buf [0:2];
+	wire [6:0] cw_pN;
+	wire cwn_co_unused;
+	am_add #(.W(7)) u_cw_pN (.a(cw), .b(NPHYS[6:0]), .ci(1'b0), .s(cw_pN), .co(cwn_co_unused));
+	reg [2:0]  r_pw_cnt;
+	reg [127:0] r_pw_buf [0:6];
 	reg [1:0]  r_pw_v;
 	reg [6:0]  r_pw_w;
-	wire [6:0] rv_rem_w;
-	wire rv_rem_bo;
-	am_sub #(.W(7)) u_rv_rem (.a({1'b0, vc_m1}), .b({1'b0, r_rv_w3[5:0]}), .bi(1'b0), .d(rv_rem_w), .bo(rv_rem_bo));
-	wire [6:0] r_pw_w_p1;
+	reg [6:0]  r_pw_rem;
+	wire [6:0] rv_rem_w, r_pw_rem_m4;
+	wire rv_rem_bo, r_pw_rem_bo;
+	am_sub #(.W(7)) u_rv_rem    (.a({1'b0, vc_m1}), .b({1'b0, r_rv_w3[5:0]}), .bi(1'b0), .d(rv_rem_w),    .bo(rv_rem_bo));
+	am_sub #(.W(7)) u_pw_rem_m4 (.a(r_pw_rem),      .b(7'd4),                .bi(1'b0), .d(r_pw_rem_m4), .bo(r_pw_rem_bo));
+	wire [6:0] r_pw_w_p4;
 	wire r_pw_w_co;
-	am_add #(.W(7)) u_pw_w_p1 (.a(r_rv_q[2] ? r_rv_w3 : r_pw_w), .b(7'd0), .ci(1'b1), .s(r_pw_w_p1), .co(r_pw_w_co));
-	wire [1:0] r_pw_cnt_m1 = (r_pw_cnt == 2'd3) ? 2'd2 : (r_pw_cnt == 2'd2) ? 2'd1 : 2'd0;
-	wire [1:0] r_rv_rem = r_rv_w3[6] ? 2'd3 :
-		(rv_rem_bo ? 2'd0 : ((rv_rem_w >= 7'd3) ? 2'd3 : rv_rem_w[1:0]));
-	wire rd_now  = (ws == WS_RUN) && r_copy_armed && !rd_done && !c_pt_busy && !r_pt_rd && !(|r_rv_q[1:0]);
-	wire map_we  = (ws == WS_RUN) && rd_done && !r_pt_rd && !(|r_rv_q) && (r_pw_cnt == 2'd0) && !map_done;
-	wire ds_we   = (ws == WS_RUN) && map_done && ms4 && (dsn != 3'd4);
-	wire meta_we = (ws == WS_RUN) && map_done && (!ms4 || (dsn == 3'd4)) && (meta_wr != 2'd2);
-	wire pw_we_nxt = r_rv_q[2] || (r_pw_cnt != 2'd0) || map_we || ds_we || meta_we;
+	am_add #(.W(7)) u_pw_w_p4 (.a(r_rv_q[2] ? r_rv_w3 : r_pw_w), .b(7'd4), .ci(1'b0), .s(r_pw_w_p4), .co(r_pw_w_co));
+	wire [2:0] r_pw_cnt_m1;
+	wire pw_cnt_bo;
+	am_sub #(.W(3)) u_pw_cnt_m1 (.a(r_pw_cnt), .b(3'd1), .bi(1'b0), .d(r_pw_cnt_m1), .bo(pw_cnt_bo));
+	wire [6:0] rv_rem_eff = r_rv_w3[6] ? 7'd3 : (rv_rem_bo ? 7'd0 : rv_rem_w);
+	wire [2:0] rv_extra_beats = (NPHYS <= 4) ? 3'd0 :
+		(r_rv_w3[6] ? 3'd0 :
+		((rv_rem_eff[6:2] >= ((NPHYS / 4) - 1)) ? ((NPHYS / 4) - 1) : rv_rem_eff[4:2]));
+	wire rd_now  = (NPHYS <= 4) ?
+		((ws == WS_RUN) && r_copy_armed && !rd_done && !c_pt_busy) :
+		((ws == WS_RUN) && r_copy_armed && !rd_done && !c_pt_busy && !r_pt_rd && !(|r_rv_q[1:0]));
+	wire map_we  = (ws == WS_RUN) && rd_done && !r_pt_rd && !(|r_rv_q) && (r_pw_cnt == 3'd0) && !map_done;
+	wire ds_we   = (ws == WS_RUN) && map_done && ms4 && (dsn == 3'd0);
+	wire meta_we = (ws == WS_RUN) && map_done && (!ms4 || (dsn != 3'd0)) && (meta_wr == 2'd0);
+	wire pw_we_nxt = r_rv_q[2] || (r_pw_cnt != 3'd0) || map_we || ds_we || meta_we;
 	wire [1:0] pw_v_cur = r_rv_q[2] ? r_rv_v3 : r_pw_v;
 	wire [6:0] pw_w_cur = r_rv_q[2] ? r_rv_w3 : r_pw_w;
-	wire [11:0] pw_addr_nxt = map_we ? 12'hFFF : ds_we ? {10'h3FE, dsn[1:0]} :
-		meta_we ? (meta_wr[0] ? 12'hF45 : 12'hF44) :
-		(pw_w_cur[6] ? {4'hF, 4'd0, pw_v_cur, pw_w_cur[1:0]} : {1'b0, 3'd0, pw_v_cur, pw_w_cur[5:0]});
-	wire [31:0] dsv_mux = {32{!ss_en}} & dsv[{dsn[1:0], 5'd0} +: 32];
-	wire [31:0] meta_data_w = meta_wr[0] ? r_vp_idx32 : r_layer32;
-	wire [31:0] pw_data_nxt = map_we ? 32'd0 : ds_we ? dsv_mux : meta_we ? meta_data_w :
-		(r_rv_q[2] ? pt_rdata_w[31:0] : r_pw_buf[0]);
-	wire copy_end = map_done && (!ms4 || (dsn == 3'd4)) && (meta_wr == 2'd2) && !r_fl_pw_we && (r_pw_cnt == 2'd0);
-	wire unused_pt_rdata = &{1'b0, pt_rdata, r_pw_w_co, cw1};
+	wire [6:0] pw_rem_cur = r_rv_q[2] ? rv_rem_eff : r_pw_rem;
+	wire [3:0] pw_wmask_4 = (pw_rem_cur >= 7'd3) ? 4'b1111 :
+		(pw_rem_cur == 7'd2) ? 4'b0111 :
+		(pw_rem_cur == 7'd1) ? 4'b0011 : 4'b0001;
+	wire [3:0] pw_wmask_nxt = map_we ? 4'b0001 : ds_we ? 4'b1111 : meta_we ? 4'b0011 : pw_wmask_4;
+	wire [11:0] pw_addr_nxt = map_we ? 12'hFFF : ds_we ? 12'hFE0 :
+		meta_we ? 12'hF44 :
+		(pw_w_cur[6] ? {4'hF, 4'd0, pw_v_cur, 2'b00} : {1'b0, 3'd0, pw_v_cur, pw_w_cur[5:0]});
+	wire [127:0] dsv_mux128 = {128{!ss_en}} & dsv[127:0];
+	wire [127:0] meta_data_w = {64'd0, r_vp_idx32, r_layer32};
+	wire [127:0] pw_data_nxt = map_we ? 128'd0 : ds_we ? dsv_mux128 : meta_we ? meta_data_w :
+		(r_rv_q[2] ? pt_rdata_w[127:0] : r_pw_buf[0]);
+	wire copy_end = map_done && (!ms4 || (dsn != 3'd0)) && (meta_wr != 2'd0) && !r_fl_pw_we && (r_pw_cnt == 3'd0);
+	wire unused_pt_rdata = &{1'b0, pt_rdata, r_pw_w_co, cw1, cwn_co_unused, pw_cnt_bo, r_pw_rem_bo, dsn1, meta_wr1};
 `else
 	wire rd_now  = (ws == WS_RUN) && r_copy_armed && !rd_done && !c_pt_busy;
 	wire map_we  = (ws == WS_RUN) && rd_done && !r_pt_rd && !(|r_rv_q) && !map_done;
@@ -1261,6 +1287,9 @@ module atg_rx_frag #(
 	assign pt_busy = ((ws == WS_RUN) && !rd_done) || (|r_rv_q) || r_pt_rd;
 	assign fl_pw_we = r_fl_pw_we;
 	assign fl_pw_addr = r_fl_pw_addr;
+`ifdef CFG_HAS_STG
+	assign fl_pw_wmask = r_fl_pw_wmask;
+`endif
 	assign fl_pw_data = r_fl_pw_data;
 
 	/* WR pipeline: W0 (LUTRAM addr) -> W1 (registered LUTRAM data) -> fl_* output */
@@ -1410,6 +1439,9 @@ module atg_rx_frag #(
 		r_rv_w2 <= r_rv_w1;
 		r_rv_w3 <= r_rv_w2;
 		r_fl_pw_addr <= pw_addr_nxt;
+`ifdef CFG_HAS_STG
+		r_fl_pw_wmask <= pw_wmask_nxt;
+`endif
 		r_fl_pw_data <= pw_data_nxt;
 		if (rd_now) begin
 			r_pt_idx  <= ent[8 * cv +: 8];
@@ -1511,12 +1543,10 @@ module atg_rx_frag #(
 			r_w0_wl <= 2'd0;
 			r_w0_wr <= 4'd0;
 `ifdef CFG_HAS_STG
-			r_pw_cnt <= 2'd0;
+			r_pw_cnt <= 3'd0;
 			r_pw_v <= 2'd0;
 			r_pw_w <= 7'd0;
-			r_pw_buf[0] <= 32'd0;
-			r_pw_buf[1] <= 32'd0;
-			r_pw_buf[2] <= 32'd0;
+			r_pw_rem <= 7'd0;
 `endif
 		end else if (sess_abort) begin
 			ws <= WS_IDLE;
@@ -1539,7 +1569,7 @@ module atg_rx_frag #(
 			r_w1_v <= 1'b0;
 			wr_gen_done <= 1'b0;
 `ifdef CFG_HAS_STG
-			r_pw_cnt <= 2'd0;
+			r_pw_cnt <= 3'd0;
 `endif
 		end else begin
 			r_rv_q <= {r_rv_q[1:0], r_pt_rd};
@@ -1583,22 +1613,28 @@ module atg_rx_frag #(
 				/* COPY engine */
 				r_copy_armed <= 1'b1;
 `ifdef CFG_HAS_STG
-				if (r_rv_q[2]) begin
-					r_pw_cnt <= r_rv_rem;
-					r_pw_v <= r_rv_v3;
-					r_pw_w <= r_pw_w_p1;
-					r_pw_buf[0] <= pt_rdata_w[63:32];
-					r_pw_buf[1] <= pt_rdata_w[95:64];
-					r_pw_buf[2] <= pt_rdata_w[127:96];
-				end else if (r_pw_cnt != 2'd0) begin
-					r_pw_cnt <= r_pw_cnt_m1;
-					r_pw_w <= r_pw_w_p1;
-					r_pw_buf[0] <= r_pw_buf[1];
-					r_pw_buf[1] <= r_pw_buf[2];
+				if (NPHYS > 4) begin
+					if (r_rv_q[2]) begin
+						integer kpb;
+						r_pw_cnt <= rv_extra_beats;
+						r_pw_v <= r_rv_v3;
+						r_pw_w <= r_pw_w_p4;
+						r_pw_rem <= rv_rem_eff - 7'd4;
+						for (kpb = 0; kpb < 7; kpb = kpb + 1)
+							if ((kpb + 1) < (NPHYS / 4))
+								r_pw_buf[kpb] <= pt_rdata_w[(kpb + 1) * 128 +: 128];
+					end else if (r_pw_cnt != 3'd0) begin
+						integer kpb;
+						r_pw_cnt <= r_pw_cnt_m1;
+						r_pw_w <= r_pw_w_p4;
+						r_pw_rem <= r_pw_rem_m4;
+						for (kpb = 0; kpb < 6; kpb = kpb + 1)
+							r_pw_buf[kpb] <= r_pw_buf[kpb + 1];
+					end
 				end
 				if (rd_now) begin
 					r_pt_rd <= 1'b1;
-					if (pos_phase ? 1'b1 : (cw_p4 > {1'b0, vc_m1})) begin
+					if (pos_phase ? 1'b1 : (cw_pN > {1'b0, vc_m1})) begin
 						cw <= 7'd0;
 						if (cv == 2'd2) begin
 							cv <= 2'd0;
@@ -1613,7 +1649,7 @@ module atg_rx_frag #(
 							cv <= cv1;
 						end
 					end else begin
-						cw <= cw_p4;
+						cw <= cw_pN;
 					end
 				end
 `else

@@ -76,7 +76,12 @@ module atg_rx_back #(
 `endif
 	output wire fl_pw_we,
 	output wire [11:0] fl_pw_addr,
+`ifdef CFG_HAS_STG
+	output wire [3:0] fl_pw_wmask,
+	output wire [127:0] fl_pw_data,
+`else
 	output wire [31:0] fl_pw_data,
+`endif
 	output wire fl_go,
 	output wire [31:0] fl_mask,
 	output wire [95:0] fl_info,
@@ -125,28 +130,49 @@ module atg_rx_back #(
 
 	reg r_fl_pw_we;
 	reg [11:0] r_fl_pw_addr;
+`ifdef CFG_HAS_STG
+	reg [3:0] r_fl_pw_wmask;
+	reg [127:0] r_fl_pw_data;
+`else
 	reg [31:0] r_fl_pw_data;
+`endif
 
 	wire w_fl_pw_we;
 	wire [11:0] w_fl_pw_addr;
+`ifdef CFG_HAS_STG
+	wire [3:0] w_fl_pw_wmask;
+	wire [127:0] w_fl_pw_data;
+`else
 	wire [31:0] w_fl_pw_data;
+`endif
 
 	always @(posedge clk or posedge rst_sync) begin
 		if (rst_sync) begin
 			r_fl_pw_we <= 1'b0;
 			r_fl_pw_addr <= 12'd0;
+`ifdef CFG_HAS_STG
+			r_fl_pw_wmask <= 4'd0;
+			r_fl_pw_data <= 128'd0;
+`else
 			r_fl_pw_data <= 32'd0;
+`endif
 		end else if (sess_abort) begin
 			r_fl_pw_we <= 1'b0;
 		end else begin
 			r_fl_pw_we <= w_fl_pw_we;
 			r_fl_pw_addr <= w_fl_pw_addr;
+`ifdef CFG_HAS_STG
+			r_fl_pw_wmask <= w_fl_pw_wmask;
+`endif
 			r_fl_pw_data <= w_fl_pw_data;
 		end
 	end
 
 	assign fl_pw_we = r_fl_pw_we;
 	assign fl_pw_addr = r_fl_pw_addr;
+`ifdef CFG_HAS_STG
+	assign fl_pw_wmask = r_fl_pw_wmask;
+`endif
 	assign fl_pw_data = r_fl_pw_data;
 
 `ifdef SYNTH_KINTEX7
@@ -243,7 +269,11 @@ module atg_rx_back #(
 `ifdef CFG_HAS_STG
 		.fl_lmask(fl_lmask),
 `endif
-		.fl_data(fl_data), .fl_pw_we(w_fl_pw_we), .fl_pw_addr(w_fl_pw_addr), .fl_pw_data(w_fl_pw_data),
+		.fl_data(fl_data), .fl_pw_we(w_fl_pw_we), .fl_pw_addr(w_fl_pw_addr),
+`ifdef CFG_HAS_STG
+		.fl_pw_wmask(w_fl_pw_wmask),
+`endif
+		.fl_pw_data(w_fl_pw_data),
 		.fl_go(fl_go), .fl_mask(fl_mask), .fl_info(fl_info),
 		.eds_req_valid(eds_req_valid), .eds_req_ready(eds_req_ready),
 		.eds_req_xy(eds_req_xy), .eds_req_smask(eds_req_smask), .eds_req_sdepth(eds_req_sdepth),

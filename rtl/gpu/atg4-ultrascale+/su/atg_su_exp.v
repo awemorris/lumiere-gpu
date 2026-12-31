@@ -104,7 +104,12 @@ module atg_su_exp #(
 	input wire [95:0] fl_info,
 	input wire fl_pw_we,
 	input wire [11:0] fl_pw_addr,
+`ifdef CFG_HAS_STG
+	input wire [3:0] fl_pw_wmask,
+	input wire [127:0] fl_pw_data,
+`else
 	input wire [31:0] fl_pw_data,
+`endif
 	/* The beat's attachment and multisampling to the ROP */
 	output wire [166:0] ex_aux,	/* {layer[11:0], rt, qlast, qfirst, nocol, front, d_s, zexp, smask} */
 	/* Slot release (atg_su_sched) */
@@ -1369,13 +1374,21 @@ module atg_su_exp #(
 			end
 			for (gq = 0; gq < 8; gq = gq + 1) begin : g_wq
 				wire xr_clr_wq = xr_valid && (xr_warp == gw[WARP_W-1:0]);
+`ifdef CFG_HAS_STG
+				wire dsv_we_s  = w_dsv_en && fl_pw_wmask[gq[2:1]];
+`else
 				wire dsv_we_s  = w_dsv_en && (fl_pw_addr[1:0] == gq[2:1]);
+`endif
 				reg [15:0] dsv_sl;
 				always @(posedge clk) begin
 					if (rst_w || xr_clr_wq)
 						dsv_sl <= 16'd0;
 					else if (dsv_we_s)
+`ifdef CFG_HAS_STG
+						dsv_sl <= fl_pw_data[(gq[2:1] * 32) + (gq[0] * 16) +: 16];
+`else
 						dsv_sl <= fl_pw_data[(gq[0] * 16) +: 16];
+`endif
 				end
 				assign dsv[gw*128 + gq*16 +: 16] = dsv_sl;
 			end

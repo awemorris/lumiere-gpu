@@ -246,7 +246,9 @@ module atg_gpc #(
 	wire [NPHYS-1:0] fl_lmask;
 	wire [BEAT_W-1:0] fl_data;
 	wire [11:0] fl_pw_addr;
-	wire [31:0] fl_pw_data, fl_mask;
+	wire [3:0] fl_pw_wmask;
+	wire [127:0] fl_pw_data;
+	wire [31:0] fl_mask;
 	wire [95:0] fl_info;
 
 	wire pt_exp_valid, pt_exp_ready, pt_exp_end;
@@ -310,7 +312,7 @@ module atg_gpc #(
 		.fl_req(fl_req), .fl_gnt(fl_gnt),
 		.fl_we(fl_we), .fl_reg(fl_reg), .fl_lane(fl_lane),
 		.fl_lmask(fl_lmask), .fl_data(fl_data),
-		.fl_pw_we(fl_pw_we), .fl_pw_addr(fl_pw_addr), .fl_pw_data(fl_pw_data),
+		.fl_pw_we(fl_pw_we), .fl_pw_addr(fl_pw_addr), .fl_pw_wmask(fl_pw_wmask), .fl_pw_data(fl_pw_data),
 		.fl_go(fl_go), .fl_mask(fl_mask), .fl_info(fl_info),
 		.pt_rd(), .pt_idx(), .pt_word(), .pt_rdata(32'd0),
 		.pt_free(), .pt_free_idx(), .pt_done(8'd0),
@@ -391,7 +393,7 @@ module atg_gpc #(
 		.fl_req(fl_req), .fl_gnt(fl_gnt), .fl_slot(unused_fl_slot),
 		.fl_avail(unused_fl_avail),
 		.fl_we(fl_we), .fl_reg(fl_reg), .fl_lane(fl_lane), .fl_lmask(fl_lmask), .fl_data(fl_data),
-		.fl_pw_we(fl_pw_we), .fl_pw_addr(fl_pw_addr), .fl_pw_data(fl_pw_data),
+		.fl_pw_we(fl_pw_we), .fl_pw_addr(fl_pw_addr), .fl_pw_wmask(fl_pw_wmask), .fl_pw_data(fl_pw_data),
 		.fl_go(fl_go), .fl_mask(fl_mask), .fl_info(fl_info),
 		.pt_exp_valid(pt_exp_valid), .pt_exp_ready(pt_exp_ready), .pt_exp_end(pt_exp_end),
 		.pt_exp_blk(pt_exp_blk), .pt_exp_grp(pt_exp_grp), .pt_exp_word(pt_exp_word),

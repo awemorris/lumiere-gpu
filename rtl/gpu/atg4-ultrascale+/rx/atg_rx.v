@@ -103,7 +103,12 @@ module atg_rx #(
 `endif
 	output wire fl_pw_we,
 	output wire [11:0] fl_pw_addr,
+`ifdef CFG_HAS_STG
+	output wire [3:0] fl_pw_wmask,
+	output wire [127:0] fl_pw_data,
+`else
 	output wire [31:0] fl_pw_data,
+`endif
 	output wire fl_go,
 	output wire [31:0] fl_mask,
 	output wire [95:0] fl_info,
@@ -210,7 +215,11 @@ module atg_rx #(
 `ifdef CFG_HAS_STG
 		.fl_lmask(fl_lmask),
 `endif
-		.fl_data(fl_data), .fl_pw_we(fl_pw_we), .fl_pw_addr(fl_pw_addr), .fl_pw_data(fl_pw_data),
+		.fl_data(fl_data), .fl_pw_we(fl_pw_we), .fl_pw_addr(fl_pw_addr),
+`ifdef CFG_HAS_STG
+		.fl_pw_wmask(fl_pw_wmask),
+`endif
+		.fl_pw_data(fl_pw_data),
 		.fl_go(fl_go), .fl_mask(fl_mask), .fl_info(fl_info),
 		.eds_req_valid(eds_req_valid), .eds_req_ready(eds_req_ready),
 		.eds_req_xy(eds_req_xy), .eds_req_smask(eds_req_smask), .eds_req_sdepth(eds_req_sdepth),

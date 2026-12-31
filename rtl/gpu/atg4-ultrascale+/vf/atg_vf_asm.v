@@ -505,7 +505,11 @@ module atg_vf_asm (
 	wire [1:0] p_kind = s_topo_3 == T_LINES || s_topo_3 == T_LSTRIP ? 2'd1 :
 		s_topo_3 == T_TRIS || s_topo_3 == T_STRIP || s_topo_3 == T_FAN ? 2'd2 : 2'd0;
 	assign prim_vtx = {p_kind, h_vtx};
+`ifdef CFG_HAS_GPC
+	assign prim_free = end_pend_r ? 3'd0 : h_free;
+`else
 	assign prim_free = h_free;
+`endif
 	assign prim_last = fin && f_n == 6'd0;
 	assign prim_id = prim_id_cnt;
 	assign h_take = prim_valid && prim_ready;

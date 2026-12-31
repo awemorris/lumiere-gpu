@@ -2207,7 +2207,9 @@ module atg_top #(
 `ifdef CFG_HAS_STG
 	wire [SU_NPHYS-1:0] fl_lmask;
 	wire [SU_BEAT_W-1:0] fl_data;
-	wire [31:0] fl_pw_data, fl_mask;
+	wire [3:0] fl_pw_wmask;
+	wire [127:0] fl_pw_data;
+	wire [31:0] fl_mask;
 `else
 	wire [31:0] fl_data, fl_pw_data, fl_mask;
 `endif
@@ -2575,6 +2577,7 @@ module atg_top #(
 		.fl_req(fl_req), .fl_gnt(fl_gnt), .fl_we(fl_we), .fl_reg(fl_reg), .fl_lane(fl_lane),
 `ifdef CFG_HAS_STG
 		.fl_lmask(fl_lmask),
+		.fl_pw_wmask(fl_pw_wmask),
 `endif
 		.fl_data(fl_data), .fl_pw_we(fl_pw_we), .fl_pw_addr(fl_pw_addr), .fl_pw_data(fl_pw_data),
 		.fl_go(fl_go), .fl_mask(fl_mask), .fl_info(fl_info),
@@ -2631,7 +2634,12 @@ module atg_top #(
 	assign fl_data = {SU_BEAT_W{1'b0}};
 	assign fl_pw_we = 1'b0;
 	assign fl_pw_addr = 12'd0;
+`ifdef CFG_HAS_STG
+	assign fl_pw_wmask = 4'd0;
+	assign fl_pw_data = 128'd0;
+`else
 	assign fl_pw_data = 32'd0;
+`endif
 	assign fl_go = 1'b0;
 	assign fl_mask = 32'd0;
 	assign fl_info = 96'd0;
@@ -3184,6 +3192,7 @@ module atg_top #(
 			.fl_we(fl_we), .fl_reg(fl_reg), .fl_lane(fl_lane),
 `ifdef CFG_HAS_STG
 			.fl_lmask(fl_lmask),
+			.fl_pw_wmask(fl_pw_wmask),
 `endif
 			.fl_data(fl_data),
 			.fl_pw_we(fl_pw_we), .fl_pw_addr(fl_pw_addr), .fl_pw_data(fl_pw_data),
@@ -3283,6 +3292,7 @@ module atg_top #(
 			.fl_we(fl_we), .fl_reg(fl_reg), .fl_lane(fl_lane),
 `ifdef CFG_HAS_STG
 			.fl_lmask(fl_lmask),
+			.fl_pw_wmask(fl_pw_wmask),
 `endif
 			.fl_data(fl_data),
 			.fl_pw_we(fl_pw_we), .fl_pw_addr(fl_pw_addr), .fl_pw_data(fl_pw_data),
@@ -3477,6 +3487,9 @@ module atg_top #(
 			.fl_lmask({SU_NPHYS{1'b0}}),
 `endif
 			.fl_lane(su_fl_lane_v[k*5 +: 5]), .fl_data(su_fl_data_v[k*32 +: 32]),
+`ifdef CFG_HAS_STG
+			.fl_pw_wmask(4'd0),
+`endif
 			.fl_pw_we(su_fl_pw_we_v[k]), .fl_pw_addr(su_fl_pw_addr_v[k*12 +: 12]),
 			.fl_pw_data(su_fl_pw_data_v[k*32 +: 32]),
 			.fl_go(su_fl_go_v[k]), .fl_mask(su_fl_mask_v[k*32 +: 32]),
