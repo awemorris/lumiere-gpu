@@ -24,6 +24,11 @@ module atg_rx_back #(
 	parameter NPHYS = 4,
 	parameter BEAT_W = NPHYS * 32,
 `endif
+`ifdef CFG_HAS_GPC
+	parameter NGPC = 1,
+	parameter GPC_W = (NGPC <= 2) ? 1 : ((NGPC <= 4) ? 2 : 3),
+	parameter [GPC_W-1:0] GPC_ID = {GPC_W{1'b0}},
+`endif
 	parameter ENABLE_EARLY_DS = 1
 ) (
 	input wire clk,
@@ -232,6 +237,11 @@ module atg_rx_back #(
 		.ENABLE_MSAA(ENABLE_MSAA),
 		.MSAA_SAMPLES(MSAA_SAMPLES),
 		.ENABLE_EARLY_Z(ENABLE_EARLY_Z),
+`ifdef CFG_HAS_GPC
+		.NGPC(NGPC),
+		.GPC_W(GPC_W),
+		.GPC_ID(GPC_ID),
+`endif
 		.COARSE_SCAN(COARSE_SCAN)
 	) scan (
 		.clk(clk), .rst_n(rst_n_scan), .st_we(scan_st_we), .st_idx(scan_st_idx), .st_wdata(scan_st_wdata),

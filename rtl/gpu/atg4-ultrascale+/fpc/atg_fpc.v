@@ -734,6 +734,7 @@ module atg_fpc #(
 		atg_rx_gpc #(
 			.NGPC(NGPC),
 			.GPC_W(GPC_W),
+			.GPC_ID(GPC_ID),
 			.MSG_W(MSG_W),
 			.HAS_SU(HAS_SU),
 			.ENABLE_MSAA(RX_ENABLE_MSAA),

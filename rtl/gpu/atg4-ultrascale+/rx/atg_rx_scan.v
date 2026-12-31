@@ -53,6 +53,11 @@ module atg_rx_scan #(
 	parameter ENABLE_MSAA = `ATG_RX_DEFAULT_ENABLE_MSAA,
 	parameter MSAA_SAMPLES = `ATG_RX_DEFAULT_MSAA_SAMPLES,
 	parameter ENABLE_EARLY_Z = `ATG_RX_DEFAULT_ENABLE_EARLY_Z,
+`ifdef CFG_HAS_GPC
+	parameter NGPC = 1,
+	parameter GPC_W = (NGPC <= 2) ? 1 : ((NGPC <= 4) ? 2 : 3),
+	parameter [GPC_W-1:0] GPC_ID = {GPC_W{1'b0}},
+`endif
 	parameter COARSE_SCAN = `ATG_RX_DEFAULT_COARSE_SCAN
 ) (
 	input wire clk,
@@ -2586,14 +2591,29 @@ module atg_rx_scan #(
 	endgenerate
 `endif
 
+`ifdef CFG_HAS_GPC
+	wire [GPC_W-1:0] tile_owner_unused;
+	wire tile_is_mine;
+	atg_rx_tile #(
+		.NGPC(NGPC), .GPC_W(GPC_W), .GPC_ID(GPC_ID)
+	) u_tile_chk (
+		.tx({2'b00, qx[15:6]}),
+		.ty({2'b00, qy[15:6]}),
+		.owner(tile_owner_unused),
+		.is_mine(tile_is_mine)
+	);
+`else
+	wire tile_is_mine = 1'b1;
+`endif
+
 `ifdef SYNTH_KINTEX7
 	assign sp_ready = (st_fsm_7 == S_IDLE) && !sess_abort;
 	assign sq_req = (st_fsm_7 == S_SEQ && !wm) && !sess_abort;
 	assign fq_valid = (st_fsm_7 == S_FQ) && !sess_abort;
 	assign fq_xy = {qy, qx};
-	assign fq_scov = fend ? 16'd0 : ms4_misc ? scov_reg :
-		{3'd0, cov_reg_scov[3] & ~kill[0], 3'd0, cov_reg_scov[2] & ~kill[0], 3'd0, cov_reg_scov[1] & ~kill[0], 3'd0, cov_reg_scov[0] & ~kill[0]};
-	assign fq_ccov = fend ? 4'd0 : ms4_misc ? ccov_reg : cov_reg;
+	assign fq_scov = (fend ? 16'd0 : ms4_misc ? scov_reg :
+		{3'd0, cov_reg_scov[3] & ~kill[0], 3'd0, cov_reg_scov[2] & ~kill[0], 3'd0, cov_reg_scov[1] & ~kill[0], 3'd0, cov_reg_scov[0] & ~kill[0]}) & {16{tile_is_mine}};
+	assign fq_ccov = (fend ? 4'd0 : ms4_misc ? ccov_reg : cov_reg) & {4{tile_is_mine}};
 	assign fq_end = fend;
 	assign busy = (st_fsm_7 != S_IDLE);
 `elsif SYNTH_KINTEX_ULTRASCALE
@@ -2601,9 +2621,9 @@ module atg_rx_scan #(
 	assign sq_req = (st_fsm_7 == S_SEQ && !wm) && !sess_abort;
 	assign fq_valid = (st_fsm_7 == S_FQ) && !sess_abort;
 	assign fq_xy = {qy, qx};
-	assign fq_scov = fend ? 16'd0 : ms4_misc ? scov_reg :
-		{3'd0, cov_reg_scov[3] & ~kill[0], 3'd0, cov_reg_scov[2] & ~kill[0], 3'd0, cov_reg_scov[1] & ~kill[0], 3'd0, cov_reg_scov[0] & ~kill[0]};
-	assign fq_ccov = fend ? 4'd0 : ms4_misc ? ccov_reg : cov_reg;
+	assign fq_scov = (fend ? 16'd0 : ms4_misc ? scov_reg :
+		{3'd0, cov_reg_scov[3] & ~kill[0], 3'd0, cov_reg_scov[2] & ~kill[0], 3'd0, cov_reg_scov[1] & ~kill[0], 3'd0, cov_reg_scov[0] & ~kill[0]}) & {16{tile_is_mine}};
+	assign fq_ccov = (fend ? 4'd0 : ms4_misc ? ccov_reg : cov_reg) & {4{tile_is_mine}};
 	assign fq_end = fend;
 	assign busy = (st_fsm_7 != S_IDLE);
 `elsif SYNTH_ASIC
@@ -2611,10 +2631,10 @@ module atg_rx_scan #(
 	assign sq_req = (st == S_SEQ && !wm_r[8]) && !sess_abort;
 	assign fq_valid = (st == S_FQ) && !sess_abort;
 	assign fq_xy = {qy, qx};
-	assign fq_scov = fend_r[8] ? 16'd0 :
+	assign fq_scov = (fend_r[8] ? 16'd0 :
 		{ms4_fq_s_hi ? scov_reg[15:8] : {3'd0, cov_reg[3] & ~kill[0], 3'd0, cov_reg[2] & ~kill[0]},
-		 ms4_fq_s_lo ? scov_reg[7:0]  : {3'd0, cov_reg[1] & ~kill[0], 3'd0, cov_reg[0] & ~kill[0]}};
-	assign fq_ccov = fend_r[9] ? 4'd0 : ms4_fq_c ? ccov_reg : cov_reg;
+		 ms4_fq_s_lo ? scov_reg[7:0]  : {3'd0, cov_reg[1] & ~kill[0], 3'd0, cov_reg[0] & ~kill[0]}}) & {16{tile_is_mine}};
+	assign fq_ccov = (fend_r[9] ? 4'd0 : ms4_fq_c ? ccov_reg : cov_reg) & {4{tile_is_mine}};
 	assign fq_end = fend_r[20];
 	assign busy = (st != S_IDLE);
 `else
@@ -2622,9 +2642,9 @@ module atg_rx_scan #(
 	assign sq_req = (st == S_SEQ && !wm) && !sess_abort;
 	assign fq_valid = (st == S_FQ) && !sess_abort;
 	assign fq_xy = {qy, qx};
-	assign fq_scov = fend ? 16'd0 : ms4_misc ? scov_reg :
-		{3'd0, cov_reg[3] & ~kill[0], 3'd0, cov_reg[2] & ~kill[0], 3'd0, cov_reg[1] & ~kill[0], 3'd0, cov_reg[0] & ~kill[0]};
-	assign fq_ccov = fend ? 4'd0 : ms4_misc ? ccov_reg : cov_reg;
+	assign fq_scov = (fend ? 16'd0 : ms4_misc ? scov_reg :
+		{3'd0, cov_reg[3] & ~kill[0], 3'd0, cov_reg[2] & ~kill[0], 3'd0, cov_reg[1] & ~kill[0], 3'd0, cov_reg[0] & ~kill[0]}) & {16{tile_is_mine}};
+	assign fq_ccov = (fend ? 4'd0 : ms4_misc ? ccov_reg : cov_reg) & {4{tile_is_mine}};
 	assign fq_end = fend;
 	assign busy = (st != S_IDLE);
 `endif

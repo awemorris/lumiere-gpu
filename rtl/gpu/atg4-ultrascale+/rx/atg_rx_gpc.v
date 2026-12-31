@@ -48,6 +48,7 @@
 module atg_rx_gpc #(
 	parameter NGPC = 2,
 	parameter GPC_W = (NGPC <= 2) ? 1 : ((NGPC <= 4) ? 2 : 3),
+	parameter [GPC_W-1:0] GPC_ID = {GPC_W{1'b0}},
 	parameter MSG_W = 808,
 	parameter HAS_SU = 1,
 	parameter ENABLE_MSAA = `ATG_RX_DEFAULT_ENABLE_MSAA,
@@ -226,6 +227,9 @@ module atg_rx_gpc #(
 		.ENABLE_EARLY_Z(ENABLE_EARLY_Z),
 		.COARSE_SCAN(COARSE_SCAN),
 		.ENABLE_MULTIVIEWPORT(RX_MVP),
+		.NGPC(NGPC),
+		.GPC_W(GPC_W),
+		.GPC_ID(GPC_ID),
 		.NPHYS(NPHYS),
 		.BEAT_W(BEAT_W),
 		.ENABLE_EARLY_DS(ENABLE_EARLY_DS)

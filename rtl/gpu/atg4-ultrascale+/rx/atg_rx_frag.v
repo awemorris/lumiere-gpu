@@ -1245,7 +1245,7 @@ module atg_rx_frag #(
 		((rv_rem_eff[6:2] >= ((NPHYS / 4) - 1)) ? ((NPHYS / 4) - 1) : rv_rem_eff[4:2]));
 	wire rd_now  = (NPHYS <= 4) ?
 		((ws == WS_RUN) && r_copy_armed && !rd_done && !c_pt_busy) :
-		((ws == WS_RUN) && r_copy_armed && !rd_done && !c_pt_busy && !r_pt_rd && !(|r_rv_q[1:0]) && (r_pw_cnt <= 3'd3));
+		((ws == WS_RUN) && r_copy_armed && !rd_done && !c_pt_busy && !r_pt_rd && !(|r_rv_q[1:0]) && (r_pw_cnt <= 3'd3) && !(r_rv_q[2] && (rv_extra_beats > 3'd3)));
 	wire map_we  = (ws == WS_RUN) && rd_done && !r_pt_rd && !(|r_rv_q) && (r_pw_cnt == 3'd0) && !map_done;
 	wire ds_we   = (ws == WS_RUN) && map_done && ms4 && (dsn == 3'd0);
 	wire meta_we = (ws == WS_RUN) && map_done && (!ms4 || (dsn != 3'd0)) && (meta_wr == 2'd0);

@@ -61,13 +61,12 @@ module atg_noc_arb #(
 	localparam RTAG_W = NREQ * TAG_W;
 	localparam RDATA_W = NREQ * LINE_BITS;
 	reg [REQ_W-1:0] rr_r;
-	wire [REQ_W-1:0] rr_p1;
-	wire rr_co;
-	am_add #(.W(REQ_W)) u_rr_inc (.a(rr_r), .b({REQ_W{1'b0}}), .ci(1'b1), .s(rr_p1), .co(rr_co));
-	wire [REQ_W-1:0] rr_nxt = ({1'b0, rr_r} >= NREQ_M1) ? {REQ_W{1'b0}} : rr_p1;
-
 	reg [REQ_W-1:0] pick_idx;
 	reg             pick_vld;
+	wire [REQ_W-1:0] pick_p1;
+	wire rr_co;
+	am_add #(.W(REQ_W)) u_rr_inc (.a(pick_idx), .b({REQ_W{1'b0}}), .ci(1'b1), .s(pick_p1), .co(rr_co));
+	wire [REQ_W-1:0] rr_nxt = ({1'b0, pick_idx} >= NREQ_M1) ? {REQ_W{1'b0}} : pick_p1;
 	integer p;
 	always @(*) begin
 		pick_vld = 1'b0;
