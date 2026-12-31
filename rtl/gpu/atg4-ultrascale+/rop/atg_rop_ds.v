@@ -1053,6 +1053,9 @@ module atg_rop_ds_core #(
 `endif
 	end
 	endgenerate
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* max_fanout = 16 *)
+`endif
 	reg [LINE_SHIFT-1:0] r_bo;
 `ifndef SYNTH_KINTEX_ULTRASCALE
 	
