@@ -1229,7 +1229,11 @@ module atg_dc_dma #(
 	genvar gkb;
 	generate
 	for (gkb = 0; gkb < KU_FULL; gkb = gkb + 1) begin : g_l_bank
-		reg [LFIFO_LOG2-1:0] s_wp_b, s_rp_b;
+		reg [LFIFO_LOG2-1:0] s_wp_b;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+		(* max_fanout = 16 *)
+`endif
+		reg [LFIFO_LOG2-1:0] s_rp_b;
 		always @(posedge clk or negedge rst_n) begin
 			if (!rst_n) begin
 				s_wp_b <= {LFIFO_LOG2{1'b0}};
