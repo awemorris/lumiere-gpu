@@ -124,10 +124,17 @@ module atg_tu_astc #(
 		                         (s0_r_code <= 3'd4) ? 3'd2 :
 		                         (s0_r_code <= 3'd6) ? 3'd3 : 3'd4;
 
+		wire [7:0]  s0_tidx_full = {4'd0, i_sy} * {4'd0, s0_bw} + {4'd0, i_sx};
+		wire [5:0]  s0_bit_off   = (s0_wbits == 3'd1) ? s0_tidx_full[5:0] :
+		                           (s0_wbits == 3'd2) ? {s0_tidx_full[4:0], 1'b0} :
+		                           (s0_wbits == 3'd3) ? (s0_tidx_full[3:0] * 6'd3) :
+		                                                {s0_tidx_full[3:0], 2'b00};
+
 		/* Stage 1 registers */
 		reg         s1_is_hdr, s1_is_srgb, s1_void, s1_void_h, s1_dual;
 		reg [3:0]   s1_bw, s1_bh, s1_sx, s1_sy, s1_cem;
 		reg [2:0]   s1_wbits;
+		reg [5:0]   s1_bit_off;
 		reg [63:0]  s1_ep_bits, s1_wt_rev, s1_void_col;
 		always @(posedge clk or negedge rst_n) begin
 			if (!rst_n) begin
@@ -142,6 +149,7 @@ module atg_tu_astc #(
 				s1_sy       <= 4'd0;
 				s1_cem      <= 4'd0;
 				s1_wbits    <= 3'd2;
+				s1_bit_off  <= 6'd0;
 				s1_ep_bits  <= 64'd0;
 				s1_wt_rev   <= 64'd0;
 				s1_void_col <= 64'd0;
@@ -157,6 +165,7 @@ module atg_tu_astc #(
 				s1_sy       <= i_sy;
 				s1_cem      <= s0_cem;
 				s1_wbits    <= s0_wbits;
+				s1_bit_off  <= s0_bit_off;
 				s1_ep_bits  <= s0_ep_bits;
 				s1_wt_rev   <= s0_wt_rev;
 				s1_void_col <= i_block[127:64];
@@ -203,12 +212,7 @@ module atg_tu_astc #(
 			endcase
 		end
 
-		/* Texel linear index within block (clamped to weight stream) */
-		wire [7:0] s1_tidx_full = {4'd0, s1_sy} * {4'd0, s1_bw} + {4'd0, s1_sx};
-		wire [5:0] s1_bit_off   = (s1_wbits == 3'd1) ? s1_tidx_full[5:0] :
-		                          (s1_wbits == 3'd2) ? {s1_tidx_full[4:0], 1'b0} :
-		                          (s1_wbits == 3'd3) ? (s1_tidx_full[3:0] * 6'd3) :
-		                                               {s1_tidx_full[3:0], 2'b00};
+		/* Texel linear index within block (precomputed in Stage 0) */
 		wire [3:0] s1_wraw      = s1_wt_rev[s1_bit_off +: 4];
 		reg  [6:0] s1_wt64;
 		always @(*) begin
