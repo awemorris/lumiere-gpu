@@ -262,42 +262,46 @@ module atg_tu_astc #(
 			end
 		end
 
-		/* Stage 2 -> 3: Endpoint interpolation (c = ((e0<<6) + 32 + w*(e1-e0)) >> 6) */
+		/* Stage 2 -> 3: Endpoint interpolation multiply */
 		wire signed [16:0] s2_wr = $signed({1'b0, s2_wt}) * s2_ediff_r;
 		wire signed [16:0] s2_wg = $signed({1'b0, s2_wt}) * s2_ediff_g;
 		wire signed [16:0] s2_wb = $signed({1'b0, s2_wt}) * s2_ediff_b;
 		wire signed [16:0] s2_wa = $signed({1'b0, s2_wt}) * s2_ediff_a;
-		wire signed [16:0] s2_sr = $signed({3'b000, s2_e0_r, 6'b10_0000}) + s2_wr;
-		wire signed [16:0] s2_sg = $signed({3'b000, s2_e0_g, 6'b10_0000}) + s2_wg;
-		wire signed [16:0] s2_sb = $signed({3'b000, s2_e0_b, 6'b10_0000}) + s2_wb;
-		wire signed [16:0] s2_sa = $signed({3'b000, s2_e0_a, 6'b10_0000}) + s2_wa;
-		wire [14:0] s2_pr = s2_sr[14:0];
-		wire [14:0] s2_pg = s2_sg[14:0];
-		wire [14:0] s2_pb = s2_sb[14:0];
-		wire [14:0] s2_pa = s2_sa[14:0];
 
 		reg        s3_is_hdr, s3_is_srgb, s3_void, s3_void_h;
 		reg [63:0] s3_void_col;
-		reg [31:0] s3_interp_rgba;
+		reg [7:0]  s3_e0_r, s3_e0_g, s3_e0_b, s3_e0_a;
+		reg signed [14:0] s3_wr, s3_wg, s3_wb, s3_wa;
 		always @(posedge clk or negedge rst_n) begin
 			if (!rst_n) begin
-				s3_is_hdr      <= 1'b0;
-				s3_is_srgb     <= 1'b0;
-				s3_void        <= 1'b0;
-				s3_void_h      <= 1'b0;
-				s3_void_col    <= 64'd0;
-				s3_interp_rgba <= 32'd0;
+				s3_is_hdr   <= 1'b0;
+				s3_is_srgb  <= 1'b0;
+				s3_void     <= 1'b0;
+				s3_void_h   <= 1'b0;
+				s3_void_col <= 64'd0;
+				s3_e0_r <= 8'd0; s3_e0_g <= 8'd0; s3_e0_b <= 8'd0; s3_e0_a <= 8'hFF;
+				s3_wr <= 15'sd0; s3_wg <= 15'sd0; s3_wb <= 15'sd0; s3_wa <= 15'sd0;
 			end else begin
-				s3_is_hdr      <= s2_is_hdr;
-				s3_is_srgb     <= s2_is_srgb;
-				s3_void        <= s2_void;
-				s3_void_h      <= s2_void_h;
-				s3_void_col    <= s2_void_col;
-				s3_interp_rgba <= {s2_pa[13:6], s2_pb[13:6], s2_pg[13:6], s2_pr[13:6]};
+				s3_is_hdr   <= s2_is_hdr;
+				s3_is_srgb  <= s2_is_srgb;
+				s3_void     <= s2_void;
+				s3_void_h   <= s2_void_h;
+				s3_void_col <= s2_void_col;
+				s3_e0_r <= s2_e0_r; s3_e0_g <= s2_e0_g; s3_e0_b <= s2_e0_b; s3_e0_a <= s2_e0_a;
+				s3_wr <= s2_wr[14:0]; s3_wg <= s2_wg[14:0]; s3_wb <= s2_wb[14:0]; s3_wa <= s2_wa[14:0];
 			end
 		end
 
-		/* Stage 3 -> 4 (Output): Void-extent vs interpolated, LDR vs HDR */
+		/* Stage 3 -> 4 (Output): Add base + round, void-extent vs interpolated, LDR vs HDR */
+		wire signed [14:0] s3_sr = $signed({1'b0, s3_e0_r, 6'b10_0000}) + s3_wr;
+		wire signed [14:0] s3_sg = $signed({1'b0, s3_e0_g, 6'b10_0000}) + s3_wg;
+		wire signed [14:0] s3_sb = $signed({1'b0, s3_e0_b, 6'b10_0000}) + s3_wb;
+		wire signed [14:0] s3_sa = $signed({1'b0, s3_e0_a, 6'b10_0000}) + s3_wa;
+		wire [14:0] s2_pr = s3_sr;
+		wire [14:0] s2_pg = s3_sg;
+		wire [14:0] s2_pb = s3_sb;
+		wire [14:0] s2_pa = s3_sa;
+		wire [31:0] s3_interp_rgba = {s3_sa[13:6], s3_sb[13:6], s3_sg[13:6], s3_sr[13:6]};
 		wire [31:0] s3_ldr_rgba = s3_void ? (s3_void_h ? 32'hFF_FF_00_FF :
 			{s3_void_col[63:56], s3_void_col[47:40], s3_void_col[31:24], s3_void_col[15:8]}) :
 			s3_interp_rgba;
@@ -327,7 +331,9 @@ module atg_tu_astc #(
 			end
 		end
 
-		wire unused_astc_ok = &{1'b0, s1_bw, s1_bh, s1_sx, s1_sy, s1_wbits, s1_dual, s0_tidx_full[7:6], s2_pr[14], s2_pr[5:0],
+		wire unused_astc_ok = &{1'b0, s1_bw, s1_bh, s1_sx, s1_sy, s1_wbits, s1_dual, s0_tidx_full[7:6],
+			s2_wr[16:15], s2_wg[16:15], s2_wb[16:15], s2_wa[16:15],
+			s2_pr[14], s2_pr[5:0],
 			s2_pg[14], s2_pg[5:0], s2_pb[14], s2_pb[5:0], s2_pa[14], s2_pa[5:0]};
 	end else begin : g_no_astc
 		always @(*) begin

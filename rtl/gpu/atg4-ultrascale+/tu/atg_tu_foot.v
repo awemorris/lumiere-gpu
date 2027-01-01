@@ -1087,11 +1087,30 @@ module atg_tu_foot #(
 	wire [32:0] m_comb [0:3];
 	reg [16:0]  r1_bm, r1b_bm, r1_wr_lin;
 	reg [3:0]   r1_tb_s;
-	reg [15:0]  r1_tw_4, r1_tw_div_raw;
+	reg [15:0]  r1_tw_4, r1_tw_vp;
+	wire [15:0] r1_tw_div_raw;
 	reg [15:0]  r1_tj_m [0:3], r1b_tj_m [0:3], r1_tj_blk4 [0:3], r1_tj_div_raw [0:3], r1b_tj_div_raw [0:3], r1c_tj_div_raw [0:3];
 	reg [15:0]  r1_ti_div_raw [0:3], r1b_ti_div_raw [0:3];
 	reg [31:0]  r1_stride;
 	reg [2:0]   r1_tf [0:3];
+	generate
+	if (ENABLE_ASTC != 0 && LAT >= 5) begin : g_tw_div_p
+		wire [15:0] tw_div_a = (r0_bw == 4'd10 || r0_bw == 4'd6) ? {1'b0, r0_tw_vp[15:1]} :
+		                       (r0_bw == 4'd12) ? {2'd0, r0_tw_vp[15:2]} : r0_tw_vp;
+		wire [16:0] tw_div_b = (r0_bw == 4'd6 || r0_bw == 4'd12) ? 17'd21846 : 17'd52429;
+		wire [32:0] tw_div_p;
+		am_mul_us #(.AW(16), .BW(17), .LAT(1)) u_tw_div (.clk(clk), .en(en), .a(tw_div_a), .b(tw_div_b), .p(tw_div_p));
+		assign r1_tw_div_raw =
+			(r1_bw == 4'd1) ? r1_tw_vp :
+			(r1_bw == 4'd2) ? {1'd0, r1_tw_vp[15:1]} :
+			(r1_bw == 4'd4) ? {2'd0, r1_tw_vp[15:2]} :
+			(r1_bw == 4'd8) ? {3'd0, r1_tw_vp[15:3]} :
+			(r1_bw == 4'd6 || r1_bw == 4'd12) ? tw_div_p[31:16] :
+			(r1_bw == 4'd5 || r1_bw == 4'd10) ? {1'b0, tw_div_p[32:18]} : 16'd0;
+	end else begin : g_no_tw_div_p
+		assign r1_tw_div_raw = 16'd0;
+	end
+	endgenerate
 	wire [15:0] r1_tw_next = (ENABLE_ASTC != 0 && r0_blk) ? tu_div_blk(r0_tw_vp, r0_bw) : r0_tw_4;
 	wire [16:0] r1_bm_next = {
 		r0_tb_s[3] ? {1'b0, r1_tw_next[15:12]} : r0_wr_lin[16:12],
@@ -1227,7 +1246,7 @@ module atg_tu_foot #(
 			r1_wr_lin <= r0_wr_lin;
 			r1_tb_s   <= r0_tb_s;
 			r1_tw_4   <= r0_tw_4;
-			r1_tw_div_raw <= (ENABLE_ASTC != 0) ? tu_div_blk(r0_tw_vp, r0_bw) : 16'd0;
+			r1_tw_vp  <= r0_tw_vp;
 			r1_stride <= s1_stride;
 			r1_lbase  <= s1_lbase;  r1b_lbase <= r1_lbase;  r1c_lbase <= r1b_lbase;
 			r1_tiled  <= s1_tiled;  r1b_tiled <= {2{r1_tiled}};  r1c_tiled_s <= {16{r1b_tiled[0]}}; r1c_tiled_d <= {2{r1b_tiled[1]}};

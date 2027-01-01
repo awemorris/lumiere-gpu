@@ -868,30 +868,30 @@ module atg_tu_ffilt #(
 			.i_rgba(fin_raw),
 			.o_rgba(fin)
 		);
-		(* shreg_extract = "no" *) reg [4:0]   ycc_we_p0_d, ycc_we_n1_d, ycc_we_p2_d, ycc_we_n3_d;
-		(* shreg_extract = "no" *) reg [1:0]   ycc_kf_d  [0:4];
-		(* shreg_extract = "no" *) reg [127:0] ycc_acc_d [0:4];
+		(* shreg_extract = "no" *) reg [5:0]   ycc_we_p0_d, ycc_we_n1_d, ycc_we_p2_d, ycc_we_n3_d;
+		(* shreg_extract = "no" *) reg [1:0]   ycc_kf_d  [0:5];
+		(* shreg_extract = "no" *) reg [127:0] ycc_acc_d [0:5];
 		reg ycc_out_rdy_r;
 		integer gy;
 		always @(posedge clk or posedge rst_inv) begin
 			if (rst_inv) begin
-				ycc_we_p0_d   <= 5'd0;
-				ycc_we_n1_d   <= 5'd0;
-				ycc_we_p2_d   <= 5'd0;
-				ycc_we_n3_d   <= 5'd0;
+				ycc_we_p0_d   <= 6'd0;
+				ycc_we_n1_d   <= 6'd0;
+				ycc_we_p2_d   <= 6'd0;
+				ycc_we_n3_d   <= 6'd0;
 				ycc_out_rdy_r <= 1'b0;
 			end else if (sess_abort) begin
-				ycc_we_p0_d   <= 5'd0;
-				ycc_we_n1_d   <= 5'd0;
-				ycc_we_p2_d   <= 5'd0;
-				ycc_we_n3_d   <= 5'd0;
+				ycc_we_p0_d   <= 6'd0;
+				ycc_we_n1_d   <= 6'd0;
+				ycc_we_p2_d   <= 6'd0;
+				ycc_we_n3_d   <= 6'd0;
 				ycc_out_rdy_r <= 1'b0;
 			end else begin
-				ycc_we_p0_d <= {ycc_we_p0_d[3:0], fin_we_p0[0]};
-				ycc_we_n1_d <= {ycc_we_n1_d[3:0], !fin_we_n1[0]};
-				ycc_we_p2_d <= {ycc_we_p2_d[3:0], fin_we_p2[0]};
-				ycc_we_n3_d <= {ycc_we_n3_d[3:0], !fin_we_n3[0]};
-				if (ycc_we_n3_d[4])
+				ycc_we_p0_d <= {ycc_we_p0_d[4:0], fin_we_p0[0]};
+				ycc_we_n1_d <= {ycc_we_n1_d[4:0], !fin_we_n1[0]};
+				ycc_we_p2_d <= {ycc_we_p2_d[4:0], fin_we_p2[0]};
+				ycc_we_n3_d <= {ycc_we_n3_d[4:0], !fin_we_n3[0]};
+				if (ycc_we_n3_d[5])
 					ycc_out_rdy_r <= 1'b1;
 				else if (st_out_r == OUT && ycc_out_rdy_r && tr_ready)
 					ycc_out_rdy_r <= 1'b0;
@@ -900,17 +900,17 @@ module atg_tu_ffilt #(
 		always @(posedge clk) begin
 			ycc_kf_d[0]  <= kf_fin_r[1:0];
 			ycc_acc_d[0] <= acc_kf_q;
-			for (gy = 1; gy < 5; gy = gy + 1) begin
+			for (gy = 1; gy < 6; gy = gy + 1) begin
 				ycc_kf_d[gy]  <= ycc_kf_d[gy-1];
 				ycc_acc_d[gy] <= ycc_acc_d[gy-1];
 			end
 		end
-		assign fin_we_p0_eff = {8{ycc_we_p0_d[4]}};
-		assign fin_we_n1_eff = {8{~ycc_we_n1_d[4]}};
-		assign fin_we_p2_eff = {8{ycc_we_p2_d[4]}};
-		assign fin_we_n3_eff = {8{~ycc_we_n3_d[4]}};
-		assign acc_kf_fin    = ycc_acc_d[4];
-		assign kf_fin_eff    = {16{ycc_kf_d[4]}};
+		assign fin_we_p0_eff = {8{ycc_we_p0_d[5]}};
+		assign fin_we_n1_eff = {8{~ycc_we_n1_d[5]}};
+		assign fin_we_p2_eff = {8{ycc_we_p2_d[5]}};
+		assign fin_we_n3_eff = {8{~ycc_we_n3_d[5]}};
+		assign acc_kf_fin    = ycc_acc_d[5];
+		assign kf_fin_eff    = {16{ycc_kf_d[5]}};
 		assign ycc_out_ready = ycc_out_rdy_r;
 	end else begin : g_no_ycbcr
 		assign fin           = fin_raw;

@@ -162,17 +162,30 @@ module atg_tu_ycbcr (
 		s2_pbb     <= s1_cb * s1_kbb;
 	end
 
-	/* Stage 3 registers: RGB sums + clamp to Q1.12 */
-	wire signed [17:0] r_fix2 = s2_py[29:12] + s2_prr[29:12];
-	wire signed [17:0] g_fix2 = s2_py[29:12] - s2_pgb[29:12] - s2_pgr[29:12];
-	wire signed [17:0] b_fix2 = s2_py[29:12] + s2_pbb[29:12];
+	/* Stage 2b registers: split 3-operand g_fix2 into 1 add + 1 sub before clamp */
+	reg                s2b_do_conv;
+	reg [127:0]        s2b_rgba;
+	reg signed [17:0]  s2b_r, s2b_py, s2b_gb, s2b_b;
+	always @(posedge clk) begin
+		s2b_do_conv <= s2_do_conv;
+		s2b_rgba    <= s2_rgba;
+		s2b_r       <= s2_py[29:12] + s2_prr[29:12];
+		s2b_py      <= s2_py[29:12];
+		s2b_gb      <= s2_pgb[29:12] + s2_pgr[29:12];
+		s2b_b       <= s2_py[29:12] + s2_pbb[29:12];
+	end
+
+	/* Stage 3 registers: final sub + clamp to Q1.12 */
+	wire signed [17:0] r_fix2 = s2b_r;
+	wire signed [17:0] g_fix2 = s2b_py - s2b_gb;
+	wire signed [17:0] b_fix2 = s2b_b;
 
 	reg         s3_do_conv;
 	reg [127:0] s3_rgba;
 	reg [12:0]  s3_rq, s3_gq, s3_bq;
 	always @(posedge clk) begin
-		s3_do_conv <= s2_do_conv;
-		s3_rgba    <= s2_rgba;
+		s3_do_conv <= s2b_do_conv;
+		s3_rgba    <= s2b_rgba;
 		s3_rq      <= clamp_q12(r_fix2);
 		s3_gq      <= clamp_q12(g_fix2);
 		s3_bq      <= clamp_q12(b_fix2);
