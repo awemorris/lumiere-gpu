@@ -276,8 +276,6 @@ module atg_cpu_core #(
 	wire d_use_rs2_fast  = d_q_flags[2];
 	wire d_is_store_fast = d_q_flags[1];
 	wire d_is_drain_fast = d_q_flags[0];
-	wire d_use_rs1_e   = d_use_rs1_fast && !d_pc_out;
-	wire d_use_rs2_e   = d_use_rs2_fast && !d_pc_out;
 	wire d_mis_jal     = d_is_jal_e  && (d_pc[0] || (d_pc[1] ^ d_inst[21]));
 	wire d_br_mis      = d_pc[0] || (d_pc[1] ^ d_inst[8]);
 	wire d_mis_mret    = d_is_mret_e && (mepc[1:0] != 2'b00);
@@ -387,6 +385,9 @@ module atg_cpu_core #(
 	wire        x_jump_taken   = x_br_taken || x_jalr_taken;
 	wire [31:0] x_jump_tgt     = x_is_jalr ? {x_ea[31:1], 1'b0} : x_br_tgt;
 	wire        x_mis_jump_now = (x_br_taken && x_br_mis) || (x_jalr_taken && x_ea[1]);
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* max_fanout = 8 *)
+`endif
 	wire        x_take_redir   = ((x_br_taken && !x_br_mis) || (x_jalr_taken && !x_ea[1])) && !x_redir_done;
 	wire        x_flush_d      = (x_jump_taken && !x_redir_done) || (x_valid && !faulted && x_mis_jump);
 
@@ -459,12 +460,10 @@ module atg_cpu_core #(
 	wire [3:0]  d_alu_op_e = (d_is_jal_e || d_is_jalr_e) ? A_PASS_B : d_alu_op;
 
 	wire x_is_win_op   = x_valid && (x_is_load || x_is_store) && x_op1[31];
-	wire ld_wait_1     = d_use_rs1_e && (
-		(match_x_1 && x_is_load) || (match_m1_1 && m1_is_load) || (match_m2_1 && m2_is_load));
-	wire ld_wait_2_xm1 = d_use_rs2_e && (
-		(match_x_2 && x_is_load) || (match_m1_2 && m1_is_load));
-	wire ld_wait_2_m2  = d_use_rs2_e && match_m2_2 && m2_is_load && (!(d_is_store_fast && !d_pc_out) || x_is_win_op);
-	wire d_ld_stall    = ld_wait_1 || ld_wait_2_xm1 || ld_wait_2_m2;
+	wire ld_any_1      = (match_x_1 && x_is_load) || (match_m1_1 && m1_is_load) || (match_m2_1 && m2_is_load);
+	wire ld_any_2      = (match_x_2 && x_is_load) || (match_m1_2 && m1_is_load) ||
+		(match_m2_2 && m2_is_load && (!d_is_store_fast || x_is_win_op));
+	wire d_ld_stall    = !d_pc_out && ((d_use_rs1_fast && ld_any_1) || (d_use_rs2_fast && ld_any_2));
 	wire d_st_late_w   = (d_is_store_fast && !d_pc_out) && match_m2_2 && m2_is_load;
 
 	wire run_b         = (HAS_RUN_REP != 0) ? run_rep[0] : run;
@@ -486,9 +485,16 @@ module atg_cpu_core #(
 	wire d_issue       = d_can_act && !d_need_drain && !d_md_stall && !d_ld_stall;
 	wire d_jal_redir   = d_can_act && !d_irq_want && !d_md_stall && d_is_jal_e && !d_mis_jal;
 
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* max_fanout = 8 *) wire d_ready_w = d_can_act_raw && (
+		(!d_need_drain && !d_md_stall && !d_ld_stall) ||
+		(!d_irq_want && (d_is_fence_e || (d_is_mret_e && d_mis_mret) || (d_is_wfi_e && irq_r)) && drained));
+	assign d_ready = d_ready_w;
+`else
 	assign d_ready     = d_can_act_raw && (
 		(!d_need_drain && !d_md_stall && !d_ld_stall) ||
 		(!d_irq_want && (d_is_fence_e || (d_is_mret_e && d_mis_mret) || (d_is_wfi_e && irq_r)) && drained));
+`endif
 	assign redir_valid = x_take_redir || d_take_irq || d_do_mret || d_jal_redir;
 	assign redir_pc    =
 		x_take_redir ? x_jump_tgt :
