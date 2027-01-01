@@ -96,13 +96,16 @@ module atg_cpu_fetch #(
 	wire        f2_wfi_4 = (i_rdata[29:24] == 6'b010000);
 	wire        f2_wfi_5 = (i_rdata[31:30] == 2'b00);
 	wire        f2_fast_wfi = f2_wfi_0 && f2_wfi_1 && f2_wfi_2 && f2_wfi_3 && f2_wfi_4 && f2_wfi_5;
+	wire        f2_mr_3  = (i_rdata[23:18] == 6'b001000);
+	wire        f2_mr_4  = (i_rdata[29:24] == 6'b110000);
+	wire        f2_fast_mr  = f2_wfi_0 && f2_wfi_1 && f2_wfi_2 && f2_mr_3 && f2_mr_4 && f2_wfi_5;
 	wire        f2_jal_any  = (i_rdata[6:0] == 7'b1101111) || ((i_rdata[6:0] == 7'b1100111) && (i_rdata[14:12] == 3'd0));
 	wire [24:0] f2_dec_flags = {
 		f2_jal_any, f2_fast_rs2_nost,
 		f2_dec_rd, f2_dec_alu_op, f2_dec_alu_a_pc, f2_dec_alu_b_imm,
 		f2_dec_alu, f2_dec_ld, f2_dec_br, f2_dec_jal, f2_dec_jalr,
-		f2_dec_md, f2_dec_fnc, f2_dec_mr, f2_fast_wfi, f2_dec_csr, f2_dec_ill, f2_dec_div,
-		f2_fast_rs1, f2_fast_rs2, f2_fast_st, f2_dec_fnc || f2_dec_mr || f2_fast_wfi
+		f2_dec_md, f2_dec_fnc, f2_fast_mr, f2_fast_wfi, f2_dec_csr, f2_dec_ill, f2_dec_div,
+		f2_fast_rs1, f2_fast_rs2, f2_fast_st, f2_dec_fnc || f2_fast_mr || f2_fast_wfi
 	};
 
 	wire [31:0] pc_f = redir_v_r ? redir_pc_r : pc_seq;

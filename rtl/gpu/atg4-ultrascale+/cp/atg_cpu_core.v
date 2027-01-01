@@ -490,8 +490,12 @@ module atg_cpu_core #(
 	wire d_can_act     = d_can_act_raw && !x_flush_d;
 	wire d_take_irq    = d_can_act_raw && d_irq_want && drained;
 	wire d_do_fence    = d_can_act && !d_irq_want && d_is_fence_e && drained;
-	wire d_do_mret     = d_can_act && !d_irq_want && d_is_mret_e && !d_mis_mret && drained;
-	wire d_do_mis_mret = d_can_act && !d_irq_want && d_is_mret_e && d_mis_mret && drained;
+	wire d_mepc_aln    = (mepc[1:0] == 2'b00);
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* max_fanout = 8 *)
+`endif
+	wire d_do_mret     = d_can_act && !d_irq_want && d_is_mret && !d_pc_out && d_mepc_aln && drained;
+	wire d_do_mis_mret = d_can_act && !d_irq_want && d_is_mret && !d_pc_out && !d_mepc_aln && drained;
 	wire d_do_wfi_nop  = d_can_act && !d_irq_want && d_is_wfi_e && irq_r && drained;
 	wire d_issue       = d_can_act && !d_need_drain && !d_md_stall && !d_ld_stall;
 	wire d_jal_redir   = d_can_act && !d_irq_want && !d_md_stall && d_is_jal_e && !d_mis_jal;
