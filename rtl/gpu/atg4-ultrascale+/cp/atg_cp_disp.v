@@ -1225,8 +1225,9 @@ module atg_cp_disp #(
 	wire        ev_seq_co_lo, ev_seq_co_hi_unused;
 `ifdef SYNTH_KINTEX_ULTRASCALE
 	/* Invariant: ev_seq_next[d] == last_event_seq[d] + 1. */
-	am_add #(.W(32)) u_ev_seq_l (.a(cur_last_event_seq[31:0]),  .b(32'd0), .ci(1'b1),         .s(ev_seq_inc_lo), .co(ev_seq_co_lo));
-	am_add #(.W(32)) u_ev_seq_h (.a(cur_last_event_seq[63:32]), .b(32'd0), .ci(ev_seq_co_lo), .s(ev_seq_inc_hi), .co(ev_seq_co_hi_unused));
+	wire ev_seq_co_lo_fast = &cur_last_event_seq[31:0];
+	am_add #(.W(32)) u_ev_seq_l (.a(cur_last_event_seq[31:0]),  .b(32'd0), .ci(1'b1),              .s(ev_seq_inc_lo), .co(ev_seq_co_lo));
+	am_add #(.W(32)) u_ev_seq_h (.a(cur_last_event_seq[63:32]), .b(32'd0), .ci(ev_seq_co_lo_fast), .s(ev_seq_inc_hi), .co(ev_seq_co_hi_unused));
 	assign cur_ev_seq_next = {ev_seq_inc_hi, ev_seq_inc_lo};
 `else
 	am_add #(.W(32)) u_ev_seq_l (.a(cur_ev_seq_next[31:0]),  .b(32'd0), .ci(1'b1),         .s(ev_seq_inc_lo), .co(ev_seq_co_lo));

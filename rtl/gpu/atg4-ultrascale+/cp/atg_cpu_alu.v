@@ -140,13 +140,22 @@ module atg_cpu_alu #(
 	end
 	endgenerate
 
-	wire [3:0] eq_b = {
-		a[31:24] == b[31:24],
-		a[23:16] == b[23:16],
-		a[15:8]  == b[15:8],
-		a[7:0]   == b[7:0]
+	wire [10:0] eq_g = {
+		a[31:30] == b[31:30],
+		a[29:27] == b[29:27],
+		a[26:24] == b[26:24],
+		a[23:21] == b[23:21],
+		a[20:18] == b[20:18],
+		a[17:15] == b[17:15],
+		a[14:12] == b[14:12],
+		a[11:9]  == b[11:9],
+		a[8:6]   == b[8:6],
+		a[5:3]   == b[5:3],
+		a[2:0]   == b[2:0]
 	};
-	assign eq = &eq_b;
+	wire eq_lo = &eq_g[5:0];
+	wire eq_hi = &eq_g[10:6];
+	assign eq = eq_lo && eq_hi;
 	assign ltu = ~diff_co;
 	/* Signed: different signs -> a's sign; equal signs -> the unsigned result. */
 	assign lt = (a[31] != b[31]) ? a[31] : ltu;

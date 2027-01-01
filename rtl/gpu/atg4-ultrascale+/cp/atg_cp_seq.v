@@ -497,16 +497,25 @@ module atg_cp_seq #(
 `endif
 
 	/* Header and payload decode (combinational). */
-	wire is_ghci_op_rng = (
-		(hdr[7:0] == 8'h00 && hdr[15:8] >= 8'd1 && hdr[23:16] != 8'hA5 && hdr[29:24] == 6'd0) ||
-		(hdr[7:0] >= 8'h10 && hdr[7:0] <= 8'h18) ||
-		(hdr[7:0] >= 8'h20 && hdr[7:0] <= ((GHCI_MINOR != 0) ? 8'h38 : 8'h37)) ||
-		(hdr[7:0] == 8'h3C) ||
-		(hdr[7:0] >= 8'h40 && hdr[7:0] <= 8'h46) ||
-		(hdr[7:0] >= 8'h50 && hdr[7:0] <= 8'h57) ||
-		(hdr[7:0] >= 8'h19 && hdr[23:16] != 8'hA5 && hdr[29:24] == 6'd0)
-	);
-	wire is_ghci_hdr_comb = (GHCI_ONLY != 0 && !fw_active) ? 1'b1 : (is_ghci_op_rng && ((hdr[15:8] >= 8'd1) || (hdr[23:16] != 8'hA5 && hdr[29:24] == 6'd0)));
+	function fn_is_ghci_hdr;
+		input [31:0] h;
+		reg op_rng;
+		begin
+			op_rng = (
+				(h[7:0] == 8'h00 && h[15:8] >= 8'd1 && h[23:16] != 8'hA5 && h[29:24] == 6'd0) ||
+				(h[7:0] >= 8'h10 && h[7:0] <= 8'h18) ||
+				(h[7:0] >= 8'h20 && h[7:0] <= ((GHCI_MINOR != 0) ? 8'h38 : 8'h37)) ||
+				(h[7:0] == 8'h3C) ||
+				(h[7:0] >= 8'h40 && h[7:0] <= 8'h46) ||
+				(h[7:0] >= 8'h50 && h[7:0] <= 8'h57) ||
+				(h[7:0] >= 8'h19 && h[23:16] != 8'hA5 && h[29:24] == 6'd0)
+			);
+			fn_is_ghci_hdr = op_rng && ((h[15:8] >= 8'd1) || (h[23:16] != 8'hA5 && h[29:24] == 6'd0));
+		end
+	endfunction
+	wire is_ghci_fw_comb = fn_is_ghci_hdr(fw_data);
+	wire is_ghci_n_comb  = (GHCI_ONLY != 0) ? 1'b1 : fn_is_ghci_hdr(n_data);
+	wire is_ghci_hdr_comb = fw_active ? is_ghci_fw_comb : is_ghci_n_comb;
 	wire [7:0] ghci_n_comb = (hdr[15:8] == 8'd0) ? 8'd0 : fn_dec8(hdr[15:8]);
 	wire ghci_sub_bo = 1'b0;
 

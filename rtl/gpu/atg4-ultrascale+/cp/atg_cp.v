@@ -2996,7 +2996,12 @@ module atg_cp #(
 	wire fw_buf_busy   = s_fw_valid || s_fw_skid_valid || fw_valid;
 	wire v_done_req    = (v_done && v_valid) || v_done_pend_r;
 	assign v_done_ring   = v_done_req && !fw_buf_busy && !s_seq_busy;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* max_fanout = 8 *) wire fw_active_eff_w = fw_active || v_done_req;
+	assign fw_active_eff = fw_active_eff_w;
+`else
 	assign fw_active_eff = fw_active || v_done_req;
+`endif
 `ifdef SYNTH_KINTEX7
 	always @(posedge clk or posedge s_core_rst_inv) begin
 		if (s_core_rst_inv)
