@@ -364,7 +364,8 @@ module am_fpu_core_usp #(
 			{9'd0, mo_sig_b, 9'd0, mo_sig_a} :
 			{mo_hi_sgn, b, mo_lo_sgn, a};
 
-		reg [31:0] s1_a, s1_b, s1_c;
+		(* equivalent_register_removal = "no", max_fanout = 16 *) reg [31:0] s1_a;
+		(* equivalent_register_removal = "no" *) reg [31:0] s1_b, s1_c;
 		reg        s1_rint_en;
 		reg [4:0]  s1_rint_sh;
 		reg        s1_rint_e_ge150;
