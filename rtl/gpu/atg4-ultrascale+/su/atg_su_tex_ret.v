@@ -235,18 +235,38 @@ module atg_su_tex_ret #(
 	wire sb_pop = !sess_abort && (st == GATHER) && qm[q] && tr_valid && sb_out_valid;
 	generate
 		if (ENABLE_NON_UNIFORM_TEX_IDX != 0) begin : g_sb_fifo
-			wire [5:0] sb_cnt_unused;
+			wire [5:0] sb_cnt;
+			wire       sb_fifo_rdy_unused;
 			wire [4:0] sb_out_data;
+			reg        sb_valid_r;
+			reg [3:0]  sb_mask_r;
+			reg        sb_last_r;
+			always @(posedge clk or posedge rst_p) begin
+				if (rst_p) begin
+					sb_valid_r <= 1'b0;
+					sb_mask_r  <= 4'd0;
+					sb_last_r  <= 1'b0;
+				end else if (sess_abort) begin
+					sb_valid_r <= 1'b0;
+				end else begin
+					sb_valid_r <= sb_valid;
+					if (sb_valid) begin
+						sb_mask_r <= sb_mask;
+						sb_last_r <= sb_last;
+					end
+				end
+			end
 			atg_su_tex_fifo #(.W(5), .DEPTH_LOG2(5)) sb_fifo (
 				.clk(clk), .rst_n(rst_n), .flush(sess_abort),
-				.in_valid(sb_valid && !sess_abort), .in_ready(sb_ready),
-				.in_data({sb_mask, sb_last}),
+				.in_valid(sb_valid_r && !sess_abort), .in_ready(sb_fifo_rdy_unused),
+				.in_data({sb_mask_r, sb_last_r}),
 				.out_valid(sb_out_valid), .out_ready(sb_pop),
-				.out_data(sb_out_data), .count(sb_cnt_unused)
+				.out_data(sb_out_data), .count(sb_cnt)
 			);
+			assign sb_ready    = (sb_cnt < 6'd30);
 			assign sb_out_mask = sb_out_data[4:1];
 			assign sb_out_last = sb_out_data[0];
-			wire unused_sb_cnt = &{1'b0, sb_cnt_unused};
+			wire unused_sb_cnt = &{1'b0, sb_fifo_rdy_unused};
 		end else begin : g_no_sb_fifo
 			assign sb_ready     = 1'b1;
 			assign sb_out_valid = 1'b1;

@@ -96,19 +96,30 @@ module atg_tu_ycbcr (
 		end
 	endfunction
 
-	wire [12:0] cr_q0 = fp32_to_q12(i_rgba[31:0]);
-	wire [12:0] y_q0  = fp32_to_q12(i_rgba[63:32]);
-	wire [12:0] cb_q0 = fp32_to_q12(i_rgba[95:64]);
-	wire        do_conv0 = i_en && (i_model >= 3'd2) && (i_model <= 3'd4);
+	/* Stage 0 registers: isolate FP32->Q12 conversion from upstream fin_raw mux */
+	reg         s0_en, s0_range;
+	reg [2:0]   s0_model;
+	reg [127:0] s0_rgba;
+	always @(posedge clk) begin
+		s0_en    <= i_en;
+		s0_model <= i_model;
+		s0_range <= i_range;
+		s0_rgba  <= i_rgba;
+	end
 
-	wire signed [15:0] y_sub0  = i_range ? ($signed({3'd0, y_q0}) - 16'sd257) : $signed({3'd0, y_q0});
+	wire [12:0] cr_q0 = fp32_to_q12(s0_rgba[31:0]);
+	wire [12:0] y_q0  = fp32_to_q12(s0_rgba[63:32]);
+	wire [12:0] cb_q0 = fp32_to_q12(s0_rgba[95:64]);
+	wire        do_conv0 = s0_en && (s0_model >= 3'd2) && (s0_model <= 3'd4);
+
+	wire signed [15:0] y_sub0  = s0_range ? ($signed({3'd0, y_q0}) - 16'sd257) : $signed({3'd0, y_q0});
 	wire signed [15:0] cb_sub0 = $signed({3'd0, cb_q0}) - 16'sd2056;
 	wire signed [15:0] cr_sub0 = $signed({3'd0, cr_q0}) - 16'sd2056;
 
-	wire signed [14:0] k_yy0 = i_range ? 15'sd4769 : 15'sd4096;
+	wire signed [14:0] k_yy0 = s0_range ? 15'sd4769 : 15'sd4096;
 	reg  signed [14:0] k_rr0, k_gb0, k_gr0, k_bb0;
 	always @(*) begin
-		case ({i_range, i_model})
+		case ({s0_range, s0_model})
 		4'b0_010: begin k_rr0 = 15'sd6450; k_gb0 = 15'sd767;  k_gr0 = 15'sd1917; k_bb0 = 15'sd7601; end
 		4'b1_010: begin k_rr0 = 15'sd7343; k_gb0 = 15'sd873;  k_gr0 = 15'sd2182; k_bb0 = 15'sd8653; end
 		4'b0_011: begin k_rr0 = 15'sd5743; k_gb0 = 15'sd1410; k_gr0 = 15'sd2925; k_bb0 = 15'sd7258; end
@@ -126,7 +137,7 @@ module atg_tu_ycbcr (
 	reg signed [14:0] s1_kyy, s1_krr, s1_kgb, s1_kgr, s1_kbb;
 	always @(posedge clk) begin
 		s1_do_conv <= do_conv0;
-		s1_rgba    <= i_rgba;
+		s1_rgba    <= s0_rgba;
 		s1_y       <= y_sub0;
 		s1_cb      <= cb_sub0;
 		s1_cr      <= cr_sub0;
