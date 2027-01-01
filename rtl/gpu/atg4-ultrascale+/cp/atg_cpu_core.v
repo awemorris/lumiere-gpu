@@ -176,6 +176,8 @@ module atg_cpu_core #(
 	wire [31:0] redir_pc;
 
 	wire        d_pc_out_pre;
+	wire        d_q_vld;
+	wire [3:0]  d_q_flags;
 	atg_cpu_fetch u_fetch (
 		.clk(clk),
 		.rst_n(rst_n),
@@ -189,7 +191,9 @@ module atg_cpu_core #(
 		.d_ready(d_ready),
 		.d_inst(d_inst),
 		.d_pc(d_pc),
-		.d_pc_out(d_pc_out_pre)
+		.d_pc_out(d_pc_out_pre),
+		.d_q_vld(d_q_vld),
+		.d_q_flags(d_q_flags)
 	);
 
 	/* D: Combinational decode. */
@@ -261,8 +265,12 @@ module atg_cpu_core #(
 	wire d_is_mret_e   = d_is_mret   && !d_pc_out;
 	wire d_is_wfi_e    = d_is_wfi    && !d_pc_out;
 	wire d_illegal_e   = d_illegal   && !d_pc_out;
-	wire d_use_rs1_e   = d_use_rs1   && !d_pc_out;
-	wire d_use_rs2_e   = d_use_rs2   && !d_pc_out;
+	wire d_use_rs1_fast  = d_q_vld ? d_q_flags[3] : d_use_rs1;
+	wire d_use_rs2_fast  = d_q_vld ? d_q_flags[2] : d_use_rs2;
+	wire d_is_store_fast = d_q_vld ? d_q_flags[1] : d_is_store;
+	wire d_is_drain_fast = d_q_vld ? d_q_flags[0] : (d_is_fence || d_is_mret || d_is_wfi);
+	wire d_use_rs1_e   = d_use_rs1_fast && !d_pc_out;
+	wire d_use_rs2_e   = d_use_rs2_fast && !d_pc_out;
 	wire d_mis_jal     = d_is_jal_e  && (d_pc[0] || (d_pc[1] ^ d_inst[21]));
 	wire d_br_mis      = d_pc[0] || (d_pc[1] ^ d_inst[8]);
 	wire d_mis_mret    = d_is_mret_e && (mepc[1:0] != 2'b00);
@@ -448,16 +456,16 @@ module atg_cpu_core #(
 		(match_x_1 && x_is_load) || (match_m1_1 && m1_is_load) || (match_m2_1 && m2_is_load));
 	wire ld_wait_2_xm1 = d_use_rs2_e && (
 		(match_x_2 && x_is_load) || (match_m1_2 && m1_is_load));
-	wire ld_wait_2_m2  = d_use_rs2_e && match_m2_2 && m2_is_load && (!d_is_store_e || x_is_win_op);
+	wire ld_wait_2_m2  = d_use_rs2_e && match_m2_2 && m2_is_load && (!(d_is_store_fast && !d_pc_out) || x_is_win_op);
 	wire d_ld_stall    = ld_wait_1 || ld_wait_2_xm1 || ld_wait_2_m2;
-	wire d_st_late_w   = d_is_store_e && match_m2_2 && m2_is_load;
+	wire d_st_late_w   = (d_is_store_fast && !d_pc_out) && match_m2_2 && m2_is_load;
 
 	wire run_b         = (HAS_RUN_REP != 0) ? run_rep[0] : run;
 	wire pipe_empty    = !x_valid && !m1_valid && !m2_valid && !w_valid &&
 		!wq_valid && !md_busy && !md_done;
 	wire drained       = pipe_empty && pipe_empty_d1;
 	wire d_irq_want    = irq_r && !in_irq;
-	wire d_is_drain_op = d_is_fence_e || d_is_mret_e || d_is_wfi_e;
+	wire d_is_drain_op = d_is_drain_fast && !d_pc_out;
 	wire d_need_drain  = d_irq_want || d_is_drain_op;
 	wire d_md_stall    = (x_valid && x_is_muldiv) || md_busy;
 

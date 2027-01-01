@@ -39,7 +39,9 @@ module atg_cpu_fetch #(
 	input  wire        d_ready,
 	output wire [31:0] d_inst,
 	output wire [31:0] d_pc,
-	output wire        d_pc_out
+	output wire        d_pc_out,
+	output wire        d_q_vld,
+	output wire [3:0]  d_q_flags
 );
 	reg        redir_v_r;
 	reg [31:0] redir_pc_r;
@@ -57,6 +59,21 @@ module atg_cpu_fetch #(
 	reg [31:0] q_pc0,   q_pc1,   q_pc2,   q_pc3;
 	reg        f2_pc_out, r_pc_out;
 	reg        q_pc0_out, q_pc1_out, q_pc2_out, q_pc3_out;
+	reg [3:0]  q_flags0,  q_flags1,  q_flags2,  q_flags3;
+
+	wire f2_dec_rs1, f2_dec_rs2, f2_dec_st, f2_dec_fnc, f2_dec_mr, f2_dec_wfi;
+	atg_cpu_dec u_f2_dec (
+		.inst(i_rdata),
+		.rs1(), .rs2(), .rd(),
+		.use_rs1(f2_dec_rs1), .use_rs2(f2_dec_rs2), .use_rd(),
+		.imm(), .alu_op(), .alu_a_pc(), .alu_b_imm(),
+		.is_alu(), .is_load(), .is_store(f2_dec_st), .is_branch(),
+		.is_jal(), .is_jalr(), .is_muldiv(),
+		.is_fence(f2_dec_fnc), .is_mret(f2_dec_mr), .is_wfi(f2_dec_wfi),
+		.is_csr(), .illegal(), .mem_size(), .mem_unsigned(),
+		.br_op(), .muldiv_op(), .is_div()
+	);
+	wire [3:0] f2_dec_flags = {f2_dec_rs1, f2_dec_rs2, f2_dec_st, f2_dec_fnc || f2_dec_mr || f2_dec_wfi};
 
 	wire [31:0] pc_f = redir_v_r ? redir_pc_r : pc_seq;
 
@@ -78,19 +95,22 @@ module atg_cpu_fetch #(
 	reg [31:0] q_head_inst;
 	reg [31:0] q_head_pc;
 	reg        q_head_pc_out;
+	reg [3:0]  q_head_flags;
 	always @(*) begin
 		case (rptr)
-		2'd0: begin q_head_inst = q_inst0; q_head_pc = q_pc0; q_head_pc_out = q_pc0_out; end
-		2'd1: begin q_head_inst = q_inst1; q_head_pc = q_pc1; q_head_pc_out = q_pc1_out; end
-		2'd2: begin q_head_inst = q_inst2; q_head_pc = q_pc2; q_head_pc_out = q_pc2_out; end
-		default: begin q_head_inst = q_inst3; q_head_pc = q_pc3; q_head_pc_out = q_pc3_out; end
+		2'd0: begin q_head_inst = q_inst0; q_head_pc = q_pc0; q_head_pc_out = q_pc0_out; q_head_flags = q_flags0; end
+		2'd1: begin q_head_inst = q_inst1; q_head_pc = q_pc1; q_head_pc_out = q_pc1_out; q_head_flags = q_flags1; end
+		2'd2: begin q_head_inst = q_inst2; q_head_pc = q_pc2; q_head_pc_out = q_pc2_out; q_head_flags = q_flags2; end
+		default: begin q_head_inst = q_inst3; q_head_pc = q_pc3; q_head_pc_out = q_pc3_out; q_head_flags = q_flags3; end
 		endcase
 	end
 
-	assign d_valid  = (q_vld || r_v) && !redir_v_r;
-	assign d_inst   = q_vld ? q_head_inst : i_rdata;
-	assign d_pc     = q_vld ? q_head_pc   : r_pc;
-	assign d_pc_out = q_vld ? q_head_pc_out : r_pc_out;
+	assign d_valid   = (q_vld || r_v) && !redir_v_r;
+	assign d_inst    = q_vld ? q_head_inst : i_rdata;
+	assign d_pc      = q_vld ? q_head_pc   : r_pc;
+	assign d_pc_out  = q_vld ? q_head_pc_out : r_pc_out;
+	assign d_q_vld   = q_vld;
+	assign d_q_flags = q_head_flags;
 
 	wire popq = q_vld && !redir_v_r && d_ready;
 	wire push = r_v && !redir_v_r && (q_vld || !d_ready);
@@ -180,21 +200,25 @@ module atg_cpu_fetch #(
 			q_inst0   <= i_rdata;
 			q_pc0     <= r_pc;
 			q_pc0_out <= r_pc_out;
+			q_flags0  <= f2_dec_flags;
 		end
 		if (wr_q1) begin
 			q_inst1   <= i_rdata;
 			q_pc1     <= r_pc;
 			q_pc1_out <= r_pc_out;
+			q_flags1  <= f2_dec_flags;
 		end
 		if (wr_q2) begin
 			q_inst2   <= i_rdata;
 			q_pc2     <= r_pc;
 			q_pc2_out <= r_pc_out;
+			q_flags2  <= f2_dec_flags;
 		end
 		if (wr_q3) begin
 			q_inst3   <= i_rdata;
 			q_pc3     <= r_pc;
 			q_pc3_out <= r_pc_out;
+			q_flags3  <= f2_dec_flags;
 		end
 	end
 
