@@ -279,11 +279,18 @@ module atg_cpu_core #(
 	assign m_wdata = m1_wdata;
 
 	wire m1_is_mem    = m1_is_load || m1_is_store;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	reg  m1_in_dmem_r, m1_in_win_r, m1_mis_mem_r;
+	wire m1_mis_mem   = m1_mis_mem_r;
+	wire m1_in_dmem   = m1_in_dmem_r;
+	wire m1_in_win    = m1_in_win_r;
+`else
 	wire m1_mis_mem   = m1_is_mem && (
 		((m1_mem_size == 2'd1) && m1_addr[0]) ||
 		((m1_mem_size == 2'd2) && (m1_addr[1:0] != 2'b00)));
 	wire m1_in_dmem   = (m1_addr[31:16] == 16'h0002);
 	wire m1_in_win    = (m1_addr[31:8]  == 24'hF00000);
+`endif
 	wire m1_unmapped  = m1_is_mem && (m1_is_win ? !m1_in_win : !m1_in_dmem);
 	wire m1_fault_any = m1_pc_out || m1_illegal || m1_mis_jump || m1_mis_mem || m1_unmapped;
 	wire [3:0] m1_fault_cause =
@@ -292,6 +299,9 @@ module atg_cpu_core #(
 		m1_mis_jump ? 4'd0 :
 		m1_mis_mem  ? (m1_is_load ? 4'd4 : 4'd6) :
 		              (m1_is_load ? 4'd5 : 4'd7);
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* max_fanout = 8 *)
+`endif
 	wire m1_do_fault  = m1_valid && m1_fault_any && !faulted;
 
 	assign w_req   = m1_is_win_op && !m1_fault_any && !faulted && !wq_ld_s1 && !wq_ld_s2;
@@ -448,16 +458,10 @@ module atg_cpu_core #(
 	wire drained       = pipe_empty && pipe_empty_d1;
 	wire d_irq_want    = irq_r && !in_irq;
 	wire d_is_drain_op = d_is_fence_e || d_is_mret_e || d_is_wfi_e;
-`ifdef SYNTH_KINTEX_ULTRASCALE
-	(* max_fanout = 8 *)
-`endif
 	wire d_need_drain  = d_irq_want || d_is_drain_op;
 	wire d_md_stall    = (x_valid && x_is_muldiv) || md_busy;
 
 	wire d_can_act_raw = d_valid && run_b && !faulted && !m1_stall;
-`ifdef SYNTH_KINTEX_ULTRASCALE
-	(* max_fanout = 8 *)
-`endif
 	wire d_can_act     = d_can_act_raw && !x_flush_d;
 	wire d_take_irq    = d_can_act_raw && d_irq_want && drained;
 	wire d_do_fence    = d_can_act && !d_irq_want && d_is_fence_e && drained;
@@ -542,6 +546,11 @@ module atg_cpu_core #(
 			m1_pc_out       <= 1'b0;
 			m1_illegal      <= 1'b0;
 			m1_mis_jump     <= 1'b0;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+			m1_in_dmem_r    <= 1'b0;
+			m1_in_win_r     <= 1'b0;
+			m1_mis_mem_r    <= 1'b0;
+`endif
 
 			m2_valid        <= 1'b0;
 			m2_rd           <= 5'd0;
@@ -660,6 +669,11 @@ module atg_cpu_core #(
 					m1_mem_size     <= x_mem_size;
 					m1_mem_unsigned <= x_mem_unsigned;
 					m1_addr         <= x_ea;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+					m1_in_dmem_r    <= (x_ea[31:16] == 16'h0002);
+					m1_in_win_r     <= (x_ea[31:8]  == 24'hF00000);
+					m1_mis_mem_r    <= (x_is_load || x_is_store) && (((x_mem_size == 2'd1) && x_ea[0]) || ((x_mem_size == 2'd2) && (x_ea[1:0] != 2'b00)));
+`endif
 					m1_wdata        <= x_st_wdata;
 					m1_be           <= x_st_be;
 					m1_pc_out       <= x_pc_out;

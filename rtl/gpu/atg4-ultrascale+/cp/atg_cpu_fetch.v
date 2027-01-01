@@ -88,19 +88,11 @@ module atg_cpu_fetch #(
 	end
 
 	assign d_valid  = (q_vld || r_v) && !redir_v_r;
-`ifdef SYNTH_KINTEX_ULTRASCALE
-	(* max_fanout = 8 *) wire [31:0] d_inst_ku = q_vld ? q_head_inst : i_rdata;
-	assign d_inst   = d_inst_ku;
-`else
 	assign d_inst   = q_vld ? q_head_inst : i_rdata;
-`endif
 	assign d_pc     = q_vld ? q_head_pc   : r_pc;
 	assign d_pc_out = q_vld ? q_head_pc_out : r_pc_out;
 
 	wire popq = q_vld && !redir_v_r && d_ready;
-`ifdef SYNTH_KINTEX_ULTRASCALE
-	(* max_fanout = 8 *)
-`endif
 	wire push = r_v && !redir_v_r && (q_vld || !d_ready);
 
 	reg [2:0] cnt_after_pop;
