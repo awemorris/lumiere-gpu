@@ -177,7 +177,7 @@ module atg_cpu_core #(
 
 	wire        d_pc_out_pre;
 	wire        d_q_vld;
-	wire [3:0]  d_q_flags;
+	wire [22:0] d_q_flags;
 	atg_cpu_fetch u_fetch (
 		.clk(clk),
 		.rst_n(rst_n),
@@ -213,16 +213,23 @@ module atg_cpu_core #(
 	atg_cpu_dec u_dec (
 		.inst(d_inst),
 		.rs1(d_rs1), .rs2(d_rs2), .rd(d_rd),
-		.use_rs1(d_use_rs1), .use_rs2(d_use_rs2), .use_rd(d_use_rd),
+		.use_rs1(), .use_rs2(), .use_rd(),
 		.imm(d_imm),
-		.alu_op(d_alu_op), .alu_a_pc(d_alu_a_pc), .alu_b_imm(d_alu_b_imm),
-		.is_alu(d_is_alu), .is_load(d_is_load), .is_store(d_is_store),
-		.is_branch(d_is_branch), .is_jal(d_is_jal), .is_jalr(d_is_jalr),
-		.is_muldiv(d_is_muldiv), .is_fence(d_is_fence), .is_mret(d_is_mret),
-		.is_wfi(d_is_wfi), .is_csr(d_is_csr), .illegal(d_illegal),
+		.alu_op(), .alu_a_pc(), .alu_b_imm(),
+		.is_alu(), .is_load(), .is_store(),
+		.is_branch(), .is_jal(), .is_jalr(),
+		.is_muldiv(), .is_fence(), .is_mret(),
+		.is_wfi(), .is_csr(), .illegal(),
 		.mem_size(d_mem_size), .mem_unsigned(d_mem_unsigned),
-		.br_op(d_br_op), .muldiv_op(d_muldiv_op), .is_div(d_is_div)
+		.br_op(d_br_op), .muldiv_op(d_muldiv_op), .is_div()
 	);
+
+	assign {
+		d_use_rd, d_alu_op, d_alu_a_pc, d_alu_b_imm,
+		d_is_alu, d_is_load, d_is_branch, d_is_jal, d_is_jalr,
+		d_is_muldiv, d_is_fence, d_is_mret, d_is_wfi, d_is_csr, d_illegal, d_is_div,
+		d_use_rs1, d_use_rs2, d_is_store
+	} = d_q_flags[22:1];
 
 	wire [29:0] d_pc4_hi;
 	wire        d_pc4_co;
