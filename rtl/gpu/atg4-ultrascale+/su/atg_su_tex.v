@@ -212,8 +212,17 @@ module atg_su_tex #(
 		end
 	end
 	wire take = mine && x_ready;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* max_fanout = 16 *)
+`endif
 	wire take_idle = (st == IDLE) && rq_ready && mine;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* max_fanout = 16 *)
+`endif
 	wire take_dref = (st_c == DREF) && rq_ready && mine;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* max_fanout = 16 *)
+`endif
 	wire take_rmode = (st_c == RMODE) && rq_ready && mine;
 	wire [19:0] rq_rdy_mine_g;
 	wire [3:0]  rq_rdy_mine_p = {4{rq_ready && mine}};
@@ -298,7 +307,11 @@ module atg_su_tex #(
 	generate
 	for (gq_l = 0; gq_l < 4; gq_l = gq_l + 1) begin : g_qlane
 		wire [QW-1:0] q_lane_0, q_lane_1;
-		wire ti_l, td_l, th_l, cf_l;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+		(* max_fanout = 16 *)
+`endif
+		wire ti_l;
+		wire td_l, th_l, cf_l;
 `ifdef SYNTH_KINTEX7
 		genvar gqw_l;
 		for (gqw_l = 0; gqw_l < QW; gqw_l = gqw_l + 1) begin : g_q_l_buf
@@ -447,13 +460,16 @@ module atg_su_tex #(
 `ifndef SYNTH_KINTEX_ULTRASCALE
 	
 `endif
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* max_fanout = 16 *)
+`endif
 	wire take_idle_a = !rst_p && take_idle;
-`ifndef SYNTH_KINTEX_ULTRASCALE
-	
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* max_fanout = 16 *)
 `endif
 	wire take_idle_b = !rst_p && take_idle;
-`ifndef SYNTH_KINTEX_ULTRASCALE
-	
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* max_fanout = 16 *)
 `endif
 	wire take_idle_c = !rst_p && take_idle;
 
