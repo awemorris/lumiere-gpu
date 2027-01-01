@@ -28,7 +28,11 @@ module atg_mc_asm #(
 	input wire t_last,
 	input wire t_ap,
 	output reg full,
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* max_fanout = 16 *) output reg [LINE_BYTES*8-1:0] head,
+`else
 	output reg [LINE_BYTES*8-1:0] head,
+`endif
 	output reg [LINE_BYTES*8-1:0] data,
 	output wire ap_ok,
 	input wire take

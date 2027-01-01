@@ -661,7 +661,11 @@ module atg_cp_ctl #(
 	wire unused_sf_rep_w = &{1'b0, src_fault_rep};
 `endif
 
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* max_fanout = 16 *) reg f_s0_v_c, f_s1_v_c, f_s2_v_c;
+`else
 	reg f_s0_v_c, f_s1_v_c, f_s2_v_c;
+`endif
 	reg [31:0] f_s0_info_c, f_s1_info_c, f_s2_info_c;
 	reg [15:0] f_s0_addr_lo_c, f_s2_addr_lo_c;
 	reg [15:0] f_s0_addr_hi_c, f_s2_addr_hi_c;
@@ -944,13 +948,21 @@ module atg_cp_ctl #(
 		(f_host_v_c || (f_s0_v_c ? f_s0_nz_c : (f_s1_v_c ? f_s1_nz_c : f_s2_nz_c)));
 	wire        f_host_tag_nz_c = wdt_fire && !kick_bad && !kick_absent && !locked_bad && (|wdt_tag);
 `ifdef SYNTH_KINTEX_ULTRASCALE
+	wire f_s0_tag_nz_c = (sf_lo[2] && (|src_tag[2*8 +: 8])) || (!sf_lo[2] && sf_lo[1] && (|src_tag[1*8 +: 8])) || (!sf_lo[2] && !sf_lo[1] && sf_lo[0] && (|src_tag[0*8 +: 8]));
+	wire f_s1_tag_nz_c = (sf_lo[5] && (|src_tag[5*8 +: 8])) || (!sf_lo[5] && sf_lo[4] && (|src_tag[4*8 +: 8])) || (!sf_lo[5] && !sf_lo[4] && sf_lo[3] && (|src_tag[3*8 +: 8]));
+	wire f_s2_tag_nz_c = (sf_lo[8] && (|src_tag[8*8 +: 8])) || (!sf_lo[8] && sf_lo[7] && (|src_tag[7*8 +: 8])) || (!sf_lo[8] && !sf_lo[7] && sf_lo[6] && (|src_tag[6*8 +: 8]));
 	(* max_fanout = 8 *)
 `endif
 	wire        f_win_tag_nz_c =
 		bus_fault  ? (|f_mc_info_c[15:8]) :
 		f_host_v_c ? f_host_tag_nz_c :
+`ifdef SYNTH_KINTEX_ULTRASCALE
+		f_s0_v_c   ? f_s0_tag_nz_c :
+		f_s1_v_c   ? f_s1_tag_nz_c : (f_s2_v_c && f_s2_tag_nz_c);
+`else
 		f_s0_v_c   ? (|f_s0_info_c[15:8]) :
 		f_s1_v_c   ? (|f_s1_info_c[15:8]) : (f_s2_v_c && (|f_s2_info_c[15:8]));
+`endif
 	wire [15:0] f_win_sess_id_c = bus_fault ? f_mc_sess_id_c :
 		(|active_sess_id) ? (f_win_tag_nz_c ? active_sess_id : 16'd0) :
 		{8'd0, f_win_info_c[15:8]};
