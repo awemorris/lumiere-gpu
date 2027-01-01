@@ -87,7 +87,11 @@ module atg_stc #(
 	parameter TU_ENABLE_SAMPLER_YCBCR = 0,
 	parameter TU_ENABLE_DEPTH32F_S8 = 0,
 	parameter TU_ENABLE_STENCIL8 = 0,
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	parameter STC_TU_PIPE = 1
+`else
 	parameter STC_TU_PIPE = 0
+`endif
 ) (
 	input wire clk,
 	input wire rst_n,
