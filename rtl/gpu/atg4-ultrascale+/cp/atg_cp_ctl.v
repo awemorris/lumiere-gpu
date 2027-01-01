@@ -963,8 +963,7 @@ module atg_cp_ctl #(
 		bus_fault  ? (|f_mc_info_c[15:8]) :
 		f_host_v_c ? f_host_tag_nz_c :
 `ifdef SYNTH_KINTEX_ULTRASCALE
-		f_s0_v_c   ? f_s0_tag_nz_c :
-		f_s1_v_c   ? f_s1_tag_nz_c : (f_s2_v_c && f_s2_tag_nz_c);
+		(f_s0_tag_nz_c || (!f_s0_v_c && (f_s1_tag_nz_c || (!f_s1_v_c && f_s2_tag_nz_c))));
 `else
 		f_s0_v_c   ? (|f_s0_info_c[15:8]) :
 		f_s1_v_c   ? (|f_s1_info_c[15:8]) : (f_s2_v_c && (|f_s2_info_c[15:8]));
