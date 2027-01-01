@@ -1599,11 +1599,21 @@ module atg_cp #(
 		(* max_fanout = 8 *)
 `endif
 		reg [15:0] fw_bound_sess_r;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+		(* max_fanout = 8 *) reg fw_bound_sess_nz_r;
+`endif
 		always @(posedge clk or negedge s_core_rst_n) begin
-			if (!s_core_rst_n)
+			if (!s_core_rst_n) begin
 				fw_bound_sess_r <= 16'd0;
-			else if (s_uop_we && (s_uop_idx == 10'h1FC))
+`ifdef SYNTH_KINTEX_ULTRASCALE
+				fw_bound_sess_nz_r <= 1'b0;
+`endif
+			end else if (s_uop_we && (s_uop_idx == 10'h1FC)) begin
 				fw_bound_sess_r <= s_uop_wdata[15:0];
+`ifdef SYNTH_KINTEX_ULTRASCALE
+				fw_bound_sess_nz_r <= |s_uop_wdata[15:0];
+`endif
+			end
 		end
 		assign eff_bound_sess_16 = fw_bound_sess_r;
 		wire u_sess_open_p  = s_seq_sess_open_p  || (s_uop_we && (s_uop_idx == 10'h1FD));
@@ -1767,8 +1777,19 @@ module atg_cp #(
 			end
 		end
 `ifdef SYNTH_KINTEX_ULTRASCALE
-		assign active_slot_5 = (|eff_bound_sess_16 && sess_cam_found_r) ? sess_slot_hit_r : 5'd0;
-		assign bound_sess_closed_w = (|eff_bound_sess_16) && (!sess_cam_found_r || sess_faulted_hit_r || ((HAS_HW_WALKER != 0) && sess_slot_hit_r[4]));
+		(* max_fanout = 8 *) reg [4:0] active_slot_5_r;
+		(* max_fanout = 8 *) reg       bound_sess_closed_r;
+		always @(posedge clk or negedge s_core_rst_n) begin
+			if (!s_core_rst_n) begin
+				active_slot_5_r     <= 5'd0;
+				bound_sess_closed_r <= 1'b0;
+			end else begin
+				active_slot_5_r     <= (fw_bound_sess_nz_r && sess_cam_found_r) ? sess_slot_hit_r : 5'd0;
+				bound_sess_closed_r <= fw_bound_sess_nz_r && (!sess_cam_found_r || sess_faulted_hit_r || ((HAS_HW_WALKER != 0) && sess_slot_hit_r[4]));
+			end
+		end
+		assign active_slot_5 = active_slot_5_r;
+		assign bound_sess_closed_w = bound_sess_closed_r;
 `else
 		assign active_slot_5 = (|eff_bound_sess_16 && sess_cam_found) ? sess_slot_hit : 5'd0;
 		assign bound_sess_closed_w = (|eff_bound_sess_16) && (!sess_cam_found || sess_faulted[sess_slot_hit] || ((HAS_HW_WALKER != 0) && sess_slot_hit[4]));

@@ -239,11 +239,20 @@ module atg_cpu_core #(
 	);
 
 	/* Mask decoded attributes when PC is outside IMEM range. */
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* max_fanout = 8 *)
+`endif
 	wire d_pc_out      = (d_pc[31:17] != 15'd0);
 	wire d_is_load_e   = d_is_load   && !d_pc_out;
 	wire d_is_store_e  = d_is_store  && !d_pc_out;
 	wire d_is_branch_e = d_is_branch && !d_pc_out;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* max_fanout = 8 *)
+`endif
 	wire d_is_jal_e    = d_is_jal    && !d_pc_out;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* max_fanout = 8 *)
+`endif
 	wire d_is_jalr_e   = d_is_jalr   && !d_pc_out;
 	wire d_is_muldiv_e = d_is_muldiv && !d_pc_out;
 	wire d_is_fence_e  = d_is_fence  && !d_pc_out;
