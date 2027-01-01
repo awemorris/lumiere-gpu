@@ -942,6 +942,9 @@ module atg_cp_ctl #(
 		f_s1_v_c   ? f_s1_addr_hi32_c : f_s2_addr_hi32_c;
 	wire        f_win_nz_c     = bus_fault ? f_mc_nz_c :
 		(f_host_v_c || (f_s0_v_c ? f_s0_nz_c : (f_s1_v_c ? f_s1_nz_c : f_s2_nz_c)));
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* max_fanout = 8 *)
+`endif
 	wire        f_win_tag_nz_c =
 		bus_fault  ? (|f_mc_info_c[15:8]) :
 		f_host_v_c ? (|f_host_tag_c) :

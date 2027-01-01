@@ -1590,6 +1590,7 @@ module atg_cp #(
 	end
 	wire [31:0] s_uop_wdata;
 	wire [15:0] eff_bound_sess_16;
+	wire        eff_bound_sess_nz;
 	wire [4:0]  active_slot_5;
 	wire        bound_sess_closed_w;
 	genvar sc_g;
@@ -1601,6 +1602,9 @@ module atg_cp #(
 		reg [15:0] fw_bound_sess_r;
 `ifdef SYNTH_KINTEX_ULTRASCALE
 		(* max_fanout = 8 *) reg fw_bound_sess_nz_r;
+		assign eff_bound_sess_nz = fw_bound_sess_nz_r;
+`else
+		assign eff_bound_sess_nz = |eff_bound_sess_16;
 `endif
 		always @(posedge clk or negedge s_core_rst_n) begin
 			if (!s_core_rst_n) begin
@@ -1797,6 +1801,7 @@ module atg_cp #(
 		wire unused_sess_cam = &{1'b0, u_sess_open_p, sess_cam_full, sess_slot_free};
 	end else begin : g_no_sess_cam
 		assign eff_bound_sess_16 = 16'd0;
+		assign eff_bound_sess_nz = 1'b0;
 		assign active_slot_5 = 5'd0;
 		assign bound_sess_closed_w = 1'b0;
 		wire unused_no_sess = &{1'b0, s_seq_bound_sess_16, s_seq_sess_open_p, s_seq_sess_close_p,
@@ -1812,7 +1817,7 @@ module atg_cp #(
 	assign s_disp_fault_addr = 32'd0;
 	assign s_disp_fault_tag = 8'd0;
 	wire [7:0] seq_fault_slot_tag = (|s_seq_fault_tag) ?
-		((|eff_bound_sess_16) ? {3'd0, active_slot_5} : s_seq_fault_tag) : 8'd0;
+		(eff_bound_sess_nz ? {3'd0, active_slot_5} : s_seq_fault_tag) : 8'd0;
 
 	atg_cp_ctl #(
 		.ADDR_W(ADDR_W),
@@ -3091,7 +3096,7 @@ module atg_cp #(
 		.desc_inval(desc_inval),
 		.cli_fault_pending(s_cli_fault_pending)
 	);
-	assign u_tag = (|eff_bound_sess_16) ? {3'd0, active_slot_5} : s_seq_fault_tag;
+	assign u_tag = eff_bound_sess_nz ? {3'd0, active_slot_5} : s_seq_fault_tag;
 
 	/* The kick codes (atg_cp_seq's K_*). */
 	reg blt_kick_r, draw_kick_r, cs_kick_r, cs_mesh_r, lc_kick_r, raw_kick_r, occ_clear_r;

@@ -448,10 +448,16 @@ module atg_cpu_core #(
 	wire drained       = pipe_empty && pipe_empty_d1;
 	wire d_irq_want    = irq_r && !in_irq;
 	wire d_is_drain_op = d_is_fence_e || d_is_mret_e || d_is_wfi_e;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* max_fanout = 8 *)
+`endif
 	wire d_need_drain  = d_irq_want || d_is_drain_op;
 	wire d_md_stall    = (x_valid && x_is_muldiv) || md_busy;
 
 	wire d_can_act_raw = d_valid && run_b && !faulted && !m1_stall;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* max_fanout = 8 *)
+`endif
 	wire d_can_act     = d_can_act_raw && !x_flush_d;
 	wire d_take_irq    = d_can_act_raw && d_irq_want && drained;
 	wire d_do_fence    = d_can_act && !d_irq_want && d_is_fence_e && drained;
