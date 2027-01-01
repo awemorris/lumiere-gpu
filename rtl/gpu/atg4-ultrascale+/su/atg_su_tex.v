@@ -135,7 +135,11 @@ module atg_su_tex #(
 `endif
 	reg [4*NQ-1:0] st_dref_ql;
 	reg [QW-1:0] q_rep_grp [0:7];
-	reg [QW-1:0] q, lastq;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* max_fanout = 8 *)
+`endif
+	reg [QW-1:0] q;
+	reg [QW-1:0] lastq;
 	reg [QW-1:0] q_ctrl;
 	reg [NPHYS-1:0] lanes;
 	reg [WARP_W-1:0] warp;

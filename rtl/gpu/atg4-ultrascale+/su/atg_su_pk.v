@@ -334,31 +334,36 @@ module atg_su_pk #(
 		assign pk16_data[l*32 +: 32] = {hi, lo};
 
 		if (HAS_EXT) begin : g_ext_lane
-			/* Combinational Int8 operation (ENABLE_SHADER_INT8) */
+			/* Stage 0 -> 1a: register Int8 operands (cuts BRAM->pk 9-level path) */
+			reg [31:0] s0_la_r, s0_lb0_r;
+			reg [7:0]  s0_op8_r;
+			reg [1:0]  s0_sub3_r;
+
+			/* Combinational Int8 operation (ENABLE_SHADER_INT8) on registered Stage 0 operands */
 			reg [31:0] int8_c;
 			integer bi;
 			reg [7:0] a8, b8, r8, sel_b;
 			reg [15:0] m8;
 			always @(*) begin
 				int8_c = 32'd0;
-				sel_b = la[sub3[1:0]*8 +: 8];
+				sel_b = s0_la_r[s0_sub3_r*8 +: 8];
 				a8 = 8'd0;
 				b8 = 8'd0;
 				r8 = 8'd0;
 				m8 = 16'd0;
 				if (ENABLE_SHADER_INT8 != 0) begin
-					if (op8 == ATG_PK_SEXTB) begin
+					if (s0_op8_r == ATG_PK_SEXTB) begin
 						int8_c = {{24{sel_b[7]}}, sel_b};
-					end else if (op8 == ATG_PK_ZEXTB) begin
+					end else if (s0_op8_r == ATG_PK_ZEXTB) begin
 						int8_c = {24'd0, sel_b};
-					end else if (op8 == ATG_PK_PACKB4) begin
-						int8_c = {lb0[15:0], la[15:0]};
+					end else if (s0_op8_r == ATG_PK_PACKB4) begin
+						int8_c = {s0_lb0_r[15:0], s0_la_r[15:0]};
 					end else begin
 						for (bi = 0; bi < 4; bi = bi + 1) begin
-							a8 = la[bi*8 +: 8];
-							b8 = lb0[bi*8 +: 8];
+							a8 = s0_la_r[bi*8 +: 8];
+							b8 = s0_lb0_r[bi*8 +: 8];
 							m8 = {8'd0, a8} * {8'd0, b8};
-							case (op8)
+							case (s0_op8_r)
 							ATG_PK_IADD4:    r8 = a8 + b8;
 							ATG_PK_ISUB4:    r8 = a8 - b8;
 							ATG_PK_IMUL4:    r8 = m8[7:0];
@@ -402,14 +407,17 @@ module atg_su_pk #(
 			reg signed [8:0]  s0_da8_0, s0_da8_1, s0_da8_2, s0_da8_3;
 			reg signed [8:0]  s0_db8_0, s0_db8_1, s0_db8_2, s0_db8_3;
 			reg signed [16:0] s0_da16_0, s0_da16_1, s0_db16_0, s0_db16_1;
-			reg [31:0] s0_int8, s0_lc;
+			reg [31:0] s0_lc;
 			reg s0_dot_is2, s0_is_dot, s0_dot_uns, s0_sat;
 			always @(posedge clk) begin
 				s0_da8_0   <= da8_0;  s0_da8_1   <= da8_1;  s0_da8_2   <= da8_2;  s0_da8_3   <= da8_3;
 				s0_db8_0   <= db8_0;  s0_db8_1   <= db8_1;  s0_db8_2   <= db8_2;  s0_db8_3   <= db8_3;
 				s0_da16_0  <= da16_0; s0_da16_1  <= da16_1;
 				s0_db16_0  <= db16_0; s0_db16_1  <= db16_1;
-				s0_int8    <= int8_c;
+				s0_la_r    <= la;
+				s0_lb0_r   <= lb0;
+				s0_op8_r   <= op8;
+				s0_sub3_r  <= sub3[1:0];
 				s0_lc      <= lc;
 				s0_dot_is2 <= dot_is2;
 				s0_is_dot  <= (ENABLE_INT_DOT_PRODUCT != 0) && (op8 == ATG_PK_DOT);
@@ -432,7 +440,7 @@ module atg_su_pk #(
 				s1a_dp8_3   <= s0_da8_3  * s0_db8_3;
 				s1a_dp16_0  <= s0_da16_0 * s0_db16_0;
 				s1a_dp16_1  <= s0_da16_1 * s0_db16_1;
-				s1a_int8    <= s0_int8;
+				s1a_int8    <= int8_c;
 				s1a_lc      <= s0_lc;
 				s1a_dot_is2 <= s0_dot_is2;
 				s1a_is_dot  <= s0_is_dot;

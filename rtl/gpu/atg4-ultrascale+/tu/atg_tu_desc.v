@@ -356,8 +356,8 @@ module atg_tu_desc #(
 `endif
 	reg [1:0] r_dl6b_t;
 	(* extract_reset = "no" *) reg [15:0] r_tw_lo, r_tw_hi;
-	reg [15:0] r_tw_vp, r_th_vp, r_tw4_d1, r_th4_d1, r_tw4_d2, r_th4_d2, r_tw_div_raw, r_th_div_raw;
-	reg [3:0]  r_bw_d1, r_bh_d1;
+	reg [15:0] r_tw_vp, r_th_vp, r_tw_vp_d2, r_th_vp_d2, r_tw4_d1, r_th4_d1, r_tw4_d2, r_th4_d2;
+	reg [3:0]  r_bw_d1, r_bh_d1, r_bw_d2, r_bh_d2;
 	reg        r_blk_d1, r_blk_d2;
 `ifndef SYNTH_KINTEX_ULTRASCALE
 	(* extract_reset = "no" *)
@@ -481,8 +481,41 @@ module atg_tu_desc #(
 	am_add #(.W(4))  u_bh_m1 (.a(r_bh), .b(4'hF), .ci(1'b0), .s(bh_m1), .co());
 	am_add #(.W(16)) u_tw_vp (.a(r_w),  .b({12'd0, bw_m1}), .ci(1'b0), .s(tw_vp_w), .co());
 	am_add #(.W(16)) u_th_vp (.a(r_h),  .b({12'd0, bh_m1}), .ci(1'b0), .s(th_vp_w), .co());
-	wire [15:0] tw = (ENABLE_ASTC != 0 && r_blk_d2) ? r_tw_div_raw : r_tw4_d2;
-	wire [15:0] th = (ENABLE_ASTC != 0 && r_blk_d2) ? r_th_div_raw : r_th4_d2;
+	wire [15:0] r_tw_div_d2, r_th_div_d2;
+	generate
+	if (ENABLE_ASTC != 0) begin : g_astc_div
+		wire [15:0] tw_div_a_d0 = (r_bw == 4'd10 || r_bw == 4'd6) ? {1'b0, tw_vp_w[15:1]} :
+		                          (r_bw == 4'd12) ? {2'd0, tw_vp_w[15:2]} : tw_vp_w;
+		wire [16:0] tw_div_b_d0 = (r_bw == 4'd6 || r_bw == 4'd12) ? 17'd21846 : 17'd52429;
+		wire [32:0] tw_div_p_d2;
+		am_mul_us #(.AW(16), .BW(17), .LAT(2)) u_tw_div (.clk(clk), .en(1'b1), .a(tw_div_a_d0), .b(tw_div_b_d0), .p(tw_div_p_d2));
+		assign r_tw_div_d2 =
+			(r_bw_d2 == 4'd1) ? r_tw_vp_d2 :
+			(r_bw_d2 == 4'd2) ? {1'd0, r_tw_vp_d2[15:1]} :
+			(r_bw_d2 == 4'd4) ? {2'd0, r_tw_vp_d2[15:2]} :
+			(r_bw_d2 == 4'd8) ? {3'd0, r_tw_vp_d2[15:3]} :
+			(r_bw_d2 == 4'd6 || r_bw_d2 == 4'd12) ? tw_div_p_d2[31:16] :
+			(r_bw_d2 == 4'd5 || r_bw_d2 == 4'd10) ? {1'b0, tw_div_p_d2[32:18]} : 16'd0;
+
+		wire [15:0] th_div_a_d0 = (r_bh == 4'd10 || r_bh == 4'd6) ? {1'b0, th_vp_w[15:1]} :
+		                          (r_bh == 4'd12) ? {2'd0, th_vp_w[15:2]} : th_vp_w;
+		wire [16:0] th_div_b_d0 = (r_bh == 4'd6 || r_bh == 4'd12) ? 17'd21846 : 17'd52429;
+		wire [32:0] th_div_p_d2;
+		am_mul_us #(.AW(16), .BW(17), .LAT(2)) u_th_div (.clk(clk), .en(1'b1), .a(th_div_a_d0), .b(th_div_b_d0), .p(th_div_p_d2));
+		assign r_th_div_d2 =
+			(r_bh_d2 == 4'd1) ? r_th_vp_d2 :
+			(r_bh_d2 == 4'd2) ? {1'd0, r_th_vp_d2[15:1]} :
+			(r_bh_d2 == 4'd4) ? {2'd0, r_th_vp_d2[15:2]} :
+			(r_bh_d2 == 4'd8) ? {3'd0, r_th_vp_d2[15:3]} :
+			(r_bh_d2 == 4'd6 || r_bh_d2 == 4'd12) ? th_div_p_d2[31:16] :
+			(r_bh_d2 == 4'd5 || r_bh_d2 == 4'd10) ? {1'b0, th_div_p_d2[32:18]} : 16'd0;
+	end else begin : g_no_astc_div
+		assign r_tw_div_d2 = 16'd0;
+		assign r_th_div_d2 = 16'd0;
+	end
+	endgenerate
+	wire [15:0] tw = (ENABLE_ASTC != 0 && r_blk_d2) ? r_tw_div_d2 : r_tw4_d2;
+	wire [15:0] th = (ENABLE_ASTC != 0 && r_blk_d2) ? r_th_div_d2 : r_th4_d2;
 	wire [15:0] dl = !r_is3d || dsh == 16'd0 ? 16'd1 : dsh;
 
 	/* Stage 2..4: am_mul_us instances split <= 9x6 (LAT=3 -> <= 9 cmos3, FO <= 12); Stage 5: registered CSA; Stage 6: am_add -> r_t/r_wrh */
@@ -997,14 +1030,16 @@ module atg_tu_desc #(
 		r_dl     <= dl;
 		r_tw_vp      <= tw_vp_w;
 		r_th_vp      <= th_vp_w;
+		r_tw_vp_d2   <= r_tw_vp;
+		r_th_vp_d2   <= r_th_vp;
 		r_tw4_d1     <= tw_4;
 		r_th4_d1     <= th_4;
 		r_tw4_d2     <= r_tw4_d1;
 		r_th4_d2     <= r_th4_d1;
-		r_tw_div_raw <= (ENABLE_ASTC != 0) ? tu_div_blk(r_tw_vp, r_bw_d1) : 16'd0;
-		r_th_div_raw <= (ENABLE_ASTC != 0) ? tu_div_blk(r_th_vp, r_bh_d1) : 16'd0;
 		r_bw_d1      <= r_bw;
 		r_bh_d1      <= r_bh;
+		r_bw_d2      <= r_bw_d1;
+		r_bh_d2      <= r_bh_d1;
 		r_blk_d1     <= r_clay_a[4];
 		r_blk_d2     <= r_blk_d1;
 		r_tw_lo  <= tw; r_tw_hi <= tw;
