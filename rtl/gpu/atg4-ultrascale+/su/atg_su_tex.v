@@ -593,12 +593,12 @@ module atg_su_tex #(
 					tx_slot_r <= rm_xb;
 					tx_samp_slot_r <= 16'd0;
 					oob_pend <= 1'b1;
-					if (ENABLE_NON_UNIFORM_TEX_IDX != 0) begin
-						for (knu = 0; knu < NPHYS; knu = knu + 1) begin
-							nu_slot_r[knu*16 +: 16] <= x_b[knu*32 +: 16];
-							nu_samp_r[knu*16 +: 16] <= 16'd0;
-						end
-					end
+				end
+			end
+			if ((st == IDLE) && rmode && is_texsz && (ENABLE_NON_UNIFORM_TEX_IDX != 0)) begin
+				for (knu = 0; knu < NPHYS; knu = knu + 1) begin
+					nu_slot_r[knu*16 +: 16] <= x_b[knu*32 +: 16];
+					nu_samp_r[knu*16 +: 16] <= 16'd0;
 				end
 			end
 			if (take_idle_c) begin
@@ -646,6 +646,11 @@ module atg_su_tex #(
 					st_b <= SEND;
 					st_c <= SEND;
 					st_d <= SEND;
+				end else begin
+					st <= IDLE;
+					st_b <= IDLE;
+					st_c <= IDLE;
+					st_d <= IDLE;
 				end
 			end
 			DREF: if (take_dref_b) begin
