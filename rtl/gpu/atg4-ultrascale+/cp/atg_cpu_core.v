@@ -364,28 +364,15 @@ module atg_cpu_core #(
 		.a(x_op1), .b(x_imm), .ci(1'b0), .s(x_ea), .co(x_ea_co)
 	);
 
-	reg x_br_cond;
-	always @(*) begin
-		case (x_br_op)
-		3'd0:    x_br_cond = alu_eq;
-		3'd1:    x_br_cond = !alu_eq;
-		3'd4:    x_br_cond = alu_lt;
-		3'd5:    x_br_cond = !alu_lt;
-		3'd6:    x_br_cond = alu_ltu;
-		3'd7:    x_br_cond = !alu_ltu;
-		default: x_br_cond = 1'b0;
-		endcase
-	end
-
-	wire        x_br_taken     = x_valid && !faulted && x_is_branch && x_br_cond;
-	wire        x_jalr_taken   = x_valid && !faulted && x_is_jalr;
-	wire        x_jump_taken   = x_br_taken || x_jalr_taken;
-	wire [31:0] x_jump_tgt     = x_is_jalr ? {x_ea[31:1], 1'b0} : x_br_tgt;
-	wire        x_mis_jump_now = (x_br_taken && x_br_mis) || (x_jalr_taken && x_ea[1]);
 	wire        x_br_use_ltu   = x_br_op[2] && (x_br_op[1] || (x_op1[31] == x_op2[31]));
 	wire        x_br_cond_nolt = (x_br_op[2:1] == 2'b00) ? (alu_eq ^ x_br_op[0]) :
 		(x_br_op[2] ? (x_op1[31] ^ x_br_op[0]) : 1'b0);
 	wire        x_br_cond_fast = x_br_use_ltu ? (alu_ltu ^ x_br_op[0]) : x_br_cond_nolt;
+	wire        x_br_taken     = x_valid && !faulted && x_is_branch && x_br_cond_fast;
+	wire        x_jalr_taken   = x_valid && !faulted && x_is_jalr;
+	wire        x_jump_taken   = x_br_taken || x_jalr_taken;
+	wire [31:0] x_jump_tgt     = x_is_jalr ? {x_ea[31:1], 1'b0} : x_br_tgt;
+	wire        x_mis_jump_now = (x_br_taken && x_br_mis) || (x_jalr_taken && x_ea[1]);
 	wire        x_br_redir_en  = x_valid && !faulted && x_is_branch && !x_br_mis && !x_redir_done;
 	wire        x_jalr_redir_en = x_jalr_taken && !x_ea[1] && !x_redir_done;
 `ifdef SYNTH_KINTEX_ULTRASCALE

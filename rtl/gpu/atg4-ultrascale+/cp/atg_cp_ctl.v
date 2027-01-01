@@ -919,7 +919,7 @@ module atg_cp_ctl #(
 
 `ifdef SYNTH_KINTEX_ULTRASCALE
 	/* Pre-FF priority selection (mc > host > s0 > s1 > s2) into a single winner bank. */
-	wire        f_host_v_c    = kick_bad || kick_absent || locked_bad || wdt_fire;
+	(* max_fanout = 8 *) wire f_host_v_c = kick_bad || kick_absent || locked_bad || wdt_fire;
 	wire [3:0]  f_host_kind_c = kick_absent ? GHCI_FAULT_KIND_KICK_ABSENT :
 		kick_bad ? GHCI_FAULT_KIND_INVALID_OP :
 		locked_bad ? GHCI_FAULT_KIND_LOCKED_REG : GHCI_FAULT_KIND_WATCHDOG;
@@ -942,15 +942,17 @@ module atg_cp_ctl #(
 		f_s1_v_c   ? f_s1_addr_hi32_c : f_s2_addr_hi32_c;
 	wire        f_win_nz_c     = bus_fault ? f_mc_nz_c :
 		(f_host_v_c || (f_s0_v_c ? f_s0_nz_c : (f_s1_v_c ? f_s1_nz_c : f_s2_nz_c)));
+	wire        f_host_tag_nz_c = wdt_fire && !kick_bad && !kick_absent && !locked_bad && (|wdt_tag);
 `ifdef SYNTH_KINTEX_ULTRASCALE
 	(* max_fanout = 8 *)
 `endif
 	wire        f_win_tag_nz_c =
 		bus_fault  ? (|f_mc_info_c[15:8]) :
-		f_host_v_c ? (|f_host_tag_c) :
+		f_host_v_c ? f_host_tag_nz_c :
 		f_s0_v_c   ? (|f_s0_info_c[15:8]) :
 		f_s1_v_c   ? (|f_s1_info_c[15:8]) : (f_s2_v_c && (|f_s2_info_c[15:8]));
 	wire [15:0] f_win_sess_id_c = bus_fault ? f_mc_sess_id_c :
+		f_host_v_c ? (f_host_tag_nz_c ? ((|active_sess_id) ? active_sess_id : {8'd0, wdt_tag}) : 16'd0) :
 		(f_win_tag_nz_c ? ((|active_sess_id) ? active_sess_id : {8'd0, f_win_info_c[15:8]}) : 16'd0);
 
 	always @(posedge clk or posedge rst_ctl_int) begin
