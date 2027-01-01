@@ -955,9 +955,22 @@ module atg_mc #(
 		.pend_zero(pend_zero), .chk_idle(chk_idle), .unit_idle(unit_idle), .ax_zero(ax_zero)
 	);
 
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	reg t_rsp_idle_r;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n)
+			t_rsp_idle_r <= 1'b1;
+		else
+			t_rsp_idle_r <= t_rsp_idle;
+	end
+	assign axi_idle = (HAS_KEEP != 0 ? ax_zero && l2_idle && !(err_v && !err_keep) :
+		(m_idle_fsm && l2_idle) && !err_v) && axi_pipe_idle && t_rsp_idle_r && pend_zero &&
+		!atom_busy && !pg_skid_busy && !tlb_skid_busy && (HAS_MMU_L1 == 0 || tlb_idle);
+`else
 	assign axi_idle = (HAS_KEEP != 0 ? ax_zero && l2_idle && !(err_v && !err_keep) :
 		(m_idle_fsm && l2_idle) && !err_v) && axi_pipe_idle && t_rsp_idle && pend_zero &&
 		!atom_busy && !pg_skid_busy && !tlb_skid_busy && (HAS_MMU_L1 == 0 || tlb_idle);
+`endif
 
 	/*
 	 * A granted request's AXI error (SLVERR/DECERR at the root's response,
