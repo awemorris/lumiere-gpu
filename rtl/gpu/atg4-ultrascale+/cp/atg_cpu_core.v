@@ -178,7 +178,7 @@ module atg_cpu_core #(
 	wire        d_pc_out_pre;
 	wire [31:0] d_pc4;
 	wire        d_q_vld;
-	wire [23:0] d_q_flags;
+	wire [24:0] d_q_flags;
 	atg_cpu_fetch u_fetch (
 		.clk(clk),
 		.rst_n(rst_n),
@@ -272,6 +272,10 @@ module atg_cpu_core #(
 	wire d_is_store_fast = d_q_flags[1];
 	wire d_is_drain_fast = d_q_flags[0];
 	wire d_use_rs2_nost_fast = d_q_flags[23];
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* max_fanout = 8 *)
+`endif
+	wire d_jal_any_fast      = d_q_flags[24];
 	wire d_mis_jal     = d_is_jal_e  && (d_pc[0] || (d_pc[1] ^ d_inst[21]));
 	wire d_br_mis      = d_pc[0] || (d_pc[1] ^ d_inst[8]);
 	wire d_mis_mret    = d_is_mret_e && (mepc[1:0] != 2'b00);
@@ -458,8 +462,8 @@ module atg_cpu_core #(
 		hit_w_2  ? w_val   : rf_rs2;
 
 	wire [31:0] d_op1      = d_alu_a_pc ? d_pc : fwd_rs1;
-	wire [31:0] d_op2      = d_alu_b_imm ? d_imm : ((d_is_jal_e || d_is_jalr_e) ? d_pc4 : fwd_rs2);
-	wire [3:0]  d_alu_op_e = (d_is_jal_e || d_is_jalr_e) ? A_PASS_B : d_alu_op;
+	wire [31:0] d_op2      = d_alu_b_imm ? d_imm : (d_jal_any_fast ? d_pc4 : fwd_rs2);
+	wire [3:0]  d_alu_op_e = d_jal_any_fast ? A_PASS_B : d_alu_op;
 
 	wire x_is_win_op   = x_valid && (x_is_load || x_is_store) && x_op1[31];
 	wire ld_any_1      = (match_x_1 && x_is_load) || (match_m1_1 && m1_is_load) || (match_m2_1 && m2_is_load);
