@@ -341,11 +341,17 @@ module atg_su_pk #(
 
 			/* Combinational Int8 operation (ENABLE_SHADER_INT8) on registered Stage 0 operands */
 			reg [31:0] int8_c;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+			reg [31:0] mul8_c;
+`endif
 			integer bi;
 			reg [7:0] a8, b8, r8, sel_b;
 			reg [15:0] m8;
 			always @(*) begin
 				int8_c = 32'd0;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+				mul8_c = 32'd0;
+`endif
 				sel_b = s0_la_r[s0_sub3_r*8 +: 8];
 				a8 = 8'd0;
 				b8 = 8'd0;
@@ -363,10 +369,15 @@ module atg_su_pk #(
 							a8 = s0_la_r[bi*8 +: 8];
 							b8 = s0_lb0_r[bi*8 +: 8];
 							m8 = {8'd0, a8} * {8'd0, b8};
+`ifdef SYNTH_KINTEX_ULTRASCALE
+							mul8_c[bi*8 +: 8] = m8[7:0];
+`endif
 							case (s0_op8_r)
 							ATG_PK_IADD4:    r8 = a8 + b8;
 							ATG_PK_ISUB4:    r8 = a8 - b8;
+`ifndef SYNTH_KINTEX_ULTRASCALE
 							ATG_PK_IMUL4:    r8 = m8[7:0];
+`endif
 							ATG_PK_IMIN4:    r8 = ($signed(a8) < $signed(b8)) ? a8 : b8;
 							ATG_PK_IMAX4:    r8 = ($signed(a8) > $signed(b8)) ? a8 : b8;
 							ATG_PK_UMIN4:    r8 = (a8 < b8) ? a8 : b8;
@@ -432,6 +443,10 @@ module atg_su_pk #(
 			(* shreg_extract = "no" *)
 `endif
 			reg [31:0] s1a_int8, s1a_lc;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+			reg [31:0] s1a_mul8_r;
+			reg        s1a_is_imul4;
+`endif
 			reg s1a_dot_is2, s1a_is_dot, s1a_dot_uns, s1a_sat;
 			always @(posedge clk) begin
 				s1a_dp8_0   <= s0_da8_0  * s0_db8_0;
@@ -441,6 +456,10 @@ module atg_su_pk #(
 				s1a_dp16_0  <= s0_da16_0 * s0_db16_0;
 				s1a_dp16_1  <= s0_da16_1 * s0_db16_1;
 				s1a_int8    <= int8_c;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+				s1a_mul8_r   <= mul8_c;
+				s1a_is_imul4 <= (ENABLE_SHADER_INT8 != 0) && (s0_op8_r == ATG_PK_IMUL4);
+`endif
 				s1a_lc      <= s0_lc;
 				s1a_dot_is2 <= s0_dot_is2;
 				s1a_is_dot  <= s0_is_dot;
@@ -459,7 +478,11 @@ module atg_su_pk #(
 			reg [31:0] s1_lc;
 			reg s1_is_dot, s1_dot_uns, s1_sat;
 			always @(posedge clk) begin
+`ifdef SYNTH_KINTEX_ULTRASCALE
+				s1_int8    <= s1a_is_imul4 ? s1a_mul8_r : s1a_int8;
+`else
 				s1_int8    <= s1a_int8;
+`endif
 				s1_p0      <= dot_p0_c;
 				s1_p1      <= dot_p1_c;
 				s1_lc      <= s1a_lc;
