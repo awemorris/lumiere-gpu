@@ -232,7 +232,10 @@ module atg_tu_astc #(
 		reg        s2_is_hdr, s2_is_srgb, s2_void, s2_void_h;
 		reg [63:0] s2_void_col;
 		reg [7:0]  s2_e0_r, s2_e0_g, s2_e0_b, s2_e0_a;
-		reg [7:0]  s2_e1_r, s2_e1_g, s2_e1_b, s2_e1_a;
+		reg signed [8:0] s2_ediff_r, s2_ediff_g, s2_ediff_b, s2_ediff_a;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+		(* max_fanout = 4 *)
+`endif
 		reg [6:0]  s2_wt;
 		always @(posedge clk or negedge rst_n) begin
 			if (!rst_n) begin
@@ -242,7 +245,7 @@ module atg_tu_astc #(
 				s2_void_h   <= 1'b0;
 				s2_void_col <= 64'd0;
 				s2_e0_r <= 8'd0; s2_e0_g <= 8'd0; s2_e0_b <= 8'd0; s2_e0_a <= 8'hFF;
-				s2_e1_r <= 8'd0; s2_e1_g <= 8'd0; s2_e1_b <= 8'd0; s2_e1_a <= 8'hFF;
+				s2_ediff_r <= 9'sd0; s2_ediff_g <= 9'sd0; s2_ediff_b <= 9'sd0; s2_ediff_a <= 9'sd0;
 				s2_wt   <= 7'd0;
 			end else begin
 				s2_is_hdr   <= s1_is_hdr;
@@ -251,17 +254,27 @@ module atg_tu_astc #(
 				s2_void_h   <= s1_void_h;
 				s2_void_col <= s1_void_col;
 				s2_e0_r <= e0_r_c; s2_e0_g <= e0_g_c; s2_e0_b <= e0_b_c; s2_e0_a <= e0_a_c;
-				s2_e1_r <= e1_r_c; s2_e1_g <= e1_g_c; s2_e1_b <= e1_b_c; s2_e1_a <= e1_a_c;
+				s2_ediff_r <= $signed({1'b0, e1_r_c}) - $signed({1'b0, e0_r_c});
+				s2_ediff_g <= $signed({1'b0, e1_g_c}) - $signed({1'b0, e0_g_c});
+				s2_ediff_b <= $signed({1'b0, e1_b_c}) - $signed({1'b0, e0_b_c});
+				s2_ediff_a <= $signed({1'b0, e1_a_c}) - $signed({1'b0, e0_a_c});
 				s2_wt   <= s1_wt64;
 			end
 		end
 
-		/* Stage 2 -> 3: Endpoint interpolation (c = (e0*(64-w) + e1*w + 32) >> 6) */
-		wire [6:0]  s2_iw  = 7'd64 - s2_wt;
-		wire [14:0] s2_pr  = ({7'd0, s2_e0_r} * {8'd0, s2_iw}) + ({7'd0, s2_e1_r} * {8'd0, s2_wt}) + 15'd32;
-		wire [14:0] s2_pg  = ({7'd0, s2_e0_g} * {8'd0, s2_iw}) + ({7'd0, s2_e1_g} * {8'd0, s2_wt}) + 15'd32;
-		wire [14:0] s2_pb  = ({7'd0, s2_e0_b} * {8'd0, s2_iw}) + ({7'd0, s2_e1_b} * {8'd0, s2_wt}) + 15'd32;
-		wire [14:0] s2_pa  = ({7'd0, s2_e0_a} * {8'd0, s2_iw}) + ({7'd0, s2_e1_a} * {8'd0, s2_wt}) + 15'd32;
+		/* Stage 2 -> 3: Endpoint interpolation (c = ((e0<<6) + 32 + w*(e1-e0)) >> 6) */
+		wire signed [16:0] s2_wr = $signed({1'b0, s2_wt}) * s2_ediff_r;
+		wire signed [16:0] s2_wg = $signed({1'b0, s2_wt}) * s2_ediff_g;
+		wire signed [16:0] s2_wb = $signed({1'b0, s2_wt}) * s2_ediff_b;
+		wire signed [16:0] s2_wa = $signed({1'b0, s2_wt}) * s2_ediff_a;
+		wire signed [16:0] s2_sr = $signed({3'b000, s2_e0_r, 6'b10_0000}) + s2_wr;
+		wire signed [16:0] s2_sg = $signed({3'b000, s2_e0_g, 6'b10_0000}) + s2_wg;
+		wire signed [16:0] s2_sb = $signed({3'b000, s2_e0_b, 6'b10_0000}) + s2_wb;
+		wire signed [16:0] s2_sa = $signed({3'b000, s2_e0_a, 6'b10_0000}) + s2_wa;
+		wire [14:0] s2_pr = s2_sr[14:0];
+		wire [14:0] s2_pg = s2_sg[14:0];
+		wire [14:0] s2_pb = s2_sb[14:0];
+		wire [14:0] s2_pa = s2_sa[14:0];
 
 		reg        s3_is_hdr, s3_is_srgb, s3_void, s3_void_h;
 		reg [63:0] s3_void_col;

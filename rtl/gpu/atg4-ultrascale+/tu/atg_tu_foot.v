@@ -271,25 +271,28 @@ module atg_tu_foot #(
 	/* Stage 0A -> Stage 0B Pipeline Registers (when LAT >= 2)                   */
 	/* ========================================================================= */
 `ifdef SYNTH_KINTEX_ULTRASCALE
-	(* max_fanout = 8 *)
+	(* max_fanout = 4 *)
 `endif
 	reg signed [23:0] rA_i0_wi, rA_i0_c00, rA_i0_c01, rA_i0_ci;
 `ifdef SYNTH_KINTEX_ULTRASCALE
-	(* max_fanout = 8 *)
+	(* max_fanout = 4 *)
 `endif
 	reg signed [23:0] rA_i1_wi, rA_i1_c10, rA_i1_c11;
 `ifdef SYNTH_KINTEX_ULTRASCALE
-	(* max_fanout = 8 *)
+	(* max_fanout = 4 *)
 `endif
 	reg signed [23:0] rA_j0_wj, rA_j0_c00, rA_j0_c10, rA_j0_cj;
 `ifdef SYNTH_KINTEX_ULTRASCALE
-	(* max_fanout = 8 *)
+	(* max_fanout = 4 *)
 `endif
 	reg signed [23:0] rA_j1_wj, rA_j1_c01, rA_j1_c11;
 	reg signed [23:0] rA_ki;
 	reg signed [32:0] rA_zd, rA_xd, rA_yd;
 	(* extract_reset = "no" *) reg [15:0] rA_fuv;
 	reg [7:0]  rA_fw;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* max_fanout = 4 *)
+`endif
 	reg [15:0] rA_wl_wi0, rA_wl_wi1, rA_wl_fi, rA_wl_c00, rA_wl_c10, rA_wl_c01, rA_wl_c11, rA_wl_ci, rA_wl_cj;
 	reg [15:0] rA_wl_misc;
 	reg [15:0] rA_hl_wj0, rA_hl_wj1, rA_hl_fj;

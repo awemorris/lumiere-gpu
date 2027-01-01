@@ -471,6 +471,9 @@ module atg_su_pk_half #(
 
 		reg        s1_valid;
 		reg        s1_ovr_en;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+		(* shreg_extract = "no" *)
+`endif
 		reg [15:0] s1_ovr_val;
 		reg [3:0]  s1_o;
 		reg s1_is_isub_lo, s1_is_isub_hi, s1_is_isub_c;
