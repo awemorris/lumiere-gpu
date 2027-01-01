@@ -2927,6 +2927,15 @@ module atg_mc_l2 #(
 	reg [WAY_W-1:0] active_victim_way;
 	reg [14:0] plru_out_tree;
 
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* max_fanout = 16 *) wire meta_flush_clr_all = (state == S_FLUSH_STEP) && !(s_req_valid && s_req_high) && wait_phase && !set_has_dirty;
+	(* max_fanout = 16 *) wire meta_evict_clr     = (state == S_EVICT_WAIT) && m_rsp_valid && m_rsp_write;
+	(* max_fanout = 16 *) wire meta_refill_set    = (state == S_REFILL_WAIT) && m_rsp_valid && !m_rsp_write;
+	(* max_fanout = 16 *) wire meta_fwait_clr     = (state == S_FLUSH_WAIT) && m_rsp_valid && m_rsp_write;
+	wire in_range;
+	(* max_fanout = 16 *) wire meta_fread_clr     = (state == S_FLUSH_READ) && !(in_range && inv_clean_r) && in_range;
+	(* max_fanout = 16 *) wire meta_lk_set        = (state == S_LOOKUP);
+`else
 	wire meta_flush_clr_all = (state == S_FLUSH_STEP) && !(s_req_valid && s_req_high) && wait_phase && !set_has_dirty;
 	wire meta_evict_clr     = (state == S_EVICT_WAIT) && m_rsp_valid && m_rsp_write;
 	wire meta_refill_set    = (state == S_REFILL_WAIT) && m_rsp_valid && !m_rsp_write;
@@ -2934,6 +2943,7 @@ module atg_mc_l2 #(
 	wire in_range;
 	wire meta_fread_clr     = (state == S_FLUSH_READ) && !(in_range && inv_clean_r) && in_range;
 	wire meta_lk_set        = (state == S_LOOKUP);
+`endif
 
 	/* Per-way isolated valid/dirty arrays to bound control fanout <= NSETS */
 	integer mi;
