@@ -103,7 +103,6 @@ module atg_top_mmu_tb;
 		.LINE_BYTES(64),
 		.LINE_SHIFT(6),
 		.DATA_W(512),
-		.HAS_CPU(1),
 		.CPU_IMEM_INIT(IMEM),
 		.CPU_DMEM_INIT(DMEM),
 		.CPU_IMEM_WORDS(32768),

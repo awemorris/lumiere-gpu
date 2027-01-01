@@ -56,7 +56,6 @@ module atg_top #(
 `endif
 	/* Which blocks are present (design §7.6; 0 = absent). */
 `ifdef CFG_USE_PRESET_DEFAULTS
-	parameter HAS_CPU = `ifdef CFG_CP_USE_RV32_CORE (`CFG_CP_USE_RV32_CORE != 0) `else 0 `endif,
 	parameter CPU_IMEM_INIT = "",	/* its IMEM image ($readmemh) */
 	parameter CPU_DMEM_INIT = "",	/* its DMEM image */
 	parameter CPU_DMEM_INIT_B0 = "",	/* its DMEM image, byte column 0 (bits 7:0); "" = CPU_DMEM_INIT */
@@ -74,7 +73,6 @@ module atg_top #(
 	parameter HAS_JTAG = 0,	/* a second register-bus master (am_jtag_regs, KC705) */
 	parameter HAS_DISP = `ifdef CFG_HAS_DISP (`CFG_HAS_DISP != 0) `else 0 `endif,
 `else
-	parameter HAS_CPU = 0,	/* atg_cpu, the CP's firmware processor */
 	parameter CPU_IMEM_INIT = "",	/* its IMEM image ($readmemh) */
 	parameter CPU_DMEM_INIT = "",	/* its DMEM image */
 	parameter CPU_DMEM_INIT_B0 = "",	/* its DMEM image, byte column 0 (bits 7:0); "" = CPU_DMEM_INIT */
@@ -678,7 +676,7 @@ module atg_top #(
 	/* RESIDENT_WARPS[23:16]: the general registers of a lane. */
 	localparam [31:0] CP_NREGS = NSU != 0 ? SU_NREGS : 0;
 	/* Ports 0..4 keep CC (CP ring 0, CPU 2, MMU 3) beside BLT (1) and DC (4) (§4.1). */
-	localparam C_MMU = C_CPU + (HAS_CPU != 0 ? 1 : 0);
+	localparam C_MMU = C_CPU + 1;
 	localparam C_EXT = C_MMU + (HAS_HW_WALKER != 0 ? 1 : 0);
 	localparam C_DC = C_EXT;	/* the DC takes the outside client's place (HAS_DISP) */
 	localparam [7:0] C_DC8 = C_DC;
@@ -1597,7 +1595,6 @@ module atg_top #(
 		.DC_VGA_PCLK_KHZ(DC_VGA_PCLK_KHZ),
 		.DC_CLIENT(C_DC8),
 		.HAS_DBG(HAS_JTAG),
-		.HAS_CPU(HAS_CPU),
 		.CPU_IMEM_WORDS(CPU_IMEM_WORDS),
 		.CPU_DMEM_WORDS(CPU_DMEM_WORDS),
 		.CPU_IMEM_INIT(CPU_IMEM_INIT),
@@ -1929,7 +1926,7 @@ module atg_top #(
 	 * waiting at a leaf, none with chk in the MC, all of theirs answered.
 	 */
 	localparam [NCLIENT-1:0] UNIT_LEAF = MC_UNITS &
-		~(HAS_CPU != 0 ? {{(NCLIENT-1){1'b0}}, 1'b1} << C_CPU : {NCLIENT{1'b0}});
+		~({{(NCLIENT-1){1'b0}}, 1'b1} << C_CPU);
 	wire prot_scrub, su_scrub_any;
 	wire [7:0] prot_fault_tag, prot_unit_tag;
 	wire units_busy = blt_busy_cp || vf_busy_cp || rx_busy_cp || rop_busy_cp || tu_busy_cp || su_busy_cp;
@@ -1952,7 +1949,7 @@ module atg_top #(
 			assign u_req_chk[pc] = 1'b0;
 			assign u_req_tbl[pc] = 1'b0;
 			assign u_req_slot[pc*6 +: 6] = 6'd0;
-		end else if (HAS_CPU != 0 && pc == C_CPU) begin : g_cpu
+		end else if (pc == C_CPU) begin : g_cpu
 			assign c_req_chk[pc] = PROT && cpu_req_chk;
 			assign c_req_tbl[pc] = (PROT || PMEM) && cpu_req_tbl;
 			assign c_req_slot[pc*6 +: 6] = PROT ? cpu_req_slot : 6'd0;

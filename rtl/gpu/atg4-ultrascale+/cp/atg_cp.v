@@ -55,7 +55,6 @@ module atg_cp #(
 	parameter [31:0] DEVICE_ID = 32'h41544731,	/* "ATG1" */
 	parameter [31:0] DEVICE_VERSION = 32'h00000003,	/* 0.3: CP with the ring */
 	parameter [7:0] UNITS = 8'h03,	/* present blocks, STATUS busy-bit order (CP, BLT) */
-	parameter HAS_CPU = 0,	/* atg_cpu takes class V packets */
 	parameter CPU_IMEM_INIT = "",
 	parameter CPU_DMEM_INIT = "",
 	parameter CPU_DMEM_INIT_B0 = "",
@@ -401,12 +400,12 @@ module atg_cp #(
 	/* verilator lint_on WIDTHTRUNC */
 	localparam [31:0] ISA = UNITS[6] ? 32'h47534931 : 32'd0;	/* "GSI1" */
 	/* Host extended capability list (MEM 0x080, PROT 0x100, CPFW 0x020; legacy DISP2 0x400 removed in GHCI 1.0) */
-	localparam [10:0] XCAP_HOST = (HAS_CPU != 0 ? 11'h020 : 11'h000) |
+	localparam [10:0] XCAP_HOST = 11'h020 |
 		((LOCAL_BYTES != 32'd0 || HOST_LIMIT != 32'd0) ? 11'h080 : 11'h000) |
 		(HAS_PROT != 0 ? 11'h100 : 11'h000);
 
 	/* Capability block dw18 EXTCAP_PRESENT (DBG, PERF, VEND, CPFW, MEM, PROT, FMT) */
-	localparam [10:0] XCAP_BLOCK = 11'h004 | 11'h008 | (HAS_CPU != 0 ? 11'h020 : 11'h000) |
+	localparam [10:0] XCAP_BLOCK = 11'h004 | 11'h008 | 11'h020 |
 		(HAS_DBG != 0 ? 11'h002 : 11'h000) |
 		((LOCAL_BYTES != 32'd0 || HOST_LIMIT != 32'd0) ? 11'h080 : 11'h000) | 11'h200 |
 		(HAS_PROT != 0 ? 11'h100 : 11'h000);
@@ -1329,7 +1328,6 @@ module atg_cp #(
 		.HAS_INDIRECT_DRAW(HAS_INDIRECT_DRAW),
 		.HAS_SECONDARY_RING(HAS_SECONDARY_RING),
 		.HAS_HW_WALKER(HAS_HW_WALKER),
-		.HAS_CPU(HAS_CPU),
 		.HAS_DBG(HAS_DBG),
 		.HAS_BOOT_DISP(HAS_BOOT_DISP),
 		.XCAP_MASK(XCAP_BLOCK),
@@ -1607,7 +1605,7 @@ module atg_cp #(
 			else if (s_uop_we && (s_uop_idx == 10'h1FC))
 				fw_bound_sess_r <= s_uop_wdata[15:0];
 		end
-		assign eff_bound_sess_16 = (HAS_CPU != 0) ? fw_bound_sess_r : s_seq_bound_sess_16;
+		assign eff_bound_sess_16 = fw_bound_sess_r;
 		wire u_sess_open_p  = s_seq_sess_open_p  || (s_uop_we && (s_uop_idx == 10'h1FD));
 		wire u_sess_close_p = s_seq_sess_close_p || (s_uop_we && (s_uop_idx == 10'h1FE));
 		wire [15:0] u_sess_op_id = (s_uop_we && (s_uop_idx == 10'h1FD || s_uop_idx == 10'h1FE)) ? s_uop_wdata[15:0] : s_seq_sess_op_id;
@@ -2458,7 +2456,7 @@ module atg_cp #(
 	assign v_tag = (v_hdr[7:0] != 8'd0) ? {3'd0, active_slot_5} : s_ring_v_tag;
 	atg_cp_ring #(
 		.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
-		.CLASS_V(HAS_CPU != 0),
+		.CLASS_V(1),
 		.GHCI_ONLY(1),
 		.HAS_SECONDARY_RING(HAS_SECONDARY_RING),
 		.GHCI_MINOR(GHCI_MINOR),
@@ -3007,8 +3005,8 @@ module atg_cp #(
 	wire s_disp_pkt_invalid, s_disp_pkt_absent;
 	wire [3:0] s_disp_pay_idx;
 	wire [31:0] s_disp_pay_data, s_disp_hdr;
-	wire s_cli_fault_pending = (HAS_CPU != 0) && (cli_fault_sess[0] || fault_session_clear ||
-		(mmu_fault && (mmu_fault_session != 4'd0)) || mmu_cli_fault_pend_r);
+	wire s_cli_fault_pending = cli_fault_sess[0] || fault_session_clear ||
+		(mmu_fault && (mmu_fault_session != 4'd0)) || mmu_cli_fault_pend_r;
 	atg_cp_seq #(
 		.UNITS(UNITS),
 		.HAS_VSYNC(HAS_VSYNC),
@@ -3019,7 +3017,6 @@ module atg_cp #(
 		.HAS_PROT(HAS_PROT),
 		.HAS_MESH(HAS_MESH),
 		.HAS_SECONDARY_RING(HAS_SECONDARY_RING),
-		.HAS_CPU(HAS_CPU),
 		.HAS_INDIRECT_DRAW(HAS_INDIRECT_DRAW),
 		.GHCI_ONLY(1),
 		.GHCI_MINOR(GHCI_MINOR),
@@ -3371,76 +3368,38 @@ module atg_cp #(
 		.vertex_offset(ind_vertex_offset)
 	);
 
-	generate
-	if (HAS_CPU != 0) begin : g_cpu
-		atg_cpu #(
-			.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
-			.IMEM_WORDS(CPU_IMEM_WORDS), .DMEM_WORDS(CPU_DMEM_WORDS),
-			.IMEM_INIT(CPU_IMEM_INIT), .DMEM_INIT(CPU_DMEM_INIT),
-			.DMEM_INIT_B0(CPU_DMEM_INIT_B0), .DMEM_INIT_B1(CPU_DMEM_INIT_B1),
-			.DMEM_INIT_B2(CPU_DMEM_INIT_B2), .DMEM_INIT_B3(CPU_DMEM_INIT_B3)
-		) cpu (
-			.clk(clk), .rst_n(s_core_rst_n), .por_n(rst_n),
-			.hcr_we(hcr_we), .hcr_widx(hcr_widx), .hcr_wdata(hcr_wdata),
-			.hcr_wmask(hcr_wmask), .hcr_ridx(hcr_ridx), .hcr_rdata(cpu_hcr_rdata),
-			.v_valid(v_valid), .v_addr(v_addr), .v_addr_hi(v_addr_hi), .v_dwords(v_dwords), .v_tag(v_tag),
-			.v_hdr(v_hdr), .bind_epoch(bind_epoch), .v_done(v_done),
-			.fw_valid(fw_valid), .fw_ready(fw_ready), .fw_data(fw_data), .fw_last(fw_last),
-			.fw_active(fw_active), .fw_side(fw_side),
-			.sb_we(sb_we), .sb_re(sb_re), .sb_idx(sb_idx), .sb_wdata(sb_wdata),
-			.prot_rdata(sb_rdata_ext | sb_rdata), .v_slot(v_slot),
-			.st_ridx(cpu_st_ridx), .st_rdata(cpu_st_rdata), .fence_last(cp_fence_last),
-			.fence_ev(cp_fence_ev), .halt_req(cp_halt), .open(cp_open),
-			.diag_cp_pc(diag_cp_pc), .diag_cp_status(diag_cp_status),
-			.ev_result(cpu_result), .stall(cpu_stall), .fault(cpu_fault),
-			.fault_addr(cpu_fault_addr),
-			.req_valid(cpu_req_valid), .req_ready(cpu_req_ready),
-			.req_write(cpu_req_write), .req_line(cpu_req_line),
-			.req_be(cpu_req_be), .req_wdata(cpu_req_wdata),
-			.req_tag(cpu_req_tag),
-			.req_chk(cpu_req_chk), .req_tbl(cpu_req_tbl), .req_slot(cpu_req_slot),
-			.req_nocache(cpu_req_nocache), .req_prot(cpu_req_prot),
-			.req_virt(cpu_req_virt), .req_session(cpu_req_session),
-			.wdt_hold_fw(wdt_hold_fw), .fw_prot_zero_done(cpu_fw_prot_zero_done),
-			.rsp_valid(cpu_rsp_valid), .rsp_write(cpu_rsp_write), .rsp_tag(cpu_rsp_tag),
-			.rsp_rdata(cpu_rsp_rdata), .rsp_error(cpu_rsp_error)
-		);
-	end else begin : g_no_cpu
-		assign cpu_hcr_rdata = 32'd0;
-		assign v_done = 1'b0;
-		assign fw_valid = 1'b0;
-		assign fw_data = 32'd0;
-		assign fw_last = 1'b0;
-		assign fw_active = 1'b0;
-		assign fw_side = 7'd0;
-		assign sb_we = 1'b0;
-		assign sb_re = 1'b0;
-		assign sb_idx = 6'd0;
-		assign sb_wdata = 32'd0;
-		assign cpu_req_valid = 1'b0;
-		assign cpu_req_write = 1'b0;
-		assign cpu_req_line = {SLA_W{1'b0}};
-		assign cpu_req_be = {LINE_BYTES{1'b0}};
-		assign cpu_req_wdata = {SLB{1'b0}};
-		assign cpu_req_tag = 8'd0;
-		assign cpu_req_chk = 1'b0;
-		assign cpu_req_tbl = 1'b0;
-		assign cpu_req_slot = 6'd0;
-		assign cpu_req_nocache = 1'b0;
-		assign cpu_req_prot = 1'b0;
-		assign cpu_req_virt = 1'b0;
-		assign cpu_req_session = 4'd0;
-		assign wdt_hold_fw = 1'b0;
-		assign cpu_fw_prot_zero_done = 1'b1;
-		assign cpu_st_ridx = 10'd0;
-		assign cpu_result = 1'b0;
-		assign cpu_stall = 1'b0;
-		assign cpu_fault = 1'b0;
-		assign cpu_fault_addr = 32'd0;
-		assign diag_cp_pc = 32'd0;
-		assign diag_cp_status = 32'd0;
-	end
-	endgenerate
+	atg_cpu #(
+		.ADDR_W(ADDR_W), .LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT),
+		.IMEM_WORDS(CPU_IMEM_WORDS), .DMEM_WORDS(CPU_DMEM_WORDS),
+		.IMEM_INIT(CPU_IMEM_INIT), .DMEM_INIT(CPU_DMEM_INIT),
+		.DMEM_INIT_B0(CPU_DMEM_INIT_B0), .DMEM_INIT_B1(CPU_DMEM_INIT_B1),
+		.DMEM_INIT_B2(CPU_DMEM_INIT_B2), .DMEM_INIT_B3(CPU_DMEM_INIT_B3)
+	) cpu (
+		.clk(clk), .rst_n(s_core_rst_n), .por_n(rst_n),
+		.hcr_we(hcr_we), .hcr_widx(hcr_widx), .hcr_wdata(hcr_wdata),
+		.hcr_wmask(hcr_wmask), .hcr_ridx(hcr_ridx), .hcr_rdata(cpu_hcr_rdata),
+		.v_valid(v_valid), .v_addr(v_addr), .v_addr_hi(v_addr_hi), .v_dwords(v_dwords), .v_tag(v_tag),
+		.v_hdr(v_hdr), .bind_epoch(bind_epoch), .v_done(v_done),
+		.fw_valid(fw_valid), .fw_ready(fw_ready), .fw_data(fw_data), .fw_last(fw_last),
+		.fw_active(fw_active), .fw_side(fw_side),
+		.sb_we(sb_we), .sb_re(sb_re), .sb_idx(sb_idx), .sb_wdata(sb_wdata),
+		.prot_rdata(sb_rdata_ext | sb_rdata), .v_slot(v_slot),
+		.st_ridx(cpu_st_ridx), .st_rdata(cpu_st_rdata), .fence_last(cp_fence_last),
+		.fence_ev(cp_fence_ev), .halt_req(cp_halt), .open(cp_open),
+		.diag_cp_pc(diag_cp_pc), .diag_cp_status(diag_cp_status),
+		.ev_result(cpu_result), .stall(cpu_stall), .fault(cpu_fault),
+		.fault_addr(cpu_fault_addr),
+		.req_valid(cpu_req_valid), .req_ready(cpu_req_ready),
+		.req_write(cpu_req_write), .req_line(cpu_req_line),
+		.req_be(cpu_req_be), .req_wdata(cpu_req_wdata),
+		.req_tag(cpu_req_tag),
+		.req_chk(cpu_req_chk), .req_tbl(cpu_req_tbl), .req_slot(cpu_req_slot),
+		.req_nocache(cpu_req_nocache), .req_prot(cpu_req_prot),
+		.req_virt(cpu_req_virt), .req_session(cpu_req_session),
+		.wdt_hold_fw(wdt_hold_fw), .fw_prot_zero_done(cpu_fw_prot_zero_done),
+		.rsp_valid(cpu_rsp_valid), .rsp_write(cpu_rsp_write), .rsp_tag(cpu_rsp_tag),
+		.rsp_rdata(cpu_rsp_rdata), .rsp_error(cpu_rsp_error)
+	);
 
 	assign req_virt = 1'b0;
 	wire unused_indirect = &{1'b0, ind_cmd_ready, ind_dma_req_valid, ind_dma_req_line,

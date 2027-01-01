@@ -122,7 +122,7 @@ module atg_top_scene_harness #(
 		.HAS_ROP_PACK(HAS_ROP_PACK),
 		.HAS_ETC(HAS_ETC),
 		.APERTURE_BASE_INIT(32'h00020000), .APERTURE_LIMIT_INIT(APER_LIMIT),
-		.HAS_BLT(1), .BLT_TILE(1), .HAS_L2(0), .HAS_CPU(1),
+		.HAS_BLT(1), .BLT_TILE(1), .HAS_L2(0),
 		.CPU_IMEM_WORDS(32768), .CPU_DMEM_WORDS(16384),
 		.CPU_IMEM_INIT("fw/atg3/images/atg1-cp-kc705.imem.hex"),
 		.CPU_DMEM_INIT("fw/atg3/images/atg1-cp-kc705.dmem.hex"),

@@ -108,7 +108,7 @@ module atg_top_prot_tb;
 	wire [511:0] wdata, rdata;
 	wire [63:0] wstrb;
 
-	atg_top #(.LINE_BYTES(64), .LINE_SHIFT(6), .DATA_W(512), .HAS_CPU(1),
+	atg_top #(.LINE_BYTES(64), .LINE_SHIFT(6), .DATA_W(512),
 		.CPU_IMEM_INIT(IMEM), .CPU_DMEM_INIT(DMEM), .CPU_IMEM_WORDS(32768),
 		.CPU_DMEM_WORDS(16384), .HAS_HW_WALKER(0), .HAS_PROT(1), .PROT_SLOTS(31), .PROT_GRANTS(64),
 		.PROT_GIDX_W(6), .PROT_PLB(16), .PROT_PLB_W(4),

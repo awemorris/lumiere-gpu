@@ -206,7 +206,6 @@ for ent in "$@"; do
 			-Iinclude -I"$GPU_RTL_DIR/rop" \
 			--top-module atg_top $board_g \
 			-GHAS_DISP=0 -GMS4=0 -GMRT_COUNT=1 -GHAS_HW_WALKER=0 -GHAS_PROT=0 \
-			-GHAS_CPU=1 \
 			-GCPU_IMEM_INIT='"fw/atg3/images/atg1-cp-kc705.imem.hex"' \
 			-GCPU_DMEM_INIT='"fw/atg3/images/atg1-cp-kc705.dmem.hex"' \
 			-GAPERTURE_BASE_INIT=131072 -GAPERTURE_LIMIT_INIT=1048576 \

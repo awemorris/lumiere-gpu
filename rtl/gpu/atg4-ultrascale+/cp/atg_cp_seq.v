@@ -64,7 +64,6 @@ module atg_cp_seq #(
 	parameter HAS_PROT = 0,
 	parameter HAS_MESH = 0,
 	parameter HAS_SECONDARY_RING = 0,
-	parameter HAS_CPU = 0,
 	parameter HAS_INDIRECT_DRAW = 0,
 	parameter GHCI_ONLY = 0,
 	parameter GHCI_MINOR = 0,
@@ -553,7 +552,6 @@ module atg_cp_seq #(
 		.HAS_PROT(HAS_PROT),
 		.HAS_MESH(HAS_MESH),
 		.HAS_SECONDARY_RING(HAS_SECONDARY_RING),
-		.HAS_CPU(HAS_CPU),
 		.HAS_INDIRECT_DRAW(HAS_INDIRECT_DRAW),
 		.GHCI_MINOR(GHCI_MINOR),
 		.ENABLE_SYNC2(ENABLE_SYNC2),
@@ -1799,13 +1797,12 @@ module atg_cp_seq #(
 	wire gh_abs1 = ((((h_lo_dec == 4'h2) || (h_lo_dec == 4'h3) || (h_lo_dec == 4'h6)) && !gh_cap_iso) ||
 		(((h_lo_dec == 4'h7) || (h_lo_dec == 4'h8)) && (HAS_HW_WALKER == 0)));
 	wire gh_abs2 = ((h_lo_dec == 4'ha) && (!UNITS[6] || HAS_MESH == 0)) ||
-		(((h_lo_dec == 4'h9) || (h_lo_dec == 4'he)) && ((HAS_INDIRECT_DRAW == 0) || (HAS_CPU == 0))) ||
+		(((h_lo_dec == 4'h9) || (h_lo_dec == 4'he)) && (HAS_INDIRECT_DRAW == 0)) ||
 		((h_lo_dec == 4'hd) && hdr_flt_src[16] && (hdr_flt_src[31:17] == 15'd0) && ((GHCI_MINOR == 0) || (ENABLE_INLINE_UNIFORM_BLOCK == 0))) ||
 		(((GHCI_MINOR != 0) || (h_lo_dec != 4'hf)) && !UNITS[6]);
 	wire gh_abs3 = ((h_lo_dec == 4'h0) && !UNITS[6]) ||
 		((h_lo_dec == 4'h2) && (HAS_SECONDARY_RING == 0)) ||
-		((h_lo_dec == 4'h5) && (HAS_CPU == 0)) ||
-		((h_lo_dec[3:1] == 3'b011) && (!UNITS[4] || (HAS_CPU == 0))) ||
+		((h_lo_dec[3:1] == 3'b011) && !UNITS[4]) ||
 		((GHCI_MINOR != 0) && (h_lo_dec == 4'h8) && (ENABLE_SYNC2 == 0));
 	wire gh_abs4 = !h_lo_dec[3] && (h_lo_dec[2:0] != 3'd7) && !UNITS[1];
 	wire gh_abs5 = !h_lo_dec[3] && (HAS_DISP == 0);

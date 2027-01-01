@@ -158,7 +158,6 @@ module rv32_directed_wrap (
 		.RESIDENT_WARPS(16'd64),
 		.NREGS(8'd64),
 		.MRT_COUNT(4'd4),
-		.HAS_CPU(1),
 		.HAS_PROT(1)
 	) u_caps (
 		.clk(clk), .rst_n(rst_n),

@@ -35,7 +35,6 @@ module atg_top_cs_harness #(
 	parameter NAME = "dut",
 	parameter SCENE = "sim/vec/cs_scene.txt",
 	parameter SEED = 1,
-	parameter HAS_CPU = 0,
 	parameter CPU_IMEM_INIT = "",
 	parameter CPU_IMEM_WORDS = 8192,
 	parameter CPU_DMEM_WORDS = 4096,
@@ -95,7 +94,7 @@ module atg_top_cs_harness #(
 	wire [DATA_W/8-1:0] wstrb;
 
 	atg_top #(.LINE_BYTES(LINE_BYTES), .LINE_SHIFT(LINE_SHIFT), .DATA_W(DATA_W),
-		.HAS_CPU(HAS_CPU), .CPU_IMEM_INIT(CPU_IMEM_INIT), .CPU_DMEM_INIT(CPU_DMEM_INIT),
+		.CPU_IMEM_INIT(CPU_IMEM_INIT), .CPU_DMEM_INIT(CPU_DMEM_INIT),
 		.CPU_IMEM_WORDS(CPU_IMEM_WORDS), .CPU_DMEM_WORDS(CPU_DMEM_WORDS),
 		.HAS_HW_WALKER(0), .HAS_PROT(0),
 		.APERTURE_BASE_INIT(32'd0), .APERTURE_LIMIT_INIT(32'h00080000),
@@ -346,7 +345,7 @@ module atg_top_cs_tb;
 	always #5 clk = !clk;
 
 	atg_top_cs_harness #(.LINE_BYTES(64), .LINE_SHIFT(6), .DATA_W(512), .NAME("kc705"),
-		.SEED(12), .HAS_CPU(1), .CPU_IMEM_WORDS(32768), .CPU_DMEM_WORDS(16384),
+		.SEED(12), .CPU_IMEM_WORDS(32768), .CPU_DMEM_WORDS(16384),
 		.CPU_IMEM_INIT("fw/atg3/images/atg1-cp-kc705.imem.hex"),
 		.CPU_DMEM_INIT("fw/atg3/images/atg1-cp-kc705.dmem.hex"), .SU_NPHYS(8), .SU_GRP_W(2),
 		.SU_NREGS(64), .SU_SB_ENTRIES(8), .SU_SBE_W(3), .SU_PACKED(1),

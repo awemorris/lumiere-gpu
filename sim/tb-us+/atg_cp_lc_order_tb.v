@@ -61,7 +61,7 @@ module atg_cp_lc_order_tb;
 	atg_cp_seq #(
 		.UNITS(8'h7F), .HAS_VSYNC(0), .HAS_DISP(1), .HAS_CURSOR(0), .HAS_I2C(0),
 		.HAS_HW_WALKER(0), .HAS_PROT(0), .HAS_MESH(0), .HAS_SECONDARY_RING(0),
-		.HAS_CPU(0), .HAS_INDIRECT_DRAW(0), .GHCI_ONLY(1)
+		.HAS_INDIRECT_DRAW(0), .GHCI_ONLY(1)
 	) dut_ghci (
 		.clk(clk), .rst_n(rst_n),
 		.n_valid(n_valid), .n_ready(n_ready), .n_data(n_data),
@@ -116,7 +116,7 @@ module atg_cp_lc_order_tb;
 	atg_cp_seq #(
 		.UNITS(8'h7F), .HAS_VSYNC(0), .HAS_DISP(1), .HAS_CURSOR(0), .HAS_I2C(0),
 		.HAS_HW_WALKER(0), .HAS_PROT(0), .HAS_MESH(0), .HAS_SECONDARY_RING(0),
-		.HAS_CPU(0), .HAS_INDIRECT_DRAW(0), .GHCI_ONLY(0)
+		.HAS_INDIRECT_DRAW(0), .GHCI_ONLY(0)
 	) dut_leg (
 		.clk(clk), .rst_n(rst_n),
 		.n_valid(leg_valid), .n_ready(leg_ready), .n_data(leg_data),

@@ -123,7 +123,6 @@ module atg_cp_caps #(
 	parameter HAS_SECONDARY_RING = 0,
 	parameter HAS_HW_WALKER = 0,
 	parameter [15:0] MAX_SESSIONS = 16'd0,
-	parameter HAS_CPU = 0,
 	parameter HAS_DBG = 0,
 	parameter HAS_BOOT_DISP = 0,
 	parameter [10:0] XCAP_MASK = 11'd0,
@@ -251,7 +250,7 @@ module atg_cp_caps #(
 		CALC_VA_ENC,
 		2'd0,
 		((HAS_BOOT_DISP != 0) && (HAS_DISP != 0)) ? 1'b1 : 1'b0,
-		(HAS_CPU != 0) ? 1'b1 : 1'b0,
+		1'b1,
 		((LOCAL_BYTES != 32'd0) || (HOST_LIMIT != 32'd0)) ? 1'b1 : 1'b0,
 		HAS_PROT_EFF ? 1'b1 : 1'b0,
 		(HAS_HW_WALKER != 0) ? 1'b1 : 1'b0,
@@ -274,7 +273,7 @@ module atg_cp_caps #(
 		((NSU != 0) ? (SU_PACKED != 0) : 1'b0) ? 1'b1 : 1'b0, /* [6] FP16 */
 		((HAS_ROP != 0) && (ROP_DUAL_SOURCE != 0)) ? 1'b1 : 1'b0, /* [5] DUAL_SRC */
 		(HAS_SECONDARY_RING != 0) ? 1'b1 : 1'b0,   /* [4] SECONDARY_RING */
-		((HAS_INDIRECT_DRAW != 0) && (HAS_CPU != 0)) ? 1'b1 : 1'b0,    /* [3] INDIRECT_DRAW */
+		(HAS_INDIRECT_DRAW != 0) ? 1'b1 : 1'b0,    /* [3] INDIRECT_DRAW */
 		(HAS_HW_WALKER != 0) ? 1'b1 : 1'b0,        /* [2] HW_WALKER */
 		1'b0,                                      /* [1] IOMMU */
 		(LOCAL_BYTES == 32'd0) ? 1'b1 : 1'b0       /* [0] UMA */
@@ -357,7 +356,7 @@ module atg_cp_caps #(
 		(NSU > 0) ? 1'b1 : 1'b0,                                             /* [8] SHADER_TERMINATE_INVOCATION */
 		((NSU > 0) && (ENABLE_SEPARATE_DS_LAYOUTS != 0)) ? 1'b1 : 1'b0,      /* [7] SEPARATE_DS_LAYOUTS */
 		((NSU > 0) && (ENABLE_MIRROR_CLAMP_TO_EDGE != 0)) ? 1'b1 : 1'b0,     /* [6] MIRROR_CLAMP_TO_EDGE */
-		((HAS_INDIRECT_DRAW != 0) && (HAS_CPU != 0)) ? 1'b1 : 1'b0,          /* [5] DRAW_INDIRECT_COUNT */
+		(HAS_INDIRECT_DRAW != 0) ? 1'b1 : 1'b0,                              /* [5] DRAW_INDIRECT_COUNT */
 		((NSU > 0) && (VA_BITS > 32)) ? 1'b1 : 1'b0,                         /* [4] BUFFER_DEVICE_ADDRESS */
 		(ENABLE_DYNAMIC_RENDERING != 0) ? 1'b1 : 1'b0,                       /* [3] DYNAMIC_RENDERING */
 		(ENABLE_DEPTH_BOUNDS != 0) ? 1'b1 : 1'b0,                            /* [2] DEPTH_BOUNDS */
@@ -370,8 +369,7 @@ module atg_cp_caps #(
 
 	/* Capability presence mask (dw 18: bit n = capability ID n present) */
 	wire [10:0] eff_xcap = (XCAP_MASK != 11'd0) ? XCAP_MASK : (
-		11'h004 | 11'h008 |
-		(HAS_CPU != 0 ? 11'h020 : 11'h000) |
+		11'h004 | 11'h008 | 11'h020 |
 		(HAS_DBG != 0 ? 11'h002 : 11'h000) |
 		((LOCAL_BYTES != 32'd0 || HOST_LIMIT != 32'd0) ? 11'h080 : 11'h000) |
 		11'h200 |

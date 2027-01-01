@@ -99,7 +99,6 @@ module atg_cp_kick_busy_tb;
 		.LINE_BYTES(64),
 		.LINE_SHIFT(6),
 		.UNITS(8'h7F),
-		.HAS_CPU(1),
 		.HAS_BLT(1),
 		.HAS_TU(1),
 		.HAS_ROP(1),

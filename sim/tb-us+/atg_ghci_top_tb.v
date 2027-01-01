@@ -74,7 +74,6 @@ module ghci_probe #(
 `else
 	localparam HAS_ETC = 0;
 `endif
-	localparam HAS_CPU = 1;
 	localparam NSU = 1;
 	localparam HAS_ROP = 1;
 	localparam HAS_TU = 1;
@@ -262,7 +261,6 @@ module ghci_probe #(
 		.SUBSYSTEM_VENDOR(SUBSYSTEM_VENDOR),
 		.SUBSYSTEM_DEVICE(SUBSYSTEM_DEVICE),
 		.TIMESTAMP_INIT(64'h00000000_FFFFFC00),
-		.HAS_CPU(1),
 		.NSU(1),
 		.HAS_VF(1),
 		.HAS_RX(1),

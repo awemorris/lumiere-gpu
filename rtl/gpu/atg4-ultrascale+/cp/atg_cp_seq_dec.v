@@ -36,7 +36,6 @@ module atg_cp_seq_dec #(
 	parameter HAS_PROT = 0,
 	parameter HAS_MESH = 0,
 	parameter HAS_SECONDARY_RING = 0,
-	parameter HAS_CPU = 0,
 	parameter HAS_INDIRECT_DRAW = 0,
 	parameter GHCI_MINOR = 0,
 	parameter ENABLE_SYNC2 = 0,
@@ -196,14 +195,13 @@ module atg_cp_seq_dec #(
 		(((glo == 4'h7) || (glo == 4'h8)) && (HAS_HW_WALKER == 0))
 	);
 	wire g_abs_h2_mesh = g_hi2 && (glo == 4'hA) && (!UNITS[6] || HAS_MESH == 0);
-	wire g_abs_h2_ind  = g_hi2 && ((glo == 4'h9) || (glo == 4'hE)) && ((HAS_INDIRECT_DRAW == 0) || (HAS_CPU == 0));
+	wire g_abs_h2_ind  = g_hi2 && ((glo == 4'h9) || (glo == 4'hE)) && (HAS_INDIRECT_DRAW == 0);
 	wire g_abs_h2_lc   = g_hi2 && (glo == 4'hD) && hdr[16] && (hdr[31:17] == 15'd0) && ((GHCI_MINOR == 0) || (ENABLE_INLINE_UNIFORM_BLOCK == 0));
 	wire g_abs_h2_disp = g_hi2 && ((glo != 4'hF) || (GHCI_MINOR != 0)) && !UNITS[6];
 	wire g_abs_h3 = g_hi3 && (
 		((glo == 4'h0) && !UNITS[6]) ||
 		((glo == 4'h2) && !HAS_SECONDARY_RING) ||
-		((glo == 4'h5) && (HAS_CPU == 0)) ||
-		(((glo == 4'h6) || (glo == 4'h7)) && (!UNITS[4] || (HAS_CPU == 0))) ||
+		(((glo == 4'h6) || (glo == 4'h7)) && !UNITS[4]) ||
 		((GHCI_MINOR != 0) && (glo == 4'h8) && (ENABLE_SYNC2 == 0))
 	);
 	wire g_abs_h4 = g_hi4 && g_lo_0_6 && !UNITS[1];
