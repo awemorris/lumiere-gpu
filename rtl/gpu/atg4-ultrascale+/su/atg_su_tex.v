@@ -429,15 +429,20 @@ module atg_su_tex #(
 	/* Track outstanding TU quad transactions for clean sess_abort drain. */
 	wire tx_fire = tx_valid && tx_ready;
 	wire tr_fire = tr_valid && tr_ready;
+	reg  inflight_q_nz_r;
 	always @(posedge clk or posedge rst_p) begin
-		if (rst_p)
-			inflight_q_cnt <= 6'd0;
-		else if (tx_fire && !tr_fire)
-			inflight_q_cnt <= inflight_q_cnt + 6'd1;
-		else if (!tx_fire && tr_fire && (inflight_q_cnt != 6'd0))
-			inflight_q_cnt <= inflight_q_cnt - 6'd1;
+		if (rst_p) begin
+			inflight_q_cnt  <= 6'd0;
+			inflight_q_nz_r <= 1'b0;
+		end else if (tx_fire && !tr_fire) begin
+			inflight_q_cnt  <= inflight_q_cnt + 6'd1;
+			inflight_q_nz_r <= 1'b1;
+		end else if (!tx_fire && tr_fire && (inflight_q_cnt != 6'd0)) begin
+			inflight_q_cnt  <= inflight_q_cnt - 6'd1;
+			inflight_q_nz_r <= (inflight_q_cnt > 6'd1);
+		end
 	end
-	assign tex_busy = (inflight_q_cnt != 6'd0) || (!sess_abort && ((st != IDLE) || ret_busy));
+	assign tex_busy = inflight_q_nz_r || (!sess_abort && ((st != IDLE) || ret_busy));
 
 `ifndef SYNTH_KINTEX_ULTRASCALE
 	

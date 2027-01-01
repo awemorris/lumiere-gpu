@@ -226,14 +226,13 @@ module atg_su_sched #(
 	reg  [23:0] lanes_p_r;
 	wire [23:0] lanes = lanes_p_r;
 	reg [23:0] lanes_r;
-	reg [4:0]  lanes_r_b;
 	am_mul_us #(.AW(9),  .BW(9), .LAT(3)) u_lxy   (.clk(clk), .en(1'b1), .a(wg_x_eff),       .b(wg_y_eff), .p(lanes_xy));
 	am_mul_us #(.AW(16), .BW(8), .LAT(2)) u_lanes (.clk(clk), .en(1'b1), .a(lanes_xy[15:0]), .b(wg_z_r3),  .p(lanes_p_w));
-
 	/* Pure-LUT ceil(lanes_r / 32) clamped to NWARPS (0 CARRY4s, <= 3 LUTs) */
 	wire [3:0] q_lanes = lanes_r[8:5];
 	wire       rem_nz  = |lanes_r[4:0];
-	wire       hi_nz   = |lanes_r[23:9];
+	reg        hi_nz_r;
+	wire       hi_nz   = hi_nz_r;
 	wire [3:0] q_p1    = {q_lanes[3] ^ (&q_lanes[2:0]), q_lanes[2] ^ (&q_lanes[1:0]), q_lanes[1] ^ q_lanes[0], ~q_lanes[0]};
 	wire [3:0] nw_cand = rem_nz ? q_p1 : q_lanes;
 	wire       nw_ovf  = hi_nz || (rem_nz && (&q_lanes)) || ({28'd0, nw_cand} > NWARPS);
@@ -241,6 +240,12 @@ module atg_su_sched #(
 	wire [3:0] nw_m1_w = {nw_nxt[3] ^ (~|nw_nxt[2:0]), nw_nxt[2] ^ (~|nw_nxt[1:0]), nw_nxt[1] ^ (~nw_nxt[0]), ~nw_nxt[0]};
 	reg [3:0] nw, nw_m1_r;
 	reg       nw_nz_r;
+	reg [31:0] lmask_w, lmask_r;
+	integer li_r;
+	always @(*) begin
+		for (li_r = 0; li_r < 32; li_r = li_r + 1)
+			lmask_w[li_r] = li_r < {27'd0, lanes[4:0]};
+	end
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
 			wg_z_r1   <= 8'd1;
@@ -248,7 +253,8 @@ module atg_su_sched #(
 			wg_z_r3   <= 8'd1;
 			lanes_p_r <= 24'd0;
 			lanes_r   <= 24'd1;
-			lanes_r_b <= 5'd1;
+			hi_nz_r   <= 1'b0;
+			lmask_r   <= 32'd1;
 			nw        <= 4'd1;
 			nw_m1_r   <= 4'd0;
 			nw_nz_r   <= 1'b1;
@@ -258,7 +264,8 @@ module atg_su_sched #(
 			wg_z_r3   <= wg_z_r2;
 			lanes_p_r <= lanes_p_w;
 			lanes_r   <= lanes;
-			lanes_r_b <= lanes[4:0];
+			hi_nz_r   <= |lanes[23:9];
+			lmask_r   <= lmask_w;
 			nw        <= nw_nxt;
 			nw_m1_r   <= nw_m1_w;
 			nw_nz_r   <= |nw_nxt;
@@ -394,14 +401,7 @@ module atg_su_sched #(
 	assign lds_zero_scrub = (ENABLE_ZERO_INIT_WG_MEM != 0) && (zero_st == Z_PULSE) && !sess_abort;
 
 	/* Initial EXEC: vertex/fragment go, else the next compute warp. */
-	reg [31:0] lmask;	/* (1 << lanes_r[4:0]) - 1 */
-	integer li;
-	always @(*) begin
-		for (li = 0; li < 16; li = li + 1)
-			lmask[li] = li < {27'd0, lanes_r[4:0]};
-		for (li = 16; li < 32; li = li + 1)
-			lmask[li] = li < {27'd0, lanes_r_b};
-	end
+	wire [31:0] lmask = lmask_r;	/* (1 << lanes_r[4:0]) - 1 */
 	wire wl_ge32 = hi_nz || (q_lanes > wk);
 	wire [31:0] cmask = wl_ge32 ? 32'hFFFFFFFF : lmask;
 	assign init_mask     = vl_go ? vl_mask : cmask;
