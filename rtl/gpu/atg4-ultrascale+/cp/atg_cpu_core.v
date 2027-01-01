@@ -381,10 +381,16 @@ module atg_cpu_core #(
 	wire        x_jump_taken   = x_br_taken || x_jalr_taken;
 	wire [31:0] x_jump_tgt     = x_is_jalr ? {x_ea[31:1], 1'b0} : x_br_tgt;
 	wire        x_mis_jump_now = (x_br_taken && x_br_mis) || (x_jalr_taken && x_ea[1]);
+	wire        x_br_use_ltu   = x_br_op[2] && (x_br_op[1] || (x_op1[31] == x_op2[31]));
+	wire        x_br_cond_nolt = (x_br_op[2:1] == 2'b00) ? (alu_eq ^ x_br_op[0]) :
+		(x_br_op[2] ? (x_op1[31] ^ x_br_op[0]) : 1'b0);
+	wire        x_br_cond_fast = x_br_use_ltu ? (alu_ltu ^ x_br_op[0]) : x_br_cond_nolt;
+	wire        x_br_redir_en  = x_valid && !faulted && x_is_branch && !x_br_mis && !x_redir_done;
+	wire        x_jalr_redir_en = x_jalr_taken && !x_ea[1] && !x_redir_done;
 `ifdef SYNTH_KINTEX_ULTRASCALE
 	(* max_fanout = 8 *)
 `endif
-	wire        x_take_redir   = ((x_br_taken && !x_br_mis) || (x_jalr_taken && !x_ea[1])) && !x_redir_done;
+	wire        x_take_redir   = (x_br_redir_en && x_br_cond_fast) || x_jalr_redir_en;
 	wire        x_flush_d      = (x_jump_taken && !x_redir_done) || (x_valid && !faulted && x_mis_jump);
 
 	/* Store data alignment (selecting late W load data when x_st_late_w is set). */
