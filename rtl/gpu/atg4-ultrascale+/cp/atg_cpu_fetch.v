@@ -41,7 +41,7 @@ module atg_cpu_fetch #(
 	output wire [31:0] d_pc,
 	output wire        d_pc_out,
 	output wire        d_q_vld,
-	output wire [22:0] d_q_flags
+	output wire [23:0] d_q_flags
 );
 	reg        redir_v_r;
 	reg [31:0] redir_pc_r;
@@ -59,7 +59,7 @@ module atg_cpu_fetch #(
 	reg [31:0] q_pc0,   q_pc1,   q_pc2,   q_pc3;
 	reg        f2_pc_out, r_pc_out;
 	reg        q_pc0_out, q_pc1_out, q_pc2_out, q_pc3_out;
-	reg [22:0] q_flags0,  q_flags1,  q_flags2,  q_flags3;
+	reg [23:0] q_flags0,  q_flags1,  q_flags2,  q_flags3;
 
 	wire        f2_dec_rs1, f2_dec_rs2, f2_dec_rd;
 	wire [3:0]  f2_dec_alu_op;
@@ -85,7 +85,9 @@ module atg_cpu_fetch #(
 		(f2_op5 == 5'b01000) || (f2_op5 == 5'b00100) || (f2_op5 == 5'b01100);
 	wire        f2_fast_rs2 = (f2_op5 == 5'b11000) || (f2_op5 == 5'b01000) || (f2_op5 == 5'b01100);
 	wire        f2_fast_st  = (f2_op5 == 5'b01000);
-	wire [22:0] f2_dec_flags = {
+	wire        f2_fast_rs2_nost = (f2_op5 == 5'b11000) || (f2_op5 == 5'b01100);
+	wire [23:0] f2_dec_flags = {
+		f2_fast_rs2_nost,
 		f2_dec_rd, f2_dec_alu_op, f2_dec_alu_a_pc, f2_dec_alu_b_imm,
 		f2_dec_alu, f2_dec_ld, f2_dec_br, f2_dec_jal, f2_dec_jalr,
 		f2_dec_md, f2_dec_fnc, f2_dec_mr, f2_dec_wfi, f2_dec_csr, f2_dec_ill, f2_dec_div,
@@ -112,7 +114,7 @@ module atg_cpu_fetch #(
 	reg [31:0] q_head_inst;
 	reg [31:0] q_head_pc;
 	reg        q_head_pc_out;
-	reg [22:0] q_head_flags;
+	reg [23:0] q_head_flags;
 	always @(*) begin
 		case (rptr)
 		2'd0: begin q_head_inst = q_inst0; q_head_pc = q_pc0; q_head_pc_out = q_pc0_out; q_head_flags = q_flags0; end

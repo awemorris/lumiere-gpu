@@ -177,7 +177,7 @@ module atg_cpu_core #(
 
 	wire        d_pc_out_pre;
 	wire        d_q_vld;
-	wire [22:0] d_q_flags;
+	wire [23:0] d_q_flags;
 	atg_cpu_fetch u_fetch (
 		.clk(clk),
 		.rst_n(rst_n),
@@ -276,6 +276,7 @@ module atg_cpu_core #(
 	wire d_use_rs2_fast  = d_q_flags[2];
 	wire d_is_store_fast = d_q_flags[1];
 	wire d_is_drain_fast = d_q_flags[0];
+	wire d_use_rs2_nost_fast = d_q_flags[23];
 	wire d_mis_jal     = d_is_jal_e  && (d_pc[0] || (d_pc[1] ^ d_inst[21]));
 	wire d_br_mis      = d_pc[0] || (d_pc[1] ^ d_inst[8]);
 	wire d_mis_mret    = d_is_mret_e && (mepc[1:0] != 2'b00);
@@ -461,9 +462,14 @@ module atg_cpu_core #(
 
 	wire x_is_win_op   = x_valid && (x_is_load || x_is_store) && x_op1[31];
 	wire ld_any_1      = (match_x_1 && x_is_load) || (match_m1_1 && m1_is_load) || (match_m2_1 && m2_is_load);
-	wire ld_any_2      = (match_x_2 && x_is_load) || (match_m1_2 && m1_is_load) ||
-		(match_m2_2 && m2_is_load && (!d_is_store_fast || x_is_win_op));
-	wire d_ld_stall    = !d_pc_out && ((d_use_rs1_fast && ld_any_1) || (d_use_rs2_fast && ld_any_2));
+	wire ld_xm1_2      = (match_x_2 && x_is_load) || (match_m1_2 && m1_is_load);
+	wire ld_m2_2       = match_m2_2 && m2_is_load;
+	wire ld_m2_2_win   = ld_m2_2 && x_is_win_op;
+	wire d_ld_stall    = !d_pc_out && (
+		(d_use_rs1_fast && ld_any_1) ||
+		(d_use_rs2_fast && ld_xm1_2) ||
+		(d_use_rs2_nost_fast && ld_m2_2) ||
+		(d_is_store_fast && ld_m2_2_win));
 	wire d_st_late_w   = (d_is_store_fast && !d_pc_out) && match_m2_2 && m2_is_load;
 
 	wire run_b         = (HAS_RUN_REP != 0) ? run_rep[0] : run;
