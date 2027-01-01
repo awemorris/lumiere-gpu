@@ -58,7 +58,7 @@ module atg_cpu_fetch_tb;
 		.fetch_en(fetch_en),
 		.redir_valid(redir_valid), .redir_pc(redir_pc),
 		.i_en(i_en), .i_addr(i_addr), .i_rdata(i_rdata),
-		.d_valid(d_valid), .d_ready(d_ready), .d_inst(d_inst), .d_pc(d_pc), .d_pc_out(), .d_q_vld(), .d_q_flags()
+		.d_valid(d_valid), .d_ready(d_ready), .d_inst(d_inst), .d_pc(d_pc), .d_pc4(), .d_pc_out(), .d_q_vld(), .d_q_flags()
 	);
 
 	reg [31:0] ref_imem [0:IMEM_WORDS-1];

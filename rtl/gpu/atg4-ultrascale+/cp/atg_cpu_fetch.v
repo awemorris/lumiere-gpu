@@ -39,6 +39,7 @@ module atg_cpu_fetch #(
 	input  wire        d_ready,
 	output wire [31:0] d_inst,
 	output wire [31:0] d_pc,
+	output wire [31:0] d_pc4,
 	output wire        d_pc_out,
 	output wire        d_q_vld,
 	output wire [23:0] d_q_flags
@@ -57,6 +58,8 @@ module atg_cpu_fetch #(
 	reg [31:0] r_pc;
 	reg [31:0] q_inst0, q_inst1, q_inst2, q_inst3;
 	reg [31:0] q_pc0,   q_pc1,   q_pc2,   q_pc3;
+	reg [29:0] f2_pc4_hi, r_pc4_hi;
+	reg [29:0] q_pc4_0, q_pc4_1, q_pc4_2, q_pc4_3;
 	reg        f2_pc_out, r_pc_out;
 	reg        q_pc0_out, q_pc1_out, q_pc2_out, q_pc3_out;
 	reg [23:0] q_flags0,  q_flags1,  q_flags2,  q_flags3;
@@ -113,20 +116,22 @@ module atg_cpu_fetch #(
 	/* Decode output: queue head when non-empty, else BRAM output register. */
 	reg [31:0] q_head_inst;
 	reg [31:0] q_head_pc;
+	reg [29:0] q_head_pc4;
 	reg        q_head_pc_out;
 	reg [23:0] q_head_flags;
 	always @(*) begin
 		case (rptr)
-		2'd0: begin q_head_inst = q_inst0; q_head_pc = q_pc0; q_head_pc_out = q_pc0_out; q_head_flags = q_flags0; end
-		2'd1: begin q_head_inst = q_inst1; q_head_pc = q_pc1; q_head_pc_out = q_pc1_out; q_head_flags = q_flags1; end
-		2'd2: begin q_head_inst = q_inst2; q_head_pc = q_pc2; q_head_pc_out = q_pc2_out; q_head_flags = q_flags2; end
-		default: begin q_head_inst = q_inst3; q_head_pc = q_pc3; q_head_pc_out = q_pc3_out; q_head_flags = q_flags3; end
+		2'd0: begin q_head_inst = q_inst0; q_head_pc = q_pc0; q_head_pc4 = q_pc4_0; q_head_pc_out = q_pc0_out; q_head_flags = q_flags0; end
+		2'd1: begin q_head_inst = q_inst1; q_head_pc = q_pc1; q_head_pc4 = q_pc4_1; q_head_pc_out = q_pc1_out; q_head_flags = q_flags1; end
+		2'd2: begin q_head_inst = q_inst2; q_head_pc = q_pc2; q_head_pc4 = q_pc4_2; q_head_pc_out = q_pc2_out; q_head_flags = q_flags2; end
+		default: begin q_head_inst = q_inst3; q_head_pc = q_pc3; q_head_pc4 = q_pc4_3; q_head_pc_out = q_pc3_out; q_head_flags = q_flags3; end
 		endcase
 	end
 
 	assign d_valid   = (q_vld || r_v) && !redir_v_r;
 	assign d_inst    = q_vld ? q_head_inst : i_rdata;
 	assign d_pc      = q_vld ? q_head_pc   : r_pc;
+	assign d_pc4     = q_vld ? {q_head_pc4, q_head_pc[1:0]} : {r_pc4_hi, r_pc[1:0]};
 	assign d_pc_out  = q_vld ? q_head_pc_out : r_pc_out;
 	assign d_q_vld   = q_vld;
 	assign d_q_flags = q_vld ? q_head_flags : f2_dec_flags;
@@ -209,33 +214,39 @@ module atg_cpu_fetch #(
 	always @(posedge clk) begin
 		if (i_en_w) begin
 			f2_pc     <= pc_f;
+			f2_pc4_hi <= pc_f_4_hi;
 			f2_pc_out <= (pc_f[31:17] != 15'd0);
 		end
 		if (f2_v) begin
 			r_pc     <= f2_pc;
+			r_pc4_hi <= f2_pc4_hi;
 			r_pc_out <= f2_pc_out;
 		end
 		if (wr_q0) begin
 			q_inst0   <= i_rdata;
 			q_pc0     <= r_pc;
+			q_pc4_0   <= r_pc4_hi;
 			q_pc0_out <= r_pc_out;
 			q_flags0  <= f2_dec_flags;
 		end
 		if (wr_q1) begin
 			q_inst1   <= i_rdata;
 			q_pc1     <= r_pc;
+			q_pc4_1   <= r_pc4_hi;
 			q_pc1_out <= r_pc_out;
 			q_flags1  <= f2_dec_flags;
 		end
 		if (wr_q2) begin
 			q_inst2   <= i_rdata;
 			q_pc2     <= r_pc;
+			q_pc4_2   <= r_pc4_hi;
 			q_pc2_out <= r_pc_out;
 			q_flags2  <= f2_dec_flags;
 		end
 		if (wr_q3) begin
 			q_inst3   <= i_rdata;
 			q_pc3     <= r_pc;
+			q_pc4_3   <= r_pc4_hi;
 			q_pc3_out <= r_pc_out;
 			q_flags3  <= f2_dec_flags;
 		end

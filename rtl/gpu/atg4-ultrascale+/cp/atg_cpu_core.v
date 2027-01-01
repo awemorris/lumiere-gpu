@@ -176,6 +176,7 @@ module atg_cpu_core #(
 	wire [31:0] redir_pc;
 
 	wire        d_pc_out_pre;
+	wire [31:0] d_pc4;
 	wire        d_q_vld;
 	wire [23:0] d_q_flags;
 	atg_cpu_fetch u_fetch (
@@ -191,6 +192,7 @@ module atg_cpu_core #(
 		.d_ready(d_ready),
 		.d_inst(d_inst),
 		.d_pc(d_pc),
+		.d_pc4(d_pc4),
 		.d_pc_out(d_pc_out_pre),
 		.d_q_vld(d_q_vld),
 		.d_q_flags(d_q_flags)
@@ -231,13 +233,6 @@ module atg_cpu_core #(
 		d_use_rs1, d_use_rs2, d_is_store
 	} = d_q_flags[22:1];
 
-	wire [29:0] d_pc4_hi;
-	wire        d_pc4_co;
-	am_add #(.W(30)) u_d_pc4 (
-		.a(d_pc[31:2]), .b(30'd0), .ci(1'b1), .s(d_pc4_hi), .co(d_pc4_co)
-	);
-	wire [31:0] d_pc4 = {d_pc4_hi, d_pc[1:0]};
-
 	wire [31:0] d_pc_imm;
 	wire        d_pci_co;
 	am_add #(.W(32)) u_d_pc_imm (
@@ -270,6 +265,9 @@ module atg_cpu_core #(
 	wire d_is_muldiv_e = d_is_muldiv && !d_pc_out;
 	wire d_is_fence_e  = d_is_fence  && !d_pc_out;
 	wire d_is_mret_e   = d_is_mret   && !d_pc_out;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* max_fanout = 8 *)
+`endif
 	wire d_is_wfi_e    = d_is_wfi    && !d_pc_out;
 	wire d_illegal_e   = d_illegal   && !d_pc_out;
 	wire d_use_rs1_fast  = d_q_flags[3];
@@ -491,9 +489,9 @@ module atg_cpu_core #(
 	wire d_issue       = d_can_act && !d_need_drain && !d_md_stall && !d_ld_stall;
 	wire d_jal_redir   = d_can_act && !d_irq_want && !d_md_stall && d_is_jal_e && !d_mis_jal;
 
-	assign d_ready     = d_can_act_raw && (
-		(!d_need_drain && !d_md_stall && !d_ld_stall) ||
-		(!d_irq_want && (d_is_fence_e || (d_is_mret_e && d_mis_mret) || (d_is_wfi_e && irq_r)) && drained));
+	wire d_drain_ok    = !((d_is_mret_e && !d_mis_mret) || (d_is_wfi_e && !irq_r));
+	assign d_ready     = d_can_act_raw && !d_irq_want && (
+		drained ? d_drain_ok : (!d_is_drain_op && !d_md_stall && !d_ld_stall));
 	assign redir_valid = x_take_redir || d_take_irq || d_do_mret || d_jal_redir;
 	assign redir_pc    =
 		x_take_redir ? x_jump_tgt :
@@ -784,7 +782,7 @@ module atg_cpu_core #(
 
 	wire unused_ok = &{1'b0, run, run_rep, d_is_alu, d_is_csr, d_is_div,
 		d_do_fence, d_do_wfi_nop,
-		d_pc4_co, d_pci_co, d_jalt_co, x_ea_co};
+		d_pci_co, d_jalt_co, x_ea_co};
 endmodule
 
 `default_nettype wire
