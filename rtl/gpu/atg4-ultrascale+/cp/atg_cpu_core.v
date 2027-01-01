@@ -265,6 +265,9 @@ module atg_cpu_core #(
 	wire d_is_muldiv_e = d_is_muldiv && !d_pc_out;
 	wire d_is_fence_e  = d_is_fence  && !d_pc_out;
 	wire d_is_mret_e   = d_is_mret   && !d_pc_out;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* max_fanout = 8 *)
+`endif
 	wire d_is_wfi_e    = d_is_wfi    && !d_pc_out;
 	wire d_illegal_e   = d_illegal   && !d_pc_out;
 	wire d_use_rs1_fast  = d_q_flags[3];
@@ -428,14 +431,38 @@ module atg_cpu_core #(
 	wire [31:0] rf_rs1 = (d_rs1 == 5'd0) ? 32'd0 : rf[d_rs1];
 	wire [31:0] rf_rs2 = (d_rs2 == 5'd0) ? 32'd0 : rf[d_rs2];
 
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* max_fanout = 8 *)
+`endif
 	wire hit_x_1  = x_valid  && x_use_rd  && (d_rs1 == x_rd);
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* max_fanout = 8 *)
+`endif
 	wire hit_m1_1 = m1_valid && m1_use_rd && (d_rs1 == m1_rd);
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* max_fanout = 8 *)
+`endif
 	wire hit_m2_1 = m2_valid && m2_use_rd && (d_rs1 == m2_rd);
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* max_fanout = 8 *)
+`endif
 	wire hit_w_1  = w_use_rd_eff && (d_rs1 == w_rd_eff);
 
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* max_fanout = 8 *)
+`endif
 	wire hit_x_2  = x_valid  && x_use_rd  && (d_rs2 == x_rd);
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* max_fanout = 8 *)
+`endif
 	wire hit_m1_2 = m1_valid && m1_use_rd && (d_rs2 == m1_rd);
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* max_fanout = 8 *)
+`endif
 	wire hit_m2_2 = m2_valid && m2_use_rd && (d_rs2 == m2_rd);
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* max_fanout = 8 *)
+`endif
 	wire hit_w_2  = w_use_rd_eff && (d_rs2 == w_rd_eff);
 
 	wire match_x_1  = hit_x_1;
