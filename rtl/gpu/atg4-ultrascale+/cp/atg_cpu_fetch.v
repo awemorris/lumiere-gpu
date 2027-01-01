@@ -99,7 +99,8 @@ module atg_cpu_fetch #(
 	wire        f2_mr_3  = (i_rdata[23:18] == 6'b001000);
 	wire        f2_mr_4  = (i_rdata[29:24] == 6'b110000);
 	wire        f2_fast_mr  = f2_wfi_0 && f2_wfi_1 && f2_wfi_2 && f2_mr_3 && f2_mr_4 && f2_wfi_5;
-	wire        f2_jal_any  = (i_rdata[6:0] == 7'b1101111) || ((i_rdata[6:0] == 7'b1100111) && (i_rdata[14:12] == 3'd0));
+	wire        f2_jal_opc  = (i_rdata[6:4] == 3'b110) && (i_rdata[2:0] == 3'b111);
+	wire        f2_jal_any  = f2_jal_opc && (i_rdata[3] || (i_rdata[14:12] == 3'd0));
 	wire [24:0] f2_dec_flags = {
 		f2_jal_any, f2_fast_rs2_nost,
 		f2_dec_rd, f2_dec_alu_op, f2_dec_alu_a_pc, f2_dec_alu_b_imm,

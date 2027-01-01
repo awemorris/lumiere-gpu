@@ -272,9 +272,6 @@ module atg_cpu_core #(
 	wire d_is_store_fast = d_q_flags[1];
 	wire d_is_drain_fast = d_q_flags[0];
 	wire d_use_rs2_nost_fast = d_q_flags[23];
-`ifdef SYNTH_KINTEX_ULTRASCALE
-	(* max_fanout = 8 *)
-`endif
 	wire d_jal_any_fast      = d_q_flags[24];
 	wire d_mis_jal     = d_is_jal_e  && (d_pc[0] || (d_pc[1] ^ d_inst[21]));
 	wire d_br_mis      = d_pc[0] || (d_pc[1] ^ d_inst[8]);
