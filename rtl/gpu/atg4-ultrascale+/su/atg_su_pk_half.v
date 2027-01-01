@@ -18,7 +18,8 @@
 module atg_su_pk_half #(
 	parameter ARITH = 1,	/* the packed arithmetic (atg_su_pk's PACKED) */
 	parameter FP = 1,	/* with ARITH: the float operations here (not PK_SHARED) */
-	parameter LAT = 0	/* 0 = combinational, 6 = 6-stage pipeline */
+	parameter LAT = 0,	/* 0 = combinational, 6 = 6-stage pipeline */
+	parameter UNPACK_HI = 0	/* 0 = un[15:0], 1 = un[31:16] when UNPACKH deferred under SYNTH_KINTEX_ULTRASCALE */
 ) (
 	input wire clk,
 	input wire rst_n,
@@ -791,7 +792,24 @@ module atg_su_pk_half #(
 		end
 		always @(posedge clk) begin
 			s2_ovr_en    <= s1_ovr_en;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+			begin : b_un_s1
+				reg        s1_un_e1f, s1_un_ez, s1_un_mnz;
+				reg [7:0]  s1_un_en;
+				reg [31:0] s1_un;
+				s1_un_e1f = (s1_ovr_val[14:10] == 5'h1F);
+				s1_un_ez  = (s1_ovr_val[14:10] == 5'd0);
+				s1_un_mnz = (s1_ovr_val[9:0]   != 10'd0);
+				s1_un_en  = {s1_ovr_val[14], {3{~s1_ovr_val[14]}}, s1_ovr_val[13:10]};
+				s1_un     = s1_un_e1f ? (s1_un_mnz ? 32'h7FC00000 : {s1_ovr_val[15], 8'hFF, 23'd0}) :
+				            s1_un_ez  ? {s1_ovr_val[15], 31'd0} :
+				                        {s1_ovr_val[15], s1_un_en, s1_ovr_val[9:0], 13'd0};
+				s2_ovr_val <= (s1_o == ATG_PK_UNPACKH[3:0]) ?
+				              (UNPACK_HI ? s1_un[31:16] : s1_un[15:0]) : s1_ovr_val;
+			end
+`else
 			s2_ovr_val   <= s1_ovr_val;
+`endif
 			s2_o         <= s1_o;
 			s2_o_mm      <= s1_o;
 			s2_o_cmp     <= s1_o;

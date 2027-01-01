@@ -261,11 +261,24 @@ module atg_su_tex #(
 	wire [15:0] nu_cur_slot = nu_q_slot[nu_fl];
 	wire [15:0] nu_cur_samp = nu_q_samp[nu_fl];
 	wire [3:0] nu_sub_mask;
-	genvar gnl;
+	genvar gnl, gnj;
 	generate
 		for (gnl = 0; gnl < 4; gnl = gnl + 1) begin : g_nu_sm
+`ifdef SYNTH_KINTEX_ULTRASCALE
+			wire [3:0] nu_eq_vec;
+			for (gnj = 0; gnj < 4; gnj = gnj + 1) begin : g_nu_eq
+				if (gnj == gnl) begin : g_self
+					assign nu_eq_vec[gnj] = 1'b1;
+				end else begin : g_pair
+					assign nu_eq_vec[gnj] = (nu_q_slot[gnl] == nu_q_slot[gnj]) &&
+						(nu_nosamp || (nu_q_samp[gnl] == nu_q_samp[gnj]));
+				end
+			end
+			assign nu_sub_mask[gnl] = nu_rem[gnl] && nu_eq_vec[nu_fl];
+`else
 			assign nu_sub_mask[gnl] = nu_rem[gnl] && (nu_q_slot[gnl] == nu_cur_slot) &&
 				(nu_nosamp || (nu_q_samp[gnl] == nu_cur_samp));
+`endif
 		end
 	endgenerate
 	wire nu_active   = (ENABLE_NON_UNIFORM_TEX_IDX != 0) && nu_mode;

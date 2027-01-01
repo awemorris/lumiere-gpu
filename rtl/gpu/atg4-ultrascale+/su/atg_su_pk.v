@@ -293,11 +293,11 @@ module atg_su_pk #(
 `elsif SYNTH_KINTEX_ULTRASCALE
 		wire is_unpack_lo = (op_lo_l == ATG_PK_UNPACKH[3:0]);
 		wire is_swaph_lo  = (op_lo_l == ATG_PK_SWAPH[3:0]);
-		wire [15:0] ovr_val_lo = is_unpack_lo ? un[15:0]  : is_swaph_lo ? la[31:16] : (PACKED != 0 ? la[15:0]  : 16'd0);
+		wire [15:0] ovr_val_lo = is_unpack_lo ? ((SHORT_LAT == 6 && PACKED != 0) ? un_h : un[15:0]) : is_swaph_lo ? la[31:16] : (PACKED != 0 ? la[15:0] : 16'd0);
 
 		wire is_unpack_hi = (op_hi_l == ATG_PK_UNPACKH[3:0]);
 		wire is_swaph_hi  = (op_hi_l == ATG_PK_SWAPH[3:0]);
-		wire [15:0] ovr_val_hi = is_unpack_hi ? un[31:16] : is_swaph_hi ? la[15:0]  : (PACKED != 0 ? la[31:16] : 16'd0);
+		wire [15:0] ovr_val_hi = is_unpack_hi ? ((SHORT_LAT == 6 && PACKED != 0) ? un_h : un[31:16]) : is_swaph_hi ? la[15:0] : (PACKED != 0 ? la[31:16] : 16'd0);
 `else
 		wire is_unpack_lo_b0 = (op_lo_l == ATG_PK_UNPACKH[3:0]);
 		wire is_unpack_lo_b1 = (op_lo_l == ATG_PK_UNPACKH[3:0]);
@@ -319,13 +319,13 @@ module atg_su_pk #(
 `endif
 
 		wire [15:0] lo, hi;
-		atg_su_pk_half #(.ARITH(PACKED), .FP(!SH), .LAT(SHORT_LAT)) u_lo (
+		atg_su_pk_half #(.ARITH(PACKED), .FP(!SH), .LAT(SHORT_LAT), .UNPACK_HI(0)) u_lo (
 			.clk(clk), .rst_n(rst_n),
 			.valid_in(mine_lo_l), .ovr_en(ovr_lo_l), .ovr_val(ovr_val_lo),
 			.o(op_lo_l), .ha(la[15:0]), .hb(lb[15:0]), .hc(lc[15:0]), .r(3'd0), .sat(sat_lo_l), .xw(la),
 			.y(lo)
 		);
-		atg_su_pk_half #(.ARITH(PACKED), .FP(!SH), .LAT(SHORT_LAT)) u_hi (
+		atg_su_pk_half #(.ARITH(PACKED), .FP(!SH), .LAT(SHORT_LAT), .UNPACK_HI(1)) u_hi (
 			.clk(clk), .rst_n(rst_n),
 			.valid_in(mine_hi_l), .ovr_en(ovr_hi_l), .ovr_val(ovr_val_hi),
 			.o(op_hi_l), .ha(la[31:16]), .hb(lb[31:16]), .hc(lc[31:16]), .r(3'd0), .sat(sat_hi_l), .xw(lb0),
