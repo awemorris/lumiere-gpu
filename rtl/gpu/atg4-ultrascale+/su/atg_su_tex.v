@@ -328,7 +328,7 @@ module atg_su_tex #(
 			assign q_lane_0[gqw_l] = q[gqw_l];
 			assign q_lane_1[gqw_l] = q[gqw_l];
 		end
-		assign ti_l = take_idle;
+		LUT1 #(.INIT(2'b10)) u_buf_til (.I0(take_idle), .O(ti_l));
 		assign td_l = take_dref;
 		assign th_l = three;
 		assign cf_l = cform;
@@ -461,17 +461,19 @@ module atg_su_tex #(
 	
 `endif
 `ifdef SYNTH_KINTEX_ULTRASCALE
+	wire take_idle_a_raw = !rst_p && take_idle;
+	(* max_fanout = 16 *) wire take_idle_a;
+	LUT1 #(.INIT(2'b10)) u_buf_tia (.I0(take_idle_a_raw), .O(take_idle_a));
 	(* max_fanout = 16 *)
-`endif
-	wire take_idle_a = !rst_p && take_idle;
-`ifdef SYNTH_KINTEX_ULTRASCALE
-	(* max_fanout = 16 *)
-`endif
 	wire take_idle_b = !rst_p && take_idle;
-`ifdef SYNTH_KINTEX_ULTRASCALE
-	(* max_fanout = 16 *)
-`endif
+	wire take_idle_c_raw = !rst_p && take_idle;
+	(* max_fanout = 16 *) wire take_idle_c;
+	LUT1 #(.INIT(2'b10)) u_buf_tic (.I0(take_idle_c_raw), .O(take_idle_c));
+`else
+	wire take_idle_a = !rst_p && take_idle;
+	wire take_idle_b = !rst_p && take_idle;
 	wire take_idle_c = !rst_p && take_idle;
+`endif
 
 `ifdef SYNTH_KINTEX7
 	wire take_idle_b0 = take_idle;

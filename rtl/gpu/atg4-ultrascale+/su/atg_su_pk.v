@@ -415,7 +415,13 @@ module atg_su_pk #(
 			wire signed [16:0] db16_0 = {dot_b_sg ? lb0[15] : 1'b0, lb0[15:0]};
 			wire signed [16:0] db16_1 = {dot_b_sg ? lb0[31] : 1'b0, lb0[31:16]};
 			/* Stage 0 -> 1a: register operands (DSP AREG/BREG) */
+`ifdef SYNTH_KINTEX_ULTRASCALE
+			(* equivalent_register_removal = "no" *)
+`endif
 			reg signed [8:0]  s0_da8_0, s0_da8_1, s0_da8_2, s0_da8_3;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+			(* equivalent_register_removal = "no" *)
+`endif
 			reg signed [8:0]  s0_db8_0, s0_db8_1, s0_db8_2, s0_db8_3;
 			reg signed [16:0] s0_da16_0, s0_da16_1, s0_db16_0, s0_db16_1;
 			reg [31:0] s0_lc;
