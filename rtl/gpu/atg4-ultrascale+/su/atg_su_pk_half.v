@@ -529,8 +529,8 @@ module atg_su_pk_half #(
 			s1_mul_a   <= s0_is_int_a ? ha : {5'd0, s0_ma};
 			s1_mul_b   <= s0_is_int_b ? hb : {5'd0, s0_mb};
 `elsif SYNTH_KINTEX_ULTRASCALE
-			s1_mul_a   <= s0_is_int_a ? ha : {5'd0, s0_ma};
-			s1_mul_b   <= s0_is_int_b ? hb : {5'd0, s0_mb};
+			s1_mul_a   <= 16'd0;
+			s1_mul_b   <= 16'd0;
 `else
 `ifdef SYNTH_ASIC
 			s1_mul_a  <= 16'd0;
@@ -637,10 +637,18 @@ module atg_su_pk_half #(
 		wire unused_prod_hi = &{1'b0, p_h0_co_u, p_h1_co_u, s1_mul_a, s1_mul_b};
 `else
 `ifdef SYNTH_KINTEX_ULTRASCALE
+		wire s1_is_int_a_u = (s1_o == ATG_PK_IADD2[3:0] || s1_o == ATG_PK_ISUB2[3:0] || s1_o == ATG_PK_IMUL2[3:0]);
+		wire s1_is_int_b_u = (s1_o == ATG_PK_IADD2[3:0] || s1_o == ATG_PK_ISUB2[3:0] || s1_o == ATG_PK_IMUL2[3:0]);
+		wire s1_use_hb_u   = (s1_o == ATG_PK_FMUL2[3:0] || s1_o == ATG_PK_FFMA2[3:0]);
+		wire [10:0] s1_ma_u = {!s1_za, s1_za ? 10'd0 : s1_ha[9:0]};
+		wire [10:0] s1_mb_u = {!s1_zb, (s1_use_hb_u && !s1_zb) ? s1_hb[9:0] : 10'd0};
+		wire [15:0] s1_mul_a_u = s1_is_int_a_u ? s1_ha : {5'd0, s1_ma_u};
+		wire [15:0] s1_mul_b_u = s1_is_int_b_u ? s1_hb : {5'd0, s1_mb_u};
 		am_mul_us #(.AW(16), .BW(16), .LAT(3)) u_mul (
-			.clk(clk), .en(1'b1), .a(s1_mul_a), .b(s1_mul_b), .p(prod_mul)
+			.clk(clk), .en(1'b1), .a(s1_mul_a_u), .b(s1_mul_b_u), .p(prod_mul)
 		);
 		wire [31:0] s4_prod = prod_mul;
+		wire unused_s1_mul_ku = &{1'b0, s1_mul_a, s1_mul_b};
 `else
 		am_mul_us #(.AW(16), .BW(16), .LAT(2)) u_mul (
 			.clk(clk), .en(1'b1), .a(s1_mul_a), .b(s1_mul_b), .p(prod_mul)

@@ -539,8 +539,14 @@ module atg_tu_fma #(
 		t6 <= t5;
 	end
 
-	/* ---- B: P + C, or |P - C| (16x 3b Kogge-Stone [47:0] + split [76:48], <= 12 cmos3, FO <= 12) ---- */
+	/* ---- B: P + C, or |P - C| ---- */
 	wire [76:0] s1, s2;
+	wire co1, co1_b, u_cp_nc;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	am_add #(.W(77)) u_pc_ku (.a({27'd0, pw6}), .b(cw6_pc), .ci(sub6[0]), .s(s1), .co(co1));
+	am_sub #(.W(77)) u_cp_ku (.a(cw6), .b({27'd0, pw6}), .bi(1'b0), .d(s2), .bo(u_cp_nc));
+	assign co1_b = co1;
+`else
 	wire [2:0] s1_b0 [0:15], s1_b1 [0:15], s2_b0 [0:15], s2_b1 [0:15];
 	wire [15:0] c1_g0, c1_p0, b2_g0, b2_p0;
 	wire [15:0] u_pc_nc0, u_pc_nc1, u_cp_nc0, u_cp_nc1;
@@ -692,9 +698,10 @@ module atg_tu_fma #(
 	assign s2[76:66] = b66 ? s2_top1_m1 : cw6[76:66];
 
 	wire co1_top_and = &cw6_pc[76:66];
-	wire co1   = c66 && co1_top_and;
-	wire co1_b = c66 && co1_top_and;
-	wire u_cp_nc = b66 && (cw6[76:66] == 11'd0);
+	assign co1   = c66 && co1_top_and;
+	assign co1_b = c66 && co1_top_and;
+	assign u_cp_nc = b66 && (cw6[76:66] == 11'd0);
+`endif
 
 	wire neg_b_a = sub6[1] && !co1;
 	wire neg_b_b = sub6[2] && !co1_b;
@@ -1088,8 +1095,12 @@ module atg_tu_fma #(
 		u_k50_lo_nc, u_u_lo_nc, u_k50_hi_nc, u_u_hi_nc, u_k50_b_nc, k_m50_b[10:0], big5_s[5:4],
 		u_ec2_nc, u_er_nc, u_rnd_nc, u_er1_nc, mp_lo_w_b_nc, mp_lo_w_c_nc, mp_lo_w_d_nc, mp_hi0_nc, mp_hi1_nc,
 		u_a1_0[10:7], er1_d1[11:8], lz8_st[1][6], lz8_st[2][6], lz8_st[3][6],
-		amt5_st[1][6:5], amt5_st[2][4:0], s1_b1[0], s2_b1[0], u_pc_nc0, u_pc_nc1, u_cp_nc0, u_cp_nc1,
-		u_pc_t0_nc, u_pc_t1_nc, u_cp_t0_nc, u_cp_t1_nc, u_cp_nc, rm, noc};
+		amt5_st[1][6:5], amt5_st[2][4:0],
+`ifndef SYNTH_KINTEX_ULTRASCALE
+		s1_b1[0], s2_b1[0], u_pc_nc0, u_pc_nc1, u_cp_nc0, u_cp_nc1,
+		u_pc_t0_nc, u_pc_t1_nc, u_cp_t0_nc, u_cp_t1_nc,
+`endif
+		u_cp_nc, rm, noc};
 endmodule
 
 /* verilator lint_on GENUNNAMED */
