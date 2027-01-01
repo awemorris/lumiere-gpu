@@ -314,7 +314,7 @@ module atg_tu_astc #(
 			end
 		end
 
-		wire unused_astc_ok = &{1'b0, s1_bh, s1_dual, s1_tidx_full[7:6], s2_pr[14], s2_pr[5:0],
+		wire unused_astc_ok = &{1'b0, s1_bw, s1_bh, s1_sx, s1_sy, s1_wbits, s1_dual, s0_tidx_full[7:6], s2_pr[14], s2_pr[5:0],
 			s2_pg[14], s2_pg[5:0], s2_pb[14], s2_pb[5:0], s2_pa[14], s2_pa[5:0]};
 	end else begin : g_no_astc
 		always @(*) begin
