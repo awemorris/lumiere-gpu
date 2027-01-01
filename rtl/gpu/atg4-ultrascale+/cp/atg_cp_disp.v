@@ -932,6 +932,7 @@ module atg_cp_disp #(
 `ifndef SYNTH_KINTEX_ULTRASCALE
 			assign ev_seq_next_p[gpk*64 +: 64]            = ev_seq_next[gpk];
 `endif
+			assign ev_seq_lo_all1[gpk]                    = &last_event_seq[gpk][31:0];
 			assign last_event_seq_p[gpk*64 +: 64]         = last_event_seq[gpk];
 			assign ev_vs_fc_p[gpk*32 +: 32]               = ev_vs_fc[gpk];
 			assign ev_vs_ts_lo_p[gpk*32 +: 32]            = ev_vs_ts_lo[gpk];
@@ -968,6 +969,7 @@ module atg_cp_disp #(
 	reg [ADDR_W-1:0] cur_ev_ring_pa;
 	reg [15:0] cur_ev_cap_mask, cur_ev_wptr;
 `ifdef SYNTH_KINTEX_ULTRASCALE
+	wire [NUM_DC-1:0] ev_seq_lo_all1;
 	wire [63:0] cur_ev_seq_next;
 	reg  [63:0] cur_last_event_seq;
 `else
@@ -1229,7 +1231,7 @@ module atg_cp_disp #(
 	wire        ev_seq_co_lo, ev_seq_co_hi_unused;
 `ifdef SYNTH_KINTEX_ULTRASCALE
 	/* Invariant: ev_seq_next[d] == last_event_seq[d] + 1. */
-	wire ev_seq_co_lo_fast = &cur_last_event_seq[31:0];
+	wire ev_seq_co_lo_fast = ev_seq_lo_all1[cur_disp_id];
 	am_add #(.W(32)) u_ev_seq_l (.a(cur_last_event_seq[31:0]),  .b(32'd0), .ci(1'b1),              .s(ev_seq_inc_lo), .co(ev_seq_co_lo));
 	am_add #(.W(32)) u_ev_seq_h (.a(cur_last_event_seq[63:32]), .b(32'd0), .ci(ev_seq_co_lo_fast), .s(ev_seq_inc_hi), .co(ev_seq_co_hi_unused));
 	assign cur_ev_seq_next = {ev_seq_inc_hi, ev_seq_inc_lo};

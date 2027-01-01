@@ -952,7 +952,8 @@ module atg_cp_ctl #(
 		f_s0_v_c   ? (|f_s0_info_c[15:8]) :
 		f_s1_v_c   ? (|f_s1_info_c[15:8]) : (f_s2_v_c && (|f_s2_info_c[15:8]));
 	wire [15:0] f_win_sess_id_c = bus_fault ? f_mc_sess_id_c :
-		(f_win_tag_nz_c ? ((|active_sess_id) ? active_sess_id : {8'd0, f_win_info_c[15:8]}) : 16'd0);
+		(|active_sess_id) ? (f_win_tag_nz_c ? active_sess_id : 16'd0) :
+		{8'd0, f_win_info_c[15:8]};
 
 	always @(posedge clk or posedge rst_ctl_int) begin
 		if (rst_ctl_int) begin
