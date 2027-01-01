@@ -950,7 +950,13 @@ module atg_cp_ctl #(
 `ifdef SYNTH_KINTEX_ULTRASCALE
 	wire f_s0_tag_nz_c = (sf_lo[2] && (|src_tag[2*8 +: 8])) || (!sf_lo[2] && sf_lo[1] && (|src_tag[1*8 +: 8])) || (!sf_lo[2] && !sf_lo[1] && sf_lo[0] && (|src_tag[0*8 +: 8]));
 	wire f_s1_tag_nz_c = (sf_lo[5] && (|src_tag[5*8 +: 8])) || (!sf_lo[5] && sf_lo[4] && (|src_tag[4*8 +: 8])) || (!sf_lo[5] && !sf_lo[4] && sf_lo[3] && (|src_tag[3*8 +: 8]));
-	wire f_s2_tag_nz_c = (sf_lo[8] && (|src_tag[8*8 +: 8])) || (!sf_lo[8] && sf_lo[7] && (|src_tag[7*8 +: 8])) || (!sf_lo[8] && !sf_lo[7] && sf_lo[6] && (|src_tag[6*8 +: 8]));
+	reg f_s2_tag_nz_c;
+	always @(*) begin
+		f_s2_tag_nz_c = 1'b0;
+		for (k = 6; k < NSRC; k = k + 1)
+			if (sf_lo[k])
+				f_s2_tag_nz_c = |src_tag[k*8 +: 8];
+	end
 	(* max_fanout = 8 *)
 `endif
 	wire        f_win_tag_nz_c =

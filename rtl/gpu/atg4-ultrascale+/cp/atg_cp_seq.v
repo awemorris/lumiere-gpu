@@ -2382,7 +2382,8 @@ module atg_cp_seq #(
 	assign fault_rep = f_pulse_rep;
 	assign fault_kind = f_kind;
 	assign fault_addr = f_faddr;
-	assign fault_tag = ((f_kind == GHCI_FAULT_KIND_BAD_REG) && is_ghci_hdr_r && !use_fw) ? 8'd0 : tag;
+	wire f_tag_bad_reg = (f_kind == GHCI_FAULT_KIND_BAD_REG) && is_ghci_hdr_r;
+	assign fault_tag = (f_tag_bad_reg && !use_fw) ? 8'd0 : tag;
 `ifdef SYNTH_KINTEX7
 	assign busy = !(st_is_idle_r || (st_c == Q_DEAD));
 	assign cmd_active = !(st_is_idle_r || (st_c == Q_DEAD) || (st_is_pay_r && use_fw && !fw_valid));

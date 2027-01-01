@@ -232,9 +232,25 @@ module atg_mc_tlb #(
 	wire [LA_W-1:0] a_hit_line = (LA_W > LAW) ? {{PAD_W{1'b0}}, a_hit_head[20 + RW +: LAW]} : a_hit_head[20 + RW +: LA_W];
 	wire [LA_W-1:0] mq_out_line = (LA_W > LAW) ? {{PAD_W{1'b0}}, mq_out_head[20 + RW +: LAW]} : mq_out_head[20 + RW +: LA_W];
 	wire a_hit_ap, mq_out_ap;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	wire [WAYS-1:0] l1_way_ap_ok;
+	genvar gw_ap;
+	generate
+		for (gw_ap = 0; gw_ap < WAYS; gw_ap = gw_ap + 1) begin : g_l1_ap
+			wire [LAW-1:0] w_hit_line_lo = {tlb_ppn[a_set][gw_ap], a_line_lo[PG_OFF_BITS-1:0]};
+			wire [LA_W-1:0] w_hit_line = (LA_W > LAW) ? {{PAD_W{1'b0}}, w_hit_line_lo} : w_hit_line_lo[LA_W-1:0];
+			atg_mc_aper #(.ADDR_W(ADDR_W), .LINE_SHIFT(LINE_SHIFT)) u_aper_hit_w (
+				.line(w_hit_line), .base(aperture_base), .limit(aperture_limit), .ok(l1_way_ap_ok[gw_ap])
+			);
+		end
+	endgenerate
+	assign a_hit_ap = |(l1_way_hit & l1_way_ap_ok);
+	wire unused_a_hit_line = &{1'b0, a_hit_line};
+`else
 	atg_mc_aper #(.ADDR_W(ADDR_W), .LINE_SHIFT(LINE_SHIFT)) u_aper_hit (
 		.line(a_hit_line), .base(aperture_base), .limit(aperture_limit), .ok(a_hit_ap)
 	);
+`endif
 `ifdef SYNTH_KINTEX_ULTRASCALE
 	wire [MQ_DEPTH-1:0] mq_ap_ok_v;
 	genvar gmq;
