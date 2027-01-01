@@ -112,10 +112,6 @@ module atg_tu_ycbcr (
 	wire [12:0] cb_q0 = fp32_to_q12(s0_rgba[95:64]);
 	wire        do_conv0 = s0_en && (s0_model >= 3'd2) && (s0_model <= 3'd4);
 
-	wire signed [15:0] y_sub0  = s0_range ? ($signed({3'd0, y_q0}) - 16'sd257) : $signed({3'd0, y_q0});
-	wire signed [15:0] cb_sub0 = $signed({3'd0, cb_q0}) - 16'sd2056;
-	wire signed [15:0] cr_sub0 = $signed({3'd0, cr_q0}) - 16'sd2056;
-
 	wire signed [14:0] k_yy0 = s0_range ? 15'sd4769 : 15'sd4096;
 	reg  signed [14:0] k_rr0, k_gb0, k_gr0, k_bb0;
 	always @(*) begin
@@ -130,22 +126,45 @@ module atg_tu_ycbcr (
 		endcase
 	end
 
+	/* Stage 0b registers: isolate FP32->Q12 from offset sub + DSP AREG */
+	reg         s0b_do_conv, s0b_range;
+	reg [127:0] s0b_rgba;
+	reg [12:0]  s0b_y_q, s0b_cb_q, s0b_cr_q;
+	reg signed [14:0] s0b_kyy, s0b_krr, s0b_kgb, s0b_kgr, s0b_kbb;
+	always @(posedge clk) begin
+		s0b_do_conv <= do_conv0;
+		s0b_range   <= s0_range;
+		s0b_rgba    <= s0_rgba;
+		s0b_y_q     <= y_q0;
+		s0b_cb_q    <= cb_q0;
+		s0b_cr_q    <= cr_q0;
+		s0b_kyy     <= k_yy0;
+		s0b_krr     <= k_rr0;
+		s0b_kgb     <= k_gb0;
+		s0b_kgr     <= k_gr0;
+		s0b_kbb     <= k_bb0;
+	end
+
+	wire signed [15:0] y_sub0  = s0b_range ? ($signed({3'd0, s0b_y_q}) - 16'sd257) : $signed({3'd0, s0b_y_q});
+	wire signed [15:0] cb_sub0 = $signed({3'd0, s0b_cb_q}) - 16'sd2056;
+	wire signed [15:0] cr_sub0 = $signed({3'd0, s0b_cr_q}) - 16'sd2056;
+
 	/* Stage 1 registers */
 	reg               s1_do_conv;
 	reg [127:0]       s1_rgba;
 	reg signed [15:0] s1_y, s1_cb, s1_cr;
 	reg signed [14:0] s1_kyy, s1_krr, s1_kgb, s1_kgr, s1_kbb;
 	always @(posedge clk) begin
-		s1_do_conv <= do_conv0;
-		s1_rgba    <= s0_rgba;
+		s1_do_conv <= s0b_do_conv;
+		s1_rgba    <= s0b_rgba;
 		s1_y       <= y_sub0;
 		s1_cb      <= cb_sub0;
 		s1_cr      <= cr_sub0;
-		s1_kyy     <= k_yy0;
-		s1_krr     <= k_rr0;
-		s1_kgb     <= k_gb0;
-		s1_kgr     <= k_gr0;
-		s1_kbb     <= k_bb0;
+		s1_kyy     <= s0b_kyy;
+		s1_krr     <= s0b_krr;
+		s1_kgb     <= s0b_kgb;
+		s1_kgr     <= s0b_kgr;
+		s1_kbb     <= s0b_kbb;
 	end
 
 	/* Stage 2 registers: 5 parallel single-cycle DSP products */

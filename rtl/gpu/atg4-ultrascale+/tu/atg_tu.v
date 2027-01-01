@@ -621,9 +621,9 @@ module atg_tu #(
 	reg [31:0] dt_mip_row_base_r, dt_mip_row_raw_r, dt_mip_row_eff_r, dt_mip_row_ms_r;
 	reg [41:0] dt_mip_plane_64_r;
 	reg        dt_mip_r64_co_r, dt_mip_r64_co_r2, dt_mip_acc_gt_4g_r;
-	reg [15:0] dt_h_eff_r, dt_h_div_raw_r;
+	reg [15:0] dt_h_eff_r;
 	reg [7:0]  dt_blk_wh_r;
-	reg [15:0] dt_wb_vp_r, dt_h_vp_r, dt_mip_w_eff_r, dt_wb_eff_r, dt_w_p3_r, dt_h_p3_r;
+	reg [15:0] dt_wb_vp_r, dt_h_vp_r, dt_wb_vp_d2_r, dt_h_vp_d2_r, dt_mip_w_eff_r, dt_wb_eff_r, dt_w_p3_r, dt_h_p3_r;
 	reg        dt_fmt_ok_r, dt_fmt_utb_ok_r, dt_fmt_is_blk_r;
 	reg [4:0]  dt_fmt_bytes_r;	/* one-hot: 1, 2, 4, 8 or 16 */
 
@@ -652,10 +652,41 @@ module atg_tu #(
 	wire [15:0] dt_mip_w_eff = dt_mip_w_ra_sum & ~dt_ra_mask;
 	wire [7:0]  dt_blk_wh = atg_fmt_blk_wh_v3(dt_tex_raw[119:112]);
 	wire [15:0] dt_wb_eff_w, dt_w_p3_w;
+	wire [15:0] dt_wb_div_w, dt_h_div_w;
 	generate
+	if (ENABLE_ASTC != 0) begin : g_dt_astc_div
+		wire [15:0] dt_wb_div_a = (dt_blk_wh_r[3:0] == 4'd10 || dt_blk_wh_r[3:0] == 4'd6) ? {1'b0, dt_wb_vp_w[15:1]} :
+		                          (dt_blk_wh_r[3:0] == 4'd12) ? {2'd0, dt_wb_vp_w[15:2]} : dt_wb_vp_w;
+		wire [16:0] dt_wb_div_b = (dt_blk_wh_r[3:0] == 4'd6 || dt_blk_wh_r[3:0] == 4'd12) ? 17'd21846 : 17'd52429;
+		wire [32:0] dt_wb_div_p;
+		am_mul_us #(.AW(16), .BW(17), .LAT(2)) u_dt_wb_div (.clk(clk), .en(1'b1), .a(dt_wb_div_a), .b(dt_wb_div_b), .p(dt_wb_div_p));
+		assign dt_wb_div_w =
+			(dt_blk_wh_r[3:0] == 4'd1) ? dt_wb_vp_d2_r :
+			(dt_blk_wh_r[3:0] == 4'd2) ? {1'd0, dt_wb_vp_d2_r[15:1]} :
+			(dt_blk_wh_r[3:0] == 4'd4) ? {2'd0, dt_wb_vp_d2_r[15:2]} :
+			(dt_blk_wh_r[3:0] == 4'd8) ? {3'd0, dt_wb_vp_d2_r[15:3]} :
+			(dt_blk_wh_r[3:0] == 4'd6 || dt_blk_wh_r[3:0] == 4'd12) ? dt_wb_div_p[31:16] :
+			(dt_blk_wh_r[3:0] == 4'd5 || dt_blk_wh_r[3:0] == 4'd10) ? {1'b0, dt_wb_div_p[32:18]} : 16'd0;
+
+		wire [15:0] dt_h_div_a = (dt_blk_wh_r[7:4] == 4'd10 || dt_blk_wh_r[7:4] == 4'd6) ? {1'b0, dt_h_vp_w[15:1]} :
+		                         (dt_blk_wh_r[7:4] == 4'd12) ? {2'd0, dt_h_vp_w[15:2]} : dt_h_vp_w;
+		wire [16:0] dt_h_div_b = (dt_blk_wh_r[7:4] == 4'd6 || dt_blk_wh_r[7:4] == 4'd12) ? 17'd21846 : 17'd52429;
+		wire [32:0] dt_h_div_p;
+		am_mul_us #(.AW(16), .BW(17), .LAT(2)) u_dt_h_div (.clk(clk), .en(1'b1), .a(dt_h_div_a), .b(dt_h_div_b), .p(dt_h_div_p));
+		assign dt_h_div_w =
+			(dt_blk_wh_r[7:4] == 4'd1) ? dt_h_vp_d2_r :
+			(dt_blk_wh_r[7:4] == 4'd2) ? {1'd0, dt_h_vp_d2_r[15:1]} :
+			(dt_blk_wh_r[7:4] == 4'd4) ? {2'd0, dt_h_vp_d2_r[15:2]} :
+			(dt_blk_wh_r[7:4] == 4'd8) ? {3'd0, dt_h_vp_d2_r[15:3]} :
+			(dt_blk_wh_r[7:4] == 4'd6 || dt_blk_wh_r[7:4] == 4'd12) ? dt_h_div_p[31:16] :
+			(dt_blk_wh_r[7:4] == 4'd5 || dt_blk_wh_r[7:4] == 4'd10) ? {1'b0, dt_h_div_p[32:18]} : 16'd0;
+	end else begin : g_no_dt_astc_div
+		assign dt_wb_div_w = 16'd0;
+		assign dt_h_div_w  = 16'd0;
+	end
 	if (ENABLE_BC != 0 || ENABLE_ETC2 != 0 || ENABLE_ASTC != 0) begin : g_dt_wb
 		am_add #(.W(16)) u_dt_wp3 (.a(dt_mip_w_w), .b(16'd3), .ci(1'b0), .s(dt_w_p3_w), .co());
-		assign dt_wb_eff_w = (ENABLE_ASTC != 0 && dt_fmt_is_blk_r) ? tu_div_blk(dt_wb_vp_r, dt_blk_wh_r[3:0]) : {2'd0, dt_w_p3_r[15:2]};
+		assign dt_wb_eff_w = (ENABLE_ASTC != 0 && dt_fmt_is_blk_r) ? dt_wb_div_w : {2'd0, dt_w_p3_r[15:2]};
 	end else begin : g_dt_no_wb
 		assign dt_w_p3_w = 16'd0;
 		assign dt_wb_eff_w = 16'd0;
@@ -730,7 +761,7 @@ module atg_tu #(
 	am_add #(.W(16)) u_dt_wbvp (.a(dt_mip_w_w), .b({12'd0, dt_bw_m1}), .ci(1'b0), .s(dt_wb_vp_w), .co());
 	am_add #(.W(16)) u_dt_hvp  (.a(dt_mip_h_w), .b({12'd0, dt_bh_m1}), .ci(1'b0), .s(dt_h_vp_w), .co());
 	wire [15:0] dt_h_eff = ((ENABLE_BC != 0 || ENABLE_ETC2 != 0 || ENABLE_ASTC != 0) && dt_fmt_is_blk_r) ?
-	                       ((ENABLE_ASTC != 0) ? dt_h_div_raw_r : {2'd0, dt_h_p3_r[15:2]}) :
+	                       ((ENABLE_ASTC != 0) ? dt_h_div_w : {2'd0, dt_h_p3_r[15:2]}) :
 	                       dt_tex_raw[208] ? {dt_h_p3_r[15:2], 2'b00} : dt_mip_h_w;
 	wire [47:0] dt_slice_calc;
 	am_mul_us #(.AW(32), .BW(16), .LAT(3)) u_dt_slice_mul (
@@ -1222,7 +1253,8 @@ module atg_tu #(
 			dt_mip_r64_co_r2     <= 1'b0;
 			dt_mip_acc_gt_4g_r   <= 1'b0;
 			dt_h_eff_r        <= 16'd0;
-			dt_h_div_raw_r    <= 16'd0;
+			dt_wb_vp_d2_r     <= 16'd0;
+			dt_h_vp_d2_r      <= 16'd0;
 `ifdef SYNTH_KINTEX_ULTRASCALE
 			dt_tbl_va_r       <= 64'd0;
 			dt_tbl_off_r      <= 64'd0;
@@ -1630,11 +1662,12 @@ module atg_tu #(
 				dt_st          <= DT_MIP_SUM0B;
 			end
 			DT_MIP_SUM0B: begin
-				dt_wb_eff_r    <= dt_wb_eff_w;
-				dt_h_div_raw_r <= (ENABLE_ASTC != 0) ? tu_div_blk(dt_h_vp_r, dt_blk_wh_r[7:4]) : 16'd0;
+				dt_wb_vp_d2_r  <= dt_wb_vp_r;
+				dt_h_vp_d2_r   <= dt_h_vp_r;
 				dt_st          <= DT_MIP_SUM0C;
 			end
 			DT_MIP_SUM0C: begin
+				dt_wb_eff_r    <= dt_wb_eff_w;
 				dt_h_eff_r     <= dt_h_eff;
 				dt_st          <= DT_MIP_SUM;
 			end
