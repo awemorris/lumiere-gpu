@@ -636,17 +636,21 @@ module atg_su_pk_half #(
 		wire [31:0] s4_prod = prod_mul;
 		wire unused_prod_hi = &{1'b0, p_h0_co_u, p_h1_co_u, s1_mul_a, s1_mul_b};
 `else
+`ifdef SYNTH_KINTEX_ULTRASCALE
+		am_mul_us #(.AW(16), .BW(16), .LAT(3)) u_mul (
+			.clk(clk), .en(1'b1), .a(s1_mul_a), .b(s1_mul_b), .p(prod_mul)
+		);
+		wire [31:0] s4_prod = prod_mul;
+`else
 		am_mul_us #(.AW(16), .BW(16), .LAT(2)) u_mul (
 			.clk(clk), .en(1'b1), .a(s1_mul_a), .b(s1_mul_b), .p(prod_mul)
 		);
 
 		/* Stage 4 fabric register directly after DSP PREG (0 Post-DSP LUTs) */
-`ifndef SYNTH_KINTEX_ULTRASCALE
-		
-`endif
 		reg [31:0] s4_prod;
 		always @(posedge clk)
 			s4_prod <= prod_mul;
+`endif
 `endif
 
 		/* =====================================================================
