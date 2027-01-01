@@ -1094,6 +1094,7 @@ module atg_tu_foot #(
 	wire [15:0] r1_ti_div_raw [0:3], r1_tj_div_raw [0:3];
 	reg [31:0]  r1_stride;
 	reg [2:0]   r1_tf [0:3];
+	genvar gt_div;
 	generate
 	if (ENABLE_ASTC != 0 && LAT >= 5) begin : g_tw_div_p
 		wire [15:0] tw_div_a = (sB_bw == 4'd10 || sB_bw == 4'd6) ? {1'b0, s0_tw_vp[15:1]} :
@@ -1111,41 +1112,41 @@ module atg_tu_foot #(
 	end else begin : g_no_tw_div_p
 		assign r1_tw_div_raw = 16'd0;
 	end
-	for (gt1 = 0; gt1 < NT; gt1 = gt1 + 1) begin : g_tij_div_p
+	for (gt_div = 0; gt_div < NT; gt_div = gt_div + 1) begin : g_tij_div_p
 		if (ENABLE_ASTC != 0 && LAT >= 5) begin : g_en
-			wire [15:0] ti_div_a = (sB_bw == 4'd10 || sB_bw == 4'd6) ? {1'b0, ti_s0[gt1][15:1]} :
-			                       (sB_bw == 4'd12) ? {2'd0, ti_s0[gt1][15:2]} : ti_s0[gt1];
+			wire [15:0] ti_div_a = (sB_bw == 4'd10 || sB_bw == 4'd6) ? {1'b0, ti_s0[gt_div][15:1]} :
+			                       (sB_bw == 4'd12) ? {2'd0, ti_s0[gt_div][15:2]} : ti_s0[gt_div];
 			wire [16:0] ti_div_b = (sB_bw == 4'd6 || sB_bw == 4'd12) ? 17'd21846 : 17'd52429;
 			wire [32:0] ti_div_p;
 			am_mul_us #(.AW(16), .BW(17), .LAT(2)) u_ti_div (.clk(clk), .en(en), .a(ti_div_a), .b(ti_div_b), .p(ti_div_p));
-			assign r1_ti_div_raw[gt1] =
-				(r1_bw == 4'd1) ? r1_ti[gt1] :
-				(r1_bw == 4'd2) ? {1'd0, r1_ti[gt1][15:1]} :
-				(r1_bw == 4'd4) ? {2'd0, r1_ti[gt1][15:2]} :
-				(r1_bw == 4'd8) ? {3'd0, r1_ti[gt1][15:3]} :
+			assign r1_ti_div_raw[gt_div] =
+				(r1_bw == 4'd1) ? r1_ti[gt_div] :
+				(r1_bw == 4'd2) ? {1'd0, r1_ti[gt_div][15:1]} :
+				(r1_bw == 4'd4) ? {2'd0, r1_ti[gt_div][15:2]} :
+				(r1_bw == 4'd8) ? {3'd0, r1_ti[gt_div][15:3]} :
 				(r1_bw == 4'd6 || r1_bw == 4'd12) ? ti_div_p[31:16] :
 				(r1_bw == 4'd5 || r1_bw == 4'd10) ? {1'b0, ti_div_p[32:18]} : 16'd0;
 
-			wire [15:0] tj_div_a = (sB_bh == 4'd10 || sB_bh == 4'd6) ? {1'b0, tj_s0[gt1][15:1]} :
-			                       (sB_bh == 4'd12) ? {2'd0, tj_s0[gt1][15:2]} : tj_s0[gt1];
+			wire [15:0] tj_div_a = (sB_bh == 4'd10 || sB_bh == 4'd6) ? {1'b0, tj_s0[gt_div][15:1]} :
+			                       (sB_bh == 4'd12) ? {2'd0, tj_s0[gt_div][15:2]} : tj_s0[gt_div];
 			wire [16:0] tj_div_b = (sB_bh == 4'd6 || sB_bh == 4'd12) ? 17'd21846 : 17'd52429;
 			wire [32:0] tj_div_p;
 			am_mul_us #(.AW(16), .BW(17), .LAT(2)) u_tj_div (.clk(clk), .en(en), .a(tj_div_a), .b(tj_div_b), .p(tj_div_p));
-			assign r1_tj_div_raw[gt1] =
-				(r1_bh == 4'd1) ? r1_tj[gt1] :
-				(r1_bh == 4'd2) ? {1'd0, r1_tj[gt1][15:1]} :
-				(r1_bh == 4'd4) ? {2'd0, r1_tj[gt1][15:2]} :
-				(r1_bh == 4'd8) ? {3'd0, r1_tj[gt1][15:3]} :
+			assign r1_tj_div_raw[gt_div] =
+				(r1_bh == 4'd1) ? r1_tj[gt_div] :
+				(r1_bh == 4'd2) ? {1'd0, r1_tj[gt_div][15:1]} :
+				(r1_bh == 4'd4) ? {2'd0, r1_tj[gt_div][15:2]} :
+				(r1_bh == 4'd8) ? {3'd0, r1_tj[gt_div][15:3]} :
 				(r1_bh == 4'd6 || r1_bh == 4'd12) ? tj_div_p[31:16] :
 				(r1_bh == 4'd5 || r1_bh == 4'd10) ? {1'b0, tj_div_p[32:18]} : 16'd0;
 		end else begin : g_dis
-			assign r1_ti_div_raw[gt1] = 16'd0;
-			assign r1_tj_div_raw[gt1] = 16'd0;
+			assign r1_ti_div_raw[gt_div] = 16'd0;
+			assign r1_tj_div_raw[gt_div] = 16'd0;
 		end
 	end
-	for (gt1 = NT; gt1 < 4; gt1 = gt1 + 1) begin : g_tij_div_z
-		assign r1_ti_div_raw[gt1] = 16'd0;
-		assign r1_tj_div_raw[gt1] = 16'd0;
+	for (gt_div = NT; gt_div < 4; gt_div = gt_div + 1) begin : g_tij_div_z
+		assign r1_ti_div_raw[gt_div] = 16'd0;
+		assign r1_tj_div_raw[gt_div] = 16'd0;
 	end
 	endgenerate
 	wire [15:0] r1_tw_next = (ENABLE_ASTC != 0 && r0_blk) ? tu_div_blk(r0_tw_vp, r0_bw) : r0_tw_4;
