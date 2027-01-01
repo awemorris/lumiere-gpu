@@ -3021,6 +3021,7 @@ module atg_cp #(
 	end
 `endif
 
+	wire s_f_addr_oob_pre;
 	wire s_seq_cs_mesh;
 	wire s_disp_pkt_clr, s_disp_pay_we, s_disp_enq_valid, s_disp_enq_ready;
 	wire s_disp_pkt_invalid, s_disp_pkt_absent;
@@ -3044,7 +3045,8 @@ module atg_cp #(
 		.ENABLE_SYNC2(ENABLE_SYNC2),
 		.ENABLE_INLINE_UNIFORM_BLOCK(ENABLE_INLINE_UNIFORM_BLOCK),
 		.MAX_VIEWPORTS(MAX_VIEWPORTS),
-		.CAP_DWORDS(CAP_DWORDS)
+		.CAP_DWORDS(CAP_DWORDS),
+		.ADDR_W(ADDR_W)
 	) u_seq (
 		.clk(clk), .rst_n(s_core_rst_n),
 		.n_valid(s_n_valid), .n_ready(s_n_ready), .n_data(s_n_data),
@@ -3056,7 +3058,7 @@ module atg_cp #(
 		.l2_flush_done(l2_flush_done), .l2_idle(l2_idle), .rop_wait(rop_wait),
 		.f_valid(s_f_valid), .f_ready(s_f_ready), .f_op(s_f_op), .f_addr(s_f_addr),
 		.f_value(s_f_value), .f_aux(s_f_aux), .f_irq(s_f_irq),
-		.f_mem(s_f_mem), .f_flush(s_f_flush), .f_64(s_f_64), .f_busy(s_f_busy),
+		.f_mem(s_f_mem), .f_flush(s_f_flush), .f_64(s_f_64), .f_addr_oob_pre(s_f_addr_oob_pre), .f_busy(s_f_busy),
 		.occ_count(occ_count), .occ_clear(s_seq_occ_clear),
 		.busy(s_seq_busy), .cmd_active(s_cmd_active), .seq_st(s_seq_st),
 		.fault(s_seq_fault), .fault_rep(s_seq_fault_rep), .fault_kind(s_seq_fault_kind), .fault_addr(s_seq_fault_addr),
@@ -3183,7 +3185,7 @@ module atg_cp #(
 
 	wire s_f_ready_raw;
 `ifdef SYNTH_KINTEX_ULTRASCALE
-	(* max_fanout = 8 *) wire f_addr_oob = s_f_valid && !(s_f_op == 2'd0 && !s_f_mem) && (ADDR_W < 64) && (|(s_f_addr >> ADDR_W));
+	(* max_fanout = 8 *) wire f_addr_oob = s_f_valid && !(s_f_op == 2'd0 && !s_f_mem) && (ADDR_W < 64) && s_f_addr_oob_pre;
 	(* max_fanout = 8 *) wire s_f_ready_ku = s_f_ready_raw && !f_addr_oob;
 	assign s_f_ready = s_f_ready_ku;
 `else

@@ -70,7 +70,8 @@ module atg_cp_seq #(
 	parameter ENABLE_SYNC2 = 0,
 	parameter ENABLE_INLINE_UNIFORM_BLOCK = 0,
 	parameter MAX_VIEWPORTS = 1,
-	parameter CAP_DWORDS = 192
+	parameter CAP_DWORDS = 192,
+	parameter ADDR_W = 32
 ) (
 	input wire clk,
 	input wire rst_n,
@@ -112,6 +113,7 @@ module atg_cp_seq #(
 	output wire f_mem,
 	output wire f_flush,
 	output wire f_64,
+	output wire f_addr_oob_pre,
 	input wire f_busy,
 	/* The occlusion counter (atg_rop_occ, QUERY) */
 	input wire [39:0] occ_count,
@@ -1715,6 +1717,37 @@ module atg_cp_seq #(
 		is_qc_req_fa0_b0_r  ? qc_cur_addr[4:0]      : a0[4:0]
 	};
 `elsif SYNTH_KINTEX_ULTRASCALE
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	localparam [63:0] OOB_MASK_64 = (ADDR_W >= 64) ? 64'd0 : ({64{1'b1}} << ADDR_W);
+	reg a0_lo_hi_oob_r, a0_hi_lo_oob_r, a0_hi_hi_oob_r;
+	always @(posedge clk or negedge rst_n) begin
+		if (!rst_n) begin
+			a0_lo_hi_oob_r <= 1'b0;
+			a0_hi_lo_oob_r <= 1'b0;
+			a0_hi_hi_oob_r <= 1'b0;
+		end else begin
+			if (a0_we_b[1])
+				a0_lo_hi_oob_r <= |(in_data[31:16] & OOB_MASK_64[31:16]);
+			else if (qca_wait_cond)
+				a0_lo_hi_oob_r <= |(qc_cur_addr_n[31:16] & OOB_MASK_64[31:16]);
+			if (a0_we_b[0])
+				a0_hi_lo_oob_r <= 1'b0;
+			else if (a0_hi_we_b[0])
+				a0_hi_lo_oob_r <= |(in_data[15:0] & OOB_MASK_64[47:32]);
+			else if (qca_wait_cond)
+				a0_hi_lo_oob_r <= |(qc_cur_addr_hi_n[15:0] & OOB_MASK_64[47:32]);
+			if (a0_we_b[1])
+				a0_hi_hi_oob_r <= 1'b0;
+			else if (a0_hi_we_b[1])
+				a0_hi_hi_oob_r <= |(in_data[31:16] & OOB_MASK_64[63:48]);
+			else if (qca_wait_cond)
+				a0_hi_hi_oob_r <= |(qc_cur_addr_hi_n[31:16] & OOB_MASK_64[63:48]);
+		end
+	end
+	assign f_addr_oob_pre = a0_lo_hi_oob_r || a0_hi_lo_oob_r || a0_hi_hi_oob_r;
+`else
+	assign f_addr_oob_pre = 1'b0;
+`endif
 	assign f_addr = {a0_hi, a0};
 `else
 	assign f_addr = {
