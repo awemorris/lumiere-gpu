@@ -265,9 +265,6 @@ module atg_cpu_core #(
 	wire d_is_muldiv_e = d_is_muldiv && !d_pc_out;
 	wire d_is_fence_e  = d_is_fence  && !d_pc_out;
 	wire d_is_mret_e   = d_is_mret   && !d_pc_out;
-`ifdef SYNTH_KINTEX_ULTRASCALE
-	(* max_fanout = 8 *)
-`endif
 	wire d_is_wfi_e    = d_is_wfi    && !d_pc_out;
 	wire d_illegal_e   = d_illegal   && !d_pc_out;
 	wire d_use_rs1_fast  = d_q_flags[3];
@@ -489,9 +486,9 @@ module atg_cpu_core #(
 	wire d_issue       = d_can_act && !d_need_drain && !d_md_stall && !d_ld_stall;
 	wire d_jal_redir   = d_can_act && !d_irq_want && !d_md_stall && d_is_jal_e && !d_mis_jal;
 
-	wire d_drain_ok    = !((d_is_mret_e && !d_mis_mret) || (d_is_wfi_e && !irq_r));
-	assign d_ready     = d_can_act_raw && !d_irq_want && (
-		drained ? d_drain_ok : (!d_is_drain_op && !d_md_stall && !d_ld_stall));
+	assign d_ready     = d_can_act_raw && (
+		(!d_need_drain && !d_md_stall && !d_ld_stall) ||
+		(!d_irq_want && (d_is_fence_e || (d_is_mret_e && d_mis_mret) || (d_is_wfi_e && irq_r)) && drained));
 	assign redir_valid = x_take_redir || d_take_irq || d_do_mret || d_jal_redir;
 	assign redir_pc    =
 		x_take_redir ? x_jump_tgt :
