@@ -785,7 +785,9 @@ module atg_tu_ffilt #(
 		reg [15:0] mm_init;
 		(* extract_reset = "no" *) reg [31:0] mm_val_d1, mm_val_d2, mm_val_d3;
 		(* extract_reset = "no" *) reg        mm_wnz_d1, mm_wnz_d2, mm_wnz_d3;
-		(* extract_reset = "no", shreg_extract = "no" *) reg [31:0] mm_res_d [4:10];
+		(* extract_reset = "no" *) reg [31:0] mm_x_d4, mm_c_d4;
+		(* extract_reset = "no" *) reg        mm_wnz_d4, mm_inited_d4;
+		(* extract_reset = "no", shreg_extract = "no" *) reg [31:0] mm_res_d [5:10];
 		(* extract_reset = "no", shreg_extract = "no" *) reg [10:4] mm_wnz_d;
 		integer mmi;
 		always @(posedge clk or posedge rst_inv) begin
@@ -804,19 +806,19 @@ module atg_tu_ffilt #(
 		end
 		wire [3:0]  mm_tag_d3  = fma_tag_d3[0];
 		wire        mm_inited  = mm_init[mm_tag_d3];
-		wire [31:0] mm_x       = mm_val_d3;
-		wire [31:0] mm_c       = fma_c_val;
+		wire [31:0] mm_x       = mm_x_d4;
+		wire [31:0] mm_c       = mm_c_d4;
 		wire        mm_x_nan   = (mm_x[30:23] == 8'hFF) && (mm_x[22:0] != 23'd0);
 		wire        mm_c_nan   = (mm_c[30:23] == 8'hFF) && (mm_c[22:0] != 23'd0);
 		wire [31:0] mm_xk      = mm_x[31] ? ~mm_x : {1'b1, mm_x[30:0]};
 		wire [31:0] mm_ck      = mm_c[31] ? ~mm_c : {1'b1, mm_c[30:0]};
 		wire        mm_is_min  = (r_red_mode == 2'd1);
-		wire [31:0] mm_sel_w   = !mm_wnz_d3 ? mm_c :
-		                         !mm_inited ? mm_x :
-		                         mm_x_nan   ? mm_c :
-		                         mm_c_nan   ? mm_x :
-		                         mm_is_min  ? ((mm_xk < mm_ck) ? mm_x : mm_c) :
-		                                      ((mm_xk > mm_ck) ? mm_x : mm_c);
+		wire [31:0] mm_sel_w   = !mm_wnz_d4    ? mm_c :
+		                         !mm_inited_d4 ? mm_x :
+		                         mm_x_nan      ? mm_c :
+		                         mm_c_nan      ? mm_x :
+		                         mm_is_min     ? ((mm_xk < mm_ck) ? mm_x : mm_c) :
+		                                         ((mm_xk > mm_ck) ? mm_x : mm_c);
 		always @(posedge clk) begin
 			mm_val_d1 <= val;
 			mm_val_d2 <= mm_val_d1;
@@ -824,9 +826,14 @@ module atg_tu_ffilt #(
 			mm_wnz_d1 <= (wfv[30:0] != 31'd0);
 			mm_wnz_d2 <= mm_wnz_d1;
 			mm_wnz_d3 <= mm_wnz_d2;
-			mm_res_d[4] <= mm_sel_w;
-			mm_wnz_d[4] <= mm_wnz_d3;
-			for (mmi = 5; mmi <= 10; mmi = mmi + 1) begin
+			mm_x_d4      <= mm_val_d3;
+			mm_c_d4      <= fma_c_val;
+			mm_wnz_d4    <= mm_wnz_d3;
+			mm_inited_d4 <= mm_inited;
+			mm_wnz_d[4]  <= mm_wnz_d3;
+			mm_res_d[5]  <= mm_sel_w;
+			mm_wnz_d[5]  <= mm_wnz_d[4];
+			for (mmi = 6; mmi <= 10; mmi = mmi + 1) begin
 				mm_res_d[mmi] <= mm_res_d[mmi - 1];
 				mm_wnz_d[mmi] <= mm_wnz_d[mmi - 1];
 			end

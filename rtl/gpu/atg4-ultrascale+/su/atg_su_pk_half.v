@@ -487,7 +487,13 @@ module atg_su_pk_half #(
 		reg [2:0]  s1_r;
 		reg        s1_sat;
 		reg [31:0] s1_xw;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+		(* use_dsp = "no" *)
+`endif
 		reg [15:0] s1_mul_a;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+		(* use_dsp = "no" *)
+`endif
 		reg [15:0] s1_mul_b;
 		reg [15:0] s1_mul_a0, s1_mul_a1, s1_mul_a2, s1_mul_a3;
 		reg [15:0] s1_mul_b0, s1_mul_b1, s1_mul_b2, s1_mul_b3, s1_mul_b4, s1_mul_b5;
