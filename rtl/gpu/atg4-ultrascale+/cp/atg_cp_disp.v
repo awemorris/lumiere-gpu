@@ -1302,8 +1302,21 @@ module atg_cp_disp #(
 		md_htotal, md_hsync_end, md_hsync_start, md_hactive,
 		md_pclk_khz
 	};
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	wire [31:0] md_m0_lut, md_m1_lut;
+	genvar mk;
+	generate
+		for (mk = 0; mk < 32; mk = mk + 1) begin : g_md_cmp
+			assign md_m0_lut[mk] = (m_req_key[mk*6 +: 6] == m_tbl0[mk*6 +: 6]);
+			assign md_m1_lut[mk] = (m_req_key[mk*6 +: 6] == m_tbl1[mk*6 +: 6]);
+		end
+	endgenerate
+	wire md_match0 = (&md_m0_lut[15:0]) && (&md_m0_lut[31:16]);
+	wire md_match1 = (DC_TEST_MODE == 0) && (&md_m1_lut[15:0]) && (&md_m1_lut[31:16]);
+`else
 	wire md_match0 = (m_req_key == m_tbl0[191:0]);
 	wire md_match1 = (DC_TEST_MODE == 0) && (m_req_key == m_tbl1[191:0]);
+`endif
 	wire md_supported = !md_limits_bad && (md_match0 || md_match1);
 
 `ifdef SYNTH_KINTEX_ULTRASCALE
