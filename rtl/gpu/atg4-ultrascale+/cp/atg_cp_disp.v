@@ -105,7 +105,11 @@ module atg_cp_disp #(
 	output reg req_write,
 	output reg [ADDR_W-LINE_SHIFT-1:0] req_line,
 	output reg [LINE_BYTES-1:0] req_be,
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* extract_enable = "no" *) output reg [LINE_BYTES*8-1:0] req_wdata,
+`else
 	output reg [LINE_BYTES*8-1:0] req_wdata,
+`endif
 	output reg [7:0] req_tag,
 	input wire rsp_valid,
 	input wire rsp_write,

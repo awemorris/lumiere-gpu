@@ -661,11 +661,7 @@ module atg_cp_ctl #(
 	wire unused_sf_rep_w = &{1'b0, src_fault_rep};
 `endif
 
-`ifdef SYNTH_KINTEX_ULTRASCALE
-	(* max_fanout = 8 *) reg f_s0_v_c, f_s1_v_c, f_s2_v_c;
-`else
 	reg f_s0_v_c, f_s1_v_c, f_s2_v_c;
-`endif
 	reg [31:0] f_s0_info_c, f_s1_info_c, f_s2_info_c;
 	reg [15:0] f_s0_addr_lo_c, f_s2_addr_lo_c;
 	reg [15:0] f_s0_addr_hi_c, f_s2_addr_hi_c;
