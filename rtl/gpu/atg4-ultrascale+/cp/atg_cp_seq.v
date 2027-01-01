@@ -1681,8 +1681,9 @@ module atg_cp_seq #(
 	assign occ_clear = (!seq_abort && !nop_r && is_op_std && is_query_r && flags[0]) ||
 		(st_c == Q_FREQ && !seq_abort && !nop_r && f_ready_b[0] && is_query_r && flags[1]);
 `elsif SYNTH_KINTEX_ULTRASCALE
+	(* max_fanout = 8 *) reg st_is_freq_ku_r;
 	assign occ_clear = (!seq_abort && !nop_r && is_op_std && is_query_r && flags[0]) ||
-		(st_c == Q_FREQ && !seq_abort && !nop_r && f_ready_b[0] && is_query_r && flags[1]);
+		(st_is_freq_ku_r && !seq_abort && !nop_r && f_ready_b[0] && is_query_r && flags[1]);
 `else
 	reg st_is_freq_r;
 	wire occ_q0_ok_n = !(st_exec_rdy_r && !seq_abort && !nop_r && !vendor && is_query_r && flags[0] && ego_f_ok_w && ego_u_ok_w);
@@ -1691,7 +1692,12 @@ module atg_cp_seq #(
 `endif
 	wire f_cli_hold = is_cmd_fence_r && cli_fault_pending;
 	wire freq_fire_ok = f_ready_b[1] && !f_cli_hold;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* max_fanout = 8 *) wire f_valid_w = !seq_abort && !(bound_sess_closed && !is_allowed_op_r) && f_valid_r && !(st_is_freq_ku_r && f_cli_hold);
+	assign f_valid = f_valid_w;
+`else
 	assign f_valid = !seq_abort && !(bound_sess_closed && !is_allowed_op_r) && f_valid_r && !((st_c == Q_FREQ) && f_cli_hold);
+`endif
 	assign f_op = is_fop_fence_r ? 2'd0 : (is_fop_res_q_r || is_qc_req_fop_r) ? 2'd1 : is_write_mem_r ? 2'd3 : 2'd2;
 `ifdef SYNTH_ASIC
 	wire [31:0] f_addr_hi_w = {
@@ -2824,6 +2830,7 @@ module atg_cp_seq #(
 			st_is_dec_r <= 1'b0;
 `ifdef SYNTH_KINTEX7
 `elsif SYNTH_KINTEX_ULTRASCALE
+			st_is_freq_ku_r <= 1'b0;
 `else
 			st_is_dec2_r <= 1'b0;
 			st_is_barrier_r <= 1'b0;
@@ -3579,6 +3586,7 @@ module atg_cp_seq #(
 			if (st_is_dec_r) begin
 `ifdef SYNTH_KINTEX7
 `elsif SYNTH_KINTEX_ULTRASCALE
+			st_is_freq_ku_r <= 1'b0;
 `else
 				p <= 8'd0;
 `endif
@@ -3687,6 +3695,7 @@ module atg_cp_seq #(
 `endif
 `ifdef SYNTH_KINTEX7
 `elsif SYNTH_KINTEX_ULTRASCALE
+			st_is_freq_ku_r <= 1'b0;
 `else
 			p_is_last_r <= p_is_last_nx;
 `endif
@@ -3929,6 +3938,7 @@ module atg_cp_seq #(
 				(st_is_exec_r && !seq_abort_b[1] && ego_ok && exec_done_is_flush_r && !pre_busy_0 && !pre_busy_1 && !pre_busy_2) ||
 				((st_c == Q_BARRIER) && !settle && !pre_busy_0 && !pre_busy_1 && !pre_busy_2 && bar_flush_l2_r && !l2_flush_done);
 `elsif SYNTH_KINTEX_ULTRASCALE
+			st_is_freq_ku_r <= (st_next == Q_FREQ);
 			st_exec_rdy_r <= st_exec_next;
 			st_is_dec_r <= 1'b0;
 			f_valid_r <= st_next_is_qcreq || ((st_c == Q_FREQ) && !freq_fire_ok && !(bound_sess_closed && !is_allowed_op_r)) || ((st_c == Q_FLUSH) && l2_flush_done) ||

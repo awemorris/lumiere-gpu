@@ -494,10 +494,18 @@ module atg_cp_mmu #(
 	);
 	assign u_ok = (mmu_sc_st == MS_IDLE) && (!u_req[0] || !mmu_need_scrub);
 	assign su_scrub = (mmu_sc_st == MS_SCRUB);
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	reg [15:0] active_sess_id_r;
+	assign active_sess_id = active_sess_id_r;
+`else
 	assign active_sess_id = r_slot_sess_id[active_session];
+`endif
 
 	always @(posedge clk or negedge rst_n) begin
 		if (!rst_n) begin
+`ifdef SYNTH_KINTEX_ULTRASCALE
+			active_sess_id_r    <= 16'd0;
+`endif
 			r_slot_sess_id[0]   <= 16'd0;
 			sess_protected[0]   <= 1'b0;
 			mmu_sc_st           <= MS_IDLE;
@@ -525,6 +533,9 @@ module atg_cp_mmu #(
 			ctl_fault_mc_client <= 8'd0;
 			ctl_fault_write     <= 1'b0;
 		end else begin
+`ifdef SYNTH_KINTEX_ULTRASCALE
+			active_sess_id_r <= r_slot_sess_id[active_session];
+`endif
 			cp_pt_root_we    <= 1'b0;
 			cp_flush_trigger <= 1'b0;
 			cp_flush_all     <= 1'b0;

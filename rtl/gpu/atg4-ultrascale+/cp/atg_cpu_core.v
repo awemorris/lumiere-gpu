@@ -175,6 +175,7 @@ module atg_cpu_core #(
 	wire        redir_valid;
 	wire [31:0] redir_pc;
 
+	wire        d_pc_out_pre;
 	atg_cpu_fetch u_fetch (
 		.clk(clk),
 		.rst_n(rst_n),
@@ -187,7 +188,8 @@ module atg_cpu_core #(
 		.d_valid(d_valid),
 		.d_ready(d_ready),
 		.d_inst(d_inst),
-		.d_pc(d_pc)
+		.d_pc(d_pc),
+		.d_pc_out(d_pc_out_pre)
 	);
 
 	/* D: Combinational decode. */
@@ -242,7 +244,7 @@ module atg_cpu_core #(
 `ifdef SYNTH_KINTEX_ULTRASCALE
 	(* max_fanout = 8 *)
 `endif
-	wire d_pc_out      = (d_pc[31:17] != 15'd0);
+	wire d_pc_out      = d_pc_out_pre;
 	wire d_is_load_e   = d_is_load   && !d_pc_out;
 	wire d_is_store_e  = d_is_store  && !d_pc_out;
 	wire d_is_branch_e = d_is_branch && !d_pc_out;

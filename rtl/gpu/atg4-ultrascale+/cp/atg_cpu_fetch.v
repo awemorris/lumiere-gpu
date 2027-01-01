@@ -38,7 +38,8 @@ module atg_cpu_fetch #(
 	output wire        d_valid,
 	input  wire        d_ready,
 	output wire [31:0] d_inst,
-	output wire [31:0] d_pc
+	output wire [31:0] d_pc,
+	output wire        d_pc_out
 );
 	reg        redir_v_r;
 	reg [31:0] redir_pc_r;
@@ -54,6 +55,8 @@ module atg_cpu_fetch #(
 	reg [31:0] r_pc;
 	reg [31:0] q_inst0, q_inst1, q_inst2, q_inst3;
 	reg [31:0] q_pc0,   q_pc1,   q_pc2,   q_pc3;
+	reg        f2_pc_out, r_pc_out;
+	reg        q_pc0_out, q_pc1_out, q_pc2_out, q_pc3_out;
 
 	wire [31:0] pc_f = redir_v_r ? redir_pc_r : pc_seq;
 
@@ -74,18 +77,20 @@ module atg_cpu_fetch #(
 	/* Decode output: queue head when non-empty, else BRAM output register. */
 	reg [31:0] q_head_inst;
 	reg [31:0] q_head_pc;
+	reg        q_head_pc_out;
 	always @(*) begin
 		case (rptr)
-		2'd0: begin q_head_inst = q_inst0; q_head_pc = q_pc0; end
-		2'd1: begin q_head_inst = q_inst1; q_head_pc = q_pc1; end
-		2'd2: begin q_head_inst = q_inst2; q_head_pc = q_pc2; end
-		default: begin q_head_inst = q_inst3; q_head_pc = q_pc3; end
+		2'd0: begin q_head_inst = q_inst0; q_head_pc = q_pc0; q_head_pc_out = q_pc0_out; end
+		2'd1: begin q_head_inst = q_inst1; q_head_pc = q_pc1; q_head_pc_out = q_pc1_out; end
+		2'd2: begin q_head_inst = q_inst2; q_head_pc = q_pc2; q_head_pc_out = q_pc2_out; end
+		default: begin q_head_inst = q_inst3; q_head_pc = q_pc3; q_head_pc_out = q_pc3_out; end
 		endcase
 	end
 
-	assign d_valid = (q_vld || r_v) && !redir_v_r;
-	assign d_inst  = q_vld ? q_head_inst : i_rdata;
-	assign d_pc    = q_vld ? q_head_pc   : r_pc;
+	assign d_valid  = (q_vld || r_v) && !redir_v_r;
+	assign d_inst   = q_vld ? q_head_inst : i_rdata;
+	assign d_pc     = q_vld ? q_head_pc   : r_pc;
+	assign d_pc_out = q_vld ? q_head_pc_out : r_pc_out;
 
 	wire popq = q_vld && !redir_v_r && d_ready;
 	wire push = r_v && !redir_v_r && (q_vld || !d_ready);
@@ -163,25 +168,33 @@ module atg_cpu_fetch #(
 	end
 
 	always @(posedge clk) begin
-		if (i_en_w)
-			f2_pc <= pc_f;
-		if (f2_v)
-			r_pc <= f2_pc;
+		if (i_en_w) begin
+			f2_pc     <= pc_f;
+			f2_pc_out <= (pc_f[31:17] != 15'd0);
+		end
+		if (f2_v) begin
+			r_pc     <= f2_pc;
+			r_pc_out <= f2_pc_out;
+		end
 		if (wr_q0) begin
-			q_inst0 <= i_rdata;
-			q_pc0   <= r_pc;
+			q_inst0   <= i_rdata;
+			q_pc0     <= r_pc;
+			q_pc0_out <= r_pc_out;
 		end
 		if (wr_q1) begin
-			q_inst1 <= i_rdata;
-			q_pc1   <= r_pc;
+			q_inst1   <= i_rdata;
+			q_pc1     <= r_pc;
+			q_pc1_out <= r_pc_out;
 		end
 		if (wr_q2) begin
-			q_inst2 <= i_rdata;
-			q_pc2   <= r_pc;
+			q_inst2   <= i_rdata;
+			q_pc2     <= r_pc;
+			q_pc2_out <= r_pc_out;
 		end
 		if (wr_q3) begin
-			q_inst3 <= i_rdata;
-			q_pc3   <= r_pc;
+			q_inst3   <= i_rdata;
+			q_pc3     <= r_pc;
+			q_pc3_out <= r_pc_out;
 		end
 	end
 
