@@ -453,7 +453,7 @@ module atg_cpu_core #(
 
 	wire d_can_act_raw = d_valid && run_b && !faulted && !m1_stall;
 	wire d_can_act     = d_can_act_raw && !x_flush_d;
-	wire d_take_irq    = d_can_act && d_irq_want && drained;
+	wire d_take_irq    = d_can_act_raw && d_irq_want && drained;
 	wire d_do_fence    = d_can_act && !d_irq_want && d_is_fence_e && drained;
 	wire d_do_mret     = d_can_act && !d_irq_want && d_is_mret_e && !d_mis_mret && drained;
 	wire d_do_mis_mret = d_can_act && !d_irq_want && d_is_mret_e && d_mis_mret && drained;

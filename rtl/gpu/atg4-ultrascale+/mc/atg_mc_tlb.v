@@ -235,9 +235,25 @@ module atg_mc_tlb #(
 	atg_mc_aper #(.ADDR_W(ADDR_W), .LINE_SHIFT(LINE_SHIFT)) u_aper_hit (
 		.line(a_hit_line), .base(aperture_base), .limit(aperture_limit), .ok(a_hit_ap)
 	);
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	wire [MQ_DEPTH-1:0] mq_ap_ok_v;
+	genvar gmq;
+	generate
+		for (gmq = 0; gmq < MQ_DEPTH; gmq = gmq + 1) begin : g_mq_ap
+			wire [LINE_BITS-1:0] mq_h_g = patch_head(mq_head[gmq], mq_ppn[gmq], mq_coh[gmq]);
+			wire [LA_W-1:0] mq_l_g = (LA_W > LAW) ? {{PAD_W{1'b0}}, mq_h_g[20 + RW +: LAW]} : mq_h_g[20 + RW +: LA_W];
+			atg_mc_aper #(.ADDR_W(ADDR_W), .LINE_SHIFT(LINE_SHIFT)) u_aper_mq_g (
+				.line(mq_l_g), .base(aperture_base), .limit(aperture_limit), .ok(mq_ap_ok_v[gmq])
+			);
+		end
+	endgenerate
+	assign mq_out_ap = mq_ap_ok_v[mq_ready_idx];
+	wire unused_mq_out_line = &{1'b0, mq_out_line};
+`else
 	atg_mc_aper #(.ADDR_W(ADDR_W), .LINE_SHIFT(LINE_SHIFT)) u_aper_mq (
 		.line(mq_out_line), .base(aperture_base), .limit(aperture_limit), .ok(mq_out_ap)
 	);
+`endif
 
 	/* Arbitration to downstream grant:
 	 * 1. Physical request from asm_a (!a_virt) always has priority (never waits behind VA misses).

@@ -3181,9 +3181,15 @@ module atg_cp #(
 	assign cp_fence_ev = s_ev_fence;
 `endif
 
-	wire f_addr_oob = s_f_valid && !(s_f_op == 2'd0 && !s_f_mem) && (ADDR_W < 64) && (|(s_f_addr >> ADDR_W));
 	wire s_f_ready_raw;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* max_fanout = 8 *) wire f_addr_oob = s_f_valid && !(s_f_op == 2'd0 && !s_f_mem) && (ADDR_W < 64) && (|(s_f_addr >> ADDR_W));
+	(* max_fanout = 8 *) wire s_f_ready_ku = s_f_ready_raw && !f_addr_oob;
+	assign s_f_ready = s_f_ready_ku;
+`else
+	wire f_addr_oob = s_f_valid && !(s_f_op == 2'd0 && !s_f_mem) && (ADDR_W < 64) && (|(s_f_addr >> ADDR_W));
 	assign s_f_ready = s_f_ready_raw && !f_addr_oob;
+`endif
 	assign s_fence_fault = s_fence_fault_raw || f_addr_oob;
 	assign s_fence_fault_rep = s_fence_fault_rep_raw | {7{f_addr_oob}};
 	assign s_fence_fault_kind = f_addr_oob ? GHCI_FAULT_KIND_AXI_ERROR : s_fence_fault_kind_raw;
