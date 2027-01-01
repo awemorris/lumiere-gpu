@@ -110,7 +110,7 @@ module atg_cpu_fetch #(
 	assign d_pc      = q_vld ? q_head_pc   : r_pc;
 	assign d_pc_out  = q_vld ? q_head_pc_out : r_pc_out;
 	assign d_q_vld   = q_vld;
-	assign d_q_flags = q_head_flags;
+	assign d_q_flags = q_vld ? q_head_flags : f2_dec_flags;
 
 	wire popq = q_vld && !redir_v_r && d_ready;
 	wire push = r_v && !redir_v_r && (q_vld || !d_ready);

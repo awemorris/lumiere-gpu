@@ -265,10 +265,10 @@ module atg_cpu_core #(
 	wire d_is_mret_e   = d_is_mret   && !d_pc_out;
 	wire d_is_wfi_e    = d_is_wfi    && !d_pc_out;
 	wire d_illegal_e   = d_illegal   && !d_pc_out;
-	wire d_use_rs1_fast  = d_q_vld ? d_q_flags[3] : d_use_rs1;
-	wire d_use_rs2_fast  = d_q_vld ? d_q_flags[2] : d_use_rs2;
-	wire d_is_store_fast = d_q_vld ? d_q_flags[1] : d_is_store;
-	wire d_is_drain_fast = d_q_vld ? d_q_flags[0] : (d_is_fence || d_is_mret || d_is_wfi);
+	wire d_use_rs1_fast  = d_q_flags[3];
+	wire d_use_rs2_fast  = d_q_flags[2];
+	wire d_is_store_fast = d_q_flags[1];
+	wire d_is_drain_fast = d_q_flags[0];
 	wire d_use_rs1_e   = d_use_rs1_fast && !d_pc_out;
 	wire d_use_rs2_e   = d_use_rs2_fast && !d_pc_out;
 	wire d_mis_jal     = d_is_jal_e  && (d_pc[0] || (d_pc[1] ^ d_inst[21]));
