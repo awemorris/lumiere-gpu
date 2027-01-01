@@ -478,6 +478,9 @@ module atg_su_pk_half #(
 		reg [15:0] s1_ovr_val;
 		reg [3:0]  s1_o;
 		reg s1_is_isub_lo, s1_is_isub_hi, s1_is_isub_c;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+		(* equivalent_register_removal = "no" *)
+`endif
 		reg [15:0] s1_ha, s1_hb, s1_hc;
 		reg [15:0] s1_fa, s1_fb, s1_fc;
 		reg        s1_fnoc;

@@ -897,7 +897,19 @@ module atg_su #(
 	wire fetch_busy, icache_busy, dec_busy;
 	wire front_busy;
 	wire lds_zero_scrub;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	wire abort_drain_busy_w = lsu_busy || tex_busy || exp_busy || lds_busy || cbank_busy || div_busy || xu_busy || front_busy;
+	reg abort_drain_busy_r;
+	always @(posedge clk or posedge rst_p) begin
+		if (rst_p)
+			abort_drain_busy_r <= 1'b0;
+		else
+			abort_drain_busy_r <= abort_drain_busy_w;
+	end
+	wire abort_drain_busy = abort_drain_busy_r;
+`else
 	wire abort_drain_busy = lsu_busy || tex_busy || exp_busy || lds_busy || cbank_busy || div_busy || xu_busy || front_busy;
+`endif
 	/* Multiview S_VIEW_IDX (9'h02B): [4:0] view_idx */
 	reg [4:0] view_idx_r;
 	always @(posedge clk or posedge rst_p) begin

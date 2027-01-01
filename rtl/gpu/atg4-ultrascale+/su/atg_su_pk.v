@@ -335,6 +335,9 @@ module atg_su_pk #(
 
 		if (HAS_EXT) begin : g_ext_lane
 			/* Stage 0 -> 1a: register Int8 operands (cuts BRAM->pk 9-level path) */
+`ifdef SYNTH_KINTEX_ULTRASCALE
+			(* equivalent_register_removal = "no" *)
+`endif
 			reg [31:0] s0_la_r, s0_lb0_r;
 			reg [7:0]  s0_op8_r;
 			reg [1:0]  s0_sub3_r;
