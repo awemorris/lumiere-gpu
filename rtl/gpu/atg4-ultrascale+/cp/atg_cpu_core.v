@@ -485,16 +485,9 @@ module atg_cpu_core #(
 	wire d_issue       = d_can_act && !d_need_drain && !d_md_stall && !d_ld_stall;
 	wire d_jal_redir   = d_can_act && !d_irq_want && !d_md_stall && d_is_jal_e && !d_mis_jal;
 
-`ifdef SYNTH_KINTEX_ULTRASCALE
-	(* max_fanout = 8 *) wire d_ready_w = d_can_act_raw && (
-		(!d_need_drain && !d_md_stall && !d_ld_stall) ||
-		(!d_irq_want && (d_is_fence_e || (d_is_mret_e && d_mis_mret) || (d_is_wfi_e && irq_r)) && drained));
-	assign d_ready = d_ready_w;
-`else
 	assign d_ready     = d_can_act_raw && (
 		(!d_need_drain && !d_md_stall && !d_ld_stall) ||
 		(!d_irq_want && (d_is_fence_e || (d_is_mret_e && d_mis_mret) || (d_is_wfi_e && irq_r)) && drained));
-`endif
 	assign redir_valid = x_take_redir || d_take_irq || d_do_mret || d_jal_redir;
 	assign redir_pc    =
 		x_take_redir ? x_jump_tgt :

@@ -80,11 +80,16 @@ module atg_cpu_fetch #(
 		.is_csr(f2_dec_csr), .illegal(f2_dec_ill), .mem_size(), .mem_unsigned(),
 		.br_op(), .muldiv_op(), .is_div(f2_dec_div)
 	);
+	wire [4:0]  f2_op5 = i_rdata[6:2];
+	wire        f2_fast_rs1 = (f2_op5 == 5'b11001) || (f2_op5 == 5'b11000) || (f2_op5 == 5'b00000) ||
+		(f2_op5 == 5'b01000) || (f2_op5 == 5'b00100) || (f2_op5 == 5'b01100);
+	wire        f2_fast_rs2 = (f2_op5 == 5'b11000) || (f2_op5 == 5'b01000) || (f2_op5 == 5'b01100);
+	wire        f2_fast_st  = (f2_op5 == 5'b01000);
 	wire [22:0] f2_dec_flags = {
 		f2_dec_rd, f2_dec_alu_op, f2_dec_alu_a_pc, f2_dec_alu_b_imm,
 		f2_dec_alu, f2_dec_ld, f2_dec_br, f2_dec_jal, f2_dec_jalr,
 		f2_dec_md, f2_dec_fnc, f2_dec_mr, f2_dec_wfi, f2_dec_csr, f2_dec_ill, f2_dec_div,
-		f2_dec_rs1, f2_dec_rs2, f2_dec_st, f2_dec_fnc || f2_dec_mr || f2_dec_wfi
+		f2_fast_rs1, f2_fast_rs2, f2_fast_st, f2_dec_fnc || f2_dec_mr || f2_dec_wfi
 	};
 
 	wire [31:0] pc_f = redir_v_r ? redir_pc_r : pc_seq;
