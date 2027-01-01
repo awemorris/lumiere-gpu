@@ -467,11 +467,10 @@ module atg_cpu_core #(
 	wire ld_xm1_2      = (match_x_2 && x_is_load) || (match_m1_2 && m1_is_load);
 	wire ld_m2_2       = match_m2_2 && m2_is_load;
 	wire ld_m2_2_win   = ld_m2_2 && x_is_win_op;
-	wire d_ld_stall    = !d_pc_out && (
-		(d_use_rs1_fast && ld_any_1) ||
-		(d_use_rs2_fast && ld_xm1_2) ||
-		(d_use_rs2_nost_fast && ld_m2_2) ||
-		(d_is_store_fast && ld_m2_2_win));
+	wire d_ld_stall_12 = (d_use_rs1_fast && ld_any_1) || (d_use_rs2_fast && ld_xm1_2);
+	wire d_ld_stall_m2a = d_use_rs2_nost_fast && ld_m2_2;
+	wire d_ld_stall_m2b = d_is_store_fast && ld_m2_2_win;
+	wire d_ld_stall    = !d_pc_out && (d_ld_stall_12 || d_ld_stall_m2a || d_ld_stall_m2b);
 	wire d_st_late_w   = (d_is_store_fast && !d_pc_out) && match_m2_2 && m2_is_load;
 
 	wire run_b         = (HAS_RUN_REP != 0) ? run_rep[0] : run;
@@ -491,11 +490,12 @@ module atg_cpu_core #(
 	wire d_do_mret     = d_can_act && !d_irq_want && d_is_mret && !d_pc_out && d_mepc_aln && drained;
 	wire d_do_mis_mret = d_can_act && !d_irq_want && d_is_mret && !d_pc_out && !d_mepc_aln && drained;
 	wire d_do_wfi_nop  = d_can_act && !d_irq_want && d_is_wfi_e && irq_r && drained;
-	wire d_issue       = d_can_act && !d_need_drain && !d_md_stall && !d_ld_stall;
+	wire d_no_stall    = !d_need_drain && !d_md_stall && (d_pc_out || !(d_ld_stall_12 || d_ld_stall_m2a || d_ld_stall_m2b));
+	wire d_issue       = d_can_act && d_no_stall;
 	wire d_jal_redir   = d_can_act && !d_irq_want && !d_md_stall && d_is_jal_e && !d_mis_jal;
 
 	assign d_ready     = d_can_act_raw && (
-		(!d_need_drain && !d_md_stall && !d_ld_stall) ||
+		d_no_stall ||
 		(!d_irq_want && (d_is_fence_e || (d_is_mret_e && d_mis_mret) || (d_is_wfi_e && irq_r)) && drained));
 	assign redir_valid = x_take_redir || d_take_irq || d_do_mret || d_jal_redir;
 	assign redir_pc    =
