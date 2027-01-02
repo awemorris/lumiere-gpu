@@ -3988,7 +3988,9 @@ module atg_cp_seq #(
 				(st_is_exec_r && !seq_abort_b[1] && ego_ok && exec_done_is_flush_r && !pre_busy_0 && !pre_busy_1 && !pre_busy_2) ||
 				((st_c == Q_BARRIER) && !settle && !pre_busy_0 && !pre_busy_1 && !pre_busy_2 && bar_flush_l2_r && !l2_flush_done);
 `elsif SYNTH_KINTEX_ULTRASCALE
-			st_is_freq_ku_r <= (st_next == Q_FREQ);
+			st_is_freq_ku_r <= (st_is_freq_ku_r && !(freq_fire_ok || (bound_sess_closed && !is_allowed_op_r))) ||
+				((st_c == Q_FLUSH) && l2_flush_done) ||
+				(st_is_exec_r && !exec_spec_c && pb_all_ok && ego_ok && exec_done_is_freq_r);
 			st_exec_rdy_r <= st_exec_next;
 			st_is_dec_r <= 1'b0;
 			f_valid_r <= st_next_is_qcreq || ((st_c == Q_FREQ) && !freq_fire_ok && !(bound_sess_closed && !is_allowed_op_r)) || ((st_c == Q_FLUSH) && l2_flush_done) ||
