@@ -120,7 +120,11 @@ module atg_mc_tlb #(
 	reg [WAY_W-1:0]   tlb_repl  [0:SETS-1];
 
 	/* Combinational L1 TLB lookup for incoming virtual request */
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* max_fanout = 8 *) wire [WAYS-1:0] l1_way_hit;
+`else
 	wire [WAYS-1:0]         l1_way_hit;
+`endif
 	wire [WAYS*PPN_W-1:0]   l1_way_ppn;
 	wire [WAYS*6-1:0]       l1_way_flags;
 	wire [WAYS-1:0]         l1_way_coh;
@@ -138,7 +142,7 @@ module atg_mc_tlb #(
 				wire [3:0] b_set_w = {gb[1:0], a_set[1:0]};
 				assign bank_hit_w[gb] = tlb_v[b_set_w][gw] &&
 					(tlb_sess[b_set_w][gw] == a_session) &&
-					(tlb_vpn[b_set_w][gw] == a_vpn);
+					(tlb_vpn[b_set_w][gw][VPN_W-1:SET_W] == a_vpn[VPN_W-1:SET_W]);
 			end
 			assign l1_way_hit[gw] = bank_hit_w[a_set[3:2]];
 		end else begin : g_l1_gen
