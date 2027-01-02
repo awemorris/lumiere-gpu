@@ -677,7 +677,7 @@ module atg_cp_ctl #(
 	genvar g_snz;
 	generate
 		for (g_snz = 0; g_snz < NSRC; g_snz = g_snz + 1) begin : g_src_nz
-			assign src_nz_w[g_snz] = (|src_tag[g_snz*8 +: 8]) || (|SRC_BLOCK[g_snz*8 +: 4]) ||
+			assign src_nz_w[g_snz] = ((USE_SRC_TAG_NZ != 0) ? src_tag_nz[g_snz] : (|src_tag[g_snz*8 +: 8])) || (|SRC_BLOCK[g_snz*8 +: 4]) ||
 				(|src_kind[g_snz*4 +: 4]) || (|src_stage[g_snz*4 +: 4]);
 		end
 	endgenerate
