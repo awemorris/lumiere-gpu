@@ -865,10 +865,10 @@ module atg_cp_ctl #(
 	end
 
 `ifdef SYNTH_KINTEX_ULTRASCALE
-	reg        f_win_v_r, f_win_nz_r, f_win_tag_nz_r;
+	reg        f_win_v_r, f_win_nz_r, f_s1_tag_nz_ku_r, f_other_tag_nz_ku_r;
 	reg        f_win_is_s0_r, f_win_s1_ovr_r, f_win_is_mc_mmu_r, f_win_is_s0_fw_r;
 	reg        f_wdt_only_r, f_locked_only_r, f_win_use_s1_r;
-	reg [31:0] f_win_info_r, f_s1_addr_ku_r, f_other_addr_ku_r, f_s1_addr_hi_ku_r, f_other_addr_hi_ku_r;
+	reg [31:0] f_s1_info_ku_r, f_other_info_ku_r, f_s1_addr_ku_r, f_other_addr_ku_r, f_s1_addr_hi_ku_r, f_other_addr_hi_ku_r;
 	reg        f_win_bus_fault_r, f_win_act_sess_nz_r;
 	reg [15:0] f_win_mc_sess_id_r, f_win_act_sess_id_r;
 `else
@@ -932,11 +932,10 @@ module atg_cp_ctl #(
 		locked_bad ? GHCI_FAULT_KIND_LOCKED_REG : GHCI_FAULT_KIND_WATCHDOG;
 	wire [31:0] f_host_info_c = {12'd0, 4'd0, f_host_tag_c, GHCI_FAULT_UNIT_CP, f_host_kind_c};
 	wire        f_win_v_c     = bus_fault || f_host_v_c || f_s0_v_c || f_s1_v_c || f_s2_v_c;
-	wire [31:0] f_win_info_c  =
+	wire [31:0] f_other_info_c =
 		bus_fault  ? f_mc_info_c :
 		f_host_v_c ? f_host_info_c :
-		f_s0_v_c   ? f_s0_info_c :
-		f_s1_v_c   ? f_s1_info_c : f_s2_info_c;
+		f_s0_v_c   ? f_s0_info_c : f_s2_info_c;
 	wire [31:0] f_other_addr_c =
 		bus_fault  ? bus_fault_addr_ext[31:0] :
 		f_host_v_c ? 32'd0 :
@@ -964,20 +963,20 @@ module atg_cp_ctl #(
 	end
 	(* max_fanout = 8 *)
 `endif
-	wire        f_win_tag_nz_c =
+	wire        f_other_tag_nz_c =
 		bus_fault  ? (|f_mc_info_c[15:8]) :
 		f_host_v_c ? f_host_tag_nz_c :
 `ifdef SYNTH_KINTEX_ULTRASCALE
-		(f_s0_tag_nz_c || (!f_s0_v_c && (f_s1_tag_nz_c || (!f_s1_v_c && f_s2_tag_nz_c))));
+		(f_s0_tag_nz_c || (!f_s0_v_c && f_s2_tag_nz_c));
 `else
-		f_s0_v_c   ? (|f_s0_info_c[15:8]) :
-		f_s1_v_c   ? (|f_s1_info_c[15:8]) : (f_s2_v_c && (|f_s2_info_c[15:8]));
+		f_s0_v_c   ? (|f_s0_info_c[15:8]) : (f_s2_v_c && (|f_s2_info_c[15:8]));
 `endif
 	always @(posedge clk or posedge rst_ctl_int) begin
 		if (rst_ctl_int) begin
 			f_win_v_r           <= 1'b0;
 			f_win_nz_r          <= 1'b0;
-			f_win_tag_nz_r      <= 1'b0;
+			f_s1_tag_nz_ku_r    <= 1'b0;
+			f_other_tag_nz_ku_r <= 1'b0;
 			f_win_is_s0_r       <= 1'b0;
 			f_win_s1_ovr_r      <= 1'b0;
 			f_win_is_mc_mmu_r   <= 1'b0;
@@ -985,7 +984,8 @@ module atg_cp_ctl #(
 			f_wdt_only_r        <= 1'b0;
 			f_locked_only_r     <= 1'b0;
 			f_win_use_s1_r      <= 1'b0;
-			f_win_info_r        <= 32'd0;
+			f_s1_info_ku_r      <= 32'd0;
+			f_other_info_ku_r   <= 32'd0;
 			f_s1_addr_ku_r      <= 32'd0;
 			f_other_addr_ku_r   <= 32'd0;
 			f_s1_addr_hi_ku_r   <= 32'd0;
@@ -997,7 +997,8 @@ module atg_cp_ctl #(
 		end else begin
 			f_win_v_r           <= f_win_v_c;
 			f_win_nz_r          <= f_win_nz_c;
-			f_win_tag_nz_r      <= f_win_tag_nz_c;
+			f_s1_tag_nz_ku_r    <= f_s1_tag_nz_c;
+			f_other_tag_nz_ku_r <= f_other_tag_nz_c;
 			f_win_is_s0_r       <= !bus_fault && !f_host_v_c && f_s0_v_c;
 			f_win_s1_ovr_r      <= !bus_fault && !f_host_v_c && !f_s0_v_c && f_s1_v_c && (f_s1_info_c[7:4] == 4'd0);
 			f_win_is_mc_mmu_r   <= bus_fault && mmu_flt_b[0];
@@ -1005,7 +1006,8 @@ module atg_cp_ctl #(
 			f_wdt_only_r        <= wdt_fire && !bus_fault && !kick_bad && !kick_absent && !locked_bad;
 			f_locked_only_r     <= locked_bad && !bus_fault && !kick_bad && !kick_absent && !f_s0_v_c && !f_s1_v_c && !f_s2_v_c;
 			f_win_use_s1_r      <= !bus_fault && !f_host_v_c && !f_s0_v_c && f_s1_v_c;
-			f_win_info_r        <= f_win_info_c;
+			f_s1_info_ku_r      <= f_s1_info_c;
+			f_other_info_ku_r   <= f_other_info_c;
 			f_s1_addr_ku_r      <= {f_s1_addr_hi_c, f_s1_addr_lo_c};
 			f_other_addr_ku_r   <= f_other_addr_c;
 			f_s1_addr_hi_ku_r   <= f_s1_addr_hi32_c;
@@ -1019,11 +1021,12 @@ module atg_cp_ctl #(
 
 	wire n_info_nz_c = f_win_nz_r;
 	wire f_win_addr_ovr = fw_fault_addr_ovr_v && (f_win_is_s0_r || f_win_s1_ovr_r);
+	wire [31:0] f_win_info_post_w = f_win_use_s1_r ? f_s1_info_ku_r : f_other_info_ku_r;
 	always @(*) begin
 		any          = f_win_v_r;
-		n_info[15:0] = f_win_info_r[15:0];
-		n_info[23:16]= f_win_is_s0_r ? (f_win_info_r[23:16] | {fw_fault_syndrome[3:0], 4'd0}) : f_win_info_r[23:16];
-		n_info[31:24]= f_win_is_s0_r ? (f_win_info_r[31:24] | fw_fault_syndrome[11:4]) : f_win_info_r[31:24];
+		n_info[15:0] = f_win_info_post_w[15:0];
+		n_info[23:16]= f_win_is_s0_r ? (f_win_info_post_w[23:16] | {fw_fault_syndrome[3:0], 4'd0}) : f_win_info_post_w[23:16];
+		n_info[31:24]= f_win_is_s0_r ? (f_win_info_post_w[31:24] | fw_fault_syndrome[11:4]) : f_win_info_post_w[31:24];
 		n_addr       = f_win_addr_ovr ? fw_fault_addr_ovr[31:0]  : (f_win_use_s1_r ? f_s1_addr_ku_r : f_other_addr_ku_r);
 		n_addr_hi    = f_win_addr_ovr ? fw_fault_addr_ovr[63:32] : (f_win_use_s1_r ? f_s1_addr_hi_ku_r : f_other_addr_hi_ku_r);
 	end
@@ -1228,9 +1231,9 @@ module atg_cp_ctl #(
 	wire take_fault_st = any && can_fault_r[1];
 	wire [7:0] win_tag = n_info[15:8];
 `ifdef SYNTH_KINTEX_ULTRASCALE
-	wire win_tag_nz_c = f_win_tag_nz_r;
+	wire win_tag_nz_c = f_win_use_s1_r ? f_s1_tag_nz_ku_r : f_other_tag_nz_ku_r;
 	wire [15:0] n_fault_sess = f_win_bus_fault_r ? f_win_mc_sess_id_r :
-		f_win_act_sess_nz_r ? (f_win_tag_nz_r ? f_win_act_sess_id_r : 16'd0) :
+		f_win_act_sess_nz_r ? (win_tag_nz_c ? f_win_act_sess_id_r : 16'd0) :
 		{8'd0, win_tag};
 	wire is_session_fault = ((HAS_PROT != 0) || (HAS_HW_WALKER != 0)) && (win_tag_nz_c || (|n_fault_sess));
 	assign is_locked_fault = f_locked_only_r;
