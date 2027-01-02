@@ -62,17 +62,10 @@ module atg_tu_cube_edge #(
 
 	wire oi_lo_s0 = u_in[16];
 	wire oj_lo_s0 = v_in[16];
-`ifdef SYNTH_KINTEX_ULTRASCALE
-	(* max_fanout = 16 *) wire oi_hi_s0 = !u_in[16] && !u_cmp_bo;
-	(* max_fanout = 16 *) wire oj_hi_s0 = !v_in[16] && !v_cmp_bo;
-	(* max_fanout = 16 *) wire oi_s0 = oi_lo_s0 || oi_hi_s0;
-	(* max_fanout = 16 *) wire oj_s0 = oj_lo_s0 || oj_hi_s0;
-`else
 	wire oi_hi_s0 = !u_in[16] && !u_cmp_bo;
 	wire oj_hi_s0 = !v_in[16] && !v_cmp_bo;
 	wire oi_s0 = oi_lo_s0 || oi_hi_s0;
 	wire oj_s0 = oj_lo_s0 || oj_hi_s0;
-`endif
 	wire [1:0] e_s0 = oi_s0 ? {1'b0, oi_hi_s0} : {1'b1, oj_hi_s0};
 
 	reg [2:0] g_s0;
@@ -115,6 +108,19 @@ module atg_tu_cube_edge #(
 	wire in_bnd_s0   = !oi_s0 && !oj_s0;
 	wire one_oob_s0  = oi_s0 ^ oj_s0;
 
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* max_fanout = 8 *) wire sel_u_n1  = (both_oob_s0 && !oi_lo_s0) || (one_oob_s0 && (xi_s0 == 2'd1));
+	(* max_fanout = 8 *) wire sel_u_u   = in_bnd_s0 || (one_oob_s0 && (xi_s0 == 2'd2) && !oi_s0);
+	(* max_fanout = 8 *) wire sel_u_v   = (one_oob_s0 && (xi_s0 == 2'd2) && oi_s0);
+	(* max_fanout = 8 *) wire sel_u_n1u = (one_oob_s0 && (xi_s0 == 2'd3) && !oi_s0);
+	(* max_fanout = 8 *) wire sel_u_n1v = (one_oob_s0 && (xi_s0 == 2'd3) && oi_s0);
+
+	(* max_fanout = 8 *) wire sel_v_n1  = (both_oob_s0 && !oj_lo_s0) || (one_oob_s0 && (xj_s0 == 2'd1));
+	(* max_fanout = 8 *) wire sel_v_u   = (one_oob_s0 && (xj_s0 == 2'd2) && !oi_s0);
+	(* max_fanout = 8 *) wire sel_v_v   = in_bnd_s0 || (one_oob_s0 && (xj_s0 == 2'd2) && oi_s0);
+	(* max_fanout = 8 *) wire sel_v_n1u = (one_oob_s0 && (xj_s0 == 2'd3) && !oi_s0);
+	(* max_fanout = 8 *) wire sel_v_n1v = (one_oob_s0 && (xj_s0 == 2'd3) && oi_s0);
+`else
 	wire sel_u_n1  = (both_oob_s0 && !oi_lo_s0) || (one_oob_s0 && (xi_s0 == 2'd1));
 	wire sel_u_u   = in_bnd_s0 || (one_oob_s0 && (xi_s0 == 2'd2) && !oi_s0);
 	wire sel_u_v   = (one_oob_s0 && (xi_s0 == 2'd2) && oi_s0);
@@ -126,6 +132,7 @@ module atg_tu_cube_edge #(
 	wire sel_v_v   = in_bnd_s0 || (one_oob_s0 && (xj_s0 == 2'd2) && oi_s0);
 	wire sel_v_n1u = (one_oob_s0 && (xj_s0 == 2'd3) && !oi_s0);
 	wire sel_v_n1v = (one_oob_s0 && (xj_s0 == 2'd3) && oi_s0);
+`endif
 
 	wire [2:0]  comb_face = one_oob_s0 ? g_s0 : face_in;
 	wire [15:0] comb_u = (sel_u_n1  ? n1         : 16'd0) |
