@@ -77,8 +77,8 @@ module atg_tu_tb_run #(
 	reg [31:0] d_img  [0:31];
 	reg [31:0] d_fmt  [0:31];
 	reg [31:0] d_row  [0:31];
-	integer di, qmax;
-	reg quick;
+	integer di, qmax, qstart, qend, qidx;
+	reg quick, has_range;
 
 	function [511:0] v3_expect;
 		input [7:0] f_op;
@@ -371,7 +371,15 @@ module atg_tu_tb_run #(
 		nx = 0;
 		nr = 0;
 		quick = $test$plusargs("quick");
+		qstart = 0;
+		qend = 0;
+		has_range = 1'b0;
+		if ($value$plusargs("qstart=%d", qstart))
+			has_range = 1'b1;
+		if ($value$plusargs("qend=%d", qend))
+			has_range = 1'b1;
 		qmax = quick ? 50 : 0;
+		qidx = 0;
 		for (di = 0; di < 32; di = di + 1) begin
 			d_size[di] = 32'd0;
 			d_img[di]  = 32'd0;
@@ -385,7 +393,7 @@ module atg_tu_tb_run #(
 		end
 		@(posedge rst_n);
 		@(negedge clk);
-		while (!$feof(fd) && (qmax == 0 || nq < qmax)) begin
+		while (!$feof(fd) && (qmax == 0 || nq < qmax) && (qend == 0 || qidx < qend)) begin
 			code = $fscanf(fd, "%s", kind);
 			if (code != 1) begin
 				/* end of file */
@@ -433,31 +441,34 @@ module atg_tu_tb_run #(
 				st_we = 1'b0;
 			end else if (kind == "Q") begin
 				code = $fscanf(fd, "%h %h %h %h %h %h\n", op, slot, mask, off, crd, data);
-				if ($test$plusargs("texfx") && op[1:0] == 2'd2)
-					op = op | 8'h10;
-				while (nx - nr >= 2000)
+				if (qidx >= qstart) begin
+					if ($test$plusargs("texfx") && op[1:0] == 2'd2)
+						op = op | 8'h10;
+					while (nx - nr >= 2000)
+						@(negedge clk);
+					x_data[nx % 2048] = cmp_expect(op, slot, mask,
+						v3_expect(op, slot, mask, off, crd, data));
+					x_last[nx % 2048] = $random(seed);
+					while (($random(seed) & 3) == 0)
+						@(negedge clk);
+					tx_valid = 1'b1;
+					tx_op = op;
+					tx_slot = {2'd0, slot[3:0]};
+					tx_samp_slot = {2'd0, slot[3:0]};
+					tx_vs = slot[4];
+					tx_mask = mask;
+					tx_coord = crd;
+					tx_off = off;
+					tx_tag = nx[15:0];
+					tx_last = x_last[nx % 2048];
+					nx = nx + 1;
 					@(negedge clk);
-				x_data[nx % 2048] = cmp_expect(op, slot, mask,
-					v3_expect(op, slot, mask, off, crd, data));
-				x_last[nx % 2048] = $random(seed);
-				while (($random(seed) & 3) == 0)
-					@(negedge clk);
-				tx_valid = 1'b1;
-				tx_op = op;
-				tx_slot = {2'd0, slot[3:0]};
-				tx_samp_slot = {2'd0, slot[3:0]};
-				tx_vs = slot[4];
-				tx_mask = mask;
-				tx_coord = crd;
-				tx_off = off;
-				tx_tag = nx[15:0];
-				tx_last = x_last[nx % 2048];
-				nx = nx + 1;
-				@(negedge clk);
-				while (!tx_hs)
-					@(negedge clk);
-				tx_valid = 1'b0;
-				nq = nq + 1;
+					while (!tx_hs)
+						@(negedge clk);
+					tx_valid = 1'b0;
+					nq = nq + 1;
+				end
+				qidx = qidx + 1;
 			end else if (kind == "P") begin
 				code = $fscanf(fd, "%s\n", gname);
 				while (nr < nx)
@@ -735,7 +746,9 @@ module atg_tu_tb;
 		rst_n <= 1'b1;
 		wait (d32 && d64 && dob);
 		if (e32 == 0 && e64 == 0 && eob == 0 &&
-		    ($test$plusargs("quick") ? (n32 >= 50 && n64 >= 50) : (n32 > 1000 && n64 > 1000)))
+		    ($test$plusargs("quick") ? (n32 >= 50 && n64 >= 50) :
+		     ($test$plusargs("qstart") || $test$plusargs("qend")) ? (n32 > 0 && n64 > 0) :
+		     (n32 > 1000 && n64 > 1000)))
 			$display("PASS atg_tu");
 		else
 			$display("FAIL atg_tu: %0d / %0d / %0d errors, %0d / %0d quads", e32, e64, eob, n32, n64);

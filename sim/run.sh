@@ -88,9 +88,9 @@ fi
 all=$(ls "$SIM_TB_DIR"/*_tb.v | sed 's|.*/||; s|_tb\.v$||')
 # atg_top_fw has no testbench file (a mode of the Verilator harness, below).
 all="$all atg_top_fw"
-LONG="atg_rx_model atg_su_ids atg_su_ldswg atg_top_shade atg_top_cs atg_top_tex atg_top_msaa atg_top_core atg_top_raster atg_dc_tgen atg_top_fw atg_dc_fixed"
+LONG="atg_rx_model atg_su_ids atg_su_ldswg atg_top_shade atg_top_cs atg_top_tex atg_top_msaa atg_top_core atg_top_raster atg_dc_tgen atg_top_fw atg_dc_fixed atg_tu"
 DIAG="atg_su_exp_diag"
-QUICK="atg_top_tex atg_top_cs atg_top_fw atg_dc_tgen:+quick atg_top_core:+fmt_only"
+QUICK="atg_top_tex atg_top_cs atg_top_fw atg_dc_tgen:+quick atg_top_core:+fmt_only atg_tu:+quick"
 is_usp=0
 case "$GPU_RTL_DIR" in
 	*ultrascale*) is_usp=1 ;;
