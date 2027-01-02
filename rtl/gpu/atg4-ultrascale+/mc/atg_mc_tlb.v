@@ -132,17 +132,15 @@ module atg_mc_tlb #(
 	for (gw = 0; gw < WAYS; gw = gw + 1) begin : g_l1_lk
 `ifdef SYNTH_KINTEX_ULTRASCALE
 		if (SETS == 16) begin : g_l1_4x4
-			wire [3:0] sess_bank_hit_w;
-			wire [3:0] vpn_bank_hit_w;
+			wire [3:0] bank_hit_w;
 			genvar gb;
 			for (gb = 0; gb < 4; gb = gb + 1) begin : g_bank
 				wire [3:0] b_set_w = {gb[1:0], a_set[1:0]};
-				assign sess_bank_hit_w[gb] = tlb_v[b_set_w][gw] &&
-					(tlb_sess[b_set_w][gw] == a_session);
-				assign vpn_bank_hit_w[gb] =
+				assign bank_hit_w[gb] = tlb_v[b_set_w][gw] &&
+					(tlb_sess[b_set_w][gw] == a_session) &&
 					(tlb_vpn[b_set_w][gw][VPN_W-1:SET_W] == a_vpn[VPN_W-1:SET_W]);
 			end
-			assign l1_way_hit[gw] = sess_bank_hit_w[a_set[3:2]] && vpn_bank_hit_w[a_set[3:2]];
+			assign l1_way_hit[gw] = bank_hit_w[a_set[3:2]];
 		end else begin : g_l1_gen
 			assign l1_way_hit[gw] = tlb_v[a_set][gw] && (tlb_sess[a_set][gw] == a_session) && (tlb_vpn[a_set][gw] == a_vpn);
 		end
