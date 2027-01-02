@@ -168,7 +168,8 @@ module atg_blt #(
 	wire blt_int_req_ready = !req_valid_r || req_ready;
 `elsif SYNTH_KINTEX_ULTRASCALE
 	(* max_fanout = 8 *) reg req_valid_r;
-	wire blt_int_req_ready = !req_valid_r || req_ready;
+	(* keep = "true" *) wire blt_int_req_ready = !req_valid_r || req_ready;
+	(* keep = "true" *) wire blt_b2d_req_ready = !req_valid_r || req_ready;
 `else
 	reg req_valid_r;
 	wire blt_int_req_ready = !req_valid_r || req_ready;
@@ -223,7 +224,11 @@ module atg_blt #(
 		.error(d_error),
 		.error_kind(d_kind),
 		.req_valid(d_req_valid),
+`ifdef SYNTH_KINTEX_ULTRASCALE
+		.req_ready(blt_b2d_req_ready),
+`else
 		.req_ready(blt_int_req_ready),
+`endif
 		.req_write(d_req_write),
 		.req_line(d_req_line),
 		.req_be(d_req_be),
@@ -269,7 +274,11 @@ module atg_blt #(
 				.error(r_error),
 				.error_kind(r_kind),
 				.req_valid(r_req_valid),
-				.req_ready(blt_int_req_ready),
+		`ifdef SYNTH_KINTEX_ULTRASCALE
+		.req_ready(blt_b2d_req_ready),
+`else
+		.req_ready(blt_int_req_ready),
+`endif
 				.req_write(r_req_write),
 				.req_line(r_req_line),
 				.req_be(r_req_be),

@@ -3816,6 +3816,26 @@ module atg_blt_2d #(
 	wire bst_rd_rdy_0 = bst_rd_can && bst_bank_ready_0 && req_rdy_i;
 	wire bst_rd_rdy_1 = bst_rd_can && bst_bank_ready_1 && req_rdy_i;
 	wire bst_rd_rdy   = bst_rd_can && bst_bank_ready && req_rdy_i;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	wire p_two_line_cond = !p_two_lines || bw_sub;
+	wire issue_two_ok = !mc_issue || (!s3_valid && req_rdy_i && p_two_line_cond);
+	wire issue_rdy_0 = bank_avail[0] && issue_two_ok;
+	wire issue_rdy_1 = bank_avail[1] && issue_two_ok;
+	wire issue_fire_0 = p_valid_iss0 && issue_rdy_0;
+	wire issue_fire_1 = p_valid_iss0 && issue_rdy_1;
+
+	wire copy_rd_ready = issue_two_ok;
+	(* keep = "true" *) wire issue_pre_nopend = p_valid_iss1 && bst_bank_ready && (!mc_issue || (!s3_valid && p_two_line_cond));
+	(* keep = "true" *) wire issue_req_rdy_ctl  = !mc_issue || req_rdy_i;
+	(* keep = "true" *) wire issue_req_rdy_meta = !mc_issue || req_rdy_i;
+	(* keep = "true" *) wire issue_req_rdy_skid = !mc_issue || req_rdy_i;
+	(* keep = "true" *) wire issue_close_pre  = issue_pre_nopend && bank_close_cond;
+	assign issue_rdy = bst_bank_ready && (!mc_issue || (!s3_valid && p_two_line_cond)) && issue_req_rdy_skid;
+	wire issue_fire_nopend = p_valid_iss1 && copy_rd_ready;
+	wire issue_fire = issue_pre_nopend && issue_req_rdy_ctl;
+	(* max_fanout = 16 *) wire issue_fire_meta = issue_pre_nopend && issue_req_rdy_meta;
+	wire issue_close_fire = issue_close_pre && issue_req_rdy_ctl;
+`else
 	wire p_two_line_cond = !p_two_lines || bw_sub;
 	wire issue_two_ok = !mc_issue || (!s3_valid && req_rdy_i && p_two_line_cond);
 	wire issue_rdy_0 = bank_avail[0] && issue_two_ok;
@@ -3829,8 +3849,6 @@ module atg_blt_2d #(
 	wire issue_fire = issue_fire_nopend && bst_bank_ready;
 `ifdef SYNTH_KINTEX7
 	wire issue_close_fire = (bank_close_cond && issue_fire_nopend) && bst_bank_ready;
-`elsif SYNTH_KINTEX_ULTRASCALE
-	wire issue_close_fire = (bank_close_cond && issue_fire_nopend) && bst_bank_ready;
 `else
 	wire issue_iss_ok = p_valid_iss1 && (!mc_issue || (!s3_valid && req_rdy_i && p_two_line_cond));
 	wire close_p_hi = (p_seg_last && p_rows_b_zero) || r_bw_seg_last;
@@ -3838,6 +3856,7 @@ module atg_blt_2d #(
 	wire issue_close_0 = (!bw_bank && bank_avail[0] && issue_iss_ok) && close_cond_opt;
 	wire issue_close_1 = ( bw_bank && bank_avail[1] && issue_iss_ok) && close_cond_opt;
 	wire issue_close_fire = issue_close_0 || issue_close_1;
+`endif
 `endif
 
 
@@ -5330,10 +5349,17 @@ module atg_blt_2d #(
 		p_dline
 	};
 
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	always @(posedge clk) begin
+		if (issue_fire_meta)
+			meta_ram[meta_waddr] <= meta_wdata;
+	end
+`else
 	always @(posedge clk) begin
 		if (issue_fire)
 			meta_ram[meta_waddr] <= meta_wdata;
 	end
+`endif
 
 `ifndef SYNTHESIS
 	always @(posedge clk) begin
