@@ -164,6 +164,8 @@ module atg_mc_tlb #(
 	reg                  mq_pviol  [0:MQ_DEPTH-1];
 	/* Age matrix for strict FIFO ordering: mq_older[i][j] == 1 means i arrived before j */
 	reg [MQ_DEPTH-1:0]   mq_older  [0:MQ_DEPTH-1];
+	reg [MQ_DEPTH-1:0]   mq_active_r;
+	reg                  tlb_mq_empty_r;
 
 	/* Per-entry status & key match vectors (avoids unpacked array @* warnings) */
 	wire [MQ_DEPTH-1:0] mq_free_vec, mq_same_vec, mq_ready_vec, mq_wait_vec, mq_asked_vec, mq_active_vec;
@@ -193,7 +195,11 @@ module atg_mc_tlb #(
 
 	wire a_same_page_in_mq = |mq_same_vec;
 	wire mq_has_free = |mq_free_vec;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* max_fanout = 16 *) wire mq_ready_v = |mq_ready_vec;
+`else
 	wire mq_ready_v = |mq_ready_vec;
+`endif
 	wire mq_wait_v = |mq_wait_vec;
 	wire mmu_in_flight = |mq_asked_vec;
 
@@ -287,7 +293,11 @@ module atg_mc_tlb #(
 	assign o_tlb_fault = (!a_phys_req && mq_ready_v) ? mq_fault[mq_ready_idx] : 1'b0;
 
 	wire take_phys    = a_phys_req && o_take;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* max_fanout = 16 *) wire take_mq = !a_phys_req && mq_ready_v && o_take;
+`else
 	wire take_mq      = !a_phys_req && mq_ready_v && o_take;
+`endif
 	wire take_v_hit   = !a_phys_req && !mq_ready_v && a_v_hit_ok && o_take;
 	wire take_v_enq   = a_v_enqueue;
 	assign a_take     = take_phys || take_v_hit || take_v_enq;
@@ -327,6 +337,8 @@ module atg_mc_tlb #(
 			mmu_req_perm_viol <= 1'b0;
 			tlb_flush_done    <= 1'b0;
 			ask_idx_r         <= {$clog2(MQ_DEPTH){1'b0}};
+			mq_active_r       <= {MQ_DEPTH{1'b0}};
+			tlb_mq_empty_r    <= 1'b1;
 		end else if (flush) begin
 			for (mi = 0; mi < MQ_DEPTH; mi = mi + 1) begin
 				mq_st[mi]    <= MQ_EMPTY;
@@ -335,6 +347,8 @@ module atg_mc_tlb #(
 			end
 			mmu_req_valid  <= 1'b0;
 			tlb_flush_done <= 1'b0;
+			mq_active_r    <= {MQ_DEPTH{1'b0}};
+			tlb_mq_empty_r <= 1'b1;
 		end else begin
 			tlb_flush_done <= 1'b0;
 
@@ -351,8 +365,13 @@ module atg_mc_tlb #(
 			end
 
 			/* 2. Drain completed MQ entry */
+			for (mi = 0; mi < MQ_DEPTH; mi = mi + 1) begin
+				if (!a_phys_req && o_take && mq_ready_oldest[mi]) begin
+					mq_st[mi]       <= MQ_EMPTY;
+					mq_active_r[mi] <= 1'b0;
+				end
+			end
 			if (take_mq) begin
-				mq_st[mq_ready_idx]    <= MQ_EMPTY;
 				mq_older[mq_ready_idx] <= {MQ_DEPTH{1'b0}};
 				for (mi = 0; mi < MQ_DEPTH; mi = mi + 1)
 					mq_older[mi][mq_ready_idx] <= 1'b0;
@@ -360,7 +379,9 @@ module atg_mc_tlb #(
 
 			/* 3. Enqueue virtual miss / ordered request */
 			if (take_v_enq) begin
-				mq_st[mq_free_idx]    <= MQ_WAIT;
+				mq_st[mq_free_idx]       <= MQ_WAIT;
+				mq_active_r[mq_free_idx] <= 1'b1;
+				tlb_mq_empty_r           <= 1'b0;
 				mq_head[mq_free_idx]  <= a_head;
 				mq_data[mq_free_idx]  <= a_data;
 				mq_stale[mq_free_idx] <= 1'b0;
@@ -368,6 +389,8 @@ module atg_mc_tlb #(
 				mq_older[mq_free_idx] <= {MQ_DEPTH{1'b0}};
 				for (mi = 0; mi < MQ_DEPTH; mi = mi + 1)
 					mq_older[mi][mq_free_idx] <= mq_active_vec[mi] && !(take_mq && (mi == mq_ready_idx));
+			end else if (take_mq) begin
+				tlb_mq_empty_r <= ~(|(mq_active_r & ~mq_ready_oldest));
 			end
 
 			/* 4. Launch next MQ_WAIT to MMU if channel idle */
@@ -431,8 +454,7 @@ module atg_mc_tlb #(
 		end
 	end
 
-	wire mq_empty_all = ~(|mq_active_vec);
-	assign tlb_idle = mq_empty_all && !mmu_req_valid;
+	assign tlb_idle = tlb_mq_empty_r && !mmu_req_valid;
 
 	wire unused_ok = &{1'b0, mq_head[0], mq_data[0]};
 endmodule
