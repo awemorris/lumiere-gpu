@@ -188,6 +188,8 @@ On Kintex-7 speedgrade -2 (`xc7k325tffg900-2`), achieving out-of-context (OOC) t
 closure at 250 MHz (period 4.000 ns, WNS >= 0.000 ns) while strictly adhering to these
 five structural rules serves as the verified gate to ensure 1.5 GHz timing closure at 5nm ASIC.
 
+The target frequency on the XCKU5P (`xcku5p-ffvb676-2-i`) is 400 MHz (period 2.500 ns).
+
 Board clocking
 --------------
 

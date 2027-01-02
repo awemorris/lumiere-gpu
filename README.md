@@ -109,7 +109,7 @@ RTL for its network is not in this repository yet.
 
 - Each node can be either an ASIC board or an FPGA board, such as the XCKU5P.
 - No PCIe is required for a `Shader Node`.
-- The target frequency is 1.7GHz for 5nm ASIC and 500 MHz for FPGA (at `-2` speed grade).
+- The target frequency is 1.7GHz for 5nm ASIC and 400 MHz for the XCKU5P FPGA (at `-2` speed grade).
 - The `Core Node` is optional, as the host computer can handle control and provide main memory.
 - The `QSFP28 Switch` is optional, as the host computer can directly accommodate QSFP28 cards.
 

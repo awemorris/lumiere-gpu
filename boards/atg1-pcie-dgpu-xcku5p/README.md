@@ -2,6 +2,8 @@
 
 Target device: `xcku5p-ffvb676-2-i` (Kintex UltraScale+ KU5P, -2 industrial).
 
+**Target frequency: 400 MHz** for the GPU core clock (`gclk`, `GCLK_DIV=3`, the default).
+
 ## Hardware Spec (Verified against Schematic & Reference Projects)
 - **DDR4**: 2x `MT40A256M16GE-075E` (32-bit DQ bus, 2666 MT/s, 4:1 PHY = 256-bit AXI4 UI at 333.3 MHz, 1 GiB, 100 MHz differential refclk on `T24`/`U24`).
 - **PCIe**: PCIe 3.0 x4 (`xdma` in `AXI_Bridge` mode, 128-bit AXI, BAR0 128 KiB regs, BAR2 64 MiB local window, 1 MSI vector, 100 MHz refclk on `AB7`, `PERSTN` on `F22`).
