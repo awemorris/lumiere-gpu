@@ -1150,11 +1150,13 @@ module atg_su #(
 	wire cs_is_mesh_act;
 	reg init_valid_q, fl_init_valid_q;
 	reg [WARP_W-1:0] init_warp_q, fl_init_warp_q;
+	reg [1:0] init_stage_q;
 	integer wsi;
 	always @(posedge clk or posedge rst_p) begin
 		if (rst_p) begin
 			init_valid_q <= 1'b0;
 			init_warp_q <= {WARP_W{1'b0}};
+			init_stage_q <= 2'd0;
 			fl_init_valid_q <= 1'b0;
 			fl_init_warp_q <= {WARP_W{1'b0}};
 			for (wsi = 0; wsi < NWARPS; wsi = wsi + 1)
@@ -1162,10 +1164,11 @@ module atg_su #(
 		end else begin
 			init_valid_q <= init_valid;
 			init_warp_q <= init_warp;
+			init_stage_q <= vl_go_ws ? 2'd0 : (cs_is_mesh_act ? 2'd3 : 2'd2);
 			fl_init_valid_q <= fl_init_valid;
 			fl_init_warp_q <= fl_init_warp;
 			if (init_valid_q)
-				warp_stage[init_warp_q] <= vl_go_ws ? 2'd0 : (cs_is_mesh_act ? 2'd3 : 2'd2);
+				warp_stage[init_warp_q] <= init_stage_q;
 			if (fl_init_valid_q)
 				warp_stage[fl_init_warp_q] <= 2'd1;
 		end

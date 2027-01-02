@@ -30,40 +30,80 @@ RING_BASE = 0x000F0000
 
 # Operations of the input ring: [29:24] of a header, [7:0] payload words.
 OP_SET_REG, OP_BLT, OP_DRAW, OP_DISPATCH, OP_FENCE, OP_WAIT_IDLE = 1, 2, 3, 4, 5, 6
-OP_LOAD_CONST, OP_LOAD_PROGRAM, OP_INVALIDATE = 7, 8, 12
+OP_LOAD_CONST, OP_LOAD_PROGRAM, OP_INVALIDATE, OP_QUERY = 7, 8, 12, 14
 
 # STATE words (spec/atg3.md, the STATE map).
-S_BLT = 0x000		# + 0..11 blitter registers
+S_BLT = 0x000		# + 0..14 blitter registers
 S_TOPOLOGY, S_INDEX_FORMAT, S_FIRST, S_COUNT = 0x020, 0x022, 0x023, 0x024
 S_PRIM_RESTART, S_INSTANCE_COUNT, S_FIRST_INSTANCE, S_VERTEX_OFFSET = 0x025, 0x026, 0x027, 0x028
 S_ATTR = 0x030		# + 2k the base, + 2k + 1 the stride and format
 S_VIEWPORT = 0x050	# x scale, y scale, x offset, y offset, z scale, z offset
 S_SCISSOR_MIN, S_SCISSOR_MAX, S_CULL = 0x056, 0x057, 0x058
+S_DEPTH_CLAMP, S_RAST_MODE = 0x059, 0x05A
 S_VARYING_COUNT, S_PROVOKING, S_MS_CTRL, S_SAMPLE_KILL = 0x05B, 0x05D, 0x05E, 0x05F
+S_DEPTH_BIAS_CONST, S_DEPTH_BIAS_SLOPE, S_DEPTH_BIAS_CLAMP = 0x060, 0x061, 0x062
+S_LINE_WIDTH = 0x063
 S_RT_BASE, S_RT_STRIDE, S_RT_FORMAT, S_RT_SIZE = 0x070, 0x071, 0x072, 0x073
 S_DS_BASE, S_DS_STRIDE, S_DEPTH = 0x074, 0x075, 0x076
-S_BLEND, S_WRITE_MASK = 0x07A, 0x07C
+S_STENCIL_FRONT, S_STENCIL_OPS, S_STENCIL_BACK = 0x077, 0x078, 0x079
+S_BLEND, S_BLEND_CONST, S_WRITE_MASK, S_RT_FORMATS = 0x07A, 0x07B, 0x07C, 0x07D
+S_RT1_BASE, S_BLEND1 = 0x07E, 0x084
+S_BLEND_CONST_R = 0x087
+S_DEPTH_BOUNDS_MIN, S_DEPTH_BOUNDS_MAX, S_ROP_CTRL = 0x08B, 0x08C, 0x08D
 S_TU = 0x090		# + 16 s + word, 16 slots
+S_TU_VS = 0x200		# + 16 s + word, vertex stage slots
 S_VS_BASE, S_FS_BASE = 0x190, 0x192
 S_ATTR_DST = 0x1C0	# + k
+S_ATTR_LIMIT = 0x1D0	# + k
 NATTR = 16
 
 KNOWN = ({S_TOPOLOGY, S_INDEX_FORMAT, S_FIRST, S_COUNT, S_PRIM_RESTART,
           S_INSTANCE_COUNT, S_FIRST_INSTANCE, S_VERTEX_OFFSET, S_SCISSOR_MIN,
-          S_SCISSOR_MAX, S_CULL, S_VARYING_COUNT, S_PROVOKING, S_MS_CTRL,
-          S_SAMPLE_KILL, S_RT_BASE, S_RT_STRIDE, S_RT_FORMAT, S_RT_SIZE,
-          S_DS_BASE, S_DS_STRIDE, S_DEPTH, S_BLEND, S_WRITE_MASK, S_VS_BASE,
-          S_FS_BASE}
-         | set(range(S_BLT, S_BLT + 12))
-         | set(range(S_ATTR, S_ATTR + 8))
+          S_SCISSOR_MAX, S_CULL, S_DEPTH_CLAMP, S_RAST_MODE, S_VARYING_COUNT,
+          S_PROVOKING, S_MS_CTRL, S_SAMPLE_KILL, S_DEPTH_BIAS_CONST,
+          S_DEPTH_BIAS_SLOPE, S_DEPTH_BIAS_CLAMP, S_LINE_WIDTH, S_RT_BASE,
+          S_RT_STRIDE, S_RT_FORMAT, S_RT_SIZE, S_DS_BASE, S_DS_STRIDE,
+          S_DEPTH, S_STENCIL_FRONT, S_STENCIL_OPS, S_STENCIL_BACK, S_BLEND,
+          S_BLEND_CONST, S_WRITE_MASK, S_RT_FORMATS, S_DEPTH_BOUNDS_MIN,
+          S_DEPTH_BOUNDS_MAX, S_ROP_CTRL, S_VS_BASE, S_FS_BASE}
+         | set(range(S_BLT, S_BLT + 15))
+         | set(range(S_ATTR, S_ATTR + 2 * NATTR))
          | set(range(S_VIEWPORT, S_VIEWPORT + 6))
+         | set(range(S_RT1_BASE, S_RT1_BASE + 6))
+         | set(range(S_BLEND1, S_BLEND1 + 3))
+         | set(range(S_BLEND_CONST_R, S_BLEND_CONST_R + 4))
          | set(range(S_TU, S_TU + 256))
-         | set(range(S_ATTR_DST, S_ATTR_DST + NATTR)))
+         | set(range(S_TU_VS, S_TU_VS + 256))
+         | set(range(S_ATTR_DST, S_ATTR_DST + NATTR))
+         | set(range(S_ATTR_LIMIT, S_ATTR_LIMIT + NATTR)))
 
 # GhciFormat codes (include/ghci_cmd.h).
-F_R5G6B5, F_RGBA8, F_BGRA8 = 0x02, 0x20, 0x28
+F_R8_UNORM, F_R5G6B5, F_RGBA8, F_BGRA8 = 0x10, 0x02, 0x20, 0x28
 F_R32F, F_RG32F, F_RGB32F, F_RGBA32F = 0x54, 0x5C, 0x64, 0x6C
-F_D32F, F_D24S8 = 0x72, 0x74
+F_D16, F_D32F, F_D24S8 = 0x70, 0x72, 0x74
+
+# VkFormat -> (GhciFormat, components, bytes)
+VK_TO_GHCI = {
+    3: (0x01, 4, 2), 4: (0x02, 3, 2), 8: (0x03, 4, 2),
+    9: (0x10, 1, 1), 10: (0x11, 1, 1), 13: (0x12, 1, 1), 14: (0x13, 1, 1),
+    16: (0x18, 2, 2), 17: (0x19, 2, 2), 20: (0x1A, 2, 2), 21: (0x1B, 2, 2),
+    37: (0x20, 4, 4), 38: (0x21, 4, 4), 41: (0x22, 4, 4), 42: (0x23, 4, 4),
+    43: (0x24, 4, 4), 44: (0x28, 4, 4), 50: (0x2C, 4, 4),
+    64: (0x04, 4, 4), 68: (0x05, 4, 4),
+    70: (0x30, 1, 2), 71: (0x31, 1, 2), 74: (0x32, 1, 2), 75: (0x33, 1, 2), 76: (0x34, 1, 2),
+    77: (0x38, 2, 4), 78: (0x39, 2, 4), 81: (0x3A, 2, 4), 82: (0x3B, 2, 4), 83: (0x3C, 2, 4),
+    91: (0x40, 4, 8), 92: (0x41, 4, 8), 95: (0x42, 4, 8), 96: (0x43, 4, 8), 97: (0x44, 4, 8),
+    98: (0x52, 1, 4), 99: (0x53, 1, 4), 100: (0x54, 1, 4),
+    101: (0x5A, 2, 8), 102: (0x5B, 2, 8), 103: (0x5C, 2, 8),
+    104: (0x62, 3, 12), 105: (0x63, 3, 12), 106: (0x64, 3, 12),
+    107: (0x6A, 4, 16), 108: (0x6B, 4, 16), 109: (0x6C, 4, 16),
+    122: (0x06, 3, 4), 123: (0x07, 3, 4),
+    124: (0x70, 1, 2), 125: (0x71, 1, 4), 126: (0x72, 1, 4), 127: (0x73, 1, 1),
+    129: (0x74, 2, 4), 130: (0x75, 2, 8),
+    147: (0x90, 3, 8), 148: (0x91, 3, 8), 149: (0x92, 4, 8), 150: (0x93, 4, 8),
+    151: (0x94, 4, 16), 152: (0x95, 4, 16), 153: (0x96, 1, 8), 154: (0x97, 1, 8),
+    155: (0x98, 2, 16), 156: (0x99, 2, 16),
+}
 
 # The vertex format codes of ATTR_DESC [31:16] and their GhciFormat and
 # components.
@@ -123,6 +163,9 @@ class Scene:
         self.s = {}
         self.pass_desc = None		# the open render pass
         self.bound = {}			# the last value of each bind
+        self.query_active = False
+        self.query_va = 0
+        self.next_query_va = None
 
     def st(self, idx):
         return self.s.get(idx, 0)
@@ -169,7 +212,7 @@ class Scene:
         return flags
 
     def attributes(self):
-        """(slot, format, stride) of every enabled attribute."""
+        """(slot, format, stride, limit) of every enabled attribute."""
         out = []
         reg = 0
         for k in range(NATTR):
@@ -177,31 +220,51 @@ class Scene:
             if dst == 0:
                 continue
             desc = self.st(S_ATTR + 2 * k + 1)
-            if desc >> 16 not in ATTR_FORMATS or dst >> 8:
-                raise Unsupported('attribute %d: descriptor %08x destination %08x' % (k, desc, dst))
-            fmt, n = ATTR_FORMATS[desc >> 16]
+            vk = dst >> 24
+            if vk:
+                if vk not in VK_TO_GHCI:
+                    raise Unsupported('attribute %d: VkFormat %d' % (k, vk))
+                fmt, n, _ = VK_TO_GHCI[vk]
+            else:
+                if desc >> 16 not in ATTR_FORMATS:
+                    raise Unsupported('attribute %d: descriptor %08x destination %08x' % (k, desc, dst))
+                fmt, n = ATTR_FORMATS[desc >> 16]
             if dst & 63 != reg or (dst >> 6 & 3) + 1 != n:
                 raise Unsupported('attribute %d: destination %02x, a pipeline gives r%d, %d '
                                   'components' % (k, dst, reg, n))
             reg += n
-            out.append((k, fmt, desc & 0xFFFF))
+            lim = self.st(S_ATTR_LIMIT + k)
+            size = (lim & 0x7FFFFFFF) if (lim & 0x80000000) else 0x00100000
+            out.append((k, fmt, desc & 0xFFFF, size))
         return out
 
     def depth_format(self):
         dep = self.st(S_DEPTH)
-        if dep & ~0x7F:
-            raise Unsupported('DEPTH %08x' % dep)
-        if not dep & 0x60:
-            return 0
-        return F_D32F if dep & 0x40 else F_D24S8
+        if dep & 0x80:
+            return F_D16
+        if dep & 0x40:
+            return F_D32F
+        if dep & 0x20:
+            return F_D24S8
+        return 0
 
     def render_pass(self):
         d = [0] * 48
+        rt_fmts = self.st(S_RT_FORMATS)
         if self.st(S_RT_FORMAT) not in RT_FORMATS:
             raise Unsupported('RT_FORMAT %d' % self.st(S_RT_FORMAT))
-        fmt, _ = RT_FORMATS[self.st(S_RT_FORMAT)]
+        fmt0, _ = RT_FORMATS[self.st(S_RT_FORMAT)]
+        if rt_fmts & 0xFF:
+            fmt0 = VK_TO_GHCI[rt_fmts & 0xFF][0]
         if self.st(S_RT_BASE):
-            d[0:4] = [self.st(S_RT_BASE), 0, self.st(S_RT_STRIDE), fmt]
+            d[0:4] = [self.st(S_RT_BASE), 0, self.st(S_RT_STRIDE), fmt0]
+        for k in range(1, 4):
+            base = self.st(S_RT1_BASE + 2 * (k - 1))
+            stride = self.st(S_RT1_BASE + 2 * (k - 1) + 1)
+            vk = (rt_fmts >> (8 * k)) & 0xFF
+            if base:
+                fk = VK_TO_GHCI[vk][0] if vk else fmt0
+                d[4 * k:4 * k + 4] = [base, 0, stride, fk]
         dfmt = self.depth_format()
         if dfmt and self.st(S_DS_BASE):
             d[32:36] = [self.st(S_DS_BASE), 0, self.st(S_DS_STRIDE), dfmt]
@@ -230,22 +293,42 @@ class Scene:
         topo = self.st(S_TOPOLOGY)
         if topo > 5:
             raise Unsupported('TOPOLOGY %d' % topo)
-        d[8] = topo | (self.st(S_PRIM_RESTART) & 1) << 3 | self.ms_flags()
+        dclamp = self.st(S_DEPTH_CLAMP) & 1
+        d[8] = topo | (self.st(S_PRIM_RESTART) & 1) << 3 | dclamp << 4 | self.ms_flags()
         cull = self.st(S_CULL)
         if cull & ~7:
             raise Unsupported('CULL %08x' % cull)
+        rast = self.st(S_RAST_MODE)
+        dbias_en = rast & 1
+        rdisc = (rast >> 6) & 1
+        lw = self.st(S_LINE_WIDTH)
+        lw44 = max(16, (lw >> 4) & 0xFF) if lw else 16
         # CULL [2]: counterclockwise is front; the pipeline's bit: clockwise is.
-        d[9] = cull & 3 | (0 if cull & 4 else 1) << 2 | 16 << 6
+        d[9] = (cull & 3 | (0 if cull & 4 else 1) << 2 | dbias_en << 5
+                | lw44 << 6 | rdisc << 14)
         dep = self.st(S_DEPTH)
+        ds_word = 0
         if self.depth_format() and self.st(S_DS_BASE):
-            d[10] = dep & 0x1F
+            ds_word |= dep & 0x1F
+            if dep & 0x100:
+                sf = self.st(S_STENCIL_FRONT)
+                sb = self.st(S_STENCIL_BACK)
+                sops = self.st(S_STENCIL_OPS)
+                f_ops = sops & 0x1FF
+                b_ops = (sops >> 16) & 0x1FF
+                f_cmp = (sf >> 24) & 7
+                b_cmp = (sb >> 24) & 7
+                sep = 1 if (b_ops != f_ops or b_cmp != f_cmp) else 0
+                ds_word |= (1 << 5) | (f_ops << 6) | (f_cmp << 15) | (b_ops << 18) | (b_cmp << 27) | (sep << 30)
+        d[10] = ds_word
         blend = self.st(S_BLEND)
         d[11] = self.blend_word(blend) | (self.st(S_WRITE_MASK) & 0xF) << 27
         varying = self.st(S_VARYING_COUNT)
-        d[13] = self.regs | self.regs << 8 | (varying + 3) // 4 << 24
+        regs = 63 if varying > 16 else self.regs
+        d[13] = regs | regs << 8 | (varying + 3) // 4 << 24
         ms_ctrl = self.st(S_MS_CTRL)
         d[15] = self.fs_flags(self.st(S_FS_BASE)) | (1 << 16 if (ms_ctrl & 0x10) else 0)
-        for k, fmt, _ in attrs:
+        for k, fmt, _, _ in attrs:
             base = self.st(S_ATTR + 2 * k)
             d[16 + k] = fmt | k << 8
             if base == 0:
@@ -297,7 +380,7 @@ class Scene:
     def texture(self, t):
         """The 32-byte texture descriptor of a slot's 16 words t."""
         base, size, image, stride, fmt, row = t[0], t[1], t[2], t[3], t[6], t[7]
-        if any(t[8:]) or fmt:
+        if any(t[8:]):
             raise Unsupported('texture slot words %s' % ' '.join('%08x' % w for w in t))
         levels = image & 0xF
         code = image >> 4 & 0xF
@@ -306,9 +389,18 @@ class Scene:
         ms_bits = image >> 12 & 3
         samples = 4 if ms_bits == 2 else (2 if ms_bits == 1 else 1)
         count = image >> 16
-        if code not in TEX_FORMATS or (image >> 14 & 3) or view > 3 or row > 3 or levels == 0:
+        vk = fmt & 0xFF
+        if vk:
+            if vk not in VK_TO_GHCI:
+                raise Unsupported('TEX_FORMAT VkFormat %d' % vk)
+            gfmt = VK_TO_GHCI[vk][0]
+        else:
+            if code not in TEX_FORMATS:
+                raise Unsupported('TEX_IMAGE %08x' % image)
+            gfmt = TEX_FORMATS[code]
+        if (image >> 14 & 3) or view > 3 or row > 3 or levels == 0:
             raise Unsupported('TEX_IMAGE %08x' % image)
-        flags = tiled | row << 3
+        flags = tiled | ((fmt >> 8) & 1) << 2 | row << 3
         dim, depth = 1, 1
         if view == 1:
             flags |= 1 << 5
@@ -317,16 +409,27 @@ class Scene:
             dim, depth = 2, count
         elif view == 3:
             dim, depth = 3, 6
-        swizzle = 2 | 3 << 3 | 4 << 6 | 5 << 9
-        return [base, 0, size, depth | TEX_FORMATS[code] << 16 | levels << 24, 0, stride,
+        swz = (fmt >> 9) & 0xFFF
+        swizzle = 0
+        for c in range(4):
+            s = (swz >> (3 * c)) & 7
+            g = (s - 1) if 1 <= s <= 6 else (2 + c)
+            swizzle |= g << (3 * c)
+        return [base, 0, size, depth | gfmt << 16 | levels << 24, 0, stride,
                 samples | dim << 8 | flags << 16, swizzle]
 
     def descriptors(self):
+        vs_tex = any(ln.split() and ln.split()[0].startswith('tex')
+                     for ln in self.program(self.st(S_VS_BASE)))
+        fs_tex = any(ln.split() and ln.split()[0].startswith('tex')
+                     for ln in self.program(self.st(S_FS_BASE)))
+        bases = ([S_TU] if fs_tex or not vs_tex else []) + ([S_TU_VS] if vs_tex else [])
         slots = {}
-        for s in range(16):
-            t = [self.st(S_TU + 16 * s + k) for k in range(16)]
-            if any(t):
-                slots[s] = t
+        for base_reg in bases:
+            for s in range(16):
+                t = [self.st(base_reg + 16 * s + k) for k in range(16)]
+                if any(t):
+                    slots[s] = t
         if not slots:
             return
         n = max(slots) + 1
@@ -339,6 +442,29 @@ class Scene:
         self.bind('textures', 0x23, [va, 0, len(textures) // 4 << 16])
         va = self.out.place(samplers)
         self.bind('samplers', 0x23, [va, 0, len(samplers) // 4 << 16], 1 << 2)
+
+    def dynamic_state(self):
+        if self.st(S_RAST_MODE) & 1:
+            self.bind('depth_bias', 0x26, [1, self.st(S_DEPTH_BIAS_CONST),
+                      self.st(S_DEPTH_BIAS_SLOPE), self.st(S_DEPTH_BIAS_CLAMP), 0])
+        if self.st(S_ROP_CTRL) & 2:
+            bc = [self.st(S_BLEND_CONST_R + k) for k in range(4)]
+            self.bind('blend_const', 0x26, [2] + bc)
+        elif self.st(S_BLEND_CONST):
+            c = self.st(S_BLEND_CONST)
+            bc = [bits_of(((c >> (8 * k)) & 0xFF) / 255.0) for k in range(4)]
+            self.bind('blend_const', 0x26, [2] + bc)
+        if self.st(S_DEPTH) & 0x100:
+            sf = self.st(S_STENCIL_FRONT)
+            sb = self.st(S_STENCIL_BACK)
+            pf = ((sf >> 8) & 0xFF) | (((sf >> 16) & 0xFF) << 8) | ((sf & 0xFF) << 16)
+            pb = ((sb >> 8) & 0xFF) | (((sb >> 16) & 0xFF) << 8) | ((sb & 0xFF) << 16)
+            self.bind('stencil', 0x26, [3, pf, pb, 0, 0])
+        wm = self.st(S_WRITE_MASK)
+        for k in range(1, 4):
+            if self.st(S_RT1_BASE + 2 * (k - 1)):
+                bw = self.blend_word(self.st(S_BLEND1 + k - 1)) | ((wm >> (4 * k)) & 0xF) << 27
+                self.bind('blend%d' % k, 0x26, [7 + k, bw, 0, 0, 0])
 
     def viewport(self):
         sx, sy, ox, oy, zs, zo = [f32(self.st(S_VIEWPORT + k)) for k in range(6)]
@@ -359,12 +485,22 @@ class Scene:
 
     def draw(self):
         self.render_pass()
+        if (self.st(S_ROP_CTRL) & 1) and not self.query_active:
+            va = self.next_query_va() if self.next_query_va else 0
+            self.out.packet(0x36, [va, 0, 1 << 24])
+            self.query_active = True
+            self.query_va = va
         attrs = self.attributes()
         va = self.pipeline(attrs)
+        prev_pipe = self.bound.get('pipeline')
         self.bind('pipeline', 0x20, [va, 0])
-        for k, _, stride in attrs:
+        if self.bound.get('pipeline') != prev_pipe:
+            for k in ('stencil', 'depth_bounds', 'blend1', 'blend2', 'blend3'):
+                self.bound.pop(k, None)
+        self.dynamic_state()
+        for k, _, stride, size in attrs:
             self.bind('vertex%d' % k, 0x21,
-                      [k | 1 << 16, self.st(S_ATTR + 2 * k), 0, 0x00100000, stride])
+                      [k | 1 << 16, self.st(S_ATTR + 2 * k), 0, size, stride])
         self.descriptors()
         self.viewport()
         self.scissor()
@@ -401,8 +537,6 @@ class Scene:
         cmin = self.st(S_BLT + 9)
         cmax = self.st(S_BLT + 10)
         rsv = self.st(S_BLT + 11)
-        if kind != 4:
-            raise Unsupported('BLT op %08x' % op)
         dx, dy = dst_xy & 0xFFFF, dst_xy >> 16
         sx, sy = src_xy & 0xFFFF, src_xy >> 16
         w, h = size & 0xFFFF, size >> 16
@@ -415,9 +549,48 @@ class Scene:
             sy += ny0 - dy
             dx, dy = nx0, ny0
             w, h = max(0, nx1 - nx0), max(0, ny1 - ny0)
+        if kind == 0:
+            keep = (op >> 16) & 0xF
+            px_code = (op >> 8) & 3
+            c0 = self.st(S_BLT + 8)
+            c1 = self.st(S_BLT + 12)
+            if keep == 0x8:
+                tmp_va = self.out.place([c0] * (w * h))
+                self.out.packet(0x41, [tmp_va, 0, dst, 0, w * 4, dst_stride,
+                                       0, dx | dy << 16, w | h << 16, F_D24S8 | (1 << 10)])
+            elif px_code == 2:
+                tmp_va = self.out.place([c0, c1] * (w * h))
+                self.out.packet(0x41, [tmp_va, 0, dst, 0, w * 8, dst_stride,
+                                       0, dx | dy << 16, w | h << 16, F_RG32F])
+            else:
+                raise Unsupported('BLT fill op %08x' % op)
+            return
+        if kind == 1:
+            keep = (op >> 16) & 0xF
+            px_code = (op >> 8) & 3
+            if keep == 0x7:
+                flags = F_D24S8 | (2 << 10)
+            elif (op >> 13) & 1:
+                flags = F_RGBA32F
+            elif px_code == 3:
+                flags = F_R8_UNORM
+            else:
+                raise Unsupported('BLT copy op %08x' % op)
+            self.out.packet(0x41, [src, 0, dst, 0, src_stride, dst_stride,
+                                   sx | sy << 16, dx | dy << 16, w | h << 16, flags])
+            return
+        if kind != 4:
+            raise Unsupported('BLT op %08x' % op)
         px_code = (op >> 8) & 3
-        if px_code == 1 or ((rsv >> 4) & 3) == 1:
+        avg = (rsv >> 4) & 7
+        if px_code == 1 or avg == 1:
             fmt, bpp = F_R5G6B5, 2
+        elif avg == 3:
+            fmt, bpp = 0x24, 4
+        elif avg == 4:
+            fmt, bpp = 0x44, 8
+        elif avg == 6:
+            fmt, bpp = 0x04, 4
         else:
             fmt, bpp = F_BGRA8, 4
         samples = rsv & 3
@@ -438,6 +611,16 @@ class Scene:
         # MEM_WRITE and HOST_FLUSH
         self.out.packet(0x33, [addr, 0, value, 0, 6])
 
+    def query(self, flags, addr):
+        if flags == 1:
+            return
+        if self.query_active:
+            self.out.packet(0x37, [self.query_va, 0, 1 << 24])
+            self.query_active = False
+        else:
+            self.out.packet(0x36, [addr, 0, 1 << 24])
+            self.out.packet(0x37, [addr, 0, 1 << 24])
+
 
 def read_scene(path):
     init, ring, rest = [], [], []
@@ -446,9 +629,11 @@ def read_scene(path):
             p = line.split()
             if not p:
                 continue
-            if rest or p[0] in ('E', 'C', 'F'):
-                if p[0] == 'R':
-                    raise Unsupported('R words after the first E, C or F line')
+            if p[0] == 'F':
+                rest.append(line)
+            elif rest and p[0] in ('E', 'C'):
+                rest.append(line)
+            elif p[0] in ('E', 'C'):
                 rest.append(line)
             elif p[0] == 'I':
                 init.append((int(p[1], 16), int(p[2], 16)))
@@ -462,11 +647,23 @@ def read_scene(path):
 def convert(path, regs):
     init, ring, rest = read_scene(path)
     memory = dict(init)
-    top = max([a for a, _ in init] + [int(ln.split()[1], 16) for ln in rest if ln[0] == 'E'])
+    addrs = [a for a, _ in init] + [int(ln.split()[1], 16) for ln in rest if ln[0] == 'E']
+    below = [a for a in addrs if a < 0xEF000]
+    top = max(below) if below else max(addrs)
     out = Out((top + 0x1000) & ~0xFFF)
     sc = Scene(memory, out, regs)
     waits = []
     i = 0
+    def find_next_query():
+        j = i
+        while j < len(ring):
+            qh = ring[j]
+            qop, qfl, qn = qh >> 24 & 0x3F, qh >> 8 & 0xFF, qh & 0xFF
+            if qop == OP_QUERY and qn == 1 and qfl in (0, 2):
+                return ring[j + 1]
+            j += 1 + qn
+        return 0
+    sc.next_query_va = find_next_query
     while i < len(ring):
         head = ring[i]
         op, flags, n = head >> 24 & 0x3F, head >> 8 & 0xFF, head & 0xFF
@@ -483,6 +680,8 @@ def convert(path, regs):
             sc.wait_idle()
         elif op == OP_INVALIDATE and n == 0:
             sc.invalidate(flags)
+        elif op == OP_QUERY and n == 1:
+            sc.query(flags, words[0])
         elif op == OP_FENCE and n == 2:
             sc.fence(words[0], words[1])
             waits.append((words[0], words[1]))

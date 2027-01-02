@@ -27,7 +27,7 @@ command -v verilator >/dev/null || { echo "verilator: not installed" >&2; exit 1
 # and JTAG, which the harness does not drive.  The GHCI 1.0 scene modes
 # run with the CP firmware and HW MMU walker (matching include/atg_config.vh).
 KC="-GLINE_BYTES=64 -GLINE_SHIFT=6 -GDATA_W=512 -GHAS_L2=0 -GHAS_DISP=0"
-SU="-GNSU=1 -GSU_NPHYS=4 -GSU_GRP_W=3 -GSU_NREGS=64 -GSU_SB_ENTRIES=8 -GSU_SBE_W=3
+SU="-GNSU=1 -GSU_NPHYS=4 -GSU_NWARPS=4 -GSU_GRP_W=3 -GSU_NREGS=64 -GSU_SB_ENTRIES=8 -GSU_SBE_W=3
 	-GSU_PACKED=1 -GSU_SUBGROUP=1 -GSU_FRAG_RESERVE=2 -GSU_LDS_BYTES=16384 -GSU_VARY_WORDS=64"
 GFX="-GHAS_VF=1 -GHAS_RX=1 -GHAS_TU=1 -GHAS_ROP=1 -GROP_STENCIL=1"
 FW='-GHAS_HW_WALKER=1 -GCPU_IMEM_WORDS=32768 -GCPU_DMEM_WORDS=16384

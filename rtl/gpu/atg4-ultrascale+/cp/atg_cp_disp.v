@@ -845,6 +845,7 @@ module atg_cp_disp #(
 `endif
 	reg [63:0] last_event_seq [0:NUM_DC-1];
 	reg [NUM_DC-1:0] ev_seq_lo_all1_r;
+	wire [NUM_DC-1:0] ev_seq_lo_all1;
 	reg [NUM_DC-1:0] ev_pend_vsync, ev_pend_hotplug, ev_pend_underflow, ev_pend_err;
 	reg [NUM_DC-1:0] ev_latch_hotplug, ev_pend_dc_err_chk;
 	reg [31:0] ev_vs_fc    [0:NUM_DC-1];
@@ -970,7 +971,7 @@ module atg_cp_disp #(
 	reg [ADDR_W-1:0] cur_ev_ring_pa;
 	reg [15:0] cur_ev_cap_mask, cur_ev_wptr;
 `ifdef SYNTH_KINTEX_ULTRASCALE
-	wire [NUM_DC-1:0] ev_seq_lo_all1;
+	/* ev_seq_lo_all1 declared above */
 	wire [63:0] cur_ev_seq_next;
 	reg  [63:0] cur_last_event_seq;
 `else
