@@ -1976,7 +1976,9 @@ module atg_tu #(
 					dt_req_active_r <= 1'b0;
 				end
 			end
-			DT_SAMP_RSP: if (rsp_valid_r && rsp_tag_r == 8'h81) begin : g_dt_samp_rsp
+			DT_SAMP_RSP: begin
+				dt_wr_cnt <= 3'd0;
+				if (rsp_valid_r && rsp_tag_r == 8'h81) begin : g_dt_samp_rsp
 				reg [127:0] s_raw;
 				reg bad_addr, bad_mm, bad_ycc, bad_samp;
 				s_raw = dt_rsp_samp128;
@@ -2031,7 +2033,6 @@ module atg_tu #(
 						dt_samp_raw       <= s_raw;
 						dt_cur_samp_ycc_r <= (DT_HAS_YCBCR != 0) && s_raw[123];
 						dt_cur_samp_mm_r  <= (DT_HAS_MM != 0) && (s_raw[122:121] != 2'd0);
-						dt_wr_cnt         <= 3'd0;
 						if (dt_samp_addr_conflict) begin
 							dt_st <= DT_SAMP_WR_WAIT;
 						end else begin
@@ -2046,6 +2047,7 @@ module atg_tu #(
 						end
 					end
 				end
+			end
 			end
 			DT_YCBCR_REQ: begin
 				if (DT_HAS_YCBCR != 0) begin
