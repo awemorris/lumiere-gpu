@@ -844,6 +844,7 @@ module atg_cp_disp #(
 	reg [63:0] ev_seq_next [0:NUM_DC-1];
 `endif
 	reg [63:0] last_event_seq [0:NUM_DC-1];
+	reg [NUM_DC-1:0] ev_seq_lo_all1_r;
 	reg [NUM_DC-1:0] ev_pend_vsync, ev_pend_hotplug, ev_pend_underflow, ev_pend_err;
 	reg [NUM_DC-1:0] ev_latch_hotplug, ev_pend_dc_err_chk;
 	reg [31:0] ev_vs_fc    [0:NUM_DC-1];
@@ -932,7 +933,7 @@ module atg_cp_disp #(
 `ifndef SYNTH_KINTEX_ULTRASCALE
 			assign ev_seq_next_p[gpk*64 +: 64]            = ev_seq_next[gpk];
 `endif
-			assign ev_seq_lo_all1[gpk]                    = &last_event_seq[gpk][31:0];
+			assign ev_seq_lo_all1[gpk]                    = ev_seq_lo_all1_r[gpk];
 			assign last_event_seq_p[gpk*64 +: 64]         = last_event_seq[gpk];
 			assign ev_vs_fc_p[gpk*32 +: 32]               = ev_vs_fc[gpk];
 			assign ev_vs_ts_lo_p[gpk*32 +: 32]            = ev_vs_ts_lo[gpk];
@@ -1830,6 +1831,7 @@ module atg_cp_disp #(
 				ev_seq_next[di] <= 64'd1;
 `endif
 				last_event_seq[di] <= 64'd0;
+				ev_seq_lo_all1_r[di] <= 1'b0;
 				ev_pend_vsync[di] <= 1'b0; ev_pend_hotplug[di] <= 1'b0;
 				ev_pend_underflow[di] <= 1'b0; ev_pend_err[di] <= 1'b0;
 				ev_latch_hotplug[di] <= 1'b0; ev_pend_dc_err_chk[di] <= 1'b0;
@@ -1988,6 +1990,7 @@ module atg_cp_disp #(
 					ev_seq_next[di] <= 64'd1;
 `endif
 					last_event_seq[di] <= 64'd0;
+					ev_seq_lo_all1_r[di] <= 1'b0;
 					ev_ring_dma_err[di] <= 1'b0;
 					ev_pend_vsync[di] <= 1'b0;
 					ev_pend_hotplug[di] <= 1'b0;
@@ -3268,6 +3271,7 @@ module atg_cp_disp #(
 						for (di = 0; di < NUM_DC; di = di + 1) begin
 							if ({29'd0, cur_did_eff} == di) begin
 								last_event_seq[di] <= cur_ev_seq_next;
+								ev_seq_lo_all1_r[di] <= &cur_ev_seq_next[31:0];
 `ifndef SYNTH_KINTEX_ULTRASCALE
 								ev_seq_next[di] <= {ev_seq_inc_hi, ev_seq_inc_lo};
 `endif
