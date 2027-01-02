@@ -120,11 +120,7 @@ module atg_mc_tlb #(
 	reg [WAY_W-1:0]   tlb_repl  [0:SETS-1];
 
 	/* Combinational L1 TLB lookup for incoming virtual request */
-`ifdef SYNTH_KINTEX_ULTRASCALE
-	(* max_fanout = 8 *) wire [WAYS-1:0] l1_way_hit;
-`else
 	wire [WAYS-1:0]         l1_way_hit;
-`endif
 	wire [WAYS*PPN_W-1:0]   l1_way_ppn;
 	wire [WAYS*6-1:0]       l1_way_flags;
 	wire [WAYS-1:0]         l1_way_coh;
