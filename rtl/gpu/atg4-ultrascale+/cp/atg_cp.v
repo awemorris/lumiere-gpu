@@ -3200,8 +3200,9 @@ module atg_cp #(
 
 	wire s_f_ready_raw;
 `ifdef SYNTH_KINTEX_ULTRASCALE
-	(* max_fanout = 8 *) wire f_addr_oob = s_f_valid && !(s_f_op == 2'd0 && !s_f_mem) && (ADDR_W < 64) && s_f_addr_oob_pre;
-	(* max_fanout = 8 *) wire s_f_ready_ku = s_f_ready_raw && !f_addr_oob;
+	wire f_addr_oob_raw = !(s_f_op == 2'd0 && !s_f_mem) && (ADDR_W < 64) && s_f_addr_oob_pre;
+	(* max_fanout = 8 *) wire f_addr_oob = s_f_valid && f_addr_oob_raw;
+	(* max_fanout = 8 *) wire s_f_ready_ku = s_f_ready_raw && !f_addr_oob_raw;
 	assign s_f_ready = s_f_ready_ku;
 `else
 	wire f_addr_oob = s_f_valid && !(s_f_op == 2'd0 && !s_f_mem) && (ADDR_W < 64) && (|(s_f_addr >> ADDR_W));
