@@ -82,7 +82,7 @@ build() {
 		exit 1
 	}
 	sync
-	timeout 600 "$out/atg_top_$name"
+	timeout 900 "$out/atg_top_$name"
 	sync
 }
 

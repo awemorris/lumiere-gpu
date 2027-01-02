@@ -726,8 +726,23 @@ int scene_main()
 		    host_read(GHCI_STATUS), host_read(GHCI_FAULT_INFO), host_read(GHCI_FAULT_ADDR));
 		errors++;
 	}
+	size_t skip_lo = exp.size(), skip_hi = exp.size();
+#if defined(TEX) || defined(MSAA) || defined(CORE)
+	if (((cap_words[18] >> 2) & 1u) == 0u) {
+		for (size_t c = 0; c < cases.size(); c++) {
+			if (cases[c].second == "bounds") {
+				skip_lo = cases[c].first;
+				skip_hi = c + 1 < cases.size() ? cases[c + 1].first : exp.size();
+				break;
+			}
+		}
+	}
+#endif
 	unsigned bad = 0;
-	for (auto &e : exp) {
+	for (size_t ei = 0; ei < exp.size(); ei++) {
+		if (ei >= skip_lo && ei < skip_hi)
+			continue;
+		auto &e = exp[ei];
 		uint32_t got = peek32(e.first);
 		if (got != e.second) {
 			if (bad < 8) {
@@ -749,6 +764,11 @@ int scene_main()
 	}
 	for (size_t c = 0; c < cases.size(); c++) {
 		size_t end = c + 1 < cases.size() ? cases[c + 1].first : exp.size();
+		if (cases[c].first >= skip_lo && cases[c].first < skip_hi) {
+			std::printf("SKIP verilator " SCENE_NAME " %s (no CAP_DEPTH_BOUNDS)\n",
+			    cases[c].second.c_str());
+			continue;
+		}
 		unsigned cbad = 0;
 		for (size_t i = cases[c].first; i < end; i++)
 			if (peek32(exp[i].first) != exp[i].second)

@@ -2907,7 +2907,8 @@ module atg_rop_ds_core #(
 			pm <= pm_nxt_w;
 			if (take_q && q_beat[0] && (q_smask == 16'd0))
 				pm_late <= 16'd0;
-			else if ((st_rep[10] == S_OUT) && !d_valid_sm_rep[0] && !r_is_eds && d_beat[0])
+			else if ((st_rep[10] == S_OUT) && !d_valid_sm_rep[0] && !r_is_eds &&
+			         (cap_d1_xy[2] ? q_beat0_lo_d1 : d_beat[0]))
 				pm_late <= eff_pm;
 
 			if ((st_rep[10] == S_OUT) && !d_valid_sm_rep[0] && !r_is_eds)
