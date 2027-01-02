@@ -1299,7 +1299,11 @@ module atg_cp_ring #(
 		end
 	end
 
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* extract_enable = "no", max_fanout = 16 *) reg [3:0] st;
+`else
 	(* extract_enable = "no" *) reg [3:0] st;
+`endif
 	reg [3:0] st_b;
 `ifndef SYNTH_KINTEX_ULTRASCALE
 	

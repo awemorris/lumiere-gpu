@@ -736,7 +736,11 @@ module atg_cp_seq #(
 	reg st_is_pay_r;
 	wire pay_take = st_is_pay_r && in_valid && !pay_hold && !seq_abort;
 	wire hdr_take_fast = st_is_idle_r && !seq_abort && hdr_valid;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* max_fanout = 16 *) wire hdr_take = hdr_take_fast && !halt;
+`else
 	wire hdr_take = hdr_take_fast && !halt;
+`endif
 
 `ifndef SYNTH_KINTEX_ULTRASCALE
 	
