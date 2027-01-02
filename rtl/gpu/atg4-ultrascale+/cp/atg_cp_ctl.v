@@ -656,10 +656,17 @@ module atg_cp_ctl #(
 	wire [NSRC-1:0] sf_ahi  = sf_ahi0;
 	wire unused_sf_rep_w = &{1'b0, src_fault, src_fault_rep};
 `else
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* max_fanout = 16 *) wire [NSRC-1:0] sf_lo  = src_fault;
+	(* max_fanout = 16 *) wire [NSRC-1:0] sf_hi  = src_fault;
+	(* max_fanout = 16 *) wire [NSRC-1:0] sf_alo = src_fault;
+	(* max_fanout = 16 *) wire [NSRC-1:0] sf_ahi = src_fault;
+`else
 	wire [NSRC-1:0] sf_lo  = src_fault;
 	wire [NSRC-1:0] sf_hi  = src_fault;
 	wire [NSRC-1:0] sf_alo = src_fault;
 	wire [NSRC-1:0] sf_ahi = src_fault;
+`endif
 	wire unused_sf_rep_w = &{1'b0, src_fault_rep};
 `endif
 

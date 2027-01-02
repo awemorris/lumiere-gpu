@@ -489,7 +489,12 @@ module atg_cp #(
 	wire s_perf_reset;
 
 	wire s_run, s_halt, s_step, s_open, s_quiesce, s_mc_flush, s_ctrl_irq_global;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	wire s_ring_fault, s_seq_fault, s_disp_fault;
+	(* max_fanout = 16 *) wire s_fence_fault;
+`else
 	wire s_ring_fault, s_seq_fault, s_fence_fault, s_disp_fault;
+`endif
 	wire fw_active_eff, v_done_ring;
 	wire s_i_rsp_write, s_i_rsp_error;
 `ifdef SYNTH_KINTEX7
@@ -1811,7 +1816,12 @@ module atg_cp #(
 	assign active_session = active_slot_5[3:0];
 	assign active_sess_id = eff_bound_sess_16;
 
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	wire s_disp_reset_busy, s_disp_reset_wait, s_disp_reset_pulse, s_cp_halted;
+	(* max_fanout = 16 *) wire s_cp_faulted;
+`else
 	wire s_disp_reset_busy, s_disp_reset_wait, s_disp_reset_pulse, s_cp_halted, s_cp_faulted;
+`endif
 	assign s_disp_fault = 1'b0;
 	assign s_disp_fault_kind = 4'd0;
 	assign s_disp_fault_addr = 32'd0;
