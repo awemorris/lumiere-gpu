@@ -61,11 +61,18 @@ module atg_tu_cube_edge #(
 	am_sub #(.W(16)) u_sub_n1v (.a(size), .b(v_in[15:0]), .bi(1'b1), .d(n1v), .bo(sub_bo_unused[2]));
 
 	wire oi_lo_s0 = u_in[16];
-	wire oi_hi_s0 = !u_in[16] && !u_cmp_bo;
 	wire oj_lo_s0 = v_in[16];
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	(* max_fanout = 16 *) wire oi_hi_s0 = !u_in[16] && !u_cmp_bo;
+	(* max_fanout = 16 *) wire oj_hi_s0 = !v_in[16] && !v_cmp_bo;
+	(* max_fanout = 16 *) wire oi_s0 = oi_lo_s0 || oi_hi_s0;
+	(* max_fanout = 16 *) wire oj_s0 = oj_lo_s0 || oj_hi_s0;
+`else
+	wire oi_hi_s0 = !u_in[16] && !u_cmp_bo;
 	wire oj_hi_s0 = !v_in[16] && !v_cmp_bo;
 	wire oi_s0 = oi_lo_s0 || oi_hi_s0;
 	wire oj_s0 = oj_lo_s0 || oj_hi_s0;
+`endif
 	wire [1:0] e_s0 = oi_s0 ? {1'b0, oi_hi_s0} : {1'b1, oj_hi_s0};
 
 	reg [2:0] g_s0;
