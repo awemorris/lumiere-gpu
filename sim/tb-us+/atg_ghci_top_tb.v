@@ -371,12 +371,12 @@ module ghci_probe #(
 
 		/* 2. BOOT_CAPS: verified against specification formulas */
 		host_read(GHCI_REG_BOOT_CAPS, val);
-		check32("BOOT_CAPS", val, dut.cp.u_caps.boot_caps);
+		check32("BOOT_CAPS", val, dut.cc.cp.u_caps.boot_caps);
 		if (val[0] !== 1'b1) begin
 			err_count = err_count + 1;
 			$display("FAIL BOOT_CAPS CP bit not set");
 		end
-		check32("u_caps DEVICE_CAPS", dut.cp.u_caps.device_caps, CALC_DEV_CAPS);
+		check32("u_caps DEVICE_CAPS", dut.cc.cp.u_caps.device_caps, CALC_DEV_CAPS);
 
 		/* Verification of minimal KC705 DEVICE_CAPS per board parameters & §3.2.1 ([4]=0 -> 0x40010480) */
 		begin : blk_min_caps
@@ -448,7 +448,7 @@ module ghci_probe #(
 			case (off_idx * 4)
 			17'h00000: check32("Offset 0x000 (MAGIC)", val, GHCI_MAGIC_VALUE);
 			17'h00004: check32("Offset 0x004 (VERSION)", val, 32'h00010000);
-			17'h00008: check32("Offset 0x008 (BOOT_CAPS)", val, dut.cp.u_caps.boot_caps);
+			17'h00008: check32("Offset 0x008 (BOOT_CAPS)", val, dut.cc.cp.u_caps.boot_caps);
 			17'h0000C: check32("Offset 0x00C (EXTCAP_PTR)", val, 32'h00000000);
 			17'h00010: begin /* STATUS */
 				if (val[31:15] !== 17'd0) begin /* [31:15] reserved 0 in GHCI 1.0 */
@@ -552,17 +552,17 @@ module ghci_probe #(
 		host_read(17'h00130, val);
 		check32("MEM WINDOW_CTRL reset", val, 32'd1);
 
-		/* Verify capabilities from dut.cp.u_caps */
-		check32("u_caps DEVICE_CAPS", dut.cp.u_caps.device_caps, CALC_DEV_CAPS);
-		check32("u_caps RESIDENT_WARPS", dut.cp.u_caps.resident_warps, CALC_RESIDENT_WARPS);
-		check32("u_caps GCLK_HZ", dut.cp.u_caps.gclk_hz, EXP_GCLK);
-		check32("u_caps NATIVE_ISA_ID", dut.cp.u_caps.native_isa_id, 32'h47534931);
-		check32("u_caps EXT_CAP_FMT0", dut.cp.u_caps.ext_cap_fmt0, CALC_FMT0);
-		check32("u_caps EXT_CAP_FEATURE", dut.cp.u_caps.ext_cap_feature, CALC_FEAT);
-		check32("u_caps VENDOR_ID", dut.cp.u_caps.vendor_id, 32'h414D4154);
-		check32("u_caps DEVICE_ID", dut.cp.u_caps.device_id, 32'h41544731);
-		check32("u_caps SUBSYSTEM", dut.cp.u_caps.subsystem, {SUBSYSTEM_DEVICE, SUBSYSTEM_VENDOR});
-		check32("u_caps MEM_CACHE_CFG", dut.cp.u_caps.mem_cache_cfg, CALC_MEM_CACHE_CFG);
+		/* Verify capabilities from dut.cc.cp.u_caps */
+		check32("u_caps DEVICE_CAPS", dut.cc.cp.u_caps.device_caps, CALC_DEV_CAPS);
+		check32("u_caps RESIDENT_WARPS", dut.cc.cp.u_caps.resident_warps, CALC_RESIDENT_WARPS);
+		check32("u_caps GCLK_HZ", dut.cc.cp.u_caps.gclk_hz, EXP_GCLK);
+		check32("u_caps NATIVE_ISA_ID", dut.cc.cp.u_caps.native_isa_id, 32'h47534931);
+		check32("u_caps EXT_CAP_FMT0", dut.cc.cp.u_caps.ext_cap_fmt0, CALC_FMT0);
+		check32("u_caps EXT_CAP_FEATURE", dut.cc.cp.u_caps.ext_cap_feature, CALC_FEAT);
+		check32("u_caps VENDOR_ID", dut.cc.cp.u_caps.vendor_id, 32'h414D4154);
+		check32("u_caps DEVICE_ID", dut.cc.cp.u_caps.device_id, 32'h41544731);
+		check32("u_caps SUBSYSTEM", dut.cc.cp.u_caps.subsystem, {SUBSYSTEM_DEVICE, SUBSYSTEM_VENDOR});
+		check32("u_caps MEM_CACHE_CFG", dut.cc.cp.u_caps.mem_cache_cfg, CALC_MEM_CACHE_CFG);
 
 		/* -------------------------------------------------------------
 		 * 7. Item 6: Ring packet execution test with CMD_FENCE
@@ -643,7 +643,7 @@ module ghci_probe #(
 		if (mem.peek32(32'h00008000) !== 32'hCAFE0042 || mem.peek32(32'h00008004) !== 32'h00000001) begin
 			err_count = err_count + 1;
 			$display("FAIL Fence target memory: got {%08h, %08h}, expected {00000001, CAFE0042} (to_cnt=%0d, fence_st=%0d)",
-				mem.peek32(32'h00008004), mem.peek32(32'h00008000), to_cnt, dut.cp.u_fence.st);
+				mem.peek32(32'h00008004), mem.peek32(32'h00008000), to_cnt, dut.cc.cp.u_fence.st);
 		end else begin
 			$display("PASS CMD_FENCE wrote {00000001, CAFE0042} to host memory at 0x8000 (flags=0x3)");
 		end
@@ -748,7 +748,7 @@ module ghci_probe #(
 		host_write(GHCI_REG_RING_WPTR, 32'd24);
 
 		/* Verify STATUS[31:15] == 0 and RUNNING == 1 while CP is in Q_FLUSH (st == 11) */
-		wait (dut.cp.u_seq.st == 4'd11);
+		wait (dut.cc.cp.u_seq.st == 4'd11);
 		host_read(GHCI_REG_STATUS, val);
 		check32("STATUS[31:15] reserved 0 during Q_FLUSH", {15'd0, val[31:15]}, 32'd0);
 		check32("STATUS RUNNING during Q_FLUSH", {31'd0, val[GHCI_STATUS_RUNNING]}, 32'd1);
@@ -922,7 +922,7 @@ module ghci_probe #(
 
 		/* Wait until sequencer enters Q_PAY for fence 1 */
 		to_cnt = 0;
-		while (dut.cp.u_seq.st != 4'd1 && to_cnt < 200) begin
+		while (dut.cc.cp.u_seq.st != 4'd1 && to_cnt < 200) begin
 			@(posedge clk);
 			to_cnt = to_cnt + 1;
 		end

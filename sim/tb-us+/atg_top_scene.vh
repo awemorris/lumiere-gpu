@@ -227,7 +227,7 @@ module atg_top_scene_harness #(
 		@(posedge rst_n);
 		repeat (8) @(posedge clk);
 
-		got = dut.cp.u_caps.device_caps;
+		got = dut.cc.cp.u_caps.device_caps;
 		if (got[31] !== (MS4 != 0)) begin
 			errors = errors + 1;
 			$display("FAIL %0s(%0s): CAPS %h, bit 31 (MSAA) not as the shape", TB, NAME, got);

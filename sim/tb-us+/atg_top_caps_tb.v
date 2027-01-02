@@ -383,44 +383,44 @@ module atg_top_caps_harness #(
 		check_word(1, mem.peek32(TARGET + 1 * 4), 32'h00C00001);
 
 		/* Word 2: DEVICE_CAPS */
-		check_word(2, mem.peek32(TARGET + 2 * 4), dut.cp.u_caps.device_caps);
+		check_word(2, mem.peek32(TARGET + 2 * 4), dut.cc.cp.u_caps.device_caps);
 
 		/* Word 3: EXT_CAP_FEATURE */
-		check_word(3, mem.peek32(TARGET + 3 * 4), dut.cp.u_caps.ext_cap_feature);
+		check_word(3, mem.peek32(TARGET + 3 * 4), dut.cc.cp.u_caps.ext_cap_feature);
 
 		/* Word 4: EXT_CAP_FMT0 */
-		check_word(4, mem.peek32(TARGET + 4 * 4), dut.cp.u_caps.ext_cap_fmt0);
+		check_word(4, mem.peek32(TARGET + 4 * 4), dut.cc.cp.u_caps.ext_cap_fmt0);
 
 		/* Word 5: RESIDENT_WARPS */
-		check_word(5, mem.peek32(TARGET + 5 * 4), dut.cp.u_caps.resident_warps);
+		check_word(5, mem.peek32(TARGET + 5 * 4), dut.cc.cp.u_caps.resident_warps);
 
 		/* Word 6: NATIVE_ISA_ID */
-		check_word(6, mem.peek32(TARGET + 6 * 4), dut.cp.u_caps.native_isa_id);
+		check_word(6, mem.peek32(TARGET + 6 * 4), dut.cc.cp.u_caps.native_isa_id);
 
 		/* Word 7: GCLK_HZ */
-		check_word(7, mem.peek32(TARGET + 7 * 4), dut.cp.u_caps.gclk_hz);
+		check_word(7, mem.peek32(TARGET + 7 * 4), dut.cc.cp.u_caps.gclk_hz);
 
 		/* Words 8-9: VENDOR_ID, DEVICE_ID */
-		check_word(8, mem.peek32(TARGET + 8 * 4), dut.cp.u_caps.vendor_id);
-		check_word(9, mem.peek32(TARGET + 9 * 4), dut.cp.u_caps.device_id);
+		check_word(8, mem.peek32(TARGET + 8 * 4), dut.cc.cp.u_caps.vendor_id);
+		check_word(9, mem.peek32(TARGET + 9 * 4), dut.cc.cp.u_caps.device_id);
 
 		/* Word 10: SUBSYSTEM */
-		check_word(10, mem.peek32(TARGET + 10 * 4), dut.cp.u_caps.subsystem);
+		check_word(10, mem.peek32(TARGET + 10 * 4), dut.cc.cp.u_caps.subsystem);
 
 		/* Word 11: DEVICE_VERSION */
-		check_word(11, mem.peek32(TARGET + 11 * 4), dut.cp.u_caps.device_version);
+		check_word(11, mem.peek32(TARGET + 11 * 4), dut.cc.cp.u_caps.device_version);
 
 		/* Word 12: MEM_CACHE_CFG */
 		check_word(12, mem.peek32(TARGET + 12 * 4), exp_mem_cache_cfg);
 
 		/* Word 13: PROT_CAPS */
-		check_word(13, mem.peek32(TARGET + 13 * 4), dut.cp.u_caps.prot_caps);
+		check_word(13, mem.peek32(TARGET + 13 * 4), dut.cc.cp.u_caps.prot_caps);
 
 		/* Word 14: SESSION_LIMITS */
-		check_word(14, mem.peek32(TARGET + 14 * 4), dut.cp.u_caps.caps_rom[14]);
+		check_word(14, mem.peek32(TARGET + 14 * 4), dut.cc.cp.u_caps.caps_rom[14]);
 
 		/* Word 15: FMT_LIMITS */
-		check_word(15, mem.peek32(TARGET + 15 * 4), dut.cp.u_caps.fmt_limits);
+		check_word(15, mem.peek32(TARGET + 15 * 4), dut.cc.cp.u_caps.fmt_limits);
 
 		/* Word 16: FMT_FIRST (32) */
 		check_word(16, mem.peek32(TARGET + 16 * 4), 32'd32);
@@ -428,14 +428,14 @@ module atg_top_caps_harness #(
 		/* Word 17: FMT_COUNT (160) */
 		check_word(17, mem.peek32(TARGET + 17 * 4), 32'd160);
 
-		/* Words 18-31: match dut.cp.u_caps.caps_rom[i] (Word 18 reserved 0) */
+		/* Words 18-31: match dut.cc.cp.u_caps.caps_rom[i] (Word 18 reserved 0) */
 		check_word(18, mem.peek32(TARGET + 18 * 4), 32'd0);
 		for (i = 19; i < 32; i = i + 1)
-			check_word(i, mem.peek32(TARGET + i * 4), dut.cp.u_caps.caps_rom[i]);
+			check_word(i, mem.peek32(TARGET + i * 4), dut.cc.cp.u_caps.caps_rom[i]);
 
-		/* Words 32-191: 160 format descriptors matched against dut.cp.u_caps.calc_fmt_word */
+		/* Words 32-191: 160 format descriptors matched against dut.cc.cp.u_caps.calc_fmt_word */
 		for (i = 0; i < 160; i = i + 1) begin
-			exp_fmt_val = dut.cp.u_caps.calc_fmt_word(i[7:0]);
+			exp_fmt_val = dut.cc.cp.u_caps.calc_fmt_word(i[7:0]);
 			check_word(32 + i, mem.peek32(TARGET + (32 + i) * 4), exp_fmt_val);
 		end
 
@@ -455,9 +455,9 @@ module atg_top_caps_harness #(
 
 		/* Host MMIO checks: BOOT_CAPS at 0x008 and deleted registers read 0 */
 		host_read(GHCI_REG_BOOT_CAPS, val);
-		if (val !== dut.cp.u_caps.boot_caps) begin
+		if (val !== dut.cc.cp.u_caps.boot_caps) begin
 			errors = errors + 1;
-			$display("FAIL %0s: 0x008 got 0x%08h, expected BOOT_CAPS 0x%08h", NAME, val, dut.cp.u_caps.boot_caps);
+			$display("FAIL %0s: 0x008 got 0x%08h, expected BOOT_CAPS 0x%08h", NAME, val, dut.cc.cp.u_caps.boot_caps);
 		end else begin
 			$display("PASS %0s: 0x008 correctly returns BOOT_CAPS = 0x%08h", NAME, val);
 		end
