@@ -124,10 +124,32 @@ module atg_mc_tlb #(
 	wire [WAYS*PPN_W-1:0]   l1_way_ppn;
 	wire [WAYS*6-1:0]       l1_way_flags;
 	wire [WAYS-1:0]         l1_way_coh;
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	wire [WAYS-1:0]         l1_way_perm_ok;
+`endif
 	genvar gw;
 	generate
 	for (gw = 0; gw < WAYS; gw = gw + 1) begin : g_l1_lk
+`ifdef SYNTH_KINTEX_ULTRASCALE
+		if (SETS == 16) begin : g_l1_4x4
+			wire [3:0] bank_hit_w;
+			genvar gb;
+			for (gb = 0; gb < 4; gb = gb + 1) begin : g_bank
+				wire [3:0] b_set_w = {gb[1:0], a_set[1:0]};
+				assign bank_hit_w[gb] = tlb_v[b_set_w][gw] &&
+					(tlb_sess[b_set_w][gw] == a_session) &&
+					(tlb_vpn[b_set_w][gw] == a_vpn);
+			end
+			assign l1_way_hit[gw] = bank_hit_w[a_set[3:2]];
+		end else begin : g_l1_gen
+			assign l1_way_hit[gw] = tlb_v[a_set][gw] && (tlb_sess[a_set][gw] == a_session) && (tlb_vpn[a_set][gw] == a_vpn);
+		end
+		assign l1_way_perm_ok[gw] = tlb_flags[a_set][gw][0] &&
+			(!a_write || tlb_flags[a_set][gw][1]) &&
+			((a_exec_type != 2'b10) || tlb_flags[a_set][gw][2]);
+`else
 		assign l1_way_hit[gw] = tlb_v[a_set][gw] && (tlb_sess[a_set][gw] == a_session) && (tlb_vpn[a_set][gw] == a_vpn);
+`endif
 		assign l1_way_ppn[gw*PPN_W +: PPN_W] = l1_way_hit[gw] ? tlb_ppn[a_set][gw] : {PPN_W{1'b0}};
 		assign l1_way_flags[gw*6 +: 6] = l1_way_hit[gw] ? tlb_flags[a_set][gw] : 6'd0;
 		assign l1_way_coh[gw] = l1_way_hit[gw] ? tlb_coh[a_set][gw] : 1'b0;
@@ -148,9 +170,13 @@ module atg_mc_tlb #(
 		end
 	end
 
+`ifdef SYNTH_KINTEX_ULTRASCALE
+	wire a_perm_ok = |(l1_way_hit & l1_way_perm_ok);
+`else
 	wire a_perm_ok = l1_flags[0] &&
 		(!a_write || l1_flags[1]) &&
 		((a_exec_type != 2'b10) || l1_flags[2]);
+`endif
 
 	/* Miss Queue */
 	localparam [1:0] MQ_EMPTY = 2'd0, MQ_WAIT = 2'd1, MQ_ASKED = 2'd2, MQ_READY = 2'd3;
