@@ -128,6 +128,7 @@ module atg_cp_seq #(
 	output wire [3:0] fault_kind,
 	output wire [31:0] fault_addr,
 	output wire [7:0] fault_tag,
+	output wire fault_tag_nz,
 	/* Session protection (atg_cp_prot): the µop's source and side, its unit kick */
 	output wire u_fw,
 	output wire [6:0] u_side,
@@ -2384,6 +2385,8 @@ module atg_cp_seq #(
 	assign fault_addr = f_faddr;
 	wire f_tag_bad_reg = (f_kind == GHCI_FAULT_KIND_BAD_REG) && is_ghci_hdr_r;
 	assign fault_tag = (f_tag_bad_reg && !use_fw) ? 8'd0 : tag;
+	wire tag_nz_r_w = |tag;
+	assign fault_tag_nz = tag_nz_r_w && !(f_tag_bad_reg && !use_fw);
 `ifdef SYNTH_KINTEX7
 	assign busy = !(st_is_idle_r || (st_c == Q_DEAD));
 	assign cmd_active = !(st_is_idle_r || (st_c == Q_DEAD) || (st_is_pay_r && use_fw && !fw_valid));

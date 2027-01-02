@@ -1816,8 +1816,10 @@ module atg_cp #(
 	assign s_disp_fault_kind = 4'd0;
 	assign s_disp_fault_addr = 32'd0;
 	assign s_disp_fault_tag = 8'd0;
+	wire s_seq_fault_tag_nz;
 	wire [7:0] seq_fault_slot_tag = (|s_seq_fault_tag) ?
 		(eff_bound_sess_nz ? {3'd0, active_slot_5} : s_seq_fault_tag) : 8'd0;
+	wire seq_fault_slot_tag_nz = s_seq_fault_tag_nz && (!eff_bound_sess_nz || (|active_slot_5));
 
 	atg_cp_ctl #(
 		.ADDR_W(ADDR_W),
@@ -1838,11 +1840,12 @@ module atg_cp #(
 		.VA_BITS(VA_BITS),
 `ifdef SYNTH_ASIC
 		.HAS_HCR_REP(1),
-		.HAS_SF_REP(1)
+		.HAS_SF_REP(1),
 `else
 		.HAS_HCR_REP(0),
-		.HAS_SF_REP(0)
+		.HAS_SF_REP(0),
 `endif
+		.USE_SRC_TAG_NZ(1)
 	) u_ctl (
 		.clk(clk), .rst_n(rst_n),
 		.hcr_we(hcr_we_ctl), .hcr_widx(hcr_widx_ctl), .hcr_wdata(reg_wdata_ctl),
@@ -1888,6 +1891,8 @@ module atg_cp #(
 			x_fault_addr[63:32], s_fence_fault_addr_hi, 32'd0, 32'd0, s_ring_fault_addr_hi}),
 		.src_tag({s_disp_fault_tag, x_fault_tag[15:8], seq_fault_slot_tag, 8'd0, x_fault_tag[7:0],
 			s_fence_fault_tag, 8'd0, seq_fault_slot_tag, s_ring_fault_tag}),
+		.src_tag_nz({(|s_disp_fault_tag), (|x_fault_tag[15:8]), seq_fault_slot_tag_nz, 1'b0, (|x_fault_tag[7:0]),
+			(|s_fence_fault_tag), 1'b0, seq_fault_slot_tag_nz, (|s_ring_fault_tag)}),
 		.src_stage({4'd0, 4'd0, 4'd0, 4'd0, su_effective_stage, 4'd0, 4'd0, 4'd0, 4'd0}),
 		.src_wr({1'b0, x_fault_wr[1], 1'b0, 1'b0, x_fault_wr[0], 1'b0, 1'b0, 1'b0, 1'b0}),
 		.seq_fault_is_fw(u_fw && seq_fault_b[0] && !ring_fault_b[0]),
@@ -3072,7 +3077,7 @@ module atg_cp #(
 		.occ_count(occ_count), .occ_clear(s_seq_occ_clear),
 		.busy(s_seq_busy), .cmd_active(s_cmd_active), .seq_st(s_seq_st),
 		.fault(s_seq_fault), .fault_rep(s_seq_fault_rep), .fault_kind(s_seq_fault_kind), .fault_addr(s_seq_fault_addr),
-		.fault_tag(s_seq_fault_tag),
+		.fault_tag(s_seq_fault_tag), .fault_tag_nz(s_seq_fault_tag_nz),
 		.u_fw(u_fw), .u_side(u_side), .u_req(u_req), .u_ok(u_ok), .u_active(u_active),
 		.caps_r_idx(s_seq_caps_r_idx),
 		.caps_r_data(s_caps_r_data),

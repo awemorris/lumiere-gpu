@@ -68,7 +68,8 @@ module atg_cp_ctl #(
 	parameter HAS_HW_WALKER = 0,
 	parameter VA_BITS = 32,
 	parameter HAS_HCR_REP = 0,
-	parameter HAS_SF_REP = 0
+	parameter HAS_SF_REP = 0,
+	parameter USE_SRC_TAG_NZ = 0
 ) (
 	input wire clk,
 	input wire rst_n,
@@ -121,6 +122,7 @@ module atg_cp_ctl #(
 	input wire [NSRC*32-1:0] src_addr,
 	input wire [NSRC*32-1:0] src_addr_hi,
 	input wire [NSRC*8-1:0] src_tag,
+	input wire [NSRC-1:0] src_tag_nz,
 	input wire [NSRC*4-1:0] src_stage,
 	input wire fault_log_en,
 	input wire fault_log_irq_pulse,
@@ -948,14 +950,18 @@ module atg_cp_ctl #(
 		(f_host_v_c || (f_s0_v_c ? f_s0_nz_c : (f_s1_v_c ? f_s1_nz_c : f_s2_nz_c)));
 	wire        f_host_tag_nz_c = wdt_fire && !kick_bad && !kick_absent && !locked_bad && (|wdt_tag);
 `ifdef SYNTH_KINTEX_ULTRASCALE
-	wire f_s0_tag_nz_c = (sf_lo[2] && (|src_tag[2*8 +: 8])) || (!sf_lo[2] && sf_lo[1] && (|src_tag[1*8 +: 8])) || (!sf_lo[2] && !sf_lo[1] && sf_lo[0] && (|src_tag[0*8 +: 8]));
-	wire f_s1_tag_nz_c = (sf_lo[5] && (|src_tag[5*8 +: 8])) || (!sf_lo[5] && sf_lo[4] && (|src_tag[4*8 +: 8])) || (!sf_lo[5] && !sf_lo[4] && sf_lo[3] && (|src_tag[3*8 +: 8]));
+	wire f_s0_tag_nz_c = (sf_lo[2] && ((USE_SRC_TAG_NZ != 0) ? src_tag_nz[2] : (|src_tag[2*8 +: 8]))) ||
+		(!sf_lo[2] && sf_lo[1] && ((USE_SRC_TAG_NZ != 0) ? src_tag_nz[1] : (|src_tag[1*8 +: 8]))) ||
+		(!sf_lo[2] && !sf_lo[1] && sf_lo[0] && ((USE_SRC_TAG_NZ != 0) ? src_tag_nz[0] : (|src_tag[0*8 +: 8])));
+	wire f_s1_tag_nz_c = (sf_lo[5] && ((USE_SRC_TAG_NZ != 0) ? src_tag_nz[5] : (|src_tag[5*8 +: 8]))) ||
+		(!sf_lo[5] && sf_lo[4] && ((USE_SRC_TAG_NZ != 0) ? src_tag_nz[4] : (|src_tag[4*8 +: 8]))) ||
+		(!sf_lo[5] && !sf_lo[4] && sf_lo[3] && ((USE_SRC_TAG_NZ != 0) ? src_tag_nz[3] : (|src_tag[3*8 +: 8])));
 	reg f_s2_tag_nz_c;
 	always @(*) begin
 		f_s2_tag_nz_c = 1'b0;
 		for (k = 6; k < NSRC; k = k + 1)
 			if (sf_lo[k])
-				f_s2_tag_nz_c = |src_tag[k*8 +: 8];
+				f_s2_tag_nz_c = (USE_SRC_TAG_NZ != 0) ? src_tag_nz[k] : (|src_tag[k*8 +: 8]);
 	end
 	(* max_fanout = 8 *)
 `endif
