@@ -48,11 +48,6 @@
 module atg_xcku5p_top #(
 	parameter NSU = 1,
 	parameter integer GCLK_DIV = 3,	/* the core clock: 1200 MHz / GCLK_DIV */
-`ifdef CFG_CP_USE_RV32_CORE
-	parameter HAS_CPU = (`CFG_CP_USE_RV32_CORE != 0),
-`else
-	parameter HAS_CPU = 1,
-`endif
 	parameter HAS_BLT = (`CFG_HAS_BLT != 0),
 `ifdef CFG_MC_L2_CACHE_KB
 	parameter HAS_L2 = (`CFG_MC_L2_CACHE_KB != 0 ? 1 : 0),
@@ -295,7 +290,6 @@ module atg_xcku5p_top #(
 		.HOST_LIMIT(HOST_LIMIT),
 		.SUBSYSTEM_VENDOR(16'h10EE),
 		.SUBSYSTEM_DEVICE(16'h0007),
-		.HAS_CPU(HAS_CPU),
 		.CPU_IMEM_INIT(CPU_IMEM_INIT),
 		.CPU_DMEM_INIT(CPU_DMEM_INIT),
 		.CPU_DMEM_INIT_B0(CPU_DMEM_INIT_B0),
