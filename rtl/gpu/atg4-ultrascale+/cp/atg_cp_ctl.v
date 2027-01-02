@@ -2071,7 +2071,7 @@ module atg_cp_ctl #(
 
 	/* Reads. */
 	wire [31:0] status = {16'd0, 1'b0, quiesce, axi_stuck, mem_ready, ring_empty,
-		2'd0, mc_idle, 5'd0, faulted, st == S_HALTED, st_is_run_r && !halt};
+		2'd0, mc_idle, 5'd0, faulted, st == S_HALTED, run};
 
 `ifdef SYNTH_KINTEX7
 	wire [1:0] ctl_lo_ok, sel_ctrl, sel_finfo, sel_faddr, sel_faddh, sel_fsess, sel_wdt, sel_status;

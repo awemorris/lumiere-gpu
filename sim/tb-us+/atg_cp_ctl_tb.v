@@ -414,6 +414,7 @@ module atg_cp_ctl_tb;
 
 		/* fault: an MC fault of client 0 or of the DC is ignored; two sources at once:
 		 * the MC's wins; later faults are not recorded; RESET clears. */
+		faults = 0;
 		ctrl(32'd1 << GHCI_CTRL_RUN);
 		@(negedge clk);
 		mc_fault = 1;
@@ -439,12 +440,12 @@ module atg_cp_ctl_tb;
 		mc_fault = 0;
 		src_fault = 0;
 		expect_state("fault", LC_FAULTED);
-		expect_info("fault", {11'd0, 1'b1, 4'd0, 8'd0, GHCI_FAULT_UNIT_VF, GHCI_FAULT_KIND_PAGE_FAULT}, 32'h12345680);
+		expect_info("fault", {11'd0, 1'b1, 4'd0, 8'd0, GHCI_FAULT_UNIT_VF, GHCI_FAULT_KIND_AXI_ERROR}, 32'h12345680);
 		@(negedge clk);
 		src_fault[1] = 1;
 		@(negedge clk);
 		src_fault = 0;
-		expect_info("fault", {11'd0, 1'b1, 4'd0, 8'd0, GHCI_FAULT_UNIT_VF, GHCI_FAULT_KIND_PAGE_FAULT}, 32'h12345680);
+		expect_info("fault", {11'd0, 1'b1, 4'd0, 8'd0, GHCI_FAULT_UNIT_VF, GHCI_FAULT_KIND_AXI_ERROR}, 32'h12345680);
 		/* RESET is the only way out. */
 		ctrl(32'd0);
 		expect_state("fault", LC_FAULTED);
@@ -583,7 +584,7 @@ module atg_cp_ctl_tb;
 		mc_fault_write = 0;
 		@(negedge clk);
 		mc_fault = 0;
-		expect_info("u4_blt_mc", {11'd0, 1'b0, 4'd0, 8'd0, GHCI_FAULT_UNIT_BLT, GHCI_FAULT_KIND_PAGE_FAULT}, 32'h20004000);
+		expect_info("u4_blt_mc", {11'd0, 1'b0, 4'd0, 8'd0, GHCI_FAULT_UNIT_BLT, GHCI_FAULT_KIND_AXI_ERROR}, 32'h20004000);
 		/* FAULT_INFO W1C must clear FAULT_ADDR and re-arm latch */
 		hcr_write(GHCI_REG_FAULT_INFO[11:0], 32'hFFFFFFFF);
 		expect_info("u4_blt_w1c_clr", 32'd0, 32'd0);
@@ -597,7 +598,7 @@ module atg_cp_ctl_tb;
 		mc_fault_write = 0;
 		@(negedge clk);
 		mc_fault = 0;
-		expect_info("u4_vf_mc", {11'd0, 1'b0, 4'd0, 8'd0, GHCI_FAULT_UNIT_VF, GHCI_FAULT_KIND_PAGE_FAULT}, 32'h30008000);
+		expect_info("u4_vf_mc", {11'd0, 1'b0, 4'd0, 8'd0, GHCI_FAULT_UNIT_VF, GHCI_FAULT_KIND_AXI_ERROR}, 32'h30008000);
 		do_reset();
 
 		/* 3. Fence write error reports KIND 5, UNIT 0 */
@@ -668,7 +669,7 @@ module atg_cp_ctl_tb;
 		mc_fault_req_tag = {6'd0, GHCI_STAGE_FS};
 		@(negedge clk);
 		mc_fault = 0;
-		expect_info("u4_su_mc_fs", {11'd0, 1'b0, GHCI_STAGE_FS, 8'd0, GHCI_FAULT_UNIT_SU, GHCI_FAULT_KIND_PAGE_FAULT}, 32'h20001000);
+		expect_info("u4_su_mc_fs", {11'd0, 1'b0, GHCI_STAGE_FS, 8'd0, GHCI_FAULT_UNIT_SU, GHCI_FAULT_KIND_AXI_ERROR}, 32'h20001000);
 		do_reset();
 
 		ctrl(32'd1 << GHCI_CTRL_RUN);
@@ -679,7 +680,7 @@ module atg_cp_ctl_tb;
 		mc_fault_req_tag = {6'd0, GHCI_STAGE_CS};
 		@(negedge clk);
 		mc_fault = 0;
-		expect_info("u4_su_mc_cs", {11'd0, 1'b1, GHCI_STAGE_CS, 8'd0, GHCI_FAULT_UNIT_SU, GHCI_FAULT_KIND_PAGE_FAULT}, 32'h20002000);
+		expect_info("u4_su_mc_cs", {11'd0, 1'b1, GHCI_STAGE_CS, 8'd0, GHCI_FAULT_UNIT_SU, GHCI_FAULT_KIND_AXI_ERROR}, 32'h20002000);
 		do_reset();
 
 		ctrl(32'd1 << GHCI_CTRL_RUN);
@@ -690,7 +691,7 @@ module atg_cp_ctl_tb;
 		mc_fault_req_tag = {6'd0, GHCI_STAGE_MS};
 		@(negedge clk);
 		mc_fault = 0;
-		expect_info("u4_su_mc_ms", {11'd0, 1'b1, GHCI_STAGE_MS, 8'd0, GHCI_FAULT_UNIT_SU, GHCI_FAULT_KIND_PAGE_FAULT}, 32'h20003000);
+		expect_info("u4_su_mc_ms", {11'd0, 1'b1, GHCI_STAGE_MS, 8'd0, GHCI_FAULT_UNIT_SU, GHCI_FAULT_KIND_AXI_ERROR}, 32'h20003000);
 		do_reset();
 
 		ctrl(32'd1 << GHCI_CTRL_RUN);
@@ -701,7 +702,7 @@ module atg_cp_ctl_tb;
 		mc_fault_req_tag = {6'd0, GHCI_STAGE_VS};
 		@(negedge clk);
 		mc_fault = 0;
-		expect_info("u4_su_mc_vs", {11'd0, 1'b0, GHCI_STAGE_VS, 8'd0, GHCI_FAULT_UNIT_SU, GHCI_FAULT_KIND_PAGE_FAULT}, 32'h20004000);
+		expect_info("u4_su_mc_vs", {11'd0, 1'b0, GHCI_STAGE_VS, 8'd0, GHCI_FAULT_UNIT_SU, GHCI_FAULT_KIND_AXI_ERROR}, 32'h20004000);
 		do_reset();
 
 		/* 8. HAS_CPU=0 configuration: client 2 (VF) maps to UNIT 1 (GHCI_FAULT_UNIT_VF) */
