@@ -166,6 +166,7 @@ module atg_mc_tlb #(
 	reg [MQ_DEPTH-1:0]   mq_older  [0:MQ_DEPTH-1];
 	reg [MQ_DEPTH-1:0]   mq_active_r;
 	reg                  tlb_mq_empty_r;
+	reg                  mq_ready_v_r;
 
 	/* Per-entry status & key match vectors (avoids unpacked array @* warnings) */
 	wire [MQ_DEPTH-1:0] mq_free_vec, mq_same_vec, mq_ready_vec, mq_wait_vec, mq_asked_vec, mq_active_vec;
@@ -196,7 +197,7 @@ module atg_mc_tlb #(
 	wire a_same_page_in_mq = |mq_same_vec;
 	wire mq_has_free = |mq_free_vec;
 `ifdef SYNTH_KINTEX_ULTRASCALE
-	(* max_fanout = 16 *) wire mq_ready_v = |mq_ready_vec;
+	(* max_fanout = 16 *) wire mq_ready_v = mq_ready_v_r;
 `else
 	wire mq_ready_v = |mq_ready_vec;
 `endif
@@ -339,6 +340,7 @@ module atg_mc_tlb #(
 			ask_idx_r         <= {$clog2(MQ_DEPTH){1'b0}};
 			mq_active_r       <= {MQ_DEPTH{1'b0}};
 			tlb_mq_empty_r    <= 1'b1;
+			mq_ready_v_r      <= 1'b0;
 		end else if (flush) begin
 			for (mi = 0; mi < MQ_DEPTH; mi = mi + 1) begin
 				mq_st[mi]    <= MQ_EMPTY;
@@ -349,6 +351,7 @@ module atg_mc_tlb #(
 			tlb_flush_done <= 1'b0;
 			mq_active_r    <= {MQ_DEPTH{1'b0}};
 			tlb_mq_empty_r <= 1'b1;
+			mq_ready_v_r   <= 1'b0;
 		end else begin
 			tlb_flush_done <= 1'b0;
 
@@ -372,6 +375,7 @@ module atg_mc_tlb #(
 				end
 			end
 			if (take_mq) begin
+				mq_ready_v_r <= |(mq_ready_vec & ~mq_ready_oldest);
 				mq_older[mq_ready_idx] <= {MQ_DEPTH{1'b0}};
 				for (mi = 0; mi < MQ_DEPTH; mi = mi + 1)
 					mq_older[mi][mq_ready_idx] <= 1'b0;
@@ -415,6 +419,7 @@ module atg_mc_tlb #(
 						mq_st[ask_idx_r]    <= MQ_WAIT;
 						mq_stale[ask_idx_r] <= 1'b0;
 					end else begin
+						mq_ready_v_r <= 1'b1;
 						/* Update L1 TLB on non-fault translation */
 						if (!mmu_rsp_fault && !tlb_flush_valid) begin : g_tlb_fill
 							reg [SET_W-1:0] fset;
